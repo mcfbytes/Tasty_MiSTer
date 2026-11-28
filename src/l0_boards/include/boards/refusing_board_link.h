@@ -18,6 +18,7 @@ public:
     RefusingBoardLink() = default;
 
     [[nodiscard]] bool ready() const override;
+    [[nodiscard]] hal::LinkStanding standing() const noexcept override;
     [[nodiscard]] hal::PinSample sample() const noexcept override;
 
     [[nodiscard]] Ex<hal::CoreTypeByte> identify() override;

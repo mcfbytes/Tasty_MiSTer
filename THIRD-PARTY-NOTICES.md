@@ -11,7 +11,7 @@ own code is GPL-3.0-or-later (`LICENSE`).
 | Noto Sans Regular and Bold | 2.015 | OFL-1.1 | `licenses/NotoSans-OFL.txt` |
 | Pixel Operator 8 Regular and Bold (Jayvee Enaguas) | 2018 | CC0-1.0 | `licenses/PixelOperator-CC0.txt`; the faces are `src/l4_app/fonts/pixel-operator/` |
 | Front-end logo (`logo.png`, 480x192) | as vendored from Main_MiSTer | GPL-3.0 (this repository's own licence, `LICENSE`) | `src/l4_app/assets/logo.png`, decoded at build time by `src/tools/embed_logo.py` |
-| GNU C Library (glibc) | 2.44-36-g2d5421ff (Bootlin armv7-eabihf glibc stable-2026.08-1) | LGPL-2.1-or-later | `licenses/glibc-LGPL-2.1.txt`, `licenses/glibc-LICENSES.txt`; see "glibc" below |
+| GNU C Library (glibc) | 2.44-36-g2d5421ff (Bootlin armv7-eabihf and aarch64 glibc stable-2026.08-1) | LGPL-2.1-or-later | `licenses/glibc-LGPL-2.1.txt`, `licenses/glibc-LICENSES.txt`; see "glibc" below |
 | libstdc++, libgcc | the same toolchain | GPL-3.0 with the GCC Runtime Library Exception | https://gcc.gnu.org |
 | zlib-ng (zlib-compatible) | 2.3.3 | Zlib | https://github.com/zlib-ng/zlib-ng |
 | minizip (zlib contrib) | 1.3.2 | Zlib | https://github.com/madler/zlib |
@@ -51,7 +51,7 @@ later. Its text is `licenses/glibc-LGPL-2.1.txt`; the notices of the permissivel
 glibc are `licenses/glibc-LICENSES.txt`.
 
 - Source: glibc 2.44-36-g2d5421ffca8893534d5e02ad38c28acd8e778fa3, as built into Bootlin's
-  armv7-eabihf glibc stable-2026.08-1 toolchain, unmodified (Buildroot applies no glibc patches):
+  armv7-eabihf and aarch64 glibc stable-2026.08-1 toolchains, unmodified (Buildroot applies no glibc patches):
   https://toolchains.bootlin.com/downloads/releases/sources/glibc-2.44-36-g2d5421ffca8893534d5e02ad38c28acd8e778fa3/
   (`glibc-2.44-36-g2d5421ffca8893534d5e02ad38c28acd8e778fa3-git4.tar.gz`, SHA-256
   39f6808e31a02da42f774912c6754ea22d5f076c4e935b1e233f3602d4d772c0). The toolchain's own recipe is
@@ -62,7 +62,7 @@ glibc are `licenses/glibc-LICENSES.txt`.
 LGPL-2.1 section 6 lets a work that uses the library be linked with it statically, provided the user
 can relink the work against a modified library. This repository is that provision: it holds the
 program's complete source, and the scripts that fetch every library above by URL and SHA-256 and
-build the binary (`CMakePresets.json` preset `armhf-static`,
+build the binary (`CMakePresets.json` presets `armhf-static` and `aarch64-static`,
 `src/tools/build-static-deps.py`, `src/tools/build-slint-sdk.sh`, `.github/workflows/ci.yml`).
 To relink against a modified glibc, build that glibc into the toolchain (or replace its `libc.a`),
 point `TASTY_TOOLCHAIN_ROOT` at it, and run the same steps.

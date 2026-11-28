@@ -22,14 +22,24 @@ constexpr int kDevMemFlags = O_RDWR | O_SYNC | O_CLOEXEC;
 
 static_assert(sizeof(off_t) >= 8, "MmioRegion needs a 64-bit off_t");
 
+struct DevMemLatch {
+    bool renounced = false;
+    bool opened = false;
+};
+
+constinit DevMemLatch g_dev_mem_latch TASTY_PERSIST(proc, mmio_dev_mem_latch) = {};
+
 struct DevMem {
     int fd = -1;
     infra::Errno open_errno{};
 
     DevMem() {
         fd = ::open("/dev/mem", kDevMemFlags);
-        if (fd < 0)
+        if (fd < 0) {
             open_errno = infra::Errno{errno};
+        } else {
+            g_dev_mem_latch.opened = true;
+        }
     }
 };
 
@@ -84,11 +94,21 @@ Ex<MmioRegion> MmioRegion::map(PhysAddr phys, std::size_t len, Attr attr, Access
 
     static_cast<void>(attr);
 
+    if (g_dev_mem_latch.renounced) {
+        return std::unexpected(phys.refusal(Errc::dev_mem_renounced, ERR_SITE()));
+    }
     const DevMem& d = dev_mem();
     if (d.fd < 0) {
         return std::unexpected(d.open_errno.refusal(Errc::uio_open, ERR_SITE()));
     }
     return map_fd(d.fd, MapOffset::of(phys), MapLength{len}, access);
+}
+
+void MmioRegion::renounce_dev_mem() noexcept {
+    if (g_dev_mem_latch.opened) {
+        fatal(Error{Errc::contract, ERR_SITE(), 0}, "renounce_dev_mem: /dev/mem is already open");
+    }
+    g_dev_mem_latch.renounced = true;
 }
 
 Ex<MmioRegion> MmioRegion::map_fd(int fd, MapOffset offset, MapLength len, Access access) {

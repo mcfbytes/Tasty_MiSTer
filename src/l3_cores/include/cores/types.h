@@ -20,6 +20,7 @@
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 #include "infra/endian.h"
+#include "hal/types.h"
 #include "os/types.h"
 #include "proto/types.h"
 
@@ -72,8 +73,10 @@ struct CoreWindowSlot {
 struct WindowOffset {
     std::uint32_t v = 0;
 
-    [[nodiscard]] constexpr os::PhysAddr past(os::PhysAddr window_base) const noexcept {
-        return window_base.advanced(v);
+    [[nodiscard]] constexpr std::optional<hal::FabricAddr> past(
+        hal::FabricAddr window_base
+    ) const noexcept {
+        return window_base.checked_advanced(hal::FabricBytes{v});
     }
 
     [[nodiscard]] constexpr proto::FileSize from_base(proto::FileSize base) const noexcept {

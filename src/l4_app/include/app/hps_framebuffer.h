@@ -12,6 +12,7 @@
 #include "app/hd_rect.h"
 #include "app/output_geometry.h"
 #include "app/picture_size.h"
+#include "hal/fpga_aperture.h"
 #include "hal/phys_region.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -52,11 +53,13 @@ public:
         svc::video::VideoService::IVideoWireSink& wire,
         const IOutputGeometry& output,
         hal::PhysRegion fb,
+        const hal::FpgaAperture& aperture,
         std::string mode_param = std::string(kModeParam)
     ) noexcept
         : wire_(wire),
           output_(output),
           fb_(fb),
+          aperture_(aperture),
           mode_param_(std::move(mode_param)) {}
 
     HpsFramebuffer(const HpsFramebuffer&) = delete;
@@ -96,6 +99,7 @@ private:
     svc::video::VideoService::IVideoWireSink& wire_;
     const IOutputGeometry& output_;
     hal::PhysRegion fb_;
+    hal::FpgaAperture aperture_;
     std::string mode_param_;
     FbView picture_{};
     FbTenancy tenancy_{};

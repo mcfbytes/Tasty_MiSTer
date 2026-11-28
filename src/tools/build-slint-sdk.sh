@@ -162,7 +162,10 @@ fi
 if want "$A64_TRIPLE"; then
 A=${SLINT_AARCH64_PREFIX:-aarch64-linux-gnu-}
 command -v "${A}g++" >/dev/null || { echo "no aarch64 cross g++ (${A}g++)" >&2; exit 1; }
-asr=$("${A}gcc" -print-sysroot); case "$asr" in ""|/) asr=/usr/aarch64-linux-gnu;; esac; [ -f "$asr/lib/libc.a" ] || { echo "no aarch64 libc.a under $asr" >&2; exit 1; }
+asr=$("${A}gcc" -print-sysroot); case "$asr" in ""|/) asr=/usr/aarch64-linux-gnu;; esac
+
+alib=$asr/lib; [ -f "$alib/libc.a" ] || alib=$asr/usr/lib
+[ -f "$alib/libc.a" ] || { echo "no aarch64 libc.a under $asr" >&2; exit 1; }
 aprefix=$stage/$A64_TRIPLE; abld=$work/build-aarch64
 rm -rf "$abld"
 U=AARCH64_UNKNOWN_LINUX_GNU
@@ -201,7 +204,7 @@ aa=$aprefix/lib/libslint_cpp.a
 alg=$("${A}gcc" -print-libgcc-file-name)
 comm -12 \
   <("${A}nm" -g --defined-only "$aa" 2>/dev/null | awk 'NF==3{print $3}' | sort -u) \
-  <("${A}nm" -g --defined-only "$asr/lib/libc.a" "$asr/lib/libm.a" "$alg" "$(dirname "$alg")/libgcc_eh.a" \
+  <("${A}nm" -g --defined-only "$alib/libc.a" "$alib/libm.a" "$alg" "$(dirname "$alg")/libgcc_eh.a" \
       2>/dev/null | awk 'NF==3{print $3}' | sort -u) > "$abld/localize.txt"
 "${A}objcopy" --localize-symbols="$abld/localize.txt" "$aa" "$aa.tmp"
 mv "$aa.tmp" "$aa"

@@ -42,7 +42,7 @@ std::optional<app::hd::HdRenderer::Frame> HdOsdBlock::map_frame_(
         plat.aperture_node,
         *region,
         plat.write_combine,
-        plat.video.vsync_device
+        plat.video.fb_device
     );
     if (!mem) {
         verdict.refuse("T-HDOSD: FpgaMemory::map(video-fb)", mem.error());

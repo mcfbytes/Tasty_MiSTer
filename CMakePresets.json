@@ -23,11 +23,23 @@
         "TASTY_TESTS": "OFF",
         "TASTY_WERROR": "OFF"
       }
+    },
+    {
+      "name": "aarch64-static",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/aarch64-static",
+      "toolchainFile": "${sourceDir}/cmake/aarch64-linux-gnu-static.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "TASTY_TESTS": "OFF",
+        "TASTY_WERROR": "OFF"
+      }
     }
   ],
   "buildPresets": [
     {"name": "host", "configurePreset": "host"},
-    {"name": "armhf-static", "configurePreset": "armhf-static"}
+    {"name": "armhf-static", "configurePreset": "armhf-static"},
+    {"name": "aarch64-static", "configurePreset": "aarch64-static"}
   ],
   "testPresets": [
     {

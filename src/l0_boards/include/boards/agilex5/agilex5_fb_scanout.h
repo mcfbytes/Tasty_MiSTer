@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "hal/block_view.h"
+#include "hal/fabric_reachable.h"
+#include "hal/proven_lw.h"
+#include "hal/reg_access.h"
+#include "hal/reg_word.h"
+#include "infra/error.h"
+#include "infra/prelude.h"
+#include "infra/seat.h"
+#include "os/delay.h"
+#include "os/framebuffer.h"
+#include "os/screen_types.h"
+#include "os/types.h"
+
+namespace mister::hal {
+struct BoardProfile;
+}
+
+namespace mister::boards::agilex5 {
+
+struct Layout {
+    enum class Reg : std::uint32_t {
+        Magic = 0x00,
+        Version = 0x04,
+        Ctrl = 0x08,
+        BaseLo = 0x0C,
+        BaseHi = 0x10,
+        Width = 0x14,
+        Height = 0x18,
+        Stride = 0x1C,
+        Status = 0x24,
+    };
+    static constexpr std::size_t kSize = 0x40;
+    static constexpr hal::RegAccess kAccess = hal::RegAccess::ReadWrite;
+
+    static constexpr hal::RegWord kMagic{0xDE25'FB5Au};
+    static constexpr hal::RegWord kCtrlOff{0u};
+    static constexpr hal::RegWord kCtrlEnable{1u << 0};
+    static constexpr hal::RegWord kStatusIdle{1u << 2};
+    static constexpr hal::RegWord kStatusAccepted{1u << 3};
+
+    static constexpr std::chrono::milliseconds kIdleBound{34};
+    static constexpr std::chrono::milliseconds kIdlePoll{1};
+
+    [[nodiscard]] static constexpr bool version_supported(hal::RegWord version) noexcept {
+        constexpr std::uint32_t kMinVersion = 3u;
+        return version.bits() >= kMinVersion;
+    }
+
+    class Width {
+    public:
+        static constexpr os::ScreenColumns kMax{1920};
+
+        [[nodiscard]] static constexpr std::optional<Width> of(os::ScreenColumns c) noexcept {
+            if (c == os::ScreenColumns{} || c > kMax)
+                return std::nullopt;
+            return Width{c};
+        }
+
+        [[nodiscard]] constexpr os::LineBytes min_line() const noexcept {
+            return columns_.packed_xrgb_line();
+        }
+
+        [[nodiscard]] constexpr hal::RegWord word() const noexcept {
+            return hal::RegWord{columns_.v};
+        }
+
+    private:
+        constexpr explicit Width(os::ScreenColumns c) noexcept : columns_(c) {}
+
+        os::ScreenColumns columns_;
+    };
+
+    class Height {
+    public:
+        static constexpr os::ScreenLines kMax{1080};
+
+        [[nodiscard]] static constexpr std::optional<Height> of(os::ScreenLines l) noexcept {
+            if (l == os::ScreenLines{} || l > kMax)
+                return std::nullopt;
+            return Height{l};
+        }
+
+        [[nodiscard]] constexpr hal::RegWord word() const noexcept {
+            return hal::RegWord{lines_.v};
+        }
+
+    private:
+        constexpr explicit Height(os::ScreenLines l) noexcept : lines_(l) {}
+
+        os::ScreenLines lines_;
+    };
+
+    class Stride {
+    public:
+        static constexpr os::LineBytes kGrid{256};
+
+        [[nodiscard]] static constexpr std::optional<Stride> of(
+            os::LineBytes line,
+            Width w
+        ) noexcept {
+            if (!line.on_grid(kGrid) || line < w.min_line())
+                return std::nullopt;
+            return Stride{line};
+        }
+
+        [[nodiscard]] constexpr hal::RegWord word() const noexcept { return hal::RegWord{line_.v}; }
+
+    private:
+        constexpr explicit Stride(os::LineBytes l) noexcept : line_(l) {}
+
+        os::LineBytes line_;
+    };
+
+    class Base {
+    public:
+        static constexpr os::PhysAddr kLimit{std::uint64_t{1} << 40};
+
+        [[nodiscard]] static constexpr std::optional<Base> of(os::PhysAddr at) noexcept {
+            constexpr std::size_t kGrid = 256;
+            if (at.misaligned_to(kGrid) || at >= kLimit)
+                return std::nullopt;
+            return Base{at};
+        }
+
+        [[nodiscard]] constexpr hal::RegWord lo() const noexcept {
+            return hal::RegWord{os::low32(at_)};
+        }
+
+        [[nodiscard]] constexpr hal::RegWord hi() const noexcept {
+            constexpr unsigned kHiShift = 32;
+            return hal::RegWord{
+                static_cast<std::uint32_t>(at_.offset_from(os::PhysAddr{}) >> kHiShift)
+            };
+        }
+
+    private:
+        constexpr explicit Base(os::PhysAddr at) noexcept : at_(at) {}
+
+        os::PhysAddr at_;
+    };
+};
+
+enum class ShowStep : std::uint8_t { CtrlOff, BaseLo, BaseHi, Width, Height, Stride, CtrlOn };
+inline constexpr std::array<ShowStep, 7> kShowOrder{
+    ShowStep::CtrlOff,
+    ShowStep::BaseLo,
+    ShowStep::BaseHi,
+    ShowStep::Width,
+    ShowStep::Height,
+    ShowStep::Stride,
+    ShowStep::CtrlOn,
+};
+
+struct ScanoutMode {
+    os::PhysAddr base;
+    os::Framebuffer::Mode mode;
+};
+
+class FbScanout {
+    TASTY_SEAT_RESIDENT(Main);
+
+public:
+    explicit FbScanout(os::IDelay& delay) noexcept : delay_(delay) {}
+
+    FbScanout(FbScanout&&) noexcept = default;
+    FbScanout& operator=(FbScanout&&) = delete;
+    FbScanout(const FbScanout&) = delete;
+    FbScanout& operator=(const FbScanout&) = delete;
+    ~FbScanout() = default;
+
+    [[nodiscard]] Ex<void> enter(const hal::BoardProfile& row, const hal::FabricReachable& proof);
+
+    [[nodiscard]] Ex<void> show(const ScanoutMode& m);
+
+    [[nodiscard]] Ex<void> idle();
+
+    void leave() noexcept;
+
+    [[nodiscard]] bool entered() const noexcept { return view_.bound(); }
+
+    [[nodiscard]] bool mapped() const noexcept { return lw_.has_value(); }
+
+private:
+    friend struct FbScanoutTestAccess;
+
+    [[nodiscard]] static FbScanout attach(hal::BlockView<Layout> block, os::IDelay& delay) noexcept;
+
+    [[nodiscard]] Ex<void> check_identity_() noexcept;
+
+    os::IDelay& delay_;
+    std::optional<hal::BlockView<Layout>> attached_;
+    std::optional<hal::ProvenLw> lw_;
+    hal::BlockView<Layout> view_{};
+};
+
+}

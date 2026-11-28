@@ -137,6 +137,13 @@ bool Adv7513Seat::attach(Host h) {
     auto o = svc::video::adv7513::Adv7513Bus::attach(breaker_, board_);
     probe_ = std::move(o.report);
     h.stats.i2c_bus = probe_.bus.value_or(kI2cBusNeverAcked);
+    if (probe_.presence == svc::video::adv7513::Presence::FabricOwned) {
+
+        fabric_owned_ = true;
+        h.stats.i2c = VideoI2cOutcome::Unwired;
+        breaker_.hold();
+        return false;
+    }
     if (!o.bus) {
         h.last_error = o.bus.error();
         h.stats.i2c = probe_.presence == svc::video::adv7513::Presence::Ambiguous
@@ -160,7 +167,7 @@ void Adv7513Seat::schedule_reprobe() noexcept {
 }
 
 Adv7513Seat::Edge Adv7513Seat::recover(Host h) {
-    if (!probed_)
+    if (!probed_ || fabric_owned_)
         return Edge::None;
     if (adv_) {
         if (!breaker_.tripped())

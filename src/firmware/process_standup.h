@@ -17,6 +17,10 @@
 #include "infra/prelude.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "os/linux_fbdev_probe.h"
+#include "os/monotonic_clock.h"
+#include "os/nanosleep_delay.h"
+#include "os/linux_system_reset.h"
 #include "reactor/executive.h"
 #include "svc/vfs.h"
 
@@ -142,7 +146,13 @@ private:
     SessionMode& mode_;
     RtEvidence ev_{};
     infra::OptRef<const hal::BoardProfile> board_{};
+    std::optional<hal::LinkStanding> link_standing_{};
     ExitPath exit_{};
+
+    const os::MonotonicClock clock_{};
+    os::NanosleepDelay delay_{};
+    os::LinuxSystemReset reset_{};
+    const os::LinuxFbdevProbe fbdev_{};
     std::optional<BoardParts> parts_{};
     std::optional<reactor::Executive> exec_{};
     std::optional<svc::Vfs> vfs_{};

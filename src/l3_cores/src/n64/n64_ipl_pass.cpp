@@ -27,7 +27,7 @@ bool IplPass::plan_row(TransferRow& row, std::string_view path, bool boot) {
     row.file_len = *size;
     row.extent = proto::FileSize{n64dd::kIplBytes};
     row.fill = std::byte{0};
-    row.mirror = boot ? kRomLoadAddr : 0u;
+    row.mirror = boot ? std::optional{hal::FabricAddr{kRomLoadAddr}} : std::nullopt;
     ipl_boot_ = boot;
     return true;
 }

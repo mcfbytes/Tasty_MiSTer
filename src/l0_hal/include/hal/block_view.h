@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "hal/reg_access.h"
+#include "hal/reg_word.h"
 
 namespace mister::hal {
 
@@ -35,6 +36,18 @@ public:
         requires(writable(Layout::kAccess))
     {
         *word_(r) = v;
+    }
+
+    [[nodiscard]] RegWord word(Reg r) const noexcept
+        requires(readable(Layout::kAccess))
+    {
+        return RegWord{*word_(r)};
+    }
+
+    void store(Reg r, RegWord w) const noexcept
+        requires(writable(Layout::kAccess))
+    {
+        w.emit([this, r](std::uint32_t bits) { *word_(r) = bits; });
     }
 
 private:

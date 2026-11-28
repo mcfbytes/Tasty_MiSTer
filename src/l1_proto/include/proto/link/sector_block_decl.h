@@ -34,7 +34,7 @@ struct SectorBlockDecl {
         bool reads = false;
         bool writes = false;
         std::uint16_t frame_words = 0;
-        os::PhysAddr wsrc{};
+        hal::FabricAddr wsrc{};
         os::MapLength extent{};
 
         [[nodiscard]] constexpr bool declared() const noexcept {

@@ -37,10 +37,10 @@ Ex<CompanionPlan> MsuCompanion::plan(const CompanionAsk& ask) {
         .source = data_.view(),
         .placed = true
     };
-    const auto base = row_address(row, kSnesWindows, ask.aperture_base);
+    const auto base = row_address(row, kSnesWindows, ask.fabric_base);
     if (!size.empty() && size <= msu::kDataBound && base) {
         row.set_file_extent(size, size);
-        p.load = CompanionPlan::Load{.before = msu::set_data_base(), .row = row};
+        p.load = CompanionPlan::Load{.before = msu::set_data_base(ask.fabric_base), .row = row};
     }
     p.after = msu::set_enable(p.present);
     p.poll = p.present ? proto::MailboxPoll::On : proto::MailboxPoll::Off;

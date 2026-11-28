@@ -20,27 +20,40 @@
 #include "reactor/executive.h"
 #include "reactor/round_timer.h"
 #include "rt_evidence.h"
+#include "support/check.h"
 #include "support/de10_row.h"
+#include "support/de25_temp_row.h"
 #include "support/temp_root.h"
 #include "svc/vfs.h"
+#include "testing/fixed_fbdev_probe.h"
+#include "testing/recording_delay.h"
+#include "testing/recording_system_reset.h"
+#include "testing/step_clock.h"
 
 namespace mister::testing {
 
 class UnlinkedPlat {
 public:
     explicit UnlinkedPlat(std::string_view stem) : root_{stem} {
-        for (const hal::BoardProfile* row : hal::board_table()) {
-            if (!row->verified) {
-                row_ = row;
-                break;
-            }
-        }
-        if (row_ == nullptr || !root_.ok())
+        if (!root_.ok())
             return;
+
+        de25_.emplace(root_.path());
+        CHECK(de25_->ok() && de25_->loader_under(root_.path()));
+        if (!de25_->ok() || !de25_->loader_under(root_.path()))
+            return;
+        row_ = &de25_->row();
         windows_.emplace(hal::BoardWindows::open(*row_, hal::FallbackNotice::Quiet));
         if (!*windows_)
             return;
-        parts_.emplace(fw::BoardParts::make(*row_, **windows_, stats()));
+        parts_.emplace(
+            fw::BoardParts::make(
+                *row_,
+                **windows_,
+                stats(),
+                {.clock = clock_, .delay = delay_, .reset = reset_, .fbdev = fbdev_}
+            )
+        );
         if (!*parts_)
             return;
         exec_.emplace(
@@ -78,7 +91,8 @@ public:
                 .input_dir = input_dir_,
                 .rt_evidence = ev_,
                 .link_timing = kDe10LinkTiming,
-                .program = kDe10ProgramGeometry,
+                .program_chunk = kDe10ProgramChunk,
+                .link_standing = hal::LinkStanding::Live,
                 .cmd_fifo_path = fifo_path_.c_str(),
                 .diag_path = diag_path_.c_str(),
                 .connect = fw::ConnectPaths{
@@ -118,8 +132,9 @@ private:
 
     app::DeadlineMissLog miss_log_{rt_lane_->producer()};
     mutable std::optional<reactor::RoundTimer> round_timer_{std::in_place};
-    const hal::BoardProfile* row_ = nullptr;
     TempRoot root_;
+    std::optional<De25TempRow> de25_{};
+    const hal::BoardProfile* row_ = nullptr;
     std::string input_dir_ = root_.path();
     std::string fifo_path_ = root_.path() + "/MiSTer_cmd";
     std::string diag_path_ = root_.path() + "/MiSTer_diag";
@@ -128,6 +143,11 @@ private:
     std::string net_path_ = root_.path() + "/net";
     std::string bus_path_ = root_.path() + "/no-bus";
     std::optional<Ex<hal::BoardWindows>> windows_{};
+
+    StepClock clock_{};
+    RecordingDelay delay_{};
+    RecordingSystemReset reset_{};
+    FixedFbdevProbe fbdev_{std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0})};
     std::optional<std::expected<fw::BoardParts, fw::BoardParts::Refusal>> parts_{};
     std::optional<Ex<reactor::Executive>> exec_{};
     std::optional<Ex<svc::Vfs>> vfs_{};

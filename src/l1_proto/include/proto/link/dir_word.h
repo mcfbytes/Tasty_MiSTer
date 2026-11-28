@@ -81,7 +81,9 @@ struct DirWord {
 
     [[nodiscard]] constexpr PadShape pad_shape() const noexcept { return PadShape{v}; }
 
-    [[nodiscard]] constexpr os::PhysAddr phys_addr() const noexcept { return os::PhysAddr{v}; }
+    [[nodiscard]] constexpr hal::FabricAddr fabric_addr() const noexcept {
+        return hal::FabricAddr{v};
+    }
 
     [[nodiscard]] constexpr os::MapLength map_length() const noexcept { return os::MapLength{v}; }
 

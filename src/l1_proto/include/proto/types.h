@@ -350,6 +350,10 @@ struct FileSize {
     std::uint64_t v = 0;
     static constexpr std::size_t cut_element_bytes = 1;
 
+    [[nodiscard]] static constexpr FileSize of(hal::FabricBytes bytes) noexcept {
+        return FileSize{bytes.v};
+    }
+
     [[nodiscard]] static constexpr FileSize of(infra::ByteCount bytes) noexcept {
         return FileSize{static_cast<std::uint64_t>(bytes.v)};
     }

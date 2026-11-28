@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 
+#include "hal/link_halves.h"
 #include "infra/prelude.h"
 #include "os/types.h"
 #include "svc/video/video_service.h"
@@ -32,7 +33,11 @@ FbScanWindow FbScanWindow::centred(const FbView& picture, PictureSize out) noexc
 }
 
 Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) noexcept {
-    const auto [addr_lo, addr_hi] = fb_.phys.advanced(picture.offset).low_halves();
+    const os::PhysAddr at = fb_.phys.advanced(picture.offset);
+    const std::optional<hal::FabricAddr> core_at = aperture_.fabric_of(at);
+    if (!core_at)
+        return std::unexpected(at.refusal(Errc::aperture_range, ERR_SITE()));
+    const hal::LinkHalves addr = core_at->halves();
     std::uint16_t sc = 0;
     switch (picture.format) {
         case FbView::FbFormat::Argb8888:
@@ -53,8 +58,8 @@ Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) no
     const auto [hmin, hmax, vmin, vmax] = fb_scan_words(window);
     const std::array<hal::LinkWord, 10> words{
         hal::LinkWord{static_cast<std::uint16_t>(kFbEn | sc)},
-        hal::LinkWord{addr_lo},
-        hal::LinkWord{addr_hi},
+        addr.low,
+        addr.high,
         picture.size.pixels().wire_word(),
         picture.size.lines().wire_word(),
         hmin,

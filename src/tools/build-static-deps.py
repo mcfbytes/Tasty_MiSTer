@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build static zlib-ng (compat), minizip, lzo, and libchdr for the static glibc toolchain.
+The target follows TASTY_TOOLCHAIN_ROOT: the Bootlin armv7-eabihf or aarch64 glibc toolchain.
 Slint is build-slint-sdk.sh's; the HD OSD's Noto Sans faces are vendored in the tree."""
 from __future__ import annotations
 
@@ -30,7 +31,11 @@ LIBCHDR_SHA = "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af"
 
 # Buildroot_MiSTer's target flags (gcc --with-cpu/fpu/float/mode, TARGET_CFLAGS), plus the 64-bit
 # off_t/time_t tasty itself compiles with: zlib's gz* API passes off_t across the boundary.
-CPU_FLAGS = ["-mcpu=cortex-a9", "-mfpu=neon-vfpv3", "-mfloat-abi=hard", "-marm"]
+# aarch64 names no cpu: generic armv8-a runs on Cortex-A55 and A76 alike.
+TARGETS = {
+    "arm-buildroot-linux-gnueabihf": ("arm", ["-mcpu=cortex-a9", "-mfpu=neon-vfpv3", "-mfloat-abi=hard", "-marm"]),
+    "aarch64-buildroot-linux-gnu": ("aarch64", []),
+}
 BR_FLAGS = ["-O2", "-g0", "-D_FORTIFY_SOURCE=1", "-D_LARGEFILE_SOURCE", "-D_LARGEFILE64_SOURCE",
             "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64"]
 
@@ -88,8 +93,13 @@ def merge_archives(ar: Path, out: Path, archives: list[Path]) -> None:
 
 def main() -> int:
     root = Path(os.environ["TASTY_TOOLCHAIN_ROOT"])
-    cc = root / "bin/arm-buildroot-linux-gnueabihf-gcc"
-    ar = root / "bin/arm-buildroot-linux-gnueabihf-ar"
+    found = [t for t in TARGETS if (root / f"bin/{t}-gcc").is_file()]
+    if len(found) != 1:
+        raise SystemExit(f"{root}: expected one Bootlin toolchain of {sorted(TARGETS)}, found {found}")
+    triple = found[0]
+    processor, cpu_flags = TARGETS[triple]
+    cc = root / f"bin/{triple}-gcc"
+    ar = root / f"bin/{triple}-ar"
     prefix = Path(os.environ.get("TASTY_STATIC_DEPS", str(root / "opt")))
     prefix.mkdir(parents=True, exist_ok=True)
     work = Path(os.environ.get("TASTY_STATIC_DEPS_SRC", str(prefix.parent / "tasty-static-deps-src")))
@@ -97,14 +107,14 @@ def main() -> int:
     env = os.environ.copy()
     env["CC"] = str(cc)
     env["AR"] = str(ar)
-    cflags = " ".join([*BR_FLAGS, "-fPIC", *CPU_FLAGS])
+    cflags = " ".join([*BR_FLAGS, "-fPIC", *cpu_flags])
     env["CFLAGS"] = cflags
     env["PATH"] = str(root / "bin") + ":" + env.get("PATH", "")
     cmake_cc = [
         f"-DCMAKE_C_COMPILER={cc}",
         f"-DCMAKE_AR={ar}",
         "-DCMAKE_SYSTEM_NAME=Linux",
-        "-DCMAKE_SYSTEM_PROCESSOR=arm",
+        f"-DCMAKE_SYSTEM_PROCESSOR={processor}",
         "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
         f"-DCMAKE_C_FLAGS={cflags}",
         "-DCMAKE_C_FLAGS_RELEASE=-DNDEBUG",  # as Buildroot: the -O level is BR_FLAGS', not -O3
@@ -146,7 +156,7 @@ def main() -> int:
                 "-c",
                 *BR_FLAGS,
                 "-fPIC",
-                *CPU_FLAGS,
+                *cpu_flags,
                 "-I" + str(prefix / "include"),
                 src,
                 "-o",
@@ -170,7 +180,7 @@ def main() -> int:
     run(
         [
             "./configure",
-            "--host=arm-buildroot-linux-gnueabihf",
+            f"--host={triple}",
             "--enable-static",
             "--disable-shared",
             f"--prefix={prefix}",
@@ -209,7 +219,7 @@ def main() -> int:
     if not libs:
         raise SystemExit("libchdr install produced no static archives")
     merge_archives(ar, prefix / "lib/libchdr.a", libs)
-    ranlib = root / "bin/arm-buildroot-linux-gnueabihf-ranlib"
+    ranlib = root / f"bin/{triple}-ranlib"
     run([str(ranlib), str(prefix / "lib/libchdr.a")], prefix, env)
     hdr_src = cdir / "include" / "libchdr"
     hdr_dst = prefix / "include" / "libchdr"

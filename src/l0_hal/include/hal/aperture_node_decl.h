@@ -3,6 +3,8 @@
 
 #include <string_view>
 
+#include "hal/fact.h"
+#include "os/mmio_region.h"
 #include "os/types.h"
 
 namespace mister::hal {
@@ -10,6 +12,7 @@ namespace mister::hal {
 struct ApertureNodeDecl {
     std::string_view uio_name;
     os::PhysAddr base{};
+    Fact<os::MmioRegion::Attr> map = kUnmeasured;
 };
 
 }

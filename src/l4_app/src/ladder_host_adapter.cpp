@@ -320,7 +320,7 @@ void LadderHostAdapter::reset_share() {
     next.make = row->make_share_host;
     next.bytes = share.bytes;
     next.poll = share.poll;
-    const auto page = share.page.address_in(row->profile.windows, edges_.aperture.region.phys);
+    const auto page = share.page.address_in(row->profile.windows, edges_.aperture.fabric_base);
 
     const std::string_view home_name = row->profile.home_dir.empty()
         ? edges_.negotiated.core_name().view()

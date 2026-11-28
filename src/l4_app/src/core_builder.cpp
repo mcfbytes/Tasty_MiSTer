@@ -661,7 +661,9 @@ std::array<LwSector::Card, proto::link::SectorBlockDecl::kCards> CoreBuilder::gr
 Ex<hal::ApertureRegion> CoreBuilder::card_region_(
     const proto::link::SectorBlockDecl::Card& card
 ) const noexcept {
-    return terms_.aperture.resolve(card.wsrc, card.extent.bytes(), "lw-card-image");
+    return terms_.aperture.physical_of(card.wsrc).and_then([&](os::PhysAddr at) {
+        return terms_.aperture.resolve(at, card.extent.bytes(), "lw-card-image");
+    });
 }
 
 Ex<LwSector> CoreBuilder::grant_sector(

@@ -479,8 +479,10 @@ bool Programmer::programmed() const {
 }
 
 static_assert(
-    hal::board_by_id(hal::BoardId::De10Nano).program.quantum.value() == hal::QuantumBytes{32u}
-    && hal::board_by_id(hal::BoardId::De10Nano).program.align.value() == hal::AlignBytes{4u}
+    hal::board_by_id(hal::BoardId::De10Nano).program.geometry()->quantum.value()
+        == hal::QuantumBytes{32u}
+    && hal::board_by_id(hal::BoardId::De10Nano).program.geometry()->align.value()
+        == hal::AlignBytes{4u}
 );
 
 }

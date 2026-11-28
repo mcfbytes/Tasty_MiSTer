@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -14,7 +15,7 @@
 namespace mister::hal {
 
 struct FabricRegion {
-    std::uint32_t offset;
+    FabricBytes offset;
     std::uint32_t len;
     const char* name;
 };
@@ -28,9 +29,12 @@ struct FabricRegion {
     if (ap.region.len > std::numeric_limits<std::uint32_t>::max())
         return false;
     const auto extent = static_cast<std::uint32_t>(ap.region.len);
+    const FabricBytes room{extent};
     if (r.len == 0)
-        return r.offset < extent;
-    return span_fits(r.offset, r.len, extent);
+        return r.offset < room;
+    const std::optional<FabricAddr> end = (FabricAddr{} + r.offset)
+                                              .checked_advanced(FabricBytes{r.len});
+    return end && *end <= FabricAddr{} + room;
 }
 
 [[nodiscard]] constexpr bool fabric_rows_well_formed(

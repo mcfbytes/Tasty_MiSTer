@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hal/axi.h"
 
+#include "uio_node.h"
+
+#include "hal/fact_field.h"
 #include "hal/fpga_memory.h"
 #include "hal/phys_region.h"
 #include "os/map_length.h"
@@ -8,6 +11,7 @@
 #include "os/small_file.h"
 #include "os/uio_handle.h"
 
+#include "infra/byte_count.h"
 #include "infra/byte_view.h"
 #include "infra/parse_int.h"
 #include "infra/persist.h"
@@ -17,6 +21,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -25,21 +30,6 @@
 #include <string_view>
 
 namespace mister::hal {
-
-namespace {
-
-[[nodiscard]] std::optional<UniqueFd> open_uio_node(os::UioMinor minor) noexcept {
-    std::array<char, os::kUioDevPathBuf> path{};
-    if (!os::format_path(std::span<char>(path), "/dev/uio%s", minor.text().c_str())) {
-        return std::nullopt;
-    }
-    const int raw = ::open(path.data(), O_RDWR | O_CLOEXEC);
-    if (raw < 0)
-        return std::nullopt;
-    return std::optional<UniqueFd>{UniqueFd{raw}};
-}
-
-}
 
 namespace detail {
 namespace {
@@ -94,7 +84,7 @@ std::size_t page_size() noexcept {
 
     const auto idx = os::find_uio_node(uio_name);
     if (idx) {
-        if (const auto fd = open_uio_node(*idx)) {
+        if (const auto fd = detail::open_uio_node(*idx)) {
 
             auto pages = os::MmioRegion::map_uio(
                 fd->get(),
@@ -130,14 +120,15 @@ void regs_write64(volatile void* base, std::size_t byte_off, std::uint64_t v) {
     auto* at = reinterpret_cast<volatile std::uint64_t*>(
         reinterpret_cast<volatile std::byte*>(base) + byte_off
     );
-#if defined(__arm__)
 
     if ((reinterpret_cast<std::uintptr_t>(at) & (alignof(std::uint64_t) - 1u)) != 0u) {
         fatal(
-            Error{Errc::contract, ERR_SITE(), static_cast<std::uint32_t>(byte_off)},
+            infra::ByteCount::of(byte_off).refusal(Errc::contract, ERR_SITE()),
             "regs_write64: unaligned OCRAM store"
         );
     }
+#if defined(__arm__)
+
     __asm__ volatile("strd %Q0, %R0, [%1]" : : "r"(v), "r"(at) : "memory");
 #else
     *at = v;
@@ -162,34 +153,6 @@ bool is_word_aligned(const std::byte* p) noexcept {
 
 }
 
-namespace {
-
-template <class T>
-std::optional<T> uio_map_attr(const char* root, os::UioMinor minor, const char* leaf) noexcept {
-    std::array<char, os::kUioMapAttrPathBuf> path{};
-    if (!os::format_path(
-            std::span<char>(path),
-            "%s/uio%s/maps/map0/%s",
-            root,
-            minor.text().c_str(),
-            leaf
-        )) {
-        return std::nullopt;
-    }
-    std::array<char, 32> buf{};
-    const auto got = os::read_small_file(path.data(), std::span<char>(buf));
-    if (!got || got->empty() || got->size() >= buf.size())
-        return std::nullopt;
-    std::string_view text = infra::trim_line_end(infra::as_text(*got));
-
-    if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
-        text.remove_prefix(2);
-    }
-    return infra::parse_int<T>(text, 16);
-}
-
-}
-
 std::optional<ApertureNode> resolve_aperture(
     const char* sysfs_root,
     const ApertureNodeDecl& node,
@@ -204,8 +167,8 @@ std::optional<ApertureNode> resolve_aperture(
     if (!idx)
         return std::nullopt;
 
-    const auto addr = uio_map_attr<std::uint32_t>(sysfs_root, *idx, "addr");
-    const auto size = uio_map_attr<std::uint32_t>(sysfs_root, *idx, "size");
+    const auto addr = detail::uio_map_attr<std::uint32_t>(sysfs_root, *idx, "addr");
+    const auto size = detail::uio_map_attr<std::uint32_t>(sysfs_root, *idx, "size");
     if (!addr || !size)
         return std::nullopt;
 
@@ -223,8 +186,20 @@ Ex<FpgaMemory> FpgaMemory::map_aperture(
     const ApertureRegion& r,
     os::MmioRegion::Access access
 ) {
+
+    const Ex<os::MmioRegion::Attr> kind = node.map.resolve(
+        ERR_SITE(),
+        fact_ordinal(FactField::MemoryApertureMap)
+    );
+    if (!kind)
+        return std::unexpected(kind.error());
+    if (*kind != os::MmioRegion::Attr::UncachedNormal) {
+        return std::unexpected(
+            Error{Errc::unimplemented, ERR_SITE(), fact_ordinal(FactField::MemoryApertureMap)}
+        );
+    }
     if (const auto found = resolve_aperture(os::kUioClassRoot, node, r.region())) {
-        if (const auto fd = open_uio_node(found->minor)) {
+        if (const auto fd = detail::open_uio_node(found->minor)) {
 
             if (auto mem = map_uio(fd->get(), found->base, r, access))
                 return mem;

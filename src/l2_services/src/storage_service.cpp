@@ -52,6 +52,9 @@ proto::StorageStatus status_of(Errc e) noexcept {
         case Errc::seat_absent:
         case Errc::contract:
         case Errc::choice_needed:
+        case Errc::link_absent:
+        case Errc::dev_mem_renounced:
+        case Errc::base_mismatch:
             return proto::StorageStatus::Refused;
     }
 

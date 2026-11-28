@@ -74,6 +74,7 @@
 #include "infra/opt_ref.h"
 #include "app/cmos_keeper.h"
 #include "app/reload_hold.h"
+#include "hal/board_link.h"
 #include "hal/ocram_presence.h"
 #include "hal/pin_levels.h"
 #include "infra/park_timeout.h"
@@ -167,6 +168,8 @@ public:
         infra::OptRef<const ConfigValueCell> config_value_cell{};
 
         infra::OptRef<svc::NicControlInbox> nic{};
+
+        hal::LinkStanding link_standing = hal::LinkStanding::Live;
     };
     template <class T>
     using Cell = xthread::Telemetry<T, SeatTag::Main>;
@@ -432,6 +435,8 @@ private:
     void finish_ladder_(const OwnerLadder::Ended& end);
     void drop_ladder_();
     void note_memsz_(const UiRequest::LoadCore& req) noexcept;
+    [[nodiscard]] bool link_stands_by_() const noexcept;
+    void end_boot_unlinked_() noexcept;
     void release_and_await_identity_(proto::BindGeneration gen) noexcept;
     void order_bind_decoders_(
         proto::LinkOp::DecoderTable table,
@@ -559,6 +564,8 @@ private:
     SwitchPark& park_;
     LinkTxChannel<SeatTag::Main>& inbox_;
     LinkRxChannel<SeatTag::Main>& rx_;
+
+    const hal::LinkStanding link_standing_;
     IdentityRecordCell& identity_record_cell_;
     CoreIni ini_;
     EventQueue<SeatTag::Main>::Producer owner_events_;

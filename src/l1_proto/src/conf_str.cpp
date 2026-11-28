@@ -7,7 +7,7 @@
 
 namespace mister::proto {
 
-Ex<ConfStr> ConfStr::parse(std::string_view raw, hal::PhysRegion aperture) {
+Ex<ConfStr> ConfStr::parse(std::string_view raw, hal::FabricSpan aperture) {
     ConfStr c;
     const auto fields = split(raw, ';');
     if (fields.empty()) {

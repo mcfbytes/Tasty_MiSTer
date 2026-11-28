@@ -49,7 +49,7 @@ Ex<CompanionWalk> CompanionSlot::plan(std::string_view path) {
     const cores::CompanionAsk ask{
         .path = path,
         .mailbox_live = attached_,
-        .aperture_base = aperture_base_
+        .fabric_base = fabric_base_
     };
     auto plan = companion_->plan(ask);
     if (!plan)

@@ -15,6 +15,7 @@ MOVIES=$TASTY_DIR/movies
 CATALOG=$TASTY_DIR/tas-catalog.tsv
 LOCALCAT=$TASTY_DIR/catalog.local.tsv
 CACHE=$TASTY_DIR/scan-cache.tsv
+# The armhf binary. Releases also carry tasty-aarch64; an aarch64 board would pick it by `uname -m`.
 TASTY_URL=${TASTY_URL:-https://github.com/mcfbytes/Tasty_MiSTer/releases/latest/download/tasty}
 TASTY_SHA_URL=${TASTY_SHA_URL:-https://github.com/mcfbytes/Tasty_MiSTer/releases/latest/download/tasty.sha256}
 TASTY_CATALOG_URL=${TASTY_CATALOG_URL:-https://raw.githubusercontent.com/mcfbytes/Tasty_MiSTer/main/data/tas-catalog.tsv}

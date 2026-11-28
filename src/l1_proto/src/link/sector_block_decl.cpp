@@ -128,7 +128,7 @@ constexpr DirEntryFacts kFacts{
             .reads = carries(card, CardFlag::Read),
             .writes = carries(card, CardFlag::Write),
             .frame_words = card.low16(),
-            .wsrc = e->word(kCardWords[c].wsrc).phys_addr(),
+            .wsrc = e->word(kCardWords[c].wsrc).fabric_addr(),
             .extent = e->word(kCardWords[c].extent).map_length()
         };
     }

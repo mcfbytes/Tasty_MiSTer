@@ -9,7 +9,7 @@
 
 namespace mister::fw {
 
-NicBlock::NicBlock(std::span<const hal::PhysRegion> regions, OpenVerdict& verdict) noexcept {
+NicBlock::NicBlock(std::span<const hal::RegionDecl> regions, OpenVerdict& verdict) noexcept {
     const auto page = hal::BoardRegions::hps_region(regions, hal::RegionId::NicMailbox);
     if (!page)
         return;

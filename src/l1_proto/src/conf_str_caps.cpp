@@ -114,7 +114,7 @@ std::optional<IrqClass> irq_class_from(std::string_view name) {
 
 }
 
-std::string_view ConfStrCaps::try_ss(std::string_view rest, hal::PhysRegion aperture) {
+std::string_view ConfStrCaps::try_ss(std::string_view rest, hal::FabricSpan aperture) {
     if (!infra::istarts_with(rest, kSsToken))
         return rest;
     std::size_t p = kSsToken.size();

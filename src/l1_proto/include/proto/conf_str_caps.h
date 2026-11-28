@@ -17,7 +17,7 @@
 #include "proto/capability.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "hal/phys_region.h"
+#include "hal/fabric_span.h"
 #include "hal/types.h"
 #include "os/types.h"
 #include "proto/irq_binding.h"
@@ -29,7 +29,7 @@ class ConfStrCaps {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    [[nodiscard]] std::string_view try_ss(std::string_view rest, hal::PhysRegion aperture);
+    [[nodiscard]] std::string_view try_ss(std::string_view rest, hal::FabricSpan aperture);
     [[nodiscard]] std::string_view try_uart(std::string_view rest);
     [[nodiscard]] std::string_view try_midi(std::string_view rest);
     [[nodiscard]] Ex<std::string_view> try_irq(std::string_view rest);

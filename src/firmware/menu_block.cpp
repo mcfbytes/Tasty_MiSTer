@@ -18,7 +18,7 @@ using namespace mister;
 
 namespace {
 
-hal::PhysRegion framebuffer_region(std::span<const hal::PhysRegion> rows) noexcept {
+hal::PhysRegion framebuffer_region(std::span<const hal::RegionDecl> rows) noexcept {
     const auto row = hal::BoardRegions::aperture_region(rows, hal::RegionId::VideoFb);
     return row ? row->region() : hal::PhysRegion{};
 }
@@ -60,7 +60,12 @@ MenuBlock::MenuBlock(
               .diag = parts.wires.diag
           }
       },
-      hps_fb_{parts.wires.video.mode_sink(), parts.wires.video, framebuffer_region(plat.regions)},
+      hps_fb_{
+          parts.wires.video.mode_sink(),
+          parts.wires.video,
+          framebuffer_region(plat.regions),
+          plat.fpga_mem
+      },
       ui_vt_switch_{},
       fb_terminal_host_{ui::FbTerminalHost::Wiring{
           .fb = hps_fb_,

@@ -8,6 +8,7 @@ add_library(mister_os STATIC
   src/epoll_floor.cpp
   src/epoll_set.cpp
   src/evdev.cpp
+  src/linux_fbdev_probe.cpp
   src/file_create.cpp
   src/framebuffer.cpp
   src/i2c_device.cpp
@@ -26,6 +27,7 @@ add_library(mister_os STATIC
   src/small_file.cpp
   src/stack_touch.cpp
   src/sync.cpp
+  src/linux_system_reset.cpp
   src/task_sched.cpp
   src/thread_cpu_clock.cpp
   src/timer_slack.cpp
@@ -78,6 +80,8 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/epoll_floor.h
   os/epoll_set.h
   os/evdev.h
+  os/fbdev_probe.h
+  os/linux_fbdev_probe.h
   os/file_create.h
   os/framebuffer.h
   os/i2c_device.h
@@ -102,9 +106,12 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/raw_monotonic_clock.h
   os/replace_file.h
   os/run_sync.h
+  os/screen_types.h
   os/small_file.h
   os/stack_touch.h
   os/sync.h
+  os/system_reset.h
+  os/linux_system_reset.h
   os/task_sched.h
   os/thread_cpu_clock.h
   os/timer_slack.h

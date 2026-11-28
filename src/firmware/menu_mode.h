@@ -102,7 +102,9 @@ private:
         void unknown_board(const hal::CompatibleBlob& blob) const override;
         void irq_pins(const hal::IrqPinReport& pinned) const override;
         void kernel(os::KernelRt kernel) const override;
+        void wrong_model(const hal::BoardProfile& board, std::string_view dt_model) const override;
         void fabric_not_ready(const hal::BoardProfile& board) const override;
+        void link_stands_by(const hal::BoardProfile& board) const override;
         void wedged(std::string_view line) const noexcept override;
         void unconfigured(const app::LinkSession& session) const override;
     };

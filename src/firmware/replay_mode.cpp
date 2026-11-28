@@ -39,7 +39,7 @@ namespace mister::fw {
 namespace {
 
 std::optional<hal::ApertureRegion> framebuffer_region(
-    std::span<const hal::PhysRegion> rows
+    std::span<const hal::RegionDecl> rows
 ) noexcept {
     return hal::BoardRegions::aperture_region(rows, hal::RegionId::VideoFb);
 }
@@ -228,18 +228,29 @@ void ReplayMode::QuietVoice::board(
         break;
     }
     if (args_.record)
-        tasty_warn_record_writeback(
-            args_.record->view(),
-            hal::seat_of(board.threads, SeatTag::RT).cpu
-        );
+        tasty_warn_record_writeback(args_.record->view(), board.threads);
 }
 
 void ReplayMode::QuietVoice::unknown_board(const hal::CompatibleBlob&) const {
     tasty_say("tasty: no board profile claims this device tree");
 }
 
+void ReplayMode::QuietVoice::wrong_model(
+    const hal::BoardProfile& board,
+    std::string_view dt_model
+) const {
+    char buf[256];
+    tasty_say(
+        tasty_render(buf, "tasty: board {}: device-tree model \"{}\"", board.model, dt_model)
+    );
+}
+
 void ReplayMode::QuietVoice::fabric_not_ready(const hal::BoardProfile&) const {
     tasty_say("tasty: FPGA not ready");
+}
+
+void ReplayMode::QuietVoice::link_stands_by(const hal::BoardProfile&) const {
+    tasty_say("tasty: FPGA link stands by; continuing dark");
 }
 
 void ReplayMode::QuietVoice::wedged(std::string_view line) const noexcept {
@@ -302,6 +313,7 @@ ReplayMode::Owner::Owner(
            .run_exit = run_exit,
            .status = status,
            .video_fb = framebuffer_region(plat.regions),
+           .aperture = plat.fpga_mem,
            .direct_video_ini = device.owner_.direct_video_ini_cell()},
           args,
           run

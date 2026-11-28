@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <compare>
 #include <concepts>
 #include <cstddef>
@@ -266,6 +267,8 @@ struct LwOffset {
         return want.v != 0 && want.v <= window.v && v <= window.v - want.v;
     }
 
+    [[nodiscard]] constexpr LwExtent lead() const noexcept { return LwExtent{v}; }
+
     [[nodiscard]] constexpr std::size_t dword_index() const noexcept { return v / kDword; }
 
     [[nodiscard]] constexpr std::uint32_t distance_to(LwOffset from) const noexcept {
@@ -301,23 +304,51 @@ constexpr LwOffset LwExtent::from_origin() const noexcept {
 }
 
 struct FpgaAperture;
+struct LinkHalves;
+
+struct FabricBytes {
+    std::uint32_t v = 0;
+    using affine_count = FabricBytes;
+
+    [[nodiscard]] static constexpr std::optional<FabricBytes> of(os::MapLength n) noexcept {
+        if (n.bytes() > std::numeric_limits<std::uint32_t>::max())
+            return std::nullopt;
+        return FabricBytes{static_cast<std::uint32_t>(n.bytes())};
+    }
+
+    [[nodiscard]] constexpr os::PhysAddr past(os::PhysAddr base) const noexcept {
+        return base.advanced(v);
+    }
+
+    friend constexpr bool operator==(FabricBytes, FabricBytes) = default;
+    friend constexpr auto operator<=>(FabricBytes, FabricBytes) = default;
+};
 
 struct FabricAddr {
     std::uint32_t v = 0;
+    using affine_count = FabricBytes;
 
     [[nodiscard]] constexpr std::optional<os::PhysAddr> physical_in(
         const FpgaAperture& aperture
     ) const noexcept;
 
-    [[nodiscard]] static constexpr std::optional<FabricAddr> of(os::PhysAddr a) noexcept {
-        if (a.v > std::numeric_limits<std::uint32_t>::max())
-            return std::nullopt;
-        return FabricAddr{static_cast<std::uint32_t>(a.v)};
-    }
-
     [[nodiscard]] constexpr FabricAddr advanced(std::uint32_t bytes) const noexcept {
         return FabricAddr{v + bytes};
     }
+
+    [[nodiscard]] constexpr std::optional<FabricAddr> checked_advanced(
+        FabricBytes n
+    ) const noexcept {
+        if (n > headroom())
+            return std::nullopt;
+        return *this + n;
+    }
+
+    [[nodiscard]] constexpr FabricBytes headroom() const noexcept {
+        return FabricBytes{std::numeric_limits<std::uint32_t>::max() - v};
+    }
+
+    [[nodiscard]] constexpr LinkHalves halves() const noexcept;
 
     [[nodiscard]] constexpr os::PhysAddr folded_into(
         os::PhysAddr base,

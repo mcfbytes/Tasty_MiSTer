@@ -44,6 +44,10 @@ public:
         return redeem(Lend::of(pages, lead));
     }
 
+    [[nodiscard]] static Block of(const os::MmioRegion& pages, os::MapLength lead) noexcept {
+        return redeem(Lend::of(pages, lead));
+    }
+
     [[nodiscard]] static Block over(std::span<std::uint32_t> words) noexcept {
         return redeem(Lend::over(words));
     }

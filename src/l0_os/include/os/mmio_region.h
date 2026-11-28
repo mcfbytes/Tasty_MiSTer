@@ -61,6 +61,8 @@ public:
         Access access = Access::ReadWrite
     );
 
+    static void renounce_dev_mem() noexcept;
+
     [[nodiscard]] static Ex<MmioRegion> map_fd(
         int fd,
         MapOffset offset,

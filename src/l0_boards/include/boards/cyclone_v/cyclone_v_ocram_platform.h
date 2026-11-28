@@ -25,13 +25,17 @@ public:
     [[nodiscard]] static Ex<OcramPlatform> open(BridgeLends lends) noexcept;
 
     [[nodiscard]] bool f2h_bridge_released() const override;
-    void disarm_warm_boot() override;
-    void clear_ecc_flags() override;
+
+    void prepare_for_host_stores() override;
 
 private:
     OcramPlatform(hal::RegisterWindow<RstMgr> rst, hal::RegisterWindow<SysMgr> sys) noexcept
         : rst_(std::move(rst)),
           sys_(std::move(sys)) {}
+
+    void disarm_warm_boot();
+
+    void clear_ecc_flags();
 
     hal::RegisterWindow<RstMgr> rst_;
     hal::RegisterWindow<SysMgr> sys_;

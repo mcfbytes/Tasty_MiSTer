@@ -25,7 +25,7 @@ Ex<MirrorFill> MirrorFill::open(
     if (source == nullptr || !mirror.fits(windows)) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    const auto fabric = mirror.at.address_in(windows, aperture.region.phys);
+    const auto fabric = mirror.at.address_in(windows, aperture.fabric_base);
     if (!fabric)
         return std::unexpected(fabric.error());
     const auto phys = aperture.physical_of(*fabric);

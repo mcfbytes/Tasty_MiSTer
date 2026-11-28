@@ -17,9 +17,7 @@ protected:
 public:
     [[nodiscard]] virtual bool f2h_bridge_released() const = 0;
 
-    virtual void disarm_warm_boot() = 0;
-
-    virtual void clear_ecc_flags() = 0;
+    virtual void prepare_for_host_stores() = 0;
 };
 
 }

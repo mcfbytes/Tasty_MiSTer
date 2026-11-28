@@ -137,6 +137,11 @@ bool GpoGpiPort::ready() const {
     return !read_gpi().test(kGpiNotReadyField);
 }
 
+LinkStanding GpoGpiPort::standing() const noexcept {
+    TASTY_SEAT_BODY(GpoGpiPort);
+    return LinkStanding::Live;
+}
+
 PinSample GpoGpiPort::sample() const noexcept {
     return decode_sample(read_gpi());
 }

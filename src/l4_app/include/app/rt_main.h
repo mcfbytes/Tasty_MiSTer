@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "app/replay/replay_ring.h"
@@ -67,7 +68,11 @@ public:
         infra::OptRef<const xthread::WakeFlag> disk_activity{};
     };
 
-    RtMain(reactor::Executive& exec, const hal::LinkTimingValues& timing, Wiring wiring) noexcept
+    RtMain(
+        reactor::Executive& exec,
+        const std::optional<hal::LinkTimingValues>& timing,
+        Wiring wiring
+    ) noexcept
         : exec_(exec),
           session_(wiring.session),
           input_(wiring.input),
@@ -89,7 +94,9 @@ public:
               (wiring.lamp && wiring.disk_activity) ? wiring.disk_activity
                                                     : infra::OptRef<const xthread::WakeFlag>{}
           ),
-          round_budget_words_(proto::FioWordCount{timing.round_budget_words}) {}
+          round_budget_words_(
+              timing ? proto::FioWordCount{timing->round_budget_words} : proto::FioWordCount{}
+          ) {}
 
     RtMain(const RtMain&) = delete;
     RtMain& operator=(const RtMain&) = delete;

@@ -20,6 +20,7 @@
 #include "cores/tas/movie_codec.h"
 #include "cores/tas/movie_system.h"
 #include "hal/aperture_region.h"
+#include "hal/fpga_aperture.h"
 #include "infra/xthread/coworker.h"
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
@@ -117,6 +118,7 @@ public:
 
         TastyStatusFile& status;
         std::optional<hal::ApertureRegion> video_fb{};
+        hal::FpgaAperture aperture{};
 
         const xthread::Telemetry<std::uint8_t, SeatTag::Main>& direct_video_ini;
     };

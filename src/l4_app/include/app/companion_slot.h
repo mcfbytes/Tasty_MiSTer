@@ -10,6 +10,7 @@
 #include "app/negotiated_core.h"
 #include "app/owner_tally.h"
 #include "cores/companion.h"
+#include "hal/types.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -30,13 +31,13 @@ public:
         const svc::Vfs& vfs,
         const NegotiatedCore& negotiated,
         OwnerTally& tally,
-        os::PhysAddr aperture_base,
+        hal::FabricAddr fabric_base,
         infra::OptRef<pcm::CompanionHost::Binds> binds
     ) noexcept
         : vfs_(vfs),
           negotiated_(negotiated),
           tally_(tally),
-          aperture_base_(aperture_base),
+          fabric_base_(fabric_base),
           binds_(binds) {}
 
     CompanionSlot(const CompanionSlot&) = delete;
@@ -53,7 +54,7 @@ private:
     const svc::Vfs& vfs_;
     const NegotiatedCore& negotiated_;
     OwnerTally& tally_;
-    os::PhysAddr aperture_base_;
+    hal::FabricAddr fabric_base_;
     infra::OptRef<pcm::CompanionHost::Binds> binds_;
     std::unique_ptr<cores::ICompanion> companion_{};
     bool attached_ = false;

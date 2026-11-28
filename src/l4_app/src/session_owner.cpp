@@ -124,6 +124,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
     : park_(park),
       inbox_(link.inbox),
       rx_(link.rx),
+      link_standing_(link.link_standing),
       identity_record_cell_(link.identity_record_cell),
       ini_(link.config_cell, link.ini_cell, link.storage, link.ops.sleeper, link.boot_handoff),
       owner_events_(link.owner_events.producer()),
@@ -179,7 +180,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .ini = link.ini_cell
           }
       ),
-      companion_(vfs_, negotiated_, tally_, aperture_.region.phys, link.companion_binds),
+      companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.companion_binds),
       window_map_(link.window_map),
       ftx_level_cell_(link.file_tx_level_cell),
       belt_(
@@ -495,11 +496,20 @@ void SessionOwner::program_() {
         f.bound = os::Deadline::in(clock_, start_bound_);
         const phase::Stimulus on = b->program == CoreSwitch::Programmed::Failed
             ? phase::Stimulus::ProgramFailed
-            : phase::Stimulus::ProgramOk;
+            : link_stands_by_() ? phase::Stimulus::ProgramUnlinked
+                                : phase::Stimulus::ProgramOk;
         judge_(phase_.take(on, f), on);
     }
-    if (b && b->program != CoreSwitch::Programmed::Failed)
-        release_and_await_identity_(switch_.bind_generation());
+    if (!b || b->program == CoreSwitch::Programmed::Failed)
+        return;
+
+    if (link_stands_by_()) {
+        switch_.end(
+            proto::LinkOp::AbortSwitch{.why = Errc::link_absent, .gen = switch_.bind_generation()}
+        );
+        return;
+    }
+    release_and_await_identity_(switch_.bind_generation());
 }
 
 void SessionOwner::swap_launcher_() {
@@ -967,11 +977,23 @@ void SessionOwner::service_boot(const UiRequest::LoadCore& req) {
 
     front_end_armed_ = !req.path.empty() && !names_front_end_image(req.path.view(), req.xml);
     before_seats_ = true;
-    order_hold_reset_();
-    order_bind_decoders_(proto::LinkOp::DecoderTable::PreSession, proto::BindGeneration{kBootGen});
+    if (!link_stands_by_()) {
+        order_hold_reset_();
+        order_bind_decoders_(
+            proto::LinkOp::DecoderTable::PreSession,
+            proto::BindGeneration{kBootGen}
+        );
+    }
 
     const CoreSwitch::StepArg arg = switch_.step_arg(switch_.program_at_boot(*this));
     switch_.latch_step_arg(arg);
+
+    if (arg.loaded && link_stands_by_()) {
+        phase_edge_(phase::Stimulus::ProgramUnlinked);
+        end_boot_unlinked_();
+        publish_fabric_();
+        return;
+    }
     (void)order_refusable_(
         proto::LinkOp::ApplyCore{.loaded = arg.loaded, .gen = proto::BindGeneration{kBootGen}}
     );
@@ -1569,6 +1591,9 @@ void SessionOwner::refuse_started_switch_(Errc why, phase::Stimulus on) noexcept
 }
 
 void SessionOwner::expect_boot_negotiate() noexcept {
+
+    if (link_stands_by_())
+        return end_boot_unlinked_();
     switch_.latch_pending(UiRequest::LoadCore{}, kUncaused);
     switch_.latch_step_arg(CoreSwitch::StepArg{.loaded = true});
     front_end_armed_ = true;
@@ -2085,7 +2110,7 @@ void SessionOwner::on(const proto::LinkEvent::ConfStr& c) {
         refuse_started_switch_(c.err, phase::Stimulus::ConfStrRefused);
         return;
     }
-    const auto accepted = negotiated_.accept(c, aperture_.region);
+    const auto accepted = negotiated_.accept(c, aperture_);
     if (!accepted) {
 
         if (awaited) {
@@ -2280,6 +2305,16 @@ void SessionOwner::forget_core() noexcept {
     TASTY_SEAT_BODY(SessionOwner);
     boot_companion_ = PathText{};
     forget_core_();
+}
+
+bool SessionOwner::link_stands_by_() const noexcept {
+    return link_standing_ == hal::LinkStanding::StandsBy;
+}
+
+void SessionOwner::end_boot_unlinked_() noexcept {
+    (void)order_refusable_(
+        proto::LinkOp::AbortSwitch{.why = Errc::link_absent, .gen = proto::BindGeneration{kBootGen}}
+    );
 }
 
 void SessionOwner::release_and_await_identity_(proto::BindGeneration gen) noexcept {

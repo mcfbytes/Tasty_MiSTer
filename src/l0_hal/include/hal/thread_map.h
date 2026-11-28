@@ -501,6 +501,10 @@ constexpr os::CpuId max_cpu(const ThreadMap& m) noexcept {
     return hi;
 }
 
+constexpr os::CpuSet housekeeping_cpus(const ThreadMap& m) noexcept {
+    return max_cpu(m).set_through().without(seat_of(m, SeatTag::RT).cpu.as_set());
+}
+
 constexpr bool cpus_within(const ThreadMap& m, std::size_t online_cpus) noexcept {
     if (online_cpus == 0)
         return false;

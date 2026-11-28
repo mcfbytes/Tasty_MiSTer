@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "infra/error.h"
-#include "hal/phys_region.h"
+#include "hal/fabric_span.h"
 #include "hal/types.h"
 #include "infra/prelude.h"
 #include "os/types.h"
@@ -27,7 +27,7 @@ class ConfStr {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    [[nodiscard]] static Ex<ConfStr> parse(std::string_view raw, hal::PhysRegion aperture);
+    [[nodiscard]] static Ex<ConfStr> parse(std::string_view raw, hal::FabricSpan aperture);
 
     const std::string& name() const noexcept { return name_; }
 

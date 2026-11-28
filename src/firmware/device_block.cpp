@@ -449,8 +449,8 @@ DeviceBlock::DeviceBlock(
           .services = services_(),
           .osd_mask_cell = infra::OptRef<app::OsdMaskCell>{osd_mask_cell_},
       },
-      session_{plat.link, plat.link, plat.link, plat.fpga_mem.region, events_, parts_},
-      bitstream_{plat.programmer, plat.bridges, plat.vfs, plat.program},
+      session_{plat.link, plat.link, plat.link, plat.link_standing, events_, parts_},
+      bitstream_{plat.programmer, plat.bridges, plat.vfs, plat.program_chunk},
       nic_{plat.regions, opened_},
       owner_{
           switch_park_,
@@ -526,7 +526,8 @@ DeviceBlock::DeviceBlock(
               .menu_focus_cell = infra::OptRef<const app::MenuFocusCell>{menu_focus_cell_},
               .config_value_cell = infra::OptRef<
                   const app::ConfigValueCell>{session_.config_value_cell()},
-              .nic = nic_.inbox()
+              .nic = nic_.inbox(),
+              .link_standing = plat.link_standing
           }
       },
       frame_counter_{app::CoreFrameCounter::Wiring{

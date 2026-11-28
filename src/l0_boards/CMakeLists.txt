@@ -1,4 +1,8 @@
 add_library(mister_boards STATIC
+  src/agilex5/agilex5_bridges.cpp
+  src/agilex5/agilex5_fabric_reach.cpp
+  src/agilex5/agilex5_fb_scanout.cpp
+  src/agilex5/agilex5_programmer.cpp
   src/cyclone_v/cyclone_v_bridges.cpp
   src/cyclone_v/cyclone_v_ocram_platform.cpp
   src/cyclone_v/cyclone_v_uboot_handoff_page.cpp
@@ -13,6 +17,10 @@ target_link_libraries(mister_boards
   PRIVATE tasty_options)
 
 tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
+  boards/agilex5/agilex5_bridges.h
+  boards/agilex5/agilex5_fabric_reach.h
+  boards/agilex5/agilex5_fb_scanout.h
+  boards/agilex5/agilex5_programmer.h
   boards/cyclone_v/cyclone_v_bridges.h
   boards/cyclone_v/cyclone_v_ocram_platform.h
   boards/cyclone_v/cyclone_v_rstmgr.h

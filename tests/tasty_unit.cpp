@@ -24,7 +24,11 @@
 #include "cores/tas/movie_system.h"
 #include "cores/registry.h"
 #include "cores/tas/rom_digest.h"
+#include "app/fb_view.h"
+#include "app/output_size.h"
 #include "hal/boards_table.h"
+#include "hal/fpga_memory.h"
+#include "hal/link_halves.h"
 #include "hal/core_signals.h"
 #include "hal/spi_transport.h"
 #include "proto/link/link.h"
@@ -757,6 +761,74 @@ void test_movie_system_path() {
 void test_splash_pixel() {
     CHECK(fw::TastySplash::pixel(0, 0) == 0xFF101018u);
     CHECK(fw::TastySplash::pixel(16, 16) != 0xFF101018u);
+}
+
+void test_splash_refuses_a_framebuffer_its_aperture_cannot_name() {
+    const hal::FpgaAperture& de10 = hal::board_by_id(hal::BoardId::De10Nano).fpga_mem;
+    const hal::FpgaAperture& de25 = hal::board_by_id(hal::BoardId::De25Nano).fpga_mem;
+    const hal::PhysRegion fb = hal::region(
+        hal::board_by_id(hal::BoardId::De10Nano),
+        hal::RegionId::VideoFb
+    );
+    const auto region = de10.resolve(fb.phys, fb.len, fb.name);
+    CHECK(region.has_value());
+    if (!region)
+        return;
+    fw::TastySplash splash;
+    const SeatScope seat{SeatTag::Ui};
+    const auto refused = splash.map(*region, de25);
+    CHECK(!refused.has_value() && refused.error().code == Errc::aperture_range);
+    CHECK(!splash.mapped());
+}
+
+void test_splash_sends_its_pixels_at_their_core_address() {
+    struct WordWire final : svc::video::VideoService::IVideoWireSink {
+        std::vector<hal::LinkWord> words;
+
+        Ex<void> publish(proto::UioOp, std::span<const hal::LinkWord> w) override {
+            words.assign(w.begin(), w.end());
+            return {};
+        }
+    };
+
+    constexpr hal::FabricAddr kDe10FbCore = *hal::kDe10Profile.fpga_mem.declared_core_name(
+        hal::region(hal::kDe10Profile, hal::RegionId::VideoFb).phys
+    );
+    const hal::FpgaAperture& de10 = hal::kDe10Profile.fpga_mem;
+    const hal::FpgaAperture& de25 = hal::kDe25Profile.fpga_mem;
+    const hal::PhysRegion de10_fb = hal::region(hal::kDe10Profile, hal::RegionId::VideoFb);
+
+    struct Case {
+        const hal::FpgaAperture& aperture;
+        os::PhysAddr fb;
+        hal::FabricAddr wire;
+    };
+
+    const SeatScope seat{SeatTag::Ui};
+    for (const Case& c :
+         {Case{de10, de10_fb.phys, kDe10FbCore.advanced(app::kFramebufferPageBytes)},
+          Case{de25, de25.region.phys, de25.fabric_base.advanced(app::kFramebufferPageBytes)}}) {
+        const auto region = c.aperture.resolve(c.fb, de10_fb.len, de10_fb.name);
+        CHECK(region.has_value());
+        if (!region)
+            continue;
+        std::vector<std::byte> backing(region->region().len);
+        fw::TastySplash splash;
+        CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region()), c.aperture)
+                  .has_value());
+        CHECK(splash.mapped());
+        WordWire wire;
+        const app::OutputSize out{
+            app::OutputPixels::of(fw::TastySplash::kDefaultW),
+            app::OutputPixels::of(fw::TastySplash::kDefaultH)
+        };
+        CHECK(splash.show(wire, out).has_value());
+        CHECK(wire.words.size() == 10u);
+        if (wire.words.size() != 10u)
+            continue;
+        const hal::LinkHalves sent{.low = wire.words[1], .high = wire.words[2]};
+        CHECK(sent == c.wire.halves());
+    }
 }
 
 void test_replay_end_names() {
@@ -4792,6 +4864,8 @@ int main(int argc, char** argv) {
     test_null_osd();
     test_movie_system_path();
     test_splash_pixel();
+    test_splash_refuses_a_framebuffer_its_aperture_cannot_name();
+    test_splash_sends_its_pixels_at_their_core_address();
     test_replay_end_names();
     test_lock_paths();
     test_return_home();

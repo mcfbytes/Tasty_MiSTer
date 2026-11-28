@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <span>
 
 #include "infra/endian.h"
@@ -12,7 +13,7 @@
 
 #include "app/fb_view.h"
 #include "app/picture_size.h"
-#include "app/video_pump.h"
+#include "hal/link_halves.h"
 #include "hal/phys_region.h"
 #include "infra/prelude.h"
 #include "svc/video/video_service.h"
@@ -69,15 +70,50 @@ std::uint32_t TastySplash::pixel(std::uint32_t x, std::uint32_t y) noexcept {
     return kArgbFg;
 }
 
-Ex<void> TastySplash::map(const hal::ApertureRegion& fb) noexcept {
+Ex<hal::FabricAddr> TastySplash::wire_address_(
+    const hal::ApertureRegion& fb,
+    const hal::FpgaAperture& aperture
+) noexcept {
+    const os::PhysAddr pixels = fb.region().phys.advanced(app::kFramebufferPageBytes);
+    const std::optional<hal::FabricAddr> wire = aperture.fabric_of(pixels);
+    if (!wire)
+        return std::unexpected(pixels.refusal(Errc::aperture_range, ERR_SITE()));
+    return *wire;
+}
+
+Ex<void> TastySplash::map(
+    const hal::ApertureRegion& fb,
+    const hal::FpgaAperture& aperture
+) noexcept {
     TASTY_SEAT_BODY(TastySplash);
     if (fb_)
         return {};
+    const auto wire = wire_address_(fb, aperture);
+    if (!wire)
+        return std::unexpected(wire.error());
+    fb_wire_ = *wire;
     fb_region_ = fb;
     auto m = hal::FpgaMemory::map(fb, os::MmioRegion::Access::ReadWrite);
     if (!m)
         return std::unexpected(m.error());
     fb_.emplace(std::move(*m));
+    return {};
+}
+
+Ex<void> TastySplash::adopt(
+    const hal::ApertureRegion& fb,
+    hal::FpgaMemory mem,
+    const hal::FpgaAperture& aperture
+) noexcept {
+    TASTY_SEAT_BODY(TastySplash);
+    if (fb_)
+        return {};
+    const auto wire = wire_address_(fb, aperture);
+    if (!wire)
+        return std::unexpected(wire.error());
+    fb_wire_ = *wire;
+    fb_region_ = fb;
+    fb_.emplace(std::move(mem));
     return {};
 }
 
@@ -153,16 +189,19 @@ bool TastySplash::blit(app::OutputSize out) noexcept {
     return true;
 }
 
-Ex<void> TastySplash::show(app::VideoPump& video, app::OutputSize out) noexcept {
+Ex<void> TastySplash::show(
+    svc::video::VideoService::IVideoWireSink& wire,
+    app::OutputSize out
+) noexcept {
     TASTY_SEAT_BODY(TastySplash);
-    if (!fb_region_)
+    if (!fb_region_ || !fb_wire_)
         return std::unexpected(Error{Errc::mmap_failed, ERR_SITE(), 0});
     const app::PictureSize size = app::PictureSize::of(out);
-    const auto halves = fb_region_->region().phys.advanced(app::kFramebufferPageBytes).low_halves();
+    const hal::LinkHalves halves = fb_wire_->halves();
     const std::array<hal::LinkWord, 10> words{
         kFbEnWord,
-        hal::LinkWord{halves[0]},
-        hal::LinkWord{halves[1]},
+        halves.low,
+        halves.high,
         size.width.wire_word(),
         size.rows.wire_word(),
         hal::LinkWord{},
@@ -171,13 +210,13 @@ Ex<void> TastySplash::show(app::VideoPump& video, app::OutputSize out) noexcept 
         (size.rows - app::PictureRows{1}).wire_word(),
         size.stride_bytes(app::PixelBytes::of(sizeof(std::uint32_t))).wire_word(),
     };
-    return video.mode_sink().publish(proto::UioOp::SetFbuf, words);
+    return wire.publish(proto::UioOp::SetFbuf, words);
 }
 
-Ex<void> TastySplash::hide(app::VideoPump& video) noexcept {
+Ex<void> TastySplash::hide(svc::video::VideoService::IVideoWireSink& wire) noexcept {
     TASTY_SEAT_BODY(TastySplash);
     const std::array<hal::LinkWord, 1> words{hal::LinkWord{}};
-    return video.mode_sink().publish(proto::UioOp::SetFbuf, words);
+    return wire.publish(proto::UioOp::SetFbuf, words);
 }
 
 }

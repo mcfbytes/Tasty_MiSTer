@@ -16,6 +16,7 @@ enum class Presence : std::uint8_t {
     Ambiguous,
     Rejected,
     Found,
+    FabricOwned,
 };
 
 enum class SubMapRole : std::uint8_t { Edid = 0, Spd, Cec };

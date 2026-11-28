@@ -92,10 +92,13 @@ constexpr auto kErrcNames = std::to_array<ErrcName>({
     {Errc::seat_absent, "seat_absent"},
     {Errc::contract, "contract"},
     {Errc::choice_needed, "choice_needed"},
+    {Errc::link_absent, "link_absent"},
+    {Errc::dev_mem_renounced, "dev_mem_renounced"},
+    {Errc::base_mismatch, "base_mismatch"},
 });
 
 consteval bool errc_names_are_ordinal() {
-    if (std::size(kErrcNames) != infra::ordinal(Errc::choice_needed) + 1)
+    if (std::size(kErrcNames) != infra::ordinal(Errc::base_mismatch) + 1)
         return false;
     for (std::size_t i = 0; i < std::size(kErrcNames); ++i) {
         if (infra::ordinal(kErrcNames[i].errc) != i)

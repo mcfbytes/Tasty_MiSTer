@@ -21,14 +21,13 @@ struct WindowSpot {
 
     [[nodiscard]] constexpr Ex<hal::FabricAddr> address_in(
         std::span<const CoreWindowDecl> windows,
-        os::PhysAddr aperture
+        hal::FabricAddr fabric_base
     ) const {
         const auto window = slot.in(windows);
         if (!window)
             return std::unexpected(offset.refusal(Errc::bad_format, ERR_SITE()));
-        const auto fabric = hal::FabricAddr::of(
-            offset.past(aperture.advanced(window->region.offset))
-        );
+        const auto row = fabric_base.checked_advanced(window->region.offset);
+        const auto fabric = row ? offset.past(*row) : std::nullopt;
         if (!fabric)
             return std::unexpected(offset.refusal(Errc::aperture_range, ERR_SITE()));
         return fabric.value_or(hal::FabricAddr{});

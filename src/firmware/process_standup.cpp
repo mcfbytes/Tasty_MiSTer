@@ -24,6 +24,7 @@
 #include "wedge_record.h"
 #include "board_parts.h"
 #include "census.h"
+#include "fabric_gate.h"
 #include "hub.h"
 #include "session_mode.h"
 #include "process_main.h"
@@ -48,7 +49,9 @@
 #include "hal/board_link.h"
 #include "hal/link_timing.h"
 #include "hal/program_geometry.h"
+#include "hal/fabric_access.h"
 #include "os/epoll_floor.h"
+#include "os/mmio_region.h"
 #include "os/task_sched.h"
 #include "svc/vfs.h"
 
@@ -339,8 +342,20 @@ ProcessStandup::Exit ProcessStandup::identify_board() {
         return mode_.refused(selected.error(), {"no board profile claims this device tree"});
     }
     const hal::BoardProfile& board = **selected;
+
+    if (board.dt_identity == hal::DtIdentity::CompatibleAndModel) {
+        const Ex<hal::DtModelText> model = hal::read_dt_model(hal::kModelPath);
+        const std::string_view model_text = model ? model->view() : std::string_view{};
+        if (const Ex<void> identity = hal::assert_dt_identity(board, model_text); !identity) {
+            mode_.voice().wrong_model(board, model_text);
+            return mode_.refused(model ? identity.error() : model.error(), {hal::kModelPath});
+        }
+    }
     board_ = infra::OptRef<const hal::BoardProfile>{board};
     mode_.voice().board(board, *compatible);
+
+    if (board.access == hal::FabricAccess::Proven)
+        os::MmioRegion::renounce_dev_mem();
 
     const fw::TopologyOutcome topology = fw::rt_topology_init(board.threads, fw::RtMode::Required);
     ev_.online_cpus = topology.online;
@@ -383,7 +398,8 @@ ProcessStandup::Exit ProcessStandup::open_platform() {
     hal::BoardWindows& windows = *(new (static_cast<void*>(g_windows_storage))
                                        hal::BoardWindows(std::move(*opened_windows)));
 
-    auto parts = fw::BoardParts::make(board, windows, stats);
+    const fw::OsSeams seams{.clock = clock_, .delay = delay_, .reset = reset_, .fbdev = fbdev_};
+    auto parts = fw::BoardParts::make(board, windows, stats, seams);
     if (!parts) {
         report(parts.error().role, parts.error().why);
         return exit_.fail();
@@ -412,18 +428,26 @@ ProcessStandup::Exit ProcessStandup::gate_fabric() {
     const hal::BoardProfile& board = *board_;
     hal::IBoardLink& link = parts_->link();
 
-    const bool fabric_ready = [&link] {
+    const fw::GateRead read = [&link] {
         const mister::SeatScope stands_in_for_rt{mister::SeatTag::RT};
-        return link.ready();
+        return fw::read_gate(link);
     }();
-    if (!fabric_ready) {
+    link_standing_ = read.standing;
+    switch (fw::gate_verdict(read, board, mode_.traits())) {
+        case fw::GateVerdict::Continue:
+            return {};
+        case fw::GateVerdict::ContinueDark:
+            mode_.voice().link_stands_by(board);
+            return {};
+        case fw::GateVerdict::QuitClean:
 
-        mode_.voice().fabric_not_ready(board);
-        if (board.verified && mode_.traits().not_ready_quits_clean)
+            mode_.voice().fabric_not_ready(board);
             std::exit(0);
-        return exit_.fail();
+        case fw::GateVerdict::Fail:
+            break;
     }
-    return {};
+    mode_.voice().fabric_not_ready(board);
+    return exit_.fail();
 }
 
 ProcessStandup::Exit ProcessStandup::open_storage() {
@@ -442,14 +466,18 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
     const hal::BoardProfile& board = *board_;
     hal::IBoardLink& link = parts_->link();
 
-    const auto link_timing = hal::LinkTimingValues::resolve(board.timing, ERR_SITE());
-    if (!link_timing) {
-        report("LinkTiming", link_timing.error());
-        return exit_.fail();
+    std::optional<hal::LinkTimingValues> link_timing{};
+    if (*link_standing_ == hal::LinkStanding::Live) {
+        const auto resolved = hal::LinkTimingValues::resolve(board.timing, ERR_SITE());
+        if (!resolved) {
+            report("LinkTiming", resolved.error());
+            return exit_.fail();
+        }
+        link_timing = *resolved;
     }
-    const auto program = hal::ProgramGeometryValues::resolve(board.program, ERR_SITE());
-    if (!program) {
-        report("ProgramGeometry", program.error());
+    const auto program_chunk = board.program.chunk(ERR_SITE(), app::kProgramBufferChunk);
+    if (!program_chunk) {
+        report("ProgramFeed", program_chunk.error());
         return exit_.fail();
     }
 
@@ -484,8 +512,9 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .vfs = *vfs_,
             .rt_evidence = ev_,
             .kernel_rt = ev_.kernel,
-            .link_timing = *link_timing,
-            .program = *program,
+            .link_timing = link_timing,
+            .program_chunk = *program_chunk,
+            .link_standing = *link_standing_,
         }
     );
 

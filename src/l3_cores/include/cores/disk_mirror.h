@@ -28,9 +28,9 @@ struct DiskMirror {
         const auto theirs = other.at.slot.in(windows);
         if (!mine || !theirs)
             return true;
-        const proto::FileSize my_at = at.offset.from_base(proto::FileSize{mine->region.offset});
+        const proto::FileSize my_at = at.offset.from_base(proto::FileSize::of(mine->region.offset));
         const proto::FileSize their_at = other.at.offset.from_base(
-            proto::FileSize{theirs->region.offset}
+            proto::FileSize::of(theirs->region.offset)
         );
         return my_at < their_at + other.room && their_at < my_at + room;
     }

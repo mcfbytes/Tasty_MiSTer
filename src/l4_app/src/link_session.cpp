@@ -85,11 +85,12 @@ LinkSession::LinkSession(
     hal::ISpiTransport& link,
     hal::ICoreSignals& signals,
     hal::IPinSampleSource& samples,
-    [[maybe_unused]] hal::PhysRegion aperture,
+    hal::LinkStanding standing,
     EventQueue<SeatTag::RT>& events,
     const LinkSessionParts& parts
 ) noexcept
     : link_(link),
+      standing_(standing),
       ocram_run_(parts.ocram_run),
       binder_(link, binder_wiring(parts)),
       fenced_signals_(signals, binder_.fio_queue()),
@@ -871,6 +872,11 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
         UiRequest::LoadCore sw = boot_.program(*req);
         start_.arm_at_boot();
         return sw;
+    }
+
+    if (standing_ == hal::LinkStanding::StandsBy) {
+        start_.arm_at_boot();
+        return std::nullopt;
     }
 
     publish_fabric_();

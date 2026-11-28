@@ -38,6 +38,10 @@ inline constexpr proto::FileOffset kPayloadAt = proto::kFileStart + kContainerHe
 
 inline constexpr std::size_t kProgramBufferBytes = 64u * 1024u;
 
+inline constexpr hal::ChunkBytes kProgramBufferChunk{
+    static_cast<std::uint32_t>(kProgramBufferBytes)
+};
+
 struct PayloadWindow {
     proto::FileOffset base{};
     proto::FileSize length{};
@@ -58,15 +62,12 @@ public:
         hal::IFpgaProgrammer& programmer,
         hal::IBridgeSequencer& bridges,
         const svc::Vfs& vfs,
-        const hal::ProgramGeometryValues& geometry
+        hal::ChunkBytes chunk
     ) noexcept
         : programmer_(&programmer),
           bridges_(&bridges),
           vfs_(&vfs),
-          chunk_bytes_(geometry.chunk_bytes.clamped<std::uint32_t>(
-              hal::ChunkBytes{1u},
-              hal::ChunkBytes{static_cast<std::uint32_t>(kProgramBufferBytes)}
-          )) {}
+          chunk_bytes_(chunk.clamped<std::uint32_t>(hal::ChunkBytes{1u}, kProgramBufferChunk)) {}
 
     BitstreamProgrammer(const BitstreamProgrammer&) = delete;
     BitstreamProgrammer& operator=(const BitstreamProgrammer&) = delete;
@@ -100,15 +101,15 @@ private:
 };
 
 consteval bool program_geometry_fits_every_board() {
-    return hal::every_measured(
-        &hal::BoardProfile::program,
-        [](const hal::ProgramGeometry& p) consteval {
-            return p.is_valid(
+    return hal::every_board([](const hal::BoardProfile& b) consteval {
+        const auto g = b.program.geometry();
+        return !g
+            || !hal::all_measured(*g)
+            || g->is_valid(
                 infra::ByteCount{kProgramBufferBytes},
                 hal::AlignBytes{alignof(BitstreamProgrammer)}
             );
-        }
-    );
+    });
 }
 
 static_assert(

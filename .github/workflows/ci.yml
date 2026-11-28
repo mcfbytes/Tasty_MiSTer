@@ -116,9 +116,81 @@ jobs:
           name: tasty-armhf-static-debug
           path: dist-debug/tasty-armhf-static-debug
 
+  # The same recipe for aarch64 (generic armv8-a), shipped as `tasty-aarch64`. No device runs it in CI:
+  # its gate is the static check and `--help` under qemu-aarch64.
+  aarch64-static:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build python3 wget xz-utils zstd curl patch qemu-user
+      - name: Bootlin glibc toolchain
+        run: |
+          mkdir -p "$HOME/toolchains"
+          wget -q -O /tmp/glibc.tar.xz \
+            https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--glibc--stable-2026.08-1.tar.xz
+          echo "0213efac9b5577f20d58de9431960a191347ffc2257b27ffe7250522bf1f7867  /tmp/glibc.tar.xz" | sha256sum -c -
+          tar -C "$HOME/toolchains" -xJf /tmp/glibc.tar.xz
+          echo "TASTY_TOOLCHAIN_ROOT=$HOME/toolchains/aarch64--glibc--stable-2026.08-1" >> "$GITHUB_ENV"
+      - name: Static deps
+        run: python3 src/tools/build-static-deps.py
+      # The pinned static Slint SDK is built once per Slint version, patch set and recipe, then reused.
+      - name: Slint SDK (cached)
+        id: sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/slint-sdk-1.19.1
+          key: slint-sdk-1.19.1-aarch64-${{ hashFiles('src/tools/build-slint-sdk.sh', 'src/tools/slint/*.patch') }}
+      - name: Slint SDK (build)
+        if: steps.sdk.outputs.cache-hit != 'true'
+        env:
+          SLINT_SDK_ANYWHERE: "1"
+          SLINT_SDK_TRIPLES: aarch64-linux-gnu
+          SLINT_AARCH64_PREFIX: ${{ env.TASTY_TOOLCHAIN_ROOT }}/bin/aarch64-buildroot-linux-gnu-
+        run: |
+          src/tools/build-slint-sdk.sh "$RUNNER_TEMP/slint-sdk-out"
+          mkdir -p "$HOME/slint-sdk-1.19.1"
+          tar --zstd -xf "$RUNNER_TEMP"/slint-sdk-out/slint-sdk-*.tar.zst -C "$HOME/slint-sdk-1.19.1"
+      - name: Slint SDK (path)
+        run: echo "TASTY_SLINT_SDK=$HOME/slint-sdk-1.19.1" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset aarch64-static -DTASTY_TOOLCHAIN_ROOT="$TASTY_TOOLCHAIN_ROOT" -DTASTY_STATIC_DEPS="$TASTY_TOOLCHAIN_ROOT/opt"
+      - name: Build
+        run: cmake --build --preset aarch64-static
+      - name: Static check
+        run: |
+          READELF="$TASTY_TOOLCHAIN_ROOT/bin/aarch64-buildroot-linux-gnu-readelf"
+          b=build/aarch64-static/src/firmware/MiSTer
+          if "$READELF" -d "$b" | grep -q NEEDED || "$READELF" -l "$b" | grep -q INTERP; then
+            echo "$b is not static" >&2; exit 1
+          fi
+      # The release binary, shipped as `tasty-aarch64`.
+      - name: Strip
+        run: |
+          BIN=build/aarch64-static/src/firmware/MiSTer
+          STRIP="$TASTY_TOOLCHAIN_ROOT/bin/aarch64-buildroot-linux-gnu-strip"
+          mkdir -p dist dist-debug
+          cp "$BIN" dist-debug/tasty-aarch64-static-debug
+          "$STRIP" -o dist/tasty-aarch64 "$BIN"
+          (cd dist && sha256sum tasty-aarch64 >tasty-aarch64.sha256)
+          echo "stripped $(stat -c%s dist/tasty-aarch64) bytes (unstripped $(stat -c%s dist-debug/tasty-aarch64-static-debug))"
+      - name: Smoke (qemu-aarch64)
+        run: qemu-aarch64 dist/tasty-aarch64 --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tasty-aarch64-static
+          path: |
+            dist/tasty-aarch64
+            dist/tasty-aarch64.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tasty-aarch64-static-debug
+          path: dist-debug/tasty-aarch64-static-debug
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [host, armhf-static]
+    needs: [host, armhf-static, aarch64-static]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -128,9 +200,15 @@ jobs:
         with:
           name: tasty-armhf-static
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tasty-aarch64-static
+          path: dist
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: |
             dist/tasty
             dist/tasty.sha256
+            dist/tasty-aarch64
+            dist/tasty-aarch64.sha256
           generate_release_notes: true

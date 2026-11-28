@@ -107,8 +107,7 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
         return std::nullopt;
     }
 
-    platform_->disarm_warm_boot();
-    platform_->clear_ecc_flags();
+    platform_->prepare_for_host_stores();
     mapped_->page().zero();
     nonce_ = nonce_.next();
     say("present: warm boot disarmed, page zeroed, raising RUN");

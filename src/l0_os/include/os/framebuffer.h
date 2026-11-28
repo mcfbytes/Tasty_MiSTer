@@ -9,6 +9,7 @@
 #include "infra/seat.h"
 #include "infra/unique_fd.h"
 #include "os/map_length.h"
+#include "os/screen_types.h"
 #include "os/types.h"
 
 namespace mister::os {
@@ -37,6 +38,14 @@ public:
     };
 
     [[nodiscard]] std::optional<Window> window() const noexcept;
+
+    struct Mode {
+        ScreenColumns width{};
+        ScreenLines height{};
+        LineBytes line{};
+    };
+
+    [[nodiscard]] std::optional<Mode> mode() const noexcept;
 
     [[nodiscard]] bool flush() const noexcept;
 

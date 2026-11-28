@@ -112,7 +112,9 @@ private:
 
         void kernel(os::KernelRt) const override {}
 
+        void wrong_model(const hal::BoardProfile& board, std::string_view dt_model) const override;
         void fabric_not_ready(const hal::BoardProfile& board) const override;
+        void link_stands_by(const hal::BoardProfile&) const override;
         void wedged(std::string_view line) const noexcept override;
 
         void unconfigured(const app::LinkSession&) const override {}

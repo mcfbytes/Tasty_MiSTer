@@ -11,6 +11,7 @@ namespace mister::fw {
 void warn_writeback_cpumask(
     const os::WritebackProbe& wb,
     os::CpuId rt_cpu,
+    os::CpuSet housekeeping,
     const char* prog,
     std::FILE* out
 ) noexcept {
@@ -24,7 +25,7 @@ void warn_writeback_cpumask(
         return;
     os::CpuSet fix = wb.cpumask->without(rt_only);
     if (fix.empty())
-        fix = rt_cpu.housekeeping_set();
+        fix = housekeeping;
     std::fprintf(
         out,
         "%s: warning: writeback cpumask=%s: flushing to a network share may run on "
@@ -39,7 +40,7 @@ void warn_writeback_cpumask(
 
 void tasty_warn_record_writeback(
     std::string_view record,
-    os::CpuId rt_cpu,
+    const hal::ThreadMap& threads,
     os::WritebackPaths paths,
     std::FILE* out
 ) noexcept {
@@ -47,11 +48,17 @@ void tasty_warn_record_writeback(
     if (!dir.assign(tasty_record_dir(record)))
         return;
     paths.dir = dir.c_str();
-    warn_writeback_cpumask(os::read_writeback_probe(paths), rt_cpu, "tasty", out);
+    warn_writeback_cpumask(
+        os::read_writeback_probe(paths),
+        hal::seat_of(threads, SeatTag::RT).cpu,
+        hal::housekeeping_cpus(threads),
+        "tasty",
+        out
+    );
 }
 
-void tasty_warn_record_writeback(std::string_view record, os::CpuId rt_cpu) noexcept {
-    tasty_warn_record_writeback(record, rt_cpu, os::WritebackPaths{}, stderr);
+void tasty_warn_record_writeback(std::string_view record, const hal::ThreadMap& threads) noexcept {
+    tasty_warn_record_writeback(record, threads, os::WritebackPaths{}, stderr);
 }
 
 }

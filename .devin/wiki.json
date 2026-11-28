@@ -288,7 +288,7 @@
     },
     {
       "title": "Static armhf Release Build",
-      "purpose": "Document how the release binary is made: why it is fully static (no shared libraries and no dynamic loader, so it runs on any MiSTer image whatever its libc), the Bootlin `armv7-eabihf` glibc toolchain and the `TASTY_TOOLCHAIN_ROOT` variable, the static dependency prefix `TASTY_STATIC_DEPS`, what `src/tools/build-static-deps.py` fetches and builds (zlib-ng in compat mode, lzo, minizip, libchdr), what `src/tools/build-slint-sdk.sh` builds (the Slint library and its compiler, with the patches in `src/tools/slint/`), the `armhf-static` preset, stripping the output to `tasty`, and how to confirm the result is static.",
+      "purpose": "Document how the release binary is made: why it is fully static (no shared libraries and no dynamic loader, so it runs on any MiSTer image whatever its libc), the Bootlin `armv7-eabihf` glibc toolchain and the `TASTY_TOOLCHAIN_ROOT` variable, the static dependency prefix `TASTY_STATIC_DEPS`, what `src/tools/build-static-deps.py` fetches and builds (zlib-ng in compat mode, lzo, minizip, libchdr), what `src/tools/build-slint-sdk.sh` builds (the Slint library and its compiler, with the patches in `src/tools/slint/`), the `armhf-static` preset, stripping the output to `tasty`, and how to confirm the result is static. The `aarch64-static` preset and CI job build the same recipe with Bootlin's `aarch64` glibc toolchain (generic armv8-a, no CPU pinned), released beside it as `tasty-aarch64`.",
       "parent": "Building, Testing and Contributing",
       "page_notes": [
         {

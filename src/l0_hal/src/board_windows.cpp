@@ -120,7 +120,9 @@ Ex<BlockView<Layout>> BoardWindows::pair_reg(FactField field) const {
     if (!fact)
         return std::unexpected(fact.error());
     const std::uint32_t off = *fact;
-    auto base = lead_of(profile_->gpo_gpi_window, static_cast<std::size_t>(off) + Layout::kSize);
+    if (!profile_->gpo_gpi_window)
+        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
+    auto base = lead_of(*profile_->gpo_gpi_window, static_cast<std::size_t>(off) + Layout::kSize);
     if (!base)
         return std::unexpected(base.error());
     auto r = base->template view<Layout>(off);

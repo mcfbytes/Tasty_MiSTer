@@ -562,19 +562,16 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
     const auto at = cores::row_address(
                         row,
                         negotiated_.loaded_profile().windows,
-                        aperture_.region.phys
+                        aperture_.fabric_base
     )
                         .and_then([this](hal::FabricAddr a) { return aperture_.physical_of(a); });
     auto w = at ? LoadWindow<seat_owner::Main>::open(window_map_, aperture_, *at, extent)
                 : Ex<LoadWindow<seat_owner::Main>>{std::unexpected(at.error())};
     std::optional<LoadWindow<seat_owner::Main>> mirror{};
-    if (w && row.mirror != 0) {
-        auto m = LoadWindow<seat_owner::Main>::open(
-            window_map_,
-            aperture_,
-            os::PhysAddr{row.mirror},
-            extent
-        );
+    if (w && row.mirror) {
+        auto m = aperture_.physical_of(*row.mirror).and_then([&](os::PhysAddr also) {
+            return LoadWindow<seat_owner::Main>::open(window_map_, aperture_, also, extent);
+        });
         if (m) {
             mirror.emplace(std::move(*m));
         } else {
@@ -585,7 +582,7 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         windows_.refused(w.error().code);
         windows_.publish();
 
-        if (row.placed || row.mirror != 0) {
+        if (row.placed || row.mirror) {
             ++owner_tally_.files_failed;
             return Armed{.taken = true};
         }

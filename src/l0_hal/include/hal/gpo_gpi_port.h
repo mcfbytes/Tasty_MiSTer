@@ -97,6 +97,7 @@ public:
     }
 
     bool ready() const override;
+    [[nodiscard]] LinkStanding standing() const noexcept override;
     [[nodiscard]] Ex<ButtonMask> buttons();
     void set_disk_led(bool on);
 

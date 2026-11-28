@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "hal/fact.h"
+#include "os/mmio_region.h"
 
 namespace mister::hal {
 
@@ -13,6 +14,7 @@ enum class WriteCombine : std::uint8_t { Forbidden, Allowed };
 struct MemoryModel {
     Fact<DdrCoherency> fpga_ddr;
     Fact<WriteCombine> write_combine;
+    Fact<os::MmioRegion::Attr> aperture_map;
 };
 
 }

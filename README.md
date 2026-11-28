@@ -300,7 +300,10 @@ cmake --build --preset armhf-static
 file tasty
 ```
 
-GitHub Actions builds the host tests on every push and uploads a static armhf artifact. A tag release job is
+A static aarch64 build is published beside it as `tasty-aarch64`. It is built the same way with Bootlin's
+`aarch64--glibc--stable-2026.08-1` toolchain and the `aarch64-static` preset.
+
+GitHub Actions builds the host tests on every push and uploads static armhf and aarch64 artifacts. A tag release job is
 written; publishing is manual.
 
 ## <img src="art/icons/icecream-48.png" width="24" alt=""> The art

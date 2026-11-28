@@ -146,6 +146,7 @@ private:
     svc::video::adv7513::ProbeReport probe_{};
 
     bool probed_ = false;
+    bool fabric_owned_ = false;
     os::RawMonotonicClock::time_point next_probe_{};
     std::chrono::milliseconds probe_backoff_ms_ = kReprobeFirstMs;
     os::RawMonotonicClock::time_point attached_{};

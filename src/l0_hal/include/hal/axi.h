@@ -11,14 +11,13 @@
 #include "infra/error.h"
 #include "os/mmio_region.h"
 #include "hal/phys_region.h"
+#include "hal/region_decl.h"
 #include "hal/region_id.h"
 #include "infra/prelude.h"
 #include "hal/types.h"
 #include "os/types.h"
 
 namespace mister::hal {
-
-enum class ApertureSide : std::uint8_t { Inside, Below };
 
 namespace regions {
 
@@ -68,30 +67,24 @@ static_assert(
     "duplicate resolves the wrong row in a by-name window lookup"
 );
 
-inline constexpr std::array<ApertureSide, kRegionCount> kSide{
-    ApertureSide::Inside,
-    ApertureSide::Inside,
-    ApertureSide::Inside,
-    ApertureSide::Below,
-    ApertureSide::Inside,
-    ApertureSide::Inside,
-};
-
-inline constexpr std::array<PhysRegion, kRegionCount> kUnsourced = [] {
-    std::array<PhysRegion, kRegionCount> r{};
+inline constexpr std::array<RegionDecl, kRegionCount> kUnsourced = [] {
+    std::array<RegionDecl, kRegionCount> r{};
     for (std::size_t i = 0; i < kRegionCount; ++i) {
-        r[i] = PhysRegion{os::PhysAddr{0u}, kLenUnsourced, kCatalog[i].name};
+        r[i] = RegionDecl{
+            .region = PhysRegion{os::PhysAddr{0u}, kLenUnsourced, kCatalog[i].name},
+            .side = ApertureSide::Inside
+        };
     }
     return r;
 }();
 
 }
 
-constexpr bool regions_well_formed(std::span<const PhysRegion> r) noexcept {
+constexpr bool regions_well_formed(std::span<const RegionDecl> r) noexcept {
     if (r.size() != kRegionCount)
         return false;
     for (std::size_t i = 0; i < kRegionCount; ++i) {
-        if (std::string_view(r[i].name) != std::string_view(regions::kCatalog[i].name)) {
+        if (std::string_view(r[i].region.name) != std::string_view(regions::kCatalog[i].name)) {
             return false;
         }
     }
@@ -103,6 +96,8 @@ inline constexpr std::size_t kLwBridgeSize = 0x0020'0000u;
 
 inline constexpr os::PhysAddr kFpgaMemBase{0x2000'0000u};
 inline constexpr std::uint32_t kFpgaMemMask = 0x1FFF'FFFFu;
+
+inline constexpr FabricAddr kFpgaMemFabricBase{0x2000'0000u};
 
 namespace detail {
 

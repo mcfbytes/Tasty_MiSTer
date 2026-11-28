@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -18,6 +19,7 @@
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
 #include "hal/memory_model.h"
+#include "hal/region_decl.h"
 #include "hal/phys_region.h"
 #include "hal/program_geometry.h"
 #include "hal/thread_map.h"
@@ -57,7 +59,7 @@ struct BootParts {
 
     infra::OptRef<hal::IOcramRun> ocram_run{};
 
-    std::span<const hal::PhysRegion> regions;
+    std::span<const hal::RegionDecl> regions;
     hal::DoorbellPolicy doorbells;
     os::UioLineSpace doorbell_nodes;
     hal::ApertureNodeDecl aperture_node{};
@@ -81,8 +83,9 @@ struct BootParts {
 
     os::KernelRt kernel_rt = os::KernelRt::Unknown;
 
-    hal::LinkTimingValues link_timing;
-    hal::ProgramGeometryValues program;
+    std::optional<hal::LinkTimingValues> link_timing;
+    hal::ChunkBytes program_chunk;
+    hal::LinkStanding link_standing = hal::LinkStanding::StandsBy;
 
     const char* cmd_fifo_path = app::kCmdFifoPath;
     const char* diag_path = kDiagPath;

@@ -15,7 +15,7 @@ namespace mister::hal {
 class BoardRegions {
 public:
     [[nodiscard]] static constexpr std::optional<ApertureRegion> aperture_region(
-        std::span<const PhysRegion> rows,
+        std::span<const RegionDecl> rows,
         RegionId id
     ) noexcept {
         const Row found = sourced_row(rows, id);
@@ -25,7 +25,7 @@ public:
     }
 
     [[nodiscard]] static constexpr std::optional<HpsDdrRegion> hps_region(
-        std::span<const PhysRegion> rows,
+        std::span<const RegionDecl> rows,
         RegionId id
     ) noexcept {
         const Row found = sourced_row(rows, id);
@@ -41,15 +41,15 @@ private:
     };
 
     [[nodiscard]] static constexpr Row sourced_row(
-        std::span<const PhysRegion> r,
+        std::span<const RegionDecl> r,
         RegionId id
     ) noexcept {
         if (r.size() != kRegionCount)
             return Row{nullptr, ApertureSide::Inside};
-        const PhysRegion& row = row_of(r, id);
-        if (row.len == regions::kLenUnsourced)
+        const RegionDecl& row = row_of(r, id);
+        if (row.region.len == regions::kLenUnsourced)
             return Row{nullptr, ApertureSide::Inside};
-        return Row{&row, row_of(regions::kSide, id)};
+        return Row{&row.region, row.side};
     }
 };
 

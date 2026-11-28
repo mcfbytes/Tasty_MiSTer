@@ -17,6 +17,7 @@
 #include "app/link_encoder.h"
 #include "app/core_terms.h"
 #include "infra/xthread/wake_flag.h"
+#include "hal/board_link.h"
 #include "hal/ocram_run.h"
 #include "hal/pin_levels.h"
 #include "proto/link_event.h"
@@ -129,7 +130,7 @@ public:
         hal::ISpiTransport& link,
         hal::ICoreSignals& signals,
         hal::IPinSampleSource& samples,
-        hal::PhysRegion aperture,
+        hal::LinkStanding standing,
         EventQueue<SeatTag::RT>& events,
         const LinkSessionParts& parts
     ) noexcept;
@@ -442,6 +443,8 @@ private:
     void log_edge(const A& alt) noexcept;
 
     hal::ISpiTransport& link_;
+
+    const hal::LinkStanding standing_;
 
     infra::OptRef<hal::IOcramRun> ocram_run_;
 

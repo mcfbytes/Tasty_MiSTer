@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
+
 #include "hal/core_signals.h"
 #include "hal/pin_sample_source.h"
 #include "hal/spi_transport.h"
 
 namespace mister::hal {
+
+enum class LinkStanding : std::uint8_t { Live, StandsBy };
 
 class IBoardLink : public ISpiTransport, public ICoreSignals, public IPinSampleSource {
 public:
@@ -15,6 +19,8 @@ public:
     IBoardLink& operator=(const IBoardLink&) = delete;
 
     [[nodiscard]] virtual bool ready() const = 0;
+
+    [[nodiscard]] virtual LinkStanding standing() const noexcept = 0;
 
 protected:
     IBoardLink(IBoardLink&&) = default;

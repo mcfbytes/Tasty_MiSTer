@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -55,14 +56,14 @@ static_assert(
     "DE10 window rows must be in position order, one row per id"
 );
 
-inline constexpr std::array<PhysRegion, kRegionCount> kDe10Regions{
-    regions::kMinimigShare,
-    regions::kX86Share,
-    regions::kX86Mem,
-    regions::kNicMailbox,
-    regions::kVideoFb,
-    regions::kScalerOut,
-};
+inline constexpr std::array<RegionDecl, kRegionCount> kDe10Regions{{
+    {regions::kMinimigShare, ApertureSide::Inside},
+    {regions::kX86Share, ApertureSide::Inside},
+    {regions::kX86Mem, ApertureSide::Inside},
+    {regions::kNicMailbox, ApertureSide::Below},
+    {regions::kVideoFb, ApertureSide::Inside},
+    {regions::kScalerOut, ApertureSide::Inside},
+}};
 static_assert(
     regions_well_formed(kDe10Regions),
     "DE10 region rows must be in RegionId enum order, one row per id"
@@ -71,7 +72,7 @@ static_assert(
 consteval bool de10_sources_every_region() {
     for (std::size_t i = 0; i < kRegionCount; ++i) {
         const PhysRegion& want = regions::kCatalog[i];
-        const PhysRegion& have = kDe10Regions[i];
+        const PhysRegion& have = kDe10Regions[i].region;
         if (have.phys != want.phys || have.len != want.len)
             return false;
     }
@@ -108,7 +109,11 @@ inline constexpr BoardProfile kDe10Profile{
          .cause_base = LwOffset{0x1000u},
          .cause_span = 0x1000u},
     .irq_pins = kDe10IrqPins,
-    .video = {.i2c_buses = I2cBusRange{.first = 0u, .last = 2u}, .vsync_device = "/dev/fb0"},
+    .video =
+        {.transmitter = TransmitterReach::hps_i2c({.first = 0u, .last = 2u}),
+         .fb_device = "/dev/fb0",
+         .vsync_device = "/dev/fb0",
+         .scanout = ScanoutDecl::by_core()},
 
     .kernel =
         {.doorbell_prefix = "mister_f2h_irq",
@@ -128,12 +133,17 @@ inline constexpr BoardProfile kDe10Profile{
          .load_budget_words = 8'000u,
          .ack_soft_spins = 4'096u,
          .ack_timeout_ns = 10'000'000ns},
-    .memory = {.fpga_ddr = DdrCoherency::NonCoherent, .write_combine = WriteCombine::Allowed},
-    .program = {
-        .chunk_bytes = ChunkBytes{64u * 1'024u},
-        .quantum = QuantumBytes{32u},
-        .align = AlignBytes{4u}
-    },
+    .memory =
+        {.fpga_ddr = DdrCoherency::NonCoherent,
+         .write_combine = WriteCombine::Allowed,
+         .aperture_map = os::MmioRegion::Attr::UncachedNormal},
+    .program = ProgramFeed::data_port(
+        {.chunk_bytes = ChunkBytes{64u * 1'024u},
+         .quantum = QuantumBytes{32u},
+         .align = AlignBytes{4u}}
+    ),
+    .access = FabricAccess::Always,
+    .dt_identity = DtIdentity::CompatibleOnly,
 };
 
 inline constexpr std::array<std::string_view, 2> kDe25Compatible = {
@@ -160,7 +170,7 @@ consteval BoardProfile placeholder_row(
         .model = model,
         .compatible = compatible,
         .windows = {},
-        .gpo_gpi_window = WindowId{},
+        .gpo_gpi_window = std::nullopt,
         .gpo_offset = kUnmeasured,
         .gpi_offset = kUnmeasured,
         .lw_window = WindowId{},
@@ -170,7 +180,11 @@ consteval BoardProfile placeholder_row(
         .f2h_lines = 0u,
         .doorbells = {},
         .irq_pins = {},
-        .video = {.i2c_buses = kUnmeasured, .vsync_device = nullptr},
+        .video =
+            {.transmitter = kUnmeasured,
+             .fb_device = nullptr,
+             .vsync_device = nullptr,
+             .scanout = ScanoutDecl::by_core()},
         .kernel = {},
         .threads = threads,
         .main_cpu = main_cpu,
@@ -184,18 +198,81 @@ consteval BoardProfile placeholder_row(
              .load_budget_words = kUnmeasured,
              .ack_soft_spins = kUnmeasured,
              .ack_timeout_ns = kUnmeasured},
-        .memory = {.fpga_ddr = kUnmeasured, .write_combine = kUnmeasured},
-        .program = {.chunk_bytes = kUnmeasured, .quantum = kUnmeasured, .align = kUnmeasured},
+        .memory =
+            {.fpga_ddr = kUnmeasured, .write_combine = kUnmeasured, .aperture_map = kUnmeasured},
+        .program = ProgramFeed::unsourced(),
+        .access = FabricAccess::Unsourced,
+        .dt_identity = DtIdentity::CompatibleOnly,
     };
 }
 
-inline constexpr BoardProfile kDe25Profile = placeholder_row(
-    BoardId::De25Nano,
-    "Terasic DE25-Nano",
-    kDe25Compatible,
-    kDe25ThreadMap,
-    os::CpuId{0}
+inline constexpr auto kDe25Windows = std::to_array<WindowDecl>({
+    {.id = WindowId{0},
+     .region = {os::PhysAddr{0x2000'0000u}, 0x20'0000u, "lw-bridge"},
+     .uio_name = "mister_lw_bridge"},
+});
+static_assert(
+    windows_well_formed(kDe25Windows),
+    "DE25 window rows must be in position order, one row per id"
 );
+
+inline constexpr auto kDe25Generations = std::to_array<BaseGeneration>({
+    {.quartus_build = "Quartus Pro 26.3.0 Build 114",
+     .hash_at = os::SeekOffset{0x6'A374},
+     .hps_io = HpsIoHash::from_hex(
+         "DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F"
+     )},
+});
+
+inline constexpr BoardProfile kDe25Profile{
+    .id = BoardId::De25Nano,
+    .model = "Terasic DE25-Nano",
+    .compatible = kDe25Compatible,
+    .windows = kDe25Windows,
+    .gpo_gpi_window = std::nullopt,
+    .gpo_offset = kUnmeasured,
+    .gpi_offset = kUnmeasured,
+    .lw_window = window_named(kDe25Windows, "lw-bridge"),
+    .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
+    .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De25Nano)],
+    .regions = regions::kUnsourced,
+    .f2h_lines = 0u,
+    .doorbells = {},
+    .irq_pins = {},
+    .video =
+        {.transmitter = TransmitterReach::fabric_owned(),
+         .fb_device = "/dev/fb0",
+         .vsync_device = nullptr,
+         .scanout = ScanoutDecl::lw_block(kUnmeasured)},
+    .kernel =
+        {.doorbell_prefix = {},
+         .sd_block = "mmcblk0",
+         .activity_led = {},
+         .ddr_aperture = "mister_ddr_aperture"},
+    .threads = kDe25ThreadMap,
+    .main_cpu = os::CpuId{0},
+    .verified = false,
+    .timing =
+        {.word_ns = kUnmeasured,
+         .beat_ns = kUnmeasured,
+         .base_round_ns = kUnmeasured,
+         .sleep_ns = kUnmeasured,
+         .round_budget_words = kUnmeasured,
+         .load_budget_words = kUnmeasured,
+         .ack_soft_spins = kUnmeasured,
+         .ack_timeout_ns = kUnmeasured},
+    .memory = {.fpga_ddr = kUnmeasured, .write_combine = kUnmeasured, .aperture_map = kUnmeasured},
+    .program = ProgramFeed::kernel_loader(
+        {.trigger = "/sys/class/misc/de25-fpga-load/load",
+         .state = "/sys/class/fpga_manager/fpga0/state",
+         .stage_dir = "/run/fpga",
+         .quiesce = kUnmeasured,
+         .settle = kUnmeasured,
+         .generations = kDe25Generations}
+    ),
+    .access = FabricAccess::Proven,
+    .dt_identity = DtIdentity::CompatibleAndModel,
+};
 inline constexpr BoardProfile kZynq7000Profile = placeholder_row(
     BoardId::Zynq7000,
     "Xilinx Zynq-7000",
@@ -261,7 +338,8 @@ consteval bool boards_carry_the_published_aperture() {
         const FpgaAperture& want = kBoardApertures[i];
         if (have.region.phys != want.region.phys
             || have.region.len != want.region.len
-            || have.mask != want.mask) {
+            || have.mask != want.mask
+            || have.fabric_base != want.fabric_base) {
             return false;
         }
     }
@@ -275,35 +353,29 @@ static_assert(
 
 consteval bool boards_regions_are_on_their_side() {
     for (const BoardProfile* p : kBoardTable) {
-        const FpgaAperture& ap = p->fpga_mem;
-        for (std::size_t i = 0; i < kRegionCount; ++i) {
-            const PhysRegion& r = p->regions[i];
-            if (r.len == regions::kLenUnsourced)
-                continue;
-            if (ap.region.len == 0)
-                return false;
-            if (regions::kSide[i] == ApertureSide::Below) {
-                if (r.end() > ap.region.phys)
-                    return false;
-            } else if (
-                r.phys < ap.region.phys
-                || !span_fits<std::uint64_t>(
-                    r.phys.offset_from(ap.region.phys),
-                    r.len,
-                    ap.region.len
-                )
-            ) {
-                return false;
-            }
-        }
+        if (!regions_on_their_side(*p))
+            return false;
     }
     return true;
 }
 
 static_assert(
     boards_regions_are_on_their_side(),
-    "a SOURCED board region must lie on the side kSide declares: Inside wholly "
+    "a SOURCED board region must lie on the side its own row declares: Inside wholly "
     "inside the board's aperture, Below ending at or below its base"
+);
+
+consteval bool boards_core_view_fits_core_space() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (p->fpga_mem.region.len != 0 && p->fpga_mem.fabric_span().empty())
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    boards_core_view_fits_core_space(),
+    "a sourced aperture's core base plus its extent must fit the core's 32 bits"
 );
 
 consteval bool boards_irq_rows_well_formed() {
@@ -320,13 +392,20 @@ static_assert(
     "kMaxIrqPins and keep the line OFF T-RT's core — the only reason a row exists"
 );
 
+consteval bool window_roles_well_formed(const BoardProfile& p) {
+    if (p.windows.empty())
+        return !p.gpo_gpi_window.has_value();
+    if (static_cast<std::size_t>(p.lw_window) >= p.windows.size())
+        return false;
+    if (!p.gpo_gpi_window)
+        return true;
+    return static_cast<std::size_t>(*p.gpo_gpi_window) < p.windows.size()
+        && *p.gpo_gpi_window != p.lw_window;
+}
+
 consteval bool boards_window_roles_well_formed() {
     for (const BoardProfile* p : kBoardTable) {
-        if (p->windows.empty())
-            continue;
-        const auto mbox = static_cast<std::size_t>(p->gpo_gpi_window);
-        const auto lw = static_cast<std::size_t>(p->lw_window);
-        if (mbox >= p->windows.size() || lw >= p->windows.size() || mbox == lw)
+        if (!window_roles_well_formed(*p))
             return false;
     }
     return true;
@@ -334,7 +413,8 @@ consteval bool boards_window_roles_well_formed() {
 
 static_assert(
     boards_window_roles_well_formed(),
-    "a row with windows must name distinct, in-range mailbox and LW windows"
+    "a row with windows must name an in-range LW window, and any pair window in range "
+    "and distinct from it"
 );
 
 consteval bool sources_no_fabric(const BoardProfile& p) {
@@ -344,26 +424,151 @@ consteval bool sources_no_fabric(const BoardProfile& p) {
         return false;
     if (p.fpga_mem.region.len != regions::kLenUnsourced)
         return false;
-    for (const PhysRegion& r : p.regions) {
-        if (r.len != regions::kLenUnsourced)
+    for (const RegionDecl& r : p.regions) {
+        if (r.region.len != regions::kLenUnsourced)
             return false;
     }
     return p.kernel.doorbell_prefix.empty() && p.kernel.ddr_aperture.empty();
 }
 
-consteval bool unverified_rows_source_no_fabric() {
+static_assert(
+    sources_no_fabric(kZynq7000Profile)
+    && sources_no_fabric(kSpiSbcProfile)
+    && !sources_no_fabric(kDe25Profile)
+    && !sources_no_fabric(kDe10Profile)
+);
+
+consteval bool states_its_access(const BoardProfile& p) {
+    return (p.access == FabricAccess::Unsourced) == p.windows.empty();
+}
+
+consteval bool rows_state_their_access() {
     for (const BoardProfile* p : kBoardTable) {
-        if (!p->verified && !sources_no_fabric(*p))
+        if (!states_its_access(*p))
             return false;
     }
     return true;
 }
 
 static_assert(
-    unverified_rows_source_no_fabric(),
-    "an unverified board row may source no fabric address and name no fabric node"
+    rows_state_their_access(),
+    "a row's access is Unsourced exactly when it declares no window"
 );
-static_assert(sources_no_fabric(kDe25Profile) && !sources_no_fabric(kDe10Profile));
+
+consteval bool reaches_bridges_only_by_proof(const BoardProfile& p) {
+    return p.verified
+        || (p.access != FabricAccess::Always
+            && p.ocram_window.len == 0u
+            && p.doorbells.cause_span == 0u
+            && p.f2h_lines == 0u);
+}
+
+consteval bool unverified_rows_reach_bridges_only_by_proof() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!reaches_bridges_only_by_proof(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    unverified_rows_reach_bridges_only_by_proof(),
+    "an unverified row may not map its windows at boot, and sources no OCRAM span, "
+    "doorbell span or f2h line"
+);
+
+consteval bool maps_by_node(const BoardProfile& p) {
+    if (p.access != FabricAccess::Proven)
+        return true;
+    for (const WindowDecl& d : p.windows) {
+        if (d.uio_name == nullptr || *d.uio_name == '\0')
+            return false;
+    }
+    return p.fpga_mem.region.len == 0u || !p.kernel.ddr_aperture.empty();
+}
+
+consteval bool proven_rows_map_by_node() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!maps_by_node(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    proven_rows_map_by_node(),
+    "a Proven row names a UIO node for every window and for a sourced aperture"
+);
+
+consteval bool declares_only_its_lw_window(const BoardProfile& p) {
+    return p.access != FabricAccess::Proven
+        || (p.windows.size() == 1u && p.windows.front().id == p.lw_window);
+}
+
+consteval bool proven_rows_declare_only_their_lw_window() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!declares_only_its_lw_window(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    proven_rows_declare_only_their_lw_window(),
+    "a Proven row declares exactly one window, its LW window"
+);
+
+consteval bool sources_no_below_region(const BoardProfile& p) {
+    if (p.access != FabricAccess::Proven)
+        return true;
+    for (const RegionDecl& d : p.regions) {
+        if (d.region.len != regions::kLenUnsourced && d.side == ApertureSide::Below)
+            return false;
+    }
+    return true;
+}
+
+consteval bool proven_rows_source_no_below_region() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!sources_no_below_region(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    proven_rows_source_no_below_region(),
+    "a Proven row sources no region below its aperture"
+);
+
+consteval bool regions_where_cores_name_them(const BoardProfile& p) {
+    for (std::size_t i = 0; i < p.regions.size() && i < kRegionCount; ++i) {
+        const PhysRegion& r = p.regions[i].region;
+        if (r.len == regions::kLenUnsourced)
+            continue;
+        const std::optional<FabricAddr> have = p.fpga_mem.declared_core_name(r.phys);
+        const std::optional<FabricAddr> want = kDe10Profile.fpga_mem.declared_core_name(
+            regions::kCatalog[i].phys
+        );
+        if (!have || have != want)
+            return false;
+    }
+    return true;
+}
+
+consteval bool boards_regions_are_where_cores_name_them() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!regions_where_cores_name_them(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    boards_regions_are_where_cores_name_them(),
+    "a sourced region must sit where its row's aperture shift puts the DE10 catalog's "
+    "core address for it"
+);
 
 consteval bool verified_boards_are_fully_measured() {
     for (const BoardProfile* p : kBoardTable) {

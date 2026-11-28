@@ -46,6 +46,9 @@ enum class Errc : std::uint16_t {
     seat_absent,
     contract,
     choice_needed,
+    link_absent,
+    dev_mem_renounced,
+    base_mismatch,
 };
 
 namespace detail {
@@ -66,6 +69,9 @@ static_assert(
     && detail::errc_code(Errc::seat_absent) == 26
     && detail::errc_code(Errc::contract) == 27
     && detail::errc_code(Errc::choice_needed) == 28
+    && detail::errc_code(Errc::link_absent) == 29
+    && detail::errc_code(Errc::dev_mem_renounced) == 30
+    && detail::errc_code(Errc::base_mismatch) == 31
 );
 
 enum class ErrorSite : std::uint16_t {};

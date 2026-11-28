@@ -37,19 +37,18 @@ constexpr infra::IndexedArray<const char*, SaveStateEngine::kSlots, StateSlot> m
 
 constexpr auto kSlotNames = make_slot_names();
 
-bool exceeds_four_slot_span(const SaveStateDecl& ss, hal::PhysRegion aperture) noexcept {
-    const std::optional<hal::FabricAddr> high = hal::FabricAddr::of(aperture.end());
-    if (!high)
+bool exceeds_four_slot_span(const SaveStateDecl& ss, hal::FabricSpan aperture) noexcept {
+    if (aperture.empty())
         return false;
     const hal::FabricAddr span_end = ss.base.advanced(ss.size * SaveStateEngine::kSlots);
 
-    return span_end < ss.base || span_end >= *high;
+    return span_end < ss.base || span_end >= aperture.end;
 }
 
 }
 
 bool SaveStateEngine::window_valid(const SaveStateDecl& ss) const noexcept {
-    return ss.within(aperture_.region);
+    return ss.within(aperture_.fabric_span());
 }
 
 Ex<void> SaveStateEngine::arm(const SaveTarget& target) {
@@ -139,7 +138,7 @@ Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss) {
         return std::unexpected(Error{Errc::bad_confstr, ERR_SITE(), ss.size});
     }
 
-    if (exceeds_four_slot_span(ss, aperture_.region))
+    if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
         ++span_warnings_;
 
     if (auto m = map_slots(ss, mapped_); !m)
@@ -160,7 +159,7 @@ Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss) {
         return std::unexpected(Error{Errc::bad_confstr, ERR_SITE(), ss.size});
     }
 
-    if (exceeds_four_slot_span(ss, aperture_.region))
+    if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
         ++span_warnings_;
     if (auto m = map_slots(ss, mapped_); !m)
         return m;

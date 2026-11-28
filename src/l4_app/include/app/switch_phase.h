@@ -208,6 +208,7 @@ enum class Stimulus : std::uint8_t {
     Reboot,
     RebootQuiesced,
     PauseWedged,
+    ProgramUnlinked,
     kCount
 };
 inline constexpr std::size_t kStimuli = static_cast<std::size_t>(Stimulus::kCount);
@@ -219,7 +220,7 @@ inline constexpr auto kStimulusNames = std::to_array<std::string_view>(
      "ConfStrAccepted", "ConfStrUnawaited", "MakeRefused",    "CoreRefused",   "CoreMade",
      "ManifestFailed",  "SessionUp",        "StartRefused",   "BoundExpired",  "BridgeEnded",
      "ReadyLost",       "ProbeOk",          "ProbeExhausted", "Reboot",        "RebootQuiesced",
-     "PauseWedged"}
+     "PauseWedged",     "ProgramUnlinked"}
 );
 static_assert(kStimulusNames.size() == kStimuli);
 
@@ -299,6 +300,10 @@ inline constexpr auto kTransitions = [] {
         {of({K::Programming}), S::ProgramFailed, K::AwaitConfStr, O::Tree},
         {rc, S::ProgramFailed, kHold, O::Tolerance},
         {all_but(of({K::Programming, K::Recovering})), S::ProgramFailed, kHold, O::Refusal},
+
+        {of({K::Programming}), S::ProgramUnlinked, K::Idle, O::Design},
+        {rc, S::ProgramUnlinked, kHold, O::Tolerance},
+        {all_but(of({K::Programming, K::Recovering})), S::ProgramUnlinked, kHold, O::Refusal},
 
         {of({K::Idle}), S::BootLoad, K::Programming, O::Design},
         {ov, S::BootLoad, kHold, O::Tolerance},

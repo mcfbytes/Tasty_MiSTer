@@ -10,6 +10,7 @@
 #include "svc/video/i2c_adapter.h"
 #include "svc/video/modeline.h"
 
+#include <optional>
 #include <utility>
 
 #include "infra/prelude.h"
@@ -90,13 +91,27 @@ Ex<void> LinuxAdapter::write(os::I2cAddr addr, os::I2cReg reg, std::uint8_t val)
 AttachOutcome Adv7513Bus::attach(II2cAdapter& a, const hal::VideoOutDecl& board) {
     ProbeReport out{};
 
-    const auto range = board.i2c_buses.resolve(
+    const auto reach = board.transmitter.resolve(
         ERR_SITE(),
-        static_cast<std::uint32_t>(hal::FactField::VideoI2cBuses)
+        hal::fact_ordinal(hal::FactField::VideoTransmitter)
     );
-    if (!range) {
+    if (!reach) {
         out.presence = Presence::Absent;
-        return AttachOutcome{std::move(out), std::unexpected(range.error())};
+        return AttachOutcome{std::move(out), std::unexpected(reach.error())};
+    }
+    const std::optional<hal::I2cBusRange> range = reach->buses();
+    if (!range) {
+        out.presence = Presence::FabricOwned;
+        return AttachOutcome{
+            std::move(out),
+            std::unexpected(
+                Error{
+                    Errc::unimplemented,
+                    ERR_SITE(),
+                    hal::fact_ordinal(hal::FactField::VideoTransmitter)
+                }
+            )
+        };
     }
     unsigned found = 0;
     for (unsigned bus = range->first; bus <= range->last; ++bus) {

@@ -200,13 +200,27 @@ void MenuMode::disarm_stop_signals() noexcept {
         stop_signals_->disarm();
 }
 
+void MenuMode::StderrVoice::wrong_model(
+    const hal::BoardProfile& board,
+    std::string_view dt_model
+) const {
+    std::fprintf(
+        stderr,
+        "mister: board %.*s: the device tree's model is \"%.*s\", not this row's; "
+        "refusing the board\n",
+        static_cast<int>(board.model.size()),
+        board.model.data(),
+        static_cast<int>(dt_model.size()),
+        dt_model.data()
+    );
+}
+
 void MenuMode::StderrVoice::fabric_not_ready(const hal::BoardProfile& board) const {
     if (!board.verified) {
 
         std::fprintf(
             stderr,
-            "mister: board %.*s: no FPGA link (unverified row, no link port); nothing "
-            "on the fabric was mapped or touched; quitting\n",
+            "mister: board %.*s: the FPGA link is not ready (unverified row); quitting\n",
             static_cast<int>(board.model.size()),
             board.model.data()
         );
@@ -214,6 +228,16 @@ void MenuMode::StderrVoice::fabric_not_ready(const hal::BoardProfile& board) con
     }
     std::printf("\nGPI[31]==1. FPGA is uninitialized or incompatible core loaded.\n");
     std::printf("Quitting. Bye bye...\n");
+}
+
+void MenuMode::StderrVoice::link_stands_by(const hal::BoardProfile& board) const {
+    std::fprintf(
+        stderr,
+        "mister: board %.*s: the FPGA link stands by (no link port); continuing dark, "
+        "nothing on the fabric mapped or touched\n",
+        static_cast<int>(board.model.size()),
+        board.model.data()
+    );
 }
 
 void MenuMode::storage_ready(svc::Vfs& vfs) {

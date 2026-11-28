@@ -7,6 +7,7 @@ add_library(mister_hal STATIC
   src/link_timing.cpp
   src/lw_extent.cpp
   src/ocram.cpp
+  src/proven_lw.cpp
   src/scaler_buffers.cpp
   src/scaler_probe.cpp
   src/gpo_gpi_port.cpp
@@ -34,6 +35,10 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/core_signals.h
   hal/doorbell_policy.h
   hal/doorbell_source.h
+  hal/dt_identity.h
+  hal/fabric_access.h
+  hal/fabric_reachable.h
+  hal/fabric_witness.h
   hal/fact.h
   hal/fact_field.h
   hal/gpi_block.h
@@ -41,19 +46,27 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/fbdev_placement.h
   hal/fbdev_probe.h
   hal/fabric_region.h
+  hal/fabric_span.h
   hal/fpga_aperture.h
   hal/fpga_memory.h
   hal/fpga_programmer.h
   hal/handoff_page.h
   hal/hdmi_int.h
   hal/hdmi_int_level.h
+  hal/base_generation.h
+  hal/hps_io_hash.h
   hal/hps_ddr_region.h
   hal/irq_pin.h
   hal/kernel_contract.h
   hal/board_link.h
   hal/link_timing.h
+  hal/loader_decl.h
   hal/lw_presence.h
   hal/ocram.h
+  hal/program_feed.h
+  hal/proven_lw.h
+  hal/scanout_decl.h
+  hal/transmitter_reach.h
   hal/ocram_control_page.h
   hal/ocram_hello_state.h
   hal/ocram_info_arg.h
@@ -91,12 +104,14 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/pad_stat.h
   hal/pin_levels.h
   hal/program_geometry.h
+  hal/chunk_bytes.h
   hal/reboot_flag.h
   hal/reg_access.h
   hal/reg_block.h
   hal/reg_field.h
   hal/reg_port.h
   hal/reg_word.h
+  hal/region_decl.h
   hal/region_id.h
   hal/register_window.h
   hal/scaler_buffers.h

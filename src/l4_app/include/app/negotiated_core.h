@@ -29,7 +29,7 @@
 #include "cores/save_probe_rows.h"
 #include "hal/lw_presence.h"
 #include "hal/ocram_presence.h"
-#include "hal/phys_region.h"
+#include "hal/fpga_aperture.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -82,7 +82,7 @@ public:
 
     [[nodiscard]] Ex<std::reference_wrapper<const proto::ConfStr>> accept(
         const proto::LinkEvent::ConfStr& c,
-        hal::PhysRegion aperture
+        const hal::FpgaAperture& aperture
     ) {
         TASTY_SEAT_BODY(NegotiatedCore);
 
@@ -105,7 +105,7 @@ public:
         conf_str_.reset();
         save_probe_.reset();
         pending_ram_image_ = {};
-        auto conf = proto::ConfStr::parse(raw, aperture);
+        auto conf = proto::ConfStr::parse(raw, aperture.fabric_span());
         if (!conf) {
             ++tally_.conf_str_parse_refusals;
             return std::unexpected(conf.error());

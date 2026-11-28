@@ -30,4 +30,8 @@ struct LinkHalves {
 
 static_assert(sizeof(LinkHalves) == 4);
 
+constexpr LinkHalves FabricAddr::halves() const noexcept {
+    return LinkHalves::of(v);
+}
+
 }

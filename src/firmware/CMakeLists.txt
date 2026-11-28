@@ -7,6 +7,7 @@ add_library(mister_fw_assembly STATIC
   device_block.cpp
   diag_main.cpp
   diag_sampler.cpp
+  fabric_gate.cpp
   hub.cpp
   memory_policy_outcome.cpp
   nic_block.cpp

@@ -142,7 +142,7 @@ LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
             return skip_(r);
         file = std::move(*f);
     }
-    const auto fabric = cores::row_address(r, windows_, h.aperture.region.phys);
+    const auto fabric = cores::row_address(r, windows_, h.aperture.fabric_base);
     if (!fabric)
         return fail_(h);
     const std::uint64_t extent = r.extent_bytes(r.file_len).file_word<std::size_t>();
@@ -153,13 +153,11 @@ LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
     if (!w)
         return fail_(h);
     std::optional<LoadWindow<seat_owner::Main>> mirror{};
-    if (r.mirror != 0) {
-        auto m = LoadWindow<seat_owner::Main>::open(
-            h.map,
-            h.aperture,
-            os::PhysAddr{r.mirror},
-            extent
-        );
+    if (r.mirror) {
+        const std::optional<os::PhysAddr> also = r.mirror->physical_in(h.aperture);
+        if (!also)
+            return fail_(h);
+        auto m = LoadWindow<seat_owner::Main>::open(h.map, h.aperture, *also, extent);
         if (!m)
             return fail_(h);
         mirror.emplace(std::move(*m));

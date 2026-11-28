@@ -12,6 +12,7 @@
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
 #include "infra/prelude.h"
+#include "os_seams.h"
 
 namespace mister::hal {
 struct BoardProfile;
@@ -24,6 +25,11 @@ struct RtStats;
 
 namespace mister::hal {
 class DiskLamp;
+}
+
+namespace mister::boards::agilex5 {
+class FabricReach;
+class FbScanout;
 }
 
 namespace mister::fw {
@@ -40,7 +46,8 @@ public:
     [[nodiscard]] static std::expected<BoardParts, Refusal> make(
         const hal::BoardProfile& profile,
         hal::BoardWindows& windows,
-        xthread::RtStats& stats
+        xthread::RtStats& stats,
+        const OsSeams& seams
     );
 
     ~BoardParts();
@@ -75,8 +82,18 @@ private:
         std::unique_ptr<hal::DiskLamp> lamp
     ) noexcept;
 
+    BoardParts(
+        std::unique_ptr<hal::IBoardLink> link,
+        std::unique_ptr<hal::IFpgaProgrammer> programmer,
+        std::unique_ptr<boards::agilex5::FabricReach> reach,
+        std::unique_ptr<boards::agilex5::FbScanout> scanout,
+        std::unique_ptr<hal::IBridgeSequencer> bridges
+    ) noexcept;
+
     std::unique_ptr<hal::IBoardLink> link_;
     std::unique_ptr<hal::IFpgaProgrammer> programmer_;
+    std::unique_ptr<boards::agilex5::FabricReach> reach_;
+    std::unique_ptr<boards::agilex5::FbScanout> scanout_;
     std::unique_ptr<hal::IBridgeSequencer> bridges_;
     std::unique_ptr<hal::IOcramPlatform> ocram_;
     infra::OptRef<hal::IOcramRun> ocram_run_;

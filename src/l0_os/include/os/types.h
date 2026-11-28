@@ -32,11 +32,6 @@ struct PageLead;
 struct PhysAddr {
     std::uint64_t v = 0;
 
-    [[nodiscard]] constexpr std::array<std::uint16_t, 2> low_halves() const noexcept {
-        constexpr unsigned kHalfBits = 16;
-        return {static_cast<std::uint16_t>(v), static_cast<std::uint16_t>(v >> kHalfBits)};
-    }
-
     [[nodiscard]] constexpr PhysAddr advanced(std::uint64_t bytes) const noexcept {
         return PhysAddr{v + bytes};
     }
@@ -154,8 +149,10 @@ struct CpuId {
         return CpuSet{v < CpuSet::kCpus ? (std::uint64_t{1} << v) : 0u};
     }
 
-    [[nodiscard]] constexpr CpuSet housekeeping_set() const noexcept {
-        return CpuId{std::uint8_t{v == 0 ? std::uint8_t{1} : std::uint8_t{0}}}.as_set();
+    [[nodiscard]] constexpr CpuSet set_through() const noexcept {
+        return CpuSet{
+            v + 1u < CpuSet::kCpus ? (std::uint64_t{1} << (v + 1u)) - 1u : ~std::uint64_t{0}
+        };
     }
 
     [[nodiscard]] constexpr CpuId next() const noexcept {

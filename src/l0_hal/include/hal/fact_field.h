@@ -14,7 +14,7 @@ namespace mister::hal {
 enum class FactField : std::uint8_t {
     GpoOffset,
     GpiOffset,
-    VideoI2cBuses,
+    VideoTransmitter,
     TimingWordNs,
     TimingBeatNs,
     TimingBaseRoundNs,
@@ -28,11 +28,13 @@ enum class FactField : std::uint8_t {
     ProgramQuantum,
     ProgramAlign,
     TimingLoadBudgetWords,
+    VideoScanoutBlock,
+    MemoryApertureMap,
+    LoadQuiesceMs,
+    LoadSettleMs,
 };
 
-inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(
-                                                   FactField::TimingLoadBudgetWords
-                                               )
+inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(FactField::LoadSettleMs)
     + 1;
 
 constexpr std::uint32_t fact_ordinal(FactField f) noexcept {
@@ -45,8 +47,8 @@ constexpr std::string_view fact_field_name(FactField f) noexcept {
             return "gpo_offset";
         case FactField::GpiOffset:
             return "gpi_offset";
-        case FactField::VideoI2cBuses:
-            return "video.i2c_buses";
+        case FactField::VideoTransmitter:
+            return "video.transmitter";
         case FactField::TimingWordNs:
             return "timing.word_ns";
         case FactField::TimingBeatNs:
@@ -73,6 +75,14 @@ constexpr std::string_view fact_field_name(FactField f) noexcept {
             return "program.align";
         case FactField::TimingLoadBudgetWords:
             return "timing.load_budget_words";
+        case FactField::VideoScanoutBlock:
+            return "video.scanout";
+        case FactField::MemoryApertureMap:
+            return "memory.aperture_map";
+        case FactField::LoadQuiesceMs:
+            return "program.loader.quiesce";
+        case FactField::LoadSettleMs:
+            return "program.loader.settle";
     }
     return "?";
 }

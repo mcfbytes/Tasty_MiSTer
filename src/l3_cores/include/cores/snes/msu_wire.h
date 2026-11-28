@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <optional>
 
-#include "hal/board_profile.h"
-#include "hal/phys_region.h"
+#include "hal/link_halves.h"
+#include "hal/types.h"
 #include "hal/link_words.h"
 #include "proto/mailbox_act.h"
 #include "proto/user_io/poll_frame.h"
@@ -59,7 +59,7 @@ inline constexpr std::uint8_t kDataIndex = 3;
 inline constexpr std::uint32_t kCoreHoleOffset = 0x0200'0000u;
 inline constexpr std::uint32_t kCoreHoleBytes = 0x0080'0000u;
 
-inline constexpr std::uint32_t kDataBaseOffset = 0x0300'0000u;
+inline constexpr hal::FabricBytes kDataBaseOffset{0x0300'0000u};
 
 inline constexpr std::uint32_t kTrackOffset = 0x0380'0000u;
 
@@ -67,7 +67,8 @@ inline constexpr std::uint32_t kSaveStateOffset = 0x1F80'0000u;
 inline constexpr proto::FileSize kDataBound{0x1C00'0000u};
 
 static_assert(
-    kDataBaseOffset >= kCoreHoleOffset && kDataBaseOffset == kTrackOffset - kCoreHoleBytes
+    kDataBaseOffset >= hal::FabricBytes{kCoreHoleOffset}
+    && kDataBaseOffset == hal::FabricBytes{kTrackOffset - kCoreHoleBytes}
 );
 static_assert(proto::FileSize{kTrackOffset} + kDataBound == proto::FileSize{kSaveStateOffset});
 
@@ -97,9 +98,9 @@ struct TrackCursor {
     return set_words((std::uint64_t{size} << 16) | kSetTrackSize);
 }
 
-[[nodiscard]] constexpr proto::MailboxWords set_data_base() noexcept {
-    const auto halves = hal::kBoardApertures.front().translate(kDataBaseOffset)->low_halves();
-    return {hal::LinkWord{kSetDataBase}, hal::LinkWord{halves[0]}, hal::LinkWord{halves[1]}};
+[[nodiscard]] constexpr proto::MailboxWords set_data_base(hal::FabricAddr fabric_base) noexcept {
+    const hal::LinkHalves halves = (fabric_base + kDataBaseOffset).halves();
+    return {hal::LinkWord{kSetDataBase}, halves.low, halves.high};
 }
 
 }

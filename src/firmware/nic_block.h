@@ -24,7 +24,7 @@ class NicBlock {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    NicBlock(std::span<const hal::PhysRegion> regions, OpenVerdict& verdict) noexcept;
+    NicBlock(std::span<const hal::RegionDecl> regions, OpenVerdict& verdict) noexcept;
     NicBlock(const NicBlock&) = delete;
     NicBlock& operator=(const NicBlock&) = delete;
 

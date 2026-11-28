@@ -15,7 +15,7 @@ enum class Radix : std::uint8_t { Binary = 2, Octal = 8, Decimal = 10, Hex = 16 
 
 template <class T>
     requires std::is_integral_v<T> && (!std::is_same_v<T, bool>)
-[[nodiscard]] inline std::optional<T> parse_int(std::string_view s, int base = 10) noexcept {
+[[nodiscard]] constexpr std::optional<T> parse_int(std::string_view s, int base = 10) noexcept {
     if (s.empty())
         return std::nullopt;
     T v{};
@@ -28,7 +28,7 @@ template <class T>
 
 template <class T>
     requires std::is_integral_v<T> && (!std::is_same_v<T, bool>)
-[[nodiscard]] inline std::optional<T> parse_int(std::string_view s, Radix radix) noexcept {
+[[nodiscard]] constexpr std::optional<T> parse_int(std::string_view s, Radix radix) noexcept {
     return parse_int<T>(s, std::to_underlying(radix));
 }
 

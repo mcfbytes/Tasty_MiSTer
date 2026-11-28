@@ -61,7 +61,7 @@ struct TransferRow {
     proto::FileSize extent{};
     proto::FileSize length{};
     bool placed = false;
-    std::uint32_t mirror = 0;
+    std::optional<hal::FabricAddr> mirror{};
     PostNotify notify{};
 
     [[nodiscard]] constexpr proto::FileSize spread_bytes(
@@ -90,12 +90,12 @@ struct TransferRow {
 [[nodiscard]] constexpr Ex<hal::FabricAddr> row_address(
     const TransferRow& r,
     std::span<const CoreWindowDecl> windows,
-    os::PhysAddr aperture
+    hal::FabricAddr fabric_base
 ) {
     if (const auto* fabric = std::get_if<hal::FabricAddr>(&r.place))
         return *fabric;
     if (const auto* spot = std::get_if<WindowSpot>(&r.place))
-        return spot->address_in(windows, aperture);
+        return spot->address_in(windows, fabric_base);
     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
 }
 

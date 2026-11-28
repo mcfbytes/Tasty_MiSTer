@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "infra/seat.h"
+#include "os/map_length.h"
 #include "os/mmio_region.h"
 
 namespace mister::hal {
@@ -26,6 +27,10 @@ public:
     [[nodiscard]] static Lend of(const os::MmioRegion& pages, std::size_t lead) noexcept {
         const std::size_t len = pages.length() >= lead ? pages.length() - lead : 0;
         return Lend(static_cast<volatile std::byte*>(pages.base()) + lead, len);
+    }
+
+    [[nodiscard]] static Lend of(const os::MmioRegion& pages, os::MapLength lead) noexcept {
+        return of(pages, lead.bytes());
     }
 
     [[nodiscard]] static Lend over(std::span<std::uint32_t> words) noexcept {

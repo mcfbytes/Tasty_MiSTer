@@ -10,6 +10,10 @@
 #include "hal/board_profile.h"
 #include "hal/board_windows.h"
 #include "hal/gpo_gpi_port.h"
+#include "boards/agilex5/agilex5_bridges.h"
+#include "boards/agilex5/agilex5_fabric_reach.h"
+#include "boards/agilex5/agilex5_fb_scanout.h"
+#include "boards/agilex5/agilex5_programmer.h"
 #include "boards/cyclone_v/cyclone_v_bridges.h"
 #include "boards/cyclone_v/cyclone_v_ocram_platform.h"
 #include "boards/cyclone_v/cyclone_v_programmer.h"
@@ -58,10 +62,24 @@ BoardParts::BoardParts(
       ocram_run_(infra::opt_ref_of(run)),
       lamp_(std::move(lamp)) {}
 
+BoardParts::BoardParts(
+    std::unique_ptr<hal::IBoardLink> link,
+    std::unique_ptr<hal::IFpgaProgrammer> programmer,
+    std::unique_ptr<boards::agilex5::FabricReach> reach,
+    std::unique_ptr<boards::agilex5::FbScanout> scanout,
+    std::unique_ptr<hal::IBridgeSequencer> bridges
+) noexcept
+    : link_(std::move(link)),
+      programmer_(std::move(programmer)),
+      reach_(std::move(reach)),
+      scanout_(std::move(scanout)),
+      bridges_(std::move(bridges)) {}
+
 std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
     const hal::BoardProfile& profile,
     hal::BoardWindows& windows,
-    xthread::RtStats& stats
+    xthread::RtStats& stats,
+    const OsSeams& seams
 ) {
     switch (profile.id) {
         case hal::BoardId::De10Nano: {
@@ -120,15 +138,44 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(lamp)
             );
         }
-        case hal::BoardId::De25Nano:
+        case hal::BoardId::De25Nano: {
+            const auto loader = profile.program.loader();
+            if (!loader) {
+                return std::unexpected(
+                    Refusal{
+                        "BoardParts::make (agilex5::Programmer)",
+                        Error{Errc::unimplemented, ERR_SITE(), 0}
+                    }
+                );
+            }
+
+            auto prog = std::make_unique<boards::agilex5::Programmer>(*loader, seams.clock);
+            if (const auto missing = prog->probe())
+                prog->report_missing(*missing);
+            auto reach = std::make_unique<boards::agilex5::FabricReach>(
+                *prog,
+                *loader,
+                seams.clock,
+                seams.delay
+            );
+            auto scanout = std::make_unique<boards::agilex5::FbScanout>(seams.delay);
+            auto brg = std::make_unique<boards::agilex5::Bridges>(
+                profile,
+                *reach,
+                infra::OptRef<boards::agilex5::FbScanout>{*scanout},
+                seams.fbdev,
+                seams.clock,
+                seams.delay,
+                seams.reset
+            );
             return BoardParts(
                 std::make_unique<boards::RefusingBoardLink>(),
-                std::make_unique<boards::RefusingProgrammer>(),
-                std::make_unique<boards::RefusingBridges>(),
-                nullptr,
-                nullptr,
-                nullptr
+                std::move(prog),
+                std::move(reach),
+                std::move(scanout),
+                std::move(brg)
             );
+        }
         case hal::BoardId::Zynq7000:
             return BoardParts(
                 std::make_unique<boards::RefusingBoardLink>(),

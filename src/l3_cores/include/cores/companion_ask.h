@@ -3,14 +3,14 @@
 
 #include <string_view>
 
-#include "os/types.h"
+#include "hal/types.h"
 
 namespace mister::cores {
 
 struct CompanionAsk {
     std::string_view path{};
     bool mailbox_live = false;
-    os::PhysAddr aperture_base{};
+    hal::FabricAddr fabric_base{};
 };
 
 }

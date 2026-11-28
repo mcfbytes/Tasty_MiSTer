@@ -83,10 +83,7 @@ tasty::Exit rec_start_client(const TastyArgs& a, const TastyRuntime& rt) {
         return print_err(r.error(), "cmd");
     if (const auto blob = hal::read_compatible(hal::kCompatiblePath)) {
         if (const auto board = hal::select_board(*blob))
-            tasty_warn_record_writeback(
-                rec->view(),
-                hal::seat_of((*board)->threads, SeatTag::RT).cpu
-            );
+            tasty_warn_record_writeback(rec->view(), (*board)->threads);
     }
     return tasty::Exit::Code::Ok;
 }

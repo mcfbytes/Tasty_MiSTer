@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "hal/aperture_region.h"
+#include "hal/fabric_span.h"
 #include "hal/phys_region.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -18,12 +19,12 @@ struct FpgaAperture {
     PhysRegion region{};
     std::uint32_t mask = 0;
 
-    [[nodiscard]] constexpr std::optional<os::PhysAddr> translate(
-        std::uint32_t off
-    ) const noexcept {
+    FabricAddr fabric_base;
+
+    [[nodiscard]] constexpr std::optional<os::PhysAddr> translate(FabricBytes off) const noexcept {
         if (region.len == 0)
             return std::nullopt;
-        return region.phys.folded(off, mask);
+        return (FabricAddr{} + off).folded_into(region.phys, mask);
     }
 
     [[nodiscard]] constexpr Ex<ApertureRegion> region_of(const FabricRegion& row) const;
@@ -44,17 +45,59 @@ struct FpgaAperture {
         return ApertureRegion{PhysRegion{addr, static_cast<std::size_t>(len), name}};
     }
 
+    [[nodiscard]] constexpr FabricSpan fabric_span() const noexcept {
+        if (region.len == 0)
+            return {};
+        const std::optional<FabricBytes> extent = FabricBytes::of(os::MapLength{region.len});
+        const std::optional<FabricAddr> end = extent ? fabric_base.checked_advanced(*extent)
+                                                     : std::nullopt;
+        if (!end)
+            return {};
+        return FabricSpan{.base = fabric_base, .end = *end};
+    }
+
+    [[nodiscard]] constexpr std::optional<FabricBytes> fabric_offset_of(
+        FabricAddr addr
+    ) const noexcept {
+        if (!fabric_span().contains(addr))
+            return std::nullopt;
+        return addr - fabric_base;
+    }
+
+    [[nodiscard]] constexpr std::optional<FabricAddr> fabric_of(os::PhysAddr addr) const noexcept {
+        if (fabric_span().empty() || addr < region.phys || addr >= region.end())
+            return std::nullopt;
+        const std::optional<os::MapLength> past = addr.past(region.phys);
+        const std::optional<FabricBytes> off = past ? FabricBytes::of(*past) : std::nullopt;
+        if (!off)
+            return std::nullopt;
+        return fabric_base + *off;
+    }
+
+    [[nodiscard]] consteval std::optional<FabricAddr> declared_core_name(os::PhysAddr a) const {
+        if (region.len == 0)
+            return std::nullopt;
+        if (const std::optional<os::MapLength> into = a.past(region.phys)) {
+            const std::optional<FabricBytes> off = FabricBytes::of(*into);
+            return off ? fabric_base.checked_advanced(*off) : std::nullopt;
+        }
+        const std::optional<os::MapLength> under = region.phys.past(a);
+        const std::optional<FabricBytes> back = under ? FabricBytes::of(*under) : std::nullopt;
+        if (!back || *back > fabric_base - FabricAddr{})
+            return std::nullopt;
+        return fabric_base - *back;
+    }
+
     [[nodiscard]] constexpr Ex<os::PhysAddr> physical_of(FabricAddr addr) const;
 };
 
 constexpr std::optional<os::PhysAddr> FabricAddr::physical_in(
     const FpgaAperture& aperture
 ) const noexcept {
-    const std::optional<FabricAddr> low = FabricAddr::of(aperture.region.phys);
-    const std::optional<FabricAddr> high = FabricAddr::of(aperture.region.end());
-    if (!low || !high || *this < *low || *this >= *high)
+    const std::optional<FabricBytes> off = aperture.fabric_offset_of(*this);
+    if (!off)
         return std::nullopt;
-    return os::PhysAddr{v};
+    return off->past(aperture.region.phys);
 }
 
 [[nodiscard]] constexpr Ex<os::PhysAddr> FpgaAperture::physical_of(FabricAddr addr) const {

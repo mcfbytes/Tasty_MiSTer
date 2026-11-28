@@ -10,6 +10,11 @@ bool RefusingBoardLink::ready() const {
     return false;
 }
 
+hal::LinkStanding RefusingBoardLink::standing() const noexcept {
+    TASTY_SEAT_BODY(RefusingBoardLink);
+    return hal::LinkStanding::StandsBy;
+}
+
 hal::PinSample RefusingBoardLink::sample() const noexcept {
     TASTY_SEAT_BODY(RefusingBoardLink);
     return {};

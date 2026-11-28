@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
-
 #include "hal/fact.h"
+#include "hal/scanout_decl.h"
+#include "hal/transmitter_reach.h"
 
 namespace mister::hal {
 
-struct I2cBusRange {
-    std::uint8_t first = 0;
-    std::uint8_t last = 0;
-};
-
 struct VideoOutDecl {
-    Fact<I2cBusRange> i2c_buses;
+    Fact<TransmitterReach> transmitter;
+    const char* fb_device;
     const char* vsync_device;
+    ScanoutDecl scanout;
 };
 
 }

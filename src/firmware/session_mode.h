@@ -141,7 +141,14 @@ public:
         virtual void unknown_board(const hal::CompatibleBlob& blob) const = 0;
         virtual void irq_pins(const hal::IrqPinReport& pinned) const = 0;
         virtual void kernel(os::KernelRt kernel) const = 0;
+
+        virtual void wrong_model(
+            const hal::BoardProfile& board,
+            std::string_view dt_model
+        ) const = 0;
         virtual void fabric_not_ready(const hal::BoardProfile& board) const = 0;
+
+        virtual void link_stands_by(const hal::BoardProfile& board) const = 0;
 
         virtual void wedged(std::string_view line) const noexcept = 0;
 
