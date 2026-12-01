@@ -19,6 +19,9 @@ template <class F>
 concept CoreHoldVerb = std::invocable<F&>;
 
 template <class F>
+concept FabricLeaveVerb = std::invocable<F&>;
+
+template <class F>
 concept SaveSettleStep = std::invocable<F&> && std::same_as<std::invoke_result_t<F&>, bool>;
 
 class BootHandoff {
@@ -27,23 +30,26 @@ class BootHandoff {
 public:
     explicit BootHandoff(infra::OptRef<ISleeper> sleeper) noexcept : sleeper_(sleeper) {}
 
-    template <CoreHoldVerb Hold>
+    template <CoreHoldVerb Hold, FabricLeaveVerb Leave>
     [[nodiscard]] ExitReboot handoff_to_alternate_executable(
         const char* exe,
         const BootArgs& args,
-        Hold&& hold
+        Hold&& hold,
+        Leave&& leave
     ) {
         TASTY_SEAT_BODY(BootHandoff);
         sync_();
         hold();
+        leave();
         return exec_alternate_(exe, args);
     }
 
-    template <CoreHoldVerb Hold>
-    [[nodiscard]] Ex<void> re_exec(const LoadRequest& req, Hold&& hold) {
+    template <CoreHoldVerb Hold, FabricLeaveVerb Leave>
+    [[nodiscard]] Ex<void> re_exec(const LoadRequest& req, Hold&& hold, Leave&& leave) {
         TASTY_SEAT_BODY(BootHandoff);
         sync_();
         hold();
+        leave();
         return re_exec_(req);
     }
 

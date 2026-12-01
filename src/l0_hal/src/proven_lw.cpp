@@ -19,7 +19,24 @@ namespace mister::hal {
 
 reg::Block ProvenLw::block() const noexcept {
 
-    return reg::Block::of(pages_, at_.lead().map_length());
+    return reg::Block::of(pages_, at_.lead().map_length()).first(len_.map_length().bytes());
+}
+
+reg::Lend ProvenLw::origin_lend() const noexcept {
+    return reg::Lend::of(pages_, os::MapLength{});
+}
+
+os::MapLength ProvenLw::mapped() const noexcept {
+    return os::MapLength{pages_.length()};
+}
+
+Ex<reg::Block> ProvenLw::view_at(LwOffset off, LwExtent len) const noexcept {
+    const std::optional<LwExtent> extent = LwExtent::of_length(mapped());
+
+    if (!extent || !off.dword_aligned() || !off.fits(*extent, len)) {
+        return std::unexpected(off.refusal(Errc::bad_format, ERR_SITE()));
+    }
+    return reg::Block::of(pages_, off.lead().map_length()).first(len.map_length().bytes());
 }
 
 Ex<ProvenLw> ProvenLw::over_fd(
@@ -27,7 +44,8 @@ Ex<ProvenLw> ProvenLw::over_fd(
     int fd,
     PhysRegion lw_window,
     LwOffset at,
-    LwExtent len
+    LwExtent len,
+    Span span
 ) {
     static_cast<void>(proof);
 
@@ -35,15 +53,17 @@ Ex<ProvenLw> ProvenLw::over_fd(
     if (!window || !at.fits(*window, len) || !at.dword_aligned()) {
         return std::unexpected(at.refusal(Errc::bad_format, ERR_SITE()));
     }
+    const os::MapLength mapped = span == Span::Window ? window->map_length()
+                                                      : at.lead().map_length() + len.map_length();
     auto pages = os::MmioRegion::map_uio(
         fd,
         os::MmioRegion::UioMapIndex{0},
-        at.lead().map_length() + len.map_length(),
+        mapped,
         os::MmioRegion::Access::ReadWrite
     );
     if (!pages)
         return std::unexpected(pages.error());
-    return ProvenLw{std::move(*pages), at};
+    return ProvenLw{std::move(*pages), at, len};
 }
 
 [[nodiscard]] Ex<ProvenLwNode> resolve_proven_lw(const char* sysfs_root, const BoardProfile& row) {
@@ -71,7 +91,8 @@ Ex<ProvenLw> ProvenLw::over_fd(
     const BoardProfile& row,
     const FabricReachable& proof,
     LwOffset at,
-    LwExtent len
+    LwExtent len,
+    ProvenLw::Span span
 ) {
     const Ex<ProvenLwNode> node = resolve_proven_lw(os::kUioClassRoot, row);
     if (!node)
@@ -80,7 +101,7 @@ Ex<ProvenLw> ProvenLw::over_fd(
     if (!fd)
         return std::unexpected(node->window.phys.refusal(Errc::uio_open, ERR_SITE()));
 
-    return ProvenLw::over_fd(proof, fd->get(), node->window, at, len);
+    return ProvenLw::over_fd(proof, fd->get(), node->window, at, len, span);
 }
 
 }

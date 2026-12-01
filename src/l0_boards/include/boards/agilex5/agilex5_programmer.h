@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "boards/agilex5/agilex5_load_token.h"
 #include "hal/fpga_programmer.h"
 #include "hal/loader_decl.h"
 #include "infra/errno.h"
@@ -37,6 +38,7 @@ public:
         bool loaded;
         bool emptied;
         os::RawMonotonicClock::time_point at;
+        std::optional<LoadToken> token;
     };
 
     [[nodiscard]] LoadRecord load_record() const noexcept;
@@ -50,6 +52,16 @@ public:
     [[nodiscard]] Ex<bool> program_end() override;
     [[nodiscard]] Ex<bool> program_step() override;
 
+    [[nodiscard]] bool gates_entry() const noexcept override {
+        TASTY_SEAT_BODY(Programmer);
+        return true;
+    }
+
+    [[nodiscard]] Ex<hal::EntryVerdict> admit(hal::ISourceImage& source) override;
+    void program_abort() noexcept override;
+
+    [[nodiscard]] const hal::LoaderDecl& loader() const noexcept { return loader_; }
+
     bool programmed() const override;
 
 private:
@@ -62,7 +74,7 @@ private:
     const os::IClock& clock_;
     std::optional<UniqueFd> staged_;
     bool staged_file_ours_ = false;
-    LoadRecord record_{.loaded = false, .emptied = false, .at = {}};
+    LoadRecord record_{.loaded = false, .emptied = false, .at = {}, .token = std::nullopt};
 };
 
 }

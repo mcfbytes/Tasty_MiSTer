@@ -109,6 +109,26 @@ bool names_front_end_image(std::string_view rel, XmlKind kind) noexcept {
     return vfs.resolve(dir, svc::SearchPolicy{svc::search::kRootOnly, true});
 }
 
+std::optional<LoadEstimate> forecast_load(const svc::Vfs& vfs, const UiRequest::LoadCore& req) {
+    if (req.path.empty())
+        return std::nullopt;
+    const auto rbf = resolve_bitstream(vfs, req.path.view(), req.xml);
+    if (!rbf)
+        return std::nullopt;
+    auto f = vfs.open(*rbf, svc::OpenMode::Read);
+    const auto size = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
+    if (!size)
+        return std::nullopt;
+    const LoadEstimate program = LoadEstimate::of(*size, LoadEstimate::kBitstreamPerMiB);
+    if (req.xml != XmlKind::Mra)
+        return program;
+    const auto role = cores::manifest_doc_role();
+    if (!role)
+        return program;
+    const svc::FileSize archives = role->archive_bytes(req.path.view(), vfs);
+    return program.plus(LoadEstimate::of(archives, LoadEstimate::kRomSetPerMiB));
+}
+
 bool validate_load(const svc::Vfs& vfs, const UiRequest::LoadCore& req) {
     if (req.path.empty())
         return true;

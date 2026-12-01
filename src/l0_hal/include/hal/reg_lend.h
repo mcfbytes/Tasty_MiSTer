@@ -13,6 +13,7 @@
 namespace mister::hal {
 template <class Layout>
 class RegisterWindow;
+class ReachLend;
 }
 
 namespace mister::hal::reg {
@@ -49,6 +50,7 @@ public:
 
 private:
     friend class Block;
+    friend class hal::ReachLend;
     template <class Layout>
     friend class hal::RegisterWindow;
 

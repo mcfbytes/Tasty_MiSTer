@@ -139,6 +139,9 @@ concept LinkOpSessionSink = std::same_as<typename S::Result, ILinkEncoder::Outco
            {
                s.on(std::declval<const proto::LinkOp::OcramRun&>(), c)
            } -> std::same_as<ILinkEncoder::Outcome>;
+           {
+               s.on(std::declval<const proto::LinkOp::RearmLink&>(), c)
+           } -> std::same_as<ILinkEncoder::Outcome>;
            { s.misrouted(m, c) } -> std::same_as<ILinkEncoder::Outcome>;
        };
 

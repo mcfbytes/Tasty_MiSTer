@@ -26,6 +26,8 @@
 #include "app/ocram_osd.h"
 #include "app/ocram_sector.h"
 #include "app/lw_pad.h"
+#include "app/board_lw_reach.h"
+#include "app/lw_reach.h"
 #include "app/lw_sector.h"
 #include "app/lw_sys.h"
 #include "app/mount_slot.h"
@@ -141,6 +143,8 @@ public:
         std::optional<OsdCells> osds{};
         std::optional<SysCells> sys{};
         std::optional<PadCells> pads{};
+
+        infra::OptRef<ILwReach> lw_reach{};
     };
 
     [[nodiscard]] static CoreBuilder on_board(Wiring wiring) noexcept;
@@ -200,8 +204,7 @@ public:
     };
 
     [[nodiscard]] static Ex<Directory> read_directory(
-        hal::PhysRegion lw_window,
-        std::span<std::uint32_t> lw_image,
+        ILwReach& reach,
         const proto::AxiLwDecl& decl,
         hal::LwPresence lw
     ) noexcept;
@@ -336,6 +339,8 @@ private:
         hal::LwPresence lw_presence
     ) noexcept;
 
+    [[nodiscard]] bool served_(proto::DirEntryKind kind) noexcept;
+
     void grant_pad_(
         std::span<const proto::AxiLwDecl> lw,
         const cores::CoreProfile& profile,
@@ -410,6 +415,10 @@ private:
     CoreBay& bay_;
     const BayReleasesCell& releases_;
     const CoreTerms& terms_;
+    BoardLwReach board_reach_;
+    ILwReach& reach_;
+
+    std::array<std::optional<proto::DirEntryKind>, proto::kDirEntryKinds.size()> told_unserved_{};
 
     infra::OptRef<hal::IDoorbellSource> seam_{};
 

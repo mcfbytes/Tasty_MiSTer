@@ -218,6 +218,7 @@ ContentPick::After ContentPick::perform_content(const ContentRequest& req) {
         ++owner_tally_.files_failed;
         return {};
     }
+    forecast_(*sz, req.tag);
 
     const auto row = negotiated_.load_row();
     const bool derived = row && row->derives_content;
@@ -497,6 +498,7 @@ ContentPick::Armed ContentPick::arm_loader(
         ++owner_tally_.files_failed;
         return Armed{.taken = true};
     }
+    forecast_(*sz, req.tag);
     auto loader = make(loader_context_());
     const cores::LoadAsk
         ask{.index = req.slot, .path = path, .size = *sz, .load_addr = req.load_addr};
@@ -651,6 +653,14 @@ bool ContentPick::streams_files_() const {
 
 bool ContentPick::no_mount_in_flight_() const noexcept {
     return !ladder_.live() && !mounts_.save_mount_live() && !mounts_.mount_held();
+}
+
+void ContentPick::forecast_(proto::FileSize size, CorrelationTag tag) noexcept {
+    if (tag == kUncaused || tag == forecast_tag_)
+        return;
+    forecast_tag_ = tag;
+    const LoadEstimate eta = LoadEstimate::of(size, LoadEstimate::kFileStreamPerMiB);
+    owner_events_.push(Event::LoadForecast{.estimate = eta}, Event::Head{ERR_SITE(), {}, tag});
 }
 
 void ContentPick::publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept {

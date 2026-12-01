@@ -7,7 +7,9 @@ add_library(mister_hal STATIC
   src/link_timing.cpp
   src/lw_extent.cpp
   src/ocram.cpp
+  src/lw_view_hold.cpp
   src/proven_lw.cpp
+  src/reach_lend.cpp
   src/scaler_buffers.cpp
   src/scaler_probe.cpp
   src/gpo_gpi_port.cpp
@@ -64,7 +66,20 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/lw_presence.h
   hal/ocram.h
   hal/program_feed.h
+  hal/entry_verdict.h
+  hal/core_name.h
+  hal/lw_map_generation.h
+  hal/rbf_digest.h
+  hal/ref_clock_hz.h
+  hal/source_image.h
+  hal/lw_view_count.h
+  hal/lw_view_hold.h
+  hal/lw_view_keep.h
+  hal/lw_view_lender.h
   hal/proven_lw.h
+  hal/posted_pair.h
+  hal/reach_lend.h
+  hal/link_lender.h
   hal/scanout_decl.h
   hal/transmitter_reach.h
   hal/ocram_control_page.h

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, RowKind, RowIcon, HelpGlyphKind, RowKindFacts, RowGlyph, HelpGlyph } from "hd_common.slint";
+import { Theme, MenuRow, HelpItem, RowKind, RowIcon, HelpGlyphKind, RowKindFacts, RowGlyph, HelpGlyph, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
 
 component PixelText inherits Text {
     color: Theme.text;
@@ -401,6 +401,14 @@ export component HdTemplatePixel inherits Window {
     in property <bool> band-focus;
     in property <length> band-h;
     in property <length> card-w;
+    in property <bool> loading;
+    in property <string> loading-system;
+    in property <string> loading-title;
+    in property <string> loading-caption;
+    in property <LoadGauge> loading-gauge;
+    in property <int> loading-fill;
+    in property <duration> loading-motion;
+    in property <LoadLook> loading-look;
 
     property <length> content-w: self.width - Theme.inset-x - Theme.pad-right;
     property <length> tri-x: Theme.inset-x + floor((root.content-w - 7 * Theme.pixel) / 2 / 1px) * 1px;
@@ -466,5 +474,19 @@ export component HdTemplatePixel inherits Window {
         width: root.content-w;
         height: root.height - Theme.inset-y - Theme.help-top;
         help: root.help;
+    }
+
+    if root.loading: LoadingScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        system: root.loading-system;
+        title: root.loading-title;
+        caption: root.loading-caption;
+        gauge: root.loading-gauge;
+        fill: root.loading-fill;
+        motion-ms: root.loading-motion;
+        look: root.loading-look;
     }
 }

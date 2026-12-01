@@ -32,6 +32,9 @@ public:
     [[nodiscard]] Ex<void> block_read(std::span<std::uint8_t> data) override;
     [[nodiscard]] Ex<void> post(hal::LinkWord out) override;
     [[nodiscard]] Ex<bool> posted_done() override;
+
+    void quiesce() noexcept override;
+    [[nodiscard]] Ex<void> rearm(hal::ReachLend lend) override;
 };
 
 }

@@ -35,6 +35,10 @@ struct RegWord {
         store(v);
     }
 
+    [[nodiscard]] constexpr TickSpan ticks_since(RegWord earlier) const noexcept {
+        return TickSpan{v - earlier.v};
+    }
+
     [[nodiscard]] constexpr LinkHalves halves() const noexcept { return LinkHalves::of(v); }
 
     [[nodiscard]] constexpr Error refusal(Errc why, infra::ErrorSite at) const noexcept {

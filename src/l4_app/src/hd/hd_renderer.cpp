@@ -26,7 +26,7 @@ namespace {
 }
 
 [[nodiscard]] bool same_view(const HdBadgeView& a, const HdBadgeView& b) noexcept {
-    return a.badge == b.badge && a.slots == b.slots;
+    return a.badge == b.badge && a.slots == b.slots && a.motion == b.motion;
 }
 
 }
@@ -174,6 +174,8 @@ bool HdRenderer::idle() const noexcept {
         return !pacer_.due(now);
     if (card_() && panel_owed_())
         return false;
+    if (motion_due_at_(w_.clock.now()))
+        return false;
     return !can_progress_(now);
 }
 
@@ -192,6 +194,14 @@ infra::ParkTimeout HdRenderer::park_ms() const noexcept {
         const infra::ParkTimeout probe = sampler_->park_ms(now);
         if (probe < ms)
             ms = probe;
+    }
+    if (pixels && card_() && hd_page_moves(ask_.page)) {
+        const auto at = w_.clock.now();
+        const infra::ParkTimeout motion = motion_due_at_(at)
+            ? infra::kNoWait
+            : infra::park_timeout_for(motion_due_.remaining(at), ms);
+        if (motion < ms)
+            ms = motion;
     }
     return ms;
 }
@@ -233,7 +243,32 @@ bool HdRenderer::panel_asked_() const noexcept {
 bool HdRenderer::panel_owed_() const noexcept {
     if (panel_asked_())
         return true;
-    return !same_view(HdBadgeView{st_.badge, ask_.slots}, drawn_->view);
+    return !same_view(view_(), drawn_->view);
+}
+
+HdBadgeView HdRenderer::view_() const noexcept {
+    return HdBadgeView{st_.badge, ask_.slots, motion_};
+}
+
+void HdRenderer::step_motion_(os::RawMonotonicClock::time_point now) noexcept {
+    if (!hd_page_moves(ask_.page)) {
+        motion_ = {};
+        moving_ = false;
+        return;
+    }
+    if (!moving_) {
+        moving_ = true;
+        motion_began_ = now;
+        motion_due_ = os::Deadline::immediate();
+    }
+    if (!motion_due_.expired_at(now))
+        return;
+    motion_due_ = os::Deadline::at_point(now + HdMotion::kTick);
+    motion_ = HdMotion::after(now - motion_began_);
+}
+
+bool HdRenderer::motion_due_at_(os::RawMonotonicClock::time_point now) const noexcept {
+    return card_() && hd_page_moves(ask_.page) && (!moving_ || motion_due_.expired_at(now));
 }
 
 bool HdRenderer::canvas_fresh_() const noexcept {
@@ -479,6 +514,7 @@ void HdRenderer::draw_() noexcept {
         start_epoch_(layout);
     deadline_ = false;
     st_.fps = pacer_.fps();
+    step_motion_(w_.clock.now());
 
     const bool card = card_();
     const bool asked = panel_asked_();
@@ -504,7 +540,7 @@ void HdRenderer::draw_() noexcept {
                 handoff_();
         }
         if (ready)
-            drawn_ = PanelDrawn{reader_.seen(), HdBadgeView{st_.badge, ask_.slots}, fill_gen_};
+            drawn_ = PanelDrawn{reader_.seen(), view_(), fill_gen_};
     } else {
         place_(w_.clock.now());
     }
@@ -537,7 +573,7 @@ void HdRenderer::panel_step_(const HdLayout& layout, PxPlane panel, bool asked) 
     const HdSurface& s = ask_.surface;
     const HdRect menu = hd_menu_box(layout);
     const os::RawMonotonicClock::time_point t0 = now_();
-    const HdBadgeView shown{st_.badge, ask_.slots};
+    const HdBadgeView shown = view_();
     const auto render = [&] {
         return raster_()->render(ask_.page, shown, panel);
     };

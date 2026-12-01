@@ -431,6 +431,7 @@ DeviceBlock::DeviceBlock(
           .uart_handoffs = infra::opt_ref_of(front.grants_uart ? &uart_handoffs_ : nullptr),
           .doorbells = plat.doorbells,
           .ocram_run = plat.ocram_run,
+          .board_link = infra::OptRef<hal::IBoardLink>{plat.link},
           .fpga_mem = plat.fpga_mem,
           .lw_window = plat.lw_window,
           .doorbell_nodes = plat.doorbell_nodes,
@@ -527,7 +528,9 @@ DeviceBlock::DeviceBlock(
               .config_value_cell = infra::OptRef<
                   const app::ConfigValueCell>{session_.config_value_cell()},
               .nic = nic_.inbox(),
-              .link_standing = plat.link_standing
+              .link_standing = plat.link_standing,
+              .link_lender = plat.link_lender,
+              .lw_reach = plat.lw_reach
           }
       },
       frame_counter_{app::CoreFrameCounter::Wiring{

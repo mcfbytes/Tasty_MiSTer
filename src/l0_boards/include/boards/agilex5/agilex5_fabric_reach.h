@@ -2,7 +2,10 @@
 #pragma once
 
 #include <chrono>
+#include <variant>
 
+#include "boards/agilex5/agilex5_load_token.h"
+#include "boards/agilex5/agilex5_settled_load.h"
 #include "boards/agilex5/agilex5_programmer.h"
 #include "hal/fabric_witness.h"
 #include "hal/fact.h"
@@ -14,6 +17,15 @@
 #include "os/delay.h"
 
 namespace mister::boards::agilex5 {
+
+struct ThisLoad {};
+
+struct Inherited {
+    SettledLoad read;
+};
+
+using MintReason = std::variant<ThisLoad, Inherited>;
+static_assert(std::variant_size_v<MintReason> == 2);
 
 class FabricReach final : public hal::FabricWitness {
     TASTY_SEAT_RESIDENT(Main);
@@ -28,11 +40,7 @@ public:
     FabricReach(const FabricReach&) = delete;
     FabricReach& operator=(const FabricReach&) = delete;
 
-    [[nodiscard]] Ex<hal::FabricReachable> attest();
-
-    [[nodiscard]] Programmer::LoadRecord load_record() const noexcept {
-        return programmer_.load_record();
-    }
+    [[nodiscard]] Ex<hal::FabricReachable> attest(const MintReason& why);
 
 private:
     const Programmer& programmer_;

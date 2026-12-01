@@ -22,6 +22,7 @@ concept EventUiSink = requires(S& s, const Event& m, const Event::Head& h) {
     s.on(std::declval<const Event::RamImageDeclined&>(), h);
     s.on(std::declval<const Event::RequestDone&>(), h);
     s.on(std::declval<const Event::MountRefused&>(), h);
+    s.on(std::declval<const Event::LoadForecast&>(), h);
     s.misrouted(m);
 };
 

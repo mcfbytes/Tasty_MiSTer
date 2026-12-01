@@ -17,6 +17,7 @@
 #include "hal/board_link.h"
 #include "hal/link_timing.h"
 #include "hal/ocram_platform.h"
+#include "hal/link_lender.h"
 #include "hal/ocram_run.h"
 #include "hal/memory_model.h"
 #include "hal/region_decl.h"
@@ -25,6 +26,7 @@
 #include "hal/thread_map.h"
 #include "hal/video_out_decl.h"
 #include "app/log_lane.h"
+#include "app/lw_reach.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/prelude.h"
 #include "os/kernel_rt.h"
@@ -58,6 +60,10 @@ struct BootParts {
     infra::OptRef<hal::IOcramPlatform> ocram_platform{};
 
     infra::OptRef<hal::IOcramRun> ocram_run{};
+
+    infra::OptRef<hal::ILinkLender> link_lender{};
+
+    infra::OptRef<app::ILwReach> lw_reach{};
 
     std::span<const hal::RegionDecl> regions;
     hal::DoorbellPolicy doorbells;

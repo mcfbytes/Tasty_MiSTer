@@ -3,7 +3,11 @@
 
 #include <cstdint>
 
+#include "infra/error.h"
+#include "infra/prelude.h"
+
 #include "hal/core_signals.h"
+#include "hal/reach_lend.h"
 #include "hal/pin_sample_source.h"
 #include "hal/spi_transport.h"
 
@@ -21,6 +25,10 @@ public:
     [[nodiscard]] virtual bool ready() const = 0;
 
     [[nodiscard]] virtual LinkStanding standing() const noexcept = 0;
+
+    virtual void quiesce() noexcept = 0;
+
+    [[nodiscard]] virtual Ex<void> rearm(ReachLend lend) = 0;
 
 protected:
     IBoardLink(IBoardLink&&) = default;

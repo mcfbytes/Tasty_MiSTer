@@ -66,9 +66,11 @@ public:
     [[nodiscard]] static Ex<Bridges> open(hal::BoardWindows& windows);
 
     [[nodiscard]] Ex<void> pre_program() override;
-    [[nodiscard]] Ex<void> post_program() override;
+    [[nodiscard]] Ex<void> post_program(const mister::hal::EntryVerdict&) override;
 
     [[nodiscard]] Ex<void> request_board_reset() override;
+
+    void leave_for_handoff() noexcept override { TASTY_SEAT_BODY(Bridges); }
 
     [[nodiscard]] hal::reg::Lend rstmgr_lend() const noexcept { return rst_.regs.lend(); }
 

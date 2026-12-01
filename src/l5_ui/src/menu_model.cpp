@@ -22,6 +22,9 @@
 #include "app/identity_latch.h"
 #include "app/hd/page_description.h"
 #include "app/hd/pause_badge.h"
+#include "app/recents/played_history.h"
+#include "app/recents/recent_games.h"
+#include "app/xml_kind.h"
 #include "app/ui_request_ring.h"
 #include "infra/ascii.h"
 #include "proto/standard_item.h"
@@ -51,6 +54,7 @@
 #include "ui/hd_core_about_plan.h"
 #include "ui/hd_display_plan.h"
 #include "ui/hd_home_plan.h"
+#include "ui/game_title.h"
 #include "ui/hd_label.h"
 #include "ui/hd_list_page.h"
 #include "ui/hd_media_plan.h"
@@ -648,9 +652,37 @@ void MenuModel::on_request_refused(proto::CorrelationTag tag, PageContext& ctx) 
         ctx.ui_requests->forget(tag);
 }
 
-void MenuModel::on_core_load_done(proto::CorrelationTag tag, PageContext& ctx) {
+void MenuModel::on_core_load_done(
+    proto::CorrelationTag tag,
+    std::chrono::sys_seconds at,
+    PageContext& ctx
+) {
     const infra::OptRef<app::UiRequestRing> asks = ctx.ui_requests;
-    now_playing_.on_core_loaded(asks ? asks->pending(tag) : std::nullopt);
+    const infra::OptRef<const app::UiRequestRing::Pending> ask = asks
+        ? asks->pending(tag)
+        : infra::OptRef<const app::UiRequestRing::Pending>{};
+    now_playing_.on_core_loaded(ask);
+
+    if (ask && ctx.played && app::xml_kind_of(ask->path.view()) == app::XmlKind::Mra && !ask->row) {
+        (void)ctx.played->record(
+            app::recents::PlayedHistory::Record{
+                .core_image = std::string{ask->path.view()},
+                .core_name = std::string{app::recents::kManifestCore},
+                .path = std::string{ask->path.view()},
+                .title = game_title(ask->path.view()),
+                .row = proto::FileRowId::file(proto::IoIndex{}),
+                .unix_time = at.time_since_epoch().count(),
+            }
+        );
+        if (recent_games_.built() && ctx.recents.has_value() && ctx.files.has_value())
+            recent_games_.update(
+                *ctx.files,
+                *ctx.recents,
+                played_record_(),
+                ctx.clock,
+                played_records_(ctx)
+            );
+    }
     if (asks)
         asks->forget(tag);
 }
@@ -1040,7 +1072,16 @@ void MenuModel::on_mount_refused(svc::MountRefusal reason, PageContext& ctx) {
     raise_overlay(make_mount_refusal_page(reason), ctx);
 }
 
+void MenuModel::on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept {
+    TASTY_SEAT_BODY(MenuModel);
+    forecast_heard_.last = estimate;
+    forecast_heard_.tag = tag;
+    forecast_heard_.count.add();
+}
+
 void MenuModel::on_progress(cores::Progress progress, PageContext& ctx) {
+    progress_heard_.last = progress;
+    progress_heard_.count.add();
 
     sync_cells();
 

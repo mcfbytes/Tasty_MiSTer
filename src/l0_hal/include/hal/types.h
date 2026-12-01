@@ -30,6 +30,14 @@ namespace ocram {
 class RecordHeader;
 }
 
+namespace reg {
+class Block;
+class Lend;
+}
+template <class Layout>
+class BlockView;
+class ReachLend;
+
 using ::mister::infra::affine::operator+;
 using ::mister::infra::affine::operator-;
 using ::mister::infra::affine::operator*;
@@ -275,6 +283,9 @@ struct LwOffset {
         return v - from.v;
     }
 
+    template <class Layout>
+    [[nodiscard]] std::optional<BlockView<Layout>> view_in(const reg::Block& lease) const noexcept;
+
     [[nodiscard]] constexpr LwOffset relative_to(LwOffset origin) const noexcept {
         return LwOffset{v - origin.v};
     }
@@ -486,6 +497,18 @@ struct BufNo {
 
     friend constexpr bool operator==(BufNo, BufNo) = default;
     friend constexpr auto operator<=>(BufNo, BufNo) = default;
+};
+
+struct TickSpan {
+    std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr Error refusal(Errc why, infra::ErrorSite at) const noexcept {
+        return Error{why, at, v};
+    }
+};
+
+struct Permille {
+    std::uint32_t v = 0;
 };
 
 }

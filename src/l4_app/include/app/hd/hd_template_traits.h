@@ -16,6 +16,8 @@ namespace mister::app::hd {
 
 enum class HdTemplateId : std::uint8_t { Zaparoo, QuickBar, Guide, Pixel };
 
+enum class HdLoadingStyle : std::uint8_t { Sweep, Pulse, Blocks };
+
 struct HdTemplateTraits {
     std::string_view family;
     std::string_view subtitle_sep;
@@ -32,6 +34,8 @@ struct HdTemplateTraits {
     std::uint8_t band_pct = 0;
 
     HdGround ground = HdGround::Primary;
+
+    HdLoadingStyle loading = HdLoadingStyle::Sweep;
 };
 
 inline constexpr std::array<HdTemplateTraits, 4> kHdTemplateTraits{{
@@ -58,7 +62,8 @@ inline constexpr std::array<HdTemplateTraits, 4> kHdTemplateTraits{{
      .strip_panel_pct = 50,
      .horizontal_tiers = {},
      .pixel_em = 8,
-     .ground = HdGround::WindowShade},
+     .ground = HdGround::WindowShade,
+     .loading = HdLoadingStyle::Blocks},
 }};
 
 inline constexpr std::size_t kHdTemplateCount = kHdTemplateTraits.size();
@@ -145,17 +150,24 @@ static_assert(
     return false;
 }
 
+[[nodiscard]] constexpr bool hd_runs_full(const PageDescription& page) noexcept {
+    return page.shape == PageDescription::Shape::Loading;
+}
+
 [[nodiscard]] constexpr bool hd_runs_band(
     const HdTemplateTraits& traits,
     const PageDescription& page
 ) noexcept {
-    return traits.band_pct != 0 && page.hub.count != 0;
+    return traits.band_pct != 0 && page.hub.count != 0 && !hd_runs_full(page);
 }
 
 [[nodiscard]] constexpr std::uint8_t hd_panel_pct(
     const HdTemplateTraits& traits,
     const PageDescription& page
 ) noexcept {
+    constexpr std::uint8_t kWhole = 100;
+    if (hd_runs_full(page))
+        return kWhole;
     if (hd_runs_band(traits, page))
         return traits.panel_pct;
     return hd_runs_across(traits, page) ? traits.strip_panel_pct : traits.panel_pct;

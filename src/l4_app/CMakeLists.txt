@@ -187,6 +187,9 @@ add_library(mister_app STATIC
   src/owner_push.cpp
   src/core_init.cpp
   src/core_builder.cpp
+  src/board_lw_reach.cpp
+  src/lw_reach.cpp
+  src/proven_lw_reach.cpp
   src/core_switch.cpp
   src/core_option_cells.cpp
   src/core_tenancy.cpp
@@ -385,6 +388,7 @@ tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels
   app/event_sink.h
   app/file_bytes.h
   app/file_intern.h
+  app/load_estimate.h
   app/frame_demand.h
   app/game_id_pump.h
   app/identity_latch.h
@@ -458,6 +462,7 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/canvas_gen.h
   app/hd/flip_buffer.h
   app/hd/hd_badge_view.h
+  app/hd/hd_motion.h
   app/hd/hd_captions.h
   app/hd/hd_crumb.h
   app/hd/hd_dirty.h
@@ -722,6 +727,9 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/link_binder.h
   app/link_rows.h
   app/lw_pad.h
+  app/board_lw_reach.h
+  app/lw_reach.h
+  app/proven_lw_reach.h
   app/lw_lend_set.h
   app/block_line.h
   app/lw_grant_stamp.h

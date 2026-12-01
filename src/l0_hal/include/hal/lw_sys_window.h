@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "hal/lw_view_hold.h"
 #include "hal/phys_region.h"
 #include "hal/reg_block.h"
 #include "hal/register_window.h"
@@ -40,6 +42,18 @@ public:
         return LwSysWindow({}, image, off, size);
     }
 
+    [[nodiscard]] static Ex<LwSysWindow> discover_held(
+        LwViewHold hold,
+        LwOffset off,
+        LwExtent size
+    ) noexcept {
+        if (auto e = bound_(hold.mapped(), off, size); e)
+            return std::unexpected(*e);
+        LwSysWindow w({}, {}, off, size);
+        w.hold_ = std::move(hold);
+        return w;
+    }
+
     enum : std::uint32_t { kWordBytes = sizeof(std::uint32_t), kWordAlignMask = kWordBytes - 1 };
 
     [[nodiscard]] LwOffset offset() const noexcept { return off_; }
@@ -52,6 +66,12 @@ public:
             return std::unexpected(rel.refusal(Errc::aperture_range, ERR_SITE()));
         }
         const LwOffset at = off_.plus(rel);
+        if (hold_.held()) {
+            auto lease = hold_.at(at, LwExtent::of_layout<Layout>());
+            if (!lease)
+                return std::unexpected(lease.error());
+            return RegisterWindow<Layout>::kept(std::move(*lease), hold_.kept());
+        }
         if (image_.empty())
             return RegisterWindow<Layout>::map(lw_, at);
         const std::size_t words = (Layout::kSize + kWordAlignMask) / kWordBytes;
@@ -87,6 +107,7 @@ private:
     std::span<std::uint32_t> image_{};
     LwOffset off_{};
     LwExtent size_{};
+    LwViewHold hold_{};
 };
 
 }

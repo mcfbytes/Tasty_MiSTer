@@ -25,6 +25,8 @@ namespace mister::ui {
 bool UiRound::on(const proto::LinkEvent::ButtonLevel& b) noexcept {
     TASTY_SEAT_BODY(UiRound);
     ++button_levels_;
+    if (b.osd && !osd_held_)
+        osd_rose_at_ = clock_.now();
     osd_held_ = b.osd;
 
     if (user_held_ && !b.user)
@@ -87,9 +89,18 @@ bool UiRound::poll_buttons(bool link_work) {
         core_edges_seen_ = edges;
 
         const bool held_at_boot = osd_held_;
+
+        const os::RawMonotonicClock::time_point at_edge = clock_.now();
+        const bool core_pop = osd_held_
+            && !model_.front_end()
+            && at_edge - osd_rose_at_ <= kCorePopLead;
         osd_btn_ = ButtonMachine{};
         user_btn_ = ButtonMachine{};
-        osd_held_ = false;
+        if (core_pop) {
+            osd_btn_.adopt_press(osd_rose_at_, kOsdLongPress);
+        } else if (osd_held_) {
+            osd_btn_.sit_out();
+        }
         user_held_ = false;
         user_release_pending_ = false;
         ++button_core_resets_;
@@ -105,7 +116,7 @@ bool UiRound::poll_buttons(bool link_work) {
         ButtonMachine& m = osd_btn_;
         if (m.press_edge(but, now, kOsdLongPress))
             ++button_edges_;
-        if (m.long_ready(but, now)) {
+        if (m.long_ready(but, now) && !m.adopted()) {
             ++button_longs_;
             button_actions_.add();
 
@@ -127,7 +138,8 @@ bool UiRound::poll_buttons(bool link_work) {
         }
         if (held && !m.consumed()) {
 
-            const bool wants_classic = *held >= kOsdClassicHold
+            const bool wants_classic = !m.adopted()
+                && *held >= kOsdClassicHold
                 && *held < kOsdLongPress
                 && model_.hd_root()
                 && !model_.osd_open();
@@ -412,10 +424,38 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     tick_autosave_(now);
 
     if (hd_) {
+
+        const MenuModel::ProgressHeard heard = model_.progress_heard();
+        const MenuModel::ForecastHeard forecast = model_.forecast_heard();
+        loads_.round(
+            LoadWatch::Inputs{
+                .now = now,
+                .asks = ctx_.ui_requests
+                    ? infra::OptRef<const app::UiRequestRing>{*ctx_.ui_requests}
+                    : infra::OptRef<const app::UiRequestRing>{},
+                .progress = heard.last,
+                .heard = heard.count,
+                .forecast =
+                    {.estimate = forecast.last, .tag = forecast.tag, .heard = forecast.count},
+                .warm = hd_->covers_hdmi(),
+                .core = model_.item_table().core_name()
+            }
+        );
         app::hd::PageDescription described{};
         const app::hd::PageDescription* page = nullptr;
-        if (model_.hd_tree() && model_.describe_top(described))
+
+        const bool lone_bar = model_.stack().top_id() == PageId::Progress;
+        const bool load_owns = model_.style().hd()
+            && (loads_.active() || lone_bar)
+            && !model_.menu_has_focus();
+        if (load_owns) {
+            if (loads_.shown()) {
+                loads_.describe(described);
+                page = &described;
+            }
+        } else if (model_.hd_tree() && model_.describe_top(described)) {
             page = &described;
+        }
         const app::hd::HdStatusSlots slots{
             .bluetooth = ctx_.status.bluetooth,
             .rt = ctx_.sys.kernel == os::KernelRt::PreemptRt,

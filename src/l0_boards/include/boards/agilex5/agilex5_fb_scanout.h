@@ -169,6 +169,31 @@ class FbScanout {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
+    class Settings {
+    public:
+        [[nodiscard]] static std::optional<Settings> of(const ScanoutMode& m) noexcept;
+
+        [[nodiscard]] const Layout::Base& base() const noexcept { return base_; }
+
+        [[nodiscard]] const Layout::Width& width() const noexcept { return width_; }
+
+        [[nodiscard]] const Layout::Height& height() const noexcept { return height_; }
+
+        [[nodiscard]] const Layout::Stride& stride() const noexcept { return stride_; }
+
+    private:
+        Settings(Layout::Base b, Layout::Width w, Layout::Height h, Layout::Stride s) noexcept
+            : base_(b),
+              width_(w),
+              height_(h),
+              stride_(s) {}
+
+        Layout::Base base_;
+        Layout::Width width_;
+        Layout::Height height_;
+        Layout::Stride stride_;
+    };
+
     explicit FbScanout(os::IDelay& delay) noexcept : delay_(delay) {}
 
     FbScanout(FbScanout&&) noexcept = default;

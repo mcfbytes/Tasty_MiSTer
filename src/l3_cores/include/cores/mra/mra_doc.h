@@ -31,6 +31,8 @@ inline constexpr std::uint64_t kMraDocMax = 16u * 1024u * 1024u;
     std::string_view manifest_rel
 ) noexcept;
 
+[[nodiscard]] std::string_view zip_prefix(std::string_view zip) noexcept;
+
 [[nodiscard]] std::string sibling_name(std::string_view mra_path, std::string_view ext);
 
 [[nodiscard]] std::optional<proto::WideIoIndex> rom_index_of(std::string_view digits) noexcept;

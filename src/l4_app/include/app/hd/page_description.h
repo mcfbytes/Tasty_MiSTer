@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "app/percent.h"
 #include "app/hd/tier_set.h"
 #include "app/types.h"
 #include "infra/fixed_str.h"
@@ -19,7 +20,8 @@ struct PageDescription {
     static constexpr std::size_t kMaxRows = 12;
 
     enum class RowKind : std::uint8_t { Action, Submenu, Value, Separator, Text, Bar };
-    enum class Shape : std::uint8_t { List, Choice };
+
+    enum class Shape : std::uint8_t { List, Choice, Loading };
 
     enum class RowIcon : std::uint8_t {
         None,
@@ -87,6 +89,15 @@ struct PageDescription {
     };
 
     Hub hub{};
+
+    struct Gauge {
+        enum class Kind : std::uint8_t { Indeterminate, Determinate, Complete };
+        Kind kind = Kind::Indeterminate;
+        Percent fill{};
+        friend bool operator==(const Gauge&, const Gauge&) = default;
+    };
+
+    Gauge gauge{};
     friend bool operator==(const PageDescription&, const PageDescription&) = default;
 };
 

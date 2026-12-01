@@ -82,11 +82,32 @@ public:
     void on_mount_refused(svc::MountRefusal reason, PageContext& ctx);
     void on_progress(cores::Progress progress, PageContext& ctx);
 
+    struct ProgressHeard {
+        cores::Progress last{};
+        infra::Tally count{};
+    };
+
+    [[nodiscard]] ProgressHeard progress_heard() const noexcept { return progress_heard_; }
+
+    struct ForecastHeard {
+        app::LoadEstimate last{};
+        proto::CorrelationTag tag{};
+        infra::Tally count{};
+    };
+
+    void on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept;
+
+    [[nodiscard]] ForecastHeard forecast_heard() const noexcept { return forecast_heard_; }
+
     void on_request_done(proto::CorrelationTag tag, std::int64_t unix_time, PageContext& ctx);
 
     void on_request_refused(proto::CorrelationTag tag, PageContext& ctx);
 
-    void on_core_load_done(proto::CorrelationTag tag, PageContext& ctx);
+    void on_core_load_done(
+        proto::CorrelationTag tag,
+        std::chrono::sys_seconds at,
+        PageContext& ctx
+    );
 
     const NowPlaying& now_playing() const noexcept { return now_playing_; }
 
@@ -393,6 +414,8 @@ private:
 
     SdramLatch sdram_latch_{};
     proto::ItemTable items_{};
+    ProgressHeard progress_heard_{};
+    ForecastHeard forecast_heard_{};
     std::optional<proto::ItemProbe> pause_probe_{};
 
     CoreCellMirror mirror_;

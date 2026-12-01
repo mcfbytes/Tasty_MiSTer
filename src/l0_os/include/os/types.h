@@ -365,6 +365,12 @@ struct SeekOffset {
         return SeekOffset{v + static_cast<std::int64_t>(done.v)};
     }
 
+    [[nodiscard]] constexpr std::optional<infra::ByteCount> from_start() const noexcept {
+        if (v < 0)
+            return std::nullopt;
+        return infra::ByteCount{static_cast<std::size_t>(v)};
+    }
+
     friend constexpr bool operator==(SeekOffset, SeekOffset) = default;
 };
 

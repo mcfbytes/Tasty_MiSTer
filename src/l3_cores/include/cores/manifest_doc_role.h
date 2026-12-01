@@ -8,6 +8,7 @@
 #include "cores/cheat_records.h"
 #include "cores/manifest_doc_facts.h"
 #include "cores/manifest_stager.h"
+#include "proto/types.h"
 #include "svc/vfs.h"
 
 namespace mister::cores {
@@ -30,6 +31,11 @@ public:
 
     [[nodiscard]] virtual std::unique_ptr<IManifestStager> stager_of(
         std::string_view doc,
+        std::string_view manifest_rel,
+        const svc::Vfs& vfs
+    ) const = 0;
+
+    [[nodiscard]] virtual proto::FileSize archive_bytes(
         std::string_view manifest_rel,
         const svc::Vfs& vfs
     ) const = 0;

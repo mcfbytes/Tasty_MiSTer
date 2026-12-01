@@ -7,6 +7,7 @@
 #include <optional>
 #include <tuple>
 
+#include "app/load_estimate.h"
 #include "app/types.h"
 #include "infra/error.h"
 #include "app/ui_request.h"
@@ -54,6 +55,7 @@ struct Event {
         RamImageDeclined,
         RequestDone,
         MountRefused,
+        LoadForecast,
         kCount,
     };
     enum class ConfStrOnlyCause : std::uint8_t { RegistryMiss, NoStorage };
@@ -132,6 +134,11 @@ struct Event {
         svc::MountRefusal reason{};
     };
 
+    struct LoadForecast {
+        static constexpr Kind kKind = Kind::LoadForecast;
+        LoadEstimate estimate{};
+    };
+
     using Alternatives = std::tuple<
         CoreLoaded,
         SessionFailed,
@@ -144,7 +151,8 @@ struct Event {
         SessionEnded,
         RamImageDeclined,
         RequestDone,
-        MountRefused>;
+        MountRefused,
+        LoadForecast>;
 
     Kind kind = Kind::CoreLoaded;
     std::uint8_t pad_[3]{};
@@ -160,7 +168,7 @@ static_assert(
     "16 B: the head at 4, a 4-byte store every alternative fits"
 );
 static_assert(
-    infra::ordinal(Event::Kind::kCount) == 12,
+    infra::ordinal(Event::Kind::kCount) == 13,
     "Event::Kind changed cardinality: audit the per-kind loss consumers in "
     "firmware/diag_sampler.cpp"
 );
@@ -188,6 +196,7 @@ inline constexpr auto kDeliveryTable = std::to_array<DeliveryRow>({
     {Event::Kind::RamImageDeclined, Delivery::Edge},
     {Event::Kind::RequestDone, Delivery::Edge},
     {Event::Kind::MountRefused, Delivery::Edge},
+    {Event::Kind::LoadForecast, Delivery::Hint},
 });
 static_assert(
     infra::rows_are_ordinal(kDeliveryTable),

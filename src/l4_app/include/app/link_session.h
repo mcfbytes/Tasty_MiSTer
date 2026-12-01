@@ -249,6 +249,7 @@ public:
     Result on(const proto::LinkOp::LoadFacts& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::MailboxWrite& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::OcramRun& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
 
     [[nodiscard]] bool declares_turbo() const noexcept;
@@ -447,6 +448,7 @@ private:
     const hal::LinkStanding standing_;
 
     infra::OptRef<hal::IOcramRun> ocram_run_;
+    infra::OptRef<hal::IBoardLink> board_link_;
 
     LinkBinder binder_;
 

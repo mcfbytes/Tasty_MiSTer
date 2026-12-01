@@ -15,6 +15,7 @@
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/wake_flag.h"
 #include "proto/types.h"
 
@@ -34,6 +35,7 @@ public:
         std::optional<proto::FileRowId> row{};
         bool game = false;
         PathText path{};
+        bool core = false;
     };
 
     UiRequestRing() noexcept : ring_(xthread::Polled{}) {}
@@ -53,15 +55,33 @@ public:
         if constexpr (std::is_same_v<A, UiRequest::LoadFile>) {
             ui_.last_load = alt.path;
             ++ui_.load_asks;
-            note_({tag, A::kKind, proto::FileRowId::file(alt.index), true, alt.path});
+            note_(
+                {.tag = tag,
+                 .which = A::kKind,
+                 .row = proto::FileRowId::file(alt.index),
+                 .game = true,
+                 .path = alt.path}
+            );
         } else if constexpr (std::is_same_v<A, UiRequest::LoadFileByDigit>) {
-            note_({tag, A::kKind, proto::FileRowId::file(alt.digit.io_index()), true, alt.path});
+            note_(
+                {.tag = tag,
+                 .which = A::kKind,
+                 .row = proto::FileRowId::file(alt.digit.io_index()),
+                 .game = true,
+                 .path = alt.path}
+            );
         } else if constexpr (std::is_same_v<A, UiRequest::MountImage>) {
-            note_({tag, A::kKind, proto::FileRowId::mount(alt.index), true, alt.path});
+            note_(
+                {.tag = tag,
+                 .which = A::kKind,
+                 .row = proto::FileRowId::mount(alt.index),
+                 .game = true,
+                 .path = alt.path}
+            );
         } else if constexpr (std::is_same_v<A, UiRequest::UnmountImage>) {
-            note_({tag, A::kKind, proto::FileRowId::mount(alt.index), false, PathText{}});
+            note_({.tag = tag, .which = A::kKind, .row = proto::FileRowId::mount(alt.index)});
         } else if constexpr (std::is_same_v<A, UiRequest::LoadCore>) {
-            note_({tag, A::kKind, std::nullopt, false, alt.path});
+            note_({.tag = tag, .which = A::kKind, .path = alt.path, .core = true});
         }
         return tag;
     }
@@ -75,6 +95,17 @@ public:
 
     [[nodiscard]] std::uint32_t load_asks() const noexcept { return ui_.load_asks; }
 
+    [[nodiscard]] const Pending& last_begun() const noexcept { return ui_.begun; }
+
+    [[nodiscard]] infra::Tally begun() const noexcept { return ui_.begun_count; }
+
+    [[nodiscard]] infra::OptRef<const Pending> newest_pending_core(
+        CorrelationTag from
+    ) const noexcept;
+    [[nodiscard]] infra::OptRef<const Pending> newest_pending_game(
+        CorrelationTag from
+    ) const noexcept;
+
     [[nodiscard]] std::optional<UiRequest> pop() noexcept { return ring_.pop(); }
 
     [[nodiscard]] std::size_t size() const noexcept { return ring_.size(); }
@@ -86,6 +117,8 @@ private:
         std::uint32_t load_asks = 0;
         std::array<Pending, kPending> pending{};
         std::uint32_t pending_evicted = 0;
+        Pending begun{};
+        infra::Tally begun_count{};
     };
 
     xthread::Inbox<UiRequest, kSlots> ring_;
@@ -104,6 +137,32 @@ inline infra::OptRef<const UiRequestRing::Pending> UiRequestRing::pending(
         if (p.tag == tag)
             return infra::OptRef<const Pending>{p};
     return std::nullopt;
+}
+
+inline infra::OptRef<const UiRequestRing::Pending> UiRequestRing::newest_pending_core(
+    CorrelationTag from
+) const noexcept {
+    infra::OptRef<const Pending> best{};
+    for (const Pending& p : ui_.pending) {
+        if (p.tag == kUncaused || !p.core || p.tag.minted_before(from))
+            continue;
+        if (!best || best->tag.minted_before(p.tag))
+            best = infra::OptRef<const Pending>{p};
+    }
+    return best;
+}
+
+inline infra::OptRef<const UiRequestRing::Pending> UiRequestRing::newest_pending_game(
+    CorrelationTag from
+) const noexcept {
+    infra::OptRef<const Pending> best{};
+    for (const Pending& p : ui_.pending) {
+        if (p.tag == kUncaused || !p.game || p.tag.minted_before(from))
+            continue;
+        if (!best || best->tag.minted_before(p.tag))
+            best = infra::OptRef<const Pending>{p};
+    }
+    return best;
 }
 
 inline void UiRequestRing::forget(CorrelationTag tag) noexcept {
@@ -127,6 +186,10 @@ inline void UiRequestRing::note_(const Pending& p) noexcept {
     if (at->tag != kUncaused)
         ++ui_.pending_evicted;
     *at = p;
+    if (p.game || p.core) {
+        ui_.begun = p;
+        ui_.begun_count.add();
+    }
 }
 
 }

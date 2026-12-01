@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui_sink.h"
 
+#include <chrono>
 #include <ctime>
 #include <span>
 #include <string_view>
@@ -135,7 +136,11 @@ void UiSink::on(const app::Event::CoreLoaded& a, const app::Event::Head& h) {
         w_.input.on_core_loaded(f);
     }
     w_.menu.on_core_loaded(a.type, a.front_end, w_.ctx);
-    w_.menu.on_core_load_done(h.tag, w_.ctx);
+    w_.menu.on_core_load_done(
+        h.tag,
+        std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()),
+        w_.ctx
+    );
 }
 
 void UiSink::session_over_(const app::Event::Head& h) {
@@ -177,6 +182,11 @@ void UiSink::on(const app::Event::RequestDone& a, const app::Event::Head& h) {
 void UiSink::on(const app::Event::MountRefused& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     w_.menu.on_mount_refused(a.reason, w_.ctx);
+}
+
+void UiSink::on(const app::Event::LoadForecast& a, const app::Event::Head& h) {
+    w_.trace.record(a, h);
+    w_.menu.on_forecast(a.estimate, h.tag);
 }
 
 void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {

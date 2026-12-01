@@ -1,8 +1,13 @@
 add_library(mister_boards STATIC
   src/agilex5/agilex5_bridges.cpp
+  src/agilex5/agilex5_entered_marker.cpp
   src/agilex5/agilex5_fabric_reach.cpp
   src/agilex5/agilex5_fb_scanout.cpp
+  src/agilex5/agilex5_gated_pair_link.cpp
+  src/agilex5/agilex5_load_token.cpp
+  src/agilex5/agilex5_manifest.cpp
   src/agilex5/agilex5_programmer.cpp
+  src/agilex5/agilex5_shell.cpp
   src/cyclone_v/cyclone_v_bridges.cpp
   src/cyclone_v/cyclone_v_ocram_platform.cpp
   src/cyclone_v/cyclone_v_uboot_handoff_page.cpp
@@ -18,9 +23,17 @@ target_link_libraries(mister_boards
 
 tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
   boards/agilex5/agilex5_bridges.h
+  boards/agilex5/agilex5_entered_marker.h
   boards/agilex5/agilex5_fabric_reach.h
   boards/agilex5/agilex5_fb_scanout.h
+  boards/agilex5/agilex5_gated_pair_link.h
+  boards/agilex5/agilex5_load_token.h
+  boards/agilex5/agilex5_settled_load.h
+  boards/agilex5/agilex5_manifest.h
+  boards/agilex5/agilex5_pair_stat.h
   boards/agilex5/agilex5_programmer.h
+  boards/agilex5/agilex5_shell.h
+  boards/agilex5/agilex5_shell_map.h
   boards/cyclone_v/cyclone_v_bridges.h
   boards/cyclone_v/cyclone_v_ocram_platform.h
   boards/cyclone_v/cyclone_v_rstmgr.h

@@ -11,6 +11,8 @@
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "hal/boot_handoff.h"
+#include "hal/entry_verdict.h"
+#include "hal/source_image.h"
 
 namespace mister::hal {
 
@@ -25,6 +27,12 @@ public:
     [[nodiscard]] virtual Ex<bool> program_end() = 0;
 
     [[nodiscard]] virtual Ex<bool> program_step() = 0;
+
+    [[nodiscard]] virtual bool gates_entry() const noexcept { return false; }
+
+    [[nodiscard]] virtual Ex<EntryVerdict> admit(ISourceImage&) { return EntryVerdict::no_gate(); }
+
+    virtual void program_abort() noexcept {}
 
     [[nodiscard]] virtual std::uint32_t pending_stage() noexcept { return 0; }
 

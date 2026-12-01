@@ -9,6 +9,8 @@
 #include "infra/opt_ref.h"
 #include "hal/fpga_programmer.h"
 #include "hal/board_link.h"
+#include "app/proven_lw_reach.h"
+#include "hal/link_lender.h"
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
 #include "infra/prelude.h"
@@ -52,7 +54,8 @@ public:
 
     ~BoardParts();
     BoardParts(BoardParts&&) noexcept;
-    BoardParts& operator=(BoardParts&&) noexcept;
+
+    BoardParts& operator=(BoardParts&&) = delete;
     BoardParts(const BoardParts&) = delete;
     BoardParts& operator=(const BoardParts&) = delete;
 
@@ -72,6 +75,12 @@ public:
 
     [[nodiscard]] infra::OptRef<hal::IOcramRun> ocram_run() const noexcept { return ocram_run_; }
 
+    [[nodiscard]] infra::OptRef<hal::ILinkLender> link_lender() const noexcept { return lender_; }
+
+    [[nodiscard]] infra::OptRef<app::ILwReach> lw_reach() const noexcept {
+        return infra::opt_ref_of<app::ILwReach>(lw_reach_.get());
+    }
+
 private:
     BoardParts(
         std::unique_ptr<hal::IBoardLink> link,
@@ -87,7 +96,10 @@ private:
         std::unique_ptr<hal::IFpgaProgrammer> programmer,
         std::unique_ptr<boards::agilex5::FabricReach> reach,
         std::unique_ptr<boards::agilex5::FbScanout> scanout,
-        std::unique_ptr<hal::IBridgeSequencer> bridges
+        std::unique_ptr<hal::IBridgeSequencer> bridges,
+        hal::IOcramRun* run,
+        hal::ILinkLender* lender,
+        std::unique_ptr<app::ProvenLwReach> lw_reach
     ) noexcept;
 
     std::unique_ptr<hal::IBoardLink> link_;
@@ -97,6 +109,8 @@ private:
     std::unique_ptr<hal::IBridgeSequencer> bridges_;
     std::unique_ptr<hal::IOcramPlatform> ocram_;
     infra::OptRef<hal::IOcramRun> ocram_run_;
+    infra::OptRef<hal::ILinkLender> lender_;
+    std::unique_ptr<app::ProvenLwReach> lw_reach_;
     std::unique_ptr<hal::DiskLamp> lamp_;
 };
 

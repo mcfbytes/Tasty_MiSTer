@@ -131,6 +131,26 @@ Ex<GpoGpiPortOpen> GpoGpiPort::attach_registers(
     return GpoGpiPortOpen{.bus = std::move(bus), .look = look};
 }
 
+GpoGpiPort GpoGpiPort::unbound(const LinkTimingValues& timing, xthread::RtStats* stats) noexcept {
+    GpoGpiPort bus;
+    bus.stats_ = infra::opt_ref_of(stats);
+    bus.ack_soft_spins_ = timing.ack_soft_spins;
+    bus.ack_timeout_ns_ = timing.ack_timeout_ns;
+    return bus;
+}
+
+LinkLook GpoGpiPort::arm_over(BlockView<GpoBlock> gpo, BlockView<GpiBlock> gpi) noexcept {
+    TASTY_SEAT_BODY(GpoGpiPort);
+    gpo_reg_ = gpo;
+    gpi_reg_ = gpi;
+    width_ = Width::Byte;
+    io_version_ = IoVersion{};
+    post_ = Post::None;
+    const LinkLook look = look_at_open_();
+    commit_gpo(GpoWord{});
+    return look;
+}
+
 bool GpoGpiPort::ready() const {
     TASTY_SEAT_BODY(GpoGpiPort);
 

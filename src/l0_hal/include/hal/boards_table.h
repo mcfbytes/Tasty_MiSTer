@@ -96,6 +96,7 @@ inline constexpr BoardProfile kDe10Profile{
     .gpo_gpi_window = window_named(kDe10Windows, "fpga-mgr"),
     .gpo_offset = 0x10u,
     .gpi_offset = 0x14u,
+    .pair_stat_offset = std::nullopt,
     .lw_window = window_named(kDe10Windows, "lw-bridge"),
 
     .ocram_window = {os::PhysAddr{0xFFFF'0000u}, 0xF000u, "ocram"},
@@ -173,6 +174,7 @@ consteval BoardProfile placeholder_row(
         .gpo_gpi_window = std::nullopt,
         .gpo_offset = kUnmeasured,
         .gpi_offset = kUnmeasured,
+        .pair_stat_offset = std::nullopt,
         .lw_window = WindowId{},
         .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
         .fpga_mem = kBoardApertures[std::to_underlying(id)],
@@ -230,8 +232,10 @@ inline constexpr BoardProfile kDe25Profile{
     .compatible = kDe25Compatible,
     .windows = kDe25Windows,
     .gpo_gpi_window = std::nullopt,
-    .gpo_offset = kUnmeasured,
-    .gpi_offset = kUnmeasured,
+
+    .gpo_offset = 0x1'0100u,
+    .gpi_offset = 0x1'0104u,
+    .pair_stat_offset = LwOffset{0x1'0114u},
     .lw_window = window_named(kDe25Windows, "lw-bridge"),
     .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
     .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De25Nano)],
@@ -243,7 +247,7 @@ inline constexpr BoardProfile kDe25Profile{
         {.transmitter = TransmitterReach::fabric_owned(),
          .fb_device = "/dev/fb0",
          .vsync_device = nullptr,
-         .scanout = ScanoutDecl::lw_block(kUnmeasured)},
+         .scanout = ScanoutDecl::lw_block(LwOffset{0x1'2000u})},
     .kernel =
         {.doorbell_prefix = {},
          .sd_block = "mmcblk0",
@@ -266,6 +270,7 @@ inline constexpr BoardProfile kDe25Profile{
         {.trigger = "/sys/class/misc/de25-fpga-load/load",
          .state = "/sys/class/fpga_manager/fpga0/state",
          .stage_dir = "/run/fpga",
+         .generation = "/sys/class/misc/de25-fpga-load/generation",
          .quiesce = kUnmeasured,
          .settle = kUnmeasured,
          .generations = kDe25Generations}
@@ -516,6 +521,35 @@ consteval bool proven_rows_declare_only_their_lw_window() {
 static_assert(
     proven_rows_declare_only_their_lw_window(),
     "a Proven row declares exactly one window, its LW window"
+);
+
+consteval bool pair_lies_in_its_lw_window(const BoardProfile& p) {
+    if (!p.pair_stat_offset)
+        return true;
+    if (p.gpo_gpi_window || p.access != FabricAccess::Proven)
+        return false;
+    if (!p.gpo_offset.measured() || !p.gpi_offset.measured())
+        return false;
+    const std::size_t window_dwords = p.windows.front().region.len / LwOffset::kDword;
+    for (const LwOffset at :
+         {LwOffset{p.gpo_offset.value()}, LwOffset{p.gpi_offset.value()}, *p.pair_stat_offset}) {
+        if (!at.dword_aligned() || at.dword_index() >= window_dwords)
+            return false;
+    }
+    return true;
+}
+
+consteval bool posted_pairs_lie_in_their_lw_window() {
+    for (const BoardProfile* p : kBoardTable) {
+        if (!pair_lies_in_its_lw_window(*p))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    posted_pairs_lie_in_their_lw_window(),
+    "a row with a pair status word maps no pair window: the pair is in its LW window"
 );
 
 consteval bool sources_no_below_region(const BoardProfile& p) {

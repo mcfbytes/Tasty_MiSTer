@@ -66,6 +66,8 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
     : bay_(wiring.bay),
       releases_(wiring.releases),
       terms_(wiring.terms),
+      board_reach_(terms_),
+      reach_(wiring.lw_reach ? *wiring.lw_reach : static_cast<ILwReach&>(board_reach_)),
       seam_(seam),
       lends_(
           wiring.sectors,
@@ -105,6 +107,8 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     } const clear_reads{dir_reads_};
 
     lane_.reset();
+    if (!claimed_)
+        told_unserved_ = {};
 
     reap();
     const bool claimed = std::exchange(claimed_, false);
@@ -341,7 +345,7 @@ Ex<CoreBuilder::Directory> CoreBuilder::directory_(
         if (!e.read && !free_slot)
             free_slot = &e;
     }
-    auto got = read_directory(terms_.lw_window, terms_.lw_image, decl, lw_presence);
+    auto got = read_directory(reach_, decl, lw_presence);
     if (got) {
         ++directory_reads_;
     } else if (!lw_presence.lets_discover()) {
@@ -374,10 +378,51 @@ std::optional<CoreBuilder::DirHit> CoreBuilder::next_directory_(
     return std::nullopt;
 }
 
+namespace {
+
+[[nodiscard]] constexpr const char* tier_name(proto::DirEntryKind kind) noexcept {
+    switch (kind) {
+        case proto::DirEntryKind::Pad:
+            return "PAD";
+        case proto::DirEntryKind::Sector:
+            return "SECTOR";
+        case proto::DirEntryKind::Osd:
+            return "OSD";
+        case proto::DirEntryKind::Sys:
+            return "SYS";
+        case proto::DirEntryKind::Lane:
+            return "LANE";
+    }
+    return "?";
+}
+
+}
+
+bool CoreBuilder::served_(proto::DirEntryKind kind) noexcept {
+    if (reach_.serves(kind))
+        return true;
+    if (std::ranges::find(told_unserved_, kind) != told_unserved_.end())
+        return false;
+    const auto slot = std::ranges::find(told_unserved_, std::optional<proto::DirEntryKind>{});
+    if (slot != told_unserved_.end())
+        *slot = kind;
+    std::fprintf(
+        stderr,
+        "mister: the LW %s block is not granted on this board: its LW reach serves pads "
+        "only, so this tier stays where it was\n",
+        tier_name(kind)
+    );
+    return false;
+}
+
 std::optional<proto::link::LaneBlockDecl> CoreBuilder::find_lane_(
     std::span<const proto::AxiLwDecl> lw,
     hal::LwPresence lw_presence
 ) noexcept {
+    if (!std::ranges::any_of(lw, may_carry_pads))
+        return std::nullopt;
+    if (!served_(proto::DirEntryKind::Lane))
+        return std::nullopt;
     for (auto hit = next_directory_(lw, lw_presence); hit;
          hit = next_directory_(hit->rest, lw_presence)) {
         if (auto lane = proto::link::find_lane_block(hit->dir.image, hit->decl.size))
@@ -474,35 +519,17 @@ void CoreBuilder::grant_pad_(
     }
 }
 
-namespace {
-
-[[nodiscard]] Ex<hal::LwSysWindow> discovered(
-    hal::PhysRegion lw,
-    std::span<std::uint32_t> image,
-    const proto::AxiLwDecl& decl
-) noexcept {
-    if (image.empty())
-        return hal::LwSysWindow::discover(lw, decl.offset, decl.size);
-    return hal::LwSysWindow::discover_in(image, decl.offset, decl.size);
-}
-
-}
-
 Ex<CoreBuilder::Directory> CoreBuilder::read_directory(
-    hal::PhysRegion lw_window,
-    std::span<std::uint32_t> lw_image,
+    ILwReach& reach,
     const proto::AxiLwDecl& decl,
     hal::LwPresence lw
 ) noexcept {
     if (!lw.lets_discover())
         return std::unexpected(Error{Errc::busy, ERR_SITE(), 0});
-    const auto window = hal::LwExtent::of_length(
-        os::MapLength{lw_image.empty() ? lw_window.len : lw_image.size_bytes()}
-    );
-    if (!may_carry_pads(decl) || !window || !decl.offset.fits(*window, decl.size)) {
+    if (!may_carry_pads(decl)) {
         return std::unexpected(decl.offset.refusal(Errc::aperture_range, ERR_SITE()));
     }
-    auto win = discovered(lw_window, lw_image, decl);
+    auto win = reach.discover(decl);
     if (!win)
         return std::unexpected(win.error());
     auto dir = win->map<hal::SysDirectory>(hal::LwOffset{});
@@ -546,6 +573,7 @@ bool CoreBuilder::fabric_owned(
 
 std::optional<hal::LwOffset> CoreBuilder::claim_sector(const Claim& c) noexcept {
     dir_reads_ = {};
+    told_unserved_ = {};
 
     enable_.drop();
     enable_header_.reset();
@@ -589,6 +617,10 @@ void CoreBuilder::grant_sector_(
     }
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
+    if (!served_(proto::DirEntryKind::Sector)) {
+        ++counts_.sector_refusals;
+        return;
+    }
 
     if (!sector().retire()) {
         ++counts_.sector_refusals;
@@ -965,6 +997,10 @@ void CoreBuilder::grant_osd_(
         return;
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
+    if (!served_(proto::DirEntryKind::Osd)) {
+        ++counts_.osd_refusals;
+        return;
+    }
 
     if (!osd().retire()) {
         ++counts_.osd_refusals;
@@ -1013,6 +1049,10 @@ void CoreBuilder::grant_sys_(
         return;
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
+    if (!served_(proto::DirEntryKind::Sys)) {
+        ++counts_.sys_refusals;
+        return;
+    }
 
     if (!sys().retire()) {
         ++counts_.sys_refusals;

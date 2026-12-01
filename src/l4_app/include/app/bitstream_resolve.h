@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "app/load_estimate.h"
 #include "app/mra_facts.h"
 #include "app/ui_request.h"
 #include "app/xml_kind.h"
@@ -29,6 +31,11 @@ namespace mister::app {
     const svc::Vfs& vfs,
     std::string_view rel,
     XmlKind kind
+);
+
+[[nodiscard]] std::optional<LoadEstimate> forecast_load(
+    const svc::Vfs& vfs,
+    const UiRequest::LoadCore& req
 );
 
 [[nodiscard]] bool validate_load(const svc::Vfs& vfs, const UiRequest::LoadCore& req);

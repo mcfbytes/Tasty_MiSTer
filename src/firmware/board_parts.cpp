@@ -10,9 +10,11 @@
 #include "hal/board_profile.h"
 #include "hal/board_windows.h"
 #include "hal/gpo_gpi_port.h"
+#include "hal/link_timing.h"
 #include "boards/agilex5/agilex5_bridges.h"
 #include "boards/agilex5/agilex5_fabric_reach.h"
 #include "boards/agilex5/agilex5_fb_scanout.h"
+#include "boards/agilex5/agilex5_gated_pair_link.h"
 #include "boards/agilex5/agilex5_programmer.h"
 #include "boards/cyclone_v/cyclone_v_bridges.h"
 #include "boards/cyclone_v/cyclone_v_ocram_platform.h"
@@ -45,7 +47,6 @@ std::unexpected<BoardParts::Refusal> refuse_after_link(
 
 BoardParts::~BoardParts() = default;
 BoardParts::BoardParts(BoardParts&&) noexcept = default;
-BoardParts& BoardParts::operator=(BoardParts&&) noexcept = default;
 
 BoardParts::BoardParts(
     std::unique_ptr<hal::IBoardLink> link,
@@ -67,13 +68,19 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::IFpgaProgrammer> programmer,
     std::unique_ptr<boards::agilex5::FabricReach> reach,
     std::unique_ptr<boards::agilex5::FbScanout> scanout,
-    std::unique_ptr<hal::IBridgeSequencer> bridges
+    std::unique_ptr<hal::IBridgeSequencer> bridges,
+    hal::IOcramRun* run,
+    hal::ILinkLender* lender,
+    std::unique_ptr<app::ProvenLwReach> lw_reach
 ) noexcept
     : link_(std::move(link)),
       programmer_(std::move(programmer)),
       reach_(std::move(reach)),
       scanout_(std::move(scanout)),
-      bridges_(std::move(bridges)) {}
+      bridges_(std::move(bridges)),
+      ocram_run_(infra::opt_ref_of(run)),
+      lender_(infra::opt_ref_of(lender)),
+      lw_reach_(std::move(lw_reach)) {}
 
 std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
     const hal::BoardProfile& profile,
@@ -161,6 +168,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             auto scanout = std::make_unique<boards::agilex5::FbScanout>(seams.delay);
             auto brg = std::make_unique<boards::agilex5::Bridges>(
                 profile,
+                *prog,
                 *reach,
                 infra::OptRef<boards::agilex5::FbScanout>{*scanout},
                 seams.fbdev,
@@ -168,12 +176,36 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 seams.delay,
                 seams.reset
             );
+
+            auto lw_reach = std::make_unique<app::ProvenLwReach>(*brg);
+
+            const auto timing = hal::LinkTimingValues::resolve(profile.timing, ERR_SITE());
+            auto gated = timing ? boards::agilex5::GatedPairLink::over(profile, *timing, &stats)
+                                : std::nullopt;
+            if (!gated) {
+                return BoardParts(
+                    std::make_unique<boards::RefusingBoardLink>(),
+                    std::move(prog),
+                    std::move(reach),
+                    std::move(scanout),
+                    std::move(brg),
+                    nullptr,
+                    nullptr,
+                    std::move(lw_reach)
+                );
+            }
+            auto link = std::make_unique<boards::agilex5::GatedPairLink>(std::move(*gated));
+            hal::IOcramRun* const run = link.get();
+            hal::ILinkLender* const lender = brg.get();
             return BoardParts(
-                std::make_unique<boards::RefusingBoardLink>(),
+                std::move(link),
                 std::move(prog),
                 std::move(reach),
                 std::move(scanout),
-                std::move(brg)
+                std::move(brg),
+                run,
+                lender,
+                std::move(lw_reach)
             );
         }
         case hal::BoardId::Zynq7000:

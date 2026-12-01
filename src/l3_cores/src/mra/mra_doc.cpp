@@ -706,6 +706,10 @@ struct Walk {
 
 }
 
+std::string_view zip_prefix(std::string_view zip) noexcept {
+    return zip.empty() || zip.front() != '/' ? std::string_view{"/mame/"} : std::string_view{};
+}
+
 std::string_view mame_root_of(const svc::Vfs& vfs, std::string_view manifest_rel) noexcept {
     return vfs.dir_exists("games/mame") ? std::string_view("games") : arcade_root_of(manifest_rel);
 }

@@ -41,7 +41,13 @@ Ex<void> FbScanout::enter(const hal::BoardProfile& row, const hal::FabricReachab
     );
     if (!at)
         return std::unexpected(at.error());
-    auto lw = hal::map_proven_lw(row, proof, *at, hal::LwExtent::of_layout<Layout>());
+    auto lw = hal::map_proven_lw(
+        row,
+        proof,
+        *at,
+        hal::LwExtent::of_layout<Layout>(),
+        hal::ProvenLw::Span::ThroughBlock
+    );
     if (!lw)
         return std::unexpected(lw.error());
     lw_.emplace(std::move(*lw));
@@ -65,43 +71,57 @@ Ex<void> FbScanout::check_identity_() noexcept {
     return std::unexpected(seen.refusal(Errc::negotiation, ERR_SITE()));
 }
 
-Ex<void> FbScanout::show(const ScanoutMode& m) {
-    TASTY_SEAT_BODY(FbScanout);
-    if (!view_.bound())
-        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+std::optional<FbScanout::Settings> FbScanout::Settings::of(const ScanoutMode& m) noexcept {
     const auto width = Layout::Width::of(m.mode.width);
     const auto height = Layout::Height::of(m.mode.height);
     const auto stride = width ? Layout::Stride::of(m.mode.line, *width) : std::nullopt;
     const auto base = Layout::Base::of(m.base);
-    if (!width || !height || !stride || !base) {
+    if (!width || !height || !stride || !base)
+        return std::nullopt;
+    return Settings{*base, *width, *height, *stride};
+}
+
+Ex<void> FbScanout::show(const ScanoutMode& m) {
+    TASTY_SEAT_BODY(FbScanout);
+    if (!view_.bound())
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    const auto settings = Settings::of(m);
+    if (!settings)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    }
     for (const ShowStep step : kShowOrder) {
         switch (step) {
             case ShowStep::CtrlOff:
                 view_.store(Reg::Ctrl, Layout::kCtrlOff);
                 break;
             case ShowStep::BaseLo:
-                view_.store(Reg::BaseLo, base->lo());
+                view_.store(Reg::BaseLo, settings->base().lo());
                 break;
             case ShowStep::BaseHi:
-                view_.store(Reg::BaseHi, base->hi());
+                view_.store(Reg::BaseHi, settings->base().hi());
                 break;
             case ShowStep::Width:
-                view_.store(Reg::Width, width->word());
+                view_.store(Reg::Width, settings->width().word());
                 break;
             case ShowStep::Height:
-                view_.store(Reg::Height, height->word());
+                view_.store(Reg::Height, settings->height().word());
                 break;
             case ShowStep::Stride:
-                view_.store(Reg::Stride, stride->word());
+                view_.store(Reg::Stride, settings->stride().word());
                 break;
             case ShowStep::CtrlOn:
                 view_.store(Reg::Ctrl, Layout::kCtrlEnable);
                 break;
         }
     }
-    return {};
+
+    for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
+        const hal::RegWord status = view_.word(Reg::Status);
+        if (status.intersects(Layout::kStatusAccepted))
+            return {};
+        if (waited >= Layout::kIdleBound)
+            return std::unexpected(status.refusal(Errc::timeout, ERR_SITE()));
+        delay_.sleep_for(Layout::kIdlePoll);
+    }
 }
 
 Ex<void> FbScanout::idle() {

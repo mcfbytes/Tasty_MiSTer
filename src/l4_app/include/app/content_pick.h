@@ -278,6 +278,10 @@ private:
 
     [[nodiscard]] bool no_mount_in_flight_() const noexcept;
     void publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept;
+
+    void forecast_(proto::FileSize size, CorrelationTag tag) noexcept;
+
+    CorrelationTag forecast_tag_{};
     LinkTxChannel<SeatTag::Main>& inbox_;
     const FileTxLevelCell& ftx_level_cell_;
     EventQueue<SeatTag::Main>::Producer owner_events_;

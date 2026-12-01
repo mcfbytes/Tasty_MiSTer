@@ -34,6 +34,8 @@ add_library(mister_ui STATIC
   src/joymap_page.cpp
   src/key_decoder.cpp
   src/list_view.cpp
+  src/load_clock.cpp
+  src/load_watch.cpp
   src/menu_core_binding.cpp
   src/menu_model.cpp
   src/misc_page.cpp
@@ -110,6 +112,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/fb_terminal_page.h
   ui/front_end_background.h
   ui/front_end_idle_clock.h
+  ui/load_clock.h
+  ui/load_watch.h
   ui/game_slot.h
   ui/glyph_rom.h
   ui/hd_key_remap.h

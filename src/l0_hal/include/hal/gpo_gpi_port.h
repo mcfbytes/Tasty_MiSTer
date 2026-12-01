@@ -59,6 +59,13 @@ public:
         xthread::RtStats* stats = nullptr
     );
 
+    [[nodiscard]] static GpoGpiPort unbound(
+        const LinkTimingValues& timing,
+        xthread::RtStats* stats = nullptr
+    ) noexcept;
+
+    LinkLook arm_over(BlockView<GpoBlock> gpo, BlockView<GpiBlock> gpi) noexcept;
+
     ~GpoGpiPort() override = default;
     GpoGpiPort(GpoGpiPort&&) noexcept = default;
     GpoGpiPort& operator=(GpoGpiPort&&) noexcept = default;
@@ -98,6 +105,14 @@ public:
 
     bool ready() const override;
     [[nodiscard]] LinkStanding standing() const noexcept override;
+
+    void quiesce() noexcept override { TASTY_SEAT_BODY(GpoGpiPort); }
+
+    [[nodiscard]] Ex<void> rearm(ReachLend) override {
+        TASTY_SEAT_BODY(GpoGpiPort);
+        return {};
+    }
+
     [[nodiscard]] Ex<ButtonMask> buttons();
     void set_disk_led(bool on);
 

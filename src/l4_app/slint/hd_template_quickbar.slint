@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, RowKind, RowIcon, RowTier, Chevron, RowGlyph, ListScreen, ScreenHeader, HelpBar } from "hd_common.slint";
+import { Theme, MenuRow, HelpItem, RowKind, RowIcon, RowTier, Chevron, RowGlyph, ListScreen, ScreenHeader, HelpBar, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
 
 component Ring inherits Rectangle {
     x: Theme.focus-stroke;
@@ -446,6 +446,14 @@ export component HdTemplateQuickBar inherits Window {
     in property <bool> band-focus;
     in property <length> band-h;
     in property <length> card-w;
+    in property <bool> loading;
+    in property <string> loading-system;
+    in property <string> loading-title;
+    in property <string> loading-caption;
+    in property <LoadGauge> loading-gauge;
+    in property <int> loading-fill;
+    in property <duration> loading-motion;
+    in property <LoadLook> loading-look;
 
     property <bool> banded: root.band-h > 0px;
 
@@ -563,5 +571,19 @@ export component HdTemplateQuickBar inherits Window {
         status-text: root.status-text;
         shelf-caption-text: root.shelf-caption-text;
         strip-caption-text: root.strip-caption-text;
+    }
+
+    if root.loading: LoadingScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        system: root.loading-system;
+        title: root.loading-title;
+        caption: root.loading-caption;
+        gauge: root.loading-gauge;
+        fill: root.loading-fill;
+        motion-ms: root.loading-motion;
+        look: root.loading-look;
     }
 }

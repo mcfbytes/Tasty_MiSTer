@@ -12,6 +12,8 @@
 #include "infra/parse_int.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
+#include "boards/agilex5/agilex5_manifest.h"
+#include "boards/agilex5/agilex5_shell.h"
 #include "hal/hps_io_hash.h"
 #include "os/file_create.h"
 #include "os/positioned_io.h"
@@ -61,6 +63,61 @@ namespace {
     if (!got->covers(std::span<std::byte>(raw)))
         return std::nullopt;
     return hal::HpsIoHash::of(raw);
+}
+
+template <class ReadHash>
+[[nodiscard]] Ex<const hal::BaseGeneration*> judge_base(
+    std::span<const hal::BaseGeneration> generations,
+    const char* what,
+    ReadHash read
+) noexcept {
+    for (const hal::BaseGeneration& g : generations) {
+        const auto found = read(g);
+        if (found && *found && **found == g.hps_io)
+            return &g;
+    }
+    for (const hal::BaseGeneration& g : generations) {
+        const auto build = path_of(g.quartus_build);
+        const char* const label = build ? build->c_str() : "a base generation";
+        const auto found = read(g);
+        if (!found) {
+            std::fprintf(
+                stderr,
+                "agilex5: %s refused: its HPS IO hash for %s could not be read\n",
+                what,
+                label
+            );
+            return std::unexpected(
+                found.error().os_errno().refusal(Errc::base_mismatch, ERR_SITE())
+            );
+        }
+        if (!*found) {
+            std::fprintf(
+                stderr,
+                "agilex5: %s refused: too short to carry the HPS IO hash for %s, which "
+                "expects %s\n",
+                what,
+                label,
+                g.hps_io.text().c_str()
+            );
+            continue;
+        }
+        std::fprintf(
+            stderr,
+            "agilex5: %s refused: HPS IO hash %s does not match the base image (%s expects %s)\n",
+            what,
+            (*found)->text().c_str(),
+            label,
+            g.hps_io.text().c_str()
+        );
+    }
+    if (generations.empty())
+        std::fprintf(
+            stderr,
+            "agilex5: %s refused: the board row accepts no base generation\n",
+            what
+        );
+    return std::unexpected(Error{Errc::base_mismatch, ERR_SITE(), 0});
 }
 
 }
@@ -165,6 +222,8 @@ Ex<bool> Programmer::program_end() {
         return std::unexpected(base.error());
     }
 
+    const TokenRead before = read_token(loader_);
+
     Ex<void> wrote = std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     if (const auto trigger = path_of(loader_.trigger)) {
         wrote = os::write_small_file(trigger->c_str(), kStagedName);
@@ -183,7 +242,12 @@ Ex<bool> Programmer::program_end() {
     } else if (!state_operating_()) {
         verdict = std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
     } else {
-        record_ = LoadRecord{.loaded = true, .emptied = false, .at = clock_.now()};
+        record_ = LoadRecord{
+            .loaded = true,
+            .emptied = false,
+            .at = clock_.now(),
+            .token = TokenReads{.before = before, .after = read_token(loader_)}.own_load()
+        };
     }
     if (!verdict)
         record_.emptied = true;
@@ -225,48 +289,65 @@ Ex<void> Programmer::check_base_() const noexcept {
         );
         return std::unexpected(image.error().refusal(Errc::base_mismatch, ERR_SITE()));
     }
-    for (const hal::BaseGeneration& g : loader_.generations) {
-        const auto found = hash_in(*image, g);
-        if (found && *found && **found == g.hps_io)
-            return {};
-    }
-    for (const hal::BaseGeneration& g : loader_.generations) {
-        const auto build = path_of(g.quartus_build);
-        const char* const label = build ? build->c_str() : "a base generation";
-        const auto found = hash_in(*image, g);
-        if (!found) {
-            std::fprintf(
-                stderr,
-                "agilex5: core refused: its HPS IO hash for %s could not be read\n",
-                label
-            );
-            return std::unexpected(
-                found.error().os_errno().refusal(Errc::base_mismatch, ERR_SITE())
-            );
+    const auto judged = judge_base(
+        loader_.generations,
+        "core",
+        [&image](const hal::BaseGeneration& g) { return hash_in(*image, g); }
+    );
+    if (!judged)
+        return std::unexpected(judged.error());
+    return {};
+}
+
+Ex<hal::EntryVerdict> Programmer::admit(hal::ISourceImage& source) {
+    TASTY_SEAT_BODY(Programmer);
+    const auto matched = judge_base(
+        loader_.generations,
+        "core",
+        [&source](const hal::BaseGeneration& g) -> Ex<std::optional<hal::HpsIoHash>> {
+            std::array<std::byte, hal::HpsIoHash::kBytes> raw{};
+            const auto got = source.read_at(g.hash_at, raw);
+            if (!got)
+                return std::unexpected(got.error());
+            if (got->size() < raw.size())
+                return std::nullopt;
+            return hal::HpsIoHash::of(raw);
         }
-        if (!*found) {
-            std::fprintf(
-                stderr,
-                "agilex5: core refused: too short to carry the HPS IO hash for %s, "
-                "which expects %s\n",
-                label,
-                g.hps_io.text().c_str()
-            );
-            continue;
-        }
-        std::fprintf(
-            stderr,
-            "agilex5: core refused: HPS IO hash %s does not match the base image "
-            "(%s expects %s)\n",
-            (*found)->text().c_str(),
-            label,
-            g.hps_io.text().c_str()
+    );
+    if (!matched)
+        return std::unexpected(matched.error());
+    const auto dark = [](hal::DarkWhy why) -> Ex<hal::EntryVerdict> {
+        return hal::EntryVerdict::dark(why);
+    };
+    std::array<std::byte, CoreManifest::kMaxBytes + 1> buf{};
+    const auto bytes = source.read_manifest(buf);
+    if (!bytes)
+        return dark(
+            bytes.error().code == Errc::not_found ? hal::DarkWhy::NoManifest
+                                                  : hal::DarkWhy::Unparsable
         );
-    }
-    if (loader_.generations.empty()) {
-        std::fprintf(stderr, "agilex5: core refused: the board row accepts no base generation\n");
-    }
-    return std::unexpected(Error{Errc::base_mismatch, ERR_SITE(), 0});
+    const auto m = CoreManifest::parse(infra::as_text(*bytes));
+    if (!m)
+        return dark(hal::DarkWhy::Unparsable);
+    const auto digest = source.digest();
+    if (!digest || !(*digest == m->rbf))
+        return dark(hal::DarkWhy::ShaDiffers);
+    if (!(m->hps_io == (*matched)->hps_io) || !(m->hash_at == (*matched)->hash_at))
+        return dark(hal::DarkWhy::BaseNotTheFiles);
+    if (!map_of(kShellMaps, m->map)
+        || !(m->shell == ManifestMap::kShell)
+        || !(m->pair == ManifestMap::kPair)
+        || !(m->window == ManifestMap::kWindow)
+        || !(m->window_size == ManifestMap::kWindowSize))
+        return dark(hal::DarkWhy::UnknownMap);
+    return hal::EntryVerdict::enter(
+        {.base = **matched, .map = m->map, .refclk = m->refclk, .rbf = m->rbf, .core = m->core}
+    );
+}
+
+void Programmer::program_abort() noexcept {
+    TASTY_SEAT_BODY(Programmer);
+    drop_staged_();
 }
 
 bool Programmer::state_operating_() const noexcept {

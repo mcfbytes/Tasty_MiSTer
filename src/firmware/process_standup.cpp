@@ -467,7 +467,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
     hal::IBoardLink& link = parts_->link();
 
     std::optional<hal::LinkTimingValues> link_timing{};
-    if (*link_standing_ == hal::LinkStanding::Live) {
+    if (*link_standing_ == hal::LinkStanding::Live || parts_->link_lender()) {
         const auto resolved = hal::LinkTimingValues::resolve(board.timing, ERR_SITE());
         if (!resolved) {
             report("LinkTiming", resolved.error());
@@ -491,6 +491,8 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .ocram_window = hal::ocram_region(board),
             .ocram_platform = parts_->ocram_platform(),
             .ocram_run = parts_->ocram_run(),
+            .link_lender = parts_->link_lender(),
+            .lw_reach = parts_->lw_reach(),
             .regions = board.regions,
             .doorbells = board.doorbells,
             .doorbell_nodes = hal::doorbell_nodes(board),
@@ -576,10 +578,12 @@ ProcessStandup::Exit ProcessStandup::run_boot_ladder() {
                             failed = owner.handoff().handoff_to_alternate_executable(
                                 exe->c_str(),
                                 boot_args,
-                                [&session] {
+                                [this, &session] {
                                     const mister::SeatScope session_as_rt{mister::SeatTag::RT};
                                     session.hold_core();
-                                }
+                                    parts_->link().quiesce();
+                                },
+                                [this] { parts_->bridges().leave_for_handoff(); }
                             );
 
                         if (failed == app::ExitReboot::Cold) {

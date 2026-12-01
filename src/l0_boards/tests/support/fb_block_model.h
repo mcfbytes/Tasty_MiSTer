@@ -40,8 +40,13 @@ public:
     void set(Reg r, std::uint32_t v) noexcept { words_[index(r)] = v; }
 
     void poll(std::chrono::microseconds) noexcept {
-        if ((at(Reg::Ctrl) & Layout::kCtrlEnable.bits()) != 0u)
+        if ((at(Reg::Ctrl) & Layout::kCtrlEnable.bits()) != 0u) {
+            saw_enabled = true;
+            if (!refuse_settings)
+                set(Reg::Status, at(Reg::Status) | Layout::kStatusAccepted.bits());
             return;
+        }
+        set(Reg::Status, at(Reg::Status) & ~Layout::kStatusAccepted.bits());
         if (never_idle)
             return;
         if (++polls_ >= polls_to_idle)
@@ -64,6 +69,8 @@ public:
 
     unsigned polls_to_idle = 3;
     bool never_idle = false;
+    bool refuse_settings = false;
+    bool saw_enabled = false;
 
 private:
     static constexpr std::size_t index(Reg r) noexcept {

@@ -29,6 +29,10 @@ public:
         std::string_view manifest_rel,
         const svc::Vfs& vfs
     ) const override;
+    [[nodiscard]] proto::FileSize archive_bytes(
+        std::string_view manifest_rel,
+        const svc::Vfs& vfs
+    ) const override;
 };
 
 extern const ArcadeManifestRole kMraRole;

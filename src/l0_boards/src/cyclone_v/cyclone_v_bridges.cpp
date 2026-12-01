@@ -94,7 +94,7 @@ Ex<void> Bridges::pre_program() {
     return {};
 }
 
-Ex<void> Bridges::post_program() {
+Ex<void> Bridges::post_program(const hal::EntryVerdict&) {
     TASTY_SEAT_BODY(Bridges);
     apply(kEnableSequence);
     return {};

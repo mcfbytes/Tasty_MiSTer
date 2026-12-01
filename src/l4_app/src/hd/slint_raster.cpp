@@ -127,6 +127,30 @@ Plat*& shared_platform() {
     std::unreachable();
 }
 
+[[nodiscard]] ::LoadGauge slint_gauge(PageDescription::Gauge::Kind kind) noexcept {
+    switch (kind) {
+        case PageDescription::Gauge::Kind::Indeterminate:
+            return ::LoadGauge::Indeterminate;
+        case PageDescription::Gauge::Kind::Determinate:
+            return ::LoadGauge::Determinate;
+        case PageDescription::Gauge::Kind::Complete:
+            return ::LoadGauge::Complete;
+    }
+    std::unreachable();
+}
+
+[[nodiscard]] ::LoadLook slint_look(HdLoadingStyle style) noexcept {
+    switch (style) {
+        case HdLoadingStyle::Sweep:
+            return ::LoadLook::Sweep;
+        case HdLoadingStyle::Pulse:
+            return ::LoadLook::Pulse;
+        case HdLoadingStyle::Blocks:
+            return ::LoadLook::Blocks;
+    }
+    std::unreachable();
+}
+
 [[nodiscard]] ::RowTier slint_tier(RowTier tier) noexcept {
     switch (tier) {
         case RowTier::Place:
@@ -624,6 +648,41 @@ struct SlintRasterOf<C>::Impl {
         put<MenuRow>(scene->hub, std::move(hub), [&](auto m) { ui->set_hub_entries(m); });
     }
 
+    void sync_loading(const PageDescription& page, HdMotion motion) {
+        auto& ui = *scene->ui;
+        const bool loading = hd_runs_full(page);
+        if (ui->get_loading() != loading)
+            ui->set_loading(loading);
+        if (!loading)
+            return;
+        const auto set_text = [](slint::SharedString cur, std::string_view next, auto apply) {
+            if (std::string_view{cur} != next)
+                apply(shared(next));
+        };
+        set_text(ui->get_loading_title(), page.title.view(), [&](const slint::SharedString& v) {
+            ui->set_loading_title(v);
+        });
+        set_text(ui->get_loading_system(), page.crumb.view(), [&](const slint::SharedString& v) {
+            ui->set_loading_system(v);
+        });
+        set_text(
+            ui->get_loading_caption(),
+            hd_gauge_caption(page.gauge).view(),
+            [&](const slint::SharedString& v) { ui->set_loading_caption(v); }
+        );
+        const auto gauge = slint_gauge(page.gauge.kind);
+        if (ui->get_loading_gauge() != gauge)
+            ui->set_loading_gauge(gauge);
+        constexpr int kFillScale = 100;
+        if (ui->get_loading_fill() != page.gauge.fill.share_of(kFillScale))
+            ui->set_loading_fill(page.gauge.fill.share_of(kFillScale));
+        const auto look = slint_look(traits.loading);
+        if (ui->get_loading_look() != look)
+            ui->set_loading_look(look);
+        if (ui->get_loading_motion() != motion.since.count())
+            ui->set_loading_motion(motion.since.count());
+    }
+
     void sync_badge(const HdBadgeView& badge) {
         if (!scene || !scene->ui)
             return;
@@ -693,6 +752,7 @@ HdDirty SlintRasterOf<C>::render_(
     const bool band_pass = !impl_->layout.band.is_empty() && impl_->scene->drawn;
     HdDirty out = band_pass ? draw({}) : HdDirty{};
     impl_->sync(page);
+    impl_->sync_loading(page, badge.motion);
     impl_->sync_badge(badge);
     out = draw(out);
     impl_->scene->drawn = true;

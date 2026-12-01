@@ -10,6 +10,7 @@
 #include "app/all_leases_home.h"
 #include "app/park_receipt.h"
 #include "app/program_guard.h"
+#include "app/stream_io.h"
 #include "infra/ascii.h"
 #include "infra/opt_ref.h"
 #include "infra/error.h"
@@ -17,6 +18,8 @@
 #include "proto/types.h"
 #include "infra/prelude.h"
 #include "hal/boards_table.h"
+#include "hal/entry_verdict.h"
+#include "hal/source_image.h"
 #include "hal/program_geometry.h"
 
 namespace mister::hal {
@@ -76,21 +79,56 @@ public:
         const ParkReceipt& park,
         AllLeasesHome home,
         std::string_view rel,
-        infra::OptRef<IProgramGuard> guard = {}
+        infra::OptRef<IProgramGuard> guard = {},
+        const hal::EntryVerdict& verdict = hal::EntryVerdict::no_gate()
     );
 
     [[nodiscard]] Ex<void> program_at_boot(
         AllLeasesHome home,
         std::string_view rel,
-        infra::OptRef<IProgramGuard> guard = {}
+        infra::OptRef<IProgramGuard> guard = {},
+        const hal::EntryVerdict& verdict = hal::EntryVerdict::no_gate()
     );
+
+    [[nodiscard]] bool gates_entry() const noexcept;
+
+    [[nodiscard]] Ex<hal::EntryVerdict> admit(std::string_view rel);
 
     [[nodiscard]] bool bridges_down() const noexcept { return bridges_down_; }
 
     [[nodiscard]] bool programmed() const;
 
 private:
-    [[nodiscard]] Ex<void> run_(std::string_view rel, infra::OptRef<IProgramGuard> guard);
+    class VfsSourceImage final : public hal::ISourceImage {
+        TASTY_SEAT_RESIDENT(Main);
+
+    public:
+        VfsSourceImage(
+            const svc::Vfs& vfs,
+            std::string_view rel,
+            std::span<std::byte> buf
+        ) noexcept;
+        [[nodiscard]] Ex<std::span<std::byte>> read_at(
+            os::SeekOffset at,
+            std::span<std::byte> into
+        ) override;
+        [[nodiscard]] Ex<std::span<std::byte>> read_manifest(std::span<std::byte> into) override;
+        [[nodiscard]] Ex<hal::RbfDigest> digest() override;
+
+    private:
+        [[nodiscard]] Ex<void> open_();
+        const svc::Vfs& vfs_;
+        std::string_view rel_;
+        std::span<std::byte> buf_;
+        StreamFile src_{};
+        PayloadWindow win_{};
+    };
+
+    [[nodiscard]] Ex<void> run_(
+        std::string_view rel,
+        infra::OptRef<IProgramGuard> guard,
+        const hal::EntryVerdict& admitted
+    );
 
     hal::IFpgaProgrammer* programmer_;
     hal::IBridgeSequencer* bridges_;

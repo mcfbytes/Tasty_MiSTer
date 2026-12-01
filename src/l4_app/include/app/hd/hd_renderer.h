@@ -23,6 +23,7 @@
 #include "app/hd/hd_flip_holds.h"
 #include "app/hd/hd_flip_slot.h"
 #include "app/hd/hd_layout.h"
+#include "app/hd/hd_motion.h"
 #include "app/hd/hd_glass.h"
 #include "app/hd/hd_osd_ask.h"
 #include "app/hd/hd_osd_status.h"
@@ -41,6 +42,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 
 namespace mister::svc {
 class Vfs;
@@ -120,6 +122,11 @@ private:
     [[nodiscard]] bool panel_asked_() const noexcept;
     [[nodiscard]] bool panel_owed_() const noexcept;
     [[nodiscard]] bool canvas_fresh_() const noexcept;
+
+    [[nodiscard]] HdBadgeView view_() const noexcept;
+    void step_motion_(os::RawMonotonicClock::time_point now) noexcept;
+
+    [[nodiscard]] bool motion_due_at_(os::RawMonotonicClock::time_point now) const noexcept;
     [[nodiscard]] bool stale_(FlipBuffer buffer) const noexcept;
     [[nodiscard]] bool cards_stale_(FlipBuffer buffer) const noexcept;
     [[nodiscard]] bool spills_(const HdDirty& dirty, const HdLayout& layout) const noexcept;
@@ -161,6 +168,11 @@ private:
 
     Wiring w_;
     HdTickPacer pacer_;
+
+    os::Deadline motion_due_{os::Deadline::immediate()};
+    HdMotion motion_{};
+    os::RawMonotonicClock::time_point motion_began_{};
+    bool moving_ = false;
     HdOsdAskCell::Reader reader_{};
     HdOsdAsk ask_{};
     bool up_ = false;

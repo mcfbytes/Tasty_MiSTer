@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -36,6 +37,24 @@ public:
             );
             if (!byte)
                 detail::hps_io_hash_is_not_64_hex_digits();
+            h.raw_[i] = std::byte{*byte};
+        }
+        return h;
+    }
+
+    [[nodiscard]] static constexpr std::optional<HpsIoHash> parse_hex(
+        std::string_view digits
+    ) noexcept {
+        if (digits.size() != kTextDigits)
+            return std::nullopt;
+        HpsIoHash h;
+        for (std::size_t i = 0; i < kBytes; ++i) {
+            const auto byte = infra::parse_int<std::uint8_t>(
+                digits.substr(i * kDigitsPerByte, kDigitsPerByte),
+                infra::Radix::Hex
+            );
+            if (!byte)
+                return std::nullopt;
             h.raw_[i] = std::byte{*byte};
         }
         return h;

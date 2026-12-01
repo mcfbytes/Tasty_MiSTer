@@ -12,6 +12,7 @@
 #include "hal/block_view.h"
 #include "hal/phys_region.h"
 #include "hal/reg_lend.h"
+#include "hal/types.h"
 #include "os/mmio_region.h"
 
 namespace mister::hal::reg {
@@ -87,5 +88,14 @@ private:
 
 static_assert(!std::is_copy_constructible_v<Block> && !std::is_copy_assignable_v<Block>);
 static_assert(std::is_nothrow_move_constructible_v<Block>);
+
+}
+
+namespace mister::hal {
+
+template <class Layout>
+std::optional<BlockView<Layout>> LwOffset::view_in(const reg::Block& lease) const noexcept {
+    return lease.view<Layout>(v);
+}
 
 }

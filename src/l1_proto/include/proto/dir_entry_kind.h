@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -16,19 +17,20 @@ static_assert(std::to_underlying(DirEntryKind::Osd) == 3);
 static_assert(std::to_underlying(DirEntryKind::Sys) == 4);
 static_assert(std::to_underlying(DirEntryKind::Lane) == 5);
 
+inline constexpr std::array kDirEntryKinds{
+    DirEntryKind::Pad,
+    DirEntryKind::Sector,
+    DirEntryKind::Osd,
+    DirEntryKind::Sys,
+    DirEntryKind::Lane
+};
+
 [[nodiscard]] constexpr bool linked(DirEntryKind kind) noexcept {
     return kind == DirEntryKind::Sector || kind == DirEntryKind::Osd || kind == DirEntryKind::Lane;
 }
 
 [[nodiscard]] constexpr std::optional<DirEntryKind> kind_of_wire(hal::RegWord w) noexcept {
-    constexpr DirEntryKind kKinds[]{
-        DirEntryKind::Pad,
-        DirEntryKind::Sector,
-        DirEntryKind::Osd,
-        DirEntryKind::Sys,
-        DirEntryKind::Lane
-    };
-    for (const DirEntryKind kind : kKinds)
+    for (const DirEntryKind kind : kDirEntryKinds)
         if (w == hal::RegWord{std::to_underlying(kind)})
             return kind;
     return std::nullopt;

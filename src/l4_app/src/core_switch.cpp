@@ -217,6 +217,15 @@ bool CoreSwitch::hold_on_lease_() noexcept {
     return true;
 }
 
+Ex<hal::EntryVerdict> CoreSwitch::admit_(const UiRequest::LoadCore& req) {
+    if (req.path.empty() || !programmer_.gates_entry())
+        return hal::EntryVerdict::no_gate();
+    auto rel = resolve_bitstream(vfs_, req.path.view(), req.xml);
+    if (!rel)
+        return std::unexpected(rel.error());
+    return programmer_.admit(*rel);
+}
+
 CoreSwitch::Programmed CoreSwitch::program_(
     const ParkReceipt& receipt,
     AllLeasesHome home,
@@ -237,7 +246,8 @@ CoreSwitch::Programmed CoreSwitch::program_(
         receipt,
         std::move(home),
         *rel,
-        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())}
+        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())},
+        pending_verdict_
     );
     if (!took) {
         tally_.last_program_error = took.error();
@@ -251,6 +261,15 @@ CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     TASTY_SEAT_BODY(CoreSwitch);
     if (pending_.path.empty())
         return Programmed::NotNeeded;
+
+    auto verdict = admit_(pending_);
+    if (!verdict) {
+        tally_.last_program_error = verdict.error();
+        ++tally_.programs_failed;
+        host.admission_refused();
+        return Programmed::Failed;
+    }
+    pending_verdict_ = *verdict;
     auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
     if (!rel) {
         tally_.last_program_error = rel.error();
@@ -267,7 +286,8 @@ CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     const Ex<void> took = programmer_.program_at_boot(
         std::move(*home),
         *rel,
-        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())}
+        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())},
+        pending_verdict_
     );
     if (!took) {
         tally_.last_program_error = took.error();

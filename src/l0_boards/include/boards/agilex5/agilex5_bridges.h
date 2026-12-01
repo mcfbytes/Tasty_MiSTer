@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
+#include "boards/agilex5/agilex5_entered_marker.h"
 #include "boards/agilex5/agilex5_fabric_reach.h"
 #include "boards/agilex5/agilex5_fb_scanout.h"
+#include "boards/agilex5/agilex5_programmer.h"
+#include "boards/agilex5/agilex5_shell.h"
 #include "hal/bridge_sequencer.h"
+#include "hal/entry_verdict.h"
 #include "hal/fabric_reachable.h"
+#include "hal/link_lender.h"
+#include "hal/lw_view_hold.h"
+#include "hal/lw_view_lender.h"
+#include "hal/posted_pair.h"
+#include "hal/proven_lw.h"
+#include "hal/reach_lend.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
+#include "infra/unique_fd.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/tally.h"
 #include "os/clock.h"
 #include "os/delay.h"
 #include "os/fbdev_probe.h"
@@ -25,12 +37,15 @@ struct BoardProfile;
 
 namespace mister::boards::agilex5 {
 
-class Bridges final : public hal::IBridgeSequencer {
+class Bridges final : public hal::IBridgeSequencer,
+                      public hal::ILinkLender,
+                      public hal::ILwViewLender {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
     Bridges(
         const hal::BoardProfile& row,
+        const Programmer& programmer,
         FabricReach& reach,
         infra::OptRef<FbScanout> scanout,
         const os::IFbdevProbe& probe,
@@ -45,40 +60,85 @@ public:
 
     [[nodiscard]] Ex<void> pre_program() override;
 
-    [[nodiscard]] Ex<void> post_program() override;
+    [[nodiscard]] Ex<void> post_program(const hal::EntryVerdict& verdict) override;
 
     [[nodiscard]] Ex<void> request_board_reset() override;
+
+    void leave_for_handoff() noexcept override;
+
+    [[nodiscard]] Ex<hal::ReachLend> lend() override;
+
+    void withdraw() noexcept override;
+
+    [[nodiscard]] Ex<hal::LwViewHold> hold() override;
 
     enum class Custody : std::uint8_t { Unknown, Empty, Loaded, Entered };
 
     [[nodiscard]] Custody custody() const noexcept;
 
-    struct Tally {
-        infra::Tally enter_refusals;
-        infra::Tally reset_idle_timeouts;
-        infra::Tally idled_then_failed;
-    };
-
-    [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
-
 private:
+    friend struct BridgesTestAccess;
+
+    struct EnteredCore {
+        hal::CoreName core;
+        hal::RbfDigest rbf;
+        hal::LwMapGeneration map;
+    };
+    enum class OnStuck : std::uint8_t { Refuse, Proceed };
+
+    enum class Run : std::uint8_t { Low, Raised, Stuck };
+
+    enum class AfterLeave : std::uint8_t { Unmap, KeepLend };
+    [[nodiscard]] Ex<hal::ProvenLw> map_shell_(
+        const hal::FabricReachable& proof,
+        hal::ProvenLw::Span span
+    ) const;
+    void enter_(const hal::EntryVerdict::Enter& e);
+    void enter_scanout_() noexcept;
+    [[nodiscard]] bool still_ours_() const noexcept;
+    void drop_untouched_() noexcept;
+    [[nodiscard]] Ex<void> leave_(
+        const char* going_on,
+        OnStuck on_stuck,
+        AfterLeave after
+    ) noexcept;
+    void forget_entry_() noexcept;
+    void unmap_all_() noexcept;
+    [[nodiscard]] Ex<void> stop_inherited_() noexcept;
+    [[nodiscard]] Ex<void> run_stop_(
+        std::span<const MarkerScan::Found> markers,
+        const char* guard
+    ) noexcept;
+    void remove_all_(std::span<const MarkerScan::Found> markers) noexcept;
     void refuse_enter_(const char* step, const Error& e) noexcept;
+    void refuse_scanout_(const char* step, const Error& e) noexcept;
     void sleep_quiesce_() noexcept;
 
     const hal::BoardProfile& row_;
+    const Programmer& programmer_;
     FabricReach& reach_;
     infra::OptRef<FbScanout> scanout_;
     const os::IFbdevProbe& probe_;
     const os::IClock& clock_;
     os::IDelay& delay_;
     os::ISystemReset& reset_;
+    std::span<const ShellMap> maps_ = kShellMaps;
 
     std::optional<hal::FabricReachable> proof_;
+    std::optional<hal::ProvenLw> shell_lw_;
+    std::optional<ShellPort> shell_;
+    std::optional<EnteredCore> entered_;
+    Run run_ = Run::Low;
+    bool marked_ = false;
+
+    std::array<infra::PathText, MarkerScan::kMax> deferred_{};
+    std::size_t deferred_count_ = 0;
+    std::optional<infra::UniqueFd> lw_node_{};
     Custody custody_ = Custody::Unknown;
-    bool idled_for_load_ = false;
+    bool lending_ = false;
+    hal::LwViewCount views_{};
     bool told_unknown_ = false;
     os::RawMonotonicClock::time_point last_access_{};
-    Tally tally_{};
 };
 
 }

@@ -31,6 +31,7 @@ public:
             {.trigger = trigger_,
              .state = state_,
              .stage_dir = stage_,
+             .generation = {},
              .quiesce = real->quiesce,
              .settle = real->settle,
              .generations = real->generations}

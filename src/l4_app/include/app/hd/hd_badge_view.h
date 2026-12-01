@@ -4,6 +4,7 @@
 #include <string_view>
 #include <type_traits>
 
+#include "app/hd/hd_motion.h"
 #include "app/hd/hd_osd_status.h"
 #include "app/hd/hd_status_slots.h"
 
@@ -12,6 +13,8 @@ namespace mister::app::hd {
 struct HdBadgeView {
     HdOsdStatus::Badge badge = HdOsdStatus::Badge::Unknown;
     HdStatusSlots slots{};
+
+    HdMotion motion{};
 };
 
 [[nodiscard]] constexpr std::string_view hd_badge_text(HdOsdStatus::Badge badge) noexcept {

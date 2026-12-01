@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, Chevron, HelpBar, MenuLine } from "hd_common.slint";
+import { Theme, MenuRow, HelpItem, Chevron, HelpBar, MenuLine, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
 
 component GuideLine inherits MenuLine {
     sel-fill: Theme.text;
@@ -329,6 +329,14 @@ export component HdTemplateGuide inherits Window {
     in property <bool> band-focus;
     in property <length> band-h;
     in property <length> card-w;
+    in property <bool> loading;
+    in property <string> loading-system;
+    in property <string> loading-title;
+    in property <string> loading-caption;
+    in property <LoadGauge> loading-gauge;
+    in property <int> loading-fill;
+    in property <duration> loading-motion;
+    in property <LoadLook> loading-look;
 
     property <length> content-w: self.width - Theme.inset-x - Theme.pad-right;
     property <length> row-w: root.content-w - Theme.icon;
@@ -438,5 +446,19 @@ export component HdTemplateGuide inherits Window {
         height: root.height;
         help: root.help;
         content-w: root.content-w;
+    }
+
+    if root.loading: LoadingScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        system: root.loading-system;
+        title: root.loading-title;
+        caption: root.loading-caption;
+        gauge: root.loading-gauge;
+        fill: root.loading-fill;
+        motion-ms: root.loading-motion;
+        look: root.loading-look;
     }
 }

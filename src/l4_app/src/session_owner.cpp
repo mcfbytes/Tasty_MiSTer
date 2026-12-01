@@ -102,7 +102,8 @@ namespace {
         .sectors = link.sectors,
         .osds = link.osds,
         .sys = link.sys,
-        .pads = link.pads
+        .pads = link.pads,
+        .lw_reach = link.lw_reach
     };
     return link.doorbell_source ? CoreBuilder::over_source(wiring, *link.doorbell_source)
                                 : CoreBuilder::on_board(wiring);
@@ -125,6 +126,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
       inbox_(link.inbox),
       rx_(link.rx),
       link_standing_(link.link_standing),
+      link_lender_(link.link_lender),
       identity_record_cell_(link.identity_record_cell),
       ini_(link.config_cell, link.ini_cell, link.storage, link.ops.sleeper, link.boot_handoff),
       owner_events_(link.owner_events.producer()),
@@ -486,6 +488,9 @@ void SessionOwner::program_() {
         end_rebooting_switch_();
     const auto b = switch_.try_program(*this);
 
+    const bool linked = b
+        && b->program != CoreSwitch::Programmed::Failed
+        && (!link_stands_by_() || rearm_link_(switch_.bind_generation()));
     if (b && !rebooting_()) {
         phase_edge_(
             b->opened == CoreSwitch::Barrier::Opened::Expired ? phase::Stimulus::PauseExpired
@@ -496,14 +501,14 @@ void SessionOwner::program_() {
         f.bound = os::Deadline::in(clock_, start_bound_);
         const phase::Stimulus on = b->program == CoreSwitch::Programmed::Failed
             ? phase::Stimulus::ProgramFailed
-            : link_stands_by_() ? phase::Stimulus::ProgramUnlinked
-                                : phase::Stimulus::ProgramOk;
+            : !linked ? phase::Stimulus::ProgramUnlinked
+                      : phase::Stimulus::ProgramOk;
         judge_(phase_.take(on, f), on);
     }
     if (!b || b->program == CoreSwitch::Programmed::Failed)
         return;
 
-    if (link_stands_by_()) {
+    if (!linked) {
         switch_.end(
             proto::LinkOp::AbortSwitch{.why = Errc::link_absent, .gen = switch_.bind_generation()}
         );
@@ -564,8 +569,14 @@ void SessionOwner::on(const UiRequest::LoadCore& req, const UiRequest::Head& hea
         refuse_rebooting_(phase::Stimulus::LoadCore);
     if (!admit_(req, head.tag))
         return;
-    if (switch_.on_load_core(launcher_.alias(req), head.tag, *this))
-        minted_(phase::Stimulus::LoadCore);
+    if (!switch_.on_load_core(launcher_.alias(req), head.tag, *this))
+        return;
+    minted_(phase::Stimulus::LoadCore);
+    if (const auto eta = forecast_load(vfs_, req); eta && head.tag != kUncaused)
+        owner_events_.push(
+            Event::LoadForecast{.estimate = *eta},
+            Event::Head{ERR_SITE(), {}, head.tag}
+        );
 }
 
 template <SavesRouted A>
@@ -988,11 +999,22 @@ void SessionOwner::service_boot(const UiRequest::LoadCore& req) {
     const CoreSwitch::StepArg arg = switch_.step_arg(switch_.program_at_boot(*this));
     switch_.latch_step_arg(arg);
 
-    if (arg.loaded && link_stands_by_()) {
+    const bool lent = arg.loaded
+        && link_stands_by_()
+        && rearm_link_(proto::BindGeneration{kBootGen});
+    if (arg.loaded && link_stands_by_() && !lent) {
         phase_edge_(phase::Stimulus::ProgramUnlinked);
         end_boot_unlinked_();
         publish_fabric_();
         return;
+    }
+
+    if (lent) {
+        order_hold_reset_();
+        order_bind_decoders_(
+            proto::LinkOp::DecoderTable::PreSession,
+            proto::BindGeneration{kBootGen}
+        );
     }
     (void)order_refusable_(
         proto::LinkOp::ApplyCore{.loaded = arg.loaded, .gen = proto::BindGeneration{kBootGen}}
@@ -1573,6 +1595,11 @@ void SessionOwner::publish_refusal(UiRequest::Kind which, Errc code, Correlation
 }
 
 void SessionOwner::abort_start_(Errc why) noexcept {
+
+    if (link_lender_ && granted_ == switch_.bind_generation()) {
+        link_lender_->withdraw();
+        granted_.reset();
+    }
     switch_.end(proto::LinkOp::AbortSwitch{.why = why, .gen = switch_.bind_generation()});
     order_bind_decoders_(proto::LinkOp::DecoderTable::Census, switch_.bind_generation());
 }
@@ -2307,6 +2334,21 @@ void SessionOwner::forget_core() noexcept {
     forget_core_();
 }
 
+bool SessionOwner::rearm_link_(proto::BindGeneration gen) noexcept {
+    if (!link_lender_)
+        return false;
+    const auto lent = link_lender_->lend();
+    if (!lent)
+        return false;
+    if (order_refusable_(proto::LinkOp::RearmLink{.reach = *lent, .gen = gen})) {
+        granted_ = gen;
+        return true;
+    }
+
+    link_lender_->withdraw();
+    return false;
+}
+
 bool SessionOwner::link_stands_by_() const noexcept {
     return link_standing_ == hal::LinkStanding::StandsBy;
 }
@@ -2324,6 +2366,11 @@ void SessionOwner::release_and_await_identity_(proto::BindGeneration gen) noexce
     negotiated_.note_width(hal::Width::Byte);
     negotiated_.note_lw_presence(hal::LwPresence{});
     negotiated_.note_ocram_presence(hal::OcramPresence{});
+}
+
+void SessionOwner::admission_refused() noexcept {
+    TASTY_SEAT_BODY(SessionOwner);
+    phase_edge_(phase::Stimulus::AdmissionRefused);
 }
 
 void SessionOwner::pause_wedged() noexcept {

@@ -287,6 +287,14 @@ void EventTrace::record(const app::Event::RequestDone& a, const app::Event::Head
     write_("RequestDone", f, app::Event::RequestDone::kKind, h);
 }
 
+void EventTrace::record(const app::Event::LoadForecast& a, const app::Event::Head& h) noexcept {
+    if (!admit_())
+        return;
+    char f[kEventFieldBytes];
+    std::snprintf(f, sizeof f, "\"eta_ms\":%u,", static_cast<unsigned>(a.estimate.eta.count()));
+    write_("LoadForecast", f, app::Event::LoadForecast::kKind, h);
+}
+
 void EventTrace::record_misrouted() noexcept {
     if (!admit_())
         return;

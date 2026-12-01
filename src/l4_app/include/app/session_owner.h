@@ -20,6 +20,7 @@
 #include "app/boot_restore.h"
 #include "app/cheat_catalog_cell.h"
 #include "app/companion_slot.h"
+#include "app/lw_reach.h"
 #include "app/sidecar_slot.h"
 #include "app/start_chain.h"
 #include "app/start_file.h"
@@ -75,6 +76,7 @@
 #include "app/cmos_keeper.h"
 #include "app/reload_hold.h"
 #include "hal/board_link.h"
+#include "hal/link_lender.h"
 #include "hal/ocram_presence.h"
 #include "hal/pin_levels.h"
 #include "infra/park_timeout.h"
@@ -170,6 +172,10 @@ public:
         infra::OptRef<svc::NicControlInbox> nic{};
 
         hal::LinkStanding link_standing = hal::LinkStanding::Live;
+
+        infra::OptRef<hal::ILinkLender> link_lender{};
+
+        infra::OptRef<ILwReach> lw_reach{};
     };
     template <class T>
     using Cell = xthread::Telemetry<T, SeatTag::Main>;
@@ -414,6 +420,7 @@ private:
     void forget_core() noexcept override;
     void programmed(bool ok) override;
     void pause_wedged() noexcept override;
+    void admission_refused() noexcept override;
     [[nodiscard]] bool ask_recovery_switch() override;
     void parkless_teardown() override;
     void fabric_suspect() noexcept override;
@@ -436,6 +443,8 @@ private:
     void drop_ladder_();
     void note_memsz_(const UiRequest::LoadCore& req) noexcept;
     [[nodiscard]] bool link_stands_by_() const noexcept;
+
+    [[nodiscard]] bool rearm_link_(proto::BindGeneration gen) noexcept;
     void end_boot_unlinked_() noexcept;
     void release_and_await_identity_(proto::BindGeneration gen) noexcept;
     void order_bind_decoders_(
@@ -566,6 +575,8 @@ private:
     LinkRxChannel<SeatTag::Main>& rx_;
 
     const hal::LinkStanding link_standing_;
+    const infra::OptRef<hal::ILinkLender> link_lender_;
+    std::optional<proto::BindGeneration> granted_;
     IdentityRecordCell& identity_record_cell_;
     CoreIni ini_;
     EventQueue<SeatTag::Main>::Producer owner_events_;

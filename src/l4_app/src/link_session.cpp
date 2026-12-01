@@ -92,6 +92,7 @@ LinkSession::LinkSession(
     : link_(link),
       standing_(standing),
       ocram_run_(parts.ocram_run),
+      board_link_(parts.board_link),
       binder_(link, binder_wiring(parts)),
       fenced_signals_(signals, binder_.fio_queue()),
       frames_(link),
@@ -416,6 +417,9 @@ void LinkSession::tick(RoundEntry entry) {
         const bool torn_down = dropped_gen_ == park_.gen() && encoder_.holds() != holds_at_drop_;
 
         const bool held_back = !torn_down || binder_.bridge_windows_live() || tenancy_.drop_owed();
+
+        if (!held_back && board_link_)
+            board_link_->quiesce();
         park_.step(switch_park_, held_back);
     }
 
@@ -615,6 +619,20 @@ ILinkEncoder::Outcome LinkSession::on(const proto::LinkOp::OcramRun& a, const Li
     if (!ocram_run_)
         return ILinkEncoder::Outcome::Dropped;
     ocram_run_->ocram_run(a.edge);
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome LinkSession::on(
+    const proto::LinkOp::RearmLink& a,
+    const LinkOpCtx&
+) noexcept {
+    const bool at_boot = a.gen == proto::BindGeneration{kBootGen};
+    if (!at_boot && (!park_.parked() || !names_park_(a.gen))) {
+        ++tally_.stale_owner_steps;
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    if (!board_link_ || !board_link_->rearm(a.reach))
+        return ILinkEncoder::Outcome::Dropped;
     return ILinkEncoder::Outcome::Encoded;
 }
 

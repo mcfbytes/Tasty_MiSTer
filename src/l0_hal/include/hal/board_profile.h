@@ -28,6 +28,7 @@
 #include "hal/program_geometry.h"
 #include "hal/region_id.h"
 #include "hal/thread_map.h"
+#include "hal/types.h"
 #include "hal/video_out_decl.h"
 #include "hal/window_decl.h"
 #include "infra/prelude.h"
@@ -65,6 +66,8 @@ struct BoardProfile {
     std::optional<WindowId> gpo_gpi_window;
     Fact<std::uint32_t> gpo_offset;
     Fact<std::uint32_t> gpi_offset;
+
+    std::optional<LwOffset> pair_stat_offset;
 
     WindowId lw_window;
 

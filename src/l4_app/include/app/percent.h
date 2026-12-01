@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstdint>
 
+#include "infra/decimal_text.h"
 #include "infra/json_out.h"
 
 namespace mister::app {
@@ -28,6 +29,10 @@ struct Percent {
     template <std::integral T = std::uint8_t>
     [[nodiscard]] constexpr T count() const noexcept {
         return static_cast<T>(v);
+    }
+
+    [[nodiscard]] constexpr infra::DecimalText text() const noexcept {
+        return infra::DecimalText{v};
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

@@ -22,6 +22,7 @@
 #include "infra/xthread/wake_flag.h"
 #include "hal/doorbell_policy.h"
 #include "infra/prelude.h"
+#include "hal/board_link.h"
 #include "hal/fpga_aperture.h"
 #include "hal/ocram_run.h"
 #include "hal/pin_levels.h"
@@ -147,6 +148,8 @@ struct LinkSessionParts {
     hal::DoorbellPolicy doorbells{};
 
     infra::OptRef<hal::IOcramRun> ocram_run{};
+
+    infra::OptRef<hal::IBoardLink> board_link{};
     hal::FpgaAperture fpga_mem{};
     hal::PhysRegion lw_window{};
     std::span<std::uint32_t> lw_image{};

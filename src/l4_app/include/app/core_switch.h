@@ -61,6 +61,8 @@ public:
 
         virtual void pause_wedged() noexcept = 0;
 
+        virtual void admission_refused() noexcept {}
+
     protected:
         Host() = default;
         Host(const Host&) = default;
@@ -241,6 +243,8 @@ private:
     [[nodiscard]] bool seats_paused_(proto::BindGeneration gen) const noexcept;
     [[nodiscard]] bool mapping_owner_late_(proto::BindGeneration gen) const noexcept;
 
+    [[nodiscard]] Ex<hal::EntryVerdict> admit_(const UiRequest::LoadCore& req);
+
     Programmed program_(const ParkReceipt& receipt, AllLeasesHome home, Host& host);
     void publish_refusal_(UiRequest::Kind which, Errc code, CorrelationTag tag) noexcept;
     void advise_switch_failed_(Errc code) noexcept;
@@ -266,6 +270,7 @@ private:
     proto::BindGeneration gen_{};
     UiRequest::LoadCore pending_{};
     CorrelationTag pending_tag_{};
+    hal::EntryVerdict pending_verdict_{};
     bool switch_standing_ = false;
     bool switch_programmed_ = false;
     std::optional<HeldLoad> held_load_{};
@@ -312,6 +317,13 @@ inline CoreSwitch::Asked CoreSwitch::ask(
         return Asked::NoRoom;
     }
 
+    auto verdict = admit_(req);
+    if (!verdict) {
+        advise_switch_failed_(verdict.error().code);
+        host.admission_refused();
+        return Asked::Invalid;
+    }
+
     const proto::BindGeneration next = gen_.next();
     ++tally_.switches_asked;
     park_.ask(next.pause_gen());
@@ -332,6 +344,7 @@ inline CoreSwitch::Asked CoreSwitch::ask(
     host.drop_core_acts();
     pending_ = req;
     pending_tag_ = tag;
+    pending_verdict_ = *verdict;
 
     host.forget_core();
     order_teardown();

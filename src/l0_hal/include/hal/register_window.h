@@ -3,10 +3,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 
 #include "infra/error.h"
+#include "hal/lw_view_keep.h"
 #include "hal/axi.h"
 #include "hal/phys_region.h"
 #include "hal/reg_access.h"
@@ -40,11 +42,13 @@ public:
 
     RegisterWindow(RegisterWindow&& o) noexcept
         : pages_(std::move(o.pages_)),
+          kept_(std::move(o.kept_)),
           base_(std::exchange(o.base_, nullptr)) {}
 
     RegisterWindow& operator=(RegisterWindow&& o) noexcept {
         if (this != &o) {
             pages_ = std::move(o.pages_);
+            kept_ = std::move(o.kept_);
             base_ = std::exchange(o.base_, nullptr);
         }
         return *this;
@@ -89,6 +93,12 @@ private:
         return RegisterWindow(std::move(m->pages), m->lead);
     }
 
+    [[nodiscard]] static RegisterWindow kept(reg::Block lease, KeptView view) {
+        RegisterWindow w = borrow(std::move(lease));
+        w.kept_ = std::move(view);
+        return w;
+    }
+
     RegisterWindow() = default;
 
     RegisterWindow(os::MmioRegion pages, std::size_t lead)
@@ -124,6 +134,7 @@ public:
 
 private:
     std::optional<os::MmioRegion> pages_;
+    KeptView kept_{};
     volatile void* base_ = nullptr;
 };
 

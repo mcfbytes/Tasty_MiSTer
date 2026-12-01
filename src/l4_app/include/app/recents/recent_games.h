@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/recents/played_history.h"
+#include "app/xml_kind.h"
 #include "app/recents/recents_store.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -52,6 +53,8 @@ public:
         std::string title;
         proto::FileRowId row;
         bool session = false;
+
+        XmlKind load = XmlKind::Rbf;
     };
 
     static constexpr std::size_t kFiles = 32;
@@ -125,6 +128,8 @@ private:
     std::int64_t update_ns_max_ = 0;
     bool built_ = false;
 };
+
+inline constexpr std::string_view kManifestCore = "Arcade";
 
 [[nodiscard]] std::string recent_core_name(std::string_view path_or_name);
 

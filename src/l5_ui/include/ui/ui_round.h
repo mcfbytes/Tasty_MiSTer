@@ -35,6 +35,7 @@
 #include "ui/front_end_idle_clock.h"
 #include "ui/indicator_board.h"
 #include "ui/key_decoder.h"
+#include "ui/load_watch.h"
 #include "ui/menu_model.h"
 #include "ui/navigator.h"
 #include "ui/osd_renderer.h"
@@ -162,6 +163,8 @@ public:
 
     const MenuModel& model() const noexcept { return model_; }
 
+    const LoadWatch& loads() const noexcept { return loads_; }
+
     OsdRenderer& renderer() noexcept { return renderer_; }
 
     KeyDecoder& decoder() noexcept { return decoder_; }
@@ -209,6 +212,8 @@ public:
 
     static constexpr std::chrono::milliseconds kOsdClassicHold{1000};
     static constexpr std::chrono::milliseconds kUserLongPress{1500};
+
+    static constexpr std::chrono::milliseconds kCorePopLead{1000};
 
     std::uint32_t button_edges() const noexcept { return button_edges_; }
 
@@ -290,15 +295,35 @@ private:
 
         [[nodiscard]] bool consumed() const noexcept { return consumed_; }
 
+        void sit_out() noexcept {
+            last_ = true;
+            consumed_ = true;
+        }
+
+        void adopt_press(
+            os::RawMonotonicClock::time_point now,
+            std::chrono::milliseconds hold
+        ) noexcept {
+            last_ = true;
+            pressed_at_ = now;
+            long_at_ = now + hold;
+            adopted_ = true;
+        }
+
+        [[nodiscard]] bool adopted() const noexcept { return adopted_; }
+
         void end_sample(bool level) noexcept {
-            if (!level)
+            if (!level) {
                 consumed_ = false;
+                adopted_ = false;
+            }
             last_ = level;
         }
 
     private:
         bool last_ = false;
         bool consumed_ = false;
+        bool adopted_ = false;
         os::RawMonotonicClock::time_point long_at_{};
 
         os::RawMonotonicClock::time_point pressed_at_{};
@@ -341,6 +366,7 @@ private:
     std::uint32_t ui_tx_drops_ = 0;
     std::uint32_t link_event_misrouted_ = 0;
     bool osd_held_ = false;
+    os::RawMonotonicClock::time_point osd_rose_at_{};
     bool user_held_ = false;
 
     bool boot_core_seen_ = false;
@@ -374,6 +400,8 @@ private:
     FrontEndBackground front_end_;
 
     FrontEndIdleClock idle_clock_{};
+
+    LoadWatch loads_{};
 
     infra::OptRef<const app::AutosaveKnobsCell> autosave_{};
     infra::OptRef<const app::SaveDirectorCell> save_director_{};

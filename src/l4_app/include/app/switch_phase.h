@@ -209,18 +209,19 @@ enum class Stimulus : std::uint8_t {
     RebootQuiesced,
     PauseWedged,
     ProgramUnlinked,
+    AdmissionRefused,
     kCount
 };
 inline constexpr std::size_t kStimuli = static_cast<std::size_t>(Stimulus::kCount);
 
 inline constexpr auto kStimulusNames = std::to_array<std::string_view>(
-    {"LoadCore",        "FrontEnd",         "RecoveryAsk",    "ParkPushed",    "ParkComplete",
-     "PauseExpired",    "ProgramOk",        "ProgramFailed",  "BootLoad",      "BootApply",
-     "BootAdopt",       "IdentityMatched",  "IdentitySpent",  "AcceptRefused", "ConfStrRefused",
-     "ConfStrAccepted", "ConfStrUnawaited", "MakeRefused",    "CoreRefused",   "CoreMade",
-     "ManifestFailed",  "SessionUp",        "StartRefused",   "BoundExpired",  "BridgeEnded",
-     "ReadyLost",       "ProbeOk",          "ProbeExhausted", "Reboot",        "RebootQuiesced",
-     "PauseWedged",     "ProgramUnlinked"}
+    {"LoadCore",        "FrontEnd",         "RecoveryAsk",     "ParkPushed",    "ParkComplete",
+     "PauseExpired",    "ProgramOk",        "ProgramFailed",   "BootLoad",      "BootApply",
+     "BootAdopt",       "IdentityMatched",  "IdentitySpent",   "AcceptRefused", "ConfStrRefused",
+     "ConfStrAccepted", "ConfStrUnawaited", "MakeRefused",     "CoreRefused",   "CoreMade",
+     "ManifestFailed",  "SessionUp",        "StartRefused",    "BoundExpired",  "BridgeEnded",
+     "ReadyLost",       "ProbeOk",          "ProbeExhausted",  "Reboot",        "RebootQuiesced",
+     "PauseWedged",     "ProgramUnlinked",  "AdmissionRefused"}
 );
 static_assert(kStimulusNames.size() == kStimuli);
 
@@ -304,6 +305,16 @@ inline constexpr auto kTransitions = [] {
         {of({K::Programming}), S::ProgramUnlinked, K::Idle, O::Design},
         {rc, S::ProgramUnlinked, kHold, O::Tolerance},
         {all_but(of({K::Programming, K::Recovering})), S::ProgramUnlinked, kHold, O::Refusal},
+
+        {of({K::Idle, K::Up, K::AwaitConfStr, K::Building, K::Tail, K::Refused, K::Programming}),
+         S::AdmissionRefused,
+         kHold,
+         O::Design},
+        {rc, S::AdmissionRefused, kHold, O::Tolerance},
+        {of({K::Asked, K::Parking, K::AwaitIdentity, K::Rebooting}),
+         S::AdmissionRefused,
+         kHold,
+         O::Refusal},
 
         {of({K::Idle}), S::BootLoad, K::Programming, O::Design},
         {ov, S::BootLoad, kHold, O::Tolerance},

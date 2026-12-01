@@ -74,6 +74,8 @@ bool RecentLaunch::asks_first(const app::recents::RecentGames::Record& r) const 
     TASTY_SEAT_BODY(RecentLaunch);
     if (front_end_)
         return false;
+    if (r.load == app::XmlKind::Mra)
+        return true;
     return !(slot_for_(r) && picks_);
 }
 
@@ -87,6 +89,16 @@ infra::OptRef<const OptionItem> RecentLaunch::slot_for_(
 
 Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
     TASTY_SEAT_BODY(RecentLaunch);
+
+    if (r.load == app::XmlKind::Mra) {
+        if (!ctx_.route
+            || !ctx_.route->on(app::CmdVerb::LoadCore{r.core_image, app::CmdVerb::RbfOrMra::Mra})) {
+            refusals_.add();
+            return Transition{};
+        }
+        ++published_;
+        return Transition::close_all();
+    }
 
     if (const infra::OptRef<const OptionItem> slot = slot_for_(r); slot && picks_) {
         return picks_->pick(*slot, r.path);

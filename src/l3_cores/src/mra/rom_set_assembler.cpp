@@ -554,12 +554,8 @@ bool RomSetAssembler::stream_file(
 
 std::string RomSetAssembler::part_path(std::string_view zip, std::string_view member) const {
     std::string p(mame_root_);
-    if (!zip.empty() && zip.front() == '/') {
-        p.append(zip);
-    } else {
-        p.append("/mame/");
-        p.append(zip);
-    }
+    p.append(zip_prefix(zip));
+    p.append(zip);
     p.push_back('/');
     p.append(member);
     return p;

@@ -292,6 +292,16 @@ void RecentGames::assemble_(
             continue;
         }
         Record r{.core = {}, .core_image = {}, .rbf = {}, .path = {}, .title = {}, .row = h.row};
+        if (xml_kind_of(h.core_image) == XmlKind::Mra) {
+
+            r.load = XmlKind::Mra;
+            r.core.assign(kManifestCore);
+            r.core_image = h.core_image;
+            r.path = h.path;
+            r.title = h.title;
+            emit(std::move(r));
+            continue;
+        }
         r.core = recent_core_name(h.core_image);
         r.core_image = h.core_image;
         r.rbf = recent_rbf_prefix(h.core_image);

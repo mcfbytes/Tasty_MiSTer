@@ -18,9 +18,15 @@ FabricReach::FabricReach(
       clock_(clock),
       delay_(delay) {}
 
-Ex<hal::FabricReachable> FabricReach::attest() {
+Ex<hal::FabricReachable> FabricReach::attest(const MintReason& why) {
     TASTY_SEAT_BODY(FabricReach);
     const Programmer::LoadRecord record = programmer_.load_record();
+    if (const auto* inherited = std::get_if<Inherited>(&why)) {
+
+        if (record.emptied || !inherited->read.operating())
+            return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+        return mint_();
+    }
     if (!record.loaded)
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     if (!programmer_.programmed())
@@ -42,6 +48,9 @@ Ex<hal::FabricReachable> FabricReach::attest() {
     if (since < *settle) {
         delay_.sleep_for(std::chrono::duration_cast<std::chrono::microseconds>(*settle - since));
     }
+
+    if (!programmer_.programmed())
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     return mint_();
 }
 
