@@ -11,7 +11,7 @@ void CompanionHost::install(cores::ServantSet set) noexcept {
     servants_ = std::move(set);
 }
 
-void CompanionHost::serve() noexcept {
+void CompanionHost::apply_pending() noexcept {
     TASTY_SEAT_BODY(CompanionHost);
     while (const std::optional<CompanionBind> m = binds_.pop())
         infra::dispatch<infra::AllRouted>(*m, *this);
@@ -43,12 +43,10 @@ void CompanionHost::misrouted(const CompanionBind&) noexcept {
     TASTY_SEAT_BODY(CompanionHost);
 }
 
-infra::OptRef<cores::IMailboxServant> CompanionHost::servant_for(
+infra::OptRef<cores::IMailboxServant> CompanionHost::servant(
     proto::CompanionBindGen gen
-) noexcept {
+) const noexcept {
     TASTY_SEAT_BODY(CompanionHost);
-    if (gen != bound_gen_ || !held_)
-        serve();
     if (gen == bound_gen_ && !gen.is_none())
         return held_;
     return {};

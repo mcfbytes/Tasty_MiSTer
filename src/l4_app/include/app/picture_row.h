@@ -7,10 +7,10 @@
 #include <cstdint>
 #include <span>
 
-#include "hal/types.h"
 #include "infra/affine.h"
 #include "infra/decimal_text.h"
 #include "infra/endian.h"
+#include "os/screen_types.h"
 
 namespace mister::app {
 
@@ -58,8 +58,8 @@ private:
 public:
     [[nodiscard]] constexpr int last_index() const noexcept { return static_cast<int>(v) - 1; }
 
-    [[nodiscard]] constexpr hal::LinkWord wire_word() const noexcept {
-        return hal::LinkWord{count<std::uint16_t>()};
+    [[nodiscard]] constexpr os::ScreenLines screen_lines() const noexcept {
+        return os::ScreenLines{v};
     }
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }

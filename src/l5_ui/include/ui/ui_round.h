@@ -46,6 +46,7 @@
 #include "infra/tally.h"
 
 namespace mister::app {
+class IOutputGeometry;
 class VideoPump;
 class HpsFramebuffer;
 }
@@ -85,6 +86,8 @@ public:
         infra::OptRef<const app::VideoPump> video{};
         infra::OptRef<const app::HpsFramebuffer> fb{};
 
+        infra::OptRef<const app::IOutputGeometry> output{};
+
         infra::OptRef<const app::AutosaveKnobsCell> autosave{};
         infra::OptRef<const app::SaveDirectorCell> save_director{};
 
@@ -116,6 +119,7 @@ public:
           hd_(w.hd),
           video_(w.video),
           fb_(w.fb),
+          output_(w.output),
           ui_tx_(w.link_tx),
           clock_(clock),
           sampler_(w.sampler),
@@ -362,6 +366,7 @@ private:
 
     infra::OptRef<const app::VideoPump> video_{};
     infra::OptRef<const app::HpsFramebuffer> fb_{};
+    infra::OptRef<const app::IOutputGeometry> output_{};
     app::LinkTxChannel<SeatTag::Ui>& ui_tx_;
     std::uint32_t ui_tx_drops_ = 0;
     std::uint32_t link_event_misrouted_ = 0;

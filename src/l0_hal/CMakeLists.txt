@@ -61,6 +61,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/irq_pin.h
   hal/kernel_contract.h
   hal/board_link.h
+  hal/link_standing.h
   hal/link_timing.h
   hal/loader_decl.h
   hal/lw_presence.h
@@ -81,6 +82,15 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/reach_lend.h
   hal/link_lender.h
   hal/scanout_decl.h
+  hal/fb_layout.h
+  hal/fb_picture.h
+  hal/fb_scan_box.h
+  hal/fb_scanout.h
+  hal/fb_scanout_caps.h
+  hal/output_decl.h
+  hal/scanout_ask.h
+  hal/scanout_limits.h
+  hal/scanout_mode.h
   hal/transmitter_reach.h
   hal/ocram_control_page.h
   hal/ocram_hello_state.h

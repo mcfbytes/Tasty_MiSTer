@@ -275,18 +275,21 @@ bool LinkSession::core_supports_mgl() const noexcept {
 }
 
 void LinkSession::reset_video_geometry() {
+    TASTY_SEAT_BODY(LinkSession);
     video_.reset_geometry(core_edge_seq_);
 }
 
 void LinkSession::bind_video_prelude() {
+    TASTY_SEAT_BODY(LinkSession);
     video_.bind_core(core_edge_seq_, bindings_.generation(), clock().now());
 }
 
-bool LinkSession::prelude_settled() noexcept {
+bool LinkSession::prelude_settled() const noexcept {
     return video_.prelude_settled(clock().now());
 }
 
 void LinkSession::publish_core_identity() {
+    TASTY_SEAT_BODY(LinkSession);
     publish_identity();
 }
 
@@ -317,6 +320,7 @@ void LinkSession::publish_fabric_() {
 }
 
 LinkSession::RoundEntry LinkSession::poll(bool tick) {
+    TASTY_SEAT_BODY(LinkSession);
 
     const bool live_at_entry = session_live();
 
@@ -375,6 +379,7 @@ LinkSession::RoundEntry LinkSession::poll(bool tick) {
 }
 
 void LinkSession::tick(RoundEntry entry) {
+    TASTY_SEAT_BODY(LinkSession);
     if (held_.wire_held() || frames_.busy()) {
         publish_diag();
         return;
@@ -403,9 +408,7 @@ void LinkSession::tick(RoundEntry entry) {
                                                 : infra::OptRef<const cores::ICdDiagnostics>{};
     if (cd) {
         if (const std::optional<svc::disc::DiscCounters> dc = cd->disc_counters(); dc.has_value()) {
-            disc_sync_decompress_ = dc->sync_decompress;
-            disc_park_timeouts_ = dc->park_timeouts;
-            disc_prefetch_refusals_ = dc->prefetch_refusals;
+            disc_counters_ = *dc;
         }
 
         if (const auto f = cd->cd_flow(); f.has_value()) {
@@ -414,7 +417,7 @@ void LinkSession::tick(RoundEntry entry) {
     }
 
     if (park_.asked()) {
-        const bool torn_down = dropped_gen_ == park_.gen() && encoder_.holds() != holds_at_drop_;
+        const bool torn_down = witness_.drained_at(park_.gen(), encoder_);
 
         const bool held_back = !torn_down || binder_.bridge_windows_live() || tenancy_.drop_owed();
 
@@ -526,8 +529,8 @@ ILinkEncoder::Outcome LinkSession::on(
     switch (a.table) {
         case proto::LinkOp::DecoderTable::Census: {
 
-            const bool seen = a.gen == torn_done_ || names_park_(a.gen);
-            torn_gen_ = seen ? proto::BindGeneration{} : a.gen;
+            const bool reached = witness_.already_advised(a.gen) || names_park_(a.gen);
+            witness_.note_census(a.gen, reached);
             std::array<reactor::LinkDecoderDecl, kMaxServices> rows{};
 
             const bool dead = machine_.state() == SessionState::Failed;
@@ -555,8 +558,8 @@ ILinkEncoder::Outcome LinkSession::on(const proto::LinkOp::DropCore& a, const Li
 
     take_park_ask_();
     if (park_.asked()) {
-        dropped_gen_ = park_.gen();
-        holds_at_drop_ = encoder_.holds();
+
+        witness_.note_drop(park_.gen(), encoder_);
     }
     core_edge_seq_ = core_edge_seq_.next();
     mailbox_.forget();
@@ -689,6 +692,17 @@ bool LinkSession::drops_live_pad(const proto::LinkOp& op) noexcept {
     return true;
 }
 
+void LinkSession::count_off_link(OffLinkCount what) noexcept {
+    switch (what) {
+        case OffLinkCount::Refused:
+            tally_.off_link_op_refusals.add();
+            return;
+        case OffLinkCount::Overflowed:
+            tally_.off_link_op_overflows.add();
+            return;
+    }
+}
+
 void LinkSession::bind_routes_(
     infra::OptRef<const SessionRoutes> routes,
     proto::BuildGeneration gen,
@@ -799,16 +813,14 @@ ILinkEncoder::Outcome LinkSession::on(
 
     if (park_.engaged() && names_park_(a.gen)) {
         park_.withdraw();
-        torn_gen_ = {};
-        torn_done_ = a.gen;
+        witness_.advise(a.gen);
         push(Event::SessionAdvisory{.why = a.why});
         return ILinkEncoder::Outcome::Encoded;
     }
     if (!start_.on() || a.gen != start_.gen()) {
 
-        if (torn_gen_ != proto::BindGeneration{} && a.gen == torn_gen_ && !names_park_(a.gen)) {
-            torn_gen_ = {};
-            torn_done_ = a.gen;
+        if (witness_.owes(a.gen) && !names_park_(a.gen)) {
+            witness_.advise(a.gen);
             push(Event::SessionAdvisory{.why = a.why});
             return ILinkEncoder::Outcome::Encoded;
         }
@@ -819,7 +831,7 @@ ILinkEncoder::Outcome LinkSession::on(
 
     session_.refuse();
     if (machine_.state() == SessionState::Boot)
-        machine_.transition(SessionState::Running);
+        (void)machine_.transition(SessionState::Running);
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -901,7 +913,7 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
     adopt_programmed_core_();
 
     if (auto r = rows_.rebind_pre_session(proto::BindGeneration{kBootGen}, tenancy_.core()); !r) {
-        machine_.transition(SessionState::Running);
+        (void)machine_.transition(SessionState::Running);
         return std::unexpected(r.error());
     }
     start_.arm_at_boot();
@@ -919,7 +931,7 @@ bool LinkSession::names_park_(proto::BindGeneration g) const noexcept {
 
 void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
     const proto::BindGeneration gen = a.gen;
-    torn_gen_ = {};
+    witness_.complete();
 
     const bool at_boot = gen == proto::BindGeneration{kBootGen};
     if (!at_boot && (!park_.parked() || !names_park_(gen))) {
@@ -940,7 +952,7 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
 
     if (!a.loaded) {
         refuse_start_(Error{Errc::core_load, ERR_SITE(), 0});
-        machine_.transition(SessionState::Running);
+        (void)machine_.transition(SessionState::Running);
         return;
     }
 
@@ -987,7 +999,7 @@ Ex<void> LinkSession::perform_session_up_(const proto::LinkOp::SessionUp& op) {
     ever_running_ = true;
     start_.end(op);
     osd_.on_fabric_reprogrammed();
-    machine_.transition(SessionState::Running);
+    (void)machine_.transition(SessionState::Running);
     const bool front_end = bindings_.record().identity.policy().front_end;
     cores::CoreInitContext init_ctx{link_, session_, *this, tenancy_.core()};
     const infra::OptRef<cores::Core> current = tenancy_.core();
@@ -1152,6 +1164,7 @@ void LinkSession::settle_boot_slot_mount() noexcept {
 }
 
 void LinkSession::reap_storage() noexcept {
+    TASTY_SEAT_BODY(LinkSession);
 
     const infra::OptRef<cores::Core> live = tenancy_.core();
     if (live.has_value()) {
@@ -1194,9 +1207,9 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.osd_page_rows_link = osd_.page_rows_sent();
     out.osd_status_rows_link = osd_.status_rows_sent();
 
-    out.disc_sync_decompress = disc_sync_decompress_;
-    out.disc_park_timeouts = disc_park_timeouts_;
-    out.disc_prefetch_refusals = disc_prefetch_refusals_;
+    out.disc_sync_decompress = disc_counters_.sync_decompress;
+    out.disc_park_timeouts = disc_counters_.park_timeouts;
+    out.disc_prefetch_refusals = disc_counters_.prefetch_refusals;
     out.cd_flow_waits = cd_flow_.waits;
     out.cd_cdda_sectors = cd_flow_.cdda_sectors;
     out.cd_data_sectors = cd_flow_.data_sectors;
@@ -1221,6 +1234,10 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.file_tx_count = held_.tally().downloads_closed;
     out.open_saves_mounted = held_.tally().open_saves_mounted;
     out.open_save_refusals = held_.tally().open_save_refusals;
+    out.off_link_op_refusals = tally_.off_link_op_refusals;
+    out.off_link_op_overflows = tally_.off_link_op_overflows;
+    out.session_refused_edges = machine_.refused_edges();
+    out.core_refused_steps = infra::Tally{session_.refused_steps()};
     const proto::FioIndexByte download = held_.last_download().value_or(proto::FioIndexByte{});
     out.file_tx_bytes = held_.last_tx_bytes();
 
@@ -1269,6 +1286,7 @@ DiagCounters LinkSession::diag_counters() const noexcept {
 }
 
 void LinkSession::poll_osd_mask() {
+    TASTY_SEAT_BODY(LinkSession);
 
     if (reboot_.rebooting())
         return;
@@ -1399,8 +1417,9 @@ bool LinkSession::fio_free_() noexcept {
 }
 
 void LinkSession::fail_machine_() noexcept {
-    if (machine_.state() != SessionState::Failed)
-        machine_.transition(SessionState::Failed);
+    if (machine_.state() != SessionState::Failed) {
+        (void)machine_.transition(SessionState::Failed);
+    }
 }
 
 }

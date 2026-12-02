@@ -23,7 +23,7 @@ namespace {
     return os::since_boot(at).count();
 }
 
-enum class FdKind : std::uint32_t { Kick = 2, Borrowed = 3 };
+enum class FdKind : std::uint32_t { Kick = 2 };
 
 constexpr std::uint64_t ep_tag(FdKind k, std::uint32_t idx) noexcept {
     return (static_cast<std::uint64_t>(k) << std::numeric_limits<std::uint32_t>::digits) | idx;
@@ -38,16 +38,6 @@ constexpr std::uint64_t ep_tag(FdKind k, std::uint32_t idx) noexcept {
     }
     return {};
 }
-
-[[nodiscard]] Ex<void> ep_del(int epfd, int fd) noexcept {
-    epoll_event ev{};
-    if (::epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &ev) < 0) {
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
-    }
-    return {};
-}
-
-constexpr int kFreeSlot = -1;
 
 }
 
@@ -76,9 +66,7 @@ Executive::Executive(Executive&& o) noexcept
       latency_(o.latency_),
       epfd_(std::move(o.epfd_)),
       wake_(std::move(o.wake_)),
-      service_count_(o.service_count_),
       core_state_(o.core_state_),
-      borrowed_count_(o.borrowed_count_),
       tick_count_(o.tick_count_),
       tick_(o.tick_),
       tick_held_(o.tick_held_),
@@ -98,45 +86,21 @@ Executive::Executive(Executive&& o) noexcept
     claim_yields_ = o.claim_yields_;
     services_ = o.services_;
     rows_ = o.rows_;
-    for (std::size_t i = 0; i < borrowed_count_; ++i)
-        borrowed_[i] = o.borrowed_[i];
-    for (int i = 0; i < kMaxEvents; ++i)
-        evs_[i] = o.evs_[i];
 }
 
-Ex<void> Executive::bind(std::span<const LinkDecoderDecl> services, CoreState& state) {
+Ex<void> Executive::bind(const ServiceTable& services, CoreState& state) {
 
-    std::size_t n = 0;
-    for (std::size_t i = 0; i < services.size(); ++i) {
-        const bool pinned_every_round = services[i].round_claim == RoundClaim::Always
-            && services[i].period == kEveryRound;
-        const bool negative_period = services[i].period.count() < 0;
-        if (services[i].impl == nullptr || pinned_every_round || negative_period) {
-            return std::unexpected(
-                Error{Errc::core_load, ERR_SITE(), static_cast<std::uint32_t>(i)}
-            );
-        }
-        if (n >= kMaxServices) {
-            return std::unexpected(
-                Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(services.size())}
-            );
-        }
-        ++n;
-    }
-    const ServiceSlot previous = live_end();
+    const ServiceSlot previous = services_.live_end();
 
     rows_ = infra::IndexedArray<RowState, kMaxServices, ServiceSlot>{};
-    ServiceSlot row{};
-    for (const LinkDecoderDecl& s : services) {
-        services_[row] = s;
+    services_ = services;
+    for (ServiceSlot row{}; row < services_.live_end(); row = row.next()) {
         stats_.deadline_miss[row].set(0);
 
-        rows_[row].next_due = tick_count_.after(s.period);
-        row = row.next();
+        rows_[row].next_due = tick_count_.after(services_[row].period());
     }
-    service_count_ = n;
 
-    for (ServiceSlot gone = row; gone < previous; gone = gone.next()) {
+    for (ServiceSlot gone = services_.live_end(); gone < previous; gone = gone.next()) {
         stats_.deadline_miss[gone].set(0);
     }
     core_state_ = infra::OptRef<CoreState>{state};
@@ -145,58 +109,6 @@ Ex<void> Executive::bind(std::span<const LinkDecoderDecl> services, CoreState& s
     if (round_timer_)
         round_timer_->note_lifecycle(RoundLifecycle::Bind);
     return {};
-}
-
-Ex<void> Executive::add_fd(int fd) {
-    if (fd < 0)
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-
-    std::size_t slot = kMaxBorrowedFds;
-    for (std::size_t i = 0; i < borrowed_count_; ++i) {
-        if (borrowed_[i] == fd) {
-            slot = i;
-            break;
-        }
-        if (borrowed_[i] == kFreeSlot && slot == kMaxBorrowedFds)
-            slot = i;
-    }
-    if (slot == kMaxBorrowedFds) {
-        if (borrowed_count_ >= kMaxBorrowedFds) {
-            return std::unexpected(
-                Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(borrowed_count_)}
-            );
-        }
-        slot = borrowed_count_;
-    }
-    if (auto added = ep_add(
-            epfd_.get(),
-            fd,
-            ep_tag(FdKind::Borrowed, static_cast<std::uint32_t>(slot))
-        );
-        !added && added.error().detail != EEXIST) {
-        return std::unexpected(added.error());
-    }
-    borrowed_[slot] = fd;
-    if (slot == borrowed_count_)
-        ++borrowed_count_;
-    return {};
-}
-
-Ex<void> Executive::remove_fd(int fd) {
-    if (fd < 0)
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-    for (std::size_t i = 0; i < borrowed_count_; ++i) {
-        if (borrowed_[i] != fd)
-            continue;
-        borrowed_[i] = kFreeSlot;
-
-        if (auto removed = ep_del(epfd_.get(), fd);
-            !removed && removed.error().detail != ENOENT && removed.error().detail != EBADF) {
-            return std::unexpected(removed.error());
-        }
-        return {};
-    }
-    return std::unexpected(Error{Errc::not_found, ERR_SITE(), static_cast<std::uint32_t>(fd)});
 }
 
 void Executive::enter() noexcept {
@@ -254,19 +166,9 @@ bool Executive::dispatch_ready() noexcept {
         const auto kind = static_cast<FdKind>(
             evs_[i].data.u64 >> std::numeric_limits<std::uint32_t>::digits
         );
-        const auto idx = static_cast<std::uint32_t>(evs_[i].data.u64);
         switch (kind) {
             case FdKind::Kick:
                 wake_.drain();
-                break;
-            case FdKind::Borrowed:
-
-                if ((evs_[i].events & (EPOLLHUP | EPOLLERR)) != 0
-                    && idx < borrowed_count_
-                    && borrowed_[idx] != kFreeSlot) {
-                    [[maybe_unused]] Ex<void> r = ep_del(epfd_.get(), borrowed_[idx]);
-                    borrowed_[idx] = kFreeSlot;
-                }
                 break;
         }
     }
@@ -313,10 +215,10 @@ void Executive::service_on_caller() noexcept {
 
 void Executive::service_round(bool swept) {
 
-    for (ServiceSlot row{}; row < live_end(); row = row.next()) {
-        const LinkDecoderDecl& s = services_[row];
+    for (ServiceSlot row{}; row < services_.live_end(); row = row.next()) {
+        const BoundRow& s = services_[row];
         RowState& state = rows_[row];
-        if (s.period == kEveryRound) {
+        if (s.period() == kEveryRound) {
             run_service(row, RoundSegment::RowSwept);
         } else if (swept && tick_count_ >= state.next_due) {
             run_service(row, RoundSegment::RowSwept);
@@ -327,24 +229,24 @@ void Executive::service_round(bool swept) {
 void Executive::run_service(ServiceSlot row, RoundSegment seg) {
     if (!core_state_)
         return;
-    const LinkDecoderDecl& s = services_[row];
+    const BoundRow& s = services_[row];
     RowState& state = rows_[row];
-    if (!s.impl->active())
+    if (!s.impl()->active())
         return;
 
-    if (s.round_claim == RoundClaim::Always)
+    if (s.round_claim() == RoundClaim::Always)
         round_claimed_ = true;
-    const bool claims = s.round_claim == RoundClaim::OnWork;
+    const bool claims = s.round_claim() == RoundClaim::OnWork;
     if (claims && state.claim_streak >= kClaimStreakMax) {
 
         state.claim_streak = 0;
         ++claim_yields_;
         return;
     }
-    const std::uint32_t claimed = claims ? s.impl->claim_count() : 0u;
-    s.impl->service(*core_state_);
+    const std::uint32_t claimed = claims ? s.impl()->claim_count() : 0u;
+    s.impl()->service(*core_state_);
     if (claims) {
-        const bool claim = s.impl->claim_count() != claimed;
+        const bool claim = s.impl()->claim_count() != claimed;
         if (claim)
             round_claimed_ = true;
         state.claim_streak = claim ? static_cast<std::uint8_t>(state.claim_streak + 1u) : 0u;
@@ -358,8 +260,8 @@ void Executive::run_service(ServiceSlot row, RoundSegment seg) {
     );
     latency_.service_latency[row].record(d);
 
-    if (s.period != kEveryRound) {
-        const std::chrono::nanoseconds budget{s.period};
+    if (s.period() != kEveryRound) {
+        const std::chrono::nanoseconds budget{s.period()};
         if (d > budget) {
             if (stats_.deadline_miss[row].get() != std::numeric_limits<std::uint32_t>::max()) {
                 stats_.deadline_miss[row].add();
@@ -380,8 +282,8 @@ void Executive::run_service(ServiceSlot row, RoundSegment seg) {
         }
     }
 
-    if (s.period != kEveryRound)
-        state.next_due = tick_count_.after(s.period);
+    if (s.period() != kEveryRound)
+        state.next_due = tick_count_.after(s.period());
 }
 
 void Executive::stop() noexcept {

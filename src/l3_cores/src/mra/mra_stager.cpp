@@ -273,12 +273,6 @@ std::unique_ptr<svc::IFile> MraStager::take_image() {
     return std::make_unique<ImageFile>(RomStream(vfs_, std::move(plan)));
 }
 
-void MraStager::mark_staged() noexcept {
-    TASTY_SEAT_BODY(MraStager);
-    if (window_)
-        window_->staged = true;
-}
-
 void MraStager::mark_torn() noexcept {
     TASTY_SEAT_BODY(MraStager);
     if (window_)

@@ -204,7 +204,7 @@ TastySession::Stage TastySession::after_splash_() const noexcept {
 }
 
 app::OutputSize TastySession::splash_size_() const noexcept {
-    const app::OutputSize out = w_.video ? w_.video->output_size() : app::OutputSize{};
+    const app::OutputSize out = w_.output ? w_.output->output_size() : app::OutputSize{};
     return out.or_default(
         app::OutputSize{
             app::OutputPixels::of(TastySplash::kDefaultW),
@@ -544,7 +544,9 @@ void TastySession::serve() noexcept {
         case Stage::HideOsd:
             break;
         case Stage::SplashMap:
-            stage_ = w_.video_fb && static_cast<bool>(splash_.map(*w_.video_fb, w_.aperture))
+            stage_ = w_.video_fb
+                    && w_.scanout
+                    && static_cast<bool>(splash_.map(*w_.video_fb, w_.aperture_node, w_.fb_node))
                 ? Stage::SplashBlit
                 : after_splash_();
             break;
@@ -552,7 +554,7 @@ void TastySession::serve() noexcept {
             stage_ = splash_.blit(splash_size_()) ? Stage::SplashShow : after_splash_();
             break;
         case Stage::SplashShow:
-            if (!splash_.show(w_.video->mode_sink(), splash_size_())) {
+            if (!splash_.show(*w_.scanout, splash_size_())) {
                 stage_ = after_splash_();
                 break;
             }
@@ -564,7 +566,7 @@ void TastySession::serve() noexcept {
                 stage_ = Stage::SplashHide;
             break;
         case Stage::SplashHide:
-            (void)splash_.hide(w_.video->mode_sink());
+            (void)splash_.hide(*w_.scanout);
             stage_ = after_splash_();
             break;
         case Stage::LoadCore:

@@ -79,7 +79,7 @@ private:
     }
 
     [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
-    std::uint64_t on_last_tx_bytes() const noexcept override;
+    proto::FileSize on_last_tx_bytes() const noexcept override;
     svc::Crc32 on_last_tx_crc() const noexcept override;
 
     [[nodiscard]] infra::OptRef<IDipSwitches> on_dip_switches() noexcept override {

@@ -218,21 +218,28 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ModeInBlock& m) noexcept {
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
+void VideoWire::FrameArms::fbuf_probe_(hal::LinkWord word0) noexcept {
+    const auto fb = svc::video::emit_fbuf(link.frame(), word0);
+    proto::ReplyWord word{};
+    proto::WindowFails fails{};
+    if (fb) {
+        word = proto::ReplyWord::of(*fb);
+    } else {
+        fails = fails.with(FbufWindow::Fbuf);
+        self.partial_.add();
+    }
+    answer_(proto::LinkEvent::ReplyWindow::FbufAck, fails, word);
+}
+
+Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbe& f) noexcept {
+    fbuf_probe_(f.word);
+    return Delivered{ILinkEncoder::Outcome::Encoded, true};
+}
+
 Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbes& f) noexcept {
     svc::video::ProbeOps ops{link};
 
-    {
-        const auto fb = svc::video::emit_fbuf(link.frame(), hal::LinkWord{});
-        proto::ReplyWord word{};
-        proto::WindowFails fails{};
-        if (fb) {
-            word = proto::ReplyWord::of(*fb);
-        } else {
-            fails = fails.with(FbufWindow::Fbuf);
-            self.partial_.add();
-        }
-        answer_(proto::LinkEvent::ReplyWindow::FbufAck, fails, word);
-    }
+    fbuf_probe_(hal::LinkWord{});
 
     {
         const auto hi = ops.emit_hdmi_int_probe();
@@ -457,21 +464,24 @@ void VideoWire::on_rt_round(
         force = true;
     }
 
-    geo_gate_.policy = policy();
-    auto pass = ops.sample_video_geometry(force, geo_gate_, *this);
-    if (!pass) {
+    svc::video::GeometryGate gate = geo_gate_;
+    gate.policy = policy();
+    auto result = ops.sample_video_geometry(force, gate, *this);
+    if (!result) {
         geo_errors_.add();
         return;
     }
+    geo_gate_ = result->gate;
+    const svc::video::GeometryPass& pass = result->pass;
     geo_samples_.add();
-    if (pass->changed)
+    if (pass.changed)
         geo_changes_.add();
-    if (pass->resent)
+    if (pass.resent)
         geo_resends_.add();
 
     geo_cell_.publish(
         VideoGeoLatch{
-            .sample = pass->sample,
+            .sample = pass.sample,
             .core_seq = geo_core_seq_,
             .filter_seq = filter_seq_,
             .scaling_seq = scaling_seq_

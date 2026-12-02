@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "app/capture/encode_status.h"
+#include "app/output_geometry.h"
 #include "app/output_size.h"
 #include "app/path_text.h"
 #include "app/play_refusal.h"
@@ -20,7 +21,9 @@
 #include "cores/tas/movie_codec.h"
 #include "cores/tas/movie_system.h"
 #include "hal/aperture_region.h"
+#include "hal/fb_scanout.h"
 #include "hal/fpga_aperture.h"
+#include "hal/fpga_memory.h"
 #include "infra/xthread/coworker.h"
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
@@ -102,6 +105,7 @@ public:
 
     struct Wiring {
         infra::OptRef<app::VideoPump> video{};
+        infra::OptRef<const app::IOutputGeometry> output{};
         IReplayPort& replay;
         app::RecorderControl& rec;
         app::UiRequestRing& asks;
@@ -118,7 +122,9 @@ public:
 
         TastyStatusFile& status;
         std::optional<hal::ApertureRegion> video_fb{};
-        hal::FpgaAperture aperture{};
+        hal::ApertureNodeDecl aperture_node{};
+        const char* fb_node = nullptr;
+        infra::OptRef<hal::IFbScanout> scanout{};
 
         const xthread::Telemetry<std::uint8_t, SeatTag::Main>& direct_video_ini;
     };

@@ -36,17 +36,12 @@ constexpr bool is_space(char c) {
     return c == ' ' || c == '\t';
 }
 
-void record(
-    ConfigSnapshot& into,
-    ParseError::Kind kind,
-    std::string_view name,
-    std::string_view value
-) {
+void record(ParseLog& log, ParseError::Kind kind, std::string_view name, std::string_view value) {
 
-    if (into.parse_error_count >= kMaxParseErrors)
+    if (log.count >= kMaxParseErrors)
         return;
     const std::string_view words = wording_for(kind);
-    ParseError& slot = into.parse_errors[into.parse_error_count];
+    ParseError& slot = log.errors[log.count];
     slot.kind = kind;
     FixedStr<kParseErrorChars, StrFit::Clip> msg;
     (void)msg.append(name);
@@ -57,26 +52,26 @@ void record(
     }
     (void)msg.append(words);
     slot.text = msg;
-    ++into.parse_error_count;
+    ++log.count;
 }
 
-void record_unknown(ConfigSnapshot& into, std::string_view key) {
-    record(into, ParseError::Kind::UnknownOption, key, {});
+void record_unknown(ParseLog& log, std::string_view key) {
+    record(log, ParseError::Kind::UnknownOption, key, {});
 }
 
 void record_diag(
-    ConfigSnapshot& into,
+    ParseLog& log,
     const Option& o,
     const char* text,
     std::optional<ParseError::Kind> kind
 ) {
     if (kind)
-        record(into, *kind, o.name, text);
+        record(log, *kind, o.name, text);
 }
 
-void assign_number(const Option& o, const char* text, ConfigField out, ConfigSnapshot& into) {
+void assign_number(const Option& o, const char* text, ConfigField out, ParseLog& log) {
     const ParsedValue v = codec_for(o.type).parse(o, text);
-    record_diag(into, o, text, v.error);
+    record_diag(log, o, text, v.error);
     out.store(v.bits);
 }
 
@@ -197,7 +192,12 @@ char char_at(std::string_view s, std::size_t i) {
     return i < s.size() ? s[i] : '\0';
 }
 
-void parse_var(std::string_view line, ConfigSnapshot& into, detail::ArrayAppendSeen& array_append) {
+void parse_var(
+    std::string_view line,
+    ConfigValues& into,
+    ParseLog& log,
+    detail::ArrayAppendSeen& array_append
+) {
 
     std::size_t i = 0;
     for (;;) {
@@ -229,7 +229,7 @@ void parse_var(std::string_view line, ConfigSnapshot& into, detail::ArrayAppendS
         }
     }
     if (!found) {
-        record_unknown(into, key);
+        record_unknown(log, key);
         return;
     }
 
@@ -258,12 +258,12 @@ void parse_var(std::string_view line, ConfigSnapshot& into, detail::ArrayAppendS
                 field.clear_count();
             }
             if (std::optional<ConfigField> element = field.next_element())
-                assign_number(o, value, *element, into);
+                assign_number(o, value, *element, log);
             break;
         }
         case FieldShape::Scalar:
 
-            assign_number(o, value, field, into);
+            assign_number(o, value, field, log);
             break;
         case FieldShape::Inert:
             break;
@@ -313,8 +313,10 @@ SectionMatch config_parser::match_section(std::string_view header, const PassNam
 config_parser::PassOutcome config_parser::parse(
     std::string_view text,
     const PassNames& names,
-    ConfigSnapshot& into
+    ConfigBuilder& builder,
+    ParseLog& log
 ) {
+    ConfigValues& into = builder.values();
 
     PassOutcome outcome;
 
@@ -347,7 +349,7 @@ config_parser::PassOutcome config_parser::parse(
         } else if (first == kInclSection && !section) {
             enter_section(line);
         } else if (section) {
-            parse_var(line, into, array_append);
+            parse_var(line, into, log, array_append);
         }
 
         if (eof)
@@ -356,18 +358,19 @@ config_parser::PassOutcome config_parser::parse(
     return outcome;
 }
 
-ConfigSnapshot config_parser::parse_two_pass(std::string_view text, const PassNames& names) {
-    ConfigSnapshot cfg{};
+ParsedConfig config_parser::parse_two_pass(std::string_view text, const PassNames& names) {
+    ConfigBuilder builder;
+    ParseLog log;
 
-    const PassOutcome p1 = parse(text, names, cfg);
+    const PassOutcome p1 = parse(text, names, builder, log);
 
     if (p1.saw_video_section && !p1.used_video_section) {
         PassNames unqualified = names;
         unqualified.video_qualified = names.video_unqualified;
-        parse(text, unqualified, cfg);
-        cfg.second_pass_ran = true;
+        parse(text, unqualified, builder, log);
+        builder.values().second_pass_ran = true;
     }
-    return cfg;
+    return ParsedConfig{builder.finish(), log};
 }
 
 }

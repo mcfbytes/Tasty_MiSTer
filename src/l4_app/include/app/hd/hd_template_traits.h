@@ -158,7 +158,7 @@ static_assert(
     const HdTemplateTraits& traits,
     const PageDescription& page
 ) noexcept {
-    return traits.band_pct != 0 && page.hub.count != 0 && !hd_runs_full(page);
+    return traits.band_pct != 0 && !page.hub.count.empty() && !hd_runs_full(page);
 }
 
 [[nodiscard]] constexpr std::uint8_t hd_panel_pct(

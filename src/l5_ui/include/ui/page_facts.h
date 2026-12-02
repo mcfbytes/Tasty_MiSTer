@@ -30,6 +30,16 @@ struct PageFacts {
 
     bool repeat_all_keys = false;
 
+    bool takes_osd_button_backspace = false;
+
+    bool overlay_slot = false;
+
+    bool loading_bar = false;
+
+    bool front_page = false;
+
+    bool indicator_board = false;
+
     friend constexpr bool operator==(const PageFacts&, const PageFacts&) = default;
 };
 

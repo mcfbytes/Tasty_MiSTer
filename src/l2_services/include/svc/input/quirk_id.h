@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+
+#include "svc/types.h"
 
 namespace mister::svc::input {
 
@@ -18,18 +22,53 @@ enum class QuirkId : std::uint16_t {
     Ds3,
     Ds4,
     Ds4Touch,
+    Count,
 };
 
-constexpr bool is_dualshock_like(QuirkId q) {
-    return q == QuirkId::Ds3 || q == QuirkId::Ds4 || q == QuirkId::Ds4Touch;
+inline constexpr QuirkId kQuirkCount = QuirkId::Count;
+
+inline constexpr Deadzone kDeadzoneNone{0};
+inline constexpr Deadzone kDeadzoneDualShock{10};
+inline constexpr Deadzone kDeadzoneDefault{2};
+
+struct QuirkTraits {
+    QuirkId id = QuirkId::None;
+    Deadzone deadzone = kDeadzoneDefault;
+    bool dualshock_axes = false;
+    bool touchpad = false;
+    bool pdsp = false;
+    bool stick_arm = true;
+    bool menu_axis_keys = true;
+    bool wheel = false;
+};
+
+inline constexpr std::array<QuirkTraits, static_cast<std::size_t>(kQuirkCount)> kQuirkTraits{{
+
+    {QuirkId::None},
+    {QuirkId::Mssp, kDeadzoneDefault, false, false, true},
+    {QuirkId::AtariVcs},
+    {QuirkId::Paddle, kDeadzoneDefault, false, false, true},
+    {QuirkId::Spinner, kDeadzoneDefault, false, false, true},
+    {QuirkId::LightGun, kDeadzoneNone, false, false, false, false},
+    {QuirkId::OpenFire, kDeadzoneNone, false, false, false, false},
+    {QuirkId::Wheel, kDeadzoneNone, false, false, false, false, false, true},
+    {QuirkId::Ds3, kDeadzoneDualShock, true},
+    {QuirkId::Ds4, kDeadzoneDualShock, true},
+    {QuirkId::Ds4Touch, kDeadzoneDefault, true, true},
+
+}};
+
+constexpr bool quirk_rows_are_indexed() noexcept {
+    for (std::size_t i = 0; i < static_cast<std::size_t>(kQuirkCount); ++i)
+        if (kQuirkTraits[i].id != static_cast<QuirkId>(i))
+            return false;
+    return true;
 }
 
-constexpr bool is_pdsp_like(QuirkId q) {
-    return q == QuirkId::Mssp || q == QuirkId::Paddle || q == QuirkId::Spinner;
-}
+static_assert(quirk_rows_are_indexed(), "every QuirkId needs its row in kQuirkTraits");
 
-constexpr bool takes_stick_arm(QuirkId q) {
-    return q != QuirkId::Wheel && q != QuirkId::LightGun && q != QuirkId::OpenFire;
+[[nodiscard]] constexpr const QuirkTraits& quirk_traits(QuirkId q) noexcept {
+    return kQuirkTraits[static_cast<std::size_t>(q)];
 }
 
 }

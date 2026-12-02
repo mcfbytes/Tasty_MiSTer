@@ -46,7 +46,6 @@ public:
 
     [[nodiscard]] std::optional<ManifestAct> next() override;
     [[nodiscard]] std::unique_ptr<svc::IFile> take_image() override;
-    void mark_staged() noexcept override;
     void mark_torn() noexcept override;
 
     [[nodiscard]] std::string_view error() const noexcept override {
@@ -70,7 +69,6 @@ private:
     struct Window {
         proto::WideIoIndex index{};
         std::uint32_t bytes = 0;
-        bool staged = false;
         bool torn = false;
     };
 

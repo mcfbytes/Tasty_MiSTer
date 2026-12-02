@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "cores/staging_core.h"
-#include "cores/cd/cd_core.h"
+#include "cores/cd_flow.h"
 #include "cores/core.h"
 #include "cores/psx/psx_sector_map.h"
 #include "cores/sector_kick.h"

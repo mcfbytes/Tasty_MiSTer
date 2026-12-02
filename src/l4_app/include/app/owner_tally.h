@@ -3,7 +3,10 @@
 
 #include <cstdint>
 
+#include "app/doorbell_cell.h"
+#include "app/fallback_counts.h"
 #include "infra/xthread/counter.h"
+#include "infra/xthread/telemetry.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -13,6 +16,10 @@ namespace mister::app {
 
 struct OwnerTally {
     TASTY_SEAT_RESIDENT(Main);
+
+    FallbackCounts fallbacks{};
+    xthread::Telemetry<FallbackCounts, SeatTag::Main> fallback_cell{};
+    DoorbellStatsCell doorbell{};
 
     std::uint32_t reboot_refusals = 0;
     std::uint32_t companion_walks = 0;

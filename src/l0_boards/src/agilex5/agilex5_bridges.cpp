@@ -26,9 +26,10 @@ namespace {
 
 Bridges::Bridges(
     const hal::BoardProfile& row,
-    const Programmer& programmer,
+    Programmer& programmer,
     FabricReach& reach,
     infra::OptRef<FbScanout> scanout,
+    infra::OptRef<const hal::ScanoutAskCell> asks,
     const os::IFbdevProbe& probe,
     const os::IClock& clock,
     os::IDelay& delay,
@@ -38,6 +39,7 @@ Bridges::Bridges(
       programmer_(programmer),
       reach_(reach),
       scanout_(scanout),
+      asks_(asks),
       probe_(probe),
       clock_(clock),
       delay_(delay),
@@ -49,7 +51,7 @@ Bridges::~Bridges() {
         fatal(Error{Errc::bridge_state, ERR_SITE(), 0}, "agilex5::Bridges: a tier view is out");
     }
     if (custody_ == Custody::Entered && !still_ours_())
-        drop_untouched_();
+        end_on_foreign_fabric_();
     if (custody_ == Custody::Entered)
         (void)leave_("exiting", OnStuck::Proceed, AfterLeave::Unmap);
     unmap_all_();
@@ -73,7 +75,7 @@ Ex<void> Bridges::pre_program() {
     }
 
     if (custody_ == Custody::Entered && !still_ours_())
-        drop_untouched_();
+        end_on_foreign_fabric_();
     if (custody_ == Custody::Entered) {
 
         const hal::RegWord stat = shell_->pair_stat();
@@ -91,7 +93,7 @@ Ex<void> Bridges::pre_program() {
     }
 
     const bool unknown = custody() == Custody::Unknown
-        && (marked_ || !programmer_.load_record().loaded);
+        && (marked_ || adopted_ || !programmer_.load_record().loaded);
 
     unmap_all_();
     custody_ = Custody::Unknown;
@@ -100,8 +102,32 @@ Ex<void> Bridges::pre_program() {
     return stop_inherited_();
 }
 
+bool Bridges::adopt_boot_core() {
+    TASTY_SEAT_BODY(Bridges);
+    if (custody_ != Custody::Unknown || !views_.none() || marked_)
+        return false;
+    const MarkerScan scan = scan_markers(programmer_.loader());
+    if (!scan.scanned || !scan.markers().empty())
+        return false;
+    if (auto took = programmer_.adopt_boot_load(); !took) {
+        std::fprintf(
+            stderr,
+            "agilex5: no boot loader's core to enter (code %s); it is loaded\n",
+            code_of(took.error()).c_str()
+        );
+        return false;
+    }
+    adopted_ = true;
+    adopt_pending_ = true;
+    std::fprintf(stderr, "agilex5: entering the boot loader's core with no load\n");
+    return true;
+}
+
 Ex<void> Bridges::post_program(const hal::EntryVerdict& verdict) {
     TASTY_SEAT_BODY(Bridges);
+
+    if (!std::exchange(adopt_pending_, false))
+        adopted_ = false;
 
     if (!programmer_.load_record().loaded)
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
@@ -119,8 +145,13 @@ Ex<void> Bridges::post_program(const hal::EntryVerdict& verdict) {
     deferred_count_ = 0;
     if (const auto e = verdict.as_enter()) {
         enter_(*e);
+
+        if (adopted_ && custody_ != Custody::Entered)
+            custody_ = Custody::Unknown;
         return {};
     }
+    if (adopted_)
+        custody_ = Custody::Unknown;
     const auto dark = verdict.as_dark();
     const std::string_view why = dark ? hal::name(dark->why) : std::string_view("no entry verdict");
     std::fprintf(
@@ -163,19 +194,76 @@ void Bridges::enter_(const hal::EntryVerdict::Enter& e) {
 void Bridges::enter_scanout_() noexcept {
     if (!scanout_)
         return;
-    const auto facts = probe_.read(row_.video.fb_device);
-    if (!facts)
-        return refuse_scanout_("fbdev probe", facts.error());
-    if (!FbScanout::Settings::of({.base = facts->window.start, .mode = facts->mode}))
-        return refuse_scanout_("settings", Error{Errc::bad_format, ERR_SITE(), 0});
+    std::optional<hal::ScanoutMode> bootstrap;
+    if (!wanted_) {
+        const auto facts = probe_.read(row_.video.fb_device);
+        if (!facts)
+            return refuse_scanout_("fbdev probe", facts.error());
+        bootstrap = hal::ScanoutMode{.base = facts->window.start, .mode = facts->mode};
+        if (!FbScanout::Settings::of(*bootstrap))
+            return refuse_scanout_("settings", Error{Errc::bad_format, ERR_SITE(), 0});
+    }
     if (auto en = scanout_->enter(row_, *proof_); !en)
         return refuse_scanout_("enter", en.error());
+    if (!bootstrap)
+        return apply_scanout_();
+    if (auto shown = scanout_->show(*bootstrap); !shown)
+        refuse_scanout_("show", shown.error());
+}
+
+void Bridges::apply_scanout_() noexcept {
+    const hal::ScanoutAsk& ask = *wanted_;
+    if (!ask) {
+        if (auto off = scanout_->idle(); !off)
+            refuse_scanout_("off", off.error());
+        return;
+    }
+    if (scanout_->flips_to(*ask)) {
+        if (auto flipped = scanout_->flip(ask->base); !flipped)
+            refuse_scanout_("flip", flipped.error());
+        return;
+    }
+    if (auto shown = scanout_->show(*ask); !shown)
+        refuse_scanout_("show", shown.error());
+}
+
+void Bridges::serve_scanout() noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    if (!asks_)
+        return;
+    hal::ScanoutAsk ask{};
+    if (!ask_reader_.take_if_changed(*asks_, ask))
+        return;
+    wanted_ = ask;
+
+    if (custody_ == Custody::Entered
+        && shell_
+        && !shell_->caps().intersects(ShellWords::kCapHdmi)
+        && !told_no_block_) {
+        told_no_block_ = true;
+        std::fprintf(
+            stderr,
+            "agilex5: a scan-out ask is kept: the entered shell has no scan-out "
+            "block (SHELL_CAPS has no HDMI bit)\n"
+        );
+    }
+
+    if (custody_ != Custody::Entered || !scanout_ || !scanout_->entered())
+        return;
+    if (!still_ours_())
+        end_on_foreign_fabric_();
+    apply_scanout_();
+}
+
+bool Bridges::scanout_unread() const noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    return asks_ && ask_reader_.unread(*asks_);
 }
 
 Ex<void> Bridges::request_board_reset() {
     TASTY_SEAT_BODY(Bridges);
     if (custody_ == Custody::Entered && !still_ours_())
-        drop_untouched_();
+        end_on_foreign_fabric_();
     if (custody_ == Custody::Entered)
         (void)leave_("rebooting", OnStuck::Proceed, AfterLeave::KeepLend);
     return reset_.restart();
@@ -184,7 +272,7 @@ Ex<void> Bridges::request_board_reset() {
 void Bridges::leave_for_handoff() noexcept {
     TASTY_SEAT_BODY(Bridges);
     if (custody_ == Custody::Entered && !still_ours_())
-        drop_untouched_();
+        end_on_foreign_fabric_();
     if (custody_ == Custody::Entered) {
         (void)leave_("handing off", OnStuck::Proceed, AfterLeave::KeepLend);
     }
@@ -277,13 +365,16 @@ bool Bridges::still_ours_() const noexcept {
     return compare(record.token, read_token(programmer_.loader())) != Since::LoadedSince;
 }
 
-void Bridges::drop_untouched_() noexcept {
+void Bridges::end_on_foreign_fabric_() const noexcept {
     std::fprintf(
         stderr,
         "agilex5: the fabric changed under this process (token or state); it is not "
         "touched again\n"
     );
-    forget_entry_();
+    fatal(
+        Error{Errc::bridge_state, ERR_SITE(), 0},
+        "agilex5::Bridges: a foreign load replaced the fabric"
+    );
 }
 
 Ex<hal::LwViewHold> Bridges::hold() {
@@ -296,10 +387,8 @@ Ex<hal::LwViewHold> Bridges::hold() {
         return refuse("the core is not entered");
     if (!lending_)
         return refuse("a leave began; lending reopens at the next entry");
-    if (!still_ours_()) {
-        drop_untouched_();
-        return refuse("the fabric changed");
-    }
+    if (!still_ours_())
+        end_on_foreign_fabric_();
     return mint(*shell_lw_, views_);
 }
 
@@ -308,10 +397,8 @@ Ex<hal::ReachLend> Bridges::lend() {
     const auto pair = hal::posted_pair(row_);
     if (custody_ != Custody::Entered || !shell_ || !proof_ || !pair)
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
-    if (!still_ours_()) {
-        drop_untouched_();
-        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
-    }
+    if (!still_ours_())
+        end_on_foreign_fabric_();
     if (run_ == Run::Stuck) {
         std::fprintf(
             stderr,
@@ -355,6 +442,8 @@ void Bridges::withdraw() noexcept {
     lending_ = false;
     if (run_ != Run::Raised || !shell_)
         return;
+    if (custody_ == Custody::Entered && !still_ours_())
+        end_on_foreign_fabric_();
     if (auto idle = shell_->stop_ddr(delay_); !idle) {
         run_ = Run::Stuck;
         std::fprintf(
@@ -401,6 +490,8 @@ Ex<void> Bridges::stop_inherited_() noexcept {
     }
     if (scan.markers().empty()) {
         marked_ = false;
+        if (boot_core_loaded(programmer_.loader()))
+            return run_stop_(scan.markers(), "the boot loader's core");
         if (!told_unknown_) {
             told_unknown_ = true;
             std::fprintf(stderr, "agilex5: loading over a fabric this process never entered\n");
@@ -514,6 +605,9 @@ Ex<void> Bridges::run_stop_(
         }
     }
     const ShellPort port{*page, *map};
+
+    if (port.caps().intersects(ShellWords::kCapHdmi) && !idle_inherited_block_(*proof))
+        return refuse("the scan-out block's idle");
     if (auto idle = port.stop_ddr(delay_); !idle) {
         std::fprintf(
             stderr,
@@ -530,6 +624,28 @@ Ex<void> Bridges::run_stop_(
         "agilex5: the inherited stop (%s): RUN 0, the master idle, the markers removed\n",
         why
     );
+    return {};
+}
+
+Ex<void> Bridges::idle_inherited_block_(const hal::FabricReachable& proof) noexcept {
+    if (!scanout_)
+        return {};
+    if (auto en = scanout_->enter(row_, proof); !en) {
+        std::fprintf(
+            stderr,
+            "agilex5: the inherited stop: no scan-out block of ours answers (code %s); "
+            "it is not idled\n",
+            code_of(en.error()).c_str()
+        );
+        return {};
+    }
+    const Ex<void> idle = scanout_->idle();
+    scanout_->leave();
+    if (!idle) {
+        std::fprintf(stderr, "agilex5: the inherited stop: the scan-out block did not idle\n");
+        return idle;
+    }
+    std::fprintf(stderr, "agilex5: the inherited stop: the scan-out block idled\n");
     return {};
 }
 
@@ -552,7 +668,7 @@ void Bridges::refuse_enter_(const char* step, const Error& e) noexcept {
 void Bridges::refuse_scanout_(const char* step, const Error& e) noexcept {
     std::fprintf(
         stderr,
-        "agilex5: the shell is entered; the scan-out block is not (%s: code %s detail %s)\n",
+        "agilex5: the shell is entered; the scan-out block does not show (%s: code %s detail %s)\n",
         step,
         code_of(e).c_str(),
         infra::DecimalText{e.detail}.c_str()

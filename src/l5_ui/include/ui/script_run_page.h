@@ -41,9 +41,11 @@ public:
         return !runner_.finished();
     }
 
-    bool takes_osd_button_backspace() const override {
+    PageFacts facts() const override {
         TASTY_SEAT_BODY(ScriptRunPage);
-        return true;
+        PageFacts facts{};
+        facts.takes_osd_button_backspace = true;
+        return facts;
     }
 
     bool runs_a_process() const override {

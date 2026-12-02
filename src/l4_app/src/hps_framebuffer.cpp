@@ -5,24 +5,18 @@
 #include <unistd.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string>
 
-#include "hal/link_halves.h"
+#include "hal/fb_layout.h"
 #include "infra/prelude.h"
+#include "os/screen_types.h"
 #include "os/types.h"
-#include "svc/video/video_service.h"
 
 namespace mister::app {
 namespace {
-
-constexpr std::uint16_t kFmt565 = 0b00100;
-constexpr std::uint16_t kFmt1555 = 0b01100;
-constexpr std::uint16_t kFmt8888 = 0b00110;
-constexpr std::uint16_t kFmtPal8 = 0b00011;
-constexpr std::uint16_t kFmtRxB = 0b10000;
-constexpr std::uint16_t kFbEn = 0x8000;
 
 constexpr PictureSize kFbFrame{PicturePixels::of(1920), PictureRows::of(1080)};
 
@@ -32,43 +26,21 @@ FbScanWindow FbScanWindow::centred(const FbView& picture, PictureSize out) noexc
     return FbScanWindow{picture.size.centre_in(out)};
 }
 
+hal::FbScanBox FbScanWindow::scan_box() const noexcept {
+    return hal::FbScanBox::at(box.left(), box.top(), box.columns(), box.lines());
+}
+
 Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) noexcept {
-    const os::PhysAddr at = fb_.phys.advanced(picture.offset);
-    const std::optional<hal::FabricAddr> core_at = aperture_.fabric_of(at);
-    if (!core_at)
-        return std::unexpected(at.refusal(Errc::aperture_range, ERR_SITE()));
-    const hal::LinkHalves addr = core_at->halves();
-    std::uint16_t sc = 0;
-    switch (picture.format) {
-        case FbView::FbFormat::Argb8888:
-            sc = kFmt8888;
-            break;
-        case FbView::FbFormat::Argb1555:
-            sc = kFmt1555;
-            break;
-        case FbView::FbFormat::Rgb565:
-            sc = kFmt565;
-            break;
-        case FbView::FbFormat::Pal8:
-            sc = kFmtPal8;
-            break;
-    }
-    if (picture.red_blue_swap)
-        sc |= kFmtRxB;
-    const auto [hmin, hmax, vmin, vmax] = fb_scan_words(window);
-    const std::array<hal::LinkWord, 10> words{
-        hal::LinkWord{static_cast<std::uint16_t>(kFbEn | sc)},
-        addr.low,
-        addr.high,
-        picture.size.pixels().wire_word(),
-        picture.size.lines().wire_word(),
-        hmin,
-        hmax,
-        vmin,
-        vmax,
-        picture.stride.wire_word(),
-    };
-    return wire_.publish(proto::UioOp::SetFbuf, words);
+    return scanout_.show(
+        hal::FbPicture{
+            .first_pixel = fb_.phys.advanced(picture.offset),
+            .width = picture.size.pixels().screen_columns(),
+            .height = picture.size.lines().screen_lines(),
+            .stride = picture.stride.line_bytes(),
+            .layout = picture.layout,
+            .window = window.scan_box()
+        }
+    );
 }
 
 void HpsFramebuffer::write_mode_param_(const FbView& picture) noexcept {
@@ -88,11 +60,14 @@ Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {
     if (fb_.len == 0 || out.width.empty() || out.rows.empty())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     const PictureSize picture_size = out.halved_if(!out.fits_scaler_frame(kFbFrame));
+
+    const std::optional<os::LineBytes> grid = scanout_.caps().stride_grid;
+    const RowBytes packed = picture_size.stride_bytes(PixelBytes::of(kBytes8888));
+    const RowBytes stride = grid ? packed.on_grid(*grid) : packed;
     const FbView picture = FbView::of(
         picture_size,
-        picture_size.stride_bytes(PixelBytes::of(kBytes8888)),
-        FbView::FbFormat::Argb8888,
-        true
+        stride,
+        hal::FbLayout::of(hal::FbFormat::Argb8888, hal::ChannelOrder::Bgr)
     );
     const FbTenancy before = tenancy_;
     const auto lease = tenancy_.claim(who);
@@ -120,8 +95,8 @@ Ex<FbLease> HpsFramebuffer::raise_view(FbTenant who, const FbView& view) noexcep
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), view.offset});
     FbView picture = view;
 
-    if (picture.format != FbView::FbFormat::Rgb565)
-        picture.red_blue_swap = true;
+    if (picture.layout.format != hal::FbFormat::Rgb565)
+        picture.layout = hal::FbLayout{picture.layout.format, hal::ChannelOrder::Bgr};
     const FbTenancy before = tenancy_;
     const auto lease = tenancy_.claim(who, FbShow::View);
     if (!lease)
@@ -145,8 +120,7 @@ Ex<void> HpsFramebuffer::drop(const FbLease& lease) noexcept {
         tenancy_.release(lease);
         return {};
     }
-    const std::array<hal::LinkWord, 1> off{hal::LinkWord{}};
-    const auto published = wire_.publish(proto::UioOp::SetFbuf, off);
+    const auto published = scanout_.show_core();
     if (published)
         tenancy_.release(lease);
     return published;
@@ -197,19 +171,19 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
         accept = true;
         centred = true;
     }
-    std::optional<FbView::FbFormat> format;
+    std::optional<hal::FbFormat> format;
     switch (fmt) {
         case kName8888:
-            format = FbView::FbFormat::Argb8888;
+            format = hal::FbFormat::Argb8888;
             break;
         case kName1555:
-            format = FbView::FbFormat::Argb1555;
+            format = hal::FbFormat::Argb1555;
             break;
         case kName565:
-            format = FbView::FbFormat::Rgb565;
+            format = hal::FbFormat::Rgb565;
             break;
         case kNamePal8:
-            format = FbView::FbFormat::Pal8;
+            format = hal::FbFormat::Pal8;
             break;
         default:
             break;
@@ -220,22 +194,25 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     }
     std::size_t bpp = 0;
     switch (*format) {
-        case FbView::FbFormat::Argb8888:
+        case hal::FbFormat::Argb8888:
             bpp = kBytes8888;
             break;
-        case FbView::FbFormat::Argb1555:
+        case hal::FbFormat::Argb1555:
             bpp = kBytes16;
             break;
-        case FbView::FbFormat::Rgb565:
+        case hal::FbFormat::Rgb565:
             bpp = kBytes16;
             break;
-        case FbView::FbFormat::Pal8:
+        case hal::FbFormat::Pal8:
             bpp = kBytes8;
             break;
     }
     const RowBytes stride = size.stride_bytes(PixelBytes::of(bpp), RowAlign::of(kStrideAlign));
-    const FbView
-        picture = FbView::of(size, stride, *format, *format != FbView::FbFormat::Pal8 && rb != 0);
+    const FbView picture = FbView::of(
+        size,
+        stride,
+        hal::FbLayout::of(*format, rb != 0 ? hal::ChannelOrder::Bgr : hal::ChannelOrder::Rgb)
+    );
     picture_ = picture;
     const FbScanWindow window = centred ? FbScanWindow::centred(picture, out)
                                         : FbScanWindow::whole(out);

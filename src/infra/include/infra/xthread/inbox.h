@@ -13,9 +13,20 @@
 
 namespace mister::infra::xthread {
 
-template <class T, std::size_t N, KickPolicy Kick = EventFdKick>
+template <
+    class T,
+    std::size_t N,
+    KickPolicy Kick = EventFdKick,
+    SeatTag ProducerSeat = SeatTag::Unbound,
+    SeatTag ConsumerSeat = SeatTag::Unbound>
 class Inbox {
     TASTY_SEAT_MEDIATOR(Any, Any);
+    static_assert(
+        ProducerSeat == SeatTag::Unbound
+            || ConsumerSeat == SeatTag::Unbound
+            || ProducerSeat != ConsumerSeat,
+        "an Inbox carries work between two seats"
+    );
 
 public:
     explicit Inbox(BasicWakeFlag<Kick>& wake) noexcept : wake_(wake) {}
@@ -28,6 +39,7 @@ public:
     Inbox& operator=(Inbox&&) = delete;
 
     [[nodiscard]] bool push(const T& v) noexcept {
+        seat_assert<ProducerSeat>(ERR_SITE(), "Inbox::push off its producer seat");
         if (!ring_.push(v))
             return false;
         if (wake_)
@@ -36,16 +48,21 @@ public:
     }
 
     void kick_if_armed() noexcept {
+        seat_assert<ProducerSeat>(ERR_SITE(), "Inbox::kick_if_armed off its producer seat");
         if (wake_)
             wake_->kick_if_armed();
     }
 
     void kick() noexcept {
+        seat_assert<ProducerSeat>(ERR_SITE(), "Inbox::kick off its producer seat");
         if (wake_)
             wake_->kick();
     }
 
-    [[nodiscard]] std::optional<T> pop() noexcept { return ring_.pop(); }
+    [[nodiscard]] std::optional<T> pop() noexcept {
+        seat_assert<ConsumerSeat>(ERR_SITE(), "Inbox::pop off its consumer seat");
+        return ring_.pop();
+    }
 
     [[nodiscard]] bool empty() const noexcept { return ring_.size() == 0; }
 

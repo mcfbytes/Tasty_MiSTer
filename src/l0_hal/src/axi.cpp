@@ -238,10 +238,9 @@ static_assert(os::MapLength{regions::kVideoFb.len}.less(kFramebufferHeader).has_
 
 std::optional<FbdevPlacement> place_on_fbdev(
     const FbdevProbe& probe,
-    WriteCombine wc,
     const PhysRegion& r
 ) noexcept {
-    if (wc != WriteCombine::Allowed || !probe.drains || !probe.window)
+    if (!probe.drains || !probe.window)
         return std::nullopt;
     return FbdevPlacement::of(r, *probe.window);
 }
@@ -264,21 +263,26 @@ Ex<FpgaMemory> FpgaMemory::map_fbdev(os::Framebuffer fb, const FbdevPlacement& a
 Ex<FpgaMemory> FpgaMemory::map_scanout(
     const ApertureNodeDecl& node,
     const ApertureRegion& r,
-    WriteCombine wc,
     const char* fb_node
 ) {
-    if (wc == WriteCombine::Allowed && fb_node != nullptr) {
+    std::optional<os::Framebuffer> drain;
+    if (fb_node != nullptr) {
         os::Framebuffer fb = os::Framebuffer::adopt(UniqueFd{::open(fb_node, O_RDWR | O_CLOEXEC)});
         if (fb.valid()) {
             const FbdevProbe probe{.window = fb.window(), .drains = fb.flush()};
-            if (const auto at = place_on_fbdev(probe, wc, r.region())) {
+            if (const auto at = place_on_fbdev(probe, r.region())) {
                 if (auto mem = map_fbdev(std::move(fb), *at))
                     return mem;
+            } else if (probe.drains) {
+                drain.emplace(std::move(fb));
             }
         }
     }
 
-    return map_aperture(node, r, os::MmioRegion::Access::ReadWrite);
+    auto mem = map_aperture(node, r, os::MmioRegion::Access::ReadWrite);
+    if (mem && drain)
+        mem->fb_.emplace(std::move(*drain));
+    return mem;
 }
 
 namespace {

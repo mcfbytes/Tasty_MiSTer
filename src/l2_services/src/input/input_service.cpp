@@ -136,8 +136,6 @@ void InputService::note_report(InputDevice& dev) {
 
     if (r.buttons_changed)
         recompute_joy_masks();
-    if (!r.dials.empty())
-        fold_dials(dev);
     if (r.stick_changed[kLeftStick] || r.stick_changed[kRightStick])
         fold_sticks(dev);
 }
@@ -161,26 +159,6 @@ AnalogXy InputService::stick(PlayerIndex player, StickIndex which) const noexcep
         return AnalogXy{};
     const auto level = sticks->level.find(which);
     return level ? *level : AnalogXy{};
-}
-
-void InputService::fold_dials(const InputDevice& dev) {
-
-    if (dev.is_mouse())
-        return;
-    const auto slot = players_.slot_of(dev.identity());
-    if (!slot)
-        return;
-    const auto owed = dials_.find(*slot);
-    if (owed)
-        *owed = owed->folded(dev.report().dials);
-}
-
-DialReport InputService::take_dials(PlayerIndex player) noexcept {
-    TASTY_SEAT_BODY(InputService);
-    const auto owed = dials_.find(player);
-    if (!owed)
-        return {};
-    return std::exchange(*owed, DialReport{});
 }
 
 void InputService::maybe_assign_slot(InputDevice& dev) {

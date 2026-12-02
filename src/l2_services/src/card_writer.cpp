@@ -11,10 +11,14 @@
 namespace mister::svc {
 
 Ex<std::unique_ptr<IFile>> CardWriter::open(std::string_view path, OpenMode mode) {
+    if (opens_read_only(mode))
+        return std::unexpected(write_only_refusal(mode, ERR_SITE()));
     return card_.open_write_(path, mode);
 }
 
 Ex<std::unique_ptr<IFile>> CardWriter::open_named(std::string_view path, OpenMode mode) {
+    if (opens_read_only(mode))
+        return std::unexpected(write_only_refusal(mode, ERR_SITE()));
     return card_.open_named_(path, mode);
 }
 

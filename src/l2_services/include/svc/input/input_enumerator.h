@@ -9,6 +9,7 @@
 
 #include "infra/error.h"
 #include "infra/opt_ref.h"
+#include "svc/core_slug.h"
 #include "infra/prelude.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_match.h"
@@ -46,7 +47,7 @@ public:
     void apply_deadzones() noexcept;
 
     [[nodiscard]] Ex<void> load_maps_for(
-        std::string_view core,
+        CoreSlug core,
         bool front_end,
         infra::OptRef<const IAnalogReshape> reshape = std::nullopt,
         const JoyPlan& joy = JoyPlan{},

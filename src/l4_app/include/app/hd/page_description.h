@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -15,6 +16,35 @@
 #include "infra/prelude.h"
 
 namespace mister::app::hd {
+
+struct HubDepth {
+    std::uint8_t v = 0;
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
+
+    friend constexpr bool operator==(HubDepth, HubDepth) = default;
+    friend constexpr auto operator<=>(HubDepth, HubDepth) = default;
+};
+
+struct GroupLetter {
+    char v = '\0';
+
+    [[nodiscard]] static constexpr GroupLetter of(char c) noexcept {
+        return (c == '#' || (c >= 'A' && c <= 'Z')) ? GroupLetter{c} : GroupLetter{};
+    }
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return v == '\0'; }
+
+    [[nodiscard]] constexpr int rail_slot() const noexcept {
+        if (v == '#')
+            return 1;
+        return empty() ? 0 : 2 + (v - 'A');
+    }
+
+    [[nodiscard]] constexpr std::array<char, 2> rail_text() const noexcept { return {v, '\0'}; }
+
+    friend constexpr bool operator==(GroupLetter, GroupLetter) = default;
+};
 
 struct PageDescription {
     static constexpr std::size_t kMaxRows = 12;
@@ -43,7 +73,7 @@ struct PageDescription {
         bool enabled = true;
         bool selected = false;
         bool steps = false;
-        std::uint8_t fill = 0;
+        Percent fill{};
         friend bool operator==(const Row&, const Row&) = default;
     };
 
@@ -68,7 +98,7 @@ struct PageDescription {
     RowCount pinned{};
     Shape shape = Shape::List;
 
-    char letter = '\0';
+    GroupLetter letter{};
     FixedStr<48, StrFit::Clip> footer{};
 
     struct Hub {
@@ -80,11 +110,11 @@ struct PageDescription {
         };
 
         std::array<Item, kMaxRows> items{};
-        std::uint8_t count = 0;
+        RowCount count{};
 
-        std::uint8_t open = 0;
+        RowIndex open{};
 
-        std::uint8_t depth = 0;
+        HubDepth depth{};
         friend bool operator==(const Hub&, const Hub&) = default;
     };
 

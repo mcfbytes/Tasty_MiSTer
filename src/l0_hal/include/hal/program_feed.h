@@ -50,22 +50,26 @@ public:
         return g->chunk_bytes;
     }
 
-    [[nodiscard]] constexpr bool measured(FactField f) const noexcept {
+    [[nodiscard]] constexpr FactStanding standing(FactField f) const noexcept {
         if (geometry_) {
             if (f == FactField::ProgramChunkBytes)
-                return geometry_->chunk_bytes.measured();
+                return geometry_->chunk_bytes.standing();
             if (f == FactField::ProgramQuantum)
-                return geometry_->quantum.measured();
+                return geometry_->quantum.standing();
             if (f == FactField::ProgramAlign)
-                return geometry_->align.measured();
+                return geometry_->align.standing();
         }
         if (loader_) {
             if (f == FactField::LoadQuiesceMs)
-                return loader_->quiesce.measured();
+                return loader_->quiesce.standing();
             if (f == FactField::LoadSettleMs)
-                return loader_->settle.measured();
+                return loader_->settle.standing();
         }
-        return true;
+        return FactStanding::Measured;
+    }
+
+    [[nodiscard]] constexpr bool measured(FactField f) const noexcept {
+        return standing(f) == FactStanding::Measured;
     }
 
 private:

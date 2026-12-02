@@ -16,7 +16,7 @@ class ConfigField {
 public:
     TASTY_SEAT_EXEMPT(component);
 
-    ConfigField(ConfigSnapshot& snapshot, const Option& row) noexcept;
+    ConfigField(ConfigValues& snapshot, const Option& row) noexcept;
 
     void store(std::uint32_t bits) noexcept;
 

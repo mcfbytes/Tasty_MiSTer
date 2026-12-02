@@ -44,11 +44,12 @@ public:
 
     [[nodiscard]] std::uint32_t lost() const noexcept { return lost_; }
 
+    [[nodiscard]] std::uint32_t accept_refusals() const noexcept { return accept_refusals_; }
+
 private:
     [[nodiscard]] Ex<std::size_t> read_() noexcept;
-    void publish_(std::size_t n) noexcept;
+    void deliver_() noexcept;
     void refuse_(Errc code) noexcept;
-    [[nodiscard]] bool push_body_(std::size_t n) noexcept;
 
     hal::ISpiTransport& link_;
     CoreSession& session_;
@@ -56,9 +57,14 @@ private:
     Port out_;
 
     std::array<std::uint8_t, CoreSession::kConfStrCap - 1> buf_{};
+
+    std::size_t pending_len_ = 0;
+    bool pending_ = false;
+    BindGeneration pending_gen_{};
     std::uint32_t reads_ = 0;
     std::uint32_t intern_refusals_ = 0;
     std::uint32_t lost_ = 0;
+    std::uint32_t accept_refusals_ = 0;
 };
 
 }

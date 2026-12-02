@@ -5,6 +5,7 @@
 
 #include "cores/host_services.h"
 #include "cores/mailbox_rows.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/mailbox_programme.h"
 
@@ -52,5 +53,13 @@ private:
     const os::IClock& clock_;
     proto::MailboxProgramme programme_;
 };
+
+[[nodiscard]] inline infra::OptRef<IMailboxRows> mailbox_rows_of(
+    std::optional<MailboxCarriage>& carriage
+) noexcept {
+    if (!carriage)
+        return {};
+    return infra::OptRef<IMailboxRows>{*carriage};
+}
 
 }

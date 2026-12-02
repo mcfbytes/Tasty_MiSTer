@@ -1,6 +1,8 @@
 set(_tasty_seat_main_tag_src ${CMAKE_CURRENT_LIST_DIR}/../tests/support/seat_main_tag.cpp)
 
 set(_tasty_no_host_sync_src ${CMAKE_CURRENT_LIST_DIR}/../tests/support/no_host_sync.cpp)
+
+set(_tasty_vfs_memory_src ${CMAKE_CURRENT_LIST_DIR}/../tests/support/memory_mounts.cpp)
 function(tasty_unit_test target)
   cmake_parse_arguments(PARSE_ARGV 1 A "EXCLUDE_FROM_ALL;NO_SEAT_MAIN"
     "NAME;TIMEOUT;WORKING_DIRECTORY" "SOURCES;LIBS;INCLUDES;DEFINES;LABELS;COMMAND;PROPERTIES")
@@ -17,6 +19,9 @@ function(tasty_unit_test target)
   endif()
   if(TARGET tasty_no_host_sync)
     target_link_libraries(${target} PRIVATE tasty_no_host_sync)
+  endif()
+  if(TARGET tasty_vfs_memory)
+    target_link_libraries(${target} PRIVATE tasty_vfs_memory)
   endif()
   if(A_INCLUDES)
     target_include_directories(${target} PRIVATE ${A_INCLUDES})

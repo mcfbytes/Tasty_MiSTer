@@ -26,6 +26,11 @@ struct GeometryPass {
     bool yc_sent = false;
 };
 
+struct GeometryResult {
+    GeometryPass pass{};
+    GeometryGate gate{};
+};
+
 class ProbeOps final {
     TASTY_SEAT_RESIDENT(RT);
 
@@ -45,9 +50,9 @@ public:
 
     [[nodiscard]] Ex<hal::LinkWord> emit_afilter_probe();
 
-    [[nodiscard]] Ex<GeometryPass> sample_video_geometry(
+    [[nodiscard]] Ex<GeometryResult> sample_video_geometry(
         bool force,
-        GeometryGate& gate,
+        const GeometryGate& gate,
         IFilterResend& filters
     );
 
@@ -56,31 +61,35 @@ private:
         ResWord res{};
         bool res_changed = false;
         bool vi_seen = false;
+        VideoSample sample{};
     };
 
     struct FbParStep {
         FbParCrc crc{};
         bool fb_changed = false;
+        VideoSample sample{};
     };
 
     struct VfilterStep {
         FltFlags flags{};
         bool tail_deferred = false;
+        bool resent = false;
+        VideoSample sample{};
     };
 
-    [[nodiscard]] Ex<VresStep> read_vres_(const GeometryGate& gate, bool force, GeometryPass& pass);
+    [[nodiscard]] Ex<VresStep> read_vres_(const GeometryGate& gate, bool force);
     [[nodiscard]] Ex<FbParStep> read_fb_par_(
         const GeometryGate& gate,
         bool force,
         bool res_changed,
-        GeometryPass& pass
+        const VideoSample& base
     );
-    [[nodiscard]] Ex<void> send_yc_(bool force, GeometryPass& pass);
+    [[nodiscard]] Ex<bool> send_yc_(bool needed);
     [[nodiscard]] Ex<VfilterStep> send_vfilter_(
         const GeometryGate& gate,
         bool resend,
         IFilterResend& filters,
-        GeometryPass& pass
+        const VideoSample& base
     );
     [[nodiscard]] Ex<void> send_scaling_(const ScalingPolicy& policy, const VideoSample& sample);
 

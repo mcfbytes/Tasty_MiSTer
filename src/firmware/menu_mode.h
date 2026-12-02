@@ -13,7 +13,6 @@
 #include "infra/seat.h"
 #include "launcher_block.h"
 #include "os/process_title.h"
-#include "process_standup.h"
 #include "session_mode.h"
 
 namespace mister::fw {
@@ -50,19 +49,17 @@ public:
 
     [[nodiscard]] Exit prepare() override { return {}; }
 
-    [[nodiscard]] int refused(const Error& e, Refusal r) override;
+    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) override;
 
-    void arm_stop_signals() noexcept override { stop_signals_.emplace(); }
-
-    void disarm_stop_signals() noexcept override;
+    [[nodiscard]] StopSet stop_signals() const noexcept override;
     void storage_ready(svc::Vfs& vfs) override;
     [[nodiscard]] Ex<void> before_boot(app::SessionOwner& owner) override;
     [[nodiscard]] infra::OptRef<const std::string> boot_handoff(
         const app::SessionOwner& owner
     ) const noexcept override;
 
-    [[nodiscard]] int exit_status(const Ex<void>& ran) const noexcept override {
-        return ran ? 0 : 1;
+    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override {
+        return ran ? ExitCode::Done : ExitCode::Refused;
     }
 
 private:
@@ -70,28 +67,22 @@ private:
         TASTY_SEAT_EXEMPT(boot);
 
     public:
-        Launcher(const BootParts& plat, infra::OptRef<os::ProcessTitle> title)
-            : launcher_{plat},
-              title_{title} {}
+        Launcher(const BootParts& plat, infra::OptRef<os::ProcessTitle> title);
 
-        [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept override {
-            return launcher_.device_front();
-        }
-
-        [[nodiscard]] infra::OptRef<app::launcher::ScanoutRelay> scanout() noexcept override {
-            return infra::OptRef<app::launcher::ScanoutRelay>{launcher_.scanout_relay_};
-        }
-
+        [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept override;
+        [[nodiscard]] infra::OptRef<app::launcher::ScanoutRelay> scanout() noexcept override;
         [[nodiscard]] std::unique_ptr<Face> face(
             const BootParts& plat,
             DeviceBlock& device
         ) override;
-        void open_seat_fds(DeviceBlock& device) noexcept override;
-        void latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept override;
 
     private:
+        void on_open_seat_fds(DeviceBlock& device) noexcept override;
+        void on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept override;
+
         LauncherBlock launcher_;
         infra::OptRef<os::ProcessTitle> title_;
+        bool composed_;
     };
 
     class StderrVoice final : public Voice {
@@ -122,8 +113,6 @@ private:
     Ex<os::ProcessTitle> title_;
 
     app::BootArgs boot_args_{};
-
-    std::optional<ProcessStandup::StopSignals> stop_signals_{};
 };
 
 }

@@ -79,16 +79,16 @@ struct SpawnOutcome {
         return {std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc)), RtSetup{}};
     }
     pthread_t handle{};
-    (void)::pthread_attr_setstacksize(&attr, r.stack_bytes.bytes());
+    (void)::pthread_attr_setstacksize(&attr, r.seat_policy.stack_bytes.bytes());
     cpu_set_t set = os::cpu_set_of(r.cpu);
     (void)infra::pthread_attr_setaffinity_np(&attr, sizeof set, &set);
     (void)::pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
     (void)::pthread_attr_setschedpolicy(
         &attr,
-        r.policy == hal::SchedPolicy::Fifo ? SCHED_FIFO : SCHED_OTHER
+        r.seat_policy.policy == hal::SchedPolicy::Fifo ? SCHED_FIFO : SCHED_OTHER
     );
     sched_param sp{};
-    sp.sched_priority = r.prio;
+    sp.sched_priority = r.seat_policy.prio;
     (void)::pthread_attr_setschedparam(&attr, &sp);
 
     int rc = ::pthread_create(&handle, &attr, fn, arg);
@@ -122,10 +122,9 @@ struct SpawnOutcome {
 }
 
 template <class Ready>
-[[nodiscard]] Ex<void> await_published(Ready ready) {
-    constexpr int kMaxSpins = 200'000;
+[[nodiscard]] Ex<void> await_published(Ready ready, RtPublishWait wait) {
     constexpr int kSleepEveryMask = 0x3FF;
-    for (int spins = 0; spins < kMaxSpins; ++spins) {
+    for (int spins = 0; spins < wait.spins; ++spins) {
         if (ready())
             return {};
         (void)::sched_yield();
@@ -170,9 +169,11 @@ ThreadAssembly::ThreadAssembly(
     const UiMain::Wiring& ui,
     const DiagSampler::Sources& diag_sources,
     const DiagSampler::Services& diag_services,
-    SeatContract contract
+    SeatContract contract,
+    RtPublishWait rt_publish
 ) noexcept
     : contract_(contract),
+      rt_publish_(rt_publish),
       ev_(boot),
       threads_(threads),
       main_wake_(main_wake),
@@ -304,7 +305,7 @@ SeatBirth ThreadAssembly::adopt_seat(SeatTag s) noexcept {
     SeatBirth birth{.tid = os::KernelTid::current()};
     birth.name = RtSetup{nrc == 0, nrc};
 
-    if (r.spawn == hal::SpawnKind::PromoteInPlace) {
+    if (r.seat_policy.spawn == hal::SpawnKind::PromoteInPlace) {
         birth.affinity = pin_current_cpu(r.cpu);
     } else {
         birth.affinity = confirm_current_cpu(r.cpu);
@@ -401,13 +402,16 @@ Ex<void> ThreadAssembly::spawn(RtMode mode, const SeatMains& mains) {
         }
     }
 
-    if (auto p = await_published([this] {
-            for (const LiveSeat& seat : seats_) {
-                if (seat.live && !seat.birth.generation().held())
-                    return false;
-            }
-            return true;
-        });
+    if (auto p = await_published(
+            [this] {
+                for (const LiveSeat& seat : seats_) {
+                    if (seat.live && !seat.birth.generation().held())
+                        return false;
+                }
+                return true;
+            },
+            kShippingRtPublish
+        );
         !p) {
         return p;
     }
@@ -416,13 +420,13 @@ Ex<void> ThreadAssembly::spawn(RtMode mode, const SeatMains& mains) {
     return {};
 }
 
-Ex<void> ThreadAssembly::spawn_rt(RtMode mode, app::RtMain& rt) {
+RtSpawn ThreadAssembly::spawn_rt(RtMode mode, app::RtMain& rt) {
 
     mains_.bind(&rt);
     const std::size_t i = seat_index(SeatTag::RT);
 
     if (auto s = os::set_timer_slack(os::kMinTimerSlack); !s) {
-        return std::unexpected(s.error());
+        return {.stage = RtSpawn::Stage::NotCreated, .failure = s.error()};
     }
     SpawnOutcome spawned = spawn_seat(
         hal::seat_of(threads_, SeatTag::RT),
@@ -432,15 +436,19 @@ Ex<void> ThreadAssembly::spawn_rt(RtMode mode, app::RtMain& rt) {
     );
     [[maybe_unused]] Ex<void> restored = os::restore_default_timer_slack();
     ev_.seats[i].sched = spawned.sched;
-    if (!spawned.handle)
-        return std::unexpected(spawned.handle.error());
+    if (!spawned.handle) {
+        return {.stage = RtSpawn::Stage::NotCreated, .failure = spawned.handle.error()};
+    }
     seats_[i].handle = *spawned.handle;
     seats_[i].live = true;
-    if (auto p = await_published([this] { return tid(SeatTag::RT).has_value(); }); !p)
-        return p;
+
+    if (auto p = await_published([this] { return tid(SeatTag::RT).has_value(); }, rt_publish_);
+        !p) {
+        return {.stage = RtSpawn::Stage::CreatedUnpublished, .failure = p.error()};
+    }
     collect_births_();
     publish_evidence_();
-    return {};
+    return {.stage = RtSpawn::Stage::Live, .failure = std::nullopt};
 }
 
 namespace {

@@ -11,9 +11,9 @@ namespace {
 VsyncAdjust vsync_adjust_of(const svc::ConfigSnapshot& snap) noexcept {
     constexpr std::uint8_t kOff = 0;
     constexpr std::uint8_t kMatch = 1;
-    if (snap.vsync_adjust == kOff)
+    if (snap.values().vsync_adjust == kOff)
         return VsyncAdjust::Off;
-    if (snap.vsync_adjust == kMatch)
+    if (snap.values().vsync_adjust == kMatch)
         return VsyncAdjust::Match;
     return VsyncAdjust::LowLag;
 }
@@ -21,9 +21,9 @@ VsyncAdjust vsync_adjust_of(const svc::ConfigSnapshot& snap) noexcept {
 svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexcept {
     constexpr std::uint8_t kOff = 0;
     constexpr std::uint8_t kHlg = 1;
-    if (snap.hdr == kOff)
+    if (snap.values().hdr == kOff)
         return svc::video::adv7513::HdrMode::Off;
-    if (snap.hdr == kHlg)
+    if (snap.values().hdr == kHlg)
         return svc::video::adv7513::HdrMode::Hlg;
     return svc::video::adv7513::HdrMode::DciP3;
 }
@@ -59,20 +59,20 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
 
     const bool dv_on = ini.direct_video_ini != 0 && !(force.replay && !force.strict_direct_video);
     ini.wire.direct_video = dv_on;
-    ini.spd_quirk = svc::video::spd_quirk_of(svc::video::SpdQuirkIni{snap.spd_quirk});
+    ini.spd_quirk = svc::video::spd_quirk_of(svc::video::SpdQuirkIni{snap.values().spd_quirk});
 
     for (std::size_t i = 0; i < ini.ar_cust.size(); ++i)
-        ini.ar_cust[i] = aspect_ratio_of(snap.custom_aspect_ratio[i]);
+        ini.ar_cust[i] = aspect_ratio_of(snap.values().custom_aspect_ratio[i]);
 
-    ini.vfilter_seeds.horz = snap.vfilter_default;
-    ini.vfilter_seeds.vert = snap.vfilter_vertical_default;
-    ini.vfilter_seeds.scan = snap.vfilter_scanlines_default;
-    ini.vfilter_seeds.ilace = snap.vfilter_interlace_default;
+    ini.vfilter_seeds.horz = snap.values().vfilter_default;
+    ini.vfilter_seeds.vert = snap.values().vfilter_vertical_default;
+    ini.vfilter_seeds.scan = snap.values().vfilter_scanlines_default;
+    ini.vfilter_seeds.ilace = snap.values().vfilter_interlace_default;
 
-    ini.spec_pal = snap.video_mode_pal;
-    ini.spec_ntsc = snap.video_mode_ntsc;
-    ini.menu_pal = snap.menu_pal != 0;
-    ini.forced_scandoubler = snap.forced_scandoubler != 0;
+    ini.spec_pal = snap.values().video_mode_pal;
+    ini.spec_ntsc = snap.values().video_mode_ntsc;
+    ini.menu_pal = snap.values().menu_pal != 0;
+    ini.forced_scandoubler = snap.values().forced_scandoubler != 0;
     ini.direct_video = dv_on;
     ini.vsync_adjust = vsync_adjust_of(snap);
 
@@ -84,17 +84,17 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
     } else {
         ini.wire.vsync_align = (ini.vsync_adjust == VsyncAdjust::LowLag);
     }
-    ini.refresh_min = snap.refresh_min;
-    ini.refresh_max = snap.refresh_max;
+    ini.refresh_min = snap.values().refresh_min;
+    ini.refresh_max = snap.values().refresh_max;
 
-    ini.init.hdmi_game_mode = snap.hdmi_game_mode != 0;
+    ini.init.hdmi_game_mode = snap.values().hdmi_game_mode != 0;
     ini.init.hdr = hdr_mode_of(snap);
-    ini.init.hdmi_limited = snap.hdmi_limited != 0;
-    ini.init.ypbpr = (vga_mode_of(snap.vga_mode_int) == VgaMode::YPbPr)
+    ini.init.hdmi_limited = snap.values().hdmi_limited != 0;
+    ini.init.ypbpr = (vga_mode_of(snap.values().vga_mode_int) == VgaMode::YPbPr)
         && ini.direct_video
         && ini.direct_video_ini == 1;
-    ini.init.dvi_mode = snap.dvi_mode == 1;
-    ini.init.hdmi_audio_96k = snap.hdmi_audio_96k != 0;
+    ini.init.dvi_mode = snap.values().dvi_mode == 1;
+    ini.init.hdmi_audio_96k = snap.values().hdmi_audio_96k != 0;
 
     ini.init.has_hdmi_int = false;
     return ini;

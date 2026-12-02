@@ -34,7 +34,7 @@ struct ApertureNode {
 ) noexcept;
 
 class FpgaMemory {
-    TASTY_SEAT_EXEMPT(component);
+    TASTY_SEAT_EXEMPT(boot);
 
 public:
     enum class Mapping : std::uint8_t { DevMem, Uio, Fbdev };
@@ -64,7 +64,6 @@ public:
     [[nodiscard]] static Ex<FpgaMemory> map_scanout(
         const ApertureNodeDecl& node,
         const ApertureRegion& r,
-        WriteCombine wc,
         const char* fb_node
     );
 

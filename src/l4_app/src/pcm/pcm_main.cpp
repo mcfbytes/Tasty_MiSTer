@@ -52,7 +52,7 @@ void PcmMain::serve() noexcept {
 void PcmMain::serve_mailbox_() noexcept {
     if (!mailbox_)
         return;
-    mailbox_->host.serve();
+    mailbox_->host.apply_pending();
     mailbox_->relay.serve_worker(mailbox_->host);
     mailbox_->host.refill_one();
 }

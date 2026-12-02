@@ -20,6 +20,7 @@ PageFacts IndicatorPage::facts() const {
     f.keys = PageKeys::Below;
     f.allows_popups = true;
     f.counts_as_menu_present = false;
+    f.indicator_board = true;
     return f;
 }
 

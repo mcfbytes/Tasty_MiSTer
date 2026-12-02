@@ -88,7 +88,6 @@ bool DipsPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(DipsPage);
     (void)out.page.title.assign("DIP Switches");
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowCount count = RowCount::of(table_->labels.count);
     const RowCount height = osd_height();
@@ -139,7 +138,7 @@ bool DipsPage::walk(PageWalk& out) const {
 
     for (const RowIndex i : rows(win_count)) {
         const RowIndex at = i + win_first;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         if (at.before() < count) {
             const proto::DipRowIndex dip_at = dip_row_of(at);
@@ -161,6 +160,8 @@ bool DipsPage::walk(PageWalk& out) const {
         }
         if (const std::optional<RowIndex> vr = row_of(at))
             r.classic = classic_at(*vr);
+        if (!out.push(r))
+            break;
     }
 
     for (const RowIndex r : rows(height)) {
@@ -173,7 +174,10 @@ bool DipsPage::walk(PageWalk& out) const {
         }
         if (at && at->before() >= win_first && at->before() < win_last)
             continue;
-        out.rows[out.count++].classic = classic_at(r);
+        PageRow row;
+        row.classic = classic_at(r);
+        if (!out.push(row))
+            break;
     }
     return true;
 }

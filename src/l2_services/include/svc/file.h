@@ -29,6 +29,10 @@ enum class OpenMode : std::uint8_t { Read, ReadWhole, ReadWrite, Create, Truncat
     return Error{Errc::contract, at, static_cast<std::uint32_t>(m)};
 }
 
+[[nodiscard]] constexpr Error write_only_refusal(OpenMode m, infra::ErrorSite at) noexcept {
+    return Error{Errc::contract, at, static_cast<std::uint32_t>(m)};
+}
+
 class IFile {
 public:
     virtual ~IFile() = default;

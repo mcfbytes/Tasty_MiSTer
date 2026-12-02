@@ -49,13 +49,13 @@ void LauncherBlock::open_seat(DeviceBlock& device, ThreadAssembly::SeatMains& ma
             .fb_ack = launcher_fb_ack_,
             .scanout = std::move(asker),
             .console = vt_console_,
-            .clock = device.clock_
+            .clock = device.clock()
         }
     );
     launcher_main_.emplace(
         *launcher_host_,
         std::move(seated(launcher_fds_, "T-LAUNCHER bound past a refused open")),
-        infra::OptRef{device.main_wake_}
+        infra::OptRef{device.main_wake()}
     );
     mains.bind(&*launcher_main_);
     device.grant_pause(SeatTag::Launcher, launcher_main_->pause_latch());

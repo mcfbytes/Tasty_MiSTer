@@ -30,7 +30,7 @@ struct MailboxSlot {
     proto::user_io::PollFrame frame{};
     proto::MailboxResult result{};
     proto::MailboxAct act{};
-    std::array<std::uint8_t, proto::kMailboxActBytes> bytes{};
+    std::array<std::byte, proto::kMailboxActBytes> bytes{};
 
     std::array<std::byte, proto::kMailboxBulkBytes> bulk{};
 };

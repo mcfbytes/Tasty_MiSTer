@@ -63,7 +63,7 @@ Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
     std::unique_ptr<svc::IFile> file = std::move(raw);
     if (const std::optional<infra::PathText> name = save_name_of(ask.path)) {
         const std::string save = svc::card_rel({svc::kSavesDir, core_dir_, name->view()});
-        if (vfs_.file_exists(save)) {
+        if (vfs_.probe().file_exists(save)) {
             auto opened = vfs_.open(save, svc::OpenMode::ReadWhole);
             if (!opened)
                 return std::unexpected(opened.error());

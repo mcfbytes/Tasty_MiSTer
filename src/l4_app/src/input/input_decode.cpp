@@ -2,6 +2,9 @@
 #include "infra/seat.h"
 #include "app/input/input_decode.h"
 
+#include "app/input/joy_menu_chords_impl.h"
+#include "app/input/key_router_impl.h"
+
 #include "app/input/lw_pad_endpoint.h"
 
 #include <sys/epoll.h>
@@ -22,22 +25,6 @@ namespace mister::app::input {
 namespace {
 
 constexpr svc::EvdevCode kKeyF12{88};
-constexpr svc::EvdevCode kKeyMenu{139};
-constexpr svc::EvdevCode kKeyLeftMeta{125};
-constexpr svc::EvdevCode kKeyRightMeta{126};
-
-bool is_pass_through_modifier(svc::EvdevCode code) noexcept {
-    constexpr svc::EvdevCode kKeyLeftAlt{56};
-    constexpr svc::EvdevCode kKeyRightAlt{100};
-    return code == kKeyLeftAlt
-        || code == kKeyRightAlt
-        || code == kKeyLeftMeta
-        || code == kKeyRightMeta;
-}
-
-proto::HidUsage hid_usage_of(svc::EvdevCode code) noexcept {
-    return code.hid_usage();
-}
 
 constexpr svc::DeviceSlot device_slot_of(std::size_t i) noexcept {
     return svc::DeviceSlot{static_cast<std::uint8_t>(i)};
@@ -98,6 +85,15 @@ InputDecode::InputDecode(
       launcher_cell_(w.cell),
       launcher_keys_(w.cell ? w.keys : infra::OptRef<LauncherKeyBridge>{}),
       chords_(launcher_keys_),
+      key_router_(
+          KeyRouter::Wiring{
+              .svc = svc,
+              .kbd = kbd_,
+              .clock = clock,
+              .tally = tally_,
+              .launcher_keys = launcher_keys_
+          }
+      ),
       menu_keys_(w.menu_keys),
       led_(w.led),
       mouse_divider_(clock),
@@ -106,7 +102,7 @@ InputDecode::InputDecode(
       joy_(w.joy_edge_reset, w.activity, svc, pad_egress_, tally_),
       sticks_(w.joy_edge_reset, w.activity, svc, pad_egress_),
       egress_(kbd_, mouse_, w.inbox, w.activity, w.diag, w.pads),
-      epoll_(std::move(fds.epoll_)) {
+      epoll_(std::move(fds.epoll_), w.hotplug) {
 
     for (const cores::InputSinkId id : cores::kInputSinkIds)
         sinks_[infra::ordinal(id)] = cores::make_input_sink(id);
@@ -122,16 +118,7 @@ InputDecode::InputDecode(
 }
 
 Ex<void> InputDecode::watch(const xthread::ParkFds& fds) noexcept {
-    const int fd[2] = {fds.stop_fd(), fds.wake().fd()};
-    for (const int f : fd) {
-        if (f < 0)
-            return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-        if (auto added = epoll_.add(f); !added)
-            return std::unexpected(added.error());
-    }
-    stop_fd_ = fds.stop_fd();
-    pause_wake_ = infra::OptRef<xthread::WakeFlag>{fds.wake()};
-    return {};
+    return epoll_.watch(fds);
 }
 
 namespace {
@@ -158,14 +145,12 @@ std::uint32_t device_key(const svc::input::InputDevice& d) noexcept {
 
 void InputDecode::rebuild_registrations(Reseat bridge) {
 
-    registered_ = 0;
+    epoll_.restart_registrations();
     for (svc::input::InputDevice& d : svc_.devices()) {
-        if (epoll_.readd(d.fd()))
-            ++registered_;
+        (void)epoll_.readd(d.fd());
     }
     const int watch = svc_.hotplug().fd();
-    if (epoll_.readd(watch))
-        ++registered_;
+    (void)epoll_.readd(watch);
 
     std::size_t slot = 0;
     for (svc::input::InputDevice& d : svc_.devices()) {
@@ -246,20 +231,6 @@ void InputDecode::publish_gates_() noexcept {
     published_gates_ = gates_;
 }
 
-void InputDecode::evict_fd(int fd) {
-    if (fd < 0)
-        return;
-    epoll_.remove(fd);
-
-    if (registered_ != 0)
-        --registered_;
-    tally_.eviction();
-    if (rearm_credit_ != 0) {
-        --rearm_credit_;
-        hotplug_.request();
-    }
-}
-
 void InputDecode::begin_round() {
     tally_.round();
 }
@@ -290,11 +261,10 @@ void InputDecode::wait_events(infra::ParkTimeout timeout) noexcept {
 
 void InputDecode::bind_core_facts_() noexcept {
     const cores::HostPolicy& policy = core_facts_scratch_.policy();
-    forces_gui_f12_ = policy.forces_gui_f12;
-    key_policy_ = policy.keys;
-    gui_latched_ = false;
+    key_router_.bind(policy);
     const auto& made = sinks_[infra::ordinal(policy.input_sink)];
     sink_ = made ? infra::OptRef<cores::IInputSink>{*made} : infra::OptRef<cores::IInputSink>{};
+    key_router_.set_sink(sink_);
     if (sink_)
         sink_->bind(clock_.now());
 }
@@ -340,6 +310,7 @@ void InputDecode::park() noexcept {
         pads_->on_pause();
 
     sink_ = std::nullopt;
+    key_router_.clear_sink();
     muted_ = true;
     end_ps2_control();
 }
@@ -411,10 +382,10 @@ InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
         return out;
     }
 
-    if (fd == stop_fd_)
+    if (fd == epoll_.stop_fd())
         return out;
-    if (pause_wake_ && fd == pause_wake_->fd()) {
-        pause_wake_->drain();
+    if (const auto pause = epoll_.pause_wake(); pause && fd == pause->fd()) {
+        pause->drain();
         return out;
     }
 
@@ -424,20 +395,22 @@ InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
     }
 
     if (e.failed()) {
-        evict_fd(fd);
+        if (epoll_.evict(fd))
+            tally_.eviction();
         return out;
     }
     auto got = svc_.on_fd_ready(fd);
     if (!got) {
 
-        evict_fd(fd);
+        if (epoll_.evict(fd))
+            tally_.eviction();
         return out;
     }
     out.decoded = *got;
     if (fd == svc_.hotplug().fd()) {
 
         if (svc_.hotplug().take_pending()) {
-            rearm_credit_ = kEvictRearmCredit;
+            epoll_.note_hotplug_consumed();
             hotplug_.request();
         }
         return out;
@@ -486,7 +459,7 @@ void InputDecode::on(const proto::LinkEvent::PolledWord& w) noexcept {
             rumble_.on(w);
             return;
         case proto::user_io::PollShape::F12ModPoll:
-            f12_mod_needed_ = w.word != hal::LinkWord{};
+            key_router_.note_f12_word(w.word);
             return;
         case proto::user_io::PollShape::KbdController:
 
@@ -499,20 +472,6 @@ void InputDecode::on(const proto::LinkEvent::PolledWord& w) noexcept {
             break;
     }
     ++link_event_misrouted_;
-}
-
-bool InputDecode::is_osd_toggle_(svc::EvdevCode code) const noexcept {
-    if (code == kKeyMenu)
-        return true;
-    if (code != kKeyF12)
-        return false;
-    if (!f12_mod_needed_ && !forces_gui_f12_)
-        return true;
-    for (const DeviceInputState& state : devices_) {
-        if (state.ui_down.contains(kKeyLeftMeta) || state.ui_down.contains(kKeyRightMeta))
-            return true;
-    }
-    return false;
 }
 
 void InputDecode::end_ps2_control() noexcept {
@@ -566,6 +525,13 @@ bool InputDecode::push_ui_edge(const RawKeyEdge& e) {
     return false;
 }
 
+bool InputDecode::push_joy_menu_edge(const RawKeyEdge& e) {
+    if (!push_ui_edge(e))
+        return false;
+    ++joy_ui_keys_;
+    return true;
+}
+
 void InputDecode::publish_from(
     const svc::input::DeviceReport& r,
     bool is_mouse,
@@ -573,95 +539,22 @@ void InputDecode::publish_from(
 ) {
 
     const KeyFocus focus = focus_;
-    const bool osd_visible = raises_osd_gate(focus);
     DeviceInputState& state = devices_[slot];
-    for (std::size_t i = 0; i < r.keys.count(); ++i) {
-        const svc::input::KeyEvent e = r.keys.at(i);
-
-        const svc::EvdevCode code = e.code;
-        if (!code.is_key())
-            continue;
-
-        if (e.pressed != 0 && !svc_.grabbed())
-            continue;
-
-        const bool ui_repeat = e.pressed != 0 && state.ui_down.contains(code);
-        if (e.pressed != 0) {
-            state.ui_down = state.ui_down.with(code);
-        } else {
-            state.ui_down = state.ui_down.without(code);
-        }
-
-        const RawKeyEdge ke{code, e.pressed != 0, KeyIntent::Key};
-        if (is_osd_toggle_(code)) {
-
-            const RawKeyEdge tog{kKeyF12, ke.pressed, ke.intent};
-            if (!ui_repeat && !push_ui_edge(tog))
-                break;
-            continue;
-        }
-        if (osd_visible) {
-            if (!ui_repeat && !push_ui_edge(ke))
-                break;
-            if (!is_pass_through_modifier(code))
-                continue;
-        }
-        if (bridging_) {
-            launcher_keys_->key(code, ke.pressed != 0);
-            continue;
-        }
-
-        if (sink_) {
-            if (!ui_repeat) {
-                sink_->key(code, ke.pressed, clock_.now());
-                tally_.key_published();
-            }
-            continue;
-        }
-
-        if (key_policy_.gui_chords_own) {
-            if (code == kKeyLeftMeta || code == kKeyRightMeta) {
-                gui_latched_ = ke.pressed;
-                continue;
-            }
-            if (gui_latched_)
-                continue;
-        }
-
-        if (kbd_.key_event(hid_usage_of(code), ke.pressed != 0)) {
-            tally_.key_published();
-            tally_.key_emitted();
-        }
-    }
+    key_router_.route(r, slot, focus, bridging_, devices_, *this);
 
     if (!arm_.armed) {
         for (std::uint8_t i = 0; i < r.osd_makes; ++i) {
-            if (!push_ui_edge(RawKeyEdge{kKeyF12, true, KeyIntent::Key}))
+            if (!push_joy_menu_edge(RawKeyEdge{kKeyF12, true, KeyIntent::Key}))
                 break;
-            ++joy_ui_keys_;
         }
         for (std::uint8_t i = 0; i < r.osd_breaks; ++i) {
-            if (!push_ui_edge(RawKeyEdge{kKeyF12, false, KeyIntent::Key}))
+            if (!push_joy_menu_edge(RawKeyEdge{kKeyF12, false, KeyIntent::Key}))
                 break;
-            ++joy_ui_keys_;
         }
     }
 
     if (!is_mouse) {
-        chords_.publish_joy_menu(
-            r,
-            slot,
-            focus,
-            arm_.armed || bridging_,
-            state.prev_menu,
-            *this,
-            [](InputDecode& lane, const RawKeyEdge& edge) {
-                if (!lane.push_ui_edge(edge))
-                    return false;
-                ++lane.joy_ui_keys_;
-                return true;
-            }
-        );
+        chords_.publish_joy_menu(r, slot, focus, arm_.armed || bridging_, state.prev_menu, *this);
     }
 
     if (is_mouse) {
@@ -710,7 +603,7 @@ InputDecode::Counts InputDecode::counts() const noexcept {
     c.mouse_packets = tally_.mouse_packets();
     c.kicks = tally_.kicks();
     c.fd_evictions = tally_.evictions();
-    c.registered = registered_;
+    c.registered = epoll_.registered();
     c.joy_seen = tally_.joy_seen();
     c.joy_players = tally_.joy_players();
     c.captures = tally_.captures();

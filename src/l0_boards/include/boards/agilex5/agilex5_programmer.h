@@ -60,6 +60,8 @@ public:
     [[nodiscard]] Ex<hal::EntryVerdict> admit(hal::ISourceImage& source) override;
     void program_abort() noexcept override;
 
+    [[nodiscard]] Ex<void> adopt_boot_load();
+
     [[nodiscard]] const hal::LoaderDecl& loader() const noexcept { return loader_; }
 
     bool programmed() const override;

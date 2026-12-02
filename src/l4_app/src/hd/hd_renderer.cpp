@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/hd/hd_renderer.h"
 
-#include <algorithm>
-#include <chrono>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -25,15 +24,14 @@ namespace {
     return us_of(to - from);
 }
 
-[[nodiscard]] bool same_view(const HdBadgeView& a, const HdBadgeView& b) noexcept {
-    return a.badge == b.badge && a.slots == b.slots && a.motion == b.motion;
-}
-
 }
 
 HdRenderer::HdRenderer(const Wiring& w, std::optional<Frame> frame, std::uint8_t fps) noexcept
     : w_(w),
-      pacer_(fps) {
+      pacer_(fps),
+      canvas_(HdCanvas::Wiring{.clock = w_.clock}),
+      painter_(HdPanelPainter::Wiring{.clock = w_.clock, .status = st_, .vis = vis_}),
+      driver_(HdBackdropDriver::Wiring{.clock = w_.clock, .status = st_}) {
     if (!frame)
         return;
     holds_.emplace(frame->flips);
@@ -43,7 +41,7 @@ HdRenderer::HdRenderer(const Wiring& w, std::optional<Frame> frame, std::uint8_t
 
 void HdRenderer::bind_scaler(hal::ScalerBuffers window) noexcept {
     scaler_uio_ = window.uio_bound();
-    sampler_.emplace(std::move(window));
+    driver_.bind_scaler(std::move(window));
 }
 
 void HdRenderer::set_fps(std::uint8_t fps) noexcept {
@@ -64,8 +62,8 @@ void HdRenderer::begin() noexcept {
     if (slots_)
         st_.slots_map = slots_->mapping();
     st_.scaler_uio = scaler_uio_;
-    if (raster_() || sampler_) {
-        scaler_.open(theme_);
+    if (raster_() || driver_.samplable()) {
+        driver_.open(theme_);
         if (raster_()) {
             if (!raster_()->open(theme_, HdLayout{})) {
                 st_.state = HdOsdStatus::State::Failed;
@@ -100,8 +98,7 @@ void HdRenderer::serve() noexcept {
         st_.badge = got.badge;
         if (opened) {
             pacer_.resync();
-            if (sampler_)
-                sampler_->restart(now);
+            driver_.restart(now);
         }
         if (closed)
             close_job_();
@@ -129,17 +126,12 @@ void HdRenderer::serve() noexcept {
             publish_();
         return;
     }
-    if (pixels && sampler_) {
-        (void)sampler_->note_applies(ask_.video_applies, now);
-        if (sampler_->poll_due(now)) {
-            const auto img = sampler_->poll(now, false);
-            if (img.stuck) {
-                st_.state = HdOsdStatus::State::Failed;
-                st_.fail = HdOsdStatus::Fail::PortStuck;
-                st_.fps = pacer_.fps();
-                publish_();
-                return;
-            }
+    if (pixels && driver_.samplable()) {
+        driver_.note_applies(ask_, now);
+        if (driver_.poll_due(now) && driver_.poll_stuck(now)) {
+            st_.fps = pacer_.fps();
+            publish_();
+            return;
         }
     }
     if (!pixels) {
@@ -165,7 +157,7 @@ bool HdRenderer::idle() const noexcept {
     if (!up_ || !ask_.open || st_.state == HdOsdStatus::State::Failed)
         return true;
     const os::RawMonotonicClock::time_point now = now_();
-    if (sampler_ && sampler_->poll_due(now))
+    if (driver_.poll_due(now))
         return false;
     const bool pixels = holds_ && slots_ && raster_open_;
     if (pixels && holds_->returning())
@@ -185,13 +177,13 @@ infra::ParkTimeout HdRenderer::park_ms() const noexcept {
         return kIdlePoll;
     const os::RawMonotonicClock::time_point now = now_();
     const bool pixels = holds_ && slots_ && raster_open_;
-    infra::ParkTimeout ms = pixels && job_.busy() ? kIdlePoll : pacer_.park_ms(now);
+    infra::ParkTimeout ms = pixels && driver_.job_busy() ? kIdlePoll : pacer_.park_ms(now);
     if (pixels && epoch_valid_) {
         if (const auto wait = wait_ns_(w_.clock.now()))
             ms = infra::park_timeout_for(*wait, ms);
     }
-    if (sampler_ && sampler_->probing()) {
-        const infra::ParkTimeout probe = sampler_->park_ms(now);
+    if (driver_.probing()) {
+        const infra::ParkTimeout probe = driver_.probe_park_ms(now);
         if (probe < ms)
             ms = probe;
     }
@@ -237,13 +229,11 @@ bool HdRenderer::ask_moved_() const noexcept {
 }
 
 bool HdRenderer::panel_asked_() const noexcept {
-    return !drawn_ || drawn_->gen != reader_.seen();
+    return painter_.asked(reader_.seen());
 }
 
 bool HdRenderer::panel_owed_() const noexcept {
-    if (panel_asked_())
-        return true;
-    return !same_view(view_(), drawn_->view);
+    return painter_.owed(reader_.seen(), view_());
 }
 
 HdBadgeView HdRenderer::view_() const noexcept {
@@ -271,39 +261,21 @@ bool HdRenderer::motion_due_at_(os::RawMonotonicClock::time_point now) const noe
     return card_() && hd_page_moves(ask_.page) && (!moving_ || motion_due_.expired_at(now));
 }
 
-bool HdRenderer::canvas_fresh_() const noexcept {
-    return !drawn_ || drawn_->fill != fill_gen_;
-}
-
-bool HdRenderer::stale_(FlipBuffer buffer) const noexcept {
-    const HdRect g = ledger_.peek(buffer, HdDirtyLedger::Region::Game);
-    return !g.is_empty() || cards_stale_(buffer);
-}
-
-bool HdRenderer::cards_stale_(FlipBuffer buffer) const noexcept {
-    for (const HdDirtyLedger::Region r : kCards) {
-        const HdRect box = ledger_.peek(buffer, r);
-        if (!box.is_empty())
-            return true;
-    }
-    return false;
-}
-
 bool HdRenderer::flip_wanted_() const noexcept {
     if (!holds_)
         return false;
     const auto sent = holds_->last_sent();
-    return !sent || stale_(*sent);
+    return !sent || painter_.stale(*sent);
 }
 
 std::optional<FlipBuffer> HdRenderer::flip_target_(HdFlipHolds::Instant now) const noexcept {
     if (const auto sent = holds_->last_sent())
         return sent->other();
     for (const FlipBuffer b : kFlipBuffers)
-        if (holds_->owned(b, now) && !stale_(b))
+        if (holds_->owned(b, now) && !painter_.stale(b))
             return b;
-    if (job_.step() == BackdropJob::Step::Copy)
-        return job_.target();
+    if (driver_.job_step() == BackdropJob::Step::Copy)
+        return driver_.job_target();
     for (const FlipBuffer b : kFlipBuffers)
         if (holds_->owned(b, now))
             return b;
@@ -311,11 +283,11 @@ std::optional<FlipBuffer> HdRenderer::flip_target_(HdFlipHolds::Instant now) con
 }
 
 bool HdRenderer::can_progress_(os::RawMonotonicClock::time_point now) const noexcept {
-    switch (job_.step()) {
+    switch (driver_.job_step()) {
         case BackdropJob::Step::Scale:
             return true;
         case BackdropJob::Step::Copy:
-            return holds_->owned(job_.target(), w_.clock.now());
+            return holds_->owned(driver_.job_target(), w_.clock.now());
         case BackdropJob::Step::Idle:
             break;
     }
@@ -327,8 +299,8 @@ bool HdRenderer::can_progress_(os::RawMonotonicClock::time_point now) const noex
     const auto o = flip_target_(at);
     if (!o || !holds_->owned(*o, at))
         return false;
-    const HdRect g = ledger_.peek(*o, HdDirtyLedger::Region::Game);
-    return g.is_empty() || job_.committed();
+    const HdRect g = painter_.game_box(*o);
+    return g.is_empty() || driver_.job_committed();
 }
 
 std::optional<HdFlipHolds::Span> HdRenderer::wait_ns_(HdFlipHolds::Instant now) const noexcept {
@@ -338,9 +310,9 @@ std::optional<HdFlipHolds::Span> HdRenderer::wait_ns_(HdFlipHolds::Instant now) 
         if (until && (!best || *until - now < *best))
             best = *until - now;
     };
-    if (job_.step() == BackdropJob::Step::Copy)
-        consider(job_.target());
-    if (job_.step() == BackdropJob::Step::Idle && flip_wanted_()) {
+    if (driver_.job_step() == BackdropJob::Step::Copy)
+        consider(driver_.job_target());
+    if (driver_.job_step() == BackdropJob::Step::Idle && flip_wanted_()) {
         if (const auto sent = holds_->last_sent()) {
             consider(sent->other());
         } else {
@@ -353,29 +325,30 @@ std::optional<HdFlipHolds::Span> HdRenderer::wait_ns_(HdFlipHolds::Instant now) 
 
 bool HdRenderer::ensure_frame_() noexcept {
     const HdSurface& s = ask_.surface;
-    const std::size_t bytes = s.frame_bytes();
-    const bool stride_ok = s.stride_ok();
+    const std::size_t bytes = s.slot_bytes();
+    const bool stride_ok = s.slot_stride_ok();
+
     const bool fits = slots_
-        && bytes <= kMaxFrameBytes
-        && static_cast<std::size_t>(s.slot[0]) + bytes <= slots_->region().len
-        && static_cast<std::size_t>(s.slot[1]) + bytes <= slots_->region().len;
+        && s.canvas_bytes() <= kMaxFrameBytes
+        && static_cast<std::size_t>(s.slots.offset[0]) + bytes <= slots_->region().len
+        && static_cast<std::size_t>(s.slots.offset[1]) + bytes <= slots_->region().len;
     if (s.size().empty() || !stride_ok || !fits) {
         st_.state = HdOsdStatus::State::Failed;
         st_.fail = HdOsdStatus::Fail::NoSlotWindow;
         publish_();
         return false;
     }
-    const std::size_t px = s.pixel_count();
+    const std::size_t px = s.canvas_pixels();
     if (frame_.size() != px)
         frame_.assign(px, 0);
     return true;
 }
 
 void HdRenderer::close_job_() noexcept {
-    job_.abort();
+    driver_.abort();
     epoch_valid_ = false;
     pending_ = false;
-    drawn_.reset();
+    painter_.reset_drawn();
 }
 
 std::unique_ptr<HdRaster>& HdRenderer::raster_() noexcept {
@@ -386,7 +359,7 @@ bool HdRenderer::retheme_(HdLook look) noexcept {
     std::unique_ptr<HdRaster>& was = raster_();
     set_look(look);
     close_job_();
-    scaler_.open(theme_);
+    driver_.open(theme_);
     if (!raster_open_)
         return true;
     if (&raster_() != &was)
@@ -398,59 +371,6 @@ bool HdRenderer::retheme_(HdLook look) noexcept {
     st_.fail = HdOsdStatus::Fail::RasterInit;
     publish_();
     return false;
-}
-
-void HdRenderer::paint_canvas_() noexcept {
-    bg_seen_ = ask_.bg;
-    idle_seen_ = ask_.idle;
-    shows_seen_ = ask_.shows;
-    PxPlane canvas = frame_plane_();
-    const FrontEndPattern* pattern = pattern_for_(ask_.bg);
-    if (!pattern) {
-        const std::uint16_t fill = hd_pack565(theme_.primary);
-        std::fill(frame_.begin(), frame_.end(), fill);
-        return;
-    }
-    const HdRect box = ask_.surface.bounds();
-    black_.paint(canvas, canvas.bounds());
-    const bool dark = ask_.idle == FrontEndIdle::Dark || ask_.idle == FrontEndIdle::DarkLogo;
-    if (!dark)
-        pattern->paint(canvas, box);
-    logo_.paint(canvas, box, ask_.idle, logo_knobs_, now_());
-
-    const HdRect lit = !dark
-        ? box
-        : (ask_.idle == FrontEndIdle::DarkLogo ? logo_.dark_box().intersect(box) : HdRect{});
-    curtain(canvas, lit, ask_.idle);
-}
-
-void HdRenderer::load_wallpaper_() noexcept {
-    wallpaper_label_ = ask_.ini_label;
-    if (!w_.vfs)
-        return;
-    wallpaper_.load(*w_.vfs, ask_.ini_label.view());
-}
-
-const FrontEndPattern* HdRenderer::pattern_for_(FrontEndBg bg) const noexcept {
-    switch (bg) {
-        case FrontEndBg::None:
-            return nullptr;
-        case FrontEndBg::Wallpaper:
-            return &wallpaper_;
-        case FrontEndBg::HBars1:
-            return &hbars1_;
-        case FrontEndBg::HBars2:
-            return &hbars2_;
-        case FrontEndBg::VBars1:
-            return &vbars1_;
-        case FrontEndBg::VBars2:
-            return &vbars2_;
-        case FrontEndBg::Spectrum:
-            return &spectrum_;
-        case FrontEndBg::Black:
-            return &black_;
-    }
-    return nullptr;
 }
 
 bool HdRenderer::card_() const noexcept {
@@ -466,16 +386,13 @@ void HdRenderer::start_epoch_(const HdLayout& layout) noexcept {
     epoch_valid_ = true;
     layout_ = layout;
     glass_.relayout(theme_, layout);
-    ledger_.reset(layout.panel, layout.band, hd_beside_panel(layout));
-    paint_canvas_();
-    job_.reset_canvas();
+    painter_.reset_epoch(layout);
+    canvas_.paint(frame_plane_(), ask_, theme_);
+    driver_.reset_canvas();
     seq_ = {};
     if (holds_)
         holds_->new_epoch();
-    canvas_gen_ = canvas_gen_.next();
-    fill_gen_ = canvas_gen_;
     shown_gen_ = {};
-    drawn_.reset();
     pacer_.resync();
     if (raster_())
         raster_()->relayout(layout);
@@ -499,18 +416,14 @@ void HdRenderer::draw_() noexcept {
         return;
     }
 
-    const bool wallpaper_edge = ask_.bg == FrontEndBg::Wallpaper
-        && (ask_.bg != bg_seen_ || ask_.ini_label != wallpaper_label_);
-    if (wallpaper_edge)
-        load_wallpaper_();
+    const bool wallpaper = canvas_.wallpaper_edge(ask_);
+    if (wallpaper)
+        canvas_.load_wallpaper(ask_, w_.vfs);
     if (!epoch_valid_
         || ask_.epoch != epoch_seen_
         || layout != layout_
-        || ask_.bg != bg_seen_
-        || ask_.idle != idle_seen_
-        || ask_.shows != shows_seen_
-        || wallpaper_edge
-        || logo_.move_due(ask_.idle, now_()))
+        || wallpaper
+        || canvas_.repaint_owed(ask_))
         start_epoch_(layout);
     deadline_ = false;
     st_.fps = pacer_.fps();
@@ -519,28 +432,52 @@ void HdRenderer::draw_() noexcept {
     const bool card = card_();
     const bool asked = panel_asked_();
     if (panel_owed_() && card) {
-        panel_step_(layout, *window, asked);
+        const os::RawMonotonicClock::time_point t0 = now_();
+        const HdBadgeView shown = view_();
+        HdDirty dirty = painter_.render(*raster_(), ask_, shown, *window);
+
+        if (!painter_.canvas_fresh(driver_.fill_gen()) && painter_.spills(dirty, layout)) {
+            start_epoch_(layout);
+            dirty = painter_.render(*raster_(), ask_, shown, *window);
+        }
+        const os::RawMonotonicClock::time_point tr1 = now_();
+        st_.render_us.note(span_us(t0, tr1));
+        painter_.note_drawn(reader_.seen(), shown, driver_.fill_gen());
+        const auto at = w_.clock.now();
+        const HdPanelPainter::Mark mark = painter_
+                                              .mark(ask_, layout, dirty, paint_frame_(true), at);
+        if (mark.changed && asked && !pending_) {
+            pending_ = true;
+            pending_stamp_ = std::nullopt;
+            if (ask_.stamp_ns != 0)
+                pending_stamp_ = os::RawMonotonicClock::time_point{
+                    std::chrono::nanoseconds{ask_.stamp_ns}
+                };
+        }
+        place_(at, mark.wrote);
+        const os::RawMonotonicClock::time_point t1 = now_();
+        st_.panel_us.note(span_us(t0, t1));
+        if (t1 - t0 >= std::chrono::nanoseconds{kDeadlineNs})
+            deadline_ = true;
     } else if (!card) {
 
-        bool ready = !canvas_fresh_();
-        if (canvas_fresh_()) {
+        const bool fresh = painter_.canvas_fresh(driver_.fill_gen());
+        bool ready = !fresh;
+        if (fresh) {
             const auto at = w_.clock.now();
+            const HdPanelPainter::Frame frame = paint_frame_(false);
             for (const FlipBuffer b : kFlipBuffers) {
                 if (!holds_->owned(b, at))
                     continue;
-                copy_rect_(b, s.bounds(), false);
-                for (const HdDirtyLedger::Region r :
-                     {HdDirtyLedger::Region::Panel,
-                      HdDirtyLedger::Region::Band,
-                      HdDirtyLedger::Region::Game})
-                    (void)ledger_.take(b, r);
+                painter_.copy_rect(b, s.bounds(), frame);
+                painter_.take_all(b);
                 ready = true;
             }
             if (ready)
-                handoff_();
+                painter_.handoff(frame);
         }
         if (ready)
-            drawn_ = PanelDrawn{reader_.seen(), view_(), fill_gen_};
+            painter_.note_drawn(reader_.seen(), view_(), driver_.fill_gen());
     } else {
         place_(w_.clock.now());
     }
@@ -569,114 +506,10 @@ void HdRenderer::draw_() noexcept {
     publish_();
 }
 
-void HdRenderer::panel_step_(const HdLayout& layout, PxPlane panel, bool asked) noexcept {
-    const HdSurface& s = ask_.surface;
-    const HdRect menu = hd_menu_box(layout);
-    const os::RawMonotonicClock::time_point t0 = now_();
-    const HdBadgeView shown = view_();
-    const auto render = [&] {
-        return raster_()->render(ask_.page, shown, panel);
-    };
-    HdDirty dirty = render();
-
-    if (!canvas_fresh_() && spills_(dirty, layout)) {
-        start_epoch_(layout);
-        dirty = render();
-    }
-    const os::RawMonotonicClock::time_point tr1 = now_();
-    st_.render_us.note(span_us(t0, tr1));
-    drawn_ = PanelDrawn{reader_.seen(), shown, fill_gen_};
-
-    struct Box {
-        HdDirtyLedger::Region region = HdDirtyLedger::Region::Panel;
-        HdRect r{};
-    };
-
-    std::array<Box, kCards.size() * HdDirty::kMaxRects> boxes{};
-    std::uint8_t n = 0;
-    bool each_fits = true;
-    const PixelCount max_px = in_place_px_();
-    for (std::uint8_t i = 0; i < dirty.count && i < dirty.rects.size(); ++i) {
-        const HdRect drawn = dirty.rects[i].placed_in(menu);
-        for (const HdDirtyLedger::Region region : kCards) {
-            const HdRect card = region == HdDirtyLedger::Region::Band ? layout.band : layout.panel;
-            const HdRect clipped = drawn.intersect(card).intersect(s.bounds());
-            if (clipped.is_empty())
-                continue;
-            if (pixels_of(clipped) > max_px)
-                each_fits = false;
-            boxes[n++] = Box{region, clipped};
-        }
-    }
-    if (n > 0 && asked && !pending_) {
-        pending_ = true;
-        pending_stamp_ = std::nullopt;
-        if (ask_.stamp_ns != 0)
-            pending_stamp_ = os::RawMonotonicClock::time_point{
-                std::chrono::nanoseconds{ask_.stamp_ns}
-            };
-    }
-    bool wrote = false;
-    const auto at = w_.clock.now();
-    for (std::uint8_t i = 0; i < n; ++i) {
-        ledger_.mark(boxes[i].region, boxes[i].r);
-        if (each_fits)
-            wrote = copy_stale_(at) || wrote;
-    }
-    place_(at, wrote);
-    const os::RawMonotonicClock::time_point t1 = now_();
-    st_.panel_us.note(span_us(t0, t1));
-    if (t1 - t0 >= std::chrono::nanoseconds{kDeadlineNs})
-        deadline_ = true;
-}
-
-void HdRenderer::handoff_() noexcept {
-    const os::RawMonotonicClock::time_point t0 = now_();
-    if (!slots_->scanout_handoff())
-        st_.flush_fails.add();
-    st_.flush_us.note(span_us(t0, now_()));
-}
-
-PixelCount HdRenderer::in_place_px_() const noexcept {
-
-    constexpr std::uint64_t kQuarterDivisor = 4;
-    return ask_.surface.size().area() / kQuarterDivisor;
-}
-
-bool HdRenderer::copy_stale_(HdFlipHolds::Instant at) noexcept {
-    const PixelCount max_px = in_place_px_();
-    bool wrote = false;
-    for (const FlipBuffer b : kFlipBuffers) {
-        for (const HdDirtyLedger::Region r : kCards) {
-            const HdRect box = ledger_.peek(b, r);
-            if (box.is_empty())
-                continue;
-            if (!holds_->owned(b, at) && pixels_of(box) > max_px)
-                continue;
-            copy_rect_(b, ledger_.take(b, r));
-            wrote = true;
-        }
-    }
-    return wrote;
-}
-
-bool HdRenderer::spills_(const HdDirty& dirty, const HdLayout& layout) const noexcept {
-    if (layout.band.is_empty())
-        return false;
-    const HdRect menu = hd_menu_box(layout);
-    for (std::uint8_t i = 0; i < dirty.count && i < dirty.rects.size(); ++i) {
-        const HdRect drawn = dirty.rects[i].placed_in(menu);
-        const HdRect over = drawn.intersect(layout.game);
-        if (!over.is_empty())
-            return true;
-    }
-    return false;
-}
-
 void HdRenderer::place_(HdFlipHolds::Instant at, bool wrote) noexcept {
-    if (copy_stale_(at) || wrote)
-        handoff_();
-    if (const auto sent = holds_->last_sent(); pending_ && sent && !cards_stale_(*sent))
+    const HdPanelPainter::Frame frame = paint_frame_(card_());
+    painter_.place(frame, at, wrote);
+    if (const auto sent = holds_->last_sent(); pending_ && sent && !painter_.cards_stale(*sent))
         visible_(now_(), false);
 }
 
@@ -688,14 +521,13 @@ bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
         return false;
     const FlipBuffer o = *target;
     place_(at);
-    const HdRect game = ledger_.peek(o, HdDirtyLedger::Region::Game);
-    if (!game.is_empty()) {
-        if (job_.busy())
+    if (painter_.game_stale(o)) {
+        if (driver_.job_busy())
             return false;
-        job_.begin_copy(o, game, canvas_());
-        return job_.busy();
+        driver_.begin_copy(o, painter_.game_box(o), paint_frame_(card_()), layout_);
+        return driver_.job_busy();
     }
-    if (cards_stale_(o))
+    if (painter_.cards_stale(o))
         return false;
 
     const HdSurface& s = ask_.surface;
@@ -704,10 +536,10 @@ bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
         .epoch = ask_.epoch,
         .seq = next,
         .view = FbView{
-            .offset = o.in(s.slot),
+            .offset = o.in(s.slots.offset),
             .size = PictureSize{PicturePixels::of(s.w), PictureRows::of(s.h)},
-            .stride = s.stride,
-            .format = FbView::FbFormat::Rgb565
+            .stride = s.slots.stride,
+            .layout = s.slots.layout
         }
     };
     if (!holds_->lend(o, at, slot))
@@ -716,9 +548,9 @@ bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
     st_.state = HdOsdStatus::State::Showing;
     const os::RawMonotonicClock::time_point sent = now_();
     const CanvasGen gen = holds_->gen(o);
-    if (gen != shown_gen_ && gen != fill_gen_ && gen != CanvasGen{}) {
+    if (gen != shown_gen_ && gen != driver_.fill_gen() && gen != CanvasGen{}) {
         vis_.backdrop();
-        st_.bd_us.note(span_us(gen_started_, sent));
+        st_.bd_us.note(span_us(driver_.gen_started(), sent));
     }
     shown_gen_ = gen;
     if (pending_)
@@ -727,39 +559,12 @@ bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
 }
 
 bool HdRenderer::slice_(os::RawMonotonicClock::time_point now) noexcept {
-    switch (job_.step()) {
-        case BackdropJob::Step::Scale: {
-            const os::RawMonotonicClock::time_point t0 = now_();
-            const HdRect box = job_.scale_band();
-            scale_ += now_() - t0;
-            if (job_.busy())
-                return true;
-            if (!box.is_empty())
-                ledger_.mark(HdDirtyLedger::Region::Game, box);
-            canvas_gen_ = canvas_gen_.next();
-            gen_started_ = job_started_;
-            st_.scale_us.note(us_of(scale_));
-            st_.sample_us.note(st_.read_us.last + st_.scale_us.last);
-            scale_ = {};
+    switch (driver_.bands(paint_frame_(card_()), painter_)) {
+        case HdBackdropDriver::Bands::Moved:
             return true;
-        }
-        case BackdropJob::Step::Copy: {
-            const FlipBuffer t = job_.target();
-            if (!holds_->owned(t, w_.clock.now()))
-                return false;
-            const os::RawMonotonicClock::time_point t0 = now_();
-            copy_rect_(t, job_.copy_band());
-            copy_ += now_() - t0;
-            if (job_.busy())
-                return true;
-            (void)ledger_.take(t, HdDirtyLedger::Region::Game);
-            holds_->set_gen(t, canvas_gen_);
-            handoff_();
-            st_.copy_us.note(us_of(copy_));
-            copy_ = {};
-            return true;
-        }
-        case BackdropJob::Step::Idle:
+        case HdBackdropDriver::Bands::Waiting:
+            return false;
+        case HdBackdropDriver::Bands::Idle:
             break;
     }
     if (!pacer_.due(now))
@@ -768,36 +573,23 @@ bool HdRenderer::slice_(os::RawMonotonicClock::time_point now) noexcept {
     ++ticks_;
     st_.skipped = static_cast<std::uint32_t>(pacer_.missed());
 
-    if (!sampler_ || layout_.game.is_empty() || !samples_())
+    if (!driver_.samplable() || layout_.game.is_empty() || !samples_())
         return false;
     return read_(now);
 }
 
 bool HdRenderer::read_(os::RawMonotonicClock::time_point now) noexcept {
-    job_started_ = now;
-
-    const bool refilled = canvas_gen_ == fill_gen_;
-    const os::RawMonotonicClock::time_point t_read0 = now_();
-    const auto img = job_.read(*sampler_, t_read0, canvas_(), refilled);
-    const os::RawMonotonicClock::time_point t_read1 = now_();
-    st_.read_us.note(span_us(t_read0, t_read1));
-    if (img.stuck) {
-        st_.state = HdOsdStatus::State::Failed;
-        st_.fail = HdOsdStatus::Fail::PortStuck;
-        st_.fps = pacer_.fps();
-        publish_();
-        return false;
+    switch (driver_.read(now, paint_frame_(card_()), layout_)) {
+        case HdBackdropDriver::ReadResult::Stuck:
+            st_.fps = pacer_.fps();
+            publish_();
+            return false;
+        case HdBackdropDriver::ReadResult::Scaling:
+            return true;
+        case HdBackdropDriver::ReadResult::Idle:
+            return false;
     }
-    st_.backdrop_w = img.live ? img.width : 0;
-    st_.backdrop_h = img.live ? img.rgb.rows : PictureRows{};
-    st_.stride_mib = img.stride_mib;
-    st_.lowlat = img.lowlat;
-    if (img.live && img.same && !refilled)
-        ++st_.bd_same;
-    if (!job_.busy()) {
-        st_.sample_us.note(st_.read_us.last);
-    }
-    return job_.busy();
+    return false;
 }
 
 void HdRenderer::visible_(os::RawMonotonicClock::time_point now, bool by_flip) noexcept {
@@ -812,56 +604,18 @@ void HdRenderer::visible_(os::RawMonotonicClock::time_point now, bool by_flip) n
 }
 
 PxPlane HdRenderer::frame_plane_() noexcept {
-    return PxPlane{.pixels = std::span<std::uint16_t>{frame_}, .row_px = ask_.surface.row_len()};
+    return PxPlane{.pixels = std::span<std::uint16_t>{frame_}, .row_px = ask_.surface.w};
 }
 
-BackdropJob::Canvas HdRenderer::canvas_() noexcept {
-    return BackdropJob::Canvas{
+HdPanelPainter::Frame HdRenderer::paint_frame_(bool compose) noexcept {
+    return HdPanelPainter::Frame{
         .frame = frame_plane_(),
-        .game = layout_.game,
-        .picture = layout_.picture,
-        .targets = glass_.targets(),
-        .glass = glass_.bounds()
+        .surface = ask_.surface,
+        .glass = glass_,
+        .holds = *holds_,
+        .slots = *slots_,
+        .compose = compose
     };
-}
-
-void HdRenderer::copy_rect_(FlipBuffer buffer, HdRect rect, bool compose) noexcept {
-    const HdSurface& s = ask_.surface;
-    if (!s.bounds().contains(rect))
-        return;
-    const std::optional<PxPlane> box = frame_plane_().sub(rect);
-    if (!box)
-        return;
-    const std::size_t bytes = s.frame_bytes();
-    std::span<std::byte> dst = slots_->view(buffer.in(s.slot), bytes);
-    const auto put = [&](std::int32_t x, std::int32_t y, std::span<const std::uint16_t> px) {
-        const std::size_t at = s.byte_offset(
-            static_cast<std::uint32_t>(x),
-            static_cast<std::uint32_t>(y)
-        );
-        hal::copy_wide(dst.subspan(at), std::as_bytes(px));
-    };
-
-    const bool glass = compose && card_();
-    for (std::int32_t y = 0; y < rect.h; ++y) {
-        const auto row = box->row(PlaneRow{y}).first(static_cast<std::size_t>(rect.w));
-        const std::int32_t at_y = rect.y + y;
-        const HdRect g = glass ? glass_.span_at(at_y, rect.x, rect.x + rect.w) : HdRect{};
-        if (g.is_empty()) {
-            put(rect.x, at_y, row);
-            continue;
-        }
-        const auto left = static_cast<std::size_t>(g.x - rect.x);
-        const auto mid = static_cast<std::size_t>(g.w);
-        if (left > 0)
-            put(rect.x, at_y, row.first(left));
-        put(g.x, at_y, glass_.compose(row.subspan(left, mid), g.x, at_y));
-        if (left + mid < row.size())
-            put(g.x + g.w, at_y, row.subspan(left + mid));
-    }
-    vis_.copied(
-        static_cast<std::size_t>(rect.w) * kRgb565PixelBytes * static_cast<std::size_t>(rect.h)
-    );
 }
 
 }

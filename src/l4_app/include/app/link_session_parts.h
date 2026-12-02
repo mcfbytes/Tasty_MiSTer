@@ -176,4 +176,114 @@ struct LinkSessionParts {
     infra::OptRef<OsdMaskCell> osd_mask_cell{};
 };
 
+struct SessionSeats {
+
+    VideoWire& video;
+    const input::RumblePlayersCell& rumble_players;
+    OsdWire& osd;
+
+    LinkTxChannel<SeatTag::Main>& link_inbox;
+    LinkRxChannel<SeatTag::Main>& link_rx;
+    FabricCell& fabric_cell;
+    SwitchPark& switch_park;
+    const ConfigCell& config_cell;
+    IdentityRecordCell& identity_record_cell;
+
+    LinkTxChannel<SeatTag::Ui>& ui_inbox;
+    LinkTxChannel<SeatTag::Input>& input_inbox;
+    LinkRouter& router;
+
+    infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask{};
+
+    svc::disc::DiscReadService& unbound_discs;
+    hal::PinLevelCell& pin_levels;
+
+    xthread::WakeFlag& main_wake;
+    reactor::Executive& exec;
+    reactor::CoreState& core_state;
+    const os::IClock& clock;
+
+    svc::input::InputEmitter& input_emitter;
+    LogLane& log_lane;
+    ICheatApply& cheats;
+
+    CoreBay& bay;
+    BayReleasesCell& bay_releases;
+
+    infra::OptRef<const svc::Vfs> vfs{};
+
+    infra::OptRef<UartModeController::Handoffs> uart_handoffs{};
+
+    hal::DoorbellPolicy doorbells{};
+    infra::OptRef<hal::IOcramRun> ocram_run{};
+    infra::OptRef<hal::IBoardLink> board_link{};
+    hal::FpgaAperture fpga_mem{};
+    hal::PhysRegion lw_window{};
+    std::span<std::uint32_t> lw_image{};
+    infra::OptRef<hal::IRegPort<hal::SysDirectory>> lw_header{};
+    os::UioLineSpace doorbell_nodes{};
+    os::CpuMask doorbell_cpus{};
+    infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots{};
+    infra::OptRef<proto::IStorageChannel> storage_channel{};
+    infra::OptRef<hal::DiskLamp> lamp{};
+    infra::OptRef<xthread::WakeFlag> disk_activity{};
+    infra::OptRef<cores::RemountCell> remount{};
+    infra::OptRef<cores::MountReadsCell> mount_reads{};
+    BoardOps board_ops{};
+    infra::OptRef<const cores::SaveCopyCell> save_copy{};
+
+    LinkSessionParts::Services services;
+    infra::OptRef<OsdMaskCell> osd_mask_cell{};
+
+    [[nodiscard]] LinkSessionParts parts() const noexcept {
+        return LinkSessionParts{
+            .video = video,
+            .rumble_players = rumble_players,
+            .osd = osd,
+            .link_inbox = link_inbox,
+            .link_rx = link_rx,
+            .fabric_cell = fabric_cell,
+            .switch_park = switch_park,
+            .config_cell = config_cell,
+            .identity_record_cell = identity_record_cell,
+            .ui_inbox = ui_inbox,
+            .input_inbox = input_inbox,
+            .router = router,
+            .diag_ask = diag_ask,
+            .unbound_discs = unbound_discs,
+            .pin_levels = pin_levels,
+            .main_wake = main_wake,
+            .exec = exec,
+            .core_state = core_state,
+            .clock = clock,
+            .input_emitter = input_emitter,
+            .log_lane = log_lane,
+            .cheats = cheats,
+            .bay = bay,
+            .bay_releases = bay_releases,
+            .vfs = vfs,
+            .uart_handoffs = uart_handoffs,
+            .doorbells = doorbells,
+            .ocram_run = ocram_run,
+            .board_link = board_link,
+            .fpga_mem = fpga_mem,
+            .lw_window = lw_window,
+            .lw_image = lw_image,
+            .lw_header = lw_header,
+            .doorbell_nodes = doorbell_nodes,
+            .doorbell_cpus = doorbell_cpus,
+            .status_snapshots = status_snapshots,
+            .storage_channel = storage_channel,
+            .lamp = lamp,
+            .disk_activity = disk_activity,
+            .remount = remount,
+            .mount_reads = mount_reads,
+            .board_ops = board_ops,
+            .save_copy = save_copy,
+            .services = services,
+            .osd_mask_cell = osd_mask_cell,
+        };
+    }
+};
+
 }

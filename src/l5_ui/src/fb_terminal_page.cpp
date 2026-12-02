@@ -76,11 +76,13 @@ bool FbTerminalPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(FbTerminalPage);
     (void)out.page.title.assign(kNagTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
     std::size_t line = 0;
     for (const RowIndex r : rows(kFullOsdRows)) {
         const std::string_view text = line < std::size(kNagLines) ? kNagLines[line] : "";
-        out.rows[out.count++].classic = classic_row(osd_row_at(r.before()), text);
+        PageRow row;
+        row.classic = classic_row(osd_row_at(r.before()), text);
+        if (!out.push(row))
+            break;
         ++line;
     }
     return true;

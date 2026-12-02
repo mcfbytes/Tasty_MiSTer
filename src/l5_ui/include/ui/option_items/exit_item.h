@@ -12,8 +12,6 @@ class ExitItem final : public OptionItem {
 public:
     ExitItem() noexcept : OptionItem(Kind::Exit) {}
 
-    [[nodiscard]] bool rings_at_root() const noexcept override { return true; }
-
 private:
     Carry on_build(const Source& in, const BuildEnv& env) override;
     std::string on_compose(const Look& look) const override;

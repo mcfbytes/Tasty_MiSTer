@@ -68,49 +68,52 @@ Ex<hal::LinkWord> ProbeOps::emit_gamma_probe() {
     return *op;
 }
 
-Ex<GeometryPass> ProbeOps::sample_video_geometry(
+Ex<GeometryResult> ProbeOps::sample_video_geometry(
     bool force,
-    GeometryGate& gate,
+    const GeometryGate& gate,
     IFilterResend& filters
 ) {
-    GeometryPass pass{};
-    pass.sample = gate.last;
-
-    const auto vres = read_vres_(gate, force, pass);
+    const auto vres = read_vres_(gate, force);
     if (!vres)
         return std::unexpected(vres.error());
-    const auto fb = read_fb_par_(gate, force, vres->res_changed, pass);
+    const auto fb = read_fb_par_(gate, force, vres->res_changed, vres->sample);
     if (!fb)
         return std::unexpected(fb.error());
-    pass.changed = vres->vi_seen && (vres->res_changed || fb->fb_changed);
+    const bool changed = vres->vi_seen && (vres->res_changed || fb->fb_changed);
 
-    if (auto r = send_yc_(force, pass); !r)
-        return std::unexpected(r.error());
-    const bool resend = pass.changed && !gate.policy.front_end;
-    const auto flt = send_vfilter_(gate, resend, filters, pass);
+    const auto yc = send_yc_(force || changed);
+    if (!yc)
+        return std::unexpected(yc.error());
+    const bool resend = changed && !gate.policy.front_end;
+    const auto flt = send_vfilter_(gate, resend, filters, fb->sample);
     if (!flt)
         return std::unexpected(flt.error());
     if (resend && !flt->tail_deferred) {
-        if (auto r = send_scaling_(gate.policy, pass.sample); !r)
+        if (auto r = send_scaling_(gate.policy, flt->sample); !r)
             return std::unexpected(r.error());
     }
 
-    gate.last_res = vres->res;
-    gate.last_fb_crc = fb->crc;
-    gate.last_flt_flags = flt->flags;
-    gate.vi_seen = vres->vi_seen;
-    gate.last = pass.sample;
+    GeometryResult out{};
+    out.gate = gate;
+    out.gate.last_res = vres->res;
+    out.gate.last_fb_crc = fb->crc;
+    out.gate.last_flt_flags = flt->flags;
+    out.gate.vi_seen = vres->vi_seen;
+    out.gate.last = flt->sample;
+    out.pass.sample = flt->sample;
+    out.pass.res_changed = vres->res_changed;
+    out.pass.fb_changed = fb->fb_changed;
+    out.pass.changed = changed;
+    out.pass.resent = flt->resent;
+    out.pass.yc_sent = *yc;
     link_.close();
-    return pass;
+    return out;
 }
 
-Ex<ProbeOps::VresStep> ProbeOps::read_vres_(
-    const GeometryGate& gate,
-    bool force,
-    GeometryPass& pass
-) {
+Ex<ProbeOps::VresStep> ProbeOps::read_vres_(const GeometryGate& gate, bool force) {
     VresStep out{};
     out.vi_seen = gate.vi_seen;
+    out.sample = gate.last;
     if (auto op = link_.command(proto::UioOp::GetVres); !op) {
         return std::unexpected(op.error());
     }
@@ -119,8 +122,7 @@ Ex<ProbeOps::VresStep> ProbeOps::read_vres_(
         return std::unexpected(res.error());
     out.res = ResWord::of(*res);
     out.res_changed = (out.res != gate.last_res);
-    pass.res_changed = out.res_changed;
-    pass.sample.res = out.res;
+    out.sample.res = out.res;
     if (!out.res_changed && !force)
         return out;
     if (out.res_changed)
@@ -132,7 +134,7 @@ Ex<ProbeOps::VresStep> ProbeOps::read_vres_(
             return std::unexpected(r.error());
         w = *r;
     }
-    pass.sample = pass.sample.with_vres_run(run);
+    out.sample = out.sample.with_vres_run(run);
     return out;
 }
 
@@ -140,16 +142,16 @@ Ex<ProbeOps::FbParStep> ProbeOps::read_fb_par_(
     const GeometryGate& gate,
     bool force,
     bool res_changed,
-    GeometryPass& pass
+    const VideoSample& base
 ) {
     FbParStep out{};
+    out.sample = base;
     auto op = link_.command(proto::UioOp::GetFbPar);
     if (!op)
         return std::unexpected(op.error());
     out.crc = FbParCrc::of(*op);
     out.fb_changed = (out.crc != gate.last_fb_crc);
-    pass.fb_changed = out.fb_changed;
-    pass.sample.fb_crc = out.crc;
+    out.sample.fb_crc = out.crc;
     if (!out.fb_changed && !force && !res_changed)
         return out;
     std::array<hal::LinkWord, VideoSample::kFbParRunWords> run{};
@@ -159,13 +161,13 @@ Ex<ProbeOps::FbParStep> ProbeOps::read_fb_par_(
             return std::unexpected(r.error());
         w = *r;
     }
-    pass.sample = pass.sample.with_fb_par_run(run);
+    out.sample = out.sample.with_fb_par_run(run);
     return out;
 }
 
-Ex<void> ProbeOps::send_yc_(bool force, GeometryPass& pass) {
-    if (!pass.changed && !force)
-        return {};
+Ex<bool> ProbeOps::send_yc_(bool needed) {
+    if (!needed)
+        return false;
 
     if (auto r = link_.command(
             proto::LinkSel::Io,
@@ -177,35 +179,35 @@ Ex<void> ProbeOps::send_yc_(bool force, GeometryPass& pass) {
     if (auto r = link_.write_byte(0x00); !r) {
         return std::unexpected(r.error());
     }
-    pass.yc_sent = true;
-    return {};
+    return true;
 }
 
 Ex<ProbeOps::VfilterStep> ProbeOps::send_vfilter_(
     const GeometryGate& gate,
     bool resend,
     IFilterResend& filters,
-    GeometryPass& pass
+    const VideoSample& base
 ) {
     VfilterStep out{};
     out.flags = gate.last_flt_flags;
+    out.sample = base;
     auto op = link_.command(proto::UioOp::SetFltNum);
     if (!op)
         return std::unexpected(op.error());
     const FltFlags flt = FltFlags::of(*op);
-    pass.sample.flt_flags = flt;
+    out.sample.flt_flags = flt;
     bool gate_open = false;
     if (flt.present() && (resend || gate.last_flt_flags != flt)) {
         out.flags = flt;
         if (auto r = gate.policy.filter_mode.write_to(link_); !r) {
             return std::unexpected(r.error());
         }
-        pass.resent = true;
+        out.resent = true;
         gate_open = true;
     }
 
     if (gate_open)
-        out.tail_deferred = filters.plan_filter_send(pass.sample, resend);
+        out.tail_deferred = filters.plan_filter_send(out.sample, resend);
 
     if (gate_open && !out.tail_deferred) {
         if (auto r = link_.command(proto::UioOp::SetFltCoef); !r) {

@@ -2,6 +2,7 @@
 #include "boards/agilex5/agilex5_fb_scanout.h"
 
 #include "hal/board_profile.h"
+#include "hal/boards_table.h"
 #include "hal/fact_field.h"
 #include "hal/reg_block.h"
 #include "hal/types.h"
@@ -10,6 +11,14 @@
 namespace mister::boards::agilex5 {
 
 using Reg = Layout::Reg;
+
+static_assert(
+    Layout::Width::kMax == hal::kDe25ScanoutLimits.max_width
+        && Layout::Height::kMax == hal::kDe25ScanoutLimits.max_height
+        && Layout::Stride::kGrid == hal::kDe25ScanoutLimits.stride_grid
+        && Layout::Base::kGrid == hal::kDe25ScanoutLimits.base_align,
+    "the DE25 row's ScanoutLimits must be the block's Layout"
+);
 
 FbScanout FbScanout::attach(hal::BlockView<Layout> block, os::IDelay& delay) noexcept {
     FbScanout s(delay);
@@ -71,7 +80,7 @@ Ex<void> FbScanout::check_identity_() noexcept {
     return std::unexpected(seen.refusal(Errc::negotiation, ERR_SITE()));
 }
 
-std::optional<FbScanout::Settings> FbScanout::Settings::of(const ScanoutMode& m) noexcept {
+std::optional<FbScanout::Settings> FbScanout::Settings::of(const hal::ScanoutMode& m) noexcept {
     const auto width = Layout::Width::of(m.mode.width);
     const auto height = Layout::Height::of(m.mode.height);
     const auto stride = width ? Layout::Stride::of(m.mode.line, *width) : std::nullopt;
@@ -81,13 +90,14 @@ std::optional<FbScanout::Settings> FbScanout::Settings::of(const ScanoutMode& m)
     return Settings{*base, *width, *height, *stride};
 }
 
-Ex<void> FbScanout::show(const ScanoutMode& m) {
+Ex<void> FbScanout::show(const hal::ScanoutMode& m) {
     TASTY_SEAT_BODY(FbScanout);
     if (!view_.bound())
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     const auto settings = Settings::of(m);
     if (!settings)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    shown_.reset();
     for (const ShowStep step : kShowOrder) {
         switch (step) {
             case ShowStep::CtrlOff:
@@ -116,18 +126,39 @@ Ex<void> FbScanout::show(const ScanoutMode& m) {
 
     for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
         const hal::RegWord status = view_.word(Reg::Status);
-        if (status.intersects(Layout::kStatusAccepted))
+        if (status.intersects(Layout::kStatusAccepted)) {
+            shown_ = *settings;
             return {};
+        }
         if (waited >= Layout::kIdleBound)
             return std::unexpected(status.refusal(Errc::timeout, ERR_SITE()));
         delay_.sleep_for(Layout::kIdlePoll);
     }
 }
 
+bool FbScanout::flips_to(const hal::ScanoutMode& m) const noexcept {
+    const auto settings = Settings::of(m);
+    return view_.bound() && shown_ && settings && shown_->same_geometry(*settings);
+}
+
+Ex<void> FbScanout::flip(os::PhysAddr base) {
+    TASTY_SEAT_BODY(FbScanout);
+    if (!view_.bound() || !shown_)
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    const auto at = Layout::Base::of(base);
+    if (!at)
+        return std::unexpected(base.refusal(Errc::bad_format, ERR_SITE()));
+    view_.store(Reg::BaseLo, at->lo());
+    view_.store(Reg::BaseHi, at->hi());
+    shown_ = shown_->at(*at);
+    return {};
+}
+
 Ex<void> FbScanout::idle() {
     TASTY_SEAT_BODY(FbScanout);
     if (!view_.bound())
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    shown_.reset();
     view_.store(Reg::Ctrl, Layout::kCtrlOff);
     for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
         if (view_.word(Reg::Status).intersects(Layout::kStatusIdle))
@@ -140,6 +171,7 @@ Ex<void> FbScanout::idle() {
 }
 
 void FbScanout::leave() noexcept {
+    shown_.reset();
     view_ = hal::BlockView<Layout>{};
     lw_.reset();
 }

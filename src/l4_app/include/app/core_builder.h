@@ -180,7 +180,7 @@ public:
         struct Row {
             std::string_view name{};
             std::optional<CoreWindow> mapped{};
-            infra::OptRef<cores::ICoreWindow> borrowed{};
+            infra::OptRef<cores::IPcmFeed> fed{};
         };
 
         std::array<Row, cores::kMaxCoreWindows> rows{};

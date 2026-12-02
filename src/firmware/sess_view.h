@@ -5,6 +5,7 @@
 
 #include "infra/error.h"
 #include "infra/json_out.h"
+#include "infra/tally.h"
 
 namespace mister::fw {
 
@@ -30,6 +31,10 @@ struct SessView {
     std::uint32_t info_poll_pushes = 0;
     std::uint32_t open_saves_mounted = 0;
     std::uint32_t open_save_refusals = 0;
+    infra::Tally off_link_op_refusals{};
+    infra::Tally off_link_op_overflows{};
+    infra::Tally session_refused_edges{};
+    infra::Tally core_refused_steps{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
@@ -54,6 +59,10 @@ constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
     o.field("ipush", v.info_poll_pushes);
     o.field("osm", v.open_saves_mounted);
     o.field("osr", v.open_save_refusals);
+    o.field("olref", v.off_link_op_refusals);
+    o.field("olovf", v.off_link_op_overflows);
+    o.field("sedge", v.session_refused_edges);
+    o.field("cstep", v.core_refused_steps);
 }
 
 }

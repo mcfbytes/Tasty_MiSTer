@@ -40,7 +40,6 @@ public:
         SdRequest req;
         SectorAck ack{};
         BlockSize block_size{kDefaultBlockBytes};
-        BlockCount window_blocks{};
         WindowPolicy policy = WindowPolicy::Image;
     };
 

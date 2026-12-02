@@ -102,13 +102,13 @@ public:
 
     [[nodiscard]] std::uint32_t errors() const noexcept { return errors_; }
 
-    [[nodiscard]] hal::LinkWord mirror(std::uint8_t param) const noexcept {
-        return param < mirror_.size() ? mirror_[param] : hal::LinkWord{};
+    [[nodiscard]] hal::LinkWord mirror(PollParam param) const noexcept {
+        return param.slot() < mirror_.size() ? mirror_[param.slot()] : hal::LinkWord{};
     }
 
 private:
     void issue_(const user_io::PollShapeRow& row) noexcept;
-    void beat_(const user_io::PollShapeRow& row, std::uint8_t param) noexcept;
+    void beat_(const user_io::PollShapeRow& row, PollParam param) noexcept;
 
     void frame_beat_(
         const user_io::PollShapeRow& row,
@@ -116,7 +116,7 @@ private:
     ) noexcept;
     [[nodiscard]] bool push_(
         user_io::PollShape shape,
-        std::uint8_t param,
+        PollParam param,
         hal::LinkWord word
     ) noexcept;
 

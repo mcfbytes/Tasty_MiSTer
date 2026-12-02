@@ -20,7 +20,9 @@ target_link_libraries(mister_app_base
   PRIVATE tasty_options)
 
 add_library(mister_app_display STATIC
+  src/block_fb_scanout.cpp
   src/hps_framebuffer.cpp
+  src/link_fb_scanout.cpp
 )
 target_include_directories(mister_app_display PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_app_display
@@ -43,10 +45,13 @@ target_link_libraries(mister_app_channels
 add_library(mister_app_hd STATIC
   src/hd/backdrop_sampler.cpp
   src/hd/backdrop_scaler.cpp
+  src/hd/hd_backdrop_driver.cpp
+  src/hd/hd_canvas.cpp
   src/hd/hd_crumb.cpp
   src/hd/hd_dirty_ledger.cpp
   src/hd/hd_osd_main.cpp
   src/hd/hd_osd_screen.cpp
+  src/hd/hd_panel_painter.cpp
   src/hd/hd_glass.cpp
   src/hd/front_end_logo.cpp
   src/hd/wallpaper_pattern.cpp
@@ -133,11 +138,11 @@ add_library(mister_app_input STATIC
   src/input/input_build.cpp
   src/input/input_decode.cpp
   src/input/input_emit.cpp
+  src/input/input_epoll.cpp
   src/input/input_main.cpp
   src/input/input_pipeline.cpp
   src/input/joy_level_emitter.cpp
   src/input/stick_level_emitter.cpp
-  src/input/joy_menu_chords.cpp
   src/input/launcher_key_bridge.cpp
   src/input/link_pad_sink.cpp
   src/input/mouse_divider.cpp
@@ -370,10 +375,13 @@ tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
   app/xml_kind.h
 )
 tasty_add_header_checks(tasty_app_display_header_checks LIB mister_app_display HEADERS
+  app/block_fb_scanout.h
   app/fb_tenancy.h
   app/fb_view.h
   app/hps_framebuffer.h
+  app/link_fb_scanout.h
   app/output_geometry.h
+  app/fixed_output_geometry.h
 )
 tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels HEADERS
   app/block_grant.h
@@ -448,10 +456,14 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/slint_ordinals.h
   app/hd/slint_raster.h
   app/hd/hd_glass.h
+  app/hd/hd_canvas.h
+  app/hd/hd_panel_painter.h
+  app/hd/hd_backdrop_driver.h
   app/hd/hd_renderer.h
   app/hd/hd_visible_stats.h
   app/hd/hd_style.h
   app/hd/hd_surface.h
+  app/hd/slot_pixels.h
   app/hd/hd_template_traits.h
   app/hd/hd_theme.h
   app/hd/hd_themes.h
@@ -556,12 +568,14 @@ tasty_add_header_checks(tasty_app_replay_header_checks LIB mister_app_replay HEA
 tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADERS
   app/input/capture_arm.h
   app/input/capture_hit.h
+  app/input/device_input_state.h
   app/input/device_table_loans.h
   app/input/host_led_watch.h
   app/input/input_build.h
   app/input/input_decode.h
   app/input/input_decode_tally.h
   app/input/input_emit.h
+  app/input/input_epoll.h
   app/input/input_gates_cell.h
   app/input/input_key_counts.h
   app/input/input_main.h
@@ -573,8 +587,11 @@ tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADE
   app/input/pad_egress.h
   app/input/pad_level_sink.h
   app/input/joy_menu_chords.h
+  app/input/joy_menu_chords_impl.h
   app/input/joymap_ends.h
   app/input/key_focus.h
+  app/input/key_router.h
+  app/input/key_router_impl.h
   app/input/launcher_key_bridge.h
   app/input/mouse_accumulator.h
   app/input/mouse_divider.h

@@ -5,6 +5,7 @@
 #include <variant>
 
 #include "cores/addressed_load.h"
+#include "cores/manifest_act.h"
 #include "infra/prelude.h"
 #include "proto/link_op.h"
 
@@ -55,11 +56,17 @@ ManifestLadder::Pass ManifestLadder::next_(Host& h) {
         pc_ = Pc::Over;
         return Pass::Done;
     }
-    if (const auto* w = std::get_if<cores::StageWindow>(&*act))
-        return window_(h, *w);
-    bracket_.emplace(std::move(std::get<cores::SendBracket>(*act)));
-    pc_ = Pc::Send;
-    return Pass::Stepped;
+    switch (cores::kind_of(*act)) {
+        case cores::ActKind::StageWindow:
+            return window_(h, std::get<cores::StageWindow>(*act));
+        case cores::ActKind::SendBracket:
+            bracket_.emplace(std::move(std::get<cores::SendBracket>(*act)));
+            pc_ = Pc::Send;
+            return Pass::Stepped;
+        case cores::ActKind::kCount:
+            break;
+    }
+    return fail_(Errc::io);
 }
 
 ManifestLadder::Pass ManifestLadder::window_(Host& h, const cores::StageWindow& w) {
@@ -116,7 +123,6 @@ ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
     load_.reset();
     if (pass == LoadLadder::Pass::Done) {
         h.windows.opened();
-        acts_->mark_staged();
     } else {
 
         h.windows.refused(Errc::io);

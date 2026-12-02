@@ -25,10 +25,10 @@ public:
         std::uint32_t read_errors = 0;
     };
 
-    [[nodiscard]] std::span<std::uint8_t> take(
+    [[nodiscard]] std::span<std::byte> take(
         svc::IFile& file,
         msu::TrackCursor cursor,
-        std::span<std::uint8_t> dst
+        std::span<std::byte> dst
     ) noexcept;
 
     void seek(msu::TrackCursor cursor) noexcept;
@@ -45,13 +45,13 @@ private:
     struct Sector {
         msu::TrackCursor off{};
         std::uint16_t got = 0;
-        std::array<std::uint8_t, msu::kSectorSize.block_bytes()> bytes{};
+        std::array<std::byte, msu::kSectorSize.block_bytes()> bytes{};
     };
 
-    [[nodiscard]] std::span<std::uint8_t> read_(
+    [[nodiscard]] std::span<std::byte> read_(
         svc::IFile& file,
         msu::TrackCursor off,
-        std::span<std::uint8_t> dst
+        std::span<std::byte> dst
     ) noexcept;
 
     std::array<Sector, kAhead> ahead_{};

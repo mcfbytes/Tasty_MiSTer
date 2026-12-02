@@ -6,13 +6,13 @@
 #include <string_view>
 
 namespace mister::svc {
-struct ConfigSnapshot;
+class ConfigBuilder;
 class Vfs;
 }
 
 namespace mister::app {
 
-void apply_vga_mode_fixup(svc::ConfigSnapshot& cfg) noexcept;
+void apply_vga_mode_fixup(svc::ConfigBuilder& cfg) noexcept;
 
 std::string self_exe_path();
 

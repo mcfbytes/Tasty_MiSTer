@@ -31,7 +31,7 @@ class XexFeed {
     TASTY_SEAT_RESIDENT(Pcm);
 
 public:
-    using ActBytes = std::span<std::uint8_t, proto::kMailboxActBytes>;
+    using ActBytes = std::span<std::byte, proto::kMailboxActBytes>;
 
     enum class Step : std::uint8_t {
         Closed,

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "hal/fact.h"
+#include "hal/output_decl.h"
 #include "hal/scanout_decl.h"
 #include "hal/transmitter_reach.h"
 
@@ -12,6 +13,7 @@ struct VideoOutDecl {
     const char* fb_device;
     const char* vsync_device;
     ScanoutDecl scanout;
+    OutputDecl output;
 };
 
 }

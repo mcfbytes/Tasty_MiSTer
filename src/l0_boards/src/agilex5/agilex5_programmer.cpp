@@ -260,6 +260,19 @@ Ex<bool> Programmer::program_step() {
     return true;
 }
 
+Ex<void> Programmer::adopt_boot_load() {
+    TASTY_SEAT_BODY(Programmer);
+    if (record_.loaded || record_.emptied || !boot_core_loaded(loader_) || !state_operating_())
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    record_ = LoadRecord{
+        .loaded = true,
+        .emptied = false,
+        .at = os::RawMonotonicClock::time_point{},
+        .token = read_token(loader_).value()
+    };
+    return {};
+}
+
 bool Programmer::programmed() const {
     TASTY_SEAT_BODY(Programmer);
     return record_.loaded && state_operating_();

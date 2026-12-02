@@ -14,9 +14,15 @@ public:
     [[nodiscard]] virtual Ex<void> pre_program() = 0;
     [[nodiscard]] virtual Ex<void> post_program(const EntryVerdict& verdict) = 0;
 
+    [[nodiscard]] virtual bool adopt_boot_core() { return false; }
+
     [[nodiscard]] virtual Ex<void> request_board_reset() = 0;
 
     virtual void leave_for_handoff() noexcept = 0;
+
+    virtual void serve_scanout() noexcept {}
+
+    [[nodiscard]] virtual bool scanout_unread() const noexcept { return false; }
 
 protected:
     IBridgeSequencer() = default;

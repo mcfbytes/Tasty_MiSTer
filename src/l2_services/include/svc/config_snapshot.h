@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
+#include "infra/seat.h"
 #include "svc/config.h"
 #include "svc/types.h"
 
@@ -10,8 +12,7 @@ namespace mister::svc {
 
 inline constexpr std::uint8_t kAutosaveInfoDefaultSeconds = 3;
 
-struct ConfigSnapshot {
-    TASTY_SEAT_EXEMPT(const_shared);
+struct ConfigValues {
     std::uint32_t keyrah_mode = 0;
     std::uint8_t forced_scandoubler = 0;
     std::uint8_t key_menu_as_rgui = 0;
@@ -132,14 +133,47 @@ struct ConfigSnapshot {
 
     std::uint8_t alt_ini = 0;
     bool second_pass_ran = false;
+};
 
-    std::uint8_t parse_error_count = 0;
-    ParseError parse_errors[kMaxParseErrors]{};
+class ConfigSnapshot {
+    TASTY_SEAT_EXEMPT(const_shared);
+
+public:
+    ConfigSnapshot() = default;
+
+    ConfigSnapshot(const ConfigValues& v) noexcept : values_(v) {}
+
+    explicit ConfigSnapshot(ConfigValues&& v) noexcept : values_(std::move(v)) {}
+
+    [[nodiscard]] const ConfigValues& values() const noexcept { return values_; }
+
+private:
+    friend class ConfigBuilder;
+    ConfigValues values_;
+};
+
+class ConfigBuilder {
+    TASTY_SEAT_EXEMPT(component);
+
+public:
+    ConfigBuilder() = default;
+
+    explicit ConfigBuilder(const ConfigSnapshot& base) noexcept : values_(base.values()) {}
+
+    [[nodiscard]] ConfigValues& values() noexcept { return values_; }
+
+    [[nodiscard]] const ConfigValues& values() const noexcept { return values_; }
+
+    [[nodiscard]] ConfigSnapshot finish() const noexcept { return ConfigSnapshot{values_}; }
+
+private:
+    ConfigValues values_;
 };
 
 [[nodiscard]] constexpr DirectVideo direct_video_resolved(const ConfigSnapshot& c) noexcept {
 
-    return direct_video_of(c.direct_video) == DirectVideo::On ? DirectVideo::On : DirectVideo::Off;
+    return direct_video_of(c.values().direct_video) == DirectVideo::On ? DirectVideo::On
+                                                                       : DirectVideo::Off;
 }
 
 }

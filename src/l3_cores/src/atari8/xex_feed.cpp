@@ -179,7 +179,7 @@ proto::MailboxAct XexFeed::next(ActBytes bytes) {
             return dma_write(bytes, host_at(kRunVector), start_.wire_bytes());
         case Step::Segment: {
             const infra::ByteCount n = std::min(left_, infra::ByteCount{bytes.size()});
-            const std::span<std::byte> all = std::as_writable_bytes(bytes);
+            const std::span<std::byte> all = bytes;
             const std::span<std::byte> into = n.first_in(all);
             if (!file_ || !file_->read_exact_at(at_, into)) {
                 step_ = Step::End;
@@ -246,10 +246,10 @@ void XexFeed::settled(const proto::MailboxResult& result, ActBytes bytes) {
             step_ = Step::Poll;
             return;
         case Step::Poll:
-            if (std::byte{bytes[0]} == kLoaderReady
-                && !infra::affine::from(bytes, kStatusAt).front()) {
+            if (bytes[0] == kLoaderReady
+                && infra::affine::from(bytes, kStatusAt).front() == std::byte{0}) {
                 step_ = Step::InitVector;
-            } else if (std::byte{bytes[0]} == kLoaderDone) {
+            } else if (bytes[0] == kLoaderDone) {
                 step_ = Step::End;
             }
             return;

@@ -95,9 +95,6 @@ struct DeadzoneParams {
 
 AnalogXy apply_deadzone(AnalogXy in, const DeadzoneParams& p);
 
-inline constexpr Deadzone kDeadzoneNone{0};
-inline constexpr Deadzone kDeadzoneDualShock{10};
-inline constexpr Deadzone kDeadzoneDefault{2};
 Deadzone deadzone_class(QuirkId quirk);
 
 Deadzone deadzone_for(const DeviceFacts& dev, std::span<const DeadzoneRule> cfg);

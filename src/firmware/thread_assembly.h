@@ -48,6 +48,26 @@ struct RtOutcome {
     std::optional<Error> failure{};
 };
 
+struct RtSpawn {
+    enum class Stage : std::uint8_t { NotCreated, CreatedUnpublished, Live };
+    Stage stage = Stage::NotCreated;
+    std::optional<Error> failure{};
+
+    [[nodiscard]] constexpr bool live() const noexcept { return stage == Stage::Live; }
+
+    [[nodiscard]] constexpr bool join_owed() const noexcept {
+        return stage == Stage::CreatedUnpublished;
+    }
+};
+
+inline constexpr int kRtPublishSpins = 200'000;
+
+struct RtPublishWait {
+    int spins = kRtPublishSpins;
+};
+
+inline constexpr RtPublishWait kShippingRtPublish{};
+
 class ThreadAssembly {
     TASTY_SEAT_EXEMPT(boot);
 
@@ -68,7 +88,8 @@ public:
         const UiMain::Wiring& ui,
         const DiagSampler::Sources& diag_sources,
         const DiagSampler::Services& diag_services,
-        SeatContract contract = SeatContract::Declared
+        SeatContract contract = SeatContract::Declared,
+        RtPublishWait rt_publish = kShippingRtPublish
     ) noexcept;
 
     ThreadAssembly(
@@ -82,7 +103,8 @@ public:
         const UiMain::Wiring&,
         const DiagSampler::Sources&,
         const DiagSampler::Services&,
-        SeatContract = SeatContract::Declared
+        SeatContract = SeatContract::Declared,
+        RtPublishWait = kShippingRtPublish
     ) = delete;
     ~ThreadAssembly();
 
@@ -107,7 +129,7 @@ public:
 
     [[nodiscard]] bool any_live() const noexcept;
 
-    [[nodiscard]] Ex<void> spawn_rt(RtMode mode, app::RtMain& rt);
+    [[nodiscard]] RtSpawn spawn_rt(RtMode mode, app::RtMain& rt);
 
     xthread::WakeFlag& main_wake() noexcept { return main_wake_; }
 
@@ -183,6 +205,8 @@ private:
     MainSlots mains_{};
 
     SeatContract contract_ = SeatContract::Declared;
+
+    RtPublishWait rt_publish_{};
 
     [[nodiscard]] Ex<void> check_presence_() const noexcept;
 

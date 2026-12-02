@@ -14,7 +14,7 @@ void SnapshotStatusSource::bind(
     reader_.forget();
 }
 
-std::optional<StatusChange> SnapshotStatusSource::take(StatusChange, StatusWord& words) noexcept {
+Ex<std::optional<StatusRead>> SnapshotStatusSource::take(StatusChange) noexcept {
     TASTY_SEAT_BODY(SnapshotStatusSource);
     if (!src_ || !gen_.built() || !reader_.take_if_changed(*src_, scratch_))
         return std::nullopt;
@@ -22,9 +22,10 @@ std::optional<StatusChange> SnapshotStatusSource::take(StatusChange, StatusWord&
         ++stale_;
         return std::nullopt;
     }
-    words = scratch_.words;
     ++adopted_;
-    return StatusChange::of(scratch_.stflg);
+    return std::optional<StatusRead>{
+        StatusRead{.change = StatusChange::of(scratch_.stflg), .words = scratch_.words}
+    };
 }
 
 }

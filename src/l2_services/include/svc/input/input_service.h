@@ -19,7 +19,6 @@
 #include "svc/input/input_device.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_table.h"
-#include "svc/input/dial_report.h"
 #include "svc/input/hotplug_watch.h"
 #include "svc/input/input_counters.h"
 #include "svc/input/no_merge_rule.h"
@@ -61,8 +60,6 @@ public:
 
     [[nodiscard]] AnalogXy stick(PlayerIndex player, StickIndex which) const noexcept;
 
-    [[nodiscard]] DialReport take_dials(PlayerIndex player) noexcept;
-
     PlayerSlots& players() noexcept { return players_; }
 
     [[nodiscard]] Ex<unsigned> on_fd_ready(int fd);
@@ -93,8 +90,6 @@ private:
     void note_report(InputDevice& dev);
     void recompute_joy_masks();
 
-    void fold_dials(const InputDevice& dev);
-
     void fold_sticks(const InputDevice& dev);
 
     void maybe_assign_slot(InputDevice& dev);
@@ -109,7 +104,6 @@ private:
     bool cfg_rumble_ = true;
     Generation devices_gen_{};
     infra::IndexedArray<JoyMask, kMaxPlayers, PlayerIndex> joy_mask_{};
-    infra::IndexedArray<DialReport, kMaxPlayers, PlayerIndex> dials_{};
 
     struct PlayerSticks {
         infra::IndexedArray<AnalogXy, kSticks.size(), StickIndex> level{};

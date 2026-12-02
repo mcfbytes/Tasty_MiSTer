@@ -225,9 +225,9 @@ std::optional<CartWriteBack::Save> CartWriteBack::save_of_(CartSlot slot) noexce
     return s;
 }
 
-void CartWriteBack::saved_(std::span<const std::uint8_t> piece) noexcept {
+void CartWriteBack::saved_(std::span<const std::byte> piece) noexcept {
     Held& held = *held_(save_->slot);
-    if (!held.file->write_all_at(save_->at, std::as_bytes(piece))) {
+    if (!held.file->write_all_at(save_->at, piece)) {
         save_.reset();
         phase_ = Phase::Idle;
         return;
@@ -257,7 +257,7 @@ proto::MailboxAct CartWriteBack::move_act_(ActBytes bytes) const noexcept {
             std::ranges::copy(piece_, bytes.begin());
             return download(cart_base(moving_).advanced(kCorinaEeprom).advanced(moved_));
         case Phase::MoveClear:
-            std::ranges::fill(bytes, std::uint8_t{0});
+            std::ranges::fill(bytes, std::byte{0});
             return download(from.advanced(moved_));
         case Phase::Idle:
         case Phase::Poll:

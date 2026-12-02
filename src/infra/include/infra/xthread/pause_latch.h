@@ -14,9 +14,16 @@
 
 namespace mister::infra::xthread {
 
-template <KickPolicy Kick = EventFdKick>
+template <
+    KickPolicy Kick = EventFdKick,
+    SeatTag AskerSeat = SeatTag::Unbound,
+    SeatTag SeatSeat = SeatTag::Unbound>
 class BasicPauseLatch {
     TASTY_SEAT_MEDIATOR(Any, Any);
+    static_assert(
+        AskerSeat == SeatTag::Unbound || SeatSeat == SeatTag::Unbound || AskerSeat != SeatSeat,
+        "a pause latch asks one seat from another"
+    );
     static_assert(std::atomic<PauseGen>::is_always_lock_free);
 
 public:
@@ -36,26 +43,33 @@ public:
     BasicPauseLatch& operator=(BasicPauseLatch&&) = delete;
 
     void pause(PauseGen g) noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "PauseLatch::pause off its asker seat");
         ask_.store(g, std::memory_order_release);
         if (seat_wake_)
             seat_wake_->kick_if_armed();
     }
 
     void resume() noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "PauseLatch::resume off its asker seat");
         ask_.store(PauseGen::none(), std::memory_order_release);
         if (seat_wake_)
             seat_wake_->kick_if_armed();
     }
 
     [[nodiscard]] bool paused_at(PauseGen g) const noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "PauseLatch::paused_at off its asker seat");
         return paused_.load(std::memory_order_acquire) == g;
     }
 
     [[nodiscard]] bool running() const noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "PauseLatch::running off its asker seat");
         return paused_.load(std::memory_order_acquire).is_none();
     }
 
-    [[nodiscard]] PauseGen asked() const noexcept { return ask_.load(std::memory_order_acquire); }
+    [[nodiscard]] PauseGen asked() const noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "PauseLatch::asked off its asker seat");
+        return ask_.load(std::memory_order_acquire);
+    }
 
     class Observer {
         TASTY_SEAT_EXEMPT(component);
@@ -74,6 +88,7 @@ public:
 
     template <PauseBody Body>
     [[nodiscard]] bool observe(Observer& seen, Body& b) noexcept {
+        seat_assert<SeatSeat>(ERR_SITE(), "PauseLatch::observe off its seat");
         const PauseGen a = ask_.load(std::memory_order_acquire);
         const PauseGen p = paused_.load(std::memory_order_relaxed);
         if (a != seen.taken_) {
@@ -92,6 +107,7 @@ public:
     }
 
     [[nodiscard]] bool pending() const noexcept {
+        seat_assert<SeatSeat>(ERR_SITE(), "PauseLatch::pending off its seat");
         return ask_.load(std::memory_order_acquire) != paused_.load(std::memory_order_relaxed);
     }
 

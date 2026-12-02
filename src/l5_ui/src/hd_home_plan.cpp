@@ -70,6 +70,14 @@ PageId HdHomePlan::id() const {
     return PageId::HdMenu;
 }
 
+PageFacts HdHomePlan::facts() const {
+    TASTY_SEAT_BODY(HdHomePlan);
+    PageFacts f{};
+    f.allows_cfg_switch = true;
+    f.front_page = true;
+    return f;
+}
+
 std::string_view HdHomePlan::title() const {
     TASTY_SEAT_BODY(HdHomePlan);
     return "Home";

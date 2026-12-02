@@ -143,8 +143,8 @@ private:
         return infra::OptRef<IStreamLoad>{*this};
     }
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override {
-        return stream_.bytes();
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
+        return tx_bytes_of(stream_);
     }
 
     [[nodiscard]] infra::OptRef<IDiskPort> acsi_port_() const noexcept;

@@ -96,6 +96,9 @@ public:
 
     [[nodiscard]] bool bridges_down() const noexcept { return bridges_down_; }
 
+    void serve_scanout() noexcept;
+    [[nodiscard]] bool scanout_unread() const noexcept;
+
     [[nodiscard]] bool programmed() const;
 
 private:

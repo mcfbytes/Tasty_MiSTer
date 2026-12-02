@@ -31,6 +31,7 @@
 #include "report.h"
 #include "app/board_ops.h"
 #include "app/board_reboot.h"
+#include "app/bitstream_resolve.h"
 #include "app/boot_handoff.h"
 #include "app/deadline_miss_log.h"
 #include "app/log_lane.h"
@@ -60,6 +61,17 @@ using mister::fw::report;
 namespace {
 
 using namespace mister;
+
+void say_write_combine(const hal::BoardProfile& board) noexcept {
+    if (board.memory.write_combine
+            .resolve(ERR_SITE(), hal::fact_ordinal(hal::FactField::MemoryWriteCombine)))
+        return;
+    std::fprintf(
+        stderr,
+        "mister: memory.write_combine is Unmeasured on this row; it gates "
+        "nothing\n"
+    );
+}
 
 std::atomic<int> g_stop_requested TASTY_PERSIST(proc, main_stop_requested){0};
 static_assert(std::atomic<int>::is_always_lock_free, "[support.signal]: a handler stores it");
@@ -152,16 +164,17 @@ constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt
 
 namespace mister::fw {
 
-ProcessStandup::StopSignals::StopSignals() noexcept {
+ProcessStandup::StopSignals::StopSignals(StopSet set) noexcept : set_(set) {
     struct sigaction sa{};
     sa.sa_handler = &on_stop_signal;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
-    (void)::sigaction(SIGINT, &sa, nullptr);
-    (void)::sigaction(SIGTERM, &sa, nullptr);
-
-    (void)::sigaction(SIGHUP, &sa, nullptr);
-    (void)::sigaction(SIGQUIT, &sa, nullptr);
+    for (const StopSignalRow& row : set_) {
+        if (row.act != StopAct::LatchAndWakeMain)
+            continue;
+        (void)::sigaction(row.signal, &sa, nullptr);
+        armed_ = true;
+    }
 }
 
 ProcessStandup::StopSignals::~StopSignals() {
@@ -175,10 +188,11 @@ void ProcessStandup::StopSignals::disarm() noexcept {
     struct sigaction sa{};
     sa.sa_handler = SIG_DFL;
     sigemptyset(&sa.sa_mask);
-    (void)::sigaction(SIGINT, &sa, nullptr);
-    (void)::sigaction(SIGTERM, &sa, nullptr);
-    (void)::sigaction(SIGHUP, &sa, nullptr);
-    (void)::sigaction(SIGQUIT, &sa, nullptr);
+    for (const StopSignalRow& row : set_) {
+        if (row.act != StopAct::LatchAndWakeMain)
+            continue;
+        (void)::sigaction(row.signal, &sa, nullptr);
+    }
 }
 
 bool ProcessStandup::latch_stop() noexcept {
@@ -193,9 +207,9 @@ const std::atomic<int>& ProcessStandup::stop_latch() noexcept {
     return g_stop_requested;
 }
 
-int ProcessStandup::ExitPath::fail() const {
+ExitCode ProcessStandup::ExitPath::fail() const {
     if (!link_)
-        return 1;
+        return ExitCode::Refused;
     if (session_) {
         app::LinkSession& sup = session_->sup_;
         app::ExitReboot owed = app::ExitReboot::None;
@@ -217,7 +231,7 @@ int ProcessStandup::ExitPath::fail() const {
     } else {
         fw::release_link(*link_);
     }
-    return 1;
+    return ExitCode::Refused;
 }
 
 const ProcessStandup::ExitPath::SessionStage& ProcessStandup::ExitPath::session() const {
@@ -280,26 +294,34 @@ ProcessStandup::~ProcessStandup() = default;
 int ProcessStandup::run() {
 
     mode_.title_process();
-    if (const auto rc = mode_.prepare())
-        return *rc;
-    if (const auto rc = prelude())
-        return *rc;
-    if (const auto rc = identify_board())
-        return *rc;
-    if (const auto rc = open_platform())
-        return *rc;
-    if (const auto rc = gate_fabric())
-        return *rc;
-    if (const auto rc = open_storage())
-        return *rc;
-    if (const auto rc = assemble_hub())
-        return *rc;
-    if (const auto rc = run_boot_ladder())
-        return *rc;
-    if (const auto rc = spawn_seats())
-        return *rc;
-    const auto ran = supervise();
+    if (const SessionMode::Exit rc = mode_.prepare(); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(prelude()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(identify_board()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(open_platform()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(gate_fabric()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(open_storage()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(assemble_hub()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(run_boot_ladder()); rc)
+        return process_status(*rc);
+    if (const auto rc = step_answer(spawn_seats()); rc)
+        return process_status(*rc);
+    const Ex<void> ran = supervise();
     return shut_down(ran);
+}
+
+std::optional<ExitCode> ProcessStandup::step_answer(const Exit& out) const noexcept {
+    if (out.continuing())
+        return std::nullopt;
+    if (out.leaves_at_once())
+        std::exit(process_status(out.status()));
+    return out.status();
 }
 
 ProcessStandup::Exit ProcessStandup::prelude() noexcept {
@@ -420,7 +442,7 @@ ProcessStandup::Exit ProcessStandup::open_platform() {
     }
     exec_.emplace(std::move(*exec));
 
-    mode_.arm_stop_signals();
+    signals_.emplace(mode_.stop_signals());
     return {};
 }
 
@@ -442,7 +464,7 @@ ProcessStandup::Exit ProcessStandup::gate_fabric() {
         case fw::GateVerdict::QuitClean:
 
             mode_.voice().fabric_not_ready(board);
-            std::exit(0);
+            return Exit::Leave(ExitCode::Done);
         case fw::GateVerdict::Fail:
             break;
     }
@@ -481,6 +503,8 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
         return exit_.fail();
     }
 
+    say_write_combine(board);
+
     boot_parts_.emplace(
         fw::BootParts{
             .link = link,
@@ -493,17 +517,12 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .ocram_run = parts_->ocram_run(),
             .link_lender = parts_->link_lender(),
             .lw_reach = parts_->lw_reach(),
+            .scanout_ask = parts_->scanout_ask(),
             .regions = board.regions,
             .doorbells = board.doorbells,
             .doorbell_nodes = hal::doorbell_nodes(board),
             .aperture_node = hal::aperture_node(board),
             .video = board.video,
-            .write_combine = board.memory.write_combine
-                                 .resolve(
-                                     ERR_SITE(),
-                                     hal::fact_ordinal(hal::FactField::MemoryWriteCombine)
-                                 )
-                                 .value_or(hal::WriteCombine::Forbidden),
             .kernel = board.kernel,
             .disk_lamp = parts_->disk_lamp(),
             .threads = board.threads,
@@ -541,7 +560,10 @@ ProcessStandup::Exit ProcessStandup::run_boot_ladder() {
 
         const mister::SeatScope boot_stands_in_for_rt{mister::SeatTag::RT};
 
-        const app::BootArgs boot_args = mode_.traits().boot_args;
+        const app::BootArgs boot_args = mode_.traits().boot_args.or_home(
+            link_standing_.value_or(hal::LinkStanding::Live),
+            app::kFrontEndImageText
+        );
 
         if (const Ex<void> silenced = mode_.before_boot(owner); !silenced) {
             report("MAIN: StdoutRouter::install_initial_silence", silenced.error());
@@ -589,7 +611,7 @@ ProcessStandup::Exit ProcessStandup::run_boot_ladder() {
                         if (failed == app::ExitReboot::Cold) {
                             exit_.session().reboot_at_exit(ColdRebootCause::ExecFailed);
                         }
-                        ::_exit(1);
+                        ::_exit(process_status(ExitCode::Refused));
                     }
                     hub_->latch_boot_config();
                 }
@@ -641,19 +663,24 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
 
     session.seal_boot_pump();
 
-    if (auto rt_up = assembly.spawn_rt(fw::RtMode::Required, hub_->rt_main()); !rt_up) {
-        report("ThreadAssembly::spawn_rt(FIFO 40)", rt_up.error());
+    const fw::RtSpawn rt_up = assembly.spawn_rt(fw::RtMode::Required, hub_->rt_main());
+    if (rt_up.live())
+        return {};
+    report("ThreadAssembly::spawn_rt(FIFO 40)", *rt_up.failure);
 
-        assembly.mark_quiescing();
-        const int rc = exit_.fail();
-        assembly.stop();
-        if (auto j = assembly.join(); !j)
-            report("ThreadAssembly::join", j.error());
-        if (assembly.io_wedged())
-            exit_io_wedged(assembly, mode_);
-        return rc;
+    assembly.mark_quiescing();
+    if (rt_up.join_owed()) {
+        if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j)
+            exit_wedged(assembly, stats, j.error(), mode_);
     }
-    return {};
+
+    const Exit stopping = exit_.fail();
+    assembly.stop();
+    if (auto j = assembly.join(); !j)
+        report("ThreadAssembly::join", j.error());
+    if (assembly.io_wedged())
+        exit_io_wedged(assembly, mode_);
+    return stopping;
 }
 
 Ex<void> ProcessStandup::supervise() {
@@ -675,7 +702,8 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
     app::LinkSession& session = hub_->link_session();
     fw::ThreadAssembly& assembly = hub_->threads();
 
-    mode_.disarm_stop_signals();
+    if (signals_)
+        signals_->disarm();
     g_process_main.store(nullptr, std::memory_order_release);
 
     app::ExitReboot exit_owed = app::ExitReboot::None;
@@ -711,7 +739,7 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
     if (!ran)
         report("RtMain::start", ran.error());
 
-    return mode_.exit_status(ran);
+    return process_status(mode_.exit_status(ran));
 }
 
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -11,12 +13,15 @@
 #include "hal/link_timing.h"
 #include "infra/xthread/coalesced_kick.h"
 #include "infra/error.h"
+#include "infra/fixed_ring.h"
 #include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/wake_flag.h"
+#include "proto/link_op.h"
 #include "proto/types.h"
 
 namespace mister::reactor {
@@ -53,6 +58,43 @@ class RtMain final : public xthread::SeatMain<RtMain> {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
+    enum class RoundStep : std::uint8_t {
+        NoteSwitchEnter,
+        EdgeReset,
+        SessionPoll,
+        DrainOps,
+        SessionTick,
+        WireHeldReturn,
+        ReapStorage,
+        ReplayStep,
+        InputRelay,
+        FramesStep,
+        ScanoutStep,
+        LampRound,
+        InputRound,
+        OsdMaskPoll,
+        NoteSwitchExit,
+        kCount
+    };
+
+    static constexpr std::array kRoundOrder = {
+        RoundStep::NoteSwitchEnter,
+        RoundStep::EdgeReset,
+        RoundStep::SessionPoll,
+        RoundStep::DrainOps,
+        RoundStep::SessionTick,
+        RoundStep::WireHeldReturn,
+        RoundStep::ReapStorage,
+        RoundStep::ReplayStep,
+        RoundStep::InputRelay,
+        RoundStep::FramesStep,
+        RoundStep::ScanoutStep,
+        RoundStep::LampRound,
+        RoundStep::InputRound,
+        RoundStep::OsdMaskPoll,
+        RoundStep::NoteSwitchExit,
+    };
+
     struct Wiring {
         infra::OptRef<LinkSession> session{};
         infra::OptRef<input::InputEmit> input{};
@@ -111,6 +153,8 @@ public:
 
     void drain_ops() noexcept;
 
+    [[nodiscard]] bool off_link_holding() const noexcept { return !off_link_held_.empty(); }
+
     [[nodiscard]] Ex<void> pump_boot();
 
     [[nodiscard]] Ex<void> result() const noexcept;
@@ -147,6 +191,9 @@ private:
         unsigned ops_left_;
     };
 
+    struct RoundPass;
+
+    bool step_(RoundStep what, RoundPass& pass);
     template <SeatTag Producer>
     void drain_(
         LinkTxChannel<Producer>& inbox,
@@ -169,6 +216,8 @@ private:
     [[nodiscard]] bool wire_held_() const noexcept;
 
     [[nodiscard]] bool off_link_sole_hold_() const noexcept;
+
+    [[nodiscard]] bool off_link_crosses_(const proto::LinkOp& op) noexcept;
 
     [[nodiscard]] bool dat_window_held_() const noexcept;
 
@@ -193,7 +242,22 @@ private:
     bool stopping_ = false;
     Ex<void> result_{};
     proto::FioWordCount round_budget_words_;
+
+    infra::FixedRing<proto::LinkOp, proto::kLinkTxCapacity> off_link_held_{};
 };
+
+consteval bool round_order_is_declared_order() {
+    for (std::size_t i = 0; i < RtMain::kRoundOrder.size(); ++i) {
+        if (RtMain::kRoundOrder[i] != static_cast<RtMain::RoundStep>(i))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    round_order_is_declared_order(),
+    "kRoundOrder must name every round step once, in the declared order"
+);
 
 static_assert(xthread::SeatBody<RtMain>);
 

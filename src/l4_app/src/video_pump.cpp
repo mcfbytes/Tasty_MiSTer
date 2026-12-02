@@ -14,6 +14,7 @@
 
 #include "app/ini_parse.h"
 #include "app/run_policy.h"
+#include "hal/fact_field.h"
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
 #include "svc/config.h"
@@ -42,6 +43,14 @@ std::uint32_t fpix_khz(double mhz) noexcept {
     return static_cast<std::uint32_t>(mhz * kKhzPerMhz + kRoundHalf);
 }
 
+bool fabric_owns_transmitter(const hal::VideoOutDecl& board) noexcept {
+    const auto reach = board.transmitter.resolve(
+        ERR_SITE(),
+        hal::fact_ordinal(hal::FactField::VideoTransmitter)
+    );
+    return reach && !reach->buses();
+}
+
 }
 
 VideoPump::VideoPump(
@@ -54,10 +63,12 @@ VideoPump::VideoPump(
 ) noexcept
     : vfs_(vfs),
       clock_(clock),
+      output_(board.output.kind()),
+      fabric_tx_(fabric_owns_transmitter(board)),
       seat_(clock, board, i2c, hdmi_int),
       wire_(VideoWire::Wiring{.link_tx = wiring.link_tx, .replies = wiring.replies}),
       audio_(vfs, wire_, wiring.writes),
-      composer_({wire_, audio_, clock_}),
+      composer_({wire_, audio_, clock_, output_}),
       video_(
           std::in_place,
           svc::video::VideoService::Wiring{
@@ -71,6 +82,11 @@ VideoPump::VideoPump(
       ini_cell_(wiring.ini) {
 
     video_->hdmi().set_hdmi_capable(false);
+
+    if (output_ == hal::OutputKind::Fixed) {
+        ini_force_.vsync = VsyncAdjust::Off;
+        ini_.vsync_adjust = VsyncAdjust::Off;
+    }
 }
 
 Adv7513Seat::Host VideoPump::seat_host() noexcept {
@@ -101,11 +117,10 @@ void VideoPump::load_filters() {
     seeds[svc::video::ScalerSlotIndex::of(svc::video::VFilter::Scanlines)] = ini_.vfilter_seeds
                                                                                  .scan;
     seeds[svc::video::ScalerSlotIndex::of(svc::video::VFilter::Ilace)] = ini_.vfilter_seeds.ilace;
-    std::unique_ptr<svc::video::FilterSet> set = svc::video::load_filter_set(
-        vfs_,
-        core_name_.view(),
-        seeds
-    );
+    const auto core = svc::CoreSlug::of(core_name_.view());
+    if (!core)
+        fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
+    std::unique_ptr<svc::video::FilterSet> set = svc::video::load_filter_set(vfs_, *core, seeds);
     filter_mode_ = set->filter_mode();
     composer_.take_filters(std::move(set));
     ++stats_.filter_loads;
@@ -119,7 +134,7 @@ void VideoPump::latch_spec(std::string_view spec) noexcept {
 void VideoPump::apply_run_policy(const RunPolicy& policy) noexcept {
     if (policy.force_vsync) {
         VsyncAdjust v = *policy.force_vsync;
-        if (v == VsyncAdjust::LowLag)
+        if (v == VsyncAdjust::LowLag || output_ == hal::OutputKind::Fixed)
             v = VsyncAdjust::Off;
         ini_force_.vsync = v;
         ini_.vsync_adjust = v;
@@ -263,6 +278,8 @@ void VideoPump::publish_scaling_policy() noexcept {
 }
 
 void VideoPump::service_scaler_caps() {
+    if (output_ == hal::OutputKind::Fixed)
+        return;
     const auto caps = composer_.scaler_caps();
     if (!caps || caps->same_features(scaler_caps_))
         return;
@@ -403,12 +420,23 @@ void VideoPump::load_spec_from_ini() {
     }
 
     svc::config_parser::PassNames names{};
-    const auto snap = svc::config_parser::parse_two_pass(infra::as_text(std::span(*bytes)), names);
-    ini_ = parse_video_ini(snap, ini_force_);
-    afilter_default_ = snap.afilter_default;
-    idle_.set_timeout_minutes(std::chrono::minutes{snap.hdmi_off});
+    const auto parsed = svc::config_parser::parse_two_pass(
+        infra::as_text(std::span(*bytes)),
+        names
+    );
+    ini_ = parse_video_ini(parsed.value, ini_force_);
+    afilter_default_ = parsed.values().afilter_default;
+    idle_.set_timeout_minutes(std::chrono::minutes{parsed.values().hdmi_off});
+    if (fabric_tx_ && parsed.values().hdmi_off != 0 && !hdmi_off_noted_) {
+        hdmi_off_noted_ = true;
+        std::fprintf(
+            stderr,
+            "mister: video: hdmi_off is not honoured: the fabric owns the HDMI "
+            "transmitter, so no power pin is written\n"
+        );
+    }
 
-    const std::string_view spec{snap.video_mode};
+    const std::string_view spec{parsed.values().video_mode};
     if (spec.empty())
         return;
     if (override_latched_)
@@ -430,13 +458,17 @@ Ex<void> VideoPump::apply_now() {
     );
     if (filters_pending_) {
         filters_pending_ = false;
-        load_filters();
+
+        if (output_ == hal::OutputKind::Negotiated)
+            load_filters();
     }
 
     spd_form_ = svc::video::spd_form(ini_.direct_video, ini_.spd_quirk);
 
     take_edge(seat_.configure(seat_host(), ini_.init, spd_inputs(), video_->info()));
 
+    if (output_ == hal::OutputKind::Fixed)
+        return {};
     resolve_families();
     return apply_family(svc::video::VmodeFamily::Default, 0.0);
 }
@@ -507,7 +539,7 @@ VideoPump::FamilyMode& VideoPump::family(svc::video::VmodeFamily f) noexcept {
 }
 
 void VideoPump::service_family_switch() {
-    if (!families_valid_ || front_end_)
+    if (!families_valid_ || front_end_ || output_ == hal::OutputKind::Fixed)
         return;
     if (ini_.vsync_adjust == VsyncAdjust::Off)
         return;

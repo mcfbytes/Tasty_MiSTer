@@ -6,6 +6,7 @@
 
 #include "app/picture_size.h"
 #include "app/row_bytes.h"
+#include "hal/fb_layout.h"
 #include "hal/fpga_memory.h"
 
 namespace mister::app {
@@ -15,43 +16,38 @@ inline constexpr std::uint32_t kFramebufferPageBytes = hal::kFramebufferHeader.b
 inline constexpr std::uint32_t kFramebufferSlotAlign = 4096;
 
 struct FbView {
-
-    enum class FbFormat : std::uint8_t { Rgb565, Argb8888, Argb1555, Pal8 };
-
     std::uint32_t offset = 0;
 
     PictureSize size{};
     RowBytes stride{};
-    FbFormat format = FbFormat::Rgb565;
 
-    bool red_blue_swap = false;
+    hal::FbLayout layout = hal::FbLayout::of(hal::FbFormat::Rgb565, hal::ChannelOrder::Rgb);
 
     [[nodiscard]] static constexpr FbView of(
         PictureSize size,
         RowBytes stride,
-        FbFormat format,
-        bool swap
+        hal::FbLayout layout
     ) noexcept {
-        return FbView{kFramebufferPageBytes, size, stride, format, swap};
+        return FbView{kFramebufferPageBytes, size, stride, layout};
     }
 
     [[nodiscard]] std::string mode_line() const {
         std::string line;
-        switch (format) {
-            case FbFormat::Argb8888:
+        switch (layout.format) {
+            case hal::FbFormat::Argb8888:
                 line = "8888";
                 break;
-            case FbFormat::Argb1555:
+            case hal::FbFormat::Argb1555:
                 line = "1555";
                 break;
-            case FbFormat::Rgb565:
+            case hal::FbFormat::Rgb565:
                 line = "565";
                 break;
-            case FbFormat::Pal8:
+            case hal::FbFormat::Pal8:
                 line = "8";
                 break;
         }
-        line += red_blue_swap ? " 1 " : " 0 ";
+        line += layout.order == hal::ChannelOrder::Bgr ? " 1 " : " 0 ";
         line += size.pixels().text().view();
         line += ' ';
         line += size.lines().text().view();

@@ -23,14 +23,12 @@ inline constexpr infra::ByteCount kMostUpload{48};
 }
 
 [[nodiscard]] constexpr proto::MailboxAct dma_write(
-    std::span<std::uint8_t, proto::kMailboxActBytes> bytes,
+    std::span<std::byte, proto::kMailboxActBytes> bytes,
     Atari8Address at,
     std::span<const std::byte> payload
 ) noexcept {
     const std::size_t n = std::min(payload.size(), bytes.size());
-    std::ranges::transform(payload.first(n), bytes.begin(), [](std::byte b) {
-        return std::to_integer<std::uint8_t>(b);
-    });
+    std::ranges::copy(payload.first(n), bytes.begin());
     return infra::make<proto::MailboxAct>(proto::MailboxAct::AddressedDownload{
         .address = at.aux(),
         .index = wire::kDmaIndex,

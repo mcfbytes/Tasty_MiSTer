@@ -20,6 +20,7 @@
 #include "cores/types.h"
 #include "hal/types.h"
 #include "infra/affine.h"
+#include "infra/byte_count.h"
 #include "infra/decimal_text.h"
 #include "infra/json_out.h"
 #include "infra/niche.h"
@@ -82,6 +83,8 @@ struct RowCount {
 
     [[nodiscard]] constexpr std::size_t size() const noexcept { return v; }
 
+    [[nodiscard]] constexpr int as_int() const noexcept { return static_cast<int>(v); }
+
     [[nodiscard]] constexpr bool contains(RowIndex i) const noexcept;
 
     [[nodiscard]] constexpr proto::IoIndex next_io_index() const noexcept {
@@ -125,6 +128,8 @@ struct RowIndex {
     }
 
     [[nodiscard]] constexpr RowCount before() const noexcept { return RowCount{v}; }
+
+    [[nodiscard]] constexpr int as_int() const noexcept { return static_cast<int>(v); }
 
     [[nodiscard]] constexpr RowIndex next() const noexcept { return RowIndex{v + 1u}; }
 
@@ -764,6 +769,10 @@ struct PixelBytes {
     template <std::integral I>
     [[nodiscard]] static constexpr PixelBytes of(I n) noexcept {
         return PixelBytes{static_cast<std::uint16_t>(n)};
+    }
+
+    [[nodiscard]] static constexpr PixelBytes of(infra::ByteCount n) noexcept {
+        return PixelBytes{static_cast<std::uint16_t>(n.v)};
     }
 
     [[nodiscard]] constexpr std::size_t span(std::size_t pixels) const noexcept {

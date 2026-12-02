@@ -22,7 +22,7 @@ class Atari8Sequencer {
     TASTY_SEAT_RESIDENT(Pcm);
 
 public:
-    using ActBytes = std::span<std::uint8_t, proto::kMailboxActBytes>;
+    using ActBytes = std::span<std::byte, proto::kMailboxActBytes>;
 
     explicit Atari8Sequencer(Atari8Machine machine) noexcept : machine_(machine) {}
 

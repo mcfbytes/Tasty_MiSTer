@@ -8,9 +8,10 @@
 #include <span>
 
 #include "app/picture_row.h"
-#include "hal/types.h"
+#include "app/types.h"
 #include "infra/decimal_text.h"
 #include "infra/index_range.h"
+#include "os/screen_types.h"
 
 namespace mister::app {
 
@@ -38,9 +39,22 @@ struct RowBytes {
         return v > 0 && v >= row.v && height.fits_in((extent - row.v) / v + 1u);
     }
 
-    [[nodiscard]] constexpr hal::LinkWord wire_word() const noexcept {
-        constexpr std::size_t kWordMask = 0xFFFFu;
-        return hal::LinkWord{static_cast<std::uint16_t>(v & kWordMask)};
+    [[nodiscard]] constexpr bool holds(
+        std::uint32_t pixels,
+        PixelBytes pixel_bytes
+    ) const noexcept {
+        return pixel_bytes != PixelBytes{}
+        && v >= pixel_bytes.span(pixels)
+            && v % pixel_bytes.span(1u) == 0u;
+    }
+
+    [[nodiscard]] constexpr RowBytes on_grid(os::LineBytes grid) const noexcept {
+        const std::size_t g = grid.v;
+        return g == 0u ? *this : RowBytes{(v + g - 1u) / g * g};
+    }
+
+    [[nodiscard]] constexpr os::LineBytes line_bytes() const noexcept {
+        return os::LineBytes{static_cast<std::uint32_t>(v)};
     }
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
@@ -72,19 +86,6 @@ constexpr RowByte RowByte::paired_source(RowBytes pixel_bytes) const noexcept {
 }
 
 inline constexpr std::size_t kRgb565PixelBytes = 2;
-
-[[nodiscard]] constexpr RowBytes rgb565_row_aligned(
-    std::uint32_t pixels,
-    std::uint32_t align_mask
-) noexcept {
-    return RowBytes{
-        ((pixels * static_cast<std::uint32_t>(kRgb565PixelBytes) + align_mask) & ~align_mask)
-    };
-}
-
-[[nodiscard]] constexpr bool rgb565_row_holds(RowBytes row, std::uint32_t pixels) noexcept {
-    return row.v >= std::size_t{pixels} * kRgb565PixelBytes && row.v % kRgb565PixelBytes == 0u;
-}
 
 [[nodiscard]] constexpr std::size_t row_start(RowBytes row, std::uint32_t y) noexcept {
     return std::size_t{y} * row.v;

@@ -495,7 +495,7 @@ Delivered::Edge HeldTransfer::after_file_tx(
     TASTY_SEAT_BODY(HeldTransfer);
     ++tally_.downloads_closed;
     last_download_ = index;
-    last_tx_bytes_ = proto::FileSize{current.last_tx_bytes()};
+    last_tx_bytes_ = current.last_tx_bytes();
 
     if (bindings_.declares_cheats() && edge != ContentEdge::Silent) {
         TxDigest loaded{};

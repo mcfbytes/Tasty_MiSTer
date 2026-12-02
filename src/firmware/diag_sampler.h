@@ -193,7 +193,7 @@ public:
 
     const DiagStats& stats() const noexcept { return diag_stats_; }
 
-    static constexpr std::size_t kRtstatsWorstCase = 4048;
+    static constexpr std::size_t kRtstatsWorstCase = 4030;
 
     static constexpr std::size_t kSessWorstCase = infra::json_record_worst(
         SessRecord::kKey,

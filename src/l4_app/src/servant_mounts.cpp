@@ -114,7 +114,8 @@ bool ServantMounts::step_control_(const Facts& facts, MountQueue& mounts, MountQ
         if (mounts.announced(row.slot))
             continue;
         const std::string dir = directory_of(row, facts);
-        if (row.announce == cores::ControlSlot::Announce::WhenDirectory && !vfs_.dir_exists(dir))
+        if (row.announce == cores::ControlSlot::Announce::WhenDirectory
+            && !vfs_.probe().dir_exists(dir))
             continue;
         const MountQueue::MountAsk ask = servant_ask(
             row.slot,

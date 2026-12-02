@@ -21,7 +21,7 @@ using WindowClaim = WindowClaims::Claim;
 struct WindowDecl {
     WindowId id;
     PhysRegion region;
-    const char* uio_name;
+    std::string_view uio_name;
 };
 
 constexpr bool windows_well_formed(std::span<const WindowDecl> w) noexcept {
@@ -29,6 +29,8 @@ constexpr bool windows_well_formed(std::span<const WindowDecl> w) noexcept {
         return false;
     for (std::size_t i = 0; i < w.size(); ++i) {
         if (static_cast<std::size_t>(w[i].id) != i)
+            return false;
+        if (w[i].uio_name.empty() || w[i].region.name.empty())
             return false;
     }
     return true;
@@ -43,7 +45,7 @@ inline WindowId no_window_of_that_name() noexcept {
 consteval WindowId window_named(std::span<const WindowDecl> w, std::string_view name) {
     const WindowDecl* hit = nullptr;
     for (const WindowDecl& d : w) {
-        if (std::string_view(d.region.name) != name)
+        if (d.region.name != name)
             continue;
         if (hit != nullptr)
             return detail::no_window_of_that_name();

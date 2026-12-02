@@ -36,7 +36,6 @@ bool ScriptRunPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(ScriptRunPage);
     (void)out.page.title.assign(runner_.title());
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowSpan<const std::string> lines{runner_.lines()};
     const RowCount line_count = lines.size();
@@ -58,14 +57,16 @@ bool ScriptRunPage::walk(PageWalk& out) const {
 
     for (const RowIndex i : rows(hd_count)) {
         const RowIndex idx = hd_first + i.before();
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         r.hd.kind = app::hd::PageDescription::RowKind::Text;
         (void)r.hd.label.assign(lines[idx]);
         const RowCount vr = idx - row_after(first);
-        if (vr >= kOutputRows)
-            continue;
-        r.classic = classic_row(osd_row_at(vr), lines[idx], {.arrow = OsdRenderer::kArrowNone});
+        if (vr < kOutputRows) {
+            r.classic = classic_row(osd_row_at(vr), lines[idx], {.arrow = OsdRenderer::kArrowNone});
+        }
+        if (!out.push(r))
+            break;
     }
 
     for (const RowIndex r : rows(kOutputRows)) {
@@ -73,18 +74,27 @@ bool ScriptRunPage::walk(PageWalk& out) const {
         const bool listed = idx < row_after(line_count);
         if (listed && idx >= hd_first)
             continue;
-        out.rows[out.count++].classic = classic_row(
+        PageRow row;
+        row.classic = classic_row(
             osd_row_at(r.before()),
             listed ? std::string_view{lines[idx]} : std::string_view{},
             {.arrow = OsdRenderer::kArrowNone}
         );
+        if (!out.push(row))
+            return true;
     }
-    out.rows[out.count++].classic = classic_row(osd_row_at(kOutputRows), std::string_view{});
+    {
+        PageRow row;
+        row.classic = classic_row(osd_row_at(kOutputRows), std::string_view{});
+        if (!out.push(row))
+            return true;
+    }
 
     const std::string_view footer = runner_.finished() ? std::string_view{"             OK"}
                                                        : kRunningFooter;
-    out.rows[out.count++]
-        .classic = classic_row(last_osd_row(kFullOsdRows), footer, {.inverted = true});
+    PageRow row;
+    row.classic = classic_row(last_osd_row(kFullOsdRows), footer, {.inverted = true});
+    (void)out.push(row);
     return true;
 }
 

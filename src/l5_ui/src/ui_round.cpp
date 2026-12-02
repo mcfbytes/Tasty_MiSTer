@@ -10,6 +10,7 @@
 #include "app/info_plane.h"
 #include "app/hd/page_description.h"
 #include "app/link_event_dispatch.h"
+#include "app/output_geometry.h"
 #include "app/recents/recents_store.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/video_pump.h"
@@ -121,7 +122,7 @@ bool UiRound::poll_buttons(bool link_work) {
             button_actions_.add();
 
             const auto top = model_.stack().top();
-            if (top && top->takes_osd_button_backspace()) {
+            if (top && top->facts().takes_osd_button_backspace) {
                 decoder_.push_synth(proto::KeyCode{KEY_BACKSPACE}.with_release());
                 ++button_injects_;
                 drained = true;
@@ -242,12 +243,13 @@ void UiRound::publish_page_record() {
         return static_cast<std::uint32_t>(std::clamp<std::int64_t>(ns / 1000, 0, UINT32_MAX));
     };
     const PageStack& st = model_.stack();
+    const MenuDiagnostics::Counters counters = model_.diagnostics().counters();
     app::UiPageRecord rec{
         static_cast<std::uint32_t>(st.depth()),
         label_of(st.top_id()),
         vis_pubs_,
-        model_.cell_refusals(),
-        model_.page_refusals()
+        counters.cell_refusals,
+        counters.page_refusals
     };
     rec.button_levels = button_levels_;
     rec.button_edges = button_edges_;
@@ -272,7 +274,8 @@ bool UiRound::host_board_(os::RawMonotonicClock::time_point now) {
     if (!board_.active().is_empty() && model_.stack().empty()) {
         moved = model_.open_indicators(ctx_, board_);
     }
-    const bool up = model_.stack().top_id() == PageId::Indicators;
+    const auto up_page = model_.stack().top();
+    const bool up = up_page && up_page->facts().indicator_board;
 
     const bool shown_on_hd = hd_ && model_.hd_tree();
     const bool changed = board_.round(
@@ -295,7 +298,7 @@ std::optional<app::InfoPlane> UiRound::info_plane_() const noexcept {
             .rotation = ctx_.osd_rotation,
             .direct_video = video_->direct_video(),
             .hd_style = hd_ && model_.style().hd(),
-            .output = video_->output_size(),
+            .output = output_ ? output_->output_size() : app::OutputSize{},
             .core_lines = geo.valid ? std::optional{app::OutputPixels::of(geo.height)}
                                     : std::nullopt,
         }
@@ -405,12 +408,12 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
 
     const os::RawMonotonicClock::time_point now = clock_.now();
     const app::IdleKnobsCell::Sample knobs = idle_knobs;
+    const auto live_top = model_.stack().top();
     const FrontEndIdleClock::Result idle_state = idle_clock_.round(
         FrontEndIdleClock::Inputs{
             .now = now,
             .any_key = work.menu_keys,
-            .on_front_page = model_.stack().top_id() == PageId::Browser
-                || model_.stack().top_id() == PageId::HdMenu,
+            .on_front_page = live_top && live_top->facts().front_page,
             .front_end = model_.front_end(),
             .knobs_published = static_cast<bool>(knobs),
             .knobs = knobs ? knobs.value : app::IdleKnobs{},
@@ -425,8 +428,8 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
 
     if (hd_) {
 
-        const MenuModel::ProgressHeard heard = model_.progress_heard();
-        const MenuModel::ForecastHeard forecast = model_.forecast_heard();
+        const MenuDiagnostics::ProgressHeard heard = model_.diagnostics().progress_heard();
+        const MenuDiagnostics::ForecastHeard forecast = model_.diagnostics().forecast_heard();
         loads_.round(
             LoadWatch::Inputs{
                 .now = now,
@@ -444,7 +447,8 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         app::hd::PageDescription described{};
         const app::hd::PageDescription* page = nullptr;
 
-        const bool lone_bar = model_.stack().top_id() == PageId::Progress;
+        const auto post_pump_top = model_.stack().top();
+        const bool lone_bar = post_pump_top && post_pump_top->facts().loading_bar;
         const bool load_owns = model_.style().hd()
             && (loads_.active() || lone_bar)
             && !model_.menu_has_focus();
@@ -478,7 +482,9 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         : proto::OsdTarget::All;
     return app::UiRoundEdge{
         .pumped = !idle,
-        .target = model_.stack().top_id() == PageId::Indicators ? board_.target() : menu_target,
+        .target = model_.stack().top() && model_.stack().top()->facts().indicator_board
+            ? board_.target()
+            : menu_target,
         .menu_present = model_.menu_present()
     };
 }

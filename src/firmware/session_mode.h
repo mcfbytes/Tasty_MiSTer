@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,8 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/kernel_rt.h"
+#include "run_exit.h"
+#include "stop_signals.h"
 #include "svc/config_snapshot.h"
 #include "svc/vfs.h"
 #include "thread_assembly.h"
@@ -55,7 +58,7 @@ class SessionMode {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    using Exit = std::optional<int>;
+    using Exit = std::optional<ExitCode>;
 
     class Face {
         TASTY_SEAT_EXEMPT(boot);
@@ -81,14 +84,39 @@ public:
         virtual ~Face() = default;
         [[nodiscard]] virtual Parts parts() noexcept = 0;
 
-        virtual void open() noexcept = 0;
+        void open() noexcept {
+            expect_(Stage::Born, "Face::open after the route or the latch");
+            on_open();
+            stage_ = Stage::Opened;
+        }
 
-        virtual void route_pages_to(app::ICmdVerbSink& route) noexcept = 0;
+        void route_pages_to(app::ICmdVerbSink& route) noexcept {
+            expect_(Stage::Opened, "Face::route_pages_to before Face::open");
+            on_route_pages(route);
+            stage_ = Stage::Routed;
+        }
 
-        virtual void latch(
+        void latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept {
+            expect_(Stage::Routed, "Face::latch before Face::route_pages_to");
+            on_latch(c, mains);
+            stage_ = Stage::Latched;
+        }
+
+    private:
+        enum class Stage : std::uint8_t { Born, Opened, Routed, Latched };
+
+        void expect_(Stage want, const char* call) const noexcept {
+            if (stage_ != want)
+                fatal(Error{Errc::contract, ERR_SITE(), 0}, call);
+        }
+
+        virtual void on_open() noexcept = 0;
+        virtual void on_route_pages(app::ICmdVerbSink& route) noexcept = 0;
+        virtual void on_latch(
             const svc::ConfigSnapshot& c,
             ThreadAssembly::SeatMains& mains
         ) noexcept = 0;
+        Stage stage_ = Stage::Born;
     };
 
     class Front {
@@ -104,9 +132,30 @@ public:
             DeviceBlock& device
         ) = 0;
 
-        virtual void open_seat_fds(DeviceBlock& device) noexcept { (void)device; }
+        void open_seat_fds(DeviceBlock& device) noexcept {
+            expect_(Stage::Born, "Front::open_seat_fds after the latch");
+            on_open_seat_fds(device);
+            stage_ = Stage::FdsOpen;
+        }
 
-        virtual void latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept = 0;
+        void latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
+            expect_(Stage::FdsOpen, "Front::latch before Front::open_seat_fds");
+            on_latch(device, mains);
+            stage_ = Stage::Latched;
+        }
+
+    private:
+        enum class Stage : std::uint8_t { Born, FdsOpen, Latched };
+
+        void expect_(Stage want, const char* call) const noexcept {
+            if (stage_ != want)
+                fatal(Error{Errc::contract, ERR_SITE(), 0}, call);
+        }
+
+        virtual void on_open_seat_fds(DeviceBlock& device) noexcept { (void)device; }
+
+        virtual void on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept = 0;
+        Stage stage_ = Stage::Born;
     };
 
     class Tail {
@@ -178,10 +227,9 @@ public:
 
     [[nodiscard]] virtual Exit prepare() = 0;
 
-    [[nodiscard]] virtual int refused(const Error& e, Refusal r) = 0;
+    [[nodiscard]] virtual ExitCode refused(const Error& e, Refusal r) = 0;
 
-    virtual void arm_stop_signals() noexcept = 0;
-    virtual void disarm_stop_signals() noexcept = 0;
+    [[nodiscard]] virtual StopSet stop_signals() const noexcept = 0;
     virtual void storage_ready(svc::Vfs& vfs) = 0;
 
     [[nodiscard]] virtual Ex<void> before_boot(app::SessionOwner& owner) = 0;
@@ -189,7 +237,7 @@ public:
     [[nodiscard]] virtual infra::OptRef<const std::string> boot_handoff(
         const app::SessionOwner& owner
     ) const noexcept = 0;
-    [[nodiscard]] virtual int exit_status(const Ex<void>& ran) const noexcept = 0;
+    [[nodiscard]] virtual ExitCode exit_status(const Ex<void>& ran) const noexcept = 0;
 };
 
 }

@@ -17,19 +17,17 @@ app::hd::HdWindow PageWalk::window(RowIndex selected, RowCount total) noexcept {
 }
 
 RowCount PageWalk::copy_hd_rows() noexcept {
-    std::uint8_t n = 0;
-    for (std::uint8_t i = 0; i < count; ++i) {
-        const PageRow& r = rows[i];
+    RowCount n{};
+    for (const PageRow& r : rows()) {
         if (!r.has_hd || r.legend)
             continue;
-        if (static_cast<std::size_t>(n) >= app::hd::PageDescription::kMaxRows)
+        if (n.size() >= app::hd::PageDescription::kMaxRows)
             break;
-        page.rows[n] = r.hd;
-        ++n;
+        page.rows[n.size()] = r.hd;
+        n += kOneRow;
     }
-    const RowCount copied = RowCount::truncating(n);
-    page.row_count = copied;
-    return copied;
+    page.row_count = n;
+    return n;
 }
 
 }

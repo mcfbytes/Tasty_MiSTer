@@ -34,7 +34,7 @@ public:
         crc_ = end.crc;
     }
 
-    [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_.v; }
+    [[nodiscard]] proto::FileSize bytes() const noexcept { return bytes_; }
 
     [[nodiscard]] svc::Crc32 crc() const noexcept { return crc_; }
 
@@ -43,5 +43,13 @@ private:
     proto::FileSize bytes_{};
     svc::Crc32 crc_{};
 };
+
+[[nodiscard]] inline proto::FileSize tx_bytes_of(const StreamTxRecord& tx) noexcept {
+    return tx.bytes();
+}
+
+[[nodiscard]] inline svc::Crc32 tx_crc_of(const StreamTxRecord& tx) noexcept {
+    return tx.crc();
+}
 
 }

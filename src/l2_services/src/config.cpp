@@ -34,12 +34,12 @@ consteval std::size_t count_sentinels() {
 static_assert(
     count_sentinels() == 3,
     "req: exactly three options have "
-    "a compiled-in default outside [min,max]"
+    "a compiled-in default outside [Int::min, Int::max]"
 );
 
 static_assert(
-    sizeof(ConfigSnapshot) <= 0xFFFF,
-    "Option::offset is uint16_t; ConfigSnapshot must stay addressable"
+    sizeof(ConfigValues) <= 0xFFFF,
+    "Option::offset is uint16_t; ConfigValues must stay addressable"
 );
 
 constexpr std::size_t type_width(OptionType t) {
@@ -51,19 +51,53 @@ consteval bool rows_fit(std::span<const Option> rows) {
         const std::size_t span = (o.length != 0) ? o.length : type_width(o.type);
         if (span == 0)
             return false;
-        if (std::size_t{o.offset} + span > sizeof(ConfigSnapshot))
+        if (std::size_t{o.offset} + span > sizeof(ConfigValues))
             return false;
-        if (o.type == OptionType::Str && static_cast<std::size_t>(o.max) > o.length)
+        if (o.type == OptionType::Str && static_cast<std::size_t>(o.shape.as_str().max) > o.length)
             return false;
-        if (o.type == OptionType::StrArr
-            && static_cast<std::size_t>(o.min) * static_cast<std::size_t>(o.max) != o.length)
+        if (o.type == OptionType::StrArr) {
+            const OptionShape::StrArr& arr = o.shape.as_strarr();
+            if (static_cast<std::size_t>(arr.slots) * static_cast<std::size_t>(arr.max) != o.length)
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(rows_fit(kSchema), "a schema row addresses memory outside ConfigValues");
+static_assert(rows_fit(kExtSchema), "an ext row addresses memory outside ConfigValues");
+
+consteval bool shape_agrees_with_type(const Option& o) {
+    switch (codec_for(o.type).shape) {
+        case FieldShape::Scalar:
+        case FieldShape::CountedU32:
+            return std::holds_alternative<OptionShape::Int>(o.shape.value);
+        case FieldShape::String:
+            return std::holds_alternative<OptionShape::Str>(o.shape.value);
+        case FieldShape::StringSlots:
+            return std::holds_alternative<OptionShape::StrArr>(o.shape.value);
+        case FieldShape::Inert:
+            return false;
+    }
+    return false;
+}
+
+consteval bool rows_have_matching_shapes(std::span<const Option> rows) {
+    for (const Option& o : rows) {
+        if (!shape_agrees_with_type(o))
             return false;
     }
     return true;
 }
 
-static_assert(rows_fit(kSchema), "a schema row addresses memory outside ConfigSnapshot");
-static_assert(rows_fit(kExtSchema), "an ext row addresses memory outside ConfigSnapshot");
+static_assert(
+    rows_have_matching_shapes(kSchema),
+    "a schema row's OptionShape arm does not match its OptionType"
+);
+static_assert(
+    rows_have_matching_shapes(kExtSchema),
+    "an ext row's OptionShape arm does not match its OptionType"
+);
 
 consteval bool ext_rows_are_scalar() {
     for (const Option& o : kExtSchema) {

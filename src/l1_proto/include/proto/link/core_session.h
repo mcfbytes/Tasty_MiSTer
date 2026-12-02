@@ -90,8 +90,10 @@ public:
 
     void refuse() noexcept {
         abandon_configure();
-        phase_ = SessionPhase::Failed;
+        (void)advance(SessionStep::Fatal);
     }
+
+    [[nodiscard]] std::uint32_t refused_steps() const noexcept { return refused_steps_; }
 
     CoreType type() const noexcept { return type_; }
 
@@ -126,6 +128,19 @@ public:
     [[nodiscard]] Ex<void> flush_status();
 
 private:
+    enum class SessionStep : std::uint8_t {
+        Identity,
+        MemorySize,
+        ResetAssert,
+        ConfStrWindow,
+        ConfStr,
+        SavedConfig,
+        RtcImage,
+        ReleaseReset,
+        Fatal,
+        kCount,
+    };
+
     enum class MemSizePost : std::uint8_t { None, Opcode, Cookie };
 
     CoreSession(
@@ -158,7 +173,23 @@ private:
     [[nodiscard]] Ex<void> fail(Error e);
 
     [[nodiscard]] Ex<void> send_rtc_frames_(ILinkFrame& frame, const RtcImage& image);
-    [[nodiscard]] bool ladder_window_() const noexcept;
+
+    [[nodiscard]] bool can_advance_(SessionStep step) const noexcept;
+
+    [[nodiscard]] static std::optional<SessionPhase> next_phase_(
+        SessionPhase from,
+        SessionStep step
+    ) noexcept;
+
+    [[nodiscard]] Ex<void> refused_();
+
+    [[nodiscard]] Ex<void> advance(SessionStep step);
+
+    [[nodiscard]] Ex<void> gate_(SessionStep step);
+
+    [[nodiscard]] bool conf_str_type_closed_() const noexcept {
+        return phase_ == SessionPhase::Identified && type_ == CoreType::EightBit;
+    }
 
     hal::ISpiTransport* link_;
     hal::ICoreSignals* signals_;
@@ -172,6 +203,7 @@ private:
     bool suppress_status_wire_ = false;
     MemSizePost memsz_post_ = MemSizePost::None;
     std::uint32_t deferred_bursts_ = 0;
+    std::uint32_t refused_steps_ = 0;
     hal::CoreCapabilities caps_{};
     StatusRegister status_;
 };

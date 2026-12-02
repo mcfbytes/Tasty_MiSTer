@@ -7,7 +7,8 @@
 #include "app/hd/hd_osd_screen.h"
 #include "app/hd/hd_osd_status.h"
 #include "app/hps_framebuffer.h"
-#include "app/video_pump.h"
+#include "app/output_geometry.h"
+#include "app/video_pump_stats.h"
 #include "boot_parts.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
@@ -32,7 +33,8 @@ public:
         const BootParts& plat,
         const os::IClock& clock,
         app::HpsFramebuffer& fb,
-        const app::VideoPump& video,
+        const app::IOutputGeometry& output,
+        const app::VideoStatsCell& stats,
         OpenVerdict& verdict
     );
     HdOsdBlock(const HdOsdBlock&) = delete;

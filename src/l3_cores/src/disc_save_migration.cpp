@@ -9,7 +9,7 @@ SavePath pick_disc_path(
     const SavePath& stock,
     proto::FileSize length
 ) {
-    if (vfs.file_exists(own.view()) || !vfs.file_exists(stock.view()))
+    if (vfs.probe().file_exists(own.view()) || !vfs.probe().file_exists(stock.view()))
         return own;
     auto f = vfs.open(stock.view(), svc::OpenMode::Read);
     if (!f)

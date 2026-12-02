@@ -120,11 +120,6 @@ struct QFrame {
 
 static_assert(sizeof(QFrame) == kQBytes);
 
-constexpr std::uint32_t hunk_window(std::uint32_t hunk_bytes) noexcept {
-    return hunk_bytes != 0 && hunk_bytes <= proto::kBlockStagingBytes ? hunk_bytes / kBlockSize32
-                                                                      : 0;
-}
-
 inline constexpr std::array<std::uint8_t, 15> kBootHeader =
     {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x02, 0x16};
 

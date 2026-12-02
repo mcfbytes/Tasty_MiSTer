@@ -9,6 +9,7 @@
 #include "infra/prelude.h"
 #include "svc/dir_entry.h"
 #include "svc/vfs.h"
+#include "svc/asset_name.h"
 
 namespace mister::app {
 
@@ -138,7 +139,7 @@ std::optional<ContentRequest> ContentPick::content_for(
         cr.path = *member;
         cr.slot = row.wire_index(member->view());
     }
-    cr.load_addr = hal::FabricAddr{row.load_addr};
+    cr.load_addr = row.load_addr;
     return cr;
 }
 
@@ -167,8 +168,8 @@ ContentPick::After ContentPick::launch_content(const ContentRequest& cr) {
 
 bool ContentPick::wants_zip_member(std::string_view path, std::string_view exts) {
     return !exts.empty()
-        && svc::Vfs::extension_matches(path, "ZIP")
-        && !svc::Vfs::extension_matches(path, exts);
+        && svc::asset_name::extension_matches(path, "ZIP")
+        && !svc::asset_name::extension_matches(path, exts);
 }
 
 std::optional<PathText> ContentPick::bare_zip_member(
@@ -180,7 +181,7 @@ std::optional<PathText> ContentPick::bare_zip_member(
     if (!wants_zip_member(path, exts))
         return std::nullopt;
     const auto file = std::ranges::find_if(listing, [exts](const svc::DirEntry& e) {
-        return !e.is_dir && svc::Vfs::extension_matches(e.name, exts);
+        return !e.is_dir && svc::asset_name::extension_matches(e.name, exts);
     });
     PathText out{};
     if (file == listing.end() || !out.assign(path) || !out.append("/") || !out.append(file->name)) {

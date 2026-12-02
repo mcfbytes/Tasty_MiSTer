@@ -63,7 +63,7 @@ void StartChain::plan_chain_(const Facts& f, const svc::Vfs& vfs) {
         std::string path(home);
         path += '/';
         path.append(name);
-        if (vfs.file_exists(path))
+        if (vfs.probe().file_exists(path))
             add_(path, dest);
     };
     for (const cores::BootAsset& row : rows) {
@@ -104,7 +104,7 @@ void StartChain::plan_boot_images_(bool slot0_held, std::string_view home, const
         std::string path(home);
         path += '/';
         path.append(name);
-        if (!vfs.file_exists(path) || image_count_ >= images_.size())
+        if (!vfs.probe().file_exists(path) || image_count_ >= images_.size())
             return;
         if (auto s = file_(path, dest, proto::kFileStart))
             images_[image_count_++] = *s;
@@ -129,7 +129,7 @@ std::string StartChain::core_home(std::string_view name, const svc::Vfs& vfs) {
     for (const svc::SearchDir& root : svc::search::kPrefixed) {
         const svc::SearchPolicy one{std::span<const svc::SearchDir>(&root, 1), true};
         for (const std::string_view rel : {name, std::string_view(games)}) {
-            if (auto p = vfs.resolve(rel, one); p && vfs.dir_exists(*p))
+            if (auto p = vfs.resolve(rel, one); p && vfs.probe().dir_exists(*p))
                 return *p;
         }
     }

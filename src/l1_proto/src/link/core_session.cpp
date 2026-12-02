@@ -4,21 +4,91 @@
 #include "proto/link/spi_frame.h"
 #include "proto/uio_opcodes.h"
 
+#include <array>
+#include <optional>
 #include <span>
 
 namespace mister::proto::link {
 
+std::optional<SessionPhase> CoreSession::next_phase_(
+    SessionPhase from,
+    CoreSession::SessionStep step
+) noexcept {
+    static constexpr auto kTable = [] {
+        std::array<
+            std::array<std::optional<SessionPhase>, static_cast<std::size_t>(SessionStep::kCount)>,
+            static_cast<std::size_t>(SessionPhase::Failed) + 1>
+            t{};
+        const auto put = [&t](SessionPhase p, SessionStep s, SessionPhase next) {
+            t[static_cast<std::size_t>(p)][static_cast<std::size_t>(s)] = next;
+        };
+        put(SessionPhase::Start, SessionStep::Identity, SessionPhase::Identified);
+        put(SessionPhase::Identified, SessionStep::MemorySize, SessionPhase::MemSized);
+        put(SessionPhase::MemSized, SessionStep::ResetAssert, SessionPhase::HeldInReset);
+        put(SessionPhase::HeldInReset, SessionStep::ConfStrWindow, SessionPhase::ConfStrRead);
+        put(SessionPhase::Identified, SessionStep::ConfStrWindow, SessionPhase::ConfStrRead);
+        put(SessionPhase::HeldInReset, SessionStep::ConfStr, SessionPhase::ConfStrRead);
+        put(SessionPhase::Identified, SessionStep::ConfStr, SessionPhase::ConfStrRead);
+        put(SessionPhase::ConfStrRead, SessionStep::ConfStr, SessionPhase::ConfStrRead);
+        put(SessionPhase::Running, SessionStep::ConfStr, SessionPhase::Running);
+        put(SessionPhase::ConfStrRead, SessionStep::SavedConfig, SessionPhase::ConfStrRead);
+        put(SessionPhase::ConfStrRead, SessionStep::RtcImage, SessionPhase::ConfStrRead);
+        put(SessionPhase::Running, SessionStep::RtcImage, SessionPhase::Running);
+        put(SessionPhase::ConfStrRead, SessionStep::ReleaseReset, SessionPhase::Running);
+
+        for (const SessionPhase p :
+             {SessionPhase::Detached,
+              SessionPhase::Start,
+              SessionPhase::Identified,
+              SessionPhase::MemSized,
+              SessionPhase::HeldInReset,
+              SessionPhase::ConfStrRead,
+              SessionPhase::Running,
+              SessionPhase::Failed}) {
+            put(p, SessionStep::Fatal, SessionPhase::Failed);
+        }
+        return t;
+    }();
+    return kTable[static_cast<std::size_t>(from)][static_cast<std::size_t>(step)];
+}
+
+bool CoreSession::can_advance_(CoreSession::SessionStep step) const noexcept {
+    return next_phase_(phase_, step).has_value();
+}
+
+Ex<void> CoreSession::refused_() {
+    ++refused_steps_;
+    return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
+}
+
+Ex<void> CoreSession::advance(CoreSession::SessionStep step) {
+    const auto next = next_phase_(phase_, step);
+    if (!next)
+        return refused_();
+    phase_ = *next;
+    return {};
+}
+
+Ex<void> CoreSession::gate_(CoreSession::SessionStep step) {
+    if (step == SessionStep::ConfStr && conf_str_type_closed_())
+        return refused_();
+    if (can_advance_(step))
+        return {};
+    return refused_();
+}
+
 Ex<void> CoreSession::fail(Error e) {
     abandon_configure();
-    phase_ = SessionPhase::Failed;
+    (void)advance(SessionStep::Fatal);
     return std::unexpected(e);
 }
 
 Ex<CoreType> CoreSession::accept_identity(const Ex<hal::CoreTypeByte>& id) {
 
-    if (phase_ != SessionPhase::Start) {
-        (void)fail(Error{Errc::negotiation, ERR_SITE(), 0});
-        return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
+    if (const auto g = gate_(SessionStep::Identity); !g) {
+        const Error e = g.error();
+        (void)fail(e);
+        return std::unexpected(e);
     }
 
     if (!id) {
@@ -36,16 +106,16 @@ Ex<CoreType> CoreSession::accept_identity(const Ex<hal::CoreTypeByte>& id) {
         caps_.io_version = hal::IoVersion{0};
     }
 
-    phase_ = SessionPhase::Identified;
+    if (const auto a = advance(SessionStep::Identity); !a)
+        return std::unexpected(a.error());
     return type_;
 }
 
 Ex<void> CoreSession::set_memory_size(MemSizeCookie cookie) {
     if (memsz_post_ != MemSizePost::None)
         return fail(Error{Errc::would_block, ERR_SITE(), 0});
-    if (phase_ != SessionPhase::Identified) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::MemorySize); !g)
+        return fail(g.error());
 
     if (type_ != CoreType::EightBit) {
         return fail(Error{Errc::negotiation, ERR_SITE(), 1});
@@ -72,7 +142,8 @@ Ex<void> CoreSession::set_memory_size(MemSizeCookie cookie) {
         return {};
     }
     link_->deselect();
-    phase_ = SessionPhase::MemSized;
+    if (const auto a = advance(SessionStep::MemorySize); !a)
+        return fail(a.error());
     return {};
 }
 
@@ -114,7 +185,10 @@ Ex<bool> CoreSession::settle_configure() {
     }
     memsz_post_ = MemSizePost::None;
     link_->deselect();
-    phase_ = SessionPhase::MemSized;
+    if (const auto a = advance(SessionStep::MemorySize); !a) {
+        (void)fail(a.error());
+        return std::unexpected(a.error());
+    }
     if (auto r = assert_reset(); !r)
         return std::unexpected(r.error());
     return true;
@@ -164,44 +238,36 @@ Ex<void> CoreSession::flush_owed() {
 
 Ex<void> CoreSession::assert_reset() {
 
-    if (phase_ != SessionPhase::MemSized) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::ResetAssert); !g)
+        return fail(g.error());
     if (auto r = apply(StatusEdit::bit(kResetBit, true)); !r)
         return fail(r.error());
-    phase_ = SessionPhase::HeldInReset;
+    if (const auto a = advance(SessionStep::ResetAssert); !a)
+        return fail(a.error());
     return {};
 }
 
-bool CoreSession::ladder_window_() const noexcept {
-    return phase_ == SessionPhase::HeldInReset
-        || (phase_ == SessionPhase::Identified && type_ != CoreType::EightBit);
-}
-
 bool CoreSession::conf_str_window_open() const noexcept {
-    return ladder_window_();
+    if (conf_str_type_closed_())
+        return false;
+    return can_advance_(SessionStep::ConfStrWindow);
 }
 
 Ex<void> CoreSession::accept_conf_str(const Ex<std::span<const std::uint8_t>>& body) {
 
-    const bool ladder = ladder_window_();
-    const bool reread = phase_ == SessionPhase::ConfStrRead || phase_ == SessionPhase::Running;
-    if (!ladder && !reread) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::ConfStr); !g)
+        return fail(g.error());
     if (!body)
         return fail(body.error());
-
-    if (!reread)
-        phase_ = SessionPhase::ConfStrRead;
+    if (const auto a = advance(SessionStep::ConfStr); !a)
+        return fail(a.error());
     return {};
 }
 
 Ex<void> CoreSession::load_saved_config() {
 
-    if (phase_ != SessionPhase::ConfStrRead) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::SavedConfig); !g)
+        return fail(g.error());
 
     if (type_ != CoreType::EightBit) {
         return fail(Error{Errc::negotiation, ERR_SITE(), 1});
@@ -214,9 +280,8 @@ Ex<void> CoreSession::load_saved_config() {
 
 Ex<void> CoreSession::send_rtc_image(const RtcImage& image) {
 
-    if (phase_ != SessionPhase::ConfStrRead && phase_ != SessionPhase::Running) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::RtcImage); !g)
+        return fail(g.error());
     if (type_ != CoreType::EightBit) {
         return fail(Error{Errc::negotiation, ERR_SITE(), 1});
     }
@@ -249,9 +314,8 @@ Ex<void> CoreSession::send_rtc_frames_(ILinkFrame& frame, const RtcImage& image)
 }
 
 Ex<void> CoreSession::release_reset() {
-    if (phase_ != SessionPhase::ConfStrRead) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
-    }
+    if (const auto g = gate_(SessionStep::ReleaseReset); !g)
+        return fail(g.error());
 
     if (type_ == CoreType::Unknown) {
         return fail(Error{Errc::negotiation, ERR_SITE(), 1});
@@ -265,13 +329,14 @@ Ex<void> CoreSession::release_reset() {
             return fail(r.error());
         }
     }
-    phase_ = SessionPhase::Running;
+    if (const auto a = advance(SessionStep::ReleaseReset); !a)
+        return fail(a.error());
     return {};
 }
 
 Ex<void> CoreSession::configure_after_identity() {
-    if (phase_ != SessionPhase::Identified)
-        return fail(Error{Errc::negotiation, ERR_SITE(), 0});
+    if (const auto g = gate_(SessionStep::MemorySize); !g)
+        return fail(g.error());
 
     if (type_ != CoreType::EightBit)
         return {};

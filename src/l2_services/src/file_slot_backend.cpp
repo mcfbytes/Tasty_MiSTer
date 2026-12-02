@@ -12,6 +12,7 @@
 #include "infra/prelude.h"
 #include "svc/save_stage_keeper.h"
 #include "svc/staged_save.h"
+#include "svc/track_image.h"
 #include "svc/vfs.h"
 
 namespace mister::svc {
@@ -150,6 +151,35 @@ Ex<proto::FileSize> FileSlotBackend::create(std::span<const std::byte> first) {
 Ex<void> FileSlotBackend::flush() {
     TASTY_SEAT_BODY(FileSlotBackend);
     return file_.get().flush();
+}
+
+proto::TrackShape FileSlotBackend::track_shape() const noexcept {
+    TASTY_SEAT_BODY(FileSlotBackend);
+    if (auto track = file_.get().track_image())
+        return track->track_shape();
+    return {};
+}
+
+Ex<infra::ByteCount> FileSlotBackend::read_track(
+    const proto::TrackShape::Ask& ask,
+    std::span<std::byte> dst
+) {
+    TASTY_SEAT_BODY(FileSlotBackend);
+    auto track = file_.get().track_image();
+    if (!track)
+        return std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
+    return track->read_track(ask, dst);
+}
+
+Ex<void> FileSlotBackend::write_track(
+    const proto::TrackShape::Ask& ask,
+    std::span<const std::byte> src
+) {
+    TASTY_SEAT_BODY(FileSlotBackend);
+    auto track = file_.get().track_image();
+    if (!track)
+        return std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
+    return track->write_track(ask, src);
 }
 
 void FileSlotBackend::release(proto::SlotIndex) noexcept {
@@ -314,6 +344,13 @@ Ex<proto::FileSize> FileSlotBackend::Coded::create(std::span<const std::byte>) {
 Ex<void> FileSlotBackend::Coded::flush() {
     TASTY_SEAT_BODY(Coded);
     return {};
+}
+
+infra::OptRef<ITrackImage> FileSlotBackend::Coded::track_image() const noexcept {
+    TASTY_SEAT_BODY(Coded);
+    if (image_ == nullptr)
+        return {};
+    return image_->track_image();
 }
 
 void FileSlotBackend::Coded::close() noexcept {

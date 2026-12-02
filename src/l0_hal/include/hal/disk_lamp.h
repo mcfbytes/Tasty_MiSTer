@@ -23,6 +23,7 @@ public:
     void note() noexcept { left_ = kHold; }
 
     void on_round(bool tick, const xthread::WakeFlag& off_seat) noexcept {
+        TASTY_SEAT_BODY(DiskLamp);
         if (seen_.take(off_seat))
             note();
         if (tick && left_ > decltype(left_)::zero())

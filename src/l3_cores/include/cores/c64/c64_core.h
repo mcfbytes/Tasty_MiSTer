@@ -69,11 +69,11 @@ private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
     [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override {
-        return stream_.bytes();
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
+        return tx_bytes_of(stream_);
     }
 
-    [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return stream_.crc(); }
+    [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return tx_crc_of(stream_); }
 
     [[nodiscard]] Ex<void> on_apply_load_facts(
         std::span<const std::uint8_t> facts,

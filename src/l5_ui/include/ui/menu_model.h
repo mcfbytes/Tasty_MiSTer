@@ -32,9 +32,11 @@
 #include "ui/hd_focus_memory.h"
 #include "ui/hd_key_remap.h"
 #include "ui/menu_core_binding.h"
+#include "ui/menu_diagnostics.h"
 #include "ui/navigator.h"
 #include "ui/now_playing.h"
 #include "ui/page_arg.h"
+#include "ui/page_factory.h"
 #include "ui/saved_baseline.h"
 #include "ui/osd_style_preference.h"
 #include "svc/mount_refusal.h"
@@ -66,8 +68,6 @@ struct BuildEnv;
 struct HdPlanInputs;
 struct PageContext;
 
-inline constexpr proto::OsdMask kMt32Present{1};
-
 class MenuModel : public app::IOsdClose {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -81,23 +81,7 @@ public:
 
     void on_mount_refused(svc::MountRefusal reason, PageContext& ctx);
     void on_progress(cores::Progress progress, PageContext& ctx);
-
-    struct ProgressHeard {
-        cores::Progress last{};
-        infra::Tally count{};
-    };
-
-    [[nodiscard]] ProgressHeard progress_heard() const noexcept { return progress_heard_; }
-
-    struct ForecastHeard {
-        app::LoadEstimate last{};
-        proto::CorrelationTag tag{};
-        infra::Tally count{};
-    };
-
     void on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept;
-
-    [[nodiscard]] ForecastHeard forecast_heard() const noexcept { return forecast_heard_; }
 
     void on_request_done(proto::CorrelationTag tag, std::int64_t unix_time, PageContext& ctx);
 
@@ -112,8 +96,6 @@ public:
     const NowPlaying& now_playing() const noexcept { return now_playing_; }
 
     void close_osd() noexcept override;
-
-    std::uint32_t osd_close_refusals() const noexcept { return close_refusals_; }
 
     PageStack& stack() noexcept { return stack_; }
 
@@ -136,8 +118,6 @@ public:
     void open_bt_pairing(PageContext& ctx);
 
     [[nodiscard]] bool open_select_ini(PageContext& ctx);
-
-    std::uint32_t bt_refusals() const noexcept { return bt_refusals_; }
 
     const app::recents::RecentGames& recent_games() const noexcept { return recent_games_; }
 
@@ -178,13 +158,33 @@ public:
           ),
           launcher_cell_(w.launcher),
           cheats_(w.cheats),
-          identity_(w.identity) {}
+          identity_(w.identity),
+          diagnostics_(
+              MenuDiagnostics::Wiring{stack_, deadlines_, mirror_, show_latch_, sdram_latch_}
+          ),
+          factory_(
+              PageFactory::Wiring{
+                  items_,
+                  mirror_,
+                  cheats_,
+                  stack_,
+                  binding_,
+                  style_,
+                  verbs_,
+                  now_playing_,
+                  recent_games_,
+                  hd_focus_,
+                  baseline_,
+                  hd_classic_,
+                  hd_mask_,
+                  hd_root_,
+                  flat_,
+                  identity_,
+                  diagnostics_
+              }
+          ) {}
 
     void forget_cells() noexcept { mirror_.forget(); }
-
-    std::uint32_t cheat_opens() const noexcept { return mirror_.cheat_opens(); }
-
-    std::uint32_t cheat_open_failures() const noexcept { return mirror_.cheat_open_failures(); }
 
     const app::DipTable& dip_table() const noexcept { return mirror_.dip_table(); }
 
@@ -194,19 +194,9 @@ public:
         return mirror_.config_slot_table();
     }
 
-    std::uint32_t conf_str_reparses() const noexcept { return mirror_.conf_reparses(); }
-
-    std::uint32_t conf_str_parse_failures() const noexcept { return mirror_.conf_failures(); }
-
-    std::uint32_t conf_str_truncations() const noexcept { return mirror_.conf_truncations(); }
-
-    std::uint32_t status_cell_reads() const noexcept { return mirror_.status_reads(); }
-
     [[nodiscard]] bool cells_pending() const noexcept;
 
     [[nodiscard]] bool connect_pending(const PageContext& ctx) const noexcept;
-
-    std::uint32_t cell_refusals() const noexcept { return mirror_.cell_refusals(); }
 
     void set_status_words(StatusView s) noexcept;
 
@@ -246,10 +236,6 @@ public:
             return proto::LinkOp::OsdShow::Off;
         return menu_has_focus() ? proto::LinkOp::OsdShow::Menu : proto::LinkOp::OsdShow::Overlay;
     }
-
-    std::uint32_t overlay_trades() const noexcept { return overlay_trades_; }
-
-    std::uint32_t progress_masked() const noexcept { return progress_masked_; }
 
     bool global_hotkeys_allowed() const noexcept;
 
@@ -297,16 +283,10 @@ public:
         return status_due(now) || deadlines_.fired(now);
     }
 
-    std::uint32_t auto_pops() const noexcept { return deadlines_.auto_pops(); }
-
     void invalidate_surface() noexcept {
         invalidate_ = true;
         repaint_ = true;
     }
-
-    std::uint32_t surface_invalidations() const noexcept { return invalidations_; }
-
-    std::uint32_t show_edges() const noexcept { return show_latch_.edges(); }
 
     proto::OsdMask hd_mask() const noexcept { return hd_mask_; }
 
@@ -314,23 +294,7 @@ public:
         return sdram_latch_.cfg().value_or(proto::OsdMask{});
     }
 
-    infra::Tally sdram_ask_refusals() const noexcept { return sdram_latch_.refusals(); }
-
-    std::uint32_t pump_calls() const noexcept { return pumps_; }
-
-    std::uint32_t root_arms_refused() const noexcept { return root_refusals_; }
-
-    std::uint32_t bootcore_cancels() const noexcept { return bootcore_cancels_; }
-
-    std::uint32_t help_rearms() const noexcept { return help_rearms_; }
-
-    std::uint32_t status_bar_paints() const noexcept { return deadlines_.status_paints(); }
-
-    std::uint32_t info_refusals() const noexcept { return info_refusals_; }
-
-    std::uint32_t progress_refusals() const noexcept { return progress_refusals_; }
-
-    infra::Tally page_refusals() const noexcept { return stack_.page_refusals(); }
+    const MenuDiagnostics& diagnostics() const noexcept { return diagnostics_; }
 
 private:
     void open_root_(PageContext& ctx, bool hd_allowed);
@@ -367,15 +331,9 @@ private:
 
     KeyPhase pump_key_(PageContext& ctx);
 
-    std::unique_ptr<Page> make_core_options_page_(proto::SubmenuNo page);
-
-    std::unique_ptr<Page> make_core_settings_page_(proto::SubmenuNo page);
-
     bool show_progress(PageContext& ctx, cores::Progress progress);
 
     std::unique_ptr<Page> make_page(PageId id, const PageArg& arg, PageContext& ctx);
-
-    [[nodiscard]] HdPlanInputs plan_inputs_(PageContext& ctx, const PageArg& arg);
 
     void refresh_recent_(PageContext& ctx);
 
@@ -383,11 +341,6 @@ private:
         PageContext& ctx
     );
     [[nodiscard]] app::recents::RecentGames::Played played_record_() const noexcept;
-
-    [[nodiscard]] std::unique_ptr<Page> make_hd_list_(
-        std::unique_ptr<IHdPlan> plan,
-        const PageArg& arg
-    );
 
     PageStack stack_;
     NowPlaying now_playing_{};
@@ -414,8 +367,6 @@ private:
 
     SdramLatch sdram_latch_{};
     proto::ItemTable items_{};
-    ProgressHeard progress_heard_{};
-    ForecastHeard forecast_heard_{};
     std::optional<proto::ItemProbe> pause_probe_{};
 
     CoreCellMirror mirror_;
@@ -427,22 +378,15 @@ private:
     bool flat_ = false;
 
     PageDeadlines deadlines_{};
-    std::uint32_t pumps_ = 0;
-    std::uint32_t root_refusals_ = 0;
-    std::uint32_t bootcore_cancels_ = 0;
-    std::uint32_t help_rearms_ = 0;
-    std::uint32_t close_refusals_ = 0;
     bool invalidate_ = false;
-    std::uint32_t invalidations_ = 0;
 
     ShowEdgeLatch show_latch_{};
-    std::uint32_t overlay_trades_ = 0;
-    std::uint32_t progress_masked_ = 0;
-    std::uint32_t info_refusals_ = 0;
-    std::uint32_t progress_refusals_ = 0;
-    std::uint32_t bt_refusals_ = 0;
 
     TransferTracker transfers_{};
+
+    MenuDiagnostics diagnostics_;
+
+    PageFactory factory_;
 };
 
 }

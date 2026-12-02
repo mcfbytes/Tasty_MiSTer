@@ -59,6 +59,10 @@ struct PhysAddr {
         return v % granule != 0;
     }
 
+    [[nodiscard]] constexpr bool misaligned_to(infra::ByteCount granule) const noexcept {
+        return v % static_cast<std::uint64_t>(granule.v) != 0;
+    }
+
     [[nodiscard]] constexpr std::int64_t file_offset() const noexcept {
         return static_cast<std::int64_t>(v);
     }

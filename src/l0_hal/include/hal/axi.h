@@ -50,12 +50,11 @@ inline constexpr std::array<PhysRegion, kRegionCount> kCatalog{
 
 constexpr bool catalog_names_are_distinct() noexcept {
     for (std::size_t i = 0; i < kRegionCount; ++i) {
-        if (kCatalog[i].name == nullptr || *kCatalog[i].name == '\0')
+        if (kCatalog[i].name.empty())
             return false;
         for (std::size_t j = i + 1; j < kRegionCount; ++j) {
-            if (std::string_view(kCatalog[i].name) == std::string_view(kCatalog[j].name)) {
+            if (kCatalog[i].name == kCatalog[j].name)
                 return false;
-            }
         }
     }
     return true;
@@ -84,9 +83,8 @@ constexpr bool regions_well_formed(std::span<const RegionDecl> r) noexcept {
     if (r.size() != kRegionCount)
         return false;
     for (std::size_t i = 0; i < kRegionCount; ++i) {
-        if (std::string_view(r[i].region.name) != std::string_view(regions::kCatalog[i].name)) {
+        if (r[i].region.name.empty() || r[i].region.name != regions::kCatalog[i].name)
             return false;
-        }
     }
     return true;
 }

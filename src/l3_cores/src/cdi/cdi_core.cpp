@@ -168,10 +168,7 @@ proto::BlockGeometry CdiCore::geometry_for(
     if (slot != profile().staging.disc_slot.block_slot())
         return wire;
 
-    return proto::BlockGeometry{
-        cdi::rules_after(disc_type_).block_size(),
-        proto::BlockCount{cdi::hunk_window(geom_.chd_hunk_bytes())}
-    };
+    return proto::BlockGeometry{.block_size = cdi::rules_after(disc_type_).block_size()};
 }
 
 }

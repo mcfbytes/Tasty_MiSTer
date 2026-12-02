@@ -43,10 +43,11 @@ void store_as(std::byte* out, T v) {
 }
 
 std::int64_t clamp_to_row(const Option& o, std::int64_t v) noexcept {
-    if (v < o.min)
-        return o.min;
-    if (v > o.max)
-        return o.max;
+    const OptionShape::Int& range = o.shape.as_int();
+    if (v < range.min)
+        return range.min;
+    if (v > range.max)
+        return range.max;
     return v;
 }
 
@@ -73,8 +74,9 @@ ParsedValue parse_signed(const Option& o, const char* text) {
 ParsedValue parse_float(const Option& o, const char* text) {
     char* end = nullptr;
     float f32 = std::strtof(text, &end);
-    const float lo = static_cast<float>(o.min);
-    const float hi = static_cast<float>(o.max);
+    const OptionShape::Int& range = o.shape.as_int();
+    const float lo = static_cast<float>(range.min);
+    const float hi = static_cast<float>(range.max);
     bool out_of_range = true;
     if (f32 < lo)
         f32 = lo;

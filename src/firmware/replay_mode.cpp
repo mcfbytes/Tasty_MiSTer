@@ -38,6 +38,13 @@ namespace mister::fw {
 
 namespace {
 
+constexpr StopSignalRow kOwnerStopSignals[] = {
+    {SIGINT, StopAct::OwnerDisposition},
+    {SIGTERM, StopAct::OwnerDisposition},
+    {SIGQUIT, StopAct::OwnerDisposition},
+    {SIGHUP, StopAct::OwnerDisposition},
+};
+
 std::optional<hal::ApertureRegion> framebuffer_region(
     std::span<const hal::RegionDecl> rows
 ) noexcept {
@@ -166,7 +173,7 @@ ReplayMode::Exit ReplayMode::prepare() {
             );
             return as_exit(mister::fw::refused());
         }
-        auto vfs = svc::Vfs::create_at("/");
+        auto vfs = svc::Vfs::create_host("/");
         if (vfs) {
             auto rom = TastyPreflight{*vfs}.play_rom(args_);
             if (!rom)
@@ -211,9 +218,13 @@ ReplayMode::Exit ReplayMode::prepare() {
     return {};
 }
 
-int ReplayMode::refused(const Error& e, Refusal r) {
+ExitCode ReplayMode::refused(const Error& e, Refusal r) {
     report(r.what, e);
-    return 1;
+    return ExitCode::Refused;
+}
+
+StopSet ReplayMode::stop_signals() const noexcept {
+    return kOwnerStopSignals;
 }
 
 void ReplayMode::QuietVoice::board(
@@ -258,12 +269,12 @@ void ReplayMode::QuietVoice::wedged(std::string_view line) const noexcept {
     HomeLane::launch();
 }
 
-int ReplayMode::exit_status(const Ex<void>& ran) const noexcept {
+ExitCode ReplayMode::exit_status(const Ex<void>& ran) const noexcept {
 
     const RunExit recorded = run_exit_.sample().value;
     if (failed(recorded))
-        return process_status(recorded);
-    return ran ? 0 : 1;
+        return recorded;
+    return ran ? ExitCode::Done : ExitCode::Refused;
 }
 
 std::unique_ptr<SessionMode::Front> ReplayMode::front(const BootParts&) {
@@ -298,23 +309,26 @@ ReplayMode::Owner::Owner(
 )
     : feeder_{replay.replay_feeder_},
       session_{
-          {.video = infra::OptRef{device.video_pump_},
+          {.video = infra::OptRef{device.video_pump()},
+           .output = infra::OptRef<const app::IOutputGeometry>{device.output_geometry()},
            .replay = feeder_,
            .rec = rec.recorder_,
-           .asks = device.owner_.ui_requests(),
-           .link_tx = device.ui_inbox_,
-           .identity = device.session_.identity(),
+           .asks = device.owner().ui_requests(),
+           .link_tx = device.ui_inbox(),
+           .identity = device.link_session().identity(),
            .play = replay.replay_status_,
            .recstat = rec.rec_status_,
            .encstat = rec.encode_status_,
-           .main_stop = device.main_stop_,
+           .main_stop = device.main_stop(),
            .vfs = plat.vfs,
            .stop = ProcessStandup::stop_latch(),
            .run_exit = run_exit,
            .status = status,
            .video_fb = framebuffer_region(plat.regions),
-           .aperture = plat.fpga_mem,
-           .direct_video_ini = device.owner_.direct_video_ini_cell()},
+           .aperture_node = plat.aperture_node,
+           .fb_node = plat.video.fb_device,
+           .scanout = infra::OptRef<hal::IFbScanout>{device.scanout()},
+           .direct_video_ini = device.owner().direct_video_ini_cell()},
           args,
           run
       } {}

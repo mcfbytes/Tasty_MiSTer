@@ -82,13 +82,14 @@ static_assert(sizeof(VolumeByte) == 1, "the wire attenuation is one byte");
 static_assert(VolumeByte::kAttenMask == CoreVolume::kAttenMask);
 
 constexpr VolumeByte VolumeByte::capped_under(CoreVolume core) const noexcept {
-    if (muted() || static_cast<unsigned>(v) + core.v <= kMaxAttenuation)
+    const std::uint8_t core_atten = core.attenuation_only().v;
+    if (muted() || static_cast<unsigned>(v & kAttenMask) + core_atten <= kMaxAttenuation)
         return *this;
-    return VolumeByte{static_cast<std::uint8_t>(kMaxAttenuation - core.v)};
+    return VolumeByte{static_cast<std::uint8_t>(kMaxAttenuation - core_atten)};
 }
 
 constexpr std::uint8_t VolumeByte::summed_with(CoreVolume core) const noexcept {
-    return static_cast<std::uint8_t>(v + core.field_bits());
+    return static_cast<std::uint8_t>(v + core.attenuation_only().v);
 }
 
 static_assert(sizeof(CoreVolume) == 1, "the core volume is one byte");

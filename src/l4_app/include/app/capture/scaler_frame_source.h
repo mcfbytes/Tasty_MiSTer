@@ -71,7 +71,8 @@ private:
 
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, ScalerFrameSource::kSeat).policy == hal::SchedPolicy::Other;
+        return hal::seat_of(m, ScalerFrameSource::kSeat).seat_policy.policy
+            == hal::SchedPolicy::Other;
     }),
     "the capture blocks; it cannot run under SCHED_FIFO"
 );

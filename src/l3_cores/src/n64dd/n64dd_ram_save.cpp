@@ -141,7 +141,7 @@ Ex<void> RamSaveJob::open_(ICoreWindow& window, const svc::Vfs& vfs) {
     off_ = proto::kFileStart;
     phase_ = Phase::Write;
 
-    if (vfs.file_exists(w.ram_path.view())) {
+    if (vfs.probe().file_exists(w.ram_path.view())) {
         auto in = vfs.open(w.ram_path.view(), svc::OpenMode::ReadWhole);
         const auto size = in ? (*in)->size() : Ex<svc::FileSize>{std::unexpected(in.error())};
         if (size && *size == total_) {

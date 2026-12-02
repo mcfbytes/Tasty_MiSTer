@@ -15,7 +15,7 @@
 namespace mister::app::hd {
 
 class HdVisibleStats {
-    TASTY_SEAT_EXEMPT(component);
+    TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
     static constexpr std::uint64_t kWindowNs = 1'000'000'000;

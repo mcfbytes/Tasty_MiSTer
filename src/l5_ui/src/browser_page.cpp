@@ -211,7 +211,6 @@ bool BrowserPage::walk(PageWalk& out) const {
         recents ? (cores ? "Recent Cores" : "Recent Files") : (cores ? "Cores" : "Select")
     );
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowSpan<const BrowserEntry> entries{session_.entries()};
     const RowCount count = entries.size();
@@ -225,7 +224,7 @@ bool BrowserPage::walk(PageWalk& out) const {
 
     if (!session_.filter().empty())
         (void)out.page.footer.assign(session_.filter());
-    out.page.letter = session_.selected_group();
+    out.page.letter = app::hd::GroupLetter::of(session_.selected_group());
 
     const auto classic_at = [&](RowCount i) {
         std::string s = blank_row();
@@ -254,7 +253,7 @@ bool BrowserPage::walk(PageWalk& out) const {
 
     for (const RowIndex at : hd_rows) {
         const BrowserEntry& e = entries[at];
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         (void)r.hd.label.assign(
             infra::utf8_prefix(hd_entry_label(e, cores), decltype(r.hd.label)::kCapacity)
@@ -267,16 +266,20 @@ bool BrowserPage::walk(PageWalk& out) const {
 
         if (!e.is_dir() && !e.datecode.empty())
             (void)r.hd.value.assign(hd_date_value(e.datecode));
-        if (at < first || at - first >= height)
-            continue;
-        r.classic = classic_at(at - first);
+        if (at >= first && at - first < height)
+            r.classic = classic_at(at - first);
+        if (!out.push(r))
+            break;
     }
 
     for (const RowIndex line : rows(height)) {
         const RowIndex k = first + line.before();
         if (k < end && hd_rows.contains(k))
             continue;
-        out.rows[out.count++].classic = classic_at(line.before());
+        PageRow r;
+        r.classic = classic_at(line.before());
+        if (!out.push(r))
+            break;
     }
     return true;
 }

@@ -36,6 +36,8 @@ public:
     HdSettingsPlan& operator=(const HdSettingsPlan&) = delete;
 
     PageId id() const override;
+
+    PageFacts facts() const override;
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
     void refresh(const SystemFacts& facts, const SessionFacts& session) override;

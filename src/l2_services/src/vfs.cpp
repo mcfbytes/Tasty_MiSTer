@@ -31,7 +31,7 @@
 #include "posix_file.h"
 #include "svc/card_dirs.h"
 #include "svc/game_asset_finder.h"
-#include "svc/memory_mounts.h"
+#include "svc/vfs_source.h"
 #include "vfs_detail.h"
 #include "vfs_stat.h"
 #include "vfs_zip.h"
@@ -170,6 +170,96 @@ Ex<std::unique_ptr<IFile>> hinted_whole(Ex<std::unique_ptr<IFile>> f) {
     return f;
 }
 
+class FilesystemSource final : public VfsSource {
+public:
+    explicit FilesystemSource(std::shared_ptr<DurabilityCounters> counters)
+        : counters_(std::move(counters)) {}
+
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open(
+        const std::string& full,
+        OpenMode mode
+    ) const override {
+
+        const asset_name::ZipSplit zs = asset_name::zip_split(full);
+        if (zs.zipped) {
+
+            if (!opens_read_only(mode)) {
+                return std::unexpected(
+                    Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EROFS)}
+                );
+            }
+            if (zs.member.empty()) {
+                return std::unexpected(
+                    Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EISDIR)}
+                );
+            }
+            if (detail::has_nested_zip(full)) {
+                return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+            }
+            return zip_open_member(std::string(zs.archive), std::string(zs.member));
+        }
+        return open_named(full, mode);
+    }
+
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_named(
+        const std::string& full,
+        OpenMode mode
+    ) const override {
+        auto opened = open_in_mode(full.c_str(), mode);
+        if (!opened) {
+
+            if (opened.error() == infra::Errno{ENOENT})
+                return std::unexpected(opened.error().refusal(Errc::not_found, ERR_SITE()));
+            return std::unexpected(opened.error().refusal(Errc::os, ERR_SITE()));
+        }
+        UniqueFd fd{std::move(*opened)};
+
+        struct ::stat st{};
+        if (::fstat(fd.get(), &st) != 0) {
+            const auto e = static_cast<std::uint32_t>(errno);
+            return std::unexpected(Error{Errc::os, ERR_SITE(), e});
+        }
+
+        detail::FileKind kind = detail::FileKind::Real;
+        std::optional<std::uint64_t> fixed;
+
+        if (istarts_with(full, "/dev/shm/")) {
+
+            kind = detail::FileKind::Shm;
+        } else if (S_ISBLK(st.st_mode) || (st.st_rdev != 0 && st.st_size == 0)) {
+
+            kind = detail::FileKind::BlockDev;
+            const Ex<std::uint64_t> bytes = os::BlockDevice::borrow(fd.get()).size_bytes();
+            if (!bytes)
+                return std::unexpected(bytes.error());
+            fixed = *bytes;
+        }
+
+        const bool unlink_at_close = (kind == detail::FileKind::Shm) && mode_creates(mode);
+        std::unique_ptr<IFile> file(new detail::PosixFile(
+            static_cast<UniqueFd&&>(fd),
+            kind,
+            fixed,
+            full,
+            unlink_at_close,
+            counters_
+        ));
+        return file;
+    }
+
+    [[nodiscard]] std::unique_ptr<IFile> open_member_by_crc(
+        std::string_view archive,
+        Crc32 crc
+    ) const override {
+        if (auto opened = zip_open_member_by_crc(std::string(archive), crc); opened)
+            return std::move(*opened);
+        return nullptr;
+    }
+
+private:
+    std::shared_ptr<DurabilityCounters> counters_;
+};
+
 }
 
 std::string UsbSlot::path() const {
@@ -190,7 +280,7 @@ Ex<Vfs> Vfs::create(RootChoice choice) {
     return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
 }
 
-Ex<Vfs> Vfs::create_at(std::string_view root_path) {
+Ex<Vfs> Vfs::create_host(std::string_view root_path) {
     if (root_path.empty() || root_path.front() != '/') {
         return std::unexpected(Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EINVAL)});
     }
@@ -278,28 +368,9 @@ Ex<std::unique_ptr<IFile>> Vfs::open_write_(std::string_view path, OpenMode mode
     return open_backend_(path, mode);
 }
 
-std::optional<Ex<std::unique_ptr<IFile>>> Vfs::open_memory_(
-    const std::string& full,
-    OpenMode mode
-) const {
-    if (memory_ == nullptr)
-        return std::nullopt;
-    if (memory_->mounted(full)) {
-        if (!opens_read_only(mode)) {
-            return std::unexpected(Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EROFS)});
-        }
-        return memory_->open(full);
-    }
-    if (auto no = memory_->refusal(full, MemoryMounts::IoVerb::Open))
-        return std::unexpected(*no);
-    return std::nullopt;
-}
-
 Ex<std::unique_ptr<IFile>> Vfs::open_named_(std::string_view path, OpenMode mode) const {
     const std::string full = compose(root_path_, path);
-    if (auto seam = open_memory_(full, mode))
-        return std::move(*seam);
-    return open_file_(full, mode);
+    return source_->open_named(full, mode);
 }
 
 Ex<std::unique_ptr<IFile>> Vfs::open_named(std::string_view path, OpenMode mode) const {
@@ -310,111 +381,48 @@ Ex<std::unique_ptr<IFile>> Vfs::open_named(std::string_view path, OpenMode mode)
 
 Ex<std::unique_ptr<IFile>> Vfs::open_backend_(std::string_view path, OpenMode mode) const {
     const std::string full = compose(root_path_, path);
-    if (auto seam = open_memory_(full, mode))
-        return std::move(*seam);
-
-    const asset_name::ZipSplit zs = asset_name::zip_split(full);
-    if (zs.zipped) {
-
-        if (!opens_read_only(mode)) {
-            return std::unexpected(Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EROFS)});
-        }
-        if (zs.member.empty()) {
-            return std::unexpected(Error{Errc::io, ERR_SITE(), static_cast<std::uint32_t>(EISDIR)});
-        }
-        if (detail::has_nested_zip(full)) {
-            return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-        }
-        return zip_open_member(std::string(zs.archive), std::string(zs.member));
-    }
-    return open_file_(full, mode);
+    return source_->open(full, mode);
 }
 
-Ex<std::unique_ptr<IFile>> Vfs::open_file_(const std::string& full, OpenMode mode) const {
-    auto opened = open_in_mode(full.c_str(), mode);
-    if (!opened) {
-
-        if (opened.error() == infra::Errno{ENOENT})
-            return std::unexpected(opened.error().refusal(Errc::not_found, ERR_SITE()));
-        return std::unexpected(opened.error().refusal(Errc::os, ERR_SITE()));
-    }
-    UniqueFd fd{std::move(*opened)};
-
-    struct ::stat st{};
-    if (::fstat(fd.get(), &st) != 0) {
-        const auto e = static_cast<std::uint32_t>(errno);
-        return std::unexpected(Error{Errc::os, ERR_SITE(), e});
-    }
-
-    detail::FileKind kind = detail::FileKind::Real;
-    std::optional<std::uint64_t> fixed;
-
-    if (istarts_with(full, "/dev/shm/")) {
-
-        kind = detail::FileKind::Shm;
-    } else if (S_ISBLK(st.st_mode) || (st.st_rdev != 0 && st.st_size == 0)) {
-
-        kind = detail::FileKind::BlockDev;
-        const Ex<std::uint64_t> bytes = os::BlockDevice::borrow(fd.get()).size_bytes();
-        if (!bytes)
-            return std::unexpected(bytes.error());
-        fixed = *bytes;
-    }
-
-    const bool unlink_at_close = (kind == detail::FileKind::Shm) && mode_creates(mode);
-    std::unique_ptr<IFile> file(
-        new detail::PosixFile(static_cast<UniqueFd&&>(fd), kind, fixed, full, unlink_at_close)
-    );
-    if (memory_ != nullptr)
-        return memory_->observed(full, std::move(file));
-    return file;
-}
-
-Ex<std::unique_ptr<IFile>> Vfs::open_zip_by_crc(std::string_view path, Crc32 crc) const {
+Ex<std::unique_ptr<IFile>> ArchiveOpener::open_by_crc(std::string_view path, Crc32 crc) const {
     if (crc.declared()) {
-        const std::string full = compose(root_path_, path);
+        const std::string full = compose(card_.root_path(), path);
         const asset_name::ZipSplit zs = asset_name::zip_split(full);
         if (zs.zipped && !zs.member.empty() && !detail::has_nested_zip(full)) {
 
-            const std::string prefix = std::string(zs.archive) + "/";
-            if (memory_ != nullptr) {
-                if (auto hit = memory_->open_by_crc_under(prefix, crc))
-                    return hit;
-            }
-            if (auto hit = zip_open_member_by_crc(std::string(zs.archive), crc)) {
+            if (auto hit = card_.source_->open_member_by_crc(zs.archive, crc))
                 return hit;
-            }
         }
     }
-    return open(path, OpenMode::Read);
+    return card_.open(path, OpenMode::Read);
 }
 
-Ex<std::unique_ptr<IArchive>> Vfs::open_archive(
+Ex<std::unique_ptr<IArchive>> ArchiveOpener::open(
     std::string_view path,
     std::size_t max_entries
 ) const {
-    const std::string full = compose(root_path_, path);
+    const std::string full = compose(card_.root_path(), path);
     return zip_make_archive(full, max_entries);
 }
 
-bool Vfs::dir_exists(std::string_view path) const noexcept {
-    return path_is_dir(compose(root_path_, path));
+bool StorageProbe::dir_exists(std::string_view path) const noexcept {
+    return path_is_dir(compose(card_.root_path(), path));
 }
 
-bool Vfs::file_exists(std::string_view path) const noexcept {
-    return path_is_regular(compose(root_path_, path));
+bool StorageProbe::file_exists(std::string_view path) const noexcept {
+    return path_is_regular(compose(card_.root_path(), path));
 }
 
-Vfs::NameKind Vfs::name_kind(std::string_view path) const noexcept {
-    const std::string full = compose(root_path_, path);
+StorageProbe::NameKind StorageProbe::name_kind(std::string_view path) const noexcept {
+    const std::string full = compose(card_.root_path(), path);
     struct ::stat st{};
     if (::lstat(full.c_str(), &st) != 0)
         return errno == ENOENT ? NameKind::Absent : NameKind::Other;
     return S_ISREG(st.st_mode) ? NameKind::PlainFile : NameKind::Other;
 }
 
-Ex<std::string> Vfs::canonical(std::string_view path) const {
-    const std::string full = compose(root_path_, path);
+Ex<std::string> StorageProbe::canonical(std::string_view path) const {
+    const std::string full = compose(card_.root_path(), path);
     std::array<char, PATH_MAX> real{};
     if (::realpath(full.c_str(), real.data()) == nullptr) {
         return std::unexpected(infra::Errno{errno}.refusal(Errc::not_found, ERR_SITE()));
@@ -422,8 +430,8 @@ Ex<std::string> Vfs::canonical(std::string_view path) const {
     return std::string(real.data());
 }
 
-Ex<std::chrono::sys_seconds> Vfs::modified(std::string_view path) const {
-    const std::string full = compose(root_path_, path);
+Ex<std::chrono::sys_seconds> StorageProbe::modified(std::string_view path) const {
+    const std::string full = compose(card_.root_path(), path);
     struct ::stat st{};
     if (::stat(full.c_str(), &st) != 0) {
         return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
@@ -616,8 +624,8 @@ Ex<void> Vfs::move_(const MoveNames& names) const {
     return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
 }
 
-Ex<Vfs::Space> Vfs::space(std::string_view path) const {
-    const std::string full = compose(root_path_, path);
+Ex<StorageProbe::Space> StorageProbe::space(std::string_view path) const {
+    const std::string full = compose(card_.root_path(), path);
     struct ::statvfs st{};
     if (::statvfs(full.c_str(), &st) != 0) {
         return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
@@ -627,10 +635,6 @@ Ex<Vfs::Space> Vfs::space(std::string_view path) const {
         .total = FileSize{block * st.f_blocks},
         .available = FileSize{block * st.f_bavail}
     };
-}
-
-Vfs::DurabilityLog Vfs::durability_log() noexcept {
-    return DurableWrite::log();
 }
 
 Ex<std::string> Vfs::find_game_asset(const AssetQuery& q) const {
@@ -644,7 +648,8 @@ Vfs& Vfs::operator=(Vfs&&) noexcept = default;
 Vfs::Vfs(StorageRoot root, std::string root_path)
     : root_(root),
       root_path_(std::move(root_path)),
-      durable_(root_path_) {}
+      durable_(root_path_),
+      source_(std::make_unique<FilesystemSource>(durable_.counters())) {}
 
 std::string Vfs::composed_(std::string_view path) const {
     return compose(root_path_, path);

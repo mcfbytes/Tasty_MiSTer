@@ -22,7 +22,6 @@ struct alignas(64) RtStats {
 
     infra::IndexedArray<xthread::Counter, kMaxServices, ServiceSlot> deadline_miss{};
     xthread::Counter spin_timeouts;
-    xthread::Counter spurious_causes;
     std::atomic<std::uint64_t> heartbeat;
     std::atomic<std::uint32_t> dump_requests;
 

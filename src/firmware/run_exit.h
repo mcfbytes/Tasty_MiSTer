@@ -49,8 +49,8 @@ using RunExit = ExitCode;
     return std::to_underlying(code);
 }
 
-[[nodiscard]] constexpr std::optional<int> as_exit(RunExit code) noexcept {
-    return process_status(code);
+[[nodiscard]] constexpr std::optional<ExitCode> as_exit(RunExit code) noexcept {
+    return code;
 }
 
 using RunExitCell = xthread::Telemetry<RunExit, SeatTag::Ui>;

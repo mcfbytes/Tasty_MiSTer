@@ -69,7 +69,6 @@ Ex<void> PcmRingFeeder::adopt_ring(hal::FpgaMemory&& ring) noexcept {
 
     latch_.handed_over();
     rings_handed_ = rings_handed_.next();
-    handed_len_ = os::MapLength{len};
 
     return {};
 }
@@ -227,30 +226,6 @@ bool PcmRingFeeder::can_serve() const noexcept {
     TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
 
     return source_live_() && attached();
-}
-
-Ex<std::size_t> PcmRingFeeder::write(std::size_t, std::span<const std::byte>) {
-    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
-    return unimplemented(ERR_SITE());
-}
-
-Ex<std::size_t> PcmRingFeeder::read(std::size_t, std::span<std::byte>) const {
-    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
-    return unimplemented(ERR_SITE());
-}
-
-void PcmRingFeeder::publish() noexcept {
-    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
-}
-
-std::size_t PcmRingFeeder::size() const noexcept {
-    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
-    return attached() ? handed_len_.bytes() : 0;
-}
-
-infra::OptRef<cores::IPcmFeed> PcmRingFeeder::pcm_feed() noexcept {
-    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
-    return infra::OptRef<cores::IPcmFeed>{*this};
 }
 
 bool PcmRingFeeder::take_park_ask() noexcept {

@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "infra/error.h"
 #include "hal/aperture_node_decl.h"
@@ -56,6 +57,21 @@ inline constexpr std::array<FpgaAperture, kBoardCount> kBoardApertures{{
     kUnsourcedFpgaMem,
 }};
 
+struct PairInWindow {
+    WindowId window;
+    Fact<std::uint32_t> gpo;
+    Fact<std::uint32_t> gpi;
+};
+
+struct PairInLw {
+    LwOffset gpo;
+    LwOffset gpi;
+    LwOffset stat;
+};
+
+using PairPlacement = std::variant<std::monostate, PairInWindow, PairInLw>;
+static_assert(std::variant_size_v<PairPlacement> == 3, "PairPlacement: one name per arm");
+
 struct BoardProfile {
     TASTY_SEAT_EXEMPT(const_shared);
     BoardId id;
@@ -63,11 +79,7 @@ struct BoardProfile {
     std::span<const std::string_view> compatible;
     std::span<const WindowDecl> windows;
 
-    std::optional<WindowId> gpo_gpi_window;
-    Fact<std::uint32_t> gpo_offset;
-    Fact<std::uint32_t> gpi_offset;
-
-    std::optional<LwOffset> pair_stat_offset;
+    PairPlacement pair;
 
     WindowId lw_window;
 
@@ -98,46 +110,56 @@ struct BoardProfile {
     DtIdentity dt_identity;
 };
 
-constexpr bool fact_measured(const BoardProfile& profile, FactField f) noexcept {
+constexpr FactStanding fact_standing(const BoardProfile& profile, FactField f) noexcept {
     switch (f) {
         case FactField::GpoOffset:
-            return profile.gpo_offset.measured();
-        case FactField::GpiOffset:
-            return profile.gpi_offset.measured();
+        case FactField::GpiOffset: {
+            const auto* win = std::get_if<PairInWindow>(&profile.pair);
+
+            if (win == nullptr)
+                return FactStanding::Measured;
+            return f == FactField::GpoOffset ? win->gpo.standing() : win->gpi.standing();
+        }
         case FactField::VideoTransmitter:
-            return profile.video.transmitter.measured();
+            return profile.video.transmitter.standing();
         case FactField::TimingWordNs:
-            return profile.timing.word_ns.measured();
+            return profile.timing.word_ns.standing();
         case FactField::TimingBeatNs:
-            return profile.timing.beat_ns.measured();
+            return profile.timing.beat_ns.standing();
         case FactField::TimingBaseRoundNs:
-            return profile.timing.base_round_ns.measured();
+            return profile.timing.base_round_ns.standing();
         case FactField::TimingSleepNs:
-            return profile.timing.sleep_ns.measured();
+            return profile.timing.sleep_ns.standing();
         case FactField::TimingRoundBudgetWords:
-            return profile.timing.round_budget_words.measured();
+            return profile.timing.round_budget_words.standing();
         case FactField::TimingAckSoftSpins:
-            return profile.timing.ack_soft_spins.measured();
+            return profile.timing.ack_soft_spins.standing();
         case FactField::TimingAckTimeoutNs:
-            return profile.timing.ack_timeout_ns.measured();
+            return profile.timing.ack_timeout_ns.standing();
         case FactField::MemoryFpgaDdr:
-            return profile.memory.fpga_ddr.measured();
+            return profile.memory.fpga_ddr.standing();
         case FactField::MemoryWriteCombine:
-            return profile.memory.write_combine.measured();
+            return profile.memory.write_combine.standing();
         case FactField::ProgramChunkBytes:
         case FactField::ProgramQuantum:
         case FactField::ProgramAlign:
         case FactField::LoadQuiesceMs:
         case FactField::LoadSettleMs:
-            return profile.program.measured(f);
+            return profile.program.standing(f);
         case FactField::TimingLoadBudgetWords:
-            return profile.timing.load_budget_words.measured();
+            return profile.timing.load_budget_words.standing();
         case FactField::VideoScanoutBlock:
-            return profile.video.scanout.measured();
+            return profile.video.scanout.standing();
         case FactField::MemoryApertureMap:
-            return profile.memory.aperture_map.measured();
+            return profile.memory.aperture_map.standing();
+        case FactField::VideoOutput:
+            return profile.video.output.standing();
     }
-    return false;
+    return FactStanding::Unmeasured;
+}
+
+constexpr bool fact_measured(const BoardProfile& profile, FactField f) noexcept {
+    return fact_standing(profile, f) == FactStanding::Measured;
 }
 
 constexpr bool fully_measured(const BoardProfile& profile) noexcept {

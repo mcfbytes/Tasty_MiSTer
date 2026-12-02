@@ -27,6 +27,7 @@ PageFacts MountRefusalPage::facts() const {
     f.auto_pop = svc::kMountRefusalShows;
     f.keys = PageKeys::Below;
     f.allows_popups = true;
+    f.overlay_slot = true;
     return f;
 }
 

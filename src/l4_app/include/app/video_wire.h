@@ -224,11 +224,14 @@ private:
             proto::ReplyWord word
         ) noexcept;
 
+        void fbuf_probe_(hal::LinkWord word0) noexcept;
+
         void answer_mode_(proto::link::Link& l) noexcept;
 
         [[nodiscard]] Delivered on(const StagedFrame::Mode& m) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::ModeInBlock& m) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::FbufProbes& f) noexcept;
+        [[nodiscard]] Delivered on(const StagedFrame::FbufProbe& f) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::FilterMode& m) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::CoeffChunk& c) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::ShadowMask& s) noexcept;

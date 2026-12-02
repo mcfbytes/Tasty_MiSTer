@@ -711,7 +711,8 @@ std::string_view zip_prefix(std::string_view zip) noexcept {
 }
 
 std::string_view mame_root_of(const svc::Vfs& vfs, std::string_view manifest_rel) noexcept {
-    return vfs.dir_exists("games/mame") ? std::string_view("games") : arcade_root_of(manifest_rel);
+    return vfs.probe().dir_exists("games/mame") ? std::string_view("games")
+                                                : arcade_root_of(manifest_rel);
 }
 
 std::string_view arcade_root_of(std::string_view mra_path) noexcept {

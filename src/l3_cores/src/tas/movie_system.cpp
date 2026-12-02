@@ -155,7 +155,8 @@ std::string movie_unplayable_reason(
 }
 
 std::string movie_unplayable_reason(const svc::Vfs& vfs, std::string_view movie_path) {
-    if (!infra::ieq(infra::extension_bare(movie_path), "bk2") || !vfs.file_exists(movie_path))
+    if (!infra::ieq(infra::extension_bare(movie_path), "bk2")
+        || !vfs.probe().file_exists(movie_path))
         return {};
     return movie_unplayable_reason(movie_bk2_platform(vfs, movie_path), movie_path);
 }

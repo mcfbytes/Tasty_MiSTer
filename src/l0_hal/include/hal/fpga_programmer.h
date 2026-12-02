@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <span>
 
-#include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -37,26 +36,6 @@ public:
     [[nodiscard]] virtual std::uint32_t pending_stage() noexcept { return 0; }
 
     static constexpr std::uint32_t kProgramStepBudget = 0x10000;
-
-    [[nodiscard]] Ex<void> program(std::span<const std::byte> bitstream) {
-        if (bitstream.empty()) {
-            return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-        }
-        if (!infra::is_aligned(bitstream.data(), kWordAlign)) {
-            return std::unexpected(
-                Error{
-                    Errc::bad_format,
-                    ERR_SITE(),
-                    static_cast<std::uint32_t>(infra::misalignment(bitstream.data(), kWordAlign))
-                }
-            );
-        }
-        if (auto r = to_rest_(program_begin()); !r)
-            return r;
-        if (auto r = program_chunk(bitstream); !r)
-            return r;
-        return to_rest_(program_end());
-    }
 
     [[nodiscard]] Ex<void> drive_to_rest(Ex<bool> started) { return to_rest_(started); }
 

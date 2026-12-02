@@ -102,80 +102,108 @@ class SessionOwner : private LoadBelt::Host,
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    struct Link {
+    struct CrossingGrants {
         LinkTxChannel<SeatTag::Main>& inbox;
         LinkRxChannel<SeatTag::Main>& rx;
-        ConfigCell& config_cell;
 
-        IniCell& ini_cell;
-
-        IdentityRecordCell& identity_record_cell;
         EventQueue<SeatTag::Main>& owner_events;
-        ConfStrCell& conf_str_cell;
-        CheatCatalogCell& cheat_catalog_cell;
-        LadderStateCell& ladder_cell;
+
         xthread::WakeFlag& main_wake;
+
+        infra::OptRef<const os::EpollSet> main_doorbells{};
+
+        infra::OptRef<xthread::WakeFlag> io_wake{};
+    };
+
+    struct BoardGrants {
+
         BoardOps ops{};
         infra::OptRef<hal::IBootHandoff> boot_handoff{};
-
-        bool stdout_routing = false;
-        infra::OptRef<launcher::LauncherDemandCell> launcher_demand{};
-        infra::OptRef<xthread::WakeFlag> launcher_wake{};
         BitstreamProgrammer& programmer;
+
+        FabricCell& fabric_cell;
+        hal::FpgaAperture aperture{};
 
         hal::PhysRegion ocram_window{};
         infra::OptRef<hal::IOcramPlatform> ocram_platform{};
         infra::OptRef<hal::ocram::Window> ocram_mapped{};
         infra::OptRef<os::IDelay> ocram_delay{};
-
-        infra::OptRef<const os::EpollSet> main_doorbells{};
-        const svc::Vfs& storage;
-        ILoadWindowMap<seat_owner::Main>& window_map;
-        FabricCell& fabric_cell;
-        const proto::StatusCell& status_cell;
-        const MountStatusCell& mount_status_cell;
-        const SaveExtentCell& save_extent_cell;
-        const cores::RemountCell& remount_cell;
-        const cores::MountReadsCell& mount_reads_cell;
-        const svc::MountRefusalCell& mount_refusal_cell;
-        const FileTxLevelCell& file_tx_level_cell;
-        const OptionCell& option_cell;
         const hal::PinLevelCell& pin_levels;
 
         const os::IClock& clock;
-        infra::OptRef<SaveStateAttach::AskInbox> save_state_asks{};
-        infra::OptRef<const SaveStateFactsCell> save_state_facts{};
-        CoreBay& bay;
-        const BayReleasesCell& bay_releases;
-        const CoreTerms& core_terms;
-        infra::OptRef<hal::IDoorbellSource> doorbell_source{};
-        infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
-
-        std::optional<CoreBuilder::SectorCells> sectors{};
-        std::optional<CoreBuilder::OsdCells> osds{};
-        std::optional<CoreBuilder::SysCells> sys{};
-        std::optional<CoreBuilder::PadCells> pads{};
-
-        infra::OptRef<xthread::WakeFlag> io_wake{};
-
-        infra::OptRef<ShareGrantCell> share_grant{};
-
-        std::optional<SaveStageDirector::Ends> save_stages{};
-        infra::OptRef<MainLogLane> log_lane{};
-        hal::FpgaAperture aperture{};
-
-        infra::OptRef<const OsdMaskCell> osd_mask_cell{};
-        infra::OptRef<const MenuFocusCell> menu_focus_cell{};
-
-        infra::OptRef<const ConfigValueCell> config_value_cell{};
-
-        infra::OptRef<svc::NicControlInbox> nic{};
 
         hal::LinkStanding link_standing = hal::LinkStanding::Live;
 
         infra::OptRef<hal::ILinkLender> link_lender{};
 
         infra::OptRef<ILwReach> lw_reach{};
+    };
+
+    struct StorageGrants {
+        const svc::Vfs& vfs;
+        ILoadWindowMap<seat_owner::Main>& window_map;
+
+        const proto::StatusCell& status_cell;
+        const MountStatusCell& mount_status_cell;
+        const SaveExtentCell& save_extent_cell;
+
+        const cores::RemountCell& remount_cell;
+        const cores::MountReadsCell& mount_reads_cell;
+        const svc::MountRefusalCell& mount_refusal_cell;
+        const FileTxLevelCell& file_tx_level_cell;
+
+        infra::OptRef<SaveStateAttach::AskInbox> save_state_asks{};
+        infra::OptRef<const SaveStateFactsCell> save_state_facts{};
+
+        std::optional<SaveStageDirector::Ends> save_stages{};
+    };
+
+    struct ServiceGrants {
+        ConfigCell& config_cell;
+
+        IniCell& ini_cell;
+
+        IdentityRecordCell& identity_record_cell;
+        ConfStrCell& conf_str_cell;
+        CheatCatalogCell& cheat_catalog_cell;
+        LadderStateCell& ladder_cell;
+        const OptionCell& option_cell;
+        infra::OptRef<launcher::LauncherDemandCell> launcher_demand{};
+        infra::OptRef<xthread::WakeFlag> launcher_wake{};
+
+        bool stdout_routing = false;
+
+        infra::OptRef<const OsdMaskCell> osd_mask_cell{};
+        infra::OptRef<const MenuFocusCell> menu_focus_cell{};
+
+        infra::OptRef<const ConfigValueCell> config_value_cell{};
+
+        infra::OptRef<ShareGrantCell> share_grant{};
+
+        infra::OptRef<svc::NicControlInbox> nic{};
+        infra::OptRef<MainLogLane> log_lane{};
+
+        infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
+    };
+
+    struct FactoryGrants {
+        CoreBay& bay;
+        const BayReleasesCell& bay_releases;
+        const CoreTerms& core_terms;
+        infra::OptRef<hal::IDoorbellSource> doorbell_source{};
+
+        std::optional<CoreBuilder::SectorCells> sectors{};
+        std::optional<CoreBuilder::OsdCells> osds{};
+        std::optional<CoreBuilder::SysCells> sys{};
+        std::optional<CoreBuilder::PadCells> pads{};
+    };
+
+    struct Link {
+        CrossingGrants crossings;
+        BoardGrants board;
+        StorageGrants storage;
+        ServiceGrants services;
+        FactoryGrants factory;
     };
     template <class T>
     using Cell = xthread::Telemetry<T, SeatTag::Main>;
@@ -242,6 +270,8 @@ public:
 
     [[nodiscard]] bool rung_pending() const noexcept;
 
+    [[nodiscard]] bool scanout_unread() const noexcept;
+
     void on(const UiRequest::LoadCore& req, const UiRequest::Head& head);
     template <SavesRouted A>
     void on(const A& req, const UiRequest::Head& head);
@@ -298,34 +328,22 @@ public:
 
     [[nodiscard]] const OwnerTally& tally() const noexcept { return tally_; }
 
-    [[nodiscard]] const xthread::Counter& pause_expiries_cell() const noexcept;
+    struct Diagnostics {
+        const OwnerTally& tally;
+        const xthread::Counter& pause_expiries;
+        const xthread::Counter& recover_polls;
+        const Cell<FallbackCounts>& fallbacks;
+        const Cell<LoadWindowCounts>& windows;
+        const DoorbellStatsCell& doorbell;
+        infra::OptRef<const SaveStageDirector> save_director;
+    };
+
+    [[nodiscard]] Diagnostics diagnostics() const noexcept;
 
     [[nodiscard]] const GameIdCell& game_id_cell() const noexcept { return game_id_cell_; }
 
-    [[nodiscard]] const xthread::Counter& recover_polls_cell() const noexcept;
-
-    [[nodiscard]] const xthread::Counter& mgl_row0_cell() const noexcept { return tally_.mgl_row0; }
-
-    [[nodiscard]] const DoorbellStatsCell& doorbell_cell() const noexcept { return doorbell_cell_; }
-
-    [[nodiscard]] const xthread::Counter& save_write_failures_cell() const noexcept {
-        return saves_.save_write_failures_cell();
-    }
-
-    [[nodiscard]] const xthread::Counter& ini_write_failures_cell() const noexcept {
-        return saves_.ini_write_failures_cell();
-    }
-
     [[nodiscard]] const ConfigSlotCell& config_slot_cell() const noexcept {
         return saves_.config_slot_cell();
-    }
-
-    [[nodiscard]] const Cell<FallbackCounts>& fallback_cell() const noexcept;
-
-    [[nodiscard]] const FallbackCounts& fallbacks() const noexcept { return fallbacks_; }
-
-    [[nodiscard]] const Cell<LoadWindowCounts>& window_cell() const noexcept {
-        return windows_.cell();
     }
 
     [[nodiscard]] const Cell<std::uint8_t>& direct_video_ini_cell() const noexcept {
@@ -341,8 +359,6 @@ public:
     [[nodiscard]] const SaveDirectorCell& save_director_cell() const noexcept {
         return save_director_cell_;
     }
-
-    [[nodiscard]] infra::OptRef<const SaveStageDirector> save_director() const noexcept;
 
     void order_exit_commits() noexcept;
 
@@ -597,12 +613,10 @@ private:
     bool before_seats_ = false;
 
     bool front_end_armed_ = false;
-    FallbackCounts fallbacks_{};
-    Cell<FallbackCounts> fallback_cell_{};
     SaveDirectorCell save_director_cell_{};
     std::optional<proto::LinkOp::CoreReset> reset_owed_{};
+
     OwnerTally tally_{};
-    DoorbellStatsCell doorbell_cell_{};
     FixedStr<64, StrFit::Reject> replay_save_root_{};
     RememberedFiles remembered_files_ = RememberedFiles::AsStock;
 

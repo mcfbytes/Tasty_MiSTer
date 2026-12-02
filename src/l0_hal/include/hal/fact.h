@@ -11,6 +11,13 @@
 
 namespace mister::hal {
 
+enum class FactStanding : std::uint8_t { Measured, Provisional, Unmeasured };
+
+template <class T>
+struct Provisional {
+    T v;
+};
+
 namespace detail {
 
 void unmeasured_fact_read_in_a_constant_expression();
@@ -23,14 +30,22 @@ public:
 
     template <std::same_as<T> U>
     constexpr Fact(U v) noexcept : v_(v),
-                                   measured_(true) {}
+                                   standing_(FactStanding::Measured) {}
 
-    constexpr Fact(Unmeasured) noexcept : v_{}, measured_(false) {}
+    template <std::same_as<T> U>
+    constexpr Fact(Provisional<U> p) noexcept : v_(p.v),
+                                                standing_(FactStanding::Provisional) {}
 
-    [[nodiscard]] constexpr bool measured() const noexcept { return measured_; }
+    constexpr Fact(Unmeasured) noexcept : v_{}, standing_(FactStanding::Unmeasured) {}
+
+    [[nodiscard]] constexpr bool measured() const noexcept {
+        return standing_ == FactStanding::Measured;
+    }
+
+    [[nodiscard]] constexpr FactStanding standing() const noexcept { return standing_; }
 
     [[nodiscard]] consteval T value() const {
-        if (!measured_)
+        if (standing_ != FactStanding::Measured)
             detail::unmeasured_fact_read_in_a_constant_expression();
         return v_;
     }
@@ -39,14 +54,14 @@ public:
         infra::ErrorSite site,
         std::uint32_t field
     ) const noexcept {
-        if (!measured_)
+        if (standing_ == FactStanding::Unmeasured)
             return std::unexpected(Error{Errc::unimplemented, site, field});
         return v_;
     }
 
 private:
     T v_;
-    bool measured_;
+    FactStanding standing_;
 };
 
 }

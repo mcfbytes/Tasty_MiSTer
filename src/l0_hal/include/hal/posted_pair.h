@@ -3,9 +3,9 @@
 
 #include <algorithm>
 #include <optional>
+#include <variant>
 
 #include "hal/board_profile.h"
-#include "hal/fact_field.h"
 #include "hal/types.h"
 #include "infra/error.h"
 
@@ -22,13 +22,10 @@ struct PostedPair {
 };
 
 [[nodiscard]] constexpr std::optional<PostedPair> posted_pair(const BoardProfile& p) noexcept {
-    if (!p.pair_stat_offset)
+    const auto* lw = std::get_if<PairInLw>(&p.pair);
+    if (lw == nullptr)
         return std::nullopt;
-    const auto gpo = p.gpo_offset.resolve(ERR_SITE(), fact_ordinal(FactField::GpoOffset));
-    const auto gpi = p.gpi_offset.resolve(ERR_SITE(), fact_ordinal(FactField::GpiOffset));
-    if (!gpo || !gpi)
-        return std::nullopt;
-    return PostedPair{LwOffset{*gpo}, LwOffset{*gpi}, *p.pair_stat_offset};
+    return PostedPair{lw->gpo, lw->gpi, lw->stat};
 }
 
 }

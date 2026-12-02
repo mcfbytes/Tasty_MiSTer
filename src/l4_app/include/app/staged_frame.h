@@ -40,6 +40,7 @@ struct StagedFrame {
         Mode,
         ModeInBlock,
         FbufProbes,
+        FbufProbe,
         FilterMode,
         CoeffChunk,
         ShadowMask,
@@ -70,6 +71,11 @@ struct StagedFrame {
     struct FbufProbes {
         static constexpr Kind kKind = Kind::FbufProbes;
         ArCustomWords ar_custom{};
+    };
+
+    struct FbufProbe {
+        static constexpr Kind kKind = Kind::FbufProbe;
+        hal::LinkWord word{};
     };
 
     struct FilterMode {
@@ -123,6 +129,7 @@ struct StagedFrame {
         Mode,
         ModeInBlock,
         FbufProbes,
+        FbufProbe,
         FilterMode,
         CoeffChunk,
         ShadowMask,
@@ -151,6 +158,7 @@ inline constexpr auto kStagedFrameFacts = std::to_array<StagedFrameFacts>({
     {StagedFrame::Kind::Mode, Window::Framed},
     {StagedFrame::Kind::ModeInBlock, Window::FramedReady},
     {StagedFrame::Kind::FbufProbes, Window::FramedReady},
+    {StagedFrame::Kind::FbufProbe, Window::FramedReady},
     {StagedFrame::Kind::FilterMode, Window::FramedReady},
     {StagedFrame::Kind::CoeffChunk, Window::FramedReady},
     {StagedFrame::Kind::ShadowMask, Window::FramedReady},

@@ -15,7 +15,7 @@
 namespace mister::fw {
 
 tasty::Exit tasty_check_movie(const svc::Vfs& vfs, TastyFiles files) {
-    if (!vfs.file_exists(files.movie)) {
+    if (!vfs.probe().file_exists(files.movie)) {
         std::fprintf(
             stderr,
             "tasty: missing movie %.*s\n",
@@ -61,7 +61,7 @@ tasty::Exit tasty_check_movie(const svc::Vfs& vfs, TastyFiles files) {
         std::printf("no checksum in this movie\n");
         return tasty::Exit::Code::Ok;
     }
-    if (!vfs.file_exists(files.rom)) {
+    if (!vfs.probe().file_exists(files.rom)) {
         std::fprintf(
             stderr,
             "tasty: missing rom %.*s\n",
@@ -103,7 +103,7 @@ tasty::Exit tasty_check_movie(const svc::Vfs& vfs, TastyFiles files) {
 }
 
 tasty::Exit tasty_info_movie(const svc::Vfs& vfs, std::string_view movie) {
-    if (!vfs.file_exists(movie)) {
+    if (!vfs.probe().file_exists(movie)) {
         std::fprintf(
             stderr,
             "tasty: missing movie %.*s\n",

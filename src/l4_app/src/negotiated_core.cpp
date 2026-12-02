@@ -73,7 +73,7 @@ std::string NegotiatedCore::defmra_elected(
     if (pending.xml == XmlKind::Mra)
         return {};
     std::string rel = default_manifest_rel(text);
-    if (rel.empty() || !vfs_.file_exists(rel))
+    if (rel.empty() || !vfs_.probe().file_exists(rel))
         return {};
     return rel;
 }

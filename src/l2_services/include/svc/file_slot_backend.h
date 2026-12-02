@@ -30,8 +30,9 @@ namespace mister::svc {
 
 class Vfs;
 class SaveStageKeeper;
+class ITrackImage;
 
-class FileSlotBackend final : public IStorageBackend {
+class FileSlotBackend final : public IStorageBackend, public ISaveBackend, public ITrackBackend {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
@@ -59,8 +60,30 @@ public:
         proto::SlotIndex slot,
         const BlockCtl::StorageOrder& order
     ) override;
+
     [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
     [[nodiscard]] Ex<void> flush() override;
+
+    [[nodiscard]] proto::TrackShape track_shape() const noexcept override;
+    [[nodiscard]] Ex<infra::ByteCount> read_track(
+        const proto::TrackShape::Ask& ask,
+        std::span<std::byte> dst
+    ) override;
+    [[nodiscard]] Ex<void> write_track(
+        const proto::TrackShape::Ask& ask,
+        std::span<const std::byte> src
+    ) override;
+
+    [[nodiscard]] ITrackBackend* track_capability() noexcept override {
+        TASTY_SEAT_BODY(FileSlotBackend);
+        return this;
+    }
+
+    [[nodiscard]] ISaveBackend* save_capability() noexcept override {
+        TASTY_SEAT_BODY(FileSlotBackend);
+        return this;
+    }
+
     void release(proto::SlotIndex slot) noexcept override;
 
 private:
@@ -76,6 +99,9 @@ private:
         ) = 0;
         [[nodiscard]] virtual Ex<proto::FileSize> create(std::span<const std::byte> first) = 0;
         [[nodiscard]] virtual Ex<void> flush() = 0;
+
+        [[nodiscard]] virtual infra::OptRef<ITrackImage> track_image() const noexcept { return {}; }
+
         virtual void close() noexcept = 0;
 
     protected:
@@ -141,6 +167,7 @@ private:
         ) override;
         [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
         [[nodiscard]] Ex<void> flush() override;
+        [[nodiscard]] infra::OptRef<ITrackImage> track_image() const noexcept override;
         void close() noexcept override;
 
     private:

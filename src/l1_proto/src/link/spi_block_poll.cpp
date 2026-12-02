@@ -198,7 +198,7 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
     if (!d.decoded)
         return d;
 
-    BlockGeometry geo{d.block_size, BlockCount{}};
+    BlockGeometry geo{.block_size = d.block_size};
     if (!stock) {
         const BlockBacking backing = roles.resolve(slot_server_of(servers, d.req.slot));
         if (const auto server = backing.server()) {
@@ -225,15 +225,7 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
         d.req.block_count = blks;
     }
 
-    BlockCount window_blocks = staging_blocks;
-    const BlockCount geo_window = geo.window_blocks;
-    if (geo_window != BlockCount{} && geo_window < window_blocks)
-        window_blocks = geo_window;
-    if (window_blocks < blks)
-        window_blocks = blks;
-
     d.block_size = size;
-    d.window_blocks = window_blocks;
     d.policy = geo.policy;
     return d;
 }

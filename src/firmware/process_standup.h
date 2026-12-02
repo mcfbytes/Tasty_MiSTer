@@ -22,6 +22,8 @@
 #include "os/nanosleep_delay.h"
 #include "os/linux_system_reset.h"
 #include "reactor/executive.h"
+#include "run_exit.h"
+#include "stop_signals.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
@@ -39,13 +41,36 @@ class ProcessStandup {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    using Exit = std::optional<int>;
+    class BootOutcome {
+    public:
+        constexpr BootOutcome() noexcept = default;
+
+        constexpr BootOutcome(ExitCode status) noexcept : stop_{status} {}
+
+        [[nodiscard]] static constexpr BootOutcome Leave(ExitCode status) noexcept {
+            BootOutcome out{status};
+            out.leaves_ = true;
+            return out;
+        }
+
+        [[nodiscard]] constexpr bool continuing() const noexcept { return !stop_.has_value(); }
+
+        [[nodiscard]] constexpr bool leaves_at_once() const noexcept { return leaves_; }
+
+        [[nodiscard]] constexpr ExitCode status() const noexcept { return *stop_; }
+
+    private:
+        std::optional<ExitCode> stop_{};
+        bool leaves_ = false;
+    };
+
+    using Exit = BootOutcome;
 
     enum class ColdRebootCause : std::uint8_t { UnconfiguredFabric, ExecFailed };
 
     class StopSignals {
     public:
-        StopSignals() noexcept;
+        explicit StopSignals(StopSet set) noexcept;
         ~StopSignals();
         StopSignals(const StopSignals&) = delete;
         StopSignals& operator=(const StopSignals&) = delete;
@@ -55,7 +80,8 @@ public:
         void disarm() noexcept;
 
     private:
-        bool armed_ = true;
+        StopSet set_{};
+        bool armed_ = false;
     };
 
     class ExitPath {
@@ -105,7 +131,7 @@ public:
             : link_(link),
               session_(std::in_place, sup, reboot, handoff, mode) {}
 
-        [[nodiscard]] int fail() const;
+        [[nodiscard]] ExitCode fail() const;
 
         [[nodiscard]] const SessionStage& session() const;
 
@@ -139,11 +165,15 @@ private:
     [[nodiscard]] Ex<void> supervise();
     [[nodiscard]] int shut_down(const Ex<void>& ran);
 
+    [[nodiscard]] std::optional<ExitCode> step_answer(const Exit& out) const noexcept;
+
     struct MainStopSignal final : app::IStopSignal {
         bool stop_requested() const override;
     };
 
     SessionMode& mode_;
+
+    std::optional<StopSignals> signals_{};
     RtEvidence ev_{};
     infra::OptRef<const hal::BoardProfile> board_{};
     std::optional<hal::LinkStanding> link_standing_{};

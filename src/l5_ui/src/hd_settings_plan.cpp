@@ -74,6 +74,13 @@ PageId HdSettingsPlan::id() const {
     return PageId::HdSettings;
 }
 
+PageFacts HdSettingsPlan::facts() const {
+    TASTY_SEAT_BODY(HdSettingsPlan);
+    PageFacts f{};
+    f.allows_cfg_switch = true;
+    return f;
+}
+
 std::string_view HdSettingsPlan::title() const {
     TASTY_SEAT_BODY(HdSettingsPlan);
     return "Settings";

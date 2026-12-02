@@ -2,6 +2,8 @@
 #include "boards/agilex5/agilex5_load_token.h"
 #include "boards/agilex5/agilex5_settled_load.h"
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <span>
 
@@ -96,6 +98,34 @@ TokenRead read_token(const hal::LoaderDecl& loader) noexcept {
         return TokenRead::unreadable();
     const auto t = LoadToken::parse(a.text);
     return t ? TokenRead::of(*t) : TokenRead::unreadable();
+}
+
+bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept {
+    if (loader.boot_core_word.empty())
+        return false;
+    const auto p = path_of(loader.cmdline);
+    if (!p)
+        return false;
+    constexpr std::size_t kCmdlineMax = 4096;
+    std::array<char, kCmdlineMax> buf{};
+    const auto r = os::read_small_file(p->c_str(), std::span<char>(buf));
+    if (!r || r->size() >= buf.size())
+        return false;
+    bool said = false;
+    std::string_view rest(r->data(), r->size());
+    while (!rest.empty() && !said) {
+        const std::size_t start = rest.find_first_not_of(" \t\n");
+        if (start == std::string_view::npos)
+            break;
+        rest.remove_prefix(start);
+        const std::size_t end = std::min(rest.find_first_of(" \t\n"), rest.size());
+        said = rest.substr(0, end) == loader.boot_core_word;
+        rest.remove_prefix(end);
+    }
+    if (!said)
+        return false;
+    const auto token = read_token(loader).value();
+    return token && token->count == LoadCount{};
 }
 
 ManagerState read_state(const hal::LoaderDecl& loader) noexcept {

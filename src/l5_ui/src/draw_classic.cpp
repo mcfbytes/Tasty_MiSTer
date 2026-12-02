@@ -28,8 +28,7 @@ PageRow::Classic classic_row(
 void Page::draw_classic(OsdRenderer& out, const PageWalk& w) const {
     TASTY_SEAT_BODY(Page);
     out.set_title(w.page.title.view(), w.title_arrow);
-    for (std::uint8_t i = 0; i < w.count; ++i) {
-        const PageRow& r = w.rows[i];
+    for (const PageRow& r : w.rows()) {
         if (!r.classic || !out.in_height(r.classic->row))
             continue;
         out.set_arrow(r.classic->arrow.value_or(w.title_arrow));

@@ -19,6 +19,7 @@ struct MainPassStep {
         SaveStages,
         ParkAcks,
         Program,
+        Scanout,
         StartBound,
         Bridge,
         FrontEnd,
@@ -76,6 +77,11 @@ inline constexpr std::array kMainPassSteps{
         MainPassStep::Step::Program,
         "a reset that did not take ends a standing switch unprogrammed, as a refusal "
         "does; else the barrier opens on the acks just taken and the program runs"
+    },
+    MainPassStep{
+        MainPassStep::Step::Scanout,
+        "T-UI's newest scan-out ask after the program step: a load this pass ran has left "
+        "or re-entered the block, so the ask meets the custody the pass ends with"
     },
     MainPassStep{
         MainPassStep::Step::StartBound,
@@ -140,6 +146,7 @@ consteval bool main_pass_order_holds(const std::array<MainPassStep, kMainPassSte
         S::SaveStages,
         S::ParkAcks,
         S::Program,
+        S::Scanout,
         S::StartBound,
         S::Bridge,
         S::FrontEnd,

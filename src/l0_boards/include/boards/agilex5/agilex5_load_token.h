@@ -75,4 +75,6 @@ enum class Since : std::uint8_t { SameLoad, LoadedSince, CannotTell };
 
 [[nodiscard]] TokenRead read_token(const hal::LoaderDecl& loader) noexcept;
 
+[[nodiscard]] bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept;
+
 }

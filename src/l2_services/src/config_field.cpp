@@ -22,8 +22,8 @@ void store_count(std::byte* base, std::uint32_t v) {
 
 }
 
-ConfigField::ConfigField(ConfigSnapshot& snapshot, const Option& row) noexcept
-    : base_(std::as_writable_bytes(std::span<ConfigSnapshot, 1>(&snapshot, 1)).data() + row.offset),
+ConfigField::ConfigField(ConfigValues& snapshot, const Option& row) noexcept
+    : base_(std::as_writable_bytes(std::span<ConfigValues, 1>(&snapshot, 1)).data() + row.offset),
       row_(row) {}
 
 void ConfigField::store(std::uint32_t bits) noexcept {
@@ -34,21 +34,23 @@ void ConfigField::store(std::uint32_t bits) noexcept {
 
 void ConfigField::assign_string(std::string_view value) noexcept {
 
-    const std::size_t cap = static_cast<std::size_t>(row_.max);
+    const std::size_t cap = static_cast<std::size_t>(row_.shape.as_str().max);
     std::memset(base_, 0, cap);
     std::memcpy(base_, value.data(), std::min(value.size(), cap - 1));
 }
 
 void ConfigField::clear_slots() noexcept {
-    const std::size_t slots = static_cast<std::size_t>(row_.min);
-    const std::size_t item = static_cast<std::size_t>(row_.max);
+    const OptionShape::StrArr& shape = row_.shape.as_strarr();
+    const std::size_t slots = static_cast<std::size_t>(shape.slots);
+    const std::size_t item = static_cast<std::size_t>(shape.max);
     for (std::size_t n = 0; n < slots; ++n)
         base_[n * item] = std::byte{0};
 }
 
 void ConfigField::fill_first_empty_slot(std::string_view value) noexcept {
-    const std::size_t slots = static_cast<std::size_t>(row_.min);
-    const std::size_t item = static_cast<std::size_t>(row_.max);
+    const OptionShape::StrArr& shape = row_.shape.as_strarr();
+    const std::size_t slots = static_cast<std::size_t>(shape.slots);
+    const std::size_t item = static_cast<std::size_t>(shape.max);
     for (std::size_t n = 0; n < slots; ++n) {
         std::byte* slot = base_ + n * item;
         if (slot[0] != std::byte{0})

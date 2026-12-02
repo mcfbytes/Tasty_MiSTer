@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "menu_mode.h"
 
+#include <signal.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -9,6 +10,7 @@
 
 #include "app/link_session.h"
 #include "app/session_owner.h"
+#include "hal/board_regions.h"
 #include "hal/boards_table.h"
 #include "infra/prelude.h"
 #include "menu_block.h"
@@ -21,6 +23,13 @@ extern char** environ;
 namespace mister::fw {
 
 namespace {
+
+constexpr StopSignalRow kMenuStopSignals[] = {
+    {SIGINT, StopAct::LatchAndWakeMain},
+    {SIGTERM, StopAct::LatchAndWakeMain},
+    {SIGHUP, StopAct::LatchAndWakeMain},
+    {SIGQUIT, StopAct::LatchAndWakeMain},
+};
 
 const char* irq_pin_verdict(hal::IrqPinOutcome o) {
     using O = hal::IrqPinOutcome;
@@ -83,6 +92,11 @@ void announce_irq_pin(const hal::IrqPinResult& r) {
     std::fputs("; boot continues\n", stderr);
 }
 
+bool sources_scaler_out(const BootParts& plat) noexcept {
+    return hal::BoardRegions::aperture_region(plat.regions, hal::RegionId::ScalerOut)
+        || hal::BoardRegions::hps_region(plat.regions, hal::RegionId::ScalerOut);
+}
+
 }
 
 MenuMode::MenuMode(int argc, char** argv) noexcept
@@ -117,19 +131,50 @@ std::unique_ptr<SessionMode::Face> MenuMode::Launcher::face(
     return std::make_unique<MenuBlock>(plat, parts, device.verdict(), launcher_, title_);
 }
 
-void MenuMode::Launcher::open_seat_fds(DeviceBlock& device) noexcept {
-    launcher_.open_fds(device.verdict());
+MenuMode::Launcher::Launcher(const BootParts& plat, infra::OptRef<os::ProcessTitle> title)
+    : launcher_{plat},
+      title_{title},
+      composed_{sources_scaler_out(plat)} {}
+
+DeviceBlock::Parts::Frontend MenuMode::Launcher::device_front() noexcept {
+    if (composed_)
+        return launcher_.device_front();
+    return DeviceBlock::Parts::Frontend{.grants_uart = true};
 }
 
-void MenuMode::Launcher::latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
-    if (device.owner_.launcher())
-        launcher_.open_seat(device, mains);
+infra::OptRef<app::launcher::ScanoutRelay> MenuMode::Launcher::scanout() noexcept {
+    if (!composed_)
+        return {};
+    return infra::OptRef<app::launcher::ScanoutRelay>{launcher_.scanout_relay_};
 }
 
-int MenuMode::refused(const Error& e, Refusal r) {
+void MenuMode::Launcher::on_open_seat_fds(DeviceBlock& device) noexcept {
+    if (composed_)
+        launcher_.open_fds(device.verdict());
+}
+
+void MenuMode::Launcher::on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
+    if (!device.owner().launcher())
+        return;
+    if (!composed_) {
+        std::fprintf(
+            stderr,
+            "mister: main= names a launcher, but this board sources no "
+            "scaler-out: no T-LAUNCHER\n"
+        );
+        return;
+    }
+    launcher_.open_seat(device, mains);
+}
+
+ExitCode MenuMode::refused(const Error& e, Refusal r) {
     char what[256];
     (void)std::snprintf(what, sizeof what, "%s%s", r.what, r.cite);
     fatal(e, what);
+}
+
+StopSet MenuMode::stop_signals() const noexcept {
+    return kMenuStopSignals;
 }
 
 void MenuMode::StderrVoice::board(
@@ -152,16 +197,21 @@ void MenuMode::StderrVoice::board(
     }
     for (std::size_t i = 0; i < hal::kFactFieldCount; ++i) {
         const auto f = static_cast<hal::FactField>(i);
-        if (hal::fact_measured(board, f))
+        const hal::FactStanding standing = hal::fact_standing(board, f);
+        if (standing == hal::FactStanding::Measured)
             continue;
         const std::string_view name = hal::fact_field_name(f);
+        const char* const says = standing == hal::FactStanding::Provisional
+            ? "is PROVISIONAL, a ruled guess until measured"
+            : "is Unmeasured; a reader refuses it, none guesses";
         std::fprintf(
             stderr,
-            "mister: board %.*s: %.*s is Unmeasured; a reader refuses it, none guesses\n",
+            "mister: board %.*s: %.*s %s\n",
             static_cast<int>(board.model.size()),
             board.model.data(),
             static_cast<int>(name.size()),
-            name.data()
+            name.data(),
+            says
         );
     }
 }
@@ -193,11 +243,6 @@ void MenuMode::StderrVoice::irq_pins(const hal::IrqPinReport& pinned) const {
     }
     for (std::size_t i = 0; i < pinned.count; ++i)
         announce_irq_pin(pinned.pins[i]);
-}
-
-void MenuMode::disarm_stop_signals() noexcept {
-    if (stop_signals_)
-        stop_signals_->disarm();
 }
 
 void MenuMode::StderrVoice::wrong_model(

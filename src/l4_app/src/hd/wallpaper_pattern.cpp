@@ -98,7 +98,7 @@ std::string wallpapers_dir(const svc::Vfs& vfs, std::string_view ini_label) {
     if (ini_label.empty() || ini_label == kMainLabel)
         return plain;
     std::string alt = plain + std::string{ini_label};
-    return vfs.dir_exists(alt) ? alt : plain;
+    return vfs.probe().dir_exists(alt) ? alt : plain;
 }
 
 struct PickDraw {
@@ -207,9 +207,9 @@ void WallpaperPattern::load(const svc::Vfs& vfs, std::string_view ini_label) {
     TASTY_SEAT_BODY(WallpaperPattern);
     clear_();
     std::optional<std::string> found;
-    if (vfs.file_exists(kMenuPng)) {
+    if (vfs.probe().file_exists(kMenuPng)) {
         found = std::string{kMenuPng};
-    } else if (vfs.file_exists(kMenuJpg)) {
+    } else if (vfs.probe().file_exists(kMenuJpg)) {
         found = std::string{kMenuJpg};
     } else {
         found = image_in(vfs, wallpapers_dir(vfs, ini_label), PickDraw::drawn());

@@ -53,6 +53,7 @@ std::string_view SaveImageSource::path_of(proto::SlotIndex slot) const {
 }
 
 proto::SlotAttributes SaveImageSource::attributes(proto::SlotIndex slot) const {
+    TASTY_SEAT_BODY(SaveImageSource);
     const auto b = find(slot);
     if (!b || b->path.view().empty())
         return proto::SlotAttributes{};
@@ -151,6 +152,7 @@ bool SaveImageSource::fill_blank(
     proto::Lba lba,
     std::span<std::uint8_t> window
 ) {
+    TASTY_SEAT_BODY(SaveImageSource);
     const auto b = find(slot);
     if (!b || !b->blank.declared())
         return false;

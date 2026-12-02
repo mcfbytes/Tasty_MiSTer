@@ -20,6 +20,10 @@ struct ServiceSlot {
         return ServiceSlot{static_cast<std::uint8_t>(i)};
     }
 
+    [[nodiscard]] static constexpr ServiceSlot saturating(std::size_t i) noexcept {
+        return ServiceSlot{static_cast<std::uint8_t>(i < kMaxServices ? i : kMaxServices)};
+    }
+
     [[nodiscard]] static constexpr ServiceSlot end() noexcept {
         return ServiceSlot{static_cast<std::uint8_t>(kMaxServices)};
     }

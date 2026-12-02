@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "support/check.h"
+#include "support/temp_root.h"
 #include "support/prelude_stand.h"
 #include "support/unlinked_plat.h"
 #include "support/video_quiet.h"
 
+#include "app/block_fb_scanout.h"
+#include "app/link_fb_scanout.h"
+#include "hal/board_regions.h"
+#include "hal/scanout_ask.h"
 #include "app/capture/encode_status.h"
 #include "app/capture/step_count.h"
 #include "app/event.h"
@@ -39,6 +44,7 @@
 #include "proto/link_op.h"
 #include "svc/video/video_service.h"
 #include "svc/vfs.h"
+#include "support/vfs_access.h"
 #include "tasty_cli.h"
 #include "tasty_cli_refusal.h"
 #include "tasty_client.h"
@@ -138,32 +144,20 @@ struct FakeReplay final : fw::IReplayPort {
     std::string setting_line(SettingNo i) const override { return lines[i.v]; }
 };
 
+mister::testing::TempRoot temp_tree(const char* tag) {
+    std::string_view stem{tag};
+    while (!stem.empty() && stem.front() == '/')
+        stem.remove_prefix(1);
+    while (!stem.empty() && stem.back() == '_')
+        stem.remove_suffix(1);
+    return mister::testing::TempRoot{stem};
+}
+
 struct Tmp {
+    mister::testing::TempRoot tree;
     std::string root;
 
-    explicit Tmp(const char* tag) {
-        root = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + tag;
-        root += "XXXXXX";
-        if (::mkdtemp(root.data()) == nullptr)
-            root.clear();
-    }
-
-    ~Tmp() {
-        if (root.empty())
-            return;
-        (void)::unlink((root + "/lock").c_str());
-        (void)::unlink((root + "/pid").c_str());
-        (void)::unlink((root + "/status").c_str());
-        (void)::unlink((root + "/status.tmp").c_str());
-        (void)::unlink((root + "/m.fm2").c_str());
-        (void)::unlink((root + "/r.nes").c_str());
-        (void)::unlink((root + "/snes.bk2").c_str());
-        (void)::unlink((root + "/gen.bk2").c_str());
-        (void)::unlink((root + "/psx.bk2").c_str());
-        (void)::unlink((root + "/nes.bk2").c_str());
-        (void)::unlink((root + "/n64.bk2").c_str());
-        (void)::rmdir(root.c_str());
-    }
+    explicit Tmp(const char* tag) : tree(temp_tree(tag)), root(tree.path()) {}
 
     std::string p(const char* n) const { return root + "/" + n; }
 
@@ -225,7 +219,7 @@ struct Sess {
     };
 
     static svc::Vfs open_tmp() {
-        auto v = svc::Vfs::create_at("/tmp");
+        auto v = svc::VfsTestAccess::create_at("/tmp");
         if (!v)
             std::abort();
         return std::move(*v);
@@ -401,7 +395,7 @@ struct PumpRig {
     std::int64_t t = 0;
 
     PumpRig() {
-        if (auto v = svc::Vfs::create_at(root.root))
+        if (auto v = svc::VfsTestAccess::create_at(root.root))
             vfs.emplace(std::move(*v));
         if (vfs)
             pump.emplace(
@@ -764,21 +758,38 @@ void test_splash_pixel() {
 }
 
 void test_splash_refuses_a_framebuffer_its_aperture_cannot_name() {
+    struct WordWire final : svc::video::VideoService::IVideoWireSink {
+        unsigned blocks = 0;
+
+        Ex<void> publish(proto::UioOp, std::span<const hal::LinkWord>) override {
+            ++blocks;
+            return {};
+        }
+    };
+
     const hal::FpgaAperture& de10 = hal::board_by_id(hal::BoardId::De10Nano).fpga_mem;
     const hal::FpgaAperture& de25 = hal::board_by_id(hal::BoardId::De25Nano).fpga_mem;
     const hal::PhysRegion fb = hal::region(
         hal::board_by_id(hal::BoardId::De10Nano),
         hal::RegionId::VideoFb
     );
-    const auto region = de10.resolve(fb.phys, fb.len, fb.name);
+    const auto region = de10.resolve(fb.phys, fb.len, std::string(fb.name).c_str());
     CHECK(region.has_value());
     if (!region)
         return;
+    std::vector<std::byte> backing(region->region().len);
     fw::TastySplash splash;
     const SeatScope seat{SeatTag::Ui};
-    const auto refused = splash.map(*region, de25);
+    CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value());
+    WordWire wire;
+    app::LinkFbScanout link{wire, de25};
+    const app::OutputSize out{
+        app::OutputPixels::of(fw::TastySplash::kDefaultW),
+        app::OutputPixels::of(fw::TastySplash::kDefaultH)
+    };
+    const auto refused = splash.show(link, out);
     CHECK(!refused.has_value() && refused.error().code == Errc::aperture_range);
-    CHECK(!splash.mapped());
+    CHECK(wire.blocks == 0u);
 }
 
 void test_splash_sends_its_pixels_at_their_core_address() {
@@ -808,27 +819,71 @@ void test_splash_sends_its_pixels_at_their_core_address() {
     for (const Case& c :
          {Case{de10, de10_fb.phys, kDe10FbCore.advanced(app::kFramebufferPageBytes)},
           Case{de25, de25.region.phys, de25.fabric_base.advanced(app::kFramebufferPageBytes)}}) {
-        const auto region = c.aperture.resolve(c.fb, de10_fb.len, de10_fb.name);
+        const auto region = c.aperture
+                                .resolve(c.fb, de10_fb.len, std::string(de10_fb.name).c_str());
         CHECK(region.has_value());
         if (!region)
             continue;
         std::vector<std::byte> backing(region->region().len);
         fw::TastySplash splash;
-        CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region()), c.aperture)
-                  .has_value());
+        CHECK(
+            splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value()
+        );
         CHECK(splash.mapped());
         WordWire wire;
+        app::LinkFbScanout link{wire, c.aperture};
         const app::OutputSize out{
             app::OutputPixels::of(fw::TastySplash::kDefaultW),
             app::OutputPixels::of(fw::TastySplash::kDefaultH)
         };
-        CHECK(splash.show(wire, out).has_value());
+        CHECK(splash.show(link, out).has_value());
         CHECK(wire.words.size() == 10u);
         if (wire.words.size() != 10u)
             continue;
         const hal::LinkHalves sent{.low = wire.words[1], .high = wire.words[2]};
         CHECK(sent == c.wire.halves());
+        CHECK(wire.words[0].v == 0x8016u);
+        CHECK(wire.words[3].v == 1280u && wire.words[4].v == 720u);
+        CHECK(wire.words[5].v == 0u && wire.words[6].v == 1279u);
+        CHECK(wire.words[7].v == 0u && wire.words[8].v == 719u);
+        CHECK(wire.words[9].v == 1280u * 4u);
+        CHECK(splash.hide(link).has_value());
+        CHECK(wire.words.size() == 1u && wire.words[0].v == 0u);
     }
+}
+
+void test_splash_on_the_de25_asks_the_block() {
+    const hal::BoardProfile& de25 = hal::kDe25Profile;
+    const auto region = hal::BoardRegions::aperture_region(de25.regions, hal::RegionId::VideoFb);
+    CHECK(region.has_value());
+    if (!region)
+        return;
+    std::vector<std::byte> backing(region->region().len);
+    fw::TastySplash splash;
+    const SeatScope seat{SeatTag::Ui};
+    CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value());
+    hal::ScanoutAskCell asks;
+    xthread::WakeFlag main_wake;
+    app::BlockFbScanout block{asks, *de25.video.scanout.limits(), main_wake};
+    hal::ScanoutAskCell::Reader main_side;
+    const app::OutputSize out{
+        app::OutputPixels::of(fw::TastySplash::kDefaultW),
+        app::OutputPixels::of(fw::TastySplash::kDefaultH)
+    };
+    CHECK(splash.show(block, out).has_value());
+    hal::ScanoutAsk got{};
+    CHECK(main_side.take_if_changed(asks, got) && got.has_value());
+    if (got) {
+        CHECK(
+            got->base
+            == hal::region(de25, hal::RegionId::VideoFb).phys.advanced(app::kFramebufferPageBytes)
+        );
+        CHECK(got->mode.width == os::ScreenColumns{1280});
+        CHECK(got->mode.height == os::ScreenLines{720});
+        CHECK(got->mode.line == os::LineBytes{5120});
+    }
+    CHECK(splash.hide(block).has_value());
+    CHECK(main_side.take_if_changed(asks, got) && !got.has_value());
 }
 
 void test_replay_end_names() {
@@ -895,8 +950,8 @@ void test_run_exit_statuses() {
     CHECK(fw::process_status(fw::rom_mismatch()) == 3);
     CHECK(fw::process_status(fw::refused()) == 1);
     CHECK(fw::process_status(fw::after_signal(os::ChildProcessExit::SignalNumber{SIGTERM})) == 143);
-    CHECK(fw::as_exit(fw::busy_owner()) == 2);
-    CHECK(fw::as_exit(fw::rom_mismatch()) == 3);
+    CHECK(fw::as_exit(fw::busy_owner()) == fw::ExitCode::BusyOwner);
+    CHECK(fw::as_exit(fw::rom_mismatch()) == fw::ExitCode::RomMismatch);
     CHECK(fw::failed(fw::busy_owner()));
     CHECK(fw::failed(fw::rom_mismatch()));
     CHECK(fw::failed(fw::refused()));
@@ -1083,7 +1138,7 @@ void test_resolve_relative() {
 void test_info_missing() {
     Tmp t("/tasty_tasty_info_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -1132,7 +1187,7 @@ struct StdoutTo {
 void test_info_frames_and_rerecords() {
     Tmp t("/tasty_tasty_inf2_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -1158,7 +1213,7 @@ void test_info_reads_an_overlong_header_line_as_the_feeder_does() {
     {
         Tmp t("/tasty_tasty_ovl_");
         CHECK(!t.root.empty());
-        auto vfs = svc::Vfs::create_at(t.root);
+        auto vfs = svc::VfsTestAccess::create_at(t.root);
         CHECK(vfs.has_value());
         if (!vfs)
             return;
@@ -1179,7 +1234,7 @@ void test_info_reads_an_overlong_header_line_as_the_feeder_does() {
     {
         Tmp t("/tasty_tasty_ovl2_");
         CHECK(!t.root.empty());
-        auto vfs = svc::Vfs::create_at(t.root);
+        auto vfs = svc::VfsTestAccess::create_at(t.root);
         CHECK(vfs.has_value());
         if (!vfs)
             return;
@@ -1201,7 +1256,7 @@ void test_info_reads_an_overlong_header_line_as_the_feeder_does() {
 void test_info_reads_an_unterminated_last_header_line() {
     Tmp t("/tasty_tasty_tail_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -1225,7 +1280,7 @@ void test_info_reads_an_unterminated_last_header_line() {
 void test_check_missing() {
     Tmp t("/tasty_tasty_ckm_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -1421,6 +1476,7 @@ void test_start_waits_for_video_edge() {
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
+    x.w.output = infra::OptRef<const app::IOutputGeometry>{*r.pump};
     x.s.emplace(x.w, x.args, x.play_run);
     x.tick();
     publish_id(x.ident, "NES");
@@ -2141,7 +2197,7 @@ void test_record_path_outside_the_root_is_refused() {
 void test_stale_generation() {
     Tmp t("/tasty_tasty_gen_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -2182,7 +2238,7 @@ struct SeedRun {
 
 SeedRun seed_run(const Tmp& t, const char* save) {
     SeedRun out{};
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return out;
@@ -2247,7 +2303,7 @@ void test_save_seed_refusals() {
     CHECK_EQ(big.exit_code, 1);
     CHECK(!big.seed);
 
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (vfs) {
         Sess x{&*vfs};
@@ -2469,7 +2525,7 @@ void test_status_scale_return_is_said() {
 void test_check_exits() {
     Tmp t("/tasty_tasty_ck_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -2584,7 +2640,7 @@ std::string upper_hex(const cores::tas::DigestValue& d) {
 void test_nes_bk2_check_header_forms() {
     Tmp t("/tasty_tasty_nesbk2_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -2647,7 +2703,7 @@ void test_nes_bk2_check_header_forms() {
 void test_bk2_sniff() {
     Tmp t("/tasty_tasty_bk2_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -2711,7 +2767,7 @@ void test_bk2_sniff() {
 void test_bk2_unknown_platform_refused() {
     Tmp t("/tasty_tasty_bk2u_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -2870,6 +2926,7 @@ void test_session_direct_video_force() {
         cell.publish(std::uint8_t{0});
         Sess x{nullptr, nullptr, {.direct_video_ini = &cell}};
         x.w.video = infra::OptRef{*pump.pump};
+        x.w.output = infra::OptRef<const app::IOutputGeometry>{*pump.pump};
         x.s.emplace(x.w, x.args, x.play_run);
         x.tick();
         publish_id(x.ident, "NES");
@@ -2919,7 +2976,8 @@ void test_front_policy_reaches_the_device_block() {
 
     fw::DeviceBlock device{unlinked.plat(), stop, df};
     CHECK(device.verdict().ok());
-    CHECK(device.video_pump_.vsync_adjust() == app::VsyncAdjust::Match);
+
+    CHECK(device.video_pump().vsync_adjust() == app::VsyncAdjust::Off);
 }
 
 void test_strict_rec_start_waits_for_the_ini() {
@@ -2934,6 +2992,7 @@ void test_strict_rec_start_waits_for_the_ini() {
     xthread::Telemetry<std::uint8_t, SeatTag::Main> cell{};
     Sess x{nullptr, nullptr, {.direct_video_ini = &cell}};
     x.w.video = infra::OptRef{*pump.pump};
+    x.w.output = infra::OptRef<const app::IOutputGeometry>{*pump.pump};
     x.args.no_splash = true;
     x.args.strict = true;
     x.s.emplace(x.w, x.args, x.rec_run);
@@ -3138,6 +3197,7 @@ void test_recorded_replay_rereads_the_geometry() {
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
+    x.w.output = infra::OptRef<const app::IOutputGeometry>{*r.pump};
     app::PathText cap{};
     CHECK(cap.assign(t.p("cap")));
     x.args.record = cap;
@@ -3186,6 +3246,7 @@ void test_unrecorded_replay_leaves_the_geometry() {
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
+    x.w.output = infra::OptRef<const app::IOutputGeometry>{*r.pump};
 
     (void)x.args.movie.assign("m.gmv");
     x.s.emplace(x.w, x.args, x.play_run);
@@ -3314,7 +3375,7 @@ std::string nes_movie(std::string_view prg_chr) {
 void test_loop_with_record_is_refused() {
     Tmp t("/tasty_tasty_loop_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -3370,7 +3431,7 @@ void test_ram_fill_is_the_codecs() {
 void test_prepare_play_lead_rom_and_ram() {
     Tmp t("/tasty_tasty_prep_");
     CHECK(!t.root.empty());
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -3538,7 +3599,7 @@ void test_prepare_play_names_its_refusal() {
     CHECK(!t.root.empty());
     if (t.root.empty())
         return;
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -3701,7 +3762,7 @@ void test_rom_search_stop_sentence_end_to_end() {
     CHECK(!t.root.empty());
     if (t.root.empty())
         return;
-    auto vfs = svc::Vfs::create_at(t.root);
+    auto vfs = svc::VfsTestAccess::create_at(t.root);
     CHECK(vfs.has_value());
     if (!vfs)
         return;
@@ -4606,7 +4667,7 @@ void test_prepare_fails_when_the_pid_file_cannot_be_written() {
     const ChildEnd end = in_child([&] {
         fw::ReplayMode mode{fw::TastyArgs{.verb = fw::TastyVerb::Status}, run, std::nullopt, rt};
         const auto rc = mode.prepare();
-        if (!rc || *rc != 1)
+        if (!rc || *rc != fw::ExitCode::Refused)
             ::_exit(11);
         if (fw::HomeLane::lane() != fw::HomeLane::Lane::Open)
             ::_exit(12);
@@ -4866,6 +4927,7 @@ int main(int argc, char** argv) {
     test_splash_pixel();
     test_splash_refuses_a_framebuffer_its_aperture_cannot_name();
     test_splash_sends_its_pixels_at_their_core_address();
+    test_splash_on_the_de25_asks_the_block();
     test_replay_end_names();
     test_lock_paths();
     test_return_home();

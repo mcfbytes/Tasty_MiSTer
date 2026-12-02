@@ -253,11 +253,6 @@ static_assert(
     "3docdd.cpp:230 is `offset += pregap * 2352`, a HARDCODED 2352; "
     "the running-size multiply is Saturn's, not this family's"
 );
-static_assert(
-    svc::disc::unimplemented_axis(kThreeDoCuePolicy) == svc::disc::CueAxis::None,
-    "3DO rides the Console program: only the container axis and the "
-    "track close move, and both name arms DiscEngine has"
-);
 
 std::unique_ptr<Core> make_threedo(const CoreProfile& p, const CoreGrant& g) {
     return std::make_unique<cd::CdCore>(p, kThreeDoProfile, g.services);

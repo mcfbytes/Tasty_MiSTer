@@ -22,7 +22,7 @@ ff_effect make_rumble_effect(
     ff_effect e{};
     e.type = FF_RUMBLE;
     id.stamp_into(e);
-    e.direction = quirk == QuirkId::Wheel ? 0x4000 : 0x0000;
+    e.direction = quirk_traits(quirk).wheel ? 0x4000 : 0x0000;
     e.u.rumble.strong_magnitude = motors.strong;
     e.u.rumble.weak_magnitude = motors.weak;
     e.replay.length = kRumbleLengthMs;

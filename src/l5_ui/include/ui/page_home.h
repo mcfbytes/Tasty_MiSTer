@@ -80,6 +80,7 @@ inline constexpr std::array<PageHome, static_cast<std::size_t>(PageId::kCount)> 
     {PageId::BtPair, PageBuilder::MakePage, "HdListPage", PageArg::Kind::Pair, OsdTree::Hd},
     {PageId::BtDevices, PageBuilder::MakePage, "HdListPage", PageArg::Kind::None, OsdTree::Hd},
     {PageId::Indicators, PageBuilder::FreeFactory, "IndicatorPage"},
+    {PageId::MountRefusal, PageBuilder::FreeFactory, "MountRefusalPage"},
 }};
 
 [[nodiscard]] constexpr PageArg::Kind page_takes(PageId id) noexcept {

@@ -158,7 +158,7 @@ inline constexpr hal::LinkWord kInBandRead{};
 
 [[nodiscard]] constexpr hal::LinkWord command_word(
     const PollShapeRow& r,
-    std::uint8_t param
+    PollParam param
 ) noexcept {
     if (!r.opcode)
         return kInBandRead;
@@ -167,7 +167,7 @@ inline constexpr hal::LinkWord kInBandRead{};
         case CommandForm::Bare:
             return opcode;
         case CommandForm::ParamInHighByte:
-            return opcode.with_high_byte(param);
+            return opcode.with_high_byte(param.command_byte());
         case CommandForm::kCount:
             break;
     }

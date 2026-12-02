@@ -18,6 +18,9 @@ struct LoaderDecl {
     Fact<std::chrono::milliseconds> quiesce;
     Fact<std::chrono::milliseconds> settle;
     std::span<const BaseGeneration> generations;
+
+    std::string_view cmdline = {};
+    std::string_view boot_core_word = {};
 };
 
 }

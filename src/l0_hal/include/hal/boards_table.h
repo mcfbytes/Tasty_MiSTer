@@ -19,6 +19,7 @@
 
 namespace mister::hal {
 
+using std::literals::chrono_literals::operator""ms;
 using std::literals::chrono_literals::operator""ns;
 
 inline constexpr std::array<std::string_view, 3> kDe10Compatible = {
@@ -93,10 +94,8 @@ inline constexpr BoardProfile kDe10Profile{
     .model = "Terasic DE10-Nano",
     .compatible = kDe10Compatible,
     .windows = kDe10Windows,
-    .gpo_gpi_window = window_named(kDe10Windows, "fpga-mgr"),
-    .gpo_offset = 0x10u,
-    .gpi_offset = 0x14u,
-    .pair_stat_offset = std::nullopt,
+    .pair =
+        PairInWindow{.window = window_named(kDe10Windows, "fpga-mgr"), .gpo = 0x10u, .gpi = 0x14u},
     .lw_window = window_named(kDe10Windows, "lw-bridge"),
 
     .ocram_window = {os::PhysAddr{0xFFFF'0000u}, 0xF000u, "ocram"},
@@ -114,7 +113,8 @@ inline constexpr BoardProfile kDe10Profile{
         {.transmitter = TransmitterReach::hps_i2c({.first = 0u, .last = 2u}),
          .fb_device = "/dev/fb0",
          .vsync_device = "/dev/fb0",
-         .scanout = ScanoutDecl::by_core()},
+         .scanout = ScanoutDecl::by_core(),
+         .output = OutputDecl::negotiated()},
 
     .kernel =
         {.doorbell_prefix = "mister_f2h_irq",
@@ -171,10 +171,7 @@ consteval BoardProfile placeholder_row(
         .model = model,
         .compatible = compatible,
         .windows = {},
-        .gpo_gpi_window = std::nullopt,
-        .gpo_offset = kUnmeasured,
-        .gpi_offset = kUnmeasured,
-        .pair_stat_offset = std::nullopt,
+        .pair = std::monostate{},
         .lw_window = WindowId{},
         .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
         .fpga_mem = kBoardApertures[std::to_underlying(id)],
@@ -186,7 +183,8 @@ consteval BoardProfile placeholder_row(
             {.transmitter = kUnmeasured,
              .fb_device = nullptr,
              .vsync_device = nullptr,
-             .scanout = ScanoutDecl::by_core()},
+             .scanout = ScanoutDecl::by_core(),
+             .output = OutputDecl::negotiated()},
         .kernel = {},
         .threads = threads,
         .main_cpu = main_cpu,
@@ -226,20 +224,49 @@ inline constexpr auto kDe25Generations = std::to_array<BaseGeneration>({
      )},
 });
 
+inline constexpr PhysRegion kDe25FbReservation{
+    os::PhysAddr{0xA000'0000u},
+    0x0200'0000u,
+    regions::kVideoFb.name
+};
+inline constexpr std::array<RegionDecl, kRegionCount> kDe25Regions = [] {
+    std::array<RegionDecl, kRegionCount> r = regions::kUnsourced;
+    row_of(r, RegionId::VideoFb) = RegionDecl{
+        .region = kDe25FbReservation,
+        .side = ApertureSide::Inside
+    };
+    return r;
+}();
+static_assert(
+    regions_well_formed(kDe25Regions),
+    "DE25 region rows must be in RegionId enum order, one row per id"
+);
+
+inline constexpr ScanoutLimits kDe25ScanoutLimits{
+    .layout = FbLayout::of(FbFormat::Argb8888, ChannelOrder::Bgr),
+    .max_width = os::ScreenColumns{1920},
+    .max_height = os::ScreenLines{1080},
+    .stride_grid = os::LineBytes{256},
+    .base_align = infra::ByteCount{256},
+    .slot_pitch = infra::ByteCount{0x80'0000},
+};
+
 inline constexpr BoardProfile kDe25Profile{
     .id = BoardId::De25Nano,
     .model = "Terasic DE25-Nano",
     .compatible = kDe25Compatible,
     .windows = kDe25Windows,
-    .gpo_gpi_window = std::nullopt,
 
-    .gpo_offset = 0x1'0100u,
-    .gpi_offset = 0x1'0104u,
-    .pair_stat_offset = LwOffset{0x1'0114u},
+    .pair =
+        PairInLw{
+            .gpo = LwOffset{0x1'0100u},
+            .gpi = LwOffset{0x1'0104u},
+            .stat = LwOffset{0x1'0114u}
+        },
     .lw_window = window_named(kDe25Windows, "lw-bridge"),
     .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
     .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De25Nano)],
-    .regions = regions::kUnsourced,
+    .regions = kDe25Regions,
     .f2h_lines = 0u,
     .doorbells = {},
     .irq_pins = {},
@@ -247,7 +274,15 @@ inline constexpr BoardProfile kDe25Profile{
         {.transmitter = TransmitterReach::fabric_owned(),
          .fb_device = "/dev/fb0",
          .vsync_device = nullptr,
-         .scanout = ScanoutDecl::lw_block(LwOffset{0x1'2000u})},
+         .scanout = ScanoutDecl::lw_block(LwOffset{0x1'2000u}, kDe25ScanoutLimits),
+
+         .output = OutputDecl::fixed(
+             Provisional<OutputMode>{
+                 {.width = os::ScreenColumns{1920},
+                  .height = os::ScreenLines{1080},
+                  .refresh = RefreshHz{60}}
+             }
+         )},
     .kernel =
         {.doorbell_prefix = {},
          .sd_block = "mmcblk0",
@@ -256,24 +291,31 @@ inline constexpr BoardProfile kDe25Profile{
     .threads = kDe25ThreadMap,
     .main_cpu = os::CpuId{0},
     .verified = false,
+
     .timing =
-        {.word_ns = kUnmeasured,
-         .beat_ns = kUnmeasured,
-         .base_round_ns = kUnmeasured,
-         .sleep_ns = kUnmeasured,
-         .round_budget_words = kUnmeasured,
-         .load_budget_words = kUnmeasured,
-         .ack_soft_spins = kUnmeasured,
-         .ack_timeout_ns = kUnmeasured},
-    .memory = {.fpga_ddr = kUnmeasured, .write_combine = kUnmeasured, .aperture_map = kUnmeasured},
+        {.word_ns = Provisional{1'250ns},
+         .beat_ns = Provisional{3'900ns},
+         .base_round_ns = Provisional{155'000ns},
+         .sleep_ns = Provisional{75'000ns},
+         .round_budget_words = Provisional{460u},
+         .load_budget_words = Provisional{8'000u},
+         .ack_soft_spins = Provisional{4'096u},
+         .ack_timeout_ns = Provisional{10'000'000ns}},
+
+    .memory =
+        {.fpga_ddr = kUnmeasured,
+         .write_combine = kUnmeasured,
+         .aperture_map = Provisional{os::MmioRegion::Attr::UncachedNormal}},
     .program = ProgramFeed::kernel_loader(
         {.trigger = "/sys/class/misc/de25-fpga-load/load",
          .state = "/sys/class/fpga_manager/fpga0/state",
          .stage_dir = "/run/fpga",
          .generation = "/sys/class/misc/de25-fpga-load/generation",
-         .quiesce = kUnmeasured,
-         .settle = kUnmeasured,
-         .generations = kDe25Generations}
+         .quiesce = Provisional{300ms},
+         .settle = Provisional{1000ms},
+         .generations = kDe25Generations,
+         .cmdline = "/proc/cmdline",
+         .boot_core_word = "de25.boot_core=loaded"}
     ),
     .access = FabricAccess::Proven,
     .dt_identity = DtIdentity::CompatibleAndModel,
@@ -398,14 +440,14 @@ static_assert(
 );
 
 consteval bool window_roles_well_formed(const BoardProfile& p) {
+    const auto* pair = std::get_if<PairInWindow>(&p.pair);
     if (p.windows.empty())
-        return !p.gpo_gpi_window.has_value();
+        return pair == nullptr;
     if (static_cast<std::size_t>(p.lw_window) >= p.windows.size())
         return false;
-    if (!p.gpo_gpi_window)
+    if (pair == nullptr)
         return true;
-    return static_cast<std::size_t>(*p.gpo_gpi_window) < p.windows.size()
-        && *p.gpo_gpi_window != p.lw_window;
+    return static_cast<std::size_t>(pair->window) < p.windows.size() && pair->window != p.lw_window;
 }
 
 consteval bool boards_window_roles_well_formed() {
@@ -486,7 +528,7 @@ consteval bool maps_by_node(const BoardProfile& p) {
     if (p.access != FabricAccess::Proven)
         return true;
     for (const WindowDecl& d : p.windows) {
-        if (d.uio_name == nullptr || *d.uio_name == '\0')
+        if (d.uio_name.empty())
             return false;
     }
     return p.fpga_mem.region.len == 0u || !p.kernel.ddr_aperture.empty();
@@ -524,15 +566,13 @@ static_assert(
 );
 
 consteval bool pair_lies_in_its_lw_window(const BoardProfile& p) {
-    if (!p.pair_stat_offset)
+    const auto* lw = std::get_if<PairInLw>(&p.pair);
+    if (lw == nullptr)
         return true;
-    if (p.gpo_gpi_window || p.access != FabricAccess::Proven)
-        return false;
-    if (!p.gpo_offset.measured() || !p.gpi_offset.measured())
+    if (p.windows.empty() || p.access != FabricAccess::Proven)
         return false;
     const std::size_t window_dwords = p.windows.front().region.len / LwOffset::kDword;
-    for (const LwOffset at :
-         {LwOffset{p.gpo_offset.value()}, LwOffset{p.gpi_offset.value()}, *p.pair_stat_offset}) {
+    for (const LwOffset at : {lw->gpo, lw->gpi, lw->stat}) {
         if (!at.dword_aligned() || at.dword_index() >= window_dwords)
             return false;
     }
@@ -575,10 +615,18 @@ static_assert(
     "a Proven row sources no region below its aperture"
 );
 
+consteval bool core_names_region(const BoardProfile& p, const RegionDecl& row) {
+    return !p.video.scanout.block()
+        || (&row != &row_of(p.regions, RegionId::VideoFb)
+            && &row != &row_of(p.regions, RegionId::ScalerOut));
+}
+
 consteval bool regions_where_cores_name_them(const BoardProfile& p) {
     for (std::size_t i = 0; i < p.regions.size() && i < kRegionCount; ++i) {
         const PhysRegion& r = p.regions[i].region;
         if (r.len == regions::kLenUnsourced)
+            continue;
+        if (!core_names_region(p, p.regions[i]))
             continue;
         const std::optional<FabricAddr> have = p.fpga_mem.declared_core_name(r.phys);
         const std::optional<FabricAddr> want = kDe10Profile.fpga_mem.declared_core_name(
@@ -602,6 +650,12 @@ static_assert(
     boards_regions_are_where_cores_name_them(),
     "a sourced region must sit where its row's aperture shift puts the DE10 catalog's "
     "core address for it"
+);
+
+static_assert(
+    row_of(kDe25Regions, RegionId::VideoFb).region.phys == os::PhysAddr{0xA000'0000u}
+        && row_of(kDe25Regions, RegionId::VideoFb).region.len == 0x0200'0000u,
+    "the DE25's video-fb is the 32 MiB mister-fb reservation at 0xA000_0000"
 );
 
 consteval bool verified_boards_are_fully_measured() {
@@ -695,7 +749,7 @@ static_assert(
 static_assert(
     every_thread_map([](const ThreadMap& m) {
         for (const ThreadRole& r : m)
-            if (!has_row(r.seat))
+            if (!has_row(r.seat_policy.seat))
                 return false;
         return true;
     }),

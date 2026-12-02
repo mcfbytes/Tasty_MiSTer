@@ -8,10 +8,10 @@ namespace mister::cores::snes {
 
 using ::mister::infra::affine::operator-;
 
-std::span<std::uint8_t> SectorReadAhead::take(
+std::span<std::byte> SectorReadAhead::take(
     svc::IFile& file,
     msu::TrackCursor cursor,
-    std::span<std::uint8_t> dst
+    std::span<std::byte> dst
 ) noexcept {
     TASTY_SEAT_BODY(SectorReadAhead);
     if (held_ != 0 && ahead_[head_].off == cursor) {
@@ -22,7 +22,7 @@ std::span<std::uint8_t> SectorReadAhead::take(
         ++tally_.ahead_hits;
         return dst.first(s.got);
     }
-    const std::span<std::uint8_t> got = read_(file, cursor, dst);
+    const std::span<std::byte> got = read_(file, cursor, dst);
     ++tally_.sync_reads;
     drop(cursor + proto::FileSize{got.size()});
     if (got.size() < msu::kSectorSize.block_bytes())
@@ -52,9 +52,9 @@ void SectorReadAhead::refill_one(svc::IFile& file, proto::FileSize size) noexcep
     if (at_rest(size))
         return;
     Sector& s = ahead_[(head_ + held_) % kAhead];
-    s.bytes.fill(0);
+    s.bytes.fill(std::byte{0});
     s.off = fill_at_;
-    const std::span<std::uint8_t> got = read_(file, fill_at_, s.bytes);
+    const std::span<std::byte> got = read_(file, fill_at_, s.bytes);
     s.got = static_cast<std::uint16_t>(got.size());
     ++held_;
     ++tally_.ahead_reads;
@@ -71,17 +71,14 @@ void SectorReadAhead::drop(msu::TrackCursor from) noexcept {
     eof_ = false;
 }
 
-std::span<std::uint8_t> SectorReadAhead::read_(
+std::span<std::byte> SectorReadAhead::read_(
     svc::IFile& file,
     msu::TrackCursor off,
-    std::span<std::uint8_t> dst
+    std::span<std::byte> dst
 ) noexcept {
-    std::span<std::uint8_t> left = dst;
+    std::span<std::byte> left = dst;
     while (!left.empty()) {
-        auto r = file.read_at(
-            proto::kFileStart + (off - msu::TrackCursor{}),
-            std::as_writable_bytes(left)
-        );
+        auto r = file.read_at(proto::kFileStart + (off - msu::TrackCursor{}), left);
         if (!r) {
             ++tally_.read_errors;
             break;

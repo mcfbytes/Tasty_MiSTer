@@ -165,7 +165,7 @@ void RecentGames::read_sources_(const svc::Vfs& files, RecentsStore& recents) {
         const auto list = RecentsStore::ListId::from_file_name(e.name);
         if (!list)
             continue;
-        const auto m = files.modified(svc::card_rel({svc::kConfigDir, e.name}));
+        const auto m = files.probe().modified(svc::card_rel({svc::kConfigDir, e.name}));
         found.push_back(
             Found{
                 .name = e.name,
@@ -216,7 +216,7 @@ void RecentGames::reread_source_(
         if (!ieq(s.core, core) || s.row != row)
             continue;
         s.entries = recents.load(s.core, id);
-        const auto m = files.modified(
+        const auto m = files.probe().modified(
             svc::card_rel({svc::kConfigDir, RecentsStore::file_name(s.core, id)})
         );
         if (m)
@@ -229,7 +229,7 @@ void RecentGames::reread_source_(
         return;
     }
 
-    const auto m = files.modified(
+    const auto m = files.probe().modified(
         svc::card_rel({svc::kConfigDir, RecentsStore::file_name(core, id)})
     );
     Source s{

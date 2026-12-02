@@ -41,7 +41,11 @@ struct SessRecord {
             .ini_write_failures = sess.ini_write_failures.get(),
             .info_poll_pushes = dc.info_poll_pushes,
             .open_saves_mounted = dc.open_saves_mounted,
-            .open_save_refusals = dc.open_save_refusals
+            .open_save_refusals = dc.open_save_refusals,
+            .off_link_op_refusals = dc.off_link_op_refusals,
+            .off_link_op_overflows = dc.off_link_op_overflows,
+            .session_refused_edges = dc.session_refused_edges,
+            .core_refused_steps = dc.core_refused_steps
         };
     }
 };

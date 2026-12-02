@@ -491,7 +491,7 @@ void RomSetAssembler::digest_pass() {
             md5_.update(*seg->text);
             continue;
         }
-        auto f = vfs_.open_zip_by_crc(seg->path, seg->crc);
+        auto f = vfs_.archives().open_by_crc(seg->path, seg->crc);
         for (RomLength done{}; done != seg->len;) {
             const std::span<std::uint8_t> chunk = infra::affine::first_clamped(
                 std::span<std::uint8_t>(buf),
@@ -513,7 +513,7 @@ bool RomSetAssembler::stream_file(
     std::optional<RomLength> length,
     MapWord map
 ) {
-    auto f = vfs_.open_zip_by_crc(fname, crc);
+    auto f = vfs_.archives().open_by_crc(fname, crc);
     if (!f)
         return false;
     const Ex<proto::FileSize> sz = (*f)->size();

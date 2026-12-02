@@ -12,6 +12,7 @@
 #include "infra/seat.h"
 #include "os/types.h"
 #include "svc/video/adv7513_probe_report.h"
+#include "svc/core_slug.h"
 #include "svc/video/adv7513_reg_write.h"
 #include "svc/video/adv7513_spd_packet.h"
 
@@ -31,7 +32,7 @@ inline constexpr os::I2cReg kRegPacketEnable{0x40};
 inline constexpr std::uint8_t kPacketMaskSpd = 0x40;
 inline constexpr os::I2cReg kPacketOffsetSpd{0x00};
 
-SpdPacket build_standard_spd(std::string_view core_name);
+SpdPacket build_standard_spd(CoreSlug core_name);
 
 inline constexpr std::uint8_t kHpdBit = 0x40;
 inline constexpr std::uint8_t kMonitorSenseBit = 0x20;

@@ -130,7 +130,7 @@ void HdOsdScreen::release_console_() noexcept {
 
 bool HdOsdScreen::try_open_() noexcept {
     const OutputSize out = w_.output.output_size();
-    const auto fit = fit_surface(w_.fb.region_bytes(), out);
+    const auto fit = fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps());
     if (!fit)
         return false;
     surface_ = *fit;
@@ -170,7 +170,7 @@ void HdOsdScreen::on_applies_() noexcept {
             reraise_owed_ = !reraise_();
         return;
     }
-    const auto fit = fit_surface(w_.fb.region_bytes(), out);
+    const auto fit = fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps());
     if (!fit) {
         close_();
         return;

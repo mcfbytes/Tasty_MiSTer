@@ -62,7 +62,6 @@ inline constexpr svc::disc::CuePolicy kThreeDoCuePolicy{
     .sub_naming = svc::disc::CuePolicy::SubNaming::None,
     .wav_header_skip = false,
     .sniff_sega_disc_system = false,
-    .layout = svc::disc::CuePolicy::Layout::Console,
     .program = svc::disc::CuePolicy::Program::SentinelPregapRelative,
     .iso_sizing = svc::disc::CuePolicy::IsoSizing::Declared2048,
 };

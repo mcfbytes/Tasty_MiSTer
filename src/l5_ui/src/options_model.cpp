@@ -65,7 +65,9 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
                 if (env.page == proto::kRootSubmenu && !env.flat)
                     inpage = false;
 
-                if (env.flat && env.page == proto::kRootSubmenu && it->hidden_in_flat_root()) {
+                if (env.flat
+                    && env.page == proto::kRootSubmenu
+                    && kind_hidden_in_flat_root(it->kind)) {
                     inpage = false;
                 }
             }
@@ -75,7 +77,7 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
         if (vis.hidden || !inpage)
             continue;
 
-        if (it->leads_with_manual_row() && env.manual_available) {
+        if (kind_leads_with_manual_row(it->kind) && env.manual_available) {
             emit(synthesise(OptionItem::Kind::Manual, false));
         }
 

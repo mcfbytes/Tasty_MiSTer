@@ -41,6 +41,8 @@ public:
 
     [[nodiscard]] std::uint32_t flush_refusals() const noexcept { return flush_refusals_; }
 
+    [[nodiscard]] std::uint32_t read_failures() const noexcept { return read_failures_; }
+
 private:
     CoreSession& session_;
     StatusCell& cell_;
@@ -48,7 +50,7 @@ private:
     std::reference_wrapper<IStatusSource> source_;
     StatusChange last_{};
     std::uint32_t flush_refusals_ = 0;
-    StatusWord words_{};
+    std::uint32_t read_failures_ = 0;
     StatusWord published_{};
 };
 

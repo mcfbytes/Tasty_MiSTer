@@ -36,22 +36,32 @@ Ex<std::size_t> SpiConfStrDecoder::read_() noexcept {
 }
 
 void SpiConfStrDecoder::service() noexcept {
-    if (!active())
-        return;
-    const auto n = read_();
-    if (!n) {
-        (void)session_.accept_conf_str(std::unexpected(n.error()));
-        refuse_(n.error().code);
-        return;
-    }
-    ++reads_;
 
-    if (const auto a = session_.accept_conf_str(std::span<const std::uint8_t>(buf_.data(), *n));
-        !a) {
-        refuse_(a.error().code);
+    if (!active()) {
+        if (pending_) {
+            pending_ = false;
+            ++lost_;
+        }
         return;
     }
-    publish_(*n);
+
+    if (pending_ && pending_gen_ != gen_) {
+        pending_ = false;
+        ++lost_;
+    }
+    if (!pending_) {
+        const auto n = read_();
+        if (!n) {
+            (void)session_.accept_conf_str(std::unexpected(n.error()));
+            refuse_(n.error().code);
+            return;
+        }
+        ++reads_;
+        pending_len_ = *n;
+        pending_gen_ = gen_;
+        pending_ = true;
+    }
+    deliver_();
 }
 
 void SpiConfStrDecoder::refuse_(Errc code) noexcept {
@@ -65,14 +75,11 @@ void SpiConfStrDecoder::refuse_(Errc code) noexcept {
         ++lost_;
 }
 
-void SpiConfStrDecoder::publish_(std::size_t n) noexcept {
-    if (!push_body_(n))
-        ++lost_;
-}
-
-bool SpiConfStrDecoder::push_body_(std::size_t n) noexcept {
+void SpiConfStrDecoder::deliver_() noexcept {
     constexpr std::size_t kChunk = ILinkRouter::kChunkBytes;
+    const std::size_t n = pending_len_;
     const std::uint16_t chunks = n == 0 ? 0 : (n <= kChunk ? 1 : 2);
+    const std::size_t c0 = n <= kChunk ? n : kChunk;
     const std::span<const std::uint8_t> body(buf_);
 
     LinkEvent::ConfStr cs{
@@ -83,25 +90,37 @@ bool SpiConfStrDecoder::push_body_(std::size_t n) noexcept {
         .bytes = static_cast<std::uint16_t>(n)
     };
 
-    if (chunks == 0)
-        return out_.push(cs);
-    const std::size_t c0 = n <= kChunk ? n : kChunk;
-
     if (!out_.can_intern<LinkEvent::ConfStr>(c0, chunks)) {
         ++intern_refusals_;
-        return false;
+        return;
     }
-    const auto id0 = out_.intern<LinkEvent::ConfStr>(body.first(c0));
-    if (!id0)
-        return false;
-    cs.chunk0 = *id0;
-    if (chunks == 2) {
-        const auto id1 = out_.intern<LinkEvent::ConfStr>(body.subspan(c0, n - c0));
-        if (!id1)
-            return false;
-        cs.chunk1 = *id1;
+    if (chunks != 0) {
+        const auto id0 = out_.intern<LinkEvent::ConfStr>(body.first(c0));
+        if (!id0) {
+            pending_ = false;
+            ++lost_;
+            return;
+        }
+        cs.chunk0 = *id0;
+        if (chunks == 2) {
+            const auto id1 = out_.intern<LinkEvent::ConfStr>(body.subspan(c0, n - c0));
+            if (!id1) {
+                pending_ = false;
+                ++lost_;
+                return;
+            }
+            cs.chunk1 = *id1;
+        }
     }
-    return out_.push(cs);
+    if (!out_.push(cs)) {
+        pending_ = false;
+        ++lost_;
+        return;
+    }
+
+    pending_ = false;
+    if (const auto a = session_.accept_conf_str(body.first(n)); !a)
+        ++accept_refusals_;
 }
 
 }

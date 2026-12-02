@@ -10,12 +10,6 @@ namespace mister::svc::disc {
 struct CuePolicy {
     TASTY_SEAT_EXEMPT(const_shared);
 
-    enum class Layout : std::uint8_t {
-        Console,
-        Dosbox,
-
-    };
-
     enum class Program : std::uint8_t {
 
         SentinelExclusive,
@@ -66,7 +60,6 @@ struct CuePolicy {
 
     bool sniff_sega_disc_system = false;
 
-    Layout layout = Layout::Console;
     Program program = Program::SentinelExclusive;
 
     IsoSizing iso_sizing = IsoSizing::ProbeVolumeDescriptor;
@@ -75,20 +68,5 @@ struct CuePolicy {
 
     SubcodeShaping subcode_shaping = SubcodeShaping::None;
 };
-
-enum class CueAxis : std::uint32_t {
-    None = 0,
-    Layout = 1,
-};
-
-constexpr CueAxis unimplemented_axis(const CuePolicy& p) noexcept {
-    if (p.layout != CuePolicy::Layout::Console)
-        return CueAxis::Layout;
-    return CueAxis::None;
-}
-
-constexpr bool requires_data_track(const CuePolicy& p) noexcept {
-    return p.layout == CuePolicy::Layout::Dosbox;
-}
 
 }

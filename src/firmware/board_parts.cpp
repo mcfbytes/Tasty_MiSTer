@@ -3,12 +3,15 @@
 
 #include "hal/disk_lamp.h"
 
+#include <array>
 #include <cstdio>
+#include <string_view>
 #include <utility>
 
 #include "infra/seat.h"
 #include "hal/board_profile.h"
 #include "hal/board_windows.h"
+#include "hal/fact_field.h"
 #include "hal/gpo_gpi_port.h"
 #include "hal/link_timing.h"
 #include "boards/agilex5/agilex5_bridges.h"
@@ -43,6 +46,32 @@ std::unexpected<BoardParts::Refusal> refuse_after_link(
     return std::unexpected(BoardParts::Refusal{role, why});
 }
 
+void say_unresolved_timing(const Error& e) {
+    using enum hal::FactField;
+    constexpr std::array kTimingFields{
+        TimingWordNs,
+        TimingBeatNs,
+        TimingBaseRoundNs,
+        TimingSleepNs,
+        TimingRoundBudgetWords,
+        TimingLoadBudgetWords,
+        TimingAckSoftSpins,
+        TimingAckTimeoutNs
+    };
+    for (const hal::FactField f : kTimingFields) {
+        if (hal::fact_ordinal(f) != e.detail)
+            continue;
+        const std::string_view field = hal::fact_field_name(f);
+        std::fprintf(
+            stderr,
+            "mister: the link stays dark: %.*s is Unmeasured on this row\n",
+            static_cast<int>(field.size()),
+            field.data()
+        );
+        return;
+    }
+}
+
 }
 
 BoardParts::~BoardParts() = default;
@@ -68,6 +97,7 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::IFpgaProgrammer> programmer,
     std::unique_ptr<boards::agilex5::FabricReach> reach,
     std::unique_ptr<boards::agilex5::FbScanout> scanout,
+    std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     hal::IOcramRun* run,
     hal::ILinkLender* lender,
@@ -77,6 +107,7 @@ BoardParts::BoardParts(
       programmer_(std::move(programmer)),
       reach_(std::move(reach)),
       scanout_(std::move(scanout)),
+      scanout_ask_(std::move(scanout_ask)),
       bridges_(std::move(bridges)),
       ocram_run_(infra::opt_ref_of(run)),
       lender_(infra::opt_ref_of(lender)),
@@ -166,11 +197,14 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 seams.delay
             );
             auto scanout = std::make_unique<boards::agilex5::FbScanout>(seams.delay);
+
+            auto ask = std::make_unique<hal::ScanoutAskCell>();
             auto brg = std::make_unique<boards::agilex5::Bridges>(
                 profile,
                 *prog,
                 *reach,
                 infra::OptRef<boards::agilex5::FbScanout>{*scanout},
+                infra::OptRef<const hal::ScanoutAskCell>{*ask},
                 seams.fbdev,
                 seams.clock,
                 seams.delay,
@@ -180,6 +214,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             auto lw_reach = std::make_unique<app::ProvenLwReach>(*brg);
 
             const auto timing = hal::LinkTimingValues::resolve(profile.timing, ERR_SITE());
+            if (!timing)
+                say_unresolved_timing(timing.error());
             auto gated = timing ? boards::agilex5::GatedPairLink::over(profile, *timing, &stats)
                                 : std::nullopt;
             if (!gated) {
@@ -188,6 +224,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     std::move(prog),
                     std::move(reach),
                     std::move(scanout),
+                    std::move(ask),
                     std::move(brg),
                     nullptr,
                     nullptr,
@@ -202,6 +239,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(prog),
                 std::move(reach),
                 std::move(scanout),
+                std::move(ask),
                 std::move(brg),
                 run,
                 lender,

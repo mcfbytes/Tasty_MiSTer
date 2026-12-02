@@ -1,42 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "app/input/joy_menu_chords.h"
+#pragma once
 
 #include <optional>
 
+#include "app/input/joy_menu_chords.h"
 #include "proto/link/joystick_port.h"
 
 namespace mister::app::input {
 
-namespace {
+namespace detail {
 
-constexpr svc::EvdevCode kKeyRight{106};
-constexpr svc::EvdevCode kKeyLeft{105};
-constexpr svc::EvdevCode kKeyUp{103};
-constexpr svc::EvdevCode kKeyDown{108};
-constexpr svc::EvdevCode kKeyEnter{28};
-constexpr svc::EvdevCode kKeyBackspace{14};
-constexpr svc::EvdevCode kKeyTab{15};
-constexpr svc::EvdevCode kKeyMinus{12};
-constexpr svc::EvdevCode kKeyEqual{13};
-constexpr svc::EvdevCode kKeyGrave{41};
-constexpr svc::EvdevCode kKeyBack{158};
+inline constexpr svc::EvdevCode kKeyRight{106};
+inline constexpr svc::EvdevCode kKeyLeft{105};
+inline constexpr svc::EvdevCode kKeyUp{103};
+inline constexpr svc::EvdevCode kKeyDown{108};
+inline constexpr svc::EvdevCode kKeyEnter{28};
+inline constexpr svc::EvdevCode kKeyBackspace{14};
+inline constexpr svc::EvdevCode kKeyTab{15};
+inline constexpr svc::EvdevCode kKeyMinus{12};
+inline constexpr svc::EvdevCode kKeyEqual{13};
+inline constexpr svc::EvdevCode kKeyGrave{41};
+inline constexpr svc::EvdevCode kKeyBack{158};
 
-constexpr svc::JoyMask kJoyRight{proto::kJoyRight};
-constexpr svc::JoyMask kJoyLeft{proto::kJoyLeft};
-constexpr svc::JoyMask kJoyUp{proto::kJoyUp};
-constexpr svc::JoyMask kJoyDown{proto::kJoyDown};
-constexpr svc::JoyMask kJoyBtn1{proto::kJoyBtn1};
-constexpr svc::JoyMask kJoyBtn2{proto::kJoyBtn2};
-constexpr svc::JoyMask kJoyBtn3{proto::kJoyBtn3};
-constexpr svc::JoyMask kJoyBtn4{proto::kJoyBtn4};
-constexpr svc::JoyMask kJoyL{proto::kJoyL};
-constexpr svc::JoyMask kJoyR{proto::kJoyR};
-constexpr svc::JoyMask kJoyR2{proto::kJoyR2};
+inline constexpr svc::JoyMask kJoyRight{proto::kJoyRight};
+inline constexpr svc::JoyMask kJoyLeft{proto::kJoyLeft};
+inline constexpr svc::JoyMask kJoyUp{proto::kJoyUp};
+inline constexpr svc::JoyMask kJoyDown{proto::kJoyDown};
+inline constexpr svc::JoyMask kJoyBtn1{proto::kJoyBtn1};
+inline constexpr svc::JoyMask kJoyBtn2{proto::kJoyBtn2};
+inline constexpr svc::JoyMask kJoyBtn3{proto::kJoyBtn3};
+inline constexpr svc::JoyMask kJoyBtn4{proto::kJoyBtn4};
+inline constexpr svc::JoyMask kJoyL{proto::kJoyL};
+inline constexpr svc::JoyMask kJoyR{proto::kJoyR};
+inline constexpr svc::JoyMask kJoyR2{proto::kJoyR2};
 
-constexpr svc::JoyMask kJoyChord = kJoyBtn1.with(kJoyBtn2);
-constexpr svc::JoyMask kJoyChordTriple = kJoyChord.with(kJoyBtn3);
+inline constexpr svc::JoyMask kJoyChord = kJoyBtn1.with(kJoyBtn2);
+inline constexpr svc::JoyMask kJoyChordTriple = kJoyChord.with(kJoyBtn3);
 
-std::optional<svc::EvdevCode> joy_menu_key(svc::JoyMask mask) noexcept {
+inline std::optional<svc::EvdevCode> joy_menu_key(svc::JoyMask mask) noexcept {
     if (mask == kJoyRight)
         return kKeyRight;
     if (mask == kJoyLeft)
@@ -62,21 +63,22 @@ std::optional<svc::EvdevCode> joy_menu_key(svc::JoyMask mask) noexcept {
     return std::nullopt;
 }
 
-bool is_ini_direction(svc::JoyMask mask) noexcept {
+inline bool is_ini_direction(svc::JoyMask mask) noexcept {
     return mask == kJoyRight || mask == kJoyLeft || mask == kJoyUp || mask == kJoyDown;
 }
 
 }
 
+template <class MenuSink>
 void JoyMenuChords::publish_joy_menu(
     const svc::input::DeviceReport& r,
     svc::DeviceSlot slot,
     KeyFocus focus,
     bool suppressed,
     svc::JoyMask& prev_menu,
-    InputDecode& lane,
-    MenuEdgeSink sink
+    MenuSink& sink
 ) {
+    using namespace detail;
     const bool osd_visible = raises_osd_gate(focus);
     const svc::JoyMask now = r.menu_buttons;
     const svc::JoyMask prev = prev_menu;
@@ -126,7 +128,7 @@ void JoyMenuChords::publish_joy_menu(
             if (!dir)
                 continue;
             osdbtn_ = {};
-            if (!sink(lane, RawKeyEdge{*dir, true, KeyIntent::IniSwitch}))
+            if (!sink.push_joy_menu_edge(RawKeyEdge{*dir, true, KeyIntent::IniSwitch}))
                 break;
             continue;
         }
@@ -135,7 +137,7 @@ void JoyMenuChords::publish_joy_menu(
         if (!code)
             continue;
 
-        if (!sink(lane, RawKeyEdge{*code, press, KeyIntent::Key}))
+        if (!sink.push_joy_menu_edge(RawKeyEdge{*code, press, KeyIntent::Key}))
             break;
     }
 }

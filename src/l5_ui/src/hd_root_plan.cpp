@@ -181,6 +181,14 @@ PageId HdRootPlan::id() const {
     return PageId::HdMenu;
 }
 
+PageFacts HdRootPlan::facts() const {
+    TASTY_SEAT_BODY(HdRootPlan);
+    PageFacts f{};
+    f.allows_cfg_switch = true;
+    f.front_page = true;
+    return f;
+}
+
 std::string_view HdRootPlan::title() const {
     TASTY_SEAT_BODY(HdRootPlan);
     return "Menu";

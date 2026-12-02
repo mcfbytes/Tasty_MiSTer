@@ -392,7 +392,6 @@ bool JoyMapPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(JoyMapPage);
     (void)out.page.title.assign("Define buttons");
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     struct Drawn {
         RowIndex row;
@@ -424,7 +423,7 @@ bool JoyMapPage::walk(PageWalk& out) const {
                 legend += text.substr(arrow + kArrow.size());
             }
         }
-        PageRow& pr = out.rows[out.count++];
+        PageRow pr;
         pr.has_hd = false;
         pr.legend = legend_row;
         pr.classic = classic_row(
@@ -432,12 +431,14 @@ bool JoyMapPage::walk(PageWalk& out) const {
             row.text,
             {.arrow = OsdRenderer::kArrowNone}
         );
+        if (!out.push(pr))
+            return true;
     }
 
     RowCount hd_total{};
     const std::size_t hd_cap = std::min<std::size_t>(
-        out.rows.size(),
-        static_cast<std::size_t>(out.count) + app::hd::PageDescription::kMaxRows
+        kMaxPageRows,
+        out.count().size() + app::hd::PageDescription::kMaxRows
     );
     for (const Drawn& row : drawn) {
         std::string_view text{row.text};
@@ -446,20 +447,21 @@ bool JoyMapPage::walk(PageWalk& out) const {
         if (text.empty() || row.role == RowRole::Legend)
             continue;
         hd_total += kOneRow;
-        if (out.count >= hd_cap)
+        if (out.count().size() >= hd_cap)
             continue;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         r.hd.kind = app::hd::PageDescription::RowKind::Text;
         (void)r.hd.label.assign(text);
+        (void)out.push(r);
     }
 
     const std::size_t captured = cur_ < prompts_.size() ? cur_ : prompts_.size();
     for (std::size_t i = captured; i-- > 0;) {
         hd_total += kOneRow;
-        if (out.count >= hd_cap)
+        if (out.count().size() >= hd_cap)
             continue;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         r.hd.kind = app::hd::PageDescription::RowKind::Text;
         (void)r.hd.label.assign(prompts_[i].text());
@@ -470,6 +472,7 @@ bool JoyMapPage::walk(PageWalk& out) const {
             (void)r.hd.value.assign("0x");
             (void)r.hd.value.append(code.text().c_str());
         }
+        (void)out.push(r);
     }
 
     out.page.first = RowIndex{};

@@ -80,11 +80,9 @@ public:
 
     void title_process() noexcept override;
     [[nodiscard]] Exit prepare() override;
-    [[nodiscard]] int refused(const Error& e, Refusal r) override;
+    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) override;
 
-    void arm_stop_signals() noexcept override {}
-
-    void disarm_stop_signals() noexcept override {}
+    [[nodiscard]] StopSet stop_signals() const noexcept override;
 
     void storage_ready(svc::Vfs&) override {}
 
@@ -96,7 +94,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] int exit_status(const Ex<void>& ran) const noexcept override;
+    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override;
 
 private:
     class QuietVoice final : public Voice {
@@ -157,9 +155,9 @@ private:
             DeviceBlock& device
         ) override;
 
-        void latch(DeviceBlock&, ThreadAssembly::SeatMains&) noexcept override {}
-
     private:
+        void on_latch(DeviceBlock&, ThreadAssembly::SeatMains&) noexcept override {}
+
         app::RunPolicy policy_;
     };
 
@@ -168,19 +166,19 @@ private:
 
     public:
         explicit Sink(DeviceBlock& device) noexcept
-            : tasty_sink_{device.video_pump_, infra::OptRef{device.session_.identity()}} {}
+            : tasty_sink_{device.video_pump(), infra::OptRef{device.link_session().identity()}} {}
 
         [[nodiscard]] Parts parts() noexcept override {
             return Parts{.osd_close = null_osd_, .ui_sink = tasty_sink_};
         }
 
-        void open() noexcept override {}
-
-        void route_pages_to(app::ICmdVerbSink&) noexcept override {}
-
-        void latch(const svc::ConfigSnapshot&, ThreadAssembly::SeatMains&) noexcept override {}
-
     private:
+        void on_open() noexcept override {}
+
+        void on_route_pages(app::ICmdVerbSink&) noexcept override {}
+
+        void on_latch(const svc::ConfigSnapshot&, ThreadAssembly::SeatMains&) noexcept override {}
+
         NullOsdClose null_osd_;
         TastySink tasty_sink_;
     };

@@ -44,6 +44,8 @@ public:
         f.auto_pop = kProgressDeadMan;
         f.keys = PageKeys::Below;
         f.allows_popups = true;
+        f.overlay_slot = true;
+        f.loading_bar = true;
         return f;
     }
 

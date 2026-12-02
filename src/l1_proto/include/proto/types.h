@@ -989,6 +989,7 @@ struct JoyMask {
 };
 
 struct OsdMask {
+    TASTY_SEAT_EXEMPT(const_shared);
     std::uint16_t v = 0;
 
     [[nodiscard]] constexpr bool intersects(OsdMask bits) const noexcept {
@@ -1864,6 +1865,12 @@ struct PollParam {
             return PollParam{kLast};
         return PollParam{static_cast<std::uint8_t>(p)};
     }
+
+    [[nodiscard]] constexpr PlayerIndex player() const noexcept { return PlayerIndex{v}; }
+
+    [[nodiscard]] constexpr std::size_t slot() const noexcept { return v; }
+
+    [[nodiscard]] constexpr std::uint8_t command_byte() const noexcept { return v; }
 
     friend constexpr bool operator==(PollParam, PollParam) = default;
     friend constexpr auto operator<=>(PollParam, PollParam) = default;

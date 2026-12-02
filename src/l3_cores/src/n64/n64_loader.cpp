@@ -110,12 +110,12 @@ void N64Loader::plan_autoload_(LoadPlan& p) {
                           disk.substr(0, disk.size() - infra::extension_any_sep(disk).size())
                       )
         && cart_path_.append(".rom")
-        && vfs_.file_exists(cart_path_.view());
+        && vfs_.probe().file_exists(cart_path_.view());
 
     Path ipl_path{};
     bool ok = ipl_path.assign(infra::dir_prefix_any_sep(disk));
     ok = ok && ipl_path.append("dd_bios.rom");
-    if (!ok || !vfs_.file_exists(ipl_path.view())) {
+    if (!ok || !vfs_.probe().file_exists(ipl_path.view())) {
         const auto rel = n64::core_relative(core_dir_, n64dd::root_ipl_name(disk_->area().region));
         if (!rel)
             return;

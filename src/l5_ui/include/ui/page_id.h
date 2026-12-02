@@ -72,6 +72,8 @@ enum class PageId : std::uint8_t {
 
     Indicators,
 
+    MountRefusal,
+
     kCount,
 };
 
@@ -90,8 +92,8 @@ enum class PageId : std::uint8_t {
 static_assert(label_of(PageId::None) == app::PageLabel{}, "the closed OSD is the default label");
 
 static_assert(
-    static_cast<unsigned>(PageId::kCount) == 51,
-    "30 stock pages, twenty pages with no stock state, and the closed sentinel. "
+    static_cast<unsigned>(PageId::kCount) == 52,
+    "31 stock pages, twenty with no stock state, and the closed sentinel. "
     "This pins the CARDINALITY only; the map itself — every ordinal, "
     "every New home — is joined by a check."
 );

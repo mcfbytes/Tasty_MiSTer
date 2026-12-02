@@ -12,12 +12,13 @@
 #include "app/hd_rect.h"
 #include "app/output_geometry.h"
 #include "app/picture_size.h"
-#include "hal/fpga_aperture.h"
+#include "hal/fb_picture.h"
+#include "hal/fb_scan_box.h"
+#include "hal/fb_scanout.h"
 #include "hal/phys_region.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "svc/video/video_service.h"
 
 namespace mister::app {
 
@@ -29,19 +30,9 @@ struct FbScanWindow {
     }
 
     [[nodiscard]] static FbScanWindow centred(const FbView& picture, PictureSize out) noexcept;
-};
 
-[[nodiscard]] constexpr std::array<hal::LinkWord, 4> fb_scan_words(
-    const FbScanWindow& window
-) noexcept {
-    const HdRect& b = window.box;
-    return {
-        hal::LinkWord{static_cast<std::uint16_t>(b.x)},
-        hal::LinkWord{static_cast<std::uint16_t>(b.x + b.w - 1)},
-        hal::LinkWord{static_cast<std::uint16_t>(b.y)},
-        hal::LinkWord{static_cast<std::uint16_t>(b.y + b.h - 1)}
-    };
-}
+    [[nodiscard]] hal::FbScanBox scan_box() const noexcept;
+};
 
 class HpsFramebuffer {
     TASTY_SEAT_RESIDENT(Ui);
@@ -50,16 +41,14 @@ public:
     static constexpr std::string_view kModeParam = "/sys/module/MiSTer_fb/parameters/mode";
 
     HpsFramebuffer(
-        svc::video::VideoService::IVideoWireSink& wire,
+        hal::IFbScanout& scanout,
         const IOutputGeometry& output,
         hal::PhysRegion fb,
-        const hal::FpgaAperture& aperture,
         std::string mode_param = std::string(kModeParam)
     ) noexcept
-        : wire_(wire),
+        : scanout_(scanout),
           output_(output),
           fb_(fb),
-          aperture_(aperture),
           mode_param_(std::move(mode_param)) {}
 
     HpsFramebuffer(const HpsFramebuffer&) = delete;
@@ -85,6 +74,10 @@ public:
 
     [[nodiscard]] std::size_t region_bytes() const noexcept { return fb_.len; }
 
+    [[nodiscard]] const hal::FbScanoutCaps& scanout_caps() const noexcept {
+        return scanout_.caps();
+    }
+
     [[nodiscard]] std::uint32_t refused() const noexcept { return refused_; }
 
 private:
@@ -96,10 +89,9 @@ private:
         return PictureSize::of(output_.output_size());
     }
 
-    svc::video::VideoService::IVideoWireSink& wire_;
+    hal::IFbScanout& scanout_;
     const IOutputGeometry& output_;
     hal::PhysRegion fb_;
-    hal::FpgaAperture aperture_;
     std::string mode_param_;
     FbView picture_{};
     FbTenancy tenancy_{};

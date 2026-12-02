@@ -56,6 +56,7 @@
 #include "svc/file.h"
 #include "svc/search_policy.h"
 #include "svc/vfs.h"
+#include "svc/asset_name.h"
 
 namespace mister::app {
 namespace {
@@ -81,9 +82,14 @@ namespace {
     const SessionOwner::Link& link,
     SaveDirectorCell& status
 ) noexcept {
-    if (!link.save_stages)
+    if (!link.storage.save_stages)
         return std::nullopt;
-    return std::optional<SaveStageDirector>{std::in_place, *link.save_stages, link.clock, status};
+    return std::optional<SaveStageDirector>{
+        std::in_place,
+        *link.storage.save_stages,
+        link.board.clock,
+        status
+    };
 }
 
 [[nodiscard]] CoreBuilder builder_over(
@@ -91,22 +97,23 @@ namespace {
     infra::OptRef<OcramLaneWriter> lane
 ) noexcept {
     const CoreBuilder::Wiring wiring{
-        .bay = link.bay,
-        .releases = link.bay_releases,
-        .terms = link.core_terms,
-        .ocram_window = link.ocram_window,
-        .ocram_platform = link.ocram_platform,
-        .ocram_mapped = link.ocram_mapped,
-        .ocram_delay = link.ocram_delay,
+        .bay = link.factory.bay,
+        .releases = link.factory.bay_releases,
+        .terms = link.factory.core_terms,
+        .ocram_window = link.board.ocram_window,
+        .ocram_platform = link.board.ocram_platform,
+        .ocram_mapped = link.board.ocram_mapped,
+        .ocram_delay = link.board.ocram_delay,
         .download_lane = lane,
-        .sectors = link.sectors,
-        .osds = link.osds,
-        .sys = link.sys,
-        .pads = link.pads,
-        .lw_reach = link.lw_reach
+        .sectors = link.factory.sectors,
+        .osds = link.factory.osds,
+        .sys = link.factory.sys,
+        .pads = link.factory.pads,
+        .lw_reach = link.board.lw_reach
     };
-    return link.doorbell_source ? CoreBuilder::over_source(wiring, *link.doorbell_source)
-                                : CoreBuilder::on_board(wiring);
+    return link.factory.doorbell_source
+        ? CoreBuilder::over_source(wiring, *link.factory.doorbell_source)
+        : CoreBuilder::on_board(wiring);
 }
 
 }
@@ -123,68 +130,74 @@ static_assert(
 
 SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
     : park_(park),
-      inbox_(link.inbox),
-      rx_(link.rx),
-      link_standing_(link.link_standing),
-      link_lender_(link.link_lender),
-      identity_record_cell_(link.identity_record_cell),
-      ini_(link.config_cell, link.ini_cell, link.storage, link.ops.sleeper, link.boot_handoff),
-      owner_events_(link.owner_events.producer()),
-      cheat_catalog_cell_(link.cheat_catalog_cell),
-      ui_requests_(link.main_wake),
-      status_cell_(link.status_cell),
-      mount_status_cell_(link.mount_status_cell),
-      save_extent_cell_(link.save_extent_cell),
-      clock_(link.clock),
-      programmer_(link.programmer),
-      readiness_(link.pin_levels, programmer_),
-      vfs_(link.storage),
-      card_(link.storage),
-      ladder_(inbox_, link.ladder_cell, tally_, vfs_, clock_),
-      negotiated_(rx_, link.conf_str_cell, vfs_, inbox_),
+      inbox_(link.crossings.inbox),
+      rx_(link.crossings.rx),
+      link_standing_(link.board.link_standing),
+      link_lender_(link.board.link_lender),
+      identity_record_cell_(link.services.identity_record_cell),
+      ini_(
+          link.services.config_cell,
+          link.services.ini_cell,
+          link.storage.vfs,
+          link.board.ops.sleeper,
+          link.board.boot_handoff
+      ),
+      owner_events_(link.crossings.owner_events.producer()),
+      cheat_catalog_cell_(link.services.cheat_catalog_cell),
+      ui_requests_(link.crossings.main_wake),
+      status_cell_(link.storage.status_cell),
+      mount_status_cell_(link.storage.mount_status_cell),
+      save_extent_cell_(link.storage.save_extent_cell),
+      clock_(link.board.clock),
+      programmer_(link.board.programmer),
+      readiness_(link.board.pin_levels, programmer_),
+      vfs_(link.storage.vfs),
+      card_(link.storage.vfs),
+      ladder_(inbox_, link.services.ladder_cell, tally_, vfs_, clock_),
+      negotiated_(rx_, link.services.conf_str_cell, vfs_, inbox_),
       mounts_(
           MountQueue::Wiring{
               .vfs = vfs_,
               .inbox = inbox_,
-              .events = link.owner_events,
-              .refusals = link.mount_refusal_cell,
+              .events = link.crossings.owner_events,
+              .refusals = link.storage.mount_refusal_cell,
               .clock = clock_,
               .ladder = ladder_,
               .negotiated = negotiated_,
               .owner_tally = tally_,
-              .window_map = link.window_map,
-              .aperture = link.aperture
+              .window_map = link.storage.window_map,
+              .aperture = link.board.aperture
           }
       ),
       servants_(
           ServantMounts::Wiring{
               .vfs = vfs_,
               .clock = clock_,
-              .remount = link.remount_cell,
-              .reads = link.mount_reads_cell
+              .remount = link.storage.remount_cell,
+              .reads = link.storage.mount_reads_cell
           }
       ),
       launcher_(vfs_),
-      cell_(link.fabric_cell),
-      aperture_(link.aperture),
-      ops_(link.ops),
+      cell_(link.board.fabric_cell),
+      aperture_(link.board.aperture),
+      ops_(link.board.ops),
       bind_(inbox_, tally_, vfs_, ops_.sleeper),
       saves_(
           ConfigSaves::Wiring{
               .inbox = inbox_,
               .rx = rx_,
               .tally = tally_,
-              .owner_events = link.owner_events,
+              .owner_events = link.crossings.owner_events,
               .vfs = vfs_,
               .status_cell = status_cell_,
               .negotiated = negotiated_,
               .sleeper = ops_.sleeper,
-              .ini = link.ini_cell
+              .ini = link.services.ini_cell
           }
       ),
-      companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.companion_binds),
-      window_map_(link.window_map),
-      ftx_level_cell_(link.file_tx_level_cell),
+      companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.services.companion_binds),
+      window_map_(link.storage.window_map),
+      ftx_level_cell_(link.storage.file_tx_level_cell),
       belt_(
           RungEdges{
               .inbox = inbox_,
@@ -203,7 +216,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
           ContentPick::Wiring{
               .inbox = inbox_,
               .ftx_level_cell = ftx_level_cell_,
-              .events = link.owner_events,
+              .events = link.crossings.owner_events,
               .vfs = vfs_,
               .window_map = window_map_,
               .negotiated = negotiated_,
@@ -219,10 +232,10 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .lane = infra::OptRef<const OcramLaneWriter>{download_lane_}
           }
       ),
-      save_state_facts_(link.save_state_facts),
+      save_state_facts_(link.storage.save_state_facts),
       download_lane_(
           OcramLaneWriter::Wiring{
-              .doorbells = link.main_doorbells,
+              .doorbells = link.crossings.main_doorbells,
               .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{inbox_}
           }
       ),
@@ -236,33 +249,33 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .status_cell = status_cell_,
               .mount_status_cell = mount_status_cell_,
               .save_extent_cell = save_extent_cell_,
-              .option_cell = link.option_cell,
-              .save_state_asks = link.save_state_asks,
+              .option_cell = link.services.option_cell,
+              .save_state_asks = link.storage.save_state_asks,
               .save_state_facts = save_state_facts_,
               .belt = belt_,
-              .config_cell = link.config_cell,
+              .config_cell = link.services.config_cell,
               .game_id_cell = game_id_cell_,
-              .config_value_cell = link.config_value_cell,
-              .nic = link.nic,
-              .share_grant = link.share_grant,
-              .io_wake = link.io_wake,
-              .vfs = infra::OptRef<const svc::Vfs>{link.storage},
-              .aperture = link.aperture,
+              .config_value_cell = link.services.config_value_cell,
+              .nic = link.services.nic,
+              .share_grant = link.services.share_grant,
+              .io_wake = link.crossings.io_wake,
+              .vfs = infra::OptRef<const svc::Vfs>{link.storage.vfs},
+              .aperture = link.board.aperture,
               .lane = infra::OptRef{download_lane_},
               .events = owner_events_
           }
       ),
       builder_(builder_over(link, infra::OptRef{download_lane_})),
-      osd_mask_cell_(link.osd_mask_cell),
-      menu_focus_cell_(link.menu_focus_cell),
+      osd_mask_cell_(link.services.osd_mask_cell),
+      menu_focus_cell_(link.services.menu_focus_cell),
       director_(director_over(link, save_director_cell_)),
       reboot_(
           clock_,
           inbox_,
           tally_,
-          link.boot_handoff,
-          link.ops.reset,
-          link.ops.sleeper,
+          link.board.boot_handoff,
+          link.board.ops.reset,
+          link.board.ops.sleeper,
           [this]() -> infra::OptRef<SaveStageDirector> {
               if (!director_)
                   return {};
@@ -279,20 +292,20 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .builder = builder_,
               .readiness = readiness_,
               .reboot = reboot_,
-              .events = link.owner_events,
+              .events = link.crossings.owner_events,
               .owner_tally = tally_
           }
       ),
-      exec_handoff_(link.ops.sleeper),
-      pin_levels_(link.pin_levels),
+      exec_handoff_(link.board.ops.sleeper),
+      pin_levels_(link.board.pin_levels),
       cmos_(clock_) {
     (void)front_end_image_.assign(kFrontEndImage);
-    handoff_ = link.boot_handoff;
-    if (link.stdout_routing)
+    handoff_ = link.board.boot_handoff;
+    if (link.services.stdout_routing)
         enable_stdout_routing();
-    if (link.log_lane)
-        log_.emplace(link.log_lane->producer());
-    launcher_.bind(link.launcher_demand, link.launcher_wake);
+    if (link.services.log_lane)
+        log_.emplace(link.services.log_lane->producer());
+    launcher_.bind(link.services.launcher_demand, link.services.launcher_wake);
     publish_fabric_();
 }
 
@@ -341,17 +354,19 @@ infra::OptRef<const launcher::LauncherProfile> SessionOwner::launcher() const no
     return launcher_.profile();
 }
 
-const xthread::Counter& SessionOwner::pause_expiries_cell() const noexcept {
-    return switch_.pause_expiries_cell();
-}
-
-const xthread::Counter& SessionOwner::recover_polls_cell() const noexcept {
-    return readiness_.recover_polls_cell();
-}
-
-const xthread::Telemetry<FallbackCounts, SeatTag::Main>& SessionOwner::
-    fallback_cell() const noexcept {
-    return fallback_cell_;
+SessionOwner::Diagnostics SessionOwner::diagnostics() const noexcept {
+    const infra::OptRef<const SaveStageDirector> director = director_
+        ? infra::OptRef<const SaveStageDirector>{*director_}
+        : infra::OptRef<const SaveStageDirector>{};
+    return {
+        tally_,
+        switch_.pause_expiries_cell(),
+        readiness_.recover_polls_cell(),
+        tally_.fallback_cell,
+        windows_.cell(),
+        tally_.doorbell,
+        director
+    };
 }
 
 const LinkTxChannel<SeatTag::Main>& SessionOwner::inbox() const noexcept {
@@ -362,12 +377,6 @@ const LinkTxChannel<SeatTag::Main>& SessionOwner::inbox() const noexcept {
 LinkTxChannel<SeatTag::Main>& SessionOwner::inbox() noexcept {
     TASTY_SEAT_BODY(SessionOwner);
     return inbox_;
-}
-
-infra::OptRef<const SaveStageDirector> SessionOwner::save_director() const noexcept {
-    if (!director_)
-        return {};
-    return infra::OptRef<const SaveStageDirector>{*director_};
 }
 
 void SessionOwner::order_exit_commits() noexcept {
@@ -452,6 +461,9 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
             return switch_.take_park_acks();
         case S::Program:
             program_();
+            return 0u;
+        case S::Scanout:
+            programmer_.serve_scanout();
             return 0u;
         case S::StartBound:
             watch_start_();
@@ -913,8 +925,8 @@ void SessionOwner::end_bridge_session_() noexcept {
 void SessionOwner::give_up_start_(Errc why, phase::Stimulus on) noexcept {
 
     if (why == Errc::timeout) {
-        ++fallbacks_.start_timeouts;
-        fallback_cell_.publish(fallbacks_);
+        ++tally_.fallbacks.start_timeouts;
+        tally_.fallback_cell.publish(tally_.fallbacks);
     }
     refuse_started_switch_(why, on);
 }
@@ -924,8 +936,8 @@ bool SessionOwner::owe_front_end_(const UiRequest::LoadCore& pending) noexcept {
     if (front_end_armed_)
         return true;
     if (names_front_end_image(pending.path.view(), pending.xml)) {
-        ++fallbacks_.front_end_failed;
-        fallback_cell_.publish(fallbacks_);
+        ++tally_.fallbacks.front_end_failed;
+        tally_.fallback_cell.publish(tally_.fallbacks);
     }
     return false;
 }
@@ -934,8 +946,8 @@ bool SessionOwner::owe_front_end_always_(const UiRequest::LoadCore& pending) noe
     TASTY_SEAT_BODY(SessionOwner);
     if (!names_front_end_image(pending.path.view(), pending.xml))
         return true;
-    ++fallbacks_.front_end_failed;
-    fallback_cell_.publish(fallbacks_);
+    ++tally_.fallbacks.front_end_failed;
+    tally_.fallback_cell.publish(tally_.fallbacks);
     return false;
 }
 
@@ -957,16 +969,16 @@ void SessionOwner::fall_back_to_front_end_() {
     switch (asked) {
         case CoreSwitch::Asked::Yes:
             minted_(phase::Stimulus::FrontEnd);
-            ++fallbacks_.front_end_asked;
+            ++tally_.fallbacks.front_end_asked;
             break;
         case CoreSwitch::Asked::Invalid:
             phase_.drop_front_end();
-            ++fallbacks_.front_end_failed;
+            ++tally_.fallbacks.front_end_failed;
             break;
         case CoreSwitch::Asked::NoRoom:
             return;
     }
-    fallback_cell_.publish(fallbacks_);
+    tally_.fallback_cell.publish(tally_.fallbacks);
 }
 
 void SessionOwner::publish_fabric_() {
@@ -1174,6 +1186,11 @@ bool SessionOwner::prime_replay_save_(std::string_view path, bool seeded) {
 
 bool SessionOwner::rung_pending() const noexcept {
     return rung_wait_() == Wait::Now;
+}
+
+bool SessionOwner::scanout_unread() const noexcept {
+    TASTY_SEAT_BODY(SessionOwner);
+    return programmer_.scanout_unread();
 }
 
 SessionOwner::Wait SessionOwner::rung_wait_() const noexcept {
@@ -1526,8 +1543,8 @@ void SessionOwner::order_make_core_(const MakeCoreFacts& facts, const svc::Confi
         .identity_bound = facts.identity_bound,
         .fields = conf ? bind_identity_fields(*conf) : std::array<std::string_view, 4>{},
         .button_override = {doc.buttons_names, doc.buttons_default},
-        .gamepad_defaults = cfg.gamepad_defaults != 0,
-        .log_file_entry = cfg.log_file_entry != 0,
+        .gamepad_defaults = cfg.values().gamepad_defaults != 0,
+        .log_file_entry = cfg.values().log_file_entry != 0,
         .stamp = stamp
     };
     identity_record_cell_.publish(build_identity_record(in, negotiated_.pending_facts()));
@@ -1550,7 +1567,7 @@ void SessionOwner::order_make_core_(const MakeCoreFacts& facts, const svc::Confi
 
 void SessionOwner::latch_boot_companion(std::string_view xml) noexcept {
     boot_companion_ = PathText{};
-    if (svc::Vfs::extension_matches(xml, "MRA"))
+    if (svc::asset_name::extension_matches(xml, "MRA"))
         (void)boot_companion_.assign(xml);
 }
 
@@ -1945,7 +1962,7 @@ void SessionOwner::step_servants_() {
         ServantMounts::Facts{
             .profile = negotiated_.loaded_profile(),
             .core = negotiated_.core_name(),
-            .shared_folder = cfg.shared_folder
+            .shared_folder = cfg.values().shared_folder
         },
         mounts_,
         *this
@@ -2178,11 +2195,11 @@ void SessionOwner::on(const proto::LinkEvent::ConfStr& c) {
     if (ini.launcher)
         launcher_.latch(*ini.launcher, name, switch_.pending().path.view());
     op.conf = conf_switches(cfg);
-    op.osd_rotation = proto::osd_rotation_of_ini(cfg.osd_rotate);
+    op.osd_rotation = proto::osd_rotation_of_ini(cfg.values().osd_rotate);
     ini_.publish(cfg);
 
     if (stdout_armed_) {
-        if (const auto routed = stdout_router_.route(cfg.debug); !routed) {
+        if (const auto routed = stdout_router_.route(cfg.values().debug); !routed) {
             owner_events_.push(
                 Event::SessionAdvisory{.why = routed.error().code},
                 Event::Head{ERR_SITE(), {}, kUncaused}
@@ -2202,7 +2219,7 @@ void SessionOwner::on(const proto::LinkEvent::ConfStr& c) {
     op.savestate_dir_ready = cs.savestate().has_value();
     (void)push_gating(inbox_, tally_, ops_.sleeper, infra::make<proto::LinkOp>(op));
     if (cores::profile_for(name).host.front_end)
-        (void)bind_.front_end_pal(cfg.menu_pal != 0);
+        (void)bind_.front_end_pal(cfg.values().menu_pal != 0);
     bind_.facts(negotiated_.pending_facts());
     bind_.uart(effective_name(name, negotiated_.pending_facts()), &cs);
 
@@ -2404,7 +2421,7 @@ bool SessionOwner::ask_recovery_switch() {
         return false;
     }
 
-    if (phase::kind(phase_.now) != phase::PhaseKind::Recovering)
+    if (phase_.kind() != phase::PhaseKind::Recovering)
         phase_edge_(phase::Stimulus::ReadyLost);
     const CoreSwitch::Asked asked = switch_.ask_or_refuse(
         launcher_.alias(switch_.pending()),
@@ -2575,7 +2592,7 @@ void SessionOwner::answer_irq_rows_(
             (void)log_->push(LogRec::DoorbellPolling{.why = Errc::negotiation}, log_now_());
         }
     }
-    doorbell_cell_.publish(stats);
+    tally_.doorbell.publish(stats);
 }
 
 void SessionOwner::log_conf_str_(const proto::LinkEvent::ConfStr& c) noexcept {
@@ -2586,7 +2603,7 @@ void SessionOwner::log_conf_str_(const proto::LinkEvent::ConfStr& c) noexcept {
     (void)log_->push(
         LogRec::ConfStrArrived{
             .bind_gen = c.bind_gen,
-            .phase = phase::kind(phase_.now),
+            .phase = phase_.kind(),
             .under = phase::kind(phase_.stage()),
             .awaited = awaited
         },
@@ -2605,7 +2622,7 @@ void SessionOwner::phase_after_watch_(const std::optional<ReadinessWatch::End>& 
         reboot_.settle(reboot->cold);
         return phase_edge_(phase::Stimulus::ProbeExhausted);
     }
-    if (phase::kind(phase_.now) != phase::PhaseKind::Recovering)
+    if (phase_.kind() != phase::PhaseKind::Recovering)
         return;
     phase_edge_(phase::Stimulus::ProbeOk);
 }

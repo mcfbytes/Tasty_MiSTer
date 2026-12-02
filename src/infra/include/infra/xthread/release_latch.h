@@ -16,9 +16,17 @@
 
 namespace mister::infra::xthread {
 
-template <class Kind, KickPolicy Kick = EventFdKick>
+template <
+    class Kind,
+    KickPolicy Kick = EventFdKick,
+    SeatTag AskerSeat = SeatTag::Unbound,
+    SeatTag WorkerSeat = SeatTag::Unbound>
 class BasicReleaseLatch {
     TASTY_SEAT_MEDIATOR(Any, Any);
+    static_assert(
+        AskerSeat == SeatTag::Unbound || WorkerSeat == SeatTag::Unbound || AskerSeat != WorkerSeat,
+        "a release latch asks one worker seat from another"
+    );
     static_assert(std::is_enum_v<Kind>, "Kind is an enum ordered weakest..strongest");
     static_assert(sizeof(Kind) == 1, "the kind packs into the ask word's low byte");
     static_assert(
@@ -45,6 +53,7 @@ public:
           asker_wake_(asker_wake) {}
 
     Ticket ask(Kind k) noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "ReleaseLatch::ask off its asker seat");
         if (outstanding() && handed_ != last_asked_ && !(k > last_kind_)) {
             return Ticket{last_asked_};
         }
@@ -55,17 +64,23 @@ public:
         return Ticket{last_asked_};
     }
 
-    void handed_over() noexcept { handed_ = last_asked_; }
+    void handed_over() noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "ReleaseLatch::handed_over off its asker seat");
+        handed_ = last_asked_;
+    }
 
     [[nodiscard]] bool released(Ticket t) const noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "ReleaseLatch::released off its asker seat");
         return done_.load(std::memory_order_acquire).covers(t.gen);
     }
 
     [[nodiscard]] bool outstanding() const noexcept {
+        seat_assert<AskerSeat>(ERR_SITE(), "ReleaseLatch::outstanding off its asker seat");
         return !last_asked_.is_none() && !released(Ticket{last_asked_});
     }
 
     [[nodiscard]] std::optional<Taken> take() noexcept {
+        seat_assert<WorkerSeat>(ERR_SITE(), "ReleaseLatch::take off its worker seat");
         const Ask w = ask_.load(std::memory_order_acquire);
         if (w.gen() == taken_)
             return std::nullopt;
@@ -74,11 +89,13 @@ public:
     }
 
     void done(Taken t) noexcept {
+        seat_assert<WorkerSeat>(ERR_SITE(), "ReleaseLatch::done off its worker seat");
         if (answer(t.gen) && asker_wake_)
             asker_wake_->kick_if_armed();
     }
 
     void answer_through(ReleaseGen g) noexcept {
+        seat_assert<WorkerSeat>(ERR_SITE(), "ReleaseLatch::answer_through off its worker seat");
         if (g.covers(taken_))
             taken_ = g;
         if (answer(g) && asker_wake_)
@@ -86,6 +103,7 @@ public:
     }
 
     [[nodiscard]] bool pending() const noexcept {
+        seat_assert<WorkerSeat>(ERR_SITE(), "ReleaseLatch::pending off its worker seat");
         return ask_.load(std::memory_order_acquire).gen() != taken_;
     }
 

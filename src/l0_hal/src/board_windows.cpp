@@ -25,9 +25,9 @@ Ex<BoardWindows> BoardWindows::open(const BoardProfile& profile, FallbackNotice 
                 stderr,
                 "mister: window \"%s\" (0x%08llx) mapped via /dev/mem — no UIO node "
                 "named \"%s\"\n",
-                d.region.name,
+                d.region.name.data(),
                 static_cast<unsigned long long>(d.region.phys.v),
-                d.uio_name
+                d.uio_name.data()
             );
         }
         const auto slot = static_cast<std::size_t>(d.id);
@@ -114,15 +114,15 @@ Ex<GpoGpiPair> BoardWindows::take_gpo_gpi() {
 
 template <class Layout>
 Ex<BlockView<Layout>> BoardWindows::pair_reg(FactField field) const {
-    const Fact<std::uint32_t>& offset = field == FactField::GpoOffset ? profile_->gpo_offset
-                                                                      : profile_->gpi_offset;
+    const auto* pair = std::get_if<PairInWindow>(&profile_->pair);
+    if (pair == nullptr)
+        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
+    const Fact<std::uint32_t>& offset = field == FactField::GpoOffset ? pair->gpo : pair->gpi;
     const auto fact = offset.resolve(ERR_SITE(), static_cast<std::uint32_t>(field));
     if (!fact)
         return std::unexpected(fact.error());
     const std::uint32_t off = *fact;
-    if (!profile_->gpo_gpi_window)
-        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
-    auto base = lead_of(*profile_->gpo_gpi_window, static_cast<std::size_t>(off) + Layout::kSize);
+    auto base = lead_of(pair->window, static_cast<std::size_t>(off) + Layout::kSize);
     if (!base)
         return std::unexpected(base.error());
     auto r = base->template view<Layout>(off);

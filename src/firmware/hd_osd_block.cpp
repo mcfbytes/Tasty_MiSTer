@@ -38,12 +38,7 @@ std::optional<app::hd::HdRenderer::Frame> HdOsdBlock::map_frame_(
     const auto region = hal::BoardRegions::aperture_region(plat.regions, hal::RegionId::VideoFb);
     if (!region)
         return std::nullopt;
-    auto mem = hal::FpgaMemory::map_scanout(
-        plat.aperture_node,
-        *region,
-        plat.write_combine,
-        plat.video.fb_device
-    );
+    auto mem = hal::FpgaMemory::map_scanout(plat.aperture_node, *region, plat.video.fb_device);
     if (!mem) {
         verdict.refuse("T-HDOSD: FpgaMemory::map(video-fb)", mem.error());
         return std::nullopt;
@@ -61,7 +56,8 @@ HdOsdBlock::HdOsdBlock(
     const BootParts& plat,
     const os::IClock& clock,
     app::HpsFramebuffer& fb,
-    const app::VideoPump& video,
+    const app::IOutputGeometry& output,
+    const app::VideoStatsCell& stats,
     OpenVerdict& verdict
 )
     : hd_renderer_{
@@ -79,8 +75,8 @@ HdOsdBlock::HdOsdBlock(
           .flips = hd_flips_,
           .wake = hd_wake_,
           .fb = fb,
-          .output = video,
-          .stats = video.stats_cell(),
+          .output = output,
+          .stats = stats,
           .clock = clock,
           .vt = infra::OptRef<os::IVtMode>{hd_vt_console_}
       }} {
@@ -110,14 +106,14 @@ bool HdOsdBlock::open_seat(
 ) noexcept {
     if (!hd_raster_)
         return false;
-    hd_renderer_.set_fps(c.hd_osd_fps);
+    hd_renderer_.set_fps(c.values().hd_osd_fps);
     hd_renderer_.set_look(app::hd::hd_look_from_ini(c));
-    const app::hd::LogoRotation rotation = c.osd_rotate < kLogoRotationByIni.size()
-        ? kLogoRotationByIni[c.osd_rotate]
+    const app::hd::LogoRotation rotation = c.values().osd_rotate < kLogoRotationByIni.size()
+        ? kLogoRotationByIni[c.values().osd_rotate]
         : app::hd::LogoRotation::Upright;
     hd_renderer_.set_logo(
         app::hd::FrontEndLogoKnobs{
-            .show = c.logo != 0,
+            .show = c.values().logo != 0,
             .rotation = rotation,
             .direct_video = svc::direct_video_resolved(c) != svc::DirectVideo::Off
         }

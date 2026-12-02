@@ -250,6 +250,7 @@ tasty_add_header_checks(tasty_l3_snes_header_checks LIB mister_cores_snes HEADER
 
 add_library(mister_cores_megadrive STATIC
   src/megadrive/megadrive_core.cpp
+  src/megadrive/mdp_command_seat.cpp
   src/megadrive/mdp_cue.cpp
   src/megadrive/mdp_source.cpp
   src/megadrive/wav_data.cpp
@@ -260,6 +261,7 @@ tasty_add_header_checks(tasty_l3_megadrive_header_checks LIB mister_cores_megadr
   cores/megadrive/megadrive_windows.h
   cores/megadrive/md_cmd_flags.h
   cores/megadrive/owed_answer.h
+  cores/megadrive/mdp_command_seat.h
   cores/megadrive/mdp_cue.h
   cores/megadrive/mdp_source.h
   cores/megadrive/wav_data.h
@@ -955,6 +957,7 @@ tasty_add_header_checks(tasty_l3_header_checks LIB mister_cores HEADERS
   cores/generic_profile.h
   cores/servant_factories.h
   cores/generic_core.h
+  cores/doc_census.h
   cores/pcm_source_factory.h
   cores/registry.h
   cores/manifests/electron.h

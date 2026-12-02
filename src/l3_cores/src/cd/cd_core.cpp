@@ -30,6 +30,9 @@ MountState CdCore::mount_disc(std::string_view path) {
         !m) {
         return mount_answer_of(m.error());
     }
+
+    if (path.empty())
+        return MountState::Done;
     return drive_.disc_mount_state();
 }
 

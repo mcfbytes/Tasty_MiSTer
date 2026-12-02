@@ -347,7 +347,6 @@ bool CoreSettingsPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(CoreSettingsPage);
     (void)out.page.title.assign(title_);
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowCount rows = osd_height();
     if (rows.empty())
@@ -398,38 +397,38 @@ bool CoreSettingsPage::walk(PageWalk& out) const {
         if (!window.contains(index))
             continue;
         drawn_rows[i].in_window = true;
-        if (out.count >= out.rows.size())
-            break;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         r.hd = hd_row(d.line, d.text, d.stippled);
         r.hd.selected = d.selected;
-        if (d.drawn < first_row_ || d.drawn - first_row_ >= rows)
-            continue;
-        const OsdRow row = osd_row_at(d.drawn - first_row_);
+        if (d.drawn >= first_row_ && d.drawn - first_row_ < rows) {
+            const OsdRow row = osd_row_at(d.drawn - first_row_);
 
-        const bool ring = at_root && d.drawn == exit_row;
-        r.classic = classic_row(
-            row,
-            d.text,
-            {.inverted = d.selected,
-             .stippled = d.stippled,
-             .leftchar = leftchar_of(row, ring),
-             .arrow = ring ? (OsdRenderer::kArrowLeft | OsdRenderer::kArrowRight)
-                           : OsdRenderer::kArrowNone}
-        );
+            const bool ring = at_root && d.drawn == exit_row;
+            r.classic = classic_row(
+                row,
+                d.text,
+                {.inverted = d.selected,
+                 .stippled = d.stippled,
+                 .leftchar = leftchar_of(row, ring),
+                 .arrow = ring ? (OsdRenderer::kArrowLeft | OsdRenderer::kArrowRight)
+                               : OsdRenderer::kArrowNone}
+            );
+        }
+        if (!out.push(r))
+            break;
     }
 
     for (RowCount r{}; r < rows; r += kOneRow) {
         const infra::OptRef<const Drawn> found = RowSpan<const Drawn>{drawn_rows}.find(
             first_row_ + r
         );
-        if ((found && found->in_window) || out.count >= out.rows.size())
+        if (found && found->in_window)
             continue;
 
         const bool ring = at_root && found && found->drawn == exit_row;
         const OsdRow row = osd_row_at(r);
-        PageRow& pr = out.rows[out.count++];
+        PageRow pr;
         pr.has_hd = false;
         pr.classic = classic_row(
             row,
@@ -440,6 +439,8 @@ bool CoreSettingsPage::walk(PageWalk& out) const {
              .arrow = ring ? (OsdRenderer::kArrowLeft | OsdRenderer::kArrowRight)
                            : OsdRenderer::kArrowNone}
         );
+        if (!out.push(pr))
+            break;
     }
     return true;
 }

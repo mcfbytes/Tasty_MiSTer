@@ -791,7 +791,7 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
     );
 
     static_assert(reactor::round_bucket_edge_us(reactor::kRoundBuckets - 1) == 536871u);
-    static_assert(infra::ordinal(reactor::RoundSegment::kCount) - 1 == 4u);
+    static_assert(infra::ordinal(reactor::RoundSegment::kCount) - 1 == 3u);
     static_assert(kMaxServices - 1 == 23u);
     static_assert(reactor::kRoundLifecycleAll.mask() == 7u);
 
@@ -843,7 +843,6 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         stats_.drops(Ring::prefetch).get(),
         stats_.drops(Ring::log).get(),
         stats_.spin_timeouts.get(),
-        stats_.spurious_causes.get(),
         static_cast<unsigned>(events_.depth()),
         ev_lost,
         ev_lost_edge,

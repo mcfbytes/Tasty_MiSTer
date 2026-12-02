@@ -78,7 +78,7 @@ public:
 
     void status_changed() noexcept { on_status_changed(); }
 
-    [[nodiscard]] std::uint64_t last_tx_bytes() const noexcept { return on_last_tx_bytes(); }
+    [[nodiscard]] proto::FileSize last_tx_bytes() const noexcept { return on_last_tx_bytes(); }
 
     [[nodiscard]] svc::Crc32 last_tx_crc() const noexcept { return on_last_tx_crc(); }
 
@@ -164,7 +164,7 @@ private:
 
     virtual void on_status_changed() noexcept {}
 
-    virtual std::uint64_t on_last_tx_bytes() const noexcept { return 0; }
+    virtual proto::FileSize on_last_tx_bytes() const noexcept { return {}; }
 
     [[nodiscard]] virtual svc::Crc32 on_last_tx_crc() const noexcept { return {}; }
 

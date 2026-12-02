@@ -156,14 +156,14 @@ void InputEnumerator::apply_deadzones() noexcept {
 }
 
 Ex<void> InputEnumerator::load_maps_for(
-    std::string_view core_in,
+    CoreSlug core_in,
     bool front_end,
     infra::OptRef<const IAnalogReshape> reshape,
     const JoyPlan& joy,
     StickReach reach
 ) {
 
-    const std::string_view core = front_end ? std::string_view{} : core_in;
+    const std::string_view core = front_end ? std::string_view{} : core_in.view();
 
     const bool axis_emu = joy.stick_dpad;
 
@@ -193,7 +193,7 @@ Ex<void> InputEnumerator::load_maps_for(
 
                 core_file = *m;
                 wire = &core_file;
-            } else if (is_pdsp_like(d.quirk())) {
+            } else if (quirk_traits(d.quirk()).pdsp) {
 
                 wire = &zero_map;
             } else {

@@ -32,10 +32,10 @@ enum class FactField : std::uint8_t {
     MemoryApertureMap,
     LoadQuiesceMs,
     LoadSettleMs,
+    VideoOutput,
 };
 
-inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(FactField::LoadSettleMs)
-    + 1;
+inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(FactField::VideoOutput) + 1;
 
 constexpr std::uint32_t fact_ordinal(FactField f) noexcept {
     return static_cast<std::uint32_t>(f);
@@ -83,6 +83,8 @@ constexpr std::string_view fact_field_name(FactField f) noexcept {
             return "program.loader.quiesce";
         case FactField::LoadSettleMs:
             return "program.loader.settle";
+        case FactField::VideoOutput:
+            return "video.output";
     }
     return "?";
 }

@@ -65,7 +65,7 @@ inline constexpr MailboxRunGuard MailboxRunGuard::kNone{0xFF};
 class MailboxRun {
 public:
     explicit constexpr MailboxRun(
-        std::span<std::uint8_t, kMailboxActBytes> bytes,
+        std::span<std::byte, kMailboxActBytes> bytes,
         MailboxRunWords words = MailboxRunWords::One
     ) noexcept
         : rest_(bytes),
@@ -94,7 +94,7 @@ private:
         rest_ = rest_.subspan(sizeof(hal::LinkWord));
     }
 
-    std::span<std::uint8_t> rest_;
+    std::span<std::byte> rest_;
     MailboxRunWords words_ = MailboxRunWords::One;
     ReplyCount commands_{};
 };
@@ -102,7 +102,7 @@ private:
 class MailboxRunReader {
 public:
     explicit constexpr MailboxRunReader(
-        std::span<const std::uint8_t, kMailboxActBytes> bytes,
+        std::span<const std::byte, kMailboxActBytes> bytes,
         MailboxRunWords words = MailboxRunWords::One
     ) noexcept
         : rest_(bytes),
@@ -124,7 +124,7 @@ private:
         return word;
     }
 
-    std::span<const std::uint8_t> rest_;
+    std::span<const std::byte> rest_;
     MailboxRunWords words_ = MailboxRunWords::One;
 };
 

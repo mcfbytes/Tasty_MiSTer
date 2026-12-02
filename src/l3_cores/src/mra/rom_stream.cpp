@@ -152,7 +152,7 @@ Ex<std::span<const std::uint8_t>> RomStream::source_(
         return infra::affine::first_clamped(std::span<const std::uint8_t>(c.chunk), len);
     }
     if (!c.file) {
-        auto f = vfs_.open_zip_by_crc(s.path, s.crc);
+        auto f = vfs_.archives().open_by_crc(s.path, s.crc);
         if (!f)
             return std::unexpected(f.error());
         c.file = std::move(*f);

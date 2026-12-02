@@ -53,7 +53,10 @@ bool ProcessMain::idle() const noexcept {
 
     if (owner_.reboot_owed())
         return true;
-    return owner_.park_acks_empty() && !owner_.program_owed() && !owner_.rung_pending();
+    return owner_.park_acks_empty()
+        && !owner_.program_owed()
+        && !owner_.rung_pending()
+        && !owner_.scanout_unread();
 }
 
 infra::ParkTimeout ProcessMain::park_ms() const noexcept {

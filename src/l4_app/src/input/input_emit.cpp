@@ -43,22 +43,31 @@ void InputEmit::relay(bool gated) noexcept {
     if (!moved || !relay_ends_.input_rx)
         return;
 
-    const os::MonoInstant at = os::steady_now();
+    const os::MonoInstant at{
+        std::chrono::duration_cast<os::MonoInstant::duration>(clock_.now().time_since_epoch())
+    };
     relay_cell_.publish(*moved);
     relay_tally_.publishes.add();
     if (relay_owed_)
         relay_tally_.superseded.add();
-    const bool bound = relay_ends_.route && relay_ends_.route->sample().value.bound;
-    if (bound) {
-
-        const bool held_gated = relay_tally_.input_gated && (!relay_owed_ || relay_owed_->gated);
-        relay_tally_.input_gated = held_gated && moved->gated;
-        relay_owed_ = RelayOwed{.seq = moved->seq, .gated = moved->gated, .at = at};
-    } else {
+    if (!relay_ends_.route) {
 
         relay_tally_.unbound.add();
         relay_tally_.input_gated = moved->gated;
         relay_owed_.reset();
+    } else if (const auto route = relay_ends_.route->sample()) {
+        if (route.value.bound) {
+
+            const bool held_gated = relay_tally_.input_gated
+                && (!relay_owed_ || relay_owed_->gated);
+            relay_tally_.input_gated = held_gated && moved->gated;
+            relay_owed_ = RelayOwed{.seq = moved->seq, .gated = moved->gated, .at = at};
+        } else {
+
+            relay_tally_.unbound.add();
+            relay_tally_.input_gated = moved->gated;
+            relay_owed_.reset();
+        }
     }
 
     relay_ends_.input_rx->request_wake();

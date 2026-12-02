@@ -200,12 +200,12 @@ ScalerSlots<ScalerSlot> decode_scaler_cfg(
 
 std::unique_ptr<FilterSet> load_filter_set(
     const Vfs& vfs,
-    std::string_view core,
+    CoreSlug core,
     const ScalerSeeds& seeds
 ) {
     auto out = std::make_unique<FilterSet>();
 
-    std::string cfg_path = svc::card_rel({svc::kConfigDir, core});
+    std::string cfg_path = svc::card_rel({svc::kConfigDir, core.view()});
     cfg_path += "_scaler.cfg";
     const auto blob = read_file(vfs, cfg_path);
     const auto slots = decode_scaler_cfg(std::span<const std::byte>(blob), seeds);

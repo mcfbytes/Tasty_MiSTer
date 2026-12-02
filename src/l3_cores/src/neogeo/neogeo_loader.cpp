@@ -382,7 +382,7 @@ std::optional<PlanWalk::Span> PlanWalk::entry_span(
 }
 
 bool PlanWalk::exists(std::string_view path) const {
-    if (vfs_->dir_exists(path))
+    if (vfs_->probe().dir_exists(path))
         return false;
     return vfs_->open(path, svc::OpenMode::Read).has_value();
 }

@@ -242,6 +242,10 @@ private:
     const svc::Vfs& vfs_;
     const os::IClock& clock_;
 
+    const hal::OutputKind output_;
+
+    const bool fabric_tx_;
+
     Adv7513Seat seat_;
     VideoWire wire_;
     AudioPump audio_;
@@ -310,6 +314,7 @@ private:
     proto::RotationDir spd_dir_{};
     svc::video::SpdForm spd_form_ = svc::video::SpdForm::None;
     bool menu_present_ = false;
+    bool hdmi_off_noted_ = false;
 };
 
 }

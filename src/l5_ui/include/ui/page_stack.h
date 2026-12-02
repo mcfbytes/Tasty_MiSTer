@@ -66,6 +66,12 @@ public:
 
     bool any_runs_a_process() const noexcept;
 
+    template <class Visit>
+    void for_each_live(Visit&& visit) {
+        for (const std::unique_ptr<Page>& p : pages_)
+            visit(*p);
+    }
+
     bool any_takes_focus() const noexcept;
 
     infra::OptRef<const Page> focus_top() const noexcept;

@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "infra/prelude.h"
 #include "infra/seat.h"
 #include "hal/spi_transport.h"
 #include "proto/link/status_change.h"
@@ -17,10 +18,7 @@ class SpiStatusSource final : public IStatusSource {
 public:
     explicit SpiStatusSource(hal::ISpiTransport& link) noexcept : link_(link) {}
 
-    [[nodiscard]] std::optional<StatusChange> take(
-        StatusChange held,
-        StatusWord& words
-    ) noexcept override;
+    [[nodiscard]] Ex<std::optional<StatusRead>> take(StatusChange held) noexcept override;
 
 private:
     hal::ISpiTransport& link_;

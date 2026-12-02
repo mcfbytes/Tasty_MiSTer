@@ -44,10 +44,7 @@ PageId HdListPage::id() const {
 
 PageFacts HdListPage::facts() const {
     TASTY_SEAT_BODY(HdListPage);
-    PageFacts f{};
-    const PageId page = plan_->id();
-    f.allows_cfg_switch = page == PageId::HdMenu || page == PageId::HdSettings;
-    return f;
+    return plan_->facts();
 }
 
 HdListPage::PageRows HdListPage::page_rows_() const {
@@ -258,14 +255,15 @@ bool HdListPage::walk(PageWalk& out) const {
     out.page.first = w.first;
     out.page.total = w.total;
     out.page.pinned = w.pinned;
-    out.count = 0;
 
     for (const RowIndex k : rows(w.count)) {
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         app::hd::PageDescription::Row d = row_(s, w.page_row[k]).describe(cx);
         d.selected = focusable(d) && w.page_row[k] == sel_;
         r.hd = d;
+        if (!out.push(r))
+            break;
     }
 
     const Window c = window_(RowIndex{});
@@ -278,11 +276,14 @@ bool HdListPage::walk(PageWalk& out) const {
         if (d.kind == RowKind::Submenu)
             text.append(" >");
         const bool inverted = focusable(d) && page_row == sel_;
-        out.rows[out.count++].classic = classic_row(
+        PageRow r;
+        r.classic = classic_row(
             osd_row_at(line.before()),
             text,
             {.inverted = inverted, .arrow = OsdRenderer::kArrowNone}
         );
+        if (!out.push(r))
+            break;
     }
 
     (void)describe_hub(out.page);
@@ -297,20 +298,20 @@ bool HdListPage::describe_hub(app::hd::PageDescription& out) const {
     const PageRows s = page_rows_();
     const RowCx cx = plan_->row_cx();
     for (const RowIndex i : rows(s.addressed())) {
-        if (out.hub.count >= out.hub.items.size())
+        if (out.hub.count.size() >= out.hub.items.size())
             break;
         if (!focusable_(i))
             continue;
         const app::hd::PageDescription::Row d = row_(s, i).describe(cx);
-        app::hd::PageDescription::Hub::Item& item = out.hub.items[out.hub.count];
+        app::hd::PageDescription::Hub::Item& item = out.hub.items[out.hub.count.size()];
         (void)item.label.assign(d.label.view());
         item.icon = d.icon;
         item.enabled = d.enabled;
         if (i == sel_)
-            out.hub.open = out.hub.count;
-        ++out.hub.count;
+            out.hub.open = row_after(out.hub.count);
+        out.hub.count += kOneRow;
     }
-    return out.hub.count != 0;
+    return !out.hub.count.empty();
 }
 
 Transition HdListPage::handle(const UiEvent& ev) {

@@ -12,7 +12,6 @@
 #include "cores/n64/save_rows.h"
 #include "cores/stream_load_end.h"
 #include "infra/endian.h"
-#include "infra/indexed_array.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/link/core_session.h"
@@ -73,7 +72,7 @@ Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
     const n64::FileRoute route = n64::stream_route(index.io());
     last_index_ = index;
     ++transfers_;
-    bytes_sent_ = 0;
+    bytes_sent_ = proto::FileSize{};
     if (route == n64::FileRoute::Rom) {
         loaded_ = false;
     } else {
@@ -88,7 +87,7 @@ Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
 
 void N64Core::stream_closed(const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(N64Core);
-    bytes_sent_ = end.bytes.v;
+    bytes_sent_ = end.bytes;
     if (!end.ok)
         return;
     const n64::FileRoute route = n64::stream_route(end.index.io());
@@ -131,33 +130,21 @@ Ex<void> N64Core::on_apply_load_facts(std::span<const std::uint8_t> facts, std::
         return {};
     if (f.kind == n64::FactsKind::IplBoot) {
 
-        adopt_save_plan_(n64::SaveRows{}, image);
+        if (auto r = saves_.plan(*this, image, profile().name, n64::SaveRows{}); !r) {
+            ++save_plan_errors_;
+            saves_.clear();
+        }
         return {};
     }
 
     if (auto r = session_->flush_status(); !r)
         return r;
 
-    adopt_save_plan_(f.saves, image);
-    return {};
-}
-
-void N64Core::adopt_save_plan_(const n64::SaveRows& plan, std::string_view image) {
-
-    infra::IndexedArray<SavePartition, n64::kMaxSaveRows, SaveRow> mounts{};
-    const n64::SaveRowCount n = plan.count.fits()
-        ? plan.count
-        : n64::SaveRowCount::truncating(n64::kMaxSaveRows);
-    SaveRow row{};
-    for (; row != n.end(); row = row.next())
-        mounts[row] = n64::save_row_partition(infra::at_index(plan.kinds, row), plan.cart);
-
-    FixedStr<n64::SaveChannel::kPathChars + 1, StrFit::Clip> path{};
-    (void)path.assign(image);
-    if (auto r = saves_.plan(*this, path.view(), core_dir_.view(), mounts.prefix(n)); !r) {
+    if (auto r = saves_.plan(*this, image, profile().name, f.saves); !r) {
         ++save_plan_errors_;
         saves_.clear();
     }
+    return {};
 }
 
 n64::Options N64Core::options_() const noexcept {

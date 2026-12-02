@@ -16,7 +16,7 @@ namespace mister::cores {
 
 class IMailboxServant {
 public:
-    using ActBytes = std::span<std::uint8_t, proto::kMailboxActBytes>;
+    using ActBytes = std::span<std::byte, proto::kMailboxActBytes>;
 
     using BulkBytes = std::span<std::byte, proto::kMailboxBulkBytes>;
 

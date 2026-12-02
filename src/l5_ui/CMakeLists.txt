@@ -37,6 +37,7 @@ add_library(mister_ui STATIC
   src/load_clock.cpp
   src/load_watch.cpp
   src/menu_core_binding.cpp
+  src/menu_diagnostics.cpp
   src/menu_model.cpp
   src/misc_page.cpp
   src/navigator.cpp
@@ -44,6 +45,7 @@ add_library(mister_ui STATIC
   src/options_model.cpp
   src/osd_renderer.cpp
   src/page_deadlines.cpp
+  src/page_factory.cpp
   src/page_stack.cpp
   src/page_walk.cpp
   src/progress_page.cpp
@@ -130,6 +132,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/key_decoder.h
   ui/list_view.h
   ui/menu_core_binding.h
+  ui/menu_diagnostics.h
   ui/menu_model.h
   ui/misc_page.h
   ui/navigator.h
@@ -164,6 +167,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/page_ask.h
   ui/page_context.h
   ui/page_deadlines.h
+  ui/page_factory.h
+  ui/root_arm.h
   ui/page_facts.h
   ui/page_home.h
   ui/page_launches.h

@@ -7,13 +7,12 @@
 #include "infra/prelude.h"
 
 #include "hal/core_signals.h"
+#include "hal/link_standing.h"
 #include "hal/reach_lend.h"
 #include "hal/pin_sample_source.h"
 #include "hal/spi_transport.h"
 
 namespace mister::hal {
-
-enum class LinkStanding : std::uint8_t { Live, StandsBy };
 
 class IBoardLink : public ISpiTransport, public ICoreSignals, public IPinSampleSource {
 public:

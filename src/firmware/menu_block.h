@@ -49,11 +49,12 @@ public:
     MenuBlock& operator=(const MenuBlock&) = delete;
 
     [[nodiscard]] Parts parts() noexcept override;
-    void open() noexcept override;
-    void route_pages_to(app::ICmdVerbSink& route) noexcept override;
-    void latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept override;
 
 private:
+    void on_open() noexcept override;
+    void on_route_pages(app::ICmdVerbSink& route) noexcept override;
+    void on_latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept override;
+
     const os::IClock& clock_;
     const char* diag_path_;
     ui::EventTrace trace_;

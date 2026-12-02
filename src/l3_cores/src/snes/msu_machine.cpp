@@ -110,7 +110,7 @@ void MsuMachine::seek_(SectorLba sector) noexcept {
 }
 
 proto::MailboxAct MsuMachine::next_(ActBytes bytes) noexcept {
-    std::fill(bytes.begin(), bytes.end(), std::uint8_t{0});
+    std::fill(bytes.begin(), bytes.end(), std::byte{0});
     if (file_ != nullptr) {
         const std::size_t got = ahead_.take(*file_, cursor_, bytes).size();
         cursor_ += proto::FileSize{got};

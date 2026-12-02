@@ -9,6 +9,7 @@
 
 #include "app/percent.h"
 #include "app/types.h"
+#include "os/screen_types.h"
 
 namespace mister::app {
 
@@ -19,6 +20,14 @@ struct OutputPixels {
     template <std::integral I>
     [[nodiscard]] static constexpr OutputPixels of(I n) noexcept {
         return OutputPixels{static_cast<std::uint32_t>(n)};
+    }
+
+    [[nodiscard]] static constexpr OutputPixels of(os::ScreenColumns n) noexcept {
+        return OutputPixels{n.v};
+    }
+
+    [[nodiscard]] static constexpr OutputPixels of(os::ScreenLines n) noexcept {
+        return OutputPixels{n.v};
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

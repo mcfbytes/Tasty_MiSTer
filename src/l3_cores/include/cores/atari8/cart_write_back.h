@@ -3,6 +3,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -28,9 +29,9 @@ struct CarChecksum {
 
     std::uint32_t v = 0;
 
-    void add(std::span<const std::uint8_t> bytes) noexcept {
-        for (const std::uint8_t b : bytes)
-            v += b;
+    void add(std::span<const std::byte> bytes) noexcept {
+        for (const std::byte b : bytes)
+            v += std::to_integer<std::uint32_t>(b);
     }
 
     void store_be(std::span<std::byte, 4> out) const noexcept {
@@ -44,7 +45,7 @@ class CartWriteBack {
     TASTY_SEAT_RESIDENT(Pcm);
 
 public:
-    using ActBytes = std::span<std::uint8_t, proto::kMailboxActBytes>;
+    using ActBytes = std::span<std::byte, proto::kMailboxActBytes>;
     using NotBefore = proto::MailboxAct::NotBefore;
 
     struct Held {
@@ -86,7 +87,7 @@ private:
     [[nodiscard]] bool holds_any_() const noexcept;
     void read_flash_(CartFlash flash, NotBefore now) noexcept;
     [[nodiscard]] std::optional<Save> save_of_(CartSlot slot) noexcept;
-    void saved_(std::span<const std::uint8_t> piece) noexcept;
+    void saved_(std::span<const std::byte> piece) noexcept;
     [[nodiscard]] proto::MailboxAct move_act_(ActBytes bytes) const noexcept;
     [[nodiscard]] proto::MailboxAct save_act_() const noexcept;
 
@@ -101,7 +102,7 @@ private:
 
     CartSlot moving_ = CartSlot::First;
     proto::FileSize moved_{};
-    std::array<std::uint8_t, proto::kMailboxActBytes> piece_{};
+    std::array<std::byte, proto::kMailboxActBytes> piece_{};
     std::optional<Save> save_{};
 };
 

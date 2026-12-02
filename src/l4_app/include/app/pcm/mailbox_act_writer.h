@@ -64,8 +64,8 @@ public:
 
     ActEnd on(const proto::MailboxAct::Download& d) noexcept {
         TASTY_SEAT_BODY(ActWriter);
-        const std::span<const std::uint8_t, proto::kMailboxActBytes> bytes(slot.bytes);
-        const proto::link::SpiFioQueue::Bracket b[] = {{d.index, d.len.of(bytes)}};
+        const std::span<const std::byte, proto::kMailboxActBytes> bytes(slot.bytes);
+        const proto::link::SpiFioQueue::Bracket b[] = {{d.index, wire_bytes(d.len.of(bytes))}};
         count_(queue.append(b).has_value());
         return ActEnd::Written;
     }
@@ -74,8 +74,10 @@ public:
         TASTY_SEAT_BODY(ActWriter);
         if (!due_(d.not_before))
             return ActEnd::Held;
-        const std::span<const std::uint8_t, proto::kMailboxActBytes> bytes(slot.bytes);
-        const proto::link::SpiFioQueue::Bracket b[] = {{d.index, d.len.of(bytes), d.address}};
+        const std::span<const std::byte, proto::kMailboxActBytes> bytes(slot.bytes);
+        const proto::link::SpiFioQueue::Bracket b[] = {
+            {d.index, wire_bytes(d.len.of(bytes)), d.address}
+        };
         return report_(
             queue.append(b).has_value() ? proto::MailboxResult::End::Done
                                         : proto::MailboxResult::End::Refused
@@ -99,14 +101,14 @@ public:
         TASTY_SEAT_BODY(ActWriter);
         if (!due_(u.not_before) || !direct_may_run_() || queue.held() || queue.tenant_holds_fio())
             return ActEnd::Held;
-        const std::span<std::uint8_t> into = u.len.of(
-            std::span<std::uint8_t, proto::kMailboxActBytes>(slot.bytes)
+        const std::span<std::byte> into = u.len.of(
+            std::span<std::byte, proto::kMailboxActBytes>(slot.bytes)
         );
         const proto::FioWordCount whole = queue.upload_words(proto::FileSize{into.size()});
         if (whole > proto::kMailboxDirectWords)
             return report_(proto::MailboxResult::End::Refused);
         direct_spent = true;
-        const Ex<proto::FioWordCount> wrote = queue.upload(u.index, u.address, into);
+        const Ex<proto::FioWordCount> wrote = queue.upload(u.index, u.address, wire_bytes(into));
 
         round_words.charge(wrote ? *wrote : whole);
         return report_(
@@ -141,6 +143,18 @@ public:
     }
 
 private:
+    [[nodiscard]] static std::span<const std::uint8_t> wire_bytes(
+        std::span<const std::byte> b
+    ) noexcept {
+        static_assert(sizeof(std::uint8_t) == sizeof(std::byte));
+        return {reinterpret_cast<const std::uint8_t*>(b.data()), b.size()};
+    }
+
+    [[nodiscard]] static std::span<std::uint8_t> wire_bytes(std::span<std::byte> b) noexcept {
+        static_assert(sizeof(std::uint8_t) == sizeof(std::byte));
+        return {reinterpret_cast<std::uint8_t*>(b.data()), b.size()};
+    }
+
     void count_(bool written) noexcept {
         wire_written = wire_written || written;
         if (written) {
@@ -241,7 +255,7 @@ private:
     ) noexcept {
         slot.result.replies = {};
         proto::MailboxRunReader commands{
-            std::span<const std::uint8_t, proto::kMailboxActBytes>(slot.bytes),
+            std::span<const std::byte, proto::kMailboxActBytes>(slot.bytes),
             r.words
         };
         for (proto::ReplyCount done{}; done < r.commands; done += proto::ReplyCount{1}) {

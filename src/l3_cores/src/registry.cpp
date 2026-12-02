@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "cores/core_window_grant.h"
+#include "cores/doc_census.h"
 #include "cores/generic_core.h"
 #include "cores/manifests/atari8.h"
 #include "cores/manifests/megadrive.h"
@@ -164,6 +165,35 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
     {.profile = manifests::kAppleII, .make = &make_generic},
     {.profile = manifests::kAppleIIgs, .make = &make_generic},
 });
+
+consteval bool every_row_makes_a_core() {
+    for (const CoreFactory& f : kCoreTable)
+        if (f.make == nullptr)
+            return false;
+    return true;
+}
+
+static_assert(every_row_makes_a_core(), "every registry row names a non-null CoreFactory::make");
+
+consteval bool find_core_names_are_distinct() {
+    for (std::size_t i = 0; i < kCoreTable.size(); ++i) {
+        if (kCoreTable[i].profile.name.empty())
+            continue;
+        for (std::size_t j = i + 1; j < kCoreTable.size(); ++j) {
+            if (kCoreTable[j].profile.name.empty())
+                continue;
+            if (infra::ieq(kCoreTable[i].profile.name, kCoreTable[j].profile.name))
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(
+    find_core_names_are_distinct(),
+    "no two named rows answer one CONF_STR name, case-folded: find_core takes the "
+    "first, so a duplicate would make selection depend on row order"
+);
 
 consteval bool channel_rows_carry_a_store() {
     for (const CoreFactory& f : kCoreTable)
@@ -359,6 +389,43 @@ static_assert(
     "CoreKind must be exactly the registry rows plus Generic: an enumerator "
     "with no row is a name nothing can select, and a row sharing a kind is "
     "two factories for one discriminant"
+);
+
+consteval bool doc_census_keys_are_the_service_rows() {
+    for (const CoreFactory& f : kCoreTable) {
+        const std::size_t want = f.profile.services.empty() ? 0u : 1u;
+        std::size_t hits = 0;
+        for (const DocCensus& d : kDocCensus)
+            hits += (&d.profile == &f.profile) ? 1u : 0u;
+        if (hits != want)
+            return false;
+    }
+    for (const DocCensus& d : kDocCensus) {
+        std::size_t hits = 0;
+        for (const CoreFactory& f : kCoreTable)
+            hits += (&f.profile == &d.profile) ? 1u : 0u;
+        if (hits != 1)
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    doc_census_keys_are_the_service_rows(),
+    "the document census keys exactly the registry rows that ship census rows: a "
+    "service row without a doc table is drift, and a doc key with no row is too"
+);
+
+consteval bool startup_settings_rows_declare_a_codec() {
+    for (const CoreFactory& f : kCoreTable)
+        if (f.profile.settings_in_startup_slot && !f.profile.config_codec)
+            return false;
+    return true;
+}
+
+static_assert(
+    startup_settings_rows_declare_a_codec(),
+    "settings_in_startup_slot writes the slot through the codec: the row must name one"
 );
 
 consteval std::size_t tasty_rows() {

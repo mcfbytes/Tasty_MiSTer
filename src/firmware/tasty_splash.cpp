@@ -70,48 +70,26 @@ std::uint32_t TastySplash::pixel(std::uint32_t x, std::uint32_t y) noexcept {
     return kArgbFg;
 }
 
-Ex<hal::FabricAddr> TastySplash::wire_address_(
-    const hal::ApertureRegion& fb,
-    const hal::FpgaAperture& aperture
-) noexcept {
-    const os::PhysAddr pixels = fb.region().phys.advanced(app::kFramebufferPageBytes);
-    const std::optional<hal::FabricAddr> wire = aperture.fabric_of(pixels);
-    if (!wire)
-        return std::unexpected(pixels.refusal(Errc::aperture_range, ERR_SITE()));
-    return *wire;
-}
-
 Ex<void> TastySplash::map(
     const hal::ApertureRegion& fb,
-    const hal::FpgaAperture& aperture
+    const hal::ApertureNodeDecl& node,
+    const char* fb_node
 ) noexcept {
     TASTY_SEAT_BODY(TastySplash);
     if (fb_)
         return {};
-    const auto wire = wire_address_(fb, aperture);
-    if (!wire)
-        return std::unexpected(wire.error());
-    fb_wire_ = *wire;
-    fb_region_ = fb;
-    auto m = hal::FpgaMemory::map(fb, os::MmioRegion::Access::ReadWrite);
+    auto m = hal::FpgaMemory::map_scanout(node, fb, fb_node);
     if (!m)
         return std::unexpected(m.error());
+    fb_region_ = fb;
     fb_.emplace(std::move(*m));
     return {};
 }
 
-Ex<void> TastySplash::adopt(
-    const hal::ApertureRegion& fb,
-    hal::FpgaMemory mem,
-    const hal::FpgaAperture& aperture
-) noexcept {
+Ex<void> TastySplash::adopt(const hal::ApertureRegion& fb, hal::FpgaMemory mem) noexcept {
     TASTY_SEAT_BODY(TastySplash);
     if (fb_)
         return {};
-    const auto wire = wire_address_(fb, aperture);
-    if (!wire)
-        return std::unexpected(wire.error());
-    fb_wire_ = *wire;
     fb_region_ = fb;
     fb_.emplace(std::move(mem));
     return {};
@@ -127,8 +105,10 @@ bool TastySplash::blit(app::OutputSize out) noexcept {
     const std::size_t need = app::kFramebufferPageBytes + app::rows_span(stride, size.rows);
     if (!fb_region_ || need > fb_region_->region().len)
         return false;
-    auto view = fb_->view(0, need);
-    const std::span<std::byte> px = view.subspan(app::kFramebufferPageBytes);
+    const std::span<std::byte> px = fb_->view(
+        app::kFramebufferPageBytes,
+        need - app::kFramebufferPageBytes
+    );
     const auto put =
         [px, stride, pixel_bytes](app::PictureRows y, app::PicturePixels x, std::uint32_t c) {
             const std::span<std::byte> line = px.subspan(app::rows_span(stride, y));
@@ -189,34 +169,26 @@ bool TastySplash::blit(app::OutputSize out) noexcept {
     return true;
 }
 
-Ex<void> TastySplash::show(
-    svc::video::VideoService::IVideoWireSink& wire,
-    app::OutputSize out
-) noexcept {
+Ex<void> TastySplash::show(hal::IFbScanout& scanout, app::OutputSize out) noexcept {
     TASTY_SEAT_BODY(TastySplash);
-    if (!fb_region_ || !fb_wire_)
+    if (!fb_region_)
         return std::unexpected(Error{Errc::mmap_failed, ERR_SITE(), 0});
     const app::PictureSize size = app::PictureSize::of(out);
-    const hal::LinkHalves halves = fb_wire_->halves();
-    const std::array<hal::LinkWord, 10> words{
-        kFbEnWord,
-        halves.low,
-        halves.high,
-        size.width.wire_word(),
-        size.rows.wire_word(),
-        hal::LinkWord{},
-        (size.width - app::PicturePixels{1}).wire_word(),
-        hal::LinkWord{},
-        (size.rows - app::PictureRows{1}).wire_word(),
-        size.stride_bytes(app::PixelBytes::of(sizeof(std::uint32_t))).wire_word(),
-    };
-    return wire.publish(proto::UioOp::SetFbuf, words);
+    return scanout.show(
+        hal::FbPicture{
+            .first_pixel = fb_region_->region().phys.advanced(app::kFramebufferPageBytes),
+            .width = size.width.screen_columns(),
+            .height = size.rows.screen_lines(),
+            .stride = size.stride_bytes(app::PixelBytes::of(sizeof(std::uint32_t))).line_bytes(),
+            .layout = kLayout,
+            .window = hal::FbScanBox::whole(size.width.screen_columns(), size.rows.screen_lines())
+        }
+    );
 }
 
-Ex<void> TastySplash::hide(svc::video::VideoService::IVideoWireSink& wire) noexcept {
+Ex<void> TastySplash::hide(hal::IFbScanout& scanout) noexcept {
     TASTY_SEAT_BODY(TastySplash);
-    const std::array<hal::LinkWord, 1> words{hal::LinkWord{}};
-    return wire.publish(proto::UioOp::SetFbuf, words);
+    return scanout.show_core();
 }
 
 }

@@ -136,13 +136,13 @@ Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(std::string_vie
     if (!f) {
         if (f.error().code != Errc::not_found)
             return std::unexpected(f.error());
-        if (vfs_.name_kind(path) != Vfs::NameKind::Absent)
+        if (vfs_.probe().name_kind(path) != StorageProbe::NameKind::Absent)
             return decline_();
         st.take_absent(key, path);
         publish_();
         return Grant{key, std::nullopt};
     }
-    if (vfs_.name_kind(path) != Vfs::NameKind::PlainFile)
+    if (vfs_.probe().name_kind(path) != StorageProbe::NameKind::PlainFile)
         return decline_();
     auto size = (*f)->size();
     if (!size)

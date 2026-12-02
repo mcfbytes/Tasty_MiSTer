@@ -192,7 +192,7 @@ Plat*& shared_platform() {
     out.selected = row.selected;
     out.enabled = row.enabled;
     out.steps = row.steps;
-    out.fill = static_cast<int>(row.fill);
+    out.fill = static_cast<int>(row.fill.count());
     out.tier = slint_tier(row.tier);
     if (row.tier == RowTier::Shelf) {
         const HdTint tint = hd_core_tint(theme, row.value.view());
@@ -252,18 +252,10 @@ constexpr std::array<StatusSlotTag, 2> kStatusSlotTags{{
     out.label = slint::SharedString{item.label.c_str()};
     out.kind = ::RowKind::Action;
     out.icon = slint_icon(item.icon);
-    out.selected = i == hub.open;
+    out.selected = RowIndex::truncating(i) == hub.open;
     out.enabled = item.enabled;
     out.tier = ::RowTier::Verb;
     return out;
-}
-
-[[nodiscard]] int rail_slot(char letter) noexcept {
-    if (letter == '#')
-        return 1;
-    if (letter >= 'A' && letter <= 'Z')
-        return 2 + (letter - 'A');
-    return 0;
 }
 
 [[nodiscard]] HdDirty dirty_rects(
@@ -536,21 +528,18 @@ struct SlintRasterOf<C>::Impl {
         set_if(ui->get_card_w(), static_cast<float>(layout.panel.w), [&](float v) {
             ui->set_card_w(v);
         });
-        set_if(ui->get_band_focus(), page.hub.count != 0 && page.hub.depth == 0, [&](bool v) {
-            ui->set_band_focus(v);
-        });
-        set_if(ui->get_list_first(), static_cast<int>(page.first.v), [&](int v) {
-            ui->set_list_first(v);
-        });
-        set_if(ui->get_list_total(), static_cast<int>(page.total.v), [&](int v) {
-            ui->set_list_total(v);
-        });
-        const int rail = rail_slot(page.letter);
-        set_if(ui->get_rail_at(), rail, [&](int v) { ui->set_rail_at(v); });
-        const char rail_char[2] = {rail == 0 ? '\0' : page.letter, '\0'};
+        set_if(
+            ui->get_band_focus(),
+            !page.hub.count.empty() && page.hub.depth.empty(),
+            [&](bool v) { ui->set_band_focus(v); }
+        );
+        set_if(ui->get_list_first(), page.first.as_int(), [&](int v) { ui->set_list_first(v); });
+        set_if(ui->get_list_total(), page.total.as_int(), [&](int v) { ui->set_list_total(v); });
+        set_if(ui->get_rail_at(), page.letter.rail_slot(), [&](int v) { ui->set_rail_at(v); });
+        const auto rail_text = page.letter.rail_text();
         set_if(
             ui->get_rail_text(),
-            slint::SharedString{rail_char},
+            slint::SharedString{rail_text.data()},
             [&](const slint::SharedString& v) { ui->set_rail_text(v); }
         );
         set_if(ui->get_cue_shown(), plan.cue, [&](bool v) { ui->set_cue_shown(v); });
@@ -617,7 +606,7 @@ struct SlintRasterOf<C>::Impl {
         put<MenuRow>(scene->pinned, std::move(pinned), [&](auto m) { ui->set_pinned_entries(m); });
         put<MenuRow>(scene->choices, std::move(choices), [&](auto m) { ui->set_choices(m); });
 
-        const bool walks = !layout.band.is_empty() && page.hub.depth == 0;
+        const bool walks = !layout.band.is_empty() && page.hub.depth.empty();
         const HdHelp help = hd_help(
             page.footer.view(),
             plan.steps  ? HdHelp::Lr::Change
@@ -636,13 +625,16 @@ struct SlintRasterOf<C>::Impl {
 
     void sync_band(const PageDescription& page) {
         auto& ui = *scene->ui;
-        if (ui->get_hub_at() != static_cast<int>(page.hub.open))
-            ui->set_hub_at(static_cast<int>(page.hub.open));
-        const bool lit = page.hub.count != 0 && page.hub.depth == 0;
+        if (ui->get_hub_at() != page.hub.open.as_int())
+            ui->set_hub_at(page.hub.open.as_int());
+        const bool lit = !page.hub.count.empty() && page.hub.depth.empty();
         if (ui->get_band_lit() != lit)
             ui->set_band_lit(lit);
         std::vector<MenuRow> hub;
-        const std::size_t hub_n = std::min<std::size_t>(page.hub.count, page.hub.items.size());
+        const std::size_t hub_n = std::min<std::size_t>(
+            page.hub.count.size(),
+            page.hub.items.size()
+        );
         for (std::size_t i = 0; i < hub_n; ++i)
             hub.push_back(hub_row(page.hub, i));
         put<MenuRow>(scene->hub, std::move(hub), [&](auto m) { ui->set_hub_entries(m); });

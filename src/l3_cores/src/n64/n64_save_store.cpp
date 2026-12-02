@@ -80,7 +80,7 @@ Ex<std::size_t> SaveChannelStore::render_(const SaveOrder& o) {
 
 bool SaveChannelStore::migrate_(const SaveOrder& o) {
     const std::string_view old = plan_.stock.view();
-    if (old.empty() || !vfs_.file_exists(old))
+    if (old.empty() || !vfs_.probe().file_exists(old))
         return false;
     auto f = vfs_.open(old, svc::OpenMode::ReadWhole);
     if (!f)
@@ -143,7 +143,7 @@ Ex<proto::FileSize> SaveChannelStore::open_extent(
     if (o.path.view().empty()) {
         return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
     }
-    if (o.create != CreateImage::Never && !vfs_.file_exists(o.path.view())) {
+    if (o.create != CreateImage::Never && !vfs_.probe().file_exists(o.path.view())) {
         auto n = render_(o);
         if (!n)
             return std::unexpected(n.error());

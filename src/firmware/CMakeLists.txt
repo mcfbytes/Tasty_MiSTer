@@ -3,8 +3,13 @@ find_package(Threads REQUIRED)
 add_library(mister_fw_assembly STATIC
   board_parts.cpp
   board_reset.cpp
+  capture_block.cpp
   census.cpp
   device_block.cpp
+  disc_io_block.cpp
+  input_block.cpp
+  pcm_block.cpp
+  surface_block.cpp
   diag_main.cpp
   diag_sampler.cpp
   fabric_gate.cpp

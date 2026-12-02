@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "infra/error.h"
+#include "infra/seat.h"
 #include "infra/indexed_span.h"
 #include "infra/prelude.h"
 #include "proto/item.h"
@@ -19,6 +20,7 @@
 namespace mister::proto {
 
 class ItemTable {
+    TASTY_SEAT_EXEMPT(const_shared);
 
 public:
     [[nodiscard]] static Ex<ItemTable> parse(std::string_view raw);

@@ -287,7 +287,7 @@ Ex<void> Adv7513Bus::set_mode(const Modeline& m, bool direct_video_menu) {
     }
 }
 
-SpdPacket build_standard_spd(std::string_view core_name) {
+SpdPacket build_standard_spd(CoreSlug core_name) {
     SpdPacket p{};
 
     p.b[0] = 0x83;
@@ -300,11 +300,9 @@ SpdPacket build_standard_spd(std::string_view core_name) {
         p.b[4 + i] = static_cast<std::uint8_t>(kVendor[i]);
     }
 
-    for (std::size_t i = 0; i < 16 && i < core_name.size(); ++i) {
-        const char c = core_name[i];
-        if (c == '\0')
-            break;
-        p.b[12 + i] = static_cast<std::uint8_t>(c);
+    const std::string_view name = core_name.view();
+    for (std::size_t i = 0; i < 16 && i < name.size(); ++i) {
+        p.b[12 + i] = static_cast<std::uint8_t>(name[i]);
     }
 
     p.b[28] = 0x08;

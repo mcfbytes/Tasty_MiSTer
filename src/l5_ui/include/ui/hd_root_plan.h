@@ -50,6 +50,8 @@ public:
     HdRootPlan& operator=(const HdRootPlan&) = delete;
 
     PageId id() const override;
+
+    PageFacts facts() const override;
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
     RowCount pinned() const noexcept override;

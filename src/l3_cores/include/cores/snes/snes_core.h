@@ -21,8 +21,8 @@ public:
 private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override {
-        return stream_.bytes();
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
+        return tx_bytes_of(stream_);
     }
 
     [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
@@ -32,7 +32,7 @@ private:
     }
 
     [[nodiscard]] infra::OptRef<IMailboxRows> on_mailbox_rows() noexcept override {
-        return mailbox_ ? infra::OptRef<IMailboxRows>{*mailbox_} : infra::OptRef<IMailboxRows>{};
+        return mailbox_rows_of(mailbox_);
     }
 
     StreamLoadHost stream_;

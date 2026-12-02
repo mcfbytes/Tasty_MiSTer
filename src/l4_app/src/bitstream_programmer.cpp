@@ -11,6 +11,7 @@
 #include "infra/byte_view.h"
 #include "infra/path_text.h"
 
+#include "app/bitstream_resolve.h"
 #include "app/stream_io.h"
 #include "cores/tas/rom_digest.h"
 #include "hal/source_image.h"
@@ -149,6 +150,9 @@ Ex<void> BitstreamProgrammer::program_at_boot(
     infra::OptRef<IProgramGuard> guard,
     const hal::EntryVerdict& verdict
 ) {
+
+    if (verdict.as_enter() && names_sd_root_front_end(rel) && bridges_->adopt_boot_core())
+        return bridges_->post_program(verdict);
     return run_(rel, guard, verdict);
 }
 
@@ -222,6 +226,16 @@ Ex<void> BitstreamProgrammer::run_(
         return std::unexpected(r.error());
     bridges_down_ = false;
     return {};
+}
+
+void BitstreamProgrammer::serve_scanout() noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    bridges_->serve_scanout();
+}
+
+bool BitstreamProgrammer::scanout_unread() const noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    return bridges_->scanout_unread();
 }
 
 }

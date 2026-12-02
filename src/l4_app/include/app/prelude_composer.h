@@ -14,6 +14,7 @@
 #include "app/prelude_stats.h"
 #include "app/staged_frame.h"
 #include "app/video_wire.h"
+#include "hal/output_decl.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -39,6 +40,8 @@ public:
         VideoWire& wire;
         AudioPump& audio;
         const os::IClock& clock;
+
+        hal::OutputKind output = hal::OutputKind::Negotiated;
     };
 
     struct Answers {
@@ -185,6 +188,8 @@ private:
     };
 
     static constexpr RepliesOwed kFbufProbesReplies{3};
+
+    static constexpr RepliesOwed kFbufProbeReplies{1};
 
     struct Held {
         proto::UioOp op{};

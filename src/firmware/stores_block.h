@@ -25,7 +25,9 @@ public:
     StoresBlock(const StoresBlock&) = delete;
     StoresBlock& operator=(const StoresBlock&) = delete;
 
-    void latch(const svc::ConfigSnapshot& c) noexcept { recents_.set_enabled(c.recents != 0); }
+    void latch(const svc::ConfigSnapshot& c) noexcept {
+        recents_.set_enabled(c.values().recents != 0);
+    }
 
     app::recents::RecentsStore recents_;
     app::recents::PlayedHistory played_;

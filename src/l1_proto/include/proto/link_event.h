@@ -166,7 +166,7 @@ struct LinkEvent {
     struct PolledWord {
         static constexpr Kind kKind = Kind::PolledWord;
         user_io::PollShape shape{};
-        std::uint8_t param = 0;
+        PollParam param{};
         hal::LinkWord word{};
         BindGeneration bind_gen{};
         std::uint8_t pad_[2]{};

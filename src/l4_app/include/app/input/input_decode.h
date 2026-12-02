@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "app/core_input_facts.h"
+#include "app/input/device_input_state.h"
 #include "app/input/device_table_loans.h"
 #include "app/input/input_decode_tally.h"
 #include "app/input/capture_arm.h"
@@ -17,8 +18,10 @@
 #include "app/input/joy_level_emitter.h"
 #include "app/input/stick_level_emitter.h"
 #include "infra/tally.h"
+#include "app/input/input_epoll.h"
 #include "app/input/joy_menu_chords.h"
 #include "app/input/key_focus.h"
+#include "app/input/key_router.h"
 #include "app/input/ps2_egress.h"
 #include "app/input/rumble_players_cell.h"
 #include "app/input/launcher_key_bridge.h"
@@ -68,13 +71,6 @@ class LinkTxChannel;
 namespace mister::app::input {
 class HostLedWatch;
 class LwPadEndpoint;
-
-struct DeviceInputState {
-    svc::JoyMask prev_menu{};
-    std::uint32_t key = 0;
-    KeyDownSet ui_down{};
-    friend constexpr bool operator==(const DeviceInputState&, const DeviceInputState&) = default;
-};
 
 struct InputDecodeCounts {
     std::uint32_t rounds = 0;
@@ -208,9 +204,11 @@ public:
 
     const RumbleRelay& rumble() const noexcept { return rumble_; }
 
-    [[nodiscard]] bool f12_mod_needed() const noexcept { return f12_mod_needed_; }
+    [[nodiscard]] bool f12_mod_needed() const noexcept { return key_router_.f12_mod_needed(); }
 
     [[nodiscard]] bool sink_bound() const noexcept { return sink_.has_value(); }
+
+    bool push_joy_menu_edge(const RawKeyEdge& e);
 
 private:
     enum class Reseat : std::uint8_t { Skip, Bridge };
@@ -236,15 +234,14 @@ private:
     void take_rumble_levels_() noexcept;
 
     void kick_for_landed_() noexcept;
-
-    [[nodiscard]] bool is_osd_toggle_(svc::EvdevCode code) const noexcept;
     bool apply_requests();
 
     void publish_gates_() noexcept;
 
     unsigned take_tables_() noexcept;
     void deregister_devices_() noexcept;
-    void evict_fd(int fd);
+
+    friend class KeyRouter;
 
     xthread::WakeFlag& ctrl_;
     InputGatesCell& gates_cell_;
@@ -274,16 +271,10 @@ private:
     RumbleLevelsCell::Reader rumble_levels_reader_{};
     RumbleLevels rumble_levels_scratch_{};
 
-    bool f12_mod_needed_ = false;
-
     os::IClock& clock_;
     const CoreInputCell& core_facts_;
     CoreInputCell::Reader core_facts_reader_{};
     CoreInputFacts core_facts_scratch_{};
-    bool forces_gui_f12_ = false;
-
-    cores::KeyPolicy key_policy_{};
-    bool gui_latched_ = false;
 
     std::array<std::unique_ptr<cores::IInputSink>, infra::ordinal(cores::InputSinkId::kCount)>
         sinks_{};
@@ -291,6 +282,8 @@ private:
     infra::OptRef<const LauncherStateCell> launcher_cell_;
     infra::OptRef<LauncherKeyBridge> launcher_keys_;
     JoyMenuChords chords_;
+
+    KeyRouter key_router_;
 
     MenuKeyInbox& menu_keys_;
     infra::OptRef<HostLedWatch> led_;
@@ -309,25 +302,17 @@ private:
 
     Ps2Egress egress_;
 
-    infra::IndexedArray<DeviceInputState, svc::input::DeviceTable::kMaxDevices, svc::DeviceSlot>
-        devices_{};
+    DeviceInputStates devices_{};
     std::uint32_t joy_ui_keys_ = 0;
     std::uint32_t link_event_misrouted_ = 0;
 
-    os::EpollSet epoll_;
-
-    std::uint32_t registered_ = 0;
+    InputEpoll epoll_;
     svc::Generation seen_gen_{};
-
-    static constexpr std::uint32_t kEvictRearmCredit = 4;
-    std::uint32_t rearm_credit_ = kEvictRearmCredit;
 
     CaptureArmCell::Reader arm_reader_{};
     CaptureArm arm_{};
     CaptureToken capture_served_{};
 
-    int stop_fd_ = -1;
-    infra::OptRef<xthread::WakeFlag> pause_wake_;
     bool muted_ = false;
 
     Ex<os::EpollSet::Ready> ready_{os::EpollSet::Ready{}};
@@ -338,7 +323,7 @@ private:
 
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).policy == hal::SchedPolicy::Fifo;
+        return hal::seat_of(m, InputDecode::kSeat).seat_policy.policy == hal::SchedPolicy::Fifo;
     }),
     "item: the decode round is the input LATENCY path — a pad "
     "edge must reach the wire before T-RT's next round. On a "
@@ -347,7 +332,8 @@ static_assert(
 );
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).prio < hal::seat_of(m, SeatTag::RT).prio
+        return hal::seat_of(m, InputDecode::kSeat).seat_policy.prio
+            < hal::seat_of(m, SeatTag::RT).seat_policy.prio
             && hal::seat_of(m, InputDecode::kSeat).cpu != hal::seat_of(m, SeatTag::RT).cpu;
     }),
     "item: this lane owns a SECOND epoll set and BLOCKS in it. "
@@ -358,7 +344,8 @@ static_assert(
 );
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).prio > hal::seat_of(m, SeatTag::Prefetch).prio;
+        return hal::seat_of(m, InputDecode::kSeat).seat_policy.prio
+            > hal::seat_of(m, SeatTag::Prefetch).seat_policy.prio;
     }),
     "item: this is the INPUT half of the "
     "kFifoOrder T-INPUT > T-PREFETCH edge — a decode round must PREEMPT a "

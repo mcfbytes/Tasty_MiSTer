@@ -128,7 +128,6 @@ bool MiscPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(MiscPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowRight;
-    out.count = 0;
     const RowCount height = osd_height();
     for (const RowIndex r : rows(height)) {
         const OsdRow at = osd_row_at(r.before());
@@ -136,7 +135,10 @@ bool MiscPage::walk(PageWalk& out) const {
         marks.inverted = (at == kConfigRow && sel_ == kConfigOrdinal)
             || (at == kExitRow && sel_ == kExitOrdinal);
         marks.arrow = at == kExitRow ? OsdRenderer::kArrowRight : OsdRenderer::kArrowNone;
-        out.rows[out.count++].classic = classic_row(at, row_text(at), marks);
+        PageRow row;
+        row.classic = classic_row(at, row_text(at), marks);
+        if (!out.push(row))
+            break;
     }
     return true;
 }

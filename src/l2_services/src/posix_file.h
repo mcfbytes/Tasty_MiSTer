@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -12,6 +13,7 @@
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
 #include "proto/types.h"
+#include "svc/durable_write.h"
 #include "svc/file.h"
 
 namespace mister::svc::detail {
@@ -25,7 +27,8 @@ public:
         FileKind kind,
         std::optional<std::uint64_t> fixed_size,
         std::string path,
-        bool unlink_at_close
+        bool unlink_at_close,
+        std::shared_ptr<DurabilityCounters> counters
     );
 
     ~PosixFile() override;
@@ -55,6 +58,8 @@ private:
     std::optional<std::uint64_t> fixed_size_{};
     FileKind kind_ = FileKind::Real;
     bool unlink_at_close_ = false;
+
+    std::shared_ptr<DurabilityCounters> counters_;
 
     static_assert(std::is_trivially_copyable_v<decltype(fixed_size_)>);
 };

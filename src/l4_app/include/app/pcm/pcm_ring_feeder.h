@@ -10,7 +10,6 @@
 #include <span>
 #include <string_view>
 
-#include "cores/core_window.h"
 #include "cores/pcm_feed.h"
 #include "cores/pcm_feed_state.h"
 #include "cores/pcm_ring.h"
@@ -30,7 +29,6 @@
 #include "infra/prelude.h"
 #include "app/pcm/pcm_command.h"
 #include "os/clock.h"
-#include "os/map_length.h"
 #include "hal/fpga_memory.h"
 #include "hal/boards_table.h"
 
@@ -80,7 +78,7 @@ struct PcmMedia {
 enum class PcmRelease : std::uint8_t { Source, Media };
 using PcmLatch = xthread::BasicReleaseLatch<PcmRelease>;
 
-class PcmRingFeeder final : public cores::ICoreWindow, public cores::IPcmFeed {
+class PcmRingFeeder final : public cores::IPcmFeed {
     TASTY_SEAT_MEDIATOR(Pcm, RT);
 
     using Media = xthread::LoanChannel<PcmMedia, kPcmMediaLeases, SeatTag::RT, SeatTag::Pcm>;
@@ -152,12 +150,6 @@ public:
 
     [[nodiscard]] Ex<void> set_sheet(std::string_view sheet) override;
 
-    [[nodiscard]] Ex<std::size_t> write(std::size_t off, std::span<const std::byte> src) override;
-    [[nodiscard]] Ex<std::size_t> read(std::size_t off, std::span<std::byte> dst) const override;
-    void publish() noexcept override;
-    [[nodiscard]] std::size_t size() const noexcept override;
-    [[nodiscard]] infra::OptRef<cores::IPcmFeed> pcm_feed() noexcept override;
-
     [[nodiscard]] std::uint32_t wakes() const noexcept { return wakes_.get(); }
 
     [[nodiscard]] std::uint32_t command_drops() const noexcept { return drops_.get(); }
@@ -221,7 +213,6 @@ private:
 
     cores::PcmHandovers rings_handed_{};
     cores::PcmHandovers sources_handed_{};
-    os::MapLength handed_len_{};
     mutable Ended ended_{};
 
     PcmLatch::Ticket ticket_{};
@@ -265,7 +256,7 @@ private:
 
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).spawn == hal::SpawnKind::Create;
+        return hal::seat_of(m, SeatTag::Pcm).seat_policy.spawn == hal::SpawnKind::Create;
     }),
     "T-PCM is spawned, not promoted in place: PcmMain::start is a "
     "thread body reached through ThreadAssembly::trampoline<PcmMain>, "
@@ -273,8 +264,9 @@ static_assert(
 );
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).policy == hal::SchedPolicy::Fifo
-            && hal::seat_of(m, SeatTag::Pcm).prio < hal::seat_of(m, SeatTag::RT).prio;
+        return hal::seat_of(m, SeatTag::Pcm).seat_policy.policy == hal::SchedPolicy::Fifo
+            && hal::seat_of(m, SeatTag::Pcm).seat_policy.prio
+            < hal::seat_of(m, SeatTag::RT).seat_policy.prio;
     }),
     "This seat blocks on poll(2) and on file reads, "
     "and it must never be able to preempt the sole GPO owner."
@@ -290,7 +282,7 @@ static_assert(
 );
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).stack_bytes == hal::kFifoStackBytes;
+        return hal::seat_of(m, SeatTag::Pcm).seat_policy.stack_bytes == hal::kFifoStackBytes;
     }),
     "the staging buffer is a MEMBER, not a frame: the row's stack is "
     "the FIFO stack every created RT seat takes, unchanged."

@@ -24,4 +24,8 @@ static_assert(
     kArmIs<ActKind::StageWindow, StageWindow> && kArmIs<ActKind::SendBracket, SendBracket>
 );
 
+[[nodiscard]] constexpr ActKind kind_of(const ManifestAct& a) noexcept {
+    return static_cast<ActKind>(a.index());
+}
+
 }

@@ -108,6 +108,8 @@ private:
     void serve_mounts_io_() noexcept;
     void serve_all_() noexcept;
 
+    [[nodiscard]] bool try_send_release_() noexcept;
+
     Chan chan_;
     MountChan mounts_;
     GeomCell& geom_cell_;
@@ -123,6 +125,9 @@ private:
     DiscOp armed_op_ = DiscOp::Mount;
     DiscMountState mount_state_ = DiscMountState::Idle;
     bool mount_live_ = false;
+
+    bool release_pending_ = false;
+    DiscMountGen release_gen_{};
 
     struct Arrival {
         TASTY_SEAT_RESIDENT(RT);

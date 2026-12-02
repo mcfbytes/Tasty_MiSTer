@@ -268,7 +268,7 @@ proto::MailboxAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
         save_load_pending_ = false;
         if (!save_path_.empty()) {
             const SavePath shared = cd32_shared_save_path();
-            const bool migrate = !vfs_.file_exists(save_path_.view())
+            const bool migrate = !vfs_.probe().file_exists(save_path_.view())
                 && read_exact(vfs_, shared.view(), kNvramBytes).has_value();
             const proto::MailboxAct a = load_nvram_(
                 migrate ? shared.view() : save_path_.view(),
@@ -693,7 +693,7 @@ proto::MailboxAct AkikoDrive::load_nvram_(
     Instant now,
     BulkBytes bulk
 ) noexcept {
-    if (!vfs_.file_exists(path))
+    if (!vfs_.probe().file_exists(path))
         return {};
     const std::optional<std::vector<std::byte>> image = read_exact(vfs_, path, kNvramBytes);
     if (!image) {

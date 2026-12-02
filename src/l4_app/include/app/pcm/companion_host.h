@@ -31,11 +31,11 @@ public:
 
     [[nodiscard]] Binds& binds() noexcept { return binds_; }
 
-    void serve() noexcept;
+    void apply_pending() noexcept;
 
-    [[nodiscard]] infra::OptRef<cores::IMailboxServant> servant_for(
+    [[nodiscard]] infra::OptRef<cores::IMailboxServant> servant(
         proto::CompanionBindGen gen
-    ) noexcept;
+    ) const noexcept;
 
     [[nodiscard]] bool awaits_bind(proto::CompanionBindGen gen) const noexcept;
     void refill_one() noexcept;

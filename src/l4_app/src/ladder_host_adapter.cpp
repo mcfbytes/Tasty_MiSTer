@@ -275,7 +275,7 @@ std::span<const std::byte> LadderHostAdapter::config_value(std::span<std::byte> 
 
 bool LadderHostAdapter::boot_screen() {
     TASTY_SEAT_BODY(LadderHostAdapter);
-    return edges_.config_cell.sample().value.bootscreen != 0;
+    return edges_.config_cell.sample().value.values().bootscreen != 0;
 }
 
 bool LadderHostAdapter::start_nic(svc::NicLink link) {
@@ -298,7 +298,7 @@ void LadderHostAdapter::game_identified(
     GameId id{};
     (void)id.file.assign(infra::basename(image));
     (void)id.serial.assign(serial.view());
-    id.enabled = edges_.config_cell.sample().value.log_file_entry != 0;
+    id.enabled = edges_.config_cell.sample().value.values().log_file_entry != 0;
     edges_.game_id_cell.publish(id);
 }
 
@@ -330,7 +330,7 @@ void LadderHostAdapter::reset_share() {
     const svc::ConfigSnapshot cfg = edges_.config_cell.sample().value;
     const cores::ShareRootRule rule{
         .home = home,
-        .configured = cfg.shared_folder,
+        .configured = cfg.values().shared_folder,
         .default_dir = share.default_dir,
         .home_name = home_name
     };

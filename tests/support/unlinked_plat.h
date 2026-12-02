@@ -29,6 +29,7 @@
 #include "testing/recording_delay.h"
 #include "testing/recording_system_reset.h"
 #include "testing/step_clock.h"
+#include "vfs_access.h"
 
 namespace mister::testing {
 
@@ -65,7 +66,7 @@ public:
         );
         if (!*exec_)
             return;
-        vfs_.emplace(svc::Vfs::create_at(root_.path()));
+        vfs_.emplace(svc::VfsTestAccess::create_at(root_.path()));
         if (!*vfs_)
             return;
         fw::BoardParts& p = **parts_;
@@ -76,7 +77,9 @@ public:
                 .programmer = p.programmer(),
                 .fpga_mem = row_->fpga_mem,
                 .lw_window = hal::lw_region(*row_),
-                .regions = row_->regions,
+                .scanout_ask = p.scanout_ask(),
+
+                .regions = hal::regions::kUnsourced,
                 .doorbells = row_->doorbells,
                 .doorbell_nodes = hal::doorbell_nodes(*row_),
                 .aperture_node = hal::aperture_node(*row_),

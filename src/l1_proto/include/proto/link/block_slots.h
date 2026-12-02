@@ -83,7 +83,7 @@ public:
         std::uint32_t late_answers = 0;
     };
 
-    enum class Pass : std::uint8_t { Idle, Answered, Deferred };
+    enum class Pass : std::uint8_t { Answered, Deferred };
 
     void set_storage_live(bool live) noexcept { storage_live_ = live; }
 
@@ -297,7 +297,7 @@ private:
     ) noexcept;
     [[nodiscard]] bool submit_write(
         SlotIndex slot,
-        const SaveSlotRule::Plan& plan,
+        const SaveSlotRule::Write& w,
         const BlockBacking& backing
     ) noexcept;
     [[nodiscard]] bool submit_track_fetch_(

@@ -22,13 +22,15 @@ PosixFile::PosixFile(
     FileKind kind,
     std::optional<std::uint64_t> fixed_size,
     std::string path,
-    bool unlink_at_close
+    bool unlink_at_close,
+    std::shared_ptr<DurabilityCounters> counters
 )
     : fd_(static_cast<UniqueFd&&>(fd)),
       path_(std::move(path)),
       fixed_size_(fixed_size),
       kind_(kind),
-      unlink_at_close_(unlink_at_close) {}
+      unlink_at_close_(unlink_at_close),
+      counters_(std::move(counters)) {}
 
 PosixFile::~PosixFile() {
 
@@ -57,7 +59,8 @@ Ex<FileSize> PosixFile::size() const {
 
 Ex<void> PosixFile::flush() {
 
-    DurableWrite::note_file_sync();
+    if (counters_)
+        counters_->note_file_sync();
     return os::sync(fd_, os::SyncKind::All);
 }
 

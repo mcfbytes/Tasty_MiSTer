@@ -21,7 +21,10 @@ namespace mister::cores {
         const LinkDecoderDecl& b = census_rows[i];
         const bool same_name = (a.name == b.name)
             || (a.name && b.name && std::strcmp(a.name, b.name) == 0);
-        if (!same_name || a.cause != b.cause || a.period != b.period) {
+        if (!same_name
+            || a.cause != b.cause
+            || a.period != b.period
+            || a.round_claim != b.round_claim) {
             return std::unexpected(
                 Error{Errc::negotiation, ERR_SITE(), static_cast<std::uint32_t>(i)}
             );

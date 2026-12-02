@@ -1174,7 +1174,7 @@ CoreBuilder::GrantedWindows CoreBuilder::grant_windows(const cores::CoreProfile&
         }
         if (row.feeds_pcm) {
             grant.fed_ring.emplace(std::move(*mem));
-            out.borrowed = infra::OptRef<cores::ICoreWindow>{*terms_.feeder};
+            out.fed = infra::OptRef<cores::IPcmFeed>{*terms_.feeder};
             continue;
         }
         out.mapped.emplace(std::move(*mem));
@@ -1196,7 +1196,8 @@ cores::CoreWindowGrant CoreBuilder::adopt_windows(
             grant.rows[i].window = infra::OptRef<cores::ICoreWindow>{*slot.windows[i]};
             continue;
         }
-        grant.rows[i].window = row.borrowed;
+
+        grant.rows[i].feed = row.fed;
     }
     slot.fed_ring = std::move(windows.fed_ring);
     return grant;

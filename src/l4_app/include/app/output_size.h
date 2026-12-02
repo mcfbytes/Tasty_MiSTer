@@ -9,12 +9,20 @@
 #include "app/output_pixels.h"
 #include "app/percent.h"
 #include "app/types.h"
+#include "os/screen_types.h"
 
 namespace mister::app {
 
 struct OutputSize {
     OutputPixels w = {};
     OutputPixels h = {};
+
+    [[nodiscard]] static constexpr OutputSize of_screen(
+        os::ScreenColumns w,
+        os::ScreenLines h
+    ) noexcept {
+        return OutputSize{OutputPixels::of(w), OutputPixels::of(h)};
+    }
 
     [[nodiscard]] constexpr HdRect bounds() const noexcept {
         return HdRect{0, 0, static_cast<std::int32_t>(w.v), static_cast<std::int32_t>(h.v)};

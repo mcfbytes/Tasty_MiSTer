@@ -4,8 +4,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
 #include <utility>
 
 #include <sys/epoll.h>
@@ -35,8 +33,6 @@ class Executive {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    static constexpr std::size_t kMaxBorrowedFds = 16;
-
     struct Wiring {
         infra::OptRef<RoundTimer> round_timer{};
 
@@ -46,11 +42,7 @@ public:
     [[nodiscard]] static Ex<Executive> create(xthread::RtStats& stats, const Wiring& wiring);
     [[nodiscard]] static Ex<Executive> create(xthread::RtStats& stats);
 
-    [[nodiscard]] Ex<void> bind(std::span<const LinkDecoderDecl> services, CoreState& state);
-
-    [[nodiscard]] Ex<void> add_fd(int fd);
-
-    [[nodiscard]] Ex<void> remove_fd(int fd);
+    [[nodiscard]] Ex<void> bind(const ServiceTable& services, CoreState& state);
 
     void enter() noexcept;
 
@@ -76,11 +68,9 @@ public:
 
     [[nodiscard]] xthread::WakeFlag::Kicker kicker() noexcept { return wake_.kicker(); }
 
-    std::size_t borrowed_high_water() const noexcept { return borrowed_count_; }
-
     [[nodiscard]] const infra::RtLatency& latency() const noexcept { return latency_; }
 
-    std::size_t service_count() const noexcept { return service_count_; }
+    std::size_t service_count() const noexcept { return services_.size(); }
 
     void service_on_caller() noexcept;
 
@@ -89,8 +79,6 @@ public:
     [[nodiscard]] std::uint32_t caller_pass_refusals() const noexcept {
         return caller_pass_refusals_;
     }
-
-    int epoll_fd() const noexcept { return epfd_.get(); }
 
     static constexpr std::uint8_t kClaimStreakMax = 4;
 
@@ -109,11 +97,6 @@ private:
           miss_log_(wiring.miss_log),
           round_timer_(wiring.round_timer) {}
 
-    [[nodiscard]] ServiceSlot live_end() const noexcept {
-        const std::optional<ServiceSlot> end = ServiceSlot::of(service_count_);
-        return end.value_or(ServiceSlot{});
-    }
-
     void service_round(bool swept);
     void run_service(ServiceSlot row, RoundSegment seg);
 
@@ -128,14 +111,10 @@ private:
         std::uint8_t claim_streak = 0;
     };
 
-    infra::IndexedArray<LinkDecoderDecl, kMaxServices, ServiceSlot> services_{};
+    ServiceTable services_{};
     infra::IndexedArray<RowState, kMaxServices, ServiceSlot> rows_{};
     std::uint32_t claim_yields_ = 0;
-    std::size_t service_count_ = 0;
     infra::OptRef<CoreState> core_state_;
-    int borrowed_[kMaxBorrowedFds] = {};
-
-    std::size_t borrowed_count_ = 0;
     TickNo tick_count_{};
     TickDeadline tick_ = TickDeadline::held();
     bool tick_held_ = false;

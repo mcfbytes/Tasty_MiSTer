@@ -140,11 +140,12 @@ public:
 
     void grant_pause(const hal::ThreadRole& row, xthread::PauseLatch& latch) noexcept {
         TASTY_SEAT_BODY(CoreSwitch);
-        seats_[hal::row_index(row.seat)] = GrantedSeat{
-            row.seat,
+        const hal::SeatPolicy& policy = row.seat_policy;
+        seats_[hal::row_index(policy.seat)] = GrantedSeat{
+            policy.seat,
             infra::OptRef<xthread::PauseLatch>{latch},
-            row.ddr,
-            row.pause_at
+            policy.ddr,
+            policy.pause_at
         };
     }
 

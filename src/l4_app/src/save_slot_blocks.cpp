@@ -2,6 +2,7 @@
 #include "app/save_slot_blocks.h"
 
 #include <cstring>
+#include <variant>
 
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
@@ -61,26 +62,33 @@ SaveSlotBlocks::Write SaveSlotBlocks::write_block(
     if (!f.file)
         return Write::NoFile;
 
-    switch (plan.act) {
+    switch (plan.act()) {
         case proto::SaveSlotRule::Act::Discard:
             return Write::Discarded;
-        case proto::SaveSlotRule::Act::Create:
-            if (auto e = f.file->create(infra::byte_cast<const std::byte>(src.first(plan.len)));
-                e) {
+        case proto::SaveSlotRule::Act::Create: {
+            const auto* c = std::get_if<proto::SaveSlotRule::Create>(&plan.arm);
+            svc::ISaveBackend* save = f.file->save_capability();
+            if (c == nullptr || save == nullptr)
+                return Write::Failed;
+            if (auto e = save->create(infra::byte_cast<const std::byte>(src.first(c->len))); e) {
                 rule.created(*e);
                 return Write::Created;
             }
             return Write::Failed;
-        case proto::SaveSlotRule::Act::Write:
-            if (auto n = f.file->write_at(
-                    plan.offset,
-                    infra::byte_cast<const std::byte>(src.first(plan.len))
-                );
-                n && *n == infra::ByteCount{plan.len}) {
-                rule.wrote(plan.offset, plan.len);
+        }
+        case proto::SaveSlotRule::Act::Write: {
+            const auto* w = std::get_if<proto::SaveSlotRule::Write>(&plan.arm);
+            if (w == nullptr)
+                return Write::Failed;
+            const auto out = infra::byte_cast<const std::byte>(src.first(w->len));
+            if (auto n = f.file->write_at(w->offset, out); n && *n == infra::ByteCount{w->len}) {
+                rule.wrote(w->offset, w->len);
                 return Write::Wrote;
             }
             return Write::Failed;
+        }
+        case proto::SaveSlotRule::Act::kCount:
+            break;
     }
     return Write::Failed;
 }

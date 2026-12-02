@@ -117,12 +117,12 @@ Ex<void> ArcadeCore::on_mount(IoIndex slot, const MountedPath& p) {
     return stream_.mount(slot, p);
 }
 
-std::uint64_t ArcadeCore::on_last_tx_bytes() const noexcept {
-    return stream_.bytes();
+proto::FileSize ArcadeCore::on_last_tx_bytes() const noexcept {
+    return tx_bytes_of(stream_);
 }
 
 svc::Crc32 ArcadeCore::on_last_tx_crc() const noexcept {
-    return stream_.crc();
+    return tx_crc_of(stream_);
 }
 
 std::unique_ptr<Core> make_arcade(const CoreProfile& p, const CoreGrant& g) {

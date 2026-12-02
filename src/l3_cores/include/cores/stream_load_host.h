@@ -29,7 +29,7 @@ public:
 
     [[nodiscard]] Ex<void> mount(IoIndex slot, const MountedPath& p);
 
-    [[nodiscard]] std::uint64_t bytes() const noexcept { return tx_.bytes(); }
+    [[nodiscard]] proto::FileSize bytes() const noexcept { return tx_.bytes(); }
 
     [[nodiscard]] svc::Crc32 crc() const noexcept { return tx_.crc(); }
 
@@ -48,5 +48,13 @@ private:
     std::uint32_t mount_refusals_ = 0;
     proto::FioIndexByte last_index_{};
 };
+
+[[nodiscard]] inline proto::FileSize tx_bytes_of(const StreamLoadHost& host) noexcept {
+    return host.bytes();
+}
+
+[[nodiscard]] inline svc::Crc32 tx_crc_of(const StreamLoadHost& host) noexcept {
+    return host.crc();
+}
 
 }

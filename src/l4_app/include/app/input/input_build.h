@@ -76,7 +76,7 @@ private:
 
 static_assert(
     hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputBuild::kSeat).policy == hal::SchedPolicy::Other;
+        return hal::seat_of(m, InputBuild::kSeat).seat_policy.policy == hal::SchedPolicy::Other;
     }),
     "this lane runs opendir(3) over /dev/input, up to kMaxDevices open(2) "
     "calls, EVIOCG* ioctls and the map-file reads behind load_maps_for: on a "

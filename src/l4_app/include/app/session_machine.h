@@ -13,6 +13,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 
@@ -75,6 +76,8 @@ class SessionMachine {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
+    enum class SessionEdge : std::uint8_t { Moved, Refused };
+
     SessionMachine(EventQueue<SeatTag::RT>& events, LogLane& lane) noexcept;
 
     SessionMachine(const SessionMachine&) = delete;
@@ -82,9 +85,11 @@ public:
 
     [[nodiscard]] SessionState state() const noexcept { return state_; }
 
+    [[nodiscard]] infra::Tally refused_edges() const noexcept { return refused_edges_; }
+
     void adopt_tag(CorrelationTag t) noexcept { tag_ = t; }
 
-    void transition(SessionState to);
+    [[nodiscard]] SessionEdge transition(SessionState to);
 
     void advise(const Event::SessionAdvisory& a, infra::ErrorSite site);
     void advise(const Event::InfoRequest& a, infra::ErrorSite site);
@@ -100,6 +105,8 @@ public:
 private:
     EventQueue<SeatTag::RT>::Producer events_;
     SessionState state_ = SessionState::Boot;
+
+    infra::Tally refused_edges_{};
 
     CorrelationTag tag_{};
 

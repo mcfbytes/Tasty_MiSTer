@@ -70,7 +70,7 @@ FileSlots FileSlots::of(const ItemTable& ast) {
     return slots;
 }
 
-std::uint32_t parse_load_addr(std::string_view field) noexcept {
+hal::FabricAddr parse_load_addr(std::string_view field) noexcept {
     constexpr int kHexRadix = 16;
     std::size_t i = 0;
     while (i < field.size() && (field[i] == ' ' || (field[i] >= '\t' && field[i] <= '\r')))
@@ -85,10 +85,10 @@ std::uint32_t parse_load_addr(std::string_view field) noexcept {
     const char* const first = field.data() + i;
     const auto [end, ec] = std::from_chars(first, field.data() + field.size(), u, kHexRadix);
     if (ec == std::errc::result_out_of_range)
-        return std::numeric_limits<std::uint32_t>::max();
+        return hal::FabricAddr{std::numeric_limits<std::uint32_t>::max()};
     if (end == first)
-        return 0;
-    return negate ? 0u - u : u;
+        return hal::FabricAddr{};
+    return hal::FabricAddr{negate ? 0u - u : u};
 }
 
 FileSlotHit FileSlots::find(FileRowKind kind, FileSlotDigit digit) const noexcept {

@@ -46,9 +46,13 @@ struct SeatPlacement {
 
 using PlacementTable = std::array<SeatPlacement, kThreadSeats>;
 
-struct ThreadRole : SeatPolicy {
+struct ThreadRole {
     TASTY_SEAT_EXEMPT(const_shared);
+    SeatPolicy seat_policy;
     os::CpuId cpu;
+
+    [[nodiscard]] constexpr const SeatPolicy& as_policy() const noexcept { return seat_policy; }
+
     friend constexpr bool operator==(const ThreadRole&, const ThreadRole&) = default;
 };
 
@@ -224,6 +228,14 @@ constexpr bool well_formed(const std::array<Row, kThreadSeats>& m) noexcept {
     return true;
 }
 
+constexpr bool well_formed(const ThreadMap& m) noexcept {
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        if (static_cast<std::size_t>(m[i].seat_policy.seat) != i + 1)
+            return false;
+    }
+    return true;
+}
+
 constexpr ThreadMap join_threads(
     const SeatPolicyTable& seats,
     const PlacementTable& placed
@@ -233,7 +245,7 @@ constexpr ThreadMap join_threads(
         const SeatPlacement& at = seat_of(placed, p.seat);
         if (at.seat != p.seat)
             __builtin_trap();
-        m[row_index(p.seat)] = ThreadRole{p, at.cpu};
+        m[row_index(p.seat)] = ThreadRole{.seat_policy = p, .cpu = at.cpu};
     }
     return m;
 }
@@ -265,8 +277,8 @@ constexpr bool carries_seat_table(
     const SeatPolicyTable& seats = kSeatPolicyTable
 ) noexcept {
     for (const ThreadRole& r : m) {
-        const SeatPolicy& half = r;
-        if (half != seat_of(seats, r.seat))
+        const SeatPolicy& half = r.as_policy();
+        if (half != seat_of(seats, half.seat))
             return false;
     }
     return true;
@@ -328,7 +340,7 @@ constexpr bool rt_cpu_reserved(
             continue;
         bool listed = false;
         for (const SeatTag t : allowed)
-            listed = listed || t == r.seat;
+            listed = listed || t == r.seat_policy.seat;
         if (!listed)
             return false;
     }

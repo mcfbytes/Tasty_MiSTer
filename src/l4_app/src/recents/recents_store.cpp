@@ -201,7 +201,7 @@ std::vector<RecentsStore::Entry> RecentsStore::load(std::string_view core, ListI
         e.dir = std::string{rec.dir()};
         e.name = std::string{name};
         e.label = std::string{rec.label()};
-        e.exists = vfs_->file_exists(join(e.dir, e.name));
+        e.exists = vfs_->probe().file_exists(join(e.dir, e.name));
         out.push_back(static_cast<Entry&&>(e));
     }
     return out;

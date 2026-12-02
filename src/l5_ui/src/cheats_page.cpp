@@ -97,7 +97,6 @@ bool CheatsPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(CheatsPage);
     (void)out.page.title.assign(title_text());
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowCount height = osd_height();
     const RowIndex first = view_.viewport().first;
@@ -132,7 +131,7 @@ bool CheatsPage::walk(PageWalk& out) const {
     };
 
     for (const RowIndex at : window) {
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         (void)r.hd.label.assign(cheat_rows[at].name);
         (void)r.hd.value.assign(cheat_rows[at].enabled ? "On" : "Off");
@@ -140,15 +139,19 @@ bool CheatsPage::walk(PageWalk& out) const {
         r.hd.steps = false;
         r.hd.enabled = true;
         r.hd.selected = at == sel;
-        if (!viewport.contains(at))
-            continue;
-        r.classic = classic_at(at - first);
+        if (viewport.contains(at))
+            r.classic = classic_at(at - first);
+        if (!out.push(r))
+            break;
     }
     for (const RowIndex v : rows(height)) {
         const RowCount r = v.before();
         if (first + r < end && window.contains(first + r))
             continue;
-        out.rows[out.count++].classic = classic_at(r);
+        PageRow row;
+        row.classic = classic_at(r);
+        if (!out.push(row))
+            break;
     }
     return true;
 }

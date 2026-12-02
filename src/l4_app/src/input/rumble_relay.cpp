@@ -35,7 +35,7 @@ void RumbleRelay::refresh() noexcept {
 
 void RumbleRelay::on(const proto::LinkEvent::PolledWord& w) noexcept {
     TASTY_SEAT_BODY(RumbleRelay);
-    on_level(svc::PlayerIndex{w.param}, w.word);
+    on_level(w.param.player(), w.word);
 }
 
 void RumbleRelay::on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept {

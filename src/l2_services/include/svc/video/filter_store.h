@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "infra/fixed_str.h"
+#include "svc/core_slug.h"
 #include "infra/prelude.h"
 #include "svc/video/filter_bank.h"
 #include "svc/filter_format.h"
@@ -66,7 +67,7 @@ using ScalerSeeds = ScalerSlots<std::string_view>;
 
 [[nodiscard]] std::unique_ptr<FilterSet> load_filter_set(
     const Vfs& vfs,
-    std::string_view core,
+    CoreSlug core,
     const ScalerSeeds& seeds
 );
 

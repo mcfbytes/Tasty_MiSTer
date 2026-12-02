@@ -55,7 +55,6 @@ add_library(mister_svc STATIC
   src/staged_save.cpp
   src/storage_service.cpp
   src/game_asset_finder.cpp
-  src/memory_mounts.cpp
   src/vfs.cpp
   src/xml_scan.cpp
   src/xml_scanner.cpp
@@ -294,14 +293,14 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/storage_lifecycle.h
   svc/storage_service.h
   svc/types.h
+  svc/core_slug.h
   svc/msf.h
   svc/track_row.h
   svc/filter_format.h
   svc/filter_bank_index.h
   svc/filter_send_plan.h
   svc/evdev_range.h
-  svc/io_meter.h
-  svc/memory_mounts.h
+  svc/vfs_source.h
   svc/vfs.h
   svc/xml_attr.h
   svc/xml_scan.h
@@ -314,13 +313,18 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
 tasty_add_header_checks(tasty_svc_connect_header_checks LIB mister_svc_connect HEADERS
   svc/connect/bt_page_mode.h
   svc/connect/bt_activity.h
+  svc/connect/bt_agent.h
+  svc/connect/bt_counters.h
   svc/connect/bt_device_view.h
   svc/connect/bt_failure.h
+  svc/connect/bt_inventory.h
   svc/connect/bt_presence.h
   svc/connect/bt_prompt.h
+  svc/connect/bt_prompt_session.h
   svc/connect/bt_prompt_view.h
   svc/connect/bt_radio_binding.h
   svc/connect/bt_service.h
+  svc/connect/bt_transport.h
   svc/connect/bt_view.h
   svc/connect/connect_fd_delta.h
   svc/connect/connect_request.h
@@ -362,8 +366,6 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/device_table.h
   svc/input/device_facts.h
   svc/input/hotplug_watch.h
-  svc/input/dial_report.h
-  svc/input/dial_gate.h
   svc/input/input_counters.h
   svc/input/input_device.h
   svc/input/input_emitter.h
@@ -455,6 +457,7 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/filter_store.h
   svc/video/scaler_slot_mode.h
   svc/video/geometry_gate.h
+  svc/video/geometry_mirror.h
   svc/video/hdmi_link.h
   svc/video/i2c_adapter.h
   svc/video/resolution.h
@@ -476,6 +479,5 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/stored_mode.h
   svc/video/filter_kernel.h
   svc/video/video_wire_emit.h
-  svc/video/yc_table.h
 )
 

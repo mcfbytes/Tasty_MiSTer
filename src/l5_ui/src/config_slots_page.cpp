@@ -130,7 +130,6 @@ bool ConfigSlotsPage::walk(PageWalk& out) const {
     (void)out.page.title.assign(mode_ == Mode::Load ? "Load Config" : "Save Config");
     (void)out.page.footer.assign(mode_ == Mode::Load ? "A Load" : "A Save");
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowCount height = osd_height();
     const SlotChoice sel = choice_of(sel_);
@@ -176,7 +175,7 @@ bool ConfigSlotsPage::walk(PageWalk& out) const {
     const RowRange window = rows(win.start, win.len);
     for (const RowIndex at : window) {
         const Drawn& d = drawn[at];
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         (void)r.hd.label.assign(plain_label(d.text));
         if (d.slot) {
@@ -195,6 +194,8 @@ bool ConfigSlotsPage::walk(PageWalk& out) const {
              .stippled = row_stippled(d.row),
              .arrow = OsdRenderer::kArrowNone}
         );
+        if (!out.push(r))
+            break;
     }
 
     const RowRange drawn_rows = rows(drawn_n);
@@ -208,13 +209,16 @@ bool ConfigSlotsPage::walk(PageWalk& out) const {
         }
         if (drawn_here)
             di = di.next();
-        out.rows[out.count++].classic = classic_row(
+        PageRow row;
+        row.classic = classic_row(
             at,
             row_text(at),
             {.inverted = inverted(at),
              .stippled = row_stippled(at),
              .arrow = OsdRenderer::kArrowNone}
         );
+        if (!out.push(row))
+            break;
     }
     return true;
 }

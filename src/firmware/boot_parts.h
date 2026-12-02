@@ -21,6 +21,7 @@
 #include "hal/ocram_run.h"
 #include "hal/memory_model.h"
 #include "hal/region_decl.h"
+#include "hal/scanout_ask.h"
 #include "hal/phys_region.h"
 #include "hal/program_geometry.h"
 #include "hal/thread_map.h"
@@ -65,13 +66,13 @@ struct BootParts {
 
     infra::OptRef<app::ILwReach> lw_reach{};
 
+    infra::OptRef<hal::ScanoutAskCell> scanout_ask{};
+
     std::span<const hal::RegionDecl> regions;
     hal::DoorbellPolicy doorbells;
     os::UioLineSpace doorbell_nodes;
     hal::ApertureNodeDecl aperture_node{};
     hal::VideoOutDecl video;
-
-    hal::WriteCombine write_combine = hal::WriteCombine::Forbidden;
     hal::KernelContract kernel;
 
     infra::OptRef<hal::DiskLamp> disk_lamp{};

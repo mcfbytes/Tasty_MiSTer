@@ -43,10 +43,14 @@ Ex<void> LinkBinder::bind_census(
     infra::OptRef<cores::Core> owner
 ) {
 
+    auto table = reactor::ServiceTable::build(rows);
+    if (!table)
+        return std::unexpected(table.error());
+
     const infra::OptRef<reactor::ICoreToken> prev = state_.owner;
     state_.owner = (rows.empty() || !owner) ? infra::OptRef<reactor::ICoreToken>{}
                                             : infra::OptRef<reactor::ICoreToken>{*owner};
-    auto r = exec_.bind(rows, state_);
+    auto r = exec_.bind(*table, state_);
     if (!r)
         state_.owner = prev;
     return r;

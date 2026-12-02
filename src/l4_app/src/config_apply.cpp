@@ -5,6 +5,7 @@
 #include "infra/ascii.h"
 
 #include "svc/config_snapshot.h"
+#include "svc/config_parser.h"
 #include "svc/vfs.h"
 
 #include <sys/stat.h>
@@ -15,22 +16,23 @@
 
 namespace mister::app {
 
-void apply_vga_mode_fixup(svc::ConfigSnapshot& cfg) noexcept {
-    const std::string_view v(cfg.vga_mode);
+void apply_vga_mode_fixup(svc::ConfigBuilder& cfg) noexcept {
+    svc::ConfigValues& values = cfg.values();
+    const std::string_view v(values.vga_mode);
     if (v.empty())
         return;
     if (infra::ieq(v, "rgb"))
-        cfg.vga_mode_int = wire_of(VgaMode::Rgb);
+        values.vga_mode_int = wire_of(VgaMode::Rgb);
     if (infra::ieq(v, "ypbpr"))
-        cfg.vga_mode_int = wire_of(VgaMode::YPbPr);
+        values.vga_mode_int = wire_of(VgaMode::YPbPr);
     if (infra::ieq(v, "svideo"))
-        cfg.vga_mode_int = wire_of(VgaMode::SVideo);
+        values.vga_mode_int = wire_of(VgaMode::SVideo);
     if (infra::ieq(v, "cvbs"))
-        cfg.vga_mode_int = wire_of(VgaMode::Cvbs);
+        values.vga_mode_int = wire_of(VgaMode::Cvbs);
     if (infra::ieq(v, "subcarrier")) {
-        cfg.vga_mode_int = wire_of(VgaMode::Subcarrier);
-        cfg.csync = 1;
-        cfg.forced_scandoubler = 0;
+        values.vga_mode_int = wire_of(VgaMode::Subcarrier);
+        values.csync = 1;
+        values.forced_scandoubler = 0;
     }
 }
 

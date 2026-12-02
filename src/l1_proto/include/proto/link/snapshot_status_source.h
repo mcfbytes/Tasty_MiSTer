@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "infra/opt_ref.h"
+#include "infra/prelude.h"
 #include "infra/seat.h"
 #include "hal/sys_block.h"
 #include "proto/build_generation.h"
@@ -21,10 +22,7 @@ class SnapshotStatusSource final : public IStatusSource {
 public:
     void bind(infra::OptRef<const StatusSnapshotCell> src, BuildGeneration gen) noexcept;
 
-    [[nodiscard]] std::optional<StatusChange> take(
-        StatusChange held,
-        StatusWord& words
-    ) noexcept override;
+    [[nodiscard]] Ex<std::optional<StatusRead>> take(StatusChange) noexcept override;
 
     [[nodiscard]] std::uint32_t adopted() const noexcept { return adopted_; }
 

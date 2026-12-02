@@ -66,6 +66,7 @@
 #include "cores/save_channel.h"
 #include "cores/core_init_host.h"
 #include "cores/save_copy_level.h"
+#include "svc/disc/disc_counters.h"
 #include "infra/fixed_str.h"
 #include "infra/message_sum.h"
 #include "infra/error.h"
@@ -147,8 +148,6 @@ public:
 
     [[nodiscard]] SessionState state() const noexcept { return machine_.state(); }
 
-    proto::link::CoreSession& session() noexcept { return session_; }
-
     [[nodiscard]] const CoreTenancy& tenancy() const noexcept { return tenancy_; }
 
     [[nodiscard]] const HeldTransfer& held() const noexcept {
@@ -156,12 +155,10 @@ public:
         return held_;
     }
 
-    [[nodiscard]] HeldTransfer& held() noexcept {
+    void release_window() noexcept {
         TASTY_SEAT_BODY(LinkSession);
-        return held_;
+        held_.release_window();
     }
-
-    [[nodiscard]] const SlotBindings& slot_bindings() const noexcept { return slot_bindings_; }
 
     [[nodiscard]] const CoreOptionCells& option_cells() const noexcept { return options_; }
 
@@ -179,11 +176,7 @@ public:
         return osd_mask_decoder_;
     }
 
-    [[nodiscard]] svc::disc::DiscReadService& discs() noexcept { return discs_; }
-
     [[nodiscard]] const CoreTerms& core_terms() const noexcept { return terms_; }
-
-    [[nodiscard]] CoreBay& core_bay() noexcept { return tenancy_.bay(); }
 
     [[nodiscard]] const BayReleasesCell& bay_releases() const noexcept {
         return tenancy_.releases();
@@ -194,12 +187,6 @@ public:
     [[nodiscard]] LinkTxChannel<SeatTag::Ui>& ui_inbox() noexcept { return ui_inbox_; }
 
     [[nodiscard]] LinkTxChannel<SeatTag::Input>& input_inbox() noexcept { return input_inbox_; }
-
-    [[nodiscard]] LinkRxChannel<SeatTag::Main>& link_rx() noexcept { return link_rx_; }
-
-    [[nodiscard]] IdentityRecordCell& identity_record_cell() noexcept {
-        return identity_record_cell_;
-    }
 
     [[nodiscard]] std::optional<proto::FioIndexByte> last_download() const noexcept {
         return held_.last_download();
@@ -227,7 +214,7 @@ public:
 
     [[nodiscard]] const OcramFrameLane& frame_lane() const noexcept { return frame_lane_; }
 
-    [[nodiscard]] bool prelude_settled() noexcept;
+    [[nodiscard]] bool prelude_settled() const noexcept;
 
     [[nodiscard]] const FileTxLevelCell& file_tx_level_cell() const noexcept {
         return held_.file_tx_level_cell();
@@ -318,8 +305,6 @@ public:
         return slot_bindings_.save_extent_cell();
     }
 
-    proto::link::BlockSlots& block_slots() noexcept { return slot_bindings_.slots(); }
-
     const SaveImageSource& save_source() const noexcept { return slot_bindings_.save_source(); }
 
     [[nodiscard]] LinkBinder& binder() noexcept { return binder_; }
@@ -352,8 +337,6 @@ public:
 
     [[nodiscard]] CoreEdgeSeq core_edge_seq() const noexcept { return core_edge_seq_; }
 
-    [[nodiscard]] infra::OptRef<cores::Core> live_core() noexcept { return tenancy_.core(); }
-
     [[nodiscard]] Ex<std::optional<UiRequest::LoadCore>> boot(const BootArgs& args);
 
     void hold_core();
@@ -370,6 +353,10 @@ public:
     [[nodiscard]] const proto::ISessionLive& liveness() const noexcept { return *this; }
 
     [[nodiscard]] bool drops_live_pad(const proto::LinkOp& op) noexcept;
+
+    enum class OffLinkCount : std::uint8_t { Refused, Overflowed };
+
+    void count_off_link(OffLinkCount what) noexcept;
     [[nodiscard]] Ex<void> load_core(const LoadRequest& req);
 
     [[nodiscard]] Ex<ExitReboot> shutdown();
@@ -382,9 +369,11 @@ public:
 
     [[nodiscard]] const QuiesceAck& park() const noexcept { return park_; }
 
-    bool ever_running() const noexcept { return ever_running_; }
+    [[nodiscard]] bool ever_running() const noexcept { return ever_running_; }
 
 private:
+    friend struct LinkSessionTestAccess;
+
     [[nodiscard]] bool session_live() const noexcept override;
 
     [[nodiscard]] bool session_live_() const noexcept {
@@ -482,9 +471,7 @@ private:
     StartInFlight start_;
     SessionTally tally_{};
 
-    std::uint32_t disc_sync_decompress_ = 0;
-    std::uint32_t disc_park_timeouts_ = 0;
-    std::uint32_t disc_prefetch_refusals_ = 0;
+    svc::disc::DiscCounters disc_counters_{};
 
     cores::CdFlow cd_flow_{};
 
@@ -512,10 +499,45 @@ private:
     SwitchPark& switch_park_;
     QuiesceAck park_{};
 
-    xthread::PauseGen dropped_gen_{};
-    std::uint32_t holds_at_drop_ = 0;
-    proto::BindGeneration torn_gen_{};
-    proto::BindGeneration torn_done_{};
+    struct TeardownWitness {
+
+        xthread::PauseGen dropped{};
+        std::uint32_t holds_at_drop = 0;
+
+        proto::BindGeneration torn{};
+
+        proto::BindGeneration last_advised{};
+
+        void note_drop(xthread::PauseGen ask, const SpiEncoder& enc) noexcept {
+            dropped = ask;
+            holds_at_drop = enc.holds();
+        }
+
+        [[nodiscard]] bool drained_at(xthread::PauseGen ask, const SpiEncoder& enc) const noexcept {
+            return ask == dropped && enc.holds() != holds_at_drop;
+        }
+
+        void note_census(proto::BindGeneration gen, bool reached) noexcept {
+            torn = reached ? proto::BindGeneration{} : gen;
+        }
+
+        void advise(proto::BindGeneration gen) noexcept {
+            torn = proto::BindGeneration{};
+            last_advised = gen;
+        }
+
+        [[nodiscard]] bool already_advised(proto::BindGeneration gen) const noexcept {
+            return gen == last_advised;
+        }
+
+        [[nodiscard]] bool owes(proto::BindGeneration gen) const noexcept {
+            return torn != proto::BindGeneration{} && gen == torn;
+        }
+
+        void complete() noexcept { torn = proto::BindGeneration{}; }
+    };
+
+    TeardownWitness witness_{};
 
     void take_park_ask_() noexcept;
 

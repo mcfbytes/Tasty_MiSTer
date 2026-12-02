@@ -9,6 +9,7 @@
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
 #include "ui/connect_demand.h"
+#include "ui/page_facts.h"
 #include "ui/types.h"
 #include "ui/row.h"
 #include "ui/page_id.h"
@@ -25,6 +26,9 @@ public:
     virtual ~IHdPlan() = default;
 
     [[nodiscard]] virtual PageId id() const = 0;
+
+    [[nodiscard]] virtual PageFacts facts() const { return kDefaultPageFacts; }
+
     [[nodiscard]] virtual std::string_view title() const = 0;
 
     [[nodiscard]] virtual std::span<const std::reference_wrapper<IRow>> rows() const = 0;

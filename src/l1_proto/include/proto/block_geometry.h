@@ -28,7 +28,6 @@ enum class WindowPolicy : std::uint8_t {
 
 struct BlockGeometry {
     BlockSize block_size{kDefaultBlockBytes};
-    BlockCount window_blocks{};
     WindowPolicy policy = WindowPolicy::Image;
 };
 

@@ -43,14 +43,14 @@ tasty::Exit print_err(const Error& e, const char* what) {
 }
 
 tasty::Exit info(const TastyArgs& a) {
-    auto vfs = svc::Vfs::create_at("/");
+    auto vfs = svc::Vfs::create_host("/");
     if (!vfs)
         return print_err(vfs.error(), "Vfs");
     return tasty_info_movie(*vfs, a.movie.view());
 }
 
 tasty::Exit check(const TastyArgs& a) {
-    auto vfs = svc::Vfs::create_at("/");
+    auto vfs = svc::Vfs::create_host("/");
     if (!vfs)
         return print_err(vfs.error(), "Vfs");
     return tasty_check_movie(*vfs, TastyFiles{.movie = a.movie.view(), .rom = a.rom.view()});

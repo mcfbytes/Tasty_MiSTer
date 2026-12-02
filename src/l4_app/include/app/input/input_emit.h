@@ -53,9 +53,11 @@ public:
         const xthread::WakeFlag& edge_reset,
         hal::ISpiTransport& link,
         proto::ILinkRouter& router,
+        os::IClock& clock,
         PadRelayEnds relay = {}
     ) noexcept
         : edge_reset_(edge_reset),
+          clock_(clock),
           ps2_(link, router),
           relay_ends_(relay) {}
 
@@ -86,6 +88,8 @@ private:
     svc::input::InputEmitter em_{};
 
     const xthread::WakeFlag& edge_reset_;
+
+    os::IClock& clock_;
 
     proto::link::SpiPs2Decoder ps2_;
 

@@ -18,6 +18,7 @@
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <variant>
 
 namespace mister::proto::link {
 
@@ -377,14 +378,14 @@ bool BlockSlots::submit_create(
 
 bool BlockSlots::submit_write(
     SlotIndex slot,
-    const SaveSlotRule::Plan& plan,
+    const SaveSlotRule::Write& w,
     const BlockBacking& backing
 ) noexcept {
     if (!storage_live_ || !chan_)
         return false;
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
-            StorageRequest::Write{.offset = plan.offset, .bytes = plan.len},
+            StorageRequest::Write{.offset = w.offset, .bytes = w.len},
             request_head_(slot, backing)
         )
     );
@@ -872,17 +873,17 @@ Ex<std::span<std::uint8_t>> BlockSlots::drain_write_(
     }
 
     const std::span<std::uint8_t> drain = chan_->claim(slot);
+
+    if (!payload.fits_in(drain)) {
+        return std::unexpected(slot.refusal(Errc::io, ERR_SITE()));
+    }
     const std::span<std::uint8_t> part = payload.first_in(drain);
 
-    if (payload.fits_in(drain))
-        std::memset(part.data(), 0, part.size());
+    std::memset(part.data(), 0, part.size());
     hal::Selected cs(link, hal::ChipSelect::Io);
 
     if (auto r = link.transfer(ack.with_opcode(UioOp::SectorWr)); !r) {
         return std::unexpected(r.error());
-    }
-    if (!payload.fits_in(drain)) {
-        return std::unexpected(slot.refusal(Errc::io, ERR_SITE()));
     }
     if (auto r = link.block_read(part); !r) {
         return std::unexpected(r.error());
@@ -910,8 +911,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_write(
     }
 
     if (policy == WindowPolicy::Extentless) {
-        const SaveSlotRule::Plan whole{
-            .act = SaveSlotRule::Act::Write,
+        const SaveSlotRule::Write whole{
             .offset = block_size.position_of(req.lba),
             .len = block_size.window_bytes(req.block_count)
         };
@@ -926,18 +926,26 @@ Ex<BlockSlots::Pass> BlockSlots::serve_write(
         .deferred_create = s.deferred_create
     };
     const SaveSlotRule::Plan plan = rule.plan_write(req.lba, block_size, req.block_count);
-    if (plan.act == SaveSlotRule::Act::Discard) {
-        ++diag_.discarded_writes;
-        return Pass::Answered;
-    }
-    if (plan.act == SaveSlotRule::Act::Create) {
+    switch (plan.act()) {
+        case SaveSlotRule::Act::Discard:
+            ++diag_.discarded_writes;
+            return Pass::Answered;
+        case SaveSlotRule::Act::Create: {
 
-        if (!submit_create(req.slot, plan.len, backing))
-            ++diag_.write_failures;
-        return Pass::Answered;
+            const auto* c = std::get_if<SaveSlotRule::Create>(&plan.arm);
+            if (c == nullptr || !submit_create(req.slot, c->len, backing))
+                ++diag_.write_failures;
+            return Pass::Answered;
+        }
+        case SaveSlotRule::Act::Write: {
+            const auto* w = std::get_if<SaveSlotRule::Write>(&plan.arm);
+            if (w == nullptr || !submit_write(req.slot, *w, backing))
+                ++diag_.write_failures;
+            return Pass::Answered;
+        }
+        case SaveSlotRule::Act::kCount:
+            break;
     }
-    if (!submit_write(req.slot, plan, backing))
-        ++diag_.write_failures;
     return Pass::Answered;
 }
 

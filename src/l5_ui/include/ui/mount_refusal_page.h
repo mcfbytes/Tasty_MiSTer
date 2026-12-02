@@ -19,7 +19,7 @@ public:
 
     PageId id() const override {
         TASTY_SEAT_BODY(MountRefusalPage);
-        return PageId::Info;
+        return PageId::MountRefusal;
     }
 
     PageFacts facts() const override;

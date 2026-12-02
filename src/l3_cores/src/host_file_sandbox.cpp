@@ -30,9 +30,9 @@ HostFileSandbox::Kind HostFileSandbox::kind(std::string_view guest_path) const {
     const auto host = resolve(guest_path);
     if (!host)
         return Kind::Absent;
-    if (vfs_->dir_exists(*host))
+    if (vfs_->probe().dir_exists(*host))
         return Kind::Dir;
-    if (vfs_->file_exists(*host))
+    if (vfs_->probe().file_exists(*host))
         return Kind::File;
     return Kind::Absent;
 }
@@ -48,7 +48,7 @@ Ex<std::chrono::sys_seconds> HostFileSandbox::modified(std::string_view guest_pa
     const auto host = resolve(guest_path);
     if (!host)
         return std::unexpected(host.error());
-    return vfs_->modified(*host);
+    return vfs_->probe().modified(*host);
 }
 
 Ex<std::unique_ptr<svc::IFile>> HostFileSandbox::open(
@@ -99,12 +99,12 @@ Ex<void> HostFileSandbox::move(const svc::MoveNames& guest_names) {
     return card.move(svc::MoveNames{.from = *from, .to = *to});
 }
 
-Ex<svc::Vfs::Space> HostFileSandbox::space() const {
-    return vfs_->space(root_);
+Ex<svc::StorageProbe::Space> HostFileSandbox::space() const {
+    return vfs_->probe().space(root_);
 }
 
 Ex<void> HostFileSandbox::make_root() {
-    if (vfs_->dir_exists(root_))
+    if (vfs_->probe().dir_exists(root_))
         return {};
     svc::CardWriter card{*vfs_};
     return card.ensure_dir(root_);

@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string_view>
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -68,13 +67,6 @@ public:
 
     template <class Pred>
     bool select_next(Pred&& pred, Wrap wrap) noexcept;
-
-    void next_group() noexcept;
-    void prev_group() noexcept;
-
-    void seek_letter(char c) noexcept;
-
-    void select_named(std::string_view name) noexcept;
 
     RowCount page_step() const noexcept;
 

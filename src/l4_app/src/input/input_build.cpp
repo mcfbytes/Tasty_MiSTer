@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "infra/seat.h"
+#include "infra/error.h"
 #include "infra/prelude.h"
 #include "app/input/input_build.h"
 
@@ -16,7 +17,7 @@ InputBuild::InputBuild(const svc::Vfs& vfs, Ends ends, std::string_view input_di
         n_enum_fail_.add(1);
     }
 
-    (void)en_.load_maps_for(std::string_view{}, false);
+    (void)en_.load_maps_for(svc::CoreSlug{}, false);
 
     {
         const SeatScope stands_in_for_diag{kSeat};
@@ -59,8 +60,11 @@ bool InputBuild::rebind_round() {
 
         const CoreInputFacts facts = ends_.facts.sample().value;
         const cores::HostPolicy& host = facts.policy();
+        const auto core = svc::CoreSlug::of(facts.core.view());
+        if (!core)
+            fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
         (void)en_.load_maps_for(
-            facts.core.view(),
+            *core,
             host.front_end,
             host.analog_reshape,
             facts.plan,

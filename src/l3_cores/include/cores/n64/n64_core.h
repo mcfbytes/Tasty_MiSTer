@@ -46,7 +46,7 @@ public:
     static constexpr IoIndex kDdDiskIndex = n64::kDdDiskIndex;
     static constexpr IoIndex kDdIplIndex = n64::kDdIplIndex;
 
-    [[nodiscard]] std::uint64_t bytes_sent() const noexcept { return bytes_sent_; }
+    [[nodiscard]] proto::FileSize bytes_sent() const noexcept { return bytes_sent_; }
 
     [[nodiscard]] std::uint32_t transfers() const noexcept { return transfers_; }
 
@@ -117,11 +117,9 @@ private:
 
     [[nodiscard]] n64::SaveLayoutKey layout_key(n64::SaveRowCount rows) const noexcept override;
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override { return bytes_sent_; }
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override { return bytes_sent_; }
 
     [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return crc32_; }
-
-    void adopt_save_plan_(const n64::SaveRows& plan, std::string_view image);
 
     [[nodiscard]] n64::Options options_() const noexcept;
 
@@ -133,7 +131,7 @@ private:
 
     n64dd::CoreDir core_dir_{};
     svc::Crc32 crc32_{};
-    std::uint64_t bytes_sent_ = 0;
+    proto::FileSize bytes_sent_{};
     std::uint32_t transfers_ = 0;
     proto::FioIndexByte last_index_{};
     std::uint32_t save_plan_errors_ = 0;

@@ -21,8 +21,6 @@ public:
 
     [[nodiscard]] virtual std::unique_ptr<svc::IFile> take_image() = 0;
 
-    virtual void mark_staged() noexcept = 0;
-
     virtual void mark_torn() noexcept = 0;
 
     [[nodiscard]] virtual std::string_view error() const noexcept = 0;

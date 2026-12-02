@@ -48,12 +48,12 @@ public:
 
     bool dir_exists(std::string_view path) const override {
         TASTY_SEAT_BODY(VfsBrowseSource);
-        return vfs_.dir_exists(path);
+        return vfs_.probe().dir_exists(path);
     }
 
     bool file_exists(std::string_view path) const override {
         TASTY_SEAT_BODY(VfsBrowseSource);
-        return vfs_.file_exists(path);
+        return vfs_.probe().file_exists(path);
     }
 
     std::string_view root_path() const override {

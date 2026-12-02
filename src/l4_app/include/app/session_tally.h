@@ -33,6 +33,9 @@ struct SessionTally {
 
     infra::Tally pad_ops_off_carrier{};
 
+    infra::Tally off_link_op_refusals{};
+    infra::Tally off_link_op_overflows{};
+
     Error last_error{};
 };
 

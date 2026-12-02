@@ -107,6 +107,10 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
         f->remaining.settle_one();
 
     switch (kind) {
+        case StagedFrame::Kind::FbufProbe:
+            if (r.window == proto::LinkEvent::ReplyWindow::FbufAck)
+                stats_.fb_ack = r.word;
+            break;
         case StagedFrame::Kind::FbufProbes:
             switch (r.window) {
                 case proto::LinkEvent::ReplyWindow::FbufAck:
@@ -268,7 +272,7 @@ void PreludeComposer::service_stream_() noexcept {
 
 void PreludeComposer::service_wheel_() noexcept {
 
-    if (step_ != PreludeStep::Idle || !bound_ok_)
+    if (step_ != PreludeStep::Idle || !bound_ok_ || w_.output == hal::OutputKind::Fixed)
         return;
     const auto core = w_.wire.bound_core();
     const auto latch = w_.wire.geo_latch();
@@ -383,7 +387,32 @@ void PreludeComposer::service() noexcept {
         }
     }
 
-    if (step_ == PreludeStep::Owed && bound_ok_ && !began_ && fbuf_owed_ && w_.wire.may_stage()) {
+    if (w_.output == hal::OutputKind::Fixed
+        && step_ == PreludeStep::Owed
+        && bound_ok_
+        && !began_
+        && fbuf_owed_
+        && w_.wire.may_stage()
+        && stage_(
+            infra::make<StagedFrame>(StagedFrame::FbufProbe{}),
+            StagedFrame::Kind::FbufProbe,
+            kFbufProbeReplies
+        )) {
+        fbuf_owed_ = false;
+        filter_owed_ = false;
+        began_ = true;
+        mode_in_block_done_ = shadow_done_ = true;
+        tail_done_ = false;
+        release_ = Release::AudioTail;
+        ++stats_.steps;
+    }
+
+    if (w_.output != hal::OutputKind::Fixed
+        && step_ == PreludeStep::Owed
+        && bound_ok_
+        && !began_
+        && fbuf_owed_
+        && w_.wire.may_stage()) {
         const StagedFrame::FbufProbes p{.ar_custom = inputs_.ar_custom};
         if (stage_(
                 infra::make<StagedFrame>(p),

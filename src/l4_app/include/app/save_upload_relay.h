@@ -98,6 +98,12 @@ public:
     void on(const Ask::Resume& a, const RelayStamp& h, Job& job) noexcept;
     void misrouted(const Ask& m, Job& job) noexcept;
 
+    void on(const proto::SaveAct::Done& d, Loan& l) noexcept;
+    void on(const proto::SaveAct::Open& o, Loan& l) noexcept;
+    void on(const proto::SaveAct::Read& r, Loan& l) noexcept;
+    void on(const proto::SaveAct::Close& c, Loan& l) noexcept;
+    void misrouted(const proto::SaveAct& a, Loan& l) noexcept;
+
     [[nodiscard]] std::uint32_t started() const noexcept { return rt_.started.get(); }
 
     [[nodiscard]] std::uint32_t acts() const noexcept { return rt_.acts.get(); }
@@ -128,7 +134,10 @@ private:
 
     void land_(Loan&& l) noexcept;
 
-    [[nodiscard]] bool write_(const proto::SaveAct& a, Loan& l) noexcept;
+    void resume_(Loan& l) noexcept;
+
+    void refuse_() noexcept;
+    void fault_() noexcept;
     void start_() noexcept;
 
     void cut_() noexcept;

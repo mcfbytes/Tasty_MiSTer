@@ -62,23 +62,25 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
 
         const svc::DirectVideo dv = svc::direct_video_resolved(cfg);
         dv_cell_.publish(svc::wire_of(dv));
-        cfg.waitmount[0] = '\0';
+        svc::ConfigBuilder edit{cfg};
+        edit.values().waitmount[0] = '\0';
         if (!strict_ && dv != svc::DirectVideo::Off)
-            cfg.direct_video = 0;
+            edit.values().direct_video = 0;
+        cfg = edit.finish();
     }
     if (!boot_pending_)
         return out;
 
-    if (cfg.waitmount[0] != '\0' && !cores::profile_for(conf_name).host.front_end) {
-        if (!wait_for_mount_(cfg.waitmount))
+    if (cfg.values().waitmount[0] != '\0' && !cores::profile_for(conf_name).host.front_end) {
+        if (!wait_for_mount_(cfg.values().waitmount))
             out.waitmount_exhausted = true;
     }
     boot_handoff_.clear();
-    if (const launcher::LauncherProfile* l = launcher::launcher_for_main(cfg.main)) {
+    if (const launcher::LauncherProfile* l = launcher::launcher_for_main(cfg.values().main)) {
         out.launcher = infra::OptRef<const launcher::LauncherProfile>{*l};
         return out;
     }
-    if (auto exe = alternate_executable(vfs_, cfg.main, self_exe_path())) {
+    if (auto exe = alternate_executable(vfs_, cfg.values().main, self_exe_path())) {
         boot_handoff_ = std::move(*exe);
     }
     return out;

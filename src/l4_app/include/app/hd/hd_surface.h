@@ -4,21 +4,46 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 #include "app/fb_view.h"
 #include "app/hd_rect.h"
 #include "app/output_size.h"
 #include "app/row_bytes.h"
+#include "hal/fb_layout.h"
+#include "hal/fb_scanout_caps.h"
+#include "infra/byte_count.h"
 
 namespace mister::app::hd {
+
+inline constexpr hal::FbLayout kCanvasLayout = hal::FbLayout::of(
+    hal::FbFormat::Rgb565,
+    hal::ChannelOrder::Rgb
+);
+
+struct HdSlots {
+    hal::FbLayout layout = kCanvasLayout;
+    RowBytes stride{};
+    std::array<std::uint32_t, 2> offset{};
+
+    [[nodiscard]] static constexpr HdSlots past_header(
+        hal::FbLayout layout,
+        RowBytes stride,
+        infra::ByteCount second
+    ) noexcept {
+        return HdSlots{
+            layout,
+            stride,
+            {kFramebufferPageBytes, static_cast<std::uint32_t>(second.size())}
+        };
+    }
+};
 
 struct HdSurface {
     std::uint32_t w = 0;
     std::uint32_t h = 0;
-    RowBytes stride{};
-    FbView::FbFormat format = FbView::FbFormat::Rgb565;
-    std::array<std::uint32_t, 2> slot{};
+    HdSlots slots{};
 
     [[nodiscard]] constexpr OutputSize size() const noexcept {
         return OutputSize{OutputPixels::of(w), OutputPixels::of(h)};
@@ -26,40 +51,61 @@ struct HdSurface {
 
     [[nodiscard]] constexpr HdRect bounds() const noexcept { return size().bounds(); }
 
-    [[nodiscard]] constexpr bool stride_ok() const noexcept { return rgb565_row_holds(stride, w); }
-
-    [[nodiscard]] constexpr std::size_t pixel_count() const noexcept {
-        return frame_bytes() / kRgb565PixelBytes;
+    [[nodiscard]] constexpr std::size_t canvas_pixels() const noexcept {
+        return std::size_t{w} * std::size_t{h};
     }
 
-    [[nodiscard]] constexpr std::size_t byte_offset(
+    [[nodiscard]] constexpr std::size_t canvas_bytes() const noexcept {
+        return canvas_pixels() * kRgb565PixelBytes;
+    }
+
+    [[nodiscard]] constexpr PixelBytes slot_pixel_bytes() const noexcept {
+        return PixelBytes::of(slots.layout.pixel_bytes());
+    }
+
+    [[nodiscard]] constexpr bool slot_stride_ok() const noexcept {
+        return slots.stride.holds(w, slot_pixel_bytes());
+    }
+
+    [[nodiscard]] constexpr std::size_t slot_bytes() const noexcept {
+        return rows_span(slots.stride, h);
+    }
+
+    [[nodiscard]] constexpr std::size_t slot_byte_offset(
         std::uint32_t x,
         std::uint32_t y
     ) const noexcept {
-        return row_start(stride, y) + std::size_t{x} * kRgb565PixelBytes;
-    }
-
-    [[nodiscard]] constexpr std::size_t frame_bytes() const noexcept {
-        return rows_span(stride, h);
-    }
-
-    [[nodiscard]] constexpr std::uint32_t row_len() const noexcept {
-        return rgb565_row_pixels(stride);
+        return row_start(slots.stride, y) + slot_pixel_bytes().span(x);
     }
 };
 
+[[nodiscard]] constexpr std::optional<hal::FbLayout> slot_layout(
+    const hal::FbScanoutCaps& caps
+) noexcept {
+    if (caps.reads(kCanvasLayout))
+        return kCanvasLayout;
+    for (const hal::FbLayout& l : caps.layouts) {
+        if (l.format == hal::FbFormat::Argb8888)
+            return l;
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] constexpr std::optional<HdSurface> fit_surface(
     std::size_t region_len,
-    OutputSize out
+    OutputSize out,
+    const hal::FbScanoutCaps& caps
 ) noexcept {
 
     constexpr std::uint64_t kFullPixels = 1920u * 1080u;
     constexpr std::uint32_t kBigOutputScale = 2;
 
     constexpr std::uint32_t kMinWidth = 320, kMinHeight = 240;
-    constexpr std::uint32_t kRowAlignMask = 16 - 1u;
-    constexpr std::uint32_t kSlotAlignMask = kFramebufferSlotAlign - 1u;
+    constexpr std::size_t kRowAlign = 16;
     if (out.empty())
+        return std::nullopt;
+    const std::optional<hal::FbLayout> layout = slot_layout(caps);
+    if (!layout || caps.slot_pitch.empty())
         return std::nullopt;
     OutputSize size = out;
     if (size.area() > PixelCount::truncating(kFullPixels))
@@ -68,19 +114,25 @@ struct HdSurface {
     const auto [w, h] = fb_axis_words(size.w, size.h);
     if (w < kMinWidth || h < kMinHeight)
         return std::nullopt;
-    const RowBytes stride = rgb565_row_aligned(w, kRowAlignMask);
-    const std::uint32_t bytes = stride.span_u32(h);
-    const std::uint32_t slot0 = kFramebufferPageBytes;
-    const std::uint32_t slot1 = (slot0 + bytes + kSlotAlignMask) & ~kSlotAlignMask;
-    if (std::uint64_t{slot1} + bytes > region_len)
+    if (w > std::numeric_limits<std::uint16_t>::max())
         return std::nullopt;
-    return HdSurface{
-        .w = w,
-        .h = h,
-        .stride = stride,
-        .format = FbView::FbFormat::Rgb565,
-        .slot = {slot0, slot1}
-    };
+    if (caps.max_width && os::ScreenColumns{w} > *caps.max_width)
+        return std::nullopt;
+    if (caps.max_height && os::ScreenLines{h} > *caps.max_height)
+        return std::nullopt;
+    const RowBytes stride = PicturePixels::of(w).aligned_row(
+        PixelBytes::of(layout->pixel_bytes()),
+        RowAlign::of(kRowAlign),
+        caps.stride_grid
+    );
+    const auto bytes = infra::ByteCount::of(rows_span(stride, h));
+    const infra::ByteCount slot1 = infra::affine::rounded_up_to(bytes, caps.slot_pitch)
+        + infra::ByteCount::of(kFramebufferPageBytes);
+    if (slot1 + bytes > infra::ByteCount::of(region_len))
+        return std::nullopt;
+    if (slot1 > infra::ByteCount::of(std::numeric_limits<std::uint32_t>::max()))
+        return std::nullopt;
+    return HdSurface{.w = w, .h = h, .slots = HdSlots::past_header(*layout, stride, slot1)};
 }
 
 }

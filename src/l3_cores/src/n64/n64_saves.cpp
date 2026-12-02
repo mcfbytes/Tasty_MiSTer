@@ -18,27 +18,30 @@ Ex<void> SaveChannel::plan(
     const ILayoutKeySource& live,
     std::string_view image_path,
     std::string_view core_dir,
-    std::span<const SavePartition> declared
+    const SaveRows& rows
 ) {
     clear();
 
-    layout_key_ = live.layout_key(SaveRowCount::truncating(declared.size()));
+    const SaveRowCount n = rows.count.fits() ? rows.count : SaveRowCount::truncating(kMaxSaveRows);
+    infra::IndexedArray<SavePartition, kMaxSaveRows, SaveRow> declared{};
+    for (SaveRow row{}; row != n.end(); row = row.next())
+        declared[row] = save_row_partition(infra::at_index(rows.kinds, row), rows.cart);
+
+    FixedStr<kPathChars + 1, StrFit::Clip> path{};
+    (void)path.assign(image_path);
+
+    layout_key_ = live.layout_key(n);
     layout_set_ = true;
 
-    if (declared.empty()) {
+    if (n.none()) {
         mount_plan_.emplace();
         return {};
-    }
-    if (declared.size() > kMaxSaveRows) {
-        return std::unexpected(
-            Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(declared.size())}
-        );
     }
 
     NvramPolicy policy{};
     policy.naming = SaveNaming::PerImagePartition;
     policy.directory = core_dir;
-    auto loaded = NvramStore::load(policy, image_path, declared);
+    auto loaded = NvramStore::load(policy, path.view(), declared.prefix(n));
     if (!loaded)
         return std::unexpected(loaded.error());
     store_.emplace(std::move(*loaded));
@@ -50,16 +53,16 @@ Ex<void> SaveChannel::plan(
     bool ok = stock.assign(svc::kSavesPrefix);
     ok = ok && stock.append(core_dir);
     ok = ok && stock.append("/");
-    ok = ok && stock.append(infra::stem(image_path));
+    ok = ok && stock.append(infra::stem(path.view()));
     ok = ok && stock.append(".sav");
     if (!ok)
         stock.clear();
 
     mount_plan_.emplace();
-    const SaveRowCount n = SaveRowCount::truncating(
+    const SaveRowCount mounted = SaveRowCount::truncating(
         std::min<std::size_t>(store_->partitions().size(), MountPlan::kMaxMounts)
     );
-    for (SaveRow row{}; row != n.end(); row = row.next()) {
+    for (SaveRow row{}; row != mounted.end(); row = row.next()) {
         mount_plan_->add(mount_at(row));
     }
     return {};

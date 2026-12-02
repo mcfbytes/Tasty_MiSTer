@@ -15,9 +15,9 @@
 #include "infra/affine.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "infra/seat.h"
 #include "proto/types.h"
 #include "svc/archive.h"
-#include "svc/asset_name.h"
 #include "svc/asset_query.h"
 #include "svc/dir_entry.h"
 #include "svc/durable_write.h"
@@ -27,12 +27,12 @@
 #include "svc/scan_filter.h"
 #include "svc/search_policy.h"
 #include "svc/types.h"
-#include "infra/seat.h"
 
 namespace mister::svc {
 
-class MemoryMounts;
+class VfsSource;
 class CardWriter;
+class Vfs;
 
 using proto::FileSize;
 
@@ -51,42 +51,11 @@ struct StorageRoot {
     [[nodiscard]] bool on_usb() const noexcept { return usb.has_value(); }
 };
 
-class Vfs {
+class StorageProbe {
     TASTY_SEAT_EXEMPT(const_shared);
 
 public:
-    ~Vfs();
-    Vfs(Vfs&&) noexcept;
-    Vfs& operator=(Vfs&&) noexcept;
-    Vfs(const Vfs&) = delete;
-    Vfs& operator=(const Vfs&) = delete;
-
-    [[nodiscard]] static Ex<Vfs> create(RootChoice choice);
-
-    [[nodiscard]] static Ex<Vfs> create_at(std::string_view root_path);
-
-    const std::string& root_path() const noexcept { return root_path_; }
-
-    const StorageRoot& root() const noexcept { return root_; }
-
-    [[nodiscard]] Ex<std::string> resolve(std::string_view rel, const SearchPolicy& policy) const;
-
-    Ex<std::unique_ptr<IFile>> open(std::string_view path, OpenMode mode) const;
-
-    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_zip_by_crc(
-        std::string_view path,
-        Crc32 crc
-    ) const;
-
-    [[nodiscard]] Ex<std::unique_ptr<IArchive>> open_archive(
-        std::string_view path,
-        std::size_t max_entries
-    ) const;
-
-    Ex<std::vector<DirEntry>> scan(std::string_view dir, const ScanFilter& f) const;
-
-    [[nodiscard]] Ex<std::vector<DirEntry>> list_names(std::string_view dir) const;
-    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_named(std::string_view path, OpenMode mode) const;
+    explicit StorageProbe(const Vfs& card) noexcept : card_(card) {}
 
     bool dir_exists(std::string_view path) const noexcept;
     bool file_exists(std::string_view path) const noexcept;
@@ -109,16 +78,61 @@ public:
 
     [[nodiscard]] Ex<Space> space(std::string_view path) const;
 
-    using DurabilityLog = DurableWrite::DurabilityLog;
-    static DurabilityLog durability_log() noexcept;
+private:
+    const Vfs& card_;
+};
 
-    static bool extension_matches(std::string_view filename, std::string_view packed_extensions) {
-        return asset_name::extension_matches(filename, packed_extensions);
-    }
+class ArchiveOpener {
+    TASTY_SEAT_EXEMPT(const_shared);
 
-    static std::optional<Crc32> parse_crc_name(std::string_view filename, std::string_view ext) {
-        return asset_name::parse_crc_name(filename, ext);
-    }
+public:
+    explicit ArchiveOpener(const Vfs& card) noexcept : card_(card) {}
+
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_by_crc(std::string_view path, Crc32 crc) const;
+
+    [[nodiscard]] Ex<std::unique_ptr<IArchive>> open(
+        std::string_view path,
+        std::size_t max_entries
+    ) const;
+
+private:
+    const Vfs& card_;
+};
+
+class Vfs {
+    TASTY_SEAT_EXEMPT(const_shared);
+
+public:
+    ~Vfs();
+    Vfs(Vfs&&) noexcept;
+    Vfs& operator=(Vfs&&) noexcept;
+    Vfs(const Vfs&) = delete;
+    Vfs& operator=(const Vfs&) = delete;
+
+    [[nodiscard]] static Ex<Vfs> create(RootChoice choice);
+
+    [[nodiscard]] static Ex<Vfs> create_host(std::string_view root_path);
+
+    const std::string& root_path() const noexcept { return root_path_; }
+
+    const StorageRoot& root() const noexcept { return root_; }
+
+    [[nodiscard]] StorageProbe probe() const noexcept { return StorageProbe{*this}; }
+
+    [[nodiscard]] ArchiveOpener archives() const noexcept { return ArchiveOpener{*this}; }
+
+    [[nodiscard]] Ex<std::string> resolve(std::string_view rel, const SearchPolicy& policy) const;
+
+    Ex<std::unique_ptr<IFile>> open(std::string_view path, OpenMode mode) const;
+
+    Ex<std::vector<DirEntry>> scan(std::string_view dir, const ScanFilter& f) const;
+
+    [[nodiscard]] Ex<std::vector<DirEntry>> list_names(std::string_view dir) const;
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_named(std::string_view path, OpenMode mode) const;
+
+    using DurabilityLog = mister::svc::DurabilityLog;
+
+    [[nodiscard]] DurabilityLog durability_log() const noexcept { return durable_.log(); }
 
     using AssetQuery = svc::AssetQuery;
     [[nodiscard]] Ex<std::string> find_game_asset(const AssetQuery& q) const;
@@ -126,17 +140,13 @@ public:
 private:
     friend struct VfsTestAccess;
     friend class CardWriter;
+    friend class ArchiveOpener;
 
     Vfs(StorageRoot root, std::string root_path);
 
     Ex<std::unique_ptr<IFile>> open_backend_(std::string_view path, OpenMode mode) const;
 
     Ex<std::unique_ptr<IFile>> open_named_(std::string_view path, OpenMode mode) const;
-    [[nodiscard]] std::optional<Ex<std::unique_ptr<IFile>>> open_memory_(
-        const std::string& full,
-        OpenMode mode
-    ) const;
-    Ex<std::unique_ptr<IFile>> open_file_(const std::string& full, OpenMode mode) const;
     [[nodiscard]] std::string composed_(std::string_view path) const;
 
     Ex<std::unique_ptr<IFile>> open_write_(std::string_view path, OpenMode mode) const;
@@ -153,8 +163,9 @@ private:
 
     StorageRoot root_{};
     std::string root_path_;
-    std::unique_ptr<MemoryMounts> memory_;
     DurableWrite durable_;
+
+    std::unique_ptr<VfsSource> source_;
 };
 
 }

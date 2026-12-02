@@ -118,7 +118,7 @@ Ex<bool> StMediaLadder::on_step() {
             const Rung next = first ? Rung::Acsi1 : Rung::Cart;
 
             const std::string& path = paths_[slot];
-            if (!mount_outstanding() && (path.empty() || !vfs_.file_exists(path))) {
+            if (!mount_outstanding() && (path.empty() || !vfs_.probe().file_exists(path))) {
                 rung_ = next;
                 return false;
             }

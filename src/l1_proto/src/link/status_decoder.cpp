@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proto/link/status_decoder.h"
 
-#include <optional>
-
 namespace mister::proto::link {
 
 void StatusDecoder::service() noexcept {
@@ -12,11 +10,16 @@ void StatusDecoder::service() noexcept {
         ++flush_refusals_;
         return;
     }
-    const std::optional<StatusChange> change = source_.get().take(last_, words_);
-    if (!change)
+
+    const auto taken = source_.get().take(last_);
+    if (!taken) {
+        ++read_failures_;
         return;
-    last_ = *change;
-    if (!session_.adopt_from_core(words_))
+    }
+    if (!*taken)
+        return;
+    last_ = (*taken)->change;
+    if (!session_.adopt_from_core((*taken)->words))
         ++flush_refusals_;
     published_ = session_.status().value();
     cell_.publish(published_);

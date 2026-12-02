@@ -20,6 +20,7 @@
 #include "hal/posted_pair.h"
 #include "hal/proven_lw.h"
 #include "hal/reach_lend.h"
+#include "hal/scanout_ask.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/unique_fd.h"
@@ -45,9 +46,10 @@ class Bridges final : public hal::IBridgeSequencer,
 public:
     Bridges(
         const hal::BoardProfile& row,
-        const Programmer& programmer,
+        Programmer& programmer,
         FabricReach& reach,
         infra::OptRef<FbScanout> scanout,
+        infra::OptRef<const hal::ScanoutAskCell> asks,
         const os::IFbdevProbe& probe,
         const os::IClock& clock,
         os::IDelay& delay,
@@ -62,9 +64,14 @@ public:
 
     [[nodiscard]] Ex<void> post_program(const hal::EntryVerdict& verdict) override;
 
+    [[nodiscard]] bool adopt_boot_core() override;
+
     [[nodiscard]] Ex<void> request_board_reset() override;
 
     void leave_for_handoff() noexcept override;
+
+    void serve_scanout() noexcept override;
+    [[nodiscard]] bool scanout_unread() const noexcept override;
 
     [[nodiscard]] Ex<hal::ReachLend> lend() override;
 
@@ -95,8 +102,10 @@ private:
     ) const;
     void enter_(const hal::EntryVerdict::Enter& e);
     void enter_scanout_() noexcept;
+    void apply_scanout_() noexcept;
+    [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;
-    void drop_untouched_() noexcept;
+    [[noreturn]] void end_on_foreign_fabric_() const noexcept;
     [[nodiscard]] Ex<void> leave_(
         const char* going_on,
         OnStuck on_stuck,
@@ -115,9 +124,10 @@ private:
     void sleep_quiesce_() noexcept;
 
     const hal::BoardProfile& row_;
-    const Programmer& programmer_;
+    Programmer& programmer_;
     FabricReach& reach_;
     infra::OptRef<FbScanout> scanout_;
+    infra::OptRef<const hal::ScanoutAskCell> asks_;
     const os::IFbdevProbe& probe_;
     const os::IClock& clock_;
     os::IDelay& delay_;
@@ -130,6 +140,8 @@ private:
     std::optional<EnteredCore> entered_;
     Run run_ = Run::Low;
     bool marked_ = false;
+    bool adopted_ = false;
+    bool adopt_pending_ = false;
 
     std::array<infra::PathText, MarkerScan::kMax> deferred_{};
     std::size_t deferred_count_ = 0;
@@ -138,7 +150,10 @@ private:
     bool lending_ = false;
     hal::LwViewCount views_{};
     bool told_unknown_ = false;
+    bool told_no_block_ = false;
     os::RawMonotonicClock::time_point last_access_{};
+    hal::ScanoutAskCell::Reader ask_reader_{};
+    std::optional<hal::ScanoutAsk> wanted_{};
 };
 
 }

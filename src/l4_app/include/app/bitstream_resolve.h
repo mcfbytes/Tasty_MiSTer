@@ -40,8 +40,11 @@ namespace mister::app {
 
 [[nodiscard]] bool validate_load(const svc::Vfs& vfs, const UiRequest::LoadCore& req);
 
-inline constexpr std::string_view kFrontEndImage = "menu.rbf";
+inline constexpr char kFrontEndImageText[] = "menu.rbf";
+inline constexpr std::string_view kFrontEndImage = kFrontEndImageText;
 [[nodiscard]] bool names_front_end_image(std::string_view rel, XmlKind kind) noexcept;
+
+[[nodiscard]] bool names_sd_root_front_end(std::string_view resolved) noexcept;
 
 [[nodiscard]] bool same_image_name(std::string_view rel, std::string_view image) noexcept;
 

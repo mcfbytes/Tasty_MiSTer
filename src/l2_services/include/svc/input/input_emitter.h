@@ -14,7 +14,6 @@
 #include "proto/link/pad_relay.h"
 #include "proto/link/relay_pad_encoder.h"
 #include "proto/link_frame.h"
-#include "svc/input/axis_cal.h"
 #include "svc/types.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -72,19 +71,6 @@ public:
     );
 
     [[nodiscard]] Ex<unsigned> service_joysticks(proto::ILinkFrame& frame, bool local_walk = true);
-    [[nodiscard]] Ex<bool> push_paddle(
-        proto::ILinkFrame& frame,
-        PlayerIndex player,
-        std::int32_t raw,
-        const AxisCal& cal
-    );
-    [[nodiscard]] Ex<bool> push_spinner(
-        proto::ILinkFrame& frame,
-        PlayerIndex player,
-        std::int32_t delta
-    );
-
-    unsigned axis_range_zero() const noexcept { return axis_range_zero_; }
 
 private:
     [[nodiscard]] proto::ILinkPadEncoder& route() noexcept {
@@ -149,7 +135,6 @@ private:
     };
 
     infra::IndexedArray<PlayerMasks, kMaxPlayers, PlayerIndex> masks_{};
-    unsigned axis_range_zero_ = 0;
 };
 
 }

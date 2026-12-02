@@ -409,7 +409,7 @@ private:
     std::string_view path,
     const MovieArchiveFormat& format
 ) {
-    auto a = vfs.open_archive(path, MovieArchiveFormat::kMembersMax);
+    auto a = vfs.archives().open(path, MovieArchiveFormat::kMembersMax);
     if (!a) {
         const Error e = a.error();
         if (e.code != Errc::bad_format)

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 
 #include "hal/types.h"
@@ -15,7 +16,7 @@ namespace mister::hal {
 struct PhysRegion {
     os::PhysAddr phys;
     std::size_t len;
-    const char* name;
+    std::string_view name;
 
     [[nodiscard]] constexpr os::PhysAddr end() const noexcept { return phys.advanced(len); }
 };

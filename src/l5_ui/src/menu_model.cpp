@@ -109,16 +109,23 @@ bool MenuModel::allow_cfg_switch() const {
 
 namespace {
 
-std::optional<std::string_view> declared_title(
-    const proto::ItemTable& items,
-    proto::SubmenuNo page
-) {
-    for (const proto::Item& it : items.items()) {
-        if (it.declares_page && it.declared_page == page)
-            return items.subfield(it, 1);
+class MaskRebuildPass {
+public:
+    MaskRebuildPass(MenuModel& model, const proto::ItemTable& items) noexcept
+        : model_(model),
+          items_(items) {}
+
+    void operator()(Page& page) {
+        const auto target = page.mask_rebuild();
+        if (!target)
+            return;
+        target->rebuild(items_, model_.build_env(target->page()));
     }
-    return std::nullopt;
-}
+
+private:
+    MenuModel& model_;
+    const proto::ItemTable& items_;
+};
 
 }
 
@@ -139,303 +146,10 @@ void MenuModel::arm_auto_pop(const PageContext& ctx) noexcept {
 }
 
 std::unique_ptr<Page> MenuModel::make_page(PageId id, const PageArg& arg, PageContext& ctx) {
-    if (!arg.fits(page_takes(id))) {
-        ++root_refusals_;
-        return nullptr;
-    }
-    switch (id) {
-        case PageId::System: {
 
-            SessionFacts session = ctx.session;
-            session.tree = hd_tree() ? OsdTree::Hd : OsdTree::Classic;
-            return make_system_page(ctx.sys, session);
-        }
-        case PageId::CoreOptions:
-            return make_core_options_page_(*arg.submenu_or_root());
-
-        case PageId::SelectIni:
-            return std::make_unique<SelectIniPage>(ctx.ini);
-        case PageId::Misc:
-            return std::make_unique<MiscPage>(ctx.ini);
-        case PageId::Browser: {
-
-            if (!ctx.launches.browser || !ctx.storage) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            std::optional<BrowserSession::Request> req = ctx.launches.browser->take();
-            if (!req) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            const auto parent = stack_.top();
-            const RowCount h = parent ? parent->osd_height() : kFullOsdRows;
-            return std::make_unique<BrowserPage>(
-                *ctx.storage,
-                static_cast<BrowserSession::Request&&>(*req),
-                h,
-                ctx.clock
-            );
-        }
-        case PageId::ScriptRun: {
-            if (!ctx.launches.script) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            std::optional<ScriptLaunch::Request> armed = ctx.launches.script->take();
-            if (!armed) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<ScriptRunPage>(static_cast<ScriptLaunch::Request&&>(*armed));
-        }
-        case PageId::FbTerminal: {
-
-            if (!ctx.launches.script) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            std::optional<ScriptLaunch::Request> armed = ctx.launches.script->take();
-            if (!armed) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<FbTerminalPage>(
-                static_cast<ScriptLaunch::Request&&>(*armed),
-                ctx.terminal
-            );
-        }
-        case PageId::Cheats: {
-
-            if (cheats_.count() == 0) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<CheatsPage>(cheats_);
-        }
-        case PageId::CoreSettings:
-            return make_core_settings_page_(*arg.submenu_or_root());
-        case PageId::ConfigSlots: {
-            if (mirror_.config_slot_table().count == cores::ConfigSlotCount{}) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<ConfigSlotsPage>(
-                mirror_.config_slot_table(),
-                *arg.slots_mode(),
-                mirror_.conf_gen()
-            );
-        }
-        case PageId::ArcadeDip: {
-
-            if (mirror_.dip_table().labels.count.empty()) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<DipsPage>(mirror_.dip_table());
-        }
-        case PageId::JoyMap: {
-
-            if (!ctx.joymap || !ctx.writes) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            JoyMapPage::Spec spec{};
-            spec.ends = ctx.joymap;
-            spec.writes = ctx.writes;
-            spec.front_end = binding_.front_end();
-            if (ctx.identity) {
-                const std::optional<app::SessionIdentity> cid = ctx.identity->copy();
-                if (cid) {
-                    spec.front_end = cid->policy().front_end;
-                    spec.core = std::string(cid->core.view());
-                    spec.j_names = std::string(cid->j_names.view());
-                }
-            }
-            return std::make_unique<JoyMapPage>(static_cast<JoyMapPage::Spec&&>(spec));
-        }
-        case PageId::Confirm: {
-            if (!ctx.launches.confirm) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            std::optional<ConfirmPage::Spec> spec = ctx.launches.confirm->take();
-            if (!spec) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<ConfirmPage>(*spec);
-        }
-        case PageId::TextEntry: {
-            std::optional<TextEntryRequest> request;
-            if (ctx.launches.entry)
-                request = ctx.launches.entry->take();
-            if (!request) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return std::make_unique<TextEntryPage>(*request);
-        }
-
-        case PageId::HdMenu:
-            refresh_recent_(ctx);
-            if (binding_.front_end()) {
-                return make_hd_list_(std::make_unique<HdHomePlan>(plan_inputs_(ctx, arg)), arg);
-            }
-            return make_hd_list_(std::make_unique<HdRootPlan>(plan_inputs_(ctx, arg)), arg);
-
-        case PageId::HdCoreSettings: {
-            const proto::SubmenuNo page = *arg.submenu_or_root();
-            std::string title{"Core settings"};
-            if (page != proto::kRootSubmenu) {
-                const std::optional<std::string_view> declared = declared_title(items_, page);
-                title = declared ? hd_label(*declared) : std::string{};
-            }
-            const BuildEnv env = build_env(page);
-
-            baseline_.take(items_, mirror_.status_words());
-            const HdOptionsView::Spec hd{
-                .slots = env.slots,
-                .verbs = verbs_,
-                .facts = PlaceFacts{},
-                .memory = hd_focus_,
-                .baseline = baseline_,
-            };
-            auto p = std::make_unique<CoreOptionsPage>(
-                items_,
-                env,
-                title,
-                infra::OptRef<const StatusView>{mirror_.status_words()},
-                hd
-            );
-            if (p->model().empty_page() || p->empty()) {
-                ++root_refusals_;
-                return nullptr;
-            }
-            return p;
-        }
-
-        case PageId::HdCoreAbout:
-            return make_hd_list_(std::make_unique<HdCoreAboutPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdSettings:
-            return make_hd_list_(std::make_unique<HdSettingsPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdControllers:
-            return make_hd_list_(std::make_unique<HdControllersPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdDisplay:
-            return make_hd_list_(std::make_unique<HdDisplayPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdAbout:
-            return make_hd_list_(std::make_unique<HdAboutPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdMedia:
-            return make_hd_list_(std::make_unique<HdMediaPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdSlotSheet:
-            return make_hd_list_(std::make_unique<HdSlotSheetPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::HdRecentGames:
-            refresh_recent_(ctx);
-            return make_hd_list_(std::make_unique<HdRecentGamesPlan>(plan_inputs_(ctx, arg)), arg);
-
-        case PageId::Network:
-            return make_hd_list_(std::make_unique<NetworkPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::WifiNetworks:
-            return make_hd_list_(std::make_unique<WifiNetworksPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::WifiSaved:
-            return make_hd_list_(std::make_unique<WifiSavedPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::WifiAdvanced:
-            return make_hd_list_(std::make_unique<WifiAdvancedPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::CountryPick:
-            return make_hd_list_(std::make_unique<CountryPickPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::Bluetooth:
-            return make_hd_list_(std::make_unique<BluetoothPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::BtPair:
-            return make_hd_list_(std::make_unique<BtPairPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::BtDevices:
-            return make_hd_list_(std::make_unique<BtDevicesPlan>(plan_inputs_(ctx, arg)), arg);
-        case PageId::None:
-        case PageId::Info:
-        case PageId::Indicators:
-        case PageId::Progress:
-        case PageId::Unlock:
-        case PageId::Recents:
-        case PageId::About:
-        case PageId::Common:
-        case PageId::VideoProc:
-        case PageId::Uart:
-        case PageId::UartMode:
-        case PageId::UartBaud:
-        case PageId::KbdMap:
-        case PageId::LightGunCal:
-        case PageId::AdvancedMapList:
-        case PageId::AdvancedMapEdit:
-        case PageId::AdvancedMapButtons:
-        case PageId::AdvancedMapCapture:
-        case PageId::Mt32Pi:
-        case PageId::kCount:
-
-            ++root_refusals_;
-            return nullptr;
-    }
-
-    ++root_refusals_;
-    return nullptr;
-}
-
-std::unique_ptr<Page> MenuModel::make_core_options_page_(proto::SubmenuNo page) {
-    std::string_view title = items_.core_name();
-    if (page != proto::kRootSubmenu)
-        title = declared_title(items_, page).value_or(title);
-    auto p = std::make_unique<CoreOptionsPage>(
-        items_,
-        build_env(page),
-        title,
-        infra::OptRef<const StatusView>{mirror_.status_words()}
-    );
-
-    if (p->model().empty_page()) {
-        ++root_refusals_;
-        return nullptr;
-    }
-    return p;
-}
-
-std::unique_ptr<Page> MenuModel::make_core_settings_page_(proto::SubmenuNo page) {
-    if (mirror_.option_table().count == 0 || !mirror_.option_table().holds_page(page)) {
-        ++root_refusals_;
-        return nullptr;
-    }
-    CoreSettingsPage::Spec spec{mirror_.option_table()};
-    spec.page = page;
-
-    const std::optional<std::string_view> declared = mirror_.option_table().title(page);
-    spec.title = declared
-        ? std::string(*declared)
-        : (page == proto::kRootSubmenu ? std::string(items_.core_name()) : std::string{});
-    spec.mt32_available = hd_mask_.intersects(kMt32Present);
-
-    const BuildEnv env = build_env(page);
-    spec.custom_aspect_ratio[0] = env.custom_aspect_ratio[0];
-    spec.custom_aspect_ratio[1] = env.custom_aspect_ratio[1];
-    spec.conf_gen = env.conf_gen;
-    auto p = std::make_unique<CoreSettingsPage>(static_cast<CoreSettingsPage::Spec&&>(spec));
-    if (p->empty_page()) {
-        ++root_refusals_;
-        return nullptr;
-    }
-    return p;
-}
-
-HdPlanInputs MenuModel::plan_inputs_(PageContext& ctx, const PageArg& arg) {
-    return HdPlanInputs{
-        .ctx = ctx,
-        .style = style_,
-        .items = items_,
-        .status = mirror_.status_words(),
-        .verbs = verbs_,
-        .now_playing = now_playing_,
-        .recent_games = recent_games_,
-        .env = build_env(proto::kRootSubmenu),
-        .arg = arg,
-        .classic = hd_classic_,
-        .front_end = binding_.front_end(),
-    };
+    if ((id == PageId::HdMenu || id == PageId::HdRecentGames) && arg.fits(page_takes(id)))
+        refresh_recent_(ctx);
+    return factory_.make_page(id, arg, ctx);
 }
 
 app::recents::RecentGames::Played MenuModel::played_record_() const noexcept {
@@ -462,16 +176,6 @@ std::span<const app::recents::PlayedHistory::Record> MenuModel::played_records_(
         return {};
     (void)ctx.played->load();
     return ctx.played->records();
-}
-
-std::unique_ptr<Page> MenuModel::make_hd_list_(std::unique_ptr<IHdPlan> plan, const PageArg& arg) {
-    auto p = std::make_unique<HdListPage>(std::move(plan), arg, hd_focus_);
-
-    if (p->empty()) {
-        ++root_refusals_;
-        return nullptr;
-    }
-    return p;
 }
 
 void MenuModel::apply(const Transition& t, PageContext& ctx) {
@@ -570,9 +274,7 @@ void MenuModel::reopen_root_(PageContext& ctx) {
 }
 
 bool MenuModel::hd_tree() const noexcept {
-    if (tree_of(stack_.bottom_id()) == OsdTree::Hd)
-        return true;
-    return hd_root_ && style_.hd() && stack_.depth() == 1 && stack_.top_id() == PageId::Progress;
+    return factory_.hd_tree();
 }
 
 bool MenuModel::describe_top(app::hd::PageDescription& out) {
@@ -592,7 +294,7 @@ bool MenuModel::describe_top(app::hd::PageDescription& out) {
         out.hub = {};
         const auto hub = stack_.bottom();
         if (hub && hub->describe_hub(out))
-            out.hub.depth = level.hub_depth();
+            out.hub.depth = app::hd::HubDepth{level.hub_depth()};
     }
 
     if (classic_entry_
@@ -717,7 +419,7 @@ bool MenuModel::show_progress(PageContext& ctx, cores::Progress progress) {
     }
 
     if (menu_has_focus()) {
-        ++progress_masked_;
+        diagnostics_.count_progress_masked();
         return false;
     }
     auto p = make_progress_page(transfers_.name());
@@ -737,7 +439,7 @@ bool MenuModel::show_progress(PageContext& ctx, cores::Progress progress) {
 void MenuModel::place_overlay(std::unique_ptr<Page> p) {
     const auto top = stack_.top();
 
-    if (top && top->facts().keys == PageKeys::Below && top->id() != PageId::Indicators) {
+    if (top && top->facts().overlay_slot) {
         stack_.replace(static_cast<std::unique_ptr<Page>&&>(p));
     } else {
         stack_.push(static_cast<std::unique_ptr<Page>&&>(p));
@@ -758,7 +460,8 @@ bool MenuModel::open_indicators(PageContext& ctx, const IndicatorBoard& board) {
 }
 
 bool MenuModel::close_indicators(PageContext& ctx) {
-    if (stack_.top_id() != PageId::Indicators)
+    const auto top = stack_.top();
+    if (!top || !top->facts().indicator_board)
         return false;
     stack_.pop();
     seed_navigator();
@@ -799,7 +502,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
 
     if (bootcore_armed_) {
         bootcore_armed_ = false;
-        ++bootcore_cancels_;
+        diagnostics_.count_bootcore_cancel();
     }
 
     const UiButtonMask buttons = ev->buttons;
@@ -813,7 +516,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         | UiEvent::Plus
         | UiEvent::Minus;
     if (buttons.intersects({kRearm})) {
-        ++help_rearms_;
+        diagnostics_.count_help_rearm();
         if (ctx.clock) {
             deadlines_.rearm_help(ctx.clock->now());
         }
@@ -829,7 +532,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
                 seed_navigator();
                 arm_auto_pop(ctx);
                 show_latch_.mark_closed();
-                ++overlay_trades_;
+                diagnostics_.count_overlay_trade();
             }
             open_root(ctx);
             out.did = true;
@@ -844,7 +547,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         const auto run = stack_.top();
         const bool mid_script = run && run->holds_live_script();
         if (mid_script) {
-            ++bt_refusals_;
+            diagnostics_.refuse_bt();
         } else {
             open_bt_pairing(ctx);
             out.did = true;
@@ -897,7 +600,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
 }
 
 bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
-    ++pumps_;
+    diagnostics_.count_pump();
 
     sync_cells();
     stamp_session(ctx);
@@ -911,7 +614,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     bool cleared_this_round = false;
     if (invalidate_) {
         invalidate_ = false;
-        ++invalidations_;
+        diagnostics_.count_invalidation();
         out.clear();
         repaint_ = true;
         cleared_this_round = true;
@@ -966,7 +669,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     if (show_latch_.on_open(osd_open())) {
 
         if (!cleared_this_round) {
-            ++invalidations_;
+            diagnostics_.count_invalidation();
             out.clear();
             repaint_ = true;
         }
@@ -1040,11 +743,8 @@ void MenuModel::on_hd_mask(
     if (!(m == hd_mask_)) {
         hd_mask_ = m;
 
-        const auto top = stack_.top();
-        if (auto co = top ? top->mask_rebuild() : infra::OptRef<IMaskRebuild>{}) {
-            co->rebuild(items_, build_env(co->page()));
-            seed_navigator();
-        }
+        stack_.for_each_live(MaskRebuildPass{*this, items_});
+        seed_navigator();
         repaint_ = true;
     }
 }
@@ -1056,7 +756,7 @@ void MenuModel::on_info(app::InfoId id, PageContext& ctx) {
         baseline_.rebase(items_, mirror_.status_words());
 
     if (!binding_.ui_capable()) {
-        ++info_refusals_;
+        diagnostics_.refuse_info();
         return;
     }
     (void)push_info(ctx, id);
@@ -1066,7 +766,7 @@ void MenuModel::on_mount_refused(svc::MountRefusal reason, PageContext& ctx) {
 
     sync_cells();
     if (!binding_.ui_capable()) {
-        ++info_refusals_;
+        diagnostics_.refuse_info();
         return;
     }
     raise_overlay(make_mount_refusal_page(reason), ctx);
@@ -1074,74 +774,19 @@ void MenuModel::on_mount_refused(svc::MountRefusal reason, PageContext& ctx) {
 
 void MenuModel::on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept {
     TASTY_SEAT_BODY(MenuModel);
-    forecast_heard_.last = estimate;
-    forecast_heard_.tag = tag;
-    forecast_heard_.count.add();
+    diagnostics_.heard_forecast(estimate, tag);
 }
 
 void MenuModel::on_progress(cores::Progress progress, PageContext& ctx) {
-    progress_heard_.last = progress;
-    progress_heard_.count.add();
+    diagnostics_.heard_progress(progress);
 
     sync_cells();
 
     if (!binding_.ui_capable()) {
-        ++progress_refusals_;
+        diagnostics_.refuse_progress();
         return;
     }
     (void)show_progress(ctx, progress);
-}
-
-namespace {
-
-enum class RootArm : std::uint8_t {
-    HdMenu,
-    CoreSettings,
-    CoreOptions,
-    System,
-    kCount,
-};
-
-struct RootRow {
-    RootArm arm;
-    PageId page;
-    std::string_view evidence;
-};
-
-inline constexpr std::array<RootRow, static_cast<std::size_t>(RootArm::kCount)> kRootArms{{
-    {RootArm::HdMenu,
-     PageId::HdMenu,
-     "the HD root, ahead of every classic arm; it holds only while hd_root_ is set"},
-    {RootArm::CoreSettings,
-     PageId::CoreSettings,
-     "menu.cpp:1621 — MENU_NONE2 routes a core with its own hardcoded tree "
-     "BEFORE the generic arm; the predicate is `the core declared option "
-     "rows`, never a core name"},
-    {RootArm::CoreOptions,
-     PageId::CoreOptions,
-     "req / menu.cpp:1644-1648 — MENU_NONE2's UNCONDITIONAL else arm "
-     "reaches MENU_GENERIC_MAIN1; has_menu() (menu.cpp:1640) guards only "
-     "the Win+Menu chord that goes to MENU_COMMON1 instead"},
-    {RootArm::System,
-     PageId::System,
-     "menu.cpp:2230-2236 — stock falls to MENU_COMMON1; PageId::Common "
-     "has no factory in this tree, so System is the fallback (item)"},
-}};
-
-consteval bool root_arms_are_indexed_by_arm() {
-    for (std::size_t i = 0; i < kRootArms.size(); ++i) {
-        if (static_cast<std::size_t>(kRootArms[i].arm) != i)
-            return false;
-    }
-    return true;
-}
-
-static_assert(
-    root_arms_are_indexed_by_arm(),
-    "the array IS the priority order; an index that does not match "
-    "its arm means the order was silently reshuffled"
-);
-
 }
 
 void MenuModel::latch_browse_home() noexcept {
@@ -1158,11 +803,11 @@ app::hd::HdOsdStatus::Badge MenuModel::pause_badge() const noexcept {
 }
 
 std::string_view MenuModel::browse_home() const noexcept {
-    return binding_.browse_home(items_.core_name());
+    return factory_.browse_home();
 }
 
 app::RememberedStem MenuModel::file_stem() const noexcept {
-    return binding_.file_stem(items_.core_name());
+    return factory_.file_stem();
 }
 
 void MenuModel::stamp_session(PageContext& ctx) const noexcept {
@@ -1213,7 +858,7 @@ void MenuModel::disarm_launches_(PageContext& ctx) noexcept {
 void MenuModel::close_osd() noexcept {
     TASTY_SEAT_BODY(MenuModel);
     if (stack_.any_runs_a_process()) {
-        ++close_refusals_;
+        diagnostics_.refuse_close();
         return;
     }
     drop_pages_();
@@ -1238,38 +883,11 @@ void MenuModel::set_status_words(StatusView s) noexcept {
 }
 
 BuildEnv MenuModel::build_env(proto::SubmenuNo page) const noexcept {
-    BuildEnv env;
-
-    env.hdmask = hd_mask_;
-    env.page = page;
-    env.flat = flat_;
-
-    env.core_dir = binding_.front_end() ? std::string_view{} : browse_home();
-    env.file_stem = binding_.front_end() ? app::RememberedStem{} : file_stem();
-
-    {
-        const std::optional<app::SessionIdentity> cid = identity_.copy();
-        if (cid) {
-            if (!cid->policy().cue_browse_dir.empty())
-                env.cue_dir = cid->policy().cue_browse_dir;
-
-            constexpr std::size_t kSlotsInAByte = std::numeric_limits<std::uint8_t>::max();
-            env.slots = cid->slots.first(std::min(cid->slots.size(), kSlotsInAByte));
-            env.image_no_zip = cid->policy().image_rows_no_zip;
-        }
-    }
-
-    env.cheats_available = cheats_.count() != 0;
-    env.manual_available = false;
-    env.dip_count = mirror_.dip_table().labels.count;
-    env.conf_gen = mirror_.conf_gen();
-    return env;
+    return factory_.build_env(page);
 }
 
 bool MenuModel::core_options_available() const {
-    OptionsModel probe;
-    probe.build(items_, build_env(proto::kRootSubmenu));
-    return !probe.selectable_count().empty() && !probe.empty_page();
+    return factory_.core_options_available();
 }
 
 void MenuModel::open_root(PageContext& ctx) {
@@ -1282,39 +900,20 @@ void MenuModel::open_root_(PageContext& ctx, bool hd_allowed) {
     if (!binding_.ui_capable())
         return;
 
-    const bool front_end = binding_.front_end();
-    const bool has_option_table = mirror_.option_table().count != 0;
-    const auto holds = [this, hd_allowed, front_end, has_option_table](RootArm arm) noexcept {
-        switch (arm) {
-            case RootArm::HdMenu:
-                return hd_allowed && hd_root_ && style_.hd();
-            case RootArm::CoreSettings:
-                return !front_end && has_option_table;
-            case RootArm::CoreOptions:
-
-                return !front_end && core_options_available();
-            case RootArm::System:
-                return true;
-            case RootArm::kCount:
-                return false;
-        }
-        return false;
-    };
-
     hd_classic_ = PageId::System;
     for (const RootRow& row : kRootArms) {
         if (row.arm == RootArm::HdMenu)
             continue;
-        if (holds(row.arm)) {
+        if (factory_.root_arm_holds(row.arm, hd_allowed, hd_root_)) {
             hd_classic_ = row.page;
             break;
         }
     }
 
     for (const RootRow& row : kRootArms) {
-        if (!holds(row.arm)) {
+        if (!factory_.root_arm_holds(row.arm, hd_allowed, hd_root_)) {
             if (row.arm != RootArm::HdMenu)
-                ++root_refusals_;
+                diagnostics_.refuse_root_arm();
             continue;
         }
 
@@ -1351,7 +950,7 @@ bool MenuModel::open_classic_root(PageContext& ctx) {
 void MenuModel::open_bt_pairing(PageContext& ctx) {
 
     if (stack_.any_bt_pairing()) {
-        ++bt_refusals_;
+        diagnostics_.refuse_bt();
         return;
     }
     const PageArg arg{PairStart::AutoFirst};

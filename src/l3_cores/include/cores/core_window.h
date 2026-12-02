@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <span>
 
-#include "cores/pcm_feed.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -24,8 +23,6 @@ public:
     virtual void publish() noexcept = 0;
 
     [[nodiscard]] virtual std::size_t size() const noexcept = 0;
-
-    [[nodiscard]] virtual infra::OptRef<IPcmFeed> pcm_feed() noexcept { return {}; }
 
 protected:
     ICoreWindow() = default;

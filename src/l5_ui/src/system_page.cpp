@@ -321,7 +321,6 @@ bool SystemPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(SystemPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowLeft;
-    out.count = 0;
 
     RowCount total{};
     RowIndex selected{};
@@ -347,7 +346,7 @@ bool SystemPage::walk(PageWalk& out) const {
         at += kOneRow;
         if (!window.contains(index))
             return;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.classic = classic_row(
             row,
             text,
@@ -369,6 +368,7 @@ bool SystemPage::walk(PageWalk& out) const {
         r.hd.kind = system_row_kind(item);
         r.hd.enabled = !stippled;
         r.hd.selected = item.has_value() && item_selected(*item);
+        (void)out.push(r);
     });
 
     at = RowIndex{};
@@ -382,13 +382,14 @@ bool SystemPage::walk(PageWalk& out) const {
             if (window.contains(index))
                 return;
         }
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.classic = classic_row(
             row,
             text,
             {.inverted = item.has_value() && item_selected(*item), .stippled = stippled}
         );
         r.has_hd = false;
+        (void)out.push(r);
     });
     return true;
 }

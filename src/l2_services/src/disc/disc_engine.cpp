@@ -45,14 +45,6 @@ constexpr std::string_view kHighSierraMagic = "CDROM";
 
 }
 
-[[nodiscard]] static Ex<void> check_policy(const CuePolicy& policy, infra::ErrorSite site) {
-    const CueAxis axis = unimplemented_axis(policy);
-    if (axis != CueAxis::None) {
-        return std::unexpected(Error{Errc::unimplemented, site, static_cast<std::uint32_t>(axis)});
-    }
-    return {};
-}
-
 DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_io)
     : policy_(p),
       files_io_(std::move(files_io)),
@@ -89,9 +81,6 @@ DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_
 }
 
 Ex<DiscEngine> DiscEngine::create(const Vfs& vfs, CuePolicy policy, ChdPrefetch& prefetch) {
-    auto ok = check_policy(policy, ERR_SITE());
-    if (!ok)
-        return std::unexpected(ok.error());
     return DiscEngine(policy, prefetch, DiscFileAccess{vfs});
 }
 
@@ -100,9 +89,6 @@ Ex<DiscEngine> DiscEngine::create(
     CuePolicy policy,
     ChdPrefetch& prefetch
 ) {
-    auto ok = check_policy(policy, ERR_SITE());
-    if (!ok)
-        return std::unexpected(ok.error());
     return DiscEngine(policy, prefetch, DiscFileAccess{opener});
 }
 

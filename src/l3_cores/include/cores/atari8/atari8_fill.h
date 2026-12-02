@@ -42,7 +42,7 @@ public:
     [[nodiscard]] constexpr Atari8Address at() const noexcept { return at_; }
 
     [[nodiscard]] constexpr proto::MailboxAct::AddressedDownload block(
-        std::span<std::uint8_t, proto::kMailboxActBytes> bytes
+        std::span<std::byte, proto::kMailboxActBytes> bytes
     ) const noexcept {
         paint_(bytes);
         return {
@@ -57,10 +57,10 @@ public:
     }
 
 private:
-    constexpr void paint_(std::span<std::uint8_t, proto::kMailboxActBytes> bytes) const noexcept {
+    constexpr void paint_(std::span<std::byte, proto::kMailboxActBytes> bytes) const noexcept {
         switch (pattern_) {
             case Pattern::Zeros:
-                std::ranges::fill(bytes, std::uint8_t{0});
+                std::ranges::fill(bytes, std::byte{0});
                 return;
             case Pattern::PowerOn:
                 break;
@@ -69,7 +69,7 @@ private:
             proto::kMailboxActBytes % sizeof(hal::LinkWord) == 0,
             "an act is whole words"
         );
-        for (std::span<std::uint8_t> rest = bytes; !rest.empty();
+        for (std::span<std::byte> rest = bytes; !rest.empty();
              rest = rest.subspan(sizeof(hal::LinkWord)))
             kPowerOn.store_le(rest.first<sizeof(hal::LinkWord)>());
     }

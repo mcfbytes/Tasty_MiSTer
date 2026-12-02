@@ -52,7 +52,7 @@ Ex<bool> DiskPass::load_ram_step_(ICoreWindow& window) {
     const proto::FileSize total = map_.ram_bytes();
     if (!ram_checked) {
         ram_checked = true;
-        if (total.empty() || ram_path_.empty() || !vfs_.file_exists(ram_path_.view()))
+        if (total.empty() || ram_path_.empty() || !vfs_.probe().file_exists(ram_path_.view()))
             return false;
         auto f = vfs_.open(ram_path_.view(), svc::OpenMode::ReadWhole);
         if (!f)

@@ -58,20 +58,20 @@ Hub::Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode)
       face_{front_->face(plat, device_)},
       face_parts_{face_->parts()},
       shot_pump_{
-          app::ScreenshotPump::Wiring{.queue = device_.shots_, .sink = face_parts_.shot_sink}
+          app::ScreenshotPump::Wiring{.queue = device_.shots(), .sink = face_parts_.shot_sink}
       },
-      game_id_pump_{device_.owner_.game_id_cell(), kHandoffRoot},
+      game_id_pump_{device_.owner().game_id_cell(), kHandoffRoot},
       replay_{plat, device_.parts(), shot_pump_, face_parts_.osd_close},
       rec_{plat, device_.parts(), device_.verdict(), replay_.replay_status_},
       tail_{mode.tail(plat, device_, replay_, rec_)},
       router_{app::CmdRouter::Wiring{
           .mgl = face_parts_.mgl,
-          .video = device_.video_pump_,
+          .video = device_.video_pump(),
           .fb = face_parts_.fb,
           .shots = shot_pump_,
           .replay = replay_.replay_feeder_,
           .rec = rec_.recorder_,
-          .ui_requests = device_.owner_.ui_requests(),
+          .ui_requests = device_.owner().ui_requests(),
           .stats = plat.stats
       }},
       fifo_(device_.open_cmd_fifo(plat, router_)),
@@ -79,49 +79,49 @@ Hub::Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode)
           plat.exec,
           plat.link_timing,
           app::RtMain::Wiring{
-              .session = infra::OptRef<app::LinkSession>{device_.session_},
-              .input = infra::OptRef<app::input::InputEmit>{device_.input_emit_},
-              .osd = infra::OptRef<app::OsdWire>{device_.osd_wire_},
+              .session = infra::OptRef<app::LinkSession>{device_.link_session()},
+              .input = infra::OptRef<app::input::InputEmit>{device_.input_emit()},
+              .osd = infra::OptRef<app::OsdWire>{device_.osd_wire()},
               .timer = infra::OptRef<reactor::RoundTimer>{plat.round_timer},
               .input_kick = infra::OptRef<
-                  xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>>{device_.rt_input_kick_},
-              .frames = infra::OptRef<app::CoreFrameCounter>{device_.frame_counter_},
+                  xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>>{device_.rt_input_kick()},
+              .frames = infra::OptRef<app::CoreFrameCounter>{device_.frame_counter()},
               .scanout = front_->scanout(),
               .replay = infra::OptRef<app::replay::ReplayGate>{replay_.replay_gate_},
               .replay_ring = wired_end(replay_.replay_ring_.receiver(), "ReplayRing receiver"),
               .lamp = plat.disk_lamp,
-              .disk_activity = infra::OptRef<const xthread::WakeFlag>{device_.disk_activity_},
+              .disk_activity = infra::OptRef<const xthread::WakeFlag>{device_.disk_activity()},
           }
       },
       assembly_{
           plat.threads,
           plat.stats,
-          device_.events_,
+          device_.events(),
           plat.rt_evidence,
-          device_.main_wake_,
-          ThreadAssembly::DiagWires{.log = device_.diag_log_, .rt_lane = plat.rt_lane},
-          UiMain::Wires{.wake = device_.ui_wake_, .uart_handoffs = device_.uart_handoffs()},
+          device_.main_wake(),
+          ThreadAssembly::DiagWires{.log = device_.diag_log(), .rt_lane = plat.rt_lane},
+          UiMain::Wires{.wake = device_.ui_wake(), .uart_handoffs = device_.uart_handoffs()},
 
           UiMain::Wiring{
               .fifo = fifo_ ? infra::OptRef<app::CmdFifo>{*fifo_} : infra::OptRef<app::CmdFifo>{},
               .mgl = face_parts_.mgl,
-              .video = device_.video_pump_,
+              .video = device_.video_pump(),
               .ui_sink = face_parts_.ui_sink,
-              .owner_events = device_.owner_events_,
+              .owner_events = device_.owner_events(),
               .shots = shot_pump_,
               .replay = replay_.replay_feeder_,
               .recorder = rec_.recorder_,
               .launcher_screen = face_parts_.launcher_screen,
               .terminal = face_parts_.terminal,
               .ui_round = face_parts_.ui_round,
-              .menu_keys = infra::OptRef<MenuKeyInbox>{device_.menu_keys_},
-              .link_rx = device_.ui_rx_,
+              .menu_keys = infra::OptRef<MenuKeyInbox>{device_.menu_keys()},
+              .link_rx = device_.ui_rx(),
               .save_states = face_parts_.save_states,
-              .ui_writes = infra::OptRef<app::recents::UiWriteLane>{device_.ui_writes_},
+              .ui_writes = infra::OptRef<app::recents::UiWriteLane>{device_.ui_writes()},
               .verdicts = face_parts_.verdicts,
               .game_id = infra::OptRef<app::GameIdPump>{game_id_pump_},
               .owner_tick = tail_->owner_tick(),
-              .osd_endpoints = device_.osd_endpoints_
+              .osd_endpoints = device_.osd_endpoints()
           },
           diag_sources_(plat),
           device_.diag_services()
@@ -177,9 +177,7 @@ void Hub::latch_boot_config() noexcept {
         c = std::make_unique<svc::ConfigSnapshot>();
 
     const auto deadzones = svc::input::parse_deadzone_rules(*c);
-    device_.input_build_.set_cfg_deadzone_rules(deadzones);
-    seated(device_.input_pipeline_, "T-INPUT latched past a refused open")
-        .latch_cfg(deadzones, c->rumble != 0);
+    device_.latch_input(deadzones, c->values().rumble != 0);
 
     front_->latch(device_, seat_mains_);
     face_->latch(*c, seat_mains_);

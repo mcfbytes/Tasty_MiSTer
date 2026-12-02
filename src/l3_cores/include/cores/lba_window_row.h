@@ -15,7 +15,6 @@ struct LbaWindowRow {
     proto::Lba first{};
     proto::BlockCount blocks{};
     proto::BlockSize block_size{0};
-    proto::BlockCount window_blocks{};
     WindowShape shape = WindowShape::Data;
     proto::WindowPolicy policy = proto::WindowPolicy::Image;
 
@@ -32,11 +31,7 @@ struct LbaWindowRow {
     [[nodiscard]] constexpr proto::BlockGeometry geometry(
         proto::BlockGeometry wire
     ) const noexcept {
-        return proto::BlockGeometry{
-            .block_size = served_size(wire.block_size),
-            .window_blocks = window_blocks,
-            .policy = policy
-        };
+        return proto::BlockGeometry{.block_size = served_size(wire.block_size), .policy = policy};
     }
 
     [[nodiscard]] constexpr proto::FileOffset first_byte() const noexcept {
@@ -64,8 +59,6 @@ struct LbaWindowRow {
             return false;
         const proto::BlockSize size = row.served_size(proto::BlockSize{proto::kDefaultBlockBytes});
         if (size > proto::BlockSize{proto::kBlockStagingBytes})
-            return false;
-        if (size.bytes_of(row.window_blocks) > proto::FileSize{proto::kBlockStagingBytes})
             return false;
         for (std::size_t j = i + 1; j < rows.size(); ++j) {
             const LbaWindowRow& later = rows[j];

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "cores/registry.h"
+#include "infra/message_sum.h"
 #include "infra/seat_owner_io.h"
 #include "infra/span_cut.h"
 #include "svc/save_frame_layer.h"
@@ -14,8 +15,8 @@ namespace mister::app {
 
 namespace {
 
-[[nodiscard]] constexpr proto::SaveAct done(bool ok) noexcept {
-    return proto::SaveAct{.kind = proto::SaveAct::Kind::Done, .ok = ok};
+[[nodiscard]] proto::SaveAct done(bool ok) noexcept {
+    return infra::make<proto::SaveAct>(proto::SaveAct::Done{.ok = ok});
 }
 
 }
@@ -63,7 +64,7 @@ proto::SaveAct FlatSaveServant::start(
 
     piece_ = static_cast<std::uint16_t>(hal::word_bytes(word) * proto::kSavePieceWords);
     phase_ = Phase::Opening;
-    return proto::SaveAct{.kind = proto::SaveAct::Kind::Open, .index = index_};
+    return infra::make<proto::SaveAct>(proto::SaveAct::Open{.index = index_});
 }
 
 proto::SaveAct FlatSaveServant::resume(
@@ -98,13 +99,13 @@ proto::SaveAct FlatSaveServant::next_read_() noexcept {
     const proto::FileSize left = at_.remaining_in(wire_);
     if (left.empty()) {
         phase_ = Phase::Closing;
-        return proto::SaveAct{.kind = proto::SaveAct::Kind::Close};
+        return infra::make<proto::SaveAct>(proto::SaveAct::Close{});
     }
 
     const svc::SaveBanks& banks = frame_.banks;
     const proto::FileSize run = banks.framed() ? left.min(banks.run_left(at_)) : left;
     asked_ = proto::FileSize{piece_}.min(run).file_word<std::uint16_t>();
-    return proto::SaveAct{.kind = proto::SaveAct::Kind::Read, .len = asked_};
+    return infra::make<proto::SaveAct>(proto::SaveAct::Read{.len = asked_});
 }
 
 std::span<const std::byte> FlatSaveServant::filtered_() noexcept {

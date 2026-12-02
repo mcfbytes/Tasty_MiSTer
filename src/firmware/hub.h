@@ -40,11 +40,11 @@ public:
     Hub(const Hub&) = delete;
     Hub& operator=(const Hub&) = delete;
 
-    app::LinkSession& link_session() noexcept { return device_.session_; }
+    app::LinkSession& link_session() noexcept { return device_.link_session(); }
 
-    app::SessionOwner& owner() noexcept { return device_.owner_; }
+    app::SessionOwner& owner() noexcept { return device_.owner(); }
 
-    xthread::WakeFlag& main_stop() noexcept { return device_.main_stop_; }
+    xthread::WakeFlag& main_stop() noexcept { return device_.main_stop(); }
 
     void latch_boot_config() noexcept;
 

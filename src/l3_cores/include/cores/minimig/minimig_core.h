@@ -105,7 +105,7 @@ private:
     [[nodiscard]] proto::IImageSink& on_image_sink() noexcept override { return frames_; }
 
     [[nodiscard]] infra::OptRef<IMailboxRows> on_mailbox_rows() noexcept override {
-        return mailbox_ ? infra::OptRef<IMailboxRows>{*mailbox_} : infra::OptRef<IMailboxRows>{};
+        return mailbox_rows_of(mailbox_);
     }
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {

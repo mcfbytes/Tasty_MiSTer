@@ -216,8 +216,16 @@ StorageService::Outcome StorageService::fetch_track_(
     SlotArena& arena,
     IStorageBackend& b
 ) noexcept {
+    ITrackBackend* const tracks = b.track_capability();
+    if (tracks == nullptr) {
+        arena.window = proto::ResidentWindow::substitute();
+        return from(refusal(Errc::unimplemented, ERR_SITE()));
+    }
     const proto::TrackShape::Ask ask{a.base, a.units};
-    auto n = b.read_track(ask, infra::byte_cast<std::byte>(std::span<std::uint8_t>{arena.bytes}));
+    auto n = tracks->read_track(
+        ask,
+        infra::byte_cast<std::byte>(std::span<std::uint8_t>{arena.bytes})
+    );
     if (!n || n->empty()) {
         arena.window = proto::ResidentWindow::substitute();
         return n ? Outcome{} : from(n.error());
@@ -282,11 +290,16 @@ void StorageService::on(const Req::Write& a, const Req::Head& h, Work& w) noexce
             }
             case proto::ImageSpace::Track: {
 
-                const proto::TrackShape::Ask ask = b.track_shape().written_ask(
+                ITrackBackend* const tracks = b.track_capability();
+                if (tracks == nullptr) {
+                    o = from(refusal(Errc::unimplemented, ERR_SITE()));
+                    break;
+                }
+                const proto::TrackShape::Ask ask = tracks->track_shape().written_ask(
                     a.offset,
                     proto::FileSize::of(want)
                 );
-                if (auto r = b.write_track(ask, infra::byte_cast<const std::byte>(want)); !r)
+                if (auto r = tracks->write_track(ask, infra::byte_cast<const std::byte>(want)); !r)
                     o = from(r.error());
                 break;
             }
@@ -305,14 +318,19 @@ void StorageService::on(const Req::Create& a, const Req::Head& h, Work& w) noexc
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
-        const std::span<std::uint8_t> whole = w.arena->bytes;
-        const std::span<std::uint8_t> ask = clamped_extent(whole, a.bytes);
-        auto e = b.create(infra::byte_cast<const std::byte>(ask));
-        if (e) {
-            c.size = *e;
-            c.bytes = static_cast<std::uint32_t>(ask.size());
+        ISaveBackend* const saves = b.save_capability();
+        if (saves == nullptr) {
+            o = from(refusal(Errc::unimplemented, ERR_SITE()));
         } else {
-            o = from(e.error());
+            const std::span<std::uint8_t> whole = w.arena->bytes;
+            const std::span<std::uint8_t> ask = clamped_extent(whole, a.bytes);
+            auto e = saves->create(infra::byte_cast<const std::byte>(ask));
+            if (e) {
+                c.size = *e;
+                c.bytes = static_cast<std::uint32_t>(ask.size());
+            } else {
+                o = from(e.error());
+            }
         }
     }
     finish_(o, w, infra::make<Cmp>(c, answer_head(h, o)));
@@ -325,8 +343,10 @@ void StorageService::on(const Req::Flush&, const Req::Head& h, Work& w) noexcept
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
-        if (auto e = b.flush(); !e)
-            o = from(e.error());
+        if (ISaveBackend* const saves = b.save_capability()) {
+            if (auto e = saves->flush(); !e)
+                o = from(e.error());
+        }
     }
     finish_(o, w, infra::make<Cmp>(Cmp::Flush{}, answer_head(h, o)));
 }
@@ -340,12 +360,19 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
     } else {
         served->serve(w.gen);
 
-        auto e = a.mount == proto::MountClass::Save
-            ? w.backend->open_save_extent(h.slot, w.hand->order)
-            : w.backend->open_extent(h.slot, w.hand->order);
+        Ex<proto::FileSize> e = std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
+        if (a.mount == proto::MountClass::Save) {
+            if (ISaveBackend* const saves = w.backend->save_capability())
+                e = saves->open_save_extent(h.slot, w.hand->order);
+            else
+                e = w.backend->open_extent(h.slot, w.hand->order);
+        } else {
+            e = w.backend->open_extent(h.slot, w.hand->order);
+        }
         if (e) {
             c.size = *e;
-            c.track = w.backend->track_shape();
+            if (ITrackBackend* const tracks = w.backend->track_capability())
+                c.track = tracks->track_shape();
         } else {
             o = from(e.error());
         }
@@ -364,8 +391,9 @@ void StorageService::on(const Req::Detach&, const Req::Head& h, Work& w) noexcep
         served->serve(w.gen);
 
         if (w.backend) {
-            if (auto e = w.backend->flush(); !e)
-                o = from(e.error());
+            if (ISaveBackend* const saves = w.backend->save_capability())
+                if (auto e = saves->flush(); !e)
+                    o = from(e.error());
         }
 
         if (w.backend)

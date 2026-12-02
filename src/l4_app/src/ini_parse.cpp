@@ -78,8 +78,9 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
 ) {
     svc::ConfigSnapshot next = defaults;
     if (vfs == nullptr) {
-        apply_vga_mode_fixup(next);
-        return next;
+        svc::ConfigBuilder edit{next};
+        apply_vga_mode_fixup(edit);
+        return edit.finish();
     }
     std::string text;
     if (auto bytes = read_ini_whole(*vfs, ini.active_name())) {
@@ -90,24 +91,25 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
         names.core_name = effective_name(conf_str_name, facts);
         names.orig_core_name = conf_str_name;
         names.core_sections = load_kind_sections(facts);
-        next = svc::config_parser::parse_two_pass(text, names);
+        next = svc::config_parser::parse_two_pass(text, names).value;
     }
-    apply_vga_mode_fixup(next);
-    return next;
+    svc::ConfigBuilder edit{next};
+    apply_vga_mode_fixup(edit);
+    return edit.finish();
 }
 
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept {
     using B = proto::ConfSwitches::Bit;
     proto::ConfSwitches c;
-    c.set(B::VgaScaler, cfg.vga_scaler != 0)
-        .set(B::VgaSog, cfg.vga_sog != 0)
-        .set(B::Csync, cfg.csync != 0)
-        .set(B::Ypbpr, vga_mode_of(cfg.vga_mode_int) == VgaMode::YPbPr)
-        .set(B::ForcedScandoubler, cfg.forced_scandoubler != 0)
-        .set(B::Audio96k, cfg.hdmi_audio_96k != 0)
-        .set(B::Dvi, cfg.dvi_mode == 1)
-        .set(B::HdmiLimited1, (cfg.hdmi_limited & 1u) != 0)
-        .set(B::HdmiLimited2, (cfg.hdmi_limited & 2u) != 0)
+    c.set(B::VgaScaler, cfg.values().vga_scaler != 0)
+        .set(B::VgaSog, cfg.values().vga_sog != 0)
+        .set(B::Csync, cfg.values().csync != 0)
+        .set(B::Ypbpr, vga_mode_of(cfg.values().vga_mode_int) == VgaMode::YPbPr)
+        .set(B::ForcedScandoubler, cfg.values().forced_scandoubler != 0)
+        .set(B::Audio96k, cfg.values().hdmi_audio_96k != 0)
+        .set(B::Dvi, cfg.values().dvi_mode == 1)
+        .set(B::HdmiLimited1, (cfg.values().hdmi_limited & 1u) != 0)
+        .set(B::HdmiLimited2, (cfg.values().hdmi_limited & 2u) != 0)
         .set(B::DirectVideo, svc::direct_video_resolved(cfg) != svc::DirectVideo::Off)
         .set(B::DirectVideo2, svc::direct_video_resolved(cfg) == svc::DirectVideo::Auto);
     return c;
@@ -119,17 +121,17 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
 
 IdleKnobs idle_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
     return IdleKnobs{
-        .osd_timeout = std::chrono::seconds{cfg.osd_timeout},
-        .video_off = std::chrono::seconds{cfg.video_off},
-        .video_off_logo = cfg.video_off_logo != 0,
-        .fb_terminal = cfg.fb_terminal != 0
+        .osd_timeout = std::chrono::seconds{cfg.values().osd_timeout},
+        .video_off = std::chrono::seconds{cfg.values().video_off},
+        .video_off_logo = cfg.values().video_off_logo != 0,
+        .fb_terminal = cfg.values().fb_terminal != 0
     };
 }
 
 AutosaveKnobs autosave_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
-    AutosaveKnobs k{.enabled = cfg.autosave != 0};
-    if (cfg.autosave_info != 0)
-        k.saved_toast = std::chrono::seconds{cfg.autosave_info};
+    AutosaveKnobs k{.enabled = cfg.values().autosave != 0};
+    if (cfg.values().autosave_info != 0)
+        k.saved_toast = std::chrono::seconds{cfg.values().autosave_info};
     return k;
 }
 

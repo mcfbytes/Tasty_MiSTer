@@ -43,11 +43,11 @@ struct RbfName {
 
 std::string games_home(const svc::Vfs& vfs, std::string_view dir) {
     const svc::SearchPolicy prefixed{svc::search::kPrefixed, true};
-    if (auto p = vfs.resolve(dir, prefixed); p && vfs.dir_exists(*p))
+    if (auto p = vfs.resolve(dir, prefixed); p && vfs.probe().dir_exists(*p))
         return *p;
     std::string games = "games/";
     games.append(dir);
-    if (auto p = vfs.resolve(games, prefixed); p && vfs.dir_exists(*p))
+    if (auto p = vfs.resolve(games, prefixed); p && vfs.probe().dir_exists(*p))
         return *p;
     return games;
 }

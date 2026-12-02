@@ -9,6 +9,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/types.h"
 
@@ -107,6 +108,12 @@ struct DiagCounters {
 
     std::uint32_t open_saves_mounted = 0;
     std::uint32_t open_save_refusals = 0;
+
+    infra::Tally off_link_op_refusals{};
+    infra::Tally off_link_op_overflows{};
+
+    infra::Tally session_refused_edges{};
+    infra::Tally core_refused_steps{};
 };
 
 using DiagCountersCell = xthread::Telemetry<DiagCounters, SeatTag::RT>;

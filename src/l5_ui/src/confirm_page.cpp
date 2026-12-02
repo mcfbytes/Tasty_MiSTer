@@ -18,7 +18,6 @@ bool ConfirmPage::walk(PageWalk& out) const {
     (void)out.page.title.assign(spec_.title);
     out.page.shape = app::hd::PageDescription::Shape::Choice;
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowSpan<const std::string_view> body{spec_.body};
     const RowSpan<const std::string_view> choices{spec_.choices};
@@ -49,7 +48,7 @@ bool ConfirmPage::walk(PageWalk& out) const {
 
     const RowRange window = rows(win.start, win.len);
     for (const RowIndex at : window) {
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.has_hd = true;
         if (at < row_after(body.size())) {
             r.hd.kind = app::hd::PageDescription::RowKind::Text;
@@ -60,13 +59,16 @@ bool ConfirmPage::walk(PageWalk& out) const {
             r.hd.selected = !choices.empty() && at == selected;
         }
         r.classic = classic_at(at);
+        if (!out.push(r))
+            break;
     }
     for (const RowIndex at : rows(total)) {
         if (window.contains(at))
             continue;
-        if (static_cast<std::size_t>(out.count) >= out.rows.size())
+        PageRow r;
+        r.classic = classic_at(at);
+        if (!out.push(r))
             break;
-        out.rows[out.count++].classic = classic_at(at);
     }
     return true;
 }

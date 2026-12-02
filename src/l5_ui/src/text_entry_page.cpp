@@ -155,7 +155,6 @@ bool TextEntryPage::walk(PageWalk& out) const {
         request_.title.empty() ? text_entry_heading(request_.kind) : request_.title
     );
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const bool masked = text_entry_masked(request_.kind) && !revealed_;
     std::size_t total = 0;
@@ -214,22 +213,18 @@ bool TextEntryPage::walk(PageWalk& out) const {
             text.append("  ").append(hd.value.view());
 
         const bool in_window = RowRange{win.start, win.len}.contains(RowIndex::truncating(k));
+        PageRow r;
         if (in_window) {
-            PageRow& r = out.rows[out.count++];
             r.has_hd = true;
             r.hd = hd;
-            r.classic = classic_row(
-                osd_row_at(RowCount::truncating(k)),
-                text,
-                {.inverted = selected, .arrow = OsdRenderer::kArrowNone}
-            );
-        } else if (std::cmp_less(out.count, out.rows.size())) {
-            out.rows[out.count++].classic = classic_row(
-                osd_row_at(RowCount::truncating(k)),
-                text,
-                {.inverted = selected, .arrow = OsdRenderer::kArrowNone}
-            );
         }
+        r.classic = classic_row(
+            osd_row_at(RowCount::truncating(k)),
+            text,
+            {.inverted = selected, .arrow = OsdRenderer::kArrowNone}
+        );
+        if (!out.push(r))
+            break;
     }
     return true;
 }

@@ -16,7 +16,7 @@ namespace mister::proto {
 struct ConfStrFileRow {
     std::string_view ext;
     IoIndex ioctl_index{};
-    std::uint32_t load_addr = 0;
+    hal::FabricAddr load_addr{};
     bool opensave = false;
     std::string_view addon{};
     bool addon_after = false;

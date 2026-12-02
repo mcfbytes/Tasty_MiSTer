@@ -24,6 +24,7 @@
 #include "support/stand_ini.h"
 #include "support/temp_root.h"
 #include "testing/step_clock.h"
+#include "vfs_access.h"
 
 namespace mister::testing {
 
@@ -63,7 +64,7 @@ inline bool drain_replies(app::VideoPump& pump, app::LinkRxChannel<SeatTag::Ui>&
 
 inline const svc::Vfs& stand_vfs() {
     static TempRoot root{"tasty_prelude_stand"};
-    static const Ex<svc::Vfs> vfs = svc::Vfs::create_at(root.path());
+    static const Ex<svc::Vfs> vfs = svc::VfsTestAccess::create_at(root.path());
     if (!vfs)
         std::abort();
     return *vfs;

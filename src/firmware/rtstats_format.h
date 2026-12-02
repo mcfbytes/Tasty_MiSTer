@@ -8,7 +8,7 @@
     "{\"t\":\"rtstats\",\"seq\":%u,\"reason\":\"%s\"," \
     "\"heartbeat\":%llu,\"drains\":%llu,\"rss_bytes\":%s," \
     "\"hb_stalls\":%u,\"rss_over\":%u," \
-    "\"ring_drops\":[%u,%u,%u,%u],\"spin_timeouts\":%u,\"spur\":%u," \
+    "\"ring_drops\":[%u,%u,%u,%u],\"spin_timeouts\":%u," \
     "\"ev_depth\":%u,\"ev_lost\":%u,\"ev_lost_edge\":%u," \
     "\"fifo\":{\"reads\":%u,\"lines\":%u,\"unrouted\":%u,\"unrec\":%u}," \
     "\"ladder\":{\"live\":%u,\"pc\":%s,\"rungs\":%u,\"bytes\":%s," \
@@ -96,31 +96,30 @@ inline constexpr const char* kTallyWorstCase = "4294967295";
     TASTY_RTSTATS_U32_MAX, ::mister::fw::kRtstatsReasonWorstCase, TASTY_RTSTATS_U64_MAX, \
         TASTY_RTSTATS_U64_MAX, ::mister::fw::kFileSizeWorstCase, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, 256u, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, 256u, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U8_MAX, "255", TASTY_RTSTATS_U32_MAX, \
-        ::mister::fw::kFileSizeWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, \
-        TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, 511u, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, \
-        ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_BOOL_MAX, \
-        ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, ::mister::fw::kReplyWordWorstCase, \
-        ::mister::fw::kReplyWordWorstCase, ::mister::fw::kReplyWordWorstCase, \
-        ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U32_MAX, \
-        ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U8_MAX, "configured", \
-        TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U8_MAX, \
-        TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U16_MAX, TASTY_RTSTATS_U16_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U8_MAX, \
+        "255", TASTY_RTSTATS_U32_MAX, ::mister::fw::kFileSizeWorstCase, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_BOOL_MAX, TASTY_RTSTATS_BOOL_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, 511u, TASTY_RTSTATS_U8_MAX, \
+        TASTY_RTSTATS_U32_MAX, ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_BOOL_MAX, \
+        TASTY_RTSTATS_BOOL_MAX, ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        ::mister::fw::kReplyWordWorstCase, ::mister::fw::kReplyWordWorstCase, \
+        ::mister::fw::kReplyWordWorstCase, ::mister::fw::kReplyWordWorstCase, \
+        TASTY_RTSTATS_U32_MAX, ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U8_MAX, \
+        "configured", TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U16_MAX, \
+        TASTY_RTSTATS_U16_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
         ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \

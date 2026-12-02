@@ -12,7 +12,7 @@
 
 namespace mister::proto {
 
-[[nodiscard]] std::uint32_t parse_load_addr(std::string_view field) noexcept;
+[[nodiscard]] hal::FabricAddr parse_load_addr(std::string_view field) noexcept;
 
 struct ConfStrEntry {
     TASTY_SEAT_EXEMPT(const_shared);
@@ -27,7 +27,7 @@ struct ConfStrEntry {
 
     IoIndex ioctl_index{};
 
-    std::uint32_t load_addr = 0;
+    hal::FabricAddr load_addr{};
     std::string addon;
     bool addon_after = false;
 

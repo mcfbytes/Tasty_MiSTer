@@ -11,10 +11,6 @@
 
 namespace mister::app::input {
 
-class InputDecode;
-
-using MenuEdgeSink = bool (*)(InputDecode& lane, const RawKeyEdge& edge);
-
 class JoyMenuChords {
     TASTY_SEAT_RESIDENT(Input);
 
@@ -25,14 +21,14 @@ public:
     JoyMenuChords(const JoyMenuChords&) = delete;
     JoyMenuChords& operator=(const JoyMenuChords&) = delete;
 
+    template <class MenuSink>
     void publish_joy_menu(
         const svc::input::DeviceReport& r,
         svc::DeviceSlot slot,
         KeyFocus focus,
         bool suppressed,
         svc::JoyMask& prev_menu,
-        InputDecode& lane,
-        MenuEdgeSink sink
+        MenuSink& sink
     );
 
 private:

@@ -18,7 +18,7 @@ class ElectronCore final : public Core {
 public:
     ElectronCore(const CoreProfile& p, const HostServices& h) : Core(p, h) {}
 
-    [[nodiscard]] std::uint64_t bytes_sent() const noexcept { return stream_.bytes(); }
+    [[nodiscard]] proto::FileSize bytes_sent() const noexcept { return stream_.bytes(); }
 
     [[nodiscard]] std::uint32_t transfers() const noexcept { return stream_.transfers(); }
 
@@ -27,8 +27,8 @@ public:
 private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override {
-        return stream_.bytes();
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
+        return tx_bytes_of(stream_);
     }
 
     [[nodiscard]] infra::OptRef<IStreamLoad> on_stream_load() noexcept override {

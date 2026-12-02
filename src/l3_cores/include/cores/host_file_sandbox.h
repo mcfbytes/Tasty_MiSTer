@@ -30,7 +30,7 @@ public:
 
     [[nodiscard]] std::string_view root() const noexcept { return root_; }
 
-    [[nodiscard]] bool ready() const noexcept { return vfs_->dir_exists(root_); }
+    [[nodiscard]] bool ready() const noexcept { return vfs_->probe().dir_exists(root_); }
 
     [[nodiscard]] Ex<std::vector<svc::DirEntry>> list() const;
 
@@ -52,7 +52,7 @@ public:
     [[nodiscard]] Ex<void> make_dir(std::string_view guest_path);
 
     [[nodiscard]] Ex<void> move(const svc::MoveNames& guest_names);
-    [[nodiscard]] Ex<svc::Vfs::Space> space() const;
+    [[nodiscard]] Ex<svc::StorageProbe::Space> space() const;
 
     [[nodiscard]] Ex<void> make_root();
 

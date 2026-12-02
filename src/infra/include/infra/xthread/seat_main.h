@@ -14,7 +14,7 @@ concept SeatBody = requires(B& b, const B& cb) {
     { cb.idle() } noexcept -> std::same_as<bool>;
     { cb.stopping() } noexcept -> std::same_as<bool>;
     { cb.park_ms() } noexcept -> std::same_as<infra::ParkTimeout>;
-    { b.park() } noexcept -> ParkLike;
+    { b.park() } noexcept -> ParkLikeRef;
     { b.settle() } noexcept -> std::same_as<void>;
     { b.paused() } noexcept -> std::same_as<bool>;
     { cb.pause_pending() } noexcept -> std::same_as<bool>;

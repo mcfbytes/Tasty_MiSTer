@@ -94,11 +94,13 @@ bool SelectIniPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(SelectIniPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
     const RowCount height = osd_height();
     for (const RowIndex r : rows(height)) {
         const OsdRow at = osd_row_at(r.before());
-        out.rows[out.count++].classic = classic_row(at, row_text(at), {});
+        PageRow row;
+        row.classic = classic_row(at, row_text(at), {});
+        if (!out.push(row))
+            break;
     }
     return true;
 }

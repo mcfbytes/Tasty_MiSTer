@@ -191,10 +191,6 @@ static_assert(
     "three-field pregap model and the 150-sector CHD lead-in are one program"
 );
 static_assert(
-    svc::disc::unimplemented_axis(kPsxCuePolicy) == svc::disc::CueAxis::None,
-    "the IndexTriple program is built"
-);
-static_assert(
     kPsxCuePolicy.sub_naming == svc::disc::CuePolicy::SubNaming::None,
     "support/psx: no .sub sidecar arm exists in this family"
 );

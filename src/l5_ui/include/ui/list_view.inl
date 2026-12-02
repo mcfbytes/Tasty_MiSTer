@@ -106,16 +106,4 @@ void ListView<T>::end() noexcept {
     recentre();
 }
 
-template <class T>
-void ListView<T>::next_group() noexcept {}
-
-template <class T>
-void ListView<T>::prev_group() noexcept {}
-
-template <class T>
-void ListView<T>::seek_letter(char) noexcept {}
-
-template <class T>
-void ListView<T>::select_named(std::string_view) noexcept {}
-
 }

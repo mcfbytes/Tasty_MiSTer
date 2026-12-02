@@ -19,6 +19,7 @@
 namespace mister::app::hd {
 
 struct HdOsdStatus {
+    TASTY_SEAT_EXEMPT(boot);
     enum class State : std::uint8_t { Off, Ready, Showing, Failed };
     enum class Fail : std::uint8_t { None, NoSlotWindow, RasterInit, PortStuck, Deadline };
     enum class Badge : std::uint8_t { Unknown, Running, Paused };

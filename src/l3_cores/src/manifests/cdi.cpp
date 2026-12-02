@@ -96,22 +96,11 @@ static_assert(
     "user_io.cpp:1612-1625: boot0..3.rom at i << 6 under HomeDir(), then boot.rom at 0"
 );
 static_assert(
-    svc::disc::unimplemented_axis(kCdiCuePolicy) == svc::disc::CueAxis::None,
-    "cdi.cpp:145-367: the IndexPair program is built"
-);
-static_assert(
     kCdiCuePolicy.frame_shaping == svc::disc::CuePolicy::FrameShaping::DescrambleByHeader,
     "cdi.cpp:1066: check_scramble runs on every track sector read"
 );
 
 static_assert(cdi::kBlockBytes == 2568 && cdi::kSubcodeAreaBytes == 216);
-
-static_assert(
-    cdi::hunk_window(0) == 0
-    && cdi::hunk_window(8 * 2448) == 0
-    && cdi::hunk_window(4 * 2448) == 3
-    && cdi::hunk_window(16384) == 6
-);
 
 consteval unsigned crc_sum() {
     unsigned s = 0;

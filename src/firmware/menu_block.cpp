@@ -60,12 +60,7 @@ MenuBlock::MenuBlock(
               .diag = parts.wires.diag
           }
       },
-      hps_fb_{
-          parts.wires.video.mode_sink(),
-          parts.wires.video,
-          framebuffer_region(plat.regions),
-          plat.fpga_mem
-      },
+      hps_fb_{parts.wires.scanout, parts.wires.output, framebuffer_region(plat.regions)},
       ui_vt_switch_{},
       fb_terminal_host_{ui::FbTerminalHost::Wiring{
           .fb = hps_fb_,
@@ -117,7 +112,12 @@ MenuBlock::MenuBlock(
           .conf_str = parts.cells.conf_str,
           .title = title
       }},
-      hd_{plat, parts.wires.clock, hps_fb_, parts.wires.video, verdict},
+      hd_{plat,
+          parts.wires.clock,
+          hps_fb_,
+          parts.wires.output,
+          parts.wires.video.stats_cell(),
+          verdict},
       ui_round_{
           parts.wires.osd,
           ui::UiRound::InputEnds{
@@ -140,6 +140,7 @@ MenuBlock::MenuBlock(
               .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
               .video = infra::OptRef<const app::VideoPump>{parts.wires.video},
               .fb = infra::OptRef<const app::HpsFramebuffer>{hps_fb_},
+              .output = infra::OptRef<const app::IOutputGeometry>{parts.wires.output},
               .autosave = infra::opt_ref_of(&parts.session.owner.autosave_cell()),
               .save_director = infra::opt_ref_of(&parts.session.owner.save_director_cell()),
               .menu_focus = infra::OptRef<app::MenuFocusCell>{parts.cells.menu_focus},
@@ -193,7 +194,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
     };
 }
 
-void MenuBlock::open() noexcept {
+void MenuBlock::on_open() noexcept {
     const Ex<void> opened = trace_.open(diag_path_);
     if (opened)
         return;
@@ -204,17 +205,17 @@ void MenuBlock::open() noexcept {
     report(what.c_str(), opened.error());
 }
 
-void MenuBlock::route_pages_to(app::ICmdVerbSink& route) noexcept {
+void MenuBlock::on_route_pages(app::ICmdVerbSink& route) noexcept {
     ui_context_.route = infra::OptRef<app::ICmdVerbSink>{route};
 }
 
-void MenuBlock::latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept {
-    ui_context_.bt_reset_before_pair = c.bt_reset_before_pair != 0;
-    ui_context_.osd_rotation = proto::osd_rotation_of_ini(c.osd_rotate);
-    ui_sink_.set_log_file_entry(c.log_file_entry != 0);
+void MenuBlock::on_latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept {
+    ui_context_.bt_reset_before_pair = c.values().bt_reset_before_pair != 0;
+    ui_context_.osd_rotation = proto::osd_rotation_of_ini(c.values().osd_rotate);
+    ui_sink_.set_log_file_entry(c.values().log_file_entry != 0);
     stores_.latch(c);
 
-    ui_model_.set_osd_style(c.osd_style == 1);
+    ui_model_.set_osd_style(c.values().osd_style == 1);
     ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
     (void)hd_.open_seat(c, mains);
     connect_.open_seat(clock_, mains);

@@ -12,7 +12,7 @@
 #include "proto/uio_opcodes.h"
 #include "svc/video/adv7513_io.h"
 #include "svc/video/filter_kernel.h"
-#include "svc/video/geometry_gate.h"
+#include "svc/video/geometry_mirror.h"
 #include "svc/video/hdmi_link.h"
 #include "svc/video/modeline.h"
 #include "svc/video/modeline_item.h"
@@ -22,7 +22,6 @@
 #include "svc/video/video_sample.h"
 #include "svc/video/video_timing.h"
 #include "svc/video/video_wire_emit.h"
-#include "svc/video/yc_table.h"
 
 namespace mister::svc::video {
 
@@ -83,7 +82,7 @@ public:
 
     bool supports_pr() const noexcept { return supports_pr_; }
 
-    const VideoSample& info() const noexcept { return gate_.last; }
+    const VideoSample& info() const noexcept { return mirror_.last; }
 
     Generation resolution_generation() const noexcept { return res_gen_; }
 
@@ -93,7 +92,7 @@ public:
     }
 
     void reset_resolution_gate() noexcept {
-        gate_ = GeometryGate{};
+        mirror_ = GeometryMirror{};
         if (sampler_)
             sampler_->request_force();
     }
@@ -104,7 +103,7 @@ private:
     infra::OptRef<IVideoWireSink> sink_{};
     infra::OptRef<IResolutionSampler> sampler_{};
 
-    GeometryGate gate_{};
+    GeometryMirror mirror_{};
     Generation res_gen_{};
     bool supports_pr_ = true;
 };

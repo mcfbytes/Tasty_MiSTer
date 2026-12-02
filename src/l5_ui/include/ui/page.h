@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -76,8 +75,7 @@ public:
     virtual void render(OsdRenderer& out) const {
         TASTY_SEAT_BODY(Page);
         app::hd::PageDescription page{};
-        std::array<PageRow, kMaxPageRows> rows{};
-        PageWalk w{.page = page, .rows = rows};
+        PageWalk w{page};
         if (!walk(w))
             return;
         draw_classic(out, w);
@@ -88,8 +86,7 @@ public:
         TASTY_SEAT_BODY(Page);
         app::hd::PageDescription page{};
         page.first = out.first;
-        std::array<PageRow, kMaxPageRows> rows{};
-        PageWalk w{.page = page, .rows = rows};
+        PageWalk w{page};
         if (!source.walk(w))
             return false;
         (void)w.copy_hd_rows();
@@ -119,8 +116,6 @@ public:
     virtual infra::OptRef<IMaskRebuild> mask_rebuild() { return {}; }
 
     virtual bool holds_live_script() const { return false; }
-
-    virtual bool takes_osd_button_backspace() const { return false; }
 
     virtual Transition on_tick(PageContext&) { return Transition{}; }
 

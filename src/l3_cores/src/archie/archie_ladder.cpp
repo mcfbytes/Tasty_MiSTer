@@ -130,14 +130,14 @@ Ex<bool> ArchieLadder::rom_rung_() {
 }
 
 std::string ArchieLadder::cmos_path_() const {
-    const bool saved = vfs_.file_exists(kCmosSaved);
+    const bool saved = vfs_.probe().file_exists(kCmosSaved);
     const auto stock = resolve_row(kCmosStock);
     if (!stock)
         return saved ? std::string{kCmosSaved} : std::string{};
     if (!saved)
         return *stock;
-    const auto ours = vfs_.modified(kCmosSaved);
-    const auto theirs = vfs_.modified(*stock);
+    const auto ours = vfs_.probe().modified(kCmosSaved);
+    const auto theirs = vfs_.probe().modified(*stock);
     return ours && theirs && *theirs > *ours ? *stock : std::string{kCmosSaved};
 }
 

@@ -119,7 +119,7 @@ std::optional<DeadzoneRule> parse_deadzone_rule(std::string_view line) {
 
 std::vector<DeadzoneRule> parse_deadzone_rules(const ConfigSnapshot& cfg) {
     std::vector<DeadzoneRule> out;
-    for (const auto& row : cfg.controller_deadzone) {
+    for (const auto& row : cfg.values().controller_deadzone) {
         const std::string_view line{static_cast<const char*>(row)};
         if (line.empty())
             break;

@@ -99,7 +99,6 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(ClassicOptionsView);
     (void)out.page.title.assign(surface_.heading());
     out.title_arrow = OsdRenderer::kArrowNone;
-    out.count = 0;
 
     const RowCount rows = osd_height();
     const bool at_root = (model_.page() == proto::kRootSubmenu);
@@ -115,42 +114,45 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
     compose_lines(lines);
 
     for (const RowIndex at : ui::rows(win.start, win.len)) {
-        if (at >= row_after(total) || out.count >= out.rows.size())
+        if (at >= row_after(total))
             break;
-        PageRow& r = out.rows[out.count++];
+        PageRow r;
         r.hd = drawn_rows[at].hd;
         r.has_hd = true;
         const OptionItem& window_item = drawn_rows[at].item.value();
-        if (!window_item.drawn_row.has_value() || *window_item.drawn_row < first_row_) {
-            continue;
+        if (window_item.drawn_row.has_value() && *window_item.drawn_row >= first_row_) {
+            const RowCount phys = *window_item.drawn_row - first_row_;
+            if (phys < rows) {
+                Line& line = lines[row_after(phys)];
+                if (!line.emitted) {
+                    line.emitted = true;
+                    const infra::OptRef<const OptionItem> it = row_at(phys);
+                    const bool has_ring = at_root && it && kind_rings_at_root(it->kind);
+                    r.classic = classic_row(
+                        osd_row_at(phys),
+                        line.text,
+                        {.inverted = it
+                             && it->selectable_index.has_value()
+                             && *it->selectable_index == sel_,
+                         .stippled = it && it->disabled,
+                         .leftchar = leftchar_of(osd_row_at(phys), has_ring),
+                         .arrow = has_ring ? (OsdRenderer::kArrowLeft | OsdRenderer::kArrowRight)
+                                           : OsdRenderer::kArrowNone}
+                    );
+                }
+            }
         }
-        const RowCount phys = *window_item.drawn_row - first_row_;
-        if (phys >= rows)
-            continue;
-        Line& line = lines[row_after(phys)];
-        if (line.emitted)
-            continue;
-        line.emitted = true;
-        const infra::OptRef<const OptionItem> it = row_at(phys);
-        const bool has_ring = at_root && it && it->rings_at_root();
-        r.classic = classic_row(
-            osd_row_at(phys),
-            line.text,
-            {.inverted = it && it->selectable_index.has_value() && *it->selectable_index == sel_,
-             .stippled = it && it->disabled,
-             .leftchar = leftchar_of(osd_row_at(phys), has_ring),
-             .arrow = has_ring ? (OsdRenderer::kArrowLeft | OsdRenderer::kArrowRight)
-                               : OsdRenderer::kArrowNone}
-        );
+        if (!out.push(r))
+            break;
     }
 
     for (RowCount r{}; r < rows; r += kOneRow) {
         Line& line = lines[row_after(r)];
-        if (line.emitted || out.count >= out.rows.size())
+        if (line.emitted)
             continue;
         const infra::OptRef<const OptionItem> it = row_at(r);
-        const bool has_ring = at_root && it && it->rings_at_root();
-        PageRow& pr = out.rows[out.count++];
+        const bool has_ring = at_root && it && kind_rings_at_root(it->kind);
+        PageRow pr;
         pr.classic = classic_row(
             osd_row_at(r),
             line.text,
@@ -161,6 +163,8 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
                                : OsdRenderer::kArrowNone}
         );
         pr.has_hd = false;
+        if (!out.push(pr))
+            break;
     }
     return true;
 }

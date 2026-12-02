@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+#include "os/screen_types.h"
+
 namespace mister::app {
 
 struct HdRect {
@@ -47,6 +49,22 @@ struct HdRect {
         const std::int32_t x1 = x + w > o.x + o.w ? x + w : o.x + o.w;
         const std::int32_t y1 = y + h > o.y + o.h ? y + h : o.y + o.h;
         return HdRect{x0, y0, x1 - x0, y1 - y0};
+    }
+
+    [[nodiscard]] constexpr os::ScreenColumn left() const noexcept {
+        return os::ScreenColumn{x < 0 ? 0u : static_cast<std::uint32_t>(x)};
+    }
+
+    [[nodiscard]] constexpr os::ScreenLine top() const noexcept {
+        return os::ScreenLine{y < 0 ? 0u : static_cast<std::uint32_t>(y)};
+    }
+
+    [[nodiscard]] constexpr os::ScreenColumns columns() const noexcept {
+        return os::ScreenColumns{w < 0 ? 0u : static_cast<std::uint32_t>(w)};
+    }
+
+    [[nodiscard]] constexpr os::ScreenLines lines() const noexcept {
+        return os::ScreenLines{h < 0 ? 0u : static_cast<std::uint32_t>(h)};
     }
 
     friend constexpr bool operator==(const HdRect&, const HdRect&) = default;

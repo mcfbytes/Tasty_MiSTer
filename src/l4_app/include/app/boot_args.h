@@ -4,6 +4,8 @@
 #include <optional>
 #include <span>
 
+#include "hal/link_standing.h"
+
 namespace mister::app {
 
 struct BootArgs {
@@ -23,6 +25,13 @@ struct BootArgs {
         if (argv.size() > 2 && argv[2] != nullptr && argv[2][0] != '\0') {
             args.companion = argv[2];
         }
+        return args;
+    }
+
+    [[nodiscard]] BootArgs or_home(hal::LinkStanding standing, const char* home) const noexcept {
+        BootArgs args = *this;
+        if (args.core[0] == '\0' && standing == hal::LinkStanding::StandsBy)
+            args.core = home;
         return args;
     }
 };

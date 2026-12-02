@@ -12,6 +12,8 @@
 #include "hal/proven_lw.h"
 #include "hal/reg_access.h"
 #include "hal/reg_word.h"
+#include "hal/scanout_mode.h"
+#include "infra/byte_count.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -73,6 +75,8 @@ struct Layout {
             return hal::RegWord{columns_.v};
         }
 
+        friend constexpr bool operator==(Width, Width) = default;
+
     private:
         constexpr explicit Width(os::ScreenColumns c) noexcept : columns_(c) {}
 
@@ -92,6 +96,8 @@ struct Layout {
         [[nodiscard]] constexpr hal::RegWord word() const noexcept {
             return hal::RegWord{lines_.v};
         }
+
+        friend constexpr bool operator==(Height, Height) = default;
 
     private:
         constexpr explicit Height(os::ScreenLines l) noexcept : lines_(l) {}
@@ -114,6 +120,8 @@ struct Layout {
 
         [[nodiscard]] constexpr hal::RegWord word() const noexcept { return hal::RegWord{line_.v}; }
 
+        friend constexpr bool operator==(Stride, Stride) = default;
+
     private:
         constexpr explicit Stride(os::LineBytes l) noexcept : line_(l) {}
 
@@ -123,9 +131,9 @@ struct Layout {
     class Base {
     public:
         static constexpr os::PhysAddr kLimit{std::uint64_t{1} << 40};
+        static constexpr infra::ByteCount kGrid{256};
 
         [[nodiscard]] static constexpr std::optional<Base> of(os::PhysAddr at) noexcept {
-            constexpr std::size_t kGrid = 256;
             if (at.misaligned_to(kGrid) || at >= kLimit)
                 return std::nullopt;
             return Base{at};
@@ -160,18 +168,13 @@ inline constexpr std::array<ShowStep, 7> kShowOrder{
     ShowStep::CtrlOn,
 };
 
-struct ScanoutMode {
-    os::PhysAddr base;
-    os::Framebuffer::Mode mode;
-};
-
 class FbScanout {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
     class Settings {
     public:
-        [[nodiscard]] static std::optional<Settings> of(const ScanoutMode& m) noexcept;
+        [[nodiscard]] static std::optional<Settings> of(const hal::ScanoutMode& m) noexcept;
 
         [[nodiscard]] const Layout::Base& base() const noexcept { return base_; }
 
@@ -180,6 +183,14 @@ public:
         [[nodiscard]] const Layout::Height& height() const noexcept { return height_; }
 
         [[nodiscard]] const Layout::Stride& stride() const noexcept { return stride_; }
+
+        [[nodiscard]] bool same_geometry(const Settings& o) const noexcept {
+            return width_ == o.width_ && height_ == o.height_ && stride_ == o.stride_;
+        }
+
+        [[nodiscard]] Settings at(Layout::Base b) const noexcept {
+            return Settings{b, width_, height_, stride_};
+        }
 
     private:
         Settings(Layout::Base b, Layout::Width w, Layout::Height h, Layout::Stride s) noexcept
@@ -204,7 +215,11 @@ public:
 
     [[nodiscard]] Ex<void> enter(const hal::BoardProfile& row, const hal::FabricReachable& proof);
 
-    [[nodiscard]] Ex<void> show(const ScanoutMode& m);
+    [[nodiscard]] Ex<void> show(const hal::ScanoutMode& m);
+
+    [[nodiscard]] bool flips_to(const hal::ScanoutMode& m) const noexcept;
+
+    [[nodiscard]] Ex<void> flip(os::PhysAddr base);
 
     [[nodiscard]] Ex<void> idle();
 
@@ -225,6 +240,7 @@ private:
     std::optional<hal::BlockView<Layout>> attached_;
     std::optional<hal::ProvenLw> lw_;
     hal::BlockView<Layout> view_{};
+    std::optional<Settings> shown_{};
 };
 
 }

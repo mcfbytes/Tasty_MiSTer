@@ -71,6 +71,7 @@ public:
         f.allows_cfg_switch = req_.scan.cores_only;
 
         f.repeat_all_keys = true;
+        f.front_page = true;
         return f;
     }
 

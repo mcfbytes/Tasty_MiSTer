@@ -8,8 +8,23 @@
 #include "infra/error.h"
 #include "svc/config.h"
 #include "svc/config_snapshot.h"
+#include "svc/parse_error.h"
 
 namespace mister::svc {
+
+struct ParseLog {
+    std::uint8_t count = 0;
+    ParseError errors[kMaxParseErrors]{};
+
+    [[nodiscard]] bool empty() const noexcept { return count == 0; }
+};
+
+struct ParsedConfig {
+    ConfigSnapshot value;
+    ParseLog log;
+
+    [[nodiscard]] const ConfigValues& values() const noexcept { return value.values(); }
+};
 
 namespace config_parser {
 
@@ -28,9 +43,14 @@ struct PassOutcome {
     bool used_video_section = false;
 };
 
-PassOutcome parse(std::string_view text, const PassNames& names, ConfigSnapshot& into);
+PassOutcome parse(
+    std::string_view text,
+    const PassNames& names,
+    ConfigBuilder& builder,
+    ParseLog& log
+);
 
-[[nodiscard]] ConfigSnapshot parse_two_pass(std::string_view text, const PassNames& names);
+[[nodiscard]] ParsedConfig parse_two_pass(std::string_view text, const PassNames& names);
 
 bool admits(char c);
 

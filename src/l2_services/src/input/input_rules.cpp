@@ -621,23 +621,7 @@ JoyMask mask_for(std::span<const PackedKeys> joy_map, const KeyDownSet<kDownWord
 }
 
 Deadzone deadzone_class(QuirkId quirk) {
-    switch (quirk) {
-        case QuirkId::LightGun:
-        case QuirkId::OpenFire:
-        case QuirkId::Wheel:
-            return kDeadzoneNone;
-        case QuirkId::Ds3:
-        case QuirkId::Ds4:
-            return kDeadzoneDualShock;
-        case QuirkId::None:
-        case QuirkId::Mssp:
-        case QuirkId::AtariVcs:
-        case QuirkId::Paddle:
-        case QuirkId::Spinner:
-        case QuirkId::Ds4Touch:
-            break;
-    }
-    return kDeadzoneDefault;
+    return quirk_traits(quirk).deadzone;
 }
 
 Deadzone deadzone_for(const DeviceFacts& dev, std::span<const DeadzoneRule> cfg) {

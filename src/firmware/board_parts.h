@@ -13,6 +13,7 @@
 #include "hal/link_lender.h"
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
+#include "hal/scanout_ask.h"
 #include "infra/prelude.h"
 #include "os_seams.h"
 
@@ -81,6 +82,10 @@ public:
         return infra::opt_ref_of<app::ILwReach>(lw_reach_.get());
     }
 
+    [[nodiscard]] infra::OptRef<hal::ScanoutAskCell> scanout_ask() const noexcept {
+        return infra::opt_ref_of(scanout_ask_.get());
+    }
+
 private:
     BoardParts(
         std::unique_ptr<hal::IBoardLink> link,
@@ -96,6 +101,7 @@ private:
         std::unique_ptr<hal::IFpgaProgrammer> programmer,
         std::unique_ptr<boards::agilex5::FabricReach> reach,
         std::unique_ptr<boards::agilex5::FbScanout> scanout,
+        std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
         std::unique_ptr<hal::IBridgeSequencer> bridges,
         hal::IOcramRun* run,
         hal::ILinkLender* lender,
@@ -106,6 +112,7 @@ private:
     std::unique_ptr<hal::IFpgaProgrammer> programmer_;
     std::unique_ptr<boards::agilex5::FabricReach> reach_;
     std::unique_ptr<boards::agilex5::FbScanout> scanout_;
+    std::unique_ptr<hal::ScanoutAskCell> scanout_ask_;
     std::unique_ptr<hal::IBridgeSequencer> bridges_;
     std::unique_ptr<hal::IOcramPlatform> ocram_;
     infra::OptRef<hal::IOcramRun> ocram_run_;

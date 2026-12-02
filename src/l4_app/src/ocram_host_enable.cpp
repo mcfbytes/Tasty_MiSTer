@@ -83,7 +83,7 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
                 std::fprintf(
                     stderr,
                     "mister: OCRAM: window \"%s\" (%zu B) refused (detail=%u), no hello\n",
-                    window_.name,
+                    window_.name.data(),
                     window_.len,
                     m.error().detail
                 );
@@ -95,7 +95,7 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
             std::fprintf(
                 stderr,
                 "mister: OCRAM: window \"%s\" (%zu B) mapped\n",
-                window_.name,
+                window_.name.data(),
                 window_.len
             );
         }

@@ -56,7 +56,7 @@ Ex<std::string> ConfineRoot::confine(const Vfs& vfs, std::string_view guest) con
     if (!parts)
         return refused();
 
-    const auto real_root = vfs.canonical(root);
+    const auto real_root = vfs.probe().canonical(root);
     if (!real_root)
         return refused();
 
@@ -69,15 +69,15 @@ Ex<std::string> ConfineRoot::confine(const Vfs& vfs, std::string_view guest) con
         host.append(part);
     }
 
-    if (const auto real = vfs.canonical(host)) {
+    if (const auto real = vfs.probe().canonical(host)) {
         if (!inside(*real_root, *real))
             return refused();
         return host;
     }
 
-    if (vfs.name_kind(host) != Vfs::NameKind::Absent)
+    if (vfs.probe().name_kind(host) != StorageProbe::NameKind::Absent)
         return refused();
-    const auto dir = vfs.canonical(parent);
+    const auto dir = vfs.probe().canonical(parent);
     if (!dir || !inside(*real_root, *dir))
         return refused();
     return host;

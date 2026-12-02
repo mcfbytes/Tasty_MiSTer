@@ -12,8 +12,6 @@
 #include "infra/prelude.h"
 #include "input_rules.h"
 #include "input_service_detail.h"
-#include "proto/paddle_pos.h"
-#include "proto/spinner_travel.h"
 #include "svc/input/sys_button.h"
 
 namespace mister::svc::input {
@@ -137,7 +135,7 @@ std::span<const PackedKeys> DeviceMaps::wire_view() const noexcept {
 void InputDevice::install_sys_map(const SysWords& words) noexcept {
     const SysWords& fixed = maps_.install_sys(words);
 
-    maps_.set_menu(rules::derive_menu_map(fixed, facts_.quirk != QuirkId::Wheel));
+    maps_.set_menu(rules::derive_menu_map(fixed, quirk_traits(facts_.quirk).menu_axis_keys));
 }
 
 bool InputDevice::matches_sys_button(EvdevCode code) const noexcept {
@@ -214,7 +212,7 @@ void InputDevice::track_osd_combo(EvdevCode code, bool pressed) noexcept {
 
 void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, std::int32_t value) noexcept {
 
-    if (is_pdsp_like(facts_.quirk))
+    if (quirk_traits(facts_.quirk).pdsp)
         return;
     AxisSlot& state = axes_[slot];
     const AxisCal& cal = state.cal;
@@ -263,27 +261,27 @@ void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, std::int32_t val
 namespace {
 
 struct PersonalityFilter {
-    QuirkId quirk = QuirkId::None;
+    QuirkTraits traits{};
 
     static constexpr EvdevCode kLastDsAxis{40};
 
     [[nodiscard]] bool drops(const input_event& ev) const noexcept {
 
-        if (quirk == QuirkId::Ds4Touch
+        if (traits.touchpad
             && ev.type == EV_KEY
             && (ev.code == BTN_TOOL_FINGER
                 || ev.code == BTN_TOUCH
                 || ev.code == BTN_TOOL_DOUBLETAP)) {
             return true;
         }
-        if (ev.type != EV_ABS || !is_dualshock_like(quirk))
+        if (ev.type != EV_ABS || !traits.dualshock_axes)
             return false;
 
         const EvdevCode code{ev.code};
         if (code > kLastDsAxis)
             return true;
 
-        return quirk == QuirkId::Ds4Touch && (code == EvdevCode{ABS_X} || code == EvdevCode{ABS_Y});
+        return traits.touchpad && (code == EvdevCode{ABS_X} || code == EvdevCode{ABS_Y});
     }
 };
 
@@ -317,9 +315,6 @@ struct StickAxis {
 
 constexpr Deadzone kStickJitter{1};
 
-constexpr EvdevCode kPaddleAxis{ABS_WHEEL};
-constexpr EvdevCode kSpinnerAxis{REL_DIAL};
-
 std::optional<StickAxis> stick_of(EvdevCode code) {
     if (code == EvdevCode{ABS_X})
         return StickAxis{kLeftStick, AnalogXy::Axis::X};
@@ -348,11 +343,6 @@ void InputDevice::decode_key(const input_event& ev) noexcept {
 }
 
 void InputDevice::decode_rel(const input_event& ev) noexcept {
-
-    if (EvdevCode{ev.code} == kSpinnerAxis) {
-        report_.dials = report_.dials.with_spin(proto::SpinnerTravel{ev.value});
-        return;
-    }
     if (ev.code == REL_X)
         report_.motion.dx += ev.value;
     else if (ev.code == REL_Y)
@@ -370,13 +360,6 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
     const auto sa = stick_of(code);
 
     const AxisCal& cal = pos ? axes_[*pos].cal : kNullAxis;
-
-    if (code == kPaddleAxis && facts_.quirk != QuirkId::Wheel) {
-        const auto range = cal.paddle_range();
-        report_.dials = range
-            ? report_.dials.with_paddle(proto::PaddlePos::scaled(ev.value, *range))
-            : report_.dials.with_range_fault();
-    }
     if (!sa) {
         if (pos)
             synth_axis(*pos, code, ev.value);
@@ -388,7 +371,7 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
 
     const std::int32_t norm = normalize_axis(ev.value, cal, reach_);
     const bool jitter = kStickJitter.swallows(norm < 0 ? -norm : norm);
-    const std::int32_t v = jitter && takes_stick_arm(facts_.quirk) ? 0 : norm;
+    const std::int32_t v = jitter && quirk_traits(facts_.quirk).stick_arm ? 0 : norm;
     st.raw = axis == AnalogXy::Axis::X ? AnalogXy{v, st.raw.y} : AnalogXy{st.raw.x, v};
 
     st.learn(rules::is_diagonal(st.raw));
@@ -431,7 +414,7 @@ Ex<unsigned> InputDevice::drain() {
         report_.stick[i] = sticks_[i].published;
     unsigned decoded = 0;
     keys_changed_ = false;
-    const PersonalityFilter filter{facts_.quirk};
+    const PersonalityFilter filter{quirk_traits(facts_.quirk)};
 
     struct input_event evs[32];
     bool more = true;

@@ -39,7 +39,7 @@ bool ProgressPage::describe(app::hd::PageDescription& out) const {
     if (!last_.dismisses()) {
         constexpr std::uint32_t kPercent = 100;
 
-        out.rows[1].fill = static_cast<std::uint8_t>(last_.scaled(kPercent));
+        out.rows[1].fill = app::Percent::of(last_.scaled(kPercent));
     }
     return true;
 }

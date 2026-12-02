@@ -222,7 +222,11 @@ void MailboxRelay::serve_worker(CompanionHost& host) noexcept {
             held_awaited_ = false;
         }
 
-        const auto s = host.servant_for((**held_).gen);
+        auto s = host.servant((**held_).gen);
+        if (!s) {
+            host.apply_pending();
+            s = host.servant((**held_).gen);
+        }
         if (!s && host.awaits_bind((**held_).gen) && !held_awaited_) {
             held_awaited_ = true;
             return;

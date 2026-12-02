@@ -15,13 +15,16 @@
 #include "infra/opt_ref.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "support/io_meter.h"
 #include "svc/file.h"
-#include "svc/io_meter.h"
 #include "svc/types.h"
+#include "svc/vfs_source.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 
 namespace mister::svc {
+
+struct VfsTestAccess;
 
 class MemoryMounts {
     TASTY_SEAT_EXEMPT(const_shared);
@@ -75,6 +78,37 @@ private:
     std::vector<Blob> blobs_;
     std::vector<Refusal> refusals_;
     infra::OptRef<IIoMeter> meter_{};
+};
+
+class MemorySource final : public VfsSource {
+    TASTY_SEAT_EXEMPT(const_shared);
+
+public:
+    explicit MemorySource(std::unique_ptr<VfsSource> inner) noexcept;
+    ~MemorySource() override;
+
+    [[nodiscard]] Kind kind() const noexcept override { return Kind::Memory; }
+
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open(
+        const std::string& full,
+        OpenMode mode
+    ) const override;
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_named(
+        const std::string& full,
+        OpenMode mode
+    ) const override;
+    [[nodiscard]] std::unique_ptr<IFile> open_member_by_crc(
+        std::string_view archive,
+        Crc32 crc
+    ) const override;
+
+    [[nodiscard]] MemoryMounts& mounts() noexcept { return mounts_; }
+
+    [[nodiscard]] const MemoryMounts& mounts() const noexcept { return mounts_; }
+
+private:
+    std::unique_ptr<VfsSource> inner_;
+    MemoryMounts mounts_;
 };
 
 }

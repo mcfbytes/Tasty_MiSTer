@@ -12,8 +12,6 @@ class CheatsItem final : public OptionItem {
 public:
     CheatsItem() noexcept : OptionItem(Kind::Cheats) {}
 
-    [[nodiscard]] bool leads_with_manual_row() const noexcept override { return true; }
-
 private:
     Carry on_build(const Source& in, const BuildEnv& env) override;
     std::string on_compose(const Look& look) const override;

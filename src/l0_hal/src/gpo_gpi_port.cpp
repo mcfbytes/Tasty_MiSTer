@@ -140,7 +140,6 @@ GpoGpiPort GpoGpiPort::unbound(const LinkTimingValues& timing, xthread::RtStats*
 }
 
 LinkLook GpoGpiPort::arm_over(BlockView<GpoBlock> gpo, BlockView<GpiBlock> gpi) noexcept {
-    TASTY_SEAT_BODY(GpoGpiPort);
     gpo_reg_ = gpo;
     gpi_reg_ = gpi;
     width_ = Width::Byte;
@@ -152,7 +151,6 @@ LinkLook GpoGpiPort::arm_over(BlockView<GpoBlock> gpo, BlockView<GpiBlock> gpi) 
 }
 
 bool GpoGpiPort::ready() const {
-    TASTY_SEAT_BODY(GpoGpiPort);
 
     return !read_gpi().test(kGpiNotReadyField);
 }
@@ -302,7 +300,6 @@ Ex<LinkWord> GpoGpiPort::handshake_(LinkWord out, bool guarded) noexcept {
 }
 
 Ex<void> GpoGpiPort::post(LinkWord out) {
-    TASTY_SEAT_BODY(GpoGpiPort);
     if (auto held = refuse_if_posted_(); !held)
         return held;
     const GpoWord gpo = gpo_.without(gpo::kData).without(gpo::kStrobe).with_data(out);

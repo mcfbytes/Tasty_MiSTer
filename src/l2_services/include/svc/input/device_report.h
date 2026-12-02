@@ -5,7 +5,6 @@
 
 #include "infra/indexed_array.h"
 #include "svc/input/analog_xy.h"
-#include "svc/input/dial_report.h"
 #include "svc/input/key_event.h"
 #include "svc/input/stick_index.h"
 #include "svc/types.h"
@@ -21,7 +20,6 @@ struct DeviceReport {
     MouseMotion motion{};
     proto::MouseButtons mouse_buttons{};
     bool mouse_changed = false;
-    DialReport dials{};
 
     KeyEventBatch keys{};
     std::uint16_t axis_edges = 0;

@@ -4,6 +4,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "app/row_bytes.h"
@@ -11,6 +12,7 @@
 #include "infra/affine.h"
 #include "infra/decimal_text.h"
 #include "infra/endian.h"
+#include "os/screen_types.h"
 
 namespace mister::app {
 
@@ -38,11 +40,24 @@ struct PicturePixels {
         return RowBytes{pixel_bytes.span(v)};
     }
 
+    [[nodiscard]] constexpr RowBytes aligned_row(
+        PixelBytes pixel_bytes,
+        RowAlign align,
+        std::optional<os::LineBytes> grid
+    ) const noexcept {
+        const RowBytes row{align.round_up(pixel_bytes.span(v))};
+        return grid ? row.on_grid(*grid) : row;
+    }
+
     [[nodiscard]] constexpr RowBytes row_bytes(
         PixelBytes pixel_bytes,
         RowAlign align
     ) const noexcept {
         return RowBytes{align.round_up(pixel_bytes.span(v))};
+    }
+
+    [[nodiscard]] constexpr os::ScreenColumns screen_columns() const noexcept {
+        return os::ScreenColumns{v};
     }
 
     template <std::integral T>
@@ -83,10 +98,6 @@ public:
         PixelBytes pixel_bytes
     ) const noexcept {
         return line.subspan(pixel_bytes.span(v));
-    }
-
-    [[nodiscard]] constexpr hal::LinkWord wire_word() const noexcept {
-        return hal::LinkWord{count<std::uint16_t>()};
     }
 
     constexpr void store_le16(std::span<std::byte, sizeof(std::uint16_t)> dst) const noexcept {

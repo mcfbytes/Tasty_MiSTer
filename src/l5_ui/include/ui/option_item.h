@@ -108,12 +108,6 @@ public:
         return std::nullopt;
     }
 
-    [[nodiscard]] virtual bool hidden_in_flat_root() const noexcept { return false; }
-
-    [[nodiscard]] virtual bool leads_with_manual_row() const noexcept { return false; }
-
-    [[nodiscard]] virtual bool rings_at_root() const noexcept { return false; }
-
     [[nodiscard]] BrowserSession::Request shape_browse(
         BrowserSession::Request req,
         const BrowseFacts& f
@@ -165,6 +159,10 @@ struct KindRow {
     bool draws;
     bool selects;
     std::string_view evidence;
+
+    bool hidden_in_flat_root = false;
+    bool leads_with_manual_row = false;
+    bool rings_at_root = false;
 };
 
 inline constexpr std::size_t kKindRowCount = static_cast<std::size_t>(OptionItem::Kind::kCount);
@@ -176,7 +174,10 @@ inline constexpr std::array<KindRow, kKindRowCount> kKindRows{{
     {OptionItem::Kind::Cheats,
      true,
      true,
-     "menu.cpp:2106-2123 — drawn always, stippled when !cheats_available()"},
+     "menu.cpp:2106-2123 — drawn always, stippled when !cheats_available()",
+     false,
+     true,
+     false},
     {OptionItem::Kind::Manual,
      true,
      true,
@@ -185,7 +186,13 @@ inline constexpr std::array<KindRow, kKindRowCount> kKindRows{{
     {OptionItem::Kind::Toggle, true, true, "menu.cpp:2127-2138"},
     {OptionItem::Kind::ToggleClose, true, true, "menu.cpp:2127-2138; the close is MAIN2's arm"},
     {OptionItem::Kind::Cycle, true, true, "menu.cpp:2140-2188"},
-    {OptionItem::Kind::Separator, true, false, "menu.cpp:2190-2199 — drawn, never landed on"},
+    {OptionItem::Kind::Separator,
+     true,
+     false,
+     "menu.cpp:2190-2199 — drawn, never landed on",
+     true,
+     false,
+     false},
     {OptionItem::Kind::Addon,
      false,
      false,
@@ -200,7 +207,13 @@ inline constexpr std::array<KindRow, kKindRowCount> kKindRows{{
     {OptionItem::Kind::CfgVer, false, false, "user_io.cpp:917-925 — boot effect only"},
     {OptionItem::Kind::NoOsd, false, false, "user_io.cpp:902-905 — boot effect only"},
     {OptionItem::Kind::Unknown, false, false, "no rule matched; stock draws nothing"},
-    {OptionItem::Kind::Exit, true, true, "menu.cpp:2208-2218 — synthesised, STD_EXIT / STD_BACK"},
+    {OptionItem::Kind::Exit,
+     true,
+     true,
+     "menu.cpp:2208-2218 — synthesised, STD_EXIT / STD_BACK",
+     false,
+     false,
+     true},
 }};
 
 consteval bool kind_rows_are_indexed_by_kind() {
@@ -237,6 +250,18 @@ static_assert(
 
 [[nodiscard]] constexpr bool kind_selects(OptionItem::Kind k) noexcept {
     return kKindRows[static_cast<std::size_t>(k)].selects;
+}
+
+[[nodiscard]] constexpr bool kind_hidden_in_flat_root(OptionItem::Kind k) noexcept {
+    return kKindRows[static_cast<std::size_t>(k)].hidden_in_flat_root;
+}
+
+[[nodiscard]] constexpr bool kind_leads_with_manual_row(OptionItem::Kind k) noexcept {
+    return kKindRows[static_cast<std::size_t>(k)].leads_with_manual_row;
+}
+
+[[nodiscard]] constexpr bool kind_rings_at_root(OptionItem::Kind k) noexcept {
+    return kKindRows[static_cast<std::size_t>(k)].rings_at_root;
 }
 
 struct KindMapRow {

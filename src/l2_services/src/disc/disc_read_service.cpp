@@ -186,6 +186,9 @@ DiscArm DiscReadService::arm_mount(
     if (mount_live_)
         return same_request_(op, path) ? DiscArm::Pending : DiscArm::Declined;
     if (mount_state_ != DiscMountState::Idle && same_request_(op, path)) {
+
+        if (op == DiscOp::Unmount)
+            return DiscArm::Mounted;
         return mount_state_ == DiscMountState::Mounted ? DiscArm::Mounted : DiscArm::Failed;
     }
     if (!mounter_) {
@@ -224,17 +227,12 @@ bool DiscReadService::same_request_(DiscOp op, std::string_view path) const noex
 void DiscReadService::release() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiscReadService, A);
     poll_mounts_();
-    if (auto l = mounts_.acquire()) {
-        DiscMountSlot& m = *l;
-        m.path.clear();
-        m.policy.reset();
-        m.rules.reset();
-        m.gen = gen_;
-        m.op = DiscOp::Release;
-        m.mounted = false;
-        mounts_.send(std::move(l));
-    } else {
-        refusals_.add(1);
+    release_gen_ = gen_;
+    if (!release_pending_) {
+        if (!try_send_release_()) {
+            refusals_.add(1);
+            release_pending_ = true;
+        }
     }
 
     set_generation(gen_.next());
@@ -246,17 +244,35 @@ void DiscReadService::release() noexcept {
     geom_ = DiscGeometry{};
 }
 
+bool DiscReadService::try_send_release_() noexcept {
+    auto l = mounts_.acquire();
+    if (!l)
+        return false;
+    DiscMountSlot& m = *l;
+    m.path.clear();
+    m.policy.reset();
+    m.rules.reset();
+    m.gen = release_gen_;
+    m.op = DiscOp::Release;
+    m.mounted = false;
+    mounts_.send(std::move(l));
+    return true;
+}
+
 void DiscReadService::poll_mounts_() noexcept {
     for (;;) {
         auto l = mounts_.reap();
         if (!l)
-            return;
+            break;
         const DiscMountSlot& m = *l;
         if (m.gen != gen_)
             continue;
         mount_live_ = false;
         mount_state_ = m.mounted ? DiscMountState::Mounted : DiscMountState::Failed;
     }
+
+    if (release_pending_ && try_send_release_())
+        release_pending_ = false;
 }
 
 DiscMountState DiscReadService::mount_state() noexcept {

@@ -11,10 +11,12 @@ SessionMachine::SessionMachine(EventQueue<SeatTag::RT>& events, LogLane& lane) n
       log_lane_(lane.producer()),
       last_transition_(log_now()) {}
 
-void SessionMachine::transition(SessionState to) {
+SessionMachine::SessionEdge SessionMachine::transition(SessionState to) {
 
-    if (!session_arrow(state_, to))
-        return;
+    if (!session_arrow(state_, to)) {
+        refused_edges_.add();
+        return SessionMachine::SessionEdge::Refused;
+    }
     const SessionState from = state_;
     state_ = to;
     if (to == SessionState::Failed) {
@@ -28,6 +30,7 @@ void SessionMachine::transition(SessionState to) {
         LogRec::SessionTransition{.dwell = dwell, .from = from, .to = to},
         log_stamp(now)
     );
+    return SessionMachine::SessionEdge::Moved;
 }
 
 void SessionMachine::advise(const Event::SessionAdvisory& a, infra::ErrorSite site) {

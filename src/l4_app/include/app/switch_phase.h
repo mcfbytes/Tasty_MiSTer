@@ -844,8 +844,17 @@ struct SwitchPhase {
         std::array<std::uint32_t, kTransitions.size()> taken{};
     };
 
-    Arm now{};
-    Tally tally{};
+    constexpr SwitchPhase() noexcept = default;
+
+    explicit constexpr SwitchPhase(Arm a) noexcept : now_(std::move(a)) {}
+
+    [[nodiscard]] constexpr const Arm& arm() const noexcept { return now_; }
+
+    [[nodiscard]] constexpr PhaseKind kind() const noexcept {
+        return mister::app::phase::kind(now_);
+    }
+
+    [[nodiscard]] constexpr const Tally& tally() const noexcept { return tally_; }
 
     struct Taken {
         Origin origin = Origin::Design;
@@ -860,39 +869,41 @@ struct SwitchPhase {
 
     constexpr Taken take(Stimulus on, const Facts& f) noexcept {
         const Taken t{
-            .origin = judged(now, on),
-            .at = kind(now),
-            .under = kind(stage()),
-            .gen = gen_of(now)
+            .origin = judged(now_, on),
+            .at = mister::app::phase::kind(now_),
+            .under = mister::app::phase::kind(stage()),
+            .gen = gen_of(now_)
         };
-        const Step step = advance(now, on, f);
-        now = step.next;
-        ++tally.taken[step.row];
+        const Step step = advance(now_, on, f);
+        now_ = step.next;
+        ++tally_.taken[step.row];
         if (t.origin == Origin::Tolerance)
-            ++tally.tolerated;
+            ++tally_.tolerated;
         if (t.origin == Origin::Refusal)
-            ++tally.misrouted;
+            ++tally_.misrouted;
         return t;
     }
 
     [[nodiscard]] constexpr bool refuse(Stimulus on) noexcept {
-        const std::size_t i = row_index(kind(now), on);
-        ++tally.taken[i];
-        ++tally.refused;
+        const std::size_t i = row_index(mister::app::phase::kind(now_), on);
+        ++tally_.taken[i];
+        ++tally_.refused;
         return kTransitions[i].origin == Origin::Refusal;
     }
 
-    [[nodiscard]] constexpr Stage stage() const noexcept { return stage_of(now); }
+    [[nodiscard]] constexpr Stage stage() const noexcept { return stage_of(now_); }
 
-    [[nodiscard]] constexpr bool is(PhaseKind k) const noexcept { return kind(now) == k; }
+    [[nodiscard]] constexpr bool is(PhaseKind k) const noexcept {
+        return mister::app::phase::kind(now_) == k;
+    }
 
     template <class T>
     [[nodiscard]] constexpr const T* in_stage() const noexcept {
-        if (const auto* r = std::get_if<Recovering>(&now))
+        if (const auto* r = std::get_if<Recovering>(&now_))
             return std::get_if<T>(&r->under);
-        if (const auto* b = std::get_if<Rebooting>(&now))
+        if (const auto* b = std::get_if<Rebooting>(&now_))
             return std::get_if<T>(&b->under);
-        return std::get_if<T>(&now);
+        return std::get_if<T>(&now_);
     }
 
     [[nodiscard]] constexpr std::optional<os::Deadline> bound() const noexcept {
@@ -944,19 +955,27 @@ struct SwitchPhase {
         std::uint32_t n = 0;
         for (std::size_t i = 0; i < kTransitions.size(); ++i)
             if (kTransitions[i].on == Stimulus::CoreMade)
-                n += tally.taken[i];
+                n += tally_.taken[i];
         return n;
     }
 
 private:
+    Arm now_{};
+    Tally tally_{};
+
     constexpr void put_stage_(const Stage& s) noexcept {
-        if (kind(now) >= PhaseKind::Recovering) {
-            now = with_under(now, s);
+        if (mister::app::phase::kind(now_) >= PhaseKind::Recovering) {
+            now_ = with_under(now_, s);
         } else {
-            now = arm_of_stage(s);
+            now_ = arm_of_stage(s);
         }
     }
 };
+
+static_assert(
+    !std::is_aggregate_v<SwitchPhase>,
+    "SwitchPhase builds from Arm; its arm and tally are private to the table"
+);
 
 [[nodiscard]] consteval bool wedge_rests_only_a_loaded_wait() {
     for (const bool loaded : {false, true}) {
@@ -965,9 +984,9 @@ private:
             const auto k = static_cast<PhaseKind>(st);
             const PhaseKind rest = k == PhaseKind::AwaitConfStr && loaded ? PhaseKind::Idle : k;
             for (const PhaseKind o : {k, PhaseKind::Recovering, PhaseKind::Rebooting}) {
-                SwitchPhase t{.now = o == k ? make(k, f) : over(o, stage_of(make(k, f)), f)};
+                SwitchPhase t{o == k ? make(k, f) : over(o, stage_of(make(k, f)), f)};
                 t.wedge();
-                if (kind(t.now) != (o == k ? rest : o) || kind(t.stage()) != rest)
+                if (t.kind() != (o == k ? rest : o) || kind(t.stage()) != rest)
                     return false;
             }
         }

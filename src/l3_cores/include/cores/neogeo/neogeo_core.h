@@ -80,11 +80,11 @@ private:
         return infra::OptRef<IStreamLoad>{stream_};
     }
 
-    [[nodiscard]] std::uint64_t on_last_tx_bytes() const noexcept override {
-        return stream_.bytes();
+    [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
+        return tx_bytes_of(stream_);
     }
 
-    [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return stream_.crc(); }
+    [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return tx_crc_of(stream_); }
 
     StreamLoadHost stream_;
     bool cd_mode_ = false;

@@ -43,7 +43,6 @@ private:
 
 [[nodiscard]] std::optional<FbdevPlacement> place_on_fbdev(
     const FbdevProbe& probe,
-    WriteCombine wc,
     const PhysRegion& r
 ) noexcept;
 

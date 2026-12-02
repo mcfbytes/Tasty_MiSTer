@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "infra/prelude.h"
-#include "svc/input/axis_cal.h"
 
 namespace mister::svc::input {
 
@@ -141,45 +140,6 @@ Ex<unsigned> InputEmitter::service_joysticks(proto::ILinkFrame& frame, bool loca
         }
     }
     return pushed;
-}
-
-Ex<bool> InputEmitter::push_paddle(
-    proto::ILinkFrame& frame,
-    PlayerIndex player,
-    std::int32_t raw,
-    const AxisCal& cal
-) {
-    if (!masks_.find(player)) {
-        return std::unexpected(player.refusal(Errc::slot_range, ERR_SITE()));
-    }
-
-    auto byte = proto::link::JoystickPort::paddle_scale(raw, cal.min, cal.max);
-    if (!byte) {
-
-        ++axis_range_zero_;
-        return std::unexpected(byte.error());
-    }
-    framed_.over(frame);
-    if (const Ex<void> r = joy_.push_paddle(route(), player, *byte); !r) {
-        return std::unexpected(r.error());
-    }
-    return true;
-}
-
-Ex<bool> InputEmitter::push_spinner(
-    proto::ILinkFrame& frame,
-    PlayerIndex player,
-    std::int32_t delta
-) {
-    if (!masks_.find(player)) {
-        return std::unexpected(player.refusal(Errc::slot_range, ERR_SITE()));
-    }
-    const std::int8_t clamped = proto::link::JoystickPort::spinner_clamp(delta);
-    framed_.over(frame);
-    if (const Ex<void> r = joy_.push_spinner(route(), player, clamped); !r) {
-        return std::unexpected(r.error());
-    }
-    return true;
 }
 
 }

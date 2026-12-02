@@ -44,7 +44,7 @@ ui::HostSample HostFacts::snapshot() {
         (void)std::fclose(f);
     }
 
-    if (const auto space = vfs_.space({}))
+    if (const auto space = vfs_.probe().space({}))
         avail_ = space->available;
 
     sys.avail = avail_;

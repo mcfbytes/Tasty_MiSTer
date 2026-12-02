@@ -24,9 +24,9 @@ public:
 private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt&) override { return {}; }
 
-    std::uint64_t on_last_tx_bytes() const noexcept override { return stream_.bytes(); }
+    proto::FileSize on_last_tx_bytes() const noexcept override { return tx_bytes_of(stream_); }
 
-    svc::Crc32 on_last_tx_crc() const noexcept override { return stream_.crc(); }
+    svc::Crc32 on_last_tx_crc() const noexcept override { return tx_crc_of(stream_); }
 
     [[nodiscard]] infra::OptRef<IStreamLoad> on_stream_load() noexcept override {
         return infra::OptRef<IStreamLoad>{stream_};
@@ -37,7 +37,7 @@ private:
     }
 
     [[nodiscard]] infra::OptRef<IMailboxRows> on_mailbox_rows() noexcept override {
-        return mailbox_ ? infra::OptRef<IMailboxRows>{*mailbox_} : infra::OptRef<IMailboxRows>{};
+        return mailbox_rows_of(mailbox_);
     }
 
     StreamLoadHost stream_;

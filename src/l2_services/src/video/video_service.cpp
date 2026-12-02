@@ -3,7 +3,6 @@
 #include "svc/video/cvt.h"
 #include "svc/video/pll_params.h"
 #include "svc/video/pll_solver.h"
-#include "svc/video/yc_table.h"
 
 #include <array>
 #include <charconv>
@@ -52,49 +51,6 @@ std::optional<double> parse_double_all(std::string_view s) {
     if (ec != std::errc{} || ptr != last)
         return std::nullopt;
     return out;
-}
-
-std::int64_t strtoull_prefix(std::string_view s) {
-    constexpr unsigned kBaseDecimal = 10;
-    constexpr unsigned kBaseOctal = 8;
-    constexpr unsigned kBaseHex = 16;
-    constexpr std::size_t kPrefix0xLen = 2;
-    constexpr unsigned kLetterDigitBase = 10;
-    std::size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
-        ++i;
-    bool neg = false;
-    if (i < s.size() && (s[i] == '+' || s[i] == '-')) {
-        neg = (s[i] == '-');
-        ++i;
-    }
-    unsigned base = kBaseDecimal;
-    if (i + 1 < s.size() && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) {
-        base = kBaseHex;
-        i += kPrefix0xLen;
-    } else if (i < s.size() && s[i] == '0') {
-        base = kBaseOctal;
-        ++i;
-    }
-    std::uint64_t v = 0;
-    for (; i < s.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        unsigned digit = 0;
-        if (c >= '0' && c <= '9')
-            digit = static_cast<unsigned>(c - '0');
-        else if (c >= 'a' && c <= 'f')
-            digit = static_cast<unsigned>(c - 'a') + kLetterDigitBase;
-        else if (c >= 'A' && c <= 'F')
-            digit = static_cast<unsigned>(c - 'A') + kLetterDigitBase;
-        else
-            break;
-        if (digit >= base)
-            break;
-        v = v * base + digit;
-    }
-    if (neg)
-        v = ~v + 1u;
-    return static_cast<std::int64_t>(v);
 }
 
 constexpr std::size_t kMaxTokens = 32;
@@ -212,58 +168,6 @@ std::optional<ModeSpec> scan_mode(std::string_view spec) {
     return {};
 }
 
-}
-
-std::vector<YcMode> parse_yc(std::string_view text, std::string_view core_name) {
-    std::vector<YcMode> out;
-    out.reserve(kYcMaxEntries);
-
-    std::size_t pos = 0;
-    while (out.size() < kYcMaxEntries && pos <= text.size()) {
-        const std::size_t nl = text.find('\n', pos);
-        std::string_view line = (nl == std::string_view::npos) ? text.substr(pos)
-                                                               : text.substr(pos, nl - pos);
-
-        if (!line.empty() && line.back() == '\r')
-            line.remove_suffix(1);
-
-        const bool match = infra::istarts_with(line, core_name);
-        if (match) {
-            const std::size_t eq = line.find('=');
-
-            if (eq != std::string_view::npos) {
-                std::size_t v = eq + 1;
-                while (v < line.size() && (line[v] == '=' || line[v] == ' ' || line[v] == '\t')) {
-                    ++v;
-                }
-                YcMode e{};
-                (void)e.key.assign(line.substr(0, eq));
-                e.phase_inc = strtoull_prefix(line.substr(v));
-
-                if (e.phase_inc != 0)
-                    out.push_back(e);
-            }
-        }
-
-        if (nl == std::string_view::npos)
-            break;
-        pos = nl + 1;
-    }
-    return out;
-}
-
-std::optional<std::int64_t> yc_lookup(
-    std::span<const YcMode> table,
-    std::string_view key,
-    std::string_view key_expanded
-) {
-
-    for (const YcMode& e : table) {
-        const std::string_view k = e.key.view();
-        if (infra::ieq(k, key) || infra::ieq(k, key_expanded))
-            return e.phase_inc;
-    }
-    return std::nullopt;
 }
 
 VideoService::VideoService(Wiring w, adv7513::Io io) noexcept
@@ -411,17 +315,17 @@ Ex<void> VideoService::poll_resolution() {
     if (!s)
         return err(s.error().code, ERR_SITE(), s.error().detail);
 
-    const bool res_changed = (s->res != gate_.last_res);
-    gate_.last_res = s->res;
+    const bool res_changed = (s->res != mirror_.last_res);
+    mirror_.last_res = s->res;
     if (res_changed)
-        gate_.vi_seen = true;
+        mirror_.vi_seen = true;
 
-    const bool fb_changed = (s->fb_crc != gate_.last_fb_crc);
-    gate_.last_fb_crc = s->fb_crc;
+    const bool fb_changed = (s->fb_crc != mirror_.last_fb_crc);
+    mirror_.last_fb_crc = s->fb_crc;
 
-    gate_.last = *s;
+    mirror_.last = *s;
 
-    const bool changed = gate_.vi_seen && (res_changed || fb_changed);
+    const bool changed = mirror_.vi_seen && (res_changed || fb_changed);
     if (changed)
         res_gen_ = res_gen_.next();
 

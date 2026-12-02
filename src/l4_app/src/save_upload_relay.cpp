@@ -13,8 +13,8 @@ namespace mister::app {
 
 namespace {
 
-[[nodiscard]] constexpr proto::SaveAct done(bool ok) noexcept {
-    return proto::SaveAct{.kind = proto::SaveAct::Kind::Done, .ok = ok};
+[[nodiscard]] proto::SaveAct done(bool ok) noexcept {
+    return infra::make<proto::SaveAct>(proto::SaveAct::Done{.ok = ok});
 }
 
 }
@@ -154,69 +154,87 @@ void SaveUploadRelay::land_(Loan&& l) noexcept {
         cut_();
         return;
     }
-    const proto::SaveAct a = l->act;
-    if (a.kind == proto::SaveAct::Kind::Done) {
-        end_pull_();
-        if (a.ok) {
-            rt_.saved.add();
-        } else {
-            rt_.failed.add();
-        }
+    infra::dispatch<infra::AllRouted>(l->act, *this, l);
+}
+
+void SaveUploadRelay::on(const proto::SaveAct::Done& d, Loan&) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    end_pull_();
+    if (d.ok) {
+        rt_.saved.add();
+    } else {
+        rt_.failed.add();
+    }
+}
+
+void SaveUploadRelay::on(const proto::SaveAct::Open& o, Loan& l) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    if (rt_.open) {
+        refuse_();
         return;
     }
-    if (!write_(a, l)) {
-        cut_();
+    auto s = proto::link::UploadSession::begin(link_, o.index);
+    rt_.round_words.charge(proto::save_act_words(o));
+    if (!s) {
+        fault_();
         return;
     }
+    rt_.open.emplace(std::move(*s));
+    resume_(l);
+}
+
+void SaveUploadRelay::on(const proto::SaveAct::Read& r, Loan& l) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    const proto::FioWordCount words = proto::save_act_words(r, rt_.width);
+
+    if (!rt_.open || r.len == 0 || r.len > l->bytes.size() || words > kMaxRoundWords) {
+        refuse_();
+        return;
+    }
+    const auto got = rt_.open->read(std::span<std::uint8_t>(l->bytes.data(), r.len));
+    rt_.round_words.charge(words);
+    if (!got) {
+        fault_();
+        return;
+    }
+    resume_(l);
+}
+
+void SaveUploadRelay::on(const proto::SaveAct::Close& c, Loan& l) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    if (!rt_.open) {
+        refuse_();
+        return;
+    }
+    const auto ended = rt_.open->end();
+    rt_.open.reset();
+    rt_.round_words.charge(proto::save_act_words(c));
+    if (!ended) {
+        fault_();
+        return;
+    }
+    resume_(l);
+}
+
+void SaveUploadRelay::misrouted(const proto::SaveAct&, Loan&) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    refuse_();
+}
+
+void SaveUploadRelay::resume_(Loan& l) noexcept {
     rt_.acts.add();
-    l->ask = infra::make<Ask>(Ask::Resume{}, h);
+    l->ask = infra::make<Ask>(Ask::Resume{}, infra::head_of(l->ask));
     chan_.send(std::move(l));
 }
 
-bool SaveUploadRelay::write_(const proto::SaveAct& a, Loan& l) noexcept {
-    const proto::FioWordCount words = proto::save_act_words(a, rt_.width);
-    switch (a.kind) {
-        case proto::SaveAct::Kind::Open: {
-            if (rt_.open)
-                break;
-            auto s = proto::link::UploadSession::begin(link_, a.index);
-            rt_.round_words.charge(words);
-            if (!s) {
-                rt_.wire_faults.add();
-                return false;
-            }
-            rt_.open.emplace(std::move(*s));
-            return true;
-        }
-        case proto::SaveAct::Kind::Read: {
-
-            if (!rt_.open || a.len == 0 || a.len > l->bytes.size() || words > kMaxRoundWords)
-                break;
-            const auto r = rt_.open->read(std::span<std::uint8_t>(l->bytes.data(), a.len));
-            rt_.round_words.charge(words);
-            if (!r) {
-                rt_.wire_faults.add();
-                return false;
-            }
-            return true;
-        }
-        case proto::SaveAct::Kind::Close: {
-            if (!rt_.open)
-                break;
-            const auto r = rt_.open->end();
-            rt_.open.reset();
-            rt_.round_words.charge(words);
-            if (!r) {
-                rt_.wire_faults.add();
-                return false;
-            }
-            return true;
-        }
-        case proto::SaveAct::Kind::Done:
-            return true;
-    }
+void SaveUploadRelay::refuse_() noexcept {
     rt_.refused.add();
-    return false;
+    cut_();
+}
+
+void SaveUploadRelay::fault_() noexcept {
+    rt_.wire_faults.add();
+    cut_();
 }
 
 void SaveUploadRelay::serve() noexcept {

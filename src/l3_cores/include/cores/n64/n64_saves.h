@@ -13,6 +13,7 @@
 #include "cores/n64/n64_save_layout_key.h"
 #include "cores/n64/n64_save_order.h"
 #include "cores/n64/n64_save_plan.h"
+#include "cores/n64/save_rows.h"
 #include "cores/n64/n64_save_store.h"
 #include "cores/n64/n64_memory_type.h"
 #include "cores/nvram_store.h"
@@ -48,7 +49,7 @@ public:
         const ILayoutKeySource& live,
         std::string_view image_path,
         std::string_view core_dir,
-        std::span<const SavePartition> declared
+        const SaveRows& rows
     );
 
     void forget_plan() noexcept;
