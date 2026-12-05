@@ -28,6 +28,8 @@ class HpsFramebuffer;
 
 namespace mister::app::hd {
 
+enum class ConsoleCursor : std::uint8_t { Restored, KeptHidden };
+
 class HdOsdScreen {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -42,6 +44,7 @@ public:
         const VideoStatsCell& stats;
         const os::IClock& clock;
         infra::OptRef<os::IVtMode> vt{};
+        ConsoleCursor cursor = ConsoleCursor::Restored;
     };
 
     explicit HdOsdScreen(const Wiring& w) noexcept : w_(w) {}
@@ -56,7 +59,8 @@ public:
         HdLook look = {},
         FrontEndBg bg = FrontEndBg::None,
         FrontEndIdle idle = FrontEndIdle::Awake,
-        std::string_view ini_label = {}
+        std::string_view ini_label = {},
+        HdUnder under = HdUnder::FrontEnd
     ) noexcept;
     [[nodiscard]] bool intends_hdmi() const noexcept;
     [[nodiscard]] bool covers_hdmi() const noexcept;
@@ -80,6 +84,7 @@ private:
     void sync_console_() noexcept;
     void capture_console_() noexcept;
     void release_console_() noexcept;
+    void refit_() noexcept;
     void hide_cursor_() noexcept;
     void show_cursor_() noexcept;
 
@@ -111,6 +116,7 @@ private:
     HdEpoch epoch_{};
     std::uint32_t applies_seen_ = 0;
     OutputSize out_{};
+    HdUnder under_ = HdUnder::FrontEnd;
     std::uint32_t stale_drops_ = 0;
 
     std::optional<os::VtNumber> guarded_vt_{};

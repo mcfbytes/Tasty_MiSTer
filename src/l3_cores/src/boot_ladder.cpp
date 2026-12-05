@@ -237,6 +237,12 @@ Ex<AssetWait> BootLadder::step_pieces_() {
     if (!pass) {
         const proto::FileSize sent = pieces_->sent();
         pieces_.reset();
+
+        if (sent.empty() && pass.error().code == Errc::negotiation) {
+            report_.asset_refusals.add();
+            (void)refused_path_.assign(load_path_.view());
+            refusal_ = pass.error();
+        }
         load_path_.clear();
 
         if (sent.empty())

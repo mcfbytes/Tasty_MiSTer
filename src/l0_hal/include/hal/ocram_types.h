@@ -369,8 +369,8 @@ private:
     infra::ByteCount offset_{};
 };
 
-inline constexpr infra::ByteCount kMapSpan{0xF000};
-inline constexpr infra::ByteOffset kMapEnd{0xF000};
+inline constexpr infra::ByteCount kWireSpan{0x1'0000};
+inline constexpr infra::ByteOffset kWireEnd{0x1'0000};
 inline constexpr infra::ByteOffset kRingFirst{0x0100};
 
 static_assert(sizeof(Words) == 2 && sizeof(RingIndex) == 2);

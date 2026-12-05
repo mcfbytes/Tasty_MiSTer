@@ -14,6 +14,7 @@
 #include "app/all_leases_home.h"
 #include "app/bay_counts.h"
 #include "app/bay_releases.h"
+#include "app/board_ops.h"
 #include "app/types.h"
 #include "app/built_core.h"
 #include "app/core_terms.h"
@@ -45,6 +46,7 @@
 #include "hal/doorbell_policy.h"
 #include "hal/doorbell_source.h"
 #include "hal/lw_presence.h"
+#include "hal/ocram_node.h"
 #include "hal/ocram_presence.h"
 #include "hal/lw_sys_window.h"
 #include "hal/ocram_platform.h"
@@ -133,10 +135,11 @@ public:
         const BayReleasesCell& releases;
         const CoreTerms& terms;
 
-        hal::PhysRegion ocram_window{};
+        hal::OcramNode ocram_window{};
         infra::OptRef<hal::IOcramPlatform> ocram_platform{};
         infra::OptRef<hal::ocram::Window> ocram_mapped{};
         infra::OptRef<os::IDelay> ocram_delay{};
+        infra::OptRef<IBoardReset> ocram_reset{};
 
         infra::OptRef<OcramLaneWriter> download_lane{};
         std::optional<SectorCells> sectors{};

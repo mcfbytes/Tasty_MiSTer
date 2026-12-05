@@ -26,7 +26,7 @@
 #include "app/core_input_binding.h"
 #include "app/core_input_facts.h"
 #include "app/core_frame_record.h"
-#include "app/dev_mem_window_map.h"
+#include "app/aperture_window_map.h"
 #include "app/event.h"
 #include "app/fabric_state.h"
 #include "app/frame_demand.h"
@@ -180,8 +180,8 @@ public:
             app::SaveStateAttach::AskInbox& states_asks;
             app::SaveStateFactsCell& states_facts;
             cores::SaveCopyCell& save_copy;
-            app::DevMemWindowMap<seat_owner::Io>& io_windows;
-            app::DevMemWindowMap<seat_owner::Ui>& ui_windows;
+            app::ApertureWindowMap<seat_owner::Io>& io_windows;
+            app::ApertureWindowMap<seat_owner::Ui>& ui_windows;
             app::FrameDemandCell& frame_demand;
             app::CoreFrameCell& core_frames;
 
@@ -449,8 +449,8 @@ private:
     const app::LinkSessionParts parts_;
     app::LinkSession session_;
     app::BitstreamProgrammer bitstream_;
-    app::DevMemWindowMap<seat_owner::Main> window_map_{};
-    app::DevMemWindowMap<seat_owner::Ui> ui_window_map_{};
+    app::ApertureWindowMap<seat_owner::Main> window_map_;
+    app::ApertureWindowMap<seat_owner::Ui> ui_window_map_;
     static_assert(
         !std::is_same_v<decltype(window_map_), decltype(ui_window_map_)>,
         "one window map per mapping seat; no instance is shared between two"

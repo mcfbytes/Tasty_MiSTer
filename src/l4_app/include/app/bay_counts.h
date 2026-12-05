@@ -54,6 +54,7 @@ struct BayCounts {
     infra::Tally ocram_drops = {};
     infra::Tally ocram_stopped = {};
     infra::Tally ocram_stop_misses = {};
+    infra::Tally ocram_never_started = {};
 
     infra::Tally lane_grants = {};
     infra::Tally lane_refusals = {};

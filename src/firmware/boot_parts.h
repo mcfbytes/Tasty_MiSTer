@@ -10,6 +10,7 @@
 #include "hal/aperture_node_decl.h"
 #include "hal/bridge_sequencer.h"
 #include "hal/doorbell_policy.h"
+#include "hal/ocram_node.h"
 #include "hal/fpga_aperture.h"
 #include "hal/fpga_programmer.h"
 #include "hal/kernel_contract.h"
@@ -56,7 +57,7 @@ struct BootParts {
     hal::FpgaAperture fpga_mem;
     hal::PhysRegion lw_window;
 
-    hal::PhysRegion ocram_window{};
+    hal::OcramNode ocram_window{};
 
     infra::OptRef<hal::IOcramPlatform> ocram_platform{};
 

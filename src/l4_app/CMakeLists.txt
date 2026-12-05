@@ -206,7 +206,7 @@ add_library(mister_app STATIC
   src/lw_osd_endpoint.cpp
   src/lw_sys_endpoint.cpp
   src/core_window.cpp
-  src/dev_mem_window_map.cpp
+  src/aperture_window_map.cpp
   src/ini_key_edit.cpp
   src/fabric_state.cpp
   src/file_tx_pieces.cpp
@@ -729,7 +729,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/ini_parse.h
   app/content_request.h
   app/file_tx_pieces.h
-  app/dev_mem_window_map.h
+  app/aperture_window_map.h
   app/file_tx_level.h
   app/load_ladder.h
   app/manifest_ladder.h

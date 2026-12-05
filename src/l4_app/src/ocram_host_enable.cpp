@@ -33,6 +33,7 @@ OcramHostEnable::OcramHostEnable(
       delay_(wiring.delay),
       window_(wiring.window),
       platform_(wiring.platform),
+      reset_(wiring.reset),
       prestaged_(wiring.mapped) {}
 
 std::optional<ocram::Nonce> OcramHostEnable::prepare(
@@ -48,7 +49,7 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
         say("GPI[26] reads 0: no OCRAM master in this bitstream (normal), no hello");
         return std::nullopt;
     }
-    if (window_.len == 0 || !platform_) {
+    if (window_.none() || !platform_) {
         say("the board row has no mailbox (normal for it), no hello");
         return std::nullopt;
     }
@@ -83,8 +84,8 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
                 std::fprintf(
                     stderr,
                     "mister: OCRAM: window \"%s\" (%zu B) refused (detail=%u), no hello\n",
-                    window_.name.data(),
-                    window_.len,
+                    window_.region().name.data(),
+                    window_.region().len,
                     m.error().detail
                 );
                 counts_.ocram_refusals.add();
@@ -95,8 +96,8 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
             std::fprintf(
                 stderr,
                 "mister: OCRAM: window \"%s\" (%zu B) mapped\n",
-                window_.name.data(),
-                window_.len
+                window_.region().name.data(),
+                window_.region().len
             );
         }
     }
@@ -368,15 +369,82 @@ bool OcramHostEnable::session_lost() noexcept {
     return lost_;
 }
 
-void OcramHostEnable::proof() {
+Ex<void> OcramHostEnable::proof() {
     TASTY_SEAT_BODY(OcramHostEnable);
-    if (!mapped_ || !run_edge_)
-        return;
-    if (stop_proof_(kStopBound)) {
-        publish_();
-        return;
-    }
+
+    const bool strands = window_.decl.missed_stop == hal::MissedStopProof::LoadRefused;
+    if (inherited_owed_ || (strands && !mapped_))
+        return inherited_proof_();
+    const bool latched = no_edge_ && latched_at_ == fabric_;
+    if (!mapped_ || !(run_edge_ || (strands && latched)))
+        return {};
+    const bool stopped = stop_proof_(kStopBound);
     publish_();
+    if (stopped || !strands)
+        return {};
+
+    if (!mapped_->page().c_hello().started()) {
+        say("the stop proof missed on an unknown C_HELLO: no run started, the load proceeds");
+        counts_.ocram_never_started.add();
+        publish_();
+        return {};
+    }
+    say("the stop proof missed on a started run, and this board's load would strand it: refused");
+    return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+}
+
+Ex<void> OcramHostEnable::inherited_proof_() {
+
+    if (inherited_owed_) {
+        if (!mapped_)
+            return refuse_inherited_();
+        if (mapped_->page().c_hello() == ocram::HelloState::stopped()) {
+            inherited_owed_ = false;
+            counts_.ocram_stopped.add();
+            say("the earlier process's run now reads stopped: the load proceeds");
+            publish_();
+            return {};
+        }
+        return refuse_inherited_();
+    }
+    if (window_.none() || !platform_)
+        return {};
+    const Ex<bool> on_record = platform_->inherited_entry_on_record();
+    if (!on_record) {
+        say("the record of an earlier process's core cannot be read: load refused");
+        counts_.ocram_refusals.add();
+        publish_();
+        return std::unexpected(on_record.error());
+    }
+    if (!*on_record)
+        return {};
+    if (prestaged_) {
+        mapped_.emplace(std::move(*prestaged_));
+        prestaged_.reset();
+    } else {
+        const hal::OcramNode node{.decl = window_.decl, .path = hal::OcramMapPath::NodeOnly};
+        auto m = ocram::Window::map(node);
+
+        if (!m) {
+            say("an earlier process's core is on record, but its mailbox does not map: proceeds");
+            return {};
+        }
+        mapped_.emplace(std::move(*m));
+    }
+    if (!mapped_->page().c_hello().started())
+        return {};
+    inherited_owed_ = true;
+    return refuse_inherited_();
+}
+
+Ex<void> OcramHostEnable::refuse_inherited_() {
+    say("an earlier process's run still reads started, and a load would strand it: refused");
+    counts_.ocram_refusals.add();
+    publish_();
+
+    if (reset_)
+        reset_->board_reset();
+    return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
 }
 
 void OcramHostEnable::drop() noexcept {

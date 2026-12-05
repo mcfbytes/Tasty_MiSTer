@@ -17,6 +17,7 @@
 #include "cores/ladder_host.h"
 #include "cores/ladder_pc.h"
 #include "cores/payload_pieces.h"
+#include "infra/tally.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
@@ -48,6 +49,8 @@ public:
         std::uint32_t rungs = 0;
         std::uint32_t bios_missing = 0;
 
+        infra::Tally asset_refusals{};
+
         proto::FileSize bytes_downloaded{};
     };
 
@@ -62,6 +65,10 @@ public:
     [[nodiscard]] bool done() const noexcept { return pc().is_done(); }
 
     [[nodiscard]] const Report& report() const noexcept { return report_; }
+
+    [[nodiscard]] std::string_view refused_path() const noexcept { return refused_path_.view(); }
+
+    [[nodiscard]] Error last_refusal() const noexcept { return refusal_; }
 
     [[nodiscard]] LadderCarry carry() const noexcept { return do_carry(); }
 
@@ -150,6 +157,8 @@ protected:
     [[nodiscard]] std::string_view image_dir() const noexcept { return image_dir_; }
 
     FixedStr<1024, StrFit::Clip> load_path_{};
+    FixedStr<1024, StrFit::Clip> refused_path_{};
+    Error refusal_{};
     std::optional<PayloadPieces> pieces_{};
 
     enum class Half : std::uint8_t {

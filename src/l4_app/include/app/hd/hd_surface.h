@@ -26,16 +26,19 @@ struct HdSlots {
     hal::FbLayout layout = kCanvasLayout;
     RowBytes stride{};
     std::array<std::uint32_t, 2> offset{};
+    hal::LiveWrites live_writes = hal::LiveWrites::Tolerated;
 
     [[nodiscard]] static constexpr HdSlots past_header(
         hal::FbLayout layout,
         RowBytes stride,
-        infra::ByteCount second
+        infra::ByteCount second,
+        hal::LiveWrites live
     ) noexcept {
         return HdSlots{
             layout,
             stride,
-            {kFramebufferPageBytes, static_cast<std::uint32_t>(second.size())}
+            {kFramebufferPageBytes, static_cast<std::uint32_t>(second.size())},
+            live
         };
     }
 };
@@ -91,10 +94,13 @@ struct HdSurface {
     return std::nullopt;
 }
 
+enum class HdUnder : std::uint8_t { FrontEnd, Core };
+
 [[nodiscard]] constexpr std::optional<HdSurface> fit_surface(
     std::size_t region_len,
     OutputSize out,
-    const hal::FbScanoutCaps& caps
+    const hal::FbScanoutCaps& caps,
+    HdUnder under = HdUnder::FrontEnd
 ) noexcept {
 
     constexpr std::uint64_t kFullPixels = 1920u * 1080u;
@@ -110,6 +116,11 @@ struct HdSurface {
     OutputSize size = out;
     if (size.area() > PixelCount::truncating(kFullPixels))
         size = size.divided_by(kBigOutputScale);
+    constexpr std::uint32_t kHalved = 2;
+    if (under == HdUnder::Core
+        && caps.core_scale == hal::CoreScale::Halved
+        && caps.fit == hal::FbFit::FillsOutput)
+        size = size.divided_by(kHalved);
 
     const auto [w, h] = fb_axis_words(size.w, size.h);
     if (w < kMinWidth || h < kMinHeight)
@@ -132,7 +143,11 @@ struct HdSurface {
         return std::nullopt;
     if (slot1 > infra::ByteCount::of(std::numeric_limits<std::uint32_t>::max()))
         return std::nullopt;
-    return HdSurface{.w = w, .h = h, .slots = HdSlots::past_header(*layout, stride, slot1)};
+    return HdSurface{
+        .w = w,
+        .h = h,
+        .slots = HdSlots::past_header(*layout, stride, slot1, caps.live_writes)
+    };
 }
 
 }

@@ -24,6 +24,8 @@
 #include "hal/kernel_contract.h"
 #include "hal/link_timing.h"
 #include "hal/memory_model.h"
+#include "hal/ocram_decl.h"
+#include "hal/ocram_node.h"
 #include "hal/phys_region.h"
 #include "hal/program_feed.h"
 #include "hal/program_geometry.h"
@@ -83,13 +85,13 @@ struct BoardProfile {
 
     WindowId lw_window;
 
-    PhysRegion ocram_window;
+    Fact<OcramDecl> ocram_window;
 
     FpgaAperture fpga_mem;
 
     std::span<const RegionDecl> regions;
 
-    std::uint32_t f2h_lines;
+    Fact<os::F2hLineCount> f2h_lines;
     DoorbellPolicy doorbells;
 
     std::span<const IrqPin> irq_pins;
@@ -154,6 +156,10 @@ constexpr FactStanding fact_standing(const BoardProfile& profile, FactField f) n
             return profile.memory.aperture_map.standing();
         case FactField::VideoOutput:
             return profile.video.output.standing();
+        case FactField::OcramWindow:
+            return profile.ocram_window.standing();
+        case FactField::F2hLines:
+            return profile.f2h_lines.standing();
     }
     return FactStanding::Unmeasured;
 }
@@ -202,8 +208,18 @@ constexpr PhysRegion lw_region(const BoardProfile& profile) noexcept {
     return profile.windows[i].region;
 }
 
-constexpr PhysRegion ocram_region(const BoardProfile& profile) noexcept {
-    return profile.ocram_window;
+constexpr OcramNode ocram_node(const BoardProfile& profile) noexcept {
+    const Ex<OcramDecl> decl = profile.ocram_window.resolve(
+        ERR_SITE(),
+        fact_ordinal(FactField::OcramWindow)
+    );
+    if (!decl)
+        return OcramNode{};
+    return OcramNode{
+        .decl = *decl,
+        .path = profile.access == FabricAccess::Proven ? OcramMapPath::NodeOnly
+                                                       : OcramMapPath::NodeThenDevMem
+    };
 }
 
 constexpr const PhysRegion& region(const BoardProfile& profile, RegionId id) noexcept {
@@ -211,21 +227,29 @@ constexpr const PhysRegion& region(const BoardProfile& profile, RegionId id) noe
 }
 
 constexpr os::UioLineSpace doorbell_nodes(const BoardProfile& profile) noexcept {
-    if (profile.f2h_lines == 0u)
+
+    const auto lines = profile.f2h_lines.resolve(ERR_SITE(), fact_ordinal(FactField::F2hLines));
+    const std::optional<os::F2hLine> last = lines ? lines->last() : std::nullopt;
+    if (!last)
         return {.node_prefix = profile.kernel.doorbell_prefix};
     return {
         .node_prefix = profile.kernel.doorbell_prefix,
         .pool_first = profile.doorbells.first_f2h,
         .first_node = profile.doorbells.vsync_line.next(),
-        .last_node = os::F2hLine{profile.f2h_lines - 1u}
+        .last_node = *last
     };
+}
+
+constexpr bool renounces_dev_mem(const BoardProfile& profile) noexcept {
+    return profile.access == FabricAccess::Proven;
 }
 
 constexpr ApertureNodeDecl aperture_node(const BoardProfile& profile) noexcept {
     return {
         .uio_name = profile.kernel.ddr_aperture,
         .base = profile.fpga_mem.region.phys,
-        .map = profile.memory.aperture_map
+        .map = profile.memory.aperture_map,
+        .dev_mem = renounces_dev_mem(profile) ? DevMem::Renounced : DevMem::Kept
     };
 }
 

@@ -699,6 +699,7 @@ void DiagSampler::render_records(RecordReason reason) noexcept {
         dc.ladder_rungs = lad.report.rungs;
         dc.ladder_bytes = lad.report.bytes_downloaded;
         dc.ladder_assets = lad.report.assets_loaded;
+        dc.ladder_asset_refusals = lad.report.asset_refusals;
         dc.ladder_bios_found = lad.report.bios_found;
         dc.ladder_disc_mounted = lad.report.disc_mounted;
         dc.ladder_save_mounted = lad.report.save_mounted;

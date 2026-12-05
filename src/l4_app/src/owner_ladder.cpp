@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/owner_ladder.h"
 
+#include <cstdio>
 #include <utility>
 
 #include "cores/ladder_context.h"
@@ -87,7 +88,10 @@ OwnerLadder::Step OwnerLadder::step() {
     const std::uint32_t before = inbox_.ring().pushed();
     const std::uint32_t loaded = ladder_->report().assets_loaded;
     const std::uint32_t missing = ladder_->report().bios_missing;
+    const infra::Tally refused = ladder_->report().asset_refusals;
     auto r = ladder_->step();
+    if (ladder_->report().asset_refusals != refused)
+        report_refusal_();
     moved_ = inbox_.ring().pushed() != before;
     tally_.files_loaded += ladder_->report().assets_loaded - loaded;
     const bool bios_missing = ladder_->report().bios_missing != missing;
@@ -99,6 +103,20 @@ OwnerLadder::Step OwnerLadder::step() {
     }
     publish_(true);
     return {std::nullopt, bios_missing};
+}
+
+void OwnerLadder::report_refusal_() const noexcept {
+    const std::string_view path = ladder_->refused_path();
+    const Error e = ladder_->last_refusal();
+    std::fprintf(
+        stderr,
+        "mister: ladder: %.*s was refused by its transfer route before a byte went (code %u "
+        "site %u); taken as missing\n",
+        static_cast<int>(path.size()),
+        path.data(),
+        static_cast<unsigned>(e.code),
+        static_cast<unsigned>(e.site)
+    );
 }
 
 std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {

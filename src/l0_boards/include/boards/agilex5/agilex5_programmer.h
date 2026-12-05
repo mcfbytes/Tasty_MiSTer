@@ -68,6 +68,8 @@ public:
 
 private:
     void report_staging_unavailable_() const noexcept;
+
+    [[nodiscard]] Ex<void> refuse_unpaired_base_() const noexcept;
     [[nodiscard]] Ex<void> check_base_() const noexcept;
     [[nodiscard]] bool state_operating_() const noexcept;
     void drop_staged_() noexcept;

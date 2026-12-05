@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "infra/seat.h"
@@ -156,18 +157,22 @@ class ConfigBuilder {
     TASTY_SEAT_EXEMPT(component);
 
 public:
-    ConfigBuilder() = default;
+    ConfigBuilder() : values_(std::make_unique<ConfigValues>()) {}
 
-    explicit ConfigBuilder(const ConfigSnapshot& base) noexcept : values_(base.values()) {}
+    explicit ConfigBuilder(const ConfigSnapshot& base)
+        : values_(std::make_unique<ConfigValues>(base.values())) {}
 
-    [[nodiscard]] ConfigValues& values() noexcept { return values_; }
+    ConfigBuilder(const ConfigBuilder&) = delete;
+    ConfigBuilder& operator=(const ConfigBuilder&) = delete;
 
-    [[nodiscard]] const ConfigValues& values() const noexcept { return values_; }
+    [[nodiscard]] ConfigValues& values() noexcept { return *values_; }
 
-    [[nodiscard]] ConfigSnapshot finish() const noexcept { return ConfigSnapshot{values_}; }
+    [[nodiscard]] const ConfigValues& values() const noexcept { return *values_; }
+
+    [[nodiscard]] ConfigSnapshot finish() const noexcept { return ConfigSnapshot{*values_}; }
 
 private:
-    ConfigValues values_;
+    std::unique_ptr<ConfigValues> values_;
 };
 
 [[nodiscard]] constexpr DirectVideo direct_video_resolved(const ConfigSnapshot& c) noexcept {

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdio>
 #include <span>
 
 #include "infra/decimal_text.h"
@@ -100,9 +101,9 @@ TokenRead read_token(const hal::LoaderDecl& loader) noexcept {
     return t ? TokenRead::of(*t) : TokenRead::unreadable();
 }
 
-bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept {
-    if (loader.boot_core_word.empty())
-        return false;
+namespace {
+
+[[nodiscard]] bool says_boot_core_word(const hal::LoaderDecl& loader) noexcept {
     const auto p = path_of(loader.cmdline);
     if (!p)
         return false;
@@ -111,28 +112,57 @@ bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept {
     const auto r = os::read_small_file(p->c_str(), std::span<char>(buf));
     if (!r || r->size() >= buf.size())
         return false;
-    bool said = false;
     std::string_view rest(r->data(), r->size());
-    while (!rest.empty() && !said) {
+    while (!rest.empty()) {
         const std::size_t start = rest.find_first_not_of(" \t\n");
         if (start == std::string_view::npos)
             break;
         rest.remove_prefix(start);
         const std::size_t end = std::min(rest.find_first_of(" \t\n"), rest.size());
-        said = rest.substr(0, end) == loader.boot_core_word;
+        if (rest.substr(0, end) == loader.boot_core_word)
+            return true;
         rest.remove_prefix(end);
     }
-    if (!said)
+    return false;
+}
+}
+
+bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept {
+    if (loader.boot_core_word.empty() || !says_boot_core_word(loader))
         return false;
     const auto token = read_token(loader).value();
     return token && token->count == LoadCount{};
+}
+
+bool base_paired_at_boot(const hal::LoaderDecl& loader) noexcept {
+    return loader.boot_core_word.empty() || says_boot_core_word(loader);
 }
 
 ManagerState read_state(const hal::LoaderDecl& loader) noexcept {
     const Attr a = read_attr(loader.state);
     if (a.got != Got::Text)
         return ManagerState::Unreadable;
-    return a.text == "operating" ? ManagerState::Operating : ManagerState::Other;
+    if (a.text == "operating")
+        return ManagerState::Operating;
+    return a.text == "unknown" ? ManagerState::Unknown : ManagerState::Other;
+}
+
+CoreWitness core_witness(const hal::LoaderDecl& loader, ManagerState state) noexcept {
+    if (state == ManagerState::Operating)
+        return CoreWitness::Operating;
+    if (state == ManagerState::Unknown && boot_core_loaded(loader))
+        return CoreWitness::BootCoreUnknown;
+    return CoreWitness::None;
+}
+
+void report_unknown_state(const hal::LoaderDecl& loader) noexcept {
+    std::fprintf(
+        stderr,
+        "agilex5: the manager's state reads unknown (this kernel has loaded nothing); the "
+        "boot loader's core is taken on %.*s and a zero load count\n",
+        static_cast<int>(loader.boot_core_word.size()),
+        loader.boot_core_word.data()
+    );
 }
 
 SettledLoad read_settled(const hal::LoaderDecl& loader, os::IDelay& delay) noexcept {

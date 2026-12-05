@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "hal/fb_layout.h"
+#include "hal/fb_scanout_caps.h"
 #include "infra/byte_count.h"
 #include "os/screen_types.h"
 
@@ -16,6 +17,9 @@ struct ScanoutLimits {
     os::LineBytes stride_grid{};
     infra::ByteCount base_align{};
     infra::ByteCount slot_pitch{};
+    LiveWrites live_writes = LiveWrites::Tolerated;
+    CoreScale core_scale = CoreScale::Native;
+    FbFit fit = FbFit::OneToOne;
 };
 
 }

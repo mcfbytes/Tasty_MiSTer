@@ -186,8 +186,10 @@ Ex<void> BitstreamProgrammer::run_(
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
 
-    if (guard)
-        guard->proof();
+    if (guard) {
+        if (auto stopped = guard->proof(); !stopped)
+            return std::unexpected(stopped.error());
+    }
     if (auto r = bridges_->pre_program(); !r)
         return std::unexpected(r.error());
     bridges_down_ = true;

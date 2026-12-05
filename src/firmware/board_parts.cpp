@@ -18,6 +18,7 @@
 #include "boards/agilex5/agilex5_fabric_reach.h"
 #include "boards/agilex5/agilex5_fb_scanout.h"
 #include "boards/agilex5/agilex5_gated_pair_link.h"
+#include "boards/agilex5/agilex5_ocram_platform.h"
 #include "boards/agilex5/agilex5_programmer.h"
 #include "boards/cyclone_v/cyclone_v_bridges.h"
 #include "boards/cyclone_v/cyclone_v_ocram_platform.h"
@@ -99,6 +100,7 @@ BoardParts::BoardParts(
     std::unique_ptr<boards::agilex5::FbScanout> scanout,
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
+    std::unique_ptr<hal::IOcramPlatform> ocram,
     hal::IOcramRun* run,
     hal::ILinkLender* lender,
     std::unique_ptr<app::ProvenLwReach> lw_reach
@@ -109,6 +111,7 @@ BoardParts::BoardParts(
       scanout_(std::move(scanout)),
       scanout_ask_(std::move(scanout_ask)),
       bridges_(std::move(bridges)),
+      ocram_(std::move(ocram)),
       ocram_run_(infra::opt_ref_of(run)),
       lender_(infra::opt_ref_of(lender)),
       lw_reach_(std::move(lw_reach)) {}
@@ -228,12 +231,15 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     std::move(brg),
                     nullptr,
                     nullptr,
+                    nullptr,
                     std::move(lw_reach)
                 );
             }
             auto link = std::make_unique<boards::agilex5::GatedPairLink>(std::move(*gated));
             hal::IOcramRun* const run = link.get();
             hal::ILinkLender* const lender = brg.get();
+
+            auto ocram = std::make_unique<boards::agilex5::OcramPlatform>(*brg);
             return BoardParts(
                 std::move(link),
                 std::move(prog),
@@ -241,6 +247,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(scanout),
                 std::move(ask),
                 std::move(brg),
+                std::move(ocram),
                 run,
                 lender,
                 std::move(lw_reach)

@@ -103,6 +103,7 @@ private:
         std::unique_ptr<boards::agilex5::FbScanout> scanout,
         std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
         std::unique_ptr<hal::IBridgeSequencer> bridges,
+        std::unique_ptr<hal::IOcramPlatform> ocram,
         hal::IOcramRun* run,
         hal::ILinkLender* lender,
         std::unique_ptr<app::ProvenLwReach> lw_reach

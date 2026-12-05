@@ -115,6 +115,8 @@ struct MappedRegs {
     std::size_t len
 );
 
+[[nodiscard]] Ex<MappedRegs> map_node(std::string_view uio_name, os::MapLength len);
+
 std::uint32_t regs_read(const volatile void* base, std::size_t byte_off);
 void regs_write(volatile void* base, std::size_t byte_off, std::uint32_t v);
 

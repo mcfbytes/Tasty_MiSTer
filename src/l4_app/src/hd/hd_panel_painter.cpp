@@ -45,6 +45,8 @@ constexpr std::size_t kWidenChunk = 128;
 
 [[nodiscard]] PixelCount in_place_px(const HdSurface& surface) noexcept {
     constexpr std::uint64_t kQuarterDivisor = 4;
+    if (surface.slots.live_writes == hal::LiveWrites::Tear)
+        return PixelCount{};
     return surface.size().area() / kQuarterDivisor;
 }
 

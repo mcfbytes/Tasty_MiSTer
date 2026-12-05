@@ -3,7 +3,7 @@
 
 #include <optional>
 
-#include "app/dev_mem_window_map.h"
+#include "app/aperture_window_map.h"
 #include "app/disk_relays.h"
 #include "app/info_notice.h"
 #include "app/link_session_parts.h"
@@ -91,7 +91,7 @@ public:
         svc::disc::DiscReadService& discs;
         svc::StorageService& storage;
         app::WindowJobService& window_jobs;
-        app::DevMemWindowMap<seat_owner::Io>& io_windows;
+        app::ApertureWindowMap<seat_owner::Io>& io_windows;
         app::LwSectorEndpoint& lw_sector;
         app::OcramSectorEndpoint& ocram_sector;
         app::LwSysEndpoint& lw_sys;
@@ -166,7 +166,7 @@ private:
     app::OcramEventRelay ocram_events_;
     app::OcramSectorEndpoint ocram_sector_;
     app::LwSysEndpoint lw_sys_;
-    app::DevMemWindowMap<seat_owner::Io> io_window_map_{};
+    app::ApertureWindowMap<seat_owner::Io> io_window_map_;
     app::WindowJobService window_jobs_;
     app::ShareLane share_lane_;
 };

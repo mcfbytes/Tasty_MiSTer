@@ -44,6 +44,10 @@ struct SessRecord {
             .open_save_refusals = dc.open_save_refusals,
             .off_link_op_refusals = dc.off_link_op_refusals,
             .off_link_op_overflows = dc.off_link_op_overflows,
+            .off_link_windows = dc.off_link_windows,
+            .off_link_cuts = dc.off_link_cuts,
+            .off_link_refusals = dc.off_link_refusals,
+            .ladder_asset_refusals = dc.ladder_asset_refusals,
             .session_refused_edges = dc.session_refused_edges,
             .core_refused_steps = dc.core_refused_steps
         };

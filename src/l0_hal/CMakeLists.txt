@@ -93,11 +93,13 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/scanout_mode.h
   hal/transmitter_reach.h
   hal/ocram_control_page.h
+  hal/ocram_decl.h
   hal/ocram_hello_state.h
   hal/ocram_info_arg.h
   hal/ocram_lane_arg.h
   hal/ocram_lane_shape.h
   hal/ocram_nonce.h
+  hal/ocram_node.h
   hal/ocram_platform.h
   hal/ocram_line_set.h
   hal/ocram_mark_word.h

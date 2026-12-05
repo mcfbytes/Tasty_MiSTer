@@ -52,6 +52,12 @@ PassOutcome parse(
 
 [[nodiscard]] ParsedConfig parse_two_pass(std::string_view text, const PassNames& names);
 
+[[nodiscard]] ParseLog parse_two_pass(
+    std::string_view text,
+    const PassNames& names,
+    ConfigBuilder& into
+);
+
 bool admits(char c);
 
 std::int64_t clamp(const Option& o, std::int64_t v);

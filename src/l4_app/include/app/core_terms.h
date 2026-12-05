@@ -8,6 +8,7 @@
 #include "cores/save_copy_level.h"
 #include "cores/mount_reads.h"
 #include "cores/remount_asked.h"
+#include "hal/aperture_node_decl.h"
 #include "hal/doorbell_policy.h"
 #include "hal/fpga_aperture.h"
 #include "hal/irq_pin.h"
@@ -81,6 +82,7 @@ struct CoreTerms {
     infra::OptRef<const cores::SaveCopyCell> save_copy{};
     infra::OptRef<pcm::PcmRingFeeder> feeder{};
     hal::FpgaAperture aperture{};
+    hal::ApertureNodeDecl aperture_node{};
 
     hal::DoorbellPolicy doorbells{};
     hal::PhysRegion lw_window{};

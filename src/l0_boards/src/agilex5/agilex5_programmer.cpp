@@ -13,6 +13,7 @@
 #include "infra/path_text.h"
 #include "infra/prelude.h"
 #include "boards/agilex5/agilex5_manifest.h"
+#include "boards/agilex5/agilex5_settled_load.h"
 #include "boards/agilex5/agilex5_shell.h"
 #include "hal/hps_io_hash.h"
 #include "os/file_create.h"
@@ -262,20 +263,30 @@ Ex<bool> Programmer::program_step() {
 
 Ex<void> Programmer::adopt_boot_load() {
     TASTY_SEAT_BODY(Programmer);
-    if (record_.loaded || record_.emptied || !boot_core_loaded(loader_) || !state_operating_())
+    const CoreWitness witness = core_witness(loader_, read_state(loader_));
+    if (record_.loaded
+        || record_.emptied
+        || !boot_core_loaded(loader_)
+        || witness == CoreWitness::None)
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+
+    const auto token = read_token(loader_).value();
+    if (!token || token->count != LoadCount{})
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    if (witness == CoreWitness::BootCoreUnknown)
+        report_unknown_state(loader_);
     record_ = LoadRecord{
         .loaded = true,
         .emptied = false,
         .at = os::RawMonotonicClock::time_point{},
-        .token = read_token(loader_).value()
+        .token = token
     };
     return {};
 }
 
 bool Programmer::programmed() const {
     TASTY_SEAT_BODY(Programmer);
-    return record_.loaded && state_operating_();
+    return record_.loaded && !record_.emptied && holds_a_core(loader_, read_state(loader_));
 }
 
 void Programmer::report_staging_unavailable_() const noexcept {
@@ -290,7 +301,22 @@ void Programmer::report_staging_unavailable_() const noexcept {
     );
 }
 
+Ex<void> Programmer::refuse_unpaired_base_() const noexcept {
+    if (base_paired_at_boot(loader_))
+        return {};
+    std::fprintf(
+        stderr,
+        "agilex5: core refused: the command line lacks %.*s, so the running base image "
+        "is not known to pair with any core\n",
+        static_cast<int>(loader_.boot_core_word.size()),
+        loader_.boot_core_word.data()
+    );
+    return std::unexpected(Error{Errc::base_mismatch, ERR_SITE(), 0});
+}
+
 Ex<void> Programmer::check_base_() const noexcept {
+    if (auto paired = refuse_unpaired_base_(); !paired)
+        return paired;
     const auto path = staged_path(loader_);
     if (!path)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
@@ -314,6 +340,8 @@ Ex<void> Programmer::check_base_() const noexcept {
 
 Ex<hal::EntryVerdict> Programmer::admit(hal::ISourceImage& source) {
     TASTY_SEAT_BODY(Programmer);
+    if (auto paired = refuse_unpaired_base_(); !paired)
+        return std::unexpected(paired.error());
     const auto matched = judge_base(
         loader_.generations,
         "core",

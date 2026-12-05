@@ -77,4 +77,6 @@ enum class Since : std::uint8_t { SameLoad, LoadedSince, CannotTell };
 
 [[nodiscard]] bool boot_core_loaded(const hal::LoaderDecl& loader) noexcept;
 
+[[nodiscard]] bool base_paired_at_boot(const hal::LoaderDecl& loader) noexcept;
+
 }

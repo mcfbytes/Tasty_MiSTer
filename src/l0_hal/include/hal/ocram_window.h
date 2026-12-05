@@ -9,6 +9,7 @@
 #include "hal/axi.h"
 #include "hal/ocram_control_page.h"
 #include "hal/ocram_hello_state.h"
+#include "hal/ocram_node.h"
 #include "hal/ocram_ring_desc.h"
 #include "hal/ocram_ring_lend.h"
 #include "hal/ocram_types.h"
@@ -44,7 +45,7 @@ public:
     Window& operator=(const Window&) = delete;
     ~Window() = default;
 
-    [[nodiscard]] static Ex<Window> map(PhysRegion region) noexcept;
+    [[nodiscard]] static Ex<Window> map(const OcramNode& node) noexcept;
 
     [[nodiscard]] static Window over(std::span<std::uint32_t> words) noexcept;
 

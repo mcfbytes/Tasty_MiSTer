@@ -61,6 +61,12 @@ public:
         os::MmioRegion::Access access = os::MmioRegion::Access::ReadWrite
     );
 
+    [[nodiscard]] static Ex<FpgaMemory> map_window(
+        const ApertureNodeDecl& node,
+        const ApertureRegion& r,
+        os::MmioRegion::Access access = os::MmioRegion::Access::ReadWrite
+    );
+
     [[nodiscard]] static Ex<FpgaMemory> map_scanout(
         const ApertureNodeDecl& node,
         const ApertureRegion& r,

@@ -23,7 +23,7 @@ Ex<hal::FabricReachable> FabricReach::attest(const MintReason& why) {
     const Programmer::LoadRecord record = programmer_.load_record();
     if (const auto* inherited = std::get_if<Inherited>(&why)) {
 
-        if (record.emptied || !inherited->read.operating())
+        if (record.emptied || !inherited->read.holds_a_core(programmer_.loader()))
             return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
         return mint_();
     }

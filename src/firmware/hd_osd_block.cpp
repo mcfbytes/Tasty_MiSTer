@@ -78,7 +78,9 @@ HdOsdBlock::HdOsdBlock(
           .output = output,
           .stats = stats,
           .clock = clock,
-          .vt = infra::OptRef<os::IVtMode>{hd_vt_console_}
+          .vt = infra::OptRef<os::IVtMode>{hd_vt_console_},
+          .cursor = plat.video.scanout.block() ? app::hd::ConsoleCursor::KeptHidden
+                                               : app::hd::ConsoleCursor::Restored
       }} {
 
     if (!hd_raster_)

@@ -61,6 +61,17 @@ Bridges::Custody Bridges::custody() const noexcept {
     return programmer_.load_record().emptied ? Custody::Empty : custody_;
 }
 
+Ex<bool> Bridges::inherited_entry_on_record() const {
+    TASTY_SEAT_BODY(Bridges);
+    if (custody() != Custody::Unknown || marked_)
+        return false;
+
+    const MarkerScan scan = scan_markers(programmer_.loader());
+    if (!scan.scanned)
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    return !scan.markers().empty();
+}
+
 Ex<void> Bridges::pre_program() {
     TASTY_SEAT_BODY(Bridges);
     lending_ = false;
@@ -187,32 +198,34 @@ void Bridges::enter_(const hal::EntryVerdict::Enter& e) {
     custody_ = Custody::Entered;
     lending_ = true;
     last_access_ = clock_.now();
+    last_core_ = e.core;
     if (shell_->caps().intersects(ShellWords::kCapHdmi))
-        enter_scanout_();
+        enter_scanout_(e.core);
 }
 
-void Bridges::enter_scanout_() noexcept {
+void Bridges::enter_scanout_(const hal::CoreName& core) noexcept {
     if (!scanout_)
         return;
-    std::optional<hal::ScanoutMode> bootstrap;
     if (!wanted_) {
         const auto facts = probe_.read(row_.video.fb_device);
         if (!facts)
             return refuse_scanout_("fbdev probe", facts.error());
-        bootstrap = hal::ScanoutMode{.base = facts->window.start, .mode = facts->mode};
-        if (!FbScanout::Settings::of(*bootstrap))
+        const hal::ScanoutMode bootstrap{.base = facts->window.start, .mode = facts->mode};
+        if (!FbScanout::Settings::of(bootstrap))
             return refuse_scanout_("settings", Error{Errc::bad_format, ERR_SITE(), 0});
+        wanted_ = Wanted{.ask = bootstrap, .under = core};
     }
     if (auto en = scanout_->enter(row_, *proof_); !en)
         return refuse_scanout_("enter", en.error());
-    if (!bootstrap)
-        return apply_scanout_();
-    if (auto shown = scanout_->show(*bootstrap); !shown)
-        refuse_scanout_("show", shown.error());
+    if (!wanted_->under)
+        wanted_->under = core;
+
+    if (*wanted_->under == core)
+        apply_scanout_();
 }
 
 void Bridges::apply_scanout_() noexcept {
-    const hal::ScanoutAsk& ask = *wanted_;
+    const hal::ScanoutAsk& ask = wanted_->ask;
     if (!ask) {
         if (auto off = scanout_->idle(); !off)
             refuse_scanout_("off", off.error());
@@ -224,7 +237,8 @@ void Bridges::apply_scanout_() noexcept {
         return;
     }
     if (auto shown = scanout_->show(*ask); !shown)
-        refuse_scanout_("show", shown.error());
+        return refuse_scanout_("show", shown.error());
+    std::fprintf(stderr, "agilex5: the scan-out block took a new picture size\n");
 }
 
 void Bridges::serve_scanout() noexcept {
@@ -234,7 +248,7 @@ void Bridges::serve_scanout() noexcept {
     hal::ScanoutAsk ask{};
     if (!ask_reader_.take_if_changed(*asks_, ask))
         return;
-    wanted_ = ask;
+    wanted_ = Wanted{.ask = ask, .under = last_core_};
 
     if (custody_ == Custody::Entered
         && shell_
@@ -358,7 +372,7 @@ void Bridges::unmap_all_() noexcept {
 
 bool Bridges::still_ours_() const noexcept {
     const Programmer::LoadRecord record = programmer_.load_record();
-    if (read_state(programmer_.loader()) != ManagerState::Operating)
+    if (!holds_a_core(programmer_.loader(), read_state(programmer_.loader())))
         return false;
     if (!record.token)
         return true;
@@ -568,8 +582,11 @@ Ex<void> Bridges::run_stop_(
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     };
     const SettledLoad read = read_settled(programmer_.loader(), delay_);
-    if (!read.operating())
+    const CoreWitness witness = read.witness(programmer_.loader());
+    if (witness == CoreWitness::None)
         return refuse("the manager's state");
+    if (witness == CoreWitness::BootCoreUnknown)
+        report_unknown_state(programmer_.loader());
     auto proof = reach_.attest(Inherited{read});
     if (!proof)
         return refuse("the mint");

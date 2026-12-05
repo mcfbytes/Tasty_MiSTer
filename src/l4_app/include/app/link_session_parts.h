@@ -22,6 +22,7 @@
 #include "infra/xthread/wake_flag.h"
 #include "hal/doorbell_policy.h"
 #include "infra/prelude.h"
+#include "hal/aperture_node_decl.h"
 #include "hal/board_link.h"
 #include "hal/fpga_aperture.h"
 #include "hal/ocram_run.h"
@@ -151,6 +152,7 @@ struct LinkSessionParts {
 
     infra::OptRef<hal::IBoardLink> board_link{};
     hal::FpgaAperture fpga_mem{};
+    hal::ApertureNodeDecl aperture_node{};
     hal::PhysRegion lw_window{};
     std::span<std::uint32_t> lw_image{};
 
@@ -218,6 +220,7 @@ struct SessionSeats {
     infra::OptRef<hal::IOcramRun> ocram_run{};
     infra::OptRef<hal::IBoardLink> board_link{};
     hal::FpgaAperture fpga_mem{};
+    hal::ApertureNodeDecl aperture_node{};
     hal::PhysRegion lw_window{};
     std::span<std::uint32_t> lw_image{};
     infra::OptRef<hal::IRegPort<hal::SysDirectory>> lw_header{};
@@ -267,6 +270,7 @@ struct SessionSeats {
             .ocram_run = ocram_run,
             .board_link = board_link,
             .fpga_mem = fpga_mem,
+            .aperture_node = aperture_node,
             .lw_window = lw_window,
             .lw_image = lw_image,
             .lw_header = lw_header,

@@ -45,7 +45,7 @@ public:
         const RingDesc desc{kind, base_ring_(kind), log2, Words{offset_words}, line};
         if (desc.byte_offset() < kRingFirst)
             return std::nullopt;
-        if (kMapEnd < desc.end())
+        if (kWireEnd < desc.end())
             return std::nullopt;
         return desc;
     }

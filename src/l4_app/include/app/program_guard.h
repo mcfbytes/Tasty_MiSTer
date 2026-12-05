@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "infra/error.h"
+#include "infra/prelude.h"
+
 namespace mister::app {
 
 class IProgramGuard {
@@ -15,7 +18,7 @@ protected:
     IProgramGuard& operator=(IProgramGuard&&) = default;
 
 public:
-    virtual void proof() = 0;
+    [[nodiscard]] virtual Ex<void> proof() = 0;
 };
 
 }

@@ -7,12 +7,13 @@
 #include <optional>
 
 #include "app/bay_counts.h"
+#include "app/board_ops.h"
 #include "app/program_guard.h"
 #include "app/types.h"
 #include "hal/ocram.h"
 #include "hal/ocram_platform.h"
 #include "hal/ocram_presence.h"
-#include "hal/phys_region.h"
+#include "hal/ocram_node.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "os/clock.h"
@@ -33,11 +34,13 @@ public:
     static constexpr std::chrono::microseconds kPollGap{100};
 
     struct Wiring {
-        hal::PhysRegion window{};
+        hal::OcramNode window{};
         infra::OptRef<hal::IOcramPlatform> platform{};
 
         infra::OptRef<hal::ocram::Window> mapped{};
         infra::OptRef<os::IDelay> delay{};
+
+        infra::OptRef<IBoardReset> reset{};
     };
 
     struct MountRings {
@@ -119,12 +122,15 @@ public:
 
     [[nodiscard]] bool session_lost() noexcept;
 
-    void proof() override;
+    [[nodiscard]] Ex<void> proof() override;
 
     void drop() noexcept;
 
 private:
     [[nodiscard]] bool stop_proof_(std::chrono::microseconds bound) noexcept;
+
+    [[nodiscard]] Ex<void> inherited_proof_();
+    [[nodiscard]] Ex<void> refuse_inherited_();
 
     [[nodiscard]] static const char* osd_rings_(
         const hal::ocram::ControlPage& page,
@@ -160,8 +166,9 @@ private:
     const os::IClock& clock_;
     os::NanosleepDelay own_delay_{};
     infra::OptRef<os::IDelay> delay_{};
-    hal::PhysRegion window_{};
+    hal::OcramNode window_{};
     infra::OptRef<hal::IOcramPlatform> platform_{};
+    infra::OptRef<IBoardReset> reset_{};
     infra::OptRef<hal::ocram::Window> prestaged_{};
     std::optional<hal::ocram::Window> mapped_{};
     std::optional<Session> session_{};
@@ -172,6 +179,8 @@ private:
     bool no_edge_ = false;
     bool bound_seen_ = false;
     bool lost_ = false;
+
+    bool inherited_owed_ = false;
 };
 
 }

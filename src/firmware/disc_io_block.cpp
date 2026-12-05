@@ -86,6 +86,7 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .doorbells = w.io_doorbells
           }
       ),
+      io_window_map_{w.plat.aperture_node},
       window_jobs_(w.plat.vfs, io_window_map_, w.plat.fpga_mem, w.io_wake),
       share_lane_(
           app::ShareLane::Wiring{

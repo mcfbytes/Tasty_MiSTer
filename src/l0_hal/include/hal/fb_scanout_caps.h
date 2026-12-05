@@ -13,6 +13,12 @@
 
 namespace mister::hal {
 
+enum class LiveWrites : std::uint8_t { Tolerated, Tear };
+
+enum class CoreScale : std::uint8_t { Native, Halved };
+
+enum class FbFit : std::uint8_t { OneToOne, FillsOutput };
+
 struct FbScanoutCaps {
     TASTY_SEAT_EXEMPT(const_shared);
 
@@ -28,6 +34,11 @@ struct FbScanoutCaps {
     std::optional<infra::ByteCount> base_align;
 
     infra::ByteCount slot_pitch = kPagePitch;
+
+    LiveWrites live_writes = LiveWrites::Tolerated;
+
+    CoreScale core_scale = CoreScale::Native;
+    FbFit fit = FbFit::OneToOne;
 
     [[nodiscard]] static constexpr FbScanoutCaps reading(std::span<const FbLayout> l) noexcept {
         return FbScanoutCaps{

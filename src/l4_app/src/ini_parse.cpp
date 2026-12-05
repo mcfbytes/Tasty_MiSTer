@@ -76,24 +76,20 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
     const MraFacts& facts,
     const svc::IniCatalog& ini
 ) {
-    svc::ConfigSnapshot next = defaults;
-    if (vfs == nullptr) {
-        svc::ConfigBuilder edit{next};
-        apply_vga_mode_fixup(edit);
-        return edit.finish();
-    }
+    svc::ConfigBuilder edit{defaults};
     std::string text;
-    if (auto bytes = read_ini_whole(*vfs, ini.active_name())) {
-        text.assign(infra::as_text(std::span(*bytes)));
+    if (vfs != nullptr) {
+        if (auto bytes = read_ini_whole(*vfs, ini.active_name())) {
+            text.assign(infra::as_text(std::span(*bytes)));
+        }
     }
     if (!text.empty()) {
         svc::config_parser::PassNames names{};
         names.core_name = effective_name(conf_str_name, facts);
         names.orig_core_name = conf_str_name;
         names.core_sections = load_kind_sections(facts);
-        next = svc::config_parser::parse_two_pass(text, names).value;
+        (void)svc::config_parser::parse_two_pass(text, names, edit);
     }
-    svc::ConfigBuilder edit{next};
     apply_vga_mode_fixup(edit);
     return edit.finish();
 }

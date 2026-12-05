@@ -77,6 +77,7 @@
 #include "app/reload_hold.h"
 #include "hal/board_link.h"
 #include "hal/link_lender.h"
+#include "hal/ocram_node.h"
 #include "hal/ocram_presence.h"
 #include "hal/pin_levels.h"
 #include "infra/park_timeout.h"
@@ -124,7 +125,7 @@ public:
         FabricCell& fabric_cell;
         hal::FpgaAperture aperture{};
 
-        hal::PhysRegion ocram_window{};
+        hal::OcramNode ocram_window{};
         infra::OptRef<hal::IOcramPlatform> ocram_platform{};
         infra::OptRef<hal::ocram::Window> ocram_mapped{};
         infra::OptRef<os::IDelay> ocram_delay{};

@@ -28,6 +28,11 @@ bool OcramPlatform::f2h_bridge_released() const {
     return !rst_.read(RstMgr::Reg::BrgModReset).intersects(hal::RegWord{RstMgr::kF2hModule});
 }
 
+Ex<bool> OcramPlatform::inherited_entry_on_record() const {
+    TASTY_SEAT_BODY(OcramPlatform);
+    return false;
+}
+
 void OcramPlatform::prepare_for_host_stores() {
     TASTY_SEAT_BODY(OcramPlatform);
     disarm_warm_boot();

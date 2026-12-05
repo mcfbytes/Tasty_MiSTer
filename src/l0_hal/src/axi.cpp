@@ -82,26 +82,35 @@ std::size_t page_size() noexcept {
         return std::unexpected(phys.refusal(Errc::mmap_failed, ERR_SITE()));
     }
 
-    const auto idx = os::find_uio_node(uio_name);
-    if (idx) {
-        if (const auto fd = detail::open_uio_node(*idx)) {
-
-            auto pages = os::MmioRegion::map_uio(
-                fd->get(),
-                os::MmioRegion::UioMapIndex{0},
-                os::MapLength{len},
-                os::MmioRegion::Access::ReadWrite
-            );
-            if (pages)
-                return MappedRegs{std::move(*pages), 0, true};
-        }
-    }
+    if (auto via_node = map_node(uio_name, os::MapLength{len}))
+        return via_node;
 
     auto via_dev_mem = map_registers(phys, len);
     if (!via_dev_mem)
         return std::unexpected(via_dev_mem.error());
     via_dev_mem->via_uio = false;
     return via_dev_mem;
+}
+
+[[nodiscard]] Ex<MappedRegs> map_node(std::string_view uio_name, os::MapLength len) {
+    if (len.empty() || uio_name.empty())
+        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
+    const auto idx = os::find_uio_node(uio_name);
+    if (!idx)
+        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
+    const auto fd = detail::open_uio_node(*idx);
+    if (!fd)
+        return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 1});
+
+    auto pages = os::MmioRegion::map_uio(
+        fd->get(),
+        os::MmioRegion::UioMapIndex{0},
+        len,
+        os::MmioRegion::Access::ReadWrite
+    );
+    if (!pages)
+        return std::unexpected(pages.error());
+    return MappedRegs{std::move(*pages), 0, true};
 }
 
 std::uint32_t regs_read(const volatile void* base, std::size_t byte_off) {
@@ -206,6 +215,16 @@ Ex<FpgaMemory> FpgaMemory::map_aperture(
         }
     }
 
+    return map(r, access);
+}
+
+Ex<FpgaMemory> FpgaMemory::map_window(
+    const ApertureNodeDecl& node,
+    const ApertureRegion& r,
+    os::MmioRegion::Access access
+) {
+    if (node.dev_mem == DevMem::Renounced)
+        return map_aperture(node, r, access);
     return map(r, access);
 }
 

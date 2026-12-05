@@ -11,7 +11,7 @@
 #include <utility>
 
 #include "app/core_window_map.h"
-#include "app/dev_mem_window_map.h"
+#include "app/aperture_window_map.h"
 #include "app/pcm/pcm_ring_feeder.h"
 #include "app/sector_route.h"
 #include "cores/core_grant.h"
@@ -86,7 +86,8 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
               .window = wiring.ocram_window,
               .platform = wiring.ocram_platform,
               .mapped = wiring.ocram_mapped,
-              .delay = wiring.ocram_delay
+              .delay = wiring.ocram_delay,
+              .reset = wiring.ocram_reset
           }
       ),
       download_lane_(wiring.download_lane) {}
@@ -1154,7 +1155,7 @@ void CoreBuilder::count_lease_hold(bool long_hold) noexcept {
 CoreBuilder::GrantedWindows CoreBuilder::grant_windows(const cores::CoreProfile& profile) noexcept {
     GrantedWindows grant{};
 
-    DevMemWindowMap<seat_owner::Main> board_maps{};
+    ApertureWindowMap<seat_owner::Main> board_maps{terms_.aperture_node};
     CoreWindowMap window_map{terms_.aperture, board_maps};
 
     const std::size_t n = std::min(profile.windows.size(), cores::kMaxCoreWindows);

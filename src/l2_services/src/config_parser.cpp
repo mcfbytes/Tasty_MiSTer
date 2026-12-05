@@ -360,17 +360,26 @@ config_parser::PassOutcome config_parser::parse(
 
 ParsedConfig config_parser::parse_two_pass(std::string_view text, const PassNames& names) {
     ConfigBuilder builder;
+    const ParseLog log = parse_two_pass(text, names, builder);
+    return ParsedConfig{builder.finish(), log};
+}
+
+ParseLog config_parser::parse_two_pass(
+    std::string_view text,
+    const PassNames& names,
+    ConfigBuilder& into
+) {
     ParseLog log;
 
-    const PassOutcome p1 = parse(text, names, builder, log);
+    const PassOutcome p1 = parse(text, names, into, log);
 
     if (p1.saw_video_section && !p1.used_video_section) {
         PassNames unqualified = names;
         unqualified.video_qualified = names.video_unqualified;
-        parse(text, unqualified, builder, log);
-        builder.values().second_pass_ran = true;
+        parse(text, unqualified, into, log);
+        into.values().second_pass_ran = true;
     }
-    return ParsedConfig{builder.finish(), log};
+    return log;
 }
 
 }

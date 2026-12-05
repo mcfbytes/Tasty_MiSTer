@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/hd/hd_osd_screen.h"
 
+#include <cstdio>
+
 #include "app/hps_framebuffer.h"
 
 namespace mister::app::hd {
@@ -100,7 +102,7 @@ void HdOsdScreen::hide_cursor_() noexcept {
 void HdOsdScreen::show_cursor_() noexcept {
     if (!hushed_vt_)
         return;
-    if (w_.vt)
+    if (w_.vt && w_.cursor == ConsoleCursor::Restored)
         w_.vt->cursor(*hushed_vt_, true);
     hushed_vt_.reset();
 }
@@ -130,11 +132,18 @@ void HdOsdScreen::release_console_() noexcept {
 
 bool HdOsdScreen::try_open_() noexcept {
     const OutputSize out = w_.output.output_size();
-    const auto fit = fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps());
+    const auto fit = fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps(), under_);
     if (!fit)
         return false;
     surface_ = *fit;
     out_ = out;
+    std::fprintf(
+        stderr,
+        "mister: HD: the surface opens for the %s: %ux%u\n",
+        under_ == HdUnder::Core ? "core" : "front end",
+        surface_.w,
+        surface_.h
+    );
     applies_seen_ = w_.stats.sample().value.applies;
     epoch_ = epoch_.next();
     phase_ = Phase::Intends;
@@ -170,13 +179,17 @@ void HdOsdScreen::on_applies_() noexcept {
             reraise_owed_ = !reraise_();
         return;
     }
-    const auto fit = fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps());
+    out_ = out;
+    refit_();
+}
+
+void HdOsdScreen::refit_() noexcept {
+    const auto fit = fit_surface(w_.fb.region_bytes(), out_, w_.fb.scanout_caps(), under_);
     if (!fit) {
         close_();
         return;
     }
     surface_ = *fit;
-    out_ = out;
     epoch_ = epoch_.next();
     shown_.reset();
     owed_.reset();
@@ -234,9 +247,12 @@ void HdOsdScreen::tick(
     HdLook look,
     FrontEndBg bg,
     FrontEndIdle idle,
-    std::string_view ini_label
+    std::string_view ini_label,
+    HdUnder under
 ) noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
+    const bool under_changed = under != under_;
+    under_ = under;
     look_ = look;
     bg_ = bg;
     idle_ = idle;
@@ -257,6 +273,21 @@ void HdOsdScreen::tick(
     if (phase_ != Phase::Closed && w_.fb.held()) {
         close_();
         return;
+    }
+
+    if (under_changed && phase_ != Phase::Closed) {
+        const auto fit = fit_surface(w_.fb.region_bytes(), out_, w_.fb.scanout_caps(), under_);
+        if (!fit || fit->w != surface_.w || fit->h != surface_.h) {
+            phase_ = Phase::Open;
+            refit_();
+            std::fprintf(
+                stderr,
+                "mister: HD: the surface refits for the %s: %ux%u\n",
+                under_ == HdUnder::Core ? "core" : "front end",
+                surface_.w,
+                surface_.h
+            );
+        }
     }
     if (phase_ != Phase::Closed)
         on_applies_();

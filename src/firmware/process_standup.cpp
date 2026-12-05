@@ -376,7 +376,7 @@ ProcessStandup::Exit ProcessStandup::identify_board() {
     board_ = infra::OptRef<const hal::BoardProfile>{board};
     mode_.voice().board(board, *compatible);
 
-    if (board.access == hal::FabricAccess::Proven)
+    if (hal::renounces_dev_mem(board))
         os::MmioRegion::renounce_dev_mem();
 
     const fw::TopologyOutcome topology = fw::rt_topology_init(board.threads, fw::RtMode::Required);
@@ -512,7 +512,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .programmer = parts_->programmer(),
             .fpga_mem = board.fpga_mem,
             .lw_window = hal::lw_region(board),
-            .ocram_window = hal::ocram_region(board),
+            .ocram_window = hal::ocram_node(board),
             .ocram_platform = parts_->ocram_platform(),
             .ocram_run = parts_->ocram_run(),
             .link_lender = parts_->link_lender(),

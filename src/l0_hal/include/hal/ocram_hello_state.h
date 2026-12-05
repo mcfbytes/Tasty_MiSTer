@@ -74,6 +74,10 @@ public:
         return kind_ == Kind::Session && h.kind_ == Kind::Session && word() == h.word();
     }
 
+    [[nodiscard]] constexpr bool started() const noexcept {
+        return kind_ == Kind::Armed || kind_ == Kind::Waiting || kind_ == Kind::Session;
+    }
+
     friend constexpr bool operator==(HelloState, HelloState) = default;
 
 private:

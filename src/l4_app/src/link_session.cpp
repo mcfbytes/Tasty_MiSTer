@@ -164,6 +164,7 @@ LinkSession::LinkSession(
           .save_copy = parts.save_copy,
           .feeder = infra::OptRef{parts.services.feeder},
           .aperture = parts.fpga_mem,
+          .aperture_node = parts.aperture_node,
           .doorbells = parts.doorbells,
           .lw_window = parts.lw_window,
           .lw_image = parts.lw_image,
@@ -1236,6 +1237,9 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.open_save_refusals = held_.tally().open_save_refusals;
     out.off_link_op_refusals = tally_.off_link_op_refusals;
     out.off_link_op_overflows = tally_.off_link_op_overflows;
+    out.off_link_windows = held_.tally().off_link_windows;
+    out.off_link_cuts = held_.tally().off_link_cuts;
+    out.off_link_refusals = held_.tally().off_link_refusals;
     out.session_refused_edges = machine_.refused_edges();
     out.core_refused_steps = infra::Tally{session_.refused_steps()};
     const proto::FioIndexByte download = held_.last_download().value_or(proto::FioIndexByte{});

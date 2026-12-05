@@ -83,6 +83,8 @@ public:
 
     [[nodiscard]] Custody custody() const noexcept;
 
+    [[nodiscard]] Ex<bool> inherited_entry_on_record() const;
+
 private:
     friend struct BridgesTestAccess;
 
@@ -90,6 +92,11 @@ private:
         hal::CoreName core;
         hal::RbfDigest rbf;
         hal::LwMapGeneration map;
+    };
+
+    struct Wanted {
+        hal::ScanoutAsk ask;
+        std::optional<hal::CoreName> under;
     };
     enum class OnStuck : std::uint8_t { Refuse, Proceed };
 
@@ -101,7 +108,7 @@ private:
         hal::ProvenLw::Span span
     ) const;
     void enter_(const hal::EntryVerdict::Enter& e);
-    void enter_scanout_() noexcept;
+    void enter_scanout_(const hal::CoreName& core) noexcept;
     void apply_scanout_() noexcept;
     [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;
@@ -153,7 +160,8 @@ private:
     bool told_no_block_ = false;
     os::RawMonotonicClock::time_point last_access_{};
     hal::ScanoutAskCell::Reader ask_reader_{};
-    std::optional<hal::ScanoutAsk> wanted_{};
+    std::optional<Wanted> wanted_{};
+    std::optional<hal::CoreName> last_core_{};
 };
 
 }

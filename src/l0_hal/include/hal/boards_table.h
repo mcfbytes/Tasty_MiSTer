@@ -98,10 +98,14 @@ inline constexpr BoardProfile kDe10Profile{
         PairInWindow{.window = window_named(kDe10Windows, "fpga-mgr"), .gpo = 0x10u, .gpi = 0x14u},
     .lw_window = window_named(kDe10Windows, "lw-bridge"),
 
-    .ocram_window = {os::PhysAddr{0xFFFF'0000u}, 0xF000u, "ocram"},
+    .ocram_window =
+        OcramDecl{
+            .region = {os::PhysAddr{0xFFFF'0000u}, 0xF000u, "ocram"},
+            .uio_name = "mister_ocram"
+        },
     .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De10Nano)],
     .regions = kDe10Regions,
-    .f2h_lines = 64u,
+    .f2h_lines = os::F2hLineCount{64u},
     .doorbells =
         {.pool = 8u,
          .first_f2h = os::F2hLine{8u},
@@ -173,10 +177,10 @@ consteval BoardProfile placeholder_row(
         .windows = {},
         .pair = std::monostate{},
         .lw_window = WindowId{},
-        .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
+        .ocram_window = kUnmeasured,
         .fpga_mem = kBoardApertures[std::to_underlying(id)],
         .regions = regions::kUnsourced,
-        .f2h_lines = 0u,
+        .f2h_lines = kUnmeasured,
         .doorbells = {},
         .irq_pins = {},
         .video =
@@ -242,6 +246,12 @@ static_assert(
     "DE25 region rows must be in RegionId enum order, one row per id"
 );
 
+inline constexpr std::array<IrqPin, 3> kDe25IrqPins{{
+    {.action = "mister_f2h_irq11", .cpus = cpus_off_rt(kDe25ThreadMap)},
+    {.action = "mister_f2h_irq12", .cpus = cpus_off_rt(kDe25ThreadMap)},
+    {.action = "10b00000.usb", .cpus = os::CpuMask::of(os::CpuId{0})},
+}};
+
 inline constexpr ScanoutLimits kDe25ScanoutLimits{
     .layout = FbLayout::of(FbFormat::Argb8888, ChannelOrder::Bgr),
     .max_width = os::ScreenColumns{1920},
@@ -249,6 +259,12 @@ inline constexpr ScanoutLimits kDe25ScanoutLimits{
     .stride_grid = os::LineBytes{256},
     .base_align = infra::ByteCount{256},
     .slot_pitch = infra::ByteCount{0x80'0000},
+
+    .live_writes = LiveWrites::Tear,
+
+    .core_scale = CoreScale::Halved,
+
+    .fit = FbFit::FillsOutput,
 };
 
 inline constexpr BoardProfile kDe25Profile{
@@ -264,12 +280,19 @@ inline constexpr BoardProfile kDe25Profile{
             .stat = LwOffset{0x1'0114u}
         },
     .lw_window = window_named(kDe25Windows, "lw-bridge"),
-    .ocram_window = {os::PhysAddr{0u}, 0u, "unsourced-ocram"},
+
+    .ocram_window = Provisional{OcramDecl{
+        .region = {os::PhysAddr{0u}, 0xF000u, "ocram"},
+        .uio_name = "mister_ocram",
+        .missed_stop = MissedStopProof::LoadRefused
+    }},
     .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De25Nano)],
     .regions = kDe25Regions,
-    .f2h_lines = 0u,
-    .doorbells = {},
-    .irq_pins = {},
+
+    .f2h_lines = Provisional{os::F2hLineCount{64u}},
+    .doorbells =
+        {.pool = 8u, .first_f2h = os::F2hLine{8u}, .vsync_line = os::F2hLine{0u}, .cause_span = 0u},
+    .irq_pins = kDe25IrqPins,
     .video =
         {.transmitter = TransmitterReach::fabric_owned(),
          .fb_device = "/dev/fb0",
@@ -284,7 +307,7 @@ inline constexpr BoardProfile kDe25Profile{
              }
          )},
     .kernel =
-        {.doorbell_prefix = {},
+        {.doorbell_prefix = "mister_f2h_irq",
          .sd_block = "mmcblk0",
          .activity_led = {},
          .ddr_aperture = "mister_ddr_aperture"},
@@ -465,7 +488,9 @@ static_assert(
 );
 
 consteval bool sources_no_fabric(const BoardProfile& p) {
-    if (!p.windows.empty() || p.f2h_lines != 0u || p.ocram_window.len != 0u)
+    if (!p.windows.empty() || !ocram_node(p).none())
+        return false;
+    if (p.f2h_lines.standing() != FactStanding::Unmeasured)
         return false;
     if (p.doorbells.cause_span != 0u)
         return false;
@@ -503,11 +528,15 @@ static_assert(
 );
 
 consteval bool reaches_bridges_only_by_proof(const BoardProfile& p) {
+
+    const bool ocram_by_node = p.ocram_window.standing() == FactStanding::Unmeasured
+        || p.access == FabricAccess::Proven;
     return p.verified
         || (p.access != FabricAccess::Always
-            && p.ocram_window.len == 0u
             && p.doorbells.cause_span == 0u
-            && p.f2h_lines == 0u);
+            && !p.ocram_window.measured()
+            && !p.f2h_lines.measured()
+            && ocram_by_node);
 }
 
 consteval bool unverified_rows_reach_bridges_only_by_proof() {
@@ -520,8 +549,8 @@ consteval bool unverified_rows_reach_bridges_only_by_proof() {
 
 static_assert(
     unverified_rows_reach_bridges_only_by_proof(),
-    "an unverified row may not map its windows at boot, and sources no OCRAM span, "
-    "doorbell span or f2h line"
+    "an unverified row may not map its windows at boot, sources no doorbell cause span, "
+    "and holds its OCRAM window (Proven rows only) and f2h lines Provisional at most"
 );
 
 consteval bool maps_by_node(const BoardProfile& p) {
@@ -531,6 +560,9 @@ consteval bool maps_by_node(const BoardProfile& p) {
         if (d.uio_name.empty())
             return false;
     }
+    const OcramNode ocram = ocram_node(p);
+    if (!ocram.none() && ocram.decl.uio_name.empty())
+        return false;
     return p.fpga_mem.region.len == 0u || !p.kernel.ddr_aperture.empty();
 }
 
@@ -544,7 +576,7 @@ consteval bool proven_rows_map_by_node() {
 
 static_assert(
     proven_rows_map_by_node(),
-    "a Proven row names a UIO node for every window and for a sourced aperture"
+    "a Proven row names a UIO node for every window, a sourced aperture and OCRAM"
 );
 
 consteval bool declares_only_its_lw_window(const BoardProfile& p) {

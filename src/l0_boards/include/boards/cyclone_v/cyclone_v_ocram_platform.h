@@ -28,6 +28,8 @@ public:
 
     void prepare_for_host_stores() override;
 
+    [[nodiscard]] Ex<bool> inherited_entry_on_record() const override;
+
 private:
     OcramPlatform(hal::RegisterWindow<RstMgr> rst, hal::RegisterWindow<SysMgr> sys) noexcept
         : rst_(std::move(rst)),

@@ -112,6 +112,12 @@ struct DiagCounters {
     infra::Tally off_link_op_refusals{};
     infra::Tally off_link_op_overflows{};
 
+    infra::Tally off_link_windows{};
+    infra::Tally off_link_cuts{};
+    infra::Tally off_link_refusals{};
+
+    infra::Tally ladder_asset_refusals{};
+
     infra::Tally session_refused_edges{};
     infra::Tally core_refused_steps{};
 };

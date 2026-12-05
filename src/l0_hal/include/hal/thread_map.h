@@ -261,7 +261,7 @@ inline constexpr PlacementTable kDe25Placement{{
     {.seat = SeatTag::Diag, .cpu = os::CpuId{0}},
     {.seat = SeatTag::Ui, .cpu = os::CpuId{3}},
     {.seat = SeatTag::Io, .cpu = os::CpuId{2}},
-    {.seat = SeatTag::Capture, .cpu = os::CpuId{2}},
+    {.seat = SeatTag::Capture, .cpu = os::CpuId{3}},
     {.seat = SeatTag::Encode, .cpu = os::CpuId{3}},
     {.seat = SeatTag::RecWrite, .cpu = os::CpuId{0}},
     {.seat = SeatTag::Launcher, .cpu = os::CpuId{0}},

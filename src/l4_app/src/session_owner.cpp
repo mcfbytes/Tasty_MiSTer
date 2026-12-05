@@ -104,6 +104,7 @@ namespace {
         .ocram_platform = link.board.ocram_platform,
         .ocram_mapped = link.board.ocram_mapped,
         .ocram_delay = link.board.ocram_delay,
+        .ocram_reset = link.board.ops.reset,
         .download_lane = lane,
         .sectors = link.factory.sectors,
         .osds = link.factory.osds,

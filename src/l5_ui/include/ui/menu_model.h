@@ -18,6 +18,7 @@
 #include "app/launcher_state.h"
 #include "app/event.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_surface.h"
 #include "app/recents/recent_games.h"
 #include "app/session_identity.h"
 #include "proto/status_cell.h"
@@ -248,6 +249,10 @@ public:
     void set_front_end(bool on) noexcept { binding_.set_front_end(on); }
 
     bool front_end() const noexcept { return binding_.front_end(); }
+
+    app::hd::HdUnder hd_under() const noexcept {
+        return binding_.front_end() ? app::hd::HdUnder::FrontEnd : app::hd::HdUnder::Core;
+    }
 
     [[nodiscard]] bool launcher_hosting() const noexcept {
         return launcher_cell_.sample().value.hosting;

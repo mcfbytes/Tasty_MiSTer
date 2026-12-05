@@ -472,7 +472,8 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
             model_.style().look(),
             front_end_.bg(),
             idle_clock_.idle(),
-            model_.front_end() ? std::string_view{ini_label_} : std::string_view{}
+            model_.front_end() ? std::string_view{ini_label_} : std::string_view{},
+            model_.hd_under()
         );
         model_.set_hd_root(hd_->available());
     }

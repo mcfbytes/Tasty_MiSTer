@@ -29,14 +29,19 @@ BlockFbScanout::BlockFbScanout(
           .max_height = limits.max_height,
           .stride_grid = limits.stride_grid,
           .base_align = limits.base_align,
-          .slot_pitch = limits.slot_pitch
+          .slot_pitch = limits.slot_pitch,
+          .live_writes = limits.live_writes,
+          .core_scale = limits.core_scale,
+          .fit = limits.fit
       } {}
 
 Ex<void> BlockFbScanout::show(const hal::FbPicture& picture) {
     TASTY_SEAT_BODY(BlockFbScanout);
     if (!caps_.reads(picture.layout))
         return std::unexpected(refusal(Broke::Layout, ERR_SITE()));
-    if (!picture.one_to_one())
+    const bool fills = caps_.fit == hal::FbFit::FillsOutput
+        && picture.window == hal::FbScanBox::whole(*caps_.max_width, *caps_.max_height);
+    if (!picture.one_to_one() && !fills)
         return std::unexpected(refusal(Broke::Window, ERR_SITE()));
     if (picture.width == os::ScreenColumns{}
         || picture.height == os::ScreenLines{}

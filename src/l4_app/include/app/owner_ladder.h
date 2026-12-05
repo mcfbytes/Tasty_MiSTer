@@ -88,6 +88,7 @@ public:
 
 private:
     [[nodiscard]] std::optional<Ended> finish_(bool ok);
+    void report_refusal_() const noexcept;
     void publish_(bool live);
 
     const LinkTxChannel<SeatTag::Main>& inbox_;

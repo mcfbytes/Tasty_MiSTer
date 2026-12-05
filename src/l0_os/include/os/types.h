@@ -266,6 +266,20 @@ struct F2hLine {
     friend constexpr auto operator<=>(F2hLine, F2hLine) = default;
 };
 
+struct F2hLineCount {
+    std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr std::optional<F2hLine> last() const noexcept {
+        if (v == 0u)
+            return std::nullopt;
+        return F2hLine{v - 1u};
+    }
+
+    friend constexpr bool operator==(F2hLineCount, F2hLineCount) = default;
+};
+
+static_assert(sizeof(F2hLineCount) == 4);
+
 struct UioMinor {
     std::uint32_t v = 0;
 
