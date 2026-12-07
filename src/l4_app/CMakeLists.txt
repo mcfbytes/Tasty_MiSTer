@@ -279,6 +279,7 @@ add_library(mister_app STATIC
   src/uart_performer.cpp
   src/uart_persist.cpp
   src/adv7513_seat.cpp
+  src/video_filter_desk.cpp
   src/video_ini.cpp
   src/video_pump.cpp
   src/video_wire.cpp
@@ -408,6 +409,9 @@ tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels
   app/link_event_dispatch.h
   app/link_event_facts.h
   app/link_op_ctx.h
+  app/mount_ctx.h
+  app/transfer_ctx.h
+  app/wire_ctx.h
   app/link_op_dispatch.h
   app/link_op_facts.h
   app/link_router.h
@@ -654,6 +658,8 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/save_channel_roles.h
   app/slot_bindings.h
   app/core_tenancy.h
+  app/tenancy_ctx.h
+  app/reboot_ctx.h
   app/held_transfer.h
   app/ui_write_ticker.h
   app/save_state_ui_ticker.h
@@ -772,10 +778,12 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/log_rec.h
   app/log_rec_dispatch.h
   app/session_rows.h
+  app/rows_ctx.h
   app/run_policy.h
   app/link_session_parts.h
   app/stream_io.h
   app/session_owner.h
+  app/boot_start.h
   app/mirror_fill.h
   app/servant_mounts.h
   app/share_grant.h
@@ -799,6 +807,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/prelude_stats.h
   app/staged_frame.h
   app/staged_frame_dispatch.h
+  app/video_filter_desk.h
   app/video_ini.h
   app/video_pump.h
   app/video_wire.h
@@ -807,7 +816,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/bay_releases.h
   app/boot_args.h
   app/boot_restore.h
-  app/bracket_close.h
   app/built_core.h
   app/carrier.h
   app/session_routes.h

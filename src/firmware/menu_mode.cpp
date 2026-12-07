@@ -14,6 +14,7 @@
 #include "hal/boards_table.h"
 #include "infra/prelude.h"
 #include "menu_block.h"
+#include "menu_wires.h"
 #include "report.h"
 #include "svc/card_dirs.h"
 #include "svc/card_writer.h"
@@ -92,7 +93,7 @@ void announce_irq_pin(const hal::IrqPinResult& r) {
     std::fputs("; boot continues\n", stderr);
 }
 
-bool sources_scaler_out(const BootParts& plat) noexcept {
+bool composes_launcher(const BootParts& plat) noexcept {
     return hal::BoardRegions::aperture_region(plat.regions, hal::RegionId::ScalerOut)
         || hal::BoardRegions::hps_region(plat.regions, hal::RegionId::ScalerOut);
 }
@@ -107,10 +108,20 @@ MenuMode::MenuMode(int argc, char** argv) noexcept
         report("ProcessTitle::create", title_.error());
 }
 
-std::unique_ptr<SessionMode::Front> MenuMode::front(const BootParts& plat) {
+std::unique_ptr<SessionMode::Wires> MenuMode::wires(const BootParts& plat, Ground& ground) {
+    auto slice = std::make_unique<MenuWires>(plat, ground);
+    mode_wires_ = infra::opt_ref_of(slice.get());
+    return slice;
+}
+
+std::unique_ptr<SessionMode::Front> MenuMode::front(const BootParts& plat, Ground& ground) {
+    if (!mode_wires_)
+        fatal(Error{Errc::contract, ERR_SITE(), 0}, "MenuMode::front before wires");
     return std::make_unique<Launcher>(
         plat,
-        title_ ? infra::OptRef<os::ProcessTitle>{*title_} : infra::OptRef<os::ProcessTitle>{}
+        title_ ? infra::OptRef<os::ProcessTitle>{*title_} : infra::OptRef<os::ProcessTitle>{},
+        ground,
+        *mode_wires_
     );
 }
 
@@ -128,13 +139,19 @@ std::unique_ptr<SessionMode::Face> MenuMode::Launcher::face(
     DeviceBlock& device
 ) {
     const DeviceBlock::Parts parts = device.parts();
-    return std::make_unique<MenuBlock>(plat, parts, device.verdict(), launcher_, title_);
+    return std::make_unique<MenuBlock>(plat, parts, device.verdict(), launcher_, wires_, title_);
 }
 
-MenuMode::Launcher::Launcher(const BootParts& plat, infra::OptRef<os::ProcessTitle> title)
-    : launcher_{plat},
+MenuMode::Launcher::Launcher(
+    const BootParts& plat,
+    infra::OptRef<os::ProcessTitle> title,
+    Ground& ground,
+    MenuWires& wires
+)
+    : launcher_{plat, wires.launcher, ground.wakes.launcher_wake},
       title_{title},
-      composed_{sources_scaler_out(plat)} {}
+      composed_{composes_launcher(plat)},
+      wires_{wires} {}
 
 DeviceBlock::Parts::Frontend MenuMode::Launcher::device_front() noexcept {
     if (composed_)
@@ -153,18 +170,27 @@ void MenuMode::Launcher::on_open_seat_fds(DeviceBlock& device) noexcept {
         launcher_.open_fds(device.verdict());
 }
 
-void MenuMode::Launcher::on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
+void MenuMode::Launcher::on_latch(DeviceBlock& device) noexcept {
     if (!device.owner().launcher())
         return;
     if (!composed_) {
         std::fprintf(
             stderr,
-            "mister: main= names a launcher, but this board sources no "
-            "scaler-out: no T-LAUNCHER\n"
+            "mister: main= names a launcher, but this board's scaler-out is not "
+            "one a launcher composes: no T-LAUNCHER\n"
         );
         return;
     }
-    launcher_.open_seat(device, mains);
+    launcher_latched_ = true;
+    launcher_.latch(device);
+}
+
+std::optional<app::launcher::LauncherMain> MenuMode::Launcher::on_make_launcher_main(
+    const MainCx& cx
+) noexcept {
+    if (!launcher_latched_)
+        return std::nullopt;
+    return launcher_.make_main(cx);
 }
 
 ExitCode MenuMode::refused(const Error& e, Refusal r) {
@@ -298,10 +324,7 @@ void MenuMode::StderrVoice::kernel(os::KernelRt kernel) const {
 }
 
 Ex<void> MenuMode::before_boot(app::SessionOwner& owner) {
-    const infra::OptRef<app::StdoutRouter> router = owner.boot_stdout_router();
-    if (!router)
-        return {};
-    return router->install_initial_silence();
+    return owner.silence_stdout_for_boot();
 }
 
 infra::OptRef<const std::string> MenuMode::boot_handoff(

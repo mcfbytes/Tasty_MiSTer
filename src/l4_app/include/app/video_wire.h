@@ -239,6 +239,7 @@ private:
         [[nodiscard]] Delivered on(const StagedFrame::ScalingPair& p) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::AudVol& a) noexcept;
         [[nodiscard]] Delivered on(const StagedFrame::AfilterPush& a) noexcept;
+        [[nodiscard]] Delivered on(const StagedFrame::TableChunk& t) noexcept;
         [[nodiscard]] Delivered misrouted(const StagedFrame& f) noexcept;
     };
 

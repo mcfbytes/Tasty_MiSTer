@@ -7,15 +7,15 @@ SurfaceBlock::SurfaceBlock(
     const app::OsdGrantCell& grant,
     app::OsdRouteCell& route,
     app::OsdLeaseCell& lease,
-    hal::ISpiTransport& link
+    SurfaceWires& wires
 ) noexcept
-    : osd_wire_{surface_, link},
+    : wires_(wires),
       lw_osd_(
           app::LwOsdEndpoint::Wiring{
               .grant = grant,
               .route = route,
               .lease = lease,
-              .surface = surface_
+              .surface = wires_.surface()
           }
       ),
       ocram_osd_(
@@ -23,12 +23,12 @@ SurfaceBlock::SurfaceBlock(
               .grant = grant,
               .route = route,
               .lease = lease,
-              .surface = surface_
+              .surface = wires_.surface()
           }
       ) {}
 
 SurfaceBlock::Parts SurfaceBlock::parts() noexcept {
-    return Parts{.wire = osd_wire_, .endpoints = app::OsdEndpoints{osd_endpoints_}};
+    return Parts{.wire = wires_.wire(), .endpoints = app::OsdEndpoints{osd_endpoints_}};
 }
 
 }

@@ -48,6 +48,7 @@ struct StagedFrame {
         ScalingPair,
         AudVol,
         AfilterPush,
+        TableChunk,
         kCount,
     };
 
@@ -125,6 +126,13 @@ struct StagedFrame {
         std::array<hal::LinkWord, svc::kFilterWireWords - 1> words{};
     };
 
+    struct TableChunk {
+        static constexpr Kind kKind = Kind::TableChunk;
+        svc::video::TableOp op{};
+        FrameWordCount count{};
+        std::array<hal::LinkWord, svc::video::kTableFrameWords.v> w{};
+    };
+
     using Alternatives = std::tuple<
         Mode,
         ModeInBlock,
@@ -136,7 +144,8 @@ struct StagedFrame {
         AudioTail,
         ScalingPair,
         AudVol,
-        AfilterPush>;
+        AfilterPush,
+        TableChunk>;
 
     static constexpr std::size_t kStore = 132;
 
@@ -154,6 +163,8 @@ struct StagedFrameFacts {
     Window window;
 };
 
+static_assert(std::tuple_size_v<decltype(StagedFrame::TableChunk::w)> == kCoeffChunkWords);
+
 inline constexpr auto kStagedFrameFacts = std::to_array<StagedFrameFacts>({
     {StagedFrame::Kind::Mode, Window::Framed},
     {StagedFrame::Kind::ModeInBlock, Window::FramedReady},
@@ -166,6 +177,7 @@ inline constexpr auto kStagedFrameFacts = std::to_array<StagedFrameFacts>({
     {StagedFrame::Kind::ScalingPair, Window::FramedReady},
     {StagedFrame::Kind::AudVol, Window::FramedReady},
     {StagedFrame::Kind::AfilterPush, Window::FramedReady},
+    {StagedFrame::Kind::TableChunk, Window::FramedReady},
 });
 static_assert(infra::rows_are_ordinal(kStagedFrameFacts));
 

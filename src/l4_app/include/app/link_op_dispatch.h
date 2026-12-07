@@ -9,6 +9,9 @@
 #include "app/delivered.h"
 #include "app/link_op_ctx.h"
 #include "app/link_op_facts.h"
+#include "app/mount_ctx.h"
+#include "app/transfer_ctx.h"
+#include "app/wire_ctx.h"
 #include "infra/message_sum.h"
 #include "proto/link/link.h"
 #include "proto/link/pad_ports.h"
@@ -24,62 +27,62 @@ struct LinkOpRoutes {
 
 template <class S>
 concept LinkOpWireSink = std::same_as<typename S::Result, ILinkEncoder::Outcome>
-    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c) {
+    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c, const WireCtx& w) {
            {
-               s.on(std::declval<const proto::LinkOp::HoldReset&>(), c)
+               s.on(std::declval<const proto::LinkOp::HoldReset&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::ReleaseReset&>(), c)
+               s.on(std::declval<const proto::LinkOp::ReleaseReset&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::WriteStatus&>(), c)
+               s.on(std::declval<const proto::LinkOp::WriteStatus&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::OsdFlush&>(), c)
+               s.on(std::declval<const proto::LinkOp::OsdFlush&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::JoyEmit&>(), c)
+               s.on(std::declval<const proto::LinkOp::JoyEmit&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::SendRtc&>(), c)
+               s.on(std::declval<const proto::LinkOp::SendRtc&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::BlockAnswer&>(), c)
+               s.on(std::declval<const proto::LinkOp::BlockAnswer&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::BindJoy&>(), c)
+               s.on(std::declval<const proto::LinkOp::BindJoy&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::JoyRelease&>(), c)
+               s.on(std::declval<const proto::LinkOp::JoyRelease&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::JoyStick&>(), c)
+               s.on(std::declval<const proto::LinkOp::JoyStick&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::SaveUpload&>(), c)
+               s.on(std::declval<const proto::LinkOp::SaveUpload&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::Ps2Frame&>(), c)
+               s.on(std::declval<const proto::LinkOp::Ps2Frame&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::SetOsdVisible&>(), c)
+               s.on(std::declval<const proto::LinkOp::SetOsdVisible&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::MenuCtl&>(), c)
+               s.on(std::declval<const proto::LinkOp::MenuCtl&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::PulseOption&>(), c)
+               s.on(std::declval<const proto::LinkOp::PulseOption&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::ApplyCheats&>(), c)
+               s.on(std::declval<const proto::LinkOp::ApplyCheats&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::SetDip&>(), c)
+               s.on(std::declval<const proto::LinkOp::SetDip&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::SetCoreOption&>(), c)
+               s.on(std::declval<const proto::LinkOp::SetCoreOption&>(), c, w)
            } -> std::same_as<ILinkEncoder::Outcome>;
-           { s.misrouted(m, c) } -> std::same_as<ILinkEncoder::Outcome>;
+           { s.misrouted(m, c, w) } -> std::same_as<ILinkEncoder::Outcome>;
        };
 
 template <class S>
@@ -147,49 +150,51 @@ concept LinkOpSessionSink = std::same_as<typename S::Result, ILinkEncoder::Outco
 
 template <class S>
 concept LinkOpTransferSink = std::same_as<typename S::Result, Delivered>
-    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c) {
-           { s.on(std::declval<const proto::LinkOp::FileTx&>(), c) } -> std::same_as<Delivered>;
+    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c, const TransferCtx& x) {
+           { s.on(std::declval<const proto::LinkOp::FileTx&>(), c, x) } -> std::same_as<Delivered>;
            {
-               s.on(std::declval<const proto::LinkOp::StagePayload&>(), c)
+               s.on(std::declval<const proto::LinkOp::StagePayload&>(), c, x)
            } -> std::same_as<Delivered>;
            {
-               s.on(std::declval<const proto::LinkOp::PlainDownload&>(), c)
+               s.on(std::declval<const proto::LinkOp::PlainDownload&>(), c, x)
            } -> std::same_as<Delivered>;
            {
-               s.on(std::declval<const proto::LinkOp::StageDiscPayload&>(), c)
+               s.on(std::declval<const proto::LinkOp::StageDiscPayload&>(), c, x)
            } -> std::same_as<Delivered>;
-           { s.on(std::declval<const proto::LinkOp::StageReset&>(), c) } -> std::same_as<Delivered>;
            {
-               s.on(std::declval<const proto::LinkOp::SetWideIndex&>(), c)
+               s.on(std::declval<const proto::LinkOp::StageReset&>(), c, x)
            } -> std::same_as<Delivered>;
-           { s.misrouted(m, c) } -> std::same_as<Delivered>;
+           {
+               s.on(std::declval<const proto::LinkOp::SetWideIndex&>(), c, x)
+           } -> std::same_as<Delivered>;
+           { s.misrouted(m, c, x) } -> std::same_as<Delivered>;
        };
 
 template <class S>
 concept LinkOpMountSink = std::same_as<typename S::Result, ILinkEncoder::Outcome>
-    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c) {
+    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c, const MountCtx& x) {
            {
-               s.on(std::declval<const proto::LinkOp::BindSlot&>(), c)
+               s.on(std::declval<const proto::LinkOp::BindSlot&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::BindMount&>(), c)
+               s.on(std::declval<const proto::LinkOp::BindMount&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::StageMount&>(), c)
+               s.on(std::declval<const proto::LinkOp::StageMount&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::AnnounceMount&>(), c)
+               s.on(std::declval<const proto::LinkOp::AnnounceMount&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::StageCheats&>(), c)
+               s.on(std::declval<const proto::LinkOp::StageCheats&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::AttachSave&>(), c)
+               s.on(std::declval<const proto::LinkOp::AttachSave&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
-               s.on(std::declval<const proto::LinkOp::DetachSave&>(), c)
+               s.on(std::declval<const proto::LinkOp::DetachSave&>(), c, x)
            } -> std::same_as<ILinkEncoder::Outcome>;
-           { s.misrouted(m, c) } -> std::same_as<ILinkEncoder::Outcome>;
+           { s.misrouted(m, c, x) } -> std::same_as<ILinkEncoder::Outcome>;
        };
 
 template <class S>
@@ -229,14 +234,14 @@ using AnswerOnly = LinkOpAnswerRoutes::AnswerOnly;
 
 template <class S>
 concept LinkOpAnswerSink = std::same_as<typename S::Result, Delivered>
-    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c) {
+    && requires(S& s, const proto::LinkOp& m, const LinkOpCtx& c, const TransferCtx& x) {
            {
-               s.on(std::declval<const proto::LinkOp::FileTx&>(), c, AnswerOnly{})
+               s.on(std::declval<const proto::LinkOp::FileTx&>(), c, AnswerOnly{}, x)
            } -> std::same_as<Delivered>;
            {
-               s.on(std::declval<const proto::LinkOp::StagePayload&>(), c, AnswerOnly{})
+               s.on(std::declval<const proto::LinkOp::StagePayload&>(), c, AnswerOnly{}, x)
            } -> std::same_as<Delivered>;
-           { s.misrouted(m, c, AnswerOnly{}) } -> std::same_as<Delivered>;
+           { s.misrouted(m, c, AnswerOnly{}, x) } -> std::same_as<Delivered>;
        };
 
 struct LinkOpPadRoutes {

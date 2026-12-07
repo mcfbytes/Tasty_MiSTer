@@ -28,4 +28,10 @@ class Vfs;
     std::uint64_t cap
 );
 
+[[nodiscard]] Ex<std::vector<std::byte>> read_bounded(
+    const Vfs& vfs,
+    std::string_view path,
+    proto::FileSize cap
+);
+
 }

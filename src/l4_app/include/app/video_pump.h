@@ -11,6 +11,7 @@
 #include "app/adv7513_seat.h"
 #include "app/audio_pump.h"
 #include "app/prelude_composer.h"
+#include "app/video_filter_desk.h"
 #include "infra/opt_ref.h"
 #include "app/event.h"
 #include "app/idle_blank.h"
@@ -98,6 +99,7 @@ public:
         TASTY_SEAT_BODY(VideoPump);
         i2c_held_ = true;
         composer_.abandon();
+        filters_.abandon();
     }
 
     [[nodiscard]] bool i2c_held() const noexcept { return i2c_held_; }
@@ -112,6 +114,10 @@ public:
     const PreludeComposer& prelude() const noexcept { return composer_; }
 
     AudioPump& audio() noexcept { return audio_; }
+
+    VideoFilterDesk& filters() noexcept { return filters_; }
+
+    const VideoFilterDesk& filters() const noexcept { return filters_; }
 
     svc::video::VideoService::IVideoWireSink& mode_sink() noexcept { return composer_; }
 
@@ -250,6 +256,7 @@ private:
     VideoWire wire_;
     AudioPump audio_;
     PreludeComposer composer_;
+    VideoFilterDesk filters_;
     std::optional<svc::video::VideoService> video_;
 
     VideoIni ini_{};

@@ -24,7 +24,7 @@ Ex<void> ChdPrefetch::open() {
     }
     if (opened())
         return {};
-    return wake_.open_fd();
+    return wake_->open_fd();
 }
 
 void ChdPrefetch::rest_(infra::ParkTimeout ms, HunkIndex want, bool watch_free) noexcept {
@@ -149,7 +149,7 @@ Ex<void> ChdPrefetch::attach(std::unique_ptr<IChdSource> src, ChdGeometry geo) n
         return r;
     }
 
-    wake_.kick();
+    wake_->kick();
     return {};
 }
 
@@ -293,7 +293,7 @@ void ChdPrefetch::park_now() noexcept {
 }
 
 void ChdPrefetch::kick_worker_() noexcept {
-    wake_.kick_if_armed();
+    wake_->kick_if_armed();
 }
 
 std::size_t ChdPrefetch::evict_(HunkIndex current) noexcept {

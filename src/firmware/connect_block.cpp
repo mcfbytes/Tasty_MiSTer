@@ -13,12 +13,18 @@
 
 namespace mister::fw {
 
-ConnectBlock::ConnectBlock(const ConnectPaths& paths, OpenVerdict& verdict) noexcept
-    : port_{channel_.sender(), channel_.viewer()},
+ConnectBlock::ConnectBlock(
+    const ConnectPaths& paths,
+    ConnectBlockWires& wires,
+    xthread::WakeFlag& connect_wake,
+    OpenVerdict& verdict
+) noexcept
+    : wires_(wires),
+      port_{wires_.channel_.sender(), wires_.channel_.viewer()},
       paths_(paths) {
     if (auto set = os::EpollSet::create(); !set) {
         verdict.refuse("T-CONNECT: EpollSet::create", set.error());
-    } else if (auto fds = xthread::ParkFds::create(connect_wake_); !fds) {
+    } else if (auto fds = xthread::ParkFds::create(connect_wake); !fds) {
         verdict.refuse("T-CONNECT: ParkFds::create", fds.error());
     } else {
         epoll_.emplace(std::move(*set));
@@ -26,8 +32,8 @@ ConnectBlock::ConnectBlock(const ConnectPaths& paths, OpenVerdict& verdict) noex
     }
 }
 
-void ConnectBlock::open_seat(const os::IClock& clock, ThreadAssembly::SeatMains& mains) noexcept {
-    app::connect::ConnectChannel::Server server = channel_.server();
+void ConnectBlock::latch(const os::IClock& clock) noexcept {
+    app::connect::ConnectChannel::Server server = wires_.channel_.server();
     if (!server)
         fatal(Error{Errc::busy, ERR_SITE(), 0}, "connect server minted twice");
     host_.emplace(
@@ -41,8 +47,16 @@ void ConnectBlock::open_seat(const os::IClock& clock, ThreadAssembly::SeatMains&
         app::connect::BtService{std::string{paths_.bus_socket}},
         app::connect::ConnectHost::Wiring{.server = std::move(server), .clock = clock}
     );
-    main_.emplace(*host_, std::move(seated(fds_, "T-CONNECT bound past a refused open")));
-    mains.bind(&*main_);
+}
+
+std::optional<app::connect::ConnectMain> ConnectBlock::make_main(const MainCx&) noexcept {
+    if (!host_ || !fds_)
+        return std::nullopt;
+    return std::optional<app::connect::ConnectMain>{
+        std::in_place,
+        *host_,
+        std::move(seated(fds_, "T-CONNECT bound past a refused open"))
+    };
 }
 
 }

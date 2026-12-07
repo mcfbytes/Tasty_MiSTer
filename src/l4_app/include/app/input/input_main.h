@@ -7,7 +7,6 @@
 #include "app/input/input_park.h"
 #include "app/link_rx_channel.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/pause_latch.h"
@@ -28,13 +27,13 @@ public:
         InputDecode& decode,
         LinkRxChannel<SeatTag::Input>& link_rx,
         xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker = {}
+        xthread::PauseLatch& pause
     ) noexcept
         : decode_(decode),
           link_rx_(link_rx),
           pause_wake_(fds.wake()),
           stop_(std::move(fds).take_stop()),
-          pause_(pause_wake_, asker),
+          pause_(pause),
           park_(decode, pause_wake_) {}
 
     InputMain(const InputMain&) = delete;
@@ -84,7 +83,7 @@ private:
     LinkRxChannel<SeatTag::Input>& link_rx_;
     xthread::WakeFlag& pause_wake_;
     xthread::WakeFlag stop_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     std::uint32_t paused_link_drops_ = 0;
     InputPark park_;

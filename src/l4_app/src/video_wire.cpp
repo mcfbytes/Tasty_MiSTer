@@ -20,23 +20,45 @@ namespace {
 constexpr FrameWordCount kModeWordLimit{VideoWire::kWords};
 constexpr FrameWordCount kChunkWordLimit{kCoeffChunkWords};
 
+std::span<const hal::LinkWord> table_words(const StagedFrame::TableChunk& t) noexcept {
+    return infra::affine::first_clamped(std::span<const hal::LinkWord>(t.w), t.count);
+}
+
 constexpr proto::StageSlot kTableSlots{VideoWire::kSlots};
+
+struct StageCheck {
+    using Result = Ex<void>;
+
+    [[nodiscard]] Ex<void> on(const StagedFrame::Mode& mode) const noexcept {
+        if (mode.m.count.is_empty() || mode.m.count.exceeds(kModeWordLimit))
+            return std::unexpected(mode.m.count.refusal(Errc::slot_range, ERR_SITE()));
+        return {};
+    }
+
+    [[nodiscard]] Ex<void> on(const StagedFrame::CoeffChunk& chunk) const noexcept {
+        if (chunk.count.exceeds(kChunkWordLimit))
+            return std::unexpected(chunk.count.refusal(Errc::slot_range, ERR_SITE()));
+        return {};
+    }
+
+    [[nodiscard]] Ex<void> on(const StagedFrame::TableChunk& table) const noexcept {
+        if (table.count.exceeds(kChunkWordLimit)
+            || !svc::video::table_admits(table.op, table_words(table)))
+            return std::unexpected(table.count.refusal(Errc::slot_range, ERR_SITE()));
+        return {};
+    }
+
+    [[nodiscard]] Ex<void> misrouted(const StagedFrame&) const noexcept { return {}; }
+};
 
 }
 
 Ex<void> VideoWire::stage(const StagedFrame& f, proto::BindGeneration core) {
 
-    if (const auto mode = infra::as<StagedFrame::Mode>(f)) {
-        if (mode->m.count.is_empty() || mode->m.count.exceeds(kModeWordLimit)) {
-            staged_rejected_.add();
-            return std::unexpected(mode->m.count.refusal(Errc::slot_range, ERR_SITE()));
-        }
-    }
-    if (const auto chunk = infra::as<StagedFrame::CoeffChunk>(f)) {
-        if (chunk->count.exceeds(kChunkWordLimit)) {
-            staged_rejected_.add();
-            return std::unexpected(chunk->count.refusal(Errc::slot_range, ERR_SITE()));
-        }
+    StageCheck check{};
+    if (auto legal = infra::dispatch<StagedFrameStageRoutes>(f, check); !legal) {
+        staged_rejected_.add();
+        return legal;
     }
 
     const proto::StageGen gen = gen_.next();
@@ -402,6 +424,13 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AfilterPush& a) noexcept {
     }
 
     answer_(proto::LinkEvent::ReplyWindow::AfilterProbe, fails, r);
+    return Delivered{ILinkEncoder::Outcome::Encoded, true};
+}
+
+Delivered VideoWire::FrameArms::on(const StagedFrame::TableChunk& t) noexcept {
+    svc::video::ProbeOps ops{link};
+    if (auto r = ops.emit_table_chunk(t.op, table_words(t)); !r)
+        self.partial_.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 

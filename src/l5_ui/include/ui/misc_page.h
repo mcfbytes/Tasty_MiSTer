@@ -2,9 +2,14 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 
+#include <array>
+#include <cstddef>
+
 #include "app/ini_cell.h"
+#include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "ui/page.h"
@@ -14,6 +19,8 @@ class UiRequestRing;
 }
 
 namespace mister::ui {
+
+enum class MiscItem : std::uint8_t { Config, Exit };
 
 class MiscPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
@@ -32,15 +39,8 @@ public:
     PageFacts facts() const override;
     MenuMask mask() const override;
 
-    void set_selection(RowIndex i) override {
-        TASTY_SEAT_BODY(MiscPage);
-        sel_ = i;
-    }
-
-    RowIndex selection() const override {
-        TASTY_SEAT_BODY(MiscPage);
-        return sel_;
-    }
+    void set_selection(RowIndex i) override;
+    RowIndex selection() const override;
 
     [[nodiscard]] std::string row_text(proto::OsdRow row) const;
     [[nodiscard]] bool present(svc::IniChoice c) const noexcept;
@@ -52,12 +52,24 @@ public:
     }
 
 private:
+    struct Shown {
+        std::array<MiscItem, infra::ordinal(MiscItem::Exit) + 1> items{};
+        RowCount count{};
+
+        [[nodiscard]] RowSpan<const MiscItem> view() const noexcept {
+            return RowSpan<const MiscItem>{std::span<const MiscItem>{items.data(), count.size()}};
+        }
+    };
+
+    [[nodiscard]] Shown shown_items_() const;
+    [[nodiscard]] MiscItem selected_() const;
+    [[nodiscard]] app::hd::PageDescription::Row hd_row_(MiscItem item) const;
     void switch_to_();
 
     const app::IniCell& ini_;
     infra::OptRef<app::UiRequestRing> asks_{};
     svc::IniChoice choice_ = svc::IniChoice::Main;
-    RowIndex sel_{};
+    MiscItem sel_ = MiscItem::Exit;
 };
 
 }

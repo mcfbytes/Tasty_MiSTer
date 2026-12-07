@@ -13,6 +13,8 @@
 #include "ui/hd_plan.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
+#include "ui/hd_rows/hd_gated_row.h"
+#include "ui/hd_rows/hd_push_row.h"
 #include "svc/types.h"
 
 namespace mister::ui {
@@ -32,10 +34,13 @@ public:
     PageId id() const override;
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
+    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
     infra::Tally refusals() const noexcept override;
     [[nodiscard]] std::uint32_t commands_published() const noexcept;
 
 private:
+    [[nodiscard]] bool video_proc_shown_() const noexcept;
+
     class ClassicAction final : public IHdAction {
         TASTY_SEAT_RESIDENT(Ui);
 
@@ -77,6 +82,12 @@ private:
     LookRow colors_row_{*this, app::HdLookField::Colors, "Colors"};
     LookRow display_row_{*this, app::HdLookField::GameDisplay, "Game display"};
     LookRow opacity_row_{*this, app::HdLookField::Opacity, "Menu opacity"};
+
+    bool video_proc_ = false;
+    HdPushRow video_proc_row_{
+        HdPushRow::Spec{.label = "Video processing", .page = PageId::VideoProc}
+    };
+    HdGatedRow video_proc_gate_{video_proc_row_, video_proc_};
     std::vector<std::reference_wrapper<IRow>> refs_;
 };
 

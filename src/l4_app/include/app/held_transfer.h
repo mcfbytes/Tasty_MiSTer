@@ -10,7 +10,6 @@
 #include <string_view>
 #include <utility>
 
-#include "app/bracket_close.h"
 #include "app/carrier.h"
 #include "app/cheat_apply.h"
 #include "app/core_block_roles.h"
@@ -30,6 +29,7 @@
 #include "app/session_tally.h"
 #include "app/slot_bindings.h"
 #include "proto/link/spi_frame.h"
+#include "app/transfer_ctx.h"
 #include "app/tx_digest_cell.h"
 #include "app/types.h"
 #include "app/window_job_service.h"
@@ -64,7 +64,7 @@ class IFile;
 
 namespace mister::app {
 
-class HeldTransfer final : private cores::ILoadProgress, private IBracketClose {
+class HeldTransfer final : private cores::ILoadProgress {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
@@ -99,22 +99,12 @@ public:
 
     struct Wiring {
         hal::ISpiTransport& link;
-
-        const proto::link::CoreSession& session;
-        LinkBinder& binder;
-
         SessionMachine& machine;
         infra::ErrorSite advise_site;
-        const SessionBindings& bindings;
         ICheatApply& cheats;
         OsdWire& osd;
-
-        SlotBindings& slot_bindings;
-        const CoreTenancy& tenancy;
-        SessionTally& session_tally;
         infra::OptRef<WindowJobService> window_jobs{};
-
-        infra::OptRef<proto::link::FrameRoute> frames{};
+        FileTxLevelCell& file_tx_level_cell;
     };
 
     static constexpr std::size_t kCopyWordsMax = 8;
@@ -123,22 +113,57 @@ public:
 
     HeldTransfer(const HeldTransfer&) = delete;
     HeldTransfer& operator=(const HeldTransfer&) = delete;
-    ~HeldTransfer() override = default;
+    ~HeldTransfer() = default;
 
     using Result = Delivered;
-    Result on(const proto::LinkOp::FileTx& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::StagePayload& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::PlainDownload& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::StageDiscPayload& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::StageReset& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::SetWideIndex& a, const LinkOpCtx& ctx) noexcept;
-    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::FileTx& a, const LinkOpCtx& ctx, const TransferCtx& tx) noexcept;
+    Result on(
+        const proto::LinkOp::StagePayload& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::PlainDownload& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::StageDiscPayload& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::StageReset& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::SetWideIndex& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    ) noexcept;
+    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const TransferCtx& tx) noexcept;
 
-    Result on(const proto::LinkOp::FileTx& a, const LinkOpCtx& ctx, AnswerOnly) noexcept;
-    Result on(const proto::LinkOp::StagePayload& a, const LinkOpCtx& ctx, AnswerOnly) noexcept;
-    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, AnswerOnly) noexcept;
+    Result on(
+        const proto::LinkOp::FileTx& a,
+        const LinkOpCtx& ctx,
+        AnswerOnly,
+        const TransferCtx& tx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::StagePayload& a,
+        const LinkOpCtx& ctx,
+        AnswerOnly,
+        const TransferCtx& tx
+    ) noexcept;
+    Result misrouted(
+        const proto::LinkOp& op,
+        const LinkOpCtx& ctx,
+        AnswerOnly,
+        const TransferCtx& tx
+    ) noexcept;
 
-    [[nodiscard]] bool hold_wire(bool park_asked) noexcept;
+    [[nodiscard]] bool hold_wire(bool park_asked, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] bool wire_held() const noexcept {
         TASTY_SEAT_BODY(HeldTransfer);
@@ -164,9 +189,9 @@ public:
 
     void release_window() noexcept;
 
-    void cut_all() noexcept;
+    void cut_all(const TransferCtx& tx) noexcept;
 
-    void publish_window_level(proto::ActKey act, bool open) noexcept;
+    void publish_window_level(proto::ActKey act, bool open, const TransferCtx& tx) noexcept;
 
     void publish_payload_echo(proto::ActKey act, bool encoded) noexcept;
 
@@ -180,7 +205,8 @@ public:
         proto::FioIndexByte index,
         std::string_view path,
         ContentEdge edge,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
 
     [[nodiscard]] bool save_pull_fenced(infra::OptRef<cores::Core> current) noexcept;
@@ -215,31 +241,34 @@ public:
 private:
     void on_load_progress(cores::Progress progress) noexcept override;
 
-    void before_close(bool remounts_saves) noexcept override;
+    void before_close(bool remounts_saves, const TransferCtx& tx) noexcept;
 
-    void announce_open_save(proto::IBlockRoles& roles) noexcept;
+    void announce_open_save(proto::IBlockRoles& roles, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] std::optional<Delivered::Edge> stream_file_tx_(
         const proto::LinkOp::FileTx& a,
         infra::OptRef<const InternedFile> file,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
 
     [[nodiscard]] bool open_stream_bracket_(
         const proto::LinkOp::FileTx& a,
         infra::OptRef<const InternedFile> file,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
 
     [[nodiscard]] std::optional<Delivered::Edge> close_stream_bracket_(
         const proto::LinkOp::FileTx& a,
         const InternedFile& file,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
 
-    void refuse_open_(bool window, proto::ActKey act) noexcept;
+    void refuse_open_(bool window, proto::ActKey act, const TransferCtx& tx) noexcept;
 
-    void cut_file_tx_(infra::OptRef<cores::Core> current) noexcept;
+    void cut_file_tx_(infra::OptRef<cores::Core> current, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] infra::OptRef<cores::IStreamLoad> live_load_(
         cores::Core& core,
@@ -248,20 +277,23 @@ private:
 
     [[nodiscard]] ILinkEncoder::Outcome stage_copy_(
         const proto::LinkOp::StagePayload& a,
-        std::span<const std::uint8_t> bytes
+        std::span<const std::uint8_t> bytes,
+        const TransferCtx& tx
     ) noexcept;
-    void end_copy_(bool ok) noexcept;
+    void end_copy_(bool ok, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome stage_length_(
         const proto::LinkOp::StagePayload& a,
-        const InternedFile& file
+        const InternedFile& file,
+        const TransferCtx& tx
     ) noexcept;
 
-    void end_length_(bool ok) noexcept;
+    void end_length_(bool ok, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome stage_payload_(
         const proto::LinkOp::StagePayload& a,
-        const LinkOpCtx& ctx
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
     ) noexcept;
 
     void echo_payload_act_(const proto::LinkOp::StagePayload& a, bool encoded) noexcept;
@@ -274,8 +306,8 @@ private:
     [[nodiscard]] ILinkEncoder::Outcome drop_stage_() noexcept;
     [[nodiscard]] bool stage_fits_round_(std::size_t bytes) const noexcept;
 
-    [[nodiscard]] ILinkEncoder::Outcome drop_plain_() noexcept;
-    void end_plain_() noexcept;
+    [[nodiscard]] ILinkEncoder::Outcome drop_plain_(const TransferCtx& tx) noexcept;
+    void end_plain_(const TransferCtx& tx) noexcept;
     void cut_stage_() noexcept;
     void arm_open_save_(
         infra::OptRef<const InternedFile> file,
@@ -286,47 +318,54 @@ private:
         return off_link_.has_value() || off_link_stage_.has_value();
     }
 
-    [[nodiscard]] Delivered off_link_file_tx_(const proto::LinkOp::FileTx& a, const LinkOpCtx& ctx);
+    [[nodiscard]] Delivered off_link_file_tx_(
+        const proto::LinkOp::FileTx& a,
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
+    );
     [[nodiscard]] Delivered off_link_open_window_(
         const proto::LinkOp::FileTx& a,
         infra::OptRef<const InternedFile> file,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
 
-    [[nodiscard]] Delivered off_link_refuse_(bool window, proto::ActKey act);
+    [[nodiscard]] Delivered off_link_refuse_(bool window, proto::ActKey act, const TransferCtx& tx);
     [[nodiscard]] Delivered off_link_close_(
         const proto::LinkOp::FileTx& a,
         infra::OptRef<const InternedFile> file,
-        cores::Core& current
+        cores::Core& current,
+        const TransferCtx& tx
     );
     [[nodiscard]] ILinkEncoder::Outcome off_link_stage_payload_(
         const proto::LinkOp::StagePayload& a,
-        const LinkOpCtx& ctx
+        const LinkOpCtx& ctx,
+        const TransferCtx& tx
     ) noexcept;
 
-    [[nodiscard]] bool off_link_takes_queue_(infra::OptRef<cores::Core> current) noexcept;
+    [[nodiscard]] bool off_link_takes_queue_(
+        infra::OptRef<cores::Core> current,
+        const TransferCtx& tx
+    ) noexcept;
 
-    void end_off_link_(infra::OptRef<cores::Core> current, bool cut) noexcept;
+    void end_off_link_(
+        infra::OptRef<cores::Core> current,
+        bool cut,
+        const TransferCtx& tx
+    ) noexcept;
 
-    void hold_off_link_() noexcept;
+    void hold_off_link_(const TransferCtx& tx) noexcept;
 
-    [[nodiscard]] bool owns_post_() const noexcept {
-        return link_.posted() && !session_.configure_posted();
+    [[nodiscard]] bool owns_post_(const TransferCtx& tx) const noexcept {
+        return link_.posted() && !tx.session.configure_posted();
     }
 
     hal::ISpiTransport& link_;
-    const proto::link::CoreSession& session_;
-    LinkBinder& binder_;
     SessionMachine& machine_;
     const infra::ErrorSite advise_site_;
-    const SessionBindings& bindings_;
     ICheatApply& cheats_;
     OsdWire& osd_;
-    SlotBindings& slot_bindings_;
-    const CoreTenancy& tenancy_;
-    SessionTally& session_tally_;
     infra::OptRef<WindowJobService> window_jobs_;
-    infra::OptRef<proto::link::FrameRoute> frames_;
     Tally tally_{};
 
     proto::FileSize last_tx_bytes_{};
@@ -339,7 +378,7 @@ private:
 
     std::optional<OpenSave> open_save_;
     FileTxLevel ftx_level_scratch_{};
-    FileTxLevelCell ftx_level_cell_{};
+    FileTxLevelCell& ftx_level_cell_;
 
     std::optional<proto::link::DownloadSession> copy_ds_{};
     std::array<hal::LinkWord, kCopyWordsMax> copy_tail_{};

@@ -11,20 +11,17 @@ static_assert(std::tuple_size_v<svc::SaveSlotBackends> == SaveImageSource::kSlot
 
 SlotBindings::SlotBindings(const Wiring& g) noexcept
     : link_(g.link),
-      binder_(g.binder),
       clock_(g.clock),
       cheats_(g.cheats),
-      bindings_(g.bindings),
-      machine_(g.machine),
       advise_site_(g.advise_site),
-      session_tally_(g.session_tally),
-      options_(g.options),
       log_lane_(g.log_lane.producer()),
       vfs_(g.vfs),
       storage_life_(g.storage_life),
       disc_backend_(g.disc_backend),
       save_backends_(g.save_backends),
       prefetch_(g.prefetch),
+      mount_status_cell_(g.mount_status_cell),
+      save_extent_cell_(g.save_extent_cell),
       owed_mount_(mount_status_cell_, g.link_rx),
       owed_save_(make_owed_saves<SaveImageSource::kSlots + 1>(save_extent_cell_, g.link_rx)),
       save_src_(vfs_ ? std::make_unique<SaveImageSource>() : nullptr),
@@ -43,7 +40,8 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::AnnounceMount& a,
-    const LinkOpCtx&
+    const LinkOpCtx&,
+    const MountCtx&
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const proto::SlotIndex si = a.slot;
@@ -60,7 +58,8 @@ ILinkEncoder::Outcome SlotBindings::on(
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::BindSlot& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const proto::SlotIndex si = a.slot;
@@ -92,7 +91,7 @@ ILinkEncoder::Outcome SlotBindings::on(
     const proto::PathId path_id = a.path.path();
     if (!a.bracketed) {
         if (a.sends_index && kind != proto::LinkOp::SlotBind::MountCd) {
-            (void)binder_.fio_queue().flush();
+            (void)mx.binder.fio_queue().flush();
             proto::link::SpiFrame frame{link_};
             if (auto r = proto::link::DownloadSession::set_index(frame, a.index_word); !r)
                 return ILinkEncoder::Outcome::Dropped;
@@ -124,19 +123,21 @@ ILinkEncoder::Outcome SlotBindings::on(
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::BindMount& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const auto image = SessionBindings::decode_mount(a, ctx.tx);
     if (!image) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    return perform_bound_mount_(a, *image, ctx.core);
+    return perform_bound_mount_(a, *image, ctx.core, mx);
 }
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::StageMount& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const bool slot_mount = ctx.core.has_value() && ctx.core->slot_mount();
@@ -160,12 +161,12 @@ ILinkEncoder::Outcome SlotBindings::on(
         prefetch_->request_park();
         return ILinkEncoder::Outcome::Encoded;
     }
-    const cores::MountState ms = present_mount_(ctx.core, a.slot, path);
+    const cores::MountState ms = present_mount_(ctx.core, a.slot, path, mx);
     if (ms == cores::MountState::Pending) {
 
         return ILinkEncoder::Outcome::Encoded;
     }
-    after_mount_answer_(ctx.core);
+    after_mount_answer_(ctx.core, mx);
     owed_mount_.answer(
         ms == cores::MountState::Done ? cores::MountVerdict::Done : cores::MountVerdict::Failed,
         mount_body_(ctx.core)
@@ -175,7 +176,8 @@ ILinkEncoder::Outcome SlotBindings::on(
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::StageCheats& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     if (!ctx.core.has_value())
@@ -184,7 +186,7 @@ ILinkEncoder::Outcome SlotBindings::on(
     if (!file)
         return ILinkEncoder::Outcome::Dropped;
     TxDigest loaded{};
-    loaded.gen = bindings_.generation();
+    loaded.gen = mx.bindings.generation();
     loaded.kind = TxDigest::Kind::Mount;
     loaded.same_game = a.same_game;
     (void)loaded.path.assign(file->path.view());
@@ -192,22 +194,26 @@ ILinkEncoder::Outcome SlotBindings::on(
     return ILinkEncoder::Outcome::Encoded;
 }
 
-ILinkEncoder::Outcome SlotBindings::misrouted(const proto::LinkOp&, const LinkOpCtx&) noexcept {
+ILinkEncoder::Outcome SlotBindings::misrouted(
+    const proto::LinkOp&,
+    const LinkOpCtx&,
+    const MountCtx& mx
+) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
-    ++session_tally_.link_op_misrouted;
+    ++mx.tally.link_op_misrouted;
     return ILinkEncoder::Outcome::Dropped;
 }
 
-void SlotBindings::settle(infra::OptRef<cores::Core> core) noexcept {
+void SlotBindings::settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     settle_save_binds_();
-    settle_stage_mount_(core);
+    settle_stage_mount_(core, mx);
 }
 
-void SlotBindings::settle_slot_mount(infra::OptRef<cores::Core> core) noexcept {
+void SlotBindings::settle_slot_mount(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     if (core.has_value() && core->slot_mount())
-        settle_stage_mount_(core);
+        settle_stage_mount_(core, mx);
 }
 
 void SlotBindings::drop_bindings() noexcept {
@@ -225,12 +231,12 @@ void SlotBindings::drop_bindings() noexcept {
         save_src_->unbind_all();
 }
 
-void SlotBindings::note_drop_park() noexcept {
+void SlotBindings::note_drop_park(const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     if (prefetch_) {
         prefetch_->request_park();
         if (!prefetch_->park_acked()) {
-            session_tally_.last_error = Error{Errc::would_block, ERR_SITE(), 0};
+            mx.tally.last_error = Error{Errc::would_block, ERR_SITE(), 0};
             ++tally_.prefetch_park_deferrals;
         }
     }
@@ -406,12 +412,13 @@ void SlotBindings::release_save_slots_() noexcept {
 ILinkEncoder::Outcome SlotBindings::perform_bound_mount_(
     const proto::LinkOp::BindMount& bm,
     const std::optional<SessionBindings::Mount>& image,
-    infra::OptRef<cores::Core> core
+    infra::OptRef<cores::Core> core,
+    const MountCtx& mx
 ) {
     if (!bm.perform)
         return ILinkEncoder::Outcome::Encoded;
     if (!core.has_value()) {
-        machine_.advise(Event::InfoRequest{.id = InfoId::ImageMountFailed}, advise_site_);
+        mx.machine.advise(Event::InfoRequest{.id = InfoId::ImageMountFailed}, advise_site_);
         return ILinkEncoder::Outcome::Dropped;
     }
     Ex<void> r{};
@@ -424,16 +431,17 @@ ILinkEncoder::Outcome SlotBindings::perform_bound_mount_(
     }
     if (!r) {
 
-        session_tally_.last_error = r.error();
-        machine_.advise(Event::InfoRequest{.id = InfoId::ImageMountFailed}, advise_site_);
+        mx.tally.last_error = r.error();
+        mx.machine.advise(Event::InfoRequest{.id = InfoId::ImageMountFailed}, advise_site_);
     }
-    options_.publish_option_table(core);
+    mx.options.publish_option_table(core);
     return ILinkEncoder::Outcome::Encoded;
 }
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::AttachSave& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx&
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const bool pendable = SaveImageSource::holds(a.slot);
@@ -443,7 +451,8 @@ ILinkEncoder::Outcome SlotBindings::on(
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::DetachSave& a,
-    const LinkOpCtx& ctx
+    const LinkOpCtx& ctx,
+    const MountCtx&
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const bool pendable = SaveImageSource::holds(a.slot);
@@ -526,7 +535,10 @@ void SlotBindings::settle_save_binds_() noexcept {
     }
 }
 
-void SlotBindings::settle_stage_mount_(infra::OptRef<cores::Core> core) noexcept {
+void SlotBindings::settle_stage_mount_(
+    infra::OptRef<cores::Core> core,
+    const MountCtx& mx
+) noexcept {
     if (!owed_mount_.owed())
         return;
 
@@ -537,15 +549,15 @@ void SlotBindings::settle_stage_mount_(infra::OptRef<cores::Core> core) noexcept
                 return;
             }
 
-            session_tally_.last_error = Error{Errc::timeout, ERR_SITE(), 0};
+            mx.tally.last_error = Error{Errc::timeout, ERR_SITE(), 0};
             ++tally_.prefetch_park_timeouts;
         }
         owed_mount_.mark_parked();
     }
-    const cores::MountState ms = present_mount_(core, owed_mount_.slot(), owed_mount_.path());
+    const cores::MountState ms = present_mount_(core, owed_mount_.slot(), owed_mount_.path(), mx);
     if (ms == cores::MountState::Pending)
         return;
-    after_mount_answer_(core);
+    after_mount_answer_(core, mx);
     owed_mount_.answer(
         ms == cores::MountState::Done ? cores::MountVerdict::Done : cores::MountVerdict::Failed,
         mount_body_(core)
@@ -554,7 +566,8 @@ void SlotBindings::settle_stage_mount_(infra::OptRef<cores::Core> core) noexcept
 
 cores::MountState SlotBindings::disc_backend_ready_(
     infra::OptRef<cores::Core> core,
-    proto::SlotIndex disc
+    proto::SlotIndex disc,
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     if (!core.has_value())
@@ -566,7 +579,7 @@ cores::MountState SlotBindings::disc_backend_ready_(
         return cores::MountState::Done;
     if (!disc_backend_) {
         ++tally_.stage_refusals;
-        session_tally_.last_error = disc.refusal(Errc::core_load, ERR_SITE());
+        mx.tally.last_error = disc.refusal(Errc::core_load, ERR_SITE());
         return cores::MountState::Failed;
     }
     if (!storage_life_->stage_backend(disc, *disc_backend_, {}, {}))
@@ -575,7 +588,7 @@ cores::MountState SlotBindings::disc_backend_ready_(
     if (!slots_.submit_attach(disc, roles)) {
         if (!storage_life_->release_slot(disc)) {
             ++tally_.stage_refusals;
-            session_tally_.last_error = disc.refusal(Errc::core_load, ERR_SITE());
+            mx.tally.last_error = disc.refusal(Errc::core_load, ERR_SITE());
             return cores::MountState::Failed;
         }
         ++tally_.stage_refusals;
@@ -588,7 +601,8 @@ cores::MountState SlotBindings::disc_backend_ready_(
 cores::MountState SlotBindings::present_mount_(
     infra::OptRef<cores::Core> core,
     proto::SlotIndex slot,
-    std::string_view path
+    std::string_view path,
+    const MountCtx& mx
 ) noexcept {
     if (!core.has_value())
         return cores::MountState::Failed;
@@ -601,15 +615,18 @@ cores::MountState SlotBindings::present_mount_(
     if (core->block_server()) {
         const proto::SlotIndex disc = core->profile().staging.disc_slot.block_slot();
         slots_.change_disc(disc);
-        const cores::MountState ready = disc_backend_ready_(core, disc);
+        const cores::MountState ready = disc_backend_ready_(core, disc, mx);
         if (ready != cores::MountState::Done)
             return ready;
     }
     return cd->mount_disc(path);
 }
 
-void SlotBindings::after_mount_answer_(infra::OptRef<cores::Core> core) noexcept {
-    options_.publish_option_table(core);
+void SlotBindings::after_mount_answer_(
+    infra::OptRef<cores::Core> core,
+    const MountCtx& mx
+) noexcept {
+    mx.options.publish_option_table(core);
 }
 
 cores::MountStatus SlotBindings::mount_body_(infra::OptRef<cores::Core> core) noexcept {
@@ -659,7 +676,8 @@ cores::SaveExtent SlotBindings::save_body_(proto::FileSize size_bytes, bool exis
 void SlotBindings::mount_save_channel(
     cores::ISaveChannel& channel,
     proto::BlockSlotMask poisoned,
-    bool remounts_saves
+    bool remounts_saves,
+    SessionTally& tally
 ) {
     TASTY_SEAT_BODY(SlotBindings);
     if (!vfs_ || !remounts_saves)
@@ -674,7 +692,7 @@ void SlotBindings::mount_save_channel(
 
     for (const auto& m : plan->mounts()) {
         if (!m)
-            session_tally_.last_error = m.error();
+            tally.last_error = m.error();
     }
     release_channel_slots_(previous, plan->claimed());
 
@@ -687,13 +705,13 @@ void SlotBindings::mount_save_channel(
 
         if (slots_.server(si) == proto::SlotServer::CoreBlock) {
             ++tally_.save_mount_collisions;
-            session_tally_.last_error = si.refusal(Errc::busy, ERR_SITE());
+            tally.last_error = si.refusal(Errc::busy, ERR_SITE());
             continue;
         }
 
         if (poisoned.contains(si)) {
             ++tally_.stage_refusals;
-            session_tally_.last_error = si.refusal(Errc::would_block, ERR_SITE());
+            tally.last_error = si.refusal(Errc::would_block, ERR_SITE());
             continue;
         }
         if (!storage_life_) {
@@ -722,7 +740,7 @@ void SlotBindings::mount_save_channel(
             );
             !r) {
             slots_.bind_server(si, proto::SlotServer::Session);
-            session_tally_.last_error = r.error();
+            tally.last_error = r.error();
             continue;
         }
         channel_slots_ = channel_slots_.with(si);

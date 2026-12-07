@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "menu_block.h"
 
+#include "app/audio_pump.h"
 #include "app/hd/hd_look_ini.h"
 #include "app/info_notice.h"
+#include "app/video_filter_desk.h"
 #include "hal/axi.h"
 #include "hal/board_regions.h"
 #include "infra/opt_ref.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
+#include "menu_wires.h"
 #include "os/process_title.h"
 #include "proto/osd_rotation.h"
 #include "report.h"
+#include "ui_main.h"
 
 namespace mister::fw {
 
@@ -27,7 +31,7 @@ hal::PhysRegion framebuffer_region(std::span<const hal::RegionDecl> rows) noexce
 
 static_assert(
     UiSink::kSeat == UiMain::kSeat,
-    "item: UiSink is installed into UiMain (assembly_.ui()) and "
+    "item: UiSink is installed into UiMain (the hub's Mains) and "
     "runs on whatever seat that main takes."
 );
 static_assert(
@@ -41,6 +45,7 @@ MenuBlock::MenuBlock(
     const DeviceBlock::Parts& parts,
     OpenVerdict& verdict,
     LauncherBlock& launcher,
+    MenuWires& wires,
     infra::OptRef<os::ProcessTitle> title
 )
     : clock_{parts.wires.clock},
@@ -70,15 +75,15 @@ MenuBlock::MenuBlock(
           .recipe = ui::TerminalRecipe::stock()
       }},
       browse_source_{plat.vfs},
-      connect_{plat.connect, verdict},
+      connect_{plat.connect, wires.connect, parts.ground.wakes.connect_wake, verdict},
 
       ui_model_{ui::MenuModel::Wiring{
           .conf_str = parts.cells.conf_str,
-          .status = parts.session.link.status_cell(),
+          .status = parts.wires.status,
           .dip_labels = parts.session.link.dip_labels_cell(),
           .dip_choices = parts.session.link.dip_choices_cell(),
-          .option = parts.session.link.option_cell(),
-          .launcher = launcher.launcher_state_,
+          .option = parts.wires.option,
+          .launcher = wires.launcher.launcher_state_,
           .config_slot = parts.session.owner.config_slot_cell(),
           .tx_digest = parts.cells.cheat_link.tx_digest_cell(),
           .cheat_catalog = parts.cells.cheat_catalog,
@@ -97,6 +102,8 @@ MenuBlock::MenuBlock(
           .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
           .identity = infra::OptRef<const app::IdentityLatch>{parts.session.link.identity()},
           .terminal = infra::OptRef<ui::FbTerminalHost>{fb_terminal_host_},
+          .filters = infra::OptRef<app::VideoFilterDesk>{parts.wires.video.filters()},
+          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()},
           .disk_activity = parts.cells.disk_activity,
           .ini = parts.cells.ini
       },
@@ -117,6 +124,8 @@ MenuBlock::MenuBlock(
           hps_fb_,
           parts.wires.output,
           parts.wires.video.stats_cell(),
+          wires.hd,
+          parts.ground.wakes.hd_wake,
           verdict},
       ui_round_{
           parts.wires.osd,
@@ -160,9 +169,9 @@ MenuBlock::MenuBlock(
           .toast = infra::OptRef<app::IEventSink>{ui_sink_}
       }},
       launcher_screen_{app::launcher::LauncherScreen::Wiring{
-          .state = launcher.launcher_state_,
-          .fb_ack = launcher.launcher_fb_ack_,
-          .launcher_wake = launcher.launcher_wake_,
+          .state = wires.launcher.launcher_state_,
+          .fb_ack = wires.launcher.launcher_fb_ack_,
+          .launcher_wake = launcher.wake(),
           .fb = hps_fb_,
           .video_stats = parts.wires.video.stats_cell(),
           .osd = ui_model_
@@ -190,7 +199,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
                 .maps = infra::OptRef<app::recents::IWriteVerdict>{map_saves_}
             },
         .ui_pages = infra::OptRef{ui_round_.page_cell()},
-        .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.hd_status_},
+        .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
     };
 }
 
@@ -209,7 +218,7 @@ void MenuBlock::on_route_pages(app::ICmdVerbSink& route) noexcept {
     ui_context_.route = infra::OptRef<app::ICmdVerbSink>{route};
 }
 
-void MenuBlock::on_latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept {
+void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
     ui_context_.bt_reset_before_pair = c.values().bt_reset_before_pair != 0;
     ui_context_.osd_rotation = proto::osd_rotation_of_ini(c.values().osd_rotate);
     ui_sink_.set_log_file_entry(c.values().log_file_entry != 0);
@@ -217,8 +226,18 @@ void MenuBlock::on_latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains
 
     ui_model_.set_osd_style(c.values().osd_style == 1);
     ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
-    (void)hd_.open_seat(c, mains);
-    connect_.open_seat(clock_, mains);
+    hd_.latch(c);
+    connect_.latch(clock_);
+}
+
+std::optional<app::hd::HdOsdMain> MenuBlock::on_make_hd_main(const MainCx& cx) noexcept {
+    return hd_.make_main(cx);
+}
+
+std::optional<app::connect::ConnectMain> MenuBlock::on_make_connect_main(
+    const MainCx& cx
+) noexcept {
+    return connect_.make_main(cx);
 }
 
 }

@@ -84,6 +84,8 @@ public:
 
     [[nodiscard]] Ex<std::span<const std::byte>> peek(std::string_view rel) const noexcept;
 
+    [[nodiscard]] bool pending(std::string_view rel) const noexcept;
+
     [[nodiscard]] std::uint32_t refusals() const noexcept { return ui_.refusals; }
 
     [[nodiscard]] std::uint32_t failures() const noexcept { return ui_.failures; }

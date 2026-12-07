@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <memory>
+#include <optional>
+
+#include "app/board_ops.h"
+#include "app/cmd_fifo.h"
+#include "app/cmd_router.h"
+#include "app/game_id_pump.h"
+#include "app/screenshot_pump.h"
+#include "boot_parts.h"
+#include "device_block.h"
+#include "diag_main.h"
+#include "diag_sampler.h"
+#include "ground.h"
+#include "infra/prelude.h"
+#include "infra/seat.h"
+#include "infra/xthread/park_fds.h"
+#include "main_cx.h"
+#include "process_main.h"
+#include "recorder_block.h"
+#include "replay_block.h"
+#include "session_mode.h"
+#include "svc/config_snapshot.h"
+#include "ui_main.h"
+#include "wires.h"
+
+namespace mister::fw {
+
+struct Residents {
+    TASTY_SEAT_EXEMPT(boot);
+
+    Residents(
+        const BootParts& plat,
+        Ground& g,
+        Wires& w,
+        app::IStopSignal& stop,
+        SessionMode& mode
+    ) noexcept;
+
+    void open(const BootParts& plat) noexcept;
+
+    void seat(const BootParts& plat) noexcept;
+
+    void latch(const svc::ConfigSnapshot& boot) noexcept;
+
+    [[nodiscard]] std::optional<ProcessMain> make_process_main(
+        const MainCx& cx,
+        xthread::ParkFds fds
+    ) noexcept;
+    [[nodiscard]] std::optional<DiagMain> make_diag_main(
+        const MainCx& cx,
+        xthread::ParkFds fds
+    ) noexcept;
+    [[nodiscard]] std::optional<UiMain> make_ui_main(
+        const MainCx& cx,
+        xthread::ParkFds fds
+    ) noexcept;
+
+    std::unique_ptr<SessionMode::Front> front;
+    DeviceBlock device;
+    std::unique_ptr<SessionMode::Face> face;
+    const SessionMode::Face::Parts face_parts;
+    app::ScreenshotPump shots;
+    app::GameIdPump game_id;
+    ReplayBlock replay;
+    RecorderBlock rec;
+    std::unique_ptr<SessionMode::Tail> tail;
+    app::CmdRouter router;
+    std::optional<app::CmdFifo> fifo;
+    DiagSampler diag_sampler;
+
+private:
+    [[nodiscard]] DiagSampler::Sources sources_(const BootParts& plat) noexcept;
+};
+
+}

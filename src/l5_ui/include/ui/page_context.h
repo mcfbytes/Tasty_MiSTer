@@ -13,12 +13,14 @@
 #include "ui/system_facts.h"
 
 namespace mister::app {
+class AudioPump;
 class ICmdVerbSink;
 class IdentityLatch;
 class InfoSink;
 class CheatStore;
 class NameConfig;
 class UiRequestRing;
+class VideoFilterDesk;
 }
 
 namespace mister::app::recents {
@@ -78,6 +80,9 @@ struct PageContext {
     infra::OptRef<const app::IdentityLatch> identity{};
 
     infra::OptRef<FbTerminalHost> terminal{};
+
+    infra::OptRef<app::VideoFilterDesk> filters{};
+    infra::OptRef<app::AudioPump> audio{};
 
     bool bt_reset_before_pair = false;
 

@@ -34,12 +34,12 @@ public:
 
     explicit IoMain(
         xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker = {},
+        xthread::PauseLatch& pause,
         infra::OptRef<IoPassCell> pass = {}
     ) noexcept;
     IoMain(
         xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker,
+        xthread::PauseLatch& pause,
         const os::EpollSet& doorbells,
         infra::OptRef<IoPassCell> pass = {}
     ) noexcept;
@@ -94,7 +94,7 @@ private:
     };
 
     xthread::WakeFlag& wake_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     xthread::WakeFlag stop_;
     Lane lanes_[kMaxCoworkers]{};

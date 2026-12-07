@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "instance_lock.h"
+
+#include <sys/file.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <utility>
+
+#include "infra/file_mode.h"
+#include "infra/parse_int.h"
+#include "infra/byte_view.h"
+#include "infra/decimal_text.h"
+#include "os/delay.h"
+#include "os/file_create.h"
+#include "os/process_id.h"
+#include "os/small_file.h"
+#include "os/write_all.h"
+
+namespace mister::fw {
+
+namespace {
+
+constexpr std::chrono::milliseconds kRetry{50};
+
+}
+
+std::optional<os::ProcessId> InstanceLock::holder(const char* path) noexcept {
+    std::array<char, 32> buf{};
+    const auto got = os::read_small_file(path, std::span<char>(buf));
+    if (!got)
+        return std::nullopt;
+    const auto raw = infra::parse_int<int>(infra::trim_line_end(infra::as_text(*got)));
+    if (!raw)
+        return std::nullopt;
+    return os::ProcessId::of(*raw);
+}
+
+Ex<InstanceLock> InstanceLock::take(const char* path, std::chrono::milliseconds patience) noexcept {
+    constexpr os::OpenFlags kLockFlags = os::OpenFlags::read_write().creating();
+    static_assert(kLockFlags.open_word() == (O_RDWR | O_CREAT | O_CLOEXEC));
+    auto fd = os::open_created(path, kLockFlags, infra::kSharedFileMode);
+    if (!fd)
+        return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
+    for (std::chrono::milliseconds waited{};; waited += kRetry) {
+        if (::flock(fd->get(), LOCK_EX | LOCK_NB) == 0)
+            break;
+        if (errno == EINTR)
+            continue;
+        if (errno != EWOULDBLOCK)
+            return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+        if (waited >= patience) {
+            return std::unexpected(Error{Errc::busy, ERR_SITE(), 0});
+        }
+        os::sleep_for(kRetry);
+    }
+    const std::string line = std::to_string(os::ProcessId::self().printed()) + "\n";
+    if (::ftruncate(fd->get(), 0) == 0) {
+        (void)os::write_all(*fd, std::as_bytes(std::span<const char>(line)));
+    }
+    return InstanceLock{std::move(*fd)};
+}
+
+Ex<std::optional<InstanceLock>> InstanceLock::claim(const char* path) noexcept {
+    auto lock = take(path, kPatience);
+    if (lock)
+        return std::optional<InstanceLock>{std::move(*lock)};
+    if (lock.error().code == Errc::busy) {
+        const auto pid = holder(path);
+        std::fprintf(
+            stderr,
+            "mister: another MiSTer (pid %s) holds %s: this one exits without touching "
+            "the board\n",
+            pid ? infra::DecimalText{pid->printed()}.c_str() : "unknown",
+            path
+        );
+        return std::unexpected(lock.error());
+    }
+    std::fprintf(
+        stderr,
+        "mister: %s could not be taken (errno %s): running unguarded\n",
+        path,
+        infra::DecimalText{lock.error().detail}.c_str()
+    );
+    return std::optional<InstanceLock>{};
+}
+
+}

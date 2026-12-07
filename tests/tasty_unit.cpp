@@ -57,6 +57,7 @@
 #include "tasty_runtime.h"
 #include "tasty_say.h"
 #include "tasty_sentences.h"
+#include "ground.h"
 #include "replay_mode.h"
 #include "tasty_home_lane.h"
 #include "tasty_return_home.h"
@@ -2960,7 +2961,9 @@ void test_front_policy_reaches_the_device_block() {
     args.vsync_adjust = app::VsyncAdjust::Match;
     fw::TastySession::PlayRun run{};
     fw::ReplayMode mode{args, run};
-    auto front = mode.front(unlinked.plat());
+    fw::Ground ground{};
+    fw::Wires wires{unlinked.plat(), ground, mode.wires(unlinked.plat(), ground)};
+    auto front = mode.front(unlinked.plat(), ground);
     CHECK(front != nullptr);
     if (!front)
         return;
@@ -2974,7 +2977,7 @@ void test_front_policy_reaches_the_device_block() {
         bool stop_requested() const override { return false; }
     } stop;
 
-    fw::DeviceBlock device{unlinked.plat(), stop, df};
+    fw::DeviceBlock device{unlinked.plat(), stop, df, ground, wires};
     CHECK(device.verdict().ok());
 
     CHECK(device.video_pump().vsync_adjust() == app::VsyncAdjust::Off);

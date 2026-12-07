@@ -17,15 +17,15 @@ PcmMain::PcmMain(
     PcmRingFeeder& feeder,
     xthread::ParkFds fds,
     PcmRingFeeder::Commands& commands,
-    std::optional<Mailbox> mailbox,
-    infra::OptRef<xthread::WakeFlag> asker
+    xthread::PauseLatch& pause,
+    std::optional<Mailbox> mailbox
 ) noexcept
     : feeder_(feeder),
       mailbox_(std::move(mailbox)),
       wake_(fds.wake()),
       stop_(std::move(fds).take_stop()),
       cmds_(commands),
-      pause_(wake_, asker),
+      pause_(pause),
       park_(wake_, stop_) {}
 
 void PcmMain::start() noexcept {

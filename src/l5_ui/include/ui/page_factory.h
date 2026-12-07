@@ -117,6 +117,11 @@ private:
         const PageArg& arg,
         PageContext& ctx
     );
+    static std::unique_ptr<Page> build_video_proc_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
     static std::unique_ptr<Page> build_script_run_(
         PageFactory& self,
         const PageArg& arg,
@@ -262,7 +267,7 @@ private:
         &build_system_,
         nullptr,
         &build_misc_,
-        nullptr,
+        &build_video_proc_,
         nullptr,
         nullptr,
         nullptr,

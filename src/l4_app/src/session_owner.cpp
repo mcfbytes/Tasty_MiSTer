@@ -131,6 +131,7 @@ static_assert(
 
 SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
     : park_(park),
+      pauses_(link.crossings.pauses),
       inbox_(link.crossings.inbox),
       rx_(link.crossings.rx),
       link_standing_(link.board.link_standing),
@@ -199,6 +200,12 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
       companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.services.companion_binds),
       window_map_(link.storage.window_map),
       ftx_level_cell_(link.storage.file_tx_level_cell),
+      download_lane_(
+          OcramLaneWriter::Wiring{
+              .doorbells = link.crossings.main_doorbells,
+              .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{inbox_}
+          }
+      ),
       belt_(
           RungEdges{
               .inbox = inbox_,
@@ -234,12 +241,6 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
           }
       ),
       save_state_facts_(link.storage.save_state_facts),
-      download_lane_(
-          OcramLaneWriter::Wiring{
-              .doorbells = link.crossings.main_doorbells,
-              .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{inbox_}
-          }
-      ),
       ladder_host_(
           LadderHostAdapter::Edges{
               .inbox = inbox_,
@@ -297,7 +298,6 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .owner_tally = tally_
           }
       ),
-      exec_handoff_(link.board.ops.sleeper),
       pin_levels_(link.board.pin_levels),
       cmos_(clock_) {
     (void)front_end_image_.assign(kFrontEndImage);
@@ -310,17 +310,19 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
     publish_fabric_();
 }
 
-infra::OptRef<StdoutRouter> SessionOwner::boot_stdout_router() noexcept {
+Ex<void> SessionOwner::silence_stdout_for_boot() {
 #ifndef NDEBUG
 
     if (seats_live_) {
         fatal(
             Error{Errc::negotiation, ERR_SITE(), 0},
-            "boot_stdout_router after the boot pump is sealed"
+            "silence_stdout_for_boot after the boot pump is sealed"
         );
     }
 #endif
-    return infra::opt_ref_of(stdout_armed_ ? &stdout_router_ : nullptr);
+    if (!stdout_armed_)
+        return {};
+    return stdout_router_.install_initial_silence();
 }
 
 void SessionOwner::set_identity_poll_budget(std::uint32_t n) noexcept {
@@ -342,8 +344,18 @@ void SessionOwner::apply_run_policy(const RunPolicy& policy) noexcept {
     remembered_files_ = policy.remembered;
 }
 
-void SessionOwner::grant_pause(const hal::ThreadRole& row, xthread::PauseLatch& latch) noexcept {
-    switch_.grant_pause(row, latch);
+void SessionOwner::serve_pauses(const hal::ThreadMap& rows, infra::SeatSet live) noexcept {
+    for (const SeatTag seat : xthread::PauseLatches::kSeats) {
+        if (!live.contains(seat))
+            continue;
+        if (const infra::OptRef<xthread::PauseLatch> latch = pauses_.find(seat); latch) {
+            switch_.grant_pause(hal::seat_of(rows, seat), *latch);
+        }
+    }
+}
+
+infra::SeatSet SessionOwner::served_pauses() const noexcept {
+    return switch_.served_pauses();
 }
 
 void SessionOwner::on_seats_live() noexcept {
@@ -992,7 +1004,23 @@ void SessionOwner::publish_fabric_() {
     cell_.publish(st);
 }
 
-void SessionOwner::service_boot(const UiRequest::LoadCore& req) {
+void SessionOwner::start_boot(const BootStart& start) {
+    boot_companion_ = PathText{};
+    if (svc::asset_name::extension_matches(start.companion, "MRA")) {
+        (void)boot_companion_.assign(start.companion);
+    }
+    if (!start.load) {
+
+        if (link_stands_by_())
+            return end_boot_unlinked_();
+        switch_.latch_pending(UiRequest::LoadCore{}, kUncaused);
+        switch_.latch_step_arg(CoreSwitch::StepArg{.loaded = true});
+        front_end_armed_ = true;
+        before_seats_ = true;
+        phase_edge_(phase::Stimulus::BootAdopt);
+        return;
+    }
+    const UiRequest::LoadCore& req = *start.load;
 
     publish_fabric_();
     note_memsz_(req);
@@ -1566,12 +1594,6 @@ void SessionOwner::order_make_core_(const MakeCoreFacts& facts, const svc::Confi
     phase_.rebound(os::Deadline::in(clock_, start_bound_));
 }
 
-void SessionOwner::latch_boot_companion(std::string_view xml) noexcept {
-    boot_companion_ = PathText{};
-    if (svc::asset_name::extension_matches(xml, "MRA"))
-        (void)boot_companion_.assign(xml);
-}
-
 void SessionOwner::order_hold_reset_() noexcept {
     order_(proto::LinkOp::HoldReset{});
 }
@@ -1633,17 +1655,6 @@ void SessionOwner::refuse_started_switch_(Errc why, phase::Stimulus on) noexcept
     phase::Facts f = facts_of(switch_, negotiated_, reboot_, why);
     f.front_end = owe_front_end_(switch_.pending());
     judge_(phase_.take(on, f), on);
-}
-
-void SessionOwner::expect_boot_negotiate() noexcept {
-
-    if (link_stands_by_())
-        return end_boot_unlinked_();
-    switch_.latch_pending(UiRequest::LoadCore{}, kUncaused);
-    switch_.latch_step_arg(CoreSwitch::StepArg{.loaded = true});
-    front_end_armed_ = true;
-    before_seats_ = true;
-    phase_edge_(phase::Stimulus::BootAdopt);
 }
 
 void SessionOwner::load_core_config_(cores::ConfigSlot slot, CorrelationTag tag) {

@@ -10,6 +10,7 @@
 #include "app/screenshot_pump.h"
 #include "boot_parts.h"
 #include "device_block.h"
+#include "replay_wires.h"
 #include "infra/seat.h"
 
 namespace mister::fw {
@@ -21,15 +22,18 @@ public:
     ReplayBlock(
         const BootParts& plat,
         const DeviceBlock::Parts& parts,
+        ReplayWires& wires,
         app::ScreenshotPump& shots,
         app::IOsdClose& osd
     );
     ReplayBlock(const ReplayBlock&) = delete;
     ReplayBlock& operator=(const ReplayBlock&) = delete;
 
-    app::replay::ReplayRing replay_ring_{};
-    app::replay::ReplayControlCell replay_control_{};
-    app::ReplayStatusCell replay_status_{};
+    [[nodiscard]] app::ReplayStatusCell& status() noexcept { return wires_.replay_status_; }
+
+    [[nodiscard]] app::replay::ReplayRing& ring() noexcept { return wires_.replay_ring_; }
+
+    ReplayWires& wires_;
     app::replay::ReplayGate replay_gate_;
     app::replay::ReplayFeeder replay_feeder_;
 };

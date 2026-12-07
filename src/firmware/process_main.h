@@ -17,7 +17,7 @@ class SessionOwner;
 
 namespace mister::fw {
 
-class ThreadAssembly;
+struct SeatOutcomes;
 
 inline constexpr infra::ParkTimeout kMainWakeMs{1000};
 
@@ -27,7 +27,7 @@ class ProcessMain final : public xthread::SeatMain<ProcessMain> {
 public:
     ProcessMain(
         app::SessionOwner& owner,
-        const ThreadAssembly& assembly,
+        const SeatOutcomes& outcomes,
         xthread::ParkFds fds,
         infra::OptRef<const os::EpollSet> doorbells = {}
     ) noexcept;
@@ -57,7 +57,7 @@ public:
 
 private:
     app::SessionOwner& owner_;
-    const ThreadAssembly& assembly_;
+    const SeatOutcomes& outcomes_;
     xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };

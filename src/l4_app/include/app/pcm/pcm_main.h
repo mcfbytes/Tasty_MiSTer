@@ -8,7 +8,6 @@
 #include "app/pcm/mailbox_relay.h"
 #include "app/pcm/pcm_ring_feeder.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/pause_latch.h"
@@ -33,8 +32,8 @@ public:
         PcmRingFeeder& feeder,
         xthread::ParkFds fds,
         PcmRingFeeder::Commands& commands,
-        std::optional<Mailbox> mailbox = std::nullopt,
-        infra::OptRef<xthread::WakeFlag> asker = {}
+        xthread::PauseLatch& pause,
+        std::optional<Mailbox> mailbox = std::nullopt
     ) noexcept;
     PcmMain(const PcmMain&) = delete;
     PcmMain& operator=(const PcmMain&) = delete;
@@ -84,7 +83,7 @@ private:
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
     PcmRingFeeder::Commands& cmds_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     std::uint32_t paused_cmd_drops_ = 0;
     xthread::SeatPark park_;

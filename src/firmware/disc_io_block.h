@@ -23,6 +23,7 @@
 #include "app/sys_route.h"
 #include "app/window_job_service.h"
 #include "boot_parts.h"
+#include "disc_wires.h"
 #include "cores/mount_reads.h"
 #include "cores/remount_asked.h"
 #include "infra/error.h"
@@ -30,7 +31,11 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/seat_owner_io.h"
+#include "infra/xthread/park_fds.h"
+#include "infra/xthread/pause_latch.h"
 #include "infra/xthread/wake_flag.h"
+#include "io_riders.h"
+#include "main_cx.h"
 #include "open_verdict.h"
 #include "os/epoll_set.h"
 #include "os/monotonic_clock.h"
@@ -48,7 +53,6 @@
 #include "svc/save_stage_keeper.h"
 #include "svc/storage_service.h"
 #include "svc/vfs.h"
-#include "thread_assembly.h"
 
 namespace mister::app {
 class DiskRelays;
@@ -63,9 +67,13 @@ namespace mister::fw {
 
 struct DiscIoWiring {
     const BootParts& plat;
+    DiscWires& wires;
     os::MonotonicClock& clock;
     xthread::WakeFlag& io_wake;
-    xthread::WakeFlag& main_wake;
+
+    xthread::PauseLatch& io_pause;
+
+    xthread::PauseLatch& prefetch_pause;
     xthread::WakeFlag& input_ctrl;
     infra::OptRef<const os::EpollSet> io_doorbells;
     app::DiskRelays& disk_relays;
@@ -115,58 +123,57 @@ public:
         app::DiskRelays& disks
     ) noexcept;
 
-    void bind_disc_seats(ThreadAssembly::SeatMains& mains) noexcept;
-    void open_io_seats(
-        ThreadAssembly::SeatMains& mains,
-        infra::OptRef<app::SaveStateAttach> save_states,
-        app::recents::UiWriteLane& ui_writes,
-        app::DiskRelays& disk_relays,
-        OpenVerdict& verdict
+    [[nodiscard]] std::optional<svc::disc::PrefetchMain> make_prefetch_main(
+        const MainCx& cx
     ) noexcept;
 
-    [[nodiscard]] const svc::disc::ChdPrefetch& prefetch() const noexcept { return prefetch_; }
+    [[nodiscard]] std::optional<svc::IoMain> make_io_main(const MainCx& cx) noexcept;
 
-    [[nodiscard]] bool prefetch_open() const noexcept { return prefetch_main_.has_value(); }
+    void ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& verdict) noexcept;
 
-    [[nodiscard]] svc::SaveStageOrders& save_orders() noexcept { return save_stage_orders_; }
+    [[nodiscard]] const svc::disc::ChdPrefetch& prefetch() const noexcept {
+        return wires_.prefetch_;
+    }
 
-    [[nodiscard]] const svc::SaveStageCell& save_cell() const noexcept { return save_stage_cell_; }
+    [[nodiscard]] bool prefetch_open() const noexcept { return prefetch_fds_.has_value(); }
+
+    [[nodiscard]] svc::SaveStageOrders& save_orders() noexcept { return wires_.save_stage_orders_; }
+
+    [[nodiscard]] const svc::SaveStageCell& save_cell() const noexcept {
+        return wires_.save_stage_cell_;
+    }
 
 private:
-    [[nodiscard]] std::optional<svc::disc::PrefetchMain> open_prefetch_main_(
-        xthread::WakeFlag& main_wake,
-        OpenVerdict& verdict
-    );
-    [[nodiscard]] std::optional<svc::IoMain> open_io_main_(
+    [[nodiscard]] std::optional<xthread::ParkFds> open_prefetch_fds_(OpenVerdict& verdict);
+    [[nodiscard]] std::optional<xthread::ParkFds> open_io_fds_(
         xthread::WakeFlag& io_wake,
-        xthread::WakeFlag& main_wake,
-        infra::OptRef<const os::EpollSet> doorbells,
         OpenVerdict& verdict
     );
 
     template <class Lane>
-    [[nodiscard]] bool rides_io_(Lane& lane, const char* what, OpenVerdict& verdict) noexcept;
+    [[nodiscard]] bool rides_io_(
+        svc::IoMain& io,
+        Lane& lane,
+        const char* what,
+        OpenVerdict& verdict
+    ) noexcept;
 
-    svc::disc::ChdPrefetch prefetch_;
-    std::optional<svc::disc::PrefetchMain> prefetch_main_;
-    svc::IoPassCell io_pass_{};
-    std::optional<svc::IoMain> io_main_;
-    svc::SaveStageOrders save_stage_orders_;
-    svc::SaveStageCell save_stage_cell_{};
-    cores::RemountCell remount_cell_{};
-    cores::MountReadsCell mount_reads_cell_{};
-    svc::MountRefusalCell mount_refusal_cell_{};
+    DiscWires& wires_;
+    std::optional<xthread::ParkFds> prefetch_fds_;
+    std::optional<xthread::ParkFds> io_fds_;
     svc::SaveStageKeeper save_stage_keeper_;
     svc::SaveSlotBackends save_backends_;
+
     app::SaveUploadRelay save_relay_;
-    svc::StorageService storage_;
     svc::disc::DiscStore disc_store_;
+
     svc::disc::DiscReadService discs_;
     app::LwSectorEndpoint lw_sector_;
     app::OcramEventRelay ocram_events_;
     app::OcramSectorEndpoint ocram_sector_;
     app::LwSysEndpoint lw_sys_;
     app::ApertureWindowMap<seat_owner::Io> io_window_map_;
+
     app::WindowJobService window_jobs_;
     app::ShareLane share_lane_;
 };

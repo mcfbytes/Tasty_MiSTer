@@ -15,44 +15,59 @@
 #include "device_block.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
+#include "main_cx.h"
 #include "os/epoll_set.h"
 #include "infra/seat.h"
 #include "infra/xthread/wake_flag.h"
 #include "os/clock.h"
 #include "os/linux_vt_console.h"
 #include "os/uinput_keyboard.h"
-#include "thread_assembly.h"
 
 namespace mister::fw {
+
+struct LauncherBlockWires {
+    TASTY_SEAT_EXEMPT(boot);
+
+    app::LauncherStateCell launcher_state_{};
+    app::launcher::LauncherDemandCell launcher_demand_{};
+    app::launcher::LauncherFbAckCell launcher_fb_ack_{};
+};
 
 class LauncherBlock {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    explicit LauncherBlock(const BootParts& plat) : scanout_relay_{plat.link, mint_worker_()} {}
+    LauncherBlock(
+        const BootParts& plat,
+        LauncherBlockWires& wires,
+        xthread::WakeFlag& launcher_wake
+    )
+        : wires_(wires),
+          launcher_wake_(launcher_wake),
+          scanout_relay_{plat.link, mint_worker_()} {}
 
     LauncherBlock(const LauncherBlock&) = delete;
     LauncherBlock& operator=(const LauncherBlock&) = delete;
+
+    [[nodiscard]] xthread::WakeFlag& wake() noexcept { return launcher_wake_; }
 
     [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept;
 
     void open_fds(OpenVerdict& verdict) noexcept;
 
-    void open_seat(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept;
+    void latch(DeviceBlock& device) noexcept;
+    [[nodiscard]] std::optional<app::launcher::LauncherMain> make_main(const MainCx& cx) noexcept;
 
-    app::LauncherStateCell launcher_state_{};
+    LauncherBlockWires& wires_;
     os::UinputKeyboard uinput_{};
     app::input::LauncherKeyBridge launcher_keys_{uinput_};
-    app::launcher::LauncherDemandCell launcher_demand_{};
-    xthread::WakeFlag launcher_wake_{};
-    app::launcher::LauncherFbAckCell launcher_fb_ack_{};
+    xthread::WakeFlag& launcher_wake_;
     app::launcher::ScanoutChannel scanout_channel_{launcher_wake_};
     app::launcher::ScanoutRelay scanout_relay_;
     os::LinuxVtConsole vt_console_{};
     std::optional<os::EpollSet> host_epoll_;
     std::optional<xthread::ParkFds> launcher_fds_;
     std::optional<app::launcher::LauncherHost> launcher_host_;
-    std::optional<app::launcher::LauncherMain> launcher_main_;
 
 private:
     [[nodiscard]] app::launcher::ScanoutChannel::Worker mint_worker_() noexcept;

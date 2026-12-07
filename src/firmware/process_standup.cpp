@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "assembly.h"
+#include "boot_run.h"
 #include "memory_policy_outcome.h"
 #include "rt_setup.h"
 #include "stack_extent.h"
@@ -31,7 +32,6 @@
 #include "report.h"
 #include "app/board_ops.h"
 #include "app/board_reboot.h"
-#include "app/bitstream_resolve.h"
 #include "app/boot_handoff.h"
 #include "app/deadline_miss_log.h"
 #include "app/log_lane.h"
@@ -548,103 +548,26 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
     app::LinkSession& session = hub_->link_session();
     app::SessionOwner& owner = hub_->owner();
 
-    exit_ = ExitPath{link, session, owner.board_reboot(), owner.handoff(), mode_};
+    handoff_.emplace(owner.sleeper());
+    exit_ = ExitPath{link, session, owner.board_reboot(), *handoff_, mode_};
     mode_.voice().kernel(ev_.kernel);
     return {};
 }
 
 ProcessStandup::Exit ProcessStandup::run_boot_ladder() {
-    app::LinkSession& session = hub_->link_session();
-    app::SessionOwner& owner = hub_->owner();
-    {
 
-        const mister::SeatScope boot_stands_in_for_rt{mister::SeatTag::RT};
-
-        const app::BootArgs boot_args = mode_.traits().boot_args.or_home(
-            link_standing_.value_or(hal::LinkStanding::Live),
-            app::kFrontEndImageText
-        );
-
-        if (const Ex<void> silenced = mode_.before_boot(owner); !silenced) {
-            report("MAIN: StdoutRouter::install_initial_silence", silenced.error());
-            return exit_.fail();
-        }
-        const auto b = session.boot(boot_args);
-        if (!b) {
-            report("LinkSession::boot", b.error());
-            return exit_.fail();
-        }
-
-        {
-
-            const mister::SeatScope main_as_main{mister::SeatTag::Main};
-            owner.latch_boot_companion(boot_args.companion.value_or(""));
-            if (*b)
-                owner.service_boot(**b);
-            else
-                owner.expect_boot_negotiate();
-        }
-
-        bool boot_config_latched = false;
-        for (;;) {
-            {
-
-                const mister::SeatScope main_as_main{mister::SeatTag::Main};
-                fw::ProcessMain::pass(owner);
-
-                if (!boot_config_latched && owner.boot_config_parsed()) {
-                    boot_config_latched = true;
-                    if (const auto exe = mode_.boot_handoff(owner)) {
-
-                        const app::ExitReboot
-                            failed = owner.handoff().handoff_to_alternate_executable(
-                                exe->c_str(),
-                                boot_args,
-                                [this, &session] {
-                                    const mister::SeatScope session_as_rt{mister::SeatTag::RT};
-                                    session.hold_core();
-                                    parts_->link().quiesce();
-                                },
-                                [this] { parts_->bridges().leave_for_handoff(); }
-                            );
-
-                        if (failed == app::ExitReboot::Cold) {
-                            exit_.session().reboot_at_exit(ColdRebootCause::ExecFailed);
-                        }
-                        ::_exit(process_status(ExitCode::Refused));
-                    }
-                    hub_->latch_boot_config();
-                }
-            }
-
-            if (g_stop_requested.load(std::memory_order_seq_cst) != 0
-                && mode_.traits().stop_ends_ladder) {
-                hub_->main_stop().request();
-                break;
-            }
-            auto r = hub_->rt_main().pump_boot();
-            if (r)
-                break;
-
-            if (r.error().code == Errc::cancelled) {
-                report("RtMain::pump_boot (stop requested)", r.error());
-                return exit_.fail();
-            }
-            if (r.error().code == Errc::would_block)
-                continue;
-
-            report("RtMain::pump_boot", r.error());
-            break;
-        }
-
-        if (!boot_config_latched)
-            hub_->latch_boot_config();
-        if (session.state() == app::SessionState::Failed) {
-
-            return exit_.fail();
-        }
-    }
-    return {};
+    fw::BootRun boot{fw::BootRun::Wiring{
+        .mode = mode_,
+        .session = hub_->link_session(),
+        .owner = hub_->owner(),
+        .rt = hub_->rt_main(),
+        .hub = *hub_,
+        .handoff = *handoff_,
+        .exit = exit_,
+        .link = parts_->link(),
+        .bridges = parts_->bridges(),
+    }};
+    return boot.run(link_standing_.value_or(hal::LinkStanding::Live));
 }
 
 ProcessStandup::Exit ProcessStandup::spawn_seats() {

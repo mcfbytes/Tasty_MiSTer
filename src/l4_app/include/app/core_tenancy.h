@@ -18,6 +18,7 @@
 #include "app/session_bindings.h"
 #include "app/session_machine.h"
 #include "app/session_tally.h"
+#include "app/tenancy_ctx.h"
 #include "app/types.h"
 #include "cores/core_adopt.h"
 #include "cores/core.h"
@@ -58,14 +59,8 @@ public:
     struct Wiring {
         CoreBay& bay;
         BayReleasesCell& releases;
-        LinkBinder& binder;
-        proto::link::CoreSession& session;
-        const SessionBindings& bindings;
-        SessionMachine& machine;
         infra::ErrorSite advise_site;
         const os::IClock& clock;
-        proto::link::BlockSlots& slots;
-        SessionTally& session_tally;
         LogLane& log_lane;
         infra::OptRef<svc::IStorageLifecycle> storage_life{};
         infra::OptRef<pcm::MailboxRelay> mailbox{};
@@ -95,11 +90,11 @@ public:
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
-    [[nodiscard]] Ex<void> adopt(const proto::LinkOp::AdoptCore& a);
+    [[nodiscard]] Ex<void> adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx& cx);
 
-    void drop(LogInstant t0, proto::BlockSlotMask channel_borrows);
+    void drop(LogInstant t0, proto::BlockSlotMask channel_borrows, const TenancyCtx& cx);
 
-    void settle_retire(RetireEnd end) noexcept;
+    void settle_retire(RetireEnd end, const TenancyCtx& cx) noexcept;
 
 private:
     static constexpr std::chrono::nanoseconds kCoreRetireBoundNs{
@@ -108,29 +103,23 @@ private:
 
     [[nodiscard]] const os::IClock& clock() const noexcept { return clock_; }
 
-    void drop_borrow_() noexcept;
+    void drop_borrow_(const TenancyCtx& cx) noexcept;
 
     void release_(proto::CoreBaySlot slot, proto::BuildGeneration gen) noexcept;
 
-    [[nodiscard]] bool poll_retiree_(Retiree& r) noexcept;
+    [[nodiscard]] bool poll_retiree_(Retiree& r, proto::link::BlockSlots& slots) noexcept;
 
-    void abandon_retiring_(bool counted) noexcept;
+    void abandon_retiring_(bool counted, SessionTally& tally) noexcept;
 
     void release_retiree_(const Retiree& r) noexcept;
 
-    void settle_abandoned_() noexcept;
+    void settle_abandoned_(proto::link::BlockSlots& slots) noexcept;
 
     CoreBay& bay_;
     BayReleasesCell& releases_;
     BayReleases released_{};
-    LinkBinder& binder_;
-    proto::link::CoreSession& session_;
-    const SessionBindings& bindings_;
-    SessionMachine& machine_;
     const infra::ErrorSite advise_site_;
     const os::IClock& clock_;
-    proto::link::BlockSlots& slots_;
-    SessionTally& session_tally_;
     LogLane::Producer log_lane_;
     const infra::OptRef<svc::IStorageLifecycle> storage_life_;
     const infra::OptRef<pcm::MailboxRelay> mailbox_;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/video_ini.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 
@@ -26,6 +27,12 @@ svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexce
     if (snap.values().hdr == kHlg)
         return svc::video::adv7513::HdrMode::Hlg;
     return svc::video::adv7513::HdrMode::DciP3;
+}
+
+[[nodiscard]] svc::video::ShadowMaskMode shmask_mode_of(const svc::ConfigSnapshot& snap) noexcept {
+    const std::array<std::byte, 1> mode{std::byte{snap.values().shmask_mode_default}};
+    const auto cfg = svc::video::decode_shadow_mask_cfg(mode);
+    return cfg ? cfg->mode : svc::video::ShadowMaskMode::None;
 }
 
 [[nodiscard]] AspectRatio aspect_ratio_of(const char* text) noexcept {
@@ -68,6 +75,9 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
     ini.vfilter_seeds.vert = snap.values().vfilter_vertical_default;
     ini.vfilter_seeds.scan = snap.values().vfilter_scanlines_default;
     ini.vfilter_seeds.ilace = snap.values().vfilter_interlace_default;
+    ini.preset_default = snap.values().preset_default;
+    ini.shmask_default = snap.values().shmask_default;
+    ini.shmask_mode_default = shmask_mode_of(snap);
 
     ini.spec_pal = snap.values().video_mode_pal;
     ini.spec_ntsc = snap.values().video_mode_ntsc;

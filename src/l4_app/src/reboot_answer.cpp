@@ -8,40 +8,43 @@
 
 namespace mister::app {
 
-RebootAnswer::After RebootAnswer::on_reboot_now(const proto::LinkOp::RebootNow& a) {
+RebootAnswer::After RebootAnswer::on_reboot_now(
+    const proto::LinkOp::RebootNow& a,
+    const RebootCtx& cx
+) {
     TASTY_SEAT_BODY(RebootAnswer);
     if (a.quiesce) {
 
         quiesce_ = RebootState{RebootPhase::Quiescing, a.seq};
-        hold_reset_once_saved_();
+        hold_reset_once_saved_(cx);
 
         return After::EndStartAndFail;
     }
     return perform_reboot_();
 }
 
-void RebootAnswer::answer_reboot(Host& host) noexcept {
+void RebootAnswer::answer_reboot(Host& host, const RebootCtx& cx) noexcept {
     TASTY_SEAT_BODY(RebootAnswer);
     if (quiesce_.phase == RebootPhase::Idle || quiesce_.phase == RebootPhase::Answered)
         return;
-    hold_reset_once_saved_();
-    if (quiesce_.phase != RebootPhase::ResetHeld || !io_settled_())
+    hold_reset_once_saved_(cx);
+    if (quiesce_.phase != RebootPhase::ResetHeld || !io_settled_(cx))
         return;
 
     if (host.reboot_push_quiesced(quiesce_.seq))
         quiesce_.phase = RebootPhase::Answered;
 }
 
-void RebootAnswer::hold_reset_once_saved_() {
-    if (quiesce_.phase != RebootPhase::Quiescing || !nvram_.saves_drained())
+void RebootAnswer::hold_reset_once_saved_(const RebootCtx& cx) {
+    if (quiesce_.phase != RebootPhase::Quiescing || !cx.nvram.saves_drained())
         return;
-    signals_.set_core_reset(true);
+    cx.signals.set_core_reset(true);
     quiesce_.phase = RebootPhase::ResetHeld;
 }
 
-bool RebootAnswer::io_settled_() const noexcept {
+bool RebootAnswer::io_settled_(const RebootCtx& cx) const noexcept {
     return (!storage_life_ || storage_life_->quiesced())
-        && nvram_.saves_drained()
+        && cx.nvram.saves_drained()
         && (!window_jobs_ || !window_jobs_->busy());
 }
 

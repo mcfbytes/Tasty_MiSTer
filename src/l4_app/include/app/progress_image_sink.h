@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <span>
 
-#include "app/bracket_close.h"
 #include "cores/load_progress.h"
 #include "cores/progress_ticker.h"
 #include "infra/error.h"
@@ -48,25 +47,13 @@ public:
 
     [[nodiscard]] Ex<void> end() override {
         TASTY_SEAT_BODY(ProgressImageSink);
-        if (closing_) {
-            IBracketClose& c = *closing_;
-            closing_.reset();
-            c.before_close(remounts_saves_);
-        }
         return inner_.end();
     }
 
-    void arm(
-        cores::ILoadProgress& sink,
-        std::uint64_t total,
-        infra::OptRef<IBracketClose> closing = {},
-        bool remounts_saves = false
-    ) noexcept {
+    void arm(cores::ILoadProgress& sink, std::uint64_t total) noexcept {
         TASTY_SEAT_BODY(ProgressImageSink);
         sent_ = 0;
         armed_ = true;
-        closing_ = closing;
-        remounts_saves_ = remounts_saves;
         tick_.bind(infra::OptRef<cores::ILoadProgress>{sink});
         tick_.begin(proto::FileSize{total});
     }
@@ -81,8 +68,6 @@ public:
 
     void disarm() noexcept {
         TASTY_SEAT_BODY(ProgressImageSink);
-        closing_.reset();
-        remounts_saves_ = false;
         if (!armed_)
             return;
         armed_ = false;
@@ -95,8 +80,6 @@ public:
 private:
     proto::link::SpiImageSink& inner_;
     cores::ProgressTicker tick_{};
-    infra::OptRef<IBracketClose> closing_{};
-    bool remounts_saves_ = false;
     std::uint64_t sent_ = 0;
     bool armed_ = false;
 };

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "app/boot_args.h"
+#include "ground.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -17,6 +18,8 @@
 
 namespace mister::fw {
 
+struct MenuWires;
+
 class MenuMode final : public SessionMode {
     TASTY_SEAT_EXEMPT(boot);
 
@@ -25,7 +28,8 @@ public:
     MenuMode(const MenuMode&) = delete;
     MenuMode& operator=(const MenuMode&) = delete;
 
-    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat) override;
+    [[nodiscard]] std::unique_ptr<Wires> wires(const BootParts& plat, Ground& ground) override;
+    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat, Ground& ground) override;
     [[nodiscard]] std::unique_ptr<Tail> tail(
         const BootParts& plat,
         DeviceBlock& device,
@@ -67,7 +71,12 @@ private:
         TASTY_SEAT_EXEMPT(boot);
 
     public:
-        Launcher(const BootParts& plat, infra::OptRef<os::ProcessTitle> title);
+        Launcher(
+            const BootParts& plat,
+            infra::OptRef<os::ProcessTitle> title,
+            Ground& ground,
+            MenuWires& wires
+        );
 
         [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept override;
         [[nodiscard]] infra::OptRef<app::launcher::ScanoutRelay> scanout() noexcept override;
@@ -78,11 +87,17 @@ private:
 
     private:
         void on_open_seat_fds(DeviceBlock& device) noexcept override;
-        void on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept override;
+        void on_latch(DeviceBlock& device) noexcept override;
+        [[nodiscard]] std::optional<app::launcher::LauncherMain> on_make_launcher_main(
+            const MainCx& cx
+        ) noexcept override;
 
         LauncherBlock launcher_;
         infra::OptRef<os::ProcessTitle> title_;
         bool composed_;
+        MenuWires& wires_;
+
+        bool launcher_latched_ = false;
     };
 
     class StderrVoice final : public Voice {
@@ -111,6 +126,8 @@ private:
 
     StderrVoice voice_{};
     Ex<os::ProcessTitle> title_;
+
+    infra::OptRef<MenuWires> mode_wires_{};
 
     app::BootArgs boot_args_{};
 };

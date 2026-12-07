@@ -233,11 +233,21 @@ inline constexpr PhysRegion kDe25FbReservation{
     0x0200'0000u,
     regions::kVideoFb.name
 };
+inline constexpr PhysRegion kDe25ScalerOut{
+    os::PhysAddr{0x9E00'0000u},
+    0x0180'0000u,
+    regions::kScalerOut.name
+};
 inline constexpr std::array<RegionDecl, kRegionCount> kDe25Regions = [] {
     std::array<RegionDecl, kRegionCount> r = regions::kUnsourced;
     row_of(r, RegionId::VideoFb) = RegionDecl{
         .region = kDe25FbReservation,
         .side = ApertureSide::Inside
+    };
+    row_of(r, RegionId::ScalerOut) = RegionDecl{
+        .region = kDe25ScalerOut,
+        .side = ApertureSide::OwnNode,
+        .uio_name = "mister_scaler"
     };
     return r;
 }();
@@ -682,6 +692,11 @@ static_assert(
     boards_regions_are_where_cores_name_them(),
     "a sourced region must sit where its row's aperture shift puts the DE10 catalog's "
     "core address for it"
+);
+
+static_assert(
+    row_of(kDe25Regions, RegionId::ScalerOut).region.phys == os::PhysAddr{0x9E00'0000u}
+    && row_of(kDe25Regions, RegionId::ScalerOut).region.len == 0x0180'0000u
 );
 
 static_assert(

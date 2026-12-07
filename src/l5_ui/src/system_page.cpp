@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iterator>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -13,6 +14,7 @@
 #include "app/hd/page_description.h"
 #include "app/bitstream_resolve.h"
 #include "app/ui_request_ring.h"
+#include "app/video_filter_desk.h"
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "ui/draw_classic.h"
@@ -35,6 +37,8 @@ constexpr const char kStdExit[] = "            exit";
 constexpr const char kRowCore[] = " Core                      \x16";
 constexpr const char kRowRemap[] = " Remap keyboard            \x16";
 constexpr const char kRowJoy[] = " Define joystick buttons   \x16";
+
+constexpr const char kRowVideoProc[] = " Video processing          \x16";
 constexpr const char kRowScripts[] = " Scripts                   \x16";
 constexpr const char kRowHelp[] = " Help                      \x16";
 constexpr const char kRowSave[] = " Save settings";
@@ -76,6 +80,7 @@ struct SystemRowFact {
     std::string_view hd_label;
     std::string_view hd_value;
     app::hd::PageDescription::RowKind kind;
+    bool collapses = false;
 };
 
 constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
@@ -103,6 +108,27 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      {},
      {},
      app::hd::PageDescription::RowKind::Submenu},
+    {SystemItem::VideoProc,
+     proto::OsdRow{9},
+     kRowVideoProc,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu,
+     true},
+    {SystemItem::AudioEnable,
+     proto::OsdRow{10},
+     {},
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Value,
+     true},
+    {SystemItem::AudioFile,
+     proto::OsdRow{11},
+     {},
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Value,
+     true},
     {SystemItem::Scripts,
      proto::OsdRow{9},
      kRowScripts,
@@ -159,13 +185,44 @@ consteval bool system_rows_are_ordinal() {
 static_assert(system_rows_are_ordinal(), "kSystemRows names every SystemItem, in ordinal order");
 
 consteval bool system_rows_ascend() {
-    for (std::size_t i = 1; i < kSystemRows.size(); ++i)
-        if (!(kSystemRows[i - 1].line < kSystemRows[i].line))
+    std::optional<proto::OsdRow> last{};
+    for (const SystemRowFact& r : kSystemRows) {
+        if (r.collapses)
+            continue;
+        if (last && !(*last < r.line))
+            return false;
+        last = r.line;
+    }
+    return true;
+}
+
+static_assert(system_rows_ascend(), "kSystemRows' fixed lines ascend with its ordinals");
+
+constexpr SystemItem kExtrasAfter = SystemItem::DefineJoystick;
+constexpr proto::OsdRow kExtrasBase = kSystemRows[infra::ordinal(kExtrasAfter)].line;
+
+consteval bool collapsing_rows_follow_define_joystick() {
+    proto::OsdRow want = kExtrasBase;
+    bool ended = false;
+    for (std::size_t i = infra::ordinal(kExtrasAfter) + 1; i < kSystemRows.size(); ++i) {
+        if (!kSystemRows[i].collapses) {
+            ended = true;
+            continue;
+        }
+        want = want + proto::kOneOsdRow;
+        if (ended || kSystemRows[i].line != want)
+            return false;
+    }
+    for (std::size_t i = 0; i <= infra::ordinal(kExtrasAfter); ++i)
+        if (kSystemRows[i].collapses)
             return false;
     return true;
 }
 
-static_assert(system_rows_ascend(), "kSystemRows' lines ascend with its ordinals");
+static_assert(
+    collapsing_rows_follow_define_joystick(),
+    "the collapsing rows sit together right after Define joystick"
+);
 
 [[nodiscard]] constexpr const SystemRowFact* find_system_row(SystemItem it) noexcept {
     const std::size_t i = infra::ordinal(it);
@@ -175,6 +232,14 @@ static_assert(system_rows_ascend(), "kSystemRows' lines ascend with its ordinals
 [[nodiscard]] constexpr std::string_view system_row_label(SystemItem it) noexcept {
     const SystemRowFact* const row = find_system_row(it);
     return row ? row->text : std::string_view{};
+}
+
+[[nodiscard]] constexpr std::optional<AudioFilterRows::Row> audio_row(SystemItem it) noexcept {
+    if (it == SystemItem::AudioEnable)
+        return AudioFilterRows::Row::Enable;
+    if (it == SystemItem::AudioFile)
+        return AudioFilterRows::Row::File;
+    return std::nullopt;
 }
 
 app::hd::PageDescription::RowKind system_row_kind(std::optional<SystemItem> item) noexcept {
@@ -194,6 +259,89 @@ void SystemPage::on_enter(PageContext& ctx) {
     ui_requests_ = ctx.ui_requests;
     scripts_.bind(ctx);
     cores_.bind(ctx);
+    filters_ = ctx.filters;
+    audio_rows_.bind(ctx);
+    first_line_ = viewport_();
+}
+
+bool SystemPage::shown_(SystemItem it) const noexcept {
+    switch (it) {
+        case SystemItem::SaveSettings:
+            return session_.core_loaded;
+        case SystemItem::UseHd:
+            return session_.shows_hd_switch();
+        case SystemItem::VideoProc:
+            return session_.core_loaded && filters_ && filters_->available();
+        case SystemItem::AudioEnable:
+        case SystemItem::AudioFile:
+            return session_.core_loaded && audio_rows_.shown();
+        case SystemItem::Core:
+        case SystemItem::SwitchStorage:
+        case SystemItem::RemapKeyboard:
+        case SystemItem::DefineJoystick:
+        case SystemItem::Scripts:
+        case SystemItem::Help:
+        case SystemItem::Reboot:
+        case SystemItem::Autosave:
+        case SystemItem::Exit:
+            return true;
+        case SystemItem::kCount:
+            break;
+    }
+    return false;
+}
+
+MenuMask SystemPage::mask() const {
+    TASTY_SEAT_BODY(SystemPage);
+    MenuMask m = dense_mask(kSystemItemCount);
+    for (const SystemRowFact& r : kSystemRows)
+        if (!shown_(r.item))
+            m = m.without(system_row_of(r.item));
+    return m;
+}
+
+RowCount SystemPage::extras_() const noexcept {
+    RowCount n{};
+    for (const SystemRowFact& r : kSystemRows)
+        if (r.collapses && shown_(r.item))
+            n += kOneRow;
+    return n;
+}
+
+RowIndex SystemPage::line_at_(proto::OsdRow base) const noexcept {
+    const RowIndex line = row_index_of(base);
+    return base > kExtrasBase ? line + extras_() : line;
+}
+
+RowIndex SystemPage::line_of_(SystemItem it) const noexcept {
+    const SystemRowFact* const fact = find_system_row(it);
+    if (fact == nullptr)
+        return RowIndex{};
+    if (!fact->collapses)
+        return line_at_(fact->line);
+    RowIndex line = row_index_of(kExtrasBase);
+    for (const SystemRowFact& r : kSystemRows) {
+        if (!r.collapses || !shown_(r.item))
+            continue;
+        line += kOneRow;
+        if (r.item == it)
+            break;
+    }
+    return line;
+}
+
+RowIndex SystemPage::viewport_() const noexcept {
+    const RowIndex last_first = row_after(extras_());
+    RowIndex first = first_line_ < last_first ? first_line_ : last_first;
+    const std::optional<SystemItem> it = system_item_of(sel_);
+    if (!it || !shown_(*it))
+        return first;
+    const RowIndex line = line_of_(*it);
+    if (line < first)
+        return line;
+    if (line >= first + kFullOsdRows)
+        return line - kFullOsdRows + kOneRow;
+    return first;
 }
 
 namespace {
@@ -206,10 +354,18 @@ constexpr proto::OsdRow kLineGapMid{6};
 constexpr std::array<proto::OsdRow, 5>
     kTextOnlyLines{kLineVersion, kLineKernel, kLineStorage, kLineSpace, kLineGapMid};
 
-inline constexpr std::size_t kClassicPageRows = std::size(kTextOnlyLines) + kSystemRows.size();
+consteval RowCount fixed_rows() {
+    RowCount n{};
+    for (const SystemRowFact& r : kSystemRows)
+        if (!r.collapses)
+            n += kOneRow;
+    return n;
+}
+
+inline constexpr std::size_t kClassicPageRows = std::size(kTextOnlyLines) + fixed_rows().size();
 static_assert(
     RowCount::truncating(kClassicPageRows) == kFullOsdRows,
-    "the item rows and the text-only rows fill the classic page"
+    "the fixed item rows and the text-only rows fill the classic page"
 );
 
 consteval bool rows_partition_the_classic_page() {
@@ -229,7 +385,7 @@ consteval bool rows_partition_the_classic_page() {
         if (!claim(row))
             return false;
     for (const SystemRowFact& fact : kSystemRows)
-        if (!claim(fact.line))
+        if (!fact.collapses && !claim(fact.line))
             return false;
     for (const bool d : drawn)
         if (!d)
@@ -245,7 +401,7 @@ void SystemPage::for_each_row(Visit&& visit) const {
     std::array<char, kClassicRowCap> s{};
 
     const auto draw_item = [&](SystemItem it, std::string_view text, bool stippled) {
-        visit(system_item_row(it), it, text, stippled);
+        visit(line_of_(it), it, text, stippled);
     };
     const auto draw_label = [&](SystemItem it) {
         draw_item(it, system_row_label(it), false);
@@ -263,8 +419,8 @@ void SystemPage::for_each_row(Visit&& visit) const {
     } else {
         std::snprintf(s.data(), s.size(), "       MiSTer v%s", facts_.version.c_str());
     }
-    visit(kLineVersion, std::nullopt, std::string_view{s.data()}, false);
-    visit(kLineKernel, std::nullopt, std::string_view{kernel_row(facts_.kernel)}, false);
+    visit(line_at_(kLineVersion), std::nullopt, std::string_view{s.data()}, false);
+    visit(line_at_(kLineKernel), std::nullopt, std::string_view{kernel_row(facts_.kernel)}, false);
 
     std::string_view storage;
     std::string_view switch_to;
@@ -280,16 +436,26 @@ void SystemPage::for_each_row(Visit&& visit) const {
         switch_to = "        Switch to USB";
         switch_stippled = !facts_.usb_mounted;
     }
-    visit(kLineStorage, std::nullopt, storage, false);
+    visit(line_at_(kLineStorage), std::nullopt, storage, false);
 
     const std::string space = "   Available space: "
         + format_free_space(facts_.avail, FreeSpaceStyle::Classic);
-    visit(kLineSpace, std::nullopt, space, false);
+    visit(line_at_(kLineSpace), std::nullopt, space, false);
     draw_item(SystemItem::SwitchStorage, switch_to, switch_stippled);
 
-    visit(kLineGapMid, std::nullopt, std::string_view{}, false);
+    visit(line_at_(kLineGapMid), std::nullopt, std::string_view{}, false);
     draw_label(SystemItem::RemapKeyboard);
     draw_label(SystemItem::DefineJoystick);
+
+    if (shown_(SystemItem::VideoProc))
+        draw_label(SystemItem::VideoProc);
+    for (const SystemItem it : {SystemItem::AudioEnable, SystemItem::AudioFile}) {
+        if (!shown_(it))
+            continue;
+        const AudioFilterRows::Row a = *audio_row(it);
+        const std::string text = audio_rows_.classic_text(a);
+        draw_item(it, text, audio_rows_.stippled(a));
+    }
     draw_label(SystemItem::Scripts);
     draw_label(SystemItem::Help);
 
@@ -312,7 +478,7 @@ void SystemPage::for_each_row(Visit&& visit) const {
     if (session_.shows_hd_switch()) {
         draw_label(SystemItem::UseHd);
     } else {
-        visit(system_item_row(SystemItem::UseHd), std::nullopt, std::string_view{}, false);
+        visit(line_of_(SystemItem::UseHd), std::nullopt, std::string_view{}, false);
     }
     draw_label(SystemItem::Exit);
 }
@@ -324,7 +490,7 @@ bool SystemPage::walk(PageWalk& out) const {
 
     RowCount total{};
     RowIndex selected{};
-    for_each_row([&](proto::OsdRow, std::optional<SystemItem> item, std::string_view text, bool) {
+    for_each_row([&](RowIndex, std::optional<SystemItem> item, std::string_view text, bool) {
         if (text.empty())
             return;
         if (item.has_value() && item_selected(*item))
@@ -334,63 +500,94 @@ bool SystemPage::walk(PageWalk& out) const {
 
     const app::hd::HdWindow win = out.window(selected, total);
 
+    const RowIndex first = viewport_();
+    const RowIndex exit_line = line_of_(SystemItem::Exit);
+    const auto physical = [&](RowIndex line) -> std::optional<proto::OsdRow> {
+        if (line < first || line - first >= kFullOsdRows)
+            return std::nullopt;
+        return osd_row_at(line - first);
+    };
+    const auto classic = [&](proto::OsdRow row,
+                             RowIndex line,
+                             std::optional<SystemItem> item,
+                             std::string_view text,
+                             bool stippled) {
+        std::optional<Glyph> side{};
+        if (row == proto::OsdRow{} && first != RowIndex{})
+            side = Glyph::ArrowUp;
+        if (row == last_osd_row(kFullOsdRows) && line != exit_line)
+            side = Glyph::ArrowDown;
+
+        std::optional<OsdRenderer::Arrow> arrow{};
+        if (line != exit_line)
+            arrow = OsdRenderer::kArrowNone;
+        return classic_row(
+            row,
+            text,
+            {.inverted = item.has_value() && item_selected(*item),
+             .stippled = stippled,
+             .leftchar = side,
+             .arrow = arrow}
+        );
+    };
+
     const RowRange window = rows(win.start, win.len);
     RowIndex at{};
-    for_each_row([&](proto::OsdRow row,
-                     std::optional<SystemItem> item,
-                     std::string_view text,
-                     bool stippled) {
-        if (text.empty())
-            return;
-        const RowIndex index = at;
-        at += kOneRow;
-        if (!window.contains(index))
-            return;
-        PageRow r;
-        r.classic = classic_row(
-            row,
-            text,
-            {.inverted = item.has_value() && item_selected(*item), .stippled = stippled}
-        );
-        r.has_hd = true;
-
-        const SystemRowFact* const fact = item.has_value() ? find_system_row(*item) : nullptr;
-        if (fact != nullptr && !fact->hd_label.empty()) {
-            (void)r.hd.label.assign(fact->hd_label);
-            (void)r.hd.value.assign(fact->hd_value);
-        } else {
-            (void)r.hd.label.assign(plain_label(text));
-        }
-        if (item == SystemItem::Autosave) {
-            (void)r.hd.label.assign(kAutosaveLabel);
-            (void)r.hd.value.assign(autosave_word(session_.autosave));
-        }
-        r.hd.kind = system_row_kind(item);
-        r.hd.enabled = !stippled;
-        r.hd.selected = item.has_value() && item_selected(*item);
-        (void)out.push(r);
-    });
-
-    at = RowIndex{};
-    for_each_row([&](proto::OsdRow row,
-                     std::optional<SystemItem> item,
-                     std::string_view text,
-                     bool stippled) {
-        if (!text.empty()) {
+    for_each_row(
+        [&](RowIndex line, std::optional<SystemItem> item, std::string_view text, bool stippled) {
+            if (text.empty())
+                return;
             const RowIndex index = at;
             at += kOneRow;
-            if (window.contains(index))
+            if (!window.contains(index))
                 return;
+            PageRow r;
+            if (const std::optional<proto::OsdRow> row = physical(line))
+                r.classic = classic(*row, line, item, text, stippled);
+            r.has_hd = true;
+
+            const SystemRowFact* const fact = item.has_value() ? find_system_row(*item) : nullptr;
+            if (fact != nullptr && !fact->hd_label.empty()) {
+                (void)r.hd.label.assign(fact->hd_label);
+                (void)r.hd.value.assign(fact->hd_value);
+            } else {
+                (void)r.hd.label.assign(plain_label(text));
+            }
+            if (item == SystemItem::Autosave) {
+                (void)r.hd.label.assign(kAutosaveLabel);
+                (void)r.hd.value.assign(autosave_word(session_.autosave));
+            }
+            if (const std::optional<AudioFilterRows::Row> a = item.has_value() ? audio_row(*item)
+                                                                               : std::nullopt) {
+                (void)r.hd.label.assign(audio_rows_.hd_label(*a));
+                (void)r.hd.value.assign(audio_rows_.hd_value(*a));
+                r.hd.steps = AudioFilterRows::hd_steps(*a);
+            }
+            r.hd.kind = system_row_kind(item);
+            r.hd.enabled = !stippled;
+            r.hd.selected = item.has_value() && item_selected(*item);
+            (void)out.push(r);
         }
-        PageRow r;
-        r.classic = classic_row(
-            row,
-            text,
-            {.inverted = item.has_value() && item_selected(*item), .stippled = stippled}
-        );
-        r.has_hd = false;
-        (void)out.push(r);
-    });
+    );
+
+    at = RowIndex{};
+    for_each_row(
+        [&](RowIndex line, std::optional<SystemItem> item, std::string_view text, bool stippled) {
+            if (!text.empty()) {
+                const RowIndex index = at;
+                at += kOneRow;
+                if (window.contains(index))
+                    return;
+            }
+            const std::optional<proto::OsdRow> row = physical(line);
+            if (!row)
+                return;
+            PageRow r;
+            r.classic = classic(*row, line, item, text, stippled);
+            r.has_hd = false;
+            (void)out.push(r);
+        }
+    );
     return true;
 }
 
@@ -413,6 +610,15 @@ Transition SystemPage::handle(const UiEvent& ev) {
 
     if (ev.buttons.intersects({UiEvent::Recent}) && item_selected(SystemItem::Core)) {
         return open_cores_(true);
+    }
+
+    const std::optional<SystemItem> stepped = system_item_of(sel_);
+    if (ev.buttons.intersects({UiEvent::Plus | UiEvent::Minus}) && stepped && shown_(*stepped)) {
+        if (const std::optional<AudioFilterRows::Row> a = audio_row(*stepped)) {
+            const CycleDir dir = ev.buttons.intersects({UiEvent::Plus}) ? CycleDir::Next
+                                                                        : CycleDir::Back;
+            audio_rows_.step(*a, dir, session_.tree);
+        }
     }
     if (!ev.buttons.intersects({UiEvent::Select}))
         return reboot_release(ev);
@@ -458,6 +664,10 @@ Transition SystemPage::handle(const UiEvent& ev) {
         case SystemItem::DefineJoystick:
 
             return Transition::push(PageId::JoyMap);
+        case SystemItem::VideoProc:
+        case SystemItem::AudioEnable:
+        case SystemItem::AudioFile:
+            return select_filter_row_(*item);
         case SystemItem::SwitchStorage:
         case SystemItem::RemapKeyboard:
         case SystemItem::Help:
@@ -489,6 +699,16 @@ bool RebootHold::release(RepeatDepth depth) noexcept {
     phase_ = Phase::Idle;
     slide_ = ColdSlide{};
     return true;
+}
+
+Transition SystemPage::select_filter_row_(SystemItem it) {
+    if (!shown_(it)) {
+        refusals_.add();
+        return Transition{};
+    }
+    if (const std::optional<AudioFilterRows::Row> a = audio_row(it))
+        return audio_rows_.select(*a);
+    return Transition::push(PageId::VideoProc);
 }
 
 Transition SystemPage::reboot_release(const UiEvent& ev) {

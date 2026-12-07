@@ -12,16 +12,14 @@
 namespace mister::app {
 
 SessionRows::SessionRows(const Wiring& w) noexcept
-    : session_(w.session),
-      bindings_(w.bindings),
-      binder_(w.binder),
-      osd_(w.osd),
+    : osd_(w.osd),
       rumble_players_(w.rumble_players),
-      identify_decoder_(w.signals, session_, w.router, bindings_.generation()),
-      status_decoder_(session_, status_cell_, w.live, spi_status_source_),
+      status_cell_(w.status_cell),
+      identify_decoder_(w.signals, w.session, w.router, w.bindings.generation()),
+      status_decoder_(w.session, status_cell_, w.live, spi_status_source_),
       spi_status_source_(w.link),
       status_snapshots_(w.status_snapshots),
-      conf_str_decoder_(w.link, session_, w.router, bindings_.generation()),
+      conf_str_decoder_(w.link, w.session, w.router, w.bindings.generation()),
       block_decoder_(w.router, w.slots, w.live),
       info_poll_(
           w.link,
@@ -44,18 +42,20 @@ SessionRows::SessionRows(const Wiring& w) noexcept
 
 [[nodiscard]] Ex<void> SessionRows::rebind_census(
     std::span<const reactor::LinkDecoderDecl> rows,
-    infra::OptRef<cores::Core> owner
+    infra::OptRef<cores::Core> owner,
+    const RowsCtx& cx
 ) {
     TASTY_SEAT_BODY(SessionRows);
-    return binder_.bind_census(rows, owner);
+    return cx.binder.bind_census(rows, owner);
 }
 
 [[nodiscard]] Ex<void> SessionRows::rebind_pre_session(
     proto::BindGeneration gen,
-    infra::OptRef<cores::Core> owner
+    infra::OptRef<cores::Core> owner,
+    const RowsCtx& cx
 ) {
     TASTY_SEAT_BODY(SessionRows);
-    bindings_.bind_generation(gen);
+    cx.bindings.bind_generation(gen);
     const std::array<reactor::LinkDecoderDecl, 2> rows{
         {{"link.identify",
           reactor::Cause::Tick,
@@ -68,7 +68,7 @@ SessionRows::SessionRows(const Wiring& w) noexcept
           reactor::kEveryRound,
           reactor::RoundClaim::Never}}
     };
-    return rebind_census(rows, owner);
+    return rebind_census(rows, owner, cx);
 }
 
 proto::ParamSet SessionRows::issued_params(proto::user_io::PollShape s) noexcept {
@@ -96,12 +96,13 @@ std::size_t SessionRows::put_census_row_(
 
 std::span<const reactor::LinkDecoderDecl> SessionRows::census_rows(
     std::array<reactor::LinkDecoderDecl, kMaxServices>& out,
-    infra::OptRef<cores::Core> current
+    infra::OptRef<cores::Core> current,
+    const RowsCtx& cx
 ) noexcept {
     TASTY_SEAT_BODY(SessionRows);
     std::size_t n = 0;
 
-    if (current.has_value() && session_.terms().polls_block) {
+    if (current.has_value() && cx.session.terms().polls_block) {
         const cores::CoreProfile& p = current->profile();
         if (!p.host.front_end && p.block_service == cores::BlockService::Generic) {
             n = put_census_row_(
@@ -129,8 +130,8 @@ std::span<const reactor::LinkDecoderDecl> SessionRows::census_rows(
     }
 
     if (current.has_value()
-        && session_.terms().polls_status
-        && !bindings_.record().identity.policy().front_end) {
+        && cx.session.terms().polls_status
+        && !cx.bindings.record().identity.policy().front_end) {
 
         n = put_census_row_(
             out,
@@ -148,7 +149,7 @@ std::span<const reactor::LinkDecoderDecl> SessionRows::census_rows(
         );
 
         const bool polls = link_carries(events_route_);
-        if (polls && bindings_.declares_info())
+        if (polls && cx.bindings.declares_info())
             n = put_census_row_(out, n, info_poll_.census_row(info_row_));
 
         if (polls)
@@ -184,9 +185,9 @@ std::optional<bool> SessionRows::latch_osd_edge() {
     return std::nullopt;
 }
 
-void SessionRows::publish_status_word() noexcept {
+void SessionRows::publish_status_word(const RowsCtx& cx) noexcept {
     TASTY_SEAT_BODY(SessionRows);
-    status_scratch_ = session_.status().value();
+    status_scratch_ = cx.session.status().value();
     status_cell_.publish(status_scratch_);
 }
 
@@ -195,26 +196,27 @@ void SessionRows::on_fabric_reprogrammed() noexcept {
     status_decoder_.on_fabric_reprogrammed();
 }
 
-void SessionRows::disarm_polls() noexcept {
+void SessionRows::disarm_polls(const RowsCtx& cx) noexcept {
     TASTY_SEAT_BODY(SessionRows);
-    info_poll_.arm(false, bindings_.generation());
-    rumble_poll_.arm(false, bindings_.generation());
+    info_poll_.arm(false, cx.bindings.generation());
+    rumble_poll_.arm(false, cx.bindings.generation());
     for (DeclaredPoll& poll : declared_polls_)
-        poll.reader.arm(false, bindings_.generation());
+        poll.reader.arm(false, cx.bindings.generation());
 }
 
 void SessionRows::arm_session_polls(
     bool front_end,
-    std::span<const proto::user_io::PollShape> declared
+    std::span<const proto::user_io::PollShape> declared,
+    const RowsCtx& cx
 ) noexcept {
     TASTY_SEAT_BODY(SessionRows);
-    info_poll_.arm(!front_end && bindings_.declares_info(), bindings_.generation());
-    rumble_poll_.arm(!front_end, bindings_.generation());
+    info_poll_.arm(!front_end && cx.bindings.declares_info(), cx.bindings.generation());
+    rumble_poll_.arm(!front_end, cx.bindings.generation());
     for (DeclaredPoll& poll : declared_polls_) {
         bool declares = false;
         for (const proto::user_io::PollShape shape : declared)
             declares = declares || shape == poll.reader.shape();
-        poll.reader.arm(declares, bindings_.generation());
+        poll.reader.arm(declares, cx.bindings.generation());
     }
 }
 

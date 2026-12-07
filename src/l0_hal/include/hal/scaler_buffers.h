@@ -12,6 +12,8 @@
 #include "hal/aperture_region.h"
 #include "hal/fpga_aperture.h"
 #include "hal/fpga_memory.h"
+#include "hal/node_region.h"
+#include "hal/region_decl.h"
 #include "hal/phys_region.h"
 #include "hal/scaler_header.h"
 #include "infra/error.h"
@@ -41,6 +43,14 @@ public:
         const FpgaAperture& aperture,
         const ApertureNodeDecl& node,
         const ApertureRegion& scaler_out
+    );
+
+    [[nodiscard]] static Ex<ScalerBuffers> map(const NodeRegion& scaler_out);
+
+    [[nodiscard]] static std::optional<Ex<ScalerBuffers>> of_board(
+        std::span<const RegionDecl> regions,
+        const FpgaAperture& aperture,
+        const ApertureNodeDecl& node
     );
 
     ScalerBuffers(ScalerBuffers&&) noexcept = default;

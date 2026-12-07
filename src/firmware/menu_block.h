@@ -19,7 +19,6 @@
 #include "session_mode.h"
 #include "stores_block.h"
 #include "svc/config_snapshot.h"
-#include "thread_assembly.h"
 #include "ui/event_trace.h"
 #include "ui/fb_terminal_host.h"
 #include "ui/menu_model.h"
@@ -34,6 +33,8 @@ class ProcessTitle;
 
 namespace mister::fw {
 
+struct MenuWires;
+
 class MenuBlock final : public SessionMode::Face {
     TASTY_SEAT_EXEMPT(boot);
 
@@ -43,6 +44,7 @@ public:
         const DeviceBlock::Parts& parts,
         OpenVerdict& verdict,
         LauncherBlock& launcher,
+        MenuWires& wires,
         infra::OptRef<os::ProcessTitle> title
     );
     MenuBlock(const MenuBlock&) = delete;
@@ -53,7 +55,13 @@ public:
 private:
     void on_open() noexcept override;
     void on_route_pages(app::ICmdVerbSink& route) noexcept override;
-    void on_latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept override;
+    void on_latch(const svc::ConfigSnapshot& c) noexcept override;
+    [[nodiscard]] std::optional<app::hd::HdOsdMain> on_make_hd_main(
+        const MainCx& cx
+    ) noexcept override;
+    [[nodiscard]] std::optional<app::connect::ConnectMain> on_make_connect_main(
+        const MainCx& cx
+    ) noexcept override;
 
     const os::IClock& clock_;
     const char* diag_path_;

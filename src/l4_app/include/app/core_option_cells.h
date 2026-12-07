@@ -85,7 +85,7 @@ public:
         Host& operator=(const Host&) = default;
     };
 
-    CoreOptionCells() noexcept = default;
+    CoreOptionCells(OptionCell& option, ConfigValueCell& config_value) noexcept;
 
     using Result = ILinkEncoder::Outcome;
     Result on(const proto::LinkOp::BindSlotConfig& a, const LinkOpCtx& ctx, Host& host) noexcept;
@@ -147,11 +147,11 @@ private:
     DipChoices dip_choices_scratch_{};
     DipChoicesCell dip_choices_cell_{};
     OptionTable option_scratch_{};
-    OptionCell option_cell_{};
+    OptionCell& option_cell_;
 
     void publish_config_value_(infra::OptRef<cores::Core> core) noexcept;
     ConfigValueImage config_value_scratch_{};
-    ConfigValueCell config_value_cell_{};
+    ConfigValueCell& config_value_cell_;
     bool config_value_live_ = false;
     Tally tally_{};
 };

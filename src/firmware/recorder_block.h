@@ -23,13 +23,15 @@
 #include "boot_parts.h"
 #include "device_block.h"
 #include "hal/scaler_buffers.h"
+#include "recorder_wires.h"
+#include "infra/xthread/park_fds.h"
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/wake_flag.h"
+#include "main_cx.h"
 #include "os/nanosleep_delay.h"
 #include "os/thread_cpu_clock.h"
-#include "thread_assembly.h"
 
 namespace mister::fw {
 
@@ -40,13 +42,34 @@ public:
     RecorderBlock(
         const BootParts& plat,
         const DeviceBlock::Parts& parts,
+        RecorderWires& wires,
         OpenVerdict& verdict,
         const app::ReplayStatusCell& replay_status
     );
     RecorderBlock(const RecorderBlock&) = delete;
     RecorderBlock& operator=(const RecorderBlock&) = delete;
 
-    void open_seats(ThreadAssembly::SeatMains& mains) noexcept;
+    [[nodiscard]] std::optional<app::capture::CaptureMain> make_capture_main(
+        const MainCx&
+    ) noexcept;
+    [[nodiscard]] std::optional<app::capture::EncodeMain> make_encode_main(const MainCx&) noexcept;
+    [[nodiscard]] std::optional<app::capture::RecWriteMain> make_rec_write_main(
+        const MainCx&
+    ) noexcept;
+
+    [[nodiscard]] app::capture::RecorderStatusCell& status() noexcept { return wires_.rec_status_; }
+
+    [[nodiscard]] app::capture::EncodeStatusCell& encode_status() noexcept {
+        return wires_.encode_status_;
+    }
+
+    [[nodiscard]] app::capture::RecWriteStatusCell& rec_write_status() noexcept {
+        return wires_.rec_write_status_;
+    }
+
+    [[nodiscard]] app::capture::AviWriteStatusCell& avi_write_status() noexcept {
+        return wires_.avi_write_status_;
+    }
 
 private:
     [[nodiscard]] static std::optional<hal::ScalerBuffers> map_scaler_buffers(
@@ -55,19 +78,7 @@ private:
     );
 
 public:
-    xthread::WakeFlag capture_wake_{};
-    app::capture::RecControlChannel rec_control_{capture_wake_, xthread::Polled{}};
-    app::capture::RecorderStatusCell rec_status_{};
-    app::capture::EncodeStatusCell encode_status_{};
-    app::capture::RecWriteStatusCell rec_write_status_{};
-    xthread::WakeFlag encode_wake_{};
-    xthread::WakeFlag rec_write_wake_{};
-    app::capture::RawFrameChannel raw_frames_{encode_wake_, xthread::Polled{}};
-
-    app::capture::SidecarRing sidecar_ring_{rec_write_wake_};
-    app::capture::AviWriteStatusCell avi_write_status_{};
-    app::capture::ChunkChannel chunks_{rec_write_wake_, xthread::Polled{}};
-
+    RecorderWires& wires_;
     os::ThreadCpuClock encode_cpu_{};
     os::NanosleepDelay encode_delay_{};
     os::NanosleepDelay capture_delay_{};
@@ -76,9 +87,9 @@ public:
     app::capture::FrameHasher hasher_;
     app::capture::SidecarWriter sidecar_writer_;
     app::capture::AviWriter avi_writer_;
-    std::optional<app::capture::CaptureMain> capture_main_;
-    std::optional<app::capture::EncodeMain> encode_main_;
-    std::optional<app::capture::RecWriteMain> rec_write_main_;
+    std::optional<xthread::ParkFds> capture_fds_;
+    std::optional<xthread::ParkFds> encode_fds_;
+    std::optional<xthread::ParkFds> rec_write_fds_;
     app::RecorderControl recorder_;
 };
 

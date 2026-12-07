@@ -13,6 +13,7 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "ui/audio_filter_rows.h"
 #include "ui/cores_entry.h"
 #include "ui/page.h"
 #include "ui/page_context.h"
@@ -23,6 +24,7 @@
 namespace mister::app {
 class ICmdVerbSink;
 class UiRequestRing;
+class VideoFilterDesk;
 }
 
 #include "ui/reboot_hold.h"
@@ -37,13 +39,16 @@ enum class SystemItem : std::uint8_t {
     SwitchStorage = 1,
     RemapKeyboard = 2,
     DefineJoystick = 3,
-    Scripts = 4,
-    Help = 5,
-    SaveSettings = 6,
-    Reboot = 7,
-    Autosave = 8,
-    UseHd = 9,
-    Exit = 10,
+    VideoProc = 4,
+    AudioEnable = 5,
+    AudioFile = 6,
+    Scripts = 7,
+    Help = 8,
+    SaveSettings = 9,
+    Reboot = 10,
+    Autosave = 11,
+    UseHd = 12,
+    Exit = 13,
 
     kCount,
 };
@@ -55,6 +60,9 @@ inline constexpr infra::IndexedArray<SystemItem, kSystemItemTotal, RowIndex> kSy
         SystemItem::SwitchStorage,
         SystemItem::RemapKeyboard,
         SystemItem::DefineJoystick,
+        SystemItem::VideoProc,
+        SystemItem::AudioEnable,
+        SystemItem::AudioFile,
         SystemItem::Scripts,
         SystemItem::Help,
         SystemItem::SaveSettings,
@@ -115,19 +123,12 @@ public:
         return PageId::System;
     }
 
-    MenuMask mask() const override {
-        TASTY_SEAT_BODY(SystemPage);
-        MenuMask m = dense_mask(kSystemItemCount);
-        if (!session_.core_loaded)
-            m = m.without(system_row_of(SystemItem::SaveSettings));
-        if (!session_.shows_hd_switch())
-            m = m.without(system_row_of(SystemItem::UseHd));
-        return m;
-    }
+    MenuMask mask() const override;
 
     void set_selection(RowIndex i) override {
         TASTY_SEAT_BODY(SystemPage);
         sel_ = i;
+        first_line_ = viewport_();
     }
 
     RowIndex selection() const override {
@@ -160,11 +161,22 @@ public:
 
     infra::Tally refusals() const noexcept override {
         TASTY_SEAT_BODY(SystemPage);
-        return refusals_.sum(scripts_.refusals()).sum(cores_.refusals());
+        return refusals_.sum(scripts_.refusals())
+            .sum(cores_.refusals())
+            .sum(audio_rows_.refusals());
     }
 
 private:
     bool item_selected(SystemItem it) const noexcept { return sel_ == system_row_of(it); }
+
+    [[nodiscard]] bool shown_(SystemItem it) const noexcept;
+
+    [[nodiscard]] RowCount extras_() const noexcept;
+
+    [[nodiscard]] RowIndex line_at_(proto::OsdRow base) const noexcept;
+    [[nodiscard]] RowIndex line_of_(SystemItem it) const noexcept;
+
+    [[nodiscard]] RowIndex viewport_() const noexcept;
 
     template <class Visit>
     void for_each_row(Visit&& visit) const;
@@ -173,12 +185,14 @@ private:
     Transition open_cores_(bool recents_first);
     Transition reboot_release(const UiEvent& ev);
     Transition use_hd_();
+    Transition select_filter_row_(SystemItem it);
     Transition toggle_autosave_();
     [[nodiscard]] bool ask_reboot_();
 
     SystemFacts facts_{};
     SessionFacts session_{};
     RowIndex sel_{};
+    RowIndex first_line_{};
     infra::Tally refusals_{};
     std::uint32_t published_ = 0;
 
@@ -189,6 +203,8 @@ private:
     infra::OptRef<app::UiRequestRing> ui_requests_{};
     ScriptsEntry scripts_;
     CoresEntry cores_{};
+    infra::OptRef<app::VideoFilterDesk> filters_{};
+    AudioFilterRows audio_rows_{};
 };
 
 std::unique_ptr<SystemPage> make_system_page(const SystemFacts& facts, const SessionFacts& session);

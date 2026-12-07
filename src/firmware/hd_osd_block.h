@@ -3,6 +3,8 @@
 
 #include <optional>
 
+#include "app/hd/hd_flip_slot.h"
+#include "app/hd/hd_osd_ask.h"
 #include "app/hd/hd_osd_main.h"
 #include "app/hd/hd_osd_screen.h"
 #include "app/hd/hd_osd_status.h"
@@ -17,13 +19,24 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/wake_flag.h"
+#include "main_cx.h"
 #include "open_verdict.h"
 #include "os/clock.h"
 #include "os/ui_vt_console.h"
 #include "svc/config_snapshot.h"
-#include "thread_assembly.h"
 
 namespace mister::fw {
+
+struct HdOsdBlockWires {
+    TASTY_SEAT_EXEMPT(boot);
+
+    explicit HdOsdBlockWires(xthread::WakeFlag& hd_wake) noexcept
+        : hd_flips_(xthread::Polled{}, hd_wake) {}
+
+    app::hd::HdOsdAskCell hd_ask_{};
+    app::hd::HdOsdStatusCell hd_status_{};
+    app::hd::HdFlipChannel hd_flips_;
+};
 
 class HdOsdBlock {
     TASTY_SEAT_EXEMPT(boot);
@@ -35,30 +48,30 @@ public:
         app::HpsFramebuffer& fb,
         const app::IOutputGeometry& output,
         const app::VideoStatsCell& stats,
+        HdOsdBlockWires& wires,
+        xthread::WakeFlag& hd_wake,
         OpenVerdict& verdict
     );
     HdOsdBlock(const HdOsdBlock&) = delete;
     HdOsdBlock& operator=(const HdOsdBlock&) = delete;
 
-    [[nodiscard]] bool open_seat(
-        const svc::ConfigSnapshot& c,
-        ThreadAssembly::SeatMains& mains
-    ) noexcept;
+    void latch(const svc::ConfigSnapshot& c) noexcept;
+    [[nodiscard]] std::optional<app::hd::HdOsdMain> make_main(const MainCx& cx) noexcept;
 
     [[nodiscard]] infra::OptRef<app::hd::HdOsdScreen> screen() noexcept;
 
-    app::hd::HdOsdAskCell hd_ask_{};
-    app::hd::HdOsdStatusCell hd_status_{};
-    xthread::WakeFlag hd_wake_{};
+    [[nodiscard]] const app::hd::HdOsdStatusCell& status() const noexcept {
+        return wires_.hd_status_;
+    }
+
+    HdOsdBlockWires& wires_;
     std::optional<xthread::ParkFds> hd_fds_{};
-    app::hd::HdFlipChannel hd_flips_{xthread::Polled{}, hd_wake_};
 
     bool hd_raster_ = false;
     app::hd::HdRenderer hd_renderer_;
 
     os::UiVtConsole hd_vt_console_{};
     app::hd::HdOsdScreen hd_screen_;
-    std::optional<app::hd::HdOsdMain> hd_main_;
 
 private:
     std::optional<app::hd::HdRenderer::Frame> map_frame_(

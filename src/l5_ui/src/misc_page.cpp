@@ -2,9 +2,11 @@
 #include "ui/misc_page.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "app/types.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
@@ -24,12 +26,29 @@ constexpr std::string_view kTitle = "Misc. Options";
 constexpr std::string_view kConfigText = " Config:";
 constexpr std::string_view kExitText = "            exit";
 
+constexpr std::string_view kConfigLabel = "Config";
+constexpr std::string_view kExitLabel = "Exit";
+
 constexpr proto::OsdRow kConfigRow{10};
 constexpr proto::OsdRow kExitRow{15};
 
-constexpr RowIndex kConfigOrdinal{0};
-constexpr RowIndex kExitOrdinal{1};
-constexpr RowCount kMiscRows{2};
+struct ItemRow {
+    MiscItem item;
+    proto::OsdRow row;
+};
+
+constexpr std::array<ItemRow, infra::ordinal(MiscItem::Exit) + 1> kItemRows{{
+    {MiscItem::Config, kConfigRow},
+    {MiscItem::Exit, kExitRow},
+}};
+
+[[nodiscard]] std::optional<MiscItem> item_at(proto::OsdRow row) noexcept {
+    for (const ItemRow& r : kItemRows) {
+        if (r.row == row)
+            return r.item;
+    }
+    return std::nullopt;
+}
 
 enum : std::size_t { kChoiceCount = svc::kMaxAltInis + 1 };
 
@@ -46,7 +65,43 @@ void MiscPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(MiscPage);
     asks_ = ctx.ui_requests;
     choice_ = ini_.sample().value.active;
-    sel_ = kExitOrdinal;
+    sel_ = MiscItem::Exit;
+}
+
+MiscPage::Shown MiscPage::shown_items_() const {
+    Shown o;
+    for (const ItemRow& r : kItemRows) {
+        o.count.slot_after(o.items) = r.item;
+        o.count += kOneRow;
+    }
+    return o;
+}
+
+MiscItem MiscPage::selected_() const {
+    const Shown o = shown_items_();
+    for (const RowIndex at : rows(o.count)) {
+        if (o.view()[at] == sel_)
+            return sel_;
+    }
+    return MiscItem::Exit;
+}
+
+RowIndex MiscPage::selection() const {
+    TASTY_SEAT_BODY(MiscPage);
+    const Shown o = shown_items_();
+    const MiscItem want = selected_();
+    for (const RowIndex at : rows(o.count)) {
+        if (o.view()[at] == want)
+            return at;
+    }
+    return RowIndex{};
+}
+
+void MiscPage::set_selection(RowIndex i) {
+    TASTY_SEAT_BODY(MiscPage);
+    const Shown o = shown_items_();
+    if (const infra::OptRef<const MiscItem> item = o.view().find(i))
+        sel_ = *item;
 }
 
 PageFacts MiscPage::facts() const {
@@ -58,7 +113,7 @@ PageFacts MiscPage::facts() const {
 
 MenuMask MiscPage::mask() const {
     TASTY_SEAT_BODY(MiscPage);
-    return dense_mask(kMiscRows);
+    return dense_mask(shown_items_().count);
 }
 
 bool MiscPage::present(svc::IniChoice c) const noexcept {
@@ -124,19 +179,45 @@ std::string MiscPage::row_text(proto::OsdRow row) const {
     return text;
 }
 
+app::hd::PageDescription::Row MiscPage::hd_row_(MiscItem item) const {
+    using Kind = app::hd::PageDescription::RowKind;
+    app::hd::PageDescription::Row r{};
+    switch (item) {
+        case MiscItem::Config:
+            r.kind = Kind::Value;
+            (void)r.label.assign(kConfigLabel);
+            (void)r.value.assign(ini_.sample().value.index.label_for(choice_));
+            r.steps = true;
+            break;
+        case MiscItem::Exit:
+            r.kind = Kind::Action;
+            (void)r.label.assign(kExitLabel);
+            break;
+    }
+    r.selected = item == selected_();
+    return r;
+}
+
 bool MiscPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(MiscPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowRight;
     const RowCount height = osd_height();
+    const MiscItem sel = selected_();
+    (void)out.window(selection(), shown_items_().count);
     for (const RowIndex r : rows(height)) {
         const OsdRow at = osd_row_at(r.before());
+        const std::optional<MiscItem> item = item_at(at);
+        const bool live = item.has_value();
         ClassicMarks marks{};
-        marks.inverted = (at == kConfigRow && sel_ == kConfigOrdinal)
-            || (at == kExitRow && sel_ == kExitOrdinal);
+        marks.inverted = live && *item == sel;
         marks.arrow = at == kExitRow ? OsdRenderer::kArrowRight : OsdRenderer::kArrowNone;
         PageRow row;
         row.classic = classic_row(at, row_text(at), marks);
+        if (live) {
+            row.has_hd = true;
+            row.hd = hd_row_(*item);
+        }
         if (!out.push(row))
             break;
     }
@@ -148,7 +229,8 @@ Transition MiscPage::handle(const UiEvent& ev) {
     if (ev.buttons.intersects({UiEvent::Menu}))
         return Transition::leave();
 
-    if (sel_ == kConfigOrdinal) {
+    const MiscItem sel = selected_();
+    if (sel == MiscItem::Config) {
         if (ev.buttons.intersects({UiEvent::Left | UiEvent::Minus})) {
             cycle(false);
             return Transition{};

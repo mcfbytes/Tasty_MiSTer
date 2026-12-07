@@ -12,23 +12,23 @@ namespace mister::svc {
 
 IoMain::IoMain(
     xthread::ParkFds fds,
-    infra::OptRef<xthread::WakeFlag> asker,
+    xthread::PauseLatch& pause,
     infra::OptRef<IoPassCell> pass
 ) noexcept
     : wake_(fds.wake()),
-      pause_(wake_, asker),
+      pause_(pause),
       stop_(std::move(fds).take_stop()),
       pass_cell_(pass),
       park_(wake_, stop_) {}
 
 IoMain::IoMain(
     xthread::ParkFds fds,
-    infra::OptRef<xthread::WakeFlag> asker,
+    xthread::PauseLatch& pause,
     const os::EpollSet& doorbells,
     infra::OptRef<IoPassCell> pass
 ) noexcept
     : wake_(fds.wake()),
-      pause_(wake_, asker),
+      pause_(pause),
       stop_(std::move(fds).take_stop()),
       pass_cell_(pass),
       park_(wake_, stop_, doorbells.fd()) {}

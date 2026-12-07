@@ -8,14 +8,8 @@ namespace mister::app {
 CoreTenancy::CoreTenancy(const Wiring& g) noexcept
     : bay_(g.bay),
       releases_(g.releases),
-      binder_(g.binder),
-      session_(g.session),
-      bindings_(g.bindings),
-      machine_(g.machine),
       advise_site_(g.advise_site),
       clock_(g.clock),
-      slots_(g.slots),
-      session_tally_(g.session_tally),
       log_lane_(g.log_lane.producer()),
       storage_life_(g.storage_life),
       mailbox_(g.mailbox),
@@ -29,12 +23,12 @@ proto::BlockSlotMask CoreTenancy::poisoned_slots() const noexcept {
     return m;
 }
 
-Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a) {
+Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx& cx) {
     TASTY_SEAT_BODY(CoreTenancy);
     using Built = proto::LinkOp::Built;
 
     if (drop_owed_)
-        settle_retire(RetireEnd::Adopt);
+        settle_retire(RetireEnd::Adopt, cx);
     if (mailbox_)
         mailbox_->forget();
     switch (a.outcome) {
@@ -44,13 +38,13 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a) {
             return {};
         case Built::NoStorage:
 
-            machine_.close(
+            cx.machine.close(
                 Event::ConfStrOnlySession{.cause = Event::ConfStrOnlyCause::NoStorage},
                 ERR_SITE()
             );
             return {};
         case Built::RegistryMiss:
-            machine_.close(
+            cx.machine.close(
                 Event::ConfStrOnlySession{.cause = Event::ConfStrOnlyCause::RegistryMiss},
                 ERR_SITE()
             );
@@ -83,32 +77,32 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a) {
         (void)disks_->attach(built.disk_servants);
 
     if (built.fed_ring.has_value())
-        (void)binder_.adopt_fed_ring(std::move(*built.fed_ring));
+        (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring));
     const cores::CoreAdopt adopting{
-        .session = session_,
-        .declares_turbo = bindings_.declares_turbo()
+        .session = cx.session,
+        .declares_turbo = cx.bindings.declares_turbo()
     };
     if (auto r = current_->adopt(adopting); !r) {
-        binder_.release_feeder();
-        drop_borrow_();
+        cx.binder.release_feeder();
+        drop_borrow_(cx);
         return r;
     }
     return {};
 }
 
-void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows) {
+void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows, const TenancyCtx& cx) {
     TASTY_SEAT_BODY(CoreTenancy);
     if (current_.has_value()) {
 
         if (auto r = current_->shutdown(); !r) {
-            machine_.advise(Event::SessionAdvisory{.why = r.error().code}, advise_site_);
+            cx.machine.advise(Event::SessionAdvisory{.why = r.error().code}, advise_site_);
         }
 
         current_->retire();
         ++tally_.core_shutdowns;
 
         if (retiring_.gen.built())
-            abandon_retiring_(false);
+            abandon_retiring_(false, cx.tally);
         retiring_ = Retiree{
             .slot = adopted_slot_,
             .gen = adopted_gen_,
@@ -127,23 +121,23 @@ void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows) {
     drop_owed_ = true;
 }
 
-void CoreTenancy::settle_retire(RetireEnd end) noexcept {
+void CoreTenancy::settle_retire(RetireEnd end, const TenancyCtx& cx) noexcept {
     TASTY_SEAT_BODY(CoreTenancy);
     const bool polling = end == RetireEnd::Poll || end == RetireEnd::Round;
     if (retiring_.gen.built()) {
-        const bool home = poll_retiree_(retiring_);
+        const bool home = poll_retiree_(retiring_, cx.slots);
         const bool expired = retire_due_.expired(clock());
         if (home) {
             release_retiree_(retiring_);
             retiring_ = Retiree{};
         } else if (polling && !expired) {
-            settle_abandoned_();
+            settle_abandoned_(cx.slots);
             return;
         } else {
-            abandon_retiring_(end != RetireEnd::Exit && expired);
+            abandon_retiring_(end != RetireEnd::Exit && expired, cx.tally);
         }
     }
-    settle_abandoned_();
+    settle_abandoned_(cx.slots);
     if (!drop_owed_)
         return;
     drop_owed_ = false;
@@ -151,7 +145,7 @@ void CoreTenancy::settle_retire(RetireEnd end) noexcept {
     if (discs_)
         discs_->release();
 
-    binder_.release_feeder();
+    cx.binder.release_feeder();
     if (retire_logs_) {
         retire_logs_ = false;
         const LogInstant now = log_now();
@@ -160,7 +154,7 @@ void CoreTenancy::settle_retire(RetireEnd end) noexcept {
     }
 }
 
-void CoreTenancy::drop_borrow_() noexcept {
+void CoreTenancy::drop_borrow_(const TenancyCtx& cx) noexcept {
     current_.reset();
     Retiree refused{
         .slot = adopted_slot_,
@@ -172,13 +166,13 @@ void CoreTenancy::drop_borrow_() noexcept {
     };
     adopted_slot_ = proto::LinkOp::AdoptCore::kNoSlot;
     adopted_gen_ = {};
-    if (poll_retiree_(refused)) {
+    if (poll_retiree_(refused, cx.slots)) {
         release_retiree_(refused);
         return;
     }
 
     if (retiring_.gen.built())
-        abandon_retiring_(false);
+        abandon_retiring_(false, cx.tally);
     retiring_ = refused;
     retire_due_ = os::Deadline::in(clock(), kCoreRetireBoundNs);
 }
@@ -190,14 +184,14 @@ void CoreTenancy::release_(proto::CoreBaySlot slot, proto::BuildGeneration gen) 
     releases_.publish(released_);
 }
 
-bool CoreTenancy::poll_retiree_(Retiree& r) noexcept {
+bool CoreTenancy::poll_retiree_(Retiree& r, proto::link::BlockSlots& slots) noexcept {
 
     proto::NoBlockRoles none;
     for (std::uint8_t i = 0; i < proto::kBlockSlots; ++i) {
         const proto::SlotIndex si{i};
         if (!r.mask.contains(si))
             continue;
-        if (!r.sent.contains(si) && slots_.submit_detach(si, none)) {
+        if (!r.sent.contains(si) && slots.submit_detach(si, none)) {
             r.sent = r.sent.with(si);
             continue;
         }
@@ -211,10 +205,10 @@ bool CoreTenancy::poll_retiree_(Retiree& r) noexcept {
     return !r.held();
 }
 
-void CoreTenancy::abandon_retiring_(bool counted) noexcept {
+void CoreTenancy::abandon_retiring_(bool counted, SessionTally& tally) noexcept {
     if (counted) {
         ++tally_.core_abandons;
-        session_tally_.last_error = retiring_.mask.refusal(Errc::timeout, ERR_SITE());
+        tally.last_error = retiring_.mask.refusal(Errc::timeout, ERR_SITE());
     }
     for (Retiree& a : abandoned_) {
         if (a.gen.built())
@@ -236,11 +230,11 @@ void CoreTenancy::release_retiree_(const Retiree& r) noexcept {
             release_(s, infra::at_index(gens, s));
 }
 
-void CoreTenancy::settle_abandoned_() noexcept {
+void CoreTenancy::settle_abandoned_(proto::link::BlockSlots& slots) noexcept {
     for (Retiree& a : abandoned_) {
         if (!a.gen.built())
             continue;
-        if (a.held() && !poll_retiree_(a))
+        if (a.held() && !poll_retiree_(a, slots))
             continue;
         release_retiree_(a);
         a = Retiree{};

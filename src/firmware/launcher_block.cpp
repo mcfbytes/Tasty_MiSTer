@@ -6,14 +6,15 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "open_verdict.h"
+#include "wires.h"
 
 namespace mister::fw {
 
 DeviceBlock::Parts::Frontend LauncherBlock::device_front() noexcept {
     return DeviceBlock::Parts::Frontend{
-        .launcher_demand = infra::OptRef{launcher_demand_},
+        .launcher_demand = infra::OptRef{wires_.launcher_demand_},
         .launcher_wake = infra::OptRef<xthread::WakeFlag>{launcher_wake_},
-        .launcher_state = infra::OptRef<const app::LauncherStateCell>{launcher_state_},
+        .launcher_state = infra::OptRef<const app::LauncherStateCell>{wires_.launcher_state_},
         .launcher_keys = infra::OptRef<app::input::LauncherKeyBridge>{launcher_keys_},
         .grants_uart = true,
     };
@@ -37,28 +38,32 @@ void LauncherBlock::open_fds(OpenVerdict& verdict) noexcept {
     }
 }
 
-void LauncherBlock::open_seat(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
+void LauncherBlock::latch(DeviceBlock& device) noexcept {
     app::launcher::ScanoutChannel::Owner asker = scanout_channel_.owner();
     if (!asker)
         fatal(Error{Errc::busy, ERR_SITE(), 0}, "scanout owner minted twice");
     launcher_host_.emplace(
         std::move(seated(host_epoll_, "T-LAUNCHER bound past a refused open")),
         app::launcher::LauncherHost::Wiring{
-            .demand = launcher_demand_,
-            .state = launcher_state_,
-            .fb_ack = launcher_fb_ack_,
+            .demand = wires_.launcher_demand_,
+            .state = wires_.launcher_state_,
+            .fb_ack = wires_.launcher_fb_ack_,
             .scanout = std::move(asker),
             .console = vt_console_,
             .clock = device.clock()
         }
     );
-    launcher_main_.emplace(
+}
+
+std::optional<app::launcher::LauncherMain> LauncherBlock::make_main(const MainCx& cx) noexcept {
+    if (!launcher_host_ || !launcher_fds_)
+        return std::nullopt;
+    return std::optional<app::launcher::LauncherMain>{
+        std::in_place,
         *launcher_host_,
         std::move(seated(launcher_fds_, "T-LAUNCHER bound past a refused open")),
-        infra::OptRef{device.main_wake()}
-    );
-    mains.bind(&*launcher_main_);
-    device.grant_pause(SeatTag::Launcher, launcher_main_->pause_latch());
+        cx.wires.pauses.launcher()
+    };
 }
 
 }

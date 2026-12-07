@@ -52,6 +52,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/service_set.h
   infra/service_slot.h
   infra/seat.h
+  infra/seat_set.h
   infra/seat_owner_diag.h
   infra/seat_owner_encode.h
   infra/seat_owner_input.h
@@ -88,6 +89,7 @@ tasty_add_header_checks(tasty_infra_xthread_header_checks LIB mister_infra_xthre
   infra/xthread/park_like.h
   infra/xthread/pause_gen.h
   infra/xthread/pause_latch.h
+  infra/xthread/pause_latches.h
   infra/xthread/polled.h
   infra/xthread/pool_slot.h
   infra/xthread/release_gen.h

@@ -51,7 +51,7 @@ UiMain::UiMain(
     xthread::ParkFds fds,
     infra::OptRef<app::UartModeController::Handoffs> handoffs,
     const Wiring& wiring,
-    xthread::WakeFlag& asker
+    xthread::PauseLatch& pause
 ) noexcept
     : events_(wired_end(events.consumer(), "T-UI: RT event lane consumer minted twice")),
       owner_events_(
@@ -67,7 +67,7 @@ UiMain::UiMain(
       ui_rx_(wiring.link_rx),
       wake_(fds.wake()),
       stop_(std::move(fds).take_stop()),
-      pause_(wake_, infra::OptRef<xthread::WakeFlag>{asker}),
+      pause_(pause),
       uart_handoffs_(handoffs),
       park_(wake_, stop_, fifo_ ? fifo_->fd() : -1) {
     if (wiring.save_states)

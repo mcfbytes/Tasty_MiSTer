@@ -62,6 +62,7 @@
 #include "ui/system_facts.h"
 #include "ui/text_entry_page.h"
 #include "ui/text_entry_request.h"
+#include "ui/video_proc_page.h"
 #include "ui/wifi_advanced_plan.h"
 #include "ui/wifi_networks_plan.h"
 #include "ui/wifi_saved_plan.h"
@@ -111,6 +112,14 @@ std::unique_ptr<Page> PageFactory::build_select_ini_(
 
 std::unique_ptr<Page> PageFactory::build_misc_(PageFactory&, const PageArg&, PageContext& ctx) {
     return std::make_unique<MiscPage>(ctx.ini);
+}
+
+std::unique_ptr<Page> PageFactory::build_video_proc_(
+    PageFactory& self,
+    const PageArg&,
+    PageContext&
+) {
+    return std::make_unique<VideoProcPage>(self.hd_tree() ? OsdTree::Hd : OsdTree::Classic);
 }
 
 std::unique_ptr<Page> PageFactory::build_system_(

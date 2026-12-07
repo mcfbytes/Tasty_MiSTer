@@ -228,7 +228,7 @@ bool RtMain::drain_fio_(RoundBudget& budget) noexcept {
     }
 
     if (replay_)
-        budget.debit(RoundAct::Replay, replay_->take_round_words());
+        budget.debit(RoundAct::Replay, replay_->gate().take_round_words());
     if (frames_)
         budget.debit(RoundAct::Frames, frames_->take_round_words());
     if (scanout_)
@@ -306,7 +306,7 @@ bool RtMain::step_(RoundStep what, RoundPass& pass) {
 
         case RoundStep::InputRelay:
             if (input_)
-                input_->relay(replay_ && replay_->armed());
+                input_->relay(replay_ && replay_->gate().armed());
             return true;
 
         case RoundStep::FramesStep:
@@ -319,7 +319,7 @@ bool RtMain::step_(RoundStep what, RoundPass& pass) {
 
         case RoundStep::LampRound:
             if (lamp_)
-                lamp_->on_round(pass.tick, *disk_activity_);
+                lamp_->lamp().on_round(pass.tick, lamp_->disk_activity());
             return true;
 
         case RoundStep::InputRound:
@@ -397,7 +397,7 @@ void RtMain::drain_(
             session_->release_window();
         }
 
-        if (pads && replay_ && replay_->suppresses(*op))
+        if (pads && replay_ && replay_->gate().suppresses(*op))
             continue;
 
         if (pads && session_->drops_live_pad(*op))
@@ -411,11 +411,11 @@ void RtMain::drain_(
 
         if (replay_ && d.edge == Delivered::Edge::DownloadClosed) {
             if (const auto end = session_->last_download())
-                replay_->note_download_end(*end);
+                replay_->gate().note_download_end(*end);
         }
 
         if (replay_ && session_->tally().resets_pulsed != resets)
-            replay_->note_core_reset();
+            replay_->gate().note_core_reset();
 
         if (d.round_spent && round_cost_for(kind) == RoundCost::Payload)
             break;
@@ -466,27 +466,28 @@ void RtMain::replay_step_() noexcept {
     if (!replay_)
         return;
     const proto::LateAnswers late = session_ ? session_->take_late_answers() : proto::LateAnswers{};
-    replay_->tick(
+    replay_->gate().tick(
         replay_ready_(),
         core_edge_seq_(),
         late,
-        static_cast<std::uint32_t>(replay_ring_.size())
+        static_cast<std::uint32_t>(replay_->ring().size())
     );
-    for (unsigned n = 0; n < replay::ReplayGate::kReplayBudget && replay_->wants_record(); ++n) {
-        const auto m = replay_ring_.pop();
+    for (unsigned n = 0; n < replay::ReplayGate::kReplayBudget && replay_->gate().wants_record();
+         ++n) {
+        const auto m = replay_->ring().pop();
         if (!m)
             break;
-        infra::dispatch<infra::AllRouted>(*m, *replay_);
+        infra::dispatch<infra::AllRouted>(*m, replay_->gate());
     }
-    replay_->settle();
+    replay_->gate().settle();
 }
 
 void RtMain::frames_step_() noexcept {
     if (!frames_)
         return;
     MoviePosition movie = kNoMovieFrame;
-    if (replay_ && replay_->armed())
-        movie = replay_->status().movie_frame.value_or(kNoMovieFrame);
+    if (replay_ && replay_->gate().armed())
+        movie = replay_->gate().status().movie_frame.value_or(kNoMovieFrame);
     frames_->settle(replay_ready_(), core_edge_seq_(), movie);
 }
 

@@ -78,6 +78,7 @@ public:
 
     struct Wires {
         xthread::WakeFlag& wake;
+        xthread::PauseLatch& pause;
         infra::OptRef<app::UartModeController::Handoffs> uart_handoffs;
     };
 
@@ -150,7 +151,7 @@ public:
         xthread::ParkFds fds,
         infra::OptRef<app::UartModeController::Handoffs> handoffs,
         const Wiring& wiring,
-        xthread::WakeFlag& asker
+        xthread::PauseLatch& pause
     ) noexcept;
     UiMain(const UiMain&) = delete;
     UiMain& operator=(const UiMain&) = delete;
@@ -210,7 +211,7 @@ private:
     Roster coworkers_{};
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     std::uint32_t paused_link_drops_ = 0;
 

@@ -4,25 +4,23 @@
 #include <memory>
 #include <optional>
 
-#include "app/cmd_fifo.h"
-#include "app/cmd_router.h"
-#include "app/game_id_pump.h"
 #include "app/link_session.h"
 #include "app/rt_main.h"
-#include "app/screenshot_pump.h"
 #include "app/session_owner.h"
-#include "app/video_pump.h"
 #include "boot_parts.h"
-#include "device_block.h"
+#include "diag_sampler.h"
+#include "ground.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "process_main.h"
-#include "recorder_block.h"
-#include "replay_block.h"
+#include "mains.h"
+#include "open_verdict.h"
+#include "residents.h"
+#include "seat_set.h"
 #include "session_mode.h"
+#include "spine_park.h"
 #include "thread_assembly.h"
+#include "wires.h"
 
 namespace mister::fw {
 
@@ -40,48 +38,38 @@ public:
     Hub(const Hub&) = delete;
     Hub& operator=(const Hub&) = delete;
 
-    app::LinkSession& link_session() noexcept { return device_.link_session(); }
+    app::LinkSession& link_session() noexcept { return residents_.device.link_session(); }
 
-    app::SessionOwner& owner() noexcept { return device_.owner(); }
+    app::SessionOwner& owner() noexcept { return residents_.device.owner(); }
 
-    xthread::WakeFlag& main_stop() noexcept { return device_.main_stop(); }
+    xthread::WakeFlag& main_stop() noexcept { return ground_.wakes.main_stop; }
 
     void latch_boot_config() noexcept;
 
-    ThreadAssembly& threads() noexcept { return assembly_; }
+    ThreadAssembly& threads() noexcept { return threads_; }
 
-    app::RtMain& rt_main() noexcept { return rt_main_; }
+    DiagSampler& diag() noexcept { return residents_.diag_sampler; }
+
+    app::RtMain& rt_main() noexcept { return mains_->rt; }
 
     ProcessMain& process_main() noexcept {
-        return seated(process_main_, "MAIN's main read past a refused open");
+        return seated(mains_->main, "MAIN's main read past a refused open");
     }
 
-    const ThreadAssembly::SeatMains& seat_mains() const noexcept { return seat_mains_; }
+    MainSlots seat_mains() noexcept { return mains_->slots(); }
 
 private:
     Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode);
 
-    [[nodiscard]] DiagSampler::Sources diag_sources_(const BootParts& plat) noexcept;
+    Ground ground_;
 
-    std::unique_ptr<SessionMode::Front> front_;
+    Wires wires_;
 
-    DeviceBlock device_;
+    Residents residents_;
 
-    std::unique_ptr<SessionMode::Face> face_;
-    const SessionMode::Face::Parts face_parts_;
-    app::ScreenshotPump shot_pump_;
-    app::GameIdPump game_id_pump_;
-    ReplayBlock replay_;
-    RecorderBlock rec_;
-    std::unique_ptr<SessionMode::Tail> tail_;
+    std::optional<Mains> mains_;
 
-    app::CmdRouter router_;
-    std::optional<app::CmdFifo> fifo_;
-    app::RtMain rt_main_;
-
-    ThreadAssembly assembly_;
-    ThreadAssembly::SeatMains seat_mains_{};
-    std::optional<ProcessMain> process_main_;
+    ThreadAssembly threads_;
 };
 
 }

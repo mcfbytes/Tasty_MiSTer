@@ -1,5 +1,6 @@
 add_library(mister_ui STATIC
   src/arc_label.cpp
+  src/audio_filter_rows.cpp
   src/autosave_clock.cpp
   src/browser_model.cpp
   src/browser_page.cpp
@@ -62,6 +63,7 @@ add_library(mister_ui STATIC
   src/system_page.cpp
   src/transfer_tracker.cpp
   src/ui_round.cpp
+  src/video_proc_page.cpp
 )
 target_include_directories(mister_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_ui
@@ -87,6 +89,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/text_entry_page.h
   ui/text_entry_request.h
   ui/text_entry_result.h
+  ui/audio_filter_rows.h
   ui/autosave_clock.h
   ui/browse_source.h
   ui/browser_entry.h
@@ -197,6 +200,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/ui_event.h
   ui/ui_round.h
   ui/vfs_browse_source.h
+  ui/video_proc_page.h
   ui/blob_word.h
   ui/host_sample.h
   ui/joymap_blob.h

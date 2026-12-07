@@ -21,6 +21,7 @@
 #include "app/link_rx_channel.h"
 #include "app/link_tx_reader.h"
 #include "app/log_clock.h"
+#include "app/mount_ctx.h"
 #include "app/mount_status_cell.h"
 #include "app/owed_mount.h"
 #include "app/owed_save_bind.h"
@@ -88,15 +89,10 @@ public:
 
     struct Wiring {
         hal::ISpiTransport& link;
-        LinkBinder& binder;
         const os::IClock& clock;
         ICheatApply& cheats;
-        const SessionBindings& bindings;
         LinkRxChannel<SeatTag::Main>& link_rx;
-        SessionMachine& machine;
         infra::ErrorSite advise_site;
-        SessionTally& session_tally;
-        CoreOptionCells& options;
         LogLane& log_lane;
         svc::SaveSlotBackends& save_backends;
 
@@ -111,6 +107,9 @@ public:
         infra::OptRef<proto::IStorageChannel> storage_channel{};
 
         infra::OptRef<hal::DiskLamp> lamp{};
+
+        MountStatusCell& mount_status_cell;
+        SaveExtentCell& save_extent_cell;
     };
 
     explicit SlotBindings(const Wiring& g) noexcept;
@@ -139,28 +138,49 @@ public:
     [[nodiscard]] svc::Generation save_bracket_gen() const noexcept { return save_bracket_gen_; }
 
     using Result = ILinkEncoder::Outcome;
-    Result on(const proto::LinkOp::BindSlot& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::BindMount& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::StageMount& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::AnnounceMount& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::StageCheats& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::AttachSave& a, const LinkOpCtx& ctx) noexcept;
-    Result on(const proto::LinkOp::DetachSave& a, const LinkOpCtx& ctx) noexcept;
-    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::BindSlot& a, const LinkOpCtx& ctx, const MountCtx& mx) noexcept;
+    Result on(const proto::LinkOp::BindMount& a, const LinkOpCtx& ctx, const MountCtx& mx) noexcept;
+    Result on(
+        const proto::LinkOp::StageMount& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::AnnounceMount& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::StageCheats& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::AttachSave& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+    Result on(
+        const proto::LinkOp::DetachSave& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const MountCtx& mx) noexcept;
 
     void mount_save_channel(
         cores::ISaveChannel& channel,
         proto::BlockSlotMask poisoned,
-        bool remounts_saves
+        bool remounts_saves,
+        SessionTally& tally
     );
 
-    void settle(infra::OptRef<cores::Core> core) noexcept;
+    void settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
-    void settle_slot_mount(infra::OptRef<cores::Core> core) noexcept;
+    void settle_slot_mount(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
     void drop_bindings() noexcept;
 
-    void note_drop_park() noexcept;
+    void note_drop_park(const MountCtx& mx) noexcept;
 
     void forget_channel_borrows() noexcept;
 
@@ -220,7 +240,8 @@ private:
     [[nodiscard]] ILinkEncoder::Outcome perform_bound_mount_(
         const proto::LinkOp::BindMount& bm,
         const std::optional<SessionBindings::Mount>& image,
-        infra::OptRef<cores::Core> core
+        infra::OptRef<cores::Core> core,
+        const MountCtx& mx
     );
 
     [[nodiscard]] ILinkEncoder::Outcome owed_save_bind_(
@@ -235,19 +256,21 @@ private:
     ) noexcept;
 
     void settle_save_binds_() noexcept;
-    void settle_stage_mount_(infra::OptRef<cores::Core> core) noexcept;
+    void settle_stage_mount_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
     [[nodiscard]] cores::MountState present_mount_(
         infra::OptRef<cores::Core> core,
         proto::SlotIndex slot,
-        std::string_view path
+        std::string_view path,
+        const MountCtx& mx
     ) noexcept;
 
     [[nodiscard]] cores::MountState disc_backend_ready_(
         infra::OptRef<cores::Core> core,
-        proto::SlotIndex disc
+        proto::SlotIndex disc,
+        const MountCtx& mx
     ) noexcept;
 
-    void after_mount_answer_(infra::OptRef<cores::Core> core) noexcept;
+    void after_mount_answer_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
     [[nodiscard]] infra::OptRef<svc::IStorageBackend> save_backend_(proto::SlotIndex si) noexcept;
     void bind_window_slots_(infra::OptRef<cores::Core> core) noexcept;
@@ -258,24 +281,18 @@ private:
     ) noexcept;
 
     hal::ISpiTransport& link_;
-    LinkBinder& binder_;
     const os::IClock& clock_;
 
     ICheatApply& cheats_;
-
-    const SessionBindings& bindings_;
-    SessionMachine& machine_;
     const infra::ErrorSite advise_site_;
-    SessionTally& session_tally_;
-    CoreOptionCells& options_;
     LogLane::Producer log_lane_;
     infra::OptRef<const svc::Vfs> vfs_;
     infra::OptRef<svc::IStorageLifecycle> storage_life_;
     infra::OptRef<svc::IStorageBackend> disc_backend_;
     svc::SaveSlotBackends& save_backends_;
     infra::OptRef<svc::disc::ChdPrefetch> prefetch_;
-    MountStatusCell mount_status_cell_{};
-    SaveExtentCell save_extent_cell_{};
+    MountStatusCell& mount_status_cell_;
+    SaveExtentCell& save_extent_cell_;
 
     OwedMount owed_mount_;
     std::array<OwedSaveBind, SaveImageSource::kSlots + 1> owed_save_;

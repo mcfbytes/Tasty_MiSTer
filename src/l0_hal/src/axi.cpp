@@ -218,6 +218,21 @@ Ex<FpgaMemory> FpgaMemory::map_aperture(
     return map(r, access);
 }
 
+std::optional<ApertureNode> resolve_node(const char* sysfs_root, const NodeRegion& r) noexcept {
+    if (r.region().len == 0 || r.uio_name().empty())
+        return std::nullopt;
+    const auto idx = os::find_uio_node_under(sysfs_root, r.uio_name());
+    if (!idx)
+        return std::nullopt;
+    const auto addr = detail::uio_map_attr<std::uint32_t>(sysfs_root, *idx, "addr");
+    const auto size = detail::uio_map_attr<std::uint32_t>(sysfs_root, *idx, "size");
+    if (!addr || !size)
+        return std::nullopt;
+    if (os::PhysAddr{*addr} != r.region().phys || *size < r.region().len)
+        return std::nullopt;
+    return ApertureNode{.minor = *idx, .base = os::PhysAddr{*addr}, .size = *size};
+}
+
 Ex<FpgaMemory> FpgaMemory::map_window(
     const ApertureNodeDecl& node,
     const ApertureRegion& r,
@@ -353,14 +368,37 @@ Ex<FpgaMemory> FpgaMemory::map_uio(
     auto m = map_uio_pages(fd, node_base, r.region(), access);
     if (!m)
         return std::unexpected(m.error());
+    std::byte* const base = bytes_of(m->pages) + m->lead;
+    return over_uio_(r.region(), std::move(m->pages), base, access);
+}
 
+FpgaMemory FpgaMemory::over_uio_(
+    PhysRegion r,
+    os::MmioRegion pages,
+    std::byte* base,
+    os::MmioRegion::Access access
+) noexcept {
     FpgaMemory mem;
-    mem.region_ = r.region();
-    mem.map_ = std::move(m->pages);
-    mem.base_ = bytes_of(*mem.map_) + m->lead;
+    mem.region_ = r;
+    mem.map_ = std::move(pages);
+    mem.base_ = base;
     mem.mapping_ = Mapping::Uio;
     mem.access_ = access;
     return mem;
+}
+
+Ex<FpgaMemory> FpgaMemory::map_own_node(const NodeRegion& r, os::MmioRegion::Access access) {
+    const auto found = resolve_node(os::kUioClassRoot, r);
+    if (!found)
+        return std::unexpected(r.region().phys.refusal(Errc::not_found, ERR_SITE()));
+    const auto fd = detail::open_uio_node(found->minor);
+    if (!fd)
+        return std::unexpected(r.region().phys.refusal(Errc::not_found, ERR_SITE()));
+    auto m = map_uio_pages(fd->get(), found->base, r.region(), access);
+    if (!m)
+        return std::unexpected(m.error());
+    std::byte* const base = bytes_of(m->pages) + m->lead;
+    return over_uio_(r.region(), std::move(m->pages), base, access);
 }
 
 FpgaMemory::FpgaMemory(FpgaMemory&& o) noexcept

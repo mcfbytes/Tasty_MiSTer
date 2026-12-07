@@ -14,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/osd_surface.h"
+#include "surface_wires.h"
 
 namespace mister::fw {
 
@@ -30,20 +31,19 @@ public:
         const app::OsdGrantCell& grant,
         app::OsdRouteCell& route,
         app::OsdLeaseCell& lease,
-        hal::ISpiTransport& link
+        SurfaceWires& wires
     ) noexcept;
     SurfaceBlock(const SurfaceBlock&) = delete;
     SurfaceBlock& operator=(const SurfaceBlock&) = delete;
 
     [[nodiscard]] Parts parts() noexcept;
 
-    [[nodiscard]] app::OsdWire& wire() noexcept { return osd_wire_; }
+    [[nodiscard]] app::OsdWire& wire() noexcept { return wires_.wire(); }
 
     [[nodiscard]] app::OsdEndpoints endpoints() noexcept { return osd_endpoints_; }
 
 private:
-    proto::OsdSurface surface_;
-    app::OsdWire osd_wire_;
+    SurfaceWires& wires_;
     app::LwOsdEndpoint lw_osd_;
     app::OcramOsdEndpoint ocram_osd_;
 

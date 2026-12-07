@@ -17,6 +17,7 @@
 #include "proto/types.h"
 #include "svc/afilter_parser.h"
 #include "svc/audio_service.h"
+#include "svc/filter_files.h"
 #include "svc/filter_wire_image.h"
 
 namespace mister::svc {
@@ -55,10 +56,20 @@ public:
         return model_.filter_enable();
     }
 
+    [[nodiscard]] bool filter_answered() const noexcept {
+        return filter_enable() != svc::AfilterEnable::Unsupported;
+    }
+
     [[nodiscard]] std::string_view filter_name() const noexcept { return filter_name_; }
 
     void set_filter_enabled(bool on) noexcept;
     void set_filter(std::string_view name) noexcept;
+
+    void step_filter(svc::FileStep step);
+
+    [[nodiscard]] std::string filter_picker_start() const;
+
+    [[nodiscard]] bool filter_dir_present() const;
 
     void on_runtime_probe_reply(proto::ReplyWord r, proto::StageGen gen) noexcept;
 

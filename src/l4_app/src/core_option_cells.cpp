@@ -7,6 +7,10 @@
 
 namespace mister::app {
 
+CoreOptionCells::CoreOptionCells(OptionCell& option, ConfigValueCell& config_value) noexcept
+    : option_cell_(option),
+      config_value_cell_(config_value) {}
+
 void CoreOptionCells::answer_no_bytes_(
     Host& host,
     proto::SaveKind kind,

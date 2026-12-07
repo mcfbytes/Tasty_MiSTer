@@ -26,6 +26,7 @@
 #include "infra/error.h"
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
+#include "infra/seat_set.h"
 #include "infra/xthread/pause_gen.h"
 #include "infra/xthread/counter.h"
 #include "infra/xthread/pause_latch.h"
@@ -147,6 +148,15 @@ public:
             policy.ddr,
             policy.pause_at
         };
+    }
+
+    [[nodiscard]] infra::SeatSet served_pauses() const noexcept {
+        infra::SeatSet live;
+        for (const GrantedSeat& seat : seats_) {
+            if (seat.granted())
+                live.insert(seat.seat);
+        }
+        return live;
     }
 
     [[nodiscard]] bool on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host);

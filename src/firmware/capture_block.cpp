@@ -14,13 +14,15 @@ using namespace mister;
 CaptureBlock::CaptureBlock(
     const BootParts& plat,
     const app::VideoGeometryCell& geometry,
+    CaptureWires& wires,
     OpenVerdict& verdict
 ) noexcept
-    : frame_src_(open_source_(plat, geometry, verdict)) {}
+    : wires_{wires},
+      frame_src_(open_source_(plat, geometry, verdict)) {}
 
 CaptureBlock::Parts CaptureBlock::parts() noexcept {
     return Parts{
-        .shots = shots_,
+        .shots = wires_.shots_,
         .source = frame_src_ ? infra::OptRef<app::capture::IFrameSource>{*frame_src_}
                              : infra::OptRef<app::capture::IFrameSource>{},
     };
@@ -31,15 +33,28 @@ std::optional<app::capture::ScalerFrameSource> CaptureBlock::open_source_(
     const app::VideoGeometryCell& geometry,
     OpenVerdict& verdict
 ) noexcept {
-    const auto region = hal::BoardRegions::aperture_region(plat.regions, hal::RegionId::ScalerOut);
-    if (!region)
+    auto w = map_scaler_out_(plat);
+    if (!w)
         return std::nullopt;
-    auto w = hal::FpgaMemory::map(*region, os::MmioRegion::Access::ReadOnly);
-    if (!w) {
-        verdict.refuse("screenshot: FpgaMemory::map(scaler-out)", w.error());
+    if (!*w) {
+        verdict.refuse("screenshot: FpgaMemory::map(scaler-out)", w->error());
         return std::nullopt;
     }
-    return std::optional<app::capture::ScalerFrameSource>{std::in_place, std::move(*w), geometry};
+    return std::optional<app::capture::ScalerFrameSource>{std::in_place, std::move(**w), geometry};
+}
+
+std::optional<Ex<hal::FpgaMemory>> CaptureBlock::map_scaler_out_(const BootParts& plat) noexcept {
+    constexpr auto kRead = os::MmioRegion::Access::ReadOnly;
+    if (const auto in = hal::BoardRegions::aperture_region(
+            plat.regions,
+            hal::RegionId::ScalerOut
+        )) {
+        return hal::FpgaMemory::map(*in, kRead);
+    }
+    if (const auto own = hal::BoardRegions::node_region(plat.regions, hal::RegionId::ScalerOut)) {
+        return hal::FpgaMemory::map_own_node(*own, kRead);
+    }
+    return std::nullopt;
 }
 
 }

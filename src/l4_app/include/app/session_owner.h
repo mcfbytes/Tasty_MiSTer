@@ -16,8 +16,8 @@
 #include "app/bind_tail.h"
 #include "app/board_ops.h"
 #include "app/board_reboot.h"
-#include "app/boot_handoff.h"
 #include "app/boot_restore.h"
+#include "app/boot_start.h"
 #include "app/cheat_catalog_cell.h"
 #include "app/companion_slot.h"
 #include "app/lw_reach.h"
@@ -80,9 +80,12 @@
 #include "hal/ocram_node.h"
 #include "hal/ocram_presence.h"
 #include "hal/pin_levels.h"
+#include "hal/thread_map.h"
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
+#include "infra/seat_set.h"
 #include "infra/tally.h"
+#include "infra/xthread/pause_latches.h"
 #include "os/clock.h"
 #include "os/delay.h"
 #include "proto/reset_edge.h"
@@ -114,6 +117,8 @@ public:
         infra::OptRef<const os::EpollSet> main_doorbells{};
 
         infra::OptRef<xthread::WakeFlag> io_wake{};
+
+        xthread::PauseLatches& pauses;
     };
 
     struct BoardGrants {
@@ -227,7 +232,7 @@ public:
 
     [[nodiscard]] const BoardReboot& board_reboot() const noexcept { return reboot_; }
 
-    [[nodiscard]] BootHandoff& handoff() noexcept { return exec_handoff_; }
+    [[nodiscard]] infra::OptRef<ISleeper> sleeper() const noexcept { return ops_.sleeper; }
 
     static constexpr std::chrono::milliseconds kStartBoundMs{5000};
 
@@ -245,9 +250,11 @@ public:
 
     void set_boot_cookie(proto::MemSizeCookie c);
 
-    void latch_boot_companion(std::string_view xml) noexcept;
+    void start_boot(const BootStart& start);
 
-    void grant_pause(const hal::ThreadRole& row, xthread::PauseLatch& latch) noexcept;
+    void serve_pauses(const hal::ThreadMap& rows, infra::SeatSet live) noexcept;
+
+    [[nodiscard]] infra::SeatSet served_pauses() const noexcept;
 
     void enable_stdout_routing(std::optional<StdoutPaths> paths = std::nullopt) noexcept {
         stdout_armed_ = true;
@@ -255,11 +262,7 @@ public:
             stdout_router_.set_paths(*paths);
     }
 
-    [[nodiscard]] infra::OptRef<StdoutRouter> boot_stdout_router() noexcept;
-
-    void service_boot(const UiRequest::LoadCore& req);
-
-    void expect_boot_negotiate() noexcept;
+    [[nodiscard]] Ex<void> silence_stdout_for_boot();
 
     void on_seats_live() noexcept;
 
@@ -588,6 +591,7 @@ private:
     [[nodiscard]] std::chrono::nanoseconds log_now_() const noexcept;
 
     SwitchPark& park_;
+    xthread::PauseLatches& pauses_;
     LinkTxChannel<SeatTag::Main>& inbox_;
     LinkRxChannel<SeatTag::Main>& rx_;
 
@@ -659,12 +663,12 @@ private:
     ILoadWindowMap<seat_owner::Main>& window_map_;
     const FileTxLevelCell& ftx_level_cell_;
     WindowTally windows_{};
+
+    OcramLaneWriter download_lane_;
     LoadBelt belt_;
     ContentPick content_;
     infra::OptRef<const SaveStateFactsCell> save_state_facts_;
     GameIdCell game_id_cell_;
-
-    OcramLaneWriter download_lane_;
     LadderHostAdapter ladder_host_;
     CoreBuilder builder_;
 
@@ -673,7 +677,6 @@ private:
     std::optional<SaveStageDirector> director_;
     BoardReboot reboot_;
     CoreSwitch switch_;
-    BootHandoff exec_handoff_;
     PathText boot_companion_{};
     phase::SwitchPhase phase_{};
     std::optional<MainLogLane::Producer> log_{};

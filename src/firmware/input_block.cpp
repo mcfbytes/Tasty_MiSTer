@@ -6,18 +6,23 @@
 
 #include "app/input/input_decode.h"
 #include "infra/prelude.h"
+#include "wires.h"
 
 namespace mister::fw {
 
 using namespace mister;
 
 InputBlock::InputBlock(const InputWiring& w) noexcept
-    : core_input_{
-          app::CoreInputBinding::Ends{core_facts_, w.edge_reset, w.hotplug, w.input_ctrl.kicker()}
-      },
+    : wires_(w.wires),
+      core_input_{app::CoreInputBinding::Ends{
+          w.wires.core_facts_,
+          w.edge_reset,
+          w.hotplug,
+          w.input_ctrl.kicker()
+      }},
       joymap_{
-          .arm = capture_arm_,
-          .hit = capture_hit_,
+          .arm = w.wires.capture_arm_,
+          .hit = w.wires.capture_hit_,
           .hotplug = w.hotplug,
           .input_ctrl = w.input_ctrl.kicker()
       },
@@ -41,31 +46,28 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
       ),
       input_build_{
           w.plat.vfs,
-          app::input::InputBuild::Ends{core_facts_, w.hotplug, w.input_ctrl.kicker()},
+          app::input::InputBuild::Ends{w.wires.core_facts_, w.hotplug, w.input_ctrl.kicker()},
           w.plat.input_dir
       },
-      rt_input_kick_(w.plat.exec.kicker()),
       led_watch_(open_led_watch_(w)),
       input_pipeline_(open_pipeline_(w)),
-      input_main_(open_main_(w)) {}
+      input_fds_(open_fds_(w)) {}
 
 InputBlock::Parts InputBlock::parts() noexcept {
     return Parts{
-        .key_focus = key_focus_,
-        .gates = gates_cell_,
-        .activity = activity_,
-        .core_facts = core_facts_,
+        .key_focus = wires_.key_focus_,
+        .gates = wires_.gates_cell_,
+        .activity = wires_.activity_,
+        .core_facts = wires_.core_facts_,
         .joymap = joymap_,
         .core_input = core_input_,
         .emit = input_emit_,
-        .inbox = input_inbox_,
-        .rt_kick = rt_input_kick_,
-        .rumble_players = rumble_players_,
+        .inbox = wires_.input_inbox_,
+        .rt_kick = wires_.rt_input_kick_,
+        .rumble_players = wires_.rumble_players_,
         .build = input_build_,
         .pipeline = input_pipeline_ ? infra::OptRef<app::input::InputPipeline>{*input_pipeline_}
                                     : infra::OptRef<app::input::InputPipeline>{},
-        .main = input_main_ ? infra::OptRef<app::input::InputMain>{*input_main_}
-                            : infra::OptRef<app::input::InputMain>{},
     };
 }
 
@@ -76,10 +78,6 @@ void InputBlock::latch_cfg(
     input_build_.set_cfg_deadzone_rules(deadzones);
     if (input_pipeline_)
         input_pipeline_->latch_cfg(deadzones, rumble);
-}
-
-void InputBlock::open_seat(ThreadAssembly::SeatMains& mains) noexcept {
-    mains.bind(&seated(input_main_, "T-INPUT bound past a refused open"));
 }
 
 std::optional<app::input::HostLedWatch> InputBlock::open_led_watch_(const InputWiring& w) noexcept {
@@ -95,9 +93,9 @@ std::optional<app::input::HostLedWatch> InputBlock::open_led_watch_(const InputW
 }
 
 std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputWiring& w) noexcept {
-    const std::optional<app::input::HostLedWatch>& watch = led_watch_;
-    const auto led = watch ? infra::OptRef<const app::input::HostLedWatch>{*watch}
-                           : infra::OptRef<const app::input::HostLedWatch>{};
+    auto& watch = led_watch_;
+    const auto led = watch ? infra::OptRef<app::input::HostLedWatch>{*watch}
+                           : infra::OptRef<app::input::HostLedWatch>{};
     auto fds = app::input::InputDecode::Fds::create(w.input_ctrl, led);
     if (!fds) {
         w.verdict.refuse("T-INPUT: InputDecode::Fds::create", fds.error());
@@ -117,31 +115,31 @@ std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputW
         w.clock,
         app::input::InputDecode::Wiring{
             .diag = w.diag,
-            .inbox = input_inbox_,
-            .rt_kick = rt_input_kick_,
+            .inbox = w.wires.input_inbox_,
+            .rt_kick = w.wires.rt_input_kick_,
             .cell = w.launcher_state,
             .keys = w.launcher_keys,
             .menu_keys = w.menu_keys,
             .ctrl = w.input_ctrl,
-            .gates = gates_cell_,
-            .key_focus = key_focus_,
+            .gates = w.wires.gates_cell_,
+            .key_focus = w.wires.key_focus_,
             .hotplug = w.hotplug,
             .joy_edge_reset = w.edge_reset,
-            .activity = activity_,
-            .capture_arm = capture_arm_,
-            .capture_hit = capture_hit_,
-            .rumble_players = rumble_players_,
+            .activity = w.wires.activity_,
+            .capture_arm = w.wires.capture_arm_,
+            .capture_hit = w.wires.capture_hit_,
+            .rumble_players = w.wires.rumble_players_,
             .pads = infra::OptRef<app::input::LwPadEndpoint>{lw_pad_},
-            .core_facts = core_facts_,
+            .core_facts = w.wires.core_facts_,
             .rumble_levels = infra::OptRef<const app::RumbleLevelsCell>{w.rumble_levels},
         }
     };
 }
 
-std::optional<app::input::InputMain> InputBlock::open_main_(const InputWiring& w) noexcept {
+std::optional<xthread::ParkFds> InputBlock::open_fds_(const InputWiring& w) noexcept {
     if (!input_pipeline_)
         return std::nullopt;
-    auto park = xthread::ParkFds::create(input_wake_);
+    auto park = xthread::ParkFds::create(w.input_wake);
     if (!park) {
         w.verdict.refuse("T-INPUT: ParkFds::create", park.error());
         return std::nullopt;
@@ -150,12 +148,18 @@ std::optional<app::input::InputMain> InputBlock::open_main_(const InputWiring& w
         w.verdict.refuse("T-INPUT: InputDecode::watch", watched.error());
         return std::nullopt;
     }
+    return std::optional<xthread::ParkFds>{std::in_place, std::move(*park)};
+}
+
+std::optional<app::input::InputMain> InputBlock::make_main(const MainCx& cx) noexcept {
+    if (!input_pipeline_ || !input_fds_)
+        return std::nullopt;
     return std::optional<app::input::InputMain>{
         std::in_place,
         input_pipeline_->decode(),
-        w.input_rx,
-        std::move(*park),
-        infra::OptRef{w.main_wake}
+        cx.wires.device.input_rx_,
+        std::move(*input_fds_),
+        cx.wires.pauses.input()
     };
 }
 

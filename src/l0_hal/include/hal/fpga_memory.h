@@ -10,6 +10,7 @@
 #include "os/framebuffer.h"
 #include "os/mmio_region.h"
 #include "hal/aperture_node_decl.h"
+#include "hal/node_region.h"
 #include "hal/aperture_region.h"
 #include "hal/fbdev_placement.h"
 #include "hal/hps_ddr_region.h"
@@ -31,6 +32,11 @@ struct ApertureNode {
     const char* sysfs_root,
     const ApertureNodeDecl& node,
     const PhysRegion& r
+) noexcept;
+
+[[nodiscard]] std::optional<ApertureNode> resolve_node(
+    const char* sysfs_root,
+    const NodeRegion& r
 ) noexcept;
 
 class FpgaMemory {
@@ -58,6 +64,11 @@ public:
     [[nodiscard]] static Ex<FpgaMemory> map_aperture(
         const ApertureNodeDecl& node,
         const ApertureRegion& r,
+        os::MmioRegion::Access access = os::MmioRegion::Access::ReadWrite
+    );
+
+    [[nodiscard]] static Ex<FpgaMemory> map_own_node(
+        const NodeRegion& r,
         os::MmioRegion::Access access = os::MmioRegion::Access::ReadWrite
     );
 
@@ -107,6 +118,13 @@ public:
 
 private:
     [[nodiscard]] static Ex<FpgaMemory> map_phys(PhysRegion r, os::MmioRegion::Access access);
+
+    [[nodiscard]] static FpgaMemory over_uio_(
+        PhysRegion r,
+        os::MmioRegion pages,
+        std::byte* base,
+        os::MmioRegion::Access access
+    ) noexcept;
 
     FpgaMemory() = default;
     PhysRegion region_{};

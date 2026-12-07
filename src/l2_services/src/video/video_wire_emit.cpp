@@ -3,6 +3,7 @@
 
 #include "infra/prelude.h"
 #include "svc/video/filter_kernel.h"
+#include "svc/video/gamma_curve.h"
 #include "video_service_detail.h"
 
 namespace mister::svc::video {
@@ -53,5 +54,7 @@ namespace mister::svc::video {
     }
     return proto::send_frame(frame, proto::UioOp::SetFltCoef, chunk);
 }
+
+static_assert(kTableOps[infra::ordinal(TableOp::GammaCurve)].limit.cuts_whole<GammaEntryLevels>());
 
 }

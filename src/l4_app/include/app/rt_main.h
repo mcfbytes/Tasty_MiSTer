@@ -96,6 +96,60 @@ public:
     };
 
     struct Wiring {
+
+        class ReplayEnds {
+        public:
+            ReplayEnds(replay::ReplayGate& gate, replay::ReplayRing::Receiver ring) noexcept
+                : gate_(gate),
+                  ring_(std::move(ring)) {
+                if (!ring_)
+                    infra::fatal(Error{Errc::busy, ERR_SITE(), 0}, "ReplayEnds: no live ring end");
+            }
+
+            [[nodiscard]] static std::optional<ReplayEnds> of(
+                infra::OptRef<replay::ReplayGate> gate,
+                replay::ReplayRing::Receiver ring
+            ) noexcept {
+                if (!gate)
+                    return std::nullopt;
+                return std::optional<ReplayEnds>{std::in_place, *gate, std::move(ring)};
+            }
+
+            [[nodiscard]] replay::ReplayGate& gate() const noexcept { return gate_; }
+
+            [[nodiscard]] replay::ReplayRing::Receiver& ring() noexcept { return ring_; }
+
+        private:
+            replay::ReplayGate& gate_;
+            replay::ReplayRing::Receiver ring_;
+        };
+
+        class LampEnds {
+        public:
+            LampEnds(hal::DiskLamp& lamp, const xthread::WakeFlag& disk_activity) noexcept
+                : lamp_(lamp),
+                  disk_activity_(disk_activity) {}
+
+            [[nodiscard]] static std::optional<LampEnds> of(
+                infra::OptRef<hal::DiskLamp> lamp,
+                infra::OptRef<const xthread::WakeFlag> disk_activity
+            ) noexcept {
+                if (!lamp || !disk_activity)
+                    return std::nullopt;
+                return std::optional<LampEnds>{std::in_place, *lamp, *disk_activity};
+            }
+
+            [[nodiscard]] hal::DiskLamp& lamp() const noexcept { return lamp_; }
+
+            [[nodiscard]] const xthread::WakeFlag& disk_activity() const noexcept {
+                return disk_activity_;
+            }
+
+        private:
+            hal::DiskLamp& lamp_;
+            const xthread::WakeFlag& disk_activity_;
+        };
+
         infra::OptRef<LinkSession> session{};
         infra::OptRef<input::InputEmit> input{};
         infra::OptRef<OsdWire> osd{};
@@ -104,10 +158,8 @@ public:
         infra::OptRef<xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>> input_kick{};
         infra::OptRef<CoreFrameCounter> frames{};
         infra::OptRef<launcher::ScanoutRelay> scanout{};
-        infra::OptRef<replay::ReplayGate> replay{};
-        replay::ReplayRing::Receiver replay_ring{};
-        infra::OptRef<hal::DiskLamp> lamp{};
-        infra::OptRef<const xthread::WakeFlag> disk_activity{};
+        std::optional<ReplayEnds> replay{};
+        std::optional<LampEnds> lamp{};
     };
 
     RtMain(
@@ -122,20 +174,10 @@ public:
           timer_(wiring.timer),
           input_kick_(wiring.input_kick),
           park_(exec),
-          replay_(
-              (wiring.replay && wiring.replay_ring) ? wiring.replay
-                                                    : infra::OptRef<replay::ReplayGate>{}
-          ),
-          replay_ring_(std::move(wiring.replay_ring)),
+          replay_(std::move(wiring.replay)),
           frames_(wiring.frames),
           scanout_(wiring.scanout),
-          lamp_(
-              (wiring.lamp && wiring.disk_activity) ? wiring.lamp : infra::OptRef<hal::DiskLamp>{}
-          ),
-          disk_activity_(
-              (wiring.lamp && wiring.disk_activity) ? wiring.disk_activity
-                                                    : infra::OptRef<const xthread::WakeFlag>{}
-          ),
+          lamp_(std::move(wiring.lamp)),
           round_budget_words_(
               timing ? proto::FioWordCount{timing->round_budget_words} : proto::FioWordCount{}
           ) {}
@@ -233,12 +275,10 @@ private:
 
     infra::OptRef<xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>> input_kick_{};
     RtPark park_;
-    infra::OptRef<replay::ReplayGate> replay_{};
-    replay::ReplayRing::Receiver replay_ring_{};
+    std::optional<Wiring::ReplayEnds> replay_{};
     infra::OptRef<CoreFrameCounter> frames_{};
     infra::OptRef<launcher::ScanoutRelay> scanout_{};
-    infra::OptRef<hal::DiskLamp> lamp_{};
-    infra::OptRef<const xthread::WakeFlag> disk_activity_{};
+    std::optional<Wiring::LampEnds> lamp_{};
     bool stopping_ = false;
     Ex<void> result_{};
     proto::FioWordCount round_budget_words_;

@@ -2,7 +2,7 @@
 #include "process_main.h"
 
 #include "main_verdict.h"
-#include "thread_assembly.h"
+#include "seat_outcomes.h"
 #include "app/link_event_dispatch.h"
 #include "app/link_rx_channel.h"
 #include "app/session_owner.h"
@@ -14,12 +14,12 @@ namespace mister::fw {
 
 ProcessMain::ProcessMain(
     app::SessionOwner& owner,
-    const ThreadAssembly& assembly,
+    const SeatOutcomes& outcomes,
     xthread::ParkFds fds,
     infra::OptRef<const os::EpollSet> doorbells
 ) noexcept
     : owner_(owner),
-      assembly_(assembly),
+      outcomes_(outcomes),
       stop_(fds.stop_wire()),
       park_(fds.wake(), stop_, doorbells ? doorbells->fd() : -1) {}
 
@@ -64,7 +64,7 @@ infra::ParkTimeout ProcessMain::park_ms() const noexcept {
 }
 
 bool ProcessMain::stopping() const noexcept {
-    return main_verdict(stop_.ever_requested(), assembly_.rt_exited()) == MainVerdict::Exit;
+    return main_verdict(stop_.ever_requested(), outcomes_.rt_exited()) == MainVerdict::Exit;
 }
 
 }

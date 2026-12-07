@@ -8,6 +8,7 @@
 #include "svc/video/filter_store.h"
 #include "svc/video/geometry_gate.h"
 #include "svc/video/scaling_words.h"
+#include "video_service_detail.h"
 
 namespace mister::svc::video {
 
@@ -66,6 +67,28 @@ Ex<hal::LinkWord> ProbeOps::emit_gamma_probe() {
         return std::unexpected(op.error());
     link_.close();
     return *op;
+}
+
+Ex<void> ProbeOps::emit_table_chunk(TableOp op, std::span<const hal::LinkWord> words) {
+    if (!table_admits(op, words))
+        return err(Errc::slot_range, ERR_SITE());
+    const TableOpRow& row = kTableOps[infra::ordinal(op)];
+    const auto beat = link_.command(row.opcode);
+    if (!beat)
+        return std::unexpected(beat.error());
+
+    if (row.gate == TableGate::ReplyNonZero && *beat == hal::LinkWord{}) {
+        link_.close();
+        return {};
+    }
+    for (const hal::LinkWord w : words) {
+        if (auto r = link_.word(w); !r) {
+            link_.close();
+            return r;
+        }
+    }
+    link_.close();
+    return {};
 }
 
 Ex<GeometryResult> ProbeOps::sample_video_geometry(

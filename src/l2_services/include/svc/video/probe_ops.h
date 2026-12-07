@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "hal/types.h"
 #include "infra/error.h"
@@ -11,6 +12,7 @@
 #include "svc/video/geometry_gate.h"
 #include "svc/video/shadow_mask_word.h"
 #include "svc/video/video_sample.h"
+#include "svc/video/video_wire_emit.h"
 
 namespace mister::svc::video {
 
@@ -49,6 +51,8 @@ public:
     [[nodiscard]] Ex<hal::LinkWord> emit_gamma_probe();
 
     [[nodiscard]] Ex<hal::LinkWord> emit_afilter_probe();
+
+    [[nodiscard]] Ex<void> emit_table_chunk(TableOp op, std::span<const hal::LinkWord> words);
 
     [[nodiscard]] Ex<GeometryResult> sample_video_geometry(
         bool force,

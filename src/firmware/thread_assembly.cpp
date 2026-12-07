@@ -160,15 +160,11 @@ constexpr ThreadAssembly::SeatTable::Entries
 
 ThreadAssembly::ThreadAssembly(
     const hal::ThreadMap& threads,
-    xthread::RtStats& stats,
-    app::EventQueue<SeatTag::RT>& events,
     RtEvidence& boot,
     xthread::WakeFlag& main_wake,
-    const DiagWires& diag,
-    const UiMain::Wires& ui_wires,
-    const UiMain::Wiring& ui,
-    const DiagSampler::Sources& diag_sources,
-    const DiagSampler::Services& diag_services,
+    SeatOutcomes& outcomes,
+    xthread::WakeFlag& quiescing,
+    xthread::DiagLog& diag_log,
     SeatContract contract,
     RtPublishWait rt_publish
 ) noexcept
@@ -177,45 +173,12 @@ ThreadAssembly::ThreadAssembly(
       ev_(boot),
       threads_(threads),
       main_wake_(main_wake),
-      diag_log_(diag.log),
-      diag_sampler_(
-          DiagSampler::Wiring{
-              .stats = stats,
-              .events = events,
-              .ev = ev_cell_,
-              .quiescing = quiescing_,
-              .diag = diag.log,
-              .rt_lane = diag.rt_lane
-          },
-          with_ui_cells_(diag_sources, ui),
-          diag_services
-      ) {
-    create_mains_(events, ui_wires, ui);
-}
+      diag_log_(diag_log),
+      quiescing_(quiescing),
+      outcomes_(outcomes) {}
 
 void ThreadAssembly::publish_evidence_() noexcept {
-    ev_cell_.publish(ev_);
-}
-
-void ThreadAssembly::create_mains_(
-    app::EventQueue<SeatTag::RT>& events,
-    const UiMain::Wires& ui_wires,
-    const UiMain::Wiring& ui
-) noexcept {
-    auto diag_fds = xthread::ParkFds::create(diag_wake_);
-    if (!diag_fds) {
-        born_ = std::unexpected(diag_fds.error());
-        return;
-    }
-    auto ui_fds = xthread::ParkFds::create(ui_wires.wake);
-    if (!ui_fds) {
-        born_ = std::unexpected(ui_fds.error());
-        return;
-    }
-    diag_main_.emplace(diag_sampler_, std::move(*diag_fds));
-    ui_main_.emplace(events, std::move(*ui_fds), ui_wires.uart_handoffs, ui, main_wake_);
-    mains_.bind(&*diag_main_);
-    mains_.bind(&*ui_main_);
+    outcomes_.evidence.publish(ev_);
 }
 
 bool ThreadAssembly::any_live() const noexcept {
@@ -265,28 +228,6 @@ void ThreadAssembly::exit_seats_live_() const noexcept {
         (void)w;
     }
     ::_exit(kRtWedgeExitStatus);
-}
-
-DiagSampler::Sources ThreadAssembly::with_ui_cells_(
-    DiagSampler::Sources s,
-    const UiMain::Wiring& ui
-) noexcept {
-    return DiagSampler::Sources{
-        .fifo = infra::opt_ref_of(ui.fifo ? &ui.fifo->stats_cell() : nullptr),
-        .mgl = infra::opt_ref_of(ui.mgl ? &ui.mgl->stats_cell() : nullptr),
-        .device = s.device,
-        .video_stats = ui.video.stats_cell(),
-        .video_geometry = ui.video.geometry_cell(),
-        .video_wire = ui.video.wire(),
-        .prelude_stats = ui.video.prelude().stats_cell(),
-        .ui_pages = s.ui_pages,
-        .hd = s.hd,
-        .replay = s.replay,
-        .rec_capture = s.rec_capture,
-        .rec_encode = s.rec_encode,
-        .rec_write = s.rec_write,
-        .rec_avi = s.rec_avi,
-    };
 }
 
 std::array<char, hal::kCommNameMax + 1> ThreadAssembly::process_comm_() noexcept {
@@ -348,7 +289,7 @@ void* ThreadAssembly::trampoline(void* self) {
     static_assert(xthread::SeatBody<M>);
     constexpr SeatTag s = Row::seat;
     auto* a = static_cast<ThreadAssembly*>(self);
-    a->seats_[seat_index(s)].birth.publish(a->adopt_seat(s));
+    a->seats_[hal::row_index(s)].birth.publish(a->adopt_seat(s));
     a->mains_.get<M>()->start();
     if constexpr (s == SeatTag::RT) {
 
@@ -356,7 +297,7 @@ void* ThreadAssembly::trampoline(void* self) {
         if (const Ex<void> result = a->mains_.get<M>()->result(); !result) {
             outcome.failure = result.error();
         }
-        a->rt_outcome_.publish(outcome);
+        a->outcomes_.rt_exit.publish(outcome);
         a->main_wake_.request();
     }
     return nullptr;
@@ -376,13 +317,7 @@ Ex<void> ThreadAssembly::check_presence_() const noexcept {
 
 Ex<void> ThreadAssembly::spawn(RtMode mode, const SeatMains& mains) {
 
-    app::RtMain* const rt = mains_.get<app::RtMain>();
     mains_ = mains;
-    if (!born_)
-        return born_;
-    mains_.bind(&*diag_main_);
-    mains_.bind(&*ui_main_);
-    mains_.bind(rt);
 
     if (auto present = check_presence_(); !present)
         return present;
@@ -404,8 +339,8 @@ Ex<void> ThreadAssembly::spawn(RtMode mode, const SeatMains& mains) {
 
     if (auto p = await_published(
             [this] {
-                for (const LiveSeat& seat : seats_) {
-                    if (seat.live && !seat.birth.generation().held())
+                for (std::size_t i = 0; i < seats_.size(); ++i) {
+                    if (seats_[i].live && !seats_[i].birth.generation().held())
                         return false;
                 }
                 return true;

@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "app/board_ops.h"
+#include "app/boot_handoff.h"
 #include "board_parts.h"
 #include "boot_parts.h"
 #include "rt_evidence.h"
@@ -28,7 +29,6 @@
 
 namespace mister::app {
 class BoardReboot;
-class BootHandoff;
 class LinkSession;
 }
 
@@ -177,6 +177,8 @@ private:
     RtEvidence ev_{};
     infra::OptRef<const hal::BoardProfile> board_{};
     std::optional<hal::LinkStanding> link_standing_{};
+
+    std::optional<app::BootHandoff> handoff_{};
     ExitPath exit_{};
 
     const os::MonotonicClock clock_{};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hal/scaler_buffers.h"
 
+#include "hal/board_regions.h"
 #include "hal/fpga_memory.h"
 
 #include "infra/error.h"
@@ -23,6 +24,26 @@ Ex<ScalerBuffers> ScalerBuffers::map(
     if (!m)
         return std::unexpected(m.error());
     return ScalerBuffers{std::move(*m)};
+}
+
+Ex<ScalerBuffers> ScalerBuffers::map(const NodeRegion& scaler_out) {
+    auto m = FpgaMemory::map_own_node(scaler_out, os::MmioRegion::Access::ReadOnly);
+    if (!m)
+        return std::unexpected(m.error());
+    return ScalerBuffers{std::move(*m)};
+}
+
+std::optional<Ex<ScalerBuffers>> ScalerBuffers::of_board(
+    std::span<const RegionDecl> regions,
+    const FpgaAperture& aperture,
+    const ApertureNodeDecl& node
+) {
+    if (const auto in = BoardRegions::aperture_region(regions, RegionId::ScalerOut)) {
+        return map(aperture, node, *in);
+    }
+    if (const auto own = BoardRegions::node_region(regions, RegionId::ScalerOut))
+        return map(*own);
+    return std::nullopt;
 }
 
 ScalerBuffers ScalerBuffers::borrow(std::span<std::byte> backing) {

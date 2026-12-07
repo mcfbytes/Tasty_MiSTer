@@ -9,9 +9,9 @@
 #include <cstdint>
 #include <optional>
 
-#include "app/event.h"
 #include "rt_evidence.h"
 #include "rt_setup.h"
+#include "seat_outcomes.h"
 #include "seat_set.h"
 #include "hal/thread_map.h"
 #include "infra/error.h"
@@ -19,15 +19,11 @@
 #include "infra/opt_ref.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
-#include "diag_main.h"
-#include "diag_sampler.h"
-#include "ui_main.h"
 #include "infra/seat.h"
 #include "os/kernel_tid.h"
 
 namespace mister::infra::xthread {
 class DiagLog;
-struct RtStats;
 }
 
 namespace mister::app {
@@ -42,10 +38,6 @@ struct SeatBirth {
     os::KernelTid tid{};
     RtSetup name{};
     RtSetup affinity{};
-};
-
-struct RtOutcome {
-    std::optional<Error> failure{};
 };
 
 struct RtSpawn {
@@ -72,37 +64,24 @@ class ThreadAssembly {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    struct DiagWires {
-        xthread::DiagLog& log;
-        app::LogLane& rt_lane;
-    };
-
     ThreadAssembly(
         const hal::ThreadMap& threads,
-        xthread::RtStats& stats,
-        app::EventQueue<SeatTag::RT>& events,
         RtEvidence& boot,
         xthread::WakeFlag& main_wake,
-        const DiagWires& diag,
-        const UiMain::Wires& ui_wires,
-        const UiMain::Wiring& ui,
-        const DiagSampler::Sources& diag_sources,
-        const DiagSampler::Services& diag_services,
+        SeatOutcomes& outcomes,
+        xthread::WakeFlag& quiescing,
+        xthread::DiagLog& diag_log,
         SeatContract contract = SeatContract::Declared,
         RtPublishWait rt_publish = kShippingRtPublish
     ) noexcept;
 
     ThreadAssembly(
         const hal::ThreadMap&,
-        xthread::RtStats&,
-        app::EventQueue<SeatTag::RT>&,
         RtEvidence&&,
         xthread::WakeFlag&,
-        const DiagWires&,
-        const UiMain::Wires&,
-        const UiMain::Wiring&,
-        const DiagSampler::Sources&,
-        const DiagSampler::Services&,
+        SeatOutcomes&,
+        xthread::WakeFlag&,
+        xthread::DiagLog&,
         SeatContract = SeatContract::Declared,
         RtPublishWait = kShippingRtPublish
     ) = delete;
@@ -111,17 +90,7 @@ public:
     ThreadAssembly(const ThreadAssembly&) = delete;
     ThreadAssembly& operator=(const ThreadAssembly&) = delete;
 
-    DiagSampler& diag() noexcept { return diag_sampler_; }
-
-    const DiagSampler& diag() const noexcept { return diag_sampler_; }
-
     xthread::DiagLog& diag_log() noexcept { return diag_log_; }
-
-    [[nodiscard]] Ex<void> born() const noexcept { return born_; }
-
-    infra::OptRef<UiMain> ui() noexcept {
-        return ui_main_ ? infra::OptRef<UiMain>{*ui_main_} : infra::OptRef<UiMain>{};
-    }
 
     using SeatMains = MainSlots;
 
@@ -133,19 +102,14 @@ public:
 
     xthread::WakeFlag& main_wake() noexcept { return main_wake_; }
 
-    [[nodiscard]] bool rt_exited() const noexcept { return rt_outcome_.generation().held(); }
+    [[nodiscard]] bool rt_exited() const noexcept { return outcomes_.rt_exited(); }
 
     [[nodiscard]] Ex<void> join_rt_within(std::chrono::nanoseconds deadline);
     [[nodiscard]] Ex<void> join_io_within(std::chrono::nanoseconds deadline);
 
     [[nodiscard]] Ex<void> stop_and_join_rt(std::chrono::nanoseconds deadline);
 
-    [[nodiscard]] Ex<void> rt_result() const noexcept {
-        const auto outcome = rt_outcome_.sample();
-        if (outcome && outcome.value.failure)
-            return std::unexpected(*outcome.value.failure);
-        return {};
-    }
+    [[nodiscard]] Ex<void> rt_result() const noexcept { return outcomes_.rt_result(); }
 
     struct StopBudget {
         std::chrono::nanoseconds rt;
@@ -164,13 +128,13 @@ public:
     const RtEvidence& evidence() const noexcept { return ev_; }
 
     [[nodiscard]] std::optional<os::KernelTid> tid(SeatTag s) const noexcept {
-        const xthread::Telemetry<SeatBirth>& cell = seats_[seat_index(s)].birth;
+        const auto& cell = seats_[hal::row_index(s)].birth;
         if (!cell.generation().held())
             return std::nullopt;
-        const auto birth = cell.sample();
-        if (!birth)
+        const auto record = cell.sample();
+        if (!record)
             return std::nullopt;
-        return birth.value.tid;
+        return record.value.tid;
     }
 
     [[nodiscard]] bool io_wedged() const noexcept { return io_poisoned_; }
@@ -178,11 +142,6 @@ public:
     [[nodiscard]] bool has_io_seat() const noexcept { return mains_.get<svc::IoMain>() != nullptr; }
 
 private:
-    static DiagSampler::Sources with_ui_cells_(
-        DiagSampler::Sources s,
-        const UiMain::Wiring& ui
-    ) noexcept;
-
     [[nodiscard]] SeatBirth adopt_seat(SeatTag s) noexcept;
 
     void collect_births_() noexcept;
@@ -223,28 +182,14 @@ private:
 
     std::array<LiveSeat, hal::kThreadSeats> seats_{};
     bool io_poisoned_ = false;
-
-    xthread::Telemetry<RtOutcome, SeatTag::RT> rt_outcome_{};
     xthread::WakeFlag& main_wake_;
 
     xthread::DiagLog& diag_log_;
-    xthread::WakeFlag quiescing_;
-    Ex<void> born_{};
+    xthread::WakeFlag& quiescing_;
 
-    void create_mains_(
-        app::EventQueue<SeatTag::RT>& events,
-        const UiMain::Wires& ui_wires,
-        const UiMain::Wiring& ui
-    ) noexcept;
+    SeatOutcomes& outcomes_;
 
     void publish_evidence_() noexcept;
-
-    xthread::Telemetry<RtEvidence, SeatTag::Main> ev_cell_{};
-
-    DiagSampler diag_sampler_;
-    xthread::WakeFlag diag_wake_{};
-    std::optional<DiagMain> diag_main_;
-    std::optional<UiMain> ui_main_;
 };
 
 }

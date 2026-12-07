@@ -49,7 +49,7 @@ std::optional<app::hd::HdRenderer::Frame> HdOsdBlock::map_frame_(
         hal::mapping_name(mem->mapping())
     );
     hd_raster_ = true;
-    return app::hd::HdRenderer::Frame{hd_flips_, std::move(*mem), std::move(rasters)};
+    return app::hd::HdRenderer::Frame{wires_.hd_flips_, std::move(*mem), std::move(rasters)};
 }
 
 HdOsdBlock::HdOsdBlock(
@@ -58,22 +58,25 @@ HdOsdBlock::HdOsdBlock(
     app::HpsFramebuffer& fb,
     const app::IOutputGeometry& output,
     const app::VideoStatsCell& stats,
+    HdOsdBlockWires& wires,
+    xthread::WakeFlag& hd_wake,
     OpenVerdict& verdict
 )
-    : hd_renderer_{
+    : wires_(wires),
+      hd_renderer_{
           app::hd::HdRenderer::Wiring{
               .clock = clock,
-              .ask = hd_ask_,
-              .status = hd_status_,
+              .ask = wires_.hd_ask_,
+              .status = wires_.hd_status_,
               .vfs = infra::OptRef<const svc::Vfs>{plat.vfs}
           },
           map_frame_(plat, verdict)
       },
       hd_screen_{app::hd::HdOsdScreen::Wiring{
-          .ask = hd_ask_,
-          .status = hd_status_,
-          .flips = hd_flips_,
-          .wake = hd_wake_,
+          .ask = wires_.hd_ask_,
+          .status = wires_.hd_status_,
+          .flips = wires_.hd_flips_,
+          .wake = hd_wake,
           .fb = fb,
           .output = output,
           .stats = stats,
@@ -85,29 +88,23 @@ HdOsdBlock::HdOsdBlock(
 
     if (!hd_raster_)
         return;
-    if (auto fds = xthread::ParkFds::create(hd_wake_)) {
+    if (auto fds = xthread::ParkFds::create(hd_wake)) {
         hd_fds_.emplace(std::move(*fds));
     } else {
         verdict.refuse("T-HDOSD: ParkFds::create", fds.error());
     }
-    if (const auto scaler = hal::BoardRegions::aperture_region(
-            plat.regions,
-            hal::RegionId::ScalerOut
-        )) {
-        if (auto sc = hal::ScalerBuffers::map(plat.fpga_mem, plat.aperture_node, *scaler); sc) {
-            hd_renderer_.bind_scaler(std::move(*sc));
+    if (auto sc = hal::ScalerBuffers::of_board(plat.regions, plat.fpga_mem, plat.aperture_node)) {
+        if (*sc) {
+            hd_renderer_.bind_scaler(std::move(**sc));
         } else {
-            verdict.refuse("T-HDOSD: ScalerBuffers::map", sc.error());
+            verdict.refuse("T-HDOSD: ScalerBuffers::map", sc->error());
         }
     }
 }
 
-bool HdOsdBlock::open_seat(
-    const svc::ConfigSnapshot& c,
-    ThreadAssembly::SeatMains& mains
-) noexcept {
+void HdOsdBlock::latch(const svc::ConfigSnapshot& c) noexcept {
     if (!hd_raster_)
-        return false;
+        return;
     hd_renderer_.set_fps(c.values().hd_osd_fps);
     hd_renderer_.set_look(app::hd::hd_look_from_ini(c));
     const app::hd::LogoRotation rotation = c.values().osd_rotate < kLogoRotationByIni.size()
@@ -120,9 +117,16 @@ bool HdOsdBlock::open_seat(
             .direct_video = svc::direct_video_resolved(c) != svc::DirectVideo::Off
         }
     );
-    hd_main_.emplace(hd_renderer_, std::move(seated(hd_fds_, "T-HDOSD bound past a refused open")));
-    mains.bind(&*hd_main_);
-    return true;
+}
+
+std::optional<app::hd::HdOsdMain> HdOsdBlock::make_main(const MainCx&) noexcept {
+    if (!hd_raster_ || !hd_fds_)
+        return std::nullopt;
+    return std::optional<app::hd::HdOsdMain>{
+        std::in_place,
+        hd_renderer_,
+        std::move(seated(hd_fds_, "T-HDOSD bound past a refused open"))
+    };
 }
 
 infra::OptRef<app::hd::HdOsdScreen> HdOsdBlock::screen() noexcept {

@@ -277,7 +277,7 @@ ExitCode ReplayMode::exit_status(const Ex<void>& ran) const noexcept {
     return ran ? ExitCode::Done : ExitCode::Refused;
 }
 
-std::unique_ptr<SessionMode::Front> ReplayMode::front(const BootParts&) {
+std::unique_ptr<SessionMode::Front> ReplayMode::front(const BootParts&, Ground&) {
     return std::make_unique<NoFront>(replay_policy(args_));
 }
 
@@ -316,9 +316,9 @@ ReplayMode::Owner::Owner(
            .asks = device.owner().ui_requests(),
            .link_tx = device.ui_inbox(),
            .identity = device.link_session().identity(),
-           .play = replay.replay_status_,
-           .recstat = rec.rec_status_,
-           .encstat = rec.encode_status_,
+           .play = replay.status(),
+           .recstat = rec.status(),
+           .encstat = rec.encode_status(),
            .main_stop = device.main_stop(),
            .vfs = plat.vfs,
            .stop = ProcessStandup::stop_latch(),

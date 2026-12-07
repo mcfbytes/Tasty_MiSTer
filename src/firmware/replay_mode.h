@@ -14,6 +14,7 @@
 #include "app/run_policy.h"
 #include "boot_parts.h"
 #include "device_block.h"
+#include "ground.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -57,7 +58,9 @@ public:
     ReplayMode(const ReplayMode&) = delete;
     ReplayMode& operator=(const ReplayMode&) = delete;
 
-    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat) override;
+    [[nodiscard]] std::unique_ptr<Wires> wires(const BootParts&, Ground&) override { return {}; }
+
+    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat, Ground& ground) override;
     [[nodiscard]] std::unique_ptr<Tail> tail(
         const BootParts& plat,
         DeviceBlock& device,
@@ -156,7 +159,7 @@ private:
         ) override;
 
     private:
-        void on_latch(DeviceBlock&, ThreadAssembly::SeatMains&) noexcept override {}
+        void on_latch(DeviceBlock&) noexcept override {}
 
         app::RunPolicy policy_;
     };
@@ -177,7 +180,7 @@ private:
 
         void on_route_pages(app::ICmdVerbSink&) noexcept override {}
 
-        void on_latch(const svc::ConfigSnapshot&, ThreadAssembly::SeatMains&) noexcept override {}
+        void on_latch(const svc::ConfigSnapshot&) noexcept override {}
 
         NullOsdClose null_osd_;
         TastySink tasty_sink_;

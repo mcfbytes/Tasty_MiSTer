@@ -69,6 +69,7 @@ VideoPump::VideoPump(
       wire_(VideoWire::Wiring{.link_tx = wiring.link_tx, .replies = wiring.replies}),
       audio_(vfs, wire_, wiring.writes),
       composer_({wire_, audio_, clock_, output_}),
+      filters_({.vfs = vfs, .wire = wire_, .composer = composer_, .writes = wiring.writes}),
       video_(
           std::in_place,
           svc::video::VideoService::Wiring{
@@ -120,8 +121,17 @@ void VideoPump::load_filters() {
     const auto core = svc::CoreSlug::of(core_name_.view());
     if (!core)
         fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
-    std::unique_ptr<svc::video::FilterSet> set = svc::video::load_filter_set(vfs_, *core, seeds);
-    filter_mode_ = set->filter_mode();
+    std::unique_ptr<svc::video::FilterSet> set = filters_.load(
+        VideoFilterDesk::LoadInputs{
+            .core = core->view(),
+            .seeds = seeds,
+            .preset_default = ini_.preset_default,
+            .shmask_default = ini_.shmask_default,
+            .shmask_mode_default = ini_.shmask_mode_default,
+            .direct_video = ini_.direct_video
+        }
+    );
+    filter_mode_ = filters_.filter_mode();
     composer_.take_filters(std::move(set));
     ++stats_.filter_loads;
     publish_scaling_policy();
@@ -191,6 +201,7 @@ void VideoPump::arm_load_edge(bool front_end) {
 
     front_end_ = front_end;
     composer_.arm(front_end_);
+    filters_.on_load_edge();
     seat_.on_core_loaded(seat_host());
     video_->reset_resolution_gate();
     geo_edges_ = 0;
@@ -203,6 +214,7 @@ void VideoPump::arm_load_edge(bool front_end) {
 void VideoPump::on_session_over() {
     const PublishOnExit publish_on_exit{this};
     composer_.abandon();
+    filters_.abandon();
     if (pending_) {
         pending_ = false;
         filters_pending_ = false;
@@ -238,6 +250,12 @@ void VideoPump::serve() noexcept {
     take_edge(seat_.hotplug(seat_host(), ini_.init));
     service_idle_blank();
     composer_.service();
+
+    if (filters_.available() && filters_.filter_mode() != filter_mode_) {
+        filter_mode_ = filters_.filter_mode();
+        publish_scaling_policy();
+    }
+    filters_.service();
     service_scaler_caps();
     audio_.tick(clock_.now());
 
@@ -618,6 +636,7 @@ Ex<void> VideoPump::apply_family(svc::video::VmodeFamily f, double fpix_mhz) {
     }
     scrw_ = static_cast<std::uint16_t>(fm.stored.mode.h.active);
     scrh_ = static_cast<std::uint16_t>(fm.stored.mode.v.active);
+    filters_.on_output_height(svc::video::OutputLines{scrh_});
     publish_scaling_policy();
     return {};
 }

@@ -3,8 +3,10 @@
 
 #include <array>
 
+#include "app/audio_pump.h"
 #include "app/hd/hd_themes.h"
 #include "app/ui_request.h"
+#include "app/video_filter_desk.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/osd_style_preference.h"
 #include "ui/page_ask.h"
@@ -34,9 +36,15 @@ HdDisplayPlan::HdDisplayPlan(const HdPlanInputs& in)
       style_(in.style),
       style_row_(style_spec(classic_, in.ctx.launches.confirm)) {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    refs_ = {style_row_, layout_row_, colors_row_, display_row_, opacity_row_};
+    video_proc_ = video_proc_shown_();
+    refs_ = {style_row_, layout_row_, colors_row_, display_row_, opacity_row_, video_proc_gate_};
     if (!in.ctx.launches.confirm)
         refusals_.add();
+}
+
+bool HdDisplayPlan::video_proc_shown_() const noexcept {
+    return (ctx_.filters && ctx_.filters->available())
+        || (ctx_.audio && ctx_.audio->filter_answered());
 }
 
 PageId HdDisplayPlan::id() const {
@@ -52,6 +60,11 @@ std::string_view HdDisplayPlan::title() const {
 std::span<const std::reference_wrapper<IRow>> HdDisplayPlan::rows() const {
     TASTY_SEAT_BODY(HdDisplayPlan);
     return refs_;
+}
+
+void HdDisplayPlan::refresh(const SystemFacts&, const SessionFacts&) {
+    TASTY_SEAT_BODY(HdDisplayPlan);
+    video_proc_ = video_proc_shown_();
 }
 
 infra::Tally HdDisplayPlan::refusals() const noexcept {

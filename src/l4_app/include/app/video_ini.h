@@ -13,6 +13,7 @@
 #include "svc/video/dv1_spd.h"
 #include "app/types.h"
 #include "svc/video/modeline.h"
+#include "svc/video/shadow_mask.h"
 #include "svc/video/video_sample.h"
 
 namespace mister::app {
@@ -62,6 +63,10 @@ struct VideoIni {
     svc::video::SpdQuirk spd_quirk = svc::video::SpdQuirk::Full;
 
     VfilterSeeds vfilter_seeds{};
+
+    std::string preset_default{};
+    std::string shmask_default{};
+    svc::video::ShadowMaskMode shmask_mode_default = svc::video::ShadowMaskMode::None;
 
     std::string spec_pal{};
     std::string spec_ntsc{};

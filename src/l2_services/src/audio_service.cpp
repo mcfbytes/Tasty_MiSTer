@@ -16,14 +16,13 @@
 #include "svc/afilter_parser.h"
 #include "infra/prelude.h"
 #include "infra/byte_view.h"
+#include "svc/card_dirs.h"
 #include "svc/read_bounded.h"
 #include "svc/vfs.h"
 
 namespace mister::svc {
 
 namespace {
-
-constexpr std::string_view kAfilterDir = "filters_audio";
 
 std::optional<std::int32_t> parse_line_int(std::string_view s) {
     if (!s.empty() && s.front() == '+')
@@ -214,8 +213,8 @@ Ex<AfilterRead> AfilterParser::parse(const Vfs& vfs, std::string_view name) cons
     }
 
     std::string path;
-    path.reserve(kAfilterDir.size() + 1 + name.size());
-    path.append(kAfilterDir);
+    path.reserve(kAudioFilterDir.size() + 1 + name.size());
+    path.append(kAudioFilterDir);
     path.push_back('/');
     path.append(name);
 

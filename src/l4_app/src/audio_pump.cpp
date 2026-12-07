@@ -179,6 +179,19 @@ void AudioPump::set_filter(std::string_view name) noexcept {
     stage_filter_push_();
 }
 
+void AudioPump::step_filter(svc::FileStep step) {
+    const std::string next = svc::FilterFiles{svc::kAudioFilterDir}.step(vfs_, filter_name(), step);
+    set_filter(next);
+}
+
+std::string AudioPump::filter_picker_start() const {
+    return svc::FilterFiles{svc::kAudioFilterDir}.picker_start(vfs_, filter_name());
+}
+
+bool AudioPump::filter_dir_present() const {
+    return vfs_.probe().dir_exists(svc::kAudioFilterDir);
+}
+
 void AudioPump::step_core_volume(proto::VolumeStep step) noexcept {
     model_.step_core_volume(step);
     note_change_();

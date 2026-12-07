@@ -38,7 +38,7 @@ inline constexpr std::array<PageHome, static_cast<std::size_t>(PageId::kCount)> 
     {PageId::System, PageBuilder::MakePage, "SystemPage"},
     {PageId::Common, PageBuilder::None, std::nullopt},
     {PageId::Misc, PageBuilder::MakePage, "MiscPage"},
-    {PageId::VideoProc, PageBuilder::None, std::nullopt},
+    {PageId::VideoProc, PageBuilder::MakePage, "VideoProcPage"},
     {PageId::Uart, PageBuilder::None, std::nullopt},
     {PageId::UartMode, PageBuilder::None, std::nullopt},
     {PageId::UartBaud, PageBuilder::None, std::nullopt},

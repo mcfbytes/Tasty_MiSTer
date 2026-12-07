@@ -3,7 +3,6 @@
 
 #include <utility>
 
-#include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -20,15 +19,11 @@ class NicMain final : public xthread::SeatMain<NicMain> {
     TASTY_SEAT_RESIDENT(Nic);
 
 public:
-    NicMain(
-        NicBridge& bridge,
-        xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker = {}
-    ) noexcept
+    NicMain(NicBridge& bridge, xthread::ParkFds fds, xthread::PauseLatch& pause) noexcept
         : bridge_(bridge),
           wake_(fds.wake()),
           stop_(std::move(fds).take_stop()),
-          pause_(wake_, asker),
+          pause_(pause),
           park_(wake_, stop_) {}
 
     NicMain(const NicMain&) = delete;
@@ -68,7 +63,7 @@ private:
     NicBridge& bridge_;
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     xthread::SeatPark park_;
 };

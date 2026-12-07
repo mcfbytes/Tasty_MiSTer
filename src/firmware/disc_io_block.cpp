@@ -9,15 +9,20 @@
 #include "app/pcm/pcm_ring_feeder.h"
 #include "infra/prelude.h"
 #include "svc/io_coworker.h"
+#include "wires.h"
 
 namespace mister::fw {
 
 using namespace mister;
 
 template <class Lane>
-bool DiscIoBlock::rides_io_(Lane& lane, const char* what, OpenVerdict& verdict) noexcept {
-    const Ex<void> added = seated(io_main_, "T-IO bound past a refused open")
-                               .add_coworker(lane, svc::lane_class_of<Lane>);
+bool DiscIoBlock::rides_io_(
+    svc::IoMain& io,
+    Lane& lane,
+    const char* what,
+    OpenVerdict& verdict
+) noexcept {
+    const Ex<void> added = io.add_coworker(lane, svc::lane_class_of<Lane>);
     if (added)
         return true;
     verdict.refuse(what, added.error());
@@ -25,20 +30,19 @@ bool DiscIoBlock::rides_io_(Lane& lane, const char* what, OpenVerdict& verdict) 
 }
 
 DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
-    : prefetch_main_(open_prefetch_main_(w.main_wake, verdict)),
-      io_main_(open_io_main_(w.io_wake, w.main_wake, w.io_doorbells, verdict)),
-      save_stage_orders_(w.io_wake),
-      save_stage_keeper_(w.plat.vfs, w.clock, save_stage_orders_, save_stage_cell_),
+    : wires_(w.wires),
+      prefetch_fds_(open_prefetch_fds_(verdict)),
+      io_fds_(open_io_fds_(w.io_wake, verdict)),
+      save_stage_keeper_(w.plat.vfs, w.clock, wires_.save_stage_orders_, wires_.save_stage_cell_),
       save_backends_{
-          svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, mount_refusal_cell_)
+          svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, wires_.mount_refusal_cell_)
       },
       save_relay_{
           w.plat.link,
           w.io_wake,
           std::make_unique<app::FlatSaveServant>(save_stage_keeper_)
       },
-      storage_(w.io_wake),
-      disc_store_{w.plat.vfs, w.geometry, w.counters, prefetch_},
+      disc_store_{w.plat.vfs, w.geometry, w.counters, wires_.prefetch_},
       discs_(
           w.io_wake,
           {.geometry = w.geometry,
@@ -54,7 +58,7 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .geometry = w.geometry,
               .discs = discs_,
               .doorbells = w.io_doorbells,
-              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{storage_}
+              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{wires_.storage_}
           }
       ),
       ocram_events_(
@@ -73,7 +77,7 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .geometry = w.geometry,
               .discs = discs_,
               .doorbells = w.io_doorbells,
-              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{storage_},
+              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{wires_.storage_},
               .events = infra::OptRef<app::OcramEventRelay>{ocram_events_}
           }
       ),
@@ -100,18 +104,18 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
 DiscIoBlock::Parts DiscIoBlock::parts() noexcept {
     return Parts{
         .discs = discs_,
-        .storage = storage_,
+        .storage = wires_.storage_,
         .window_jobs = window_jobs_,
         .io_windows = io_window_map_,
         .lw_sector = lw_sector_,
         .ocram_sector = ocram_sector_,
         .lw_sys = lw_sys_,
-        .save_orders = save_stage_orders_,
-        .save_cell = save_stage_cell_,
-        .remount = remount_cell_,
-        .mount_reads = mount_reads_cell_,
-        .mount_refusals = mount_refusal_cell_,
-        .io_pass = io_pass_,
+        .save_orders = wires_.save_stage_orders_,
+        .save_cell = wires_.save_stage_cell_,
+        .remount = wires_.remount_cell_,
+        .mount_reads = wires_.mount_reads_cell_,
+        .mount_refusals = wires_.mount_refusal_cell_,
+        .io_pass = wires_.io_pass_,
     };
 }
 
@@ -122,89 +126,88 @@ app::LinkSessionParts::Services DiscIoBlock::services(
 ) noexcept {
     return app::LinkSessionParts::Services{
         .feeder = feeder,
-        .prefetch = prefetch_,
+        .prefetch = wires_.prefetch_,
         .mailbox = mailbox,
         .disks = disks,
         .saves = save_relay_,
         .discs = discs_,
         .window_jobs = window_jobs_,
         .save_backends = save_backends_,
-        .storage_life = infra::OptRef<svc::IStorageLifecycle>{storage_},
+        .storage_life = infra::OptRef<svc::IStorageLifecycle>{wires_.storage_},
         .disc_backend = infra::OptRef<svc::IStorageBackend>{disc_store_},
     };
 }
 
-void DiscIoBlock::bind_disc_seats(ThreadAssembly::SeatMains& mains) noexcept {
-    mains.bind(&seated(prefetch_main_, "T-PREFETCH bound past a refused open"));
-}
+void DiscIoBlock::ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& verdict) noexcept {
 
-void DiscIoBlock::open_io_seats(
-    ThreadAssembly::SeatMains& mains,
-    infra::OptRef<app::SaveStateAttach> save_states,
-    app::recents::UiWriteLane& ui_writes,
-    app::DiskRelays& disk_relays,
-    OpenVerdict& verdict
-) noexcept {
-
-    (void)rides_io_(discs_, "T-IO: add_coworker(discs)", verdict);
-    (void)rides_io_(lw_sector_, "T-IO: add_coworker(lw_sector)", verdict);
-    (void)rides_io_(ocram_sector_, "T-IO: add_coworker(ocram_sector)", verdict);
-    (void)rides_io_(lw_sys_, "T-IO: add_coworker(lw_sys)", verdict);
-    (void)rides_io_(window_jobs_, "T-IO: add_coworker(window_jobs)", verdict);
-    (void)rides_io_(disk_relays, "T-IO: add_coworker(disk_relays)", verdict);
-    (void)rides_io_(save_relay_, "T-IO: add_coworker(save_relay)", verdict);
-    if (save_states && rides_io_(*save_states, "T-IO: add_coworker(save_states)", verdict)) {
+    (void)rides_io_(io, discs_, "T-IO: add_coworker(discs)", verdict);
+    (void)rides_io_(io, lw_sector_, "T-IO: add_coworker(lw_sector)", verdict);
+    (void)rides_io_(io, ocram_sector_, "T-IO: add_coworker(ocram_sector)", verdict);
+    (void)rides_io_(io, lw_sys_, "T-IO: add_coworker(lw_sys)", verdict);
+    (void)rides_io_(io, window_jobs_, "T-IO: add_coworker(window_jobs)", verdict);
+    (void)rides_io_(io, riders.disk_relays, "T-IO: add_coworker(disk_relays)", verdict);
+    (void)rides_io_(io, save_relay_, "T-IO: add_coworker(save_relay)", verdict);
+    if (riders.save_states
+        && rides_io_(io, *riders.save_states, "T-IO: add_coworker(save_states)", verdict)) {
         const mister::SeatScope publishes_as_ui{mister::SeatTag::Ui};
-        save_states->start();
+        riders.save_states->start();
     }
-    (void)rides_io_(ui_writes, "T-IO: add_coworker(ui_writes)", verdict);
-    (void)rides_io_(save_stage_keeper_, "T-IO: add_coworker(save_stage_keeper)", verdict);
-    (void)rides_io_(share_lane_, "T-IO: add_coworker(share_lane)", verdict);
+    (void)rides_io_(io, riders.ui_writes, "T-IO: add_coworker(ui_writes)", verdict);
+    (void)rides_io_(io, save_stage_keeper_, "T-IO: add_coworker(save_stage_keeper)", verdict);
+    (void)rides_io_(io, share_lane_, "T-IO: add_coworker(share_lane)", verdict);
 
-    (void)rides_io_(storage_, "T-IO: add_coworker(storage)", verdict);
-
-    mains.bind(&seated(io_main_, "T-IO bound past a refused open"));
+    (void)rides_io_(io, wires_.storage_, "T-IO: add_coworker(storage)", verdict);
 }
 
-std::optional<svc::disc::PrefetchMain> DiscIoBlock::open_prefetch_main_(
-    xthread::WakeFlag& main_wake,
-    OpenVerdict& verdict
-) {
-    if (auto po = prefetch_.open(); !po) {
+std::optional<xthread::ParkFds> DiscIoBlock::open_prefetch_fds_(OpenVerdict& verdict) {
+    if (auto po = wires_.prefetch_.open(); !po) {
         verdict.refuse("T-PREFETCH: ChdPrefetch::open", po.error());
-    } else if (auto fds = xthread::ParkFds::create(prefetch_.wake()); !fds) {
-        verdict.refuse("T-PREFETCH: ParkFds::create", fds.error());
-    } else {
-        return std::optional<svc::disc::PrefetchMain>{
-            std::in_place,
-            prefetch_,
-            std::move(*fds),
-            infra::OptRef{main_wake}
-        };
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto fds = xthread::ParkFds::create(wires_.prefetch_.wake());
+    if (!fds) {
+        verdict.refuse("T-PREFETCH: ParkFds::create", fds.error());
+        return std::nullopt;
+    }
+    return std::optional<xthread::ParkFds>{std::move(*fds)};
 }
 
-std::optional<svc::IoMain> DiscIoBlock::open_io_main_(
+std::optional<xthread::ParkFds> DiscIoBlock::open_io_fds_(
     xthread::WakeFlag& io_wake,
-    xthread::WakeFlag& main_wake,
-    infra::OptRef<const os::EpollSet> doorbells,
     OpenVerdict& verdict
 ) {
-    if (auto fds = xthread::ParkFds::create(io_wake); !fds) {
+    auto fds = xthread::ParkFds::create(io_wake);
+    if (!fds) {
         verdict.refuse("T-IO: ParkFds::create", fds.error());
         return std::nullopt;
-    } else {
-        if (!doorbells)
-            return std::nullopt;
-        return std::optional<svc::IoMain>{
-            std::in_place,
-            std::move(*fds),
-            infra::OptRef{main_wake},
-            *doorbells,
-            infra::OptRef{io_pass_}
-        };
     }
+    return std::optional<xthread::ParkFds>{std::move(*fds)};
+}
+
+std::optional<svc::disc::PrefetchMain> DiscIoBlock::make_prefetch_main(const MainCx& cx) noexcept {
+    if (!prefetch_fds_)
+        return std::nullopt;
+    return std::optional<svc::disc::PrefetchMain>{
+        std::in_place,
+        wires_.prefetch_,
+        std::move(*prefetch_fds_),
+        cx.wires.pauses.prefetch()
+    };
+}
+
+std::optional<svc::IoMain> DiscIoBlock::make_io_main(const MainCx& cx) noexcept {
+    if (!io_fds_)
+        return std::nullopt;
+    const auto& doorbells = cx.wires.device.io_doorbells_;
+    if (!doorbells)
+        return std::nullopt;
+    return std::optional<svc::IoMain>{
+        std::in_place,
+        std::move(*io_fds_),
+        cx.wires.pauses.io(),
+        *doorbells,
+        infra::OptRef{wires_.io_pass_}
+    };
 }
 
 }

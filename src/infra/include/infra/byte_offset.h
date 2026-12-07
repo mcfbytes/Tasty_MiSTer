@@ -21,6 +21,10 @@ struct ByteOffset {
 
     [[nodiscard]] constexpr std::size_t bytes() const noexcept { return v; }
 
+    [[nodiscard]] constexpr std::string_view tail_of(std::string_view text) const noexcept {
+        return text.substr(v);
+    }
+
     [[nodiscard]] constexpr char element_at(std::string_view text) const noexcept {
         return text[v];
     }

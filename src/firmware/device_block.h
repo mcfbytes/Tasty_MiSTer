@@ -64,6 +64,7 @@
 #include "app/osd_grant.h"
 #include "app/osd_route.h"
 #include "app/osd_wire.h"
+#include "app/option_cell.h"
 #include "app/pad_grant.h"
 #include "app/pad_route.h"
 #include "app/pcm/pcm_main.h"
@@ -104,17 +105,24 @@
 #include "infra/xthread/polled.h"
 #include "infra/seat.h"
 #include "infra/prelude.h"
+#include "infra/seat_set.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/unique_fd.h"
 #include "infra/xthread/wake_flag.h"
 #include "board_reset.h"
+#include "diag_sampler.h"
+#include "frame_main_factory.h"
+#include "ground.h"
+#include "io_riders.h"
+#include "main_cx.h"
+#include "wires.h"
 #include "nic_block.h"
-#include "open_verdict.h"
 #include "os/clock.h"
 #include "os/epoll_set.h"
 #include "os/monotonic_clock.h"
 #include "proto/link/status_snapshot.h"
 #include "proto/osd_surface.h"
+#include "proto/status_cell.h"
 #include "reactor/core_state.h"
 #include "reactor/frame_clock.h"
 #include "reactor/frame_main.h"
@@ -131,7 +139,6 @@
 #include "svc/disc/unbound_disc.h"
 #include "svc/input/deadzone_rule.h"
 #include "surface_block.h"
-#include "thread_assembly.h"
 
 namespace mister::fw {
 
@@ -169,6 +176,9 @@ public:
             infra::OptRef<const reactor::FrameCell> vsync{};
 
             infra::OptRef<const os::EpollSet> main_doorbells{};
+
+            proto::StatusCell& status;
+            app::OptionCell& option;
         };
 
         struct Cells {
@@ -209,13 +219,7 @@ public:
             app::RunPolicy policy{};
         };
 
-        struct Seats {
-            ThreadAssembly::SeatMains& mains;
-            DiagSampler& diag;
-
-            infra::OptRef<app::SaveStateAttach> save_states{};
-        };
-
+        Ground& ground;
         Wires wires;
         Cells cells;
         SessionFacts session;
@@ -225,17 +229,32 @@ public:
 
     [[nodiscard]] infra::OptRef<app::UartModeController::Handoffs> uart_handoffs() noexcept;
 
-    DeviceBlock(const BootParts& plat, app::IStopSignal& stop, const Parts::Frontend& front);
+    DeviceBlock(
+        const BootParts& plat,
+        app::IStopSignal& stop,
+        const Parts::Frontend& front,
+        Ground& ground,
+        mister::fw::Wires& wires
+    );
     DeviceBlock(const DeviceBlock&) = delete;
     DeviceBlock& operator=(const DeviceBlock&) = delete;
 
     void open_wires(const BootParts& plat) noexcept;
 
-    void open_seats(const BootParts& plat, const Parts::Seats& seats) noexcept;
+    [[nodiscard]] std::optional<reactor::FrameMain> make_frame_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<app::input::InputMain> make_input_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<app::pcm::PcmMain> make_pcm_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<svc::disc::PrefetchMain> make_prefetch_main(
+        const MainCx& cx
+    ) noexcept;
+    [[nodiscard]] std::optional<svc::IoMain> make_io_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<svc::NicMain> make_nic_main(const MainCx& cx) noexcept;
 
-    void grant_pauses(const ThreadAssembly::SeatMains& mains, infra::OptRef<UiMain> ui) noexcept;
+    void ride_io(svc::IoMain& io, const IoRiders& riders) noexcept;
 
-    void grant_pause(SeatTag seat, xthread::PauseLatch& latch) noexcept;
+    void seat_boot_cookie(const BootParts& plat) noexcept;
+
+    void serve_pauses(infra::SeatSet live) noexcept;
 
     [[nodiscard]] DiagSampler::DeviceCells diag_sources(const BootParts& plat) noexcept;
 
@@ -246,9 +265,9 @@ public:
 
     void latch_input(std::span<const svc::input::DeadzoneRule> deadzones, bool rumble) noexcept;
 
-    OpenVerdict& verdict() noexcept { return opened_; }
+    OpenVerdict& verdict() noexcept { return ground_.verdict; }
 
-    [[nodiscard]] const OpenVerdict& verdict() const noexcept { return opened_; }
+    [[nodiscard]] const OpenVerdict& verdict() const noexcept { return ground_.verdict; }
 
     std::optional<app::CmdFifo> open_cmd_fifo(
         const BootParts& plat,
@@ -259,29 +278,41 @@ public:
 
     [[nodiscard]] app::SessionOwner& owner() noexcept { return owner_; }
 
-    [[nodiscard]] xthread::WakeFlag& main_wake() noexcept { return main_wake_; }
+    [[nodiscard]] xthread::WakeFlag& main_wake() noexcept { return ground_.wakes.main_wake; }
 
-    [[nodiscard]] xthread::WakeFlag& main_stop() noexcept { return main_stop_; }
+    [[nodiscard]] xthread::PauseLatches& pauses() noexcept { return wires_.pauses; }
 
-    [[nodiscard]] xthread::WakeFlag& ui_wake() noexcept { return ui_wake_; }
+    [[nodiscard]] xthread::WakeFlag& main_stop() noexcept { return ground_.wakes.main_stop; }
 
-    [[nodiscard]] xthread::WakeFlag& disk_activity() noexcept { return disk_activity_; }
+    [[nodiscard]] xthread::WakeFlag& ui_wake() noexcept { return ground_.wakes.ui_wake; }
 
-    [[nodiscard]] xthread::DiagLog& diag_log() noexcept { return diag_log_; }
+    [[nodiscard]] xthread::WakeFlag& disk_activity() noexcept {
+        return ground_.wakes.disk_activity;
+    }
 
-    [[nodiscard]] os::MonotonicClock& clock() noexcept { return clock_; }
+    [[nodiscard]] xthread::DiagLog& diag_log() noexcept { return wires_.device.diag_log_; }
 
-    [[nodiscard]] app::LinkTxChannel<SeatTag::Ui>& ui_inbox() noexcept { return ui_inbox_; }
+    [[nodiscard]] os::MonotonicClock& clock() noexcept { return ground_.clock; }
 
-    [[nodiscard]] app::LinkRxChannel<SeatTag::Ui>& ui_rx() noexcept { return ui_rx_; }
+    [[nodiscard]] app::LinkTxChannel<SeatTag::Ui>& ui_inbox() noexcept {
+        return wires_.device.ui_inbox_;
+    }
 
-    [[nodiscard]] app::EventQueue<SeatTag::RT>& events() noexcept { return events_; }
+    [[nodiscard]] app::LinkRxChannel<SeatTag::Ui>& ui_rx() noexcept { return wires_.device.ui_rx_; }
 
-    [[nodiscard]] app::EventQueue<SeatTag::Main>& owner_events() noexcept { return owner_events_; }
+    [[nodiscard]] app::EventQueue<SeatTag::RT>& events() noexcept { return wires_.device.events_; }
 
-    [[nodiscard]] app::recents::UiWriteLane& ui_writes() noexcept { return ui_writes_; }
+    [[nodiscard]] app::EventQueue<SeatTag::Main>& owner_events() noexcept {
+        return wires_.device.owner_events_;
+    }
 
-    [[nodiscard]] app::input::MenuKeyInbox& menu_keys() noexcept { return menu_keys_; }
+    [[nodiscard]] app::recents::UiWriteLane& ui_writes() noexcept {
+        return wires_.device.ui_writes_;
+    }
+
+    [[nodiscard]] app::input::MenuKeyInbox& menu_keys() noexcept {
+        return wires_.device.menu_keys_;
+    }
 
     [[nodiscard]] app::VideoPump& video_pump() noexcept { return video_pump_; }
 
@@ -339,114 +370,34 @@ private:
         const os::IClock& clock,
         OpenVerdict& verdict
     );
-    [[nodiscard]] std::optional<os::EpollSet> open_io_doorbells_();
     [[nodiscard]] infra::OptRef<const os::EpollSet> io_doorbell_set_() noexcept;
-    [[nodiscard]] std::optional<os::EpollSet> open_main_doorbells_();
     [[nodiscard]] infra::OptRef<const os::EpollSet> main_doorbell_set_() noexcept;
 
     [[nodiscard]] app::LinkSessionParts::Services services_() noexcept;
 
-    template <class Row>
-    void grant_if_latched_(const ThreadAssembly::SeatMains& mains) noexcept;
-    template <class... Rows>
-    void grant_latched_(const ThreadAssembly::SeatMains& mains, SeatList<Rows...>) noexcept;
-
-    OpenVerdict opened_{};
+    Ground& ground_;
 
     const hal::ThreadMap& threads_;
 
-    xthread::DiagLog diag_log_;
-    xthread::WakeFlag io_wake_;
-    xthread::WakeFlag disk_activity_;
-    std::optional<os::EpollSet> io_doorbells_;
-    std::optional<os::EpollSet> main_doorbells_;
+    Wires& wires_;
 
-    app::SectorGrantCell sector_grant_{};
-    app::SectorRouteCell sector_route_{};
-    app::SectorLeaseCell sector_lease_{};
-    app::ShareGrantCell share_grant_{};
-    app::OsdGrantCell osd_grant_{};
-    app::OsdRouteCell osd_route_{};
-    app::OsdLeaseCell osd_lease_{};
-    app::SysGrantCell sys_grant_{};
-    app::SysRouteCell sys_route_{};
-    app::SysLeaseCell sys_lease_{};
-    proto::link::StatusSnapshotCell status_snapshots_{};
-    app::InfoNoticeCell info_notices_{};
-    app::RumbleLevelsCell rumble_levels_{};
-    app::PadGrantCell pad_grant_{};
-    app::PadRouteCell pad_route_{};
-    app::PadLeaseCell pad_lease_{};
+    infra::OptRef<app::UartModeController::Handoffs> uart_handoffs_{};
 
-    svc::disc::DiscReadService::GeomCell disc_geometry_{};
-    svc::disc::DiscReadService::CountCell disc_counters_{};
-    svc::disc::UnboundDisc unbound_discs_{};
-    app::DiskRelays disk_relays_{io_wake_};
-    hal::PinLevelCell pin_levels_{};
-    hal::HdmiIntLevel hdmi_level_{pin_levels_};
-
-    app::EventQueue<SeatTag::RT> events_;
-    app::EventQueue<SeatTag::Main> owner_events_;
-    static_assert(
-        !std::is_same_v<decltype(events_), decltype(owner_events_)>,
-        "the two EventQueues are one per producer seat and never interchangeable"
-    );
-    os::MonotonicClock clock_;
-    app::LinkTxChannel<SeatTag::Ui> ui_inbox_;
-
-    xthread::WakeFlag edge_reset_;
-    xthread::WakeFlag hotplug_;
-    xthread::WakeFlag input_ctrl_;
-    app::IniCell ini_cell_{};
-    app::LinkRxChannel<SeatTag::Input> input_rx_;
-
-    xthread::WakeFlag main_wake_;
-    xthread::WakeFlag main_stop_{};
-    app::LinkTxChannel<SeatTag::Main> main_inbox_;
-    app::FabricCell fabric_cell_{};
-    app::SwitchPark switch_park_{main_wake_};
-    app::LinkRxChannel<SeatTag::Main> main_rx_;
-    app::LinkRxChannel<SeatTag::Ui> ui_rx_;
-
-    xthread::WakeFlag ui_wake_;
-    app::input::MenuKeyInbox menu_keys_{ui_wake_};
-    app::UartModeController::Handoffs uart_handoffs_{ui_wake_};
-
+    hal::HdmiIntLevel hdmi_level_;
     app::LinkRouter link_router_;
-
-    app::recents::UiWriteLane ui_writes_;
+    app::CheatLink cheat_link_;
+    BoardReset board_reset_;
 
     InputBlock input_;
     app::VideoPump video_pump_;
     std::optional<app::FixedOutputGeometry> fixed_output_;
     std::unique_ptr<hal::IFbScanout> scanout_;
     std::unique_ptr<reactor::FrameClock> frame_;
-    std::optional<reactor::FrameMain> frame_main_;
     PcmBlock pcm_;
     DiscIoBlock disc_io_;
     CaptureBlock capture_;
     SurfaceBlock surface_;
 
-    app::ConfigCell config_cell_;
-    app::IdentityRecordCell identity_record_cell_;
-    app::ConfStrCell conf_str_cell_;
-    app::LadderStateCell ladder_cell_{};
-    xthread::Telemetry<std::uint32_t, SeatTag::Diag> diag_ask_{};
-    reactor::CoreState core_state_{};
-    app::CheatBlobCell cheat_blob_{};
-    app::SaveStateAttach::AskInbox save_state_asks_{xthread::Polled{}};
-    app::SaveStateFactsCell save_state_facts_{};
-    cores::SaveCopyCell save_copy_{};
-    app::OsdMaskCell osd_mask_cell_{};
-    app::MenuFocusCell menu_focus_cell_{};
-    app::CheatCatalogCell cheat_catalog_{};
-    app::CheatLink cheat_link_{cheat_blob_};
-    app::CoreBay bay_{};
-    app::BayReleasesCell bay_releases_{};
-    BoardReset board_reset_;
-    app::MainLogLane main_log_lane_;
-
-    const app::LinkSessionParts parts_;
     app::LinkSession session_;
     app::BitstreamProgrammer bitstream_;
     app::ApertureWindowMap<seat_owner::Main> window_map_;
@@ -458,8 +409,6 @@ private:
     NicBlock nic_;
     app::SessionOwner owner_;
 
-    app::FrameDemandCell frame_demand_{};
-    app::CoreFrameCell core_frames_{};
     app::CoreFrameCounter frame_counter_;
 };
 

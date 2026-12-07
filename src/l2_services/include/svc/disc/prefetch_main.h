@@ -2,7 +2,6 @@
 #pragma once
 
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/pause_latch.h"
@@ -19,13 +18,9 @@ class PrefetchMain final : public xthread::SeatMain<PrefetchMain> {
     TASTY_SEAT_RESIDENT(Prefetch);
 
 public:
-    PrefetchMain(
-        ChdPrefetch& prefetch,
-        xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker = {}
-    ) noexcept
+    PrefetchMain(ChdPrefetch& prefetch, xthread::ParkFds fds, xthread::PauseLatch& pause) noexcept
         : prefetch_(prefetch),
-          pause_(fds.wake(), asker),
+          pause_(pause),
           stop_(std::move(fds).take_stop()),
           park_(prefetch_.wake(), stop_) {}
 
@@ -66,7 +61,7 @@ public:
 
 private:
     ChdPrefetch& prefetch_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     xthread::WakeFlag stop_;
     xthread::SeatPark park_;

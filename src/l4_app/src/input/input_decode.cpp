@@ -34,7 +34,7 @@ constexpr svc::DeviceSlot device_slot_of(std::size_t i) noexcept {
 
 Ex<InputDecode::Fds> InputDecode::Fds::create(
     xthread::WakeFlag& ctrl,
-    infra::OptRef<const HostLedWatch> led
+    infra::OptRef<HostLedWatch> led
 ) noexcept {
     if (ctrl.fd() < 0) {
         if (auto c = ctrl.open_fd(); !c)
@@ -54,7 +54,7 @@ Ex<InputDecode::Fds> InputDecode::Fds::create(
             return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
         }
     }
-    return Fds{std::move(*epoll)};
+    return Fds{std::move(*epoll), led};
 }
 
 InputDecode::InputDecode(
@@ -95,7 +95,7 @@ InputDecode::InputDecode(
           }
       ),
       menu_keys_(w.menu_keys),
-      led_(w.led),
+      led_(fds.led_),
       mouse_divider_(clock),
       pads_(w.pads),
       pad_egress_(w.inbox, w.pads),

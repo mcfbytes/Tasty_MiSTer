@@ -3,56 +3,51 @@
 
 #include <utility>
 
+#include "wires.h"
+
 namespace mister::fw {
 
 using namespace mister;
 
-PcmBlock::PcmBlock(
-    const BootParts& plat,
-    os::MonotonicClock& clock,
-    xthread::WakeFlag& main_wake,
-    OpenVerdict& verdict
-) noexcept
-    : pcm_feeder_{clock, pcm_commands_, pcm_wake_, infra::OptRef<const svc::Vfs>{plat.vfs}},
-      pcm_main_(open_main_(main_wake, verdict)),
-      vfs_(plat.vfs),
-      clock_(clock) {}
+PcmBlock::PcmBlock(const BootParts& plat, Ground& ground, PcmWires& wires) noexcept
+    : wires_(wires),
+      ground_(ground),
+      companion_host_{ground.wakes.pcm_wake},
+      pcm_fds_(open_fds_()),
+      vfs_(plat.vfs) {}
 
 PcmBlock::Parts PcmBlock::parts() noexcept {
     return Parts{
-        .feeder = pcm_feeder_,
-        .mailbox = mailbox_relay_,
+        .feeder = wires_.feeder_,
+        .mailbox = wires_.mailbox_,
         .host = companion_host_,
-        .main = pcm_main_ ? infra::OptRef<app::pcm::PcmMain>{*pcm_main_}
-                          : infra::OptRef<app::pcm::PcmMain>{},
     };
 }
 
 void PcmBlock::install_servants() noexcept {
-    companion_host_.install(cores::make_servants(vfs_, clock_));
+    companion_host_.install(cores::make_servants(vfs_, ground_.clock));
 }
 
-void PcmBlock::open_seat(ThreadAssembly::SeatMains& mains) noexcept {
-    mains.bind(&seated(pcm_main_, "T-PCM bound past a refused open"));
-}
-
-std::optional<app::pcm::PcmMain> PcmBlock::open_main_(
-    xthread::WakeFlag& main_wake,
-    OpenVerdict& verdict
-) noexcept {
-    if (auto fds = xthread::ParkFds::create(pcm_wake_); !fds) {
-        verdict.refuse("T-PCM: ParkFds::create", fds.error());
+std::optional<app::pcm::PcmMain> PcmBlock::make_main(const MainCx& cx) noexcept {
+    if (!pcm_fds_)
         return std::nullopt;
-    } else {
-        return std::optional<app::pcm::PcmMain>{
-            std::in_place,
-            pcm_feeder_,
-            std::move(*fds),
-            pcm_commands_,
-            app::pcm::PcmMain::Mailbox{mailbox_relay_, companion_host_},
-            infra::OptRef{main_wake}
-        };
+    return std::optional<app::pcm::PcmMain>{
+        std::in_place,
+        wires_.feeder_,
+        std::move(*pcm_fds_),
+        wires_.commands_,
+        cx.wires.pauses.pcm(),
+        app::pcm::PcmMain::Mailbox{wires_.mailbox_, companion_host_}
+    };
+}
+
+std::optional<xthread::ParkFds> PcmBlock::open_fds_() noexcept {
+    auto fds = xthread::ParkFds::create(ground_.wakes.pcm_wake);
+    if (!fds) {
+        ground_.verdict.refuse("T-PCM: ParkFds::create", fds.error());
+        return std::nullopt;
     }
+    return std::optional<xthread::ParkFds>{std::in_place, std::move(*fds)};
 }
 
 }

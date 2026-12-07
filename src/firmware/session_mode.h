@@ -9,12 +9,16 @@
 
 #include "app/boot_args.h"
 #include "app/cmd_verb_sink.h"
+#include "app/connect/connect_main.h"
 #include "app/event_sink.h"
+#include "app/hd/hd_osd_main.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/launcher/launcher_main.h"
 #include "app/osd_close.h"
 #include "app/ui_page_record.h"
 #include "app/recents/verdict_sinks.h"
 #include "device_block.h"
+#include "ground.h"
 #include "hal/board_profile.h"
 #include "hal/board_windows.h"
 #include "hal/compatible_blob.h"
@@ -24,12 +28,13 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "main_cx.h"
+#include "mode_wires.h"
 #include "os/kernel_rt.h"
 #include "run_exit.h"
 #include "stop_signals.h"
 #include "svc/config_snapshot.h"
 #include "svc/vfs.h"
-#include "thread_assembly.h"
 
 namespace mister::app {
 class HpsFramebuffer;
@@ -59,6 +64,8 @@ class SessionMode {
 
 public:
     using Exit = std::optional<ExitCode>;
+
+    using Wires = ModeWires;
 
     class Face {
         TASTY_SEAT_EXEMPT(boot);
@@ -96,10 +103,22 @@ public:
             stage_ = Stage::Routed;
         }
 
-        void latch(const svc::ConfigSnapshot& c, ThreadAssembly::SeatMains& mains) noexcept {
+        void latch(const svc::ConfigSnapshot& c) noexcept {
             expect_(Stage::Routed, "Face::latch before Face::route_pages_to");
-            on_latch(c, mains);
+            on_latch(c);
             stage_ = Stage::Latched;
+        }
+
+        [[nodiscard]] std::optional<app::hd::HdOsdMain> make_hd_main(const MainCx& cx) noexcept {
+            expect_(Stage::Latched, "Face::make_hd_main before Face::latch");
+            return on_make_hd_main(cx);
+        }
+
+        [[nodiscard]] std::optional<app::connect::ConnectMain> make_connect_main(
+            const MainCx& cx
+        ) noexcept {
+            expect_(Stage::Latched, "Face::make_connect_main before Face::latch");
+            return on_make_connect_main(cx);
         }
 
     private:
@@ -112,10 +131,20 @@ public:
 
         virtual void on_open() noexcept = 0;
         virtual void on_route_pages(app::ICmdVerbSink& route) noexcept = 0;
-        virtual void on_latch(
-            const svc::ConfigSnapshot& c,
-            ThreadAssembly::SeatMains& mains
-        ) noexcept = 0;
+        virtual void on_latch(const svc::ConfigSnapshot& c) noexcept = 0;
+
+        [[nodiscard]] virtual std::optional<app::hd::HdOsdMain> on_make_hd_main(
+            const MainCx&
+        ) noexcept {
+            return std::nullopt;
+        }
+
+        [[nodiscard]] virtual std::optional<app::connect::ConnectMain> on_make_connect_main(
+            const MainCx&
+        ) noexcept {
+            return std::nullopt;
+        }
+
         Stage stage_ = Stage::Born;
     };
 
@@ -138,10 +167,17 @@ public:
             stage_ = Stage::FdsOpen;
         }
 
-        void latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept {
+        void latch(DeviceBlock& device) noexcept {
             expect_(Stage::FdsOpen, "Front::latch before Front::open_seat_fds");
-            on_latch(device, mains);
+            on_latch(device);
             stage_ = Stage::Latched;
+        }
+
+        [[nodiscard]] std::optional<app::launcher::LauncherMain> make_launcher_main(
+            const MainCx& cx
+        ) noexcept {
+            expect_(Stage::Latched, "Front::make_launcher_main before Front::latch");
+            return on_make_launcher_main(cx);
         }
 
     private:
@@ -154,7 +190,14 @@ public:
 
         virtual void on_open_seat_fds(DeviceBlock& device) noexcept { (void)device; }
 
-        virtual void on_latch(DeviceBlock& device, ThreadAssembly::SeatMains& mains) noexcept = 0;
+        virtual void on_latch(DeviceBlock& device) noexcept = 0;
+
+        [[nodiscard]] virtual std::optional<app::launcher::LauncherMain> on_make_launcher_main(
+            const MainCx&
+        ) noexcept {
+            return std::nullopt;
+        }
+
         Stage stage_ = Stage::Born;
     };
 
@@ -211,7 +254,9 @@ public:
 
     virtual ~SessionMode() = default;
 
-    [[nodiscard]] virtual std::unique_ptr<Front> front(const BootParts& plat) = 0;
+    [[nodiscard]] virtual std::unique_ptr<Wires> wires(const BootParts& plat, Ground& ground) = 0;
+
+    [[nodiscard]] virtual std::unique_ptr<Front> front(const BootParts& plat, Ground& ground) = 0;
 
     [[nodiscard]] virtual std::unique_ptr<Tail> tail(
         const BootParts& plat,

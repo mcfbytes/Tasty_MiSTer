@@ -41,6 +41,14 @@ Ex<std::vector<std::byte>> read_bounded(IFile& file, std::uint64_t cap) {
 }
 
 Ex<std::vector<std::byte>> read_bounded(const Vfs& vfs, std::string_view path, std::uint64_t cap) {
+    return read_bounded(vfs, path, proto::FileSize{cap});
+}
+
+Ex<std::vector<std::byte>> read_bounded(
+    const Vfs& vfs,
+    std::string_view path,
+    proto::FileSize cap
+) {
     auto f = vfs.open(path, OpenMode::Read);
     if (!f)
         return std::unexpected(f.error());

@@ -92,6 +92,14 @@ public:
 
     [[nodiscard]] Answers answers() const noexcept { return answers_; }
 
+    [[nodiscard]] bool idle() const noexcept;
+
+    [[nodiscard]] proto::ReplyWord gamma_cap() const noexcept { return gamma_cap_; }
+
+    [[nodiscard]] proto::ReplyWord shadow_cap() const noexcept { return shadow_cap_; }
+
+    [[nodiscard]] bool restream(std::unique_ptr<svc::video::FilterSet> set) noexcept;
+
     [[nodiscard]] const xthread::Telemetry<PreludeStats, SeatTag::Ui>& stats_cell() const noexcept {
         return stats_cell_;
     }
@@ -229,7 +237,12 @@ private:
     void finish_block_() noexcept;
     void service_stream_() noexcept;
     void service_wheel_() noexcept;
+
+    void open_composition_(const svc::video::VideoSample& s) noexcept;
     void on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept;
+    void on_restream_reply_(const proto::LinkEvent::FrameReply& r) noexcept;
+
+    void expire_restream_() noexcept;
 
     Wiring w_;
     PreludeStep step_ = PreludeStep::Idle;
@@ -256,6 +269,15 @@ private:
     ResendSeq last_scaling_seq_{};
     bool wheel_active_ = false;
     bool pair_owed_ = false;
+
+    proto::StageGen restream_gen_{};
+    bool restream_await_ = false;
+    std::optional<os::Deadline> restream_deadline_{};
+    bool restream_owed_ = false;
+    svc::FltFlags restream_flags_{};
+
+    proto::ReplyWord gamma_cap_{};
+    proto::ReplyWord shadow_cap_{};
 
     std::array<Held, 8> held_{};
     std::array<InFlight, VideoWire::kFramesInFlight> flight_{};

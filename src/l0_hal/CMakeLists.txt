@@ -58,6 +58,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/base_generation.h
   hal/hps_io_hash.h
   hal/hps_ddr_region.h
+  hal/node_region.h
   hal/irq_pin.h
   hal/kernel_contract.h
   hal/board_link.h
@@ -101,6 +102,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/ocram_nonce.h
   hal/ocram_node.h
   hal/ocram_platform.h
+  hal/node_region.h
   hal/ocram_line_set.h
   hal/ocram_mark_word.h
   hal/ocram_mailbox_slot.h

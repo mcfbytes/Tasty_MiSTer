@@ -5,7 +5,6 @@
 
 #include "app/launcher/launcher_host.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/pause_latch.h"
@@ -21,15 +20,11 @@ class LauncherMain final : public xthread::SeatMain<LauncherMain> {
     TASTY_SEAT_RESIDENT(Launcher);
 
 public:
-    LauncherMain(
-        LauncherHost& host,
-        xthread::ParkFds fds,
-        infra::OptRef<xthread::WakeFlag> asker = {}
-    ) noexcept
+    LauncherMain(LauncherHost& host, xthread::ParkFds fds, xthread::PauseLatch& pause) noexcept
         : host_(host),
           wake_(fds.wake()),
           stop_(std::move(fds).take_stop()),
-          pause_(wake_, asker),
+          pause_(pause),
           park_(wake_, stop_, host_.poll_fd()) {}
 
     LauncherMain(const LauncherMain&) = delete;
@@ -71,7 +66,7 @@ private:
     LauncherHost& host_;
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
-    xthread::PauseLatch pause_;
+    xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     xthread::SeatPark park_;
 };

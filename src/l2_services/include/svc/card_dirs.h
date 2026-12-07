@@ -15,6 +15,11 @@ inline constexpr std::string_view kSdRoot = "/media/fat";
 inline constexpr std::string_view kConfigDir = "config";
 inline constexpr std::string_view kSavesDir = "saves";
 
+inline constexpr std::string_view kVideoFilterDir = "filters";
+inline constexpr std::string_view kGammaDir = "gamma";
+inline constexpr std::string_view kShadowMaskDir = "shadow_masks";
+inline constexpr std::string_view kAudioFilterDir = "filters_audio";
+inline constexpr std::string_view kPresetDir = "presets";
 inline constexpr std::string_view kSaveStateDir = proto::kSaveStateRoot;
 
 inline constexpr std::string_view kSavesPrefix = "saves/";

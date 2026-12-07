@@ -109,6 +109,11 @@ struct RowCount {
     }
 
     template <class Rows>
+    [[nodiscard]] constexpr auto& slot_after(Rows& rows) const {
+        return rows[v];
+    }
+
+    template <class Rows>
     constexpr void clip(Rows& rows) const {
         if (rows.size() > v)
             rows.resize(v);
@@ -804,6 +809,12 @@ struct PreludeCompletions {
 
 struct FrameWordCount {
     std::uint8_t v = 0;
+
+    [[nodiscard]] static constexpr FrameWordCount of_cut(
+        std::span<const hal::LinkWord> words
+    ) noexcept {
+        return FrameWordCount{static_cast<std::uint8_t>(words.size())};
+    }
 
     [[nodiscard]] constexpr bool is_empty() const noexcept { return v == 0; }
 

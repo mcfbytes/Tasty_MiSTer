@@ -28,6 +28,8 @@ struct ScalerSlotMode {
         return ScalerSlotMode{kFromFile};
     }
 
+    [[nodiscard]] constexpr std::byte byte() const noexcept { return std::byte{v}; }
+
     [[nodiscard]] constexpr bool enabled() const noexcept { return v != kOff; }
 
     [[nodiscard]] constexpr bool legal() const noexcept { return v <= kFromFile; }

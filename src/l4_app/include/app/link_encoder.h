@@ -11,6 +11,7 @@ namespace mister::app {
 
 class ILinkTxReader;
 struct LinkOpCtx;
+struct WireCtx;
 
 class ILinkEncoder {
 public:
@@ -18,7 +19,8 @@ public:
 
     [[nodiscard]] virtual Outcome encode(
         const proto::LinkOp& op,
-        const LinkOpCtx& ctx
+        const LinkOpCtx& ctx,
+        const WireCtx& wire
     ) noexcept = 0;
 
     ILinkEncoder(const ILinkEncoder&) = delete;

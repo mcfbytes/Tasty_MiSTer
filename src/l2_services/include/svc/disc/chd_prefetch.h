@@ -142,6 +142,9 @@ class ChdPrefetch {
 
 public:
     ChdPrefetch() = default;
+
+    explicit ChdPrefetch(xthread::WakeFlag& wake) noexcept : wake_(&wake) {}
+
     ~ChdPrefetch() = default;
 
     ChdPrefetch(const ChdPrefetch&) = delete;
@@ -151,9 +154,9 @@ public:
 
     [[nodiscard]] Ex<void> open();
 
-    [[nodiscard]] bool opened() const noexcept { return wake_.fd() >= 0; }
+    [[nodiscard]] bool opened() const noexcept { return wake_->fd() >= 0; }
 
-    [[nodiscard]] xthread::WakeFlag& wake() noexcept { return wake_; }
+    [[nodiscard]] xthread::WakeFlag& wake() noexcept { return *wake_; }
 
     void serve() noexcept;
 
@@ -215,13 +218,14 @@ private:
 
     [[nodiscard]] std::span<std::byte> slot_bytes_(xthread::PoolSlot slot) const noexcept;
 
-    xthread::WakeFlag wake_{};
+    xthread::WakeFlag owned_wake_{};
+    xthread::WakeFlag* wake_ = &owned_wake_;
 
-    PrefetchLatch latch_{wake_};
+    PrefetchLatch latch_{*wake_};
 
-    Chan chan_{wake_, xthread::Polled{}};
+    Chan chan_{*wake_, xthread::Polled{}};
 
-    Media media_{wake_, xthread::Polled{}};
+    Media media_{*wake_, xthread::Polled{}};
     std::atomic<HunkIndex> want_hunk_{HunkIndex::none()};
 
     std::atomic<bool> parked_{true};

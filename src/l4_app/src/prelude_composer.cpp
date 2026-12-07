@@ -35,6 +35,11 @@ void PreludeComposer::arm(bool front_end) noexcept {
     bare_no_digests_ = false;
     wheel_active_ = false;
     pair_owed_ = false;
+    restream_await_ = false;
+    restream_deadline_.reset();
+    restream_owed_ = false;
+    gamma_cap_ = proto::ReplyWord{};
+    shadow_cap_ = proto::ReplyWord{};
     answers_ = Answers{};
     ++stats_.arms;
     if (const auto b = w_.wire.bound_core()) {
@@ -122,6 +127,7 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
                     break;
                 case proto::LinkEvent::ReplyWindow::GammaCap:
                     stats_.gamma_cap = r.word;
+                    gamma_cap_ = r.word;
                     break;
                 case proto::LinkEvent::ReplyWindow::FltNum:
                 case proto::LinkEvent::ReplyWindow::ShadowCap:
@@ -132,11 +138,17 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
             }
             break;
         case StagedFrame::Kind::FilterMode:
-            if (r.window == proto::LinkEvent::ReplyWindow::FltNum)
+            if (r.window != proto::LinkEvent::ReplyWindow::FltNum)
+                break;
+            if (restream_await_ && r.gen == restream_gen_) {
+                on_restream_reply_(r);
+            } else {
                 on_fltnum_(r);
+            }
             break;
         case StagedFrame::Kind::ShadowMask:
             stats_.sm_cap = r.word;
+            shadow_cap_ = r.word;
             break;
         case StagedFrame::Kind::AudioTail:
             if (r.window == proto::LinkEvent::ReplyWindow::AfilterProbe) {
@@ -162,6 +174,7 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
         case StagedFrame::Kind::ScalingPair:
         case StagedFrame::Kind::AudVol:
         case StagedFrame::Kind::AfilterPush:
+        case StagedFrame::Kind::TableChunk:
         case StagedFrame::Kind::kCount:
             break;
     }
@@ -206,6 +219,77 @@ void PreludeComposer::on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept
     sent_h_ = svc::video::FilterBank{};
     sent_v_ = svc::video::FilterBank{};
     begin_release_();
+}
+
+void PreludeComposer::on_restream_reply_(const proto::LinkEvent::FrameReply& r) noexcept {
+    restream_await_ = false;
+    restream_deadline_.reset();
+    if (r.fails != kFailsNone || !r.word.nonzero()) {
+
+        ++stats_.coeff_skips;
+        return;
+    }
+    stats_.flt_flags = r.word;
+    restream_flags_ = FilterReply::of(r.word).flags();
+    restream_owed_ = true;
+}
+
+void PreludeComposer::expire_restream_() noexcept {
+    if (InFlight* f = find_flight_(restream_gen_))
+        f->remaining = RepliesOwed{};
+    restream_await_ = false;
+    restream_deadline_.reset();
+    ++stats_.barrier_timeouts;
+}
+
+bool PreludeComposer::restream(std::unique_ptr<svc::video::FilterSet> set) noexcept {
+    TASTY_SEAT_BODY(PreludeComposer);
+    if (set == nullptr || !idle() || !w_.wire.may_stage())
+        return false;
+    const StagedFrame::FilterMode m{.mode = set->filter_mode()};
+    if (!stage_(infra::make<StagedFrame>(m), StagedFrame::Kind::FilterMode, RepliesOwed{1}))
+        return false;
+    set_ = std::move(set);
+    restream_gen_ = w_.wire.staged_generation();
+    restream_await_ = true;
+    restream_deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
+    ++stats_.steps;
+    return true;
+}
+
+bool PreludeComposer::idle() const noexcept {
+    return step_ == PreludeStep::Idle
+        && bound_ok_
+        && release_ == Release::None
+        && !wheel_active_
+        && !restream_await_
+        && !restream_owed_;
+}
+
+void PreludeComposer::open_composition_(const svc::video::VideoSample& s) noexcept {
+    wheel_active_ = true;
+    bare_ = false;
+    seg_ = {};
+    cursor_ = {};
+    if (set_ == nullptr) {
+
+        fmt_ = svc::FltFlags{}.format();
+        vert_ = svc::video::VFilter::Horz;
+        bare_ = true;
+        return;
+    }
+    fmt_ = s.flt_flags.format();
+    vert_ = svc::video::video_timing::select_vfilter(s, set_->enabled());
+    const svc::video::FilterBank& h = set_->bank(svc::video::VFilter::Horz);
+    const svc::video::FilterBank& b = set_->bank(vert_);
+    plan_ = svc::video::plan_filter_banks(
+        h,
+        b,
+        fmt_,
+        !svc::video::same_digest(h, sent_h_),
+        !svc::video::same_digest(b, sent_v_)
+    );
+    bare_ = !plan_.covers(seg_);
 }
 
 void PreludeComposer::service_stream_() noexcept {
@@ -274,38 +358,24 @@ void PreludeComposer::service_wheel_() noexcept {
 
     if (step_ != PreludeStep::Idle || !bound_ok_ || w_.output == hal::OutputKind::Fixed)
         return;
+    if (restream_await_ && restream_deadline_ && restream_deadline_->expired_at(now()))
+        expire_restream_();
     const auto core = w_.wire.bound_core();
     const auto latch = w_.wire.geo_latch();
 
-    if (!core || !latch || latch->core_seq != core->core_seq)
-        return;
+    const bool latch_ok = core && latch && latch->core_seq == core->core_seq;
 
-    if (!wheel_active_ && latch->filter_seq != last_filter_seq_) {
+    if (!wheel_active_ && restream_owed_) {
+
+        restream_owed_ = false;
+        svc::video::VideoSample s = latch_ok ? latch->sample : svc::video::VideoSample{};
+        s.flt_flags = restream_flags_;
+        open_composition_(s);
+    }
+    if (latch_ok && !wheel_active_ && latch->filter_seq != last_filter_seq_) {
 
         last_filter_seq_ = latch->filter_seq;
-        wheel_active_ = true;
-        bare_ = false;
-        seg_ = {};
-        cursor_ = {};
-        if (set_ == nullptr) {
-
-            fmt_ = svc::FltFlags{}.format();
-            vert_ = svc::video::VFilter::Horz;
-            bare_ = true;
-        } else {
-            fmt_ = latch->sample.flt_flags.format();
-            vert_ = svc::video::video_timing::select_vfilter(latch->sample, set_->enabled());
-            const svc::video::FilterBank& h = set_->bank(svc::video::VFilter::Horz);
-            const svc::video::FilterBank& b = set_->bank(vert_);
-            plan_ = svc::video::plan_filter_banks(
-                h,
-                b,
-                fmt_,
-                !svc::video::same_digest(h, sent_h_),
-                !svc::video::same_digest(b, sent_v_)
-            );
-            bare_ = !plan_.covers(seg_);
-        }
+        open_composition_(latch->sample);
     }
 
     while (wheel_active_ && w_.wire.may_stage()) {
@@ -353,7 +423,7 @@ void PreludeComposer::service_wheel_() noexcept {
         wheel_active_ = false;
     }
 
-    if (wheel_active_)
+    if (wheel_active_ || !latch_ok)
         return;
     if (const auto now_latch = w_.wire.geo_latch();
         now_latch && now_latch->scaling_seq != last_scaling_seq_) {
@@ -591,6 +661,11 @@ void PreludeComposer::abandon() noexcept {
     bare_no_digests_ = false;
     wheel_active_ = false;
     pair_owed_ = false;
+    restream_await_ = false;
+    restream_deadline_.reset();
+    restream_owed_ = false;
+    gamma_cap_ = proto::ReplyWord{};
+    shadow_cap_ = proto::ReplyWord{};
 
     bound_ = proto::BindGeneration{};
     publish_stats_();

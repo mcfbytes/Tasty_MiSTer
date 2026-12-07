@@ -3,30 +3,42 @@ find_package(Threads REQUIRED)
 add_library(mister_fw_assembly STATIC
   board_parts.cpp
   board_reset.cpp
+  boot_run.cpp
   capture_block.cpp
   census.cpp
   device_block.cpp
-  disc_io_block.cpp
-  input_block.cpp
-  pcm_block.cpp
-  surface_block.cpp
+  device_wires.cpp
+  disc_wires.cpp
   diag_main.cpp
+  disc_io_block.cpp
   diag_sampler.cpp
   fabric_gate.cpp
   hub.cpp
+  mains.cpp
+  residents.cpp
+  spine_park.cpp
+  input_block.cpp
+  input_wires.cpp
   memory_policy_outcome.cpp
   nic_block.cpp
+  nic_wires.cpp
   open_verdict.cpp
+  pcm_block.cpp
+  pcm_wires.cpp
   process_main.cpp
   process_standup.cpp
   recorder_block.cpp
+  recorder_wires.cpp
   replay_block.cpp
   report.cpp
+  surface_block.cpp
+  surface_wires.cpp
   rt_setup.cpp
   stack_extent.cpp
   thread_assembly.cpp
   topology_outcome.cpp
   ui_main.cpp
+  wires.cpp
 )
 target_include_directories(mister_fw_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_assembly
@@ -37,6 +49,7 @@ add_library(mister_fw_menu STATIC
   connect_block.cpp
   hd_osd_block.cpp
   host_facts.cpp
+  instance_lock.cpp
   launcher_block.cpp
   menu_block.cpp
   menu_mode.cpp

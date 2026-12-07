@@ -122,8 +122,6 @@ LinkSession::LinkSession(
       ops_(parts.board_ops),
       reboot_(
           RebootAnswer::Wiring{
-              .signals = fenced_signals_,
-              .nvram = nvram_,
               .window_jobs = infra::OptRef{parts.services.window_jobs},
               .storage_life = parts.services.storage_life
           }
@@ -142,9 +140,11 @@ LinkSession::LinkSession(
       ),
       uart_(parts.uart_handoffs),
       log_lane_(parts.log_lane.producer()),
+      diag_(parts.diag_cell),
       diag_ask_(parts.diag_ask),
       cheats_(parts.cheats),
       save_copy_(parts.save_copy),
+      options_(parts.option_cell, parts.config_value_cell),
       clock_(parts.clock),
       terms_{
           .link = link,
@@ -175,15 +175,10 @@ LinkSession::LinkSession(
       slot_bindings_(
           SlotBindings::Wiring{
               .link = link,
-              .binder = binder_,
               .clock = clock_,
               .cheats = cheats_,
-              .bindings = bindings_,
               .link_rx = link_rx_,
-              .machine = machine_,
               .advise_site = kAdviseSite,
-              .session_tally = tally_,
-              .options = options_,
               .log_lane = parts.log_lane,
               .save_backends = parts.services.save_backends,
               .vfs = parts.vfs,
@@ -191,7 +186,9 @@ LinkSession::LinkSession(
               .disc_backend = parts.services.disc_backend,
               .prefetch = infra::OptRef{parts.services.prefetch},
               .storage_channel = parts.storage_channel,
-              .lamp = parts.lamp
+              .lamp = parts.lamp,
+              .mount_status_cell = parts.mount_status_cell,
+              .save_extent_cell = parts.save_extent_cell
           }
       ),
       rows_(
@@ -206,6 +203,7 @@ LinkSession::LinkSession(
               .slots = slot_bindings_.slots(),
               .osd = osd_,
               .rumble_players = rumble_players_,
+              .status_cell = parts.status_cell,
               .status_snapshots = parts.status_snapshots
           }
       ),
@@ -220,14 +218,8 @@ LinkSession::LinkSession(
           CoreTenancy::Wiring{
               .bay = parts.bay,
               .releases = parts.bay_releases,
-              .binder = binder_,
-              .session = session_,
-              .bindings = bindings_,
-              .machine = machine_,
               .advise_site = kAdviseSite,
               .clock = clock_,
-              .slots = slot_bindings_.slots(),
-              .session_tally = tally_,
               .log_lane = parts.log_lane,
               .storage_life = parts.services.storage_life,
               .mailbox = infra::OptRef{parts.services.mailbox},
@@ -235,30 +227,16 @@ LinkSession::LinkSession(
               .discs = infra::OptRef{parts.services.discs}
           }
       ),
-      encoder_(
-          link,
-          fenced_signals_,
-          session_,
-          osd_,
-          slot_bindings_.slots(),
-          parts.input_emitter,
-          tally_
-      ),
+      encoder_(link, osd_, parts.input_emitter),
       held_(
           HeldTransfer::Wiring{
               .link = link,
-              .session = session_,
-              .binder = binder_,
               .machine = machine_,
               .advise_site = kAdviseSite,
-              .bindings = bindings_,
               .cheats = cheats_,
               .osd = osd_,
-              .slot_bindings = slot_bindings_,
-              .tenancy = tenancy_,
-              .session_tally = tally_,
               .window_jobs = infra::OptRef{parts.services.window_jobs},
-              .frames = infra::OptRef{frames_}
+              .file_tx_level_cell = parts.file_tx_level_cell
           }
       ) {}
 
@@ -337,7 +315,7 @@ LinkSession::RoundEntry LinkSession::poll(bool tick) {
 
         if (park_.asked())
             session_.abandon_configure();
-        if (held_.hold_wire(park_.asked()))
+        if (held_.hold_wire(park_.asked(), transfer_ctx()))
             return RoundEntry{.live = live_at_entry};
     }
 
@@ -391,10 +369,10 @@ void LinkSession::tick(RoundEntry entry) {
         const auto role = current.has_value() ? current->window_save()
                                               : infra::OptRef<cores::IWindowSave>{};
         if (const auto act = window_jobs_.service(role))
-            held_.publish_window_level(*act, true);
+            held_.publish_window_level(*act, true, transfer_ctx());
     }
 
-    reboot_.answer_reboot(*this);
+    reboot_.answer_reboot(*this, reboot_ctx());
 
     if (live_at_entry && session_live() && core_ready_) {
         proto::link::Link link{link_};
@@ -459,14 +437,18 @@ Delivered LinkSession::deliver(
     Delivered::Edge edge = Delivered::Edge::None;
     if (admitted(window_for(kind), ctx)) {
         switch (target_for(kind)) {
-            case OpTarget::Wire:
-                r = infra::dispatch<LinkOpRoutes<OpTarget::Wire>>(op, encoder_, ctx);
+            case OpTarget::Wire: {
+                const WireCtx wire = wire_ctx();
+                r = infra::dispatch<LinkOpRoutes<OpTarget::Wire>>(op, encoder_, ctx, wire);
                 break;
+            }
             case OpTarget::Session:
                 r = infra::dispatch<LinkOpRoutes<OpTarget::Session>>(op, *this, ctx);
                 break;
             case OpTarget::Transfer: {
-                const auto d = infra::dispatch<LinkOpRoutes<OpTarget::Transfer>>(op, held_, ctx);
+                const TransferCtx transfer = transfer_ctx();
+                const auto
+                    d = infra::dispatch<LinkOpRoutes<OpTarget::Transfer>>(op, held_, ctx, transfer);
 
                 if (d.edge == Delivered::Edge::DownloadClosed)
                     osd_mask_decoder_.rearm();
@@ -477,7 +459,8 @@ Delivered LinkSession::deliver(
             }
             case OpTarget::Mount: {
                 const svc::Generation closed = slot_bindings_.save_bracket_gen();
-                r = infra::dispatch<LinkOpRoutes<OpTarget::Mount>>(op, slot_bindings_, ctx);
+                const MountCtx mx = mount_ctx();
+                r = infra::dispatch<LinkOpRoutes<OpTarget::Mount>>(op, slot_bindings_, ctx, mx);
 
                 if (slot_bindings_.save_bracket_gen() != closed)
                     osd_mask_decoder_.rearm();
@@ -506,7 +489,8 @@ Delivered LinkSession::deliver(
         }
     } else {
 
-        const auto d = infra::dispatch<LinkOpAnswerRoutes>(op, held_, ctx, AnswerOnly{});
+        const TransferCtx transfer = transfer_ctx();
+        const auto d = infra::dispatch<LinkOpAnswerRoutes>(op, held_, ctx, AnswerOnly{}, transfer);
         r = d.outcome;
         spent = d.round_spent;
     }
@@ -515,7 +499,7 @@ Delivered LinkSession::deliver(
     } else {
         ++tally_.link_ops_encoded;
         if (r == ILinkEncoder::Outcome::EncodedStatusChange) {
-            rows_.publish_status_word();
+            rows_.publish_status_word(rows_ctx());
             if (const auto core = tenancy_.core())
                 core->status_changed();
         }
@@ -535,18 +519,16 @@ ILinkEncoder::Outcome LinkSession::on(
             std::array<reactor::LinkDecoderDecl, kMaxServices> rows{};
 
             const bool dead = machine_.state() == SessionState::Failed;
-            if (auto r = rows_.rebind_census(
-                    dead ? std::span<const reactor::LinkDecoderDecl>{}
-                         : rows_.census_rows(rows, tenancy_.core()),
-                    tenancy_.core()
-                );
-                !r) {
+            const RowsCtx rc = rows_ctx();
+            const auto census = dead ? std::span<const reactor::LinkDecoderDecl>{}
+                                     : rows_.census_rows(rows, tenancy_.core(), rc);
+            if (auto r = rows_.rebind_census(census, tenancy_.core(), rc); !r) {
                 return ILinkEncoder::Outcome::Dropped;
             }
             return ILinkEncoder::Outcome::Encoded;
         }
         case proto::LinkOp::DecoderTable::PreSession:
-            if (auto r = rows_.rebind_pre_session(a.gen, tenancy_.core()); !r) {
+            if (auto r = rows_.rebind_pre_session(a.gen, tenancy_.core(), rows_ctx()); !r) {
                 return ILinkEncoder::Outcome::Dropped;
             }
             return ILinkEncoder::Outcome::Encoded;
@@ -646,7 +628,7 @@ ILinkEncoder::Outcome LinkSession::on(
 ) noexcept {
     if (!bindings_.bind_record(identity_record_cell_, a))
         ++tally_.identity_record_refusals;
-    const auto made = tenancy_.adopt(a);
+    const auto made = tenancy_.adopt(a, tenancy_ctx());
 
     const std::optional<xthread::PoolSlot> held = tenancy_.bay().slot_of(tenancy_.adopted_slot());
     const infra::OptRef<const BuiltCore> slot = held
@@ -784,7 +766,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const proto::LinkOp::RebootNow& a,
     const LinkOpCtx&
 ) noexcept {
-    switch (reboot_.on_reboot_now(a)) {
+    switch (reboot_.on_reboot_now(a, reboot_ctx())) {
         case RebootAnswer::After::EndStartAndFail:
             start_.end(a);
             fail_machine_();
@@ -851,7 +833,7 @@ ILinkEncoder::Outcome LinkSession::on(
     }
     if (!*pulse)
         return ILinkEncoder::Outcome::Encoded;
-    const auto out = encoder_.on(proto::LinkOp::PulseOption{.bit = **pulse}, ctx);
+    const auto out = encoder_.on(proto::LinkOp::PulseOption{.bit = **pulse}, ctx, wire_ctx());
     if (out != ILinkEncoder::Outcome::EncodedStatusChange)
         return out;
     ++tally_.resets_pulsed;
@@ -913,7 +895,12 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
     publish_fabric_();
     adopt_programmed_core_();
 
-    if (auto r = rows_.rebind_pre_session(proto::BindGeneration{kBootGen}, tenancy_.core()); !r) {
+    if (auto r = rows_.rebind_pre_session(
+            proto::BindGeneration{kBootGen},
+            tenancy_.core(),
+            rows_ctx()
+        );
+        !r) {
         (void)machine_.transition(SessionState::Running);
         return std::unexpected(r.error());
     }
@@ -941,7 +928,7 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
     }
     core_edge_seq_ = core_edge_seq_.next();
 
-    rows_.disarm_polls();
+    rows_.disarm_polls(rows_ctx());
     f12_mod_poll_.arm(false, bindings_.generation());
 
     if (!at_boot)
@@ -1011,7 +998,7 @@ Ex<void> LinkSession::perform_session_up_(const proto::LinkOp::SessionUp& op) {
     );
 
     (void)osd_.send_rotation();
-    rows_.publish_status_word();
+    rows_.publish_status_word(rows_ctx());
     options_.publish_dip_labels(tenancy_.core(), bindings_.generation());
     options_.publish_dip_choices(tenancy_.core());
     options_.publish_option_table(tenancy_.core());
@@ -1023,7 +1010,8 @@ Ex<void> LinkSession::perform_session_up_(const proto::LinkOp::SessionUp& op) {
     rows_.arm_session_polls(
         front_end,
         tenancy_.core() ? tenancy_.core()->profile().polls
-                        : std::span<const proto::user_io::PollShape>{}
+                        : std::span<const proto::user_io::PollShape>{},
+        rows_ctx()
     );
 
     if (frame_lane_.bound())
@@ -1053,7 +1041,7 @@ Ex<ExitReboot> LinkSession::shutdown() {
     const auto d = detach();
 
     if (tenancy_.drop_owed())
-        tenancy_.settle_retire(CoreTenancy::RetireEnd::Exit);
+        tenancy_.settle_retire(CoreTenancy::RetireEnd::Exit, tenancy_ctx());
 
     publish_fabric_();
 
@@ -1127,7 +1115,7 @@ Ex<void> LinkSession::detach() {
 
     session_.abandon_configure();
 
-    held_.cut_all();
+    held_.cut_all(transfer_ctx());
 
     binder_.fio_queue().abandon();
 
@@ -1138,14 +1126,14 @@ Ex<void> LinkSession::detach() {
     if (auto r = binder_.unbind_session(); !r)
         return r;
 
-    slot_bindings_.note_drop_park();
+    slot_bindings_.note_drop_park(mount_ctx());
 
-    tenancy_.drop(t0, slot_bindings_.channel_borrows());
+    tenancy_.drop(t0, slot_bindings_.channel_borrows(), tenancy_ctx());
     slot_bindings_.forget_channel_borrows();
 
     proto::NoBlockRoles none;
     (void)slot_bindings_.slots().install_completions(none);
-    tenancy_.settle_retire(CoreTenancy::RetireEnd::Poll);
+    tenancy_.settle_retire(CoreTenancy::RetireEnd::Poll, tenancy_ctx());
 
     session_ = proto::link::CoreSession::detached(
         link_,
@@ -1161,7 +1149,7 @@ void LinkSession::seal_boot_pump() noexcept {
 }
 
 void LinkSession::settle_boot_slot_mount() noexcept {
-    slot_bindings_.settle_slot_mount(tenancy_.core());
+    slot_bindings_.settle_slot_mount(tenancy_.core(), mount_ctx());
 }
 
 void LinkSession::reap_storage() noexcept {
@@ -1175,8 +1163,8 @@ void LinkSession::reap_storage() noexcept {
         proto::NoBlockRoles none;
         (void)slot_bindings_.slots().install_completions(none);
     }
-    tenancy_.settle_retire(CoreTenancy::RetireEnd::Round);
-    slot_bindings_.settle(tenancy_.core());
+    tenancy_.settle_retire(CoreTenancy::RetireEnd::Round, tenancy_ctx());
+    slot_bindings_.settle(tenancy_.core(), mount_ctx());
 }
 
 void LinkSession::service_saves(proto::FioWordCount budget_words) noexcept {
@@ -1349,12 +1337,14 @@ Ex<void> LinkSession::raise_session_(const proto::RtcImage& rtc) {
     if (tenancy_.core().has_value()) {
         rows_.bind_block_drain(tenancy_.core());
         std::array<reactor::LinkDecoderDecl, kMaxServices> rows{};
-        if (auto r = binder_
-                         .bind_session(rows_.census_rows(rows, tenancy_.core()), tenancy_.core());
+        if (auto r = binder_.bind_session(
+                rows_.census_rows(rows, tenancy_.core(), rows_ctx()),
+                tenancy_.core()
+            );
             !r) {
             return r;
         }
-    } else if (auto r = rows_.rebind_census({}, tenancy_.core()); !r) {
+    } else if (auto r = rows_.rebind_census({}, tenancy_.core(), rows_ctx()); !r) {
         return r;
     }
 

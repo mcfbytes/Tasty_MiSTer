@@ -54,6 +54,10 @@ struct LinkWord {
         )};
     }
 
+    [[nodiscard]] constexpr LinkWord with_high_byte_of(LinkWord low) const noexcept {
+        return with_high_byte(low.low_byte());
+    }
+
     [[nodiscard]] constexpr std::uint8_t low_byte() const noexcept {
         return static_cast<std::uint8_t>(v);
     }

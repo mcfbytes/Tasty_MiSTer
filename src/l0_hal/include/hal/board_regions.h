@@ -7,6 +7,7 @@
 #include "hal/aperture_region.h"
 #include "hal/axi.h"
 #include "hal/hps_ddr_region.h"
+#include "hal/node_region.h"
 #include "hal/phys_region.h"
 #include "hal/region_id.h"
 
@@ -32,6 +33,16 @@ public:
         if (found.row == nullptr || found.side != ApertureSide::Below)
             return std::nullopt;
         return HpsDdrRegion{*found.row};
+    }
+
+    [[nodiscard]] static constexpr std::optional<NodeRegion> node_region(
+        std::span<const RegionDecl> rows,
+        RegionId id
+    ) noexcept {
+        const Row found = sourced_row(rows, id);
+        if (found.row == nullptr || found.side != ApertureSide::OwnNode)
+            return std::nullopt;
+        return NodeRegion{*found.row, row_of(rows, id).uio_name};
     }
 
 private:

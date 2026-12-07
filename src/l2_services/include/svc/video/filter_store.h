@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -63,6 +64,26 @@ using ScalerSeeds = ScalerSlots<std::string_view>;
 [[nodiscard]] ScalerSlots<ScalerSlot> decode_scaler_cfg(
     std::span<const std::byte> blob,
     const ScalerSeeds& seeds
+);
+
+using ScalerCfgBlob = std::array<std::byte, kScalerCfgBytes>;
+
+using NamedCfgRecord = std::array<std::byte, 1 + kScalerNameCap>;
+
+void write_named_record(
+    std::span<std::byte> record,
+    std::byte lead,
+    std::string_view name
+) noexcept;
+
+[[nodiscard]] std::string_view config_record_name(std::span<const std::byte> blob) noexcept;
+
+[[nodiscard]] ScalerCfgBlob encode_scaler_cfg(const ScalerSlots<ScalerSlot>& slots) noexcept;
+
+[[nodiscard]] ScalerSlots<ScalerSlot> decode_scaler_cfg(
+    std::span<const std::byte> blob,
+    const ScalerSeeds& seeds,
+    const ScalerSlots<ScalerSlot>& base
 );
 
 [[nodiscard]] std::unique_ptr<FilterSet> load_filter_set(

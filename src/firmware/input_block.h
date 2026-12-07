@@ -35,24 +35,27 @@
 #include "infra/xthread/counter.h"
 #include "infra/xthread/diag_log.h"
 #include "infra/xthread/park_fds.h"
+#include "infra/xthread/pause_latch.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/wake_flag.h"
+#include "input_wires.h"
+#include "main_cx.h"
 #include "open_verdict.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/input_service.h"
-#include "thread_assembly.h"
 
 namespace mister::fw {
 
 struct InputWiring {
     const BootParts& plat;
+    InputWires& wires;
     xthread::DiagLog& diag;
     xthread::WakeFlag& edge_reset;
     xthread::WakeFlag& hotplug;
     xthread::WakeFlag& input_ctrl;
-    xthread::WakeFlag& main_wake;
+    xthread::WakeFlag& input_wake;
     xthread::WakeFlag& disk_activity;
     app::LinkRouter& router;
     app::LinkRxChannel<SeatTag::Input>& input_rx;
@@ -86,7 +89,6 @@ public:
         app::input::InputBuild& build;
 
         infra::OptRef<app::input::InputPipeline> pipeline{};
-        infra::OptRef<app::input::InputMain> main{};
     };
 
     explicit InputBlock(const InputWiring& w) noexcept;
@@ -97,35 +99,27 @@ public:
 
     void latch_cfg(std::span<const svc::input::DeadzoneRule> deadzones, bool rumble) noexcept;
 
-    void open_seat(ThreadAssembly::SeatMains& mains) noexcept;
+    [[nodiscard]] std::optional<app::input::InputMain> make_main(const MainCx& cx) noexcept;
 
 private:
     [[nodiscard]] std::optional<app::input::InputPipeline> open_pipeline_(
         const InputWiring& w
     ) noexcept;
-    [[nodiscard]] std::optional<app::input::InputMain> open_main_(const InputWiring& w) noexcept;
+    [[nodiscard]] std::optional<xthread::ParkFds> open_fds_(const InputWiring& w) noexcept;
     [[nodiscard]] std::optional<app::input::HostLedWatch> open_led_watch_(
         const InputWiring& w
     ) noexcept;
 
-    app::input::KeyFocusCell key_focus_;
-    app::input::InputGatesCell gates_cell_;
-    xthread::Counter activity_;
-    app::CoreInputCell core_facts_;
-    app::input::CaptureArmCell capture_arm_;
-    app::input::CaptureHitCell capture_hit_;
-    app::input::RumblePlayersCell rumble_players_;
+    InputWires& wires_;
     app::CoreInputBinding core_input_;
     app::input::JoyMapEnds joymap_;
-    app::LinkTxChannel<SeatTag::Input> input_inbox_;
     app::input::InputEmit input_emit_;
     app::input::LwPadEndpoint lw_pad_;
     app::input::InputBuild input_build_;
-    xthread::WakeFlag input_wake_{};
-    xthread::CoalescedKick<SeatTag::Input, SeatTag::RT> rt_input_kick_;
     std::optional<app::input::HostLedWatch> led_watch_;
+
     std::optional<app::input::InputPipeline> input_pipeline_;
-    std::optional<app::input::InputMain> input_main_;
+    std::optional<xthread::ParkFds> input_fds_;
 };
 
 }

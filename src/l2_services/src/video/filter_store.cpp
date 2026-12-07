@@ -17,6 +17,8 @@
 #include "infra/span_cut.h"
 #include "proto/link/link.h"
 #include "svc/card_dirs.h"
+#include "svc/text_lines.h"
+#include "svc/video/built_filter_set.h"
 #include "svc/vfs.h"
 
 namespace mister::svc::video {
@@ -26,28 +28,6 @@ Ex<void> ScalerSlotMode::write_to(proto::link::Link& link) const {
 }
 
 namespace {
-
-struct LineCursor {
-    char* pos;
-    char* end;
-
-    const char* next() {
-        while (pos < end) {
-            char* st = pos;
-            while (pos < end && *pos != '\0' && *pos != '\r' && *pos != '\n')
-                ++pos;
-            *pos = '\0';
-            while (*st == ' ' || *st == '\t')
-                ++st;
-            if (*st == '#' || *st == ';' || *st == '\0') {
-                ++pos;
-            } else {
-                return st;
-            }
-        }
-        return nullptr;
-    }
-};
 
 bool scale_phases(FilterPhase* out, const FilterPhase* in, int in_count) {
     if (in_count == 0)
@@ -102,7 +82,7 @@ FilterParse parse_video_filter(std::string_view text) {
 
     std::string buf(text);
     buf.push_back('\0');
-    LineCursor cursor{buf.data(), buf.data() + buf.size() - 1};
+    TextLines cursor{buf.data(), buf.data() + buf.size() - 1};
     while (const char* line = cursor.next()) {
         if (count == 0 && infra::ieq(line, "adaptive")) {
             is_adaptive = true;
@@ -166,15 +146,23 @@ ScalerSlots<ScalerSlot> decode_scaler_cfg(
     std::span<const std::byte> blob,
     const ScalerSeeds& seeds
 ) {
+    return decode_scaler_cfg(blob, seeds, ScalerSlots<ScalerSlot>{});
+}
+
+ScalerSlots<ScalerSlot> decode_scaler_cfg(
+    std::span<const std::byte> blob,
+    const ScalerSeeds& seeds,
+    const ScalerSlots<ScalerSlot>& base
+) {
     ScalerSlots<ScalerSlot> out{};
     if (!blob.empty()) {
 
         constexpr std::size_t kStride = 1 + kScalerNameCap;
         for (const ScalerSlotIndex slot : kScalerSlotOrder) {
-            const std::size_t base = slot.offset(kStride);
-            if (base < blob.size())
-                out[slot].mode = ScalerSlotMode::of(blob[base]);
-            const std::size_t name_at = base + 1;
+            const std::size_t at = slot.offset(kStride);
+            if (at < blob.size())
+                out[slot].mode = ScalerSlotMode::of(blob[at]);
+            const std::size_t name_at = at + 1;
             if (name_at >= blob.size())
                 continue;
 
@@ -188,6 +176,7 @@ ScalerSlots<ScalerSlot> decode_scaler_cfg(
             out = {};
         return out;
     }
+    out = base;
     for (const ScalerSlotIndex slot : kScalerSlotOrder) {
         const std::string_view seed = seeds[slot];
         if (seed.empty())
@@ -198,21 +187,49 @@ ScalerSlots<ScalerSlot> decode_scaler_cfg(
     return out;
 }
 
-std::unique_ptr<FilterSet> load_filter_set(
-    const Vfs& vfs,
-    CoreSlug core,
-    const ScalerSeeds& seeds
-) {
-    auto out = std::make_unique<FilterSet>();
+void write_named_record(
+    std::span<std::byte> record,
+    std::byte lead,
+    std::string_view name
+) noexcept {
+    if (record.empty())
+        return;
+    record.front() = lead;
+    const std::span<std::byte> field = record.subspan(1);
+    const std::span<const char> text{name.data(), std::min(name.size(), field.size())};
+    std::ranges::copy(std::as_bytes(text), field.begin());
+}
 
-    std::string cfg_path = svc::card_rel({svc::kConfigDir, core.view()});
-    cfg_path += "_scaler.cfg";
-    const auto blob = read_file(vfs, cfg_path);
-    const auto slots = decode_scaler_cfg(std::span<const std::byte>(blob), seeds);
+std::string_view config_record_name(std::span<const std::byte> blob) noexcept {
+    const std::span<const std::byte> read = blob.first(
+        std::min(blob.size(), std::tuple_size_v<NamedCfgRecord> - 1)
+    );
+    if (read.empty())
+        return {};
+    const std::string_view field = infra::as_text(read.subspan(1));
+    return field.substr(0, field.find('\0'));
+}
 
+ScalerCfgBlob encode_scaler_cfg(const ScalerSlots<ScalerSlot>& slots) noexcept {
+    ScalerCfgBlob blob{};
+    constexpr std::size_t kStride = std::tuple_size_v<NamedCfgRecord>;
+    for (const ScalerSlotIndex slot : kScalerSlotOrder) {
+        write_named_record(
+            std::span(blob).subspan(slot.offset(kStride), kStride),
+            slots[slot].mode.byte(),
+            slots[slot].name.view()
+        );
+    }
+    return blob;
+}
+
+BuiltFilterSet build_filter_set(const Vfs& vfs, const ScalerSlots<ScalerSlot>& slots) {
+    BuiltFilterSet out;
+    out.set = std::make_unique<FilterSet>();
     for (const ScalerSlotIndex slot : kScalerSlotOrder) {
 
-        std::string path{"filters/"};
+        std::string path{svc::kVideoFilterDir};
+        path.push_back('/');
         path += slots[slot].name.view();
         if (path.size() > kScalerNameCap)
             path.resize(kScalerNameCap);
@@ -220,10 +237,29 @@ std::unique_ptr<FilterSet> load_filter_set(
         const std::string_view text = bytes.empty() ? std::string_view{}
                                                     : infra::as_text(std::span(bytes));
         const FilterParse parsed = parse_video_filter(text);
-        out->slots[slot].bank = parsed.bank;
-        out->slots[slot].mode = parsed.parsed() ? slots[slot].mode : ScalerSlotMode::off();
+        out.set->slots[slot].bank = parsed.bank;
+        out.set->slots[slot].mode = slots[slot].mode;
+        out.parsed[slot] = parsed.parsed();
     }
     return out;
+}
+
+std::unique_ptr<FilterSet> load_filter_set(
+    const Vfs& vfs,
+    CoreSlug core,
+    const ScalerSeeds& seeds
+) {
+    std::string cfg_path = svc::card_rel({svc::kConfigDir, core.view()});
+    cfg_path += "_scaler.cfg";
+    const auto blob = read_file(vfs, cfg_path);
+    const auto slots = decode_scaler_cfg(std::span<const std::byte>(blob), seeds);
+
+    BuiltFilterSet built = build_filter_set(vfs, slots);
+    for (const ScalerSlotIndex slot : kScalerSlotOrder) {
+        if (!built.parsed[slot])
+            built.set->slots[slot].mode = ScalerSlotMode::off();
+    }
+    return std::move(built.set);
 }
 
 namespace {

@@ -15,6 +15,13 @@
 #include "app/types.h"
 #include "app/delivered.h"
 #include "app/link_encoder.h"
+#include "app/link_op_ctx.h"
+#include "app/mount_ctx.h"
+#include "app/reboot_ctx.h"
+#include "app/rows_ctx.h"
+#include "app/tenancy_ctx.h"
+#include "app/transfer_ctx.h"
+#include "app/wire_ctx.h"
 #include "app/core_terms.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/board_link.h"
@@ -216,10 +223,6 @@ public:
 
     [[nodiscard]] bool prelude_settled() const noexcept;
 
-    [[nodiscard]] const FileTxLevelCell& file_tx_level_cell() const noexcept {
-        return held_.file_tx_level_cell();
-    }
-
     using Result = ILinkEncoder::Outcome;
     Result on(const proto::LinkOp::BindDecoders& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::BindFacts& a, const LinkOpCtx& ctx) noexcept;
@@ -277,32 +280,12 @@ public:
 
     [[nodiscard]] DiagCounters diag_counters() const noexcept;
 
-    [[nodiscard]] const DiagCountersCell& diag_cell() const noexcept { return diag_; }
-
-    [[nodiscard]] const proto::StatusCell& status_cell() const noexcept {
-        return rows_.status_cell();
-    }
-
     [[nodiscard]] const DipLabelsCell& dip_labels_cell() const noexcept {
         return options_.dip_labels_cell();
     }
 
     [[nodiscard]] const DipChoicesCell& dip_choices_cell() const noexcept {
         return options_.dip_choices_cell();
-    }
-
-    [[nodiscard]] const OptionCell& option_cell() const noexcept { return options_.option_cell(); }
-
-    [[nodiscard]] const ConfigValueCell& config_value_cell() const noexcept {
-        return options_.config_value_cell();
-    }
-
-    [[nodiscard]] const MountStatusCell& mount_status_cell() const noexcept {
-        return slot_bindings_.mount_status_cell();
-    }
-
-    [[nodiscard]] const SaveExtentCell& save_extent_cell() const noexcept {
-        return slot_bindings_.save_extent_cell();
     }
 
     const SaveImageSource& save_source() const noexcept { return slot_bindings_.save_source(); }
@@ -418,6 +401,34 @@ private:
     [[nodiscard]] bool reboot_push_quiesced(proto::RebootSeq seq) noexcept override;
 
     [[nodiscard]] NvramUpload::SaveCtx save_ctx_() noexcept;
+
+    [[nodiscard]] RebootCtx reboot_ctx() noexcept { return RebootCtx{fenced_signals_, nvram_}; }
+
+    [[nodiscard]] WireCtx wire_ctx() noexcept {
+        return WireCtx{fenced_signals_, session_, slot_bindings_.slots(), tally_};
+    }
+
+    [[nodiscard]] RowsCtx rows_ctx() noexcept { return RowsCtx{session_, bindings_, binder_}; }
+
+    [[nodiscard]] TenancyCtx tenancy_ctx() noexcept {
+        return TenancyCtx{binder_, session_, bindings_, machine_, slot_bindings_.slots(), tally_};
+    }
+
+    [[nodiscard]] MountCtx mount_ctx() noexcept {
+        return MountCtx{binder_, bindings_, machine_, tally_, options_};
+    }
+
+    [[nodiscard]] TransferCtx transfer_ctx() noexcept {
+        return TransferCtx{
+            session_,
+            binder_,
+            bindings_,
+            slot_bindings_,
+            tenancy_,
+            tally_,
+            infra::OptRef<proto::link::FrameRoute>{frames_}
+        };
+    }
 
     void fail_machine_() noexcept;
 
@@ -555,7 +566,7 @@ private:
     LogLane::Producer log_lane_;
     LogInstant load_start_{};
 
-    DiagCountersCell diag_{};
+    DiagCountersCell& diag_;
 
     infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask_{};
     xthread::Telemetry<std::uint32_t, SeatTag::Diag>::Reader diag_ask_seen_{};

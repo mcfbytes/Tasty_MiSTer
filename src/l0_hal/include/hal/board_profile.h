@@ -180,11 +180,16 @@ constexpr bool regions_on_their_side(const BoardProfile& profile) noexcept {
     const FpgaAperture& ap = profile.fpga_mem;
     for (const RegionDecl& d : profile.regions) {
         const PhysRegion& r = d.region;
+        if ((d.side == ApertureSide::OwnNode) == d.uio_name.empty())
+            return false;
         if (r.len == regions::kLenUnsourced)
             continue;
         if (ap.region.len == 0)
             return false;
-        if (d.side == ApertureSide::Below) {
+        if (d.side == ApertureSide::OwnNode) {
+            if (r.end() > ap.region.phys && r.phys < ap.region.end())
+                return false;
+        } else if (d.side == ApertureSide::Below) {
             if (r.end() > ap.region.phys)
                 return false;
         } else if (

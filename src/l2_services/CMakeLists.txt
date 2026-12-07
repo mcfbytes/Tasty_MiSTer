@@ -28,6 +28,7 @@ add_library(mister_svc STATIC
   src/open_sector_image.cpp
   src/durable_write_backend.cpp
   src/entropy.cpp
+  src/filter_files.cpp
   src/evdev_code.cpp
   src/file_slot_backend.cpp
   src/gzip_inflate.cpp
@@ -133,6 +134,10 @@ add_library(mister_svc_video STATIC
   src/video/cvt.cpp
   src/video/edid_store.cpp
   src/video/filter_store.cpp
+  src/video/gamma_curve.cpp
+  src/video/shadow_mask.cpp
+  src/video/shadow_mask_cfg.cpp
+  src/video/video_preset.cpp
   src/video/modeline.cpp
   src/video/pll_solver.cpp
   src/video/scaling_words.cpp
@@ -183,6 +188,8 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/asset_name.h
   svc/asset_query.h
   svc/afilter_parser.h
+  svc/filter_files.h
+  svc/text_lines.h
   svc/audio_service.h
   svc/filter_wire_image.h
   svc/blank_region.h
@@ -455,6 +462,11 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/filter_resend.h
   svc/video/filter_set.h
   svc/video/filter_store.h
+  svc/video/built_filter_set.h
+  svc/video/gamma_curve.h
+  svc/video/shadow_mask.h
+  svc/video/shadow_mask_cfg.h
+  svc/video/video_preset.h
   svc/video/scaler_slot_mode.h
   svc/video/geometry_gate.h
   svc/video/geometry_mirror.h

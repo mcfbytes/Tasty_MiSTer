@@ -7,6 +7,8 @@
 #include "app/screenshot_queue.h"
 #include "app/video_geometry_record.h"
 #include "boot_parts.h"
+#include "capture_wires.h"
+#include "hal/fpga_memory.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -26,6 +28,7 @@ public:
     CaptureBlock(
         const BootParts& plat,
         const app::VideoGeometryCell& geometry,
+        CaptureWires& wires,
         OpenVerdict& verdict
     ) noexcept;
     CaptureBlock(const CaptureBlock&) = delete;
@@ -39,8 +42,11 @@ private:
         const app::VideoGeometryCell& geometry,
         OpenVerdict& verdict
     ) noexcept;
+    [[nodiscard]] static std::optional<Ex<hal::FpgaMemory>> map_scaler_out_(
+        const BootParts& plat
+    ) noexcept;
 
-    app::ScreenshotQueue shots_;
+    CaptureWires& wires_;
     std::optional<app::capture::ScalerFrameSource> frame_src_;
 };
 

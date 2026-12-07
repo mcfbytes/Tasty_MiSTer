@@ -111,6 +111,14 @@ Ex<std::span<const std::byte>> UiWriteLane::peek(std::string_view rel) const noe
     return std::span<const std::byte>{best->data, best->len};
 }
 
+bool UiWriteLane::pending(std::string_view rel) const noexcept {
+    seat_assert<SeatTag::Ui>(ERR_SITE(), "UiWriteLane::pending off T-UI");
+    for (const Shadow& sh : ui_.shadow)
+        if (sh.live && sh.rel.view() == rel)
+            return true;
+    return false;
+}
+
 std::size_t UiWriteLane::in_flight() const noexcept {
     std::size_t n = 0;
     for (const Shadow& sh : ui_.shadow)

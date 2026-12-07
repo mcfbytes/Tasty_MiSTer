@@ -106,7 +106,7 @@ public:
     public:
         [[nodiscard]] static Ex<Fds> create(
             xthread::WakeFlag& ctrl,
-            infra::OptRef<const HostLedWatch> led = {}
+            infra::OptRef<HostLedWatch> led = {}
         ) noexcept;
         Fds(Fds&&) noexcept = default;
         Fds(const Fds&) = delete;
@@ -116,9 +116,12 @@ public:
     private:
         friend class InputDecode;
 
-        explicit Fds(os::EpollSet epoll) noexcept : epoll_(std::move(epoll)) {}
+        explicit Fds(os::EpollSet epoll, infra::OptRef<HostLedWatch> led) noexcept
+            : epoll_(std::move(epoll)),
+              led_(led) {}
 
         os::EpollSet epoll_;
+        infra::OptRef<HostLedWatch> led_;
     };
 
     struct Wiring {
@@ -128,8 +131,6 @@ public:
         infra::OptRef<const LauncherStateCell> cell{};
         infra::OptRef<LauncherKeyBridge> keys{};
         MenuKeyInbox& menu_keys;
-
-        infra::OptRef<HostLedWatch> led{};
 
         xthread::WakeFlag& ctrl;
 
@@ -283,13 +284,14 @@ private:
     infra::OptRef<LauncherKeyBridge> launcher_keys_;
     JoyMenuChords chords_;
 
+    proto::Ps2Keyboard kbd_{};
+
     KeyRouter key_router_;
 
     MenuKeyInbox& menu_keys_;
+
     infra::OptRef<HostLedWatch> led_;
     bool bridging_ = false;
-
-    proto::Ps2Keyboard kbd_{};
     proto::Ps2Mouse mouse_{};
 
     MouseDivider mouse_divider_;

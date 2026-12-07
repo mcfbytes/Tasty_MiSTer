@@ -10,6 +10,7 @@
 
 #include "app/carrier.h"
 #include "app/core_block_row.h"
+#include "app/rows_ctx.h"
 #include "app/input/rumble_players_cell.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
@@ -78,6 +79,8 @@ public:
         OsdWire& osd;
         const input::RumblePlayersCell& rumble_players;
 
+        proto::StatusCell& status_cell;
+
         infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots{};
     };
 
@@ -87,12 +90,14 @@ public:
 
     [[nodiscard]] Ex<void> rebind_census(
         std::span<const reactor::LinkDecoderDecl> rows,
-        infra::OptRef<cores::Core> owner
+        infra::OptRef<cores::Core> owner,
+        const RowsCtx& cx
     );
 
     [[nodiscard]] Ex<void> rebind_pre_session(
         proto::BindGeneration gen,
-        infra::OptRef<cores::Core> owner
+        infra::OptRef<cores::Core> owner,
+        const RowsCtx& cx
     );
 
     void bind_status_route(Carrier route, proto::BuildGeneration gen) noexcept;
@@ -101,20 +106,22 @@ public:
 
     [[nodiscard]] std::span<const reactor::LinkDecoderDecl> census_rows(
         std::array<reactor::LinkDecoderDecl, kMaxServices>& out,
-        infra::OptRef<cores::Core> current
+        infra::OptRef<cores::Core> current,
+        const RowsCtx& cx
     ) noexcept;
 
     [[nodiscard]] std::optional<bool> latch_osd_edge();
 
-    void publish_status_word() noexcept;
+    void publish_status_word(const RowsCtx& cx) noexcept;
 
     void on_fabric_reprogrammed() noexcept;
 
-    void disarm_polls() noexcept;
+    void disarm_polls(const RowsCtx& cx) noexcept;
 
     void arm_session_polls(
         bool front_end,
-        std::span<const proto::user_io::PollShape> declared = {}
+        std::span<const proto::user_io::PollShape> declared,
+        const RowsCtx& cx
     ) noexcept;
 
     void bind_block_poll(proto::link::BlockPollRoute route) noexcept {
@@ -165,14 +172,11 @@ private:
         const reactor::LinkDecoderDecl& row
     ) noexcept;
 
-    proto::link::CoreSession& session_;
-    SessionBindings& bindings_;
-    LinkBinder& binder_;
     OsdWire& osd_;
     const input::RumblePlayersCell& rumble_players_;
 
     proto::StatusWord status_scratch_{};
-    proto::StatusCell status_cell_{};
+    proto::StatusCell& status_cell_;
 
     proto::link::SpiIdentifyDecoder identify_decoder_;
     proto::link::DecoderRow<proto::link::SpiIdentifyDecoder> identify_row_{identify_decoder_};
