@@ -15,8 +15,6 @@
 #include <vector>
 
 #include "app/config_rel.h"
-#include "app/hd_look.h"
-#include "app/ini_key_edit.h"
 #include "app/owner_push.h"
 #include "app/stream_io.h"
 #include "cores/config_codec.h"
@@ -41,8 +39,7 @@ ConfigSaves::ConfigSaves(const Wiring& w) noexcept
       card_(w.vfs),
       status_cell_(w.status_cell),
       negotiated_(w.negotiated),
-      sleeper_(w.sleeper),
-      ini_(w.ini) {}
+      sleeper_(w.sleeper) {}
 
 infra::OptRef<const cores::IConfigCodec> ConfigSaves::codec_() const noexcept {
     const auto row = cores::find_core(negotiated_.core_name().view());
@@ -96,48 +93,6 @@ void ConfigSaves::on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head
     if (!order_save_ask(proto::SaveKind::Slot, tag)) {
         publish_save_verdict_(false, tag);
     }
-}
-
-void ConfigSaves::on(const UiRequest::SetOsdStyle& req, const UiRequest::Head&) {
-    TASTY_SEAT_BODY(ConfigSaves);
-    set_ini_key(kIniOsdStyle, req.style == OsdStyle::Hd ? "1" : "0");
-}
-
-void ConfigSaves::on(const UiRequest::SetHdLook& req, const UiRequest::Head&) {
-    TASTY_SEAT_BODY(ConfigSaves);
-    const std::string_view key = hd_look_ini_key(req.field);
-    if (key.empty())
-        return;
-    set_ini_key(key, std::to_string(req.value));
-}
-
-bool ConfigSaves::set_ini_key(std::string_view key, std::string_view value) {
-    TASTY_SEAT_BODY(ConfigSaves);
-    const svc::IniCatalog cat = ini_.sample().value;
-    const std::string_view kIni = cat.active_name();
-
-    if (kIni.empty()) {
-        tally_.ini_write_failures.add();
-        return false;
-    }
-    std::string text;
-    auto buf = read_file(vfs_, kIni);
-    if (!buf) {
-
-        const bool absent = buf.error().code == Errc::not_found;
-        if (!absent) {
-            tally_.ini_write_failures.add();
-            return false;
-        }
-    } else {
-        text.assign(infra::as_text(std::span(*buf)));
-    }
-    const std::string out = ini_set_key(text, key, value);
-    if (!write_durably_(kIni, std::as_bytes(std::span<const char>(out.data(), out.size())))) {
-        tally_.ini_write_failures.add();
-        return false;
-    }
-    return true;
 }
 
 void ConfigSaves::publish_slot_previews() {

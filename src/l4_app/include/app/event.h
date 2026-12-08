@@ -18,6 +18,8 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/types.h"
+#include "svc/config/ini_edit.h"
+#include "svc/config/setting_id.h"
 #include "svc/mount_refusal.h"
 
 namespace mister::app {
@@ -38,6 +40,7 @@ enum class InfoId : std::uint32_t {
     CdBiosMissing,
     RomLoadFailed,
     SavingState,
+    SettingsUnsent,
 };
 
 struct Event {
@@ -56,6 +59,7 @@ struct Event {
         RequestDone,
         MountRefused,
         LoadForecast,
+        SettingWritten,
         kCount,
     };
     enum class ConfStrOnlyCause : std::uint8_t { RegistryMiss, NoStorage };
@@ -139,6 +143,12 @@ struct Event {
         LoadEstimate estimate{};
     };
 
+    struct SettingWritten {
+        static constexpr Kind kKind = Kind::SettingWritten;
+        svc::SettingId id{};
+        svc::SettingVerdict verdict{};
+    };
+
     using Alternatives = std::tuple<
         CoreLoaded,
         SessionFailed,
@@ -152,7 +162,8 @@ struct Event {
         RamImageDeclined,
         RequestDone,
         MountRefused,
-        LoadForecast>;
+        LoadForecast,
+        SettingWritten>;
 
     Kind kind = Kind::CoreLoaded;
     std::uint8_t pad_[3]{};
@@ -168,7 +179,7 @@ static_assert(
     "16 B: the head at 4, a 4-byte store every alternative fits"
 );
 static_assert(
-    infra::ordinal(Event::Kind::kCount) == 13,
+    infra::ordinal(Event::Kind::kCount) == 14,
     "Event::Kind changed cardinality: audit the per-kind loss consumers in "
     "firmware/diag_sampler.cpp"
 );
@@ -197,6 +208,7 @@ inline constexpr auto kDeliveryTable = std::to_array<DeliveryRow>({
     {Event::Kind::RequestDone, Delivery::Edge},
     {Event::Kind::MountRefused, Delivery::Edge},
     {Event::Kind::LoadForecast, Delivery::Hint},
+    {Event::Kind::SettingWritten, Delivery::Edge},
 });
 static_assert(
     infra::rows_are_ordinal(kDeliveryTable),

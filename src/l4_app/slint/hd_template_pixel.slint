@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, RowKind, RowIcon, HelpGlyphKind, RowKindFacts, RowGlyph, HelpGlyph, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { IconId, IconGlyph } from "hd_icons.slint";
+import { Theme, PageNotes, MenuRow, HelpItem, RowKind, HelpGlyphKind, RowKindFacts, RowFacts, MarkStrip, HelpGlyph, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
 
 component PixelText inherits Text {
     color: Theme.text;
@@ -94,25 +95,54 @@ component Tri inherits Path {
 }
 
 
+component PixelSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <color> ink;
+    in property <color> knob;
+    width: 9 * Theme.pixel;
+    height: 5 * Theme.pixel;
+    border-width: Theme.pixel;
+    border-color: root.ink;
+    background: root.on ? root.ink : transparent;
+    Rectangle {
+        x: root.on ? 5 * Theme.pixel : Theme.pixel;
+        y: Theme.pixel;
+        width: 3 * Theme.pixel;
+        height: 3 * Theme.pixel;
+        background: root.on ? root.knob : root.ink;
+    }
+}
+
+
 component PixelLine inherits Rectangle {
     in property <MenuRow> entry;
     property <bool> sel: root.entry.selected && RowKindFacts.selectable(root.entry.kind);
-    property <color> ink: root.sel ? Theme.on-window-focus : !root.entry.enabled ? Theme.cue-spent : root.entry.kind == RowKind.text ? Theme.text-label : Theme.text;
+    property <color> ink: root.sel ? Theme.on-window-focus : !root.entry.enabled ? Theme.cue-spent : root.entry.kind == RowKind.header ? Theme.accent : root.entry.kind == RowKind.text ? Theme.text-label : Theme.text;
     property <color> sub-ink: root.sel ? Theme.on-window-focus : !root.entry.enabled ? Theme.cue-spent : Theme.text-label;
     property <length> lead: 2 * Theme.pixel;
     property <length> lead-end: root.lead + 19 * Theme.pixel;
     property <length> mark-gap: Theme.font-body / 2;
-    property <length> label-x: root.lead-end + (root.entry.icon != RowIcon.none ? Theme.icon + floor(Theme.gap / 2 / 1px) * 1px : 0px);
+    property <length> label-x: root.lead-end + (root.entry.icon != IconId.none ? Theme.icon + floor(Theme.gap / 2 / 1px) * 1px : 0px);
     property <length> right: root.width - Theme.row-pad;
     property <bool> marks: root.sel && root.entry.steps;
     property <bool> opens: root.entry.kind == RowKind.submenu && !root.marks;
     property <length> tri-w: 4 * Theme.pixel;
     property <length> pitch: 2 * Theme.pixel;
     property <length> end: root.opens ? root.right - root.tri-w - 2 * Theme.pixel : root.right;
-    property <length> value-right: root.marks ? root.right - root.tri-w - root.mark-gap : root.end;
-    property <length> value-w: root.entry.value == "" ? 0px : min(value.preferred-width, floor(root.width / 2 / 1px) * 1px);
+    property <int> strip-n: RowFacts.mark-count(root.entry);
+    property <length> strip-pitch: floor(Theme.gap / 4 / 1px) * 1px;
+    property <length> strip-w: root.entry.kind == RowKind.header || root.strip-n == 0 ? 0px : root.strip-n * Theme.icon + (root.strip-n - 1) * root.strip-pitch;
+    property <length> strip-right: root.marks ? root.right - root.tri-w - root.mark-gap : root.end;
+    property <length> strip-x: root.strip-right - root.strip-w;
+    property <length> switch-w: root.entry.kind == RowKind.toggle ? 9 * Theme.pixel : 0px;
+    property <length> switch-x: root.strip-x - (root.strip-w > 0 ? root.mark-gap : 0px) - root.switch-w;
+    property <length> value-right: root.switch-x - (root.switch-w > 0 ? 2 * Theme.pixel : 0px);
+    property <bool> has-vicon: root.entry.value-icon != IconId.none && root.entry.kind != RowKind.header;
+    property <length> vicon-w: root.has-vicon ? Theme.icon + (root.entry.value == "" ? 0px : floor(Theme.gap / 2 / 1px) * 1px) : 0px;
+    property <length> value-w: root.entry.value == "" || root.entry.kind == RowKind.header ? 0px : min(value.preferred-width, floor(root.width / 2 / 1px) * 1px);
     property <length> value-x: root.value-right - root.value-w;
-    property <length> label-right: root.entry.value == "" ? root.end : root.value-x - (root.marks ? root.tri-w + root.mark-gap + 2 * Theme.pixel : 2 * Theme.pixel);
+    property <bool> has-right: root.value-w > 0 || root.has-vicon || root.switch-w > 0 || root.strip-w > 0;
+    property <length> label-right: !root.has-right ? root.end : root.value-x - root.vicon-w - (root.marks ? root.tri-w + root.mark-gap + 2 * Theme.pixel : 2 * Theme.pixel);
     height: root.entry.kind == RowKind.separator ? Theme.sep-h : Theme.row-h;
 
     if root.sel: Rectangle {
@@ -153,11 +183,12 @@ component PixelLine inherits Rectangle {
             background: Theme.accent;
         }
     }
-    if root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar && root.entry.icon != RowIcon.none: RowGlyph {
+    if root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar && root.entry.icon != IconId.none: IconGlyph {
         x: root.lead-end;
         y: floor((parent.height - Theme.icon) / 2 / 1px) * 1px;
         ink: root.sel ? Theme.on-window-focus : !root.entry.enabled ? Theme.cue-spent : Theme.text;
         icon: root.entry.icon;
+        size: Theme.icon;
     }
     if root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar: PixelText {
         x: root.label-x;
@@ -173,13 +204,36 @@ component PixelLine inherits Rectangle {
         y: 0;
         width: root.value-w;
         height: parent.height;
-        visible: root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar && root.entry.value != "";
+        visible: root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar && root.entry.kind != RowKind.header && root.entry.value != "";
         text: root.entry.value;
         color: root.sub-ink;
         overflow: elide;
     }
+    if root.has-vicon: IconGlyph {
+        x: root.value-x - root.vicon-w;
+        y: floor((parent.height - Theme.icon) / 2 / 1px) * 1px;
+        ink: root.sub-ink;
+        icon: root.entry.value-icon;
+        size: Theme.icon;
+    }
+    if root.entry.kind == RowKind.toggle: PixelSwitch {
+        x: root.switch-x;
+        y: floor((parent.height - 5 * Theme.pixel) / 2 / 1px) * 1px;
+        on: root.entry.fill > 0;
+        ink: root.sel ? Theme.on-window-focus : root.sub-ink;
+        knob: root.sel ? Theme.window-focus : Theme.window;
+    }
+    if root.strip-w > 0: MarkStrip {
+        x: root.strip-x;
+        y: floor((parent.height - Theme.icon) / 2 / 1px) * 1px;
+        width: root.strip-w;
+        height: Theme.icon;
+        pitch: root.strip-pitch;
+        entry: root.entry;
+        ink: root.sub-ink;
+    }
     if root.marks: Tri {
-        x: root.value-x - root.mark-gap - root.tri-w;
+        x: root.value-x - root.vicon-w - root.mark-gap - root.tri-w;
         y: floor((parent.height - 7 * Theme.pixel) / 2 / 1px) * 1px;
         dir: 1;
         ink: Theme.on-window-focus;
@@ -419,7 +473,7 @@ export component HdTemplatePixel inherits Window {
         x: Theme.inset-x;
         y: Theme.inset-y;
         width: root.content-w;
-        height: Theme.list-top - Theme.gap - Theme.inset-y;
+        height: Theme.list-top - Theme.banner-h - Theme.gap - Theme.inset-y;
         core-text: root.core-text;
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
@@ -466,6 +520,49 @@ export component HdTemplatePixel inherits Window {
         height: root.choice-h;
         choices: root.choices;
         stacked: root.choice-stacked;
+    }
+
+    if PageNotes.banner != "": PixelWindow {
+        x: Theme.inset-x;
+        y: Theme.list-top - Theme.banner-h;
+        width: root.content-w;
+        height: Theme.banner-h - Theme.gap;
+        PixelText {
+            x: 3 * Theme.pixel + Theme.row-pad;
+            width: parent.width - 2 * (3 * Theme.pixel + Theme.row-pad);
+            height: parent.height;
+            text: PageNotes.banner;
+            font-size: Theme.font-caption;
+            overflow: elide;
+        }
+    }
+
+    if PageNotes.help != "": Rectangle {
+        x: Theme.inset-x;
+        y: Theme.help-top - Theme.notes-h;
+        width: root.content-w;
+        height: Theme.notes-h - Theme.key-h;
+        clip: true;
+        PixelText {
+            width: parent.width;
+            height: parent.height;
+            text: PageNotes.help;
+            font-size: Theme.font-caption;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+
+    if PageNotes.key-line != "": PixelText {
+        x: Theme.inset-x;
+        y: Theme.help-top - Theme.key-h;
+        width: root.content-w;
+        height: Theme.key-h;
+        text: PageNotes.key-line;
+        color: Theme.text-label;
+        font-size: Theme.font-small;
+        overflow: elide;
     }
 
     PixelHelp {

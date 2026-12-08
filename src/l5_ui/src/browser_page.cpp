@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/hd/hd_window.h"
+#include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "app/recents/recents_store.h"
 #include "infra/opt_ref.h"
@@ -128,20 +129,20 @@ std::string hd_entry_label(const BrowserEntry& e, bool cores) {
 
 namespace {
 
-app::hd::PageDescription::RowIcon icon_of(const BrowserEntry& e) noexcept {
+app::hd::IconId icon_of(const BrowserEntry& e) noexcept {
     switch (e.kind) {
         case EntryKind::Recent:
-            return app::hd::PageDescription::RowIcon::Recent;
+            return app::hd::IconId::Recent;
         case EntryKind::UpDir:
-            return app::hd::PageDescription::RowIcon::Up;
+            return app::hd::IconId::Up;
         case EntryKind::ZipDir:
-            return app::hd::PageDescription::RowIcon::Archive;
+            return app::hd::IconId::Archive;
         case EntryKind::Dir:
-            return app::hd::PageDescription::RowIcon::Folder;
+            return app::hd::IconId::Folder;
         case EntryKind::File:
-            return app::hd::PageDescription::RowIcon::None;
+            return app::hd::IconId::None;
     }
-    return app::hd::PageDescription::RowIcon::None;
+    return app::hd::IconId::None;
 }
 
 std::string hd_date_value(const std::string& datecode) {

@@ -50,19 +50,48 @@ bool FrontEndBackground::on_key(
     constexpr svc::EvdevCode kKeyF1{KEY_F1};
     if (!edge.pressed || edge.code != kKeyF1)
         return false;
-    const app::IdleKnobsCell::Sample knobs = knobs_.sample();
-    if (!front_end || !knobs || !knobs.value.fb_terminal)
+    if (offer(front_end) != FrontEndBgOffer::Offered)
         return false;
+    (void)write_(
+        status.field(app::kFrontEndBgField).cycled_forward(app::kFrontEndBgField.slots()),
+        tx
+    );
+    return true;
+}
 
-    const proto::FieldValue wanted = status.field(app::kFrontEndBgField)
-                                         .cycled_forward(app::kFrontEndBgField.slots());
+FrontEndBgOffer FrontEndBackground::offer(bool front_end) const noexcept {
+    TASTY_SEAT_BODY(FrontEndBackground);
+    if (!front_end)
+        return FrontEndBgOffer::OffFrontEnd;
+    const app::IdleKnobsCell::Sample knobs = knobs_.sample();
+    if (!knobs || !knobs.value.fb_terminal)
+        return FrontEndBgOffer::NoTerminal;
+    return FrontEndBgOffer::Offered;
+}
+
+bool FrontEndBackground::choose(
+    app::hd::FrontEndBg mode,
+    bool front_end,
+    app::LinkTxChannel<SeatTag::Ui>& tx
+) noexcept {
+    TASTY_SEAT_BODY(FrontEndBackground);
+    if (offer(front_end) != FrontEndBgOffer::Offered)
+        return false;
+    return write_(app::hd::field_value_of(mode), tx);
+}
+
+bool FrontEndBackground::write_(
+    proto::FieldValue wanted,
+    app::LinkTxChannel<SeatTag::Ui>& tx
+) noexcept {
+    TASTY_SEAT_BODY(FrontEndBackground);
     const proto::LinkOp::WriteStatus op{
         .field = app::kFrontEndBgField,
         .value = proto::FieldValue{proto::printed_field(wanted)}
     };
     if (!tx.push(op)) {
         refusals_.add();
-        return true;
+        return false;
     }
     wanted_ = wanted;
     pending_ = true;

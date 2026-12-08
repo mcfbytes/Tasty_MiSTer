@@ -6,6 +6,7 @@
 #include "app/path_text.h"
 #include "app/recents/recents_store.h"
 #include "ui/browser_entry.h"
+#include "ui/settings/settings_port.h"
 
 namespace mister::ui {
 
@@ -38,6 +39,11 @@ Transition CorePickHost::on_picked(const BrowserEntry& e, std::string_view path)
     if (path.empty()) {
         refusals_.add();
         return Transition::close_all();
+    }
+
+    if (b_.settings && !b_.settings->edits_sent_first()) {
+        refusals_.add();
+        return Transition{};
     }
     const app::recents::RecentsStore::ListId
         cores_list = app::recents::RecentsStore::ListId::cores();

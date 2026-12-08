@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "app/hd/icon_edge.h"
 #include "app/output_size.h"
 
 namespace mister::app::hd {
@@ -42,7 +43,8 @@ struct HdMetrics {
     std::int32_t ring_w = 1;
     std::int32_t press_edge = 1;
     std::int32_t glyph = 0;
-    std::int32_t icon = 0;
+    IconEdge icon{};
+    IconEdge icon_hub{};
     std::int32_t button_h = 0;
     std::int32_t track_h = 0;
 };
@@ -62,15 +64,16 @@ struct HdMetrics {
     struct Rung {
         std::int32_t tier;
         std::int32_t hero, title, section, body, caption, small;
+        IconEdge icon, icon_hub;
         std::int32_t radius_md, radius_sm;
     };
 
     constexpr Rung kLadder[] = {
-        {240, 14, 12, 11, 10, 9, 8, 2, 1},
-        {480, 22, 18, 17, 16, 14, 13, 3, 2},
-        {540, 24, 20, 18, 17, 15, 14, 4, 2},
-        {720, 29, 23, 21, 19, 17, 16, 6, 3},
-        {1080, 43, 35, 31, 28, 26, 24, 8, 4},
+        {240, 14, 12, 11, 10, 9, 8, 12, 14, 2, 1},
+        {480, 22, 18, 17, 16, 14, 13, 18, 22, 3, 2},
+        {540, 24, 20, 18, 17, 15, 14, 18, 22, 4, 2},
+        {720, 29, 23, 21, 19, 17, 16, 22, 28, 6, 3},
+        {1080, 43, 35, 31, 28, 26, 24, 28, 36, 8, 4},
     };
     constexpr std::size_t kDefaultRung = 3;
 
@@ -78,7 +81,7 @@ struct HdMetrics {
 
     constexpr std::int32_t kPadRight = 28, kHeaderGap = 4, kListTop = 116, kHelpPad = 16,
                            kHelpBar = 56, kGap = 12, kRowH = 42, kRowPad = 12, kCardPad = 7,
-                           kGlyph = 24, kIcon = 18, kButtonH = 56, kTrackH = 8;
+                           kGlyph = 24, kButtonH = 56, kTrackH = 8;
 
     constexpr std::uint8_t kInsetPct = 5;
     constexpr std::int32_t kMille = 1000, kMilleRound = kMille / 2, kStrokeMille = 2,
@@ -123,7 +126,8 @@ struct HdMetrics {
     m.ring_w = std::max<std::int32_t>(1, (ih * kRingMille + kMilleRound) / kMille);
     m.press_edge = std::max<std::int32_t>(1, (ih * kPressMille + kMilleRound) / kMille);
     m.glyph = k(kGlyph);
-    m.icon = k(kIcon);
+    m.icon = r.icon;
+    m.icon_hub = r.icon_hub;
     m.button_h = k(kButtonH);
     m.track_h = k(kTrackH);
     return m;

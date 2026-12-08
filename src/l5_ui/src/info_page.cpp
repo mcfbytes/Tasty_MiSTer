@@ -23,7 +23,7 @@ struct InfoFact {
 inline constexpr std::chrono::milliseconds kSavingTimeout{500};
 inline constexpr std::chrono::milliseconds kDefaultTimeout{2000};
 
-inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::SavingState) + 1;
+inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::SettingsUnsent) + 1;
 
 inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
     {app::InfoId::None, "", kDefaultTimeout},
@@ -41,6 +41,7 @@ inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
     {app::InfoId::CdBiosMissing, "   CD BIOS not found!", kDefaultTimeout},
     {app::InfoId::RomLoadFailed, "    ROM Load Failed", kDefaultTimeout},
     {app::InfoId::SavingState, "    Saving the state", kSavingTimeout},
+    {app::InfoId::SettingsUnsent, "  Settings saving: retry", kDefaultTimeout},
 }};
 
 consteval bool info_facts_ascend() {
@@ -54,7 +55,7 @@ consteval bool info_facts_ascend() {
 static_assert(info_facts_ascend(), "kInfoFacts is ordered by InfoId");
 static_assert(kInfoFacts.front().id == app::InfoId::None, "kInfoFacts starts at InfoId::None");
 static_assert(
-    kInfoFacts.back().id == app::InfoId::SavingState,
+    kInfoFacts.back().id == app::InfoId::SettingsUnsent,
     "kInfoFacts ends at InfoId's last kind"
 );
 

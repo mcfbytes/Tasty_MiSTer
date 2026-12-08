@@ -37,7 +37,7 @@
 #include "infra/xthread/counter.h"
 #include "svc/video/i2c_adapter.h"
 #include "svc/video/pll_params.h"
-#include "svc/video/resolution.h"
+#include "svc/resolution.h"
 #include "svc/video/stored_mode.h"
 #include "svc/video/video_service.h"
 
@@ -308,7 +308,7 @@ private:
 
     svc::ScalerCaps scaler_caps_{};
 
-    svc::video::Resolution overflow_seen_{};
+    svc::Resolution overflow_seen_{};
 
     std::array<FamilyMode, 3> families_{};
     bool families_valid_ = false;

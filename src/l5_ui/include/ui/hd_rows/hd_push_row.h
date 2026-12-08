@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 
+#include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "app/hd/tier_set.h"
 #include "infra/seat.h"
@@ -23,7 +24,7 @@ public:
         PageId page = PageId::None;
         PageArg arg{};
         app::hd::RowTier tier = app::hd::RowTier::Place;
-        app::hd::PageDescription::RowIcon icon = app::hd::PageDescription::RowIcon::None;
+        app::hd::IconId icon = app::hd::IconId::None;
     };
 
     explicit HdPushRow(const Spec& spec) noexcept : spec_(spec) {}

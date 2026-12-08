@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
+
 #include "app/hd/hd_osd_ask.h"
 #include "app/idle_knobs.h"
 #include "app/link_tx_channel.h"
@@ -14,6 +16,8 @@
 #include "ui/status_view.h"
 
 namespace mister::ui {
+
+enum class FrontEndBgOffer : std::uint8_t { Offered, OffFrontEnd, NoTerminal };
 
 class FrontEndBackground {
     TASTY_SEAT_RESIDENT(Ui);
@@ -36,7 +40,19 @@ public:
         app::LinkTxChannel<SeatTag::Ui>& tx
     ) noexcept;
 
+    [[nodiscard]] FrontEndBgOffer offer(bool front_end) const noexcept;
+
+    bool choose(
+        app::hd::FrontEndBg mode,
+        bool front_end,
+        app::LinkTxChannel<SeatTag::Ui>& tx
+    ) noexcept;
+
     [[nodiscard]] app::hd::FrontEndBg bg() const noexcept { return bg_; }
+
+    [[nodiscard]] app::hd::FrontEndBg chosen() const noexcept {
+        return pending_ ? app::hd::front_end_bg_of(wanted_) : bg_;
+    }
 
     [[nodiscard]] bool pending() const noexcept { return pending_; }
 
@@ -47,6 +63,11 @@ public:
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
+    [[nodiscard]] bool write_(
+        proto::FieldValue wanted,
+        app::LinkTxChannel<SeatTag::Ui>& tx
+    ) noexcept;
+
     const app::IdleKnobsCell& knobs_;
     app::hd::FrontEndBg bg_ = app::hd::FrontEndBg::None;
 

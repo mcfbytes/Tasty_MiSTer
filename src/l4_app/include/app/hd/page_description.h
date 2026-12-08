@@ -9,6 +9,8 @@
 #include <type_traits>
 
 #include "app/percent.h"
+#include "app/hd/icon_id.h"
+#include "app/hd/row_marks.h"
 #include "app/hd/tier_set.h"
 #include "app/types.h"
 #include "infra/fixed_str.h"
@@ -49,27 +51,30 @@ struct GroupLetter {
 struct PageDescription {
     static constexpr std::size_t kMaxRows = 12;
 
-    enum class RowKind : std::uint8_t { Action, Submenu, Value, Separator, Text, Bar };
+    enum class RowKind : std::uint8_t {
+        Action,
+        Submenu,
+        Value,
+        Separator,
+        Text,
+        Bar,
+        Toggle,
+        Header,
+        ReadOut,
+    };
 
     enum class Shape : std::uint8_t { List, Choice, Loading };
-
-    enum class RowIcon : std::uint8_t {
-        None,
-        Folder,
-        Archive,
-        Up,
-        Recent,
-        Cores,
-        Bluetooth,
-        Settings
-    };
 
     struct Row {
         FixedStr<128, StrFit::Clip> label{};
         FixedStr<24, StrFit::Clip> value{};
         RowKind kind = RowKind::Action;
-        RowIcon icon = RowIcon::None;
+
+        IconId icon = IconId::None;
+        IconId value_icon = IconId::None;
+        RowMarks marks{};
         RowTier tier = RowTier::Place;
+
         bool enabled = true;
         bool selected = false;
         bool steps = false;
@@ -101,10 +106,16 @@ struct PageDescription {
     GroupLetter letter{};
     FixedStr<48, StrFit::Clip> footer{};
 
+    FixedStr<81, StrFit::Clip> help{};
+
+    FixedStr<48, StrFit::Clip> key_line{};
+
+    FixedStr<64, StrFit::Clip> banner{};
+
     struct Hub {
         struct Item {
             FixedStr<32, StrFit::Clip> label{};
-            RowIcon icon = RowIcon::None;
+            IconId icon = IconId::None;
             bool enabled = true;
             friend bool operator==(const Item&, const Item&) = default;
         };

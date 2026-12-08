@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace mister::svc::video {
+namespace mister::svc {
 
 struct Resolution {
     std::uint32_t width = 0;

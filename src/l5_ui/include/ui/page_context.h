@@ -45,7 +45,9 @@ namespace mister::ui {
 
 class IBrowseSource;
 class ConnectPort;
+class SettingsPort;
 class FbTerminalHost;
+class FrontEndBackground;
 class KeyDecoder;
 
 struct PageContext {
@@ -73,11 +75,15 @@ struct PageContext {
 
     infra::OptRef<ConnectPort> connect{};
 
+    infra::OptRef<SettingsPort> settings{};
+
     infra::OptRef<const app::input::JoyMapEnds> joymap{};
     infra::OptRef<const svc::Vfs> files{};
 
     infra::OptRef<app::recents::UiWriteLane> writes{};
     infra::OptRef<const app::IdentityLatch> identity{};
+
+    infra::OptRef<FrontEndBackground> front_end_bg{};
 
     infra::OptRef<FbTerminalHost> terminal{};
 

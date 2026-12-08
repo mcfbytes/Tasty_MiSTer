@@ -45,7 +45,8 @@ namespace svc = ::mister::svc;
 
 constexpr std::string_view kMenuPng = "menu.png";
 constexpr std::string_view kMenuJpg = "menu.jpg";
-constexpr std::string_view kMainLabel = "Main";
+
+constexpr std::string_view kIniStem = "MiSTer";
 constexpr std::string_view kWallpapersDir = "wallpapers";
 
 constexpr std::string_view kWallpaperExtensions = "PNGJPG";
@@ -93,11 +94,15 @@ std::optional<Decoded> decode_wallpaper(std::span<const std::byte> bytes) {
     return out;
 }
 
-std::string wallpapers_dir(const svc::Vfs& vfs, std::string_view ini_label) {
+std::string wallpapers_dir(const svc::Vfs& vfs, std::string_view ini_name) {
     std::string plain{kWallpapersDir};
-    if (ini_label.empty() || ini_label == kMainLabel)
+    if (ini_name.size() <= kIniStem.size())
         return plain;
-    std::string alt = plain + std::string{ini_label};
+    std::string_view suffix = ini_name.substr(kIniStem.size());
+    suffix = suffix.substr(0, suffix.rfind('.'));
+    if (suffix.empty())
+        return plain;
+    std::string alt = plain + std::string{suffix};
     return vfs.probe().dir_exists(alt) ? alt : plain;
 }
 
@@ -203,7 +208,7 @@ void WallpaperPattern::clear_() noexcept {
     h_ = OutputPixels{};
 }
 
-void WallpaperPattern::load(const svc::Vfs& vfs, std::string_view ini_label) {
+void WallpaperPattern::load(const svc::Vfs& vfs, std::string_view ini_name) {
     TASTY_SEAT_BODY(WallpaperPattern);
     clear_();
     std::optional<std::string> found;
@@ -212,7 +217,7 @@ void WallpaperPattern::load(const svc::Vfs& vfs, std::string_view ini_label) {
     } else if (vfs.probe().file_exists(kMenuJpg)) {
         found = std::string{kMenuJpg};
     } else {
-        found = image_in(vfs, wallpapers_dir(vfs, ini_label), PickDraw::drawn());
+        found = image_in(vfs, wallpapers_dir(vfs, ini_name), PickDraw::drawn());
     }
     if (!found)
         return;

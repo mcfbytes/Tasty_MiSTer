@@ -254,6 +254,7 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
   ui/hd_list_page.h
   ui/hd_media_plan.h
   ui/hd_page0_walk.h
+  ui/footnote.h
   ui/hd_plan.h
   ui/hd_plan_inputs.h
   ui/hd_recent_games_plan.h
@@ -279,6 +280,7 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
   ui/hd_rows/hd_action.h
   ui/hd_rows/hd_ask_row.h
   ui/hd_rows/hd_close_row.h
+  ui/hd_rows/hd_header_row.h
   ui/hd_rows/hd_push_row.h
   ui/hd_rows/hd_separator_row.h
   ui/hd_rows/hd_value_row.h
@@ -330,6 +332,49 @@ tasty_add_header_checks(tasty_ui_hd_root_header_checks LIB mister_ui HEADERS
   ui/hd_root_plan.h
   ui/hd_rows/hd_gated_row.h
   ui/saved_baseline.h
+)
+
+
+target_sources(mister_ui PRIVATE
+  src/front_end_bg_door.cpp
+  src/front_end_bg_row.cpp
+  src/front_end_bg_sheet_plan.cpp
+  src/setting_format.cpp
+  src/setting_jump_row.cpp
+  src/setting_row.cpp
+  src/settings_plan.cpp
+  src/settings_port.cpp
+  src/structured_field.cpp
+  src/structured_forms.cpp
+  src/structured_value_plan.cpp
+  src/value_sheet_plan.cpp
+)
+
+tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
+  ui/settings/entry_form.h
+  ui/settings/front_end_bg_door.h
+  ui/settings/front_end_bg_row.h
+  ui/settings/front_end_bg_sheet_plan.h
+  ui/settings/modeline_form.h
+  ui/settings/pair_form.h
+  ui/settings/setting_choice.h
+  ui/settings/setting_format.h
+  ui/settings/setting_group.h
+  ui/settings/setting_group_row.h
+  ui/settings/setting_host.h
+  ui/settings/setting_joins.h
+  ui/settings/setting_jump_row.h
+  ui/settings/setting_layout.h
+  ui/settings/setting_placement.h
+  ui/settings/setting_query.h
+  ui/settings/setting_row.h
+  ui/settings/setting_words.h
+  ui/settings/settings_plan.h
+  ui/settings/settings_port.h
+  ui/settings/structured_field.h
+  ui/settings/structured_form.h
+  ui/settings/structured_value_plan.h
+  ui/settings/value_sheet_plan.h
 )
 
 

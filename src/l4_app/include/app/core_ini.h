@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -10,10 +11,14 @@
 #include "app/ini_parse.h"
 #include "app/launcher/launcher_profile.h"
 #include "app/mra_facts.h"
+#include "app/settings_view.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
+#include "svc/config/ini_document.h"
+#include "svc/config/ini_stamp.h"
+#include "svc/config_parser.h"
 
 namespace mister::svc {
 class Vfs;
@@ -74,10 +79,20 @@ public:
 
     [[nodiscard]] const AutosaveKnobsCell& autosave_cell() const noexcept { return autosave_cell_; }
 
-    void republish_autosave(bool on);
+    [[nodiscard]] const SettingsViewCell& settings_view_cell() const noexcept {
+        return settings_view_cell_;
+    }
+
+    [[nodiscard]] svc::IniStamp parsed_stamp() const noexcept { return doc_.stamp(); }
+
+    [[nodiscard]] svc::config_parser::PassNames pass_names() const noexcept;
+
+    void republish(const svc::IniDocument& doc);
 
 private:
     [[nodiscard]] bool wait_for_mount_(std::string_view needle);
+
+    [[nodiscard]] svc::ConfigSnapshot parsed_();
 
     ConfigCell& cell_;
     IniCell& ini_cell_;
@@ -89,8 +104,14 @@ private:
     xthread::Telemetry<std::uint8_t, SeatTag::Main> dv_cell_{};
     IdleKnobsCell idle_cell_{};
     AutosaveKnobsCell autosave_cell_{};
+    SettingsViewCell settings_view_cell_{};
     bool boot_pending_ = true;
     std::string boot_handoff_;
+
+    svc::IniDocument doc_ = svc::IniDocument::of({});
+    std::string core_name_;
+    std::string orig_core_name_;
+    std::span<const std::string_view> core_sections_{};
 };
 
 }

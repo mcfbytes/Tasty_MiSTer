@@ -142,6 +142,7 @@ public:
         ctx_.joymap = ends.joymap;
         ctx_.storage = infra::OptRef<const IBrowseSource>{w.browse};
         ctx_.link_tx = infra::OptRef<app::LinkTxChannel<SeatTag::Ui>>{ui_tx_};
+        ctx_.front_end_bg = infra::OptRef<FrontEndBackground>{front_end_};
     }
 
     UiRound(const UiRound&) = delete;
@@ -388,8 +389,8 @@ private:
     const app::IdleKnobsCell& idle_;
     const app::IniCell& ini_;
 
-    std::string ini_label_{};
-    infra::CellGen ini_label_gen_{};
+    std::string ini_name_{};
+    infra::CellGen ini_name_gen_{};
     std::uint32_t samples_ = 0;
     proto::LinkOp::OsdShow last_show_ = proto::LinkOp::OsdShow::Off;
     proto::OsdTarget last_target_ = proto::OsdTarget::All;

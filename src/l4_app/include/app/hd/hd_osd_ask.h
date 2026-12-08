@@ -19,6 +19,7 @@
 #include "infra/xthread/telemetry.h"
 #include "proto/bit_field.h"
 #include "proto/types.h"
+#include "svc/ini_file_name.h"
 
 namespace mister::app::hd {
 
@@ -35,19 +36,30 @@ enum class FrontEndBg : std::uint8_t {
 
 enum class FrontEndIdle : std::uint8_t { Awake, NoLogo, Dimmed, Dark, DarkLogo };
 
+inline constexpr std::array<FrontEndBg, 8> kFrontEndBgs{
+    FrontEndBg::None,
+    FrontEndBg::Wallpaper,
+    FrontEndBg::HBars1,
+    FrontEndBg::HBars2,
+    FrontEndBg::VBars1,
+    FrontEndBg::VBars2,
+    FrontEndBg::Spectrum,
+    FrontEndBg::Black
+};
+
 [[nodiscard]] constexpr FrontEndBg front_end_bg_of(proto::FieldValue value) noexcept {
-    constexpr std::array<FrontEndBg, 8> kBgs{
-        FrontEndBg::None,
-        FrontEndBg::Wallpaper,
-        FrontEndBg::HBars1,
-        FrontEndBg::HBars2,
-        FrontEndBg::VBars1,
-        FrontEndBg::VBars2,
-        FrontEndBg::Spectrum,
-        FrontEndBg::Black
-    };
     const std::size_t i = proto::printed_field(value);
-    return i < kBgs.size() ? kBgs[i] : FrontEndBg::None;
+    return i < kFrontEndBgs.size() ? kFrontEndBgs[i] : FrontEndBg::None;
+}
+
+[[nodiscard]] constexpr proto::FieldValue field_value_of(FrontEndBg bg) noexcept {
+    proto::FieldValue value{};
+    for (const FrontEndBg each : kFrontEndBgs) {
+        if (each == bg)
+            return value;
+        value = value.cycled_forward(kFrontEndBgField.slots());
+    }
+    return proto::FieldValue{};
 }
 
 [[nodiscard]] constexpr bool paints_pattern(FrontEndBg bg) noexcept {
@@ -76,7 +88,7 @@ struct HdOsdAsk {
 
     FrontEndIdle idle = FrontEndIdle::Awake;
 
-    FixedStr<8, StrFit::Clip> ini_label{};
+    svc::IniFileName ini_name{};
 };
 
 static_assert(std::is_trivially_copyable_v<HdOsdAsk>);

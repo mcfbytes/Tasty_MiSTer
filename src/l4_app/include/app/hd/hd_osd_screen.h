@@ -59,7 +59,7 @@ public:
         HdLook look = {},
         FrontEndBg bg = FrontEndBg::None,
         FrontEndIdle idle = FrontEndIdle::Awake,
-        std::string_view ini_label = {},
+        std::string_view ini_name = {},
         HdUnder under = HdUnder::FrontEnd
     ) noexcept;
     [[nodiscard]] bool intends_hdmi() const noexcept;
@@ -110,8 +110,8 @@ private:
     FrontEndBg bg_sent_{};
     FrontEndIdle idle_{};
     FrontEndIdle idle_sent_{};
-    FixedStr<8, StrFit::Clip> ini_label_{};
-    FixedStr<8, StrFit::Clip> ini_label_sent_{};
+    svc::IniFileName ini_name_{};
+    svc::IniFileName ini_name_sent_{};
     HdSurface surface_{};
     HdEpoch epoch_{};
     std::uint32_t applies_seen_ = 0;

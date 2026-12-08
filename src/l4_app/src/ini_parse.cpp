@@ -18,7 +18,9 @@ namespace {
 
 constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
 
-[[nodiscard]] std::span<const std::string_view> load_kind_sections(const MraFacts& facts) noexcept {
+}
+
+std::span<const std::string_view> load_kind_sections(const MraFacts& facts) noexcept {
     if (facts.is_arcade && facts.vertical)
         return std::span{kLoadKindSections};
     if (facts.is_arcade)
@@ -28,6 +30,16 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
     return {};
 }
 
+svc::ConfigSnapshot parse_ini_text(
+    std::string_view text,
+    const svc::config_parser::PassNames& names,
+    const svc::ConfigSnapshot& from
+) {
+    svc::ConfigBuilder edit{from};
+    if (!text.empty())
+        (void)svc::config_parser::parse_two_pass(text, names, edit);
+    apply_vga_mode_fixup(edit);
+    return edit.finish();
 }
 
 [[nodiscard]] Ex<std::vector<std::byte>> read_ini_whole(svc::IFile& file) {
@@ -76,22 +88,18 @@ constexpr std::string_view kLoadKindSections[] = {"arcade", "arcade_vertical"};
     const MraFacts& facts,
     const svc::IniCatalog& ini
 ) {
-    svc::ConfigBuilder edit{defaults};
     std::string text;
     if (vfs != nullptr) {
         if (auto bytes = read_ini_whole(*vfs, ini.active_name())) {
             text.assign(infra::as_text(std::span(*bytes)));
         }
     }
-    if (!text.empty()) {
-        svc::config_parser::PassNames names{};
-        names.core_name = effective_name(conf_str_name, facts);
-        names.orig_core_name = conf_str_name;
-        names.core_sections = load_kind_sections(facts);
-        (void)svc::config_parser::parse_two_pass(text, names, edit);
-    }
-    apply_vga_mode_fixup(edit);
-    return edit.finish();
+    const svc::config_parser::PassNames names{
+        .core_name = effective_name(conf_str_name, facts),
+        .orig_core_name = conf_str_name,
+        .core_sections = load_kind_sections(facts)
+    };
+    return parse_ini_text(text, names, defaults);
 }
 
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept {

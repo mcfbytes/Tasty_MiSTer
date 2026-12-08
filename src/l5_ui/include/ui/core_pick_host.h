@@ -21,6 +21,7 @@ class RecentsStore;
 namespace mister::ui {
 
 struct BrowserEntry;
+class SettingsPort;
 
 class CorePickHost final : public IBrowserHost {
     TASTY_SEAT_RESIDENT(Ui);
@@ -29,6 +30,7 @@ public:
     struct Borrows {
         infra::OptRef<app::ICmdVerbSink> route{};
         infra::OptRef<app::recents::RecentsStore> recents{};
+        infra::OptRef<SettingsPort> settings{};
     };
 
     void bind(Borrows b) noexcept;

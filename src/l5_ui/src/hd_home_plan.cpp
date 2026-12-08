@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "app/hd/icon_id.h"
 #include "app/recents/recent_games.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
@@ -25,7 +26,7 @@ HdHomePlan::HdHomePlan(const HdPlanInputs& in)
               .page = PageId::BtPair,
               .arg = PageArg{PairStart::AutoFirst},
               .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::PageDescription::RowIcon::Bluetooth
+              .icon = app::hd::IconId::Bluetooth
           }
       ),
       all_row_(
@@ -33,7 +34,7 @@ HdHomePlan::HdHomePlan(const HdPlanInputs& in)
               .label = "All recent games",
               .page = PageId::HdRecentGames,
               .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::PageDescription::RowIcon::Recent
+              .icon = app::hd::IconId::Recent
           }
       ),
       settings_(
@@ -41,7 +42,7 @@ HdHomePlan::HdHomePlan(const HdPlanInputs& in)
               .label = "Settings",
               .page = PageId::HdSettings,
               .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::PageDescription::RowIcon::Settings
+              .icon = app::hd::IconId::Settings
           }
       ) {
     TASTY_SEAT_BODY(HdHomePlan);
@@ -108,7 +109,7 @@ app::hd::PageDescription::Row HdHomePlan::BrowseRow::describe(const RowCx&) cons
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Submenu;
     r.tier = app::hd::RowTier::Verb;
-    r.icon = app::hd::PageDescription::RowIcon::Cores;
+    r.icon = app::hd::IconId::Cores;
     (void)r.label.assign("Browse cores");
     return r;
 }

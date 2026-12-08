@@ -6,7 +6,12 @@
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/hd_rows/hd_push_row.h"
 #include "ui/page_context.h"
+#include "ui/row_cx.h"
+#include "ui/settings/setting_group.h"
+#include "ui/settings/setting_layout.h"
+#include "ui/settings/settings_plan.h"
 #include "infra/tally.h"
 
 namespace mister::ui {
@@ -29,19 +34,24 @@ std::string define_label_of(const HdPlanInputs& in) {
 }
 
 HdControllersPlan::HdControllersPlan(const HdPlanInputs& in)
-    : pair_(
-          HdPushRow::Spec{
-              .label = "Pair Bluetooth controller",
-              .page = PageId::BtPair,
-              .arg = PageArg{PairStart::AutoFirst},
-              .icon = app::hd::PageDescription::RowIcon::Bluetooth
-          }
-      ),
-      bluetooth_(HdPushRow::Spec{.label = "Bluetooth", .page = PageId::Bluetooth}),
-      define_label_(define_label_of(in)),
-      define_(HdPushRow::Spec{.label = define_label_, .page = PageId::JoyMap}) {
+    : access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm),
+      define_label_(define_label_of(in)) {
     TASTY_SEAT_BODY(HdControllersPlan);
-    refs_ = {pair_, bluetooth_, define_};
+    for (const SettingLayoutRow& r : kSettingLayout) {
+        if (r.group != SettingGroup::Controllers)
+            continue;
+        if (r.kind == SettingLayoutRow::Kind::Page && r.page == PageId::JoyMap) {
+            owned_.push_back(
+                std::make_unique<HdPushRow>(
+                    HdPushRow::Spec{.label = define_label_, .page = r.page, .icon = r.icon}
+                )
+            );
+        } else if (std::unique_ptr<IRow> row = settings_row_for(r)) {
+            owned_.push_back(std::move(row));
+        }
+    }
+    for (const std::unique_ptr<IRow>& row : owned_)
+        refs_.emplace_back(*row);
 }
 
 PageId HdControllersPlan::id() const {
@@ -51,7 +61,7 @@ PageId HdControllersPlan::id() const {
 
 std::string_view HdControllersPlan::title() const {
     TASTY_SEAT_BODY(HdControllersPlan);
-    return "Controllers";
+    return group_info(SettingGroup::Controllers).title;
 }
 
 std::span<const std::reference_wrapper<IRow>> HdControllersPlan::rows() const {
@@ -59,9 +69,44 @@ std::span<const std::reference_wrapper<IRow>> HdControllersPlan::rows() const {
     return refs_;
 }
 
+RowCx HdControllersPlan::row_cx() const {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
+}
+
+Footnote HdControllersPlan::footnote(const IRow& focused) const {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    return access_.footnote(focused);
+}
+
 infra::Tally HdControllersPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdControllersPlan);
-    return refusals_;
+    return refusals_.sum(access_.refusals());
+}
+
+ISettingHost::Shown HdControllersPlan::shown(svc::SettingId id) const {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    return access_.shown(id);
+}
+
+void HdControllersPlan::step(svc::SettingId id, CycleDir dir) {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    access_.step(id, dir);
+}
+
+Transition HdControllersPlan::open(svc::SettingId id) {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    return access_.open(id);
+}
+
+void HdControllersPlan::refuse() {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    refusals_.add();
+}
+
+void HdControllersPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+    TASTY_SEAT_BODY(HdControllersPlan);
+    (void)access_.write(id, edit);
 }
 
 }

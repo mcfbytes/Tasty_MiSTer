@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <type_traits>
 
 #include "app/types.h"
 #include "infra/affine.h"
@@ -116,6 +117,7 @@ enum class RowKeySpace : std::uint32_t {
     Push = 0x2,
     Slot = 0x4,
     Recent = 0x8,
+    Setting = 0x10,
 };
 
 struct RowDigest {
@@ -127,6 +129,17 @@ struct RowKey {
 
     struct Ordinal {
         std::uint16_t v = 0;
+
+        [[nodiscard]] static constexpr Ordinal of_row(RowIndex row) noexcept {
+            return Ordinal{static_cast<std::uint16_t>(row.v)};
+        }
+
+        template <class E>
+            requires std::is_enum_v<E>
+        [[nodiscard]] static constexpr Ordinal of_enum(E e) noexcept {
+            return Ordinal{static_cast<std::uint16_t>(e)};
+        }
+
         friend constexpr bool operator==(Ordinal, Ordinal) = default;
     };
 
@@ -177,6 +190,7 @@ struct RowKeyBounds {
             return RowKeyBounds{RowKey::save(), RowKey::save()};
         case RowKeySpace::Push:
         case RowKeySpace::Slot:
+        case RowKeySpace::Setting:
             return RowKeyBounds{
                 RowKey::in_space(space, RowKey::Ordinal{}),
                 RowKey::in_space(space, kLastItem)

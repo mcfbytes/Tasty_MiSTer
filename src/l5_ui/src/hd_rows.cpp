@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 
+#include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "ui/confirm_launch.h"
 #include "ui/confirm_page.h"
@@ -11,6 +12,7 @@
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
 #include "ui/hd_rows/hd_close_row.h"
+#include "ui/hd_rows/hd_header_row.h"
 #include "ui/hd_rows/hd_gated_row.h"
 #include "ui/hd_rows/hd_push_row.h"
 #include "ui/hd_rows/hd_save_row.h"
@@ -31,7 +33,7 @@ Row row_of(
     RowKind kind,
     std::string_view label,
     app::hd::RowTier tier = app::hd::RowTier::Place,
-    app::hd::PageDescription::RowIcon icon = app::hd::PageDescription::RowIcon::None
+    app::hd::IconId icon = app::hd::IconId::None
 ) {
     Row r{};
     r.kind = kind;
@@ -77,6 +79,16 @@ Row HdValueRow::describe(const RowCx&) const {
 
 Transition HdValueRow::select(const RowCx&) {
     TASTY_SEAT_BODY(HdValueRow);
+    return Transition{};
+}
+
+Row HdHeaderRow::describe(const RowCx&) const {
+    TASTY_SEAT_BODY(HdHeaderRow);
+    return row_of(RowKind::Header, label_);
+}
+
+Transition HdHeaderRow::select(const RowCx&) {
+    TASTY_SEAT_BODY(HdHeaderRow);
     return Transition{};
 }
 

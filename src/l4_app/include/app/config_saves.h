@@ -10,7 +10,6 @@
 
 #include "app/board_ops.h"
 #include "app/config_slot_cell.h"
-#include "app/ini_cell.h"
 #include "app/event.h"
 #include "app/link_rx_channel.h"
 #include "app/link_tx_channel.h"
@@ -51,7 +50,6 @@ public:
         const proto::StatusCell& status_cell;
         const NegotiatedCore& negotiated;
         infra::OptRef<ISleeper> sleeper;
-        const IniCell& ini;
     };
 
     explicit ConfigSaves(const Wiring& w) noexcept;
@@ -61,14 +59,8 @@ public:
     void on(const UiRequest::SaveConfig& req, const UiRequest::Head& head);
     void on(const UiRequest::SaveDips& req, const UiRequest::Head& head) noexcept;
     void on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head& head) noexcept;
-    void on(const UiRequest::SetOsdStyle& req, const UiRequest::Head& head);
-    void on(const UiRequest::SetHdLook& req, const UiRequest::Head& head);
 
     [[nodiscard]] SlotLoad load_slot(cores::ConfigSlot slot, CorrelationTag tag);
-    static constexpr std::string_view kIniOsdStyle{"osd_style"};
-    static constexpr std::string_view kIniAutosave{"autosave"};
-
-    bool set_ini_key(std::string_view key, std::string_view value);
 
     void on_save_bytes(const proto::LinkEvent::SaveBytes& e);
 
@@ -93,10 +85,6 @@ public:
         return tally_.save_write_failures;
     }
 
-    [[nodiscard]] const xthread::Counter& ini_write_failures_cell() const noexcept {
-        return tally_.ini_write_failures;
-    }
-
 private:
     void publish_save_verdict_(bool ok, CorrelationTag tag) noexcept;
     [[nodiscard]] bool write_durably_(std::string_view rel, std::span<const std::byte> bytes);
@@ -116,7 +104,6 @@ private:
     const proto::StatusCell& status_cell_;
     const NegotiatedCore& negotiated_;
     infra::OptRef<ISleeper> sleeper_;
-    const IniCell& ini_;
     cores::ConfigSlot slot_save_slot_{};
     ConfigSlotTable preview_scratch_{};
     ConfigSlotCell config_slot_cell_{};

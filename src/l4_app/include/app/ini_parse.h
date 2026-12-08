@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/conf_switches.h"
+#include "svc/config_parser.h"
 #include "svc/config_snapshot.h"
 
 namespace mister::svc {
@@ -29,6 +31,14 @@ inline constexpr std::uint64_t kIniCap = 1u << 20;
 [[nodiscard]] Ex<std::vector<std::byte>> read_ini_whole(svc::IFile& file);
 
 using ConfigCell = xthread::Telemetry<svc::ConfigSnapshot, SeatTag::Main>;
+
+[[nodiscard]] std::span<const std::string_view> load_kind_sections(const MraFacts& facts) noexcept;
+
+[[nodiscard]] svc::ConfigSnapshot parse_ini_text(
+    std::string_view text,
+    const svc::config_parser::PassNames& names,
+    const svc::ConfigSnapshot& from
+);
 
 [[nodiscard]] svc::ConfigSnapshot parse_ini_for_core(
     const svc::Vfs* vfs,

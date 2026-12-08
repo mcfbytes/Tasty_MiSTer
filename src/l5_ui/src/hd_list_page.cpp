@@ -28,8 +28,8 @@ HdListPage::HdListPage(std::unique_ptr<IHdPlan> plan, PageArg push_arg, HdFocusM
       push_arg_(push_arg),
       memory_(memory) {
     TASTY_SEAT_BODY(HdListPage);
-    std::optional<RowIndex> start;
-    if (plan_->remembers_focus())
+    std::optional<RowIndex> start = preferred_();
+    if (!start && plan_->remembers_focus())
         start = recalled_();
     if (!start)
         start = first_focusable_from_(RowIndex{});
@@ -88,6 +88,18 @@ std::optional<RowIndex> HdListPage::first_focusable_from_(RowIndex from) const {
         at += kOneRow;
         if (at >= s.end())
             at = RowIndex{};
+    }
+    return std::nullopt;
+}
+
+std::optional<RowIndex> HdListPage::preferred_() const {
+    const std::optional<RowKey> want = plan_->preferred_focus();
+    if (!want)
+        return std::nullopt;
+    const PageRows s = page_rows_();
+    for (const RowIndex i : rows(s.addressed())) {
+        if (focusable_(i) && row_(s, i).key() == want)
+            return i;
     }
     return std::nullopt;
 }
@@ -287,6 +299,12 @@ bool HdListPage::walk(PageWalk& out) const {
     }
 
     (void)describe_hub(out.page);
+    if (focusable_(sel_)) {
+        const Footnote note = plan_->footnote(row_(s, sel_));
+        out.page.help = note.help;
+        out.page.key_line = note.key_line;
+        out.page.banner = note.banner;
+    }
     return true;
 }
 

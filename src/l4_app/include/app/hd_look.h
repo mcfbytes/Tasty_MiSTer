@@ -2,10 +2,10 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 #include <type_traits>
 
 #include "app/types.h"
+#include "svc/config/setting_id.h"
 
 namespace mister::app {
 
@@ -56,18 +56,18 @@ static_assert(std::is_trivially_copyable_v<HdLook> && sizeof(HdLook) == sizeof(s
     return look;
 }
 
-[[nodiscard]] constexpr std::string_view hd_look_ini_key(HdLookField f) noexcept {
+[[nodiscard]] constexpr svc::SettingId setting_of(HdLookField f) noexcept {
     switch (f) {
         case HdLookField::Layout:
-            return "hd_layout";
+            return svc::SettingId::HdLayout;
         case HdLookField::Colors:
-            return "hd_colors";
+            return svc::SettingId::HdColors;
         case HdLookField::GameDisplay:
-            return "hd_game_display";
+            return svc::SettingId::HdGameDisplay;
         case HdLookField::Opacity:
-            return "hd_menu_opacity";
+            return svc::SettingId::HdMenuOpacity;
     }
-    return {};
+    return svc::SettingId::kCount;
 }
 
 }

@@ -8,7 +8,6 @@
 #include <type_traits>
 
 #include "app/core_scope.h"
-#include "app/hd_look.h"
 #include "app/xml_kind.h"
 #include "app/path_text.h"
 #include "app/types.h"
@@ -19,6 +18,7 @@
 #include "infra/seat.h"
 #include "proto/reset_edge.h"
 #include "proto/types.h"
+#include "svc/config/ini_edit.h"
 
 namespace mister::svc {
 enum class IniChoice : std::uint8_t;
@@ -43,11 +43,9 @@ struct UiRequest {
         Reboot,
         LoadFileByDigit,
         LoadRamImage,
-        SetOsdStyle,
         SdramDetected,
-        SetHdLook,
         SwitchIni,
-        SetAutosave,
+        SetIniKey,
         kCount,
     };
 
@@ -55,7 +53,7 @@ struct UiRequest {
         CorrelationTag tag{};
     };
 
-    static constexpr std::size_t kStore = kPathMax + 12;
+    static constexpr std::size_t kStore = kPathMax + 112;
 
     struct LoadCore {
         static constexpr Kind kKind = Kind::LoadCore;
@@ -136,20 +134,9 @@ struct UiRequest {
         cores::tas::RamImageRecipe recipe{};
     };
 
-    struct SetOsdStyle {
-        static constexpr Kind kKind = Kind::SetOsdStyle;
-        OsdStyle style = OsdStyle::Classic;
-    };
-
     struct SdramDetected {
         static constexpr Kind kKind = Kind::SdramDetected;
         proto::OsdMask osd_mask{};
-    };
-
-    struct SetHdLook {
-        static constexpr Kind kKind = Kind::SetHdLook;
-        HdLookField field = HdLookField::Layout;
-        std::uint8_t value = 0;
     };
 
     struct SwitchIni {
@@ -157,9 +144,9 @@ struct UiRequest {
         svc::IniChoice ini{};
     };
 
-    struct SetAutosave {
-        static constexpr Kind kKind = Kind::SetAutosave;
-        bool on = true;
+    struct SetIniKey {
+        static constexpr Kind kKind = Kind::SetIniKey;
+        svc::IniEdit edit{};
     };
 
     using Alternatives = std::tuple<
@@ -175,11 +162,9 @@ struct UiRequest {
         Reboot,
         LoadFileByDigit,
         LoadRamImage,
-        SetOsdStyle,
         SdramDetected,
-        SetHdLook,
         SwitchIni,
-        SetAutosave>;
+        SetIniKey>;
 
     Kind kind = Kind::LoadCore;
     std::uint8_t pad_[3]{};
@@ -193,7 +178,7 @@ static_assert(
     && infra::alternatives_are_total<UiRequest>()
 );
 
-static_assert(sizeof(UiRequest) == kPathMax + 20, "kind, pad, head and store");
+static_assert(sizeof(UiRequest) == kPathMax + 120, "kind, pad, head and store");
 static_assert(
     std::is_trivially_copyable_v<UiRequest>,
     "shape 1 carries no ownership: a pointer here would run a "

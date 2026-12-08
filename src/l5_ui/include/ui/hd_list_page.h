@@ -89,6 +89,7 @@ private:
     [[nodiscard]] bool focusable_(RowIndex page_row) const;
     [[nodiscard]] std::optional<RowIndex> first_focusable_from_(RowIndex page_row) const;
     [[nodiscard]] std::optional<RowIndex> recalled_() const;
+    [[nodiscard]] std::optional<RowIndex> preferred_() const;
 
     struct Window {
         infra::IndexedArray<RowIndex, app::hd::PageDescription::kMaxRows, RowIndex> page_row{};

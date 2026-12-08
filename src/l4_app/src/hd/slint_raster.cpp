@@ -101,28 +101,76 @@ Plat*& shared_platform() {
             return ::RowKind::Text;
         case PageDescription::RowKind::Bar:
             return ::RowKind::Bar;
+        case PageDescription::RowKind::Toggle:
+            return ::RowKind::Toggle;
+        case PageDescription::RowKind::Header:
+            return ::RowKind::Header;
+        case PageDescription::RowKind::ReadOut:
+            return ::RowKind::ReadOut;
     }
     std::unreachable();
 }
 
-[[nodiscard]] ::RowIcon slint_icon(PageDescription::RowIcon icon) noexcept {
+[[nodiscard]] ::IconId slint_icon(IconId icon) noexcept {
     switch (icon) {
-        case PageDescription::RowIcon::None:
-            return ::RowIcon::None;
-        case PageDescription::RowIcon::Folder:
-            return ::RowIcon::Folder;
-        case PageDescription::RowIcon::Archive:
-            return ::RowIcon::Archive;
-        case PageDescription::RowIcon::Up:
-            return ::RowIcon::Up;
-        case PageDescription::RowIcon::Recent:
-            return ::RowIcon::Recent;
-        case PageDescription::RowIcon::Cores:
-            return ::RowIcon::Cores;
-        case PageDescription::RowIcon::Bluetooth:
-            return ::RowIcon::Bluetooth;
-        case PageDescription::RowIcon::Settings:
-            return ::RowIcon::Settings;
+        case IconId::None:
+            return ::IconId::None;
+        case IconId::Folder:
+            return ::IconId::Folder;
+        case IconId::Archive:
+            return ::IconId::Archive;
+        case IconId::Up:
+            return ::IconId::Up;
+        case IconId::Recent:
+            return ::IconId::Recent;
+        case IconId::Cores:
+            return ::IconId::Cores;
+        case IconId::Bluetooth:
+            return ::IconId::Bluetooth;
+        case IconId::Settings:
+            return ::IconId::Settings;
+        case IconId::Picture:
+            return ::IconId::Picture;
+        case IconId::Sound:
+            return ::IconId::Sound;
+        case IconId::SoundMuted:
+            return ::IconId::SoundMuted;
+        case IconId::Controller:
+            return ::IconId::Controller;
+        case IconId::Network:
+            return ::IconId::Network;
+        case IconId::Storage:
+            return ::IconId::Storage;
+        case IconId::MenuPanel:
+            return ::IconId::MenuPanel;
+        case IconId::System:
+            return ::IconId::System;
+        case IconId::Status:
+            return ::IconId::Status;
+        case IconId::Search:
+            return ::IconId::Search;
+        case IconId::Changes:
+            return ::IconId::Changes;
+        case IconId::Warning:
+            return ::IconId::Warning;
+        case IconId::MarkChanged:
+            return ::IconId::MarkChanged;
+        case IconId::MarkThisCore:
+            return ::IconId::MarkThisCore;
+        case IconId::MarkOverridden:
+            return ::IconId::MarkOverridden;
+        case IconId::MarkNextCore:
+            return ::IconId::MarkNextCore;
+        case IconId::MarkReboot:
+            return ::IconId::MarkReboot;
+        case IconId::MarkNotImplemented:
+            return ::IconId::MarkNotImplemented;
+        case IconId::MarkNotSaved:
+            return ::IconId::MarkNotSaved;
+        case IconId::MarkUnsaved:
+            return ::IconId::MarkUnsaved;
+        case IconId::kCount:
+            break;
     }
     std::unreachable();
 }
@@ -189,6 +237,15 @@ Plat*& shared_platform() {
     out.value = slint::SharedString{row.value.c_str()};
     out.kind = slint_kind(row.kind);
     out.icon = slint_icon(row.icon);
+    out.value_icon = slint_icon(row.value_icon);
+    out.mark_changed = row.marks.has(RowMarks::Mark::Changed);
+    out.mark_this_core = row.marks.has(RowMarks::Mark::ThisCore);
+    out.mark_overridden = row.marks.has(RowMarks::Mark::Overridden);
+    out.mark_next_core = row.marks.has(RowMarks::Mark::NextCore);
+    out.mark_reboot = row.marks.has(RowMarks::Mark::Reboot);
+    out.mark_not_implemented = row.marks.has(RowMarks::Mark::NotImplemented);
+    out.mark_not_saved = row.marks.has(RowMarks::Mark::NotSaved);
+    out.mark_unsaved = row.marks.has(RowMarks::Mark::Unsaved);
     out.selected = row.selected;
     out.enabled = row.enabled;
     out.steps = row.steps;
@@ -244,6 +301,41 @@ constexpr std::array<StatusSlotTag, 2> kStatusSlotTags{{
             add(row.tag);
     }
     return out;
+}
+
+struct NoteSpace {
+    RowExtent banner_h{};
+    RowExtent notes_h{};
+    RowExtent key_h{};
+};
+
+[[nodiscard]] NoteSpace note_space(const HdMetrics& m, const PageDescription& page) noexcept {
+    constexpr std::int32_t kLeadNum = 5;
+    constexpr std::int32_t kLeadDen = 4;
+    constexpr RowCount kOneLine{1};
+    constexpr RowCount kFrameSides{2};
+    constexpr std::int32_t kLowTier = 540;
+    constexpr RowCount kHelpLines{2};
+
+    const RowPitch caption_line{m.font_caption * kLeadNum / kLeadDen};
+    const RowPitch small_line{m.font_small * kLeadNum / kLeadDen};
+    NoteSpace out{};
+    if (!page.banner.empty())
+        out.banner_h = kOneLine.extent(caption_line)
+            + kFrameSides.extent(RowPitch{m.card_pad + m.stroke})
+            + kOneLine.extent(RowPitch{m.gap});
+    if (!page.help.empty() || !page.key_line.empty()) {
+        out.key_h = kOneLine.extent(small_line);
+        const RowCount lines = m.tier <= kLowTier ? kOneLine : kHelpLines;
+        out.notes_h = lines.extent(caption_line) + out.key_h;
+    }
+    return out;
+}
+
+[[nodiscard]] HdMetrics with_notes(HdMetrics m, const NoteSpace& space) noexcept {
+    m.list_top = space.banner_h.over(m.list_top);
+    m.help_top = space.notes_h.under(m.help_top);
+    return m;
 }
 
 [[nodiscard]] MenuRow hub_row(const PageDescription::Hub& hub, std::size_t i) {
@@ -316,6 +408,7 @@ struct SlintRasterOf<C>::Impl {
     RowIndex fit_top{};
     decltype(PageDescription::title) fit_title{};
     RowCount fit_total{};
+    NoteSpace space{};
     bool have_theme = false;
     bool force_full = false;
     infra::OptRef<Plat> plat{};
@@ -368,12 +461,16 @@ struct SlintRasterOf<C>::Impl {
         tok.set_font_title(px(m.font_title));
         tok.set_font_body(px(m.font_body));
         tok.set_font_caption(px(m.font_caption));
+        tok.set_font_small(px(m.font_small));
         tok.set_inset_x(px(m.inset_x));
         tok.set_inset_y(px(m.inset_y));
         tok.set_pad_right(px(m.pad_right));
         tok.set_header_gap(px(m.header_gap));
-        tok.set_list_top(px(m.list_top));
+        tok.set_list_top(px(space.banner_h.over(m.list_top)));
         tok.set_help_top(px(m.help_top));
+        tok.set_banner_h(space.banner_h.as_length());
+        tok.set_notes_h(space.notes_h.as_length());
+        tok.set_key_h(space.key_h.as_length());
         tok.set_help_pad(px(m.help_pad));
         tok.set_gap(px(m.gap));
         tok.set_row_h(px(m.row_h));
@@ -388,7 +485,8 @@ struct SlintRasterOf<C>::Impl {
         tok.set_ring_w(px(m.ring_w));
         tok.set_press_edge(px(m.press_edge));
         tok.set_glyph(px(m.glyph));
-        tok.set_icon(px(m.icon));
+        tok.set_icon(m.icon.as_length());
+        tok.set_icon_hub(m.icon_hub.as_length());
         tok.set_button_h(px(m.button_h));
         tok.set_track_h(px(m.track_h));
         tok.set_pixel(px(hd_art_pixel(m, traits.pixel_em)));
@@ -428,7 +526,10 @@ struct SlintRasterOf<C>::Impl {
             fit_total = page.total;
             fit_top = page.first;
         }
-        const HdFit f = hd_fit_rows(metrics, page, plan_panel(card_metrics, page).row_h, fit_top);
+        space = note_space(metrics, page);
+        const HdMetrics list_m = with_notes(metrics, space);
+        const HdMetrics card_m = with_notes(card_metrics, note_space(card_metrics, page));
+        const HdFit f = hd_fit_rows(list_m, page, plan_panel(card_m, page).row_h, fit_top);
         fit_top = f.top;
         fitted = f.page;
         return fitted;
@@ -478,7 +579,7 @@ struct SlintRasterOf<C>::Impl {
     void sync(const PageDescription& described) {
         const PageDescription& page = fit(described);
         auto& ui = *scene->ui;
-        const HdPanelPlan plan = plan_panel(metrics, page);
+        const HdPanelPlan plan = plan_panel(with_notes(metrics, space), page);
         const auto set_if = [](auto cur, auto next, auto apply) {
             if (cur != next)
                 apply(next);
@@ -501,6 +602,28 @@ struct SlintRasterOf<C>::Impl {
         auto& tok = ui->template global<Theme>();
         set_if(tok.get_row_h(), static_cast<float>(plan.row_h), [&](float v) { tok.set_row_h(v); });
         set_if(tok.get_sep_h(), static_cast<float>(plan.sep_h), [&](float v) { tok.set_sep_h(v); });
+        set_if(
+            tok.get_list_top(),
+            static_cast<float>(space.banner_h.over(metrics.list_top)),
+            [&](float v) { tok.set_list_top(v); }
+        );
+        set_if(tok.get_banner_h(), space.banner_h.as_length(), [&](float v) {
+            tok.set_banner_h(v);
+        });
+        set_if(tok.get_notes_h(), space.notes_h.as_length(), [&](float v) { tok.set_notes_h(v); });
+        set_if(tok.get_key_h(), space.key_h.as_length(), [&](float v) { tok.set_key_h(v); });
+        auto& notes = ui->template global<PageNotes>();
+        set_if(notes.get_help(), shared(page.help.view()), [&](const slint::SharedString& v) {
+            notes.set_help(v);
+        });
+        set_if(
+            notes.get_key_line(),
+            shared(page.key_line.view()),
+            [&](const slint::SharedString& v) { notes.set_key_line(v); }
+        );
+        set_if(notes.get_banner(), shared(page.banner.view()), [&](const slint::SharedString& v) {
+            notes.set_banner(v);
+        });
         const bool choice = page.shape == PageDescription::Shape::Choice;
         set_if(ui->get_choice_shape(), choice, [&](bool v) { ui->set_choice_shape(v); });
         set_if(ui->get_choice_stacked(), plan.choice_stacked, [&](bool v) {

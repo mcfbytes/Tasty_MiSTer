@@ -378,6 +378,7 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         && !model_.repaint_pending()
         && !model_.cells_pending()
         && !model_.connect_pending(ctx_)
+        && !model_.settings_pending(ctx_, clock_.now())
         && !deadline_due;
     if (!idle) {
         ++pumps_;
@@ -401,9 +402,9 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     );
 
     const app::IniCell::Sample catalog = ini_.sample();
-    if (catalog.generation != ini_label_gen_) {
-        ini_label_gen_ = catalog.generation;
-        ini_label_ = catalog ? catalog.value.index.label_for(catalog.value.active) : std::string{};
+    if (catalog.generation != ini_name_gen_) {
+        ini_name_gen_ = catalog.generation;
+        ini_name_ = catalog ? std::string{catalog.value.active_name()} : std::string{};
     }
 
     const os::RawMonotonicClock::time_point now = clock_.now();
@@ -472,7 +473,7 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
             model_.style().look(),
             front_end_.bg(),
             idle_clock_.idle(),
-            model_.front_end() ? std::string_view{ini_label_} : std::string_view{},
+            model_.front_end() ? std::string_view{ini_name_} : std::string_view{},
             model_.hd_under()
         );
         model_.set_hd_root(hd_->available());

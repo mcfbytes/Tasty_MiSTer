@@ -19,6 +19,11 @@ struct Percent {
         return Percent{static_cast<std::uint8_t>(p > kFull ? kFull : p)};
     }
 
+    [[nodiscard]] static constexpr Percent full() noexcept {
+        constexpr std::uint8_t kFull = 100;
+        return Percent{kFull};
+    }
+
     template <std::integral I>
     [[nodiscard]] static constexpr Percent measured(I p) noexcept {
         constexpr std::uint32_t kMax = 0xFF;

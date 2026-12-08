@@ -3,12 +3,14 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
 #include "ui/connect_demand.h"
+#include "ui/footnote.h"
 #include "ui/page_facts.h"
 #include "ui/types.h"
 #include "ui/row.h"
@@ -36,6 +38,15 @@ public:
     [[nodiscard]] virtual RowCx row_cx() const { return RowCx{}; }
 
     [[nodiscard]] virtual RowCount pinned() const noexcept { return RowCount{}; }
+
+    [[nodiscard]] virtual Footnote footnote(const IRow& focused) const {
+        (void)focused;
+        return Footnote{};
+    }
+
+    [[nodiscard]] virtual std::optional<RowKey> preferred_focus() const noexcept {
+        return std::nullopt;
+    }
 
     [[nodiscard]] virtual bool remembers_focus() const noexcept { return true; }
 

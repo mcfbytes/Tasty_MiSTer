@@ -80,6 +80,10 @@ void TastySink::on(const app::Event::LoadForecast&, const app::Event::Head&) {
     note_unhandled_();
 }
 
+void TastySink::on(const app::Event::SettingWritten&, const app::Event::Head&) {
+    note_unhandled_();
+}
+
 void TastySink::on(const app::Event::SessionAdvisory&, const app::Event::Head&) {
     note_unhandled_();
 }

@@ -193,8 +193,16 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .vfs = vfs_,
               .status_cell = status_cell_,
               .negotiated = negotiated_,
-              .sleeper = ops_.sleeper,
-              .ini = link.services.ini_cell
+              .sleeper = ops_.sleeper
+          }
+      ),
+      settings_(
+          SettingsWriter::Wiring{
+              .vfs = vfs_,
+              .ini = link.services.ini_cell,
+              .core_ini = ini_,
+              .tally = tally_,
+              .owner_events = link.crossings.owner_events
           }
       ),
       companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.services.companion_binds),
@@ -614,8 +622,6 @@ void SessionOwner::on(const A& req, const UiRequest::Head& head) {
 template void SessionOwner::on(const UiRequest::SaveConfig&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::SaveDips&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::SaveCoreConfig&, const UiRequest::Head&);
-template void SessionOwner::on(const UiRequest::SetOsdStyle&, const UiRequest::Head&);
-template void SessionOwner::on(const UiRequest::SetHdLook&, const UiRequest::Head&);
 
 void SessionOwner::on(const UiRequest::LoadCoreConfig& req, const UiRequest::Head& head) {
     if (!admit_(req, head.tag))
@@ -682,12 +688,13 @@ void SessionOwner::on(const UiRequest::UnmountImage& req, const UiRequest::Head&
     );
 }
 
-void SessionOwner::on(const UiRequest::SetAutosave& req, const UiRequest::Head& head) {
+void SessionOwner::on(const UiRequest::SetIniKey& req, const UiRequest::Head& head) {
     if (!admit_(req, head.tag))
         return;
-    if (saves_.set_ini_key(ConfigSaves::kIniAutosave, req.on ? "1" : "0"))
-        ini_.republish_autosave(req.on);
-    if (!req.on && director_)
+    const bool was_on = ini_.autosave_cell().sample().value.enabled;
+    settings_.on(req, head);
+    const bool now_on = ini_.autosave_cell().sample().value.enabled;
+    if (was_on && !now_on && director_)
         director_->release_holds();
 }
 

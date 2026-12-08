@@ -7,6 +7,7 @@
 #include <memory>
 #include <string_view>
 
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "ui/build_env.h"
 #include "ui/page_home.h"
@@ -40,6 +41,7 @@ class Page;
 class PageArg;
 class PageStack;
 class SavedBaseline;
+class SettingsPort;
 struct HdPlanInputs;
 struct PageContext;
 
@@ -252,6 +254,26 @@ private:
         const PageArg& arg,
         PageContext& ctx
     );
+    static std::unique_ptr<Page> build_settings_group_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_value_sheet_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_structured_value_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_background_sheet_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
 
     static constexpr std::array<Builder, static_cast<std::size_t>(PageId::kCount)> kBuilders{{
         nullptr,
@@ -306,6 +328,10 @@ private:
         &build_bt_devices_,
         nullptr,
         nullptr,
+        &build_settings_group_,
+        &build_value_sheet_,
+        &build_structured_value_,
+        &build_background_sheet_,
     }};
 
 public:
@@ -324,6 +350,8 @@ private:
     [[nodiscard]] HdPlanInputs plan_inputs_(PageContext& ctx, const PageArg& arg);
 
     Wiring w_;
+
+    infra::OptRef<SettingsPort> settings_{};
 };
 
 static_assert(

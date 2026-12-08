@@ -38,11 +38,9 @@ constexpr RequestName kRequestNames[] = {
     {app::UiRequest::Kind::Reboot, "Reboot"},
     {app::UiRequest::Kind::LoadFileByDigit, "LoadFileByDigit"},
     {app::UiRequest::Kind::LoadRamImage, "LoadRamImage"},
-    {app::UiRequest::Kind::SetOsdStyle, "SetOsdStyle"},
     {app::UiRequest::Kind::SdramDetected, "SdramDetected"},
-    {app::UiRequest::Kind::SetHdLook, "SetHdLook"},
     {app::UiRequest::Kind::SwitchIni, "SwitchIni"},
-    {app::UiRequest::Kind::SetAutosave, "SetAutosave"},
+    {app::UiRequest::Kind::SetIniKey, "SetIniKey"},
 };
 
 consteval bool request_names_are_ordinal() {
@@ -293,6 +291,20 @@ void EventTrace::record(const app::Event::LoadForecast& a, const app::Event::Hea
     char f[kEventFieldBytes];
     std::snprintf(f, sizeof f, "\"eta_ms\":%u,", static_cast<unsigned>(a.estimate.eta.count()));
     write_("LoadForecast", f, app::Event::LoadForecast::kKind, h);
+}
+
+void EventTrace::record(const app::Event::SettingWritten& a, const app::Event::Head& h) noexcept {
+    if (!admit_())
+        return;
+    char f[kEventFieldBytes];
+    std::snprintf(
+        f,
+        sizeof f,
+        "\"id\":%u,\"verdict\":%u,",
+        unsigned{std::to_underlying(a.id)},
+        unsigned{std::to_underlying(a.verdict)}
+    );
+    write_("SettingWritten", f, app::Event::SettingWritten::kKind, h);
 }
 
 void EventTrace::record_misrouted() noexcept {

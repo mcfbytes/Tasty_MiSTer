@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-export enum RowKind { action, submenu, value, separator, text, bar }
-export enum RowIcon { none, folder, archive, up, recent, cores, bluetooth, settings }
+import { IconId, IconGlyph } from "hd_icons.slint";
+
+export enum RowKind { action, submenu, value, separator, text, bar, toggle, header, read-out }
 export enum RowTier { place, verb, shelf }
 export enum HelpGlyphKind { none, north, east, south, west, dpad-lr }
 export enum LoadGauge { indeterminate, determinate, complete }
 export enum LoadLook { sweep, pulse, blocks }
 
 
+
 export global RowKindFacts {
     public pure function selectable(kind: RowKind) -> bool {
-        return kind == RowKind.action || kind == RowKind.submenu || kind == RowKind.value;
+        return kind == RowKind.action || kind == RowKind.submenu || kind == RowKind.value || kind == RowKind.toggle || kind == RowKind.read-out;
     }
+}
+
+
+export global PageNotes {
+    in property <string> help;
+    in property <string> key-line;
+    in property <string> banner;
 }
 
 export global Theme {
@@ -43,6 +52,7 @@ export global Theme {
     in property <length> font-title;
     in property <length> font-body;
     in property <length> font-caption;
+    in property <length> font-small;
     in property <length> inset-x;
     in property <length> inset-y;
     in property <length> pad-right;
@@ -50,6 +60,9 @@ export global Theme {
     in property <length> list-top;
     in property <length> help-top;
     in property <length> help-pad;
+    in property <length> banner-h;
+    in property <length> notes-h;
+    in property <length> key-h;
     in property <length> gap;
     in property <length> row-h;
     in property <length> sep-h;
@@ -64,6 +77,7 @@ export global Theme {
     in property <length> press-edge;
     in property <length> glyph;
     in property <length> icon;
+    in property <length> icon-hub;
     in property <length> button-h;
     in property <length> track-h;
     in property <length> pixel;
@@ -73,7 +87,16 @@ export struct MenuRow {
     label: string,
     value: string,
     kind: RowKind,
-    icon: RowIcon,
+    icon: IconId,
+    value-icon: IconId,
+    mark-changed: bool,
+    mark-this-core: bool,
+    mark-overridden: bool,
+    mark-next-core: bool,
+    mark-reboot: bool,
+    mark-not-implemented: bool,
+    mark-not-saved: bool,
+    mark-unsaved: bool,
     selected: bool,
     enabled: bool,
     steps: bool,
@@ -81,6 +104,13 @@ export struct MenuRow {
     tier: RowTier,
     tint: color,
     tint-ink: color,
+}
+
+
+export global RowFacts {
+    public pure function mark-count(row: MenuRow) -> int {
+        return (row.mark-changed ? 1 : 0) + (row.mark-this-core ? 1 : 0) + (row.mark-overridden ? 1 : 0) + (row.mark-next-core ? 1 : 0) + (row.mark-reboot ? 1 : 0) + (row.mark-not-implemented ? 1 : 0) + (row.mark-not-saved ? 1 : 0) + (row.mark-unsaved ? 1 : 0);
+    }
 }
 
 export struct HelpItem {
@@ -101,19 +131,130 @@ export component Chevron inherits Path {
     commands: dir == 0 ? "M 9 6 L 15 12 L 9 18" : dir == 1 ? "M 15 6 L 9 12 L 15 18" : dir == 2 ? "M 6 15 L 12 9 L 18 15" : "M 6 9 L 12 15 L 18 9";
 }
 
-export component RowGlyph inherits Path {
+
+export component SwitchGlyph inherits Rectangle {
+    in property <bool> on;
     in property <color> ink;
-    in property <RowIcon> icon;
-    width: Theme.icon;
+    in property <color> knob;
+    property <length> edge: max(1px, Theme.icon / 9);
+    property <length> pip: root.height - 4 * root.edge;
+    width: Theme.icon * 2;
     height: Theme.icon;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    stroke: ink;
-    stroke-width: 2.2px * Theme.icon / 18px;
-    fill: transparent;
-    commands: icon == RowIcon.folder ? "M 3 19 L 3 6 L 9 6 L 11 8.5 L 21 8.5 L 21 19 Z" : icon == RowIcon.archive ? "M 3 5 L 21 5 L 21 8 L 3 8 Z M 4.5 8 L 19.5 8 L 19.5 19.5 L 4.5 19.5 Z M 12 9.5 L 12 11.5 M 12 13.5 L 12 15.5 M 12 17.5 L 12 19" : icon == RowIcon.recent ? "M 12 4.5 A 7.5 7.5 0 0 1 12 19.5 A 7.5 7.5 0 0 1 12 4.5 M 12 8 L 12 12 L 15.2 13.7" : icon == RowIcon.cores ? "M 4 4 L 10 4 L 10 10 L 4 10 Z M 14 4 L 20 4 L 20 10 L 14 10 Z M 4 14 L 10 14 L 10 20 L 4 20 Z M 14 14 L 20 14 L 20 20 L 14 20 Z" : icon == RowIcon.bluetooth ? "M 6.5 7.5 L 17 16.5 L 12 21 L 12 3 L 17 7.5 L 6.5 16.5" : icon == RowIcon.settings ? "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 20 18 M 9 3.5 L 9 8.5 M 15 9.5 L 15 14.5 M 7 15.5 L 7 20.5" : "M 9 14 L 4 9 L 9 4 M 20 20 L 20 13 L 16 9 L 4 9";
+    border-radius: root.height / 2;
+    border-width: root.edge;
+    border-color: root.ink;
+    background: root.on ? root.ink : transparent;
+    Rectangle {
+        x: root.on ? root.width - root.pip - 2 * root.edge : 2 * root.edge;
+        y: 2 * root.edge;
+        width: root.pip;
+        height: root.pip;
+        border-radius: root.pip / 2;
+        background: root.on ? root.knob : root.ink;
+    }
 }
 
+
+export component MarkStrip inherits HorizontalLayout {
+    in property <MenuRow> entry;
+    in property <color> ink;
+    in property <length> pitch: Theme.gap / 4;
+    spacing: root.pitch;
+    if root.entry.mark-changed: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-changed; size: Theme.icon; }
+    }
+    if root.entry.mark-this-core: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-this-core; size: Theme.icon; }
+    }
+    if root.entry.mark-overridden: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-overridden; size: Theme.icon; }
+    }
+    if root.entry.mark-next-core: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-next-core; size: Theme.icon; }
+    }
+    if root.entry.mark-reboot: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-reboot; size: Theme.icon; }
+    }
+    if root.entry.mark-not-implemented: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-not-implemented; size: Theme.icon; }
+    }
+    if root.entry.mark-not-saved: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-not-saved; size: Theme.icon; }
+    }
+    if root.entry.mark-unsaved: VerticalLayout {
+        alignment: center;
+        IconGlyph { ink: root.ink; icon: IconId.mark-unsaved; size: Theme.icon; }
+    }
+}
+
+
+
+export component NoteLines {
+    in property <length> content-w;
+    if PageNotes.banner != "": Rectangle {
+        x: Theme.inset-x;
+        y: Theme.list-top - Theme.banner-h;
+        width: root.content-w;
+        height: Theme.banner-h - Theme.gap;
+        border-radius: Theme.radius-sm;
+        background: Theme.plate;
+        border-width: Theme.stroke;
+        border-color: Theme.accent;
+        Text {
+            x: Theme.row-pad;
+            width: parent.width - 2 * Theme.row-pad;
+            height: parent.height;
+            text: PageNotes.banner;
+            color: Theme.text;
+            font-family: Theme.family;
+            font-size: Theme.font-caption;
+            font-weight: Theme.weight-normal;
+            vertical-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    if PageNotes.help != "": Rectangle {
+        x: Theme.inset-x;
+        y: Theme.help-top - Theme.notes-h;
+        width: root.content-w;
+        height: Theme.notes-h - Theme.key-h;
+        clip: true;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: PageNotes.help;
+            color: Theme.text;
+            font-family: Theme.family;
+            font-size: Theme.font-caption;
+            font-weight: Theme.weight-normal;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+    if PageNotes.key-line != "": Text {
+        x: Theme.inset-x;
+        y: Theme.help-top - Theme.key-h;
+        width: root.content-w;
+        height: Theme.key-h;
+        text: PageNotes.key-line;
+        color: Theme.text-label;
+        font-family: Theme.family;
+        font-size: Theme.font-small;
+        font-weight: Theme.weight-normal;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+}
 component Dot inherits Rectangle {
     in property <float> cx;
     in property <float> cy;
@@ -171,7 +312,8 @@ export component MenuLine inherits Rectangle {
     in property <length> sep-y: (root.height - Theme.hair) / 2;
     in property <bool> glyph-sub-ink: false;
     property <bool> sel: root.entry.selected && RowKindFacts.selectable(root.entry.kind);
-    property <color> ink: root.sel ? root.sel-ink : !root.entry.enabled ? Theme.cue-spent : root.entry.kind == RowKind.text ? Theme.text-label : Theme.text;
+    in property <color> rest-fill: Theme.plate;
+    property <color> ink: root.sel ? root.sel-ink : !root.entry.enabled ? Theme.cue-spent : root.entry.kind == RowKind.text || root.entry.kind == RowKind.header ? Theme.text-label : Theme.text;
     property <color> sub-ink: root.sel ? root.sel-ink : !root.entry.enabled ? Theme.cue-spent : Theme.text-label;
     height: root.entry.kind == RowKind.separator ? Theme.sep-h : Theme.row-h;
     border-radius: root.row-radius;
@@ -203,18 +345,18 @@ export component MenuLine inherits Rectangle {
         padding-left: Theme.row-pad;
         padding-right: Theme.row-pad;
         spacing: Theme.gap / 2;
-        if root.entry.icon != RowIcon.none: VerticalLayout {
+        if root.entry.icon != IconId.none: VerticalLayout {
             alignment: center;
             padding-right: Theme.gap / 2;
-            RowGlyph { ink: root.glyph-sub-ink ? root.sub-ink : root.ink; icon: root.entry.icon; }
+            IconGlyph { ink: root.glyph-sub-ink ? root.sub-ink : root.ink; icon: root.entry.icon; size: Theme.icon; }
         }
         Text {
             horizontal-stretch: 1;
             text: root.entry.label;
             color: root.ink;
             font-family: Theme.family;
-            font-size: Theme.font-body;
-            font-weight: root.sel ? root.sel-weight : Theme.weight-normal;
+            font-size: root.entry.kind == RowKind.header ? Theme.font-caption : Theme.font-body;
+            font-weight: root.entry.kind == RowKind.header ? Theme.weight-bold : root.sel ? root.sel-weight : Theme.weight-normal;
             vertical-alignment: center;
             wrap: no-wrap;
             overflow: elide;
@@ -223,7 +365,11 @@ export component MenuLine inherits Rectangle {
             alignment: center;
             Chevron { ink: root.sub-ink; dir: 1; }
         }
-        if root.entry.value != "": Text {
+        if root.entry.value-icon != IconId.none && root.entry.kind != RowKind.header: VerticalLayout {
+            alignment: center;
+            IconGlyph { ink: root.sub-ink; icon: root.entry.value-icon; size: Theme.icon; }
+        }
+        if root.entry.value != "" && root.entry.kind != RowKind.header: Text {
             horizontal-stretch: 0;
             text: root.entry.value;
             color: root.sub-ink;
@@ -233,6 +379,14 @@ export component MenuLine inherits Rectangle {
             vertical-alignment: center;
             wrap: no-wrap;
         }
+        if root.entry.kind == RowKind.toggle: VerticalLayout {
+            alignment: center;
+            SwitchGlyph {
+                on: root.entry.fill > 0;
+                ink: root.sel ? root.sel-ink : root.sub-ink;
+                knob: root.sel ? root.sel-fill : root.rest-fill;
+            }
+        }
         if root.entry.steps && root.sel: VerticalLayout {
             alignment: center;
             Chevron { ink: root.sub-ink; dir: 0; }
@@ -240,6 +394,10 @@ export component MenuLine inherits Rectangle {
         if root.entry.kind == RowKind.submenu: VerticalLayout {
             alignment: center;
             Chevron { ink: root.sub-ink; dir: 0; }
+        }
+        if RowFacts.mark-count(root.entry) > 0 && root.entry.kind != RowKind.header: MarkStrip {
+            entry: root.entry;
+            ink: root.sub-ink;
         }
     }
 }
@@ -369,7 +527,7 @@ export component ScreenHeader {
         x: Theme.inset-x;
         y: Theme.inset-y;
         width: root.content-w;
-        height: Theme.list-top - Theme.inset-y - Theme.gap;
+        height: Theme.list-top - Theme.banner-h - Theme.inset-y - Theme.gap;
         spacing: Theme.header-gap;
         alignment: start;
         HorizontalLayout {
@@ -457,7 +615,7 @@ export component ScreenHeader {
 
     Rectangle {
         x: Theme.inset-x;
-        y: Theme.list-top - Theme.gap;
+        y: Theme.list-top - Theme.banner-h - Theme.gap;
         width: root.content-w;
         height: Theme.hair;
         background: Theme.border-subtle;
@@ -502,6 +660,15 @@ export component HelpBar {
                 }
             }
         }
+    }
+
+
+    NoteLines {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-w: root.content-w;
     }
 }
 

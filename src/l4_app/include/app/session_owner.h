@@ -56,6 +56,7 @@
 #include "app/save_director_status.h"
 #include "app/save_extent_cell.h"
 #include "app/servant_mounts.h"
+#include "app/settings_writer.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
 #include "app/save_stage_director.h"
@@ -289,7 +290,7 @@ public:
     void on(const UiRequest::LoadRamImage& req, const UiRequest::Head& head);
     void on(const UiRequest::SdramDetected& req, const UiRequest::Head& head);
     void on(const UiRequest::SwitchIni& req, const UiRequest::Head& head);
-    void on(const UiRequest::SetAutosave& req, const UiRequest::Head& head);
+    void on(const UiRequest::SetIniKey& req, const UiRequest::Head& head);
     void misrouted(const UiRequest& m) noexcept;
 
     void on(const proto::LinkEvent::ReadyEdge& e) noexcept;
@@ -358,6 +359,10 @@ public:
 
     [[nodiscard]] const AutosaveKnobsCell& autosave_cell() const noexcept {
         return ini_.autosave_cell();
+    }
+
+    [[nodiscard]] const SettingsViewCell& settings_view_cell() const noexcept {
+        return ini_.settings_view_cell();
     }
 
     [[nodiscard]] const SaveDirectorCell& save_director_cell() const noexcept {
@@ -647,6 +652,7 @@ private:
     const BoardOps ops_{};
     BindTail bind_;
     ConfigSaves saves_;
+    SettingsWriter settings_;
     infra::OptRef<hal::IBootHandoff> handoff_{};
 
     struct MadeFacts {

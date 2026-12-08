@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/page_factory.h"
 
+#include <iterator>
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -42,6 +43,11 @@
 #include "ui/hd_recent_games_plan.h"
 #include "ui/hd_root_plan.h"
 #include "ui/hd_settings_plan.h"
+#include "ui/settings/settings_plan.h"
+#include "ui/settings/settings_port.h"
+#include "ui/settings/front_end_bg_sheet_plan.h"
+#include "ui/settings/structured_value_plan.h"
+#include "ui/settings/value_sheet_plan.h"
 #include "ui/hd_slot_sheet_plan.h"
 #include "ui/joymap_page.h"
 #include "ui/menu_core_binding.h"
@@ -85,6 +91,7 @@ std::optional<std::string_view> declared_title(
 }
 
 std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, PageContext& ctx) {
+    settings_ = ctx.settings;
     const std::size_t slot = static_cast<std::size_t>(id);
 
     if (slot >= kPageHome.size() || kPageHome[slot].builder != PageBuilder::MakePage) {
@@ -493,6 +500,59 @@ std::unique_ptr<Page> PageFactory::make_core_settings_page_(proto::SubmenuNo pag
     return p;
 }
 
+std::unique_ptr<Page> PageFactory::build_settings_group_(
+    PageFactory& self,
+    const PageArg& arg,
+    PageContext& ctx
+) {
+    const std::optional<SettingQuery> query = arg.settings_query();
+    if (!query)
+        return nullptr;
+    return self.make_hd_list_(
+        std::make_unique<SettingsPlan>(self.plan_inputs_(ctx, arg), *query),
+        arg
+    );
+}
+
+std::unique_ptr<Page> PageFactory::build_value_sheet_(
+    PageFactory& self,
+    const PageArg& arg,
+    PageContext& ctx
+) {
+    const std::optional<svc::SettingId> id = arg.setting();
+    if (!id)
+        return nullptr;
+    return self.make_hd_list_(
+        std::make_unique<ValueSheetPlan>(self.plan_inputs_(ctx, arg), *id),
+        arg
+    );
+}
+
+std::unique_ptr<Page> PageFactory::build_structured_value_(
+    PageFactory& self,
+    const PageArg& arg,
+    PageContext& ctx
+) {
+    const std::optional<svc::SettingId> id = arg.setting();
+    if (!id)
+        return nullptr;
+    return self.make_hd_list_(
+        std::make_unique<StructuredValuePlan>(self.plan_inputs_(ctx, arg), *id),
+        arg
+    );
+}
+
+std::unique_ptr<Page> PageFactory::build_background_sheet_(
+    PageFactory& self,
+    const PageArg& arg,
+    PageContext& ctx
+) {
+    return self.make_hd_list_(
+        std::make_unique<FrontEndBgSheetPlan>(self.plan_inputs_(ctx, arg)),
+        arg
+    );
+}
+
 HdPlanInputs PageFactory::plan_inputs_(PageContext& ctx, const PageArg& arg) {
     return HdPlanInputs{
         .ctx = ctx,
@@ -546,6 +606,12 @@ BuildEnv PageFactory::build_env(proto::SubmenuNo page) const noexcept {
     env.manual_available = false;
     env.dip_count = w_.mirror.dip_table().labels.count;
     env.conf_gen = w_.mirror.conf_gen();
+
+    if (settings_) {
+        const auto& pairs = settings_->config().values().custom_aspect_ratio;
+        for (std::size_t i = 0; i < std::size(env.custom_aspect_ratio); ++i)
+            env.custom_aspect_ratio[i] = std::string_view{pairs[i]};
+    }
     return env;
 }
 

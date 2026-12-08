@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 
 #include "app/page_label.h"
+#include "infra/message_sum.h"
 #include "proto/types.h"
 #include "ui/types.h"
 
@@ -74,15 +77,27 @@ enum class PageId : std::uint8_t {
 
     MountRefusal,
 
+    HdSettingsGroup,
+    HdValueSheet,
+    HdStructuredValue,
+
+    HdBackgroundSheet,
+
     kCount,
 };
 
-[[nodiscard]] constexpr RowKey push_row_key(PageId page) noexcept {
+template <class E>
+    requires std::is_enum_v<E>
+[[nodiscard]] constexpr RowKey push_row_key(PageId page, E within) noexcept {
     constexpr unsigned kPageShift = 8;
-    return RowKey::in_space(
-        RowKeySpace::Push,
-        RowKey::Ordinal{static_cast<std::uint16_t>(static_cast<unsigned>(page) << kPageShift)}
-    );
+    constexpr std::size_t kWithinMask = (std::size_t{1} << kPageShift) - 1;
+    const std::size_t at = (infra::ordinal(page) << kPageShift)
+        | (infra::ordinal(within) & kWithinMask);
+    return RowKey::in_space(RowKeySpace::Push, RowKey::Ordinal{static_cast<std::uint16_t>(at)});
+}
+
+[[nodiscard]] constexpr RowKey push_row_key(PageId page) noexcept {
+    return push_row_key(page, PageId::None);
 }
 
 [[nodiscard]] constexpr app::PageLabel label_of(PageId page) noexcept {
@@ -92,8 +107,8 @@ enum class PageId : std::uint8_t {
 static_assert(label_of(PageId::None) == app::PageLabel{}, "the closed OSD is the default label");
 
 static_assert(
-    static_cast<unsigned>(PageId::kCount) == 52,
-    "31 stock pages, twenty with no stock state, and the closed sentinel. "
+    static_cast<unsigned>(PageId::kCount) == 56,
+    "31 stock pages, twenty-four with no stock state, and the closed sentinel. "
     "This pins the CARDINALITY only; the map itself — every ordinal, "
     "every New home — is joined by a check."
 );

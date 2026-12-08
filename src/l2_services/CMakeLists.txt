@@ -10,6 +10,11 @@ add_library(mister_svc STATIC
   src/config.cpp
   src/config_field.cpp
   src/config_parser.cpp
+  src/ini_document.cpp
+  src/ini_stamp.cpp
+  src/setting_rule.cpp
+  src/setting_read.cpp
+  src/setting_traits.cpp
   src/confine_under.cpp
   src/disc_file_access.cpp
   src/disk_format_pick.cpp
@@ -183,6 +188,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/save_files_on_io.h
   svc/vfs_image_opener.h
   svc/alt_ini_index.h
+  svc/ini_file_name.h
   svc/ini_catalog.h
   svc/archive.h
   svc/asset_name.h
@@ -202,6 +208,21 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/config_field.h
   svc/config_parser.h
   svc/config_snapshot.h
+  svc/resolution.h
+  svc/config/ini_document.h
+  svc/config/ini_edit.h
+  svc/config/ini_scope.h
+  svc/config/ini_stamp.h
+  svc/config/setting_edit.h
+  svc/config/setting_id.h
+  svc/config/setting_number.h
+  svc/config/setting_read.h
+  svc/config/setting_step.h
+  svc/config/setting_rule.h
+  svc/config/setting_source.h
+  svc/config/setting_traits.h
+  svc/config/setting_value.h
+  svc/config/unwired_value.h
   svc/confine_under.h
   svc/crc32_accumulator.h
   svc/dir_entry.h
@@ -472,7 +493,6 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/geometry_mirror.h
   svc/video/hdmi_link.h
   svc/video/i2c_adapter.h
-  svc/video/resolution.h
   svc/video/axis_timing.h
   svc/video/modeline.h
   svc/video/pll_block.h

@@ -11,7 +11,8 @@
 namespace mister::ui {
 
 [[nodiscard]] constexpr bool focusable(const app::hd::PageDescription::Row& row) noexcept {
-    return row.kind != app::hd::PageDescription::RowKind::Separator;
+    return row.kind != app::hd::PageDescription::RowKind::Separator
+        && row.kind != app::hd::PageDescription::RowKind::Header;
 }
 
 class IRow {

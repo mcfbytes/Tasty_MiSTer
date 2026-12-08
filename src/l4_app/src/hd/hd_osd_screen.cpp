@@ -14,11 +14,11 @@ void HdOsdScreen::publish_ask_(bool is_open) noexcept {
     ask.look = look_;
     ask.bg = bg_;
     ask.idle = idle_;
-    ask.ini_label = ini_label_;
+    ask.ini_name = ini_name_;
     look_sent_ = look_;
     bg_sent_ = bg_;
     idle_sent_ = idle_;
-    ini_label_sent_ = ini_label_;
+    ini_name_sent_ = ini_name_;
     if (is_open) {
         ask.shows = shows_;
         shows_sent_ = shows_;
@@ -247,7 +247,7 @@ void HdOsdScreen::tick(
     HdLook look,
     FrontEndBg bg,
     FrontEndIdle idle,
-    std::string_view ini_label,
+    std::string_view ini_name,
     HdUnder under
 ) noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
@@ -256,7 +256,7 @@ void HdOsdScreen::tick(
     look_ = look;
     bg_ = bg;
     idle_ = idle;
-    (void)ini_label_.assign(ini_label);
+    ini_name_ = svc::ini_file_name(ini_name);
     retry_drop_();
     (void)status_seen_.take_if_changed(w_.status, status_);
     const bool live = status_.state == HdOsdStatus::State::Ready
@@ -301,7 +301,7 @@ void HdOsdScreen::tick(
         || look_ != look_sent_
         || bg_ != bg_sent_
         || idle_ != idle_sent_
-        || ini_label_ != ini_label_sent_
+        || ini_name_ != ini_name_sent_
         || shows_ != shows_sent_
     ) {
         publish_ask_(true);

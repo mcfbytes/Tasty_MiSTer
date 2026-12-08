@@ -59,6 +59,12 @@ struct RowExtent {
 
     [[nodiscard]] constexpr std::int32_t over(std::int32_t base) const noexcept { return base + v; }
 
+    [[nodiscard]] constexpr std::int32_t under(std::int32_t floor) const noexcept {
+        return floor - v;
+    }
+
+    [[nodiscard]] constexpr float as_length() const noexcept { return static_cast<float>(v); }
+
     friend constexpr bool operator==(RowExtent, RowExtent) = default;
 };
 

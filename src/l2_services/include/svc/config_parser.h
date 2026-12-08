@@ -29,11 +29,11 @@ struct ParsedConfig {
 namespace config_parser {
 
 struct PassNames {
-    std::string_view video_qualified;
-    std::string_view video_unqualified;
-    std::string_view core_name;
+    std::string_view video_qualified{};
+    std::string_view video_unqualified{};
+    std::string_view core_name{};
 
-    std::string_view orig_core_name;
+    std::string_view orig_core_name{};
 
     std::span<const std::string_view> core_sections{};
 };

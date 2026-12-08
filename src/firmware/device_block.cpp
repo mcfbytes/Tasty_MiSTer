@@ -86,7 +86,7 @@ DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexce
              .recover_polls = diag.recover_polls,
              .save_write_failures = diag.tally.save_write_failures,
              .fallbacks = diag.fallbacks,
-             .ini_write_failures = diag.tally.ini_write_failures},
+             .ini_write_failures = diag.tally.settings_write_failed},
         .doorbell = diag.doorbell,
         .round_timing = plat.round_timer.cell(),
         .round_traces = plat.round_timer.traces(),

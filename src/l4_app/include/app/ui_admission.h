@@ -53,11 +53,9 @@ inline constexpr auto kUiAdmission = [] {
          .gate_load = true,
          .scoped = kLive,
          .refuse_via = UiAdmission::Refusal::FileAsk},
-        {.kind = K::SetOsdStyle, .target = kSaves},
         {.kind = K::SdramDetected},
-        {.kind = K::SetHdLook, .target = kSaves},
         {.kind = K::SwitchIni},
-        {.kind = K::SetAutosave},
+        {.kind = K::SetIniKey},
     });
 }();
 static_assert(
@@ -107,16 +105,14 @@ consteval bool targets_saves(UiRequest::Kind k) {
 }
 
 static_assert(
-    std::ranges::count(kUiAdmission, UiTarget::Saves, &UiAdmission::target) == 5,
-    "exactly five kinds are the saves sink's"
+    std::ranges::count(kUiAdmission, UiTarget::Saves, &UiAdmission::target) == 3,
+    "exactly three kinds are the saves sink's"
 );
 static_assert(
     targets_saves(UiRequest::Kind::SaveConfig)
         && targets_saves(UiRequest::Kind::SaveDips)
-        && targets_saves(UiRequest::Kind::SaveCoreConfig)
-        && targets_saves(UiRequest::Kind::SetOsdStyle)
-        && targets_saves(UiRequest::Kind::SetHdLook),
-    "the saves sink takes the three saves and the two INI writes"
+        && targets_saves(UiRequest::Kind::SaveCoreConfig),
+    "the saves sink takes the three saves; INI writes are SettingsWriter's"
 );
 
 template <class A>

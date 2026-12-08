@@ -8,8 +8,10 @@
 
 #include "infra/message_sum.h"
 #include "proto/types.h"
+#include "svc/config/setting_id.h"
 #include "ui/config_slots_mode.h"
 #include "ui/pair_start.h"
+#include "ui/settings/setting_query.h"
 
 namespace mister::ui {
 
@@ -39,8 +41,27 @@ public:
         friend constexpr bool operator==(Pair, Pair) = default;
     };
 
-    enum class Kind : std::uint8_t { None, Submenu, SlotsMode, Slot, Pair, kCount };
-    using Arm = std::variant<None, Submenu, SlotsMode, Slot, Pair>;
+    struct Settings {
+        SettingQuery query{};
+        friend constexpr bool operator==(const Settings&, const Settings&) = default;
+    };
+
+    struct Setting {
+        svc::SettingId id = svc::SettingId::kCount;
+        friend constexpr bool operator==(Setting, Setting) = default;
+    };
+
+    enum class Kind : std::uint8_t {
+        None,
+        Submenu,
+        SlotsMode,
+        Slot,
+        Pair,
+        Settings,
+        Setting,
+        kCount,
+    };
+    using Arm = std::variant<None, Submenu, SlotsMode, Slot, Pair, Settings, Setting>;
     static_assert(
         std::variant_size_v<Arm> == infra::ordinal(Kind::kCount),
         "PageArg: one Kind per arm"
@@ -54,6 +75,8 @@ public:
         && kArmIs<Kind::SlotsMode, SlotsMode>
         && kArmIs<Kind::Slot, Slot>
         && kArmIs<Kind::Pair, Pair>
+        && kArmIs<Kind::Settings, Settings>
+        && kArmIs<Kind::Setting, Setting>
     );
 
     constexpr PageArg() noexcept = default;
@@ -66,6 +89,10 @@ public:
     constexpr explicit PageArg(proto::FileRowId row) noexcept : arm_(Slot{row}) {}
 
     constexpr explicit PageArg(PairStart start) noexcept : arm_(Pair{start}) {}
+
+    constexpr explicit PageArg(const SettingQuery& query) noexcept : arm_(Settings{query}) {}
+
+    constexpr explicit PageArg(svc::SettingId id) noexcept : arm_(Setting{id}) {}
 
     [[nodiscard]] constexpr bool fits(Kind takes) const noexcept {
         const bool none = std::get_if<None>(&arm_) != nullptr;
@@ -80,6 +107,10 @@ public:
                 return std::get_if<Slot>(&arm_) != nullptr;
             case Kind::Pair:
                 return none || std::get_if<Pair>(&arm_) != nullptr;
+            case Kind::Settings:
+                return std::get_if<Settings>(&arm_) != nullptr;
+            case Kind::Setting:
+                return std::get_if<Setting>(&arm_) != nullptr;
             case Kind::kCount:
                 return false;
         }
@@ -111,6 +142,18 @@ public:
             return p->start;
         if (std::get_if<None>(&arm_) != nullptr)
             return PairStart::Pick;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] constexpr std::optional<SettingQuery> settings_query() const noexcept {
+        if (const Settings* q = std::get_if<Settings>(&arm_))
+            return q->query;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] constexpr std::optional<svc::SettingId> setting() const noexcept {
+        if (const Setting* k = std::get_if<Setting>(&arm_))
+            return k->id;
         return std::nullopt;
     }
 

@@ -207,7 +207,7 @@ void VideoPump::arm_load_edge(bool front_end) {
     geo_edges_ = 0;
     geo_gen_seen_ = video_->resolution_generation();
     scaler_caps_ = svc::ScalerCaps{};
-    overflow_seen_ = svc::video::Resolution{};
+    overflow_seen_ = svc::Resolution{};
     publish_scaling_policy();
 }
 
@@ -328,8 +328,8 @@ void VideoPump::service_scaler_caps() {
 void VideoPump::note_downscale_overflow() {
     if (scaler_caps_.downscale() || scrw_ == 0 || scrh_ == 0)
         return;
-    const svc::video::Resolution pic = video_->info().picture();
-    const svc::video::Resolution frame{.width = scrw_, .height = scrh_};
+    const svc::Resolution pic = video_->info().picture();
+    const svc::Resolution frame{.width = scrw_, .height = scrh_};
     if (pic.width <= frame.width && pic.height <= frame.height)
         return;
     if (pic == overflow_seen_)

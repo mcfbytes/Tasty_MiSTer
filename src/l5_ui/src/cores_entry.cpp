@@ -19,7 +19,7 @@ void CoresEntry::bind(PageContext& ctx) {
     launches_ = infra::OptRef<PageLaunches>{ctx.launches};
     storage_ = ctx.storage;
     recents_ = ctx.recents;
-    core_pick_.bind({.route = ctx.route, .recents = ctx.recents});
+    core_pick_.bind({.route = ctx.route, .recents = ctx.recents, .settings = ctx.settings});
 }
 
 Transition CoresEntry::open(PageContext& ctx, bool recents_first) {

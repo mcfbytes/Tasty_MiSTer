@@ -76,6 +76,11 @@ MenuBlock::MenuBlock(
       }},
       browse_source_{plat.vfs},
       connect_{plat.connect, wires.connect, parts.ground.wakes.connect_wake, verdict},
+      settings_{ui::SettingsPort::Wiring{
+          .config = parts.cells.config,
+          .view = parts.session.owner.settings_view_cell(),
+          .asks = infra::OptRef<app::UiRequestRing>{parts.session.owner.ui_requests()}
+      }},
 
       ui_model_{ui::MenuModel::Wiring{
           .conf_str = parts.cells.conf_str,
@@ -98,6 +103,7 @@ MenuBlock::MenuBlock(
           .cheats = infra::OptRef<app::CheatStore>{stores_.cheats_},
           .ui_requests = infra::OptRef<app::UiRequestRing>{parts.session.owner.ui_requests()},
           .connect = infra::OptRef<ui::ConnectPort>{connect_.port()},
+          .settings = infra::OptRef<ui::SettingsPort>{settings_},
           .files = infra::OptRef<const svc::Vfs>{plat.vfs},
           .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
           .identity = infra::OptRef<const app::IdentityLatch>{parts.session.link.identity()},

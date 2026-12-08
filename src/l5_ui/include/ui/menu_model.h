@@ -84,6 +84,12 @@ public:
     void on_progress(cores::Progress progress, PageContext& ctx);
     void on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept;
 
+    void on_setting_written(
+        const app::Event::SettingWritten& done,
+        proto::CorrelationTag tag,
+        PageContext& ctx
+    );
+
     void on_request_done(proto::CorrelationTag tag, std::int64_t unix_time, PageContext& ctx);
 
     void on_request_refused(proto::CorrelationTag tag, PageContext& ctx);
@@ -198,6 +204,11 @@ public:
     [[nodiscard]] bool cells_pending() const noexcept;
 
     [[nodiscard]] bool connect_pending(const PageContext& ctx) const noexcept;
+
+    [[nodiscard]] bool settings_pending(
+        const PageContext& ctx,
+        os::RawMonotonicClock::time_point now
+    ) const noexcept;
 
     void set_status_words(StatusView s) noexcept;
 
@@ -367,6 +378,8 @@ private:
 
     std::optional<StackDepth> classic_entry_{};
     bool repaint_ = false;
+
+    proto::BindGeneration settings_gen_{};
     bool bootcore_armed_ = false;
     proto::OsdMask hd_mask_{};
 

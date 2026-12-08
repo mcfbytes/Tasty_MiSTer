@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, RowKind, RowIcon, RowTier, Chevron, RowGlyph, ListScreen, ScreenHeader, HelpBar, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { IconId, IconGlyph } from "hd_icons.slint";
+import { Theme, MenuRow, HelpItem, RowKind, RowTier, Chevron, ListScreen, ScreenHeader, HelpBar, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
 
 component Ring inherits Rectangle {
     x: Theme.focus-stroke;
@@ -102,11 +103,10 @@ component Tile inherits Rectangle {
             padding-left: Theme.row-pad + Theme.focus-stroke + Theme.ring-w;
             padding-right: Theme.row-pad + Theme.focus-stroke + Theme.ring-w;
             spacing: Theme.gap / 2;
-            if root.entry.icon != RowIcon.none: VerticalLayout {
+            if root.entry.icon != IconId.none: VerticalLayout {
                 alignment: center;
-                RowGlyph {
-                    width: Theme.glyph;
-                    height: Theme.glyph;
+                IconGlyph {
+                    size: Theme.glyph;
                     ink: root.ink;
                     icon: root.entry.icon;
                 }
@@ -206,9 +206,9 @@ component BandTile inherits Rectangle {
             padding-right: Theme.row-pad + Theme.focus-stroke + Theme.ring-w;
             spacing: Theme.gap / 2;
             alignment: center;
-            if root.entry.icon != RowIcon.none: VerticalLayout {
+            if root.entry.icon != IconId.none: VerticalLayout {
                 alignment: center;
-                RowGlyph { ink: root.ink; icon: root.entry.icon; }
+                IconGlyph { ink: root.ink; icon: root.entry.icon; size: Theme.icon; }
             }
             Text {
                 horizontal-stretch: 1;
@@ -289,11 +289,10 @@ component FocusCard inherits Rectangle {
         padding: Theme.row-pad * 2;
         spacing: Theme.gap;
         alignment: center;
-        if root.entry.icon != RowIcon.none: HorizontalLayout {
+        if root.entry.icon != IconId.none: HorizontalLayout {
             alignment: center;
-            RowGlyph {
-                width: Theme.glyph * 2;
-                height: Theme.glyph * 2;
+            IconGlyph {
+                size: Theme.glyph * 2;
                 ink: root.ink;
                 icon: root.entry.icon;
             }

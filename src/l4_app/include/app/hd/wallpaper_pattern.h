@@ -27,7 +27,7 @@ class WallpaperPattern final : public FrontEndPattern {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    void load(const svc::Vfs& vfs, std::string_view ini_label);
+    void load(const svc::Vfs& vfs, std::string_view ini_name);
 
     [[nodiscard]] std::string_view path() const noexcept { return path_; }
 

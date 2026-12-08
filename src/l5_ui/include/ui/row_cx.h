@@ -6,9 +6,11 @@
 namespace mister::ui {
 
 class IOptionHost;
+class ISettingHost;
 
 struct RowCx {
     infra::OptRef<IOptionHost> host{};
+    infra::OptRef<ISettingHost> settings{};
 };
 
 }

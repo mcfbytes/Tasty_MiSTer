@@ -12,6 +12,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "svc/dir_entry.h"
+#include "svc/ini_file_name.h"
 #include "svc/types.h"
 
 namespace mister::svc {
@@ -74,7 +75,7 @@ public:
     [[nodiscard]] std::string label_for(IniChoice c) const;
 
 private:
-    std::array<FixedStr<64, StrFit::Clip>, kMaxAltInis> names_{};
+    std::array<IniFileName, kMaxAltInis> names_{};
     bool main_ = false;
 };
 

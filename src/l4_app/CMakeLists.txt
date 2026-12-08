@@ -186,6 +186,8 @@ add_library(mister_app STATIC
   src/ladder_host_adapter.cpp
   src/bind_tail.cpp
   src/config_saves.cpp
+  src/settings_view.cpp
+  src/settings_writer.cpp
   src/cmos_keeper.cpp
   src/companion_slot.cpp
   src/sidecar_slot.cpp
@@ -207,7 +209,6 @@ add_library(mister_app STATIC
   src/lw_sys_endpoint.cpp
   src/core_window.cpp
   src/aperture_window_map.cpp
-  src/ini_key_edit.cpp
   src/fabric_state.cpp
   src/file_tx_pieces.cpp
   src/game_id_pump.cpp
@@ -474,6 +475,9 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/hd_tick_pacer.h
   app/hd/pause_badge.h
   app/hd/page_description.h
+  app/hd/icon_edge.h
+  app/hd/icon_id.h
+  app/hd/row_marks.h
   app/hd/tier_set.h
   app/hd/canvas_gen.h
   app/hd/flip_buffer.h
@@ -644,7 +648,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/core_init.h
   app/core_option_cells.h
   app/core_window.h
-  app/ini_key_edit.h
   app/window_job_service.h
   app/save_state_attach.h
   app/save_state_facts.h
@@ -726,6 +729,8 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/belt_orders.h
   app/bind_tail.h
   app/config_saves.h
+  app/settings_view.h
+  app/settings_writer.h
   app/companion_slot.h
   app/sidecar_slot.h
   app/rung_mask.h

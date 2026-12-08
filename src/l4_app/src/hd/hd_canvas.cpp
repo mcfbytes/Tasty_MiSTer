@@ -8,15 +8,15 @@ namespace mister::app::hd {
 
 bool HdCanvas::wallpaper_edge(const HdOsdAsk& ask) const noexcept {
     return ask.bg == FrontEndBg::Wallpaper
-        && (ask.bg != bg_seen_ || ask.ini_label != wallpaper_label_);
+        && (ask.bg != bg_seen_ || ask.ini_name != wallpaper_ini_);
 }
 
 void HdCanvas::load_wallpaper(const HdOsdAsk& ask, infra::OptRef<const svc::Vfs> vfs) noexcept {
     TASTY_SEAT_BODY(HdCanvas);
-    wallpaper_label_ = ask.ini_label;
+    wallpaper_ini_ = ask.ini_name;
     if (!vfs)
         return;
-    wallpaper_.load(*vfs, ask.ini_label.view());
+    wallpaper_.load(*vfs, ask.ini_name.view());
 }
 
 bool HdCanvas::repaint_owed(const HdOsdAsk& ask) const noexcept {

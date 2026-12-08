@@ -22,6 +22,7 @@
 #include "ui/event_trace.h"
 #include "ui/fb_terminal_host.h"
 #include "ui/menu_model.h"
+#include "ui/settings/settings_port.h"
 #include "ui/ui_round.h"
 #include "ui/vfs_browse_source.h"
 #include "ui_sink.h"
@@ -76,6 +77,8 @@ private:
     ui::VfsBrowseSource browse_source_;
 
     ConnectBlock connect_;
+
+    ui::SettingsPort settings_;
 
     ui::MenuModel ui_model_;
     ui::PageContext ui_context_;

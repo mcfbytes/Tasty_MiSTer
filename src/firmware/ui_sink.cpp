@@ -189,6 +189,11 @@ void UiSink::on(const app::Event::LoadForecast& a, const app::Event::Head& h) {
     w_.menu.on_forecast(a.estimate, h.tag);
 }
 
+void UiSink::on(const app::Event::SettingWritten& a, const app::Event::Head& h) {
+    w_.trace.record(a, h);
+    w_.menu.on_setting_written(a, h.tag, w_.ctx);
+}
+
 void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     w_.menu.on_info(a.id, w_.ctx);

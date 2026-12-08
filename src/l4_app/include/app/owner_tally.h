@@ -70,7 +70,15 @@ struct OwnerTally {
 
     xthread::Counter save_write_failures{};
 
-    xthread::Counter ini_write_failures{};
+    xthread::Counter settings_written{};
+    xthread::Counter settings_written_shadowed{};
+    xthread::Counter settings_unchanged{};
+    xthread::Counter settings_refused_stale{};
+    xthread::Counter settings_refused_verify{};
+    xthread::Counter settings_refused_range{};
+    xthread::Counter settings_refused_unwired{};
+    xthread::Counter settings_refused_scope{};
+    xthread::Counter settings_write_failed{};
 
     xthread::Counter autosave_probe_refusals{};
     xthread::Counter autosave_probes_ordered{};

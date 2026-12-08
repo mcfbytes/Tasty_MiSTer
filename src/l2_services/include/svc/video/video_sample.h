@@ -10,7 +10,7 @@
 #include "hal/types.h"
 #include "svc/video/aspect_raw.h"
 #include "svc/video/fb_par_crc.h"
-#include "svc/video/resolution.h"
+#include "svc/resolution.h"
 #include "svc/video/res_word.h"
 #include "svc/types.h"
 

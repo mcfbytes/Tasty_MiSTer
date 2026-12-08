@@ -25,12 +25,16 @@
 #include "ui/page_row.h"
 #include "ui/page_walk.h"
 #include "ui/page_context.h"
+#include "ui/settings/setting_format.h"
+#include "ui/settings/settings_port.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
 
 namespace {
 
+constexpr svc::SettingNumber kOnValue{1};
+constexpr svc::SettingNumber kOffValue{0};
 constexpr const char kTitle[] = "System Settings";
 constexpr const char kStdExit[] = "            exit";
 
@@ -714,6 +718,10 @@ Transition SystemPage::select_filter_row_(SystemItem it) {
 Transition SystemPage::reboot_release(const UiEvent& ev) {
     if (!reboot_.release({ev.repeat_depth}))
         return Transition{};
+    if (!settings_sent_()) {
+        refusals_.add();
+        return Transition{};
+    }
     const app::CmdVerb::LoadCore menu{app::kFrontEndImage, app::CmdVerb::RbfOrMra::Rbf};
     if (route_ && route_->on(menu)) {
         ++published_;
@@ -728,24 +736,38 @@ Transition SystemPage::use_hd_() {
         refusals_.add();
         return Transition{};
     }
-    if (!push_ask(ui_requests_, app::UiRequest::SetOsdStyle{.style = app::OsdStyle::Hd})) {
+    if (!write_setting_(svc::SettingId::OsdStyle, svc::SettingNumber::of_enum(app::OsdStyle::Hd)))
         refusals_.add();
-    } else {
-        ++published_;
-    }
     return Transition::choose_hd_style();
 }
 
 Transition SystemPage::toggle_autosave_() {
-    if (!push_ask(ui_requests_, app::UiRequest::SetAutosave{.on = !session_.autosave})) {
+    TASTY_SEAT_BODY(SystemPage);
+    if (!write_setting_(svc::SettingId::Autosave, session_.autosave ? kOffValue : kOnValue))
         refusals_.add();
-    } else {
-        ++published_;
-    }
     return Transition{};
 }
 
+bool SystemPage::write_setting_(svc::SettingId id, svc::SettingNumber value) {
+    TASTY_SEAT_BODY(SystemPage);
+    if (!ctx_)
+        return false;
+    SettingAccess access{ctx_->settings, ctx_->clock, infra::OptRef<ConfirmLaunch>{}};
+    if (!access.write(id, svc::SettingEdit::assign(svc::SettingValue::number(value))))
+        return false;
+    ++published_;
+    return true;
+}
+
+bool SystemPage::settings_sent_() {
+    return !ctx_ || !ctx_->settings || ctx_->settings->edits_sent_first();
+}
+
 bool SystemPage::ask_reboot_() {
+    if (!settings_sent_()) {
+        refusals_.add();
+        return false;
+    }
     if (!push_ask(ui_requests_, app::UiRequest::Reboot{})) {
         refusals_.add();
         return false;

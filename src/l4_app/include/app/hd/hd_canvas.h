@@ -63,7 +63,7 @@ private:
     SpectrumPattern spectrum_{};
     BlackPattern black_{};
     WallpaperPattern wallpaper_{};
-    FixedStr<8, StrFit::Clip> wallpaper_label_{};
+    svc::IniFileName wallpaper_ini_{};
     FrontEndLogo logo_{};
     FrontEndLogoKnobs logo_knobs_{};
 

@@ -19,6 +19,8 @@
 #include "ui/page_context.h"
 #include "ui/scripts_entry.h"
 #include "ui/system_facts.h"
+#include "svc/config/setting_id.h"
+#include "svc/config/setting_number.h"
 #include "svc/types.h"
 
 namespace mister::app {
@@ -187,7 +189,10 @@ private:
     Transition use_hd_();
     Transition select_filter_row_(SystemItem it);
     Transition toggle_autosave_();
+    [[nodiscard]] bool write_setting_(svc::SettingId id, svc::SettingNumber value);
     [[nodiscard]] bool ask_reboot_();
+
+    [[nodiscard]] bool settings_sent_();
 
     SystemFacts facts_{};
     SessionFacts session_{};

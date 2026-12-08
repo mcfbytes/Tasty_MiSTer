@@ -18,6 +18,7 @@
 #include "ui/now_playing.h"
 #include "ui/option_item.h"
 #include "ui/page_context.h"
+#include "ui/settings/settings_port.h"
 #include "ui/slot_focus.h"
 
 namespace mister::ui {
@@ -91,6 +92,10 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
     TASTY_SEAT_BODY(RecentLaunch);
 
     if (r.load == app::XmlKind::Mra) {
+        if (ctx_.settings && !ctx_.settings->edits_sent_first()) {
+            refusals_.add();
+            return Transition{};
+        }
         if (!ctx_.route
             || !ctx_.route->on(app::CmdVerb::LoadCore{r.core_image, app::CmdVerb::RbfOrMra::Mra})) {
             refusals_.add();
@@ -107,6 +112,10 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
     const std::optional<app::Mgl> doc = document_of(r);
     if (!doc)
         return Transition::close_all();
+    if (ctx_.settings && !ctx_.settings->edits_sent_first()) {
+        refusals_.add();
+        return Transition{};
+    }
     if (!ctx_.route || !ctx_.route->on(*doc)) {
         refusals_.add();
         return Transition{};

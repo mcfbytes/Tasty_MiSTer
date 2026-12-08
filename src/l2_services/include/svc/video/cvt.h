@@ -2,7 +2,7 @@
 #pragma once
 
 #include "svc/video/modeline.h"
-#include "svc/video/resolution.h"
+#include "svc/resolution.h"
 
 namespace mister::svc::video {
 

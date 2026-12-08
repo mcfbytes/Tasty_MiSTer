@@ -2,6 +2,7 @@
 #include "ui/menu_model.h"
 
 #include "ui/connect_port.h"
+#include "ui/settings/settings_port.h"
 #include "ui/misc_page.h"
 #include "ui/osd_tree.h"
 #include "ui/select_ini_page.h"
@@ -611,6 +612,20 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
             repaint_ = true;
     }
 
+    if (ctx.settings) {
+        const os::RawMonotonicClock::time_point now = ctx.clock
+            ? ctx.clock->now()
+            : os::RawMonotonicClock::time_point{};
+        if (ctx.settings->pump(now) && osd_open())
+            repaint_ = true;
+        if (!osd_open())
+            (void)ctx.settings->flush();
+        if (mirror_.conf_gen() != settings_gen_) {
+            settings_gen_ = mirror_.conf_gen();
+            ctx.settings->core_loaded();
+        }
+    }
+
     bool cleared_this_round = false;
     if (invalidate_) {
         invalidate_ = false;
@@ -663,6 +678,11 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
 
     const KeyPhase key = pump_key_(ctx);
     did = did || key.did;
+
+    if (ctx.settings
+        && ctx.settings->take_unsent_notice()
+        && push_info(ctx, app::InfoId::SettingsUnsent))
+        did = true;
     if (key.round_over)
         return did;
 
@@ -826,6 +846,27 @@ bool MenuModel::cells_pending() const noexcept {
 
 bool MenuModel::connect_pending(const PageContext& ctx) const noexcept {
     return ctx.connect && ctx.connect->pending(stack_.connect_demand());
+}
+
+bool MenuModel::settings_pending(
+    const PageContext& ctx,
+    os::RawMonotonicClock::time_point now
+) const noexcept {
+    if (!ctx.settings)
+        return false;
+    return ctx.settings->pending(now) || (!osd_open() && ctx.settings->queued());
+}
+
+void MenuModel::on_setting_written(
+    const app::Event::SettingWritten& done,
+    proto::CorrelationTag tag,
+    PageContext& ctx
+) {
+    if (!ctx.settings)
+        return;
+    ctx.settings->on(done, tag);
+    if (osd_open())
+        repaint_ = true;
 }
 
 void MenuModel::sync_cells() {

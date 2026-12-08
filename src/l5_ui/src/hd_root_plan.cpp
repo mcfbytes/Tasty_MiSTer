@@ -16,6 +16,7 @@
 #include "ui/option_item.h"
 #include "ui/page_ask.h"
 #include "ui/page_context.h"
+#include "ui/settings/settings_port.h"
 #include "ui/place_facts.h"
 #include "ui/placement.h"
 #include "infra/tally.h"
@@ -284,6 +285,11 @@ Transition HdRootPlan::reset_yes_() {
 }
 
 Transition HdRootPlan::main_menu_yes_() {
+
+    if (ctx_.settings && !ctx_.settings->edits_sent_first()) {
+        refusals_.add();
+        return Transition{};
+    }
     const app::CmdVerb::LoadCore menu{app::kFrontEndImage, app::CmdVerb::RbfOrMra::Rbf};
     if (!ctx_.route || !ctx_.route->on(menu)) {
         refusals_.add();
