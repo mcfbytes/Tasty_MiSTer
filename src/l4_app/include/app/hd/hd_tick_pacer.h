@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "app/hd/hd_frame_rate.h"
 #include "infra/park_timeout.h"
 #include "infra/period_grid.h"
 #include "infra/seat.h"
@@ -17,11 +18,10 @@ class HdTickPacer {
     using Instant = os::RawMonotonicClock::time_point;
 
 public:
-    explicit constexpr HdTickPacer(std::uint8_t fps = 10) noexcept { set_fps(fps); }
+    explicit constexpr HdTickPacer(HdFrameRate fps = kHdDefaultFrameRate) noexcept { set_fps(fps); }
 
-    constexpr void set_fps(std::uint8_t fps) noexcept {
-        fps_ = fps == 0 ? 1 : fps;
-        period_ns_ = 1'000'000'000ull / fps_;
+    constexpr void set_fps(HdFrameRate fps) noexcept {
+        fps_ = fps.paced();
         grid_ = infra::PeriodGrid<Instant>{period()};
         next_ = std::nullopt;
     }
@@ -57,19 +57,14 @@ public:
 
     [[nodiscard]] constexpr std::uint64_t missed() const noexcept { return missed_; }
 
-    [[nodiscard]] constexpr std::uint8_t fps() const noexcept { return fps_; }
-
-    [[nodiscard]] constexpr std::uint64_t period_ns() const noexcept { return period_ns_; }
-
-private:
-    using UnsignedNs = std::chrono::duration<std::uint64_t, std::nano>;
+    [[nodiscard]] constexpr HdFrameRate fps() const noexcept { return fps_; }
 
     [[nodiscard]] constexpr std::chrono::nanoseconds period() const noexcept {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(UnsignedNs{period_ns_});
+        return fps_.period();
     }
 
-    std::uint8_t fps_ = 10;
-    std::uint64_t period_ns_ = 100'000'000ull;
+private:
+    HdFrameRate fps_ = kHdDefaultFrameRate;
     infra::PeriodGrid<Instant> grid_{period()};
     std::optional<Instant> next_{};
     std::uint64_t missed_ = 0;

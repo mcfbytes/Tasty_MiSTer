@@ -9,6 +9,7 @@
 #include "app/input/device_table_loans.h"
 #include "hal/boards_table.h"
 #include "svc/input/input_enumerator.h"
+#include "svc/input/input_rules_cell.h"
 #include "infra/tally.h"
 #include "infra/prelude.h"
 #include "svc/vfs.h"
@@ -37,6 +38,8 @@ public:
         const CoreInputCell& facts;
         const xthread::WakeFlag& hotplug;
         xthread::WakeFlag::Kicker input_ctrl;
+
+        infra::OptRef<const svc::input::InputRulesCell> rules{};
     };
 
     InputBuild(
@@ -47,7 +50,7 @@ public:
     InputBuild(const InputBuild&) = delete;
     InputBuild& operator=(const InputBuild&) = delete;
 
-    void set_cfg_deadzone_rules(std::span<const svc::input::DeadzoneRule> rows);
+    void latch_rules() noexcept;
 
     bool rebind_round();
 
@@ -62,8 +65,14 @@ public:
 private:
     void hand_over_(DeviceTableLoans::Loan loan);
 
+    [[nodiscard]] bool take_rules_();
+
     Ends ends_;
     xthread::WakeFlag::Cursor hotplug_seen_{};
+    svc::input::InputRulesCell::Reader rules_reader_{};
+    svc::input::InputRules incoming_{};
+    svc::input::InputRules rules_{};
+    bool rules_rebuild_owed_ = false;
     svc::input::InputEnumerator en_;
     DeviceTableLoans tables_{xthread::Polled{}, xthread::Polled{}};
     DeviceTableLoans::Owner tx_{tables_.owner()};

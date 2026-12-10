@@ -5,6 +5,7 @@
 #include <span>
 #include <string_view>
 
+#include "hal/pixel_pll.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -47,6 +48,8 @@ public:
 
     HdmiLink& hdmi() noexcept { return hdmi_; }
 
+    const HdmiLink& hdmi() const noexcept { return hdmi_; }
+
     class IVideoWireSink {
     public:
         virtual ~IVideoWireSink() = default;
@@ -76,6 +79,8 @@ public:
     struct Wiring {
         infra::OptRef<IVideoWireSink> sink{};
         infra::OptRef<IResolutionSampler> sampler{};
+
+        infra::OptRef<const hal::IPixelPll> pll{};
     };
 
     void set_supports_pr(bool v) noexcept { supports_pr_ = v; }
@@ -102,6 +107,7 @@ private:
 
     infra::OptRef<IVideoWireSink> sink_{};
     infra::OptRef<IResolutionSampler> sampler_{};
+    infra::OptRef<const hal::IPixelPll> pll_{};
 
     GeometryMirror mirror_{};
     Generation res_gen_{};

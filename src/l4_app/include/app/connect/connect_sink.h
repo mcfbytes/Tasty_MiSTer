@@ -12,12 +12,12 @@
 
 namespace mister::app::connect {
 
-template <class Wifi, class Bt>
+template <class Wifi, class Bt, class Net>
 class BasicConnectSink {
     TASTY_SEAT_RESIDENT(Connect);
 
 public:
-    BasicConnectSink(Wifi& wifi, Bt& bt) noexcept : wifi_(wifi), bt_(bt) {}
+    BasicConnectSink(Wifi& wifi, Bt& bt, Net& net) noexcept : wifi_(wifi), bt_(bt), net_(net) {}
 
     void on(const svc::connect::ConnectRequest::WifiPage& r) noexcept {
         wifi_page_open_ = r.open;
@@ -57,6 +57,8 @@ public:
 
     void on(const svc::connect::ConnectRequest::BtResetAdapter& r) noexcept { bt_.on(r); }
 
+    void on(const svc::connect::ConnectRequest::NetPage& r) noexcept { net_.on(r); }
+
     void misrouted(const svc::connect::ConnectRequest&) noexcept {
         TASTY_SEAT_BODY(BasicConnectSink);
         misrouted_.add();
@@ -71,6 +73,7 @@ public:
 private:
     Wifi& wifi_;
     Bt& bt_;
+    Net& net_;
     bool wifi_page_open_ = false;
     bool bt_page_open_ = false;
     infra::Tally misrouted_{};

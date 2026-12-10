@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/ui_round.h"
 
+#include "ui/reset_combo_ask.h"
+
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <string_view>
 
 #include "app/hd/hd_osd_screen.h"
 #include "app/hps_framebuffer.h"
@@ -13,15 +18,68 @@
 #include "app/output_geometry.h"
 #include "app/recents/recents_store.h"
 #include "app/recents/ui_write_lane.h"
+#include "app/trial.h"
 #include "app/video_pump.h"
+#include "proto/types.h"
+#include "svc/ini_catalog.h"
+#include "ui/connect_port.h"
+#include "ui/connect_text.h"
+#include "ui/controller_port.h"
 #include "ui/host_sampler.h"
 #include "ui/key_decoder.h"
 #include "ui/osd_visible_file.h"
 #include "ui/page_ask.h"
+#include "ui/page_id.h"
+#include "ui/settings/setting_format.h"
+#include "ui/settings/settings_port.h"
 
 #include <linux/input-event-codes.h>
 
 namespace mister::ui {
+
+namespace {
+
+using app::hd::IconId;
+
+constexpr svc::SettingNumber kSwapConfirmOn{1};
+
+bool user_tap_skips(PageId top) noexcept {
+    return top == PageId::HdDefineWizard || top == PageId::JoyMap;
+}
+
+}
+
+app::hd::PageDescription::Confirm UiRound::confirm_face(const PageContext& ctx) {
+    using Confirm = app::hd::PageDescription::Confirm;
+    const SettingAccess access{ctx.settings, ctx.clock, infra::OptRef<ConfirmLaunch>{}};
+    if (!access.port())
+        return Confirm::South;
+    const std::optional<svc::SettingNumber> swap = access.current(svc::SettingId::MenuSwapConfirm)
+                                                       .as_number();
+    return swap == kSwapConfirmOn ? Confirm::East : Confirm::South;
+}
+
+app::hd::HdStatusSlots UiRound::header_slots(const HeaderFacts& facts) noexcept {
+    using app::hd::HdHeaderSlot;
+    app::hd::HdStatusSlots out{};
+    if (facts.connect) {
+        out.set(HdHeaderSlot::Net, net_icon(*facts.connect));
+        out.set(HdHeaderSlot::Bluetooth, bt_icon(*facts.connect, facts.bt_pairing));
+    }
+    if (facts.kernel == os::KernelRt::PreemptRt)
+        out.set(HdHeaderSlot::Rt, IconId::RealTime);
+    if (facts.changes_pending)
+        out.set(HdHeaderSlot::Pending, IconId::Changes);
+    if (facts.core_unsaved)
+        out.set(HdHeaderSlot::Unsaved, IconId::MarkUnsaved);
+    if (facts.alt_ini)
+        out.set(HdHeaderSlot::Profile, IconId::Profile);
+    if (facts.sdram.intersects(proto::kSdramPresent))
+        out.set(HdHeaderSlot::Sdram, IconId::Sdram);
+    out.clock = facts.clock;
+    out.indicators = facts.indicators;
+    return out;
+}
 
 bool UiRound::on(const proto::LinkEvent::ButtonLevel& b) noexcept {
     TASTY_SEAT_BODY(UiRound);
@@ -46,14 +104,25 @@ void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
         return;
     }
 
-    if (idle_clock_.on_key(edge))
+    if (const std::optional<proto::ResetEdge> reset = reset_combo_edge(edge)) {
+        ask_reset_(*reset);
         return;
-
-    if (front_end_.on_key(edge, model_.status_words(), model_.front_end(), ui_tx_))
-        return;
+    }
     proto::KeyCode code = edge.code.wire_key();
     if (!edge.pressed)
         code = code.with_release();
+
+    const bool fired_break = menu_hold_.on_code(code, clock_.now());
+
+    if (idle_clock_.on_key(edge))
+        return;
+
+    if (fired_break)
+        return;
+
+    if (!model_.hd_tree()
+        && front_end_.on_key(edge, model_.status_words(), model_.front_end(), ui_tx_))
+        return;
     decoder_.push_raw(code);
 }
 
@@ -104,10 +173,11 @@ bool UiRound::poll_buttons(bool link_work) {
         }
         user_held_ = false;
         user_release_pending_ = false;
+        menu_hold_.reset();
         ++button_core_resets_;
         if (!boot_core_seen_ && model_.front_end()) {
             boot_core_seen_ = true;
-            boot_select_ini_ = held_at_boot;
+            boot_rescue_ = held_at_boot;
         }
     }
     const os::RawMonotonicClock::time_point now = clock_.now();
@@ -132,6 +202,13 @@ bool UiRound::poll_buttons(bool link_work) {
                 ++bt_route_refusals_;
             }
         }
+
+        if (m.rescue_ready(but, now, kRescueHold)) {
+            rescue_holds_.add();
+            button_actions_.add();
+            begin_rescue_();
+            drained = true;
+        }
         const std::optional<std::chrono::nanoseconds> held = m.release_hold(but, now);
         if (held) {
 
@@ -139,17 +216,8 @@ bool UiRound::poll_buttons(bool link_work) {
         }
         if (held && !m.consumed()) {
 
-            const bool wants_classic = !m.adopted()
-                && *held >= kOsdClassicHold
-                && *held < kOsdLongPress
-                && model_.hd_root()
-                && !model_.osd_open();
-            if (wants_classic && model_.open_classic_root(ctx_)) {
-                ++button_classic_opens_;
-            } else {
-                decoder_.push_synth(proto::KeyCode{KEY_F12}.with_release());
-                ++button_injects_;
-            }
+            decoder_.push_synth(proto::KeyCode{KEY_F12}.with_release());
+            ++button_injects_;
             button_actions_.add();
             drained = true;
         }
@@ -166,12 +234,19 @@ bool UiRound::poll_buttons(bool link_work) {
 
                 ++button_longs_;
                 button_actions_.add();
+                if (model_.open_define_buttons(ctx_))
+                    drained = true;
             }
             const std::optional<std::chrono::nanoseconds> released = m.release_hold(but, now);
             if (released && !m.consumed()) {
 
                 ++button_edges_;
                 button_actions_.add();
+                if (user_tap_skips(model_.stack().top_id())) {
+                    decoder_.push_synth(proto::KeyCode{KEY_ALTERASE});
+                    ++button_injects_;
+                    drained = true;
+                }
             }
         } else if (user_release_pending_ || m.release_hold(but, now)) {
 
@@ -183,11 +258,27 @@ bool UiRound::poll_buttons(bool link_work) {
     return drained;
 }
 
+void UiRound::begin_rescue_() {
+    using RescueRef = infra::OptRef<RescueSession>;
+    const RescueRef rescue = ctx_.settings ? RescueRef{ctx_.settings->rescue()} : RescueRef{};
+    if (model_.rescue_open()) {
+        if (!rescue || !rescue->ask(app::RescueAct::NextAnalogSet))
+            rescue_refusals_.add();
+        model_.request_repaint();
+        return;
+    }
+
+    model_.raise_rescue(ctx_);
+    if (!rescue || !rescue->ask(app::RescueAct::SafePicture))
+        rescue_refusals_.add();
+}
+
 void UiRound::ask_user_reset_() {
-    const app::UiRequest::ResetCore ask{
-        .edge = proto::ResetEdge::user_button(),
-        .scope = app::CoreScope{model_.conf_gen()}
-    };
+    ask_reset_(proto::ResetEdge::user_button());
+}
+
+void UiRound::ask_reset_(proto::ResetEdge edge) {
+    const app::UiRequest::ResetCore ask{.edge = edge, .scope = app::CoreScope{model_.conf_gen()}};
     if (!push_ask(ctx_.ui_requests, ask)) {
         ++user_reset_refusals_;
         return;
@@ -254,7 +345,6 @@ void UiRound::publish_page_record() {
     rec.button_levels = button_levels_;
     rec.button_edges = button_edges_;
     rec.button_longs = button_longs_;
-    rec.button_classic = button_classic_opens_;
     rec.button_injects = button_injects_;
     rec.button_core_resets = button_core_resets_;
     rec.button_actions = button_actions_;
@@ -334,10 +424,19 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     if (poll_buttons(work.link_events))
         drained = true;
 
-    if (boot_select_ini_) {
-        boot_select_ini_ = false;
-        if (model_.open_select_ini(ctx_))
-            drained = true;
+    const os::RawMonotonicClock::time_point key_now = clock_.now();
+    if (const std::optional<MenuKeyHold::Time> due = menu_hold_.due(kRescueHold);
+        due && key_now >= *due && menu_hold_.fire(key_now, kRescueHold)) {
+        rescue_holds_.add();
+        begin_rescue_();
+        drained = true;
+    }
+
+    if (boot_rescue_) {
+        boot_rescue_ = false;
+        rescue_holds_.add();
+        begin_rescue_();
+        drained = true;
     }
 
     if (info_notices_ && info_notice_reader_.take_if_changed(*info_notices_, info_notice_))
@@ -346,11 +445,17 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     if (host_board_(clock_.now()))
         drained = true;
 
+    if (ctx_.controllers && ctx_.controllers->pump() && model_.osd_open())
+        model_.request_repaint();
+
+    if (hd_)
+        model_.follow_hd_presence(hd_presence_(), ctx_);
+
     const bool deadline_due = model_.deadline_due(clock_.now());
     const auto top = model_.stack().top();
     const bool page_poll = top && top->facts().wake_every_round;
 
-    const bool hd_switchable = hd_ && hd_->available();
+    const bool hd_switchable = hd_switchable_();
     if (hd_switchable != ctx_.session.hd_switchable)
         model_.request_repaint();
 
@@ -372,6 +477,11 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     const bool console_view = idle_knobs
         && idle_knobs.value.fb_terminal
         && !(video_ && video_->direct_video());
+
+    const bool header_clock_due = hd_
+        && model_.osd_open()
+        && model_.hd_tree()
+        && clock_.now() >= header_clock_due_;
     const bool idle = !drained
         && !page_poll
         && !decoder_.pending()
@@ -379,9 +489,12 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         && !model_.cells_pending()
         && !model_.connect_pending(ctx_)
         && !model_.settings_pending(ctx_, clock_.now())
-        && !deadline_due;
+        && !model_.status_pending(ctx_)
+        && !deadline_due
+        && !header_clock_due;
     if (!idle) {
         ++pumps_;
+        header_clock_due_ = clock_.now() + kHeaderClockTick;
 
         const HostSample host = sampler_.snapshot();
         ctx_.sys = host.sys;
@@ -405,6 +518,7 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     if (catalog.generation != ini_name_gen_) {
         ini_name_gen_ = catalog.generation;
         ini_name_ = catalog ? std::string{catalog.value.active_name()} : std::string{};
+        alt_ini_ = catalog && catalog.value.active != svc::IniChoice::Main;
     }
 
     const os::RawMonotonicClock::time_point now = clock_.now();
@@ -461,11 +575,25 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         } else if (model_.hd_tree() && model_.describe_top(described)) {
             page = &described;
         }
-        const app::hd::HdStatusSlots slots{
-            .bluetooth = ctx_.status.bluetooth,
-            .rt = ctx_.sys.kernel == os::KernelRt::PreemptRt,
-            .indicators = page ? board_.active() : app::IndicatorSet{}
-        };
+        if (page)
+            described.confirm = confirm_face(ctx_);
+
+        const bool changes_pending = ctx_.settings
+            && (ctx_.settings->queued() || ctx_.settings->awaiting_any() != svc::ApplyClass::Live);
+        const app::hd::HdStatusSlots slots = header_slots(
+            HeaderFacts{
+                .connect = ctx_.connect ? infra::OptRef<const ConnectViews>{ctx_.connect->views()}
+                                        : infra::OptRef<const ConnectViews>{},
+                .bt_pairing = model_.bt_pairing_active(),
+                .kernel = ctx_.sys.kernel,
+                .changes_pending = changes_pending,
+                .core_unsaved = model_.core_options_unsaved(),
+                .alt_ini = alt_ini_,
+                .sdram = model_.sdram_cfg(),
+                .clock = ctx_.status.hd_clock,
+                .indicators = page ? board_.active() : app::IndicatorSet{}
+            }
+        );
         hd_->tick(
             infra::opt_ref_of(page),
             model_.pause_badge(),
@@ -476,12 +604,12 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
             model_.front_end() ? std::string_view{ini_name_} : std::string_view{},
             model_.hd_under()
         );
-        model_.set_hd_root(hd_->available());
+        model_.follow_hd_presence(hd_presence_(), ctx_);
+        watch_hd_faults_(now);
     }
 
-    const proto::OsdTarget menu_target = (hd_ && hd_->intends_hdmi()) || terminal_top
-        ? proto::OsdTarget::Vga
-        : proto::OsdTarget::All;
+    const bool vga_only = !model_.rescue_open() && ((hd_ && hd_->intends_hdmi()) || terminal_top);
+    const proto::OsdTarget menu_target = vga_only ? proto::OsdTarget::Vga : proto::OsdTarget::All;
     return app::UiRoundEdge{
         .pumped = !idle,
         .target = model_.stack().top() && model_.stack().top()->facts().indicator_board
@@ -517,6 +645,63 @@ void UiRound::publish_edges_(const app::UiRoundEdge& edge) {
     publish_focus_(vis_edge);
     if (vis_pubs_ != pubs)
         publish_page_record();
+}
+
+app::hd::HdPresenceFacts UiRound::hd_facts_() const {
+    TASTY_SEAT_BODY(UiRound);
+    return app::hd::HdPresenceFacts{
+        .style_on = model_.style().hd(),
+        .direct_video = video_ && video_->direct_video(),
+        .sink_detached = video_ && video_->hdmi_sink_detached(),
+    };
+}
+
+app::hd::HdPresence UiRound::hd_presence_() const {
+    TASTY_SEAT_BODY(UiRound);
+    if (!hd_)
+        return app::hd::HdPresence::absent(app::hd::HdAbsence::NoFramebuffer);
+    return hd_->presence(hd_facts_());
+}
+
+bool UiRound::hd_switchable_() const {
+    TASTY_SEAT_BODY(UiRound);
+    if (!hd_)
+        return false;
+    app::hd::HdPresenceFacts facts = hd_facts_();
+    facts.style_on = true;
+    const app::hd::HdPresence would = hd_->presence(facts);
+    return would.is_present() || would.is_pending();
+}
+
+void UiRound::watch_hd_faults_(os::RawMonotonicClock::time_point now) {
+    TASTY_SEAT_BODY(UiRound);
+    const std::optional<os::RawMonotonicClock::time_point> owed = model_.hd_open_owed_since();
+    if (const std::optional<app::hd::HdRendererFault> cause = model_.hd_presence().fault();
+        cause && (owed || model_.hd_tree())) {
+        take_fatal_(*cause);
+        return;
+    }
+    if (owed && now - *owed >= app::hd::kHdReadyBound)
+        take_fatal_(app::hd::HdRendererFault::NeverReady);
+}
+
+void UiRound::take_fatal_(app::hd::HdRendererFault cause) {
+    TASTY_SEAT_BODY(UiRound);
+    if (fatal_taken_)
+        return;
+    fatal_taken_ = cause;
+    const std::string_view name = app::hd::hd_renderer_fault_name(cause);
+    std::fprintf(
+        stderr,
+        "mister: HD renderer fault: %.*s; the firmware ends\n",
+        static_cast<int>(name.size()),
+        name.data()
+    );
+    if (fatal_cell_)
+        fatal_cell_->publish(app::hd::HdFatal{.cause = cause});
+    if (main_stop_)
+        main_stop_->request();
+    model_.close_for_fatal(ctx_);
 }
 
 }

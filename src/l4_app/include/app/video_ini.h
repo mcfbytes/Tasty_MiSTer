@@ -10,9 +10,15 @@
 #include "hal/types.h"
 #include "svc/video/adv7513_init_options.h"
 #include "svc/config_snapshot.h"
+#include "svc/video/cec_protocol.h"
 #include "svc/video/dv1_spd.h"
 #include "app/types.h"
 #include "svc/video/modeline.h"
+#include "svc/video/picture_regs.h"
+#include "svc/video/scaling_policy.h"
+#include "svc/video/vrr.h"
+#include "svc/types.h"
+#include "svc/video/yc_pars.h"
 #include "svc/video/shadow_mask.h"
 #include "svc/video/video_sample.h"
 
@@ -48,6 +54,7 @@ struct VfilterSeeds {
     std::string vert{};
     std::string scan{};
     std::string ilace{};
+    friend bool operator==(const VfilterSeeds&, const VfilterSeeds&) = default;
 };
 
 struct VideoIni {
@@ -78,15 +85,34 @@ struct VideoIni {
     bool menu_pal = false;
     bool forced_scandoubler = false;
 
+    bool dvi_auto = false;
+
     std::array<AspectRatio, 2> ar_cust{};
+
+    svc::VscaleMode vscale_mode = svc::VscaleMode::Fit;
+    svc::video::VscaleBorder vscale_border{};
+    bool scanrate_lock = false;
+
+    svc::video::VrrKnobs vrr{};
+
+    svc::video::PictureKnobs picture{};
+
+    svc::video::NtscMode ntsc_mode = svc::video::NtscMode::Ntsc;
+    svc::video::YcOutput yc_output = svc::video::YcOutput::Off;
+
+    svc::video::CecKnobs cec{};
+
+    [[nodiscard]] bool same_output(const VideoIni& o) const noexcept;
+
+    [[nodiscard]] bool same_filter_defaults(const VideoIni& o) const noexcept;
+
+    [[nodiscard]] bool same_followers(const VideoIni& o) const noexcept;
 };
 
 [[nodiscard]] VideoIni parse_video_ini(
     const svc::ConfigSnapshot& snap,
     const VideoIni::Force& force
 );
-
-[[nodiscard]] VideoIni absent_video_ini(const VideoIni::Force& force, const VideoIni& last);
 
 [[nodiscard]] constexpr std::array<hal::LinkWord, 4> ar_custom_words(
     const std::array<AspectRatio, 2>& ratios

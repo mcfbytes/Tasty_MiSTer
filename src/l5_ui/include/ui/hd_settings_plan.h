@@ -10,9 +10,11 @@
 #include <vector>
 
 #include "app/hd/page_description.h"
+#include "app/host_vitals.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_notice_key_row.h"
 #include "ui/hd_rows/hd_separator_row.h"
 #include "ui/page_id.h"
 #include "ui/row.h"
@@ -24,6 +26,7 @@
 namespace mister::ui {
 
 struct HdPlanInputs;
+struct PageContext;
 
 class HdSettingsPlan final : public IHdPlan {
     TASTY_SEAT_RESIDENT(Ui);
@@ -38,32 +41,39 @@ public:
     PageFacts facts() const override;
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCount pinned() const noexcept override;
+
+    Footnote footnote(const IRow& focused) const override;
+
+    void on_focus_moved() override;
+
+    [[nodiscard]] bool rail() const noexcept override;
     infra::Tally refusals() const noexcept override;
 
+    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    [[nodiscard]] app::StatusDemand status_demand() const override;
+
 private:
-    class HdEnterClassicRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
+    using State = decltype(app::hd::PageDescription::Row::value);
 
-    public:
-        explicit HdEnterClassicRow(PageId classic) noexcept : classic_(classic) {}
-
-        std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        PageId classic_;
+    struct States {
+        State picture{};
+        State network{};
+        State storage{};
+        State changed{};
+        friend bool operator==(const States&, const States&) = default;
     };
 
-    [[nodiscard]] std::string_view state_of_(SettingGroup group);
+    [[nodiscard]] std::string_view state_of_(SettingGroup group) const;
+    [[nodiscard]] States read_states_() const;
+    void build_();
 
+    PageContext& ctx_;
     SettingAccess access_;
     infra::Tally refusals_{};
-    SettingValueLabel state_{};
-    HdSeparatorRow separator_;
-    HdEnterClassicRow advanced_;
+    States states_{};
     std::vector<std::unique_ptr<IRow>> owned_;
+
+    std::vector<HdNoticeKeyRow> keyed_;
     std::vector<std::reference_wrapper<IRow>> refs_;
 };
 

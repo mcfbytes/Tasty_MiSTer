@@ -4,6 +4,7 @@
 #include <memory>
 #include <utility>
 
+#include "ui/dips_page.h"
 #include "ui/page_ask.h"
 #include "ui/page_context.h"
 #include "ui/ui_event.h"
@@ -34,8 +35,10 @@ CoreOptionsPage::CoreOptionsPage(
 )
     : title_(title),
       env_(env),
-      status_(status),
-      view_(std::make_unique<HdOptionsView>(static_cast<IOptionsSurface&>(*this), hd)) {
+      status_(status) {
+    auto view = std::make_unique<HdOptionsView>(static_cast<IOptionsSurface&>(*this), hd);
+    hd_ = infra::OptRef<HdOptionsView>{*view};
+    view_ = std::move(view);
     first_walk_(table, env);
 }
 
@@ -43,6 +46,8 @@ CoreOptionsPage::~CoreOptionsPage() = default;
 
 void CoreOptionsPage::first_walk_(const proto::ItemTable& table, const BuildEnv& env) {
     TASTY_SEAT_BODY(CoreOptionsPage);
+    if (hd_)
+        hd_->on_table(table);
     model_.build(table, view_->walk_env(env));
     view_->on_model_rebuilt();
 }
@@ -50,6 +55,8 @@ void CoreOptionsPage::first_walk_(const proto::ItemTable& table, const BuildEnv&
 void CoreOptionsPage::rebuild(const proto::ItemTable& table, const BuildEnv& env) {
     TASTY_SEAT_BODY(CoreOptionsPage);
     env_ = SlotPickHost::Env{env};
+    if (hd_)
+        hd_->on_table(table);
     model_.build(table, view_->walk_env(env));
     view_->on_model_rebuilt();
 }
@@ -71,9 +78,16 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
             .recents = ctx.recents,
             .names = ctx.names,
             .info = ctx.info,
-            .files = ctx.files
+            .files = ctx.files,
+            .starts = ctx.slot_starts
         }
     );
+
+    if (hd_) {
+        hd_->on_enter(
+            HdOptionsView::Entry{.ctx = ctx, .core = env_.core_dir, .conf_gen = env_.conf_gen}
+        );
+    }
 }
 
 std::string CoreOptionsPage::compose(const OptionItem& it) const {
@@ -159,9 +173,20 @@ Transition CoreOptionsPage::open_browser(const OptionItem& it) {
     return picks_->open(it);
 }
 
-PageId CoreOptionsPage::subpage_page() const {
+PageId CoreOptionsPage::core_page(CorePage which) const {
     TASTY_SEAT_BODY(CoreOptionsPage);
-    return id();
+    const bool hd = id() == PageId::HdCoreSettings;
+    switch (which) {
+        case CorePage::SubPage:
+            return id();
+        case CorePage::Dips:
+            return hd ? PageId::HdDips : DipsPage::kId;
+        case CorePage::Cheats:
+            return hd ? PageId::HdCheats : PageId::Cheats;
+        case CorePage::kCount:
+            break;
+    }
+    return PageId::None;
 }
 
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -31,11 +32,14 @@ public:
 
         decltype(app::hd::PageDescription::Row::value) value{};
         app::hd::RowTier tier = app::hd::RowTier::Place;
+
+        std::optional<RowKey> key{};
     };
 
     explicit HdAskRow(const Spec& spec) noexcept : spec_(spec) {}
 
     bool shown() const override;
+    std::optional<RowKey> key() const override;
     app::hd::PageDescription::Row describe(const RowCx&) const override;
     Transition select(const RowCx&) override;
     Transition on_confirm(RowIndex choice) override;

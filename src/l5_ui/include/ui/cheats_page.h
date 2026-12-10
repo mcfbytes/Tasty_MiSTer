@@ -68,7 +68,7 @@ private:
     infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
     std::vector<app::CheatRow> rows_;
     ListView<app::CheatRow> view_;
-    std::uint32_t opens_seen_ = 0;
+    svc::Generation opens_seen_{};
     infra::Tally refusals_{};
     std::uint32_t published_ = 0;
 };

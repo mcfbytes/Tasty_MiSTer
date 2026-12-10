@@ -82,7 +82,7 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
 
     if (req_.scan.cores_only) {
 
-        while (!path_.empty() && !src_->dir_exists(path_)) {
+        while (!path_.empty() && !src_->file_exists(path_) && !src_->dir_exists(path_)) {
             const std::size_t slash = path_.rfind('/');
             if (slash == std::string::npos) {
                 path_.clear();
@@ -240,6 +240,7 @@ Ex<void> BrowserSession::scan_list(std::string_view type_filter) {
 
     ++scans_;
     auto listing = src_->scan(path_, f);
+    folder_missing_ = !listing.has_value();
     if (!listing)
         return std::unexpected(listing.error());
 

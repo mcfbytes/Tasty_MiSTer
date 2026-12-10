@@ -37,6 +37,7 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
         return it;
     };
 
+    bool manual_drawn = false;
     const auto all = table.items();
     for (const proto::Item& src : all) {
         const OptionItem::Kind kind = kind_of(src.kind);
@@ -79,6 +80,7 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
 
         if (kind_leads_with_manual_row(it->kind) && env.manual_available) {
             emit(synthesise(OptionItem::Kind::Manual, false));
+            manual_drawn = true;
         }
 
         const proto::ItemOrdinal ordinal{static_cast<std::uint16_t>(&src - all.data())};
@@ -89,6 +91,10 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
         it->bits = src.bits;
         carry = it->build(OptionItem::Source{&table, ordinal, selectable_, carry}, env);
         emit(std::move(it));
+    }
+
+    if (!manual_drawn && !env.manual.empty() && env.page == proto::kRootSubmenu) {
+        emit(synthesise(OptionItem::Kind::Manual, false));
     }
 
     if (!drawn_.empty()) {

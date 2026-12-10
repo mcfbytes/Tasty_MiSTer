@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "app/ui_request.h"
 #include "infra/xthread/counter.h"
 #include "cores/config_codec.h"
+#include "cores/mra/switch_table.h"
 #include "cores/types.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
@@ -60,6 +62,8 @@ public:
     void on(const UiRequest::SaveDips& req, const UiRequest::Head& head) noexcept;
     void on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head& head) noexcept;
 
+    void on(const UiRequest::ResetCoreDefaults& req, const UiRequest::Head& head);
+
     [[nodiscard]] SlotLoad load_slot(cores::ConfigSlot slot, CorrelationTag tag);
 
     void on_save_bytes(const proto::LinkEvent::SaveBytes& e);
@@ -86,6 +90,14 @@ public:
     }
 
 private:
+    struct DipDefaults {
+        cores::mra::SwitchTable table{};
+        std::string rel{};
+    };
+
+    [[nodiscard]] Ex<std::optional<DipDefaults>> dip_defaults_() const;
+
+    [[nodiscard]] bool push_dip_defaults_(const cores::mra::SwitchTable& table) noexcept;
     void publish_save_verdict_(bool ok, CorrelationTag tag) noexcept;
     [[nodiscard]] bool write_durably_(std::string_view rel, std::span<const std::byte> bytes);
 

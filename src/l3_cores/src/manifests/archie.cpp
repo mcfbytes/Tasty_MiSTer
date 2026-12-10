@@ -158,7 +158,7 @@ static_assert(
 );
 static_assert(kArchie.reset.reload_hold == std::chrono::milliseconds{1000});
 static_assert(!kArchie.reset.button_reacts, "a short press is the fabric's own reset");
-static_assert(kArchieOptionRows.size() == 11);
+static_assert(kArchieOptionRows.size() == 15);
 static_assert(kArchieSlots[0].extensions == "ADF" && kArchieSlots[1].extensions == "ADF");
 
 }

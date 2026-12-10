@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "app/hd/page_description.h"
 #include "ui/osd_renderer.h"
@@ -64,11 +66,16 @@ static_assert(
     return *row;
 }
 
-class InfoPage final : public Page {
+[[nodiscard]] std::string_view next_line(std::string_view& rest) noexcept {
+    const std::size_t end = rest.find('\n');
+    const std::string_view line = rest.substr(0, end);
+    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+    return line;
+}
+
+class InfoOverlay : public Page {
 public:
-    InfoPage(app::InfoId id, InfoTimeout deadline) noexcept
-        : facts_(facts_of(id)),
-          timeout_(deadline.value_or(facts_.timeout)) {}
+    explicit InfoOverlay(std::chrono::milliseconds timeout) noexcept : timeout_(timeout) {}
 
     PageId id() const override { return PageId::Info; }
 
@@ -90,41 +97,82 @@ public:
 
     void render(OsdRenderer& out) const override {
         const proto::InfoWindow w = window();
+        std::string_view rest = message();
         for (OsdRow row{}; w.height.covers(row); row += proto::kOneOsdRow) {
-            out.text(row, row == OsdRow{1} ? facts_.text : "");
+            out.text(row, row == OsdRow{} ? std::string_view{} : next_line(rest));
         }
     }
 
     [[nodiscard]] proto::InfoWindow window() const noexcept {
-        return proto::info_window_for(facts_.text);
+        return proto::info_window_for(message());
     }
 
     bool describe(app::hd::PageDescription& out) const override {
         out = {};
-        app::hd::PageDescription::Row& row = out.rows[0];
-        row.kind = app::hd::PageDescription::RowKind::Text;
-        (void)row.label.assign(facts_.text);
-        out.row_count = RowCount::truncating(1);
-        out.total = RowCount::truncating(1);
+        std::string_view rest = message();
+        std::size_t lines = 0;
+        do {
+            app::hd::PageDescription::Row& row = out.rows[lines];
+            row.kind = app::hd::PageDescription::RowKind::Text;
+            (void)row.label.assign(next_line(rest));
+            ++lines;
+        } while (!rest.empty() && lines < out.rows.size());
+        out.row_count = RowCount::truncating(lines);
+        out.total = RowCount::truncating(lines);
         return true;
     }
 
     Transition handle(const UiEvent& ev) override {
-        if (ev.buttons != UiButtonMask{}) {
+
+        if (ev.buttons.without({UiEvent::Find}) != UiButtonMask{}) {
             return Transition::pop();
         }
         return Transition{};
     }
 
+protected:
+    [[nodiscard]] virtual std::string_view message() const noexcept = 0;
+
 private:
-    InfoFact facts_;
     std::chrono::milliseconds timeout_;
+};
+
+class InfoPage final : public InfoOverlay {
+public:
+    InfoPage(app::InfoId id, InfoTimeout deadline) noexcept : InfoPage(facts_of(id), deadline) {}
+
+private:
+    InfoPage(const InfoFact& facts, InfoTimeout deadline) noexcept
+        : InfoOverlay(deadline.value_or(facts.timeout)),
+          text_(facts.text) {}
+
+    [[nodiscard]] std::string_view message() const noexcept override { return text_; }
+
+    std::string_view text_;
+};
+
+class TextInfoPage final : public InfoOverlay {
+public:
+    TextInfoPage(std::string text, std::chrono::milliseconds timeout) noexcept
+        : InfoOverlay(timeout),
+          text_(std::move(text)) {}
+
+private:
+    [[nodiscard]] std::string_view message() const noexcept override { return text_; }
+
+    std::string text_;
 };
 
 }
 
 std::unique_ptr<Page> make_info_page(app::InfoId id, InfoTimeout timeout) {
     return std::unique_ptr<Page>(new InfoPage(id, timeout));
+}
+
+std::unique_ptr<Page> make_text_info_page(std::string text, std::chrono::milliseconds timeout) {
+    if (text.empty() || timeout <= std::chrono::milliseconds::zero())
+        return nullptr;
+    return std::unique_ptr<Page>(new TextInfoPage(std::move(text), timeout));
 }
 
 }

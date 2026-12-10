@@ -25,9 +25,19 @@ struct UiEvent {
         Recent = 1u << 9,
 
         PadBack = 1u << 10,
+
+        Find = 1u << 11,
     };
 
     UiButtonMask buttons{};
+
+    enum Mod : std::uint16_t {
+        NoMod = 0,
+        Alt = 1u << 0,
+        Win = 1u << 1,
+    };
+
+    UiButtonMask mods{};
 
     std::uint16_t repeat_depth = 0;
 };

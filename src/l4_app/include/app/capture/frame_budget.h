@@ -4,8 +4,8 @@
 #include <chrono>
 
 #include "app/frame_ticks.h"
-#include "app/percent.h"
 #include "infra/opt_ref.h"
+#include "infra/percent.h"
 #include "os/clock.h"
 
 namespace mister::app::capture {
@@ -19,12 +19,9 @@ struct FrameBudget {
     [[nodiscard]] static FrameBudget of(
         infra::OptRef<const os::IClock> clock,
         FrameTicks rate,
-        Percent share
+        infra::Percent share
     ) noexcept {
-        return FrameBudget{
-            clock,
-            std::chrono::nanoseconds{share.share_of(rate.or_60hz().period().count())}
-        };
+        return FrameBudget{clock, share.part_of(rate.or_60hz().period())};
     }
 };
 

@@ -6,6 +6,7 @@ add_library(mister_ui STATIC
   src/browser_page.cpp
   src/cheats_page.cpp
   src/config_slots_page.cpp
+  src/confirm_body.cpp
   src/confirm_page.cpp
   src/connect_port.cpp
   src/entry_buffer.cpp
@@ -31,7 +32,15 @@ add_library(mister_ui STATIC
   src/indicator_badge.cpp
   src/indicator_board.cpp
   src/indicator_page.cpp
+  src/bootcore_countdown.cpp
+  src/glyph_font.cpp
+  src/hotkey_verbs.cpp
   src/info_page.cpp
+  src/info_windows.cpp
+  src/menu_knobs.cpp
+  src/menu_lock.cpp
+  src/unlock_page.cpp
+  src/bootcore_page.cpp
   src/joymap_page.cpp
   src/key_decoder.cpp
   src/list_view.cpp
@@ -40,6 +49,7 @@ add_library(mister_ui STATIC
   src/menu_core_binding.cpp
   src/menu_diagnostics.cpp
   src/menu_model.cpp
+  src/menu_model_lock.cpp
   src/misc_page.cpp
   src/navigator.cpp
   src/option_items.cpp
@@ -47,10 +57,19 @@ add_library(mister_ui STATIC
   src/osd_renderer.cpp
   src/page_deadlines.cpp
   src/page_factory.cpp
+  src/page_factory_engines.cpp
+  src/engine_map_docs.cpp
+  src/hd_advanced_capture_page.cpp
+  src/hd_advanced_plans.cpp
+  src/hd_gun_cal_page.cpp
+  src/hd_kbd_remap_page.cpp
+  src/hd_prompt_page.cpp
   src/page_stack.cpp
   src/page_walk.cpp
   src/progress_page.cpp
+  src/menu_key_hold.cpp
   src/mount_refusal_page.cpp
+  src/rescue_page.cpp
   src/script_pick_host.cpp
   src/script_run_page.cpp
   src/script_runner.cpp
@@ -59,6 +78,7 @@ add_library(mister_ui STATIC
   src/select_ini_page.cpp
   src/show_edge_latch.cpp
   src/slot_pick_host.cpp
+  src/slot_starts.cpp
   src/status_view.cpp
   src/system_page.cpp
   src/transfer_tracker.cpp
@@ -102,6 +122,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/config_slots_page.h
   ui/confirm_host.h
   ui/confirm_launch.h
+  ui/confirm_body.h
   ui/confirm_page.h
   ui/core_cell_mirror.h
   ui/core_pick_host.h
@@ -130,13 +151,27 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/indicator_row.h
   ui/indicator_source.h
   ui/info_page.h
+  ui/menu_key_hold.h
   ui/mount_refusal_page.h
+  ui/rescue_page.h
   ui/joymap_page.h
+  ui/joymap_prompt.h
   ui/key_decoder.h
   ui/list_view.h
+  ui/viewport_policy.h
   ui/menu_core_binding.h
   ui/menu_diagnostics.h
   ui/menu_model.h
+  ui/bootcore_countdown.h
+  ui/glyph_font.h
+  ui/hotkey_verbs.h
+  ui/info_windows.h
+  ui/menu_knobs.h
+  ui/menu_lock_knobs.h
+  ui/info_window_knobs.h
+  ui/menu_lock.h
+  ui/unlock_page.h
+  ui/bootcore_page.h
   ui/misc_page.h
   ui/navigator.h
   ui/option_host.h
@@ -171,6 +206,23 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/page_context.h
   ui/page_deadlines.h
   ui/page_factory.h
+  ui/reset_combo_ask.h
+  ui/engine_map_docs.h
+  ui/advanced_doc.h
+  ui/gun_cal_doc.h
+  ui/kbd_remap_doc.h
+  ui/map_sources.h
+  ui/hd_advanced_capture_page.h
+  ui/hd_advanced_plans.h
+  ui/engine_core.h
+  ui/hd_engine_plan.h
+  ui/hd_engine_pick_plan.h
+  ui/hd_advanced_list_plan.h
+  ui/hd_advanced_edit_plan.h
+  ui/hd_advanced_buttons_plan.h
+  ui/hd_gun_cal_page.h
+  ui/hd_kbd_remap_page.h
+  ui/hd_prompt_page.h
   ui/root_arm.h
   ui/page_facts.h
   ui/page_home.h
@@ -188,6 +240,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/select_ini_page.h
   ui/show_edge_latch.h
   ui/slot_pick_host.h
+  ui/slot_starts.h
   ui/slot_labels.h
   ui/status_bar_facts.h
   ui/status_view.h
@@ -216,7 +269,15 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
 target_sources(mister_ui PRIVATE
   src/free_space.cpp
   src/hd_about_plan.cpp
+  src/controller_port.cpp
+  src/define_session.cpp
   src/hd_controllers_plan.cpp
+  src/hd_define_wizard_page.cpp
+  src/hd_device_plan.cpp
+  src/hd_devices_plan.cpp
+  src/hd_input_tester_page.cpp
+  src/hd_players_plan.cpp
+  src/input_code_names.cpp
   src/hd_core_about_plan.cpp
   src/hd_display_plan.cpp
   src/hd_focus_memory.cpp
@@ -244,10 +305,18 @@ target_sources(mister_ui PRIVATE
 )
 
 tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
+  ui/controller_port.h
   ui/core_verbs.h
+  ui/define_session.h
   ui/free_space.h
   ui/hd_about_plan.h
   ui/hd_controllers_plan.h
+  ui/hd_define_wizard_page.h
+  ui/hd_device_plan.h
+  ui/hd_devices_plan.h
+  ui/hd_input_tester_page.h
+  ui/hd_players_plan.h
+  ui/input_code_names.h
   ui/hd_core_about_plan.h
   ui/hd_display_plan.h
   ui/hd_focus_memory.h
@@ -293,15 +362,43 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
 
 
 target_sources(mister_ui PRIVATE
+  src/hd_date_time_plan.cpp
+  src/hd_services_plan.cpp
+  src/hd_status_pane_plan.cpp
+  src/hd_status_plan.cpp
+  src/hd_time_zone_plan.cpp
+  src/privacy_mask.cpp
+  src/status_port.cpp
+  src/core_port.cpp
+)
+
+tasty_add_header_checks(tasty_ui_status_header_checks LIB mister_ui HEADERS
+  ui/hd_date_time_plan.h
+  ui/hd_services_plan.h
+  ui/hd_status_pane_plan.h
+  ui/hd_status_plan.h
+  ui/hd_time_zone_plan.h
+  ui/privacy_mask.h
+  ui/settings/time_zones.h
+  ui/status_pane.h
+  ui/status_port.h
+  ui/core_port.h
+)
+
+
+target_sources(mister_ui PRIVATE
   src/classic_options_view.cpp
   src/hd_options_plan.cpp
   src/hd_options_view.cpp
+  src/hd_value_sheet_plan.cpp
 )
 
 tasty_add_header_checks(tasty_ui_options_view_header_checks LIB mister_ui HEADERS
   ui/classic_options_view.h
   ui/hd_options_plan.h
   ui/hd_options_view.h
+  ui/hd_value_sheet_plan.h
+  ui/value_sheet.h
   ui/hd_rows/hd_save_row.h
   ui/options_surface.h
   ui/place_facts.h
@@ -331,6 +428,7 @@ tasty_add_header_checks(tasty_ui_hd_root_header_checks LIB mister_ui HEADERS
   ui/hd_rewalk.h
   ui/hd_root_plan.h
   ui/hd_rows/hd_gated_row.h
+  ui/hd_rows/hd_notice_key_row.h
   ui/saved_baseline.h
 )
 
@@ -344,6 +442,11 @@ target_sources(mister_ui PRIVATE
   src/setting_row.cpp
   src/settings_plan.cpp
   src/settings_port.cpp
+  src/status_setting_rows.cpp
+  src/hd_settings_profile_plan.cpp
+  src/hd_trial_plan.cpp
+  src/rescue_session.cpp
+  src/trial_session.cpp
   src/structured_field.cpp
   src/structured_forms.cpp
   src/structured_value_plan.cpp
@@ -371,6 +474,16 @@ tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
   ui/settings/setting_words.h
   ui/settings/settings_plan.h
   ui/settings/settings_port.h
+  ui/settings/status_setting_rows.h
+  ui/settings/volume_row.h
+  ui/settings/mute_row.h
+  ui/settings/core_volume_row.h
+  ui/settings/core_audio_filter_row.h
+  ui/settings/config_follower.h
+  ui/settings/hd_settings_profile_plan.h
+  ui/settings/hd_trial_plan.h
+  ui/settings/rescue_session.h
+  ui/settings/trial_session.h
   ui/settings/structured_field.h
   ui/settings/structured_form.h
   ui/settings/structured_value_plan.h
@@ -378,4 +491,61 @@ tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
 )
 
 
+target_sources(mister_ui PRIVATE
+  src/hd_cheats_plan.cpp
+  src/hd_choice_list_plan.cpp
+  src/hd_config_slots_plan.cpp
+  src/hd_dips_plan.cpp
+  src/hd_mt32pi_plan.cpp
+  src/hd_serial_plan.cpp
+  src/hd_state_slots_plan.cpp
+  src/hd_table_options_plan.cpp
+  src/hd_video_proc_plan.cpp
+)
+
+tasty_add_header_checks(tasty_ui_hd_core_pages_header_checks LIB mister_ui HEADERS
+  ui/hd_cheats_plan.h
+  ui/hd_choice_list_plan.h
+  ui/hd_config_slots_plan.h
+  ui/hd_dips_plan.h
+  ui/hd_mt32pi_plan.h
+  ui/hd_serial_plan.h
+  ui/hd_state_slots_plan.h
+  ui/hd_table_options_plan.h
+  ui/hd_core_save_surface.h
+  ui/hd_table_rows.h
+  ui/hd_video_proc_plan.h
+)
+
+
+
+
+target_sources(mister_ui PRIVATE
+  src/doc_text.cpp
+  src/find_entry.cpp
+  src/first_boot_notice.cpp
+  src/hd_reader_plan.cpp
+  src/hd_script_pane_plan.cpp
+  src/help_docs_row.cpp
+  src/recent_edits.cpp
+  src/setting_search.cpp
+  src/system_report.cpp
+  src/system_report_row.cpp
+)
+
+tasty_add_header_checks(tasty_ui_fs8_header_checks LIB mister_ui HEADERS
+  ui/doc_text.h
+  ui/first_boot_notice.h
+  ui/hd_reader_plan.h
+  ui/hd_script_pane_plan.h
+  ui/option_help.h
+  ui/reader_launch.h
+  ui/reader_request.h
+  ui/settings/find_entry.h
+  ui/settings/help_docs_row.h
+  ui/settings/recent_edits.h
+  ui/settings/setting_search.h
+  ui/settings/system_report.h
+  ui/settings/system_report_row.h
+)
 

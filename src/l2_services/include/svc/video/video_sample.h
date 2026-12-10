@@ -9,6 +9,7 @@
 #include "hal/link_halves.h"
 #include "hal/types.h"
 #include "svc/video/aspect_raw.h"
+#include "svc/video/fabric_ticks.h"
 #include "svc/video/fb_par_crc.h"
 #include "svc/resolution.h"
 #include "svc/video/res_word.h"
@@ -19,7 +20,11 @@ namespace mister::svc::video {
 struct VideoSample {
     ResWord res{};
     Resolution active{};
-    std::uint32_t htime = 0, vtime = 0, ptime = 0, vtimeh = 0, ctime = 0;
+    std::uint32_t htime = 0;
+    FabricTicks vtime{};
+    std::uint32_t ptime = 0;
+    FabricTicks vtimeh{};
+    std::uint32_t ctime = 0;
     std::uint16_t pixrep = 0, de_h = 0, de_v = 0;
     std::uint32_t frame_clocks = 0;
 
@@ -49,9 +54,9 @@ struct VideoSample {
         out.active.width = halves().joined(dword);
         out.active.height = halves().joined(dword);
         out.htime = halves().joined(dword);
-        out.vtime = halves().joined(dword);
+        out.vtime = FabricTicks{halves().joined(dword)};
         out.ptime = halves().joined(dword);
-        out.vtimeh = halves().joined(dword);
+        out.vtimeh = FabricTicks{halves().joined(dword)};
         out.ctime = halves().joined(dword);
         out.pixrep = (w++)->decoded(std::identity{});
         out.de_h = (w++)->decoded(std::identity{});

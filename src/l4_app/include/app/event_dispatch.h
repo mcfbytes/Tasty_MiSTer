@@ -24,6 +24,9 @@ concept EventUiSink = requires(S& s, const Event& m, const Event::Head& h) {
     s.on(std::declval<const Event::MountRefused&>(), h);
     s.on(std::declval<const Event::LoadForecast&>(), h);
     s.on(std::declval<const Event::SettingWritten&>(), h);
+    s.on(std::declval<const Event::HostEdited&>(), h);
+    s.on(std::declval<const Event::TrialAnswered&>(), h);
+    s.on(std::declval<const Event::RescueAnswered&>(), h);
     s.misrouted(m);
 };
 

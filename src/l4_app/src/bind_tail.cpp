@@ -121,7 +121,7 @@ void BindTail::facts(const MraFacts& facts) noexcept {
     (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
 }
 
-void BindTail::uart(std::string_view core_name, const proto::ConfStr* conf) {
+UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* conf) {
     TASTY_SEAT_BODY(BindTail);
     UartBinding::Inputs in{};
     in.usb_ser = usb_serial_present_();
@@ -160,6 +160,7 @@ void BindTail::uart(std::string_view core_name, const proto::ConfStr* conf) {
     }
 
     (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
+    return binding;
 }
 
 bool BindTail::reset_level(bool asserted) {

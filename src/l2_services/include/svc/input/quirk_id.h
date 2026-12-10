@@ -22,6 +22,14 @@ enum class QuirkId : std::uint16_t {
     Ds3,
     Ds4,
     Ds4Touch,
+
+    Wiimote,
+    TouchGun,
+    LightGunCrt,
+    LightGunMouse,
+    Jamma,
+    Jamma2,
+    Shift,
     Count,
 };
 
@@ -55,6 +63,13 @@ inline constexpr std::array<QuirkTraits, static_cast<std::size_t>(kQuirkCount)> 
     {QuirkId::Ds3, kDeadzoneDualShock, true},
     {QuirkId::Ds4, kDeadzoneDualShock, true},
     {QuirkId::Ds4Touch, kDeadzoneDefault, true, true},
+    {QuirkId::Wiimote},
+    {QuirkId::TouchGun, kDeadzoneNone, false, false, false, false},
+    {QuirkId::LightGunCrt, kDeadzoneNone, false, false, false, false},
+    {QuirkId::LightGunMouse, kDeadzoneNone, false, false, false, false},
+    {QuirkId::Jamma},
+    {QuirkId::Jamma2},
+    {QuirkId::Shift},
 
 }};
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
 #include "app/launcher/launcher_screen.h"
 #include "app/map_save_verdict.h"
 #include "app/mgl_pump.h"
 #include "app/save_state_attach.h"
+#include "boot_facts.h"
 #include "boot_parts.h"
 #include "connect_block.h"
 #include "device_block.h"
@@ -23,8 +25,12 @@
 #include "ui/fb_terminal_host.h"
 #include "ui/menu_model.h"
 #include "ui/settings/settings_port.h"
+#include "ui/controller_port.h"
+#include "ui/core_port.h"
+#include "ui/status_port.h"
 #include "ui/ui_round.h"
 #include "ui/vfs_browse_source.h"
+#include "ui_config_latch.h"
 #include "ui_sink.h"
 
 namespace mister::os {
@@ -78,16 +84,27 @@ private:
 
     ConnectBlock connect_;
 
+    UiConfigLatch config_latch_;
+
     ui::SettingsPort settings_;
+
+    ui::ControllerPort controllers_;
 
     ui::MenuModel ui_model_;
     ui::PageContext ui_context_;
 
     MenuInfoSink info_sink_{ui_model_, ui_context_};
-    HostFacts host_facts_;
     UiSink ui_sink_;
 
     HdOsdBlock hd_;
+
+    const app::hd::HdFatalCell& hd_fatal_;
+
+    ui::StatusPort status_;
+
+    ui::CorePort core_;
+
+    HostFacts host_facts_;
     ui::UiRound ui_round_;
 
     app::SaveStateAttach save_states_;

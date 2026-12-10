@@ -56,10 +56,19 @@
 #include "app/save_director_status.h"
 #include "app/save_extent_cell.h"
 #include "app/servant_mounts.h"
+#include "app/services_view.h"
+#include "app/slot_occupancy.h"
+#include "app/bootcore_owner.h"
+#include "app/display_id.h"
+#include "app/load_choice_ask.h"
+#include "app/uart_view.h"
 #include "app/settings_writer.h"
+#include "app/host_settings_writer.h"
+#include "app/live_apply.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
 #include "app/save_stage_director.h"
+#include "app/script_runner.h"
 #include "app/stdout_router.h"
 #include "app/osd_grant.h"
 #include "app/osd_route.h"
@@ -170,6 +179,11 @@ public:
 
         IniCell& ini_cell;
 
+        VideoIniCell& video_ini_cell;
+        IniProblemsCell& ini_problems_cell;
+
+        const CoreModeCell& core_mode_cell;
+
         IdentityRecordCell& identity_record_cell;
         ConfStrCell& conf_str_cell;
         CheatCatalogCell& cheat_catalog_cell;
@@ -191,6 +205,19 @@ public:
         infra::OptRef<MainLogLane> log_lane{};
 
         infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
+
+        infra::OptRef<ServicesViewCell> services_view{};
+
+        HostSettingsPaths host_paths{};
+
+        infra::OptRef<SlotOccupancyCell> slot_occupancy{};
+
+        infra::OptRef<BootcoreCell> bootcore{};
+        infra::OptRef<const DisplayIdCell> display_id{};
+        infra::OptRef<LoadChoiceCell> load_choice{};
+        infra::OptRef<UartViewCell> uart_view{};
+
+        infra::OptRef<svc::input::InputRulesCell> input_rules{};
     };
 
     struct FactoryGrants {
@@ -291,6 +318,18 @@ public:
     void on(const UiRequest::SdramDetected& req, const UiRequest::Head& head);
     void on(const UiRequest::SwitchIni& req, const UiRequest::Head& head);
     void on(const UiRequest::SetIniKey& req, const UiRequest::Head& head);
+
+    void on(const UiRequest::SetServiceSwitch& req, const UiRequest::Head& head);
+    void on(const UiRequest::SetTimeZone& req, const UiRequest::Head& head);
+    void on(const UiRequest::SetStorageDevice& req, const UiRequest::Head& head);
+    void on(const UiRequest::ReadServices& req, const UiRequest::Head& head);
+
+    void on(const UiRequest::TrialSetting& req, const UiRequest::Head& head);
+    void on(const UiRequest::TrialEnd& req, const UiRequest::Head& head);
+    void on(const UiRequest::Rescue& req, const UiRequest::Head& head);
+
+    void on(const UiRequest::RunScript& req, const UiRequest::Head& head);
+    void on(const UiRequest::StopScript& req, const UiRequest::Head& head);
     void misrouted(const UiRequest& m) noexcept;
 
     void on(const proto::LinkEvent::ReadyEdge& e) noexcept;
@@ -365,6 +404,10 @@ public:
         return ini_.settings_view_cell();
     }
 
+    [[nodiscard]] const ScriptOutputCell& script_output_cell() const noexcept {
+        return scripts_.cell();
+    }
+
     [[nodiscard]] const SaveDirectorCell& save_director_cell() const noexcept {
         return save_director_cell_;
     }
@@ -408,6 +451,7 @@ private:
     ) override;
     void perform_content(const ContentRequest& req) override;
     void launch_content(const ContentRequest& cr) override;
+    void mount_settled(const MountAsk& ask, bool held) override;
     void refuse_busy(UiRequest::Kind asked, CorrelationTag tag) noexcept override;
     [[nodiscard]] bool arm_open_save(
         const ContentRequest& cr,
@@ -417,7 +461,16 @@ private:
 
     void finish_pick_(UiRequest::Kind asked, CorrelationTag tag, ContentPick::Out&& out);
     void run_load_(const PickedLoad& load);
+
+    void run_attached_(const PickedLoad& load);
     void after_content_(ContentPick::After&& after);
+
+    void reset_occupancy_(const proto::ConfStr& cs);
+    void hold_slot_(proto::FileRowId row, SlotSource source, std::string_view path);
+    void publish_occupancy_() noexcept;
+    void stage_choice_(const UiRequest::LoadFile& req, CorrelationTag tag) noexcept;
+
+    [[nodiscard]] bool answer_choice_(UiRequest::Kind asked, CorrelationTag tag) noexcept;
     void publish_refusal(UiRequest::Kind which, Errc code, CorrelationTag tag) noexcept;
     void publish_done(UiRequest::Kind which, CorrelationTag tag) noexcept;
     void refuse_file_ask(UiRequest::Kind asked, CorrelationTag tag, Errc code) noexcept;
@@ -487,6 +540,10 @@ private:
     void watch_readiness_();
 
     void upkeep_();
+
+    void reload_if_owed_();
+
+    void route_stdout_(StdoutRouter::Sink sink);
     void watch_start_() noexcept;
 
     void hello_ocram_(hal::OcramPresence presence) noexcept;
@@ -519,6 +576,8 @@ private:
     bool order_refusable_(const A& alt) noexcept;
     void refuse_started_switch_(Errc why, phase::Stimulus on) noexcept;
     void order_session_up_() noexcept;
+
+    void note_bootcore_();
 
     [[nodiscard]] bool arm_restore_ladder_(std::string_view config);
 
@@ -557,6 +616,10 @@ private:
     [[nodiscard]] std::vector<RememberedFile> read_remembered_files_() const;
     void order_remembered_files_(std::span<const RememberedFile> files);
     void publish_fabric_();
+
+    void answer_host_edit_(Event::HostEdited edited, CorrelationTag tag) noexcept;
+
+    void publish_services_() noexcept;
     void step_savestate_hold_();
     [[nodiscard]] bool content_ordered_() const noexcept;
 
@@ -653,6 +716,20 @@ private:
     BindTail bind_;
     ConfigSaves saves_;
     SettingsWriter settings_;
+    LiveApply live_;
+    BootcoreOwner bootcore_;
+    infra::OptRef<ServicesViewCell> services_view_{};
+
+    infra::OptRef<SlotOccupancyCell> slot_occupancy_{};
+    infra::OptRef<LoadChoiceCell> load_choice_{};
+    infra::OptRef<UartViewCell> uart_view_{};
+
+    SlotOccupancy occupancy_{};
+    LoadChoiceAsk choice_ask_{};
+
+    HostSettingsWriter host_settings_;
+
+    ScriptRunner scripts_{};
     infra::OptRef<hal::IBootHandoff> handoff_{};
 
     struct MadeFacts {

@@ -55,6 +55,10 @@ TextEntryPage::TextEntryPage(const TextEntryRequest& request) noexcept
     : request_(request),
       grid_(request.kind) {
     TASTY_SEAT_BODY(TextEntryPage);
+    for (const char c : request.initial) {
+        if (accepts_(c) && !text_.push(c))
+            break;
+    }
     sel_ = RowIndex::truncating(infra::ordinal(Line::Grid0));
 }
 
@@ -78,6 +82,8 @@ bool TextEntryPage::valid_() const noexcept {
             return os::connect::Passkey::parse(text_.view()).has_value();
         case TextEntryKind::Pin:
             return os::connect::PinCode::parse(text_.view()).has_value();
+        case TextEntryKind::Search:
+            return !text_.view().empty();
     }
     return false;
 }
@@ -263,6 +269,12 @@ Transition TextEntryPage::finish_() {
                 TextEntryResult::Pin{*os::connect::PinCode::parse(text_.view())}
             );
             break;
+        case TextEntryKind::Search: {
+            TextEntryResult::Search found{};
+            (void)found.text.assign(text_.view());
+            result = infra::make<TextEntryResult>(found);
+            break;
+        }
     }
     text_.scrub();
     Transition next = Transition::pop();

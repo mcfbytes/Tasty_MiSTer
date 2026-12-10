@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "app/remembered_path.h"
+#include "infra/path_text.h"
 #include "proto/conf_str.h"
 #include "proto/types.h"
 #include "ui/types.h"
@@ -16,12 +17,16 @@ struct FileSlot;
 
 namespace mister::ui {
 
+inline constexpr proto::OsdMask kMt32Present{1};
+
 struct BuildEnv {
     proto::OsdMask hdmask{};
     proto::SubmenuNo page{};
     bool flat = false;
     bool cheats_available = false;
     bool manual_available = false;
+
+    infra::PathText manual{};
     proto::DipRowCount dip_count{};
     RowCount osd_rows{16};
 

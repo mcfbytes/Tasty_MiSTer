@@ -28,16 +28,27 @@ public:
 
     void accumulate(svc::MouseMotion motion) noexcept { acc_.accumulate(motion); }
 
-    void note_buttons(proto::MouseButtons level) noexcept { acc_.note_buttons(level); }
+    void accumulate_emulated(svc::MouseMotion step) noexcept;
+
+    void note_buttons(proto::MouseButtons level) noexcept;
+    void note_emulated_buttons(proto::MouseButtons level) noexcept;
+
+    void set_throttle(svc::MouseThrottle throttle) noexcept { throttle_ = throttle; }
 
     [[nodiscard]] std::optional<Packet> flush() noexcept;
 
 private:
+    [[nodiscard]] svc::MouseMotion take_throttled_() noexcept;
+
     os::IClock& clock_;
     MouseAccumulator acc_{};
     os::RawMonotonicClock::time_point last_mouse_{};
     bool mouse_pending_ = false;
     svc::MouseMotion carry_{};
+    svc::MouseMotion emulated_{};
+    proto::MouseButtons mice_{};
+    proto::MouseButtons emulated_buttons_{};
+    svc::MouseThrottle throttle_{};
 };
 
 }

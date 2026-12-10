@@ -13,6 +13,7 @@
 #include "dbus_wire_internal.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 #include "os/connect/bluez_client.h"
@@ -352,6 +353,28 @@ bool decode_properties(Cursor& cursor, BufferOffset props_end, BluezObjectsDevic
     return cursor.position() == props_end;
 }
 
+bool decode_properties(Cursor& cursor, BufferOffset props_end, BluezObjectsBattery& row) noexcept {
+    while (cursor.position() < props_end) {
+        if (!cursor.align_to(WireU64::kWidth))
+            return false;
+        const auto name = cursor.string();
+        const auto signature = cursor.signature_text();
+        if (!name || !signature)
+            return false;
+        if (!single_complete_type(*signature))
+            return cursor.jump_to(props_end);
+        if (*name == "Percentage" && *signature == "y") {
+            const auto raw = cursor.u8();
+            if (!raw)
+                return false;
+            row.percentage = raw->as_percent();
+        } else if (!cursor.skip_value(*signature)) {
+            return false;
+        }
+    }
+    return cursor.position() == props_end;
+}
+
 void invalidate(BluezObjectsAdapter& row, std::string_view name) noexcept {
     if (name == "Address")
         row.address.reset();
@@ -382,6 +405,11 @@ void invalidate(BluezObjectsDevice& row, std::string_view name) noexcept {
         row.rssi.reset();
     else if (name == "UUIDs")
         row.hid.reset();
+}
+
+void invalidate(BluezObjectsBattery& row, std::string_view name) noexcept {
+    if (name == "Percentage")
+        row.percentage.reset();
 }
 
 template <class Row>
@@ -449,6 +477,54 @@ template <class Row>
     return decoded;
 }
 
+struct DeviceDecoded {
+    bool device = false;
+    bool battery = false;
+};
+
+[[nodiscard]] Ex<DeviceDecoded> decode_device_interfaces(
+    Cursor& cursor,
+    BufferOffset ifaces_end,
+    BluezObjectsDevice& device,
+    BluezObjectsBattery& battery,
+    BluezObjects& out
+) noexcept {
+    DeviceDecoded decoded{};
+    while (cursor.position() < ifaces_end) {
+        if (!cursor.align_to(WireU64::kWidth))
+            return std::unexpected(format_error());
+        const auto interface_name = cursor.string();
+        if (!interface_name)
+            return std::unexpected(interface_name.error());
+        const auto props_length = cursor.u32();
+        if (!props_length)
+            return std::unexpected(props_length.error());
+        if (!cursor.align_to(WireU64::kWidth))
+            return std::unexpected(format_error());
+        const BufferOffset props_end = cursor.position() + as_bytes(*props_length);
+        if (props_end > cursor.end())
+            return std::unexpected(format_error());
+        if (*interface_name == BluezObjects::kDeviceInterface) {
+            if (!decode_properties(cursor, props_end, device))
+                return std::unexpected(format_error());
+            decoded.device = true;
+        } else if (*interface_name == BluezObjects::kBatteryInterface) {
+            if (!decode_properties(cursor, props_end, battery))
+                return std::unexpected(format_error());
+            decoded.battery = true;
+        } else {
+            out.note_interface_skipped();
+            if (!cursor.jump_to(props_end))
+                return std::unexpected(format_error());
+        }
+        if (cursor.position() != props_end)
+            return std::unexpected(format_error());
+    }
+    if (cursor.position() != ifaces_end)
+        return std::unexpected(format_error());
+    return decoded;
+}
+
 }
 
 Ex<BluezObjects> BluezObjects::from_managed_objects(const DbusIncoming& message) noexcept {
@@ -502,28 +578,30 @@ Ex<BluezObjects> BluezObjects::from_managed_objects(const DbusIncoming& message)
                 return failed(cursor);
 
             if (*interface_name == kAdapterInterface) {
-                if (out.adapter_count_ == kMaxAdapters) {
-                    ++out.rows_dropped_;
-                } else {
-                    BluezObjectsAdapter& row = out.adapters_[out.adapter_count_];
-                    row = BluezObjectsAdapter{};
-                    row.path = *adapter_path;
-                    if (!decode_properties(cursor, props_end, row))
+                if (const infra::OptRef<BluezObjectsAdapter> row = out.adapters_.add()) {
+                    row->path = *adapter_path;
+                    if (!decode_properties(cursor, props_end, *row))
                         return failed(cursor);
-                    ++out.adapter_count_;
+                } else {
+                    out.rows_dropped_.add();
                 }
             } else if (*interface_name == kDeviceInterface) {
                 if (!device)
                     return failed(cursor);
-                if (out.device_count_ == kMaxDevices) {
-                    ++out.rows_dropped_;
-                } else {
-                    BluezObjectsDevice& row = out.devices_[out.device_count_];
-                    row = BluezObjectsDevice{};
-                    row.path = *device;
-                    if (!decode_properties(cursor, props_end, row))
+                if (const infra::OptRef<BluezObjectsDevice> row = out.devices_.add()) {
+                    row->path = *device;
+                    if (!decode_properties(cursor, props_end, *row))
                         return failed(cursor);
-                    ++out.device_count_;
+                } else {
+                    out.rows_dropped_.add();
+                }
+            } else if (*interface_name == kBatteryInterface && device) {
+                if (const infra::OptRef<BluezObjectsBattery> row = out.batteries_.add()) {
+                    row->path = *device;
+                    if (!decode_properties(cursor, props_end, *row))
+                        return failed(cursor);
+                } else {
+                    out.rows_dropped_.add();
                 }
             } else {
                 out.note_interface_skipped();
@@ -562,13 +640,15 @@ Ex<BluezObjects> BluezObjects::from_interfaces_added(const DbusIncoming& message
     if (device) {
         BluezObjectsDevice row{};
         row.path = *device;
-        const auto decoded = decode_interfaces(cursor, interfaces_end, kDeviceInterface, row, out);
+        BluezObjectsBattery battery{};
+        battery.path = *device;
+        const auto decoded = decode_device_interfaces(cursor, interfaces_end, row, battery, out);
         if (!decoded)
             return failed(cursor);
-        if (*decoded) {
-            out.devices_[0] = row;
-            out.device_count_ = 1;
-        }
+        if (decoded->device && !out.devices_.push(row))
+            out.rows_dropped_.add();
+        if (decoded->battery && !out.batteries_.push(battery))
+            out.rows_dropped_.add();
     } else {
         const auto adapter_path = DbusObjectPath::parse(*path_text);
         if (!adapter_path)
@@ -578,10 +658,8 @@ Ex<BluezObjects> BluezObjects::from_interfaces_added(const DbusIncoming& message
         const auto decoded = decode_interfaces(cursor, interfaces_end, kAdapterInterface, row, out);
         if (!decoded)
             return failed(cursor);
-        if (*decoded) {
-            out.adapters_[0] = row;
-            out.adapter_count_ = 1;
-        }
+        if (*decoded && !out.adapters_.push(row))
+            out.rows_dropped_.add();
     }
     if (cursor.position() != interfaces_end || !cursor.at_end())
         return failed(cursor);
@@ -606,6 +684,24 @@ Ex<BluezObjects> BluezObjects::from_properties_changed(const DbusIncoming& messa
         return failed(cursor);
 
     BluezObjects out{};
+    if (*interface_name == kBatteryInterface) {
+        const auto device = BtDevicePath::parse(message.header.path());
+        if (!device)
+            return out;
+        BluezObjectsBattery row{};
+        row.path = *device;
+        if (!decode_properties(cursor, props_end, row))
+            return failed(cursor);
+        if (cursor.position() != props_end)
+            return failed(cursor);
+        if (!decode_invalidated(cursor, row))
+            return failed(cursor);
+        if (!cursor.at_end())
+            return failed(cursor);
+        if (!out.batteries_.push(row))
+            out.rows_dropped_.add();
+        return out;
+    }
     if (*interface_name != kAdapterInterface && *interface_name != kDeviceInterface) {
         return out;
     }
@@ -624,8 +720,8 @@ Ex<BluezObjects> BluezObjects::from_properties_changed(const DbusIncoming& messa
             return failed(cursor);
         if (!cursor.at_end())
             return failed(cursor);
-        out.adapters_[0] = row;
-        out.adapter_count_ = 1;
+        if (!out.adapters_.push(row))
+            out.rows_dropped_.add();
         return out;
     }
 
@@ -642,12 +738,12 @@ Ex<BluezObjects> BluezObjects::from_properties_changed(const DbusIncoming& messa
         return failed(cursor);
     if (!cursor.at_end())
         return failed(cursor);
-    out.devices_[0] = row;
-    out.device_count_ = 1;
+    if (!out.devices_.push(row))
+        out.rows_dropped_.add();
     return out;
 }
 
-Ex<DbusObjectPath> BluezObjects::path_from_interfaces_removed(
+Ex<BluezObjectsRemoved> BluezObjects::from_interfaces_removed(
     const DbusIncoming& message
 ) noexcept {
     if (message.header.signature() != kInterfacesRemovedSignature) {
@@ -665,14 +761,20 @@ Ex<DbusObjectPath> BluezObjects::path_from_interfaces_removed(
     const BufferOffset end = cursor.position() + as_bytes(*length);
     if (end > cursor.end())
         return std::unexpected(format_error());
+    BluezObjectsRemoved out{};
+    out.path = *path;
     while (cursor.position() < end) {
-        const auto ignored = cursor.string();
-        if (!ignored)
+        const auto interface_name = cursor.string();
+        if (!interface_name)
             return std::unexpected(format_error());
+        if (*interface_name == kDeviceInterface)
+            out.device = true;
+        if (*interface_name == kBatteryInterface)
+            out.battery = true;
     }
     if (cursor.position() != end || !cursor.at_end())
         return std::unexpected(format_error());
-    return *path;
+    return out;
 }
 
 Ex<DbusSerial> BluezClient::send(

@@ -12,8 +12,6 @@ struct PllParams;
 
 namespace pll {
 
-std::uint32_t encode_div(std::uint32_t div);
-
 std::optional<PllParams> find(double f_out_mhz);
 
 PllParams approximate(double f_out_mhz);

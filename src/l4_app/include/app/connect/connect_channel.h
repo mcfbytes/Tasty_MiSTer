@@ -26,6 +26,7 @@ class ConnectChannel {
         BtViewCell bt{};
         BtDeviceViewCell devices{};
         BtPromptViewCell prompt{};
+        NetViewCell net{};
     };
 
 public:
@@ -84,6 +85,10 @@ public:
             return cells_.has_value() ? prompt_.take_if_changed(cells_->prompt) : std::nullopt;
         }
 
+        [[nodiscard]] std::optional<svc::connect::NetView> take_net() noexcept {
+            return cells_.has_value() ? net_.take_if_changed(cells_->net) : std::nullopt;
+        }
+
         [[nodiscard]] bool pending() const noexcept {
             return cells_.has_value()
                 && (wifi_.unread(cells_->wifi)
@@ -91,7 +96,8 @@ public:
                     || saved_.unread(cells_->saved)
                     || bt_.unread(cells_->bt)
                     || devices_.unread(cells_->devices)
-                    || prompt_.unread(cells_->prompt));
+                    || prompt_.unread(cells_->prompt)
+                    || net_.unread(cells_->net));
         }
 
     private:
@@ -106,6 +112,7 @@ public:
         BtViewCell::Reader bt_{};
         BtDeviceViewCell::Reader devices_{};
         BtPromptViewCell::Reader prompt_{};
+        NetViewCell::Reader net_{};
     };
 
     class Server {
@@ -152,6 +159,11 @@ public:
         void publish(const svc::connect::BtPromptView& v) noexcept {
             if (cells_.has_value())
                 cells_->prompt.publish(v);
+        }
+
+        void publish(const svc::connect::NetView& v) noexcept {
+            if (cells_.has_value())
+                cells_->net.publish(v);
         }
 
     private:

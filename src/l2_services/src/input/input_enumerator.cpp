@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/input/input_enumerator.h"
+
+#include "svc/input/advanced_map.h"
+#include "svc/input/gun.h"
 #include "svc/input/admission_rule.h"
 #include "svc/input/analog_reshape.h"
 #include "svc/input/button_map.h"
@@ -42,6 +45,10 @@ constexpr std::string_view kProcDevices = "/proc/bus/input/devices";
         out.append(buf, static_cast<std::size_t>(n));
     }
     return out;
+}
+
+[[nodiscard]] bool consults_db(QuirkId quirk) noexcept {
+    return quirk != QuirkId::TouchGun && !quirk_traits(quirk).pdsp;
 }
 
 }
@@ -112,7 +119,15 @@ bool InputEnumerator::admit_and_adopt(InputDevice&& dev) {
         ++stats_.rejected;
         return false;
     }
-    dev.set_quirk(adm.quirk);
+    QuirkId quirk = adm.quirk;
+    if (quirk == QuirkId::None) {
+        const NodeFacts node{dev.identity().vid, dev.identity().pid, dev.identity().name};
+        if (const std::optional<QuirkId> gun = classify_gun(node))
+            quirk = *gun;
+        else if (const std::optional<QuirkId> role = classify_role(roles_, node))
+            quirk = *role;
+    }
+    dev.set_quirk(quirk);
     if (!table_.add(std::move(dev))) {
         ++stats_.overflow;
         return false;
@@ -175,11 +190,20 @@ Ex<void> InputEnumerator::load_maps_for(
 
         const SysWords* sys = &fallback_sys;
         SysWords sys_file{};
+        MapOrigin origin = MapOrigin::Default;
         if (auto m = maps_.load_joy_words(std::string_view{}, d.identity(), d.mod()); m) {
             sys_file = as_sys_words(*m);
             sys = &sys_file;
+            origin = MapOrigin::File;
+        } else if (
+            std::optional<DbMap> db = consults_db(d.quirk()) ? db_.lookup(d) : std::nullopt
+        ) {
+            sys_file = db->map;
+            sys = &sys_file;
+            origin = db->origin;
         }
         d.install_sys_map(*sys);
+        d.set_map_origin(origin);
 
         d.set_reshape(reshape);
         d.set_stick_reach(reach);
@@ -206,6 +230,7 @@ Ex<void> InputEnumerator::load_maps_for(
         d.install_joy_map(*wire);
         if (d.has_nonzero_joy_map())
             ++mapped;
+        bind_engines_(d, core);
     }
     table_.mapped = mapped;
     reshape_ = reshape;
@@ -231,6 +256,24 @@ void InputEnumerator::set_cfg_no_merge_rules(std::span<const NoMergeRule> rows) 
 
 void InputEnumerator::set_spinner(SpinnerPolicy spinner) noexcept {
     spinner_ = spinner;
+}
+
+void InputEnumerator::bind_engines_(InputDevice& d, std::string_view core) {
+    DeviceEngines& e = d.engines();
+    const VidPidKey key = d.identity().key();
+    e.role = bind_role(roles_, key, d.quirk());
+
+    const bool joystick = e.role.kind == RoleKind::KeyboardJoystick;
+    e.keys
+        .bind(keyboard_, d.facts(), joystick ? std::nullopt : load_key_remap(maps_, d.identity()));
+
+    e.advanced.bind(load_advanced_map(maps_, core, d.identity(), d.mod()), d.joy_map());
+    const std::optional<GunCal> defaults = GunCal::defaults_for(d.quirk(), key);
+    const std::optional<GunCal> cal = defaults ? load_gun_cal(maps_, core, d.identity())
+                                               : std::nullopt;
+    e.gun.bind(d.quirk(), cal ? cal : defaults);
+    if (e.role.kind == RoleKind::Wheel)
+        apply_wheel_setup(d, roles_);
 }
 
 void InputEnumerator::set_unique_mapping(std::span<const VidPidKey> rows) {

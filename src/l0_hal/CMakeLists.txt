@@ -132,6 +132,11 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/pad_entries.h
   hal/pad_stat.h
   hal/pin_levels.h
+  hal/pixel_clock_mhz.h
+  hal/pixel_pll.h
+  hal/pixel_pll_plan.h
+  hal/pll_block.h
+  hal/pll_payload.h
   hal/program_geometry.h
   hal/chunk_bytes.h
   hal/reboot_flag.h
@@ -173,6 +178,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/uio_frame_lane.h
   hal/uio_reg_file.h
   hal/video_out_decl.h
+  hal/scaler_decl.h
   hal/window_decl.h
   hal/window_port.h
   hal/disk_lamp.h

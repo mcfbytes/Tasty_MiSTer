@@ -55,6 +55,30 @@ enum class MinimigOption : std::uint8_t {
     PresetA500,
     PresetA600,
     PresetA1200,
+
+    Floppy0,
+    Floppy1,
+    Floppy2,
+    Floppy3,
+    StartCd32,
+    StartCdtv,
+    Cd32Drive,
+    Cd32Image,
+    CdtvDrive,
+    CdtvImage,
+    Hdf0,
+    Hdf1,
+    Hdf2,
+    Hdf3,
+    Ethernet,
+    PresetCdtv,
+    PresetCd32,
+    Mt32Use,
+    Mt32Info,
+    Mt32Synth,
+    Mt32Rom,
+    Mt32Font,
+    Mt32Notes,
     kCount,
 };
 
@@ -103,6 +127,21 @@ private:
         IoFrameSink& frames
     );
     [[nodiscard]] Ex<void> apply_preset_(MinimigOption o, MinimigConfig& cfg);
+
+    [[nodiscard]] OptionRowView mt32_view_(
+        const OptionRow::CycleArm& cycle,
+        const MinimigConfig& cfg
+    ) noexcept;
+    [[nodiscard]] Ex<void> set_mt32_(
+        const OptionRow::CycleArm& cycle,
+        proto::FieldValue choice,
+        MinimigConfig& cfg,
+        IoFrameSink& frames
+    );
+
+    [[nodiscard]] Ex<void> pulse_mt32_notes_(MinimigConfig& cfg, IoFrameSink& frames);
+
+    [[nodiscard]] OptionRowView image_view_(MinimigOption o, const MinimigConfig& cfg) noexcept;
     [[nodiscard]] Ex<void> send_(IoFrameSink& frames, FrameOp op, hal::LinkWord parm);
     [[nodiscard]] Ex<void> set_ext_(ExtCfgWord next, MinimigConfig& cfg, IoFrameSink& frames);
     [[nodiscard]] Ex<void> send_ext_(const MinimigConfig& cfg, IoFrameSink& frames);

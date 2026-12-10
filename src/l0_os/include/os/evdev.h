@@ -3,6 +3,7 @@
 
 #include <linux/input.h>
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "infra/seat.h"
 #include "infra/unique_fd.h"
 #include "os/ff_effect_id.h"
+#include "os/ff_level.h"
 
 namespace mister::os {
 
@@ -49,6 +51,9 @@ public:
 
     [[nodiscard]] bool has_ff(unsigned code) const noexcept;
 
+    [[nodiscard]] std::bitset<KEY_CNT> key_codes() const noexcept;
+    [[nodiscard]] std::bitset<ABS_CNT> abs_codes() const noexcept;
+
     [[nodiscard]] Ex<void> grab(bool on) const noexcept;
 
     [[nodiscard]] Ex<void> erase_effect(FfEffectId id) const noexcept;
@@ -56,6 +61,8 @@ public:
     [[nodiscard]] Ex<FfEffectId> upload_effect(const ff_effect& e) const noexcept;
 
     [[nodiscard]] Ex<void> play(FfEffectId id) const noexcept;
+
+    [[nodiscard]] Ex<void> set_autocentre(FfLevel level) const noexcept;
 
 private:
     explicit Evdev(UniqueFd fd) noexcept : fd_(std::move(fd)) {}

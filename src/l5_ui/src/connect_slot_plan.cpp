@@ -36,6 +36,17 @@ ConnectSlotPlan::ConnectSlotPlan(const HdPlanInputs& in, RowCount slots) : ctx_(
         refs_.emplace_back(row);
 }
 
+void ConnectSlotPlan::insert_before(SlotId at, std::span<const std::reference_wrapper<IRow>> rows) {
+    TASTY_SEAT_BODY(ConnectSlotPlan);
+    auto pos = refs_.begin();
+    for (const HdSlotRow& slot : slots_) {
+        if (slot.slot() == at)
+            break;
+        ++pos;
+    }
+    refs_.insert(pos, rows.begin(), rows.end());
+}
+
 std::span<const std::reference_wrapper<IRow>> ConnectSlotPlan::rows() const {
     TASTY_SEAT_BODY(ConnectSlotPlan);
     return refs_;

@@ -10,12 +10,17 @@
 #include "app/core_scope.h"
 #include "app/xml_kind.h"
 #include "app/path_text.h"
+#include "app/services_view.h"
+#include "app/trial.h"
 #include "app/types.h"
 #include "cores/tas/ram_image_recipe.h"
+#include "cores/load_choice.h"
 #include "cores/types.h"
 #include "infra/fixed_str.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
+#include "os/host_values.h"
+#include "proto/link_op.h"
 #include "proto/reset_edge.h"
 #include "proto/types.h"
 #include "svc/config/ini_edit.h"
@@ -46,6 +51,16 @@ struct UiRequest {
         SdramDetected,
         SwitchIni,
         SetIniKey,
+        SetServiceSwitch,
+        SetTimeZone,
+        SetStorageDevice,
+        ReadServices,
+        TrialSetting,
+        TrialEnd,
+        Rescue,
+        ResetCoreDefaults,
+        RunScript,
+        StopScript,
         kCount,
     };
 
@@ -86,7 +101,8 @@ struct UiRequest {
     struct LoadFile {
         static constexpr Kind kKind = Kind::LoadFile;
         proto::IoIndex index{};
-        std::uint8_t pad_ = 0;
+
+        cores::LoadChoice choice{};
         proto::ItemOrdinal item{};
         CoreScope scope{};
         PathText path{};
@@ -111,6 +127,9 @@ struct UiRequest {
         static constexpr Kind kKind = Kind::ResetCore;
         proto::ResetEdge edge{};
         CoreScope scope{};
+        std::uint8_t pad_[2]{};
+
+        proto::LinkOp::WriteStatus select{};
     };
 
     struct Reboot {
@@ -149,6 +168,56 @@ struct UiRequest {
         svc::IniEdit edit{};
     };
 
+    struct SetServiceSwitch {
+        static constexpr Kind kKind = Kind::SetServiceSwitch;
+        ServiceSwitch which = ServiceSwitch::kCount;
+        SwitchValue value = SwitchValue::Off;
+    };
+
+    struct SetTimeZone {
+        static constexpr Kind kKind = Kind::SetTimeZone;
+        os::TzName zone{};
+    };
+
+    struct SetStorageDevice {
+        static constexpr Kind kKind = Kind::SetStorageDevice;
+        StorageDevice device = StorageDevice::SdCard;
+    };
+
+    struct ReadServices {
+        static constexpr Kind kKind = Kind::ReadServices;
+    };
+
+    struct TrialSetting {
+        static constexpr Kind kKind = Kind::TrialSetting;
+        svc::IniEdit edit{};
+    };
+
+    struct TrialEnd {
+        static constexpr Kind kKind = Kind::TrialEnd;
+        TrialEndAct end = TrialEndAct::Revert;
+    };
+
+    struct Rescue {
+        static constexpr Kind kKind = Kind::Rescue;
+        RescueAct act = RescueAct::SafePicture;
+    };
+
+    struct ResetCoreDefaults {
+        static constexpr Kind kKind = Kind::ResetCoreDefaults;
+        CoreScope scope{};
+    };
+
+    struct RunScript {
+        static constexpr Kind kKind = Kind::RunScript;
+        PathText path{};
+    };
+
+    struct StopScript {
+        static constexpr Kind kKind = Kind::StopScript;
+        CorrelationTag run{};
+    };
+
     using Alternatives = std::tuple<
         LoadCore,
         SaveConfig,
@@ -164,7 +233,17 @@ struct UiRequest {
         LoadRamImage,
         SdramDetected,
         SwitchIni,
-        SetIniKey>;
+        SetIniKey,
+        SetServiceSwitch,
+        SetTimeZone,
+        SetStorageDevice,
+        ReadServices,
+        TrialSetting,
+        TrialEnd,
+        Rescue,
+        ResetCoreDefaults,
+        RunScript,
+        StopScript>;
 
     Kind kind = Kind::LoadCore;
     std::uint8_t pad_[3]{};

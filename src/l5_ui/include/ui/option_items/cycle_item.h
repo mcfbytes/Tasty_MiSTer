@@ -13,6 +13,8 @@ class CycleItem final : public OptionItem {
 public:
     CycleItem() noexcept : OptionItem(Kind::Cycle) {}
 
+    [[nodiscard]] std::optional<BitField> cycle_field() const noexcept override { return bits; }
+
     [[nodiscard]] std::string_view shown_value(const Look& look) const;
 
 private:

@@ -3,6 +3,7 @@
 
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
+#include "os/host_values.h"
 #include "os/kernel_rt.h"
 #include "proto/types.h"
 #include "ui/session_facts.h"
@@ -20,6 +21,10 @@ struct SystemFacts {
     bool usb_mounted = false;
 
     KernelRt kernel = KernelRt::Unknown;
+
+    os::KernelRelease kernel_release{};
+
+    FixedStr<24, StrFit::Clip> board{};
 };
 
 }

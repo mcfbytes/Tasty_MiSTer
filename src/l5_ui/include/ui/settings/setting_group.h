@@ -28,6 +28,7 @@ enum class SettingGroup : std::uint8_t {
     ControllersAutofire,
     ControllersPointer,
     ControllersMore,
+    Network,
     Storage,
     MenuStartup,
     MenuLook,
@@ -39,7 +40,10 @@ enum class SettingGroup : std::uint8_t {
     SystemDeveloper,
     SystemAlphabetical,
     SystemUnwired,
+    SystemRestart,
     CoreOverrides,
+    Find,
+    Changed,
     kCount,
 };
 
@@ -89,10 +93,16 @@ inline constexpr auto kSettingGroups = std::to_array<SettingGroupInfo>({
      .page = PageId::HdControllers},
     {.group = SettingGroup::ControllersDevices,
      .title = "Devices",
-     .parent = SettingGroup::Controllers},
+     .icon = app::hd::IconId::Controller,
+     .parent = SettingGroup::Controllers,
+     .drawn = SettingGroupInfo::Drawn::Plan,
+     .page = PageId::HdControllerDevices},
     {.group = SettingGroup::ControllersPlayers,
      .title = "Players",
-     .parent = SettingGroup::Controllers},
+     .icon = app::hd::IconId::PlayerChip,
+     .parent = SettingGroup::Controllers,
+     .drawn = SettingGroupInfo::Drawn::Plan,
+     .page = PageId::HdControllerPlayers},
     {.group = SettingGroup::ControllersBluetooth,
      .title = "Bluetooth",
      .icon = app::hd::IconId::Bluetooth,
@@ -108,6 +118,12 @@ inline constexpr auto kSettingGroups = std::to_array<SettingGroupInfo>({
     {.group = SettingGroup::ControllersMore,
      .title = "More input options",
      .parent = SettingGroup::Controllers},
+    {.group = SettingGroup::Network,
+     .title = "Network",
+     .icon = app::hd::IconId::Network,
+     .parent = SettingGroup::Hub,
+     .drawn = SettingGroupInfo::Drawn::Plan,
+     .page = PageId::Network},
     {.group = SettingGroup::Storage,
      .title = "Storage",
      .icon = app::hd::IconId::Storage,
@@ -145,10 +161,21 @@ inline constexpr auto kSettingGroups = std::to_array<SettingGroupInfo>({
      .title = "Not implemented settings",
      .parent = SettingGroup::SystemDeveloper,
      .specialised = true},
+    {.group = SettingGroup::SystemRestart, .title = "Restart", .parent = SettingGroup::System},
     {.group = SettingGroup::CoreOverrides,
      .title = "Overrides for this core",
      .drawn = SettingGroupInfo::Drawn::Unbuilt,
      .page = PageId::None},
+    {.group = SettingGroup::Find,
+     .title = "Find a setting",
+     .icon = app::hd::IconId::Search,
+     .parent = SettingGroup::Hub,
+     .specialised = true},
+    {.group = SettingGroup::Changed,
+     .title = "Changed settings",
+     .icon = app::hd::IconId::Changes,
+     .parent = SettingGroup::Hub,
+     .specialised = true},
 });
 
 consteval bool setting_groups_are_ordinal() {
@@ -170,9 +197,7 @@ struct SettingShortPage {
     SettingGroup group = SettingGroup::kCount;
 };
 
-inline constexpr auto kShortPages = std::to_array<SettingShortPage>({
-    {.group = SettingGroup::Sound},
-});
+inline constexpr std::array<SettingShortPage, 0> kShortPages{};
 
 [[nodiscard]] constexpr bool is_short_page(SettingGroup g) noexcept {
     for (const SettingShortPage& s : kShortPages)

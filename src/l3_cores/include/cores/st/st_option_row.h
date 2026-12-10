@@ -29,7 +29,7 @@ public:
 
     struct Facts {
         st_ctrl::CtrlWord system_ctrl{};
-        std::uint32_t ext_ctrl = 0;
+        st_ctrl::ExtWord ext_ctrl{};
         std::array<std::string_view, 2> floppy{};
         infra::IndexedArray<AcsiFact, 2, AcsiTarget> acsi{};
         std::string_view tos{};
@@ -38,7 +38,12 @@ public:
 
     struct Write {
         std::optional<st_ctrl::CtrlWord> system_ctrl{};
-        std::optional<std::uint32_t> ext_ctrl{};
+        std::optional<st_ctrl::ExtWord> ext_ctrl{};
+    };
+
+    struct Pulse {
+        Write raise{};
+        Write release{};
     };
 
     [[nodiscard]] static const StOptionRow& of(StOption o) noexcept;
@@ -50,6 +55,8 @@ public:
 
     [[nodiscard]] OptionRowView file_view(const Facts& f, std::span<char> text) const noexcept;
     [[nodiscard]] Ex<Write> cycle_set(const Facts& f, proto::FieldValue choice) const;
+
+    [[nodiscard]] Ex<Pulse> pulse(const Facts& f) const;
 
     StOptionRow(const StOptionRow&) = delete;
     StOptionRow& operator=(const StOptionRow&) = delete;
@@ -69,6 +76,9 @@ private:
         std::span<char> text
     ) const noexcept;
     [[nodiscard]] virtual Ex<Write> on_cycle_set(const Facts& f, proto::FieldValue choice) const;
+    [[nodiscard]] virtual Ex<Pulse> on_pulse(const Facts& f) const;
+
+    [[nodiscard]] Error refusal(infra::ErrorSite at) const noexcept;
 
     StOption id_;
 };
@@ -134,6 +144,16 @@ private:
         const OptionRow::CycleArm& r
     ) const noexcept override;
     [[nodiscard]] Ex<Write> on_cycle_set(const Facts& f, proto::FieldValue choice) const override;
+};
+
+class StOptionRowMt32Notes final : public StOptionRow {
+    TASTY_SEAT_RESIDENT(RT);
+
+public:
+    constexpr StOptionRowMt32Notes() noexcept : StOptionRow(StOption::Mt32Notes) {}
+
+private:
+    [[nodiscard]] Ex<Pulse> on_pulse(const Facts& f) const override;
 };
 
 class StOptionRowFloppy final : public StOptionRow {

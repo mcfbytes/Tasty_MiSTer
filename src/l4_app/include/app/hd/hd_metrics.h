@@ -7,65 +7,71 @@
 #include <cstdint>
 #include <utility>
 
+#include "app/hd/hd_px.h"
+#include "app/hd/hd_reading.h"
 #include "app/hd/icon_edge.h"
 #include "app/output_size.h"
+#include "infra/percent.h"
 
 namespace mister::app::hd {
 
-[[nodiscard]] constexpr std::int32_t hd_sep_h(std::int32_t row_h) noexcept {
+[[nodiscard]] constexpr HdPx hd_sep_h(HdPx row_h) noexcept {
     constexpr std::int32_t kSeparatorDivisor = 2;
     return row_h / kSeparatorDivisor;
 }
 
 struct HdMetrics {
-    std::int32_t tier = 720;
-    std::int32_t font_hero = 0;
-    std::int32_t font_title = 0;
-    std::int32_t font_section = 0;
-    std::int32_t font_body = 0;
-    std::int32_t font_caption = 0;
-    std::int32_t font_small = 0;
-    std::int32_t inset_x = 0;
-    std::int32_t inset_y = 0;
-    std::int32_t pad_right = 0;
-    std::int32_t header_gap = 0;
-    std::int32_t list_top = 0;
-    std::int32_t help_top = 0;
-    std::int32_t help_pad = 0;
-    std::int32_t gap = 0;
-    std::int32_t row_h = 0;
-    std::int32_t row_pad = 0;
-    std::int32_t card_pad = 0;
-    std::int32_t radius_md = 0;
-    std::int32_t radius_sm = 0;
-    std::int32_t stroke = 1;
-    std::int32_t focus_stroke = 1;
-    std::int32_t ring_w = 1;
-    std::int32_t press_edge = 1;
-    std::int32_t glyph = 0;
+    HdPx tier{720};
+    HdPx font_hero{};
+    HdPx font_title{};
+    HdPx font_section{};
+    HdPx font_body{};
+    HdPx font_caption{};
+    HdPx font_small{};
+    HdPx inset_x{};
+    HdPx inset_y{};
+    HdPx pad_right{};
+    HdPx header_gap{};
+    HdPx list_top{};
+    HdPx help_top{};
+    HdPx help_pad{};
+    HdPx gap{};
+    HdPx row_h{};
+    HdPx row_pad{};
+    HdPx card_pad{};
+    HdPx radius_md{};
+    HdPx radius_sm{};
+    HdPx stroke{1};
+    HdPx focus_stroke{1};
+    HdPx ring_w{1};
+    HdPx press_edge{1};
+    HdPx glyph{};
     IconEdge icon{};
     IconEdge icon_hub{};
-    std::int32_t button_h = 0;
-    std::int32_t track_h = 0;
+    HdPx button_h{};
+    HdPx track_h{};
 };
 
-[[nodiscard]] constexpr std::int32_t hd_tier(OutputPixels h) noexcept {
-    constexpr std::array<std::pair<std::uint32_t, std::int32_t>, 4> kCeilings{
-        {{400, 240}, {520, 480}, {660, 540}, {900, 720}}
+[[nodiscard]] constexpr HdPx hd_tier(OutputPixels h) noexcept {
+    constexpr std::array<std::pair<OutputPixels, HdPx>, 4> kCeilings{
+        {{OutputPixels{400}, HdPx{240}},
+         {OutputPixels{520}, HdPx{480}},
+         {OutputPixels{660}, HdPx{540}},
+         {OutputPixels{900}, HdPx{720}}}
     };
-    constexpr std::int32_t kTop = 1080;
+    constexpr HdPx kTop{1080};
     for (const auto& [below, tier] : kCeilings)
-        if (h < OutputPixels::of(below))
+        if (h < below)
             return tier;
     return kTop;
 }
 
 [[nodiscard]] constexpr HdMetrics hd_metrics(OutputSize out) noexcept {
     struct Rung {
-        std::int32_t tier;
-        std::int32_t hero, title, section, body, caption, small;
+        HdPx tier;
+        HdPx hero, title, section, body, caption, small;
         IconEdge icon, icon_hub;
-        std::int32_t radius_md, radius_sm;
+        HdPx radius_md, radius_sm;
     };
 
     constexpr Rung kLadder[] = {
@@ -77,25 +83,26 @@ struct HdMetrics {
     };
     constexpr std::size_t kDefaultRung = 3;
 
-    constexpr std::int32_t kBaseTier = 720, kHalf = 2;
+    constexpr HdPx kBaseTier{720};
 
-    constexpr std::int32_t kPadRight = 28, kHeaderGap = 4, kListTop = 116, kHelpPad = 16,
-                           kHelpBar = 56, kGap = 12, kRowH = 42, kRowPad = 12, kCardPad = 7,
-                           kGlyph = 24, kButtonH = 56, kTrackH = 8;
+    constexpr HdPx kPadRight{28}, kHeaderGap{4}, kListTop{116}, kHelpPad{16}, kHelpBar{56},
+        kGap{12}, kRowH{42}, kRowPad{12}, kCardPad{7}, kGlyph{24}, kButtonH{56}, kTrackH{8};
 
-    constexpr std::uint8_t kInsetPct = 5;
-    constexpr std::int32_t kMille = 1000, kMilleRound = kMille / 2, kStrokeMille = 2,
-                           kFocusMille = 4, kRingMille = 6, kPressMille = 8;
+    constexpr infra::Percent kInset = infra::Percent::clamped(5);
+    constexpr std::uint32_t kMille = 1000;
+    constexpr Ratio kStroke{.num = Ratio::Term::of(2), .den = Ratio::Term::of(kMille)};
+    constexpr Ratio kFocus{.num = Ratio::Term::of(4), .den = Ratio::Term::of(kMille)};
+    constexpr Ratio kRing{.num = Ratio::Term::of(6), .den = Ratio::Term::of(kMille)};
+    constexpr Ratio kPress{.num = Ratio::Term::of(8), .den = Ratio::Term::of(kMille)};
+    constexpr HdPx kHairline{1};
     HdMetrics m{};
     m.tier = hd_tier(out.h);
     Rung r = kLadder[kDefaultRung];
     for (const Rung& x : kLadder)
         if (x.tier == m.tier)
             r = x;
-    const auto k = [t = m.tier](std::int32_t base720) {
-        return (base720 * t + kBaseTier / kHalf) / kBaseTier;
-    };
-    const std::int32_t ih = out.bounds().h;
+    const Ratio at_tier = m.tier.over(kBaseTier);
+    const HdPx ih = HdPx::of(out.h);
     m.font_hero = r.hero;
     m.font_title = r.title;
     m.font_section = r.section;
@@ -104,37 +111,31 @@ struct HdMetrics {
     m.font_small = r.small;
     m.radius_md = r.radius_md;
     m.radius_sm = r.radius_sm;
-    const HdRect insets =
-        OutputSize{
-            .w = out.w.percent_rounded(Percent::of(kInsetPct)),
-            .h = out.h.percent_rounded(Percent::of(kInsetPct))
-        }
-            .bounds();
-    m.inset_x = insets.w;
-    m.inset_y = insets.h;
-    m.pad_right = k(kPadRight);
-    m.header_gap = k(kHeaderGap);
-    m.list_top = m.inset_y + k(kListTop);
-    m.help_pad = k(kHelpPad);
-    m.help_top = ih - (m.inset_y + k(kHelpBar));
-    m.gap = k(kGap);
-    m.row_h = k(kRowH);
-    m.row_pad = k(kRowPad);
-    m.card_pad = k(kCardPad);
-    m.stroke = std::max<std::int32_t>(1, (ih * kStrokeMille + kMilleRound) / kMille);
-    m.focus_stroke = std::max<std::int32_t>(1, (ih * kFocusMille + kMilleRound) / kMille);
-    m.ring_w = std::max<std::int32_t>(1, (ih * kRingMille + kMilleRound) / kMille);
-    m.press_edge = std::max<std::int32_t>(1, (ih * kPressMille + kMilleRound) / kMille);
-    m.glyph = k(kGlyph);
+    m.inset_x = HdPx::of(out.w.percent_rounded(kInset));
+    m.inset_y = HdPx::of(out.h.percent_rounded(kInset));
+    m.pad_right = kPadRight.scaled(at_tier);
+    m.header_gap = kHeaderGap.scaled(at_tier);
+    m.list_top = m.inset_y + kListTop.scaled(at_tier);
+    m.help_pad = kHelpPad.scaled(at_tier);
+    m.help_top = ih - (m.inset_y + kHelpBar.scaled(at_tier));
+    m.gap = kGap.scaled(at_tier);
+    m.row_h = kRowH.scaled(at_tier);
+    m.row_pad = kRowPad.scaled(at_tier);
+    m.card_pad = kCardPad.scaled(at_tier);
+    m.stroke = std::max(kHairline, ih.scaled(kStroke));
+    m.focus_stroke = std::max(kHairline, ih.scaled(kFocus));
+    m.ring_w = std::max(kHairline, ih.scaled(kRing));
+    m.press_edge = std::max(kHairline, ih.scaled(kPress));
+    m.glyph = kGlyph.scaled(at_tier);
     m.icon = r.icon;
     m.icon_hub = r.icon_hub;
-    m.button_h = k(kButtonH);
-    m.track_h = k(kTrackH);
+    m.button_h = kButtonH.scaled(at_tier);
+    m.track_h = kTrackH.scaled(at_tier);
     return m;
 }
 
-[[nodiscard]] constexpr HdMetrics hd_under_band(HdMetrics m, std::int32_t band_h) noexcept {
-    if (band_h <= 0)
+[[nodiscard]] constexpr HdMetrics hd_under_band(HdMetrics m, HdPx band_h) noexcept {
+    if (band_h <= HdPx{})
         return m;
     m.list_top = m.list_top - m.inset_y + m.gap;
     m.inset_y = m.gap;
@@ -142,38 +143,45 @@ struct HdMetrics {
     return m;
 }
 
-[[nodiscard]] constexpr HdMetrics hd_snap_type(HdMetrics m, std::uint8_t em) noexcept {
-    if (em == 0)
+[[nodiscard]] constexpr HdMetrics hd_reading_type(HdMetrics m, HdTextSize size) noexcept {
+    if (size == HdTextSize::Normal)
         return m;
-    const std::int32_t e = em;
-    constexpr std::int32_t kHalves = 2, kBodyRowNum = 3, kBodyRowDen = 4;
-    const auto snap = [e](std::int32_t v) {
-        const std::int32_t q = v / e + (kHalves * (v % e) > e ? 1 : 0);
-        return std::max<std::int32_t>(1, q) * e;
-    };
-    const std::int32_t body_up = std::max<std::int32_t>(1, (m.font_body + e - 1) / e);
-    const std::int32_t body_fits = std::max<std::int32_t>(
-        1,
-        m.row_h * kBodyRowNum / kBodyRowDen / e
-    );
-    m.font_hero = snap(m.font_hero);
-    m.font_section = snap(m.font_section);
-    m.font_body = std::min(body_up, body_fits) * e;
-    m.font_title = m.font_body + e;
-    m.font_caption = snap(m.font_caption);
-    m.font_small = snap(m.font_small);
+    constexpr Ratio kStep{.num = Ratio::Term::of(5), .den = Ratio::Term::of(4)};
+    m.font_hero = m.font_hero.scaled(kStep);
+    m.font_title = m.font_title.scaled(kStep);
+    m.font_section = m.font_section.scaled(kStep);
+    m.font_body = m.font_body.scaled(kStep);
+    m.font_caption = m.font_caption.scaled(kStep);
+    m.font_small = m.font_small.scaled(kStep);
+    m.row_h = m.row_h.scaled(kStep);
+    m.button_h = m.button_h.scaled(kStep);
+    m.list_top = m.inset_y + (m.list_top - m.inset_y).scaled(kStep);
     return m;
 }
 
-[[nodiscard]] constexpr std::int32_t hd_art_pixel(
-    const HdMetrics& snapped,
-    std::uint8_t em
-) noexcept {
-    constexpr std::int32_t kBevelThirds = 3;
+[[nodiscard]] constexpr HdMetrics hd_snap_type(HdMetrics m, std::uint8_t em) noexcept {
     if (em == 0)
-        return 1;
-    const std::int32_t frame = (snapped.card_pad + snapped.stroke) / kBevelThirds;
-    return std::max<std::int32_t>(1, std::min<std::int32_t>(snapped.font_body / em, frame));
+        return m;
+    const HdPx e = HdPx::of(em);
+    constexpr Ratio kBodyRow{.num = Ratio::Term::of(3), .den = Ratio::Term::of(4)};
+    const HdPx body_up = m.font_body.up_to_multiple(e);
+    const HdPx body_fits = m.row_h.scaled_down(kBodyRow).down_to_multiple(e);
+    m.font_hero = m.font_hero.nearest_multiple(e);
+    m.font_section = m.font_section.nearest_multiple(e);
+    m.font_body = std::min(body_up, body_fits);
+    m.font_title = m.font_body + e;
+    m.font_caption = m.font_caption.nearest_multiple(e);
+    m.font_small = m.font_small.nearest_multiple(e);
+    return m;
+}
+
+[[nodiscard]] constexpr HdPx hd_art_pixel(const HdMetrics& snapped, std::uint8_t em) noexcept {
+    constexpr std::int32_t kBevelThirds = 3;
+    constexpr HdPx kOnePixel{1};
+    if (em == 0)
+        return kOnePixel;
+    const HdPx frame = (snapped.card_pad + snapped.stroke) / kBevelThirds;
+    return std::max(kOnePixel, std::min(snapped.font_body / std::int32_t{em}, frame));
 }
 
 }

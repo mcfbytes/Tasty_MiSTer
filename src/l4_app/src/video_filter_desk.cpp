@@ -185,8 +185,7 @@ void VideoFilterDesk::reset_to_defaults() {
     owe_all_();
 }
 
-std::unique_ptr<svc::video::FilterSet> VideoFilterDesk::load(const LoadInputs& in) {
-    TASTY_SEAT_BODY(VideoFilterDesk);
+void VideoFilterDesk::take_inputs_(const LoadInputs& in) {
     in_.core.assign(in.core);
     for (const svc::video::ScalerSlotIndex slot : svc::video::kScalerSlotOrder)
         in_.seeds[slot].assign(in.seeds[slot]);
@@ -194,6 +193,11 @@ std::unique_ptr<svc::video::FilterSet> VideoFilterDesk::load(const LoadInputs& i
     in_.shmask_default.assign(in.shmask_default);
     in_.shmask_mode_default = in.shmask_mode_default;
     in_.direct_video = in.direct_video;
+}
+
+std::unique_ptr<svc::video::FilterSet> VideoFilterDesk::load(const LoadInputs& in) {
+    TASTY_SEAT_BODY(VideoFilterDesk);
+    take_inputs_(in);
 
     tables_.clear();
     svc::video::BuiltFilterSet built = compose_(CfgSource::Card);
@@ -204,6 +208,15 @@ std::unique_ptr<svc::video::FilterSet> VideoFilterDesk::load(const LoadInputs& i
     mask_owed_ = true;
     loaded_ = true;
     return std::move(built.set);
+}
+
+void VideoFilterDesk::reseed(const LoadInputs& in) {
+    TASTY_SEAT_BODY(VideoFilterDesk);
+    if (!loaded_)
+        return;
+    take_inputs_(in);
+    (void)compose_(CfgSource::Card);
+    owe_all_();
 }
 
 svc::video::BuiltFilterSet VideoFilterDesk::compose_(CfgSource source) {

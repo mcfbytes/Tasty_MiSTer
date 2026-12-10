@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/mra/arcade_facts.h"
+#include "cores/mra/manifest_dips.h"
 
 #include <array>
 #include <cstdint>
@@ -16,7 +17,7 @@ namespace mister::cores::mra {
 namespace {
 
 mra::DipWord saved_dips(const svc::Vfs& vfs, std::string_view name, mra::DipWord def) {
-    auto f = vfs.open(svc::card_rel({svc::kConfigDir, "dips", name}), svc::OpenMode::Read);
+    auto f = vfs.open(svc::card_rel({svc::kConfigDir, svc::kDipsDir, name}), svc::OpenMode::Read);
     if (!f)
         return def;
     mra::DipWord::Bytes raw{};
@@ -78,6 +79,21 @@ mra::DipWord saved_dips(const svc::Vfs& vfs, std::string_view name, mra::DipWord
     f.switches = std::move(doc.switches);
     f.dip_cur = saved_dips(vfs, f.dip_name, f.switches.dip_def);
     return out;
+}
+
+Ex<std::optional<ManifestDips>> read_manifest_dips(
+    const CoreManifest& manifest,
+    const svc::Vfs& vfs
+) {
+    auto doc = read_arcade_document(manifest.text, manifest.path, vfs);
+    if (!doc)
+        return std::unexpected(doc.error());
+    ArcadeFacts& facts = doc->facts;
+    if (facts.switches.rows.empty() || facts.dip_name.empty())
+        return std::optional<ManifestDips>{};
+    return std::optional<ManifestDips>{
+        ManifestDips{.switches = std::move(facts.switches), .dip_name = std::move(facts.dip_name)}
+    };
 }
 
 }

@@ -10,6 +10,7 @@
 #include "svc/connect/connect_request.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/privacy_mask.h"
 #include "ui/slot_range.h"
 
 namespace mister::ui {
@@ -75,16 +76,20 @@ bool WifiNetworksPlan::slot_shown(SlotId slot) const {
 app::hd::PageDescription::Row WifiNetworksPlan::slot_describe(SlotId slot) const {
     TASTY_SEAT_BODY(WifiNetworksPlan);
     if (slot.is(Slot::Status))
-        return connect_row(RowKind::Value, "Wi-Fi", wifi_cell(views().wifi).view());
+        return connect_row(
+            RowKind::Value,
+            "Wi-Fi",
+            wifi_cell(views().wifi, privacy_mask_of(ctx_)).view()
+        );
     infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(), slot);
     if (!row)
         return connect_row(RowKind::Action, kHidden);
-    const os::connect::Ssid::Display shown = row->ssid.display();
-    return connect_row(
-        RowKind::Value,
-        shown.view().empty() ? kHidden : shown.view(),
-        scan_cell(*row).view()
-    );
+    const os::connect::Ssid::Display name = row->ssid.display();
+    if (name.view().empty())
+        return connect_row(RowKind::Value, kHidden, scan_cell(*row).view());
+    const std::string shown = privacy_mask_of(ctx_)
+                                  .shown(PrivateKind::WifiName, name.view(), false);
+    return connect_row(RowKind::Value, shown, scan_cell(*row).view());
 }
 
 Transition WifiNetworksPlan::slot_select(SlotId slot) {

@@ -7,7 +7,6 @@
 
 #include "app/hd_rect.h"
 #include "app/output_pixels.h"
-#include "app/percent.h"
 #include "app/types.h"
 #include "os/screen_types.h"
 

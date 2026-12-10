@@ -102,7 +102,7 @@ private:
     std::uint8_t vote_next_ = 0;
 
     CoreFrameGap cell_off_{};
-    std::uint32_t cell_epoch_ = 0;
+    CoreFrameEpoch cell_epoch_{};
 };
 
 }

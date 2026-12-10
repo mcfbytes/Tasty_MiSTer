@@ -23,11 +23,13 @@ class DipsPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
+    static constexpr PageId kId = PageId::ArcadeDip;
+
     explicit DipsPage(const app::DipTable& table) noexcept : table_(&table) {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(DipsPage);
-        return PageId::ArcadeDip;
+        return kId;
     }
 
     void on_enter(PageContext& ctx) override;

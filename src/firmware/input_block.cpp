@@ -23,6 +23,7 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
       joymap_{
           .arm = w.wires.capture_arm_,
           .hit = w.wires.capture_hit_,
+          .frame = w.wires.capture_frame_,
           .hotplug = w.hotplug,
           .input_ctrl = w.input_ctrl.kicker()
       },
@@ -46,7 +47,12 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
       ),
       input_build_{
           w.plat.vfs,
-          app::input::InputBuild::Ends{w.wires.core_facts_, w.hotplug, w.input_ctrl.kicker()},
+          app::input::InputBuild::Ends{
+              .facts = w.wires.core_facts_,
+              .hotplug = w.hotplug,
+              .input_ctrl = w.input_ctrl.kicker(),
+              .rules = infra::OptRef<const svc::input::InputRulesCell>{w.input_rules}
+          },
           w.plat.input_dir
       },
       led_watch_(open_led_watch_(w)),
@@ -71,13 +77,10 @@ InputBlock::Parts InputBlock::parts() noexcept {
     };
 }
 
-void InputBlock::latch_cfg(
-    std::span<const svc::input::DeadzoneRule> deadzones,
-    bool rumble
-) noexcept {
-    input_build_.set_cfg_deadzone_rules(deadzones);
+void InputBlock::latch_cfg() noexcept {
+    input_build_.latch_rules();
     if (input_pipeline_)
-        input_pipeline_->latch_cfg(deadzones, rumble);
+        input_pipeline_->latch_rules();
 }
 
 std::optional<app::input::HostLedWatch> InputBlock::open_led_watch_(const InputWiring& w) noexcept {
@@ -132,6 +135,13 @@ std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputW
             .pads = infra::OptRef<app::input::LwPadEndpoint>{lw_pad_},
             .core_facts = w.wires.core_facts_,
             .rumble_levels = infra::OptRef<const app::RumbleLevelsCell>{w.rumble_levels},
+            .rules = infra::OptRef<const svc::input::InputRulesCell>{w.input_rules},
+            .roster = infra::OptRef<app::input::DeviceRosterCell>{w.wires.device_roster_},
+            .capture_frame = infra::OptRef<app::input::CaptureFrameCell>{w.wires.capture_frame_},
+            .bt_idle = infra::OptRef<app::input::BtIdleCell>{w.wires.bt_idle_},
+            .players_reset = infra::OptRef<const xthread::WakeFlag>{w.wires.players_reset_},
+            .notice = infra::OptRef<app::input::InputNoticeCell>{w.wires.input_notice_},
+            .core_frames = infra::OptRef<const app::CoreFrameCell>{w.core_frames},
         }
     };
 }

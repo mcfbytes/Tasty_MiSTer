@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -21,7 +22,18 @@ public:
 
     [[nodiscard]] static Ex<Ipv4Addr> parse(std::string_view text) noexcept;
 
+    [[nodiscard]] static constexpr Ipv4Addr of_octets(
+        std::span<const std::uint8_t, kOctets> octets
+    ) noexcept {
+        Ipv4Addr out;
+        for (std::size_t i = 0; i < kOctets; ++i)
+            out.octets_[i] = octets[i];
+        return out;
+    }
+
     [[nodiscard]] bool is_link_local() const noexcept;
+
+    [[nodiscard]] bool is_private() const noexcept;
 
     class Text {
     public:

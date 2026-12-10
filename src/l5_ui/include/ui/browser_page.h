@@ -13,15 +13,29 @@
 #include "ui/browse_source.h"
 #include "ui/browser_session.h"
 #include "ui/page.h"
+#include "svc/core_names.h"
 #include "svc/types.h"
 
 namespace mister::ui {
 
 char browser_ascii_key(proto::KeyCode code) noexcept;
 
-[[nodiscard]] std::string display_name(const BrowserEntry& e, bool cores);
+struct EntryLook {
+    bool hide_datecode = false;
+    infra::OptRef<const svc::CoreNames> names{};
+};
 
-[[nodiscard]] std::string hd_entry_label(const BrowserEntry& e, bool cores);
+[[nodiscard]] std::string display_name(
+    const BrowserEntry& e,
+    bool cores,
+    const EntryLook& look = {}
+);
+
+[[nodiscard]] std::string hd_entry_label(
+    const BrowserEntry& e,
+    bool cores,
+    const EntryLook& look = {}
+);
 
 class BrowserPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
@@ -44,6 +58,8 @@ public:
     }
 
     void on_enter(PageContext& ctx) override;
+
+    Transition on_tick(PageContext& ctx) override;
 
     bool walk(PageWalk& out) const override;
     Transition handle(const UiEvent& ev) override;
@@ -87,6 +103,12 @@ public:
     }
 
 private:
+    void follow_menu_(const PageContext& ctx) noexcept;
+
+    void load_names_(const PageContext& ctx);
+    EntryLook look_() const noexcept;
+
+    bool has_pickable_() const noexcept;
     Transition select_current();
 
     bool navigate_(const UiEvent& ev);
@@ -107,6 +129,8 @@ private:
 
     infra::OptRef<app::recents::RecentsStore> recents_{};
     infra::Tally refusals_{};
+    bool hide_datecode_ = false;
+    std::optional<svc::CoreNames> names_{};
 };
 
 }

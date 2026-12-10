@@ -18,6 +18,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "svc/types.h"
 
 namespace mister::svc {
 class Vfs;
@@ -76,7 +77,7 @@ public:
         return refusals_;
     }
 
-    [[nodiscard]] std::uint32_t opens() const noexcept {
+    [[nodiscard]] svc::Generation opens() const noexcept {
         TASTY_SEAT_BODY(CheatStore);
         return opens_;
     }
@@ -95,7 +96,7 @@ private:
     CheatBlob blob_{};
     cores::CheatUnits loaded_{};
     std::uint32_t refusals_ = 0;
-    std::uint32_t opens_ = 0;
+    svc::Generation opens_{};
 };
 
 }

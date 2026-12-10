@@ -66,11 +66,67 @@ consteval bool layout_is_grouped_and_parented() {
     return true;
 }
 
-consteval bool status_rows_on_plan_pages() {
+consteval bool status_rows_are_drawn() {
     for (const SettingLayoutRow& r : kSettingLayout)
         if (r.kind == SettingLayoutRow::Kind::Status
-            && group_info(r.group).drawn != SettingGroupInfo::Drawn::Plan)
+            && group_info(r.group).drawn == SettingGroupInfo::Drawn::Unbuilt)
             return false;
+    for (std::size_t s = 0; s < infra::ordinal(StatusSetting::kCount); ++s) {
+        std::size_t seen = 0;
+        for (const SettingLayoutRow& r : kSettingLayout)
+            if (r.kind == SettingLayoutRow::Kind::Status && infra::ordinal(r.status) == s)
+                ++seen;
+        if (seen != 1u)
+            return false;
+    }
+    return true;
+}
+
+consteval bool gated_rows_are_on_generic_pages() {
+    for (const SettingLayoutRow& r : kSettingLayout) {
+        if (r.gate == RowGate::Always)
+            continue;
+        const bool gateable = r.kind == SettingLayoutRow::Kind::Page
+            || r.kind == SettingLayoutRow::Kind::Status;
+        if (!gateable || group_info(r.group).drawn != SettingGroupInfo::Drawn::Generic)
+            return false;
+    }
+    return true;
+}
+
+consteval bool verb_and_view_rows_on_generic_pages() {
+    for (const SettingLayoutRow& r : kSettingLayout) {
+        const bool built_by_plan = r.kind == SettingLayoutRow::Kind::Verb
+            || r.kind == SettingLayoutRow::Kind::View;
+        if (built_by_plan && group_info(r.group).drawn != SettingGroupInfo::Drawn::Generic)
+            return false;
+    }
+    return true;
+}
+
+consteval bool verbs_and_views_are_laid_out_once() {
+    for (std::size_t v = 0; v < infra::ordinal(SettingVerb::kCount); ++v) {
+        std::size_t seen = 0;
+        for (const SettingLayoutRow& r : kSettingLayout)
+            if (r.kind == SettingLayoutRow::Kind::Verb && infra::ordinal(r.verb) == v) {
+                ++seen;
+                if (r.label.empty())
+                    return false;
+            }
+        if (seen != 1u)
+            return false;
+    }
+    for (std::size_t i = 0; i < kSettingLayout.size(); ++i) {
+        const SettingLayoutRow& r = kSettingLayout[i];
+        if (r.kind != SettingLayoutRow::Kind::View)
+            continue;
+        if (r.pane == StatusPane::kCount || r.label.empty())
+            return false;
+        for (std::size_t j = i + 1; j < kSettingLayout.size(); ++j)
+            if (kSettingLayout[j].kind == SettingLayoutRow::Kind::View
+                && kSettingLayout[j].pane == r.pane)
+                return false;
+    }
     return true;
 }
 
@@ -204,7 +260,19 @@ static_assert(keyed_in_order(kSettingPlacements), "kSettingPlacements: row i is 
 static_assert(keyed_in_order(kSettingWords), "kSettingWords: row i is SettingId i");
 static_assert(layout_is_grouped_and_parented(), "kSettingLayout: groups contiguous, parents agree");
 static_assert(choices_belong_to_choice_rows(), "kSettingChoices: Choice/Toggle keys, contiguous");
-static_assert(status_rows_on_plan_pages(), "kSettingLayout: a Status row is a plan page's");
+static_assert(status_rows_are_drawn(), "kSettingLayout: every Status row is drawn, once each");
+static_assert(
+    gated_rows_are_on_generic_pages(),
+    "kSettingLayout: a gated row is a Page or Status row of a generic page"
+);
+static_assert(
+    verb_and_view_rows_on_generic_pages(),
+    "kSettingLayout: a Verb or View row is a generic page's"
+);
+static_assert(
+    verbs_and_views_are_laid_out_once(),
+    "kSettingLayout: one row per verb, one View row per pane"
+);
 
 inline constexpr bool kTablesComplete = true;
 static_assert(

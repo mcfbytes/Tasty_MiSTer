@@ -4,7 +4,6 @@
 #include <array>
 #include <utility>
 
-#include "app/audio_pump.h"
 #include "app/hd/hd_themes.h"
 #include "app/ui_request.h"
 #include "ui/row_cx.h"
@@ -13,8 +12,9 @@
 #include "ui/settings/setting_group.h"
 #include "ui/settings/setting_layout.h"
 #include "ui/settings/setting_row.h"
+#include "ui/settings/setting_words.h"
 #include "ui/settings/settings_plan.h"
-#include "app/video_filter_desk.h"
+#include "ui/settings/status_setting_rows.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/osd_style_preference.h"
 #include "ui/page_ask.h"
@@ -24,16 +24,21 @@
 namespace mister::ui {
 namespace {
 
-constexpr std::array<std::string_view, 3> kClassicBody{
-    "Switch to the classic menu?",
-    "Switch back from",
-    "System > Use HD OSD.",
+constexpr std::array<std::string_view, 4> kHdMenuOffBody{
+    "Turn the HD menu off?",
+    "The classic menu opens next time.",
+    "To return: System > Use HD OSD,",
+    "or hold the menu button 6 s for Rescue.",
 };
 
 HdAskRow::Spec style_spec(IHdAction& action, infra::OptRef<ConfirmLaunch> confirm) {
-    HdAskRow::Spec
-        s{.label = "Menu style", .body = kClassicBody, .action = action, .confirm = confirm};
-    (void)s.value.assign("HD");
+    HdAskRow::Spec s{
+        .label = words_of(svc::SettingId::OsdStyle).label,
+        .body = kHdMenuOffBody,
+        .action = action,
+        .confirm = confirm
+    };
+    (void)s.value.assign("On");
     return s;
 }
 
@@ -54,25 +59,14 @@ std::optional<app::HdLookField> look_field_of(svc::SettingId id) noexcept {
     return std::nullopt;
 }
 
-std::unique_ptr<IRow> status_row_for(StatusSetting setting, PageContext& ctx) {
-    switch (setting) {
-        case StatusSetting::FrontEndBackground:
-            return std::make_unique<FrontEndBgRow>(ctx);
-        case StatusSetting::kCount:
-            break;
-    }
-    return nullptr;
-}
-
 }
 
 HdDisplayPlan::HdDisplayPlan(const HdPlanInputs& in)
     : ctx_(in.ctx),
       style_(in.style),
       access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm),
-      style_row_(style_spec(classic_, in.ctx.launches.confirm)) {
+      style_row_(style_spec(menu_off_, in.ctx.launches.confirm)) {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    video_proc_ = video_proc_shown_();
     refs_.emplace_back(style_row_);
     for (const SettingLayoutRow& r : kSettingLayout) {
         if (r.group != SettingGroup::MenuLook)
@@ -80,22 +74,16 @@ HdDisplayPlan::HdDisplayPlan(const HdPlanInputs& in)
         if (r.kind == SettingLayoutRow::Kind::Key && r.key == svc::SettingId::OsdStyle)
             continue;
         std::unique_ptr<IRow> row = r.kind == SettingLayoutRow::Kind::Status
-            ? status_row_for(r.status, in.ctx)
+            ? status_setting_row(r.status, in.ctx)
             : settings_row_for(r);
         if (row) {
             refs_.emplace_back(*row);
             owned_.push_back(std::move(row));
         }
     }
-    refs_.emplace_back(video_proc_gate_);
     if (!in.ctx.launches.confirm)
         refusals_.add();
     follow_settings_();
-}
-
-bool HdDisplayPlan::video_proc_shown_() const noexcept {
-    return (ctx_.filters && ctx_.filters->available())
-        || (ctx_.audio && ctx_.audio->filter_answered());
 }
 
 PageId HdDisplayPlan::id() const {
@@ -120,7 +108,6 @@ RowCx HdDisplayPlan::row_cx() const {
 
 void HdDisplayPlan::refresh(const SystemFacts&, const SessionFacts&) {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    video_proc_ = video_proc_shown_();
     follow_settings_();
 }
 
@@ -214,14 +201,15 @@ void HdDisplayPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
     (void)access_.write(id, edit);
 }
 
-Transition HdDisplayPlan::ClassicAction::on_yes() {
-    TASTY_SEAT_BODY(ClassicAction);
+Transition HdDisplayPlan::HdMenuOffAction::on_yes() {
+    TASTY_SEAT_BODY(HdMenuOffAction);
     const svc::SettingValue classic = svc::SettingValue::number(
         svc::SettingNumber::of_enum(app::OsdStyle::Classic)
     );
     if (plan_.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic)))
         ++plan_.published_;
-    return Transition::choose_classic_style();
+    plan_.style_.choose_classic();
+    return Transition::close_all();
 }
 
 }

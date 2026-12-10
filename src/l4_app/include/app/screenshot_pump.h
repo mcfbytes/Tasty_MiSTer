@@ -10,6 +10,8 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/xthread/telemetry.h"
+#include "svc/config_snapshot.h"
 
 namespace mister::app {
 
@@ -17,14 +19,31 @@ class ScreenshotPump : public xthread::ICoworker {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
+    using ConfigSource = xthread::Telemetry<svc::ConfigSnapshot, SeatTag::Main>;
+
     struct Wiring {
         ScreenshotQueue& queue;
         infra::OptRef<IEventSink> sink{};
+        infra::OptRef<const ConfigSource> config{};
     };
 
-    explicit ScreenshotPump(Wiring w) noexcept : shots_(w.queue), sink_(w.sink) {}
+    explicit ScreenshotPump(Wiring w) noexcept
+        : shots_(w.queue),
+          sink_(w.sink),
+          config_(w.config) {}
 
     [[nodiscard]] bool take(std::string_view path, bool scaled) noexcept;
+
+    void set_format(ScreenshotQueue::Format f) noexcept {
+        TASTY_SEAT_BODY(ScreenshotPump);
+        format_ = f;
+    }
+
+    [[nodiscard]] ScreenshotQueue::Format format() const noexcept {
+        TASTY_SEAT_BODY(ScreenshotPump);
+        return format_;
+    }
+
     void serve() noexcept override;
 
     void on_stop() noexcept override;
@@ -40,8 +59,14 @@ public:
     }
 
 private:
+    void follow_format_() noexcept;
+
     ScreenshotQueue& shots_;
     infra::OptRef<IEventSink> sink_;
+    infra::OptRef<const ConfigSource> config_;
+    ConfigSource::Reader config_reader_{};
+    svc::ConfigSnapshot config_body_{};
+    ScreenshotQueue::Format format_ = ScreenshotQueue::Format::Png;
     std::uint32_t armed_ = 0;
     std::uint32_t reaped_ = 0;
 };

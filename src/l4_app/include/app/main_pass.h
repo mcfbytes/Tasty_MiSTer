@@ -11,6 +11,7 @@ namespace mister::app {
 struct MainPassStep {
     enum class Step : std::uint8_t {
         Reap,
+        Scripts,
         Reboot,
         LastOrder,
         HeldLoad,
@@ -25,6 +26,7 @@ struct MainPassStep {
         FrontEnd,
         LauncherSwap,
         Readiness,
+        Live,
         Clock,
         Fabric,
         Upkeep,
@@ -38,6 +40,11 @@ inline constexpr std::array kMainPassSteps{
     MainPassStep{
         MainPassStep::Step::Reap,
         "a bay slot T-RT let go of is freed on the seat that built it"
+    },
+    MainPassStep{
+        MainPassStep::Step::Scripts,
+        "a user script's pipe is read and its child reaped before the reboot step, so "
+        "its lines and its end still reach the pane on a pass a reboot owns"
     },
     MainPassStep{
         MainPassStep::Step::Reboot,
@@ -107,6 +114,12 @@ inline constexpr std::array kMainPassSteps{
         "seat's, with a recovery owed behind a switch"
     },
     MainPassStep{
+        MainPassStep::Step::Live,
+        "the live apply after the watches: a trial's backstop reverts, a new core mode "
+        "re-parses, an owed key-map store retries, and a reload Rescue owes is asked "
+        "before the upkeep, which then stands aside for the switch it starts"
+    },
+    MainPassStep{
         MainPassStep::Step::Upkeep,
         "a live core's upkeep orders only on a settled pass: a load in flight or a "
         "switch standing owns the ring, so it runs after every step that can start one"
@@ -136,26 +149,11 @@ consteval std::size_t pass_position(
 
 consteval bool main_pass_order_holds(const std::array<MainPassStep, kMainPassSteps.size()>& pass) {
     using S = MainPassStep::Step;
-    constexpr std::array kStated{
-        S::Reap,
-        S::Reboot,
-        S::LastOrder,
-        S::HeldLoad,
-        S::Belt,
-        S::Servants,
-        S::SaveStages,
-        S::ParkAcks,
-        S::Program,
-        S::Scanout,
-        S::StartBound,
-        S::Bridge,
-        S::FrontEnd,
-        S::LauncherSwap,
-        S::Readiness,
-        S::Upkeep,
-        S::Clock,
-        S::Fabric
-    };
+    constexpr std::array kStated{S::Reap,     S::Scripts,  S::Reboot,       S::LastOrder,
+                                 S::HeldLoad, S::Belt,     S::Servants,     S::SaveStages,
+                                 S::ParkAcks, S::Program,  S::Scanout,      S::StartBound,
+                                 S::Bridge,   S::FrontEnd, S::LauncherSwap, S::Readiness,
+                                 S::Live,     S::Upkeep,   S::Clock,        S::Fabric};
     static_assert(kStated.size() == static_cast<std::size_t>(S::kCount));
     if (pass.size() != kStated.size())
         return false;

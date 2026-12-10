@@ -21,6 +21,11 @@
 #include "app/frame_demand.h"
 #include "app/identity_record.h"
 #include "app/ini_cell.h"
+#include "app/ini_problems.h"
+#include "app/video_ini_cell.h"
+#include "app/core_mode_cell.h"
+#include "app/bootcore_offer.h"
+#include "app/display_id.h"
 #include "app/ini_parse.h"
 #include "app/info_notice.h"
 #include "app/input/raw_key_edge.h"
@@ -30,10 +35,12 @@
 #include "app/log_lane.h"
 #include "app/mount_status_cell.h"
 #include "app/osd_grant.h"
+#include "app/host_vitals.h"
 #include "app/osd_route.h"
 #include "app/option_cell.h"
 #include "app/pad_grant.h"
 #include "app/pad_route.h"
+#include "app/doc_read_lane.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/rumble_levels.h"
 #include "app/save_extent_cell.h"
@@ -41,6 +48,10 @@
 #include "app/save_state_facts.h"
 #include "app/sector_grant.h"
 #include "app/sector_route.h"
+#include "app/services_view.h"
+#include "app/slot_occupancy.h"
+#include "app/load_choice_ask.h"
+#include "app/uart_view.h"
 #include "app/share_grant.h"
 #include "app/switch_park.h"
 #include "app/sys_grant.h"
@@ -64,6 +75,7 @@
 #include "reactor/core_state.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/unbound_disc.h"
+#include "svc/input/input_rules_cell.h"
 
 namespace mister::fw {
 
@@ -109,6 +121,13 @@ struct DeviceWires {
     );
     app::LinkTxChannel<SeatTag::Ui> ui_inbox_;
     app::IniCell ini_cell_{};
+
+    app::VideoIniCell video_ini_cell_{};
+    app::IniProblemsCell ini_problems_cell_{};
+    app::CoreModeCell core_mode_cell_{};
+
+    app::DisplayIdCell display_id_cell_{};
+    app::BootcoreCell bootcore_cell_{};
     app::LinkRxChannel<SeatTag::Input> input_rx_;
 
     app::LinkTxChannel<SeatTag::Main> main_inbox_;
@@ -122,7 +141,11 @@ struct DeviceWires {
 
     app::recents::UiWriteLane ui_writes_;
 
+    app::DocReadLane doc_reads_;
+
     app::ConfigCell config_cell_{};
+
+    svc::input::InputRulesCell input_rules_{};
     app::IdentityRecordCell identity_record_cell_{};
     app::ConfStrCell conf_str_cell_{};
     app::LadderStateCell ladder_cell_{};
@@ -148,6 +171,13 @@ struct DeviceWires {
     app::MountStatusCell mount_status;
     app::SaveExtentCell save_extent;
     app::FileTxLevelCell file_tx_level;
+
+    app::HostVitalsChannel host_vitals;
+    app::ServicesViewCell services_view{};
+
+    app::SlotOccupancyCell slot_occupancy{};
+    app::LoadChoiceCell load_choice{};
+    app::UartViewCell uart_view{};
 
 private:
     static std::optional<os::EpollSet> open_io_doorbells_(OpenVerdict& verdict) noexcept;

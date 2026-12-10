@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "app/hd/hd_frame_rate.h"
 #include "app/hd/hd_visible_window.h"
 #include "app/lat_stat.h"
 #include "app/log_clock.h"
@@ -20,6 +21,7 @@ namespace mister::app::hd {
 
 struct HdOsdStatus {
     TASTY_SEAT_EXEMPT(boot);
+
     enum class State : std::uint8_t { Off, Ready, Showing, Failed };
     enum class Fail : std::uint8_t { None, NoSlotWindow, RasterInit, PortStuck, Deadline };
     enum class Badge : std::uint8_t { Unknown, Running, Paused };
@@ -27,7 +29,7 @@ struct HdOsdStatus {
     State state = State::Off;
     Fail fail = Fail::None;
     Badge badge = Badge::Unknown;
-    std::uint8_t fps = 0;
+    HdFrameRate fps{};
     std::uint32_t skipped = 0;
     LatStat render_us{};
     LatStat copy_us{};

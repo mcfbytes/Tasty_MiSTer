@@ -2,7 +2,9 @@ add_library(mister_svc STATIC
   src/alt_ini_index.cpp
   src/asset_name.cpp
   src/blank_bank_filter.cpp
+  src/bootcore_match.cpp
   src/browse_rules.cpp
+  src/core_names.cpp
   src/card_writer.cpp
   src/crc32_accumulator.cpp
   src/crc32_extend.cpp
@@ -11,6 +13,8 @@ add_library(mister_svc STATIC
   src/config_field.cpp
   src/config_parser.cpp
   src/ini_document.cpp
+  src/ini_findings.cpp
+  src/ini_rescue_edit.cpp
   src/ini_stamp.cpp
   src/setting_rule.cpp
   src/setting_read.cpp
@@ -76,6 +80,7 @@ add_library(mister_svc_connect STATIC
   src/connect/wpa_conf_file.cpp
   src/connect/wpa_conf_store.cpp
   src/connect/ifup_starter.cpp
+  src/connect/net_view.cpp
 )
 
 target_include_directories(mister_svc_connect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -85,20 +90,29 @@ target_link_libraries(mister_svc_connect
 
 add_library(mister_svc_input STATIC
   src/input/admission_rule.cpp
+  src/input/advanced_map.cpp
+  src/input/autofire_rules.cpp
+  src/input/controller_db.cpp
   src/input/deadzone_rule.cpp
   src/input/device_facts.cpp
+  src/input/device_roles.cpp
+  src/input/gun.cpp
   src/input/hotplug_watch.cpp
   src/input/input_device.cpp
   src/input/input_emitter.cpp
   src/input/input_enumerator.cpp
   src/input/input_rules.cpp
+  src/input/input_rules_cell.cpp
   src/input/input_service.cpp
   src/input/joy_plan.cpp
+  src/input/key_layer.cpp
   src/input/map_store.cpp
   src/input/mapping_wizard.cpp
   src/input/mouse_fixup_rule.cpp
   src/input/no_merge_rule.cpp
   src/input/player_slots.cpp
+  src/input/pointer_rules.cpp
+  src/input/role_fold.cpp
   src/input/rumble_channel.cpp
 )
 
@@ -135,8 +149,15 @@ add_library(mister_svc_video STATIC
   src/video/adv7513_bus.cpp
   src/video/adv7513_reg_write.cpp
   src/video/dv1_spd.cpp
+  src/video/adv7513_spare_packet.cpp
+  src/video/cec_protocol.cpp
   src/video/cec_state_machine.cpp
+  src/video/known_dac.cpp
+  src/video/picture_regs.cpp
+  src/video/vrr.cpp
+  src/video/yc_pars.cpp
   src/video/cvt.cpp
+  src/video/edid_mode.cpp
   src/video/edid_store.cpp
   src/video/filter_store.cpp
   src/video/gamma_curve.cpp
@@ -144,6 +165,7 @@ add_library(mister_svc_video STATIC
   src/video/shadow_mask_cfg.cpp
   src/video/video_preset.cpp
   src/video/modeline.cpp
+  src/video/fractional_pll.cpp
   src/video/pll_solver.cpp
   src/video/scaling_words.cpp
   src/video/hdmi_link.cpp
@@ -185,6 +207,10 @@ target_link_libraries(mister_svc PUBLIC ${TASTY_MINIZIP_LIBRARY})
 target_sources(mister_svc PRIVATE src/vfs_zip.cpp)
 
 tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
+  svc/bootcore_match.h
+  svc/bootcore_candidate.h
+  svc/bootcore_delay.h
+  svc/core_names.h
   svc/save_files_on_io.h
   svc/vfs_image_opener.h
   svc/alt_ini_index.h
@@ -207,14 +233,20 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/config.h
   svc/config_field.h
   svc/config_parser.h
+  svc/parse_log.h
   svc/config_snapshot.h
   svc/resolution.h
   svc/config/ini_document.h
   svc/config/ini_edit.h
+  svc/config/ini_findings.h
+  svc/config/ini_header_text.h
+  svc/config/ini_line_no.h
+  svc/config/ini_rescue_edit.h
   svc/config/ini_scope.h
   svc/config/ini_stamp.h
   svc/config/setting_edit.h
   svc/config/setting_id.h
+  svc/config/safe_picture.h
   svc/config/setting_number.h
   svc/config/setting_read.h
   svc/config/setting_step.h
@@ -358,6 +390,9 @@ tasty_add_header_checks(tasty_svc_connect_header_checks LIB mister_svc_connect H
   svc/connect/connect_request.h
   svc/connect/conf_stamp.h
   svc/connect/ifup_starter.h
+  svc/connect/net_service.h
+  svc/connect/net_probe.h
+  svc/connect/net_view.h
   svc/connect/prompt_answer.h
   svc/connect/prompt_gen.h
   svc/connect/view_gen.h
@@ -398,6 +433,7 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/input_device.h
   svc/input/input_emitter.h
   svc/input/input_enumerator.h
+  svc/input/input_rules_cell.h
   svc/input/input_service.h
   svc/input/input_service_counts.h
   svc/input/rumble_out.h
@@ -413,6 +449,32 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/stick_index.h
   svc/input/stick_reach.h
   svc/input/stick_state.h
+  svc/input/advanced_map.h
+  svc/input/autofire_rules.h
+  svc/input/autofire_rate_index.h
+  svc/input/autofire_types.h
+  svc/input/bt_idle_minutes.h
+  svc/input/controller_db.h
+  svc/input/device_index_maps.h
+  svc/input/device_engines.h
+  svc/input/device_roles.h
+  svc/input/device_role.h
+  svc/input/engine_types.h
+  svc/input/gun.h
+  svc/input/abs_value.h
+  svc/input/gun_cal.h
+  svc/input/gun_point.h
+  svc/input/gun_range.h
+  svc/input/held_fire.h
+  svc/input/input_notice.h
+  svc/input/key_layer.h
+  svc/input/keyboard_rules.h
+  svc/input/player_locks.h
+  svc/input/key_list.h
+  svc/input/pointer_rules.h
+  svc/input/spinner_rest.h
+  svc/input/wheel_types.h
+  svc/input/role_fold.h
 )
 tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/disc_identity.h
@@ -476,8 +538,31 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/dv1_spd.h
   svc/video/probe_ops.h
   svc/video/shadow_mask_word.h
+  svc/video/adv7513_spare_packet.h
+  svc/video/cec_protocol.h
   svc/video/cec_state_machine.h
+  svc/video/cec_knobs.h
+  svc/video/cec_message.h
+  svc/video/cec_opcode.h
+  svc/video/cec_route.h
+  svc/video/cec_types.h
+  svc/video/known_dac.h
+  svc/video/display_id.h
+  svc/video/edid_maker_id.h
+  svc/video/picture_regs.h
+  svc/video/hdr_levels.h
+  svc/video/picture_knobs.h
+  svc/video/vrr.h
+  svc/video/vrr_knobs.h
+  svc/video/vrr_packets.h
+  svc/video/vrr_plan.h
+  svc/video/vrr_range.h
+  svc/video/vrr_situation.h
+  svc/video/vrr_types.h
+  svc/video/fabric_ticks.h
+  svc/video/yc_pars.h
   svc/video/cvt.h
+  svc/video/edid_mode.h
   svc/video/edid_store.h
   svc/video/filter_bank.h
   svc/video/filter_resend.h
@@ -495,10 +580,12 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/i2c_adapter.h
   svc/video/axis_timing.h
   svc/video/modeline.h
+  svc/video/fractional_pll.h
   svc/video/pll_block.h
   svc/video/pll_params.h
   svc/video/pll_solver.h
   svc/video/scaling_policy.h
+  svc/video/vscale_border.h
   svc/video/scaling_words.h
   svc/video/video_sample.h
   svc/video/aspect_raw.h

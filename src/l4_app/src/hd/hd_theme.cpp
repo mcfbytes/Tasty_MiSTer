@@ -12,6 +12,8 @@
 #include <limits>
 #include <span>
 
+#include "infra/percent.h"
+
 namespace mister::app::hd {
 namespace {
 
@@ -362,6 +364,15 @@ Rgb888 pick_key(Rgb888 fill, std::span<const std::uint16_t> taken) noexcept {
     return fill;
 }
 
+HdThemeGlass opaque_glass(const HdTheme& t, HdGround ground) noexcept {
+    HdThemeGlass g{};
+    g.ground = hd_ground_fill(t, ground);
+    g.plate = t.card;
+    g.ground_key = g.ground;
+    g.plate_key = g.plate;
+    return g;
+}
+
 }
 
 double contrast_ratio(Rgb888 a, Rgb888 b) noexcept {
@@ -456,7 +467,7 @@ HdTheme derive_theme(HdStyle style) noexcept {
     );
     t.error = up ? kErrorOnDark : kErrorOnLight;
     derive_window(style, t);
-    t.glass = hd_glass_keys(t, HdGround::Primary, 100);
+    t.glass = opaque_glass(t, HdGround::Primary);
     return t;
 }
 
@@ -465,20 +476,15 @@ Rgb888 hd_ground_fill(const HdTheme& t, HdGround ground) noexcept {
 }
 
 DimQ8 HdThemeGlass::under_q8() const noexcept {
-    constexpr std::uint8_t kPercent = 100;
-    const std::uint8_t capped = std::min(opacity, kPercent);
     return DimQ8::of_percents(
-        {.open = Percent::of(kPercent - capped), .under = Percent::of(under_dim)}
+        {.open = infra::Percent::clamped(opacity).rest(),
+         .under = infra::Percent::clamped(under_dim)}
     );
 }
 
 HdThemeGlass hd_glass_keys(const HdTheme& t, HdGround ground, std::uint8_t opacity) noexcept {
     constexpr std::size_t kTakenRoles = 32;
-    HdThemeGlass g{};
-    g.ground = hd_ground_fill(t, ground);
-    g.plate = t.card;
-    g.ground_key = g.ground;
-    g.plate_key = g.plate;
+    HdThemeGlass g = opaque_glass(t, ground);
     constexpr std::uint8_t kPercentFull = 100;
     if (opacity >= kPercentFull)
         return g;
@@ -519,11 +525,15 @@ HdThemeGlass hd_glass_keys(const HdTheme& t, HdGround ground, std::uint8_t opaci
     const auto floor_of = [](Rgb888 ink, Rgb888 fill, double want) {
         return std::min(want, shown_contrast(ink, fill));
     };
+
+    const bool high = t.reading.contrast == HdContrast::High;
+    const double text_floor = high ? kHdHighContrastFloor : kTextFloor;
+    const double label_floor = high ? kHdHighContrastFloor : kGraphicFloor;
     const std::array<GlassPair, 4> pairs{{
-        {t.text, ground_pre, floor_of(t.text, g.ground, kTextFloor)},
-        {t.accent, ground_pre, floor_of(t.accent, g.ground, kTextFloor)},
-        {t.text, plate_pre, floor_of(t.text, g.plate, kTextFloor)},
-        {t.text_label, plate_pre, floor_of(t.text_label, g.plate, kGraphicFloor)},
+        {t.text, ground_pre, floor_of(t.text, g.ground, text_floor)},
+        {t.accent, ground_pre, floor_of(t.accent, g.ground, text_floor)},
+        {t.text, plate_pre, floor_of(t.text, g.plate, text_floor)},
+        {t.text_label, plate_pre, floor_of(t.text_label, g.plate, label_floor)},
     }};
     g.under_dim = 0;
     for (std::uint8_t d = kPercentFull; d > 0; --d) {
@@ -533,6 +543,106 @@ HdThemeGlass hd_glass_keys(const HdTheme& t, HdGround ground, std::uint8_t opaci
         }
     }
     return g;
+}
+
+namespace {
+
+template <class Holds>
+Rgb888 walk_until(Rgb888 start, bool toward_light, const Holds& holds) noexcept {
+    if (holds(start))
+        return start;
+    const Lch from = to_lch(start);
+    constexpr double kStep = 0.002;
+    for (double l = from.l; l >= 0.0 && l <= 1.0; l += toward_light ? kStep : -kStep) {
+        const Rgb888 c = from_lch(Lch{l, from.c, from.h});
+        if (holds(c))
+            return c;
+    }
+    return toward_light ? kWhite : kBlack;
+}
+
+std::array<Rgb888, kHdTextGrounds> text_grounds(const HdTheme& t) noexcept {
+    std::array<Rgb888, kHdTextGrounds> out{
+        {t.primary, t.panel, t.card, t.bg_bar, hd_ground_fill(t, HdGround::WindowShade)}
+    };
+    std::size_t at = kHdSolidGrounds;
+    for (int band = 0; band < kWindowBands; ++band)
+        out[at++] = window_band(t.window, band);
+    return out;
+}
+
+}
+
+std::array<HdInkPair, kHdHighContrastPairs> hd_high_contrast_pairs(const HdTheme& t) noexcept {
+    std::array<HdInkPair, kHdHighContrastPairs> out{};
+    const std::array<Rgb888, kHdTextGrounds> grounds = text_grounds(t);
+    std::size_t n = 0;
+    for (const Rgb888 ink : {t.text, t.text_label, t.accent})
+        for (const Rgb888 ground : grounds)
+            out[n++] = HdInkPair{.ink = shown_565(ink), .ground = shown_565(ground)};
+    out[n++] = HdInkPair{.ink = shown_565(t.on_accent), .ground = shown_565(t.selection_fill)};
+    out[n] = HdInkPair{.ink = shown_565(t.on_window_focus), .ground = shown_565(t.window_focus)};
+    return out;
+}
+
+HdTheme hd_high_contrast(const HdTheme& base) noexcept {
+
+    constexpr double kGroundRoom = 1.15;
+    const double ground_floor = kHdHighContrastFloor * kGroundRoom;
+    HdTheme t = base;
+    const bool light_ink = luminance(base.text) > luminance(base.primary);
+    const Rgb888 extreme = light_ink ? kWhite : kBlack;
+    const auto clears = [&](Rgb888 ground) {
+        return shown_contrast(extreme, ground) >= ground_floor;
+    };
+    const auto push = [&](Rgb888& ground) {
+        ground = walk_until(ground, !light_ink, clears);
+    };
+    push(t.primary);
+    push(t.panel);
+    push(t.card);
+    push(t.bg_bar);
+    t.window = walk_until(base.window, !light_ink, [&](Rgb888 w) {
+        if (!clears(slint_darker(w, kWindowShade)))
+            return false;
+        for (int band = 0; band < kWindowBands; ++band)
+            if (!clears(window_band(w, band)))
+                return false;
+        return true;
+    });
+
+    const std::array<Rgb888, kHdTextGrounds> grounds = text_grounds(t);
+    const auto reads_at = [&](double floor) {
+        return [&grounds, floor](Rgb888 ink) {
+            return std::ranges::all_of(grounds, [&](Rgb888 g) {
+                return shown_contrast(ink, g) >= floor;
+            });
+        };
+    };
+    t.text = walk_until(base.text, light_ink, reads_at(kHdHighContrastFloor));
+    t.text_label = walk_until(base.text_label, light_ink, reads_at(kHdHighContrastFloor));
+    t.accent = walk_until(base.accent, light_ink, reads_at(kHdHighContrastFloor));
+
+    t.cue_spent = walk_until(base.cue_spent, light_ink, reads_at(kTextFloor));
+    t.border_mid = walk_until(base.border_mid, light_ink, [&](Rgb888 c) {
+        return shown_contrast(c, t.card) >= kGraphicFloor;
+    });
+
+    const bool sel_light = shown_contrast(kWhite, base.selection_fill)
+        >= shown_contrast(kBlack, base.selection_fill);
+    const Rgb888 sel_extreme = sel_light ? kWhite : kBlack;
+    t.selection_fill = walk_until(base.selection_fill, !sel_light, [&](Rgb888 f) {
+        return shown_contrast(sel_extreme, f) >= ground_floor;
+    });
+    t.on_accent = walk_until(base.on_accent, sel_light, [&](Rgb888 c) {
+        return shown_contrast(c, t.selection_fill) >= kHdHighContrastFloor;
+    });
+
+    t.window_focus = t.selection_fill;
+    t.on_window_focus = t.on_accent;
+    t.window_hand = t.on_accent;
+    t.glass = opaque_glass(t, HdGround::Primary);
+    return t;
 }
 
 HdTint hd_core_tint(const HdTheme& theme, std::string_view core) noexcept {

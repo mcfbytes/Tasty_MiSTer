@@ -6,7 +6,7 @@
 
 #include "app/load_estimate.h"
 #include "app/hd/page_description.h"
-#include "app/percent.h"
+#include "infra/percent.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 
@@ -34,7 +34,7 @@ public:
 
     void forecast(os::RawMonotonicClock::time_point now, app::LoadEstimate::Band band) noexcept;
 
-    void sample(os::RawMonotonicClock::time_point now, app::Percent fill) noexcept;
+    void sample(os::RawMonotonicClock::time_point now, infra::Percent fill) noexcept;
 
     void transfer_done(os::RawMonotonicClock::time_point now) noexcept;
 

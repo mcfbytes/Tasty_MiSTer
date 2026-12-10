@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "cores/file_slot.h"
 #include "infra/byte_view.h"
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"
@@ -39,6 +40,10 @@ std::string_view ArchieCore::file_text_(ArchieOption o) const noexcept {
             return floppy_img_[1].view();
         case ArchieOption::OsRom:
             return cfg_.rom_img.view();
+        case ArchieOption::Hdd0:
+            return cfg_.hdd_img[0].view();
+        case ArchieOption::Hdd1:
+            return cfg_.hdd_img[1].view();
         case ArchieOption::None:
         case ArchieOption::Aspect:
         case ArchieOption::Scale:
@@ -46,6 +51,7 @@ std::string_view ArchieCore::file_text_(ArchieOption o) const noexcept {
         case ArchieOption::StereoMix:
         case ArchieOption::AudioFix:
         case ArchieOption::JoySwap:
+        case ArchieOption::ButtonSwap:
         case ArchieOption::kCount:
             break;
     }
@@ -62,7 +68,19 @@ OptionRowView ArchieCore::option_view(proto::OptionRowIndex index) noexcept {
     switch (r.kind()) {
         case OptionRow::Kind::Cycle: {
             const OptionRow::CycleArm* cycle = r.cycle_arm();
-            if (cycle == nullptr || !session_)
+            if (cycle == nullptr)
+                return {};
+            if (!cycle->bits.valid()) {
+
+                const auto o = option_of(r.id);
+                if (!o || *o != ArchieOption::ButtonSwap)
+                    return {};
+                constexpr proto::FieldValue kOff{};
+                OptionRowView off = OptionRowView::cycle(kOff, cycle->value_name(kOff));
+                off.dimmed = true;
+                return off;
+            }
+            if (!session_)
                 return {};
             const proto::FieldValue cur = cycle->bits.read(session_->status().value());
             return OptionRowView::cycle(cur, cycle->value_name(cur));
@@ -72,9 +90,12 @@ OptionRowView ArchieCore::option_view(proto::OptionRowIndex index) noexcept {
             if (!o)
                 return {};
             const std::string_view path = file_text_(*o);
+            const OptionRow::FileArm* file = r.file_arm();
+
+            const bool served = file != nullptr && declares_index(profile().slots, file->slot);
             return OptionRowView{
                 .current = path.empty() ? std::uint8_t{0} : std::uint8_t{1},
-                .dimmed = false,
+                .dimmed = !served,
                 .text = infra::basename(path)
             };
         }
@@ -92,10 +113,14 @@ Ex<void> ArchieCore::set_option(proto::OptionRowIndex index, proto::FieldValue c
     TASTY_SEAT_BODY(ArchieCore);
     const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{profile().option_rows};
     const auto found = rows.find(index);
-    if (!found || !session_)
+    if (!found)
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
     const OptionRow::CycleArm* cycle = found->cycle_arm();
-    if (cycle == nullptr || !cycle->bits.valid() || !choice.within(cycle->choice_count())) {
+
+    if (cycle != nullptr && !cycle->bits.valid()) {
+        return std::unexpected(index.refusal(Errc::unimplemented, ERR_SITE()));
+    }
+    if (!session_ || cycle == nullptr || !choice.within(cycle->choice_count())) {
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
     }
     return session_->apply(proto::StatusEdit::field(cycle->bits, choice));

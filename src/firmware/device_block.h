@@ -18,6 +18,7 @@
 #include "app/cheat_blob_cell.h"
 #include "app/cheat_catalog_cell.h"
 #include "app/cheat_link.h"
+#include "app/diag_counters.h"
 #include "app/cmd_fifo.h"
 #include "app/info_notice.h"
 #include "app/pcm/companion_host.h"
@@ -30,6 +31,7 @@
 #include "app/event.h"
 #include "app/fabric_state.h"
 #include "app/frame_demand.h"
+#include "app/input/bt_idle_cell.h"
 #include "app/input/capture_arm.h"
 #include "app/input/capture_hit.h"
 #include "app/input/launcher_key_bridge.h"
@@ -39,12 +41,15 @@
 #include "app/input/host_led_watch.h"
 #include "app/identity_record.h"
 #include "app/ini_parse.h"
+#include "app/ini_problems.h"
 #include "app/ladder_cell.h"
 #include "app/launcher/launcher_demand.h"
 #include "app/launcher_state.h"
 #include "app/link_router.h"
 #include "app/link_rx_channel.h"
 #include "app/link_session.h"
+#include "app/input/device_roster.h"
+#include "app/input/input_notice.h"
 #include "app/input/joymap_ends.h"
 #include "app/input/key_focus.h"
 #include "app/link_tx_channel.h"
@@ -82,6 +87,7 @@
 #include "app/share_lane.h"
 #include "app/link_session_parts.h"
 #include "app/recents/ui_write_lane.h"
+#include "app/doc_read_lane.h"
 #include "app/uart_mode.h"
 #include "app/fixed_output_geometry.h"
 #include "app/video_pump.h"
@@ -137,7 +143,6 @@
 #include "svc/save_stage_keeper.h"
 #include "svc/storage_service.h"
 #include "svc/disc/unbound_disc.h"
-#include "svc/input/deadzone_rule.h"
 #include "surface_block.h"
 
 namespace mister::fw {
@@ -156,6 +161,7 @@ public:
             xthread::WakeFlag& ui_wake;
             xthread::WakeFlag& io_wake;
             app::recents::UiWriteLane& ui_writes;
+            app::DocReadLane& doc_reads;
             app::LinkTxChannel<SeatTag::Ui>& ui_inbox;
             app::VideoPump& video;
 
@@ -166,6 +172,11 @@ public:
             app::input::KeyFocusCell& key_focus;
             app::CoreInputBinding& core_input;
             const app::input::JoyMapEnds& joymap;
+
+            const app::input::DeviceRosterCell& device_roster;
+            xthread::WakeFlag& players_reset;
+            const app::input::BtIdleCell& bt_idle;
+            const app::input::InputNoticeCell& input_notice;
             app::input::MenuKeyInbox& menu_keys;
             app::OsdWire& osd;
             app::EventQueue<SeatTag::RT>& events;
@@ -179,6 +190,17 @@ public:
 
             proto::StatusCell& status;
             app::OptionCell& option;
+
+            app::HostVitalsChannel& host_vitals;
+            app::ServicesViewCell& services_view;
+
+            app::SlotOccupancyCell& slot_occupancy;
+
+            const app::BootcoreCell& bootcore;
+            app::LoadChoiceCell& load_choice;
+            app::UartViewCell& uart_view;
+
+            const app::DiagCountersCell& diag_counters;
         };
 
         struct Cells {
@@ -196,6 +218,8 @@ public:
             app::CoreFrameCell& core_frames;
 
             app::IniCell& ini;
+
+            const app::IniProblemsCell& ini_problems;
 
             xthread::WakeFlag& disk_activity;
 
@@ -263,7 +287,7 @@ public:
     [[nodiscard]] svc::SaveStageOrders& save_stage_orders() noexcept;
     [[nodiscard]] const svc::SaveStageCell& save_stage_cell() const noexcept;
 
-    void latch_input(std::span<const svc::input::DeadzoneRule> deadzones, bool rumble) noexcept;
+    void latch_input() noexcept;
 
     OpenVerdict& verdict() noexcept { return ground_.verdict; }
 

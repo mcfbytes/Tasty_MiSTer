@@ -9,11 +9,14 @@
 #include <type_traits>
 #include <variant>
 
+#include "infra/fixed_str.h"
 #include "infra/message_sum.h"
 #include "infra/saturating.h"
+#include "infra/span_cut.h"
 #include "svc/config/setting_id.h"
 #include "ui/settings/setting_group.h"
 #include "ui/settings/setting_placement.h"
+#include "ui/types.h"
 
 namespace mister::ui {
 
@@ -52,10 +55,42 @@ struct SettingQuery {
         friend constexpr bool operator==(Unwired, Unwired) = default;
     };
 
-    static constexpr std::size_t kListPageRows = 48;
+    struct CoreOverrides {
+        ListPage page{};
+        friend constexpr bool operator==(CoreOverrides, CoreOverrides) = default;
+    };
 
-    enum class Kind : std::uint8_t { ByGroup, Alphabetical, Unwired, kCount };
-    using Arm = std::variant<ByGroup, Alphabetical, Unwired>;
+    struct OverridePick {
+        ListPage page{};
+        friend constexpr bool operator==(OverridePick, OverridePick) = default;
+    };
+
+    struct Matching {
+        static constexpr std::size_t kTextMax = 32;
+        FixedStr<kTextMax, StrFit::Clip> text{};
+        ListPage page{};
+        friend constexpr bool operator==(const Matching&, const Matching&) = default;
+    };
+
+    struct Changed {
+        ListPage page{};
+        friend constexpr bool operator==(Changed, Changed) = default;
+    };
+
+    static constexpr RowCount kListPageRows{48};
+
+    enum class Kind : std::uint8_t {
+        ByGroup,
+        Alphabetical,
+        Unwired,
+        CoreOverrides,
+        OverridePick,
+        Matching,
+        Changed,
+        kCount
+    };
+    using Arm = std::
+        variant<ByGroup, Alphabetical, Unwired, CoreOverrides, OverridePick, Matching, Changed>;
     static_assert(
         std::variant_size_v<Arm> == infra::ordinal(Kind::kCount),
         "SettingQuery: one Kind per arm"
@@ -67,6 +102,10 @@ struct SettingQuery {
         kArmIs<Kind::ByGroup, ByGroup>
         && kArmIs<Kind::Alphabetical, Alphabetical>
         && kArmIs<Kind::Unwired, Unwired>
+        && kArmIs<Kind::CoreOverrides, CoreOverrides>
+        && kArmIs<Kind::OverridePick, OverridePick>
+        && kArmIs<Kind::Matching, Matching>
+        && kArmIs<Kind::Changed, Changed>
     );
 
     Arm arm{ByGroup{}};
@@ -77,10 +116,8 @@ template <class T>
 constexpr std::span<const T> SettingQuery::ListPage::rows_of(
     std::span<const T> list
 ) const noexcept {
-    const std::span<const T> rest = list.subspan(
-        std::min(list.size(), std::size_t{v} * kListPageRows)
-    );
-    return rest.first(std::min(rest.size(), kListPageRows));
+    const RowIndex start = row_after(kListPageRows * std::uint32_t{v});
+    return infra::affine::first_clamped(infra::affine::from_clamped(list, start), kListPageRows);
 }
 
 template <class T>

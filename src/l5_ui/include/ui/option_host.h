@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include "proto/conf_str.h"
 #include "proto/types.h"
@@ -11,6 +12,8 @@
 namespace mister::ui {
 
 class OptionItem;
+
+enum class CorePage : std::uint8_t { SubPage, Dips, Cheats, kCount };
 
 class IOptionHost {
 public:
@@ -26,7 +29,13 @@ public:
 
     virtual Transition open_browser(const OptionItem& row) = 0;
 
-    [[nodiscard]] virtual PageId subpage_page() const = 0;
+    [[nodiscard]] virtual PageId core_page(CorePage which) const = 0;
+
+    virtual Transition open_manual(std::string_view rel) {
+        (void)rel;
+        refuse();
+        return Transition{};
+    }
 
 protected:
     IOptionHost() = default;

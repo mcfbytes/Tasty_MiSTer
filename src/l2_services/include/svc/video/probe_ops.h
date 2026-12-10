@@ -13,6 +13,7 @@
 #include "svc/video/shadow_mask_word.h"
 #include "svc/video/video_sample.h"
 #include "svc/video/video_wire_emit.h"
+#include "svc/video/yc_pars.h"
 
 namespace mister::svc::video {
 
@@ -88,7 +89,7 @@ private:
         bool res_changed,
         const VideoSample& base
     );
-    [[nodiscard]] Ex<bool> send_yc_(bool needed);
+    [[nodiscard]] Ex<bool> send_yc_(bool needed, const YcPars& yc);
     [[nodiscard]] Ex<VfilterStep> send_vfilter_(
         const GeometryGate& gate,
         bool resend,

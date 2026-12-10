@@ -12,6 +12,7 @@ add_library(mister_fw_assembly STATIC
   diag_main.cpp
   disc_io_block.cpp
   diag_sampler.cpp
+  host_vitals_probe.cpp
   fabric_gate.cpp
   hub.cpp
   mains.cpp
@@ -47,12 +48,14 @@ target_link_libraries(mister_fw_assembly
 
 add_library(mister_fw_menu STATIC
   connect_block.cpp
+  boot_facts.cpp
   hd_osd_block.cpp
   host_facts.cpp
   instance_lock.cpp
   launcher_block.cpp
   menu_block.cpp
   menu_mode.cpp
+  ui_config_latch.cpp
   ui_sink.cpp
 )
 target_include_directories(mister_fw_menu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

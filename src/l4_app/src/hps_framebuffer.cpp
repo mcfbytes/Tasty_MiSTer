@@ -16,11 +16,6 @@
 #include "os/types.h"
 
 namespace mister::app {
-namespace {
-
-constexpr PictureSize kFbFrame{PicturePixels::of(1920), PictureRows::of(1080)};
-
-}
 
 FbScanWindow FbScanWindow::centred(const FbView& picture, PictureSize out) noexcept {
     return FbScanWindow{picture.size.centre_in(out)};
@@ -49,7 +44,7 @@ void HpsFramebuffer::write_mode_param_(const FbView& picture) noexcept {
     if (fd < 0)
         return;
     if (::write(fd, line.data(), line.size()) < 0)
-        ++refused_;
+        refused_.add();
     (void)::close(fd);
 }
 
@@ -59,7 +54,7 @@ Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {
     const PictureSize out = output_size_();
     if (fb_.len == 0 || out.width.empty() || out.rows.empty())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
-    const PictureSize picture_size = out.halved_if(!out.fits_scaler_frame(kFbFrame));
+    const PictureSize picture_size = shrink_.of(out);
 
     const std::optional<os::LineBytes> grid = scanout_.caps().stride_grid;
     const RowBytes packed = picture_size.stride_bytes(PixelBytes::of(kBytes8888));
@@ -139,7 +134,7 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     constexpr std::size_t kBytes8888 = 4, kBytes16 = 2, kBytes8 = 1;
     constexpr std::size_t kStrideAlign = 16;
     if (!(tenancy_.claimed() && !tenancy_.held() && !tenancy_.viewing())) {
-        ++refused_;
+        refused_.add();
         return true;
     }
     const PictureSize out = output_size_();
@@ -189,7 +184,7 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
             break;
     }
     if (!accept || !format) {
-        ++refused_;
+        refused_.add();
         return true;
     }
     std::size_t bpp = 0;
@@ -217,7 +212,7 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     const FbScanWindow window = centred ? FbScanWindow::centred(picture, out)
                                         : FbScanWindow::whole(out);
     if (!publish_(picture, window))
-        ++refused_;
+        refused_.add();
     if (write_param)
         write_mode_param_(picture);
     return true;

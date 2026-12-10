@@ -2,8 +2,20 @@
 #include "infra/prelude.h"
 #include "svc/input/player_slots.h"
 #include "svc/input/device_identity.h"
+#include "svc/input/input_service.h"
 
 namespace mister::svc::input {
+
+namespace {
+
+KeyHash key_hash(std::string_view key) noexcept {
+    if (key.empty())
+        return KeyHash{};
+    const std::uint32_t h = fnv1a_32(key);
+    return KeyHash{h == 0u ? 1u : h};
+}
+
+}
 
 std::string_view PlayerSlots::key_of(const DeviceIdentity& id) noexcept {
 
@@ -42,6 +54,19 @@ std::optional<PlayerIndex> PlayerSlots::first_free(PlayerMask live_mask) const {
             return player;
     }
     return std::nullopt;
+}
+
+void PlayerSlots::reset() noexcept {
+    for (StickyKey& key : bound_)
+        key.clear();
+}
+
+KeyHash PlayerSlots::hash_of(const DeviceIdentity& id) noexcept {
+    return key_hash(key_of(id));
+}
+
+KeyHash PlayerSlots::hash_at(PlayerIndex player) const noexcept {
+    return key_hash(key_at(player));
 }
 
 }

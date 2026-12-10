@@ -9,15 +9,41 @@
 #include "svc/config/setting_id.h"
 #include "ui/page_id.h"
 #include "ui/settings/setting_group.h"
+#include "ui/status_pane.h"
 
 namespace mister::ui {
 
-enum class SettingVerb : std::uint8_t { Scripts, Reboot, kCount };
+enum class SettingVerb : std::uint8_t {
+    Scripts,
+    Reboot,
+    StorageDevice,
+    ReloadCore,
+    RestartMenu,
+    ReturnToMenu,
+    BootSwitches,
+    LockNow,
+    HelpDocs,
+    SystemReport,
+    LinuxConsole,
+    kCount,
+};
 
-enum class StatusSetting : std::uint8_t { FrontEndBackground, kCount };
+enum class StatusSetting : std::uint8_t {
+    FrontEndBackground,
+    Volume,
+    Mute,
+    CoreVolume,
+    CoreAudioFilter,
+    kCount,
+};
+
+enum class RowGate : std::uint8_t {
+    Always,
+    InGame,
+};
 
 struct SettingLayoutRow {
-    enum class Kind : std::uint8_t { Key, Group, Page, Verb, Status, Header, Separator };
+    enum class Kind : std::uint8_t { Key, Group, Page, Verb, Status, View, Header, Separator };
 
     SettingGroup group = SettingGroup::kCount;
     Kind kind = Kind::Separator;
@@ -26,8 +52,16 @@ struct SettingLayoutRow {
     PageId page = PageId::None;
     SettingVerb verb = SettingVerb::kCount;
     StatusSetting status = StatusSetting::kCount;
+    StatusPane pane = StatusPane::kCount;
     std::string_view label{};
     app::hd::IconId icon = app::hd::IconId::None;
+    RowGate gate = RowGate::Always;
+
+    [[nodiscard]] constexpr SettingLayoutRow in_game() const noexcept {
+        SettingLayoutRow row = *this;
+        row.gate = RowGate::InGame;
+        return row;
+    }
 
     [[nodiscard]] static constexpr SettingLayoutRow of_key(
         SettingGroup g,
@@ -75,6 +109,14 @@ struct SettingLayoutRow {
         return SettingLayoutRow{.group = g, .kind = Kind::Status, .status = status};
     }
 
+    [[nodiscard]] static constexpr SettingLayoutRow of_view(
+        SettingGroup g,
+        StatusPane pane,
+        std::string_view label
+    ) noexcept {
+        return SettingLayoutRow{.group = g, .kind = Kind::View, .pane = pane, .label = label};
+    }
+
     [[nodiscard]] static constexpr SettingLayoutRow header(
         SettingGroup g,
         std::string_view label
@@ -97,10 +139,14 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_group({.parent = G::Hub, .child = G::Picture}),
     R::of_group({.parent = G::Hub, .child = G::Sound}),
     R::of_group({.parent = G::Hub, .child = G::Controllers}),
-    R::of_page(G::Hub, PageId::Network, "Network", IconId::Network),
+    R::of_group({.parent = G::Hub, .child = G::Network}),
     R::of_group({.parent = G::Hub, .child = G::Storage}),
     R::of_group({.parent = G::Hub, .child = G::MenuStartup}),
     R::of_group({.parent = G::Hub, .child = G::System}),
+    R::of_page(G::Hub, PageId::HdStatus, "Status", IconId::Status),
+    R::separator(G::Hub),
+    R::of_group({.parent = G::Hub, .child = G::Find}),
+    R::of_group({.parent = G::Hub, .child = G::Changed}),
 
     R::of_key(G::Picture, K::VideoMode),
     R::of_key(G::Picture, K::VsyncAdjust),
@@ -119,6 +165,8 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::PictureColour, K::VideoHue),
     R::of_key(G::PictureColour, K::VideoGainOffset),
 
+    R::of_page(G::PictureFilters, PageId::HdVideoProc, "Video processing", IconId::Picture)
+        .in_game(),
     R::of_key(G::PictureFilters, K::VfilterDefault),
     R::of_key(G::PictureFilters, K::VfilterVerticalDefault),
     R::of_key(G::PictureFilters, K::VfilterScanlinesDefault),
@@ -163,6 +211,11 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::PictureCec, K::HdmiCecWake),
     R::of_key(G::PictureCec, K::HdmiCecClock),
 
+    R::of_view(G::Sound, StatusPane::Sound, "Output"),
+    R::of_status(G::Sound, StatusSetting::Volume),
+    R::of_status(G::Sound, StatusSetting::Mute),
+    R::of_status(G::Sound, StatusSetting::CoreVolume).in_game(),
+    R::of_status(G::Sound, StatusSetting::CoreAudioFilter).in_game(),
     R::of_key(G::Sound, K::HdmiAudio96k),
     R::of_key(G::Sound, K::AfilterDefault),
 
@@ -170,7 +223,10 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_group({.parent = G::Controllers, .child = G::ControllersPlayers}),
     R::of_page(G::Controllers, PageId::BtPair, "Pair a controller", IconId::Bluetooth),
     R::of_page(G::Controllers, PageId::JoyMap, "Define buttons", IconId::None),
+    R::of_page(G::Controllers, PageId::KbdMap, "Remap keyboard", IconId::None),
+    R::of_page(G::Controllers, PageId::AdvancedMapList, "Advanced rules", IconId::None),
     R::of_key(G::Controllers, K::Rumble),
+    R::of_key(G::Controllers, K::MenuSwapConfirm),
     R::of_group({.parent = G::Controllers, .child = G::ControllersBluetooth}),
     R::of_group({.parent = G::Controllers, .child = G::ControllersAutofire}),
     R::of_group({.parent = G::Controllers, .child = G::ControllersPointer}),
@@ -204,6 +260,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::ControllersPointer, K::SniperMode),
     R::of_key(G::ControllersPointer, K::SpinnerAxis),
     R::of_key(G::ControllersPointer, K::SpinnerThrottle),
+    R::of_page(G::ControllersPointer, PageId::LightGunCal, "Light gun calibration", IconId::None),
 
     R::of_key(G::ControllersMore, K::GamepadDefaults),
     R::of_key(G::ControllersMore, K::ResetCombo),
@@ -214,6 +271,10 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::ControllersMore, K::KeyMenuAsRgui),
     R::of_key(G::ControllersMore, K::Xbe2Shift),
 
+    R::of_key(G::Network, K::HdStreamPrivacy),
+
+    R::of_view(G::Storage, StatusPane::Drives, "Drives"),
+    R::of_verb(G::Storage, SettingVerb::StorageDevice, "Storage device"),
     R::of_key(G::Storage, K::Autosave),
     R::of_key(G::Storage, K::Recents),
     R::of_key(G::Storage, K::AutosaveInfo),
@@ -234,6 +295,9 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::MenuLook, K::HdColors),
     R::of_key(G::MenuLook, K::HdGameDisplay),
     R::of_key(G::MenuLook, K::HdMenuOpacity),
+    R::of_key(G::MenuLook, K::HdTextSize),
+    R::of_key(G::MenuLook, K::HdHighContrast),
+    R::of_key(G::MenuLook, K::HdReduceTransparency),
     R::of_status(G::MenuLook, StatusSetting::FrontEndBackground),
     R::of_key(G::MenuLook, K::HdOsdFps),
     R::of_key(G::MenuLook, K::OsdStyle),
@@ -245,6 +309,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
 
     R::of_key(G::MenuLock, K::OsdLock),
     R::of_key(G::MenuLock, K::OsdLockTime),
+    R::of_verb(G::MenuLock, SettingVerb::LockNow, "Lock now"),
 
     R::of_key(G::MenuMore, K::VideoInfo),
     R::of_key(G::MenuMore, K::RbfHideDatecode),
@@ -256,18 +321,31 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::MenuAnalog, K::Font),
     R::of_key(G::MenuAnalog, K::BrowseExpand),
 
+    R::of_page(G::System, PageId::HdDateTime, "Date & time", IconId::Clock),
+    R::of_page(G::System, PageId::HdSettingsProfile, "Settings profile", IconId::None),
     R::of_verb(G::System, SettingVerb::Scripts, "Scripts"),
+    R::of_verb(G::System, SettingVerb::HelpDocs, "Help & manuals"),
     R::of_group({.parent = G::System, .child = G::SystemAlphabetical}),
     R::of_group({.parent = G::System, .child = G::SystemDeveloper}),
+    R::of_verb(G::System, SettingVerb::SystemReport, "Save system report"),
     R::of_page(G::System, PageId::HdAbout, "About", IconId::None),
-    R::of_verb(G::System, SettingVerb::Reboot, "Reboot"),
+    R::of_group({.parent = G::System, .child = G::SystemRestart}),
 
     R::of_key(G::SystemDeveloper, K::SanityCheck),
     R::of_key(G::SystemDeveloper, K::FbTerminal),
     R::of_key(G::SystemDeveloper, K::Debug),
     R::of_key(G::SystemDeveloper, K::LogFileEntry),
     R::of_key(G::SystemDeveloper, K::FbSize),
+    R::of_view(G::SystemDeveloper, StatusPane::LinkHealth, "Link health"),
+    R::of_view(G::SystemDeveloper, StatusPane::MenuRenderer, "Menu renderer"),
     R::of_group({.parent = G::SystemDeveloper, .child = G::SystemUnwired}),
+    R::of_verb(G::SystemDeveloper, SettingVerb::BootSwitches, "Boot switches"),
+    R::of_verb(G::SystemDeveloper, SettingVerb::LinuxConsole, "Open the Linux console"),
+
+    R::of_verb(G::SystemRestart, SettingVerb::ReloadCore, "Reload core"),
+    R::of_verb(G::SystemRestart, SettingVerb::RestartMenu, "Restart menu"),
+    R::of_verb(G::SystemRestart, SettingVerb::Reboot, "Reboot"),
+    R::of_verb(G::SystemRestart, SettingVerb::ReturnToMenu, "Return to main menu"),
 
     R::of_key(G::CoreOverrides, K::Main),
 });

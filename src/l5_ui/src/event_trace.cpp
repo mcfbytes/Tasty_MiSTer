@@ -41,6 +41,16 @@ constexpr RequestName kRequestNames[] = {
     {app::UiRequest::Kind::SdramDetected, "SdramDetected"},
     {app::UiRequest::Kind::SwitchIni, "SwitchIni"},
     {app::UiRequest::Kind::SetIniKey, "SetIniKey"},
+    {app::UiRequest::Kind::SetServiceSwitch, "SetServiceSwitch"},
+    {app::UiRequest::Kind::SetTimeZone, "SetTimeZone"},
+    {app::UiRequest::Kind::SetStorageDevice, "SetStorageDevice"},
+    {app::UiRequest::Kind::ReadServices, "ReadServices"},
+    {app::UiRequest::Kind::TrialSetting, "TrialSetting"},
+    {app::UiRequest::Kind::TrialEnd, "TrialEnd"},
+    {app::UiRequest::Kind::Rescue, "Rescue"},
+    {app::UiRequest::Kind::ResetCoreDefaults, "ResetCoreDefaults"},
+    {app::UiRequest::Kind::RunScript, "RunScript"},
+    {app::UiRequest::Kind::StopScript, "StopScript"},
 };
 
 consteval bool request_names_are_ordinal() {
@@ -305,6 +315,49 @@ void EventTrace::record(const app::Event::SettingWritten& a, const app::Event::H
         unsigned{std::to_underlying(a.verdict)}
     );
     write_("SettingWritten", f, app::Event::SettingWritten::kKind, h);
+}
+
+void EventTrace::record(const app::Event::HostEdited& a, const app::Event::Head& h) noexcept {
+    if (!admit_())
+        return;
+    char f[kEventFieldBytes];
+    std::snprintf(
+        f,
+        sizeof f,
+        "\"edit\":%u,\"which\":%u,\"verdict\":%u,",
+        unsigned{std::to_underlying(a.edit)},
+        unsigned{std::to_underlying(a.which)},
+        unsigned{std::to_underlying(a.verdict)}
+    );
+    write_("HostEdited", f, app::Event::HostEdited::kKind, h);
+}
+
+void EventTrace::record(const app::Event::TrialAnswered& a, const app::Event::Head& h) noexcept {
+    if (!admit_())
+        return;
+    char f[kEventFieldBytes];
+    std::snprintf(
+        f,
+        sizeof f,
+        "\"id\":%u,\"answer\":%u,",
+        unsigned{std::to_underlying(a.id)},
+        unsigned{std::to_underlying(a.answer)}
+    );
+    write_("TrialAnswered", f, app::Event::TrialAnswered::kKind, h);
+}
+
+void EventTrace::record(const app::Event::RescueAnswered& a, const app::Event::Head& h) noexcept {
+    if (!admit_())
+        return;
+    char f[kEventFieldBytes];
+    std::snprintf(
+        f,
+        sizeof f,
+        "\"act\":%u,\"verdict\":%u,",
+        unsigned{std::to_underlying(a.act)},
+        unsigned{std::to_underlying(a.verdict)}
+    );
+    write_("RescueAnswered", f, app::Event::RescueAnswered::kKind, h);
 }
 
 void EventTrace::record_misrouted() noexcept {

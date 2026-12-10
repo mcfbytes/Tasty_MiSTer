@@ -18,6 +18,7 @@ inline constexpr std::size_t kCaptureIdCap = 128;
 struct CaptureHit {
     CaptureToken token{};
     std::uint32_t unique_hash = 0;
+    svc::KeyHash key{};
     svc::EvdevCode code{};
     svc::DeviceSlot device_ordinal{};
     bool mod = false;

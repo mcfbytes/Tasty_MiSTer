@@ -19,6 +19,8 @@ public:
     app::hd::PageDescription::Row describe(const RowCx&) const override;
     Transition select(const RowCx&) override;
 
+    [[nodiscard]] SlotId slot() const noexcept { return slot_; }
+
 private:
     IHdSlots* owner_;
     SlotId slot_;

@@ -58,6 +58,18 @@ Ex<proto::ConfStrFileRow> ContentPick::resolve_load_(const UiRequest::LoadFileBy
     return hit.entry->wire_row();
 }
 
+namespace {
+
+constexpr SlotSource slot_source_of(const UiRequest::LoadFile&) noexcept {
+    return SlotSource::User;
+}
+
+constexpr SlotSource slot_source_of(const UiRequest::LoadFileByDigit&) noexcept {
+    return SlotSource::Script;
+}
+
+}
+
 template <class R>
 ContentPick::Out ContentPick::load_file(
     UiRequest::Kind asked,
@@ -82,10 +94,18 @@ ContentPick::Out ContentPick::load_file(
         return Out{.refuse = Errc::bad_format};
     cr->asked = asked;
     cr->tag = tag;
+    if constexpr (requires { req.choice; })
+        cr->choice = req.choice;
     UiRequest::SaveChoice choice = UiRequest::SaveChoice::User;
     if constexpr (requires { req.save; })
         choice = req.save;
-    const PickedLoad load{.content = *cr, .opensave = row->opensave, .choice = choice, .tag = tag};
+    const PickedLoad load{
+        .content = *cr,
+        .opensave = row->opensave,
+        .choice = choice,
+        .tag = tag,
+        .source = slot_source_of(req)
+    };
     BeltOrders orders = plan_addons_(*row, req.path.view(), load, ram_image);
     if (!picked_load_)
         return Out{.run = load, .orders = std::move(orders)};
@@ -501,9 +521,19 @@ ContentPick::Armed ContentPick::arm_loader(
     }
     forecast_(*sz, req.tag);
     auto loader = make(loader_context_());
-    const cores::LoadAsk
-        ask{.index = req.slot, .path = path, .size = *sz, .load_addr = req.load_addr};
+    const cores::LoadAsk ask{
+        .index = req.slot,
+        .path = path,
+        .size = *sz,
+        .load_addr = req.load_addr,
+        .choice = req.choice
+    };
     const auto plan = loader->plan(ask, status_cell_.sample().value);
+
+    if (!plan && plan.error().code == Errc::choice_needed) {
+        choice_refusal_ = std::move(loader);
+        return Armed{.taken = true};
+    }
     if (!plan || plan->count == 0) {
         ++owner_tally_.files_failed;
         return Armed{.taken = true};
@@ -622,7 +652,8 @@ ContentPick::Armed ContentPick::arm_walk_(
     const cores::LoadAsk ask{
         .index = req.slot,
         .path = req.path.view(),
-        .load_addr = req.load_addr
+        .load_addr = req.load_addr,
+        .choice = req.choice
     };
     const auto plan = loader->plan(ask, status_cell_.sample().value);
     auto w = plan ? LoadWalk::start(std::move(loader), *plan, row.profile.windows)

@@ -13,6 +13,7 @@
 #include "app/event_sink.h"
 #include "app/hd/hd_osd_main.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_renderer_fault.h"
 #include "app/launcher/launcher_main.h"
 #include "app/osd_close.h"
 #include "app/ui_page_record.h"
@@ -86,6 +87,7 @@ public:
             app::recents::VerdictSinks verdicts{};
             infra::OptRef<const app::UiPageCell> ui_pages{};
             infra::OptRef<const app::hd::HdOsdStatusCell> hd{};
+            infra::OptRef<const app::hd::HdFatalCell> hd_fatal{};
         };
 
         virtual ~Face() = default;

@@ -19,6 +19,7 @@
 #include "ui/confirm_launch.h"
 #include "ui/page_arg.h"
 #include "ui/row.h"
+#include "ui/settings/hd_trial_plan.h"
 #include "ui/settings/setting_layout.h"
 #include "ui/settings/setting_placement.h"
 #include "ui/settings/setting_row.h"
@@ -62,6 +63,7 @@ constexpr RowIndex kNoChoice{1};
 constexpr std::string_view kUnavailableBanner = "Settings are unavailable; changes are not saved.";
 constexpr std::string_view kReloadBanner = "Saved. Reload the core to apply.";
 constexpr std::string_view kRebootBanner = "Saved. Reboot to apply.";
+constexpr std::string_view kUntriedHelp = "Select tries this picture. Nothing is saved until Keep.";
 
 bool matches(SettingId id, const SettingChoice& row, const SettingValue& value) noexcept {
     if (svc::setting_form_of(id) == svc::SettingForm::Text)
@@ -324,6 +326,8 @@ SettingValue SettingAccess::current(SettingId id) const {
     TASTY_SEAT_BODY(SettingAccess);
     if (!port_)
         return SettingValue{};
+    if (const std::optional<SettingValue> held = untried(id))
+        return *held;
     const std::optional<SettingValue> pending = port_->pending_value(id);
     return pending ? *pending : svc::setting_value_in(port_->config().values(), id);
 }
@@ -344,7 +348,9 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
         (void)out.why.assign(kUnavailableWhy);
         return out;
     }
-    const std::optional<SettingValue> pending = port_->pending_value(id);
+    const std::optional<SettingValue> untried_value = untried(id);
+    const std::optional<SettingValue> pending = untried_value ? untried_value
+                                                              : port_->pending_value(id);
     const SettingValue held = svc::setting_value_in(port_->config().values(), id);
     const SettingValue& value = pending ? *pending : held;
     out.value = setting_value_label(id, value);
@@ -360,7 +366,7 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
     if (entry.rule.kind == svc::SettingRuleState::Kind::OverriddenBy)
         out.marks = out.marks.with(Mark::Overridden);
 
-    const svc::ApplyClass waits = pending ? traits.apply : port_->awaiting(id);
+    const svc::ApplyClass waits = pending && !untried_value ? traits.apply : port_->awaiting(id);
     if (waits == svc::ApplyClass::NextCore)
         out.marks = out.marks.with(Mark::NextCore);
     if (waits == svc::ApplyClass::Reboot)
@@ -427,8 +433,39 @@ void SettingAccess::step(SettingId id, CycleDir dir) {
         return;
     }
     const std::optional<SettingValue> next = setting_stepped(id, current(id), dir);
-    if (next)
-        (void)write(id, svc::SettingEdit::assign(*next));
+    if (!next)
+        return;
+    if (svc::runs_trial(id))
+        return hold_untried(id, *next);
+    (void)write(id, svc::SettingEdit::assign(*next));
+}
+
+std::optional<SettingValue> SettingAccess::untried(SettingId id) const {
+    TASTY_SEAT_BODY(SettingAccess);
+    if (!untried_ || untried_->id != id)
+        return std::nullopt;
+    return untried_->value;
+}
+
+void SettingAccess::hold_untried(SettingId id, const SettingValue& value) {
+    TASTY_SEAT_BODY(SettingAccess);
+
+    untried_.reset();
+    if (value != current(id))
+        untried_ = Untried{.id = id, .value = value};
+}
+
+Transition SettingAccess::try_value(SettingId id, const svc::IniScope& scope) {
+    TASTY_SEAT_BODY(SettingAccess);
+    std::optional<SettingValue> value = untried(id);
+    untried_.reset();
+    if (!value)
+        value = setting_stepped(id, current(id), CycleDir::Next);
+    if (!value) {
+        refusals_.add();
+        return Transition{};
+    }
+    return open_trial(*this, id, svc::SettingEdit::assign(*value), scope);
 }
 
 Transition SettingAccess::open(SettingId id) {
@@ -437,10 +474,13 @@ Transition SettingAccess::open(SettingId id) {
         refusals_.add();
         return Transition{};
     }
+    const bool tried = svc::runs_trial(id);
     switch (placement_of(id).widget) {
         case SettingWidget::Toggle:
         case SettingWidget::Stepper:
         case SettingWidget::DecimalStepper: {
+            if (tried)
+                return try_value(id, svc::IniScope::global());
             const std::optional<SettingValue> next = setting_stepped(
                 id,
                 current(id),
@@ -449,6 +489,8 @@ Transition SettingAccess::open(SettingId id) {
             return next ? apply_(id, svc::SettingEdit::assign(*next), false) : Transition{};
         }
         case SettingWidget::Choice:
+            if (tried && untried(id))
+                return try_value(id, svc::IniScope::global());
             return Transition::push(PageId::HdValueSheet, PageArg{id});
         case SettingWidget::Pair:
         case SettingWidget::ListEditor:
@@ -543,6 +585,8 @@ Footnote SettingAccess::footnote(const IRow& focused) const {
         return note;
     const ISettingHost::Shown row = shown(*id);
     (void)note.help.assign(row.enabled || row.why.empty() ? words_of(*id).help : row.why.view());
+    if (row.enabled && untried(*id))
+        (void)note.help.assign(kUntriedHelp);
     (void)note.key_line.assign(svc::traits_of(*id).ini_key);
     if (!port_)
         return note;

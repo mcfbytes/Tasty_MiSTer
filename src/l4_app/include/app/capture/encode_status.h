@@ -5,12 +5,12 @@
 #include <optional>
 
 #include "app/lat_stat.h"
-#include "app/percent.h"
 #include "app/capture/rec_options.h"
 #include "app/capture/scale_governor.h"
 #include "app/capture/segment_index.h"
 #include "app/capture/step_count.h"
 #include "infra/json_out.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
@@ -25,7 +25,7 @@ struct EncodeStatus {
         std::uint32_t keys = 0;
         std::uint32_t chunk_full = 0;
         LatStat enc_us{};
-        Percent budget_pct{};
+        CpuShare budget_pct{};
         std::uint32_t me_cut = 0;
         std::uint32_t arena_kib = 0;
         SegmentIndex segment{};

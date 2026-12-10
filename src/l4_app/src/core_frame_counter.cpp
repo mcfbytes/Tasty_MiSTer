@@ -37,7 +37,7 @@ Ex<proto::FrameCount> CoreFrameCounter::read() noexcept {
     if (!based_ || !rec_.supported || now - last_read_at_ > std::chrono::nanoseconds{kRebaseNs}) {
         rec_.core_frame = r->count;
         rec_.edge_ns = now_ns;
-        ++rec_.epoch;
+        rec_.epoch = rec_.epoch.next();
         rec_.supported = true;
         based_ = true;
         dirty_ = true;

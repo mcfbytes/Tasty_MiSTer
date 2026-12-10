@@ -7,6 +7,7 @@
 #include "svc/connect/bt_device_view.h"
 #include "svc/connect/bt_prompt_view.h"
 #include "svc/connect/bt_view.h"
+#include "svc/connect/net_view.h"
 #include "svc/connect/wifi_saved_view.h"
 #include "svc/connect/wifi_scan_view.h"
 #include "svc/connect/wifi_view.h"
@@ -19,5 +20,6 @@ using WifiSavedViewCell = xthread::Telemetry<svc::connect::WifiSavedView, SeatTa
 using BtViewCell = xthread::Telemetry<svc::connect::BtView, SeatTag::Connect>;
 using BtDeviceViewCell = xthread::Telemetry<svc::connect::BtDeviceView, SeatTag::Connect>;
 using BtPromptViewCell = xthread::Telemetry<svc::connect::BtPromptView, SeatTag::Connect>;
+using NetViewCell = xthread::Telemetry<svc::connect::NetView, SeatTag::Connect>;
 
 }

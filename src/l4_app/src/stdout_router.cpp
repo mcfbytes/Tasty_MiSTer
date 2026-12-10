@@ -50,10 +50,9 @@ Ex<void> StdoutRouter::install_initial_silence() {
     return {};
 }
 
-Ex<void> StdoutRouter::route(std::uint8_t debug) {
+Ex<void> StdoutRouter::route(Sink target) {
     if (!orig_)
         orig_ = infra::opt_ref_of(stdout);
-    const Sink target = sink_for(debug);
 
     infra::OptRef<std::FILE> to{};
     switch (target) {

@@ -15,6 +15,7 @@
 #include "os/connect/wpa_ctrl.h"
 #include "svc/connect/bt_service.h"
 #include "svc/connect/ifup_starter.h"
+#include "svc/connect/net_service.h"
 #include "svc/connect/wifi_service.h"
 #include "svc/connect/wpa_conf_store.h"
 
@@ -26,7 +27,9 @@ using WifiService = svc::connect::BasicWifiService<
     svc::connect::IfupStarter>;
 using BtService = svc::connect::BasicBtService<os::connect::DbusConnection>;
 
-using ConnectHost = BasicConnectHost<WifiService, BtService>;
+using NetService = svc::connect::NetService;
+
+using ConnectHost = BasicConnectHost<WifiService, BtService, NetService>;
 
 class ConnectMain final : public xthread::SeatMain<ConnectMain> {
     TASTY_SEAT_RESIDENT(Connect);

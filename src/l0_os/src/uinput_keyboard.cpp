@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "infra/prelude.h"
+#include "uinput_device.h"
 
 namespace mister::os {
 
@@ -27,10 +28,9 @@ bool emit(int fd, const input_event& ev) noexcept {
 
 }
 
-Ex<void> UinputKeyboard::open() noexcept {
-    TASTY_SEAT_BODY(UinputKeyboard);
-    if (fd_.valid())
-        return {};
+namespace detail {
+
+[[nodiscard]] Ex<UniqueFd> open_key_device(const char* name) noexcept {
     UniqueFd fd{::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)};
     if (!fd.valid())
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
@@ -41,10 +41,22 @@ Ex<void> UinputKeyboard::open() noexcept {
         (void)::ioctl(fd.get(), UI_SET_KEYBIT, code);
     uinput_setup setup{};
     setup.id.bustype = BUS_VIRTUAL;
-    std::strncpy(setup.name, kName, UINPUT_MAX_NAME_SIZE - 1);
+    std::strncpy(setup.name, name, UINPUT_MAX_NAME_SIZE - 1);
     if (::ioctl(fd.get(), UI_DEV_SETUP, &setup) != 0 || ::ioctl(fd.get(), UI_DEV_CREATE) != 0)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
-    fd_ = std::move(fd);
+    return fd;
+}
+
+}
+
+Ex<void> UinputKeyboard::open() noexcept {
+    TASTY_SEAT_BODY(UinputKeyboard);
+    if (fd_.valid())
+        return {};
+    Ex<UniqueFd> fd = detail::open_key_device(kName);
+    if (!fd)
+        return std::unexpected(fd.error());
+    fd_ = std::move(*fd);
     return {};
 }
 

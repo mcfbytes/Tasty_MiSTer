@@ -27,6 +27,26 @@ constexpr std::array<app::hd::LogoRotation, 3> kLogoRotationByIni{
 
 }
 
+app::hd::HdRenderKnobs hd_render_knobs_of(const svc::ConfigSnapshot& c) noexcept {
+    const app::hd::LogoRotation rotation = c.values().osd_rotate < kLogoRotationByIni.size()
+        ? kLogoRotationByIni[c.values().osd_rotate]
+        : app::hd::LogoRotation::Upright;
+    return app::hd::HdRenderKnobs{
+        .rate = app::hd::HdFrameRate::per_second(c.values().hd_osd_fps),
+        .logo =
+            app::hd::FrontEndLogoKnobs{
+                .show = c.values().logo != 0,
+                .rotation = rotation,
+                .direct_video = svc::direct_video_resolved(c) != svc::DirectVideo::Off
+            },
+        .reading = app::hd::HdReading{
+            .text = app::hd::text_size_of_ini(c.values().hd_text_size),
+            .contrast = app::hd::contrast_of_ini(c.values().hd_high_contrast),
+            .panel = app::hd::panel_fill_of_ini(c.values().hd_reduce_transparency)
+        }
+    };
+}
+
 std::optional<app::hd::HdRenderer::Frame> HdOsdBlock::map_frame_(
     const BootParts& plat,
     OpenVerdict& verdict
@@ -105,18 +125,8 @@ HdOsdBlock::HdOsdBlock(
 void HdOsdBlock::latch(const svc::ConfigSnapshot& c) noexcept {
     if (!hd_raster_)
         return;
-    hd_renderer_.set_fps(c.values().hd_osd_fps);
+    hd_renderer_.set_knobs(hd_render_knobs_of(c));
     hd_renderer_.set_look(app::hd::hd_look_from_ini(c));
-    const app::hd::LogoRotation rotation = c.values().osd_rotate < kLogoRotationByIni.size()
-        ? kLogoRotationByIni[c.values().osd_rotate]
-        : app::hd::LogoRotation::Upright;
-    hd_renderer_.set_logo(
-        app::hd::FrontEndLogoKnobs{
-            .show = c.values().logo != 0,
-            .rotation = rotation,
-            .direct_video = svc::direct_video_resolved(c) != svc::DirectVideo::Off
-        }
-    );
 }
 
 std::optional<app::hd::HdOsdMain> HdOsdBlock::make_main(const MainCx&) noexcept {

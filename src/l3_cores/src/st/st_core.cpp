@@ -60,7 +60,7 @@ Ex<void> StCore::push_control_() {
     if (auto r = frame.begin(proto::UioOp::SetStatus2); !r)
         return r;
     const hal::LinkHalves sys = cfg_.system_ctrl.wire_halves();
-    const hal::LinkHalves ext = hal::LinkHalves::of(cfg_.ext_ctrl);
+    const hal::LinkHalves ext = cfg_.ext_ctrl.wire_halves();
     const std::array<hal::LinkWord, 4> payload = {sys.low, sys.high, ext.low, ext.high};
     for (const hal::LinkWord w : payload) {
         if (auto r = frame.word(w); !r)
@@ -85,7 +85,7 @@ Ex<void> StCore::set_system_ctrl(std::uint32_t ctrl) {
     return update_sysctrl_(st_ctrl::CtrlWord{ctrl});
 }
 
-Ex<void> StCore::set_ext_ctrl(std::uint32_t ext) {
+Ex<void> StCore::set_ext_ctrl(st_ctrl::ExtWord ext) {
     cfg_.ext_ctrl = ext;
     return push_control_();
 }
@@ -257,19 +257,14 @@ std::span<const std::byte> StCore::value(std::span<std::byte> dst) const noexcep
     return dst.first(sizeof v);
 }
 
-st_ctrl::CtrlWord StCore::word_(WordId w) const noexcept {
-    return w == WordId{0}
-        ? cfg_.system_ctrl
-        : st_ctrl::CtrlWord::load_raw(std::span<const std::uint32_t, 1>(&cfg_.ext_ctrl, 1));
+proto::StatusWord StCore::word_(WordId w) const noexcept {
+    return w == WordId{0} ? cfg_.system_ctrl.status_word() : cfg_.ext_ctrl.status_word();
 }
 
-Ex<void> StCore::push_word_(WordId w, st_ctrl::CtrlWord v) {
+Ex<void> StCore::push_word_(WordId w, const proto::StatusWord& v) {
     if (w == WordId{0})
-        return update_sysctrl_(v);
-
-    std::uint32_t ext = 0;
-    v.store_raw(std::span<std::uint32_t, 1>(&ext, 1));
-    return set_ext_ctrl(ext);
+        return update_sysctrl_(st_ctrl::CtrlWord::of(v));
+    return set_ext_ctrl(st_ctrl::ExtWord::of(v));
 }
 
 OptionRowView StCore::option_view(proto::OptionRowIndex index) noexcept {
@@ -290,7 +285,7 @@ OptionRowView StCore::option_view(proto::OptionRowIndex index) noexcept {
                     return {};
                 return StOptionRow::of(*o).cycle_view(facts_(), *cycle);
             }
-            const proto::FieldValue cur = cycle->bits.read(word_(cycle->word).status_word());
+            const proto::FieldValue cur = cycle->bits.read(word_(cycle->word));
             return OptionRowView::cycle(cur, cycle->value_name(cur));
         }
         case OptionRow::Kind::File: {
@@ -356,13 +351,20 @@ Ex<void> StCore::set_option(proto::OptionRowIndex index, proto::FieldValue choic
                     return std::unexpected(w.error());
                 return apply_write_(*w);
             }
-            const proto::StatusWord next = cycle->bits.write(
-                word_(cycle->word).status_word(),
-                choice
-            );
-            return push_word_(cycle->word, st_ctrl::CtrlWord::of(next));
+            return push_word_(cycle->word, cycle->bits.write(word_(cycle->word), choice));
         }
-        case OptionRow::Kind::Action:
+        case OptionRow::Kind::Action: {
+
+            const OptionRow::ActionArm* act = r.action_arm();
+            if (act == nullptr || !act->core_act)
+                break;
+            const auto pulse = StOptionRow::of(*o).pulse(facts_());
+            if (!pulse)
+                return std::unexpected(pulse.error());
+            if (auto sent = apply_write_(pulse->raise); !sent)
+                return sent;
+            return apply_write_(pulse->release);
+        }
         case OptionRow::Kind::File:
         case OptionRow::Kind::Link:
         case OptionRow::Kind::Host:

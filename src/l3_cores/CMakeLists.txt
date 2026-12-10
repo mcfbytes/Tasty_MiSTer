@@ -988,6 +988,7 @@ tasty_add_header_checks(tasty_l3_header_checks LIB mister_cores HEADERS
 tasty_add_header_checks(tasty_l3_mra_header_checks LIB mister_cores_mra HEADERS
   cores/mra/arcade_core.h
   cores/mra/arcade_facts.h
+  cores/mra/manifest_dips.h
   cores/mra/arcade_manifest_role.h
   cores/mra/assembled_rom.h
   cores/mra/dip_row.h
@@ -1023,6 +1024,7 @@ tasty_add_header_checks(tasty_l3_st_header_checks LIB mister_cores_st HEADERS
   cores/st/st_config_layout.h
   cores/st/st_core.h
   cores/st/st_ctrl.h
+  cores/st/st_ext_word.h
   cores/st/st_loader.h
   cores/st/st_media_fact.h
   cores/st/st_media_ladder.h

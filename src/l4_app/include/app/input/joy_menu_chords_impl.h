@@ -5,6 +5,7 @@
 
 #include "app/input/joy_menu_chords.h"
 #include "proto/link/joystick_port.h"
+#include "svc/input/input_rules_cell.h"
 
 namespace mister::app::input {
 
@@ -63,6 +64,15 @@ inline std::optional<svc::EvdevCode> joy_menu_key(svc::JoyMask mask) noexcept {
     return std::nullopt;
 }
 
+inline svc::JoyMask confirm_swapped(svc::JoyMask mask) noexcept {
+    svc::JoyMask out = mask.without(kJoyChord);
+    if (mask.any(kJoyBtn1))
+        out = out.with(kJoyBtn2);
+    if (mask.any(kJoyBtn2))
+        out = out.with(kJoyBtn1);
+    return out;
+}
+
 inline bool is_ini_direction(svc::JoyMask mask) noexcept {
     return mask == kJoyRight || mask == kJoyLeft || mask == kJoyUp || mask == kJoyDown;
 }
@@ -80,11 +90,13 @@ void JoyMenuChords::publish_joy_menu(
 ) {
     using namespace detail;
     const bool osd_visible = raises_osd_gate(focus);
-    const svc::JoyMask now = r.menu_buttons;
-    const svc::JoyMask prev = prev_menu;
-    prev_menu = now;
+
+    const bool east = confirm_ == svc::input::MenuConfirm::East;
+    const svc::JoyMask now = east ? confirm_swapped(r.menu_buttons) : r.menu_buttons;
+    const svc::JoyMask prev = east ? confirm_swapped(prev_menu) : prev_menu;
+    prev_menu = r.menu_buttons;
     if (launcher_keys_)
-        launcher_keys_->pad(slot, now);
+        launcher_keys_->pad(slot, r.menu_buttons);
 
     if (suppressed || !osd_visible) {
         osdbtn_ = {};

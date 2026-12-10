@@ -9,6 +9,7 @@
 #include "app/hd/hd_flip_slot.h"
 #include "app/hd/hd_osd_ask.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_presence.h"
 #include "app/hd/hd_status_slots.h"
 #include "app/hd/hd_surface.h"
 #include "app/hd_look.h"
@@ -62,9 +63,14 @@ public:
         std::string_view ini_name = {},
         HdUnder under = HdUnder::FrontEnd
     ) noexcept;
+
+    void set_render_knobs(HdRenderKnobs knobs) noexcept;
     [[nodiscard]] bool intends_hdmi() const noexcept;
     [[nodiscard]] bool covers_hdmi() const noexcept;
+
     [[nodiscard]] bool available() const noexcept;
+
+    [[nodiscard]] HdPresence presence(const HdPresenceFacts& facts) const noexcept;
 
     void release_console() noexcept;
     [[nodiscard]] std::uint32_t stale_drops() const noexcept;
@@ -72,7 +78,16 @@ public:
 private:
     enum class Phase : std::uint8_t { Closed, Open, Intends, Covers };
 
+    struct SurfaceAsk {
+        OutputSize out{};
+        HdUnder under = HdUnder::FrontEnd;
+        HdLook look{};
+        friend constexpr bool operator==(const SurfaceAsk&, const SurfaceAsk&) = default;
+    };
+
     [[nodiscard]] bool owns_() const noexcept;
+
+    [[nodiscard]] bool tenant_holds_() const noexcept;
     void close_() noexcept;
     void retry_drop_() noexcept;
     void publish_ask_(bool is_open) noexcept;
@@ -87,6 +102,9 @@ private:
     void refit_() noexcept;
     void hide_cursor_() noexcept;
     void show_cursor_() noexcept;
+
+    [[nodiscard]] SurfaceAsk surface_ask_() const noexcept;
+    [[nodiscard]] bool refused_() const noexcept;
 
     Wiring w_;
     HdOsdStatusCell::Reader status_seen_{};
@@ -112,6 +130,9 @@ private:
     FrontEndIdle idle_sent_{};
     svc::IniFileName ini_name_{};
     svc::IniFileName ini_name_sent_{};
+
+    std::optional<HdRenderKnobs> knobs_{};
+    std::optional<HdRenderKnobs> knobs_sent_{};
     HdSurface surface_{};
     HdEpoch epoch_{};
     std::uint32_t applies_seen_ = 0;
@@ -124,6 +145,8 @@ private:
     Phase phase_ = Phase::Closed;
     bool reraise_owed_ = false;
     bool drop_owed_ = false;
+
+    std::optional<SurfaceAsk> refusal_{};
 };
 
 }

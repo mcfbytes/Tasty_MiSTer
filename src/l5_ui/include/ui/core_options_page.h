@@ -137,7 +137,7 @@ private:
 
     Transition open_browser(const OptionItem& it) override;
 
-    PageId subpage_page() const override;
+    PageId core_page(CorePage which) const override;
 
     std::string_view heading() const override;
     proto::FieldValue field(BitField bits) const override;
@@ -164,6 +164,8 @@ private:
     std::unique_ptr<IOptionsView> view_;
 
     infra::OptRef<ClassicOptionsView> classic_;
+
+    infra::OptRef<HdOptionsView> hd_;
 };
 
 }

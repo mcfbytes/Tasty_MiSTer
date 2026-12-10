@@ -10,6 +10,7 @@
 #include "app/mra_facts.h"
 #include "app/owner_tally.h"
 #include "app/session_bindings.h"
+#include "app/uart_binding.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -43,7 +44,8 @@ public:
     [[nodiscard]] bool identity(const proto::ConfStr& conf);
     void joy(std::string_view core_name) noexcept;
     void facts(const MraFacts& facts) noexcept;
-    void uart(std::string_view core_name, const proto::ConfStr* conf);
+
+    UartBinding uart(std::string_view core_name, const proto::ConfStr* conf);
     [[nodiscard]] bool reset_level(bool asserted);
 
     [[nodiscard]] bool front_end_pal(bool pal);

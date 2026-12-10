@@ -27,6 +27,9 @@ public:
 
 private:
     os::connect::Ssid hidden_{};
+
+    bool name_revealed_ = false;
+    bool bssid_revealed_ = false;
 };
 
 }

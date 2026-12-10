@@ -25,6 +25,16 @@ concept UiRequestSink = requires(S& s, const UiRequest& m, const UiRequest::Head
     s.on(std::declval<const UiRequest::SdramDetected&>(), h);
     s.on(std::declval<const UiRequest::SwitchIni&>(), h);
     s.on(std::declval<const UiRequest::SetIniKey&>(), h);
+    s.on(std::declval<const UiRequest::SetServiceSwitch&>(), h);
+    s.on(std::declval<const UiRequest::SetTimeZone&>(), h);
+    s.on(std::declval<const UiRequest::SetStorageDevice&>(), h);
+    s.on(std::declval<const UiRequest::ReadServices&>(), h);
+    s.on(std::declval<const UiRequest::TrialSetting&>(), h);
+    s.on(std::declval<const UiRequest::TrialEnd&>(), h);
+    s.on(std::declval<const UiRequest::Rescue&>(), h);
+    s.on(std::declval<const UiRequest::ResetCoreDefaults&>(), h);
+    s.on(std::declval<const UiRequest::RunScript&>(), h);
+    s.on(std::declval<const UiRequest::StopScript&>(), h);
     s.misrouted(m);
 };
 

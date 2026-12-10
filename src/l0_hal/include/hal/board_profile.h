@@ -160,6 +160,8 @@ constexpr FactStanding fact_standing(const BoardProfile& profile, FactField f) n
             return profile.ocram_window.standing();
         case FactField::F2hLines:
             return profile.f2h_lines.standing();
+        case FactField::VideoScaler:
+            return profile.video.scaler.filters.standing();
     }
     return FactStanding::Unmeasured;
 }

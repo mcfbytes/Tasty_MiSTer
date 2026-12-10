@@ -37,7 +37,7 @@ void FrameNumbering::restart() noexcept {
     anchor_off_ = kBeforeFirstCopy;
     period_ns_ = kDefaultPeriodNs;
     cell_off_ = CoreFrameGap{};
-    cell_epoch_ = 0;
+    cell_epoch_ = CoreFrameEpoch{};
     nvotes_ = 0;
 }
 

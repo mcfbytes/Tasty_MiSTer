@@ -2,18 +2,22 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "infra/fixed_str.h"
+#include "infra/prelude.h"
 #include "svc/input/admission_rule.h"
 #include "svc/input/analog_xy.h"
 #include "svc/input/button_map.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_facts.h"
 #include "svc/input/device_match.h"
+#include "svc/input/input_rules_cell.h"
 #include "svc/input/input_device.h"
 #include "svc/input/joy_plan.h"
 #include "svc/input/mouse_fixup_rule.h"
@@ -55,6 +59,9 @@ void derive_idstr(DeviceFacts& slot);
 
 bool wants_unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol);
 std::string unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol);
+
+using input::UniqueMapName;
+UniqueMapName unique_mapping_name(const DeviceIdentity& id, const UniquePolicy& pol) noexcept;
 
 unsigned apply_proc_devices(std::string_view proc_text, FactsSpan slots);
 

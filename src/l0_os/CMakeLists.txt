@@ -18,6 +18,7 @@ add_library(mister_os STATIC
   src/monotonic_clock.cpp
   src/nanosleep_delay.cpp
   src/net_probe.cpp
+  src/host_probe.cpp
   src/positioned_io.cpp
   src/process_id.cpp
   src/process_name.cpp
@@ -32,6 +33,7 @@ add_library(mister_os STATIC
   src/thread_cpu_clock.cpp
   src/timer_slack.cpp
   src/uinput_keyboard.cpp
+  src/uinput_remote.cpp
   src/uio_handle.cpp
   src/uio_line_ref.cpp
   src/vm_compaction.cpp
@@ -63,6 +65,7 @@ add_library(mister_os_connect STATIC
   src/connect/bluez_agent.cpp
   src/connect/hci_reset.cpp
   src/connect/usb_adapter_cycle.cpp
+  src/connect/net_detail.cpp
 )
 target_link_libraries(mister_os_connect
   PUBLIC mister_os
@@ -70,6 +73,7 @@ target_link_libraries(mister_os_connect
 
 tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/ff_effect_id.h
+  os/ff_level.h
   os/anon_mapping.h
   os/block_device.h
   os/bt_probe.h
@@ -98,6 +102,18 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/monotonic_clock.h
   os/nanosleep_delay.h
   os/net_probe.h
+  os/host_values.h
+  os/host_types.h
+  os/card_facts.h
+  os/card_name.h
+  os/cpu_ticks.h
+  os/disk_space.h
+  os/kernel_release.h
+  os/mem_info.h
+  os/mount_row.h
+  os/time_facts.h
+  os/tz_name.h
+  os/host_probe.h
   os/path_buf.h
   os/positioned_io.h
   os/process_id.h
@@ -121,6 +137,7 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/uio_line_ref.h
   os/uio_line_space.h
   os/uinput_keyboard.h
+  os/uinput_remote.h
   os/vt_console.h
   os/vm_compaction.h
   os/vm_status.h
@@ -135,6 +152,13 @@ tasty_add_header_checks(tasty_os_connect_header_checks LIB mister_os_connect HEA
   os/connect/country_code.h
   os/connect/if_name.h
   os/connect/ipv4_addr.h
+  os/connect/ipv6_addr.h
+  os/connect/mac_addr.h
+  os/connect/prefix_len.h
+  os/connect/link_speed.h
+  os/connect/host_name.h
+  os/connect/net_if_facts.h
+  os/connect/net_detail.h
   os/connect/bssid.h
   os/connect/bt_addr.h
   os/connect/bt_device_path.h
@@ -173,6 +197,7 @@ tasty_add_header_checks(tasty_os_connect_header_checks LIB mister_os_connect HEA
   os/connect/bluez_client.h
   os/connect/bluez_agent.h
   os/connect/bluez_objects.h
+  os/connect/bluez_rows.h
   os/connect/hci_index.h
   os/connect/hci_reset.h
   os/connect/usb_device_count.h

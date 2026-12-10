@@ -4,6 +4,7 @@
 #include <linux/input.h>
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -24,6 +25,7 @@
 #include "svc/input/axis_position.h"
 #include "svc/input/axis_slot.h"
 #include "svc/input/button_map.h"
+#include "svc/input/device_engines.h"
 #include "svc/input/device_facts.h"
 #include "svc/input/device_identity.h"
 #include "svc/input/device_report.h"
@@ -44,6 +46,9 @@ using AxisTable = std::array<AxisCal, kAxisCount>;
 
 using AxisSlots = infra::IndexedArray<AxisSlot, kAxisCount, AxisPosition>;
 
+using KeyCodeBits = std::bitset<KEY_CNT>;
+using AbsCodeBits = std::bitset<ABS_CNT>;
+
 inline constexpr EvdevCode kKeyEmuBase{EvdevCode::kKeyEmuBase};
 
 inline constexpr std::size_t kDownWords = 14;
@@ -52,6 +57,7 @@ static_assert(
     "down_ must hold every KEY_EMU synthetic axis code "
     "(input.cpp:6113): 768 + 2*63 + 1 = 895"
 );
+static_assert(std::is_same_v<HeldKeys, KeyDownSet<kDownWords>>, "advanced rules read down_ whole");
 
 struct DeviceMaps {
     TASTY_SEAT_EXEMPT(component);
@@ -120,6 +126,12 @@ public:
 
     const AxisCal& axis(EvdevCode code) const;
 
+    [[nodiscard]] const KeyCodeBits& key_bits() const noexcept { return key_bits_; }
+
+    [[nodiscard]] const AbsCodeBits& abs_bits() const noexcept { return abs_bits_; }
+
+    [[nodiscard]] const HeldKeys& held_keys() const noexcept { return down_; }
+
     void install_joy_map(const WireWords& words) noexcept { maps_.wire = words; }
 
     bool has_joy_map() const noexcept { return maps_.wire_present(); }
@@ -133,7 +145,17 @@ public:
     std::span<const PackedKeys> menu_map() const noexcept { return maps_.menu; }
 
     bool matches_sys_button(EvdevCode code) const noexcept;
+
+    [[nodiscard]] JoyMask osd_combo_buttons() const noexcept;
     bool has_nonzero_joy_map() const noexcept;
+
+    [[nodiscard]] MapOrigin map_origin() const noexcept { return map_origin_; }
+
+    void set_map_origin(MapOrigin origin) noexcept { map_origin_ = origin; }
+
+    [[nodiscard]] DeviceEngines& engines() noexcept { return engines_; }
+
+    [[nodiscard]] const DeviceEngines& engines() const noexcept { return engines_; }
 
     void set_deadzone(Deadzone dz) noexcept { deadzone_ = dz; }
 
@@ -161,6 +183,12 @@ public:
         return rumble_.play(ev_, facts_.quirk, motors);
     }
 
+    [[nodiscard]] Ex<void> set_autocentre(WheelForce force) const noexcept {
+        return ev_.set_autocentre(force.ff_level());
+    }
+
+    [[nodiscard]] Ex<void> hold_spring(const ff_effect& spring) noexcept;
+
     [[nodiscard]] bool release_for_handover() noexcept;
 
     InputDevice(InputDevice&&) noexcept = default;
@@ -180,7 +208,7 @@ private:
 
     void push_key_edge(EvdevCode code, bool pressed) noexcept;
     void track_osd_combo(EvdevCode code, bool pressed) noexcept;
-    void synth_axis(AxisPosition slot, EvdevCode code, std::int32_t value) noexcept;
+    void synth_axis(AxisPosition slot, EvdevCode code, AbsValue value) noexcept;
 
     void decode_key(const input_event& ev) noexcept;
     void decode_rel(const input_event& ev) noexcept;
@@ -188,6 +216,7 @@ private:
     os::Evdev ev_{};
     DeviceFacts facts_{};
     RumbleChannel rumble_{};
+    os::FfEffectId spring_{};
     OsdCombo osd_{};
     bool mod_ = false;
     bool grabbed_ = false;
@@ -198,7 +227,11 @@ private:
     bool keys_changed_ = false;
 
     DeviceMaps maps_{};
+    MapOrigin map_origin_ = MapOrigin::Default;
+    DeviceEngines engines_{};
     AxisSlots axes_{};
+    KeyCodeBits key_bits_{};
+    AbsCodeBits abs_bits_{};
     KeyDownSet<kDownWords> down_{};
     infra::IndexedArray<StickState, kSticks.size(), StickIndex> sticks_{};
     JoyMask joy_prev_{};

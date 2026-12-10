@@ -34,6 +34,7 @@ struct DeadzoneMatcher {
     Pid pid{};
 
     [[nodiscard]] bool matches(const DeviceFacts& dev) const;
+    friend bool operator==(const DeadzoneMatcher&, const DeadzoneMatcher&) = default;
 };
 
 [[nodiscard]] std::optional<DeadzoneMatcher> parse_deadzone_matcher(std::string_view token);
@@ -42,6 +43,7 @@ struct DeadzoneRule {
 
     DeadzoneMatcher match{};
     Deadzone deadzone{};
+    friend bool operator==(const DeadzoneRule&, const DeadzoneRule&) = default;
 };
 
 [[nodiscard]] std::optional<DeadzoneRule> parse_deadzone_rule(std::string_view line);

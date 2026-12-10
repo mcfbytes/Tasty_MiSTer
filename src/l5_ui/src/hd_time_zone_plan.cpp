@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ui/hd_time_zone_plan.h"
+
+#include "app/ui_request.h"
+#include "os/host_values.h"
+#include "ui/connect_text.h"
+#include "ui/hd_plan_inputs.h"
+#include "ui/hd_services_plan.h"
+#include "ui/page_ask.h"
+#include "ui/page_context.h"
+#include "ui/settings/time_zones.h"
+#include "ui/slot_range.h"
+#include "ui/status_port.h"
+
+namespace mister::ui {
+namespace {
+
+using RowKind = app::hd::PageDescription::RowKind;
+
+constexpr SlotRange kZoneSlots = SlotRange::table(RowCount::truncating(kTimeZones.size()));
+
+constexpr bool in_force(app::HostEditVerdict verdict) noexcept {
+    return verdict == app::HostEditVerdict::Written || verdict == app::HostEditVerdict::Unchanged;
+}
+
+}
+
+HdTimeZonePlan::HdTimeZonePlan(const HdPlanInputs& in) : ConnectSlotPlan(in, kZoneSlots.total()) {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+}
+
+PageId HdTimeZonePlan::id() const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    return PageId::HdTimeZonePick;
+}
+
+std::string_view HdTimeZonePlan::title() const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    return "Time zone";
+}
+
+void HdTimeZonePlan::refresh(const SystemFacts&, const SessionFacts&) {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+}
+
+app::StatusDemand HdTimeZonePlan::status_demand() const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    return app::StatusDemand{};
+}
+
+infra::Tally HdTimeZonePlan::refusals() const noexcept {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    return host_refusals_.sum(ConnectSlotPlan::refusals());
+}
+
+std::optional<app::HostEditVerdict> HdTimeZonePlan::verdict_() const {
+    if (!chosen_ || !ctx_.status_port)
+        return std::nullopt;
+    const std::optional<app::Event::HostEdited> edit = ctx_.status_port->answer_to(asked_);
+    if (!edit || edit->edit != app::HostEdit::TimeZone)
+        return std::nullopt;
+    return edit->verdict;
+}
+
+Footnote HdTimeZonePlan::footnote(const IRow&) const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    Footnote note{};
+    const std::optional<app::HostEditVerdict> verdict = verdict_();
+    if (verdict && !in_force(*verdict))
+        (void)note.banner.assign(host_edit_words(app::HostEdit::TimeZone, *verdict));
+    return note;
+}
+
+bool HdTimeZonePlan::slot_shown(SlotId slot) const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    return kZoneSlots.contains(slot);
+}
+
+app::hd::PageDescription::Row HdTimeZonePlan::slot_describe(SlotId slot) const {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    const std::optional<std::size_t> at = kZoneSlots.subscript_of(slot);
+    if (!at)
+        return connect_row(RowKind::Action, {});
+    std::string_view mark;
+    if (chosen_ == slot) {
+        const std::optional<app::HostEditVerdict> verdict = verdict_();
+        if (!verdict) {
+            mark = "Saving...";
+        } else {
+            mark = in_force(*verdict) ? "Set" : "Not saved";
+        }
+    }
+    return connect_row(RowKind::Action, kTimeZones[*at], mark);
+}
+
+Transition HdTimeZonePlan::slot_select(SlotId slot) {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    const std::optional<std::size_t> at = kZoneSlots.subscript_of(slot);
+    if (!at)
+        return Transition{};
+    const std::optional<app::HostEditVerdict> settled = verdict_();
+    if (settled && in_force(*settled))
+        return Transition::pop();
+    const auto zone = os::TzName::parse(kTimeZones[*at]);
+    if (!zone) {
+        host_refusals_.add();
+        return Transition{};
+    }
+    const proto::CorrelationTag tag = push_tagged_ask(
+        ctx_.ui_requests,
+        app::UiRequest::SetTimeZone{.zone = *zone}
+    );
+    if (!tag) {
+        host_refusals_.add();
+        return Transition{};
+    }
+    chosen_ = slot;
+    asked_ = tag;
+    return Transition{};
+}
+
+Transition HdTimeZonePlan::on_tick() {
+    TASTY_SEAT_BODY(HdTimeZonePlan);
+    const std::optional<app::HostEditVerdict> settled = verdict_();
+    return settled && in_force(*settled) ? Transition::pop() : Transition{};
+}
+
+}

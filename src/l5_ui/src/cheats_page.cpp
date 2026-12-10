@@ -80,6 +80,7 @@ void CheatsPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(CheatsPage);
     link_tx_ = ctx.link_tx;
     refresh_();
+    view_.set_policy(ctx.menu.viewport);
     view_.set_height(osd_height());
     view_.home();
 }

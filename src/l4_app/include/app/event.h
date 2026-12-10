@@ -8,6 +8,8 @@
 #include <tuple>
 
 #include "app/load_estimate.h"
+#include "app/services_view.h"
+#include "app/trial.h"
 #include "app/types.h"
 #include "infra/error.h"
 #include "app/ui_request.h"
@@ -60,6 +62,9 @@ struct Event {
         MountRefused,
         LoadForecast,
         SettingWritten,
+        HostEdited,
+        TrialAnswered,
+        RescueAnswered,
         kCount,
     };
     enum class ConfStrOnlyCause : std::uint8_t { RegistryMiss, NoStorage };
@@ -149,6 +154,25 @@ struct Event {
         svc::SettingVerdict verdict{};
     };
 
+    struct HostEdited {
+        static constexpr Kind kKind = Kind::HostEdited;
+        HostEdit edit = HostEdit::Switch;
+        ServiceSwitch which = ServiceSwitch::kCount;
+        HostEditVerdict verdict = HostEditVerdict::WriteFailed;
+    };
+
+    struct TrialAnswered {
+        static constexpr Kind kKind = Kind::TrialAnswered;
+        svc::SettingId id{};
+        TrialAnswer answer{};
+    };
+
+    struct RescueAnswered {
+        static constexpr Kind kKind = Kind::RescueAnswered;
+        RescueAct act{};
+        RescueVerdict verdict{};
+    };
+
     using Alternatives = std::tuple<
         CoreLoaded,
         SessionFailed,
@@ -163,7 +187,10 @@ struct Event {
         RequestDone,
         MountRefused,
         LoadForecast,
-        SettingWritten>;
+        SettingWritten,
+        HostEdited,
+        TrialAnswered,
+        RescueAnswered>;
 
     Kind kind = Kind::CoreLoaded;
     std::uint8_t pad_[3]{};
@@ -179,7 +206,7 @@ static_assert(
     "16 B: the head at 4, a 4-byte store every alternative fits"
 );
 static_assert(
-    infra::ordinal(Event::Kind::kCount) == 14,
+    infra::ordinal(Event::Kind::kCount) == 17,
     "Event::Kind changed cardinality: audit the per-kind loss consumers in "
     "firmware/diag_sampler.cpp"
 );
@@ -209,6 +236,9 @@ inline constexpr auto kDeliveryTable = std::to_array<DeliveryRow>({
     {Event::Kind::MountRefused, Delivery::Edge},
     {Event::Kind::LoadForecast, Delivery::Hint},
     {Event::Kind::SettingWritten, Delivery::Edge},
+    {Event::Kind::HostEdited, Delivery::Edge},
+    {Event::Kind::TrialAnswered, Delivery::Edge},
+    {Event::Kind::RescueAnswered, Delivery::Edge},
 });
 static_assert(
     infra::rows_are_ordinal(kDeliveryTable),

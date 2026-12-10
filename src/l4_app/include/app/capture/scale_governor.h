@@ -7,9 +7,10 @@
 #include <cstdint>
 #include <optional>
 
-#include "app/percent.h"
 #include "app/capture/rec_options.h"
 #include "app/capture/step_count.h"
+#include "app/capture/cpu_share.h"
+#include "infra/percent.h"
 #include "infra/seat.h"
 #include "os/raw_monotonic_clock.h"
 
@@ -48,10 +49,10 @@ public:
 
         static constexpr std::chrono::seconds kBudgetWindow{2};
         static constexpr std::chrono::seconds kRecoverWindow{4};
-        static constexpr Percent kBudgetPct = Percent::of(50);
+        static constexpr infra::Percent kBudgetPct = infra::Percent::clamped(50);
 
         std::chrono::nanoseconds budget_window = kBudgetWindow;
-        Percent budget_pct = kBudgetPct;
+        infra::Percent budget_pct = kBudgetPct;
 
         std::chrono::nanoseconds recover = kRecoverWindow;
     };
@@ -63,7 +64,7 @@ public:
         bool stepped = false;
         bool recovered = false;
         bool measured = false;
-        Percent budget_pct{};
+        CpuShare budget_pct{};
     };
 
     ScaleGovernor() noexcept = default;
@@ -85,7 +86,7 @@ public:
 
     [[nodiscard]] Count recovered() const noexcept { return recovered_; }
 
-    [[nodiscard]] Percent budget_pct() const noexcept { return lim_.budget_pct; }
+    [[nodiscard]] infra::Percent budget_pct() const noexcept { return lim_.budget_pct; }
 
     [[nodiscard]] Change on_encoded(
         std::chrono::nanoseconds cpu,

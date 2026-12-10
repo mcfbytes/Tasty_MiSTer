@@ -16,6 +16,7 @@ struct TextEntryRequest {
 
     TextEntryKind kind = TextEntryKind::Passphrase;
     std::string_view title{};
+    std::string_view initial{};
     infra::OptRef<ITextEntryHost> host{};
 };
 

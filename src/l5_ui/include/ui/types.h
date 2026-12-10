@@ -319,6 +319,25 @@ constexpr std::optional<RowIndex> MenuMask::prev_before(RowIndex r) const noexce
     return only(dense_mask(r.before())).highest();
 }
 
+struct LockStepCount {
+    std::uint8_t v = 0;
+    using affine_count = LockStepCount;
+
+    template <class Steps>
+    [[nodiscard]] constexpr auto& slot_of(Steps& steps) const noexcept {
+        return steps[v];
+    }
+
+    [[nodiscard]] constexpr proto::OsdColCount cells() const noexcept {
+        return proto::OsdColCount{v};
+    }
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
+
+    friend constexpr bool operator==(LockStepCount, LockStepCount) = default;
+    friend constexpr auto operator<=>(LockStepCount, LockStepCount) = default;
+};
+
 struct UiButtonMask {
     std::uint16_t v = 0;
 

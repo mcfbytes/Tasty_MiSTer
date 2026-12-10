@@ -112,6 +112,10 @@ std::size_t hint_keep_len(std::string_view s) noexcept {
 
 std::string hd_label(std::string_view label) {
     std::string_view s = label;
+
+    while (!s.empty() && s.front() == ' ')
+        s.remove_prefix(1);
+    const std::string_view unpadded = s;
     for (;;) {
         std::size_t keep = mask_keep_len(s);
         if (keep == kNone)
@@ -124,8 +128,8 @@ std::string hd_label(std::string_view label) {
             --end;
         s = s.substr(0, end);
     }
-    if (s.empty() && !label.empty())
-        return std::string{label};
+    if (s.empty())
+        return std::string{unpadded.empty() ? label : unpadded};
     return std::string{s};
 }
 

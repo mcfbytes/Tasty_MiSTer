@@ -114,8 +114,7 @@ void LoadWatch::round(const Inputs& in) noexcept {
                     clock_.forecast(in.now, *after_answer_);
             }
 
-            constexpr std::uint32_t kPercent = 100;
-            clock_.sample(in.now, app::Percent::of(in.progress.scaled(kPercent)));
+            clock_.sample(in.now, in.progress.percent());
         }
     }
     clock_.tick(in.now);

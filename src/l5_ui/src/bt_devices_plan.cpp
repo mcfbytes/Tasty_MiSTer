@@ -10,6 +10,7 @@
 #include "svc/connect/connect_request.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/privacy_mask.h"
 #include "ui/slot_range.h"
 
 namespace mister::ui {
@@ -84,8 +85,11 @@ app::hd::PageDescription::Row BtDevicesPlan::slot_describe(SlotId slot) const {
     const infra::OptRef<const svc::connect::BtDeviceViewRow> row = paired_at(views(), slot);
     if (!row)
         return connect_row(RowKind::Action, {});
-    const std::string name{row->name.empty() ? row->addr.format().view() : row->name.view()};
-    return connect_row(RowKind::Value, name, row->connected ? "connected" : "");
+    return connect_row(
+        RowKind::Value,
+        bt_row_name(*row, privacy_mask_of(ctx_)),
+        row->connected ? "connected" : ""
+    );
 }
 
 Transition BtDevicesPlan::slot_select(SlotId slot) {
@@ -96,7 +100,7 @@ Transition BtDevicesPlan::slot_select(SlotId slot) {
     asked_ = row->addr;
     asked_connected_ = row->connected;
     removing_ = false;
-    scratch_.assign(row->name.empty() ? row->addr.format().view() : row->name.view());
+    scratch_.assign(bt_row_name(*row, privacy_mask_of(ctx_)));
     return ask(slot, scratch_, {}, asked_connected_ ? kWhenConnected : kWhenIdle, kAct, false);
 }
 

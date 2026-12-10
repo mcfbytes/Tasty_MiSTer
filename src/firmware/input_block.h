@@ -2,8 +2,8 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
+#include "app/core_frame_record.h"
 #include "app/core_input_binding.h"
 #include "app/core_input_facts.h"
 #include "app/input/capture_arm.h"
@@ -43,7 +43,7 @@
 #include "open_verdict.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
-#include "svc/input/deadzone_rule.h"
+#include "svc/input/input_rules_cell.h"
 #include "svc/input/input_service.h"
 
 namespace mister::fw {
@@ -64,6 +64,10 @@ struct InputWiring {
     const app::PadGrantCell& pad_grant;
     app::PadRouteCell& pad_route;
     app::PadLeaseCell& pad_lease;
+
+    const svc::input::InputRulesCell& input_rules;
+
+    const app::CoreFrameCell& core_frames;
     os::MonotonicClock& clock;
     OpenVerdict& verdict;
 
@@ -97,7 +101,7 @@ public:
 
     [[nodiscard]] Parts parts() noexcept;
 
-    void latch_cfg(std::span<const svc::input::DeadzoneRule> deadzones, bool rumble) noexcept;
+    void latch_cfg() noexcept;
 
     [[nodiscard]] std::optional<app::input::InputMain> make_main(const MainCx& cx) noexcept;
 

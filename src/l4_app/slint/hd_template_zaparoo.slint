@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, ListScreen, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { Theme, HeaderStatus, MenuRow, HelpItem, ListScreen, HubRail, HubRailFacts, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { CanvasScreen, CanvasView, CanvasBar } from "hd_canvas.slint";
 
 export component HdTemplateZaparoo inherits Window {
     in property <[MenuRow]> entries;
@@ -10,7 +11,7 @@ export component HdTemplateZaparoo inherits Window {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> choice-shape;
     in property <bool> choice-stacked;
     in property <length> main-h;
@@ -49,13 +50,36 @@ export component HdTemplateZaparoo inherits Window {
     in property <int> loading-fill;
     in property <duration> loading-motion;
     in property <LoadLook> loading-look;
+    in property <bool> canvas-shown;
+    in property <CanvasView> canvas-view;
+    in property <[CanvasBar]> canvas-bars;
+
+
+    property <bool> hub-railed: root.hub-entries.length > 0 && !root.band-lit;
+    property <length> hub-rail-w: HubRailFacts.width(root.hub-railed);
 
     background: Theme.ground;
 
-    ListScreen {
+    if root.hub-railed: HubRail {
+        x: Theme.inset-x;
+        y: Theme.list-top;
+        width: root.hub-rail-w - Theme.gap;
+        height: Theme.help-top - Theme.notes-h - Theme.list-top;
+        hub: root.hub-entries;
+    }
+
+    if root.hub-railed: Rectangle {
         x: 0;
+        y: Theme.help-top;
+        width: root.hub-rail-w;
+        height: root.height - Theme.help-top;
+        background: Theme.bg-bar;
+    }
+
+    ListScreen {
+        x: root.hub-rail-w;
         y: 0;
-        width: root.width;
+        width: root.width - root.hub-rail-w;
         height: root.height;
         entries: root.entries;
         pinned-entries: root.pinned-entries;
@@ -65,7 +89,7 @@ export component HdTemplateZaparoo inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
         choice-shape: root.choice-shape;
         choice-stacked: root.choice-stacked;
         main-h: root.main-h;
@@ -91,5 +115,20 @@ export component HdTemplateZaparoo inherits Window {
         fill: root.loading-fill;
         motion-ms: root.loading-motion;
         look: root.loading-look;
+    }
+
+    if root.canvas-shown: CanvasScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        view: root.canvas-view;
+        bars: root.canvas-bars;
+        help: root.help;
+        core-text: root.core-text;
+        subtitle-text: root.subtitle-text;
+        heading-text: root.heading-text;
+        badge-text: root.badge-text;
+        header-status: root.header-status;
     }
 }

@@ -11,6 +11,7 @@
 #include "infra/tally.h"
 #include "os/raw_monotonic_clock.h"
 #include "svc/config/setting_edit.h"
+#include "svc/config/ini_scope.h"
 #include "svc/config/setting_id.h"
 #include "svc/config/setting_value.h"
 #include "ui/confirm_host.h"
@@ -84,6 +85,12 @@ public:
 
     Transition open(svc::SettingId id);
 
+    [[nodiscard]] std::optional<svc::SettingValue> untried(svc::SettingId id) const;
+
+    void hold_untried(svc::SettingId id, const svc::SettingValue& value);
+
+    Transition try_value(svc::SettingId id, const svc::IniScope& scope);
+
     Transition choose(svc::SettingId id, const svc::SettingValue& value);
 
     Transition reset(svc::SettingId id);
@@ -104,6 +111,11 @@ private:
         svc::SettingEdit edit{};
     };
 
+    struct Untried {
+        svc::SettingId id = svc::SettingId::kCount;
+        svc::SettingValue value{};
+    };
+
     [[nodiscard]] bool writable_(svc::SettingId id) const;
 
     Transition apply_(svc::SettingId id, const svc::SettingEdit& edit, bool pop_after);
@@ -114,6 +126,7 @@ private:
     infra::OptRef<ConfirmLaunch> confirm_;
     infra::Tally refusals_{};
     std::optional<Asked> asked_{};
+    std::optional<Untried> untried_{};
 };
 
 }

@@ -19,13 +19,6 @@ std::uint32_t fnv1a_32(std::string_view bytes, std::uint32_t seed) noexcept {
 
 namespace {
 
-KeyHash key_hash(std::string_view key) noexcept {
-    if (key.empty())
-        return KeyHash{};
-    const std::uint32_t h = fnv1a_32(key);
-    return KeyHash{h == 0u ? 1u : h};
-}
-
 constexpr std::uint32_t kPadBoundaryByte = 0xFFu;
 
 }
@@ -54,7 +47,7 @@ void InputService::refresh_slot_census() noexcept {
 
     std::uint32_t ghosts = 0;
     for (const PlayerIndex player : kPlayers) {
-        const KeyHash h = key_hash(players_.key_at(player));
+        const KeyHash h = players_.hash_at(player);
         counters_.set_slot_hash(player, h);
         if (h.is_bound() && !live.contains(player))
             ++ghosts;
@@ -134,7 +127,7 @@ void InputService::note_report(InputDevice& dev) {
 
     maybe_assign_slot(dev);
 
-    if (r.buttons_changed)
+    if (r.buttons_changed || (!r.keys.empty() && role_reads_keys(dev, kbd_emu_)))
         recompute_joy_masks();
     if (r.stick_changed[kLeftStick] || r.stick_changed[kRightStick])
         fold_sticks(dev);
@@ -142,7 +135,7 @@ void InputService::note_report(InputDevice& dev) {
 
 void InputService::fold_sticks(const InputDevice& dev) {
 
-    if (dev.is_mouse())
+    if (dev.is_mouse() || held_out_(dev))
         return;
     const auto slot = players_.slot_of(dev.identity());
     if (!slot)
@@ -163,27 +156,33 @@ AnalogXy InputService::stick(PlayerIndex player, StickIndex which) const noexcep
 
 void InputService::maybe_assign_slot(InputDevice& dev) {
 
-    if (dev.is_mouse())
+    if (dev.is_mouse() || held_out_(dev))
         return;
     if (players_.slot_of(dev.identity()))
         return;
     const DeviceReport& r = dev.report();
     bool claim = false;
+
+    const bool keys_claim = dev.engines().role.kind == RoleKind::KeyboardJoystick;
     for (std::size_t i = 0; i < r.keys.count() && !claim; ++i) {
         const KeyEvent& e = r.keys.at(i);
-        if (!e.pressed || e.code.is_key())
+        if (!e.pressed || (e.code.is_key() && !keys_claim))
             continue;
         claim = dev.matches_sys_button(e.code);
     }
     if (!claim)
         return;
 
-    PlayerMask live{};
-    for (const InputDevice& d : table_.devices) {
-        if (const auto s = players_.slot_of(d.identity()))
-            live = live.with(*s);
+    auto slot = locked_player(dev);
+    if (!slot) {
+
+        PlayerMask live{};
+        for (const InputDevice& d : table_.devices) {
+            if (const auto s = players_.slot_of(d.identity()))
+                live = live.with(*s);
+        }
+        slot = players_.first_free(live);
     }
-    const auto slot = players_.first_free(live);
     if (!slot)
         return;
     if (!players_.assign(dev.identity(), *slot))
@@ -197,7 +196,9 @@ void InputService::recompute_joy_masks() {
         m = JoyMask{};
     for (const InputDevice& d : table_.devices) {
 
-        if (d.is_mouse())
+        if (d.is_mouse() || held_out_(d))
+            continue;
+        if (fold_roles(d, kbd_emu_, joy_mask_))
             continue;
         const auto slot = players_.slot_of(d.identity());
         if (!slot)
@@ -266,6 +267,59 @@ Ex<void> InputService::adopt(InputDevice&& dev) {
         return r;
     devices_gen_ = devices_gen_.next();
     return {};
+}
+
+std::optional<PlayerIndex> InputService::locked_player(const InputDevice& dev) const noexcept {
+    if (locks_.empty())
+        return std::nullopt;
+    const DeviceIdentity& id = dev.identity();
+    const UniqueMapName unique = forced_unique_name(id, unique_rows_);
+    return locks_.player_for(
+        PlayerLocks::Probe{.id = id.merge_id, .sysfs = dev.facts().sysfs, .unique = unique.view()}
+    );
+}
+
+void InputService::set_player_locks(PlayerLocks locks) noexcept {
+    locks_ = locks;
+}
+
+void InputService::set_unique_mapping(KeyList rows) noexcept {
+    unique_rows_ = rows;
+}
+
+bool InputService::set_kbd_emu(KbdEmu mode) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    if (mode == kbd_emu_)
+        return false;
+    kbd_emu_ = mode;
+    recompute_joy_masks();
+    return true;
+}
+
+bool InputService::held_out_(const InputDevice& dev) const noexcept {
+    return held_key_ && PlayerSlots::hash_of(dev.identity()) == *held_key_;
+}
+
+bool InputService::hold_out(std::optional<KeyHash> key) noexcept {
+    if (key == held_key_)
+        return false;
+    held_key_ = key;
+    for (const InputDevice& d : table_.devices) {
+        if (!held_out_(d))
+            continue;
+        if (const auto s = players_.slot_of(d.identity()))
+            sticks_[*s] = PlayerSticks{};
+    }
+    recompute_joy_masks();
+    return true;
+}
+
+void InputService::reset_players() noexcept {
+    players_.reset();
+    for (PlayerSticks& s : sticks_)
+        s = PlayerSticks{};
+    recompute_joy_masks();
+    refresh_slot_census();
 }
 
 }

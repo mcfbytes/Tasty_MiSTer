@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -61,6 +62,18 @@ constexpr proto::OsdRow kIdRow{5};
 constexpr proto::OsdRow kSkipRow{7};
 constexpr proto::OsdRow kCancelRow{8};
 constexpr proto::OsdRow kFinishRow{9};
+
+constexpr svc::EvdevCode kAxisEntry{2};
+
+svc::input::DeviceIdentity identity_of(const app::input::CaptureHit& hit) {
+    svc::input::DeviceIdentity id{};
+    id.vid = hit.vid;
+    id.pid = hit.pid;
+    id.id = std::string(hit.id.view());
+    id.unique_hash = hit.unique_hash;
+    id.unique_filenames = hit.unique_filenames;
+    return id;
+}
 
 static_assert(
     kMaxNames * decltype(JoyMapPrompt::name)::kCapacity + (kMaxNames - 1)
@@ -192,6 +205,68 @@ bool JoyMapBlob::duplicate_in(BlobWord word, svc::EvdevCode code) const noexcept
     return false;
 }
 
+JoyMapBlob JoyMapBlob::of(std::span<const std::uint32_t> words) noexcept {
+    JoyMapBlob out{};
+    std::copy_n(words.begin(), std::min(words.size(), kWords), out.blob_.begin());
+    return out;
+}
+
+void JoyMapBlob::store_alt(BlobWord word, svc::EvdevCode code) noexcept {
+    if (word == kCntOk || word == kCntEsc || !word.indexes(blob_))
+        return;
+    std::uint32_t& w = infra::at_index(blob_, word);
+    svc::input::PackedKeys pair = svc::input::packed_keys_of(w);
+    pair.hi = code;
+    w = svc::input::packed_word(pair);
+}
+
+svc::EvdevCode JoyMapBlob::alt(BlobWord word) const noexcept {
+    if (word == kCntOk || word == kCntEsc || !word.indexes(blob_))
+        return svc::EvdevCode{};
+    return svc::input::packed_keys_of(infra::at_index(blob_, word)).hi;
+}
+
+void JoyMapBlob::store_axis(BlobWord word, svc::EvdevCode axis) noexcept {
+    if (!word.indexes(blob_))
+        return;
+    const svc::input::PackedKeys entry{axis, kAxisEntry};
+    infra::at_index(blob_, word) = svc::input::packed_word(entry);
+}
+
+void JoyMapBlob::store_menu(MenuPair pair) noexcept {
+    const auto [ok, esc] = pair;
+    infra::at_index(blob_, kCntOk) = svc::input::packed_word(svc::input::PackedKeys::lone(ok));
+    infra::at_index(blob_, kCntEsc) = svc::input::packed_word(
+        svc::input::PackedKeys::lone(esc.is_unset() ? ok : esc)
+    );
+}
+
+void JoyMapBlob::clear_menu() noexcept {
+    infra::at_index(blob_, kCntOk) = svc::input::packed_word(svc::input::PackedKeys{});
+    infra::at_index(blob_, kCntEsc) = svc::input::packed_word(svc::input::PackedKeys{});
+}
+
+JoyMapBlob::MenuPair JoyMapBlob::menu() const noexcept {
+    return {
+        svc::input::packed_keys_of(infra::at_index(blob_, kCntOk)).lo,
+        svc::input::packed_keys_of(infra::at_index(blob_, kCntEsc)).lo
+    };
+}
+
+void JoyMapBlob::clear(BlobWord word) noexcept {
+    std::uint32_t& menu_word = infra::at_index(blob_, kMenuFuncWord);
+    svc::input::PackedKeys pair = svc::input::packed_keys_of(menu_word);
+    if (word == kCntOk) {
+        pair.lo = svc::EvdevCode{};
+        menu_word = svc::input::packed_word(pair);
+    } else if (word == kCntEsc) {
+        pair.hi = svc::EvdevCode{};
+        menu_word = svc::input::packed_word(pair);
+    } else if (word.indexes(blob_)) {
+        infra::at_index(blob_, word) = svc::input::packed_word(svc::input::PackedKeys{});
+    }
+}
+
 void JoyMapPage::record(const JoyMapPrompt& p, svc::EvdevCode code) {
     blob_.store(p.word, code);
 }
@@ -213,32 +288,15 @@ Transition JoyMapPage::finish(bool save) {
         wizard_.cancel();
         return Transition::pop();
     }
-    if (!lock_ || !spec_.writes || lock_->id_clipped) {
+    if (!lock_ || !spec_.writes) {
 
         if (lock_)
             refusals_.add();
         return Transition::pop();
     }
-    svc::input::ButtonMap map;
-    map.kind = svc::input::MapKind::Joystick;
-    map.blob.resize(blob_.words().size() * sizeof(std::uint32_t));
-    infra::store_le_run<std::uint32_t>(blob_.words(), std::span<std::byte>{map.blob});
-    svc::input::DeviceIdentity id{};
-    id.vid = lock_->vid;
-    id.pid = lock_->pid;
-    id.id = std::string(lock_->id.view());
-    id.unique_hash = lock_->unique_hash;
-    id.unique_filenames = lock_->unique_filenames;
     const std::string_view core = scope_ == MapScope::System ? std::string_view{}
                                                              : std::string_view{spec_.core};
-    const auto encoded = svc::input::MapStore::encode(core, id, map, lock_->mod);
-
-    if (encoded
-        && spec_.writes->arm(
-            app::recents::UiWriteLane::Target{.rel = encoded->rel, .retire = encoded->retire},
-            encoded->bytes,
-            app::recents::VerdictSink::Maps
-        )) {
+    if (persist_joymap(*lock_, core, blob_.words(), *spec_.writes)) {
         saved_ = true;
     } else {
         refusals_.add();
@@ -255,7 +313,8 @@ Transition JoyMapPage::handle(const UiEvent& ev) {
         return Transition{};
     }
 
-    if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_SPACE})) {
+    if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_SPACE})
+        || KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_ALTERASE})) {
         if (!lock_)
             return Transition{};
         ++cur_;
@@ -479,6 +538,48 @@ bool JoyMapPage::walk(PageWalk& out) const {
     out.page.total = hd_total;
     (void)out.page.footer.assign(legend);
     return true;
+}
+
+bool persist_joymap(
+    const app::input::CaptureHit& lock,
+    std::string_view core,
+    std::span<const std::uint32_t> words,
+    app::recents::UiWriteLane& writes
+) {
+
+    if (lock.id_clipped)
+        return false;
+    svc::input::ButtonMap map;
+    map.kind = svc::input::MapKind::Joystick;
+    map.blob.resize(words.size() * sizeof(std::uint32_t));
+    infra::store_le_run<std::uint32_t>(words, std::span<std::byte>{map.blob});
+    const auto encoded = svc::input::MapStore::encode(core, identity_of(lock), map, lock.mod);
+
+    return encoded
+        && writes.arm(
+            app::recents::UiWriteLane::Target{.rel = encoded->rel, .retire = encoded->retire},
+            encoded->bytes,
+            app::recents::VerdictSink::Maps
+        );
+}
+
+std::optional<JoyMapBlob> load_joymap(
+    const app::input::CaptureHit& lock,
+    std::string_view core,
+    const svc::Vfs& files
+) {
+    if (lock.id_clipped)
+        return std::nullopt;
+    const auto loaded = svc::input::MapStore{files}
+                            .load_joy_words(core, identity_of(lock), lock.mod);
+    if (!loaded)
+        return std::nullopt;
+    static_assert(svc::kJoyWords == JoyMapBlob::kWords, "a map file is one blob");
+    std::array<std::uint32_t, JoyMapBlob::kWords> words{};
+    std::ranges::transform(*loaded, words.begin(), [](svc::input::PackedKeys k) {
+        return svc::input::packed_word(k);
+    });
+    return JoyMapBlob::of(words);
 }
 
 }

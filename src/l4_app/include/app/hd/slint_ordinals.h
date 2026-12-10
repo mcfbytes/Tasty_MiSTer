@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/hd/canvas_model.h"
 #include "app/hd/hd_help.h"
 #include "app/hd/hd_osd_status.h"
 #include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "app/hd/row_marks.h"
-#include "app/percent.h"
 #include "app/hd/tier_set.h"
 #include "infra/message_sum.h"
+#include "infra/percent.h"
 
 namespace mister::app::hd {
 
-static_assert(Percent::of(100) == Percent{100});
-static_assert(Percent::of(101) == Percent{100});
+inline constexpr int kSlintFillScale = 100;
+static_assert(infra::Percent::kFull.part_of(kSlintFillScale) == kSlintFillScale);
+static_assert(infra::Percent{}.part_of(kSlintFillScale) == 0);
 
 static_assert(infra::ordinal(PageDescription::RowKind::Action) == 0);
 static_assert(infra::ordinal(PageDescription::RowKind::Submenu) == 1);
@@ -109,5 +111,37 @@ static_assert(infra::ordinal(HdHelp::Glyph::DpadLr) == 5);
 static_assert(infra::ordinal(HdOsdStatus::Badge::Unknown) == 0);
 static_assert(infra::ordinal(HdOsdStatus::Badge::Running) == 1);
 static_assert(infra::ordinal(HdOsdStatus::Badge::Paused) == 2);
+
+static_assert(infra::ordinal(PageDescription::Shape::List) == 0);
+static_assert(infra::ordinal(PageDescription::Shape::Choice) == 1);
+static_assert(infra::ordinal(PageDescription::Shape::Loading) == 2);
+static_assert(infra::ordinal(PageDescription::Shape::Canvas) == 3);
+static_assert(infra::ordinal(PageDescription::Confirm::South) == 0);
+static_assert(infra::ordinal(PageDescription::Confirm::East) == 1);
+
+static_assert(infra::ordinal(CanvasModel::Kind::None) == 0);
+static_assert(infra::ordinal(CanvasModel::Kind::PadPrompt) == 1);
+static_assert(infra::ordinal(CanvasModel::Kind::Tester) == 2);
+
+static_assert(infra::ordinal(PadPart::None) == 0);
+static_assert(infra::ordinal(PadPart::DpadUp) == 1);
+static_assert(infra::ordinal(PadPart::DpadDown) == 2);
+static_assert(infra::ordinal(PadPart::DpadLeft) == 3);
+static_assert(infra::ordinal(PadPart::DpadRight) == 4);
+static_assert(infra::ordinal(PadPart::South) == 5);
+static_assert(infra::ordinal(PadPart::East) == 6);
+static_assert(infra::ordinal(PadPart::West) == 7);
+static_assert(infra::ordinal(PadPart::North) == 8);
+static_assert(infra::ordinal(PadPart::L1) == 9);
+static_assert(infra::ordinal(PadPart::R1) == 10);
+static_assert(infra::ordinal(PadPart::L2) == 11);
+static_assert(infra::ordinal(PadPart::R2) == 12);
+static_assert(infra::ordinal(PadPart::Select) == 13);
+static_assert(infra::ordinal(PadPart::Start) == 14);
+static_assert(infra::ordinal(PadPart::Menu) == 15);
+static_assert(infra::ordinal(PadPart::LeftStick) == 16);
+static_assert(infra::ordinal(PadPart::RightStick) == 17);
+static_assert(infra::ordinal(PadPart::kCount) == 18);
+static_assert(CanvasModel::kBars == 6);
 
 }

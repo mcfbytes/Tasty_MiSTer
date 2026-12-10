@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/bootcore_offer.h"
 #include "app/ini_cell.h"
 #include "app/link_tx_channel.h"
+#include "app/script_output.h"
+#include "app/video_geometry_record.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/wake_flag.h"
 #include "proto/osd_rotation.h"
+#include "ui/menu_knobs.h"
 #include "ui/page_launches.h"
 #include "ui/status_bar_facts.h"
 #include "ui/system_facts.h"
 
 namespace mister::app {
 class AudioPump;
+class DocReadLane;
 class ICmdVerbSink;
 class IdentityLatch;
 class InfoSink;
@@ -45,10 +50,17 @@ namespace mister::ui {
 
 class IBrowseSource;
 class ConnectPort;
+class ControllerPort;
 class SettingsPort;
+class StatusPort;
+class CorePort;
 class FbTerminalHost;
+class FindEntry;
+class FirstBootNotice;
 class FrontEndBackground;
+class SlotStarts;
 class KeyDecoder;
+class MenuLock;
 
 struct PageContext {
     TASTY_SEAT_RESIDENT(Ui);
@@ -77,6 +89,12 @@ struct PageContext {
 
     infra::OptRef<SettingsPort> settings{};
 
+    infra::OptRef<StatusPort> status_port{};
+
+    infra::OptRef<CorePort> core{};
+
+    infra::OptRef<ControllerPort> controllers{};
+
     infra::OptRef<const app::input::JoyMapEnds> joymap{};
     infra::OptRef<const svc::Vfs> files{};
 
@@ -93,6 +111,24 @@ struct PageContext {
     bool bt_reset_before_pair = false;
 
     proto::OsdRotation osd_rotation = proto::OsdRotation::None;
+
+    MenuKnobs menu{};
+
+    infra::OptRef<MenuLock> menu_lock{};
+
+    infra::OptRef<const app::BootcoreCell> bootcore{};
+
+    infra::OptRef<const app::VideoGeometryCell> video_geometry{};
+
+    infra::OptRef<app::DocReadLane> doc_reads{};
+
+    infra::OptRef<const app::ScriptOutputCell> script_output{};
+
+    infra::OptRef<FirstBootNotice> first_boot{};
+
+    infra::OptRef<FindEntry> find{};
+
+    infra::OptRef<SlotStarts> slot_starts{};
 
     SystemFacts sys{};
     StatusBarFacts status{};

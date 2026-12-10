@@ -51,6 +51,7 @@ public:
 
     using VFilter = svc::video::VFilter;
     using MaskMode = svc::video::ShadowMaskMode;
+    using FileStep = svc::FileStep;
 
     [[nodiscard]] static std::string_view mask_label(MaskMode m) noexcept {
         return svc::video::label(m);
@@ -121,6 +122,8 @@ public:
 
     [[nodiscard]] std::unique_ptr<svc::video::FilterSet> load(const LoadInputs& in);
 
+    void reseed(const LoadInputs& in);
+
     void service() noexcept;
 
     void on_output_height(svc::video::OutputLines lines) noexcept;
@@ -142,6 +145,7 @@ private:
         [[nodiscard]] bool done() const noexcept { return started && words.empty(); }
     };
 
+    void take_inputs_(const LoadInputs& in);
     [[nodiscard]] std::string cfg_rel_(Cfg c) const;
 
     [[nodiscard]] std::vector<std::byte> read_cfg_(Cfg c) const;

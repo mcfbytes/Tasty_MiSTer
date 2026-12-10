@@ -240,6 +240,7 @@ public:
     Result on(const proto::LinkOp::MailboxWrite& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::OcramRun& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::SetKeyMap& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
 
     [[nodiscard]] bool declares_turbo() const noexcept;

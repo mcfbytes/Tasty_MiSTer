@@ -243,9 +243,10 @@ static_assert(
 );
 
 static_assert(
-    kStOptionRows.size() == 35 && kStOptionRows.size() <= kMaxOptionRows,
+    kStOptionRows.size() == 43 && kStOptionRows.size() <= kMaxOptionRows,
     "menu.cpp:4627-4661 writes 15 rows before Exit and :4813-4897 writes 20 before "
-    "Back, separators included; Exit and Back are the page frame, not rows"
+    "Back, separators included; Exit and Back are the page frame, not rows; "
+    ":5188-5380 draws the MT32-pi page's 8"
 );
 
 namespace {
@@ -283,9 +284,12 @@ constexpr std::size_t st_rows_on(proto::SubmenuNo page) noexcept {
 }
 
 static_assert(
-    st_rows_on(kStMainPage) == 15 && st_rows_on(kStConfigPage) == 20,
+    st_rows_on(kStMainPage) == 15
+        && st_rows_on(kStConfigPage) == 20
+        && st_rows_on(kStMt32Page) == 8,
     "menu.cpp:4629 menumask 0xeff = 11 selectable rows + Exit, and 4 separators; "
-    ":4814 menumask 0x1fffb = 15 selectable rows + Back, and 5 separators"
+    ":4814 menumask 0x1fffb = 15 selectable rows + Back, and 5 separators; :5192 "
+    "menumask 0x7F = 5 field rows, the notes act and Back, and 2 separators"
 );
 static_assert(
     st_row(st::StOption::FloppyA) == 0
@@ -380,7 +384,8 @@ static_assert(
         && link_of(st::StOption::ModifyConfig).link_page == kStConfigPage
         && link_of(st::StOption::LoadConfig).link == OptionRow::Link::LoadConfig
         && link_of(st::StOption::SaveConfig).link == OptionRow::Link::SaveConfig
-        && link_of(st::StOption::Mt32Pi).link == OptionRow::Link::Mt32Pi,
+        && link_of(st::StOption::Mt32Pi).link == OptionRow::Link::Mt32Pi
+        && link_of(st::StOption::Mt32Pi).link_page == kStMt32Page,
     "menu.cpp:4748-4776: the four links; :4658 shows MT32-pi only under OSD mask bit 0"
 );
 static_assert(
@@ -388,9 +393,10 @@ static_assert(
     "menu.cpp:4648,:4740: user_io_get_joyswap is the HOST's, not the ST's"
 );
 static_assert(
-    kStOptionPages.size() == 2
+    kStOptionPages.size() == 3
         && infra::at_index(kStOptionPages, kStMainPage).empty()
-        && infra::at_index(kStOptionPages, kStConfigPage) == "Config",
+        && infra::at_index(kStOptionPages, kStConfigPage) == "Config"
+        && infra::at_index(kStOptionPages, kStMt32Page) == "MT32-pi",
     "menu.cpp:4630 titles the main page with the core's own name, :4815 the sub-page "
     "'Config'; an empty entry means the core name"
 );
@@ -400,6 +406,30 @@ static_assert(
         && !file_of(st::StOption::Tos).browse_unmount
         && !file_of(st::StOption::FloppyA).browse_unmount,
     "menu.cpp:4927 is the ONLY ST browse opened with SCANO_UMOUNT"
+);
+static_assert(
+    st_row(st::StOption::Mt32Use) == 35
+        && st_row(st::StOption::Mt32Info) == 36
+        && st_row(st::StOption::Mt32Synth) == 38
+        && st_row(st::StOption::Mt32Rom) == 39
+        && st_row(st::StOption::Mt32Font) == 40
+        && st_row(st::StOption::Mt32Notes) == 42,
+    "menu.cpp:5188-5278: use, info, a gap, the three defaults, a gap, the notes act"
+);
+static_assert(
+    cycle_of(st::StOption::Mt32Use).word == kStExtCtrl
+        && cycle_of(st::StOption::Mt32Use).bits == proto::BitField{proto::StatusBit{1}, 1}
+        && cycle_of(st::StOption::Mt32Info).bits == proto::BitField{proto::StatusBit{8}, 2}
+        && cycle_of(st::StOption::Mt32Synth).bits == proto::BitField{proto::StatusBit{2}, 1}
+        && cycle_of(st::StOption::Mt32Rom).bits == proto::BitField{proto::StatusBit{3}, 2}
+        && cycle_of(st::StOption::Mt32Font).bits == proto::BitField{proto::StatusBit{5}, 3},
+    "menu.cpp:5198-5230,:5314-5352: the extension word's MT32-pi fields 0x2, 0x300, 0x4, "
+    "0x18 and 0xE0"
+);
+static_assert(
+    cycle_of(st::StOption::Mt32Rom).choice_count() == proto::FieldCount{3}
+        && cycle_of(st::StOption::Mt32Rom).values.size() == 4,
+    "menu.cpp:5335-5346: a select skips code 3, which is shown as Unknown"
 );
 static_assert(
     st::st_ctrl::kExtCrop216 == 0x400u

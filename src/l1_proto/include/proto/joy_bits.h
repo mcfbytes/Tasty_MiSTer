@@ -32,6 +32,10 @@ static_assert(
     "anywhere, which is why this is a build error and not a comment."
 );
 static_assert(
+    JoyButton{}.mask() == JoyMask{kJoyBtn1} && JoyButton{3}.mask() == JoyMask{kJoyBtn4},
+    "JoyButton's numbering starts at BTN1"
+);
+static_assert(
     kJoyBtn3 == (kJoyBtn1 << 2),
     "video-rule: the BTN1+BTN2 chord SYNTHESISES BTN3 (input.cpp:2424); "
     "the three bits must stay in this relation"

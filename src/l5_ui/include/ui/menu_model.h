@@ -18,6 +18,7 @@
 #include "app/launcher_state.h"
 #include "app/event.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_presence.h"
 #include "app/hd/hd_surface.h"
 #include "app/recents/recent_games.h"
 #include "app/session_identity.h"
@@ -28,12 +29,18 @@
 #include "proto/item_probe.h"
 #include "proto/link_op.h"
 #include "proto/save_trigger.h"
+#include "ui/bootcore_countdown.h"
 #include "ui/core_cell_mirror.h"
 #include "ui/core_verbs.h"
+#include "ui/cores_entry.h"
 #include "ui/hd_focus_memory.h"
 #include "ui/hd_key_remap.h"
+#include "ui/hotkey_verbs.h"
+#include "ui/info_windows.h"
 #include "ui/menu_core_binding.h"
 #include "ui/menu_diagnostics.h"
+#include "ui/menu_knobs.h"
+#include "ui/menu_lock.h"
 #include "ui/navigator.h"
 #include "ui/now_playing.h"
 #include "ui/page_arg.h"
@@ -90,6 +97,23 @@ public:
         PageContext& ctx
     );
 
+    void on_host_edited(
+        const app::Event::HostEdited& done,
+        proto::CorrelationTag tag,
+        PageContext& ctx
+    );
+
+    void on_trial_answered(
+        const app::Event::TrialAnswered& done,
+        proto::CorrelationTag tag,
+        PageContext& ctx
+    );
+    void on_rescue_answered(
+        const app::Event::RescueAnswered& done,
+        proto::CorrelationTag tag,
+        PageContext& ctx
+    );
+
     void on_request_done(proto::CorrelationTag tag, std::int64_t unix_time, PageContext& ctx);
 
     void on_request_refused(proto::CorrelationTag tag, PageContext& ctx);
@@ -103,6 +127,8 @@ public:
     const NowPlaying& now_playing() const noexcept { return now_playing_; }
 
     void close_osd() noexcept override;
+
+    void close_for_fatal(PageContext& ctx) noexcept;
 
     PageStack& stack() noexcept { return stack_; }
 
@@ -120,11 +146,21 @@ public:
 
     void open_root(PageContext& ctx);
 
-    [[nodiscard]] bool open_classic_root(PageContext& ctx);
-
     void open_bt_pairing(PageContext& ctx);
 
-    [[nodiscard]] bool open_select_ini(PageContext& ctx);
+    bool open_define_buttons(PageContext& ctx);
+
+    bool open_gun_calibration(PageContext& ctx);
+
+    bool open_background_sheet(PageContext& ctx);
+
+    bool open_linux_console(PageContext& ctx);
+
+    [[nodiscard]] PageId define_buttons_page(const PageContext& ctx) const noexcept;
+
+    void raise_rescue(PageContext& ctx);
+
+    [[nodiscard]] bool rescue_open() const noexcept { return stack_.bottom_id() == PageId::Rescue; }
 
     const app::recents::RecentGames& recent_games() const noexcept { return recent_games_; }
 
@@ -184,7 +220,7 @@ public:
                   baseline_,
                   hd_classic_,
                   hd_mask_,
-                  hd_root_,
+                  hd_presence_,
                   flat_,
                   identity_,
                   diagnostics_
@@ -209,6 +245,8 @@ public:
         const PageContext& ctx,
         os::RawMonotonicClock::time_point now
     ) const noexcept;
+
+    [[nodiscard]] bool status_pending(const PageContext& ctx) const noexcept;
 
     void set_status_words(StatusView s) noexcept;
 
@@ -269,13 +307,24 @@ public:
         return launcher_cell_.sample().value.hosting;
     }
 
-    void set_hd_root(bool on) noexcept { hd_root_ = on; }
+    void follow_hd_presence(app::hd::HdPresence presence, PageContext& ctx);
 
-    bool hd_root() const noexcept { return hd_root_; }
+    [[nodiscard]] app::hd::HdPresence hd_presence() const noexcept { return hd_presence_; }
+
+    [[nodiscard]] std::optional<os::RawMonotonicClock::time_point>
+    hd_open_owed_since() const noexcept {
+        return hd_open_owed_;
+    }
 
     void set_osd_style(bool hd) noexcept { style_.boot_hd(hd); }
 
     void set_hd_look(app::HdLook look) noexcept { style_.boot_look(look); }
+
+    void set_menu_knobs(MenuKnobs k) noexcept;
+
+    MenuLock& lock() noexcept { return lock_; }
+
+    const BootcoreCountdown& bootcore() const noexcept { return bootcore_; }
 
     OsdStylePreference& style() noexcept { return style_; }
 
@@ -310,13 +359,20 @@ public:
         return sdram_latch_.cfg().value_or(proto::OsdMask{});
     }
 
+    [[nodiscard]] bool core_options_unsaved() const noexcept {
+        return baseline_.unsaved(mirror_.status_words());
+    }
+
     const MenuDiagnostics& diagnostics() const noexcept { return diagnostics_; }
 
 private:
-    void open_root_(PageContext& ctx, bool hd_allowed);
     void apply(const Transition& t, PageContext& ctx);
 
-    void reopen_root_(PageContext& ctx);
+    [[nodiscard]] bool hd_open_waits_() const noexcept;
+
+    [[nodiscard]] bool hd_open_ends_(app::hd::HdPresence presence) const noexcept;
+
+    void open_choice_list_(PageContext& ctx);
 
     void forget_hd_window_(StackDepth level) noexcept;
 
@@ -347,6 +403,16 @@ private:
 
     KeyPhase pump_key_(PageContext& ctx);
 
+    bool open_find_(PageContext& ctx, const UiEvent& ev);
+
+    [[nodiscard]] bool settings_on_top_();
+
+    void open_chord_root_(PageContext& ctx, const UiEvent& ev);
+
+    void open_unlock_(PageContext& ctx);
+
+    void raise_info_windows_(PageContext& ctx);
+
     bool show_progress(PageContext& ctx, cores::Progress progress);
 
     std::unique_ptr<Page> make_page(PageId id, const PageArg& arg, PageContext& ctx);
@@ -373,14 +439,21 @@ private:
     PageId resume_ = PageId::None;
 
     MenuCoreBinding binding_{};
-    bool hd_root_ = false;
-    PageId hd_classic_ = PageId::System;
+    app::hd::HdPresence hd_presence_{};
 
-    std::optional<StackDepth> classic_entry_{};
+    std::optional<os::RawMonotonicClock::time_point> hd_open_owed_{};
+    PageId hd_classic_ = PageId::System;
     bool repaint_ = false;
 
     proto::BindGeneration settings_gen_{};
-    bool bootcore_armed_ = false;
+
+    bool status_moved_ = false;
+    BootcoreCountdown bootcore_{};
+    MenuLock lock_{};
+    bool lock_seeded_ = false;
+    InfoWindows info_windows_{};
+    HotkeyVerbs hotkeys_{};
+    CoresEntry cores_{};
     proto::OsdMask hd_mask_{};
 
     SdramLatch sdram_latch_{};

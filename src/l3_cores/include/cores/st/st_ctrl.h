@@ -13,6 +13,7 @@
 #include "proto/status_bit.h"
 #include "proto/status_word.h"
 #include "proto/types.h"
+#include "cores/st/st_ext_word.h"
 #include "cores/st/st_slot.h"
 
 namespace mister::cores::st::st_ctrl {
@@ -107,14 +108,6 @@ struct CtrlWord {
     }
 
     [[nodiscard]] constexpr std::uint32_t raw() const noexcept { return v; }
-
-    constexpr void store_raw(std::span<std::uint32_t, 1> dst) const noexcept { dst[0] = raw(); }
-
-    [[nodiscard]] static constexpr CtrlWord load_raw(
-        std::span<const std::uint32_t, 1> src
-    ) noexcept {
-        return CtrlWord{src[0]};
-    }
 
     [[nodiscard]] constexpr hal::LinkHalves wire_halves() const noexcept {
         return hal::LinkHalves::of(raw());

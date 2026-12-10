@@ -10,6 +10,13 @@
 
 namespace mister::svc::video {
 
+namespace {
+
+[[nodiscard]] constexpr bool sink_absent(adv7513::LinkStatus s) noexcept {
+    return !s.hpd() && !s.monitor_sense();
+}
+}
+
 HdmiLink::HdmiLink(adv7513::Io io) noexcept : io_(io) {}
 
 Ex<void> HdmiLink::poll_hotplug(adv7513::Adv7513Bus& bus) {
@@ -41,6 +48,7 @@ Ex<void> HdmiLink::poll_hotplug(adv7513::Adv7513Bus& bus) {
     auto status = bus.read_status();
     if (!status)
         return err(status.error().code, ERR_SITE(), status.error().detail);
+    sink_detached_ = sink_absent(*status);
 
     if (status->sink_present()) {
 
@@ -59,10 +67,19 @@ Ex<void> HdmiLink::poll_hotplug(adv7513::Adv7513Bus& bus) {
     return {};
 }
 
+Ex<void> HdmiLink::sample_sink(adv7513::Adv7513Bus& bus) {
+    auto st = bus.read_status();
+    if (!st)
+        return err(st.error().code, ERR_SITE(), st.error().detail);
+    sink_detached_ = sink_absent(*st);
+    return {};
+}
+
 Ex<void> HdmiLink::settle_and_publish(adv7513::Adv7513Bus& bus) {
     auto st = bus.read_status();
     if (!st)
         return err(st.error().code, ERR_SITE(), st.error().detail);
+    sink_detached_ = sink_absent(*st);
     if (!st->sink_present())
         return {};
     hpd_gen_ = hpd_gen_.next();

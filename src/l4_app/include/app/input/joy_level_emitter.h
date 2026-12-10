@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "app/input/autofire.h"
 #include "app/input/input_decode_tally.h"
 #include "app/input/pad_egress.h"
 #include "infra/tally.h"
@@ -27,12 +28,14 @@ public:
         xthread::Counter& activity,
         svc::input::InputService& svc,
         PadEgress& pads,
+        const Autofire& autofire,
         InputDecodeTally& tally
     ) noexcept
         : edge_reset_(edge_reset),
           activity_(activity),
           svc_(svc),
           pads_(pads),
+          autofire_(autofire),
           tally_(tally) {}
 
     JoyLevelEmitter(const JoyLevelEmitter&) = delete;
@@ -50,6 +53,7 @@ private:
     xthread::Counter& activity_;
     svc::input::InputService& svc_;
     PadEgress& pads_;
+    const Autofire& autofire_;
     InputDecodeTally& tally_;
 
     struct PlayerLevel {

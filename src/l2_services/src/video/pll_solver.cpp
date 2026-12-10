@@ -20,14 +20,6 @@ constexpr std::uint32_t kSearchCeiling = 1u << 20;
 
 }
 
-std::uint32_t pll::encode_div(std::uint32_t div) {
-
-    if (div & 1u) {
-        return kPllAsymmetricBit | (((div / 2u) + 1u) << kPllDivHalfShift) | (div / 2u);
-    }
-    return ((div / 2u) << kPllDivHalfShift) | (div / 2u);
-}
-
 std::optional<PllParams> pll::find(double f_out_mhz) {
 
     if (!(f_out_mhz > 0.0))
@@ -100,15 +92,14 @@ PllParams pll::approximate(double f_out_mhz) {
 }
 
 PllBlock pll::block(const PllParams& p) {
-
-    PllBlock b{};
-    b.writes[0] = PllWrite{PllReg::M, PllPayload{encode_div(p.m)}};
-    b.writes[1] = PllWrite{PllReg::N, kPllNPayload};
-    b.writes[2] = PllWrite{PllReg::C, PllPayload{encode_div(p.c)}};
-    b.writes[3] = PllWrite{PllReg::ChargePump, kPllChargePumpValue};
-    b.writes[4] = PllWrite{PllReg::Bandwidth, kPllBandwidthValue};
-    b.writes[5] = PllWrite{PllReg::K, PllPayload{p.k}};
-    return b;
+    return PllBlock::of(
+        hal::PllSettings{
+            .m = PllPayload::counter(p.m),
+            .n = kPllNPayload,
+            .c = PllPayload::counter(p.c),
+            .k = PllPayload{p.k}
+        }
+    );
 }
 
 std::optional<PllParams> pll::solve(double f_out_mhz) {

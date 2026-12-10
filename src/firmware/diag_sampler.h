@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "app/input/input_gates_cell.h"
+#include "app/capture/bmp_encoder.h"
 #include "app/capture/png_encoder.h"
 #include "app/prelude_stats.h"
 
@@ -41,6 +42,7 @@
 #include "app/capture/recorder_status.h"
 #include "app/replay_status.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_renderer_fault.h"
 #include "diag_records.h"
 #include "main_sess_cells.h"
 #include "rt_evidence.h"
@@ -145,6 +147,7 @@ public:
         const xthread::Telemetry<app::PreludeStats, SeatTag::Ui>& prelude_stats;
         infra::OptRef<const app::UiPageCell> ui_pages{};
         infra::OptRef<const app::hd::HdOsdStatusCell> hd{};
+        infra::OptRef<const app::hd::HdFatalCell> hd_fatal{};
         const app::ReplayStatusCell& replay;
         const app::capture::RecorderStatusCell& rec_capture;
         const app::capture::EncodeStatusCell& rec_encode;
@@ -193,7 +196,7 @@ public:
 
     const DiagStats& stats() const noexcept { return diag_stats_; }
 
-    static constexpr std::size_t kRtstatsWorstCase = 4030;
+    static constexpr std::size_t kRtstatsWorstCase = 4012;
 
     static constexpr std::size_t kSessWorstCase = infra::json_record_worst(
         SessRecord::kKey,
@@ -422,6 +425,7 @@ private:
     infra::OptRef<const reactor::FrameCell> frames_{};
     app::ScreenshotQueue& shots_;
     app::capture::PngEncoder png_;
+    app::capture::BmpEncoder bmp_;
 
     infra::OptRef<app::capture::IFrameSource> frame_src_{};
     std::string shot_dir_;

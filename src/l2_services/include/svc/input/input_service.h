@@ -22,7 +22,9 @@
 #include "svc/input/hotplug_watch.h"
 #include "svc/input/input_counters.h"
 #include "svc/input/no_merge_rule.h"
+#include "svc/input/input_rules_cell.h"
 #include "svc/input/player_slots.h"
+#include "svc/input/role_fold.h"
 #include "svc/input/rumble_out.h"
 #include "svc/types.h"
 #include "infra/seat.h"
@@ -76,6 +78,18 @@ public:
 
     void set_cfg_rumble(bool on) noexcept { cfg_rumble_ = on; }
 
+    void set_player_locks(PlayerLocks locks) noexcept;
+
+    void set_unique_mapping(KeyList rows) noexcept;
+
+    void reset_players() noexcept;
+
+    [[nodiscard]] bool hold_out(std::optional<KeyHash> key) noexcept;
+
+    [[nodiscard]] bool set_kbd_emu(KbdEmu mode) noexcept;
+
+    [[nodiscard]] KbdEmu kbd_emu() const noexcept { return kbd_emu_; }
+
     [[nodiscard]] RumblePadSet rumble_pads() const noexcept override;
     [[nodiscard]] RumbleApply rumble(
         PlayerIndex player,
@@ -94,6 +108,10 @@ private:
 
     void maybe_assign_slot(InputDevice& dev);
 
+    [[nodiscard]] bool held_out_(const InputDevice& dev) const noexcept;
+
+    [[nodiscard]] std::optional<PlayerIndex> locked_player(const InputDevice& dev) const noexcept;
+
     void refresh_slot_census() noexcept;
 
     DeviceTable table_{};
@@ -102,8 +120,12 @@ private:
 
     bool grabbed_ = kBornGrabbed;
     bool cfg_rumble_ = true;
+    PlayerLocks locks_{};
+    KeyList unique_rows_{};
+    std::optional<KeyHash> held_key_{};
+    KbdEmu kbd_emu_ = KbdEmu::Off;
     Generation devices_gen_{};
-    infra::IndexedArray<JoyMask, kMaxPlayers, PlayerIndex> joy_mask_{};
+    PlayerMasks joy_mask_{};
 
     struct PlayerSticks {
         infra::IndexedArray<AnalogXy, kSticks.size(), StickIndex> level{};

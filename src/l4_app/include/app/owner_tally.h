@@ -80,6 +80,12 @@ struct OwnerTally {
     xthread::Counter settings_refused_scope{};
     xthread::Counter settings_write_failed{};
 
+    xthread::Counter host_edits_written{};
+    xthread::Counter host_edits_unchanged{};
+    xthread::Counter host_edits_refused_absent{};
+    xthread::Counter host_edits_refused_value{};
+    xthread::Counter host_edits_write_failed{};
+
     xthread::Counter autosave_probe_refusals{};
     xthread::Counter autosave_probes_ordered{};
 

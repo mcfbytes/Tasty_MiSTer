@@ -3,9 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 
 #include "app/types.h"
+#include "infra/ascii.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
@@ -23,6 +25,16 @@ public:
     static constexpr std::size_t kDepth = 4;
     static constexpr std::size_t kNameMax = 256;
 
+    enum class Format : std::uint8_t { Png, Bmp };
+
+    [[nodiscard]] static constexpr Format format_of(std::string_view ini) noexcept {
+        return infra::ieq(ini, "bmp") ? Format::Bmp : Format::Png;
+    }
+
+    [[nodiscard]] static constexpr std::string_view extension_of(Format f) noexcept {
+        return f == Format::Bmp ? ".bmp" : ".png";
+    }
+
     struct Shot {
         TASTY_SEAT_MEDIATOR(Any, Any);
 
@@ -30,6 +42,7 @@ public:
         CorrelationTag tag{};
         bool scaled = false;
         bool ok = false;
+        Format format = Format::Png;
     };
 
     using Chan = xthread::LoanChannel<Shot, kDepth, SeatTag::Ui, SeatTag::Diag>;

@@ -118,6 +118,13 @@ struct FileSlot {
     return fallback;
 }
 
+[[nodiscard]] constexpr bool declares_index(std::span<const FileSlot> slots, IoIndex index) {
+    for (const FileSlot& s : slots)
+        if (s.index == index)
+            return true;
+    return false;
+}
+
 [[nodiscard]] constexpr bool mounts_via_slot_service(
     std::span<const FileSlot> slots,
     IoIndex index

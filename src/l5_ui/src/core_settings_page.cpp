@@ -85,7 +85,8 @@ static_assert(
 );
 
 constexpr bool buildable(PageId page) noexcept {
-    return kPageHome[infra::ordinal(page)].builder != PageBuilder::None;
+    const PageHome& home = kPageHome[infra::ordinal(page)];
+    return home.builder != PageBuilder::None && home.tree != OsdTree::Hd;
 }
 
 constexpr infra::OptRef<const LinkTarget> link_target_of(cores::OptionRow::Link link) {

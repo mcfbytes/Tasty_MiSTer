@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "app/hd/hd_layout.h"
+#include "app/hd/hd_reading.h"
 #include "app/hd_look.h"
 #include "app/hd/hd_style.h"
 #include "app/hd/hd_template_traits.h"
@@ -134,12 +135,15 @@ static_assert(
     return (chosen ? *chosen : hd_layout_decl(at.layout).default_palette).in(kHdPalettes);
 }
 
-[[nodiscard]] inline HdTheme hd_theme_tokens(HdLook look) noexcept {
-    HdTheme t = derive_theme(hd_palette(look).style);
+[[nodiscard]] inline HdTheme hd_theme_tokens(HdLook look, HdReading reading = {}) noexcept {
+    const HdTheme base = derive_theme(hd_palette(look).style);
+    HdTheme t = reading.contrast == HdContrast::High ? hd_high_contrast(base) : base;
+    t.reading = reading;
     const HdTemplateTraits& traits = hd_template_traits(hd_layout_decl(look.layout).tmpl);
     t.backdrop_ramp_pct = traits.backdrop_ramp_pct;
-    const bool overlay = hd_game_display_of(look) == HdGameDisplay::Overlay;
-    t.glass = hd_glass_keys(t, traits.ground, overlay ? hd_opacity_of(look) : kHdOpacityMax);
+    const bool see_through = hd_game_display_of(look) == HdGameDisplay::Overlay
+        && reading.panel == HdPanelFill::Translucent;
+    t.glass = hd_glass_keys(t, traits.ground, see_through ? hd_opacity_of(look) : kHdOpacityMax);
     return t;
 }
 

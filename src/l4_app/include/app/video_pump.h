@@ -10,12 +10,15 @@
 
 #include "app/adv7513_seat.h"
 #include "app/audio_pump.h"
+#include "app/cec_pump.h"
+#include "app/display_id.h"
 #include "app/prelude_composer.h"
 #include "app/video_filter_desk.h"
 #include "infra/opt_ref.h"
 #include "app/event.h"
 #include "app/idle_blank.h"
-#include "app/ini_cell.h"
+#include "app/core_mode_cell.h"
+#include "app/video_ini_cell.h"
 #include "app/output_geometry.h"
 #include "app/output_lock.h"
 #include "app/core_name.h"
@@ -29,17 +32,20 @@
 #include "infra/xthread/telemetry.h"
 #include "svc/video/filter_store.h"
 #include "os/clock.h"
+#include "os/uinput_remote.h"
 #include "infra/prelude.h"
 #include "hal/hdmi_int.h"
+#include "hal/pixel_pll.h"
 #include "hal/video_out_decl.h"
 #include "svc/video/adv7513_probe_report.h"
 #include "app/input/input_gates_cell.h"
 #include "infra/xthread/counter.h"
 #include "svc/video/i2c_adapter.h"
-#include "svc/video/pll_params.h"
 #include "svc/resolution.h"
 #include "svc/video/stored_mode.h"
 #include "svc/video/video_service.h"
+#include "svc/video/scaling_policy.h"
+#include "svc/video/vrr.h"
 
 namespace mister::svc {
 class Vfs;
@@ -72,9 +78,15 @@ public:
         const input::InputGatesCell& gates;
         LinkTxChannel<SeatTag::Ui>& link_tx;
         proto::ILinkRouter& replies;
-        const IniCell& ini;
+        const VideoIniCell& video_ini;
+
+        CoreModeCell& core_mode;
+
+        const hal::IPixelPll& pixel_pll;
 
         infra::OptRef<app::recents::UiWriteLane> writes{};
+
+        infra::OptRef<DisplayIdCell> display_id{};
     };
 
     VideoPump(
@@ -139,7 +151,7 @@ public:
 
     void publish_scaling_policy() noexcept;
 
-    void set_vscale(svc::VscaleMode mode, std::uint8_t border) noexcept {
+    void set_vscale(svc::VscaleMode mode, svc::video::VscaleBorder border) noexcept {
         vscale_mode_ = mode;
         vscale_border_ = border;
         publish_scaling_policy();
@@ -154,6 +166,8 @@ public:
     [[nodiscard]] bool direct_video() const noexcept { return ini_.direct_video; }
 
     [[nodiscard]] std::uint8_t direct_video_ini() const noexcept { return ini_.direct_video_ini; }
+
+    [[nodiscard]] bool hdmi_sink_detached() const noexcept;
 
     [[nodiscard]] bool ini_read() const noexcept { return ini_read_; }
 
@@ -173,8 +187,6 @@ public:
     const svc::video::adv7513::ProbeReport& i2c_probe() const noexcept { return seat_.probe(); }
 
     bool i2c_attached() const noexcept { return seat_.attached(); }
-
-    static bool pll_usable(const svc::video::PllParams& p) noexcept { return p.c != 0u; }
 
     const svc::video::VideoService& video() const noexcept { return *video_; }
 
@@ -229,6 +241,15 @@ private:
 
     [[nodiscard]] Ex<void> apply_family(svc::video::VmodeFamily f, double fpix_mhz);
 
+    struct ModeShape {
+        svc::video::Modeline mode{};
+        double fpix_mhz = 0.0;
+        bool reshaped = false;
+        bool keep_buffered = false;
+    };
+
+    [[nodiscard]] Ex<void> apply_shaped(svc::video::VmodeFamily f, const ModeShape& shape);
+
     void service_family_switch();
     void service_recovery();
     void service_mode_phase();
@@ -240,17 +261,53 @@ private:
     void note_downscale_overflow();
     void load_spec_from_ini();
 
+    void follow_video_ini();
+
+    void project_video_ini();
+
+    void reapply_live();
+
+    [[nodiscard]] std::optional<svc::video::Modeline> edid_mode();
+
+    [[nodiscard]] svc::video::adv7513::InitOptions init_options() const noexcept;
+
+    void publish_core_mode() noexcept;
+
     void load_filters();
+
+    void reseed_filters();
+
+    [[nodiscard]] VideoFilterDesk::LoadInputs filter_inputs(std::string_view core) const noexcept;
     void latch_spec(std::string_view spec) noexcept;
+
+    void service_cec();
+
+    void send_picture();
+
+    void compose_yc() noexcept;
+
+    void send_vrr(const svc::video::Modeline& applied);
+
+    [[nodiscard]] svc::video::VrrSituation vrr_situation() noexcept;
+
+    [[nodiscard]] bool plan_vrr_for_apply();
+
+    void service_fabric_vrr();
+
+    void publish_display_id() noexcept;
+
+    void ensure_edid_read();
 
     [[nodiscard]] Adv7513Seat::Spd spd_inputs() const noexcept;
 
-    const svc::Vfs& vfs_;
     const os::IClock& clock_;
 
     const hal::OutputKind output_;
 
+    const bool sends_filters_;
+
     const bool fabric_tx_;
+    const hal::IPixelPll& pixel_pll_;
 
     Adv7513Seat seat_;
     VideoWire wire_;
@@ -286,7 +343,17 @@ private:
     bool mode_pending_ = false;
     const xthread::Counter& activity_;
     const input::InputGatesCell& gates_cell_;
-    const IniCell& ini_cell_;
+    const VideoIniCell& video_ini_cell_;
+    CoreModeCell& core_mode_cell_;
+
+    VideoIniCell::Reader video_ini_reader_{};
+    VideoIniSnapshot video_ini_body_{};
+
+    std::optional<svc::IniScope::VideoMode> core_mode_sent_{};
+
+    bool edid_read_ = false;
+    bool edid_dvi_ = false;
+    bool edid_full_hd_ = false;
 
     input::InputGatesCell::Reader gates_reader_{};
     svc::InputGates gates_{};
@@ -300,7 +367,17 @@ private:
     std::uint16_t scrw_ = 0;
     std::uint16_t scrh_ = 0;
     svc::VscaleMode vscale_mode_ = svc::VscaleMode::Fit;
-    std::uint8_t vscale_border_ = 0;
+    svc::video::VscaleBorder vscale_border_{};
+
+    svc::video::YcPars yc_{};
+
+    svc::video::VrrPlan vrr_plan_{};
+    bool vrr_bit_sent_ = false;
+    bool vrr_reapply_owed_ = false;
+
+    os::UinputRemote cec_remote_{};
+    CecPump cec_;
+    infra::OptRef<DisplayIdCell> display_id_cell_{};
     bool front_end_ = false;
 
     svc::video::ScalerSlotMode filter_mode_{};

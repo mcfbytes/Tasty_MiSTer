@@ -4,6 +4,7 @@
 
 #include <fcntl.h>
 
+#include <bitset>
 #include <cerrno>
 #include <cmath>
 #include <utility>
@@ -30,11 +31,12 @@ AxisSlots cache_slots(const os::Evdev& ev) {
         const std::optional<input_absinfo> info = ev.abs_info(code);
         if (!info)
             continue;
-        AxisCal& cal = slots[AxisPosition{code}].cal;
-        cal.min = info->minimum;
-        cal.max = info->maximum;
-        cal.flat = info->flat;
-        cal.fuzz = info->fuzz;
+        slots[AxisPosition{code}].cal = AxisCal{
+            .min = AbsValue{info->minimum},
+            .max = AbsValue{info->maximum},
+            .flat = AbsValue{info->flat},
+            .fuzz = AbsValue{info->fuzz}
+        };
     }
     return slots;
 }
@@ -80,6 +82,8 @@ Ex<InputDevice> InputDevice::open(std::string_view devnode) {
         if (const auto got = ev.uniq(uniq))
             dev.facts_.uniq = *got;
         dev.axes_ = cache_slots(ev);
+        dev.key_bits_ = ev.key_codes();
+        dev.abs_bits_ = ev.abs_codes();
         dev.rumble_ = RumbleChannel::probe(ev);
     }
     dev.ev_ = std::move(ev);
@@ -107,6 +111,19 @@ const AxisCal& InputDevice::axis(EvdevCode code) const {
     if (!slot)
         return kNullAxis;
     return axes_[*slot].cal;
+}
+
+Ex<void> InputDevice::hold_spring(const ff_effect& spring) noexcept {
+    ff_effect replacing = spring;
+    spring_.stamp_into(replacing);
+    const Ex<os::FfEffectId> id = ev_.upload_effect(replacing);
+    if (!id)
+        return std::unexpected(id.error());
+    const bool first = spring_ == os::FfEffectId{};
+    spring_ = *id;
+    if (!first)
+        return {};
+    return ev_.play(*id);
 }
 
 void InputDevice::replace_axes(const AxisTable& table) noexcept {
@@ -149,6 +166,22 @@ bool InputDevice::matches_sys_button(EvdevCode code) const noexcept {
             return true;
     }
     return false;
+}
+
+JoyMask InputDevice::osd_combo_buttons() const noexcept {
+    const auto is_combo_code = [this](EvdevCode code) {
+        return !code.is_unset()
+            && (claim_of(kSysBtnCntOk, maps_.sys, code, true).named
+                || claim_of(kSysBtnCntEsc, maps_.sys, code, true).named);
+    };
+    JoyMask out{};
+    JoyBit bit{};
+    for (const PackedKeys w : maps_.wire_view()) {
+        if (is_combo_code(w.lo) || is_combo_code(w.hi))
+            out = out.with(bit.mask());
+        bit = bit.next();
+    }
+    return out;
 }
 
 bool InputDevice::has_nonzero_joy_map() const noexcept {
@@ -210,7 +243,7 @@ void InputDevice::track_osd_combo(EvdevCode code, bool pressed) noexcept {
     }
 }
 
-void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, std::int32_t value) noexcept {
+void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, AbsValue value) noexcept {
 
     if (quirk_traits(facts_.quirk).pdsp)
         return;
@@ -218,7 +251,7 @@ void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, std::int32_t val
     const AxisCal& cal = state.cal;
 
     AxisSlot::Edge edge = AxisSlot::Edge::none;
-    if ((cal.max == 1 && cal.min == -1) || (cal.max == 2 && cal.min == 0)) {
+    if (cal.hat()) {
 
         if (value == cal.min)
             edge = AxisSlot::Edge::low;
@@ -226,19 +259,15 @@ void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, std::int32_t val
             edge = AxisSlot::Edge::high;
     } else {
 
-        const std::int32_t range = cal.max - cal.min + 1;
-        const std::int32_t center = cal.min + (range / 2);
-        const std::int32_t threshold = range / 4;
-
         bool only_max = true;
         for (const SysButton axis : kSysAxisCluster) {
             const PackedKeys w = maps_.sys[axis];
             if (w != PackedKeys{} && w.lo == code)
                 only_max = false;
         }
-        if (value < center - threshold && !only_max)
+        if (value.below_centre_of(cal) && !only_max)
             edge = AxisSlot::Edge::low;
-        if (value > center + threshold)
+        if (value.above_centre_of(cal))
             edge = AxisSlot::Edge::high;
     }
 
@@ -289,18 +318,9 @@ std::int32_t reach_range(StickReach reach) {
     return reach == StickReach::LowByte ? AnalogXy::kAxisLowByte : AnalogXy::kAxisMax;
 }
 
-std::int32_t normalize_axis(std::int32_t value, const AxisCal& cal, StickReach reach) {
+std::int32_t normalize_axis(AbsValue value, const AxisCal& cal, StickReach reach) {
     const std::int32_t range = reach_range(reach);
-    const std::int32_t hrange = (cal.max - cal.min) / 2;
-    if (hrange == 0)
-        return 0;
-    std::int32_t v = value;
-    if (v < cal.min)
-        v = cal.min;
-    else if (v > cal.max)
-        v = cal.max;
-    v -= (cal.min + cal.max) / 2;
-    v = (v * range) / hrange;
+    std::int32_t v = value.recentred_in(cal, range);
     if (v < -range)
         v = -range;
     else if (v > AnalogXy::kAxisMax)
@@ -330,10 +350,16 @@ std::optional<StickAxis> stick_of(EvdevCode code) {
 }
 
 void InputDevice::decode_key(const input_event& ev) noexcept {
-    const EvdevCode code{ev.code};
     const bool pressed = ev.value != 0;
+    const EvdevCode code = engines_.keys.translate(EvdevCode{ev.code}, pressed);
+    engines_.gun.note_key(code, pressed);
     track_osd_combo(code, pressed);
     push_key_edge(code, pressed);
+    if (engines_.keys.menu_tapped()) {
+
+        push_key_edge(EvdevCode{KEY_MENU}, true);
+        push_key_edge(EvdevCode{KEY_MENU}, false);
+    }
     if (ev.code >= BTN_LEFT && ev.code <= BTN_MIDDLE) {
         const proto::MouseButtons bit = proto::MouseButtons::nth(ev.code - BTN_LEFT);
         report_.mouse_buttons = pressed ? report_.mouse_buttons.with(bit)
@@ -359,17 +385,19 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
     const auto pos = AxisPosition::of<kAxisCount>(code);
     const auto sa = stick_of(code);
 
-    const AxisCal& cal = pos ? axes_[*pos].cal : kNullAxis;
+    const AxisCal cal = engines_.gun.cal_for(code, pos ? axes_[*pos].cal : kNullAxis);
+    const AbsValue value{ev.value};
+    engines_.gun.note_raw(code, value);
     if (!sa) {
         if (pos)
-            synth_axis(*pos, code, ev.value);
+            synth_axis(*pos, code, value);
         return;
     }
     const StickIndex stick = sa->stick;
     const AnalogXy::Axis axis = sa->axis;
     StickState& st = sticks_[stick];
 
-    const std::int32_t norm = normalize_axis(ev.value, cal, reach_);
+    const std::int32_t norm = normalize_axis(value, cal, reach_);
     const bool jitter = kStickJitter.swallows(norm < 0 ? -norm : norm);
     const std::int32_t v = jitter && quirk_traits(facts_.quirk).stick_arm ? 0 : norm;
     st.raw = axis == AnalogXy::Axis::X ? AnalogXy{v, st.raw.y} : AnalogXy{st.raw.x, v};
@@ -398,7 +426,7 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
     report_.stick[stick] = xy;
 
     if (pos)
-        synth_axis(*pos, code, ev.value);
+        synth_axis(*pos, code, value);
 }
 
 Ex<unsigned> InputDevice::drain() {
@@ -481,6 +509,7 @@ Ex<unsigned> InputDevice::drain() {
         report_.menu_buttons = menu_now;
         menu_prev_ = menu_now;
     }
+    engines_.advanced.evaluate(down_, report_);
     return decoded;
 }
 

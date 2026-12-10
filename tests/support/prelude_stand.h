@@ -19,6 +19,8 @@
 #include "os/raw_monotonic_clock.h"
 #include "proto/link_event.h"
 #include "svc/vfs.h"
+#include "svc/video/fractional_pll.h"
+#include "hal/pixel_pll.h"
 #include "proto/link_router.h"
 #include "support/fake_link_router.h"
 #include "support/stand_ini.h"
@@ -35,19 +37,27 @@ namespace mister::testing {
     return app::VideoWire::Wiring{.link_tx = link_tx, .replies = replies};
 }
 
+[[nodiscard]] inline const hal::IPixelPll& de10_pixel_pll() {
+    static const svc::video::FractionalPll pll{};
+    return pll;
+}
+
 [[nodiscard]] inline app::VideoPump::Wiring video_wiring(
     const xthread::Counter& activity,
     const app::input::InputGatesCell& gates,
     app::LinkTxChannel<SeatTag::Ui>& link_tx,
     proto::ILinkRouter& replies,
-    const app::IniCell& ini = kStandIniCell
+    const app::VideoIniCell& ini = kStandVideoIniCell,
+    const hal::IPixelPll& pll = de10_pixel_pll()
 ) {
     return app::VideoPump::Wiring{
         .activity = activity,
         .gates = gates,
         .link_tx = link_tx,
         .replies = replies,
-        .ini = ini
+        .video_ini = ini,
+        .core_mode = stand_core_mode_cell,
+        .pixel_pll = pll
     };
 }
 

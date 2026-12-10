@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/settings_port.h"
 
+#include <optional>
+#include <span>
 #include <utility>
 
 #include "infra/message_sum.h"
+#include "svc/config/setting_read.h"
+#include "svc/config/setting_source.h"
 
 namespace mister::ui {
 
@@ -27,16 +31,22 @@ SettingsPort::SettingsPort(const Wiring& w)
     : config_cell_(w.config),
       view_cell_(w.view),
       asks_(w.asks),
+      follower_(w.follower),
+      trial_(w.asks),
+      rescue_(w.asks),
       config_(std::make_unique<svc::ConfigSnapshot>()),
       config_scratch_(std::make_unique<svc::ConfigSnapshot>()),
       view_(std::make_unique<app::SettingsView>()),
-      view_scratch_(std::make_unique<app::SettingsView>()) {}
+      view_scratch_(std::make_unique<app::SettingsView>()),
+      recent_(std::make_unique<RecentEdits>()) {}
 
 bool SettingsPort::pump(Time now) noexcept {
     TASTY_SEAT_BODY(SettingsPort);
     bool moved = false;
     if (config_reader_.take_if_changed(config_cell_, *config_scratch_)) {
         *config_ = *config_scratch_;
+        if (follower_)
+            follower_->follow(*config_);
         moved = true;
     }
     if (view_reader_.take_if_changed(view_cell_, *view_scratch_)) {
@@ -48,6 +58,11 @@ bool SettingsPort::pump(Time now) noexcept {
         if (!send_(*s))
             break;
     }
+
+    if (rescue_.active() && trial_.phase() == TrialSession::Phase::OnTrial)
+        trial_.abandon();
+    if (trial_.pump(now))
+        moved = true;
     return moved;
 }
 
@@ -77,6 +92,8 @@ bool SettingsPort::pending(Time now) const noexcept {
     TASTY_SEAT_BODY(SettingsPort);
     if (config_reader_.unread(config_cell_) || view_reader_.unread(view_cell_))
         return true;
+    if (trial_.due(now))
+        return true;
     for (const Slot& s : slots_) {
         if (s.used && s.sent == proto::kUncaused && s.last_touch + kQuiet <= now)
             return true;
@@ -95,6 +112,53 @@ bool SettingsPort::queued() const noexcept {
 
 bool SettingsPort::set(const svc::IniEdit& edit, Time now) noexcept {
     TASTY_SEAT_BODY(SettingsPort);
+    const std::optional<svc::IniEdit> undo = undo_of_(edit);
+    if (!queue_(edit, now))
+        return false;
+    if (undo)
+        recent_->note({.made = edit, .undo = *undo});
+    return true;
+}
+
+bool SettingsPort::undo_recent(RowIndex at, Time now) noexcept {
+    TASTY_SEAT_BODY(SettingsPort);
+    const infra::OptRef<const RecentEdits::Entry> held = recent_->find(at);
+    if (!held || !queue_(held->undo, now))
+        return false;
+    (void)recent_->take_undo(at);
+    return true;
+}
+
+std::optional<svc::IniEdit> SettingsPort::undo_of_(const svc::IniEdit& made) const noexcept {
+    if (!whole_key(made.edit.kind()) || !known(made.id))
+        return std::nullopt;
+    using Source = svc::SettingSource::Kind;
+    const Source source = view_->of(made.id).source.kind;
+    const bool core = made.scope.kind() == svc::IniScope::Kind::Core;
+    if (!core && !made.scope.is_global())
+        return std::nullopt;
+
+    if (!core && source != Source::Global && source != Source::Default)
+        return std::nullopt;
+    const std::optional<svc::SettingValue> queued = pending_value(made.id);
+    const Source own = core ? Source::ExactCore : Source::Global;
+    if (!queued && source != own) {
+        if (made.edit.kind() == svc::SettingEdit::Kind::Remove)
+            return std::nullopt;
+        return svc::IniEdit{.id = made.id, .scope = made.scope, .edit = svc::SettingEdit::remove()};
+    }
+    const svc::SettingValue before = queued ? *queued
+                                            : svc::setting_value_in(config_->values(), made.id);
+    if (made.edit.value() == std::optional<svc::SettingValue>{before})
+        return std::nullopt;
+    return svc::IniEdit{
+        .id = made.id,
+        .scope = made.scope,
+        .edit = svc::SettingEdit::assign(before)
+    };
+}
+
+bool SettingsPort::queue_(const svc::IniEdit& edit, Time now) noexcept {
     if (!asks_ || !known(edit.id)) {
         refusals_.add();
         return false;
@@ -144,6 +208,7 @@ void SettingsPort::on(const app::Event::SettingWritten& done, proto::Correlation
 
 void SettingsPort::core_loaded() noexcept {
     TASTY_SEAT_BODY(SettingsPort);
+    trial_.abandon();
     for (KeyState& key : keys_)
         if (key.awaiting == svc::ApplyClass::NextCore)
             key.awaiting = svc::ApplyClass::Live;
@@ -170,6 +235,9 @@ svc::ApplyClass SettingsPort::awaiting_any() const noexcept {
 
 std::optional<svc::SettingValue> SettingsPort::pending_value(svc::SettingId id) const noexcept {
     TASTY_SEAT_BODY(SettingsPort);
+
+    if (trial_.holds(id))
+        return std::nullopt;
     infra::OptRef<const Slot> newest{};
     for (const Slot& s : slots_) {
         if (!s.used || s.edit.id != id)
@@ -208,6 +276,16 @@ bool SettingsPort::send_(Slot& slot) noexcept {
         return false;
     slot.sent = tag;
     return true;
+}
+
+void SettingsPort::on(const app::Event::TrialAnswered& ans, proto::CorrelationTag tag) noexcept {
+    TASTY_SEAT_BODY(SettingsPort);
+    trial_.on(ans, tag);
+}
+
+void SettingsPort::on(const app::Event::RescueAnswered& ans, proto::CorrelationTag tag) noexcept {
+    TASTY_SEAT_BODY(SettingsPort);
+    rescue_.on(ans, tag);
 }
 
 }

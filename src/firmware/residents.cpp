@@ -10,7 +10,6 @@
 #include "infra/prelude.h"
 #include "svc/config.h"
 #include "svc/config_snapshot.h"
-#include "svc/input/deadzone_rule.h"
 
 namespace mister::fw {
 
@@ -27,7 +26,11 @@ Residents::Residents(
       device{plat, stop, front->device_front(), g, w},
       face{front->face(plat, device)},
       face_parts{face->parts()},
-      shots{app::ScreenshotPump::Wiring{.queue = device.shots(), .sink = face_parts.shot_sink}},
+      shots{app::ScreenshotPump::Wiring{
+          .queue = device.shots(),
+          .sink = face_parts.shot_sink,
+          .config = infra::OptRef<const app::ConfigCell>{device.parts().cells.config}
+      }},
       game_id{device.owner().game_id_cell(), kHandoffRoot},
       replay{plat, device.parts(), w.replay, shots, face_parts.osd_close},
       rec{plat, device.parts(), w.rec, device.verdict(), replay.status()},
@@ -43,6 +46,7 @@ Residents::Residents(
           .stats = plat.stats
       }},
       fifo{device.open_cmd_fifo(plat, router)},
+      host_vitals{device.parts().wires.host_vitals.server(), plat.vfs.root_path()},
       diag_sampler{
           DiagSampler::Wiring{
               .stats = plat.stats,
@@ -70,6 +74,7 @@ DiagSampler::Sources Residents::sources_(const BootParts& plat) noexcept {
         .prelude_stats = p.wires.video.prelude().stats_cell(),
         .ui_pages = f.ui_pages,
         .hd = f.hd,
+        .hd_fatal = f.hd_fatal,
         .replay = replay.status(),
         .rec_capture = rec.status(),
         .rec_encode = rec.encode_status(),
@@ -94,8 +99,7 @@ void Residents::seat(const BootParts& plat) noexcept {
 
 void Residents::latch(const svc::ConfigSnapshot& boot) noexcept {
 
-    const auto deadzones = svc::input::parse_deadzone_rules(boot);
-    device.latch_input(deadzones, boot.values().rumble != 0);
+    device.latch_input();
 
     front->latch(device);
     face->latch(boot);
@@ -116,7 +120,7 @@ std::optional<ProcessMain> Residents::make_process_main(
 }
 
 std::optional<DiagMain> Residents::make_diag_main(const MainCx&, xthread::ParkFds fds) noexcept {
-    return std::optional<DiagMain>{std::in_place, diag_sampler, std::move(fds)};
+    return std::optional<DiagMain>{std::in_place, diag_sampler, host_vitals, std::move(fds)};
 }
 
 std::optional<UiMain> Residents::make_ui_main(const MainCx& cx, xthread::ParkFds fds) noexcept {

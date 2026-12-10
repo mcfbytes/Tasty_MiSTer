@@ -6,6 +6,7 @@
 
 #include "app/info_plane.h"
 #include "app/hd/page_description.h"
+#include "app/host_vitals.h"
 #include "cores/progress.h"
 #include "proto/info_window.h"
 #include "infra/opt_ref.h"
@@ -99,7 +100,10 @@ public:
         return describe_walk(*this, out);
     }
 
-    virtual bool describe_hub(app::hd::PageDescription&) const { return false; }
+    virtual bool describe_hub(app::hd::PageDescription&) const {
+        TASTY_SEAT_BODY(Page);
+        return false;
+    }
 
     virtual Transition handle(const UiEvent&) = 0;
 
@@ -146,6 +150,8 @@ public:
     virtual bool runs_a_process() const { return false; }
 
     virtual ConnectDemand connect_demand() const { return ConnectDemand{}; }
+
+    virtual app::StatusDemand status_demand() const { return app::StatusDemand{}; }
 
     virtual bool back_is_idle() const { return false; }
 

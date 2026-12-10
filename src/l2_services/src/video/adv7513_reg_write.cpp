@@ -134,7 +134,7 @@ constexpr IntBits int0_value(const InitOptions& o) noexcept {
 }
 
 constexpr std::uint8_t color_space_value(const InitOptions& o) noexcept {
-    if (o.ypbpr || o.hdmi_limited)
+    if (o.ypbpr || o.limited())
         return kColorSpaceYpbPrLimited;
     return o.hdr != HdrMode::Off ? kColorSpaceHdr : kColorSpaceDefault;
 }

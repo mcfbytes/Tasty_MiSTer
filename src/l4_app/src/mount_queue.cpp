@@ -117,6 +117,8 @@ void MountQueue::arm_ladder_(Host& host, const MountAsk& ask, const cores::CoreF
         return;
     }
     ++tally_.mounts_armed;
+    if (ask.servant == MountAsk::Servant::None)
+        host.mount_settled(ask, !ask.path.empty());
 }
 
 void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
@@ -143,8 +145,11 @@ void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
         ++owner_tally_.images_sized;
     }
     ++tally_.mounts_armed;
-    if (host.ladder_host().order(op))
-        publish_done_(ask.which, ask.tag);
+    if (!host.ladder_host().order(op))
+        return;
+    publish_done_(ask.which, ask.tag);
+    if (ask.servant == MountAsk::Servant::None)
+        host.mount_settled(ask, !path.empty());
 }
 
 void MountQueue::step_save_mount(Host& host) {
@@ -421,7 +426,13 @@ void MountQueue::finish_save_mount_(Host& host, bool ok, bool quiet) {
     } else if (const auto held = mounted_.find(slot)) {
         *held = ok && !refused ? save_mount_->ask.path : PathText{};
     }
+
+    const std::optional<MountAsk> settled = servant || save_mount_->then_load
+        ? std::nullopt
+        : std::optional<MountAsk>{save_mount_->ask};
     save_mount_.reset();
+    if (settled)
+        host.mount_settled(*settled, mounting && !refused);
     if (refused) {
 
         if (!servant) {
@@ -543,7 +554,12 @@ bool MountQueue::read_remembered_mounts(RememberedFiles files) {
 
         slot0_held = slot0_held || digit == proto::FileSlotDigit::zero();
         const proto::IoIndex io = digit.io_index();
-        MountAsk ask{.which = UiRequest::Kind::MountImage, .index = io, .tag = kUncaused};
+        MountAsk ask{
+            .which = UiRequest::Kind::MountImage,
+            .index = io,
+            .tag = kUncaused,
+            .source = SlotSource::Remembered
+        };
 
         if (cores::mount_index_form_of(negotiated_.named_profile().slots, io)
             == cores::MountIndexForm::ExtOrdinal) {
@@ -571,7 +587,8 @@ void MountQueue::queue_boot_images(const StartChain& chain) {
             .index = f.dest.sub().slot_index(),
             .path = f.path,
             .tag = kUncaused,
-            .index_word = f.dest.fio_byte()
+            .index_word = f.dest.fio_byte(),
+            .source = SlotSource::Start
         };
         boot_images_.push_back(ask);
     }

@@ -13,6 +13,8 @@ InputBuild::InputBuild(const svc::Vfs& vfs, Ends ends, std::string_view input_di
     : ends_(ends),
       en_(svc::input::InputEnumerator::create(vfs, input_dir)) {
 
+    (void)take_rules_();
+
     if (auto e = en_.enumerate(); !e) {
         n_enum_fail_.add(1);
     }
@@ -26,8 +28,25 @@ InputBuild::InputBuild(const svc::Vfs& vfs, Ends ends, std::string_view input_di
     }
 }
 
-void InputBuild::set_cfg_deadzone_rules(std::span<const svc::input::DeadzoneRule> rows) {
-    en_.set_cfg_deadzone_rules(rows);
+void InputBuild::latch_rules() noexcept {
+    if (take_rules_())
+        rules_rebuild_owed_ = true;
+}
+
+bool InputBuild::take_rules_() {
+    if (!ends_.rules || !rules_reader_.take_if_changed(*ends_.rules, incoming_))
+        return false;
+    const bool moved = !incoming_.enumerates_as(rules_);
+    rules_ = incoming_;
+    if (!moved)
+        return false;
+    en_.set_cfg_no_merge_rules(rules_.no_merge.rules());
+    en_.set_spinner(rules_.spinner);
+    en_.set_unique_mapping(rules_.unique_mapping.listed());
+    en_.set_keyboard_rules(rules_.keyboard);
+    en_.set_role_rules(rules_.roles);
+    en_.set_cfg_deadzone_rules(rules_.deadzone_rules());
+    return true;
 }
 
 void InputBuild::hand_over_(DeviceTableLoans::Loan loan) {
@@ -42,7 +61,10 @@ bool InputBuild::rebind_round() {
 
     while (tx_.reap()) {
     }
-    if (!hotplug_seen_.peek(ends_.hotplug))
+    if (take_rules_())
+        rules_rebuild_owed_ = true;
+    const bool hotplug = hotplug_seen_.peek(ends_.hotplug);
+    if (!hotplug && !rules_rebuild_owed_)
         return false;
 
     auto loan = tx_.acquire();
@@ -51,7 +73,9 @@ bool InputBuild::rebind_round() {
         return false;
     }
 
-    (void)hotplug_seen_.take(ends_.hotplug);
+    if (hotplug)
+        (void)hotplug_seen_.take(ends_.hotplug);
+    rules_rebuild_owed_ = false;
 
     if (auto e = en_.enumerate(); !e) {
         n_enum_fail_.add(1);

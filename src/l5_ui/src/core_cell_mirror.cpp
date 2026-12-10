@@ -5,9 +5,33 @@
 #include <string_view>
 
 #include "app/identity_latch.h"
+#include "infra/ascii.h"
 #include "proto/status_word.h"
 
 namespace mister::ui {
+namespace {
+
+bool declares_savestate(std::string_view conf) noexcept {
+    constexpr char kFieldSep = ';';
+    constexpr char kCapabilitySep = ',';
+    constexpr std::string_view kSaveStateToken = "SS";
+    const std::size_t name_end = conf.find(kFieldSep);
+    if (name_end == std::string_view::npos)
+        return false;
+    std::string_view caps = conf.substr(name_end + 1);
+    caps = caps.substr(0, caps.find(kFieldSep));
+    while (!caps.empty()) {
+        const std::size_t comma = caps.find(kCapabilitySep);
+        if (infra::istarts_with(caps.substr(0, comma), kSaveStateToken))
+            return true;
+        if (comma == std::string_view::npos)
+            break;
+        caps.remove_prefix(comma + 1);
+    }
+    return false;
+}
+
+}
 
 bool CoreCellMirror::pending() const noexcept {
     const bool cheats = tx_digest_reader_.unread(tx_digest_cell_)
@@ -36,6 +60,8 @@ bool CoreCellMirror::read_conf_(Changed& out) {
         return false;
     ++conf_reparses_;
     conf_gen_ = conf_scratch_.gen;
+
+    savestate_declared_ = !conf_scratch_.truncated && declares_savestate(conf_scratch_.view());
     if (conf_scratch_.truncated) {
         ++conf_truncations_;
         out.table = proto::ItemTable{};

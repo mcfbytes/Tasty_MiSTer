@@ -34,6 +34,7 @@ class VideoFilterDesk;
 namespace mister::ui {
 
 class IBrowseSource;
+class OsdStylePreference;
 struct BrowserLaunch;
 
 enum class SystemItem : std::uint8_t {
@@ -115,10 +116,15 @@ class SystemPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit SystemPage(const SystemFacts& f, const SessionFacts& s) noexcept
+    explicit SystemPage(
+        const SystemFacts& f,
+        const SessionFacts& s,
+        infra::OptRef<OsdStylePreference> style = {}
+    ) noexcept
         : facts_(f),
           session_(s),
-          scripts_(s) {}
+          scripts_(s),
+          style_(style) {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(SystemPage);
@@ -159,6 +165,11 @@ public:
         facts_ = f;
         session_ = s;
         scripts_.on_facts(s);
+    }
+
+    app::StatusDemand status_demand() const override {
+        TASTY_SEAT_BODY(SystemPage);
+        return app::StatusDemand::vitals();
     }
 
     infra::Tally refusals() const noexcept override {
@@ -210,9 +221,14 @@ private:
     CoresEntry cores_{};
     infra::OptRef<app::VideoFilterDesk> filters_{};
     AudioFilterRows audio_rows_{};
+    infra::OptRef<OsdStylePreference> style_{};
 };
 
-std::unique_ptr<SystemPage> make_system_page(const SystemFacts& facts, const SessionFacts& session);
+std::unique_ptr<SystemPage> make_system_page(
+    const SystemFacts& facts,
+    const SessionFacts& session,
+    infra::OptRef<OsdStylePreference> style = {}
+);
 
 OsdRow system_item_row(SystemItem it) noexcept;
 

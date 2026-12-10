@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { IconId, IconGlyph } from "hd_icons.slint";
-import { Theme, PageNotes, MenuRow, HelpItem, RowKind, HelpGlyphKind, RowKindFacts, RowFacts, MarkStrip, HelpGlyph, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { Theme, HeaderStatus, HeaderSlots, PageNotes, MenuRow, HelpItem, RowKind, HelpGlyphKind, RowKindFacts, RowFacts, MarkStrip, HelpGlyph, HubRail, HubRailFacts, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { CanvasScreen, CanvasView, CanvasBar } from "hd_canvas.slint";
 
 component PixelText inherits Text {
     color: Theme.text;
@@ -122,7 +123,7 @@ component PixelLine inherits Rectangle {
     property <length> lead: 2 * Theme.pixel;
     property <length> lead-end: root.lead + 19 * Theme.pixel;
     property <length> mark-gap: Theme.font-body / 2;
-    property <length> label-x: root.lead-end + (root.entry.icon != IconId.none ? Theme.icon + floor(Theme.gap / 2 / 1px) * 1px : 0px);
+    property <length> label-x: root.lead-end + (root.entry.icon != IconId.none ? Theme.row-icon + floor(Theme.gap / 2 / 1px) * 1px : 0px);
     property <length> right: root.width - Theme.row-pad;
     property <bool> marks: root.sel && root.entry.steps;
     property <bool> opens: root.entry.kind == RowKind.submenu && !root.marks;
@@ -185,10 +186,10 @@ component PixelLine inherits Rectangle {
     }
     if root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar && root.entry.icon != IconId.none: IconGlyph {
         x: root.lead-end;
-        y: floor((parent.height - Theme.icon) / 2 / 1px) * 1px;
+        y: floor((parent.height - Theme.row-icon) / 2 / 1px) * 1px;
         ink: root.sel ? Theme.on-window-focus : !root.entry.enabled ? Theme.cue-spent : Theme.text;
         icon: root.entry.icon;
-        size: Theme.icon;
+        size: Theme.row-icon;
     }
     if root.entry.kind != RowKind.separator && root.entry.kind != RowKind.bar: PixelText {
         x: root.label-x;
@@ -272,7 +273,7 @@ component PixelHeader inherits PixelWindow {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> cue-shown;
     in property <string> cue-text;
     property <length> pad: 3 * Theme.pixel + Theme.row-pad;
@@ -287,7 +288,7 @@ component PixelHeader inherits PixelWindow {
     property <length> y3: root.y2 + root.cap-h + root.lead;
     property <length> half: floor(root.inner-w / 2 / 1px) * 1px;
     property <length> core-w: max(0px, min(core.preferred-width, root.half));
-    property <length> status-w: root.status-text == "" ? 0px : min(status.preferred-width, root.half);
+    property <length> status-w: status.blank ? 0px : min(status.preferred-width, root.half);
     property <length> status-gap: root.status-w > 0 ? Theme.gap : 0px;
     property <length> cue-w: root.cue-shown ? cue.preferred-width : 0px;
 
@@ -321,14 +322,13 @@ component PixelHeader inherits PixelWindow {
         font-size: Theme.font-caption;
         overflow: elide;
     }
-    status := PixelText {
+    status := HeaderSlots {
         x: root.pad + root.inner-w - root.status-w;
         y: root.y2;
         width: root.status-w;
         height: root.cap-h;
-        text: root.status-text;
-        color: Theme.text-label;
-        font-size: Theme.font-caption;
+        slots: root.header-status;
+        icon-size: min(Theme.icon, root.cap-h);
     }
     PixelText {
         x: root.pad;
@@ -424,7 +424,7 @@ export component HdTemplatePixel inherits Window {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> choice-shape;
     in property <bool> choice-stacked;
     in property <length> main-h;
@@ -463,11 +463,27 @@ export component HdTemplatePixel inherits Window {
     in property <int> loading-fill;
     in property <duration> loading-motion;
     in property <LoadLook> loading-look;
+    in property <bool> canvas-shown;
+    in property <CanvasView> canvas-view;
+    in property <[CanvasBar]> canvas-bars;
 
+
+    property <bool> hub-railed: root.hub-entries.length > 0 && !root.band-lit;
+    property <length> hub-rail-w: HubRailFacts.width(root.hub-railed);
     property <length> content-w: self.width - Theme.inset-x - Theme.pad-right;
-    property <length> tri-x: Theme.inset-x + floor((root.content-w - 7 * Theme.pixel) / 2 / 1px) * 1px;
+    property <length> list-x: Theme.inset-x + root.hub-rail-w;
+    property <length> list-w: root.content-w - root.hub-rail-w;
+    property <length> tri-x: root.list-x + floor((root.list-w - 7 * Theme.pixel) / 2 / 1px) * 1px;
 
     background: Theme.ground;
+
+    if root.hub-railed: HubRail {
+        x: Theme.inset-x;
+        y: Theme.list-top;
+        width: root.hub-rail-w - Theme.gap;
+        height: Theme.help-top - Theme.notes-h - Theme.list-top;
+        hub: root.hub-entries;
+    }
 
     PixelHeader {
         x: Theme.inset-x;
@@ -478,15 +494,15 @@ export component HdTemplatePixel inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
         cue-shown: root.cue-shown;
         cue-text: root.cue-text;
     }
 
     if root.main-h > 0: PixelList {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: Theme.list-top;
-        width: root.content-w;
+        width: root.list-w;
         height: root.main-h;
         rows: root.entries;
     }
@@ -506,17 +522,17 @@ export component HdTemplatePixel inherits Window {
     }
 
     if root.pinned-h > 0: PixelList {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.pinned-y;
-        width: root.content-w;
+        width: root.list-w;
         height: root.pinned-h;
         rows: root.pinned-entries;
     }
 
     if root.choice-shape && root.choice-h > 0: PixelChoices {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.choice-y;
-        width: root.content-w;
+        width: root.list-w;
         height: root.choice-h;
         choices: root.choices;
         stacked: root.choice-stacked;
@@ -585,5 +601,20 @@ export component HdTemplatePixel inherits Window {
         fill: root.loading-fill;
         motion-ms: root.loading-motion;
         look: root.loading-look;
+    }
+
+    if root.canvas-shown: CanvasScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        view: root.canvas-view;
+        bars: root.canvas-bars;
+        help: root.help;
+        core-text: root.core-text;
+        subtitle-text: root.subtitle-text;
+        heading-text: root.heading-text;
+        badge-text: root.badge-text;
+        header-status: root.header-status;
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input_rules.h"
 
+#include "infra/hex_text.h"
 #include "infra/indexed_array.h"
 #include "infra/path_parts.h"
 #include "infra/persist.h"
@@ -23,6 +24,9 @@ namespace {
 constexpr unsigned kHexNibbleBits = 4;
 constexpr unsigned kHexDigitMask = 0xFu;
 constexpr std::size_t kHexDigits32 = 8;
+
+constexpr SpinnerPrediv kClaimedMousePrediv{1};
+constexpr SpinnerPrediv kFixupSpinnerPrediv{3};
 
 }
 
@@ -194,12 +198,17 @@ bool wants_unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol) {
 }
 
 std::string unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol) {
+    return std::string{unique_mapping_name(id, pol).view()};
+}
+
+UniqueMapName unique_mapping_name(const DeviceIdentity& id, const UniquePolicy& pol) noexcept {
+    UniqueMapName out{};
+    (void)out.assign(id.id);
     if (!wants_unique_mapping(id, pol))
-        return id.id;
-    std::string s = id.id;
-    s.push_back('_');
-    s += hex8(id.unique_hash);
-    return s;
+        return out;
+    (void)out.append("_");
+    (void)out.append(infra::HexText::zero_padded(id.unique_hash).c_str());
+    return out;
 }
 
 unsigned apply_proc_devices(std::string_view proc_text, FactsSpan slots) {
@@ -356,12 +365,12 @@ MergeStats fixup_mouse_nodes(FactsSpan slots, const SpinnerPolicy& spin) {
                 if (spin.claims(slots[i]->id.key())) {
                     slots[i]->quirk = QuirkId::Mssp;
                     slots[i]->bind = static_cast<unsigned>(i);
-                    slots[i]->spinner_prediv = 1;
+                    slots[i]->spinner_prediv = kClaimedMousePrediv;
                 }
                 if (const auto fx = find_mouse_fixup(slots[i]->id.key())) {
                     slots[i]->quirk = fx->quirk;
                     slots[i]->bind = static_cast<unsigned>(i);
-                    slots[i]->spinner_prediv = 3;
+                    slots[i]->spinner_prediv = kFixupSpinnerPrediv;
                 }
                 if (slots[i]->quirk == QuirkId::Mssp) {
                     slots[i]->id.merge_id.append(kSpinnerSuffix);

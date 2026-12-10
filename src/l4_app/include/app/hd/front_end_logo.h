@@ -22,17 +22,6 @@
 
 namespace mister::app::hd {
 
-enum class LogoRotation : std::uint8_t { Upright, Left, Right };
-
-struct FrontEndLogoKnobs {
-    bool show = false;
-    LogoRotation rotation = LogoRotation::Upright;
-    bool direct_video = false;
-
-    friend constexpr bool operator==(const FrontEndLogoKnobs&, const FrontEndLogoKnobs&) noexcept =
-        default;
-};
-
 struct LogoPixel {
 
     enum class Slot : std::uint8_t { Red, Green, Blue, Alpha };

@@ -287,6 +287,10 @@ Ex<void> Adv7513Bus::set_mode(const Modeline& m, bool direct_video_menu) {
     }
 }
 
+Ex<void> Adv7513Bus::set_csc(std::span<const RegWrite> table) {
+    return write_rows(table);
+}
+
 SpdPacket build_standard_spd(CoreSlug core_name) {
     SpdPacket p{};
 

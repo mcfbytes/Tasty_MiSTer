@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 
+#include "infra/enum_set.h"
 #include "infra/seat.h"
 #include "os/raw_monotonic_clock.h"
 #include "proto/types.h"
@@ -27,6 +28,8 @@ public:
     static constexpr std::chrono::milliseconds kDebounce{20};
     static constexpr std::chrono::milliseconds kRepeatDelay{500};
     static constexpr std::chrono::milliseconds kRepeatRate{50};
+
+    enum class ModKey : std::uint8_t { LeftAlt, RightAlt, LeftWin, RightWin, kCount };
 
     explicit KeyDecoder(const os::IClock& clock) noexcept : clock_(&clock) {}
 
@@ -107,6 +110,9 @@ private:
 
     void enqueue(proto::KeyCode code, bool synth) noexcept;
 
+    void note_modifier_(proto::KeyCode code) noexcept;
+    [[nodiscard]] UiButtonMask held_mods_() const noexcept;
+
     std::optional<UiEvent> deliver_(
         proto::KeyCode code,
         os::RawMonotonicClock::time_point now,
@@ -122,6 +128,7 @@ private:
     KeyRing ring_;
     bool ini_select_ = false;
     bool repeat_all_ = false;
+    infra::EnumSet<ModKey> mod_down_{};
     std::uint32_t dropped_ = 0;
 
     proto::KeyCode last_seen_{};

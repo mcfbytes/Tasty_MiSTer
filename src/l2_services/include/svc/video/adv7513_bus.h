@@ -102,6 +102,8 @@ public:
 
     [[nodiscard]] Ex<void> set_mode(const Modeline& m, bool direct_video_menu);
 
+    [[nodiscard]] Ex<void> set_csc(std::span<const RegWrite> table);
+
     [[nodiscard]] Ex<void> set_packet(
         std::uint8_t mask,
         os::I2cReg first_reg,

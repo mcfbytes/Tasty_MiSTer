@@ -42,6 +42,8 @@ public:
         const os::IClock& clock;
 
         hal::OutputKind output = hal::OutputKind::Negotiated;
+
+        bool sends_filters = true;
     };
 
     struct Answers {

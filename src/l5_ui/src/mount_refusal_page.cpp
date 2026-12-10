@@ -88,7 +88,8 @@ bool MountRefusalPage::describe(app::hd::PageDescription& out) const {
 
 Transition MountRefusalPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(MountRefusalPage);
-    if (ev.buttons != UiButtonMask{})
+
+    if (ev.buttons.without({UiEvent::Find}) != UiButtonMask{})
         return Transition::pop();
     return Transition{};
 }

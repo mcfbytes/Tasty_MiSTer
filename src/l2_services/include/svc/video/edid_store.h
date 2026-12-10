@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "hal/reg_field.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -16,8 +17,52 @@
 
 namespace mister::svc::video {
 
-inline constexpr std::size_t kEdidSegmentBytes = 256;
+namespace edid {
+
+inline constexpr std::size_t kBlockBytes = 128;
+inline constexpr std::size_t kExtensionCountAt = 126;
+
+enum class ExtensionTag : std::uint8_t { Cta = 0x02 };
+
+[[nodiscard]] constexpr ExtensionTag extension_tag_of(std::byte b) noexcept {
+    return static_cast<ExtensionTag>(std::to_integer<std::uint8_t>(b));
+}
+
+inline constexpr std::size_t kCtaDtdOffsetAt = 2;
+inline constexpr std::size_t kCtaFirstDataBlock = 4;
+
+enum class DataBlockTag : std::uint8_t { VendorSpecific = 0x03, Extended = 0x07 };
+
+struct DataBlockHeader {
+    std::uint8_t v = 0;
+    static constexpr hal::RegField<std::uint8_t> kTag{.lsb = 5, .mask = 0x07};
+    static constexpr hal::RegField<std::uint8_t> kLength{.lsb = 0, .mask = 0x1F};
+
+    [[nodiscard]] static constexpr DataBlockHeader of(std::byte b) noexcept {
+        return DataBlockHeader{std::to_integer<std::uint8_t>(b)};
+    }
+
+    [[nodiscard]] constexpr DataBlockTag tag() const noexcept {
+        return static_cast<DataBlockTag>(kTag.get(v));
+    }
+
+    [[nodiscard]] constexpr std::optional<std::span<const std::byte>> payload_in(
+        std::span<const std::byte> after
+    ) const noexcept {
+        if (after.size() < std::size_t{kLength.get(v)})
+            return std::nullopt;
+        return after.first(std::size_t{kLength.get(v)});
+    }
+
+    friend constexpr bool operator==(DataBlockHeader, DataBlockHeader) = default;
+};
+
+inline constexpr std::size_t kOuiBytes = 3;
+
+}
+
 inline constexpr std::size_t kEdidBlocksPerSegment = 2;
+inline constexpr std::size_t kEdidSegmentBytes = kEdidBlocksPerSegment * edid::kBlockBytes;
 
 inline constexpr std::size_t kMaxEdidSegments = 8;
 
@@ -27,8 +72,8 @@ struct EdidSegmentCount {
     std::uint8_t v = 0;
 
     [[nodiscard]] static constexpr EdidSegmentCount announced_by(const EdidSegment& base) noexcept {
-        constexpr std::size_t kExtCountOffset = 126;
-        const std::size_t blocks = 1u + std::to_integer<std::uint8_t>(base[kExtCountOffset]);
+        const std::size_t blocks = 1u
+            + std::to_integer<std::uint8_t>(base[edid::kExtensionCountAt]);
         const std::size_t segments = (blocks + kEdidBlocksPerSegment - 1u) / kEdidBlocksPerSegment;
         return EdidSegmentCount{
             static_cast<std::uint8_t>(segments > kMaxEdidSegments ? kMaxEdidSegments : segments)

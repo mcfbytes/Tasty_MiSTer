@@ -26,12 +26,13 @@ namespace {
 
 }
 
-HdRenderer::HdRenderer(const Wiring& w, std::optional<Frame> frame, std::uint8_t fps) noexcept
+HdRenderer::HdRenderer(const Wiring& w, std::optional<Frame> frame, HdFrameRate fps) noexcept
     : w_(w),
       pacer_(fps),
       canvas_(HdCanvas::Wiring{.clock = w_.clock}),
       painter_(HdPanelPainter::Wiring{.clock = w_.clock, .status = st_, .vis = vis_}),
       driver_(HdBackdropDriver::Wiring{.clock = w_.clock, .status = st_}) {
+    knobs_.rate = fps;
     if (!frame)
         return;
     holds_.emplace(frame->flips);
@@ -44,14 +45,32 @@ void HdRenderer::bind_scaler(hal::ScalerBuffers window) noexcept {
     driver_.bind_scaler(std::move(window));
 }
 
-void HdRenderer::set_fps(std::uint8_t fps) noexcept {
+void HdRenderer::set_fps(HdFrameRate fps) noexcept {
     pacer_.set_fps(fps);
     st_.fps = pacer_.fps();
+    knobs_.rate = fps;
+}
+
+void HdRenderer::set_knobs(HdRenderKnobs knobs) noexcept {
+    set_fps(knobs.rate);
+    canvas_.set_logo(knobs.logo);
+    knobs_ = knobs;
+    theme_ = hd_theme_tokens(look_, knobs_.reading);
+}
+
+void HdRenderer::follow_knobs_(const HdRenderKnobs& knobs) noexcept {
+    if (knobs.rate != knobs_.rate)
+        set_fps(knobs.rate);
+    if (knobs.logo != knobs_.logo) {
+        canvas_.set_logo(knobs.logo);
+        close_job_();
+    }
+    knobs_ = knobs;
 }
 
 void HdRenderer::set_look(HdLook look) noexcept {
     look_ = hd_look_index(look);
-    theme_ = hd_theme_tokens(look_);
+    theme_ = hd_theme_tokens(look_, knobs_.reading);
 }
 
 void HdRenderer::begin() noexcept {
@@ -95,7 +114,12 @@ void HdRenderer::serve() noexcept {
         const bool opened = got.open && !ask_.open;
         const bool closed = !got.open && ask_.open;
         ask_ = got;
+        unfit_ = false;
         st_.badge = got.badge;
+
+        const bool reread = got.knobs && got.knobs->reading != knobs_.reading;
+        if (got.knobs && *got.knobs != knobs_)
+            follow_knobs_(*got.knobs);
         if (opened) {
             pacer_.resync();
             driver_.restart(now);
@@ -106,7 +130,7 @@ void HdRenderer::serve() noexcept {
 
         const bool glass = want.opacity != look_.opacity
             || (want.display != look_.display && want.opacity < kHdOpacityMax);
-        if ((want.layout != look_.layout || want.colors != look_.colors || glass)
+        if ((want.layout != look_.layout || want.colors != look_.colors || glass || reread)
             && !retheme_(want))
             return;
         look_.display = want.display;
@@ -154,7 +178,7 @@ void HdRenderer::serve() noexcept {
 bool HdRenderer::idle() const noexcept {
     if (reader_.unread(w_.ask))
         return false;
-    if (!up_ || !ask_.open || st_.state == HdOsdStatus::State::Failed)
+    if (!up_ || !ask_.open || unfit_ || st_.state == HdOsdStatus::State::Failed)
         return true;
     const os::RawMonotonicClock::time_point now = now_();
     if (driver_.poll_due(now))
@@ -173,7 +197,7 @@ bool HdRenderer::idle() const noexcept {
 
 infra::ParkTimeout HdRenderer::park_ms() const noexcept {
     constexpr infra::ParkTimeout kIdlePoll{1000};
-    if (!up_ || !ask_.open || st_.state == HdOsdStatus::State::Failed)
+    if (!up_ || !ask_.open || unfit_ || st_.state == HdOsdStatus::State::Failed)
         return kIdlePoll;
     const os::RawMonotonicClock::time_point now = now_();
     const bool pixels = holds_ && slots_ && raster_open_;
@@ -210,6 +234,7 @@ void HdRenderer::release() noexcept {
     raster_open_ = false;
     close_job_();
     up_ = false;
+    unfit_ = false;
     ask_.open = false;
     st_.state = HdOsdStatus::State::Off;
     publish_();
@@ -333,15 +358,21 @@ bool HdRenderer::ensure_frame_() noexcept {
         && static_cast<std::size_t>(s.slots.offset[0]) + bytes <= slots_->region().len
         && static_cast<std::size_t>(s.slots.offset[1]) + bytes <= slots_->region().len;
     if (s.size().empty() || !stride_ok || !fits) {
-        st_.state = HdOsdStatus::State::Failed;
-        st_.fail = HdOsdStatus::Fail::NoSlotWindow;
-        publish_();
+        refuse_surface_();
         return false;
     }
     const std::size_t px = s.canvas_pixels();
     if (frame_.size() != px)
         frame_.assign(px, 0);
     return true;
+}
+
+void HdRenderer::refuse_surface_() noexcept {
+    close_job_();
+    unfit_ = true;
+    st_.state = HdOsdStatus::State::Ready;
+    st_.fail = HdOsdStatus::Fail::NoSlotWindow;
+    publish_();
 }
 
 void HdRenderer::close_job_() noexcept {
@@ -399,7 +430,7 @@ void HdRenderer::start_epoch_(const HdLayout& layout) noexcept {
 }
 
 void HdRenderer::draw_() noexcept {
-    if (!ensure_frame_())
+    if (unfit_ || !ensure_frame_())
         return;
     const HdSurface& s = ask_.surface;
     const HdLayout layout = hd_page_layout(
@@ -410,9 +441,7 @@ void HdRenderer::draw_() noexcept {
     );
     const std::optional<PxPlane> window = frame_plane_().sub(hd_menu_box(layout));
     if (!window) {
-        st_.state = HdOsdStatus::State::Failed;
-        st_.fail = HdOsdStatus::Fail::NoSlotWindow;
-        publish_();
+        refuse_surface_();
         return;
     }
 

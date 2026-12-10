@@ -41,14 +41,6 @@ InputPipeline::InputPipeline(
           infra::OptRef<const InputGatesCell>{decode_wiring.gates}
       } {}
 
-void InputPipeline::latch_cfg(
-    std::span<const svc::input::DeadzoneRule> deadzones,
-    bool rumble
-) noexcept {
-    service_.apply_deadzone_rules(deadzones);
-    service_.set_cfg_rumble(rumble);
-}
-
 InputStats collect_input_stats(const InputSample& s, const InputBuild::Counts& b) noexcept {
     InputStats out{};
     if (s.decode) {

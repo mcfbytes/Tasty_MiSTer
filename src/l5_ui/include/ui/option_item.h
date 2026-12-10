@@ -108,6 +108,10 @@ public:
         return std::nullopt;
     }
 
+    [[nodiscard]] virtual std::optional<BitField> cycle_field() const noexcept {
+        return std::nullopt;
+    }
+
     [[nodiscard]] BrowserSession::Request shape_browse(
         BrowserSession::Request req,
         const BrowseFacts& f

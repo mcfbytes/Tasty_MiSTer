@@ -88,7 +88,7 @@ void OsdRenderer::set_title(std::string_view s, Arrow arrow) noexcept {
         const auto c = std::bit_cast<unsigned char>(ch);
         if (c == 0 || outp >= osd_height - kGlyphBytes)
             break;
-        const std::uint8_t* p = kGlyphRom[c];
+        const std::uint8_t* p = font_.glyph(c).data();
         for (std::size_t j = 0; j < kGlyphBytes; ++j) {
             const std::uint8_t nc = p[j];
             if (nc != 0) {
@@ -171,7 +171,7 @@ void OsdRenderer::stage_row(
             const std::uint8_t* p;
             std::array<std::uint8_t, kGlyphBytes> rotated{};
             if (leftchar.has_value()) {
-                rotated = rotate_char(kGlyphRom[glyph_code(*leftchar)]);
+                rotated = rotate_char(font_.glyph(glyph_code(*leftchar)).data());
                 p = rotated.data();
             } else {
                 p = &title_[(height_ - kOneRow - above).size() * kGlyphBytes];
@@ -192,7 +192,7 @@ void OsdRenderer::stage_row(
             cur = std::fill_n(cur, kBorder, xormask);
             for (const unsigned char code : kLeftArrow) {
                 for (std::size_t k = 0; k < kGlyphBytes; ++k)
-                    *cur++ = kGlyphRom[code][k] ^ xormask;
+                    *cur++ = font_.glyph(code)[k] ^ xormask;
             }
             cur = std::fill_n(cur, kLeftArrowTail, xormask);
             i += kLeftArrowBytes;
@@ -223,7 +223,7 @@ void OsdRenderer::stage_row(
             break;
         } else if (i < linelimit - kGlyphBytes) {
 
-            const std::uint8_t* p = kGlyphRom[std::bit_cast<unsigned char>(ch)];
+            const std::uint8_t* p = font_.glyph(std::bit_cast<unsigned char>(ch)).data();
             for (std::size_t c = 0; c < kGlyphBytes; ++c) {
                 *cur++ = (p[c] & stipple_mask) ^ xormask ^ xorchar;
                 stipple_mask ^= stipple_tog;
@@ -239,7 +239,7 @@ void OsdRenderer::stage_row(
         cur = std::fill_n(cur, kBorder, xormask);
         for (const unsigned char code : kRightArrow) {
             for (std::size_t k = 0; k < kGlyphBytes; ++k)
-                *cur++ = kGlyphRom[code][k] ^ xormask;
+                *cur++ = font_.glyph(code)[k] ^ xormask;
         }
         cur = std::fill_n(cur, kBorder, xormask);
     }
@@ -288,7 +288,7 @@ void OsdRenderer::glyph(OsdRow row, unsigned col, Glyph g) {
     if (at + kGlyphBytes > kLineBytes)
         return;
     stage_from_surface(row);
-    const std::uint8_t* p = kGlyphRom[glyph_code(g)];
+    const std::uint8_t* p = font_.glyph(glyph_code(g)).data();
     for (std::size_t c = 0; c < kGlyphBytes; ++c)
         scratch_[at + c] = p[c];
     commit(row);
@@ -341,7 +341,7 @@ void OsdRenderer::bar(
     stage_from_surface(row);
     for (unsigned k = 0; k < width; ++k) {
         const std::uint8_t*
-            p = kGlyphRom[glyph_code(k < filled ? Glyph::BarFilled : Glyph::BarEmpty)];
+            p = font_.glyph(glyph_code(k < filled ? Glyph::BarFilled : Glyph::BarEmpty)).data();
         for (std::size_t c = 0; c < kGlyphBytes; ++c)
             scratch_[at + k * kGlyphBytes + c] = p[c];
     }

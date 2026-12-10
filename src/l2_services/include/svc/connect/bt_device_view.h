@@ -6,6 +6,7 @@
 #include <optional>
 #include <type_traits>
 
+#include "infra/percent.h"
 #include "infra/seat.h"
 #include "os/connect/bt_addr.h"
 #include "os/connect/bt_kind.h"
@@ -25,6 +26,8 @@ struct BtDeviceViewRow {
     bool trusted = false;
     bool connected = false;
     std::optional<os::connect::RssiDbm> rssi{};
+
+    std::optional<infra::Percent> battery{};
 
     friend constexpr bool operator==(const BtDeviceViewRow&, const BtDeviceViewRow&) = default;
 };

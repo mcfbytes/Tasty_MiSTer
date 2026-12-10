@@ -203,6 +203,12 @@ StopSet MenuMode::stop_signals() const noexcept {
     return kMenuStopSignals;
 }
 
+ExitCode MenuMode::exit_status(const Ex<void>& ran) const noexcept {
+    if (mode_wires_ && mode_wires_->hd_fatal.generation().held())
+        return ExitCode::Refused;
+    return ran ? ExitCode::Done : ExitCode::Refused;
+}
+
 void MenuMode::StderrVoice::board(
     const hal::BoardProfile& board,
     const hal::CompatibleBlob& blob

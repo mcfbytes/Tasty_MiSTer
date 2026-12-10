@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/setting_row.h"
 
-#include "app/percent.h"
+#include "infra/percent.h"
 #include "ui/row_cx.h"
 #include "ui/settings/setting_host.h"
 #include "ui/settings/setting_placement.h"
@@ -68,7 +68,7 @@ Row SettingRow::describe(const RowCx& cx) const {
     row.enabled = shown.enabled;
     row.steps = shown.enabled && shown.steps;
     if (row.kind == RowKind::Toggle)
-        row.fill = shown.on ? app::Percent::full() : app::Percent{};
+        row.fill = shown.on ? infra::Percent::kFull : infra::Percent{};
     return row;
 }
 

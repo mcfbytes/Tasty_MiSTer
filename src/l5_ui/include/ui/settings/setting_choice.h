@@ -163,6 +163,16 @@ inline constexpr auto kSettingChoices = std::to_array<SettingChoice>({
     {.id = K::HdGameDisplay, .number = N{1}, .label = "Squeeze"},
     {.id = K::Autosave, .number = N{0}, .label = "Off"},
     {.id = K::Autosave, .number = N{1}, .label = "On"},
+    {.id = K::HdStreamPrivacy, .number = N{0}, .label = "Off"},
+    {.id = K::HdStreamPrivacy, .number = N{1}, .label = "On"},
+    {.id = K::MenuSwapConfirm, .number = N{0}, .label = "Off"},
+    {.id = K::MenuSwapConfirm, .number = N{1}, .label = "On"},
+    {.id = K::HdTextSize, .number = N{0}, .label = "Normal"},
+    {.id = K::HdTextSize, .number = N{1}, .label = "Large"},
+    {.id = K::HdHighContrast, .number = N{0}, .label = "Off"},
+    {.id = K::HdHighContrast, .number = N{1}, .label = "On"},
+    {.id = K::HdReduceTransparency, .number = N{0}, .label = "Off"},
+    {.id = K::HdReduceTransparency, .number = N{1}, .label = "On"},
 });
 }
 

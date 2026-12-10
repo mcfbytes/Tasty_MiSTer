@@ -11,6 +11,7 @@
 #include "hal/board_link.h"
 #include "app/proven_lw_reach.h"
 #include "hal/link_lender.h"
+#include "hal/pixel_pll.h"
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
 #include "hal/scanout_ask.h"
@@ -70,6 +71,8 @@ public:
 
     hal::IBridgeSequencer& bridges() const noexcept { return *bridges_; }
 
+    const hal::IPixelPll& pixel_pll() const noexcept { return *pixel_pll_; }
+
     [[nodiscard]] infra::OptRef<hal::IOcramPlatform> ocram_platform() const noexcept {
         return infra::opt_ref_of(ocram_.get());
     }
@@ -93,7 +96,8 @@ private:
         std::unique_ptr<hal::IBridgeSequencer> bridges,
         std::unique_ptr<hal::IOcramPlatform> ocram,
         hal::IOcramRun* run,
-        std::unique_ptr<hal::DiskLamp> lamp
+        std::unique_ptr<hal::DiskLamp> lamp,
+        std::unique_ptr<const hal::IPixelPll> pixel_pll
     ) noexcept;
 
     BoardParts(
@@ -106,7 +110,8 @@ private:
         std::unique_ptr<hal::IOcramPlatform> ocram,
         hal::IOcramRun* run,
         hal::ILinkLender* lender,
-        std::unique_ptr<app::ProvenLwReach> lw_reach
+        std::unique_ptr<app::ProvenLwReach> lw_reach,
+        std::unique_ptr<const hal::IPixelPll> pixel_pll
     ) noexcept;
 
     std::unique_ptr<hal::IBoardLink> link_;
@@ -120,6 +125,7 @@ private:
     infra::OptRef<hal::ILinkLender> lender_;
     std::unique_ptr<app::ProvenLwReach> lw_reach_;
     std::unique_ptr<hal::DiskLamp> lamp_;
+    std::unique_ptr<const hal::IPixelPll> pixel_pll_;
 };
 
 }

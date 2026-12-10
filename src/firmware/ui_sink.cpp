@@ -24,6 +24,7 @@
 #include "ui/event_trace.h"
 #include "ui/menu_model.h"
 #include "ui/page_context.h"
+#include "ui/status_port.h"
 
 namespace mister::fw {
 
@@ -192,6 +193,21 @@ void UiSink::on(const app::Event::LoadForecast& a, const app::Event::Head& h) {
 void UiSink::on(const app::Event::SettingWritten& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     w_.menu.on_setting_written(a, h.tag, w_.ctx);
+}
+
+void UiSink::on(const app::Event::HostEdited& a, const app::Event::Head& h) {
+    w_.trace.record(a, h);
+    w_.menu.on_host_edited(a, h.tag, w_.ctx);
+}
+
+void UiSink::on(const app::Event::TrialAnswered& a, const app::Event::Head& h) {
+    w_.trace.record(a, h);
+    w_.menu.on_trial_answered(a, h.tag, w_.ctx);
+}
+
+void UiSink::on(const app::Event::RescueAnswered& a, const app::Event::Head& h) {
+    w_.trace.record(a, h);
+    w_.menu.on_rescue_answered(a, h.tag, w_.ctx);
 }
 
 void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {

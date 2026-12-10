@@ -3,6 +3,8 @@
 
 #include <chrono>
 
+#include "os/raw_monotonic_clock.h"
+
 namespace mister::fw {
 
 void DiagMain::start() noexcept {
@@ -24,6 +26,7 @@ void DiagMain::serve() noexcept {
         }
     }
     sampler_.answer();
+    vitals_.serve(os::RawMonotonicClock::now());
     const std::chrono::milliseconds slept = kDiagSlice * slice_;
     const std::chrono::milliseconds left = period > slept ? period - slept
                                                           : std::chrono::milliseconds::zero();

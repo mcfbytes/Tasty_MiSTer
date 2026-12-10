@@ -43,6 +43,10 @@ bool ConnectPort::pump(ConnectDemand wanted) noexcept {
         views_.prompt = *v;
         moved = true;
     }
+    if (auto v = viewer_.take_net()) {
+        views_.net = *v;
+        moved = true;
+    }
     if (!sender_)
         return moved;
 
@@ -62,6 +66,14 @@ bool ConnectPort::pump(ConnectDemand wanted) noexcept {
             })
         )) {
         accepted_ = accepted_.adopting_bluetooth(wanted);
+    }
+    if (!accepted_.same_net(wanted)
+        && sender_.send(
+            infra::make<svc::connect::ConnectRequest>(
+                svc::connect::ConnectRequest::NetPage{.open = wanted.net_open()}
+            )
+        )) {
+        accepted_ = accepted_.adopting_net(wanted);
     }
     return moved;
 }

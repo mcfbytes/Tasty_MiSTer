@@ -12,6 +12,8 @@ public:
         return ScriptRequest{static_cast<std::string&&>(argv0)};
     }
 
+    [[nodiscard]] static ScriptRequest linux_console() noexcept { return script("/bin/bash"); }
+
     [[nodiscard]] std::string_view argv0() const noexcept { return argv0_; }
 
 private:

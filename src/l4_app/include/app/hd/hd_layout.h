@@ -6,6 +6,7 @@
 
 #include "app/hd_rect.h"
 #include "app/output_size.h"
+#include "infra/percent.h"
 
 namespace mister::app::hd {
 
@@ -61,7 +62,8 @@ struct HdLayout {
     std::uint8_t band_pct = 0
 ) noexcept {
 
-    constexpr std::uint8_t kMinPanelPctOfHeight = 60, kMaxBandPct = 50;
+    constexpr infra::Percent kMinPanelOfHeight = infra::Percent::clamped(60);
+    constexpr std::uint8_t kMaxBandPct = 50;
     HdLayout L{};
     if (out.empty())
         return L;
@@ -70,15 +72,15 @@ struct HdLayout {
     const OutputPixels panel_w = std::min(
         out.w,
         std::max(
-            out.w.percent(Percent::of(panel_pct)),
-            OutputPixels::percent_of_height(out.h, Percent::of(kMinPanelPctOfHeight))
+            out.w.percent(infra::Percent::clamped(panel_pct)),
+            OutputPixels::percent_of_height(out.h, kMinPanelOfHeight)
         )
     );
     const std::int32_t panel_px = OutputSize{panel_w, out.h}.bounds().w;
     const std::int32_t band_h =
         OutputSize{
             .w = out.w,
-            .h = out.h.percent(Percent::of(std::min<std::uint8_t>(band_pct, kMaxBandPct)))
+            .h = out.h.percent(infra::Percent::clamped(std::min(band_pct, kMaxBandPct)))
         }
             .bounds()
             .h;

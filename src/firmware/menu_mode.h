@@ -62,9 +62,7 @@ public:
         const app::SessionOwner& owner
     ) const noexcept override;
 
-    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override {
-        return ran ? ExitCode::Done : ExitCode::Refused;
-    }
+    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override;
 
 private:
     class Launcher final : public Front {

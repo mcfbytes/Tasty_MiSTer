@@ -17,6 +17,7 @@
 #include "ui/browser_host.h"
 #include "ui/browser_session.h"
 #include "ui/page.h"
+#include "ui/slot_starts.h"
 
 namespace mister::app {
 class InfoSink;
@@ -63,7 +64,10 @@ public:
         infra::OptRef<app::recents::RecentsStore> recents;
         infra::OptRef<app::NameConfig> names;
         infra::OptRef<app::InfoSink> info;
+
         infra::OptRef<const svc::Vfs> files;
+
+        infra::OptRef<SlotStarts> starts{};
     };
 
     struct RecentsRef {
@@ -103,6 +107,8 @@ private:
     );
 
     [[nodiscard]] std::string_view browse_home_(const OptionItem& it) const noexcept;
+
+    [[nodiscard]] std::string start_for_(proto::FileRowId row, bool stored) const;
 
     void arm_(const OptionItem& it, proto::FileRowId row) noexcept;
 

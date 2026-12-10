@@ -113,6 +113,7 @@ inline constexpr WordId kStSystemCtrl{0};
 inline constexpr WordId kStExtCtrl{1};
 inline constexpr proto::SubmenuNo kStMainPage{0};
 inline constexpr proto::SubmenuNo kStConfigPage{1};
+inline constexpr proto::SubmenuNo kStMt32Page{2};
 
 inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
 
@@ -173,7 +174,7 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         " MT32-pi",
         kStMainPage,
         st::tag_of(st::StOption::Mt32Pi),
-        {.link = OptionRow::Link::Mt32Pi}
+        {.link = OptionRow::Link::Mt32Pi, .link_page = kStMt32Page}
     ),
     OptionRow::separator(kStMainPage),
     OptionRow::action(
@@ -302,9 +303,51 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
          .values = kStStereoNames}
     ),
     OptionRow::separator(kStConfigPage),
+
+    OptionRow::cycle(
+        " Use MT32-pi: ",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Use),
+        {.word = kStExtCtrl, .bits = kMt32PiUseBits, .values = kMt32PiUseNames}
+    ),
+    OptionRow::cycle(
+        " Show Info: ",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Info),
+        {.word = kStExtCtrl, .bits = kMt32PiInfoBits, .values = kMt32PiInfoNames}
+    ),
+    OptionRow::separator(kStMt32Page),
+    OptionRow::cycle(
+        " Synth: ",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Synth),
+        {.word = kStExtCtrl, .bits = kMt32PiSynthBits, .values = kMt32PiSynthNames}
+    ),
+    OptionRow::cycle(
+        " Munt ROM: ",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Rom),
+        {.word = kStExtCtrl,
+         .bits = kMt32PiRomBits,
+         .values = kMt32PiRomNames,
+         .choices = kMt32PiRomReach}
+    ),
+    OptionRow::cycle(
+        " SoundFont: ",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Font),
+        {.word = kStExtCtrl, .bits = kMt32PiFontBits, .values = kMt32PiFontNames}
+    ),
+    OptionRow::separator(kStMt32Page),
+    OptionRow::action(
+        " Reset Hanging Notes",
+        kStMt32Page,
+        st::tag_of(st::StOption::Mt32Notes),
+        {.core_act = true}
+    ),
 });
 
-inline constexpr auto kStOptionPages = std::to_array<std::string_view>({"", "Config"});
+inline constexpr auto kStOptionPages = std::to_array<std::string_view>({"", "Config", "MT32-pi"});
 
 inline constexpr CoreProfile kAtariSt{
     .kind = CoreKind::AtariSt,

@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "app/percent.h"
 #include "app/types.h"
+#include "infra/percent.h"
 #include "os/screen_types.h"
 
 namespace mister::app {
@@ -37,17 +37,17 @@ struct OutputPixels {
         return OutputPixels{v / static_cast<std::uint32_t>(divisor)};
     }
 
-    [[nodiscard]] constexpr OutputPixels percent(Percent p) const noexcept {
-        return OutputPixels{p.share_of(v)};
+    [[nodiscard]] constexpr OutputPixels percent(infra::Percent p) const noexcept {
+        return OutputPixels{p.part_of(v)};
     }
 
-    [[nodiscard]] constexpr OutputPixels percent_rounded(Percent p) const noexcept {
-        return OutputPixels{p.share_of_rounded(v)};
+    [[nodiscard]] constexpr OutputPixels percent_rounded(infra::Percent p) const noexcept {
+        return OutputPixels{p.part_of_rounded(v)};
     }
 
     [[nodiscard]] static constexpr OutputPixels percent_of_height(
         OutputPixels height,
-        Percent p
+        infra::Percent p
     ) noexcept {
         return height.percent(p);
     }

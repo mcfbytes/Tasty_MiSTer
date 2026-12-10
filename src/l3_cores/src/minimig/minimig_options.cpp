@@ -4,15 +4,22 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <utility>
 
+#include "cores/minimig/minimig_config_layout.h"
 #include "cores/minimig/minimig_option_names.h"
 #include "hal/link_halves.h"
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
+#include "infra/byte_offset.h"
+#include "infra/byte_view.h"
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"
 #include "infra/span_cut.h"
+#include "proto/status_word.h"
+#include "svc/nic_link.h"
 
 namespace mister::cores::minimig {
 
@@ -99,6 +106,9 @@ constexpr auto kFastReach = proto::FieldCount::saturating(kFastRamNames.size());
 constexpr std::string_view kNoExtRom = "<none>";
 constexpr infra::ByteCount kRomNameChars{20};
 
+constexpr infra::ByteCount kImageNameChars{25};
+constexpr std::string_view kNotSelected = "** not selected **";
+
 constexpr std::string_view kHomePrefix = "games/Amiga/";
 
 template <class T, std::size_t N>
@@ -128,10 +138,80 @@ template <class T, std::size_t N>
     return std::nullopt;
 }
 
-[[nodiscard]] std::string_view rom_name(std::string_view path) noexcept {
+[[nodiscard]] constexpr bool is_cd_preset(MinimigOption o) noexcept {
+    return o == MinimigOption::PresetCdtv || o == MinimigOption::PresetCd32;
+}
+
+[[nodiscard]] constexpr bool is_mt32(MinimigOption o) noexcept {
+    return o == MinimigOption::Mt32Use
+        || o == MinimigOption::Mt32Info
+        || o == MinimigOption::Mt32Synth
+        || o == MinimigOption::Mt32Rom
+        || o == MinimigOption::Mt32Font;
+}
+
+[[nodiscard]] constexpr std::optional<D> drive_of(MinimigOption o) noexcept {
+    if (o == MinimigOption::Hdf0)
+        return D::Ide0;
+    if (o == MinimigOption::Hdf1)
+        return D::Ide1;
+    if (o == MinimigOption::Hdf2)
+        return D::Ide2;
+    if (o == MinimigOption::Hdf3)
+        return D::Ide3;
+    if (o == MinimigOption::Cd32Drive || o == MinimigOption::Cd32Image)
+        return D::Cd32;
+    if (o == MinimigOption::CdtvDrive || o == MinimigOption::CdtvImage)
+        return D::Cdtv;
+    return std::nullopt;
+}
+
+[[nodiscard]] constexpr infra::ByteOffset record_at(D drive) noexcept {
+    switch (drive) {
+        case D::Ide0:
+            return mm_cfg::kHardfile0;
+        case D::Ide1:
+            return mm_cfg::kHardfile1;
+        case D::Ide2:
+            return mm_cfg::kHardfile2;
+        case D::Ide3:
+            return mm_cfg::kHardfile3;
+        case D::Cd32:
+            return mm_cfg::kCd32Drive;
+        case D::Cdtv:
+            return mm_cfg::kCdtvDrive;
+        case D::kCount:
+            break;
+    }
+    return mm_cfg::kHardfile0;
+}
+
+[[nodiscard]] std::string_view drive_image(const C& cfg, D drive) noexcept {
+    const std::span<const std::byte> bytes{cfg.image};
+    const infra::ByteOffset name = record_at(drive) + mm_cfg::kDriveName;
+    return infra::text_until_nul(
+        infra::affine::first(infra::affine::from(bytes, name), mm_cfg::kDriveNameBytes)
+    );
+}
+
+void set_nic_link(C& cfg, svc::NicLink link) noexcept {
+    infra::affine::from(std::span<std::byte>{cfg.image}, mm_cfg::kNicMode)[0] = svc::nic_link_byte(
+        link
+    );
+}
+
+[[nodiscard]] Ext ext_of(const proto::StatusWord& word) noexcept {
+    return Ext::of(hal::LinkHalves{word.words[0], word.words[1]});
+}
+
+[[nodiscard]] std::string_view shown_path(std::string_view path, infra::ByteCount chars) noexcept {
     if (infra::istarts_with(path, kHomePrefix))
         path.remove_prefix(kHomePrefix.size());
-    return infra::affine::first_clamped(path, kRomNameChars);
+    return infra::affine::first_clamped(path, chars);
+}
+
+[[nodiscard]] std::string_view rom_name(std::string_view path) noexcept {
+    return shown_path(path, kRomNameChars);
 }
 
 [[nodiscard]] constexpr D unit_of(MinimigOption o) noexcept {
@@ -188,6 +268,12 @@ std::optional<proto::FieldValue> MinimigOptions::current_(
         case MinimigOption::Unit2:
         case MinimigOption::Unit3:
             return place_of(kUnitModes, cfg.unit_mode(unit_of(o)));
+        case MinimigOption::Cd32Drive:
+            return proto::FieldValue::flag(cfg.unit_mode(D::Cd32) != C::UnitMode::Off);
+        case MinimigOption::CdtvDrive:
+            return proto::FieldValue::flag(cfg.unit_mode(D::Cdtv) != C::UnitMode::Off);
+        case MinimigOption::Ethernet:
+            return place_of(svc::kNicLinks, cfg.nic_link());
         case MinimigOption::TvStandard:
             return proto::FieldValue::flag(cfg.ntsc());
         case MinimigOption::Scandoubler:
@@ -216,6 +302,26 @@ std::optional<proto::FieldValue> MinimigOptions::current_(
         case MinimigOption::PresetA500:
         case MinimigOption::PresetA600:
         case MinimigOption::PresetA1200:
+        case MinimigOption::Floppy0:
+        case MinimigOption::Floppy1:
+        case MinimigOption::Floppy2:
+        case MinimigOption::Floppy3:
+        case MinimigOption::StartCd32:
+        case MinimigOption::StartCdtv:
+        case MinimigOption::Cd32Image:
+        case MinimigOption::CdtvImage:
+        case MinimigOption::Hdf0:
+        case MinimigOption::Hdf1:
+        case MinimigOption::Hdf2:
+        case MinimigOption::Hdf3:
+        case MinimigOption::PresetCdtv:
+        case MinimigOption::PresetCd32:
+        case MinimigOption::Mt32Use:
+        case MinimigOption::Mt32Info:
+        case MinimigOption::Mt32Synth:
+        case MinimigOption::Mt32Rom:
+        case MinimigOption::Mt32Font:
+        case MinimigOption::Mt32Notes:
         case MinimigOption::kCount:
             break;
     }
@@ -229,6 +335,15 @@ bool MinimigOptions::dimmed_(MinimigOption o, const MinimigConfig& cfg) const no
         return !cfg.ide_enabled() || !cfg.cpu_wide();
     if (is_unit(o))
         return !cfg.ide_enabled();
+    if (is_cd_preset(o))
+        return true;
+    if (o == MinimigOption::Cd32Image)
+        return cfg.unit_mode(D::Cd32) == C::UnitMode::Off;
+    if (o == MinimigOption::CdtvImage)
+        return cfg.unit_mode(D::Cdtv) == C::UnitMode::Off;
+    if (const std::optional<D> unit = drive_of(o); unit && *unit <= D::Ide3) {
+        return !cfg.ide_enabled() || cfg.unit_mode(*unit) == C::UnitMode::Off;
+    }
     return false;
 }
 
@@ -252,7 +367,13 @@ OptionRowView MinimigOptions::view(proto::OptionRowIndex index, const MinimigCon
             .text = text_.view()
         };
     }
+    if (drive_of(*o) && found->file_arm() != nullptr)
+        return image_view_(*o, cfg);
+    if (is_cd_preset(*o))
+        return OptionRowView{.dimmed = true};
     const OptionRow::CycleArm* cycle = found->cycle_arm();
+    if (cycle != nullptr && is_mt32(*o))
+        return mt32_view_(*cycle, cfg);
     const std::optional<proto::FieldValue> cur = current_(*o, cfg);
     if (cycle == nullptr || !cur)
         return {};
@@ -260,6 +381,28 @@ OptionRowView MinimigOptions::view(proto::OptionRowIndex index, const MinimigCon
     OptionRowView view = OptionRowView::cycle(*cur, text_.view());
     view.dimmed = dimmed_(*o, cfg);
     return view;
+}
+
+OptionRowView MinimigOptions::image_view_(MinimigOption o, const MinimigConfig& cfg) noexcept {
+    const std::optional<D> unit = drive_of(o);
+    if (!unit)
+        return {};
+    const std::string_view path = drive_image(cfg, *unit);
+    (void)text_.assign(path.empty() ? kNotSelected : shown_path(path, kImageNameChars));
+    return OptionRowView{
+        .current = path.empty() ? std::uint8_t{0} : std::uint8_t{1},
+        .dimmed = dimmed_(o, cfg),
+        .text = text_.view()
+    };
+}
+
+OptionRowView MinimigOptions::mt32_view_(
+    const OptionRow::CycleArm& cycle,
+    const MinimigConfig& cfg
+) noexcept {
+    const proto::FieldValue cur = cycle.bits.read(proto::StatusWord::of(cfg.ext_cfg().halves()));
+    (void)text_.assign(cycle.value_name(cur));
+    return OptionRowView::cycle(cur, text_.view());
 }
 
 std::string_view MinimigOptions::shown_(
@@ -297,9 +440,19 @@ Ex<void> MinimigOptions::set(
     const auto o = option_of(found->id);
     if (!o)
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
-    if (const OptionRow::ActionArm* act = found->action_arm(); act != nullptr && act->core_act)
+    if (const OptionRow::ActionArm* act = found->action_arm(); act != nullptr && act->core_act) {
+        if (*o == MinimigOption::Mt32Notes)
+            return pulse_mt32_notes_(cfg, frames);
+        if (is_cd_preset(*o))
+            return {};
         return apply_preset_(*o, cfg);
+    }
     const OptionRow::CycleArm* cycle = found->cycle_arm();
+    if (cycle != nullptr && is_mt32(*o)) {
+        if (!choice.within(cycle->choice_count()))
+            return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
+        return set_mt32_(*cycle, choice, cfg, frames);
+    }
     if (cycle == nullptr || !current_(*o, cfg) || !choice.within(cycle->choice_count())) {
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
     }
@@ -314,6 +467,31 @@ Ex<void> MinimigOptions::apply_preset_(MinimigOption o, MinimigConfig& cfg) {
         return std::unexpected(tag_of(o).refusal(Errc::slot_range, ERR_SITE()));
     cfg.apply(*preset);
     return {};
+}
+
+Ex<void> MinimigOptions::set_mt32_(
+    const OptionRow::CycleArm& cycle,
+    proto::FieldValue choice,
+    MinimigConfig& cfg,
+    IoFrameSink& frames
+) {
+    const proto::StatusWord next = cycle.bits.write(
+        proto::StatusWord::of(cfg.ext_cfg().halves()),
+        choice
+    );
+    return set_ext_(ext_of(next), cfg, frames);
+}
+
+Ex<void> MinimigOptions::pulse_mt32_notes_(MinimigConfig& cfg, IoFrameSink& frames) {
+    const proto::StatusWord word = proto::StatusWord::of(cfg.ext_cfg().halves());
+    const proto::StatusWord raised = kMt32PiNotesBits.write(word, proto::FieldValue::flag(true));
+    if (auto sent = set_ext_(ext_of(raised), cfg, frames); !sent)
+        return sent;
+    return set_ext_(
+        ext_of(kMt32PiNotesBits.write(word, proto::FieldValue::flag(false))),
+        cfg,
+        frames
+    );
 }
 
 Ex<void> MinimigOptions::assign_(
@@ -374,6 +552,15 @@ Ex<void> MinimigOptions::assign_(
         case MinimigOption::Unit3:
             cfg.set_unit_mode(unit_of(o), code_at(kUnitModes, choice));
             return {};
+        case MinimigOption::Cd32Drive:
+            cfg.set_unit_mode(D::Cd32, on ? C::UnitMode::Fixed : C::UnitMode::Off);
+            return {};
+        case MinimigOption::CdtvDrive:
+            cfg.set_unit_mode(D::Cdtv, on ? C::UnitMode::Fixed : C::UnitMode::Off);
+            return {};
+        case MinimigOption::Ethernet:
+            set_nic_link(cfg, code_at(svc::kNicLinks, choice));
+            return {};
         case MinimigOption::TvStandard:
             cfg.set_ntsc(on);
             return send_(frames, FrameOp::Chipset, cfg.chipset_word());
@@ -407,6 +594,26 @@ Ex<void> MinimigOptions::assign_(
         case MinimigOption::PresetA500:
         case MinimigOption::PresetA600:
         case MinimigOption::PresetA1200:
+        case MinimigOption::Floppy0:
+        case MinimigOption::Floppy1:
+        case MinimigOption::Floppy2:
+        case MinimigOption::Floppy3:
+        case MinimigOption::StartCd32:
+        case MinimigOption::StartCdtv:
+        case MinimigOption::Cd32Image:
+        case MinimigOption::CdtvImage:
+        case MinimigOption::Hdf0:
+        case MinimigOption::Hdf1:
+        case MinimigOption::Hdf2:
+        case MinimigOption::Hdf3:
+        case MinimigOption::PresetCdtv:
+        case MinimigOption::PresetCd32:
+        case MinimigOption::Mt32Use:
+        case MinimigOption::Mt32Info:
+        case MinimigOption::Mt32Synth:
+        case MinimigOption::Mt32Rom:
+        case MinimigOption::Mt32Font:
+        case MinimigOption::Mt32Notes:
         case MinimigOption::kCount:
             break;
     }

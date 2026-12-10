@@ -46,6 +46,7 @@ public:
         TASTY_SEAT_MEDIATOR(Any, Any);
         FixedStr<kRelCap, StrFit::Reject> rel{};
         FixedStr<kRelCap, StrFit::Reject> retire{};
+        bool remove = false;
         std::uint32_t len = 0;
 
         std::optional<Error> fault{};
@@ -79,6 +80,8 @@ public:
         std::span<const std::byte> bytes,
         VerdictSink sink = VerdictSink::None
     ) noexcept;
+
+    [[nodiscard]] Ex<void> arm_remove(Target target, VerdictSink sink = VerdictSink::None) noexcept;
 
     void tick(VerdictSinks sinks) noexcept;
 

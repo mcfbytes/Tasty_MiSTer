@@ -5,11 +5,14 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include "cores/atari8/atari8_machine.h"
 #include "cores/atari8/cart_form.h"
 #include "cores/atari8/cart_match.h"
 #include "cores/load_ask.h"
+#include "cores/load_choice.h"
 #include "cores/load_plan.h"
 #include "cores/loader.h"
 #include "cores/loader_context.h"
@@ -46,11 +49,15 @@ public:
 
     [[nodiscard]] const std::optional<CartMatch>& planned() const noexcept { return planned_; }
 
+    [[nodiscard]] LoadChoiceList choices() const noexcept override;
+
 private:
     const svc::Vfs& vfs_;
     LoaderMemo& memo_;
     Atari8Machine machine_;
     std::optional<CartMatch> planned_{};
+
+    std::vector<std::string_view> choices_{};
 
     std::optional<proto::FileSize> first_cart_{};
     CartForm form_ = CartForm::Raw;

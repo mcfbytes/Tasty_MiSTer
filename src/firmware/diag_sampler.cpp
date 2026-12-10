@@ -83,6 +83,7 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
         TasRecord{sources.replay},
         RecRecord{sources.rec_capture, sources.rec_encode, sources.rec_write, sources.rec_avi},
         HdRecord{sources.hd},
+        HdFatalRecord{sources.hd_fatal},
         RgRecord{sources.ui_pages}
     };
 }
@@ -314,14 +315,14 @@ void DiagSampler::drain_screenshots() noexcept {
         bool ok = false;
         if (frame_src_) {
             if (auto frame = frame_src_->capture(req->scaled != 0); frame) {
-                const auto png = png_.encode(
-                    app::PictureSize{
-                        app::PicturePixels::of(frame->width),
-                        app::PictureRows::of(frame->height)
-                    },
-                    frame->rgb
-                );
-                if (!png.empty()) {
+                using Format = app::ScreenshotQueue::Format;
+                const app::PictureSize size{
+                    app::PicturePixels::of(frame->width),
+                    app::PictureRows::of(frame->height)
+                };
+                const auto encoded = req->format == Format::Bmp ? bmp_.encode(size, frame->rgb)
+                                                                : png_.encode(size, frame->rgb);
+                if (!encoded.empty()) {
                     std::string path;
 
                     const std::string_view name = req->path.view();
@@ -335,13 +336,15 @@ void DiagSampler::drain_screenshots() noexcept {
                             std::time_t t = std::time(nullptr);
                             std::tm tm{};
                             (void)::localtime_r(&t, &tm);
-                            (void)std::strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S.png", &tm);
+                            (void)std::strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", &tm);
                             path += stamp;
+                            path += app::ScreenshotQueue::extension_of(req->format);
                         } else {
                             path.append(base);
                         }
                         if (std::FILE* f = std::fopen(path.c_str(), "wb"); f != nullptr) {
-                            ok = std::fwrite(png.data(), 1, png.size(), f) == png.size();
+                            ok = std::fwrite(encoded.data(), 1, encoded.size(), f)
+                                == encoded.size();
                             if (std::fclose(f) != 0)
                                 ok = false;
                         }
@@ -1065,7 +1068,6 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         up.button_levels,
         up.button_edges,
         up.button_longs,
-        up.button_classic,
         up.button_injects,
         up.button_core_resets,
         up.last_hold_ms,

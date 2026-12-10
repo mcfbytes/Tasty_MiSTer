@@ -35,9 +35,10 @@ enum class FactField : std::uint8_t {
     VideoOutput,
     OcramWindow,
     F2hLines,
+    VideoScaler,
 };
 
-inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(FactField::F2hLines) + 1;
+inline constexpr std::size_t kFactFieldCount = static_cast<std::size_t>(FactField::VideoScaler) + 1;
 
 constexpr std::uint32_t fact_ordinal(FactField f) noexcept {
     return static_cast<std::uint32_t>(f);
@@ -91,6 +92,8 @@ constexpr std::string_view fact_field_name(FactField f) noexcept {
             return "ocram_window";
         case FactField::F2hLines:
             return "f2h_lines";
+        case FactField::VideoScaler:
+            return "video.scaler";
     }
     return "?";
 }

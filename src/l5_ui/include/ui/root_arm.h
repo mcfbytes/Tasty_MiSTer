@@ -27,7 +27,7 @@ struct RootRow {
 inline constexpr std::array<RootRow, static_cast<std::size_t>(RootArm::kCount)> kRootArms{{
     {RootArm::HdMenu,
      PageId::HdMenu,
-     "the HD root, ahead of every classic arm; it holds only while hd_root_ is set"},
+     "the HD root, ahead of every classic arm; it holds only on a Present HdPresence verdict"},
     {RootArm::CoreSettings,
      PageId::CoreSettings,
      "menu.cpp:1621 — MENU_NONE2 routes a core with its own hardcoded tree "

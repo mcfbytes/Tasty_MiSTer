@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "app/host_vitals.h"
+#include "infra/prelude.h"
+#include "infra/seat.h"
+#include "os/host_probe.h"
+#include "os/host_values.h"
+#include "os/raw_monotonic_clock.h"
+
+namespace mister::fw {
+
+class HostVitalsProbe {
+    TASTY_SEAT_RESIDENT(Diag);
+
+public:
+    static constexpr std::chrono::seconds kPeriod{1};
+
+    HostVitalsProbe(
+        app::HostVitalsChannel::Server server,
+        std::string_view games_root,
+        os::HostProbePaths paths = os::HostProbePaths{}
+    ) noexcept
+        : server_(std::move(server)),
+          games_root_(games_root),
+          paths_(paths) {}
+
+    HostVitalsProbe(const HostVitalsProbe&) = delete;
+    HostVitalsProbe& operator=(const HostVitalsProbe&) = delete;
+
+    void serve(os::RawMonotonicClock::time_point now) noexcept;
+
+private:
+    static constexpr std::size_t kMountRows = 32;
+
+    [[nodiscard]] app::HostVitals sample() noexcept;
+    void sample_cpu_load_(app::HostVitals& out) noexcept;
+    void sample_mounts_(app::HostVitals& out) noexcept;
+
+    app::HostVitalsChannel::Server server_;
+    std::string_view games_root_;
+    os::HostProbePaths paths_;
+
+    std::array<std::optional<os::CpuTicks>, app::HostVitals::kCpus> ticks_{};
+    std::optional<os::RawMonotonicClock::time_point> sampled_at_{};
+
+    std::array<os::MountRow, kMountRows> rows_{};
+};
+
+}

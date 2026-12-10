@@ -54,6 +54,7 @@ IoRiders Mains::riders_(Residents& r, const MainCx& cx) noexcept {
     return IoRiders{
         .save_states = r.face_parts.save_states,
         .ui_writes = cx.wires.device.ui_writes_,
+        .doc_reads = cx.wires.device.doc_reads_,
         .disk_relays = cx.wires.device.disk_relays_
     };
 }

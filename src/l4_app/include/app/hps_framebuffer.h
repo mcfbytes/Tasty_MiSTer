@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "app/fb_shrink.h"
 #include "app/fb_tenancy.h"
 #include "app/fb_view.h"
 #include "app/hd_rect.h"
@@ -19,6 +20,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 
@@ -54,6 +56,8 @@ public:
     HpsFramebuffer(const HpsFramebuffer&) = delete;
     HpsFramebuffer& operator=(const HpsFramebuffer&) = delete;
 
+    void set_shrink(FbShrink shrink) noexcept { shrink_ = shrink; }
+
     [[nodiscard]] Ex<FbLease> raise(FbTenant who) noexcept;
 
     [[nodiscard]] Ex<FbLease> raise_view(FbTenant who, const FbView& view) noexcept;
@@ -78,7 +82,7 @@ public:
         return scanout_.caps();
     }
 
-    [[nodiscard]] std::uint32_t refused() const noexcept { return refused_; }
+    [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
     [[nodiscard]] Ex<void> publish_(const FbView& picture, FbScanWindow window) noexcept;
@@ -93,9 +97,10 @@ private:
     const IOutputGeometry& output_;
     hal::PhysRegion fb_;
     std::string mode_param_;
+    FbShrink shrink_{};
     FbView picture_{};
     FbTenancy tenancy_{};
-    std::uint32_t refused_ = 0;
+    infra::Tally refused_{};
 };
 
 }

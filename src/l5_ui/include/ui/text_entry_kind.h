@@ -12,6 +12,7 @@ enum class TextEntryKind : std::uint8_t {
     HiddenSsid,
     Passkey,
     Pin,
+    Search,
 };
 
 [[nodiscard]] constexpr bool text_entry_numeric(TextEntryKind kind) noexcept {
@@ -32,6 +33,8 @@ enum class TextEntryKind : std::uint8_t {
             return "Passkey";
         case TextEntryKind::Pin:
             return "PIN";
+        case TextEntryKind::Search:
+            return "Find a setting";
     }
     return {};
 }

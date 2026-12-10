@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/video/video_service.h"
 #include "svc/video/cvt.h"
-#include "svc/video/pll_params.h"
-#include "svc/video/pll_solver.h"
+#include "hal/pixel_clock_mhz.h"
 
 #include <array>
 #include <charconv>
@@ -173,7 +172,8 @@ std::optional<ModeSpec> scan_mode(std::string_view spec) {
 VideoService::VideoService(Wiring w, adv7513::Io io) noexcept
     : hdmi_(io),
       sink_(w.sink),
-      sampler_(w.sampler) {}
+      sampler_(w.sampler),
+      pll_(w.pll) {}
 
 VideoService VideoService::create(Wiring w, adv7513::Io io) {
     return VideoService(w, io);
@@ -290,11 +290,14 @@ Ex<void> VideoService::apply(const Modeline& m, PllBlock pll, Modeline::WireOpti
         return err(Errc::negotiation, ERR_SITE());
 
     if (m.fpix_mhz > 0.0) {
-        auto p = pll::solve(m.fpix_mhz);
-        if (!p) {
+        if (!pll_)
+            return err(Errc::negotiation, ERR_SITE());
+        const auto target = hal::PixelClockMhz::of(m.fpix_mhz);
+        const auto plan = target ? pll_->plan(*target) : std::nullopt;
+        if (!plan) {
             return err(Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(m.fpix_mhz));
         }
-        pll = pll::block(*p);
+        pll = plan->block;
     }
 
     opt.vsync_align = opt.vsync_align && (m.fpix_mhz > 0.0);

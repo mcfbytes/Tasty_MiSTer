@@ -8,12 +8,14 @@
 #include "app/hd/page_description.h"
 #include "ui/confirm_launch.h"
 #include "ui/confirm_page.h"
+#include "ui/first_boot_notice.h"
 #include "ui/page_context.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
 #include "ui/hd_rows/hd_close_row.h"
 #include "ui/hd_rows/hd_header_row.h"
 #include "ui/hd_rows/hd_gated_row.h"
+#include "ui/hd_rows/hd_notice_key_row.h"
 #include "ui/hd_rows/hd_push_row.h"
 #include "ui/hd_rows/hd_save_row.h"
 #include "ui/hd_rows/hd_separator_row.h"
@@ -52,7 +54,7 @@ Row HdPushRow::describe(const RowCx&) const {
 
 std::optional<RowKey> HdPushRow::key() const {
     TASTY_SEAT_BODY(HdPushRow);
-    return push_row_key(spec_.page);
+    return spec_.key ? spec_.key : std::optional<RowKey>{push_row_key(spec_.page)};
 }
 
 Transition HdPushRow::select(const RowCx&) {
@@ -107,6 +109,11 @@ bool HdAskRow::shown() const {
     return spec_.confirm.has_value();
 }
 
+std::optional<RowKey> HdAskRow::key() const {
+    TASTY_SEAT_BODY(HdAskRow);
+    return spec_.key;
+}
+
 Row HdAskRow::describe(const RowCx&) const {
     TASTY_SEAT_BODY(HdAskRow);
     Row r = row_of(RowKind::Action, spec_.label, spec_.tier);
@@ -154,6 +161,33 @@ Transition HdGatedRow::select(const RowCx& cx) {
 
 Transition HdGatedRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(HdGatedRow);
+    return row_.step(dir, cx);
+}
+
+bool HdNoticeKeyRow::shown() const {
+    TASTY_SEAT_BODY(HdNoticeKeyRow);
+    return row_.shown();
+}
+
+std::optional<RowKey> HdNoticeKeyRow::key() const {
+    TASTY_SEAT_BODY(HdNoticeKeyRow);
+    return row_.key();
+}
+
+app::hd::PageDescription::Row HdNoticeKeyRow::describe(const RowCx& cx) const {
+    TASTY_SEAT_BODY(HdNoticeKeyRow);
+    return row_.describe(cx);
+}
+
+Transition HdNoticeKeyRow::select(const RowCx& cx) {
+    TASTY_SEAT_BODY(HdNoticeKeyRow);
+    FirstBootNotice::dismiss_in(ctx_);
+    return row_.select(cx);
+}
+
+Transition HdNoticeKeyRow::step(CycleDir dir, const RowCx& cx) {
+    TASTY_SEAT_BODY(HdNoticeKeyRow);
+    FirstBootNotice::dismiss_in(ctx_);
     return row_.step(dir, cx);
 }
 

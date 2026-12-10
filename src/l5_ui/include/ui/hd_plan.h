@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "app/host_vitals.h"
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
 #include "ui/connect_demand.h"
@@ -14,6 +15,7 @@
 #include "ui/page_facts.h"
 #include "ui/types.h"
 #include "ui/row.h"
+#include "ui/transition.h"
 #include "ui/page_id.h"
 #include "svc/types.h"
 
@@ -61,11 +63,19 @@ public:
 
     [[nodiscard]] virtual ConnectDemand connect_demand() const { return ConnectDemand{}; }
 
+    [[nodiscard]] virtual app::StatusDemand status_demand() const { return app::StatusDemand{}; }
+
+    virtual Transition on_tick() { return Transition{}; }
+
     virtual void on_focus_moved() {}
 
     [[nodiscard]] virtual bool holds_pairing() const { return false; }
 
     [[nodiscard]] virtual bool hub() const noexcept { return false; }
+
+    [[nodiscard]] virtual bool rail() const noexcept { return false; }
+
+    [[nodiscard]] virtual bool hub_icons() const noexcept { return hub() || rail(); }
 
 protected:
     IHdPlan() = default;

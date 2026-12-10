@@ -25,6 +25,10 @@ struct ByteOffset {
         return text.substr(v);
     }
 
+    [[nodiscard]] constexpr std::string_view head_of(std::string_view text) const noexcept {
+        return text.substr(0, v);
+    }
+
     [[nodiscard]] constexpr char element_at(std::string_view text) const noexcept {
         return text[v];
     }

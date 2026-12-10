@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/hd_controllers_plan.h"
 
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/hd_rows/hd_push_row.h"
+#include "ui/page_arg.h"
 #include "ui/page_context.h"
 #include "ui/row_cx.h"
 #include "ui/settings/setting_group.h"
@@ -31,6 +34,15 @@ std::string define_label_of(const HdPlanInputs& in) {
     return name.empty() ? std::string("Define joystick buttons") : "Define " + name + " buttons";
 }
 
+HdPushRow::Spec define_row_of(const SettingLayoutRow& r, std::string_view label) {
+    return HdPushRow::Spec{
+        .label = label,
+        .page = PageId::HdDefineWizard,
+        .arg = PageArg{svc::KeyHash{}},
+        .icon = r.icon
+    };
+}
+
 }
 
 HdControllersPlan::HdControllersPlan(const HdPlanInputs& in)
@@ -41,11 +53,9 @@ HdControllersPlan::HdControllersPlan(const HdPlanInputs& in)
         if (r.group != SettingGroup::Controllers)
             continue;
         if (r.kind == SettingLayoutRow::Kind::Page && r.page == PageId::JoyMap) {
-            owned_.push_back(
-                std::make_unique<HdPushRow>(
-                    HdPushRow::Spec{.label = define_label_, .page = r.page, .icon = r.icon}
-                )
-            );
+
+            if (in.ctx.controllers)
+                owned_.push_back(std::make_unique<HdPushRow>(define_row_of(r, define_label_)));
         } else if (std::unique_ptr<IRow> row = settings_row_for(r)) {
             owned_.push_back(std::move(row));
         }

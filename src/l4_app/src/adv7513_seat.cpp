@@ -64,6 +64,9 @@ Adv7513Seat::Edge Adv7513Seat::hotplug(Host h, const svc::video::adv7513::InitOp
         if (has_int) {
             if (auto r = adv_->arm_interrupts(true); !r)
                 h.last_error = r.error();
+
+            if (auto r = h.hdmi.sample_sink(*adv_); !r)
+                h.last_error = r.error();
         }
     }
     if (!h.hdmi.hdmi_capable())
@@ -127,6 +130,9 @@ Adv7513Seat::Edge Adv7513Seat::configure(
     }
     init_ok_ = true;
     h.stats.i2c = VideoI2cOutcome::Configured;
+
+    picture_sent_.reset();
+    vrr_sent_.reset();
 
     send_spd(h, spd, sample);
     return Edge::None;
@@ -242,6 +248,8 @@ void Adv7513Seat::send_spd(Host h, const Spd& spd, const svc::video::VideoSample
     if (!adv_)
         return;
     if (spd.form == svc::video::SpdForm::None)
+        return;
+    if (freesync_live())
         return;
 
     Ex<void> r{};

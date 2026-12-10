@@ -10,6 +10,7 @@
 #include <cstring>
 #include <cstdio>
 #include <ctime>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,6 +37,8 @@
 #include "app/event.h"
 #include "cores/boot_asset.h"
 #include "cores/ladder_context.h"
+#include "cores/load_choice.h"
+#include "cores/loader.h"
 #include "cores/payload_pieces.h"
 #include "cores/addressed_load.h"
 #include "cores/manifest_doc_role.h"
@@ -140,6 +143,11 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
       ini_(
           link.services.config_cell,
           link.services.ini_cell,
+          CoreIni::Outputs{
+              .video_ini = link.services.video_ini_cell,
+              .problems = link.services.ini_problems_cell,
+              .input_rules = link.services.input_rules
+          },
           link.storage.vfs,
           link.board.ops.sleeper,
           link.board.boot_handoff
@@ -205,6 +213,24 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .owner_events = link.crossings.owner_events
           }
       ),
+      live_(
+          LiveApply::Wiring{
+              .core_ini = ini_,
+              .writer = settings_,
+              .core_mode = link.services.core_mode_cell,
+              .link = inbox_,
+              .owner_events = link.crossings.owner_events,
+              .tally = tally_,
+              .clock = clock_,
+              .display_id = link.services.display_id
+          }
+      ),
+      bootcore_(BootcoreOwner::Wiring{.vfs = vfs_, .offer = link.services.bootcore}),
+      services_view_(link.services.services_view),
+      slot_occupancy_(link.services.slot_occupancy),
+      load_choice_(link.services.load_choice),
+      uart_view_(link.services.uart_view),
+      host_settings_(link.services.host_paths),
       companion_(vfs_, negotiated_, tally_, aperture_.fabric_base, link.services.companion_binds),
       window_map_(link.storage.window_map),
       ftx_level_cell_(link.storage.file_tx_level_cell),
@@ -316,6 +342,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
         log_.emplace(link.services.log_lane->producer());
     launcher_.bind(link.services.launcher_demand, link.services.launcher_wake);
     publish_fabric_();
+    publish_services_();
 }
 
 Ex<void> SessionOwner::silence_stdout_for_boot() {
@@ -454,6 +481,9 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
         case S::Reap:
             builder_.reap();
             return 0u;
+        case S::Scripts:
+            scripts_.pump();
+            return 0u;
         case S::Reboot:
             if (!reboot_.watch())
                 return 0u;
@@ -500,6 +530,10 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
             return 0u;
         case S::Readiness:
             watch_readiness_();
+            return 0u;
+        case S::Live:
+            live_.tick();
+            reload_if_owed_();
             return 0u;
         case S::Clock:
             refresh_clock_();
@@ -622,6 +656,7 @@ void SessionOwner::on(const A& req, const UiRequest::Head& head) {
 template void SessionOwner::on(const UiRequest::SaveConfig&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::SaveDips&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::SaveCoreConfig&, const UiRequest::Head&);
+template void SessionOwner::on(const UiRequest::ResetCoreDefaults&, const UiRequest::Head&);
 
 void SessionOwner::on(const UiRequest::LoadCoreConfig& req, const UiRequest::Head& head) {
     if (!admit_(req, head.tag))
@@ -632,6 +667,7 @@ void SessionOwner::on(const UiRequest::LoadCoreConfig& req, const UiRequest::Hea
 void SessionOwner::on(const UiRequest::LoadFile& req, const UiRequest::Head& head) {
     if (!admit_(req, head.tag))
         return;
+    stage_choice_(req, head.tag);
 
     finish_pick_(
         UiRequest::LoadFile::kKind,
@@ -692,10 +728,136 @@ void SessionOwner::on(const UiRequest::SetIniKey& req, const UiRequest::Head& he
     if (!admit_(req, head.tag))
         return;
     const bool was_on = ini_.autosave_cell().sample().value.enabled;
-    settings_.on(req, head);
+    (void)settings_.on(req, head);
+    live_.after_write();
+    route_stdout_(ini_.saved_stdout_sink());
     const bool now_on = ini_.autosave_cell().sample().value.enabled;
     if (was_on && !now_on && director_)
         director_->release_holds();
+}
+
+void SessionOwner::on(const UiRequest::TrialSetting& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    live_.on(req, head);
+}
+
+void SessionOwner::on(const UiRequest::TrialEnd& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    live_.on(req, head);
+}
+
+void SessionOwner::on(const UiRequest::Rescue& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    live_.on(req, head);
+    reload_if_owed_();
+}
+
+void SessionOwner::route_stdout_(StdoutRouter::Sink sink) {
+    if (!stdout_armed_)
+        return;
+    if (const auto routed = stdout_router_.route(sink); !routed) {
+        owner_events_.push(
+            Event::SessionAdvisory{.why = routed.error().code},
+            Event::Head{ERR_SITE(), {}, kUncaused}
+        );
+    }
+}
+
+void SessionOwner::reload_if_owed_() {
+    if (!live_.take_reload_owed())
+        return;
+
+    if (!negotiated_.core_live())
+        return;
+    if (switch_.on_load_core(launcher_.alias(switch_.pending()), kUncaused, *this))
+        minted_(phase::Stimulus::LoadCore);
+}
+
+void SessionOwner::on(const UiRequest::SetServiceSwitch& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    answer_host_edit_(
+        Event::HostEdited{
+            .edit = HostEdit::Switch,
+            .which = req.which,
+            .verdict = host_settings_.set(req.which, req.value)
+        },
+        head.tag
+    );
+}
+
+void SessionOwner::on(const UiRequest::SetTimeZone& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    answer_host_edit_(
+        Event::HostEdited{.edit = HostEdit::TimeZone, .verdict = host_settings_.set_zone(req.zone)},
+        head.tag
+    );
+}
+
+void SessionOwner::on(const UiRequest::SetStorageDevice& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    answer_host_edit_(
+        Event::HostEdited{
+            .edit = HostEdit::StorageDevice,
+            .verdict = host_settings_.set_storage(req.device)
+        },
+        head.tag
+    );
+}
+
+void SessionOwner::on(const UiRequest::ReadServices& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    publish_services_();
+}
+
+void SessionOwner::on(const UiRequest::RunScript& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag)) {
+        scripts_.refuse(head.tag);
+        return;
+    }
+    if (const Ex<void> started = scripts_.start(req.path.view(), head.tag);
+        !started && started.error().code == Errc::busy)
+        publish_refusal(UiRequest::RunScript::kKind, Errc::busy, head.tag);
+}
+
+void SessionOwner::on(const UiRequest::StopScript& req, const UiRequest::Head& head) {
+    if (!admit_(req, head.tag))
+        return;
+    (void)scripts_.stop(req.run);
+}
+
+void SessionOwner::answer_host_edit_(Event::HostEdited edited, CorrelationTag tag) noexcept {
+    switch (edited.verdict) {
+        case HostEditVerdict::Written:
+            tally_.host_edits_written.add();
+            break;
+        case HostEditVerdict::Unchanged:
+            tally_.host_edits_unchanged.add();
+            break;
+        case HostEditVerdict::RefusedAbsent:
+            tally_.host_edits_refused_absent.add();
+            break;
+        case HostEditVerdict::RefusedValue:
+            tally_.host_edits_refused_value.add();
+            break;
+        case HostEditVerdict::WriteFailed:
+        case HostEditVerdict::kCount:
+            tally_.host_edits_write_failed.add();
+            break;
+    }
+    owner_events_.push(edited, Event::Head{ERR_SITE(), {}, tag});
+    publish_services_();
+}
+
+void SessionOwner::publish_services_() noexcept {
+    if (services_view_)
+        services_view_->publish(host_settings_.read());
 }
 
 SaveStageDirector::Facts SessionOwner::save_facts_() const noexcept {
@@ -823,6 +985,11 @@ void SessionOwner::on(const UiRequest::ResetCore& req, const UiRequest::Head& he
             case ResetBar::Busy:
                 return publish_refusal(kKind, Errc::would_block, head.tag);
         }
+    }
+
+    if (req.select.field.valid() && !ladder_host_.order(infra::make<proto::LinkOp>(req.select))) {
+        publish_refusal(kKind, Errc::would_block, head.tag);
+        return;
     }
 
     const bool clears = req.edge.toggles_reset_bit();
@@ -1096,7 +1263,25 @@ void SessionOwner::run_load_(const PickedLoad& load) {
         hold_for_savestates(load, *gen, clock_.now() + cores::kSaveStateHoldBound);
         return;
     }
+    run_attached_(load);
+}
+
+void SessionOwner::run_attached_(const PickedLoad& load) {
+    const std::uint32_t failed = tally_.files_failed;
+    const std::uint32_t drops = tally_.op_drops;
+    const std::uint32_t busy = tally_.loads_refused_busy;
     after_content_(content_.run_attached_load(load, *this));
+    if (answer_choice_(load.content.asked, load.content.tag))
+        return;
+    if (tally_.files_failed != failed || tally_.op_drops != drops)
+        return;
+    if (tally_.loads_refused_busy != busy)
+        return;
+    hold_slot_(
+        proto::FileRowId::file(load.content.slot.io()),
+        load.source,
+        load.content.path.view()
+    );
 }
 
 void SessionOwner::step_savestate_hold_() {
@@ -1109,7 +1294,7 @@ void SessionOwner::step_savestate_hold_() {
         ++tally_.savestate_hold_expiries;
     }
     const PickedLoad load = belt_.take_savestate_hold()->load;
-    after_content_(content_.run_attached_load(load, *this));
+    run_attached_(load);
 }
 
 bool SessionOwner::content_ordered_() const noexcept {
@@ -1452,6 +1637,7 @@ bool SessionOwner::arm_loader(
     TASTY_SEAT_BODY(SessionOwner);
     ContentPick::Armed a = content_.arm_loader(req, save, save_bytes);
     offer_(std::move(a.orders));
+    (void)answer_choice_(req.asked, req.tag);
     return a.taken;
 }
 
@@ -1463,6 +1649,99 @@ void SessionOwner::perform_content(const ContentRequest& req) {
 void SessionOwner::launch_content(const ContentRequest& cr) {
     TASTY_SEAT_BODY(SessionOwner);
     after_content_(content_.launch_content(cr));
+    (void)answer_choice_(cr.asked, cr.tag);
+}
+
+void SessionOwner::reset_occupancy_(const proto::ConfStr& cs) {
+    if (!slot_occupancy_)
+        return;
+    occupancy_.conf_gen = negotiated_.conf_scope().gen;
+    occupancy_.slots.fill(std::nullopt);
+    const RememberedStem& stem = negotiated_.remembered_stem();
+    auto place = occupancy_.slots.begin();
+    for (const proto::ConfStrEntry& e : cs.file_slots().rows()) {
+        if (place == occupancy_.slots.end())
+            break;
+        const proto::FileRowId row = e.file_row();
+        if (occupancy_.holding(row))
+            continue;
+        *place = SlotHolding{
+            .row = row,
+            .remembered = !stem.empty() && !read_remembered_path(vfs_, stem, row).empty()
+        };
+        ++place;
+    }
+    publish_occupancy_();
+}
+
+void SessionOwner::hold_slot_(proto::FileRowId row, SlotSource source, std::string_view path) {
+    if (!slot_occupancy_)
+        return;
+    const infra::OptRef<const SlotHolding> held = occupancy_.holding(row);
+    if (!held)
+        return;
+    SlotHolding next = *held;
+    next.source = source;
+    next.read_only = false;
+    next.name.clear();
+    if (source != SlotSource::Empty)
+        (void)next.name.assign(infra::basename(path));
+    const RememberedStem& stem = negotiated_.remembered_stem();
+    next.remembered = !stem.empty() && !read_remembered_path(vfs_, stem, row).empty();
+    occupancy_ = occupancy_.with(next);
+    publish_occupancy_();
+}
+
+void SessionOwner::publish_occupancy_() noexcept {
+    if (slot_occupancy_)
+        slot_occupancy_->publish(occupancy_);
+}
+
+void SessionOwner::stage_choice_(const UiRequest::LoadFile& req, CorrelationTag tag) noexcept {
+    if (!load_choice_)
+        return;
+    choice_ask_.asked = tag;
+    choice_ask_.index = req.index;
+    choice_ask_.item = req.item;
+    choice_ask_.scope = req.scope;
+    choice_ask_.path = req.path;
+    choice_ask_.title.clear();
+    choice_ask_.labels.fill({});
+}
+
+bool SessionOwner::answer_choice_(UiRequest::Kind asked, CorrelationTag tag) noexcept {
+    const std::unique_ptr<cores::ILoader> refused = content_.take_choice_refusal();
+    if (!refused)
+        return false;
+    const cores::LoadChoiceList list = refused->choices();
+    if (load_choice_ && tag != kUncaused && choice_ask_.asked == tag && !list.labels.empty()) {
+        (void)choice_ask_.title.assign(list.title);
+        choice_ask_.labels.fill({});
+        auto into = choice_ask_.labels.begin();
+        for (const std::string_view label : list.labels) {
+            if (label.empty() || into == choice_ask_.labels.end())
+                break;
+            (void)into->assign(label);
+            ++into;
+        }
+        load_choice_->publish(choice_ask_);
+    }
+    if (tag == kUncaused) {
+        ++tally_.files_failed;
+        return true;
+    }
+    refuse_file_ask(asked, tag, Errc::choice_needed);
+    return true;
+}
+
+void SessionOwner::mount_settled(const MountAsk& ask, bool held) {
+    TASTY_SEAT_BODY(SessionOwner);
+    const proto::FileRowId row = proto::FileRowId::mount(ask.index);
+    if (held) {
+        hold_slot_(row, ask.source, ask.path.view());
+    } else {
+        hold_slot_(row, SlotSource::Empty, {});
+    }
 }
 
 void SessionOwner::step_ladder_() {
@@ -1490,6 +1769,7 @@ void SessionOwner::finish_ladder_(const OwnerLadder::Ended& end) {
         publish_done(end.owed.which, end.owed.tag);
     } else {
         owner_events_.push(Event::InfoRequest{.id = InfoId::ImageMountFailed}, head);
+        hold_slot_(proto::FileRowId::mount(end.index), SlotSource::Empty, {});
     }
 
     if (reset_owed_.has_value()) {
@@ -1944,6 +2224,17 @@ void SessionOwner::order_session_up_() noexcept {
     step_start_chain_();
     if (start_run_)
         tally_.start_chains_stepped.add();
+    note_bootcore_();
+}
+
+void SessionOwner::note_bootcore_() {
+    const UiRequest::LoadCore& up = switch_.pending();
+    const svc::ConfigSnapshot& cfg = ini_.cell().sample().value;
+    if (up.path.empty() || names_front_end_image(up.path.view(), up.xml)) {
+        bootcore_.on_front_end_loaded(cfg, up.path.view());
+    } else {
+        bootcore_.on_core_loaded(cfg, up.path.view());
+    }
 }
 
 bool SessionOwner::start_burst_due_() const noexcept {
@@ -2037,10 +2328,16 @@ void SessionOwner::order_remembered_files_(std::span<const RememberedFile> files
             kUncaused,
             *this
         ));
+        (void)answer_choice_(UiRequest::Kind::LoadFile, kUncaused);
         if (tally_.files_failed != failed) {
             ++tally_.remembered_missed;
         } else if (tally_.op_drops == drops) {
             ++tally_.remembered_ordered;
+            hold_slot_(
+                proto::FileRowId::file(f.row.ioctl_index),
+                SlotSource::Remembered,
+                cr->path.view()
+            );
         }
     }
 }
@@ -2090,8 +2387,10 @@ void SessionOwner::order_start_chain_(std::span<const StartFile> files, bool end
             cr.edge = ends && i + 1 == files.size() ? ContentEdge::ChainEnd : ContentEdge::Silent;
             after_content_(content_.perform_content(cr));
         }
-        if (tally_.files_failed == failed && tally_.op_drops == drops)
+        if (tally_.files_failed == failed && tally_.op_drops == drops) {
             ++tally_.start_assets_ordered;
+            hold_slot_(proto::FileRowId::file(f.dest.io()), SlotSource::Start, f.path.view());
+        }
     }
 }
 
@@ -2213,21 +2512,16 @@ void SessionOwner::on(const proto::LinkEvent::ConfStr& c) {
         op.waitmount_exhausted = true;
     if (ini.launcher)
         launcher_.latch(*ini.launcher, name, switch_.pending().path.view());
-    op.conf = conf_switches(cfg);
     op.osd_rotation = proto::osd_rotation_of_ini(cfg.values().osd_rotate);
     ini_.publish(cfg);
 
-    if (stdout_armed_) {
-        if (const auto routed = stdout_router_.route(cfg.values().debug); !routed) {
-            owner_events_.push(
-                Event::SessionAdvisory{.why = routed.error().code},
-                Event::Head{ERR_SITE(), {}, kUncaused}
-            );
-        }
-    }
+    op.conf = ini_.in_force_switches();
+
+    route_stdout_(StdoutRouter::sink_for(cfg.values().debug));
+
     launcher_.publish(
         name,
-        svc::direct_video_resolved(cfg) != svc::DirectVideo::Off,
+        op.conf.has(proto::ConfSwitches::Bit::DirectVideo),
         switch_.pending().path.view()
     );
     if (cs.savestate().has_value() && !name.empty()) {
@@ -2236,11 +2530,16 @@ void SessionOwner::on(const proto::LinkEvent::ConfStr& c) {
 
     op.cfg = negotiated_.key_names(cs, switch_.pending());
     op.savestate_dir_ready = cs.savestate().has_value();
-    (void)push_gating(inbox_, tally_, ops_.sleeper, infra::make<proto::LinkOp>(op));
+    if (push_gating(inbox_, tally_, ops_.sleeper, infra::make<proto::LinkOp>(op)))
+        live_.bound(op.conf);
     if (cores::profile_for(name).host.front_end)
         (void)bind_.front_end_pal(cfg.values().menu_pal != 0);
     bind_.facts(negotiated_.pending_facts());
-    bind_.uart(effective_name(name, negotiated_.pending_facts()), &cs);
+    const std::string_view uart_name = effective_name(name, negotiated_.pending_facts());
+    const UartBinding uart = bind_.uart(uart_name, &cs);
+    if (uart_view_)
+        uart_view_->publish(uart_view_of(uart_name, uart));
+    reset_occupancy_(cs);
 
     order_make_core_(MakeCoreFacts{.fabric = fabric, .identity_bound = identity_bound}, cfg);
 }
@@ -2326,6 +2625,7 @@ void SessionOwner::switch_minted(const UiRequest::LoadCore& req) noexcept {
 }
 
 void SessionOwner::minted_(phase::Stimulus cause) noexcept {
+    live_.unbound();
     phase_edge_(cause);
     phase_edge_(phase::Stimulus::ParkPushed);
 }
@@ -2477,6 +2777,12 @@ infra::ParkTimeout SessionOwner::wake_hint_ms(infra::ParkTimeout floor_ms) const
     }
     if (const auto due = director_ ? director_->next_due() : std::nullopt)
         floor_ms = std::min(floor_ms, *due);
+
+    if (scripts_.running())
+        floor_ms = infra::sooner_of(floor_ms, ScriptRunner::kPumpPeriod);
+
+    if (const auto due = live_.next_due())
+        floor_ms = until(*due, floor_ms);
 
     if (const auto due = cmos_.next_due())
         floor_ms = until(*due, floor_ms);

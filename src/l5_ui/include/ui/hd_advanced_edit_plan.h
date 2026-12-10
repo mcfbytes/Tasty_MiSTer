@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "app/input/device_roster.h"
+#include "infra/seat.h"
+#include "svc/types.h"
+#include "ui/advanced_doc.h"
+#include "ui/engine_core.h"
+#include "ui/hd_engine_plan.h"
+#include "ui/joymap_prompt.h"
+
+namespace mister::ui {
+
+struct HdPlanInputs;
+
+class HdAdvancedEditPlan final : public HdEnginePlan {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    explicit HdAdvancedEditPlan(const HdPlanInputs& in);
+
+    PageId id() const override {
+        TASTY_SEAT_BODY(HdAdvancedEditPlan);
+        return PageId::AdvancedMapEdit;
+    }
+
+    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+
+    enum class Field : std::uint8_t { Chord, Keys, Buttons, Record, Pick, Rate, Delete, kCount };
+
+protected:
+    app::hd::PageDescription::Row row_describe(RowIndex at) const override;
+    Transition row_select(RowIndex at) override;
+    Transition row_step(RowIndex at, CycleDir dir) override;
+    std::string_view row_help(RowIndex at) const override;
+
+private:
+    void reload_();
+    [[nodiscard]] bool store_();
+
+    std::optional<app::input::RosterEntry> entry_{};
+    std::optional<AdvancedDoc> doc_{};
+    EngineCore core_;
+    std::vector<JoyMapPrompt> buttons_;
+    svc::KeyHash device_{};
+    svc::AdvancedSlot slot_{};
+    infra::Tally seen_writes_{};
+};
+
+}

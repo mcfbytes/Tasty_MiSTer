@@ -14,7 +14,7 @@ namespace mister::svc {
 
 inline constexpr std::size_t kNumIniOptions = 111;
 
-inline constexpr std::size_t kNumExtOptions = 10;
+inline constexpr std::size_t kNumExtOptions = 15;
 
 inline constexpr std::size_t kMaxParseErrors = 4;
 

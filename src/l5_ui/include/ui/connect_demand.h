@@ -21,6 +21,12 @@ public:
         return out;
     }
 
+    [[nodiscard]] static constexpr ConnectDemand net_page() noexcept {
+        ConnectDemand out;
+        out.net_ = true;
+        return out;
+    }
+
     [[nodiscard]] static constexpr ConnectDemand bluetooth(
         svc::connect::BtPageMode mode,
         PairStart start
@@ -34,6 +40,7 @@ public:
     [[nodiscard]] constexpr ConnectDemand merged_with(ConnectDemand other) const noexcept {
         ConnectDemand out = *this;
         out.wifi_ = wifi_ || other.wifi_;
+        out.net_ = net_ || other.net_;
         if (other.mode_ > mode_) {
             out.mode_ = other.mode_;
             out.start_ = other.start_;
@@ -45,12 +52,18 @@ public:
 
     [[nodiscard]] constexpr bool wifi_open() const noexcept { return wifi_; }
 
+    [[nodiscard]] constexpr bool net_open() const noexcept { return net_; }
+
     [[nodiscard]] constexpr svc::connect::BtPageMode bt_mode() const noexcept { return mode_; }
 
     [[nodiscard]] constexpr PairStart pair_start() const noexcept { return start_; }
 
     [[nodiscard]] constexpr bool same_wifi(ConnectDemand other) const noexcept {
         return wifi_ == other.wifi_;
+    }
+
+    [[nodiscard]] constexpr bool same_net(ConnectDemand other) const noexcept {
+        return net_ == other.net_;
     }
 
     [[nodiscard]] constexpr bool same_bluetooth(ConnectDemand other) const noexcept {
@@ -60,6 +73,12 @@ public:
     [[nodiscard]] constexpr ConnectDemand adopting_wifi(ConnectDemand from) const noexcept {
         ConnectDemand out = *this;
         out.wifi_ = from.wifi_;
+        return out;
+    }
+
+    [[nodiscard]] constexpr ConnectDemand adopting_net(ConnectDemand from) const noexcept {
+        ConnectDemand out = *this;
+        out.net_ = from.net_;
         return out;
     }
 
@@ -74,6 +93,7 @@ public:
 
 private:
     bool wifi_ = false;
+    bool net_ = false;
     svc::connect::BtPageMode mode_ = svc::connect::BtPageMode::Closed;
     PairStart start_ = PairStart::Pick;
 };

@@ -12,6 +12,7 @@
 #include "app/mirror_fill.h"
 #include "app/owner_tally.h"
 #include "app/path_text.h"
+#include "app/slot_occupancy.h"
 #include "app/start_chain.h"
 #include "app/ui_request.h"
 #include "cores/ladder_host.h"
@@ -51,6 +52,8 @@ public:
 
         enum class Servant : std::uint8_t { None, Image, Control };
         Servant servant = Servant::None;
+
+        SlotSource source = SlotSource::User;
     };
 
     class Host {
@@ -64,6 +67,8 @@ public:
         ) = 0;
         virtual void perform_content(const ContentRequest& req) = 0;
         virtual void launch_content(const ContentRequest& cr) = 0;
+
+        virtual void mount_settled(const MountAsk&, bool) {}
 
     protected:
         Host() = default;

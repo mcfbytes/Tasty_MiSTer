@@ -5,6 +5,7 @@
 
 #include "infra/indexed_array.h"
 #include "svc/input/analog_xy.h"
+#include "svc/input/engine_types.h"
 #include "svc/input/key_event.h"
 #include "svc/input/stick_index.h"
 #include "svc/types.h"
@@ -28,6 +29,7 @@ struct DeviceReport {
 
     std::uint8_t osd_makes = 0;
     std::uint8_t osd_breaks = 0;
+    HeldFires fires{};
 };
 
 }

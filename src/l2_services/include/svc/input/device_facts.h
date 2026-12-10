@@ -6,6 +6,7 @@
 
 #include "infra/seat.h"
 #include "svc/input/device_identity.h"
+#include "svc/input/engine_types.h"
 #include "svc/input/quirk_id.h"
 
 namespace mister::svc::input {
@@ -20,7 +21,7 @@ struct DeviceFacts {
     std::string sysfs;
     DeviceIdentity id{};
     QuirkId quirk = QuirkId::None;
-    std::uint8_t spinner_prediv = 0;
+    SpinnerPrediv spinner_prediv{};
     unsigned bind = 0;
 
     void inherit_identity_from(const DeviceFacts& src);

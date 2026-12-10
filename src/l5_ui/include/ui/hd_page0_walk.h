@@ -5,9 +5,13 @@
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "proto/bit_field.h"
+#include "proto/reset_edge.h"
 #include "proto/types.h"
 #include "ui/build_env.h"
 #include "ui/options_model.h"
+#include "ui/place_facts.h"
+#include "ui/placement.h"
 #include "ui/placer.h"
 
 namespace mister::proto {
@@ -29,7 +33,8 @@ public:
         const proto::ItemTable& table,
         const BuildEnv& env,
         bool attempt,
-        const CoreVerbs& verbs
+        const CoreVerbs& verbs,
+        PlaceFacts facts = {}
     );
 
     [[nodiscard]] const OptionsModel& model() const { return model_; }
@@ -39,6 +44,17 @@ public:
     [[nodiscard]] bool walked() const { return placer_.has_value(); }
 
     [[nodiscard]] infra::OptRef<const OptionItem> slot_row(proto::FileRowId want) const;
+
+    [[nodiscard]] infra::OptRef<const OptionItem> placed(Placement want) const;
+
+    [[nodiscard]] infra::OptRef<const OptionItem> option_on(proto::BitField field) const;
+
+    [[nodiscard]] static std::optional<proto::ResetEdge> pulse_of(const OptionItem& item);
+
+    [[nodiscard]] std::optional<proto::ResetEdge> trigger_edge(
+        const std::optional<proto::BitField>& declared,
+        Placement placed_as
+    ) const;
 
 private:
     OptionsModel model_;

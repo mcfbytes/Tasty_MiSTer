@@ -26,8 +26,7 @@ struct StConfig {
     using Path = FixedStr<st_cfg::kPathBytes, StrFit::Clip>;
 
     st_ctrl::CtrlWord system_ctrl{};
-
-    std::uint32_t ext_ctrl = 0;
+    st_ctrl::ExtWord ext_ctrl{};
     Path tos_img{};
     infra::IndexedArray<Path, kAcsiTargets, AcsiTarget> acsi_img{};
 

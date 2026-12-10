@@ -81,6 +81,7 @@ public:
         } else if constexpr (std::is_same_v<A, UiRequest::UnmountImage>) {
             note_({.tag = tag, .which = A::kKind, .row = proto::FileRowId::mount(alt.index)});
         } else if constexpr (std::is_same_v<A, UiRequest::LoadCore>) {
+            ui_.last_core = alt.path;
             note_({.tag = tag, .which = A::kKind, .path = alt.path, .core = true});
         }
         return tag;
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] const Pending& last_begun() const noexcept { return ui_.begun; }
 
     [[nodiscard]] infra::Tally begun() const noexcept { return ui_.begun_count; }
+
+    [[nodiscard]] std::string_view last_core_path() const noexcept { return ui_.last_core.view(); }
 
     [[nodiscard]] infra::OptRef<const Pending> newest_pending_core(
         CorrelationTag from
@@ -119,6 +122,7 @@ private:
         std::uint32_t pending_evicted = 0;
         Pending begun{};
         infra::Tally begun_count{};
+        PathText last_core{};
     };
 
     xthread::Inbox<UiRequest, kSlots> ring_;

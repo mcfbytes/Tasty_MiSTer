@@ -4,10 +4,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
+#include <string_view>
+#include <tuple>
+
+#include "infra/percent.h"
 
 namespace mister::app {
 
 namespace {
+
+enum class DviModeIni : std::uint8_t { Hdmi, Dvi, Auto };
+
+DviModeIni dvi_mode_of(const svc::ConfigSnapshot& snap) noexcept {
+    constexpr std::uint8_t kDvi = 1;
+    constexpr std::uint8_t kAuto = 2;
+    if (snap.values().dvi_mode == kDvi)
+        return DviModeIni::Dvi;
+    if (snap.values().dvi_mode == kAuto)
+        return DviModeIni::Auto;
+    return DviModeIni::Hdmi;
+}
 
 VsyncAdjust vsync_adjust_of(const svc::ConfigSnapshot& snap) noexcept {
     constexpr std::uint8_t kOff = 0;
@@ -47,22 +64,105 @@ svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexce
     return AspectRatio{*numerator, *denominator};
 }
 
+[[nodiscard]] std::optional<svc::video::VrrHz> vrr_hz_of(float hz) noexcept {
+    if (!(hz >= 1.0f))
+        return std::nullopt;
+    return svc::video::VrrHz::of(static_cast<std::uint32_t>(hz));
 }
 
-VideoIni absent_video_ini(const VideoIni::Force& force, const VideoIni& last) {
-    VideoIni ini{};
-    ini.ar_cust = last.ar_cust;
-    if (force.vsync) {
-        ini.vsync_adjust = *force.vsync;
-        ini.wire.vsync_align = false;
+[[nodiscard]] svc::video::VrrKnobs vrr_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
+    return svc::video::VrrKnobs{
+        .mode = svc::video::vrr_mode_of(snap.values().vrr_mode),
+        .vesa_rate = svc::video::VrrHz::of(snap.values().vrr_vesa_framerate),
+        .refresh_min = vrr_hz_of(snap.values().refresh_min),
+        .refresh_max = vrr_hz_of(snap.values().refresh_max)
+    };
+}
+
+constexpr std::array kVscaleModes{
+    svc::VscaleMode::Fit,
+    svc::VscaleMode::Integer,
+    svc::VscaleMode::HalfStep,
+    svc::VscaleMode::QuarterStep,
+    svc::VscaleMode::ResolutionCoreAspect,
+    svc::VscaleMode::ResolutionDisplayAspect
+};
+
+[[nodiscard]] svc::VscaleMode vscale_mode_of(const svc::ConfigSnapshot& snap) noexcept {
+    const std::size_t i = snap.values().vscale_mode;
+    return i < kVscaleModes.size() ? kVscaleModes[i] : svc::VscaleMode::Fit;
+}
+
+[[nodiscard]] svc::video::PictureKnobs picture_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
+    svc::video::PictureKnobs k{};
+    const auto& v = snap.values();
+    if (const auto p = infra::Percent::of(v.video_brightness))
+        k.colour.brightness = *p;
+    if (const auto p = infra::Percent::of(v.video_contrast))
+        k.colour.contrast = *p;
+    if (const auto p = infra::Percent::of(v.video_saturation))
+        k.colour.saturation = *p;
+    if (const auto h = svc::video::HueDegrees::of(v.video_hue))
+        k.colour.hue = *h;
+    k.colour.gain_offset = svc::video::GainOffset::parse(std::string_view{v.video_gain_offset});
+    if (const auto n = svc::video::Nits::of(v.hdr_max_nits))
+        k.hdr_levels.max = *n;
+    if (const auto n = svc::video::Nits::of(v.hdr_avg_nits))
+        k.hdr_levels.average = *n;
+    return k;
+}
+
+[[nodiscard]] svc::video::YcOutput yc_output_of(const svc::ConfigSnapshot& snap) noexcept {
+    switch (vga_mode_of(snap.values().vga_mode_int).value_or(VgaMode::Rgb)) {
+        case VgaMode::SVideo:
+            return svc::video::YcOutput::SVideo;
+        case VgaMode::Cvbs:
+            return svc::video::YcOutput::Composite;
+        case VgaMode::Subcarrier:
+            return svc::video::YcOutput::SubcarrierOnly;
+        case VgaMode::Rgb:
+        case VgaMode::YPbPr:
+            break;
     }
-    return ini;
+    return svc::video::YcOutput::Off;
+}
+
+[[nodiscard]] svc::video::CecKnobs cec_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
+    const auto& v = snap.values();
+
+    const std::optional<svc::video::CecClock> clock = svc::video::CecClock::of(v.hdmi_cec_clock);
+    return svc::video::CecKnobs{
+        .enabled = v.hdmi_cec != 0 && clock.has_value(),
+        .sleep_with_display = v.hdmi_cec_sleep != 0,
+        .wake_on_input = v.hdmi_cec_wake != 0,
+        .remote_keys = v.hdmi_cec_input_mode != 0,
+        .claim_at_boot = v.hdmi_cec_power_on != 0,
+        .clock = clock.value_or(svc::video::CecClock{})
+    };
+}
+
+[[nodiscard]] auto init_key(const svc::video::adv7513::InitOptions& o) noexcept {
+    return std::tie(
+        o.hdmi_game_mode,
+        o.hdr,
+        o.hdmi_limited,
+        o.ypbpr,
+        o.dvi_mode,
+        o.hdmi_audio_96k,
+        o.has_hdmi_int
+    );
+}
+
+[[nodiscard]] auto wire_key(const svc::video::Modeline::WireOptions& o) noexcept {
+    return std::tie(o.use_vrr, o.vsync_align, o.direct_video);
+}
+
 }
 
 VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force& force) {
     VideoIni ini{};
 
-    ini.direct_video_ini = static_cast<std::uint8_t>(svc::direct_video_resolved(snap));
+    ini.direct_video_ini = svc::wire_of(svc::direct_video_resolved(snap));
 
     const bool dv_on = ini.direct_video_ini != 0 && !(force.replay && !force.strict_direct_video);
     ini.wire.direct_video = dv_on;
@@ -99,15 +199,61 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
 
     ini.init.hdmi_game_mode = snap.values().hdmi_game_mode != 0;
     ini.init.hdr = hdr_mode_of(snap);
-    ini.init.hdmi_limited = snap.values().hdmi_limited != 0;
+    ini.init.hdmi_limited = svc::video::adv7513::hdmi_range_of(snap.values().hdmi_limited);
     ini.init.ypbpr = (vga_mode_of(snap.values().vga_mode_int) == VgaMode::YPbPr)
         && ini.direct_video
         && ini.direct_video_ini == 1;
-    ini.init.dvi_mode = snap.values().dvi_mode == 1;
+    const DviModeIni dvi = dvi_mode_of(snap);
+    ini.init.dvi_mode = dvi == DviModeIni::Dvi;
+    ini.dvi_auto = dvi == DviModeIni::Auto;
     ini.init.hdmi_audio_96k = snap.values().hdmi_audio_96k != 0;
 
     ini.init.has_hdmi_int = false;
+
+    ini.vscale_mode = vscale_mode_of(snap);
+    ini.vscale_border = svc::video::VscaleBorder{snap.values().vscale_border};
+    ini.scanrate_lock = snap.values().scanrate_lock != 0;
+    ini.vrr = vrr_knobs_of(snap);
+    ini.picture = picture_knobs_of(snap);
+    ini.ntsc_mode = svc::video::ntsc_mode_of(snap.values().ntsc_mode);
+    ini.yc_output = yc_output_of(snap);
+    ini.cec = cec_knobs_of(snap);
     return ini;
+}
+
+bool VideoIni::same_output(const VideoIni& o) const noexcept {
+    return wire_key(wire) == wire_key(o.wire)
+        && init_key(init) == init_key(o.init)
+        && spd_quirk == o.spd_quirk
+        && spec_pal == o.spec_pal
+        && spec_ntsc == o.spec_ntsc
+        && vsync_adjust == o.vsync_adjust
+        && refresh_min == o.refresh_min
+        && refresh_max == o.refresh_max
+        && direct_video == o.direct_video
+        && direct_video_ini == o.direct_video_ini
+        && menu_pal == o.menu_pal
+        && forced_scandoubler == o.forced_scandoubler
+        && dvi_auto == o.dvi_auto
+        && ar_cust == o.ar_cust
+        && vscale_mode == o.vscale_mode
+        && vscale_border == o.vscale_border
+        && scanrate_lock == o.scanrate_lock
+        && vrr == o.vrr;
+}
+
+bool VideoIni::same_followers(const VideoIni& o) const noexcept {
+    return picture == o.picture
+        && ntsc_mode == o.ntsc_mode
+        && yc_output == o.yc_output
+        && cec == o.cec;
+}
+
+bool VideoIni::same_filter_defaults(const VideoIni& o) const noexcept {
+    return vfilter_seeds == o.vfilter_seeds
+        && preset_default == o.preset_default
+        && shmask_default == o.shmask_default
+        && shmask_mode_default == o.shmask_mode_default;
 }
 
 }

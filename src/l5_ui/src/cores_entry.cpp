@@ -2,8 +2,10 @@
 #include "ui/cores_entry.h"
 
 #include <optional>
+#include <string>
 
 #include "app/recents/recents_store.h"
+#include "app/ui_request_ring.h"
 #include "infra/opt_ref.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
@@ -31,6 +33,8 @@ Transition CoresEntry::open(PageContext& ctx, bool recents_first) {
         return Transition{};
     }
     BrowserSession::Request r;
+    if (ctx.ui_requests)
+        r.start_path = std::string{ctx.ui_requests->last_core_path()};
     r.extensions = "RBFMRAMGL";
     r.scan.cores_only = true;
     const app::recents::RecentsStore::ListId

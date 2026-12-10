@@ -23,6 +23,7 @@
 #include "app/capture/zmbv_codec.h"
 #include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
+#include "infra/percent.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "proto/types.h"
@@ -48,7 +49,7 @@ public:
         std::uint32_t key_interval = 300;
 
         std::chrono::nanoseconds budget_window = ScaleGovernor::Limits{}.budget_window;
-        Percent budget_pct = ScaleGovernor::Limits{}.budget_pct;
+        infra::Percent budget_pct = ScaleGovernor::Limits{}.budget_pct;
 
         std::uint32_t rate_frames = 60;
         std::chrono::nanoseconds recover = ScaleGovernor::Limits{}.recover;

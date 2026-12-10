@@ -391,6 +391,7 @@ struct PumpRig {
     mister::testing::QuietVideoEnv quiet{};
     app::LinkTxChannel<mister::SeatTag::Ui> tx{};
     mister::testing::FakeLinkRouter replies{};
+    mister::testing::StandVideoIni video_ini{};
     std::optional<app::VideoPump> pump{};
     VresLink link{};
     std::int64_t t = 0;
@@ -405,7 +406,13 @@ struct PumpRig {
                 hal::board_by_id(hal::BoardId::De10Nano).video,
                 infra::OptRef<svc::video::adv7513::II2cAdapter>{},
                 quiet.hdmi,
-                mister::testing::video_wiring(quiet.activity, quiet.gates, tx, replies)
+                mister::testing::video_wiring(
+                    quiet.activity,
+                    quiet.gates,
+                    tx,
+                    replies,
+                    video_ini.cell()
+                )
             );
 
         if (pump) {
@@ -1402,7 +1409,7 @@ void test_load_edge_rereads_geometry() {
     r.core(1, 1'671'559);
     auto g = r.tick();
     CHECK(g.valid);
-    CHECK(g.rate == app::FrameTicks::plausible(1'671'559));
+    CHECK(g.rate == app::FrameTicks::plausible(svc::video::FabricTicks{1'671'559}));
     CHECK(g.core_seq == app::CoreEdgeSeq{1});
     {
         const SeatScope ui{SeatTag::Ui};
@@ -1411,7 +1418,7 @@ void test_load_edge_rereads_geometry() {
     r.core(3, 1'663'934);
     g = r.tick();
 
-    CHECK(g.rate == app::FrameTicks::plausible(1'671'559));
+    CHECK(g.rate == app::FrameTicks::plausible(svc::video::FabricTicks{1'671'559}));
     {
         const SeatScope ui{SeatTag::Ui};
         sink.deliver(infra::make<app::Event>(app::Event::CoreLoaded{}, app::Event::Head{}));
@@ -1419,7 +1426,7 @@ void test_load_edge_rereads_geometry() {
     for (int i = 0; i < 3; ++i)
         g = r.tick();
     CHECK(g.valid);
-    CHECK(g.rate == app::FrameTicks::plausible(1'663'934));
+    CHECK(g.rate == app::FrameTicks::plausible(svc::video::FabricTicks{1'663'934}));
     CHECK(g.core_seq == app::CoreEdgeSeq{3});
     CHECK_EQ(r.pump->stats().edges, 1u);
 }
@@ -2920,7 +2927,7 @@ void test_session_direct_video_force() {
         if (!pump.pump)
             return;
         const char* ini = "[MiSTer]\ndirect_video=1\nvideo_mode=8\n";
-        CHECK(pump.root.put("MiSTer.ini", ini));
+        pump.video_ini.publish(ini);
         app::RunPolicy policy{};
         policy.replay_ini = false;
         pump.pump->apply_run_policy(policy);
@@ -2988,7 +2995,7 @@ void test_strict_rec_start_waits_for_the_ini() {
     CHECK(pump.pump.has_value());
     if (!pump.pump)
         return;
-    CHECK(pump.root.put("MiSTer.ini", "[MiSTer]\ndirect_video=1\nvideo_mode=8\n"));
+    pump.video_ini.publish("[MiSTer]\ndirect_video=1\nvideo_mode=8\n");
     app::RunPolicy policy{};
     policy.replay_ini = true;
     pump.pump->apply_run_policy(policy);
@@ -3238,7 +3245,7 @@ void test_recorded_replay_rereads_the_geometry() {
     x.tick();
     (void)r.tick();
     passes(2);
-    CHECK(r.tick().rate == app::FrameTicks::plausible(1'668'814));
+    CHECK(r.tick().rate == app::FrameTicks::plausible(svc::video::FabricTicks{1'668'814}));
 }
 
 void test_unrecorded_replay_leaves_the_geometry() {

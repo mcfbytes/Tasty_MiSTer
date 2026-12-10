@@ -4,6 +4,7 @@
 #include "hal/disk_lamp.h"
 
 #include <array>
+#include <cstdlib>
 #include <cstdio>
 #include <string_view>
 #include <utility>
@@ -18,6 +19,7 @@
 #include "boards/agilex5/agilex5_fabric_reach.h"
 #include "boards/agilex5/agilex5_fb_scanout.h"
 #include "boards/agilex5/agilex5_gated_pair_link.h"
+#include "boards/agilex5/agilex5_integer_pll.h"
 #include "boards/agilex5/agilex5_ocram_platform.h"
 #include "boards/agilex5/agilex5_programmer.h"
 #include "boards/cyclone_v/cyclone_v_bridges.h"
@@ -26,7 +28,9 @@
 #include "boards/refusing_bridges.h"
 #include "boards/refusing_board_link.h"
 #include "infra/prelude.h"
+#include "boards/refusing_pixel_pll.h"
 #include "boards/refusing_programmer.h"
+#include "svc/video/fractional_pll.h"
 
 namespace mister::fw {
 
@@ -73,6 +77,14 @@ void say_unresolved_timing(const Error& e) {
     }
 }
 
+std::unique_ptr<const hal::IPixelPll> required(std::unique_ptr<const hal::IPixelPll> pll) noexcept {
+    if (!pll) {
+        std::fprintf(stderr, "mister: this board row was built without a pixel PLL\n");
+        std::abort();
+    }
+    return pll;
+}
+
 }
 
 BoardParts::~BoardParts() = default;
@@ -84,14 +96,16 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
     hal::IOcramRun* run,
-    std::unique_ptr<hal::DiskLamp> lamp
+    std::unique_ptr<hal::DiskLamp> lamp,
+    std::unique_ptr<const hal::IPixelPll> pixel_pll
 ) noexcept
     : link_(std::move(link)),
       programmer_(std::move(programmer)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
       ocram_run_(infra::opt_ref_of(run)),
-      lamp_(std::move(lamp)) {}
+      lamp_(std::move(lamp)),
+      pixel_pll_(required(std::move(pixel_pll))) {}
 
 BoardParts::BoardParts(
     std::unique_ptr<hal::IBoardLink> link,
@@ -103,7 +117,8 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::IOcramPlatform> ocram,
     hal::IOcramRun* run,
     hal::ILinkLender* lender,
-    std::unique_ptr<app::ProvenLwReach> lw_reach
+    std::unique_ptr<app::ProvenLwReach> lw_reach,
+    std::unique_ptr<const hal::IPixelPll> pixel_pll
 ) noexcept
     : link_(std::move(link)),
       programmer_(std::move(programmer)),
@@ -114,7 +129,8 @@ BoardParts::BoardParts(
       ocram_(std::move(ocram)),
       ocram_run_(infra::opt_ref_of(run)),
       lender_(infra::opt_ref_of(lender)),
-      lw_reach_(std::move(lw_reach)) {}
+      lw_reach_(std::move(lw_reach)),
+      pixel_pll_(required(std::move(pixel_pll))) {}
 
 std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
     const hal::BoardProfile& profile,
@@ -176,7 +192,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::cyclone_v::Bridges>(std::move(*brg)),
                 std::make_unique<boards::cyclone_v::OcramPlatform>(std::move(*ocram)),
                 run,
-                std::move(lamp)
+                std::move(lamp),
+                std::make_unique<svc::video::FractionalPll>()
             );
         }
         case hal::BoardId::De25Nano: {
@@ -232,7 +249,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     nullptr,
                     nullptr,
                     nullptr,
-                    std::move(lw_reach)
+                    std::move(lw_reach),
+                    std::make_unique<boards::agilex5::IntegerPll>()
                 );
             }
             auto link = std::make_unique<boards::agilex5::GatedPairLink>(std::move(*gated));
@@ -250,7 +268,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(ocram),
                 run,
                 lender,
-                std::move(lw_reach)
+                std::move(lw_reach),
+                std::make_unique<boards::agilex5::IntegerPll>()
             );
         }
         case hal::BoardId::Zynq7000:
@@ -260,7 +279,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::RefusingBridges>(),
                 nullptr,
                 nullptr,
-                nullptr
+                nullptr,
+                std::make_unique<boards::RefusingPixelPll>()
             );
         case hal::BoardId::SpiSbc:
             return BoardParts(
@@ -269,7 +289,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::RefusingBridges>(),
                 nullptr,
                 nullptr,
-                nullptr
+                nullptr,
+                std::make_unique<boards::RefusingPixelPll>()
             );
     }
 

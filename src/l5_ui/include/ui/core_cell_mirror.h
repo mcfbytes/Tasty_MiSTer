@@ -88,6 +88,8 @@ public:
 
     proto::BindGeneration conf_gen() const noexcept { return conf_gen_; }
 
+    bool savestate_declared() const noexcept { return savestate_declared_; }
+
     std::uint32_t cell_refusals() const noexcept {
         return conf_cell_.refusals() + status_cell_.refusals();
     }
@@ -122,6 +124,7 @@ private:
     app::CheatStore& cheats_;
     const app::IdentityLatch& identity_;
     StatusView status_words_{};
+    bool savestate_declared_ = false;
     app::ConfStrCell::Reader conf_reader_{};
     proto::StatusCell::Reader status_reader_{};
     app::DipLabelsCell::Reader dip_labels_reader_{};

@@ -244,6 +244,11 @@ public:
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
+    [[nodiscard]] std::unique_ptr<cores::ILoader> take_choice_refusal() noexcept {
+        TASTY_SEAT_BODY(ContentPick);
+        return std::exchange(choice_refusal_, nullptr);
+    }
+
 private:
     [[nodiscard]] Ex<proto::ConfStrFileRow> resolve_load_(const UiRequest::LoadFile& r) const;
     [[nodiscard]] Ex<proto::ConfStrFileRow> resolve_load_(const UiRequest::LoadFileByDigit& r);
@@ -303,6 +308,8 @@ private:
     std::optional<ContentWatch> watch_{};
 
     cores::LoaderMemo loader_memo_{};
+
+    std::unique_ptr<cores::ILoader> choice_refusal_{};
     Tally tally_{};
 };
 

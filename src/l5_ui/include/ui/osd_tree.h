@@ -5,6 +5,6 @@
 
 namespace mister::ui {
 
-enum class OsdTree : std::uint8_t { Classic, Hd };
+enum class OsdTree : std::uint8_t { Classic, Hd, Shared };
 
 }

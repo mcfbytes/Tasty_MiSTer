@@ -14,8 +14,6 @@
 #include "ui/hd_plan.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
-#include "ui/hd_rows/hd_gated_row.h"
-#include "ui/hd_rows/hd_push_row.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/setting_host.h"
 #include "svc/types.h"
@@ -50,17 +48,15 @@ public:
     void set(svc::SettingId id, const svc::SettingEdit& edit) override;
 
 private:
-    [[nodiscard]] bool video_proc_shown_() const noexcept;
-
     [[nodiscard]] app::HdLook effective_look_() const;
 
     void follow_settings_();
 
-    class ClassicAction final : public IHdAction {
+    class HdMenuOffAction final : public IHdAction {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ClassicAction(HdDisplayPlan& plan) noexcept : plan_(plan) {}
+        explicit HdMenuOffAction(HdDisplayPlan& plan) noexcept : plan_(plan) {}
 
         Transition on_yes() override;
 
@@ -73,14 +69,8 @@ private:
     SettingAccess access_;
     infra::Tally refusals_{};
     std::uint32_t published_ = 0;
-    ClassicAction classic_{*this};
+    HdMenuOffAction menu_off_{*this};
     HdAskRow style_row_;
-
-    bool video_proc_ = false;
-    HdPushRow video_proc_row_{
-        HdPushRow::Spec{.label = "Video processing", .page = PageId::VideoProc}
-    };
-    HdGatedRow video_proc_gate_{video_proc_row_, video_proc_};
 
     ISettingHost& host_{*this};
     std::vector<std::unique_ptr<IRow>> owned_;

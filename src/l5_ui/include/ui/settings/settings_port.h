@@ -20,6 +20,10 @@
 #include "svc/config/setting_traits.h"
 #include "svc/config/setting_value.h"
 #include "svc/config_snapshot.h"
+#include "ui/settings/config_follower.h"
+#include "ui/settings/recent_edits.h"
+#include "ui/settings/rescue_session.h"
+#include "ui/settings/trial_session.h"
 
 namespace mister::ui {
 
@@ -37,6 +41,8 @@ public:
         const app::ConfigCell& config;
         const app::SettingsViewCell& view;
         infra::OptRef<app::UiRequestRing> asks;
+
+        infra::OptRef<IConfigFollower> follower{};
     };
 
     explicit SettingsPort(const Wiring& w);
@@ -57,9 +63,26 @@ public:
 
     [[nodiscard]] bool set(const svc::IniEdit& edit, Time now) noexcept;
 
+    [[nodiscard]] RecentEdits& recent() noexcept { return *recent_; }
+
+    [[nodiscard]] const RecentEdits& recent() const noexcept { return *recent_; }
+
+    [[nodiscard]] bool undo_recent(RowIndex at, Time now) noexcept;
+
     void on(const app::Event::SettingWritten& done, proto::CorrelationTag tag) noexcept;
 
+    void on(const app::Event::TrialAnswered& ans, proto::CorrelationTag tag) noexcept;
+    void on(const app::Event::RescueAnswered& ans, proto::CorrelationTag tag) noexcept;
+
     void core_loaded() noexcept;
+
+    [[nodiscard]] TrialSession& trial() noexcept { return trial_; }
+
+    [[nodiscard]] const TrialSession& trial() const noexcept { return trial_; }
+
+    [[nodiscard]] RescueSession& rescue() noexcept { return rescue_; }
+
+    [[nodiscard]] const RescueSession& rescue() const noexcept { return rescue_; }
 
     [[nodiscard]] const svc::ConfigSnapshot& config() const noexcept { return *config_; }
 
@@ -92,16 +115,25 @@ private:
 
     [[nodiscard]] bool send_(Slot& slot) noexcept;
 
+    [[nodiscard]] bool queue_(const svc::IniEdit& edit, Time now) noexcept;
+
+    [[nodiscard]] std::optional<svc::IniEdit> undo_of_(const svc::IniEdit& made) const noexcept;
+
     app::ConfigCell::Reader config_reader_{};
     app::SettingsViewCell::Reader view_reader_{};
     const app::ConfigCell& config_cell_;
     const app::SettingsViewCell& view_cell_;
     infra::OptRef<app::UiRequestRing> asks_;
+    infra::OptRef<IConfigFollower> follower_;
+    TrialSession trial_;
+    RescueSession rescue_;
 
     std::unique_ptr<svc::ConfigSnapshot> config_;
     std::unique_ptr<svc::ConfigSnapshot> config_scratch_;
     std::unique_ptr<app::SettingsView> view_;
     std::unique_ptr<app::SettingsView> view_scratch_;
+
+    std::unique_ptr<RecentEdits> recent_;
     std::array<Slot, kPendingSlots> slots_{};
     std::array<KeyState, svc::kSettingCount> keys_{};
     infra::Tally refusals_{};

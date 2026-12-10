@@ -4,6 +4,7 @@
 #include <linux/input-event-codes.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -13,8 +14,11 @@
 #include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "app/recents/recents_store.h"
+#include "infra/ascii.h"
+#include "infra/byte_count.h"
 #include "infra/opt_ref.h"
 #include "infra/utf8.h"
+#include "svc/read_bounded.h"
 #include "svc/vfs.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
@@ -39,6 +43,25 @@ constexpr std::size_t kZipSuffixChars = 4;
 constexpr std::size_t kDatecodeColumns = 8;
 constexpr std::size_t kDatecodeChars = kDatecodeColumns - 2;
 
+constexpr std::string_view kNamesFile = "names.txt";
+constexpr proto::FileSize kNamesCap{1024U * 1024U};
+
+constexpr std::string_view kEmptyFolderText = "No files in ";
+constexpr std::string_view kMissingFolderText = "Folder not found: ";
+constexpr std::string_view kCardRootName = "the card";
+constexpr infra::ByteCount kHelpNameFloor{32};
+
+std::string empty_state_text(const BrowserSession& s) {
+    const std::string_view path = s.path();
+    const std::size_t slash = path.rfind('/');
+    const std::string_view name = path.empty() ? kCardRootName
+        : slash == std::string_view::npos      ? path
+                                               : path.substr(slash + 1);
+    std::string out{s.folder_missing() ? kMissingFolderText : kEmptyFolderText};
+    out.append(name);
+    return out;
+}
+
 std::string blank_row() {
     return std::string(kDirectoryRowColumns, ' ');
 }
@@ -49,20 +72,33 @@ struct DisplayStem {
     std::size_t suffix = 0;
 
     [[nodiscard]] std::string str() const { return std::string{view}; }
+
+    [[nodiscard]] std::size_t length() const noexcept { return prefix + view.size() + suffix; }
 };
 
-DisplayStem display_stem(const BrowserEntry& e, bool cores) noexcept {
+bool is_nameable(const BrowserEntry& e) noexcept {
+    return e.kind == EntryKind::File
+        && (infra::iends_with(e.name, ".rbf")
+            || infra::iends_with(e.name, ".mgl")
+            || infra::iends_with(e.name, ".mra"));
+}
+
+DisplayStem display_stem(const BrowserEntry& e, bool cores, const EntryLook& look) noexcept {
     const std::string_view name{e.altname};
     if (e.is_dir() && cores && !name.empty() && name.front() == '_')
         return DisplayStem{name.substr(1), 1, 0};
     if (e.is_zip_dir() && name.size() > kZipSuffixChars)
         return DisplayStem{name.substr(0, name.size() - kZipSuffixChars), 0, kZipSuffixChars};
+    if (look.names && is_nameable(e)) {
+        if (const auto shown = look.names->display_name(name))
+            return DisplayStem{*shown, 0, 0};
+    }
     return DisplayStem{name, 0, 0};
 }
 
 }
 
-std::string display_name(const BrowserEntry& e, bool cores) {
+std::string display_name(const BrowserEntry& e, bool cores, const EntryLook& look) {
     constexpr std::size_t kNameCol = 1;
     constexpr std::size_t kNameTrimAt = 28;
     constexpr std::size_t kNameTrimmed = 27;
@@ -75,12 +111,12 @@ std::string display_name(const BrowserEntry& e, bool cores) {
     constexpr std::string_view kDirTag = " <DIR>";
     std::string s = blank_row();
 
-    const DisplayStem stem = display_stem(e, cores);
-    const std::size_t trim = e.altname.size() > kNameTrimAt ? kNameTrimmed : e.altname.size();
+    const DisplayStem stem = display_stem(e, cores, look);
+    const std::size_t trim = stem.length() > kNameTrimAt ? kNameTrimmed : stem.length();
     std::size_t len = trim - stem.prefix - stem.suffix;
     if (len > stem.view.size())
         len = stem.view.size();
-    if (e.altname.size() > kNameTrimAt)
+    if (stem.length() > kNameTrimAt)
         s[kNameTrimAt] = kMoreMarker;
     std::memcpy(s.data() + kNameCol, stem.view.data(), len);
     switch (e.kind) {
@@ -95,7 +131,7 @@ std::string display_name(const BrowserEntry& e, bool cores) {
             std::memcpy(s.data() + kKindTagCol, kDirTag.data(), kDirTag.size());
             break;
         case EntryKind::File: {
-            if (e.datecode.empty())
+            if (look.hide_datecode || e.datecode.empty())
                 break;
 
             const auto digit = [&](std::size_t i) {
@@ -111,7 +147,7 @@ std::string display_name(const BrowserEntry& e, bool cores) {
             *d++ = '.';
             *d++ = digit(4);
             *d = digit(5);
-            if (e.altname.size() >= kDatecodeMarkAt) {
+            if (stem.length() >= kDatecodeMarkAt) {
                 s[kDatecodeMarkAt] = kMoreMarker;
                 s[kNameTrimAt] = ' ';
             }
@@ -121,10 +157,10 @@ std::string display_name(const BrowserEntry& e, bool cores) {
     return s;
 }
 
-std::string hd_entry_label(const BrowserEntry& e, bool cores) {
+std::string hd_entry_label(const BrowserEntry& e, bool cores, const EntryLook& look) {
     if (e.is_up())
         return "Up";
-    return display_stem(e, cores).str();
+    return display_stem(e, cores, look).str();
 }
 
 namespace {
@@ -193,10 +229,45 @@ char browser_ascii_key(proto::KeyCode code) noexcept {
     return 0;
 }
 
+void BrowserPage::follow_menu_(const PageContext& ctx) noexcept {
+    session_.view().set_policy(ctx.menu.viewport);
+    hide_datecode_ = ctx.menu.hide_datecode;
+}
+
+EntryLook BrowserPage::look_() const noexcept {
+    EntryLook look{.hide_datecode = hide_datecode_};
+    if (names_)
+        look.names = infra::OptRef<const svc::CoreNames>{*names_};
+    return look;
+}
+
+void BrowserPage::load_names_(const PageContext& ctx) {
+    names_.reset();
+    if (!ctx.files)
+        return;
+    const auto bytes = svc::read_bounded(*ctx.files, kNamesFile, kNamesCap);
+    if (!bytes || bytes->empty())
+        return;
+    std::string text;
+    text.reserve(bytes->size());
+    for (const std::byte b : *bytes)
+        text.push_back(std::bit_cast<char>(std::to_integer<unsigned char>(b)));
+    names_.emplace(svc::CoreNames::parse(text));
+}
+
+Transition BrowserPage::on_tick(PageContext& ctx) {
+    TASTY_SEAT_BODY(BrowserPage);
+    follow_menu_(ctx);
+    return Transition{};
+}
+
 void BrowserPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(BrowserPage);
     clock_ = ctx.clock;
     recents_ = ctx.recents;
+    follow_menu_(ctx);
+    if (req_.scan.cores_only)
+        load_names_(ctx);
 
     (void)session_.open(src_, static_cast<BrowserSession::Request&&>(req_));
 
@@ -219,6 +290,7 @@ bool BrowserPage::walk(PageWalk& out) const {
     const RowCount height = height_;
     const RowIndex first = session_.view().viewport().first;
     const RowIndex selected = session_.view().viewport().selected;
+    const EntryLook look = recents ? EntryLook{} : look_();
 
     const app::hd::HdWindow win = out.window(selected, count);
     const RowRange hd_rows = rows(win.start, win.len);
@@ -233,7 +305,7 @@ bool BrowserPage::walk(PageWalk& out) const {
         bool stippled = false;
         const RowIndex k = first + i;
         if (k < end) {
-            s = display_name(entries[k], recents ? false : cores);
+            s = display_name(entries[k], recents ? false : cores, look);
             if (recents) {
                 if (i.empty() && k != RowIndex{})
                     leftchar = Glyph::ArrowUp;
@@ -257,7 +329,7 @@ bool BrowserPage::walk(PageWalk& out) const {
         PageRow r;
         r.has_hd = true;
         (void)r.hd.label.assign(
-            infra::utf8_prefix(hd_entry_label(e, cores), decltype(r.hd.label)::kCapacity)
+            infra::utf8_prefix(hd_entry_label(e, cores, look), decltype(r.hd.label)::kCapacity)
         );
         r.hd.kind = e.is_dir() ? app::hd::PageDescription::RowKind::Submenu
                                : app::hd::PageDescription::RowKind::Action;
@@ -265,12 +337,31 @@ bool BrowserPage::walk(PageWalk& out) const {
         r.hd.enabled = !e.stippled;
         r.hd.selected = at == selected;
 
-        if (!e.is_dir() && !e.datecode.empty())
+        if (!e.is_dir() && !e.datecode.empty() && !look.hide_datecode)
             (void)r.hd.value.assign(hd_date_value(e.datecode));
         if (at >= first && at - first < height)
             r.classic = classic_at(at - first);
         if (!out.push(r))
             break;
+    }
+
+    if (!recents && !has_pickable_()) {
+        PageRow r;
+        r.has_hd = true;
+        (void)r.hd.label.assign(
+            infra::utf8_prefix(empty_state_text(session()), decltype(r.hd.label)::kCapacity)
+        );
+        r.hd.kind = app::hd::PageDescription::RowKind::Action;
+        r.hd.enabled = false;
+        (void)out.push(r);
+    }
+
+    if (selected < end && !entries[selected].is_up() && !entries[selected].is_recent()) {
+        const std::string full = hd_entry_label(entries[selected], recents ? false : cores, look);
+        if (infra::ByteCount::of(full.size()) > kHelpNameFloor)
+            (void)out.page.help.assign(
+                infra::utf8_prefix(full, decltype(out.page.help)::kCapacity)
+            );
     }
 
     for (const RowIndex line : rows(height)) {
@@ -283,6 +374,13 @@ bool BrowserPage::walk(PageWalk& out) const {
             break;
     }
     return true;
+}
+
+bool BrowserPage::has_pickable_() const noexcept {
+    for (const BrowserEntry& e : session_.entries())
+        if (!e.is_up() && !e.is_recent())
+            return true;
+    return false;
 }
 
 bool BrowserPage::back_is_idle() const {

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "app/input/device_input_state.h"
@@ -71,6 +72,12 @@ private:
         const DeviceInputStates& devices
     ) const noexcept;
 
+    [[nodiscard]] std::optional<svc::EvdevCode> hotkey_of_(
+        svc::EvdevCode code,
+        bool pressed,
+        const DeviceInputStates& devices
+    ) noexcept;
+
     svc::input::InputService& svc_;
     proto::Ps2Keyboard& kbd_;
     os::IClock& clock_;
@@ -84,6 +91,9 @@ private:
 
     bool f12_mod_needed_ = false;
     bool forces_gui_f12_ = false;
+
+    KeyDownSet hotkeys_down_{};
+    KeyDownSet shifted_down_{};
 };
 
 }

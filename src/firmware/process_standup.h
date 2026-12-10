@@ -9,6 +9,7 @@
 
 #include "app/board_ops.h"
 #include "app/boot_handoff.h"
+#include "app/services_view.h"
 #include "board_parts.h"
 #include "boot_parts.h"
 #include "rt_evidence.h"
@@ -149,6 +150,13 @@ public:
 
     [[nodiscard]] int run();
 
+    struct OpenedRoot {
+        svc::Vfs vfs;
+        bool sd_fallback = false;
+    };
+
+    [[nodiscard]] static Ex<OpenedRoot> open_root(app::StorageDevice stored);
+
     static bool latch_stop() noexcept;
 
     [[nodiscard]] static const std::atomic<int>& stop_latch() noexcept;
@@ -188,6 +196,7 @@ private:
     std::optional<BoardParts> parts_{};
     std::optional<reactor::Executive> exec_{};
     std::optional<svc::Vfs> vfs_{};
+    bool storage_sd_fallback_ = false;
     std::optional<const BootParts> boot_parts_{};
     MainStopSignal stop_signal_{};
     std::unique_ptr<Hub> hub_{};

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -10,11 +9,14 @@
 #include <type_traits>
 
 #include "infra/error.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/connect/bt_addr.h"
 #include "os/connect/bt_device_path.h"
 #include "os/connect/bt_kind.h"
+#include "os/connect/bluez_rows.h"
 #include "os/connect/bt_name.h"
 #include "os/connect/dbus_incoming.h"
 #include "os/connect/dbus_object_path.h"
@@ -46,7 +48,24 @@ struct BluezObjectsDevice {
     std::optional<bool> connected;
     std::optional<RssiDbm> rssi;
     std::optional<bool> hid;
+
+    std::optional<infra::Percent> battery;
     std::uint8_t props_truncated = 0;
+};
+
+struct BluezObjectsBattery {
+    TASTY_SEAT_EXEMPT(component);
+
+    BtDevicePath path{};
+    std::optional<infra::Percent> percentage;
+};
+
+struct BluezObjectsRemoved {
+    TASTY_SEAT_EXEMPT(component);
+
+    DbusObjectPath path{};
+    bool device = false;
+    bool battery = false;
 };
 
 class BluezObjects {
@@ -59,6 +78,7 @@ public:
     static constexpr std::string_view kPropertiesInterface{"org.freedesktop.DBus.Properties"};
     static constexpr std::string_view kAdapterInterface{"org.bluez.Adapter1"};
     static constexpr std::string_view kDeviceInterface{"org.bluez.Device1"};
+    static constexpr std::string_view kBatteryInterface{"org.bluez.Battery1"};
     static constexpr std::string_view kManagedObjectsSignature{"a{oa{sa{sv}}}"};
     static constexpr std::string_view kInterfacesAddedSignature{"oa{sa{sv}}"};
     static constexpr std::string_view kInterfacesRemovedSignature{"oas"};
@@ -78,35 +98,39 @@ public:
         const DbusIncoming& message
     ) noexcept;
 
-    [[nodiscard]] static Ex<DbusObjectPath> path_from_interfaces_removed(
+    [[nodiscard]] static Ex<BluezObjectsRemoved> from_interfaces_removed(
         const DbusIncoming& message
     ) noexcept;
 
     [[nodiscard]] std::span<const BluezObjectsAdapter> adapters() const noexcept {
-        return {adapters_.data(), adapter_count_};
+        return adapters_.taken();
     }
 
     [[nodiscard]] std::span<const BluezObjectsDevice> devices() const noexcept {
-        return {devices_.data(), device_count_};
+        return devices_.taken();
+    }
+
+    [[nodiscard]] std::span<const BluezObjectsBattery> batteries() const noexcept {
+        return batteries_.taken();
     }
 
     void note_interface_skipped() noexcept { ++interfaces_skipped_; }
 
     [[nodiscard]] std::size_t interfaces_skipped() const noexcept { return interfaces_skipped_; }
 
-    [[nodiscard]] std::size_t rows_dropped() const noexcept { return rows_dropped_; }
+    [[nodiscard]] infra::Tally rows_dropped() const noexcept { return rows_dropped_; }
 
 private:
-    std::array<BluezObjectsAdapter, kMaxAdapters> adapters_{};
-    std::size_t adapter_count_ = 0;
-    std::array<BluezObjectsDevice, kMaxDevices> devices_{};
-    std::size_t device_count_ = 0;
+    BluezRows<BluezObjectsAdapter, kMaxAdapters> adapters_{};
+    BluezRows<BluezObjectsDevice, kMaxDevices> devices_{};
+    BluezRows<BluezObjectsBattery, kMaxDevices> batteries_{};
     std::size_t interfaces_skipped_ = 0;
-    std::size_t rows_dropped_ = 0;
+    infra::Tally rows_dropped_{};
 };
 
 static_assert(std::is_trivially_copyable_v<BluezObjectsAdapter>);
 static_assert(std::is_trivially_copyable_v<BluezObjectsDevice>);
+static_assert(std::is_trivially_copyable_v<BluezObjectsBattery>);
 static_assert(std::is_trivially_copyable_v<BluezObjects>);
 
 }

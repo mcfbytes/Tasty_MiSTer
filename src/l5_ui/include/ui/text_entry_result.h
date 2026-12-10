@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <tuple>
 
+#include "infra/fixed_str.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
 #include "os/connect/passkey.h"
@@ -24,6 +25,7 @@ struct TextEntryResult {
         Ssid,
         Passkey,
         Pin,
+        Search,
         kCount,
     };
 
@@ -47,15 +49,26 @@ struct TextEntryResult {
         os::connect::PinCode value{};
     };
 
-    using Alternatives = std::tuple<Passphrase, Ssid, Passkey, Pin>;
+    struct Search {
+        static constexpr Kind kKind = Kind::Search;
+        static constexpr std::size_t kTextMax = 32;
+        infra::FixedStr<kTextMax, infra::StrFit::Clip> text{};
+    };
+
+    using Alternatives = std::tuple<Passphrase, Ssid, Passkey, Pin, Search>;
 
     static constexpr std::size_t kStoreAlign = std::max(
-        {alignof(Passphrase), alignof(Ssid), alignof(Passkey), alignof(Pin)}
+        {alignof(Passphrase), alignof(Ssid), alignof(Passkey), alignof(Pin), alignof(Search)}
     );
-    static constexpr std::size_t
-        kStore = (std::max({sizeof(Passphrase), sizeof(Ssid), sizeof(Passkey), sizeof(Pin)})
-                  + kStoreAlign
-                  - 1)
+    static constexpr std::size_t kStore = (std::max(
+                                               {sizeof(Passphrase),
+                                                sizeof(Ssid),
+                                                sizeof(Passkey),
+                                                sizeof(Pin),
+                                                sizeof(Search)}
+                                           )
+                                           + kStoreAlign
+                                           - 1)
         / kStoreAlign
         * kStoreAlign;
 

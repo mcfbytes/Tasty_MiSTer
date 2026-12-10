@@ -36,7 +36,7 @@ public:
 
     [[nodiscard]] Ex<void> install_initial_silence();
 
-    [[nodiscard]] Ex<void> route(std::uint8_t debug);
+    [[nodiscard]] Ex<void> route(Sink target);
 
     Sink sink() const noexcept { return sink_; }
 

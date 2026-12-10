@@ -65,7 +65,7 @@
     "\"sub\":%u,\"ssub\":%u,\"nores\":%u,\"dus\":%u,\"ev\":%u," \
     "\"bsy\":%u,\"eab\":%u}," \
     "\"ui\":{\"depth\":%u,\"top\":%u,\"vis\":%u,\"cellref\":%u," \
-    "\"pageref\":%s,\"bev\":%u,\"bedge\":%u,\"blng\":%u,\"bcls\":%u," \
+    "\"pageref\":%s,\"bev\":%u,\"bedge\":%u,\"blng\":%u," \
     "\"binj\":%u,\"bcrs\":%u,\"bhold\":%u}," \
     "\"frame\":{\"seq\":%u}," \
     "\"shot\":{\"drops\":%u,\"rdrops\":%u,\"ok\":%u,\"fail\":%u," \
@@ -164,4 +164,4 @@ inline constexpr const char* kTallyWorstCase = "4294967295";
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX

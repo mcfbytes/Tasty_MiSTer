@@ -49,7 +49,7 @@ public:
 
     const svc::input::InputService& service() const noexcept { return service_; }
 
-    void latch_cfg(std::span<const svc::input::DeadzoneRule> deadzones, bool rumble) noexcept;
+    void latch_rules() noexcept { decode_.latch_rules(); }
 
     const InputSample& sample() const noexcept { return sample_; }
 

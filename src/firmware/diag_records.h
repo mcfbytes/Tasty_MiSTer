@@ -4,6 +4,7 @@
 #include <tuple>
 
 #include "bay_record.h"
+#include "hd_fatal_record.h"
 #include "hd_record.h"
 #include "rec_record.h"
 #include "rg_record.h"
@@ -15,7 +16,14 @@
 
 namespace mister::fw {
 
-using DiagRecords = std::
-    tuple<SessRecord, BayRecord, RndRecord, TasRecord, RecRecord, HdRecord, RgRecord>;
+using DiagRecords = std::tuple<
+    SessRecord,
+    BayRecord,
+    RndRecord,
+    TasRecord,
+    RecRecord,
+    HdRecord,
+    HdFatalRecord,
+    RgRecord>;
 
 }

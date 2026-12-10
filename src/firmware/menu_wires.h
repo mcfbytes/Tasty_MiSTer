@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/hd/hd_renderer_fault.h"
 #include "boot_parts.h"
 #include "connect_block.h"
 #include "ground.h"
@@ -24,6 +25,8 @@ struct MenuWires final : SessionMode::Wires {
 
     LauncherBlockWires launcher;
     HdOsdBlockWires hd;
+
+    app::hd::HdFatalCell hd_fatal{};
     ConnectBlockWires connect;
 };
 

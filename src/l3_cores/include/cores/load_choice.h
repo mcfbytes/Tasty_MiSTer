@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "infra/opt_ref.h"
 
@@ -30,6 +31,11 @@ struct LoadChoice {
     }
 
     friend constexpr bool operator==(LoadChoice, LoadChoice) = default;
+};
+
+struct LoadChoiceList {
+    std::string_view title{};
+    std::span<const std::string_view> labels{};
 };
 
 }

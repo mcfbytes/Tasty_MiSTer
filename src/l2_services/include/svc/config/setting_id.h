@@ -133,6 +133,11 @@ enum class SettingId : std::uint8_t {
     HdMenuOpacity,
     Autosave,
     AutosaveInfo,
+    HdStreamPrivacy,
+    MenuSwapConfirm,
+    HdTextSize,
+    HdHighContrast,
+    HdReduceTransparency,
     kCount,
 };
 

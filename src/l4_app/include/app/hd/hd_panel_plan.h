@@ -37,14 +37,14 @@ struct HdPanelPlan {
     RowIndex choice_first{};
     RowCount choice_count{};
     bool choice_stacked = false;
-    std::int32_t row_h = 0;
-    std::int32_t sep_h = 0;
-    std::int32_t main_y = 0;
-    std::int32_t main_h = 0;
-    std::int32_t pinned_y = 0;
-    std::int32_t pinned_h = 0;
-    std::int32_t choice_y = 0;
-    std::int32_t choice_h = 0;
+    HdPx row_h{};
+    HdPx sep_h{};
+    HdPx main_y{};
+    HdPx main_h{};
+    HdPx pinned_y{};
+    HdPx pinned_h{};
+    HdPx choice_y{};
+    HdPx choice_h{};
     bool cue = false;
     bool cue_up = false;
     bool cue_down = false;
@@ -96,9 +96,9 @@ inline constexpr RowCount kOneRow = RowCount::truncating(1);
             p.steps = true;
     }
 
-    const std::int32_t frame = kFrameSides * (m.card_pad + m.stroke);
-    const std::int32_t bottom = m.help_top - m.gap;
-    std::int32_t fixed = 0;
+    const HdPx frame = kFrameSides * (m.card_pad + m.stroke);
+    const HdPx bottom = m.help_top - m.gap;
+    HdPx fixed{};
     RowExtent halves = (p.main_count - p.main_seps).extent(RowPitch{kHalvesPerRow})
         + p.main_seps.extent(RowPitch{kHalvesPerSeparator});
     if (!p.main_count.empty())
@@ -111,27 +111,27 @@ inline constexpr RowCount kOneRow = RowCount::truncating(1);
     }
     if (!p.choice_count.empty()) {
         const RowCount rows = p.choice_stacked ? p.choice_count : kOneRow;
-        p.choice_h = (rows.extent(RowPitch{m.button_h}) + (rows - kOneRow).extent(RowPitch{m.gap}))
-                         .over(0);
-        fixed += p.choice_h + (!p.main_count.empty() ? m.gap : 0);
+        p.choice_h = HdPx::spanning(
+            rows.extent(m.button_h.pitch()) + (rows - kOneRow).extent(m.gap.pitch())
+        );
+        fixed += p.choice_h + (!p.main_count.empty() ? m.gap : HdPx{});
     }
-    const std::int32_t room = bottom - m.list_top - fixed;
+    const HdPx room = bottom - m.list_top - fixed;
     p.row_h = m.row_h;
-    if (!halves.empty() && room > 0)
-        p.row_h = std::min(m.row_h, halves.share_of(kHalvesPerRow * room));
+    if (!halves.empty() && room > HdPx{})
+        p.row_h = std::min(m.row_h, (kHalvesPerRow * room).shared_over(halves));
     p.sep_h = hd_sep_h(p.row_h);
 
     const auto block = [&](RowCount rows, RowCount seps) {
         return rows.empty()
-            ? 0
-            : ((rows - seps).extent(RowPitch{p.row_h}) + seps.extent(RowPitch{p.sep_h}))
-                  .over(frame);
+            ? HdPx{}
+            : frame.grown_by((rows - seps).extent(p.row_h.pitch()) + seps.extent(p.sep_h.pitch()));
     };
     p.main_y = m.list_top;
     p.main_h = block(p.main_count, p.main_seps);
     p.pinned_h = block(p.pinned_count, p.pinned_seps);
     p.pinned_y = bottom - p.pinned_h;
-    p.choice_y = p.main_y + p.main_h + (!p.main_count.empty() ? m.gap : 0);
+    p.choice_y = p.main_y + p.main_h + (!p.main_count.empty() ? m.gap : HdPx{});
 
     const RowCount total = page.total.empty() ? n : page.total;
     p.cue_total = total;
@@ -159,7 +159,7 @@ struct HdFit {
 [[nodiscard]] constexpr HdFit hd_fit_rows(
     const HdMetrics& m,
     const PageDescription& page,
-    std::int32_t pitch,
+    HdPx pitch,
     RowIndex top
 ) noexcept {
     using Kind = PageDescription::RowKind;

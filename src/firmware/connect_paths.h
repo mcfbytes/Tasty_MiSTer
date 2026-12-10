@@ -5,6 +5,7 @@
 
 #include "infra/seat.h"
 #include "os/connect/dbus_connection.h"
+#include "os/connect/net_detail.h"
 #include "svc/connect/wifi_service.h"
 
 namespace mister::fw {
@@ -17,6 +18,10 @@ struct ConnectPaths {
     std::string_view conf = kWpaConf;
     std::string_view net_class = svc::connect::kNetClassRoot;
     std::string_view bus_socket = os::connect::DbusConnection::kSystemBusSocket;
+
+    std::string_view net_route = os::connect::NetProbePaths{}.route;
+    std::string_view resolv = os::connect::NetProbePaths{}.resolv;
+    std::string_view lease_dir = os::connect::NetProbePaths{}.lease_dir;
 };
 
 }

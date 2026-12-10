@@ -54,6 +54,7 @@ BrowserSession::Request SlotPickHost::browser_request(
     BrowserSession::Request r;
     r.extensions = it.ext_list;
     r.scan.include_dirs = true;
+    r.start_path = start_for_(row, it.store_name);
 
     const std::string_view home = browse_home_(it);
     r.games_dir = home;
@@ -79,6 +80,17 @@ std::string_view SlotPickHost::browse_home_(const OptionItem& it) const noexcept
     const std::string_view el = it.ext_list;
     const bool cue_row = !env_.cue_dir.empty() && infra::istarts_with(el, "CUE");
     return cue_row ? std::string_view{env_.cue_dir} : std::string_view{env_.core_dir};
+}
+
+std::string SlotPickHost::start_for_(proto::FileRowId row, bool stored) const {
+    if (b_.starts) {
+        const std::string_view last = b_.starts->get(env_.conf_gen, row);
+        if (!last.empty())
+            return std::string{last};
+    }
+    if (stored && b_.files)
+        return app::read_remembered_path(*b_.files, env_.file_stem, row);
+    return {};
 }
 
 void SlotPickHost::arm_(const OptionItem& it, proto::FileRowId row) noexcept {
@@ -153,6 +165,8 @@ Transition SlotPickHost::eject(const OptionItem& it) {
 }
 
 void SlotPickHost::unmount_(proto::FileRowId row) {
+    if (b_.starts)
+        b_.starts->forget(env_.conf_gen, row);
     if (pending_store_
         && b_.names
         && !b_.names->save_path(env_.file_stem, proto::FileRowId::mount(row.index), {})) {
@@ -179,6 +193,8 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
         if (!b_.names->save_path(env_.file_stem, *pending_row_, path))
             refusals_.add();
     }
+    if (b_.starts)
+        b_.starts->set(env_.conf_gen, *pending_row_, path);
 
     switch (pending_row_->kind) {
         case proto::FileRowKind::Mount:
@@ -226,6 +242,8 @@ Transition SlotPickHost::on_clear() {
     if (!b_.names->save_path(env_.file_stem, proto::FileRowId::file(pending_row_->index), {})) {
         refusals_.add();
     }
+    if (b_.starts)
+        b_.starts->forget(env_.conf_gen, *pending_row_);
     if (b_.info)
         b_.info->info(app::InfoId::OptionCleared);
     return Transition::close_all();

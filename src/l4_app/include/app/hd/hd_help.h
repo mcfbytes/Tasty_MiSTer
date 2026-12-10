@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "app/hd/page_description.h"
+
 namespace mister::app::hd {
 
 struct HdHelp {
@@ -21,12 +23,16 @@ struct HdHelp {
     std::uint8_t count = 0;
 };
 
-[[nodiscard]] constexpr HdHelp::Glyph hd_help_glyph(char key) noexcept {
+[[nodiscard]] constexpr HdHelp::Glyph hd_help_glyph(
+    char key,
+    PageDescription::Confirm confirm = PageDescription::Confirm::South
+) noexcept {
+    const bool east = confirm == PageDescription::Confirm::East;
     switch (key) {
         case 'A':
-            return HdHelp::Glyph::South;
+            return east ? HdHelp::Glyph::East : HdHelp::Glyph::South;
         case 'B':
-            return HdHelp::Glyph::East;
+            return east ? HdHelp::Glyph::South : HdHelp::Glyph::East;
         case 'X':
             return HdHelp::Glyph::West;
         case 'Y':
@@ -36,7 +42,11 @@ struct HdHelp {
     }
 }
 
-[[nodiscard]] constexpr HdHelp hd_help(std::string_view footer, HdHelp::Lr lr) noexcept {
+[[nodiscard]] constexpr HdHelp hd_help(
+    std::string_view footer,
+    HdHelp::Lr lr,
+    PageDescription::Confirm confirm = PageDescription::Confirm::South
+) noexcept {
     HdHelp out{};
     const auto push = [&out](HdHelp::Glyph g, std::string_view label) {
         if (out.count < HdHelp::kMaxItems)
@@ -50,15 +60,15 @@ struct HdHelp {
         return s;
     };
     if (trim(footer).empty()) {
-        push(HdHelp::Glyph::South, "Select");
-        push(HdHelp::Glyph::East, "Back");
+        push(hd_help_glyph('A', confirm), "Select");
+        push(hd_help_glyph('B', confirm), "Back");
     }
     std::string_view rest = footer;
     while (!(rest = trim(rest)).empty()) {
         const std::size_t cut = rest.find("  ");
         const std::string_view item = rest.substr(0, cut);
         rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut);
-        const HdHelp::Glyph g = item.size() > 2 && item[1] == ' ' ? hd_help_glyph(item[0])
+        const HdHelp::Glyph g = item.size() > 2 && item[1] == ' ' ? hd_help_glyph(item[0], confirm)
                                                                   : HdHelp::Glyph::None;
         push(g, g == HdHelp::Glyph::None ? item : trim(item.substr(2)));
     }

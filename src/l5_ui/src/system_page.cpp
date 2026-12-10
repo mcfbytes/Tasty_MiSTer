@@ -20,6 +20,7 @@
 #include "ui/draw_classic.h"
 #include "ui/free_space.h"
 #include "ui/osd_renderer.h"
+#include "ui/osd_style_preference.h"
 #include "ui/osd_tree.h"
 #include "ui/page_ask.h"
 #include "ui/page_row.h"
@@ -738,7 +739,9 @@ Transition SystemPage::use_hd_() {
     }
     if (!write_setting_(svc::SettingId::OsdStyle, svc::SettingNumber::of_enum(app::OsdStyle::Hd)))
         refusals_.add();
-    return Transition::choose_hd_style();
+    if (style_)
+        style_->choose_hd();
+    return Transition::close_all();
 }
 
 Transition SystemPage::toggle_autosave_() {
@@ -801,9 +804,10 @@ Transition SystemPage::open_cores_(bool recents_first) {
 
 std::unique_ptr<SystemPage> make_system_page(
     const SystemFacts& facts,
-    const SessionFacts& session
+    const SessionFacts& session,
+    infra::OptRef<OsdStylePreference> style
 ) {
-    return std::make_unique<SystemPage>(facts, session);
+    return std::make_unique<SystemPage>(facts, session, style);
 }
 
 const char* system_row_text(SystemRow r) noexcept {

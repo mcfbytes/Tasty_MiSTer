@@ -19,26 +19,30 @@
 #include "svc/input/mapping_wizard.h"
 #include "ui/page.h"
 #include "ui/joymap_blob.h"
+#include "ui/joymap_prompt.h"
 #include "svc/types.h"
 
 namespace mister::app::recents {
 class UiWriteLane;
 }
 
+namespace mister::svc {
+class Vfs;
+}
+
 namespace mister::ui {
 
-enum class MapScope : std::uint8_t { System, Core };
+[[nodiscard]] bool persist_joymap(
+    const app::input::CaptureHit& lock,
+    std::string_view core,
+    std::span<const std::uint32_t> words,
+    app::recents::UiWriteLane& writes
+);
 
-struct JoyMapPrompt {
-    BlobWord word{};
-    FixedStr<32, StrFit::Clip> name{};
-
-    std::string_view text() const noexcept { return name.view(); }
-};
-
-[[nodiscard]] std::vector<JoyMapPrompt> build_joymap_prompts(
-    MapScope scope,
-    std::string_view j_names
+[[nodiscard]] std::optional<JoyMapBlob> load_joymap(
+    const app::input::CaptureHit& lock,
+    std::string_view core,
+    const svc::Vfs& files
 );
 
 class JoyMapPage final : public Page {

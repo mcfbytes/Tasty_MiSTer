@@ -10,6 +10,7 @@
 #include "infra/opt_ref.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
+#include "infra/xthread/wake_flag.h"
 #include "menu_wires.h"
 #include "os/process_title.h"
 #include "proto/osd_rotation.h"
@@ -75,11 +76,25 @@ MenuBlock::MenuBlock(
           .recipe = ui::TerminalRecipe::stock()
       }},
       browse_source_{plat.vfs},
-      connect_{plat.connect, wires.connect, parts.ground.wakes.connect_wake, verdict},
+      connect_{
+          plat.connect,
+          wires.connect,
+          parts.ground.wakes.connect_wake,
+          parts.wires.bt_idle,
+          verdict
+      },
+      config_latch_{},
       settings_{ui::SettingsPort::Wiring{
           .config = parts.cells.config,
           .view = parts.session.owner.settings_view_cell(),
-          .asks = infra::OptRef<app::UiRequestRing>{parts.session.owner.ui_requests()}
+          .asks = infra::OptRef<app::UiRequestRing>{parts.session.owner.ui_requests()},
+          .follower = infra::OptRef<ui::IConfigFollower>{config_latch_}
+      }},
+      controllers_{ui::ControllerPort::Wiring{
+          .roster = infra::OptRef<const app::input::DeviceRosterCell>{parts.wires.device_roster},
+          .ends = infra::OptRef<const app::input::JoyMapEnds>{parts.wires.joymap},
+          .players_reset = infra::OptRef<xthread::WakeFlag>{parts.wires.players_reset},
+          .notice = infra::OptRef<const app::input::InputNoticeCell>{parts.wires.input_notice}
       }},
 
       ui_model_{ui::MenuModel::Wiring{
@@ -110,10 +125,15 @@ MenuBlock::MenuBlock(
           .terminal = infra::OptRef<ui::FbTerminalHost>{fb_terminal_host_},
           .filters = infra::OptRef<app::VideoFilterDesk>{parts.wires.video.filters()},
           .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()},
+          .bootcore = infra::OptRef<const app::BootcoreCell>{parts.wires.bootcore},
+          .video_geometry = infra::OptRef<const app::VideoGeometryCell>{parts.wires.video
+                                                                            .geometry_cell()},
+          .doc_reads = infra::OptRef<app::DocReadLane>{parts.wires.doc_reads},
+          .script_output = infra::OptRef<const app::ScriptOutputCell>{parts.session.owner
+                                                                          .script_output_cell()},
           .disk_activity = parts.cells.disk_activity,
           .ini = parts.cells.ini
       },
-      host_facts_{plat.vfs, parts.wires.clock, ui_model_, plat.kernel_rt},
       ui_sink_{UiSink::Wiring{
           .menu = ui_model_,
           .ctx = ui_context_,
@@ -133,6 +153,24 @@ MenuBlock::MenuBlock(
           wires.hd,
           parts.ground.wakes.hd_wake,
           verdict},
+      hd_fatal_{wires.hd_fatal},
+
+      status_{ui::StatusPort::Wiring{
+          .vitals = parts.wires.host_vitals.viewer(),
+          .services = infra::OptRef<const app::ServicesViewCell>{parts.wires.services_view},
+          .link_counters = infra::OptRef<const app::DiagCountersCell>{parts.wires.diag_counters},
+          .video = infra::OptRef<const app::VideoStatsCell>{parts.wires.video.stats_cell()},
+          .osd_status = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
+          .ini_problems = infra::OptRef<const app::IniProblemsCell>{parts.cells.ini_problems}
+      }},
+      core_{ui::CorePort::Wiring{
+          .occupancy = infra::OptRef<const app::SlotOccupancyCell>{parts.wires.slot_occupancy},
+          .choice = infra::OptRef<const app::LoadChoiceCell>{parts.wires.load_choice},
+          .uart = infra::OptRef<const app::UartViewCell>{parts.wires.uart_view},
+          .save_states = infra::OptRef<const app::SaveStateFactsCell>{parts.cells.states_facts}
+      }},
+
+      host_facts_{read_boot_facts(plat), connect_.port(), status_, ui_model_},
       ui_round_{
           parts.wires.osd,
           ui::UiRound::InputEnds{
@@ -160,6 +198,8 @@ MenuBlock::MenuBlock(
               .save_director = infra::opt_ref_of(&parts.session.owner.save_director_cell()),
               .menu_focus = infra::OptRef<app::MenuFocusCell>{parts.cells.menu_focus},
               .info_notices = infra::opt_ref_of(&parts.cells.info_notices),
+              .fatal = infra::OptRef<app::hd::HdFatalCell>{wires.hd_fatal},
+              .main_stop = infra::OptRef<xthread::WakeFlag>{parts.wires.main_stop},
           }
       },
       save_states_{app::SaveStateAttach::Wiring{
@@ -185,6 +225,22 @@ MenuBlock::MenuBlock(
 
     mgl_pump_.set_info(infra::OptRef<app::InfoSink>{info_sink_});
     ui_context_.info = infra::OptRef<app::InfoSink>{info_sink_};
+    ui_context_.status_port = infra::OptRef<ui::StatusPort>{status_};
+    ui_context_.core = infra::OptRef<ui::CorePort>{core_};
+    ui_context_.controllers = infra::OptRef<ui::ControllerPort>{controllers_};
+    ui_context_.menu_lock = infra::OptRef<ui::MenuLock>{ui_model_.lock()};
+
+    config_latch_.bind(
+        UiConfigLatch::Targets{
+            .ctx = ui_context_,
+            .sink = ui_sink_,
+            .model = ui_model_,
+            .recents = stores_.recents_,
+            .renderer = infra::OptRef<ui::OsdRenderer>{ui_round_.renderer()},
+            .fb = infra::OptRef<app::HpsFramebuffer>{hps_fb_},
+            .hd = hd_.screen()
+        }
+    );
 }
 
 SessionMode::Face::Parts MenuBlock::parts() noexcept {
@@ -206,6 +262,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
             },
         .ui_pages = infra::OptRef{ui_round_.page_cell()},
         .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
+        .hd_fatal = infra::OptRef<const app::hd::HdFatalCell>{hd_fatal_},
     };
 }
 
@@ -227,6 +284,14 @@ void MenuBlock::on_route_pages(app::ICmdVerbSink& route) noexcept {
 void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
     ui_context_.bt_reset_before_pair = c.values().bt_reset_before_pair != 0;
     ui_context_.osd_rotation = proto::osd_rotation_of_ini(c.values().osd_rotate);
+    ui_context_.menu = ui::menu_knobs_of(c);
+    {
+
+        const mister::SeatScope seeds_as_ui{mister::SeatTag::Ui};
+        ui_model_.set_menu_knobs(ui_context_.menu);
+    }
+    config_latch_.latch_font(c.values().font);
+    hps_fb_.set_shrink(app::FbShrink::of_ini(c.values().fb_size));
     ui_sink_.set_log_file_entry(c.values().log_file_entry != 0);
     stores_.latch(c);
 
@@ -234,6 +299,8 @@ void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
     ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
     hd_.latch(c);
     connect_.latch(clock_);
+
+    config_latch_.seed(c);
 }
 
 std::optional<app::hd::HdOsdMain> MenuBlock::on_make_hd_main(const MainCx& cx) noexcept {

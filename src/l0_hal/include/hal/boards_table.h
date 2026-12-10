@@ -118,7 +118,8 @@ inline constexpr BoardProfile kDe10Profile{
          .fb_device = "/dev/fb0",
          .vsync_device = "/dev/fb0",
          .scanout = ScanoutDecl::by_core(),
-         .output = OutputDecl::negotiated()},
+         .output = OutputDecl::negotiated(),
+         .scaler = {.filters = ScalerFilters::Taken}},
 
     .kernel =
         {.doorbell_prefix = "mister_f2h_irq",
@@ -315,7 +316,9 @@ inline constexpr BoardProfile kDe25Profile{
                   .height = os::ScreenLines{1080},
                   .refresh = RefreshHz{60}}
              }
-         )},
+         ),
+
+         .scaler = {.filters = Provisional<ScalerFilters>{ScalerFilters::Taken}}},
     .kernel =
         {.doorbell_prefix = "mister_f2h_irq",
          .sd_block = "mmcblk0",

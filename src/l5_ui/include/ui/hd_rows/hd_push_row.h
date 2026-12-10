@@ -25,6 +25,8 @@ public:
         PageArg arg{};
         app::hd::RowTier tier = app::hd::RowTier::Place;
         app::hd::IconId icon = app::hd::IconId::None;
+
+        std::optional<RowKey> key{};
     };
 
     explicit HdPushRow(const Spec& spec) noexcept : spec_(spec) {}

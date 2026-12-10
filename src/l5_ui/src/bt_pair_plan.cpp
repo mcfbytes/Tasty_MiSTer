@@ -13,6 +13,7 @@
 #include "ui/hd_plan_inputs.h"
 #include "ui/slot_range.h"
 #include "ui/page_context.h"
+#include "ui/privacy_mask.h"
 
 namespace mister::ui {
 namespace {
@@ -162,8 +163,7 @@ app::hd::PageDescription::Row BtPairPlan::slot_describe(SlotId slot) const {
     if (!row)
         return connect_row(RowKind::Action, {});
     const std::string_view mark = row->connected ? "connected" : (row->paired ? "paired" : "");
-    const std::string name{row->name.empty() ? row->addr.format().view() : row->name.view()};
-    return connect_row(RowKind::Value, name, mark);
+    return connect_row(RowKind::Value, bt_row_name(*row, privacy_mask_of(ctx_)), mark);
 }
 
 bool BtPairPlan::answer_(svc::connect::PromptAnswer answer) {

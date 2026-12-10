@@ -122,7 +122,7 @@ Ex<void> CheatStore::open(
         recs_.push_back(std::move(r));
     }
     sort_();
-    ++opens_;
+    opens_ = opens_.next();
     return {};
 }
 
@@ -144,7 +144,7 @@ void CheatStore::take(const CheatCatalog& cat) {
         r.loaded = true;
         recs_.push_back(std::move(r));
     }
-    ++opens_;
+    opens_ = opens_.next();
 }
 
 bool CheatStore::in_range_(RowIndex i) const noexcept {

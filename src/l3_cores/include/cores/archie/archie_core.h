@@ -43,6 +43,8 @@ public:
     static constexpr IoIndex kFloppy0Slot{0};
     static constexpr IoIndex kFloppy1Slot{1};
     static constexpr IoIndex kRomSlot{4};
+    static constexpr IoIndex kHdd0Slot{2};
+    static constexpr IoIndex kHdd1Slot{3};
     static constexpr std::size_t kFloppies = 2;
 
     static constexpr IoIndex kRomIndex{1};
@@ -79,6 +81,11 @@ public:
     [[nodiscard]] std::optional<mra::NvramSave> save_image() const noexcept override;
 
     [[nodiscard]] std::string_view rom_path() const noexcept { return cfg_.rom_img.view(); }
+
+    [[nodiscard]] std::span<const ArchieConfig::Path, ArchieConfig::kHddUnits>
+    hdd_paths() const noexcept {
+        return cfg_.hdd_img;
+    }
 
 private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;

@@ -84,6 +84,7 @@ public:
                 .doorbell_nodes = hal::doorbell_nodes(*row_),
                 .aperture_node = hal::aperture_node(*row_),
                 .video = row_->video,
+                .pixel_pll = p.pixel_pll(),
                 .kernel = row_->kernel,
                 .threads = row_->threads,
                 .exec = **exec_,

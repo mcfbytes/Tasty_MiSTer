@@ -15,6 +15,7 @@
 #include "infra/affine.h"
 #include "infra/decimal_text.h"
 #include "infra/index_range.h"
+#include "infra/percent.h"
 #include "os/connect/dbus_serial.h"
 
 namespace mister::os::connect {
@@ -142,6 +143,10 @@ struct WireU8 {
     }
 
     [[nodiscard]] constexpr char as_char() const noexcept { return static_cast<char>(v); }
+
+    [[nodiscard]] constexpr std::optional<infra::Percent> as_percent() const noexcept {
+        return infra::Percent::of(v);
+    }
 
     constexpr void store_le(std::span<std::byte> out) const noexcept { out[0] = le_bytes()[0]; }
 

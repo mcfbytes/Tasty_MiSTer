@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "infra/percent.h"
 #include "proto/types.h"
 
 namespace mister::cores {
@@ -41,6 +42,10 @@ struct Progress {
 
         const std::uint32_t landed = done * steps / total;
         return std::min(landed, steps);
+    }
+
+    [[nodiscard]] constexpr infra::Percent percent() const noexcept {
+        return infra::Percent::share(done, infra::Percent::Whole{total});
     }
 
     friend constexpr bool operator==(Progress, Progress) = default;

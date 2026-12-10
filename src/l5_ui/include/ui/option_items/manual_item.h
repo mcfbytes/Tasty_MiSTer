@@ -9,6 +9,8 @@
 namespace mister::ui {
 
 class ManualItem final : public OptionItem {
+    TASTY_SEAT_RESIDENT(Ui);
+
 public:
     ManualItem() noexcept : OptionItem(Kind::Manual) {}
 
@@ -18,6 +20,8 @@ private:
     std::optional<app::hd::PageDescription::Row> on_describe(const Look& look) const override;
     Transition on_select(IOptionHost& host) const override;
     Transition on_step(CycleDir dir, proto::FieldValue value, IOptionHost& host) const override;
+
+    std::string rel_;
 };
 
 }

@@ -44,6 +44,9 @@ public:
     void record(const app::Event::MountRefused& a, const app::Event::Head& h) noexcept;
     void record(const app::Event::LoadForecast& a, const app::Event::Head& h) noexcept;
     void record(const app::Event::SettingWritten& a, const app::Event::Head& h) noexcept;
+    void record(const app::Event::HostEdited& a, const app::Event::Head& h) noexcept;
+    void record(const app::Event::TrialAnswered& a, const app::Event::Head& h) noexcept;
+    void record(const app::Event::RescueAnswered& a, const app::Event::Head& h) noexcept;
 
     void record_misrouted() noexcept;
 

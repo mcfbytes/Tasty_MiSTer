@@ -169,6 +169,92 @@ Plat*& shared_platform() {
             return ::IconId::MarkNotSaved;
         case IconId::MarkUnsaved:
             return ::IconId::MarkUnsaved;
+        case IconId::NetWired:
+            return ::IconId::NetWired;
+        case IconId::NetNone:
+            return ::IconId::NetNone;
+        case IconId::WifiBars0:
+            return ::IconId::WifiBars0;
+        case IconId::WifiBars1:
+            return ::IconId::WifiBars1;
+        case IconId::WifiBars2:
+            return ::IconId::WifiBars2;
+        case IconId::WifiBars3:
+            return ::IconId::WifiBars3;
+        case IconId::WifiBars4:
+            return ::IconId::WifiBars4;
+        case IconId::BtOff:
+            return ::IconId::BtOff;
+        case IconId::BtConnected:
+            return ::IconId::BtConnected;
+        case IconId::BtPairing:
+            return ::IconId::BtPairing;
+        case IconId::RealTime:
+            return ::IconId::RealTime;
+        case IconId::Saved:
+            return ::IconId::Saved;
+        case IconId::Profile:
+            return ::IconId::Profile;
+        case IconId::Sdram:
+            return ::IconId::Sdram;
+        case IconId::SdCard:
+            return ::IconId::SdCard;
+        case IconId::UsbDrive:
+            return ::IconId::UsbDrive;
+        case IconId::NetShare:
+            return ::IconId::NetShare;
+        case IconId::Lock:
+            return ::IconId::Lock;
+        case IconId::Clock:
+            return ::IconId::Clock;
+        case IconId::Services:
+            return ::IconId::Services;
+        case IconId::Play:
+            return ::IconId::Play;
+        case IconId::Disc:
+            return ::IconId::Disc;
+        case IconId::Media:
+            return ::IconId::Media;
+        case IconId::SaveState:
+            return ::IconId::SaveState;
+        case IconId::LoadState:
+            return ::IconId::LoadState;
+        case IconId::Cheat:
+            return ::IconId::Cheat;
+        case IconId::Reset:
+            return ::IconId::Reset;
+        case IconId::Home:
+            return ::IconId::Home;
+        case IconId::CoreOptions:
+            return ::IconId::CoreOptions;
+        case IconId::Keyboard:
+            return ::IconId::Keyboard;
+        case IconId::Mouse:
+            return ::IconId::Mouse;
+        case IconId::Wheel:
+            return ::IconId::Wheel;
+        case IconId::LightGun:
+            return ::IconId::LightGun;
+        case IconId::FightStick:
+            return ::IconId::FightStick;
+        case IconId::Usb:
+            return ::IconId::Usb;
+        case IconId::Battery0:
+            return ::IconId::Battery0;
+        case IconId::Battery1:
+            return ::IconId::Battery1;
+        case IconId::Battery2:
+            return ::IconId::Battery2;
+        case IconId::Battery3:
+            return ::IconId::Battery3;
+        case IconId::Battery4:
+            return ::IconId::Battery4;
+        case IconId::BatteryCharging:
+            return ::IconId::BatteryCharging;
+        case IconId::BatteryUnknown:
+            return ::IconId::BatteryUnknown;
+        case IconId::PlayerChip:
+            return ::IconId::PlayerChip;
         case IconId::kCount:
             break;
     }
@@ -231,6 +317,73 @@ Plat*& shared_platform() {
     std::unreachable();
 }
 
+[[nodiscard]] ::CanvasKind slint_canvas_kind(CanvasModel::Kind kind) noexcept {
+    switch (kind) {
+        case CanvasModel::Kind::None:
+            return ::CanvasKind::None;
+        case CanvasModel::Kind::PadPrompt:
+            return ::CanvasKind::PadPrompt;
+        case CanvasModel::Kind::Tester:
+            return ::CanvasKind::Tester;
+    }
+    std::unreachable();
+}
+
+[[nodiscard]] ::PadState pad_state(const CanvasModel& canvas, PadPart part) noexcept {
+    if (canvas.held.contains(part))
+        return ::PadState::Pressed;
+    return canvas.highlight == part ? ::PadState::Lit : ::PadState::Idle;
+}
+
+[[nodiscard]] ::PadLights pad_lights(const CanvasModel& c) noexcept {
+    ::PadLights out{};
+    out.dpad_up = pad_state(c, PadPart::DpadUp);
+    out.dpad_down = pad_state(c, PadPart::DpadDown);
+    out.dpad_left = pad_state(c, PadPart::DpadLeft);
+    out.dpad_right = pad_state(c, PadPart::DpadRight);
+    out.south = pad_state(c, PadPart::South);
+    out.east = pad_state(c, PadPart::East);
+    out.west = pad_state(c, PadPart::West);
+    out.north = pad_state(c, PadPart::North);
+    out.l1 = pad_state(c, PadPart::L1);
+    out.r1 = pad_state(c, PadPart::R1);
+    out.l2 = pad_state(c, PadPart::L2);
+    out.r2 = pad_state(c, PadPart::R2);
+    out.select = pad_state(c, PadPart::Select);
+    out.start = pad_state(c, PadPart::Start);
+    out.menu = pad_state(c, PadPart::Menu);
+    out.left_stick = pad_state(c, PadPart::LeftStick);
+    out.right_stick = pad_state(c, PadPart::RightStick);
+    return out;
+}
+
+[[nodiscard]] ::CanvasView canvas_view(const CanvasModel& c) {
+    ::CanvasView out{};
+    out.kind = slint_canvas_kind(c.kind);
+    out.lights = pad_lights(c);
+    out.step_text = slint::SharedString{c.step.label().c_str()};
+    out.prompt = slint::SharedString{c.prompt.c_str()};
+    out.device = slint::SharedString{c.device.c_str()};
+    out.plot_shown = c.plot.shown;
+    out.plot_x = c.plot.x.as_thousandths();
+    out.plot_y = c.plot.y.as_thousandths();
+    out.plot_ring = c.plot.ring.as_thousandths();
+    return out;
+}
+
+[[nodiscard]] std::vector<::CanvasBar> canvas_bars(const CanvasModel& c) {
+    std::vector<::CanvasBar> out;
+    for (const AxisBar& bar : c.bars) {
+        if (bar.name.empty())
+            break;
+        ::CanvasBar row{};
+        row.name = slint::SharedString{bar.name.c_str()};
+        row.level = bar.level.as_thousandths();
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
 [[nodiscard]] MenuRow menu_row(const PageDescription::Row& row, const HdTheme& theme) {
     MenuRow out{};
     out.label = slint::SharedString{row.label.c_str()};
@@ -249,7 +402,7 @@ Plat*& shared_platform() {
     out.selected = row.selected;
     out.enabled = row.enabled;
     out.steps = row.steps;
-    out.fill = static_cast<int>(row.fill.count());
+    out.fill = row.fill.part_of(kSlintFillScale);
     out.tier = slint_tier(row.tier);
     if (row.tier == RowTier::Shelf) {
         const HdTint tint = hd_core_tint(theme, row.value.view());
@@ -273,33 +426,25 @@ Plat*& shared_platform() {
     return out;
 }
 
-using StatusText = FixedStr<kHdStatusLineWidth.size() + 1, StrFit::Clip>;
-
-struct StatusSlotTag {
-    bool HdStatusSlots::* lit;
-    std::string_view tag;
-};
-
-constexpr std::array<StatusSlotTag, 2> kStatusSlotTags{{
-    {&HdStatusSlots::bluetooth, kHdBluetoothTag},
-    {&HdStatusSlots::rt, kHdRtTag},
-}};
-
-[[nodiscard]] StatusText status_text(const HdStatusSlots& slots) noexcept {
-    StatusText out{};
-    const auto add = [&out](std::string_view tag) {
-        if (!out.empty())
-            (void)out.append(kHdStatusTagGap);
-        (void)out.append(tag);
-    };
-    for (const StatusSlotTag& slot : kStatusSlotTags) {
-        if (slots.*slot.lit)
-            add(slot.tag);
+[[nodiscard]] HeaderStatus header_status(const HdStatusSlots& slots) {
+    std::vector<::IconId> icons;
+    for (const IconId icon : slots.icons) {
+        if (icon != IconId::None)
+            icons.push_back(slint_icon(icon));
     }
-    for (const HdIndicatorTag& row : kHdIndicatorTags) {
-        if (slots.indicators.contains(row.id))
-            add(row.tag);
+    std::vector<HeaderMark> marks;
+    for (const HdIndicatorMark& row : kHdIndicatorMarks) {
+        if (!slots.indicators.contains(row.id))
+            continue;
+        HeaderMark mark{};
+        mark.icon = slint_icon(row.icon);
+        mark.word = shared(row.word);
+        marks.push_back(std::move(mark));
     }
+    HeaderStatus out{};
+    out.icons = std::make_shared<slint::VectorModel<::IconId>>(std::move(icons));
+    out.clock = shared(slots.clock.view());
+    out.marks = std::make_shared<slint::VectorModel<HeaderMark>>(std::move(marks));
     return out;
 }
 
@@ -310,20 +455,19 @@ struct NoteSpace {
 };
 
 [[nodiscard]] NoteSpace note_space(const HdMetrics& m, const PageDescription& page) noexcept {
-    constexpr std::int32_t kLeadNum = 5;
-    constexpr std::int32_t kLeadDen = 4;
+    constexpr Ratio kLead{.num = Ratio::Term::of(5), .den = Ratio::Term::of(4)};
     constexpr RowCount kOneLine{1};
     constexpr RowCount kFrameSides{2};
-    constexpr std::int32_t kLowTier = 540;
+    constexpr HdPx kLowTier{540};
     constexpr RowCount kHelpLines{2};
 
-    const RowPitch caption_line{m.font_caption * kLeadNum / kLeadDen};
-    const RowPitch small_line{m.font_small * kLeadNum / kLeadDen};
+    const RowPitch caption_line = m.font_caption.scaled_down(kLead).pitch();
+    const RowPitch small_line = m.font_small.scaled_down(kLead).pitch();
     NoteSpace out{};
     if (!page.banner.empty())
         out.banner_h = kOneLine.extent(caption_line)
-            + kFrameSides.extent(RowPitch{m.card_pad + m.stroke})
-            + kOneLine.extent(RowPitch{m.gap});
+            + kFrameSides.extent((m.card_pad + m.stroke).pitch())
+            + kOneLine.extent(m.gap.pitch());
     if (!page.help.empty() || !page.key_line.empty()) {
         out.key_h = kOneLine.extent(small_line);
         const RowCount lines = m.tier <= kLowTier ? kOneLine : kHelpLines;
@@ -333,8 +477,8 @@ struct NoteSpace {
 }
 
 [[nodiscard]] HdMetrics with_notes(HdMetrics m, const NoteSpace& space) noexcept {
-    m.list_top = space.banner_h.over(m.list_top);
-    m.help_top = space.notes_h.under(m.help_top);
+    m.list_top = m.list_top.grown_by(space.banner_h);
+    m.help_top = m.help_top.shrunk_by(space.notes_h);
     return m;
 }
 
@@ -390,6 +534,7 @@ struct Scene {
     std::shared_ptr<slint::VectorModel<MenuRow>> choices{};
     std::shared_ptr<slint::VectorModel<MenuRow>> hub{};
     std::shared_ptr<slint::VectorModel<HelpItem>> help{};
+    std::shared_ptr<slint::VectorModel<::CanvasBar>> canvas_bars{};
     std::optional<HdOsdStatus::Badge> badge{};
     HdStatusSlots status_slots{};
     bool drawn = false;
@@ -426,9 +571,6 @@ struct SlintRasterOf<C>::Impl {
     void push_theme() {
         if (!scene || !scene->ui || !have_theme)
             return;
-        const auto px = [](std::int32_t v) {
-            return static_cast<float>(v);
-        };
         const HdMetrics& m = metrics;
         auto& tok = (*scene->ui)->template global<Theme>();
         tok.set_primary(color_of(theme.primary));
@@ -458,38 +600,40 @@ struct SlintRasterOf<C>::Impl {
         tok.set_weight_normal(400);
         tok.set_weight_selected(500);
         tok.set_weight_bold(700);
-        tok.set_font_title(px(m.font_title));
-        tok.set_font_body(px(m.font_body));
-        tok.set_font_caption(px(m.font_caption));
-        tok.set_font_small(px(m.font_small));
-        tok.set_inset_x(px(m.inset_x));
-        tok.set_inset_y(px(m.inset_y));
-        tok.set_pad_right(px(m.pad_right));
-        tok.set_header_gap(px(m.header_gap));
-        tok.set_list_top(px(space.banner_h.over(m.list_top)));
-        tok.set_help_top(px(m.help_top));
+        tok.set_font_title(m.font_title.as_length());
+        tok.set_font_body(m.font_body.as_length());
+        tok.set_font_caption(m.font_caption.as_length());
+        tok.set_font_small(m.font_small.as_length());
+        tok.set_inset_x(m.inset_x.as_length());
+        tok.set_inset_y(m.inset_y.as_length());
+        tok.set_pad_right(m.pad_right.as_length());
+        tok.set_header_gap(m.header_gap.as_length());
+        tok.set_list_top(m.list_top.grown_by(space.banner_h).as_length());
+        tok.set_help_top(m.help_top.as_length());
         tok.set_banner_h(space.banner_h.as_length());
         tok.set_notes_h(space.notes_h.as_length());
         tok.set_key_h(space.key_h.as_length());
-        tok.set_help_pad(px(m.help_pad));
-        tok.set_gap(px(m.gap));
-        tok.set_row_h(px(m.row_h));
-        tok.set_sep_h(px(hd_sep_h(m.row_h)));
-        tok.set_row_pad(px(m.row_pad));
-        tok.set_card_pad(px(m.card_pad));
-        tok.set_radius_md(px(m.radius_md));
-        tok.set_radius_sm(px(m.radius_sm));
-        tok.set_stroke(px(m.stroke));
+        tok.set_help_pad(m.help_pad.as_length());
+        tok.set_gap(m.gap.as_length());
+        tok.set_row_h(m.row_h.as_length());
+        tok.set_sep_h(hd_sep_h(m.row_h).as_length());
+        tok.set_row_pad(m.row_pad.as_length());
+        tok.set_card_pad(m.card_pad.as_length());
+        tok.set_radius_md(m.radius_md.as_length());
+        tok.set_radius_sm(m.radius_sm.as_length());
+        tok.set_stroke(m.stroke.as_length());
         tok.set_hair(1.f);
-        tok.set_focus_stroke(px(m.focus_stroke));
-        tok.set_ring_w(px(m.ring_w));
-        tok.set_press_edge(px(m.press_edge));
-        tok.set_glyph(px(m.glyph));
+        tok.set_focus_stroke(m.focus_stroke.as_length());
+        tok.set_ring_w(m.ring_w.as_length());
+        tok.set_press_edge(m.press_edge.as_length());
+        tok.set_glyph(m.glyph.as_length());
         tok.set_icon(m.icon.as_length());
         tok.set_icon_hub(m.icon_hub.as_length());
-        tok.set_button_h(px(m.button_h));
-        tok.set_track_h(px(m.track_h));
-        tok.set_pixel(px(hd_art_pixel(m, traits.pixel_em)));
+        tok.set_row_icon(m.icon.as_length());
+        tok.set_high_contrast(theme.reading.contrast == HdContrast::High);
+        tok.set_button_h(m.button_h.as_length());
+        tok.set_track_h(m.track_h.as_length());
+        tok.set_pixel(hd_art_pixel(m, traits.pixel_em).as_length());
     }
 
     void apply_size() {
@@ -516,8 +660,11 @@ struct SlintRasterOf<C>::Impl {
             OutputPixels::of(std::max(0, next.surface.w)),
             OutputPixels::of(std::max(0, card.h))
         };
-        card_metrics = hd_snap_type(hd_metrics(size), traits.pixel_em);
-        metrics = hd_under_band(card_metrics, next.band.h);
+        card_metrics = hd_snap_type(
+            hd_reading_type(hd_metrics(size), theme.reading.text),
+            traits.pixel_em
+        );
+        metrics = hd_under_band(card_metrics, HdPx::of(next.band.h));
     }
 
     const PageDescription& fit(const PageDescription& page) {
@@ -529,7 +676,12 @@ struct SlintRasterOf<C>::Impl {
         space = note_space(metrics, page);
         const HdMetrics list_m = with_notes(metrics, space);
         const HdMetrics card_m = with_notes(card_metrics, note_space(card_metrics, page));
-        const HdFit f = hd_fit_rows(list_m, page, plan_panel(card_m, page).row_h, fit_top);
+
+        const HdPx card_pitch = plan_panel(card_m, page).row_h;
+        const HdPx pitch = theme.reading.text == HdTextSize::Large
+            ? std::max(card_pitch, list_m.row_h)
+            : card_pitch;
+        const HdFit f = hd_fit_rows(list_m, page, pitch, fit_top);
         fit_top = f.top;
         fitted = f.page;
         return fitted;
@@ -600,11 +752,13 @@ struct SlintRasterOf<C>::Impl {
             [&](const slint::SharedString& v) { ui->set_subtitle_text(v); }
         );
         auto& tok = ui->template global<Theme>();
-        set_if(tok.get_row_h(), static_cast<float>(plan.row_h), [&](float v) { tok.set_row_h(v); });
-        set_if(tok.get_sep_h(), static_cast<float>(plan.sep_h), [&](float v) { tok.set_sep_h(v); });
+        const IconEdge row_icon = page.hub_icons ? metrics.icon_hub : metrics.icon;
+        set_if(tok.get_row_icon(), row_icon.as_length(), [&](float v) { tok.set_row_icon(v); });
+        set_if(tok.get_row_h(), plan.row_h.as_length(), [&](float v) { tok.set_row_h(v); });
+        set_if(tok.get_sep_h(), plan.sep_h.as_length(), [&](float v) { tok.set_sep_h(v); });
         set_if(
             tok.get_list_top(),
-            static_cast<float>(space.banner_h.over(metrics.list_top)),
+            metrics.list_top.grown_by(space.banner_h).as_length(),
             [&](float v) { tok.set_list_top(v); }
         );
         set_if(tok.get_banner_h(), space.banner_h.as_length(), [&](float v) {
@@ -629,19 +783,17 @@ struct SlintRasterOf<C>::Impl {
         set_if(ui->get_choice_stacked(), plan.choice_stacked, [&](bool v) {
             ui->set_choice_stacked(v);
         });
-        set_if(ui->get_main_h(), static_cast<float>(plan.main_h), [&](float v) {
-            ui->set_main_h(v);
-        });
-        set_if(ui->get_pinned_y(), static_cast<float>(plan.pinned_y), [&](float v) {
+        set_if(ui->get_main_h(), plan.main_h.as_length(), [&](float v) { ui->set_main_h(v); });
+        set_if(ui->get_pinned_y(), plan.pinned_y.as_length(), [&](float v) {
             ui->set_pinned_y(v);
         });
-        set_if(ui->get_pinned_h(), static_cast<float>(plan.pinned_h), [&](float v) {
+        set_if(ui->get_pinned_h(), plan.pinned_h.as_length(), [&](float v) {
             ui->set_pinned_h(v);
         });
-        set_if(ui->get_choice_y(), static_cast<float>(plan.choice_y), [&](float v) {
+        set_if(ui->get_choice_y(), plan.choice_y.as_length(), [&](float v) {
             ui->set_choice_y(v);
         });
-        set_if(ui->get_choice_h(), static_cast<float>(plan.choice_h), [&](float v) {
+        set_if(ui->get_choice_h(), plan.choice_h.as_length(), [&](float v) {
             ui->set_choice_h(v);
         });
         set_if(ui->get_across(), hd_runs_across(traits, page), [&](bool v) { ui->set_across(v); });
@@ -734,7 +886,8 @@ struct SlintRasterOf<C>::Impl {
             page.footer.view(),
             plan.steps  ? HdHelp::Lr::Change
                 : walks ? HdHelp::Lr::Move
-                        : HdHelp::Lr::None
+                        : HdHelp::Lr::None,
+            page.confirm
         );
         std::vector<HelpItem> items;
         for (std::uint8_t i = 0; i < help.count; ++i) {
@@ -788,14 +941,28 @@ struct SlintRasterOf<C>::Impl {
         const auto gauge = slint_gauge(page.gauge.kind);
         if (ui->get_loading_gauge() != gauge)
             ui->set_loading_gauge(gauge);
-        constexpr int kFillScale = 100;
-        if (ui->get_loading_fill() != page.gauge.fill.share_of(kFillScale))
-            ui->set_loading_fill(page.gauge.fill.share_of(kFillScale));
+        if (ui->get_loading_fill() != page.gauge.fill.part_of(kSlintFillScale))
+            ui->set_loading_fill(page.gauge.fill.part_of(kSlintFillScale));
         const auto look = slint_look(traits.loading);
         if (ui->get_loading_look() != look)
             ui->set_loading_look(look);
         if (ui->get_loading_motion() != motion.since.count())
             ui->set_loading_motion(motion.since.count());
+    }
+
+    void sync_canvas(const PageDescription& page) {
+        auto& ui = *scene->ui;
+        const bool shown = page.shape == PageDescription::Shape::Canvas;
+        if (ui->get_canvas_shown() != shown)
+            ui->set_canvas_shown(shown);
+        if (!shown)
+            return;
+        const ::CanvasView view = canvas_view(page.canvas);
+        if (!(ui->get_canvas_view() == view))
+            ui->set_canvas_view(view);
+        put<::CanvasBar>(scene->canvas_bars, canvas_bars(page.canvas), [&](auto m) {
+            ui->set_canvas_bars(m);
+        });
     }
 
     void sync_badge(const HdBadgeView& badge) {
@@ -807,7 +974,7 @@ struct SlintRasterOf<C>::Impl {
             scene->badge = badge.badge;
         }
         if (scene->status_slots != badge.slots) {
-            (*scene->ui)->set_status_text(shared(status_text(badge.slots).view()));
+            (*scene->ui)->set_header_status(header_status(badge.slots));
             scene->status_slots = badge.slots;
         }
     }
@@ -868,6 +1035,7 @@ HdDirty SlintRasterOf<C>::render_(
     HdDirty out = band_pass ? draw({}) : HdDirty{};
     impl_->sync(page);
     impl_->sync_loading(page, badge.motion);
+    impl_->sync_canvas(page);
     impl_->sync_badge(badge);
     out = draw(out);
     impl_->scene->drawn = true;

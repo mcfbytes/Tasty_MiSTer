@@ -67,6 +67,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/wired_end.h
   infra/decimal_text.h
   infra/hex_text.h
+  infra/percent.h
   infra/seat_role.h
   infra/serial.h
   infra/prelude.h

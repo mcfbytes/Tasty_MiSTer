@@ -28,6 +28,7 @@
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/status_word.h"
 
 namespace mister::cores::st {
 
@@ -93,11 +94,11 @@ public:
     void stream_closed(const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] Ex<void> set_system_ctrl(std::uint32_t ctrl);
-    [[nodiscard]] Ex<void> set_ext_ctrl(std::uint32_t ext);
+    [[nodiscard]] Ex<void> set_ext_ctrl(st_ctrl::ExtWord ext);
 
     [[nodiscard]] st_ctrl::CtrlWord system_ctrl() const noexcept { return cfg_.system_ctrl; }
 
-    [[nodiscard]] std::uint32_t ext_ctrl() const noexcept { return cfg_.ext_ctrl; }
+    [[nodiscard]] st_ctrl::ExtWord ext_ctrl() const noexcept { return cfg_.ext_ctrl; }
 
     [[nodiscard]] std::uint32_t control_pushes() const noexcept { return control_pushes_; }
 
@@ -158,8 +159,8 @@ private:
 
     [[nodiscard]] Ex<void> eject_hdd_(AcsiTarget target);
     [[nodiscard]] Ex<void> eject_all_();
-    [[nodiscard]] st_ctrl::CtrlWord word_(WordId w) const noexcept;
-    [[nodiscard]] Ex<void> push_word_(WordId w, st_ctrl::CtrlWord v);
+    [[nodiscard]] proto::StatusWord word_(WordId w) const noexcept;
+    [[nodiscard]] Ex<void> push_word_(WordId w, const proto::StatusWord& v);
 
     [[nodiscard]] StOptionRow::Facts facts_() const noexcept;
     [[nodiscard]] Ex<void> apply_write_(const StOptionRow::Write& w);

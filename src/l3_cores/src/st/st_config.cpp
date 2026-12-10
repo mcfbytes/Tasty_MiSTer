@@ -22,10 +22,6 @@ std::uint32_t get_u32(std::span<const std::byte> img, std::size_t off) noexcept 
     return infra::load_le<std::uint32_t>(img.subspan(off).first<4>());
 }
 
-void put_u32(std::span<std::byte> img, std::size_t off, std::uint32_t v) noexcept {
-    infra::store_le<std::uint32_t>(img.subspan(off).first<4>(), v);
-}
-
 std::string_view get_str(std::span<const std::byte> img, std::size_t off) noexcept {
     return infra::text_until_nul(img.subspan(off).first<st_cfg::kPathBytes>());
 }
@@ -71,7 +67,7 @@ void StConfig::encode(std::span<std::byte, st_cfg::kBytes> img) const noexcept {
     put_str(img, st_cfg::kCartImg, cart_img.view());
     put_str(img, st_cfg::kAcsiImg0, acsi_img[AcsiTarget{0}].view());
     put_str(img, st_cfg::kAcsiImg1, acsi_img[AcsiTarget{1}].view());
-    put_u32(img, st_cfg::kExtCtrl, ext_ctrl);
+    ext_ctrl.store_le(img.subspan(st_cfg::kExtCtrl).first<4>());
 }
 
 void StConfig::decode(std::span<const std::byte, st_cfg::kBytes> img) noexcept {
@@ -80,7 +76,7 @@ void StConfig::decode(std::span<const std::byte, st_cfg::kBytes> img) noexcept {
     (void)cart_img.assign(get_str(img, st_cfg::kCartImg));
     (void)acsi_img[AcsiTarget{0}].assign(get_str(img, st_cfg::kAcsiImg0));
     (void)acsi_img[AcsiTarget{1}].assign(get_str(img, st_cfg::kAcsiImg1));
-    ext_ctrl = get_u32(img, st_cfg::kExtCtrl);
+    ext_ctrl = st_ctrl::ExtWord::load_le(img.subspan(st_cfg::kExtCtrl).first<4>());
 }
 
 FixedStr<kConfigPreviewChars, StrFit::Clip> StConfig::preview(ConfigBlob blob) noexcept {

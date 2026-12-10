@@ -24,6 +24,7 @@
 #include "hal/region_decl.h"
 #include "hal/scanout_ask.h"
 #include "hal/phys_region.h"
+#include "hal/pixel_pll.h"
 #include "hal/program_geometry.h"
 #include "hal/thread_map.h"
 #include "hal/video_out_decl.h"
@@ -74,6 +75,7 @@ struct BootParts {
     os::UioLineSpace doorbell_nodes;
     hal::ApertureNodeDecl aperture_node{};
     hal::VideoOutDecl video;
+    const hal::IPixelPll& pixel_pll;
     hal::KernelContract kernel;
 
     infra::OptRef<hal::DiskLamp> disk_lamp{};
@@ -90,6 +92,10 @@ struct BootParts {
     RtEvidence& rt_evidence;
 
     os::KernelRt kernel_rt = os::KernelRt::Unknown;
+
+    std::string_view board_model{};
+
+    bool storage_sd_fallback = false;
 
     std::optional<hal::LinkTimingValues> link_timing;
     hal::ChunkBytes program_chunk;

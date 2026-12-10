@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/atari8/atari8_loader.h"
 
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,8 @@ constexpr proto::FileSize kStackableFirstCart{0x10'0000};
 
 constexpr proto::FileSize kCorinaEepromSpace{0x8'0000};
 
+constexpr std::string_view kChoiceTitle = "Cartridge Type";
+
 [[nodiscard]] proto::FileSize image_bytes(const CartMatch& m, CartForm form, proto::FileSize size) {
     const proto::FileSize body = form == CartForm::Car ? size.after_header(kCarHeaderBytes) : size;
     return m.layout == CartLayout::Corina ? body + kCorinaEepromSpace : body;
@@ -32,6 +35,7 @@ Ex<LoadPlan> Atari8Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
     TASTY_SEAT_BODY(Atari8Loader);
     planned_.reset();
     first_cart_.reset();
+    choices_.clear();
     LoadPlan plan{};
     plan.count = 1;
     const std::optional<CartSlot> slot = cart_slot_of(machine_, ask.index.io());
@@ -49,9 +53,15 @@ Ex<LoadPlan> Atari8Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
     if (auto r = (*file)->read_exact_at(proto::kFileStart, std::as_writable_bytes(std::span(head)));
         !r)
         return std::unexpected(r.error());
-    const auto match = match_carts(cart_table(machine_), form_, head, ask.size).pick(ask.choice);
-    if (!match)
+    const CartMatches matches = match_carts(cart_table(machine_), form_, head, ask.size);
+    const auto match = matches.pick(ask.choice);
+    if (!match) {
+        if (match.error().code == Errc::choice_needed) {
+            for (const CartMatch& m : matches.all())
+                choices_.push_back(m.label);
+        }
         return std::unexpected(match.error());
+    }
     planned_ = *match;
     if (*slot == CartSlot::First && machine_ == Atari8Machine::Computer)
         first_cart_ = image_bytes(*match, form_, ask.size);
@@ -79,6 +89,13 @@ Ex<void> Atari8Loader::finish(infra::OptRef<ICoreWindow>) {
     if (first_cart_)
         memo_.first_cart = *std::exchange(first_cart_, std::nullopt);
     return {};
+}
+
+LoadChoiceList Atari8Loader::choices() const noexcept {
+    TASTY_SEAT_BODY(Atari8Loader);
+    if (choices_.empty())
+        return {};
+    return LoadChoiceList{.title = kChoiceTitle, .labels = choices_};
 }
 
 std::span<const std::uint8_t> Atari8Loader::facts() const noexcept {

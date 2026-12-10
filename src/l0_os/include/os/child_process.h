@@ -7,10 +7,13 @@
 #include <optional>
 #include <span>
 
+#include "infra/decimal_text.h"
 #include "infra/error.h"
+#include "infra/opt_ref.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/unique_fd.h"
 #include "os/process_id.h"
 
 namespace mister::os {
@@ -31,6 +34,8 @@ public:
 
         [[nodiscard]] constexpr bool is_success() const noexcept { return v == 0; }
 
+        [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
+
         friend constexpr bool operator==(ExitStatus, ExitStatus) = default;
     };
 
@@ -45,6 +50,8 @@ public:
         [[nodiscard]] constexpr int shell_status(StatusBase base) const noexcept {
             return base.v + v;
         }
+
+        [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 
         friend constexpr bool operator==(SignalNumber, SignalNumber) = default;
     };
@@ -111,7 +118,10 @@ class ChildProcess {
     TASTY_SEAT_EXEMPT(component);
 
 public:
-    [[nodiscard]] static Ex<ChildProcess> spawn(const ChildProcessSpec& spec);
+    [[nodiscard]] static Ex<ChildProcess> spawn(
+        const ChildProcessSpec& spec,
+        infra::OptRef<const infra::UniqueFd> output = {}
+    );
 
     ChildProcess(ChildProcess&& o) noexcept;
     ChildProcess& operator=(ChildProcess&& o) noexcept;

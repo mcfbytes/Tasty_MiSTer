@@ -13,7 +13,7 @@ namespace mister::app {
 struct CoreFrameRecord {
     std::uint64_t core_frame = 0;
     std::int64_t edge_ns = 0;
-    std::uint32_t epoch = 0;
+    CoreFrameEpoch epoch{};
     CoreEdgeSeq core_seq{};
     infra::Niche<MoviePosition> movie_frame{};
     bool supported = false;

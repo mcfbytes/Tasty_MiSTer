@@ -11,6 +11,7 @@
 #include "ui/page_context.h"
 #include "ui/row_cx.h"
 #include "ui/settings/entry_form.h"
+#include "ui/settings/hd_trial_plan.h"
 #include "ui/settings/modeline_form.h"
 #include "ui/settings/pair_form.h"
 #include "ui/settings/setting_placement.h"
@@ -257,7 +258,11 @@ Transition StructuredValuePlan::save_() {
         refusals_.add();
         return Transition{};
     }
-    if (!access_.write(id_, svc::SettingEdit::assign(*value)))
+    const svc::SettingEdit edit = svc::SettingEdit::assign(*value);
+
+    if (svc::runs_trial(id_))
+        return open_trial(access_, id_, edit);
+    if (!access_.write(id_, edit))
         return Transition{};
     return Transition::pop();
 }

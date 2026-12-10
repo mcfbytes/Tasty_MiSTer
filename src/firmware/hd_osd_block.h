@@ -27,6 +27,8 @@
 
 namespace mister::fw {
 
+[[nodiscard]] app::hd::HdRenderKnobs hd_render_knobs_of(const svc::ConfigSnapshot& c) noexcept;
+
 struct HdOsdBlockWires {
     TASTY_SEAT_EXEMPT(boot);
 

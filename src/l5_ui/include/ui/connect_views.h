@@ -7,6 +7,7 @@
 #include "svc/connect/bt_device_view.h"
 #include "svc/connect/bt_prompt_view.h"
 #include "svc/connect/bt_view.h"
+#include "svc/connect/net_view.h"
 #include "svc/connect/wifi_saved_view.h"
 #include "svc/connect/wifi_scan_view.h"
 #include "svc/connect/wifi_view.h"
@@ -22,6 +23,7 @@ struct ConnectViews {
     std::optional<svc::connect::BtView> bt{};
     std::optional<svc::connect::BtDeviceView> devices{};
     std::optional<svc::connect::BtPromptView> prompt{};
+    std::optional<svc::connect::NetView> net{};
 };
 
 }

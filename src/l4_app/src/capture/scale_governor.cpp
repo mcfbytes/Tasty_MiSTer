@@ -36,7 +36,6 @@ ScaleGovernor::Change ScaleGovernor::on_encoded(
     os::RawMonotonicClock::time_point now
 ) noexcept {
     TASTY_SEAT_BODY(ScaleGovernor);
-    constexpr std::int64_t kPercent = 100;
     Change out{};
     if (!win_start_) {
         win_start_ = now;
@@ -46,9 +45,7 @@ ScaleGovernor::Change ScaleGovernor::on_encoded(
     const std::chrono::nanoseconds span = now - *win_start_;
     if (span < lim_.budget_window || span <= std::chrono::nanoseconds{})
         return out;
-    out.budget_pct = Percent::measured(
-        static_cast<std::uint32_t>(win_cpu_.count() * kPercent / span.count())
-    );
+    out.budget_pct = CpuShare::of(infra::Percent::Spans{.part = win_cpu_, .whole = span});
     out.measured = true;
     if (out.budget_pct > lim_.budget_pct) {
         if (!win_over_.reached(Count{kSustainWindows}))

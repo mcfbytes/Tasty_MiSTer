@@ -42,6 +42,9 @@ public:
     void on(const app::Event::MountRefused& a, const app::Event::Head& h);
     void on(const app::Event::LoadForecast& a, const app::Event::Head& h);
     void on(const app::Event::SettingWritten& a, const app::Event::Head& h);
+    void on(const app::Event::HostEdited& a, const app::Event::Head& h);
+    void on(const app::Event::TrialAnswered& a, const app::Event::Head& h);
+    void on(const app::Event::RescueAnswered& a, const app::Event::Head& h);
     void misrouted(const app::Event& e) noexcept;
 
     [[nodiscard]] std::uint32_t event_misrouted() const noexcept { return event_misrouted_; }

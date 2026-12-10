@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/content_request.h"
+#include "app/slot_occupancy.h"
 #include "app/types.h"
 #include "app/ui_request.h"
 #include "infra/seat.h"
@@ -14,6 +15,7 @@ struct PickedLoad {
     bool opensave = false;
     UiRequest::SaveChoice choice = UiRequest::SaveChoice::User;
     CorrelationTag tag{};
+    SlotSource source = SlotSource::User;
 };
 
 }

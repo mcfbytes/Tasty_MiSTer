@@ -174,24 +174,30 @@ DeviceBlock::DeviceBlock(const BootParts& plat, app::IStopSignal& stop,
           .pad_grant = wires_.device.pad_grant_,
           .pad_route = wires_.device.pad_route_,
           .pad_lease = wires_.device.pad_lease_,
+          .input_rules = wires_.device.input_rules_,
+          .core_frames = wires_.device.core_frames_,
           .clock = ground_.clock,
           .verdict = ground_.verdict,
           .launcher_state = front.launcher_state,
           .launcher_keys = front.launcher_keys,
       }},
-      video_pump_{plat.vfs,
-                  ground_.clock,
-                  plat.video,
-                  {},
-                  hdmi_level_,
-                  app::VideoPump::Wiring{
-                      .activity = input_.parts().activity,
-                      .gates = input_.parts().gates,
-                      .link_tx = wires_.device.ui_inbox_,
-                      .replies = link_router_,
-                      .ini = wires_.device.ini_cell_,
-                      .writes = infra::OptRef<app::recents::UiWriteLane>{wires_.device.ui_writes_},
-                  }},
+      video_pump_{
+          plat.vfs,
+          ground_.clock,
+          plat.video,
+          {},
+          hdmi_level_,
+          app::VideoPump::Wiring{
+              .activity = input_.parts().activity,
+              .gates = input_.parts().gates,
+              .link_tx = wires_.device.ui_inbox_,
+              .replies = link_router_,
+              .video_ini = wires_.device.video_ini_cell_,
+              .core_mode = wires_.device.core_mode_cell_,
+              .pixel_pll = plat.pixel_pll,
+              .writes = infra::OptRef<app::recents::UiWriteLane>{wires_.device.ui_writes_},
+              .display_id = infra::OptRef<app::DisplayIdCell>{wires_.device.display_id_cell_},
+          }},
       fixed_output_(app::FixedOutputGeometry::of(plat.video.output)),
       scanout_(choose_scanout(plat, video_pump_, ground_.wakes.main_wake, ground_.verdict)),
       frame_(open_frame_clock(plat.video.vsync_device, ground_.clock, ground_.verdict)),
@@ -294,101 +300,113 @@ DeviceBlock::DeviceBlock(const BootParts& plat, app::IStopSignal& stop,
       bitstream_{plat.programmer, plat.bridges, plat.vfs, plat.program_chunk},
       window_map_{plat.aperture_node}, ui_window_map_{plat.aperture_node},
       nic_{plat.regions, ground_.wakes.nic_wake, wires_.pauses.nic(), wires_.nic, ground_.verdict},
-      owner_{
-          wires_.device.switch_park_,
-          app::SessionOwner::Link{
-              .crossings = {.inbox = wires_.device.main_inbox_,
-                            .rx = wires_.device.main_rx_,
-                            .owner_events = wires_.device.owner_events_,
-                            .main_wake = ground_.wakes.main_wake,
-                            .main_doorbells = main_doorbell_set_(),
-                            .io_wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake},
-                            .pauses = wires.pauses},
-              .board =
-                  {
-                   .ops = {.reset = infra::OptRef<app::IBoardReset>{board_reset_}},
-                   .boot_handoff = plat.programmer.boot_handoff(),
-                   .programmer = bitstream_,
-                   .fabric_cell = wires_.device.fabric_cell_,
-                   .aperture = plat.fpga_mem,
-                   .ocram_window = plat.ocram_window,
-                   .ocram_platform = plat.ocram_platform,
-                   .pin_levels = wires_.device.pin_levels_,
-                   .clock = ground_.clock,
-                   .link_standing = plat.link_standing,
-                   .link_lender = plat.link_lender,
-                   .lw_reach = plat.lw_reach},
-              .storage = {.vfs = plat.vfs,
-                          .window_map = window_map_,
-                          .status_cell = wires_.device.status,
-                          .mount_status_cell = wires_.device.mount_status,
-                          .save_extent_cell = wires_.device.save_extent,
-                          .remount_cell = disc_io_.parts().remount,
-                          .mount_reads_cell = disc_io_.parts().mount_reads,
-                          .mount_refusal_cell = disc_io_.parts().mount_refusals,
-                          .file_tx_level_cell = wires_.device.file_tx_level,
-                          .save_state_asks = infra::OptRef{wires_.device.save_state_asks_},
-                          .save_state_facts =
-                              infra::OptRef{std::as_const(wires_.device.save_state_facts_)},
-                          .save_stages =
-                              app::SaveStageDirector::Ends{.orders = disc_io_.parts().save_orders,
-                                                           .report = disc_io_.parts().save_cell}},
-              .services = {.config_cell = wires_.device.config_cell_,
-                           .ini_cell = wires_.device.ini_cell_,
-                           .identity_record_cell = wires_.device.identity_record_cell_,
-                           .conf_str_cell = wires_.device.conf_str_cell_,
-                           .cheat_catalog_cell = wires_.device.cheat_catalog_,
-                           .ladder_cell = wires_.device.ladder_cell_,
-                           .option_cell = wires_.device.option,
-                           .launcher_demand = front.launcher_demand,
-                           .launcher_wake = front.launcher_wake,
-                           .stdout_routing = true,
-                           .osd_mask_cell =
-                               infra::OptRef<const app::OsdMaskCell>{wires_.device.osd_mask_cell_},
-                           .menu_focus_cell =
-                               infra::OptRef<const app::MenuFocusCell>{
-                                   wires_.device.menu_focus_cell_},
-                           .config_value_cell =
-                               infra::OptRef<const app::ConfigValueCell>{
-                                   wires_.device.config_value},
-                           .share_grant =
-                               infra::OptRef<app::ShareGrantCell>{wires_.device.share_grant_},
-                           .nic = nic_.inbox(),
-                           .log_lane =
-                               infra::OptRef<app::MainLogLane>{wires_.device.main_log_lane_},
-                           .companion_binds =
-                               infra::OptRef<app::pcm::CompanionHost::Binds>{
-                                   pcm_.parts().host.binds()}},
-              .factory = {.bay = wires_.device.bay_,
-                          .bay_releases = wires_.device.bay_releases_,
-                          .core_terms = session_.core_terms(),
-                          .sectors =
-                              app::CoreBuilder::SectorCells{
-                                  .grant = wires_.device.sector_grant_,
-                                  .route = wires_.device.sector_route_,
-                                  .lease = wires_.device.sector_lease_,
-                                  .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake}},
-                          .osds = app::CoreBuilder::OsdCells{.grant = wires_.device.osd_grant_,
-                                                             .lease = wires_.device.osd_lease_},
-                          .sys =
-                              app::CoreBuilder::SysCells{
-                                  .grant = wires_.device.sys_grant_,
-                                  .route = wires_.device.sys_route_,
-                                  .lease = wires_.device.sys_lease_,
-                                  .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake}},
-                          .pads =
-                              app::CoreBuilder::PadCells{.grant = wires_.device.pad_grant_,
-                                                         .lease = wires_.device.pad_lease_,
-                                                         .wake =
-                                                             infra::OptRef<xthread::WakeFlag>{
-                                                                 ground_.wakes.input_ctrl}}}}},
+      owner_{wires_.device.switch_park_,
+             app::SessionOwner::Link{
+                 .crossings = {.inbox = wires_.device.main_inbox_,
+                               .rx = wires_.device.main_rx_,
+                               .owner_events = wires_.device.owner_events_,
+                               .main_wake = ground_.wakes.main_wake,
+                               .main_doorbells = main_doorbell_set_(),
+                               .io_wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake},
+                               .pauses = wires.pauses},
+                 .board =
+                     {
+                      .ops = {.reset = infra::OptRef<app::IBoardReset>{board_reset_}},
+                      .boot_handoff = plat.programmer.boot_handoff(),
+                      .programmer = bitstream_,
+                      .fabric_cell = wires_.device.fabric_cell_,
+                      .aperture = plat.fpga_mem,
+                      .ocram_window = plat.ocram_window,
+                      .ocram_platform = plat.ocram_platform,
+                      .pin_levels = wires_.device.pin_levels_,
+                      .clock = ground_.clock,
+                      .link_standing = plat.link_standing,
+                      .link_lender = plat.link_lender,
+                      .lw_reach = plat.lw_reach},
+                 .storage = {.vfs = plat.vfs,
+                             .window_map = window_map_,
+                             .status_cell = wires_.device.status,
+                             .mount_status_cell = wires_.device.mount_status,
+                             .save_extent_cell = wires_.device.save_extent,
+                             .remount_cell = disc_io_.parts().remount,
+                             .mount_reads_cell = disc_io_.parts().mount_reads,
+                             .mount_refusal_cell = disc_io_.parts().mount_refusals,
+                             .file_tx_level_cell = wires_.device.file_tx_level,
+                             .save_state_asks = infra::OptRef{wires_.device.save_state_asks_},
+                             .save_state_facts =
+                                 infra::OptRef{std::as_const(wires_.device.save_state_facts_)},
+                             .save_stages =
+                                 app::SaveStageDirector::Ends{
+                                     .orders = disc_io_.parts().save_orders,
+                                     .report = disc_io_.parts().save_cell}},
+                 .services =
+                     {.config_cell = wires_.device.config_cell_,
+                      .ini_cell =
+                          wires_.device.ini_cell_,
+                      .video_ini_cell = wires_.device.video_ini_cell_,
+                      .ini_problems_cell = wires_.device.ini_problems_cell_,
+                      .core_mode_cell = wires_.device.core_mode_cell_,
+                      .identity_record_cell = wires_.device.identity_record_cell_,
+                      .conf_str_cell = wires_.device.conf_str_cell_,
+                      .cheat_catalog_cell = wires_.device.cheat_catalog_,
+                      .ladder_cell = wires_.device.ladder_cell_,
+                      .option_cell = wires_.device.option,
+                      .launcher_demand = front.launcher_demand,
+                      .launcher_wake = front.launcher_wake,
+                      .stdout_routing = true,
+                      .osd_mask_cell =
+                          infra::OptRef<const app::OsdMaskCell>{wires_.device.osd_mask_cell_},
+                      .menu_focus_cell =
+                          infra::OptRef<const app::MenuFocusCell>{wires_.device.menu_focus_cell_},
+                      .config_value_cell =
+                          infra::OptRef<const app::ConfigValueCell>{wires_.device.config_value},
+                      .share_grant = infra::OptRef<app::ShareGrantCell>{wires_.device.share_grant_},
+                      .nic = nic_.inbox(),
+                      .log_lane = infra::OptRef<app::MainLogLane>{wires_.device.main_log_lane_},
+                      .companion_binds =
+                          infra::OptRef<app::pcm::CompanionHost::Binds>{pcm_.parts().host.binds()},
+                      .services_view =
+                          infra::OptRef<app::ServicesViewCell>{wires_.device.services_view},
+                      .slot_occupancy =
+                          infra::OptRef<app::SlotOccupancyCell>{wires_.device.slot_occupancy},
+                      .bootcore = infra::OptRef<app::BootcoreCell>{wires_.device.bootcore_cell_},
+                      .display_id =
+                          infra::OptRef<const app::DisplayIdCell>{wires_.device.display_id_cell_},
+                      .load_choice = infra::OptRef<app::LoadChoiceCell>{wires_.device.load_choice},
+                      .uart_view = infra::OptRef<app::UartViewCell>{wires_.device.uart_view},
+                      .input_rules =
+                          infra::OptRef<svc::input::InputRulesCell>{wires_.device.input_rules_}},
+                 .factory = {.bay = wires_.device.bay_,
+                             .bay_releases = wires_.device.bay_releases_,
+                             .core_terms = session_.core_terms(),
+                             .sectors =
+                                 app::CoreBuilder::SectorCells{.grant = wires_.device.sector_grant_,
+                                                               .route = wires_.device.sector_route_,
+                                                               .lease = wires_.device.sector_lease_,
+                                                               .wake =
+                                                                   infra::OptRef<xthread::WakeFlag>{
+                                                                       ground_.wakes.io_wake}},
+                             .osds = app::CoreBuilder::OsdCells{.grant = wires_.device.osd_grant_,
+                                                                .lease = wires_.device.osd_lease_},
+                             .sys = app::CoreBuilder::SysCells{.grant = wires_.device.sys_grant_,
+                                                               .route = wires_.device.sys_route_,
+                                                               .lease = wires_.device.sys_lease_,
+                                                               .wake =
+                                                                   infra::OptRef<xthread::WakeFlag>{
+                                                                       ground_.wakes.io_wake}},
+                             .pads =
+                                 app::CoreBuilder::PadCells{
+                                     .grant = wires_.device.pad_grant_,
+                                     .lease = wires_.device.pad_lease_,
+                                     .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes
+                                                                                  .input_ctrl}}}}},
       frame_counter_{app::CoreFrameCounter::Wiring{
           .link = plat.link,
           .clock = ground_.clock,
           .demand = infra::OptRef<const app::FrameDemandCell>{wires_.device.frame_demand_},
           .out = infra::OptRef<app::CoreFrameCell>{wires_.device.core_frames_}}} {
 
-    static_assert(svc::IoMain::kMaxCoworkers >= 12);
+    static_assert(svc::IoMain::kMaxCoworkers >= 13);
 
     const app::RunPolicy& policy = front.policy;
     video_pump_.apply_run_policy(policy);
@@ -408,6 +426,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .ui_wake = ground_.wakes.ui_wake,
              .io_wake = ground_.wakes.io_wake,
              .ui_writes = wires_.device.ui_writes_,
+             .doc_reads = wires_.device.doc_reads_,
              .ui_inbox = wires_.device.ui_inbox_,
              .video = video_pump_,
              .scanout = *scanout_,
@@ -415,6 +434,10 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .key_focus = in.key_focus,
              .core_input = in.core_input,
              .joymap = in.joymap,
+             .device_roster = wires_.input.device_roster_,
+             .players_reset = wires_.input.players_reset_,
+             .bt_idle = wires_.input.bt_idle_,
+             .input_notice = wires_.input.input_notice_,
              .menu_keys = wires_.device.menu_keys_,
              .osd = surface_.wire(),
              .events = wires_.device.events_,
@@ -425,7 +448,14 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .vsync = infra::opt_ref_of(frame_ ? &frame_->frame_cell() : nullptr),
              .main_doorbells = main_doorbell_set_(),
              .status = wires_.device.status,
-             .option = wires_.device.option},
+             .option = wires_.device.option,
+             .host_vitals = wires_.device.host_vitals,
+             .services_view = wires_.device.services_view,
+             .slot_occupancy = wires_.device.slot_occupancy,
+             .bootcore = wires_.device.bootcore_cell_,
+             .load_choice = wires_.device.load_choice,
+             .uart_view = wires_.device.uart_view,
+             .diag_counters = wires_.device.diag_counters},
         .cells =
             {.config = wires_.device.config_cell_,
              .conf_str = wires_.device.conf_str_cell_,
@@ -440,6 +470,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .frame_demand = wires_.device.frame_demand_,
              .core_frames = wires_.device.core_frames_,
              .ini = wires_.device.ini_cell_,
+             .ini_problems = wires_.device.ini_problems_cell_,
              .disk_activity = ground_.wakes.disk_activity,
              .menu_focus = wires_.device.menu_focus_cell_,
              .info_notices = wires_.device.info_notices_},
@@ -517,11 +548,8 @@ const svc::SaveStageCell& DeviceBlock::save_stage_cell() const noexcept {
     return disc_io_.save_cell();
 }
 
-void DeviceBlock::latch_input(
-    std::span<const svc::input::DeadzoneRule> deadzones,
-    bool rumble
-) noexcept {
-    input_.latch_cfg(deadzones, rumble);
+void DeviceBlock::latch_input() noexcept {
+    input_.latch_cfg();
 }
 
 }

@@ -28,6 +28,8 @@
 #include "svc/video/dv1_spd.h"
 #include "svc/video/i2c_adapter.h"
 #include "svc/video/modeline.h"
+#include "svc/video/picture_regs.h"
+#include "svc/video/vrr.h"
 #include "svc/types.h"
 
 namespace mister::svc::video {
@@ -88,6 +90,14 @@ public:
     [[nodiscard]] Edge hotplug(Host h, const svc::video::adv7513::InitOptions& init);
 
     void update_spd(Host h, const Spd& spd, const svc::video::VideoSample& sample);
+
+    void send_picture(Host h, const svc::video::PictureRegs& regs);
+
+    void send_vrr(Host h, const svc::video::VrrPackets& packets);
+
+    [[nodiscard]] bool freesync_live() const noexcept {
+        return vrr_sent_ && vrr_sent_->freesync_spd.has_value();
+    }
 
     [[nodiscard]] std::optional<VideoI2cOutcome> program_mode(
         Host h,
@@ -152,6 +162,9 @@ private:
     os::RawMonotonicClock::time_point attached_{};
 
     BusReport bus_{};
+
+    std::optional<svc::video::PictureRegs> picture_sent_{};
+    std::optional<svc::video::VrrPackets> vrr_sent_{};
 
     infra::Tally writes_base_{};
     infra::Tally errors_base_{};

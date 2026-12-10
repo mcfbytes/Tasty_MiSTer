@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <vector>
 
 #include "child_spawn.h"
@@ -56,20 +57,67 @@ struct SpawnObjects {
     SpawnObjects& operator=(const SpawnObjects&) = delete;
 };
 
-int add_file_actions(posix_spawn_file_actions_t& fa, const ChildProcessSpec& spec) noexcept {
+constexpr char kDevNull[] = "/dev/null";
+
+int add_file_actions(
+    posix_spawn_file_actions_t& fa,
+    const ChildProcessSpec& spec,
+    infra::OptRef<const infra::UniqueFd> output
+) noexcept {
     int first_closed = kChildKeptFd;
     if (spec.kept_fd >= 0) {
         if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, spec.kept_fd, kChildKeptFd))
             return rc;
         first_closed = kChildKeptFd + 1;
     }
-    if (const int rc = ::posix_spawn_file_actions_addopen(&fa, 0, spec.tty.c_str(), O_RDWR, 0))
-        return rc;
-    if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, 0, 1))
-        return rc;
-    if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, 0, 2))
-        return rc;
+    if (output) {
+
+        if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, output->get(), STDOUT_FILENO))
+            return rc;
+        if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, output->get(), STDERR_FILENO))
+            return rc;
+        if (const int
+                rc = ::posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, kDevNull, O_RDONLY, 0))
+            return rc;
+    } else {
+
+        if (const int rc = ::posix_spawn_file_actions_addopen(
+                &fa,
+                STDIN_FILENO,
+                spec.tty.c_str(),
+                O_RDWR,
+                0
+            ))
+            return rc;
+        if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, STDIN_FILENO, STDOUT_FILENO))
+            return rc;
+        if (const int rc = ::posix_spawn_file_actions_adddup2(&fa, STDIN_FILENO, STDERR_FILENO))
+            return rc;
+    }
     return ::posix_spawn_file_actions_addclosefrom_np(&fa, first_closed);
+}
+
+[[nodiscard]] Ex<void> check_streams(
+    const ChildProcessSpec& spec,
+    infra::OptRef<const infra::UniqueFd> output
+) noexcept {
+
+    constexpr std::uint32_t kNoSource = 1;
+    constexpr std::uint32_t kTwoSources = 2;
+    constexpr std::uint32_t kClosedOutput = 3;
+    constexpr std::uint32_t kOutputOnKeptFd = 4;
+    if (!output) {
+        if (spec.tty.empty())
+            return std::unexpected(Error{Errc::negotiation, ERR_SITE(), kNoSource});
+        return {};
+    }
+    if (!spec.tty.empty())
+        return std::unexpected(Error{Errc::negotiation, ERR_SITE(), kTwoSources});
+    if (!output->valid())
+        return std::unexpected(Error{Errc::negotiation, ERR_SITE(), kClosedOutput});
+    if (spec.kept_fd >= 0 && output->get() == kChildKeptFd)
+        return std::unexpected(Error{Errc::negotiation, ERR_SITE(), kOutputOnKeptFd});
+    return {};
 }
 
 [[nodiscard]] Ex<void> add_attributes(posix_spawnattr_t& attr) noexcept {
@@ -79,16 +127,19 @@ int add_file_actions(posix_spawn_file_actions_t& fa, const ChildProcessSpec& spe
 
 }
 
-Ex<ChildProcess> ChildProcess::spawn(const ChildProcessSpec& spec) {
+Ex<ChildProcess> ChildProcess::spawn(
+    const ChildProcessSpec& spec,
+    infra::OptRef<const infra::UniqueFd> output
+) {
     if (spec.argv.empty() || spec.argv[0] == nullptr || spec.argv[0][0] != '/') {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    if (spec.tty.empty())
-        return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 1});
+    if (auto streams = check_streams(spec, output); !streams)
+        return std::unexpected(streams.error());
     SpawnObjects o;
     if (!o.fa_ok || !o.attr_ok)
         return os_error(ERR_SITE(), ENOMEM);
-    if (const int rc = add_file_actions(o.fa, spec))
+    if (const int rc = add_file_actions(o.fa, spec, output))
         return os_error(ERR_SITE(), rc);
     if (auto rc = add_attributes(o.attr); !rc)
         return std::unexpected(rc.error());

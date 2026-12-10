@@ -15,6 +15,7 @@
 #include "app/hd/hd_canvas.h"
 #include "app/hd/hd_flip_holds.h"
 #include "app/hd/hd_flip_slot.h"
+#include "app/hd/hd_frame_rate.h"
 #include "app/hd/hd_glass.h"
 #include "app/hd/hd_layout.h"
 #include "app/hd/hd_motion.h"
@@ -64,10 +65,14 @@ public:
         HdRasters rasters;
     };
 
-    explicit HdRenderer(const Wiring& w, std::uint8_t fps = 10) noexcept
+    explicit HdRenderer(const Wiring& w, HdFrameRate fps = kHdDefaultFrameRate) noexcept
         : HdRenderer(w, std::nullopt, fps) {}
 
-    HdRenderer(const Wiring& w, std::optional<Frame> frame, std::uint8_t fps = 10) noexcept;
+    HdRenderer(
+        const Wiring& w,
+        std::optional<Frame> frame,
+        HdFrameRate fps = kHdDefaultFrameRate
+    ) noexcept;
     HdRenderer(const HdRenderer&) = delete;
     HdRenderer& operator=(const HdRenderer&) = delete;
     HdRenderer(HdRenderer&&) = delete;
@@ -75,11 +80,11 @@ public:
 
     void bind_scaler(hal::ScalerBuffers window) noexcept;
 
-    void set_fps(std::uint8_t fps) noexcept;
+    void set_fps(HdFrameRate fps) noexcept;
 
     void set_look(HdLook look) noexcept;
 
-    void set_logo(FrontEndLogoKnobs knobs) noexcept { canvas_.set_logo(knobs); }
+    void set_knobs(HdRenderKnobs knobs) noexcept;
 
     void begin() noexcept;
     void serve() noexcept;
@@ -94,6 +99,8 @@ public:
     [[nodiscard]] BackdropJob::Step job_step() const noexcept { return driver_.job_step(); }
 
     [[nodiscard]] HdLook look() const noexcept { return look_; }
+
+    [[nodiscard]] const HdRenderKnobs& knobs() const noexcept { return knobs_; }
 
 private:
     void publish_() noexcept;
@@ -113,9 +120,13 @@ private:
         HdFlipHolds::Instant now
     ) const noexcept;
     [[nodiscard]] bool ensure_frame_() noexcept;
+
+    void refuse_surface_() noexcept;
     void close_job_() noexcept;
     [[nodiscard]] std::unique_ptr<HdRaster>& raster_() noexcept;
     [[nodiscard]] bool retheme_(HdLook look) noexcept;
+
+    void follow_knobs_(const HdRenderKnobs& knobs) noexcept;
     void draw_() noexcept;
     void start_epoch_(const HdLayout& layout) noexcept;
 
@@ -146,11 +157,13 @@ private:
     bool epoch_valid_ = false;
     bool pending_ = false;
     bool deadline_ = false;
+    bool unfit_ = false;
     std::uint64_t ticks_ = 0;
     HdEpoch epoch_seen_{};
     FlipSeq seq_{};
     HdOsdStatus st_{};
     HdLook look_{};
+    HdRenderKnobs knobs_{};
     HdTheme theme_ = hd_theme_tokens(HdLook{});
     HdVisibleStats vis_{};
     HdCanvas canvas_;

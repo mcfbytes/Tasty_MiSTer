@@ -52,7 +52,8 @@ constexpr std::array kSessionCrosses{
     Kind::RebootNow,
     Kind::DropCore,
     Kind::LoadFacts,
-    Kind::OcramRun
+    Kind::OcramRun,
+    Kind::SetKeyMap
 };
 
 constexpr std::array kSessionHeld{

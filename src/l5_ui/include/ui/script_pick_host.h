@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "app/script_output.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -27,6 +28,8 @@ public:
         infra::OptRef<const IBrowseSource> storage{};
 
         infra::OptRef<const SessionFacts> session{};
+
+        infra::OptRef<const app::ScriptOutputCell> script_output{};
     };
 
     void bind(Borrows b) noexcept;
@@ -37,6 +40,8 @@ public:
     infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
+    [[nodiscard]] PageId page_() const noexcept;
+
     Borrows b_{};
     infra::Tally refusals_{};
 };

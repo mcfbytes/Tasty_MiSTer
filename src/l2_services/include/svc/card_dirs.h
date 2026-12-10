@@ -13,6 +13,8 @@ namespace mister::svc {
 inline constexpr std::string_view kSdRoot = "/media/fat";
 
 inline constexpr std::string_view kConfigDir = "config";
+
+inline constexpr std::string_view kDipsDir = "dips";
 inline constexpr std::string_view kSavesDir = "saves";
 
 inline constexpr std::string_view kVideoFilterDir = "filters";

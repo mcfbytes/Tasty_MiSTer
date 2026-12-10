@@ -31,7 +31,7 @@ inline constexpr std::array<PlacementHome, static_cast<std::size_t>(Placement::k
     kPlacementHome{{
         {Placement::Slot, PageId::HdMedia, PageId::HdMenu},
         {Placement::ResetGame, PageId::HdMenu, PageId::HdMenu},
-        {Placement::Cheats, PageId::Cheats, PageId::HdMenu},
+        {Placement::Cheats, PageId::HdCheats, PageId::HdMenu},
         {Placement::SaveState, PageId::HdMenu, PageId::HdMenu},
         {Placement::LoadState, PageId::HdMenu, PageId::HdMenu},
         {Placement::CoreSettings, PageId::HdCoreSettings, PageId::HdMenu},

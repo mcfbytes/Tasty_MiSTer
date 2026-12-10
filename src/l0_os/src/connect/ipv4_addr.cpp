@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "os/connect/ipv4_addr.h"
 
+#include <array>
+#include <cstddef>
 #include <string_view>
 
 #include "infra/decimal_text.h"
@@ -55,6 +57,30 @@ Ex<Ipv4Addr> Ipv4Addr::parse(std::string_view text) noexcept {
 
 bool Ipv4Addr::is_link_local() const noexcept {
     return octets_[0] == kLinkLocalFirst && octets_[1] == kLinkLocalSecond;
+}
+
+bool Ipv4Addr::is_private() const noexcept {
+
+    struct Block {
+        std::byte first;
+        std::byte second;
+        std::byte second_mask;
+    };
+
+    static constexpr std::array<Block, 4> kBlocks{{
+        {.first = std::byte{10}, .second = std::byte{0}, .second_mask = std::byte{0x00}},
+        {.first = std::byte{172}, .second = std::byte{16}, .second_mask = std::byte{0xF0}},
+        {.first = std::byte{192}, .second = std::byte{168}, .second_mask = std::byte{0xFF}},
+        {.first = std::byte{100}, .second = std::byte{64}, .second_mask = std::byte{0xC0}},
+    }};
+    if (is_link_local())
+        return true;
+    const std::byte first{octets_[0]};
+    const std::byte second{octets_[1]};
+    for (const Block& b : kBlocks)
+        if (first == b.first && (second & b.second_mask) == b.second)
+            return true;
+    return false;
 }
 
 Ipv4Addr::Text Ipv4Addr::text() const noexcept {

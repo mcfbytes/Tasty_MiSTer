@@ -38,6 +38,20 @@ constexpr std::string_view kScriptsWarningChoices[] = {
     "            Yes",
     "  Yes, and don't ask again",
 };
+
+constexpr std::string_view kHdScriptsTitle = "Run a script?";
+constexpr std::string_view kHdScriptsWarningBody[] = {
+    "A script can change any file or setting on this system.",
+    "A faulty one can leave MiSTer unable to start, and the SD card",
+    "may then need to be formatted and set up again.",
+    "",
+    "Run only scripts you trust.",
+};
+constexpr std::string_view kHdScriptsWarningChoices[] = {
+    "No",
+    "Yes",
+    "Yes, and don't ask again on this card",
+};
 constexpr RowIndex kConfirmCancel{0};
 constexpr RowIndex kConfirmRememberScripts{2};
 
@@ -51,7 +65,8 @@ void ScriptsEntry::bind(PageContext& ctx) {
     script_pick_.bind(
         {.launches = launches_,
          .storage = ctx.storage,
-         .session = infra::OptRef<const SessionFacts>{session_}}
+         .session = infra::OptRef<const SessionFacts>{session_},
+         .script_output = ctx.script_output}
     );
 }
 
@@ -74,9 +89,16 @@ Transition ScriptsEntry::open_scripts_confirm() {
         return Transition{};
     }
     ConfirmPage::Spec spec;
-    spec.title = "Warning!!!";
-    spec.body = kScriptsWarningBody;
-    spec.choices = kScriptsWarningChoices;
+    if (session_.tree == OsdTree::Hd) {
+        spec.title = kHdScriptsTitle;
+        spec.body = kHdScriptsWarningBody;
+        spec.choices = kHdScriptsWarningChoices;
+        spec.initial = kConfirmCancel;
+    } else {
+        spec.title = "Warning!!!";
+        spec.body = kScriptsWarningBody;
+        spec.choices = kScriptsWarningChoices;
+    }
     spec.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
     return launches_->confirm->open(PageId::Confirm, spec);
 }

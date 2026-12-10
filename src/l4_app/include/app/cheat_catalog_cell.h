@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -18,9 +19,9 @@ namespace mister::app {
 
 struct CheatCatalog {
     TASTY_SEAT_EXEMPT(const_shared);
-    static constexpr std::size_t kMaxRows = 64;
+    static constexpr std::size_t kMaxRows = 128;
     static constexpr std::size_t kNameChars = 127;
-    static constexpr std::size_t kArenaBytes = 8192;
+    static constexpr std::size_t kArenaBytes = 16384;
 
     struct ArenaSpan {
         std::uint16_t offset = 0;
@@ -60,6 +61,14 @@ struct CheatCatalog {
 };
 
 static_assert(std::is_trivially_copyable_v<CheatCatalog>);
+static_assert(
+    CheatCatalog::kMaxRows <= std::numeric_limits<std::uint8_t>::max(),
+    "the row count is a byte"
+);
+static_assert(
+    CheatCatalog::kArenaBytes <= std::numeric_limits<std::uint16_t>::max(),
+    "an arena span is two 16-bit words"
+);
 
 [[nodiscard]] inline bool cheat_catalog_add(
     CheatCatalog& out,

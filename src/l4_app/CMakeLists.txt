@@ -62,7 +62,7 @@ add_library(mister_app_hd STATIC
 )
 target_include_directories(mister_app_hd PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_app_hd
-  PUBLIC mister_app_display mister_app_base
+  PUBLIC mister_app_display mister_app_input mister_app_base
   PRIVATE tasty_options)
 
 add_library(mister_app_capture STATIC
@@ -78,6 +78,7 @@ add_library(mister_app_capture STATIC
   src/capture/frame_numbering.cpp
   src/capture/frame_hasher.cpp
   src/capture/half_scaler.cpp
+  src/capture/bmp_encoder.cpp
   src/capture/png_encoder.cpp
   src/capture/rec_options.cpp
   src/capture/rec_write_main.cpp
@@ -134,6 +135,9 @@ target_link_libraries(mister_app_replay
   PRIVATE tasty_options)
 
 add_library(mister_app_input STATIC
+  src/input/autofire.cpp
+  src/input/capture_frame.cpp
+  src/input/device_roster.cpp
   src/input/host_led_watch.cpp
   src/input/input_build.cpp
   src/input/input_decode.cpp
@@ -142,18 +146,22 @@ add_library(mister_app_input STATIC
   src/input/input_main.cpp
   src/input/input_pipeline.cpp
   src/input/joy_level_emitter.cpp
+  src/input/kbd_emu_cycle.cpp
   src/input/stick_level_emitter.cpp
   src/input/launcher_key_bridge.cpp
   src/input/link_pad_sink.cpp
   src/input/mouse_divider.cpp
+  src/input/mouse_emu.cpp
   src/input/pad_egress.cpp
   src/input/ps2_egress.cpp
+  src/input/reset_combo_watch.cpp
   src/input/rumble_relay.cpp
+  src/input/spinner_feed.cpp
   src/input/lw_pad_endpoint.cpp
 )
 target_include_directories(mister_app_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_app_input
-  PUBLIC mister_app_channels mister_app_base
+  PUBLIC mister_app_channels mister_app_base mister_os_connect
   PRIVATE tasty_options)
 
 add_library(mister_app_pcm STATIC
@@ -181,6 +189,7 @@ add_library(mister_app STATIC
   src/cmd_line.cpp
   src/companion_walk.cpp
   src/config_apply.cpp
+  src/host_settings_writer.cpp
   src/content_pick.cpp
   src/load_belt.cpp
   src/ladder_host_adapter.cpp
@@ -188,6 +197,9 @@ add_library(mister_app STATIC
   src/config_saves.cpp
   src/settings_view.cpp
   src/settings_writer.cpp
+  src/live_apply.cpp
+  src/core_ini_dac.cpp
+  src/trial_overlay.cpp
   src/cmos_keeper.cpp
   src/companion_slot.cpp
   src/sidecar_slot.cpp
@@ -203,6 +215,7 @@ add_library(mister_app STATIC
   src/block_line.cpp
   src/lw_host_enable.cpp
   src/disc_frame_source.cpp
+  src/doc_read_lane.cpp
   src/save_slot_blocks.cpp
   src/lw_sector_endpoint.cpp
   src/lw_osd_endpoint.cpp
@@ -268,6 +281,7 @@ add_library(mister_app STATIC
   src/session_rows.cpp
   src/save_stage_director.cpp
   src/session_owner.cpp
+  src/script_run_child.cpp
   src/share_lane.cpp
   src/spi_encoder.cpp
   src/spi_osd_rows.cpp
@@ -276,13 +290,22 @@ add_library(mister_app STATIC
   src/stream_io.cpp
   src/baud_table.cpp
   src/uart_binding.cpp
+  src/uart_view.cpp
   src/uart_mode.cpp
   src/uart_performer.cpp
   src/uart_persist.cpp
   src/adv7513_seat.cpp
+  src/adv7513_seat_picture.cpp
+  src/adv7513_seat_vrr.cpp
+  src/bootcore_owner.cpp
+  src/cec_pump.cpp
   src/video_filter_desk.cpp
   src/video_ini.cpp
   src/video_pump.cpp
+  src/video_pump_cec.cpp
+  src/video_pump_display.cpp
+  src/video_pump_picture.cpp
+  src/video_pump_vrr.cpp
   src/video_wire.cpp
   src/window_job_service.cpp
   src/save_state_attach.cpp
@@ -297,7 +320,7 @@ add_library(mister_app_connect STATIC
 )
 target_include_directories(mister_app_connect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_app_connect
-  PUBLIC mister_svc_connect mister_svc
+  PUBLIC mister_svc_connect mister_svc mister_app_input
   PRIVATE tasty_options)
 
 target_include_directories(mister_app_capture SYSTEM PRIVATE ${TASTY_LZO_INCLUDE_DIR})
@@ -339,7 +362,6 @@ tasty_add_header_checks(tasty_app_connect_header_checks LIB mister_app_connect H
   app/connect/view_mark.h
 )
 tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
-  app/percent.h
   app/percents.h
   app/ratio.h
   app/frame_ticks.h
@@ -381,6 +403,7 @@ tasty_add_header_checks(tasty_app_display_header_checks LIB mister_app_display H
   app/fb_tenancy.h
   app/fb_view.h
   app/hps_framebuffer.h
+  app/fb_shrink.h
   app/link_fb_scanout.h
   app/output_geometry.h
   app/fixed_output_geometry.h
@@ -393,7 +416,14 @@ tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels
   app/core_input_binding.h
   app/core_input_facts.h
   app/delivered.h
+  app/trial.h
   app/event.h
+  app/host_vitals.h
+  app/status_demand.h
+  app/services_view.h
+  app/slot_occupancy.h
+  app/slot_holding.h
+  app/load_choice_ask.h
   app/event_dispatch.h
   app/event_sink.h
   app/file_bytes.h
@@ -452,10 +482,17 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/hd_layout.h
   app/hd/hd_look_ini.h
   app/hd/hd_metrics.h
+  app/hd/hd_px.h
   app/hd/hd_osd_ask.h
+  app/hd/hd_reading.h
+  app/hd/hd_render_knobs.h
+  app/hd/hd_frame_rate.h
+  app/hd/front_end_logo_knobs.h
   app/hd/hd_osd_main.h
   app/hd/hd_osd_status.h
   app/hd/hd_osd_screen.h
+  app/hd/hd_presence.h
+  app/hd/hd_renderer_fault.h
   app/hd/hd_panel_plan.h
   app/hd/hd_raster.h
   app/hd/slint_ordinals.h
@@ -474,6 +511,13 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/hd_themes.h
   app/hd/hd_tick_pacer.h
   app/hd/pause_badge.h
+  app/hd/canvas_model.h
+  app/hd/axis_bar.h
+  app/hd/pad_part.h
+  app/hd/pad_parts.h
+  app/hd/step_count.h
+  app/hd/step_number.h
+  app/hd/stick_plot.h
   app/hd/page_description.h
   app/hd/icon_edge.h
   app/hd/icon_id.h
@@ -509,6 +553,7 @@ tasty_add_header_checks(tasty_app_capture_header_checks LIB mister_app_capture H
   app/capture/frame_codec.h
   app/capture/rec_options.h
   app/capture/zmbv_codec.h
+  app/capture/cpu_share.h
   app/capture/encode_main.h
   app/capture/encode_status.h
   app/capture/frame_arena.h
@@ -529,6 +574,7 @@ tasty_add_header_checks(tasty_app_capture_header_checks LIB mister_app_capture H
   app/capture/sidecar_writer.h
   app/capture/frame_source.h
   app/capture/scaler_frame_source.h
+  app/capture/bmp_encoder.h
   app/capture/png_encoder.h
   app/capture/raw_frame_dispatch.h
   app/capture/recording_name.h
@@ -574,9 +620,14 @@ tasty_add_header_checks(tasty_app_replay_header_checks LIB mister_app_replay HEA
   app/replay/settle_stage.h
 )
 tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADERS
+  app/input/axis_level.h
+  app/input/bt_idle_cell.h
   app/input/capture_arm.h
+  app/input/capture_frame.h
   app/input/capture_hit.h
   app/input/device_input_state.h
+  app/input/device_roster.h
+  app/input/roster_entry.h
   app/input/device_table_loans.h
   app/input/host_led_watch.h
   app/input/input_build.h
@@ -609,6 +660,12 @@ tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADE
   app/input/rumble_relay.h
   app/input/stick_level_emitter.h
   app/input/lw_pad_endpoint.h
+  app/input/autofire.h
+  app/input/input_notice.h
+  app/input/kbd_emu_cycle.h
+  app/input/mouse_emu.h
+  app/input/reset_combo_watch.h
+  app/input/spinner_feed.h
 )
 tasty_add_header_checks(tasty_app_pcm_header_checks LIB mister_app_pcm HEADERS
   app/pcm/companion_bind.h
@@ -622,6 +679,7 @@ tasty_add_header_checks(tasty_app_pcm_header_checks LIB mister_app_pcm HEADERS
   app/pcm/pcm_ring_feeder.h
 )
 tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
+  app/doc_read_lane.h
   app/baud_table.h
   app/baud_words.h
   app/mgl_hold.h
@@ -632,6 +690,8 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/launcher_latch.h
   app/recorder_control.h
   app/board_ops.h
+  app/host_settings_writer.h
+  app/host_settings_paths.h
   app/cheat_record.h
   app/cheat_row.h
   app/cheat_store.h
@@ -731,6 +791,12 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/config_saves.h
   app/settings_view.h
   app/settings_writer.h
+  app/core_mode_cell.h
+  app/ini_problems.h
+  app/key_map_latch.h
+  app/live_apply.h
+  app/trial_overlay.h
+  app/video_ini_cell.h
   app/companion_slot.h
   app/sidecar_slot.h
   app/rung_mask.h
@@ -788,6 +854,8 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/link_session_parts.h
   app/stream_io.h
   app/session_owner.h
+  app/script_output.h
+  app/script_runner.h
   app/boot_start.h
   app/mirror_fill.h
   app/servant_mounts.h
@@ -800,6 +868,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/stdout_paths.h
   app/stdout_router.h
   app/uart_binding.h
+  app/uart_view.h
   app/uart_handoff.h
   app/uart_mode.h
   app/uart_mode_facts.h
@@ -807,6 +876,10 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/uart_performer.h
   app/uart_persist.h
   app/adv7513_seat.h
+  app/bootcore_offer.h
+  app/bootcore_owner.h
+  app/cec_pump.h
+  app/display_id.h
   app/audio_pump.h
   app/prelude_composer.h
   app/prelude_stats.h
@@ -864,4 +937,5 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/ui_admission.h
   app/ui_round_edge.h
 )
+
 

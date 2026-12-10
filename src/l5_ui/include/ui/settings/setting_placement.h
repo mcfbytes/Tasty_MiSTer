@@ -178,6 +178,11 @@ inline constexpr std::array<SettingPlacement, svc::kSettingCount> kSettingPlacem
     {.id = K::HdMenuOpacity, .tier = T::Everyday, .widget = Wd::Stepper},
     {.id = K::Autosave, .tier = T::Everyday, .widget = Wd::Toggle},
     {.id = K::AutosaveInfo, .tier = T::More, .widget = Wd::Stepper},
+    {.id = K::HdStreamPrivacy, .tier = T::Everyday, .widget = Wd::Toggle},
+    {.id = K::MenuSwapConfirm, .tier = T::Everyday, .widget = Wd::Toggle},
+    {.id = K::HdTextSize, .tier = T::Everyday, .widget = Wd::Choice},
+    {.id = K::HdHighContrast, .tier = T::Everyday, .widget = Wd::Toggle},
+    {.id = K::HdReduceTransparency, .tier = T::Everyday, .widget = Wd::Toggle},
 }};
 }
 

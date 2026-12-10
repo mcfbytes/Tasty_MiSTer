@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "app/hd/page_description.h"
+#include "app/slot_occupancy.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -48,6 +49,20 @@ public:
     [[nodiscard]] std::uint32_t commands_published() const noexcept;
 
 private:
+    class HeldRow final : public IRow {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        explicit HeldRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
+
+        bool shown() const override;
+        app::hd::PageDescription::Row describe(const RowCx&) const override;
+        Transition select(const RowCx&) override;
+
+    private:
+        HdSlotSheetPlan& plan_;
+    };
+
     class ChooseRow final : public IRow {
         TASTY_SEAT_RESIDENT(Ui);
 
@@ -90,6 +105,20 @@ private:
         HdSlotSheetPlan& plan_;
     };
 
+    class ForgetRow final : public IRow {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        explicit ForgetRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
+
+        bool shown() const override;
+        app::hd::PageDescription::Row describe(const RowCx&) const override;
+        Transition select(const RowCx&) override;
+
+    private:
+        HdSlotSheetPlan& plan_;
+    };
+
     void walk_(const proto::ItemTable& table, const BuildEnv& env);
 
     [[nodiscard]] bool has_slot_() const noexcept {
@@ -97,6 +126,9 @@ private:
     }
 
     [[nodiscard]] bool ejectable_() const;
+
+    [[nodiscard]] std::optional<app::SlotHolding> held_() const;
+    Transition forget_();
 
     PageContext& ctx_;
     const NowPlaying& now_playing_;
@@ -111,10 +143,13 @@ private:
     bool has_recent_ = false;
     infra::Tally refusals_{};
 
+    HeldRow held_row_{*this};
     ChooseRow choose_{*this};
     RecentFilesRow recent_{*this};
     EjectRow eject_{*this};
-    std::array<std::reference_wrapper<IRow>, 3> refs_{choose_, recent_, eject_};
+    ForgetRow forget_row_{*this};
+    std::array<std::reference_wrapper<IRow>, 5>
+        refs_{held_row_, choose_, recent_, eject_, forget_row_};
 };
 
 }

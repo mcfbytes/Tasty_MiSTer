@@ -14,6 +14,7 @@
 #include "diag_main.h"
 #include "diag_sampler.h"
 #include "ground.h"
+#include "host_vitals_probe.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/park_fds.h"
@@ -69,6 +70,7 @@ struct Residents {
     std::unique_ptr<SessionMode::Tail> tail;
     app::CmdRouter router;
     std::optional<app::CmdFifo> fifo;
+    HostVitalsProbe host_vitals;
     DiagSampler diag_sampler;
 
 private:

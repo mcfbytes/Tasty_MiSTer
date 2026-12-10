@@ -324,6 +324,12 @@ struct EvdevCode {
 
     [[nodiscard]] constexpr bool is_unset() const noexcept { return v == 0; }
 
+    [[nodiscard]] constexpr std::optional<std::uint8_t> key_byte() const noexcept {
+        if (!is_key())
+            return std::nullopt;
+        return static_cast<std::uint8_t>(v);
+    }
+
     [[nodiscard]] constexpr EvdevCode key_emu_min() const noexcept {
         return EvdevCode{
             static_cast<std::uint16_t>(kKeyEmuBase + (static_cast<unsigned>(v) << 1u))
@@ -402,6 +408,51 @@ struct DeviceSlot {
     std::uint8_t v = 0;
     static constexpr unsigned kCount = 32;
     friend constexpr bool operator==(DeviceSlot, DeviceSlot) = default;
+};
+
+enum class MapOrigin : std::uint8_t {
+    Default,
+    File,
+    UserDatabase,
+    Database,
+};
+
+struct MouseThrottle {
+    std::uint8_t v = 1;
+
+    [[nodiscard]] static constexpr MouseThrottle of(std::uint8_t key) noexcept {
+        return MouseThrottle{key == 0 ? std::uint8_t{1} : key};
+    }
+
+    [[nodiscard]] constexpr bool active() const noexcept { return v > 1; }
+
+    struct Split {
+        proto::MouseDelta now{};
+        proto::MouseDelta kept{};
+    };
+
+    [[nodiscard]] constexpr Split split(proto::MouseDelta carry) const noexcept {
+        const int by = active() ? int{v} : 1;
+        const proto::MouseDelta now{carry.dx / by, carry.dy / by, carry.wheel};
+        return Split{now, proto::MouseDelta{carry.dx - now.dx * by, carry.dy - now.dy * by, 0}};
+    }
+
+    friend constexpr bool operator==(MouseThrottle, MouseThrottle) = default;
+};
+
+struct AdvancedSlot {
+    std::uint8_t v = 0;
+    static constexpr std::size_t kCount = 32;
+
+    [[nodiscard]] static constexpr std::optional<AdvancedSlot> at(std::size_t i) noexcept {
+        if (i >= kCount)
+            return std::nullopt;
+        return AdvancedSlot{static_cast<std::uint8_t>(i)};
+    }
+
+    [[nodiscard]] infra::DecimalText number() const noexcept { return infra::DecimalText{v + 1u}; }
+
+    friend constexpr bool operator==(AdvancedSlot, AdvancedSlot) = default;
 };
 
 struct Deadzone {

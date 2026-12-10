@@ -53,9 +53,24 @@ ConnectDemand PageStack::connect_demand() const noexcept {
     return demand;
 }
 
+app::StatusDemand PageStack::status_demand() const noexcept {
+    app::StatusDemand demand{};
+    for (const std::unique_ptr<Page>& p : pages_)
+        demand = demand.merged_with(p->status_demand());
+    return demand;
+}
+
 bool PageStack::any_runs_a_process() const noexcept {
     for (const std::unique_ptr<Page>& p : pages_) {
         if (p->runs_a_process())
+            return true;
+    }
+    return false;
+}
+
+bool PageStack::holds(PageId id) const noexcept {
+    for (const std::unique_ptr<Page>& p : pages_) {
+        if (p->id() == id)
             return true;
     }
     return false;

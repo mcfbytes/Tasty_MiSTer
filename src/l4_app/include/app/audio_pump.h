@@ -36,6 +36,9 @@ class AudioPump {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
+    using CoreVolume = svc::CoreVolume;
+    using FilterEnable = svc::AfilterEnable;
+
     AudioPump(
         const svc::Vfs& vfs,
         VideoWire& wire,

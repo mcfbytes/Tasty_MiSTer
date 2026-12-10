@@ -12,11 +12,16 @@
 #include "ui/build_env.h"
 #include "ui/page_home.h"
 #include "ui/page_id.h"
+#include "ui/place_facts.h"
 #include "ui/root_arm.h"
 
 namespace mister::app {
 class CheatStore;
 class IdentityLatch;
+}
+
+namespace mister::app::hd {
+class HdPresence;
 }
 
 namespace mister::app::recents {
@@ -45,8 +50,6 @@ class SettingsPort;
 struct HdPlanInputs;
 struct PageContext;
 
-inline constexpr proto::OsdMask kMt32Present{1};
-
 class PageFactory final {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -65,7 +68,7 @@ public:
         SavedBaseline& baseline;
         const PageId& hd_classic;
         const proto::OsdMask& hd_mask;
-        const bool& hd_root;
+        const app::hd::HdPresence& hd_presence;
         const bool& flat;
         const app::IdentityLatch& identity;
         MenuDiagnostics& diagnostics;
@@ -79,7 +82,7 @@ public:
 
     [[nodiscard]] bool core_options_available() const;
 
-    [[nodiscard]] bool root_arm_holds(RootArm arm, bool hd_allowed, bool hd_root) const;
+    [[nodiscard]] bool root_arm_holds(RootArm arm) const;
 
     [[nodiscard]] bool hd_tree() const noexcept;
 
@@ -274,6 +277,153 @@ private:
         const PageArg& arg,
         PageContext& ctx
     );
+    static std::unique_ptr<Page> build_status_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_status_pane_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_date_time_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_time_zone_pick_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_services_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_trial_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_settings_profile_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_serial_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_mt32pi_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_cheats_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_dips_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_config_slots_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_video_proc_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_table_settings_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_state_slots_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_choice_list_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_controller_devices_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_controller_device_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_controller_players_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_input_tester_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_define_wizard_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+
+    static std::unique_ptr<Page> build_hd_reader_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_hd_script_pane_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+
+    static std::unique_ptr<Page> build_kbd_remap_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_gun_cal_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_advanced_list_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_advanced_edit_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_advanced_buttons_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
+    static std::unique_ptr<Page> build_advanced_capture_(
+        PageFactory& self,
+        const PageArg& arg,
+        PageContext& ctx
+    );
 
     static constexpr std::array<Builder, static_cast<std::size_t>(PageId::kCount)> kBuilders{{
         nullptr,
@@ -290,7 +440,7 @@ private:
         nullptr,
         &build_misc_,
         &build_video_proc_,
-        nullptr,
+        &build_serial_,
         nullptr,
         nullptr,
         &build_script_run_,
@@ -300,13 +450,13 @@ private:
         &build_core_settings_,
         &build_config_slots_,
         &build_joy_map_,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
+        &build_kbd_remap_,
+        &build_gun_cal_,
+        &build_advanced_list_,
+        &build_advanced_edit_,
+        &build_advanced_buttons_,
+        &build_advanced_capture_,
+        &build_mt32pi_,
         &build_hd_menu_,
         &build_hd_core_settings_,
         &build_hd_core_about_,
@@ -332,6 +482,28 @@ private:
         &build_value_sheet_,
         &build_structured_value_,
         &build_background_sheet_,
+        &build_status_,
+        &build_status_pane_,
+        &build_date_time_,
+        &build_time_zone_pick_,
+        &build_services_,
+        &build_trial_,
+        &build_settings_profile_,
+        nullptr,
+        &build_hd_cheats_,
+        &build_hd_dips_,
+        &build_hd_config_slots_,
+        &build_hd_video_proc_,
+        &build_hd_table_settings_,
+        &build_hd_state_slots_,
+        &build_hd_choice_list_,
+        &build_hd_controller_devices_,
+        &build_hd_controller_device_,
+        &build_hd_controller_players_,
+        &build_hd_input_tester_,
+        &build_hd_define_wizard_,
+        &build_hd_reader_,
+        &build_hd_script_pane_,
     }};
 
 public:
@@ -348,6 +520,8 @@ private:
     std::unique_ptr<Page> make_core_settings_page_(proto::SubmenuNo page);
     std::unique_ptr<Page> make_hd_list_(std::unique_ptr<IHdPlan> plan, const PageArg& arg);
     [[nodiscard]] HdPlanInputs plan_inputs_(PageContext& ctx, const PageArg& arg);
+
+    [[nodiscard]] PlaceFacts place_facts_(const PageContext& ctx) const noexcept;
 
     Wiring w_;
 

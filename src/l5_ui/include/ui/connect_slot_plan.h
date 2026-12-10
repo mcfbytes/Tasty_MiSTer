@@ -56,6 +56,8 @@ protected:
         bool replace
     );
 
+    void insert_before(SlotId at, std::span<const std::reference_wrapper<IRow>> rows);
+
     Transition request_text(SlotId slot, TextEntryKind kind, std::string_view title, bool replace);
 
     PageContext& ctx_;

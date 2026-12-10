@@ -4,12 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 
 #include "app/front_end_status.h"
 #include "app/hd/hd_epoch.h"
 #include "app/hd_look.h"
 #include "app/hd/hd_osd_status.h"
+#include "app/hd/hd_render_knobs.h"
 #include "app/hd/hd_status_slots.h"
 #include "app/hd/hd_surface.h"
 #include "app/hd/page_description.h"
@@ -89,6 +91,8 @@ struct HdOsdAsk {
     FrontEndIdle idle = FrontEndIdle::Awake;
 
     svc::IniFileName ini_name{};
+
+    std::optional<HdRenderKnobs> knobs{};
 };
 
 static_assert(std::is_trivially_copyable_v<HdOsdAsk>);

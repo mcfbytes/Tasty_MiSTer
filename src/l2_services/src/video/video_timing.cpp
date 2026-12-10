@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/video/video_timing.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+
+#include "svc/video/cvt.h"
 
 namespace mister::svc::video {
 
@@ -75,9 +78,6 @@ constexpr double kFabricClockHz = 100'000'000.0;
 constexpr float kFabricClockHzF = 100'000'000.0f;
 constexpr double kHzPerMhz = 1'000'000.0;
 
-constexpr PresetIndex kPresetDefault{0};
-constexpr PresetIndex kPreset1080p60{8};
-
 StoredMode apply_preset(PresetIndex preset, bool pixel_repeat) {
     const std::span<const PresetMode> table = vmodes();
 
@@ -142,26 +142,26 @@ bool RefreshBand::contains(float hz) const noexcept {
     return true;
 }
 
-std::optional<double> estimate_fpix(const Modeline& m, std::uint32_t vtime, RefreshBand band) {
+std::optional<double> estimate_fpix(const Modeline& m, FabricTicks vtime, RefreshBand band) {
 
-    if (vtime == 0)
+    if (vtime == FabricTicks::zero())
         return std::nullopt;
     const double htotal = static_cast<double>(m.h.total());
     const double vtotal = static_cast<double>(m.v.total());
     double fpix = kFabricClockMhz * htotal * vtotal;
-    fpix /= static_cast<double>(vtime);
+    fpix /= static_cast<double>(vtime.count());
 
     if (fpix < kFpixMinMhz || fpix > kFpixMaxMhz)
         return std::nullopt;
 
-    const float hz = kFabricClockHzF / static_cast<float>(vtime);
+    const float hz = kFabricClockHzF / static_cast<float>(vtime.count());
     if (!band.contains(hz))
         return std::nullopt;
     return fpix;
 }
 
-std::optional<ScanrateLock> lock_scanrate(const Modeline& m, std::uint32_t vtime) noexcept {
-    if (vtime == 0)
+std::optional<ScanrateLock> lock_scanrate(const Modeline& m, FabricTicks vtime) noexcept {
+    if (vtime == FabricTicks::zero())
         return std::nullopt;
     const std::int64_t htotal = static_cast<std::int64_t>(m.h.total());
     if (htotal <= 0 || !(m.fpix_mhz > 0.0))
@@ -172,7 +172,7 @@ std::optional<ScanrateLock> lock_scanrate(const Modeline& m, std::uint32_t vtime
     const std::int64_t vt_min = static_cast<std::int64_t>(m.v.active) + m.v.sync + min_vbp + 1;
 
     const double vtotal_real = m.fpix_mhz
-        * static_cast<double>(vtime)
+        * static_cast<double>(vtime.count())
         / (static_cast<double>(htotal) * kFabricClockMhz);
 
     if (!(vtotal_real >= 0.0 && vtotal_real < kScanlockVtotalRoundCeiling))
@@ -190,7 +190,7 @@ std::optional<ScanrateLock> lock_scanrate(const Modeline& m, std::uint32_t vtime
     out.vtotal = static_cast<std::uint32_t>(vtotal);
     out.target_scanrate_hz = (m.fpix_mhz * kHzPerMhz) / static_cast<double>(htotal);
     out.actual_scanrate_hz = static_cast<double>(vtotal)
-        * (kFabricClockHz / static_cast<double>(vtime));
+        * (kFabricClockHz / static_cast<double>(vtime.count()));
     return out;
 }
 
@@ -199,7 +199,7 @@ bool rotation_needs_buffered_scaler(
     const std::optional<ScanrateLock>& lock,
     const VideoSample& s
 ) noexcept {
-    if (!s.rotated() || s.htime == 0 || s.vtime == 0)
+    if (!s.rotated() || s.htime == 0 || s.vtime == FabricTicks::zero())
         return false;
     const std::uint32_t vfp = lock ? lock->vfp : m.v.front_porch;
     const std::uint32_t vbp = lock ? lock->vbp : m.v.back_porch;
@@ -207,15 +207,15 @@ bool rotation_needs_buffered_scaler(
     if (vtotal <= 0)
         return false;
     const std::int64_t vblank = vtotal - static_cast<std::int64_t>(m.v.active);
-    return (vblank * static_cast<std::int64_t>(s.vtime) / vtotal)
+    return (vblank * static_cast<std::int64_t>(s.vtime.count()) / vtotal)
         > (static_cast<std::int64_t>(s.de_v) + kScanlockRotMargin)
         * static_cast<std::int64_t>(s.htime);
 }
 
-FamilyChoice select_family(std::uint32_t vtime, FamilyConfig cfg) noexcept {
+FamilyChoice select_family(FabricTicks vtime, FamilyConfig cfg) noexcept {
 
     FamilyChoice out{};
-    if (vtime == 0 || !cfg.switching)
+    if (vtime == FabricTicks::zero() || !cfg.switching)
         return out;
     if (cfg.have_pal || cfg.have_ntsc) {
         if (vtime > kPalVtimeTicks) {
@@ -228,6 +228,70 @@ FamilyChoice select_family(std::uint32_t vtime, FamilyConfig cfg) noexcept {
         return out;
     }
     out.adjustable = true;
+    return out;
+}
+
+std::optional<Modeline> resolution_adjust(
+    const Modeline& m,
+    const VideoSample& s,
+    VscaleMode mode,
+    bool supports_pr
+) {
+
+    constexpr std::uint32_t kPixelRepeatFactor = 2;
+    constexpr std::uint32_t kCvtWidthStep = 8;
+    constexpr double kUsPerSecond = 1'000'000.0;
+    if (!adjusts_resolution(mode))
+        return std::nullopt;
+
+    const std::uint32_t w = m.pixel_repeat ? m.h.active * kPixelRepeatFactor : m.h.active;
+    const std::uint32_t h = m.v.active;
+    const Resolution pic = s.picture();
+    const std::uint32_t core_height = s.fb_en() ? s.fb_height : pic.height;
+    const std::uint32_t core_width = s.fb_en() ? s.fb_width : pic.width;
+    if (w == 0 || h == 0 || core_height == 0 || core_width == 0)
+        return std::nullopt;
+    if (!(m.fpix_mhz > 0.0))
+        return std::nullopt;
+
+    const std::uint32_t scale_h = h / core_height;
+    if (scale_h == 0)
+        return std::nullopt;
+
+    std::uint32_t arx = s.arx();
+    std::uint32_t ary = s.ary();
+    if (arx == 0 || ary == 0) {
+        arx = w;
+        ary = h;
+    }
+    const std::uint32_t scale_w = (w * ary) / (core_height * arx);
+    if (scale_w == 0)
+        return std::nullopt;
+
+    const std::uint32_t disp_h = core_height * std::min(scale_h, scale_w);
+    const std::uint32_t core_ar_width = (disp_h * arx) / ary;
+    const std::uint32_t disp_ar_width = (disp_h * w) / h;
+    std::uint32_t disp_w = core_ar_width;
+    if (mode == VscaleMode::ResolutionDisplayAspect) {
+        if (disp_ar_width < core_ar_width)
+            return std::nullopt;
+        disp_w = disp_ar_width;
+    }
+    disp_w = (disp_w + kCvtWidthStep - 1) / kCvtWidthStep * kCvtWidthStep;
+
+    const std::uint64_t frame_pixels = std::uint64_t{m.h.total()} * m.v.total();
+    const double frame_us = static_cast<double>(frame_pixels) / m.fpix_mhz;
+    const auto refresh = static_cast<float>(kUsPerSecond / frame_us);
+    Modeline out = calculate_cvt(
+        Resolution{.width = disp_w, .height = disp_h},
+        refresh,
+        reduced_blanking_of(m.rb).value_or(ReducedBlanking::Off),
+        supports_pr
+    );
+
+    out.hpol = m.hpol;
+    out.vpol = m.vpol;
+    out.vic = m.vic;
     return out;
 }
 

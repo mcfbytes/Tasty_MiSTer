@@ -174,6 +174,18 @@ struct BaudRate {
         return infra::DecimalText{v};
     }
 
+    static constexpr std::size_t kCardBytes = sizeof(std::uint32_t);
+
+    [[nodiscard]] static constexpr BaudRate from_le(
+        std::span<const std::uint8_t, kCardBytes> word
+    ) noexcept {
+        return BaudRate{infra::load_le<std::uint32_t>(word)};
+    }
+
+    constexpr void store_le(std::span<std::uint8_t, kCardBytes> word) const noexcept {
+        infra::store_le<std::uint32_t>(word, v);
+    }
+
     friend constexpr bool operator==(BaudRate, BaudRate) = default;
     friend constexpr auto operator<=>(BaudRate, BaudRate) = default;
 };

@@ -10,6 +10,7 @@
 #include "svc/connect/connect_request.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/privacy_mask.h"
 #include "ui/slot_range.h"
 
 namespace mister::ui {
@@ -76,9 +77,13 @@ app::hd::PageDescription::Row WifiSavedPlan::slot_describe(SlotId slot) const {
     infra::OptRef<const svc::connect::WifiSavedViewRow> row = saved_at(views(), slot);
     if (!row)
         return connect_row(RowKind::Action, kHidden);
-    const os::connect::Ssid::Display shown = row->ssid.display();
+    const os::connect::Ssid::Display name = row->ssid.display();
     const std::string_view mark = row->current ? "connected" : (row->disabled ? "disabled" : "");
-    return connect_row(RowKind::Value, shown.view().empty() ? kHidden : shown.view(), mark);
+    if (name.view().empty())
+        return connect_row(RowKind::Value, kHidden, mark);
+    const std::string shown = privacy_mask_of(ctx_)
+                                  .shown(PrivateKind::WifiName, name.view(), false);
+    return connect_row(RowKind::Value, shown, mark);
 }
 
 Transition WifiSavedPlan::slot_select(SlotId slot) {
@@ -87,7 +92,9 @@ Transition WifiSavedPlan::slot_select(SlotId slot) {
     if (!row)
         return Transition{};
     asked_ = row->ssid;
-    scratch_.assign("Forget ").append(row->ssid.display().view()).append("?");
+    const std::string shown = privacy_mask_of(ctx_)
+                                  .shown(PrivateKind::WifiName, row->ssid.display().view(), false);
+    scratch_.assign("Forget ").append(shown).append("?");
     return ask(slot, scratch_, kBody, kYesNo, kOnNo, false);
 }
 

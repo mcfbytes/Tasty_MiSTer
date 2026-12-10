@@ -36,11 +36,8 @@ bool ProgressPage::describe(app::hd::PageDescription& out) const {
     out.rows[0].kind = app::hd::PageDescription::RowKind::Text;
     (void)out.rows[0].label.assign(name_.view());
     out.rows[1].kind = app::hd::PageDescription::RowKind::Bar;
-    if (!last_.dismisses()) {
-        constexpr std::uint32_t kPercent = 100;
-
-        out.rows[1].fill = app::Percent::of(last_.scaled(kPercent));
-    }
+    if (!last_.dismisses())
+        out.rows[1].fill = last_.percent();
     return true;
 }
 

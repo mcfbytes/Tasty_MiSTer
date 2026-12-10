@@ -356,7 +356,7 @@ void PreludeComposer::service_stream_() noexcept {
 
 void PreludeComposer::service_wheel_() noexcept {
 
-    if (step_ != PreludeStep::Idle || !bound_ok_ || w_.output == hal::OutputKind::Fixed)
+    if (step_ != PreludeStep::Idle || !bound_ok_ || !w_.sends_filters)
         return;
     if (restream_await_ && restream_deadline_ && restream_deadline_->expired_at(now()))
         expire_restream_();
@@ -423,7 +423,7 @@ void PreludeComposer::service_wheel_() noexcept {
         wheel_active_ = false;
     }
 
-    if (wheel_active_ || !latch_ok)
+    if (wheel_active_ || !latch_ok || w_.output == hal::OutputKind::Fixed)
         return;
     if (const auto now_latch = w_.wire.geo_latch();
         now_latch && now_latch->scaling_seq != last_scaling_seq_) {
@@ -469,11 +469,13 @@ void PreludeComposer::service() noexcept {
             kFbufProbeReplies
         )) {
         fbuf_owed_ = false;
-        filter_owed_ = false;
         began_ = true;
-        mode_in_block_done_ = shadow_done_ = true;
-        tail_done_ = false;
-        release_ = Release::AudioTail;
+        if (!w_.sends_filters || !filter_owed_ || set_ == nullptr) {
+            filter_owed_ = false;
+            mode_in_block_done_ = shadow_done_ = true;
+            tail_done_ = false;
+            release_ = Release::AudioTail;
+        }
         ++stats_.steps;
     }
 
@@ -548,6 +550,9 @@ void PreludeComposer::service() noexcept {
 void PreludeComposer::begin_release_() noexcept {
     release_ = Release::ModeInBlock;
     mode_in_block_done_ = shadow_done_ = tail_done_ = false;
+
+    if (w_.output == hal::OutputKind::Fixed)
+        mode_in_block_done_ = true;
     release_step_();
 }
 

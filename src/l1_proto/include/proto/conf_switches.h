@@ -42,6 +42,13 @@ public:
         return out;
     }
 
+    [[nodiscard]] constexpr ConfSwitches with_direct_video_of(ConfSwitches latched) const noexcept {
+        ConfSwitches out = without(Bit::DirectVideo).without(Bit::DirectVideo2);
+        out.set(Bit::DirectVideo, latched.has(Bit::DirectVideo));
+        out.set(Bit::DirectVideo2, latched.has(Bit::DirectVideo2));
+        return out;
+    }
+
     [[nodiscard]] constexpr bool intersects(ConfSwitches bits) const noexcept {
         return (bits_ & bits.bits_) != 0;
     }

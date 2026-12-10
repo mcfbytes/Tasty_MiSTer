@@ -12,7 +12,6 @@
 #include <optional>
 #include <span>
 
-#include "app/percent.h"
 #include "app/percents.h"
 #include "app/play_refusal.h"
 #include "app/ratio.h"
@@ -24,10 +23,12 @@
 #include "infra/decimal_text.h"
 #include "infra/json_out.h"
 #include "infra/niche.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
 #include "proto/types.h"
+#include "svc/input/joy_bit.h"
 #include "svc/types.h"
 
 namespace mister::app {
@@ -109,6 +110,13 @@ struct RowCount {
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
+
+    [[nodiscard]] constexpr infra::ByteCount share_of(
+        infra::ByteCount whole,
+        RowCount of
+    ) const noexcept {
+        return infra::ByteCount::of(whole.size() * v / of.v);
+    }
 
     [[nodiscard]] constexpr RowExtent extent(RowPitch pitch) const noexcept {
         return RowExtent{static_cast<std::int32_t>(v) * pitch.v};
@@ -232,6 +240,16 @@ struct PixelIndex {
     return RowIndex{slot.v};
 }
 
+[[nodiscard]] constexpr std::optional<svc::AdvancedSlot> advanced_slot_after(
+    RowCount rules_before
+) noexcept {
+    return svc::AdvancedSlot::at(rules_before.v);
+}
+
+[[nodiscard]] constexpr std::optional<svc::input::JoyBit> joy_bit_of(RowIndex row) noexcept {
+    return svc::input::JoyBit::of(row.v);
+}
+
 static_assert(sizeof(RowCount) == 4);
 static_assert(sizeof(RowIndex) == 4);
 
@@ -314,12 +332,8 @@ struct DimQ8 {
         return DimQ8{static_cast<std::uint16_t>(capped * static_cast<float>(kFull) + kRound)};
     }
 
-    [[nodiscard]] static constexpr DimQ8 of_percents(Percent open, Percent under) noexcept {
-        return of_percents(Percents{open, under});
-    }
-
     [[nodiscard]] static constexpr DimQ8 of_percents(Percents p) noexcept {
-        return DimQ8{p.open.compose_q8(p.under)};
+        return DimQ8{p.open.part_of_nested(p.under, kFull)};
     }
 
     [[nodiscard]] constexpr ColorChannel apply(ColorChannel channel) const noexcept {
@@ -657,6 +671,17 @@ struct CoreEdgeSeq {
     [[nodiscard]] constexpr CoreEdgeSeq next() const noexcept { return infra::serial::next(*this); }
 
     friend constexpr bool operator==(CoreEdgeSeq, CoreEdgeSeq) = default;
+};
+
+struct CoreFrameEpoch {
+    std::uint32_t v = 0;
+    using serial_rule = infra::serial::ThroughZero<std::uint32_t>;
+
+    [[nodiscard]] constexpr CoreFrameEpoch next() const noexcept {
+        return infra::serial::next(*this);
+    }
+
+    friend constexpr bool operator==(CoreFrameEpoch, CoreFrameEpoch) = default;
 };
 
 struct ResendSeq {

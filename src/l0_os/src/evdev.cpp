@@ -5,11 +5,28 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 
 #include "infra/prelude.h"
 
 namespace mister::os {
+namespace {
+
+template <unsigned EvType, std::size_t N>
+std::bitset<N> advertised(const UniqueFd& fd) noexcept {
+    constexpr std::size_t kByteBits = 8;
+    std::array<std::uint8_t, (N + kByteBits - 1) / kByteBits> bytes{};
+    std::bitset<N> out{};
+    if (::ioctl(fd.get(), EVIOCGBIT(EvType, sizeof bytes), bytes.data()) < 0)
+        return out;
+    for (std::size_t code = 0; code < N; ++code)
+        if ((bytes[code / kByteBits] & (1u << (code % kByteBits))) != 0u)
+            out.set(code);
+    return out;
+}
+
+}
 
 int FfEffectId::erase_on(int fd) const noexcept {
     return ::ioctl(fd, EVIOCRMFF, v);
@@ -72,6 +89,14 @@ bool Evdev::has_ff(unsigned code) const noexcept {
     return (ff[code / 8u] & (1u << (code % 8u))) != 0u;
 }
 
+std::bitset<KEY_CNT> Evdev::key_codes() const noexcept {
+    return advertised<EV_KEY, KEY_CNT>(fd_);
+}
+
+std::bitset<ABS_CNT> Evdev::abs_codes() const noexcept {
+    return advertised<EV_ABS, ABS_CNT>(fd_);
+}
+
 Ex<void> Evdev::grab(bool on) const noexcept {
     if (::ioctl(fd_.get(), EVIOCGRAB, on ? 1 : 0) < 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
@@ -97,6 +122,14 @@ Ex<FfEffectId> Evdev::upload_effect(const ff_effect& e) const noexcept {
 Ex<void> Evdev::play(FfEffectId id) const noexcept {
     const input_event play = id.play_event();
     if (::write(fd_.get(), &play, sizeof play) < 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return {};
+}
+
+Ex<void> Evdev::set_autocentre(FfLevel level) const noexcept {
+    const input_event centre = level.autocentre_event();
+    if (::write(fd_.get(), &centre, sizeof centre) < 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
     return {};

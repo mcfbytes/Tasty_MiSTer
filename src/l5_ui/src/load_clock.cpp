@@ -42,7 +42,7 @@ void LoadClock::forecast(
     tick(now);
 }
 
-void LoadClock::sample(os::RawMonotonicClock::time_point now, app::Percent fill) noexcept {
+void LoadClock::sample(os::RawMonotonicClock::time_point now, infra::Percent fill) noexcept {
     TASTY_SEAT_BODY(LoadClock);
     if (phase_ == Phase::Idle || phase_ == Phase::Holding)
         return;
@@ -71,8 +71,7 @@ void LoadClock::finish(os::RawMonotonicClock::time_point now) noexcept {
             break;
     }
     phase_ = Phase::Holding;
-    constexpr std::uint8_t kWhole = 100;
-    gauge_ = Gauge{.kind = Gauge::Kind::Complete, .fill = app::Percent::of(kWhole)};
+    gauge_ = Gauge{.kind = Gauge::Kind::Complete, .fill = infra::Percent::kFull};
     retire_at_ = std::max(shown_at_ + kMinShown, now + kDoneBeat);
 }
 

@@ -27,12 +27,18 @@ public:
 
     std::optional<PlayerIndex> first_free(PlayerMask live_mask) const;
 
+    void reset() noexcept;
+
     static std::string_view key_of(const DeviceIdentity& id) noexcept;
+
+    [[nodiscard]] static KeyHash hash_of(const DeviceIdentity& id) noexcept;
 
     std::string_view key_at(PlayerIndex player) const noexcept {
         const auto key = bound_.find(player);
         return key ? key->view() : std::string_view{};
     }
+
+    [[nodiscard]] KeyHash hash_at(PlayerIndex player) const noexcept;
 
 private:
     static constexpr std::size_t kKeyReserve = 128;

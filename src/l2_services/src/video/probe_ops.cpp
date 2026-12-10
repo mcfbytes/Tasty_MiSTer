@@ -104,7 +104,7 @@ Ex<GeometryResult> ProbeOps::sample_video_geometry(
         return std::unexpected(fb.error());
     const bool changed = vres->vi_seen && (vres->res_changed || fb->fb_changed);
 
-    const auto yc = send_yc_(force || changed);
+    const auto yc = send_yc_(force || changed, gate.policy.yc);
     if (!yc)
         return std::unexpected(yc.error());
     const bool resend = changed && !gate.policy.front_end;
@@ -188,20 +188,34 @@ Ex<ProbeOps::FbParStep> ProbeOps::read_fb_par_(
     return out;
 }
 
-Ex<bool> ProbeOps::send_yc_(bool needed) {
+Ex<bool> ProbeOps::send_yc_(bool needed, const YcPars& yc) {
     if (!needed)
         return false;
+    if (!yc.words) {
 
-    if (auto r = link_.command(
-            proto::LinkSel::Io,
-            hal::LinkWord{proto::byte(proto::UioOp::SetYcPar)}
-        );
-        !r) {
-        return std::unexpected(r.error());
+        if (auto r = link_.command(
+                proto::LinkSel::Io,
+                hal::LinkWord{proto::byte(proto::UioOp::SetYcPar)}
+            );
+            !r) {
+            return std::unexpected(r.error());
+        }
+        if (auto r = link_.write_byte(0x00); !r) {
+            return std::unexpected(r.error());
+        }
+        link_.close();
+        return true;
     }
-    if (auto r = link_.write_byte(0x00); !r) {
+
+    if (auto r = link_.command(proto::UioOp::SetYcPar); !r)
         return std::unexpected(r.error());
+    for (const hal::LinkWord w : *yc.words) {
+        if (auto r = link_.word(w); !r) {
+            link_.close();
+            return std::unexpected(r.error());
+        }
     }
+    link_.close();
     return true;
 }
 

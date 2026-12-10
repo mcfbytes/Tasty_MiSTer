@@ -16,11 +16,37 @@
 #include "cores/registry.h"
 #include "hal/boot_handoff.h"
 #include "infra/byte_view.h"
+#include "os/deadline.h"
+#include "svc/config/ini_findings.h"
+#include "svc/config/setting_traits.h"
 #include "svc/ini_catalog.h"
 #include "svc/scan_filter.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
+
+namespace {
+
+constexpr char kSizeSeparator = 'x';
+constexpr char kRefreshSeparator = '@';
+constexpr char kDecimalPoint = '.';
+
+}
+
+std::string video_mode_name(const svc::IniScope::VideoMode& mode, bool with_refresh) {
+    std::string name = std::to_string(mode.resolution().width);
+    name += kSizeSeparator;
+    name += std::to_string(mode.resolution().height);
+    if (!with_refresh)
+        return name;
+
+    const svc::IniScope::RefreshTenths hz = mode.refresh().value_or(svc::IniScope::RefreshTenths{});
+    name += kRefreshSeparator;
+    name += std::to_string(hz.whole_hertz());
+    name += kDecimalPoint;
+    name += std::to_string(hz.tenth());
+    return name;
+}
 
 namespace detail {
 
@@ -64,9 +90,16 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
     orig_core_name_ = conf_name;
     core_sections_ = load_kind_sections(facts);
 
+    video_qualified_.clear();
+    video_unqualified_.clear();
+
     std::string text;
-    if (auto bytes = read_ini_whole(vfs_, cat.active_name()))
+    unreadable_ = false;
+    if (auto bytes = read_ini_whole(vfs_, cat.active_name())) {
         text.assign(infra::as_text(std::span(*bytes)));
+    } else {
+        unreadable_ = !cat.active_name().empty() && bytes.error().code != Errc::not_found;
+    }
     doc_ = svc::IniDocument::of(text);
     out.cfg = parsed_();
     const svc::ConfigSnapshot& cfg = out.cfg;
@@ -77,6 +110,8 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
         if (!wait_for_mount_(cfg.values().waitmount))
             out.waitmount_exhausted = true;
     }
+
+    load_known_dacs(vfs_);
     boot_handoff_.clear();
     if (const launcher::LauncherProfile* l = launcher::launcher_for_main(cfg.values().main)) {
         out.launcher = infra::OptRef<const launcher::LauncherProfile>{*l};
@@ -90,13 +125,29 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
 
 svc::config_parser::PassNames CoreIni::pass_names() const noexcept {
     return svc::config_parser::PassNames{
+        .video_qualified = video_qualified_,
+        .video_unqualified = video_unqualified_,
         .core_name = core_name_,
         .orig_core_name = orig_core_name_,
         .core_sections = core_sections_
     };
 }
 
+void CoreIni::read_problems_() {
+    const svc::config_parser::PassNames names = pass_names();
+    svc::ConfigBuilder logged{};
+    problems_.log = svc::config_parser::parse_two_pass(doc_.text(), names, logged);
+
+    svc::ConfigBuilder first{};
+    svc::ParseLog unused{};
+    saw_video_ = svc::config_parser::parse(doc_.text(), names, first, unused).saw_video_section;
+    problems_.findings = svc::ini_findings(doc_);
+    problems_.stamp = doc_.stamp();
+    problems_.unreadable = unreadable_;
+}
+
 svc::ConfigSnapshot CoreIni::parsed_() {
+    read_problems_();
     svc::ConfigSnapshot cfg = parse_ini_text(doc_.text(), pass_names(), svc::ConfigSnapshot{});
     if (replay_) {
 
@@ -113,20 +164,86 @@ svc::ConfigSnapshot CoreIni::parsed_() {
 
 void CoreIni::publish(const svc::ConfigSnapshot& cfg) {
     TASTY_SEAT_BODY(CoreIni);
-    cell_.publish(cfg);
-    idle_cell_.publish(idle_knobs_of(cfg));
-    autosave_cell_.publish(autosave_knobs_of(cfg));
-    settings_view_cell_.publish(settings_view_of(doc_, pass_names(), cfg));
+    if (&cfg != &saved_)
+        saved_ = cfg;
+    cell_.publish(saved_);
+    idle_cell_.publish(idle_knobs_of(saved_));
+    autosave_cell_.publish(autosave_knobs_of(saved_));
+    if (input_rules_cell_) {
+        input_rules_ = svc::input::parse_input_rules(saved_);
+        input_rules_cell_->publish(input_rules_);
+    }
+    settings_view_cell_.publish(settings_view_of(doc_, pass_names(), saved_));
+    compose_in_force_();
+    publish_beside_();
     boot_pending_ = false;
 }
 
 void CoreIni::republish(const svc::IniDocument& doc) {
     TASTY_SEAT_BODY(CoreIni);
     doc_ = doc;
+    unreadable_ = false;
 
     if (boot_pending_)
         return;
-    publish(parsed_());
+    saved_ = parsed_();
+    publish(saved_);
+}
+
+void CoreIni::compose_in_force_() {
+    in_force_.overlay = overlay_.kind();
+    if (overlay_.active()) {
+        in_force_.cfg = parse_ini_text(overlay_.text(), pass_names(), saved_);
+    } else {
+        in_force_.cfg = saved_;
+    }
+    auto_direct_video_ = svc::direct_video_of(in_force_.cfg.values().direct_video)
+        == svc::DirectVideo::Auto;
+    if (auto_direct_video_ && dac_match_)
+        in_force_.cfg = dac_laid_(in_force_.cfg);
+    in_force_conf_ = conf_switches(in_force_.cfg);
+}
+
+void CoreIni::publish_beside_() {
+    video_ini_cell_.publish(in_force_);
+    ini_problems_cell_.publish(problems_);
+}
+
+void CoreIni::republish_in_force() {
+    TASTY_SEAT_BODY(CoreIni);
+    compose_in_force_();
+
+    if (boot_pending_)
+        return;
+    publish_beside_();
+}
+
+CoreIni::TrialEffect CoreIni::trial_effect(const svc::IniEdit& edit) {
+    TASTY_SEAT_BODY(CoreIni);
+    TrialOverlay trial;
+    if (!trial.begin_trial(edit, os::Deadline::immediate()))
+        return TrialEffect::WouldNotLay;
+    probe_ = parse_ini_text(trial.text(), pass_names(), saved_);
+
+    if (dac_match_ && svc::direct_video_of(probe_.values().direct_video) == svc::DirectVideo::Auto)
+        probe_ = dac_laid_(probe_);
+    for (const svc::SettingTraits& t : svc::kSettingTraits) {
+        if (!svc::reads_alike(t.id, probe_.values(), in_force_.cfg.values()))
+            return TrialEffect::Changes;
+    }
+    return TrialEffect::NoChange;
+}
+
+bool CoreIni::take_core_mode(const svc::IniScope::VideoMode& mode) {
+    TASTY_SEAT_BODY(CoreIni);
+    video_qualified_ = video_mode_name(mode, true);
+    video_unqualified_ = video_mode_name(mode, false);
+
+    if (boot_pending_ || !saw_video_)
+        return false;
+    saved_ = parsed_();
+    publish(saved_);
+    return true;
 }
 
 bool CoreIni::wait_for_mount_(std::string_view needle) {

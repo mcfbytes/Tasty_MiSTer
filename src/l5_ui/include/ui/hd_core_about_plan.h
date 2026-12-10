@@ -28,6 +28,8 @@ public:
     std::span<const std::reference_wrapper<IRow>> rows() const override;
 
 private:
+    void add_files_(const HdPlanInputs& in);
+
     struct Line {
         std::string label;
         HdValueRow::Value value;

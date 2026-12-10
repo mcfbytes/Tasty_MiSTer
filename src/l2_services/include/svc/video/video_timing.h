@@ -8,6 +8,8 @@
 #include <span>
 
 #include "infra/indexed_array.h"
+#include "svc/types.h"
+#include "svc/video/fabric_ticks.h"
 #include "svc/video/modeline.h"
 #include "svc/video/modeline_item.h"
 #include "svc/video/parsed_mode.h"
@@ -28,6 +30,10 @@ inline constexpr std::size_t kNumTvmodes = 4;
 
 std::span<const PresetMode> vmodes() noexcept;
 std::span<const PresetMode> tvmodes() noexcept;
+
+inline constexpr PresetIndex kPresetDefault{0};
+inline constexpr PresetIndex kPreset1080p60{8};
+inline constexpr PresetIndex kPreset2048x1536{13};
 
 enum class VFilter : std::uint8_t { Horz = 0, Vert = 1, Scanlines = 2, Ilace = 3 };
 
@@ -68,7 +74,7 @@ static_assert(
 
 enum class VmodeFamily : std::uint8_t { Default = 0, Pal, Ntsc };
 
-inline constexpr std::uint32_t kPalVtimeTicks = 1'800'000;
+inline constexpr FabricTicks kPalVtimeTicks{1'800'000};
 
 inline constexpr std::int64_t kScanlockMinVbp = 6;
 inline constexpr std::int64_t kScanlockVtotalMax = 4095;
@@ -103,7 +109,7 @@ struct RefreshBand {
     [[nodiscard]] bool contains(float hz) const noexcept;
 };
 
-std::optional<double> estimate_fpix(const Modeline& m, std::uint32_t vtime, RefreshBand band);
+std::optional<double> estimate_fpix(const Modeline& m, FabricTicks vtime, RefreshBand band);
 
 struct ScanrateLock {
     std::uint32_t vfp = 0;
@@ -115,7 +121,7 @@ struct ScanrateLock {
 
 [[nodiscard]] std::optional<ScanrateLock> lock_scanrate(
     const Modeline& m,
-    std::uint32_t vtime
+    FabricTicks vtime
 ) noexcept;
 
 [[nodiscard]] bool rotation_needs_buffered_scaler(
@@ -135,7 +141,18 @@ struct FamilyConfig {
     bool have_ntsc = false;
 };
 
-[[nodiscard]] FamilyChoice select_family(std::uint32_t vtime, FamilyConfig cfg) noexcept;
+[[nodiscard]] FamilyChoice select_family(FabricTicks vtime, FamilyConfig cfg) noexcept;
+
+[[nodiscard]] constexpr bool adjusts_resolution(VscaleMode mode) noexcept {
+    return mode >= VscaleMode::ResolutionCoreAspect;
+}
+
+[[nodiscard]] std::optional<Modeline> resolution_adjust(
+    const Modeline& m,
+    const VideoSample& s,
+    VscaleMode mode,
+    bool supports_pr
+);
 
 }
 

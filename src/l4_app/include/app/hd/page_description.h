@@ -8,13 +8,14 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "app/percent.h"
+#include "app/hd/canvas_model.h"
 #include "app/hd/icon_id.h"
 #include "app/hd/row_marks.h"
 #include "app/hd/tier_set.h"
 #include "app/types.h"
 #include "infra/fixed_str.h"
 #include "infra/indexed_array.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 
 namespace mister::app::hd {
@@ -63,7 +64,7 @@ struct PageDescription {
         ReadOut,
     };
 
-    enum class Shape : std::uint8_t { List, Choice, Loading };
+    enum class Shape : std::uint8_t { List, Choice, Loading, Canvas };
 
     struct Row {
         FixedStr<128, StrFit::Clip> label{};
@@ -78,7 +79,7 @@ struct PageDescription {
         bool enabled = true;
         bool selected = false;
         bool steps = false;
-        Percent fill{};
+        infra::Percent fill{};
         friend bool operator==(const Row&, const Row&) = default;
     };
 
@@ -131,14 +132,21 @@ struct PageDescription {
 
     Hub hub{};
 
+    bool hub_icons = false;
+
     struct Gauge {
         enum class Kind : std::uint8_t { Indeterminate, Determinate, Complete };
         Kind kind = Kind::Indeterminate;
-        Percent fill{};
+        infra::Percent fill{};
         friend bool operator==(const Gauge&, const Gauge&) = default;
     };
 
     Gauge gauge{};
+
+    CanvasModel canvas{};
+
+    enum class Confirm : std::uint8_t { South, East };
+    Confirm confirm = Confirm::South;
     friend bool operator==(const PageDescription&, const PageDescription&) = default;
 };
 

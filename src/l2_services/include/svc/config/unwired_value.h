@@ -17,11 +17,7 @@ struct UnwiredValue {
     SettingNumber number{};
 };
 
-inline constexpr auto kUnwiredValues = std::to_array<UnwiredValue>({
-    {.id = SettingId::VideoMode, .form = UnwiredValue::Form::Absent},
-    {.id = SettingId::DviMode, .form = UnwiredValue::Form::Absent},
-    {.id = SettingId::DirectVideo, .form = UnwiredValue::Form::Number, .number = SettingNumber{2}},
-});
+inline constexpr std::array<UnwiredValue, 0> kUnwiredValues = {};
 
 consteval bool unwired_values_name_wired_keys() {
     for (const UnwiredValue& u : kUnwiredValues)

@@ -2,12 +2,16 @@
 #include "ui/wifi_advanced_plan.h"
 
 #include <array>
+#include <optional>
+#include <string>
 
 #include "infra/message_sum.h"
 #include "os/connect/wpa_state.h"
 #include "svc/connect/connect_request.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/page_context.h"
+#include "ui/privacy_mask.h"
 
 namespace mister::ui {
 namespace {
@@ -16,9 +20,12 @@ using RowKind = app::hd::PageDescription::RowKind;
 using Request = svc::connect::ConnectRequest;
 
 enum class Slot : std::uint8_t {
-    Interface,
+    Name,
+    Signal,
+    Band,
+    Security,
     Bssid,
-    Frequency,
+    Interface,
     State,
     LastFailure,
     Country,
@@ -32,6 +39,18 @@ constexpr std::array<std::string_view, 1> kForgetBody{"Every saved network is re
 constexpr RowIndex kOnNo = RowIndex::truncating(1);
 constexpr RowIndex kYes = RowIndex::truncating(0);
 constexpr std::string_view kNone = "-";
+
+std::optional<os::connect::WifiSecurity> joined_security(const ConnectViews& views) {
+    if (!views.wifi || !views.wifi->ssid || !views.scan)
+        return std::nullopt;
+    for (const auto& row : views.scan->rows) {
+        if (!row)
+            break;
+        if (row->ssid == *views.wifi->ssid)
+            return row->security;
+    }
+    return std::nullopt;
+}
 
 }
 
@@ -47,7 +66,7 @@ PageId WifiAdvancedPlan::id() const {
 
 std::string_view WifiAdvancedPlan::title() const {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
-    return "Wi-Fi advanced";
+    return "Connection details";
 }
 
 ConnectDemand WifiAdvancedPlan::connect_demand() const {
@@ -67,28 +86,57 @@ app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(SlotId slot) const
     TASTY_SEAT_BODY(WifiAdvancedPlan);
     const std::optional<svc::connect::WifiView>& v = views().wifi;
     switch (slot.named<Slot>()) {
+        case Slot::Name: {
+            if (!v || !v->ssid || v->ssid->empty())
+                return connect_row(RowKind::Value, "Network name", kNone);
+            const std::string text = privacy_mask_of(ctx_).shown(
+                PrivateKind::WifiName,
+                v->ssid->display().view(),
+                name_revealed_
+            );
+            return connect_row(RowKind::Value, "Network name", text);
+        }
+        case Slot::Signal: {
+            if (!v || !v->signal)
+                return connect_row(RowKind::Value, "Signal", kNone);
+            app::hd::PageDescription::Row row = connect_row(
+                RowKind::Value,
+                "Signal",
+                signal_cell(*v->signal).view()
+            );
+            row.value_icon = signal_icon(v->signal);
+            return row;
+        }
+        case Slot::Band:
+            return connect_row(
+                RowKind::Value,
+                "Band and channel",
+                v && v->freq ? band_channel_cell(*v->freq).view() : kNone
+            );
+        case Slot::Security: {
+            const std::optional<os::connect::WifiSecurity> security = joined_security(views());
+            return connect_row(
+                RowKind::Value,
+                "Security",
+                security ? wifi_security_text(*security) : kNone
+            );
+        }
+        case Slot::Bssid: {
+            if (!v || !v->bssid)
+                return connect_row(RowKind::Value, "BSSID", kNone);
+            const std::string text = privacy_mask_of(ctx_).shown(
+                PrivateKind::Bssid,
+                v->bssid->format().view(),
+                bssid_revealed_
+            );
+            return connect_row(RowKind::Value, "BSSID", text);
+        }
         case Slot::Interface:
             return connect_row(
                 RowKind::Value,
                 "Interface",
                 v && v->ifname ? v->ifname->view() : kNone
             );
-        case Slot::Bssid:
-            return connect_row(
-                RowKind::Value,
-                "Access point",
-                v && v->bssid ? v->bssid->format().view() : kNone
-            );
-        case Slot::Frequency: {
-            ConnectCell cell{};
-            if (v && v->freq) {
-                (void)cell.assign(v->freq->text().view());
-                (void)cell.append(" MHz");
-            } else {
-                (void)cell.assign(kNone);
-            }
-            return connect_row(RowKind::Value, "Frequency", cell.view());
-        }
         case Slot::State:
             return connect_row(
                 RowKind::Value,
@@ -125,9 +173,16 @@ Transition WifiAdvancedPlan::slot_select(SlotId slot) {
             return request_text(slot, TextEntryKind::HiddenSsid, "Network name", false);
         case Slot::ForgetAll:
             return ask(slot, "Forget all networks?", kForgetBody, kYesNo, kOnNo, false);
-        case Slot::Interface:
+        case Slot::Name:
+            name_revealed_ = true;
+            break;
         case Slot::Bssid:
-        case Slot::Frequency:
+            bssid_revealed_ = true;
+            break;
+        case Slot::Signal:
+        case Slot::Band:
+        case Slot::Security:
+        case Slot::Interface:
         case Slot::State:
         case Slot::LastFailure:
         case Slot::Count:

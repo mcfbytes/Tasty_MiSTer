@@ -23,7 +23,6 @@ struct UiPageRecord {
     std::uint32_t button_levels = 0;
     std::uint32_t button_edges = 0;
     std::uint32_t button_longs = 0;
-    std::uint32_t button_classic = 0;
     std::uint32_t button_injects = 0;
     std::uint32_t button_core_resets = 0;
 

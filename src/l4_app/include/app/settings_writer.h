@@ -13,6 +13,7 @@
 #include "svc/card_writer.h"
 #include "svc/config/ini_document.h"
 #include "svc/config/ini_edit.h"
+#include "svc/config/ini_rescue_edit.h"
 
 namespace mister::svc {
 class Vfs;
@@ -40,7 +41,26 @@ public:
 
     svc::SettingVerdict on(const UiRequest::SetIniKey& req, const UiRequest::Head& head);
 
+    [[nodiscard]] svc::SettingVerdict rescue(const svc::IniRescueEdit& edit);
+
+    [[nodiscard]] svc::SettingVerdict restore_backup();
+
+    [[nodiscard]] bool backed_up() const noexcept;
+
 private:
+    struct ActiveIni {
+        svc::IniFileName name;
+        svc::IniDocument doc;
+        bool existed = false;
+    };
+
+    [[nodiscard]] std::expected<ActiveIni, svc::SettingVerdict> read_active_();
+
+    [[nodiscard]] svc::SettingVerdict replace_(
+        const ActiveIni& active,
+        const svc::IniDocument& after
+    );
+
     [[nodiscard]] svc::SettingVerdict written_(const svc::IniEdit& edit);
 
     [[nodiscard]] std::expected<svc::IniDocument, svc::SettingVerdict> verified_(

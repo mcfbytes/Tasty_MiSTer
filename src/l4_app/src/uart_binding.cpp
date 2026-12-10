@@ -15,17 +15,65 @@ constexpr cores::BaudRate kMidiBaud{31250};
 UartBinding::SpeedsFile UartBinding::SpeedsFile::from_card(
     std::span<const std::uint8_t, kBytes> bytes
 ) noexcept {
-    constexpr std::size_t kWord = sizeof(std::uint32_t);
+    constexpr std::size_t kWord = cores::BaudRate::kCardBytes;
     constexpr std::size_t kThird = 2 * kWord;
     return SpeedsFile{
-        cores::BaudRate{infra::load_le<std::uint32_t>(bytes.first<kWord>())},
-        cores::BaudRate{infra::load_le<std::uint32_t>(bytes.subspan(kWord).first<kWord>())},
-        cores::BaudRate{infra::load_le<std::uint32_t>(bytes.subspan(kThird).first<kWord>())}
+        cores::BaudRate::from_le(bytes.first<kWord>()),
+        cores::BaudRate::from_le(bytes.subspan(kWord).first<kWord>()),
+        cores::BaudRate::from_le(bytes.subspan(kThird).first<kWord>())
     };
+}
+
+std::array<std::uint8_t, UartBinding::SpeedsFile::kBytes> UartBinding::SpeedsFile::
+    to_card() const noexcept {
+    constexpr std::size_t kWord = cores::BaudRate::kCardBytes;
+    constexpr std::size_t kThird = 2 * kWord;
+    std::array<std::uint8_t, kBytes> out{};
+    const std::span<std::uint8_t, kBytes> card{out};
+    uart.store_le(card.first<kWord>());
+    midi.store_le(card.subspan(kWord).first<kWord>());
+    mlink.store_le(card.subspan(kThird).first<kWord>());
+    return out;
 }
 
 UartBinding::Picks UartBinding::SpeedsFile::resolved(cores::BaudRate uart_first) const noexcept {
     return Picks{uart, midi, mlink != cores::BaudRate{} ? mlink : uart_first};
+}
+
+namespace {
+
+enum class CardFile : std::uint8_t { Mode, Speeds };
+
+std::optional<UartBinding::Files::CardName> card_name(
+    CardFile file,
+    std::string_view core
+) noexcept {
+    using Files = UartBinding::Files;
+    const std::string_view stem = file == CardFile::Mode ? Files::kModeStem : Files::kSpeedsStem;
+    Files::CardName name{};
+    if (!name.assign(stem) || !name.append(core))
+        return std::nullopt;
+    return name;
+}
+
+}
+
+std::optional<UartBinding::Files::CardName> UartBinding::Files::mode_name(
+    std::string_view core
+) noexcept {
+    return card_name(CardFile::Mode, core);
+}
+
+std::optional<UartBinding::Files::CardName> UartBinding::Files::speeds_name(
+    std::string_view core
+) noexcept {
+    return card_name(CardFile::Speeds, core);
+}
+
+std::array<std::uint8_t, UartPersist::kCardBytes> UartBinding::Files::mode_to_card(
+    UartPersist pair
+) noexcept {
+    return UartPersistWord::from(pair).to_card();
 }
 
 UartBinding::Files UartBinding::Files::from_card(

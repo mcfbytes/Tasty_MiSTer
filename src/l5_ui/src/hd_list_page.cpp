@@ -242,6 +242,16 @@ ConnectDemand HdListPage::connect_demand() const {
     return plan_->connect_demand();
 }
 
+app::StatusDemand HdListPage::status_demand() const {
+    TASTY_SEAT_BODY(HdListPage);
+    return plan_->status_demand();
+}
+
+Transition HdListPage::on_tick(PageContext&) {
+    TASTY_SEAT_BODY(HdListPage);
+    return plan_->on_tick();
+}
+
 bool HdListPage::holds_live_script() const {
     TASTY_SEAT_BODY(HdListPage);
     return plan_->holds_pairing();
@@ -267,6 +277,7 @@ bool HdListPage::walk(PageWalk& out) const {
     out.page.first = w.first;
     out.page.total = w.total;
     out.page.pinned = w.pinned;
+    out.page.hub_icons = plan_->hub_icons();
 
     for (const RowIndex k : rows(w.count)) {
         PageRow r;
@@ -311,7 +322,7 @@ bool HdListPage::walk(PageWalk& out) const {
 bool HdListPage::describe_hub(app::hd::PageDescription& out) const {
     TASTY_SEAT_BODY(HdListPage);
     out.hub = {};
-    if (!plan_->hub())
+    if (!plan_->hub() && !plan_->rail())
         return false;
     const PageRows s = page_rows_();
     const RowCx cx = plan_->row_cx();

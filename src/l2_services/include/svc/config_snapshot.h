@@ -122,7 +122,7 @@ struct ConfigValues {
     std::uint8_t sanity_check = 0;
 
     std::uint8_t scanrate_lock = 0;
-    std::uint8_t osd_style = 0;
+    std::uint8_t osd_style = 1;
     std::uint8_t hd_osd_fps = 10;
     std::uint8_t hd_theme = 0;
     std::uint8_t hd_layout = 0xFF;
@@ -131,6 +131,12 @@ struct ConfigValues {
     std::uint8_t hd_menu_opacity = 85;
     std::uint8_t autosave = 1;
     std::uint8_t autosave_info = kAutosaveInfoDefaultSeconds;
+    bool hd_stream_privacy = true;
+    bool menu_swap_confirm = false;
+
+    bool hd_text_size = false;
+    bool hd_high_contrast = false;
+    bool hd_reduce_transparency = false;
 
     std::uint8_t alt_ini = 0;
     bool second_pass_ran = false;
@@ -176,7 +182,6 @@ private:
 };
 
 [[nodiscard]] constexpr DirectVideo direct_video_resolved(const ConfigSnapshot& c) noexcept {
-
     return direct_video_of(c.values().direct_video) == DirectVideo::On ? DirectVideo::On
                                                                        : DirectVideo::Off;
 }

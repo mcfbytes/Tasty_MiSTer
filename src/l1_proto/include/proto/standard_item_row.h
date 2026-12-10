@@ -11,8 +11,9 @@
 
 namespace mister::proto {
 
-enum class StandardItem : std::uint8_t { PauseOnOsd, SaveRow, kCount };
-enum class ItemShape : std::uint8_t { Toggle, Trigger };
+enum class StandardItem : std::uint8_t { PauseOnOsd, SaveRow, AspectRatio, Scandoubler, kCount };
+
+enum class ItemShape : std::uint8_t { Toggle, Trigger, Choice };
 
 inline constexpr std::size_t kMaxStandardSpellings = 4;
 
@@ -31,6 +32,8 @@ inline constexpr std::array<StandardItemRow, std::to_underlying(StandardItem::kC
         {StandardItem::SaveRow,
          {"save backup ram", "save memory cards", "save memory card", "save backup"},
          ItemShape::Trigger},
+        {StandardItem::AspectRatio, {"aspect ratio", "", "", ""}, ItemShape::Choice},
+        {StandardItem::Scandoubler, {"scandoubler fx", "scandoubler", "", ""}, ItemShape::Choice},
     }};
 
 [[nodiscard]] constexpr const StandardItemRow& standard_row_of(StandardItem item) noexcept {

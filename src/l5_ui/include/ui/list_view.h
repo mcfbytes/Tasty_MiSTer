@@ -8,13 +8,9 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "ui/types.h"
+#include "ui/viewport_policy.h"
 
 namespace mister::ui {
-
-struct ViewportPolicy {
-    bool lookahead = true;
-    bool browse_expand = false;
-};
 
 struct ListWindow {
     RowCount items{};
@@ -53,6 +49,13 @@ public:
     void set_height(RowCount h) noexcept { height_ = h; }
 
     void set_items(std::span<const T> items) noexcept { items_ = RowSpan<const T>{items}; }
+
+    void set_policy(ViewportPolicy p) noexcept {
+        if (p == policy_)
+            return;
+        policy_ = p;
+        recentre();
+    }
 
     void recentre() noexcept;
 

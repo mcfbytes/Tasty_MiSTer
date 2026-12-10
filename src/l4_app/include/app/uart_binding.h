@@ -14,6 +14,7 @@
 #include "app/uart_persist.h"
 #include "cores/types.h"
 #include "infra/byte_view.h"
+#include "infra/fixed_str.h"
 
 namespace mister::app {
 
@@ -43,10 +44,24 @@ public:
         ) noexcept;
 
         [[nodiscard]] Picks resolved(cores::BaudRate uart_first) const noexcept;
+
+        [[nodiscard]] std::array<std::uint8_t, kBytes> to_card() const noexcept;
         friend constexpr bool operator==(const SpeedsFile&, const SpeedsFile&) = default;
     };
 
     struct Files {
+
+        static constexpr std::string_view kModeStem{"config/uartmode."};
+        static constexpr std::string_view kSpeedsStem{"config/uartspeed."};
+        static constexpr std::size_t kNameMax = 256;
+        using CardName = FixedStr<kNameMax, StrFit::Reject>;
+
+        [[nodiscard]] static std::optional<CardName> mode_name(std::string_view core) noexcept;
+        [[nodiscard]] static std::optional<CardName> speeds_name(std::string_view core) noexcept;
+
+        [[nodiscard]] static std::array<std::uint8_t, UartPersist::kCardBytes> mode_to_card(
+            UartPersist pair
+        ) noexcept;
         std::optional<UartPersist> mode{};
         std::optional<SpeedsFile> speeds{};
         [[nodiscard]] static Files from_card(

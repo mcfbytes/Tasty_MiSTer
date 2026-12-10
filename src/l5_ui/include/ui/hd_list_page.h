@@ -51,6 +51,9 @@ public:
     [[nodiscard]] bool empty() const;
     infra::Tally refusals() const noexcept override;
     ConnectDemand connect_demand() const override;
+    app::StatusDemand status_demand() const override;
+
+    Transition on_tick(PageContext& ctx) override;
     bool holds_live_script() const override;
     bool bt_pairing_active() const override;
 

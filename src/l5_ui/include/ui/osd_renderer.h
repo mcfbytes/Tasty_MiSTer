@@ -10,6 +10,7 @@
 #include "proto/osd_surface.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
+#include "ui/glyph_font.h"
 #include "ui/types.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
@@ -64,6 +65,8 @@ class OsdRenderer {
 
 public:
     explicit OsdRenderer(proto::OsdSurface& surface) noexcept : surface_(surface) {}
+
+    void set_font(GlyphFont font) noexcept { font_ = font; }
 
     void set_height(RowCount rows) noexcept { height_ = rows; }
 
@@ -131,6 +134,7 @@ private:
     void commit(OsdRow row);
 
     proto::OsdSurface& surface_;
+    GlyphFont font_ = GlyphFont::rom();
     RowCount height_ = kFullOsdRows;
     std::uint8_t scratch_[proto::OsdSurface::kRowBytes]{};
     std::uint8_t title_[kTitleBytes]{};

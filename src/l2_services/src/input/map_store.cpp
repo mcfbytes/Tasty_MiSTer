@@ -91,8 +91,19 @@ Ex<MapStore::Write> MapStore::encode(
             Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(map.blob.size())}
         );
     }
-    const std::string name = filename(core, id, map.kind, mod);
-    const rules::MapPaths paths = rules::map_paths(name, map.kind);
+    Write w = locate(core, id, map.kind, mod);
+    w.bytes = std::span<const std::byte>{map.blob};
+    return w;
+}
+
+MapStore::Write MapStore::locate(
+    std::string_view core,
+    const DeviceIdentity& id,
+    MapKind kind,
+    bool mod
+) {
+    const std::string name = filename(core, id, kind, mod);
+    const rules::MapPaths paths = rules::map_paths(name, kind);
 
     Write w{};
 
@@ -101,7 +112,6 @@ Ex<MapStore::Write> MapStore::encode(
     }
 
     w.rel = svc::card_rel({svc::kConfigDir, paths.primary});
-    w.bytes = std::span<const std::byte>{map.blob};
     return w;
 }
 

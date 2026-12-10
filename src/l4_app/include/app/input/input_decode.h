@@ -5,15 +5,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 
+#include "app/core_frame_record.h"
 #include "app/core_input_facts.h"
 #include "app/input/device_input_state.h"
 #include "app/input/device_table_loans.h"
 #include "app/input/input_decode_tally.h"
+#include "app/input/autofire.h"
 #include "app/input/capture_arm.h"
+#include "app/input/bt_idle_cell.h"
+#include "app/input/capture_frame.h"
 #include "app/input/capture_hit.h"
+#include "app/input/device_roster.h"
 #include "app/input/input_gates_cell.h"
+#include "app/input/input_notice.h"
+#include "app/input/kbd_emu_cycle.h"
 #include "app/input/input_key_counts.h"
 #include "app/input/joy_level_emitter.h"
 #include "app/input/stick_level_emitter.h"
@@ -28,9 +36,12 @@
 #include "app/launcher_state.h"
 #include "app/input/mouse_accumulator.h"
 #include "app/input/mouse_divider.h"
+#include "app/input/mouse_emu.h"
 #include "app/input/pad_egress.h"
 #include "app/input/raw_key_edge.h"
+#include "app/input/reset_combo_watch.h"
 #include "app/input/rumble_relay.h"
+#include "app/input/spinner_feed.h"
 #include "app/rumble_levels.h"
 #include "cores/input_sink.h"
 #include "cores/input_sink_id.h"
@@ -55,6 +66,7 @@
 #include "svc/input/device_table.h"
 #include "svc/input_gates.h"
 #include "svc/input/input_service_counts.h"
+#include "svc/input/input_rules_cell.h"
 #include "svc/input/input_service.h"
 #include "svc/types.h"
 #include "infra/seat.h"
@@ -148,6 +160,15 @@ public:
         const CoreInputCell& core_facts;
 
         infra::OptRef<const RumbleLevelsCell> rumble_levels{};
+
+        infra::OptRef<const svc::input::InputRulesCell> rules{};
+        infra::OptRef<DeviceRosterCell> roster{};
+        infra::OptRef<CaptureFrameCell> capture_frame{};
+        infra::OptRef<BtIdleCell> bt_idle{};
+        infra::OptRef<const xthread::WakeFlag> players_reset{};
+        infra::OptRef<InputNoticeCell> notice{};
+
+        infra::OptRef<const CoreFrameCell> core_frames{};
     };
 
     InputDecode(
@@ -171,6 +192,8 @@ public:
     std::uint32_t link_event_misrouted() const noexcept { return link_event_misrouted_; }
 
     [[nodiscard]] Ex<void> watch(const xthread::ParkFds& fds) noexcept;
+
+    void latch_rules() noexcept;
 
     void park() noexcept;
 
@@ -219,8 +242,22 @@ private:
         bool published = false;
     };
 
+    struct EngineRoute {
+        bool keys_to_router = true;
+        bool osd_combo = true;
+    };
+
     void rebuild_registrations(Reseat bridge);
-    void publish_from(const svc::input::DeviceReport& r, bool is_mouse, svc::DeviceSlot slot);
+
+    [[nodiscard]] EngineRoute route_engines_(svc::input::InputDevice& d) noexcept;
+
+    void serve_engines_() noexcept;
+    void publish_from(
+        const svc::input::DeviceReport& r,
+        bool is_mouse,
+        svc::DeviceSlot slot,
+        EngineRoute route
+    );
 
     void maybe_capture(const svc::input::InputDevice& d, svc::DeviceSlot slot);
 
@@ -241,6 +278,23 @@ private:
 
     unsigned take_tables_() noexcept;
     void deregister_devices_() noexcept;
+
+    void take_rules_() noexcept;
+    void take_players_reset_() noexcept;
+
+    void refresh_roster_() noexcept;
+    void publish_roster_() noexcept;
+
+    void arm_stream_() noexcept;
+
+    [[nodiscard]] bool streamed_(const svc::input::InputDevice& d) const noexcept;
+    void note_frame_(const svc::input::InputDevice& d) noexcept;
+    void publish_frame_() noexcept;
+
+    void note_key_activity_(const svc::input::InputDevice& d) noexcept;
+    void serve_bt_idle_() noexcept;
+    void restart_bt_idle_() noexcept;
+    [[nodiscard]] bool bt_idle_live_() const noexcept;
 
     friend class KeyRouter;
 
@@ -297,6 +351,15 @@ private:
     MouseDivider mouse_divider_;
     infra::OptRef<LwPadEndpoint> pads_;
     PadEgress pad_egress_;
+
+    Autofire autofire_;
+    SpinnerFeed spinner_;
+    MouseEmu mouse_emu_{};
+    KbdEmuCycle kbd_emu_{};
+    ResetComboWatch reset_watch_{};
+    infra::OptRef<InputNoticeCell> notice_cell_;
+    infra::Tally notice_seq_{};
+    std::optional<svc::input::InputNotice> device_notice_{};
     JoyLevelEmitter joy_;
     StickLevelEmitter sticks_;
 
@@ -314,6 +377,35 @@ private:
     CaptureArmCell::Reader arm_reader_{};
     CaptureArm arm_{};
     CaptureToken capture_served_{};
+
+    infra::OptRef<const svc::input::InputRulesCell> rules_cell_;
+    svc::input::InputRulesCell::Reader rules_reader_{};
+    svc::input::InputRules rules_{};
+    svc::input::KeyList unique_rows_{};
+    infra::OptRef<const xthread::WakeFlag> players_reset_;
+    xthread::WakeFlag::Cursor players_reset_seen_{};
+    infra::OptRef<DeviceRosterCell> roster_cell_;
+    DeviceRoster roster_image_{};
+    bool roster_owed_ = true;
+    infra::IndexedArray<svc::KeyHash, svc::kMaxPlayers, svc::PlayerIndex> roster_slots_{};
+    infra::OptRef<CaptureFrameCell> frame_cell_;
+    CaptureFrame frame_{};
+    bool streaming_ = false;
+
+    bool level_owed_ = false;
+
+    struct BtIdleClock {
+        os::RawMonotonicClock::time_point last_key{};
+        bool keyed = false;
+    };
+
+    infra::OptRef<BtIdleCell> bt_idle_;
+    svc::input::BtIdleMinutes bt_idle_after_{};
+    infra::IndexedArray<BtIdleClock, svc::input::DeviceTable::kMaxDevices, svc::DeviceSlot>
+        bt_clocks_{};
+    os::RawMonotonicClock::time_point bt_next_check_{};
+    bool bt_keyed_ = false;
+    BtIdleAsk bt_ask_{};
 
     bool muted_ = false;
 

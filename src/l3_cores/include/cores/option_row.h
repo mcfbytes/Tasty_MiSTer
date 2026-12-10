@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -21,7 +22,7 @@ inline constexpr std::size_t kMaxOptionRows = 80;
 
 inline constexpr std::size_t kOptionTextChars = 31;
 
-inline constexpr std::size_t kMaxOptionPages = 5;
+inline constexpr std::size_t kMaxOptionPages = 6;
 inline constexpr std::size_t kOptionTitleChars = 20;
 
 struct OptionRow {
@@ -185,5 +186,26 @@ private:
         return r;
     }
 };
+
+inline constexpr proto::BitField kMt32PiUseBits{proto::StatusBit{1}, 1};
+inline constexpr proto::BitField kMt32PiInfoBits{proto::StatusBit{8}, 2};
+inline constexpr proto::BitField kMt32PiSynthBits{proto::StatusBit{2}, 1};
+inline constexpr proto::BitField kMt32PiRomBits{proto::StatusBit{3}, 2};
+inline constexpr proto::BitField kMt32PiFontBits{proto::StatusBit{5}, 3};
+
+inline constexpr proto::BitField kMt32PiNotesBits{proto::StatusBit{0}, 1};
+inline constexpr auto kMt32PiUseNames = std::to_array<std::string_view>({"Yes", "No"});
+inline constexpr auto kMt32PiInfoNames = std::to_array<std::string_view>(
+    {"No", "Yes", "LCD-On(non-FB)", "LCD-Auto(non-FB)"}
+);
+inline constexpr auto kMt32PiSynthNames = std::to_array<std::string_view>({"Munt", "FluidSynth"});
+
+inline constexpr auto kMt32PiRomNames = std::to_array<std::string_view>(
+    {"MT-32 v1", "MT-32 v2", "CM-32L", "Unknown"}
+);
+inline constexpr auto kMt32PiFontNames = std::to_array<std::string_view>(
+    {"0", "1", "2", "3", "4", "5", "6", "7"}
+);
+inline constexpr ChoiceCount kMt32PiRomReach{3};
 
 }

@@ -119,6 +119,8 @@ public:
 
     void on(const ConnectRequest::BtDisconnect& request) noexcept { disconnect_go_ = request.addr; }
 
+    [[nodiscard]] bool disconnect_pending() const noexcept { return disconnect_go_.has_value(); }
+
     void on(const ConnectRequest::BtRemove& request) noexcept { remove_go_ = request.addr; }
 
     void on(const ConnectRequest::BtRemoveAll&) noexcept { remove_all_go_ = true; }
@@ -379,6 +381,7 @@ private:
             return;
         }
         inventory_.replace(*objects);
+        file_batteries(*objects);
         update_presence();
         maybe_auto_first();
     }
@@ -519,6 +522,7 @@ private:
             return;
         }
         inventory_.merge(*added);
+        file_batteries(*added);
         if (repair_after_remove_) {
             const os::connect::BtAddr repair = *repair_after_remove_;
             for (const auto& device : added->devices()) {
@@ -534,14 +538,18 @@ private:
     }
 
     void merge_removed(const os::connect::DbusIncoming& message) noexcept {
-        auto path = os::connect::BluezObjects::path_from_interfaces_removed(message);
-        if (!path) {
+        auto gone = os::connect::BluezObjects::from_interfaces_removed(message);
+        if (!gone) {
             counters_.decode_errors.add();
             return;
         }
-        auto device = os::connect::BtDevicePath::parse(path->view());
-        if (device)
+        auto device = os::connect::BtDevicePath::parse(gone->path.view());
+        if (device && gone->device) {
             inventory_.drop_device(*device);
+        } else if (device && gone->battery) {
+            if (auto* row = inventory_.find_device(*device))
+                row->battery.reset();
+        }
         update_presence();
     }
 
@@ -552,7 +560,17 @@ private:
             return;
         }
         inventory_.merge(*changed);
+        file_batteries(*changed);
         update_presence();
+    }
+
+    void file_batteries(const os::connect::BluezObjects& objects) noexcept {
+        for (const auto& battery : objects.batteries()) {
+            if (!battery.percentage)
+                continue;
+            if (auto* row = inventory_.find_device(battery.path))
+                row->battery = battery.percentage;
+        }
     }
 
     void show_authorize(const os::connect::DbusHeader& header, os::connect::BtAddr addr) noexcept {
@@ -882,6 +900,12 @@ private:
         next.presence = inventory_.presence();
         next.activity = activity_;
         next.failure = failure_;
+        if (!inventory_.adapters_empty()) {
+            const auto& adapter = inventory_.primary_adapter();
+            next.adapter_name = adapter.alias;
+            next.adapter_addr = adapter.address;
+            next.powered = adapter.powered.value_or(false);
+        }
         if (!same_view(next, view_)) {
             next.gen = view_.gen.next();
             view_ = next;
@@ -891,7 +915,12 @@ private:
     }
 
     [[nodiscard]] static bool same_view(const BtView& a, const BtView& b) noexcept {
-        return a.presence == b.presence && a.activity == b.activity && a.failure == b.failure;
+        return a.presence == b.presence
+            && a.activity == b.activity
+            && a.failure == b.failure
+            && a.adapter_name == b.adapter_name
+            && a.adapter_addr == b.adapter_addr
+            && a.powered == b.powered;
     }
 
     [[nodiscard]] bool visible(const os::connect::BluezObjectsDevice& device) const noexcept {
@@ -928,6 +957,7 @@ private:
             row.trusted = device.trusted && *device.trusted;
             row.connected = device.connected && *device.connected;
             row.rssi = device.rssi;
+            row.battery = device.battery;
             rows[used].emplace(row);
             ++used;
         }

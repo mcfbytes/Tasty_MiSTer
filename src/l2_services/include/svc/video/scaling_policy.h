@@ -5,7 +5,9 @@
 
 #include "infra/seat.h"
 #include "svc/video/filter_store.h"
+#include "svc/video/yc_pars.h"
 #include "svc/types.h"
+#include "svc/video/vscale_border.h"
 
 namespace mister::svc::video {
 
@@ -13,10 +15,11 @@ struct ScalingPolicy {
     std::uint16_t scrw = 0;
     std::uint16_t scrh = 0;
     VscaleMode vscale_mode = VscaleMode::Fit;
-    std::uint8_t vscale_border = 0;
+    VscaleBorder vscale_border{};
     ScalerSlotMode filter_mode{};
     bool front_end = false;
     ScalerCaps scaler{};
+    YcPars yc{};
 
     [[nodiscard]] constexpr bool steps_height() const noexcept {
         return vscale_mode != VscaleMode::Fit;

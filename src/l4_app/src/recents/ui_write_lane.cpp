@@ -39,6 +39,7 @@ Ex<void> UiWriteLane::arm(
         ++ui_.refusals;
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
+    loan->remove = false;
     loan->len = static_cast<std::uint32_t>(bytes.size());
     loan->fault.reset();
     if (!bytes.empty())
@@ -127,10 +128,51 @@ std::size_t UiWriteLane::in_flight() const noexcept {
     return n;
 }
 
+Ex<void> UiWriteLane::arm_remove(Target target, VerdictSink sink) noexcept {
+    seat_assert<SeatTag::Ui>(ERR_SITE(), "UiWriteLane::arm_remove off T-UI");
+    if (target.rel.empty()) {
+        ++ui_.refusals;
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    }
+    auto loan = chan_.acquire();
+    if (!loan) {
+        ++ui_.refusals;
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    }
+    if (!loan->rel.assign(target.rel) || !loan->retire.assign(target.retire)) {
+        ++ui_.refusals;
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    }
+    loan->remove = true;
+    loan->len = 0;
+    loan->fault.reset();
+
+    Shadow& sh = ui_.shadow[*chan_.index_of(loan)];
+    (void)sh.rel.assign(target.rel);
+    sh.len = 0;
+    sh.held = true;
+    sh.seq = ++ui_.seq;
+    sh.sink = sink;
+    sh.live = true;
+
+    chan_.send(std::move(loan));
+    return {};
+}
+
 void UiWriteLane::serve() noexcept {
     auto job = chan_.take();
     if (!job)
         return;
+    if (job->remove) {
+        if (const auto gone = card_.remove(job->rel.view()); !gone)
+            job->fault = gone.error();
+        if (!job->fault && !job->retire.empty()) {
+            if (const auto gone = card_.remove(job->retire.view()); !gone)
+                job->fault = gone.error();
+        }
+        job.complete();
+        return;
+    }
 
     if (!job->retire.empty()) {
         if (const auto gone = card_.remove(job->retire.view()); !gone) {

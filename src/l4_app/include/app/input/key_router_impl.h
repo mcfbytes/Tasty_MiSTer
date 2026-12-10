@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "app/input/key_router.h"
 
@@ -22,6 +26,39 @@ inline bool is_pass_through_modifier(svc::EvdevCode code) noexcept {
         || code == kKeyLeftMeta
         || code == kKeyRightMeta;
 }
+
+inline bool held_anywhere(const DeviceInputStates& devices, svc::EvdevCode code) noexcept {
+    for (const DeviceInputState& state : devices) {
+        if (state.ui_down.contains(code))
+            return true;
+    }
+    return false;
+}
+
+inline bool gui_held(const DeviceInputStates& devices) noexcept {
+    return held_anywhere(devices, kKeyLeftMeta) || held_anywhere(devices, kKeyRightMeta);
+}
+
+enum class HotkeyGate : std::uint8_t { Always, GuiHeld };
+
+struct HotkeyRule {
+    svc::EvdevCode code;
+    HotkeyGate gate;
+    std::optional<svc::EvdevCode> shifted_as;
+};
+
+inline constexpr svc::EvdevCode kKeyLeftShift{42};
+inline constexpr svc::EvdevCode kKeySysRq{99};
+inline constexpr svc::EvdevCode kKeyMute{113};
+inline constexpr svc::EvdevCode kKeyVolumeDown{114};
+inline constexpr svc::EvdevCode kKeyVolumeUp{115};
+inline constexpr svc::EvdevCode kKeyPrint{210};
+inline constexpr std::array<HotkeyRule, 4> kHotkeyRules{{
+    {kKeySysRq, HotkeyGate::GuiHeld, kKeyPrint},
+    {kKeyMute, HotkeyGate::Always, std::nullopt},
+    {kKeyVolumeDown, HotkeyGate::Always, std::nullopt},
+    {kKeyVolumeUp, HotkeyGate::Always, std::nullopt},
+}};
 
 inline proto::HidUsage hid_usage_of(svc::EvdevCode code) noexcept {
     return code.hid_usage();
@@ -45,12 +82,36 @@ inline bool KeyRouter::is_osd_toggle_(
         return false;
     if (!f12_mod_needed_ && !forces_gui_f12_)
         return true;
-    for (const DeviceInputState& state : devices) {
-        if (state.ui_down.contains(detail::kKeyLeftMeta)
-            || state.ui_down.contains(detail::kKeyRightMeta))
-            return true;
+    return detail::gui_held(devices);
+}
+
+inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
+    svc::EvdevCode code,
+    bool pressed,
+    const DeviceInputStates& devices
+) noexcept {
+    using namespace detail;
+    const auto rule = std::ranges::find(kHotkeyRules, code, &HotkeyRule::code);
+    if (rule == kHotkeyRules.end())
+        return std::nullopt;
+    const bool latched = hotkeys_down_.contains(code);
+    const bool shifted = shifted_down_.contains(code);
+    if (!pressed) {
+        if (!latched)
+            return std::nullopt;
+        hotkeys_down_ = hotkeys_down_.without(code);
+        shifted_down_ = shifted_down_.without(code);
+        return shifted ? rule->shifted_as.value_or(code) : code;
     }
-    return false;
+    if (latched)
+        return shifted ? rule->shifted_as.value_or(code) : code;
+    if (rule->gate == HotkeyGate::GuiHeld && !gui_held(devices))
+        return std::nullopt;
+    hotkeys_down_ = hotkeys_down_.with(code);
+    if (!rule->shifted_as || !held_anywhere(devices, kKeyLeftShift))
+        return code;
+    shifted_down_ = shifted_down_.with(code);
+    return rule->shifted_as;
 }
 
 template <class MenuSink>
@@ -84,6 +145,12 @@ void KeyRouter::route(
         }
 
         const RawKeyEdge ke{code, e.pressed != 0, KeyIntent::Key};
+
+        if (const std::optional<svc::EvdevCode> as = hotkey_of_(code, ke.pressed, devices)) {
+            if (!ui_repeat && !menu.push_ui_edge(RawKeyEdge{*as, ke.pressed, ke.intent}))
+                break;
+            continue;
+        }
         if (is_osd_toggle_(code, devices)) {
 
             const RawKeyEdge tog{kKeyF12, ke.pressed, ke.intent};

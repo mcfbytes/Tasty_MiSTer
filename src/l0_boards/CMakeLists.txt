@@ -4,6 +4,7 @@ add_library(mister_boards STATIC
   src/agilex5/agilex5_fabric_reach.cpp
   src/agilex5/agilex5_fb_scanout.cpp
   src/agilex5/agilex5_gated_pair_link.cpp
+  src/agilex5/agilex5_integer_pll.cpp
   src/agilex5/agilex5_load_token.cpp
   src/agilex5/agilex5_manifest.cpp
   src/agilex5/agilex5_ocram_platform.cpp
@@ -15,6 +16,7 @@ add_library(mister_boards STATIC
   src/cyclone_v/cyclone_v_programmer.cpp
   src/refusing_bridges.cpp
   src/refusing_board_link.cpp
+  src/refusing_pixel_pll.cpp
   src/refusing_programmer.cpp
 )
 target_include_directories(mister_boards PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -28,6 +30,7 @@ tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
   boards/agilex5/agilex5_fabric_reach.h
   boards/agilex5/agilex5_fb_scanout.h
   boards/agilex5/agilex5_gated_pair_link.h
+  boards/agilex5/agilex5_integer_pll.h
   boards/agilex5/agilex5_load_token.h
   boards/agilex5/agilex5_settled_load.h
   boards/agilex5/agilex5_manifest.h
@@ -45,6 +48,7 @@ tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
   boards/cyclone_v/cyclone_v_windows.h
   boards/refusing_bridges.h
   boards/refusing_board_link.h
+  boards/refusing_pixel_pll.h
   boards/refusing_programmer.h
 )
 

@@ -29,6 +29,8 @@ public:
 
     [[nodiscard]] Ex<void> poll_hotplug(adv7513::Adv7513Bus& bus);
 
+    [[nodiscard]] Ex<void> sample_sink(adv7513::Adv7513Bus& bus);
+
     [[nodiscard]] Ex<void> request_power(adv7513::Adv7513Bus& bus, bool on);
 
     bool power_requested() const noexcept { return power_requested_; }
@@ -42,6 +44,8 @@ public:
     Generation audio_generation() const noexcept { return audio_gen_; }
 
     Generation hotplug_generation() const noexcept { return hpd_gen_; }
+
+    [[nodiscard]] bool sink_detached() const noexcept { return hdmi_capable_ && sink_detached_; }
 
     [[nodiscard]] Ex<void> refresh_edid() { return edid_.refresh(io_); }
 
@@ -62,6 +66,7 @@ private:
     bool power_requested_ = true;
     bool init_owed_ = false;
     bool sink_powered_ = false;
+    bool sink_detached_ = false;
 };
 
 }

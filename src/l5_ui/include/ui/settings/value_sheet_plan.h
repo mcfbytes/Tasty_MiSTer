@@ -11,6 +11,7 @@
 
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "svc/config/setting_edit.h"
 #include "svc/config/setting_id.h"
 #include "ui/hd_plan.h"
 #include "ui/types.h"
@@ -75,6 +76,8 @@ private:
 
     [[nodiscard]] const SettingChoice& choice_(RowIndex at) const;
     [[nodiscard]] bool in_force_(RowIndex at) const;
+
+    Transition apply_(const svc::SettingEdit& edit);
 
     svc::SettingId id_;
     SettingAccess access_;

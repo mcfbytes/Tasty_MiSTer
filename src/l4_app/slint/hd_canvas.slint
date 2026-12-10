@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme, HelpItem, HeaderStatus, ScreenHeader, HelpBar } from "hd_common.slint";
+
+export enum CanvasKind { none, pad-prompt, tester }
+export enum PadState { idle, lit, pressed }
+
+
+export struct PadLights {
+    dpad-up: PadState,
+    dpad-down: PadState,
+    dpad-left: PadState,
+    dpad-right: PadState,
+    south: PadState,
+    east: PadState,
+    west: PadState,
+    north: PadState,
+    l1: PadState,
+    r1: PadState,
+    l2: PadState,
+    r2: PadState,
+    select: PadState,
+    start: PadState,
+    menu: PadState,
+    left-stick: PadState,
+    right-stick: PadState,
+}
+
+
+export struct CanvasBar {
+    name: string,
+    level: int,
+}
+
+
+export struct CanvasView {
+    kind: CanvasKind,
+    lights: PadLights,
+    step-text: string,
+    prompt: string,
+    device: string,
+    plot-shown: bool,
+    plot-x: int,
+    plot-y: int,
+    plot-ring: int,
+}
+
+
+component PadKey inherits Rectangle {
+    in property <PadState> pose;
+    in property <bool> circular: true;
+    border-radius: root.circular ? root.width / 2 : Theme.radius-sm;
+    background: root.pose == PadState.pressed ? Theme.accent : Theme.card;
+    border-width: root.pose == PadState.lit ? Theme.ring-w : Theme.stroke;
+    border-color: root.pose == PadState.idle ? Theme.border-mid : root.pose == PadState.lit ? Theme.accent : Theme.on-accent;
+}
+
+
+export component PadDrawing inherits Rectangle {
+    in property <PadLights> lights;
+    property <length> u: root.width / 100;
+    height: root.u * 70;
+
+    Rectangle {
+        x: 0;
+        y: 14 * root.u;
+        width: root.width;
+        height: 52 * root.u;
+        border-radius: 14 * root.u;
+        background: Theme.plate;
+        border-width: Theme.stroke;
+        border-color: Theme.border-mid;
+    }
+    PadKey { x: 10 * root.u; y: 6 * root.u; width: 22 * root.u; height: 6 * root.u; circular: false; pose: root.lights.l1; }
+    PadKey { x: 68 * root.u; y: 6 * root.u; width: 22 * root.u; height: 6 * root.u; circular: false; pose: root.lights.r1; }
+    PadKey { x: 12 * root.u; y: 0 * root.u; width: 18 * root.u; height: 5 * root.u; circular: false; pose: root.lights.l2; }
+    PadKey { x: 70 * root.u; y: 0 * root.u; width: 18 * root.u; height: 5 * root.u; circular: false; pose: root.lights.r2; }
+
+    PadKey { x: 19 * root.u; y: 20 * root.u; width: 6 * root.u; height: 9 * root.u; circular: false; pose: root.lights.dpad-up; }
+    PadKey { x: 19 * root.u; y: 35 * root.u; width: 6 * root.u; height: 9 * root.u; circular: false; pose: root.lights.dpad-down; }
+    PadKey { x: 10 * root.u; y: 29 * root.u; width: 9 * root.u; height: 6 * root.u; circular: false; pose: root.lights.dpad-left; }
+    PadKey { x: 25 * root.u; y: 29 * root.u; width: 9 * root.u; height: 6 * root.u; circular: false; pose: root.lights.dpad-right; }
+
+    PadKey { x: 75 * root.u; y: 20 * root.u; width: 8 * root.u; height: 8 * root.u; pose: root.lights.north; }
+    PadKey { x: 83 * root.u; y: 28 * root.u; width: 8 * root.u; height: 8 * root.u; pose: root.lights.east; }
+    PadKey { x: 75 * root.u; y: 36 * root.u; width: 8 * root.u; height: 8 * root.u; pose: root.lights.south; }
+    PadKey { x: 67 * root.u; y: 28 * root.u; width: 8 * root.u; height: 8 * root.u; pose: root.lights.west; }
+
+    PadKey { x: 38 * root.u; y: 30 * root.u; width: 8 * root.u; height: 4 * root.u; circular: false; pose: root.lights.select; }
+    PadKey { x: 54 * root.u; y: 30 * root.u; width: 8 * root.u; height: 4 * root.u; circular: false; pose: root.lights.start; }
+    PadKey { x: 46.5 * root.u; y: 20 * root.u; width: 7 * root.u; height: 7 * root.u; pose: root.lights.menu; }
+
+    PadKey { x: 29 * root.u; y: 46 * root.u; width: 14 * root.u; height: 14 * root.u; pose: root.lights.left-stick; }
+    PadKey { x: 57 * root.u; y: 46 * root.u; width: 14 * root.u; height: 14 * root.u; pose: root.lights.right-stick; }
+}
+
+
+component AxisRow inherits HorizontalLayout {
+    in property <CanvasBar> bar;
+    in property <length> name-w;
+    property <int> level: clamp(root.bar.level, -1000, 1000);
+    spacing: Theme.gap / 2;
+    Text {
+        width: root.name-w;
+        text: root.bar.name;
+        color: Theme.text-label;
+        font-family: Theme.family;
+        font-size: Theme.font-caption;
+        font-weight: Theme.weight-normal;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Rectangle {
+            height: Theme.track-h;
+            border-radius: Theme.track-h / 2;
+            background: Theme.border-mid;
+            Rectangle {
+                x: parent.width / 2 + parent.width / 2 * min(0, root.level) / 1000;
+                y: 0;
+                width: parent.width / 2 * abs(root.level) / 1000;
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: Theme.accent;
+            }
+            Rectangle {
+                x: (parent.width - Theme.stroke) / 2;
+                y: 0;
+                width: Theme.stroke;
+                height: parent.height;
+                background: Theme.text;
+            }
+        }
+    }
+}
+
+
+component StickPlotView inherits Rectangle {
+    in property <int> x-level;
+    in property <int> y-level;
+    in property <int> ring;
+    property <length> dot: max(Theme.gap, root.width / 12);
+    property <length> ring-d: root.width * clamp(root.ring, 0, 1000) / 1000;
+    border-width: Theme.stroke;
+    border-color: Theme.border-mid;
+    background: Theme.plate;
+    Rectangle {
+        x: root.width / 2 - Theme.hair / 2;
+        y: 0;
+        width: Theme.hair;
+        height: root.height;
+        background: Theme.border-subtle;
+    }
+    Rectangle {
+        x: 0;
+        y: root.height / 2 - Theme.hair / 2;
+        width: root.width;
+        height: Theme.hair;
+        background: Theme.border-subtle;
+    }
+    Rectangle {
+        x: (root.width - root.ring-d) / 2;
+        y: (root.height - root.ring-d) / 2;
+        width: root.ring-d;
+        height: root.ring-d;
+        border-radius: root.ring-d / 2;
+        border-width: Theme.stroke;
+        border-color: Theme.text-label;
+    }
+    Rectangle {
+        x: root.width / 2 + clamp(root.x-level, -1000, 1000) / 1000 * root.width / 2 - root.dot / 2;
+        y: root.height / 2 + clamp(root.y-level, -1000, 1000) / 1000 * root.height / 2 - root.dot / 2;
+        width: root.dot;
+        height: root.dot;
+        border-radius: root.dot / 2;
+        background: Theme.accent;
+    }
+}
+
+
+export component CanvasScreen inherits Rectangle {
+    in property <CanvasView> view;
+    in property <[CanvasBar]> bars;
+    in property <[HelpItem]> help;
+    in property <string> core-text;
+    in property <string> subtitle-text;
+    in property <string> heading-text;
+    in property <string> badge-text;
+    in property <HeaderStatus> header-status;
+    property <length> content-w: root.width - Theme.inset-x - Theme.pad-right;
+    property <length> body-y: Theme.list-top;
+    property <length> body-h: max(0px, Theme.help-top - Theme.notes-h - Theme.gap - root.body-y);
+    property <length> text-h: Theme.font-caption * 1.4 * 2 + Theme.font-title * 1.4 + Theme.gap * 2;
+    property <length> prompt-pad-w: min(root.content-w * 0.7, max(0px, root.body-h - root.text-h) / 0.7);
+    property <length> tester-pad-w: min(root.content-w * 0.5, root.body-h / 0.7);
+    property <length> side-w: root.content-w - root.tester-pad-w - Theme.gap * 2;
+    property <length> bars-h: Theme.font-caption * 1.6 * root.bars.length;
+    background: Theme.ground;
+
+    ScreenHeader {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-w: root.content-w;
+        core-text: root.core-text;
+        subtitle-text: root.subtitle-text;
+        heading-text: root.heading-text;
+        badge-text: root.badge-text;
+        header-status: root.header-status;
+        cue-shown: false;
+        cue-up: false;
+        cue-down: false;
+        cue-text: "";
+    }
+
+    if root.view.kind == CanvasKind.pad-prompt: VerticalLayout {
+        x: Theme.inset-x;
+        y: root.body-y;
+        width: root.content-w;
+        height: root.body-h;
+        alignment: center;
+        spacing: Theme.gap;
+        HorizontalLayout {
+            alignment: center;
+            PadDrawing { width: root.prompt-pad-w; lights: root.view.lights; }
+        }
+        Text {
+            text: root.view.step-text;
+            color: Theme.text-label;
+            font-family: Theme.family;
+            font-size: Theme.font-caption;
+            font-weight: Theme.weight-normal;
+            horizontal-alignment: center;
+            wrap: no-wrap;
+        }
+        Text {
+            text: root.view.prompt;
+            color: Theme.text;
+            font-family: Theme.family;
+            font-size: Theme.font-title;
+            font-weight: Theme.weight-bold;
+            horizontal-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        Text {
+            text: root.view.device;
+            color: Theme.text-label;
+            font-family: Theme.family;
+            font-size: Theme.font-caption;
+            font-weight: Theme.weight-normal;
+            horizontal-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+
+    if root.view.kind == CanvasKind.tester: HorizontalLayout {
+        x: Theme.inset-x;
+        y: root.body-y;
+        width: root.content-w;
+        height: root.body-h;
+        spacing: Theme.gap * 2;
+        VerticalLayout {
+            width: root.tester-pad-w;
+            alignment: center;
+            PadDrawing { lights: root.view.lights; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.gap;
+            Text {
+                text: root.view.device;
+                color: Theme.text;
+                font-family: Theme.family;
+                font-size: Theme.font-body;
+                font-weight: Theme.weight-bold;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            for b in root.bars: AxisRow {
+                height: Theme.font-caption * 1.4;
+                bar: b;
+                name-w: Theme.font-caption * 6;
+            }
+            if root.view.plot-shown: HorizontalLayout {
+                alignment: center;
+                StickPlotView {
+                    width: min(root.side-w * 0.6, max(0px, root.body-h - root.bars-h - Theme.font-body * 1.4 - Theme.gap * 4));
+                    height: self.width;
+                    x-level: root.view.plot-x;
+                    y-level: root.view.plot-y;
+                    ring: root.view.plot-ring;
+                }
+            }
+        }
+    }
+
+    HelpBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        help: root.help;
+        content-w: root.content-w;
+    }
+}

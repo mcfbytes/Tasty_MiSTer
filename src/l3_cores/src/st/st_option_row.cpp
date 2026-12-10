@@ -10,6 +10,7 @@
 #include "infra/indexed_array.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "proto/status_word.h"
 
 namespace mister::cores::st {
 
@@ -41,6 +42,7 @@ constinit const StOptionRowBlitter kBlitter{};
 constinit const StOptionRowViking kViking{};
 constinit const StOptionRowAspect kAspect{};
 constinit const StOptionRowVideoCrop kVideoCrop{};
+constinit const StOptionRowMt32Notes kMt32Notes{};
 constinit const StOptionRowFloppy kFloppyA{StOption::FloppyA, st_ctrl::StSlot::FloppyA};
 constinit const StOptionRowFloppy kFloppyB{StOption::FloppyB, st_ctrl::StSlot::FloppyB};
 constinit const StOptionRowHdd kHdd0{StOption::Hdd0, AcsiTarget{0}};
@@ -48,6 +50,17 @@ constinit const StOptionRowHdd kHdd1{StOption::Hdd1, AcsiTarget{1}};
 constinit const StOptionRowTos kTos{};
 constinit const StOptionRowCartridge kCartridge{};
 
+[[nodiscard]] st_ctrl::ExtWord with_strobe(st_ctrl::ExtWord ext, proto::FieldValue level) noexcept {
+    return st_ctrl::ExtWord::of(kMt32PiNotesBits.write(ext.status_word(), level));
+}
+
+}
+
+Ex<StOptionRow::Pulse> StOptionRowMt32Notes::on_pulse(const Facts& f) const {
+    return Pulse{
+        .raise = Write{.ext_ctrl = with_strobe(f.ext_ctrl, proto::FieldValue::flag(true))},
+        .release = Write{.ext_ctrl = with_strobe(f.ext_ctrl, proto::FieldValue::flag(false))}
+    };
 }
 
 OptionRowView StOptionRowBlitter::on_cycle_view(
@@ -126,7 +139,7 @@ OptionRowView StOptionRowVideoCrop::on_cycle_view(
     const st_ctrl::CtrlWord sc = f.system_ctrl;
 
     const bool border = sc.has(st_ctrl::CtrlWord::kBorder);
-    const bool p216 = (f.ext_ctrl & st_ctrl::kExtCrop216) != 0;
+    const bool p216 = f.ext_ctrl.has(st_ctrl::ExtWord::kCrop216);
     const std::uint8_t choice = !border ? 0 : p216 ? 2 : 1;
     return {choice, false, r.values[choice]};
 }
@@ -140,8 +153,8 @@ Ex<StOptionRow::Write> StOptionRowVideoCrop::on_cycle_set(
     return Write{
         .system_ctrl = choice == kCropFullSlot ? sc.without(st_ctrl::CtrlWord::kBorder)
                                                : sc.with(st_ctrl::CtrlWord::kBorder),
-        .ext_ctrl = choice == kCrop216Slot ? f.ext_ctrl | st_ctrl::kExtCrop216
-                                           : f.ext_ctrl & ~st_ctrl::kExtCrop216
+        .ext_ctrl = choice == kCrop216Slot ? f.ext_ctrl.with(st_ctrl::ExtWord::kCrop216)
+                                           : f.ext_ctrl.without(st_ctrl::ExtWord::kCrop216)
     };
 }
 
@@ -205,6 +218,8 @@ const StOptionRow& StOptionRow::of(StOption o) noexcept {
             return kTos;
         case StOption::Cartridge:
             return kCartridge;
+        case StOption::Mt32Notes:
+            return kMt32Notes;
         case StOption::None:
         case StOption::WriteProtect:
         case StOption::JoySwap:
@@ -222,6 +237,11 @@ const StOptionRow& StOptionRow::of(StOption o) noexcept {
         case StOption::Scanlines:
         case StOption::Dongle:
         case StOption::YmAudio:
+        case StOption::Mt32Use:
+        case StOption::Mt32Info:
+        case StOption::Mt32Synth:
+        case StOption::Mt32Rom:
+        case StOption::Mt32Font:
         case StOption::kCount:
             return kPlain[static_cast<std::uint8_t>(o)];
     }
@@ -244,6 +264,11 @@ Ex<StOptionRow::Write> StOptionRow::cycle_set(const Facts& f, proto::FieldValue 
     return on_cycle_set(f, choice);
 }
 
+Ex<StOptionRow::Pulse> StOptionRow::pulse(const Facts& f) const {
+    TASTY_SEAT_BODY(StOptionRow);
+    return on_pulse(f);
+}
+
 OptionRowView StOptionRow::on_cycle_view(const Facts&, const OptionRow::CycleArm&) const noexcept {
     return {};
 }
@@ -253,7 +278,15 @@ OptionRowView StOptionRow::on_file_view(const Facts&, std::span<char>) const noe
 }
 
 Ex<StOptionRow::Write> StOptionRow::on_cycle_set(const Facts&, proto::FieldValue) const {
-    return std::unexpected(Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(id_)});
+    return std::unexpected(refusal(ERR_SITE()));
+}
+
+Ex<StOptionRow::Pulse> StOptionRow::on_pulse(const Facts&) const {
+    return std::unexpected(refusal(ERR_SITE()));
+}
+
+Error StOptionRow::refusal(infra::ErrorSite at) const noexcept {
+    return Error{Errc::slot_range, at, static_cast<std::uint32_t>(id_)};
 }
 
 }

@@ -19,16 +19,35 @@
 #include "app/stream_io.h"
 #include "cores/config_codec.h"
 #include "cores/config_slot_count.h"
+#include "cores/core_manifest.h"
+#include "cores/mra/manifest_dips.h"
 #include "cores/registry.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
+#include "proto/bit_field.h"
+#include "proto/status_word.h"
 #include "svc/card_dirs.h"
 #include "svc/file.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
+
+namespace {
+
+constexpr auto kStatusWordFields = [] {
+    std::array<proto::BitField, proto::StatusBit::kCount / proto::BitField::kWordBits> out{};
+    for (std::size_t i = 0; i < out.size(); ++i)
+        out[i] = proto::BitField{
+            *proto::StatusBit::of(i * proto::BitField::kWordBits),
+            proto::BitField::kWordBits
+        };
+    return out;
+}();
+static_assert(kStatusWordFields.size() * proto::BitField::kWordBits == proto::StatusBit::kCount);
+
+}
 
 ConfigSaves::ConfigSaves(const Wiring& w) noexcept
     : inbox_(w.inbox),
@@ -93,6 +112,87 @@ void ConfigSaves::on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head
     if (!order_save_ask(proto::SaveKind::Slot, tag)) {
         publish_save_verdict_(false, tag);
     }
+}
+
+void ConfigSaves::on(const UiRequest::ResetCoreDefaults&, const UiRequest::Head& head) {
+    TASTY_SEAT_BODY(ConfigSaves);
+    const CorrelationTag tag = head.tag;
+    const auto row = cores::find_core(negotiated_.core_name().view());
+
+    if (row
+        && (!row->profile.option_rows.empty()
+            || row->profile.suppress_reset_status_write
+            || (row->profile.config_codec && row->profile.settings_in_startup_slot))) {
+        publish_save_verdict_(false, tag);
+        return;
+    }
+    const auto rel = core_cfg_rel(negotiated_.saved_cfg_stem().view());
+    const Ex<std::optional<DipDefaults>> dips = dip_defaults_();
+    if (!rel || !dips) {
+        publish_save_verdict_(false, tag);
+        return;
+    }
+    bool ok = true;
+    for (const proto::BitField field : kStatusWordFields) {
+        const proto::LinkOp op = infra::make<proto::LinkOp>(
+            proto::LinkOp::WriteStatus{.field = field, .value = proto::FieldValue{}}
+        );
+        ok = push_gating(inbox_, tally_, sleeper_, op) && ok;
+    }
+    if (*dips)
+        ok = push_dip_defaults_((*dips)->table) && ok;
+    const proto::StatusWord::Bytes zero = proto::StatusWord{}.to_le_bytes();
+    ok = write_durably_(rel->view(), std::as_bytes(std::span{zero})) && ok;
+    if (*dips) {
+        const cores::mra::DipWord::Bytes pack = (*dips)->table.dip_def.le_bytes();
+        ok = write_durably_((*dips)->rel, std::as_bytes(std::span{pack})) && ok;
+    }
+    publish_save_verdict_(ok, tag);
+}
+
+Ex<std::optional<ConfigSaves::DipDefaults>> ConfigSaves::dip_defaults_() const {
+    if (!negotiated_.made_with_manifest())
+        return std::optional<DipDefaults>{};
+    const cores::CoreManifest manifest{
+        .path = negotiated_.manifest_rel().view(),
+        .text = negotiated_.manifest_text()
+    };
+    Ex<std::optional<cores::mra::ManifestDips>> dips = cores::mra::read_manifest_dips(
+        manifest,
+        vfs_
+    );
+    if (!dips)
+        return std::unexpected(dips.error());
+    if (!*dips)
+        return std::optional<DipDefaults>{};
+    cores::mra::ManifestDips& found = **dips;
+    return std::optional<DipDefaults>{DipDefaults{
+        .table = std::move(found.switches),
+        .rel = svc::card_rel({svc::kConfigDir, svc::kDipsDir, found.dip_name})
+    }};
+}
+
+bool ConfigSaves::push_dip_defaults_(const cores::mra::SwitchTable& table) noexcept {
+    bool ok = true;
+    for (std::size_t i = 0; i < table.rows.size(); ++i) {
+        const cores::mra::DipRow& d = table.rows[i];
+        const cores::mra::DipWord held = table.dip_def.masked(d.field.mask());
+        const auto choices = proto::DipChoiceCount::truncating(d.choices.size());
+        for (proto::DipChoice n{}; n.within(choices); n = n.after()) {
+            if (n.pick(d.choices).val != held)
+                continue;
+            const proto::LinkOp op = infra::make<proto::LinkOp>(
+                proto::LinkOp::SetDip{.row = proto::DipRowIndex::truncating(i), .choice = n}
+            );
+            ok = push_gating(inbox_, tally_, sleeper_, op) && ok;
+            break;
+        }
+    }
+
+    const proto::LinkOp pulse = infra::make<proto::LinkOp>(
+        proto::LinkOp::PulseOption{.bit = proto::kResetBit}
+    );
+    return push_gating(inbox_, tally_, sleeper_, pulse) && ok;
 }
 
 void ConfigSaves::publish_slot_previews() {

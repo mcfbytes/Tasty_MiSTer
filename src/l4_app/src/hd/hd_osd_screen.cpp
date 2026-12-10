@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
 
 namespace mister::app::hd {
@@ -15,7 +16,9 @@ void HdOsdScreen::publish_ask_(bool is_open) noexcept {
     ask.bg = bg_;
     ask.idle = idle_;
     ask.ini_name = ini_name_;
+    ask.knobs = knobs_;
     look_sent_ = look_;
+    knobs_sent_ = knobs_;
     bg_sent_ = bg_;
     idle_sent_ = idle_;
     ini_name_sent_ = ini_name_;
@@ -259,6 +262,12 @@ void HdOsdScreen::tick(
     ini_name_ = svc::ini_file_name(ini_name);
     retry_drop_();
     (void)status_seen_.take_if_changed(w_.status, status_);
+
+    const bool unfit = hd_fail_row(status_.fail).sort == HdFailClass::DoesNotFit;
+    if (unfit && phase_ != Phase::Closed)
+        refusal_ = surface_ask_();
+    if (refusal_ && !(*refusal_ == surface_ask_()))
+        refusal_.reset();
     const bool live = status_.state == HdOsdStatus::State::Ready
         || status_.state == HdOsdStatus::State::Showing;
 
@@ -292,7 +301,7 @@ void HdOsdScreen::tick(
     if (phase_ != Phase::Closed)
         on_applies_();
     if (phase_ == Phase::Closed) {
-        if (available())
+        if (available() && !unfit && !refused_())
             (void)try_open_();
     } else if (
         page_ != page_sent_
@@ -303,6 +312,7 @@ void HdOsdScreen::tick(
         || idle_ != idle_sent_
         || ini_name_ != ini_name_sent_
         || shows_ != shows_sent_
+        || knobs_ != knobs_sent_
     ) {
         publish_ask_(true);
     }
@@ -310,6 +320,11 @@ void HdOsdScreen::tick(
         take_jobs_();
     if (reraise_owed_)
         reraise_owed_ = !reraise_();
+}
+
+void HdOsdScreen::set_render_knobs(HdRenderKnobs knobs) noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    knobs_ = knobs;
 }
 
 bool HdOsdScreen::owns_() const noexcept {
@@ -333,13 +348,54 @@ void HdOsdScreen::release_console() noexcept {
     show_cursor_();
 }
 
+bool HdOsdScreen::tenant_holds_() const noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    return w_.fb.held() || (w_.fb.raised() && !owns_());
+}
+
 bool HdOsdScreen::available() const noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
     if (status_.state != HdOsdStatus::State::Ready && status_.state != HdOsdStatus::State::Showing)
         return false;
-    if (w_.fb.held())
-        return false;
-    return !w_.fb.raised() || owns_();
+    return !tenant_holds_();
+}
+
+HdOsdScreen::SurfaceAsk HdOsdScreen::surface_ask_() const noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    const OutputSize out = phase_ == Phase::Closed ? w_.output.output_size() : out_;
+    return SurfaceAsk{.out = out, .under = under_, .look = look_};
+}
+
+bool HdOsdScreen::refused_() const noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    return refusal_ && *refusal_ == surface_ask_();
+}
+
+HdPresence HdOsdScreen::presence(const HdPresenceFacts& facts) const noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    if (!facts.style_on)
+        return HdPresence::absent(HdAbsence::StyleOff);
+    if (facts.direct_video)
+        return HdPresence::absent(HdAbsence::DirectVideo);
+    if (facts.sink_detached)
+        return HdPresence::absent(HdAbsence::NoSink);
+    if (tenant_holds_())
+        return HdPresence::absent(HdAbsence::Tenant);
+    if (!fit_surface(w_.fb.region_bytes(), surface_ask_().out, w_.fb.scanout_caps(), under_))
+        return HdPresence::absent(HdAbsence::DoesNotFit);
+    if (const auto fault = hd_renderer_fault(status_))
+        return HdPresence::faulted(*fault);
+    if (hd_fail_row(status_.fail).sort == HdFailClass::DoesNotFit || refused_())
+        return HdPresence::absent(HdAbsence::DoesNotFit);
+    switch (status_.state) {
+        case HdOsdStatus::State::Ready:
+        case HdOsdStatus::State::Showing:
+            return HdPresence::present();
+        case HdOsdStatus::State::Off:
+        case HdOsdStatus::State::Failed:
+            break;
+    }
+    return HdPresence::pending();
 }
 
 std::uint32_t HdOsdScreen::stale_drops() const noexcept {

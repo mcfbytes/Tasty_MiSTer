@@ -43,6 +43,10 @@ namespace mister::hal::ocram {
 struct ImageRows;
 }
 
+namespace mister::os {
+struct ByteSize;
+}
+
 namespace mister::proto {
 
 using ::mister::infra::affine::operator+;
@@ -357,6 +361,8 @@ struct FileSize {
     [[nodiscard]] static constexpr FileSize of(infra::ByteCount bytes) noexcept {
         return FileSize{static_cast<std::uint64_t>(bytes.v)};
     }
+
+    [[nodiscard]] static FileSize of(os::ByteSize size) noexcept;
 
     template <class B>
         requires(sizeof(B) == sizeof(char))
@@ -985,8 +991,37 @@ struct JoyMask {
         return hal::LinkHalves::of(v);
     }
 
+    [[nodiscard]] static constexpr JoyMask load_le(
+        std::span<const std::byte, sizeof(std::uint32_t)> word
+    ) noexcept {
+        return JoyMask{infra::load_le<std::uint32_t>(word)};
+    }
+
+    constexpr void store_le(std::span<std::byte, sizeof(std::uint32_t)> word) const noexcept {
+        infra::store_le<std::uint32_t>(word, v);
+    }
+
     friend constexpr bool operator==(JoyMask, JoyMask) = default;
 };
+
+struct JoyButton {
+    std::uint8_t v = 0;
+
+    [[nodiscard]] constexpr JoyMask mask() const noexcept {
+        constexpr unsigned kDirectionBits = 4;
+        return JoyMask{1u << (kDirectionBits + v)};
+    }
+
+    [[nodiscard]] constexpr JoyButton next() const noexcept {
+        return JoyButton{static_cast<std::uint8_t>(v + 1u)};
+    }
+
+    [[nodiscard]] infra::DecimalText number() const noexcept { return infra::DecimalText{v + 1u}; }
+
+    friend constexpr bool operator==(JoyButton, JoyButton) = default;
+};
+
+inline constexpr JoyButton kJoyButtonEnd{28};
 
 struct OsdMask {
     TASTY_SEAT_EXEMPT(const_shared);
@@ -1950,6 +1985,14 @@ struct Attenuation {
 
     [[nodiscard]] static constexpr Attenuation of(int step) noexcept {
         return Attenuation{static_cast<std::uint8_t>(static_cast<unsigned>(step) & kMax)};
+    }
+
+    [[nodiscard]] static constexpr Attenuation quietest() noexcept { return Attenuation{kMax}; }
+
+    [[nodiscard]] constexpr Attenuation louder() const noexcept {
+        if (v == 0)
+            return *this;
+        return Attenuation{static_cast<std::uint8_t>(v - 1u)};
     }
 
     friend constexpr bool operator==(Attenuation, Attenuation) = default;

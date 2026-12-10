@@ -83,6 +83,33 @@ enum class PageId : std::uint8_t {
 
     HdBackgroundSheet,
 
+    HdStatus,
+    HdStatusPane,
+    HdDateTime,
+    HdTimeZonePick,
+    HdServices,
+
+    HdTrial,
+    HdSettingsProfile,
+    Rescue,
+
+    HdCheats,
+    HdDips,
+    HdConfigSlots,
+    HdVideoProc,
+    HdTableSettings,
+    HdStateSlots,
+    HdChoiceList,
+
+    HdControllerDevices,
+    HdControllerDevice,
+    HdControllerPlayers,
+    HdInputTester,
+    HdDefineWizard,
+
+    HdReader,
+    HdScriptPane,
+
     kCount,
 };
 
@@ -107,8 +134,8 @@ template <class E>
 static_assert(label_of(PageId::None) == app::PageLabel{}, "the closed OSD is the default label");
 
 static_assert(
-    static_cast<unsigned>(PageId::kCount) == 56,
-    "31 stock pages, twenty-four with no stock state, and the closed sentinel. "
+    static_cast<unsigned>(PageId::kCount) == 78,
+    "31 stock pages, forty-six with no stock state, and the closed sentinel. "
     "This pins the CARDINALITY only; the map itself — every ordinal, "
     "every New home — is joined by a check."
 );

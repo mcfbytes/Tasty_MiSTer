@@ -22,21 +22,26 @@ void JoyLevelEmitter::publish(bool muted, svc::InputGates gates) {
     for (std::uint8_t i = 0; i < svc::kMaxPlayers; ++i) {
         const svc::PlayerIndex p{i};
         PlayerLevel& level = levels_[p];
-        const svc::JoyMask mask = svc_.joy_mask(p);
-        if (!mask.empty()) {
-            seen = seen.with(mask);
+        const svc::JoyMask held = svc_.joy_mask(p);
+        if (!held.empty()) {
+            seen = seen.with(held);
             players = players.with(p);
         }
 
-        if (mask != level.armed_mask || level.autofire != level.armed_autofire) {
+        const proto::PadMasks split = autofire_.split(p, held);
+        const svc::JoyMask mask = split.buttons;
+        const svc::JoyMask rated = held.without(mask);
+        level.autofire = split.autofire;
+
+        if (mask != level.armed_mask || rated != level.armed_autofire) {
             level.armed_mask = mask;
-            level.armed_autofire = level.autofire;
+            level.armed_autofire = rated;
             level.zero_armed = true;
         }
-        if (!muted && grabbed && mask != level.posted) {
 
-            if (pads_.emit(p, proto::PadMasks{mask, level.autofire})) {
-                level.posted = mask;
+        if (!muted && grabbed && split.composed() != level.posted) {
+            if (pads_.emit(p, split)) {
+                level.posted = split.composed();
                 activity_.add();
             }
         }

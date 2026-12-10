@@ -2,53 +2,88 @@
 #include "host_facts.h"
 
 #include <chrono>
-#include <cstdint>
-#include <cstdio>
+#include <cstddef>
 #include <ctime>
+#include <optional>
 #include <string_view>
+#include <utility>
 
+#include "app/hd/hd_status_slots.h"
+#include "app/host_vitals.h"
+#include "infra/parse_int.h"
 #include "infra/seat.h"
-#include "os/bt_probe.h"
-#include "os/clock.h"
-#include "os/net_probe.h"
-#include "proto/types.h"
-#include "svc/vfs.h"
+#include "svc/connect/bt_presence.h"
+#include "ui/connect_port.h"
 #include "ui/menu_model.h"
 #include "ui/status_bar_facts.h"
+#include "ui/status_port.h"
 #include "ui/system_facts.h"
 
 namespace mister::fw {
 
+namespace {
+
+std::optional<std::chrono::sys_days> build_day_of(std::string_view yymmdd) noexcept {
+    constexpr std::size_t kField = 2;
+    constexpr std::size_t kMonthAt = kField;
+    constexpr std::size_t kDayAt = kMonthAt + kField;
+    constexpr int kCentury = 2000;
+    if (yymmdd.size() != kDayAt + kField)
+        return std::nullopt;
+    constexpr infra::Radix kDec = infra::Radix::Decimal;
+    const auto yy = infra::parse_int<int>(yymmdd.substr(0, kField), kDec);
+    const auto mm = infra::parse_int<unsigned>(yymmdd.substr(kMonthAt, kField), kDec);
+    const auto dd = infra::parse_int<unsigned>(yymmdd.substr(kDayAt, kField), kDec);
+    if (!yy || !mm || !dd)
+        return std::nullopt;
+    const std::chrono::year_month_day ymd{
+        std::chrono::year{kCentury + *yy},
+        std::chrono::month{*mm},
+        std::chrono::day{*dd}
+    };
+    if (!ymd.ok())
+        return std::nullopt;
+    return std::chrono::sys_days{ymd};
+}
+
+}
+
+HostFacts::HostFacts(
+    BootFacts boot,
+    const ui::ConnectPort& connect,
+    const ui::StatusPort& status,
+    const ui::MenuModel& menu
+) noexcept
+    : boot_(std::move(boot)),
+      build_day_(build_day_of(boot_.version.view())),
+      connect_(connect),
+      status_(status),
+      menu_(menu) {}
+
 ui::HostSample HostFacts::snapshot() {
-    constexpr std::chrono::seconds kProbeInterval{3};
     TASTY_SEAT_BODY(HostFacts);
 
     ui::HostSample out{};
     ui::SystemFacts& sys = out.sys;
     ui::StatusBarFacts& bar = out.bar;
 
-    static_assert(
-        sizeof(TASTY_VDATE) == 7,
-        "video-rule: TASTY_VDATE is YYMMDD — six chars plus the NUL, the "
-        "exact width menu.cpp renders"
-    );
-    (void)sys.version.assign(std::string_view{TASTY_VDATE});
-    sys.kernel = kernel_rt_;
+    sys.version = boot_.version;
+    sys.os_version = boot_.os_version;
+    sys.kernel = boot_.kernel;
+    sys.kernel_release = boot_.kernel_release;
+    sys.storage_usb = boot_.storage_usb;
+    sys.storage_sd_fallback = boot_.storage_sd_fallback;
+    (void)sys.board.assign(boot_.board.view());
 
-    constexpr std::size_t kOsVersionBytes = 6;
-    if (FILE* f = std::fopen("/MiSTer.version", "r")) {
-        char raw[kOsVersionBytes + 1] = {};
-        if (std::fread(raw, kOsVersionBytes, 1, f) == 1) {
-            (void)sys.os_version.assign(std::string_view{raw});
+    if (const std::optional<app::HostVitals>& vitals = status_.vitals()) {
+        for (const std::optional<app::VitalsMount>& mount : vitals->mounts) {
+            if (mount && mount->holds_games && mount->space) {
+                avail_ = mount->space->free;
+                break;
+            }
         }
-        (void)std::fclose(f);
     }
-
-    if (const auto space = vfs_.probe().space({}))
-        avail_ = space->available;
-
     sys.avail = avail_;
-    sys.storage_usb = vfs_.root().on_usb();
 
     const std::time_t now = std::time(nullptr);
     struct tm tmv{};
@@ -56,33 +91,28 @@ ui::HostSample HostFacts::snapshot() {
         char text[decltype(bar.clock)::kBufSize] = {};
         (void)std::strftime(text, sizeof text, "%b %d %a%H:%M:%S", &tmv);
         (void)bar.clock.assign(std::string_view{text});
+
+        if (build_day_ && std::chrono::system_clock::from_time_t(now) >= *build_day_) {
+            char digits[app::hd::HdClockText::kBufSize] = {};
+            (void)std::strftime(digits, sizeof digits, "%H:%M", &tmv);
+            (void)bar.hd_clock.assign(std::string_view{digits});
+        }
     }
     bar.splash = !splash_spent_;
     splash_spent_ = true;
 
-    const bool pairing = menu_.bt_pairing_active();
-    if (!pairing) {
-        const auto mono = clock_.now();
-        if (!bt_probed_ || mono - bt_probed_at_ >= kProbeInterval) {
-            bt_probed_ = true;
-            bt_probed_at_ = mono;
-            if (auto up = os::bluetooth_adapter_up())
-                bt_up_ = *up;
-        }
+    const ui::ConnectViews& views = connect_.views();
+    if (views.net) {
+        bar.net_wired = views.net->summary.wired_has_address;
+        bar.net_wifi = views.net->summary.wifi_has_address;
+    }
+
+    if (!menu_.bt_pairing_active()) {
+        bt_up_ = views.bt
+            && views.bt->presence == svc::connect::BtPresence::Ready
+            && views.bt->powered;
     }
     bar.bluetooth = bt_up_;
-
-    const auto mono = clock_.now();
-    if (!net_probed_ || mono - net_probed_at_ >= kProbeInterval) {
-        net_probed_ = true;
-        net_probed_at_ = mono;
-        if (auto np = os::net_presence()) {
-            net_wired_ = np->wired;
-            net_wifi_ = np->wifi;
-        }
-    }
-    bar.net_wired = net_wired_;
-    bar.net_wifi = net_wifi_;
     return out;
 }
 

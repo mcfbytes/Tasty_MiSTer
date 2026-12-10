@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Theme, MenuRow, HelpItem, Chevron, HelpBar, MenuLine, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { Theme, HeaderStatus, HeaderSlots, MenuRow, HelpItem, Chevron, HelpBar, MenuLine, HubRail, HubRailFacts, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { CanvasScreen, CanvasView, CanvasBar } from "hd_canvas.slint";
 
 component GuideLine inherits MenuLine {
     sel-fill: Theme.text;
@@ -73,7 +74,7 @@ component GuideHeader {
     in property <string> caption-text;
     in property <string> badge-text;
     in property <int> badge-state;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> cue-shown;
     in property <bool> cue-up;
     in property <bool> cue-down;
@@ -126,17 +127,7 @@ component GuideHeader {
             wrap: no-wrap;
             overflow: elide;
         }
-        Text {
-            horizontal-stretch: 0;
-            text: root.status-text;
-            color: Theme.text-label;
-            font-family: Theme.family;
-            font-size: Theme.font-caption;
-            font-weight: Theme.weight-normal;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            wrap: no-wrap;
-        }
+        HeaderSlots { horizontal-stretch: 0; slots: root.header-status; }
     }
 
     if root.playing: Rectangle {
@@ -298,7 +289,7 @@ export component HdTemplateGuide inherits Window {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> choice-shape;
     in property <bool> choice-stacked;
     in property <length> main-h;
@@ -337,12 +328,27 @@ export component HdTemplateGuide inherits Window {
     in property <int> loading-fill;
     in property <duration> loading-motion;
     in property <LoadLook> loading-look;
+    in property <bool> canvas-shown;
+    in property <CanvasView> canvas-view;
+    in property <[CanvasBar]> canvas-bars;
 
+
+    property <bool> hub-railed: root.hub-entries.length > 0 && !root.band-lit;
+    property <length> hub-rail-w: HubRailFacts.width(root.hub-railed);
     property <length> content-w: self.width - Theme.inset-x - Theme.pad-right;
-    property <length> row-w: root.content-w - Theme.icon;
+    property <length> list-x: Theme.inset-x + root.hub-rail-w;
+    property <length> row-w: root.content-w - root.hub-rail-w - Theme.icon;
     property <length> frame: Theme.card-pad + Theme.stroke;
 
     background: Theme.ground;
+
+    if root.hub-railed: HubRail {
+        x: Theme.inset-x;
+        y: Theme.list-top + root.frame;
+        width: root.hub-rail-w - Theme.gap;
+        height: Theme.help-top - Theme.notes-h - Theme.gap - Theme.list-top - root.frame;
+        hub: root.hub-entries;
+    }
 
     GuideHeader {
         x: 0;
@@ -355,7 +361,7 @@ export component HdTemplateGuide inherits Window {
         heading-text: root.heading-text;
         badge-text: root.badge-text;
         badge-state: root.badge-state;
-        status-text: root.status-text;
+        header-status: root.header-status;
         caption-text: root.caption-text;
         cue-shown: root.cue-shown;
         cue-up: root.cue-up;
@@ -367,7 +373,7 @@ export component HdTemplateGuide inherits Window {
     }
 
     if root.main-h > 0: VerticalLayout {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: Theme.list-top + root.frame;
         width: root.row-w;
         height: root.main-h - 2 * root.frame;
@@ -377,7 +383,7 @@ export component HdTemplateGuide inherits Window {
     }
 
     if root.pinned-h > 0: Rectangle {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.pinned-y;
         width: root.row-w;
         height: Theme.hair;
@@ -385,7 +391,7 @@ export component HdTemplateGuide inherits Window {
     }
 
     if root.pinned-h > 0: VerticalLayout {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.pinned-y + root.frame;
         width: root.row-w;
         height: root.pinned-h - 2 * root.frame;
@@ -395,7 +401,7 @@ export component HdTemplateGuide inherits Window {
     }
 
     if root.choice-shape && !root.choice-stacked: HorizontalLayout {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.choice-y;
         width: root.row-w;
         height: root.choice-h;
@@ -407,7 +413,7 @@ export component HdTemplateGuide inherits Window {
     }
 
     if root.choice-shape && root.choice-stacked: VerticalLayout {
-        x: Theme.inset-x;
+        x: root.list-x;
         y: root.choice-y;
         width: root.row-w;
         height: root.choice-h;
@@ -420,7 +426,7 @@ export component HdTemplateGuide inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
-        gutter-x: Theme.inset-x + root.row-w;
+        gutter-x: root.list-x + root.row-w;
         list-y: Theme.list-top + root.frame;
         list-h: max(0px, root.main-h - 2 * root.frame);
         list-first: root.list-first;
@@ -460,5 +466,20 @@ export component HdTemplateGuide inherits Window {
         fill: root.loading-fill;
         motion-ms: root.loading-motion;
         look: root.loading-look;
+    }
+
+    if root.canvas-shown: CanvasScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        view: root.canvas-view;
+        bars: root.canvas-bars;
+        help: root.help;
+        core-text: root.core-text;
+        subtitle-text: root.subtitle-text;
+        heading-text: root.heading-text;
+        badge-text: root.badge-text;
+        header-status: root.header-status;
     }
 }

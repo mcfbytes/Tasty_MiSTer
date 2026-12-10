@@ -31,9 +31,17 @@ Transition ScriptPickHost::on_picked(const BrowserEntry&, std::string_view path)
         return Transition::pop();
     }
     const std::string argv0 = std::string(b_.storage->root_path()) + "/" + std::string(path);
-    const PageId page = b_.session && b_.session->console_view ? PageId::FbTerminal
-                                                               : PageId::ScriptRun;
-    return script->open(page, ScriptLaunch::Request::script(argv0), true);
+    return script->open(page_(), ScriptLaunch::Request::script(argv0), true);
+}
+
+PageId ScriptPickHost::page_() const noexcept {
+    if (!b_.session)
+        return PageId::ScriptRun;
+    if (b_.session->console_view)
+        return PageId::FbTerminal;
+    if (b_.session->tree == OsdTree::Hd && b_.script_output)
+        return PageId::HdScriptPane;
+    return PageId::ScriptRun;
 }
 
 }

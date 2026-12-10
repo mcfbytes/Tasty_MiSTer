@@ -116,6 +116,8 @@ public:
 
     std::uint32_t scans() const noexcept { return scans_; }
 
+    bool folder_missing() const noexcept { return folder_missing_; }
+
     infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
@@ -147,6 +149,7 @@ private:
 
     std::optional<os::Deadline> filter_deadline_{};
     std::uint32_t scans_ = 0;
+    bool folder_missing_ = false;
     infra::Tally refusals_{};
     ListView<BrowserEntry> view_{{}};
 };

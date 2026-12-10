@@ -16,39 +16,68 @@ namespace mister::proto {
 
 namespace detail {
 
+[[nodiscard]] constexpr bool standard_value_is_on(std::string_view v) noexcept {
+    return standard_label_matches(v, "on") || standard_label_matches(v, "yes");
+}
+
+[[nodiscard]] constexpr bool standard_value_is_off(std::string_view v) noexcept {
+    return standard_label_matches(v, "off") || standard_label_matches(v, "no");
+}
+
+struct StandardValues {
+    std::string_view first{};
+    std::string_view second{};
+
+    [[nodiscard]] constexpr bool off_then_on() const noexcept {
+        return standard_value_is_off(first) && standard_value_is_on(second);
+    }
+
+    [[nodiscard]] constexpr bool on_then_off() const noexcept {
+        return standard_value_is_on(first) && standard_value_is_off(second);
+    }
+};
+
+inline constexpr FieldCount kToggleValues{2};
+
 [[nodiscard]] constexpr std::optional<ItemProbe> standard_toggle_probe_of(
     BitField bits,
-    unsigned value_count,
-    std::string_view v0,
-    std::string_view v1
+    FieldCount value_count,
+    StandardValues values
 ) noexcept {
-    if (bits.width != 1 || value_count != 2)
+    if (bits.width != 1 || value_count != kToggleValues)
         return std::nullopt;
-    const auto is_on = [](std::string_view v) {
-        return standard_label_matches(v, "on") || standard_label_matches(v, "yes");
-    };
-    const auto is_off = [](std::string_view v) {
-        return standard_label_matches(v, "off") || standard_label_matches(v, "no");
-    };
-    if (is_off(v0) && is_on(v1))
+    if (values.off_then_on())
         return ItemProbe::of(bits, FieldValue{1});
-    if (is_on(v0) && is_off(v1))
+    if (values.on_then_off())
         return ItemProbe::of(bits, FieldValue{});
     return std::nullopt;
+}
+
+[[nodiscard]] constexpr std::optional<ItemProbe> standard_choice_probe_of(
+    BitField bits,
+    FieldCount value_count,
+    StandardValues values
+) noexcept {
+    if (!value_count.holds(FieldValue{1}))
+        return std::nullopt;
+    if (values.off_then_on() || values.on_then_off())
+        return std::nullopt;
+    return ItemProbe::of(bits, FieldValue{});
 }
 
 [[nodiscard]] constexpr std::optional<ItemProbe> standard_probe_of(
     ItemShape shape,
     BitField bits,
-    unsigned value_count,
-    std::string_view v0,
-    std::string_view v1
+    FieldCount value_count,
+    StandardValues values
 ) noexcept {
     switch (shape) {
         case ItemShape::Toggle:
-            return standard_toggle_probe_of(bits, value_count, v0, v1);
+            return standard_toggle_probe_of(bits, value_count, values);
         case ItemShape::Trigger:
             return std::nullopt;
+        case ItemShape::Choice:
+            return standard_choice_probe_of(bits, value_count, values);
     }
     return std::nullopt;
 }
@@ -68,13 +97,14 @@ namespace detail {
             continue;
         if (!detail::standard_row_matches(row, table.subfield(it, 1)))
             continue;
-        const unsigned value_count = it.subfield_count > 2 ? it.subfield_count - 2u : 0u;
+        const FieldCount value_count = FieldCount::saturating(
+            it.subfield_count > 2 ? it.subfield_count - 2u : 0u
+        );
         const std::optional<ItemProbe> probe = detail::standard_probe_of(
             row.shape,
             it.bits,
             value_count,
-            table.subfield(it, 2),
-            table.subfield(it, 3)
+            {.first = table.subfield(it, 2), .second = table.subfield(it, 3)}
         );
         if (!probe)
             continue;

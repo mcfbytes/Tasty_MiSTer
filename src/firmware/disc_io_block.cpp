@@ -153,6 +153,7 @@ void DiscIoBlock::ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& 
         riders.save_states->start();
     }
     (void)rides_io_(io, riders.ui_writes, "T-IO: add_coworker(ui_writes)", verdict);
+    (void)rides_io_(io, riders.doc_reads, "T-IO: add_coworker(doc_reads)", verdict);
     (void)rides_io_(io, save_stage_keeper_, "T-IO: add_coworker(save_stage_keeper)", verdict);
     (void)rides_io_(io, share_lane_, "T-IO: add_coworker(share_lane)", verdict);
 

@@ -29,6 +29,16 @@ inline constexpr SysButton kSysBtnL{8};
 inline constexpr SysButton kSysBtnR{9};
 inline constexpr SysButton kSysBtnSelect{10};
 inline constexpr SysButton kSysBtnStart{11};
+
+inline constexpr SysButton kSysMsRight{12};
+inline constexpr SysButton kSysMsLeft{13};
+inline constexpr SysButton kSysMsDown{14};
+inline constexpr SysButton kSysMsUp{15};
+inline constexpr SysButton kSysMsBtnL{16};
+inline constexpr SysButton kSysMsBtnR{17};
+inline constexpr SysButton kSysMsBtnM{18};
+inline constexpr SysButton kSysMsBtnEmu{19};
+inline constexpr SysButton kSysOsdKtgl{20};
 inline constexpr SysButton kSysBtnCntOk{21};
 inline constexpr SysButton kSysBtnCntEsc{22};
 inline constexpr SysButton kSysBtnMenuFunc{23};

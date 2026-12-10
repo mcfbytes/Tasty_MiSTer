@@ -71,6 +71,19 @@ inline constexpr auto kArchieOptionRows = std::to_array<OptionRow>({
     ),
     OptionRow::separator(kArchiePage),
     OptionRow::file(
+        " HDD 0: ",
+        kArchiePage,
+        archie::tag_of(archie::ArchieOption::Hdd0),
+        {.slot = archie::ArchieCore::kHdd0Slot, .browse_unmount = true}
+    ),
+    OptionRow::file(
+        " HDD 1: ",
+        kArchiePage,
+        archie::tag_of(archie::ArchieOption::Hdd1),
+        {.slot = archie::ArchieCore::kHdd1Slot, .browse_unmount = true}
+    ),
+    OptionRow::separator(kArchiePage),
+    OptionRow::file(
         " OS ROM: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::OsRom),
@@ -112,6 +125,12 @@ inline constexpr auto kArchieOptionRows = std::to_array<OptionRow>({
         kArchiePage,
         archie::tag_of(archie::ArchieOption::JoySwap),
         {.host = OptionRow::Host::JoySwap, .values = kArchieYesNo}
+    ),
+    OptionRow::cycle(
+        " Swap Btn 2/3:    ",
+        kArchiePage,
+        archie::tag_of(archie::ArchieOption::ButtonSwap),
+        {.values = kArchieYesNo}
     ),
 });
 

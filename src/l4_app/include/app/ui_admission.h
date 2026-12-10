@@ -56,6 +56,24 @@ inline constexpr auto kUiAdmission = [] {
         {.kind = K::SdramDetected},
         {.kind = K::SwitchIni},
         {.kind = K::SetIniKey},
+
+        {.kind = K::SetServiceSwitch},
+        {.kind = K::SetTimeZone},
+        {.kind = K::SetStorageDevice},
+        {.kind = K::ReadServices},
+
+        {.kind = K::TrialSetting},
+        {.kind = K::TrialEnd},
+        {.kind = K::Rescue},
+
+        {.kind = K::ResetCoreDefaults,
+         .gate_switch = true,
+         .gate_load = true,
+         .scoped = kSession,
+         .target = kSaves},
+
+        {.kind = K::RunScript, .gate_switch = true, .gate_load = true},
+        {.kind = K::StopScript},
     });
 }();
 static_assert(
@@ -105,14 +123,15 @@ consteval bool targets_saves(UiRequest::Kind k) {
 }
 
 static_assert(
-    std::ranges::count(kUiAdmission, UiTarget::Saves, &UiAdmission::target) == 3,
-    "exactly three kinds are the saves sink's"
+    std::ranges::count(kUiAdmission, UiTarget::Saves, &UiAdmission::target) == 4,
+    "exactly four kinds are the saves sink's"
 );
 static_assert(
     targets_saves(UiRequest::Kind::SaveConfig)
         && targets_saves(UiRequest::Kind::SaveDips)
-        && targets_saves(UiRequest::Kind::SaveCoreConfig),
-    "the saves sink takes the three saves; INI writes are SettingsWriter's"
+        && targets_saves(UiRequest::Kind::SaveCoreConfig)
+        && targets_saves(UiRequest::Kind::ResetCoreDefaults),
+    "the saves sink takes the three saves and the reset; the INI is SettingsWriter's"
 );
 
 template <class A>

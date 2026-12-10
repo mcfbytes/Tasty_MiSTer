@@ -21,6 +21,8 @@ struct SpinnerPolicy {
             && device.pid() == pid;
         return all_mice || exact;
     }
+
+    friend constexpr bool operator==(SpinnerPolicy, SpinnerPolicy) = default;
 };
 
 }

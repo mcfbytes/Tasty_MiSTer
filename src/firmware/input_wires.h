@@ -3,7 +3,11 @@
 
 #include "app/core_input_facts.h"
 #include "app/input/capture_arm.h"
+#include "app/input/bt_idle_cell.h"
+#include "app/input/capture_frame.h"
+#include "app/input/input_notice.h"
 #include "app/input/capture_hit.h"
+#include "app/input/device_roster.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/key_focus.h"
 #include "app/input/rumble_players_cell.h"
@@ -13,6 +17,7 @@
 #include "infra/seat.h"
 #include "infra/xthread/coalesced_kick.h"
 #include "infra/xthread/counter.h"
+#include "infra/xthread/wake_flag.h"
 
 namespace mister::fw {
 
@@ -30,6 +35,13 @@ struct InputWires {
     app::input::CaptureArmCell capture_arm_{};
     app::input::CaptureHitCell capture_hit_{};
     app::input::RumblePlayersCell rumble_players_{};
+
+    app::input::DeviceRosterCell device_roster_{};
+    app::input::CaptureFrameCell capture_frame_{};
+    app::input::BtIdleCell bt_idle_{};
+    xthread::WakeFlag players_reset_{};
+
+    app::input::InputNoticeCell input_notice_{};
 
     app::LinkTxChannel<SeatTag::Input> input_inbox_;
     xthread::CoalescedKick<SeatTag::Input, SeatTag::RT> rt_input_kick_;

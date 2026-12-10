@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "diag_sampler.h"
+#include "host_vitals_probe.h"
 #include "infra/error.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
@@ -25,8 +26,9 @@ class DiagMain final : public xthread::SeatMain<DiagMain> {
 public:
     static constexpr SeatTag kSeat = SeatTag::Diag;
 
-    DiagMain(DiagSampler& sampler, xthread::ParkFds fds) noexcept
+    DiagMain(DiagSampler& sampler, HostVitalsProbe& vitals, xthread::ParkFds fds) noexcept
         : sampler_(sampler),
+          vitals_(vitals),
           wake_(fds.wake()),
           stop_(std::move(fds).take_stop()),
           park_(wake_, stop_) {}
@@ -58,6 +60,7 @@ public:
 
 private:
     DiagSampler& sampler_;
+    HostVitalsProbe& vitals_;
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
     xthread::SeatPark park_;

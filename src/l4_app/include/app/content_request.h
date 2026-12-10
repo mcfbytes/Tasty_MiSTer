@@ -8,6 +8,7 @@
 #include "app/types.h"
 #include "hal/types.h"
 #include "app/ui_request.h"
+#include "cores/load_choice.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
 #include "proto/types.h"
@@ -25,6 +26,7 @@ struct ContentRequest {
 
     UiRequest::Kind asked{};
     CorrelationTag tag{};
+    cores::LoadChoice choice{};
 };
 
 static_assert(

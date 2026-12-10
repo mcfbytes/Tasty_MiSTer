@@ -19,6 +19,9 @@ enum class ArchieOption : std::uint8_t {
     StereoMix,
     AudioFix,
     JoySwap,
+    Hdd0,
+    Hdd1,
+    ButtonSwap,
     kCount,
 };
 

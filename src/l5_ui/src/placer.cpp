@@ -70,7 +70,7 @@ public:
 
     Transition open_browser(const OptionItem&) override { return Transition{}; }
 
-    PageId subpage_page() const override { return PageId::None; }
+    PageId core_page(CorePage) const override { return PageId::None; }
 
     bool pulsed = false;
     proto::StatusBit bit{};

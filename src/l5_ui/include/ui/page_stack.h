@@ -64,7 +64,11 @@ public:
 
     ConnectDemand connect_demand() const noexcept;
 
+    app::StatusDemand status_demand() const noexcept;
+
     bool any_runs_a_process() const noexcept;
+
+    bool holds(PageId id) const noexcept;
 
     template <class Visit>
     void for_each_live(Visit&& visit) {

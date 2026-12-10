@@ -11,11 +11,14 @@
 #include "infra/opt_ref.h"
 #include "svc/core_slug.h"
 #include "infra/prelude.h"
+#include "svc/input/controller_db.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_match.h"
+#include "svc/input/device_roles.h"
 #include "svc/input/device_table.h"
 #include "svc/input/input_device.h"
 #include "svc/input/joy_plan.h"
+#include "svc/input/key_layer.h"
 #include "svc/input/map_store.h"
 #include "svc/input/no_merge_rule.h"
 #include "svc/types.h"
@@ -71,6 +74,10 @@ public:
 
     void set_unique_mapping(std::span<const VidPidKey> rows);
 
+    void set_keyboard_rules(KeyboardRules rules) noexcept { keyboard_ = rules; }
+
+    void set_role_rules(DeviceRoleRules rules) noexcept { roles_ = rules; }
+
     const JoyPlan& joy_plan() const noexcept { return joy_plan_; }
 
     infra::OptRef<const IAnalogReshape> analog_reshape() const noexcept { return reshape_; }
@@ -94,10 +101,14 @@ private:
 
     InputEnumerator(const Vfs& storage, std::string_view input_dir) noexcept
         : maps_(storage),
+          db_(storage),
           input_dir_(input_dir) {}
+
+    void bind_engines_(InputDevice& d, std::string_view core);
 
     DeviceTable table_{};
     MapStore maps_;
+    ControllerDb db_{};
     std::string input_dir_;
     std::vector<NoMergeRule> cfg_no_merge_;
     std::vector<DeadzoneRule> cfg_deadzone_;
@@ -105,6 +116,8 @@ private:
     infra::OptRef<const IAnalogReshape> reshape_;
     std::vector<VidPidKey> unique_rows_;
     SpinnerPolicy spinner_{};
+    KeyboardRules keyboard_{};
+    DeviceRoleRules roles_{};
     Stats stats_{};
 };
 

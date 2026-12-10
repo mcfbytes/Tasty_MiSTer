@@ -755,6 +755,14 @@ ILinkEncoder::Outcome LinkSession::on(
 }
 
 ILinkEncoder::Outcome LinkSession::on(
+    const proto::LinkOp::SetKeyMap& a,
+    const LinkOpCtx&
+) noexcept {
+    video_.set_key_map(a.conf);
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome LinkSession::on(
     const proto::LinkOp::BindUart& a,
     const LinkOpCtx& ctx
 ) noexcept {

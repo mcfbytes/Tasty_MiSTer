@@ -3,6 +3,7 @@
 
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
+#include "ui/settings/hd_trial_plan.h"
 #include "ui/settings/setting_words.h"
 #include "ui/settings/settings_port.h"
 #include "svc/config/setting_traits.h"
@@ -86,6 +87,20 @@ const SettingChoice& ValueSheetPlan::choice_(RowIndex at) const {
     return choices_[at];
 }
 
+Transition ValueSheetPlan::apply_(const svc::SettingEdit& edit) {
+    TASTY_SEAT_BODY(ValueSheetPlan);
+    if (svc::runs_trial(id_))
+        return open_trial(access_, id_, edit);
+    if (edit.kind() == svc::SettingEdit::Kind::Remove)
+        return access_.reset(id_);
+    const std::optional<svc::SettingValue> value = edit.value();
+    if (!value) {
+        access_.count_refusal();
+        return Transition{};
+    }
+    return access_.choose(id_, *value);
+}
+
 bool ValueSheetPlan::in_force_(RowIndex at) const {
     TASTY_SEAT_BODY(ValueSheetPlan);
     return access_.current(id_) == setting_choice_value(id_, choices_[at]);
@@ -118,7 +133,7 @@ Transition ValueSheetPlan::ChoiceRow::select(const RowCx&) {
         plan_.access_.count_refusal();
         return Transition{};
     }
-    return plan_.access_.choose(plan_.id_, value);
+    return plan_.apply_(svc::SettingEdit::assign(value));
 }
 
 std::optional<RowKey> ValueSheetPlan::EndRow::key() const {
@@ -149,8 +164,8 @@ Transition ValueSheetPlan::EndRow::select(const RowCx&) {
         return Transition{};
     }
     if (kind_ == Kind::Reset)
-        return plan_.access_.reset(plan_.id_);
-    return plan_.access_.choose(plan_.id_, plan_.access_.built_in(plan_.id_));
+        return plan_.apply_(svc::SettingEdit::remove());
+    return plan_.apply_(svc::SettingEdit::assign(plan_.access_.built_in(plan_.id_)));
 }
 
 }

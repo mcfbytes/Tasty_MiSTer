@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { IconId, IconGlyph } from "hd_icons.slint";
-import { Theme, MenuRow, HelpItem, RowKind, RowTier, Chevron, ListScreen, ScreenHeader, HelpBar, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { Theme, HeaderStatus, MenuRow, HelpItem, RowKind, RowTier, Chevron, ListScreen, ScreenHeader, HelpBar, LoadingScreen, LoadGauge, LoadLook } from "hd_common.slint";
+import { CanvasScreen, CanvasView, CanvasBar } from "hd_canvas.slint";
 
 component Ring inherits Rectangle {
     x: Theme.focus-stroke;
@@ -327,7 +328,7 @@ component HomeScreen {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <string> shelf-caption-text;
     in property <string> strip-caption-text;
 
@@ -352,7 +353,7 @@ component HomeScreen {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
     }
 
     if root.shelved: VerticalLayout {
@@ -414,7 +415,7 @@ export component HdTemplateQuickBar inherits Window {
     in property <string> subtitle-text;
     in property <string> heading-text;
     in property <string> badge-text;
-    in property <string> status-text;
+    in property <HeaderStatus> header-status;
     in property <bool> choice-shape;
     in property <bool> choice-stacked;
     in property <length> main-h;
@@ -453,6 +454,9 @@ export component HdTemplateQuickBar inherits Window {
     in property <int> loading-fill;
     in property <duration> loading-motion;
     in property <LoadLook> loading-look;
+    in property <bool> canvas-shown;
+    in property <CanvasView> canvas-view;
+    in property <[CanvasBar]> canvas-bars;
 
     property <bool> banded: root.band-h > 0px;
 
@@ -482,7 +486,7 @@ export component HdTemplateQuickBar inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
         choice-shape: root.choice-shape;
         choice-stacked: root.choice-stacked;
         main-h: root.main-h;
@@ -506,7 +510,7 @@ export component HdTemplateQuickBar inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
     }
 
     if root.banded && root.band-focus: BandFocus {
@@ -541,7 +545,7 @@ export component HdTemplateQuickBar inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
         choice-shape: root.choice-shape;
         choice-stacked: root.choice-stacked;
         main-h: root.main-h;
@@ -567,7 +571,7 @@ export component HdTemplateQuickBar inherits Window {
         subtitle-text: root.subtitle-text;
         heading-text: root.heading-text;
         badge-text: root.badge-text;
-        status-text: root.status-text;
+        header-status: root.header-status;
         shelf-caption-text: root.shelf-caption-text;
         strip-caption-text: root.strip-caption-text;
     }
@@ -584,5 +588,20 @@ export component HdTemplateQuickBar inherits Window {
         fill: root.loading-fill;
         motion-ms: root.loading-motion;
         look: root.loading-look;
+    }
+
+    if root.canvas-shown: CanvasScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        view: root.canvas-view;
+        bars: root.canvas-bars;
+        help: root.help;
+        core-text: root.core-text;
+        subtitle-text: root.subtitle-text;
+        heading-text: root.heading-text;
+        badge-text: root.badge-text;
+        header-status: root.header-status;
     }
 }

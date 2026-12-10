@@ -42,6 +42,7 @@ struct ConnectRequest {
         BtRemoveAll,
         BtAnswer,
         BtResetAdapter,
+        NetPage,
         kCount,
     };
 
@@ -131,6 +132,11 @@ struct ConnectRequest {
         static constexpr Kind kKind = Kind::BtResetAdapter;
     };
 
+    struct NetPage {
+        static constexpr Kind kKind = Kind::NetPage;
+        bool open = false;
+    };
+
     using Alternatives = std::tuple<
         WifiPage,
         WifiScan,
@@ -147,7 +153,8 @@ struct ConnectRequest {
         BtRemove,
         BtRemoveAll,
         BtAnswer,
-        BtResetAdapter>;
+        BtResetAdapter,
+        NetPage>;
 
     Kind kind = Kind::WifiScan;
     std::array<std::byte, 3> pad_{};

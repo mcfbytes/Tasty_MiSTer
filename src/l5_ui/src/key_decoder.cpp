@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <iterator>
 #include <linux/input-event-codes.h>
 
 #include "os/clock.h"
@@ -37,6 +38,7 @@ constexpr DecodeRow kFullTable[] = {
     {KEY_KPMINUS, KeyEdge::Make, UiEvent::Minus},
     {KEY_MINUS, KeyEdge::Make, UiEvent::Minus},
     {KEY_GRAVE, KeyEdge::Make, UiEvent::Recent},
+    {KEY_TAB, KeyEdge::Make, UiEvent::Find},
 };
 
 constexpr DecodeRow kIniSelectTable[] = {
@@ -71,6 +73,20 @@ std::uint16_t lookup(const DecodeRow (&t)[N], proto::KeyCode code) noexcept {
     }
     return UiEvent::None;
 }
+
+struct ModRow {
+    svc::EvdevCode code;
+    KeyDecoder::ModKey key;
+    UiButtonMask mod;
+};
+
+using ModKey = KeyDecoder::ModKey;
+constexpr ModRow kModRows[] = {
+    {svc::EvdevCode{KEY_LEFTALT}, ModKey::LeftAlt, UiButtonMask{UiEvent::Alt}},
+    {svc::EvdevCode{KEY_RIGHTALT}, ModKey::RightAlt, UiButtonMask{UiEvent::Alt}},
+    {svc::EvdevCode{KEY_LEFTMETA}, ModKey::LeftWin, UiButtonMask{UiEvent::Win}},
+    {svc::EvdevCode{KEY_RIGHTMETA}, ModKey::RightWin, UiButtonMask{UiEvent::Win}},
+};
 
 bool ascii_printable(proto::KeyCode code) noexcept {
     if (code.is_release())
@@ -120,16 +136,41 @@ void KeyDecoder::push_synth(proto::KeyCode code) noexcept {
     enqueue(code, true);
 }
 
+void KeyDecoder::note_modifier_(proto::KeyCode code) noexcept {
+    static_assert(std::size(kModRows) == infra::ordinal(ModKey::kCount), "one row per key");
+    const svc::EvdevCode k = svc::EvdevCode::of(code);
+    for (const ModRow& row : kModRows) {
+        if (row.code != k)
+            continue;
+        if (code.is_release()) {
+            mod_down_.remove(row.key);
+        } else {
+            mod_down_.insert(row.key);
+        }
+    }
+}
+
+UiButtonMask KeyDecoder::held_mods_() const noexcept {
+    UiButtonMask held{};
+    for (const ModRow& row : kModRows) {
+        if (mod_down_.contains(row.key))
+            held = held.with(row.mod);
+    }
+    return held;
+}
+
 void KeyDecoder::enqueue(proto::KeyCode code, bool synth) noexcept {
 
     if (code == proto::KeyCode{})
         return;
+    note_modifier_(code);
     if (ring_.push(QueuedKey{.code = code, .synth = synth}))
         ++dropped_;
 }
 
 void KeyDecoder::reset() noexcept {
     ring_ = KeyRing{};
+    mod_down_ = {};
     last_seen_ = proto::KeyCode{};
     db_pending_.reset();
     db_at_ = os::RawMonotonicClock::time_point{};
@@ -164,6 +205,8 @@ std::optional<UiEvent> KeyDecoder::deliver_(
     UiEvent ev{};
     ev.raw = *c;
     ev.buttons = decode(*c, ini_select_);
+    if (ev.buttons.intersects({UiEvent::Menu}))
+        ev.mods = held_mods_();
     ev.repeat_depth = hold_cnt_;
     return ev;
 }

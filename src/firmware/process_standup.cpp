@@ -34,6 +34,7 @@
 #include "app/board_reboot.h"
 #include "app/boot_handoff.h"
 #include "app/deadline_miss_log.h"
+#include "app/host_settings_writer.h"
 #include "app/log_lane.h"
 #include "infra/error.h"
 #include "infra/heartbeat.h"
@@ -472,14 +473,33 @@ ProcessStandup::Exit ProcessStandup::gate_fabric() {
     return exit_.fail();
 }
 
+Ex<ProcessStandup::OpenedRoot> ProcessStandup::open_root(app::StorageDevice stored) {
+    const bool usb = stored == app::StorageDevice::Usb;
+    if (usb) {
+        if (auto on_usb = svc::Vfs::create(svc::RootChoice::Usb))
+            return OpenedRoot{.vfs = std::move(*on_usb)};
+    }
+    auto on_sd = svc::Vfs::create(svc::RootChoice::Sd);
+    if (!on_sd)
+        return std::unexpected(on_sd.error());
+    return OpenedRoot{.vfs = std::move(*on_sd), .sd_fallback = usb};
+}
+
 ProcessStandup::Exit ProcessStandup::open_storage() {
 
-    auto vfs = svc::Vfs::create(svc::RootChoice::Sd);
-    if (!vfs) {
-        report("Vfs::create", vfs.error());
+    auto root = open_root(app::HostSettingsWriter{}.next_storage());
+    if (!root) {
+        report("Vfs::create", root.error());
         return exit_.fail();
     }
-    vfs_.emplace(std::move(*vfs));
+    storage_sd_fallback_ = root->sd_fallback;
+    if (storage_sd_fallback_)
+        std::fprintf(
+            stderr,
+            "%s: storage: USB chosen, no USB drive mounted: using the SD card\n",
+            mode_.traits().program
+        );
+    vfs_.emplace(std::move(root->vfs));
     mode_.storage_ready(*vfs_);
     return {};
 }
@@ -523,6 +543,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .doorbell_nodes = hal::doorbell_nodes(board),
             .aperture_node = hal::aperture_node(board),
             .video = board.video,
+            .pixel_pll = parts_->pixel_pll(),
             .kernel = board.kernel,
             .disk_lamp = parts_->disk_lamp(),
             .threads = board.threads,
@@ -533,6 +554,8 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .vfs = *vfs_,
             .rt_evidence = ev_,
             .kernel_rt = ev_.kernel,
+            .board_model = board.model,
+            .storage_sd_fallback = storage_sd_fallback_,
             .link_timing = link_timing,
             .program_chunk = *program_chunk,
             .link_standing = *link_standing_,

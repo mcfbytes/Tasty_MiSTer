@@ -572,7 +572,7 @@ inline constexpr Option kExtSchema[] = {
      TASTY_CFG_OFF(scanrate_lock),
      0,
      false},
-    {"OSD_STYLE", OptionType::U8, OptionShape::Int{0, 1, 0}, TASTY_CFG_OFF(osd_style), 0, false},
+    {"OSD_STYLE", OptionType::U8, OptionShape::Int{0, 1, 1}, TASTY_CFG_OFF(osd_style), 0, false},
     {"HD_OSD_FPS",
      OptionType::U8,
      OptionShape::Int{1, 30, 10},
@@ -609,6 +609,36 @@ inline constexpr Option kExtSchema[] = {
      OptionType::U8,
      OptionShape::Int{0, 10, 3},
      TASTY_CFG_OFF(autosave_info),
+     0,
+     false},
+    {"HD_STREAM_PRIVACY",
+     OptionType::U8,
+     OptionShape::Int{0, 1, 1},
+     TASTY_CFG_OFF(hd_stream_privacy),
+     0,
+     false},
+    {"MENU_SWAP_CONFIRM",
+     OptionType::U8,
+     OptionShape::Int{0, 1, 0},
+     TASTY_CFG_OFF(menu_swap_confirm),
+     0,
+     false},
+    {"HD_TEXT_SIZE",
+     OptionType::U8,
+     OptionShape::Int{0, 1, 0},
+     TASTY_CFG_OFF(hd_text_size),
+     0,
+     false},
+    {"HD_HIGH_CONTRAST",
+     OptionType::U8,
+     OptionShape::Int{0, 1, 0},
+     TASTY_CFG_OFF(hd_high_contrast),
+     0,
+     false},
+    {"HD_REDUCE_TRANSPARENCY",
+     OptionType::U8,
+     OptionShape::Int{0, 1, 0},
+     TASTY_CFG_OFF(hd_reduce_transparency),
      0,
      false},
 };
@@ -716,6 +746,11 @@ consteval bool default_agrees(const ConfigValues& d, const Option& o) {
     TASTY_CFG_CHECK(hd_menu_opacity)
     TASTY_CFG_CHECK(autosave)
     TASTY_CFG_CHECK(autosave_info)
+    TASTY_CFG_CHECK(hd_stream_privacy)
+    TASTY_CFG_CHECK(menu_swap_confirm)
+    TASTY_CFG_CHECK(hd_text_size)
+    TASTY_CFG_CHECK(hd_high_contrast)
+    TASTY_CFG_CHECK(hd_reduce_transparency)
     TASTY_CFG_CHECK(alt_ini)
 #undef TASTY_CFG_CHECK
     return o.shape.as_int().def == 0;

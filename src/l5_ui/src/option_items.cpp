@@ -271,6 +271,8 @@ Transition OptionItem::select(const RowCx& cx) {
     TASTY_SEAT_BODY(OptionItem);
     if (!cx.host.has_value())
         return Transition{};
+    if (disabled)
+        return refused(*cx.host);
     return select(*cx.host);
 }
 
@@ -278,6 +280,8 @@ Transition OptionItem::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(OptionItem);
     if (!cx.host.has_value())
         return Transition{};
+    if (disabled)
+        return refused(*cx.host);
     return step(dir, cx.host->field(bits), *cx.host);
 }
 
@@ -313,7 +317,7 @@ Transition PageItem::on_select(IOptionHost& host) const {
     if (target_page == proto::kRootSubmenu)
         return refused(host);
 
-    return Transition::push(host.subpage_page(), PageArg{target_page});
+    return Transition::push(host.core_page(CorePage::SubPage), PageArg{target_page});
 }
 
 Transition PageItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
@@ -414,32 +418,38 @@ std::optional<app::hd::PageDescription::Row> CheatsItem::on_describe(const Look&
     return described(app::hd::PageDescription::RowKind::Submenu, label);
 }
 
-Transition CheatsItem::on_select(IOptionHost&) const {
-    return Transition::push(PageId::Cheats);
+Transition CheatsItem::on_select(IOptionHost& host) const {
+    return Transition::push(host.core_page(CorePage::Cheats));
 }
 
 Transition CheatsItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
     return refused(host);
 }
 
-OptionItem::Carry ManualItem::on_build(const Source& in, const BuildEnv&) {
+OptionItem::Carry ManualItem::on_build(const Source& in, const BuildEnv& env) {
+    TASTY_SEAT_BODY(ManualItem);
     label = " Manual";
+    rel_ = std::string{env.manual.view()};
     return in.carry;
 }
 
 std::string ManualItem::on_compose(const Look&) const {
+    TASTY_SEAT_BODY(ManualItem);
     return label;
 }
 
 std::optional<app::hd::PageDescription::Row> ManualItem::on_describe(const Look&) const {
+    TASTY_SEAT_BODY(ManualItem);
     return described(app::hd::PageDescription::RowKind::Action, label);
 }
 
 Transition ManualItem::on_select(IOptionHost& host) const {
-    return refused(host);
+    TASTY_SEAT_BODY(ManualItem);
+    return host.open_manual(rel_);
 }
 
 Transition ManualItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+    TASTY_SEAT_BODY(ManualItem);
     return refused(host);
 }
 
@@ -456,8 +466,8 @@ std::optional<app::hd::PageDescription::Row> DipItem::on_describe(const Look&) c
     return described(app::hd::PageDescription::RowKind::Submenu, label);
 }
 
-Transition DipItem::on_select(IOptionHost&) const {
-    return Transition::push(PageId::ArcadeDip);
+Transition DipItem::on_select(IOptionHost& host) const {
+    return Transition::push(host.core_page(CorePage::Dips));
 }
 
 Transition DipItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {

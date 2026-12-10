@@ -38,6 +38,13 @@ enum class StOption : std::uint8_t {
     Scanlines,
     Dongle,
     YmAudio,
+
+    Mt32Use,
+    Mt32Info,
+    Mt32Synth,
+    Mt32Rom,
+    Mt32Font,
+    Mt32Notes,
     kCount,
 };
 

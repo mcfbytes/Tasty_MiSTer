@@ -151,6 +151,13 @@ public:
         bool mod
     );
 
+    [[nodiscard]] static Write locate(
+        std::string_view core,
+        const DeviceIdentity& id,
+        MapKind kind,
+        bool mod
+    );
+
 private:
     infra::OptRef<const Vfs> vfs_;
 };
