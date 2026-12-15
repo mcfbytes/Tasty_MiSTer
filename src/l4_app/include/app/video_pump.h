@@ -239,6 +239,11 @@ private:
     FamilyMode resolve_one(std::string_view spec, bool count_fallback);
     FamilyMode& family(svc::video::VmodeFamily f) noexcept;
 
+    [[nodiscard]] hal::PixelClockMhz held_scanrate_clock(
+        const svc::video::Modeline& mode,
+        hal::PixelClockMhz exact
+    ) const noexcept;
+
     [[nodiscard]] Ex<void> apply_family(svc::video::VmodeFamily f, double fpix_mhz);
 
     struct ModeShape {

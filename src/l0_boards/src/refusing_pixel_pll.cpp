@@ -8,4 +8,11 @@ std::optional<hal::PixelPllPlan> RefusingPixelPll::plan(hal::PixelClockMhz) cons
     return std::nullopt;
 }
 
+hal::PixelClockMhz RefusingPixelPll::held_scanrate_clock(
+    const hal::ScanrateClocks& clocks
+) const noexcept {
+    TASTY_SEAT_BODY(RefusingPixelPll);
+    return clocks.table;
+}
+
 }

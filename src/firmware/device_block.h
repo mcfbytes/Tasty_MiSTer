@@ -386,6 +386,7 @@ private:
     static std::unique_ptr<hal::IFbScanout> choose_scanout(
         const BootParts& plat,
         app::VideoPump& video,
+        const app::IOutputGeometry& output,
         xthread::WakeFlag& main_wake,
         OpenVerdict& verdict
     );

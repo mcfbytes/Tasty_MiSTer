@@ -135,6 +135,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/pixel_clock_mhz.h
   hal/pixel_pll.h
   hal/pixel_pll_plan.h
+  hal/scanrate_clocks.h
   hal/pll_block.h
   hal/pll_payload.h
   hal/program_geometry.h

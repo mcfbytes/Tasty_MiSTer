@@ -30,6 +30,14 @@ struct OutputPixels {
         return OutputPixels{n.v};
     }
 
+    [[nodiscard]] constexpr os::ScreenColumns screen_columns() const noexcept {
+        return os::ScreenColumns{v};
+    }
+
+    [[nodiscard]] constexpr os::ScreenLines screen_lines() const noexcept {
+        return os::ScreenLines{v};
+    }
+
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
 
     template <std::integral I>

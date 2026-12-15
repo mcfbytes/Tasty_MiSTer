@@ -17,6 +17,10 @@ public:
     [[nodiscard]] std::optional<hal::PixelPllPlan> plan(
         hal::PixelClockMhz target
     ) const noexcept override;
+
+    [[nodiscard]] hal::PixelClockMhz held_scanrate_clock(
+        const hal::ScanrateClocks& clocks
+    ) const noexcept override;
 };
 
 }

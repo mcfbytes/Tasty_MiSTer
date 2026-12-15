@@ -109,6 +109,7 @@ private:
     ) const;
     void enter_(const hal::EntryVerdict::Enter& e);
     void enter_scanout_(const hal::CoreName& core) noexcept;
+    void settle_scanout_() noexcept;
     void apply_scanout_() noexcept;
     [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;

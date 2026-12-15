@@ -310,13 +310,7 @@ inline constexpr BoardProfile kDe25Profile{
          .vsync_device = nullptr,
          .scanout = ScanoutDecl::lw_block(LwOffset{0x1'2000u}, kDe25ScanoutLimits),
 
-         .output = OutputDecl::fixed(
-             Provisional<OutputMode>{
-                 {.width = os::ScreenColumns{1920},
-                  .height = os::ScreenLines{1080},
-                  .refresh = RefreshHz{60}}
-             }
-         ),
+         .output = OutputDecl::negotiated(),
 
          .scaler = {.filters = Provisional<ScalerFilters>{ScalerFilters::Taken}}},
     .kernel =

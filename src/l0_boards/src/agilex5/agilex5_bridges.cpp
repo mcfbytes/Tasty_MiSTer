@@ -236,15 +236,22 @@ void Bridges::apply_scanout_() noexcept {
             refuse_scanout_("flip", flipped.error());
         return;
     }
-    if (auto shown = scanout_->show(*ask); !shown)
+    const auto shown = scanout_->show(*ask);
+    if (!shown)
         return refuse_scanout_("show", shown.error());
-    std::fprintf(stderr, "agilex5: the scan-out block took a new picture size\n");
+    std::fprintf(
+        stderr,
+        *shown == ShowTaken::Accepted
+            ? "agilex5: the scan-out block took a new picture size\n"
+            : "agilex5: the scan-out block holds a new picture size for its next frame\n"
+    );
 }
 
 void Bridges::serve_scanout() noexcept {
     TASTY_SEAT_BODY(Bridges);
     if (!asks_)
         return;
+    settle_scanout_();
     hal::ScanoutAsk ask{};
     if (!ask_reader_.take_if_changed(*asks_, ask))
         return;
@@ -267,6 +274,18 @@ void Bridges::serve_scanout() noexcept {
     if (!still_ours_())
         end_on_foreign_fabric_();
     apply_scanout_();
+}
+
+void Bridges::settle_scanout_() noexcept {
+    if (custody_ != Custody::Entered || !scanout_ || !scanout_->pending())
+        return;
+    if (!still_ours_())
+        end_on_foreign_fabric_();
+    const auto settled = scanout_->settle();
+    if (!settled)
+        return refuse_scanout_("show", settled.error());
+    if (*settled == Settled::Accepted)
+        std::fprintf(stderr, "agilex5: the scan-out block took a new picture size\n");
 }
 
 bool Bridges::scanout_unread() const noexcept {

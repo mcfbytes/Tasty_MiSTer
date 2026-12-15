@@ -40,12 +40,13 @@ std::optional<app::CmdFifo> DeviceBlock::open_cmd_fifo(
 std::unique_ptr<hal::IFbScanout> DeviceBlock::choose_scanout(
     const BootParts& plat,
     app::VideoPump& video,
+    const app::IOutputGeometry& output,
     xthread::WakeFlag& main_wake,
     OpenVerdict& verdict
 ) {
     const infra::OptRef<const hal::ScanoutLimits> limits = plat.video.scanout.limits();
     if (limits && plat.scanout_ask)
-        return std::make_unique<app::BlockFbScanout>(*plat.scanout_ask, *limits, main_wake);
+        return std::make_unique<app::BlockFbScanout>(*plat.scanout_ask, *limits, output, main_wake);
     if (limits)
         verdict.refuse("scan-out: no ask cell", Error{Errc::bridge_state, ERR_SITE(), 0});
     return std::make_unique<app::LinkFbScanout>(video.mode_sink(), plat.fpga_mem);
@@ -199,7 +200,8 @@ DeviceBlock::DeviceBlock(const BootParts& plat, app::IStopSignal& stop,
               .display_id = infra::OptRef<app::DisplayIdCell>{wires_.device.display_id_cell_},
           }},
       fixed_output_(app::FixedOutputGeometry::of(plat.video.output)),
-      scanout_(choose_scanout(plat, video_pump_, ground_.wakes.main_wake, ground_.verdict)),
+      scanout_(choose_scanout(plat, video_pump_, app::output_geometry(fixed_output_, video_pump_),
+                              ground_.wakes.main_wake, ground_.verdict)),
       frame_(open_frame_clock(plat.video.vsync_device, ground_.clock, ground_.verdict)),
       pcm_{plat, ground_, wires_.pcm}, disc_io_{DiscIoWiring{
                                                     .plat = plat,

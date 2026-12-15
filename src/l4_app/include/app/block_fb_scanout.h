@@ -3,6 +3,7 @@
 
 #include <array>
 
+#include "app/output_geometry.h"
 #include "hal/fb_scanout.h"
 #include "hal/scanout_ask.h"
 #include "hal/scanout_limits.h"
@@ -20,6 +21,7 @@ public:
     BlockFbScanout(
         hal::ScanoutAskCell& asks,
         const hal::ScanoutLimits& limits,
+        const IOutputGeometry& output,
         xthread::WakeFlag& main_wake
     ) noexcept;
     BlockFbScanout(const BlockFbScanout&) = delete;
@@ -38,6 +40,7 @@ private:
     void ask_(const hal::ScanoutAsk& ask) noexcept;
 
     hal::ScanoutAskCell& asks_;
+    const IOutputGeometry& output_;
     xthread::WakeFlag& main_wake_;
     std::array<hal::FbLayout, 1> layouts_;
     hal::FbScanoutCaps caps_;

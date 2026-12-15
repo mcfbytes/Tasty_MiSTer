@@ -872,12 +872,21 @@ void test_splash_on_the_de25_asks_the_block() {
     CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value());
     hal::ScanoutAskCell asks;
     xthread::WakeFlag main_wake;
-    app::BlockFbScanout block{asks, *de25.video.scanout.limits(), main_wake};
-    hal::ScanoutAskCell::Reader main_side;
     const app::OutputSize out{
         app::OutputPixels::of(fw::TastySplash::kDefaultW),
         app::OutputPixels::of(fw::TastySplash::kDefaultH)
     };
+
+    struct SplashOutput final : app::IOutputGeometry {
+        explicit SplashOutput(app::OutputSize s) : size(s) {}
+
+        app::OutputSize size;
+
+        app::OutputSize output_size() const noexcept override { return size; }
+    } splash_output{out};
+
+    app::BlockFbScanout block{asks, *de25.video.scanout.limits(), splash_output, main_wake};
+    hal::ScanoutAskCell::Reader main_side;
     CHECK(splash.show(block, out).has_value());
     hal::ScanoutAsk got{};
     CHECK(main_side.take_if_changed(asks, got) && got.has_value());
@@ -2987,7 +2996,7 @@ void test_front_policy_reaches_the_device_block() {
     fw::DeviceBlock device{unlinked.plat(), stop, df, ground, wires};
     CHECK(device.verdict().ok());
 
-    CHECK(device.video_pump().vsync_adjust() == app::VsyncAdjust::Off);
+    CHECK(device.video_pump().vsync_adjust() == app::VsyncAdjust::Match);
 }
 
 void test_strict_rec_start_waits_for_the_ini() {

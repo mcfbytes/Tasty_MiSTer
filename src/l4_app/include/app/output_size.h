@@ -8,6 +8,7 @@
 #include "app/hd_rect.h"
 #include "app/output_pixels.h"
 #include "app/types.h"
+#include "hal/fb_scan_box.h"
 #include "os/screen_types.h"
 
 namespace mister::app {
@@ -25,6 +26,10 @@ struct OutputSize {
 
     [[nodiscard]] constexpr HdRect bounds() const noexcept {
         return HdRect{0, 0, static_cast<std::int32_t>(w.v), static_cast<std::int32_t>(h.v)};
+    }
+
+    [[nodiscard]] constexpr hal::FbScanBox scan_box() const noexcept {
+        return hal::FbScanBox::whole(w.screen_columns(), h.screen_lines());
     }
 
     [[nodiscard]] constexpr PixelCount area() const noexcept { return w.area_with(h); }

@@ -22,4 +22,11 @@ std::optional<hal::PixelPllPlan> FractionalPll::plan(hal::PixelClockMhz target) 
     };
 }
 
+hal::PixelClockMhz FractionalPll::held_scanrate_clock(
+    const hal::ScanrateClocks& clocks
+) const noexcept {
+    TASTY_SEAT_BODY(FractionalPll);
+    return clocks.exact;
+}
+
 }

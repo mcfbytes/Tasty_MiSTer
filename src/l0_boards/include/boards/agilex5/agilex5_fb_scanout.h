@@ -49,6 +49,20 @@ struct Layout {
     static constexpr hal::RegWord kStatusIdle{1u << 2};
     static constexpr hal::RegWord kStatusAccepted{1u << 3};
 
+    class ScanFrames {
+    public:
+        [[nodiscard]] static constexpr ScanFrames of(hal::RegWord status) noexcept {
+            return ScanFrames{status.halves().high};
+        }
+
+        friend constexpr bool operator==(ScanFrames, ScanFrames) = default;
+
+    private:
+        constexpr explicit ScanFrames(hal::LinkWord w) noexcept : count_(w) {}
+
+        hal::LinkWord count_;
+    };
+
     static constexpr std::chrono::milliseconds kIdleBound{34};
     static constexpr std::chrono::milliseconds kIdlePoll{1};
 
@@ -157,6 +171,10 @@ struct Layout {
     };
 };
 
+enum class ShowTaken : std::uint8_t { Accepted, AtNextFrame };
+
+enum class Settled : std::uint8_t { Waiting, Accepted };
+
 enum class ShowStep : std::uint8_t { CtrlOff, BaseLo, BaseHi, Width, Height, Stride, CtrlOn };
 inline constexpr std::array<ShowStep, 7> kShowOrder{
     ShowStep::CtrlOff,
@@ -215,11 +233,15 @@ public:
 
     [[nodiscard]] Ex<void> enter(const hal::BoardProfile& row, const hal::FabricReachable& proof);
 
-    [[nodiscard]] Ex<void> show(const hal::ScanoutMode& m);
+    [[nodiscard]] Ex<ShowTaken> show(const hal::ScanoutMode& m);
 
     [[nodiscard]] bool flips_to(const hal::ScanoutMode& m) const noexcept;
 
     [[nodiscard]] Ex<void> flip(os::PhysAddr base);
+
+    [[nodiscard]] Ex<Settled> settle();
+
+    [[nodiscard]] bool pending() const noexcept { return pending_.has_value(); }
 
     [[nodiscard]] Ex<void> idle();
 
@@ -241,6 +263,13 @@ private:
     std::optional<hal::ProvenLw> lw_;
     hal::BlockView<Layout> view_{};
     std::optional<Settings> shown_{};
+
+    struct Pending {
+        Settings settings;
+        Layout::ScanFrames stored_at;
+    };
+
+    std::optional<Pending> pending_{};
 };
 
 }

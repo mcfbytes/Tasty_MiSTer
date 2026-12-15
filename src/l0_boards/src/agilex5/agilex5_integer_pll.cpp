@@ -116,4 +116,11 @@ std::optional<hal::PixelPllPlan> IntegerPll::plan(hal::PixelClockMhz target) con
     };
 }
 
+hal::PixelClockMhz IntegerPll::held_scanrate_clock(
+    const hal::ScanrateClocks& clocks
+) const noexcept {
+    TASTY_SEAT_BODY(IntegerPll);
+    return clocks.table;
+}
+
 }

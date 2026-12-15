@@ -743,15 +743,21 @@ void VideoPump::service_family_switch() {
 
         const auto lock = ini_.scanrate_lock ? vt::lock_scanrate(shape.mode, vtime)
                                              : std::optional<vt::ScanrateLock>{};
+        ModeShape held = shape;
         if (lock) {
-            shape.keep_buffered = vt::rotation_needs_buffered_scaler(shape.mode, lock, s);
-            shape.mode.v.front_porch = lock->vfp;
-            shape.mode.v.back_porch = lock->vbp;
-            shape.fpix_mhz = shape.mode.fpix_mhz;
-            shape.reshaped = true;
-        } else if (const auto est = vt::estimate_fpix(shape.mode, vtime, band)) {
-            shape.fpix_mhz = *est;
+            held.mode.v.front_porch = lock->vfp;
+            held.mode.v.back_porch = lock->vbp;
+            held.reshaped = true;
         }
+
+        if (const auto est = vt::estimate_fpix(held.mode, vtime, band)) {
+            shape = held;
+            const auto exact = hal::PixelClockMhz::of(*est);
+            shape.fpix_mhz = lock && exact ? held_scanrate_clock(shape.mode, *exact).mhz() : *est;
+        }
+
+        shape.keep_buffered = ini_.scanrate_lock
+            && vt::rotation_needs_buffered_scaler(shape.mode, std::nullopt, s);
     }
     ++stats_.family_switches;
     if (const auto r = apply_shaped(choice.family, shape); !r) {
@@ -760,6 +766,16 @@ void VideoPump::service_family_switch() {
     }
 
     video_->request_force_sample();
+}
+
+hal::PixelClockMhz VideoPump::held_scanrate_clock(
+    const svc::video::Modeline& mode,
+    hal::PixelClockMhz exact
+) const noexcept {
+    const auto table = hal::PixelClockMhz::of(mode.fpix_mhz);
+    if (!table)
+        return exact;
+    return pixel_pll_.held_scanrate_clock({.table = *table, .exact = exact});
 }
 
 Ex<void> VideoPump::apply_family(svc::video::VmodeFamily f, double fpix_mhz) {

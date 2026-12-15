@@ -40,13 +40,19 @@ public:
     void set(Reg r, std::uint32_t v) noexcept { words_[index(r)] = v; }
 
     void poll(std::chrono::microseconds) noexcept {
+        if (frames_run)
+            set(Reg::Status, at(Reg::Status) + kOneFrame);
         if ((at(Reg::Ctrl) & Layout::kCtrlEnable.bits()) != 0u) {
             saw_enabled = true;
-            if (!refuse_settings)
-                set(Reg::Status, at(Reg::Status) | Layout::kStatusAccepted.bits());
+            if (!frames_run)
+                return;
+            set(Reg::Status,
+                refuse_settings ? at(Reg::Status) & ~Layout::kStatusAccepted.bits()
+                                : at(Reg::Status) | Layout::kStatusAccepted.bits());
             return;
         }
-        set(Reg::Status, at(Reg::Status) & ~Layout::kStatusAccepted.bits());
+        if (frames_run)
+            set(Reg::Status, at(Reg::Status) & ~Layout::kStatusAccepted.bits());
         if (never_idle)
             return;
         if (++polls_ >= polls_to_idle)
@@ -70,9 +76,12 @@ public:
     unsigned polls_to_idle = 3;
     bool never_idle = false;
     bool refuse_settings = false;
+    bool frames_run = true;
     bool saw_enabled = false;
 
 private:
+    static constexpr std::uint32_t kOneFrame = 1u << 16;
+
     static constexpr std::size_t index(Reg r) noexcept {
         return static_cast<std::size_t>(r) / sizeof(std::uint32_t);
     }

@@ -90,7 +90,7 @@ std::optional<FbScanout::Settings> FbScanout::Settings::of(const hal::ScanoutMod
     return Settings{*base, *width, *height, *stride};
 }
 
-Ex<void> FbScanout::show(const hal::ScanoutMode& m) {
+Ex<ShowTaken> FbScanout::show(const hal::ScanoutMode& m) {
     TASTY_SEAT_BODY(FbScanout);
     if (!view_.bound())
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
@@ -98,6 +98,7 @@ Ex<void> FbScanout::show(const hal::ScanoutMode& m) {
     if (!settings)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     shown_.reset();
+    pending_.reset();
     for (const ShowStep step : kShowOrder) {
         switch (step) {
             case ShowStep::CtrlOff:
@@ -124,16 +125,36 @@ Ex<void> FbScanout::show(const hal::ScanoutMode& m) {
         }
     }
 
+    const Layout::ScanFrames stored_at = Layout::ScanFrames::of(view_.word(Reg::Status));
     for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
         const hal::RegWord status = view_.word(Reg::Status);
-        if (status.intersects(Layout::kStatusAccepted)) {
+        if (!(Layout::ScanFrames::of(status) == stored_at)) {
+            if (!status.intersects(Layout::kStatusAccepted))
+                return std::unexpected(status.refusal(Errc::timeout, ERR_SITE()));
             shown_ = *settings;
-            return {};
+            return ShowTaken::Accepted;
         }
-        if (waited >= Layout::kIdleBound)
-            return std::unexpected(status.refusal(Errc::timeout, ERR_SITE()));
+        if (waited >= Layout::kIdleBound) {
+            pending_ = Pending{.settings = *settings, .stored_at = stored_at};
+            return ShowTaken::AtNextFrame;
+        }
         delay_.sleep_for(Layout::kIdlePoll);
     }
+}
+
+Ex<Settled> FbScanout::settle() {
+    TASTY_SEAT_BODY(FbScanout);
+    if (!pending_ || !view_.bound())
+        return Settled::Waiting;
+    const hal::RegWord status = view_.word(Reg::Status);
+    if (Layout::ScanFrames::of(status) == pending_->stored_at)
+        return Settled::Waiting;
+    const Settings judged = pending_->settings;
+    pending_.reset();
+    if (!status.intersects(Layout::kStatusAccepted))
+        return std::unexpected(status.refusal(Errc::timeout, ERR_SITE()));
+    shown_ = judged;
+    return Settled::Accepted;
 }
 
 bool FbScanout::flips_to(const hal::ScanoutMode& m) const noexcept {
@@ -159,6 +180,7 @@ Ex<void> FbScanout::idle() {
     if (!view_.bound())
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     shown_.reset();
+    pending_.reset();
     view_.store(Reg::Ctrl, Layout::kCtrlOff);
     for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
         if (view_.word(Reg::Status).intersects(Layout::kStatusIdle))
@@ -172,6 +194,7 @@ Ex<void> FbScanout::idle() {
 
 void FbScanout::leave() noexcept {
     shown_.reset();
+    pending_.reset();
     view_ = hal::BlockView<Layout>{};
     lw_.reset();
 }
