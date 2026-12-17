@@ -101,7 +101,8 @@ void LoadWatch::round(const Inputs& in) noexcept {
                 clock_.finish(in.now);
             }
         } else {
-            if (!clock_.active() || clock_.holding()) {
+
+            if ((!clock_.active() || clock_.holding()) && !in.progress.complete()) {
 
                 const bool follows_ask = answered_at_
                     && in.now - *answered_at_ <= LoadClock::kShowDelay;

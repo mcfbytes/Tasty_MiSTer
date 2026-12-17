@@ -307,38 +307,25 @@ std::string read_text(const Vfs& vfs, std::string_view rel) {
     return std::string{infra::as_text(std::span<const std::byte>(buf))};
 }
 
-struct FileHit {
-    SysWords words{};
-    std::string line{};
-};
-
-std::optional<FileHit> search(
+std::optional<std::string> last_line_for(
     const Vfs& vfs,
     std::string_view rel,
-    const ControllerGuid& guid,
-    const DeviceIndexMaps& numbering
+    const ControllerGuid& guid
 ) {
     std::string text = read_text(vfs, rel);
     if (text.empty())
         return std::nullopt;
     text.push_back('\0');
     TextLines cursor{text.data(), text.data() + text.size() - 1};
-    std::string_view last_line{};
-    std::optional<DbLine> last{};
+    std::optional<std::string> last{};
     while (const char* raw = cursor.next()) {
         const std::string_view line{raw};
         const std::optional<DbLine> parsed = DbLine::of(line);
         if (!parsed || !infra::ieq(parsed->guid, guid.view()))
             continue;
-        last_line = line;
-        last = parsed;
+        last = std::string{line};
     }
-    if (!last)
-        return std::nullopt;
-    const std::optional<SysWords> words = decode_fields(last->fields, numbering);
-    if (!words)
-        return std::nullopt;
-    return FileHit{*words, std::string{last_line}};
+    return last;
 }
 
 void append_field(ControllerGuid& out, std::array<std::uint8_t, 2> le) noexcept {
@@ -423,40 +410,49 @@ std::optional<SysWords> ControllerDb::decode(
     return decode_fields(parsed->fields, numbering);
 }
 
-auto ControllerDb::find_(const InputDevice& d) -> infra::OptRef<const Cached> {
-    if (!vfs_)
-        return std::nullopt;
-    const ControllerGuid guid = guid_of(d);
-    for (const std::optional<Cached>& c : cache_)
-        if (c && c->guid == guid)
-            return infra::OptRef<const Cached>{*c};
-    const DeviceIndexMaps numbering = DeviceIndexMaps::of(d.key_bits(), d.abs_bits());
-    for (const Rung& rung : kRungs) {
-        std::optional<FileHit>
-            hit = search(*vfs_, card_rel({kLinuxDir, kDbDir, rung.file}), guid, numbering);
-        if (!hit)
-            continue;
-
-        (void)std::shift_right(cache_.begin(), cache_.end(), 1);
-        std::optional<Cached>& slot = cache_.front();
-        slot = Cached{guid, DbMap{hit->words, rung.origin}, std::move(hit->line)};
-        return infra::OptRef<const Cached>{*slot};
-    }
+auto ControllerDb::first_binding_(const Cached& c, const DeviceIndexMaps& numbering)
+    -> std::optional<Match> {
+    for (const RungLine& rung : c.lines)
+        if (std::optional<SysWords> map = decode(rung.line, numbering))
+            return Match{*map, rung};
     return std::nullopt;
 }
 
-std::optional<DbMap> ControllerDb::lookup(const InputDevice& d) {
-    const infra::OptRef<const Cached> hit = find_(d);
-    if (!hit)
+auto ControllerDb::match_(const InputDevice& d) -> std::optional<Match> {
+
+    if (!vfs_ || d.key_bits().none())
         return std::nullopt;
-    return hit->hit;
+    const ControllerGuid guid = guid_of(d);
+    const DeviceIndexMaps numbering = DeviceIndexMaps::of(d.key_bits(), d.abs_bits());
+    for (const std::optional<Cached>& c : cache_)
+        if (c && c->guid == guid)
+            return first_binding_(*c, numbering);
+    Cached found{guid, {}};
+    for (const Rung& rung : kRungs)
+        if (std::optional<std::string>
+                line = last_line_for(*vfs_, card_rel({kLinuxDir, kDbDir, rung.file}), guid))
+            found.lines.push_back(RungLine{rung.origin, std::move(*line)});
+    if (!first_binding_(found, numbering))
+        return std::nullopt;
+
+    (void)std::shift_right(cache_.begin(), cache_.end(), 1);
+    std::optional<Cached>& slot = cache_.front();
+    slot = std::move(found);
+    return first_binding_(*slot, numbering);
+}
+
+std::optional<DbMap> ControllerDb::lookup(const InputDevice& d) {
+    const std::optional<Match> m = match_(d);
+    if (!m)
+        return std::nullopt;
+    return DbMap{m->map, m->from.origin};
 }
 
 std::optional<std::string> ControllerDb::line_for(const InputDevice& d) {
-    const infra::OptRef<const Cached> hit = find_(d);
-    if (!hit)
+    const std::optional<Match> m = match_(d);
+    if (!m)
         return std::nullopt;
-    return hit->line;
+    return m->from.line;
 }
 
 }

@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
@@ -53,13 +54,27 @@ public:
     static constexpr std::size_t kCached = 6;
 
 private:
-    struct Cached {
-        ControllerGuid guid{};
-        DbMap hit{};
+    struct RungLine {
+        MapOrigin origin = MapOrigin::Database;
         std::string line{};
     };
 
-    [[nodiscard]] infra::OptRef<const Cached> find_(const InputDevice& d);
+    struct Cached {
+        ControllerGuid guid{};
+        std::vector<RungLine> lines{};
+    };
+
+    struct Match {
+        SysWords map;
+        const RungLine& from;
+    };
+
+    [[nodiscard]] static std::optional<Match> first_binding_(
+        const Cached& c,
+        const DeviceIndexMaps& numbering
+    );
+
+    [[nodiscard]] std::optional<Match> match_(const InputDevice& d);
 
     infra::OptRef<const Vfs> vfs_{};
     std::array<std::optional<Cached>, kCached> cache_{};

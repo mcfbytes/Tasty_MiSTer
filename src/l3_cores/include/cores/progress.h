@@ -17,6 +17,8 @@ struct Progress {
 
     [[nodiscard]] constexpr bool dismisses() const noexcept { return total == 0; }
 
+    [[nodiscard]] constexpr bool complete() const noexcept { return !dismisses() && done >= total; }
+
     struct Bytes {
         proto::FileSize done{};
         proto::FileSize total{};

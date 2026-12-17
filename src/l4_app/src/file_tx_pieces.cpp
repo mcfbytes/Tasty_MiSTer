@@ -248,10 +248,16 @@ Rung::Pass FileTxPieces::step(const RungEdges& edges, cores::ILadderHost& owner)
 
     if (!off_link_)
         off_link_ = !resumed() && edges.lane && edges.lane->granted();
-    return *off_link_ ? step_off_link_(edges, owner)
-        : ready(edges.inbox, edges.level)
-        ? step(edges.inbox, edges.level, owner.next_act(), owner.link_width())
-        : Pass::Waiting;
+    if (!*off_link_) {
+        return ready(edges.inbox, edges.level)
+            ? step(edges.inbox, edges.level, owner.next_act(), owner.link_width())
+            : Pass::Waiting;
+    }
+
+    const Pass pass = step_off_link_(edges, owner);
+    if (pass == Pass::Done || pass == Pass::Failed)
+        off_link_dismiss_(edges);
+    return pass;
 }
 
 std::optional<bool> FileTxPieces::off_link_answer_(const FileTxLevelCell& level) const noexcept {
@@ -270,6 +276,19 @@ void FileTxPieces::off_link_progress_(const RungEdges& edges) noexcept {
     bar_ = now;
     EventQueue<SeatTag::Main>::Producer events = edges.events;
     events.push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
+}
+
+void FileTxPieces::abandon(const RungEdges& edges) noexcept {
+    TASTY_SEAT_BODY(FileTxPieces);
+    off_link_dismiss_(edges);
+}
+
+void FileTxPieces::off_link_dismiss_(const RungEdges& edges) noexcept {
+    if (bar_.dismisses())
+        return;
+    bar_ = cores::Progress{};
+    EventQueue<SeatTag::Main>::Producer events = edges.events;
+    events.push(Event::ProgressUpdate{.progress = bar_}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
 FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::ILadderHost& owner) {

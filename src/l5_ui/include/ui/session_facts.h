@@ -22,6 +22,8 @@ struct SessionFacts {
 
     bool hd_switchable = false;
 
+    proto::OsdMask sdram_cfg{};
+
     bool console_view = false;
 
     OsdTree tree = OsdTree::Classic;

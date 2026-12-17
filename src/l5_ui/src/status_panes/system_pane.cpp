@@ -117,10 +117,11 @@ auto SystemPane::do_line(const StatusPaneParts& parts, SysItem item, PaneUnit un
             };
         }
         case SysItem::Sdram: {
-            const bool fitted = parts.ctx().status.sdram_cfg.intersects(proto::kSdramPresent);
+            const proto::OsdMask cfg = parts.ctx().session.sdram_cfg;
+            const bool fitted = cfg.intersects(proto::kSdramPresent);
             return Line{
                 .label = "SDRAM module",
-                .value = std::string{sdram_word(parts.ctx().status.sdram_cfg)},
+                .value = std::string{sdram_word(cfg)},
                 .value_icon = fitted ? IconId::Sdram : IconId::None
             };
         }

@@ -108,6 +108,8 @@ public:
 
     [[nodiscard]] std::unique_ptr<svc::IFile> take_file() noexcept { return std::move(file_); }
 
+    void abandon(const RungEdges& edges) noexcept;
+
     [[nodiscard]] std::uint32_t rewinds() const noexcept { return rewinds_; }
 
     [[nodiscard]] bool resumed() const noexcept { return crc_.has_value(); }
@@ -150,6 +152,8 @@ private:
     [[nodiscard]] std::optional<bool> off_link_answer_(const FileTxLevelCell& level) const noexcept;
 
     void off_link_progress_(const RungEdges& edges) noexcept;
+
+    void off_link_dismiss_(const RungEdges& edges) noexcept;
 
     std::unique_ptr<svc::IFile> file_;
     std::unique_ptr<cores::ILoader> loader_;

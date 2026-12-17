@@ -135,6 +135,8 @@ std::optional<Answered<cores::MountStatus>> LoadBelt::take_walk_answer() noexcep
 
 void LoadBelt::cancel() noexcept {
     TASTY_SEAT_BODY(LoadBelt);
+    if (pieces_)
+        pieces_->abandon(edges_);
     pieces_.reset();
     addons_.reset();
     ss_hold_.reset();

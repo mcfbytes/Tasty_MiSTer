@@ -788,7 +788,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     if (binding_.front_end() && ctx.clock) {
         if (deadlines_.take_status_tick(ctx.clock->now())) {
 
-            ctx.status.sdram_cfg = sdram_cfg();
+            ctx.status.sdram_cfg = ctx.session.sdram_cfg;
             out.composite_status_bar(ctx.status);
             did = true;
         }
@@ -911,6 +911,7 @@ void MenuModel::stamp_session(PageContext& ctx) const noexcept {
     (void)ctx.session.core_dir.assign(name);
 
     ctx.session.tree = hd_tree() ? OsdTree::Hd : OsdTree::Classic;
+    ctx.session.sdram_cfg = sdram_cfg();
 }
 
 bool MenuModel::cells_pending() const noexcept {
