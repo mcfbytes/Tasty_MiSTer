@@ -129,4 +129,11 @@ private:
     std::optional<Untried> untried_{};
 };
 
+[[nodiscard]] Transition open_trial(
+    SettingAccess& access,
+    svc::SettingId id,
+    const svc::SettingEdit& edit,
+    const svc::IniScope& scope = svc::IniScope::global()
+);
+
 }

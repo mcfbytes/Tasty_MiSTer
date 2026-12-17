@@ -309,6 +309,13 @@ inline constexpr std::array kFifoOrder{
 
 inline constexpr std::array kRtCpuSeats{SeatTag::RT, SeatTag::Frame};
 
+[[nodiscard]] constexpr bool may_share_rt_cpu(SeatTag seat) noexcept {
+    for (const SeatTag t : kRtCpuSeats)
+        if (t == seat)
+            return true;
+    return false;
+}
+
 constexpr bool fifo_order_holds(
     const SeatPolicyTable& m,
     std::span<const SeatTag> order = kFifoOrder

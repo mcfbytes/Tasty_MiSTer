@@ -5,7 +5,9 @@
 #include <optional>
 #include <string_view>
 
+#include "infra/error.h"
 #include "infra/opt_ref.h"
+#include "infra/prelude.h"
 #include "infra/seat.h"
 #include "svc/disc/disc_read_service.h"
 
@@ -30,6 +32,8 @@ public:
         infra::OptRef<const svc::disc::CuePolicy> policy,
         std::string_view path
     ) noexcept;
+
+    [[nodiscard]] std::optional<Error> mount_fault() const noexcept;
 
     [[nodiscard]] bool bound() const noexcept { return discs_.has_value(); }
 

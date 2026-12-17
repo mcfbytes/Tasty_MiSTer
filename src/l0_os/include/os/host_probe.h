@@ -8,7 +8,14 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "os/host_values.h"
+#include "os/card_facts.h"
+#include "os/cpu_ticks.h"
+#include "os/disk_space.h"
+#include "os/host_types.h"
+#include "os/kernel_release.h"
+#include "os/mem_info.h"
+#include "os/mount_row.h"
+#include "os/time_facts.h"
 
 namespace mister::os {
 

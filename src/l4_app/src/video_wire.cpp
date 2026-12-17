@@ -64,13 +64,13 @@ Ex<void> VideoWire::stage(const StagedFrame& f, proto::BindGeneration core) {
     const proto::StageGen gen = gen_.next();
     const proto::StageSlot slot = gen.slot_in(kTableSlots);
 
-    table_[slot.index()].write(gen.stamp(), f);
+    table_[slot].write(gen.stamp(), f);
 
     const proto::LinkOp::StagedFrame op{.slot = slot, .bind_gen = core, .gen = gen};
     if (!link_tx_.push(op)) {
 
         staged_rejected_.add();
-        return std::unexpected(Error{Errc::would_block, ERR_SITE(), gen.stamp()});
+        return std::unexpected(gen.refusal(Errc::would_block, ERR_SITE()));
     }
     gen_ = gen;
     staged_.add();
@@ -137,7 +137,7 @@ Delivered VideoWire::on(
     }
 
     StagedFrame local{};
-    if (!op.gen.is_set() || table_[slot.index()].try_read(local) != op.gen.stamp()) {
+    if (!op.gen.is_set() || !op.gen.is_stamp(table_[slot].try_read(local))) {
         stale_.add();
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }

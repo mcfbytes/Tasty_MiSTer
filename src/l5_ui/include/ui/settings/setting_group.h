@@ -8,6 +8,7 @@
 
 #include "app/hd/icon_id.h"
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "ui/page_id.h"
 
 namespace mister::ui {
@@ -178,16 +179,10 @@ inline constexpr auto kSettingGroups = std::to_array<SettingGroupInfo>({
      .specialised = true},
 });
 
-consteval bool setting_groups_are_ordinal() {
-    if (kSettingGroups.size() != infra::ordinal(SettingGroup::kCount))
-        return false;
-    for (std::size_t i = 0; i < kSettingGroups.size(); ++i)
-        if (infra::ordinal(kSettingGroups[i].group) != i)
-            return false;
-    return true;
-}
-
-static_assert(setting_groups_are_ordinal(), "kSettingGroups: row i is SettingGroup i");
+static_assert(
+    infra::rows_are_ordinal(kSettingGroups, &SettingGroupInfo::group),
+    "kSettingGroups: row i is SettingGroup i"
+);
 
 [[nodiscard]] constexpr const SettingGroupInfo& group_info(SettingGroup g) noexcept {
     return kSettingGroups[infra::ordinal(g)];

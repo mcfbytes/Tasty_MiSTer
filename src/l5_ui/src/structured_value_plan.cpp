@@ -11,7 +11,7 @@
 #include "ui/page_context.h"
 #include "ui/row_cx.h"
 #include "ui/settings/entry_form.h"
-#include "ui/settings/hd_trial_plan.h"
+#include "ui/settings/setting_format.h"
 #include "ui/settings/modeline_form.h"
 #include "ui/settings/pair_form.h"
 #include "ui/settings/setting_placement.h"
@@ -102,7 +102,7 @@ Row StructuredValuePlan::EntryRow::describe(const RowCx&) const {
     if (!port)
         return r;
     const std::optional<svc::SettingValue> entry = svc::setting_entry_in(
-        port->config().values(),
+        port->config(),
         plan_.id_,
         at_
     );
@@ -239,7 +239,7 @@ bool StructuredValuePlan::has_entry_(EntryIndex at) const {
     const infra::OptRef<SettingsPort> port = access_.port();
     if (!port)
         return false;
-    return svc::setting_entry_in(port->config().values(), id_, at).has_value();
+    return svc::setting_entry_in(port->config(), id_, at).has_value();
 }
 
 void StructuredValuePlan::step_field_(RowIndex at, CycleDir dir) {

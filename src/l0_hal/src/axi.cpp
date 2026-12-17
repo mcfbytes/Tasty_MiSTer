@@ -12,6 +12,7 @@
 #include "os/uio_handle.h"
 
 #include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "infra/byte_view.h"
 #include "infra/parse_int.h"
 #include "infra/persist.h"
@@ -141,6 +142,41 @@ void regs_write64(volatile void* base, std::size_t byte_off, std::uint64_t v) {
     __asm__ volatile("strd %Q0, %R0, [%1]" : : "r"(v), "r"(at) : "memory");
 #else
     *at = v;
+#endif
+}
+
+std::uint32_t regs_read(const volatile void* base, infra::ByteOffset at) {
+    return *reinterpret_cast<const volatile std::uint32_t*>(
+        at.in(static_cast<const volatile std::byte*>(base))
+    );
+}
+
+void regs_write(volatile void* base, infra::ByteOffset at, std::uint32_t v) {
+    *reinterpret_cast<volatile std::uint32_t*>(at.in(static_cast<volatile std::byte*>(base))) = v;
+}
+
+void regs_write(volatile void* base, infra::ByteOffset at, RegWord word) {
+    word.store_to(
+        reinterpret_cast<volatile std::uint32_t*>(at.in(static_cast<volatile std::byte*>(base)))
+    );
+}
+
+void regs_write64(volatile void* base, infra::ByteOffset at, std::uint64_t v) {
+    auto* cell = reinterpret_cast<volatile std::uint64_t*>(
+        at.in(static_cast<volatile std::byte*>(base))
+    );
+
+    if ((reinterpret_cast<std::uintptr_t>(cell) & (alignof(std::uint64_t) - 1u)) != 0u) {
+        fatal(
+            (at - infra::ByteOffset{}).refusal(Errc::contract, ERR_SITE()),
+            "regs_write64: unaligned OCRAM store"
+        );
+    }
+#if defined(__arm__)
+
+    __asm__ volatile("strd %Q0, %R0, [%1]" : : "r"(v), "r"(cell) : "memory");
+#else
+    *cell = v;
 #endif
 }
 

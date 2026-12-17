@@ -24,6 +24,7 @@
 #include "svc/types.h"
 
 namespace mister::app {
+class IBrowseSource;
 class ICmdVerbSink;
 class UiRequestRing;
 class VideoFilterDesk;
@@ -33,7 +34,8 @@ class VideoFilterDesk;
 
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 class OsdStylePreference;
 struct BrowserLaunch;
 

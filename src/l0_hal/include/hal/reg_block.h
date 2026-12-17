@@ -13,6 +13,7 @@
 #include "hal/phys_region.h"
 #include "hal/reg_lend.h"
 #include "hal/types.h"
+#include "os/map_length.h"
 #include "os/mmio_region.h"
 
 namespace mister::hal::reg {
@@ -41,12 +42,17 @@ public:
     Block& operator=(const Block&) = delete;
     ~Block() = default;
 
+    [[nodiscard]] static Lend lend_of(const os::MmioRegion& pages, os::MapLength lead) noexcept {
+        const os::MapLength rest = pages.extent().less(lead).value_or(os::MapLength{});
+        return Lend(rest.over(lead.into(static_cast<volatile std::byte*>(pages.base()))));
+    }
+
     [[nodiscard]] static Block of(const os::MmioRegion& pages, std::size_t lead) noexcept {
-        return redeem(Lend::of(pages, lead));
+        return redeem(lend_of(pages, os::MapLength{lead}));
     }
 
     [[nodiscard]] static Block of(const os::MmioRegion& pages, os::MapLength lead) noexcept {
-        return redeem(Lend::of(pages, lead));
+        return redeem(lend_of(pages, lead));
     }
 
     [[nodiscard]] static Block over(std::span<std::uint32_t> words) noexcept {
@@ -61,6 +67,12 @@ public:
 
     [[nodiscard]] Block first(std::size_t n) && noexcept {
         const std::size_t len = n < len_ ? n : len_;
+        len_ = 0;
+        return Block(std::exchange(base_, nullptr), len);
+    }
+
+    [[nodiscard]] Block first(os::MapLength n) && noexcept {
+        const std::size_t len = n.capped(len_);
         len_ = 0;
         return Block(std::exchange(base_, nullptr), len);
     }

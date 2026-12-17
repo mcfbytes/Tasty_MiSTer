@@ -11,8 +11,9 @@
 #include "app/host_vitals.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/cpu_ticks.h"
 #include "os/host_probe.h"
-#include "os/host_values.h"
+#include "os/mount_row.h"
 #include "os/raw_monotonic_clock.h"
 
 namespace mister::fw {

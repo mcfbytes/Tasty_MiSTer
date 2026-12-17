@@ -21,10 +21,11 @@
 #include "proto/reset_fence.h"
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
+#include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
-#include "hal/boards_table.h"
+#include "hal/board_fleet.h"
 #include "hal/link_timing.h"
 #include "proto/link/frame_route.h"
 #include "proto/link/link.h"
@@ -253,7 +254,7 @@ private:
     LinkTxChannel<SeatTag::Ui>& link_tx_;
     Port replies_;
     proto::StageGen gen_{};
-    Block table_[kSlots]{};
+    infra::IndexedArray<Block, kSlots, proto::StageSlot> table_{};
 
     proto::BindGeneration bound_{};
     bool bound_once_ = false;
@@ -315,10 +316,9 @@ private:
 };
 
 consteval bool coeff_chunk_fits_every_board() {
-    return hal::every_measured(&hal::BoardProfile::timing, [](const hal::LinkTiming& g) consteval {
-        const std::chrono::nanoseconds beat = hal::LinkTimingValues::measured(g).beat_ns;
+    return hal::every_measured_timing([](const hal::LinkTimingValues& t) consteval {
         const std::int64_t beats = std::int64_t{kCoeffChunkWords} + 1;
-        return beat * beats <= VideoWire::kRoundBudgetNs;
+        return t.beat_ns * beats <= VideoWire::kRoundBudgetNs;
     });
 }
 

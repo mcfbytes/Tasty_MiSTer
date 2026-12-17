@@ -2,6 +2,7 @@
 #include "svc/video/adv7513_bus.h"
 
 #include "hal/fact_field.h"
+#include "hal/video_out_decl.h"
 
 #include "svc/video/adv7513_io.h"
 #include "svc/video/adv7513_linux_adapter.h"
@@ -69,14 +70,14 @@ Ex<void> LinuxAdapter::open(unsigned bus, os::I2cAddr addr) {
         return {};
     }
 
-    return err(Errc::bad_format, ERR_SITE(), addr_detail(addr));
+    return std::unexpected(addr.refusal(Errc::bad_format, ERR_SITE()));
 }
 
 Ex<std::uint8_t> LinuxAdapter::read(os::I2cAddr addr, os::I2cReg reg) {
     TASTY_SEAT_BODY(LinuxAdapter);
     const infra::OptRef<Slot> s = find(addr);
     if (!s)
-        return err(Errc::not_found, ERR_SITE(), addr_detail(addr));
+        return std::unexpected(addr.refusal(Errc::not_found, ERR_SITE()));
     return s->dev->read_reg(reg);
 }
 
@@ -84,22 +85,19 @@ Ex<void> LinuxAdapter::write(os::I2cAddr addr, os::I2cReg reg, std::uint8_t val)
     TASTY_SEAT_BODY(LinuxAdapter);
     const infra::OptRef<Slot> s = find(addr);
     if (!s)
-        return err(Errc::not_found, ERR_SITE(), addr_detail(addr));
+        return std::unexpected(addr.refusal(Errc::not_found, ERR_SITE()));
     return s->dev->write_reg(reg, val);
 }
 
 AttachOutcome Adv7513Bus::attach(II2cAdapter& a, const hal::VideoOutDecl& board) {
     ProbeReport out{};
 
-    const auto reach = board.transmitter.resolve(
-        ERR_SITE(),
-        hal::fact_ordinal(hal::FactField::VideoTransmitter)
-    );
+    const Ex<std::optional<hal::I2cBusRange>> reach = hal::transmitter_buses(board, ERR_SITE());
     if (!reach) {
         out.presence = Presence::Absent;
         return AttachOutcome{std::move(out), std::unexpected(reach.error())};
     }
-    const std::optional<hal::I2cBusRange> range = reach->buses();
+    const std::optional<hal::I2cBusRange> range = *reach;
     if (!range) {
         out.presence = Presence::FabricOwned;
         return AttachOutcome{
@@ -130,7 +128,7 @@ AttachOutcome Adv7513Bus::attach(II2cAdapter& a, const hal::VideoOutDecl& board)
         out.presence = Presence::Absent;
         return AttachOutcome{
             std::move(out),
-            err(Errc::not_found, ERR_SITE(), addr_detail(kMainAddr))
+            std::unexpected(kMainAddr.refusal(Errc::not_found, ERR_SITE()))
         };
     }
     if (out.acks >= 2) {

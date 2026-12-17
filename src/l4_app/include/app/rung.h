@@ -19,7 +19,7 @@ inline constexpr cores::WireChunk kStockFileTxChunk = cores::WireChunk::of(
 
 class Rung {
 public:
-    enum class Pass : std::uint8_t { Waiting, Moved, Done, Failed };
+    enum class Pass : std::uint8_t { Waiting, Stepped, Done, Failed };
 
     virtual ~Rung() = default;
 

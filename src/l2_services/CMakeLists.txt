@@ -56,6 +56,7 @@ add_library(mister_svc STATIC
   src/woz35_codec.cpp
   src/twomg_image.cpp
   src/dc42_image.cpp
+  src/payload_window_image.cpp
   src/archive_copy_image.cpp
   src/image_admission.cpp
   src/adf_codec.cpp
@@ -106,6 +107,7 @@ add_library(mister_svc_input STATIC
   src/input/input_service.cpp
   src/input/joy_plan.cpp
   src/input/key_layer.cpp
+  src/input/map_codec.cpp
   src/input/map_store.cpp
   src/input/mapping_wizard.cpp
   src/input/mouse_fixup_rule.cpp
@@ -114,6 +116,7 @@ add_library(mister_svc_input STATIC
   src/input/pointer_rules.cpp
   src/input/role_fold.cpp
   src/input/rumble_channel.cpp
+  src/input/wheel_setup.cpp
 )
 
 target_link_libraries(mister_svc_input
@@ -220,6 +223,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/asset_name.h
   svc/asset_query.h
   svc/afilter_parser.h
+  svc/file_step.h
   svc/filter_files.h
   svc/text_lines.h
   svc/audio_service.h
@@ -307,6 +311,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/woz35_codec.h
   svc/twomg_image.h
   svc/dc42_image.h
+  svc/payload_window_image.h
   svc/archive_copy_image.h
   svc/image_facts.h
   svc/image_field.h
@@ -439,6 +444,8 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/rumble_out.h
   svc/input/joy_plan.h
   svc/input/key_event.h
+  svc/input/map_codec.h
+  svc/input/map_kind.h
   svc/input/map_store.h
   svc/input/mapping_wizard.h
   svc/input/mouse_fixup_rule.h
@@ -458,6 +465,10 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/device_index_maps.h
   svc/input/device_engines.h
   svc/input/device_roles.h
+  svc/input/wheel_setup.h
+  svc/input/held_keys.h
+  svc/input/unique_map_name.h
+  svc/input/fnv1a_32.h
   svc/input/device_role.h
   svc/input/engine_types.h
   svc/input/gun.h
@@ -491,6 +502,7 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/disc_counters.h
   svc/disc/disc_engine.h
   svc/disc/disc_geometry.h
+  svc/disc/disc_holder.h
   svc/disc/disc_rules.h
   svc/disc/disc_mount_slot.h
   svc/disc/disc_mounter.h

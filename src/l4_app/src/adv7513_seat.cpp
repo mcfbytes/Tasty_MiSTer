@@ -51,61 +51,62 @@ void Adv7513Seat::on_core_loaded(Host h) {
     audio_gen_seen_ = h.hdmi.audio_generation();
 }
 
-Adv7513Seat::Edge Adv7513Seat::hotplug(Host h, const svc::video::adv7513::InitOptions& init) {
+Adv7513Seat::Out Adv7513Seat::hotplug(Host h, const svc::video::adv7513::InitOptions& init) {
+    Out out{};
     if (!adv_)
-        return Edge::None;
+        return out;
 
     if (!ints_armed_) {
         if (h.answers.completions == prelude_done_seen_)
-            return Edge::None;
+            return out;
         ints_armed_ = true;
         const bool has_int = h.answers.hdmi_int.nonzero();
         h.hdmi.set_hdmi_capable(has_int);
         if (has_int) {
             if (auto r = adv_->arm_interrupts(true); !r)
-                h.last_error = r.error();
+                out.error = r.error();
 
             if (auto r = h.hdmi.sample_sink(*adv_); !r)
-                h.last_error = r.error();
+                out.error = r.error();
         }
     }
     if (!h.hdmi.hdmi_capable())
-        return Edge::None;
+        return out;
 
     const os::RawMonotonicClock::time_point now = clock_.now();
     if (now < next_hpd_)
-        return Edge::None;
+        return out;
     next_hpd_ = now + std::chrono::milliseconds{100};
     const std::uint32_t failed_before = breaker_.failures();
     if (auto r = h.hdmi.poll_hotplug(*adv_); !r)
-        h.last_error = r.error();
-    h.stats.i2c_poll_errors += breaker_.failures() - failed_before;
+        out.error = r.error();
+    bus_.poll_errors.add(infra::Tally{breaker_.failures() - failed_before});
 
-    Edge out = Edge::None;
     if (const auto g = h.hdmi.hotplug_generation(); g != hpd_gen_seen_) {
         hpd_gen_seen_ = g;
         init_pending_ = true;
-        out = Edge::Owed;
+        out.edge = Edge::Owed;
     }
     if (const auto g = h.hdmi.audio_generation(); g != audio_gen_seen_) {
         audio_gen_seen_ = g;
         if (auto r = adv_->configure_audio(init); !r) {
-            h.last_error = r.error();
+            out.error = r.error();
         }
     }
     return out;
 }
 
-Adv7513Seat::Edge Adv7513Seat::configure(
+Adv7513Seat::Out Adv7513Seat::configure(
     Host h,
     const svc::video::adv7513::InitOptions& init,
     const Spd& spd,
     const svc::video::VideoSample& sample
 ) {
+    Out out{};
     if (!probed_) {
         probed_ = true;
-        if (!attach(h))
-            return Edge::None;
+        if (!attach(out))
+            return out;
     }
     const bool want_init = init_pending_;
     init_pending_ = false;
@@ -114,45 +115,45 @@ Adv7513Seat::Edge Adv7513Seat::configure(
         h.hdmi.clear_init_owed();
 
     if (!adv_)
-        return Edge::None;
+        return out;
 
     if (!want_init)
-        return Edge::None;
+        return out;
 
     svc::video::adv7513::InitOptions opts = init;
     opts.has_hdmi_int = h.hdmi.hdmi_capable();
     const auto r = adv_->configure(opts);
     if (!r) {
-        h.last_error = r.error();
+        out.error = r.error();
         init_ok_ = false;
-        h.stats.i2c = VideoI2cOutcome::Failed;
-        return Edge::Lost;
+        out.outcome = VideoI2cOutcome::Failed;
+        out.edge = Edge::Lost;
+        return out;
     }
     init_ok_ = true;
-    h.stats.i2c = VideoI2cOutcome::Configured;
+    out.outcome = VideoI2cOutcome::Configured;
 
     picture_sent_.reset();
     vrr_sent_.reset();
 
-    send_spd(h, spd, sample);
-    return Edge::None;
+    send_spd(out, spd, sample);
+    return out;
 }
 
-bool Adv7513Seat::attach(Host h) {
+bool Adv7513Seat::attach(Out& out) {
     breaker_.reset();
     auto o = svc::video::adv7513::Adv7513Bus::attach(breaker_, board_);
     probe_ = std::move(o.report);
-    h.stats.i2c_bus = probe_.bus.value_or(kI2cBusNeverAcked);
     if (probe_.presence == svc::video::adv7513::Presence::FabricOwned) {
 
         fabric_owned_ = true;
-        h.stats.i2c = VideoI2cOutcome::Unwired;
+        out.outcome = VideoI2cOutcome::Unwired;
         breaker_.hold();
         return false;
     }
     if (!o.bus) {
-        h.last_error = o.bus.error();
-        h.stats.i2c = probe_.presence == svc::video::adv7513::Presence::Ambiguous
+        out.error = o.bus.error();
+        out.outcome = probe_.presence == svc::video::adv7513::Presence::Ambiguous
             ? VideoI2cOutcome::Ambiguous
             : VideoI2cOutcome::Absent;
 
@@ -161,7 +162,7 @@ bool Adv7513Seat::attach(Host h) {
         return false;
     }
     adv_.emplace(std::move(*o.bus));
-    h.stats.i2c = VideoI2cOutcome::Present;
+    out.outcome = VideoI2cOutcome::Present;
     attached_ = clock_.now();
     return true;
 }
@@ -172,31 +173,34 @@ void Adv7513Seat::schedule_reprobe() noexcept {
                                                                : probe_backoff_ms_ * 2;
 }
 
-Adv7513Seat::Edge Adv7513Seat::recover(Host h) {
+Adv7513Seat::Out Adv7513Seat::recover() {
+    Out out{};
     if (!probed_ || fabric_owned_)
-        return Edge::None;
+        return out;
     if (adv_) {
         if (!breaker_.tripped())
-            return Edge::None;
+            return out;
         observe_bus();
         writes_base_ = bus_.writes;
         errors_base_ = bus_.errors;
         adv_.reset();
         init_ok_ = false;
-        h.stats.i2c = VideoI2cOutcome::Failed;
+        out.outcome = VideoI2cOutcome::Failed;
 
         if (clock_.now() - attached_ >= kReprobeMaxMs)
             probe_backoff_ms_ = kReprobeFirstMs;
         schedule_reprobe();
-        return Edge::Lost;
+        out.edge = Edge::Lost;
+        return out;
     }
     if (clock_.now() < next_probe_)
-        return Edge::None;
-    ++h.stats.i2c_reprobes;
-    if (!attach(h))
-        return Edge::None;
+        return out;
+    bus_.reprobes.add();
+    if (!attach(out))
+        return out;
     init_pending_ = true;
-    return Edge::Owed;
+    out.edge = Edge::Owed;
+    return out;
 }
 
 void Adv7513Seat::observe_bus() noexcept {
@@ -238,13 +242,23 @@ void Adv7513Seat::apply(const BusReport& r, VideoPumpStats& stats) noexcept {
     stats.i2c_last_errno = r.last_errno;
     stats.i2c_trips = r.trips;
     stats.i2c_breaker_open = r.breaker_open;
+    stats.i2c_verify_errors = r.verify_errors;
+    stats.i2c_poll_errors = r.poll_errors;
+    stats.i2c_reprobes = r.reprobes;
+    stats.spd_sends = r.spd_sends;
+    stats.spd_disables = r.spd_disables;
+    stats.spd_dv1_sends = r.spd_dv1_sends;
+    stats.spd_dv1_nowidth = r.spd_dv1_nowidth;
+    stats.spd_noname = r.spd_noname;
 }
 
-void Adv7513Seat::update_spd(Host h, const Spd& spd, const svc::video::VideoSample& sample) {
-    send_spd(h, spd, sample);
+Adv7513Seat::Out Adv7513Seat::update_spd(const Spd& spd, const svc::video::VideoSample& sample) {
+    Out out{};
+    send_spd(out, spd, sample);
+    return out;
 }
 
-void Adv7513Seat::send_spd(Host h, const Spd& spd, const svc::video::VideoSample& sample) {
+void Adv7513Seat::send_spd(Out& out, const Spd& spd, const svc::video::VideoSample& sample) {
     if (!adv_)
         return;
     if (spd.form == svc::video::SpdForm::None)
@@ -256,26 +270,26 @@ void Adv7513Seat::send_spd(Host h, const Spd& spd, const svc::video::VideoSample
     if (!probe_.spd_ack()) {
         r = adv_->spd_disable();
         if (r)
-            ++h.stats.spd_disables;
+            bus_.spd_disables.add();
     } else if (spd.form == svc::video::SpdForm::Standard) {
         if (spd.name.empty())
-            ++h.stats.spd_noname;
+            bus_.spd_noname.add();
         const auto core = svc::CoreSlug::of(spd.name);
         if (!core) {
-            h.last_error = Error{Errc::bad_format, ERR_SITE(), 0};
+            out.error = Error{Errc::bad_format, ERR_SITE(), 0};
             return;
         }
         r = adv_->spd_config(svc::video::adv7513::build_standard_spd(*core));
         if (r)
-            ++h.stats.spd_sends;
+            bus_.spd_sends.add();
     } else {
 
         if (sample.active.width == 0) {
-            h.stats.spd_dv1_nowidth.add();
+            bus_.spd_dv1_nowidth.add();
             return;
         }
         if (spd.name.empty())
-            ++h.stats.spd_noname;
+            bus_.spd_noname.add();
         const svc::video::Dv1Facts facts{
             .sample = sample,
             .menu = spd.form == svc::video::SpdForm::Dv1Menu && spd.menu_present,
@@ -283,31 +297,35 @@ void Adv7513Seat::send_spd(Host h, const Spd& spd, const svc::video::VideoSample
         };
         r = adv_->spd_config(svc::video::build_dv1_spd(facts, spd.name));
         if (r)
-            ++h.stats.spd_dv1_sends;
+            bus_.spd_dv1_sends.add();
     }
 
     if (!r) {
 
-        h.last_error = r.error();
+        out.error = r.error();
     }
 }
 
-std::optional<VideoI2cOutcome> Adv7513Seat::program_mode(Host h, const svc::video::Modeline& m) {
+Adv7513Seat::ModeOut Adv7513Seat::program_mode(const svc::video::Modeline& m) {
+    ModeOut out{};
     if (!adv_)
-        return std::nullopt;
+        return out;
     auto r = adv_->set_mode(m, false);
     if (!r) {
-        h.last_error = r.error();
-        return VideoI2cOutcome::Failed;
+        out.error = r.error();
+        out.outcome = VideoI2cOutcome::Failed;
+        return out;
     }
     const std::uint32_t failed_before = breaker_.failures();
     auto v = adv_->verify(m, false);
-    h.stats.i2c_verify_errors += breaker_.failures() - failed_before;
+    bus_.verify_errors.add(infra::Tally{breaker_.failures() - failed_before});
     if (!v) {
-        h.last_error = v.error();
-        return VideoI2cOutcome::Failed;
+        out.error = v.error();
+        out.outcome = VideoI2cOutcome::Failed;
+        return out;
     }
-    return v->matched ? VideoI2cOutcome::Verified : VideoI2cOutcome::Configured;
+    out.outcome = v->matched ? VideoI2cOutcome::Verified : VideoI2cOutcome::Configured;
+    return out;
 }
 
 }

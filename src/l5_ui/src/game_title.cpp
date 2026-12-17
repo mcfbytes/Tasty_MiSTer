@@ -49,20 +49,12 @@ constexpr auto kPlaces = std::to_array<std::string_view>({
     "He",
 });
 
-std::string_view trimmed(std::string_view s) noexcept {
-    while (!s.empty() && s.front() == ' ')
-        s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ')
-        s.remove_suffix(1);
-    return s;
-}
-
 bool names_places(std::string_view inside) noexcept {
-    if (trimmed(inside).empty())
+    if (infra::trim_matches(inside, " ").empty())
         return false;
     while (!inside.empty()) {
         const std::size_t cut = inside.find_first_of(",+");
-        const std::string_view item = trimmed(inside.substr(0, cut));
+        const std::string_view item = infra::trim_matches(inside.substr(0, cut), " ");
         if (std::ranges::none_of(kPlaces, [item](std::string_view p) {
                 return infra::ieq(p, item);
             }))

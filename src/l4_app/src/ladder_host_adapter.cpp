@@ -142,24 +142,6 @@ Ex<proto::FileId> LadderHostAdapter::intern_path(std::string_view path, proto::F
     return *id;
 }
 
-Ex<proto::FileId> LadderHostAdapter::intern_whole(
-    std::vector<std::uint8_t>&& bytes,
-    std::string_view path
-) {
-    TASTY_SEAT_BODY(LadderHostAdapter);
-    return edges_.inbox.intern_file(
-        FileIntern{.bytes = std::move(bytes), .ext = infra::extension(path), .path = path}
-    );
-}
-
-cores::FileTxAnswer LadderHostAdapter::file_tx_answer(proto::ActKey act) {
-    TASTY_SEAT_BODY(LadderHostAdapter);
-    const FileTxLevel level = edges_.ftx_level_cell.sample().value;
-    if (!act || level.stream_act != act)
-        return cores::FileTxAnswer::Pending;
-    return level.stream_served ? cores::FileTxAnswer::Served : cores::FileTxAnswer::Dropped;
-}
-
 cores::FileTxAnswer LadderHostAdapter::payload_answer(proto::ActKey16 act) {
     TASTY_SEAT_BODY(LadderHostAdapter);
     const FileTxLevel level = edges_.ftx_level_cell.sample().value;
@@ -275,7 +257,7 @@ std::span<const std::byte> LadderHostAdapter::config_value(std::span<std::byte> 
 
 bool LadderHostAdapter::boot_screen() {
     TASTY_SEAT_BODY(LadderHostAdapter);
-    return edges_.config_cell.sample().value.values().bootscreen != 0;
+    return edges_.config_cell.sample().value.bootscreen();
 }
 
 bool LadderHostAdapter::start_nic(svc::NicLink link) {
@@ -298,7 +280,7 @@ void LadderHostAdapter::game_identified(
     GameId id{};
     (void)id.file.assign(infra::basename(image));
     (void)id.serial.assign(serial.view());
-    id.enabled = edges_.config_cell.sample().value.values().log_file_entry != 0;
+    id.enabled = edges_.config_cell.sample().value.log_file_entry();
     edges_.game_id_cell.publish(id);
 }
 
@@ -307,7 +289,7 @@ void LadderHostAdapter::reset_share() {
     if (!edges_.share_grant || !edges_.vfs)
         return;
     const auto row = edges_.negotiated.load_row();
-    if (!row || !row->profile.share || edges_.aperture.region.len == 0)
+    if (!row || !row->profile.share || !edges_.aperture.sourced())
         return;
     const cores::ShareRow& share = *row->profile.share;
     ShareGrant::Open next = share_.value_or(ShareGrant::Open{});
@@ -330,7 +312,7 @@ void LadderHostAdapter::reset_share() {
     const svc::ConfigSnapshot cfg = edges_.config_cell.sample().value;
     const cores::ShareRootRule rule{
         .home = home,
-        .configured = cfg.values().shared_folder,
+        .configured = cfg.shared_folder(),
         .default_dir = share.default_dir,
         .home_name = home_name
     };

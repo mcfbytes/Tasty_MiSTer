@@ -49,10 +49,6 @@ constexpr char kEventOpen = '<';
 constexpr char kNewline = '\n';
 constexpr char kCarriageReturn = '\r';
 
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 class CommandBuffer {
 public:
     enum : std::size_t { kMaxBytes = 256 };
@@ -238,7 +234,7 @@ Ex<std::optional<WpaCtrl>> WpaCtrl::open_in(std::string_view control_dir, IfName
     std::array<char, UnixDgramSocket::kPathMax> path{};
     const std::size_t need = control_dir.size() + 1 + ifname.size();
     if (control_dir.empty() || need >= path.size())
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     std::memcpy(path.data(), control_dir.data(), control_dir.size());
     path[control_dir.size()] = kPathSeparator;
     std::memcpy(path.data() + control_dir.size() + 1, ifname.view().data(), ifname.size());
@@ -369,7 +365,7 @@ Ex<void> WpaCtrl::submit(WpaCtrlCommand command) noexcept {
     const bool encodable = encode(command, probe);
     probe.scrub();
     if (!encodable)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
 
     if (queue_.empty())
         reset_head();

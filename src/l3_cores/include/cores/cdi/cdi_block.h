@@ -12,6 +12,7 @@
 #include "cores/types.h"
 #include "infra/endian.h"
 #include "proto/block_geometry.h"
+#include "proto/types.h"
 #include "svc/disc/toc.h"
 #include "svc/disc/toc_point.h"
 #include "svc/msf.h"
@@ -24,7 +25,7 @@ inline constexpr std::size_t kQBytes = 24;
 inline constexpr std::size_t kRwBytes = 192;
 inline constexpr std::size_t kSubcodeAreaBytes = kQBytes + kRwBytes;
 inline constexpr std::size_t kBlockBytes = kSectorBytes + kSubcodeAreaBytes;
-inline constexpr std::uint32_t kBlockSize32{kBlockBytes};
+inline constexpr proto::BlockSize kBlockSize32{kBlockBytes};
 inline constexpr std::size_t kRawSubcodeBytes = 96;
 
 inline constexpr std::uint16_t kCrc16Poly = 0x1021;

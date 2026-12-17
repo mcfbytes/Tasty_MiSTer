@@ -5,6 +5,7 @@
 
 #include "hal/ocram_mailbox_slot.h"
 #include "hal/ocram_slot_binds.h"
+#include "hal/reg_word.h"
 
 namespace mister::hal::ocram {
 
@@ -44,6 +45,8 @@ private:
     constexpr explicit SectorAsk(std::uint32_t word) noexcept : v(word) {}
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept { return v; }
+
+    [[nodiscard]] constexpr RegWord register_word() const noexcept { return RegWord{v}; }
 
     std::uint32_t v = 0;
 };

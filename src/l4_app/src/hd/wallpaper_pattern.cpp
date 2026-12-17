@@ -81,7 +81,7 @@ std::optional<Decoded> decode_wallpaper(std::span<const std::byte> bytes) {
     out.h = OutputPixels::of(pixels->height());
     if (out.w.empty() || out.h.empty())
         return std::nullopt;
-    out.pixels.resize(out.w.count<std::size_t>() * out.h.count<std::size_t>());
+    out.pixels.resize(out.w.cells_with(out.h));
     const slint::Rgba8Pixel* src = pixels->begin();
 
     for (std::size_t i = 0; i < out.pixels.size(); ++i) {

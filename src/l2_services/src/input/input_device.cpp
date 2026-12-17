@@ -2,10 +2,7 @@
 #include "svc/input/input_device.h"
 #include "svc/input/analog_reshape.h"
 
-#include <fcntl.h>
-
 #include <bitset>
-#include <cerrno>
 #include <cmath>
 #include <utility>
 
@@ -13,6 +10,7 @@
 #include "infra/prelude.h"
 #include "input_rules.h"
 #include "input_service_detail.h"
+#include "os/file_create.h"
 #include "svc/input/sys_button.h"
 
 namespace mister::svc::input {
@@ -58,11 +56,11 @@ Ex<InputDevice> InputDevice::open(std::string_view devnode) {
     }
     std::string path(devnode);
 
-    os::Evdev ev = os::Evdev::adopt(
-        UniqueFd{::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)}
-    );
-    if (!ev.valid())
-        return std::unexpected(os_error(ERR_SITE()));
+    constexpr os::OpenFlags kOpenFlags = os::OpenFlags::read_write().nonblocking();
+    auto opened = os::open_existing(path.c_str(), kOpenFlags);
+    if (!opened)
+        return std::unexpected(opened.error().refusal(Errc::os, ERR_SITE()));
+    os::Evdev ev = os::Evdev::adopt(std::move(*opened));
 
     InputDevice dev;
     dev.facts_.devname = path;

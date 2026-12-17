@@ -13,8 +13,6 @@
 #include <utility>
 
 #include "app/input/input_gates_cell.h"
-#include "app/capture/bmp_encoder.h"
-#include "app/capture/png_encoder.h"
 #include "app/prelude_stats.h"
 
 #include "app/cmd_fifo.h"
@@ -44,7 +42,10 @@
 #include "app/hd/hd_osd_status.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "diag_records.h"
+#include "log_lane_drain.h"
 #include "main_sess_cells.h"
+#include "round_trace_voice.h"
+#include "screenshot_drain.h"
 #include "rt_evidence.h"
 #include "sess_view.h"
 #include "infra/prelude.h"
@@ -180,15 +181,17 @@ public:
 
     const xthread::DiagLog& diag() const noexcept { return diag_; }
 
-    app::LogLane* rt_log_lane() noexcept { return &lane_rt_; }
+    [[nodiscard]] LogLaneDrain& logs() noexcept { return logs_; }
 
-    void set_screenshot_dir(std::string dir) noexcept { shot_dir_ = std::move(dir); }
+    app::LogLane* rt_log_lane() noexcept { return &logs_.rt_lane(); }
 
-    void drain_screenshots() noexcept;
+    [[nodiscard]] infra::Tally log_misrouted() const noexcept { return logs_.misroutes(); }
 
-    std::uint32_t screenshots_written() const noexcept { return shots_written_; }
+    void set_screenshot_dir(std::string dir) noexcept { shots_.set_dir(std::move(dir)); }
 
-    std::uint32_t screenshots_failed() const noexcept { return shots_failed_; }
+    [[nodiscard]] ScreenshotDrain& screenshots() noexcept { return shots_; }
+
+    [[nodiscard]] RoundTraceVoice& traces() noexcept { return traces_; }
 
     void set_sample_period(std::chrono::milliseconds period) noexcept { sample_ms_ = period; }
 
@@ -223,45 +226,6 @@ public:
     void observe_rss(RssSample reading) noexcept;
     static constexpr unsigned kRssOverSamples = 2;
 
-    void on(const app::LogRec::DeadlineMiss& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::SessionTransition& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::StagingRung& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::CoreLoad& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::CoreUnload& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::Mount& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::Unmount& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::Refusal& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::RingLoss& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::DoorbellBound& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::DoorbellPolling& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::PhaseTolerated& a, const app::LogRec::Head& h) noexcept;
-    void on(const app::LogRec::ConfStrArrived& a, const app::LogRec::Head& h) noexcept;
-    void misrouted(const app::LogRec& r) noexcept;
-
-    void on(const reactor::RoundTrace::SlowSteady& a) noexcept;
-    void on(const reactor::RoundTrace::SlowLifecycle& a) noexcept;
-    void misrouted(const reactor::RoundTrace& r) noexcept;
-
-    static constexpr std::chrono::seconds kTraceWindow{1};
-
-    struct TraceBytes {
-        std::uint64_t v = 0;
-
-        [[nodiscard]] constexpr TraceBytes plus(std::size_t line) const noexcept {
-            return TraceBytes{v + line};
-        }
-
-        friend constexpr auto operator<=>(TraceBytes, TraceBytes) = default;
-    };
-
-    static constexpr TraceBytes kTraceBytesPerProcess{std::uint64_t{4} << 20};
-
-    void preload_trace_bytes(TraceBytes spent) noexcept { trace_bytes_ = spent; }
-
-    void preload_trace_window(reactor::MonoInstant start) noexcept { trace_window_ = start; }
-
-    [[nodiscard]] std::uint32_t log_misrouted() const noexcept { return log_misrouted_; }
-
 private:
     struct CdInstruments {
         std::uint32_t deadline_misses = 0;
@@ -295,111 +259,6 @@ private:
     template <DiagRecord R>
     void emit_(const R& r, const RecordCtx& ctx) noexcept;
 
-    void render_log_rec(const app::LogRec& r) noexcept;
-    void line_(
-        app::LogRec::Kind k,
-        const app::LogRec::Head& h,
-        std::uint32_t a,
-        std::uint32_t b
-    ) noexcept;
-
-    struct LogWords {
-        infra::DecimalText a;
-        infra::DecimalText b;
-    };
-
-    void line_(app::LogRec::Kind k, const app::LogRec::Head& h, const LogWords& w) noexcept;
-    void line_(
-        app::LogRec::Kind k,
-        const app::LogRec::Head& h,
-        std::chrono::duration<std::uint32_t, std::nano> a,
-        ServiceSlot slot
-    ) noexcept;
-    void line_(app::LogRec::Kind k, const app::LogRec::Head& h, proto::SlotIndex slot) noexcept;
-
-    void drain_log_lane() noexcept;
-
-    void drain_round_traces() noexcept;
-    void render_trace_(reactor::RoundTrace::Kind k, const reactor::RoundTrace::Round& r) noexcept;
-    void voice_trace_drops_() noexcept;
-
-    struct TraceDrops {
-        std::uint32_t drops = 0;
-        std::uint32_t voiced_drops = 0;
-
-        [[nodiscard]] constexpr TraceDrops added() const noexcept {
-            if (drops == std::numeric_limits<std::uint32_t>::max())
-                return *this;
-            return TraceDrops{drops + 1u, voiced_drops};
-        }
-
-        [[nodiscard]] constexpr bool moved() const noexcept { return drops != voiced_drops; }
-
-        [[nodiscard]] constexpr TraceDrops voiced() const noexcept {
-            return TraceDrops{drops, drops};
-        }
-    };
-
-    struct TraceKindDrops {
-        TraceDrops lane{};
-        TraceDrops budget{};
-        TraceDrops cap{};
-    };
-
-    static constexpr std::array kTraceKinds{
-        reactor::RoundTrace::Kind::SlowSteady,
-        reactor::RoundTrace::Kind::SlowLifecycle
-    };
-    static_assert(kTraceKinds.size() == reactor::RoundTraceLane::kKinds, "every kind voiced");
-
-    void voice_trace_(const char* src, reactor::RoundTrace::Kind k, TraceDrops d) noexcept;
-
-    struct TraceLines {
-        std::uint32_t v = 0;
-
-        [[nodiscard]] constexpr TraceLines next() const noexcept { return TraceLines{v + 1u}; }
-
-        friend constexpr auto operator<=>(TraceLines, TraceLines) = default;
-    };
-
-    static constexpr TraceLines kTraceLinesPerWindow{16};
-
-    using LossCounts = std::array<std::uint32_t, infra::ordinal(app::LogRec::Kind::kCount)>;
-
-    using LossMoves = std::
-        array<std::optional<std::uint32_t>, infra::ordinal(app::LogRec::Kind::kCount)>;
-
-    struct LossWatch {
-        TASTY_SEAT_RESIDENT(Diag);
-
-        LossCounts last{};
-
-        [[nodiscard]] LossMoves moved(const LossCounts& losses) noexcept {
-            LossMoves out{};
-            for (std::size_t k = 0; k < last.size(); ++k) {
-                if (losses[k] == last[k])
-                    continue;
-                last[k] = losses[k];
-                out[k] = losses[k];
-            }
-            return out;
-        }
-    };
-
-    enum class LogLaneId : std::uint8_t { Rt, Main };
-
-    [[nodiscard]] static constexpr const char* name(LogLaneId l) noexcept {
-        switch (l) {
-            case LogLaneId::Rt:
-                return "log";
-            case LogLaneId::Main:
-                return "log_main";
-        }
-        std::unreachable();
-    }
-
-    void voice_log_losses_(const LossMoves& moved, LogLaneId lane) noexcept;
-
     std::uint64_t rt_evidence_mask() const noexcept;
     unsigned rt_name_mask() const noexcept;
     unsigned rt_first_errno() const noexcept;
@@ -423,14 +282,7 @@ private:
     infra::OptRef<const svc::disc::ChdPrefetch> prefetch_{};
 
     infra::OptRef<const reactor::FrameCell> frames_{};
-    app::ScreenshotQueue& shots_;
-    app::capture::PngEncoder png_;
-    app::capture::BmpEncoder bmp_;
-
-    infra::OptRef<app::capture::IFrameSource> frame_src_{};
-    std::string shot_dir_;
-    std::uint32_t shots_written_ = 0;
-    std::uint32_t shots_failed_ = 0;
+    ScreenshotDrain shots_;
     infra::OptRef<const app::CmdFifoCell> fifo_stats_{};
     infra::OptRef<const app::MglPumpCell> mgl_stats_{};
     const xthread::Counter& mgl_row0_;
@@ -446,24 +298,11 @@ private:
     const app::capture::EncodeStatusCell& rec_encode_;
     const app::DoorbellStatsCell& doorbell_cell_;
     const reactor::RoundTimingCell& round_timing_;
-    reactor::RoundTraceLane& round_traces_;
-    reactor::RoundTraceLane::Consumer trace_rx_;
-    reactor::MonoInstant trace_window_{};
-    TraceLines trace_spent_{};
-    TraceBytes trace_bytes_{};
-    std::array<TraceKindDrops, reactor::RoundTraceLane::kKinds> trace_drops_{};
-    TraceDrops trace_misroutes_{};
     infra::OptRef<const app::UiPageCell> ui_pages_{};
     xthread::DiagLog& diag_;
-    app::LogLane& lane_rt_;
-    app::LogLane::Consumer log_rx_;
-    infra::OptRef<app::MainLogLane> lane_main_{};
-    app::MainLogLane::Consumer main_rx_;
-
-    std::array<LossWatch, 2> loss_watch_{};
-    std::uint32_t log_misrouted_ = 0;
-    std::uint32_t last_log_misrouted_ = 0;
-    std::uint32_t diag_seq_ = 0;
+    LogLaneDrain logs_;
+    RoundTraceVoice traces_;
+    DiagSeq diag_seq_{};
 
     unsigned unchanged_streak_ = 0;
     std::uint32_t last_dump_ = 0;

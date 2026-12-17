@@ -19,7 +19,7 @@ Ex<std::uint8_t> I2cBreaker::read(os::I2cAddr addr, os::I2cReg reg) {
     TASTY_SEAT_BODY(I2cBreaker);
     if (open_) {
         ++refused_;
-        return std::unexpected(Error{Errc::would_block, ERR_SITE(), addr_detail(addr)});
+        return std::unexpected(addr.refusal(Errc::would_block, ERR_SITE()));
     }
     auto r = inner_.read(addr, reg);
     note(r.has_value(), addr, false, reg, r ? nullptr : &r.error());
@@ -30,7 +30,7 @@ Ex<void> I2cBreaker::write(os::I2cAddr addr, os::I2cReg reg, std::uint8_t val) {
     TASTY_SEAT_BODY(I2cBreaker);
     if (open_) {
         ++refused_;
-        return std::unexpected(Error{Errc::would_block, ERR_SITE(), addr_detail(addr)});
+        return std::unexpected(addr.refusal(Errc::would_block, ERR_SITE()));
     }
     auto r = inner_.write(addr, reg, val);
     note(r.has_value(), addr, true, reg, r ? nullptr : &r.error());

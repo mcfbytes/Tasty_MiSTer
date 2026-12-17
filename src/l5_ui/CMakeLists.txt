@@ -24,6 +24,7 @@ add_library(mister_ui STATIC
   src/event_trace.cpp
   src/fb_terminal_host.cpp
   src/fb_terminal_page.cpp
+  src/filter_row.cpp
   src/front_end_background.cpp
   src/front_end_idle_clock.cpp
   src/game_slot.cpp
@@ -68,6 +69,7 @@ add_library(mister_ui STATIC
   src/page_walk.cpp
   src/progress_page.cpp
   src/menu_key_hold.cpp
+  src/panel_buttons.cpp
   src/mount_refusal_page.cpp
   src/rescue_page.cpp
   src/script_pick_host.cpp
@@ -136,6 +138,15 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/event_trace.h
   ui/fb_terminal_host.h
   ui/fb_terminal_page.h
+  ui/filter_row.h
+  ui/filter_rows/filter_gamma_row.h
+  ui/filter_rows/filter_gamma_file_row.h
+  ui/filter_rows/filter_mask_row.h
+  ui/filter_rows/filter_mask_file_row.h
+  ui/filter_rows/filter_preset_row.h
+  ui/filter_rows/filter_reset_row.h
+  ui/filter_rows/filter_slot_file_row.h
+  ui/filter_rows/filter_slot_mode_row.h
   ui/front_end_background.h
   ui/front_end_idle_clock.h
   ui/load_clock.h
@@ -152,6 +163,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/indicator_source.h
   ui/info_page.h
   ui/menu_key_hold.h
+  ui/panel_buttons.h
   ui/mount_refusal_page.h
   ui/rescue_page.h
   ui/joymap_page.h
@@ -241,6 +253,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/show_edge_latch.h
   ui/slot_pick_host.h
   ui/slot_starts.h
+  ui/resolved_labels.h
   ui/slot_labels.h
   ui/status_bar_facts.h
   ui/status_view.h
@@ -251,6 +264,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/transition.h
   ui/types.h
   ui/ui_event.h
+  ui/ui_pass.h
   ui/ui_round.h
   ui/vfs_browse_source.h
   ui/video_proc_page.h
@@ -274,6 +288,7 @@ target_sources(mister_ui PRIVATE
   src/hd_controllers_plan.cpp
   src/hd_define_wizard_page.cpp
   src/hd_device_plan.cpp
+  src/device_faces.cpp
   src/hd_devices_plan.cpp
   src/hd_input_tester_page.cpp
   src/hd_players_plan.cpp
@@ -313,6 +328,7 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
   ui/hd_controllers_plan.h
   ui/hd_define_wizard_page.h
   ui/hd_device_plan.h
+  ui/device_faces.h
   ui/hd_devices_plan.h
   ui/hd_input_tester_page.h
   ui/hd_players_plan.h
@@ -364,10 +380,20 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
 target_sources(mister_ui PRIVATE
   src/hd_date_time_plan.cpp
   src/hd_services_plan.cpp
-  src/hd_status_pane_plan.cpp
   src/hd_status_plan.cpp
   src/hd_time_zone_plan.cpp
   src/privacy_mask.cpp
+  src/status_pane.cpp
+  src/status_panes/drives_pane.cpp
+  src/status_panes/ini_problems_pane.cpp
+  src/status_panes/link_health_pane.cpp
+  src/status_panes/menu_renderer_pane.cpp
+  src/status_panes/network_status_pane.cpp
+  src/status_panes/sound_pane.cpp
+  src/status_panes/status_pane_factory.cpp
+  src/status_panes/status_pane_parts.cpp
+  src/status_panes/system_pane.cpp
+  src/status_panes/video_output_pane.cpp
   src/status_port.cpp
   src/core_port.cpp
 )
@@ -375,12 +401,23 @@ target_sources(mister_ui PRIVATE
 tasty_add_header_checks(tasty_ui_status_header_checks LIB mister_ui HEADERS
   ui/hd_date_time_plan.h
   ui/hd_services_plan.h
-  ui/hd_status_pane_plan.h
   ui/hd_status_plan.h
   ui/hd_time_zone_plan.h
   ui/privacy_mask.h
   ui/settings/time_zones.h
   ui/status_pane.h
+  ui/status_panes/drives_pane.h
+  ui/status_panes/ini_problems_pane.h
+  ui/status_panes/link_health_pane.h
+  ui/status_panes/menu_renderer_pane.h
+  ui/status_panes/network_status_pane.h
+  ui/status_panes/pane_unit.h
+  ui/status_panes/sound_pane.h
+  ui/status_panes/status_pane_factory.h
+  ui/status_panes/status_pane_of.h
+  ui/status_panes/status_pane_parts.h
+  ui/status_panes/system_pane.h
+  ui/status_panes/video_output_pane.h
   ui/status_port.h
   ui/core_port.h
 )

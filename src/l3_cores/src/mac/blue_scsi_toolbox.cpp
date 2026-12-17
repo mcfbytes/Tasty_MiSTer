@@ -7,6 +7,7 @@
 #include <string>
 
 #include "cores/mac/blue_scsi_cdb.h"
+#include "infra/byte_count.h"
 
 namespace mister::cores::mac {
 
@@ -84,16 +85,18 @@ Ex<BlueScsiToolbox::Request> BlueScsiToolbox::decode(std::span<const std::byte> 
         case Op::SendData: {
 
             const proto::BlockCount blocks = cdb->blocks();
-            const std::size_t valid = std::min<std::size_t>(
-                blocks == proto::BlockCount{} ? cdb->byte_count().size()
-                                              : kBlueScsiBlock.window_bytes(blocks),
-                kBlueScsiChunkBytes
+            const infra::ByteCount valid = std::min(
+                blocks == proto::BlockCount{} ? cdb->byte_count()
+                                              : kBlueScsiBlock.window_count(blocks),
+                infra::ByteCount{kBlueScsiChunkBytes}
             );
             r.at = kBlueScsiBlock.position_of(cdb->block());
-            r.head = cdb->payload().first(std::min(valid, kBlueScsiHeadPayload));
-            if (valid - r.head.size() > cdb->tail().size())
+            r.head = std::min(valid, infra::ByteCount{kBlueScsiHeadPayload})
+                         .first_in(std::span<const std::byte>{cdb->payload()});
+            const infra::ByteCount rest = valid - infra::ByteCount{r.head.size()};
+            if (rest > infra::ByteCount{cdb->tail().size()})
                 return unknown();
-            r.tail = cdb->tail().first(valid - r.head.size());
+            r.tail = rest.first_in(cdb->tail());
             break;
         }
         case Op::List:
@@ -219,7 +222,7 @@ BlueScsiToolbox::Reply BlueScsiToolbox::get_(
         (void)close_();
         return kGood;
     }
-    const std::span<std::byte> into = out.first(std::min(asked.want.size(), out.size()));
+    const std::span<std::byte> into = asked.want.first_in(out);
     const infra::ByteCount got = file_->read_prefix_at(asked.at, into).value_or(infra::ByteCount{});
     if (got.empty())
         (void)close_();

@@ -78,21 +78,22 @@ struct VideoPumpStats {
     std::optional<os::I2cReg> i2c_first_reg{};
     svc::OsErrno i2c_first_errno{};
     svc::OsErrno i2c_last_errno{};
-    std::uint32_t i2c_verify_errors = 0;
-    std::uint32_t i2c_poll_errors = 0;
-    std::uint32_t i2c_reprobes = 0;
+    infra::Tally i2c_verify_errors{};
+    infra::Tally i2c_poll_errors{};
+    infra::Tally i2c_reprobes{};
     infra::Tally i2c_trips{};
     bool i2c_breaker_open = false;
 
-    std::uint32_t spd_sends = 0;
-    std::uint32_t spd_disables = 0;
-    std::uint32_t spd_dv1_sends = 0;
+    infra::Tally spd_sends{};
+    infra::Tally spd_disables{};
+    infra::Tally spd_dv1_sends{};
     infra::Tally spd_dv1_nowidth{};
-    std::uint32_t spd_noname = 0;
+    infra::Tally spd_noname{};
     std::optional<os::I2cReg> spd_fail_reg{};
 
     std::uint32_t filter_loads = 0;
     std::uint32_t family_switches = 0;
+    infra::Tally clock_fixed_loads{};
 };
 
 [[nodiscard]] inline os::I2cReg reg_for_print(std::optional<os::I2cReg> reg) noexcept {

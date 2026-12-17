@@ -8,7 +8,7 @@
 #include "svc/types.h"
 
 namespace mister::svc {
-struct ConfigValues;
+class ConfigSnapshot;
 }
 
 namespace mister::svc::input {
@@ -23,6 +23,6 @@ struct KeyboardRules {
     friend constexpr bool operator==(const KeyboardRules&, const KeyboardRules&) = default;
 };
 
-[[nodiscard]] KeyboardRules parse_keyboard_rules(const ConfigValues& v) noexcept;
+[[nodiscard]] KeyboardRules parse_keyboard_rules(const ConfigSnapshot& cfg) noexcept;
 
 }

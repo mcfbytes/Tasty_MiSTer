@@ -6,6 +6,8 @@
 #include <limits>
 #include <string_view>
 
+#include "infra/ascii.h"
+
 namespace mister::cores::stock_scan {
 
 enum class Radix : std::uint8_t { Auto = 0, Oct = 8, Dec = 10, Hex = 16 };
@@ -25,7 +27,7 @@ inline constexpr std::uint64_t kLongMagnitudeBound = kLongMinMagnitude;
 inline constexpr long long kAtoiAccumulatorCap = 100'000'000'000ll;
 
 [[nodiscard]] constexpr bool is_c_space(char c) noexcept {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+    return infra::ascii_space(c);
 }
 
 [[nodiscard]] constexpr int digit_val(char c) noexcept {

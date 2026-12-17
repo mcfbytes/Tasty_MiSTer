@@ -60,7 +60,7 @@ public:
     static constexpr std::uint8_t kSustainWindows = ScaleGovernor::kSustainWindows;
     static constexpr std::uint8_t kRecoverDoublings = ScaleGovernor::kRecoverDoublings;
 
-    static constexpr std::int64_t kFlushNs = 250'000'000;
+    static constexpr std::chrono::nanoseconds kFlushNs{250'000'000};
     static constexpr std::size_t kMinSlotBytes = 1024u * 1024u;
 
     explicit AviEncoder(const Wiring& w) noexcept : w_(w) {}

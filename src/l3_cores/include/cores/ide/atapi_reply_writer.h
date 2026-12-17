@@ -8,9 +8,9 @@
 #include <span>
 
 #include "infra/byte_count.h"
+#include "infra/byte_cursor.h"
 #include "infra/byte_offset.h"
 #include "infra/endian.h"
-#include "infra/indexed_span.h"
 #include "infra/span_cut.h"
 #include "proto/types.h"
 #include "svc/disc/track.h"
@@ -23,23 +23,15 @@ class AtapiReplyWriter {
 public:
     static constexpr infra::ByteCount kLengthBytes{sizeof(std::uint16_t)};
 
-    explicit constexpr AtapiReplyWriter(std::span<std::byte> out) noexcept : out_(out) {}
+    explicit constexpr AtapiReplyWriter(std::span<std::byte> out) noexcept
+        : out_(out),
+          cursor_(out) {}
 
-    constexpr void put(std::byte b) noexcept {
-        if (const auto cell = infra::IndexedSpan<std::byte, infra::ByteOffset>{out_}.find(at_))
-            *cell = b;
-        at_ += infra::ByteCount{1};
-    }
+    constexpr void put(std::byte b) noexcept { cursor_.put(b); }
 
-    constexpr void put_zeros(infra::ByteCount count) noexcept {
-        for (infra::ByteCount done{}; done < count; done += infra::ByteCount{1})
-            put(std::byte{0});
-    }
+    constexpr void put_zeros(infra::ByteCount count) noexcept { cursor_.fill(std::byte{0}, count); }
 
-    constexpr void put(std::span<const std::byte> bytes) noexcept {
-        for (const std::byte b : bytes)
-            put(b);
-    }
+    constexpr void put(std::span<const std::byte> bytes) noexcept { cursor_.put(bytes); }
 
     constexpr void put(svc::TrackNumber number) noexcept { put_stored(number); }
 
@@ -58,18 +50,17 @@ public:
     constexpr void patch_length(infra::ByteOffset at) noexcept {
         const infra::ByteOffset behind = at + kLengthBytes;
         const std::span<std::byte> field = infra::affine::from_clamped(out_, at);
-        if (infra::ByteCount{field.size()} < kLengthBytes || at_ < behind)
+        const infra::ByteOffset end = cursor_.at();
+        if (infra::ByteCount{field.size()} < kLengthBytes || end < behind)
             return;
-        const proto::FileSize length = proto::FileSize::of(at_ - behind);
+        const proto::FileSize length = proto::FileSize::of(end - behind);
         infra::store_be<std::uint16_t>(
             field.first<sizeof(std::uint16_t)>(),
             length.file_word<std::uint16_t>()
         );
     }
 
-    [[nodiscard]] constexpr infra::ByteCount written() const noexcept {
-        return at_ - infra::ByteOffset{};
-    }
+    [[nodiscard]] constexpr infra::ByteCount written() const noexcept { return cursor_.written(); }
 
     [[nodiscard]] static constexpr svc::Msf msf_of(proto::BlockCount frames) noexcept {
         const std::uint32_t seconds = frames / proto::BlockCount{svc::kFramesPerSecond};
@@ -101,7 +92,7 @@ private:
     }
 
     std::span<std::byte> out_;
-    infra::ByteOffset at_{};
+    infra::ByteCursor<std::byte, infra::PastEnd::CountAndDrop> cursor_;
 };
 
 static_assert(AtapiReplyWriter::msf_of(proto::Lba{0}) == svc::Msf{0, 2, 0});

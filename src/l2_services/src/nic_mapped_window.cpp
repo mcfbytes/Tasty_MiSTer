@@ -29,20 +29,20 @@ void NicMappedWindow::close() noexcept {
 std::byte NicMappedWindow::load(infra::ByteOffset at) const noexcept {
     TASTY_SEAT_BODY(NicMappedWindow);
     std::array<std::byte, 1> b{};
-    (void)map_->read_at(at.bytes(), b);
+    (void)map_->read_at(at, b);
     return b[0];
 }
 
 void NicMappedWindow::store(infra::ByteOffset at, std::byte b) noexcept {
     TASTY_SEAT_BODY(NicMappedWindow);
     const std::array<std::byte, 1> one{b};
-    (void)map_->write_at(at.bytes(), one);
+    (void)map_->write_at(at, one);
 }
 
 NicSlotWord NicMappedWindow::load_slot(infra::ByteOffset at) const noexcept {
     TASTY_SEAT_BODY(NicMappedWindow);
     std::array<std::byte, NicSlotWord::kBytes> b{};
-    (void)map_->read_at(at.bytes(), b);
+    (void)map_->read_at(at, b);
     return NicSlotWord::load(b);
 }
 
@@ -50,7 +50,7 @@ void NicMappedWindow::store_slot(infra::ByteOffset at, NicSlotWord w) noexcept {
     TASTY_SEAT_BODY(NicMappedWindow);
     std::array<std::byte, NicSlotWord::kBytes> b{};
     w.store(b);
-    (void)map_->write_at(at.bytes(), b);
+    (void)map_->write_at(at, b);
 }
 
 }

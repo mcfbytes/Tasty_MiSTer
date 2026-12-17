@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cores/mra/rom_plan.h"
+#include "cores/mra_types.h"
 #include "infra/error.h"
 #include "infra/indexed_span.h"
 #include "infra/seat.h"

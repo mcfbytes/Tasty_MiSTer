@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "infra/ascii.h"
+#include "infra/parse_int.h"
 #include "infra/path_parts.h"
 #include "svc/asset_name.h"
 
@@ -52,21 +53,13 @@ constexpr bool in_same_folder(std::string_view folder, std::string_view path) no
 }
 
 constexpr std::optional<std::uint32_t> scan_hex8(std::string_view f) noexcept {
-    const auto is_space = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
-    };
     const auto hex_val = [](char c) -> int {
-        if (c >= '0' && c <= '9')
-            return c - '0';
-        if (c >= 'a' && c <= 'f')
-            return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F')
-            return c - 'A' + 10;
-        return -1;
+        const std::optional<std::uint8_t> d = infra::digit_value(c, infra::Radix::Hex);
+        return d ? *d : -1;
     };
 
     std::size_t i = 0;
-    while (i < f.size() && is_space(f[i]))
+    while (i < f.size() && infra::ascii_space(f[i]))
         ++i;
 
     std::size_t budget = 8;

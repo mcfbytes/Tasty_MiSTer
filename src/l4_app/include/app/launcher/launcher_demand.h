@@ -8,14 +8,24 @@
 #include "infra/xthread/telemetry.h"
 #include "infra/prelude.h"
 #include "infra/opt_ref.h"
+#include "infra/serial.h"
 
 namespace mister::app::launcher {
+
+struct DemandGen {
+    std::uint32_t v = 0;
+    using serial_rule = infra::serial::ThroughZero<std::uint32_t>;
+
+    [[nodiscard]] constexpr DemandGen next() const noexcept { return infra::serial::next(*this); }
+
+    friend constexpr bool operator==(DemandGen, DemandGen) = default;
+};
 
 struct LauncherDemand {
 
     infra::OptRef<const LauncherProfile> profile{};
     FixedStr<256, StrFit::Reject> program{};
-    std::uint32_t core_gen = 0;
+    DemandGen core_gen{};
     bool front_end = false;
     bool direct_video = false;
 

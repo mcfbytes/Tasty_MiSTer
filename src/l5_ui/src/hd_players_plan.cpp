@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "ui/controller_port.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/hd_rows/hd_ask_row.h"
 #include "ui/page_arg.h"

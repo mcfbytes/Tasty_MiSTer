@@ -6,6 +6,7 @@
 
 #include "hal/link_halves.h"
 #include "hal/types.h"
+#include "infra/byte_offset.h"
 
 namespace mister::cores {
 
@@ -21,6 +22,17 @@ struct PcmRingPoint {
     }
 
     [[nodiscard]] constexpr std::size_t index() const noexcept { return v; }
+
+    [[nodiscard]] constexpr infra::ByteOffset offset() const noexcept {
+        return infra::ByteOffset{v};
+    }
+
+    [[nodiscard]] constexpr std::uint32_t free_before(
+        PcmRingPoint write,
+        std::uint32_t mask
+    ) const noexcept {
+        return (v - write.v - 1u) & mask;
+    }
 
     friend constexpr bool operator==(PcmRingPoint, PcmRingPoint) = default;
 };
@@ -51,7 +63,7 @@ public:
     }
 
     [[nodiscard]] constexpr std::uint32_t free_bytes(PcmRingCursors c) const noexcept {
-        return (c.read.v - c.write.v - 1u) & mask_();
+        return c.read.free_before(c.write, mask_());
     }
 
 private:

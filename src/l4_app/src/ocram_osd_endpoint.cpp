@@ -109,10 +109,4 @@ proto::OsdRowCount OcramOsdEndpoint::bound_rows_() const noexcept {
     return visible < image_rows_ ? visible : image_rows_;
 }
 
-template class GrantEndpoint<OsdGrant, OsdRoute, seat_owner::Ui>;
-
-}
-
-namespace mister::infra::xthread {
-template class GrantLease<app::OsdGrant, seat_owner::Ui>;
 }

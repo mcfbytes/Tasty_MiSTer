@@ -14,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/conf_switches.h"
+#include "proto/types.h"
 #include "svc/config_parser.h"
 #include "svc/config_snapshot.h"
 
@@ -25,7 +26,7 @@ struct IniCatalog;
 
 namespace mister::app {
 
-inline constexpr std::uint64_t kIniCap = 1u << 20;
+inline constexpr proto::FileSize kIniCap{1u << 20};
 
 [[nodiscard]] Ex<std::vector<std::byte>> read_ini_whole(const svc::Vfs& vfs, std::string_view name);
 [[nodiscard]] Ex<std::vector<std::byte>> read_ini_whole(svc::IFile& file);

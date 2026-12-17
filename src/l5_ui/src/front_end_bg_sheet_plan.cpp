@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/front_end_bg_sheet_plan.h"
 
+#include "app/hd/page_description.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
 #include "ui/settings/front_end_bg_row.h"
 
 namespace mister::ui {
-namespace {
-
-constexpr std::string_view kInForce = "Current";
-
-}
 
 FrontEndBgSheetPlan::FrontEndBgSheetPlan(const HdPlanInputs& in) : door_(in.ctx) {
     TASTY_SEAT_BODY(FrontEndBgSheetPlan);
@@ -73,7 +69,7 @@ app::hd::PageDescription::Row FrontEndBgSheetPlan::ModeRow::describe(const RowCx
     (void)row.label.assign(front_end_bg_label(mode_));
     row.enabled = plan_.offered_();
     if (row.enabled && plan_.door_.chosen() == mode_)
-        (void)row.value.assign(kInForce);
+        (void)row.value.assign(app::hd::PageDescription::Row::kInForce);
     return row;
 }
 

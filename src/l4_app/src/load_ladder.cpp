@@ -171,15 +171,8 @@ LoadLadder::Pass LoadLadder::chunk_(Host& h) {
         std::span<std::uint8_t>{buf_},
         chunk
     );
-    std::span<std::byte> left = std::as_writable_bytes(piece);
-    proto::FileOffset at = row.file_offset + off_;
-    while (!left.empty()) {
-        auto r = job_.file->read_at(at, left);
-        if (!r || r->empty())
-            return cut_(h);
-        at += proto::FileSize::of(*r);
-        left = r->past_in(left);
-    }
+    if (!job_.file->read_exact_at(row.file_offset + off_, std::as_writable_bytes(piece)))
+        return cut_(h);
     key_.feed(piece);
     if (row.shaped)
         job_.loader->shape(row, piece, proto::kFileStart + off_);
@@ -465,17 +458,7 @@ void LoadLadder::progress_(Host& h, bool edge) noexcept {
 Rung::Pass LoadLadder::step(const RungEdges& edges, cores::ILadderHost&) {
     TASTY_SEAT_BODY(LoadLadder);
     Host h{edges.inbox, edges.level, edges.events, edges.lane};
-    switch (step(h)) {
-        case Pass::Stepped:
-            return Rung::Pass::Moved;
-        case Pass::Waiting:
-            return Rung::Pass::Waiting;
-        case Pass::Done:
-            return Rung::Pass::Done;
-        case Pass::Failed:
-            return Rung::Pass::Failed;
-    }
-    return Rung::Pass::Failed;
+    return step(h);
 }
 
 }

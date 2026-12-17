@@ -30,10 +30,6 @@ constexpr std::byte kLeadMax{0xF4};
 constexpr std::byte kContFirst{0x80};
 constexpr std::byte kContLast{0xBF};
 
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] bool utf8_valid(std::string_view text) noexcept {
     constexpr std::size_t kTwoByteExtra = 1;
     constexpr std::size_t kThreeByteExtra = 2;
@@ -74,7 +70,7 @@ constexpr std::byte kContLast{0xBF};
 
 Ex<Ssid> Ssid::parse(std::string_view octets) noexcept {
     if (octets.size() > kMaxBytes)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     Ssid out;
     if (!octets.empty())
         std::memcpy(out.octets_.data(), octets.data(), octets.size());
@@ -84,7 +80,7 @@ Ex<Ssid> Ssid::parse(std::string_view octets) noexcept {
 
 Ex<Ssid> Ssid::from_hex(std::string_view hex) noexcept {
     if (hex.size() % kHexDigitsPerByte != 0 || hex.size() > kMaxHexChars) {
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     Ssid out;
     const std::size_t octets = hex.size() / kHexDigitsPerByte;
@@ -92,7 +88,7 @@ Ex<Ssid> Ssid::from_hex(std::string_view hex) noexcept {
         const auto hi = HexDigit::of(hex[i * kHexDigitsPerByte]);
         const auto lo = HexDigit::of(hex[i * kHexDigitsPerByte + 1]);
         if (!hi || !lo)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         out.octets_[i] = HexDigit::octet(*hi, *lo);
     }
     out.length_ = static_cast<std::uint8_t>(octets);
@@ -107,12 +103,12 @@ Ex<Ssid> Ssid::from_escaped(std::string_view escaped) noexcept {
         const char c = escaped[i];
         if (c != kBackslash) {
             if (n == kMaxBytes)
-                return std::unexpected(bad_format());
+                return std::unexpected(infra::refused(Errc::bad_format));
             raw[n++] = c;
             continue;
         }
         if (++i == escaped.size())
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         char decoded = 0;
         switch (escaped[i]) {
             case '\\':
@@ -135,20 +131,20 @@ Ex<Ssid> Ssid::from_escaped(std::string_view escaped) noexcept {
                 break;
             case 'x': {
                 if (i + kEscapeHexDigits >= escaped.size())
-                    return std::unexpected(bad_format());
+                    return std::unexpected(infra::refused(Errc::bad_format));
                 const auto hi = HexDigit::of(escaped[i + 1]);
                 const auto lo = HexDigit::of(escaped[i + 2]);
                 if (!hi || !lo)
-                    return std::unexpected(bad_format());
+                    return std::unexpected(infra::refused(Errc::bad_format));
                 decoded = HexDigit::character(*hi, *lo);
                 i += kEscapeHexDigits;
                 break;
             }
             default:
-                return std::unexpected(bad_format());
+                return std::unexpected(infra::refused(Errc::bad_format));
         }
         if (n == kMaxBytes)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         raw[n++] = decoded;
     }
     return parse(std::string_view{raw.data(), n});

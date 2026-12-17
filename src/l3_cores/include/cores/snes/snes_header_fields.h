@@ -5,7 +5,7 @@
 #include <optional>
 #include <span>
 
-#include "cores/types.h"
+#include "cores/snes_types.h"
 
 namespace mister::cores::snes {
 

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "hal/spi_transport.h"
+#include "infra/indexed_array.h"
 #include "infra/seat.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
@@ -103,7 +104,8 @@ public:
     [[nodiscard]] std::uint32_t errors() const noexcept { return errors_; }
 
     [[nodiscard]] hal::LinkWord mirror(PollParam param) const noexcept {
-        return param.slot() < mirror_.size() ? mirror_[param.slot()] : hal::LinkWord{};
+        const auto word = mirror_.find(param);
+        return word ? *word : hal::LinkWord{};
     }
 
 private:
@@ -127,7 +129,7 @@ private:
     Port out_;
     bool armed_ = false;
     BindGeneration gen_{};
-    std::array<hal::LinkWord, kMaxPollParams> mirror_{};
+    infra::IndexedArray<hal::LinkWord, kMaxPollParams, PollParam> mirror_{};
     std::uint32_t polls_ = 0;
     std::uint32_t pushes_ = 0;
     std::uint32_t declined_ = 0;

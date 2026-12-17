@@ -40,10 +40,7 @@ constexpr std::string_view kEndUnknown = "The script ended; its status is not kn
 constexpr std::string_view kNoStart = "The script could not start.";
 
 Row row_of(RowKind kind, std::string_view label) {
-    Row r{};
-    r.kind = kind;
-    (void)r.label.assign(label);
-    return r;
+    return Row::of(kind, label);
 }
 
 bool stopped_by_us(Exit::SignalNumber sig) noexcept {

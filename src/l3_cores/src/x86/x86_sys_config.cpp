@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "cores/config_codec.h"
 #include "cores/x86/x86_sys_config_codec.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
@@ -94,13 +95,7 @@ std::span<const std::byte> X86SysConfigCodec::encode(
     std::span<std::byte> dst
 ) const noexcept {
     TASTY_SEAT_BODY(X86SysConfigCodec);
-    X86SysConfig v{};
-    if (value.size() != infra::bytes_of(v).size() || dst.size() < X86SysConfig::kBytes)
-        return {};
-    std::memcpy(&v, value.data(), sizeof v);
-    const auto img = dst.first<X86SysConfig::kBytes>();
-    v.encode(img);
-    return img;
+    return encode_config<X86SysConfig>(value, dst);
 }
 
 FixedStr<kConfigPreviewChars, StrFit::Clip> X86SysConfigCodec::preview(

@@ -6,7 +6,7 @@ namespace mister::app {
 void VideoPump::service_cec() {
     TASTY_SEAT_BODY(VideoPump);
 
-    if (ini_.cec.enabled && !pending_)
+    if (ini_.cec.enabled && !load_.pending)
         ensure_edid_read();
     const svc::video::HdmiLink& link = video_->hdmi();
     CecPump::Inputs in{.knobs = ini_.cec};
@@ -15,7 +15,7 @@ void VideoPump::service_cec() {
     in.edid = link.edid().full();
     in.edid_gen = link.edid().generation();
     in.hdmi_capable = link.hdmi_capable();
-    in.apply_owed = pending_;
+    in.apply_owed = load_.pending;
     in.menu_present = menu_present_;
     in.blanked = idle_.blanked();
     in.hdmi_off_enabled = idle_.enabled();

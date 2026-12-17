@@ -6,8 +6,9 @@
 #include <cstdint>
 
 #include "cores/types.h"
+#include "infra/affine.h"
 
-namespace mister::cores::n64 {
+namespace mister::cores {
 
 struct SaveRowCount {
     std::uint8_t v = 0;
@@ -22,7 +23,9 @@ struct SaveRowCount {
 
     [[nodiscard]] constexpr std::size_t size() const noexcept { return v; }
 
-    [[nodiscard]] constexpr bool contains(SaveRow row) const noexcept { return row.v < v; }
+    [[nodiscard]] constexpr bool contains(SaveRow row) const noexcept {
+        return infra::affine::in_bounds(*this, row);
+    }
 
     [[nodiscard]] constexpr std::uint32_t extent_at(std::uint32_t row_bytes) const noexcept {
         return static_cast<std::uint32_t>(v) * row_bytes;
@@ -48,6 +51,12 @@ inline constexpr SaveRowCount kOneSaveRow{1};
 
 constexpr bool SaveRowCount::fits() const noexcept {
     return v <= kMaxSaveRows;
+}
+
+namespace n64 {
+using SaveRowCount = cores::SaveRowCount;
+using cores::kMaxSaveRows;
+using cores::kOneSaveRow;
 }
 
 }

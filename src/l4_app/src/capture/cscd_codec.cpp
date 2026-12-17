@@ -137,7 +137,7 @@ std::span<const std::byte> CscdCodec::pack_(
     const std::size_t picture = picture_bytes(size_);
     if (src.size() != picture || out.size() < payload_bound(size_))
         return {};
-    out[0] = key ? std::byte{kKeyBit} : std::byte{0};
+    out[0] = key ? kKeyBit : std::byte{0};
     out[1] = std::byte{0};
     lzo_uint n = 0;
     if (lzo1x_1_compress(

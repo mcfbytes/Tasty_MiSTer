@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "cores/snes/snes_cart_type.h"
+#include "cores/snes_types.h"
 #include "infra/byte_view.h"
 
 namespace mister::cores::snes {
@@ -295,7 +296,7 @@ namespace {
 
 inline constexpr std::uint8_t kRamSizeCodeMax = 0x09;
 inline constexpr std::uint8_t kRomSizeCodeTop = 15;
-inline constexpr std::uint8_t kBsxBiosRomType = 0x30;
+inline constexpr CartRomType kBsxBiosRomType = CartRomType::from(0x30);
 inline constexpr std::uint8_t kGsuRamSentinel = 0xFF;
 inline constexpr std::uint8_t kGsuRamDefault = 5;
 inline constexpr std::uint8_t kGsuRamMax = 6;
@@ -374,7 +375,7 @@ TypingBytes type_cart(
     }
 
     if (sniff.bsx_bios) {
-        rom_type = CartRomType::from(kBsxBiosRomType);
+        rom_type = kBsxBiosRomType;
     } else if (sniff.sufami_base) {
         rom_type = sufami_type(sniff.sufami_turbo, sniff.sufami_bios);
         constexpr std::uint8_t rom_sz_tbl[9] = {0, 7, 8, 9, 9, 10, 10, 10, 10};

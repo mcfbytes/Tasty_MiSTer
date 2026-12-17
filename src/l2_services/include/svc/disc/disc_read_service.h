@@ -66,6 +66,8 @@ public:
 
     [[nodiscard]] DiscMountState mount_state() noexcept;
 
+    [[nodiscard]] std::optional<Error> mount_fault() const noexcept;
+
     [[nodiscard]] const DiscGeometry& geometry() noexcept;
     [[nodiscard]] const DiscCounters& counters() noexcept;
 
@@ -125,6 +127,7 @@ private:
     DiscOp armed_op_ = DiscOp::Mount;
     DiscMountState mount_state_ = DiscMountState::Idle;
     bool mount_live_ = false;
+    std::optional<Error> mount_fault_{};
 
     bool release_pending_ = false;
     DiscMountGen release_gen_{};

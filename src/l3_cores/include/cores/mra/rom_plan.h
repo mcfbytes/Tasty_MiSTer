@@ -11,6 +11,7 @@
 #include "cores/mra/fill_run.h"
 #include "cores/mra/mra_map_word.h"
 #include "cores/mra/mra_unit_len.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 #include "proto/types.h"
 #include "svc/types.h"

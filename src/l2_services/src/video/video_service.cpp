@@ -8,6 +8,7 @@
 #include <span>
 
 #include "infra/ascii.h"
+#include "infra/inplace_vector.h"
 #include "infra/prelude.h"
 #include "video_service_detail.h"
 
@@ -54,23 +55,13 @@ std::optional<double> parse_double_all(std::string_view s) {
 
 constexpr std::size_t kMaxTokens = 32;
 
-template <typename T>
-struct BoundedRun {
-    std::array<T, kMaxTokens> items{};
-    std::size_t count = 0;
-
-    [[nodiscard]] std::span<const T> live() const noexcept {
-        return std::span<const T>(items).first(count);
-    }
-};
-
-using TokenList = BoundedRun<std::string_view>;
-using IntegerRun = BoundedRun<std::uint32_t>;
+using TokenList = infra::InplaceVector<std::string_view, kMaxTokens>;
+using IntegerRun = infra::InplaceVector<std::uint32_t, kMaxTokens>;
 
 TokenList tokenize_commas(std::string_view s) {
     TokenList out{};
     std::size_t i = 0;
-    while (i < s.size() && out.count < kMaxTokens) {
+    while (i < s.size() && out.size() < kMaxTokens) {
         while (i < s.size() && s[i] == ',')
             ++i;
         if (i >= s.size())
@@ -78,7 +69,7 @@ TokenList tokenize_commas(std::string_view s) {
         const std::size_t start = i;
         while (i < s.size() && s[i] != ',')
             ++i;
-        out.items[out.count++] = s.substr(start, i - start);
+        out.push_back(s.substr(start, i - start));
     }
     return out;
 }
@@ -108,11 +99,11 @@ struct ModeSpec {
 
 IntegerRun leading_integers(const TokenList& tokens) {
     IntegerRun out{};
-    for (const std::string_view token : tokens.live()) {
+    for (const std::string_view token : tokens) {
         const auto parsed = parse_u32_base0(token);
         if (!parsed)
             break;
-        out.items[out.count++] = *parsed;
+        out.push_back(*parsed);
     }
     return out;
 }
@@ -121,26 +112,26 @@ std::optional<ModeSpec> scan_mode(std::string_view spec) {
     if (spec.empty())
         return std::nullopt;
     const TokenList tokens = tokenize_commas(spec);
-    if (tokens.count == 0)
+    if (tokens.empty())
         return std::nullopt;
     ModeSpec s{};
     s.integers = leading_integers(tokens);
 
-    if (s.integers.count == kArityCvtFractional && tokens.count > kArityCvtFractional) {
-        if (const auto parsed = parse_double_all(tokens.items[s.integers.count])) {
+    if (s.integers.size() == kArityCvtFractional && tokens.size() > kArityCvtFractional) {
+        if (const auto parsed = parse_double_all(tokens[s.integers.size()])) {
             s.rate = *parsed;
-            ++s.integers.count;
+            s.integers.push_back(0u);
         }
     }
-    for (std::size_t i = s.integers.count; i < tokens.count; ++i) {
-        s.flags.items[s.flags.count++] = tokens.items[i];
+    for (std::size_t i = s.integers.size(); i < tokens.size(); ++i) {
+        s.flags.push_back(tokens[i]);
     }
     return s;
 }
 
 [[nodiscard]] Ex<void> apply_mode_flags(const ModeSpec& s, Modeline& m) {
-    for (std::size_t i = 0; i < s.flags.count; ++i) {
-        const std::string_view flag = s.flags.items[i];
+    for (std::size_t i = 0; i < s.flags.size(); ++i) {
+        const std::string_view flag = s.flags[i];
         if (infra::ieq(flag, "+vsync"))
             m.vpol = true;
         else if (infra::ieq(flag, "-vsync"))
@@ -160,7 +151,7 @@ std::optional<ModeSpec> scan_mode(std::string_view spec) {
                 Error{
                     Errc::bad_format,
                     ERR_SITE(),
-                    static_cast<std::uint32_t>(s.integers.count + i)
+                    static_cast<std::uint32_t>(s.integers.size() + i)
                 }
             );
     }
@@ -196,11 +187,11 @@ Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) con
     if (auto flagged = apply_mode_flags(s, m); !flagged)
         return std::unexpected(flagged.error());
 
-    const std::size_t cnt = s.integers.count;
+    const std::size_t cnt = s.integers.size();
     if (cnt == kArityPreset) {
 
         return video_timing::ParsedMode{video_timing::PresetPick{
-            .index = PresetIndex::of(s.integers.items[kTokenWidth]),
+            .index = PresetIndex::of(s.integers[kTokenWidth]),
             .hpol = m.hpol,
             .vpol = m.vpol
         }};
@@ -208,12 +199,11 @@ Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) con
 
     if (cnt == kArityCvt) {
 
-        const double rate = (s.rate != 0.0) ? s.rate
-                                            : static_cast<double>(s.integers.items[kTokenRate]);
+        const double rate = (s.rate != 0.0) ? s.rate : static_cast<double>(s.integers[kTokenRate]);
 
         const bool hpol = m.hpol;
         const bool vpol = m.vpol;
-        const Resolution active{s.integers.items[kTokenWidth], s.integers.items[kTokenHeight]};
+        const Resolution active{s.integers[kTokenWidth], s.integers[kTokenHeight]};
         m = calculate_cvt(
             active,
             static_cast<float>(rate),
@@ -230,34 +220,30 @@ Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) con
         m = video_timing::with_timings(
             m,
             std::span<const std::uint32_t, kModelineTimings>(
-                s.integers.items.data() + item(ModelineItem::Hact),
+                s.integers.data() + item(ModelineItem::Hact),
                 kModelineTimings
             )
         );
         const PllBlock raw_pll = PllBlock::from_item_words(
             std::span<const std::uint32_t, PllBlock::kItemWords>(
-                s.integers.items.data() + item(ModelineItem::PllFirst),
+                s.integers.data() + item(ModelineItem::PllFirst),
                 PllBlock::kItemWords
             )
         );
         if (cnt > item(ModelineItem::Hpol)) {
-            m.hpol = (s.integers.items[item(ModelineItem::Hpol)] != 0);
+            m.hpol = (s.integers[item(ModelineItem::Hpol)] != 0);
         }
         if (cnt > item(ModelineItem::Vpol)) {
-            m.vpol = (s.integers.items[item(ModelineItem::Vpol)] != 0);
+            m.vpol = (s.integers[item(ModelineItem::Vpol)] != 0);
         }
         if (cnt > item(ModelineItem::Vic)) {
-            m.vic = static_cast<std::uint8_t>(
-                s.integers.items[item(ModelineItem::Vic)] & kTokenByteMask
-            );
+            m.vic = static_cast<std::uint8_t>(s.integers[item(ModelineItem::Vic)] & kTokenByteMask);
         }
         if (cnt > item(ModelineItem::Rb)) {
-            m.rb = static_cast<std::uint8_t>(
-                s.integers.items[item(ModelineItem::Rb)] & kTokenByteMask
-            );
+            m.rb = static_cast<std::uint8_t>(s.integers[item(ModelineItem::Rb)] & kTokenByteMask);
         }
         if (cnt > item(ModelineItem::PixelRepeat)) {
-            m.pixel_repeat = (s.integers.items[item(ModelineItem::PixelRepeat)] != 0);
+            m.pixel_repeat = (s.integers[item(ModelineItem::PixelRepeat)] != 0);
         }
 
         return video_timing::ParsedMode{video_timing::CustomMode{.mode = m, .raw_pll = raw_pll}};
@@ -266,17 +252,14 @@ Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) con
     if (cnt == kArityTimings || cnt == kArityTimingsPolarity) {
         m = video_timing::with_timings(
             m,
-            std::span<const std::uint32_t, kModelineTimings>(
-                s.integers.items.data(),
-                kModelineTimings
-            )
+            std::span<const std::uint32_t, kModelineTimings>(s.integers.data(), kModelineTimings)
         );
 
-        m.fpix_mhz = static_cast<double>(s.integers.items[kTokenPixelClockKhz]) / kKhzPerMhz;
+        m.fpix_mhz = static_cast<double>(s.integers[kTokenPixelClockKhz]) / kKhzPerMhz;
         if (cnt == kArityTimingsPolarity) {
 
-            m.hpol = (s.integers.items[kTokenShortHpol] != 0);
-            m.vpol = (s.integers.items[kTokenShortVpol] != 0);
+            m.hpol = (s.integers[kTokenShortHpol] != 0);
+            m.vpol = (s.integers[kTokenShortVpol] != 0);
         }
         return video_timing::ParsedMode{video_timing::CustomMode{.mode = m}};
     }

@@ -13,6 +13,7 @@
 #include "cores/manifests/psx.h"
 #include "cores/tas/movie_archive.h"
 #include "cores/tas/psx_disc_key.h"
+#include "hal/reg_field.h"
 #include "infra/ascii.h"
 #include "infra/parse_int.h"
 #include "infra/path_parts.h"
@@ -135,12 +136,7 @@ enum class LayoutField : std::uint8_t {
     CardOff,
     kCount
 };
-
-struct LayoutBits {
-    std::uint8_t shift;
-    std::uint8_t mask;
-};
-
+using LayoutBits = hal::RegField<std::uint16_t>;
 constexpr std::array<LayoutBits, static_cast<std::size_t>(LayoutField::kCount)> kLayoutBits{{
     {0, 0x3},
     {2, 0x3},
@@ -149,15 +145,26 @@ constexpr std::array<LayoutBits, static_cast<std::size_t>(LayoutField::kCount)> 
     {6, 0x1},
     {7, 0x1},
 }};
+static_assert(
+    [] {
+        std::uint16_t seen = 0;
+        for (const LayoutBits& row : kLayoutBits) {
+            if ((seen & row.word_mask()) != 0)
+                return false;
+            seen = static_cast<std::uint16_t>(seen | row.word_mask());
+        }
+        return seen == 0xFF;
+    }(),
+    "the six layout rows tile the low byte without overlap"
+);
 
 constexpr unsigned field_of(std::uint16_t bits, LayoutField f) noexcept {
-    const LayoutBits& row = kLayoutBits[static_cast<std::size_t>(f)];
-    return static_cast<unsigned>((bits >> row.shift) & row.mask);
+    return kLayoutBits[static_cast<std::size_t>(f)].get(bits);
 }
 
 constexpr unsigned pack_field(LayoutField f, unsigned value) noexcept {
     const LayoutBits& row = kLayoutBits[static_cast<std::size_t>(f)];
-    return (value & row.mask) << row.shift;
+    return (value & row.mask) << row.lsb;
 }
 
 }

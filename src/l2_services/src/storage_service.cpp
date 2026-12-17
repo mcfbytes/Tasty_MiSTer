@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "infra/byte_view.h"
+#include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/save_slot_rule.h"
 #include "proto/storage_completion_dispatch.h"
@@ -59,10 +60,6 @@ proto::StorageStatus status_of(Errc e) noexcept {
     }
 
     return proto::StorageStatus::Refused;
-}
-
-[[nodiscard]] Error refusal(Errc code, infra::ErrorSite at) noexcept {
-    return Error{code, at, 0};
 }
 
 [[nodiscard]] StorageService::Outcome from(Error e) noexcept {
@@ -155,11 +152,11 @@ void StorageService::on(const Req::Fetch& a, const Req::Head& h, Work& w) noexce
     Cmp::Fetch c{};
     Outcome o{};
     if (!w.arena) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else if (const auto live = live_(h.slot, w); !live) {
 
         w.arena->window = proto::ResidentWindow::substitute();
-        o = from(refusal(Errc::stale, ERR_SITE()));
+        o = from(infra::refused(Errc::stale));
     } else {
         live->note_tag(h.tag);
         switch (a.space) {
@@ -219,7 +216,7 @@ StorageService::Outcome StorageService::fetch_track_(
     ITrackBackend* const tracks = b.track_capability();
     if (tracks == nullptr) {
         arena.window = proto::ResidentWindow::substitute();
-        return from(refusal(Errc::unimplemented, ERR_SITE()));
+        return from(infra::refused(Errc::unimplemented));
     }
     const proto::TrackShape::Ask ask{a.base, a.units};
     auto n = tracks->read_track(
@@ -238,10 +235,10 @@ void StorageService::on(const Req::ReadAhead& a, const Req::Head& h, Work& w) no
     Cmp::ReadAhead c{};
     Outcome o{};
     if (!w.arena) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else if (const auto live = live_(h.slot, w); !live) {
 
-        o = from(refusal(Errc::stale, ERR_SITE()));
+        o = from(infra::refused(Errc::stale));
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
@@ -267,9 +264,9 @@ void StorageService::on(const Req::Write& a, const Req::Head& h, Work& w) noexce
     Cmp::Write c{};
     Outcome o{};
     if (!w.arena) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else if (const auto live = live_(h.slot, w); !live) {
-        o = from(refusal(Errc::stale, ERR_SITE()));
+        o = from(infra::refused(Errc::stale));
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
@@ -292,7 +289,7 @@ void StorageService::on(const Req::Write& a, const Req::Head& h, Work& w) noexce
 
                 ITrackBackend* const tracks = b.track_capability();
                 if (tracks == nullptr) {
-                    o = from(refusal(Errc::unimplemented, ERR_SITE()));
+                    o = from(infra::refused(Errc::unimplemented));
                     break;
                 }
                 const proto::TrackShape::Ask ask = tracks->track_shape().written_ask(
@@ -312,15 +309,15 @@ void StorageService::on(const Req::Create& a, const Req::Head& h, Work& w) noexc
     Cmp::Create c{};
     Outcome o{};
     if (!w.arena) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else if (const auto live = live_(h.slot, w); !live) {
-        o = from(refusal(Errc::stale, ERR_SITE()));
+        o = from(infra::refused(Errc::stale));
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
         ISaveBackend* const saves = b.save_capability();
         if (saves == nullptr) {
-            o = from(refusal(Errc::unimplemented, ERR_SITE()));
+            o = from(infra::refused(Errc::unimplemented));
         } else {
             const std::span<std::uint8_t> whole = w.arena->bytes;
             const std::span<std::uint8_t> ask = clamped_extent(whole, a.bytes);
@@ -339,7 +336,7 @@ void StorageService::on(const Req::Create& a, const Req::Head& h, Work& w) noexc
 void StorageService::on(const Req::Flush&, const Req::Head& h, Work& w) noexcept {
     Outcome o{};
     if (const auto live = live_(h.slot, w); !live) {
-        o = from(refusal(Errc::stale, ERR_SITE()));
+        o = from(infra::refused(Errc::stale));
     } else {
         IStorageBackend& b = *live;
         b.note_tag(h.tag);
@@ -356,11 +353,11 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
     if (!served || !w.backend) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else {
         served->serve(w.gen);
 
-        Ex<proto::FileSize> e = std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
+        Ex<proto::FileSize> e = std::unexpected(infra::refused(Errc::unimplemented));
         if (a.mount == proto::MountClass::Save) {
             if (ISaveBackend* const saves = w.backend->save_capability())
                 e = saves->open_save_extent(h.slot, w.hand->order);
@@ -385,7 +382,7 @@ void StorageService::on(const Req::Detach&, const Req::Head& h, Work& w) noexcep
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
     if (!served) {
-        o = from(refusal(Errc::contract, ERR_SITE()));
+        o = from(infra::refused(Errc::contract));
     } else {
 
         served->serve(w.gen);

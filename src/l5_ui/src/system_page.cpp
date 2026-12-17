@@ -15,8 +15,10 @@
 #include "app/bitstream_resolve.h"
 #include "app/ui_request_ring.h"
 #include "app/video_filter_desk.h"
+#include "infra/ascii.h"
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
+#include "infra/ordinal_rows.h"
 #include "ui/draw_classic.h"
 #include "ui/free_space.h"
 #include "ui/osd_renderer.h"
@@ -71,11 +73,7 @@ const char* kernel_row(KernelRt k) noexcept {
 }
 
 std::string_view plain_label(std::string_view t) noexcept {
-    while (!t.empty() && t.front() == ' ')
-        t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == '\x16'))
-        t.remove_suffix(1);
-    return t;
+    return infra::trim_end_matches(infra::trim_start_matches(t, " "), " \x16");
 }
 
 struct SystemRowFact {
@@ -178,16 +176,10 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      app::hd::PageDescription::RowKind::Action},
 }};
 
-consteval bool system_rows_are_ordinal() {
-    if (kSystemRows.size() != infra::ordinal(SystemItem::kCount))
-        return false;
-    for (std::size_t i = 0; i < kSystemRows.size(); ++i)
-        if (infra::ordinal(kSystemRows[i].item) != i)
-            return false;
-    return true;
-}
-
-static_assert(system_rows_are_ordinal(), "kSystemRows names every SystemItem, in ordinal order");
+static_assert(
+    infra::rows_are_ordinal(kSystemRows, &SystemRowFact::item),
+    "kSystemRows names every SystemItem, in ordinal order"
+);
 
 consteval bool system_rows_ascend() {
     std::optional<proto::OsdRow> last{};

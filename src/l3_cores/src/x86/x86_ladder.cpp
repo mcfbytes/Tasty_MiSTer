@@ -96,7 +96,7 @@ Ex<bool> X86Ladder::on_step() {
         case Rung::Eject:
             if (!write_(FloppyMedia::eject(kFdcDriveBase[drive_])))
                 return false;
-            gap_until_ = now() + kEjectGap;
+            gap_until_ = os::Deadline::at_point(now() + kEjectGap);
             rung_ = Rung::Gap;
             return false;
         case Rung::Gap:
@@ -197,7 +197,7 @@ FloppyMedia X86Ladder::probe_(proto::DiskUnit drive, bool opened) {
 }
 
 Ex<bool> X86Ladder::gap_rung_() {
-    if (now() < gap_until_)
+    if (!gap_until_.expired_at(now()))
         return false;
     insert_ = media_[drive_].insert(kFdcDriveBase[drive_]);
     insert_left_ = insert_;

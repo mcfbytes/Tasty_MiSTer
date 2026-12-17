@@ -5,6 +5,9 @@
 #include <array>
 #include <cstdint>
 
+#include "cores/key_row.h"
+#include "infra/opt_ref.h"
+
 namespace mister::cores::minimig {
 
 namespace {
@@ -115,15 +118,15 @@ constexpr auto kRows = std::to_array<AmigaKeyboard::Mapping>({
 });
 
 static_assert(
-    std::ranges::is_sorted(kRows, {}, &AmigaKeyboard::Mapping::code),
-    "the table is in the kernel's code order"
+    keys_ascend(kRows, &AmigaKeyboard::Mapping::code),
+    "the table is in the kernel's code order, each code once"
 );
 
 }
 
 std::optional<AmigaKeyboard::Mapping> AmigaKeyboard::mapping_of(svc::EvdevCode code) noexcept {
-    const auto* row = std::ranges::lower_bound(kRows, code, {}, &Mapping::code);
-    if (row == kRows.end() || row->code != code)
+    const infra::OptRef<const Mapping> row = key_row_of(kRows, &Mapping::code, code);
+    if (!row)
         return std::nullopt;
     return *row;
 }

@@ -3,11 +3,11 @@
 
 #include <cstdint>
 
-#include "hal/types.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
 #include "os/raw_monotonic_clock.h"
+#include "reactor/types.h"
 
 namespace mister::reactor {
 
@@ -23,7 +23,7 @@ struct FrameRecord {
         constexpr operator os::RawMonotonicClock::time_point() const noexcept { return at; }
     };
 
-    hal::FrameSeq seq{};
+    FrameSeq seq{};
     Stamp edge{};
 };
 

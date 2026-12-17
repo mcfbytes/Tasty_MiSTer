@@ -25,7 +25,7 @@ std::span<std::byte> SectorReadAhead::take(
     const std::span<std::byte> got = read_(file, cursor, dst);
     ++tally_.sync_reads;
     drop(cursor + proto::FileSize{got.size()});
-    if (got.size() < msu::kSectorSize.block_bytes())
+    if (!msu::kSectorSize.whole_in(got))
         eof_ = true;
     return got;
 }
@@ -59,7 +59,7 @@ void SectorReadAhead::refill_one(svc::IFile& file, proto::FileSize size) noexcep
     ++held_;
     ++tally_.ahead_reads;
     fill_at_ += proto::FileSize{got.size()};
-    if (got.size() < msu::kSectorSize.block_bytes())
+    if (!msu::kSectorSize.whole_in(got))
         eof_ = true;
 }
 

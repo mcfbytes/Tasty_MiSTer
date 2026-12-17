@@ -21,14 +21,14 @@ Ex<void> FramePadEncoder::digital(UioOp opcode, JoyMask map) {
     return frame.end();
 }
 
-Ex<void> FramePadEncoder::stick(UioOp opcode, std::uint8_t index, StickPos pos) {
+Ex<void> FramePadEncoder::stick(UioOp opcode, AnalogIndex index, StickPos pos) {
     TASTY_SEAT_BODY(FramePadEncoder);
     if (!frame_)
         return std::unexpected(proto::word(opcode).refusal(Errc::not_found, ERR_SITE()));
     ILinkFrame& frame = *frame_;
     if (auto e = frame.begin(opcode); !e)
         return e;
-    if (auto e = frame.word(hal::LinkWord{index}); !e)
+    if (auto e = frame.word(index.wire_word()); !e)
         return e;
 
     if (port_.wire().analog_word) {

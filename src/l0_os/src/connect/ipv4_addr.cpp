@@ -15,10 +15,6 @@ constexpr char kSep = '.';
 constexpr char kZero = '0';
 constexpr char kNine = '9';
 
-[[nodiscard]] Error invalid() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 }
 
 Ex<Ipv4Addr> Ipv4Addr::parse(std::string_view text) noexcept {
@@ -26,7 +22,7 @@ Ex<Ipv4Addr> Ipv4Addr::parse(std::string_view text) noexcept {
     constexpr unsigned kMaxOctet = 255;
     constexpr std::size_t kMaxDigitsPerOctet = 3;
     if (text.size() > kMaxTextChars)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     Ipv4Addr out;
     std::size_t octet = 0;
     std::size_t digits = 0;
@@ -34,23 +30,23 @@ Ex<Ipv4Addr> Ipv4Addr::parse(std::string_view text) noexcept {
     for (const char c : text) {
         if (c == kSep) {
             if (digits == 0 || octet + 1 >= kOctets)
-                return std::unexpected(invalid());
+                return std::unexpected(infra::refused(Errc::bad_format));
             out.octets_[octet++] = static_cast<std::uint8_t>(value);
             value = 0;
             digits = 0;
             continue;
         }
         if (c < kZero || c > kNine)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (digits == kMaxDigitsPerOctet)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
         value = value * kRadix + static_cast<unsigned>(c - kZero);
         if (value > kMaxOctet)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
         ++digits;
     }
     if (digits == 0 || octet + 1 != kOctets)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     out.octets_[octet] = static_cast<std::uint8_t>(value);
     return out;
 }

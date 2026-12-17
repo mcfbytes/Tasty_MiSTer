@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string_view>
 
 #include "infra/affine.h"
 #include "infra/error.h"
+#include "infra/utf8.h"
 
 namespace mister::infra {
 
@@ -32,6 +34,12 @@ struct ByteCount {
         requires(sizeof(Byte) == 1)
     [[nodiscard]] constexpr bool fits_in(std::span<Byte> buf) const noexcept {
         return v <= buf.size();
+    }
+
+    [[nodiscard]] constexpr bool divides(std::uint64_t n) const noexcept { return n % v == 0; }
+
+    [[nodiscard]] constexpr std::string_view utf8_head_of(std::string_view text) const noexcept {
+        return utf8_prefix(text, v);
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

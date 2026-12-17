@@ -40,7 +40,21 @@ struct MapLength {
         return infra::affine::checked_sub(*this, head);
     }
 
-    [[nodiscard]] std::byte* into(std::byte* base) const noexcept { return base + v; }
+    template <class Byte>
+        requires(sizeof(Byte) == 1)
+    [[nodiscard]] constexpr Byte* into(Byte* base) const noexcept {
+        return base + v;
+    }
+
+    template <class Byte>
+        requires(sizeof(Byte) == 1)
+    [[nodiscard]] constexpr std::span<Byte> over(Byte* base) const noexcept {
+        return std::span<Byte>{base, v};
+    }
+
+    [[nodiscard]] constexpr std::size_t capped(std::size_t len) const noexcept {
+        return v < len ? v : len;
+    }
 
     friend constexpr bool operator==(MapLength, MapLength) = default;
     friend constexpr auto operator<=>(MapLength, MapLength) = default;

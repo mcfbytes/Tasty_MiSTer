@@ -48,6 +48,10 @@ struct CtrlWord {
             return proto::FieldValue{v};
         }
 
+        [[nodiscard]] constexpr Aspect with(Aspect other) const noexcept {
+            return Aspect{static_cast<std::uint8_t>(v | other.v)};
+        }
+
         friend constexpr bool operator==(Aspect, Aspect) = default;
     };
 
@@ -142,10 +146,8 @@ struct CtrlWord {
     }
 
     [[nodiscard]] constexpr Aspect aspect() const noexcept {
-        return Aspect{static_cast<std::uint8_t>(
-            (has(kVideoAspect1) ? kAspect1.v : kAspect0.v)
-            | (has(kVideoAspect2) ? kAspect2.v : kAspect0.v)
-        )};
+        return (has(kVideoAspect1) ? kAspect1 : kAspect0)
+            .with(has(kVideoAspect2) ? kAspect2 : kAspect0);
     }
 
     friend constexpr bool operator==(CtrlWord, CtrlWord) = default;

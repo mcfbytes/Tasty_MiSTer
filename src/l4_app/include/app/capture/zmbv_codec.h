@@ -30,11 +30,11 @@ struct ZmbvLayout {
 
     static constexpr std::size_t kInterHeaderBytes = 1;
     static constexpr std::size_t kKeyHeaderBytes = 7;
-    static constexpr std::uint8_t kKeyframeFlag = 1;
-    static constexpr std::uint8_t kVersionMajor = 0;
-    static constexpr std::uint8_t kVersionMinor = 1;
-    static constexpr std::uint8_t kCompressionZlib = 1;
-    static constexpr std::uint8_t kFormatTopDownBgr0 = 8;
+    static constexpr std::byte kKeyframeFlag{1};
+    static constexpr std::byte kVersionMajor{0};
+    static constexpr std::byte kVersionMinor{1};
+    static constexpr std::byte kCompressionZlib{1};
+    static constexpr std::byte kFormatTopDownBgr0{8};
 };
 
 class ZmbvCodec final : public IFrameCodec {

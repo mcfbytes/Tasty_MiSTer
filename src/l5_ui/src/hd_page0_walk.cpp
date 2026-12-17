@@ -2,6 +2,7 @@
 #include "ui/hd_page0_walk.h"
 
 #include <memory>
+#include <optional>
 
 #include "ui/option_host.h"
 #include "ui/option_item.h"
@@ -9,7 +10,7 @@
 namespace mister::ui {
 namespace {
 
-class PulseCapture final : public IOptionHost {
+class PulseRecorder final : public IOptionHost {
 public:
     void refuse() override {}
 
@@ -91,9 +92,9 @@ infra::OptRef<const OptionItem> HdPage0Walk::option_on(proto::BitField field) co
 
 std::optional<proto::ResetEdge> HdPage0Walk::pulse_of(const OptionItem& item) {
     TASTY_SEAT_BODY(HdPage0Walk);
-    PulseCapture capture;
-    (void)item.select(capture);
-    return capture.edge;
+    PulseRecorder recorder;
+    (void)item.select(recorder);
+    return recorder.edge;
 }
 
 std::optional<proto::ResetEdge> HdPage0Walk::trigger_edge(

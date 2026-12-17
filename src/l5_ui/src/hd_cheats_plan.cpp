@@ -31,10 +31,7 @@ std::string_view code_name(std::string_view name) noexcept {
 }
 
 Row plain_row(RowKind kind, std::string_view label) {
-    Row r{};
-    r.kind = kind;
-    (void)r.label.assign(label);
-    return r;
+    return Row::of(kind, label);
 }
 
 }

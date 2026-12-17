@@ -23,9 +23,9 @@
     "\"bt\":%u,\"er\":%u,\"ff\":%s," \
     "\"hi\":%s,\"gc\":%s,\"af\":%s,\"ak\":%u,\"tf\":%s,\"st\":%u}," \
     "\"i2c\":{\"o\":\"%s\",\"bus\":%u,\"w\":%u,\"e\":%u,\"reg\":%u," \
-    "\"fo\":%u,\"fr\":%u,\"fe\":%u,\"le\":%u,\"ve\":%u,\"pe\":%u," \
-    "\"rp\":%u,\"tr\":%u,\"bk\":%u}," \
-    "\"spd\":{\"s\":%u,\"dis\":%u,\"dv\":%u,\"nn\":%u,\"reg\":%u}}," \
+    "\"fo\":%u,\"fr\":%u,\"fe\":%u,\"le\":%u,\"ve\":%s,\"pe\":%s," \
+    "\"rp\":%s,\"tr\":%u,\"bk\":%u}," \
+    "\"spd\":{\"s\":%s,\"dis\":%s,\"dv\":%s,\"nn\":%s,\"reg\":%u}}," \
     "\"input\":{\"rounds\":%u,\"evts\":%u,\"keys\":%u,\"kdrop\":%s," \
     "\"sweep\":%s,\"rel\":%s,\"mouse\":%u,\"kick\":%u," \
     "\"reb\":%s,\"rref\":%s,\"evict\":%u,\"efail\":%u," \
@@ -65,8 +65,8 @@
     "\"sub\":%u,\"ssub\":%u,\"nores\":%u,\"dus\":%u,\"ev\":%u," \
     "\"bsy\":%u,\"eab\":%u}," \
     "\"ui\":{\"depth\":%u,\"top\":%u,\"vis\":%u,\"cellref\":%u," \
-    "\"pageref\":%s,\"bev\":%u,\"bedge\":%u,\"blng\":%u," \
-    "\"binj\":%u,\"bcrs\":%u,\"bhold\":%u}," \
+    "\"pageref\":%s,\"bev\":%s,\"bedge\":%s,\"blng\":%s," \
+    "\"binj\":%s,\"bcrs\":%s,\"bhold\":%u}," \
     "\"frame\":{\"seq\":%u}," \
     "\"shot\":{\"drops\":%u,\"rdrops\":%u,\"ok\":%u,\"fail\":%u," \
     "\"cap\":%u,\"ref\":%u,\"torn\":%u}," \
@@ -115,11 +115,12 @@ inline constexpr const char* kTallyWorstCase = "4294967295";
         TASTY_RTSTATS_U32_MAX, ::mister::fw::kReplyWordWorstCase, TASTY_RTSTATS_U8_MAX, \
         "configured", TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U16_MAX, \
-        TASTY_RTSTATS_U16_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, \
+        TASTY_RTSTATS_U16_MAX, ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, \
+        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U8_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U8_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
         ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
@@ -159,9 +160,9 @@ inline constexpr const char* kTallyWorstCase = "4294967295";
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, 41u, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, \
+        TASTY_RTSTATS_U32_MAX, ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
+        ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
-        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX
+        TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX

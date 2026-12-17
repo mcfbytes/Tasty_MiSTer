@@ -32,6 +32,8 @@ public:
     void note_lifecycle(RoundLifecycle why) noexcept;
 
     std::int64_t end(std::int64_t t_end_ns) noexcept;
+
+    std::int64_t end_at_last_mark() noexcept;
     void flush(std::int64_t now_ns) noexcept;
 
     [[nodiscard]] std::int64_t last_mark_ns() const noexcept { return last_mark_ns_; }

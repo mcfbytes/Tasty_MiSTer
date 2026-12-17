@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,7 +19,7 @@ class HdVisibleStats {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    static constexpr std::uint64_t kWindowNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kWindowNs{1'000'000'000};
     static constexpr std::array<StatusMicros, 16> kBucketUs{
         StatusMicros{1'000},
         StatusMicros{2'000},
@@ -63,7 +64,7 @@ public:
     ) noexcept {
         if (start_ == os::RawMonotonicClock::time_point{})
             start_ = now;
-        if (now < start_ || now - start_ < std::chrono::nanoseconds{kWindowNs})
+        if (now < start_ || now - start_ < kWindowNs)
             return std::nullopt;
         HdVisibleWindow w{};
         w.ask_count = infra::Tally{n_};

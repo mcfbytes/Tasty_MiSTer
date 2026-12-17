@@ -114,6 +114,14 @@ struct IoIndex {
         return Error{code, at, v};
     }
 
+    [[nodiscard]] constexpr std::uint16_t keyed_with(bool mount) const noexcept {
+        constexpr std::uint16_t kMountKindBit = 0x100;
+        std::uint16_t bits = v;
+        if (mount)
+            bits |= kMountKindBit;
+        return bits;
+    }
+
     [[nodiscard]] constexpr ListIndex index_above(ListIndex base) const noexcept;
 
     [[nodiscard]] constexpr char record_byte() const noexcept { return static_cast<char>(v); }
@@ -215,11 +223,7 @@ struct FileRowId {
     }
 
     [[nodiscard]] constexpr std::uint16_t keyed_ordinal() const noexcept {
-        constexpr std::uint16_t kMountKindBit = 0x100;
-        std::uint16_t bits = index.v;
-        if (kind == FileRowKind::Mount)
-            bits |= kMountKindBit;
-        return bits;
+        return index.keyed_with(kind == FileRowKind::Mount);
     }
 
     friend constexpr bool operator==(FileRowId, FileRowId) = default;
@@ -404,6 +408,10 @@ struct FileSize {
         infra::store_le<std::uint32_t>(dst, low_word());
     }
 
+    constexpr void store_be32(std::span<std::byte, 4> dst) const noexcept {
+        infra::store_be<std::uint32_t>(dst, low_word());
+    }
+
     [[nodiscard]] constexpr std::array<std::uint8_t, 3> csd_size_bytes() const noexcept {
         constexpr unsigned kCsdSizeShift0 = 9;
         constexpr unsigned kCsdSizeShift1 = 17;
@@ -503,6 +511,8 @@ struct FileOffset {
     }
 
     [[nodiscard]] constexpr std::uint64_t seek_word() const noexcept { return v; }
+
+    constexpr void stamp_into(std::uint64_t& word) const noexcept { word = seek_word(); }
 
     [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
         return Error{code, at, static_cast<std::uint32_t>(v)};
@@ -962,6 +972,36 @@ struct PlayerIndex {
     friend constexpr auto operator<=>(PlayerIndex, PlayerIndex) = default;
 };
 
+struct AnalogIndex {
+    std::uint8_t v = 0;
+
+    [[nodiscard]] static constexpr AnalogIndex stick(PlayerIndex p) noexcept {
+        return AnalogIndex{p.stick_wire_index()};
+    }
+
+    [[nodiscard]] static constexpr AnalogIndex paddle(PlayerIndex p) noexcept {
+        return AnalogIndex{p.paddle_wire_index()};
+    }
+
+    [[nodiscard]] static constexpr AnalogIndex spinner(PlayerIndex p) noexcept {
+        return AnalogIndex{p.spinner_wire_index()};
+    }
+
+    [[nodiscard]] constexpr AnalogIndex joyswapped() const noexcept {
+        constexpr std::uint8_t kSwappablePorts = 2;
+        return AnalogIndex{static_cast<std::uint8_t>(v < kSwappablePorts ? v ^ 1u : v)};
+    }
+
+    [[nodiscard]] constexpr hal::LinkWord wire_word() const noexcept { return hal::LinkWord{v}; }
+
+    friend constexpr bool operator==(AnalogIndex, AnalogIndex) = default;
+};
+
+static_assert(
+    AnalogIndex::stick(PlayerIndex{1}).joyswapped() == AnalogIndex{0}
+    && AnalogIndex::paddle(PlayerIndex{0}).joyswapped() == AnalogIndex{0x0F}
+);
+
 struct JoyMask {
     std::uint32_t v = 0;
 
@@ -1127,6 +1167,14 @@ struct StageGen {
     }
 
     [[nodiscard]] constexpr std::uint32_t stamp() const noexcept { return v; }
+
+    [[nodiscard]] constexpr bool is_stamp(std::uint32_t got) const noexcept {
+        return got == stamp();
+    }
+
+    [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
+        return Error{code, at, stamp()};
+    }
 
     friend constexpr bool operator==(StageGen, StageGen) = default;
 };
@@ -1489,6 +1537,26 @@ struct BlockSize {
     template <class Byte>
     [[nodiscard]] constexpr std::span<Byte> block_of(std::span<Byte> buf) const noexcept {
         return buf.first(block_bytes());
+    }
+
+    template <class Byte>
+    [[nodiscard]] constexpr bool whole_in(std::span<Byte> buf) const noexcept {
+        return buf.size() >= v;
+    }
+
+    template <class Byte>
+    [[nodiscard]] constexpr std::span<Byte> past_in(std::span<Byte> buf) const noexcept {
+        return buf.subspan(v);
+    }
+
+    [[nodiscard]] constexpr bool reached_by(std::uint32_t phase_bytes) const noexcept {
+        return v != 0 && phase_bytes >= v;
+    }
+
+    [[nodiscard]] constexpr bool within(std::size_t cap) const noexcept { return v <= cap; }
+
+    [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
+        return Error{code, at, v};
     }
 
     [[nodiscard]] constexpr os::MapLength map_length() const noexcept { return os::MapLength{v}; }
@@ -1907,6 +1975,10 @@ struct PollParam {
 
     [[nodiscard]] constexpr std::uint8_t command_byte() const noexcept { return v; }
 
+    [[nodiscard]] constexpr hal::LinkWord command_word(hal::LinkWord opcode) const noexcept {
+        return opcode.with_high_byte(command_byte());
+    }
+
     friend constexpr bool operator==(PollParam, PollParam) = default;
     friend constexpr auto operator<=>(PollParam, PollParam) = default;
 };
@@ -1923,7 +1995,15 @@ struct FioWordCount {
     std::uint32_t v = 0;
     using affine_count = FioWordCount;
 
+    [[nodiscard]] static constexpr FioWordCount of(hal::LinkWord count) noexcept {
+        return count.decoded([](std::uint16_t b) { return FioWordCount{b}; });
+    }
+
     [[nodiscard]] constexpr FioWordCount times(ReplyCount n) const noexcept;
+
+    [[nodiscard]] constexpr std::uint32_t largest_piece(std::uint32_t asked) const noexcept {
+        return std::clamp<std::uint32_t>(asked, 1u, v - 1u);
+    }
 
     [[nodiscard]] constexpr std::size_t bytes_at(hal::Width w) const noexcept {
         return std::size_t{v} * hal::word_bytes(w);

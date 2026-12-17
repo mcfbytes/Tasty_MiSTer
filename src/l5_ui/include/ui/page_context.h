@@ -19,6 +19,7 @@
 namespace mister::app {
 class AudioPump;
 class DocReadLane;
+class IBrowseSource;
 class ICmdVerbSink;
 class IdentityLatch;
 class InfoSink;
@@ -48,7 +49,8 @@ class Vfs;
 
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 class ConnectPort;
 class ControllerPort;
 class SettingsPort;

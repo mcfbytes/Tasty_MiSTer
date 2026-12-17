@@ -42,14 +42,6 @@ struct Candidate {
     }
 };
 
-std::string_view trimmed(std::string_view text) noexcept {
-    while (!text.empty() && infra::ascii_space(text.front()))
-        text.remove_prefix(1);
-    while (!text.empty() && infra::ascii_space(text.back()))
-        text.remove_suffix(1);
-    return text;
-}
-
 struct Words {
     std::string_view label{};
     std::string_view ini_key{};
@@ -113,7 +105,7 @@ std::string path_of_group(SettingGroup group) {
 
 std::vector<SettingSearch::Hit> SettingSearch::matching(std::string_view text) {
     TASTY_SEAT_BODY(SettingSearch);
-    text = trimmed(text);
+    text = infra::trim_matches(text, infra::ascii_space);
     if (too_short(text))
         return {};
     std::string spelled{text};

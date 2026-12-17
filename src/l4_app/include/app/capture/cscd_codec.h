@@ -22,12 +22,12 @@ public:
     static constexpr bool kAvailable = rec_codec_facts(RecCodec::Cscd).available;
 
     static constexpr std::size_t kHeadBytes = 2;
-    static constexpr std::uint8_t kKeyBit = 0x01;
+    static constexpr std::byte kKeyBit{0x01};
 
-    static constexpr std::size_t kRowAlign = 4;
+    static constexpr RowAlign kRowAlign = RowAlign::of(4);
 
     [[nodiscard]] static constexpr std::size_t row_bytes(PicturePixels w) noexcept {
-        return rows_span(w.row_bytes(PixelBytes::of(kRgbPixelBytes), RowAlign::of(kRowAlign)), 1);
+        return rows_span(w.row_bytes(PixelBytes::of(kRgbPixelBytes), kRowAlign), 1);
     }
 
     [[nodiscard]] static constexpr std::size_t picture_bytes(PictureSize size) noexcept {
@@ -37,7 +37,7 @@ public:
     static_assert(
         rec_codec_facts(RecCodec::Cscd).bytes_per_pixel == PixelBytes::of(kRgbPixelBytes)
     );
-    static_assert(rec_codec_facts(RecCodec::Cscd).row_align == RowAlign::of(kRowAlign));
+    static_assert(rec_codec_facts(RecCodec::Cscd).row_align == kRowAlign);
 
     static constexpr std::size_t kLzoOverheadDiv = 16;
     static constexpr std::size_t kLzoOverheadFloor = 64;

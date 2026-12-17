@@ -22,6 +22,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/types.h"
+#include "svc/card_dirs.h"
 
 namespace mister::cores::archie {
 
@@ -39,6 +40,11 @@ public:
     };
 
     static constexpr std::string_view kCmosSaved = "config/nvram/cmos.dat";
+    static_assert(
+        kCmosSaved.starts_with(svc::kConfigDir)
+            && kCmosSaved.substr(svc::kConfigDir.size() + 1).starts_with(svc::kNvramDir),
+        "the CMOS image lives under the card's config/nvram directory"
+    );
     static constexpr BootAsset kCmosStock{
         .name = ArchieCore::kCmosFile,
         .where = kCoreHomeDir,

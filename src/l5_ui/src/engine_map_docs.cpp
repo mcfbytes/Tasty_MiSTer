@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/input/roster_entry.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/recents/verdict_sinks.h"
 #include "svc/config_snapshot.h"
@@ -30,14 +31,6 @@ using svc::input::ButtonMap;
 using svc::input::DeviceIdentity;
 using svc::input::MapKind;
 using svc::input::MapStore;
-
-DeviceIdentity identity_of(const app::input::RosterEntry& e) {
-    DeviceIdentity id{};
-    id.vid = e.vid;
-    id.pid = e.pid;
-    id.id = std::string(e.id.view());
-    return id;
-}
 
 std::optional<ButtonMap> read_map(
     MapKind kind,
@@ -105,7 +98,7 @@ bool forget_joystick_maps(
     std::string_view core,
     UiWriteLane& writes
 ) {
-    const DeviceIdentity id = identity_of(device);
+    const DeviceIdentity id = device.identity();
     bool ok = arm_forget(MapKind::Joystick, {}, id, writes);
     if (!core.empty())
         ok = arm_forget(MapKind::Joystick, core, id, writes) && ok;
@@ -126,7 +119,7 @@ KbdRemapDoc::~KbdRemapDoc() = default;
 KbdRemapDoc KbdRemapDoc::load(const app::input::RosterEntry& device, const MapSources& from) {
     TASTY_SEAT_BODY(KbdRemapDoc);
     auto impl = std::make_unique<Impl>();
-    impl->id = identity_of(device);
+    impl->id = device.identity();
     if (const std::optional<ButtonMap> map = read_map(MapKind::Keyboard, {}, impl->id, from)) {
         if (auto decoded = svc::input::KeyRemap::decode(*map))
             impl->remap = *decoded;
@@ -135,7 +128,7 @@ KbdRemapDoc KbdRemapDoc::load(const app::input::RosterEntry& device, const MapSo
 }
 
 bool KbdRemapDoc::forget(const app::input::RosterEntry& device, UiWriteLane& writes) {
-    return arm_forget(MapKind::Keyboard, {}, identity_of(device), writes);
+    return arm_forget(MapKind::Keyboard, {}, device.identity(), writes);
 }
 
 std::optional<svc::EvdevCode> KbdRemapDoc::target(svc::EvdevCode from) const noexcept {
@@ -176,7 +169,7 @@ std::optional<GunCalDoc> GunCalDoc::of_corners(
     Corners aims
 ) {
     auto impl = std::make_unique<Impl>();
-    impl->id = identity_of(device);
+    impl->id = device.identity();
     impl->core = std::string(core);
     impl->cal.x = svc::input::GunRange{.lo = aims.top_left.x, .hi = aims.bottom_right.x};
     impl->cal.y = svc::input::GunRange{.lo = aims.top_left.y, .hi = aims.bottom_right.y};
@@ -190,7 +183,7 @@ bool GunCalDoc::forget(
     std::string_view core,
     UiWriteLane& writes
 ) {
-    return arm_forget(MapKind::GunCal, core, identity_of(device), writes);
+    return arm_forget(MapKind::GunCal, core, device.identity(), writes);
 }
 
 bool GunCalDoc::save(UiWriteLane& writes) const {
@@ -241,13 +234,13 @@ AdvancedDoc AdvancedDoc::load(
 ) {
     TASTY_SEAT_BODY(AdvancedDoc);
     auto impl = std::make_unique<Impl>();
-    impl->id = identity_of(device);
+    impl->id = device.identity();
     impl->core = std::string(core);
 
     if (rates) {
-        impl->rates = svc::input::parse_autofire_rules(rates->values()).rates;
+        impl->rates = svc::input::parse_autofire_rules(*rates).rates;
     } else {
-        const auto defaults = std::make_unique<svc::ConfigValues>();
+        const auto defaults = std::make_unique<svc::ConfigSnapshot>();
         impl->rates = svc::input::parse_autofire_rules(*defaults).rates;
     }
     if (const std::optional<ButtonMap> map = read_map(MapKind::Advanced, core, impl->id, from)) {
@@ -268,7 +261,7 @@ bool AdvancedDoc::forget(
     std::string_view core,
     UiWriteLane& writes
 ) {
-    return arm_forget(MapKind::Advanced, core, identity_of(device), writes);
+    return arm_forget(MapKind::Advanced, core, device.identity(), writes);
 }
 
 std::optional<svc::JoyMask> AdvancedDoc::button_mask(RowIndex index) noexcept {

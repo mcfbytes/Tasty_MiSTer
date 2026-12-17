@@ -17,6 +17,7 @@
 #include "hal/ocram_sector_ask.h"
 #include "hal/ocram_slot_binds.h"
 #include "hal/ocram_types.h"
+#include "hal/reg_word.h"
 #include "infra/affine.h"
 #include "infra/byte_offset.h"
 #include "infra/seat.h"
@@ -69,7 +70,7 @@ public:
         TASTY_SEAT_BODY(SeatOwner);
         if (!holds_sector_())
             return;
-        write(control::kHSector, slots.word());
+        write(control::kHSector, slots.register_word());
     }
 
     [[nodiscard]] bool slot_bound() const noexcept { return slot_binds().has(MailboxSlot::Sector); }
@@ -130,7 +131,7 @@ public:
             at += Words{1};
         }
         head_ = at;
-        write(index_word_(control::kHIdx), head_.word());
+        write(index_word_(control::kHIdx), head_.register_word());
         return true;
     }
 
@@ -139,7 +140,7 @@ private:
         TASTY_SEAT_BODY(SeatOwner);
         if (!holds_mark_())
             return false;
-        write(index_word_(control::kHMark), m.word());
+        write(index_word_(control::kHMark), m.register_word());
         return true;
     }
 
@@ -163,11 +164,15 @@ private:
     }
 
     [[nodiscard]] std::uint32_t read(infra::ByteOffset at) const noexcept {
-        return detail::regs_read(lend_.base_, at.bytes());
+        return detail::regs_read(lend_.base_, at);
     }
 
     void write(infra::ByteOffset at, std::uint32_t word) noexcept {
-        detail::regs_write(lend_.base_, at.bytes(), word);
+        detail::regs_write(lend_.base_, at, word);
+    }
+
+    void write(infra::ByteOffset at, RegWord word) noexcept {
+        detail::regs_write(lend_.base_, at, word);
     }
 
     void write_ring(Words slot, std::uint32_t word) noexcept {

@@ -11,6 +11,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "infra/ordinal_rows.h"
+
 namespace mister::infra {
 
 template <class M>
@@ -96,17 +98,6 @@ template <class E>
     requires std::is_enum_v<E>
 [[nodiscard]] constexpr std::size_t ordinal(E e) noexcept {
     return static_cast<std::size_t>(e);
-}
-
-template <class Row, std::size_t N>
-[[nodiscard]] consteval bool rows_are_ordinal(const std::array<Row, N>& rows) {
-    using K = std::remove_cvref_t<decltype(rows[0].kind)>;
-    if (N != ordinal(K::kCount))
-        return false;
-    for (std::size_t i = 0; i < N; ++i)
-        if (ordinal(rows[i].kind) != i)
-            return false;
-    return true;
 }
 
 namespace detail {

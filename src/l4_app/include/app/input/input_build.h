@@ -7,7 +7,8 @@
 
 #include "app/core_input_facts.h"
 #include "app/input/device_table_loans.h"
-#include "hal/boards_table.h"
+#include "hal/thread_map.h"
+#include "hal/types.h"
 #include "svc/input/input_enumerator.h"
 #include "svc/input/input_rules_cell.h"
 #include "infra/tally.h"
@@ -84,9 +85,7 @@ private:
 };
 
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputBuild::kSeat).seat_policy.policy == hal::SchedPolicy::Other;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, InputBuild::kSeat).policy == hal::SchedPolicy::Other,
     "this lane runs opendir(3) over /dev/input, up to kMaxDevices open(2) "
     "calls, EVIOCG* ioctls and the map-file reads behind load_maps_for: on a "
     "SCHED_FIFO row that is a directory scan on the RT partition, "

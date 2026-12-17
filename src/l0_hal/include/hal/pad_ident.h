@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "hal/reg_access.h"
+#include "infra/endian.h"
 
 namespace mister::hal {
 
@@ -16,7 +17,7 @@ struct PadIdent {
     static constexpr std::size_t kSize = 0x8;
     static constexpr RegAccess kAccess = RegAccess::ReadOnly;
 
-    enum Ids : std::uint32_t { kId = 0x31444150u };
+    enum Ids : std::uint32_t { kId = infra::fourcc_le("PAD1") };
 };
 
 }

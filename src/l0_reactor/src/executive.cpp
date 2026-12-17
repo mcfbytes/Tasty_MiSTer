@@ -188,9 +188,23 @@ void Executive::service_round() noexcept {
         service_round(swept_);
 }
 
-void Executive::end_round(bool wrote) noexcept {
-    if (round_timer_)
-        (void)round_timer_->end(wrote ? timer_ns(os::steady_now()) : 0);
+void Executive::end_round(RoundTail tail) noexcept {
+    if (!round_timer_)
+        return;
+    switch (tail) {
+        case RoundTail::Idle:
+            (void)round_timer_->end_at_last_mark();
+            return;
+        case RoundTail::Worked:
+            (void)round_timer_->end(timer_ns(os::steady_now()));
+            return;
+        case RoundTail::StepsOnly: {
+            const std::int64_t now = timer_ns(os::steady_now());
+            round_timer_->mark(RoundSegment::Steps, now);
+            (void)round_timer_->end(now);
+            return;
+        }
+    }
 }
 
 void Executive::settle() noexcept {

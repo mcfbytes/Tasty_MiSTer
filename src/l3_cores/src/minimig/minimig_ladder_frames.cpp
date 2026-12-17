@@ -86,11 +86,7 @@ void FrameQueue::mem_zeros(BusAddr at, BusBytes len) {
 
 void FrameQueue::mem_words(BusAddr at, std::span<const std::uint16_t> words) {
     std::vector<std::byte> bytes(words.size_bytes());
-    std::span<std::byte> dst{bytes};
-    for (const std::uint16_t w : words) {
-        infra::store_be<std::uint16_t>(dst.first<sizeof(std::uint16_t)>(), w);
-        dst = dst.subspan(sizeof(std::uint16_t));
-    }
+    infra::store_be_run(words, std::span<std::byte>{bytes});
     mem(at, bytes);
 }
 

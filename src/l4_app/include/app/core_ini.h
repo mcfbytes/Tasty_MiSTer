@@ -103,7 +103,7 @@ public:
     [[nodiscard]] const AutosaveKnobsCell& autosave_cell() const noexcept { return autosave_cell_; }
 
     [[nodiscard]] StdoutRouter::Sink saved_stdout_sink() const noexcept {
-        return StdoutRouter::sink_for(saved_.values().debug);
+        return StdoutRouter::sink_for(saved_.debug_ini());
     }
 
     [[nodiscard]] const SettingsViewCell& settings_view_cell() const noexcept {

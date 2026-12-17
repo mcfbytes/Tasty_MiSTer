@@ -19,6 +19,7 @@
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 
 namespace mister::cores::x86 {
 
@@ -108,7 +109,7 @@ private:
     std::span<const BusRegisterWrite> insert_left_{};
     std::optional<X86CmosImage> cmos_{};
     CmosRegister cmos_at_{};
-    os::RawMonotonicClock::time_point gap_until_{};
+    os::Deadline gap_until_ = os::Deadline::immediate();
 
     std::array<std::string, kLadderCarrySlots> paths_{};
 };

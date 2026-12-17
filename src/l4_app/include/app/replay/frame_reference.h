@@ -6,10 +6,10 @@
 #include <optional>
 
 #include "app/types.h"
-#include "hal/types.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "reactor/types.h"
 
 namespace mister::app::replay {
 
@@ -37,7 +37,7 @@ public:
     };
 
     struct VsyncSample {
-        hal::FrameSeq seq{};
+        reactor::FrameSeq seq{};
         Instant edge{};
     };
 

@@ -6,10 +6,11 @@
 #include "app/xml_kind.h"
 #include "app/path_text.h"
 #include "infra/fixed_str.h"
+#include "proto/types.h"
 
 namespace mister::app {
 
-inline constexpr std::uint16_t kBootGen = 0;
+inline constexpr proto::BindGeneration kBootGen{0};
 
 enum class ReloadPolicy : std::uint8_t {
     InProcess,

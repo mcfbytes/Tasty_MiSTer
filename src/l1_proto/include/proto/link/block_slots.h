@@ -57,11 +57,11 @@ public:
     BlockSlots(const BlockSlots&) = delete;
     BlockSlots& operator=(const BlockSlots&) = delete;
 
-    static constexpr std::int64_t kAnswerDeadlineNs = 250'000'000;
-    static constexpr std::int64_t kPrefetchDeadlineNs = 1'000'000'000;
-    static constexpr std::int64_t kStagingDeadlineNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kAnswerDeadlineNs{250'000'000};
+    static constexpr std::chrono::nanoseconds kPrefetchDeadlineNs{1'000'000'000};
+    static constexpr std::chrono::nanoseconds kStagingDeadlineNs{1'000'000'000};
 
-    static constexpr std::int64_t kLateAnswerNs = 4'000'000;
+    static constexpr std::chrono::nanoseconds kLateAnswerNs{4'000'000};
 
     using Slot = SlotRecord::Slot;
 

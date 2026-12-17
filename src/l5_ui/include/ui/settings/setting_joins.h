@@ -5,6 +5,7 @@
 #include <cstddef>
 
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "svc/config/setting_number.h"
 #include "svc/config/setting_traits.h"
 #include "ui/settings/setting_choice.h"
@@ -14,14 +15,6 @@
 #include "ui/settings/setting_words.h"
 
 namespace mister::ui::setting_joins {
-
-template <class Row, std::size_t N>
-consteval bool keyed_in_order(const std::array<Row, N>& rows) {
-    for (std::size_t i = 0; i < N; ++i)
-        if (infra::ordinal(rows[i].id) != i)
-            return false;
-    return true;
-}
 
 consteval bool every_drawn_key_has_one_layout_row() {
     for (const SettingPlacement& p : kSettingPlacements) {
@@ -256,8 +249,14 @@ consteval bool every_choice_key_has_values() {
     return true;
 }
 
-static_assert(keyed_in_order(kSettingPlacements), "kSettingPlacements: row i is SettingId i");
-static_assert(keyed_in_order(kSettingWords), "kSettingWords: row i is SettingId i");
+static_assert(
+    infra::rows_are_ordinal(kSettingPlacements, &SettingPlacement::id),
+    "kSettingPlacements: row i is SettingId i"
+);
+static_assert(
+    infra::rows_are_ordinal(kSettingWords, &SettingWords::id),
+    "kSettingWords: row i is SettingId i"
+);
 static_assert(layout_is_grouped_and_parented(), "kSettingLayout: groups contiguous, parents agree");
 static_assert(choices_belong_to_choice_rows(), "kSettingChoices: Choice/Toggle keys, contiguous");
 static_assert(status_rows_are_drawn(), "kSettingLayout: every Status row is drawn, once each");

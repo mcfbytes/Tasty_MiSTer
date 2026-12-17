@@ -17,9 +17,11 @@
 
 namespace mister::os::connect {
 
+inline constexpr std::string_view kNetClassRoot{"/sys/class/net"};
+
 struct NetProbePaths {
     TASTY_SEAT_EXEMPT(component);
-    std::string_view net_class = "/sys/class/net";
+    std::string_view net_class = kNetClassRoot;
     std::string_view route = "/proc/net/route";
     std::string_view resolv = "/etc/resolv.conf";
     std::string_view lease_dir = "/var/lib/dhcpcd";

@@ -81,11 +81,7 @@ IMovieFormat::KeyValue IMovieFormat::split(std::string_view line) noexcept {
 }
 
 std::string_view IMovieFormat::trim(std::string_view s) noexcept {
-    while (!s.empty() && (s.back() == '\r' || s.back() == ' ' || s.back() == '\t'))
-        s.remove_suffix(1);
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
-        s.remove_prefix(1);
-    return s;
+    return infra::trim_start_matches(infra::trim_end_matches(s, "\r \t"), " \t");
 }
 
 proto::FieldValue IReplayCore::SettingNeed::value_in(const proto::StatusWord& live) const noexcept {

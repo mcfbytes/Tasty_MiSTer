@@ -13,7 +13,7 @@
 #include "ui/connect_port.h"
 #include "ui/connect_views.h"
 #include "ui/free_space.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/page_context.h"
 #include "ui/privacy_mask.h"
 #include "ui/status_port.h"

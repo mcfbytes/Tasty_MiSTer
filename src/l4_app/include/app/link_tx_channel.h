@@ -11,9 +11,11 @@
 
 #include "svc/types.h"
 #include "app/file_bytes.h"
+#include "app/file_intern.h"
 #include "app/interned_file.h"
 #include "app/link_bytes.h"
 #include "app/link_tx_reader.h"
+#include "app/save_ref.h"
 #include "infra/prelude.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
@@ -86,14 +88,14 @@ public:
         }
         proto::FileId path{};
         if (!image.empty()) {
-            auto id = files_.intern_path(image, proto::FileSize{});
+            auto id = intern_file_path(image, proto::FileSize{});
             if (!id)
                 return std::unexpected(id.error());
             path = *id;
         }
         const auto slab = bytes_.intern(facts);
         if (!slab) {
-            files_.unstage_path(path);
+            unstage_(path);
             return std::unexpected(slab.error());
         }
         const bool pushed = push(proto::LinkOp::LoadFacts{.facts = *slab, .image = path});
@@ -124,6 +126,25 @@ public:
         return files_.intern_empty(std::move(file));
     }
 
+    [[nodiscard]] Ex<proto::FileId> intern_file_with_save(FileIntern&& file, const SaveRef& save) {
+        const Ex<proto::FileId> s = stage_save_(save);
+        if (!s)
+            return std::unexpected(s.error());
+        file.save = *s;
+        return settle_save_(intern_file(std::move(file)), file, *s);
+    }
+
+    [[nodiscard]] Ex<proto::FileId> intern_empty_file_with_save(
+        FileIntern&& file,
+        const SaveRef& save
+    ) {
+        const Ex<proto::FileId> s = stage_save_(save);
+        if (!s)
+            return std::unexpected(s.error());
+        file.save = *s;
+        return settle_save_(intern_empty_file(std::move(file)), file, *s);
+    }
+
     [[nodiscard]] std::size_t retained_file_bytes() const noexcept {
         return files_.retained_bytes();
     }
@@ -138,6 +159,27 @@ public:
     [[nodiscard]] const proto::LinkTxRing& ring() const noexcept { return tx_; }
 
 private:
+    [[nodiscard]] Ex<proto::FileId> stage_save_(const SaveRef& save) {
+        if (!save.any())
+            return proto::FileId{};
+        return intern_file_path(save.path.view(), save.bytes);
+    }
+
+    [[nodiscard]] Ex<proto::FileId> settle_save_(
+        Ex<proto::FileId> id,
+        FileIntern& file,
+        proto::FileId save
+    ) noexcept {
+        if (id)
+            return id;
+        if (save != proto::FileId{})
+            unstage_(save);
+        file.save = proto::FileId{};
+        return id;
+    }
+
+    void unstage_(proto::FileId file) noexcept { files_.unstage_path(file); }
+
     proto::LinkTxRing tx_{};
     Bytes bytes_{};
     FileBytes<Producer> files_{};

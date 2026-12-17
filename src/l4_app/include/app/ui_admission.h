@@ -10,7 +10,7 @@
 
 namespace mister::app {
 
-enum class UiTarget : std::uint8_t { Owner, Saves };
+enum class UiTarget : std::uint8_t { Owner, Saves, HostEdits, Scripts, Live };
 
 struct UiAdmission {
 
@@ -32,6 +32,9 @@ inline constexpr auto kUiAdmission = [] {
     constexpr auto kSession = UiAdmission::Scope::Session;
     constexpr auto kLive = UiAdmission::Scope::LiveSession;
     constexpr auto kSaves = UiTarget::Saves;
+    constexpr auto kHost = UiTarget::HostEdits;
+    constexpr auto kScripts = UiTarget::Scripts;
+    constexpr auto kLiveStore = UiTarget::Live;
     return std::to_array<UiAdmission>({
         {.kind = K::LoadCore},
         {.kind = K::SaveConfig, .target = kSaves},
@@ -57,13 +60,13 @@ inline constexpr auto kUiAdmission = [] {
         {.kind = K::SwitchIni},
         {.kind = K::SetIniKey},
 
-        {.kind = K::SetServiceSwitch},
-        {.kind = K::SetTimeZone},
-        {.kind = K::SetStorageDevice},
-        {.kind = K::ReadServices},
+        {.kind = K::SetServiceSwitch, .target = kHost},
+        {.kind = K::SetTimeZone, .target = kHost},
+        {.kind = K::SetStorageDevice, .target = kHost},
+        {.kind = K::ReadServices, .target = kHost},
 
-        {.kind = K::TrialSetting},
-        {.kind = K::TrialEnd},
+        {.kind = K::TrialSetting, .target = kLiveStore},
+        {.kind = K::TrialEnd, .target = kLiveStore},
         {.kind = K::Rescue},
 
         {.kind = K::ResetCoreDefaults,
@@ -72,8 +75,8 @@ inline constexpr auto kUiAdmission = [] {
          .scoped = kSession,
          .target = kSaves},
 
-        {.kind = K::RunScript, .gate_switch = true, .gate_load = true},
-        {.kind = K::StopScript},
+        {.kind = K::RunScript, .gate_switch = true, .gate_load = true, .target = kScripts},
+        {.kind = K::StopScript, .target = kScripts},
     });
 }();
 static_assert(
@@ -118,8 +121,8 @@ static_assert(
     "a bespoke arm runs in the owner; no sink sees its ask"
 );
 
-consteval bool targets_saves(UiRequest::Kind k) {
-    return kUiAdmission[infra::ordinal(k)].target == UiTarget::Saves;
+consteval bool targets(UiRequest::Kind k, UiTarget t) {
+    return kUiAdmission[infra::ordinal(k)].target == t;
 }
 
 static_assert(
@@ -127,11 +130,40 @@ static_assert(
     "exactly four kinds are the saves sink's"
 );
 static_assert(
-    targets_saves(UiRequest::Kind::SaveConfig)
-        && targets_saves(UiRequest::Kind::SaveDips)
-        && targets_saves(UiRequest::Kind::SaveCoreConfig)
-        && targets_saves(UiRequest::Kind::ResetCoreDefaults),
+    targets(UiRequest::Kind::SaveConfig, UiTarget::Saves)
+        && targets(UiRequest::Kind::SaveDips, UiTarget::Saves)
+        && targets(UiRequest::Kind::SaveCoreConfig, UiTarget::Saves)
+        && targets(UiRequest::Kind::ResetCoreDefaults, UiTarget::Saves),
     "the saves sink takes the three saves and the reset; the INI is SettingsWriter's"
+);
+static_assert(
+    std::ranges::count(kUiAdmission, UiTarget::HostEdits, &UiAdmission::target) == 4,
+    "exactly four kinds are the host desk's"
+);
+static_assert(
+    targets(UiRequest::Kind::SetServiceSwitch, UiTarget::HostEdits)
+        && targets(UiRequest::Kind::SetTimeZone, UiTarget::HostEdits)
+        && targets(UiRequest::Kind::SetStorageDevice, UiTarget::HostEdits)
+        && targets(UiRequest::Kind::ReadServices, UiTarget::HostEdits),
+    "the host desk takes the three host edits and the re-read"
+);
+static_assert(
+    std::ranges::count(kUiAdmission, UiTarget::Scripts, &UiAdmission::target) == 2,
+    "exactly two kinds are the script runner's"
+);
+static_assert(
+    targets(UiRequest::Kind::RunScript, UiTarget::Scripts)
+        && targets(UiRequest::Kind::StopScript, UiTarget::Scripts),
+    "the script runner takes the run and the stop"
+);
+static_assert(
+    std::ranges::count(kUiAdmission, UiTarget::Live, &UiAdmission::target) == 2,
+    "exactly two kinds are the live store's"
+);
+static_assert(
+    targets(UiRequest::Kind::TrialSetting, UiTarget::Live)
+        && targets(UiRequest::Kind::TrialEnd, UiTarget::Live),
+    "the live store takes the trial and its end; Rescue sequences the owner"
 );
 
 template <class A>
@@ -139,7 +171,10 @@ template <class A>
     return kUiAdmission[infra::ordinal(A::kKind)];
 }
 
+template <class A, UiTarget T>
+concept RoutedTo = requires { A::kKind; } && (ui_admission<A>().target == T);
+
 template <class A>
-concept SavesRouted = requires { A::kKind; } && (ui_admission<A>().target == UiTarget::Saves);
+concept SinkRouted = requires { A::kKind; } && (ui_admission<A>().target != UiTarget::Owner);
 
 }

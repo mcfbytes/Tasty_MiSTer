@@ -6,6 +6,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 #include "app/hd/canvas_model.h"
@@ -81,6 +82,15 @@ struct PageDescription {
         bool steps = false;
         infra::Percent fill{};
         friend bool operator==(const Row&, const Row&) = default;
+
+        static constexpr std::string_view kInForce = "Current";
+
+        [[nodiscard]] static Row of(RowKind kind, std::string_view label) noexcept {
+            Row r{};
+            r.kind = kind;
+            (void)r.label.assign(label);
+            return r;
+        }
     };
 
     FixedStr<48, StrFit::Clip> title{};

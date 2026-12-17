@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <format>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -216,6 +215,18 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     };
     const cores::CoreGrant grant{*terms_.vfs, services, ask.manifest};
     slot.core = row ? row->make(profile, grant) : cores::make_generic(profile, grant);
+
+    if (slot.core == nullptr) {
+        drop_unbuilt_sector_();
+        slot.slot_servants = {};
+        slot.disk_servants = {};
+        slot.save_store.reset();
+        for (std::optional<CoreWindow>& window : slot.windows)
+            window.reset();
+        slot.fed_ring.reset();
+        publish_counts_();
+        return {.outcome = Built::Refused, .err = Errc::contract};
+    }
     const proto::CoreBaySlot at = xthread::index_as<proto::CoreBaySlot>(*bay_.index_of(&slot));
 
     const proto::BuildGeneration released = infra::at_index(levels_.released_gen, at);
@@ -225,52 +236,43 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     slot.gen = gen_;
     ++counts_.builds;
 
-    if (!(slot.core && sector().adopt_claim(LwLendKey{}, gen_)))
+    if (!sector().adopt_claim(LwLendKey{}, gen_))
         drop_unbuilt_sector_();
 
-    if (slot.core)
-        grant_ocram_sector_(ask.irqs, profile, ask.fabric_gen, gen_, ask.conf_gen);
-    if (slot.core)
-        grant_pad_(ask.lw, profile, ask.terms, ask.fabric_gen, gen_, ask.lw_presence);
+    grant_ocram_sector_(ask.irqs, profile, ask.fabric_gen, gen_, ask.conf_gen);
+    grant_pad_(ask.lw, profile, ask.terms, ask.fabric_gen, gen_, ask.lw_presence);
 
-    if (slot.core) {
-        if (ocram_.has_osd()) {
-            grant_ocram_osd_(ask.fabric_gen, gen_);
-        } else {
-            grant_osd_(ask.lw, profile, ask.fabric_gen, gen_, ask.lw_presence);
-        }
+    if (ocram_.has_osd()) {
+        grant_ocram_osd_(ask.fabric_gen, gen_);
+    } else {
+        grant_osd_(ask.lw, profile, ask.fabric_gen, gen_, ask.lw_presence);
     }
-    if (slot.core)
-        grant_sys_(ask.irqs, ask.lw, ask.fabric_gen, gen_, ask.lw_presence);
+    grant_sys_(ask.irqs, ask.lw, ask.fabric_gen, gen_, ask.lw_presence);
 
-    if (slot.core)
-        grant_ocram_lane_(ask.irqs);
-    lane_ = slot.core ? find_lane_(ask.lw, ask.lw_presence) : std::nullopt;
+    grant_ocram_lane_(ask.irqs);
+    lane_ = find_lane_(ask.lw, ask.lw_presence);
 
-    slot.routes.osd = slot.core && ocram_osd().built_as(gen_)
+    slot.routes.osd = ocram_osd().built_as(gen_)
         ? Carrier::Ocram
-        : (slot.core && osd().built_as(gen_) ? Carrier::Lw : Carrier::Spi);
+        : (osd().built_as(gen_) ? Carrier::Lw : Carrier::Spi);
 
-    slot.routes.pads = slot.core && pad().built_as(gen_) ? Carrier::Lw : Carrier::Spi;
+    slot.routes.pads = pad().built_as(gen_) ? Carrier::Lw : Carrier::Spi;
 
-    slot.routes.off_link_slots = slot.core && sector().built_as(gen_)
-        ? sector().held()->bridge_slots()
-        : proto::BlockSlotMask{};
+    slot.routes.off_link_slots = sector().built_as(gen_) ? sector().held()->bridge_slots()
+                                                         : proto::BlockSlotMask{};
 
-    if (slot.core && ocram_sector().built_as(gen_))
+    if (ocram_sector().built_as(gen_))
         slot.routes.off_link_slots = ocram_sector().held()->bridge_slots();
 
-    const bool events = slot.core && ocram_sector().built_as(gen_) && ocram_sector().held()->events;
+    const bool events = ocram_sector().built_as(gen_) && ocram_sector().held()->events;
     slot.routes.events = events ? Carrier::Ocram : Carrier::Spi;
-    slot.routes.status = slot.core && sys().built_as(gen_)
-        ? Carrier::Lw
-        : (events ? Carrier::Ocram : Carrier::Spi);
+    slot.routes.status = sys().built_as(gen_) ? Carrier::Lw
+                                              : (events ? Carrier::Ocram : Carrier::Spi);
 
-    slot.routes.downloads = slot.core && download_lane_ && download_lane_->granted()
-        ? Carrier::Ocram
-        : Carrier::Spi;
+    slot.routes.downloads = download_lane_ && download_lane_->granted() ? Carrier::Ocram
+                                                                        : Carrier::Spi;
 
-    slot.frame_lane = slot.core ? grant_frame_lane_() : OcramFrameGrant{};
+    slot.frame_lane = grant_frame_lane_();
     slot.routes.frames = slot.frame_lane.granted() ? Carrier::Ocram : Carrier::Spi;
 
     slot.routes.declared_slots = ask.mount_slots.united(profile_slot_mask(profile));
@@ -647,9 +649,6 @@ bool CoreBuilder::card_admitted(
     proto::SlotIndex block_slot
 ) noexcept {
 
-    if (profile.saves_by_channel)
-        return false;
-
     const bool save_slot = std::ranges::any_of(profile.slots, [&](const auto& s) noexcept {
         return s.index.block_slot() == card.slot && s.writable && s.role == cores::SlotRole::Save;
     });
@@ -959,8 +958,7 @@ std::array<MountSlot, SectorGrantBody::kCards> CoreBuilder::grant_mounts_(
         const auto save = std::ranges::find_if(profile.slots, [&](const auto& s) noexcept {
             return shape->names(s.index.block_slot());
         });
-        const bool admitted = !profile.saves_by_channel
-            && save != profile.slots.end()
+        const bool admitted = save != profile.slots.end()
             && save->writable
             && save->role == cores::SlotRole::Save
             && !(profile.sector_program && shape->names(profile.sector_program->slot()))
@@ -1121,23 +1119,13 @@ Ex<LwSys> CoreBuilder::grant_sys(
 void CoreBuilder::pin_sys_line_(os::UioLine line) noexcept {
     if (terms_.doorbell_cpus.empty() || terms_.doorbell_nodes.node_prefix.empty())
         return;
-    std::array<char, kNodeNameCap> name{};
 
-    const auto written = std::format_to_n(
-        name.data(),
-        std::ssize(name),
-        "{}{}",
-        terms_.doorbell_nodes.node_prefix,
-        terms_.doorbell_nodes.f2h_of(line).text().view()
-    );
-    if (written.size >= std::ssize(name)) {
+    const auto name = terms_.doorbell_nodes.node_name(line);
+    if (!name) {
         ++counts_.sys_pin_refusals;
         return;
     }
-    const hal::IrqPin pin{
-        .action = std::string_view(name.data(), static_cast<std::size_t>(written.size)),
-        .cpus = terms_.doorbell_cpus
-    };
+    const hal::IrqPin pin{.action = name->view(), .cpus = terms_.doorbell_cpus};
     if (hal::pin_irq_affinity(pin, terms_.proc_root).outcome != hal::IrqPinOutcome::Applied) {
         ++counts_.sys_pin_refusals;
     }

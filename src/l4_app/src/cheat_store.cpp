@@ -5,6 +5,7 @@
 #include <cstring>
 #include <span>
 
+#include "infra/ascii.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "svc/vfs.h"
@@ -35,18 +36,7 @@ static_assert(CheatRecord::kNameCap == 256, "req: cheat_rec_t::name is char[256]
 namespace {
 
 bool name_less(const CheatRecord& a, const CheatRecord& b) noexcept {
-    const std::string_view x = a.name.view();
-    const std::string_view y = b.name.view();
-    const std::size_t n = x.size() < y.size() ? x.size() : y.size();
-    for (std::size_t i = 0; i < n; ++i) {
-        const auto cx = static_cast<unsigned char>(x[i]);
-        const auto cy = static_cast<unsigned char>(y[i]);
-        const int lx = cx >= 'A' && cx <= 'Z' ? cx + ('a' - 'A') : cx;
-        const int ly = cy >= 'A' && cy <= 'Z' ? cy + ('a' - 'A') : cy;
-        if (lx != ly)
-            return lx < ly;
-    }
-    return x.size() < y.size();
+    return infra::icompare(a.name.view(), b.name.view()) < 0;
 }
 
 std::string compose_dir(std::string_view core, std::string_view suffix) {

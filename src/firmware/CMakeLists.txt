@@ -12,6 +12,8 @@ add_library(mister_fw_assembly STATIC
   diag_main.cpp
   disc_io_block.cpp
   diag_sampler.cpp
+  log_lane_drain.cpp
+  round_trace_voice.cpp
   host_vitals_probe.cpp
   fabric_gate.cpp
   hub.cpp
@@ -32,6 +34,7 @@ add_library(mister_fw_assembly STATIC
   recorder_wires.cpp
   replay_block.cpp
   report.cpp
+  screenshot_drain.cpp
   surface_block.cpp
   surface_wires.cpp
   rt_setup.cpp

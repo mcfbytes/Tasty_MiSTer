@@ -10,6 +10,7 @@
 
 #include "hal/ocram_slot_binds.h"
 #include "hal/reg_field.h"
+#include "hal/reg_word.h"
 #include "infra/affine.h"
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
@@ -22,8 +23,8 @@ using ::mister::infra::affine::operator/;
 using ::mister::infra::affine::operator+=;
 using ::mister::infra::affine::operator-=;
 
-inline constexpr unsigned kHalfBits = 16;
-inline constexpr std::uint32_t kHalfMask = 0x0000'FFFFu;
+inline constexpr RegField<std::uint32_t> kHighHalf{16, 0xFFFF};
+inline constexpr RegField<std::uint32_t> kLowHalf{0, 0xFFFF};
 
 enum class Ring : std::uint8_t { Pad = 0, Lane = 1, Osd = 2, Evt = 3, Sector = 4, kCount = 5 };
 
@@ -46,6 +47,10 @@ struct Words {
     }
 
     [[nodiscard]] constexpr std::uint16_t word() const noexcept { return v; }
+
+    [[nodiscard]] constexpr std::uint32_t under(std::uint32_t high_bits) const noexcept {
+        return high_bits | v;
+    }
 
     [[nodiscard]] static constexpr Words of(std::size_t n) noexcept {
         return Words{static_cast<std::uint16_t>(n)};
@@ -94,6 +99,8 @@ struct RingIndex {
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept { return v; }
 
+    [[nodiscard]] constexpr RegWord register_word() const noexcept { return RegWord{v}; }
+
     friend constexpr bool operator==(RingIndex, RingIndex) = default;
     friend constexpr auto operator<=>(RingIndex, RingIndex) = default;
 };
@@ -108,7 +115,7 @@ struct ImageRows {
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0u; }
 
     [[nodiscard]] static constexpr ImageRows from_high_half(std::uint32_t word) noexcept {
-        return ImageRows{static_cast<std::uint16_t>(word >> kHalfBits)};
+        return ImageRows{static_cast<std::uint16_t>(kHighHalf.get(word))};
     }
 
     friend constexpr bool operator==(ImageRows, ImageRows) = default;
@@ -132,7 +139,7 @@ struct ImageRowBytes {
     }
 
     [[nodiscard]] static constexpr ImageRowBytes from_low_half(std::uint32_t word) noexcept {
-        return ImageRowBytes{static_cast<std::uint16_t>(word & kHalfMask)};
+        return ImageRowBytes{static_cast<std::uint16_t>(kLowHalf.get(word))};
     }
 
     friend constexpr bool operator==(ImageRowBytes, ImageRowBytes) = default;
@@ -271,6 +278,8 @@ struct BindSet {
     [[nodiscard]] constexpr BindSet with(Ring r) const noexcept { return BindSet{v | ring_bit(r)}; }
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept { return v; }
+
+    [[nodiscard]] constexpr RegWord register_word() const noexcept { return RegWord{v}; }
 
     [[nodiscard]] constexpr bool sector_mux() const noexcept { return (v & kSectorMux) != 0u; }
 

@@ -18,7 +18,7 @@
 #include "app/recents/ui_write_lane.h"
 #include "ui/engine_map_docs.h"
 #include "ui/hd_advanced_plans.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/hd_rows/hd_gated_row.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_arg.h"
@@ -108,11 +108,7 @@ std::string lock_pattern(const RosterEntry& e) {
 }
 
 std::optional<std::string> entry_text(const SettingsPort& port, svc::SettingId id, EntryIndex at) {
-    const std::optional<svc::SettingValue> v = svc::setting_entry_in(
-        port.config().values(),
-        id,
-        at
-    );
+    const std::optional<svc::SettingValue> v = svc::setting_entry_in(port.config(), id, at);
     if (!v)
         return std::nullopt;
     return std::string(v->as_text().value_or(std::string_view{}));
@@ -624,8 +620,8 @@ Transition HdDevicePlan::fact_select_(Fact f) {
             if (!now)
                 break;
 
-            if (!forget_until_ || *now >= *forget_until_) {
-                forget_until_ = *now + kForgetWindow;
+            if (!forget_until_ || forget_until_->expired_at(*now)) {
+                forget_until_ = os::Deadline::at_point(*now + kForgetWindow);
                 return Transition{};
             }
             forget_until_.reset();
@@ -732,7 +728,7 @@ bool HdDevicePlan::spinner_on_() const {
 bool HdDevicePlan::list_busy_() const {
     TASTY_SEAT_BODY(HdDevicePlan);
     const std::optional<os::RawMonotonicClock::time_point> now = access_.now();
-    return list_until_ && now && *now < *list_until_;
+    return list_until_ && now && !list_until_->expired_at(*now);
 }
 
 bool HdDevicePlan::write_entry_(svc::SettingId id, const svc::SettingEdit& edit) {
@@ -744,7 +740,7 @@ bool HdDevicePlan::write_entry_(svc::SettingId id, const svc::SettingEdit& edit)
     if (!access_.write(id, edit))
         return false;
     if (const std::optional<os::RawMonotonicClock::time_point> now = access_.now())
-        list_until_ = *now + kListWait;
+        list_until_ = os::Deadline::at_point(*now + kListWait);
     return true;
 }
 

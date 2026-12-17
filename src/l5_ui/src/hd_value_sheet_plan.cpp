@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "app/hd/page_description.h"
 #include "infra/opt_ref.h"
 #include "ui/hd_label.h"
 #include "ui/option_host.h"
@@ -16,8 +17,6 @@ namespace {
 
 using Row = app::hd::PageDescription::Row;
 using RowKind = app::hd::PageDescription::RowKind;
-
-constexpr std::string_view kCurrentValue = "Current";
 
 }
 
@@ -98,11 +97,9 @@ std::optional<RowKey> HdValueSheetPlan::ValueRow::key() const {
 
 Row HdValueSheetPlan::ValueRow::describe(const RowCx&) const {
     TASTY_SEAT_BODY(ValueRow);
-    Row r{};
-    r.kind = RowKind::Action;
-    (void)r.label.assign(label_);
+    Row r = Row::of(RowKind::Value, label_);
     if (plan_.current_() == value_)
-        (void)r.value.assign(kCurrentValue);
+        (void)r.value.assign(Row::kInForce);
     return r;
 }
 

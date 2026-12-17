@@ -16,14 +16,7 @@ namespace {
 }
 
 [[nodiscard]] std::string_view trim(std::string_view s) noexcept {
-    std::size_t b = 0;
-    while (b < s.size() && (s[b] == ' ' || s[b] == '\t'))
-        ++b;
-    s.remove_prefix(b);
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) {
-        s.remove_suffix(1);
-    }
-    return s;
+    return infra::trim_end_matches(infra::trim_start_matches(s, " \t"), "\n\r ");
 }
 
 [[nodiscard]] std::int32_t parse_int(std::string_view s) noexcept {

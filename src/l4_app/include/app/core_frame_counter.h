@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 #include "app/core_frame_record.h"
@@ -28,7 +29,7 @@ public:
         infra::OptRef<CoreFrameCell> out{};
     };
 
-    static constexpr std::int64_t kRebaseNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kRebaseNs{1'000'000'000};
 
     static constexpr proto::FioWordCount kMaxRoundWords = proto::link::FrameCounterRead::kReadWords;
 

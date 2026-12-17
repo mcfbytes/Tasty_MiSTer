@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/uart_performer.h"
 
-#include <unistd.h>
-
 #include <optional>
 #include <string_view>
 
 #include "app/midi_link_facts.h"
 #include "app/process_integration.h"
+#include "os/file_create.h"
 
 namespace mister::app {
 namespace {
@@ -21,7 +20,7 @@ constexpr const char* kRbfNameFile = "/tmp/RBFNAME";
 void UartPerformer::on(const UartHandoff::MidiLink& a) {
     TASTY_SEAT_BODY(UartPerformer);
     for (const char* p : kMidiLinkRemovalOrder)
-        (void)::unlink(p);
+        (void)os::remove_file(p);
     const std::optional<std::string_view> sentinel = midi_link_facts(a.mode).sentinel;
     if (sentinel.has_value())
         (void)proc::write_tmp_handoff(sentinel->data(), std::string_view{});

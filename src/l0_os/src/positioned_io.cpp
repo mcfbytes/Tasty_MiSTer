@@ -2,6 +2,7 @@
 #include "os/positioned_io.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -63,6 +64,21 @@ static_assert(sizeof(::off_t) == sizeof(std::int64_t), "_FILE_OFFSET_BITS=64: wa
     const int rc = ::posix_fadvise(fd.get(), at.v, len.v, hint);
     if (rc != 0)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc));
+    return {};
+}
+
+[[nodiscard]] Ex<ByteSize> file_size(const UniqueFd& fd) noexcept {
+    struct stat st{};
+    if (::fstat(fd.get(), &st) != 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return ByteSize::of_bytes(static_cast<std::uint64_t>(st.st_size));
+}
+
+[[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept {
+    if (::ftruncate(fd.get(), 0) != 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
     return {};
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/launcher_latch.h"
 
-#include <sys/stat.h>
+#include "os/file_create.h"
 
 namespace mister::app {
 
@@ -14,8 +14,7 @@ void LauncherLatch::latch(
     demand_.profile = infra::OptRef<const launcher::LauncherProfile>{l};
     const svc::SearchPolicy root{svc::search::kRootOnly, true};
     if (auto p = vfs_.resolve(l.program, root); p) {
-        struct ::stat st = {};
-        if (::stat(p->c_str(), &st) == 0 && S_ISREG(st.st_mode))
+        if (os::path_kind(p->c_str()) == os::PathKind::Regular)
             (void)demand_.program.assign(*p);
     }
     UiRequest::LoadCore request{.xml = XmlKind::Rbf};
@@ -50,7 +49,7 @@ void LauncherLatch::publish(
     demand_.scanout_core = demand_.front_end
         && !image_.empty()
         && same_image_name(pending_path, image_.view());
-    ++demand_.core_gen;
+    demand_.core_gen = demand_.core_gen.next();
     cell_->publish(demand_);
     if (wake_)
         wake_->kick_if_armed();
@@ -64,7 +63,7 @@ void LauncherLatch::withdraw() noexcept {
         return;
     demand_.front_end = false;
     demand_.scanout_core = false;
-    ++demand_.core_gen;
+    demand_.core_gen = demand_.core_gen.next();
     cell_->publish(demand_);
     if (wake_)
         wake_->kick_if_armed();

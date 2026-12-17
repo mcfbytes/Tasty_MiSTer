@@ -396,7 +396,7 @@ std::string PlanWalk::home_dir(std::string_view dir) const {
             return r->substr(root.size() + 1);
         return *r;
     }
-    std::string home = "games/";
+    std::string home{svc::kGamesPrefix};
     home.append(name);
     return home;
 }
@@ -531,7 +531,7 @@ Ex<void> PlanWalk::add_fill() {
     const neogeo::FileIndex fill_index = neogeo::FileIndex::Fill;
     row.index = fill_index.wide();
     row.place = WindowSpot{.slot = neogeo::kMemWindowSlot};
-    row.fill = std::byte{neogeo::kFillPattern};
+    row.fill = neogeo::kFillPattern;
     row.extent = proto::FileSize{neogeo::kFillBytes};
     row.notify = neogeo::make_notify(fill_index, neogeo::kFillBytes, true);
     return {};

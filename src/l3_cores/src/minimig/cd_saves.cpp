@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "cores/fnv1a64.h"
+#include "infra/path_parts.h"
 #include "svc/card_dirs.h"
 
 namespace mister::cores::minimig {
@@ -55,11 +56,6 @@ Fnv1aHex digest_of(CdSave which, std::string_view name) noexcept {
     return out;
 }
 
-std::string_view basename_of(std::string_view path) noexcept {
-    const std::size_t slash = path.rfind('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
-
 }
 
 SavePath cd_save_path(CdSave which, std::string_view disc_path) noexcept {
@@ -72,7 +68,7 @@ SavePath cd_save_path(CdSave which, std::string_view disc_path) noexcept {
         && out.append("/")
         && out.append(p.prefix)
         && out.append("-")
-        && out.append(digest_of(which, basename_of(disc_path)).view())
+        && out.append(digest_of(which, infra::basename(disc_path)).view())
         && out.append(".")
         && out.append(p.extension);
     if (!ok)

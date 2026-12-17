@@ -12,12 +12,11 @@
 #include "svc/input/wheel_types.h"
 
 namespace mister::svc {
-struct ConfigValues;
+class ConfigSnapshot;
 }
 
 namespace mister::svc::input {
 
-class InputDevice;
 struct NodeFacts;
 
 struct DeviceRoleRules {
@@ -31,7 +30,7 @@ struct DeviceRoleRules {
     [[nodiscard]] bool enumerates_as(const DeviceRoleRules& other) const noexcept;
 };
 
-[[nodiscard]] DeviceRoleRules parse_role_rules(const ConfigValues& v) noexcept;
+[[nodiscard]] DeviceRoleRules parse_role_rules(const ConfigSnapshot& cfg) noexcept;
 
 enum class WheelCentring : std::uint8_t { None, Autocentre, Spring };
 
@@ -47,7 +46,5 @@ enum class WheelCentring : std::uint8_t { None, Autocentre, Spring };
     VidPidKey device,
     QuirkId quirk
 ) noexcept;
-
-void apply_wheel_setup(InputDevice& d, const DeviceRoleRules& rules) noexcept;
 
 }

@@ -14,6 +14,7 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "os/deadline.h"
 #include "os/raw_monotonic_clock.h"
 #include "svc/config/setting_edit.h"
 #include "svc/config/setting_id.h"
@@ -129,9 +130,9 @@ private:
     svc::SettingNumber deadzone_{};
 
     bool wheel_ = false;
-    std::optional<os::RawMonotonicClock::time_point> forget_until_{};
+    std::optional<os::Deadline> forget_until_{};
     std::optional<svc::SettingNumber> deadzone_pending_{};
-    std::optional<os::RawMonotonicClock::time_point> list_until_{};
+    std::optional<os::Deadline> list_until_{};
     std::vector<std::unique_ptr<IRow>> inner_;
     std::vector<std::unique_ptr<IRow>> owned_;
     std::vector<std::reference_wrapper<IRow>> refs_;

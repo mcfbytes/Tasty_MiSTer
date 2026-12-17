@@ -8,6 +8,8 @@
 #include <system_error>
 #include <utility>
 
+#include "infra/parse_int.h"
+
 namespace mister::svc::video {
 
 namespace {
@@ -21,8 +23,7 @@ constexpr std::string_view kLineBreaks = "\r\n";
 constexpr std::string_view kBlanks = " \t\v\f";
 constexpr std::string_view kHexPrefixLower = "0x";
 constexpr std::string_view kHexPrefixUpper = "0X";
-
-enum class Radix : std::uint8_t { Decimal = 10, Hex = 16 };
+using infra::Radix;
 constexpr char kCsyncOff = '0';
 constexpr char kCsyncOn = '1';
 

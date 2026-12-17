@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/mra/arcade_core.h"
+#include "cores/mra_types.h"
 
 #include <memory>
 #include <span>

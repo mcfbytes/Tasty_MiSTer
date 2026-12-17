@@ -6,6 +6,7 @@
 
 #include "cores/tas/movie_archive.h"
 #include "cores/tas/movie_codec.h"
+#include "infra/ascii.h"
 #include "infra/prelude.h"
 
 namespace mister::cores::tas {
@@ -14,13 +15,11 @@ namespace {
 using CR = MovieRefusal;
 
 constexpr unsigned char kFirstPrintable = 0x20;
-constexpr unsigned char kDel = 0x7F;
 constexpr std::size_t kEscapeBytes = 2;
 constexpr std::size_t kLineFrameBytes = 2;
 
 bool printable(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    return u >= kFirstPrintable && u != kDel;
+    return !infra::ascii_control(c);
 }
 
 bool all_printable(std::string_view s) noexcept {

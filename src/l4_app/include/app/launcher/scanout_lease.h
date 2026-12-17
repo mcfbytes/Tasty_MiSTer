@@ -15,6 +15,7 @@
 #include "infra/seat.h"
 #include "infra/unique_fd.h"
 #include "infra/tally.h"
+#include "os/deadline.h"
 #include "os/raw_monotonic_clock.h"
 #include "svc/types.h"
 
@@ -60,7 +61,7 @@ public:
     [[nodiscard]] bool awaiting_hold() const noexcept { return grant_by_.has_value(); }
 
     [[nodiscard]] std::optional<os::RawMonotonicClock::time_point> due() const noexcept {
-        return grant_by_;
+        return grant_by_.transform(&os::Deadline::at);
     }
 
     [[nodiscard]] const Tally& tally() const noexcept { return n_; }
@@ -84,7 +85,7 @@ private:
     bool request_waiting_ = false;
     bool burst_in_flight_ = false;
     std::optional<UioBurst> held_ask_{};
-    std::optional<os::RawMonotonicClock::time_point> grant_by_{};
+    std::optional<os::Deadline> grant_by_{};
     Tally n_{};
 };
 

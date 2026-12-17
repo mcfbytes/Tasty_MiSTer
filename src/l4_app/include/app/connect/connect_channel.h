@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <utility>
 
 #include "app/connect/connect_cells.h"
 #include "infra/xthread/inbox.h"
+#include "infra/mint_guard.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -181,29 +181,21 @@ public:
     ConnectChannel& operator=(const ConnectChannel&) = delete;
 
     [[nodiscard]] Sender sender() noexcept {
-        if (std::exchange(sender_minted_, true))
-            return Sender{};
-        return Sender{requests_};
+        return minted_.mint(infra::MintGuard::End::first) ? Sender{requests_} : Sender{};
     }
 
     [[nodiscard]] Viewer viewer() noexcept {
-        if (std::exchange(viewer_minted_, true))
-            return Viewer{};
-        return Viewer{cells_};
+        return minted_.mint(infra::MintGuard::End::second) ? Viewer{cells_} : Viewer{};
     }
 
     [[nodiscard]] Server server() noexcept {
-        if (std::exchange(server_minted_, true))
-            return Server{};
-        return Server{requests_, cells_};
+        return minted_.mint(infra::MintGuard::End::third) ? Server{requests_, cells_} : Server{};
     }
 
 private:
     Requests requests_;
     Cells cells_{};
-    bool sender_minted_ = false;
-    bool viewer_minted_ = false;
-    bool server_minted_ = false;
+    infra::MintGuard minted_{};
 };
 
 }

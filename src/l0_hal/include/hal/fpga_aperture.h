@@ -21,8 +21,10 @@ struct FpgaAperture {
 
     FabricAddr fabric_base;
 
+    [[nodiscard]] constexpr bool sourced() const noexcept { return region.len != 0; }
+
     [[nodiscard]] constexpr std::optional<os::PhysAddr> translate(FabricBytes off) const noexcept {
-        if (region.len == 0)
+        if (!sourced())
             return std::nullopt;
         return (FabricAddr{} + off).folded_into(region.phys, mask);
     }
@@ -34,7 +36,7 @@ struct FpgaAperture {
         std::uint64_t len,
         const char* name = "load-window"
     ) const {
-        if (region.len == 0)
+        if (!sourced())
             return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
         if (len == 0)
             return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
@@ -46,7 +48,7 @@ struct FpgaAperture {
     }
 
     [[nodiscard]] constexpr FabricSpan fabric_span() const noexcept {
-        if (region.len == 0)
+        if (!sourced())
             return {};
         const std::optional<FabricBytes> extent = FabricBytes::of(os::MapLength{region.len});
         const std::optional<FabricAddr> end = extent ? fabric_base.checked_advanced(*extent)
@@ -75,7 +77,7 @@ struct FpgaAperture {
     }
 
     [[nodiscard]] consteval std::optional<FabricAddr> declared_core_name(os::PhysAddr a) const {
-        if (region.len == 0)
+        if (!sourced())
             return std::nullopt;
         if (const std::optional<os::MapLength> into = a.past(region.phys)) {
             const std::optional<FabricBytes> off = FabricBytes::of(*into);
@@ -101,7 +103,7 @@ constexpr std::optional<os::PhysAddr> FabricAddr::physical_in(
 }
 
 [[nodiscard]] constexpr Ex<os::PhysAddr> FpgaAperture::physical_of(FabricAddr addr) const {
-    if (region.len == 0)
+    if (!sourced())
         return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
     const std::optional<os::PhysAddr> at = addr.physical_in(*this);
     if (!at)

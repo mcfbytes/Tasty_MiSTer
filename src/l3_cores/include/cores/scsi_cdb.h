@@ -7,7 +7,9 @@
 #include <optional>
 #include <span>
 
+#include "cores/scsi_status.h"
 #include "infra/endian.h"
+#include "infra/listed_enum.h"
 #include "infra/run.h"
 #include "proto/types.h"
 
@@ -40,13 +42,8 @@ inline constexpr std::array<ScsiOpcode, 10> kScsiOpcodes{
 };
 
 [[nodiscard]] constexpr std::optional<ScsiOpcode> opcode_of(std::uint8_t raw) noexcept {
-    for (const ScsiOpcode op : kScsiOpcodes)
-        if (static_cast<std::uint8_t>(op) == raw)
-            return op;
-    return std::nullopt;
+    return infra::listed_enum_of(kScsiOpcodes, raw);
 }
-
-enum class ScsiStatus : std::uint8_t { Good = 0x00, Check = 0x02 };
 
 enum class SenseCode : std::uint8_t {
     None = 0x00,

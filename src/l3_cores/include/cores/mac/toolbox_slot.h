@@ -14,6 +14,7 @@
 #include "cores/host_file_server.h"
 #include "cores/mac/blue_scsi_wire.h"
 #include "cores/mailbox_req_id.h"
+#include "infra/byte_count.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -57,8 +58,12 @@ public:
             if (block == kCommandLba) {
                 std::memcpy(out.data(), status_.data(), std::min(out.size(), status_.size()));
             } else if (block - kPayloadLba < kReplyBlocks) {
-                const std::size_t from = kBlueScsiBlock.window_bytes(block - kPayloadLba);
-                std::memcpy(out.data(), reply_.data() + from, out.size());
+                const infra::ByteCount from = kBlueScsiBlock.window_count(block - kPayloadLba);
+                std::memcpy(
+                    out.data(),
+                    from.past_in(std::span<const std::byte>{reply_}).data(),
+                    out.size()
+                );
             }
         }
         return infra::ByteCount{dst.size()};
@@ -79,8 +84,8 @@ public:
             );
             if (block - kCommandLba > kTailBlocks)
                 continue;
-            const std::size_t to = kBlueScsiBlock.window_bytes(block - kCommandLba);
-            std::memcpy(request_.data() + to, in.data(), in.size());
+            const infra::ByteCount to = kBlueScsiBlock.window_count(block - kCommandLba);
+            std::memcpy(to.past_in(std::span<std::byte>{request_}).data(), in.data(), in.size());
             command = command || block == kCommandLba;
         }
         if (command)

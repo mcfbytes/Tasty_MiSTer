@@ -65,15 +65,6 @@ std::optional<TwoMgImage::Header> TwoMgImage::Header::parse(
     };
 }
 
-TwoMgImage::TwoMgImage(
-    std::unique_ptr<IDiskImage> file,
-    proto::FileOffset payload,
-    proto::FileSize extent
-) noexcept
-    : file_(std::move(file)),
-      payload_(payload),
-      extent_(extent) {}
-
 Ex<std::unique_ptr<IDiskImage>> TwoMgImage::open(
     std::unique_ptr<IDiskImage> file,
     PayloadReach reach
@@ -94,30 +85,9 @@ Ex<std::unique_ptr<IDiskImage>> TwoMgImage::open(
     const proto::FileSize past = h->payload.remaining_in(size);
     const proto::FileSize extent = reach == PayloadReach::Declared ? h->declared
                                                                    : (past.empty() ? size : past);
-    return std::unique_ptr<IDiskImage>{new TwoMgImage(std::move(file), h->payload, extent)};
-}
-
-FileSize TwoMgImage::size() const noexcept {
-    TASTY_SEAT_BODY(TwoMgImage);
-    return extent_;
-}
-
-bool TwoMgImage::writable() const noexcept {
-    TASTY_SEAT_BODY(TwoMgImage);
-    return file_->writable();
-}
-
-Ex<infra::ByteCount> TwoMgImage::read_at(proto::FileOffset at, std::span<std::byte> dst) {
-    TASTY_SEAT_BODY(TwoMgImage);
-    if (!extent_.holds(at))
-        return infra::ByteCount{};
-    const proto::FileSize into = at - proto::kFileStart;
-    return file_->read_at(payload_ + into, infra::affine::first_clamped(dst, extent_ - into));
-}
-
-Ex<infra::ByteCount> TwoMgImage::write_at(proto::FileOffset at, std::span<const std::byte> src) {
-    TASTY_SEAT_BODY(TwoMgImage);
-    return file_->write_at(payload_ + (at - proto::kFileStart), src);
+    return std::unique_ptr<IDiskImage>{
+        std::make_unique<PayloadWindowImage>(std::move(file), h->payload, extent)
+    };
 }
 
 }

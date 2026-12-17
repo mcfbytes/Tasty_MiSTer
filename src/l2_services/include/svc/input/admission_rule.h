@@ -5,6 +5,7 @@
 #include <span>
 #include <string_view>
 
+#include "svc/input/device_identity.h"
 #include "svc/input/quirk_id.h"
 #include "svc/types.h"
 
@@ -38,6 +39,10 @@ struct NodeFacts {
     Vid vid{};
     Pid pid{};
     std::string_view name{};
+
+    [[nodiscard]] static NodeFacts of(const DeviceIdentity& id) noexcept {
+        return NodeFacts{id.vid, id.pid, id.name};
+    }
 };
 
 struct Admission {

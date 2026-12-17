@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 
 #include "infra/prelude.h"
 #include "proto/uio_opcodes.h"
@@ -19,15 +18,6 @@ constexpr std::array<BusDevice, 3> kServiceOrder{BusDevice::Ide0, BusDevice::Ide
 constexpr IdeUnit::Channel kFirstChannel{0};
 constexpr IdeUnit::Channel kSecondChannel{1};
 constexpr hal::LinkWord kCddaOut = proto::word(proto::UioOp::DmaWrite);
-
-constexpr std::uint16_t wire_len(infra::ByteCount n) noexcept {
-    return static_cast<std::uint16_t>(n.v);
-}
-
-static_assert(
-    proto::kDiskActBytes <= std::numeric_limits<std::uint16_t>::max(),
-    "an act's length field carries one block"
-);
 
 [[nodiscard]] constexpr bool cdda_only(proto::ReplyWord head) noexcept {
     return head.intersects(kCddaRequest) && !head.intersects(kBusRequests);
@@ -195,8 +185,7 @@ proto::DiskAct BusServant::cdda_act_(std::span<std::byte, proto::kDiskActBytes> 
     if (!piece)
         return proto::DiskAct::none();
     std::ranges::copy(piece->bytes, bytes.begin());
-    return proto::DiskAct::out(kCddaOut, wire_len(infra::ByteCount{piece->bytes.size()}))
-        .at(kCddaPort);
+    return proto::DiskAct::out(kCddaOut, infra::ByteCount{piece->bytes.size()}).at(kCddaPort);
 }
 
 proto::DiskAct BusServant::start_cdda_(

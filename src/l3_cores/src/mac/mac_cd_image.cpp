@@ -8,6 +8,8 @@
 #include "cores/mac/image_ext.h"
 #include "cores/mac/mac_windows.h"
 #include "infra/byte_view.h"
+#include "infra/error.h"
+#include "svc/disc/disc_engine.h"
 
 namespace mister::cores::mac {
 
@@ -30,10 +32,6 @@ constexpr svc::disc::CuePolicy kCuePolicy{
     .sub_naming = svc::disc::CuePolicy::SubNaming::None,
     .program = svc::disc::CuePolicy::Program::SentinelExclusive,
 };
-
-[[nodiscard]] std::unexpected<Error> rejected() noexcept {
-    return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
-}
 
 [[nodiscard]] bool volume_descriptor(std::span<const std::byte> at) noexcept {
     constexpr std::string_view kIso{"\x01"
@@ -62,8 +60,8 @@ void MacCdImage::publish_() noexcept {
 
 void MacCdImage::close_() noexcept {
     file_.reset();
-    if (engine_ && engine_->mounted())
-        (void)engine_->unmount().has_value();
+    if (const auto engine = disc_.engine(); engine && engine->mounted())
+        (void)engine->unmount().has_value();
     served_ = Served::Nothing;
     data_track_.reset();
     sectors_ = {};
@@ -114,18 +112,17 @@ proto::FileSize MacCdImage::settle_(const svc::disc::Toc& toc) {
 }
 
 Ex<proto::FileSize> MacCdImage::open_disc_(std::string_view path) {
-    if (!engine_) {
-        auto built = svc::disc::DiscEngine::create(vfs_, kCuePolicy, prefetch_);
-        if (!built)
+    if (!disc_.engine()) {
+        if (auto built = disc_.create(vfs_, kCuePolicy); !built)
             return std::unexpected(built.error());
-        engine_.emplace(std::move(*built));
     }
-    if (auto mounted = engine_->mount(path); !mounted)
-        return rejected();
-    if (engine_->toc().last.empty())
-        return rejected();
+    svc::disc::DiscEngine& engine = *disc_.engine();
+    if (auto mounted = engine.mount(path); !mounted)
+        return std::unexpected(infra::refused(Errc::mount_failed));
+    if (engine.toc().last.empty())
+        return std::unexpected(infra::refused(Errc::mount_failed));
     served_ = Served::Disc;
-    return settle_(engine_->toc());
+    return settle_(engine.toc());
 }
 
 std::optional<MacCdImage::Layout> MacCdImage::probe_(svc::IFile& file) const {
@@ -170,10 +167,10 @@ std::optional<MacCdImage::Layout> MacCdImage::probe_(svc::IFile& file) const {
 Ex<proto::FileSize> MacCdImage::open_raw_(std::string_view path) {
     auto file = vfs_.open(path, svc::OpenMode::Read);
     if (!file)
-        return rejected();
+        return std::unexpected(infra::refused(Errc::mount_failed));
     const auto size = (*file)->size();
     if (!size)
-        return rejected();
+        return std::unexpected(infra::refused(Errc::mount_failed));
     const std::optional<Layout> found = probe_(**file);
     file_ = std::move(*file);
     if (!found || found->sector == kSector) {
@@ -209,7 +206,7 @@ void MacCdImage::read_sector_part_(
         return;
     }
     const svc::disc::Track& t = *data_track_;
-    const auto got = engine_->read_sector(t.start + (sector - proto::Lba{}), scratch_);
+    const auto got = disc_.engine()->read_sector(t.start + (sector - proto::Lba{}), scratch_);
     const proto::FileSize user = user_at_(
         t.type == svc::disc::TrackType::Mode2,
         proto::BlockSize{t.sector_size}
@@ -242,13 +239,14 @@ void MacCdImage::read_data_(proto::FileOffset at, std::span<std::byte> dst) {
 void MacCdImage::read_audio_(proto::Lba frame, std::span<std::byte> dst) {
     if (served_ != Served::Disc)
         return;
+    svc::disc::DiscEngine& engine = *disc_.engine();
     for (std::size_t done = 0; done + kFrameBytes <= dst.size();
          done += kFrameBytes, frame += kOneBlock) {
-        const auto track = engine_->track_for_lba(frame);
-        if (!track || engine_->toc().tracks[*track].type != svc::disc::TrackType::Cdda)
+        const auto track = engine.track_for_lba(frame);
+        if (!track || engine.toc().tracks[*track].type != svc::disc::TrackType::Cdda)
             continue;
         const std::span<std::byte> out = dst.subspan(done, kFrameBytes);
-        if (!engine_->read_raw_frame(frame, out))
+        if (!engine.read_raw_frame(frame, out))
             std::memset(out.data(), 0, out.size());
     }
 }

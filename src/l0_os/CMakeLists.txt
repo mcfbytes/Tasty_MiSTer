@@ -10,6 +10,7 @@ add_library(mister_os STATIC
   src/evdev.cpp
   src/linux_fbdev_probe.cpp
   src/file_create.cpp
+  src/file_lock.cpp
   src/framebuffer.cpp
   src/i2c_device.cpp
   src/kernel_rt_probe.cpp
@@ -17,7 +18,6 @@ add_library(mister_os STATIC
   src/mmio_region.cpp
   src/monotonic_clock.cpp
   src/nanosleep_delay.cpp
-  src/net_probe.cpp
   src/host_probe.cpp
   src/positioned_io.cpp
   src/process_id.cpp
@@ -87,6 +87,8 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/fbdev_probe.h
   os/linux_fbdev_probe.h
   os/file_create.h
+  os/file_lock.h
+  os/file_time.h
   os/framebuffer.h
   os/i2c_device.h
   os/kernel_rt.h
@@ -101,8 +103,6 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/mmio_region.h
   os/monotonic_clock.h
   os/nanosleep_delay.h
-  os/net_probe.h
-  os/host_values.h
   os/host_types.h
   os/card_facts.h
   os/card_name.h
@@ -125,6 +125,7 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/screen_types.h
   os/small_file.h
   os/stack_touch.h
+  os/stop_set.h
   os/sync.h
   os/system_reset.h
   os/linux_system_reset.h

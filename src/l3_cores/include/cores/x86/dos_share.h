@@ -111,7 +111,7 @@ private:
     std::map<ShareLockKey, Lock> locks_{};
     std::map<ShareFileKey, OpenFile> files_{};
     ShareLockKey next_lock_{};
-    ShareFileKey next_file_{ShareFileKey::kFirst};
+    ShareFileKey next_file_{ShareFileKey::first()};
 };
 
 }

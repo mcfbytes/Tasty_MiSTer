@@ -11,7 +11,8 @@
 #include "infra/seat.h"
 #include "hal/fpga_memory.h"
 #include "infra/prelude.h"
-#include "hal/boards_table.h"
+#include "hal/thread_map.h"
+#include "hal/types.h"
 
 namespace mister::app::capture {
 
@@ -70,10 +71,7 @@ private:
 };
 
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, ScalerFrameSource::kSeat).seat_policy.policy
-            == hal::SchedPolicy::Other;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, ScalerFrameSource::kSeat).policy == hal::SchedPolicy::Other,
     "the capture blocks; it cannot run under SCHED_FIFO"
 );
 static_assert(

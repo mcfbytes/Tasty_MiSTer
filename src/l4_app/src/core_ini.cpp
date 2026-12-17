@@ -106,18 +106,18 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
     if (!boot_pending_)
         return out;
 
-    if (cfg.values().waitmount[0] != '\0' && !cores::profile_for(conf_name).host.front_end) {
-        if (!wait_for_mount_(cfg.values().waitmount))
+    if (!cfg.waitmount().empty() && !cores::profile_for(conf_name).host.front_end) {
+        if (!wait_for_mount_(cfg.waitmount()))
             out.waitmount_exhausted = true;
     }
 
     load_known_dacs(vfs_);
     boot_handoff_.clear();
-    if (const launcher::LauncherProfile* l = launcher::launcher_for_main(cfg.values().main)) {
+    if (const launcher::LauncherProfile* l = launcher::launcher_for_main(cfg.main_binary())) {
         out.launcher = infra::OptRef<const launcher::LauncherProfile>{*l};
         return out;
     }
-    if (auto exe = alternate_executable(vfs_, cfg.values().main, self_exe_path())) {
+    if (auto exe = alternate_executable(vfs_, cfg.main_binary(), self_exe_path())) {
         boot_handoff_ = std::move(*exe);
     }
     return out;
@@ -197,8 +197,7 @@ void CoreIni::compose_in_force_() {
     } else {
         in_force_.cfg = saved_;
     }
-    auto_direct_video_ = svc::direct_video_of(in_force_.cfg.values().direct_video)
-        == svc::DirectVideo::Auto;
+    auto_direct_video_ = in_force_.cfg.direct_video() == svc::DirectVideo::Auto;
     if (auto_direct_video_ && dac_match_)
         in_force_.cfg = dac_laid_(in_force_.cfg);
     in_force_conf_ = conf_switches(in_force_.cfg);
@@ -225,10 +224,10 @@ CoreIni::TrialEffect CoreIni::trial_effect(const svc::IniEdit& edit) {
         return TrialEffect::WouldNotLay;
     probe_ = parse_ini_text(trial.text(), pass_names(), saved_);
 
-    if (dac_match_ && svc::direct_video_of(probe_.values().direct_video) == svc::DirectVideo::Auto)
+    if (dac_match_ && probe_.direct_video() == svc::DirectVideo::Auto)
         probe_ = dac_laid_(probe_);
     for (const svc::SettingTraits& t : svc::kSettingTraits) {
-        if (!svc::reads_alike(t.id, probe_.values(), in_force_.cfg.values()))
+        if (!svc::reads_alike(t.id, probe_, in_force_.cfg))
             return TrialEffect::Changes;
     }
     return TrialEffect::NoChange;

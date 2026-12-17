@@ -22,8 +22,8 @@ void PollReader::arm(bool declared, BindGeneration gen) noexcept {
 
         for (std::uint8_t i = 0; i < row.params; ++i) {
             const proto::PollParam p = proto::PollParam::of(i);
-            if (mirror_[p.slot()] != hal::LinkWord{} && push_(row.shape, p, hal::LinkWord{}))
-                mirror_[p.slot()] = hal::LinkWord{};
+            if (mirror_[p] != hal::LinkWord{} && push_(row.shape, p, hal::LinkWord{}))
+                mirror_[p] = hal::LinkWord{};
         }
     }
     armed_ = declared;
@@ -54,7 +54,7 @@ void PollReader::issue_(const user_io::PollShapeRow& row) noexcept {
         if (issued.contains(p)) {
             beat_(row, p);
         } else {
-            mirror_[p.slot()] = hal::LinkWord{};
+            mirror_[p] = hal::LinkWord{};
         }
     }
 }
@@ -91,13 +91,13 @@ void PollReader::beat_(const user_io::PollShapeRow& row, proto::PollParam param)
     }
     const user_io::PollReply reply{
         .word = ReplyWord::of(word),
-        .mirror = ReplyWord::of(mirror_[param.slot()])
+        .mirror = ReplyWord::of(mirror_[param])
     };
     if (!user_io::guard_passes(row, reply))
         return;
 
     if (push_(row.shape, param, word) && user_io::keeps_mirror(row))
-        mirror_[param.slot()] = word;
+        mirror_[param] = word;
 }
 
 bool PollReader::push_(

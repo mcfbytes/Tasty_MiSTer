@@ -6,6 +6,8 @@
 #include <span>
 #include <string>
 
+#include "infra/opt_ref.h"
+
 namespace mister::cores::minimig {
 
 struct ShareCursor {
@@ -14,9 +16,13 @@ struct ShareCursor {
 
     [[nodiscard]] constexpr ShareCursor next() const noexcept { return ShareCursor{v + 1}; }
 
-    [[nodiscard]] const std::string* in(std::span<const std::string> listing) const noexcept {
+    [[nodiscard]] infra::OptRef<const std::string> in(
+        std::span<const std::string> listing
+    ) const noexcept {
         const std::uint32_t at = static_cast<std::uint32_t>(v) - static_cast<std::uint32_t>(kFirst);
-        return at < listing.size() ? &listing[at] : nullptr;
+        if (at >= listing.size())
+            return {};
+        return infra::OptRef<const std::string>{listing[at]};
     }
 
     friend constexpr bool operator==(ShareCursor, ShareCursor) = default;

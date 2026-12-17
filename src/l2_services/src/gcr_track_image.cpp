@@ -6,6 +6,8 @@
 #include <optional>
 #include <utility>
 
+#include "infra/error.h"
+
 namespace mister::svc {
 
 namespace {
@@ -29,10 +31,6 @@ void align(std::span<const std::byte> src, std::span<std::byte> out) noexcept {
             carry = top >> (CHAR_BIT - 1);
         }
     }
-}
-
-[[nodiscard]] Error refused(Errc code, infra::ErrorSite at) noexcept {
-    return Error{code, at, 0};
 }
 
 [[nodiscard]] Ex<void> read_held(
@@ -60,7 +58,7 @@ Ex<std::unique_ptr<GcrTrackImage>> GcrTrackImage::open(
 ) {
     TASTY_SEAT_BODY(GcrTrackImage);
     if (inner == nullptr)
-        return std::unexpected(refused(Errc::contract, ERR_SITE()));
+        return std::unexpected(infra::refused(Errc::contract));
     std::unique_ptr<ILayout> chosen;
     switch (layout) {
         case GcrLayout::Sectors: {
@@ -134,7 +132,7 @@ Ex<infra::ByteCount> GcrTrackImage::read_track(
     const infra::ByteCount room{gcr::SectorMap::kSector.window_bytes(ask.units)};
     if (room > infra::ByteCount{gcr::kLongestTrackBytes}
         || room < infra::ByteCount{TrackLength::kPrefixBytes}) {
-        return std::unexpected(refused(Errc::contract, ERR_SITE()));
+        return std::unexpected(infra::refused(Errc::contract));
     }
     const gcr::TrackWord word = gcr::TrackWord::of(ask.word);
     auto stored = layout_->read(word, room, file_, buf_);
@@ -157,7 +155,7 @@ Ex<infra::ByteCount> GcrTrackImage::read_track(
     length.store(TrackLength::prefix_in(work));
     const std::span<std::byte> reply_bytes = infra::affine::first(work, reply);
     if (dst.size() < reply_bytes.size())
-        return std::unexpected(refused(Errc::contract, ERR_SITE()));
+        return std::unexpected(infra::refused(Errc::contract));
     std::ranges::copy(reply_bytes, dst.begin());
     return reply;
 }
@@ -168,7 +166,7 @@ Ex<void> GcrTrackImage::write_track(
 ) {
     TASTY_SEAT_BODY(GcrTrackImage);
     if (src.size() > gcr::kLongestTrackBytes || src.size() < TrackLength::kPrefixBytes) {
-        return std::unexpected(refused(Errc::contract, ERR_SITE()));
+        return std::unexpected(infra::refused(Errc::contract));
     }
     const std::span<std::byte> work{buf_.work};
     std::ranges::copy(src, work.begin());
@@ -199,7 +197,7 @@ Ex<proto::FileOffset> GcrTrackImage::File::write(
         if (!n)
             return std::unexpected(n.error());
         if (n->empty())
-            return std::unexpected(refused(Errc::short_write, ERR_SITE()));
+            return std::unexpected(infra::refused(Errc::short_write));
         at += proto::FileSize::of(*n);
         src = n->past_in(src);
     }
@@ -294,7 +292,7 @@ void GcrTrackImage::Sectors::decode_(
     std::byte prev{};
     std::size_t off = 0;
     std::size_t ptr = first;
-    gcr::SectorNumber sector = gcr::SectorNumber::kNone;
+    std::optional<gcr::SectorNumber> sector;
     while (ptr < scan.size()) {
         const std::byte here = work[ptr + off];
         if (prev == gcr::kSync && here == gcr::kSync)
@@ -328,7 +326,7 @@ void GcrTrackImage::Sectors::decode_(
                           .decode();
             id_ = gcr::DiskId::of_header(std::span<const std::byte>{ids}.first<2>());
         } else if (mark == gcr::kDataMark) {
-            if (sector.before() < on_track) {
+            if (sector && sector->before() < on_track) {
                 std::array<std::byte, kDataLookBytes> coded{};
                 align(work.subspan(ptr + off, kDataLookBytes), coded);
                 std::array<std::byte, gcr::kDataBlockBytes> block{};
@@ -342,7 +340,7 @@ void GcrTrackImage::Sectors::decode_(
                     std::ranges::copy(data, block.begin() + g * Group::kDataBytes);
                 }
                 const std::span<std::byte> home = std::span<std::byte>{buf.sectors}.subspan(
-                    gcr::SectorMap::kSector.window_bytes(sector.before()),
+                    gcr::SectorMap::kSector.window_bytes(sector->before()),
                     gcr::kSectorDataBytes
                 );
                 std::ranges::copy(
@@ -350,7 +348,7 @@ void GcrTrackImage::Sectors::decode_(
                     home.begin()
                 );
             } else {
-                sector = gcr::SectorNumber::kNone;
+                sector.reset();
             }
             ptr += gcr::kSectorDataBytes;
         }
@@ -364,7 +362,7 @@ Ex<std::unique_ptr<GcrTrackImage::Tracks>> GcrTrackImage::Tracks::open(IDiskImag
         return std::unexpected(r.error());
     const std::optional<gcr::TrackTotal> slots = gcr::track_slots(head);
     if (!slots)
-        return std::unexpected(refused(Errc::bad_format, ERR_SITE()));
+        return std::unexpected(infra::refused(Errc::bad_format));
     std::unique_ptr<Tracks> made{new Tracks(*slots)};
 
     constexpr std::size_t kTablesRoom = gcr::TrackTotal::kSlots1571.tables_bytes()

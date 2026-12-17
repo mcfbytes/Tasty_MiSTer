@@ -21,10 +21,6 @@ namespace {
 
 constexpr WireBytes kUuidTextMax{kAgentServiceChars};
 
-[[nodiscard]] Error format_error() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] Ex<BtDevicePath> device_from(const DbusObjectPath& path) noexcept {
     auto device = BtDevicePath::parse(path.view());
     if (!device)
@@ -66,7 +62,7 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
 
     if (member == "Release" || member == "Cancel") {
         if (!signature.empty())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (member == "Release") {
             return std::optional<AgentAsk>{infra::make<AgentAsk>(AgentAsk::Release{}, head)};
         }
@@ -77,7 +73,7 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
 
     if (member == "RequestPinCode") {
         if (signature != "o")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -90,7 +86,7 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
     }
     if (member == "DisplayPinCode") {
         if (signature != "os")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -104,14 +100,14 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
         if (!code)
             return std::unexpected(code.error());
         if (!reader.at_end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         return std::optional<AgentAsk>{
             infra::make<AgentAsk>(AgentAsk::DisplayPinCode{*device, *code}, head)
         };
     }
     if (member == "RequestPasskey") {
         if (signature != "o")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -124,7 +120,7 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
     }
     if (member == "DisplayPasskey") {
         if (signature != "ouq")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -138,14 +134,14 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
         if (!digits)
             return std::unexpected(digits.error());
         if (!reader.at_end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         return std::optional<AgentAsk>{
             infra::make<AgentAsk>(AgentAsk::DisplayPasskey{*passkey, *digits, *device}, head)
         };
     }
     if (member == "RequestConfirmation") {
         if (signature != "ou")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -156,14 +152,14 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
         if (!passkey)
             return std::unexpected(passkey.error());
         if (!reader.at_end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         return std::optional<AgentAsk>{
             infra::make<AgentAsk>(AgentAsk::RequestConfirmation{*passkey, *device, 0}, head)
         };
     }
     if (member == "RequestAuthorization") {
         if (signature != "o")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -176,7 +172,7 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
     }
     if (member == "AuthorizeService") {
         if (signature != "os")
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         auto path = reader.object_path();
         if (!path)
             return std::unexpected(path.error());
@@ -188,12 +184,12 @@ Ex<std::optional<AgentAsk>> BluezAgent::decode(const DbusIncoming& call) noexcep
             return std::unexpected(service.error());
         AgentAsk::AuthorizeService alternative{};
         if (WireBytes{service->size()} > kUuidTextMax)
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (!alternative.service.assign(*service))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         alternative.device = *device;
         if (!reader.at_end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         return std::optional<AgentAsk>{infra::make<AgentAsk>(alternative, head)};
     }
     return std::optional<AgentAsk>{};

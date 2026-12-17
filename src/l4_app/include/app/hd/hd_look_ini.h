@@ -32,14 +32,12 @@ inline constexpr std::array<HdStockTheme, 8> kHdStockThemes{{
 }
 
 [[nodiscard]] inline HdLook hd_look_from_ini(const svc::ConfigSnapshot& c) noexcept {
-    const HdStockTheme& old = hd_stock_theme(StockThemeIndex{c.values().hd_theme});
+    const HdStockTheme& old = hd_stock_theme(StockThemeIndex{c.hd_theme_ini()});
     return HdLook{
-        .layout = c.values().hd_layout != kHdLookUnset ? HdLayoutIndex{c.values().hd_layout}
-                                                       : old.layout,
-        .colors = c.values().hd_colors != kHdLookUnset ? HdColors{c.values().hd_colors}
-                                                       : old.colors,
-        .display = c.values().hd_game_display,
-        .opacity = c.values().hd_menu_opacity
+        .layout = c.hd_layout_ini() != kHdLookUnset ? HdLayoutIndex{c.hd_layout_ini()} : old.layout,
+        .colors = c.hd_colors_ini() != kHdLookUnset ? HdColors{c.hd_colors_ini()} : old.colors,
+        .display = c.hd_game_display_ini(),
+        .opacity = c.hd_menu_opacity_ini()
     };
 }
 

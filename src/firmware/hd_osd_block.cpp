@@ -11,6 +11,7 @@
 #include "hal/fpga_memory.h"
 #include "hal/board_regions.h"
 #include "hal/scaler_buffers.h"
+#include "proto/osd_rotation.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
 #include "app/hd/slint_raster.h"
@@ -19,30 +20,39 @@ namespace mister::fw {
 
 namespace {
 
-constexpr std::array<app::hd::LogoRotation, 3> kLogoRotationByIni{
-    app::hd::LogoRotation::Upright,
-    app::hd::LogoRotation::Left,
-    app::hd::LogoRotation::Right
-};
+constexpr app::hd::LogoRotation logo_rotation_of(proto::OsdRotation r) noexcept {
+    switch (r) {
+        case proto::OsdRotation::Right:
+            return app::hd::LogoRotation::Left;
+        case proto::OsdRotation::Left:
+            return app::hd::LogoRotation::Right;
+        case proto::OsdRotation::None:
+            break;
+    }
+    return app::hd::LogoRotation::Upright;
+}
+
+static_assert(logo_rotation_of(proto::osd_rotation_of_ini(0)) == app::hd::LogoRotation::Upright);
+static_assert(logo_rotation_of(proto::osd_rotation_of_ini(1)) == app::hd::LogoRotation::Left);
+static_assert(logo_rotation_of(proto::osd_rotation_of_ini(2)) == app::hd::LogoRotation::Right);
+static_assert(logo_rotation_of(proto::osd_rotation_of_ini(3)) == app::hd::LogoRotation::Upright);
 
 }
 
 app::hd::HdRenderKnobs hd_render_knobs_of(const svc::ConfigSnapshot& c) noexcept {
-    const app::hd::LogoRotation rotation = c.values().osd_rotate < kLogoRotationByIni.size()
-        ? kLogoRotationByIni[c.values().osd_rotate]
-        : app::hd::LogoRotation::Upright;
+    const app::hd::LogoRotation rotation = logo_rotation_of(c.osd_rotation());
     return app::hd::HdRenderKnobs{
-        .rate = app::hd::HdFrameRate::per_second(c.values().hd_osd_fps),
+        .rate = app::hd::HdFrameRate::per_second(c.hd_osd_fps_ini()),
         .logo =
             app::hd::FrontEndLogoKnobs{
-                .show = c.values().logo != 0,
+                .show = c.logo(),
                 .rotation = rotation,
                 .direct_video = svc::direct_video_resolved(c) != svc::DirectVideo::Off
             },
         .reading = app::hd::HdReading{
-            .text = app::hd::text_size_of_ini(c.values().hd_text_size),
-            .contrast = app::hd::contrast_of_ini(c.values().hd_high_contrast),
-            .panel = app::hd::panel_fill_of_ini(c.values().hd_reduce_transparency)
+            .text = app::hd::text_size_of_ini(c.hd_text_size()),
+            .contrast = app::hd::contrast_of_ini(c.hd_high_contrast()),
+            .panel = app::hd::panel_fill_of_ini(c.hd_reduce_transparency())
         }
     };
 }

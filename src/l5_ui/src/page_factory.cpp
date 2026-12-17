@@ -12,6 +12,7 @@
 #include "app/hd/hd_presence.h"
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
+#include "infra/message_sum.h"
 #include "proto/conf_str.h"
 
 #include "ui/bluetooth_plan.h"
@@ -48,6 +49,7 @@
 #include "ui/hd_reader_plan.h"
 #include "ui/hd_script_pane_plan.h"
 #include "ui/hd_device_plan.h"
+#include "ui/device_faces.h"
 #include "ui/hd_devices_plan.h"
 #include "ui/hd_input_tester_page.h"
 #include "ui/hd_players_plan.h"
@@ -73,7 +75,7 @@
 #include "ui/settings/structured_value_plan.h"
 #include "ui/settings/value_sheet_plan.h"
 #include "ui/hd_slot_sheet_plan.h"
-#include "ui/hd_status_pane_plan.h"
+#include "ui/status_panes/status_pane_factory.h"
 #include "ui/hd_status_plan.h"
 #include "ui/hd_time_zone_plan.h"
 #include "ui/joymap_page.h"
@@ -137,7 +139,7 @@ std::optional<std::string> running_manual(
 
 std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, PageContext& ctx) {
     settings_ = ctx.settings;
-    const std::size_t slot = static_cast<std::size_t>(id);
+    const std::size_t slot = infra::ordinal(id);
 
     if (slot >= kPageHome.size() || kPageHome[slot].builder != PageBuilder::MakePage) {
         w_.diagnostics.refuse_root_arm();
@@ -625,10 +627,10 @@ std::unique_ptr<Page> PageFactory::build_status_pane_(
     const std::optional<StatusPane> pane = arg.pane();
     if (!pane)
         return nullptr;
-    return self.make_hd_list_(
-        std::make_unique<HdStatusPanePlan>(self.plan_inputs_(ctx, arg), *pane),
-        arg
-    );
+    std::unique_ptr<IHdPlan> plan = make_status_pane(self.plan_inputs_(ctx, arg), *pane);
+    if (!plan)
+        return nullptr;
+    return self.make_hd_list_(std::move(plan), arg);
 }
 
 std::unique_ptr<Page> PageFactory::build_date_time_(
@@ -933,9 +935,9 @@ BuildEnv PageFactory::build_env(proto::SubmenuNo page) const noexcept {
     env.conf_gen = w_.mirror.conf_gen();
 
     if (settings_) {
-        const auto& pairs = settings_->config().values().custom_aspect_ratio;
+        const auto pairs = settings_->config().custom_aspect_ratios();
         for (std::size_t i = 0; i < std::size(env.custom_aspect_ratio); ++i)
-            env.custom_aspect_ratio[i] = std::string_view{pairs[i]};
+            env.custom_aspect_ratio[i] = pairs[i];
     }
     return env;
 }

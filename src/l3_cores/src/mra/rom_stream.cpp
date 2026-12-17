@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "cores/mra/rom_set_assembler.h"
+#include "cores/mra_types.h"
 #include "infra/byte_view.h"
 #include "infra/span_cut.h"
 

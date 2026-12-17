@@ -2,10 +2,12 @@
 #include "os/connect/dbus_connection.h"
 
 #include <algorithm>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 
 #include "dbus_wire_internal.h"
@@ -25,10 +27,6 @@ constexpr std::string_view kBusName = "org.freedesktop.DBus";
 constexpr std::string_view kBusPath = "/org/freedesktop/DBus";
 constexpr std::string_view kHelloMember = "Hello";
 
-[[nodiscard]] Error format_error() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] Error busy_error() noexcept {
     return Error{Errc::busy, ERR_SITE(), 0};
 }
@@ -39,16 +37,6 @@ constexpr std::string_view kHelloMember = "Hello";
 
 [[nodiscard]] Error short_write_error() noexcept {
     return Error{Errc::short_write, ERR_SITE(), 0};
-}
-
-enum class ByteOrder : std::uint8_t { Little, Big, Invalid };
-
-[[nodiscard]] ByteOrder byte_order(WireU8 marker) noexcept {
-    if (marker == kLittleEndianMarker)
-        return ByteOrder::Little;
-    if (marker == kBigEndianMarker)
-        return ByteOrder::Big;
-    return ByteOrder::Invalid;
 }
 
 }
@@ -182,17 +170,17 @@ Ex<std::optional<DbusIncoming>> DbusConnection::parse_frame() noexcept {
         if (available < DbusHeader::kFixedSize)
             return std::optional<DbusIncoming>{};
         const std::span<const std::byte> frame = in_begin_.up_to(in_end_, arena);
-        const ByteOrder order = byte_order(as_wire(frame.front()));
-        if (order == ByteOrder::Invalid) {
+        const std::optional<std::endian> order = byte_order_of(as_wire(frame.front()));
+        if (!order) {
             close();
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
-        const bool big = order == ByteOrder::Big;
+        const bool big = *order == std::endian::big;
         const WireU32 header_length = load_u32(frame, kArrayLengthAt, big);
         const WireU32 body_length = load_u32(frame, kBodyLengthAt, big);
         if (as_bytes(header_length) > kMaxMessage || as_bytes(body_length) > kMaxMessage) {
             close();
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
 
         const WireBytes padded = DbusHeader::kFixedSize + as_bytes(header_length);
@@ -206,7 +194,7 @@ Ex<std::optional<DbusIncoming>> DbusConnection::parse_frame() noexcept {
         if (total > kMaxMessage) {
             oversize_frames_ = oversize_frames_.next();
             close();
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
         if (total > left_in(arena, BufferOffset::kStart)) {
             skipped_frames_ = skipped_frames_.next();
@@ -294,7 +282,7 @@ Ex<void> DbusConnection::append_message(
     if (closed_)
         return std::unexpected(closed_error());
     if (WireBytes{body.size()} != as_bytes(header.body_length)) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     auto body_offset = header.encode(out_end_.at(std::span<std::byte>{arenas_->out}));
     if (!body_offset)
@@ -318,7 +306,7 @@ Ex<DbusSerial> DbusConnection::call(const DbusMessage& message) noexcept {
     if (closed_)
         return std::unexpected(closed_error());
     if (WireBytes{message.body.size()} > kMaxMessage)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     DbusHeader header = message.header;
     header.serial = next_serial_;
     header.body_length = as_u32(WireBytes{message.body.size()});
@@ -336,7 +324,7 @@ Ex<void> DbusConnection::reply(const DbusIncoming& request, const DbusMessage& m
     if (closed_)
         return std::unexpected(closed_error());
     if (WireBytes{message.body.size()} > kMaxMessage)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     DbusHeader header = message.header;
     if (header.type == DbusHeader::Type::MethodCall) {
         header.type = DbusHeader::Type::MethodReturn;

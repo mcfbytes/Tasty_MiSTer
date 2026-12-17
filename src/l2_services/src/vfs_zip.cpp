@@ -16,6 +16,7 @@
 #include "infra/ascii.h"
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
+#include "os/file_create.h"
 #include "os/positioned_io.h"
 
 namespace mister::svc::detail {
@@ -55,9 +56,8 @@ std::string zip_current_name(unzFile uf, const unz_file_info64& fi) {
 [[nodiscard]] Ex<unzFile> zip_open_archive(const std::string& archive) {
     unzFile uf = ::unzOpen64(archive.c_str());
     if (uf == nullptr) {
-        if (::access(archive.c_str(), R_OK) != 0) {
-            const auto e = static_cast<std::uint32_t>(errno);
-            return std::unexpected(Error{Errc::os, ERR_SITE(), e});
+        if (const auto readable = os::path_readable(archive.c_str()); !readable) {
+            return std::unexpected(readable.error().refusal(Errc::os, ERR_SITE()));
         }
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
@@ -315,11 +315,11 @@ public:
     [[nodiscard]] Ex<void> advise(Access a, proto::FileOffset, FileSize) override {
         if (a != Access::Sequential || packed_len_.empty())
             return {};
-        UniqueFd fd{::open(archive_.c_str(), O_RDONLY | O_CLOEXEC)};
-        if (fd.get() < 0)
-            return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
+        const auto fd = os::open_existing(archive_.c_str(), os::OpenFlags::read_only());
+        if (!fd)
+            return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
         return os::advise(
-            fd,
+            *fd,
             packed_at_.kernel_offset(),
             packed_len_.kernel_length(),
             os::Advice::WillNeed

@@ -38,7 +38,7 @@ inline constexpr std::uint32_t kLoadBufBytes = 0x10'0000;
 
 inline constexpr std::uint32_t kCdEnBit = 1u << 31;
 inline constexpr std::uint32_t kFillBytes = 128u * 1024u;
-inline constexpr std::uint8_t kFillPattern = 0xAA;
+inline constexpr std::byte kFillPattern{0xAA};
 inline constexpr std::uint32_t kCdBiosBytes = 0x8'0000;
 
 inline constexpr proto::StatusBit kMvsBit{1};

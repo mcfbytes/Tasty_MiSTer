@@ -8,10 +8,6 @@ namespace mister::hal {
 
 enum class RegionId : std::uint8_t {
 
-    MinimigShare,
-    X86Share,
-    X86Mem,
-
     NicMailbox,
     VideoFb,
     ScalerOut,
@@ -31,6 +27,6 @@ template <class Table>
 
 inline constexpr std::size_t kRegionCount = static_cast<std::size_t>(RegionId::ScalerOut) + 1;
 
-static_assert(kRegionCount <= 6, "RegionId grew: a core window belongs on its manifest");
+static_assert(kRegionCount <= 3, "RegionId grew: a core window belongs on its manifest");
 
 }

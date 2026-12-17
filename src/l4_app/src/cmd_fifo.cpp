@@ -2,14 +2,18 @@
 #include "app/cmd_fifo.h"
 
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 
 #include <cerrno>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <utility>
 
 #include "app/path_text.h"
+#include "infra/file_mode.h"
 #include "infra/prelude.h"
+#include "os/file_create.h"
+#include "os/write_all.h"
 
 namespace mister::app {
 
@@ -37,7 +41,7 @@ CmdFifo::CmdFifo(CmdFifo&& o) noexcept
 CmdFifo& CmdFifo::operator=(CmdFifo&& o) noexcept {
     if (this != &o) {
         if (fd_.valid() && !path_.empty())
-            (void)::unlink(path_.c_str());
+            (void)os::remove_file(path_.c_str());
         fd_ = static_cast<UniqueFd&&>(o.fd_);
         path_ = o.path_;
         last_bad_ = o.last_bad_;
@@ -53,7 +57,7 @@ CmdFifo& CmdFifo::operator=(CmdFifo&& o) noexcept {
 CmdFifo::~CmdFifo() {
 
     if (fd_.valid() && !path_.empty())
-        (void)::unlink(path_.c_str());
+        (void)os::remove_file(path_.c_str());
 }
 
 std::string_view CmdFifo::path() const noexcept {
@@ -65,7 +69,7 @@ std::string_view CmdFifo::last_unrecognised() const noexcept {
 }
 
 Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route) {
-    constexpr ::mode_t kFifoMode = 0666;
+    constexpr infra::FileMode kFifoMode{0666};
     if (path == nullptr) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
@@ -76,21 +80,22 @@ Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route) {
         );
     }
 
-    if (::unlink(path) != 0 && errno != ENOENT) {
-        return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
+    if (const auto removed = os::remove_file(path); !removed) {
+        return std::unexpected(removed.error().refusal(Errc::os, ERR_SITE()));
     }
 
-    if (::mkfifo(path, kFifoMode) != 0) {
-        return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
+    if (const auto made = os::make_fifo(path, kFifoMode); !made) {
+        return std::unexpected(made.error().refusal(Errc::os, ERR_SITE()));
     }
 
-    const int fd = ::open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) {
-        const auto e = static_cast<std::uint32_t>(errno);
-        (void)::unlink(path);
-        return std::unexpected(Error{Errc::os, ERR_SITE(), e});
+    constexpr os::OpenFlags kOpenFlags = os::OpenFlags::read_write().nonblocking();
+    static_assert(kOpenFlags.open_word() == (O_RDWR | O_NONBLOCK | O_CLOEXEC));
+    auto fd = os::open_existing(path, kOpenFlags);
+    if (!fd) {
+        (void)os::remove_file(path);
+        return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
     }
-    return CmdFifo{UniqueFd{fd}, p, route};
+    return CmdFifo{std::move(*fd), p, route};
 }
 
 Ex<unsigned> CmdFifo::service() {
@@ -106,20 +111,19 @@ Ex<unsigned> CmdFifo::service() {
     }
 
     char buf[kCmdLineMax];
-    const ssize_t len = ::read(fd_.get(), buf, sizeof(buf) - 1);
+    const auto got = os::read_some(fd_, std::as_writable_bytes(std::span(buf, sizeof(buf) - 1)));
 
-    if (len < 0) {
-        const int e = errno;
+    if (!got)
+        return std::unexpected(got.error().os_errno().refusal(Errc::os, ERR_SITE()));
 
-        if (e == EAGAIN || e == EWOULDBLOCK || e == EINTR)
-            return 0u;
-        return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(e)});
-    }
+    if (!got->has_value())
+        return 0u;
+    const std::size_t len = (*got)->size();
     if (len == 0)
         return 0u;
     ++stats_.reads;
 
-    std::string_view rest{buf, static_cast<std::size_t>(len)};
+    std::string_view rest{buf, len};
     unsigned routed = 0;
 
     while (!rest.empty()) {

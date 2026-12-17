@@ -486,7 +486,7 @@ void HdRenderer::draw_() noexcept {
         place_(at, mark.wrote);
         const os::RawMonotonicClock::time_point t1 = now_();
         st_.panel_us.note(span_us(t0, t1));
-        if (t1 - t0 >= std::chrono::nanoseconds{kDeadlineNs})
+        if (t1 - t0 >= kDeadlineNs)
             deadline_ = true;
     } else if (!card) {
 
@@ -519,7 +519,7 @@ void HdRenderer::draw_() noexcept {
         const bool flipped = flip_(w_.clock.now());
         if (!sliced && !flipped)
             break;
-        if (panel_owed_() || ask_moved_() || now_() - t0 >= std::chrono::nanoseconds{kSliceNs})
+        if (panel_owed_() || ask_moved_() || now_() - t0 >= kSliceNs)
             break;
     }
     if (st_.state == HdOsdStatus::State::Failed)

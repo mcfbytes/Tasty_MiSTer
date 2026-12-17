@@ -2,7 +2,8 @@
 #include "svc/input/input_rules_cell.h"
 
 #include <algorithm>
-#include <cstring>
+#include <cstddef>
+#include <string_view>
 #include <type_traits>
 
 #include "infra/ascii.h"
@@ -11,11 +12,6 @@
 namespace mister::svc::input {
 
 namespace {
-
-template <std::size_t N>
-std::string_view row_text(const char (&row)[N]) noexcept {
-    return std::string_view{row, ::strnlen(row, N)};
-}
 
 constexpr const char* kNoMergeSingleWhy = "MiSTer.ini NO_MERGE_VID / NO_MERGE_PID";
 constexpr const char* kNoMergeListWhy = "MiSTer.ini NO_MERGE_VIDPID";
@@ -123,42 +119,41 @@ bool bt_idle_eligible(const DeviceFacts& facts) noexcept {
 }
 
 InputRules parse_input_rules(const ConfigSnapshot& cfg) {
-    const ConfigValues& v = cfg.values();
     InputRules out{};
 
     auto next_rule = out.deadzones.begin();
-    for (const auto& row : v.controller_deadzone) {
-        const std::string_view line = row_text(row);
+    const ConfigSnapshot::DeadzoneRows deadzone_rows = cfg.deadzone_rows();
+    for (const std::string_view line : deadzone_rows) {
         if (line.empty())
             break;
         if (const auto rule = parse_deadzone_rule(line))
             *next_rule++ = *rule;
     }
 
-    out.no_merge.vid = Vid{v.no_merge_vid};
-    out.no_merge.pid = Pid{v.no_merge_pid};
-    out.no_merge.vidpids = KeyList::of_cfg(v.no_merge_vidpid);
-    out.spinner = SpinnerPolicy{.vid = Vid{v.spinner_vid}, .pid = Pid{v.spinner_pid}};
-    out.unique_mapping = KeyList::of_cfg(v.controller_unique_mapping);
+    out.no_merge.vid = cfg.no_merge_vid();
+    out.no_merge.pid = cfg.no_merge_pid();
+    out.no_merge.vidpids = KeyList::of_cfg(cfg.no_merge_vidpid_ini());
+    out.spinner = SpinnerPolicy{.vid = cfg.spinner_vid(), .pid = cfg.spinner_pid()};
+    out.unique_mapping = KeyList::of_cfg(cfg.controller_unique_mapping_ini());
 
+    const ConfigSnapshot::PlayerRows player_rows = cfg.player_controller_rows();
     for (std::size_t i = 0; i < kMaxPlayers; ++i) {
         PlayerLocks::List& list = out.locks.lists[kPlayers[i]];
         auto next_lock = list.begin();
-        for (const auto& row : v.player_controller[i]) {
-            const std::string_view text = row_text(row);
+        for (const std::string_view text : player_rows[i]) {
             if (text.empty() || !next_lock->assign(text))
                 break;
             ++next_lock;
         }
     }
 
-    out.bt_idle = BtIdleMinutes::clamped(v.bt_auto_disconnect);
-    out.rumble = v.rumble != 0;
-    out.confirm = v.menu_swap_confirm ? MenuConfirm::East : MenuConfirm::South;
-    out.keyboard = parse_keyboard_rules(v);
-    out.autofire = parse_autofire_rules(v);
-    out.pointer = parse_pointer_rules(v);
-    out.roles = parse_role_rules(v);
+    out.bt_idle = BtIdleMinutes::clamped(cfg.bt_auto_disconnect_ini());
+    out.rumble = cfg.rumble();
+    out.confirm = cfg.menu_swap_confirm() ? MenuConfirm::East : MenuConfirm::South;
+    out.keyboard = parse_keyboard_rules(cfg);
+    out.autofire = parse_autofire_rules(cfg);
+    out.pointer = parse_pointer_rules(cfg);
+    out.roles = parse_role_rules(cfg);
     return out;
 }
 

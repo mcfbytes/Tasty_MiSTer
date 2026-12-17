@@ -9,6 +9,7 @@
 #include "app/ui_request.h"
 #include "infra/opt_ref.h"
 #include "infra/percent.h"
+#include "os/time_facts.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/hd_services_plan.h"

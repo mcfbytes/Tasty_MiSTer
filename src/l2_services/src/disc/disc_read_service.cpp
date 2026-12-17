@@ -191,6 +191,7 @@ DiscArm DiscReadService::arm_mount(
             return DiscArm::Mounted;
         return mount_state_ == DiscMountState::Mounted ? DiscArm::Mounted : DiscArm::Failed;
     }
+    mount_fault_.reset();
     if (!mounter_) {
         refusals_.add(1);
         return DiscArm::Failed;
@@ -213,7 +214,7 @@ DiscArm DiscReadService::arm_mount(
     m.rules = rules;
     m.gen = gen_;
     m.op = op;
-    m.mounted = false;
+    m.answer = DiscMountAnswer{};
     mount_live_ = true;
     mount_state_ = DiscMountState::Pending;
     mounts_.send(std::move(l));
@@ -240,6 +241,7 @@ void DiscReadService::release() noexcept {
     armed_op_ = DiscOp::Mount;
     mount_state_ = DiscMountState::Idle;
     mount_live_ = false;
+    mount_fault_.reset();
     (void)geom_rd_.take_if_changed(geom_cell_);
     geom_ = DiscGeometry{};
 }
@@ -254,7 +256,7 @@ bool DiscReadService::try_send_release_() noexcept {
     m.rules.reset();
     m.gen = release_gen_;
     m.op = DiscOp::Release;
-    m.mounted = false;
+    m.answer = DiscMountAnswer{};
     mounts_.send(std::move(l));
     return true;
 }
@@ -268,7 +270,8 @@ void DiscReadService::poll_mounts_() noexcept {
         if (m.gen != gen_)
             continue;
         mount_live_ = false;
-        mount_state_ = m.mounted ? DiscMountState::Mounted : DiscMountState::Failed;
+        mount_state_ = m.answer.is_mounted() ? DiscMountState::Mounted : DiscMountState::Failed;
+        mount_fault_ = m.answer.fault();
     }
 
     if (release_pending_ && try_send_release_())
@@ -279,6 +282,11 @@ DiscMountState DiscReadService::mount_state() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiscReadService, A);
     poll_mounts_();
     return mount_live_ ? DiscMountState::Pending : mount_state_;
+}
+
+std::optional<Error> DiscReadService::mount_fault() const noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiscReadService, A);
+    return mount_fault_;
 }
 
 const DiscGeometry& DiscReadService::geometry() noexcept {
@@ -301,7 +309,8 @@ void DiscReadService::serve_mounts_io_() noexcept {
         if (!j)
             return;
         DiscMountSlot& m = *j;
-        m.mounted = (mounter_ && mounter_->apply(m.op, m.policy, m.path.view(), m.rules));
+        m.answer = mounter_ ? mounter_->apply(m.op, m.policy, m.path.view(), m.rules)
+                            : DiscMountAnswer{};
         j.complete();
     }
 }

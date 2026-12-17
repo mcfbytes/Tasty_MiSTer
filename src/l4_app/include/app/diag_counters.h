@@ -120,6 +120,10 @@ struct DiagCounters {
 
     infra::Tally session_refused_edges{};
     infra::Tally core_refused_steps{};
+
+    infra::Tally whole_refusals{};
+    infra::Tally whole_load_rounds{};
+    infra::Tally whole_load_contended{};
 };
 
 using DiagCountersCell = xthread::Telemetry<DiagCounters, SeatTag::RT>;

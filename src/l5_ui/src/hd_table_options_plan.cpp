@@ -25,6 +25,7 @@
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
 #include "ui/page_context.h"
+#include "ui/resolved_labels.h"
 #include "ui/slot_labels.h"
 
 namespace mister::ui {
@@ -37,29 +38,6 @@ constexpr std::string_view kTitle = "Core settings";
 constexpr std::string_view kSaveHeading = "Core settings";
 constexpr std::string_view kActionAsk = "Run this now?";
 constexpr std::array<std::string_view, 1> kActionBody{kActionAsk};
-
-std::string_view trimmed(std::string_view t) noexcept {
-    while (!t.empty() && t.front() == ' ')
-        t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == glyph_char(Glyph::SubmenuArrow)))
-        t.remove_suffix(1);
-    return t;
-}
-
-class ResolvedLabels final : public ISlotLabels {
-public:
-    ResolvedLabels(const cores::OptionRow::CycleArm& d, const std::string_view (&arc)[2]) noexcept
-        : cycle_(&d),
-          arc_(&arc) {}
-
-    bool has_label(proto::FieldValue v) const noexcept override {
-        return !resolve_arc(cycle_->value_name(v), *arc_).empty();
-    }
-
-private:
-    const cores::OptionRow::CycleArm* cycle_;
-    const std::string_view (*arc_)[2];
-};
 
 const app::OptionTable::Row& row_at(
     const app::OptionTable& table,
@@ -84,7 +62,7 @@ std::string title_of(const HdPlanInputs& in) {
     const infra::OptRef<const app::OptionTable> table = option_table_of(in);
     if (table) {
         if (const std::optional<std::string_view> declared = table->title(page_of(in)))
-            return std::string{trimmed(*declared)};
+            return std::string{plain_label(*declared)};
     }
     return std::string{kTitle};
 }
@@ -169,7 +147,7 @@ Row HdTableRows::CycleRow::describe(const RowCx&) const {
     const app::OptionTable::Row& tr = row_at(*owner_.table_, index_);
     Row r{};
     r.kind = RowKind::Value;
-    (void)r.label.assign(trimmed(tr.decl->label));
+    (void)r.label.assign(plain_label(tr.decl->label));
     (void)r.value.assign(owner_.cycle_value_(index_));
     r.steps = true;
     r.enabled = !tr.dimmed;
@@ -193,7 +171,7 @@ Row HdTableRows::FileRow::describe(const RowCx&) const {
     const app::OptionTable::Row& tr = row_at(*owner_.table_, index_);
     Row r{};
     r.kind = RowKind::Action;
-    (void)r.label.assign(trimmed(tr.decl->label));
+    (void)r.label.assign(plain_label(tr.decl->label));
     (void)r.value.assign(tr.text.view());
     r.enabled = !tr.dimmed;
     return r;
@@ -219,7 +197,7 @@ Row HdTableRows::HostRow::describe(const RowCx&) const {
     const cores::OptionRow& d = *row_at(*owner_.table_, index_).decl;
     Row r{};
     r.kind = RowKind::Value;
-    (void)r.label.assign(trimmed(d.label));
+    (void)r.label.assign(plain_label(d.label));
     const cores::OptionRow::HostArm* host = d.host_arm();
 
     if (host != nullptr && !host->values.empty())
@@ -239,7 +217,7 @@ HdTableRows::ActionRow::ActionRow(HdTableRows& owner, proto::OptionRowIndex inde
       index_(index),
       ask_(
           HdAskRow::Spec{
-              .label = trimmed(row_at(*owner.table_, index).decl->label),
+              .label = plain_label(row_at(*owner.table_, index).decl->label),
               .body = kActionBody,
               .action = *this,
               .confirm = owner.ctx_.launches.confirm
@@ -331,7 +309,7 @@ std::unique_ptr<IRow> HdTableRows::link_row_(const cores::OptionRow& d) const {
     const cores::OptionRow::LinkArm* link = d.link_arm();
     if (link == nullptr)
         return nullptr;
-    HdPushRow::Spec spec{.label = trimmed(d.label)};
+    HdPushRow::Spec spec{.label = plain_label(d.label)};
     switch (link->link) {
         case cores::OptionRow::Link::SubPage:
             if (!table_->holds_page(link->link_page))
@@ -371,10 +349,10 @@ void HdTableRows::build_() {
         const cores::OptionRow& d = *tr.decl;
         switch (d.kind()) {
             case cores::OptionRow::Kind::Separator:
-                if (trimmed(d.label).empty()) {
+                if (plain_label(d.label).empty()) {
                     owned_.push_back(std::make_unique<HdSeparatorRow>());
                 } else {
-                    owned_.push_back(std::make_unique<HdHeaderRow>(trimmed(d.label)));
+                    owned_.push_back(std::make_unique<HdHeaderRow>(plain_label(d.label)));
                 }
                 break;
             case cores::OptionRow::Kind::Cycle:
@@ -432,27 +410,13 @@ void HdTableRows::step_cycle_(proto::OptionRowIndex index, CycleDir dir) {
         refusals_.add();
         return;
     }
-    const proto::FieldCount choices = cycle->choice_count();
-    if (choices == proto::FieldCount{}) {
+    const std::optional<proto::FieldValue>
+        next = stepped_choice(*cycle, arc_, proto::FieldValue{tr.current}, dir);
+    if (!next) {
         refusals_.add();
         return;
     }
-    const ResolvedLabels labels{*cycle, arc_};
-    const proto::FieldCount slots = proto::FieldCount::saturating(cycle->values.size());
-    const proto::FieldValue cur = choice_slot(labels, proto::FieldValue{tr.current}, slots);
-    const bool back = dir == CycleDir::Back;
-    proto::FieldValue next = back ? cur.cycled_back(choices) : cur.cycled_forward(choices);
-    if (!back) {
-        next = choice_slot(labels, next, slots);
-    } else {
-        for (proto::FieldValue i{}; choices.holds(i) && !labels.has_label(next);
-             i = i.cycled_forward(choices)) {
-            next = next.wrapped_back(choices);
-        }
-        if (!labels.has_label(next))
-            next = cur;
-    }
-    set_option_(index, next);
+    set_option_(index, *next);
     if (cycle->arms_reset)
         armed_ = true;
 }
@@ -463,18 +427,8 @@ Transition HdTableRows::open_browser_(proto::OptionRowIndex index) {
         return Transition{};
     }
     const app::OptionTable::Row& r = row_at(*table_, index);
-    const cores::OptionRow::FileArm* file = r.decl->file_arm();
-    const proto::IoIndex slot = file != nullptr ? file->slot : proto::IoIndex{};
-    BrowserSession::Request req;
-    req.extensions = std::string(r.ext.view());
-    req.scan.include_dirs = true;
-    req.policy.eject_on_backspace = file != nullptr && file->browse_unmount;
-    req.games_dir = core_dir_;
-    req.recents_core = core_dir_;
-    req.recents = app::recents::RecentsStore::ListId::of(proto::FileRowId::mount(slot));
-    req.host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
-    pending_slot_ = slot;
-    return ctx_.launches.browser->open(PageId::Browser, std::move(req));
+    pending_slot_ = file_row_slot(r);
+    return ctx_.launches.browser->open(PageId::Browser, file_row_browse(r, core_dir_, *this));
 }
 
 void HdTableRows::ask_mount_(proto::IoIndex slot, std::string_view path) {
@@ -494,8 +448,7 @@ void HdTableRows::ask_mount_(proto::IoIndex slot, std::string_view path) {
 }
 
 void HdTableRows::ask_reset_(proto::ResetEdge edge) {
-    const app::UiRequest::ResetCore req{.edge = edge, .scope = app::CoreScope{conf_gen_}};
-    if (!push_ask(ctx_.ui_requests, req)) {
+    if (!ask_core_reset(ctx_.ui_requests, edge, conf_gen_)) {
         refusals_.add();
         return;
     }

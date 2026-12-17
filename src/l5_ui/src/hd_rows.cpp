@@ -37,11 +37,9 @@ Row row_of(
     app::hd::RowTier tier = app::hd::RowTier::Place,
     app::hd::IconId icon = app::hd::IconId::None
 ) {
-    Row r{};
-    r.kind = kind;
+    Row r = Row::of(kind, label);
     r.tier = tier;
     r.icon = icon;
-    (void)r.label.assign(label);
     return r;
 }
 

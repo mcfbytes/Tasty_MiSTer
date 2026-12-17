@@ -11,6 +11,7 @@
 #include "app/session_state.h"
 #include "app/types.h"
 #include "infra/error.h"
+#include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -34,8 +35,8 @@ consteval bool session_arrows_are_closed() {
     constexpr std::size_t kStates = static_cast<std::size_t>(SessionState::kCount);
     unsigned sources[kStates] = {};
     for (const SessionArrow& a : kSessionArrows) {
-        const auto from = static_cast<std::size_t>(a.from);
-        const auto to = static_cast<std::size_t>(a.to);
+        const std::size_t from = infra::ordinal(a.from);
+        const std::size_t to = infra::ordinal(a.to);
         if (from >= kStates || to >= kStates)
             return false;
         ++sources[from];

@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "cores/mac/listing_index.h"
+#include "cores/scsi_status.h"
 #include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "proto/types.h"
@@ -33,14 +34,14 @@ inline constexpr std::size_t kBlueScsiReplyBytes = kBlueScsiChunkBytes;
 inline constexpr std::size_t kBlueScsiReplyBlocks = kBlueScsiReplyBytes / kBlueScsiBlockBytes;
 static_assert(kBlueScsiTailBlocks == 128);
 
-inline constexpr std::uint8_t kBlueScsiSignature = 0xB5;
+inline constexpr std::byte kBlueScsiSignature{0xB5};
 inline constexpr std::size_t kBlueScsiEntryBytes = 40;
 inline constexpr std::size_t kBlueScsiNameBytes = 32;
 
 inline constexpr std::size_t kBlueScsiShareNames = 255;
 inline constexpr std::size_t kBlueScsiChangerDiscs = 100;
 
-enum class BlueScsiStatus : std::uint8_t { Good = 0x00, Check = 0x02 };
+using BlueScsiStatus = cores::ScsiStatus;
 enum class BlueScsiEntryKind : std::uint8_t { Directory = 0x00, File = 0x01 };
 
 [[nodiscard]] constexpr std::byte wire_byte(BlueScsiStatus status) noexcept {
@@ -73,7 +74,7 @@ enum class BlueScsiEntryKind : std::uint8_t { Directory = 0x00, File = 0x01 };
             blue_scsi_ascii(static_cast<std::byte>(name[i]), replacement)
         );
     }
-    infra::store_be<std::uint32_t>(std::span(out).subspan<kSizeAt, 4>(), size.low_word());
+    size.store_be32(std::span(out).subspan<kSizeAt, 4>());
     return out;
 }
 
@@ -92,7 +93,7 @@ constexpr infra::ByteCount blue_scsi_status_block(
     enum At : std::size_t { kStatusAt = 0, kSignatureAt = 1, kLengthAt = 2, kLengthTopAt = 4 };
 
     out[kStatusAt] = wire_byte(status);
-    out[kSignatureAt] = std::byte{kBlueScsiSignature};
+    out[kSignatureAt] = kBlueScsiSignature;
     infra::store_be<std::uint16_t>(out.subspan<kLengthAt, 2>(), static_cast<std::uint16_t>(full));
     out[kLengthTopAt] = static_cast<std::byte>(full >> kLowBits);
     return infra::ByteCount{kHeader};

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "hal/board_profile.h"
+#include "hal/reg_block.h"
 #include "hal/window_decl.h"
 #include "infra/prelude.h"
 #include "os/map_length.h"
@@ -19,15 +20,15 @@ namespace mister::hal {
 
 reg::Block ProvenLw::block() const noexcept {
 
-    return reg::Block::of(pages_, at_.lead().map_length()).first(len_.map_length().bytes());
+    return reg::Block::of(pages_, at_.lead().map_length()).first(len_.map_length());
 }
 
 reg::Lend ProvenLw::origin_lend() const noexcept {
-    return reg::Lend::of(pages_, os::MapLength{});
+    return reg::Block::lend_of(pages_, os::MapLength{});
 }
 
 os::MapLength ProvenLw::mapped() const noexcept {
-    return os::MapLength{pages_.length()};
+    return pages_.extent();
 }
 
 Ex<reg::Block> ProvenLw::view_at(LwOffset off, LwExtent len) const noexcept {
@@ -36,7 +37,7 @@ Ex<reg::Block> ProvenLw::view_at(LwOffset off, LwExtent len) const noexcept {
     if (!extent || !off.dword_aligned() || !off.fits(*extent, len)) {
         return std::unexpected(off.refusal(Errc::bad_format, ERR_SITE()));
     }
-    return reg::Block::of(pages_, off.lead().map_length()).first(len.map_length().bytes());
+    return reg::Block::of(pages_, off.lead().map_length()).first(len.map_length());
 }
 
 Ex<ProvenLw> ProvenLw::over_fd(

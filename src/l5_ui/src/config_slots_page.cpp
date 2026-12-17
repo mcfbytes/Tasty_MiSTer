@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "infra/ascii.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
@@ -28,11 +29,7 @@ constexpr proto::OsdRow kOtherHeaderRow{4};
 constexpr proto::OsdRow kOtherFirstRow{5};
 
 std::string_view plain_label(std::string_view t) noexcept {
-    while (!t.empty() && t.front() == ' ')
-        t.remove_prefix(1);
-    while (!t.empty() && t.back() == ' ')
-        t.remove_suffix(1);
-    return t;
+    return infra::trim_matches(t, " ");
 }
 
 bool blank_text(std::string_view t) noexcept {

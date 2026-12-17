@@ -68,9 +68,7 @@ SpiFioQueue::SpiFioQueue(
     infra::OptRef<IFioTenant> tenant
 ) noexcept
     : link_(link),
-      piece_words_(
-          std::clamp<std::uint32_t>(piece_words, 1u, tightest_round_budget_words().v - 1u)
-      ),
+      piece_words_(tightest_round_budget_words().largest_piece(piece_words)),
       tenant_(tenant) {}
 
 std::uint32_t SpiFioQueue::cost_(const FioWindow& w) const noexcept {

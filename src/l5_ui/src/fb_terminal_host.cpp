@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/fb_terminal_host.h"
 
-#include <unistd.h>
-
 #include <cerrno>
 #include <cstddef>
 #include <span>
@@ -21,7 +19,7 @@ FbTerminalHost::FbTerminalHost(Wiring w) noexcept : w_(static_cast<Wiring&&>(w))
 
 bool FbTerminalHost::write_script_(const TerminalScript& script) noexcept {
     const char* path = w_.recipe.script_path().c_str();
-    (void)::unlink(path);
+    (void)os::remove_file(path);
 
     auto fd = os::open_created(
         path,
@@ -57,7 +55,7 @@ Ex<void> FbTerminalHost::launch(const TerminalScript& script) noexcept {
         phase_ = TerminalPhase::Failed;
         return std::unexpected(asked.error());
     }
-    settle_by_ = w_.clock.now() + std::chrono::nanoseconds{os::kVtSettle};
+    settle_by_ = os::Deadline::in(w_.clock, os::kVtSettle);
     phase_ = TerminalPhase::Starting;
     return {};
 }
@@ -139,7 +137,7 @@ void FbTerminalHost::serve() noexcept {
             spawn_();
             return;
         }
-        if (w_.clock.now() >= settle_by_) {
+        if (settle_by_.expired(w_.clock)) {
             drop_lease_();
             phase_ = TerminalPhase::Failed;
         }

@@ -14,6 +14,7 @@
 #include "proto/stick_pos.h"
 #include "proto/link_pad_encoder.h"
 #include "proto/pad_word.h"
+#include "proto/types.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::proto::link {
@@ -32,6 +33,10 @@ public:
         TASTY_SEAT_EXEMPT(const_shared);
         UioOp opcode;
         std::uint8_t index;
+
+        [[nodiscard]] static constexpr Reg of(UioOp op, AnalogIndex at) noexcept {
+            return Reg{op, at.v};
+        }
     };
 
     static constexpr std::size_t kPorts = kPadPorts;
@@ -72,9 +77,9 @@ inline constexpr std::array<PadLevels::Reg, PadLevels::kCount> PadLevels::kRegs 
     std::array<Reg, kCount> r{};
     for (std::uint8_t p = 0; p < kPorts; ++p) {
         r[p] = Reg{digital_opcode(PlayerIndex{p}), 0};
-        r[kPorts + p] = Reg{UioOp::Astick, PlayerIndex{p}.stick_wire_index()};
-        r[2 * kPorts + p] = Reg{UioOp::Astick, PlayerIndex{p}.paddle_wire_index()};
-        r[3 * kPorts + p] = Reg{UioOp::Astick2, PlayerIndex{p}.stick_wire_index()};
+        r[kPorts + p] = Reg::of(UioOp::Astick, AnalogIndex::stick(PlayerIndex{p}));
+        r[2 * kPorts + p] = Reg::of(UioOp::Astick, AnalogIndex::paddle(PlayerIndex{p}));
+        r[3 * kPorts + p] = Reg::of(UioOp::Astick2, AnalogIndex::stick(PlayerIndex{p}));
     }
     return r;
 }();

@@ -10,7 +10,7 @@
 #include "app/recents/ui_write_lane.h"
 #include "infra/tally.h"
 #include "ui/first_boot_notice.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_arg.h"
 #include "ui/page_context.h"

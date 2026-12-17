@@ -7,7 +7,7 @@ namespace mister::proto::link {
 
 namespace {
 
-constexpr JoyMask kDirections{kJoyRight | kJoyLeft | kJoyDown | kJoyUp};
+constexpr JoyMask kDirections = kJoyMove;
 
 std::unexpected<Error> bad_player(PlayerIndex player, infra::ErrorSite site) noexcept {
     return std::unexpected(player.refusal(Errc::slot_range, site));
@@ -30,11 +30,8 @@ Ex<void> JoystickPort::push_digital(
         return e;
 
     if (!wire_.suppress_analog_followup && wire_.joy_transl == 1 && new_dir) {
-        const std::uint8_t x = map.any(JoyMask{kJoyLeft})
-            ? 0x80
-            : (map.any(JoyMask{kJoyRight}) ? 0x7F : 0);
-        const std::uint8_t y = map.any(JoyMask{kJoyUp}) ? 0x80
-                                                        : (map.any(JoyMask{kJoyDown}) ? 0x7F : 0);
+        const std::uint8_t x = map.any(kJoyLeft) ? 0x80 : (map.any(kJoyRight) ? 0x7F : 0);
+        const std::uint8_t y = map.any(kJoyUp) ? 0x80 : (map.any(kJoyDown) ? 0x7F : 0);
         return push_analog_l(pads, stick_index(player), StickPos{x, y});
     }
     return {};
@@ -43,7 +40,7 @@ Ex<void> JoystickPort::push_digital(
 Ex<void> JoystickPort::push_analog(
     ILinkPadEncoder& pads,
     UioOp opcode,
-    std::uint8_t index,
+    AnalogIndex index,
     StickPos pos
 ) {
 
@@ -53,11 +50,11 @@ Ex<void> JoystickPort::push_analog(
     return pads.stick(opcode, swapped(index), pos);
 }
 
-Ex<void> JoystickPort::push_analog_l(ILinkPadEncoder& pads, std::uint8_t index, StickPos pos) {
+Ex<void> JoystickPort::push_analog_l(ILinkPadEncoder& pads, AnalogIndex index, StickPos pos) {
     return push_analog(pads, UioOp::Astick, index, pos);
 }
 
-Ex<void> JoystickPort::push_analog_r(ILinkPadEncoder& pads, std::uint8_t index, StickPos pos) {
+Ex<void> JoystickPort::push_analog_r(ILinkPadEncoder& pads, AnalogIndex index, StickPos pos) {
 
     return push_analog(pads, UioOp::Astick2, index, pos);
 }

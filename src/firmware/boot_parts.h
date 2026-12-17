@@ -22,6 +22,7 @@
 #include "hal/ocram_run.h"
 #include "hal/memory_model.h"
 #include "hal/region_decl.h"
+#include "hal/pixel_clock_reach.h"
 #include "hal/scanout_ask.h"
 #include "hal/phys_region.h"
 #include "hal/pixel_pll.h"
@@ -69,6 +70,8 @@ struct BootParts {
     infra::OptRef<app::ILwReach> lw_reach{};
 
     infra::OptRef<hal::ScanoutAskCell> scanout_ask{};
+
+    infra::OptRef<const hal::PixelClockReachCell> pixel_clock_reach{};
 
     std::span<const hal::RegionDecl> regions;
     hal::DoorbellPolicy doorbells;

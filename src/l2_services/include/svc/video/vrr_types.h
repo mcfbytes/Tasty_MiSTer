@@ -64,6 +64,8 @@ struct VrrHz {
 
     [[nodiscard]] constexpr std::uint8_t wire_byte() const noexcept { return v; }
 
+    constexpr void store_byte(std::uint8_t& cell) const noexcept { cell = wire_byte(); }
+
     friend constexpr auto operator<=>(VrrHz, VrrHz) = default;
 };
 

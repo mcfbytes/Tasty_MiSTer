@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -10,6 +11,7 @@
 #include "cores/cmos_image.h"
 #include "infra/byte_view.h"
 #include "infra/span_cut.h"
+#include "os/local_time.h"
 #include "svc/file.h"
 #include "svc/read_bounded.h"
 
@@ -156,11 +158,10 @@ std::vector<std::uint8_t> ArchieLadder::read_cmos_() const {
                                        .zeroed<std::vector<std::byte>>();
     const auto got = infra::affine::first_clamped(std::span{*read}, ArchieCore::kCmos.bytes);
     std::ranges::copy(got, image.begin());
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    if (::localtime_r(&now, &local) == nullptr)
+    const std::optional<std::tm> local = os::local_now();
+    if (!local)
         return {};
-    if (!patch_for_load(ArchieCore::kCmos, compose_rtc(local), image))
+    if (!patch_for_load(ArchieCore::kCmos, compose_rtc(*local), image))
         return {};
     const auto bytes = infra::byte_cast<const std::uint8_t>(std::span(image));
     return std::vector<std::uint8_t>(bytes.begin(), bytes.end());

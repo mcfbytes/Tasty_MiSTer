@@ -168,7 +168,9 @@ Ex<void> CdDrive::arm_disc(const MountedPath& p) {
         return std::unexpected(mount_declined(ERR_SITE()));
     if (arm == svc::disc::DiscArm::Failed) {
         engine_->notify_disc(false, slot_.geometry());
-        return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
+        return std::unexpected(
+            slot_.mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+        );
     }
     (void)slot_.refresh(engine_ref_());
 

@@ -24,13 +24,15 @@
 #include "svc/config_snapshot.h"
 #include "svc/option_codec.h"
 
+#include "ini_lex.h"
+
 namespace mister::svc {
 namespace {
 
 using LineKind = IniDocument::LineKind;
 using Line = IniDocument::Line;
 
-constexpr std::size_t kIniLineSize = 1024;
+using ini_lex::kIniLineSize;
 constexpr char kSectionStart = '[';
 constexpr char kSectionEnd = ']';
 constexpr char kInclSection = '+';
@@ -54,10 +56,6 @@ constexpr int kDecimalRadix = 10;
 constexpr int kHexRadix = 16;
 constexpr std::int64_t kTenthsPerUnit = 10;
 
-[[nodiscard]] constexpr bool is_blank(char c) noexcept {
-    return c == ' ' || c == '\t';
-}
-
 struct Lexed {
     std::string text;
     std::vector<std::size_t> at;
@@ -68,27 +66,13 @@ struct Lexed {
 
 [[nodiscard]] Lexed lex(std::string_view raw) {
     Lexed out;
-    bool ignore = false;
-    bool skip = true;
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-        const char c = raw[i];
-        if (c == '\0') {
-            out.eof = true;
-            break;
-        }
-        if (!is_blank(c))
-            skip = false;
-        if (out.text.size() >= kIniLineSize - 1 || c == kCommentChar)
-            ignore = true;
-        if (config_parser::admits(c) && !ignore && !skip) {
-            out.text.push_back(c);
-            out.at.push_back(i);
-        }
-    }
-    while (!out.text.empty() && is_blank(out.text.back())) {
-        out.text.pop_back();
-        out.at.pop_back();
-    }
+    const ini_lex::KeptLine k = ini_lex::keep_line(raw, 0, [&out](char c, std::size_t at) {
+        out.text.push_back(c);
+        out.at.push_back(at);
+    });
+    out.text.resize(k.kept);
+    out.at.resize(k.kept);
+    out.eof = k.stop == ini_lex::LineStop::Nul;
     return out;
 }
 
@@ -102,12 +86,12 @@ struct KeyValue {
     for (;; ++i) {
         if (i == kept.size())
             return std::nullopt;
-        if (kept[i] == kAssign || is_blank(kept[i]))
+        if (kept[i] == kAssign || infra::ascii_blank(kept[i]))
             break;
     }
     KeyValue kv{.key = kept.substr(0, i), .value_at = i + 1};
     const auto separator = [](char c) {
-        return c == kAssign || is_blank(c);
+        return c == kAssign || infra::ascii_blank(c);
     };
     while (kv.value_at < kept.size() && separator(kept[kv.value_at]))
         ++kv.value_at;
@@ -117,12 +101,6 @@ struct KeyValue {
 [[nodiscard]] std::string_view header_name(std::string_view kept) noexcept {
     const std::string_view body = kept.substr(1);
     return body.substr(0, body.find(kSectionEnd));
-}
-
-[[nodiscard]] bool is_video_header(std::string_view name) noexcept {
-    const std::size_t eq = name.rfind(kAssign);
-    return eq != std::string_view::npos
-        && infra::icompare_n(name, kVideoSection, infra::ByteCount{eq}) == 0;
 }
 
 [[nodiscard]] std::string_view content_of(std::string_view text, const Line& l) noexcept {
@@ -152,24 +130,24 @@ struct KeyValue {
 
 [[nodiscard]] bool comments_key(std::string_view content, std::string_view key) noexcept {
     std::size_t i = 0;
-    while (i < content.size() && is_blank(content[i]))
+    while (i < content.size() && infra::ascii_blank(content[i]))
         ++i;
     if (i == content.size() || content[i] != kCommentChar)
         return false;
     ++i;
-    while (i < content.size() && is_blank(content[i]))
+    while (i < content.size() && infra::ascii_blank(content[i]))
         ++i;
     const std::string_view rest = content.substr(i);
     if (!infra::istarts_with(rest, key))
         return false;
     std::size_t j = key.size();
-    while (j < rest.size() && is_blank(rest[j]))
+    while (j < rest.size() && infra::ascii_blank(rest[j]))
         ++j;
     return j < rest.size() && rest[j] == kAssign;
 }
 
 [[nodiscard]] bool commented(std::string_view content) noexcept {
-    const auto first = std::ranges::find_if_not(content, is_blank);
+    const auto first = std::ranges::find_if_not(content, infra::ascii_blank);
     return first != content.end() && *first == kCommentChar;
 }
 
@@ -283,7 +261,8 @@ struct Dialect {
 }
 
 [[nodiscard]] bool reader_keeps(std::string_view v) noexcept {
-    if (!v.empty() && (v.front() == kAssign || is_blank(v.front()) || is_blank(v.back())))
+    if (!v.empty()
+        && (v.front() == kAssign || infra::ascii_blank(v.front()) || infra::ascii_blank(v.back())))
         return false;
     return std::ranges::all_of(v, [](char c) { return config_parser::admits(c); });
 }
@@ -562,7 +541,9 @@ struct PassRead {
             if (m == SectionMatch::VideoQualified || m == SectionMatch::VideoUnqualified) {
                 r.saw_video = true;
                 r.used_video = true;
-            } else if (m == SectionMatch::NoMatch && is_video_header(header_name(lx.text))) {
+            } else if (
+                m == SectionMatch::NoMatch && ini_lex::is_video_header(header_name(lx.text))
+            ) {
                 r.saw_video = true;
             }
             section = m != SectionMatch::NoMatch && m != SectionMatch::Global;
@@ -709,10 +690,12 @@ std::expected<IniDocument, SettingVerdict> IniDocument::applied(const IniEdit& e
                 s.insert_after = p.keyed.back();
             break;
         case Kind::RemoveEntry: {
-            const std::size_t at = edit.edit.entry().value_or(SettingEdit::EntryIndex{}).row();
-            if (at >= p.keyed.size())
+            const auto hit = edit.edit.entry()
+                                 .value_or(SettingEdit::EntryIndex{})
+                                 .in(std::span<const std::size_t>{p.keyed});
+            if (!hit)
                 return std::unexpected(SettingVerdict::RefusedRange);
-            s.deleted.push_back(p.keyed[at]);
+            s.deleted.push_back(*hit);
             break;
         }
         case Kind::kCount:
@@ -856,6 +839,10 @@ bool reads_alike(SettingId id, const ConfigValues& a, const ConfigValues& b) noe
             break;
     }
     return true;
+}
+
+bool reads_alike(SettingId id, const ConfigSnapshot& a, const ConfigSnapshot& b) noexcept {
+    return reads_alike(id, a.values(), b.values());
 }
 
 }

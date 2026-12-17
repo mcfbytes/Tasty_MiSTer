@@ -9,6 +9,7 @@
 
 #include "hal/link_halves.h"
 #include "hal/reg_field.h"
+#include "infra/affine.h"
 #include "svc/video/edid_store.h"
 
 namespace mister::svc::video {
@@ -55,21 +56,21 @@ constexpr VrrHz kFallbackMax{62};
 
 struct DeciHz {
     std::uint32_t v = 0;
+    using affine_count = DeciHz;
 
     [[nodiscard]] static DeciHz of_frame(FabricTicks frame) noexcept {
         return DeciHz{static_cast<std::uint32_t>(kTenSeconds / frame)};
     }
 
-    [[nodiscard]] DeciHz minus(DeciHz d) const noexcept { return DeciHz{v >= d.v ? v - d.v : 0}; }
-
-    [[nodiscard]] DeciHz plus(DeciHz d) const noexcept { return DeciHz{v + d.v}; }
-
     [[nodiscard]] std::uint32_t whole_hz() const noexcept;
+    friend constexpr bool operator==(DeciHz, DeciHz) = default;
+    friend constexpr auto operator<=>(DeciHz, DeciHz) = default;
 
 private:
     static constexpr std::chrono::seconds kTenSeconds{10};
 };
 
+using infra::affine::operator+;
 constexpr DeciHz kOneHz{10};
 constexpr DeciHz kFabricBelow{10};
 constexpr DeciHz kFabricAbove{19};
@@ -188,8 +189,8 @@ void read_cta_block(std::span<const std::byte> cta, VrrCaps& caps) noexcept {
             return {};
         const DeciHz rate = DeciHz::of_frame(core_frame);
         return VrrEnds{
-            .min = constrained(rate.minus(kFabricBelow), k),
-            .max = constrained(rate.plus(kFabricAbove), k)
+            .min = constrained(infra::affine::saturating_sub(rate, kFabricBelow), k),
+            .max = constrained(rate + kFabricAbove, k)
         };
     }
 
@@ -274,8 +275,8 @@ VrrPackets vrr_packets(const VrrPlan& plan, const Modeline& m) noexcept {
         std::size_t n = 0;
         for (const std::uint8_t b : kFreeSyncHead)
             spd[n++] = b;
-        spd[n++] = plan.range.min.wire_byte();
-        spd[n] = plan.range.max.wire_byte();
+        plan.range.min.store_byte(spd[n++]);
+        plan.range.max.store_byte(spd[n]);
         out.freesync_spd = spd;
     }
     if (plan.kind == VrrKind::VesaForum && plan.vesa_rate) {
@@ -286,7 +287,7 @@ VrrPackets vrr_packets(const VrrPlan& plan, const Modeline& m) noexcept {
 
         vesa[n++] = hal::LinkHalves::of(m.v.front_porch).low.low_byte();
         vesa[n++] = kVesaRateHighBits;
-        vesa[n] = plan.vesa_rate->wire_byte();
+        plan.vesa_rate->store_byte(vesa[n]);
         out.vesa_spare = vesa;
     }
     return out;

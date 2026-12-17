@@ -28,19 +28,6 @@ constexpr SlotRange kDevices = SlotRange::after_named<Slot>(
 );
 constexpr SlotRange kShowAll = SlotRange::after(kDevices, kOneRow);
 
-infra::OptRef<const svc::connect::BtDeviceViewRow> device_at(
-    const ConnectViews& views,
-    SlotId slot
-) {
-    const std::optional<std::size_t> at = kDevices.subscript_of(slot);
-    if (!views.devices || !at)
-        return std::nullopt;
-    const auto& row = views.devices->rows[*at];
-    if (!row)
-        return {};
-    return infra::OptRef<const svc::connect::BtDeviceViewRow>{*row};
-}
-
 std::string_view first_label(Ask ask) {
     switch (ask) {
         case Ask::YesNo:
@@ -130,7 +117,7 @@ bool BtPairPlan::slot_shown(SlotId slot) const {
         return false;
     if (slot == kShowAll.first())
         return true;
-    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), slot);
+    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), kDevices, slot);
     return row.has_value() && (show_all_ || os::connect::bt_kind_is_input(row->kind));
 }
 
@@ -159,7 +146,7 @@ app::hd::PageDescription::Row BtPairPlan::slot_describe(SlotId slot) const {
     }
     if (slot == kShowAll.first())
         return connect_row(RowKind::Value, "Show all devices", show_all_ ? "On" : "Off");
-    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), slot);
+    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), kDevices, slot);
     if (!row)
         return connect_row(RowKind::Action, {});
     const std::string_view mark = row->connected ? "connected" : (row->paired ? "paired" : "");
@@ -210,7 +197,8 @@ Transition BtPairPlan::slot_select(SlotId slot) {
         show_all_ = !show_all_;
         return Transition{};
     }
-    if (infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), slot)) {
+    if (infra::OptRef<const svc::connect::BtDeviceViewRow>
+            row = device_at(views(), kDevices, slot)) {
         start_ = PairStart::Pick;
         (void)send(infra::make<Request>(Request::BtPair{row->addr}));
     }

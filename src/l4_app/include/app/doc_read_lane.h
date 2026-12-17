@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
+#include "infra/serial.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/loan_channel.h"
@@ -36,13 +37,11 @@ public:
 
     struct Ticket {
         std::uint32_t v = 0;
+        using serial_rule = infra::serial::SkipZero<std::uint32_t>;
 
         [[nodiscard]] constexpr bool issued() const noexcept { return v != 0; }
 
-        [[nodiscard]] constexpr Ticket next() const noexcept {
-            const Ticket after{v + 1};
-            return after.issued() ? after : after.next();
-        }
+        [[nodiscard]] constexpr Ticket next() const noexcept { return infra::serial::next(*this); }
 
         friend constexpr bool operator==(Ticket, Ticket) = default;
     };

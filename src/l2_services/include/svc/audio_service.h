@@ -89,7 +89,7 @@ constexpr VolumeByte VolumeByte::capped_under(CoreVolume core) const noexcept {
 }
 
 constexpr std::uint8_t VolumeByte::summed_with(CoreVolume core) const noexcept {
-    return static_cast<std::uint8_t>(v + core.attenuation_only().v);
+    return core.attenuation_over(v);
 }
 
 static_assert(sizeof(CoreVolume) == 1, "the core volume is one byte");

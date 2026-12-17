@@ -42,11 +42,7 @@ std::string_view clip_capacity(std::string_view s) noexcept {
 }
 
 std::string_view trim(std::string_view s) noexcept {
-    while (!s.empty() && s.back() == ' ')
-        s.remove_suffix(1);
-    while (!s.empty() && s.front() == ' ')
-        s.remove_prefix(1);
-    return s;
+    return infra::trim_matches(s, " ");
 }
 
 std::string_view before(std::string_view s, char cut) noexcept {

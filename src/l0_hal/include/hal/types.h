@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <compare>
 #include <concepts>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include "infra/json_out.h"
 #include "infra/prelude.h"
 #include "os/map_length.h"
+#include "os/screen_types.h"
 #include "os/types.h"
 
 namespace mister::os {
@@ -103,6 +105,11 @@ struct LinkWord {
 
     [[nodiscard]] static constexpr LinkWord load_le(std::span<const std::byte, 2> b) noexcept {
         return LinkWord{infra::load_le<std::uint16_t>(b)};
+    }
+
+    template <os::ScreenMeasure M>
+    [[nodiscard]] static constexpr LinkWord low_half_of(M measure) noexcept {
+        return from_half(measure.v, 0);
     }
 
     template <class Decode>
@@ -247,6 +254,10 @@ struct LwExtent {
     [[nodiscard]] os::MapLength map_length() const noexcept;
 
     [[nodiscard]] constexpr bool covers(LwExtent want) const noexcept { return v >= want.v; }
+
+    [[nodiscard]] constexpr LwExtent times(std::uint32_t n) const noexcept {
+        return LwExtent{v * n};
+    }
 
     [[nodiscard]] constexpr bool contains(LwOffset rel) const noexcept;
 
@@ -406,20 +417,6 @@ enum class Width : std::uint8_t { Byte = 0, Word = 1 };
 
 using SchedPolicy = os::SchedPolicy;
 
-struct FrameSeq {
-    std::uint32_t v = 0;
-
-    [[nodiscard]] constexpr FrameSeq next() const noexcept { return FrameSeq{v + 1u}; }
-
-    [[nodiscard]] constexpr std::uint32_t word() const noexcept {
-        const std::uint32_t w = v;
-        return w;
-    }
-
-    friend constexpr bool operator==(FrameSeq, FrameSeq) = default;
-    friend constexpr auto operator<=>(FrameSeq, FrameSeq) = default;
-};
-
 struct WordOffset {
     static constexpr std::size_t kWordBytes = 4;
 
@@ -503,8 +500,12 @@ struct BufNo {
     friend constexpr auto operator<=>(BufNo, BufNo) = default;
 };
 
+struct TickRate;
+
 struct TickSpan {
     std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr TickRate rate_over(std::chrono::nanoseconds elapsed) const noexcept;
 
     [[nodiscard]] constexpr Error refusal(Errc why, infra::ErrorSite at) const noexcept {
         return Error{why, at, v};
@@ -514,5 +515,21 @@ struct TickSpan {
 struct Permille {
     std::uint32_t v = 0;
 };
+
+struct TickRate {
+    std::uint64_t v = 0;
+
+    [[nodiscard]] constexpr bool within(Permille tol, TickRate nominal) const noexcept {
+        constexpr std::uint64_t kPerMille = 1000u;
+        const std::uint64_t slack = nominal.v * tol.v / kPerMille;
+        const std::uint64_t lo = nominal.v > slack ? nominal.v - slack : 0u;
+        return v >= lo && v <= nominal.v + slack;
+    }
+};
+
+constexpr TickRate TickSpan::rate_over(std::chrono::nanoseconds elapsed) const noexcept {
+    constexpr std::uint64_t kNsPerSecond = 1'000'000'000u;
+    return TickRate{std::uint64_t{v} * kNsPerSecond / static_cast<std::uint64_t>(elapsed.count())};
+}
 
 }

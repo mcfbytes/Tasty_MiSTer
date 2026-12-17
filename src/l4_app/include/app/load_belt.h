@@ -25,6 +25,7 @@
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "infra/error.h"
+#include "os/deadline.h"
 
 namespace mister::app {
 
@@ -50,6 +51,8 @@ inline constexpr RungMask
     kWatchCutters{RungSlot::Pieces, RungSlot::Load, RungSlot::Walk, RungSlot::Companion};
 inline constexpr RungMask kLoaderBusy{RungSlot::Load, RungSlot::Walk, RungSlot::Pieces};
 
+inline constexpr RungMask kPieceRun{RungSlot::Pieces};
+
 inline constexpr RungMask kSourced{
     RungSlot::Addons,
     RungSlot::AddonsAfter,
@@ -71,6 +74,7 @@ static_assert(
     && sourced(kWalkBlockers)
     && sourced(kWatchCutters)
     && sourced(kLoaderBusy)
+    && sourced(kPieceRun)
 );
 
 class LoadBelt {
@@ -82,7 +86,7 @@ public:
     struct SaveStateHold {
         PickedLoad load{};
         proto::ActKey gen{};
-        os::RawMonotonicClock::time_point due{};
+        os::Deadline due = os::Deadline::immediate();
     };
 
     class Host {

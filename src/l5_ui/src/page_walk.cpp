@@ -21,9 +21,9 @@ RowCount PageWalk::copy_hd_rows() noexcept {
     for (const PageRow& r : rows()) {
         if (!r.has_hd || r.legend)
             continue;
-        if (n.size() >= app::hd::PageDescription::kMaxRows)
+        if (n.full_in(page.rows))
             break;
-        page.rows[n.size()] = r.hd;
+        n.slot_after(page.rows) = r.hd;
         n += kOneRow;
     }
     page.row_count = n;

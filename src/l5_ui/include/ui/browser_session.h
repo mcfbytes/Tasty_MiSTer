@@ -21,12 +21,14 @@
 #include "svc/types.h"
 
 namespace mister::app {
+class IBrowseSource;
 class IRomsetAliases;
 }
 
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 class IBrowserHost;
 
 struct ScanOptions {

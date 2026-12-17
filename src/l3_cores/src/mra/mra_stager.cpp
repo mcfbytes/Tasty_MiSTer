@@ -11,6 +11,7 @@
 #include "cores/mra/rom_bytes.h"
 #include "cores/mra/rom_set_assembler.h"
 #include "cores/mra/rom_stream.h"
+#include "cores/mra_types.h"
 #include "hal/types.h"
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
@@ -244,7 +245,7 @@ std::optional<ManifestAct> MraStager::nvram_(const NvramDecl& d) {
     if (!d.save)
         return std::nullopt;
     auto f = vfs_.open(
-        svc::card_rel({svc::kConfigDir, "nvram", facts_.nvm_name}),
+        svc::card_rel({svc::kConfigDir, svc::kNvramDir, facts_.nvm_name}),
         svc::OpenMode::Read
     );
     if (!f)

@@ -35,19 +35,7 @@ struct WireBytes {
 
     [[nodiscard]] constexpr auto indices() const noexcept;
 
-    [[nodiscard]] constexpr WireBytes operator+(WireBytes more) const noexcept {
-        return WireBytes{v + more.v};
-    }
-
-    [[nodiscard]] constexpr WireBytes operator-(WireBytes less) const noexcept {
-        return WireBytes{v - less.v};
-    }
-
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
-
-    [[nodiscard]] constexpr WireBytes next() const noexcept { return WireBytes{v + 1}; }
-
-    [[nodiscard]] constexpr WireBytes previous() const noexcept { return WireBytes{v - 1}; }
 
     friend constexpr bool operator==(WireBytes, WireBytes) = default;
     friend constexpr auto operator<=>(WireBytes, WireBytes) = default;
@@ -61,10 +49,6 @@ struct BufferOffset {
     using affine_index = BufferOffset;
 
     static const BufferOffset kStart;
-
-    [[nodiscard]] constexpr BufferOffset operator+(WireBytes by) const noexcept {
-        return BufferOffset{v + by.v};
-    }
 
     [[nodiscard]] constexpr WireBytes since(BufferOffset from) const noexcept {
         return WireBytes{v - from.v};
@@ -109,10 +93,6 @@ struct BufferOffset {
 
     [[nodiscard]] constexpr BufferOffset mirrored_in(WireBytes width) const noexcept {
         return BufferOffset{width.v - 1 - v};
-    }
-
-    [[nodiscard]] static constexpr BufferOffset least(BufferOffset a, BufferOffset b) noexcept {
-        return a.v <= b.v ? a : b;
     }
 
     friend constexpr bool operator==(BufferOffset, BufferOffset) = default;

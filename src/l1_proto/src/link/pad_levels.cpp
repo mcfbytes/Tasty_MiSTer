@@ -12,7 +12,7 @@ Ex<void> PadLevels::replay(PadLevels::Slot level, ILinkPadEncoder& to) const {
     const Reg r = reg(level);
     if (is_digital(level))
         return to.digital(r.opcode, w->buttons());
-    return to.stick(r.opcode, r.index, w->stick());
+    return to.stick(r.opcode, AnalogIndex{r.index}, w->stick());
 }
 
 }

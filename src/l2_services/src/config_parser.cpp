@@ -6,6 +6,7 @@
 #include "svc/config_snapshot.h"
 #include "svc/option_codec.h"
 #include "config_detail.h"
+#include "ini_lex.h"
 #include "infra/ascii.h"
 
 #include <cstdlib>
@@ -25,16 +26,9 @@ using detail::RowId;
 using detail::kExtSchema;
 using detail::kSchema;
 
-constexpr std::size_t kIniLineSize = 1024;
 constexpr char kSectionStart = '[';
 constexpr char kSectionEnd = ']';
 constexpr char kInclSection = '+';
-constexpr char kCommentChar = ';';
-constexpr char kLineEnd = '\n';
-
-constexpr bool is_space(char c) {
-    return c == ' ' || c == '\t';
-}
 
 void record(ParseLog& log, ParseError::Kind kind, std::string_view name, std::string_view value) {
 
@@ -150,7 +144,9 @@ SectionVerdict classify_section(std::string_view raw, const config_parser::PassN
 
 class IniLineReader {
 public:
-    explicit IniLineReader(std::string_view text) : text_(text) { line_.reserve(kIniLineSize); }
+    explicit IniLineReader(std::string_view text) : text_(text) {
+        line_.reserve(ini_lex::kIniLineSize);
+    }
 
     struct Line {
         std::string_view text;
@@ -159,27 +155,12 @@ public:
 
     [[nodiscard]] Line next() {
         line_.clear();
-        char c = 0;
-        bool ignore = false;
-        bool skip = true;
-        for (;;) {
-            c = (pos_ < text_.size()) ? text_[pos_++] : '\0';
-            if (c == '\0')
-                break;
-            if (!is_space(c))
-                skip = false;
-
-            if (line_.size() >= kIniLineSize - 1 || c == kCommentChar)
-                ignore = true;
-            if (c == kLineEnd)
-                break;
-            if (config_parser::admits(c) && !ignore && !skip)
-                line_.push_back(c);
-        }
-
-        while (!line_.empty() && is_space(line_.back()))
-            line_.pop_back();
-        return Line{line_, c == '\0'};
+        const ini_lex::KeptLine k = ini_lex::keep_line(text_, pos_, [this](char c, std::size_t) {
+            line_.push_back(c);
+        });
+        line_.resize(k.kept);
+        pos_ = k.next;
+        return Line{line_, k.stop != ini_lex::LineStop::Newline};
     }
 
 private:
@@ -202,7 +183,7 @@ void parse_var(
     std::size_t i = 0;
     for (;;) {
         const char ch = char_at(line, i);
-        if (ch == '=' || is_space(ch))
+        if (ch == '=' || infra::ascii_blank(ch))
             break;
 
         if (ch == '\0')
@@ -212,7 +193,7 @@ void parse_var(
     const std::string_view key{line.data(), i};
 
     ++i;
-    while (char_at(line, i) == '=' || is_space(char_at(line, i)))
+    while (char_at(line, i) == '=' || infra::ascii_blank(char_at(line, i)))
         ++i;
 
     const char* value = line.data() + i;

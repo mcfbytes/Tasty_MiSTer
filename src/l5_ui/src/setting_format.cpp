@@ -19,12 +19,12 @@
 #include "ui/confirm_launch.h"
 #include "ui/page_arg.h"
 #include "ui/row.h"
-#include "ui/settings/hd_trial_plan.h"
 #include "ui/settings/setting_layout.h"
 #include "ui/settings/setting_placement.h"
 #include "ui/settings/setting_row.h"
 #include "ui/settings/setting_words.h"
 #include "ui/settings/settings_port.h"
+#include "ui/settings/trial_session.h"
 
 namespace mister::ui {
 namespace {
@@ -329,7 +329,7 @@ SettingValue SettingAccess::current(SettingId id) const {
     if (const std::optional<SettingValue> held = untried(id))
         return *held;
     const std::optional<SettingValue> pending = port_->pending_value(id);
-    return pending ? *pending : svc::setting_value_in(port_->config().values(), id);
+    return pending ? *pending : svc::setting_value_in(port_->config(), id);
 }
 
 bool SettingAccess::writable_(SettingId id) const {
@@ -351,7 +351,7 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
     const std::optional<SettingValue> untried_value = untried(id);
     const std::optional<SettingValue> pending = untried_value ? untried_value
                                                               : port_->pending_value(id);
-    const SettingValue held = svc::setting_value_in(port_->config().values(), id);
+    const SettingValue held = svc::setting_value_in(port_->config(), id);
     const SettingValue& value = pending ? *pending : held;
     out.value = setting_value_label(id, value);
     out.on = placement_of(id).widget == SettingWidget::Toggle
@@ -606,6 +606,24 @@ Footnote SettingAccess::footnote(const IRow& focused) const {
     if (!bracketed)
         (void)note.key_line.append("]");
     return note;
+}
+
+Transition open_trial(
+    SettingAccess& access,
+    svc::SettingId id,
+    const svc::SettingEdit& edit,
+    const svc::IniScope& scope
+) {
+    const infra::OptRef<SettingsPort> port = access.port();
+    const std::optional<os::RawMonotonicClock::time_point> now = access.now();
+    if (!access.shown(id).enabled || !port || !now) {
+        access.count_refusal();
+        return Transition{};
+    }
+    const svc::IniEdit ask{.id = id, .scope = scope, .edit = edit};
+    if (!port->trial().begin(ask, *now))
+        return Transition{};
+    return Transition::push(PageId::HdTrial, PageArg{id});
 }
 
 }

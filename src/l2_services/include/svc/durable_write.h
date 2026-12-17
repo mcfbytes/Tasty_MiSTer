@@ -10,6 +10,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc {
 
@@ -17,6 +18,7 @@ struct DurabilityLog {
     std::uint64_t file_syncs = 0;
     std::uint64_t dir_syncs = 0;
     std::uint64_t renames = 0;
+    infra::Tally dir_sync_failures{};
     std::uint64_t last_file_sync = 0;
     std::uint64_t last_rename = 0;
 };
@@ -35,6 +37,7 @@ public:
 
     void note_rename() const noexcept;
     void note_dir_sync() const noexcept;
+    void note_dir_sync_failure() const noexcept;
 
 private:
     [[nodiscard]] std::uint64_t next_ticket() const noexcept { return ++ticket_; }
@@ -45,6 +48,7 @@ private:
     mutable std::atomic<std::uint64_t> renames_{0};
     mutable std::atomic<std::uint64_t> last_file_sync_{0};
     mutable std::atomic<std::uint64_t> last_rename_{0};
+    mutable std::atomic<std::uint32_t> dir_sync_failures_{0};
 };
 
 class DurableWrite {

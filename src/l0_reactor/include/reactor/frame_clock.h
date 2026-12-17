@@ -7,8 +7,8 @@
 #include "infra/error.h"
 #include "infra/xthread/wake_flag.h"
 #include "infra/prelude.h"
-#include "hal/types.h"
 #include "reactor/frame_record.h"
+#include "reactor/types.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "os/framebuffer.h"
@@ -35,7 +35,7 @@ private:
 
     const os::IClock& clock_;
 
-    hal::FrameSeq seq_{};
+    FrameSeq seq_{};
     FrameCell cell_{};
     os::Framebuffer fb_;
     std::optional<xthread::WakeFlag::Kicker> round_wake_{};

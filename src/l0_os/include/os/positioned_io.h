@@ -9,6 +9,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
+#include "os/host_types.h"
 #include "os/types.h"
 
 namespace mister::os {
@@ -33,5 +34,9 @@ enum class Advice : std::uint8_t { Sequential, WillNeed };
     SeekLength len,
     Advice advice
 ) noexcept;
+
+[[nodiscard]] Ex<ByteSize> file_size(const UniqueFd& fd) noexcept;
+
+[[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept;
 
 }

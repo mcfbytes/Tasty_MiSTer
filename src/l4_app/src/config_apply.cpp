@@ -3,6 +3,7 @@
 
 #include "app/types.h"
 #include "infra/ascii.h"
+#include "os/file_create.h"
 
 #include "svc/config_snapshot.h"
 #include "svc/config_parser.h"
@@ -12,6 +13,8 @@
 #include <unistd.h>
 
 #include <climits>
+#include <cstdlib>
+#include <span>
 #include <utility>
 
 namespace mister::app {
@@ -38,10 +41,10 @@ void apply_vga_mode_fixup(svc::ConfigBuilder& cfg) noexcept {
 
 std::string self_exe_path() {
     char buf[PATH_MAX] = {};
-    const ::ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (n <= 0)
+    const auto target = os::read_link("/proc/self/exe", std::span<char>(buf, sizeof(buf) - 1));
+    if (!target || target->empty())
         return {};
-    return std::string(buf, static_cast<std::size_t>(n));
+    return std::string(target->data(), target->size());
 }
 
 std::optional<std::string> alternate_executable(
@@ -57,10 +60,8 @@ std::optional<std::string> alternate_executable(
     if (!resolved)
         return std::nullopt;
 
-    struct ::stat st = {};
-    if (::stat(resolved->c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (os::path_kind(resolved->c_str()) != os::PathKind::Regular)
         return std::nullopt;
-    }
 
     if (infra::ieq(*resolved, self_exe))
         return std::nullopt;

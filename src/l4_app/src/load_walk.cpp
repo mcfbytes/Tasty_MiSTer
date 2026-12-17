@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/load_window.h"
+#include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "cores/transfer_row.h"
 #include "infra/prelude.h"
@@ -191,7 +192,7 @@ LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
 LoadWalk::Pass LoadWalk::rung_(Host& h) {
     const LoadLadder::Pass pass = ladder_->step(h.rung);
     if (pass == LoadLadder::Pass::Stepped || pass == LoadLadder::Pass::Waiting) {
-        return pass == LoadLadder::Pass::Stepped ? Pass::Stepped : Pass::Waiting;
+        return pass;
     }
     loader_ = std::move(*ladder_).take_loader();
     ladder_.reset();
@@ -212,16 +213,13 @@ LoadWalk::Pass LoadWalk::payload_(Host& h, const cores::TransferRow& r) {
     if (!file)
         return skip_(r);
     std::vector<std::uint8_t> raw = r.file_len.zeroed<std::vector<std::uint8_t>>();
-    std::span<std::byte> left = std::as_writable_bytes(std::span(raw));
-    proto::FileOffset at = r.file_offset;
-    while (!left.empty()) {
-        auto n = (*file)->read_at(at, left);
-        if (!n || n->empty())
-            break;
-        at += proto::FileSize::of(*n);
-        left = n->past_in(left);
-    }
-    const std::size_t got = raw.size() - left.size();
+    const std::size_t got = (*file)
+                                ->read_prefix_at(
+                                    r.file_offset,
+                                    std::as_writable_bytes(std::span(raw))
+                                )
+                                .value_or(infra::ByteCount{})
+                                .size();
     raw.resize(std::max<std::size_t>(got, r.extent.file_word<std::size_t>()), std::uint8_t{0});
     cores::WireChunk window = kStockFileTxChunk;
     if (r.byte_words) {
@@ -398,17 +396,7 @@ Rung::Pass LoadWalk::step(const RungEdges& edges, cores::ILadderHost& owner) {
         .vfs = edges.vfs,
         .now = edges.clock.now()
     };
-    switch (step(h)) {
-        case Pass::Stepped:
-            return Rung::Pass::Moved;
-        case Pass::Waiting:
-            return Rung::Pass::Waiting;
-        case Pass::Done:
-            return Rung::Pass::Done;
-        case Pass::Failed:
-            return Rung::Pass::Failed;
-    }
-    return Rung::Pass::Failed;
+    return step(h);
 }
 
 }

@@ -9,11 +9,14 @@
 #include <vector>
 
 #include "hal/types.h"
+#include "infra/affine.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "svc/video/filter_store.h"
 
 namespace mister::svc::video {
+
+using infra::affine::operator+;
 
 struct GammaCfg {
     bool enabled = false;
@@ -31,13 +34,14 @@ using GammaEntryLevels = std::array<int, 3>;
 
 struct GammaEntryCount {
     std::uint16_t v = 0;
+    using affine_count = GammaEntryCount;
 
     [[nodiscard]] constexpr hal::LinkWord word(std::byte level) const noexcept {
         return hal::LinkWord::of_byte(level).with_high_byte(static_cast<std::uint8_t>(v));
     }
 
     [[nodiscard]] constexpr GammaEntryCount next() const noexcept {
-        return GammaEntryCount{static_cast<std::uint16_t>(v + 1u)};
+        return *this + GammaEntryCount{1};
     }
 
     friend constexpr bool operator==(GammaEntryCount, GammaEntryCount) = default;

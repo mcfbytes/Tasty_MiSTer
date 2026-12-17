@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 #include <utility>
 
 #include "cores/st/acsi_poll.h"
 #include "cores/st/st_config.h"
+#include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
@@ -19,14 +21,14 @@ namespace mister::cores::st {
 
 namespace {
 
-constexpr std::uint8_t kSenseKeyIllegalRequest = 0x05;
-constexpr std::uint8_t kSenseAdditionalLength = 0x0B;
+constexpr std::byte kSenseKeyIllegalRequest{0x05};
+constexpr std::byte kSenseAdditionalLength{0x0B};
 constexpr std::size_t kSenseBytes = 18;
 constexpr std::size_t kCapacityBytes = 8;
-constexpr std::uint8_t kBlockSizeCode = 2;
-constexpr std::uint8_t kInquiryScsi2 = 2;
-constexpr std::uint8_t kInquiryNoDevice = 0x7F;
-constexpr std::uint8_t kModeSenseExtentBytes = 8;
+constexpr std::byte kBlockSizeCode{2};
+constexpr std::byte kInquiryScsi2{2};
+constexpr std::byte kInquiryNoDevice{0x7F};
+constexpr std::byte kModeSenseExtentBytes{8};
 
 constexpr std::size_t kCapacityBlockSizeAt = 6;
 constexpr std::size_t kSenseKeyAt = 2;
@@ -87,10 +89,6 @@ constexpr hal::LinkWord wire_opcode(DmaOp op) noexcept {
 
 constexpr hal::LinkWord signal_word(ScsiStatus status) noexcept {
     return hal::LinkWord{static_cast<std::uint16_t>(status)};
-}
-
-constexpr std::uint16_t wire_len(std::size_t n) noexcept {
-    return static_cast<std::uint16_t>(n);
 }
 
 constexpr std::uint8_t sense_byte(SenseCode code) noexcept {
@@ -241,7 +239,7 @@ proto::DiskAct AcsiServant::next_act_(std::span<std::byte, proto::kDiskActBytes>
         std::memcpy(bytes.data(), reply_.data(), cmd_.reply_len);
         return proto::DiskAct::out(
             wire_opcode(DmaOp::WriteMemory),
-            wire_len(std::exchange(cmd_.reply_len, 0))
+            infra::ByteCount{std::exchange(cmd_.reply_len, 0)}
         );
     }
 
@@ -298,7 +296,7 @@ void AcsiServant::answer_read_capacity_(Slot& slot, const Cdb& cdb) {
         return answer_(slot, ScsiStatus::Check, SenseCode::InvalidLun);
     const proto::Lba last = proto::end_lba(image_of_(slot).size(), kBlock).wrapping_prev();
     last.store_be32(std::span(reply_).first<kDiskWordBytes>());
-    reply_[kCapacityBlockSizeAt] = std::byte{kBlockSizeCode};
+    reply_[kCapacityBlockSizeAt] = kBlockSizeCode;
     memory_write_(std::span<const std::byte>(reply_).first(kCapacityBytes));
     return answer_(slot, ScsiStatus::Good, SenseCode::None);
 }
@@ -312,9 +310,9 @@ void AcsiServant::answer_ready_(Slot& slot, const Cdb& cdb) {
 void AcsiServant::answer_sense_(Slot& slot, const Cdb& cdb) {
     if (!cdb.lun0())
         slot.asc = SenseCode::InvalidLun;
-    reply_[kSenseLengthAt] = std::byte{kSenseAdditionalLength};
+    reply_[kSenseLengthAt] = kSenseAdditionalLength;
     if (slot.asc != SenseCode::None) {
-        reply_[kSenseKeyAt] = std::byte{kSenseKeyIllegalRequest};
+        reply_[kSenseKeyAt] = kSenseKeyIllegalRequest;
         reply_[kSenseAscAt] = std::byte{sense_byte(slot.asc)};
     }
     memory_write_(std::span<const std::byte>(reply_).first(kSenseBytes));
@@ -322,7 +320,7 @@ void AcsiServant::answer_sense_(Slot& slot, const Cdb& cdb) {
 }
 
 void AcsiServant::answer_inquiry_(Slot& slot, const Cdb& cdb) {
-    reply_[kInquiryVersionAt] = std::byte{kInquiryScsi2};
+    reply_[kInquiryVersionAt] = kInquiryScsi2;
     reply_[kInquiryLengthAt] = cdb.alloc.reply_length_byte(kInquiryHeaderBytes);
     put_text(std::span(reply_).subspan(kInquiryVendorAt, kVendor.size()), kVendor, std::byte{' '});
     put_text(
@@ -346,7 +344,7 @@ void AcsiServant::answer_inquiry_(Slot& slot, const Cdb& cdb) {
         std::byte{' '}
     );
     if (!cdb.lun0())
-        reply_[0] = std::byte{kInquiryNoDevice};
+        reply_[0] = kInquiryNoDevice;
     memory_write_(cdb.alloc.words_of(reply_));
     return answer_(slot, ScsiStatus::Good, SenseCode::None);
 }
@@ -354,11 +352,11 @@ void AcsiServant::answer_inquiry_(Slot& slot, const Cdb& cdb) {
 void AcsiServant::answer_mode_sense_(Slot& slot, const Cdb& cdb) {
     if (!cdb.lun0())
         return answer_(slot, ScsiStatus::Check, SenseCode::InvalidLun);
-    reply_[kModeExtentLengthAt] = std::byte{kModeSenseExtentBytes};
+    reply_[kModeExtentLengthAt] = kModeSenseExtentBytes;
     std::array<std::byte, kDiskWordBytes> count_be{};
     block_count_(slot).store_be32(std::span(count_be));
     std::copy_n(count_be.begin() + 1, kModeBlockCountBytes, reply_.begin() + kModeBlockCountAt);
-    reply_[kModeBlockSizeAt] = std::byte{kBlockSizeCode};
+    reply_[kModeBlockSizeAt] = kBlockSizeCode;
     memory_write_(cdb.alloc.words_of(reply_));
     return answer_(slot, ScsiStatus::Good, SenseCode::None);
 }
@@ -405,8 +403,8 @@ std::optional<proto::DiskAct> AcsiServant::read_step_(
             return std::nullopt;
         }
         const proto::BlockCount n = std::min(arm.run.len, kChunkBlocks);
-        const std::size_t want = kBlock.window_bytes(n);
-        const std::span<std::byte> filled = std::span(chunk_).first(want);
+        const infra::ByteCount want = kBlock.window_count(n);
+        const std::span<std::byte> filled = want.first_in(std::span<std::byte>{chunk_});
 
         const auto image = slot.image.get();
         auto got = image ? image->read_at(image_offset(arm.run.start), filled)
@@ -416,7 +414,7 @@ std::optional<proto::DiskAct> AcsiServant::read_step_(
             answer_(slot, ScsiStatus::Check, SenseCode::ReadError);
             return std::nullopt;
         }
-        cmd_.chunk.len = want;
+        cmd_.chunk.len = want.size();
         cmd_.chunk.off = 0;
         arm.run.start += n;
         arm.run.len -= n;
@@ -424,7 +422,7 @@ std::optional<proto::DiskAct> AcsiServant::read_step_(
     const std::size_t moved = std::min(proto::kDiskActBytes, cmd_.chunk.len - cmd_.chunk.off);
     std::memcpy(bytes.data(), chunk_.data() + cmd_.chunk.off, moved);
     cmd_.chunk.off += moved;
-    return proto::DiskAct::out(wire_opcode(DmaOp::WriteMemory), wire_len(moved));
+    return proto::DiskAct::out(wire_opcode(DmaOp::WriteMemory), infra::ByteCount{moved});
 }
 
 std::optional<proto::DiskAct> AcsiServant::write_step_(
@@ -442,7 +440,7 @@ std::optional<proto::DiskAct> AcsiServant::write_step_(
         arm.run.len -= arm.chunk_blocks;
     }
     arm.in_len = std::min(proto::kDiskActBytes, cmd_.chunk.len - cmd_.chunk.off);
-    return proto::DiskAct::in(wire_opcode(DmaOp::ReadMemory), wire_len(arm.in_len));
+    return proto::DiskAct::in(wire_opcode(DmaOp::ReadMemory), infra::ByteCount{arm.in_len});
 }
 
 bool AcsiServant::write_take_in_(WriteTransfer& arm, std::span<const std::byte> bytes) {

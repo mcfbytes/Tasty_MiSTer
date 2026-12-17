@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "infra/enum_set.h"
 #include "infra/message_sum.h"
 
 namespace mister::app::hd {
@@ -25,24 +26,20 @@ public:
 
     [[nodiscard]] constexpr RowMarks with(Mark m) const noexcept {
         RowMarks r = *this;
-        r.bits_ = static_cast<std::uint8_t>(r.bits_ | bit_(m));
+        r.set_.insert(m);
         return r;
     }
 
-    [[nodiscard]] constexpr bool has(Mark m) const noexcept { return (bits_ & bit_(m)) != 0; }
+    [[nodiscard]] constexpr bool has(Mark m) const noexcept { return set_.contains(m); }
 
-    [[nodiscard]] constexpr bool empty() const noexcept { return bits_ == 0; }
+    [[nodiscard]] constexpr bool empty() const noexcept { return set_.is_empty(); }
 
     friend constexpr bool operator==(RowMarks, RowMarks) = default;
 
 private:
-    [[nodiscard]] static constexpr std::uint8_t bit_(Mark m) noexcept {
-        return static_cast<std::uint8_t>(1u << infra::ordinal(m));
-    }
-
-    std::uint8_t bits_ = 0;
+    infra::EnumSet<Mark> set_{};
 };
 
-static_assert(infra::ordinal(RowMarks::Mark::kCount) <= 8, "one bit per mark in a byte");
+static_assert(sizeof(RowMarks) == 1, "one bit per mark in a byte");
 
 }

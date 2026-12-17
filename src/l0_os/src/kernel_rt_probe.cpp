@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <span>
 
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "os/small_file.h"
 
@@ -18,13 +19,6 @@ bool version_says_rt(std::string_view v) noexcept {
         || v.find("PREEMPT RT") != std::string_view::npos;
 }
 
-std::string_view trim_tail(std::string_view f) noexcept {
-    while (!f.empty() && (f.back() == '\n' || f.back() == '\r' || f.back() == ' ')) {
-        f.remove_suffix(1);
-    }
-    return f;
-}
-
 }
 
 KernelRt kernel_rt_from(
@@ -33,7 +27,7 @@ KernelRt kernel_rt_from(
 ) noexcept {
     if (realtime_flag) {
 
-        const std::string_view f = trim_tail(*realtime_flag);
+        const std::string_view f = infra::trim_end_matches(*realtime_flag, "\n\r ");
         if (f == "1")
             return KernelRt::PreemptRt;
         if (f == "0")

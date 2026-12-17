@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "infra/ascii.h"
 #include "ui/settings/entry_form.h"
 #include "ui/settings/modeline_form.h"
 #include "ui/settings/pair_form.h"
@@ -116,19 +117,11 @@ constexpr F kRadius{
     .high = SettingNumber{127}
 };
 
-std::string_view trimmed(std::string_view s) noexcept {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
-        s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
-        s.remove_suffix(1);
-    return s;
-}
-
 std::vector<std::string_view> tokens(std::string_view text, char sep) {
     std::vector<std::string_view> out;
     for (;;) {
         const std::size_t at = text.find(sep);
-        out.push_back(trimmed(text.substr(0, at)));
+        out.push_back(infra::trim_matches(text.substr(0, at), infra::ascii_blank));
         if (at == std::string_view::npos)
             return out;
         text.remove_prefix(at + 1);

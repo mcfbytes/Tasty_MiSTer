@@ -113,11 +113,6 @@ public:
         proto::FileSize whole,
         proto::FileOffset at
     ) override;
-    [[nodiscard]] Ex<proto::FileId> intern_whole(
-        std::vector<std::uint8_t>&& bytes,
-        std::string_view path
-    ) override;
-    [[nodiscard]] cores::FileTxAnswer file_tx_answer(proto::ActKey act) override;
     [[nodiscard]] cores::FileTxAnswer payload_answer(proto::ActKey16 act) override;
     [[nodiscard]] bool order_load_facts(std::span<const std::uint8_t> facts) override;
     [[nodiscard]] std::size_t link_in_flight() const noexcept override;

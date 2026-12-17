@@ -7,10 +7,12 @@
 #include <cerrno>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <string_view>
 
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
+#include "os/write_all.h"
 
 namespace mister::os {
 
@@ -20,20 +22,10 @@ namespace mister::os {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
     UniqueFd guard{fd};
-
-    std::size_t got = 0;
-    while (got < buf.size()) {
-        const ssize_t n = ::read(guard.get(), buf.data() + got, buf.size() - got);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
-        }
-        if (n == 0)
-            break;
-        got += static_cast<std::size_t>(n);
-    }
-    return buf.first(got);
+    const auto got = read_all(guard, std::as_writable_bytes(buf));
+    if (!got)
+        return std::unexpected(got.error());
+    return buf.first(got->size());
 }
 
 [[nodiscard]] Ex<void> write_small_file(const char* path, std::string_view text) noexcept {

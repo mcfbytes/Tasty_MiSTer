@@ -53,10 +53,6 @@ constexpr std::string_view kAssocReject{"CTRL-EVENT-ASSOC-REJECT"};
 constexpr std::string_view kTerminating{"CTRL-EVENT-TERMINATING"};
 constexpr std::string_view kRegdomChange{"CTRL-EVENT-REGDOM-CHANGE"};
 
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] bool next_line(std::string_view& rest, std::string_view& line) noexcept {
     const std::size_t at = rest.find(kNewline);
     if (at == std::string_view::npos)
@@ -155,17 +151,17 @@ Ex<WpaScanTable> WpaScanTable::parse(std::string_view text) noexcept {
         const auto signal_text = take_column(rest_of_line);
         const auto flags_text = take_column(rest_of_line);
         if (!bssid_text || !freq_text || !signal_text || !flags_text) {
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
         const auto bssid = Bssid::parse(*bssid_text);
         if (!bssid)
             return std::unexpected(bssid.error());
         const auto freq = parse_freq(*freq_text);
         if (!freq)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto signal = parse_signal(*signal_text);
         if (!signal)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto ssid = Ssid::from_escaped(rest_of_line);
         if (!ssid)
             return std::unexpected(ssid.error());
@@ -212,7 +208,7 @@ Ex<WpaStatus> WpaStatus::parse(std::string_view text) noexcept {
         if (line.starts_with(kFreqKey)) {
             const auto parsed = parse_freq(value_after(line, kFreqKey));
             if (!parsed)
-                return std::unexpected(bad_format());
+                return std::unexpected(infra::refused(Errc::bad_format));
             out.freq_ = *parsed;
             continue;
         }
@@ -264,7 +260,7 @@ Ex<WpaNetworkList> WpaNetworkList::parse(std::string_view text) noexcept {
         const auto ssid_text = take_column(rest_of_line);
         const auto bssid_text = take_column(rest_of_line);
         if (!id_text || !ssid_text || !bssid_text)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto id = WpaNetworkId::parse(*id_text);
         if (!id)
             return std::unexpected(id.error());

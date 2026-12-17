@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "infra/opt_ref.h"
+#include "os/delay.h"
 
 namespace mister::app {
 
@@ -21,16 +22,7 @@ protected:
     IBoardReset& operator=(const IBoardReset&) = default;
 };
 
-class ISleeper {
-public:
-    virtual ~ISleeper() = default;
-    virtual void sleep_ms(unsigned ms) = 0;
-
-protected:
-    ISleeper() = default;
-    ISleeper(const ISleeper&) = default;
-    ISleeper& operator=(const ISleeper&) = default;
-};
+using ISleeper = os::IDelay;
 
 void sleep_ms(infra::OptRef<ISleeper> sleeper, std::chrono::milliseconds ms) noexcept;
 

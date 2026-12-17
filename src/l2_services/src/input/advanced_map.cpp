@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "infra/endian.h"
+#include "infra/error.h"
 #include "infra/span_cut.h"
 #include "input_rules.h"
 #include "svc/input/button_map.h"
@@ -78,10 +79,6 @@ void encode_rule(std::span<std::byte, kRuleBytes> out, const AdvancedRule& rule)
     encode_codes(out.subspan<kOutputsAt, kCodesBytes>(), rule.outputs);
     encode_codes(out.subspan<kInputsAt, kCodesBytes>(), rule.inputs);
     rule.autofire.store_file_field(out.subspan<kRateAt, kWordBytes>());
-}
-
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
 }
 
 template <class Each>
@@ -165,13 +162,13 @@ void AdvancedMap::erase(AdvancedSlot slot) noexcept {
 
 Ex<AdvancedMap> AdvancedMap::decode(const ButtonMap& map) {
     if (map.kind != MapKind::Advanced || map.blob.size() != map_spec(MapKind::Advanced).bytes)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     AdvancedMap out{};
     std::span<const std::byte> in = map.blob;
     for (AdvancedRule& rule : out.rules) {
         const std::optional<AdvancedRule> got = decode_rule(in.first<kRuleBytes>());
         if (!got)
-            return std::unexpected(bad_format());
+            return std::unexpected(infra::refused(Errc::bad_format));
         rule = *got;
         in = in.subspan(kRuleBytes);
     }
@@ -193,7 +190,7 @@ ButtonMap AdvancedMap::encode() const {
 
 Ex<AdvancedMap> AdvancedMap::from_jk(const ButtonMap& jk) {
     if (jk.kind != MapKind::Gun || jk.blob.size() != map_spec(MapKind::Gun).bytes)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     AdvancedMap out{};
     std::size_t row = 0;
     std::span<const std::byte> in = jk.blob;

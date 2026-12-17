@@ -32,8 +32,8 @@ public:
         return kSectorSize.bytes_of(proto::BlockCount{kKeySectors});
     }
 
-    static constexpr std::size_t kChdFrameBytes = svc::disc::kFullFrameBytes;
-    static constexpr std::uint32_t kChdHunkMax = 1u << 20;
+    static constexpr proto::BlockSize kChdFrameBytes{svc::disc::kFullFrameBytes};
+    static constexpr proto::FileSize kChdHunkMax{1u << 20};
 
     [[nodiscard]] static Ex<std::vector<std::string>> cue_files(std::string_view cue);
 

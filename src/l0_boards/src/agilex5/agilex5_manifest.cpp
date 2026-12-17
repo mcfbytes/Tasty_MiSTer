@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "boards/agilex5/agilex5_manifest.h"
 
-#include <array>
 #include <cstdint>
 
 #include "infra/fixed_str.h"
+#include "infra/inplace_vector.h"
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
 
@@ -34,9 +34,9 @@ public:
     }
 
     [[nodiscard]] const Leaf* find(std::string_view path) const noexcept {
-        for (std::size_t i = 0; i < n_; ++i)
-            if (leaves_[i].path.view() == path)
-                return &leaves_[i];
+        for (const Leaf& l : leaves_)
+            if (l.path.view() == path)
+                return &l;
         return nullptr;
     }
 
@@ -86,9 +86,10 @@ private:
         std::string_view text,
         bool number
     ) noexcept {
-        if (n_ == kLeaves)
+        Leaf* const slot = leaves_.try_push_back(Leaf{});
+        if (slot == nullptr)
             return false;
-        Leaf& l = leaves_[n_++];
+        Leaf& l = *slot;
         if (!l.path.assign(prefix)
             || (!prefix.empty() && !l.path.append("."))
             || !l.path.append(key))
@@ -152,8 +153,7 @@ private:
 
     std::string_view s_;
     std::size_t at_ = 0;
-    std::array<Leaf, kLeaves> leaves_{};
-    std::size_t n_ = 0;
+    infra::InplaceVector<Leaf, kLeaves> leaves_{};
     infra::FixedStr<64, infra::StrFit::Reject> prefix_{};
 };
 

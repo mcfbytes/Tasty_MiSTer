@@ -379,9 +379,7 @@ Ex<void> GpoGpiPort::block_read(std::span<std::uint8_t> data) {
         for (std::size_t i = 0; i < n; ++i) {
             store_gpo(gpo.with(gpo::kStrobe));
             store_gpo(gpo);
-            const LinkWord w = read_gpi().data();
-            data[2u * i] = w.low_byte();
-            data[2u * i + 1u] = w.high_byte();
+            read_gpi().data().store_le(data.subspan(2u * i).first<2>());
         }
     } else {
         for (std::size_t i = 0; i < n; ++i) {

@@ -6,6 +6,12 @@
 #include <span>
 #include <string_view>
 
+#include "os/card_facts.h"
+#include "os/cpu_ticks.h"
+#include "os/disk_space.h"
+#include "os/host_types.h"
+#include "os/mem_info.h"
+#include "os/mount_row.h"
 #include "proto/types.h"
 
 namespace mister::fw {

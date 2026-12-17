@@ -6,6 +6,7 @@
 #include <iterator>
 #include <optional>
 
+#include "infra/message_sum.h"
 #include "svc/config.h"
 #include "svc/parse_error.h"
 
@@ -79,7 +80,7 @@ static_assert(
 inline constexpr OptionCodec kInertCodec{OptionType::U8, 0, FieldShape::Inert, nullptr, nullptr};
 
 [[nodiscard]] constexpr const OptionCodec& codec_for(OptionType t) noexcept {
-    const auto i = static_cast<std::size_t>(t);
+    const std::size_t i = infra::ordinal(t);
     return i < std::size(kOptionCodecs) ? kOptionCodecs[i] : kInertCodec;
 }
 

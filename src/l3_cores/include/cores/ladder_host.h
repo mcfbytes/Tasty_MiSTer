@@ -57,13 +57,6 @@ public:
 
     [[nodiscard]] virtual hal::Width link_width() const noexcept = 0;
 
-    [[nodiscard]] virtual Ex<proto::FileId> intern_whole(
-        std::vector<std::uint8_t>&& bytes,
-        std::string_view path
-    ) = 0;
-
-    [[nodiscard]] virtual FileTxAnswer file_tx_answer(proto::ActKey act) = 0;
-
     [[nodiscard]] virtual FileTxAnswer payload_answer(proto::ActKey16 act) = 0;
 
     [[nodiscard]] virtual bool order_load_facts(std::span<const std::uint8_t> facts) = 0;

@@ -86,7 +86,7 @@ public:
 
     [[nodiscard]] bool replay_refused(CorrelationTag tag, const os::IClock& clock);
     [[nodiscard]] bool owns(CorrelationTag tag) const noexcept;
-    static constexpr unsigned kBusyReplayMs = 100;
+    static constexpr std::chrono::milliseconds kBusyReplayMs{100};
 
     [[nodiscard]] bool done() const noexcept { return state_ == MglState::Done; }
 

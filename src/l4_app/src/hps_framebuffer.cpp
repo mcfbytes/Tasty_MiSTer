@@ -2,18 +2,20 @@
 #include "app/hps_framebuffer.h"
 
 #include <fcntl.h>
-#include <unistd.h>
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "hal/fb_layout.h"
 #include "infra/prelude.h"
+#include "os/file_create.h"
 #include "os/screen_types.h"
 #include "os/types.h"
+#include "os/write_all.h"
 
 namespace mister::app {
 
@@ -40,12 +42,13 @@ Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) no
 
 void HpsFramebuffer::write_mode_param_(const FbView& picture) noexcept {
     const std::string line = picture.mode_line();
-    const int fd = ::open(mode_param_.c_str(), O_WRONLY | O_CLOEXEC | O_TRUNC);
-    if (fd < 0)
+    constexpr os::OpenFlags kOpenFlags = os::OpenFlags::write_only().truncating();
+    static_assert(kOpenFlags.open_word() == (O_WRONLY | O_CLOEXEC | O_TRUNC));
+    const auto fd = os::open_existing(mode_param_.c_str(), kOpenFlags);
+    if (!fd)
         return;
-    if (::write(fd, line.data(), line.size()) < 0)
+    if (!os::write_some(*fd, std::as_bytes(std::span(line))))
         refused_.add();
-    (void)::close(fd);
 }
 
 Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {

@@ -62,7 +62,7 @@ add_library(mister_proto_link STATIC
   src/link/status_register.cpp
 )
 target_link_libraries(mister_proto_link
-  PUBLIC mister_proto mister_reactor
+  PUBLIC mister_proto mister_hal mister_reactor
   PRIVATE tasty_options)
 
 tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS

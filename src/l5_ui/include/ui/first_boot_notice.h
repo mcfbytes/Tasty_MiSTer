@@ -10,10 +10,6 @@ namespace mister::app::recents {
 class UiWriteLane;
 }
 
-namespace mister::svc {
-class Vfs;
-}
-
 namespace mister::ui {
 
 struct PageContext;
@@ -26,9 +22,9 @@ public:
         kText = "The menu has a new layout - Settings > Find a setting";
     static constexpr std::string_view kMarkerRel = "config/hd_layout_seen";
 
-    [[nodiscard]] bool pending(const svc::Vfs& files) noexcept;
+    [[nodiscard]] bool pending(const app::recents::UiWriteLane& writes) noexcept;
 
-    void dismiss(const svc::Vfs& files, app::recents::UiWriteLane& writes) noexcept;
+    void dismiss(app::recents::UiWriteLane& writes) noexcept;
 
     [[nodiscard]] static bool pending_in(const PageContext& ctx) noexcept;
     static void dismiss_in(const PageContext& ctx) noexcept;

@@ -29,7 +29,7 @@ public:
     LwPadEncoder& operator=(const LwPadEncoder&) = delete;
 
     [[nodiscard]] Ex<void> digital(UioOp opcode, JoyMask map) override;
-    [[nodiscard]] Ex<void> stick(UioOp opcode, std::uint8_t index, StickPos pos) override;
+    [[nodiscard]] Ex<void> stick(UioOp opcode, AnalogIndex index, StickPos pos) override;
 
     [[nodiscard]] std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept override;
 
@@ -54,7 +54,7 @@ public:
     [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
-    [[nodiscard]] Ex<void> fact_(UioOp opcode, std::uint8_t index, PadWord word);
+    [[nodiscard]] Ex<void> fact_(PadLevels::Reg reg, PadWord word);
     void write_(PadLevels::Reg reg, PadWord word) noexcept;
 
     Port& pad_;

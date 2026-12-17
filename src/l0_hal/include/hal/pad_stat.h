@@ -17,7 +17,9 @@ public:
 
     constexpr PadStat() noexcept = default;
 
-    [[nodiscard]] static constexpr PadStat of(RegWord w) noexcept { return PadStat{w.bits()}; }
+    [[nodiscard]] static constexpr PadStat of(RegWord w) noexcept {
+        return w.decoded([](std::uint32_t bits) { return PadStat{bits}; });
+    }
 
     [[nodiscard]] constexpr PadEntries room() const noexcept {
         const PadEntries level{static_cast<std::uint8_t>(kLevelField.get(v_))};

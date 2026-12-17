@@ -85,7 +85,9 @@ Ex<void> PsxCore::on_mount(IoIndex slot, const MountedPath& p) {
     clear_mount_();
     (void)refresh_disc_();
     if (arm == svc::disc::DiscArm::Failed) {
-        return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
+        return std::unexpected(
+            discs_->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+        );
     }
     (void)image_path_.assign(p.path);
     (void)finish_mount_();
@@ -147,7 +149,7 @@ void PsxCore::service_kick() noexcept {
         return;
     }
     hal::Selected cs(host().link, hal::ChipSelect::Io);
-    if (auto r = host().link.transfer(hal::LinkWord{cd::cdwire::kUioCdGet}); !r)
+    if (auto r = host().link.transfer(cd::cdwire::kUioCdGet); !r)
         ++wire_faults_;
     ++kicks_;
 }

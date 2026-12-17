@@ -75,16 +75,9 @@ std::optional<UioMinor> find_uio_node(std::string_view name) noexcept {
 namespace {
 
 std::optional<UioMinor> find_doorbell_uio_node(const UioLineSpace& space, UioLine line) {
-    char want[kUioNodeNameBuf];
-    if (!format_path(
-            std::span<char>(want),
-            "%.*s%s",
-            static_cast<int>(space.node_prefix.size()),
-            space.node_prefix.data(),
-            space.f2h_of(line).text().c_str()
-        )) {
+    const auto want = space.node_name(line);
+    if (!want)
         return std::nullopt;
-    }
     char root[kUioSysfsPathBuf];
     if (!format_path(
             std::span<char>(root),
@@ -94,7 +87,7 @@ std::optional<UioMinor> find_doorbell_uio_node(const UioLineSpace& space, UioLin
         )) {
         return std::nullopt;
     }
-    return find_uio_node_under(root, want);
+    return find_uio_node_under(root, want->view());
 }
 
 }

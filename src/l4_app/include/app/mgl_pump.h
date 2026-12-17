@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -116,14 +117,14 @@ public:
 
     [[nodiscard]] std::string_view resolved_rbf() const noexcept { return rbf_.view(); }
 
-    static constexpr unsigned kArmTimeoutMs = 10000;
-    static constexpr unsigned kLoadRetryMs = 2000;
+    static constexpr std::chrono::milliseconds kArmTimeoutMs{10000};
+    static constexpr std::chrono::milliseconds kLoadRetryMs{2000};
 
     static constexpr unsigned kMaxLoadRetries = 1;
 
     static constexpr unsigned kAdvanceCap = 4;
 
-    static constexpr unsigned kBusyBoundMs = 60000;
+    static constexpr std::chrono::milliseconds kBusyBoundMs{60000};
 
     [[nodiscard]] std::string_view rbf_request() const noexcept { return want_.view(); }
 

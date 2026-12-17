@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "hal/reg_word.h"
+#include "infra/listed_enum.h"
 
 namespace mister::proto {
 
@@ -30,10 +31,7 @@ inline constexpr std::array kDirEntryKinds{
 }
 
 [[nodiscard]] constexpr std::optional<DirEntryKind> kind_of_wire(hal::RegWord w) noexcept {
-    for (const DirEntryKind kind : kDirEntryKinds)
-        if (w == hal::RegWord{std::to_underlying(kind)})
-            return kind;
-    return std::nullopt;
+    return infra::listed_enum_of(kDirEntryKinds, w);
 }
 
 }

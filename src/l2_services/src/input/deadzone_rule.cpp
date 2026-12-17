@@ -119,8 +119,8 @@ std::optional<DeadzoneRule> parse_deadzone_rule(std::string_view line) {
 
 std::vector<DeadzoneRule> parse_deadzone_rules(const ConfigSnapshot& cfg) {
     std::vector<DeadzoneRule> out;
-    for (const auto& row : cfg.values().controller_deadzone) {
-        const std::string_view line{static_cast<const char*>(row)};
+    const ConfigSnapshot::DeadzoneRows rows = cfg.deadzone_rows();
+    for (const std::string_view line : rows) {
         if (line.empty())
             break;
         if (auto r = parse_deadzone_rule(line))

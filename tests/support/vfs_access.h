@@ -5,6 +5,8 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -17,6 +19,7 @@
 #include "infra/prelude.h"
 #include "infra/tally.h"
 #include "support/memory_mounts.h"
+#include "support/temp_root.h"
 #include "svc/types.h"
 #include "svc/vfs.h"
 
@@ -121,5 +124,18 @@ private:
     std::atomic<std::uint64_t> written_{0};
     std::atomic<std::uint32_t> flushes_{0};
 };
+
+}
+
+namespace mister::testing {
+
+[[nodiscard]] inline svc::Vfs open_vfs(const TempRoot& root) {
+    auto v = svc::VfsTestAccess::create_at(root.path());
+    if (!v) {
+        std::printf("open_vfs: cannot open root '%s'\n", root.path().c_str());
+        std::abort();
+    }
+    return std::move(*v);
+}
 
 }

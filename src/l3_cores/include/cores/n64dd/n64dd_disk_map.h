@@ -10,6 +10,7 @@
 #include "cores/n64dd/n64dd_geometry.h"
 #include "cores/n64dd/n64dd_system_area.h"
 #include "infra/error.h"
+#include "infra/inplace_vector.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -45,7 +46,9 @@ public:
 
     [[nodiscard]] static Ex<void> build_into(DiskMap& out, const SystemArea& area) noexcept;
 
-    [[nodiscard]] std::span<const Step> steps() const noexcept { return {steps_.data(), count_}; }
+    [[nodiscard]] std::span<const Step> steps() const noexcept {
+        return {steps_.data(), steps_.size()};
+    }
 
     [[nodiscard]] proto::FileSize ram_bytes() const noexcept {
         return proto::FileSize{ram_ok_ ? infra::at_index(kRamBytes, disk_type_) : 0u};
@@ -60,7 +63,7 @@ public:
             return;
         const proto::FileOffset end = std::min(from + len, proto::kFileStart + total);
         proto::FileOffset at = from;
-        for (std::size_t k = ram_index_at_(from); k < ram_count_ && at < end; ++k) {
+        for (std::size_t k = ram_index_at_(from); k < ram_runs_.size() && at < end; ++k) {
             const RamRun& run = ram_runs_[k];
             const Step& s = steps_[run.step];
             const proto::FileSize sector{s.zone_bytes};
@@ -93,10 +96,8 @@ private:
 
     [[nodiscard]] std::size_t ram_index_at_(proto::FileOffset at) const noexcept;
 
-    std::array<Step, kMaxSteps> steps_{};
-    std::array<RamRun, kLbaCount> ram_runs_{};
-    std::size_t count_ = 0;
-    std::size_t ram_count_ = 0;
+    infra::InplaceVector<Step, kMaxSteps> steps_{};
+    infra::InplaceVector<RamRun, kLbaCount> ram_runs_{};
     DiskType disk_type_{};
     bool ram_ok_ = false;
 };

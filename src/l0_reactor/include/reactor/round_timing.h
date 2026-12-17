@@ -19,6 +19,8 @@ inline constexpr std::size_t kRoundBuckets = 20;
 
 enum class RoundSegment : std::uint8_t { None, Steps, RowSwept, Tail, kCount };
 
+enum class RoundTail : std::uint8_t { Idle, Worked, StepsOnly };
+
 struct RoundTiming {
     struct Blame {
         RoundSegment seg = RoundSegment::None;

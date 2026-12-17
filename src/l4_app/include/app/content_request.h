@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "app/path_text.h"
+#include "app/save_ref.h"
 #include "app/types.h"
 #include "hal/types.h"
 #include "app/ui_request.h"
@@ -20,7 +21,7 @@ struct ContentRequest {
     PathText path{};
     proto::WideIoIndex slot{};
     hal::FabricAddr load_addr{};
-    proto::FileId save{};
+    SaveRef save{};
     bool whole = false;
     ContentEdge edge = ContentEdge::Content;
 

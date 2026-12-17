@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/held_transfer.h"
 
+#include "app/core_loading.h"
 #include "app/delivered.h"
+#include "app/link_tx_channel.h"
 
 namespace mister::app {
 
@@ -50,6 +52,11 @@ Delivered HeldTransfer::on(
     if (opens_off_link || (closes && off_link_.has_value()))
         return off_link_file_tx_(a, ctx, tx);
     const infra::OptRef<const InternedFile> file = ctx.tx.file(a.file);
+
+    if (a.phase == Phase::Whole && file && !admit_whole_(*file, ctx)) {
+        publish_stream(a.act, false);
+        return Delivered{ILinkEncoder::Outcome::Dropped, spends};
+    }
     cut_stage_();
     if (a.phase == Phase::Whole || a.phase == Phase::Close || a.phase == Phase::Empty)
         arm_open_save_(file, ctx.tx);
@@ -192,7 +199,7 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
         bytes = file->bytes;
     }
 
-    const bool load_phase = a.phase == Phase::Whole && ctx.starting;
+    const bool load_phase = a.phase == Phase::Whole && CoreLoading::starting(ctx.loading);
     if (!load_phase && !stage_fits_round_(bytes.size()))
         return drop_stage_();
     if (a.copy_word != 0) {
@@ -970,6 +977,19 @@ ILinkEncoder::Outcome HeldTransfer::drop_stage_() noexcept {
 bool HeldTransfer::stage_fits_round_(std::size_t bytes) const noexcept {
     const std::size_t words = hal::words(link_.width(), bytes);
     return words <= proto::link::tightest_load_budget_words();
+}
+
+bool HeldTransfer::admit_whole_(const InternedFile& file, const LinkOpCtx& ctx) noexcept {
+    if (stage_fits_round_(file.bytes.size()))
+        return true;
+    if (!CoreLoading::loading(ctx.loading)) {
+        tally_.whole_refusals.add();
+        return false;
+    }
+    tally_.whole_load_rounds.add();
+    if (ctx.peers && (!ctx.peers->ui.drained() || !ctx.peers->input.drained()))
+        tally_.whole_load_contended.add();
+    return true;
 }
 
 ILinkEncoder::Outcome HeldTransfer::drop_plain_(const TransferCtx& tx) noexcept {

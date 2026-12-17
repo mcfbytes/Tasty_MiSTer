@@ -59,7 +59,7 @@ public:
             case Kind::Stopped:
                 return kStopped;
             case Kind::Session:
-                return kHelloTag | nonce_.word();
+                return nonce_.tagged(kHelloTag);
         }
         return 0u;
     }

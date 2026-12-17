@@ -25,7 +25,7 @@ AkikoPrefetch::WindowIndex AkikoPrefetch::evict_() const noexcept {
         const Window& w = (*windows_)[WindowIndex{i}];
         if (!w.base)
             return WindowIndex{i};
-        if (w.stamp < (*windows_)[pick].stamp)
+        if ((*windows_)[pick].stamp.ahead_of(w.stamp))
             pick = WindowIndex{i};
     }
     return pick;

@@ -29,10 +29,7 @@ app::hd::PageDescription::Row row_of(
     std::string_view label,
     app::hd::PageDescription::RowKind kind
 ) {
-    app::hd::PageDescription::Row r{};
-    r.kind = kind;
-    (void)r.label.assign(label);
-    return r;
+    return app::hd::PageDescription::Row::of(kind, label);
 }
 
 }

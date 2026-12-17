@@ -10,7 +10,7 @@
 #include "app/picture_row.h"
 #include "app/row_bytes.h"
 #include "app/types.h"
-#include "infra/endian.h"
+#include "infra/byte_cursor.h"
 #include "infra/saturating.h"
 
 namespace mister::app::capture {
@@ -24,30 +24,19 @@ constexpr std::size_t kChannels = 3;
 constexpr RowAlign kBmpRowAlign{4};
 
 struct Put {
-    std::span<std::byte> out;
-    std::size_t at = 0;
+    infra::ByteCursor<std::byte, infra::PastEnd::Precondition> cur;
 
-    void u8(std::uint8_t v) noexcept { out[at++] = std::byte{v}; }
+    explicit Put(std::span<std::byte> out) noexcept : cur(out) {}
 
-    void u16(std::uint16_t v) noexcept {
-        infra::store_le(out.subspan(at).first<sizeof v>(), v);
-        at += sizeof v;
-    }
+    void u8(std::uint8_t v) noexcept { cur.put(std::byte{v}); }
 
-    void u32(std::uint32_t v) noexcept {
-        infra::store_le(out.subspan(at).first<sizeof v>(), v);
-        at += sizeof v;
-    }
+    void u16(std::uint16_t v) noexcept { cur.put_le(v); }
 
-    void u32(PicturePixels width) noexcept {
-        width.store_le32(out.subspan(at).first<sizeof(std::uint32_t)>());
-        at += sizeof(std::uint32_t);
-    }
+    void u32(std::uint32_t v) noexcept { cur.put_le(v); }
 
-    void u32(PictureRows rows) noexcept {
-        rows.store_le32(out.subspan(at).first<sizeof(std::uint32_t)>());
-        at += sizeof(std::uint32_t);
-    }
+    void u32(PicturePixels width) noexcept { width.store_le32(cur.next<sizeof(std::uint32_t)>()); }
+
+    void u32(PictureRows rows) noexcept { rows.store_le32(cur.next<sizeof(std::uint32_t)>()); }
 };
 
 [[nodiscard]] constexpr std::uint32_t word_of(std::size_t bytes) noexcept {

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/durable_write.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <cerrno>
-#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,6 +8,10 @@
 
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "infra/rename_files.h"
+#include "infra/tally.h"
+#include "os/file_create.h"
+#include "os/replace_file.h"
 #include "os/sync.h"
 #include "vfs_detail.h"
 
@@ -25,6 +24,7 @@ DurabilityLog DurabilityCounters::log() const noexcept {
     out.renames = renames_.load(std::memory_order_relaxed);
     out.last_file_sync = last_file_sync_.load(std::memory_order_relaxed);
     out.last_rename = last_rename_.load(std::memory_order_relaxed);
+    out.dir_sync_failures = infra::Tally{dir_sync_failures_.load(std::memory_order_relaxed)};
     return out;
 }
 
@@ -42,6 +42,10 @@ void DurabilityCounters::note_dir_sync() const noexcept {
     dir_syncs_.fetch_add(1, std::memory_order_relaxed);
 }
 
+void DurabilityCounters::note_dir_sync_failure() const noexcept {
+    dir_sync_failures_.fetch_add(1, std::memory_order_relaxed);
+}
+
 DurableWrite::DurableWrite(std::string_view root_path)
     : root_path_(root_path),
       counters_(std::make_shared<DurabilityCounters>()) {}
@@ -49,8 +53,8 @@ DurableWrite::DurableWrite(std::string_view root_path)
 Ex<void> DurableWrite::replace(std::string_view tmp_rel, std::string_view final_rel) const {
     const std::string from = detail::compose(root_path_, tmp_rel);
     const std::string to = detail::compose(root_path_, final_rel);
-    if (::rename(from.c_str(), to.c_str()) != 0)
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    if (const auto renamed = os::rename_over(infra::RenameFiles{from, to}); !renamed)
+        return std::unexpected(renamed.error().refusal(Errc::os, ERR_SITE()));
     counters_->note_rename();
 
     sync_dir_of_(to);
@@ -67,12 +71,15 @@ void DurableWrite::sync_dir_of_(const std::string& path) const noexcept {
     const std::string dir = !parent ? std::string(".")
         : parent->empty()           ? std::string("/")
                                     : std::string(*parent);
-    const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dfd < 0)
+    const auto handle = os::open_existing(dir.c_str(), os::OpenFlags::read_only().directory());
+    if (!handle) {
+        counters_->note_dir_sync_failure();
         return;
-    const UniqueFd handle{dfd};
-    if (os::sync(handle, os::SyncKind::All))
+    }
+    if (os::sync(*handle, os::SyncKind::All))
         counters_->note_dir_sync();
+    else
+        counters_->note_dir_sync_failure();
 }
 
 }

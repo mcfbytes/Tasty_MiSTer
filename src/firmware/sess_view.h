@@ -39,6 +39,9 @@ struct SessView {
     infra::Tally ladder_asset_refusals{};
     infra::Tally session_refused_edges{};
     infra::Tally core_refused_steps{};
+    infra::Tally whole_refusals{};
+    infra::Tally whole_load_rounds{};
+    infra::Tally whole_load_contended{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
@@ -71,6 +74,9 @@ constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
     o.field("aref", v.ladder_asset_refusals);
     o.field("sedge", v.session_refused_edges);
     o.field("cstep", v.core_refused_steps);
+    o.field("whref", v.whole_refusals);
+    o.field("whlr", v.whole_load_rounds);
+    o.field("whlc", v.whole_load_contended);
 }
 
 }

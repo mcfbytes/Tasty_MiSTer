@@ -402,8 +402,6 @@ private:
 
     Ground& ground_;
 
-    const hal::ThreadMap& threads_;
-
     Wires& wires_;
 
     infra::OptRef<app::UartModeController::Handoffs> uart_handoffs_{};

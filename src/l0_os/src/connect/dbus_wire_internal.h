@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -28,6 +30,14 @@ inline constexpr char kDictClose = '}';
 
 inline constexpr WireU8 kLittleEndianMarker{0x6c};
 inline constexpr WireU8 kBigEndianMarker{0x42};
+
+[[nodiscard]] constexpr std::optional<std::endian> byte_order_of(WireU8 marker) noexcept {
+    if (marker == kLittleEndianMarker)
+        return std::endian::little;
+    if (marker == kBigEndianMarker)
+        return std::endian::big;
+    return std::nullopt;
+}
 
 [[nodiscard]] constexpr WireBytes align_of(char code) noexcept {
     switch (code) {

@@ -15,7 +15,7 @@
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "svc/input/joy_bit.h"
-#include "svc/input/map_store.h"
+#include "svc/input/map_kind.h"
 #include "svc/input/packed_keys.h"
 #include "svc/input/sys_button.h"
 #include "svc/types.h"

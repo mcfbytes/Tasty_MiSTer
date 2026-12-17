@@ -17,12 +17,15 @@
 #include "hal/link_lender.h"
 #include "hal/lw_view_hold.h"
 #include "hal/lw_view_lender.h"
+#include "hal/pixel_clock_reach.h"
 #include "hal/posted_pair.h"
 #include "hal/proven_lw.h"
 #include "hal/reach_lend.h"
 #include "hal/scanout_ask.h"
 #include "infra/error.h"
+#include "infra/inplace_vector.h"
 #include "infra/opt_ref.h"
+#include "infra/path_text.h"
 #include "infra/unique_fd.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -50,6 +53,7 @@ public:
         FabricReach& reach,
         infra::OptRef<FbScanout> scanout,
         infra::OptRef<const hal::ScanoutAskCell> asks,
+        infra::OptRef<hal::PixelClockReachCell> clock_reach,
         const os::IFbdevProbe& probe,
         const os::IClock& clock,
         os::IDelay& delay,
@@ -108,6 +112,8 @@ private:
         hal::ProvenLw::Span span
     ) const;
     void enter_(const hal::EntryVerdict::Enter& e);
+    void tell_clock_reach_(hal::PixelClockReach reach) noexcept;
+    [[nodiscard]] hal::PixelClockReach entered_clock_reach_() const noexcept;
     void enter_scanout_(const hal::CoreName& core) noexcept;
     void settle_scanout_() noexcept;
     void apply_scanout_() noexcept;
@@ -136,6 +142,7 @@ private:
     FabricReach& reach_;
     infra::OptRef<FbScanout> scanout_;
     infra::OptRef<const hal::ScanoutAskCell> asks_;
+    infra::OptRef<hal::PixelClockReachCell> clock_reach_;
     const os::IFbdevProbe& probe_;
     const os::IClock& clock_;
     os::IDelay& delay_;
@@ -151,8 +158,7 @@ private:
     bool adopted_ = false;
     bool adopt_pending_ = false;
 
-    std::array<infra::PathText, MarkerScan::kMax> deferred_{};
-    std::size_t deferred_count_ = 0;
+    infra::InplaceVector<infra::PathText, MarkerScan::kMax> deferred_{};
     std::optional<infra::UniqueFd> lw_node_{};
     Custody custody_ = Custody::Unknown;
     bool lending_ = false;

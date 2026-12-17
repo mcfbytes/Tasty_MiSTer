@@ -39,6 +39,13 @@ svc::disc::DiscArm CdDiscSlot::arm_mount(
     return discs_->arm_mount(op, policy, path);
 }
 
+std::optional<Error> CdDiscSlot::mount_fault() const noexcept {
+    TASTY_SEAT_BODY(CdDiscSlot);
+    if (!discs_)
+        return std::nullopt;
+    return discs_->mount_fault();
+}
+
 std::optional<svc::disc::DiscCounters> CdDiscSlot::counters() const noexcept {
     TASTY_SEAT_BODY(CdDiscSlot);
     if (!discs_)

@@ -155,8 +155,8 @@ Ex<Programmer> Programmer::open_at(const char* manager_dir) {
         return std::unexpected(hand_pages.error());
 
     Programmer loader = Programmer::over(
-        hal::RegisterWindow<FpgaMgr>::borrow(mgr_pages->base(), mgr_pages->length()),
-        hal::RegisterWindow<FpgaMgrData>::borrow(data_pages->base(), data_pages->length()),
+        hal::RegisterWindow<FpgaMgr>::borrow(mgr_pages->base(), FpgaMgr::kSize),
+        hal::RegisterWindow<FpgaMgrData>::borrow(data_pages->base(), FpgaMgrData::kSize),
         hal::FpgaMemory::borrow(hand_pages->plain_bytes(), kHandoffPage.region())
     );
     loader.mgr_pages_ = std::move(*mgr_pages);

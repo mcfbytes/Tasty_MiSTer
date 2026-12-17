@@ -22,6 +22,16 @@ inline constexpr proto::FileSize kNibImageBytes{232'960};
 
 using DosSectorBytes = std::array<std::byte, kDosSectorBytes.file_word<std::size_t>()>;
 
+struct TrackSector {
+    std::uint8_t v = 0;
+
+    [[nodiscard]] constexpr proto::FileSize offset() const noexcept {
+        return kDosSectorBytes * std::uint64_t{v};
+    }
+
+    friend constexpr bool operator==(TrackSector, TrackSector) = default;
+};
+
 struct NibTrack {
     std::uint8_t v = 0;
 

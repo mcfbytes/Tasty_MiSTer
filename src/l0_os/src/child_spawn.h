@@ -4,16 +4,15 @@
 #include <signal.h>
 #include <spawn.h>
 
-#include <array>
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "os/stop_set.h"
 
 namespace mister::os::detail {
-
-inline constexpr std::array<int, 5> kStopSignals{SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGPIPE};
 
 enum class ChildSignalReset : std::uint8_t { stop_set, every_signal };
 
@@ -29,7 +28,7 @@ enum class ChildSignalReset : std::uint8_t { stop_set, every_signal };
         ::sigfillset(&dfl);
     } else {
         ::sigemptyset(&dfl);
-        for (const int sig : kStopSignals)
+        for (const int sig : os::kStopSignals)
             (void)::sigaddset(&dfl, sig);
     }
     if (const int rc = ::posix_spawnattr_setsigmask(&attr, &none))
@@ -43,5 +42,37 @@ enum class ChildSignalReset : std::uint8_t { stop_set, every_signal };
         return std::unexpected(infra::errno_error(Errc::io, ERR_SITE(), rc));
     return {};
 }
+
+class ChildSpawnAttr {
+public:
+    ChildSpawnAttr(ChildSignalReset reset, bool new_session) noexcept {
+        if (const int e = ::posix_spawnattr_init(&attr_); e != 0) {
+            err_ = infra::errno_error(Errc::io, ERR_SITE(), e);
+            return;
+        }
+        inited_ = true;
+        if (auto e = set_child_signal_state(attr_, reset, new_session); !e)
+            err_ = e.error();
+    }
+
+    ~ChildSpawnAttr() {
+        if (inited_)
+            (void)::posix_spawnattr_destroy(&attr_);
+    }
+
+    ChildSpawnAttr(const ChildSpawnAttr&) = delete;
+    ChildSpawnAttr& operator=(const ChildSpawnAttr&) = delete;
+
+    [[nodiscard]] bool ok() const noexcept { return !err_.has_value(); }
+
+    [[nodiscard]] const Error& error() const noexcept { return *err_; }
+
+    [[nodiscard]] posix_spawnattr_t* get() noexcept { return &attr_; }
+
+private:
+    posix_spawnattr_t attr_{};
+    std::optional<Error> err_{};
+    bool inited_ = false;
+};
 
 }

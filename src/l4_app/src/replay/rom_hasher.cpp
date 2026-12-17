@@ -29,7 +29,7 @@ void RomHasher::arm(
 RomHasher::Pace RomHasher::step() noexcept {
     std::array<std::uint8_t, ReplayPlay::kReadChunk> buf;
     proto::FileSize spent{};
-    while (spent < proto::FileSize{ReplayPlay::kTickBudget} && !remaining_.empty()) {
+    while (spent < ReplayPlay::kTickBudget && !remaining_.empty()) {
         const std::span<std::uint8_t> whole{buf};
         const std::span<std::uint8_t> chunk = infra::affine::first(
             whole,

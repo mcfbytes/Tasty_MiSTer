@@ -191,7 +191,7 @@ consteval TrackSectors physical_order() {
     for (std::uint8_t logical = 0; logical < order.size(); ++logical) {
         order[physical_of_logical[logical]] = SectorPlace{
             .sector = Sector{logical},
-            .in_source = kDosSectorBytes * std::uint64_t{soft_of_logical[logical]}
+            .in_source = TrackSector{soft_of_logical[logical]}.offset()
         };
     }
     return order;

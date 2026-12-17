@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <utility>
 
+#include "infra/byte_cursor.h"
 #include "infra/endian.h"
 #include "infra/errno.h"
 #include "infra/prelude.h"
@@ -86,12 +87,11 @@ constexpr Long kFillLong{WordBytes::of(AdfCodec::kFillWord), WordBytes::of(AdfCo
 
 class WordWriter {
 public:
-    explicit WordWriter(std::span<std::byte> out) noexcept : rest_(out) {}
+    explicit WordWriter(std::span<std::byte> out) noexcept : cursor_(out) {}
 
     void put(WordBytes b) noexcept {
-        rest_[0] = b.hi;
-        rest_[1] = b.lo;
-        rest_ = rest_.subspan(sizeof(hal::LinkWord));
+        cursor_.put(b.hi);
+        cursor_.put(b.lo);
     }
 
     void put(hal::LinkWord w) noexcept { put(WordBytes::of(w)); }
@@ -102,7 +102,7 @@ public:
     }
 
 private:
-    std::span<std::byte> rest_;
+    infra::ByteCursor<std::byte, infra::PastEnd::Precondition> cursor_;
 };
 
 void put_checksum(WordWriter& w, const Long& sum) noexcept {

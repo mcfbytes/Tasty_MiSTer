@@ -13,6 +13,7 @@
 #include "cores/minimig/share_packet.h"
 #include "cores/minimig/share_word.h"
 #include "infra/ascii.h"
+#include "infra/opt_ref.h"
 #include "infra/span_cut.h"
 #include "svc/move_names.h"
 
@@ -401,8 +402,8 @@ ShareReply AmigaDosShare::examine_(const Request& asked, const HostFileSandbox& 
                 lock.listing.push_back(std::move(d.name));
         }
     } else {
-        const std::string* listed = asked.cursor.in(lock.listing);
-        if (listed == nullptr) {
+        const infra::OptRef<const std::string> listed = asked.cursor.in(lock.listing);
+        if (!listed) {
             lock.listing.clear();
             return failed(asked, ShareError::NoMoreEntries);
         }

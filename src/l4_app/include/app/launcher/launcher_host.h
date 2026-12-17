@@ -19,6 +19,7 @@
 #include "infra/tally.h"
 #include "os/child_process.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/epoll_set.h"
 #include "os/vt_console.h"
 
@@ -143,14 +144,14 @@ private:
     bool stopping_ = false;
     bool claiming_ = false;
     bool swept_ = false;
-    std::uint32_t escaped_gen_ = 0;
-    std::uint32_t given_up_gen_ = 0;
+    DemandGen escaped_gen_{};
+    DemandGen given_up_gen_{};
     unsigned strikes_ = 0;
     os::VtNumber prior_vt_{};
-    std::optional<Instant> respawn_at_{};
-    std::optional<Instant> kill_at_{};
-    std::optional<Instant> settle_by_{};
-    std::optional<Instant> ack_by_{};
+    std::optional<os::Deadline> respawn_at_{};
+    std::optional<os::Deadline> kill_at_{};
+    std::optional<os::Deadline> settle_by_{};
+    std::optional<os::Deadline> ack_by_{};
     Instant spawned_at_{};
     Counters n_{};
 };

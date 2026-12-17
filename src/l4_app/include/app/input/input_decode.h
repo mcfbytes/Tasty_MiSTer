@@ -16,9 +16,12 @@
 #include "app/input/autofire.h"
 #include "app/input/capture_arm.h"
 #include "app/input/bt_idle_cell.h"
+#include "app/input/bt_idle_watch.h"
 #include "app/input/capture_frame.h"
 #include "app/input/capture_hit.h"
+#include "app/input/input_capture.h"
 #include "app/input/device_roster.h"
+#include "app/input/roster_publisher.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/input_notice.h"
 #include "app/input/kbd_emu_cycle.h"
@@ -62,7 +65,8 @@
 #include "proto/ps2_keyboard.h"
 #include "proto/ps2_mouse.h"
 #include "infra/xthread/wake_flag.h"
-#include "hal/boards_table.h"
+#include "hal/thread_map.h"
+#include "hal/types.h"
 #include "svc/input/device_table.h"
 #include "svc/input_gates.h"
 #include "svc/input/input_service_counts.h"
@@ -259,8 +263,6 @@ private:
         EngineRoute route
     );
 
-    void maybe_capture(const svc::input::InputDevice& d, svc::DeviceSlot slot);
-
     ReadyFd drain_ready_fd(os::EpollSet::Event e);
     bool push_ui_edge(const RawKeyEdge& e);
     void flush_mouse_();
@@ -282,20 +284,6 @@ private:
     void take_rules_() noexcept;
     void take_players_reset_() noexcept;
 
-    void refresh_roster_() noexcept;
-    void publish_roster_() noexcept;
-
-    void arm_stream_() noexcept;
-
-    [[nodiscard]] bool streamed_(const svc::input::InputDevice& d) const noexcept;
-    void note_frame_(const svc::input::InputDevice& d) noexcept;
-    void publish_frame_() noexcept;
-
-    void note_key_activity_(const svc::input::InputDevice& d) noexcept;
-    void serve_bt_idle_() noexcept;
-    void restart_bt_idle_() noexcept;
-    [[nodiscard]] bool bt_idle_live_() const noexcept;
-
     friend class KeyRouter;
 
     xthread::WakeFlag& ctrl_;
@@ -304,8 +292,6 @@ private:
     xthread::WakeFlag& hotplug_;
     const xthread::WakeFlag& joy_edge_reset_;
     xthread::Counter& activity_;
-    const CaptureArmCell& capture_arm_;
-    CaptureHitCell& capture_hit_;
     RumblePlayersCell& rumble_players_;
     KeyFocusCell::Reader focus_reader_{};
     svc::input::InputService& svc_;
@@ -374,38 +360,19 @@ private:
     InputEpoll epoll_;
     svc::Generation seen_gen_{};
 
-    CaptureArmCell::Reader arm_reader_{};
-    CaptureArm arm_{};
-    CaptureToken capture_served_{};
-
     infra::OptRef<const svc::input::InputRulesCell> rules_cell_;
     svc::input::InputRulesCell::Reader rules_reader_{};
     svc::input::InputRules rules_{};
-    svc::input::KeyList unique_rows_{};
     infra::OptRef<const xthread::WakeFlag> players_reset_;
     xthread::WakeFlag::Cursor players_reset_seen_{};
-    infra::OptRef<DeviceRosterCell> roster_cell_;
-    DeviceRoster roster_image_{};
-    bool roster_owed_ = true;
-    infra::IndexedArray<svc::KeyHash, svc::kMaxPlayers, svc::PlayerIndex> roster_slots_{};
-    infra::OptRef<CaptureFrameCell> frame_cell_;
-    CaptureFrame frame_{};
-    bool streaming_ = false;
+
+    RosterPublisher roster_publisher_;
+
+    InputCapture capture_;
 
     bool level_owed_ = false;
 
-    struct BtIdleClock {
-        os::RawMonotonicClock::time_point last_key{};
-        bool keyed = false;
-    };
-
-    infra::OptRef<BtIdleCell> bt_idle_;
-    svc::input::BtIdleMinutes bt_idle_after_{};
-    infra::IndexedArray<BtIdleClock, svc::input::DeviceTable::kMaxDevices, svc::DeviceSlot>
-        bt_clocks_{};
-    os::RawMonotonicClock::time_point bt_next_check_{};
-    bool bt_keyed_ = false;
-    BtIdleAsk bt_ask_{};
+    BtIdleWatch bt_idle_;
 
     bool muted_ = false;
 
@@ -416,20 +383,16 @@ private:
 };
 
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).seat_policy.policy == hal::SchedPolicy::Fifo;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, InputDecode::kSeat).policy == hal::SchedPolicy::Fifo,
     "item: the decode round is the input LATENCY path — a pad "
     "edge must reach the wire before T-RT's next round. On a "
     "SCHED_OTHER row it queues behind every T-DIAG/T-UI runnable and "
     "the coalesced kick buys nothing."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).seat_policy.prio
-            < hal::seat_of(m, SeatTag::RT).seat_policy.prio
-            && hal::seat_of(m, InputDecode::kSeat).cpu != hal::seat_of(m, SeatTag::RT).cpu;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, InputDecode::kSeat).prio
+            < hal::seat_of(hal::kSeatPolicyTable, SeatTag::RT).prio
+        && !hal::may_share_rt_cpu(InputDecode::kSeat),
     "item: this lane owns a SECOND epoll set and BLOCKS in it. "
     "T-RT's seat has exactly one legal block point (the Executive's "
     "own epoll_wait, reactor/executive.h) and no legal sleep at "
@@ -437,10 +400,8 @@ static_assert(
     "puts a second block point on the RT partition."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputDecode::kSeat).seat_policy.prio
-            > hal::seat_of(m, SeatTag::Prefetch).seat_policy.prio;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, InputDecode::kSeat).prio
+        > hal::seat_of(hal::kSeatPolicyTable, SeatTag::Prefetch).prio,
     "item: this is the INPUT half of the "
     "kFifoOrder T-INPUT > T-PREFETCH edge — a decode round must PREEMPT a "
     "CHD hunk decode (measured 3.1-11.0 ms), never queue behind "

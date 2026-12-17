@@ -276,7 +276,7 @@ std::expected<svc::IniDocument, svc::SettingVerdict> SettingsWriter::verified_(
     for (const svc::SettingTraits& t : svc::kSettingTraits) {
         if (t.id == edit.id)
             continue;
-        if (!svc::reads_alike(t.id, was.values(), now.values()))
+        if (!svc::reads_alike(t.id, was, now))
             return std::unexpected(SettingVerdict::RefusedVerify);
     }
 
@@ -291,7 +291,7 @@ std::expected<svc::IniDocument, svc::SettingVerdict> SettingsWriter::verified_(
 
     const bool in_force = from_target(after->source_of(edit.id, names), edit.scope);
     const svc::ConfigSnapshot expect = in_force ? probe_of(edit.id, *want, names) : was;
-    if (!svc::reads_alike(edit.id, expect.values(), now.values()))
+    if (!svc::reads_alike(edit.id, expect, now))
         return std::unexpected(SettingVerdict::RefusedVerify);
     return after;
 }

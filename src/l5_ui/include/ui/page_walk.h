@@ -21,13 +21,13 @@ struct PageWalk {
     [[nodiscard]] constexpr RowCount count() const noexcept { return count_; }
 
     [[nodiscard]] constexpr std::span<const PageRow> rows() const noexcept {
-        return std::span<const PageRow>{storage_.data(), count_.size()};
+        return count_.first_in(storage_);
     }
 
     [[nodiscard]] bool push(const PageRow& row) noexcept {
         if (count_ >= kMaxPageRowCount)
             return false;
-        storage_[count_.size()] = row;
+        count_.slot_after(storage_) = row;
         count_ += kOneRow;
         return true;
     }

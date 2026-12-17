@@ -30,6 +30,7 @@ Bridges::Bridges(
     FabricReach& reach,
     infra::OptRef<FbScanout> scanout,
     infra::OptRef<const hal::ScanoutAskCell> asks,
+    infra::OptRef<hal::PixelClockReachCell> clock_reach,
     const os::IFbdevProbe& probe,
     const os::IClock& clock,
     os::IDelay& delay,
@@ -40,6 +41,7 @@ Bridges::Bridges(
       reach_(reach),
       scanout_(scanout),
       asks_(asks),
+      clock_reach_(clock_reach),
       probe_(probe),
       clock_(clock),
       delay_(delay),
@@ -99,6 +101,7 @@ Ex<void> Bridges::pre_program() {
         }
         if (auto left = leave_("loading", OnStuck::Refuse, AfterLeave::Unmap); !left)
             return left;
+        tell_clock_reach_(hal::PixelClockReach::FixedAtRow);
         sleep_quiesce_();
         return {};
     }
@@ -108,6 +111,7 @@ Ex<void> Bridges::pre_program() {
 
     unmap_all_();
     custody_ = Custody::Unknown;
+    tell_clock_reach_(hal::PixelClockReach::FixedAtRow);
     if (!unknown)
         return {};
     return stop_inherited_();
@@ -140,22 +144,21 @@ Ex<void> Bridges::post_program(const hal::EntryVerdict& verdict) {
     if (!std::exchange(adopt_pending_, false))
         adopted_ = false;
 
-    if (!programmer_.load_record().loaded)
+    if (!programmer_.load_record().loaded) {
+        tell_clock_reach_(hal::PixelClockReach::FixedAtRow);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    }
     custody_ = Custody::Loaded;
 
-    for (std::size_t i = 0; i < deferred_count_; ++i) {
-        (void)remove_marker(deferred_[i]);
-        std::fprintf(
-            stderr,
-            "agilex5: removed %s: a later load replaced its core\n",
-            deferred_[i].c_str()
-        );
+    for (const infra::PathText& path : deferred_) {
+        (void)remove_marker(path);
+        std::fprintf(stderr, "agilex5: removed %s: a later load replaced its core\n", path.c_str());
         marked_ = false;
     }
-    deferred_count_ = 0;
+    deferred_.clear();
     if (const auto e = verdict.as_enter()) {
         enter_(*e);
+        tell_clock_reach_(entered_clock_reach_());
 
         if (adopted_ && custody_ != Custody::Entered)
             custody_ = Custody::Unknown;
@@ -163,6 +166,7 @@ Ex<void> Bridges::post_program(const hal::EntryVerdict& verdict) {
     }
     if (adopted_)
         custody_ = Custody::Unknown;
+    tell_clock_reach_(hal::PixelClockReach::FixedAtRow);
     const auto dark = verdict.as_dark();
     const std::string_view why = dark ? hal::name(dark->why) : std::string_view("no entry verdict");
     std::fprintf(
@@ -201,6 +205,24 @@ void Bridges::enter_(const hal::EntryVerdict::Enter& e) {
     last_core_ = e.core;
     if (shell_->caps().intersects(ShellWords::kCapHdmi))
         enter_scanout_(e.core);
+}
+
+hal::PixelClockReach Bridges::entered_clock_reach_() const noexcept {
+    if (custody_ != Custody::Entered || !shell_)
+        return hal::PixelClockReach::FixedAtRow;
+    if (shell_->caps().intersects(ShellWords::kCapPclk))
+        return hal::PixelClockReach::FollowsMode;
+    std::fprintf(
+        stderr,
+        "agilex5: the shell has no pixel-clock page (SHELL_CAPS bit 7 clear): the "
+        "output is held at 1080p60, whatever video_mode says\n"
+    );
+    return hal::PixelClockReach::FixedAtRow;
+}
+
+void Bridges::tell_clock_reach_(hal::PixelClockReach reach) noexcept {
+    if (clock_reach_)
+        clock_reach_->publish(reach);
 }
 
 void Bridges::enter_scanout_(const hal::CoreName& core) noexcept {
@@ -508,7 +530,7 @@ Ex<hal::ProvenLw> Bridges::map_shell_(
 
 Ex<void> Bridges::stop_inherited_() noexcept {
 
-    deferred_count_ = 0;
+    deferred_.clear();
     const MarkerScan scan = scan_markers(programmer_.loader());
     if (!scan.scanned) {
         const std::string_view dir = programmer_.loader().stage_dir;
@@ -577,7 +599,7 @@ Ex<void> Bridges::stop_inherited_() noexcept {
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     }
     for (const MarkerScan::Found& f : scan.markers())
-        deferred_[deferred_count_++] = f.path;
+        deferred_.push_back(f.path);
     std::fprintf(
         stderr,
         "agilex5: a later load replaced the core a marker names; it is removed once this "

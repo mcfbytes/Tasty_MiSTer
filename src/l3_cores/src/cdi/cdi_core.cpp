@@ -86,7 +86,9 @@ Ex<void> CdiCore::on_mount(IoIndex slot, const MountedPath& p) {
     clear_mount_();
     (void)refresh_disc_();
     if (arm == svc::disc::DiscArm::Failed) {
-        return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
+        return std::unexpected(
+            discs_->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+        );
     }
     (void)image_path_.assign(p.path);
     return {};

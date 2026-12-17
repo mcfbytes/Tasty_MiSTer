@@ -21,16 +21,16 @@ UiConfigLatch::Followed UiConfigLatch::followed_(const svc::ConfigSnapshot& cfg)
     knobs.logo.rotation = seen_.knobs.logo.rotation;
     knobs.logo.direct_video = seen_.knobs.logo.direct_video;
     return Followed{
-        .bt_reset_before_pair = cfg.values().bt_reset_before_pair != 0,
-        .osd_rotation = proto::osd_rotation_of_ini(cfg.values().osd_rotate),
-        .log_file_entry = cfg.values().log_file_entry != 0,
-        .recents = cfg.values().recents != 0,
-        .hd_style = cfg.values().osd_style == 1,
+        .bt_reset_before_pair = cfg.bt_reset_before_pair(),
+        .osd_rotation = cfg.osd_rotation(),
+        .log_file_entry = cfg.log_file_entry(),
+        .recents = cfg.recents(),
+        .hd_style = cfg.hd_style(),
         .look = app::hd::hd_look_from_ini(cfg),
         .knobs = knobs,
         .menu = ui::menu_knobs_of(cfg),
-        .font = std::string{cfg.values().font},
-        .fb_shrink = app::FbShrink::of_ini(cfg.values().fb_size)
+        .font = std::string{cfg.font()},
+        .fb_shrink = app::FbShrink::of_ini(cfg.fb_size_ini())
     };
 }
 

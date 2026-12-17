@@ -8,6 +8,7 @@
 #include "cores/mra/fill_run.h"
 #include "cores/mra/rom_bytes.h"
 #include "cores/mra/rom_plan.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 #include "hal/types.h"
 #include "proto/types.h"

@@ -18,6 +18,7 @@
 namespace mister::svc {
 
 struct ConfigValues;
+class ConfigSnapshot;
 
 class IniDocument {
     TASTY_SEAT_EXEMPT(component);
@@ -72,5 +73,10 @@ private:
 );
 
 [[nodiscard]] bool reads_alike(SettingId id, const ConfigValues& a, const ConfigValues& b) noexcept;
+[[nodiscard]] bool reads_alike(
+    SettingId id,
+    const ConfigSnapshot& a,
+    const ConfigSnapshot& b
+) noexcept;
 
 }

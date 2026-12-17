@@ -117,15 +117,15 @@ struct ResidentWindow {
         const BlockCount capacity = block_size.blocks_in(FileSize{kBlockStagingBytes});
         if (!covers(ask, capacity))
             return Hit{};
-        const std::size_t offset = block_size.window_bytes(ask.run.start - base);
-        const std::size_t length = block_size.window_bytes(ask.run.len);
-        if (offset + length > bytes.size())
+        const infra::ByteCount offset = block_size.window_count(ask.run.start - base);
+        const infra::ByteCount length = block_size.window_count(ask.run.len);
+        if (!(offset + length).fits_in(bytes))
             return Hit{};
         const Lba next = ask.run.start + ask.run.len;
         const bool at_end = (next - base) == capacity;
         return Hit{
             .is = Hit::Is::Image,
-            .bytes = bytes.subspan(offset, length),
+            .bytes = length.first_in(offset.past_in(bytes)),
             .read_ahead = at_end ? std::optional<Lba>{next} : std::nullopt
         };
     }

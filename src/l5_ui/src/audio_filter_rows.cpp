@@ -6,6 +6,7 @@
 
 #include "app/audio_pump.h"
 #include "infra/fixed_str.h"
+#include "infra/path_parts.h"
 #include "svc/card_dirs.h"
 #include "svc/filter_files.h"
 #include "svc/types.h"
@@ -25,8 +26,7 @@ constexpr std::string_view kNoFile = "< none >";
 }
 
 std::string_view filter_file_base(std::string_view name) noexcept {
-    const std::size_t slash = name.rfind('/');
-    return slash == std::string_view::npos ? name : name.substr(slash + 1);
+    return infra::basename(name);
 }
 
 std::string filter_file_row(std::string_view name) {

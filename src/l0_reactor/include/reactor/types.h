@@ -27,6 +27,20 @@ using RoundSpan = infra::Nanos32;
     return infra::saturated<RoundSpan>(d);
 }
 
+struct FrameSeq {
+    std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr FrameSeq next() const noexcept { return FrameSeq{v + 1u}; }
+
+    [[nodiscard]] constexpr std::uint32_t word() const noexcept {
+        const std::uint32_t w = v;
+        return w;
+    }
+
+    friend constexpr bool operator==(FrameSeq, FrameSeq) = default;
+    friend constexpr auto operator<=>(FrameSeq, FrameSeq) = default;
+};
+
 struct LeadUpSlot {
     std::uint32_t v = 0;
     friend constexpr bool operator==(LeadUpSlot, LeadUpSlot) = default;

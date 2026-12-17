@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/input/map_store.h"
 #include "svc/input/button_map.h"
-#include "svc/card_dirs.h"
 #include "svc/input/device_identity.h"
 #include "svc/vfs.h"
 
@@ -13,15 +12,6 @@
 
 namespace mister::svc::input {
 
-std::string MapStore::filename(
-    std::string_view core,
-    const DeviceIdentity& id,
-    MapKind kind,
-    bool mod
-) {
-    return rules::map_filename(core, id, kind, mod);
-}
-
 Ex<ButtonMap> MapStore::load(
     std::string_view core,
     const DeviceIdentity& id,
@@ -31,7 +21,7 @@ Ex<ButtonMap> MapStore::load(
     if (!vfs_) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    const std::string name = filename(core, id, kind, mod);
+    const std::string name = map_name(core, id, kind, mod);
     const rules::MapPaths paths = rules::map_paths(name, kind);
     const std::size_t want = map_spec(kind).bytes;
 
@@ -76,43 +66,6 @@ Ex<WireWords> MapStore::load_joy_words(
     if (!map)
         return std::unexpected(map.error());
     return map->words();
-}
-
-Ex<MapStore::Write> MapStore::encode(
-    std::string_view core,
-    const DeviceIdentity& id,
-    const ButtonMap& map,
-    bool mod
-) {
-    const std::size_t want = map_spec(map.kind).bytes;
-    if (map.blob.size() != want) {
-
-        return std::unexpected(
-            Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(map.blob.size())}
-        );
-    }
-    Write w = locate(core, id, map.kind, mod);
-    w.bytes = std::span<const std::byte>{map.blob};
-    return w;
-}
-
-MapStore::Write MapStore::locate(
-    std::string_view core,
-    const DeviceIdentity& id,
-    MapKind kind,
-    bool mod
-) {
-    const std::string name = filename(core, id, kind, mod);
-    const rules::MapPaths paths = rules::map_paths(name, kind);
-
-    Write w{};
-
-    if (!paths.fallback.empty()) {
-        w.retire = svc::card_rel({svc::kConfigDir, paths.fallback});
-    }
-
-    w.rel = svc::card_rel({svc::kConfigDir, paths.primary});
-    return w;
 }
 
 }

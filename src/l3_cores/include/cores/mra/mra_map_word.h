@@ -8,6 +8,7 @@
 #include "cores/mra/mra_lane.h"
 #include "cores/mra/mra_lane_writes.h"
 #include "cores/mra/mra_unit_len.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 
 namespace mister::cores::mra {

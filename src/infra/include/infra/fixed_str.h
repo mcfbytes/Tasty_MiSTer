@@ -29,33 +29,28 @@ public:
 
     constexpr FixedStr() noexcept = default;
 
-    [[nodiscard]] constexpr bool assign(std::string_view s) noexcept {
-        const bool over = s.size() > kCapacity;
-        if constexpr (kFit == StrFit::Reject) {
-            if (over)
-                return false;
-        }
-        const std::size_t n = over ? kCapacity : s.size();
-        std::copy_n(s.data(), n, buf_);
-        buf_[n] = '\0';
-        len_ = static_cast<std::uint16_t>(n);
-        clipped_ = over;
-        return true;
+    [[nodiscard]] constexpr bool assign(std::string_view s) noexcept
+        requires(kFit == StrFit::Reject)
+    {
+        return assign_impl(s);
     }
 
-    [[nodiscard]] constexpr bool append(std::string_view s) noexcept {
-        const std::size_t room = kCapacity - len_;
-        const bool over = s.size() > room;
-        if constexpr (kFit == StrFit::Reject) {
-            if (over)
-                return false;
-        }
-        const std::size_t n = over ? room : s.size();
-        std::copy_n(s.data(), n, buf_ + len_);
-        len_ = static_cast<std::uint16_t>(len_ + n);
-        buf_[len_] = '\0';
-        clipped_ = clipped_ || over;
-        return true;
+    constexpr bool assign(std::string_view s) noexcept
+        requires(kFit == StrFit::Clip)
+    {
+        return assign_impl(s);
+    }
+
+    [[nodiscard]] constexpr bool append(std::string_view s) noexcept
+        requires(kFit == StrFit::Reject)
+    {
+        return append_impl(s);
+    }
+
+    constexpr bool append(std::string_view s) noexcept
+        requires(kFit == StrFit::Clip)
+    {
+        return append_impl(s);
     }
 
     constexpr void clear() noexcept {
@@ -81,6 +76,35 @@ public:
     }
 
 private:
+    constexpr bool assign_impl(std::string_view s) noexcept {
+        const bool over = s.size() > kCapacity;
+        if constexpr (kFit == StrFit::Reject) {
+            if (over)
+                return false;
+        }
+        const std::size_t n = over ? kCapacity : s.size();
+        std::copy_n(s.data(), n, buf_);
+        buf_[n] = '\0';
+        len_ = static_cast<std::uint16_t>(n);
+        clipped_ = over;
+        return true;
+    }
+
+    constexpr bool append_impl(std::string_view s) noexcept {
+        const std::size_t room = kCapacity - len_;
+        const bool over = s.size() > room;
+        if constexpr (kFit == StrFit::Reject) {
+            if (over)
+                return false;
+        }
+        const std::size_t n = over ? room : s.size();
+        std::copy_n(s.data(), n, buf_ + len_);
+        len_ = static_cast<std::uint16_t>(len_ + n);
+        buf_[len_] = '\0';
+        clipped_ = clipped_ || over;
+        return true;
+    }
+
     char buf_[N]{};
     std::uint16_t len_ = 0;
     bool clipped_ = false;

@@ -10,9 +10,14 @@
 #include "ui/browser_host.h"
 #include "ui/row.h"
 
+namespace mister::app {
+class IBrowseSource;
+}
+
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 struct PageContext;
 
 [[nodiscard]] std::string docs_home_of(const IBrowseSource& storage, std::string_view core);

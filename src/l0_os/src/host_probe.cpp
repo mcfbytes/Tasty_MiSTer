@@ -20,6 +20,16 @@
 #include "infra/byte_view.h"
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
+#include "os/card_facts.h"
+#include "os/card_name.h"
+#include "os/cpu_ticks.h"
+#include "os/disk_space.h"
+#include "os/host_types.h"
+#include "os/kernel_release.h"
+#include "os/mem_info.h"
+#include "os/mount_row.h"
+#include "os/time_facts.h"
+#include "os/tz_name.h"
 #include "os/process_id.h"
 #include "os/small_file.h"
 
@@ -108,13 +118,6 @@ template <std::size_t N>
     const std::string_view field = rest.substr(0, rest.find_first_of(kBlanks));
     rest.remove_prefix(field.size());
     return field;
-}
-
-[[nodiscard]] std::string_view next_line(std::string_view& rest) noexcept {
-    const std::size_t nl = rest.find('\n');
-    const std::string_view line = rest.substr(0, nl);
-    rest.remove_prefix(nl == std::string_view::npos ? rest.size() : nl + 1);
-    return line;
 }
 
 [[nodiscard]] std::string_view whole_lines(
@@ -387,7 +390,7 @@ Ex<TzName> TzName::parse(std::string_view text) noexcept {
     std::optional<ByteSize> available;
     std::string_view rest = proc_meminfo;
     while (!rest.empty()) {
-        std::string_view f = next_line(rest);
+        std::string_view f = infra::next_line(rest);
         const std::string_view key = next_field(f);
         if (key != kMemTotalKey && key != kMemAvailableKey)
             continue;
@@ -409,7 +412,7 @@ Ex<TzName> TzName::parse(std::string_view text) noexcept {
     bool any = false;
     std::string_view rest = proc_stat;
     while (!rest.empty()) {
-        std::string_view f = next_line(rest);
+        std::string_view f = infra::next_line(rest);
         if (!is_per_cpu(next_field(f)))
             continue;
         any = true;
@@ -431,7 +434,7 @@ Ex<TzName> TzName::parse(std::string_view text) noexcept {
     std::size_t filled = 0;
     std::string_view rest = mountinfo;
     while (!rest.empty() && filled < out.size()) {
-        const std::optional<MountRow> row = mount_row_of(next_line(rest));
+        const std::optional<MountRow> row = mount_row_of(infra::next_line(rest));
         if (row && row->kind != MountKind::Virtual)
             out[filled++] = *row;
     }

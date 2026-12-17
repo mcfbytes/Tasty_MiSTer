@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cores/mra/mra_map_word.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 
 namespace mister::cores::mra {

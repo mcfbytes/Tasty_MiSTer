@@ -37,20 +37,14 @@ std::vector<char*> terminated(std::span<const char* const> v) {
 
 struct SpawnObjects {
     posix_spawn_file_actions_t fa{};
-    posix_spawnattr_t attr{};
     bool fa_ok = false;
-    bool attr_ok = false;
+    detail::ChildSpawnAttr attr{detail::ChildSignalReset::every_signal, true};
 
-    SpawnObjects() noexcept {
-        fa_ok = ::posix_spawn_file_actions_init(&fa) == 0;
-        attr_ok = ::posix_spawnattr_init(&attr) == 0;
-    }
+    SpawnObjects() noexcept { fa_ok = ::posix_spawn_file_actions_init(&fa) == 0; }
 
     ~SpawnObjects() {
         if (fa_ok)
             ::posix_spawn_file_actions_destroy(&fa);
-        if (attr_ok)
-            ::posix_spawnattr_destroy(&attr);
     }
 
     SpawnObjects(const SpawnObjects&) = delete;
@@ -120,11 +114,6 @@ int add_file_actions(
     return {};
 }
 
-[[nodiscard]] Ex<void> add_attributes(posix_spawnattr_t& attr) noexcept {
-
-    return detail::set_child_signal_state(attr, detail::ChildSignalReset::every_signal, true);
-}
-
 }
 
 Ex<ChildProcess> ChildProcess::spawn(
@@ -137,17 +126,17 @@ Ex<ChildProcess> ChildProcess::spawn(
     if (auto streams = check_streams(spec, output); !streams)
         return std::unexpected(streams.error());
     SpawnObjects o;
-    if (!o.fa_ok || !o.attr_ok)
+    if (!o.fa_ok)
         return os_error(ERR_SITE(), ENOMEM);
     if (const int rc = add_file_actions(o.fa, spec, output))
         return os_error(ERR_SITE(), rc);
-    if (auto rc = add_attributes(o.attr); !rc)
-        return std::unexpected(rc.error());
+    if (!o.attr.ok())
+        return std::unexpected(o.attr.error());
 
     std::vector<char*> argv = terminated(spec.argv);
     std::vector<char*> envp = terminated(spec.envp);
     ::pid_t pid = -1;
-    if (const int rc = ::posix_spawn(&pid, argv[0], &o.fa, &o.attr, argv.data(), envp.data()))
+    if (const int rc = ::posix_spawn(&pid, argv[0], &o.fa, o.attr.get(), argv.data(), envp.data()))
         return os_error(ERR_SITE(), rc);
 
     const int pidfd = open_pidfd(pid);

@@ -163,14 +163,14 @@ constexpr proto::BitField kPriorityField{proto::StatusBit{27}, 2};
 constexpr unsigned kAutoDisabled = 2;
 constexpr unsigned kUsJpEu = 2;
 
-constexpr std::uint32_t kClkMdNtscHz = 107'386'350;
-constexpr std::uint32_t kClkMdPalHz = 106'406'848;
+constexpr ClockHz kClkMdNtscHz{107'386'350};
+constexpr ClockHz kClkMdPalHz{106'406'848};
 
 constexpr std::uint64_t kLineClk = 6840;
 
 constexpr std::uint64_t kHoldClk = 5 * 32768 / 2;
 
-constexpr std::uint8_t kLateFrames = 2;
+constexpr LateFrames kLateFrames{2};
 
 constexpr std::size_t kGmvHead = 64;
 constexpr proto::FileSize kGmvHeadBytes{kGmvHead};
@@ -863,8 +863,8 @@ IReplayCore::PowerOn MegaDriveMovieCodec::power_on(const MovieFacts& f) const no
         : kPowerOnLineTriple * lines2 / kHalf - kHalf * kActiveLines;
     return {
         .clocks = CoreClocks{kHoldClk + phase2 * kLineClk / kHalf},
-        .clock_hz = ClockHz{pal ? kClkMdPalHz : kClkMdNtscHz},
-        .late_frames = LateFrames{kLateFrames}
+        .clock_hz = pal ? kClkMdPalHz : kClkMdNtscHz,
+        .late_frames = kLateFrames
     };
 }
 

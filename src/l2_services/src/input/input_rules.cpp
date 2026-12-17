@@ -6,8 +6,9 @@
 #include "infra/path_parts.h"
 #include "infra/persist.h"
 #include "svc/input/joy_bit.h"
-#include "svc/input/map_store.h"
+#include "svc/input/map_kind.h"
 #include "svc/input/sys_button.h"
+#include "svc/input/vid_pid_key.h"
 
 #include <algorithm>
 #include <array>
@@ -21,10 +22,6 @@ namespace mister::svc::input {
 
 namespace {
 
-constexpr unsigned kHexNibbleBits = 4;
-constexpr unsigned kHexDigitMask = 0xFu;
-constexpr std::size_t kHexDigits32 = 8;
-
 constexpr SpinnerPrediv kClaimedMousePrediv{1};
 constexpr SpinnerPrediv kFixupSpinnerPrediv{3};
 
@@ -32,16 +29,6 @@ constexpr SpinnerPrediv kFixupSpinnerPrediv{3};
 
 namespace rules {
 namespace {
-
-std::string hex8(std::uint32_t v) {
-    static constexpr char kDigits[] = "0123456789abcdef";
-    std::string out;
-    for (int shift = static_cast<int>((kHexDigits32 - 1) * kHexNibbleBits); shift >= 0;
-         shift -= static_cast<int>(kHexNibbleBits)) {
-        out.push_back(kDigits[(v >> shift) & kHexDigitMask]);
-    }
-    return out;
-}
 
 std::string dec(std::uint32_t v) {
     char buf[16];
@@ -91,17 +78,16 @@ std::uint32_t str_hash(std::string_view s, std::uint32_t seed) {
 namespace {
 
 struct IdstrUniqRule {
-    Vid vid;
-    Pid pid;
+    VidPidPattern ids;
     bool teensy;
 };
 
 constexpr auto kIdstrUniqRules = std::to_array<IdstrUniqRule>({
-    {.vid = Vid{0x2341}, .pid = kAnyPid, .teensy = false},
-    {.vid = Vid{0x16C0}, .pid = kAnyPid, .teensy = true},
-    {.vid = Vid{0x16D0}, .pid = Pid{0x127E}, .teensy = false},
-    {.vid = Vid{0x16D0}, .pid = Pid{0x1460}, .teensy = false},
-    {.vid = Vid{0x1209}, .pid = Pid{0x595A}, .teensy = false},
+    {.ids = {.vid = Vid{0x2341}}, .teensy = false},
+    {.ids = {.vid = Vid{0x16C0}}, .teensy = true},
+    {.ids = {.vid = Vid{0x16D0}, .pid = Pid{0x127E}}, .teensy = false},
+    {.ids = {.vid = Vid{0x16D0}, .pid = Pid{0x1460}}, .teensy = false},
+    {.ids = {.vid = Vid{0x1209}, .pid = Pid{0x595A}}, .teensy = false},
 });
 
 constexpr Vid kControllaVid{0x1209};
@@ -114,12 +100,13 @@ constexpr bool is_teensy_pid(Pid pid) noexcept {
 }
 
 constexpr bool wants_uniq_suffix(Vid vid, Pid pid) noexcept {
+    const VidPidKey key = VidPidKey::of(vid, pid);
     for (const IdstrUniqRule& r : kIdstrUniqRules) {
-        if (r.vid != vid)
+        if (r.ids.vid != vid)
             continue;
         if (r.teensy)
             return is_teensy_pid(pid);
-        if (r.pid == kAnyPid || r.pid == pid)
+        if (r.ids.matches(key))
             return true;
     }
     return false;
@@ -137,7 +124,7 @@ constexpr bool wants_name_sum(Vid vid, Pid pid) noexcept {
 
 constexpr bool idstr_rules_have_exact_vids() noexcept {
     for (const IdstrUniqRule& r : kIdstrUniqRules) {
-        if (r.vid == kAnyVid)
+        if (!r.ids.vid)
             return false;
     }
     return true;
@@ -413,7 +400,7 @@ std::string map_filename(std::string_view core, const DeviceIdentity& id, MapKin
         s.append(id.id);
         if (id.unique_filenames) {
             s.push_back('_');
-            s += hex8(id.unique_hash);
+            s += infra::HexText::zero_padded(id.unique_hash).c_str();
         }
     }
     if (spec.mod_suffix && mod)
@@ -610,7 +597,7 @@ WireWords derive_menu_map(const SysWords& sys_map, bool axis_keys) {
     return w;
 }
 
-JoyMask mask_for(std::span<const PackedKeys> joy_map, const KeyDownSet<kDownWords>& down) {
+JoyMask mask_for(std::span<const PackedKeys> joy_map, const HeldKeys& down) {
     JoyMask mask{};
     JoyBit bit{};
     for (const PackedKeys packed : joy_map.first(std::min(joy_map.size(), kJoyWords))) {

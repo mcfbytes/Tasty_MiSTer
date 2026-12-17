@@ -429,7 +429,7 @@ add_library(mister_cores_archie STATIC
   src/archie/archie_ladder.cpp
   src/archie/kart_controller.cpp
 )
-target_link_libraries(mister_cores_archie PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_archie PUBLIC mister_cores_base PRIVATE mister_os tasty_options)
 tasty_add_header_checks(tasty_l3_archie_header_checks LIB mister_cores_archie HEADERS
   cores/archie/archie_config.h
   cores/archie/archie_config_codec.h
@@ -654,6 +654,8 @@ endif()
 
 tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADERS
   cores/scsi_cdb.h
+  cores/scsi_status.h
+  cores/key_row.h
   cores/fnv1a64.h
   cores/addressed_load.h
   cores/disk_port.h
@@ -797,6 +799,8 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/staging_core.h
   cores/staging_policy.h
   cores/types.h
+  cores/mra_types.h
+  cores/snes_types.h
   cores/progress.h
   cores/role_row.h
   cores/baud_halves.h

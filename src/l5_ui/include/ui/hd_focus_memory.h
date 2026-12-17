@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 
+#include "infra/inplace_vector.h"
 #include "infra/seat.h"
 #include "ui/focus_key.h"
 #include "ui/page_id.h"
@@ -29,7 +29,7 @@ public:
     void remember(FocusKey key, Focus focus) noexcept;
     void clear() noexcept;
 
-    std::size_t size() const noexcept { return count_; }
+    std::size_t size() const noexcept { return entries_.size(); }
 
     std::uint32_t evictions() const noexcept { return evictions_; }
 
@@ -45,8 +45,7 @@ private:
         return (entry + 1u) % kEntries;
     }
 
-    std::array<Entry, kEntries> entries_{};
-    std::uint8_t count_ = 0;
+    infra::InplaceVector<Entry, kEntries> entries_{};
     std::size_t oldest_ = 0;
     std::uint32_t evictions_ = 0;
 };

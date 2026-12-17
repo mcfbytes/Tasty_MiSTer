@@ -38,7 +38,7 @@ void FrameNumbering::restart() noexcept {
     period_ns_ = kDefaultPeriodNs;
     cell_off_ = CoreFrameGap{};
     cell_epoch_ = CoreFrameEpoch{};
-    nvotes_ = 0;
+    nwindow_ = 0;
 }
 
 MoviePosition FrameNumbering::movie_of(
@@ -56,33 +56,48 @@ MoviePosition FrameNumbering::movie_of(
 bool FrameNumbering::anchor(
     const CoreFrameRecord& cell,
     CoreFrameGap lag,
+    SampleTiming timing,
     bool vote,
     bool anchored
 ) noexcept {
 
     const CoreFrameGap off = WideCoreFrame::numbered(cell.core_frame) - lag - ext_;
 
-    if (!anchored || cell.epoch != cell_epoch_ || (off - anchor_off_).beyond(kOneFrame))
-        nvotes_ = vote_next_ = 0;
-    if (!vote && nvotes_ != 0)
+    if (!anchored
+        || cell.epoch != cell_epoch_
+        || off - anchor_off_ > kOneFrame
+        || timing != window_timing_)
+        nwindow_ = window_next_ = 0;
+    window_timing_ = timing;
+    if (!vote && nwindow_ != 0)
         return false;
-    votes_[vote_next_] = off;
-    vote_next_ = static_cast<std::uint8_t>((vote_next_ + 1u) % kAnchorVotes);
-    if (nvotes_ < kAnchorVotes)
-        ++nvotes_;
-    const auto first = votes_.begin();
-    const auto last = first + nvotes_;
-    std::ptrdiff_t best = 0;
-    for (auto v = first; v != last; ++v) {
-        const std::ptrdiff_t n = std::count(first, last, *v);
-        if (n > best || (n == best && *v > anchor_off_)) {
-            best = n;
-            anchor_off_ = *v;
-        }
-    }
+    window_[window_next_] = off;
+    window_next_ = static_cast<std::uint8_t>((window_next_ + 1u) % kAnchorWindow);
+    if (nwindow_ < kAnchorWindow)
+        ++nwindow_;
+    anchor_off_ = timing == SampleTiming::AfterPush ? window_largest_() : window_majority_();
     cell_off_ = CoreFrameGap{};
     cell_epoch_ = cell.epoch;
     return true;
+}
+
+CoreFrameGap FrameNumbering::window_largest_() const noexcept {
+    return *std::max_element(window_.begin(), window_.begin() + nwindow_);
+}
+
+CoreFrameGap FrameNumbering::window_majority_() const noexcept {
+    const auto first = window_.begin();
+    const auto last = first + nwindow_;
+    CoreFrameGap pick = *first;
+    std::ptrdiff_t best = 0;
+    for (auto v = first; v != last; ++v) {
+        const std::ptrdiff_t n = std::count(first, last, *v);
+        if (n > best || (n == best && *v < pick)) {
+            best = n;
+            pick = *v;
+        }
+    }
+    return pick;
 }
 
 void FrameNumbering::rebase_(
@@ -134,7 +149,7 @@ FrameNumbering::Gap FrameNumbering::frames_since(
                 n = unwrapped_near(d, by_cell);
         }
         estimated = true;
-        nvotes_ = vote_next_ = 0;
+        nwindow_ = window_next_ = 0;
     } else if (
         const CoreFrameGap step = woven ? kWovenStep : kOneFrame; d == step
         && behind == CoreFrameGap{}

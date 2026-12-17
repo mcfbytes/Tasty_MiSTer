@@ -498,7 +498,7 @@ std::span<const std::uint32_t> OcramSectorEndpoint::pack_(
 ) noexcept {
     const std::span<std::uint32_t> out = (ocram::RecordHeader::kLbaWords + words)
                                              .prefix_of<std::uint32_t>(payload_);
-    out.front() = lba.register_word().bits();
+    lba.register_word().store_to(&out.front());
     const std::span<std::uint32_t> body = out.subspan(1);
     for (std::size_t i = 0; i < body.size(); ++i) {
         const std::size_t at = ocram::Words::kWordBytes * i;

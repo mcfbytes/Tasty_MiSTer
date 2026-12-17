@@ -61,7 +61,7 @@ IReplayStage::Step ScanStage::tick(Ctx ctx) noexcept {
 IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
     std::array<std::byte, ReplayPlay::kReadChunk> buf;
     proto::FileSize spent{};
-    while (spent < proto::FileSize{ReplayPlay::kTickBudget}) {
+    while (spent < ReplayPlay::kTickBudget) {
         if (!file_size_.holds(off_)) {
             std::optional<PlayRefusal> refused;
             const bool go = lines_.finish([&](const cores::tas::MovieLines::Line& l) {

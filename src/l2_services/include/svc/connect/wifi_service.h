@@ -24,6 +24,7 @@
 #include "os/child_process.h"
 #include "os/connect/freq_mhz.h"
 #include "os/connect/if_name.h"
+#include "os/connect/net_detail.h"
 #include "os/raw_monotonic_clock.h"
 #include "os/connect/signal_dbm.h"
 #include "os/connect/ssid.h"
@@ -32,6 +33,7 @@
 #include "os/connect/wpa_network_list.h"
 #include "os/connect/wpa_scan_table.h"
 #include "os/connect/wpa_status.h"
+#include "os/file_create.h"
 #include "svc/connect/connect_fd_delta.h"
 #include "svc/connect/connect_request.h"
 #include "svc/connect/conf_stamp.h"
@@ -112,7 +114,7 @@ concept WpaOpener = requires(O opener, os::connect::IfName name) {
     { opener.open(name) } -> std::same_as<Ex<std::optional<typename O::Link>>>;
 };
 
-inline constexpr std::string_view kNetClassRoot{"/sys/class/net"};
+using os::connect::kNetClassRoot;
 
 inline constexpr std::string_view kMinimalConf{
     "ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n\n"
@@ -316,8 +318,7 @@ private:
             if (!ifname)
                 continue;
             const std::string wireless = net_class_root_ + "/" + std::string{name} + "/wireless";
-            struct stat st{};
-            if (::stat(wireless.c_str(), &st) != 0)
+            if (os::path_kind(wireless.c_str()) == os::PathKind::Absent)
                 continue;
             if (!out.count.has_room(kInterfaceSlots))
                 break;

@@ -16,6 +16,7 @@
 #include "infra/xthread/pool_slot.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/serial.h"
 #include "infra/xthread/wake_flag.h"
 #include "svc/card_writer.h"
 #include "svc/io_coworker.h"
@@ -25,6 +26,20 @@ class Vfs;
 }
 
 namespace mister::app::recents {
+
+struct WriteArmSeq {
+    std::uint32_t v = 0;
+    using serial_rule = infra::serial::ThroughZero<std::uint32_t>;
+    using serial_order = infra::serial::Order;
+
+    [[nodiscard]] constexpr WriteArmSeq next() const noexcept { return infra::serial::next(*this); }
+
+    [[nodiscard]] constexpr bool ahead_of(WriteArmSeq earlier) const noexcept {
+        return infra::serial::ahead(*this, earlier.v);
+    }
+
+    friend constexpr bool operator==(WriteArmSeq, WriteArmSeq) = default;
+};
 
 class UiWriteLane final : public svc::IIoCoworker {
     TASTY_SEAT_MEDIATOR(Ui, Io);
@@ -56,11 +71,13 @@ public:
     using Chan = xthread::LoanChannel<Slot, kDepth, SeatTag::Ui, SeatTag::Io>;
 
     explicit UiWriteLane(const svc::Vfs& vfs) noexcept
-        : card_(vfs),
+        : vfs_(vfs),
+          card_(vfs),
           chan_(xthread::Polled{}, xthread::Polled{}) {}
 
     UiWriteLane(const svc::Vfs& vfs, xthread::WakeFlag& io_wake) noexcept
-        : card_(vfs),
+        : vfs_(vfs),
+          card_(vfs),
           chan_(io_wake, xthread::Polled{}) {}
 
     UiWriteLane(const UiWriteLane&) = delete;
@@ -89,6 +106,8 @@ public:
 
     [[nodiscard]] bool pending(std::string_view rel) const noexcept;
 
+    [[nodiscard]] bool holds(std::string_view rel) const noexcept;
+
     [[nodiscard]] std::uint32_t refusals() const noexcept { return ui_.refusals; }
 
     [[nodiscard]] std::uint32_t failures() const noexcept { return ui_.failures; }
@@ -110,7 +129,7 @@ private:
     struct Shadow {
         FixedStr<kRelCap, StrFit::Reject> rel{};
         std::uint32_t len = 0;
-        std::uint32_t seq = 0;
+        WriteArmSeq seq{};
         bool live = false;
         bool held = false;
         VerdictSink sink = VerdictSink::None;
@@ -118,7 +137,7 @@ private:
     };
 
     struct Ui {
-        std::uint32_t seq = 0;
+        WriteArmSeq seq{};
         infra::IndexedArray<Shadow, kDepth, xthread::PoolSlot> shadow{};
         std::uint32_t refusals = 0;
         std::uint32_t failures = 0;
@@ -126,6 +145,7 @@ private:
         std::optional<Error> last_fault_{};
     };
 
+    const svc::Vfs& vfs_;
     svc::CardWriter card_;
     Ui ui_{};
     Chan chan_;

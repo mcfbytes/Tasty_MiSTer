@@ -18,7 +18,7 @@
 #include "svc/input/engine_types.h"
 
 namespace mister::svc {
-struct ConfigValues;
+class ConfigSnapshot;
 }
 
 namespace mister::svc::input {
@@ -107,6 +107,6 @@ struct AutofireRules {
     friend constexpr bool operator==(const AutofireRules&, const AutofireRules&) = default;
 };
 
-[[nodiscard]] AutofireRules parse_autofire_rules(const ConfigValues& v) noexcept;
+[[nodiscard]] AutofireRules parse_autofire_rules(const ConfigSnapshot& cfg) noexcept;
 
 }

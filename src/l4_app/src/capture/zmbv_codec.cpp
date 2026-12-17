@@ -263,11 +263,11 @@ std::span<const std::byte> ZmbvCodec::emit_key_(
         return {};
     if (::deflateReset(&z_) != Z_OK)
         return {};
-    out[0] = std::byte{ZmbvLayout::kKeyframeFlag};
-    out[1] = std::byte{ZmbvLayout::kVersionMajor};
-    out[2] = std::byte{ZmbvLayout::kVersionMinor};
-    out[3] = std::byte{ZmbvLayout::kCompressionZlib};
-    out[4] = std::byte{ZmbvLayout::kFormatTopDownBgr0};
+    out[0] = ZmbvLayout::kKeyframeFlag;
+    out[1] = ZmbvLayout::kVersionMajor;
+    out[2] = ZmbvLayout::kVersionMinor;
+    out[3] = ZmbvLayout::kCompressionZlib;
+    out[4] = ZmbvLayout::kFormatTopDownBgr0;
     out[5] = std::byte{static_cast<unsigned char>(kBlock)};
     out[6] = std::byte{static_cast<unsigned char>(kBlock)};
     const std::span<const std::byte> body = deflate_sync_(bgr0, out.subspan(kKeyHeaderBytes));

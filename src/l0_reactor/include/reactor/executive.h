@@ -20,6 +20,7 @@
 #include "reactor/core_state.h"
 #include "reactor/deadline_miss_sink.h"
 #include "reactor/round_timer.h"
+#include "reactor/round_timing.h"
 #include "reactor/service_slot.h"
 #include "reactor/tick_deadline.h"
 #include "reactor/tick_no.h"
@@ -56,7 +57,7 @@ public:
 
     [[nodiscard]] bool round_unclaimed() const noexcept { return !round_claimed_; }
 
-    void end_round(bool wrote) noexcept;
+    void end_round(RoundTail tail) noexcept;
 
     void settle() noexcept;
 

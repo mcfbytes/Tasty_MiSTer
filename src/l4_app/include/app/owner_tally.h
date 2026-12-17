@@ -49,6 +49,8 @@ struct OwnerTally {
 
     std::uint32_t fabric_wedges = 0;
 
+    infra::Tally failed_before_run{};
+
     xthread::Counter mgl_row0{};
 
     std::uint32_t files_loaded = 0;

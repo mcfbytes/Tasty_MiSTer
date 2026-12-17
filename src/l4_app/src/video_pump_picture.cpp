@@ -12,19 +12,13 @@ void VideoPump::send_picture() {
     compose_yc();
     if (!seat_.attached() || !seat_.init_ok())
         return;
-    seat_.send_picture(seat_host(), svc::video::picture_regs(ini_.picture, init_options()));
+    take_edge(seat_.send_picture(svc::video::picture_regs(ini_.picture, init_options())));
 }
 
 void VideoPump::compose_yc() noexcept {
     TASTY_SEAT_BODY(VideoPump);
-    const svc::video::YcPars next = svc::video::yc_pars(
-        video_->info(),
-        ini_.yc_output,
-        ini_.ntsc_mode
-    );
-    if (next == yc_)
+    if (!scaling_.compose_yc(video_->info(), ini_.yc_output, ini_.ntsc_mode))
         return;
-    yc_ = next;
     publish_scaling_policy();
     video_->request_force_sample();
 }

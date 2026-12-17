@@ -7,12 +7,11 @@
 
 namespace mister::app {
 
-using WholeMs = std::chrono::duration<unsigned, std::milli>;
 using WholeUs = std::chrono::duration<::useconds_t, std::micro>;
 
 void sleep_ms(infra::OptRef<ISleeper> sleeper, std::chrono::milliseconds ms) noexcept {
     if (sleeper) {
-        sleeper->sleep_ms(std::chrono::duration_cast<WholeMs>(ms).count());
+        sleeper->sleep_for(ms);
     } else {
         ::usleep(std::chrono::duration_cast<WholeUs>(ms).count());
     }

@@ -2,9 +2,11 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
+#include "infra/errno.h"
 #include "infra/error.h"
 #include "infra/file_mode.h"
 #include "infra/prelude.h"
@@ -26,6 +28,10 @@ enum class ReplaceSync : std::uint8_t { None, File };
     std::string_view text,
     infra::FileMode mode,
     ReplaceSync durability
+) noexcept;
+
+[[nodiscard]] std::expected<void, infra::Errno> rename_over(
+    const infra::RenameFiles& names
 ) noexcept;
 
 }

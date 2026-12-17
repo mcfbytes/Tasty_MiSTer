@@ -55,10 +55,6 @@ struct ChdGeometry {
         return static_cast<std::uint32_t>(hunk_bytes.v);
     }
 
-    [[nodiscard]] constexpr std::uint32_t unit_detail() const noexcept {
-        return unit_bytes.block_bytes();
-    }
-
     friend constexpr bool operator==(ChdGeometry, ChdGeometry) = default;
 };
 

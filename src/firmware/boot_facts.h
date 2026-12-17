@@ -4,7 +4,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "os/host_values.h"
+#include "os/kernel_release.h"
 #include "os/kernel_rt.h"
 
 namespace mister::fw {

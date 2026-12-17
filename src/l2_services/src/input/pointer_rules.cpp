@@ -2,6 +2,7 @@
 #include "svc/input/pointer_rules.h"
 
 #include <array>
+#include <cstdint>
 
 #include "svc/config_snapshot.h"
 
@@ -13,13 +14,13 @@ constexpr auto kSpinnerAxes = std::to_array<SpinnerAxis>({SpinnerAxis::X, Spinne
 
 }
 
-PointerRules parse_pointer_rules(const ConfigValues& v) noexcept {
+PointerRules parse_pointer_rules(const ConfigSnapshot& cfg) noexcept {
+    const std::uint8_t axis = cfg.spinner_axis_ini();
     return PointerRules{
-        .throttle = MouseThrottle::of(v.mouse_throttle),
-        .sniper = v.sniper_mode != 0,
-        .spinner_axis = v.spinner_axis < kSpinnerAxes.size() ? kSpinnerAxes[v.spinner_axis]
-                                                             : SpinnerAxis::Wheel,
-        .spinner_throttle = SpinnerThrottle{v.spinner_throttle}
+        .throttle = cfg.mouse_throttle(),
+        .sniper = cfg.sniper_mode(),
+        .spinner_axis = axis < kSpinnerAxes.size() ? kSpinnerAxes[axis] : SpinnerAxis::Wheel,
+        .spinner_throttle = SpinnerThrottle{cfg.spinner_throttle_ini()}
     };
 }
 

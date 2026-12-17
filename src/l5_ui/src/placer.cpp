@@ -4,9 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 #include "app/session_identity.h"
-#include "ui/option_host.h"
+#include "proto/reset_edge.h"
+#include "ui/hd_page0_walk.h"
 #include "ui/options_model.h"
 #include "ui/option_item.h"
 
@@ -54,29 +56,6 @@ consteval bool kind_places_are_indexed_by_kind() {
 
 static_assert(kind_places_are_indexed_by_kind());
 
-class PulseProbe final : public IOptionHost {
-public:
-    void refuse() override {}
-
-    proto::FieldValue field(proto::BitField) const override { return {}; }
-
-    void write_status(proto::BitField, proto::FieldValue) override {}
-
-    void toggle(proto::BitField bits, bool ex) override {
-        pulsed = true;
-        bit = bits.start;
-        ext = ex;
-    }
-
-    Transition open_browser(const OptionItem&) override { return Transition{}; }
-
-    PageId core_page(CorePage) const override { return PageId::None; }
-
-    bool pulsed = false;
-    proto::StatusBit bit{};
-    bool ext = false;
-};
-
 }
 
 Placer::Placer(
@@ -115,9 +94,8 @@ Placement Placer::of(const OptionItem& item) const {
 bool Placer::resets_the_game_(const OptionItem& it) const {
     if (it.page != proto::kRootSubmenu || !it.drawn_row || !it.selectable_index || it.disabled)
         return false;
-    PulseProbe probe;
-    (void)it.select(probe);
-    return probe.pulsed && !probe.ext && probe.bit == proto::kResetBit;
+    const std::optional<proto::ResetEdge> edge = HdPage0Walk::pulse_of(it);
+    return edge && !edge->ex && edge->toggles_reset_bit();
 }
 
 Placement Placer::classify_(const OptionItem& it, const CoreVerbs& verbs, PlaceFacts facts) const {

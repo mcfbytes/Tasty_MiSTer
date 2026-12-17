@@ -24,15 +24,9 @@ public:
         std::chrono::nanoseconds elapsed,
         Permille tol
     ) const noexcept {
-        constexpr std::uint64_t kNsPerSecond = 1'000'000'000u;
-        constexpr std::uint64_t kPerMille = 1000u;
         if (elapsed.count() <= 0)
             return false;
-        const auto ns = static_cast<std::uint64_t>(elapsed.count());
-        const std::uint64_t measured = std::uint64_t{ticks.v} * kNsPerSecond / ns;
-        const std::uint64_t slack = std::uint64_t{hz_} * tol.v / kPerMille;
-        const std::uint64_t lo = hz_ > slack ? hz_ - slack : 0u;
-        return measured >= lo && measured <= std::uint64_t{hz_} + slack;
+        return ticks.rate_over(elapsed).within(tol, TickRate{hz_});
     }
 
     [[nodiscard]] constexpr TickSpan ticks_over(std::chrono::microseconds interval) const noexcept {

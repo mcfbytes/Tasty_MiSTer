@@ -12,7 +12,7 @@
 #include "svc/types.h"
 
 namespace mister::svc {
-struct ConfigValues;
+class ConfigSnapshot;
 }
 
 namespace mister::svc::input {
@@ -103,6 +103,6 @@ struct PointerRules {
     friend constexpr bool operator==(const PointerRules&, const PointerRules&) = default;
 };
 
-[[nodiscard]] PointerRules parse_pointer_rules(const ConfigValues& v) noexcept;
+[[nodiscard]] PointerRules parse_pointer_rules(const ConfigSnapshot& cfg) noexcept;
 
 }

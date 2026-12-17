@@ -66,7 +66,7 @@ BackdropSampler::Image BackdropSampler::poll(
     same_ = false;
     if (phase_ == Phase::Probe && (!next_poll_ || now >= *next_poll_)) {
         probe_.read(window_);
-        next_poll_ = now + std::chrono::nanoseconds{kPollNs};
+        next_poll_ = now + kPollNs;
         const auto verdict = probe_.decide(now);
         if (verdict == hal::ScalerProbe::Verdict::Dead) {
             if (const auto held = hal::ScalerProbe::still(window_, known_stride_)) {

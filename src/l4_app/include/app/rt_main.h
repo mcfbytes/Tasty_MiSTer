@@ -243,7 +243,9 @@ private:
         bool windows_closed
     ) noexcept;
 
-    bool drain_fio_(RoundBudget& budget) noexcept;
+    enum class FioStep : std::uint8_t { Quiet, Wrote, Drained };
+
+    FioStep drain_fio_(RoundBudget& budget) noexcept;
 
     void replay_step_() noexcept;
 

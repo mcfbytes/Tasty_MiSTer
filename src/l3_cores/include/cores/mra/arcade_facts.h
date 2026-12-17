@@ -10,6 +10,7 @@
 #include "cores/mra/mra_doc.h"
 #include "cores/mra/mra_nvram_decl.h"
 #include "cores/nvram_save.h"
+#include "cores/mra_types.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"

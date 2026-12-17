@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -22,7 +23,7 @@ class BackdropSampler {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    static constexpr std::int64_t kPollNs = 4'000'000;
+    static constexpr std::chrono::nanoseconds kPollNs{4'000'000};
 
     struct Image {
         RgbRows rgb{};

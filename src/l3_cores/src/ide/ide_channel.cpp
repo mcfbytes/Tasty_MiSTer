@@ -51,16 +51,16 @@ void IdeChannel::configure(IdeDriveSelect drive, std::string_view path) noexcept
 
     if (open_)
         fatal(Error{Errc::contract, ERR_SITE(), 0}, "IdeChannel: a bind while a command is open");
-    if (!configured_.at(drive).assign(path))
-        configured_.at(drive).clear();
+    if (!units_.at(drive).configured.assign(path))
+        units_.at(drive).configured.clear();
 
-    if (hot_swap_allowed_(drive) && tray_.at(drive) != Tray::Fixed) {
+    if (hot_swap_allowed_(drive) && units_.at(drive).tray != Tray::Fixed) {
         hot_mount_(drive);
         return;
     }
 
     if (!presented_ || last_ == IdeRequest::Reset)
-        armed_.at(drive) = true;
+        units_.at(drive).armed = true;
 }
 
 std::optional<IdeRequest> IdeChannel::asks(const proto::user_io::PollFrame& block) const noexcept {
@@ -87,8 +87,8 @@ std::optional<svc::VhdSidecar> IdeChannel::sidecar_of_(std::string_view path) co
 
 void IdeChannel::mount_(IdeDriveSelect drive, MountWhen when) noexcept {
     TASTY_SEAT_BODY(IdeChannel);
-    const std::string_view path = configured_.at(drive).view();
-    const bool hot_unit = hot_swap_allowed_(drive) && tray_.at(drive) != Tray::Fixed;
+    const std::string_view path = units_.at(drive).configured.view();
+    const bool hot_unit = hot_swap_allowed_(drive) && units_.at(drive).tray != Tray::Fixed;
     if (path.empty()) {
         serve_empty_(drive);
         return;
@@ -107,8 +107,8 @@ void IdeChannel::mount_(IdeDriveSelect drive, MountWhen when) noexcept {
         case MountRule::DiskOnly:
             refused_mounts_.add();
             engine_.eject(drive, wire_);
-            tray_.at(drive) = Tray::Fixed;
-            mounted_.at(drive) = configured_.at(drive);
+            units_.at(drive).tray = Tray::Fixed;
+            units_.at(drive).mounted = units_.at(drive).configured;
             return;
         case MountRule::DiscElseAbsent:
             mount_disc_(drive, when);
@@ -120,20 +120,20 @@ void IdeChannel::serve_empty_(IdeDriveSelect drive) noexcept {
     if (empty_tray_(drive) == Tray::Empty) {
 
         engine_.insert_disc(drive, IdeEngine::DiscMount{}, wire_);
-        tray_.at(drive) = Tray::Empty;
+        units_.at(drive).tray = Tray::Empty;
     } else {
         engine_.eject(drive, wire_);
-        tray_.at(drive) = Tray::Fixed;
+        units_.at(drive).tray = Tray::Fixed;
     }
-    mounted_.at(drive) = configured_.at(drive);
+    units_.at(drive).mounted = units_.at(drive).configured;
 }
 
 void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
-    const std::string_view path = configured_.at(drive).view();
+    const std::string_view path = units_.at(drive).configured.view();
     if (!vfs_) {
-        mounted_.at(drive) = configured_.at(drive);
+        units_.at(drive).mounted = units_.at(drive).configured;
         engine_.eject(drive, wire_);
-        tray_.at(drive) = Tray::Fixed;
+        units_.at(drive).tray = Tray::Fixed;
         return;
     }
     std::unique_ptr<svc::IDiskImage> image;
@@ -149,7 +149,7 @@ void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
 
         io_faults_.add();
         engine_.eject(drive, wire_);
-        tray_.at(drive) = Tray::Fixed;
+        units_.at(drive).tray = Tray::Fixed;
         return;
     }
     const proto::FileSize size = image->size();
@@ -163,12 +163,12 @@ void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
         },
         wire_
     );
-    tray_.at(drive) = Tray::Fixed;
-    mounted_.at(drive) = configured_.at(drive);
+    units_.at(drive).tray = Tray::Fixed;
+    units_.at(drive).mounted = units_.at(drive).configured;
 }
 
 void IdeChannel::mount_disc_(IdeDriveSelect drive, MountWhen when) noexcept {
-    const std::string_view path = configured_.at(drive).view();
+    const std::string_view path = units_.at(drive).configured.view();
     if (vfs_) {
         if (auto disc = AtapiDisc::open(*vfs_, path)) {
             engine_.insert_disc(
@@ -176,8 +176,8 @@ void IdeChannel::mount_disc_(IdeDriveSelect drive, MountWhen when) noexcept {
                 IdeEngine::DiscMount{std::move(*disc), infra::basename(path)},
                 wire_
             );
-            tray_.at(drive) = Tray::Loaded;
-            mounted_.at(drive) = configured_.at(drive);
+            units_.at(drive).tray = Tray::Loaded;
+            units_.at(drive).mounted = units_.at(drive).configured;
             return;
         }
     }
@@ -185,31 +185,31 @@ void IdeChannel::mount_disc_(IdeDriveSelect drive, MountWhen when) noexcept {
     if (when == MountWhen::AtOnce || hot_swap_allowed_(drive)) {
 
         engine_.insert_disc(drive, IdeEngine::DiscMount{}, wire_);
-        tray_.at(drive) = Tray::Empty;
+        units_.at(drive).tray = Tray::Empty;
         if (when == MountWhen::AtOnce)
-            mounted_.at(drive) = configured_.at(drive);
+            units_.at(drive).mounted = units_.at(drive).configured;
         return;
     }
     engine_.eject(drive, wire_);
-    tray_.at(drive) = Tray::Fixed;
+    units_.at(drive).tray = Tray::Fixed;
 }
 
 void IdeChannel::hot_mount_(IdeDriveSelect drive) noexcept {
     wire_.clear();
     wire_.begin(row_.units.at(drive));
-    armed_.at(drive) = false;
+    units_.at(drive).armed = false;
     mount_(drive, MountWhen::AtOnce);
 }
 
 void IdeChannel::apply_armed_() noexcept {
     for (const IdeDriveSelect drive : kDrives) {
-        const std::string_view path = configured_.at(drive).view();
+        const std::string_view path = units_.at(drive).configured.view();
         const bool empty = path.empty();
-        const bool empty_moved = empty && tray_.at(drive) != empty_tray_(drive);
-        if (!armed_.at(drive) && !empty_moved)
+        const bool empty_moved = empty && units_.at(drive).tray != empty_tray_(drive);
+        if (!units_.at(drive).armed && !empty_moved)
             continue;
-        armed_.at(drive) = false;
-        if (!empty && path == mounted_.at(drive).view())
+        units_.at(drive).armed = false;
+        if (!empty && path == units_.at(drive).mounted.view())
             continue;
         mount_(drive, MountWhen::Reset);
     }
@@ -219,7 +219,7 @@ void IdeChannel::latch_hot_swap_(const proto::user_io::PollFrame& block) noexcep
     const proto::ReplyWord head = block.reply(proto::ReplyIndex{});
     for (const IdeDriveSelect drive : kDrives) {
         const std::optional<HotSwapBit>& bit = row_.hot_swap.at(drive);
-        allow_.at(drive) = bit && bit->allows(head);
+        units_.at(drive).allow = bit && bit->allows(head);
     }
 }
 
@@ -232,8 +232,10 @@ proto::DiskAct IdeChannel::start(
     presented_ = true;
     last_ = request;
 
-    if (last_ != IdeRequest::Reset)
-        armed_ = {};
+    if (last_ != IdeRequest::Reset) {
+        for (const IdeDriveSelect drive : kDrives)
+            units_.at(drive).armed = false;
+    }
 
     if (!wire_.empty() && last_ != IdeRequest::Reset) {
         open_ = true;
@@ -306,11 +308,7 @@ void IdeChannel::release() noexcept {
     engine_.forget();
     wire_.clear();
     open_ = false;
-    configured_ = {};
-    mounted_ = {};
-    armed_ = {};
-    tray_ = {};
-    allow_ = {};
+    units_ = {};
     last_.reset();
     presented_ = false;
 }

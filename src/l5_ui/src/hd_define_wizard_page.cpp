@@ -20,7 +20,7 @@
 #include "svc/config/setting_value.h"
 #include "ui/controller_port.h"
 #include "ui/draw_classic.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/joymap_page.h"
 #include "ui/key_decoder.h"
 #include "ui/page_context.h"

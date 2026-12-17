@@ -26,7 +26,6 @@ ContentPick::ContentPick(const Wiring& w) noexcept
       owner_tally_(w.owner_tally),
       act_keys_(w.act_keys),
       status_cell_(w.status_cell),
-      boot_restore_(w.boot_restore),
       aperture_(w.aperture),
       windows_(w.windows),
       lane_(w.lane) {}
@@ -75,7 +74,9 @@ ContentPick::Out ContentPick::load_file(
     UiRequest::Kind asked,
     const R& req,
     CorrelationTag tag,
-    const cores::tas::RamImageRecipe& ram_image
+    BootRestore restore,
+    const cores::tas::RamImageRecipe& ram_image,
+    CoreLoading::Phase loading
 ) {
     TASTY_SEAT_BODY(ContentPick);
     if (req.path.empty())
@@ -85,13 +86,16 @@ ContentPick::Out ContentPick::load_file(
 
     if (!negotiated_.core_live())
         return Out{.refuse = Errc::core_load};
-    if (!negotiated_.conf_str() || boot_restore_ != BootRestore::None)
+    if (!negotiated_.conf_str() || restore != BootRestore::None)
         return Out{.refuse = Errc::negotiation};
     if (!row)
         return Out{.refuse = row.error().code};
     auto cr = content_for(*row, req.path.view());
     if (!cr)
         return Out{.refuse = Errc::bad_format};
+
+    if (!CoreLoading::loading(loading) && !no_mount_in_flight_())
+        return Out{.busy = true};
     cr->asked = asked;
     cr->tag = tag;
     if constexpr (requires { req.choice; })
@@ -134,7 +138,11 @@ BeltOrders ContentPick::plan_addons_(
     return BeltOrders{.addons = std::move(addons)};
 }
 
-ContentPick::After ContentPick::run_attached_load(const PickedLoad& load, Host& host) {
+ContentPick::After ContentPick::run_attached_load(
+    const PickedLoad& load,
+    CoreLoading::Phase loading,
+    Host& host
+) {
     TASTY_SEAT_BODY(ContentPick);
     if (negotiated_.owns_loader()) {
         Armed a = arm_loader(load.content);
@@ -143,7 +151,7 @@ ContentPick::After ContentPick::run_attached_load(const PickedLoad& load, Host& 
         if (a.taken)
             return After{.orders = std::move(a.orders)};
     }
-    return order_row_content(load.content, load.opensave, load.choice, load.tag, host);
+    return order_row_content(load.content, load.opensave, load.choice, load.tag, loading, host);
 }
 
 std::optional<ContentRequest> ContentPick::content_for(
@@ -168,21 +176,25 @@ ContentPick::After ContentPick::order_row_content(
     bool opensave,
     UiRequest::SaveChoice choice,
     CorrelationTag tag,
+    CoreLoading::Phase loading,
     Host& host
 ) {
     TASTY_SEAT_BODY(ContentPick);
     if (opensave && host.arm_open_save(cr, choice, tag))
         return {};
-    return launch_content(cr);
+    return launch_content(cr, loading);
 }
 
-ContentPick::After ContentPick::launch_content(const ContentRequest& cr) {
+ContentPick::After ContentPick::launch_content(
+    const ContentRequest& cr,
+    CoreLoading::Phase loading
+) {
     TASTY_SEAT_BODY(ContentPick);
     if (negotiated_.owns_loader())
-        return perform_content(cr);
+        return perform_content(cr, loading);
     Armed a = arm_loader(cr);
     if (!a.taken)
-        return perform_content(cr);
+        return perform_content(cr, loading);
     return After{.orders = std::move(a.orders)};
 }
 
@@ -225,7 +237,10 @@ std::optional<PathText> ContentPick::zip_member_(
     return bare_zip_member(path, row.ext, *members);
 }
 
-ContentPick::After ContentPick::perform_content(const ContentRequest& req) {
+ContentPick::After ContentPick::perform_content(
+    const ContentRequest& req,
+    CoreLoading::Phase loading
+) {
     TASTY_SEAT_BODY(ContentPick);
     content_owed_ = Owed{req.asked, req.tag};
     if (req.path.empty()) {
@@ -260,7 +275,8 @@ ContentPick::After ContentPick::perform_content(const ContentRequest& req) {
 
     const bool off_link = lane_ && lane_->granted() && !sz->empty();
     const bool cut = off_link || *sz > FileTxPieces::piece_bytes(negotiated_.link_width());
-    const bool quiet = !req.whole && no_mount_in_flight_();
+
+    const bool quiet = !req.whole && (!CoreLoading::loading(loading) || no_mount_in_flight_());
     if (cut && quiet && streams_files_()) {
 
         auto p = FileTxPieces::start(
@@ -307,16 +323,16 @@ ContentPick::After ContentPick::perform_content(const ContentRequest& req) {
     const std::uint64_t payload_bytes = buf->size();
     LoadKey key(buf->size());
     key.feed(*buf);
-    const auto id = inbox_.intern_file(
+    const auto id = inbox_.intern_file_with_save(
         FileIntern{
             .bytes = std::move(*buf),
             .ext = ext,
             .path = path,
             .load_addr = req.load_addr,
             .crc = key.value(),
-            .save = req.save,
             .edge = req.edge
-        }
+        },
+        req.save
     );
     if (!id) {
         ++owner_tally_.files_failed;
@@ -328,7 +344,7 @@ ContentPick::After ContentPick::perform_content(const ContentRequest& req) {
         .total = payload_bytes,
         .crc = key.value(),
         .wire_index = req.slot,
-        .cut_on_hold = req.save != proto::FileId{} || req.edge != ContentEdge::Content
+        .cut_on_hold = req.save.any() || req.edge != ContentEdge::Content
     };
     if (!watch.path.assign(path))
         watch.file.reset();
@@ -376,8 +392,9 @@ std::optional<std::unique_ptr<svc::IFile>> ContentPick::derive_(
 
 bool ContentPick::order_empty_bracket_(const ContentRequest& req, std::string_view path) {
     TASTY_SEAT_BODY(ContentPick);
-    auto id = inbox_.intern_empty_file(
-        FileIntern{.path = path, .save = req.save, .edge = req.edge}
+    auto id = inbox_.intern_empty_file_with_save(
+        FileIntern{.path = path, .edge = req.edge},
+        req.save
     );
     if (!id)
         return false;
@@ -670,13 +687,17 @@ template ContentPick::Out ContentPick::load_file(
     UiRequest::Kind,
     const UiRequest::LoadFile&,
     CorrelationTag,
-    const cores::tas::RamImageRecipe&
+    BootRestore,
+    const cores::tas::RamImageRecipe&,
+    CoreLoading::Phase
 );
 template ContentPick::Out ContentPick::load_file(
     UiRequest::Kind,
     const UiRequest::LoadFileByDigit&,
     CorrelationTag,
-    const cores::tas::RamImageRecipe&
+    BootRestore,
+    const cores::tas::RamImageRecipe&,
+    CoreLoading::Phase
 );
 
 bool ContentPick::streams_files_() const {

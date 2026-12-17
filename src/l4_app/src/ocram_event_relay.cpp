@@ -85,7 +85,7 @@ void OcramEventRelay::rumble(
 static_assert(hal::ocram::RumbleArg::kPads == svc::kMaxPlayers, "the RUMBLE pad is the player");
 
 svc::PlayerIndex OcramEventRelay::player_of_(hal::ocram::RumbleArg pad) noexcept {
-    return svc::kPlayers[pad.pad()];
+    return pad.row_in(svc::kPlayers);
 }
 
 void OcramEventRelay::publish_rumble_() noexcept {

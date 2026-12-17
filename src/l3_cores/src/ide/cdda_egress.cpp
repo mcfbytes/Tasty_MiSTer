@@ -31,8 +31,8 @@ void CddaEgress::level_(AtapiDrive::Volumes volumes) noexcept {
         return;
     constexpr std::size_t kSample = kSampleBytes.size();
 
-    for (std::span<std::byte> rest{frame_}; rest.size() >= kPairBytes.size();
-         rest = rest.subspan(kPairBytes.size())) {
+    for (std::span<std::byte> rest{frame_}; kPairBytes.fits_in(rest);
+         rest = kPairBytes.past_in(rest)) {
         volumes.port1.apply(rest.first<kSample>());
         volumes.port0.apply(rest.subspan<kSample, kSample>());
     }

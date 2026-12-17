@@ -16,8 +16,8 @@
 
 namespace mister::cores::cd::cdwire {
 
-inline constexpr std::uint8_t kUioCdGet = static_cast<std::uint8_t>(proto::UioOp::CdGet);
-inline constexpr std::uint8_t kUioCdSet = static_cast<std::uint8_t>(proto::UioOp::CdSet);
+inline constexpr hal::LinkWord kUioCdGet = proto::word(proto::UioOp::CdGet);
+inline constexpr hal::LinkWord kUioCdSet = proto::word(proto::UioOp::CdSet);
 
 struct Selector {
     std::uint16_t v = 0;

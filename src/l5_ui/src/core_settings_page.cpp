@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "ui/options_keys.h"
 #include "ui/page_context.h"
 #include "ui/page_home.h"
+#include "ui/resolved_labels.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -27,29 +29,6 @@ namespace {
 
 constexpr const char kStdExit[] = "            exit";
 constexpr const char kStdBack[] = "            back";
-
-std::string_view plain_label(std::string_view t) noexcept {
-    while (!t.empty() && t.front() == ' ')
-        t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == glyph_char(Glyph::SubmenuArrow)))
-        t.remove_suffix(1);
-    return t;
-}
-
-class ResolvedLabels final : public ISlotLabels {
-public:
-    ResolvedLabels(const cores::OptionRow::CycleArm& d, const std::string_view (&arc)[2]) noexcept
-        : cycle_(&d),
-          arc_(&arc) {}
-
-    bool has_label(proto::FieldValue v) const noexcept override {
-        return !resolve_arc(cycle_->value_name(v), *arc_).empty();
-    }
-
-private:
-    const cores::OptionRow::CycleArm* cycle_;
-    const std::string_view (*arc_)[2];
-};
 
 struct LinkTarget {
     cores::OptionRow::Link kind;
@@ -483,8 +462,7 @@ Transition CoreSettingsPage::leave() {
 }
 
 void CoreSettingsPage::ask_reset(proto::ResetEdge edge) {
-    const app::UiRequest::ResetCore req{.edge = edge, .scope = app::CoreScope{conf_gen_}};
-    if (!push_ask(asks_, req)) {
+    if (!ask_core_reset(asks_, edge, conf_gen_)) {
         refusals_.add();
         return;
     }
@@ -492,18 +470,8 @@ void CoreSettingsPage::ask_reset(proto::ResetEdge edge) {
 }
 
 BrowserSession::Request CoreSettingsPage::browser_request(const app::OptionTable::Row& r) {
-    BrowserSession::Request req;
-    const cores::OptionRow::FileArm* file = r.decl->file_arm();
-    const proto::IoIndex slot = file != nullptr ? file->slot : proto::IoIndex{};
-    req.extensions = std::string(r.ext.view());
-    req.scan.include_dirs = true;
-    req.policy.eject_on_backspace = file != nullptr && file->browse_unmount;
-    req.games_dir = core_dir_;
-    req.recents_core = core_dir_;
-    req.recents = app::recents::RecentsStore::ListId::of(proto::FileRowId::mount(slot));
-    req.host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
-    pending_slot_ = slot;
-    return req;
+    pending_slot_ = file_row_slot(r);
+    return file_row_browse(r, core_dir_, *this);
 }
 
 Transition CoreSettingsPage::open_browser(const app::OptionTable::Row& r, bool recents_first) {
@@ -584,30 +552,22 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
             const cores::OptionRow::CycleArm* cycle = d.cycle_arm();
             if (cycle == nullptr)
                 break;
-            const proto::FieldCount choices = cycle->choice_count();
-            if (choices == proto::FieldCount{}) {
+
+            const std::optional<proto::FieldValue> next = stepped_choice(
+                *cycle,
+                arc_,
+                proto::FieldValue{tr.current},
+                minus ? CycleDir::Back : CycleDir::Next
+            );
+            if (!next) {
                 refusals_.add();
                 return Transition{};
             }
-
-            const ResolvedLabels labels{*cycle, arc_};
-
-            const proto::FieldCount slots = proto::FieldCount::saturating(cycle->values.size());
-            const proto::FieldValue cur = choice_slot(labels, proto::FieldValue{tr.current}, slots);
-            proto::FieldValue next = minus ? cur.cycled_back(choices) : cur.cycled_forward(choices);
-
-            if (!minus) {
-                next = choice_slot(labels, next, slots);
-            } else {
-                for (proto::FieldValue i{}; choices.holds(i) && !labels.has_label(next);
-                     i = i.cycled_forward(choices)) {
-                    next = next.wrapped_back(choices);
-                }
-                if (!labels.has_label(next))
-                    next = cur;
-            }
             push_op(
-                proto::LinkOp::SetCoreOption{.row = proto::OptionRowIndex{l->index}, .choice = next}
+                proto::LinkOp::SetCoreOption{
+                    .row = proto::OptionRowIndex{l->index},
+                    .choice = *next
+                }
             );
             if (cycle->arms_reset)
                 armed_ = true;

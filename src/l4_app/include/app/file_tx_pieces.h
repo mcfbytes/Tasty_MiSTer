@@ -14,6 +14,7 @@
 #include "app/load_key.h"
 #include "app/path_text.h"
 #include "app/rung.h"
+#include "app/save_ref.h"
 #include "cores/file_tx.h"
 #include "cores/loader.h"
 #include "cores/payload_pieces.h"
@@ -30,21 +31,17 @@
 namespace mister::app {
 
 struct FileTxStamp {
-    proto::FileId save{};
+    SaveRef save{};
     ContentEdge edge = ContentEdge::Content;
     bool companion = false;
 
-    [[nodiscard]] bool any() const noexcept {
-        return save != proto::FileId{} || edge != ContentEdge::Content;
-    }
+    [[nodiscard]] bool any() const noexcept { return save.any() || edge != ContentEdge::Content; }
 };
 
 class FileTxPieces final : public Rung {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    enum class Pass : std::uint8_t { Sent, Waiting, Done, Failed };
-
     [[nodiscard]] static constexpr proto::FileSize piece_bytes(hal::Width w) noexcept {
         return proto::FileSize{
             cores::PayloadPieces::piece_bytes(cores::WireChunk::of(cores::kFileTxChunkBytes), w)

@@ -50,7 +50,7 @@ struct ArchiveLocator {
 
     [[nodiscard]] constexpr std::array<std::uint64_t, 2> to_unz() const noexcept {
         std::array<std::uint64_t, 2> words{};
-        words[0] = directory_at.seek_word();
+        directory_at.stamp_into(words[0]);
         ordinal.stamp_into(words[1]);
         return words;
     }

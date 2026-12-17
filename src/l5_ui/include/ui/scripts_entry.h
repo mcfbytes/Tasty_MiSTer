@@ -15,12 +15,14 @@
 #include "ui/session_facts.h"
 
 namespace mister::app {
+class IBrowseSource;
 class NameConfig;
 }
 
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 struct BrowserLaunch;
 struct PageContext;
 

@@ -85,6 +85,23 @@ private:
         friend constexpr bool operator==(const SurfaceAsk&, const SurfaceAsk&) = default;
     };
 
+    struct Standing {
+        HdLook look{};
+        FrontEndBg bg{};
+        FrontEndIdle idle{};
+        svc::IniFileName ini_name{};
+        std::optional<HdRenderKnobs> knobs{};
+        friend bool operator==(const Standing&, const Standing&) = default;
+    };
+
+    struct Open {
+        HdOsdShows shows = HdOsdShows::Menu;
+        PageDescription page{};
+        HdOsdStatus::Badge badge = HdOsdStatus::Badge::Unknown;
+        HdStatusSlots slots{};
+        friend bool operator==(const Open&, const Open&) = default;
+    };
+
     [[nodiscard]] bool owns_() const noexcept;
 
     [[nodiscard]] bool tenant_holds_() const noexcept;
@@ -112,27 +129,11 @@ private:
     std::optional<HdFlipChannel::Job> shown_{};
     std::optional<HdFlipChannel::Job> owed_{};
     std::optional<FbLease> lease_{};
-    PageDescription page_{};
-    PageDescription page_sent_{};
-    HdOsdStatus::Badge badge_ = HdOsdStatus::Badge::Unknown;
-    HdOsdStatus::Badge badge_sent_ = HdOsdStatus::Badge::Unknown;
-    HdStatusSlots slots_{};
-    HdStatusSlots slots_sent_{};
-    HdLook look_{};
-    HdLook look_sent_{};
 
-    HdOsdShows shows_ = HdOsdShows::Menu;
-    HdOsdShows shows_sent_ = HdOsdShows::Menu;
-
-    FrontEndBg bg_{};
-    FrontEndBg bg_sent_{};
-    FrontEndIdle idle_{};
-    FrontEndIdle idle_sent_{};
-    svc::IniFileName ini_name_{};
-    svc::IniFileName ini_name_sent_{};
-
-    std::optional<HdRenderKnobs> knobs_{};
-    std::optional<HdRenderKnobs> knobs_sent_{};
+    Standing standing_{};
+    Standing standing_sent_{};
+    Open open_{};
+    Open open_sent_{};
     HdSurface surface_{};
     HdEpoch epoch_{};
     std::uint32_t applies_seen_ = 0;

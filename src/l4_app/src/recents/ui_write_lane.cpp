@@ -6,6 +6,7 @@
 
 #include "app/recents/verdict_sinks.h"
 #include "infra/prelude.h"
+#include "svc/vfs.h"
 
 namespace mister::app::recents {
 
@@ -51,7 +52,8 @@ Ex<void> UiWriteLane::arm(
     sh.held = bytes.size() <= kShadowBytes;
     if (sh.held && !bytes.empty())
         std::memcpy(sh.data, bytes.data(), bytes.size());
-    sh.seq = ++ui_.seq;
+    ui_.seq = ui_.seq.next();
+    sh.seq = ui_.seq;
     sh.sink = sink;
     sh.live = true;
 
@@ -101,7 +103,7 @@ Ex<std::span<const std::byte>> UiWriteLane::peek(std::string_view rel) const noe
     for (const Shadow& sh : ui_.shadow) {
         if (!sh.live || sh.rel.view() != rel)
             continue;
-        if (best == nullptr || sh.seq > best->seq)
+        if (best == nullptr || sh.seq.ahead_of(best->seq))
             best = &sh;
     }
     if (best == nullptr)
@@ -118,6 +120,11 @@ bool UiWriteLane::pending(std::string_view rel) const noexcept {
         if (sh.live && sh.rel.view() == rel)
             return true;
     return false;
+}
+
+bool UiWriteLane::holds(std::string_view rel) const noexcept {
+    seat_assert<SeatTag::Ui>(ERR_SITE(), "UiWriteLane::holds off T-UI");
+    return pending(rel) || vfs_.probe().file_exists(rel);
 }
 
 std::size_t UiWriteLane::in_flight() const noexcept {
@@ -151,7 +158,8 @@ Ex<void> UiWriteLane::arm_remove(Target target, VerdictSink sink) noexcept {
     (void)sh.rel.assign(target.rel);
     sh.len = 0;
     sh.held = true;
-    sh.seq = ++ui_.seq;
+    ui_.seq = ui_.seq.next();
+    sh.seq = ui_.seq;
     sh.sink = sink;
     sh.live = true;
 

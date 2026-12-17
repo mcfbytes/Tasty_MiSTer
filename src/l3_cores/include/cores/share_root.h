@@ -4,9 +4,11 @@
 #include <string>
 #include <string_view>
 
+#include "svc/card_dirs.h"
+
 namespace mister::cores {
 
-inline constexpr std::string_view kGamesDir = "games/";
+inline constexpr std::string_view kGamesDir = svc::kGamesPrefix;
 
 struct ShareRootRule {
     std::string_view home;

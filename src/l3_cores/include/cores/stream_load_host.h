@@ -23,6 +23,7 @@ class StreamLoadHost final : public IStreamLoad {
 
 public:
     static constexpr std::size_t kChunkBytes = kFileTxChunkBytes;
+    static constexpr proto::BlockSize kChunk{kChunkBytes};
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
     void stream_closed(const StreamLoadEnd& end) noexcept override;
@@ -35,7 +36,7 @@ public:
 
     [[nodiscard]] std::uint32_t transfers() const noexcept { return transfers_; }
 
-    [[nodiscard]] std::uint32_t chunks() const noexcept { return chunks_; }
+    [[nodiscard]] proto::BlockCount chunks() const noexcept { return chunks_; }
 
     [[nodiscard]] std::uint32_t mount_refusals() const noexcept { return mount_refusals_; }
 
@@ -44,7 +45,7 @@ public:
 private:
     StreamTxRecord tx_;
     std::uint32_t transfers_ = 0;
-    std::uint32_t chunks_ = 0;
+    proto::BlockCount chunks_{};
     std::uint32_t mount_refusals_ = 0;
     proto::FioIndexByte last_index_{};
 };

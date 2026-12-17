@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 
+#include "cores/mra_types.h"
 #include "cores/types.h"
 
 namespace mister::cores::mra {

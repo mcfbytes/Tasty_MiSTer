@@ -11,6 +11,7 @@
 
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
+#include "infra/listed_enum.h"
 #include "proto/types.h"
 #include "svc/disc/track.h"
 #include "svc/sector_types.h"
@@ -65,10 +66,7 @@ inline constexpr std::array<OpRow, 22> kOps{{
 }};
 
 [[nodiscard]] constexpr std::optional<Op> op_of(std::byte byte) noexcept {
-    for (const OpRow& row : kOps)
-        if (std::byte{std::to_underlying(row.first)} == byte)
-            return row.first;
-    return std::nullopt;
+    return infra::listed_enum_of(kOps, byte, &OpRow::first);
 }
 
 [[nodiscard]] constexpr infra::ByteCount frame_bytes(Op op) noexcept {

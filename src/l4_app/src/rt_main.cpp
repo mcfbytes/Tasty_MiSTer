@@ -27,6 +27,7 @@
 #include "proto/link_op.h"
 #include "reactor/executive.h"
 #include "reactor/round_timer.h"
+#include "reactor/round_timing.h"
 
 namespace mister::app {
 
@@ -53,7 +54,8 @@ constexpr std::array kSessionCrosses{
     Kind::DropCore,
     Kind::LoadFacts,
     Kind::OcramRun,
-    Kind::SetKeyMap
+    Kind::SetKeyMap,
+    Kind::EndLoading
 };
 
 constexpr std::array kSessionHeld{
@@ -199,29 +201,30 @@ void RtMain::serve() noexcept {
     round(tick);
 
     if (transfer_holds_()) {
-        exec_.end_round(false);
+        exec_.end_round(reactor::RoundTail::StepsOnly);
         return;
     }
     exec_.service_round();
     if (wire_held_()) {
-        exec_.end_round(false);
+        exec_.end_round(reactor::RoundTail::Idle);
         return;
     }
 
-    const bool drained = drain_fio_(budget);
-    const bool wrote = !drained
+    const FioStep fio = drain_fio_(budget);
+    const bool wrote = fio != FioStep::Drained
         && exec_.round_unclaimed()
         && osd_
         && !switch_window_()
         && osd_->flush_one();
-    exec_.end_round(wrote);
+    const bool worked = fio != FioStep::Quiet || wrote;
+    exec_.end_round(worked ? reactor::RoundTail::Worked : reactor::RoundTail::Idle);
 }
 
 void RtMain::settle() noexcept {
     exec_.settle();
 }
 
-bool RtMain::drain_fio_(RoundBudget& budget) noexcept {
+RtMain::FioStep RtMain::drain_fio_(RoundBudget& budget) noexcept {
 
     if (session_) {
         budget.debit(RoundAct::Disk, session_->disks().take_round_words());
@@ -235,7 +238,7 @@ bool RtMain::drain_fio_(RoundBudget& budget) noexcept {
     if (scanout_)
         budget.debit(RoundAct::Scanout, scanout_->take_round_words());
     if (!session_)
-        return false;
+        return FioStep::Quiet;
 
     budget.debit(RoundAct::Saves, session_->saves().take_round_words());
     proto::link::SpiFioQueue& q = session_->binder().fio_queue();
@@ -243,14 +246,16 @@ bool RtMain::drain_fio_(RoundBudget& budget) noexcept {
     const bool parked = session_->park().engaged();
     if (parked && !session_->saves().holds_fio()) {
         q.abandon();
-        return false;
+        return FioStep::Wrote;
     }
 
     session_->service_saves(budget.remaining());
-    budget.debit(RoundAct::Saves, session_->saves().take_round_words());
+    const proto::FioWordCount saved = session_->saves().take_round_words();
+    budget.debit(RoundAct::Saves, saved);
+    const FioStep relay = saved != proto::FioWordCount{} ? FioStep::Wrote : FioStep::Quiet;
     if (parked)
-        return false;
-    return q.drain(budget.remaining()) != proto::FioWordCount{};
+        return relay;
+    return q.drain(budget.remaining()) != proto::FioWordCount{} ? FioStep::Drained : relay;
 }
 
 struct RtMain::RoundPass {

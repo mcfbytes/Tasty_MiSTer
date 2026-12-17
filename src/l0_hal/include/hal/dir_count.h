@@ -28,7 +28,7 @@ struct DirCount {
     [[nodiscard]] constexpr std::optional<LwExtent> span(LwExtent stride) const noexcept {
         if (!within_max())
             return std::nullopt;
-        return LwExtent{stride.v * v};
+        return stride.times(v);
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

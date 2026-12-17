@@ -30,7 +30,7 @@ Ex<void> ChdBacking::attach(ChdHandles handles) {
     }
 
     if (geo.unit_bytes != proto::BlockSize{kFullFrameBytes}) {
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), geo.unit_detail()});
+        return std::unexpected(geo.unit_bytes.refusal(Errc::bad_format, ERR_SITE()));
     }
     geo_ = geo;
 

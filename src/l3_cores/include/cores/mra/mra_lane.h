@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include "cores/mra_types.h"
 #include "cores/types.h"
 
 namespace mister::cores::mra {

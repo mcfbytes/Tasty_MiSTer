@@ -22,13 +22,15 @@
 #include <chrono>
 #include <cstring>
 #include <string>
-#include <thread>
 #include <tuple>
 
 #include "infra/byte_view.h"
 #include "infra/endian.h"
 #include "infra/hex_text.h"
+#include "os/delay.h"
+#include "os/file_create.h"
 #include "os/run_sync.h"
+#include "os/write_all.h"
 
 namespace mister::svc {
 
@@ -124,8 +126,8 @@ bool NicHostPort::supports(NicLink link) {
         case NicLink::Tap:
 
             if (tap_probe_ == Probe::Unknown) {
-                const infra::UniqueFd fd{::open("/dev/net/tun", O_RDWR | O_CLOEXEC)};
-                tap_probe_ = fd.get() >= 0 ? Probe::Present : Probe::Absent;
+                const auto fd = os::open_existing("/dev/net/tun", os::OpenFlags::read_write());
+                tap_probe_ = fd ? Probe::Present : Probe::Absent;
             }
             return tap_probe_ == Probe::Present;
         case NicLink::Macvlan:
@@ -206,9 +208,10 @@ Ex<void> NicHostPort::open(const NicLinkPlan& plan) {
 }
 
 Ex<void> NicHostPort::open_tap_(std::string_view iface) {
-    infra::UniqueFd fd{::open("/dev/net/tun", O_RDWR | O_CLOEXEC | O_NONBLOCK)};
-    if (fd.get() < 0)
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    auto opened = os::open_existing("/dev/net/tun", os::OpenFlags::read_write().nonblocking());
+    if (!opened)
+        return std::unexpected(opened.error().refusal(Errc::os, ERR_SITE()));
+    infra::UniqueFd fd = std::move(*opened);
     ifreq r = request_for(iface);
     r.ifr_flags = IFF_TAP | IFF_NO_PI;
     if (::ioctl(fd.get(), TUNSETIFF, &r) < 0) {
@@ -331,8 +334,7 @@ void NicHostPort::send(std::span<const std::byte> frame) {
         return;
     if (tap_) {
 
-        if (::write(fd_.get(), frame.data(), frame.size()) < 0)
-            return;
+        (void)os::write_some(fd_, frame);
     } else {
         (void)::send(fd_.get(), frame.data(), frame.size(), MSG_DONTWAIT);
     }
@@ -342,8 +344,13 @@ std::span<std::byte> NicHostPort::receive(std::span<std::byte> into) {
     TASTY_SEAT_BODY(NicHostPort);
     if (fd_.get() < 0)
         return {};
-    const ssize_t n = tap_ ? ::read(fd_.get(), into.data(), into.size())
-                           : ::recv(fd_.get(), into.data(), into.size(), MSG_DONTWAIT);
+    if (tap_) {
+        const auto got = os::read_some(fd_, into);
+        if (!got || !*got)
+            return {};
+        return **got;
+    }
+    const ssize_t n = ::recv(fd_.get(), into.data(), into.size(), MSG_DONTWAIT);
     if (n <= 0)
         return {};
     return into.first(static_cast<std::size_t>(n));
@@ -391,7 +398,7 @@ void NicHostPort::dhcpcd_deny_(std::string_view iface) {
             + "; fi"
         );
         (void)run_cmd("killall dhcpcd 2>/dev/null; dhcpcd 2>/dev/null &");
-        std::this_thread::sleep_for(kDhcpcdSettle);
+        os::sleep_for(kDhcpcdSettle);
     }
     (void)run_cmd("ip addr flush dev " + name + " 2>/dev/null");
 }

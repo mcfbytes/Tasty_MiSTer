@@ -23,6 +23,7 @@ struct MainPassStep {
         Scanout,
         StartBound,
         Bridge,
+        SessionFate,
         FrontEnd,
         LauncherSwap,
         Readiness,
@@ -100,6 +101,11 @@ inline constexpr std::array kMainPassSteps{
         "would wait for ever: MAIN ends the session"
     },
     MainPassStep{
+        MainPassStep::Step::SessionFate,
+        "T-RT's terminal session is read before the front end: no load is asked of a "
+        "session that can take none, and one that has run reboots the board"
+    },
+    MainPassStep{
         MainPassStep::Step::FrontEnd,
         "an owed front end, after the held load: a later ask wins"
     },
@@ -149,11 +155,12 @@ consteval std::size_t pass_position(
 
 consteval bool main_pass_order_holds(const std::array<MainPassStep, kMainPassSteps.size()>& pass) {
     using S = MainPassStep::Step;
-    constexpr std::array kStated{S::Reap,     S::Scripts,  S::Reboot,       S::LastOrder,
-                                 S::HeldLoad, S::Belt,     S::Servants,     S::SaveStages,
-                                 S::ParkAcks, S::Program,  S::Scanout,      S::StartBound,
-                                 S::Bridge,   S::FrontEnd, S::LauncherSwap, S::Readiness,
-                                 S::Live,     S::Upkeep,   S::Clock,        S::Fabric};
+    constexpr std::array kStated{S::Reap,      S::Scripts,     S::Reboot,   S::LastOrder,
+                                 S::HeldLoad,  S::Belt,        S::Servants, S::SaveStages,
+                                 S::ParkAcks,  S::Program,     S::Scanout,  S::StartBound,
+                                 S::Bridge,    S::SessionFate, S::FrontEnd, S::LauncherSwap,
+                                 S::Readiness, S::Live,        S::Upkeep,   S::Clock,
+                                 S::Fabric};
     static_assert(kStated.size() == static_cast<std::size_t>(S::kCount));
     if (pass.size() != kStated.size())
         return false;

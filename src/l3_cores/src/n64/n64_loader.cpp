@@ -134,7 +134,7 @@ void N64Loader::plan_autoload_(LoadPlan& p) {
         if (!ipl_.plan_row(row, ipl_path.view(), !cart))
             return;
         row.index = proto::WideIoIndex::of(cart ? n64::kDdIplPreloadIndex : n64::kDdIplIndex, 0);
-        row.place = hal::FabricAddr{n64::kDdIplLoadAddr};
+        row.place = n64::kDdIplLoadAddr;
         ++p.count;
     }
     if (!cart)
@@ -149,7 +149,7 @@ void N64Loader::plan_autoload_(LoadPlan& p) {
     row.shaped = true;
     row.shape = n64::shape_key_of(n64::PassKind::Rom);
     row.index = proto::WideIoIndex::of(n64::kRomIndex, 0);
-    row.place = hal::FabricAddr{n64::kRomLoadAddr};
+    row.place = n64::kRomLoadAddr;
     row.source = cart_path_.view();
     row.file_len = *size;
 }

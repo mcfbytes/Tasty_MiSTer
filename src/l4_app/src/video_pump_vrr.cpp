@@ -9,7 +9,7 @@ svc::video::VrrSituation VideoPump::vrr_situation() noexcept {
     const svc::video::VideoSample& s = video_->info();
     const auto caps = composer_.scaler_caps();
     return svc::video::VrrSituation{
-        .front_end = front_end_,
+        .front_end = load_.front_end,
         .direct_video = ini_.direct_video,
         .edid_valid = video_->hdmi().edid().current().has_value(),
         .vsync_adjust = ini_.vsync_adjust != VsyncAdjust::Off,
@@ -21,35 +21,28 @@ svc::video::VrrSituation VideoPump::vrr_situation() noexcept {
 
 bool VideoPump::plan_vrr_for_apply() {
 
-    if (ini_.vrr.mode != svc::video::VrrMode::Off && !front_end_ && !ini_.direct_video)
+    if (ini_.vrr.mode != svc::video::VrrMode::Off && !load_.front_end && !ini_.direct_video)
         ensure_edid_read();
     const svc::video::VrrSituation at = vrr_situation();
-    vrr_plan_ = svc::video::plan_vrr(
-        ini_.vrr,
-        svc::video::vrr_caps(video_->hdmi().edid().full()),
-        at
-    );
-    return svc::video::vrr_on_wire(vrr_plan_, at);
+    return load_.vrr.plan(ini_.vrr, svc::video::vrr_caps(video_->hdmi().edid().full()), at);
 }
 
 void VideoPump::send_vrr(const svc::video::Modeline& applied) {
     TASTY_SEAT_BODY(VideoPump);
     const bool freesync_before = seat_.freesync_live();
-    seat_.send_vrr(seat_host(), svc::video::vrr_packets(vrr_plan_, applied));
+    take_edge(seat_.send_vrr(load_.vrr.packets(applied)));
 
     if (freesync_before && !seat_.freesync_live()) {
-        seat_.update_spd(seat_host(), spd_inputs(), video_->info());
+        take_edge(seat_.update_spd(spd_inputs(), video_->info()));
     }
 
-    if (!vrr_bit_sent_ && svc::video::vrr_on_wire(vrr_plan_, vrr_situation())) {
-        vrr_reapply_owed_ = true;
-    }
+    load_.vrr.note_packets_sent(vrr_situation());
 }
 
-void VideoPump::service_fabric_vrr() {
-    if (vrr_plan_.kind != svc::video::VrrKind::Fabric || !vrr_bit_sent_)
+void VideoPump::service_fabric_vrr(const ModeResolver::Families& fams) {
+    if (!load_.vrr.follows_core_rate())
         return;
-    if (const auto r = apply_family(svc::video::VmodeFamily::Default, 0.0); !r) {
+    if (const auto r = apply_family(fams.of(svc::video::VmodeFamily::Default), 0.0); !r) {
         last_error_ = r.error();
         return;
     }

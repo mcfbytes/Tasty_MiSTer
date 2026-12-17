@@ -42,14 +42,14 @@ void KartController::bind(Instant now) noexcept {
     gui_left_ = gui_right_ = false;
     outbox_.clear();
     send_(State::Rak1, kHrst, now);
-    ack_due_ = now + kResetTimeout;
+    ack_due_ = os::Deadline::at_point(now + kResetTimeout);
 }
 
 void KartController::transmit_(State next, KartByte byte, Instant now) noexcept {
     if (!outbox_.push(byte))
         outbox_drops_.add();
     state_ = next;
-    ack_due_ = now + kAckTimeout;
+    ack_due_ = os::Deadline::at_point(now + kAckTimeout);
 }
 
 void KartController::send_(State next, KartByte byte, Instant now) noexcept {
@@ -120,11 +120,11 @@ void KartController::mouse(
 
 void KartController::run_timers_(Instant now) noexcept {
 
-    if (waiting_ack_() && now >= ack_due_)
+    if (waiting_ack_() && ack_due_.expired_at(now))
         state_ = State::Idle;
-    if (in_reset_() && now >= ack_due_) {
+    if (in_reset_() && ack_due_.expired_at(now)) {
         send_(State::Rak1, kHrst, now);
-        ack_due_ = now + kResetTimeout;
+        ack_due_ = os::Deadline::at_point(now + kResetTimeout);
     }
 }
 
@@ -143,7 +143,7 @@ void KartController::dispatch_(KartByte byte, Instant now) noexcept {
     if (byte == kHrst) {
         reset_();
         send_(State::Rak1, kHrst, now);
-        ack_due_ = now + kResetTimeout;
+        ack_due_ = os::Deadline::at_point(now + kResetTimeout);
         return;
     }
     if (byte == kRak1 || byte == kRak2) {
@@ -153,7 +153,7 @@ void KartController::dispatch_(KartByte byte, Instant now) noexcept {
             return;
         }
         send_(first ? State::Rak2 : State::Idle, byte, now);
-        ack_due_ = now + kResetTimeout;
+        ack_due_ = os::Deadline::at_point(now + kResetTimeout);
         return;
     }
     if (byte == kRqid) {
@@ -183,7 +183,7 @@ void KartController::dispatch_(KartByte byte, Instant now) noexcept {
 std::optional<IInputSink::Instant> KartController::deadline() const noexcept {
     TASTY_SEAT_BODY(KartController);
     if (in_reset_() || waiting_ack_())
-        return ack_due_;
+        return ack_due_.at();
     return std::nullopt;
 }
 

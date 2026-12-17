@@ -3,22 +3,19 @@
 
 #include <bit>
 
+#include "infra/ascii.h"
+
 namespace mister::svc {
 
 namespace {
 
 constexpr std::size_t kDisplayMaxChars = 255;
-constexpr char kSpace = ' ';
 constexpr char8_t kFirstPrintable = u8' ';
 constexpr char kColon = ':';
 constexpr char kComment = '#';
 
 [[nodiscard]] constexpr bool is_control(char c) noexcept {
     return std::bit_cast<char8_t>(c) < kFirstPrintable;
-}
-
-[[nodiscard]] constexpr bool is_blank(char c) noexcept {
-    return c == kSpace || c == '\t';
 }
 
 }  // namespace
@@ -30,7 +27,7 @@ CoreNames CoreNames::parse(std::string_view text) {
         std::string_view line = text.substr(0, eol);
         text = eol == std::string_view::npos ? std::string_view{} : text.substr(eol + 1);
 
-        while (!line.empty() && is_blank(line.front()))
+        while (!line.empty() && infra::ascii_blank(line.front()))
             line.remove_prefix(1);
         if (line.empty() || line.front() == kComment)
             continue;
@@ -40,7 +37,7 @@ CoreNames CoreNames::parse(std::string_view text) {
 
         std::string_view stem = line.substr(0, colon);
         std::string_view rest = line.substr(colon + 1);
-        while (!rest.empty() && is_blank(rest.front()))
+        while (!rest.empty() && infra::ascii_blank(rest.front()))
             rest.remove_prefix(1);
         std::size_t len = 0;
         while (len < rest.size() && len < kDisplayMaxChars && !is_control(rest[len]))

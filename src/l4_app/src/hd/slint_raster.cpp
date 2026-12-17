@@ -417,8 +417,8 @@ Plat*& shared_platform() {
 }
 
 [[nodiscard]] HdCaption cue_text(RowCount at, RowCount total) {
-    const infra::DecimalText at_text{at.size()};
-    const infra::DecimalText total_text{total.size()};
+    const infra::DecimalText at_text = at.text();
+    const infra::DecimalText total_text = total.text();
     HdCaption out{};
     (void)out.assign(at_text.view());
     (void)out.append(" / ");
@@ -851,7 +851,7 @@ struct SlintRasterOf<C>::Impl {
             shared(counts.below_n.view()),
             [&](const slint::SharedString& v) { ui->set_below_count(v); }
         );
-        const auto rows = std::span{page.rows}.first(page.listed().size());
+        const auto rows = page.listed().first_in(page.rows);
         const bool shelf = std::ranges::any_of(rows, [](const PageDescription::Row& r) {
             return r.tier == RowTier::Shelf;
         });
@@ -907,11 +907,8 @@ struct SlintRasterOf<C>::Impl {
         if (ui->get_band_lit() != lit)
             ui->set_band_lit(lit);
         std::vector<MenuRow> hub;
-        const std::size_t hub_n = std::min<std::size_t>(
-            page.hub.count.size(),
-            page.hub.items.size()
-        );
-        for (std::size_t i = 0; i < hub_n; ++i)
+        const auto shown = page.hub.count.first_in(page.hub.items);
+        for (std::size_t i = 0; i < shown.size(); ++i)
             hub.push_back(hub_row(page.hub, i));
         put<MenuRow>(scene->hub, std::move(hub), [&](auto m) { ui->set_hub_entries(m); });
     }

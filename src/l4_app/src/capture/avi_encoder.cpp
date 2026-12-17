@@ -493,7 +493,7 @@ void AviEncoder::tend() noexcept {
         if (!back)
             break;
     }
-    if (loan_ && now_() - loan_at_ >= std::chrono::nanoseconds{kFlushNs})
+    if (loan_ && now_() - loan_at_ >= kFlushNs)
         flush_();
 
     if (!active_ && !loan_ && chunks_.bytes() != 0 && all_home_()) {
@@ -506,7 +506,7 @@ void AviEncoder::tend() noexcept {
 
 infra::ParkTimeout AviEncoder::park_ms() const noexcept {
     return loan_ || (!active_ && chunks_.bytes() != 0)
-        ? std::chrono::duration_cast<infra::ParkTimeout>(std::chrono::nanoseconds{kFlushNs})
+        ? std::chrono::duration_cast<infra::ParkTimeout>(kFlushNs)
         : infra::kForever;
 }
 

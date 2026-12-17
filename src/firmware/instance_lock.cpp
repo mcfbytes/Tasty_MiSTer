@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "instance_lock.h"
 
-#include <sys/file.h>
 #include <unistd.h>
 
 #include <array>
@@ -15,8 +14,11 @@
 #include "infra/parse_int.h"
 #include "infra/byte_view.h"
 #include "infra/decimal_text.h"
+#include "infra/errno.h"
 #include "os/delay.h"
 #include "os/file_create.h"
+#include "os/file_lock.h"
+#include "os/positioned_io.h"
 #include "os/process_id.h"
 #include "os/small_file.h"
 #include "os/write_all.h"
@@ -47,19 +49,22 @@ Ex<InstanceLock> InstanceLock::take(const char* path, std::chrono::milliseconds 
     if (!fd)
         return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
     for (std::chrono::milliseconds waited{};; waited += kRetry) {
-        if (::flock(fd->get(), LOCK_EX | LOCK_NB) == 0)
+        const auto locked = os::try_lock(*fd);
+        if (locked)
             break;
-        if (errno == EINTR)
+        const infra::Errno err = locked.error().os_errno();
+
+        if (err == infra::Errno{EINTR})
             continue;
-        if (errno != EWOULDBLOCK)
-            return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+        if (locked.error().code != Errc::busy)
+            return std::unexpected(err.refusal(Errc::os, ERR_SITE()));
         if (waited >= patience) {
             return std::unexpected(Error{Errc::busy, ERR_SITE(), 0});
         }
         os::sleep_for(kRetry);
     }
     const std::string line = std::to_string(os::ProcessId::self().printed()) + "\n";
-    if (::ftruncate(fd->get(), 0) == 0) {
+    if (os::cut_to_empty(*fd)) {
         (void)os::write_all(*fd, std::as_bytes(std::span<const char>(line)));
     }
     return InstanceLock{std::move(*fd)};

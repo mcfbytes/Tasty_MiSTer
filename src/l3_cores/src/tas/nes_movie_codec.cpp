@@ -63,10 +63,10 @@ constexpr std::array<SettingRule, 7> kRules{{
 
 constexpr proto::BitField kSysTypeField{proto::StatusBit{23}, 2};
 
-constexpr std::uint64_t kRamClearClocks = 0xF'FFFFull * 16u + 259u;
+constexpr CoreClocks kRamClearClocks{0xF'FFFFull * 16u + 259u};
 
-constexpr std::uint32_t kClkNtscHz = 21'477'272;
-constexpr std::uint32_t kClkPalHz = 21'281'370;
+constexpr ClockHz kClkNtscHz{21'477'272};
+constexpr ClockHz kClkPalHz{21'281'370};
 
 }
 
@@ -313,8 +313,8 @@ IReplayCore::PowerOn NesMovieCodec::power_on(const MovieFacts& f) const noexcept
     constexpr std::uint8_t kRamClearWhen = 0x0E;
 
     return {
-        .clocks = CoreClocks{kRamClearClocks},
-        .clock_hz = ClockHz{f.region == MovieRegion::Pal ? kClkPalHz : kClkNtscHz},
+        .clocks = kRamClearClocks,
+        .clock_hz = f.region == MovieRegion::Pal ? kClkPalHz : kClkNtscHz,
         .field = kRamClearField,
         .when = proto::ValueSet{kRamClearWhen}
     };

@@ -2,7 +2,7 @@
 #include "infra/prelude.h"
 #include "svc/input/player_slots.h"
 #include "svc/input/device_identity.h"
-#include "svc/input/input_service.h"
+#include "svc/input/fnv1a_32.h"
 
 namespace mister::svc::input {
 

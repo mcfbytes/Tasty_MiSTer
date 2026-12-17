@@ -7,7 +7,6 @@
 
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
-#include "os/epoll_set.h"
 
 namespace mister::svc::connect {
 
@@ -39,11 +38,7 @@ public:
 
         [[nodiscard]] constexpr bool open() const noexcept { return v >= 0; }
 
-        [[nodiscard]] bool add_to(const os::EpollSet& set) const noexcept {
-            return set.add(v).has_value();
-        }
-
-        void remove_from(const os::EpollSet& set) const noexcept { set.remove(v); }
+        [[nodiscard]] constexpr int to_kernel() const noexcept { return v; }
 
         friend constexpr bool operator==(Fd, Fd) = default;
     };

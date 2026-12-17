@@ -33,7 +33,7 @@ reg::Lend ReachLend::view(LwExtent reach) const noexcept {
     std::memcpy(&base, bytes_.data(), sizeof base);
     if (base == nullptr)
         return reg::Lend{};
-    return reg::Lend{base, reach.map_length().bytes()};
+    return reg::Lend{reach.map_length().over(base)};
 }
 
 }

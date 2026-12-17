@@ -11,6 +11,7 @@
 #include "cores/mac/blue_scsi_cdb.h"
 #include "cores/mac/image_ext.h"
 #include "infra/byte_view.h"
+#include "infra/error.h"
 
 namespace mister::cores::mac {
 
@@ -32,10 +33,6 @@ constexpr std::array kOps{
     OpRow{std::byte{0xD8}, BlueScsiChanger::Op::SetNext},
     OpRow{std::byte{0xDA}, BlueScsiChanger::Op::Count},
 };
-
-[[nodiscard]] std::unexpected<Error> unknown() noexcept {
-    return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-}
 
 [[nodiscard]] std::string lowered(std::string_view s) {
     std::string out(s);
@@ -76,10 +73,10 @@ void quoted_files(std::string_view sheet, std::set<std::string>& into) {
 Ex<BlueScsiChanger::Request> BlueScsiChanger::decode(std::span<const std::byte> request) const {
     const auto cdb = BlueScsiCdb::of(request);
     if (!cdb)
-        return unknown();
+        return std::unexpected(infra::refused(Errc::bad_format));
     const auto row = std::ranges::find(kOps, cdb->opcode(), &OpRow::opcode);
     if (row == kOps.end())
-        return unknown();
+        return std::unexpected(infra::refused(Errc::bad_format));
     return Request{.op = row->op, .index = cdb->index()};
 }
 

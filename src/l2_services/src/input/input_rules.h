@@ -17,13 +17,13 @@
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_facts.h"
 #include "svc/input/device_match.h"
-#include "svc/input/input_rules_cell.h"
-#include "svc/input/input_device.h"
+#include "svc/input/held_keys.h"
 #include "svc/input/joy_plan.h"
 #include "svc/input/mouse_fixup_rule.h"
 #include "svc/input/no_merge_rule.h"
 #include "svc/input/packed_keys.h"
 #include "svc/input/stick_cal.h"
+#include "svc/input/unique_map_name.h"
 #include "svc/types.h"
 
 namespace mister::svc::input::rules {
@@ -112,6 +112,6 @@ WireWords derive_joy_map(const SysWords& sys_map, bool axis_emu, const JoyPlan& 
 
 WireWords derive_menu_map(const SysWords& sys_map, bool axis_keys);
 
-JoyMask mask_for(std::span<const PackedKeys> joy_map, const KeyDownSet<kDownWords>& down);
+JoyMask mask_for(std::span<const PackedKeys> joy_map, const HeldKeys& down);
 
 }

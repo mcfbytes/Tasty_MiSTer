@@ -17,7 +17,7 @@ void StreamLoadHost::stream_closed(const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(StreamLoadHost);
     last_index_ = end.index;
     ++transfers_;
-    chunks_ += static_cast<std::uint32_t>((end.bytes.v + kChunkBytes - 1) / kChunkBytes);
+    chunks_ += end.bytes.units_covering(kChunk);
     tx_.closed(end);
 }
 

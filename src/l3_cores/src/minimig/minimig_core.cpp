@@ -59,7 +59,7 @@ MountState MinimigCore::mount_slot(proto::SlotIndex slot, std::string_view path)
 
 std::optional<proto::DiskUnit> MinimigCore::floppy_of_(proto::SlotIndex slot) noexcept {
 
-    if (slot.v >= kFloppyDrives)
+    if (!slot.below<kFloppyDrives>())
         return std::nullopt;
     return proto::DiskUnit::of(slot);
 }

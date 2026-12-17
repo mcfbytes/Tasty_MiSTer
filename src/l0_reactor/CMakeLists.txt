@@ -8,7 +8,7 @@ add_library(mister_reactor STATIC
 )
 target_include_directories(mister_reactor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_reactor
-  PUBLIC mister_hal
+  PUBLIC mister_os mister_infra_xthread
   PRIVATE tasty_options)
 
 tasty_add_header_checks(tasty_reactor_header_checks LIB mister_reactor HEADERS

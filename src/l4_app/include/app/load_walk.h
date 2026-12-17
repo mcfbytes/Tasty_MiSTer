@@ -33,8 +33,6 @@ class LoadWalk final : public Rung {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    enum class Pass : std::uint8_t { Stepped, Waiting, Done, Failed };
-
     enum class Pc : std::uint8_t {
         Hold,
         Row,

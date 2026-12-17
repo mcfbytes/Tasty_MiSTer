@@ -30,7 +30,8 @@
 #include "app/pcm/pcm_command.h"
 #include "os/clock.h"
 #include "hal/fpga_memory.h"
-#include "hal/boards_table.h"
+#include "hal/thread_map.h"
+#include "hal/types.h"
 
 namespace mister::svc {
 class Vfs;
@@ -255,35 +256,27 @@ private:
 };
 
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).seat_policy.spawn == hal::SpawnKind::Create;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, SeatTag::Pcm).spawn == hal::SpawnKind::Create,
     "T-PCM is spawned, not promoted in place: PcmMain::start is a "
     "thread body reached through ThreadAssembly::trampoline<PcmMain>, "
     "the same shape as RtMain::start behind trampoline<RtMain>."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).seat_policy.policy == hal::SchedPolicy::Fifo
-            && hal::seat_of(m, SeatTag::Pcm).seat_policy.prio
-            < hal::seat_of(m, SeatTag::RT).seat_policy.prio;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, SeatTag::Pcm).policy == hal::SchedPolicy::Fifo
+        && hal::seat_of(hal::kSeatPolicyTable, SeatTag::Pcm).prio
+            < hal::seat_of(hal::kSeatPolicyTable, SeatTag::RT).prio,
     "This seat blocks on poll(2) and on file reads, "
     "and it must never be able to preempt the sole GPO owner."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).cpu != hal::seat_of(m, SeatTag::RT).cpu;
-    }),
+    !hal::may_share_rt_cpu(SeatTag::Pcm),
     "thread_map.h's rt_cpu_reserved, restated where the worker is: up "
     "to 8 KiB of memcpy into uncached FPGA DDR per pass must not "
     "contend for the CPU the executive's 5 ms cadence is measured "
     "on."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, SeatTag::Pcm).seat_policy.stack_bytes == hal::kFifoStackBytes;
-    }),
+    hal::seat_of(hal::kSeatPolicyTable, SeatTag::Pcm).stack_bytes == hal::kFifoStackBytes,
     "the staging buffer is a MEMBER, not a frame: the row's stack is "
     "the FIFO stack every created RT seat takes, unchanged."
 );

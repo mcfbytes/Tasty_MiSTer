@@ -49,6 +49,7 @@
 #include "app/sector_grant.h"
 #include "app/sector_route.h"
 #include "app/services_view.h"
+#include "app/session_level.h"
 #include "app/slot_occupancy.h"
 #include "app/load_choice_ask.h"
 #include "app/uart_view.h"
@@ -171,6 +172,7 @@ struct DeviceWires {
     app::MountStatusCell mount_status;
     app::SaveExtentCell save_extent;
     app::FileTxLevelCell file_tx_level;
+    app::SessionLevelCell session_level;
 
     app::HostVitalsChannel host_vitals;
     app::ServicesViewCell services_view{};

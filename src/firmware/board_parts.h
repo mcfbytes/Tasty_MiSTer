@@ -11,6 +11,7 @@
 #include "hal/board_link.h"
 #include "app/proven_lw_reach.h"
 #include "hal/link_lender.h"
+#include "hal/pixel_clock_reach.h"
 #include "hal/pixel_pll.h"
 #include "hal/ocram_platform.h"
 #include "hal/ocram_run.h"
@@ -89,6 +90,11 @@ public:
         return infra::opt_ref_of(scanout_ask_.get());
     }
 
+    [[nodiscard]] infra::OptRef<const hal::PixelClockReachCell> pixel_clock_reach() const noexcept {
+        const hal::PixelClockReachCell* cell = clock_reach_.get();
+        return infra::opt_ref_of(cell);
+    }
+
 private:
     BoardParts(
         std::unique_ptr<hal::IBoardLink> link,
@@ -106,6 +112,7 @@ private:
         std::unique_ptr<boards::agilex5::FabricReach> reach,
         std::unique_ptr<boards::agilex5::FbScanout> scanout,
         std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
+        std::unique_ptr<hal::PixelClockReachCell> clock_reach,
         std::unique_ptr<hal::IBridgeSequencer> bridges,
         std::unique_ptr<hal::IOcramPlatform> ocram,
         hal::IOcramRun* run,
@@ -119,6 +126,7 @@ private:
     std::unique_ptr<boards::agilex5::FabricReach> reach_;
     std::unique_ptr<boards::agilex5::FbScanout> scanout_;
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask_;
+    std::unique_ptr<hal::PixelClockReachCell> clock_reach_;
     std::unique_ptr<hal::IBridgeSequencer> bridges_;
     std::unique_ptr<hal::IOcramPlatform> ocram_;
     infra::OptRef<hal::IOcramRun> ocram_run_;

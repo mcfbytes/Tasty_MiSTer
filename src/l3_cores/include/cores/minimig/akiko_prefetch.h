@@ -10,6 +10,7 @@
 #include "cores/minimig/cd_disc.h"
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
+#include "infra/serial.h"
 #include "infra/tally.h"
 #include "proto/types.h"
 
@@ -53,11 +54,18 @@ private:
 
     struct UseStamp {
         std::uint32_t v = 0;
+        using serial_rule = infra::serial::ThroughZero<std::uint32_t>;
+        using serial_order = infra::serial::Order;
 
-        [[nodiscard]] constexpr UseStamp next() const noexcept { return UseStamp{v + 1}; }
+        [[nodiscard]] constexpr UseStamp next() const noexcept {
+            return infra::serial::next(*this);
+        }
+
+        [[nodiscard]] constexpr bool ahead_of(UseStamp earlier) const noexcept {
+            return infra::serial::ahead(*this, earlier.v);
+        }
 
         friend constexpr bool operator==(UseStamp, UseStamp) = default;
-        friend constexpr auto operator<=>(UseStamp, UseStamp) = default;
     };
 
     struct Window {

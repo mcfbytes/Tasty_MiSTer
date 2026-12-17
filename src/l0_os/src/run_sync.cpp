@@ -129,45 +129,8 @@ struct SpawnOutcome {
     }
 };
 
-class ChildSpawnAttr {
-public:
-    explicit ChildSpawnAttr(bool new_session = false) noexcept {
-        if (const int e = ::posix_spawnattr_init(&attr_); e != 0) {
-            err_ = infra::errno_error(Errc::io, ERR_SITE(), e);
-            return;
-        }
-        inited_ = true;
-        if (auto e = detail::set_child_signal_state(
-                attr_,
-                detail::ChildSignalReset::stop_set,
-                new_session
-            );
-            !e)
-            err_ = e.error();
-    }
-
-    ~ChildSpawnAttr() {
-        if (inited_)
-            (void)::posix_spawnattr_destroy(&attr_);
-    }
-
-    ChildSpawnAttr(const ChildSpawnAttr&) = delete;
-    ChildSpawnAttr& operator=(const ChildSpawnAttr&) = delete;
-
-    [[nodiscard]] bool ok() const noexcept { return !err_.has_value(); }
-
-    [[nodiscard]] const Error& error() const noexcept { return *err_; }
-
-    [[nodiscard]] posix_spawnattr_t* get() noexcept { return &attr_; }
-
-private:
-    posix_spawnattr_t attr_{};
-    std::optional<Error> err_{};
-    bool inited_ = false;
-};
-
 SpawnOutcome spawn_child(const std::vector<char*>& args) {
-    ChildSpawnAttr attr;
+    detail::ChildSpawnAttr attr{detail::ChildSignalReset::stop_set, false};
     if (!attr.ok())
         return SpawnOutcome::refused(attr.error());
     ::pid_t pid = -1;
@@ -273,7 +236,7 @@ SpawnOutcome spawn_child(const std::vector<char*>& args) {
         args.push_back(const_cast<char*>(a));
     args.push_back(nullptr);
 
-    ChildSpawnAttr attr{true};
+    detail::ChildSpawnAttr attr{detail::ChildSignalReset::stop_set, true};
     if (!attr.ok())
         return std::unexpected(attr.error());
     ::pid_t mid = -1;

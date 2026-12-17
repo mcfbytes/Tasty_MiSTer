@@ -21,14 +21,15 @@ namespace {
 
 }
 
-void Adv7513Seat::send_vrr(Host h, const svc::video::VrrPackets& packets) {
+Adv7513Seat::Out Adv7513Seat::send_vrr(const svc::video::VrrPackets& packets) {
     TASTY_SEAT_BODY(Adv7513Seat);
+    Out out{};
     if (!adv_ || !init_ok_)
-        return;
+        return out;
 
     svc::video::VrrPackets held = vrr_sent_.value_or(svc::video::VrrPackets{});
     if (vrr_sent_ && held == packets)
-        return;
+        return out;
 
     if (packets.freesync_spd != held.freesync_spd) {
         Ex<void> r{};
@@ -44,7 +45,7 @@ void Adv7513Seat::send_vrr(Host h, const svc::video::VrrPackets& packets) {
         if (r) {
             held.freesync_spd = packets.freesync_spd;
         } else {
-            h.last_error = r.error();
+            out.error = r.error();
         }
     }
     if (packets.vesa_spare != held.vesa_spare) {
@@ -56,11 +57,12 @@ void Adv7513Seat::send_vrr(Host h, const svc::video::VrrPackets& packets) {
             r) {
             held.vesa_spare = packets.vesa_spare;
         } else {
-            h.last_error = r.error();
+            out.error = r.error();
         }
     }
 
     vrr_sent_ = held;
+    return out;
 }
 
 }

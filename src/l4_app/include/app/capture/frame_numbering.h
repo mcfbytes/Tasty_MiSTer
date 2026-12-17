@@ -25,7 +25,12 @@ public:
         os::RawMonotonicClock::time_point seen{};
     };
 
-    static constexpr std::size_t kAnchorVotes = 8;
+    static constexpr std::size_t kAnchorWindow = 8;
+
+    enum class SampleTiming : std::uint8_t {
+        AfterPush,
+        BeforePush,
+    };
 
     struct Gap {
         CoreFrameCount frames{};
@@ -61,6 +66,7 @@ public:
     [[nodiscard]] bool anchor(
         const CoreFrameRecord& cell,
         CoreFrameGap lag,
+        SampleTiming timing,
         bool vote,
         bool anchored
     ) noexcept;
@@ -86,6 +92,10 @@ private:
     [[nodiscard]] WideCoreFrame current_() const noexcept { return ext_ + anchor_off_; }
 
     void rebase_(const CoreFrameRecord& cell, WideCoreFrame core, CoreFrameGap lag) noexcept;
+
+    [[nodiscard]] CoreFrameGap window_largest_() const noexcept;
+
+    [[nodiscard]] CoreFrameGap window_majority_() const noexcept;
     [[nodiscard]] bool cross_check_(
         const CoreFrameRecord& cell,
         WideCoreFrame core,
@@ -97,9 +107,11 @@ private:
     CoreFrameGap anchor_off_ = kBeforeFirstCopy;
 
     std::int64_t period_ns_ = kDefaultPeriodNs;
-    std::array<CoreFrameGap, kAnchorVotes> votes_{};
-    std::uint8_t nvotes_ = 0;
-    std::uint8_t vote_next_ = 0;
+    std::array<CoreFrameGap, kAnchorWindow> window_{};
+    std::uint8_t nwindow_ = 0;
+    std::uint8_t window_next_ = 0;
+
+    SampleTiming window_timing_ = SampleTiming::AfterPush;
 
     CoreFrameGap cell_off_{};
     CoreFrameEpoch cell_epoch_{};

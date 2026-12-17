@@ -5,6 +5,8 @@
 #include <optional>
 
 #include "cores/archie/kart_key.h"
+#include "cores/key_row.h"
+#include "infra/opt_ref.h"
 #include "svc/types.h"
 
 namespace mister::cores::archie {
@@ -68,11 +70,16 @@ inline constexpr auto kKartKeyRows = std::to_array<KartKeyRow>({
     {svc::EvdevCode{127}, KartKey{0x71}},
 });
 
+static_assert(
+    keys_ascend(kKartKeyRows, &KartKeyRow::code),
+    "the table is in the kernel's code order, each code once"
+);
+
 [[nodiscard]] constexpr std::optional<KartKey> kart_key_of(svc::EvdevCode code) noexcept {
-    for (const KartKeyRow& r : kKartKeyRows)
-        if (r.code == code)
-            return r.key;
-    return std::nullopt;
+    const infra::OptRef<const KartKeyRow> row = key_row_of(kKartKeyRows, &KartKeyRow::code, code);
+    if (!row)
+        return std::nullopt;
+    return row->key;
 }
 
 }

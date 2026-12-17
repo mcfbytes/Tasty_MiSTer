@@ -15,20 +15,16 @@
 #include "svc/config/setting_traits.h"
 #include "svc/config_parser.h"
 
+#include "ini_lex.h"
+
 namespace mister::svc {
 namespace {
 
 using LineKind = IniDocument::LineKind;
 
-constexpr char kCommentChar = ';';
-constexpr char kLineEnd = '\n';
 constexpr char kSectionEnd = ']';
 constexpr char kWildcard = '*';
 constexpr std::string_view kGlobalSection = "MiSTer";
-
-[[nodiscard]] constexpr bool is_blank(char c) noexcept {
-    return c == ' ' || c == '\t';
-}
 
 [[nodiscard]] bool every_core(std::string_view name) noexcept {
     return name.rfind(kWildcard) == 0;
@@ -41,24 +37,14 @@ constexpr std::string_view kGlobalSection = "MiSTer";
 }
 
 IniHeaderText IniHeaderText::of(std::string_view bytes) noexcept {
+    static_assert(kKeptMax == ini_lex::kIniLineSize - 1, "the header keeps what the reader keeps");
     std::array<char, kKeptMax> line{};
     std::size_t n = 0;
-    bool ignore = false;
-    bool skip = true;
-    for (const char c : bytes) {
-        if (c == '\0' || c == kLineEnd)
-            break;
-        if (!is_blank(c))
-            skip = false;
-        if (n >= kKeptMax || c == kCommentChar)
-            ignore = true;
-        if (config_parser::admits(c) && !ignore && !skip)
-            line[n++] = c;
-    }
-    while (n > 0 && is_blank(line[n - 1]))
-        --n;
+    const ini_lex::KeptLine k = ini_lex::keep_line(bytes, 0, [&line, &n](char c, std::size_t) {
+        line[n++] = c;
+    });
     IniHeaderText out;
-    (void)out.text_.assign(std::string_view{line.data(), n});
+    (void)out.text_.assign(std::string_view{line.data(), k.kept});
     return out;
 }
 

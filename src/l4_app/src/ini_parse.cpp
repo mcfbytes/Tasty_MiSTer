@@ -3,6 +3,7 @@
 
 #include "app/config_apply.h"
 #include "app/types.h"
+#include "app/video_ini.h"
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
 #include "svc/config_parser.h"
@@ -10,6 +11,7 @@
 #include "svc/vfs.h"
 
 #include <array>
+#include <chrono>
 #include <span>
 #include <string>
 
@@ -47,7 +49,7 @@ svc::ConfigSnapshot parse_ini_text(
     if (!sz)
         return std::unexpected(sz.error());
     const proto::FileSize size = *sz;
-    if (size > proto::FileSize{kIniCap})
+    if (size > kIniCap)
         return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
     std::vector<std::byte> out;
     std::array<std::byte, 4096> chunk{};
@@ -105,15 +107,15 @@ svc::ConfigSnapshot parse_ini_text(
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept {
     using B = proto::ConfSwitches::Bit;
     proto::ConfSwitches c;
-    c.set(B::VgaScaler, cfg.values().vga_scaler != 0)
-        .set(B::VgaSog, cfg.values().vga_sog != 0)
-        .set(B::Csync, cfg.values().csync != 0)
-        .set(B::Ypbpr, vga_mode_of(cfg.values().vga_mode_int) == VgaMode::YPbPr)
-        .set(B::ForcedScandoubler, cfg.values().forced_scandoubler != 0)
-        .set(B::Audio96k, cfg.values().hdmi_audio_96k != 0)
-        .set(B::Dvi, cfg.values().dvi_mode == 1)
-        .set(B::HdmiLimited1, (cfg.values().hdmi_limited & 1u) != 0)
-        .set(B::HdmiLimited2, (cfg.values().hdmi_limited & 2u) != 0)
+    c.set(B::VgaScaler, cfg.vga_scaler())
+        .set(B::VgaSog, cfg.vga_sog())
+        .set(B::Csync, cfg.csync())
+        .set(B::Ypbpr, vga_mode_of(cfg.vga_mode_ini()) == VgaMode::YPbPr)
+        .set(B::ForcedScandoubler, cfg.forced_scandoubler())
+        .set(B::Audio96k, cfg.hdmi_audio_96k())
+        .set(B::Dvi, dvi_mode_of(cfg.dvi_mode_ini()) == DviModeIni::Dvi)
+        .set(B::HdmiLimited1, (cfg.hdmi_limited_ini() & 1u) != 0)
+        .set(B::HdmiLimited2, (cfg.hdmi_limited_ini() & 2u) != 0)
         .set(B::DirectVideo, svc::direct_video_resolved(cfg) != svc::DirectVideo::Off)
         .set(B::DirectVideo2, svc::direct_video_resolved(cfg) == svc::DirectVideo::Auto);
     return c;
@@ -125,17 +127,17 @@ svc::ConfigSnapshot parse_ini_text(
 
 IdleKnobs idle_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
     return IdleKnobs{
-        .osd_timeout = std::chrono::seconds{cfg.values().osd_timeout},
-        .video_off = std::chrono::seconds{cfg.values().video_off},
-        .video_off_logo = cfg.values().video_off_logo != 0,
-        .fb_terminal = cfg.values().fb_terminal != 0
+        .osd_timeout = cfg.osd_timeout(),
+        .video_off = cfg.video_off(),
+        .video_off_logo = cfg.video_off_logo(),
+        .fb_terminal = cfg.fb_terminal()
     };
 }
 
 AutosaveKnobs autosave_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
-    AutosaveKnobs k{.enabled = cfg.values().autosave != 0};
-    if (cfg.values().autosave_info != 0)
-        k.saved_toast = std::chrono::seconds{cfg.values().autosave_info};
+    AutosaveKnobs k{.enabled = cfg.autosave()};
+    if (cfg.autosave_info() != std::chrono::seconds::zero())
+        k.saved_toast = cfg.autosave_info();
     return k;
 }
 

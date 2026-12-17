@@ -3,12 +3,16 @@
 
 #include "proto/types.h"
 
-namespace mister::cores::mra {
+namespace mister::cores {
 
 struct NvramSave {
     proto::WideIoIndex index{};
     proto::FileSize size{};
     friend constexpr bool operator==(NvramSave, NvramSave) = default;
 };
+
+namespace mra {
+using NvramSave = cores::NvramSave;
+}
 
 }

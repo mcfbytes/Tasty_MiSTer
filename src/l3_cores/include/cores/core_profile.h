@@ -136,8 +136,6 @@ struct CoreProfile {
     std::span<const SignatureRow> signatures;
     svc::BlankSaveSpec blank_save{};
 
-    bool saves_by_channel = false;
-
     bool suppress_reset_status_write = false;
 
     StagingPolicy staging{};

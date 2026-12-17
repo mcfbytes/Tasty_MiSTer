@@ -13,6 +13,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "ui/browser_host.h"
+#include "ui/filter_row.h"
 #include "ui/hd_plan.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
@@ -40,17 +41,6 @@ public:
     Transition on_cancel() override;
 
 private:
-    enum class Role : std::uint8_t {
-        Preset,
-        SlotMode,
-        SlotFile,
-        Gamma,
-        GammaFile,
-        Mask,
-        MaskFile,
-        Reset
-    };
-
     class ResetAction final : public IHdAction {
         TASTY_SEAT_RESIDENT(Ui);
 
@@ -69,18 +59,7 @@ private:
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        DeskRow(
-            HdVideoProcPlan& plan,
-            std::string_view label,
-            Role role,
-            Desk::VFilter slot,
-            bool steps
-        ) noexcept
-            : plan_(plan),
-              label_(label),
-              role_(role),
-              slot_(slot),
-              steps_(steps) {}
+        DeskRow(HdVideoProcPlan& plan, FilterRow::Id id) noexcept : plan_(plan), id_(id) {}
 
         bool shown() const override;
         app::hd::PageDescription::Row describe(const RowCx&) const override;
@@ -89,26 +68,19 @@ private:
 
     private:
         HdVideoProcPlan& plan_;
-        std::string_view label_;
-        Role role_;
-        Desk::VFilter slot_;
-        bool steps_;
+        FilterRow::Id id_;
     };
 
     [[nodiscard]] infra::OptRef<Desk> desk_() const noexcept;
-    [[nodiscard]] bool stippled_(Role role, Desk::VFilter slot) const;
-    [[nodiscard]] std::string_view value_(Role role, Desk::VFilter slot) const;
-    void step_(Role role, Desk::VFilter slot, bool forward);
-    Transition select_(Role role, Desk::VFilter slot, const RowCx& cx);
-    Transition open_picker_(Role role, Desk::VFilter slot);
+    void step_(FilterRow::Id id, CycleDir dir);
+    Transition select_(FilterRow::Id id, const RowCx& cx);
 
     PageContext& ctx_;
     infra::OptRef<Desk> desk_ref_;
     infra::FixedStr<96, infra::StrFit::Clip> title_{};
     ResetAction reset_action_{*this};
     HdAskRow reset_ask_;
-    Role picking_ = Role::Preset;
-    Desk::VFilter picking_slot_ = Desk::VFilter::Horz;
+    FilterRow::Id picking_ = FilterRow::Id::Preset;
     infra::Tally refusals_{};
     std::vector<DeskRow> deskrows_;
     std::vector<std::reference_wrapper<IRow>> refs_;

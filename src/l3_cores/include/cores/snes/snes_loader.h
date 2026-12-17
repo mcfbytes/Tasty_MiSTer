@@ -7,6 +7,7 @@
 
 #include "cores/loader.h"
 #include "cores/snes/snes_rom.h"
+#include "cores/snes_types.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 

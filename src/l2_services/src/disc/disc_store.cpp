@@ -2,44 +2,26 @@
 #include "svc/disc/disc_store.h"
 
 #include "infra/byte_view.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "svc/disc/disc_engine.h"
 
 namespace mister::svc::disc {
 
-Ex<std::span<std::byte>> DiscStore::read_engine_(
-    DiscForm form,
-    proto::Lba lba,
-    std::span<std::byte> dst,
-    std::optional<SectorHeader> header
-) {
-    DiscEngine& engine = *engine_;
-    switch (form) {
-        case DiscForm::UserData:
-            return engine.read_user_data(lba, dst);
-        case DiscForm::RawFrame:
-
-            return engine.read_raw_frame(lba, dst, header);
-        case DiscForm::Subcode:
-            return engine.read_subcode(lba, dst);
-        case DiscForm::FullFrame:
-            return engine.read_full_frame(lba, dst);
-    }
-    return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-}
-
 bool DiscStore::mounted_for_test() const noexcept {
-    return engine_.has_value() && engine_->mounted();
+    const infra::OptRef<const DiscEngine> engine = holder_.engine();
+    return engine && engine->mounted();
 }
 
 void DiscStore::publish_(infra::OptRef<const IDiscRules> rules) noexcept {
 
-    if (engine_.has_value()) {
-        DiscGeometry shape = engine_->geometry();
+    if (const infra::OptRef<DiscEngine> engine = holder_.engine()) {
+        DiscGeometry shape = engine->geometry();
 
         if (shape.mounted && rules)
             shape.identity = rules->identify(shape, *this);
         geom_.publish(shape);
-        counters_.publish(engine_->counters());
+        counters_.publish(engine->counters());
         shape_ = shape;
         rules_ = shape.mounted ? rules : infra::OptRef<const IDiscRules>{};
     } else {
@@ -53,7 +35,7 @@ void DiscStore::publish_(infra::OptRef<const IDiscRules> rules) noexcept {
 
 Ex<infra::ByteCount> DiscStore::read_at(proto::FileOffset at, std::span<std::byte> dst) {
     TASTY_SEAT_BODY(DiscStore);
-    if (!engine_.has_value() || !rules_) {
+    if (!holder_.engine() || !rules_) {
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     }
     const infra::OptRef<const IDiscRules> rules = rules_;
@@ -61,12 +43,10 @@ Ex<infra::ByteCount> DiscStore::read_at(proto::FileOffset at, std::span<std::byt
     proto::Lba lba = proto::end_lba(at - proto::kFileStart, bs);
 
     const DiscGeometry shape = shape_;
-
-    const std::size_t block_bytes = bs.block_bytes();
     std::span<std::byte> rest = dst;
-    while (rest.size() >= block_bytes) {
+    while (bs.whole_in(rest)) {
         rules->fill(shape, *this, lba, bs.block_of(infra::byte_cast<std::uint8_t>(rest)));
-        rest = rest.subspan(block_bytes);
+        rest = bs.past_in(rest);
         lba = lba + proto::BlockCount{1};
     }
     return infra::ByteCount{dst.size() - rest.size()};
@@ -93,9 +73,10 @@ Ex<std::span<std::byte>> DiscStore::read_form(
     std::optional<SectorHeader> header
 ) {
     TASTY_SEAT_BODY(DiscStore);
-    if (!engine_.has_value())
+    const infra::OptRef<DiscEngine> engine = holder_.engine();
+    if (!engine)
         return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
-    Ex<std::span<std::byte>> r = read_engine_(form, lba, dst, header);
+    Ex<std::span<std::byte>> r = holder_.read_form(form, lba, dst, header);
 
     switch (form) {
         case DiscForm::Subcode:
@@ -105,68 +86,67 @@ Ex<std::span<std::byte>> DiscStore::read_form(
         case DiscForm::FullFrame:
 
             if (lba != next_lba_)
-                engine_->advise_ahead(lba);
+                engine->advise_ahead(lba);
             next_lba_ = lba + proto::BlockCount{1};
             break;
     }
 
-    counters_.publish(engine_->counters());
+    counters_.publish(engine->counters());
     return r;
 }
 
-bool DiscStore::ensure_engine_(infra::OptRef<const CuePolicy> policy) noexcept {
+Ex<void> DiscStore::ensure_engine_(infra::OptRef<const CuePolicy> policy) noexcept {
 
     if (policy.has_value() && (!policy_.has_value() || &*policy_ != &*policy)) {
-        engine_.reset();
+        holder_.reset();
         policy_ = policy;
     }
-    if (!engine_.has_value()) {
+    if (!holder_.engine()) {
         if (!policy_.has_value()) {
             publish_();
-            return false;
+            return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
         }
-        auto d = DiscEngine::create(opener_, *policy_, prefetch_);
-        if (!d) {
+        if (const Ex<void> built = holder_.create(opener_, *policy_); !built) {
             publish_();
-            return false;
+            return std::unexpected(built.error());
         }
-        engine_.emplace(std::move(*d));
         next_lba_ = {};
     }
-    return true;
+    return {};
 }
 
-bool DiscStore::do_mount(
+DiscMountAnswer DiscStore::do_mount(
     infra::OptRef<const CuePolicy> policy,
     std::string_view path,
     infra::OptRef<const IDiscRules> rules
 ) noexcept {
     TASTY_SEAT_BODY(DiscStore);
-    if (!ensure_engine_(policy))
-        return false;
+    if (const Ex<void> ready = ensure_engine_(policy); !ready) {
+        return DiscMountAnswer::refused(ready.error());
+    }
 
     if (path.empty()) {
-        (void)engine_->unmount();
+        (void)holder_.engine()->unmount();
         publish_();
-        return false;
+        return DiscMountAnswer{};
     }
-    const bool ok = engine_->mount(path).has_value();
-    publish_(ok ? rules : infra::OptRef<const IDiscRules>{});
-    return ok;
+    const Ex<void> mounted = holder_.engine()->mount(path);
+    publish_(mounted ? rules : infra::OptRef<const IDiscRules>{});
+    return mounted ? DiscMountAnswer::mounted() : DiscMountAnswer::refused(mounted.error());
 }
 
-bool DiscStore::do_unmount(infra::OptRef<const CuePolicy> policy) noexcept {
+DiscMountAnswer DiscStore::do_unmount(infra::OptRef<const CuePolicy> policy) noexcept {
     TASTY_SEAT_BODY(DiscStore);
     if (!ensure_engine_(policy))
-        return false;
-    (void)engine_->unmount();
+        return DiscMountAnswer{};
+    (void)holder_.engine()->unmount();
     publish_();
-    return false;
+    return DiscMountAnswer{};
 }
 
 void DiscStore::do_release() noexcept {
     TASTY_SEAT_BODY(DiscStore);
-    engine_.reset();
+    holder_.reset();
     policy_.reset();
     publish_();
 }

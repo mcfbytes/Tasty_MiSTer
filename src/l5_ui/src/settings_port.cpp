@@ -147,8 +147,7 @@ std::optional<svc::IniEdit> SettingsPort::undo_of_(const svc::IniEdit& made) con
             return std::nullopt;
         return svc::IniEdit{.id = made.id, .scope = made.scope, .edit = svc::SettingEdit::remove()};
     }
-    const svc::SettingValue before = queued ? *queued
-                                            : svc::setting_value_in(config_->values(), made.id);
+    const svc::SettingValue before = queued ? *queued : svc::setting_value_in(*config_, made.id);
     if (made.edit.value() == std::optional<svc::SettingValue>{before})
         return std::nullopt;
     return svc::IniEdit{

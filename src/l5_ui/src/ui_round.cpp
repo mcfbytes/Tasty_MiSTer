@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "app/hd/hd_osd_screen.h"
 #include "app/hps_framebuffer.h"
@@ -83,14 +84,7 @@ app::hd::HdStatusSlots UiRound::header_slots(const HeaderFacts& facts) noexcept 
 
 bool UiRound::on(const proto::LinkEvent::ButtonLevel& b) noexcept {
     TASTY_SEAT_BODY(UiRound);
-    ++button_levels_;
-    if (b.osd && !osd_held_)
-        osd_rose_at_ = clock_.now();
-    osd_held_ = b.osd;
-
-    if (user_held_ && !b.user)
-        user_release_pending_ = true;
-    user_held_ = b.user;
+    buttons_.on_level(b, clock_);
     return false;
 }
 
@@ -154,108 +148,76 @@ static_assert(app::LinkEventMenuSink<UiRound>);
 bool UiRound::poll_buttons(bool link_work) {
 
     bool drained = link_work;
-
-    if (const app::CoreEdgeSeq edges = binding_.core_edges(); edges != core_edges_seen_) {
-        core_edges_seen_ = edges;
-
-        const bool held_at_boot = osd_held_;
-
-        const os::RawMonotonicClock::time_point at_edge = clock_.now();
-        const bool core_pop = osd_held_
-            && !model_.front_end()
-            && at_edge - osd_rose_at_ <= kCorePopLead;
-        osd_btn_ = ButtonMachine{};
-        user_btn_ = ButtonMachine{};
-        if (core_pop) {
-            osd_btn_.adopt_press(osd_rose_at_, kOsdLongPress);
-        } else if (osd_held_) {
-            osd_btn_.sit_out();
-        }
-        user_held_ = false;
-        user_release_pending_ = false;
-        menu_hold_.reset();
-        ++button_core_resets_;
-        if (!boot_core_seen_ && model_.front_end()) {
-            boot_core_seen_ = true;
-            boot_rescue_ = held_at_boot;
-        }
-    }
+    if (apply_acts_(buttons_.on_core_edge(binding_.core_edges(), model_.front_end(), clock_)))
+        drained = true;
     const os::RawMonotonicClock::time_point now = clock_.now();
+    if (apply_acts_(buttons_.sample_osd(now, kRescueHold)))
+        drained = true;
 
-    {
-        const bool but = osd_held_;
-        ButtonMachine& m = osd_btn_;
-        if (m.press_edge(but, now, kOsdLongPress))
-            ++button_edges_;
-        if (m.long_ready(but, now) && !m.adopted()) {
-            ++button_longs_;
-            button_actions_.add();
+    if (apply_acts_(buttons_.sample_user(now, model_.menu_has_focus())))
+        drained = true;
+    return drained;
+}
+
+bool UiRound::apply_acts_(PanelButtons::Acts acts) {
+    bool woke = false;
+    for (const PanelButtons::Act act : PanelButtons::kActOrder) {
+        if (acts.contains(act) && apply_act_(act))
+            woke = true;
+    }
+    return woke;
+}
+
+bool UiRound::apply_act_(PanelButtons::Act act) {
+    using Act = PanelButtons::Act;
+    switch (act) {
+        case Act::CoreEdgeReset:
+            menu_hold_.reset();
+            return false;
+        case Act::BootHold:
+            boot_rescue_ = true;
+            return false;
+        case Act::OsdLongPress: {
 
             const auto top = model_.stack().top();
             if (top && top->facts().takes_osd_button_backspace) {
                 decoder_.push_synth(proto::KeyCode{KEY_BACKSPACE}.with_release());
-                ++button_injects_;
-                drained = true;
-            } else if (model_.global_hotkeys_allowed()) {
+                button_injects_.add();
+                return true;
+            }
+            if (model_.global_hotkeys_allowed()) {
                 model_.open_bt_pairing(ctx_);
             } else {
                 ++bt_route_refusals_;
             }
+            return false;
         }
+        case Act::OsdRescueHold:
 
-        if (m.rescue_ready(but, now, kRescueHold)) {
             rescue_holds_.add();
-            button_actions_.add();
             begin_rescue_();
-            drained = true;
-        }
-        const std::optional<std::chrono::nanoseconds> held = m.release_hold(but, now);
-        if (held) {
-
-            last_hold_ = std::chrono::duration_cast<std::chrono::milliseconds>(*held);
-        }
-        if (held && !m.consumed()) {
-
+            return true;
+        case Act::OsdTap:
             decoder_.push_synth(proto::KeyCode{KEY_F12}.with_release());
-            ++button_injects_;
-            button_actions_.add();
-            drained = true;
-        }
-        m.end_sample(but);
-    }
+            button_injects_.add();
+            return true;
+        case Act::UserLongPress:
 
-    {
-        const bool but = user_held_;
-        ButtonMachine& m = user_btn_;
-        if (model_.menu_has_focus()) {
-            if (m.press_edge(but, now, kUserLongPress))
-                ++button_edges_;
-            if (m.long_ready(but, now)) {
+            return model_.open_define_buttons(ctx_);
+        case Act::UserTap:
 
-                ++button_longs_;
-                button_actions_.add();
-                if (model_.open_define_buttons(ctx_))
-                    drained = true;
-            }
-            const std::optional<std::chrono::nanoseconds> released = m.release_hold(but, now);
-            if (released && !m.consumed()) {
-
-                ++button_edges_;
-                button_actions_.add();
-                if (user_tap_skips(model_.stack().top_id())) {
-                    decoder_.push_synth(proto::KeyCode{KEY_ALTERASE});
-                    ++button_injects_;
-                    drained = true;
-                }
-            }
-        } else if (user_release_pending_ || m.release_hold(but, now)) {
-
+            if (!user_tap_skips(model_.stack().top_id()))
+                return false;
+            decoder_.push_synth(proto::KeyCode{KEY_ALTERASE});
+            button_injects_.add();
+            return true;
+        case Act::UserRelease:
             ask_user_reset_();
-        }
-        user_release_pending_ = false;
-        m.end_sample(but);
+            return false;
+        case Act::kCount:
+            break;
     }
-    return drained;
+    std::unreachable();
 }
 
 void UiRound::begin_rescue_() {
@@ -342,13 +304,13 @@ void UiRound::publish_page_record() {
         counters.cell_refusals,
         counters.page_refusals
     };
-    rec.button_levels = button_levels_;
-    rec.button_edges = button_edges_;
-    rec.button_longs = button_longs_;
+    rec.button_levels = buttons_.button_levels();
+    rec.button_edges = buttons_.button_edges();
+    rec.button_longs = buttons_.button_longpresses();
     rec.button_injects = button_injects_;
-    rec.button_core_resets = button_core_resets_;
-    rec.button_actions = button_actions_;
-    rec.last_hold_ms = static_cast<std::uint32_t>(last_hold_.count());
+    rec.button_core_resets = buttons_.button_core_resets();
+    rec.button_actions = buttons_.button_actions();
+    rec.last_hold_ms = static_cast<std::uint32_t>(buttons_.last_hold().count());
     const app::recents::RecentGames& rg = model_.recent_games();
     rec.recent_build_us = us_of(rg.build_ns());
     rec.recent_update_us_max = us_of(rg.update_ns_max());
@@ -415,56 +377,132 @@ void UiRound::tick_autosave_([[maybe_unused]] os::RawMonotonicClock::time_point 
     (void)autosave_clock_.round(in, board_);
 }
 
+struct UiRound::Pass {
+    app::UiPassWork work{};
+    bool drained = false;
+    bool hd_switchable = false;
+    bool autosave_on = false;
+    bool console_view = false;
+    app::IdleKnobsCell::Sample idle_knobs{};
+    bool idle = false;
+    bool terminal_top = false;
+    os::RawMonotonicClock::time_point now{};
+    app::UiRoundEdge edge{};
+};
+
 app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     const PublishOnExit republish{this};
     ++ticks_;
 
-    bool drained = work.menu_keys;
+    Pass pass{.work = work, .drained = work.menu_keys};
+    for (const UiPassStep& s : kUiPassSteps)
+        run_(s.step, pass);
+    return pass.edge;
+}
 
-    if (poll_buttons(work.link_events))
-        drained = true;
+void UiRound::run_(UiPassStep::Step step, Pass& pass) {
+    using S = UiPassStep::Step;
+    switch (step) {
+        case S::Buttons:
+            if (poll_buttons(pass.work.link_events))
+                pass.drained = true;
+            return;
+        case S::MenuKeyHold:
+            fire_menu_hold_(pass);
+            return;
+        case S::BootHold:
+            spend_boot_hold_(pass);
+            return;
+        case S::InfoNotice:
+            if (info_notices_ && info_notice_reader_.take_if_changed(*info_notices_, info_notice_))
+                (void)info_.decode(info_notice_);
+            return;
+        case S::Board:
+            if (host_board_(clock_.now()))
+                pass.drained = true;
+            return;
+        case S::Controllers:
+            if (ctx_.controllers && ctx_.controllers->pump() && model_.osd_open())
+                model_.request_repaint();
+            return;
+        case S::HdVerdict:
+            if (hd_)
+                model_.follow_hd_presence(hd_presence_(), ctx_);
+            return;
+        case S::Wake:
+            wake_(pass);
+            return;
+        case S::Pump:
+            pump_(pass);
+            return;
+        case S::FrontEnd:
+            round_front_end_(pass);
+            return;
+        case S::IniName:
+            follow_ini_();
+            return;
+        case S::IdleClock:
+            round_idle_clock_(pass);
+            return;
+        case S::Autosave:
 
+            tick_autosave_(pass.now);
+            return;
+        case S::Loads:
+            round_loads_(pass);
+            return;
+        case S::HdScreen:
+            tick_hd_();
+            return;
+        case S::HdSettle:
+            if (hd_) {
+                model_.follow_hd_presence(hd_presence_(), ctx_);
+                watch_hd_faults_(pass.now);
+            }
+            return;
+        case S::Edge:
+            pass.edge = edge_(pass);
+            return;
+        case S::kCount:
+            break;
+    }
+    std::unreachable();
+}
+
+void UiRound::fire_menu_hold_(Pass& pass) {
     const os::RawMonotonicClock::time_point key_now = clock_.now();
     if (const std::optional<MenuKeyHold::Time> due = menu_hold_.due(kRescueHold);
         due && key_now >= *due && menu_hold_.fire(key_now, kRescueHold)) {
         rescue_holds_.add();
         begin_rescue_();
-        drained = true;
+        pass.drained = true;
     }
+}
 
+void UiRound::spend_boot_hold_(Pass& pass) {
     if (boot_rescue_) {
         boot_rescue_ = false;
         rescue_holds_.add();
         begin_rescue_();
-        drained = true;
+        pass.drained = true;
     }
+}
 
-    if (info_notices_ && info_notice_reader_.take_if_changed(*info_notices_, info_notice_))
-        (void)info_.decode(info_notice_);
-
-    if (host_board_(clock_.now()))
-        drained = true;
-
-    if (ctx_.controllers && ctx_.controllers->pump() && model_.osd_open())
-        model_.request_repaint();
-
-    if (hd_)
-        model_.follow_hd_presence(hd_presence_(), ctx_);
+void UiRound::wake_(Pass& pass) {
 
     const bool deadline_due = model_.deadline_due(clock_.now());
     const auto top = model_.stack().top();
     const bool page_poll = top && top->facts().wake_every_round;
 
-    const bool hd_switchable = hd_switchable_();
-    if (hd_switchable != ctx_.session.hd_switchable)
+    pass.hd_switchable = hd_switchable_();
+    if (pass.hd_switchable != ctx_.session.hd_switchable)
         model_.request_repaint();
 
-    bool autosave_on = false;
     if (autosave_) {
         const app::AutosaveKnobsCell::Sample sampled = autosave_->sample();
-        autosave_on = sampled && sampled.value.enabled;
+        pass.autosave_on = sampled && sampled.value.enabled;
     }
-    if (autosave_on != ctx_.session.autosave)
+    if (pass.autosave_on != ctx_.session.autosave)
         model_.request_repaint();
 
     ctx_.session.info_origin = app::info_origin_y(
@@ -473,16 +511,16 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     );
     ctx_.session.info_plane = info_plane_();
 
-    const app::IdleKnobsCell::Sample idle_knobs = idle_.sample();
-    const bool console_view = idle_knobs
-        && idle_knobs.value.fb_terminal
+    pass.idle_knobs = idle_.sample();
+    pass.console_view = pass.idle_knobs
+        && pass.idle_knobs.value.fb_terminal
         && !(video_ && video_->direct_video());
 
     const bool header_clock_due = hd_
         && model_.osd_open()
         && model_.hd_tree()
-        && clock_.now() >= header_clock_due_;
-    const bool idle = !drained
+        && header_clock_due_.expired(clock_);
+    pass.idle = !pass.drained
         && !page_poll
         && !decoder_.pending()
         && !model_.repaint_pending()
@@ -492,27 +530,36 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         && !model_.status_pending(ctx_)
         && !deadline_due
         && !header_clock_due;
-    if (!idle) {
+}
+
+void UiRound::pump_(Pass& pass) {
+    if (!pass.idle) {
         ++pumps_;
-        header_clock_due_ = clock_.now() + kHeaderClockTick;
+        header_clock_due_ = os::Deadline::in(clock_, kHeaderClockTick);
 
         const HostSample host = sampler_.snapshot();
         ctx_.sys = host.sys;
         ctx_.status = host.bar;
-        ctx_.session.hd_switchable = hd_switchable;
-        ctx_.session.autosave = autosave_on;
-        ctx_.session.console_view = console_view;
+        ctx_.session.hd_switchable = pass.hd_switchable;
+        ctx_.session.autosave = pass.autosave_on;
+        ctx_.session.console_view = pass.console_view;
         ++samples_;
 
         (void)model_.pump(ctx_, renderer_);
     }
+}
 
-    const bool terminal_top = terminal_owns_keys_();
+void UiRound::round_front_end_(Pass& pass) {
+
+    pass.terminal_top = terminal_owns_keys_();
     front_end_.round(
         model_.status_words(),
-        model_.front_end() && !model_.launcher_hosting() && !terminal_top,
+        model_.front_end() && !model_.launcher_hosting() && !pass.terminal_top,
         ctx_.ui_requests
     );
+}
+
+void UiRound::follow_ini_() {
 
     const app::IniCell::Sample catalog = ini_.sample();
     if (catalog.generation != ini_name_gen_) {
@@ -520,14 +567,17 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         ini_name_ = catalog ? std::string{catalog.value.active_name()} : std::string{};
         alt_ini_ = catalog && catalog.value.active != svc::IniChoice::Main;
     }
+}
 
-    const os::RawMonotonicClock::time_point now = clock_.now();
-    const app::IdleKnobsCell::Sample knobs = idle_knobs;
+void UiRound::round_idle_clock_(Pass& pass) {
+
+    pass.now = clock_.now();
+    const app::IdleKnobsCell::Sample knobs = pass.idle_knobs;
     const auto live_top = model_.stack().top();
     const FrontEndIdleClock::Result idle_state = idle_clock_.round(
         FrontEndIdleClock::Inputs{
-            .now = now,
-            .any_key = work.menu_keys,
+            .now = pass.now,
+            .any_key = pass.work.menu_keys,
             .on_front_page = live_top && live_top->facts().front_page,
             .front_end = model_.front_end(),
             .knobs_published = static_cast<bool>(knobs),
@@ -538,80 +588,85 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
         const bool landed = ui_tx_.push(proto::LinkOp::MenuCtl{.enable = *idle_state.ctl});
         idle_clock_.ctl_pushed(landed);
     }
+}
 
-    tick_autosave_(now);
+void UiRound::round_loads_(const Pass& pass) {
+    if (!hd_)
+        return;
 
-    if (hd_) {
+    const MenuDiagnostics::ProgressHeard heard = model_.diagnostics().progress_heard();
+    const MenuDiagnostics::ForecastHeard forecast = model_.diagnostics().forecast_heard();
+    loads_.round(
+        LoadWatch::Inputs{
+            .now = pass.now,
+            .asks = ctx_.ui_requests ? infra::OptRef<const app::UiRequestRing>{*ctx_.ui_requests}
+                                     : infra::OptRef<const app::UiRequestRing>{},
+            .progress = heard.last,
+            .heard = heard.count,
+            .forecast = {.estimate = forecast.last, .tag = forecast.tag, .heard = forecast.count},
+            .warm = hd_->covers_hdmi(),
+            .core = model_.item_table().core_name()
+        }
+    );
+}
 
-        const MenuDiagnostics::ProgressHeard heard = model_.diagnostics().progress_heard();
-        const MenuDiagnostics::ForecastHeard forecast = model_.diagnostics().forecast_heard();
-        loads_.round(
-            LoadWatch::Inputs{
-                .now = now,
-                .asks = ctx_.ui_requests
-                    ? infra::OptRef<const app::UiRequestRing>{*ctx_.ui_requests}
-                    : infra::OptRef<const app::UiRequestRing>{},
-                .progress = heard.last,
-                .heard = heard.count,
-                .forecast =
-                    {.estimate = forecast.last, .tag = forecast.tag, .heard = forecast.count},
-                .warm = hd_->covers_hdmi(),
-                .core = model_.item_table().core_name()
-            }
-        );
-        app::hd::PageDescription described{};
-        const app::hd::PageDescription* page = nullptr;
+void UiRound::tick_hd_() {
+    if (!hd_)
+        return;
+    app::hd::PageDescription described{};
+    const app::hd::PageDescription* page = nullptr;
 
-        const auto post_pump_top = model_.stack().top();
-        const bool lone_bar = post_pump_top && post_pump_top->facts().loading_bar;
-        const bool load_owns = model_.style().hd()
-            && (loads_.active() || lone_bar)
-            && !model_.menu_has_focus();
-        if (load_owns) {
-            if (loads_.shown()) {
-                loads_.describe(described);
-                page = &described;
-            }
-        } else if (model_.hd_tree() && model_.describe_top(described)) {
+    const auto post_pump_top = model_.stack().top();
+    const bool lone_bar = post_pump_top && post_pump_top->facts().loading_bar;
+    const bool load_owns = model_.style().hd()
+        && (loads_.active() || lone_bar)
+        && !model_.menu_has_focus();
+    if (load_owns) {
+        if (loads_.shown()) {
+            loads_.describe(described);
             page = &described;
         }
-        if (page)
-            described.confirm = confirm_face(ctx_);
-
-        const bool changes_pending = ctx_.settings
-            && (ctx_.settings->queued() || ctx_.settings->awaiting_any() != svc::ApplyClass::Live);
-        const app::hd::HdStatusSlots slots = header_slots(
-            HeaderFacts{
-                .connect = ctx_.connect ? infra::OptRef<const ConnectViews>{ctx_.connect->views()}
-                                        : infra::OptRef<const ConnectViews>{},
-                .bt_pairing = model_.bt_pairing_active(),
-                .kernel = ctx_.sys.kernel,
-                .changes_pending = changes_pending,
-                .core_unsaved = model_.core_options_unsaved(),
-                .alt_ini = alt_ini_,
-                .sdram = model_.sdram_cfg(),
-                .clock = ctx_.status.hd_clock,
-                .indicators = page ? board_.active() : app::IndicatorSet{}
-            }
-        );
-        hd_->tick(
-            infra::opt_ref_of(page),
-            model_.pause_badge(),
-            slots,
-            model_.style().look(),
-            front_end_.bg(),
-            idle_clock_.idle(),
-            model_.front_end() ? std::string_view{ini_name_} : std::string_view{},
-            model_.hd_under()
-        );
-        model_.follow_hd_presence(hd_presence_(), ctx_);
-        watch_hd_faults_(now);
+    } else if (model_.hd_tree() && model_.describe_top(described)) {
+        page = &described;
     }
+    if (page)
+        described.confirm = confirm_face(ctx_);
 
-    const bool vga_only = !model_.rescue_open() && ((hd_ && hd_->intends_hdmi()) || terminal_top);
+    const bool changes_pending = ctx_.settings
+        && (ctx_.settings->queued() || ctx_.settings->awaiting_any() != svc::ApplyClass::Live);
+    const app::hd::HdStatusSlots slots = header_slots(
+        HeaderFacts{
+            .connect = ctx_.connect ? infra::OptRef<const ConnectViews>{ctx_.connect->views()}
+                                    : infra::OptRef<const ConnectViews>{},
+            .bt_pairing = model_.bt_pairing_active(),
+            .kernel = ctx_.sys.kernel,
+            .changes_pending = changes_pending,
+            .core_unsaved = model_.core_options_unsaved(),
+            .alt_ini = alt_ini_,
+            .sdram = model_.sdram_cfg(),
+            .clock = ctx_.status.hd_clock,
+            .indicators = page ? board_.active() : app::IndicatorSet{}
+        }
+    );
+    hd_->tick(
+        infra::opt_ref_of(page),
+        model_.pause_badge(),
+        slots,
+        model_.style().look(),
+        front_end_.bg(),
+        idle_clock_.idle(),
+        model_.front_end() ? std::string_view{ini_name_} : std::string_view{},
+        model_.hd_under()
+    );
+}
+
+app::UiRoundEdge UiRound::edge_(const Pass& pass) const {
+
+    const bool vga_only = !model_.rescue_open()
+        && ((hd_ && hd_->intends_hdmi()) || pass.terminal_top);
     const proto::OsdTarget menu_target = vga_only ? proto::OsdTarget::Vga : proto::OsdTarget::All;
     return app::UiRoundEdge{
-        .pumped = !idle,
+        .pumped = !pass.idle,
         .target = model_.stack().top() && model_.stack().top()->facts().indicator_board
             ? board_.target()
             : menu_target,

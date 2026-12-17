@@ -217,9 +217,7 @@ app::hd::PageDescription::Row connect_row(
     std::string_view label,
     std::string_view value
 ) {
-    app::hd::PageDescription::Row row{};
-    row.kind = kind;
-    (void)row.label.assign(label);
+    app::hd::PageDescription::Row row = app::hd::PageDescription::Row::of(kind, label);
     (void)row.value.assign(value);
     return row;
 }

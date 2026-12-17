@@ -8,11 +8,13 @@
 #include <string_view>
 #include <utility>
 
+#include "infra/byte_offset.h"
 #include "infra/error.h"
 #include "os/mmio_region.h"
 #include "hal/phys_region.h"
 #include "hal/region_decl.h"
 #include "hal/region_id.h"
+#include "hal/reg_word.h"
 #include "infra/prelude.h"
 #include "hal/types.h"
 #include "os/types.h"
@@ -27,22 +29,9 @@ inline constexpr PhysRegion kVideoFb{os::PhysAddr{0x2200'0000u}, 0x0080'0000u, "
 
 inline constexpr PhysRegion kScalerOut{os::PhysAddr{0x2000'0000u}, 0x0060'0000u, "scaler-out"};
 
-inline constexpr PhysRegion kMinimigShare{
-    os::PhysAddr{0x27FF'4000u},
-    0x0000'2000u,
-    "minimig-share"
-};
-
-inline constexpr PhysRegion kX86Share{os::PhysAddr{0x300C'E000u}, 0x0000'2000u, "x86-share"};
-
-inline constexpr PhysRegion kX86Mem{os::PhysAddr{0x3000'0000u}, kLenUnsourced, "x86-mem"};
-
 inline constexpr PhysRegion kNicMailbox{os::PhysAddr{0x1FF0'0000u}, 0x0001'0000u, "nic-mailbox"};
 
 inline constexpr std::array<PhysRegion, kRegionCount> kCatalog{
-    kMinimigShare,
-    kX86Share,
-    kX86Mem,
     kNicMailbox,
     kVideoFb,
     kScalerOut,
@@ -121,6 +110,11 @@ std::uint32_t regs_read(const volatile void* base, std::size_t byte_off);
 void regs_write(volatile void* base, std::size_t byte_off, std::uint32_t v);
 
 void regs_write64(volatile void* base, std::size_t byte_off, std::uint64_t v);
+
+std::uint32_t regs_read(const volatile void* base, infra::ByteOffset at);
+void regs_write(volatile void* base, infra::ByteOffset at, std::uint32_t v);
+void regs_write(volatile void* base, infra::ByteOffset at, RegWord word);
+void regs_write64(volatile void* base, infra::ByteOffset at, std::uint64_t v);
 
 void regs_fence() noexcept;
 

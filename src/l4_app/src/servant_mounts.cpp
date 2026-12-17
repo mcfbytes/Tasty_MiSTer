@@ -6,6 +6,7 @@
 
 #include "app/start_chain.h"
 #include "infra/prelude.h"
+#include "svc/card_dirs.h"
 #include "svc/confine_under.h"
 
 namespace mister::app {
@@ -46,7 +47,7 @@ void ServantMounts::begin_session() noexcept {
 std::string ServantMounts::directory_of(const cores::ControlSlot& row, const Facts& facts) {
     if (row.root == cores::ControlSlot::Root::SharedFolder && !facts.shared_folder.empty())
         return std::string(facts.shared_folder);
-    std::string dir = "games/";
+    std::string dir{svc::kGamesPrefix};
     dir.append(facts.core.view());
     dir.push_back('/');
     dir.append(row.subdir);

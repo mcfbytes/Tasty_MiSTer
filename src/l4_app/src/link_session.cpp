@@ -129,6 +129,7 @@ LinkSession::LinkSession(
 
       fabric_cell_(parts.fabric_cell),
       switch_park_(parts.switch_park),
+      session_level_(parts.session_level_cell),
 
       session_(
           proto::link::CoreSession::detached(
@@ -421,15 +422,17 @@ Delivered LinkSession::deliver(
         .cheat_call = {.core = live_core, .fio_held = held_.fio_held()},
         .acts = infra::OptRef<ICoreOptionActs>{options_}
     };
+    const LinkOpCtx::PeerRings peers{.ui = ui_inbox_, .input = input_inbox_};
     const LinkOpCtx ctx{
         .tx = tx,
         .windows_closed = windows_closed,
         .live = session_live_(),
-        .starting = start_.on(),
+        .loading = loading_.phase(),
         .core_ready = core_ready_,
         .fence = binder_.fio_queue(),
         .roles = infra::OptRef<const EncoderRoles>{roles},
-        .core = live_core
+        .core = live_core,
+        .peers = infra::OptRef<const LinkOpCtx::PeerRings>{peers}
     };
     const auto kind = infra::kind_of(op);
     ILinkEncoder::Outcome r = ILinkEncoder::Outcome::Dropped;
@@ -537,7 +540,7 @@ ILinkEncoder::Outcome LinkSession::on(
 }
 
 ILinkEncoder::Outcome LinkSession::on(const proto::LinkOp::DropCore& a, const LinkOpCtx&) noexcept {
-    start_.end(a);
+    loading_.end(a);
 
     take_park_ask_();
     if (park_.asked()) {
@@ -763,6 +766,15 @@ ILinkEncoder::Outcome LinkSession::on(
 }
 
 ILinkEncoder::Outcome LinkSession::on(
+    const proto::LinkOp::EndLoading& a,
+    const LinkOpCtx&
+) noexcept {
+    if (!loading_.end(a))
+        ++tally_.stale_owner_steps;
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome LinkSession::on(
     const proto::LinkOp::BindUart& a,
     const LinkOpCtx& ctx
 ) noexcept {
@@ -776,7 +788,7 @@ ILinkEncoder::Outcome LinkSession::on(
 ) noexcept {
     switch (reboot_.on_reboot_now(a, reboot_ctx())) {
         case RebootAnswer::After::EndStartAndFail:
-            start_.end(a);
+            loading_.end(a);
             fail_machine_();
             break;
         case RebootAnswer::After::CountStale:
@@ -802,27 +814,30 @@ ILinkEncoder::Outcome LinkSession::on(
     const LinkOpCtx&
 ) noexcept {
 
+    const bool ends_feed = loading_.end_feed(a);
+
     if (park_.engaged() && names_park_(a.gen)) {
         park_.withdraw();
         witness_.advise(a.gen);
         push(Event::SessionAdvisory{.why = a.why});
         return ILinkEncoder::Outcome::Encoded;
     }
-    if (!start_.on() || a.gen != start_.gen()) {
+    if (!loading_.starting() || a.gen != loading_.gen()) {
 
         if (witness_.owes(a.gen) && !names_park_(a.gen)) {
             witness_.advise(a.gen);
             push(Event::SessionAdvisory{.why = a.why});
             return ILinkEncoder::Outcome::Encoded;
         }
-        ++tally_.stale_owner_steps;
+        if (!ends_feed)
+            ++tally_.stale_owner_steps;
         return ILinkEncoder::Outcome::Encoded;
     }
-    start_.end(a);
+    loading_.end(a);
 
     session_.refuse();
     if (machine_.state() == SessionState::Boot)
-        (void)machine_.transition(SessionState::Running);
+        move_machine_(SessionState::Running);
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -891,12 +906,12 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
 
     if (!req->path.empty()) {
         UiRequest::LoadCore sw = boot_.program(*req);
-        start_.arm_at_boot();
+        loading_.arm_at_boot();
         return sw;
     }
 
     if (standing_ == hal::LinkStanding::StandsBy) {
-        start_.arm_at_boot();
+        loading_.arm_at_boot();
         return std::nullopt;
     }
 
@@ -909,10 +924,10 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
             rows_ctx()
         );
         !r) {
-        (void)machine_.transition(SessionState::Running);
+        move_machine_(SessionState::Running);
         return std::unexpected(r.error());
     }
-    start_.arm_at_boot();
+    loading_.arm_at_boot();
     return std::nullopt;
 }
 
@@ -944,11 +959,11 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
 
     machine_.adopt_tag(a.tag);
 
-    start_.arm(a);
+    loading_.arm(a);
 
     if (!a.loaded) {
         refuse_start_(Error{Errc::core_load, ERR_SITE(), 0});
-        (void)machine_.transition(SessionState::Running);
+        move_machine_(SessionState::Running);
         return;
     }
 
@@ -960,7 +975,7 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
 
 void LinkSession::refuse_start_(const Error& e) noexcept {
     tally_.last_error = e;
-    if (!out_.push(proto::LinkEvent::StartRefused{.bind_gen = start_.gen(), .err = e.code})) {
+    if (!out_.push(proto::LinkEvent::StartRefused{.bind_gen = loading_.gen(), .err = e.code})) {
         ++tally_.start_refused_drops;
     }
 }
@@ -993,9 +1008,9 @@ Ex<void> LinkSession::perform_session_up_(const proto::LinkOp::SessionUp& op) {
     }
 
     ever_running_ = true;
-    start_.end(op);
+    loading_.feed(op);
     osd_.on_fabric_reprogrammed();
-    (void)machine_.transition(SessionState::Running);
+    move_machine_(SessionState::Running);
     const bool front_end = bindings_.record().identity.policy().front_end;
     cores::CoreInitContext init_ctx{link_, session_, *this, tenancy_.core()};
     const infra::OptRef<cores::Core> current = tenancy_.core();
@@ -1187,7 +1202,7 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     LinkCondition cond;
     cond.live = session_live();
     cond.parked = park_.parked();
-    cond.starting = start_.on();
+    cond.loading = loading_.phase();
     out.link = cond;
     out.core_shutdowns = tenancy_.tally().core_shutdowns;
     out.stage_status_change = rows_.status_decoder().last().nibble();
@@ -1238,6 +1253,9 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.off_link_refusals = held_.tally().off_link_refusals;
     out.session_refused_edges = machine_.refused_edges();
     out.core_refused_steps = infra::Tally{session_.refused_steps()};
+    out.whole_refusals = held_.tally().whole_refusals;
+    out.whole_load_rounds = held_.tally().whole_load_rounds;
+    out.whole_load_contended = held_.tally().whole_load_contended;
     const proto::FioIndexByte download = held_.last_download().value_or(proto::FioIndexByte{});
     out.file_tx_bytes = held_.last_tx_bytes();
 
@@ -1291,7 +1309,7 @@ void LinkSession::poll_osd_mask() {
     if (reboot_.rebooting())
         return;
 
-    if (start_.on() || park_.engaged())
+    if (loading_.starting() || park_.engaged())
         return;
     if (const std::optional<bool> edge = rows_.latch_osd_edge())
         on_osd_visibility_edge(*edge);
@@ -1419,9 +1437,13 @@ bool LinkSession::fio_free_() noexcept {
 }
 
 void LinkSession::fail_machine_() noexcept {
-    if (machine_.state() != SessionState::Failed) {
-        (void)machine_.transition(SessionState::Failed);
-    }
+    if (machine_.state() != SessionState::Failed)
+        move_machine_(SessionState::Failed);
+}
+
+void LinkSession::move_machine_(SessionState to) noexcept {
+    (void)machine_.transition(to);
+    session_level_.publish(SessionLevel{.state = machine_.state(), .ever_ran = ever_running_});
 }
 
 }

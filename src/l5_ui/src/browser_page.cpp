@@ -4,12 +4,13 @@
 #include <linux/input-event-codes.h>
 
 #include <algorithm>
-#include <bit>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
 
+#include "app/core_names_load.h"
 #include "app/hd/hd_window.h"
 #include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
@@ -18,8 +19,7 @@
 #include "infra/byte_count.h"
 #include "infra/opt_ref.h"
 #include "infra/utf8.h"
-#include "svc/read_bounded.h"
-#include "svc/vfs.h"
+#include "svc/scan_filter.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
 #include "ui/draw_classic.h"
@@ -42,9 +42,6 @@ constexpr std::size_t kZipSuffixChars = 4;
 
 constexpr std::size_t kDatecodeColumns = 8;
 constexpr std::size_t kDatecodeChars = kDatecodeColumns - 2;
-
-constexpr std::string_view kNamesFile = "names.txt";
-constexpr proto::FileSize kNamesCap{1024U * 1024U};
 
 constexpr std::string_view kEmptyFolderText = "No files in ";
 constexpr std::string_view kMissingFolderText = "Folder not found: ";
@@ -245,14 +242,7 @@ void BrowserPage::load_names_(const PageContext& ctx) {
     names_.reset();
     if (!ctx.files)
         return;
-    const auto bytes = svc::read_bounded(*ctx.files, kNamesFile, kNamesCap);
-    if (!bytes || bytes->empty())
-        return;
-    std::string text;
-    text.reserve(bytes->size());
-    for (const std::byte b : *bytes)
-        text.push_back(std::bit_cast<char>(std::to_integer<unsigned char>(b)));
-    names_.emplace(svc::CoreNames::parse(text));
+    names_ = app::load_core_names(*ctx.files);
 }
 
 Transition BrowserPage::on_tick(PageContext& ctx) {

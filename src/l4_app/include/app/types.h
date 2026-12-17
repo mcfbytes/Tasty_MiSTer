@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -28,6 +29,7 @@
 #include "infra/seat.h"
 #include "infra/serial.h"
 #include "proto/types.h"
+#include "reactor/types.h"
 #include "svc/input/joy_bit.h"
 #include "svc/types.h"
 
@@ -125,6 +127,20 @@ struct RowCount {
     template <class Rows>
     [[nodiscard]] constexpr auto& slot_after(Rows& rows) const {
         return rows[v];
+    }
+
+    template <class Rows>
+    [[nodiscard]] constexpr auto first_in(Rows& rows) const noexcept {
+        return std::span{rows}.first(v < std::size(rows) ? v : std::size(rows));
+    }
+
+    template <class Rows>
+    [[nodiscard]] constexpr bool full_in(const Rows& rows) const noexcept {
+        return v >= rows.size();
+    }
+
+    [[nodiscard]] constexpr std::size_t scaled_by(std::size_t unit) const noexcept {
+        return std::size_t{v} * unit;
     }
 
     template <class Rows>
@@ -354,10 +370,6 @@ struct ControlGeneration {
     using serial_rule = infra::serial::SkipZero<std::uint16_t>;
     using serial_order = infra::serial::Order;
 
-    [[nodiscard]] constexpr ControlGeneration next() const noexcept {
-        return ControlGeneration{static_cast<std::uint16_t>(v + 1u)};
-    }
-
     [[nodiscard]] constexpr ControlGeneration next_live() const noexcept {
         return infra::serial::next(*this);
     }
@@ -473,6 +485,10 @@ struct CoreFrameCount {
 
     [[nodiscard]] constexpr CoreFrameCount masked(CoreFrameCount mask) const noexcept {
         return CoreFrameCount{v & mask.v};
+    }
+
+    [[nodiscard]] static constexpr CoreFrameCount of(reactor::FrameSeq s) noexcept {
+        return CoreFrameCount{s.word()};
     }
 
     [[nodiscard]] static constexpr CoreFrameCount every_bit() noexcept {
@@ -612,8 +628,8 @@ struct Wrapping {
         return (raw - earlier.raw).masked(mask);
     }
 
-    [[nodiscard]] static constexpr Wrapping of(hal::FrameSeq s) noexcept {
-        return {CoreFrameCount{s.word()}, CoreFrameCount::every_bit()};
+    [[nodiscard]] static constexpr Wrapping of(reactor::FrameSeq s) noexcept {
+        return {CoreFrameCount::of(s), CoreFrameCount::every_bit()};
     }
 
     [[nodiscard]] constexpr CountParity parity() const noexcept { return CountParity::of(raw); }

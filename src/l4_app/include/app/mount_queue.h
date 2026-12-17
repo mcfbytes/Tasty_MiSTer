@@ -70,6 +70,8 @@ public:
 
         virtual void mount_settled(const MountAsk&, bool) {}
 
+        [[nodiscard]] virtual bool content_tx_live() const noexcept { return false; }
+
     protected:
         Host() = default;
         Host(const Host&) = default;
@@ -120,6 +122,8 @@ public:
     void arm_mount(Host& host, const MountAsk& ask);
 
     void arm_next_mount(Host& host);
+
+    void after_content_tx(Host& host);
 
     [[nodiscard]] bool read_remembered_mounts(RememberedFiles files);
     void queue_boot_images(const StartChain& chain);
@@ -217,6 +221,8 @@ private:
     Tally tally_{};
 
     bool start_pick_ladder_ = false;
+
+    bool tx_deferred_ = false;
 
     std::optional<MountAsk> held_mount_;
 

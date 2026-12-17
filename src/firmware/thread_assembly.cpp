@@ -9,7 +9,6 @@
 
 #include <pthread.h>
 #include <sched.h>
-#include <signal.h>
 #include <sys/prctl.h>
 #include <unistd.h>
 
@@ -39,6 +38,7 @@
 #include "os/clock.h"
 #include "os/delay.h"
 #include "os/kernel_tid.h"
+#include "os/stop_set.h"
 #include "os/timer_slack.h"
 #include "os/timespec.h"
 #include "os/types.h"
@@ -54,14 +54,6 @@ namespace mister::fw {
 namespace {
 
 constexpr std::chrono::milliseconds kOneMilli{1};
-
-void block_process_stop_set() noexcept {
-    sigset_t set;
-    ::sigemptyset(&set);
-    for (const int sig : {SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGPIPE})
-        (void)::sigaddset(&set, sig);
-    (void)::pthread_sigmask(SIG_BLOCK, &set, nullptr);
-}
 
 struct SpawnOutcome {
     Ex<pthread_t> handle{};
@@ -158,6 +150,20 @@ struct ThreadAssembly::SeatTable {
 constexpr ThreadAssembly::SeatTable::Entries
     ThreadAssembly::SeatTable::kSeatEntries = ThreadAssembly::SeatTable::make(SeatMainList{});
 
+consteval bool rt_ok_optional_seats_are_config_dependent() {
+    for (const SeatTag s : kRtOkOptionalSeats) {
+        if (presence_of(s) != Presence::ConfigDependent)
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    rt_ok_optional_seats_are_config_dependent(),
+    "kRtOkOptionalSeats is a subset of the ConfigDependent rows: a Required seat "
+    "always spawns, so it keeps both its rt.ok rows"
+);
+
 ThreadAssembly::ThreadAssembly(
     const hal::ThreadMap& threads,
     RtEvidence& boot,
@@ -196,7 +202,8 @@ ThreadAssembly::~ThreadAssembly() {
 namespace {
 constexpr ThreadAssembly::StopBudget kShippingBudget{
     .rt = kRtStopDeadlineNs,
-    .io = kIoStopDeadlineNs
+    .io = kIoStopDeadlineNs,
+    .tail = kTailStopDeadlineNs
 };
 }
 
@@ -238,7 +245,7 @@ std::array<char, hal::kCommNameMax + 1> ThreadAssembly::process_comm_() noexcept
 }
 
 SeatBirth ThreadAssembly::adopt_seat(SeatTag s) noexcept {
-    block_process_stop_set();
+    os::block_stop_signals();
     const hal::ThreadRole& r = hal::seat_of(threads_, s);
 
     const hal::CommName comm = hal::comm_name(comm_prefix_.data(), seat_role(s));
@@ -396,6 +403,16 @@ timespec deadline_from_now(std::chrono::nanoseconds deadline) noexcept {
     return os::to_timespec(os::since_boot(os::steady_now() + deadline));
 }
 
+Error join_timeout(infra::ErrorSite at, std::chrono::nanoseconds deadline) noexcept {
+    return Error{
+        Errc::timeout,
+        at,
+        static_cast<std::uint32_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline).count()
+        )
+    };
+}
+
 }
 
 Ex<void> ThreadAssembly::join_rt_within(std::chrono::nanoseconds deadline) {
@@ -403,17 +420,8 @@ Ex<void> ThreadAssembly::join_rt_within(std::chrono::nanoseconds deadline) {
     if (!seats_[i].live)
         return {};
     const int rc = join_within(seats_[i].handle, deadline_from_now(deadline));
-    if (rc == ETIMEDOUT) {
-        return std::unexpected(
-            Error{
-                Errc::timeout,
-                ERR_SITE(),
-                static_cast<std::uint32_t>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(deadline).count()
-                )
-            }
-        );
-    }
+    if (rc == ETIMEDOUT)
+        return std::unexpected(join_timeout(ERR_SITE(), deadline));
     if (rc != 0)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc));
     seats_[i].live = false;
@@ -425,17 +433,8 @@ Ex<void> ThreadAssembly::join_io_within(std::chrono::nanoseconds deadline) {
     if (!seats_[i].live)
         return {};
     const int rc = join_within(seats_[i].handle, deadline_from_now(deadline));
-    if (rc == ETIMEDOUT) {
-        return std::unexpected(
-            Error{
-                Errc::timeout,
-                ERR_SITE(),
-                static_cast<std::uint32_t>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(deadline).count()
-                )
-            }
-        );
-    }
+    if (rc == ETIMEDOUT)
+        return std::unexpected(join_timeout(ERR_SITE(), deadline));
     if (rc != 0)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc));
     seats_[i].live = false;
@@ -489,25 +488,35 @@ Ex<void> ThreadAssembly::join(StopBudget budget) {
     }
 
     Ex<void> err{};
-    if (seats_[seat_index(SeatTag::Io)].live && !io_poisoned_) {
+    if (seats_[seat_index(SeatTag::Io)].live && !poisoned_.contains(SeatTag::Io)) {
         if (auto r = join_io_within(budget.io); !r) {
-            if (r.error().code == Errc::timeout) {
 
-                io_poisoned_ = true;
-            }
+            if (r.error().code == Errc::timeout)
+                poisoned_.insert(SeatTag::Io);
             err = std::unexpected(r.error());
         }
     }
 
+    const timespec stopped_deadline = deadline_from_now(budget.tail);
     for (const SeatTag s : std::span(kJoinOrder).subspan(2)) {
-        if (drains_after_join(kStopAfterJoinOf, s))
+
+        const bool drained = drains_after_join(kStopAfterJoinOf, s);
+        if (drained)
             stop_bound_(s);
         const std::size_t i = seat_index(s);
-        if (!seats_[i].live)
+        if (!seats_[i].live || poisoned_.contains(s))
             continue;
-        if (const int rc = ::pthread_join(seats_[i].handle, nullptr); rc != 0) {
-            if (err)
-                err = std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc));
+        const timespec deadline = drained ? deadline_from_now(budget.tail) : stopped_deadline;
+        if (const int rc = join_within(seats_[i].handle, deadline); rc != 0) {
+
+            if (rc == ETIMEDOUT)
+                poisoned_.insert(s);
+            if (err) {
+                err = std::unexpected(
+                    rc == ETIMEDOUT ? join_timeout(ERR_SITE(), budget.tail)
+                                    : infra::errno_error(Errc::os, ERR_SITE(), rc)
+                );
+            }
             continue;
         }
         seats_[i].live = false;

@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "ui/controller_port.h"
+#include "ui/device_faces.h"
 #include "ui/info_page.h"
 #include "ui/page_context.h"
 #include "ui/settings/settings_port.h"
@@ -49,29 +50,8 @@ constexpr bool announces(DeviceKind kind) noexcept {
     return true;
 }
 
-struct PlayerWord {
-    svc::PlayerIndex player{};
-    std::string_view word;
-};
-
-constexpr std::array<PlayerWord, svc::kMaxPlayers> kPlayerWords{{
-    {svc::kPlayers[0], "P1"},
-    {svc::kPlayers[1], "P2"},
-    {svc::kPlayers[2], "P3"},
-    {svc::kPlayers[3], "P4"},
-    {svc::kPlayers[4], "P5"},
-    {svc::kPlayers[5], "P6"},
-}};
-
-std::string_view player_word(svc::PlayerIndex player) noexcept {
-    for (const PlayerWord& w : kPlayerWords)
-        if (w.player == player)
-            return w.word;
-    return "P?";
-}
-
 std::string pad_line(const RosterEntry& e) {
-    std::string line{player_word(*e.player)};
+    std::string line{player_short_word(*e.player).value_or("P?")};
     line += ' ';
     if (e.kind == DeviceKind::Spinner)
         return line + "paddle/spinner";
@@ -112,7 +92,7 @@ std::unique_ptr<Page> InfoWindows::due(PageContext& ctx, bool menu_open) {
             seen.problems = infra::OptRef<const app::IniProblems>{*p};
     }
     if (ctx.settings)
-        seen.sanity_check = ctx.settings->config().values().sanity_check != 0;
+        seen.sanity_check = ctx.settings->config().sanity_check();
     seen.session = ctx.session.core_loaded || ctx.session.front_end;
     seen.core = ctx.session.core_dir;
     return due(seen, menu_open);

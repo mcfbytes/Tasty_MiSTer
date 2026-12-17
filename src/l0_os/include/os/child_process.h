@@ -27,8 +27,25 @@ struct ChildProcessSpec {
     int kept_fd = -1;
 };
 
+struct SignalNumber {
+    int v = 0;
+
+    struct StatusBase {
+        int v = 0;
+        friend constexpr bool operator==(StatusBase, StatusBase) = default;
+    };
+
+    [[nodiscard]] constexpr int shell_status(StatusBase base) const noexcept { return base.v + v; }
+
+    [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
+
+    friend constexpr bool operator==(SignalNumber, SignalNumber) = default;
+};
+
 class ChildProcessExit {
 public:
+    using SignalNumber = os::SignalNumber;
+
     struct ExitStatus {
         int v = 0;
 
@@ -37,23 +54,6 @@ public:
         [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 
         friend constexpr bool operator==(ExitStatus, ExitStatus) = default;
-    };
-
-    struct SignalNumber {
-        int v = 0;
-
-        struct StatusBase {
-            int v = 0;
-            friend constexpr bool operator==(StatusBase, StatusBase) = default;
-        };
-
-        [[nodiscard]] constexpr int shell_status(StatusBase base) const noexcept {
-            return base.v + v;
-        }
-
-        [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
-
-        friend constexpr bool operator==(SignalNumber, SignalNumber) = default;
     };
 
     struct WaitStatus {

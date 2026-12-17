@@ -13,6 +13,8 @@
 #include "infra/error.h"
 #include "hal/aperture_node_decl.h"
 #include "hal/axi.h"
+#include "hal/board_apertures.h"
+#include "hal/board_id.h"
 #include "hal/compatible_blob.h"
 #include "hal/doorbell_policy.h"
 #include "hal/dt_identity.h"
@@ -40,24 +42,6 @@
 #include "os/uio_line_space.h"
 
 namespace mister::hal {
-
-enum class BoardId : std::uint8_t { De10Nano, De25Nano, Zynq7000, SpiSbc };
-inline constexpr std::size_t kBoardCount = std::to_underlying(BoardId::SpiSbc) + 1;
-
-inline constexpr FpgaAperture kUnsourcedFpgaMem{
-    {os::PhysAddr{0u}, regions::kLenUnsourced, "unsourced"},
-    0u,
-    FabricAddr{}
-};
-
-inline constexpr std::array<FpgaAperture, kBoardCount> kBoardApertures{{
-    {{kFpgaMemBase, 0x2000'0000u, "fpga-ddr"}, kFpgaMemMask, kFpgaMemFabricBase},
-    {{os::PhysAddr{0xA000'0000u}, 0x2000'0000u, "fpga-ddr"},
-     0x1FFF'FFFFu,
-     FabricAddr{0x2000'0000u}},
-    kUnsourcedFpgaMem,
-    kUnsourcedFpgaMem,
-}};
 
 struct PairInWindow {
     WindowId window;

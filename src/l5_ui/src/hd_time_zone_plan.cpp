@@ -2,7 +2,7 @@
 #include "ui/hd_time_zone_plan.h"
 
 #include "app/ui_request.h"
-#include "os/host_values.h"
+#include "os/tz_name.h"
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/hd_services_plan.h"

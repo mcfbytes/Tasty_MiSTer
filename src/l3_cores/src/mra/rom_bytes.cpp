@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/mra/rom_bytes.h"
+#include "cores/mra_types.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 
@@ -10,7 +11,7 @@ namespace mister::cores::mra {
 Ex<void> RomBytes::resize(RomOffset end) noexcept {
     const RomOffset mapped = RomOffset{} + RomLength::of(mapped_());
     if (end > mapped) {
-        const Ex<void> grown = map_.resize((end - RomOffset{}).size());
+        const Ex<void> grown = (end - RomOffset{}).resize(map_);
         if (!grown)
             return grown;
     }

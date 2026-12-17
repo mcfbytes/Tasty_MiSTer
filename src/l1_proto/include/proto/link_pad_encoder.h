@@ -17,7 +17,7 @@ public:
 
     [[nodiscard]] virtual Ex<void> digital(UioOp opcode, JoyMask map) = 0;
 
-    [[nodiscard]] virtual Ex<void> stick(UioOp opcode, std::uint8_t index, StickPos pos) = 0;
+    [[nodiscard]] virtual Ex<void> stick(UioOp opcode, AnalogIndex index, StickPos pos) = 0;
 
     [[nodiscard]] virtual std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept = 0;
 

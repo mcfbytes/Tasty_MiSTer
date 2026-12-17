@@ -14,10 +14,6 @@
 namespace mister::os::connect {
 namespace {
 
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] Error errno_at(infra::Errno err) noexcept {
     return err.refusal(Errc::os, ERR_SITE());
 }
@@ -34,7 +30,7 @@ Ex<std::optional<UnixStreamSocket>> UnixStreamSocket::connect(std::string_view p
         return std::unexpected(errno_at(infra::Errno{errno}));
     const auto address = UnixSocketAddress::of(path);
     if (!address)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (::connect(fd.get(), address->abi(), sizeof(*address)) != 0) {
         const infra::Errno err{errno};
         if (err == infra::Errno{ENOENT} || err == infra::Errno{ECONNREFUSED}) {

@@ -23,13 +23,10 @@ public:
 
     static constexpr infra::ByteCount kSampleBytes{sizeof(std::int16_t)};
     static constexpr infra::ByteCount kPairBytes{2 * sizeof(std::int16_t)};
+    static_assert(kPairBytes.divides(svc::disc::kRawFrameBytes), "a frame is whole stereo pairs");
+    static_assert(kPairBytes.divides(proto::kDiskActBytes), "a piece is whole stereo pairs");
     static_assert(
-        svc::disc::kRawFrameBytes % kPairBytes.size() == 0,
-        "a frame is whole stereo pairs"
-    );
-    static_assert(proto::kDiskActBytes % kPairBytes.size() == 0, "a piece is whole stereo pairs");
-    static_assert(
-        (svc::disc::kRawFrameBytes % proto::kDiskActBytes) % kPairBytes.size() == 0,
+        kPairBytes.divides(svc::disc::kRawFrameBytes % proto::kDiskActBytes),
         "a frame's last piece is whole stereo pairs"
     );
 

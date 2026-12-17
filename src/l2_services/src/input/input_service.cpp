@@ -5,17 +5,9 @@
 
 #include "infra/prelude.h"
 #include "input_rules.h"
+#include "svc/input/fnv1a_32.h"
 
 namespace mister::svc::input {
-
-std::uint32_t fnv1a_32(std::string_view bytes, std::uint32_t seed) noexcept {
-    std::uint32_t h = seed;
-    for (const char c : bytes) {
-        h ^= static_cast<std::uint8_t>(c);
-        h *= kFnvPrime;
-    }
-    return h;
-}
 
 namespace {
 

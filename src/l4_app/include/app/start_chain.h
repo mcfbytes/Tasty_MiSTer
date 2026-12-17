@@ -15,6 +15,7 @@
 #include "cores/boot_asset.h"
 #include "cores/host_bit_row.h"
 #include "cores/start_rule.h"
+#include "infra/inplace_vector.h"
 #include "infra/seat.h"
 #include "proto/status_word.h"
 #include "proto/types.h"
@@ -72,7 +73,7 @@ public:
     [[nodiscard]] bool holds_reset() const noexcept { return hold_; }
 
     [[nodiscard]] std::span<const StartFile> boot_images() const noexcept {
-        return {images_.data(), image_count_};
+        return {images_.data(), images_.size()};
     }
 
     [[nodiscard]] static std::string core_home(std::string_view name, const svc::Vfs& vfs);
@@ -100,8 +101,7 @@ private:
     static constexpr std::uint8_t kNumberedBootImages = 4;
 
     std::vector<StartFile> files_{};
-    std::array<StartFile, kBootImages> images_{};
-    std::size_t image_count_ = 0;
+    infra::InplaceVector<StartFile, kBootImages> images_{};
     bool hold_ = false;
 };
 

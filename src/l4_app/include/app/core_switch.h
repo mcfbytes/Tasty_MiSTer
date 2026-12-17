@@ -139,9 +139,8 @@ public:
     CoreSwitch(const CoreSwitch&) = delete;
     CoreSwitch& operator=(const CoreSwitch&) = delete;
 
-    void grant_pause(const hal::ThreadRole& row, xthread::PauseLatch& latch) noexcept {
+    void grant_pause(const hal::SeatPolicy& policy, xthread::PauseLatch& latch) noexcept {
         TASTY_SEAT_BODY(CoreSwitch);
-        const hal::SeatPolicy& policy = row.seat_policy;
         seats_[hal::row_index(policy.seat)] = GrantedSeat{
             policy.seat,
             infra::OptRef<xthread::PauseLatch>{latch},
@@ -237,11 +236,11 @@ private:
         CorrelationTag tag{};
     };
 
-    static constexpr std::int64_t kPauseDeadlineNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kPauseDeadlineNs{1'000'000'000};
 
-    static_assert(2 * proto::kSavePauseDrain <= std::chrono::nanoseconds{kPauseDeadlineNs});
+    static_assert(2 * proto::kSavePauseDrain <= kPauseDeadlineNs);
 
-    static constexpr std::int64_t kLeaseHoldWarnNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kLeaseHoldWarnNs{1'000'000'000};
 
     struct LeaseHold {
         os::Deadline since;

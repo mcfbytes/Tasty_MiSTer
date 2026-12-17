@@ -31,7 +31,7 @@ inline constexpr std::uint32_t kTracksPerHead = 1175;
 inline constexpr std::uint32_t kFlatBlockSpan = kSectorsPerBlock * kSectorStride;
 inline constexpr std::uint32_t kDirtyFlagOffset = 0x0000'5F00;
 inline constexpr std::uint32_t kDirtyMarkerBytes = 8;
-inline constexpr std::uint8_t kDirtyMagic = 0xD1;
+inline constexpr std::byte kDirtyMagic{0xD1};
 inline constexpr std::uint8_t kBadBlockFill = 0xDD;
 inline constexpr std::uint32_t kBadMarkOffset = 0xF8;
 inline constexpr std::uint32_t kBadMarkBytes = 8;

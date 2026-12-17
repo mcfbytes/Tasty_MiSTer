@@ -7,9 +7,9 @@ namespace mister::app {
 
 void VideoPump::ensure_edid_read() {
     TASTY_SEAT_BODY(VideoPump);
-    if (edid_read_ || !seat_.attached() || !seat_.init_ok())
+    if (load_.edid_read || !seat_.attached() || !seat_.init_ok())
         return;
-    edid_read_ = true;
+    load_.edid_read = true;
     if (const auto r = video_->hdmi().refresh_edid(); !r)
         last_error_ = r.error();
     publish_display_id();

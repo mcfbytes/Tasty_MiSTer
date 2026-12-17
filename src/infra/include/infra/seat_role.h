@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 
+#include "infra/message_sum.h"
 #include "infra/seat.h"
 
 namespace mister::infra {
@@ -36,7 +37,7 @@ inline constexpr std::array<SeatRoleRow, kSeatTagCount> kSeatRoles{{
 static_assert(tags_are_ordinal(kSeatRoles), "kSeatRoles: row i names tag i, one row per tag");
 
 constexpr const char* seat_role(SeatTag t) noexcept {
-    const auto i = static_cast<std::size_t>(t);
+    const std::size_t i = ordinal(t);
     return i < kSeatTagCount ? kSeatRoles[i].role : "?";
 }
 

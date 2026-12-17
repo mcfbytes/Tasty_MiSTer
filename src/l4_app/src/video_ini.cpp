@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/video_ini.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -8,30 +9,16 @@
 #include <string_view>
 #include <tuple>
 
-#include "infra/percent.h"
-
 namespace mister::app {
 
 namespace {
 
-enum class DviModeIni : std::uint8_t { Hdmi, Dvi, Auto };
-
-DviModeIni dvi_mode_of(const svc::ConfigSnapshot& snap) noexcept {
-    constexpr std::uint8_t kDvi = 1;
-    constexpr std::uint8_t kAuto = 2;
-    if (snap.values().dvi_mode == kDvi)
-        return DviModeIni::Dvi;
-    if (snap.values().dvi_mode == kAuto)
-        return DviModeIni::Auto;
-    return DviModeIni::Hdmi;
-}
-
 VsyncAdjust vsync_adjust_of(const svc::ConfigSnapshot& snap) noexcept {
     constexpr std::uint8_t kOff = 0;
     constexpr std::uint8_t kMatch = 1;
-    if (snap.values().vsync_adjust == kOff)
+    if (snap.vsync_adjust_ini() == kOff)
         return VsyncAdjust::Off;
-    if (snap.values().vsync_adjust == kMatch)
+    if (snap.vsync_adjust_ini() == kMatch)
         return VsyncAdjust::Match;
     return VsyncAdjust::LowLag;
 }
@@ -39,23 +26,25 @@ VsyncAdjust vsync_adjust_of(const svc::ConfigSnapshot& snap) noexcept {
 svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexcept {
     constexpr std::uint8_t kOff = 0;
     constexpr std::uint8_t kHlg = 1;
-    if (snap.values().hdr == kOff)
+    if (snap.hdr_ini() == kOff)
         return svc::video::adv7513::HdrMode::Off;
-    if (snap.values().hdr == kHlg)
+    if (snap.hdr_ini() == kHlg)
         return svc::video::adv7513::HdrMode::Hlg;
     return svc::video::adv7513::HdrMode::DciP3;
 }
 
 [[nodiscard]] svc::video::ShadowMaskMode shmask_mode_of(const svc::ConfigSnapshot& snap) noexcept {
-    const std::array<std::byte, 1> mode{std::byte{snap.values().shmask_mode_default}};
+    const std::array<std::byte, 1> mode{std::byte{snap.shmask_mode_default_ini()}};
     const auto cfg = svc::video::decode_shadow_mask_cfg(mode);
     return cfg ? cfg->mode : svc::video::ShadowMaskMode::None;
 }
 
-[[nodiscard]] AspectRatio aspect_ratio_of(const char* text) noexcept {
+[[nodiscard]] AspectRatio aspect_ratio_of(std::string_view text) noexcept {
+    std::array<char, svc::ConfigSnapshot::kAspectTextBytes> z{};
+    std::copy_n(text.begin(), std::min(text.size(), z.size() - 1), z.begin());
     unsigned num = 0;
     unsigned den = 0;
-    if (text[0] == '\0' || std::sscanf(text, "%u:%u", &num, &den) != 2)
+    if (z[0] == '\0' || std::sscanf(z.data(), "%u:%u", &num, &den) != 2)
         return AspectRatio{};
     const auto numerator = AspectTerm::of(num);
     const auto denominator = AspectTerm::of(den);
@@ -72,48 +61,33 @@ svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexce
 
 [[nodiscard]] svc::video::VrrKnobs vrr_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
     return svc::video::VrrKnobs{
-        .mode = svc::video::vrr_mode_of(snap.values().vrr_mode),
-        .vesa_rate = svc::video::VrrHz::of(snap.values().vrr_vesa_framerate),
-        .refresh_min = vrr_hz_of(snap.values().refresh_min),
-        .refresh_max = vrr_hz_of(snap.values().refresh_max)
+        .mode = svc::video::vrr_mode_of(snap.vrr_mode_ini()),
+        .vesa_rate = svc::video::VrrHz::of(snap.vrr_vesa_framerate_ini()),
+        .refresh_min = vrr_hz_of(snap.refresh_min_ini()),
+        .refresh_max = vrr_hz_of(snap.refresh_max_ini())
     };
-}
-
-constexpr std::array kVscaleModes{
-    svc::VscaleMode::Fit,
-    svc::VscaleMode::Integer,
-    svc::VscaleMode::HalfStep,
-    svc::VscaleMode::QuarterStep,
-    svc::VscaleMode::ResolutionCoreAspect,
-    svc::VscaleMode::ResolutionDisplayAspect
-};
-
-[[nodiscard]] svc::VscaleMode vscale_mode_of(const svc::ConfigSnapshot& snap) noexcept {
-    const std::size_t i = snap.values().vscale_mode;
-    return i < kVscaleModes.size() ? kVscaleModes[i] : svc::VscaleMode::Fit;
 }
 
 [[nodiscard]] svc::video::PictureKnobs picture_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
     svc::video::PictureKnobs k{};
-    const auto& v = snap.values();
-    if (const auto p = infra::Percent::of(v.video_brightness))
+    if (const auto p = snap.video_brightness())
         k.colour.brightness = *p;
-    if (const auto p = infra::Percent::of(v.video_contrast))
+    if (const auto p = snap.video_contrast())
         k.colour.contrast = *p;
-    if (const auto p = infra::Percent::of(v.video_saturation))
+    if (const auto p = snap.video_saturation())
         k.colour.saturation = *p;
-    if (const auto h = svc::video::HueDegrees::of(v.video_hue))
+    if (const auto h = svc::video::HueDegrees::of(snap.video_hue_ini()))
         k.colour.hue = *h;
-    k.colour.gain_offset = svc::video::GainOffset::parse(std::string_view{v.video_gain_offset});
-    if (const auto n = svc::video::Nits::of(v.hdr_max_nits))
+    k.colour.gain_offset = svc::video::GainOffset::parse(snap.video_gain_offset());
+    if (const auto n = svc::video::Nits::of(snap.hdr_max_nits_ini()))
         k.hdr_levels.max = *n;
-    if (const auto n = svc::video::Nits::of(v.hdr_avg_nits))
+    if (const auto n = svc::video::Nits::of(snap.hdr_avg_nits_ini()))
         k.hdr_levels.average = *n;
     return k;
 }
 
 [[nodiscard]] svc::video::YcOutput yc_output_of(const svc::ConfigSnapshot& snap) noexcept {
-    switch (vga_mode_of(snap.values().vga_mode_int).value_or(VgaMode::Rgb)) {
+    switch (vga_mode_of(snap.vga_mode_ini()).value_or(VgaMode::Rgb)) {
         case VgaMode::SVideo:
             return svc::video::YcOutput::SVideo;
         case VgaMode::Cvbs:
@@ -128,15 +102,16 @@ constexpr std::array kVscaleModes{
 }
 
 [[nodiscard]] svc::video::CecKnobs cec_knobs_of(const svc::ConfigSnapshot& snap) noexcept {
-    const auto& v = snap.values();
 
-    const std::optional<svc::video::CecClock> clock = svc::video::CecClock::of(v.hdmi_cec_clock);
+    const std::optional<svc::video::CecClock> clock = svc::video::CecClock::of(
+        snap.hdmi_cec_clock_ini()
+    );
     return svc::video::CecKnobs{
-        .enabled = v.hdmi_cec != 0 && clock.has_value(),
-        .sleep_with_display = v.hdmi_cec_sleep != 0,
-        .wake_on_input = v.hdmi_cec_wake != 0,
-        .remote_keys = v.hdmi_cec_input_mode != 0,
-        .claim_at_boot = v.hdmi_cec_power_on != 0,
+        .enabled = snap.hdmi_cec() && clock.has_value(),
+        .sleep_with_display = snap.hdmi_cec_sleep(),
+        .wake_on_input = snap.hdmi_cec_wake(),
+        .remote_keys = snap.hdmi_cec_input_mode(),
+        .claim_at_boot = snap.hdmi_cec_power_on(),
         .clock = clock.value_or(svc::video::CecClock{})
     };
 }
@@ -166,23 +141,24 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
 
     const bool dv_on = ini.direct_video_ini != 0 && !(force.replay && !force.strict_direct_video);
     ini.wire.direct_video = dv_on;
-    ini.spd_quirk = svc::video::spd_quirk_of(svc::video::SpdQuirkIni{snap.values().spd_quirk});
+    ini.spd_quirk = svc::video::spd_quirk_of(svc::video::SpdQuirkIni{snap.spd_quirk_ini()});
 
+    const svc::ConfigSnapshot::AspectTexts aspect_texts = snap.custom_aspect_ratios();
     for (std::size_t i = 0; i < ini.ar_cust.size(); ++i)
-        ini.ar_cust[i] = aspect_ratio_of(snap.values().custom_aspect_ratio[i]);
+        ini.ar_cust[i] = aspect_ratio_of(aspect_texts[i]);
 
-    ini.vfilter_seeds.horz = snap.values().vfilter_default;
-    ini.vfilter_seeds.vert = snap.values().vfilter_vertical_default;
-    ini.vfilter_seeds.scan = snap.values().vfilter_scanlines_default;
-    ini.vfilter_seeds.ilace = snap.values().vfilter_interlace_default;
-    ini.preset_default = snap.values().preset_default;
-    ini.shmask_default = snap.values().shmask_default;
+    ini.vfilter_seeds.horz = snap.vfilter_default();
+    ini.vfilter_seeds.vert = snap.vfilter_vertical_default();
+    ini.vfilter_seeds.scan = snap.vfilter_scanlines_default();
+    ini.vfilter_seeds.ilace = snap.vfilter_interlace_default();
+    ini.preset_default = snap.preset_default();
+    ini.shmask_default = snap.shmask_default();
     ini.shmask_mode_default = shmask_mode_of(snap);
 
-    ini.spec_pal = snap.values().video_mode_pal;
-    ini.spec_ntsc = snap.values().video_mode_ntsc;
-    ini.menu_pal = snap.values().menu_pal != 0;
-    ini.forced_scandoubler = snap.values().forced_scandoubler != 0;
+    ini.spec_pal = snap.video_mode_pal();
+    ini.spec_ntsc = snap.video_mode_ntsc();
+    ini.menu_pal = snap.menu_pal();
+    ini.forced_scandoubler = snap.forced_scandoubler();
     ini.direct_video = dv_on;
     ini.vsync_adjust = vsync_adjust_of(snap);
 
@@ -194,28 +170,28 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
     } else {
         ini.wire.vsync_align = (ini.vsync_adjust == VsyncAdjust::LowLag);
     }
-    ini.refresh_min = snap.values().refresh_min;
-    ini.refresh_max = snap.values().refresh_max;
+    ini.refresh_min = snap.refresh_min_ini();
+    ini.refresh_max = snap.refresh_max_ini();
 
-    ini.init.hdmi_game_mode = snap.values().hdmi_game_mode != 0;
+    ini.init.hdmi_game_mode = snap.hdmi_game_mode();
     ini.init.hdr = hdr_mode_of(snap);
-    ini.init.hdmi_limited = svc::video::adv7513::hdmi_range_of(snap.values().hdmi_limited);
-    ini.init.ypbpr = (vga_mode_of(snap.values().vga_mode_int) == VgaMode::YPbPr)
+    ini.init.hdmi_limited = svc::video::adv7513::hdmi_range_of(snap.hdmi_limited_ini());
+    ini.init.ypbpr = (vga_mode_of(snap.vga_mode_ini()) == VgaMode::YPbPr)
         && ini.direct_video
         && ini.direct_video_ini == 1;
-    const DviModeIni dvi = dvi_mode_of(snap);
+    const DviModeIni dvi = dvi_mode_of(snap.dvi_mode_ini());
     ini.init.dvi_mode = dvi == DviModeIni::Dvi;
     ini.dvi_auto = dvi == DviModeIni::Auto;
-    ini.init.hdmi_audio_96k = snap.values().hdmi_audio_96k != 0;
+    ini.init.hdmi_audio_96k = snap.hdmi_audio_96k();
 
     ini.init.has_hdmi_int = false;
 
-    ini.vscale_mode = vscale_mode_of(snap);
-    ini.vscale_border = svc::video::VscaleBorder{snap.values().vscale_border};
-    ini.scanrate_lock = snap.values().scanrate_lock != 0;
+    ini.vscale_mode = snap.vscale_mode();
+    ini.vscale_border = svc::video::VscaleBorder{snap.vscale_border_ini()};
+    ini.scanrate_lock = snap.scanrate_lock();
     ini.vrr = vrr_knobs_of(snap);
     ini.picture = picture_knobs_of(snap);
-    ini.ntsc_mode = svc::video::ntsc_mode_of(snap.values().ntsc_mode);
+    ini.ntsc_mode = svc::video::ntsc_mode_of(snap.ntsc_mode_ini());
     ini.yc_output = yc_output_of(snap);
     ini.cec = cec_knobs_of(snap);
     return ini;

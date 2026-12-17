@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -27,10 +28,7 @@ static_assert(KeyRemap::kCodes == EvdevCode::kVirtualBase, "every keyboard key i
 
 namespace {
 
-struct CodeSwap {
-    EvdevCode from;
-    EvdevCode to;
-};
+using CodeSwap = KeyRemap::Refresh;
 
 template <std::size_t N>
 [[nodiscard]] constexpr std::optional<EvdevCode> swap_of(
@@ -127,15 +125,15 @@ inline constexpr auto kResetCombos = std::to_array<ResetCombo>({
 
 }
 
-KeyboardRules parse_keyboard_rules(const ConfigValues& v) noexcept {
+KeyboardRules parse_keyboard_rules(const ConfigSnapshot& cfg) noexcept {
     KeyboardRules out{};
-    const VidPidKey keyrah{v.keyrah_mode};
+    const VidPidKey keyrah{cfg.keyrah_mode_ini()};
     if (keyrah != VidPidKey{})
         out.keyrah = keyrah;
-    out.menu_as_rgui = v.key_menu_as_rgui != 0;
-    out.reset_combo = v.reset_combo < kResetCombos.size() ? kResetCombos[v.reset_combo]
-                                                          : kResetCombos.back();
-    const EvdevCode shift{v.xbe2_shift};
+    out.menu_as_rgui = cfg.key_menu_as_rgui();
+    const std::uint8_t combo = cfg.reset_combo_ini();
+    out.reset_combo = combo < kResetCombos.size() ? kResetCombos[combo] : kResetCombos.back();
+    const EvdevCode shift = cfg.xbe2_shift();
     if (!shift.is_unset())
         out.xbe2_shift = shift;
     return out;

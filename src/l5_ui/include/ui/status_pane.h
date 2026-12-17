@@ -24,30 +24,6 @@ enum class StatusPane : std::uint8_t {
     kCount,
 };
 
-[[nodiscard]] constexpr std::string_view status_pane_title(StatusPane pane) noexcept {
-    switch (pane) {
-        case StatusPane::NetworkStatus:
-            return "Network status";
-        case StatusPane::Drives:
-            return "Drives";
-        case StatusPane::System:
-            return "System";
-        case StatusPane::VideoOutput:
-            return "Video output";
-        case StatusPane::Sound:
-            return "Sound";
-        case StatusPane::IniProblems:
-            return "INI problems";
-        case StatusPane::LinkHealth:
-            return "Link health";
-        case StatusPane::MenuRenderer:
-            return "Menu renderer";
-        case StatusPane::kCount:
-            break;
-    }
-    return "Status";
-}
-
 [[nodiscard]] std::string status_span_text(std::chrono::seconds span);
 
 class StatusWait {

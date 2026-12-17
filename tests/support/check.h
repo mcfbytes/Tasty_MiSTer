@@ -80,6 +80,15 @@ inline void check_eq(
         report_eq_failure(sa, sb, file, line, a, b);
 }
 
+inline bool record_check(bool ok, const char* expr, const char* file, int line) {
+    ++checks;
+    if (!ok) {
+        std::printf("FAIL %s:%d: %s\n", file, line, expr);
+        ++failures;
+    }
+    return ok;
+}
+
 }
 
 using mister::testing::checks;
@@ -92,6 +101,18 @@ using mister::testing::failures;
             std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
             ++::mister::testing::failures; \
         } \
+    } while (0)
+
+#define REQUIRE(cond) \
+    do { \
+        if (!::mister::testing::record_check(!!(cond), #cond, __FILE__, __LINE__)) \
+            return; \
+    } while (0)
+
+#define REQUIRE_OR(cond, result) \
+    do { \
+        if (!::mister::testing::record_check(!!(cond), #cond, __FILE__, __LINE__)) \
+            return (result); \
     } while (0)
 
 #define CHECK_EQ(a, b) \

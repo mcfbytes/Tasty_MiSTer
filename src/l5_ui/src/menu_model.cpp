@@ -32,6 +32,7 @@
 #include "infra/ascii.h"
 #include "proto/standard_item.h"
 #include "proto/status_word.h"
+#include "ui/bootcore_page.h"
 #include "ui/browser_launch.h"
 #include "ui/browser_page.h"
 #include "ui/build_env.h"
@@ -738,8 +739,8 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
         }
     }
 
-    if (auto countdown = bootcore_.tick(ctx))
-        raise_overlay(std::move(countdown), ctx);
+    if (bootcore_.tick(ctx))
+        raise_overlay(make_bootcore_page(bootcore_), ctx);
     raise_info_windows_(ctx);
 
     const KeyPhase key = pump_key_(ctx);

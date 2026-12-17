@@ -2,6 +2,7 @@
 #include "cores/atari8/cas_feed.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,8 @@ constexpr proto::FileSize kPwmlGroup{2};
 constexpr TapeRate kDefaultRate{600};
 constexpr TapeRate kPerMs{1000};
 constexpr TapeRate kFskUnitRate{10000};
+
+constexpr std::uint32_t kPwmHalves = 2;
 
 constexpr proto::ReplyIndex kResetStatus2{2};
 constexpr proto::ReplyIndex kResetStatus3{3};
@@ -298,7 +301,7 @@ CasFeed::After CasFeed::Walk::block() {
             case Chunk::Pwmc: {
                 const std::uint16_t ld = word_(at + kByte);
                 const TapeTicks half = (std::to_integer<std::uint32_t>(byte_(at)) * pwm_sample_)
-                                           .halved();
+                    / kPwmHalves;
                 for (int j = 0; j < ld; ++j) {
                     emit_(pwm_bit_, half);
                     emit_(flipped(pwm_bit_), half);
@@ -309,7 +312,7 @@ CasFeed::After CasFeed::Walk::block() {
                 for (const TapeLevel level : bits_of(byte_(at), pwm_bit_order_)) {
                     const TapeTicks half = (std::to_integer<std::uint32_t>(header_.pwm_width(level))
                                             * pwm_sample_)
-                                               .halved();
+                        / kPwmHalves;
                     emit_(pwm_bit_, half);
                     emit_(flipped(pwm_bit_), half);
                 }

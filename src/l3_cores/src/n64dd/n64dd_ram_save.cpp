@@ -134,7 +134,7 @@ Ex<void> RamSaveJob::open_(ICoreWindow& window, const svc::Vfs& vfs) {
         if (auto r = marker_offset(k).read_via(window, mark); !r)
             return r;
         const bool dirty = std::all_of(mark.begin(), mark.end(), [](std::byte b) {
-            return b == std::byte{kDirtyMagic};
+            return b == kDirtyMagic;
         });
         w.dirty.set(k, dirty);
     }

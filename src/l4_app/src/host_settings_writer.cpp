@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/host_settings_writer.h"
 
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 #include <array>
 #include <bit>
@@ -17,10 +15,13 @@
 
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
+#include "infra/errno.h"
 #include "infra/file_mode.h"
 #include "infra/message_sum.h"
 #include "infra/rename_files.h"
+#include "os/file_create.h"
 #include "os/replace_file.h"
+#include "os/write_all.h"
 
 namespace mister::app {
 namespace {
@@ -182,29 +183,26 @@ struct Dir {
 };
 
 [[nodiscard]] bool exists(const std::string& path) noexcept {
-    return ::access(path.c_str(), F_OK) == 0;
+    return os::path_kind(path.c_str()) != os::PathKind::Absent;
 }
 
 [[nodiscard]] bool is_file(const std::string& path) noexcept {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+    return os::path_kind(path.c_str()) == os::PathKind::Regular;
 }
 
 [[nodiscard]] std::optional<std::string> read_whole(const std::string& path) {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (f == nullptr) {
-        if (errno == ENOENT)
+    const auto fd = os::open_existing(path.c_str(), os::OpenFlags::read_only());
+    if (!fd) {
+        if (fd.error() == infra::Errno{ENOENT})
             return std::string{};
         return std::nullopt;
     }
     std::string buf;
     (kTextMax + infra::ByteCount{1}).resize_in(buf);
-    const std::size_t got = std::fread(buf.data(), 1, buf.size(), f);
-    const bool failed = std::ferror(f) != 0;
-    (void)std::fclose(f);
-    if (failed || infra::ByteCount{got} > kTextMax)
+    const auto got = os::read_all(*fd, std::as_writable_bytes(std::span(buf)));
+    if (!got || infra::ByteCount{got->size()} > kTextMax)
         return std::nullopt;
-    buf.resize(got);
+    buf.resize(got->size());
     return buf;
 }
 
@@ -288,13 +286,13 @@ struct PresenceFile {
     }
 
     [[nodiscard]] HostEditVerdict restore() const noexcept {
-        return std::rename(aside.c_str(), file.c_str()) == 0 ? HostEditVerdict::Written
-                                                             : HostEditVerdict::WriteFailed;
+        return os::rename_over(infra::RenameFiles{aside, file}) ? HostEditVerdict::Written
+                                                                : HostEditVerdict::WriteFailed;
     }
 
     [[nodiscard]] HostEditVerdict set_aside() const noexcept {
-        return std::rename(file.c_str(), aside.c_str()) == 0 ? HostEditVerdict::Written
-                                                             : HostEditVerdict::WriteFailed;
+        return os::rename_over(infra::RenameFiles{file, aside}) ? HostEditVerdict::Written
+                                                                : HostEditVerdict::WriteFailed;
     }
 };
 
@@ -313,9 +311,8 @@ struct PresenceFile {
     }
     if (means_on)
         return presence.set_aside();
-    if (::unlink(presence.file.c_str()) == 0 || errno == ENOENT)
-        return HostEditVerdict::Written;
-    return HostEditVerdict::WriteFailed;
+    return os::remove_file(presence.file.c_str()) ? HostEditVerdict::Written
+                                                  : HostEditVerdict::WriteFailed;
 }
 
 }

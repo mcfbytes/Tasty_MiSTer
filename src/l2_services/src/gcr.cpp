@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 
+#include "infra/byte_cursor.h"
+
 namespace mister::svc::gcr {
 
 namespace {
@@ -13,33 +15,24 @@ inline constexpr std::byte kHeaderPad{0x0F};
 
 class Stream {
 public:
-    explicit Stream(std::span<std::byte> out) noexcept : out_(out) {}
+    explicit Stream(std::span<std::byte> out) noexcept : cursor_(out) {}
 
-    void run(std::byte value, infra::ByteCount count) noexcept {
-        const infra::ByteCount n = std::min(count, room_());
-        std::ranges::fill(infra::affine::first(infra::affine::from(out_, at_), n), value);
-        at_ += n;
-    }
+    void run(std::byte value, infra::ByteCount count) noexcept { cursor_.fill(value, count); }
 
     void coded(std::span<const std::byte> block) noexcept {
         for (std::size_t i = 0; i + Group::kDataBytes <= block.size(); i += Group::kDataBytes) {
-            if (room_() < infra::ByteCount{Group::kGcrBytes})
+            if (cursor_.room() < infra::ByteCount{Group::kGcrBytes})
                 return;
-            const Group g = Group::encode(block.subspan(i).first<Group::kDataBytes>());
-            g.store(infra::affine::from(out_, at_).first<Group::kGcrBytes>());
-            at_ += infra::ByteCount{Group::kGcrBytes};
+            std::array<std::byte, Group::kGcrBytes> raw{};
+            Group::encode(block.subspan(i).first<Group::kDataBytes>()).store(raw);
+            cursor_.put(std::span<const std::byte>{raw});
         }
     }
 
-    [[nodiscard]] infra::ByteCount written() const noexcept { return at_ - infra::ByteOffset{}; }
+    [[nodiscard]] infra::ByteCount written() const noexcept { return cursor_.written(); }
 
 private:
-    [[nodiscard]] infra::ByteCount room_() const noexcept {
-        return infra::ByteOffset{} + infra::ByteCount{out_.size()} - at_;
-    }
-
-    std::span<std::byte> out_;
-    infra::ByteOffset at_{};
+    infra::ByteCursor<std::byte, infra::PastEnd::Clamp> cursor_;
 };
 
 }

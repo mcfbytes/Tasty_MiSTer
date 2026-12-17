@@ -6,6 +6,7 @@
 #include "app/negotiated_core.h"
 #include "app/owner_ladder.h"
 #include "app/remembered_path.h"
+#include "app/save_ref.h"
 #include "cores/core_profile.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
@@ -40,7 +41,8 @@ bool MountQueue::mount_busy_() const noexcept {
 
 void MountQueue::on_mount_image(Host& host, const MountAsk& ask) {
     TASTY_SEAT_BODY(MountQueue);
-    if (mount_busy_()) {
+    const bool tx = host.content_tx_live();
+    if (mount_busy_() || tx) {
         if (held_mount_.has_value() && (ladder_.start_armed() || start_mounts_live_())) {
 
             publish_refusal_(ask.which, Errc::would_block, ask.tag);
@@ -53,6 +55,7 @@ void MountQueue::on_mount_image(Host& host, const MountAsk& ask) {
         }
         held_mount_ = ask;
         ++tally_.mounts_held;
+        tx_deferred_ = tx_deferred_ || tx;
         return;
     }
     arm_mount(host, ask);
@@ -241,11 +244,8 @@ bool MountQueue::hand_load_(Host& host) {
         return true;
     }
 
-    const auto id = host.ladder_host().intern_path(path, m.bytes);
-    if (!id)
-        return false;
     ContentRequest load = *m.then_load;
-    load.save = *id;
+    load.save = SaveRef{.path = m.ask.path, .bytes = m.bytes};
     host.perform_content(load);
     finish_save_mount_(host, true, true);
     return true;
@@ -466,6 +466,14 @@ std::optional<svc::MountRefusal> MountQueue::refusal_at_(proto::SlotIndex slot) 
 
 void MountQueue::arm_next_mount(Host& host) {
     TASTY_SEAT_BODY(MountQueue);
+
+    if (host.content_tx_live()) {
+        tx_deferred_ = tx_deferred_
+            || held_mount_.has_value()
+            || !start_mounts_.empty()
+            || !boot_images_.empty();
+        return;
+    }
     while (!mount_busy_() && (!start_mounts_.empty() || !boot_images_.empty())) {
         if (!start_mounts_.empty()) {
             const MountAsk next = start_mounts_.front();
@@ -617,6 +625,14 @@ void MountQueue::arm_boot_image_(const MountAsk& ask) {
     }
 }
 
+void MountQueue::after_content_tx(Host& host) {
+    TASTY_SEAT_BODY(MountQueue);
+    if (!tx_deferred_ || host.content_tx_live())
+        return;
+    tx_deferred_ = false;
+    arm_next_mount(host);
+}
+
 void MountQueue::arm_load_save(const MountAsk& ask, const ContentRequest& load) {
     TASTY_SEAT_BODY(MountQueue);
     save_mount_.emplace(
@@ -631,6 +647,7 @@ void MountQueue::drop() noexcept {
     start_mounts_.clear();
     boot_images_.clear();
     start_pick_ladder_ = false;
+    tx_deferred_ = false;
     mounted_ = {};
     announced_ = {};
 }

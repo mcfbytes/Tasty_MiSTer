@@ -78,6 +78,7 @@ public:
                 .fpga_mem = row_->fpga_mem,
                 .lw_window = hal::lw_region(*row_),
                 .scanout_ask = p.scanout_ask(),
+                .pixel_clock_reach = p.pixel_clock_reach(),
 
                 .regions = hal::regions::kUnsourced,
                 .doorbells = row_->doorbells,

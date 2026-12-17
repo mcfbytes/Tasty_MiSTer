@@ -35,13 +35,9 @@ static_assert(
     "iigs_fmt.cpp:417: WOZ525_SIZE is the 1,536 header bytes and 35 tracks"
 );
 
-struct TrackSector {
-    std::uint8_t v = 0;
-
-    [[nodiscard]] constexpr Out in(Out track) const noexcept {
-        return first(from(track, kDosSectorBytes * std::uint64_t{v}), kDosSectorBytes);
-    }
-};
+[[nodiscard]] constexpr Out sector_in(TrackSector at, Out track) noexcept {
+    return first(from(track, at.offset()), kDosSectorBytes);
+}
 
 using SectorMap = std::array<TrackSector, kDosTrackBytes.whole_records(kDosSectorBytes)>;
 constexpr SectorMap kDosToProDos{
@@ -53,7 +49,7 @@ constexpr SectorMap kProDosToDos{
 
 void reorder_track(Out dst, Bytes src, const SectorMap& map) noexcept {
     for (Bytes rest = src; const TrackSector to : map) {
-        std::ranges::copy(first(rest, kDosSectorBytes), to.in(dst).begin());
+        std::ranges::copy(first(rest, kDosSectorBytes), sector_in(to, dst).begin());
         rest = from(rest, kDosSectorBytes);
     }
 }

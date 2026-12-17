@@ -7,6 +7,7 @@
 #include <span>
 
 #include "seat_row.h"
+#include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "seat_slots.h"
 #include "hal/thread_map.h"
@@ -90,7 +91,7 @@ consteval std::array<Presence, kSeatTagCount> presence_table(SeatList<Rows...>) 
 inline constexpr auto kSeatPresence = presence_table(SeatMainList{});
 
 constexpr Presence presence_of(SeatTag s) noexcept {
-    const auto i = static_cast<std::size_t>(s);
+    const std::size_t i = infra::ordinal(s);
     return i < kSeatTagCount ? kSeatPresence[i] : Presence::Required;
 }
 

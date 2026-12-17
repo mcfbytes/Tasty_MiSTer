@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <type_traits>
 
@@ -108,5 +109,28 @@ void store_le_run(std::span<const T> words, std::span<B> bytes) noexcept {
         }
     }
 }
+
+template <std::integral T, ByteLike B>
+    requires(!std::same_as<T, bool> && !std::is_const_v<B>)
+void store_be_run(std::span<const T> words, std::span<B> bytes) noexcept {
+    if constexpr (std::endian::native == std::endian::big) {
+        const auto dst = byte_cast<std::byte>(bytes.first(words.size() * sizeof(T)));
+        std::ranges::copy(std::as_bytes(words), dst.begin());
+    } else {
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            store_be<T>(bytes.subspan(i * sizeof(T)).template first<sizeof(T)>(), words[i]);
+        }
+    }
+}
+
+[[nodiscard]] consteval std::uint32_t fourcc_le(const char (&tag)[sizeof(std::uint32_t) + 1]) {
+    constexpr int kByteBits = std::numeric_limits<unsigned char>::digits;
+    std::uint32_t word = 0;
+    for (std::size_t i = sizeof(std::uint32_t); i-- > 0;)
+        word = (word << kByteBits) | std::uint32_t{static_cast<unsigned char>(tag[i])};
+    return word;
+}
+
+static_assert(fourcc_le("OSD2") == 0x3244534Fu && fourcc_le("SEC3") == 0x33434553u);
 
 }

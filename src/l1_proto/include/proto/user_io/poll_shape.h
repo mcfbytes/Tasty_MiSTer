@@ -167,7 +167,7 @@ inline constexpr hal::LinkWord kInBandRead{};
         case CommandForm::Bare:
             return opcode;
         case CommandForm::ParamInHighByte:
-            return opcode.with_high_byte(param.command_byte());
+            return param.command_word(opcode);
         case CommandForm::kCount:
             break;
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/board_ops.h"
 #include "app/link_tx_channel.h"
 #include "app/owner_tally.h"
 #include "infra/opt_ref.h"
@@ -8,8 +9,6 @@
 #include "infra/seat.h"
 
 namespace mister::app {
-
-class ISleeper;
 
 template <class Op>
 [[nodiscard]] inline bool push_dropping(

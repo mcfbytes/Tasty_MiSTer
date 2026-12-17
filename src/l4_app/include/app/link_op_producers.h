@@ -168,7 +168,8 @@ using LinkOpProducers = std::tuple<
     OpProducer<proto::LinkOp::Kind::JoyStick, input::LinkPadSink>,
     OpProducer<proto::LinkOp::Kind::OcramRun, SessionOwner>,
     OpProducer<proto::LinkOp::Kind::RearmLink, SessionOwner>,
-    OpProducer<proto::LinkOp::Kind::SetKeyMap, KeyMapLatch>>;
+    OpProducer<proto::LinkOp::Kind::SetKeyMap, KeyMapLatch>,
+    OpProducer<proto::LinkOp::Kind::EndLoading, SessionOwner>>;
 
 namespace detail {
 template <class T>

@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "hal/ocram_types.h"
+#include "hal/reg_field.h"
 #include "os/types.h"
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
@@ -25,19 +26,19 @@ public:
     }
 
     [[nodiscard]] static constexpr std::optional<RingDesc> of(std::uint32_t word) noexcept {
-        const std::uint32_t kind_bits = (word & kKindMask) >> kKindShift;
+        const std::uint32_t kind_bits = kKind.get(word);
         if (kind_bits == 0u || kind_bits > kLaneKind)
             return std::nullopt;
 
-        if ((word & kReservedMask) != 0u)
+        if (kReserved.test(word))
             return std::nullopt;
-        const RingSizeLog2 log2 = RingSizeLog2::from_field((word & kLog2Mask) >> kLog2Shift);
+        const RingSizeLog2 log2 = RingSizeLog2::from_field(kLog2.get(word));
         if (!log2.at_least(RingSizeLog2::from_field(RingSizeLog2::kMin))
             || !log2.at_most(RingSizeLog2::from_field(RingSizeLog2::kMax))) {
             return std::nullopt;
         }
-        const std::uint16_t offset_words = static_cast<std::uint16_t>(word & kOffsetMask);
-        const std::uint32_t ordinal = (word & kLineMask) >> kLineShift;
+        const std::uint16_t offset_words = static_cast<std::uint16_t>(kOffset.get(word));
+        const std::uint32_t ordinal = kLine.get(word);
         const std::optional<os::UioLine> line = ordinal == 0u
             ? std::nullopt
             : std::optional{os::pool_line_at(ordinal, kLinePoolFirst)};
@@ -79,16 +80,13 @@ public:
     friend constexpr bool operator==(RingDesc, RingDesc) = default;
 
 private:
-    static constexpr std::uint32_t kKindMask = 0xF800'0000u;
-    static constexpr unsigned kKindShift = 27;
+    static constexpr RegField<std::uint32_t> kKind{27, 0x1F};
     static constexpr std::uint32_t kLaneKind = 5u;
-    static constexpr std::uint32_t kLineMask = 0x07C0'0000u;
-    static constexpr unsigned kLineShift = 22;
+    static constexpr RegField<std::uint32_t> kLine{22, 0x1F};
     static constexpr std::uint32_t kLinePoolFirst = 1u;
-    static constexpr std::uint32_t kLog2Mask = 0x003C'0000u;
-    static constexpr unsigned kLog2Shift = 18;
-    static constexpr std::uint32_t kReservedMask = 0x0003'C000u;
-    static constexpr std::uint32_t kOffsetMask = 0x0000'3FFFu;
+    static constexpr RegField<std::uint32_t> kLog2{18, 0xF};
+    static constexpr RegField<std::uint32_t> kReserved{14, 0xF};
+    static constexpr RegField<std::uint32_t> kOffset{0, 0x3FFF};
 
     [[nodiscard]] static constexpr Ring base_ring_(Kind k) noexcept {
         switch (k) {

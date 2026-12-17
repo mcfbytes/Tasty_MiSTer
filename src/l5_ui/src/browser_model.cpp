@@ -2,7 +2,6 @@
 #include "ui/browser_session.h"
 
 #include <algorithm>
-#include <cctype>
 #include <string_view>
 
 #include "app/romset_aliases.h"
@@ -53,7 +52,7 @@ char group_char(const BrowserEntry& e, bool cores) noexcept {
     char c = e.altname.empty() ? '\0' : e.altname[0];
     if (c == '_' && e.is_dir() && cores)
         c = e.altname.size() > 1 ? e.altname[1] : '\0';
-    return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return infra::ascii_upper(c);
 }
 
 BrowserEntry recent_entry_row() {
@@ -216,9 +215,10 @@ std::string BrowserSession::resolve_content_home() const {
     const svc::SearchPolicy prefixed{svc::search::kPrefixed, true};
     if (auto p = src_->resolve(dir, prefixed))
         return *p;
-    if (auto p = src_->resolve("games/" + dir, prefixed))
+    std::string games = svc::card_rel({svc::kGamesDir, dir});
+    if (auto p = src_->resolve(games, prefixed))
         return *p;
-    return "games/" + dir;
+    return games;
 }
 
 Ex<void> BrowserSession::scan_list(std::string_view type_filter) {
@@ -367,12 +367,10 @@ void BrowserSession::select_dir_named(std::string_view name) {
 }
 
 void BrowserSession::seek_letter(char c) {
-    const char want = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    const char want = infra::ascii_upper(c);
     (void)view_.select_next(
         [want](const BrowserEntry& e) {
-            const char have = e.altname.empty()
-                ? '\0'
-                : static_cast<char>(std::toupper(static_cast<unsigned char>(e.altname[0])));
+            const char have = e.altname.empty() ? '\0' : infra::ascii_upper(e.altname[0]);
             return have == want;
         },
         Wrap::Yes
@@ -429,7 +427,7 @@ void BrowserSession::prev_group() {
             char rc = e.altname.empty() ? '\0' : e.altname[0];
             if (rc == '_')
                 rc = e.altname.size() > 1 ? e.altname[1] : '\0';
-            cur_char = static_cast<char>(std::toupper(static_cast<unsigned char>(rc)));
+            cur_char = infra::ascii_upper(rc);
         }
     }
 }

@@ -8,13 +8,13 @@
 #include <string_view>
 #include <utility>
 
-#include "infra/ascii.h"
-#include "infra/byte_count.h"
 #include "infra/message_sum.h"
 #include "svc/config/ini_findings.h"
 #include "svc/config/ini_header_text.h"
 #include "svc/config/setting_traits.h"
 #include "svc/config_parser.h"
+
+#include "ini_lex.h"
 
 namespace mister::svc {
 namespace {
@@ -22,7 +22,6 @@ namespace {
 using LineKind = IniDocument::LineKind;
 
 constexpr std::string_view kGlobalSection = "MiSTer";
-constexpr std::string_view kVideoSection = "video";
 constexpr char kAssign = '=';
 constexpr char kLineEnd = '\n';
 constexpr std::string_view kDirectVideoOff = "0";
@@ -46,10 +45,7 @@ struct KeySet {
     return k;
 }
 
-struct Row {
-    SettingId id = SettingId::kCount;
-    std::string_view text{};
-};
+using Row = SafeAssignment;
 
 template <class Fn>
 void for_each_row(const IniRescueEdit& edit, Fn&& fn) {
@@ -62,12 +58,6 @@ void for_each_row(const IniRescueEdit& edit, Fn&& fn) {
     const SafeAnalogSet& set = edit.analog.analog_set();
     fn(Row{SettingId::ForcedScandoubler, set.forced_scandoubler});
     fn(Row{SettingId::CompositeSync, set.composite_sync});
-}
-
-[[nodiscard]] bool is_video_header(std::string_view name) noexcept {
-    const std::size_t eq = name.rfind(kAssign);
-    return eq != std::string_view::npos
-        && infra::icompare_n(name, kVideoSection, infra::ByteCount{eq}) == 0;
 }
 
 struct Stripped {
@@ -94,7 +84,7 @@ struct Stripped {
             if (m == SectionMatch::VideoQualified || m == SectionMatch::VideoUnqualified) {
                 out.saw_video = true;
                 out.used_video = true;
-            } else if (m == SectionMatch::NoMatch && is_video_header(h.name())) {
+            } else if (m == SectionMatch::NoMatch && ini_lex::is_video_header(h.name())) {
                 out.saw_video = true;
             }
             active = m != SectionMatch::NoMatch && m != SectionMatch::Global;

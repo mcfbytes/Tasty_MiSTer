@@ -8,6 +8,7 @@
 #include "cores/mra/arcade_facts.h"
 #include "cores/mra/interleave_widths.h"
 #include "cores/stock_scan.h"
+#include "cores/mra_types.h"
 #include "hal/types.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"

@@ -46,11 +46,20 @@ public:
     struct Host {
         svc::video::HdmiLink& hdmi;
         PreludeComposer::Answers answers;
-        VideoPumpStats& stats;
-        std::optional<Error>& last_error;
     };
 
     enum class Edge : std::uint8_t { None, Lost, Owed };
+
+    struct [[nodiscard]] Out {
+        Edge edge = Edge::None;
+        std::optional<VideoI2cOutcome> outcome{};
+        std::optional<Error> error{};
+    };
+
+    struct [[nodiscard]] ModeOut {
+        std::optional<VideoI2cOutcome> outcome{};
+        std::optional<Error> error{};
+    };
 
     struct Spd {
         std::string_view name;
@@ -78,31 +87,28 @@ public:
 
     void on_core_loaded(Host h);
 
-    [[nodiscard]] Edge configure(
+    Out configure(
         Host h,
         const svc::video::adv7513::InitOptions& init,
         const Spd& spd,
         const svc::video::VideoSample& sample
     );
 
-    [[nodiscard]] Edge recover(Host h);
+    Out recover();
 
-    [[nodiscard]] Edge hotplug(Host h, const svc::video::adv7513::InitOptions& init);
+    Out hotplug(Host h, const svc::video::adv7513::InitOptions& init);
 
-    void update_spd(Host h, const Spd& spd, const svc::video::VideoSample& sample);
+    Out update_spd(const Spd& spd, const svc::video::VideoSample& sample);
 
-    void send_picture(Host h, const svc::video::PictureRegs& regs);
+    Out send_picture(const svc::video::PictureRegs& regs);
 
-    void send_vrr(Host h, const svc::video::VrrPackets& packets);
+    Out send_vrr(const svc::video::VrrPackets& packets);
 
     [[nodiscard]] bool freesync_live() const noexcept {
         return vrr_sent_ && vrr_sent_->freesync_spd.has_value();
     }
 
-    [[nodiscard]] std::optional<VideoI2cOutcome> program_mode(
-        Host h,
-        const svc::video::Modeline& m
-    );
+    ModeOut program_mode(const svc::video::Modeline& m);
 
     struct BusReport {
         infra::Tally writes{};
@@ -113,6 +119,14 @@ public:
         svc::OsErrno last_errno{};
         infra::Tally trips{};
         bool breaker_open = false;
+        infra::Tally verify_errors{};
+        infra::Tally poll_errors{};
+        infra::Tally reprobes{};
+        infra::Tally spd_sends{};
+        infra::Tally spd_disables{};
+        infra::Tally spd_dv1_sends{};
+        infra::Tally spd_dv1_nowidth{};
+        infra::Tally spd_noname{};
     };
 
     [[nodiscard]] BusReport report() const noexcept;
@@ -132,11 +146,11 @@ public:
     bool init_ok() const noexcept { return init_ok_; }
 
 private:
-    bool attach(Host h);
+    bool attach(Out& out);
     void schedule_reprobe() noexcept;
     void observe_bus() noexcept;
     [[nodiscard]] BusReport fold_bus() const noexcept;
-    void send_spd(Host h, const Spd& spd, const svc::video::VideoSample& sample);
+    void send_spd(Out& out, const Spd& spd, const svc::video::VideoSample& sample);
 
     const os::IClock& clock_;
     hal::VideoOutDecl board_;

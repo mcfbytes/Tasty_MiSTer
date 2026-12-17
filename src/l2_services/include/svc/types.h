@@ -407,6 +407,13 @@ struct EvdevRun {
 struct DeviceSlot {
     std::uint8_t v = 0;
     static constexpr unsigned kCount = 32;
+
+    [[nodiscard]] static constexpr std::optional<DeviceSlot> at(std::size_t i) noexcept {
+        if (i >= kCount)
+            return std::nullopt;
+        return DeviceSlot{static_cast<std::uint8_t>(i)};
+    }
+
     friend constexpr bool operator==(DeviceSlot, DeviceSlot) = default;
 };
 
@@ -761,6 +768,10 @@ struct CoreVolume {
 
     [[nodiscard]] constexpr CoreVolume attenuation_only() const noexcept {
         return CoreVolume{static_cast<std::uint8_t>(v & kAttenMask)};
+    }
+
+    [[nodiscard]] constexpr std::uint8_t attenuation_over(std::uint8_t master) const noexcept {
+        return static_cast<std::uint8_t>(master + attenuation_only().v);
     }
 
     [[nodiscard]] constexpr CoreVolume stepped(

@@ -4,9 +4,12 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "infra/crc32.h"
 #include "infra/endian.h"
+#include "infra/parse_int.h"
 #include "infra/prelude.h"
 
 namespace mister::cores::tas {
@@ -45,14 +48,8 @@ std::uint32_t be32(const std::uint8_t* p) {
 }
 
 int hex(char c) {
-    constexpr int kHexLetterBase = 10;
-    if (c >= '0' && c <= '9')
-        return c - '0';
-    if (c >= 'a' && c <= 'f')
-        return c - 'a' + kHexLetterBase;
-    if (c >= 'A' && c <= 'F')
-        return c - 'A' + kHexLetterBase;
-    return -1;
+    const std::optional<std::uint8_t> digit = infra::digit_value(c, infra::Radix::Hex);
+    return digit ? int{*digit} : -1;
 }
 
 }

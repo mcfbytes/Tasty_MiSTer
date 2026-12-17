@@ -2,7 +2,6 @@
 #include "app/recents/recent_games.h"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 
 #include "infra/ascii.h"
@@ -38,7 +37,7 @@ std::string datecode_of(std::string_view image) {
     const std::string_view name = infra::basename(image);
     std::string tail{name.substr(std::min(name.size(), recent_core_name(name).size()))};
     for (char& ch : tail)
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        ch = infra::ascii_lower(ch);
     return tail;
 }
 

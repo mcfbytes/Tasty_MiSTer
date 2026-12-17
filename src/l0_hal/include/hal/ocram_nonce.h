@@ -28,6 +28,10 @@ struct Nonce {
 
     [[nodiscard]] constexpr std::uint16_t word() const noexcept { return v; }
 
+    [[nodiscard]] constexpr std::uint32_t tagged(std::uint32_t tag) const noexcept {
+        return tag | v;
+    }
+
     friend constexpr bool operator==(Nonce, Nonce) = default;
 };
 

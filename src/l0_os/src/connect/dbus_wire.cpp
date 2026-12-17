@@ -10,6 +10,7 @@
 #include "os/connect/dbus_writer.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -31,9 +32,7 @@ constexpr BufferOffset kFlagsAt{2};
 constexpr BufferOffset kVersionAt{3};
 constexpr BufferOffset kSerialAt{8};
 
-[[nodiscard]] Error format_error() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
+constexpr WireBytes kOneLevel{1};
 
 [[nodiscard]] Error short_read_error() noexcept {
     return Error{Errc::short_read, ERR_SITE(), 0};
@@ -242,7 +241,7 @@ constexpr BufferOffset kSerialAt{8};
             return {};
         }
         default:
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
     }
 }
 
@@ -255,7 +254,7 @@ constexpr BufferOffset kSerialAt{8};
     const BufferOffset element_begin = at;
     const auto element_end = type_extent(text, at, true);
     if (!element_end)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const BufferOffset after_element = *element_end;
     auto length = reader.u32();
     if (!length)
@@ -264,7 +263,7 @@ constexpr BufferOffset kSerialAt{8};
     reader.align_to(align_of(element.front()));
     const WireBytes count = as_bytes(*length);
     if (count > reader.remaining())
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const BufferOffset end = reader.position() + count;
     while (reader.position() < end) {
         const BufferOffset before = reader.position();
@@ -272,11 +271,11 @@ constexpr BufferOffset kSerialAt{8};
         if (!stepped)
             return std::unexpected(stepped.error());
         if (reader.position() == before || reader.position() > end) {
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
     }
     if (reader.position() != end)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return after_element;
 }
 
@@ -287,7 +286,7 @@ constexpr BufferOffset kSerialAt{8};
 ) {
     const std::span<const char> text = chars_of(sig);
     if (at >= end_of(text))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const char code = text_at(text, at);
     if (code == kArray) {
         return skip_array(reader, sig, advance(at, WireU8::kWidth));
@@ -296,20 +295,20 @@ constexpr BufferOffset kSerialAt{8};
         at = advance(at, WireU8::kWidth);
         reader.align_to(WireU64::kWidth);
         if (at >= end_of(text) || !is_basic(text_at(text, at))) {
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
         const auto key = skip_complete(reader, sig, at);
         if (!key)
             return std::unexpected(key.error());
         at = *key;
         if (at >= end_of(text))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto value = skip_complete(reader, sig, at);
         if (!value)
             return std::unexpected(value.error());
         at = *value;
         if (at >= end_of(text) || text_at(text, at) != kDictClose) {
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
         at = advance(at, WireU8::kWidth);
         reader.align_to(WireU64::kWidth);
@@ -331,7 +330,7 @@ constexpr BufferOffset kSerialAt{8};
         return at;
     }
     if (!is_basic(code))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     at = advance(at, WireU8::kWidth);
     reader.align_to(align_of(code));
     auto skipped = skip_basic(reader, code);
@@ -443,7 +442,7 @@ DbusObjectPath::DbusObjectPath(std::string_view path) noexcept
 
 Ex<DbusObjectPath> DbusObjectPath::parse(std::string_view path) noexcept {
     if (!detail::object_path_valid(path))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return DbusObjectPath{path};
 }
 
@@ -453,7 +452,7 @@ DbusBusName::DbusBusName(std::string_view name) noexcept : length_(as_u16(WireBy
 
 Ex<DbusBusName> DbusBusName::parse(std::string_view name) noexcept {
     if (!detail::names_valid(name))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return DbusBusName{name};
 }
 
@@ -602,8 +601,8 @@ Ex<BufferOffset> DbusWriter::begin_array(std::string_view element_signature) noe
     if (!ok_)
         return std::unexpected(error_);
     nth(std::span<ArrayFrame>{arrays_}, array_depth_) = ArrayFrame{length_offset, at_};
-    array_depth_ = array_depth_.next();
-    return nth(std::span<const ArrayFrame>{arrays_}, array_depth_.previous()).data_offset;
+    array_depth_ += kOneLevel;
+    return nth(std::span<const ArrayFrame>{arrays_}, array_depth_ - kOneLevel).data_offset;
 }
 
 void DbusWriter::end_array(BufferOffset token) noexcept {
@@ -613,7 +612,7 @@ void DbusWriter::end_array(BufferOffset token) noexcept {
         fail(Errc::bad_format);
         return;
     }
-    array_depth_ = array_depth_.previous();
+    array_depth_ -= kOneLevel;
     const ArrayFrame frame = nth(std::span<const ArrayFrame>{arrays_}, array_depth_);
     if (token != frame.data_offset || at_ < frame.data_offset) {
         fail(Errc::bad_format);
@@ -693,7 +692,7 @@ Ex<bool> DbusReader::boolean() noexcept {
         return std::unexpected(value.error());
     const WireU32 word = value->low_u32();
     if (word != kWireTrue && word != kWireFalse)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return word == kWireTrue;
 }
 
@@ -830,7 +829,7 @@ Ex<void> DbusHeader::put_field(const DbusHeaderField& field) noexcept {
         }
     }
     if (field_count >= kFieldCap)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     infra::affine::end_of<HeaderFieldSlot>(field_count).element_at(fields) = field;
     field_count = field_count.next();
     return {};
@@ -838,12 +837,12 @@ Ex<void> DbusHeader::put_field(const DbusHeaderField& field) noexcept {
 
 Ex<void> DbusHeader::add_field(DbusHeaderField::Code code, std::string_view text_value) noexcept {
     if (code == DbusHeaderField::Code::ReplySerial || code == DbusHeaderField::Code::kCount) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     if (text_value.size() > DbusHeaderField::kTextMax)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (!text_is_valid(code, text_value))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     DbusHeaderField field{};
     field.code = code;
     field.length = as_u16(WireBytes{text_value.size()});
@@ -853,7 +852,7 @@ Ex<void> DbusHeader::add_field(DbusHeaderField::Code code, std::string_view text
 
 Ex<void> DbusHeader::add_reply_serial(DbusSerial reply_serial) noexcept {
     if (reply_serial.value() == 0)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     DbusHeaderField field{};
     field.code = DbusHeaderField::Code::ReplySerial;
     field.number = as_wire(reply_serial);
@@ -910,15 +909,15 @@ DbusSerial DbusHeader::reply_serial() const noexcept {
 
 Ex<WireBytes> DbusHeader::encode(std::span<std::byte> out) const noexcept {
     if (serial.value() == 0 || field_count > kFieldCap) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     if (as_bytes(body_length) > kMaxMessage)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (type != Type::MethodCall
         && type != Type::MethodReturn
         && type != Type::Error
         && type != Type::Signal) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
 
     DbusWriter writer{out};
@@ -961,14 +960,10 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
     if (WireBytes{bytes.size()} < kFixedSize)
         return std::unexpected(short_read_error());
     const WireU8 marker = WireU8::of_le(bytes);
-    bool big = false;
-    if (marker == kLittleEndianMarker) {
-        big = false;
-    } else if (marker == kBigEndianMarker) {
-        big = true;
-    } else {
-        return std::unexpected(format_error());
-    }
+    const std::optional<std::endian> order = byte_order_of(marker);
+    if (!order)
+        return std::unexpected(infra::refused(Errc::bad_format));
+    const bool big = *order == std::endian::big;
     const Type message_type = DbusHeader::header_type(
         WireU8::of_le(infra::affine::from(bytes, WireU8::kWidth))
     );
@@ -976,16 +971,16 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
         && message_type != Type::MethodReturn
         && message_type != Type::Error
         && message_type != Type::Signal) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     if (WireU8::of_le(kVersionAt.at(bytes)) != kProtocolVersion) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     const WireBytes array_length = as_bytes(
         load_u32(bytes, as_offset(kFixedSize - WireU32::kWidth), big)
     );
     if (array_length > kMaxMessage)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (array_length > WireBytes{bytes.size()} - kFixedSize) {
         return std::unexpected(short_read_error());
     }
@@ -994,10 +989,10 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
     header.flags = WireU8::of_le(kFlagsAt.at(bytes));
     header.serial = as_serial(load_u32(bytes, kSerialAt, big));
     if (header.serial.value() == 0)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     header.body_length = load_u32(bytes, kBodyLengthAt, big);
     if (as_bytes(header.body_length) > kMaxMessage)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
 
     const std::span<const std::byte> array = infra::affine::first(
         infra::affine::from(bytes, kFixedSize),
@@ -1012,13 +1007,13 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
         if (!code_value)
             return std::unexpected(code_value.error());
         if (!field_code_known(*code_value))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const DbusHeaderField::Code code = DbusHeaderField::field_code(*code_value);
         auto sig = reader.signature();
         if (!sig)
             return std::unexpected(sig.error());
         if (sig->size() != 1 || sig->front() != field_signature(code)) {
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
         reader.align_to(align_of(sig->front()));
         DbusHeaderField field{};
@@ -1028,7 +1023,7 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
             if (!number)
                 return std::unexpected(number.error());
             if (*number == WireU32{0})
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             field.number = *number;
         } else {
             auto text_value = code == DbusHeaderField::Code::Signature ? reader.signature()
@@ -1036,10 +1031,10 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
             if (!text_value)
                 return std::unexpected(text_value.error());
             if (text_value->size() > DbusHeaderField::kTextMax) {
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             }
             if (!text_is_valid(code, *text_value))
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             field.length = as_u16(WireBytes{text_value->size()});
             std::memcpy(field.text.data(), text_value->data(), text_value->size());
         }
@@ -1048,7 +1043,7 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
             return std::unexpected(stored.error());
     }
     if (reader.offset() != array_length)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return header;
 }
 

@@ -35,14 +35,15 @@ enum TrackExtent : std::size_t {
     kWorkBufferBytes = kWorkBytes + 512,
 };
 
+struct TrackTotal;
+
 struct FullTrack {
     std::uint8_t v = 0;
+    using affine_count = TrackTotal;
 
     static const FullTrack kSecondSide;
 
-    [[nodiscard]] constexpr FullTrack next() const noexcept {
-        return FullTrack{static_cast<std::uint8_t>(v + 1u)};
-    }
+    [[nodiscard]] constexpr FullTrack next() const noexcept;
 
     [[nodiscard]] constexpr bool second_side() const noexcept;
     [[nodiscard]] constexpr FullTrack on_side() const noexcept;
@@ -60,10 +61,9 @@ constexpr FullTrack FullTrack::on_side() const noexcept {
     return second_side() ? FullTrack{static_cast<std::uint8_t>(v - kSecondSide.v)} : *this;
 }
 
-struct TrackTotal;
-
 struct HalfTrack {
     std::uint8_t v = 0;
+    using affine_count = TrackTotal;
 
     [[nodiscard]] constexpr FullTrack full() const noexcept {
         return FullTrack{static_cast<std::uint8_t>(v >> 1)};
@@ -71,9 +71,7 @@ struct HalfTrack {
 
     [[nodiscard]] constexpr bool between_tracks() const noexcept { return (v & 1u) != 0; }
 
-    [[nodiscard]] constexpr HalfTrack next() const noexcept {
-        return HalfTrack{static_cast<std::uint8_t>(v + 1u)};
-    }
+    [[nodiscard]] constexpr HalfTrack next() const noexcept;
 
     [[nodiscard]] constexpr infra::ByteCount table_bytes_before() const noexcept {
         return infra::ByteCount{v * kTableEntryBytes};
@@ -105,6 +103,7 @@ struct HalfTrack {
 
 struct TrackTotal {
     std::uint8_t v = 0;
+    using affine_count = TrackTotal;
 
     static const TrackTotal kOneSide;
     static const TrackTotal kSlots1541;
@@ -151,6 +150,14 @@ struct TrackTotal {
 inline constexpr TrackTotal TrackTotal::kOneSide{42};
 inline constexpr TrackTotal TrackTotal::kSlots1541{84};
 inline constexpr TrackTotal TrackTotal::kSlots1571{168};
+
+constexpr FullTrack FullTrack::next() const noexcept {
+    return *this + TrackTotal{1};
+}
+
+constexpr HalfTrack HalfTrack::next() const noexcept {
+    return *this + TrackTotal{1};
+}
 
 constexpr proto::FileOffset HalfTrack::speed_entry_at(TrackTotal slots) const noexcept {
     return position_entry_at() + proto::FileSize::of(slots.table_bytes());
@@ -333,8 +340,6 @@ inline constexpr Interleave Interleave::kDirectory{3};
 struct SectorNumber {
     std::uint8_t v = 0;
 
-    static const SectorNumber kNone;
-
     [[nodiscard]] static constexpr SectorNumber of(std::byte b) noexcept {
         return SectorNumber{std::to_integer<std::uint8_t>(b)};
     }
@@ -378,11 +383,11 @@ struct SectorNumber {
     friend constexpr bool operator==(SectorNumber, SectorNumber) = default;
 };
 
-inline constexpr SectorNumber SectorNumber::kNone{0xFF};
 inline constexpr SpeedZone SpeedZone::kMfm{8};
 
 struct LogicalTrack {
     std::uint8_t v = 0;
+    using affine_count = TrackTotal;
 
     [[nodiscard]] static constexpr LogicalTrack of(FullTrack track, TrackTotal tracks) noexcept {
         return track.second_side() ? second_side_of(track, tracks)
@@ -422,9 +427,7 @@ struct LogicalTrack {
         return FullTrack{static_cast<std::uint8_t>(v - 1u)};
     }
 
-    [[nodiscard]] constexpr LogicalTrack next() const noexcept {
-        return LogicalTrack{static_cast<std::uint8_t>(v + 1u)};
-    }
+    [[nodiscard]] constexpr LogicalTrack next() const noexcept { return *this + TrackTotal{1}; }
 
     [[nodiscard]] constexpr LogicalTrack next_wrapping(TrackTotal tracks) const noexcept {
         return LogicalTrack{static_cast<std::uint8_t>(v % tracks.v + 1u)};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "cores/mra_types.h"
 #include "cores/types.h"
 
 namespace mister::cores {

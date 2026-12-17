@@ -16,7 +16,7 @@ Ex<void> BoardReboot::reboot(bool cold) {
     TASTY_SEAT_BODY(BoardReboot);
     ++reboots_;
     ::sync();
-    sleep_ms(sleeper_, std::chrono::milliseconds{kSettleMs});
+    sleep_ms(sleeper_, kSettleMs);
 
     if (handoff_)
         (void)handoff_->write_reboot_flag(!cold);
@@ -45,7 +45,7 @@ void BoardReboot::settle(bool cold) {
     seq_ = seq;
     const proto::LinkOp::RebootNow quiesce{.cold = cold, .quiesce = true, .seq = seq};
     owed_ = OwedReboot{.cold = cold, .ordered = order_refusable_(quiesce), .seq = seq};
-    due_ = os::Deadline::in(clock_, std::chrono::nanoseconds{kDrainBoundNs});
+    due_ = os::Deadline::in(clock_, kDrainBoundNs);
 }
 
 void BoardReboot::quiesced() {

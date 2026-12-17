@@ -3,12 +3,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "app/input/capture_arm.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
+#include "svc/input/device_identity.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -27,6 +29,16 @@ struct CaptureHit {
     svc::Vid vid{};
     svc::Pid pid{};
     FixedStr<kCaptureIdCap, StrFit::Clip> id{};
+
+    [[nodiscard]] svc::input::DeviceIdentity identity() const {
+        svc::input::DeviceIdentity out{};
+        out.vid = vid;
+        out.pid = pid;
+        out.id = std::string(id.view());
+        out.unique_hash = unique_hash;
+        out.unique_filenames = unique_filenames;
+        return out;
+    }
 };
 
 using CaptureHitCell = xthread::Telemetry<CaptureHit, SeatTag::Input>;

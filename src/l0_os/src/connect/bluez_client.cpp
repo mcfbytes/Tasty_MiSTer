@@ -36,10 +36,6 @@ enum : std::size_t { kCallBodyMax = 256 };
 constexpr std::string_view kTransportProperty{"Transport"};
 constexpr std::string_view kTransportAuto{"auto"};
 
-[[nodiscard]] Error format_error() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 class Cursor {
 public:
     explicit Cursor(std::span<const std::byte> bytes) noexcept : bytes_(bytes) {}
@@ -198,7 +194,7 @@ public:
 private:
     [[nodiscard]] Error fail() noexcept {
         ok_ = false;
-        return format_error();
+        return infra::refused(Errc::bad_format);
     }
 
     bool refuse() noexcept {
@@ -274,10 +270,10 @@ bool decode_properties(Cursor& cursor, BufferOffset props_end, BluezObjectsAdapt
     if (!length)
         return std::unexpected(length.error());
     if (!cursor.align_to(WireU32::kWidth))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const BufferOffset end = cursor.position() + as_bytes(*length);
     if (end > cursor.end())
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     bool hid = false;
     while (cursor.position() < end) {
         const auto uuid = cursor.string();
@@ -287,7 +283,7 @@ bool decode_properties(Cursor& cursor, BufferOffset props_end, BluezObjectsAdapt
             hid = true;
     }
     if (cursor.position() != end)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return hid;
 }
 
@@ -433,7 +429,7 @@ bool decode_invalidated(Cursor& cursor, Row& row) noexcept {
 
 [[nodiscard]] Ex<BluezObjects> failed(Cursor& cursor) noexcept {
     (void)cursor;
-    return std::unexpected(format_error());
+    return std::unexpected(infra::refused(Errc::bad_format));
 }
 
 template <class Row>
@@ -447,7 +443,7 @@ template <class Row>
     bool decoded = false;
     while (cursor.position() < ifaces_end) {
         if (!cursor.align_to(WireU64::kWidth))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto interface_name = cursor.string();
         if (!interface_name)
             return std::unexpected(interface_name.error());
@@ -455,25 +451,25 @@ template <class Row>
         if (!props_length)
             return std::unexpected(props_length.error());
         if (!cursor.align_to(WireU64::kWidth))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const BufferOffset props_end = cursor.position() + as_bytes(*props_length);
         if (props_end > cursor.end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (*interface_name == known) {
             if (!decode_properties(cursor, props_end, row)) {
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             }
             decoded = true;
         } else {
             out.note_interface_skipped();
             if (!cursor.jump_to(props_end))
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
         }
         if (cursor.position() != props_end)
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
     }
     if (cursor.position() != ifaces_end)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return decoded;
 }
 
@@ -492,7 +488,7 @@ struct DeviceDecoded {
     DeviceDecoded decoded{};
     while (cursor.position() < ifaces_end) {
         if (!cursor.align_to(WireU64::kWidth))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const auto interface_name = cursor.string();
         if (!interface_name)
             return std::unexpected(interface_name.error());
@@ -500,28 +496,28 @@ struct DeviceDecoded {
         if (!props_length)
             return std::unexpected(props_length.error());
         if (!cursor.align_to(WireU64::kWidth))
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         const BufferOffset props_end = cursor.position() + as_bytes(*props_length);
         if (props_end > cursor.end())
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (*interface_name == BluezObjects::kDeviceInterface) {
             if (!decode_properties(cursor, props_end, device))
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             decoded.device = true;
         } else if (*interface_name == BluezObjects::kBatteryInterface) {
             if (!decode_properties(cursor, props_end, battery))
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
             decoded.battery = true;
         } else {
             out.note_interface_skipped();
             if (!cursor.jump_to(props_end))
-                return std::unexpected(format_error());
+                return std::unexpected(infra::refused(Errc::bad_format));
         }
         if (cursor.position() != props_end)
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
     }
     if (cursor.position() != ifaces_end)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return decoded;
 }
 
@@ -529,7 +525,7 @@ struct DeviceDecoded {
 
 Ex<BluezObjects> BluezObjects::from_managed_objects(const DbusIncoming& message) noexcept {
     if (message.header.signature() != kManagedObjectsSignature) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     Cursor cursor{message.body};
     const auto total = cursor.u32();
@@ -620,7 +616,7 @@ Ex<BluezObjects> BluezObjects::from_managed_objects(const DbusIncoming& message)
 
 Ex<BluezObjects> BluezObjects::from_interfaces_added(const DbusIncoming& message) noexcept {
     if (message.header.signature() != kInterfacesAddedSignature) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     Cursor cursor{message.body};
     const auto path_text = cursor.string();
@@ -668,7 +664,7 @@ Ex<BluezObjects> BluezObjects::from_interfaces_added(const DbusIncoming& message
 
 Ex<BluezObjects> BluezObjects::from_properties_changed(const DbusIncoming& message) noexcept {
     if (message.header.signature() != kPropertiesChangedSignature) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     Cursor cursor{message.body};
     const auto interface_name = cursor.string();
@@ -747,33 +743,33 @@ Ex<BluezObjectsRemoved> BluezObjects::from_interfaces_removed(
     const DbusIncoming& message
 ) noexcept {
     if (message.header.signature() != kInterfacesRemovedSignature) {
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     Cursor cursor{message.body};
     const auto path = cursor.object_path();
     if (!path)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const auto length = cursor.u32();
     if (!length)
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (!cursor.align_to(WireU32::kWidth))
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const BufferOffset end = cursor.position() + as_bytes(*length);
     if (end > cursor.end())
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     BluezObjectsRemoved out{};
     out.path = *path;
     while (cursor.position() < end) {
         const auto interface_name = cursor.string();
         if (!interface_name)
-            return std::unexpected(format_error());
+            return std::unexpected(infra::refused(Errc::bad_format));
         if (*interface_name == kDeviceInterface)
             out.device = true;
         if (*interface_name == kBatteryInterface)
             out.battery = true;
     }
     if (cursor.position() != end || !cursor.at_end())
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return out;
 }
 
@@ -998,7 +994,7 @@ Ex<DbusSerial> BluezClient::write_device_trusted(const BtDevicePath& device) noe
 
 Ex<bool> BluezClient::name_has_owner_reply(const DbusIncoming& message) noexcept {
     if (message.header.signature() != "b")
-        return std::unexpected(format_error());
+        return std::unexpected(infra::refused(Errc::bad_format));
     DbusReader reader{message.body, false};
     auto value = reader.boolean();
     if (!value)

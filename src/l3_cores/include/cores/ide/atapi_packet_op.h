@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "infra/listed_enum.h"
+
 namespace mister::cores::ide {
 
 enum class AtapiPacketOp : std::uint8_t {
@@ -59,10 +61,7 @@ inline constexpr std::array kAtapiPacketOps{
 };
 
 [[nodiscard]] constexpr std::optional<AtapiPacketOp> atapi_packet_op_of(std::byte raw) noexcept {
-    for (const AtapiPacketOp op : kAtapiPacketOps)
-        if (static_cast<std::byte>(op) == raw)
-            return op;
-    return std::nullopt;
+    return infra::listed_enum_of(kAtapiPacketOps, raw);
 }
 
 [[nodiscard]] constexpr bool answers_when_not_ready(AtapiPacketOp op) noexcept {

@@ -14,7 +14,7 @@
 #include "cd_core_detail.h"
 #include "cores/cd/cd_engine.h"
 #include "cores/cd/cdwire.h"
-#include "hal/boards_table.h"
+#include "hal/board_fleet.h"
 #include "hal/link_timing.h"
 #include "hal/selected.h"
 #include "infra/byte_view.h"
@@ -49,8 +49,7 @@ constexpr std::size_t kInlineFrameBytes = 128;
 constexpr std::uint32_t kInlineFrameWords = 2 + 2 + 1 + kInlineFrameBytes + 2;
 
 consteval bool cd_split_fits_every_board() {
-    return hal::every_measured(&hal::BoardProfile::timing, [](const hal::LinkTiming& g) consteval {
-        const auto t = hal::LinkTimingValues::measured(g);
+    return hal::every_measured_timing([](const hal::LinkTimingValues& t) consteval {
         return kFirstRoundWords <= t.round_budget_words
             && t.round_cost(t.round_budget_words + kInlineFrameWords)
             < std::chrono::nanoseconds{reactor::kTickNs};

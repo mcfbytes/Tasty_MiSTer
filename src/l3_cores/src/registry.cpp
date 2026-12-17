@@ -11,7 +11,9 @@
 
 #include "cores/core_window_grant.h"
 #include "cores/doc_census.h"
+#include "cores/file_slot.h"
 #include "cores/generic_core.h"
+#include "cores/option_row.h"
 #include "cores/manifests/atari8.h"
 #include "cores/manifests/megadrive.h"
 #include "cores/manifests/minimig.h"
@@ -45,7 +47,7 @@
 
 #include "cores/manifests/zx81.h"
 #include "cores/manifests/amstrad.h"
-#include "hal/board_profile.h"
+#include "hal/board_apertures.h"
 #include "infra/ascii.h"
 #include "proto/disk_protocol_row.h"
 #include "infra/indexed_array.h"
@@ -195,16 +197,21 @@ static_assert(
     "first, so a duplicate would make selection depend on row order"
 );
 
-consteval bool channel_rows_carry_a_store() {
-    for (const CoreFactory& f : kCoreTable)
-        if (f.profile.saves_by_channel != f.saves_by_channel())
-            return false;
+consteval bool channel_rows_declare_no_save_slot() {
+    for (const CoreFactory& f : kCoreTable) {
+        if (!f.saves_by_channel())
+            continue;
+        for (const FileSlot& s : f.profile.slots)
+            if (s.role == SlotRole::Save)
+                return false;
+    }
     return true;
 }
 
 static_assert(
-    channel_rows_carry_a_store(),
-    "a saves_by_channel row needs make_save_store, and only such a row has one"
+    channel_rows_declare_no_save_slot(),
+    "a row with a save channel declares no Save slot: its saves have one owner, the "
+    "channel or the supervisor's save slots, never both"
 );
 
 consteval bool nic_rows_have_a_ladder() {
@@ -414,6 +421,64 @@ static_assert(
     doc_census_keys_are_the_service_rows(),
     "the document census keys exactly the registry rows that ship census rows: a "
     "service row without a doc table is drift, and a doc key with no row is too"
+);
+
+consteval bool census_names_agree(const char* a, const char* b) {
+    if (a == nullptr || b == nullptr)
+        return a == b;
+    return std::string_view{a} == std::string_view{b};
+}
+
+consteval bool doc_census_content_is_the_service_rows() {
+    for (const CoreFactory& f : kCoreTable) {
+        if (f.profile.services.empty())
+            continue;
+        for (const DocCensus& d : kDocCensus) {
+            if (&d.profile != &f.profile)
+                continue;
+            if (d.rows.size() != f.profile.services.size())
+                return false;
+            for (std::size_t i = 0; i < d.rows.size(); ++i) {
+                const LinkDecoderDecl& a = f.profile.services[i];
+                const LinkDecoderDecl& b = d.rows[i];
+                if (!census_names_agree(a.name, b.name)
+                    || a.cause != b.cause
+                    || a.period != b.period
+                    || a.round_claim != b.round_claim) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static_assert(
+    doc_census_content_is_the_service_rows(),
+    "a document census table equals its profile's services row for row, in order: a "
+    "drifted name, cause, period or round claim is a build error here"
+);
+
+consteval bool option_tables_fit_the_crossing() {
+    for (const CoreFactory& f : kCoreTable) {
+        const CoreProfile& p = f.profile;
+        if (p.option_rows.size() > kMaxOptionRows)
+            return false;
+        if (p.option_pages.size() > kMaxOptionPages)
+            return false;
+        for (const std::string_view title : p.option_pages) {
+            if (title.size() > kOptionTitleChars)
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(
+    option_tables_fit_the_crossing(),
+    "every registry row's option rows, option pages and page titles fit "
+    "kMaxOptionRows, kMaxOptionPages and kOptionTitleChars: the OSD cell truncates, "
+    "so a larger table would lose rows at run time"
 );
 
 consteval bool startup_settings_rows_declare_a_codec() {
@@ -889,16 +954,15 @@ consteval bool manifest_windows_fit_every_sourced_aperture() {
     for (const CoreFactory& f : kCoreTable) {
         if (f.profile.windows.size() > kMaxCoreWindows)
             return false;
-        for (const hal::FpgaAperture& ap : hal::kBoardApertures) {
-            if (ap.region.len == 0)
-                continue;
-            std::array<hal::FabricRegion, kMaxCoreWindows> rows{};
-            std::size_t n = 0;
-            for (const CoreWindowDecl& w : f.profile.windows)
-                rows[n++] = w.region;
-            if (!hal::fabric_rows_well_formed(std::span(rows).first(n), ap))
-                return false;
-        }
+        std::array<hal::FabricRegion, kMaxCoreWindows> rows{};
+        std::size_t n = 0;
+        for (const CoreWindowDecl& w : f.profile.windows)
+            rows[n++] = w.region;
+        const bool fits = hal::every_sourced_aperture([&](const hal::FpgaAperture& ap) {
+            return hal::fabric_rows_well_formed(std::span(rows).first(n), ap);
+        });
+        if (!fits)
+            return false;
         std::size_t feeders = 0;
         for (const CoreWindowDecl& w : f.profile.windows) {
             if (w.region.name == nullptr || *w.region.name == '\0')

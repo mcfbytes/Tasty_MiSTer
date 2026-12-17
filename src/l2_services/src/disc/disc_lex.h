@@ -11,6 +11,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "infra/ascii.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
@@ -36,10 +37,7 @@ inline constexpr std::string_view kExtCdg = ".cdg";
 }
 
 inline std::string_view lstrip(std::string_view s) noexcept {
-    std::size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
-        ++i;
-    return s.substr(i);
+    return infra::trim_start_matches(s, " \t");
 }
 
 inline constexpr std::size_t kNoDigitLimit = 0;

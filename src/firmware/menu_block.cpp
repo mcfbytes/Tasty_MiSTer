@@ -98,17 +98,18 @@ MenuBlock::MenuBlock(
       }},
 
       ui_model_{ui::MenuModel::Wiring{
-          .conf_str = parts.cells.conf_str,
-          .status = parts.wires.status,
-          .dip_labels = parts.session.link.dip_labels_cell(),
-          .dip_choices = parts.session.link.dip_choices_cell(),
-          .option = parts.wires.option,
+          .cells =
+              {.conf_str = parts.cells.conf_str,
+               .status = parts.wires.status,
+               .dip_labels = parts.session.link.dip_labels_cell(),
+               .dip_choices = parts.session.link.dip_choices_cell(),
+               .option = parts.wires.option,
+               .config_slot = parts.session.owner.config_slot_cell(),
+               .tx_digest = parts.cells.cheat_link.tx_digest_cell(),
+               .cheat_catalog = parts.cells.cheat_catalog,
+               .cheats = stores_.cheats_,
+               .identity = parts.session.link.identity()},
           .launcher = wires.launcher.launcher_state_,
-          .config_slot = parts.session.owner.config_slot_cell(),
-          .tx_digest = parts.cells.cheat_link.tx_digest_cell(),
-          .cheat_catalog = parts.cells.cheat_catalog,
-          .cheats = stores_.cheats_,
-          .identity = parts.session.link.identity(),
       }},
 
       ui_context_{
@@ -282,20 +283,20 @@ void MenuBlock::on_route_pages(app::ICmdVerbSink& route) noexcept {
 }
 
 void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
-    ui_context_.bt_reset_before_pair = c.values().bt_reset_before_pair != 0;
-    ui_context_.osd_rotation = proto::osd_rotation_of_ini(c.values().osd_rotate);
+    ui_context_.bt_reset_before_pair = c.bt_reset_before_pair();
+    ui_context_.osd_rotation = c.osd_rotation();
     ui_context_.menu = ui::menu_knobs_of(c);
     {
 
         const mister::SeatScope seeds_as_ui{mister::SeatTag::Ui};
         ui_model_.set_menu_knobs(ui_context_.menu);
     }
-    config_latch_.latch_font(c.values().font);
-    hps_fb_.set_shrink(app::FbShrink::of_ini(c.values().fb_size));
-    ui_sink_.set_log_file_entry(c.values().log_file_entry != 0);
+    config_latch_.latch_font(c.font());
+    hps_fb_.set_shrink(app::FbShrink::of_ini(c.fb_size_ini()));
+    ui_sink_.set_log_file_entry(c.log_file_entry());
     stores_.latch(c);
 
-    ui_model_.set_osd_style(c.values().osd_style == 1);
+    ui_model_.set_osd_style(c.hd_style());
     ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
     hd_.latch(c);
     connect_.latch(clock_);

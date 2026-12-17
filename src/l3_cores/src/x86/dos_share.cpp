@@ -10,8 +10,10 @@
 #include <utility>
 
 #include "infra/affine.h"
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
+#include "infra/opt_ref.h"
 #include "infra/span_cut.h"
 #include "svc/dir_entry.h"
 #include "svc/move_names.h"
@@ -150,13 +152,6 @@ void store_cut(
     std::unreachable();
 }
 
-[[nodiscard]] constexpr char upper(char c) noexcept {
-    constexpr std::string_view kLower = "abcdefghijklmnopqrstuvwxyz";
-    constexpr std::string_view kUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    const std::size_t at = kLower.find(c);
-    return at == std::string_view::npos ? c : kUpper[at];
-}
-
 }
 
 DosStamp DosShare::stamp_of_(const HostFileSandbox& share, std::string_view path) const noexcept {
@@ -212,10 +207,10 @@ Name83 Name83::of(std::string_view host_name) noexcept {
     }
     const std::size_t name_len = std::min(name.size(), kNameBytes);
     for (std::size_t i = 0; i < name_len; ++i)
-        out.text[i] = upper(name[i]);
+        out.text[i] = infra::ascii_upper(name[i]);
     const std::size_t ext_len = std::min(ext.size(), kExtBytes);
     for (std::size_t i = 0; i < ext_len; ++i)
-        out.text[kNameBytes + i] = upper(ext[i]);
+        out.text[kNameBytes + i] = infra::ascii_upper(ext[i]);
     return out;
 }
 
@@ -402,8 +397,8 @@ void DosShare::reset() noexcept {
     TASTY_SEAT_BODY(DosShare);
     locks_.clear();
     files_.clear();
-    next_lock_ = ShareLockKey{ShareLockKey::kFirst};
-    next_file_ = ShareFileKey{ShareFileKey::kFirst};
+    next_lock_ = ShareLockKey::first();
+    next_file_ = ShareFileKey::first();
 }
 
 ShareLockKey DosShare::add_lock_(DosToken token) {
@@ -833,7 +828,7 @@ DosShare::Reply DosShare::item_reply_(ShareLockKey key, DosCursor cursor) {
     const auto it = locks_.find(key);
     if (it == locks_.end())
         return failed_(DosError::NoMoreFiles);
-    if (const Item* item = cursor.in<Item>(it->second.items); item != nullptr) {
+    if (const infra::OptRef<const Item> item = cursor.in<Item>(it->second.items)) {
         return Reply{
             .body = Reply::Found{
                 .attr = item->attr,

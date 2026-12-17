@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/value_sheet_plan.h"
 
+#include "app/hd/page_description.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
-#include "ui/settings/hd_trial_plan.h"
+#include "ui/settings/setting_format.h"
 #include "ui/settings/setting_words.h"
 #include "ui/settings/settings_port.h"
 #include "svc/config/setting_traits.h"
@@ -11,7 +12,6 @@
 namespace mister::ui {
 namespace {
 
-constexpr std::string_view kInForce = "Current";
 constexpr std::string_view kDefaultLabel = "Default";
 constexpr std::string_view kResetLabel = "Reset this setting";
 
@@ -117,7 +117,7 @@ app::hd::PageDescription::Row ValueSheetPlan::ChoiceRow::describe(const RowCx&) 
     row.kind = app::hd::PageDescription::RowKind::Value;
     (void)row.label.assign(plan_.choice_(at_).label);
     if (plan_.in_force_(at_))
-        (void)row.value.assign(kInForce);
+        (void)row.value.assign(app::hd::PageDescription::Row::kInForce);
     const svc::SettingValue value = setting_choice_value(plan_.id_, plan_.choice_(at_));
     if (setting_value_is_unwired(plan_.id_, value)) {
         row.enabled = false;

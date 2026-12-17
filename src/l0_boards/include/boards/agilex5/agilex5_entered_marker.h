@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "boards/agilex5/agilex5_load_token.h"
@@ -14,6 +15,7 @@
 #include "hal/loader_decl.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
+#include "infra/inplace_vector.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
 
@@ -61,16 +63,15 @@ public:
     bool scanned = false;
 
     [[nodiscard]] std::span<const Found> markers() const noexcept {
-        return std::span<const Found>(found_).first(count_);
+        return std::span<const Found>(found_.data(), found_.size());
     }
 
 private:
     friend MarkerScan scan_markers(const hal::LoaderDecl& loader) noexcept;
 
-    [[nodiscard]] Found* next_() noexcept { return count_ < kMax ? &found_[count_++] : nullptr; }
+    [[nodiscard]] Found* next_() noexcept { return found_.try_push_back(Found{}); }
 
-    std::array<Found, kMax> found_{};
-    std::size_t count_ = 0;
+    infra::InplaceVector<Found, kMax> found_{};
 };
 
 [[nodiscard]] Ex<void> remove_marker(const infra::PathText& path) noexcept;

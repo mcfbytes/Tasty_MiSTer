@@ -355,7 +355,7 @@ std::optional<infra::ParkTimeout> SaveStageDirector::next_due() const noexcept {
     if (enabled_ && due_) {
         const auto left = *due_ - clock_.now();
         if (left > TimePoint::duration::zero())
-            probe = std::chrono::ceil<infra::ParkTimeout>(left);
+            probe = infra::park_timeout_for(left, infra::ParkTimeout::max());
     }
     const auto join = [&probe](infra::ParkTimeout p) {
         return probe ? std::min(*probe, p) : p;

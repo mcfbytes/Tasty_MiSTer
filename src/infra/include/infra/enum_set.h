@@ -81,6 +81,14 @@ public:
         return (bits_ & static_cast<Rep>(~other.bits_)) == 0;
     }
 
+    [[nodiscard]] constexpr bool contains(EnumSet other) const noexcept {
+        return other.is_subset(*this);
+    }
+
+    [[nodiscard]] constexpr bool intersects(EnumSet other) const noexcept {
+        return (bits_ & other.bits_) != 0;
+    }
+
     [[nodiscard]] constexpr Rep bits() const noexcept { return bits_; }
 
     friend constexpr bool operator==(EnumSet, EnumSet) noexcept = default;
@@ -104,5 +112,21 @@ private:
 
     Rep bits_ = 0;
 };
+
+namespace detail {
+enum class EnumSetProbe : std::uint8_t { A, B, C, kCount };
+using EnumSetProbes = EnumSet<EnumSetProbe>;
+}
+
+static_assert(
+    detail::EnumSetProbes::of({detail::EnumSetProbe::A, detail::EnumSetProbe::B})
+        .contains(detail::EnumSetProbes::of({detail::EnumSetProbe::A}))
+    && !detail::EnumSetProbes::of({detail::EnumSetProbe::A})
+            .contains(detail::EnumSetProbes::of({detail::EnumSetProbe::A, detail::EnumSetProbe::C}))
+    && detail::EnumSetProbes::of({detail::EnumSetProbe::A, detail::EnumSetProbe::B})
+           .intersects(detail::EnumSetProbes::of({detail::EnumSetProbe::B}))
+    && !detail::EnumSetProbes::of({detail::EnumSetProbe::A})
+            .intersects(detail::EnumSetProbes::of({detail::EnumSetProbe::C}))
+);
 
 }

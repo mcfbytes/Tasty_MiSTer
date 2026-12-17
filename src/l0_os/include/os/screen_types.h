@@ -2,6 +2,7 @@
 #pragma once
 
 #include <compare>
+#include <concepts>
 #include <cstdint>
 
 #include "infra/affine.h"
@@ -66,6 +67,13 @@ struct LineBytes {
     friend constexpr bool operator==(LineBytes, LineBytes) = default;
     friend constexpr auto operator<=>(LineBytes, LineBytes) = default;
 };
+
+template <class M>
+concept ScreenMeasure = std::same_as<M, ScreenColumns>
+    || std::same_as<M, ScreenLines>
+    || std::same_as<M, ScreenColumn>
+    || std::same_as<M, ScreenLine>
+    || std::same_as<M, LineBytes>;
 
 constexpr LineBytes ScreenColumns::packed_xrgb_line() const noexcept {
     constexpr infra::ByteCount kXrgbBytes{4};

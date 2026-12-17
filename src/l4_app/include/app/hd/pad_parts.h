@@ -4,26 +4,30 @@
 #include <cstdint>
 
 #include "app/hd/pad_part.h"
-#include "infra/message_sum.h"
+#include "infra/enum_set.h"
 
 namespace mister::app::hd {
 
-struct PadParts {
-    std::uint32_t v = 0;
-    [[nodiscard]] constexpr PadParts with(PadPart p) const noexcept;
-    [[nodiscard]] constexpr bool contains(PadPart p) const noexcept;
+class PadParts {
+public:
+    constexpr PadParts() noexcept = default;
 
-    [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
+    [[nodiscard]] constexpr PadParts with(PadPart p) const noexcept {
+        PadParts r = *this;
+        r.set_.insert(p);
+        return r;
+    }
+
+    [[nodiscard]] constexpr bool contains(PadPart p) const noexcept { return set_.contains(p); }
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return set_.is_empty(); }
 
     friend constexpr bool operator==(PadParts, PadParts) = default;
+
+private:
+    infra::EnumSet<PadPart, std::uint32_t> set_{};
 };
 
-constexpr PadParts PadParts::with(PadPart p) const noexcept {
-    return PadParts{v | (std::uint32_t{1} << infra::ordinal(p))};
-}
-
-constexpr bool PadParts::contains(PadPart p) const noexcept {
-    return (v & (std::uint32_t{1} << infra::ordinal(p))) != 0;
-}
+static_assert(sizeof(PadParts) == sizeof(std::uint32_t), "one bit per part in a word");
 
 }

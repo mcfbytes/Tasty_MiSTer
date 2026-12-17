@@ -105,16 +105,10 @@ private:
     [[nodiscard]] infra::OptRef<app::VideoFilterDesk> desk_() const noexcept;
 
     [[nodiscard]] bool horz_on_() const noexcept;
-    [[nodiscard]] bool gamma_on_() const noexcept;
-    [[nodiscard]] bool mask_on_() const noexcept;
     [[nodiscard]] std::string item_text_(Item item) const;
     [[nodiscard]] bool item_stippled_(Item item) const;
-    [[nodiscard]] std::string_view item_value_(Item item) const;
     [[nodiscard]] Transition select_(Item item);
-
-    void toggle_(Item item);
     void step_(Item item, CycleDir dir);
-    [[nodiscard]] Transition open_picker_(Item item);
     void track_viewport_() noexcept;
 
     [[nodiscard]] std::optional<Glyph> leftchar_of_(proto::OsdRow row) const noexcept;

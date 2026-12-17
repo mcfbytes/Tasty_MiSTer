@@ -116,7 +116,7 @@ proto::MailboxAct MsuMachine::next_(ActBytes bytes) noexcept {
         cursor_ += proto::FileSize{got};
     }
     ++counts_.sectors;
-    static_assert(msu::kSectorSize.block_bytes() == proto::kMailboxActBytes);
+    static_assert(msu::kSectorSize == proto::BlockSize{proto::kMailboxActBytes});
     const proto::MailboxAct::Download reply{
         .index = proto::WideIoIndex{msu::kAudioIndex},
         .len = proto::MailboxActLen::whole()

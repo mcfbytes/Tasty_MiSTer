@@ -411,8 +411,6 @@ private:
 
     void derive_enable_served_() noexcept;
 
-    static constexpr std::size_t kNodeNameCap = 48;
-
     void pin_sys_line_(os::UioLine line) noexcept;
 
     CoreBay& bay_;

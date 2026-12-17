@@ -129,7 +129,7 @@ Rung::Pass CompanionWalk::step(const RungEdges& edges, cores::ILadderHost& owner
     };
     switch (step(h)) {
         case Pass::Stepped:
-            return Rung::Pass::Moved;
+            return Rung::Pass::Stepped;
         case Pass::Waiting:
             return Rung::Pass::Waiting;
         case Pass::Done:

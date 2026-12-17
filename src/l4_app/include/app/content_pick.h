@@ -17,6 +17,7 @@
 #include "app/boot_restore.h"
 #include "app/companion_walk.h"
 #include "app/content_request.h"
+#include "app/core_loading.h"
 #include "app/core_scope.h"
 #include "app/event.h"
 #include "app/file_tx_level.h"
@@ -96,6 +97,7 @@ public:
 
     struct Out {
         std::optional<Errc> refuse{};
+        bool busy = false;
         std::optional<PickedLoad> run{};
         BeltOrders orders{};
     };
@@ -148,7 +150,6 @@ public:
         OwnerTally& owner_tally;
         ActKeys& act_keys;
         const proto::StatusCell& status_cell;
-        const BootRestore& boot_restore;
         hal::FpgaAperture aperture;
         WindowTally& windows;
 
@@ -165,21 +166,28 @@ public:
         UiRequest::Kind asked,
         const R& req,
         CorrelationTag tag,
-        const cores::tas::RamImageRecipe& ram_image
+        BootRestore restore,
+        const cores::tas::RamImageRecipe& ram_image,
+        CoreLoading::Phase loading
     );
 
-    [[nodiscard]] After run_attached_load(const PickedLoad& load, Host& host);
+    [[nodiscard]] After run_attached_load(
+        const PickedLoad& load,
+        CoreLoading::Phase loading,
+        Host& host
+    );
 
     [[nodiscard]] After order_row_content(
         const ContentRequest& cr,
         bool opensave,
         UiRequest::SaveChoice choice,
         CorrelationTag tag,
+        CoreLoading::Phase loading,
         Host& host
     );
 
-    [[nodiscard]] After launch_content(const ContentRequest& cr);
-    [[nodiscard]] After perform_content(const ContentRequest& req);
+    [[nodiscard]] After launch_content(const ContentRequest& cr, CoreLoading::Phase loading);
+    [[nodiscard]] After perform_content(const ContentRequest& req, CoreLoading::Phase loading);
 
     [[nodiscard]] Armed arm_loader(
         const ContentRequest& req,
@@ -299,7 +307,6 @@ private:
     OwnerTally& owner_tally_;
     ActKeys& act_keys_;
     const proto::StatusCell& status_cell_;
-    const BootRestore& boot_restore_;
     const hal::FpgaAperture aperture_;
     WindowTally& windows_;
     infra::OptRef<const OcramLaneWriter> lane_{};

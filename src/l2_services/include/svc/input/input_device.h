@@ -29,6 +29,7 @@
 #include "svc/input/device_facts.h"
 #include "svc/input/device_identity.h"
 #include "svc/input/device_report.h"
+#include "svc/input/held_keys.h"
 #include "svc/input/osd_combo.h"
 #include "svc/input/quirk_id.h"
 #include "svc/input/rumble_channel.h"
@@ -51,13 +52,11 @@ using AbsCodeBits = std::bitset<ABS_CNT>;
 
 inline constexpr EvdevCode kKeyEmuBase{EvdevCode::kKeyEmuBase};
 
-inline constexpr std::size_t kDownWords = 14;
 static_assert(
     kDownWords * 64u == 896u && 896u > EvdevCode::kKeyEmuBase + 2u * (kAxisCount - 1u) + 1u,
     "down_ must hold every KEY_EMU synthetic axis code "
     "(input.cpp:6113): 768 + 2*63 + 1 = 895"
 );
-static_assert(std::is_same_v<HeldKeys, KeyDownSet<kDownWords>>, "advanced rules read down_ whole");
 
 struct DeviceMaps {
     TASTY_SEAT_EXEMPT(component);
@@ -232,7 +231,7 @@ private:
     AxisSlots axes_{};
     KeyCodeBits key_bits_{};
     AbsCodeBits abs_bits_{};
-    KeyDownSet<kDownWords> down_{};
+    HeldKeys down_{};
     infra::IndexedArray<StickState, kSticks.size(), StickIndex> sticks_{};
     JoyMask joy_prev_{};
     JoyMask menu_prev_{};

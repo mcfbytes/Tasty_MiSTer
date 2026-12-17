@@ -10,7 +10,8 @@
 #include "app/pad_route.h"
 #include "app/types.h"
 #include "hal/spi_transport.h"
-#include "hal/boards_table.h"
+#include "hal/thread_map.h"
+#include "hal/types.h"
 #include "proto/link/core_session.h"
 #include "proto/link_router.h"
 #include "infra/prelude.h"
@@ -135,9 +136,7 @@ static_assert(
     "faster than it is drained."
 );
 static_assert(
-    hal::every_thread_map([](const hal::ThreadMap& m) {
-        return hal::seat_of(m, InputEmit::kSeat).cpu != hal::seat_of(m, SeatTag::Input).cpu;
-    }),
+    !hal::may_share_rt_cpu(SeatTag::Input),
     "item: the producer and the consumer of the input crossings sit on "
     "DIFFERENT cores — that is what makes every cell's wait-free "
     "single-writer discipline worth its cost, and what keeps "

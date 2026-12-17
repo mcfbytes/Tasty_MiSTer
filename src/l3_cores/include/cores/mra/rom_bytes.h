@@ -8,6 +8,7 @@
 #include <span>
 #include <utility>
 
+#include "cores/mra_types.h"
 #include "cores/types.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"

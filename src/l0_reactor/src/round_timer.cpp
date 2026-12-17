@@ -63,8 +63,11 @@ void RoundTimer::note_lifecycle(RoundLifecycle why) noexcept {
     lifecycle_ = lifecycle_.with(why);
 }
 
-std::int64_t RoundTimer::end(std::int64_t t_end_ns) noexcept {
-    const std::int64_t t = t_end_ns > 0 ? t_end_ns : last_mark_ns_;
+std::int64_t RoundTimer::end_at_last_mark() noexcept {
+    return end(last_mark_ns_);
+}
+
+std::int64_t RoundTimer::end(std::int64_t t) noexcept {
     if (!in_round_)
         return t;
     mark(RoundSegment::Tail, t);

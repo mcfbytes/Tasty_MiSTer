@@ -14,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "svc/input/engine_types.h"
+#include "svc/input/held_keys.h"
 #include "svc/input/packed_keys.h"
 #include "svc/types.h"
 
@@ -23,8 +24,6 @@ struct ButtonMap;
 class MapStore;
 struct DeviceIdentity;
 struct DeviceReport;
-
-using HeldKeys = KeyDownSet<14>;
 
 inline constexpr std::size_t kAdvancedCodes = 4;
 using AdvancedCodes = std::array<EvdevCode, kAdvancedCodes>;

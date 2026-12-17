@@ -13,6 +13,7 @@
 #include "cores/mra/mra_doc.h"
 #include "cores/mra/rom.h"
 #include "cores/mra/rom_node.h"
+#include "cores/mra_types.h"
 #include "infra/ascii.h"
 #include "infra/prelude.h"
 

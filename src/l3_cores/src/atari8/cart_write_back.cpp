@@ -6,6 +6,7 @@
 
 #include "cores/atari8/atari8_wire.h"
 #include "cores/atari8/cart_form.h"
+#include "cores/atari8/cart_kib.h"
 #include "cores/atari8/cart_layout.h"
 #include "infra/message_sum.h"
 
@@ -26,7 +27,6 @@ constexpr proto::FileSize kActBytes{proto::kMailboxActBytes};
 constexpr proto::FileSize kCorina512Image{0x8'2000};
 constexpr proto::FileSize kCorina1024Image{0x10'2000};
 
-constexpr proto::FileSize kKib{0x400};
 constexpr proto::FileOffset kCarChecksum{8};
 
 [[nodiscard]] Atari8Address cart_base(CartSlot slot) noexcept {
@@ -215,7 +215,7 @@ std::optional<CartWriteBack::Save> CartWriteBack::save_of_(CartSlot slot) noexce
     if (!size)
         return std::nullopt;
     Save s{.slot = slot, .end = proto::kFileStart + *size, .memory = cart_base(slot)};
-    s.car = size->bytes_past_whole(kKib) == kCarHeaderBytes;
+    s.car = size->bytes_past_whole(CartKib::kKib) == kCarHeaderBytes;
     s.at = s.car ? proto::kFileStart + kCarHeaderBytes : proto::kFileStart;
     const proto::FileSize body = s.end - s.at;
     if (body == kCorina512Image || body == kCorina1024Image) {

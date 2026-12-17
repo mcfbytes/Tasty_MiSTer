@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "hal/axi.h"
+#include "hal/board_apertures.h"
 #include "hal/board_profile.h"
 #include "hal/fact.h"
 #include "hal/irq_pin.h"
@@ -58,9 +59,6 @@ static_assert(
 );
 
 inline constexpr std::array<RegionDecl, kRegionCount> kDe10Regions{{
-    {regions::kMinimigShare, ApertureSide::Inside},
-    {regions::kX86Share, ApertureSide::Inside},
-    {regions::kX86Mem, ApertureSide::Inside},
     {regions::kNicMailbox, ApertureSide::Below},
     {regions::kVideoFb, ApertureSide::Inside},
     {regions::kScalerOut, ApertureSide::Inside},
@@ -103,7 +101,7 @@ inline constexpr BoardProfile kDe10Profile{
             .region = {os::PhysAddr{0xFFFF'0000u}, 0xF000u, "ocram"},
             .uio_name = "mister_ocram"
         },
-    .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De10Nano)],
+    .fpga_mem = aperture_of(BoardId::De10Nano),
     .regions = kDe10Regions,
     .f2h_lines = os::F2hLineCount{64u},
     .doorbells =
@@ -179,7 +177,7 @@ consteval BoardProfile placeholder_row(
         .pair = std::monostate{},
         .lw_window = WindowId{},
         .ocram_window = kUnmeasured,
-        .fpga_mem = kBoardApertures[std::to_underlying(id)],
+        .fpga_mem = aperture_of(id),
         .regions = regions::kUnsourced,
         .f2h_lines = kUnmeasured,
         .doorbells = {},
@@ -297,7 +295,7 @@ inline constexpr BoardProfile kDe25Profile{
         .uio_name = "mister_ocram",
         .missed_stop = MissedStopProof::LoadRefused
     }},
-    .fpga_mem = kBoardApertures[std::to_underlying(BoardId::De25Nano)],
+    .fpga_mem = aperture_of(BoardId::De25Nano),
     .regions = kDe25Regions,
 
     .f2h_lines = Provisional{os::F2hLineCount{64u}},
@@ -412,7 +410,7 @@ static_assert(boards_in_id_order(), "board rows must be in BoardId enum order");
 consteval bool boards_carry_the_published_aperture() {
     for (std::size_t i = 0; i < kBoardTable.size(); ++i) {
         const FpgaAperture& have = kBoardTable[i]->fpga_mem;
-        const FpgaAperture& want = kBoardApertures[i];
+        const FpgaAperture& want = aperture_of(kBoardTable[i]->id);
         if (have.region.phys != want.region.phys
             || have.region.len != want.region.len
             || have.mask != want.mask
@@ -425,7 +423,7 @@ consteval bool boards_carry_the_published_aperture() {
 
 static_assert(
     boards_carry_the_published_aperture(),
-    "every board row's fpga_mem must be its kBoardApertures entry"
+    "every board row's fpga_mem must be its aperture_of(id)"
 );
 
 consteval bool boards_regions_are_on_their_side() {

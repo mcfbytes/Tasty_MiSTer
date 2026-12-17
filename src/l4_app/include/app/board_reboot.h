@@ -32,7 +32,7 @@ class BoardReboot final {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    static constexpr unsigned kSettleMs = 500;
+    static constexpr std::chrono::milliseconds kSettleMs{500};
 
     BoardReboot(
         const os::IClock& clock,
@@ -73,8 +73,8 @@ public:
         infra::Tally reboot_commit_expiries{};
     };
 
-    static constexpr std::int64_t kDrainBoundNs = 5'000'000'000;
-    static_assert(proto::kRebootCommitBound == std::chrono::nanoseconds{kDrainBoundNs});
+    static constexpr std::chrono::nanoseconds kDrainBoundNs{5'000'000'000};
+    static_assert(proto::kRebootCommitBound == kDrainBoundNs);
 
     void settle(bool cold);
 

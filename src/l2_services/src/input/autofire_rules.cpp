@@ -112,11 +112,6 @@ AutofireRate off_rate() noexcept {
     return off;
 }
 
-template <std::size_t N>
-std::string_view cfg_text(const char (&field)[N]) noexcept {
-    return std::string_view{field, ::strnlen(field, N)};
-}
-
 }
 
 CycleFrames CycleFrames::of_hz(float hz) noexcept {
@@ -164,11 +159,11 @@ AutofireRates AutofireRates::parse(std::string_view text) noexcept {
     return out;
 }
 
-AutofireRules parse_autofire_rules(const ConfigValues& v) noexcept {
+AutofireRules parse_autofire_rules(const ConfigSnapshot& cfg) noexcept {
     AutofireRules out{};
-    out.disabled = v.disable_autofire != 0;
-    out.rates = AutofireRates::parse(cfg_text(v.autofire_rates));
-    out.on_directions = v.autofire_on_directions != 0;
+    out.disabled = cfg.disable_autofire();
+    out.rates = AutofireRates::parse(cfg.autofire_rates());
+    out.on_directions = cfg.autofire_on_directions();
     return out;
 }
 

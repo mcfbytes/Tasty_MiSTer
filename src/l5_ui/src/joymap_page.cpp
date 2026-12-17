@@ -65,16 +65,6 @@ constexpr proto::OsdRow kFinishRow{9};
 
 constexpr svc::EvdevCode kAxisEntry{2};
 
-svc::input::DeviceIdentity identity_of(const app::input::CaptureHit& hit) {
-    svc::input::DeviceIdentity id{};
-    id.vid = hit.vid;
-    id.pid = hit.pid;
-    id.id = std::string(hit.id.view());
-    id.unique_hash = hit.unique_hash;
-    id.unique_filenames = hit.unique_filenames;
-    return id;
-}
-
 static_assert(
     kMaxNames * decltype(JoyMapPrompt::name)::kCapacity + (kMaxNames - 1)
     <= app::SessionIdentity::kJNamesCap - 1
@@ -345,11 +335,7 @@ Transition JoyMapPage::on_tick(PageContext&) {
         return Transition{};
     if (!lock_) {
         lock_ = hit;
-        svc::input::DeviceIdentity id{};
-        id.vid = hit.vid;
-        id.pid = hit.pid;
-        id.id = std::string(hit.id.view());
-        wizard_.on_device(id);
+        wizard_.on_device(hit.identity());
     } else if (hit.device_ordinal != lock_->device_ordinal || hit.id.view() != lock_->id.view()) {
 
         arm_next();
@@ -383,11 +369,7 @@ bool JoyMapPage::wizard_advance_into(svc::input::MappingWizard::Step want) {
 }
 
 void JoyMapPage::rebegin() {
-    svc::input::DeviceIdentity id{};
-    id.vid = lock_->vid;
-    id.pid = lock_->pid;
-    id.id = std::string(lock_->id.view());
-    wizard_.begin(id, svc::input::MapKind::Joystick);
+    wizard_.begin(lock_->identity(), svc::input::MapKind::Joystick);
 }
 
 template <class Visit>
@@ -495,9 +477,9 @@ bool JoyMapPage::walk(PageWalk& out) const {
     }
 
     RowCount hd_total{};
-    const std::size_t hd_cap = std::min<std::size_t>(
-        kMaxPageRows,
-        out.count().size() + app::hd::PageDescription::kMaxRows
+    const RowCount hd_cap = std::min(
+        kMaxPageRowCount,
+        out.count() + RowCount::truncating(app::hd::PageDescription::kMaxRows)
     );
     for (const Drawn& row : drawn) {
         std::string_view text{row.text};
@@ -506,7 +488,7 @@ bool JoyMapPage::walk(PageWalk& out) const {
         if (text.empty() || row.role == RowRole::Legend)
             continue;
         hd_total += kOneRow;
-        if (out.count().size() >= hd_cap)
+        if (out.count() >= hd_cap)
             continue;
         PageRow r;
         r.has_hd = true;
@@ -518,7 +500,7 @@ bool JoyMapPage::walk(PageWalk& out) const {
     const std::size_t captured = cur_ < prompts_.size() ? cur_ : prompts_.size();
     for (std::size_t i = captured; i-- > 0;) {
         hd_total += kOneRow;
-        if (out.count().size() >= hd_cap)
+        if (out.count() >= hd_cap)
             continue;
         PageRow r;
         r.has_hd = true;
@@ -553,7 +535,7 @@ bool persist_joymap(
     map.kind = svc::input::MapKind::Joystick;
     map.blob.resize(words.size() * sizeof(std::uint32_t));
     infra::store_le_run<std::uint32_t>(words, std::span<std::byte>{map.blob});
-    const auto encoded = svc::input::MapStore::encode(core, identity_of(lock), map, lock.mod);
+    const auto encoded = svc::input::MapStore::encode(core, lock.identity(), map, lock.mod);
 
     return encoded
         && writes.arm(
@@ -570,8 +552,7 @@ std::optional<JoyMapBlob> load_joymap(
 ) {
     if (lock.id_clipped)
         return std::nullopt;
-    const auto loaded = svc::input::MapStore{files}
-                            .load_joy_words(core, identity_of(lock), lock.mod);
+    const auto loaded = svc::input::MapStore{files}.load_joy_words(core, lock.identity(), lock.mod);
     if (!loaded)
         return std::nullopt;
     static_assert(svc::kJoyWords == JoyMapBlob::kWords, "a map file is one blob");

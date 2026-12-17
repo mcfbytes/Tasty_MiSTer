@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,11 @@ public:
     }
 
     [[nodiscard]] constexpr std::size_t pad() const noexcept { return v; }
+
+    template <class T>
+    [[nodiscard]] constexpr const T& row_in(const std::array<T, kPads>& pads) const noexcept {
+        return pads[v];
+    }
 
     friend constexpr bool operator==(RumbleArg, RumbleArg) = default;
 

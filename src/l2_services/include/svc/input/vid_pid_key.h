@@ -58,4 +58,20 @@ static_assert(
     "vid() and pid() are the halves `of` packs"
 );
 
+struct VidPidPattern {
+    std::optional<Vid> vid{};
+    std::optional<Pid> pid{};
+
+    [[nodiscard]] constexpr bool matches(VidPidKey key) const noexcept {
+        return (!vid || *vid == key.vid()) && (!pid || *pid == key.pid());
+    }
+};
+
+static_assert(
+    VidPidPattern{.vid = Vid{0x2341}}.matches(VidPidKey::of(Vid{0x2341}, Pid{0x0043}))
+        && !VidPidPattern{.vid = Vid{0x2341}, .pid = Pid{0x0043}}
+                .matches(VidPidKey::of(Vid{0x2341}, Pid{0x0044})),
+    "an absent half is any value; a present half is exact"
+);
+
 }

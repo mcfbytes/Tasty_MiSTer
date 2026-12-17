@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "hal/link_halves.h"
+#include "hal/types.h"
 #include "os/types.h"
 
 namespace mister::app {
@@ -39,10 +40,6 @@ hal::LinkWord format_word(hal::FbLayout layout) noexcept {
     return hal::LinkWord{static_cast<std::uint16_t>(kFbEn | sc)};
 }
 
-hal::LinkWord field_word(std::uint32_t n) noexcept {
-    return hal::LinkHalves::of(n).low;
-}
-
 }
 
 Ex<void> LinkFbScanout::show(const hal::FbPicture& picture) {
@@ -57,13 +54,13 @@ Ex<void> LinkFbScanout::show(const hal::FbPicture& picture) {
         format_word(picture.layout),
         addr.low,
         addr.high,
-        field_word(picture.width.v),
-        field_word(picture.height.v),
-        field_word(box.x0.v),
-        field_word(box.x1.v),
-        field_word(box.y0.v),
-        field_word(box.y1.v),
-        field_word(picture.stride.v),
+        hal::LinkWord::low_half_of(picture.width),
+        hal::LinkWord::low_half_of(picture.height),
+        hal::LinkWord::low_half_of(box.x0),
+        hal::LinkWord::low_half_of(box.x1),
+        hal::LinkWord::low_half_of(box.y0),
+        hal::LinkWord::low_half_of(box.y1),
+        hal::LinkWord::low_half_of(picture.stride),
     };
     return wire_.publish(proto::UioOp::SetFbuf, words);
 }

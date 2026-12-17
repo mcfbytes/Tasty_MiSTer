@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "cores/snes/snes_header_fields.h"
+#include "cores/snes_types.h"
 #include "cores/types.h"
 #include "infra/endian.h"
 #include "proto/types.h"

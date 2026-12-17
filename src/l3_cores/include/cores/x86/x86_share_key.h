@@ -2,19 +2,19 @@
 #pragma once
 
 #include <cstdint>
-#include <limits>
 #include <span>
 
 #include "infra/endian.h"
+#include "infra/serial.h"
 
 namespace mister::cores::x86 {
 
 template <class Kind>
 struct ShareKey {
-    static constexpr std::uint16_t kFirst = 1;
-    static constexpr std::uint16_t kLast = std::numeric_limits<std::uint16_t>::max();
-
     std::uint16_t v = 0;
+    using serial_rule = infra::serial::SkipZero<std::uint16_t>;
+
+    [[nodiscard]] static constexpr ShareKey first() noexcept { return ShareKey{1}; }
 
     [[nodiscard]] static constexpr ShareKey decode(std::span<const std::byte> bytes) noexcept {
         if (bytes.size() < sizeof(std::uint16_t))
@@ -22,9 +22,7 @@ struct ShareKey {
         return ShareKey{infra::load_le<std::uint16_t>(bytes.first<sizeof(std::uint16_t)>())};
     }
 
-    [[nodiscard]] constexpr ShareKey next() const noexcept {
-        return ShareKey{v == kLast ? kFirst : static_cast<std::uint16_t>(v + 1u)};
-    }
+    [[nodiscard]] constexpr ShareKey next() const noexcept { return infra::serial::next(*this); }
 
     constexpr void store(std::span<std::byte, 2> out) const noexcept {
         infra::store_le<std::uint16_t>(out, v);

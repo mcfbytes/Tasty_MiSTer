@@ -23,6 +23,7 @@
 #include "stack_extent.h"
 #include "topology_outcome.h"
 #include "wedge_record.h"
+#include "seat_set.h"
 #include "board_parts.h"
 #include "census.h"
 #include "fabric_gate.h"
@@ -43,6 +44,7 @@
 #include "infra/persist.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/seat.h"
+#include "infra/seat_set.h"
 #include "hal/board_profile.h"
 #include "hal/board_windows.h"
 #include "hal/boards_table.h"
@@ -99,17 +101,15 @@ constinit app::LogLane rt_lane TASTY_PERSIST(proc, main_rt_lane){};
 
 constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt_lane.producer()};
 
-[[noreturn]] void exit_io_wedged(const fw::ThreadAssembly& assembly, const fw::SessionMode& mode) {
-    infra::JsonOut out;
-    to_json(
-        out,
-        fw::WedgeRecord{
-            .seat = SeatTag::Io,
-            .tid = assembly.tid(SeatTag::Io),
-            .at = fw::WedgeAt::Io
-        }
-    );
-    mode.voice().wedged(out.take_line());
+[[noreturn]] void exit_poisoned(const fw::ThreadAssembly& assembly, const fw::SessionMode& mode) {
+    const infra::SeatSet poisoned = assembly.poisoned();
+    for (const SeatTag s : fw::kJoinOrder) {
+        if (!poisoned.contains(s))
+            continue;
+        infra::JsonOut out;
+        to_json(out, fw::WedgeRecord{.seat = s, .tid = assembly.tid(s), .at = fw::WedgeAt::Io});
+        mode.voice().wedged(out.take_line());
+    }
     ::_exit(fw::kRtWedgeExitStatus);
 }
 
@@ -538,6 +538,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .link_lender = parts_->link_lender(),
             .lw_reach = parts_->lw_reach(),
             .scanout_ask = parts_->scanout_ask(),
+            .pixel_clock_reach = parts_->pixel_clock_reach(),
             .regions = board.regions,
             .doorbells = board.doorbells,
             .doorbell_nodes = hal::doorbell_nodes(board),
@@ -602,8 +603,8 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
         assembly.stop();
         if (auto j = assembly.join(); !j)
             report("ThreadAssembly::join", j.error());
-        if (assembly.io_wedged())
-            exit_io_wedged(assembly, mode_);
+        if (!assembly.poisoned().is_empty())
+            exit_poisoned(assembly, mode_);
         return exit_.fail();
     }
 
@@ -624,8 +625,8 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
     assembly.stop();
     if (auto j = assembly.join(); !j)
         report("ThreadAssembly::join", j.error());
-    if (assembly.io_wedged())
-        exit_io_wedged(assembly, mode_);
+    if (!assembly.poisoned().is_empty())
+        exit_poisoned(assembly, mode_);
     return stopping;
 }
 
@@ -680,8 +681,8 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
     if (auto j = assembly.join(); !j) {
         report("ThreadAssembly::join", j.error());
     }
-    if (assembly.io_wedged())
-        exit_io_wedged(assembly, mode_);
+    if (!assembly.poisoned().is_empty())
+        exit_poisoned(assembly, mode_);
     if (!ran)
         report("RtMain::start", ran.error());
 

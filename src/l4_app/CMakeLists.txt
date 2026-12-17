@@ -10,6 +10,7 @@ add_custom_command(
 set_source_files_properties("${_tasty_logo_table}" PROPERTIES GENERATED TRUE)
 
 add_library(mister_app_base STATIC
+  src/core_names_load.cpp
   src/play_refusal.cpp
   src/remembered_path.cpp
   src/replay_status.cpp
@@ -33,6 +34,7 @@ add_library(mister_app_channels STATIC
   src/core_frame_counter.cpp
   src/core_input_binding.cpp
   src/file_bytes.cpp
+  src/host_vitals.cpp
   src/identity_latch.cpp
   src/link_router.cpp
   src/screenshot_pump.cpp
@@ -136,10 +138,13 @@ target_link_libraries(mister_app_replay
 
 add_library(mister_app_input STATIC
   src/input/autofire.cpp
+  src/input/bt_idle_watch.cpp
   src/input/capture_frame.cpp
   src/input/device_roster.cpp
+  src/input/roster_publisher.cpp
   src/input/host_led_watch.cpp
   src/input/input_build.cpp
+  src/input/input_capture.cpp
   src/input/input_decode.cpp
   src/input/input_emit.cpp
   src/input/input_epoll.cpp
@@ -190,6 +195,7 @@ add_library(mister_app STATIC
   src/companion_walk.cpp
   src/config_apply.cpp
   src/host_settings_writer.cpp
+  src/host_settings_desk.cpp
   src/content_pick.cpp
   src/load_belt.cpp
   src/ladder_host_adapter.cpp
@@ -301,11 +307,14 @@ add_library(mister_app STATIC
   src/cec_pump.cpp
   src/video_filter_desk.cpp
   src/video_ini.cpp
+  src/mode_resolver.cpp
   src/video_pump.cpp
   src/video_pump_cec.cpp
   src/video_pump_display.cpp
   src/video_pump_picture.cpp
   src/video_pump_vrr.cpp
+  src/vrr_link.cpp
+  src/scaling_desk.cpp
   src/video_wire.cpp
   src/window_job_service.cpp
   src/save_state_attach.cpp
@@ -362,6 +371,8 @@ tasty_add_header_checks(tasty_app_connect_header_checks LIB mister_app_connect H
   app/connect/view_mark.h
 )
 tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
+  app/load_request.h
+  app/core_loading.h
   app/percents.h
   app/ratio.h
   app/frame_ticks.h
@@ -397,6 +408,9 @@ tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
   app/remembered_path.h
   app/session_identity.h
   app/xml_kind.h
+  app/browse_source.h
+  app/core_names_load.h
+  app/vfs_browse_source.h
 )
 tasty_add_header_checks(tasty_app_display_header_checks LIB mister_app_display HEADERS
   app/block_fb_scanout.h
@@ -428,6 +442,7 @@ tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels
   app/event_sink.h
   app/file_bytes.h
   app/file_intern.h
+  app/save_ref.h
   app/load_estimate.h
   app/frame_demand.h
   app/game_id_pump.h
@@ -622,15 +637,18 @@ tasty_add_header_checks(tasty_app_replay_header_checks LIB mister_app_replay HEA
 tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADERS
   app/input/axis_level.h
   app/input/bt_idle_cell.h
+  app/input/bt_idle_watch.h
   app/input/capture_arm.h
   app/input/capture_frame.h
   app/input/capture_hit.h
   app/input/device_input_state.h
   app/input/device_roster.h
   app/input/roster_entry.h
+  app/input/roster_publisher.h
   app/input/device_table_loans.h
   app/input/host_led_watch.h
   app/input/input_build.h
+  app/input/input_capture.h
   app/input/input_decode.h
   app/input/input_decode_tally.h
   app/input/input_emit.h
@@ -691,6 +709,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/recorder_control.h
   app/board_ops.h
   app/host_settings_writer.h
+  app/host_settings_desk.h
   app/host_settings_paths.h
   app/cheat_record.h
   app/cheat_row.h
@@ -731,7 +750,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/info_sink.h
   app/info_origin.h
   app/map_save_verdict.h
-  app/load_request.h
   app/mgl.h
   app/mgl_player.h
   app/mgl_pump.h
@@ -808,6 +826,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/file_tx_pieces.h
   app/aperture_window_map.h
   app/file_tx_level.h
+  app/session_level.h
   app/load_ladder.h
   app/manifest_ladder.h
   app/load_window.h
@@ -887,7 +906,10 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/staged_frame_dispatch.h
   app/video_filter_desk.h
   app/video_ini.h
+  app/mode_resolver.h
   app/video_pump.h
+  app/vrr_link.h
+  app/scaling_desk.h
   app/video_wire.h
   app/act_keys.h
   app/all_leases_home.h
@@ -930,7 +952,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/retiree.h
   app/sdram_size_code.h
   app/session_tally.h
-  app/start_in_flight.h
   app/switch_phase.h
   app/tx_digest_cell.h
   app/uart_handoff_dispatch.h

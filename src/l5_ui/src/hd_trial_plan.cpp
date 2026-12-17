@@ -50,24 +50,6 @@ svc::SettingValue tried_value(svc::SettingId id, const svc::IniEdit& edit) {
 
 }
 
-Transition open_trial(
-    SettingAccess& access,
-    svc::SettingId id,
-    const svc::SettingEdit& edit,
-    const svc::IniScope& scope
-) {
-    const infra::OptRef<SettingsPort> port = access.port();
-    const std::optional<HdTrialPlan::Time> now = access.now();
-    if (!access.shown(id).enabled || !port || !now) {
-        access.count_refusal();
-        return Transition{};
-    }
-    const svc::IniEdit ask{.id = id, .scope = scope, .edit = edit};
-    if (!port->trial().begin(ask, *now))
-        return Transition{};
-    return Transition::push(PageId::HdTrial, PageArg{id});
-}
-
 HdTrialPlan::HdTrialPlan(const HdPlanInputs& in, svc::SettingId id)
     : id_(id),
       port_(in.ctx.settings),

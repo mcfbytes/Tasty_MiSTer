@@ -12,18 +12,14 @@ namespace {
 constexpr char kPrintableFirst = ' ';
 constexpr char kPrintableLast = '~';
 
-[[nodiscard]] Error invalid() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 }
 
 Ex<Passphrase> Passphrase::parse(std::string_view text) noexcept {
     if (text.size() < kMinBytes || text.size() > kMaxBytes)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     for (const char c : text) {
         if (c < kPrintableFirst || c > kPrintableLast)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
     }
     Passphrase out;
     std::memcpy(out.text_.data(), text.data(), text.size());

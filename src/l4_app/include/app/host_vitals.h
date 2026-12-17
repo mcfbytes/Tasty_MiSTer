@@ -5,15 +5,18 @@
 #include <cstddef>
 #include <optional>
 #include <type_traits>
-#include <utility>
 
 #include "app/status_demand.h"
-#include "infra/opt_ref.h"
 #include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/telemetry.h"
-#include "os/host_values.h"
+#include "infra/seat_owner_diag.h"
+#include "infra/seat_owner_ui.h"
+#include "infra/xthread/demand_status.h"
+#include "os/card_name.h"
+#include "os/host_types.h"
+#include "os/mount_row.h"
+#include "os/time_facts.h"
 #include "proto/types.h"
 
 namespace mister::app {
@@ -57,103 +60,22 @@ struct HostVitals {
 
 static_assert(std::is_trivially_copyable_v<HostVitals>);
 
-using HostVitalsCell = xthread::Telemetry<HostVitals, SeatTag::Diag>;
+using HostVitalsChannel = xthread::
+    DemandStatus<StatusDemand, seat_owner::Ui, HostVitals, seat_owner::Diag>;
+using HostVitalsCell = HostVitalsChannel::StatusCell;
 
-class HostVitalsChannel {
-    TASTY_SEAT_MEDIATOR(Ui, Diag);
+}
 
-    struct Cells {
-        HostVitalsCell vitals{};
-        StatusDemandCell demand{};
-    };
+namespace mister::infra::xthread {
 
-public:
-    class Viewer {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        Viewer() noexcept = default;
-
-        [[nodiscard]] explicit operator bool() const noexcept { return cells_.has_value(); }
-
-        void want(StatusDemand demand) noexcept {
-            if (!cells_.has_value() || (published_ && demand == last_))
-                return;
-            cells_->demand.publish(demand);
-            last_ = demand;
-            published_ = true;
-        }
-
-        [[nodiscard]] std::optional<HostVitals> take() noexcept {
-            return cells_.has_value() ? vitals_.take_if_changed(cells_->vitals) : std::nullopt;
-        }
-
-        [[nodiscard]] bool pending() const noexcept {
-            return cells_.has_value() && vitals_.unread(cells_->vitals);
-        }
-
-    private:
-        friend class HostVitalsChannel;
-
-        explicit Viewer(Cells& cells) noexcept : cells_(cells) {}
-
-        infra::OptRef<Cells> cells_{};
-        HostVitalsCell::Reader vitals_{};
-        StatusDemand last_{};
-        bool published_ = false;
-    };
-
-    class Server {
-        TASTY_SEAT_RESIDENT(Diag);
-
-    public:
-        Server() noexcept = default;
-
-        [[nodiscard]] explicit operator bool() const noexcept { return cells_.has_value(); }
-
-        [[nodiscard]] StatusDemand demand() noexcept {
-            if (!cells_.has_value())
-                return StatusDemand{};
-            if (const std::optional<StatusDemand> d = demand_.take_if_changed(cells_->demand))
-                newest_ = *d;
-            return newest_;
-        }
-
-        void publish(const HostVitals& v) noexcept {
-            if (cells_.has_value())
-                cells_->vitals.publish(v);
-        }
-
-    private:
-        friend class HostVitalsChannel;
-
-        explicit Server(Cells& cells) noexcept : cells_(cells) {}
-
-        infra::OptRef<Cells> cells_{};
-        StatusDemandCell::Reader demand_{};
-        StatusDemand newest_{};
-    };
-
-    HostVitalsChannel() noexcept = default;
-    HostVitalsChannel(const HostVitalsChannel&) = delete;
-    HostVitalsChannel& operator=(const HostVitalsChannel&) = delete;
-
-    [[nodiscard]] Viewer viewer() noexcept {
-        if (std::exchange(viewer_minted_, true))
-            return Viewer{};
-        return Viewer{cells_};
-    }
-
-    [[nodiscard]] Server server() noexcept {
-        if (std::exchange(server_minted_, true))
-            return Server{};
-        return Server{cells_};
-    }
-
-private:
-    Cells cells_{};
-    bool viewer_minted_ = false;
-    bool server_minted_ = false;
-};
-
+extern template class DemandViewer<
+    app::StatusDemand,
+    seat_owner::Ui,
+    app::HostVitals,
+    seat_owner::Diag>;
+extern template class DemandServer<
+    app::StatusDemand,
+    seat_owner::Ui,
+    app::HostVitals,
+    seat_owner::Diag>;
 }

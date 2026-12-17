@@ -16,8 +16,9 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/types.h"
-#include "svc/disc/chd_prefetch.h"
-#include "svc/disc/disc_engine.h"
+#include "svc/disc/disc_holder.h"
+#include "svc/disc/toc.h"
+#include "svc/disc/track.h"
 #include "svc/file.h"
 #include "svc/storage_backend.h"
 #include "svc/vfs.h"
@@ -94,8 +95,7 @@ private:
     std::unique_ptr<svc::IFile> file_;
     Layout layout_{};
 
-    svc::disc::ChdPrefetch prefetch_;
-    std::optional<svc::disc::DiscEngine> engine_;
+    svc::disc::DiscHolder disc_;
 
     std::array<std::byte, kMcdaTocBytes> toc_block_{};
     std::optional<svc::disc::Track> data_track_;

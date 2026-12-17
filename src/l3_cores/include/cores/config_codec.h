@@ -3,7 +3,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <optional>
 #include <span>
+#include <type_traits>
 
 #include "cores/config_blob.h"
 #include "cores/config_fit.h"
@@ -54,5 +57,29 @@ protected:
     IConfigCodec(const IConfigCodec&) = default;
     IConfigCodec& operator=(const IConfigCodec&) = default;
 };
+
+template <class C>
+    requires std::is_trivially_copyable_v<C>
+[[nodiscard]] std::optional<C> decode(std::span<const std::byte> value) noexcept {
+    if (value.size() != sizeof(C))
+        return std::nullopt;
+    C v{};
+    std::memcpy(&v, value.data(), sizeof v);
+    return v;
+}
+
+template <class C>
+    requires requires(const C& c, std::span<std::byte, C::kBytes> img) { c.encode(img); }
+[[nodiscard]] std::span<const std::byte> encode_config(
+    std::span<const std::byte> value,
+    std::span<std::byte> dst
+) noexcept {
+    const std::optional<C> v = decode<C>(value);
+    if (!v || dst.size() < C::kBytes)
+        return {};
+    const std::span<std::byte, C::kBytes> img = dst.first<C::kBytes>();
+    v->encode(img);
+    return img;
+}
 
 }

@@ -73,7 +73,7 @@ public:
 
     [[nodiscard]] const IdeChannelRow& row() const noexcept { return row_; }
 
-    [[nodiscard]] Tray tray(IdeDriveSelect drive) const noexcept { return tray_.at(drive); }
+    [[nodiscard]] Tray tray(IdeDriveSelect drive) const noexcept { return units_.at(drive).tray; }
 
     [[nodiscard]] infra::Tally unknown_requests() const noexcept { return unknown_; }
 
@@ -83,6 +83,14 @@ public:
 
 private:
     static constexpr proto::FileSize kSidecarBytes{4096};
+
+    struct UnitState {
+        infra::PathText configured{};
+        infra::PathText mounted{};
+        bool armed = false;
+        Tray tray{};
+        bool allow = false;
+    };
 
     enum class MountWhen : std::uint8_t { Reset, AtOnce };
 
@@ -95,7 +103,7 @@ private:
     void latch_hot_swap_(const proto::user_io::PollFrame& block) noexcept;
 
     [[nodiscard]] bool hot_swap_allowed_(IdeDriveSelect drive) const noexcept {
-        return allow_.at(drive);
+        return units_.at(drive).allow;
     }
 
     [[nodiscard]] Tray empty_tray_(IdeDriveSelect drive) const noexcept {
@@ -110,11 +118,7 @@ private:
     std::optional<svc::CardWriter> card_;
     std::span<const svc::DiskFormatRow> formats_;
     const IGeometryRule& geometry_;
-    DrivePair<infra::PathText> configured_{};
-    DrivePair<infra::PathText> mounted_{};
-    DrivePair<bool> armed_{};
-    DrivePair<Tray> tray_{};
-    DrivePair<bool> allow_{};
+    DrivePair<UnitState> units_{};
     std::optional<IdeRequest> last_{};
     bool presented_ = false;
     IdeDriveSelect selected_ = IdeDriveSelect::Master;

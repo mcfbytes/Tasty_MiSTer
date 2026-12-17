@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,28 +17,6 @@
 
 namespace mister::cores::c64 {
 
-namespace {
-
-[[nodiscard]] proto::FileSize read_some(
-    svc::IFile& file,
-    proto::FileOffset at,
-    std::span<std::uint8_t> dst
-) {
-    proto::FileSize got{};
-    while (got < proto::FileSize::of(dst)) {
-        const auto n = file.read_at(
-            at + got,
-            std::as_writable_bytes(infra::affine::from(dst, got))
-        );
-        if (!n || n->empty())
-            break;
-        got += proto::FileSize::of(*n);
-    }
-    return got;
-}
-
-}
-
 Ex<LoadPlan> C64Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
     TASTY_SEAT_BODY(C64Loader);
     LoadPlan plan{};
@@ -47,7 +26,7 @@ Ex<LoadPlan> C64Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
 
     CrtHeader header{};
     if (auto file = vfs_.open(ask.path, svc::OpenMode::Read))
-        (void)read_some(**file, proto::kFileStart, header);
+        (void)(*file)->read_prefix_at(proto::kFileStart, std::as_writable_bytes(std::span(header)));
     plan.rows[0].derived = EasyFlashImage::named_by(header);
     return plan;
 }
@@ -86,7 +65,9 @@ Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
     EasyFlashImage image{header};
     ChipPacket packet{};
     for (proto::FileOffset at = proto::kFileStart + kCrtHeaderBytes;; at += kChipPacketBytes) {
-        const proto::FileSize got = read_some(*file, at, packet);
+        const proto::FileSize got = proto::FileSize::of(
+            *file->read_prefix_at(at, std::as_writable_bytes(std::span(packet)))
+        );
         if (got.empty())
             break;
 

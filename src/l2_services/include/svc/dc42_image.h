@@ -12,11 +12,11 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "svc/disk_image.h"
-#include "svc/twomg_image.h"
+#include "svc/payload_window_image.h"
 
 namespace mister::svc {
 
-class Dc42Image final : public IDiskImage {
+class Dc42Image final {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
@@ -35,23 +35,6 @@ public:
         std::unique_ptr<IDiskImage> file,
         PayloadReach reach
     );
-
-    [[nodiscard]] FileSize size() const noexcept override;
-    [[nodiscard]] bool writable() const noexcept override;
-    [[nodiscard]] Ex<infra::ByteCount> read_at(
-        proto::FileOffset at,
-        std::span<std::byte> dst
-    ) override;
-    [[nodiscard]] Ex<infra::ByteCount> write_at(
-        proto::FileOffset at,
-        std::span<const std::byte> src
-    ) override;
-
-private:
-    Dc42Image(std::unique_ptr<IDiskImage> file, proto::FileSize extent) noexcept;
-
-    std::unique_ptr<IDiskImage> file_;
-    proto::FileSize extent_;
 };
 
 }

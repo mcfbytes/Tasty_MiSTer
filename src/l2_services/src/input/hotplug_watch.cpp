@@ -4,12 +4,14 @@
 #include <sys/inotify.h>
 #include <unistd.h>
 
-#include <cerrno>
+#include <cstddef>
 #include <cstring>
+#include <span>
 #include <string>
 
 #include "infra/prelude.h"
 #include "input_service_detail.h"
+#include "os/write_all.h"
 
 namespace mister::svc::input {
 
@@ -29,18 +31,14 @@ Ex<void> HotplugWatch::on_ready() {
     alignas(struct inotify_event) char buf[4096];
     bool changed = false;
     while (true) {
-        const ssize_t n = ::read(inotify_.get(), buf, sizeof buf);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK)
-                break;
-            return std::unexpected(os_error(ERR_SITE()));
-        }
-        if (n == 0)
+        const auto got = os::read_some(inotify_, std::as_writable_bytes(std::span{buf}));
+        if (!got)
+            return std::unexpected(got.error());
+        if (!*got || (*got)->empty())
             break;
+        const std::size_t n = (*got)->size();
         std::size_t off = 0;
-        while (off + sizeof(struct inotify_event) <= static_cast<std::size_t>(n)) {
+        while (off + sizeof(struct inotify_event) <= n) {
             struct inotify_event ev{};
             std::memcpy(&ev, buf + off, sizeof ev);
             if (ev.len != 0 && (ev.mask & (IN_CREATE | IN_DELETE)) != 0)

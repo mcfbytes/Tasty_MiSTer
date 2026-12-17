@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "app/hd/page_description.h"
+#include "infra/ascii.h"
 #include "ui/osd_renderer.h"
 #include "ui/ui_event.h"
 
@@ -66,13 +67,6 @@ static_assert(
     return *row;
 }
 
-[[nodiscard]] std::string_view next_line(std::string_view& rest) noexcept {
-    const std::size_t end = rest.find('\n');
-    const std::string_view line = rest.substr(0, end);
-    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
-    return line;
-}
-
 class InfoOverlay : public Page {
 public:
     explicit InfoOverlay(std::chrono::milliseconds timeout) noexcept : timeout_(timeout) {}
@@ -99,7 +93,7 @@ public:
         const proto::InfoWindow w = window();
         std::string_view rest = message();
         for (OsdRow row{}; w.height.covers(row); row += proto::kOneOsdRow) {
-            out.text(row, row == OsdRow{} ? std::string_view{} : next_line(rest));
+            out.text(row, row == OsdRow{} ? std::string_view{} : infra::next_line(rest));
         }
     }
 
@@ -114,7 +108,7 @@ public:
         do {
             app::hd::PageDescription::Row& row = out.rows[lines];
             row.kind = app::hd::PageDescription::RowKind::Text;
-            (void)row.label.assign(next_line(rest));
+            (void)row.label.assign(infra::next_line(rest));
             ++lines;
         } while (!rest.empty() && lines < out.rows.size());
         out.row_count = RowCount::truncating(lines);

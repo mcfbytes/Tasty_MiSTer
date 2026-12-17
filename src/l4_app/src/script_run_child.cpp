@@ -9,12 +9,14 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "infra/opt_ref.h"
 #include "infra/path_text.h"
+#include "os/write_all.h"
 
 namespace mister::app {
 namespace {
@@ -119,6 +121,20 @@ Ex<void> ScriptRunner::stop(CorrelationTag run) {
     return {};
 }
 
+std::optional<Errc> ScriptRunner::on(const UiRequest::RunScript& req, const UiRequest::Head& head) {
+    TASTY_SEAT_BODY(ScriptRunner);
+    if (const Ex<void> started = start(req.path.view(), head.tag);
+        !started && started.error().code == Errc::busy)
+        return Errc::busy;
+    return std::nullopt;
+}
+
+std::optional<Errc> ScriptRunner::on(const UiRequest::StopScript& req, const UiRequest::Head&) {
+    TASTY_SEAT_BODY(ScriptRunner);
+    (void)stop(req.run);
+    return std::nullopt;
+}
+
 void ScriptRunner::pump() noexcept {
     TASTY_SEAT_BODY(ScriptRunner);
     if (!child_)
@@ -139,17 +155,15 @@ void ScriptRunner::drain_(infra::ByteCount budget) noexcept {
     std::array<char, kReadChunk> buf{};
     while (pipe_.valid() && !budget.empty()) {
         const std::span<char> into = budget.first_in(std::span<char>{buf});
-        const ssize_t n = ::read(pipe_.get(), into.data(), into.size());
-        if (n > 0) {
-            const std::string_view got{into.data(), into.data() + n};
+        const auto filled = os::read_some(pipe_, std::as_writable_bytes(into));
+        if (filled && !filled->has_value())
+            return;
+        if (filled && !(*filled)->empty()) {
+            const std::string_view got{into.data(), (*filled)->size()};
             take_(got);
             budget -= infra::ByteCount{got.size()};
             continue;
         }
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-            return;
         pipe_.reset();
     }
 }

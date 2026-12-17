@@ -9,8 +9,8 @@
 namespace mister::cores::n64dd {
 
 Ex<void> DiskMap::build_into(DiskMap& m, const SystemArea& area) noexcept {
-    m.count_ = 0;
-    m.ram_count_ = 0;
+    m.steps_.clear();
+    m.ram_runs_.clear();
     m.ram_ok_ = false;
     m.disk_type_ = area.disk_type;
     const SystemBlockView sys{area.sys};
@@ -33,7 +33,7 @@ Ex<void> DiskMap::build_into(DiskMap& m, const SystemArea& area) noexcept {
         for (std::uint32_t d = defect_start; d < defect_stop; ++d) {
 
             if (!sys.has_defect_entry(d)) {
-                m.count_ = 0;
+                m.steps_.clear();
                 return std::unexpected(Error{Errc::bad_format, ERR_SITE(), d});
             }
             const std::uint32_t t = sys.defect_entry(d);
@@ -51,30 +51,34 @@ Ex<void> DiskMap::build_into(DiskMap& m, const SystemArea& area) noexcept {
             const std::uint16_t flat_track = static_cast<std::uint16_t>(track);
             const DiskHead head{zone.head};
             if (bad_track[zone_track]) {
-                m.steps_[m.count_++] = Step{
-                    .where = FlatBlock{DiskTrack{flat_track}, head, TrackBlock{}},
-                    .zone_bytes = static_cast<std::uint8_t>(zone.sector_bytes)
-                };
+                m.steps_.push_back(
+                    Step{
+                        .where = FlatBlock{DiskTrack{flat_track}, head, TrackBlock{}},
+                        .zone_bytes = static_cast<std::uint8_t>(zone.sector_bytes)
+                    }
+                );
                 continue;
             }
             for (std::uint32_t block = 0; block < 2; ++block) {
                 if (lba >= kLbaCount) {
-                    m.count_ = 0;
+                    m.steps_.clear();
                     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), lba});
                 }
                 const bool dev_system = area.development()
                     && std::ranges::find(kDevSystemLbas, lba) != kDevSystemLbas.end();
                 const TrackBlock track_block{static_cast<std::uint8_t>(starting_block ^ block)};
-                m.steps_[m.count_++] = Step{
-                    .where = FlatBlock{DiskTrack{flat_track}, head, track_block},
-                    .lba = NddLba{static_cast<std::uint16_t>(lba)},
-                    .copy_bytes = static_cast<std::uint8_t>(
-                        dev_system ? kDevSystemSectorBytes : zone.sector_bytes
-                    ),
-                    .zone_bytes = static_cast<std::uint8_t>(zone.sector_bytes),
-                    .good = true,
-                    .bad_lba = area.bad_lba.test(lba)
-                };
+                m.steps_.push_back(
+                    Step{
+                        .where = FlatBlock{DiskTrack{flat_track}, head, track_block},
+                        .lba = NddLba{static_cast<std::uint16_t>(lba)},
+                        .copy_bytes = static_cast<std::uint8_t>(
+                            dev_system ? kDevSystemSectorBytes : zone.sector_bytes
+                        ),
+                        .zone_bytes = static_cast<std::uint8_t>(zone.sector_bytes),
+                        .good = true,
+                        .bad_lba = area.bad_lba.test(lba)
+                    }
+                );
                 source += block_bytes;
                 ++lba;
             }
@@ -82,18 +86,17 @@ Ex<void> DiskMap::build_into(DiskMap& m, const SystemArea& area) noexcept {
         }
     }
     if (lba != kLbaCount || source != kNddBytes) {
-        m.count_ = 0;
+        m.steps_.clear();
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), lba});
     }
 
     const NddLba ram_start{infra::at_index(kRamStartLba, type)};
     std::uint32_t ram = 0;
-    for (std::size_t i = 0; i < m.count_; ++i) {
+    for (std::size_t i = 0; i < m.steps_.size(); ++i) {
         const Step& s = m.steps_[i];
         if (!s.good || !s.lba.at_or_above(ram_start))
             continue;
-        m.ram_runs_[m.ram_count_] = RamRun{.base = ram, .step = static_cast<std::uint16_t>(i)};
-        ++m.ram_count_;
+        m.ram_runs_.push_back(RamRun{.base = ram, .step = static_cast<std::uint16_t>(i)});
         ram += std::uint32_t{s.zone_bytes} * kSectorsPerBlock;
     }
     const std::uint32_t ram_bytes = infra::at_index(kRamBytes, type);
@@ -104,7 +107,7 @@ Ex<void> DiskMap::build_into(DiskMap& m, const SystemArea& area) noexcept {
 std::size_t DiskMap::ram_index_at_(proto::FileOffset at) const noexcept {
 
     const auto* first = ram_runs_.data();
-    const auto* last = first + ram_count_;
+    const auto* last = first + ram_runs_.size();
     const auto* it = std::upper_bound(first, last, at, [](proto::FileOffset p, const RamRun& r) {
         return p < r.start();
     });

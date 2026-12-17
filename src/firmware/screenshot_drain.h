@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "app/capture/bmp_encoder.h"
+#include "app/capture/frame_source.h"
+#include "app/capture/png_encoder.h"
+#include "app/screenshot_queue.h"
+#include "infra/opt_ref.h"
+#include "infra/seat.h"
+
+namespace mister::fw {
+
+class ScreenshotDrain {
+    TASTY_SEAT_RESIDENT(Diag);
+
+public:
+    ScreenshotDrain(
+        app::ScreenshotQueue& queue,
+        infra::OptRef<app::capture::IFrameSource> source
+    ) noexcept
+        : queue_(queue),
+          source_(source) {}
+
+    ScreenshotDrain(const ScreenshotDrain&) = delete;
+    ScreenshotDrain& operator=(const ScreenshotDrain&) = delete;
+
+    void set_dir(std::string dir) noexcept { dir_ = std::move(dir); }
+
+    void drain() noexcept;
+
+    [[nodiscard]] std::uint32_t written() const noexcept { return written_; }
+
+    [[nodiscard]] std::uint32_t failed() const noexcept { return failed_; }
+
+    [[nodiscard]] std::uint32_t drops() const noexcept { return queue_.drops(); }
+
+    [[nodiscard]] std::uint32_t result_drops() const noexcept { return queue_.result_drops(); }
+
+    [[nodiscard]] app::capture::IFrameSource::Counts source_counts() const noexcept {
+        return source_ ? source_->counts() : app::capture::IFrameSource::Counts{};
+    }
+
+private:
+    [[nodiscard]] bool serve(const app::ScreenshotQueue::Shot& shot) noexcept;
+    [[nodiscard]] bool write_file(
+        const app::ScreenshotQueue::Shot& shot,
+        const std::vector<std::uint8_t>& bytes
+    ) const noexcept;
+
+    app::ScreenshotQueue& queue_;
+    app::capture::PngEncoder png_;
+    app::capture::BmpEncoder bmp_;
+    infra::OptRef<app::capture::IFrameSource> source_;
+    std::string dir_;
+    std::uint32_t written_ = 0;
+    std::uint32_t failed_ = 0;
+};
+
+}

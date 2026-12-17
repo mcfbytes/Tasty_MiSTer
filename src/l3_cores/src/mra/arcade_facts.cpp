@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/mra/arcade_facts.h"
 #include "cores/mra/manifest_dips.h"
+#include "cores/mra_types.h"
 
 #include <array>
 #include <cstdint>

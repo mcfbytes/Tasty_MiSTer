@@ -13,8 +13,6 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/raw_monotonic_clock.h"
-#include "svc/config/ini_scope.h"
-#include "svc/config/setting_edit.h"
 #include "svc/config/setting_id.h"
 #include "ui/hd_plan.h"
 
@@ -26,14 +24,6 @@ namespace mister::ui {
 
 struct HdPlanInputs;
 class SettingsPort;
-class SettingAccess;
-
-[[nodiscard]] Transition open_trial(
-    SettingAccess& access,
-    svc::SettingId id,
-    const svc::SettingEdit& edit,
-    const svc::IniScope& scope = svc::IniScope::global()
-);
 
 class HdTrialPlan final : public IHdPlan {
     TASTY_SEAT_RESIDENT(Ui);

@@ -27,6 +27,8 @@ struct RestPlace {
 
 enum Refusal : std::uint32_t { kBadTotal, kBadPath, kPastEnd };
 
+constexpr SaveRef kNoSave{};
+
 }
 
 Ex<FileTxPieces> FileTxPieces::start(
@@ -98,15 +100,8 @@ bool FileTxPieces::ready(
 bool FileTxPieces::stage_(const proto::FileSize piece) {
     const proto::FileSize n = piece.min(sent_.remaining_in(total_));
     std::vector<std::uint8_t> buf = n.zeroed<std::vector<std::uint8_t>>();
-    std::span<std::byte> left = std::as_writable_bytes(std::span<std::uint8_t>(buf));
-    proto::FileOffset at = sent_;
-    while (!left.empty()) {
-        auto r = file_->read_at(at, left);
-        if (!r || r->empty())
-            return false;
-        at += proto::FileSize::of(*r);
-        left = r->past_in(left);
-    }
+    if (!file_->read_exact_at(sent_, std::as_writable_bytes(std::span<std::uint8_t>(buf))))
+        return false;
     if (loader_ != nullptr) {
         loader_->shape(row_, buf, sent_);
         if (sent_ + n == proto::kFileStart + total_ && !loader_->finish({}))
@@ -176,12 +171,10 @@ FileTxPieces::Pass FileTxPieces::step(
     staged_->crc = crc;
     staged_->piece = {.whole = rest.whole, .offset = rest.offset};
 
-    if (last) {
-        staged_->save = stamp_.save;
+    if (last)
         staged_->edge = stamp_.edge;
-    }
 
-    auto id = inbox.intern_file(std::move(*staged_));
+    auto id = inbox.intern_file_with_save(std::move(*staged_), last ? stamp_.save : kNoSave);
     if (!id) {
         if (id.error().code == Errc::would_block) {
             slab_full_at_ = inbox.ring().popped();
@@ -217,7 +210,7 @@ FileTxPieces::Pass FileTxPieces::step(
     }
     sent_ += n;
     ++pieces_;
-    return last ? Pass::Done : Pass::Sent;
+    return last ? Pass::Done : Pass::Stepped;
 }
 
 FileTxPieces::Pass FileTxPieces::fail_(LinkTxChannel<SeatTag::Main>& inbox) {
@@ -255,21 +248,10 @@ Rung::Pass FileTxPieces::step(const RungEdges& edges, cores::ILadderHost& owner)
 
     if (!off_link_)
         off_link_ = !resumed() && edges.lane && edges.lane->granted();
-    const Pass pass = *off_link_ ? step_off_link_(edges, owner)
+    return *off_link_ ? step_off_link_(edges, owner)
         : ready(edges.inbox, edges.level)
         ? step(edges.inbox, edges.level, owner.next_act(), owner.link_width())
         : Pass::Waiting;
-    switch (pass) {
-        case Pass::Sent:
-            return Rung::Pass::Moved;
-        case Pass::Waiting:
-            return Rung::Pass::Waiting;
-        case Pass::Done:
-            return Rung::Pass::Done;
-        case Pass::Failed:
-            return Rung::Pass::Failed;
-    }
-    return Rung::Pass::Failed;
 }
 
 std::optional<bool> FileTxPieces::off_link_answer_(const FileTxLevelCell& level) const noexcept {
@@ -325,7 +307,7 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 }
             );
             off_step_ = OffLink::Opening;
-            return Pass::Sent;
+            return Pass::Stepped;
         }
         case OffLink::Opening: {
             const std::optional<bool> served = off_link_answer_(edges.level);
@@ -347,7 +329,7 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
             if (!lane.end())
                 return park(OcramLaneWriter::Wait::Room);
             off_step_ = OffLink::Close;
-            return Pass::Sent;
+            return Pass::Stepped;
         case OffLink::Close: {
             if (!lane.played())
                 return park(OcramLaneWriter::Wait::Played);
@@ -397,7 +379,7 @@ FileTxPieces::Pass FileTxPieces::off_link_data_(const RungEdges& edges, OcramLan
     }
     if (!staged_ && sent_ == proto::kFileStart + total_) {
         off_step_ = OffLink::Acts;
-        return Pass::Sent;
+        return Pass::Stepped;
     }
     if (!staged_) {
         if (!stage_(piece_bytes(*width_))) {
@@ -419,7 +401,7 @@ FileTxPieces::Pass FileTxPieces::off_link_data_(const RungEdges& edges, OcramLan
         staged_.reset();
         off_link_progress_(edges);
     }
-    return Pass::Sent;
+    return Pass::Stepped;
 }
 
 FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
@@ -441,13 +423,14 @@ FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
             facts_sent_ = true;
         }
         off_step_ = stamp_.any() || facts_sent_ ? OffLink::Before : OffLink::End;
-        return Pass::Sent;
+        return Pass::Stepped;
     }
     if (off_step_ == OffLink::Before) {
         if (edges.inbox.ring().size() + 1 >= proto::kLinkTxCapacity)
             return Pass::Waiting;
-        auto id = edges.inbox.intern_empty_file(
-            FileIntern{.path = path_.view(), .save = stamp_.save, .edge = stamp_.edge}
+        auto id = edges.inbox.intern_empty_file_with_save(
+            FileIntern{.path = path_.view(), .edge = stamp_.edge},
+            stamp_.save
         );
         if (!id)
             return id.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
@@ -464,14 +447,14 @@ FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
             }
         );
         off_step_ = OffLink::Answering;
-        return Pass::Sent;
+        return Pass::Stepped;
     }
     const std::optional<bool> served = off_link_answer_(edges.level);
     if (!served)
         return Pass::Waiting;
 
     off_step_ = OffLink::End;
-    return Pass::Sent;
+    return Pass::Stepped;
 }
 
 FileTxPieces::Pass FileTxPieces::off_link_cut_(const RungEdges& edges, OcramLaneWriter& lane) {

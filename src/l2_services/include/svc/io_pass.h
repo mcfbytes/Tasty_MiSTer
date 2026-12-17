@@ -7,9 +7,11 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <ratio>
 #include <type_traits>
 
+#include "infra/indexed_array.h"
+#include "infra/lat_hist.h"
+#include "infra/narrow_duration.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
@@ -19,10 +21,14 @@ namespace mister::svc {
 
 inline constexpr std::size_t kIoPassBuckets = 20;
 inline constexpr std::chrono::nanoseconds kIoPassFirstBucketEdge{1024};
+inline constexpr infra::LatHistBuckets kIoPassGeometry{
+    infra::LatHistBucketCount{kIoPassBuckets},
+    kIoPassFirstBucketEdge
+};
 
 inline constexpr std::uint32_t kIoPassPercentileDenominator = 100;
 
-using IoPassMicros = std::chrono::duration<std::uint32_t, std::micro>;
+using IoPassMicros = infra::Micros32;
 
 struct IoPassCount {
     std::uint32_t v = 0;
@@ -54,12 +60,7 @@ struct IoPass {
     [[nodiscard]] constexpr IoPass with_pass(std::chrono::nanoseconds took) const noexcept {
         IoPass next = *this;
         next.passes += IoPassCount{1};
-        std::size_t b = 0;
-        for (std::chrono::nanoseconds edge = kIoPassFirstBucketEdge;
-             took >= edge && b + 1 < kIoPassBuckets;
-             edge += edge)
-            ++b;
-        next.hist[b] += IoPassCount{1};
+        infra::at_index(next.hist, kIoPassGeometry.bucket_of(took)) += IoPassCount{1};
         next.max_ns = std::max(max_ns, took);
         return next;
     }
@@ -72,14 +73,9 @@ struct IoPass {
         if (passes == IoPassCount{})
             return IoPassMicros{};
         const IoPassCount want = passes.p99_rank();
-        IoPassCount seen{};
-        std::chrono::nanoseconds edge = kIoPassFirstBucketEdge;
-        for (std::size_t b = 0; b + 1 < kIoPassBuckets; ++b, edge += edge) {
-            seen += hist[b];
-            if (seen >= want)
-                break;
-        }
-        return std::chrono::ceil<IoPassMicros>(edge);
+        return std::chrono::ceil<IoPassMicros>(
+            kIoPassGeometry.upper_edge(kIoPassGeometry.bucket_reaching(hist, want))
+        );
     }
 };
 

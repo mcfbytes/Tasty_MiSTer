@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/bind_tail.h"
 
-#include <sys/stat.h>
-
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -19,6 +17,7 @@
 #include "cores/registry.h"
 #include "infra/byte_view.h"
 #include "infra/message_sum.h"
+#include "os/file_create.h"
 #include "proto/link_op.h"
 #include "svc/card_dirs.h"
 
@@ -33,8 +32,7 @@ std::string card_path_(std::string_view stem, std::string_view core) {
 }
 
 bool usb_serial_present_() noexcept {
-    struct ::stat st{};
-    return ::stat("/dev/ttyUSB0", &st) == 0;
+    return os::path_kind("/dev/ttyUSB0") != os::PathKind::Absent;
 }
 
 }

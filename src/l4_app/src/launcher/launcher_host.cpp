@@ -23,6 +23,8 @@
 #include "infra/parse_int.h"
 #include "infra/path_text.h"
 #include "infra/prelude.h"
+#include "os/deadline.h"
+#include "os/file_create.h"
 #include "os/path_buf.h"
 
 extern char** environ;
@@ -41,16 +43,12 @@ constexpr milliseconds kSettlePoll{20};
 constexpr std::size_t kProcLinkBytes = 64;
 using ProcLink = FixedStr<kProcLinkBytes, StrFit::Reject>;
 
-bool starts_with(std::string_view s, std::string_view p) noexcept {
-    return s.size() >= p.size() && s.substr(0, p.size()) == p;
-}
-
 std::vector<std::string> child_env(bool lease) {
     std::vector<std::string> env;
     const std::string fd_prefix = std::string(scanout::kFdEnv) + "=";
     for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
         const std::string_view v{*e};
-        if (starts_with(v, "LC_ALL=") || starts_with(v, "HOME=") || starts_with(v, fd_prefix))
+        if (v.starts_with("LC_ALL=") || v.starts_with("HOME=") || v.starts_with(fd_prefix))
             continue;
         env.emplace_back(v);
     }
@@ -116,7 +114,7 @@ void LauncherHost::step_() noexcept {
     sync_lease_();
     if (child_) {
         if (stopping_) {
-            if (kill_at_ && now >= *kill_at_) {
+            if (kill_at_ && kill_at_->expired_at(now)) {
                 (void)child_->signal(SIGKILL);
                 ++n_.kills;
                 kill_at_.reset();
@@ -135,7 +133,7 @@ void LauncherHost::step_() noexcept {
             return;
         }
         const bool acked = w_.fb_ack.sample().value.screen_gen == state_.screen_gen;
-        if (acked || (ack_by_ && now >= *ack_by_))
+        if (acked || (ack_by_ && ack_by_->expired_at(now)))
             spawn_();
         return;
     }
@@ -145,7 +143,7 @@ void LauncherHost::step_() noexcept {
             release_screen_(false);
         return;
     }
-    if (respawn_at_ && now < *respawn_at_)
+    if (respawn_at_ && !respawn_at_->expired_at(now))
         return;
     respawn_at_.reset();
     claim_screen_();
@@ -162,7 +160,7 @@ void LauncherHost::claim_screen_() noexcept {
     state_.settled = false;
     publish_();
     claiming_ = true;
-    ack_by_ = now_() + nanoseconds{t_.fb_ack_limit};
+    ack_by_ = os::Deadline::at_point(now_() + nanoseconds{t_.fb_ack_limit});
 }
 
 void LauncherHost::spawn_() noexcept {
@@ -177,7 +175,7 @@ void LauncherHost::spawn_() noexcept {
     if (!device.empty()
         && demand_.scanout_core
         && !demand_.direct_video
-        && ::access(device.c_str(), F_OK) == 0) {
+        && os::path_kind(device.c_str()) != os::PathKind::Absent) {
         int sv[2] = {-1, -1};
         if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, sv) == 0) {
             lease_end.reset(sv[0]);
@@ -219,14 +217,14 @@ void LauncherHost::spawn_() noexcept {
         lease_.offer(std::move(lease_end));
     }
     (void)w_.console.activate(p.vt);
-    settle_by_ = spawned_at_ + nanoseconds{t_.settle_limit};
+    settle_by_ = os::Deadline::at_point(spawned_at_ + nanoseconds{t_.settle_limit});
 }
 
 void LauncherHost::settle_() noexcept {
     if (state_.settled)
         return;
     const bool on_vt = w_.console.active() == demand_.profile->vt;
-    if (!on_vt && settle_by_ && now_() < *settle_by_)
+    if (!on_vt && settle_by_ && !settle_by_->expired_at(now_()))
         return;
     state_.settled = true;
     settle_by_.reset();
@@ -259,7 +257,7 @@ void LauncherHost::on_exit_(const os::ChildProcessExit& e) noexcept {
     }
     if (e.exited_with(kExitReload)) {
 
-        respawn_at_ = std::max(now, spawned_at_ + nanoseconds{t_.respawn});
+        respawn_at_ = os::Deadline::at_point(std::max(now, spawned_at_ + nanoseconds{t_.respawn}));
         return;
     }
     strike_(now);
@@ -293,7 +291,7 @@ void LauncherHost::strike_(Instant now) noexcept {
         release_screen_(true);
         return;
     }
-    respawn_at_ = now + nanoseconds{t_.respawn};
+    respawn_at_ = os::Deadline::at_point(now + nanoseconds{t_.respawn});
 }
 
 void LauncherHost::begin_stop_() noexcept {
@@ -301,7 +299,7 @@ void LauncherHost::begin_stop_() noexcept {
         return;
     stopping_ = true;
     (void)child_->signal(SIGTERM);
-    kill_at_ = now_() + nanoseconds{t_.kill_after};
+    kill_at_ = os::Deadline::at_point(now_() + nanoseconds{t_.kill_after});
 }
 
 void LauncherHost::release_screen_(bool restore_console) noexcept {
@@ -358,16 +356,16 @@ infra::ParkTimeout LauncherHost::park_ms() const noexcept {
         if (d && (!due || *d < *due))
             due = d;
     };
-    consider(respawn_at_);
-    consider(kill_at_);
+    consider(respawn_at_.transform(&os::Deadline::at));
+    consider(kill_at_.transform(&os::Deadline::at));
     consider(lease_.due());
     if (lease_.holding())
         consider(now_() + nanoseconds{kSettlePoll});
     if (claiming_)
-        consider(ack_by_);
+        consider(ack_by_.transform(&os::Deadline::at));
     std::optional<Instant> settle{};
     if (child_ && !state_.settled && settle_by_) {
-        settle = std::min(*settle_by_, now_() + nanoseconds{kSettlePoll});
+        settle = std::min(settle_by_->at(), now_() + nanoseconds{kSettlePoll});
         consider(settle);
     }
     if (!due)
@@ -394,10 +392,10 @@ void LauncherHost::sweep_stale_() noexcept {
             || !link.assign(std::string_view{text.data(), static_cast<std::size_t>(written.size)}))
             continue;
         char target[PATH_MAX];
-        const ssize_t n = ::readlink(link.c_str(), target, sizeof target - 1);
-        if (n <= 0)
+        const auto linked = os::read_link(link.c_str(), std::span<char>(target, sizeof target - 1));
+        if (!linked || linked->empty())
             continue;
-        std::string_view exe(target, static_cast<std::size_t>(n));
+        std::string_view exe(linked->data(), linked->size());
         constexpr std::string_view kDeleted = " (deleted)";
         if (exe.size() > kDeleted.size() && exe.substr(exe.size() - kDeleted.size()) == kDeleted)
             exe.remove_suffix(kDeleted.size());

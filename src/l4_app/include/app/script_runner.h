@@ -8,6 +8,7 @@
 
 #include "app/script_output.h"
 #include "app/types.h"
+#include "app/ui_request.h"
 #include "infra/byte_count.h"
 #include "infra/error.h"
 #include "infra/park_timeout.h"
@@ -35,6 +36,15 @@ public:
     void refuse(CorrelationTag run) noexcept;
 
     [[nodiscard]] Ex<void> stop(CorrelationTag run);
+
+    [[nodiscard]] std::optional<Errc> on(
+        const UiRequest::RunScript& req,
+        const UiRequest::Head& head
+    );
+    [[nodiscard]] std::optional<Errc> on(
+        const UiRequest::StopScript& req,
+        const UiRequest::Head& head
+    );
 
     void pump() noexcept;
 

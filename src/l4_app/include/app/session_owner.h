@@ -28,6 +28,7 @@
 #include "app/ui_admission.h"
 #include "app/content_pick.h"
 #include "app/core_builder.h"
+#include "app/core_loading.h"
 #include "app/core_switch.h"
 #include "app/doorbell_cell.h"
 #include "app/fabric_state.h"
@@ -56,6 +57,7 @@
 #include "app/save_director_status.h"
 #include "app/save_extent_cell.h"
 #include "app/servant_mounts.h"
+#include "app/session_level.h"
 #include "app/services_view.h"
 #include "app/slot_occupancy.h"
 #include "app/bootcore_owner.h"
@@ -63,7 +65,7 @@
 #include "app/load_choice_ask.h"
 #include "app/uart_view.h"
 #include "app/settings_writer.h"
-#include "app/host_settings_writer.h"
+#include "app/host_settings_desk.h"
 #include "app/live_apply.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
@@ -97,6 +99,7 @@
 #include "infra/tally.h"
 #include "infra/xthread/pause_latches.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/delay.h"
 #include "proto/reset_edge.h"
 #include "proto/status_cell.h"
@@ -126,7 +129,7 @@ public:
 
         infra::OptRef<const os::EpollSet> main_doorbells{};
 
-        infra::OptRef<xthread::WakeFlag> io_wake{};
+        xthread::WakeFlag& io_wake;
 
         xthread::PauseLatches& pauses;
     };
@@ -167,9 +170,10 @@ public:
         const cores::MountReadsCell& mount_reads_cell;
         const svc::MountRefusalCell& mount_refusal_cell;
         const FileTxLevelCell& file_tx_level_cell;
+        const SessionLevelCell& session_level_cell;
 
-        infra::OptRef<SaveStateAttach::AskInbox> save_state_asks{};
-        infra::OptRef<const SaveStateFactsCell> save_state_facts{};
+        SaveStateAttach::AskInbox& save_state_asks;
+        const SaveStateFactsCell& save_state_facts;
 
         std::optional<SaveStageDirector::Ends> save_stages{};
     };
@@ -194,15 +198,15 @@ public:
 
         bool stdout_routing = false;
 
-        infra::OptRef<const OsdMaskCell> osd_mask_cell{};
-        infra::OptRef<const MenuFocusCell> menu_focus_cell{};
+        const OsdMaskCell& osd_mask_cell;
+        const MenuFocusCell& menu_focus_cell;
 
-        infra::OptRef<const ConfigValueCell> config_value_cell{};
+        const ConfigValueCell& config_value_cell;
 
-        infra::OptRef<ShareGrantCell> share_grant{};
+        ShareGrantCell& share_grant;
 
         infra::OptRef<svc::NicControlInbox> nic{};
-        infra::OptRef<MainLogLane> log_lane{};
+        MainLogLane& log_lane;
 
         infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
 
@@ -210,14 +214,14 @@ public:
 
         HostSettingsPaths host_paths{};
 
-        infra::OptRef<SlotOccupancyCell> slot_occupancy{};
+        SlotOccupancyCell& slot_occupancy;
 
-        infra::OptRef<BootcoreCell> bootcore{};
-        infra::OptRef<const DisplayIdCell> display_id{};
-        infra::OptRef<LoadChoiceCell> load_choice{};
-        infra::OptRef<UartViewCell> uart_view{};
+        BootcoreCell& bootcore;
+        const DisplayIdCell& display_id;
+        LoadChoiceCell& load_choice;
+        UartViewCell& uart_view;
 
-        infra::OptRef<svc::input::InputRulesCell> input_rules{};
+        svc::input::InputRulesCell& input_rules;
     };
 
     struct FactoryGrants {
@@ -280,7 +284,7 @@ public:
 
     void start_boot(const BootStart& start);
 
-    void serve_pauses(const hal::ThreadMap& rows, infra::SeatSet live) noexcept;
+    void serve_pauses(infra::SeatSet live) noexcept;
 
     [[nodiscard]] infra::SeatSet served_pauses() const noexcept;
 
@@ -305,7 +309,8 @@ public:
     [[nodiscard]] bool scanout_unread() const noexcept;
 
     void on(const UiRequest::LoadCore& req, const UiRequest::Head& head);
-    template <SavesRouted A>
+
+    template <SinkRouted A>
     void on(const A& req, const UiRequest::Head& head);
     void on(const UiRequest::LoadCoreConfig& req, const UiRequest::Head& head);
     void on(const UiRequest::LoadFile& req, const UiRequest::Head& head);
@@ -319,17 +324,7 @@ public:
     void on(const UiRequest::SwitchIni& req, const UiRequest::Head& head);
     void on(const UiRequest::SetIniKey& req, const UiRequest::Head& head);
 
-    void on(const UiRequest::SetServiceSwitch& req, const UiRequest::Head& head);
-    void on(const UiRequest::SetTimeZone& req, const UiRequest::Head& head);
-    void on(const UiRequest::SetStorageDevice& req, const UiRequest::Head& head);
-    void on(const UiRequest::ReadServices& req, const UiRequest::Head& head);
-
-    void on(const UiRequest::TrialSetting& req, const UiRequest::Head& head);
-    void on(const UiRequest::TrialEnd& req, const UiRequest::Head& head);
     void on(const UiRequest::Rescue& req, const UiRequest::Head& head);
-
-    void on(const UiRequest::RunScript& req, const UiRequest::Head& head);
-    void on(const UiRequest::StopScript& req, const UiRequest::Head& head);
     void misrouted(const UiRequest& m) noexcept;
 
     void on(const proto::LinkEvent::ReadyEdge& e) noexcept;
@@ -452,6 +447,7 @@ private:
     void perform_content(const ContentRequest& req) override;
     void launch_content(const ContentRequest& cr) override;
     void mount_settled(const MountAsk& ask, bool held) override;
+    [[nodiscard]] bool content_tx_live() const noexcept override;
     void refuse_busy(UiRequest::Kind asked, CorrelationTag tag) noexcept override;
     [[nodiscard]] bool arm_open_save(
         const ContentRequest& cr,
@@ -478,11 +474,7 @@ private:
         bool opensave,
         std::string_view rom
     );
-    void hold_for_savestates(
-        const PickedLoad& load,
-        proto::ActKey gen,
-        os::RawMonotonicClock::time_point due
-    );
+    void hold_for_savestates(const PickedLoad& load, proto::ActKey gen, os::Deadline due);
     void begin_companion(std::string_view path);
 
     void follow_content_(std::string_view path, proto::WideIoIndex index);
@@ -525,10 +517,9 @@ private:
     [[nodiscard]] bool rearm_link_(proto::BindGeneration gen) noexcept;
     void end_boot_unlinked_() noexcept;
     void release_and_await_identity_(proto::BindGeneration gen) noexcept;
-    void order_bind_decoders_(
-        proto::LinkOp::DecoderTable table,
-        proto::BindGeneration gen
-    ) noexcept;
+
+    [[nodiscard]] bool order_bind_decoders_(proto::BindGeneration gen) noexcept;
+    void order_census_bind_(proto::BindGeneration gen) noexcept;
 
     [[nodiscard]] bool owes_switch_(proto::BindGeneration gen) const noexcept;
     void order_hold_reset_() noexcept;
@@ -549,6 +540,8 @@ private:
     void hello_ocram_(hal::OcramPresence presence) noexcept;
 
     void watch_bridge_() noexcept;
+
+    void watch_session_fate_() noexcept;
 
     void refresh_clock_() noexcept;
     void end_bridge_session_() noexcept;
@@ -606,6 +599,8 @@ private:
 
     void step_start_chain_();
     [[nodiscard]] bool start_burst_due_() const noexcept;
+
+    void order_end_loading_();
     void order_rbf_tail_(std::string_view path, proto::WideIoIndex dest, proto::FileOffset at);
 
     struct RememberedFile {
@@ -619,7 +614,19 @@ private:
 
     void answer_host_edit_(Event::HostEdited edited, CorrelationTag tag) noexcept;
 
-    void publish_services_() noexcept;
+    template <RoutedTo<UiTarget::Saves> A>
+    void hand_to_sink_(const A& req, const UiRequest::Head& head);
+    template <RoutedTo<UiTarget::Live> A>
+    void hand_to_sink_(const A& req, const UiRequest::Head& head);
+    template <RoutedTo<UiTarget::HostEdits> A>
+    void hand_to_sink_(const A& req, const UiRequest::Head& head);
+    template <RoutedTo<UiTarget::Scripts> A>
+    void hand_to_sink_(const A& req, const UiRequest::Head& head);
+
+    template <SinkRouted A>
+    void turned_away_(const A&, const UiRequest::Head&) noexcept {}
+
+    void turned_away_(const UiRequest::RunScript& req, const UiRequest::Head& head) noexcept;
     void step_savestate_hold_();
     [[nodiscard]] bool content_ordered_() const noexcept;
 
@@ -687,7 +694,6 @@ private:
 
     bool front_end_armed_ = false;
     SaveDirectorCell save_director_cell_{};
-    std::optional<proto::LinkOp::CoreReset> reset_owed_{};
 
     OwnerTally tally_{};
     FixedStr<64, StrFit::Reject> replay_save_root_{};
@@ -711,23 +717,21 @@ private:
     proto::MemSizeCookie cookie_{};
     FabricGeneration fabric_gen_{};
     const hal::FpgaAperture aperture_;
-    BootRestore boot_restore_ = BootRestore::None;
     const BoardOps ops_{};
     BindTail bind_;
     ConfigSaves saves_;
     SettingsWriter settings_;
     LiveApply live_;
     BootcoreOwner bootcore_;
-    infra::OptRef<ServicesViewCell> services_view_{};
 
-    infra::OptRef<SlotOccupancyCell> slot_occupancy_{};
-    infra::OptRef<LoadChoiceCell> load_choice_{};
-    infra::OptRef<UartViewCell> uart_view_{};
+    SlotOccupancyCell& slot_occupancy_;
+    LoadChoiceCell& load_choice_;
+    UartViewCell& uart_view_;
 
     SlotOccupancy occupancy_{};
     LoadChoiceAsk choice_ask_{};
 
-    HostSettingsWriter host_settings_;
+    HostSettingsDesk host_desk_;
 
     ScriptRunner scripts_{};
     infra::OptRef<hal::IBootHandoff> handoff_{};
@@ -737,37 +741,131 @@ private:
         bool cheat_records = false;
     };
 
-    std::optional<MadeFacts> made_{};
+    struct PerStart {
+
+        std::optional<MadeFacts> made{};
+
+        std::optional<proto::LinkOp::CoreReset> reset_owed{};
+
+        std::optional<StartRun> run{};
+        BootRestore boot_restore = BootRestore::None;
+
+        bool init_after_files = false;
+
+        CoreLoading loading{};
+    };
+
+    PerStart per_start_{};
     CompanionSlot companion_;
     SidecarSlot sidecars_;
-    std::optional<StartRun> start_run_{};
-
-    bool init_after_files_ = false;
     ILoadWindowMap<seat_owner::Main>& window_map_;
     const FileTxLevelCell& ftx_level_cell_;
+
+    const SessionLevelCell& session_level_cell_;
+    SessionLevelCell::Reader fate_reader_{};
+    SessionLevel fate_{};
     WindowTally windows_{};
 
     OcramLaneWriter download_lane_;
     LoadBelt belt_;
     ContentPick content_;
-    infra::OptRef<const SaveStateFactsCell> save_state_facts_;
+    const SaveStateFactsCell& save_state_facts_;
     GameIdCell game_id_cell_;
     LadderHostAdapter ladder_host_;
     CoreBuilder builder_;
 
-    infra::OptRef<const OsdMaskCell> osd_mask_cell_{};
-    infra::OptRef<const MenuFocusCell> menu_focus_cell_{};
+    const OsdMaskCell& osd_mask_cell_;
+    const MenuFocusCell& menu_focus_cell_;
     std::optional<SaveStageDirector> director_;
     BoardReboot reboot_;
     CoreSwitch switch_;
     PathText boot_companion_{};
     phase::SwitchPhase phase_{};
-    std::optional<MainLogLane::Producer> log_{};
+    MainLogLane::Producer log_;
     infra::Tally refused_names_logged_{};
 
     const hal::PinLevelCell& pin_levels_;
     ReloadHold reload_hold_{};
     CmosKeeper cmos_;
+};
+
+struct OwnerBorrows {
+    LinkTxChannel<SeatTag::Main>& inbox;
+    LinkRxChannel<SeatTag::Main>& rx;
+    EventQueue<SeatTag::Main>& owner_events;
+    xthread::WakeFlag& main_wake;
+    infra::OptRef<const os::EpollSet> main_doorbells{};
+    xthread::WakeFlag& io_wake;
+    xthread::PauseLatches& pauses;
+
+    BoardOps ops{};
+    infra::OptRef<hal::IBootHandoff> boot_handoff{};
+    BitstreamProgrammer& programmer;
+    FabricCell& fabric_cell;
+    hal::FpgaAperture aperture{};
+    hal::OcramNode ocram_window{};
+    infra::OptRef<hal::IOcramPlatform> ocram_platform{};
+    infra::OptRef<hal::ocram::Window> ocram_mapped{};
+    infra::OptRef<os::IDelay> ocram_delay{};
+    const hal::PinLevelCell& pin_levels;
+    const os::IClock& clock;
+    hal::LinkStanding link_standing{hal::LinkStanding::Live};
+    infra::OptRef<hal::ILinkLender> link_lender{};
+    infra::OptRef<ILwReach> lw_reach{};
+
+    const svc::Vfs& vfs;
+    ILoadWindowMap<seat_owner::Main>& window_map;
+    const proto::StatusCell& status_cell;
+    const MountStatusCell& mount_status_cell;
+    const SaveExtentCell& save_extent_cell;
+    const cores::RemountCell& remount_cell;
+    const cores::MountReadsCell& mount_reads_cell;
+    const svc::MountRefusalCell& mount_refusal_cell;
+    const FileTxLevelCell& file_tx_level_cell;
+    const SessionLevelCell& session_level_cell;
+    SaveStateAttach::AskInbox& save_state_asks;
+    const SaveStateFactsCell& save_state_facts;
+    std::optional<SaveStageDirector::Ends> save_stages{};
+
+    ConfigCell& config_cell;
+    IniCell& ini_cell;
+    VideoIniCell& video_ini_cell;
+    IniProblemsCell& ini_problems_cell;
+    const CoreModeCell& core_mode_cell;
+    IdentityRecordCell& identity_record_cell;
+    ConfStrCell& conf_str_cell;
+    CheatCatalogCell& cheat_catalog_cell;
+    LadderStateCell& ladder_cell;
+    const OptionCell& option_cell;
+    infra::OptRef<launcher::LauncherDemandCell> launcher_demand{};
+    infra::OptRef<xthread::WakeFlag> launcher_wake{};
+    bool stdout_routing{false};
+    const OsdMaskCell& osd_mask_cell;
+    const MenuFocusCell& menu_focus_cell;
+    const ConfigValueCell& config_value_cell;
+    ShareGrantCell& share_grant;
+    infra::OptRef<svc::NicControlInbox> nic{};
+    MainLogLane& log_lane;
+    infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
+    infra::OptRef<ServicesViewCell> services_view{};
+    HostSettingsPaths host_paths{};
+    SlotOccupancyCell& slot_occupancy;
+    BootcoreCell& bootcore;
+    const DisplayIdCell& display_id;
+    LoadChoiceCell& load_choice;
+    UartViewCell& uart_view;
+    svc::input::InputRulesCell& input_rules;
+
+    CoreBay& bay;
+    const BayReleasesCell& bay_releases;
+    const CoreTerms& core_terms;
+    infra::OptRef<hal::IDoorbellSource> doorbell_source{};
+    std::optional<CoreBuilder::SectorCells> sectors{};
+    std::optional<CoreBuilder::OsdCells> osds{};
+    std::optional<CoreBuilder::SysCells> sys{};
+    std::optional<CoreBuilder::PadCells> pads{};
+
+    [[nodiscard]] SessionOwner::Link link() const noexcept;
 };
 
 }

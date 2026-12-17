@@ -14,12 +14,12 @@ RelayPadEncoder::RelayPadEncoder(BuildGeneration gen, bool gated, infra::Tally s
 
 Ex<void> RelayPadEncoder::digital(UioOp opcode, JoyMask map) {
     TASTY_SEAT_BODY(RelayPadEncoder);
-    return level_(opcode, 0, PadWord::of(map));
+    return level_(PadLevels::Reg{opcode, 0}, PadWord::of(map));
 }
 
-Ex<void> RelayPadEncoder::stick(UioOp opcode, std::uint8_t index, StickPos pos) {
+Ex<void> RelayPadEncoder::stick(UioOp opcode, AnalogIndex index, StickPos pos) {
     TASTY_SEAT_BODY(RelayPadEncoder);
-    return level_(opcode, index, PadWord::of(pos));
+    return level_(PadLevels::Reg::of(opcode, index), PadWord::of(pos));
 }
 
 std::uint32_t RelayPadEncoder::link_words(UioOp, bool) const noexcept {
@@ -44,11 +44,11 @@ std::optional<PadRelay> RelayPadEncoder::take_moved() noexcept {
     return record_;
 }
 
-Ex<void> RelayPadEncoder::level_(UioOp opcode, std::uint8_t index, PadWord word) {
-    const PadLevels::Slot s = PadLevels::level_of(opcode, index);
+Ex<void> RelayPadEncoder::level_(PadLevels::Reg reg, PadWord word) {
+    const PadLevels::Slot s = PadLevels::level_of(reg.opcode, reg.index);
     if (!PadLevels::is_level(s)) {
         refused_.add();
-        return std::unexpected(proto::word(opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
+        return std::unexpected(proto::word(reg.opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
     }
     PadRelay::Level& level = record_.levels[s];
     level.word = word;

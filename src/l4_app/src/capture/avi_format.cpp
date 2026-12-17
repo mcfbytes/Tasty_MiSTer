@@ -7,63 +7,46 @@
 #include "app/log_clock.h"
 #include "app/picture_size.h"
 #include "app/row_bytes.h"
-#include "infra/endian.h"
+#include "infra/byte_count.h"
+#include "infra/byte_cursor.h"
+#include "infra/byte_offset.h"
 
 namespace mister::app::capture::avi {
 
 namespace {
 
 struct Put {
-    std::span<std::byte> out;
-    std::size_t at = 0;
+    infra::ByteCursor<std::byte, infra::PastEnd::Precondition> cur;
 
-    void u8(std::uint8_t v) noexcept { out[at++] = std::byte{v}; }
+    explicit Put(std::span<std::byte> out) noexcept : cur(out) {}
 
-    void u16(std::uint16_t v) noexcept {
-        infra::store_le(out.subspan(at).first<sizeof v>(), v);
-        at += sizeof v;
-    }
+    void u8(std::uint8_t v) noexcept { cur.put(std::byte{v}); }
 
-    void u32(std::uint32_t v) noexcept {
-        infra::store_le(out.subspan(at).first<sizeof v>(), v);
-        at += sizeof v;
-    }
+    void u16(std::uint16_t v) noexcept { cur.put_le(v); }
 
-    void u16(PictureRows rows) noexcept {
-        rows.store_le16(out.subspan(at).first<sizeof(std::uint16_t)>());
-        at += sizeof(std::uint16_t);
-    }
+    void u32(std::uint32_t v) noexcept { cur.put_le(v); }
 
-    void u32(PictureRows rows) noexcept {
-        rows.store_le32(out.subspan(at).first<sizeof(std::uint32_t)>());
-        at += sizeof(std::uint32_t);
-    }
+    void u16(PictureRows rows) noexcept { rows.store_le16(cur.next<sizeof(std::uint16_t)>()); }
 
-    void u32(proto::FileSize size) noexcept {
-        size.store_le32(out.subspan(at).first<sizeof(std::uint32_t)>());
-        at += sizeof(std::uint32_t);
-    }
+    void u32(PictureRows rows) noexcept { rows.store_le32(cur.next<sizeof(std::uint32_t)>()); }
 
-    void u16(PicturePixels width) noexcept {
-        width.store_le16(out.subspan(at).first<sizeof(std::uint16_t)>());
-        at += sizeof(std::uint16_t);
-    }
+    void u32(proto::FileSize size) noexcept { size.store_le32(cur.next<sizeof(std::uint32_t)>()); }
 
-    void u32(PicturePixels width) noexcept {
-        width.store_le32(out.subspan(at).first<sizeof(std::uint32_t)>());
-        at += sizeof(std::uint32_t);
-    }
+    void u16(PicturePixels width) noexcept { width.store_le16(cur.next<sizeof(std::uint16_t)>()); }
 
-    void u16(BitsPerPixel bits) noexcept {
-        bits.store_le16(out.subspan(at).first<sizeof(std::uint16_t)>());
-        at += sizeof(std::uint16_t);
-    }
+    void u32(PicturePixels width) noexcept { width.store_le32(cur.next<sizeof(std::uint32_t)>()); }
+
+    void u16(BitsPerPixel bits) noexcept { bits.store_le16(cur.next<sizeof(std::uint16_t)>()); }
 
     void cc(const char (&s)[5]) noexcept {
         constexpr int kFourccBytes = 4;
         for (int i = 0; i < kFourccBytes; ++i)
             u8(static_cast<std::uint8_t>(s[i]));
     }
+
+    void skip(infra::ByteCount n) noexcept { cur.fill(std::byte{}, n); }
+
+    void skip_to(infra::ByteOffset at) noexcept { skip(at - cur.at()); }
 };
 
 constexpr std::uint32_t kChunkHeadBytes = 8;
@@ -121,7 +104,7 @@ Header header(const Fields& f) noexcept {
     p.u32(f.max_chunk);
     p.u32(f.width);
     p.u32(f.rows);
-    p.at += kAvihReservedBytes;
+    p.skip(infra::ByteCount{kAvihReservedBytes});
     p.cc("LIST");
     p.u32(kStrl);
     p.cc("strl");
@@ -157,10 +140,10 @@ Header header(const Fields& f) noexcept {
         f.rows
     );
     p.u32(static_cast<std::uint32_t>(image_bytes));
-    p.at += kStrfTrailBytes;
+    p.skip(infra::ByteCount{kStrfTrailBytes});
     p.cc("JUNK");
     p.u32(kMoviListAt - kJunkAt - kChunkHeadBytes);
-    p.at = kMoviListAt;
+    p.skip_to(infra::ByteOffset{kMoviListAt});
     p.cc("LIST");
     p.u32(clamp32(kListTypeBytes + f.movi_bytes));
     p.cc("movi");

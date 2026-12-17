@@ -40,7 +40,7 @@ SettingsView settings_view_of(
     const svc::ConfigSnapshot& cfg
 ) {
     SettingsView view{};
-    const svc::SettingRuleStates rules = svc::evaluate_rules(cfg.values());
+    const svc::SettingRuleStates rules = svc::evaluate_rules(cfg);
     for (const svc::SettingTraits& t : svc::kSettingTraits) {
         const svc::IniDocument::Source found = doc.source_of(t.id, names);
         SettingsViewEntry& entry = view.entries[infra::ordinal(t.id)];

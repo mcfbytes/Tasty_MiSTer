@@ -22,6 +22,7 @@
 #include "cores/core_manifest.h"
 #include "cores/mra/manifest_dips.h"
 #include "cores/registry.h"
+#include "cores/mra_types.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/message_sum.h"

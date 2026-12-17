@@ -13,6 +13,7 @@
 #include "infra/fixed_ring.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "os/deadline.h"
 #include "proto/mouse_delta.h"
 #include "proto/ps2_frame.h"
 #include "proto/types.h"
@@ -95,7 +96,7 @@ private:
     KartAxis mouse_x_{};
     KartAxis mouse_y_{};
     proto::MouseButtons buttons_{};
-    Instant ack_due_{};
+    os::Deadline ack_due_ = os::Deadline::immediate();
     infra::FixedRing<Queued, kQueueDepth> queue_{};
     infra::FixedRing<KartByte, kOutboxSlots> outbox_{};
     infra::Tally queue_drops_{};

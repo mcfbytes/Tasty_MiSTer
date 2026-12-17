@@ -70,6 +70,11 @@ private:
             return at;
         }
 
+        template <class Rows>
+        [[nodiscard]] constexpr const auto& in(const Rows& rows) const noexcept {
+            return rows[v];
+        }
+
         friend constexpr bool operator==(Place, Place) = default;
     };
 

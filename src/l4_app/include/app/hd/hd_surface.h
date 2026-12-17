@@ -117,9 +117,7 @@ enum class HdUnder : std::uint8_t { FrontEnd, Core };
     if (size.area() > PixelCount::truncating(kFullPixels))
         size = size.divided_by(kBigOutputScale);
     constexpr std::uint32_t kHalved = 2;
-    if (under == HdUnder::Core
-        && caps.core_scale == hal::CoreScale::Halved
-        && caps.fit == hal::FbFit::FillsOutput)
+    if (under == HdUnder::Core && caps.halves_core_picture())
         size = size.divided_by(kHalved);
 
     const auto [w, h] = fb_axis_words(size.w, size.h);

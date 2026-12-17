@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,6 +9,7 @@
 #include "app/hd/icon_id.h"
 #include "app/hd/page_description.h"
 #include "infra/fixed_str.h"
+#include "infra/opt_ref.h"
 #include "os/connect/freq_mhz.h"
 #include "os/connect/signal_dbm.h"
 #include "os/connect/wifi_security.h"
@@ -20,6 +22,8 @@
 #include "svc/connect/wifi_view.h"
 #include "ui/connect_views.h"
 #include "ui/privacy_mask.h"
+#include "ui/slot_id.h"
+#include "ui/slot_range.h"
 
 namespace mister::ui {
 
@@ -52,6 +56,18 @@ using ConnectCell = decltype(app::hd::PageDescription::Row::value);
 [[nodiscard]] app::hd::IconId net_icon(const ConnectViews& views);
 
 [[nodiscard]] std::string bt_row_name(const svc::connect::BtDeviceViewRow& row, PrivacyMask mask);
+
+[[nodiscard]] inline infra::OptRef<const svc::connect::BtDeviceViewRow> device_at(
+    const ConnectViews& views,
+    SlotRange devices,
+    SlotId slot
+) {
+    const std::optional<std::size_t> at = devices.subscript_of(slot);
+    if (!views.devices || !at || !views.devices->rows[*at])
+        return std::nullopt;
+    return infra::OptRef<const svc::connect::BtDeviceViewRow>{*views.devices->rows[*at]};
+}
+
 [[nodiscard]] std::string_view wifi_failure_text(svc::connect::WifiFailure failure);
 [[nodiscard]] std::string_view bt_failure_text(svc::connect::BtFailure failure);
 

@@ -9,12 +9,12 @@ namespace mister::proto::link {
 
 Ex<void> HeldPadEncoder::digital(UioOp opcode, JoyMask map) {
     TASTY_SEAT_BODY(HeldPadEncoder);
-    return hold_(opcode, 0, PadWord::of(map));
+    return hold_(PadLevels::Reg{opcode, 0}, PadWord::of(map));
 }
 
-Ex<void> HeldPadEncoder::stick(UioOp opcode, std::uint8_t index, StickPos pos) {
+Ex<void> HeldPadEncoder::stick(UioOp opcode, AnalogIndex index, StickPos pos) {
     TASTY_SEAT_BODY(HeldPadEncoder);
-    return hold_(opcode, index, PadWord::of(pos));
+    return hold_(PadLevels::Reg::of(opcode, index), PadWord::of(pos));
 }
 
 std::uint32_t HeldPadEncoder::link_words(UioOp, bool) const noexcept {
@@ -31,10 +31,10 @@ Ex<void> HeldPadEncoder::release(ILinkPadEncoder& to) const {
     return first;
 }
 
-Ex<void> HeldPadEncoder::hold_(UioOp opcode, std::uint8_t index, PadWord word) {
-    const PadLevels::Slot s = PadLevels::level_of(opcode, index);
+Ex<void> HeldPadEncoder::hold_(PadLevels::Reg reg, PadWord word) {
+    const PadLevels::Slot s = PadLevels::level_of(reg.opcode, reg.index);
     if (!PadLevels::is_level(s))
-        return std::unexpected(proto::word(opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
+        return std::unexpected(proto::word(reg.opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
     want_.put(s, word);
     ++held_;
     return {};

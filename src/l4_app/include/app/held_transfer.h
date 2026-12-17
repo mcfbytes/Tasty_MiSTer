@@ -95,6 +95,10 @@ public:
         infra::Tally off_link_cuts{};
         infra::Tally off_link_rounds{};
         infra::Tally off_link_refusals{};
+
+        infra::Tally whole_refusals{};
+        infra::Tally whole_load_rounds{};
+        infra::Tally whole_load_contended{};
     };
 
     struct Wiring {
@@ -305,6 +309,8 @@ private:
     ) noexcept;
     [[nodiscard]] ILinkEncoder::Outcome drop_stage_() noexcept;
     [[nodiscard]] bool stage_fits_round_(std::size_t bytes) const noexcept;
+
+    [[nodiscard]] bool admit_whole_(const InternedFile& file, const LinkOpCtx& ctx) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome drop_plain_(const TransferCtx& tx) noexcept;
     void end_plain_(const TransferCtx& tx) noexcept;

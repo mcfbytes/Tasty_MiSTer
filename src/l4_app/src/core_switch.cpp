@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/core_switch.h"
 
-#include <unistd.h>
-
 #include <chrono>
 #include <cstdio>
 
 #include "infra/prelude.h"
+#include "os/file_create.h"
 
 namespace mister::app {
 
@@ -143,7 +142,7 @@ unsigned CoreSwitch::take_park_acks() {
     receipt_.emplace(std::move(*receipt));
 
     pause_seats_(gen_, hal::PauseEdge::Receipt);
-    pause_due_ = os::Deadline::in(clock_, std::chrono::nanoseconds{kPauseDeadlineNs});
+    pause_due_ = os::Deadline::in(clock_, kPauseDeadlineNs);
     return 1;
 }
 
@@ -174,9 +173,9 @@ std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(Host& host) {
     const Barrier::Opened opened = all ? Barrier::Opened::Acked : Barrier::Opened::Expired;
     const ParkReceipt r = std::move(*receipt_);
     receipt_.reset();
-    (void)::unlink("/tmp/GAMEID");
+    (void)os::remove_file("/tmp/GAMEID");
 
-    (void)::unlink("/tmp/CONFSTR");
+    (void)os::remove_file("/tmp/CONFSTR");
     const Programmed p = program_(r, std::move(*home), host);
     pending_step_arg_ = step_arg(p);
 
@@ -197,9 +196,7 @@ bool CoreSwitch::hold_on_lease_() noexcept {
         return false;
     }
     if (!lease_hold_) {
-        lease_hold_ = LeaseHold{
-            .since = os::Deadline::in(clock_, std::chrono::nanoseconds{kLeaseHoldWarnNs})
-        };
+        lease_hold_ = LeaseHold{.since = os::Deadline::in(clock_, kLeaseHoldWarnNs)};
         builder_.count_lease_hold(false);
         return true;
     }

@@ -14,7 +14,7 @@
 #include "os/clock.h"
 #include "ui/controller_port.h"
 #include "ui/draw_classic.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/input_code_names.h"
 #include "ui/page_context.h"
 #include "ui/page_walk.h"
@@ -41,16 +41,6 @@ constexpr std::array<proto::OsdRow, 3> kLineRows{
     proto::OsdRow{5},
     proto::OsdRow{7}
 };
-
-bool held_in(const CaptureFrame& f, svc::EvdevCode code) noexcept {
-    for (const svc::EvdevCode h : f.held) {
-        if (h.is_unset())
-            return false;
-        if (h == code)
-            return true;
-    }
-    return false;
-}
 
 bool same(const CaptureFrame& a, const CaptureFrame& b) noexcept {
     return a.presses == b.presses && a.held == b.held && a.axes == b.axes && a.state == b.state;
@@ -121,8 +111,8 @@ Transition HdInputTesterPage::on_tick(PageContext& ctx) {
         return leave_();
     if (frame == nullptr)
         return Transition{};
-    const bool menu = held_in(*frame, kModeButton)
-        || (held_in(*frame, kSelectButton) && held_in(*frame, kStartButton));
+    const bool menu = frame->holds(kModeButton)
+        || (frame->holds(kSelectButton) && frame->holds(kStartButton));
     if (!menu) {
         menu_down_.reset();
         return Transition{};

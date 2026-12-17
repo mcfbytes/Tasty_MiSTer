@@ -27,7 +27,7 @@ BlockAnswer classify(HeadLba lba, const svc::disc::DiscGeometry& disc) noexcept 
 
 template <DiscType Previous>
 proto::BlockSize CdiDiscRulesAfter<Previous>::block_size() const noexcept {
-    return proto::BlockSize{kBlockSize32};
+    return kBlockSize32;
 }
 
 template <DiscType Previous>

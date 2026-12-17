@@ -9,7 +9,7 @@
 #include "svc/connect/bt_page_mode.h"
 #include "svc/connect/connect_request.h"
 #include "ui/connect_text.h"
-#include "ui/hd_devices_plan.h"
+#include "ui/device_faces.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
 #include "ui/privacy_mask.h"
@@ -52,16 +52,6 @@ bool has_paired(const ConnectViews& views) {
             return true;
     }
     return false;
-}
-
-infra::OptRef<const svc::connect::BtDeviceViewRow> device_at(
-    const ConnectViews& views,
-    SlotId slot
-) {
-    const std::optional<std::size_t> at = kDevices.subscript_of(slot);
-    if (!views.devices || !at || !views.devices->rows[*at])
-        return std::nullopt;
-    return infra::OptRef<const svc::connect::BtDeviceViewRow>{*views.devices->rows[*at]};
 }
 
 Pinned pinned_of(SlotId slot) {
@@ -111,14 +101,14 @@ bool BluetoothPlan::slot_shown(SlotId slot) const {
     if (slot.is(Slot::Paired))
         return has_paired(views());
     if (kDevices.contains(slot))
-        return device_at(views(), slot).has_value();
+        return device_at(views(), kDevices, slot).has_value();
     return true;
 }
 
 app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
     TASTY_SEAT_BODY(BluetoothPlan);
     const std::optional<svc::connect::BtView>& bt = views().bt;
-    if (const auto device = device_at(views(), slot)) {
+    if (const auto device = device_at(views(), kDevices, slot)) {
         const std::size_t at = *kDevices.subscript_of(slot);
         const bool named = !device->name.empty();
         const std::string shown = privacy_mask_of(ctx_).shown(

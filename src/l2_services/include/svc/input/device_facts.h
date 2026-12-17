@@ -8,6 +8,7 @@
 #include "svc/input/device_identity.h"
 #include "svc/input/engine_types.h"
 #include "svc/input/quirk_id.h"
+#include "svc/types.h"
 
 namespace mister::svc::input {
 
@@ -23,6 +24,10 @@ struct DeviceFacts {
     QuirkId quirk = QuirkId::None;
     SpinnerPrediv spinner_prediv{};
     unsigned bind = 0;
+
+    [[nodiscard]] constexpr bool owns_identity(DeviceSlot self) const noexcept {
+        return DeviceSlot::at(bind) == self;
+    }
 
     void inherit_identity_from(const DeviceFacts& src);
 };

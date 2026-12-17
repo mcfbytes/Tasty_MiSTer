@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "cores/archie/archie_config_codec.h"
+#include "cores/config_codec.h"
 #include "infra/byte_view.h"
 #include "infra/path_parts.h"
 #include "infra/span_cut.h"
@@ -94,13 +95,7 @@ std::span<const std::byte> ArchieConfigCodec::encode(
     std::span<const std::byte> value,
     std::span<std::byte> dst
 ) const noexcept {
-    ArchieConfig v{};
-    if (value.size() != infra::bytes_of(v).size() || dst.size() < ArchieConfig::kBytes)
-        return {};
-    std::memcpy(&v, value.data(), sizeof v);
-    const auto img = dst.first(ArchieConfig::kBytes);
-    v.encode(ArchieConfig::Image{img.data(), ArchieConfig::kBytes});
-    return img;
+    return encode_config<ArchieConfig>(value, dst);
 }
 
 FixedStr<kConfigPreviewChars, StrFit::Clip> ArchieConfigCodec::preview(

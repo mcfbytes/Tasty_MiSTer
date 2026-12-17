@@ -27,6 +27,7 @@
 #include "svc/input/player_locks.h"
 #include "svc/input/pointer_rules.h"
 #include "svc/input/spinner_policy.h"
+#include "svc/input/unique_map_name.h"
 #include "svc/input/vid_pid_key.h"
 #include "svc/types.h"
 
@@ -62,9 +63,6 @@ struct InputRules {
 
     [[nodiscard]] bool enumerates_as(const InputRules& other) const noexcept;
 };
-
-inline constexpr std::size_t kUniqueNameChars = 127;
-using UniqueMapName = FixedStr<kUniqueNameChars + 1, StrFit::Clip>;
 
 [[nodiscard]] UniqueMapName forced_unique_name(
     const DeviceIdentity& id,

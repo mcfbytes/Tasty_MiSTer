@@ -12,6 +12,7 @@
 #include "infra/xthread/coworker.h"
 #include "os/child_process.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/vt_console.h"
 #include "ui/terminal_recipe.h"
 #include "ui/terminal_script.h"
@@ -52,8 +53,6 @@ public:
     [[nodiscard]] const TerminalRecipe& recipe() const noexcept { return w_.recipe; }
 
 private:
-    using Instant = os::RawMonotonicClock::time_point;
-
     void spawn_() noexcept;
     void reap_() noexcept;
     void drop_lease_() noexcept;
@@ -65,7 +64,7 @@ private:
     std::optional<os::ChildProcess> child_{};
     std::optional<app::FbLease> lease_{};
     TerminalPhase phase_ = TerminalPhase::Idle;
-    Instant settle_by_{};
+    os::Deadline settle_by_ = os::Deadline::immediate();
     std::uint32_t applies_seen_ = 0;
     bool drop_owed_ = false;
 };

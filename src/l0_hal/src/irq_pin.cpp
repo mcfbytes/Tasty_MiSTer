@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/hex_text.h"
@@ -30,11 +31,7 @@ constexpr bool is_blank(char c) noexcept {
 }
 
 std::string_view trim(std::string_view s) noexcept {
-    while (!s.empty() && is_blank(s.front()))
-        s.remove_prefix(1);
-    while (!s.empty() && (is_blank(s.back()) || s.back() == '\n'))
-        s.remove_suffix(1);
-    return s;
+    return infra::trim_end_matches(infra::trim_start_matches(s, " \t\r"), " \t\r\n");
 }
 
 std::string_view last_token(std::string_view field) noexcept {

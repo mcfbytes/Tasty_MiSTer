@@ -9,6 +9,7 @@
 
 #include "cores/tas/json_flatten.h"
 #include "cores/tas/movie_codec.h"
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/crc32.h"
 #include "infra/prelude.h"
@@ -35,8 +36,7 @@ bool is_sep(char c) noexcept {
 }
 
 bool printable(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    return u >= 0x20 && u != 0x7F;
+    return !infra::ascii_control(c);
 }
 
 bool all_printable(std::string_view s) noexcept {

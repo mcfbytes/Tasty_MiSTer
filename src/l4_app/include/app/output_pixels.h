@@ -64,6 +64,10 @@ struct OutputPixels {
         return PixelCount{static_cast<std::uint64_t>(v) * rows.v};
     }
 
+    [[nodiscard]] constexpr std::size_t cells_with(OutputPixels rows) const noexcept {
+        return static_cast<std::size_t>(v) * static_cast<std::size_t>(rows.v);
+    }
+
     template <std::integral T>
     [[nodiscard]] constexpr T count() const noexcept {
         return static_cast<T>(v);

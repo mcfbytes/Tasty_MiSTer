@@ -247,7 +247,7 @@ os::RawMonotonicClock::time_point BlockSlots::now_at_() const noexcept {
 }
 
 void BlockSlots::note_answer_wait_(std::chrono::nanoseconds waited) noexcept {
-    if (waited <= std::chrono::nanoseconds{kLateAnswerNs})
+    if (waited <= kLateAnswerNs)
         return;
     ++diag_.late_answers;
     const std::int64_t us = std::min<std::int64_t>(
@@ -784,12 +784,12 @@ Ex<BlockSlots::Pass> BlockSlots::serve_read(
         }
         if (!r.change_due.has_value() || now < r.change_due->at()) {
             if (!r.change_due.has_value())
-                r.change_due = due_after(now, std::chrono::nanoseconds{kAnswerDeadlineNs});
+                r.change_due = due_after(now, kAnswerDeadlineNs);
             ++diag_.deferred_passes;
             return Pass::Deferred;
         }
 
-        r.change_due = due_after(now, std::chrono::nanoseconds{kAnswerDeadlineNs});
+        r.change_due = due_after(now, kAnswerDeadlineNs);
         return answer_read_substitute_(pass, false);
     }
 

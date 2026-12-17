@@ -6,19 +6,19 @@
 #include "svc/input/admission_rule.h"
 #include "svc/input/analog_reshape.h"
 #include "svc/input/button_map.h"
+#include "svc/input/wheel_setup.h"
 #include "svc/vfs.h"
 
 #include <dirent.h>
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <cerrno>
 #include <cstddef>
+#include <span>
 #include <utility>
 
 #include "infra/prelude.h"
 #include "input_rules.h"
 #include "input_service_detail.h"
+#include "os/file_create.h"
+#include "os/write_all.h"
 
 namespace mister::svc::input {
 
@@ -27,22 +27,19 @@ namespace {
 constexpr std::string_view kProcDevices = "/proc/bus/input/devices";
 
 [[nodiscard]] Ex<std::string> read_all(std::string_view path) {
-    std::string name(path);
-    UniqueFd fd(::open(name.c_str(), O_RDONLY | O_CLOEXEC));
-    if (!fd.valid())
-        return std::unexpected(os_error(ERR_SITE()));
+    const std::string name(path);
+    const auto opened = os::open_existing(name.c_str(), os::OpenFlags::read_only());
+    if (!opened)
+        return std::unexpected(opened.error().refusal(Errc::os, ERR_SITE()));
     std::string out;
     char buf[4096];
     while (true) {
-        const ssize_t n = ::read(fd.get(), buf, sizeof buf);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            return std::unexpected(os_error(ERR_SITE()));
-        }
-        if (n == 0)
+        const auto got = os::read_all(*opened, std::as_writable_bytes(std::span{buf}));
+        if (!got)
+            return std::unexpected(got.error());
+        out.append(buf, got->size());
+        if (got->empty())
             break;
-        out.append(buf, static_cast<std::size_t>(n));
     }
     return out;
 }
@@ -112,16 +109,14 @@ Ex<void> InputEnumerator::enumerate() {
 }
 
 bool InputEnumerator::admit_and_adopt(InputDevice&& dev) {
-    const Admission adm = admit_node(
-        NodeFacts{dev.identity().vid, dev.identity().pid, dev.identity().name}
-    );
+    const NodeFacts node = NodeFacts::of(dev.identity());
+    const Admission adm = admit_node(node);
     if (!adm.accept) {
         ++stats_.rejected;
         return false;
     }
     QuirkId quirk = adm.quirk;
     if (quirk == QuirkId::None) {
-        const NodeFacts node{dev.identity().vid, dev.identity().pid, dev.identity().name};
         if (const std::optional<QuirkId> gun = classify_gun(node))
             quirk = *gun;
         else if (const std::optional<QuirkId> role = classify_role(roles_, node))

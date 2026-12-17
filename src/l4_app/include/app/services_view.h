@@ -9,6 +9,7 @@
 
 #include "infra/enum_set.h"
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
@@ -96,10 +97,9 @@ inline constexpr std::array<ServiceSwitchInfo, infra::ordinal(ServiceSwitch::kCo
          .needs = SwitchNeeds::Nothing},
     }};
 
-consteval bool service_switches_are_ordinal() {
-    for (std::size_t i = 0; i < kServiceSwitches.size(); ++i) {
-        const ServiceSwitchInfo& row = kServiceSwitches[i];
-        if (infra::ordinal(row.which) != i || row.name.empty())
+consteval bool service_switch_rows_agree() {
+    for (const ServiceSwitchInfo& row : kServiceSwitches) {
+        if (row.name.empty())
             return false;
         if (!row.allowed.contains(row.stock))
             return false;
@@ -112,9 +112,13 @@ consteval bool service_switches_are_ordinal() {
 }
 
 static_assert(
-    service_switches_are_ordinal(),
-    "kServiceSwitches: row i is ServiceSwitch i, named, its stock value allowed, and "
-    "only a security.conf key needs security.sh"
+    infra::rows_are_ordinal(kServiceSwitches, &ServiceSwitchInfo::which),
+    "kServiceSwitches: row i is ServiceSwitch i"
+);
+static_assert(
+    service_switch_rows_agree(),
+    "kServiceSwitches: every row named, its stock value allowed, and only a "
+    "security.conf key needs security.sh"
 );
 
 [[nodiscard]] constexpr const ServiceSwitchInfo& switch_info(ServiceSwitch s) noexcept {

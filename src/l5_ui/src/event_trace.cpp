@@ -10,6 +10,8 @@
 #include <iterator>
 
 #include "app/ui_request.h"
+#include "infra/error.h"
+#include "infra/ordinal_rows.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
 #include "os/timespec.h"
@@ -25,7 +27,7 @@ struct RequestName {
     const char* name;
 };
 
-constexpr RequestName kRequestNames[] = {
+constexpr auto kRequestNames = std::to_array<RequestName>({
     {app::UiRequest::Kind::LoadCore, "LoadCore"},
     {app::UiRequest::Kind::SaveConfig, "SaveConfig"},
     {app::UiRequest::Kind::SaveDips, "SaveDips"},
@@ -51,75 +53,14 @@ constexpr RequestName kRequestNames[] = {
     {app::UiRequest::Kind::ResetCoreDefaults, "ResetCoreDefaults"},
     {app::UiRequest::Kind::RunScript, "RunScript"},
     {app::UiRequest::Kind::StopScript, "StopScript"},
-};
-
-consteval bool request_names_are_ordinal() {
-    if (std::size(kRequestNames) != infra::ordinal(app::UiRequest::Kind::kCount))
-        return false;
-    for (std::size_t i = 0; i < std::size(kRequestNames); ++i) {
-        if (infra::ordinal(kRequestNames[i].kind) != i)
-            return false;
-    }
-    return true;
-}
-
-static_assert(request_names_are_ordinal(), "UiRequest::Kind changed: name it here at its ordinal");
-
-struct ErrcName {
-    Errc errc;
-    const char* name;
-};
-
-constexpr auto kErrcNames = std::to_array<ErrcName>({
-    {Errc::spi_timeout, "spi_timeout"},
-    {Errc::spi_nak, "spi_nak"},
-    {Errc::fpga_not_ready, "fpga_not_ready"},
-    {Errc::io, "io"},
-    {Errc::not_found, "not_found"},
-    {Errc::short_read, "short_read"},
-    {Errc::short_write, "short_write"},
-    {Errc::bad_format, "bad_format"},
-    {Errc::mount_failed, "mount_failed"},
-    {Errc::bad_confstr, "bad_confstr"},
-    {Errc::bad_opcode, "bad_opcode"},
-    {Errc::slot_range, "slot_range"},
-    {Errc::negotiation, "negotiation"},
-    {Errc::mmap_failed, "mmap_failed"},
-    {Errc::uio_open, "uio_open"},
-    {Errc::dt_missing, "dt_missing"},
-    {Errc::bridge_state, "bridge_state"},
-    {Errc::os, "os"},
-    {Errc::core_load, "core_load"},
-    {Errc::cancelled, "cancelled"},
-    {Errc::would_block, "would_block"},
-    {Errc::timeout, "timeout"},
-    {Errc::unimplemented, "unimplemented"},
-    {Errc::aperture_range, "aperture_range"},
-    {Errc::stale, "stale"},
-    {Errc::busy, "busy"},
-    {Errc::seat_absent, "seat_absent"},
-    {Errc::contract, "contract"},
-    {Errc::choice_needed, "choice_needed"},
-    {Errc::link_absent, "link_absent"},
-    {Errc::dev_mem_renounced, "dev_mem_renounced"},
-    {Errc::base_mismatch, "base_mismatch"},
 });
+static_assert(
+    infra::rows_are_ordinal(kRequestNames),
+    "UiRequest::Kind changed: name it here at its ordinal"
+);
 
-consteval bool errc_names_are_ordinal() {
-    if (std::size(kErrcNames) != infra::ordinal(Errc::base_mismatch) + 1)
-        return false;
-    for (std::size_t i = 0; i < std::size(kErrcNames); ++i) {
-        if (infra::ordinal(kErrcNames[i].errc) != i)
-            return false;
-    }
-    return true;
-}
-
-static_assert(errc_names_are_ordinal(), "Errc changed: name it here at its ordinal (item)");
-
-const char* errc_name(Errc c) noexcept {
-    const std::size_t i = infra::ordinal(c);
-    return i < std::size(kErrcNames) ? kErrcNames[i].name : "?";
+const char* errc_text(Errc c) noexcept {
+    return infra::errc_name(c).value_or("?").data();
 }
 
 const char* request_name(app::UiRequest::Kind k) noexcept {
@@ -160,7 +101,7 @@ void EventTrace::write_(
     log_.appendf(
         "{\"t\":\"ev\",\"k\":\"%s\",%s"
         "\"site\":%u,\"tag\":%s,\"depth\":%u,\"lost\":%u,"
-        "\"suppressed\":%u,\"seq\":%u}",
+        "\"suppressed\":%u,\"seq\":%s}",
         name,
         fields,
         static_cast<unsigned>(h.site),
@@ -168,9 +109,9 @@ void EventTrace::write_(
         depth,
         static_cast<unsigned>(lost),
         static_cast<unsigned>(suppressed_),
-        static_cast<unsigned>(seq_)
+        seq_.text().c_str()
     );
-    ++seq_;
+    seq_ = seq_.next();
 }
 
 void EventTrace::record(const app::Event::CoreLoaded& a, const app::Event::Head& h) noexcept {
@@ -192,7 +133,7 @@ void EventTrace::record(const app::Event::SessionFailed& a, const app::Event::He
     if (!admit_())
         return;
     char f[kEventFieldBytes];
-    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_name(a.why));
+    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_text(a.why));
     write_("SessionFailed", f, app::Event::SessionFailed::kKind, h);
 }
 
@@ -235,7 +176,7 @@ void EventTrace::record(const app::Event::RequestRefused& a, const app::Event::H
         sizeof f,
         "\"req\":\"%s\",\"errc\":\"%s\",",
         request_name(a.which),
-        errc_name(a.why)
+        errc_text(a.why)
     );
     write_("RequestRefused", f, app::Event::RequestRefused::kKind, h);
 }
@@ -255,7 +196,7 @@ void EventTrace::record(const app::Event::SessionAdvisory& a, const app::Event::
     if (!admit_())
         return;
     char f[kEventFieldBytes];
-    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_name(a.why));
+    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_text(a.why));
     write_("SessionAdvisory", f, app::Event::SessionAdvisory::kKind, h);
 }
 
@@ -283,7 +224,7 @@ void EventTrace::record(const app::Event::RamImageDeclined& a, const app::Event:
     if (!admit_())
         return;
     char f[kEventFieldBytes];
-    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_name(a.why));
+    std::snprintf(f, sizeof f, "\"errc\":\"%s\",", errc_text(a.why));
     write_("RamImageDeclined", f, app::Event::RamImageDeclined::kKind, h);
 }
 
@@ -366,12 +307,12 @@ void EventTrace::record_misrouted() noexcept {
     const bool main_lane = lane_ == SeatTag::Main && main_.has_value();
     log_.appendf(
         "{\"t\":\"ev\",\"k\":\"?\",\"depth\":%u,"
-        "\"suppressed\":%u,\"seq\":%u}",
+        "\"suppressed\":%u,\"seq\":%s}",
         static_cast<unsigned>(main_lane ? main_->depth() : rt_->depth()),
         static_cast<unsigned>(suppressed_),
-        static_cast<unsigned>(seq_)
+        seq_.text().c_str()
     );
-    ++seq_;
+    seq_ = seq_.next();
 }
 
 }

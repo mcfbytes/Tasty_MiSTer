@@ -66,18 +66,6 @@ constexpr std::string_view kBulletMarks = "-*+";
 constexpr std::string_view kRuleChars = "-*_";
 constexpr std::string_view kAutolinkScheme = "http";
 
-std::string_view trim_left(std::string_view s) noexcept {
-    while (!s.empty() && s.front() == ' ')
-        s.remove_prefix(1);
-    return s;
-}
-
-std::string_view trim_right(std::string_view s) noexcept {
-    while (!s.empty() && s.back() == ' ')
-        s.remove_suffix(1);
-    return s;
-}
-
 std::string expand_tabs(std::string_view raw) {
     std::string out;
     out.reserve(raw.size());
@@ -94,7 +82,7 @@ std::string expand_tabs(std::string_view raw) {
 }
 
 bool rule_line(std::string_view s) noexcept {
-    const std::string_view body = trim_right(trim_left(s));
+    const std::string_view body = infra::trim_end_matches(infra::trim_start_matches(s, " "), " ");
     if (body.empty() || kRuleChars.find(body.front()) == std::string_view::npos)
         return false;
     std::size_t marks = 0;
@@ -195,7 +183,7 @@ private:
 };
 
 void LineLayout::wrap(std::string_view text, LineKind kind, Indent indent) {
-    std::string_view rest = trim_right(text);
+    std::string_view rest = infra::trim_end_matches(text, " ");
     bool first = true;
     while (!rest.empty()) {
         const std::string_view prefix = first ? indent.lead : indent.hang;
@@ -210,8 +198,8 @@ void LineLayout::wrap(std::string_view text, LineKind kind, Indent indent) {
         const std::size_t space = over.rfind(' ');
         std::string_view piece;
         if (space != std::string_view::npos && space > 0) {
-            piece = trim_right(rest.substr(0, space));
-            rest = trim_left(rest.substr(space));
+            piece = infra::trim_end_matches(rest.substr(0, space), " ");
+            rest = infra::trim_start_matches(rest.substr(space), " ");
         } else {
             const std::string_view fits = over.substr(0, over.size() - 1);
             piece = infra::utf8_prefix(over, fits.size());
@@ -226,7 +214,7 @@ void LineLayout::wrap(std::string_view text, LineKind kind, Indent indent) {
 
 void LineLayout::plain(std::string_view raw) {
     const std::string body = expand_tabs(raw);
-    if (trim_right(body).empty()) {
+    if (infra::trim_end_matches(body, " ").empty()) {
         lines_.push_back(Line{.kind = LineKind::Blank, .text = {}});
         return;
     }
@@ -235,36 +223,42 @@ void LineLayout::plain(std::string_view raw) {
 
 void LineLayout::markdown(std::string_view raw) {
     const std::string body = expand_tabs(raw);
-    const std::string_view line = trim_left(body);
+    const std::string_view line = infra::trim_start_matches(body, " ");
     if (fence(line)) {
         code_ = !code_;
         return;
     }
     if (code_) {
-        lines_.push_back(Line{.kind = LineKind::Code, .text = std::string{trim_right(body)}});
+        lines_.push_back(
+            Line{.kind = LineKind::Code, .text = std::string{infra::trim_end_matches(body, " ")}}
+        );
         return;
     }
-    if (trim_right(line).empty() || rule_line(line)) {
+    if (infra::trim_end_matches(line, " ").empty() || rule_line(line)) {
         lines_.push_back(Line{.kind = LineKind::Blank, .text = {}});
         return;
     }
     if (const std::optional<HeadingLevel> level = HeadingLevel::of(line)) {
-        std::string_view title = trim_right(level->title_of(line));
+        std::string_view title = infra::trim_end_matches(level->title_of(line), " ");
         while (!title.empty() && title.back() == '#')
             title.remove_suffix(1);
-        wrap(plain_words(trim_left(title)), LineKind::Heading, Indent{});
+        wrap(plain_words(infra::trim_start_matches(title, " ")), LineKind::Heading, Indent{});
         return;
     }
     const bool bullet = line.size() > 1
         && kBulletMarks.find(line.front()) != std::string_view::npos
         && line[1] == ' ';
     if (bullet) {
-        wrap(plain_words(trim_left(line.substr(1))), LineKind::Bullet, kBulletIndent);
+        wrap(
+            plain_words(infra::trim_start_matches(line.substr(1), " ")),
+            LineKind::Bullet,
+            kBulletIndent
+        );
         return;
     }
     std::string_view quoted = line;
     if (quoted.front() == '>')
-        quoted = trim_left(quoted.substr(1));
+        quoted = infra::trim_start_matches(quoted.substr(1), " ");
     wrap(plain_words(quoted), LineKind::Text, Indent{});
 }
 
@@ -286,7 +280,7 @@ std::string_view shorter_head(std::string_view raw, infra::ByteCount want) noexc
     const std::string_view head = infra::affine::first(raw, cap);
     if (const std::size_t space = head.rfind(' '); space != std::string_view::npos && space > 0)
         return head.substr(0, space + 1);
-    const std::string_view whole = infra::utf8_prefix(raw, cap.size());
+    const std::string_view whole = cap.utf8_head_of(raw);
     return whole.empty() ? raw.substr(0, raw.size() - 1) : whole;
 }
 

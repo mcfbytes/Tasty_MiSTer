@@ -19,7 +19,7 @@
 #include "infra/fixed_str.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
-#include "os/host_values.h"
+#include "os/tz_name.h"
 #include "proto/link_op.h"
 #include "proto/reset_edge.h"
 #include "proto/types.h"

@@ -113,6 +113,7 @@ BoardParts::BoardParts(
     std::unique_ptr<boards::agilex5::FabricReach> reach,
     std::unique_ptr<boards::agilex5::FbScanout> scanout,
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
+    std::unique_ptr<hal::PixelClockReachCell> clock_reach,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
     hal::IOcramRun* run,
@@ -125,6 +126,7 @@ BoardParts::BoardParts(
       reach_(std::move(reach)),
       scanout_(std::move(scanout)),
       scanout_ask_(std::move(scanout_ask)),
+      clock_reach_(std::move(clock_reach)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
       ocram_run_(infra::opt_ref_of(run)),
@@ -219,12 +221,15 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             auto scanout = std::make_unique<boards::agilex5::FbScanout>(seams.delay);
 
             auto ask = std::make_unique<hal::ScanoutAskCell>();
+
+            auto clock_reach = std::make_unique<hal::PixelClockReachCell>();
             auto brg = std::make_unique<boards::agilex5::Bridges>(
                 profile,
                 *prog,
                 *reach,
                 infra::OptRef<boards::agilex5::FbScanout>{*scanout},
                 infra::OptRef<const hal::ScanoutAskCell>{*ask},
+                infra::OptRef<hal::PixelClockReachCell>{*clock_reach},
                 seams.fbdev,
                 seams.clock,
                 seams.delay,
@@ -245,6 +250,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     std::move(reach),
                     std::move(scanout),
                     std::move(ask),
+                    std::move(clock_reach),
                     std::move(brg),
                     nullptr,
                     nullptr,
@@ -264,6 +270,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(reach),
                 std::move(scanout),
                 std::move(ask),
+                std::move(clock_reach),
                 std::move(brg),
                 std::move(ocram),
                 run,

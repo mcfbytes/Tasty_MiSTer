@@ -20,6 +20,7 @@
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
 #include "infra/seat.h"
+#include "infra/seat_set.h"
 #include "os/kernel_tid.h"
 
 namespace mister::infra::xthread {
@@ -114,6 +115,7 @@ public:
     struct StopBudget {
         std::chrono::nanoseconds rt;
         std::chrono::nanoseconds io;
+        std::chrono::nanoseconds tail;
     };
 
     void stop() noexcept;
@@ -137,7 +139,7 @@ public:
         return record.value.tid;
     }
 
-    [[nodiscard]] bool io_wedged() const noexcept { return io_poisoned_; }
+    [[nodiscard]] infra::SeatSet poisoned() const noexcept { return poisoned_; }
 
     [[nodiscard]] bool has_io_seat() const noexcept { return mains_.get<svc::IoMain>() != nullptr; }
 
@@ -181,7 +183,7 @@ private:
     };
 
     std::array<LiveSeat, hal::kThreadSeats> seats_{};
-    bool io_poisoned_ = false;
+    infra::SeatSet poisoned_{};
     xthread::WakeFlag& main_wake_;
 
     xthread::DiagLog& diag_log_;

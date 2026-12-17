@@ -39,11 +39,7 @@ struct Fields {
 };
 
 std::string_view trim(std::string_view s) noexcept {
-    while (!s.empty() && (s.back() == '\r' || s.back() == ' ' || s.back() == '\t'))
-        s.remove_suffix(1);
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
-        s.remove_prefix(1);
-    return s;
+    return infra::trim_start_matches(infra::trim_end_matches(s, "\r \t"), " \t");
 }
 
 Fields fields(std::string_view s) {
@@ -322,9 +318,9 @@ Ex<std::vector<std::uint8_t>> PsxDiscKey::chd_key(svc::disc::IChdSource& chd) {
     std::vector<std::uint8_t> out = toc_bytes(toc, at);
 
     const svc::disc::IChdSource::Geometry geo = chd.geometry();
-    if (geo.unit_bytes != proto::BlockSize{kChdFrameBytes}
+    if (geo.unit_bytes != kChdFrameBytes
         || geo.hunk_bytes < geo.unit_bytes.bytes_of(proto::BlockCount{1})
-        || geo.hunk_bytes > proto::FileSize{kChdHunkMax})
+        || geo.hunk_bytes > kChdHunkMax)
         return std::unexpected(movie_refusal(CR::Disk, ERR_SITE()));
     std::vector<std::byte> hunk(geo.hunk_extent());
     std::optional<svc::HunkIndex> held_hunk{};

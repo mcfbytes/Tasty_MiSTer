@@ -29,13 +29,15 @@ struct Msf {
 
     [[nodiscard]] static constexpr Msf of_lba_bcd_masked(proto::Lba position) noexcept {
         using Bcd = proto::PackedBcd;
-        const std::uint32_t position_frames = position.v;
-        const std::uint32_t seconds = position_frames / kFramesPerSecond;
+        constexpr proto::BlockCount kFrame{1};
+        constexpr proto::BlockCount kSecond = kFrame * kFramesPerSecond;
+        const proto::BlockCount since_start = position - proto::Lba{};
+        const std::uint32_t seconds = since_start / kSecond;
         constexpr std::size_t kFields = 3;
         const std::array<std::uint32_t, kFields> digits{
             seconds / kSecondsPerMinute,
             seconds % kSecondsPerMinute,
-            position_frames % kFramesPerSecond
+            since_start / kFrame % kFramesPerSecond
         };
         std::array<std::uint8_t, kFields> packed{};
         for (std::size_t i = 0; i < digits.size(); ++i) {

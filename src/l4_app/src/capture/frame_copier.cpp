@@ -17,9 +17,9 @@ namespace {
 using hal::ScalerBuffers;
 using hal::ScalerHeader;
 
-constexpr std::int64_t kMsNs = 1'000'000;
+constexpr std::chrono::nanoseconds kMsNs{1'000'000};
 
-constexpr std::int64_t kLowlatGuardNs = 2 * kMsNs;
+constexpr std::chrono::nanoseconds kLowlatGuardNs = 2 * kMsNs;
 
 }
 
@@ -70,7 +70,7 @@ infra::ParkTimeout FrameCopier::park_ms() const noexcept {
     if (live && gen_.lowlat && gen_.ll_waiting) {
         const std::chrono::nanoseconds left = ll_due_.remaining(w_.clock.now());
 
-        if (left < std::chrono::nanoseconds{kMsNs})
+        if (left < kMsNs)
             return infra::kNoWait;
         const auto whole = std::chrono::duration_cast<std::chrono::milliseconds>(left);
         return std::chrono::duration_cast<infra::ParkTimeout>(
@@ -206,9 +206,7 @@ void FrameCopier::probe_step_(os::RawMonotonicClock::time_point now) noexcept {
     if (d == hal::ScalerProbe::Verdict::Pending)
         return;
     if (d == hal::ScalerProbe::Verdict::Dead) {
-        if (gen_.from_arm
-            && now - armed_at_ < std::chrono::nanoseconds{kEpochWaitNs}
-            && replay_before_epoch_()) {
+        if (gen_.from_arm && now - armed_at_ < kEpochWaitNs && replay_before_epoch_()) {
             probe_.restart(now);
             return;
         }
@@ -371,7 +369,7 @@ void FrameCopier::watch_step_() noexcept {
             const os::RawMonotonicClock::time_point now = w_.clock.now();
             if (!gen_.epoch_wait)
                 gen_.epoch_wait = now;
-            if (now - *gen_.epoch_wait > std::chrono::nanoseconds{kEpochWaitNs})
+            if (now - *gen_.epoch_wait > kEpochWaitNs)
                 return end_(RecVerdict::ReplayEnded);
         } else if (gen_.replay_running && st_.state == RecState::Armed) {
             return end_(RecVerdict::ReplayEnded);
@@ -563,10 +561,7 @@ void FrameCopier::poll_lowlat_(os::RawMonotonicClock::time_point now) noexcept {
         ll_ctr_ = c;
         gen_.ll_waiting = true;
         ll_due_ = os::Deadline::at_point(
-            push
-            + period
-            - std::chrono::nanoseconds{copy_ns_}
-            - std::chrono::nanoseconds{kLowlatGuardNs}
+            push + period - std::chrono::nanoseconds{copy_ns_} - kLowlatGuardNs
         );
     }
     if (gen_.ll_waiting && ll_due_.expired_at(now)) {
@@ -589,9 +584,7 @@ void FrameCopier::follow_mode_(bool single, os::RawMonotonicClock::time_point no
 os::RawMonotonicClock::time_point FrameCopier::approach_(
     os::RawMonotonicClock::time_point now
 ) noexcept {
-    if (!gen_.ll_waiting
-        || ll_due_.expired_at(now)
-        || ll_due_.remaining(now) >= std::chrono::nanoseconds{kMsNs})
+    if (!gen_.ll_waiting || ll_due_.expired_at(now) || ll_due_.remaining(now) >= kMsNs)
         return now;
     w_.delay.sleep_until(ll_due_.at());
     return w_.clock.now();
@@ -654,7 +647,9 @@ void FrameCopier::on_complete_(
         && (!st_.anchored || st_.state == RecState::Armed)
         && st_.rows == CoreFrameCount{}
         && gen_.npending == 0) {
-        if (numbering_.anchor(rec, lag, behind == CoreFrameGap{}, st_.anchored)) {
+        const auto timing = gen_.lowlat ? FrameNumbering::SampleTiming::BeforePush
+                                        : FrameNumbering::SampleTiming::AfterPush;
+        if (numbering_.anchor(rec, lag, timing, behind == CoreFrameGap{}, st_.anchored)) {
             st_.anchored = true;
             dirty_ = true;
         }

@@ -12,7 +12,7 @@
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "hal/boards_table.h"
+#include "hal/board_fleet.h"
 #include "hal/link_timing.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
@@ -206,30 +206,17 @@ private:
 };
 
 consteval FioWordCount tightest_round_budget_words() {
-    FioWordCount words{SpiFioQueue::kUnbudgeted};
-    for (const hal::BoardProfile* p : hal::board_table()) {
-        if (!hal::all_measured(p->timing))
-            continue;
-        const FioWordCount b{hal::LinkTimingValues::measured(p->timing).round_budget_words};
-        words = b < words ? b : words;
-    }
-    return words;
+    return FioWordCount{hal::min_measured_timing(&hal::LinkTimingValues::round_budget_words)
+                            .value_or(SpiFioQueue::kUnbudgeted)};
 }
 
 consteval std::uint32_t tightest_load_budget_words() {
-    std::uint32_t words = SpiFioQueue::kUnbudgeted;
-    for (const hal::BoardProfile* p : hal::board_table()) {
-        if (!hal::all_measured(p->timing))
-            continue;
-        const std::uint32_t b = hal::LinkTimingValues::measured(p->timing).load_budget_words;
-        words = b < words ? b : words;
-    }
-    return words;
+    return hal::min_measured_timing(&hal::LinkTimingValues::load_budget_words)
+        .value_or(SpiFioQueue::kUnbudgeted);
 }
 
 consteval bool load_budget_fits_every_board() {
-    return hal::every_measured(&hal::BoardProfile::timing, [](const hal::LinkTiming& g) consteval {
-        const auto t = hal::LinkTimingValues::measured(g);
+    return hal::every_measured_timing([](const hal::LinkTimingValues& t) {
         return t.load_budget_words >= t.round_budget_words
             && t.word_ns * t.load_budget_words <= hal::kLoadWire;
     });
@@ -241,8 +228,7 @@ static_assert(
 );
 
 consteval bool fio_budget_fits_every_board() {
-    return hal::every_measured(&hal::BoardProfile::timing, [](const hal::LinkTiming& g) consteval {
-        const auto t = hal::LinkTimingValues::measured(g);
+    return hal::every_measured_timing([](const hal::LinkTimingValues& t) {
         return 1 + SpiFioQueue::kPieceWords <= t.round_budget_words
             && t.round_cost(t.round_budget_words) < std::chrono::nanoseconds{reactor::kTickNs};
     });

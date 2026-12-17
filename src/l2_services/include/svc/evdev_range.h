@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
+#include <optional>
+
 #include "svc/types.h"
 
 namespace mister::svc {
@@ -16,6 +19,12 @@ public:
 
     [[nodiscard]] constexpr bool contains(EvdevCode code) const noexcept {
         return first_ <= code && code <= last_;
+    }
+
+    [[nodiscard]] constexpr std::optional<std::size_t> place_of(EvdevCode code) const noexcept {
+        if (!contains(code))
+            return std::nullopt;
+        return static_cast<std::size_t>(code.v - first_.v);
     }
 
 private:

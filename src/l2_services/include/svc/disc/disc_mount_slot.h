@@ -30,7 +30,7 @@ struct DiscMountSlot {
     infra::OptRef<const IDiscRules> rules{};
     DiscMountGen gen{};
     DiscOp op = DiscOp::Mount;
-    bool mounted = false;
+    DiscMountAnswer answer{};
 };
 
 static_assert(std::is_trivially_copyable_v<DiscMountSlot>);

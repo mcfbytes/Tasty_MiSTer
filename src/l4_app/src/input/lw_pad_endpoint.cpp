@@ -8,6 +8,7 @@
 #include "os/timespec.h"
 #include "proto/link/pad_ports.h"
 #include "proto/stick_pos.h"
+#include "proto/types.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::app::input {
@@ -120,7 +121,7 @@ void LwPadEndpoint::store_stick_(
     proto::StickSide side,
     proto::StickPos pos
 ) noexcept {
-    (void)pads_->stick(proto::link::stick_opcode(side), port.stick_wire_index(), pos);
+    (void)pads_->stick(proto::link::stick_opcode(side), proto::AnalogIndex::stick(port), pos);
 }
 
 void LwPadEndpoint::publish_hook_(const PadRoute& r) noexcept {

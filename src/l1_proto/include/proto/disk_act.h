@@ -3,10 +3,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <type_traits>
 
 #include "hal/types.h"
+#include "infra/byte_count.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -42,6 +44,17 @@ struct DiskAct {
         act.opcode_ = opcode;
         act.len_ = len;
         return act;
+    }
+
+    [[nodiscard]] static constexpr DiskAct out(
+        hal::LinkWord opcode,
+        infra::ByteCount len
+    ) noexcept {
+        return out(opcode, wire_len_(len));
+    }
+
+    [[nodiscard]] static constexpr DiskAct in(hal::LinkWord opcode, infra::ByteCount len) noexcept {
+        return in(opcode, wire_len_(len));
     }
 
     [[nodiscard]] static constexpr DiskAct signal(
@@ -135,6 +148,15 @@ struct DiskAct {
     }
 
 private:
+    static_assert(
+        kDiskActBytes <= std::numeric_limits<std::uint16_t>::max(),
+        "an act's length field carries one block"
+    );
+
+    [[nodiscard]] static constexpr std::uint16_t wire_len_(infra::ByteCount len) noexcept {
+        return static_cast<std::uint16_t>(len.size());
+    }
+
     static constexpr DiskUnit kNoUnit_{0xFF};
 
     Kind kind_ = Kind::None;

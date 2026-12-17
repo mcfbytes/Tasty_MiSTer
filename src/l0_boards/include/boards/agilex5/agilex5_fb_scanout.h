@@ -68,7 +68,7 @@ struct Layout {
 
     [[nodiscard]] static constexpr bool version_supported(hal::RegWord version) noexcept {
         constexpr std::uint32_t kMinVersion = 3u;
-        return version.bits() >= kMinVersion;
+        return version.decoded([](std::uint32_t bits) { return bits >= kMinVersion; });
     }
 
     class Width {
@@ -86,7 +86,7 @@ struct Layout {
         }
 
         [[nodiscard]] constexpr hal::RegWord word() const noexcept {
-            return hal::RegWord{columns_.v};
+            return hal::RegWord::of(columns_);
         }
 
         friend constexpr bool operator==(Width, Width) = default;
@@ -108,7 +108,7 @@ struct Layout {
         }
 
         [[nodiscard]] constexpr hal::RegWord word() const noexcept {
-            return hal::RegWord{lines_.v};
+            return hal::RegWord::of(lines_);
         }
 
         friend constexpr bool operator==(Height, Height) = default;
@@ -132,7 +132,9 @@ struct Layout {
             return Stride{line};
         }
 
-        [[nodiscard]] constexpr hal::RegWord word() const noexcept { return hal::RegWord{line_.v}; }
+        [[nodiscard]] constexpr hal::RegWord word() const noexcept {
+            return hal::RegWord::of(line_);
+        }
 
         friend constexpr bool operator==(Stride, Stride) = default;
 

@@ -39,8 +39,8 @@ public:
         bool new_dir
     );
 
-    [[nodiscard]] Ex<void> push_analog_l(ILinkPadEncoder& pads, std::uint8_t index, StickPos pos);
-    [[nodiscard]] Ex<void> push_analog_r(ILinkPadEncoder& pads, std::uint8_t index, StickPos pos);
+    [[nodiscard]] Ex<void> push_analog_l(ILinkPadEncoder& pads, AnalogIndex index, StickPos pos);
+    [[nodiscard]] Ex<void> push_analog_r(ILinkPadEncoder& pads, AnalogIndex index, StickPos pos);
 
     [[nodiscard]] Ex<void> push_stick(
         ILinkPadEncoder& pads,
@@ -76,16 +76,16 @@ public:
             m = JoyMask{};
     }
 
-    static constexpr std::uint8_t stick_index(PlayerIndex p) noexcept {
-        return p.stick_wire_index();
+    static constexpr AnalogIndex stick_index(PlayerIndex p) noexcept {
+        return AnalogIndex::stick(p);
     }
 
-    static constexpr std::uint8_t paddle_index(PlayerIndex p) noexcept {
-        return p.paddle_wire_index();
+    static constexpr AnalogIndex paddle_index(PlayerIndex p) noexcept {
+        return AnalogIndex::paddle(p);
     }
 
-    static constexpr std::uint8_t spinner_index(PlayerIndex p) noexcept {
-        return p.spinner_wire_index();
+    static constexpr AnalogIndex spinner_index(PlayerIndex p) noexcept {
+        return AnalogIndex::spinner(p);
     }
 
     [[nodiscard]] static Ex<std::uint8_t> paddle_scale(
@@ -113,16 +113,14 @@ public:
     }
 
 private:
-    std::uint8_t swapped(std::uint8_t port) const noexcept {
-        if (port > 1u || !wire_.joyswap)
-            return port;
-        return static_cast<std::uint8_t>(port ^ 1u);
+    AnalogIndex swapped(AnalogIndex index) const noexcept {
+        return wire_.joyswap ? index.joyswapped() : index;
     }
 
     [[nodiscard]] Ex<void> push_analog(
         ILinkPadEncoder& pads,
         UioOp opcode,
-        std::uint8_t index,
+        AnalogIndex index,
         StickPos pos
     );
 

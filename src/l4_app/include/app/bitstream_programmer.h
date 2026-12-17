@@ -17,7 +17,7 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "infra/prelude.h"
-#include "hal/boards_table.h"
+#include "hal/board_fleet.h"
 #include "hal/entry_verdict.h"
 #include "hal/source_image.h"
 #include "hal/program_geometry.h"
@@ -142,14 +142,11 @@ private:
 };
 
 consteval bool program_geometry_fits_every_board() {
-    return hal::every_board([](const hal::BoardProfile& b) consteval {
-        const auto g = b.program.geometry();
-        return !g
-            || !hal::all_measured(*g)
-            || g->is_valid(
-                infra::ByteCount{kProgramBufferBytes},
-                hal::AlignBytes{alignof(BitstreamProgrammer)}
-            );
+    return hal::every_measured_program_geometry([](const hal::ProgramGeometry& g) consteval {
+        return g.is_valid(
+            infra::ByteCount{kProgramBufferBytes},
+            hal::AlignBytes{alignof(BitstreamProgrammer)}
+        );
     });
 }
 

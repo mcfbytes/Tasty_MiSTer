@@ -9,13 +9,18 @@
 #include "ui/page.h"
 #include "ui/page_launches.h"
 
+namespace mister::app {
+class IBrowseSource;
+}
+
 namespace mister::app::recents {
 class RecentsStore;
 }
 
 namespace mister::ui {
 
-class IBrowseSource;
+using IBrowseSource = app::IBrowseSource;
+
 struct BrowserLaunch;
 struct PageContext;
 

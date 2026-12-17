@@ -46,6 +46,18 @@ struct CaptureFrame {
         const auto end = std::ranges::find_if(axes, [](const auto& a) { return !a.has_value(); });
         return {axes.begin(), end};
     }
+
+    [[nodiscard]] constexpr bool holds(svc::EvdevCode code) const noexcept {
+        if (code.is_unset())
+            return false;
+        for (const svc::EvdevCode h : held) {
+            if (h.is_unset())
+                return false;
+            if (h == code)
+                return true;
+        }
+        return false;
+    }
 };
 
 using CaptureFrameCell = xthread::Telemetry<CaptureFrame, SeatTag::Input>;

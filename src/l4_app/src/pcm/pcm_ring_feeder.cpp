@@ -439,11 +439,11 @@ std::size_t PcmRingFeeder::write_ring_(std::size_t n) noexcept {
     std::size_t first = ring_geom_.run_to_end(wr_);
     if (first > n)
         first = n;
-    if (!ring_->write_at(wr_.index(), std::span<const std::byte>{staging_, first}))
+    if (!ring_->write_at(wr_.offset(), std::span<const std::byte>{staging_, first}))
         return 0;
     if (n > first) {
         if (!ring_->write_at(
-                cores::PcmRingPoint{}.index(),
+                cores::PcmRingPoint{}.offset(),
                 std::span<const std::byte>{staging_ + first, n - first}
             )) {
             return first;

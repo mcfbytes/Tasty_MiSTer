@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <limits>
 
-#include "proto/link/joystick_port.h"
+#include "proto/joy_bits.h"
 
 namespace mister::app::input {
 
@@ -19,18 +19,18 @@ struct PadKey {
 };
 
 constexpr std::array<PadKey, 12> kPadKeys{{
-    {svc::JoyMask{proto::kJoyUp}, svc::EvdevCode{KEY_UP}},
-    {svc::JoyMask{proto::kJoyDown}, svc::EvdevCode{KEY_DOWN}},
-    {svc::JoyMask{proto::kJoyLeft}, svc::EvdevCode{KEY_LEFT}},
-    {svc::JoyMask{proto::kJoyRight}, svc::EvdevCode{KEY_RIGHT}},
-    {svc::JoyMask{proto::kJoyBtn1}, svc::EvdevCode{KEY_ENTER}},
-    {svc::JoyMask{proto::kJoyBtn2}, svc::EvdevCode{KEY_ESC}},
-    {svc::JoyMask{proto::kJoyBtn3}, svc::EvdevCode{KEY_SPACE}},
-    {svc::JoyMask{proto::kJoyBtn4}, svc::EvdevCode{KEY_TAB}},
-    {svc::JoyMask{proto::kJoyL}, svc::EvdevCode{KEY_PAGEUP}},
-    {svc::JoyMask{proto::kJoyR}, svc::EvdevCode{KEY_PAGEDOWN}},
-    {svc::JoyMask{proto::kJoyL2}, svc::EvdevCode{KEY_F1}},
-    {svc::JoyMask{proto::kJoyR2}, svc::EvdevCode{KEY_BACKSPACE}},
+    {proto::kJoyUp, svc::EvdevCode{KEY_UP}},
+    {proto::kJoyDown, svc::EvdevCode{KEY_DOWN}},
+    {proto::kJoyLeft, svc::EvdevCode{KEY_LEFT}},
+    {proto::kJoyRight, svc::EvdevCode{KEY_RIGHT}},
+    {proto::kJoyBtn1, svc::EvdevCode{KEY_ENTER}},
+    {proto::kJoyBtn2, svc::EvdevCode{KEY_ESC}},
+    {proto::kJoyBtn3, svc::EvdevCode{KEY_SPACE}},
+    {proto::kJoyBtn4, svc::EvdevCode{KEY_TAB}},
+    {proto::kJoyL, svc::EvdevCode{KEY_PAGEUP}},
+    {proto::kJoyR, svc::EvdevCode{KEY_PAGEDOWN}},
+    {proto::kJoyL2, svc::EvdevCode{KEY_F1}},
+    {proto::kJoyR2, svc::EvdevCode{KEY_BACKSPACE}},
 }};
 
 }

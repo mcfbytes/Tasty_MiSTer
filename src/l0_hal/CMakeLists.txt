@@ -25,6 +25,9 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/aperture_region.h
   hal/axi.h
   hal/block_view.h
+  hal/board_apertures.h
+  hal/board_fleet.h
+  hal/board_id.h
   hal/board_profile.h
   hal/board_regions.h
   hal/board_windows.h
@@ -89,6 +92,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/fb_scanout.h
   hal/fb_scanout_caps.h
   hal/output_decl.h
+  hal/pixel_clock_reach.h
   hal/scanout_ask.h
   hal/scanout_limits.h
   hal/scanout_mode.h

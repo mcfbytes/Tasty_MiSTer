@@ -47,10 +47,7 @@ std::optional<double> parse_line_double(std::string_view s) {
 }
 
 std::string_view strip_leading(std::string_view s) {
-    std::size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r'))
-        ++i;
-    return s.substr(i);
+    return infra::trim_start_matches(s, " \t\r");
 }
 
 FilterWireImage decode_filter_image(std::string_view contents) {

@@ -322,7 +322,7 @@ bool MglPlayer::replay_refused(CorrelationTag tag, const os::IClock& clock) {
         entries_[k].tag = kUncaused;
     current_ = i;
     armed_ = true;
-    timer_ = os::Deadline::in(clock, std::chrono::milliseconds{kBusyReplayMs});
+    timer_ = os::Deadline::in(clock, kBusyReplayMs);
     state_ = MglState::Armed;
     return true;
 }

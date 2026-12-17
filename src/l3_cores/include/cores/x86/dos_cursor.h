@@ -6,6 +6,7 @@
 #include <span>
 
 #include "infra/endian.h"
+#include "infra/opt_ref.h"
 
 namespace mister::cores::x86 {
 
@@ -23,9 +24,11 @@ struct DosCursor {
     }
 
     template <class T>
-    [[nodiscard]] constexpr const T* in(std::span<const T> items) const noexcept {
+    [[nodiscard]] constexpr infra::OptRef<const T> in(std::span<const T> items) const noexcept {
         const std::size_t at{v};
-        return at < items.size() ? &items[at] : nullptr;
+        if (at >= items.size())
+            return {};
+        return infra::OptRef<const T>{items[at]};
     }
 
     constexpr void store(std::span<std::byte, 2> out) const noexcept {

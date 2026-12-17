@@ -174,7 +174,7 @@ void OsdRenderer::stage_row(
                 rotated = rotate_char(font_.glyph(glyph_code(*leftchar)).data());
                 p = rotated.data();
             } else {
-                p = &title_[(height_ - kOneRow - above).size() * kGlyphBytes];
+                p = &title_[(height_ - kOneRow - above).scaled_by(kGlyphBytes)];
             }
             cur = std::fill_n(cur, kBorder, kLit);
             for (std::size_t k = 0; k < kGlyphBytes; ++k) {

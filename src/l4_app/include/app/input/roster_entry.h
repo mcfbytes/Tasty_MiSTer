@@ -4,10 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "os/connect/bt_addr.h"
+#include "svc/input/device_identity.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -48,6 +50,14 @@ struct RosterEntry {
     FixedStr<kRosterTextCap, StrFit::Clip> id{};
     FixedStr<kRosterPathCap, StrFit::Clip> sysfs{};
     FixedStr<kRosterTextCap, StrFit::Clip> unique{};
+
+    [[nodiscard]] svc::input::DeviceIdentity identity() const {
+        svc::input::DeviceIdentity out{};
+        out.vid = vid;
+        out.pid = pid;
+        out.id = std::string(id.view());
+        return out;
+    }
 };
 
 }

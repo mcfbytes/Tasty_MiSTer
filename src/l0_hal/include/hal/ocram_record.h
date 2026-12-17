@@ -145,7 +145,7 @@ public:
     }
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept {
-        return (static_cast<std::uint32_t>(kind_) << kKindShift) | arg_ | len_.word();
+        return len_.under((static_cast<std::uint32_t>(kind_) << kKindShift) | arg_);
     }
 
     friend constexpr bool operator==(RecordHeader, RecordHeader) = default;

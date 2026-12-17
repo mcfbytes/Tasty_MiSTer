@@ -9,7 +9,7 @@ namespace mister::app {
 void ScreenshotPump::follow_format_() noexcept {
     if (!config_ || !config_reader_.take_if_changed(*config_, config_body_))
         return;
-    format_ = ScreenshotQueue::format_of(config_body_.values().screenshot_image_format);
+    format_ = ScreenshotQueue::format_of(config_body_.screenshot_image_format());
 }
 
 bool ScreenshotPump::take(std::string_view path, bool scaled) noexcept {

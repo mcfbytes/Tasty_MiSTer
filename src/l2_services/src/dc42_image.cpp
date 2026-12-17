@@ -52,10 +52,6 @@ std::optional<Dc42Image::Header> Dc42Image::Header::probe(
     return Header{.data = data};
 }
 
-Dc42Image::Dc42Image(std::unique_ptr<IDiskImage> file, proto::FileSize extent) noexcept
-    : file_(std::move(file)),
-      extent_(extent) {}
-
 Ex<std::unique_ptr<IDiskImage>> Dc42Image::open(
     std::unique_ptr<IDiskImage> file,
     PayloadReach reach
@@ -75,30 +71,9 @@ Ex<std::unique_ptr<IDiskImage>> Dc42Image::open(
 
     const proto::FileSize extent = reach == PayloadReach::Declared ? h->data
                                                                    : kPayload.remaining_in(size);
-    return std::unique_ptr<IDiskImage>{new Dc42Image(std::move(file), extent)};
-}
-
-FileSize Dc42Image::size() const noexcept {
-    TASTY_SEAT_BODY(Dc42Image);
-    return extent_;
-}
-
-bool Dc42Image::writable() const noexcept {
-    TASTY_SEAT_BODY(Dc42Image);
-    return file_->writable();
-}
-
-Ex<infra::ByteCount> Dc42Image::read_at(proto::FileOffset at, std::span<std::byte> dst) {
-    TASTY_SEAT_BODY(Dc42Image);
-    if (!extent_.holds(at))
-        return infra::ByteCount{};
-    const proto::FileSize into = at - proto::kFileStart;
-    return file_->read_at(kPayload + into, infra::affine::first_clamped(dst, extent_ - into));
-}
-
-Ex<infra::ByteCount> Dc42Image::write_at(proto::FileOffset at, std::span<const std::byte> src) {
-    TASTY_SEAT_BODY(Dc42Image);
-    return file_->write_at(kPayload + (at - proto::kFileStart), src);
+    return std::unique_ptr<IDiskImage>{
+        std::make_unique<PayloadWindowImage>(std::move(file), kPayload, extent)
+    };
 }
 
 }

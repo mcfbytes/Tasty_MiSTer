@@ -6,8 +6,10 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <span>
 #include <type_traits>
 
+#include "infra/opt_ref.h"
 #include "svc/config/setting_value.h"
 
 namespace mister::svc {
@@ -35,6 +37,13 @@ public:
         template <std::random_access_iterator It>
         [[nodiscard]] constexpr It from(It first) const noexcept {
             return first + static_cast<std::iter_difference_t<It>>(v);
+        }
+
+        template <class T>
+        [[nodiscard]] constexpr infra::OptRef<const T> in(std::span<const T> rows) const noexcept {
+            if (v < rows.size())
+                return infra::OptRef<const T>{rows[v]};
+            return std::nullopt;
         }
 
         friend constexpr bool operator==(EntryIndex, EntryIndex) = default;

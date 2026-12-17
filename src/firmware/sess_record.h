@@ -49,7 +49,10 @@ struct SessRecord {
             .off_link_refusals = dc.off_link_refusals,
             .ladder_asset_refusals = dc.ladder_asset_refusals,
             .session_refused_edges = dc.session_refused_edges,
-            .core_refused_steps = dc.core_refused_steps
+            .core_refused_steps = dc.core_refused_steps,
+            .whole_refusals = dc.whole_refusals,
+            .whole_load_rounds = dc.whole_load_rounds,
+            .whole_load_contended = dc.whole_load_contended
         };
     }
 };

@@ -24,6 +24,7 @@
 #include <string_view>
 #include <utility>
 
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
 #include "infra/fixed_str.h"
@@ -35,6 +36,7 @@
 #include "os/connect/ipv6_addr.h"
 #include "os/connect/mac_addr.h"
 #include "os/connect/prefix_len.h"
+#include "os/file_time.h"
 #include "os/small_file.h"
 
 namespace mister::os::connect {
@@ -43,10 +45,6 @@ namespace {
 constexpr char kMacSep = ':';
 constexpr char kV6Sep = ':';
 constexpr char kPathSep = '/';
-
-[[nodiscard]] Error invalid() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
 
 [[nodiscard]] bool is_space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -64,19 +62,8 @@ constexpr char kPathSep = '/';
     return field;
 }
 
-[[nodiscard]] std::string_view next_line(std::string_view& rest) noexcept {
-    const std::size_t nl = rest.find('\n');
-    const std::string_view line = rest.substr(0, nl);
-    rest.remove_prefix(nl == std::string_view::npos ? rest.size() : nl + 1);
-    return line;
-}
-
 [[nodiscard]] std::string_view trimmed(std::string_view text) noexcept {
-    while (!text.empty() && is_space(text.back()))
-        text.remove_suffix(1);
-    while (!text.empty() && is_space(text.front()))
-        text.remove_prefix(1);
-    return text;
+    return infra::trim_start_matches(infra::trim_end_matches(text, is_space), is_space);
 }
 
 [[nodiscard]] std::optional<std::byte> take_hex_octet(std::string_view& rest) noexcept {
@@ -138,16 +125,8 @@ constexpr std::string_view kLeaseSuffix{".lease"};
 
 struct LeaseFile {
     NodePath path{};
-    std::chrono::system_clock::time_point written{};
+    std::chrono::sys_time<std::chrono::nanoseconds> written{};
 };
-
-[[nodiscard]] std::chrono::system_clock::time_point mtime_of(const struct stat& st) noexcept {
-    const auto since_epoch = std::chrono::seconds{st.st_mtim.tv_sec}
-        + std::chrono::nanoseconds{st.st_mtim.tv_nsec};
-    return std::chrono::system_clock::time_point{
-        std::chrono::duration_cast<std::chrono::system_clock::duration>(since_epoch)
-    };
-}
 
 [[nodiscard]] bool names_lease_of(std::string_view file, const IfName& ifname) noexcept {
     if (file.size() <= ifname.size() + kLeaseSuffix.size())
@@ -179,7 +158,7 @@ struct LeaseFile {
         struct stat st{};
         if (::stat(path->c_str(), &st) != 0 || !S_ISREG(st.st_mode))
             continue;
-        const LeaseFile candidate{.path = *path, .written = mtime_of(st)};
+        const LeaseFile candidate{.path = *path, .written = os::mtime_of(st)};
         if (!best || candidate.written > best->written)
             best = candidate;
     }
@@ -352,35 +331,17 @@ void fold_lease(
 }
 
 Ex<MacAddr> MacAddr::parse(std::string_view text) noexcept {
-    if (text.size() != kTextChars)
-        return std::unexpected(invalid());
+    const std::optional<SixOctets> octets = parse_six_octets(text, kMacSep);
+    if (!octets)
+        return std::unexpected(infra::refused(Errc::bad_format));
     MacAddr out;
-    std::string_view rest = text;
-    for (std::size_t i = 0; i < kOctets; ++i) {
-        if (i != 0) {
-            if (rest.front() != kMacSep)
-                return std::unexpected(invalid());
-            rest.remove_prefix(1);
-        }
-        const std::optional<std::byte> octet = take_hex_octet(rest);
-        if (!octet)
-            return std::unexpected(invalid());
-        out.octets_[i] = std::to_integer<std::uint8_t>(*octet);
-    }
+    out.octets_ = *octets;
     return out;
 }
 
 MacAddr::Text MacAddr::text() const noexcept {
     Text out;
-    std::size_t at = 0;
-    for (std::size_t i = 0; i < kOctets; ++i) {
-        if (i != 0)
-            out.text_[at++] = kMacSep;
-        const infra::HexText pair = infra::HexText::zero_padded(octets_[i]);
-        for (const char c : std::string_view{pair.c_str()})
-            out.text_[at++] = c;
-    }
-    out.text_[at] = '\0';
+    format_six_octets(octets_, kMacSep, infra::HexCase::Lower, out.text_);
     return out;
 }
 
@@ -456,7 +417,7 @@ Ipv6Addr::Text Ipv6Addr::text() const noexcept {
 
 Ex<HostName> HostName::parse(std::string_view text) noexcept {
     if (text.empty() || text.size() > kMaxBytes)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     for (const char c : text) {
         const bool admitted = (c >= 'a' && c <= 'z')
             || (c >= 'A' && c <= 'Z')
@@ -464,7 +425,7 @@ Ex<HostName> HostName::parse(std::string_view text) noexcept {
             || c == '-'
             || c == '.';
         if (!admitted)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
     }
     HostName out;
     (void)out.text_.assign(text);
@@ -476,9 +437,9 @@ std::optional<Ipv4Addr> parse_default_gateway(
     const IfName& ifname
 ) noexcept {
     std::string_view rest = proc_net_route;
-    (void)next_line(rest);
+    (void)infra::next_line(rest);
     while (!rest.empty()) {
-        std::string_view line = next_line(rest);
+        std::string_view line = infra::next_line(rest);
         const std::string_view iface = next_field(line);
         const std::string_view destination = next_field(line);
         const std::string_view gateway = next_field(line);
@@ -505,7 +466,7 @@ std::span<const Ipv4Addr> parse_resolv_conf(
     std::size_t filled = 0;
     std::string_view rest = text;
     while (!rest.empty() && filled < out.size()) {
-        std::string_view line = next_line(rest);
+        std::string_view line = infra::next_line(rest);
         if (next_field(line) != kNameserver)
             continue;
         if (const auto addr = Ipv4Addr::parse(next_field(line)))
@@ -569,7 +530,7 @@ std::optional<DhcpLease> parse_dhcp_lease(std::span<const std::byte> file) noexc
     constexpr std::size_t kRouteFileMax = 4096;
     const std::optional<NodePath> class_path = node_path({paths.net_class});
     if (!class_path)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     ::DIR* dir = ::opendir(class_path->c_str());
     if (dir == nullptr)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));

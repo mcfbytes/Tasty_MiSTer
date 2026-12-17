@@ -10,6 +10,7 @@
 #include "infra/tally.h"
 #include "proto/build_generation.h"
 #include "proto/link_pad_encoder.h"
+#include "proto/link/pad_levels.h"
 #include "proto/link/pad_relay.h"
 
 namespace mister::proto::link {
@@ -21,7 +22,7 @@ public:
     RelayPadEncoder(BuildGeneration gen, bool gated, infra::Tally seq = {}) noexcept;
 
     [[nodiscard]] Ex<void> digital(UioOp opcode, JoyMask map) override;
-    [[nodiscard]] Ex<void> stick(UioOp opcode, std::uint8_t index, StickPos pos) override;
+    [[nodiscard]] Ex<void> stick(UioOp opcode, AnalogIndex index, StickPos pos) override;
     [[nodiscard]] std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept override;
 
     void gate(bool gated) noexcept;
@@ -33,7 +34,7 @@ public:
     [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
-    [[nodiscard]] Ex<void> level_(UioOp opcode, std::uint8_t index, PadWord word);
+    [[nodiscard]] Ex<void> level_(PadLevels::Reg reg, PadWord word);
 
     PadRelay record_{};
     bool moved_ = true;

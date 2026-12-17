@@ -3,14 +3,13 @@
 
 #include <chrono>
 #include <cstdint>
-#include <memory>
 #include <optional>
 
 #include "app/bootcore_offer.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/clock.h"
-#include "ui/page.h"
+#include "os/deadline.h"
 
 namespace mister::ui {
 
@@ -20,7 +19,7 @@ class BootcoreCountdown {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    [[nodiscard]] std::unique_ptr<Page> tick(PageContext& ctx);
+    [[nodiscard]] bool tick(PageContext& ctx);
 
     void cancel() noexcept;
 
@@ -43,7 +42,7 @@ private:
 
     app::BootcoreCell::Reader reader_{};
     app::BootcoreOffer offer_{};
-    os::RawMonotonicClock::time_point due_{};
+    os::Deadline due_ = os::Deadline::immediate();
     State state_ = State::Waiting;
     infra::Tally refusals_{};
 };

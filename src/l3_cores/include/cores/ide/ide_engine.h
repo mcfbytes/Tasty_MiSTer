@@ -16,6 +16,7 @@
 #include "cores/ide/atapi_identify.h"
 #include "cores/ide/atapi_packet.h"
 #include "cores/ide/ide_command.h"
+#include "cores/ide/ide_drive_pair.h"
 #include "cores/ide/ide_identify.h"
 #include "cores/ide/ide_remount_ask.h"
 #include "cores/ide/ide_media.h"
@@ -144,12 +145,10 @@ private:
         return DriveKind::Packet;
     }
 
-    [[nodiscard]] Drive& drive_(IdeDriveSelect which) noexcept {
-        return which == IdeDriveSelect::Slave ? slave_ : master_;
-    }
+    [[nodiscard]] Drive& drive_(IdeDriveSelect which) noexcept { return drives_.at(which); }
 
     [[nodiscard]] const Drive& drive_(IdeDriveSelect which) const noexcept {
-        return which == IdeDriveSelect::Slave ? slave_ : master_;
+        return drives_.at(which);
     }
 
     [[nodiscard]] Drive& selected_() noexcept { return drive_(regs_.drive); }
@@ -205,8 +204,7 @@ private:
 
     [[nodiscard]] std::span<std::byte> burst_bytes_() noexcept;
 
-    Drive master_{};
-    Drive slave_{};
+    DrivePair<Drive> drives_{};
     IdeTaskFile regs_{};
     Phase phase_ = Phase::Idle;
     Transfer transfer_{};

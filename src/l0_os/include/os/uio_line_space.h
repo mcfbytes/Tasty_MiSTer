@@ -2,11 +2,16 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
+#include "infra/fixed_str.h"
+#include "os/path_buf.h"
 #include "os/types.h"
 
 namespace mister::os {
+
+using UioNodeName = infra::FixedStr<kUioNodeNameBuf, infra::StrFit::Reject>;
 
 struct UioLineSpace {
     std::string_view node_prefix;
@@ -23,6 +28,14 @@ struct UioLineSpace {
     [[nodiscard]] constexpr bool contains(UioLine line) const noexcept {
         const F2hLine f2h = f2h_of(line);
         return first_node <= f2h && f2h <= last_node;
+    }
+
+    [[nodiscard]] constexpr std::optional<UioNodeName> node_name(UioLine line) const noexcept {
+        UioNodeName name;
+        if (!name.assign(node_prefix) || !name.append(f2h_of(line).text().view())) {
+            return std::nullopt;
+        }
+        return name;
     }
 
     [[nodiscard]] static constexpr UioLine line_at(

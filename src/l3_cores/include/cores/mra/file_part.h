@@ -5,6 +5,7 @@
 #include <string>
 
 #include "cores/mra/part_common.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 #include "svc/types.h"
 

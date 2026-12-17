@@ -16,6 +16,7 @@
 #include "app/mount_status_cell.h"
 #include "app/option_cell.h"
 #include "app/save_extent_cell.h"
+#include "app/session_level.h"
 #include "app/ini_parse.h"
 #include "app/input/rumble_players_cell.h"
 #include "app/uart_mode.h"
@@ -134,6 +135,7 @@ struct LinkSessionParts {
     MountStatusCell& mount_status_cell;
     SaveExtentCell& save_extent_cell;
     FileTxLevelCell& file_tx_level_cell;
+    SessionLevelCell& session_level_cell;
     LinkTxChannel<SeatTag::Ui>& ui_inbox;
 
     LinkTxChannel<SeatTag::Input>& input_inbox;
@@ -213,6 +215,7 @@ struct SessionSeats {
     MountStatusCell& mount_status_cell;
     SaveExtentCell& save_extent_cell;
     FileTxLevelCell& file_tx_level_cell;
+    SessionLevelCell& session_level_cell;
 
     LinkTxChannel<SeatTag::Ui>& ui_inbox;
     LinkTxChannel<SeatTag::Input>& input_inbox;
@@ -279,6 +282,7 @@ struct SessionSeats {
             .mount_status_cell = mount_status_cell,
             .save_extent_cell = save_extent_cell,
             .file_tx_level_cell = file_tx_level_cell,
+            .session_level_cell = session_level_cell,
             .ui_inbox = ui_inbox,
             .input_inbox = input_inbox,
             .router = router,

@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -60,6 +61,16 @@ namespace {
     ReplaceSync durability
 ) noexcept {
     return replace_file(names, std::as_bytes(std::span(text)), mode, durability);
+}
+
+[[nodiscard]] std::expected<void, infra::Errno> rename_over(
+    const infra::RenameFiles& names
+) noexcept {
+    const std::string tmp(names.tmp);
+    const std::string dest(names.dest);
+    if (::rename(tmp.c_str(), dest.c_str()) != 0)
+        return std::unexpected(infra::Errno{errno});
+    return {};
 }
 
 }

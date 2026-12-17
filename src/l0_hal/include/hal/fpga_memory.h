@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "infra/byte_offset.h"
 #include "infra/error.h"
 #include "os/framebuffer.h"
 #include "os/mmio_region.h"
@@ -98,6 +99,14 @@ public:
 
     [[nodiscard]] Ex<std::size_t> write_at(std::size_t off, std::span<const std::byte> src);
     [[nodiscard]] Ex<std::size_t> read_at(std::size_t off, std::span<std::byte> dst) const;
+
+    [[nodiscard]] Ex<std::size_t> write_at(infra::ByteOffset at, std::span<const std::byte> src) {
+        return write_at(at.bytes(), src);
+    }
+
+    [[nodiscard]] Ex<std::size_t> read_at(infra::ByteOffset at, std::span<std::byte> dst) const {
+        return read_at(at.bytes(), dst);
+    }
 
     void publish() noexcept;
 

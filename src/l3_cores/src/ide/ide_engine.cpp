@@ -72,8 +72,8 @@ void IdeEngine::eject(IdeDriveSelect which, IIdeTransport& wire) noexcept {
 
 void IdeEngine::forget() noexcept {
     TASTY_SEAT_BODY(IdeEngine);
-    master_.emplace<NoDrive>();
-    slave_.emplace<NoDrive>();
+    drives_.master.emplace<NoDrive>();
+    drives_.slave.emplace<NoDrive>();
     regs_ = IdeTaskFile{};
     phase_ = Phase::Idle;
     transfer_ = Transfer{};
@@ -253,7 +253,7 @@ void IdeEngine::received(IIdeTransport& wire, infra::OptRef<IRemountAsk> ask) no
 
 void IdeEngine::deliver_name_(infra::OptRef<IRemountAsk> ask) noexcept {
     static_assert(
-        svc::DiskGeometry::kSector.block_bytes() <= infra::kPathMax,
+        svc::DiskGeometry::kSector.within(infra::kPathMax),
         "one sector's bytes fit the remount name's cap"
     );
     if (!ask)

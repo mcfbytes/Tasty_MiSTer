@@ -75,4 +75,8 @@ SettingRuleStates evaluate_rules(const ConfigValues& values) noexcept {
     return out;
 }
 
+SettingRuleStates evaluate_rules(const ConfigSnapshot& snapshot) noexcept {
+    return evaluate_rules(snapshot.values());
+}
+
 }

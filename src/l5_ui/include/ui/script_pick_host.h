@@ -11,11 +11,16 @@
 #include "ui/browser_host.h"
 #include "ui/page.h"
 
+namespace mister::app {
+class IBrowseSource;
+}
+
 namespace mister::ui {
+
+using IBrowseSource = app::IBrowseSource;
 
 struct BrowserEntry;
 struct SessionFacts;
-class IBrowseSource;
 struct ScriptLaunch;
 struct PageLaunches;
 

@@ -12,27 +12,20 @@ void HdOsdScreen::publish_ask_(bool is_open) noexcept {
     HdOsdAsk ask{};
     ask.open = is_open;
     ask.epoch = epoch_;
-    ask.look = look_;
-    ask.bg = bg_;
-    ask.idle = idle_;
-    ask.ini_name = ini_name_;
-    ask.knobs = knobs_;
-    look_sent_ = look_;
-    knobs_sent_ = knobs_;
-    bg_sent_ = bg_;
-    idle_sent_ = idle_;
-    ini_name_sent_ = ini_name_;
+    ask.look = standing_.look;
+    ask.bg = standing_.bg;
+    ask.idle = standing_.idle;
+    ask.ini_name = standing_.ini_name;
+    ask.knobs = standing_.knobs;
+    standing_sent_ = standing_;
     if (is_open) {
-        ask.shows = shows_;
-        shows_sent_ = shows_;
+        ask.shows = open_.shows;
         ask.surface = surface_;
         ask.video_applies = applies_seen_;
-        ask.page = page_;
-        ask.badge = badge_;
-        ask.slots = slots_;
-        page_sent_ = page_;
-        badge_sent_ = badge_;
-        slots_sent_ = slots_;
+        ask.page = open_.page;
+        ask.badge = open_.badge;
+        ask.slots = open_.slots;
+        open_sent_ = open_;
     }
     const std::int64_t ns = os::since_boot(w_.clock.now()).count();
     ask.stamp_ns = ns < 0 ? 0 : static_cast<std::uint64_t>(ns);
@@ -61,8 +54,8 @@ void HdOsdScreen::close_() noexcept {
     if (phase_ != Phase::Closed)
         publish_ask_(false);
     phase_ = Phase::Closed;
-    badge_ = HdOsdStatus::Badge::Unknown;
-    slots_ = {};
+    open_.badge = HdOsdStatus::Badge::Unknown;
+    open_.slots = {};
     reraise_owed_ = false;
     owed_.reset();
     if (!owns_()) {
@@ -256,10 +249,10 @@ void HdOsdScreen::tick(
     TASTY_SEAT_BODY(HdOsdScreen);
     const bool under_changed = under != under_;
     under_ = under;
-    look_ = look;
-    bg_ = bg;
-    idle_ = idle;
-    ini_name_ = svc::ini_file_name(ini_name);
+    standing_.look = look;
+    standing_.bg = bg;
+    standing_.idle = idle;
+    standing_.ini_name = svc::ini_file_name(ini_name);
     retry_drop_();
     (void)status_seen_.take_if_changed(w_.status, status_);
 
@@ -275,10 +268,12 @@ void HdOsdScreen::tick(
         close_();
         return;
     }
-    shows_ = page ? HdOsdShows::Menu : HdOsdShows::Background;
-    page_ = page ? *page : PageDescription{};
-    badge_ = badge;
-    slots_ = slots;
+    open_ = Open{
+        .shows = page ? HdOsdShows::Menu : HdOsdShows::Background,
+        .page = page ? *page : PageDescription{},
+        .badge = badge,
+        .slots = slots
+    };
     if (phase_ != Phase::Closed && w_.fb.held()) {
         close_();
         return;
@@ -303,17 +298,7 @@ void HdOsdScreen::tick(
     if (phase_ == Phase::Closed) {
         if (available() && !unfit && !refused_())
             (void)try_open_();
-    } else if (
-        page_ != page_sent_
-        || badge_ != badge_sent_
-        || slots_ != slots_sent_
-        || look_ != look_sent_
-        || bg_ != bg_sent_
-        || idle_ != idle_sent_
-        || ini_name_ != ini_name_sent_
-        || shows_ != shows_sent_
-        || knobs_ != knobs_sent_
-    ) {
+    } else if (open_ != open_sent_ || standing_ != standing_sent_) {
         publish_ask_(true);
     }
     if (phase_ != Phase::Closed)
@@ -324,7 +309,7 @@ void HdOsdScreen::tick(
 
 void HdOsdScreen::set_render_knobs(HdRenderKnobs knobs) noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
-    knobs_ = knobs;
+    standing_.knobs = knobs;
 }
 
 bool HdOsdScreen::owns_() const noexcept {
@@ -334,7 +319,7 @@ bool HdOsdScreen::owns_() const noexcept {
 
 bool HdOsdScreen::intends_hdmi() const noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
-    return phase_ >= Phase::Intends && shows_ == HdOsdShows::Menu;
+    return phase_ >= Phase::Intends && open_.shows == HdOsdShows::Menu;
 }
 
 bool HdOsdScreen::covers_hdmi() const noexcept {
@@ -363,7 +348,7 @@ bool HdOsdScreen::available() const noexcept {
 HdOsdScreen::SurfaceAsk HdOsdScreen::surface_ask_() const noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
     const OutputSize out = phase_ == Phase::Closed ? w_.output.output_size() : out_;
-    return SurfaceAsk{.out = out, .under = under_, .look = look_};
+    return SurfaceAsk{.out = out, .under = under_, .look = standing_.look};
 }
 
 bool HdOsdScreen::refused_() const noexcept {

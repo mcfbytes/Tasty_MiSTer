@@ -4,13 +4,28 @@
 #include <cstdint>
 
 #include "app/event.h"
+#include "infra/decimal_text.h"
 #include "infra/xthread/diag_log.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/serial.h"
 
 namespace mister::ui {
+
+struct TraceSeq {
+    std::uint32_t v = 0;
+    using serial_rule = infra::serial::ThroughZero<std::uint32_t>;
+
+    [[nodiscard]] constexpr TraceSeq next() const noexcept { return infra::serial::next(*this); }
+
+    [[nodiscard]] constexpr infra::DecimalText text() const noexcept {
+        return infra::DecimalText{v};
+    }
+
+    friend constexpr bool operator==(TraceSeq, TraceSeq) = default;
+};
 
 class EventTrace {
     TASTY_SEAT_RESIDENT(Ui);
@@ -50,7 +65,7 @@ public:
 
     void record_misrouted() noexcept;
 
-    std::uint32_t records() const noexcept { return seq_; }
+    std::uint32_t records() const noexcept { return seq_.v; }
 
     std::uint32_t suppressed() const noexcept { return suppressed_; }
 
@@ -68,7 +83,7 @@ private:
     infra::OptRef<app::EventQueue<SeatTag::Main>> main_{};
     SeatTag lane_ = SeatTag::RT;
     xthread::DiagLog log_;
-    std::uint32_t seq_ = 0;
+    TraceSeq seq_{};
     std::uint32_t suppressed_ = 0;
     std::uint32_t window_count_ = 0;
     std::int64_t window_start_ns_ = 0;

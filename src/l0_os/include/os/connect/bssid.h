@@ -4,38 +4,29 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 
 #include "infra/error.h"
+#include "infra/hex_text.h"
 #include "infra/prelude.h"
+#include "os/connect/hex_digit.h"
 
 namespace mister::os::connect {
 
 class Bssid {
 public:
     static constexpr std::size_t kOctets = 6;
-    static constexpr std::size_t kTextChars = 17;
-    static constexpr std::size_t kSepChars = kOctets - 1;
-    static constexpr std::size_t kCharsPerOctet = 3;
+    static constexpr std::size_t kTextChars = kSixOctetChars;
     static constexpr char kSep = ':';
-    static constexpr int kNibbleBits = 4;
-    static constexpr int kNibbleMask = 0x0F;
 
     [[nodiscard]] static Ex<Bssid> parse(std::string_view text) noexcept {
-        if (text.size() != kTextChars)
-            return std::unexpected(invalid());
+        const std::optional<SixOctets> octets = parse_six_octets(text, kSep);
+        if (!octets)
+            return std::unexpected(infra::refused(Errc::bad_format));
         Bssid out;
-        for (std::size_t i = 0; i < kOctets; ++i) {
-            const std::size_t at = i * kCharsPerOctet;
-            const int hi = digit(text[at]);
-            const int lo = digit(text[at + 1]);
-            if (hi < 0 || lo < 0)
-                return std::unexpected(invalid());
-            if (i < kSepChars && text[at + 2] != kSep)
-                return std::unexpected(invalid());
-            out.octets_[i] = static_cast<std::uint8_t>((hi << kNibbleBits) | lo);
-        }
+        out.octets_ = *octets;
         return out;
     }
 
@@ -53,41 +44,15 @@ public:
 
     [[nodiscard]] Text format() const noexcept {
         Text out;
-        constexpr char kDigits[] = "0123456789ABCDEF";
-        std::size_t at = 0;
-        for (std::size_t i = 0; i < kOctets; ++i) {
-            const std::uint8_t octet = octets_[i];
-            out.text_[at++] = kDigits[octet >> kNibbleBits];
-            out.text_[at++] = kDigits[octet & kNibbleMask];
-            if (i < kSepChars)
-                out.text_[at++] = kSep;
-        }
-        out.text_[at] = '\0';
-        out.length_ = at;
+        format_six_octets(octets_, kSep, infra::HexCase::Upper, out.text_);
+        out.length_ = kTextChars;
         return out;
     }
 
     friend constexpr bool operator==(const Bssid&, const Bssid&) = default;
 
 private:
-    static constexpr int kAlphaOffset = 10;
-    static constexpr int kBadDigit = -1;
-
-    [[nodiscard]] static constexpr int digit(char c) noexcept {
-        if (c >= '0' && c <= '9')
-            return c - '0';
-        if (c >= 'a' && c <= 'f')
-            return c - 'a' + kAlphaOffset;
-        if (c >= 'A' && c <= 'F')
-            return c - 'A' + kAlphaOffset;
-        return kBadDigit;
-    }
-
-    [[nodiscard]] static constexpr Error invalid() noexcept {
-        return Error{Errc::bad_format, ERR_SITE(), 0};
-    }
-
-    std::array<std::uint8_t, kOctets> octets_{};
+    SixOctets octets_{};
 };
 
 static_assert(std::is_trivially_copyable_v<Bssid>);

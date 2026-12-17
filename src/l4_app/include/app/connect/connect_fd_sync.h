@@ -21,12 +21,12 @@ public:
     void apply(const svc::connect::ConnectFdDelta& delta, Service& service) noexcept {
         for (const svc::connect::ConnectFdDelta::Fd fd : delta.removed()) {
             if (fd.open())
-                fd.remove_from(set_);
+                set_.remove(fd.to_kernel());
         }
         if (!delta.removed().empty())
             service.fds_removed();
         for (const svc::connect::ConnectFdDelta::Fd fd : delta.added()) {
-            if (fd.open() && !fd.add_to(set_))
+            if (fd.open() && !set_.add(fd.to_kernel()).has_value())
                 add_failures_.add();
         }
     }

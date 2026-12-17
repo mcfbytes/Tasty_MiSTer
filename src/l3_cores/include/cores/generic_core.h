@@ -26,7 +26,7 @@ public:
 
     std::uint32_t transfers() const noexcept { return stream_.transfers(); }
 
-    std::uint32_t chunks() const noexcept { return stream_.chunks(); }
+    proto::BlockCount chunks() const noexcept { return stream_.chunks(); }
 
     std::uint32_t mount_refusals() const noexcept { return stream_.mount_refusals(); }
 

@@ -38,6 +38,10 @@ struct SectorCount {
         return out;
     }
 
+    [[nodiscard]] static constexpr SectorCount of(proto::BlockCount n) noexcept {
+        return SectorCount{n.v};
+    }
+
     friend constexpr bool operator==(SectorCount, SectorCount) = default;
     friend constexpr auto operator<=>(SectorCount, SectorCount) = default;
 };
@@ -75,7 +79,7 @@ struct SectorSize {
     }
 
     [[nodiscard]] constexpr SectorCount whole_in(proto::FileSize size) const noexcept {
-        return SectorCount{static_cast<std::uint32_t>(size.v / v)};
+        return SectorCount{static_cast<std::uint32_t>(size.whole_records(proto::FileSize{v}))};
     }
 
     template <class Byte>
@@ -99,8 +103,7 @@ struct SectorSize {
     }
 
     [[nodiscard]] constexpr SectorCount covering(proto::FileSize size) const noexcept {
-        const std::uint64_t bytes = static_cast<std::uint64_t>(size.v);
-        return SectorCount{static_cast<std::uint32_t>(infra::affine::div_ceil(bytes, v))};
+        return SectorCount::of(size.units_covering(proto::BlockSize{v}));
     }
 
     [[nodiscard]] constexpr std::array<std::byte, 2> le_bytes() const noexcept {

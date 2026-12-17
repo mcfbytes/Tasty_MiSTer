@@ -5,6 +5,7 @@
 
 #include <cerrno>
 
+#include "infra/byte_count.h"
 #include "infra/prelude.h"
 
 namespace mister::os {
@@ -57,6 +58,61 @@ void write_all_best_effort(const UniqueFd& fd, std::span<const std::byte> bytes)
     (void)transfer(bytes, [&](std::span<const std::byte> rest) {
         return ::write(fd.get(), rest.data(), rest.size());
     });
+}
+
+[[nodiscard]] Ex<std::span<std::byte>> read_all(
+    const UniqueFd& fd,
+    std::span<std::byte> dst
+) noexcept {
+    infra::ByteCount done{};
+    while (!done.covers(dst)) {
+        const std::span<std::byte> rest = done.past_in(dst);
+        const ::ssize_t n = ::read(fd.get(), rest.data(), rest.size());
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+        }
+        if (n == 0)
+            break;
+        done += infra::ByteCount{static_cast<std::size_t>(n)};
+    }
+    return done.first_in(dst);
+}
+
+[[nodiscard]] Ex<std::optional<std::span<std::byte>>> read_some(
+    const UniqueFd& fd,
+    std::span<std::byte> dst
+) noexcept {
+    for (;;) {
+        const ::ssize_t n = ::read(fd.get(), dst.data(), dst.size());
+        if (n >= 0) {
+            return std::optional<std::span<std::byte>>{
+                std::span<std::byte>{dst.data(), dst.data() + n}
+            };
+        }
+        if (errno == EINTR)
+            continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return std::nullopt;
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+}
+
+[[nodiscard]] Ex<std::span<const std::byte>> write_some(
+    const UniqueFd& fd,
+    std::span<const std::byte> src
+) noexcept {
+    for (;;) {
+        const ::ssize_t n = ::write(fd.get(), src.data(), src.size());
+        if (n >= 0)
+            return std::span<const std::byte>{src.data(), src.data() + n};
+        if (errno == EINTR)
+            continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return std::span<const std::byte>{};
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
 }
 
 }

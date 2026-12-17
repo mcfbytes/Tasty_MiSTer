@@ -29,7 +29,6 @@ class ManifestLadder final : public Rung {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    enum class Pass : std::uint8_t { Stepped, Waiting, Done, Failed };
     enum class Pc : std::uint8_t { Next, Window, Send, Echo, Over };
 
     static constexpr EchoRate kEcho{std::chrono::seconds{2}, std::chrono::seconds{2}};

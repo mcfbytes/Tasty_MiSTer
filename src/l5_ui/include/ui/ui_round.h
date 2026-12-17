@@ -29,6 +29,7 @@
 #include "app/ui_pass_work.h"
 #include "app/ui_round_port.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/kernel_rt.h"
 #include "infra/prelude.h"
 #include "proto/link_event.h"
@@ -51,8 +52,10 @@
 #include "ui/navigator.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
+#include "ui/panel_buttons.h"
 #include "ui/reader_launch.h"
 #include "ui/script_launch.h"
+#include "ui/ui_pass.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -257,26 +260,16 @@ public:
 
     const app::UiPageCell& page_cell() const noexcept { return page_cell_; }
 
-    static constexpr std::chrono::milliseconds kOsdLongPress{3000};
+    const PanelButtons& buttons() const noexcept { return buttons_; }
+
+    static constexpr std::chrono::milliseconds kOsdLongPress = PanelButtons::kOsdLongPress;
+    static constexpr std::chrono::milliseconds kUserLongPress = PanelButtons::kUserLongPress;
 
     static constexpr std::chrono::milliseconds kRescueHold{6000};
-    static constexpr std::chrono::milliseconds kUserLongPress{1500};
 
-    static constexpr std::chrono::milliseconds kCorePopLead{1000};
-
-    std::uint32_t button_edges() const noexcept { return button_edges_; }
-
-    std::uint32_t button_longpresses() const noexcept { return button_longs_; }
-
-    std::uint32_t button_levels() const noexcept { return button_levels_; }
-
-    std::chrono::milliseconds last_hold() const noexcept { return last_hold_; }
-
-    std::uint32_t button_injections() const noexcept { return button_injects_; }
+    infra::Tally button_injections() const noexcept { return button_injects_; }
 
     std::uint32_t bt_route_refusals() const noexcept { return bt_route_refusals_; }
-
-    std::uint32_t button_core_resets() const noexcept { return button_core_resets_; }
 
     std::uint32_t user_resets_asked() const noexcept { return user_resets_asked_; }
 
@@ -292,6 +285,20 @@ public:
 
 private:
     [[nodiscard]] app::UiRoundEdge compose_(app::UiPassWork work);
+
+    struct Pass;
+
+    void run_(UiPassStep::Step step, Pass& pass);
+    void fire_menu_hold_(Pass& pass);
+    void spend_boot_hold_(Pass& pass);
+    void wake_(Pass& pass);
+    void pump_(Pass& pass);
+    void round_front_end_(Pass& pass);
+    void follow_ini_();
+    void round_idle_clock_(Pass& pass);
+    void round_loads_(const Pass& pass);
+    void tick_hd_();
+    [[nodiscard]] app::UiRoundEdge edge_(const Pass& pass) const;
     void publish_edges_(const app::UiRoundEdge& edge);
     [[nodiscard]] bool publish_visibility(proto::LinkOp::OsdShow show, proto::OsdTarget target);
 
@@ -315,6 +322,9 @@ private:
     };
 
     bool poll_buttons(bool link_work);
+
+    [[nodiscard]] bool apply_acts_(PanelButtons::Acts acts);
+    [[nodiscard]] bool apply_act_(PanelButtons::Act act);
     void ask_user_reset_();
     void ask_reset_(proto::ResetEdge edge);
 
@@ -330,103 +340,11 @@ private:
 
     void take_fatal_(app::hd::HdRendererFault cause);
 
-    struct ButtonMachine {
-        TASTY_SEAT_EXEMPT(component);
-
-        bool press_edge(
-            bool level,
-            os::RawMonotonicClock::time_point now,
-            std::chrono::milliseconds hold
-        ) noexcept {
-            if (!level || last_)
-                return false;
-            long_at_ = now + hold;
-            pressed_at_ = now;
-            return true;
-        }
-
-        bool long_ready(bool level, os::RawMonotonicClock::time_point now) noexcept {
-            if (!level || consumed_ || now < long_at_)
-                return false;
-            consumed_ = true;
-            return true;
-        }
-
-        bool rescue_ready(
-            bool level,
-            os::RawMonotonicClock::time_point now,
-            std::chrono::milliseconds hold
-        ) noexcept {
-            if (!level || rescued_ || adopted_ || now - pressed_at_ < hold)
-                return false;
-            rescued_ = true;
-            consumed_ = true;
-            return true;
-        }
-
-        [[nodiscard]] std::optional<std::chrono::nanoseconds> release_hold(
-            bool level,
-            os::RawMonotonicClock::time_point now
-        ) const noexcept {
-            if (level || !last_)
-                return std::nullopt;
-            return now - pressed_at_;
-        }
-
-        [[nodiscard]] bool consumed() const noexcept { return consumed_; }
-
-        void sit_out() noexcept {
-            last_ = true;
-            consumed_ = true;
-            rescued_ = true;
-        }
-
-        void adopt_press(
-            os::RawMonotonicClock::time_point now,
-            std::chrono::milliseconds hold
-        ) noexcept {
-            last_ = true;
-            pressed_at_ = now;
-            long_at_ = now + hold;
-            adopted_ = true;
-        }
-
-        [[nodiscard]] bool adopted() const noexcept { return adopted_; }
-
-        void end_sample(bool level) noexcept {
-            if (!level) {
-                consumed_ = false;
-                adopted_ = false;
-                rescued_ = false;
-            }
-            last_ = level;
-        }
-
-    private:
-        bool last_ = false;
-        bool consumed_ = false;
-        bool adopted_ = false;
-        bool rescued_ = false;
-        os::RawMonotonicClock::time_point long_at_{};
-
-        os::RawMonotonicClock::time_point pressed_at_{};
-    };
-
-    ButtonMachine osd_btn_{};
-    ButtonMachine user_btn_{};
-    app::CoreEdgeSeq core_edges_seen_{};
-    std::uint32_t button_core_resets_ = 0;
-    std::uint32_t button_edges_ = 0;
-    std::uint32_t button_longs_ = 0;
-    std::uint32_t button_levels_ = 0;
-    std::chrono::milliseconds last_hold_{0};
-    std::uint32_t button_injects_ = 0;
-
-    infra::Tally button_actions_{};
+    PanelButtons buttons_{};
+    infra::Tally button_injects_{};
     std::uint32_t bt_route_refusals_ = 0;
     std::uint32_t user_resets_asked_ = 0;
     std::uint32_t user_reset_refusals_ = 0;
-    bool user_release_pending_ = false;
 
     MenuKeyHold menu_hold_{};
     infra::Tally rescue_holds_{};
@@ -456,11 +374,7 @@ private:
     app::LinkTxChannel<SeatTag::Ui>& ui_tx_;
     std::uint32_t ui_tx_drops_ = 0;
     std::uint32_t link_event_misrouted_ = 0;
-    bool osd_held_ = false;
-    os::RawMonotonicClock::time_point osd_rose_at_{};
-    bool user_held_ = false;
 
-    bool boot_core_seen_ = false;
     bool boot_rescue_ = false;
     const os::IClock& clock_;
     IHostSampler& sampler_;
@@ -479,7 +393,7 @@ private:
 
     bool alt_ini_ = false;
 
-    os::RawMonotonicClock::time_point header_clock_due_{};
+    os::Deadline header_clock_due_ = os::Deadline::immediate();
     std::uint32_t samples_ = 0;
     proto::LinkOp::OsdShow last_show_ = proto::LinkOp::OsdShow::Off;
     proto::OsdTarget last_target_ = proto::OsdTarget::All;

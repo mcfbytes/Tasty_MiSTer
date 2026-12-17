@@ -57,6 +57,10 @@ struct FbScanoutCaps {
         }
         return false;
     }
+
+    [[nodiscard]] constexpr bool halves_core_picture() const noexcept {
+        return core_scale == CoreScale::Halved && fit == FbFit::FillsOutput;
+    }
 };
 
 }

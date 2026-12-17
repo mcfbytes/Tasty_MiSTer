@@ -14,6 +14,7 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/conf_str.h"
+#include "svc/card_dirs.h"
 #include "svc/search_policy.h"
 #include "svc/xml_scan.h"
 
@@ -45,7 +46,7 @@ std::string games_home(const svc::Vfs& vfs, std::string_view dir) {
     const svc::SearchPolicy prefixed{svc::search::kPrefixed, true};
     if (auto p = vfs.resolve(dir, prefixed); p && vfs.probe().dir_exists(*p))
         return *p;
-    std::string games = "games/";
+    std::string games{svc::kGamesPrefix};
     games.append(dir);
     if (auto p = vfs.resolve(games, prefixed); p && vfs.probe().dir_exists(*p))
         return *p;
@@ -251,7 +252,7 @@ void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
 void MglPump::replay_busy_(CorrelationTag tag) {
     const bool first = !busy_since_;
     if (first)
-        busy_since_ = os::Deadline::in(clock_, std::chrono::milliseconds{kBusyBoundMs});
+        busy_since_ = os::Deadline::in(clock_, kBusyBoundMs);
     if (!first && busy_since_->expired(clock_)) {
         if (!player_.owns(tag))
             return;
@@ -400,7 +401,7 @@ bool MglPump::resolve_and_load(std::string_view want) {
     }
 
     enter(State::PendingRead);
-    retry_deadline_ = os::Deadline::in(clock_, std::chrono::milliseconds{kLoadRetryMs});
+    retry_deadline_ = os::Deadline::in(clock_, kLoadRetryMs);
     (void)publish_load();
     return true;
 }
@@ -422,7 +423,7 @@ bool MglPump::publish_load() {
     ++stats_.loads;
     load_tag_ = tag;
     enter(State::AwaitingCore);
-    arm_deadline_ = os::Deadline::in(clock_, std::chrono::milliseconds{kArmTimeoutMs});
+    arm_deadline_ = os::Deadline::in(clock_, kArmTimeoutMs);
     return true;
 }
 

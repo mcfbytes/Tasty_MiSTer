@@ -24,6 +24,18 @@
 
 namespace mister::app {
 
+enum class DviModeIni : std::uint8_t { Hdmi, Dvi, Auto };
+
+[[nodiscard]] constexpr DviModeIni dvi_mode_of(std::uint8_t raw) noexcept {
+    constexpr std::uint8_t kDvi = 1;
+    constexpr std::uint8_t kAuto = 2;
+    if (raw == kDvi)
+        return DviModeIni::Dvi;
+    if (raw == kAuto)
+        return DviModeIni::Auto;
+    return DviModeIni::Hdmi;
+}
+
 using AspectWords = std::array<hal::LinkWord, 2>;
 
 struct AspectTerm {

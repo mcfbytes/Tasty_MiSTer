@@ -12,6 +12,7 @@
 #include "hal/reg_field.h"
 #include "hal/link_halves.h"
 #include "infra/affine.h"
+#include "infra/narrow_duration.h"
 
 namespace mister::cores::atari8 {
 
@@ -54,11 +55,6 @@ struct TapeTicks {
         return TapeTicks{(core.v + rate.v / kRounding) / rate.v};
     }
 
-    [[nodiscard]] constexpr TapeTicks halved() const noexcept {
-        constexpr std::uint32_t kHalves = 2;
-        return TapeTicks{v / kHalves};
-    }
-
     [[nodiscard]] constexpr hal::LinkHalves entry(TapeLevel level) const noexcept {
         return hal::LinkHalves::of(std::to_underlying(level) | (v << 1));
     }
@@ -68,7 +64,7 @@ struct TapeTicks {
 
 inline constexpr TapeTicks TapeTicks::kTail{16};
 
-using TapeSilence = std::chrono::duration<std::uint32_t, std::milli>;
+using TapeSilence = infra::Millis32;
 
 inline constexpr TapeSilence kMaxSilence{60000};
 

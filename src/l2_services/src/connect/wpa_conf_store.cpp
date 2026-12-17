@@ -8,6 +8,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,7 +18,9 @@
 #include "infra/prelude.h"
 #include "infra/rename_files.h"
 #include "infra/unique_fd.h"
+#include "os/file_create.h"
 #include "os/replace_file.h"
+#include "os/write_all.h"
 
 namespace mister::svc::connect {
 namespace {
@@ -33,26 +36,24 @@ inline constexpr std::size_t kReadChunkBytes = 4096;
 }
 
 Ex<WpaConfStoreLoaded> WpaConfStore::load() const {
-    UniqueFd fd{::open(path_.c_str(), O_RDONLY | O_CLOEXEC)};
-    if (!fd.valid()) {
-        const int e = errno;
-        if (e == ENOENT)
+    auto opened = os::open_existing(path_.c_str(), os::OpenFlags::read_only());
+    if (!opened) {
+        if (opened.error() == infra::Errno{ENOENT}) {
             return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-        return os_error(infra::Errno{e});
+        }
+        return os_error(opened.error());
     }
+    const UniqueFd fd = std::move(*opened);
 
     std::string text;
     std::array<char, kReadChunkBytes> buf{};
     while (true) {
-        const ::ssize_t n = ::read(fd.get(), buf.data(), buf.size());
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            return os_error(infra::Errno{errno});
-        }
-        if (n == 0)
+        const auto got = os::read_all(fd, std::as_writable_bytes(std::span{buf}));
+        if (!got)
+            return std::unexpected(got.error());
+        text.append(buf.data(), got->size());
+        if (got->size() < buf.size())
             break;
-        text.append(buf.data(), buf.data() + n);
     }
 
     struct stat st{};

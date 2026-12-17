@@ -68,18 +68,6 @@ PadPart word_part(DefineSession::Pass pass, BlobWord word) noexcept {
     return PadPart::None;
 }
 
-bool held_in(const CaptureFrame& f, svc::EvdevCode code) noexcept {
-    if (code.is_unset())
-        return false;
-    for (const svc::EvdevCode h : f.held) {
-        if (h.is_unset())
-            return false;
-        if (h == code)
-            return true;
-    }
-    return false;
-}
-
 void prompt_text(FixedStr<64, StrFit::Clip>& out, const JoyMapPrompt& p, const JoyMapBlob& blob) {
     svc::EvdevCode now{};
     FixedStr<24, StrFit::Clip> now_name{};
@@ -229,7 +217,7 @@ DefineSession::Act DefineSession::on_frame(const CaptureFrame& frame, Clock::tim
         pending_ = frame.last_press;
         return Act::None;
     }
-    if (pending_ && !held_in(frame, *pending_)) {
+    if (pending_ && !frame.holds(*pending_)) {
         const svc::EvdevCode code = *pending_;
         pending_.reset();
         if (phase_ == Phase::AskAlt)
@@ -406,7 +394,7 @@ DefineSession::MenuVerb DefineSession::menu_verb_(
     Clock::time_point now
 ) {
     const std::array<svc::EvdevCode, 2> keys = menu_keys_();
-    const bool down = held_in(f, keys[0]) && (keys[1].is_unset() || held_in(f, keys[1]));
+    const bool down = f.holds(keys[0]) && (keys[1].is_unset() || f.holds(keys[1]));
     if (down) {
         if (!menu_down_) {
 
@@ -494,7 +482,7 @@ DefineSession::Act DefineSession::capture_menu_(
         return Act::Redescribe;
     }
 
-    if (chord_[0].is_unset() || held_in(f, chord_[0]) || held_in(f, chord_[1]))
+    if (chord_[0].is_unset() || f.holds(chord_[0]) || f.holds(chord_[1]))
         return Act::None;
     blob_.store_menu(chord_);
     return advance_(now);

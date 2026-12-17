@@ -23,10 +23,6 @@ constexpr char kSep = '_';
 
 enum : uid_t { kKeepOwner = ~uid_t{0} };
 
-[[nodiscard]] Error bad_format() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 [[nodiscard]] Error errno_at(infra::Errno err) noexcept {
     return err.refusal(Errc::os, ERR_SITE());
 }
@@ -60,7 +56,7 @@ Ex<UnixDgramSocket> UnixDgramSocket::bind_client(
 
     std::array<char, kPathMax> path{};
     if (dir_prefix.empty() || dir_prefix.size() >= path.size()) {
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     std::memcpy(path.data(), dir_prefix.data(), dir_prefix.size());
     std::size_t at = dir_prefix.size();
@@ -76,14 +72,14 @@ Ex<UnixDgramSocket> UnixDgramSocket::bind_client(
     const infra::DecimalText pid{::getpid()};
     const infra::DecimalText number{fd.get()};
     if (!append_field(pid.view()) || !append_field(number.view())) {
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     }
     path[at] = '\0';
     const std::string_view path_view{path.data(), at};
 
     const auto address = UnixSocketAddress::of(path_view);
     if (!address)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const mode_t previous = ::umask(kClientUmask);
     const int bound = ::bind(fd.get(), address->abi(), sizeof(*address));
     const infra::Errno bind_errno{errno};
@@ -99,14 +95,14 @@ Ex<UnixDgramSocket> UnixDgramSocket::bind_client(
 
     infra::PathText stored;
     if (!stored.assign(path_view))
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     return UnixDgramSocket{std::move(fd), stored};
 }
 
 Ex<void> UnixDgramSocket::connect(std::string_view path) noexcept {
     const auto address = UnixSocketAddress::of(path);
     if (!address)
-        return std::unexpected(bad_format());
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (::connect(fd_.get(), address->abi(), sizeof(*address)) != 0) {
         const infra::Errno err{errno};
         if (absent_errno(err))

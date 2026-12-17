@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "infra/ascii.h"
 #include "infra/prelude.h"
 
 namespace mister::svc::connect {
@@ -104,13 +105,7 @@ struct ConfLine {
 }
 
 [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
-    std::size_t first = 0;
-    while (first < text.size() && is_blank(text[first]))
-        ++first;
-    std::size_t last = text.size();
-    while (last > first && is_blank(text[last - 1]))
-        --last;
-    return text.substr(first, last - first);
+    return infra::trim_matches(text, is_blank);
 }
 
 [[nodiscard]] std::string_view structural(std::string_view line) noexcept {
@@ -351,9 +346,9 @@ void WpaConfFile::remove(os::connect::Ssid ssid) {
             items.push_back(item);
             continue;
         }
-        if (remap[item.at.index()] == kGone)
+        if (item.at.in(remap) == kGone)
             continue;
-        items.push_back(Item::of_block(Place{remap[item.at.index()]}));
+        items.push_back(Item::of_block(Place{item.at.in(remap)}));
     }
 
     networks_ = std::move(kept);

@@ -104,7 +104,7 @@ public:
         TASTY_SEAT_BODY(SeatOwner);
         if (!lend_.lent())
             return;
-        write(index_word_(control::kHIdx), tail_.word());
+        write(index_word_(control::kHIdx), tail_.register_word());
     }
 
     void enable_line(bool on) noexcept {
@@ -113,7 +113,7 @@ public:
             return;
         const LineSet now = LineSet::of(read(control::kHLine));
         const Ring r = lend_.desc().ring();
-        write(control::kHLine, (on ? now.with(r) : now.without(r)).word());
+        write(control::kHLine, (on ? now.with(r) : now.without(r)).register_word());
     }
 
     [[nodiscard]] RingIndex tail() const noexcept { return tail_; }
@@ -125,15 +125,15 @@ private:
     }
 
     [[nodiscard]] std::uint32_t read(infra::ByteOffset at) const noexcept {
-        return detail::regs_read(lend_.base_, at.bytes());
+        return detail::regs_read(lend_.base_, at);
     }
 
     [[nodiscard]] std::uint32_t read_ring(RingIndex at) const noexcept {
         return read(lend_.desc().offset_of(at.slot_in(lend_.desc().words())));
     }
 
-    void write(infra::ByteOffset at, std::uint32_t word) noexcept {
-        detail::regs_write(lend_.base_, at.bytes(), word);
+    void write(infra::ByteOffset at, RegWord word) noexcept {
+        detail::regs_write(lend_.base_, at, word);
     }
 
     RingLend lend_{};

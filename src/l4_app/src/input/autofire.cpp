@@ -23,7 +23,7 @@ using FramePeriod = std::chrono::duration<std::uint64_t, std::ratio<1, 60>>;
 
 constexpr infra::ParkTimeout kFrameBound{17};
 
-constexpr JoyMask kDirections{proto::kJoyMove};
+constexpr JoyMask kDirections = proto::kJoyMove;
 
 struct BitName {
     JoyMask bit;
@@ -31,10 +31,10 @@ struct BitName {
 };
 
 constexpr std::array<BitName, 4> kDirectionNames{{
-    {JoyMask{proto::kJoyRight}, "Right"},
-    {JoyMask{proto::kJoyLeft}, "Left"},
-    {JoyMask{proto::kJoyDown}, "Down"},
-    {JoyMask{proto::kJoyUp}, "Up"},
+    {proto::kJoyRight, "Right"},
+    {proto::kJoyLeft, "Left"},
+    {proto::kJoyDown, "Down"},
+    {proto::kJoyUp, "Up"},
 }};
 constexpr std::string_view kDirectionEnd = " ";
 constexpr std::string_view kButtonWord = "Button ";

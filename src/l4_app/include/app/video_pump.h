@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -17,24 +16,27 @@
 #include "infra/opt_ref.h"
 #include "app/event.h"
 #include "app/idle_blank.h"
+#include "app/mode_resolver.h"
 #include "app/core_mode_cell.h"
 #include "app/video_ini_cell.h"
 #include "app/output_geometry.h"
 #include "app/output_lock.h"
 #include "app/core_name.h"
+#include "app/scaling_desk.h"
 #include "app/session_identity.h"
 #include "app/video_geometry_record.h"
 #include "app/video_ini.h"
 #include "app/video_pump_stats.h"
 #include "app/video_wire.h"
+#include "app/vrr_link.h"
 #include "infra/xthread/coworker.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
-#include "svc/video/filter_store.h"
 #include "os/clock.h"
 #include "os/uinput_remote.h"
 #include "infra/prelude.h"
 #include "hal/hdmi_int.h"
+#include "hal/pixel_clock_reach.h"
 #include "hal/pixel_pll.h"
 #include "hal/video_out_decl.h"
 #include "svc/video/adv7513_probe_report.h"
@@ -83,6 +85,8 @@ public:
         CoreModeCell& core_mode;
 
         const hal::IPixelPll& pixel_pll;
+
+        infra::OptRef<const hal::PixelClockReachCell> pixel_clock{};
 
         infra::OptRef<app::recents::UiWriteLane> writes{};
 
@@ -147,13 +151,12 @@ public:
 
     std::uint32_t geometry_polls() const noexcept { return geo_polls_; }
 
-    std::uint32_t geometry_edges() const noexcept { return geo_edges_; }
+    std::uint32_t geometry_edges() const noexcept { return load_.geo_edges; }
 
     void publish_scaling_policy() noexcept;
 
     void set_vscale(svc::VscaleMode mode, svc::video::VscaleBorder border) noexcept {
-        vscale_mode_ = mode;
-        vscale_border_ = border;
+        scaling_.set_vscale(mode, border);
         publish_scaling_policy();
     }
 
@@ -169,11 +172,11 @@ public:
 
     [[nodiscard]] bool hdmi_sink_detached() const noexcept;
 
-    [[nodiscard]] bool ini_read() const noexcept { return ini_read_; }
+    [[nodiscard]] bool ini_read() const noexcept { return load_.ini_read; }
 
     [[nodiscard]] OutputSize output_size() const noexcept override {
         TASTY_SEAT_BODY(VideoPump);
-        return OutputSize{OutputPixels::of(scrw_), OutputPixels::of(scrh_)};
+        return scaling_.output_size();
     }
 
     void note_menu_present(bool present) noexcept;
@@ -220,31 +223,48 @@ private:
     void set_core_name(std::string_view name) noexcept;
     void set_spd_identity(std::string_view name, proto::RotationDir dir) noexcept;
     void arm_load_edge(bool front_end);
+    using FamilyMode = ModeResolver::FamilyMode;
 
-    struct FamilyMode {
-        bool configured = false;
-        VideoModeIndex index = kVideoModeIndexCustom;
-        svc::video::video_timing::StoredMode stored{};
-        bool have_raw_pll = false;
-        svc::video::PllBlock raw_pll{};
+    struct LoadEdge {
+        bool pending = false;
+        bool ini_read = false;
+        bool front_end = false;
+        bool filters_pending = false;
+
+        std::optional<ModeResolver::Families> families{};
+
+        bool edid_read = false;
+        bool edid_dvi = false;
+
+        std::optional<svc::IniScope::VideoMode> core_mode_sent{};
+        std::uint32_t geo_edges = 0;
+        svc::Generation geo_gen_seen{};
+
+        VrrLink vrr{};
+
+        hal::PixelClockReach clock = hal::PixelClockReach::FollowsMode;
+
+        [[nodiscard]] bool clock_fixed() const noexcept {
+            return clock == hal::PixelClockReach::FixedAtRow;
+        }
     };
 
     void note_i2c(I2cOutcome o) noexcept;
     [[nodiscard]] Adv7513Seat::Host seat_host() noexcept;
 
-    void take_edge(Adv7513Seat::Edge e) noexcept;
+    void take_edge(const Adv7513Seat::Out& out) noexcept;
+
+    void take_mode(const Adv7513Seat::ModeOut& out) noexcept;
     [[nodiscard]] Ex<void> apply_now();
 
-    void resolve_families();
-    FamilyMode resolve_one(std::string_view spec, bool count_fallback);
-    FamilyMode& family(svc::video::VmodeFamily f) noexcept;
+    [[nodiscard]] const ModeResolver::Families& resolve_families();
 
     [[nodiscard]] hal::PixelClockMhz held_scanrate_clock(
         const svc::video::Modeline& mode,
         hal::PixelClockMhz exact
     ) const noexcept;
 
-    [[nodiscard]] Ex<void> apply_family(svc::video::VmodeFamily f, double fpix_mhz);
+    [[nodiscard]] Ex<void> apply_family(const FamilyMode& fm, double fpix_mhz);
 
     struct ModeShape {
         svc::video::Modeline mode{};
@@ -253,7 +273,7 @@ private:
         bool keep_buffered = false;
     };
 
-    [[nodiscard]] Ex<void> apply_shaped(svc::video::VmodeFamily f, const ModeShape& shape);
+    [[nodiscard]] Ex<void> apply_shaped(const FamilyMode& fm, const ModeShape& shape);
 
     void service_family_switch();
     void service_recovery();
@@ -262,8 +282,6 @@ private:
     void service_idle_blank();
 
     void service_scaler_caps();
-
-    void note_downscale_overflow();
     void load_spec_from_ini();
 
     void follow_video_ini();
@@ -271,8 +289,6 @@ private:
     void project_video_ini();
 
     void reapply_live();
-
-    [[nodiscard]] std::optional<svc::video::Modeline> edid_mode();
 
     [[nodiscard]] svc::video::adv7513::InitOptions init_options() const noexcept;
 
@@ -297,7 +313,7 @@ private:
 
     [[nodiscard]] bool plan_vrr_for_apply();
 
-    void service_fabric_vrr();
+    void service_fabric_vrr(const ModeResolver::Families& fams);
 
     void publish_display_id() noexcept;
 
@@ -313,6 +329,7 @@ private:
 
     const bool fabric_tx_;
     const hal::IPixelPll& pixel_pll_;
+    infra::OptRef<const hal::PixelClockReachCell> pixel_clock_cell_;
 
     Adv7513Seat seat_;
     VideoWire wire_;
@@ -341,11 +358,9 @@ private:
     std::optional<Error> last_error_{};
 
     bool i2c_held_ = false;
-    bool pending_ = false;
-    bool ini_read_ = false;
+    LoadEdge load_{};
     bool override_latched_ = false;
     bool support_fhd_ = false;
-    bool mode_pending_ = false;
     const xthread::Counter& activity_;
     const input::InputGatesCell& gates_cell_;
     const VideoIniCell& video_ini_cell_;
@@ -354,46 +369,24 @@ private:
     VideoIniCell::Reader video_ini_reader_{};
     VideoIniSnapshot video_ini_body_{};
 
-    std::optional<svc::IniScope::VideoMode> core_mode_sent_{};
-
-    bool edid_read_ = false;
-    bool edid_dvi_ = false;
-    bool edid_full_hd_ = false;
-
     input::InputGatesCell::Reader gates_reader_{};
     svc::InputGates gates_{};
     IdleBlank idle_{};
-    os::RawMonotonicClock::time_point stage_at_{};
-    svc::video::Modeline pending_mode_{};
+
+    struct StagedMode {
+        svc::video::Modeline mode{};
+        os::RawMonotonicClock::time_point at{};
+    };
+
+    std::optional<StagedMode> staged_{};
     std::optional<os::RawMonotonicClock::time_point> last_apply_{};
     std::uint32_t geo_polls_ = 0;
-    std::uint32_t geo_edges_ = 0;
-    svc::Generation geo_gen_seen_{};
-    std::uint16_t scrw_ = 0;
-    std::uint16_t scrh_ = 0;
-    svc::VscaleMode vscale_mode_ = svc::VscaleMode::Fit;
-    svc::video::VscaleBorder vscale_border_{};
 
-    svc::video::YcPars yc_{};
-
-    svc::video::VrrPlan vrr_plan_{};
-    bool vrr_bit_sent_ = false;
-    bool vrr_reapply_owed_ = false;
+    ScalingDesk scaling_{};
 
     os::UinputRemote cec_remote_{};
     CecPump cec_;
     infra::OptRef<DisplayIdCell> display_id_cell_{};
-    bool front_end_ = false;
-
-    svc::video::ScalerSlotMode filter_mode_{};
-    bool filters_pending_ = false;
-
-    svc::ScalerCaps scaler_caps_{};
-
-    svc::Resolution overflow_seen_{};
-
-    std::array<FamilyMode, 3> families_{};
-    bool families_valid_ = false;
 
     OutputLock output_lock_ = OutputLock::Free;
     FixedStr<kSpecMax, StrFit::Clip> spec_{};

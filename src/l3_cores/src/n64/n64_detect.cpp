@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/n64/n64_detect.h"
 
+#include <cstdint>
 #include <cstdio>
+
+#include "infra/parse_int.h"
 
 namespace mister::cores::n64 {
 
 namespace {
 
 [[nodiscard]] std::uint8_t hex_to_dec(char c) noexcept {
-    if (c >= '0' && c <= '9')
-        return static_cast<std::uint8_t>(c - '0');
-    if (c >= 'A' && c <= 'F')
-        return static_cast<std::uint8_t>(c - 'A' + 10);
-    if (c >= 'a' && c <= 'f')
-        return static_cast<std::uint8_t>(c - 'a' + 10);
-    return 0;
+    return infra::digit_value(c, infra::Radix::Hex).value_or(0);
 }
 
 [[nodiscard]] bool pad_is_pinned(PadType p) noexcept {

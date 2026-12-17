@@ -4,12 +4,12 @@
 #include "cores/staging_core.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <utility>
 #include <variant>
 
 #include "cores/file_tx.h"
+#include "infra/ascii.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
@@ -27,10 +27,10 @@ std::string strip_disc_word(std::string path, std::span<const std::string_view> 
         for (int form = 0; form < 3 && hit == std::string::npos; ++form) {
             std::string cand(w);
             if (form == 1) {
-                cand[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(cand[0])));
+                cand[0] = infra::ascii_upper(cand[0]);
             } else if (form == 2) {
                 for (char& c : cand)
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    c = infra::ascii_upper(c);
             }
             hit = path.find(cand);
         }

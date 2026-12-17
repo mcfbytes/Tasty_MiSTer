@@ -57,7 +57,8 @@
 #include "app/session_bindings.h"
 #include "app/link_tx_channel.h"
 #include "app/session_machine.h"
-#include "app/start_in_flight.h"
+#include "app/session_level.h"
+#include "app/core_loading.h"
 #include "app/spi_encoder.h"
 #include "proto/save_kind.h"
 #include "app/nvram_upload.h"
@@ -241,6 +242,7 @@ public:
     Result on(const proto::LinkOp::OcramRun& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SetKeyMap& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::EndLoading& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
 
     [[nodiscard]] bool declares_turbo() const noexcept;
@@ -332,7 +334,7 @@ public:
 
     [[nodiscard]] const os::IClock& clock() const noexcept { return clock_; }
 
-    [[nodiscard]] bool session_starting() const noexcept { return start_.on(); }
+    [[nodiscard]] bool session_starting() const noexcept { return loading_.starting(); }
 
     [[nodiscard]] const proto::ISessionLive& liveness() const noexcept { return *this; }
 
@@ -361,7 +363,9 @@ private:
     [[nodiscard]] bool session_live() const noexcept override;
 
     [[nodiscard]] bool session_live_() const noexcept {
-        return machine_.state() == SessionState::Running && !start_.on() && !park_.engaged();
+        return machine_.state() == SessionState::Running
+            && !loading_.starting()
+            && !park_.engaged();
     }
 
     [[nodiscard]] bool osd_focused() const noexcept override;
@@ -433,6 +437,8 @@ private:
 
     void fail_machine_() noexcept;
 
+    void move_machine_(SessionState to) noexcept;
+
     [[nodiscard]] bool fio_free_() noexcept;
 
     void push(const Event::SessionAdvisory& a);
@@ -480,7 +486,7 @@ private:
 
     BootArm boot_;
 
-    StartInFlight start_;
+    CoreLoading loading_;
     SessionTally tally_{};
 
     svc::disc::DiscCounters disc_counters_{};
@@ -556,6 +562,8 @@ private:
     void publish_fabric_();
 
     bool ever_running_ = false;
+
+    SessionLevelCell& session_level_;
 
     proto::link::CoreSession session_;
     UartModeController uart_;

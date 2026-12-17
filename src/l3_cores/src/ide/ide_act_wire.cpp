@@ -2,7 +2,6 @@
 #include "cores/ide/ide_act_wire.h"
 
 #include <algorithm>
-#include <limits>
 #include <span>
 #include <variant>
 
@@ -21,15 +20,6 @@ constexpr hal::LinkWord kDataIn = proto::word(proto::UioOp::DmaRead);
 
 constexpr infra::ByteCount kMostPerAct{proto::kDiskActBytes};
 constexpr infra::ByteCount kWordBytes{sizeof(hal::LinkWord)};
-
-static_assert(
-    proto::kDiskActBytes <= std::numeric_limits<std::uint16_t>::max(),
-    "an act's length field carries one block"
-);
-
-constexpr std::uint16_t wire_len(infra::ByteCount n) noexcept {
-    return static_cast<std::uint16_t>(n.v);
-}
 
 }
 
@@ -118,8 +108,7 @@ proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes
         const IdeTaskFile::Image image = task->regs.packet ? task->regs.encode_packet()
                                                            : task->regs.encode();
         std::ranges::copy(image, bytes.begin());
-        act = proto::DiskAct::out(kDataOut, wire_len(kTaskFileBytes))
-                  .at(address_(IdeRegister::kTaskFile));
+        act = proto::DiskAct::out(kDataOut, kTaskFileBytes).at(address_(IdeRegister::kTaskFile));
         ++verb_;
     } else if (const auto* send = std::get_if<Send>(&verb)) {
         const infra::ByteCount whole{send->bytes.size()};
@@ -129,7 +118,7 @@ proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes
             piece
         );
         std::copy(part.begin(), part.end(), bytes.begin());
-        act = proto::DiskAct::out(kDataOut, wire_len(piece)).at(address_(IdeRegister::kData));
+        act = proto::DiskAct::out(kDataOut, piece).at(address_(IdeRegister::kData));
         at_ += piece;
         if (at_ == infra::affine::end_of<infra::ByteOffset>(whole)) {
             ++verb_;
@@ -138,10 +127,10 @@ proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes
     } else if (const auto* recv = std::get_if<Receive>(&verb)) {
         const infra::ByteCount piece = piece_of_(at_, infra::ByteCount{recv->bytes.size()});
         in_piece_ = infra::affine::first(infra::affine::from(recv->bytes, at_), piece);
-        act = proto::DiskAct::in(kDataIn, wire_len(piece)).at(address_(IdeRegister::kData));
+        act = proto::DiskAct::in(kDataIn, piece).at(address_(IdeRegister::kData));
     } else if (const auto* reg = std::get_if<WriteReg>(&verb)) {
         reg->word.store_le(bytes.first<sizeof(hal::LinkWord)>());
-        act = proto::DiskAct::out(kDataOut, wire_len(kWordBytes)).at(address_(reg->reg));
+        act = proto::DiskAct::out(kDataOut, kWordBytes).at(address_(reg->reg));
         ++verb_;
     } else {
         return proto::DiskAct::none();

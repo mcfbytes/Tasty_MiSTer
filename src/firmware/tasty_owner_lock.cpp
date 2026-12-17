@@ -2,7 +2,6 @@
 #include "tasty_owner_lock.h"
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -13,10 +12,12 @@
 #include <utility>
 
 #include "app/path_text.h"
+#include "infra/errno.h"
 #include "infra/error.h"
 #include "infra/file_mode.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
+#include "os/file_lock.h"
 #include "os/write_all.h"
 
 namespace mister::fw {
@@ -31,8 +32,8 @@ Ex<TastyOwnerLock> TastyOwnerLock::take(const TastyPaths& paths) noexcept {
     auto fd = os::open_created(paths.lock.c_str(), kLockFlags, infra::kSharedFileMode);
     if (!fd)
         return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
-    if (::flock(fd->get(), LOCK_EX | LOCK_NB) != 0) {
-        return std::unexpected(infra::errno_error(Errc::busy, ERR_SITE(), errno));
+    if (const auto locked = os::try_lock(*fd); !locked) {
+        return std::unexpected(locked.error().os_errno().refusal(Errc::busy, ERR_SITE()));
     }
     return TastyOwnerLock{paths, std::move(*fd)};
 }
@@ -40,12 +41,12 @@ Ex<TastyOwnerLock> TastyOwnerLock::take(const TastyPaths& paths) noexcept {
 void TastyOwnerLock::release() noexcept {
     if (!fd_.valid())
         return;
-    (void)::unlink(paths_.pid.c_str());
-    (void)::unlink(paths_.status.c_str());
+    (void)os::remove_file(paths_.pid.c_str());
+    (void)os::remove_file(paths_.status.c_str());
     if (const auto tmp = paths_.status_tmp())
-        (void)::unlink(tmp->c_str());
-    (void)::unlink(paths_.lock.c_str());
-    (void)::flock(fd_.get(), LOCK_UN);
+        (void)os::remove_file(tmp->c_str());
+    (void)os::remove_file(paths_.lock.c_str());
+    (void)os::unlock(fd_);
     fd_.reset();
 }
 

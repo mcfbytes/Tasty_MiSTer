@@ -2,6 +2,7 @@
 #pragma once
 
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -16,6 +17,10 @@ namespace mister::infra {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
+[[nodiscard]] constexpr char ascii_upper(char c) noexcept {
+    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
 [[nodiscard]] constexpr bool ascii_alnum(char c) noexcept {
     const auto u = static_cast<unsigned char>(c);
     return (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z');
@@ -24,6 +29,17 @@ namespace mister::infra {
 [[nodiscard]] constexpr bool ascii_space(char c) noexcept {
     const auto u = static_cast<unsigned char>(c);
     return u == ' ' || (u >= 0x09 && u <= 0x0d);
+}
+
+[[nodiscard]] constexpr bool ascii_blank(char c) noexcept {
+    return c == ' ' || c == '\t';
+}
+
+[[nodiscard]] constexpr bool ascii_control(char c) noexcept {
+    constexpr unsigned char kFirstPrintable = 0x20;
+    constexpr unsigned char kDel = 0x7F;
+    const auto u = static_cast<unsigned char>(c);
+    return u < kFirstPrintable || u == kDel;
 }
 
 [[nodiscard]] constexpr bool ieq(std::string_view a, std::string_view b) noexcept {
@@ -94,5 +110,85 @@ namespace mister::infra {
         return std::weak_ordering::equivalent;
     return a.size() < b.size() ? std::weak_ordering::less : std::weak_ordering::greater;
 }
+
+[[nodiscard]] constexpr std::string_view next_line(std::string_view& rest) noexcept {
+    const std::size_t nl = rest.find('\n');
+    const std::string_view line = rest.substr(0, nl);
+    rest.remove_prefix(nl == std::string_view::npos ? rest.size() : nl + 1);
+    return line;
+}
+
+template <class P>
+    requires std::predicate<const P&, char>
+[[nodiscard]] constexpr std::string_view trim_start_matches(
+    std::string_view s,
+    P matches
+) noexcept {
+    while (!s.empty() && matches(s.front()))
+        s.remove_prefix(1);
+    return s;
+}
+
+template <class P>
+    requires std::predicate<const P&, char>
+[[nodiscard]] constexpr std::string_view trim_end_matches(std::string_view s, P matches) noexcept {
+    while (!s.empty() && matches(s.back()))
+        s.remove_suffix(1);
+    return s;
+}
+
+template <class P>
+    requires std::predicate<const P&, char>
+[[nodiscard]] constexpr std::string_view trim_matches(std::string_view s, P matches) noexcept {
+    return trim_start_matches(trim_end_matches(s, matches), matches);
+}
+
+[[nodiscard]] constexpr std::string_view trim_start_matches(
+    std::string_view s,
+    std::string_view set
+) noexcept {
+    return trim_start_matches(s, [set](char c) { return set.find(c) != std::string_view::npos; });
+}
+
+[[nodiscard]] constexpr std::string_view trim_end_matches(
+    std::string_view s,
+    std::string_view set
+) noexcept {
+    return trim_end_matches(s, [set](char c) { return set.find(c) != std::string_view::npos; });
+}
+
+[[nodiscard]] constexpr std::string_view trim_matches(
+    std::string_view s,
+    std::string_view set
+) noexcept {
+    return trim_start_matches(trim_end_matches(s, set), set);
+}
+
+static_assert(ascii_upper('q') == 'Q' && ascii_upper('Q') == 'Q' && ascii_upper('@') == '@');
+static_assert(ascii_blank('\t') && ascii_blank(' ') && !ascii_blank('\r') && !ascii_blank('\n'));
+static_assert(
+    ascii_control('\0')
+    && ascii_control('\x1F')
+    && ascii_control('\x7F')
+    && !ascii_control(' ')
+    && !ascii_control('\x80')
+);
+static_assert([] {
+    std::string_view rest = "ab\n\ncd";
+    const std::string_view a = next_line(rest);
+    const std::string_view empty = next_line(rest);
+    const std::string_view c = next_line(rest);
+    return a == "ab" && empty.empty() && c == "cd" && rest.empty() && next_line(rest).empty();
+}());
+static_assert(
+    trim_start_matches(" \t a \t", " \t") == "a \t"
+    && trim_end_matches(" \t a \t", " \t") == " \t a"
+    && trim_matches(" \t a \t", " \t") == "a"
+    && trim_matches("  ", " ").empty()
+);
+static_assert(
+    trim_matches("\ta b\t", ascii_blank) == "a b"
+    && trim_end_matches("ab\r\n", [](char c) { return c == '\n' || c == '\r'; }) == "ab"
+);
 
 }

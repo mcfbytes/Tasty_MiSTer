@@ -21,6 +21,7 @@
 #include "infra/persist.h"
 #include "infra/prelude.h"
 #include "os/child_process.h"
+#include "os/file_create.h"
 #include "os/process_id.h"
 #include "os/process_title.h"
 #include "process_standup.h"
@@ -166,7 +167,7 @@ ReplayMode::Exit ReplayMode::prepare() {
     }
     args_ = std::move(*resolved);
     if (run_.replays()) {
-        if (::access(args_.movie.c_str(), R_OK) != 0) {
+        if (!os::path_readable(args_.movie.c_str())) {
             char buf[app::kPathMax + 32];
             tasty_say(
                 tasty_render(buf, "tasty: missing movie {}", std::string_view{args_.movie.c_str()})
@@ -183,7 +184,7 @@ ReplayMode::Exit ReplayMode::prepare() {
             tasty_say("tasty: pass --rom");
             return as_exit(mister::fw::refused());
         }
-        if (args_.rom.empty() || ::access(args_.rom.c_str(), R_OK) != 0) {
+        if (args_.rom.empty() || !os::path_readable(args_.rom.c_str())) {
             char buf[app::kPathMax + 32];
             tasty_say(
                 tasty_render(buf, "tasty: missing rom {}", std::string_view{args_.rom.c_str()})

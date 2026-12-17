@@ -13,6 +13,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/ascii.h
   infra/byte_offset.h
   infra/byte_count.h
+  infra/byte_cursor.h
   infra/byte_view.h
   infra/cell_gen.h
   infra/crc32.h
@@ -29,17 +30,20 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/run.h
   infra/index_range.h
   infra/index_set.h
+  infra/inplace_vector.h
   infra/indexed_array.h
   infra/indexed_span.h
   infra/json_name.h
   infra/json_out.h
   infra/json_width.h
   infra/lat_hist.h
+  infra/listed_enum.h
   infra/park_timeout.h
   infra/message_sum.h
   infra/mint_guard.h
   infra/narrow_duration.h
   infra/opt_ref.h
+  infra/ordinal_rows.h
   infra/parse_int.h
   infra/path_parts.h
   infra/path_text.h
@@ -79,6 +83,7 @@ tasty_add_header_checks(tasty_infra_xthread_header_checks LIB mister_infra_xthre
   infra/xthread/counted_lane.h
   infra/xthread/counter.h
   infra/xthread/coworker.h
+  infra/xthread/demand_status.h
   infra/xthread/diag_log.h
   infra/xthread/grant_lease.h
   infra/xthread/inbox.h

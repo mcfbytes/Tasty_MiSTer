@@ -7,8 +7,6 @@
 #include <type_traits>
 
 #include "infra/seat.h"
-#include "os/map_length.h"
-#include "os/mmio_region.h"
 
 namespace mister::hal {
 template <class Layout>
@@ -24,15 +22,6 @@ class Lend {
 
 public:
     Lend() = default;
-
-    [[nodiscard]] static Lend of(const os::MmioRegion& pages, std::size_t lead) noexcept {
-        const std::size_t len = pages.length() >= lead ? pages.length() - lead : 0;
-        return Lend(static_cast<volatile std::byte*>(pages.base()) + lead, len);
-    }
-
-    [[nodiscard]] static Lend of(const os::MmioRegion& pages, os::MapLength lead) noexcept {
-        return of(pages, lead.bytes());
-    }
 
     [[nodiscard]] static Lend over(std::span<std::uint32_t> words) noexcept {
         if (words.empty())
@@ -55,6 +44,10 @@ private:
     friend class hal::RegisterWindow;
 
     Lend(volatile std::byte* base, std::size_t len) noexcept : base_(base), len_(len) {}
+
+    explicit Lend(std::span<volatile std::byte> bytes) noexcept
+        : base_(bytes.data()),
+          len_(bytes.size()) {}
 
     volatile std::byte* base_ = nullptr;
     std::size_t len_ = 0;

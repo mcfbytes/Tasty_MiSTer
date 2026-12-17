@@ -10,6 +10,7 @@
 #include "app/bitstream_programmer.h"
 #include "app/stream_io.h"
 #include "cores/asset_sweep.h"
+#include "svc/card_dirs.h"
 #include "svc/search_policy.h"
 #include "svc/vfs.h"
 
@@ -104,10 +105,10 @@ void StartChain::plan_boot_images_(bool slot0_held, std::string_view home, const
         std::string path(home);
         path += '/';
         path.append(name);
-        if (!vfs.probe().file_exists(path) || image_count_ >= images_.size())
+        if (!vfs.probe().file_exists(path) || images_.size() == images_.capacity())
             return;
         if (auto s = file_(path, dest, proto::kFileStart))
-            images_[image_count_++] = *s;
+            images_.push_back(*s);
     };
 
     for (std::uint8_t i = slot0_held ? std::uint8_t{1} : std::uint8_t{0}; i < kNumberedBootImages;
@@ -124,7 +125,7 @@ void StartChain::plan_boot_images_(bool slot0_held, std::string_view home, const
 std::string StartChain::core_home(std::string_view name, const svc::Vfs& vfs) {
     if (name.empty())
         return {};
-    std::string games = "games/";
+    std::string games{svc::kGamesPrefix};
     games.append(name);
     for (const svc::SearchDir& root : svc::search::kPrefixed) {
         const svc::SearchPolicy one{std::span<const svc::SearchDir>(&root, 1), true};

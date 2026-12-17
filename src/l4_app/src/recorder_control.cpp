@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/recorder_control.h"
 
-#include <sys/stat.h>
-
 #include <climits>
 #include <cstdlib>
 #include <optional>
@@ -12,14 +10,14 @@
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
 #include "infra/xthread/diag_log.h"
+#include "os/file_create.h"
 
 namespace mister::app {
 
 namespace {
 
 bool is_dir(const std::string& p) noexcept {
-    struct stat st{};
-    return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    return os::path_kind(p.c_str()) == os::PathKind::Directory;
 }
 
 }

@@ -7,36 +7,36 @@
 
 namespace mister::proto {
 
-inline constexpr std::uint32_t kJoyRight = 0x0001;
-inline constexpr std::uint32_t kJoyLeft = 0x0002;
-inline constexpr std::uint32_t kJoyDown = 0x0004;
-inline constexpr std::uint32_t kJoyUp = 0x0008;
-inline constexpr std::uint32_t kJoyBtn1 = 0x0010;
-inline constexpr std::uint32_t kJoyBtn2 = 0x0020;
-inline constexpr std::uint32_t kJoyBtn3 = 0x0040;
-inline constexpr std::uint32_t kJoyBtn4 = 0x0080;
-inline constexpr std::uint32_t kJoyX = 0x0100;
-inline constexpr std::uint32_t kJoyY = 0x0200;
-inline constexpr std::uint32_t kJoyL = 0x0400;
-inline constexpr std::uint32_t kJoyR = 0x0800;
-inline constexpr std::uint32_t kJoyL2 = 0x1000;
-inline constexpr std::uint32_t kJoyR2 = 0x2000;
-inline constexpr std::uint32_t kJoyL3 = 0x4000;
-inline constexpr std::uint32_t kJoyR3 = 0x8000;
-inline constexpr std::uint32_t kJoyMove = kJoyRight | kJoyLeft | kJoyUp | kJoyDown;
+inline constexpr JoyMask kJoyRight{0x0001};
+inline constexpr JoyMask kJoyLeft{0x0002};
+inline constexpr JoyMask kJoyDown{0x0004};
+inline constexpr JoyMask kJoyUp{0x0008};
+inline constexpr JoyMask kJoyBtn1{0x0010};
+inline constexpr JoyMask kJoyBtn2{0x0020};
+inline constexpr JoyMask kJoyBtn3{0x0040};
+inline constexpr JoyMask kJoyBtn4{0x0080};
+inline constexpr JoyMask kJoyX{0x0100};
+inline constexpr JoyMask kJoyY{0x0200};
+inline constexpr JoyMask kJoyL{0x0400};
+inline constexpr JoyMask kJoyR{0x0800};
+inline constexpr JoyMask kJoyL2{0x1000};
+inline constexpr JoyMask kJoyR2{0x2000};
+inline constexpr JoyMask kJoyL3{0x4000};
+inline constexpr JoyMask kJoyR3{0x8000};
+inline constexpr JoyMask kJoyMove = kJoyRight.with(kJoyLeft).with(kJoyUp).with(kJoyDown);
 
 static_assert(
-    kJoyDown == 0x04 && kJoyUp == 0x08,
+    kJoyDown == JoyMask{0x04} && kJoyUp == JoyMask{0x08},
     "video-rule: user_io.h:105-106 — DOWN is the LOWER bit. Transposing "
     "them moves the menu cursor the wrong way with no diagnostic "
     "anywhere, which is why this is a build error and not a comment."
 );
 static_assert(
-    JoyButton{}.mask() == JoyMask{kJoyBtn1} && JoyButton{3}.mask() == JoyMask{kJoyBtn4},
+    JoyButton{}.mask() == kJoyBtn1 && JoyButton{3}.mask() == kJoyBtn4,
     "JoyButton's numbering starts at BTN1"
 );
 static_assert(
-    kJoyBtn3 == (kJoyBtn1 << 2),
+    kJoyBtn3 == JoyButton{2}.mask(),
     "video-rule: the BTN1+BTN2 chord SYNTHESISES BTN3 (input.cpp:2424); "
     "the three bits must stay in this relation"
 );

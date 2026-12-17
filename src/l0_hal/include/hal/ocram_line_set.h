@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "hal/ocram_types.h"
+#include "hal/reg_word.h"
 
 namespace mister::hal::ocram {
 
@@ -33,6 +34,8 @@ private:
     [[nodiscard]] static constexpr LineSet of(std::uint32_t word) noexcept { return LineSet{word}; }
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept { return v; }
+
+    [[nodiscard]] constexpr RegWord register_word() const noexcept { return RegWord{v}; }
 
     [[nodiscard]] static constexpr std::uint32_t ring_bit(Ring r) noexcept {
         return OcramCaps::ring_bit(r);

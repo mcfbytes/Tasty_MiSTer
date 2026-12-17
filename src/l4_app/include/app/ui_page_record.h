@@ -20,11 +20,11 @@ struct UiPageRecord {
 
     infra::Tally page_refusals{};
 
-    std::uint32_t button_levels = 0;
-    std::uint32_t button_edges = 0;
-    std::uint32_t button_longs = 0;
-    std::uint32_t button_injects = 0;
-    std::uint32_t button_core_resets = 0;
+    infra::Tally button_levels{};
+    infra::Tally button_edges{};
+    infra::Tally button_longs{};
+    infra::Tally button_injects{};
+    infra::Tally button_core_resets{};
 
     infra::Tally button_actions{};
     std::uint32_t last_hold_ms = 0;

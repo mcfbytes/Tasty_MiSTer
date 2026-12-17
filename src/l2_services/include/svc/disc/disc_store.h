@@ -15,8 +15,9 @@
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/types.h"
+#include "svc/disc/chd_prefetch.h"
 #include "svc/disc/disc_counters.h"
-#include "svc/disc/disc_engine.h"
+#include "svc/disc/disc_holder.h"
 #include "svc/image_opener.h"
 #include "svc/disc/disc_geometry.h"
 #include "svc/disc/disc_rules.h"
@@ -28,8 +29,6 @@
 #include "svc/vfs_image_opener.h"
 
 namespace mister::svc::disc {
-
-class ChdPrefetch;
 
 class DiscStore final : public IDiscReader, public IDiscMounter, public IStorageBackend {
     TASTY_SEAT_RESIDENT(Io);
@@ -47,14 +46,14 @@ public:
         : opener_(opener),
           geom_(geom),
           counters_(counters),
-          prefetch_(prefetch) {}
+          holder_(prefetch) {}
 
     DiscStore(const Vfs& vfs, GeomCell& geom, CountCell& counters, ChdPrefetch& prefetch)
         : owned_opener_(std::make_unique<VfsImageOpener>(vfs)),
           opener_(*owned_opener_),
           geom_(geom),
           counters_(counters),
-          prefetch_(prefetch) {}
+          holder_(prefetch) {}
 
     [[nodiscard]] Ex<std::span<std::byte>> read_form(
         DiscForm form,
@@ -80,22 +79,17 @@ public:
     void release(proto::SlotIndex slot) noexcept override;
 
 private:
-    [[nodiscard]] bool do_mount(
+    [[nodiscard]] DiscMountAnswer do_mount(
         infra::OptRef<const CuePolicy> policy,
         std::string_view path,
         infra::OptRef<const IDiscRules> rules
     ) noexcept override;
-    [[nodiscard]] bool do_unmount(infra::OptRef<const CuePolicy> policy) noexcept override;
+    [[nodiscard]] DiscMountAnswer do_unmount(
+        infra::OptRef<const CuePolicy> policy
+    ) noexcept override;
     void do_release() noexcept override;
 
-    [[nodiscard]] bool ensure_engine_(infra::OptRef<const CuePolicy> policy) noexcept;
-
-    [[nodiscard]] Ex<std::span<std::byte>> read_engine_(
-        DiscForm form,
-        proto::Lba lba,
-        std::span<std::byte> dst,
-        std::optional<SectorHeader> header
-    );
+    [[nodiscard]] Ex<void> ensure_engine_(infra::OptRef<const CuePolicy> policy) noexcept;
 
     void publish_(infra::OptRef<const IDiscRules> rules = {}) noexcept;
 
@@ -103,7 +97,8 @@ private:
     const IImageOpener& opener_;
     GeomCell& geom_;
     CountCell& counters_;
-    ChdPrefetch& prefetch_;
+
+    DiscHolder holder_;
 
     infra::OptRef<const CuePolicy> policy_;
 
@@ -111,7 +106,6 @@ private:
     infra::OptRef<const IDiscRules> rules_{};
 
     proto::Lba next_lba_{};
-    std::optional<DiscEngine> engine_;
 };
 
 }

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cores/mra/dip_row.h"
+#include "cores/mra_types.h"
 
 namespace mister::cores::mra {
 

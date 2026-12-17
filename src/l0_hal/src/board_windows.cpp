@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hal/board_windows.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <utility>
 
+#include "hal/reg_block.h"
+#include "infra/message_sum.h"
 #include "infra/prelude.h"
 
 namespace mister::hal {
@@ -32,7 +35,8 @@ Ex<BoardWindows> BoardWindows::open(const BoardProfile& profile, FallbackNotice 
         }
         const auto slot = static_cast<std::size_t>(d.id);
         const detail::MappedRegs& page = w.pages_[slot].emplace(std::move(*m));
-        if (auto b = w.bind_slot(d.id, reg::Lend::of(page.pages, page.lead)); !b) {
+        if (auto b = w.bind_slot(d.id, reg::Block::lend_of(page.pages, os::MapLength{page.lead}));
+            !b) {
             return std::unexpected(b.error());
         }
     }
@@ -48,7 +52,7 @@ Ex<BoardWindows> BoardWindows::attach(
     }
     BoardWindows w{profile};
     for (const WindowImage& img : images) {
-        const auto slot = static_cast<std::size_t>(img.id);
+        const std::size_t slot = infra::ordinal(img.id);
         if (slot >= profile.windows.size()) {
             return std::unexpected(
                 Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(slot)}
@@ -67,7 +71,7 @@ Ex<BoardWindows> BoardWindows::attach(
 }
 
 Ex<void> BoardWindows::bind_slot(WindowId id, reg::Lend lend) {
-    const auto slot = static_cast<std::size_t>(id);
+    const std::size_t slot = infra::ordinal(id);
     if (slot >= profile_->windows.size()
         || id == profile_->lw_window
         || !lend.lent()
@@ -81,7 +85,7 @@ Ex<void> BoardWindows::bind_slot(WindowId id, reg::Lend lend) {
 }
 
 Ex<reg::Block> BoardWindows::lead_of(WindowId id, std::size_t need) const {
-    const auto slot = static_cast<std::size_t>(id);
+    const std::size_t slot = infra::ordinal(id);
     if (slot >= profile_->windows.size() || !lends_[slot].lent()) {
         return std::unexpected(
             Error{Errc::dt_missing, ERR_SITE(), static_cast<std::uint32_t>(slot)}

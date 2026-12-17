@@ -23,12 +23,12 @@ namespace {
 
 Ex<void> LwPadEncoder::digital(UioOp opcode, JoyMask map) {
     TASTY_SEAT_BODY(LwPadEncoder);
-    return fact_(opcode, 0, PadWord::of(map));
+    return fact_(PadLevels::Reg{opcode, 0}, PadWord::of(map));
 }
 
-Ex<void> LwPadEncoder::stick(UioOp opcode, std::uint8_t index, StickPos pos) {
+Ex<void> LwPadEncoder::stick(UioOp opcode, AnalogIndex index, StickPos pos) {
     TASTY_SEAT_BODY(LwPadEncoder);
-    return fact_(opcode, index, PadWord::of(pos));
+    return fact_(PadLevels::Reg::of(opcode, index), PadWord::of(pos));
 }
 
 std::uint32_t LwPadEncoder::link_words(UioOp, bool) const noexcept {
@@ -71,8 +71,8 @@ void LwPadEncoder::restore() noexcept {
     }
 }
 
-Ex<void> LwPadEncoder::fact_(UioOp opcode, std::uint8_t index, PadWord word) {
-    const PadLevels::Slot s = PadLevels::level_of(opcode, index);
+Ex<void> LwPadEncoder::fact_(PadLevels::Reg reg, PadWord word) {
+    const PadLevels::Slot s = PadLevels::level_of(reg.opcode, reg.index);
     if (PadLevels::is_level(s)) {
         want_.put(s, word);
         return {};
@@ -80,9 +80,9 @@ Ex<void> LwPadEncoder::fact_(UioOp opcode, std::uint8_t index, PadWord word) {
 
     if (!open_) {
         refused_.add();
-        return std::unexpected(proto::word(opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
+        return std::unexpected(proto::word(reg.opcode).refusal(Errc::fpga_not_ready, ERR_SITE()));
     }
-    write_(PadLevels::Reg{opcode, index}, word);
+    write_(reg, word);
     return {};
 }
 

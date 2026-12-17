@@ -60,7 +60,7 @@ public:
 
     static constexpr CoreFrameCount kReplayTailFrames{60};
 
-    static constexpr std::int64_t kEpochWaitNs = 90'000'000'000;
+    static constexpr std::chrono::nanoseconds kEpochWaitNs{90'000'000'000};
 
     FrameCopier(const Wiring& w, std::optional<hal::ScalerBuffers> window) noexcept
         : w_(w),

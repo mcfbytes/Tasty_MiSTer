@@ -327,12 +327,12 @@ bool HdListPage::describe_hub(app::hd::PageDescription& out) const {
     const PageRows s = page_rows_();
     const RowCx cx = plan_->row_cx();
     for (const RowIndex i : rows(s.addressed())) {
-        if (out.hub.count.size() >= out.hub.items.size())
+        if (out.hub.count.full_in(out.hub.items))
             break;
         if (!focusable_(i))
             continue;
         const app::hd::PageDescription::Row d = row_(s, i).describe(cx);
-        app::hd::PageDescription::Hub::Item& item = out.hub.items[out.hub.count.size()];
+        app::hd::PageDescription::Hub::Item& item = out.hub.count.slot_after(out.hub.items);
         (void)item.label.assign(d.label.view());
         item.icon = d.icon;
         item.enabled = d.enabled;

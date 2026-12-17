@@ -67,14 +67,14 @@ void ScanoutLease::grant_(os::RawMonotonicClock::time_point now) noexcept {
     request_waiting_ = false;
     if (!socket_.valid())
         return;
-    grant_by_ = now + std::chrono::nanoseconds{w_.hold_limit};
+    grant_by_ = os::Deadline::at_point(now + std::chrono::nanoseconds{w_.hold_limit});
 }
 
 void ScanoutLease::finish_grant_(os::RawMonotonicClock::time_point now) noexcept {
     if (!grant_by_ || !socket_.valid())
         return;
     if (!w_.fb_ack.sample().value.held) {
-        if (now < *grant_by_)
+        if (!grant_by_->expired_at(now))
             return;
         n_.refusals.add();
         (void)send_text(socket_, scanout::kRefuse);

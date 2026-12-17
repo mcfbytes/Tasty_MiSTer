@@ -45,6 +45,7 @@ struct ShellWords {
     static constexpr hal::RegWord kStop{0u};
     static constexpr hal::RegWord kRelease{1u};
     static constexpr hal::RegWord kCapHdmi{1u << 2};
+    static constexpr hal::RegWord kCapPclk{1u << 7};
     static constexpr hal::RegWord kPairOvf{1u};
     static constexpr hal::RegField<std::uint32_t> kGen{.lsb = 16, .mask = 0xFFFFu};
     static constexpr hal::RegField<std::uint32_t> kOvfCount{.lsb = 16, .mask = 0xFFFFu};

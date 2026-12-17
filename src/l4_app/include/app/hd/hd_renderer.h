@@ -46,10 +46,10 @@ class HdRenderer {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    static constexpr std::uint64_t kDeadlineNs = 1'000'000'000;
+    static constexpr std::chrono::nanoseconds kDeadlineNs{1'000'000'000};
     static constexpr std::size_t kMaxFrameBytes = 4u * 1024u * 1024u;
 
-    static constexpr std::uint64_t kSliceNs = 2'000'000;
+    static constexpr std::chrono::nanoseconds kSliceNs{2'000'000};
 
     struct Wiring {
         const os::IClock& clock;

@@ -5,25 +5,23 @@ namespace mister::ui {
 
 std::optional<HdFocusMemory::Focus> HdFocusMemory::recall(FocusKey key) const noexcept {
     TASTY_SEAT_BODY(HdFocusMemory);
-    for (std::uint8_t i = 0; i < count_; ++i) {
-        if (entries_[i].matches(key))
-            return entries_[i].focus;
+    for (const Entry& e : entries_) {
+        if (e.matches(key))
+            return e.focus;
     }
     return std::nullopt;
 }
 
 void HdFocusMemory::remember(FocusKey key, Focus focus) noexcept {
     TASTY_SEAT_BODY(HdFocusMemory);
-    for (std::uint8_t i = 0; i < count_; ++i) {
-        if (entries_[i].matches(key)) {
-            entries_[i].focus = focus;
+    for (Entry& e : entries_) {
+        if (e.matches(key)) {
+            e.focus = focus;
             return;
         }
     }
-    if (count_ < kEntries) {
-        entries_[count_++] = Entry{key, focus};
+    if (entries_.try_push_back(Entry{key, focus}) != nullptr)
         return;
-    }
     entries_[oldest_] = Entry{key, focus};
     oldest_ = next_entry(oldest_);
     ++evictions_;
@@ -31,7 +29,7 @@ void HdFocusMemory::remember(FocusKey key, Focus focus) noexcept {
 
 void HdFocusMemory::clear() noexcept {
     TASTY_SEAT_BODY(HdFocusMemory);
-    count_ = 0;
+    entries_.clear();
     oldest_ = 0;
 }
 

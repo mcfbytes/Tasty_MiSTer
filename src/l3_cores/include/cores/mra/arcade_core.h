@@ -16,6 +16,7 @@
 #include "cores/mra/mra_doc.h"
 #include "cores/save_upload.h"
 #include "cores/stream_load_host.h"
+#include "cores/mra_types.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"

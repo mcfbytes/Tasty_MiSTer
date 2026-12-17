@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <span>
 
 #include "infra/errno.h"
 #include "infra/file_mode.h"
@@ -27,6 +28,14 @@ public:
     [[nodiscard]] constexpr OpenFlags exclusive() const noexcept { return OpenFlags{v | O_EXCL}; }
 
     [[nodiscard]] constexpr OpenFlags synced() const noexcept { return OpenFlags{v | O_SYNC}; }
+
+    [[nodiscard]] constexpr OpenFlags nonblocking() const noexcept {
+        return OpenFlags{v | O_NONBLOCK};
+    }
+
+    [[nodiscard]] constexpr OpenFlags directory() const noexcept {
+        return OpenFlags{v | O_DIRECTORY};
+    }
 
     [[nodiscard]] constexpr int open_word() const noexcept { return v | O_CLOEXEC; }
 
@@ -54,6 +63,28 @@ enum class DirMade : std::uint8_t { Created, Existed };
 [[nodiscard]] std::expected<DirMade, infra::Errno> make_dir(
     const char* path,
     infra::FileMode mode
+) noexcept;
+
+[[nodiscard]] std::expected<void, infra::Errno> make_fifo(
+    const char* path,
+    infra::FileMode mode
+) noexcept;
+
+enum class Removed : std::uint8_t { Gone, Absent };
+
+[[nodiscard]] std::expected<Removed, infra::Errno> remove_file(const char* path) noexcept;
+
+[[nodiscard]] std::expected<void, infra::Errno> remove_dir(const char* path) noexcept;
+
+enum class PathKind : std::uint8_t { Absent, Regular, Directory, Other };
+
+[[nodiscard]] PathKind path_kind(const char* path) noexcept;
+
+[[nodiscard]] std::expected<void, infra::Errno> path_readable(const char* path) noexcept;
+
+[[nodiscard]] std::expected<std::span<char>, infra::Errno> read_link(
+    const char* path,
+    std::span<char> buf
 ) noexcept;
 
 }

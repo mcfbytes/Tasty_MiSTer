@@ -4,32 +4,25 @@
 #include "infra/wired_end.h"
 #include "rt_evidence.h"
 #include "infra/seat.h"
-#include "round_trace_record.h"
 #include "rtstats_format.h"
-#include "os/file_create.h"
 #include "os/vm_status.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <concepts>
+#include <chrono>
 #include <cstdio>
-#include <ctime>
 #include <limits>
 #include <optional>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 #include "app/event.h"
 #include "app/log_clock.h"
-#include "app/log_rec_dispatch.h"
-#include "infra/file_mode.h"
 #include "infra/message_sum.h"
-#include "infra/path_parts.h"
+#include "infra/narrow_duration.h"
 #include "app/capture/frame_source.h"
 #include "app/input/input_pipeline.h"
-#include "app/screenshot_queue.h"
 #include "infra/prelude.h"
 #include "svc/disc/chd_prefetch.h"
 #include "svc/input/input_service_counts.h"
@@ -41,27 +34,6 @@ using infra::wired_end;
 namespace {
 
 using Ring = xthread::RtStats::Ring;
-
-template <class B>
-concept LogByte = std::same_as<B, std::uint8_t>
-    || (std::is_enum_v<B> && std::same_as<std::underlying_type_t<B>, std::uint8_t>);
-
-template <LogByte B>
-[[nodiscard]] constexpr std::uint8_t log_byte(B b) noexcept {
-    if constexpr (std::is_enum_v<B>) {
-        return std::to_underlying(b);
-    } else {
-        return b;
-    }
-}
-
-template <LogByte... Bytes>
-[[nodiscard]] constexpr std::uint32_t pack_bytes(Bytes... bytes) noexcept {
-    constexpr unsigned kByteBits = std::numeric_limits<std::uint8_t>::digits;
-    std::uint32_t word = 0;
-    ((word = (word << kByteBits) | log_byte(bytes)), ...);
-    return word;
-}
 
 DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
     const DiagSampler::DeviceCells& d = sources.device;
@@ -88,14 +60,12 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
     };
 }
 
-[[nodiscard]] constexpr std::chrono::duration<std::uint32_t, std::milli> epoch_ms_of(
-    const reactor::RoundTiming& t
-) noexcept {
+[[nodiscard]] constexpr infra::Millis32 epoch_ms_of(const reactor::RoundTiming& t) noexcept {
     const std::uint64_t ms = std::chrono::floor<std::chrono::duration<std::uint64_t, std::milli>>(
                                  std::chrono::duration<std::uint64_t, std::nano>{t.epoch_ns}
     )
                                  .count();
-    return std::chrono::duration<std::uint32_t, std::milli>{app::sat_u32(ms)};
+    return infra::Millis32{app::sat_u32(ms)};
 }
 
 static_assert(
@@ -125,8 +95,7 @@ DiagSampler::DiagSampler(
       input_(services.input_sample),
       prefetch_(services.prefetch),
       frames_(sources.device.frames),
-      shots_(sources.device.screenshots),
-      frame_src_(services.frame_source),
+      shots_(sources.device.screenshots, services.frame_source),
       fifo_stats_(sources.fifo),
       mgl_stats_(sources.mgl),
       mgl_row0_(sources.device.mgl_row0),
@@ -140,23 +109,10 @@ DiagSampler::DiagSampler(
       rec_encode_(sources.rec_encode),
       doorbell_cell_(sources.device.doorbell),
       round_timing_(sources.device.round_timing),
-      round_traces_(sources.device.round_traces),
-      trace_rx_(wired_end(
-          sources.device.round_traces.consumer(),
-          "T-DIAG: round trace lane consumer minted twice"
-      )),
       ui_pages_(sources.ui_pages),
       diag_(wiring.diag),
-      lane_rt_(wiring.rt_lane),
-      log_rx_(wired_end(wiring.rt_lane.consumer(), "T-DIAG: RT log lane consumer minted twice")),
-      lane_main_(sources.device.main_log),
-      main_rx_(
-          sources.device.main_log ? wired_end(
-                                        sources.device.main_log->consumer(),
-                                        "T-DIAG: MAIN log lane consumer minted twice"
-                                    )
-                                  : app::MainLogLane::Consumer{}
-      ),
+      logs_(wiring.diag, wiring.rt_lane, sources.device.main_log),
+      traces_(wiring.diag, sources.device.round_traces),
       records_(make_records(sources)) {}
 
 std::uint64_t DiagSampler::rss_ceiling_now() const noexcept {
@@ -217,7 +173,7 @@ void DiagSampler::sample(bool stopping) noexcept {
         stats_.drops(Ring::prefetch).set(prefetch_->counters().drops);
     }
 
-    stats_.drops(Ring::log).set(lane_rt_.losses().total());
+    stats_.drops(Ring::log).set(logs_.rt_lane().losses().total());
 
     diag_stats_.drains.add();
 
@@ -240,7 +196,7 @@ void DiagSampler::sample(bool stopping) noexcept {
             }
         }
 
-        drain_log_lane();
+        logs_.drain();
 
         bool alarm = false;
         const std::uint32_t hs = diag_stats_.heartbeat_stalls.get();
@@ -287,353 +243,27 @@ void DiagSampler::sample(bool stopping) noexcept {
     if (input_build_)
         (void)input_build_->rebind_round();
 
-    drain_screenshots();
+    shots_.drain();
 }
 
 void DiagSampler::answer() noexcept {
     if (diag_.is_open()) {
-        drain_round_traces();
+        traces_.drain(diag_seq_);
         if (const std::uint32_t d = stats_.dump_requests.load(std::memory_order_relaxed);
             d != last_dump_) {
             last_dump_ = d;
             render_records(RecordReason::Cmd);
         }
     }
-    drain_screenshots();
+    shots_.drain();
 }
 
 void DiagSampler::render_final() noexcept {
     if (!diag_.is_open())
         return;
-    drain_round_traces();
-    voice_trace_drops_();
+    traces_.drain(diag_seq_);
+    traces_.voice_drops();
     render_records(RecordReason::Final);
-}
-
-void DiagSampler::drain_screenshots() noexcept {
-    while (auto req = shots_.take()) {
-        bool ok = false;
-        if (frame_src_) {
-            if (auto frame = frame_src_->capture(req->scaled != 0); frame) {
-                using Format = app::ScreenshotQueue::Format;
-                const app::PictureSize size{
-                    app::PicturePixels::of(frame->width),
-                    app::PictureRows::of(frame->height)
-                };
-                const auto encoded = req->format == Format::Bmp ? bmp_.encode(size, frame->rgb)
-                                                                : png_.encode(size, frame->rgb);
-                if (!encoded.empty()) {
-                    std::string path;
-
-                    const std::string_view name = req->path.view();
-                    const std::string_view base = infra::basename(name);
-                    if (!shot_dir_.empty() && base != "." && base != "..") {
-
-                        (void)os::make_dir(shot_dir_.c_str(), infra::kInheritedDirMode);
-                        path = shot_dir_ + "/";
-                        if (base.empty()) {
-                            char stamp[32];
-                            std::time_t t = std::time(nullptr);
-                            std::tm tm{};
-                            (void)::localtime_r(&t, &tm);
-                            (void)std::strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", &tm);
-                            path += stamp;
-                            path += app::ScreenshotQueue::extension_of(req->format);
-                        } else {
-                            path.append(base);
-                        }
-                        if (std::FILE* f = std::fopen(path.c_str(), "wb"); f != nullptr) {
-                            ok = std::fwrite(encoded.data(), 1, encoded.size(), f)
-                                == encoded.size();
-                            if (std::fclose(f) != 0)
-                                ok = false;
-                        }
-                    }
-                }
-            }
-        }
-        if (ok) {
-            ++shots_written_;
-        } else {
-            ++shots_failed_;
-        }
-        req->ok = ok;
-        req.complete();
-    }
-}
-
-void DiagSampler::line_(
-    app::LogRec::Kind k,
-    const app::LogRec::Head& h,
-    std::uint32_t a,
-    std::uint32_t b
-) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%u,\"b\":%u}",
-        static_cast<unsigned>(k),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        a,
-        b
-    );
-}
-
-void DiagSampler::line_(
-    app::LogRec::Kind k,
-    const app::LogRec::Head& h,
-    const LogWords& w
-) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%s,\"b\":%s}",
-        static_cast<unsigned>(k),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        w.a.c_str(),
-        w.b.c_str()
-    );
-}
-
-void DiagSampler::line_(
-    app::LogRec::Kind k,
-    const app::LogRec::Head& h,
-    std::chrono::duration<std::uint32_t, std::nano> a,
-    ServiceSlot slot
-) noexcept {
-    line_(k, h, a.count(), slot.wire());
-}
-
-void DiagSampler::line_(
-    app::LogRec::Kind k,
-    const app::LogRec::Head& h,
-    proto::SlotIndex slot
-) noexcept {
-    line_(k, h, {.a = infra::DecimalText{0u}, .b = slot.text()});
-}
-
-void DiagSampler::render_log_rec(const app::LogRec& r) noexcept {
-    infra::dispatch<app::LogRecRoutes>(r, *this);
-}
-
-void DiagSampler::on(const app::LogRec::DeadlineMiss& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.over, a.slot);
-}
-
-void DiagSampler::on(const app::LogRec::SessionTransition& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.dwell.count(), pack_bytes(a.from, a.to));
-}
-
-void DiagSampler::on(const app::LogRec::StagingRung& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.rung.count(), a.rung_pc);
-}
-
-void DiagSampler::on(const app::LogRec::CoreLoad& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.load.count(), 0);
-}
-
-void DiagSampler::on(const app::LogRec::CoreUnload& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.detach.count(), 0);
-}
-
-void DiagSampler::on(const app::LogRec::Mount& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.slot);
-}
-
-void DiagSampler::on(const app::LogRec::Unmount& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.slot);
-}
-
-void DiagSampler::on(const app::LogRec::Refusal& a, const app::LogRec::Head& h) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%u,\"b\":%u}",
-        static_cast<unsigned>(a.kKind),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        static_cast<unsigned>(a.code),
-        static_cast<unsigned>(a.site)
-    );
-}
-
-void DiagSampler::on(const app::LogRec::RingLoss& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.losses, app::sat_u32(infra::ordinal(a.lost)));
-}
-
-void DiagSampler::on(const app::LogRec::DoorbellBound& a, const app::LogRec::Head& h) noexcept {
-    line_(
-        a.kKind,
-        h,
-        {.a = a.cause_base.text(), .b = infra::DecimalText{pack_bytes(a.klass, a.line)}}
-    );
-}
-
-void DiagSampler::on(const app::LogRec::DoorbellPolling& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, errc_code(a.why), pack_bytes(a.klass, a.line));
-}
-
-void DiagSampler::on(const app::LogRec::PhaseTolerated& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, pack_bytes(a.stimulus), pack_bytes(a.phase, a.under));
-}
-
-void DiagSampler::on(const app::LogRec::ConfStrArrived& a, const app::LogRec::Head& h) noexcept {
-    line_(
-        a.kKind,
-        h,
-        {.a = a.bind_gen.text(),
-         .b = infra::DecimalText{pack_bytes(a.phase, a.under, std::uint8_t{a.awaited})}}
-    );
-}
-
-static_assert(app::LogRecSink<DiagSampler>);
-
-void DiagSampler::misrouted(const app::LogRec&) noexcept {
-    TASTY_SEAT_BODY(DiagSampler);
-    ++log_misrouted_;
-}
-
-void DiagSampler::drain_log_lane() noexcept {
-    for (std::size_t n = 0; n < app::kLogLaneCap; ++n) {
-        const std::optional<app::LogRec> r = log_rx_.pop();
-        if (!r)
-            break;
-        render_log_rec(*r);
-    }
-    voice_log_losses_(
-        loss_watch_[static_cast<std::size_t>(LogLaneId::Rt)].moved(lane_rt_.losses().per_kind),
-        LogLaneId::Rt
-    );
-    if (lane_main_) {
-        for (std::size_t n = 0; n < app::kMainLogLaneCap; ++n) {
-            const std::optional<app::LogRec> r = main_rx_.pop();
-            if (!r)
-                break;
-            render_log_rec(*r);
-        }
-        voice_log_losses_(
-            loss_watch_[static_cast<std::size_t>(LogLaneId::Main)].moved(
-                lane_main_->losses().per_kind
-            ),
-            LogLaneId::Main
-        );
-    }
-
-    if (log_misrouted_ != last_log_misrouted_) {
-        last_log_misrouted_ = log_misrouted_;
-        diag_.appendf("{\"t\":\"drops\",\"src\":\"log_misrouted\",\"n\":%u}", log_misrouted_);
-    }
-}
-
-void DiagSampler::drain_round_traces() noexcept {
-    const reactor::MonoInstant now = std::chrono::steady_clock::now();
-    if (now - trace_window_ >= kTraceWindow) {
-        voice_trace_drops_();
-        trace_window_ = now;
-        trace_spent_ = {};
-    }
-    for (std::size_t n = 0; n < reactor::RoundTraceLane::kCapacity; ++n) {
-        const std::optional<reactor::RoundTrace> r = trace_rx_.pop();
-        if (!r)
-            break;
-        infra::dispatch<infra::AllRouted>(*r, *this);
-    }
-}
-
-void DiagSampler::on(const reactor::RoundTrace::SlowSteady& a) noexcept {
-    render_trace_(a.kKind, a.round);
-}
-
-void DiagSampler::on(const reactor::RoundTrace::SlowLifecycle& a) noexcept {
-    render_trace_(a.kKind, a.round);
-}
-
-void DiagSampler::render_trace_(
-    reactor::RoundTrace::Kind k,
-    const reactor::RoundTrace::Round& r
-) noexcept {
-    TraceKindDrops& drops = trace_drops_[infra::ordinal(k)];
-    if (trace_bytes_ >= kTraceBytesPerProcess) {
-        drops.cap = drops.cap.added();
-        return;
-    }
-    if (trace_spent_ >= kTraceLinesPerWindow) {
-        drops.budget = drops.budget.added();
-        return;
-    }
-    infra::JsonOut o;
-    o.begin_record(RoundTraceRecord::kKey, diag_seq_);
-    to_json(o, r);
-    o.end_record();
-
-    const TraceBytes after = trace_bytes_.plus(o.view().size() + 1);
-    if (after > kTraceBytesPerProcess) {
-        trace_bytes_ = kTraceBytesPerProcess;
-        drops.cap = drops.cap.added();
-        return;
-    }
-    trace_bytes_ = after;
-    trace_spent_ = trace_spent_.next();
-    diag_.append(o);
-}
-
-void DiagSampler::voice_trace_drops_() noexcept {
-    const reactor::RoundTraceLane::Losses lost = round_traces_.losses();
-    for (const reactor::RoundTrace::Kind k : kTraceKinds) {
-        TraceKindDrops& drops = trace_drops_[infra::ordinal(k)];
-        drops.lane.drops = lost.of(k);
-        voice_trace_("rtflight", k, drops.lane);
-        voice_trace_("rtflight_budget", k, drops.budget);
-        voice_trace_("rtflight_cap", k, drops.cap);
-        drops = {drops.lane.voiced(), drops.budget.voiced(), drops.cap.voiced()};
-    }
-    if (trace_misroutes_.moved()) {
-        trace_misroutes_ = trace_misroutes_.voiced();
-        diag_.appendf(
-            "{\"t\":\"drops\",\"src\":\"rtflight_misrouted\",\"n\":%u}",
-            trace_misroutes_.drops
-        );
-    }
-}
-
-void DiagSampler::voice_trace_(
-    const char* src,
-    reactor::RoundTrace::Kind k,
-    TraceDrops d
-) noexcept {
-    if (d.moved())
-        diag_.appendf(
-            "{\"t\":\"drops\",\"src\":\"%s\",\"kind\":%u,\"n\":%u}",
-            src,
-            static_cast<unsigned>(infra::ordinal(k)),
-            d.drops
-        );
-}
-
-void DiagSampler::misrouted(const reactor::RoundTrace&) noexcept {
-    TASTY_SEAT_BODY(DiagSampler);
-    trace_misroutes_ = trace_misroutes_.added();
-}
-
-void DiagSampler::voice_log_losses_(const LossMoves& moved, LogLaneId lane) noexcept {
-    for (std::size_t k = 0; k < moved.size(); ++k) {
-        if (!moved[k])
-            continue;
-        const auto lost = static_cast<app::LogRec::Kind>(k);
-
-        render_log_rec(
-            infra::make<app::LogRec>(
-                app::LogRec::RingLoss{.losses = *moved[k], .lost = lost},
-                app::LogRec::Head{
-                    app::sev_of(app::LogRec::Kind::RingLoss),
-                    {},
-                    app::log_stamp(app::log_now())
-                }
-            )
-        );
-        diag_.appendf(
-            "{\"t\":\"drops\",\"src\":\"%s\",\"kind\":%u,\"n\":%u}",
-            name(lane),
-            static_cast<unsigned>(k),
-            *moved[k]
-        );
-    }
 }
 
 DiagSampler::CdInstruments DiagSampler::cd_instruments() const noexcept {
@@ -710,7 +340,7 @@ void DiagSampler::render_records(RecordReason reason) noexcept {
     render_rtstats(reason, dc);
     const RecordCtx ctx{dc};
     std::apply([&](const auto&... r) { (emit_(r, ctx), ...); }, records_);
-    ++diag_seq_;
+    diag_seq_ = diag_seq_.next();
 }
 
 template <DiagRecord R>
@@ -724,7 +354,7 @@ void DiagSampler::emit_(const R& r, const RecordCtx& ctx) noexcept {
     if (!v)
         return;
     infra::JsonOut o;
-    o.begin_record(R::kKey, diag_seq_);
+    diag_seq_.open_record(o, R::kKey);
     to_json(o, *v);
     o.end_record();
     diag_.append(o);
@@ -738,9 +368,7 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         + ev_lost_edge;
     const app::CmdFifoStats fs = (fifo_stats_) ? fifo_stats_->sample().value : app::CmdFifoStats{};
     const CdInstruments cd = cd_instruments();
-    const app::capture::IFrameSource::Counts shot = (frame_src_)
-        ? frame_src_->counts()
-        : app::capture::IFrameSource::Counts{};
+    const app::capture::IFrameSource::Counts shot = shots_.source_counts();
 
     const app::VideoPumpStats vs = video_stats_.sample().value;
     const app::VideoGeometryRecord gr = video_geo_.sample().value;
@@ -835,7 +463,7 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
 
     diag_.appendf(
         TASTY_RTSTATS_FMT,
-        diag_seq_,
+        diag_seq_.v,
         name(reason),
         static_cast<unsigned long long>(stats_.heartbeat.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(diag_stats_.drains.get()),
@@ -906,15 +534,15 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         static_cast<unsigned>(app::reg_for_print(vs.i2c_first_reg).v),
         vs.i2c_first_errno.v,
         vs.i2c_last_errno.v,
-        vs.i2c_verify_errors,
-        vs.i2c_poll_errors,
-        vs.i2c_reprobes,
+        vs.i2c_verify_errors.text().c_str(),
+        vs.i2c_poll_errors.text().c_str(),
+        vs.i2c_reprobes.text().c_str(),
         vs.i2c_trips.v,
         static_cast<unsigned>(vs.i2c_breaker_open),
-        vs.spd_sends,
-        vs.spd_disables,
-        vs.spd_dv1_sends,
-        vs.spd_noname,
+        vs.spd_sends.text().c_str(),
+        vs.spd_disables.text().c_str(),
+        vs.spd_dv1_sends.text().c_str(),
+        vs.spd_noname.text().c_str(),
         static_cast<unsigned>(app::reg_for_print(vs.spd_fail_reg).v),
         ips.rounds,
         ips.events,
@@ -1065,17 +693,17 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         up.vis_publishes,
         up.cell_refusals,
         up.page_refusals.text().c_str(),
-        up.button_levels,
-        up.button_edges,
-        up.button_longs,
-        up.button_injects,
-        up.button_core_resets,
+        up.button_levels.text().c_str(),
+        up.button_edges.text().c_str(),
+        up.button_longs.text().c_str(),
+        up.button_injects.text().c_str(),
+        up.button_core_resets.text().c_str(),
         up.last_hold_ms,
         fr.seq.v,
         shots_.drops(),
         shots_.result_drops(),
-        shots_written_,
-        shots_failed_,
+        shots_.written(),
+        shots_.failed(),
 
         shot.captures,
         shot.refused,

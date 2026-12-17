@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/name_config.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +13,8 @@
 #include "app/recents/ui_write_lane.h"
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
+#include "os/file_create.h"
+#include "os/write_all.h"
 #include "svc/card_dirs.h"
 #include "svc/vfs.h"
 
@@ -54,16 +52,16 @@ Ex<void> NameConfig::save_path(
 Ex<std::array<std::byte, NameConfig::kCidLen>> NameConfig::read_card_cid() const {
     TASTY_SEAT_BODY(NameConfig);
     std::array<std::byte, kCidLen> out{};
-    const UniqueFd fd{::open(cid_path_.c_str(), O_RDONLY | O_CLOEXEC)};
-    if (fd.get() < 0)
-        return std::unexpected(infra::errno_error(Errc::io, ERR_SITE(), errno));
+    const auto fd = os::open_existing(cid_path_.c_str(), os::OpenFlags::read_only());
+    if (!fd)
+        return std::unexpected(fd.error().refusal(Errc::io, ERR_SITE()));
 
-    const ssize_t got = ::read(fd.get(), out.data(), kCidLen);
-    if (got < 0)
-        return std::unexpected(infra::errno_error(Errc::io, ERR_SITE(), errno));
-    if (got != std::ssize(out)) {
+    const auto got = os::read_all(*fd, out);
+    if (!got)
+        return std::unexpected(got.error().os_errno().refusal(Errc::io, ERR_SITE()));
+    if (got->size() != out.size()) {
         return std::unexpected(
-            Error{Errc::short_read, ERR_SITE(), static_cast<std::uint32_t>(got)}
+            Error{Errc::short_read, ERR_SITE(), static_cast<std::uint32_t>(got->size())}
         );
     }
     return out;

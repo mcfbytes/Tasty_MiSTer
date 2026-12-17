@@ -18,6 +18,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/types.h"
 
 namespace mister::infra::xthread {
 class DiagLog;
@@ -48,7 +49,7 @@ struct ReplayPlay {
 
     static constexpr MovieFrameCount kRunSplit{60};
     static constexpr std::uint32_t kReadChunk = 16 * 1024;
-    static constexpr std::uint32_t kTickBudget = 64 * 1024;
+    static constexpr proto::FileSize kTickBudget{64 * 1024};
     static constexpr unsigned kEpochTries = 3;
     static constexpr std::size_t kCheckpoints = 64;
     static constexpr std::chrono::nanoseconds kAnswerNs{2'000'000'000};

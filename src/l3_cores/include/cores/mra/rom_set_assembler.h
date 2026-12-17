@@ -24,6 +24,7 @@
 #include "cores/mra/rom_node.h"
 #include "cores/mra/rom_plan.h"
 #include "cores/mra/text_part.h"
+#include "cores/mra_types.h"
 #include "cores/types.h"
 #include "infra/indexed_array.h"
 #include "infra/seat.h"

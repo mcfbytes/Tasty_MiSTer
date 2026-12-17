@@ -172,6 +172,18 @@ std::optional<SettingValue> setting_entry_in(
     return std::nullopt;
 }
 
+SettingValue setting_value_in(const ConfigSnapshot& snapshot, SettingId id) {
+    return setting_value_in(snapshot.values(), id);
+}
+
+std::optional<SettingValue> setting_entry_in(
+    const ConfigSnapshot& snapshot,
+    SettingId id,
+    SettingEdit::EntryIndex entry
+) {
+    return setting_entry_in(snapshot.values(), id, entry);
+}
+
 SettingValue setting_built_in(SettingId id) {
     return setting_value_in(kBuiltIn, id);
 }

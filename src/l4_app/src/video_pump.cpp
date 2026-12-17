@@ -12,19 +12,14 @@
 #include <memory>
 #include <cerrno>
 #include <ctime>
-#include <span>
 #include <utility>
-#include <variant>
 
 #include "app/run_policy.h"
-#include "hal/fact_field.h"
 #include "infra/prelude.h"
 #include "svc/config.h"
-#include "svc/video/edid_mode.h"
 #include "svc/video/filter_store.h"
 #include "hal/pixel_clock_mhz.h"
 #include "svc/video/video_timing.h"
-#include "svc/video/vrr.h"
 
 namespace mister::app {
 
@@ -57,14 +52,6 @@ svc::IniScope::RefreshTenths refresh_tenths(const svc::video::VideoSample& s) no
     return svc::IniScope::RefreshTenths{static_cast<std::uint16_t>(tenths)};
 }
 
-bool fabric_owns_transmitter(const hal::VideoOutDecl& board) noexcept {
-    const auto reach = board.transmitter.resolve(
-        ERR_SITE(),
-        hal::fact_ordinal(hal::FactField::VideoTransmitter)
-    );
-    return reach && !reach->buses();
-}
-
 }
 
 VideoPump::VideoPump(
@@ -78,8 +65,9 @@ VideoPump::VideoPump(
     : clock_(clock),
       output_(board.output.kind()),
       sends_filters_(hal::sends_scaler_filters(board)),
-      fabric_tx_(fabric_owns_transmitter(board)),
+      fabric_tx_(hal::fabric_programs_transmitter(board)),
       pixel_pll_(wiring.pixel_pll),
+      pixel_clock_cell_(wiring.pixel_clock),
       seat_(clock, board, i2c, hdmi_int),
       wire_(VideoWire::Wiring{.link_tx = wiring.link_tx, .replies = wiring.replies}),
       audio_(vfs, wire_, wiring.writes),
@@ -110,7 +98,7 @@ VideoPump::VideoPump(
 }
 
 Adv7513Seat::Host VideoPump::seat_host() noexcept {
-    return Adv7513Seat::Host{video_->hdmi(), composer_.answers(), stats_, last_error_};
+    return Adv7513Seat::Host{video_->hdmi(), composer_.answers()};
 }
 
 void VideoPump::on_frame_reply(const proto::LinkEvent::FrameReply& r) noexcept {
@@ -122,13 +110,24 @@ void VideoPump::on_frame_reply(const proto::LinkEvent::FrameReply& r) noexcept {
     }
 }
 
-void VideoPump::take_edge(Adv7513Seat::Edge e) noexcept {
-    if (e == Adv7513Seat::Edge::Lost)
-        mode_pending_ = false;
-    if (e == Adv7513Seat::Edge::Owed) {
-        pending_ = true;
-        edid_read_ = false;
+void VideoPump::take_edge(const Adv7513Seat::Out& out) noexcept {
+    if (out.error)
+        last_error_ = out.error;
+    if (out.outcome)
+        stats_.i2c = *out.outcome;
+    if (out.edge == Adv7513Seat::Edge::Lost)
+        staged_.reset();
+    if (out.edge == Adv7513Seat::Edge::Owed) {
+        load_.pending = true;
+        load_.edid_read = false;
     }
+}
+
+void VideoPump::take_mode(const Adv7513Seat::ModeOut& out) noexcept {
+    if (out.error)
+        last_error_ = out.error;
+    if (out.outcome)
+        note_i2c(*out.outcome);
 }
 
 VideoFilterDesk::LoadInputs VideoPump::filter_inputs(std::string_view core) const noexcept {
@@ -154,7 +153,7 @@ void VideoPump::load_filters() {
     if (!core)
         fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
     std::unique_ptr<svc::video::FilterSet> set = filters_.load(filter_inputs(core->view()));
-    filter_mode_ = filters_.filter_mode();
+    scaling_.set_filter_mode(filters_.filter_mode());
     composer_.take_filters(std::move(set));
     ++stats_.filter_loads;
     publish_scaling_policy();
@@ -214,7 +213,7 @@ bool VideoPump::take_video_mode(std::string_view spec) noexcept {
 
     set_mode_override(spec);
     ++stats_.routed;
-    pending_ = true;
+    load_.pending = true;
     return true;
 }
 
@@ -228,30 +227,21 @@ void VideoPump::arm_load_edge(bool front_end) {
     const PublishOnExit publish_on_exit{this};
     i2c_held_ = false;
     ++stats_.edges;
-    pending_ = true;
-    ini_read_ = false;
 
-    filters_pending_ = true;
-    filter_mode_ = svc::video::ScalerSlotMode::off();
-
-    families_valid_ = false;
-
-    front_end_ = front_end;
-    edid_read_ = false;
-    edid_dvi_ = false;
-    edid_full_hd_ = false;
-    core_mode_sent_.reset();
-    composer_.arm(front_end_);
+    load_ = LoadEdge{};
+    load_.pending = true;
+    load_.filters_pending = true;
+    load_.front_end = front_end;
+    load_.geo_gen_seen = video_->resolution_generation();
+    if (pixel_clock_cell_)
+        load_.clock = pixel_clock_cell_->sample().value;
+    if (load_.clock_fixed())
+        stats_.clock_fixed_loads.add();
+    scaling_.on_load_edge();
+    composer_.arm(front_end);
     filters_.on_load_edge();
     seat_.on_core_loaded(seat_host());
     video_->reset_resolution_gate();
-    geo_edges_ = 0;
-    geo_gen_seen_ = video_->resolution_generation();
-    scaler_caps_ = svc::ScalerCaps{};
-    overflow_seen_ = svc::Resolution{};
-    vrr_plan_ = svc::video::VrrPlan{};
-    vrr_bit_sent_ = false;
-    vrr_reapply_owed_ = false;
     publish_scaling_policy();
 }
 
@@ -259,9 +249,9 @@ void VideoPump::on_session_over() {
     const PublishOnExit publish_on_exit{this};
     composer_.abandon();
     filters_.abandon();
-    if (pending_) {
-        pending_ = false;
-        filters_pending_ = false;
+    if (load_.pending) {
+        load_.pending = false;
+        load_.filters_pending = false;
         ++stats_.abandoned;
     }
 }
@@ -281,51 +271,50 @@ void VideoPump::serve() noexcept {
             last_error_ = r.error();
     }
     const auto g = video_->resolution_generation();
-    if (g != geo_gen_seen_) {
-        geo_gen_seen_ = g;
-        ++geo_edges_;
+    if (g != load_.geo_gen_seen) {
+        load_.geo_gen_seen = g;
+        ++load_.geo_edges;
         publish_core_mode();
         compose_yc();
         service_family_switch();
-        note_downscale_overflow();
+        scaling_.note_overflow(video_->info().picture());
 
         if (spd_form_ == svc::video::SpdForm::Dv1 || spd_form_ == svc::video::SpdForm::Dv1Menu) {
-            seat_.update_spd(seat_host(), spd_inputs(), video_->info());
+            take_edge(seat_.update_spd(spd_inputs(), video_->info()));
         }
     }
     follow_video_ini();
 
-    if (vrr_reapply_owed_ && !pending_) {
-        vrr_reapply_owed_ = false;
+    if (!load_.pending && load_.vrr.take_reapply())
         reapply_live();
-    }
     take_edge(seat_.hotplug(seat_host(), init_options()));
     service_cec();
     service_idle_blank();
     composer_.service();
 
-    if (filters_.available() && filters_.filter_mode() != filter_mode_) {
-        filter_mode_ = filters_.filter_mode();
+    if (filters_.available() && filters_.filter_mode() != scaling_.filter_mode()) {
+        scaling_.set_filter_mode(filters_.filter_mode());
         publish_scaling_policy();
     }
     filters_.service();
     service_scaler_caps();
     audio_.tick(clock_.now());
 
-    if (!pending_)
+    if (!load_.pending)
         return;
-    pending_ = false;
+    load_.pending = false;
     if (const auto r = apply_now(); !r)
         last_error_ = r.error();
 }
 
 void VideoPump::publish_monitoring() noexcept {
     Adv7513Seat::apply(seat_.report(), stats_);
+    stats_.i2c_bus = seat_.probe().bus.value_or(kI2cBusNeverAcked);
     stats_cell_.publish(stats_);
 
     GeometryRecord g{};
     const svc::video::VideoSample& s = video_->info();
-    g.valid = geo_edges_ != 0u || !s.res.empty() || s.active.width != 0u;
+    g.valid = load_.geo_edges != 0u || !s.res.empty() || s.active.width != 0u;
     g.fb_en = s.fb_en();
     g.rotated = s.rotated();
     g.res = s.res;
@@ -337,69 +326,19 @@ void VideoPump::publish_monitoring() noexcept {
 }
 
 void VideoPump::publish_scaling_policy() noexcept {
-    svc::video::ScalingPolicy p{};
-    p.scrw = scrw_;
-    p.scrh = scrh_;
-    p.vscale_mode = vscale_mode_;
-    p.vscale_border = vscale_border_;
-    p.yc = yc_;
-    p.filter_mode = filter_mode_;
-    p.front_end = front_end_;
-    p.scaler = scaler_caps_;
-    wire_.publish_policy(p);
+    wire_.publish_policy(scaling_.policy(load_.front_end));
 }
 
 void VideoPump::service_scaler_caps() {
     if (output_ == hal::OutputKind::Fixed)
         return;
-    const auto caps = composer_.scaler_caps();
-    if (!caps || caps->same_features(scaler_caps_))
+    const ScalingDesk::CapsMove moved = scaling_.take_caps(composer_.scaler_caps());
+    if (moved == ScalingDesk::CapsMove::None)
         return;
-    const bool reshaped = caps->downscale() != scaler_caps_.downscale();
-    scaler_caps_ = *caps;
-    if (!scaler_caps_.downscale()) {
-        std::fprintf(
-            stderr,
-            "mister: scaler: no downscale path (0x20 reply %s): the HDMI window is held at "
-            "or above the core's picture\n",
-            scaler_caps_.word().text().c_str()
-        );
-    }
-    if (!scaler_caps_.vga_scaler()) {
-        std::fprintf(
-            stderr,
-            "mister: scaler: no scaled analog output (0x20 reply %s): vga_scaler is "
-            "ignored, the analog output shows the core's own picture\n",
-            scaler_caps_.word().text().c_str()
-        );
-    }
     publish_scaling_policy();
 
-    if (reshaped)
+    if (moved == ScalingDesk::CapsMove::Downscale)
         composer_.owe_scaling_pair();
-}
-
-void VideoPump::note_downscale_overflow() {
-    if (scaler_caps_.downscale() || scrw_ == 0 || scrh_ == 0)
-        return;
-    const svc::Resolution pic = video_->info().picture();
-    const svc::Resolution frame{.width = scrw_, .height = scrh_};
-    if (pic.width <= frame.width && pic.height <= frame.height)
-        return;
-    if (pic == overflow_seen_)
-        return;
-    overflow_seen_ = pic;
-    std::fprintf(
-        stderr,
-        "mister: scaler: the core's %ux%u picture exceeds the %ux%u HDMI frame and this "
-        "core has no downscale path; set a video_mode of at least %ux%u\n",
-        pic.width,
-        pic.height,
-        frame.width,
-        frame.height,
-        pic.width,
-        pic.height
-    );
 }
 
 void VideoPump::service_idle_blank() {
@@ -420,7 +359,7 @@ void VideoPump::service_idle_blank() {
 void VideoPump::service_recovery() {
     if (i2c_held_)
         return;
-    take_edge(seat_.recover(seat_host()));
+    take_edge(seat_.recover());
 }
 
 void VideoPump::set_core_name(std::string_view name) noexcept {
@@ -442,7 +381,7 @@ void VideoPump::note_menu_present(bool present) noexcept {
     if (i2c_held_)
         return;
     const PublishOnExit publish_on_exit{this};
-    seat_.update_spd(seat_host(), spd_inputs(), video_->info());
+    take_edge(seat_.update_spd(spd_inputs(), video_->info()));
 }
 
 Adv7513Seat::Spd VideoPump::spd_inputs() const noexcept {
@@ -457,31 +396,31 @@ void VideoPump::note_i2c(I2cOutcome o) noexcept {
 }
 
 void VideoPump::service_mode_phase() {
-    if (!mode_pending_)
+    if (!staged_)
         return;
 
     if (composer_.holding_mode()) {
-        stage_at_ = clock_.now();
+        staged_->at = clock_.now();
         return;
     }
 
     if (composer_.mode_edge() == PreludeComposer::ModeEdge::Emitted) {
-        mode_pending_ = false;
-        if (const auto o = seat_.program_mode(seat_host(), pending_mode_))
-            note_i2c(*o);
-        send_vrr(pending_mode_);
+        const svc::video::Modeline mode = staged_->mode;
+        staged_.reset();
+        take_mode(seat_.program_mode(mode));
+        send_vrr(mode);
         return;
     }
 
-    if (clock_.now() - stage_at_ < std::chrono::milliseconds{kModeSettleMs})
+    if (clock_.now() - staged_->at < std::chrono::milliseconds{kModeSettleMs})
         return;
 
-    mode_pending_ = false;
+    staged_.reset();
     note_i2c(I2cOutcome::Noemit);
 }
 
 void VideoPump::load_spec_from_ini() {
-    ini_read_ = true;
+    load_.ini_read = true;
     ++stats_.ini_reads;
 
     video_ini_reader_.forget();
@@ -495,11 +434,10 @@ void VideoPump::load_spec_from_ini() {
 void VideoPump::project_video_ini() {
     const svc::ConfigSnapshot& in_force = video_ini_body_.cfg;
     ini_ = parse_video_ini(in_force, ini_force_);
-    vscale_mode_ = ini_.vscale_mode;
-    vscale_border_ = ini_.vscale_border;
-    afilter_default_ = in_force.values().afilter_default;
-    idle_.set_timeout_minutes(std::chrono::minutes{in_force.values().hdmi_off});
-    if (fabric_tx_ && in_force.values().hdmi_off != 0 && !hdmi_off_noted_) {
+    scaling_.set_vscale(ini_.vscale_mode, ini_.vscale_border);
+    afilter_default_ = in_force.afilter_default();
+    idle_.set_timeout_minutes(in_force.hdmi_off());
+    if (fabric_tx_ && in_force.hdmi_off() != std::chrono::minutes::zero() && !hdmi_off_noted_) {
         hdmi_off_noted_ = true;
         std::fprintf(
             stderr,
@@ -510,11 +448,11 @@ void VideoPump::project_video_ini() {
 
     if (override_latched_)
         return;
-    latch_spec(std::string_view{in_force.values().video_mode});
+    latch_spec(in_force.video_mode());
 }
 
 void VideoPump::follow_video_ini() {
-    if (!ini_read_ || pending_)
+    if (!load_.ini_read || load_.pending)
         return;
     if (!video_ini_reader_.unread(video_ini_cell_))
         return;
@@ -538,67 +476,45 @@ void VideoPump::reapply_live() {
     const svc::video::SpdForm form = svc::video::spd_form(ini_.direct_video, ini_.spd_quirk);
     if (form != spd_form_) {
         spd_form_ = form;
-        seat_.update_spd(seat_host(), spd_inputs(), video_->info());
+        take_edge(seat_.update_spd(spd_inputs(), video_->info()));
     }
     if (output_ == hal::OutputKind::Fixed)
         return;
-    resolve_families();
+    const ModeResolver::Families& fams = resolve_families();
 
-    if (geo_edges_ != 0
-        && !front_end_
+    if (load_.geo_edges != 0
+        && !load_.front_end
+        && !load_.clock_fixed()
         && (ini_.vsync_adjust != VsyncAdjust::Off
-            || svc::video::video_timing::adjusts_resolution(vscale_mode_))) {
+            || svc::video::video_timing::adjusts_resolution(scaling_.vscale_mode()))) {
         service_family_switch();
         return;
     }
-    if (const auto r = apply_family(svc::video::VmodeFamily::Default, 0.0); !r) {
+    if (const auto r = apply_family(fams.of(svc::video::VmodeFamily::Default), 0.0); !r) {
         last_error_ = r.error();
     }
 }
 
-std::optional<svc::video::Modeline> VideoPump::edid_mode() {
-    if (!spec_.view().empty() || !ini_.spec_pal.empty() || !ini_.spec_ntsc.empty()) {
-        return std::nullopt;
-    }
-
-    ensure_edid_read();
-    const std::span<const std::byte> edid = video_->hdmi().edid().full();
-    edid_dvi_ = ini_.dvi_auto && svc::video::edid_sink(edid) == svc::video::EdidSink::Dvi;
-    edid_full_hd_ = svc::video::edid_full_hd(edid);
-    const auto mode = svc::video::edid_preferred_mode(edid);
-    if (mode) {
-        std::fprintf(
-            stderr,
-            "mister: video: EDID preferred mode %ux%u, %.3f MHz%s\n",
-            mode->h.active,
-            mode->v.active,
-            mode->fpix_mhz,
-            edid_dvi_ ? ", DVI" : ""
-        );
-    }
-    return mode;
-}
-
 svc::video::adv7513::InitOptions VideoPump::init_options() const noexcept {
     svc::video::adv7513::InitOptions o = ini_.init;
-    if (edid_dvi_)
+    if (load_.edid_dvi)
         o.dvi_mode = true;
     return o;
 }
 
 void VideoPump::publish_core_mode() noexcept {
-    if (front_end_)
+    if (load_.front_end)
         return;
     const svc::video::VideoSample& s = video_->info();
     const auto mode = svc::IniScope::VideoMode::at(s.active, refresh_tenths(s));
-    if (core_mode_sent_ && *core_mode_sent_ == mode)
+    if (load_.core_mode_sent && *load_.core_mode_sent == mode)
         return;
-    core_mode_sent_ = mode;
+    load_.core_mode_sent = mode;
     core_mode_cell_.publish(mode);
 }
 
 Ex<void> VideoPump::apply_now() {
-    if (!ini_read_)
+    if (!load_.ini_read)
         load_spec_from_ini();
 
     composer_.begin(
@@ -609,8 +525,8 @@ Ex<void> VideoPump::apply_now() {
             .afilter_default = afilter_default_
         }
     );
-    if (filters_pending_) {
-        filters_pending_ = false;
+    if (load_.filters_pending) {
+        load_.filters_pending = false;
 
         if (sends_filters_)
             load_filters();
@@ -626,95 +542,51 @@ Ex<void> VideoPump::apply_now() {
 
     if (output_ == hal::OutputKind::Fixed)
         return {};
-    resolve_families();
-    return apply_family(svc::video::VmodeFamily::Default, 0.0);
+    return apply_family(resolve_families().of(svc::video::VmodeFamily::Default), 0.0);
 }
 
-void VideoPump::resolve_families() {
-    family(svc::video::VmodeFamily::Pal) = FamilyMode{};
-    family(svc::video::VmodeFamily::Ntsc) = FamilyMode{};
-    edid_dvi_ = false;
-    edid_full_hd_ = false;
-    if (ini_.direct_video) {
-        constexpr std::size_t kPresetDefault = 0;
-        constexpr std::size_t kPresetPal240 = 2;
-        std::size_t idx = ini_.menu_pal ? kPresetPal240 : kPresetDefault;
-        if (ini_.forced_scandoubler)
-            ++idx;
-        const svc::video::PresetMode& p = svc::video::tvmodes()[idx];
-        FamilyMode& def = family(svc::video::VmodeFamily::Default);
-        def = FamilyMode{};
-        def.configured = true;
-        def.stored.mode = svc::video::video_timing::preset_modeline(p);
-        families_valid_ = true;
-        return;
-    }
+const ModeResolver::Families& VideoPump::resolve_families() {
+    ModeResolver::Facts facts{
+        .spec = spec_.view(),
+        .ini = ini_,
+        .video = *video_,
+        .support_fhd = support_fhd_,
+        .clock = load_.clock
+    };
+    if (ModeResolver::reads_edid(facts)) {
 
-    if (const auto preferred = edid_mode()) {
-        FamilyMode& def = family(svc::video::VmodeFamily::Default);
-        def = FamilyMode{};
-        def.configured = true;
-        def.stored.mode = *preferred;
-        def.stored.fully_custom = true;
-        families_valid_ = true;
-        return;
+        ensure_edid_read();
+        facts.edid = video_->hdmi().edid().full();
     }
-    const std::string_view def = spec_.view();
-    family(svc::video::VmodeFamily::Default) = resolve_one(def, true);
-    family(svc::video::VmodeFamily::Pal) = resolve_one(ini_.spec_pal, false);
-    family(svc::video::VmodeFamily::Ntsc) = resolve_one(ini_.spec_ntsc, false);
-    families_valid_ = true;
-}
-
-VideoPump::FamilyMode VideoPump::resolve_one(std::string_view spec, bool count_fallback) {
-    FamilyMode out{};
-    const bool full_hd = support_fhd_ || edid_full_hd_;
-    if (!spec.empty()) {
-        if (auto parsed = video_->parse_mode(spec)) {
-            out.stored = svc::video::video_timing::store_mode(
-                *parsed,
-                {.full_hd = full_hd, .pixel_repeat = video_->supports_pr()}
-            );
-            if (const auto* pick = std::get_if<svc::video::video_timing::PresetPick>(&*parsed)) {
-                out.index = VideoModeIndex::from_preset(pick->index);
-            } else {
-                const auto& custom = std::get<svc::video::video_timing::CustomMode>(*parsed);
-                if (custom.raw_pll) {
-                    out.have_raw_pll = true;
-                    out.raw_pll = *custom.raw_pll;
-                }
-            }
-            out.configured = out.stored.explicitly_requested || out.stored.fully_custom;
-            return out;
-        }
-    }
-    if (count_fallback)
+    const ModeResolver::Resolved r = ModeResolver::resolve(facts);
+    load_.edid_dvi = r.edid_dvi;
+    if (r.default_fell_back)
         ++stats_.parse_fallbacks;
-    out.stored = svc::video::video_timing::preset_fallback(
-        {.full_hd = full_hd, .pixel_repeat = video_->supports_pr()}
-    );
-    constexpr VideoModeIndex kPresetDefault{0};
-    constexpr VideoModeIndex kPreset1080p60{8};
-    out.index = full_hd ? kPreset1080p60 : kPresetDefault;
-    return out;
-}
-
-static_assert(
-    static_cast<std::size_t>(svc::video::VmodeFamily::Ntsc) + 1u == 3u,
-    "families_ holds one FamilyMode per VmodeFamily"
-);
-
-VideoPump::FamilyMode& VideoPump::family(svc::video::VmodeFamily f) noexcept {
-    return families_[static_cast<std::size_t>(f)];
+    if (r.edid_preferred) {
+        std::fprintf(
+            stderr,
+            "mister: video: EDID preferred mode %ux%u, %.3f MHz%s\n",
+            r.edid_preferred->h.active,
+            r.edid_preferred->v.active,
+            r.edid_preferred->fpix_mhz,
+            load_.edid_dvi ? ", DVI" : ""
+        );
+    }
+    load_.families = r.families;
+    return *load_.families;
 }
 
 void VideoPump::service_family_switch() {
     namespace vt = svc::video::video_timing;
-    if (!families_valid_ || front_end_ || output_ == hal::OutputKind::Fixed)
+    if (!load_.families
+        || load_.front_end
+        || output_ == hal::OutputKind::Fixed
+        || load_.clock_fixed())
         return;
-    const bool by_resolution = vt::adjusts_resolution(vscale_mode_);
+    const ModeResolver::Families& fams = *load_.families;
+    const bool by_resolution = vt::adjusts_resolution(scaling_.vscale_mode());
     if (ini_.vsync_adjust == VsyncAdjust::Off && !by_resolution) {
-        service_fabric_vrr();
+        service_fabric_vrr(fams);
         return;
     }
     const svc::video::VideoSample& s = video_->info();
@@ -723,16 +595,16 @@ void VideoPump::service_family_switch() {
     const auto choice = vt::select_family(
         vtime,
         {.switching = ini_.vsync_adjust != VsyncAdjust::Off,
-         .have_pal = family(svc::video::VmodeFamily::Pal).configured,
-         .have_ntsc = family(svc::video::VmodeFamily::Ntsc).configured}
+         .have_pal = fams.of(svc::video::VmodeFamily::Pal).configured,
+         .have_ntsc = fams.of(svc::video::VmodeFamily::Ntsc).configured}
     );
-    ModeShape shape{.mode = family(choice.family).stored.mode};
+    ModeShape shape{.mode = fams.of(choice.family).stored.mode};
 
     if (by_resolution) {
         if (auto adjusted = vt::resolution_adjust(
                 shape.mode,
                 s,
-                vscale_mode_,
+                scaling_.vscale_mode(),
                 video_->supports_pr()
             )) {
             shape.mode = *adjusted;
@@ -760,7 +632,7 @@ void VideoPump::service_family_switch() {
             && vt::rotation_needs_buffered_scaler(shape.mode, std::nullopt, s);
     }
     ++stats_.family_switches;
-    if (const auto r = apply_shaped(choice.family, shape); !r) {
+    if (const auto r = apply_shaped(fams.of(choice.family), shape); !r) {
         last_error_ = r.error();
         return;
     }
@@ -778,16 +650,14 @@ hal::PixelClockMhz VideoPump::held_scanrate_clock(
     return pixel_pll_.held_scanrate_clock({.table = *table, .exact = exact});
 }
 
-Ex<void> VideoPump::apply_family(svc::video::VmodeFamily f, double fpix_mhz) {
-    return apply_shaped(f, ModeShape{.mode = family(f).stored.mode, .fpix_mhz = fpix_mhz});
+Ex<void> VideoPump::apply_family(const FamilyMode& fm, double fpix_mhz) {
+    return apply_shaped(fm, ModeShape{.mode = fm.stored.mode, .fpix_mhz = fpix_mhz});
 }
 
-Ex<void> VideoPump::apply_shaped(svc::video::VmodeFamily f, const ModeShape& shape) {
-    const FamilyMode& fm = family(f);
+Ex<void> VideoPump::apply_shaped(const FamilyMode& fm, const ModeShape& shape) {
 
-    const bool vrr = plan_vrr_for_apply();
-    svc::video::Modeline m = vrr ? svc::video::vrr_stretch(shape.mode, vrr_plan_.range)
-                                 : shape.mode;
+    const bool vrr = !load_.clock_fixed() && plan_vrr_for_apply();
+    svc::video::Modeline m = vrr ? load_.vrr.stretch(shape.mode) : shape.mode;
     const double fpix_mhz = vrr ? m.fpix_mhz : shape.fpix_mhz;
     const bool adjusted = fpix_mhz > 0.0;
     const double clock = adjusted ? fpix_mhz : shape.mode.fpix_mhz;
@@ -820,7 +690,7 @@ Ex<void> VideoPump::apply_shaped(svc::video::VmodeFamily f, const ModeShape& sha
     m.fpix_mhz = fpix_mhz;
     svc::video::Modeline::WireOptions wire = ini_.wire;
     wire.use_vrr = vrr;
-    if (shape.keep_buffered)
+    if (shape.keep_buffered || load_.clock_fixed())
         wire.vsync_align = false;
     const auto r = video_->apply(m, pll_block, wire);
     if (!r) {
@@ -828,22 +698,19 @@ Ex<void> VideoPump::apply_shaped(svc::video::VmodeFamily f, const ModeShape& sha
         return r;
     }
     ++stats_.applies;
-    vrr_bit_sent_ = vrr;
+    load_.vrr.note_applied(vrr);
     output_lock_ = ini_.vsync_adjust == VsyncAdjust::LowLag && shape.fpix_mhz > 0.0
         ? OutputLock::Locked
         : OutputLock::Free;
     last_apply_ = clock_.now();
 
     if (seat_.attached() && seat_.init_ok()) {
-        pending_mode_ = shape.mode;
-        stage_at_ = *last_apply_;
-        mode_pending_ = true;
+        staged_ = StagedMode{.mode = shape.mode, .at = *last_apply_};
     } else {
-        mode_pending_ = false;
+        staged_.reset();
     }
-    scrw_ = static_cast<std::uint16_t>(shape.mode.h.active);
-    scrh_ = static_cast<std::uint16_t>(shape.mode.v.active);
-    filters_.on_output_height(svc::video::OutputLines{scrh_});
+    scaling_.on_apply(shape.mode);
+    filters_.on_output_height(scaling_.output_lines());
     publish_scaling_policy();
     return {};
 }

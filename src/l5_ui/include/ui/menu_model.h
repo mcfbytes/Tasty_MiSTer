@@ -171,37 +171,15 @@ public:
     const proto::ItemTable& item_table() const noexcept { return items_; }
 
     struct Wiring {
-        const app::ConfStrCell& conf_str;
-        const proto::StatusCell& status;
-        const app::DipLabelsCell& dip_labels;
-        const app::DipChoicesCell& dip_choices;
-        const app::OptionCell& option;
+        CoreCellMirror::Wiring cells;
         const app::LauncherStateCell& launcher;
-        const app::ConfigSlotCell& config_slot;
-        const app::TxDigestCell& tx_digest;
-        const app::CheatCatalogCell& cheat_catalog;
-        app::CheatStore& cheats;
-        const app::IdentityLatch& identity;
     };
 
     explicit MenuModel(Wiring w) noexcept
-        : mirror_(
-              CoreCellMirror::Wiring{
-                  w.conf_str,
-                  w.status,
-                  w.dip_labels,
-                  w.dip_choices,
-                  w.option,
-                  w.config_slot,
-                  w.tx_digest,
-                  w.cheat_catalog,
-                  w.cheats,
-                  w.identity
-              }
-          ),
+        : mirror_(w.cells),
           launcher_cell_(w.launcher),
-          cheats_(w.cheats),
-          identity_(w.identity),
+          cheats_(w.cells.cheats),
+          identity_(w.cells.identity),
           diagnostics_(
               MenuDiagnostics::Wiring{stack_, deadlines_, mirror_, show_latch_, sdram_latch_}
           ),

@@ -3,8 +3,13 @@
 
 #include <stdlib.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -18,6 +23,43 @@ inline std::string temp_base() {
     std::error_code ec;
     std::string base = std::filesystem::temp_directory_path(ec).string();
     return ec || base.empty() ? std::string("/tmp") : base;
+}
+
+namespace detail {
+[[nodiscard]] inline bool put_raw(const std::string& path, const char* data, std::size_t n) {
+    std::error_code ec;
+    const std::filesystem::path p{path};
+    if (p.has_parent_path()) {
+        std::filesystem::create_directories(p.parent_path(), ec);
+        if (ec)
+            return false;
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    out.write(data, static_cast<std::streamsize>(n));
+    out.close();
+    return out.good();
+}
+}
+
+[[nodiscard]] inline bool put_at(const std::string& path, std::string_view body) {
+    return detail::put_raw(path, body.data(), body.size());
+}
+
+[[nodiscard]] inline bool put_at(const std::string& path, std::span<const std::byte> body) {
+    return detail::put_raw(path, reinterpret_cast<const char*>(body.data()), body.size());
+}
+
+[[nodiscard]] inline bool put_at(const std::string& path, std::span<const std::uint8_t> body) {
+    return detail::put_raw(path, reinterpret_cast<const char*>(body.data()), body.size());
+}
+
+[[nodiscard]] inline std::string slurp_at(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return {};
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 class TempRoot {
@@ -58,6 +100,37 @@ public:
     const std::string& path() const noexcept { return path_; }
 
     std::string at(std::string_view rel) const { return path_ + "/" + std::string(rel); }
+
+    [[nodiscard]] bool put(std::string_view rel, std::string_view body) const {
+        return ok() && put_at(at(rel), body);
+    }
+
+    [[nodiscard]] bool put(std::string_view rel, std::span<const std::byte> body) const {
+        return ok() && put_at(at(rel), body);
+    }
+
+    [[nodiscard]] bool put(std::string_view rel, std::span<const std::uint8_t> body) const {
+        return ok() && put_at(at(rel), body);
+    }
+
+    [[nodiscard]] std::string slurp(std::string_view rel) const {
+        return ok() ? slurp_at(at(rel)) : std::string{};
+    }
+
+    [[nodiscard]] bool has(std::string_view rel) const {
+        if (!ok())
+            return false;
+        std::error_code ec;
+        return std::filesystem::exists(at(rel), ec);
+    }
+
+    [[nodiscard]] bool make_dir(std::string_view rel) const {
+        if (!ok())
+            return false;
+        std::error_code ec;
+        std::filesystem::create_directories(at(rel), ec);
+        return !ec;
+    }
 
     std::string release() noexcept {
         std::string kept = std::move(path_);

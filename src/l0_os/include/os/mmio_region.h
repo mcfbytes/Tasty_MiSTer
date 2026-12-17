@@ -87,7 +87,7 @@ public:
 
     volatile void* base() const noexcept { return base_; }
 
-    [[nodiscard]] std::size_t length() const noexcept { return len_.bytes(); }
+    [[nodiscard]] MapLength extent() const noexcept { return len_; }
 
     [[nodiscard]] std::span<std::byte> plain_bytes() const noexcept {
         return len_.plain_bytes(const_cast<void*>(base_));

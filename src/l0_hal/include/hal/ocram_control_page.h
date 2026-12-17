@@ -12,6 +12,7 @@
 #include "hal/ocram_ring_desc.h"
 #include "hal/ocram_sector_shape.h"
 #include "hal/ocram_types.h"
+#include "hal/reg_word.h"
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 
@@ -28,7 +29,7 @@ public:
     void zero() const noexcept {
         for (infra::ByteOffset at = control::kBase; at < control::kSpanEnd;
              at += control::kStoreBytes) {
-            detail::regs_write64(base_, at.bytes(), 0u);
+            detail::regs_write64(base_, at, 0u);
         }
     }
 
@@ -46,7 +47,9 @@ public:
 
     [[nodiscard]] BindSet h_bind() const noexcept { return BindSet::of(read(control::kHBind)); }
 
-    void store_h_bind(BindSet binds) const noexcept { write(control::kHBind, binds.word()); }
+    void store_h_bind(BindSet binds) const noexcept {
+        write(control::kHBind, binds.register_word());
+    }
 
     [[nodiscard]] BindSet c_bind() const noexcept { return BindSet::of(read(control::kCBind)); }
 
@@ -113,7 +116,7 @@ public:
     }
 
     void store_h_idx(Ring r, RingIndex at) const noexcept {
-        write(index_word_(control::kHIdx, r), at.word());
+        write(index_word_(control::kHIdx, r), at.register_word());
     }
 
     [[nodiscard]] RingIndex c_idx(Ring r) const noexcept {
@@ -154,11 +157,15 @@ private:
     }
 
     [[nodiscard]] std::uint32_t read(infra::ByteOffset at) const noexcept {
-        return detail::regs_read(base_, at.bytes());
+        return detail::regs_read(base_, at);
     }
 
     void write(infra::ByteOffset at, std::uint32_t word) const noexcept {
-        detail::regs_write(base_, at.bytes(), word);
+        detail::regs_write(base_, at, word);
+    }
+
+    void write(infra::ByteOffset at, RegWord word) const noexcept {
+        detail::regs_write(base_, at, word);
     }
 
     volatile std::byte* base_ = nullptr;

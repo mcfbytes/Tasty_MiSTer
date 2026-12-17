@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tasty_record.h"
 
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -47,13 +46,11 @@ std::string_view stem_of(std::string_view path) noexcept {
 }
 
 bool is_dir(const char* p) noexcept {
-    struct stat st{};
-    return ::stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+    return os::path_kind(p) == os::PathKind::Directory;
 }
 
 bool is_file(const char* p) noexcept {
-    struct stat st{};
-    return ::stat(p, &st) == 0 && S_ISREG(st.st_mode);
+    return os::path_kind(p) == os::PathKind::Regular;
 }
 
 constexpr std::string_view kAviSuffix = ".avi";

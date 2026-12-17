@@ -10,6 +10,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/connect/hex_digit.h"
 
 namespace mister::os::connect {
 
@@ -18,7 +19,7 @@ class MacAddr {
 
 public:
     static constexpr std::size_t kOctets = 6;
-    static constexpr std::size_t kTextChars = 17;
+    static constexpr std::size_t kTextChars = kSixOctetChars;
 
     [[nodiscard]] static Ex<MacAddr> parse(std::string_view text) noexcept;
 
@@ -36,7 +37,7 @@ public:
     friend constexpr bool operator==(const MacAddr&, const MacAddr&) = default;
 
 private:
-    std::array<std::uint8_t, kOctets> octets_{};
+    SixOctets octets_{};
 };
 
 static_assert(std::is_trivially_copyable_v<MacAddr>);

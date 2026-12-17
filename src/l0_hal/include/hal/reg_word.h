@@ -7,11 +7,17 @@
 #include "hal/link_halves.h"
 #include "hal/types.h"
 #include "infra/error.h"
+#include "os/screen_types.h"
 
 namespace mister::hal {
 
 struct RegWord {
     std::uint32_t v = 0;
+
+    template <os::ScreenMeasure M>
+    [[nodiscard]] static constexpr RegWord of(M measure) noexcept {
+        return RegWord{measure.v};
+    }
 
     [[nodiscard]] constexpr std::uint32_t bits() const noexcept { return v; }
 
@@ -34,6 +40,8 @@ struct RegWord {
     void emit(Store&& store) const noexcept {
         store(v);
     }
+
+    void store_to(volatile std::uint32_t* at) const noexcept { *at = v; }
 
     [[nodiscard]] constexpr TickSpan ticks_since(RegWord earlier) const noexcept {
         return TickSpan{v - earlier.v};

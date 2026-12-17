@@ -80,7 +80,7 @@ struct FloppyRequest {
         r.track = Adf::Track::of(head);
         r.sync = block.replies[kFloppySyncReply];
         const hal::LinkWord count = block.replies[kFloppyCountReply];
-        r.fifo_words = proto::FioWordCount{count.masked(kFifoWords).bits()};
+        r.fifo_words = proto::FioWordCount::of(count.masked(kFifoWords));
         r.dma_active = proto::ReplyWord::of(count).intersects(kDmaActive);
         return r;
     }

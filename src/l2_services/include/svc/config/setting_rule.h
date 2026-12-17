@@ -12,6 +12,7 @@
 namespace mister::svc {
 
 struct ConfigValues;
+class ConfigSnapshot;
 
 struct SettingRule {
     enum class Kind : std::uint8_t { Requires, ForcedBy, AliasOf };
@@ -159,6 +160,7 @@ inline constexpr auto kSettingRules = std::to_array<SettingRule>({
 using rule_rows::kSettingRules;
 
 [[nodiscard]] SettingRuleStates evaluate_rules(const ConfigValues& values) noexcept;
+[[nodiscard]] SettingRuleStates evaluate_rules(const ConfigSnapshot& snapshot) noexcept;
 
 consteval bool setting_rules_name_keys() {
     for (const SettingRule& r : kSettingRules)

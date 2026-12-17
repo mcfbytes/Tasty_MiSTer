@@ -47,14 +47,13 @@ constexpr auto kStepNames = std::to_array<StepName>({
 }
 
 MenuKnobs menu_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
-    const auto& v = cfg.values();
     MenuKnobs k{};
-    k.viewport.lookahead = v.lookahead != 0;
-    k.viewport.browse_expand = v.browse_expand != 0;
-    k.hide_datecode = v.rbf_hide_datecode != 0;
-    k.info.video = std::chrono::seconds{v.video_info};
-    k.info.controller = std::chrono::seconds{v.controller_info};
-    k.lock = lock_of(std::string_view{v.osd_lock}, std::chrono::seconds{v.osd_lock_time});
+    k.viewport.lookahead = cfg.lookahead();
+    k.viewport.browse_expand = cfg.browse_expand();
+    k.hide_datecode = cfg.rbf_hide_datecode();
+    k.info.video = cfg.video_info();
+    k.info.controller = cfg.controller_info();
+    k.lock = lock_of(cfg.osd_lock(), cfg.osd_lock_time());
     return k;
 }
 

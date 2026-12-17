@@ -28,7 +28,7 @@ constexpr char kCoreFolderMark = '_';
 }
 
 [[nodiscard]] std::optional<svc::BootcoreTarget> target_of(const svc::ConfigSnapshot& cfg) {
-    return svc::BootcoreTarget::of(std::string_view{cfg.values().bootcore});
+    return svc::BootcoreTarget::of(cfg.bootcore());
 }
 
 [[nodiscard]] bool takes(
@@ -53,7 +53,7 @@ void BootcoreOwner::on_front_end_loaded(
     const std::optional<svc::BootcoreTarget> target = target_of(in_force);
     if (!target)
         return;
-    offer_(*target, svc::BootcoreDelay::of(in_force.values().bootcore_timeout));
+    offer_(*target, in_force.bootcore_delay());
 }
 
 void BootcoreOwner::on_core_loaded(const svc::ConfigSnapshot& in_force, std::string_view path) {

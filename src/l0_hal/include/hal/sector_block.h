@@ -11,6 +11,7 @@
 #include "hal/reg_access.h"
 #include "hal/reg_field.h"
 #include "hal/reg_word.h"
+#include "infra/endian.h"
 #include "infra/json_out.h"
 
 namespace mister::hal {
@@ -27,7 +28,7 @@ struct SectorBlock {
     static constexpr std::size_t kSize = 0x8000;
 
     static constexpr RegAccess kAccess = RegAccess::ReadWrite;
-    static constexpr std::uint32_t kId = 0x33434553u;
+    static constexpr std::uint32_t kId = infra::fourcc_le("SEC3");
 
     static constexpr std::uint32_t kMaxFrameWords = 4096;
 

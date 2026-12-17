@@ -10,6 +10,7 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
+#include "svc/card_dirs.h"
 #include "svc/file.h"
 #include "svc/msf.h"
 
@@ -72,7 +73,7 @@ std::uint16_t PsxLadder::scan_libcrypt_() const {
     std::unique_ptr<svc::IFile> sbi;
     const std::string_view game_id = mount_answer().plan.game_id.view();
     if (!game_id.empty()) {
-        std::string zipped = "games/";
+        std::string zipped{svc::kGamesPrefix};
         zipped.append(profile_.name);
         zipped += "/sbi.zip/";
         zipped.append(game_id);

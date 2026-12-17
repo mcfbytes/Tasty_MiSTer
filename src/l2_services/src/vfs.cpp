@@ -25,9 +25,12 @@
 #include "infra/errno.h"
 #include "infra/file_mode.h"
 #include "infra/prelude.h"
+#include "infra/rename_files.h"
 #include "infra/unique_fd.h"
 #include "os/block_device.h"
 #include "os/file_create.h"
+#include "os/file_time.h"
+#include "os/replace_file.h"
 #include "posix_file.h"
 #include "svc/card_dirs.h"
 #include "svc/game_asset_finder.h"
@@ -58,7 +61,6 @@ namespace {
 constexpr std::string_view kMediaDir = "/media";
 constexpr std::string_view kNetworkDir = "/media/network";
 constexpr std::string_view kCifsDir = "cifs";
-constexpr std::string_view kGamesDir = "games";
 
 constexpr std::uint8_t kUsbRootSlots = 4;
 constexpr std::uint8_t kUsbSearchSlots = 6;
@@ -437,7 +439,7 @@ Ex<std::chrono::sys_seconds> StorageProbe::modified(std::string_view path) const
         return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
     }
 
-    return std::chrono::sys_seconds{std::chrono::seconds{st.st_mtim.tv_sec}};
+    return std::chrono::floor<std::chrono::seconds>(os::mtime_of(st));
 }
 
 Ex<std::vector<DirEntry>> Vfs::scan(std::string_view dir, const ScanFilter& f) const {
@@ -601,27 +603,27 @@ void Vfs::sync_parent_dir_(std::string_view path) const noexcept {
 
 Ex<void> Vfs::remove_(std::string_view rel) const {
     const std::string full = compose(root_path_, rel);
-    if (::unlink(full.c_str()) == 0)
-        return {};
-    const int e = errno;
-    if (e == ENOENT)
-        return {};
-    return std::unexpected(infra::Errno{e}.refusal(Errc::os, ERR_SITE()));
+    if (const auto removed = os::remove_file(full.c_str()); !removed) {
+        return std::unexpected(removed.error().refusal(Errc::os, ERR_SITE()));
+    }
+    return {};
 }
 
 Ex<void> Vfs::remove_dir_(std::string_view rel) const {
     const std::string full = compose(root_path_, rel);
-    if (::rmdir(full.c_str()) == 0)
-        return {};
-    return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
+    if (const auto removed = os::remove_dir(full.c_str()); !removed) {
+        return std::unexpected(removed.error().refusal(Errc::os, ERR_SITE()));
+    }
+    return {};
 }
 
 Ex<void> Vfs::move_(const MoveNames& names) const {
     const std::string from = compose(root_path_, names.from);
     const std::string to = compose(root_path_, names.to);
-    if (::rename(from.c_str(), to.c_str()) == 0)
-        return {};
-    return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
+    if (const auto moved = os::rename_over(infra::RenameFiles{from, to}); !moved) {
+        return std::unexpected(moved.error().refusal(Errc::os, ERR_SITE()));
+    }
+    return {};
 }
 
 Ex<StorageProbe::Space> StorageProbe::space(std::string_view path) const {

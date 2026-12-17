@@ -118,7 +118,7 @@ void ManifestLadder::refuse_window_(Host& h, Errc why) noexcept {
 ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
     const LoadLadder::Pass pass = load_->step(h.rung);
     if (pass != LoadLadder::Pass::Done && pass != LoadLadder::Pass::Failed) {
-        return pass == LoadLadder::Pass::Waiting ? Pass::Waiting : Pass::Stepped;
+        return pass;
     }
     load_.reset();
     if (pass == LoadLadder::Pass::Done) {
@@ -194,17 +194,7 @@ Rung::Pass ManifestLadder::step(const RungEdges& edges, cores::ILadderHost& owne
         .windows = edges.windows,
         .now = edges.clock.now()
     };
-    switch (step(h)) {
-        case Pass::Stepped:
-            return Rung::Pass::Moved;
-        case Pass::Waiting:
-            return Rung::Pass::Waiting;
-        case Pass::Done:
-            return Rung::Pass::Done;
-        case Pass::Failed:
-            return Rung::Pass::Failed;
-    }
-    return Rung::Pass::Failed;
+    return step(h);
 }
 
 }

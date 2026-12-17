@@ -15,30 +15,26 @@ constexpr char kZero = '0';
 constexpr char kNine = '9';
 constexpr char kPathSep = '_';
 
-[[nodiscard]] Error invalid() noexcept {
-    return Error{Errc::bad_format, ERR_SITE(), 0};
-}
-
 }
 
 Ex<BtDevicePath> BtDevicePath::parse(std::string_view path) noexcept {
     constexpr std::uint32_t kRadix = 10;
     if (!path.starts_with(kPrefix))
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const std::string_view rest = path.substr(kPrefix.size());
     std::size_t digits = 0;
     std::uint32_t adapter = 0;
     while (digits < rest.size() && rest[digits] >= kZero && rest[digits] <= kNine) {
         if (digits == kMaxAdapterDigits)
-            return std::unexpected(invalid());
+            return std::unexpected(infra::refused(Errc::bad_format));
         adapter = adapter * kRadix + static_cast<std::uint32_t>(rest[digits] - kZero);
         ++digits;
     }
     if (digits == 0 || adapter > kMaxAdapter)
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const std::string_view after = rest.substr(digits);
     if (!after.starts_with(kDev))
-        return std::unexpected(invalid());
+        return std::unexpected(infra::refused(Errc::bad_format));
     const auto addr = BtAddr::parse(after.substr(kDev.size()), kPathSep);
     if (!addr)
         return std::unexpected(addr.error());

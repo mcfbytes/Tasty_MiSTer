@@ -6,14 +6,20 @@
 #include "cores/minimig/lance_addr.h"
 #include "cores/minimig/lance_span.h"
 #include "cores/minimig/lance_word.h"
+#include "infra/affine.h"
 #include "infra/seat.h"
 
 namespace mister::cores::minimig {
 
+using ::mister::infra::affine::operator+;
+
+struct LanceRingLength;
+
 struct LanceRingSlot {
     std::uint32_t v = 0;
+    using affine_count = LanceRingLength;
 
-    [[nodiscard]] constexpr LanceRingSlot next() const noexcept { return LanceRingSlot{v + 1}; }
+    [[nodiscard]] constexpr LanceRingSlot next() const noexcept;
 
     [[nodiscard]] constexpr LanceSpan offset(LanceSpan stride) const noexcept { return stride * v; }
 
@@ -22,6 +28,7 @@ struct LanceRingSlot {
 
 struct LanceRingLength {
     std::uint32_t v = 0;
+    using affine_count = LanceRingLength;
 
     static const LanceRingLength kMax;
 
@@ -47,6 +54,10 @@ struct LanceRingLength {
 };
 
 inline constexpr LanceRingLength LanceRingLength::kMax{512};
+
+constexpr LanceRingSlot LanceRingSlot::next() const noexcept {
+    return *this + LanceRingLength{1};
+}
 
 struct LanceRing {
     TASTY_SEAT_RESIDENT(Nic);
