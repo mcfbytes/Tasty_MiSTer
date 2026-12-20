@@ -5,6 +5,7 @@ add_library(mister_os STATIC
   src/child_process.cpp
   src/clock.cpp
   src/deadline.cpp
+  src/dir_watch.cpp
   src/epoll_floor.cpp
   src/epoll_set.cpp
   src/evdev.cpp
@@ -81,6 +82,7 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/clock.h
   os/deadline.h
   os/delay.h
+  os/dir_watch.h
   os/epoll_floor.h
   os/epoll_set.h
   os/evdev.h

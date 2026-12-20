@@ -9,12 +9,15 @@
 #include "infra/error.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
+#include "os/raw_monotonic_clock.h"
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/thread_map.h"
+#include "infra/opt_ref.h"
+#include "zone_watch.h"
 
 namespace mister::fw {
 
@@ -26,12 +29,18 @@ class DiagMain final : public xthread::SeatMain<DiagMain> {
 public:
     static constexpr SeatTag kSeat = SeatTag::Diag;
 
-    DiagMain(DiagSampler& sampler, HostVitalsProbe& vitals, xthread::ParkFds fds) noexcept
+    DiagMain(
+        DiagSampler& sampler,
+        HostVitalsProbe& vitals,
+        xthread::ParkFds fds,
+        infra::OptRef<ZoneWatch> zone = {}
+    ) noexcept
         : sampler_(sampler),
           vitals_(vitals),
+          zone_(zone),
           wake_(fds.wake()),
           stop_(std::move(fds).take_stop()),
-          park_(wake_, stop_) {}
+          park_(wake_, stop_, zone ? zone->fd() : -1) {}
 
     DiagMain(const DiagMain&) = delete;
     DiagMain& operator=(const DiagMain&) = delete;
@@ -61,12 +70,16 @@ public:
 private:
     DiagSampler& sampler_;
     HostVitalsProbe& vitals_;
+    infra::OptRef<ZoneWatch> zone_;
     xthread::WakeFlag& wake_;
     xthread::WakeFlag stop_;
     xthread::SeatPark park_;
     std::uint32_t slice_ = 0;
     infra::ParkTimeout rest_ms_{};
+    os::RawMonotonicClock::time_point slice_end_{};
     bool final_sampled_ = false;
+
+    static constexpr infra::ParkTimeout kSliceCeiling{kDiagSlice};
 };
 
 static_assert(xthread::SeatBody<DiagMain>);

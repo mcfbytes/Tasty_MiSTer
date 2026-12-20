@@ -7,7 +7,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/unique_fd.h"
+#include "os/dir_watch.h"
 
 namespace mister::svc::input {
 
@@ -27,12 +27,12 @@ public:
         return p;
     }
 
-    int fd() const noexcept { return inotify_.get(); }
+    int fd() const noexcept { return watch_.fd(); }
 
 private:
-    explicit HotplugWatch(UniqueFd inotify) noexcept : inotify_(std::move(inotify)) {}
+    explicit HotplugWatch(os::DirWatch watch) noexcept : watch_(std::move(watch)) {}
 
-    UniqueFd inotify_;
+    os::DirWatch watch_;
     bool pending_ = false;
 };
 

@@ -29,6 +29,8 @@ add_library(mister_fw_assembly STATIC
   pcm_block.cpp
   pcm_wires.cpp
   process_main.cpp
+  zone_follow.cpp
+  zone_watch.cpp
   process_standup.cpp
   recorder_block.cpp
   recorder_wires.cpp

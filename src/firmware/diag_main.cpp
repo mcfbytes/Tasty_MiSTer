@@ -13,6 +13,16 @@ void DiagMain::start() noexcept {
 }
 
 void DiagMain::serve() noexcept {
+
+    if (zone_ && park_.extra_ready() && !stopping()) {
+        if (!zone_->serve())
+            park_.mute_extra(true);
+        const os::RawMonotonicClock::duration unslept = slice_end_ - os::RawMonotonicClock::now();
+        if (unslept > os::RawMonotonicClock::duration::zero()) {
+            rest_ms_ = infra::park_timeout_for(unslept, kSliceCeiling);
+            return;
+        }
+    }
     const std::chrono::milliseconds period = sampler_.sample_period();
     if (slice_ == 0 || stopping()) {
         sampler_.sample(stopping());
@@ -33,6 +43,7 @@ void DiagMain::serve() noexcept {
     rest_ms_ = std::chrono::duration_cast<infra::ParkTimeout>(
         left < kDiagSlice ? left : kDiagSlice
     );
+    slice_end_ = os::RawMonotonicClock::now() + rest_ms_;
     slice_ = slept + kDiagSlice >= period ? 0u : slice_ + 1u;
 }
 

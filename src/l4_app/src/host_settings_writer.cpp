@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/host_settings_writer.h"
 
-#include <time.h>
-
 #include <array>
 #include <bit>
 #include <cerrno>
@@ -20,6 +18,7 @@
 #include "infra/message_sum.h"
 #include "infra/rename_files.h"
 #include "os/file_create.h"
+#include "os/local_time.h"
 #include "os/replace_file.h"
 #include "os/write_all.h"
 
@@ -375,7 +374,7 @@ HostEditVerdict HostSettingsWriter::set_zone(os::TzName zone) noexcept {
     const HostEditVerdict verdict = replaced(dest, std::string_view{*bytes});
 
     if (verdict == HostEditVerdict::Written)
-        ::tzset();
+        os::reload_zone();
     return verdict;
 }
 

@@ -26,6 +26,8 @@
 #include "svc/config_snapshot.h"
 #include "ui_main.h"
 #include "wires.h"
+#include "zone_follow.h"
+#include "zone_watch.h"
 
 namespace mister::fw {
 
@@ -70,6 +72,9 @@ struct Residents {
     std::unique_ptr<SessionMode::Tail> tail;
     app::CmdRouter router;
     std::optional<app::CmdFifo> fifo;
+
+    ZoneWatch zone_watch;
+    ZoneFollow zone_follow;
     HostVitalsProbe host_vitals;
     DiagSampler diag_sampler;
 

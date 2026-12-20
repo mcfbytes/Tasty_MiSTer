@@ -8,4 +8,6 @@ namespace mister::os {
 
 [[nodiscard]] std::optional<std::tm> local_now() noexcept;
 
+void reload_zone() noexcept;
+
 }

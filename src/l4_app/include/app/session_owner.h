@@ -595,7 +595,10 @@ private:
         bool held = false;
     };
 
-    void order_start_chain_(std::span<const StartFile> files, bool ends);
+    [[nodiscard]] std::span<const StartFile> order_start_chain_(
+        std::span<const StartFile> files,
+        bool tail
+    );
 
     void step_start_chain_();
     [[nodiscard]] bool start_burst_due_() const noexcept;

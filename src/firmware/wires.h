@@ -20,6 +20,7 @@
 #include "infra/xthread/pause_latches.h"
 #include "seat_outcomes.h"
 #include "seat_wakes.h"
+#include "zone_watch.h"
 
 namespace mister::fw {
 
@@ -39,6 +40,8 @@ struct Wires {
     PcmWires pcm;
     ReplayWires replay;
     RecorderWires rec;
+
+    ZoneKick zone_kick;
 
     std::unique_ptr<ModeWires> mode;
 };

@@ -16,10 +16,12 @@ ProcessMain::ProcessMain(
     app::SessionOwner& owner,
     const SeatOutcomes& outcomes,
     xthread::ParkFds fds,
-    infra::OptRef<const os::EpollSet> doorbells
+    infra::OptRef<const os::EpollSet> doorbells,
+    infra::OptRef<ZoneFollow> zone
 ) noexcept
     : owner_(owner),
       outcomes_(outcomes),
+      zone_(zone),
       stop_(fds.stop_wire()),
       park_(fds.wake(), stop_, doorbells ? doorbells->fd() : -1) {}
 
@@ -43,6 +45,8 @@ void ProcessMain::pass(app::SessionOwner& owner) noexcept {
 
 void ProcessMain::serve() noexcept {
     pass(owner_);
+    if (zone_)
+        (void)zone_->serve();
 }
 
 bool ProcessMain::idle() const noexcept {

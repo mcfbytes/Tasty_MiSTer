@@ -2330,10 +2330,10 @@ void SessionOwner::step_start_chain_() {
     StartRun& run = *per_start_.run;
     const std::span<const StartFile> files = run.chain.files();
     const std::span<const StartFile> burst = run.next.burst(files);
-    run.next = run.next.past(files);
-    const bool ends = run.next.ends(files);
-    order_start_chain_(burst, ends);
-    if (!ends)
+    const bool tail = run.next.past(files).ends(files);
+    run.next = run.next.past_ordered(order_start_chain_(burst, tail));
+
+    if (!run.next.ends(files) || belt_.any_live(kLoaderBusy))
         return;
     if (run.held)
         (void)bind_.reset_level(false);
@@ -2464,9 +2464,14 @@ std::string SessionOwner::start_rbf_() const {
     return rel ? std::move(*rel) : std::string{};
 }
 
-void SessionOwner::order_start_chain_(std::span<const StartFile> files, bool ends) {
+std::span<const StartFile> SessionOwner::order_start_chain_(
+    std::span<const StartFile> files,
+    bool tail
+) {
     const bool whole = per_start_.run.has_value() && per_start_.run->chain.holds_reset();
-    for (std::size_t i = 0; i < files.size(); ++i) {
+    std::size_t i = 0;
+
+    for (; i < files.size() && !belt_.any_live(kLoaderBusy); ++i) {
         const StartFile& f = files[i];
         const std::uint32_t failed = tally_.files_failed;
         const std::uint32_t drops = tally_.op_drops;
@@ -2478,7 +2483,7 @@ void SessionOwner::order_start_chain_(std::span<const StartFile> files, bool end
             cr.slot = f.dest;
             cr.whole = whole;
 
-            cr.edge = ends && i + 1 == files.size() ? ContentEdge::ChainEnd : ContentEdge::Silent;
+            cr.edge = tail && i + 1 == files.size() ? ContentEdge::ChainEnd : ContentEdge::Silent;
             after_content_(content_.perform_content(cr, per_start_.loading.phase()));
         }
         if (tally_.files_failed == failed && tally_.op_drops == drops) {
@@ -2486,6 +2491,7 @@ void SessionOwner::order_start_chain_(std::span<const StartFile> files, bool end
             hold_slot_(proto::FileRowId::file(f.dest.io()), SlotSource::Start, f.path.view());
         }
     }
+    return files.first(i);
 }
 
 void SessionOwner::order_rbf_tail_(

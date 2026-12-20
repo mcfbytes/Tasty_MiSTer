@@ -29,6 +29,7 @@ Wires::Wires(const BootParts& plat, Ground& ground, std::unique_ptr<ModeWires> m
       pcm{plat, ground},
       replay{},
       rec{ground},
+      zone_kick{ground.wakes.main_wake.kicker()},
       mode{std::move(mode_slice)} {}
 
 }

@@ -61,6 +61,12 @@ public:
             return Place{v + burst(files).size()};
         }
 
+        [[nodiscard]] constexpr Place past_ordered(
+            std::span<const StartFile> ordered
+        ) const noexcept {
+            return Place{v + ordered.size()};
+        }
+
         [[nodiscard]] constexpr bool ends(std::span<const StartFile> files) const noexcept {
             return v >= files.size();
         }

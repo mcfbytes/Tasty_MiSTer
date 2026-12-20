@@ -13,4 +13,8 @@ std::optional<std::tm> local_now() noexcept {
     return local;
 }
 
+void reload_zone() noexcept {
+    ::tzset();
+}
+
 }

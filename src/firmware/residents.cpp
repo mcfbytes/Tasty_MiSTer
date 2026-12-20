@@ -8,6 +8,7 @@
 #include "handoff_root.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "os/host_probe.h"
 #include "svc/config.h"
 #include "svc/config_snapshot.h"
 
@@ -46,6 +47,8 @@ Residents::Residents(
           .stats = plat.stats
       }},
       fifo{device.open_cmd_fifo(plat, router)},
+      zone_watch{os::HostProbePaths{}.zone_file, w.zone_kick},
+      zone_follow{w.zone_kick},
       host_vitals{device.parts().wires.host_vitals.server(), plat.vfs.root_path()},
       diag_sampler{
           DiagSampler::Wiring{
@@ -110,17 +113,25 @@ std::optional<ProcessMain> Residents::make_process_main(
     xthread::ParkFds fds
 ) noexcept {
     const DeviceBlock::Parts p = device.parts();
+    const infra::OptRef<ZoneFollow> zone{zone_follow};
     return std::optional<ProcessMain>{
         std::in_place,
         p.session.owner,
         cx.wires.outcomes,
         std::move(fds),
-        p.wires.main_doorbells
+        p.wires.main_doorbells,
+        zone
     };
 }
 
 std::optional<DiagMain> Residents::make_diag_main(const MainCx&, xthread::ParkFds fds) noexcept {
-    return std::optional<DiagMain>{std::in_place, diag_sampler, host_vitals, std::move(fds)};
+    return std::optional<DiagMain>{
+        std::in_place,
+        diag_sampler,
+        host_vitals,
+        std::move(fds),
+        infra::OptRef<ZoneWatch>{zone_watch}
+    };
 }
 
 std::optional<UiMain> Residents::make_ui_main(const MainCx& cx, xthread::ParkFds fds) noexcept {

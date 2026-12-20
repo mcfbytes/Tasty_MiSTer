@@ -10,6 +10,7 @@
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
+#include "zone_follow.h"
 
 namespace mister::app {
 class SessionOwner;
@@ -29,7 +30,8 @@ public:
         app::SessionOwner& owner,
         const SeatOutcomes& outcomes,
         xthread::ParkFds fds,
-        infra::OptRef<const os::EpollSet> doorbells = {}
+        infra::OptRef<const os::EpollSet> doorbells = {},
+        infra::OptRef<ZoneFollow> zone = {}
     ) noexcept;
     ProcessMain(const ProcessMain&) = delete;
     ProcessMain& operator=(const ProcessMain&) = delete;
@@ -58,6 +60,7 @@ public:
 private:
     app::SessionOwner& owner_;
     const SeatOutcomes& outcomes_;
+    infra::OptRef<ZoneFollow> zone_;
     xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
