@@ -32,9 +32,9 @@ constexpr std::string_view kNoDocs = "No docs folder on the card";
 constexpr std::string_view kNoDocsValue = "No docs folder";
 
 app::CoreName running_core(const PageContext& ctx) {
-    if (!ctx.session.core_loaded || ctx.session.front_end || !ctx.identity)
+    if (!ctx.session.core_loaded || ctx.session.front_end)
         return {};
-    const std::optional<app::SessionIdentity> held = ctx.identity->copy();
+    const std::optional<app::SessionIdentity> held = ctx.identity.copy();
     return held ? held->core : app::CoreName{};
 }
 

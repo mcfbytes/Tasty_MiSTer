@@ -73,7 +73,7 @@ public:
     [[nodiscard]] HdPresence presence(const HdPresenceFacts& facts) const noexcept;
 
     void release_console() noexcept;
-    [[nodiscard]] std::uint32_t stale_drops() const noexcept;
+    [[nodiscard]] infra::Tally stale_drops() const noexcept;
 
 private:
     enum class Phase : std::uint8_t { Closed, Open, Intends, Covers };
@@ -136,10 +136,10 @@ private:
     Open open_sent_{};
     HdSurface surface_{};
     HdEpoch epoch_{};
-    std::uint32_t applies_seen_ = 0;
+    infra::Tally applies_seen_{};
     OutputSize out_{};
     HdUnder under_ = HdUnder::FrontEnd;
-    std::uint32_t stale_drops_ = 0;
+    infra::Tally stale_drops_{};
 
     std::optional<os::VtNumber> guarded_vt_{};
     std::optional<os::VtNumber> hushed_vt_{};

@@ -2,6 +2,7 @@
 #include "app/ladder_host_adapter.h"
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <utility>
 
@@ -138,7 +139,7 @@ Ex<proto::FileId> LadderHostAdapter::intern_path(std::string_view path, proto::F
     auto id = edges_.inbox.intern_file_path(path, size);
     if (!id)
         return std::unexpected(id.error());
-    ++edges_.tally.images_sized;
+    edges_.tally.images_sized.add();
     return *id;
 }
 
@@ -179,7 +180,7 @@ bool LadderHostAdapter::order_walk(proto::IoIndex slot, std::string_view path, p
         return false;
     WalkAsk ask{.slot = slot, .gen = gen};
     if (walk_ || !ask.path.assign(path)) {
-        ++edges_.tally.files_failed;
+        edges_.tally.files_failed.add();
         return false;
     }
     walk_ = std::move(ask);
@@ -207,7 +208,7 @@ bool LadderHostAdapter::order_savestates(std::string_view image, proto::ActKey g
         .act = gen
     };
     if (!service || !ask.rom_path.assign(image) || !edges_.save_state_asks->push(ask)) {
-        ++edges_.tally.savestate_refusals;
+        edges_.tally.savestate_refusals.add();
         return false;
     }
     return true;
@@ -260,6 +261,14 @@ bool LadderHostAdapter::boot_screen() {
     return edges_.config_cell.sample().value.bootscreen();
 }
 
+bool LadderHostAdapter::key_held(svc::EvdevCode code) {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    if (!edges_.held_keys)
+        return false;
+    const auto sample = edges_.held_keys->sample();
+    return sample && sample.value.contains(code);
+}
+
 bool LadderHostAdapter::start_nic(svc::NicLink link) {
     TASTY_SEAT_BODY(LadderHostAdapter);
     if (!edges_.nic)
@@ -270,6 +279,21 @@ bool LadderHostAdapter::start_nic(svc::NicLink link) {
     return edges_.nic->push(
         infra::make<svc::NicControl>(svc::NicControl::Start{.make = row->make_nic, .link = link})
     );
+}
+
+bool LadderHostAdapter::relink_nic(svc::NicLink link) {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    if (!edges_.nic)
+        return true;
+    const infra::OptRef<const cores::CoreFactory> row = edges_.negotiated.load_row();
+    if (!row || !row->has_nic())
+        return true;
+
+    const std::array relink{
+        infra::make<svc::NicControl>(svc::NicControl::Stop{}),
+        infra::make<svc::NicControl>(svc::NicControl::Start{.make = row->make_nic, .link = link})
+    };
+    return edges_.nic->push_all(relink);
 }
 
 void LadderHostAdapter::game_identified(

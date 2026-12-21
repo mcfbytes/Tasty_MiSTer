@@ -12,6 +12,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc {
 class Vfs;
@@ -32,8 +33,8 @@ class NvramUpload {
 public:
     struct Tally {
         TASTY_SEAT_EXEMPT(component);
-        std::uint32_t save_uploads = 0;
-        std::uint32_t save_upload_errors = 0;
+        infra::Tally save_uploads{};
+        infra::Tally save_upload_errors{};
     };
 
     struct SaveCtx {
@@ -64,7 +65,7 @@ public:
 
     [[nodiscard]] Tally tally() const noexcept;
 
-    void count_error() noexcept { ++tally_.save_upload_errors; }
+    void count_error() noexcept { tally_.save_upload_errors.add(); }
 
 private:
     [[nodiscard]] Ex<std::size_t> write_save_upload_(cores::ISaveUpload& up, std::string_view core);

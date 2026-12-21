@@ -103,7 +103,7 @@ struct SectorSize {
     }
 
     [[nodiscard]] constexpr SectorCount covering(proto::FileSize size) const noexcept {
-        return SectorCount::of(size.units_covering(proto::BlockSize{v}));
+        return SectorCount::of(proto::BlockSize{v}.blocks_covering(size));
     }
 
     [[nodiscard]] constexpr std::array<std::byte, 2> le_bytes() const noexcept {

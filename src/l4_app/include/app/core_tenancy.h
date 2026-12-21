@@ -29,6 +29,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "os/deadline.h"
 #include "proto/link/block_slots.h"
@@ -47,11 +48,11 @@ class CoreTenancy {
 public:
     struct Tally {
 
-        std::uint32_t stale_adopts = 0;
+        infra::Tally stale_adopts{};
 
-        std::uint32_t core_abandons = 0;
+        infra::Tally core_abandons{};
 
-        std::uint32_t core_shutdowns = 0;
+        infra::Tally core_shutdowns{};
     };
 
     enum class RetireEnd : std::uint8_t { Poll, Round, Adopt, Exit };
@@ -63,10 +64,9 @@ public:
         const os::IClock& clock;
         LogLane& log_lane;
         infra::OptRef<svc::IStorageLifecycle> storage_life{};
-        infra::OptRef<pcm::MailboxRelay> mailbox{};
+        pcm::MailboxRelay& mailbox;
         infra::OptRef<DiskRelays> disks{};
-
-        infra::OptRef<svc::disc::DiscReadService> discs{};
+        svc::disc::DiscReadService& discs;
     };
 
     explicit CoreTenancy(const Wiring& g) noexcept;
@@ -122,9 +122,9 @@ private:
     const os::IClock& clock_;
     LogLane::Producer log_lane_;
     const infra::OptRef<svc::IStorageLifecycle> storage_life_;
-    const infra::OptRef<pcm::MailboxRelay> mailbox_;
+    pcm::MailboxRelay& mailbox_;
     const infra::OptRef<DiskRelays> disks_;
-    const infra::OptRef<svc::disc::DiscReadService> discs_;
+    svc::disc::DiscReadService& discs_;
 
     infra::OptRef<cores::Core> current_{};
     proto::CoreBaySlot adopted_slot_ = proto::LinkOp::AdoptCore::kNoSlot;

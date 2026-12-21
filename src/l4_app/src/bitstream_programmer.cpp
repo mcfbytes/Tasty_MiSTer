@@ -64,16 +64,15 @@ BitstreamProgrammer::VfsSourceImage::VfsSourceImage(
       buf_(buf) {}
 
 Ex<std::span<std::byte>> BitstreamProgrammer::VfsSourceImage::read_at(
-    os::SeekOffset at,
+    os::FileOffset at,
     std::span<std::byte> into
 ) {
     TASTY_SEAT_BODY(VfsSourceImage);
     if (auto o = open_(); !o)
         return std::unexpected(o.error());
-    const auto start = at.from_start();
-    if (!start || proto::FileSize::of(*start) >= win_.length)
+    const proto::FileSize from = at - proto::kFileStart;
+    if (from >= win_.length)
         return into.first(0);
-    const proto::FileSize from = proto::FileSize::of(*start);
     const auto n = std::min(win_.length - from, proto::FileSize::of(into));
     const std::span<std::byte> part = infra::affine::first(into, n);
     if (auto r = stream_read(*src_.f, win_.base + from, part); !r)

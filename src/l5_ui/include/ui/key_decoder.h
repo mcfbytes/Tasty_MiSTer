@@ -14,6 +14,7 @@
 #include "proto/types.h"
 #include "svc/types.h"
 #include "ui/ui_event.h"
+#include "infra/tally.h"
 
 namespace mister::os {
 class IClock;
@@ -51,7 +52,7 @@ public:
 
     bool pending() const noexcept { return !ring_.empty() || db_pending_.has_value(); }
 
-    std::uint32_t dropped() const noexcept { return dropped_; }
+    infra::Tally dropped() const noexcept { return dropped_; }
 
     std::uint16_t repeat_depth() const noexcept { return hold_cnt_; }
 
@@ -129,7 +130,7 @@ private:
     bool ini_select_ = false;
     bool repeat_all_ = false;
     infra::EnumSet<ModKey> mod_down_{};
-    std::uint32_t dropped_ = 0;
+    infra::Tally dropped_{};
 
     proto::KeyCode last_seen_{};
     std::optional<proto::KeyCode> db_pending_;

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::infra::xthread {
 
@@ -35,6 +36,8 @@ public:
     }
 
     void set(std::uint32_t n) noexcept { v_.store(n, std::memory_order_relaxed); }
+
+    void set(infra::Tally n) noexcept { set(n.v); }
 
     [[nodiscard]] std::uint32_t get() const noexcept { return v_.load(std::memory_order_relaxed); }
 

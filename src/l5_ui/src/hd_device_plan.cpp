@@ -11,6 +11,7 @@
 #include "infra/ascii.h"
 #include "infra/decimal_text.h"
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "infra/parse_int.h"
 #include "svc/config/setting_read.h"
 #include "svc/config/setting_traits.h"
@@ -207,11 +208,6 @@ Row toggle(std::string_view label, bool on) {
     r.steps = true;
     return r;
 }
-
-struct FactWords {
-    std::string_view help;
-    svc::SettingId key = svc::SettingId::kCount;
-};
 
 }
 
@@ -766,28 +762,47 @@ RowCx HdDevicePlan::row_cx() const {
 
 Footnote HdDevicePlan::footnote(const IRow& focused) const {
     TASTY_SEAT_BODY(HdDevicePlan);
+
+    struct FactWords {
+        Fact fact;
+        std::string_view help;
+        svc::SettingId key = svc::SettingId::kCount;
+    };
+
     constexpr std::array<FactWords, infra::ordinal(Fact::Count)> kWords{{
-        {.help = "What kind of device this is."},
-        {.help = "How the device reaches MiSTer."},
-        {.help = "The vendor and product ids."},
-        {.help = "Where the button map comes from: the default, its own file or a database."},
-        {.help = "The player slot the device holds now."},
-        {.help = "The level the device reports over Bluetooth."},
-        {.help = "Shows this device's buttons and sticks live."},
-        {.help = "Define this device's buttons with the device alone."},
-        {.help = "Left/Right picks the player; Select locks or unlocks.",
+        {.fact = Fact::Kind, .help = "What kind of device this is."},
+        {.fact = Fact::Connection, .help = "How the device reaches MiSTer."},
+        {.fact = Fact::Ids, .help = "The vendor and product ids."},
+        {.fact = Fact::Map,
+         .help = "Where the button map comes from: the default, its own file or a database."},
+        {.fact = Fact::Player, .help = "The player slot the device holds now."},
+        {.fact = Fact::Battery, .help = "The level the device reports over Bluetooth."},
+        {.fact = Fact::Test, .help = "Shows this device's buttons and sticks live."},
+        {.fact = Fact::Define, .help = "Define this device's buttons with the device alone."},
+        {.fact = Fact::Lock,
+         .help = "Left/Right picks the player; Select locks or unlocks.",
          .key = svc::SettingId::Player1Controller},
-        {.help = "This mouse drives the core's spinner.", .key = svc::SettingId::SpinnerVid},
-        {.help = "Each node of this device becomes its own controller.",
+        {.fact = Fact::Spinner,
+         .help = "This mouse drives the core's spinner.",
+         .key = svc::SettingId::SpinnerVid},
+        {.fact = Fact::Separate,
+         .help = "Each node of this device becomes its own controller.",
          .key = svc::SettingId::NoMergeVidpid},
-        {.help = "This device keeps a button map apart from same-model devices.",
+        {.fact = Fact::OwnMap,
+         .help = "This device keeps a button map apart from same-model devices.",
          .key = svc::SettingId::ControllerUniqueMapping},
-        {.help = "Left/Right sets the stick dead zone; Select saves it.",
+        {.fact = Fact::DeadZone,
+         .help = "Left/Right sets the stick dead zone; Select saves it.",
          .key = svc::SettingId::Deadzone},
-        {.help = "This keyboard's keys play as a joystick.",
+        {.fact = Fact::UseJoystick,
+         .help = "This keyboard's keys play as a joystick.",
          .key = svc::SettingId::KeyboardAsJoystick},
-        {.help = "Select twice removes this device's own button map files."},
+        {.fact = Fact::Forget, .help = "Select twice removes this device's own button map files."},
     }};
+    static_assert(
+        infra::rows_are_ordinal<infra::ordinal(Fact::Count)>(kWords, &FactWords::fact),
+        "kWords: one row per Fact, each naming its own Fact"
+    );
     Footnote note = access_.footnote(focused);
     for (std::size_t i = 0; i < owned_.size() && i < kWords.size(); ++i) {
         if (owned_[i].get() != &focused)

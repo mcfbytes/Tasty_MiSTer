@@ -79,7 +79,7 @@ void ProcessTitle::write(std::string_view title) noexcept {
     std::size_t n = title.size();
     if (n + 1 > cap) {
         n = cap - 1;
-        ++truncations_;
+        truncations_.add();
     }
     std::memcpy(region_.data(), title.data(), n);
     region_[n] = '\0';

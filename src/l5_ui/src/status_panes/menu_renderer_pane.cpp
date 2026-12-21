@@ -138,7 +138,9 @@ auto MenuRendererPane::do_line(const StatusPaneParts& parts, RenItem item, PaneU
                 return std::string{s.fps.text().view()} + " fps";
             });
         case RenItem::Skipped:
-            return reported("Skipped frames", [](const Status& s) { return digits(s.skipped); });
+            return reported("Skipped frames", [](const Status& s) {
+                return std::string{s.skipped.text().view()};
+            });
         case RenItem::Render:
             return reported("Render time", [](const Status& s) {
                 return timing_text(s.render_us);

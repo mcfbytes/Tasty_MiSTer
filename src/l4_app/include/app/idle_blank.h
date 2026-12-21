@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/deadline.h"
 #include "os/raw_monotonic_clock.h"
 
@@ -27,15 +28,15 @@ public:
 
     bool enabled() const noexcept { return minutes_ != std::chrono::minutes{}; }
 
-    std::uint32_t blanks() const noexcept { return blanks_; }
+    infra::Tally blanks() const noexcept { return blanks_; }
 
-    std::uint32_t wakes() const noexcept { return wakes_; }
+    infra::Tally wakes() const noexcept { return wakes_; }
 
 private:
     os::Deadline deadline_{os::Deadline::immediate()};
-    std::uint32_t last_activity_ = 0;
-    std::uint32_t blanks_ = 0;
-    std::uint32_t wakes_ = 0;
+    infra::Tally last_activity_{};
+    infra::Tally blanks_{};
+    infra::Tally wakes_{};
     std::chrono::minutes minutes_{};
     bool armed_ = false;
     bool blanked_ = false;

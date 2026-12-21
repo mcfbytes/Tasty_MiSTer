@@ -18,7 +18,7 @@ Ex<void> I2cBreaker::open(unsigned bus, os::I2cAddr addr) {
 Ex<std::uint8_t> I2cBreaker::read(os::I2cAddr addr, os::I2cReg reg) {
     TASTY_SEAT_BODY(I2cBreaker);
     if (open_) {
-        ++refused_;
+        refused_.add();
         return std::unexpected(addr.refusal(Errc::would_block, ERR_SITE()));
     }
     auto r = inner_.read(addr, reg);
@@ -29,7 +29,7 @@ Ex<std::uint8_t> I2cBreaker::read(os::I2cAddr addr, os::I2cReg reg) {
 Ex<void> I2cBreaker::write(os::I2cAddr addr, os::I2cReg reg, std::uint8_t val) {
     TASTY_SEAT_BODY(I2cBreaker);
     if (open_) {
-        ++refused_;
+        refused_.add();
         return std::unexpected(addr.refusal(Errc::would_block, ERR_SITE()));
     }
     auto r = inner_.write(addr, reg, val);
@@ -56,7 +56,7 @@ void I2cBreaker::note(
 
     if (e == nullptr || e->code != Errc::io)
         return;
-    ++failures_;
+    failures_.add();
     const std::uint16_t detail = e->detail > 0xFFFFu ? std::uint16_t{0xFFFF}
                                                      : static_cast<std::uint16_t>(e->detail);
     const OsErrno err{detail};
@@ -65,7 +65,7 @@ void I2cBreaker::note(
         first_ = Failure{addr, write, reg, err};
     if (++run_ >= kTripAfter && !open_) {
         open_ = true;
-        ++trips_;
+        trips_.add();
     }
 }
 

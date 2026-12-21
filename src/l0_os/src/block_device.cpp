@@ -17,12 +17,12 @@
 
 namespace mister::os {
 
-Ex<std::uint64_t> BlockDevice::size_bytes() const noexcept {
+Ex<FileSize> BlockDevice::size_bytes() const noexcept {
     unsigned long long blksize = 0;
     if (::ioctl(fd_, BLKGETSIZE64, &blksize) < 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
-    return static_cast<std::uint64_t>(blksize);
+    return FileSize{static_cast<std::uint64_t>(blksize)};
 }
 
 }

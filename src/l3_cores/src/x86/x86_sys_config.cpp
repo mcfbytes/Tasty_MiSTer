@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "cores/config_codec.h"
+#include "cores/config_stem.h"
 #include "cores/x86/x86_sys_config_codec.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
@@ -60,6 +61,7 @@ ConfigSlotCount X86SysConfigCodec::slot_count() const noexcept {
 }
 
 FixedStr<kConfigNameChars, StrFit::Clip> X86SysConfigCodec::file_name(
+    ConfigStem,
     ConfigSlot slot
 ) const noexcept {
     TASTY_SEAT_BODY(X86SysConfigCodec);

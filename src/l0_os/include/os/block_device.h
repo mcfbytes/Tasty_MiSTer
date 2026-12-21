@@ -6,6 +6,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/types.h"
 
 namespace mister::os {
 
@@ -15,7 +16,7 @@ class BlockDevice {
 public:
     [[nodiscard]] static BlockDevice borrow(int fd) noexcept { return BlockDevice{fd}; }
 
-    [[nodiscard]] Ex<std::uint64_t> size_bytes() const noexcept;
+    [[nodiscard]] Ex<FileSize> size_bytes() const noexcept;
 
 private:
     explicit BlockDevice(int fd) noexcept : fd_(fd) {}

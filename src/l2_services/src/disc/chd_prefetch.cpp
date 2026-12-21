@@ -372,16 +372,16 @@ PrefetchState ChdPrefetch::state() const noexcept {
 
 PrefetchCounters ChdPrefetch::counters() const noexcept {
     PrefetchCounters c;
-    c.hits = hits_.get();
-    c.misses = misses_.get();
-    c.decodes = decodes_.get();
-    c.seeks = seeks_.get();
+    c.hits = infra::Tally{hits_.get()};
+    c.misses = infra::Tally{misses_.get()};
+    c.decodes = infra::Tally{decodes_.get()};
+    c.seeks = infra::Tally{seeks_.get()};
 
-    c.drops = chan_.breaches() + media_.breaches();
-    c.errors = errors_.get();
+    c.drops = infra::Tally{chan_.breaches()}.sum(infra::Tally{media_.breaches()});
+    c.errors = infra::Tally{errors_.get()};
     c.state = state();
     c.decode_us = decode_us_.get();
-    c.evictions = evictions_.get();
+    c.evictions = infra::Tally{evictions_.get()};
     return c;
 }
 

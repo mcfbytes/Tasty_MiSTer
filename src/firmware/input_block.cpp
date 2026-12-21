@@ -142,6 +142,8 @@ std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputW
             .players_reset = infra::OptRef<const xthread::WakeFlag>{w.wires.players_reset_},
             .notice = infra::OptRef<app::input::InputNoticeCell>{w.wires.input_notice_},
             .core_frames = infra::OptRef<const app::CoreFrameCell>{w.core_frames},
+            .held_keys = infra::OptRef<app::input::HeldKeysCell>{w.wires.held_keys_},
+            .options = infra::OptRef<const app::OptionCell>{w.options},
         }
     };
 }

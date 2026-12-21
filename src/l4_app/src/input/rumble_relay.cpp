@@ -23,7 +23,7 @@ void RumbleRelay::refresh() noexcept {
         seen_[p].pad = now.pads[p];
         seen_[p].word = hal::LinkWord{};
         if (held != hal::LinkWord{} && now.players.contains(p)) {
-            ++reapplied_;
+            reapplied_.add();
             apply_(p, held);
         }
     }
@@ -42,11 +42,11 @@ void RumbleRelay::on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept
     TASTY_SEAT_BODY(RumbleRelay);
     const auto held = seen_.find(player);
     if (!held) {
-        ++out_of_range_;
+        out_of_range_.add();
         return;
     }
     if (word == held->word) {
-        ++repeats_;
+        repeats_.add();
         return;
     }
     apply_(player, word);
@@ -56,19 +56,20 @@ void RumbleRelay::apply_(svc::PlayerIndex player, hal::LinkWord word) noexcept {
     const proto::user_io::RumbleMotors m = proto::user_io::rumble_motors(word);
     switch (out_.rumble(player, m)) {
         case svc::input::RumbleApply::NoDevice:
-            ++no_device_;
+            no_device_.add();
             return;
         case svc::input::RumbleApply::Applied:
-            ++applied_;
+            applied_.add();
             break;
         case svc::input::RumbleApply::Failed:
 
-            if (failures_++ == 0)
+            if (failures_ == infra::Tally{})
                 diag_.appendf(
                     "{\"t\":\"rumble_fail\",\"player\":%s,\"word\":%s}",
                     player.text().c_str(),
                     word.text().c_str()
                 );
+            failures_.add();
             break;
     }
     seen_[player].word = word;

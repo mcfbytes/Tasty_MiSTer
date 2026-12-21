@@ -104,8 +104,7 @@ app::hd::PageDescription::Row HdMediaPlan::slot_row_(
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Submenu;
     std::string label = hd_label(it.label);
-    const std::optional<app::SlotHolding> held = ctx_.core ? ctx_.core->holding(row, conf_gen_)
-                                                           : std::nullopt;
+    const std::optional<app::SlotHolding> held = ctx_.core.holding(row, conf_gen_);
     if (held && held->source == app::SlotSource::Start)
         label.append(kBootFile);
     (void)r.label.assign(label);

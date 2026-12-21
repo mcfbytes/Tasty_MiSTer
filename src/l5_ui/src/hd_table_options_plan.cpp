@@ -243,7 +243,7 @@ Transition HdTableRows::ActionRow::on_yes() {
     TASTY_SEAT_BODY(ActionRow);
     const cores::OptionRow::ActionArm* a = row_at(*owner_.table_, index_).decl->action_arm();
     if (a != nullptr && a->core_act) {
-        owner_.set_option_(index_, proto::FieldValue{});
+        (void)owner_.set_option_(index_, proto::FieldValue{});
         if (a->arms_reset)
             owner_.armed_ = true;
         return Transition::pop();
@@ -293,16 +293,17 @@ HdTableRows::HdTableRows(const Spec& spec)
 HdTableRows::~HdTableRows() = default;
 
 template <class A>
-void HdTableRows::push_op_(const A& op) {
+bool HdTableRows::push_op_(const A& op) {
     if (!ctx_.link_tx || !ctx_.link_tx->push(op)) {
         refusals_.add();
-        return;
+        return false;
     }
     published_.add();
+    return true;
 }
 
-void HdTableRows::set_option_(proto::OptionRowIndex row, proto::FieldValue choice) {
-    push_op_(proto::LinkOp::SetCoreOption{.row = row, .choice = choice});
+bool HdTableRows::set_option_(proto::OptionRowIndex row, proto::FieldValue choice) {
+    return push_op_(proto::LinkOp::SetCoreOption{.row = row, .choice = choice});
 }
 
 std::unique_ptr<IRow> HdTableRows::link_row_(const cores::OptionRow& d) const {
@@ -416,7 +417,9 @@ void HdTableRows::step_cycle_(proto::OptionRowIndex index, CycleDir dir) {
         refusals_.add();
         return;
     }
-    set_option_(index, *next);
+
+    if (set_option_(index, *next) && cycle->relinks_nic)
+        ask_relink_(*next);
     if (cycle->arms_reset)
         armed_ = true;
 }
@@ -449,6 +452,14 @@ void HdTableRows::ask_mount_(proto::IoIndex slot, std::string_view path) {
 
 void HdTableRows::ask_reset_(proto::ResetEdge edge) {
     if (!ask_core_reset(ctx_.ui_requests, edge, conf_gen_)) {
+        refusals_.add();
+        return;
+    }
+    published_.add();
+}
+
+void HdTableRows::ask_relink_(proto::FieldValue choice) {
+    if (!ask_nic_relink(ctx_.ui_requests, choice, conf_gen_)) {
         refusals_.add();
         return;
     }

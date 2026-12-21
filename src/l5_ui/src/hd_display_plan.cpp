@@ -123,7 +123,7 @@ infra::Tally HdDisplayPlan::refusals() const noexcept {
     return refusals_.sum(access_.refusals());
 }
 
-std::uint32_t HdDisplayPlan::commands_published() const noexcept {
+infra::Tally HdDisplayPlan::commands_published() const noexcept {
     TASTY_SEAT_BODY(HdDisplayPlan);
     return published_;
 }
@@ -179,7 +179,7 @@ void HdDisplayPlan::step(svc::SettingId id, CycleDir dir) {
             id,
             svc::SettingEdit::assign(svc::SettingValue::number(svc::SettingNumber{next}))
         ))
-        ++published_;
+        published_.add();
     follow_settings_();
 }
 
@@ -207,7 +207,7 @@ Transition HdDisplayPlan::HdMenuOffAction::on_yes() {
         svc::SettingNumber::of_enum(app::OsdStyle::Classic)
     );
     if (plan_.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic)))
-        ++plan_.published_;
+        plan_.published_.add();
     plan_.style_.choose_classic();
     return Transition::close_all();
 }

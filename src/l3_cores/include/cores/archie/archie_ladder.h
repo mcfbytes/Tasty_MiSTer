@@ -74,6 +74,9 @@ private:
         Rom = 3,
         Cmos = 4,
         Release = 5,
+        Disk0 = 6,
+        Disk1 = 7,
+        DiskPick = 8,
         Done = LadderPc::kDone,
     };
 
@@ -81,18 +84,23 @@ private:
 
     void restore_();
     [[nodiscard]] Ex<bool> bind_rom_();
+
+    [[nodiscard]] Ex<bool> bind_disk_(IoIndex slot, Rung next);
     [[nodiscard]] Ex<bool> rom_rung_();
     [[nodiscard]] Ex<bool> cmos_rung_();
 
     [[nodiscard]] std::string cmos_path_() const;
     [[nodiscard]] std::vector<std::uint8_t> read_cmos_() const;
 
-    [[nodiscard]] std::string& rom_path_() noexcept {
-        return infra::at_index(paths_, ArchieCore::kRomSlot.block_slot());
+    [[nodiscard]] std::string& rom_path_() noexcept { return slot_path_(ArchieCore::kRomSlot); }
+
+    [[nodiscard]] std::string& slot_path_(IoIndex slot) noexcept {
+        return infra::at_index(paths_, slot.block_slot());
     }
 
     Rung rung_ = Rung::Done;
     bool boots_ = false;
+    std::optional<IoIndex> pick_{};
     std::string config_;
     std::optional<PayloadPieces> cmos_{};
     bool cmos_read_ = false;

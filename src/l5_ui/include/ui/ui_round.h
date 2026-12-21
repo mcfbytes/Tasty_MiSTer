@@ -212,11 +212,11 @@ public:
     void on(const app::input::RawKeyEdge& edge) noexcept override;
     bool misrouted(const proto::LinkEvent& m) noexcept;
 
-    std::uint32_t link_event_misrouted() const noexcept { return link_event_misrouted_; }
+    infra::Tally link_event_misrouted() const noexcept { return link_event_misrouted_; }
 
     const app::InfoDecoder& info_decoder() const noexcept { return info_; }
 
-    std::uint32_t host_samples() const noexcept { return samples_; }
+    infra::Tally host_samples() const noexcept { return samples_; }
 
     struct HeaderFacts {
         TASTY_SEAT_EXEMPT(component);
@@ -248,15 +248,15 @@ public:
 
     bool take_link(const proto::LinkEvent& ev) noexcept override;
 
-    std::uint32_t ticks() const noexcept { return ticks_; }
+    infra::Tally ticks() const noexcept { return ticks_; }
 
-    std::uint32_t pumps() const noexcept { return pumps_; }
+    infra::Tally pumps() const noexcept { return pumps_; }
 
-    std::uint32_t keys_drained() const noexcept { return keys_drained_; }
+    infra::Tally keys_drained() const noexcept { return keys_drained_; }
 
-    std::uint32_t tx_drops() const noexcept { return ui_tx_drops_; }
+    infra::Tally tx_drops() const noexcept { return ui_tx_drops_; }
 
-    std::uint32_t visibility_publishes() const noexcept { return vis_pubs_; }
+    infra::Tally visibility_publishes() const noexcept { return vis_pubs_; }
 
     const app::UiPageCell& page_cell() const noexcept { return page_cell_; }
 
@@ -269,11 +269,11 @@ public:
 
     infra::Tally button_injections() const noexcept { return button_injects_; }
 
-    std::uint32_t bt_route_refusals() const noexcept { return bt_route_refusals_; }
+    infra::Tally bt_route_refusals() const noexcept { return bt_route_refusals_; }
 
-    std::uint32_t user_resets_asked() const noexcept { return user_resets_asked_; }
+    infra::Tally user_resets_asked() const noexcept { return user_resets_asked_; }
 
-    std::uint32_t user_reset_refusals() const noexcept { return user_reset_refusals_; }
+    infra::Tally user_reset_refusals() const noexcept { return user_reset_refusals_; }
 
     infra::Tally rescue_holds() const noexcept { return rescue_holds_; }
 
@@ -342,9 +342,9 @@ private:
 
     PanelButtons buttons_{};
     infra::Tally button_injects_{};
-    std::uint32_t bt_route_refusals_ = 0;
-    std::uint32_t user_resets_asked_ = 0;
-    std::uint32_t user_reset_refusals_ = 0;
+    infra::Tally bt_route_refusals_{};
+    infra::Tally user_resets_asked_{};
+    infra::Tally user_reset_refusals_{};
 
     MenuKeyHold menu_hold_{};
     infra::Tally rescue_holds_{};
@@ -372,8 +372,8 @@ private:
     infra::OptRef<const app::HpsFramebuffer> fb_{};
     infra::OptRef<const app::IOutputGeometry> output_{};
     app::LinkTxChannel<SeatTag::Ui>& ui_tx_;
-    std::uint32_t ui_tx_drops_ = 0;
-    std::uint32_t link_event_misrouted_ = 0;
+    infra::Tally ui_tx_drops_{};
+    infra::Tally link_event_misrouted_{};
 
     bool boot_rescue_ = false;
     const os::IClock& clock_;
@@ -394,16 +394,16 @@ private:
     bool alt_ini_ = false;
 
     os::Deadline header_clock_due_ = os::Deadline::immediate();
-    std::uint32_t samples_ = 0;
+    infra::Tally samples_{};
     proto::LinkOp::OsdShow last_show_ = proto::LinkOp::OsdShow::Off;
     proto::OsdTarget last_target_ = proto::OsdTarget::All;
 
     app::input::KeyFocus last_focus_ = app::input::KeyFocus::Core;
     bool vis_unlatched_ = false;
-    std::uint32_t ticks_ = 0;
-    std::uint32_t pumps_ = 0;
-    std::uint32_t keys_drained_ = 0;
-    std::uint32_t vis_pubs_ = 0;
+    infra::Tally ticks_{};
+    infra::Tally pumps_{};
+    infra::Tally keys_drained_{};
+    infra::Tally vis_pubs_{};
     app::UiPageCell page_cell_{};
 
     FrontEndBackground front_end_;

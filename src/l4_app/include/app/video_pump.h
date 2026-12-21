@@ -31,6 +31,7 @@
 #include "app/vrr_link.h"
 #include "infra/xthread/coworker.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "os/clock.h"
 #include "os/uinput_remote.h"
@@ -149,9 +150,9 @@ public:
 
     void resample_geometry() noexcept { video_->request_force_sample(); }
 
-    std::uint32_t geometry_polls() const noexcept { return geo_polls_; }
+    infra::Tally geometry_polls() const noexcept { return geo_polls_; }
 
-    std::uint32_t geometry_edges() const noexcept { return load_.geo_edges; }
+    infra::Tally geometry_edges() const noexcept { return load_.geo_edges; }
 
     void publish_scaling_policy() noexcept;
 
@@ -237,7 +238,7 @@ private:
         bool edid_dvi = false;
 
         std::optional<svc::IniScope::VideoMode> core_mode_sent{};
-        std::uint32_t geo_edges = 0;
+        infra::Tally geo_edges{};
         svc::Generation geo_gen_seen{};
 
         VrrLink vrr{};
@@ -380,7 +381,7 @@ private:
 
     std::optional<StagedMode> staged_{};
     std::optional<os::RawMonotonicClock::time_point> last_apply_{};
-    std::uint32_t geo_polls_ = 0;
+    infra::Tally geo_polls_{};
 
     ScalingDesk scaling_{};
 

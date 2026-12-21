@@ -50,6 +50,7 @@
 #include "app/link_session.h"
 #include "app/input/device_roster.h"
 #include "app/input/input_notice.h"
+#include "app/input/held_keys_cell.h"
 #include "app/input/joymap_ends.h"
 #include "app/input/key_focus.h"
 #include "app/link_tx_channel.h"
@@ -142,7 +143,6 @@
 #include "svc/file_slot_backend.h"
 #include "svc/save_stage_keeper.h"
 #include "svc/storage_service.h"
-#include "svc/disc/unbound_disc.h"
 #include "surface_block.h"
 
 namespace mister::fw {

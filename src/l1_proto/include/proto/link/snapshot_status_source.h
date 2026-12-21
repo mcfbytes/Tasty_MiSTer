@@ -7,6 +7,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "hal/sys_block.h"
 #include "proto/build_generation.h"
 #include "proto/link/status_change.h"
@@ -24,16 +25,16 @@ public:
 
     [[nodiscard]] Ex<std::optional<StatusRead>> take(StatusChange) noexcept override;
 
-    [[nodiscard]] std::uint32_t adopted() const noexcept { return adopted_; }
+    [[nodiscard]] infra::Tally adopted() const noexcept { return adopted_; }
 
-    [[nodiscard]] std::uint32_t stale() const noexcept { return stale_; }
+    [[nodiscard]] infra::Tally stale() const noexcept { return stale_; }
 
 private:
     infra::OptRef<const StatusSnapshotCell> src_{};
     StatusSnapshotCell::Reader reader_{};
     BuildGeneration gen_{};
-    std::uint32_t adopted_ = 0;
-    std::uint32_t stale_ = 0;
+    infra::Tally adopted_{};
+    infra::Tally stale_{};
     StatusSnapshot scratch_{};
 };
 

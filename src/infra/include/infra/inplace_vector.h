@@ -80,6 +80,8 @@ public:
 
     constexpr void clear() noexcept { size_ = 0; }
 
+    constexpr void pop_back() noexcept { --size_; }
+
     friend constexpr bool operator==(const InplaceVector& a, const InplaceVector& b) noexcept
         requires std::equality_comparable<T>
     {

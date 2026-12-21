@@ -7,6 +7,7 @@
 
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
 #include "proto/link/core_session.h"
@@ -38,13 +39,13 @@ public:
 
     [[nodiscard]] bool active() const noexcept { return session_.conf_str_window_open(); }
 
-    [[nodiscard]] std::uint32_t reads() const noexcept { return reads_; }
+    [[nodiscard]] infra::Tally reads() const noexcept { return reads_; }
 
-    [[nodiscard]] std::uint32_t intern_refusals() const noexcept { return intern_refusals_; }
+    [[nodiscard]] infra::Tally intern_refusals() const noexcept { return intern_refusals_; }
 
-    [[nodiscard]] std::uint32_t lost() const noexcept { return lost_; }
+    [[nodiscard]] infra::Tally lost() const noexcept { return lost_; }
 
-    [[nodiscard]] std::uint32_t accept_refusals() const noexcept { return accept_refusals_; }
+    [[nodiscard]] infra::Tally accept_refusals() const noexcept { return accept_refusals_; }
 
 private:
     [[nodiscard]] Ex<std::size_t> read_() noexcept;
@@ -61,10 +62,10 @@ private:
     std::size_t pending_len_ = 0;
     bool pending_ = false;
     BindGeneration pending_gen_{};
-    std::uint32_t reads_ = 0;
-    std::uint32_t intern_refusals_ = 0;
-    std::uint32_t lost_ = 0;
-    std::uint32_t accept_refusals_ = 0;
+    infra::Tally reads_{};
+    infra::Tally intern_refusals_{};
+    infra::Tally lost_{};
+    infra::Tally accept_refusals_{};
 };
 
 }

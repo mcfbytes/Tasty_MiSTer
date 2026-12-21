@@ -58,7 +58,7 @@ public:
         return refusals_;
     }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
 private:
     RowIndex reset_row() const noexcept { return row_after(RowCount::of(table_->labels.count)); }
@@ -74,7 +74,7 @@ private:
     RowIndex sel_{};
     RowIndex first_row_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

@@ -58,8 +58,9 @@ void ReplayGate::tick(
     blk_seen_ = late.count;
     const StatusMicros late_max{late.max_us};
     if (level_ == ReplayLevel::Running
-        && (late.count - run_.blk_base != status_.blk_late || late_max > status_.blk_late_max_us)) {
-        status_.blk_late = late.count - run_.blk_base;
+        && (blk_seen_.since(run_.blk_base) != status_.blk_late
+            || late_max > status_.blk_late_max_us)) {
+        status_.blk_late = blk_seen_.since(run_.blk_base);
         status_.blk_late_max_us = std::max(status_.blk_late_max_us, late_max);
         dirty_ = true;
     }
@@ -88,7 +89,7 @@ void ReplayGate::tick(
     if (level_ == ReplayLevel::AwaitPowerOn)
         return;
     if (!ready) {
-        ++status_.held_rounds;
+        status_.held_rounds.add();
         run_.tick.reset();
         run_.gap = {};
         return;
@@ -125,7 +126,7 @@ bool ReplayGate::sample_ref_() noexcept {
     if (status_.ref == ReplayRef::Counter) {
         const auto r = read_counter_();
         if (!r || !r->supported) {
-            ++status_.link_errors;
+            status_.link_errors.add();
             return false;
         }
         step = run_.ref.sample(wrap_(*r), now_, dating_());
@@ -207,14 +208,14 @@ bool ReplayGate::due_(const ReplayMsg::Input& r) const noexcept {
 }
 
 void ReplayGate::note_late_(MoviePosition first) noexcept {
-    ++status_.late;
+    status_.late.add();
     if (status_.first_late_frame.has_value() && *status_.first_late_frame >= MoviePosition{})
         return;
     status_.first_late_frame = first;
     status_.late_gap_us = us_of(run_.gap);
     status_.late_into_us = us_of(into_frame_());
     status_.late_edge_us = us_of(run_.ref.edge_gap());
-    status_.late_depth = queued_.value_or(0);
+    status_.late_depth.set(infra::Tally{queued_.value_or(0)});
 }
 
 void ReplayGate::note_gap_() noexcept {
@@ -240,7 +241,7 @@ void ReplayGate::apply_(const ReplayMsg::Input& r) noexcept {
     const WideMovieFrame last = wide_frame(r.last);
     run_.covered = std::max(run_.covered, last);
     if (pre_epoch_(r.first)) {
-        ++status_.pre_epoch;
+        status_.pre_epoch.add();
         write_(r);
         return;
     }
@@ -249,7 +250,7 @@ void ReplayGate::apply_(const ReplayMsg::Input& r) noexcept {
         ? run_.mf
         : run_.mf - MovieSpan{1};
     if (last < level) {
-        ++status_.lost;
+        status_.lost.add();
         return note_late_(r.first);
     }
     if (first < run_.mf) {
@@ -257,10 +258,12 @@ void ReplayGate::apply_(const ReplayMsg::Input& r) noexcept {
     } else {
         const StatusMicros us = us_of(into_frame_());
         if (since_offset_() > kSlipNs)
-            ++status_.delayed;
-        status_.apply_min_us = status_.on_time == 0 ? us : std::min(status_.apply_min_us, us);
+            status_.delayed.add();
+        status_.apply_min_us = status_.on_time == infra::Tally{}
+            ? us
+            : std::min(status_.apply_min_us, us);
         status_.apply_max_us = std::max(status_.apply_max_us, us);
-        ++status_.on_time;
+        status_.on_time.add();
     }
     write_(r);
 }
@@ -309,11 +312,11 @@ void ReplayGate::force_release_(svc::PlayerMask ports) noexcept {
 
 void ReplayGate::count_write_(const Ex<bool>& out, std::uint32_t held_before) noexcept {
     if (!out) {
-        ++status_.link_errors;
+        status_.link_errors.add();
     } else if (w_.emitter.pad_facts_held() != held_before) {
-        ++status_.pad_held;
+        status_.pad_held.add();
     } else if (*out) {
-        ++status_.writes;
+        status_.writes.add();
     }
 }
 
@@ -356,13 +359,13 @@ void ReplayGate::on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h) noexcept 
         || ctrl_.op != ReplayOp::Play
         || ctrl_.gen != h.gen
         || !facts) {
-        ++status_.stale;
+        status_.stale.add();
         status_.gen = h.gen;
         status_.end = ReplayEnd::Refused;
         dirty_ = true;
         return;
     }
-    const std::uint32_t stale = status_.stale;
+    const infra::Tally stale = status_.stale;
     status_ = ReplayStatus{};
     status_.stale = stale;
     status_.gen = h.gen;
@@ -381,7 +384,7 @@ void ReplayGate::on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h) noexcept 
 void ReplayGate::on(const ReplayMsg::Input& r, const ReplayMsg::Head& h) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ == ReplayLevel::Idle || h.gen != gen_ || r.last < r.first) {
-        ++status_.stale;
+        status_.stale.add();
         dirty_ = true;
         return;
     }
@@ -393,7 +396,7 @@ void ReplayGate::on(const ReplayMsg::Input& r, const ReplayMsg::Head& h) noexcep
 void ReplayGate::on(const ReplayMsg::End& e, const ReplayMsg::Head& h) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ == ReplayLevel::Idle || h.gen != gen_) {
-        ++status_.stale;
+        status_.stale.add();
         dirty_ = true;
         return;
     }
@@ -402,7 +405,7 @@ void ReplayGate::on(const ReplayMsg::End& e, const ReplayMsg::Head& h) noexcept 
 
 void ReplayGate::misrouted(const ReplayMsg&) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
-    ++status_.stale;
+    status_.stale.add();
     dirty_ = true;
 }
 
@@ -416,7 +419,7 @@ void ReplayGate::settle() noexcept {
 
             const WideMovieFrame at = run_.mf;
             run_.underrun_at = at;
-            ++status_.underruns;
+            status_.underruns.add();
             if (!status_.first_underrun_frame.has_value()
                 || *status_.first_underrun_frame < MoviePosition{})
                 status_.first_underrun_frame = run_.mf.narrowed();
@@ -515,7 +518,7 @@ bool ReplayGate::suppresses(const proto::LinkOp& op) noexcept {
     LinkOpJoyPort pad;
     const bool drop = infra::dispatch<LinkOpPadRoutes>(op, pad);
     if (drop)
-        ++status_.pad_drops;
+        status_.pad_drops.add();
     return drop;
 }
 

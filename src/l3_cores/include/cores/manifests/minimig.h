@@ -13,12 +13,18 @@
 #include "cores/disk_servant.h"
 #include "cores/disk_servant_row.h"
 #include "cores/file_slot.h"
+#include "cores/ide/ide_bus.h"
+#include "cores/ide/ide_channel_row.h"
+#include "cores/ide/ide_virtual_header_geometry.h"
+#include "cores/ide/ide_poll.h"
 #include "cores/ladder_context.h"
 #include "cores/minimig/minimig_config_codec.h"
 #include "cores/minimig/minimig_config_layout.h"
 #include "cores/mailbox_census_rows.h"
 #include "cores/mailbox_servant_row.h"
+#include "cores/mgl_drives.h"
 #include "cores/minimig/minimig_core.h"
+#include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_option_rows.h"
 #include "cores/minimig/share_wire.h"
 #include "cores/sector_kick_row.h"
@@ -40,7 +46,7 @@ extern const CoreProfile kMinimig;
 
 inline constexpr auto kMinimigServices = std::to_array<LinkDecoderDecl>({
     {
-        "minimig.floppy_poll",
+        "minimig.disk_poll",
         reactor::Cause::Tick,
         &kSectorKick<kMinimig>,
         std::chrono::milliseconds{1},
@@ -109,7 +115,56 @@ inline constexpr auto kMinimigSlots = std::to_array<FileSlot>({
      .label = "Ext. ROM",
      .writable = false,
      .role = SlotRole::Ladder},
+    {.index = minimig::kHdfSlot0,
+     .extensions = minimig::kHardFileExtensions,
+     .label = "Pri. Master",
+     .writable = true,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kHdfSlot1,
+     .extensions = minimig::kHardFileExtensions,
+     .label = "Pri. Slave",
+     .writable = true,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kHdfSlot2,
+     .extensions = minimig::kHardFileExtensions,
+     .label = "Sec. Master",
+     .writable = true,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kHdfSlot3,
+     .extensions = minimig::kHardFileExtensions,
+     .label = "Sec. Slave",
+     .writable = true,
+     .role = SlotRole::Ladder},
 });
+
+inline constexpr auto kMinimigHardDiskFormats = std::to_array<svc::DiskFormatRow>({
+    {.ext = {},
+     .size_bytes = 0,
+     .tolerance = 0,
+     .magic = {},
+     .codec = svc::DiskCodec::Raw,
+     .why = "ide.cpp:1115-1164 ide_open: the image opens raw, read-write when allowed"},
+});
+
+inline constexpr auto kMinimigIdeChannels = std::to_array<ide::IdeChannelRow>({
+    {.base = ide::kIdeChannel0Base,
+     .request = ide::kIdeChannel0Request,
+     .task_file_at = ide::kOneChannelTaskFileAt,
+     .units = {.master = minimig::kHardDisks[0].unit, .slave = minimig::kHardDisks[1].unit},
+     .mounts = ide::MountRule::EveryNameDisk,
+     .arms = ide::ArmRule::NextReset},
+    {.base = ide::kIdeChannel1Base,
+     .request = ide::kIdeChannel1Request,
+     .task_file_at = ide::kSecondChannelTaskFileAt,
+     .units = {.master = minimig::kHardDisks[2].unit, .slave = minimig::kHardDisks[3].unit},
+     .mounts = ide::MountRule::EveryNameDisk,
+     .arms = ide::ArmRule::NextReset},
+});
+
+inline constexpr ide::IdeBus kMinimigIdeBus{
+    .channels = kMinimigIdeChannels,
+    .geometry = ide::kVirtualHeaderGeometry
+};
 
 inline constexpr CoreProfile kMinimig{
     .kind = CoreKind::Minimig,
@@ -141,7 +196,10 @@ inline constexpr CoreProfile kMinimig{
          .restore_boots = true,
          .reapplies_live_config = true},
 
-    .host = {.input_sink = InputSinkId::PacedKeycodes},
+    .host =
+        {.input_sink = InputSinkId::PacedKeycodes,
+
+         .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives})},
 
     .config_codec = infra::OptRef<const IConfigCodec>{minimig::kMinimigConfigCodec},
 
@@ -168,8 +226,11 @@ std::unique_ptr<IDiskServant> make_minimig_floppy_servant(
     const CoreProfile& p,
     const ServantGrant& g
 );
+
+std::unique_ptr<IDiskServant> make_minimig_ide_servant(const CoreProfile& p, const ServantGrant& g);
 inline constexpr auto kMinimigDiskServants = std::to_array<DiskServantRow>({
     {.protocol = proto::DiskProtocol::AmigaFloppy, .make = &make_minimig_floppy_servant},
+    {.protocol = proto::DiskProtocol::Ide, .make = &make_minimig_ide_servant},
 });
 
 }

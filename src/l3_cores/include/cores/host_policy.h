@@ -6,6 +6,7 @@
 #include "cores/cheat_lookup.h"
 #include "cores/input_sink_id.h"
 #include "cores/key_policy.h"
+#include "cores/mgl_drives.h"
 #include "cores/pause_on_osd.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -43,6 +44,8 @@ struct HostPolicy {
     InputSinkId input_sink = InputSinkId::None;
 
     KeyPolicy keys{};
+
+    MglDrives mgl_drives{};
 };
 
 inline constexpr HostPolicy kNoHostPolicy{};

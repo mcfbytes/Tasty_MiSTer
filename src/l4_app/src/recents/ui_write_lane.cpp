@@ -26,18 +26,18 @@ Ex<void> UiWriteLane::arm(
     seat_assert<SeatTag::Ui>(ERR_SITE(), "UiWriteLane::arm off T-UI");
     const std::string_view rel = target.rel;
     if (rel.empty() || bytes.size() > kBytes) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(
             Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(bytes.size())}
         );
     }
     auto loan = chan_.acquire();
     if (!loan) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
     if (!loan->rel.assign(rel) || !loan->retire.assign(target.retire)) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     loan->remove = false;
@@ -68,9 +68,9 @@ void UiWriteLane::tick(VerdictSinks sinks) noexcept {
         sh.live = false;
         const bool ok = done.completed() && !done->fault;
         if (ok) {
-            ++ui_.writes;
+            ui_.writes.add();
         } else {
-            ++ui_.failures;
+            ui_.failures.add();
             if (done.completed()) {
                 ui_.last_fault_ = done->fault;
             } else {
@@ -138,16 +138,16 @@ std::size_t UiWriteLane::in_flight() const noexcept {
 Ex<void> UiWriteLane::arm_remove(Target target, VerdictSink sink) noexcept {
     seat_assert<SeatTag::Ui>(ERR_SITE(), "UiWriteLane::arm_remove off T-UI");
     if (target.rel.empty()) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     auto loan = chan_.acquire();
     if (!loan) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
     if (!loan->rel.assign(target.rel) || !loan->retire.assign(target.retire)) {
-        ++ui_.refusals;
+        ui_.refusals.add();
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     loan->remove = true;

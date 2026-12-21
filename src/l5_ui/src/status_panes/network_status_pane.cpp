@@ -92,9 +92,7 @@ auto NetworkStatusPane::layout_() -> Layout {
 }
 
 infra::OptRef<const NetView> NetworkStatusPane::net_(const StatusPaneParts& parts) const {
-    if (!parts.ctx().connect)
-        return {};
-    const std::optional<NetView>& held = parts.ctx().connect->views().net;
+    const std::optional<NetView>& held = parts.ctx().connect.views().net;
     if (!held)
         return {};
     return infra::OptRef<const NetView>{*held};
@@ -142,7 +140,7 @@ auto NetworkStatusPane::do_line(const StatusPaneParts& parts, NetItem item, Pane
     const infra::OptRef<const NetView> net = net_(parts);
     const bool ready = net && net->detail;
     if (item == NetItem::Name) {
-        std::string value = parts.unanswered(parts.ctx().connect.has_value());
+        std::string value = parts.unanswered(true);
         if (ready)
             value = net->host_name ? std::string{net->host_name->view()} : std::string{kUnknown};
         return Line{.label = "Name on the network", .value = std::move(value)};

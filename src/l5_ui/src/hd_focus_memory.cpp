@@ -24,7 +24,7 @@ void HdFocusMemory::remember(FocusKey key, Focus focus) noexcept {
         return;
     entries_[oldest_] = Entry{key, focus};
     oldest_ = next_entry(oldest_);
-    ++evictions_;
+    evictions_.add();
 }
 
 void HdFocusMemory::clear() noexcept {

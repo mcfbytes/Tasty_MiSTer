@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <chrono>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "app/input/bt_idle_watch.h"
@@ -109,7 +110,9 @@ InputDecode::InputDecode(
       players_reset_(w.players_reset),
       roster_publisher_(svc, w.roster),
       capture_(svc, w.capture_arm, w.capture_hit, w.capture_frame),
-      bt_idle_(clock, svc, w.bt_idle) {
+      bt_idle_(clock, svc, w.bt_idle),
+      held_keys_cell_(w.held_keys),
+      option_cell_(w.options) {
 
     for (const cores::InputSinkId id : cores::kInputSinkIds)
         sinks_[infra::ordinal(id)] = cores::make_input_sink(id);
@@ -230,6 +233,7 @@ bool InputDecode::apply_requests() {
 
     if (!muted_ && core_facts_reader_.take_if_changed(core_facts_, core_facts_scratch_))
         bind_core_facts_();
+    take_options_();
     take_rules_();
     take_players_reset_();
 
@@ -294,6 +298,26 @@ void InputDecode::bind_core_facts_() noexcept {
     key_router_.set_sink(sink_);
     if (sink_)
         sink_->bind(clock_.now());
+}
+
+void InputDecode::take_options_() noexcept {
+    if (!option_cell_ || !option_reader_.take_if_changed(*option_cell_, option_scratch_))
+        return;
+    if (!sink_)
+        return;
+    for (const OptionTable::Row& r : std::span(option_scratch_.rows).first(option_scratch_.count))
+        if (r.decl)
+            sink_->option(r.decl->id, proto::FieldValue{r.current});
+}
+
+void InputDecode::publish_held_keys_() noexcept {
+    if (!held_keys_cell_)
+        return;
+    const svc::input::HeldKeys now = svc_.held_key_level();
+    if (now == published_held_)
+        return;
+    held_keys_cell_->publish(now);
+    published_held_ = now;
 }
 
 void InputDecode::serve_sink_() noexcept {
@@ -364,12 +388,16 @@ unsigned InputDecode::decode_batch() {
 
     unsigned decoded = 0;
     bool published = false;
+    bool lost = false;
     for (const auto e : ready->events()) {
         const ReadyFd fd_ready = drain_ready_fd(e);
         decoded += fd_ready.decoded;
         published = published || fd_ready.published;
+        lost = lost || fd_ready.lost;
     }
     capture_.publish_frame();
+    if (decoded != 0u || rebuilt || lost)
+        publish_held_keys_();
     bt_idle_.serve();
     roster_publisher_.refresh();
     serve_engines_();
@@ -407,6 +435,15 @@ unsigned InputDecode::decode_batch() {
     return decoded;
 }
 
+InputDecode::ReadyFd InputDecode::evict_(os::EpollSet::Event e) noexcept {
+    ReadyFd out{};
+    if (epoll_.evict(e.fd()))
+        tally_.eviction();
+    svc_.forget_held(e.fd());
+    out.lost = true;
+    return out;
+}
+
 InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
     ReadyFd out{};
     const int fd = e.fd();
@@ -428,16 +465,12 @@ InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
     }
 
     if (e.failed()) {
-        if (epoll_.evict(fd))
-            tally_.eviction();
-        return out;
+        return evict_(e);
     }
     auto got = svc_.on_fd_ready(fd);
     if (!got) {
 
-        if (epoll_.evict(fd))
-            tally_.eviction();
-        return out;
+        return evict_(e);
     }
     out.decoded = *got;
     if (fd == svc_.hotplug().fd()) {
@@ -510,7 +543,7 @@ void InputDecode::on(const proto::LinkEvent::PolledWord& w) noexcept {
         case proto::user_io::PollShape::kCount:
             break;
     }
-    ++link_event_misrouted_;
+    link_event_misrouted_.add();
 }
 
 void InputDecode::end_ps2_control() noexcept {
@@ -520,7 +553,7 @@ void InputDecode::end_ps2_control() noexcept {
 
 void InputDecode::misrouted(const proto::LinkEvent&) noexcept {
     TASTY_SEAT_BODY(InputDecode);
-    ++link_event_misrouted_;
+    link_event_misrouted_.add();
 }
 
 static_assert(LinkEventInputSink<InputDecode>);
@@ -567,7 +600,7 @@ bool InputDecode::push_ui_edge(const RawKeyEdge& e) {
 bool InputDecode::push_joy_menu_edge(const RawKeyEdge& e) {
     if (!push_ui_edge(e))
         return false;
-    ++joy_ui_keys_;
+    joy_ui_keys_.add();
     return true;
 }
 
@@ -683,17 +716,17 @@ void InputDecode::take_players_reset_() noexcept {
 
 InputDecode::Counts InputDecode::counts() const noexcept {
     Counts c{};
-    c.rounds = tally_.rounds();
-    c.events = tally_.events();
-    c.keys_published = tally_.keys_published();
-    c.keys_emitted = tally_.keys_emitted();
-    c.mouse_packets = tally_.mouse_packets();
-    c.kicks = tally_.kicks();
-    c.fd_evictions = tally_.evictions();
-    c.registered = epoll_.registered();
+    c.rounds = infra::Tally{tally_.rounds()};
+    c.events = infra::Tally{tally_.events()};
+    c.keys_published = infra::Tally{tally_.keys_published()};
+    c.keys_emitted = infra::Tally{tally_.keys_emitted()};
+    c.mouse_packets = infra::Tally{tally_.mouse_packets()};
+    c.kicks = infra::Tally{tally_.kicks()};
+    c.fd_evictions = infra::Tally{tally_.evictions()};
+    c.registered.set(infra::Tally{epoll_.registered()});
     c.joy_seen = tally_.joy_seen();
     c.joy_players = tally_.joy_players();
-    c.captures = tally_.captures();
+    c.captures = infra::Tally{tally_.captures()};
     c.keys = keys_;
     c.service = svc_.counters().record();
     return c;

@@ -47,7 +47,7 @@ bool LwOsdEndpoint::arm_hook_(const OsdGrant&) noexcept {
 void LwOsdEndpoint::bind_hook_(const OsdGrant& g) noexcept {
     image_rows_ = g.body.rows < kRows ? g.body.rows : kRows;
     if (store_image_(bound_rows_()))
-        ++tally_.frames;
+        tally_.frames.add();
 }
 
 void LwOsdEndpoint::bound_hook_() noexcept {
@@ -80,7 +80,7 @@ void LwOsdEndpoint::store_frame_() noexcept {
     if (!lease_())
         return;
     if (store_dirty_(n))
-        ++tally_.frames;
+        tally_.frames.add();
     release_();
     publish_();
 }
@@ -115,7 +115,7 @@ bool LwOsdEndpoint::settle_(hal::OsdStatus before, std::span<const proto::OsdRow
     const hal::OsdDrops stored = status_().drops();
 
     if (stored != before.drops()) {
-        ++tally_.restores;
+        tally_.restores.add();
         for (const proto::OsdRow r : frame)
             (void)store_row_(r);
     }
@@ -148,7 +148,7 @@ bool LwOsdEndpoint::store_row_(proto::OsdRow r) noexcept {
         port.write(regs[i], hal::RegWord{w});
     }
     stored_[r] = g;
-    ++tally_.rows;
+    tally_.rows.add();
     return true;
 }
 

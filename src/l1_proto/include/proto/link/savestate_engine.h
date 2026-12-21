@@ -14,6 +14,7 @@
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "hal/aperture_region.h"
 #include "infra/prelude.h"
@@ -129,11 +130,11 @@ public:
 
     std::uint32_t shadow_counter(StateSlot slot) const;
 
-    unsigned saves_written() const noexcept { return saves_written_; }
+    infra::Tally saves_written() const noexcept { return saves_written_; }
 
-    unsigned write_failures() const noexcept { return write_failures_; }
+    infra::Tally write_failures() const noexcept { return write_failures_; }
 
-    std::uint32_t span_warnings() const noexcept { return span_warnings_; }
+    infra::Tally span_warnings() const noexcept { return span_warnings_; }
 
     hal::FpgaAperture aperture() const noexcept { return aperture_; }
 
@@ -169,9 +170,9 @@ private:
     bool ever_attached_ = false;
 
     std::optional<os::RawMonotonicClock::time_point> next_scan_;
-    unsigned saves_written_ = 0;
-    unsigned write_failures_ = 0;
-    std::uint32_t span_warnings_ = 0;
+    infra::Tally saves_written_{};
+    infra::Tally write_failures_{};
+    infra::Tally span_warnings_{};
 };
 
 }

@@ -15,28 +15,28 @@ namespace mister::app {
 
 struct BayCounts {
     TASTY_SEAT_RESIDENT(Main);
-    std::uint32_t builds = 0;
-    std::uint32_t bay_full = 0;
-    std::uint32_t frees = 0;
-    std::uint32_t window_refusals = 0;
-    std::uint32_t pad_grants = 0;
-    std::uint32_t pad_refusals = 0;
-    std::uint32_t lw_undiscovered_refusals = 0;
-    std::uint32_t lw_firewall_held_refusals = 0;
+    infra::Tally builds{};
+    infra::Tally bay_full{};
+    infra::Tally frees{};
+    infra::Tally window_refusals{};
+    infra::Tally pad_grants{};
+    infra::Tally pad_refusals{};
+    infra::Tally lw_undiscovered_refusals{};
+    infra::Tally lw_firewall_held_refusals{};
 
     infra::Tally pad_no_arm = {};
-    std::uint32_t sector_grants = 0;
-    std::uint32_t sector_refusals = 0;
-    std::uint32_t lease_holds = 0;
-    std::uint32_t lease_long_holds = 0;
-    std::uint32_t osd_grants = 0;
-    std::uint32_t osd_refusals = 0;
-    std::uint32_t card_grants = 0;
-    std::uint32_t card_refusals = 0;
-    std::uint32_t bridge_refusals = 0;
-    std::uint32_t sys_grants = 0;
-    std::uint32_t sys_refusals = 0;
-    std::uint32_t sys_pin_refusals = 0;
+    infra::Tally sector_grants{};
+    infra::Tally sector_refusals{};
+    infra::Tally lease_holds{};
+    infra::Tally lease_long_holds{};
+    infra::Tally osd_grants{};
+    infra::Tally osd_refusals{};
+    infra::Tally card_grants{};
+    infra::Tally card_refusals{};
+    infra::Tally bridge_refusals{};
+    infra::Tally sys_grants{};
+    infra::Tally sys_refusals{};
+    infra::Tally sys_pin_refusals{};
     std::uint32_t poll_retirements = 0;
     infra::Tally enables = {};
     infra::Tally enable_refusals = {};

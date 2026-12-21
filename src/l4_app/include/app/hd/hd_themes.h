@@ -42,13 +42,13 @@ struct HdPaletteDecl {
 };
 
 inline constexpr std::array<HdPaletteDecl, 7> kHdPalettes{{
-    {.name = "Zaparoo Dark", .style = kHdPresets[0]},
-    {.name = "Classic Purple", .style = kHdPresets[1]},
-    {.name = "Amber Phosphor", .style = kHdPresets[2]},
-    {.name = "Game Boy", .style = kHdPresets[3]},
-    {.name = "NES", .style = kHdPresets[4]},
-    {.name = "Graphite", .style = kHdPresets[5]},
-    {.name = "16-Bit Blue", .style = kHdPresets[6]},
+    {.name = "Zaparoo Dark", .style = hd_preset(HdPresetId::ZaparooDark)},
+    {.name = "Classic Purple", .style = hd_preset(HdPresetId::ClassicPurple)},
+    {.name = "Amber Phosphor", .style = hd_preset(HdPresetId::AmberPhosphor)},
+    {.name = "Game Boy", .style = hd_preset(HdPresetId::GameBoy)},
+    {.name = "NES", .style = hd_preset(HdPresetId::Nes)},
+    {.name = "Graphite", .style = hd_preset(HdPresetId::Graphite)},
+    {.name = "16-Bit Blue", .style = hd_preset(HdPresetId::SixteenBitBlue)},
 }};
 
 inline constexpr std::array<std::string_view, 2> kHdGameDisplays{"Overlay", "Squeeze"};

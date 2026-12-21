@@ -7,23 +7,31 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <climits>
 
 #include "infra/prelude.h"
 
 namespace mister::os {
 namespace {
 
-template <unsigned EvType, std::size_t N>
-std::bitset<N> advertised(const UniqueFd& fd) noexcept {
-    constexpr std::size_t kByteBits = 8;
-    std::array<std::uint8_t, (N + kByteBits - 1) / kByteBits> bytes{};
+template <std::size_t N>
+using CodeBytes = std::array<std::uint8_t, (N + CHAR_BIT - 1) / CHAR_BIT>;
+
+template <std::size_t N, auto Request>
+std::bitset<N> code_bits(const UniqueFd& fd) noexcept {
+    CodeBytes<N> bytes{};
     std::bitset<N> out{};
-    if (::ioctl(fd.get(), EVIOCGBIT(EvType, sizeof bytes), bytes.data()) < 0)
+    if (::ioctl(fd.get(), Request, bytes.data()) < 0)
         return out;
     for (std::size_t code = 0; code < N; ++code)
-        if ((bytes[code / kByteBits] & (1u << (code % kByteBits))) != 0u)
+        if ((bytes[code / CHAR_BIT] & (1u << (code % CHAR_BIT))) != 0u)
             out.set(code);
     return out;
+}
+
+template <unsigned EvType, std::size_t N>
+std::bitset<N> advertised(const UniqueFd& fd) noexcept {
+    return code_bits<N, EVIOCGBIT(EvType, sizeof(CodeBytes<N>))>(fd);
 }
 
 }
@@ -95,6 +103,10 @@ std::bitset<KEY_CNT> Evdev::key_codes() const noexcept {
 
 std::bitset<ABS_CNT> Evdev::abs_codes() const noexcept {
     return advertised<EV_ABS, ABS_CNT>(fd_);
+}
+
+std::bitset<KEY_CNT> Evdev::held_codes() const noexcept {
+    return code_bits<KEY_CNT, EVIOCGKEY(sizeof(CodeBytes<KEY_CNT>))>(fd_);
 }
 
 Ex<void> Evdev::grab(bool on) const noexcept {

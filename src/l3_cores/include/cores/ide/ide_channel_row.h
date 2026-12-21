@@ -12,7 +12,9 @@
 
 namespace mister::cores::ide {
 
-enum class MountRule : std::uint8_t { DiskOnly, DiscElseAbsent };
+enum class MountRule : std::uint8_t { DiskOnly, DiscElseAbsent, EveryNameDisk };
+
+enum class ArmRule : std::uint8_t { HoldOnly, NextReset };
 
 using HotSwapRow = DrivePair<std::optional<HotSwapBit>>;
 
@@ -27,6 +29,7 @@ struct IdeChannelRow {
 
     DrivePair<proto::DiskUnit> units{};
     MountRule mounts = MountRule::DiskOnly;
+    ArmRule arms = ArmRule::HoldOnly;
     HotSwapRow hot_swap{};
 };
 

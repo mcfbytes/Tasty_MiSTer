@@ -15,6 +15,7 @@
 #include "infra/opt_ref.h"
 #include "proto/reset_edge.h"
 #include "proto/types.h"
+#include "svc/nic_link.h"
 #include "ui/arc_label.h"
 #include "ui/browser_host.h"
 #include "ui/browser_session.h"
@@ -100,6 +101,20 @@ private:
     return push_ask(
         ring,
         app::UiRequest::ResetCore{.edge = edge, .scope = app::CoreScope{conf_gen}}
+    );
+}
+
+[[nodiscard]] inline bool ask_nic_relink(
+    infra::OptRef<app::UiRequestRing> ring,
+    proto::FieldValue choice,
+    proto::BindGeneration conf_gen
+) noexcept {
+    return push_ask(
+        ring,
+        app::UiRequest::SetNicLink{
+            .link = svc::nic_link_at(choice),
+            .scope = app::CoreScope{conf_gen}
+        }
     );
 }
 

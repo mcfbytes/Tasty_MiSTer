@@ -475,7 +475,7 @@ bool HeldTransfer::open_stream_bracket_(
         return true;
 
     const auto role = current.window_save();
-    if (role && window_jobs_ && window_jobs_->hold_open(*role, a.wire_index.io(), a.act)) {
+    if (role && window_jobs_.hold_open(*role, a.wire_index.io(), a.act)) {
         return true;
     }
     publish_window_level(a.act, true, tx);
@@ -680,7 +680,7 @@ Delivered HeldTransfer::off_link_open_window_(
     if (window) {
 
         const auto role = current.window_save();
-        if (!(role && window_jobs_ && window_jobs_->hold_open(*role, a.wire_index.io(), a.act))) {
+        if (!(role && window_jobs_.hold_open(*role, a.wire_index.io(), a.act))) {
             publish_window_level(a.act, true, tx);
         }
         return Delivered{ILinkEncoder::Outcome::Encoded, false};
@@ -861,7 +861,7 @@ void HeldTransfer::end_length_(bool ok, const TransferCtx& tx) noexcept {
         return;
     publish_payload_echo(length_act_, ok);
     if (!ok)
-        ++tx.tally.link_op_drops;
+        tx.tally.link_op_drops.add();
     length_act_ = {};
 }
 
@@ -872,6 +872,9 @@ bool HeldTransfer::hold_wire(bool park_asked, const TransferCtx& tx) noexcept {
 
     if (tx.session.configure_posted())
         return true;
+
+    if (cheats_.feed_held())
+        return hold_cheat_feed_(park_asked);
     if (plain_ds_ && plain_ds_->dat_held()) {
 
         if (park_asked) {
@@ -918,12 +921,34 @@ bool HeldTransfer::hold_wire(bool park_asked, const TransferCtx& tx) noexcept {
     return false;
 }
 
+bool HeldTransfer::hold_cheat_feed_(bool park_asked) noexcept {
+    if (park_asked) {
+        cheats_.abandon_feed();
+        tally_.cheat_hold_abandons.add();
+        return false;
+    }
+    if (link_.posted()) {
+        const auto done = link_.posted_done();
+        if (done && !*done) {
+            tally_.cheat_held_rounds.add();
+            return true;
+        }
+        if (!done) {
+            cheats_.abandon_feed();
+            tally_.cheat_hold_abandons.add();
+            return false;
+        }
+    }
+    cheats_.resume_feed();
+    return wire_held();
+}
+
 void HeldTransfer::end_copy_(bool ok, const TransferCtx& tx) noexcept {
     copy_ds_.reset();
     if (copy_act_)
         publish_payload_echo(copy_act_, ok);
     if (!ok)
-        ++tx.tally.link_op_drops;
+        tx.tally.link_op_drops.add();
     copy_act_ = {};
     copy_tail_n_ = 0;
 }
@@ -935,6 +960,11 @@ void HeldTransfer::cut_all(const TransferCtx& tx) noexcept {
         copy_ds_->abandon();
         end_copy_(false, tx);
     }
+
+    if (cheats_.feed_held()) {
+        cheats_.abandon_feed();
+        tally_.cheat_hold_abandons.add();
+    }
     if (owns_post_(tx)) {
         link_.abandon_post();
         ++tally_.file_tx_hold_abandons;
@@ -945,8 +975,7 @@ void HeldTransfer::cut_all(const TransferCtx& tx) noexcept {
     cut_stage_();
     end_plain_(tx);
     end_off_link_(tx.tenancy.core(), true, tx);
-    if (window_jobs_)
-        window_jobs_->forget_held();
+    window_jobs_.forget_held();
 }
 
 bool HeldTransfer::drain_payload_(

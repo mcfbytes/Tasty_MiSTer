@@ -40,6 +40,7 @@ struct OptionRow {
         std::span<const std::string_view> values{};
         ChoiceCount choices{};
         bool arms_reset = false;
+        bool relinks_nic = false;
 
         [[nodiscard]] constexpr proto::FieldCount choice_count() const noexcept {
             return choices.reach(proto::FieldCount::saturating(values.size()));

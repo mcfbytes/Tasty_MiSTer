@@ -14,6 +14,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 
 namespace mister::svc {
@@ -59,17 +60,17 @@ public:
 
     [[nodiscard]] std::span<const Record> records() const noexcept { return records_; }
 
-    [[nodiscard]] std::uint32_t loads() const noexcept { return loads_; }
+    [[nodiscard]] infra::Tally loads() const noexcept { return loads_; }
 
-    [[nodiscard]] std::uint32_t saves() const noexcept { return saves_; }
+    [[nodiscard]] infra::Tally saves() const noexcept { return saves_; }
 
-    [[nodiscard]] std::uint32_t errors() const noexcept { return errors_; }
+    [[nodiscard]] infra::Tally errors() const noexcept { return errors_; }
 
-    [[nodiscard]] std::uint32_t rejected() const noexcept { return rejected_; }
+    [[nodiscard]] infra::Tally rejected() const noexcept { return rejected_; }
 
-    [[nodiscard]] std::uint32_t refusals() const noexcept { return refusals_; }
+    [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
-    [[nodiscard]] std::uint32_t clamped() const noexcept { return clamped_; }
+    [[nodiscard]] infra::Tally clamped() const noexcept { return clamped_; }
 
     static constexpr std::size_t kHeaderBytes = 8;
     static constexpr std::size_t kRecordBytes = 2192;
@@ -118,12 +119,12 @@ private:
     UiWriteLane& writes_;
     std::vector<Record> records_;
     bool loaded_ = false;
-    std::uint32_t loads_ = 0;
-    std::uint32_t saves_ = 0;
-    std::uint32_t errors_ = 0;
-    std::uint32_t rejected_ = 0;
-    std::uint32_t refusals_ = 0;
-    std::uint32_t clamped_ = 0;
+    infra::Tally loads_{};
+    infra::Tally saves_{};
+    infra::Tally errors_{};
+    infra::Tally rejected_{};
+    infra::Tally refusals_{};
+    infra::Tally clamped_{};
 };
 
 }

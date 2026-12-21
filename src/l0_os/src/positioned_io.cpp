@@ -14,12 +14,17 @@ static_assert(sizeof(::off_t) == sizeof(std::int64_t), "_FILE_OFFSET_BITS=64: wa
 [[nodiscard]] Ex<infra::ByteCount> pread_at(
     const UniqueFd& fd,
     std::span<std::byte> dst,
-    SeekOffset at
+    FileOffset at
 ) noexcept {
     infra::ByteCount done{};
     while (!done.covers(dst)) {
         const std::span<std::byte> rest = done.past_in(dst);
-        const ::ssize_t n = ::pread(fd.get(), rest.data(), rest.size(), at.past(done).v);
+        const ::ssize_t n = ::pread(
+            fd.get(),
+            rest.data(),
+            rest.size(),
+            (at + FileSize::of(done)).seek_offset()
+        );
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -35,12 +40,17 @@ static_assert(sizeof(::off_t) == sizeof(std::int64_t), "_FILE_OFFSET_BITS=64: wa
 [[nodiscard]] Ex<infra::ByteCount> pwrite_at(
     const UniqueFd& fd,
     std::span<const std::byte> src,
-    SeekOffset at
+    FileOffset at
 ) noexcept {
     infra::ByteCount done{};
     while (!done.covers(src)) {
         const std::span<const std::byte> rest = done.past_in(src);
-        const ::ssize_t n = ::pwrite(fd.get(), rest.data(), rest.size(), at.past(done).v);
+        const ::ssize_t n = ::pwrite(
+            fd.get(),
+            rest.data(),
+            rest.size(),
+            (at + FileSize::of(done)).seek_offset()
+        );
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -56,23 +66,23 @@ static_assert(sizeof(::off_t) == sizeof(std::int64_t), "_FILE_OFFSET_BITS=64: wa
 
 [[nodiscard]] Ex<void> advise(
     const UniqueFd& fd,
-    SeekOffset at,
-    SeekLength len,
+    FileOffset at,
+    FileSize len,
     Advice advice
 ) noexcept {
     const int hint = advice == Advice::Sequential ? POSIX_FADV_SEQUENTIAL : POSIX_FADV_WILLNEED;
-    const int rc = ::posix_fadvise(fd.get(), at.v, len.v, hint);
+    const int rc = ::posix_fadvise(fd.get(), at.seek_offset(), len.seek_length(), hint);
     if (rc != 0)
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), rc));
     return {};
 }
 
-[[nodiscard]] Ex<ByteSize> file_size(const UniqueFd& fd) noexcept {
+[[nodiscard]] Ex<FileSize> file_size(const UniqueFd& fd) noexcept {
     struct stat st{};
     if (::fstat(fd.get(), &st) != 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
-    return ByteSize::of_bytes(static_cast<std::uint64_t>(st.st_size));
+    return FileSize{static_cast<std::uint64_t>(st.st_size)};
 }
 
 [[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept {

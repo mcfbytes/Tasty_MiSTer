@@ -8,6 +8,7 @@
 #include "app/pcm/pcm_ring_feeder.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app::pcm {
 
@@ -26,13 +27,13 @@ using PcmCommandRoutes = infra::AllRouted;
 struct DrainSink {
     TASTY_SEAT_EXEMPT(component);
     PcmRingFeeder& feeder;
-    std::uint32_t discarded = 0;
+    infra::Tally discarded{};
 
-    void on(const PcmCommand::Play&) noexcept { ++discarded; }
+    void on(const PcmCommand::Play&) noexcept { discarded.add(); }
 
-    void on(const PcmCommand::Stop&) noexcept { ++discarded; }
+    void on(const PcmCommand::Stop&) noexcept { discarded.add(); }
 
-    void on(const PcmCommand::Resume&) noexcept { ++discarded; }
+    void on(const PcmCommand::Resume&) noexcept { discarded.add(); }
 
     void on(const PcmCommand::AttachRing& a) noexcept { feeder.on(a); }
 

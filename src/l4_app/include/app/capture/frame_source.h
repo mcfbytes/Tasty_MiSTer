@@ -6,6 +6,7 @@
 
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 
 namespace mister::app::capture {
 
@@ -20,9 +21,9 @@ public:
     };
 
     struct Counts {
-        std::uint32_t captures = 0;
-        std::uint32_t refused = 0;
-        std::uint32_t torn = 0;
+        infra::Tally captures{};
+        infra::Tally refused{};
+        infra::Tally torn{};
     };
 
     [[nodiscard]] virtual Ex<Frame> capture(bool scaled) = 0;

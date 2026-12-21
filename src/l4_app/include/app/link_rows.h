@@ -8,6 +8,7 @@
 
 #include "app/link_tx_channel.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 #include "proto/link_op.h"
 
 namespace mister::app {
@@ -146,8 +147,8 @@ static_assert(
 );
 
 struct BindOutcome {
-    std::uint32_t decoders_refused = 0;
-    std::uint32_t slots_refused = 0;
+    infra::Tally decoders_refused{};
+    infra::Tally slots_refused{};
 };
 
 [[nodiscard]] inline BindOutcome bind_link_rows(
@@ -177,7 +178,7 @@ struct BindOutcome {
                 continue;
         }
         if (!tx.push(op))
-            ++out.slots_refused;
+            out.slots_refused.add();
     }
     return out;
 }

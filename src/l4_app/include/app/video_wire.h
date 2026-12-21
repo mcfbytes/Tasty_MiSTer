@@ -40,6 +40,7 @@
 #include "svc/video/video_service.h"
 #include "infra/seat.h"
 #include "infra/xthread/seq_cell.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 
@@ -170,9 +171,9 @@ public:
 
     void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept { frames_ = frames; }
 
-    std::uint32_t but_sw_writes() const noexcept { return but_sw_writes_; }
+    infra::Tally but_sw_writes() const noexcept { return but_sw_writes_; }
 
-    std::uint32_t but_sw_errors() const noexcept { return but_sw_errors_; }
+    infra::Tally but_sw_errors() const noexcept { return but_sw_errors_; }
 
     bool plan_filter_send(const svc::video::VideoSample& s, bool resend) override;
 
@@ -181,31 +182,31 @@ public:
     [[nodiscard]] svc::video::ScalingPolicy published_policy() const noexcept;
 
     struct GeoStats {
-        std::uint32_t rounds = 0;
-        std::uint32_t samples = 0;
-        std::uint32_t changes = 0;
-        std::uint32_t resends = 0;
-        std::uint32_t errors = 0;
-        std::uint32_t late = 0;
+        infra::Tally rounds{};
+        infra::Tally samples{};
+        infra::Tally changes{};
+        infra::Tally resends{};
+        infra::Tally errors{};
+        infra::Tally late{};
         infra::CellGen generation{};
-        std::uint32_t reads = 0;
-        std::uint32_t torn = 0;
+        infra::Tally reads{};
+        infra::Tally torn{};
     };
 
     GeoStats geo_stats() const noexcept;
 
     struct Stats {
-        std::uint32_t staged = 0;
-        std::uint32_t emitted = 0;
-        std::uint32_t stale = 0;
-        std::uint32_t partial = 0;
-        std::uint32_t rejected = 0;
-        std::uint32_t staged_rejected = 0;
-        std::uint32_t emit_rejected = 0;
-        std::uint32_t arm_fail = 0;
-        std::uint32_t stale_core = 0;
-        std::uint32_t reply_drops = 0;
-        std::uint32_t settle_bound_fires = 0;
+        infra::Tally staged{};
+        infra::Tally emitted{};
+        infra::Tally stale{};
+        infra::Tally partial{};
+        infra::Tally rejected{};
+        infra::Tally staged_rejected{};
+        infra::Tally emit_rejected{};
+        infra::Tally arm_fail{};
+        infra::Tally stale_core{};
+        infra::Tally reply_drops{};
+        infra::Tally settle_bound_fires{};
     };
 
     Stats stats() const noexcept;
@@ -290,8 +291,8 @@ private:
     ) noexcept;
     proto::ConfSwitches but_sw_shadow_{};
     bool but_sw_seen_ = false;
-    std::uint32_t but_sw_writes_ = 0;
-    std::uint32_t but_sw_errors_ = 0;
+    infra::Tally but_sw_writes_{};
+    infra::Tally but_sw_errors_{};
 
     std::optional<os::RawMonotonicClock::time_point> geo_next_{};
     bool geo_force_next_ = true;

@@ -21,9 +21,7 @@ namespace mister::ui {
 namespace {
 
 std::string core_name_of(const HdPlanInputs& in) {
-    if (!in.ctx.identity)
-        return {};
-    const std::optional<app::SessionIdentity> id = in.ctx.identity->copy();
+    const std::optional<app::SessionIdentity> id = in.ctx.identity.copy();
     if (!id)
         return {};
     return std::string(id->core.view());

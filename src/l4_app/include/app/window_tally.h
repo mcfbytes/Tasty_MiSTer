@@ -18,13 +18,13 @@ public:
     using Cell = xthread::Telemetry<LoadWindowCounts, SeatTag::Main>;
 
     void refused(Errc why) noexcept {
-        ++counts_.refusals;
+        counts_.refusals.add();
         counts_.refusal = why;
     }
 
-    void opened() noexcept { ++counts_.windows; }
+    void opened() noexcept { counts_.windows.add(); }
 
-    void cancelled() noexcept { ++counts_.cancelled; }
+    void cancelled() noexcept { counts_.cancelled.add(); }
 
     void publish() noexcept { cell_.publish(counts_); }
 

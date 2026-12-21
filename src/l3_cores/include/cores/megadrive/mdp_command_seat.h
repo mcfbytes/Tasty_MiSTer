@@ -36,25 +36,25 @@ public:
 
     void tick(IPcmFeed& fd) noexcept;
 
-    [[nodiscard]] std::uint32_t status_reads() const noexcept { return status_reads_; }
+    [[nodiscard]] infra::Tally status_reads() const noexcept { return status_reads_; }
 
-    [[nodiscard]] std::uint32_t acks() const noexcept { return acks_; }
+    [[nodiscard]] infra::Tally acks() const noexcept { return acks_; }
 
-    [[nodiscard]] std::uint32_t exchanges() const noexcept { return exchanges_; }
+    [[nodiscard]] infra::Tally exchanges() const noexcept { return exchanges_; }
 
-    [[nodiscard]] std::uint32_t wire_faults() const noexcept { return wire_faults_; }
+    [[nodiscard]] infra::Tally wire_faults() const noexcept { return wire_faults_; }
 
-    [[nodiscard]] std::uint32_t feed_arms() const noexcept { return feed_arms_; }
+    [[nodiscard]] infra::Tally feed_arms() const noexcept { return feed_arms_; }
 
-    [[nodiscard]] std::uint32_t feed_refusals() const noexcept { return feed_refusals_; }
+    [[nodiscard]] infra::Tally feed_refusals() const noexcept { return feed_refusals_; }
 
-    [[nodiscard]] std::uint32_t feed_deferrals() const noexcept { return feed_deferrals_; }
+    [[nodiscard]] infra::Tally feed_deferrals() const noexcept { return feed_deferrals_; }
 
     [[nodiscard]] bool feed_rearm_pending() const noexcept { return sheet_.owed(); }
 
-    [[nodiscard]] std::uint32_t play_refusals() const noexcept { return play_refusals_; }
+    [[nodiscard]] infra::Tally play_refusals() const noexcept { return play_refusals_; }
 
-    [[nodiscard]] std::uint32_t ack_timeouts() const noexcept { return ack_timeouts_; }
+    [[nodiscard]] infra::Tally ack_timeouts() const noexcept { return ack_timeouts_; }
 
     [[nodiscard]] infra::Tally stranded_drops() const noexcept {
         return play_.stranded_drops().sum(sheet_.stranded_drops());
@@ -72,7 +72,7 @@ private:
     struct PlayAct {
         svc::TrackNumber track{};
         bool loop = false;
-        std::uint32_t served_before = 0;
+        infra::Tally served_before{};
     };
 
     struct SheetAct {
@@ -107,15 +107,15 @@ private:
     [[nodiscard]] proto::ActKey mint_() noexcept { return next_gen_ = next_gen_.next(); }
 
     hal::ISpiTransport& link_;
-    std::uint32_t status_reads_ = 0;
-    std::uint32_t acks_ = 0;
-    std::uint32_t exchanges_ = 0;
-    std::uint32_t wire_faults_ = 0;
-    std::uint32_t feed_arms_ = 0;
-    std::uint32_t feed_refusals_ = 0;
-    std::uint32_t feed_deferrals_ = 0;
-    std::uint32_t play_refusals_ = 0;
-    std::uint32_t ack_timeouts_ = 0;
+    infra::Tally status_reads_{};
+    infra::Tally acks_{};
+    infra::Tally exchanges_{};
+    infra::Tally wire_faults_{};
+    infra::Tally feed_arms_{};
+    infra::Tally feed_refusals_{};
+    infra::Tally feed_deferrals_{};
+    infra::Tally play_refusals_{};
+    infra::Tally ack_timeouts_{};
 
     std::optional<svc::TrackNumber> current_track_{};
     bool paused_ = false;

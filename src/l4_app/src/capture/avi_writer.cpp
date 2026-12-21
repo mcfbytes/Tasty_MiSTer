@@ -101,12 +101,12 @@ void AviWriter::on(const ChunkSlot::Refuse&, ControlGeneration gen) noexcept {
 
 void AviWriter::on(const ChunkSlot::Data& s, ControlGeneration gen) noexcept {
     if (gen != st_.gen || st_.state != RecWriteState::Open || !fd_.valid()) {
-        st_.dropped += s.chunks;
+        st_.dropped.add(infra::Tally{s.chunks});
         dirty_ = true;
         return;
     }
     if (!write_all_(s.bytes.first(s.used))) {
-        st_.dropped += s.chunks;
+        st_.dropped.add(infra::Tally{s.chunks});
         return;
     }
     std::byte* const idx = index_.stripe(0).data();
@@ -135,7 +135,7 @@ void AviWriter::on(const ChunkSlot::Data& s, ControlGeneration gen) noexcept {
     pos_ += proto::FileSize{s.used};
     f_.frames += s.chunks;
     f_.movi_bytes += s.used;
-    st_.frames += s.chunks;
+    st_.frames.add(infra::Tally{s.chunks});
     st_.bytes += s.used;
     dirty_ = true;
 }
@@ -196,7 +196,7 @@ void AviWriter::learn_rate_(FrameTicks rate) noexcept {
         u.f.scale = f_.scale;
         const auto h = avi::header(u.f);
         if (const auto wrote = os::rewrite_head(u.fd, h); wrote) {
-            ++st_.header_rewrites;
+            st_.header_rewrites.add();
         } else if (!st_.err.is_set()) {
 
             st_.err = wrote.error().os_errno();
@@ -218,14 +218,14 @@ void AviWriter::write_header_() noexcept {
     const auto h = avi::header(f_);
     if (const auto wrote = os::rewrite_head(fd_, h); !wrote)
         return fail_(wrote.error().os_errno());
-    ++st_.header_rewrites;
+    st_.header_rewrites.add();
     dirty_ = true;
 }
 
 void AviWriter::sync_() noexcept {
     if (const auto synced = os::sync(fd_, os::SyncKind::Data); !synced)
         return fail_(synced.error().os_errno());
-    ++st_.syncs;
+    st_.syncs.add();
     dirty_ = true;
 }
 

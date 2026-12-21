@@ -10,15 +10,15 @@ namespace mister::app {
 
 struct OsdRowTally {
     TASTY_SEAT_RESIDENT(RT);
-    std::uint32_t rows_flushed = 0;
-    std::uint32_t flush_failures = 0;
-    std::uint32_t commits_refused = 0;
-    std::uint32_t sample_refusals = 0;
-    std::uint32_t starved = 0;
+    infra::Tally rows_flushed{};
+    infra::Tally flush_failures{};
+    infra::Tally commits_refused{};
+    infra::Tally sample_refusals{};
+    infra::Tally starved{};
     std::uint32_t backlog_hw = 0;
 
-    std::uint32_t page_rows_sent = 0;
-    std::uint32_t status_rows_sent = 0;
+    infra::Tally page_rows_sent{};
+    infra::Tally status_rows_sent{};
 
     infra::Tally menu_ctls_sent{};
 

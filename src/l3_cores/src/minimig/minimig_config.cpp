@@ -588,6 +588,20 @@ BusAddr MinimigConfig::chip_ram_top() const noexcept {
     return BusAddr{} + kChipRamStep + kChipRamStep * steps;
 }
 
+std::string_view MinimigConfig::drive_image(Drive drive) const noexcept {
+    return infra::text_until_nul(
+        field_(record_of(drive) + mm_cfg::kDriveName, mm_cfg::kDriveNameBytes)
+    );
+}
+
+void MinimigConfig::set_drive_image(Drive drive, std::string_view path) noexcept {
+    put_text(field_(record_of(drive) + mm_cfg::kDriveName, mm_cfg::kDriveNameBytes), path);
+}
+
+bool MinimigConfig::unit_enabled(Drive unit) const noexcept {
+    return ide_enabled() && unit_mode(unit) != UnitMode::Off;
+}
+
 bool MinimigConfig::drive_named(Drive drive) const noexcept {
     const ByteOffset record = record_of(drive);
     const bool named = at_(record + mm_cfg::kDriveName) != kZero;

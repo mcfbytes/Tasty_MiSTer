@@ -76,7 +76,7 @@ public:
         return refusals_;
     }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
 private:
     void ask_slot(cores::ConfigSlot slot);
@@ -94,7 +94,7 @@ private:
     MenuMask mask_{};
     RowIndex sel_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

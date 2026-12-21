@@ -134,7 +134,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     CoreBay::Lease lease = bay_.acquire();
     if (!lease) {
         drop_unbuilt_sector_();
-        ++counts_.bay_full;
+        counts_.bay_full.add();
         publish_counts_();
         return {.outcome = Built::Refused, .err = Errc::would_block};
     }
@@ -171,6 +171,8 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         }
     }
 
+    slot.pcm_source = row ? row->pcm_source : cores::PcmSourceRow{};
+
     cores::SlotServantGrant lent{};
     if (row) {
         const cores::SlotServantTerms servant_terms{
@@ -189,20 +191,16 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         grant_sector_(ask.irqs, ask.lw, profile, ask.fabric_gen, ask.lw_presence);
 
     const cores::GrantSet grants = profile.grants;
-    infra::OptRef<svc::disc::DiscReadService> discs{};
-    if (grants.has(cores::Grant::Discs)) {
-        discs = terms_.discs ? terms_.discs
-                             : infra::OptRef<svc::disc::DiscReadService>{terms_.unbound_discs};
-    }
     const cores::HostServices services{
         .link = terms_.link,
         .clock = terms_.clock,
         .bulk = terms_.bulk,
         .fio_queue = terms_.fio_queue,
-        .prefetch = terms_.prefetch,
+        .prefetch = infra::OptRef{terms_.prefetch},
         .windows = adopt_windows(slot, grant_windows(profile)),
-        .discs = discs,
-        .mailbox = grants.has(cores::Grant::Mailbox) ? terms_.mailbox
+        .discs = grants.has(cores::Grant::Discs) ? infra::OptRef{terms_.discs}
+                                                 : infra::OptRef<svc::disc::DiscReadService>{},
+        .mailbox = grants.has(cores::Grant::Mailbox) ? infra::OptRef{terms_.mailbox}
                                                      : infra::OptRef<cores::IMailboxPort>{},
         .save_copy = grants.has(cores::Grant::SaveCopy)
             ? terms_.save_copy
@@ -220,6 +218,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         drop_unbuilt_sector_();
         slot.slot_servants = {};
         slot.disk_servants = {};
+        slot.pcm_source = {};
         slot.save_store.reset();
         for (std::optional<CoreWindow>& window : slot.windows)
             window.reset();
@@ -234,7 +233,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         gen_ = gen_.next();
     } while (gen_ == released);
     slot.gen = gen_;
-    ++counts_.builds;
+    counts_.builds.add();
 
     if (!sector().adopt_claim(LwLendKey{}, gen_))
         drop_unbuilt_sector_();
@@ -315,7 +314,7 @@ std::optional<AllLeasesHome> CoreBuilder::leases_home(const ParkReceipt& receipt
 }
 
 std::optional<AllLeasesHome> CoreBuilder::nothing_lent() const noexcept {
-    if (lends_.any_mapped() || counts_.builds != 0)
+    if (lends_.any_mapped() || counts_.builds != infra::Tally{})
         return std::nullopt;
     return AllLeasesHome{};
 }
@@ -350,13 +349,13 @@ Ex<CoreBuilder::Directory> CoreBuilder::directory_(
     }
     auto got = read_directory(reach_, decl, lw_presence);
     if (got) {
-        ++directory_reads_;
+        directory_reads_.add();
     } else if (!lw_presence.lets_discover()) {
 
         if (lw_presence.firewall_held()) {
-            ++counts_.lw_firewall_held_refusals;
+            counts_.lw_firewall_held_refusals.add();
         } else {
-            ++counts_.lw_undiscovered_refusals;
+            counts_.lw_undiscovered_refusals.add();
         }
     }
     if (free_slot)
@@ -490,7 +489,7 @@ void CoreBuilder::grant_pad_(
         return;
 
     if (!pad().retire()) {
-        ++counts_.pad_refusals;
+        counts_.pad_refusals.add();
         return;
     }
     bool arm_absent = false;
@@ -506,11 +505,11 @@ void CoreBuilder::grant_pad_(
         got->wire.analog_capable = terms.analog_capable;
         got->wire.suppress_analog_followup = profile.host.suppress_analog_followup;
         pad().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
-        ++counts_.pad_grants;
+        counts_.pad_grants.add();
         attach_enable_header_(hit->dir);
         return;
     }
-    ++counts_.pad_refusals;
+    counts_.pad_refusals.add();
 
     if (arm_absent) {
         counts_.pad_no_arm.add();
@@ -621,12 +620,12 @@ void CoreBuilder::grant_sector_(
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
     if (!served_(proto::DirEntryKind::Sector)) {
-        ++counts_.sector_refusals;
+        counts_.sector_refusals.add();
         return;
     }
 
     if (!sector().retire()) {
-        ++counts_.sector_refusals;
+        counts_.sector_refusals.add();
         return;
     }
     for (auto hit = next_directory_(lw, lw_presence); hit;
@@ -636,11 +635,11 @@ void CoreBuilder::grant_sector_(
             continue;
         got->cards = grant_cards_(got->block, profile);
         sector().install(LwLendKey{}, std::move(*got), LwGrantStamp::claimed_on(fabric_gen));
-        ++counts_.sector_grants;
+        counts_.sector_grants.add();
         attach_enable_header_(hit->dir);
         return;
     }
-    ++counts_.sector_refusals;
+    counts_.sector_refusals.add();
 }
 
 bool CoreBuilder::card_admitted(
@@ -676,16 +675,16 @@ std::array<LwSector::Card, proto::link::SectorBlockDecl::kCards> CoreBuilder::gr
             }
         );
         if (slot_taken || !card_admitted(profile, card, block.slot)) {
-            ++counts_.card_refusals;
+            counts_.card_refusals.add();
             continue;
         }
         auto image = card_region_(card);
         if (!image) {
-            ++counts_.card_refusals;
+            counts_.card_refusals.add();
             continue;
         }
         cards[c] = LwSector::Card{.decl = card, .image = *image};
-        ++counts_.card_grants;
+        counts_.card_grants.add();
     }
     return cards;
 }
@@ -781,7 +780,7 @@ bool CoreBuilder::bridge_refused() noexcept {
         refused = true;
     if (!refused)
         return false;
-    ++counts_.bridge_refusals;
+    counts_.bridge_refusals.add();
     publish_counts_();
     return true;
 }
@@ -805,13 +804,13 @@ void CoreBuilder::grant_ocram_osd_(
     if (!ocram_osd().wired())
         return;
     if (!ocram_osd().retire()) {
-        ++counts_.osd_refusals;
+        counts_.osd_refusals.add();
         return;
     }
     const std::optional<hal::ocram::RingLend> ring = ocram_.lend_osd();
     const std::optional<proto::OsdRowCount> rows = ocram_.osd_rows();
     if (!ring || !rows) {
-        ++counts_.osd_refusals;
+        counts_.osd_refusals.add();
         return;
     }
     ocram_osd().install(
@@ -819,8 +818,13 @@ void CoreBuilder::grant_ocram_osd_(
         OcramOsd{.ring = *ring, .rows = *rows},
         LwGrantStamp::built_as(gen, fabric_gen)
     );
-    ++counts_.osd_grants;
+    counts_.osd_grants.add();
     ocram_.bind_osd();
+    std::fprintf(
+        stderr,
+        "mister: OCRAM: OSD ring granted, %s image rows from the hello\n",
+        rows->text().c_str()
+    );
 }
 
 void CoreBuilder::grant_ocram_lane_(std::span<const proto::IrqBinding> irqs) noexcept {
@@ -888,7 +892,7 @@ void CoreBuilder::grant_ocram_sector_(
     if (!ocram_sector().wired())
         return;
     if (!ocram_sector().retire()) {
-        ++counts_.sector_refusals;
+        counts_.sector_refusals.add();
         return;
     }
     if (!sector_on_mailbox_(profile))
@@ -909,12 +913,12 @@ void CoreBuilder::grant_ocram_sector_(
                                return b.line == *line;
                            });
     if (!fits || !free_line) {
-        ++counts_.sector_refusals;
+        counts_.sector_refusals.add();
         return;
     }
     auto opened = source_().open_line(*line);
     if (!opened) {
-        ++counts_.sector_refusals;
+        counts_.sector_refusals.add();
         return;
     }
 
@@ -942,7 +946,7 @@ void CoreBuilder::grant_ocram_sector_(
 
     if (rings->events)
         ocram_.bind_events();
-    ++counts_.sector_grants;
+    counts_.sector_grants.add();
 }
 
 std::array<MountSlot, SectorGrantBody::kCards> CoreBuilder::grant_mounts_(
@@ -972,7 +976,7 @@ std::array<MountSlot, SectorGrantBody::kCards> CoreBuilder::grant_mounts_(
             return g.granted() && save != profile.slots.end() && g.slot == save->index.block_slot();
         });
         if (!admitted || slot_taken) {
-            ++counts_.card_refusals;
+            counts_.card_refusals.add();
             continue;
         }
         got[i] = MountSlot{
@@ -980,7 +984,7 @@ std::array<MountSlot, SectorGrantBody::kCards> CoreBuilder::grant_mounts_(
             .slot = save->index.block_slot(),
             .frame = shape->frame()
         };
-        ++counts_.card_grants;
+        counts_.card_grants.add();
     }
     return got;
 }
@@ -997,17 +1001,17 @@ void CoreBuilder::grant_osd_(
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
     if (!served_(proto::DirEntryKind::Osd)) {
-        ++counts_.osd_refusals;
+        counts_.osd_refusals.add();
         return;
     }
 
     if (!osd().retire()) {
-        ++counts_.osd_refusals;
+        counts_.osd_refusals.add();
         return;
     }
 
     if (profile.host.front_end) {
-        ++counts_.osd_refusals;
+        counts_.osd_refusals.add();
         return;
     }
     for (auto hit = next_directory_(lw, lw_presence); hit;
@@ -1016,11 +1020,11 @@ void CoreBuilder::grant_osd_(
         if (!got)
             continue;
         osd().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
-        ++counts_.osd_grants;
+        counts_.osd_grants.add();
         attach_enable_header_(hit->dir);
         return;
     }
-    ++counts_.osd_refusals;
+    counts_.osd_refusals.add();
 }
 
 Ex<LwOsd> CoreBuilder::grant_osd(const Directory& dir, const proto::AxiLwDecl& decl) noexcept {
@@ -1049,12 +1053,12 @@ void CoreBuilder::grant_sys_(
     if (!std::ranges::any_of(lw, may_carry_pads))
         return;
     if (!served_(proto::DirEntryKind::Sys)) {
-        ++counts_.sys_refusals;
+        counts_.sys_refusals.add();
         return;
     }
 
     if (!sys().retire()) {
-        ++counts_.sys_refusals;
+        counts_.sys_refusals.add();
         return;
     }
 
@@ -1068,11 +1072,11 @@ void CoreBuilder::grant_sys_(
             continue;
         pin_sys_line_(got->block.line.line);
         sys().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
-        ++counts_.sys_grants;
+        counts_.sys_grants.add();
         attach_enable_header_(hit->dir);
         return;
     }
-    ++counts_.sys_refusals;
+    counts_.sys_refusals.add();
 }
 
 Ex<LwSys> CoreBuilder::grant_sys(
@@ -1122,20 +1126,20 @@ void CoreBuilder::pin_sys_line_(os::UioLine line) noexcept {
 
     const auto name = terms_.doorbell_nodes.node_name(line);
     if (!name) {
-        ++counts_.sys_pin_refusals;
+        counts_.sys_pin_refusals.add();
         return;
     }
     const hal::IrqPin pin{.action = name->view(), .cpus = terms_.doorbell_cpus};
     if (hal::pin_irq_affinity(pin, terms_.proc_root).outcome != hal::IrqPinOutcome::Applied) {
-        ++counts_.sys_pin_refusals;
+        counts_.sys_pin_refusals.add();
     }
 }
 
 void CoreBuilder::count_lease_hold(bool long_hold) noexcept {
     if (long_hold) {
-        ++counts_.lease_long_holds;
+        counts_.lease_long_holds.add();
     } else {
-        ++counts_.lease_holds;
+        counts_.lease_holds.add();
     }
     publish_counts_();
 }
@@ -1152,18 +1156,18 @@ CoreBuilder::GrantedWindows CoreBuilder::grant_windows(const cores::CoreProfile&
         GrantedWindows::Row& out = grant.rows[i];
         out.name = row.region.name;
 
-        if (row.feeds_pcm && (!terms_.feeder || grant.fed_ring.has_value())) {
-            ++counts_.window_refusals;
+        if (row.feeds_pcm && grant.fed_ring.has_value()) {
+            counts_.window_refusals.add();
             continue;
         }
         auto mem = window_map.map(row.region);
         if (!mem) {
-            ++counts_.window_refusals;
+            counts_.window_refusals.add();
             continue;
         }
         if (row.feeds_pcm) {
             grant.fed_ring.emplace(std::move(*mem));
-            out.fed = infra::OptRef<cores::IPcmFeed>{*terms_.feeder};
+            out.fed = infra::OptRef<cores::IPcmFeed>{terms_.feeder};
             continue;
         }
         out.mapped.emplace(std::move(*mem));
@@ -1203,6 +1207,7 @@ void CoreBuilder::free_(proto::CoreBaySlot slot) noexcept {
     b.core.reset();
     b.save_store.reset();
     b.disk_servants = {};
+    b.pcm_source = {};
     b.slot_servants = {};
     for (auto& w : b.windows)
         w.reset();
@@ -1210,7 +1215,7 @@ void CoreBuilder::free_(proto::CoreBaySlot slot) noexcept {
     b.routes = SessionRoutes{};
     b.gen = {};
     held_[slot].reset();
-    ++counts_.frees;
+    counts_.frees.add();
     publish_counts_();
 }
 

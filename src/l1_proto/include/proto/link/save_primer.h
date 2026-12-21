@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/save_state_decl.h"
 #include "proto/save_state_name.h"
 #include "proto/link/savestate_engine.h"
@@ -43,7 +44,7 @@ public:
 
     void end() noexcept;
 
-    [[nodiscard]] unsigned load_failures() const noexcept { return load_failures_; }
+    [[nodiscard]] infra::Tally load_failures() const noexcept { return load_failures_; }
 
 private:
     [[nodiscard]] bool load_step_(const Env& env, hal::FpgaMemory& mem);
@@ -58,7 +59,7 @@ private:
 
     std::optional<StateSlot> file_slot_;
     std::size_t off_ = 0;
-    unsigned load_failures_ = 0;
+    infra::Tally load_failures_{};
 };
 
 }

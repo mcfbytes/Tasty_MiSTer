@@ -143,8 +143,6 @@ struct LinkSessionParts {
 
     infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask{};
 
-    svc::disc::DiscReadService& unbound_discs;
-
     hal::PinLevelCell& pin_levels;
     xthread::WakeFlag& main_wake;
     reactor::Executive& exec;
@@ -222,8 +220,6 @@ struct SessionSeats {
     LinkRouter& router;
 
     infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask{};
-
-    svc::disc::DiscReadService& unbound_discs;
     hal::PinLevelCell& pin_levels;
 
     xthread::WakeFlag& main_wake;
@@ -287,7 +283,6 @@ struct SessionSeats {
             .input_inbox = input_inbox,
             .router = router,
             .diag_ask = diag_ask,
-            .unbound_discs = unbound_discs,
             .pin_levels = pin_levels,
             .main_wake = main_wake,
             .exec = exec,

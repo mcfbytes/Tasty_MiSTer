@@ -111,7 +111,7 @@ std::size_t SpiFioQueue::bracket_windows(std::size_t bytes) const noexcept {
 Ex<void> SpiFioQueue::submit(std::span<const Bracket> act) {
     TASTY_SEAT_BODY(SpiFioQueue);
     if (!idle()) {
-        ++stats_.busy;
+        stats_.busy.add();
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
     return place_(act);
@@ -130,7 +130,7 @@ Ex<void> SpiFioQueue::append_command(std::span<const hal::LinkWord> words) {
         || words.size() > kMaxCommandWords
         || size_ + 1u > kWindows
         || slab_used_ + bytes > kSlabBytes) {
-        ++stats_.oversize;
+        stats_.oversize.add();
         return std::unexpected(
             Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(words.size())}
         );
@@ -164,7 +164,7 @@ Ex<void> SpiFioQueue::place_(std::span<const Bracket> act) {
     restart_if_idle_();
     const ActShape shape = shape_of(act);
     if (!fits(shape)) {
-        ++stats_.oversize;
+        stats_.oversize.add();
         return std::unexpected(shape.bytes.refusal(Errc::slot_range, ERR_SITE()));
     }
     const std::size_t piece = piece_bytes();
@@ -186,7 +186,7 @@ Ex<void> SpiFioQueue::place_(std::span<const Bracket> act) {
         q_[size_++] = infra::make<FioWindow>(FioWindow::Close{});
     }
     slab_used_ = at;
-    ++stats_.acts;
+    stats_.acts.add();
     return {};
 }
 
@@ -201,22 +201,22 @@ Ex<FioWordCount> SpiFioQueue::upload(
 ) noexcept {
     TASTY_SEAT_BODY(SpiFioQueue);
     if (!idle() || held_ || wire_.open || (tenant_ && tenant_->holds_fio())) {
-        ++stats_.busy;
+        stats_.busy.add();
         return std::unexpected(index.refusal(Errc::would_block, ERR_SITE()));
     }
     auto session = UploadSession::begin(link_, index, SessionParams{.aux = address});
     if (!session) {
-        ++stats_.wire_faults;
+        stats_.wire_faults.add();
         return std::unexpected(session.error());
     }
     Ex<void> r = session->read(into);
     if (r)
         r = session->end();
     if (!r) {
-        ++stats_.wire_faults;
+        stats_.wire_faults.add();
         return std::unexpected(r.error());
     }
-    ++stats_.acts;
+    stats_.acts.add();
     return upload_words(FileSize{into.size()});
 }
 
@@ -235,10 +235,10 @@ FioWordCount SpiFioQueue::drain(FioWordCount budget_words) noexcept {
         ++head_;
         const Ex<void> r = infra::dispatch<infra::AllRouted>(w, wire_);
         used += c;
-        ++stats_.windows;
-        stats_.words += c;
+        stats_.windows.add();
+        stats_.words.add(infra::Tally{c});
         if (!r) {
-            ++stats_.wire_faults;
+            stats_.wire_faults.add();
             abandon_();
             break;
         }
@@ -250,7 +250,7 @@ FioWordCount SpiFioQueue::flush() noexcept {
     TASTY_SEAT_BODY(SpiFioQueue);
     if (idle())
         return FioWordCount{};
-    ++stats_.flushes;
+    stats_.flushes.add();
     return drain(FioWordCount{kUnbudgeted});
 }
 
@@ -269,10 +269,10 @@ void SpiFioQueue::abandon_() noexcept {
     slab_used_ = 0;
     if (wire_.open) {
         if (auto r = wire_.open->end(); !r)
-            ++stats_.wire_faults;
+            stats_.wire_faults.add();
         wire_.open.reset();
     }
-    ++stats_.abandons;
+    stats_.abandons.add();
 }
 
 void SpiFioQueue::declare_resets(const ResetTerms& terms) noexcept {
@@ -301,7 +301,7 @@ void SpiFioQueue::reset_abandon_() noexcept {
         tenant_->yield_to_reset();
     if (head_ == size_ && !wire_.open)
         return;
-    ++stats_.resets;
+    stats_.resets.add();
     abandon_();
 }
 

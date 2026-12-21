@@ -73,7 +73,7 @@ HdScriptPanePlan::HdScriptPanePlan(const HdPlanInputs& in, ScriptRequest script)
     : ctx_(in.ctx),
       script_(std::move(script)) {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    if (ctx_.script_output && ctx_.ui_requests) {
+    if (ctx_.ui_requests) {
         app::UiRequest::RunScript ask{};
         if (ask.path.assign(script_.argv0()))
             run_ = push_tagged_ask(ctx_.ui_requests, ask);
@@ -136,9 +136,9 @@ Footnote HdScriptPanePlan::footnote(const IRow&) const {
 
 Transition HdScriptPanePlan::on_tick() {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    if (broken_ || !ctx_.script_output)
+    if (broken_)
         return Transition{};
-    if (!reader_.take_if_changed(*ctx_.script_output, sample_))
+    if (!reader_.take_if_changed(ctx_.script_output, sample_))
         return Transition{};
     if (sample_.refused == run_ && sample_.run != run_) {
         run_ = sample_.run;

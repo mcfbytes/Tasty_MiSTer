@@ -12,7 +12,7 @@ bool CdCadenceGate::admit(bool active, CdSpeedIndex speed_index) noexcept {
     const os::RawMonotonicClock::time_point now = clock_.now();
 
     if (period > ticks_.caller && next_due_.has_value() && now < next_due_->at()) {
-        ++gated_ticks_;
+        gated_ticks_.add();
         return false;
     }
 

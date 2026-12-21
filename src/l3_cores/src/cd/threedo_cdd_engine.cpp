@@ -90,7 +90,7 @@ void ThreeDoCddEngine::command_exec_(
 Ex<void> ThreeDoCddEngine::do_tick(CdDialectPorts& p) {
 
     if (read_pend_ && p.egress_busy()) {
-        ++stats_.busy_ticks;
+        stats_.busy_ticks.add();
         return send_status_words_(kStatusWords, p.link);
     }
     if (read_pend_) {
@@ -110,7 +110,7 @@ Ex<void> ThreeDoCddEngine::update_(CdDialectPorts& p) {
 
         if (state_ != State::Open)
             track_ = track_scan(p.geom.toc, lba_);
-        ++stats_.idle_ticks;
+        stats_.idle_ticks.add();
         return {};
     }
 
@@ -157,7 +157,7 @@ Ex<void> ThreeDoCddEngine::data_sector_send_(
     sec_buf_[kHeaderBytes + svc::disc::kUserDataBytes] = static_cast<std::uint8_t>(crc);
     sec_buf_[kHeaderBytes + svc::disc::kUserDataBytes + 1] = static_cast<std::uint8_t>(crc >> 8);
 
-    ++stats_.data_sectors;
+    stats_.data_sectors.add();
     return p.link.send_data(
         facts_.profile.io.data,
         std::as_bytes(
@@ -206,7 +206,7 @@ void ThreeDoCddEngine::read_data_(const svc::disc::DiscGeometry& geom) {
                          )
                          .is_bytes();
     if (!got)
-        ++stats_.substitutes;
+        stats_.substitutes.add();
     if (const std::optional<svc::disc::Lba> next = (head + SectorCount{1}).readable()) {
         facts_.disc.hint(svc::disc::DiscAsk{.form = form, .lba = *next});
     }

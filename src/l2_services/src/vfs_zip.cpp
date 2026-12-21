@@ -318,12 +318,7 @@ public:
         const auto fd = os::open_existing(archive_.c_str(), os::OpenFlags::read_only());
         if (!fd)
             return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
-        return os::advise(
-            *fd,
-            packed_at_.kernel_offset(),
-            packed_len_.kernel_length(),
-            os::Advice::WillNeed
-        );
+        return os::advise(*fd, packed_at_, packed_len_, os::Advice::WillNeed);
     }
 
 private:

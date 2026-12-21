@@ -23,6 +23,7 @@
 #include "svc/input/no_merge_rule.h"
 #include "svc/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc {
 class Vfs;
@@ -85,16 +86,16 @@ public:
     const MapStore& maps() const noexcept { return maps_; }
 
     struct Stats {
-        unsigned devices = 0;
-        unsigned mouse_fixups = 0;
-        unsigned empty_id_skips = 0;
-        unsigned overflow = 0;
-        unsigned rejected = 0;
+        infra::Tally devices{};
+        infra::Tally mouse_fixups{};
+        infra::Tally empty_id_skips{};
+        infra::Tally overflow{};
+        infra::Tally rejected{};
     };
 
     const Stats& stats() const noexcept { return stats_; }
 
-    unsigned rejected_nodes() const noexcept { return stats_.rejected; }
+    infra::Tally rejected_nodes() const noexcept { return stats_.rejected; }
 
 private:
     explicit InputEnumerator(std::string_view input_dir) noexcept : input_dir_(input_dir) {}

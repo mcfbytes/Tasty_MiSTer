@@ -145,13 +145,13 @@ void PsxCore::service_kick() noexcept {
         counters_ = discs_->counters();
 
     if (copy_in_flight_()) {
-        ++held_kicks_;
+        held_kicks_.add();
         return;
     }
     hal::Selected cs(host().link, hal::ChipSelect::Io);
     if (auto r = host().link.transfer(cd::cdwire::kUioCdGet); !r)
-        ++wire_faults_;
-    ++kicks_;
+        wire_faults_.add();
+    kicks_.add();
 }
 
 bool PsxCore::copy_in_flight_() const noexcept {

@@ -162,7 +162,7 @@ bool HdOsdScreen::reraise_() noexcept {
 }
 
 void HdOsdScreen::on_applies_() noexcept {
-    const std::uint32_t applies = w_.stats.sample().value.applies;
+    const infra::Tally applies = w_.stats.sample().value.applies;
     if (applies == applies_seen_)
         return;
     const OutputSize out = w_.output.output_size();
@@ -219,7 +219,7 @@ void HdOsdScreen::take_jobs_() noexcept {
         owed_.reset();
         if (!job || job->epoch != epoch_) {
             if (job)
-                ++stale_drops_;
+                stale_drops_.add();
         } else {
             raise_job_(std::move(job));
         }
@@ -229,7 +229,7 @@ void HdOsdScreen::take_jobs_() noexcept {
         if (!job)
             break;
         if (job->epoch != epoch_) {
-            ++stale_drops_;
+            stale_drops_.add();
             continue;
         }
         raise_job_(std::move(job));
@@ -383,7 +383,7 @@ HdPresence HdOsdScreen::presence(const HdPresenceFacts& facts) const noexcept {
     return HdPresence::pending();
 }
 
-std::uint32_t HdOsdScreen::stale_drops() const noexcept {
+infra::Tally HdOsdScreen::stale_drops() const noexcept {
     TASTY_SEAT_BODY(HdOsdScreen);
     return stale_drops_;
 }

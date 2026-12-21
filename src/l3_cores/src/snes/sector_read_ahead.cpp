@@ -19,11 +19,11 @@ std::span<std::byte> SectorReadAhead::take(
         std::memcpy(dst.data(), s.bytes.data(), s.got);
         head_ = (head_ + 1) % kAhead;
         --held_;
-        ++tally_.ahead_hits;
+        tally_.ahead_hits.add();
         return dst.first(s.got);
     }
     const std::span<std::byte> got = read_(file, cursor, dst);
-    ++tally_.sync_reads;
+    tally_.sync_reads.add();
     drop(cursor + proto::FileSize{got.size()});
     if (!msu::kSectorSize.whole_in(got))
         eof_ = true;
@@ -57,7 +57,7 @@ void SectorReadAhead::refill_one(svc::IFile& file, proto::FileSize size) noexcep
     const std::span<std::byte> got = read_(file, fill_at_, s.bytes);
     s.got = static_cast<std::uint16_t>(got.size());
     ++held_;
-    ++tally_.ahead_reads;
+    tally_.ahead_reads.add();
     fill_at_ += proto::FileSize{got.size()};
     if (!msu::kSectorSize.whole_in(got))
         eof_ = true;
@@ -80,7 +80,7 @@ std::span<std::byte> SectorReadAhead::read_(
     while (!left.empty()) {
         auto r = file.read_at(proto::kFileStart + (off - msu::TrackCursor{}), left);
         if (!r) {
-            ++tally_.read_errors;
+            tally_.read_errors.add();
             break;
         }
         if (r->empty())

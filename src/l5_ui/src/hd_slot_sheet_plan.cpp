@@ -72,7 +72,7 @@ void HdSlotSheetPlan::walk_(const proto::ItemTable& table, const BuildEnv& env) 
                 .recents = ctx_.recents,
                 .names = ctx_.names,
                 .info = ctx_.info,
-                .files = ctx_.files,
+                .files = infra::OptRef<const svc::Vfs>{ctx_.files},
                 .starts = ctx_.slot_starts
             }
         );
@@ -89,9 +89,9 @@ bool HdSlotSheetPlan::ejectable_() const {
 }
 
 std::optional<app::SlotHolding> HdSlotSheetPlan::held_() const {
-    if (!focus_ || !ctx_.core)
+    if (!focus_)
         return std::nullopt;
-    return ctx_.core->holding(*focus_, env_.conf_gen);
+    return ctx_.core.holding(*focus_, env_.conf_gen);
 }
 
 Transition HdSlotSheetPlan::forget_() {
@@ -134,9 +134,9 @@ infra::Tally HdSlotSheetPlan::refusals() const noexcept {
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
 }
 
-std::uint32_t HdSlotSheetPlan::commands_published() const noexcept {
+infra::Tally HdSlotSheetPlan::commands_published() const noexcept {
     TASTY_SEAT_BODY(HdSlotSheetPlan);
-    return picks_ ? picks_->commands_published() : 0u;
+    return picks_ ? picks_->commands_published() : infra::Tally{};
 }
 
 bool HdSlotSheetPlan::HeldRow::shown() const {

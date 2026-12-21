@@ -238,7 +238,7 @@ Ex<void> BrowserSession::scan_list(std::string_view type_filter) {
     f.zip_as_directory = req_.scan.include_dirs && !req_.scan.no_zip;
     f.archive_browse = req_.scan.archive_browse;
 
-    ++scans_;
+    scans_.add();
     auto listing = src_->scan(path_, f);
     folder_missing_ = !listing.has_value();
     if (!listing)

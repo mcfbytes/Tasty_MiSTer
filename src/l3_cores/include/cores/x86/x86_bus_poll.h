@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "cores/ide/ide_channel_row.h"
+#include "cores/ide/ide_poll.h"
 #include "cores/ide/ide_task_file.h"
 #include "hal/types.h"
 #include "infra/affine.h"
@@ -21,8 +22,8 @@
 
 namespace mister::cores::x86 {
 
-inline constexpr proto::ReplyMask kIde0Request{0x0007};
-inline constexpr proto::ReplyMask kIde1Request{0x0038};
+inline constexpr proto::ReplyMask kIde0Request = ide::kIdeChannel0Request;
+inline constexpr proto::ReplyMask kIde1Request = ide::kIdeChannel1Request;
 inline constexpr proto::ReplyMask kFdcRead{0x0040};
 inline constexpr proto::ReplyMask kFdcWrite{0x0080};
 inline constexpr proto::ReplyMask kFdcRequest{0x00C0};
@@ -36,8 +37,8 @@ static_assert(
     "ao486's head guards every lane its RTL answers"
 );
 
-inline constexpr proto::DiskAddress kIde0Base{0xF000};
-inline constexpr proto::DiskAddress kIde1Base{0xF100};
+inline constexpr proto::DiskAddress kIde0Base = ide::kIdeChannel0Base;
+inline constexpr proto::DiskAddress kIde1Base = ide::kIdeChannel1Base;
 inline constexpr proto::DiskAddress kFdcBase{0xF200};
 
 inline constexpr proto::DiskAddress kCddaPort{0xF300};
@@ -98,14 +99,8 @@ consteval proto::user_io::PollFrameShape register_read(
 
 inline constexpr proto::DiskPollStep kBusRequestStep{.frame = kBusRequestRead};
 inline constexpr proto::DiskPollStep kBusAndCddaRequestStep{.frame = kBusAndCddaRequestRead};
-inline constexpr proto::DiskPollStep kIde0Step{
-    .frame = register_read(kIde0Base, kIdeTaskWords),
-    .gate = kIde0Request
-};
-inline constexpr proto::DiskPollStep kIde1Step{
-    .frame = register_read(kIde1Base, kIdeTaskWords),
-    .gate = kIde1Request
-};
+inline constexpr proto::DiskPollStep kIde0Step = ide::kIdeChannel0Step;
+inline constexpr proto::DiskPollStep kIde1Step = ide::kIdeChannel1Step;
 inline constexpr proto::DiskPollStep kFdcStep{
     .frame = register_read(kFdcBase, kFdcParamWords),
     .gate = kFdcRequest

@@ -42,7 +42,7 @@ Ex<void> ChdBacking::attach(ChdHandles handles) {
 
     if (handles.prefetch != nullptr) {
         if (auto a = prefetch_.get().attach(std::move(handles.prefetch), geo); !a) {
-            ++prefetch_refusals_;
+            prefetch_refusals_.add();
         } else {
             prefetch_depth_ = prefetch_.get().depth();
         }
@@ -57,7 +57,7 @@ void ChdBacking::release() noexcept {
     hunk_memo_ = HunkIndex::none();
     hunk_view_ = {};
     prefetch_depth_ = HunkCount{};
-    sync_decompress_ = 0;
+    sync_decompress_ = {};
 }
 
 Ex<void> ChdBacking::load_hunk(HunkIndex hunk) {
@@ -72,7 +72,7 @@ Ex<void> ChdBacking::load_hunk(HunkIndex hunk) {
         return {};
     }
 
-    ++sync_decompress_;
+    sync_decompress_.add();
     prefetch_.get().note_miss();
     auto r = chd_->read_hunk(hunk, std::span<std::byte>(hunk_buf_.get(), hunk_bytes));
     if (!r) {

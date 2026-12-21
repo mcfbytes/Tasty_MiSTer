@@ -147,7 +147,7 @@ ILinkEncoder::Outcome SlotBindings::on(
         file = ctx.tx.file(a.path);
     const std::string_view path = file ? file->path.view() : std::string_view{};
 
-    const bool parked = !prefetch_ || slot_mount;
+    const bool parked = slot_mount;
     const std::optional<os::Deadline> quiesce = parked
         ? std::nullopt
         : std::optional<os::Deadline>{os::Deadline::in(clock(), kQuiesceBudget)};
@@ -158,7 +158,7 @@ ILinkEncoder::Outcome SlotBindings::on(
         return ILinkEncoder::Outcome::Dropped;
     }
     if (!parked) {
-        prefetch_->request_park();
+        prefetch_.request_park();
         return ILinkEncoder::Outcome::Encoded;
     }
     const cores::MountState ms = present_mount_(ctx.core, a.slot, path, mx);
@@ -200,7 +200,7 @@ ILinkEncoder::Outcome SlotBindings::misrouted(
     const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
-    ++mx.tally.link_op_misrouted;
+    mx.tally.link_op_misrouted.add();
     return ILinkEncoder::Outcome::Dropped;
 }
 
@@ -233,12 +233,10 @@ void SlotBindings::drop_bindings() noexcept {
 
 void SlotBindings::note_drop_park(const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
-    if (prefetch_) {
-        prefetch_->request_park();
-        if (!prefetch_->park_acked()) {
-            mx.tally.last_error = Error{Errc::would_block, ERR_SITE(), 0};
-            ++tally_.prefetch_park_deferrals;
-        }
+    prefetch_.request_park();
+    if (!prefetch_.park_acked()) {
+        mx.tally.last_error = Error{Errc::would_block, ERR_SITE(), 0};
+        ++tally_.prefetch_park_deferrals;
     }
 }
 
@@ -543,7 +541,7 @@ void SlotBindings::settle_stage_mount_(
         return;
 
     if (!owed_mount_.parked()) {
-        if (prefetch_ && !prefetch_->park_acked()) {
+        if (!prefetch_.park_acked()) {
             if (!owed_mount_.quiesce()->expired(clock())) {
                 ++tally_.prefetch_park_deferrals;
                 return;

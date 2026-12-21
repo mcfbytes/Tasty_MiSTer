@@ -12,6 +12,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/video/adv7513_io.h"
 #include "svc/types.h"
 
@@ -103,7 +104,7 @@ public:
     static constexpr std::chrono::milliseconds kRetryDelay{100};
     static constexpr int kMaxRetries = 20;
 
-    std::uint32_t ready_timeouts() const noexcept { return ready_timeouts_; }
+    infra::Tally ready_timeouts() const noexcept { return ready_timeouts_; }
 
     std::span<const std::byte> full() const noexcept;
 
@@ -117,7 +118,7 @@ private:
     Generation gen_{};
     std::array<EdidSegment, kMaxEdidSegments> segments_{};
     EdidSegmentCount segments_live_{};
-    std::uint32_t ready_timeouts_ = 0;
+    infra::Tally ready_timeouts_{};
 };
 
 }

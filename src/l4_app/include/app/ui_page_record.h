@@ -12,11 +12,11 @@
 namespace mister::app {
 
 struct UiPageRecord {
-    std::uint32_t depth = 0;
+    infra::Tally depth{};
     PageLabel top_id{};
-    std::uint32_t vis_publishes = 0;
+    infra::Tally vis_publishes{};
 
-    std::uint32_t cell_refusals = 0;
+    infra::Tally cell_refusals{};
 
     infra::Tally page_refusals{};
 
@@ -32,9 +32,9 @@ struct UiPageRecord {
     std::uint32_t recent_build_us = 0;
     std::uint32_t recent_update_us_max = 0;
 
-    std::uint32_t lane_refusals = 0;
-    std::uint32_t lane_failures = 0;
-    std::uint32_t store_errors = 0;
+    infra::Tally lane_refusals{};
+    infra::Tally lane_failures{};
+    infra::Tally store_errors{};
 };
 
 using UiPageCell = xthread::Telemetry<UiPageRecord, SeatTag::Ui>;

@@ -17,6 +17,7 @@
 #include "hal/irq_pin.h"
 #include "hal/thread_map.h"
 #include "hal/window_decl.h"
+#include "infra/ordinal_rows.h"
 
 namespace mister::hal {
 
@@ -69,9 +70,9 @@ static_assert(
 );
 
 consteval bool de10_sources_every_region() {
-    for (std::size_t i = 0; i < kRegionCount; ++i) {
-        const PhysRegion& want = regions::kCatalog[i];
-        const PhysRegion& have = kDe10Regions[i].region;
+    for (const regions::CatalogRow& c : regions::kCatalog) {
+        const PhysRegion& want = c.region;
+        const PhysRegion& have = row_of(kDe10Regions, c.id).region;
         if (have.phys != want.phys || have.len != want.len)
             return false;
     }
@@ -221,7 +222,7 @@ static_assert(
 
 inline constexpr auto kDe25Generations = std::to_array<BaseGeneration>({
     {.quartus_build = "Quartus Pro 26.3.0 Build 114",
-     .hash_at = os::SeekOffset{0x6'A374},
+     .hash_at = os::FileOffset{0x6'A374},
      .hps_io = HpsIoHash::from_hex(
          "DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F"
      )},
@@ -398,11 +399,7 @@ static_assert(
 );
 
 consteval bool boards_in_id_order() {
-    for (std::size_t i = 0; i < kBoardTable.size(); ++i) {
-        if (static_cast<std::size_t>(kBoardTable[i]->id) != i)
-            return false;
-    }
-    return true;
+    return infra::rows_are_ordinal<kBoardCount>(kBoardTable, &BoardProfile::id);
 }
 
 static_assert(boards_in_id_order(), "board rows must be in BoardId enum order");
@@ -659,15 +656,18 @@ consteval bool core_names_region(const BoardProfile& p, const RegionDecl& row) {
 }
 
 consteval bool regions_where_cores_name_them(const BoardProfile& p) {
-    for (std::size_t i = 0; i < p.regions.size() && i < kRegionCount; ++i) {
-        const PhysRegion& r = p.regions[i].region;
+    if (p.regions.size() != kRegionCount)
+        return false;
+    for (const regions::CatalogRow& c : regions::kCatalog) {
+        const RegionDecl& row = row_of(p.regions, c.id);
+        const PhysRegion& r = row.region;
         if (r.len == regions::kLenUnsourced)
             continue;
-        if (!core_names_region(p, p.regions[i]))
+        if (!core_names_region(p, row))
             continue;
         const std::optional<FabricAddr> have = p.fpga_mem.declared_core_name(r.phys);
         const std::optional<FabricAddr> want = kDe10Profile.fpga_mem.declared_core_name(
-            regions::kCatalog[i].phys
+            c.region.phys
         );
         if (!have || have != want)
             return false;

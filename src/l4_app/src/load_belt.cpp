@@ -18,8 +18,8 @@ bool LoadBelt::offer(BeltOrders&& orders) {
         addons_.emplace(std::move(*orders.addons));
     const bool steps = orders.pieces || orders.load || orders.walk;
     if (steps && any_live(kLoaderBusy)) {
-        ++tally_.belt_offers_refused;
-        ++tally_.files_failed;
+        tally_.belt_offers_refused.add();
+        tally_.files_failed.add();
         return false;
     }
     if (orders.pieces)
@@ -263,12 +263,12 @@ void LoadBelt::settle_(RungSlot slot, Rung::Pass pass, Host& host) {
 void LoadBelt::close_addons_(Rung::Pass pass, Host& host) {
     if (pass == Rung::Pass::Waiting)
         return;
-    tally_.addons_sent += addons_->sent();
-    tally_.addons_missing += addons_->missing();
+    tally_.addons_sent.add(addons_->sent());
+    tally_.addons_missing.add(addons_->missing());
     if (addons_->image_sent())
-        ++tally_.ram_images_sent;
+        tally_.ram_images_sent.add();
     if (addons_->image_failed()) {
-        ++tally_.ram_images_declined;
+        tally_.ram_images_declined.add();
         auto events = edges_.events;
         events.push(
             Event::RamImageDeclined{.why = Errc::io},
@@ -282,7 +282,7 @@ void LoadBelt::close_addons_(Rung::Pass pass, Host& host) {
 void LoadBelt::close_pieces_(Rung::Pass pass, Host& host) {
     if (pass == Rung::Pass::Done) {
         if (!pieces_->resumed()) {
-            ++tally_.files_loaded;
+            tally_.files_loaded.add();
             host.content_loaded();
         }
 
@@ -291,7 +291,7 @@ void LoadBelt::close_pieces_(Rung::Pass pass, Host& host) {
         host.last_piece_sent(done);
         return;
     } else if (pass == Rung::Pass::Failed) {
-        ++tally_.files_failed;
+        tally_.files_failed.add();
     } else {
         return;
     }
@@ -303,11 +303,11 @@ void LoadBelt::close_load_(Rung::Pass pass, Host& host) {
         return;
     load_.reset();
     if (pass == Rung::Pass::Done) {
-        ++tally_.files_loaded;
+        tally_.files_loaded.add();
         edges_.windows.opened();
         host.content_loaded();
     } else {
-        ++tally_.files_failed;
+        tally_.files_failed.add();
     }
     edges_.windows.publish();
 }
@@ -324,7 +324,7 @@ void LoadBelt::close_manifest_(Rung::Pass pass, Host& host) {
         return;
 
     if (!manifest_->error().empty()) {
-        ++tally_.manifest_errors;
+        tally_.manifest_errors.add();
         auto events = edges_.events;
         events.push(
             Event::InfoRequest{.id = InfoId::RomLoadFailed},
@@ -337,10 +337,10 @@ void LoadBelt::close_manifest_(Rung::Pass pass, Host& host) {
 
 void LoadBelt::close_walk_(Rung::Pass pass, Host& host) {
     if (pass == Rung::Pass::Done) {
-        ++tally_.files_loaded;
+        tally_.files_loaded.add();
         host.content_loaded();
     } else if (pass == Rung::Pass::Failed) {
-        ++tally_.files_failed;
+        tally_.files_failed.add();
         if (walk_->refused() || walk_->stalled()) {
             auto events = edges_.events;
             events.push(

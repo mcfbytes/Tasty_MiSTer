@@ -115,7 +115,7 @@ private:
             release_();
             unbind_();
             if constexpr (kRouteCountsRefusal)
-                ++tally_.bind_refusals;
+                tally_.bind_refusals.add();
             answer_hook_(g.gen);
             return;
         }

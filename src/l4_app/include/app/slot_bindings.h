@@ -101,8 +101,7 @@ public:
         infra::OptRef<svc::IStorageLifecycle> storage_life{};
 
         infra::OptRef<svc::IStorageBackend> disc_backend{};
-
-        infra::OptRef<svc::disc::ChdPrefetch> prefetch{};
+        svc::disc::ChdPrefetch& prefetch;
 
         infra::OptRef<proto::IStorageChannel> storage_channel{};
 
@@ -290,7 +289,7 @@ private:
     infra::OptRef<svc::IStorageLifecycle> storage_life_;
     infra::OptRef<svc::IStorageBackend> disc_backend_;
     svc::SaveSlotBackends& save_backends_;
-    infra::OptRef<svc::disc::ChdPrefetch> prefetch_;
+    svc::disc::ChdPrefetch& prefetch_;
     MountStatusCell& mount_status_cell_;
     SaveExtentCell& save_extent_cell_;
 

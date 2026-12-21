@@ -111,29 +111,35 @@ MenuBlock::MenuBlock(
                .identity = parts.session.link.identity()},
           .launcher = wires.launcher.launcher_state_,
       }},
+      core_{ui::CorePort::Wiring{
+          .occupancy = infra::OptRef<const app::SlotOccupancyCell>{parts.wires.slot_occupancy},
+          .choice = infra::OptRef<const app::LoadChoiceCell>{parts.wires.load_choice},
+          .uart = infra::OptRef<const app::UartViewCell>{parts.wires.uart_view},
+          .save_states = infra::OptRef<const app::SaveStateFactsCell>{parts.cells.states_facts}
+      }},
 
       ui_context_{
+          .played = stores_.played_,
+          .cheats = stores_.cheats_,
+          .connect = connect_.port(),
+          .core = core_,
+          .files = plat.vfs,
+          .identity = parts.session.link.identity(),
+          .menu_lock = ui_model_.lock(),
+          .bootcore = parts.wires.bootcore,
+          .video_geometry = parts.wires.video.geometry_cell(),
+          .doc_reads = parts.wires.doc_reads,
+          .script_output = parts.session.owner.script_output_cell(),
+          .disk_activity = parts.cells.disk_activity,
+          .ini = parts.cells.ini,
           .recents = infra::OptRef<app::recents::RecentsStore>{stores_.recents_},
           .names = infra::OptRef<app::NameConfig>{stores_.names_},
-          .played = infra::OptRef<app::recents::PlayedHistory>{stores_.played_},
-          .cheats = infra::OptRef<app::CheatStore>{stores_.cheats_},
           .ui_requests = infra::OptRef<app::UiRequestRing>{parts.session.owner.ui_requests()},
-          .connect = infra::OptRef<ui::ConnectPort>{connect_.port()},
           .settings = infra::OptRef<ui::SettingsPort>{settings_},
-          .files = infra::OptRef<const svc::Vfs>{plat.vfs},
           .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
-          .identity = infra::OptRef<const app::IdentityLatch>{parts.session.link.identity()},
           .terminal = infra::OptRef<ui::FbTerminalHost>{fb_terminal_host_},
           .filters = infra::OptRef<app::VideoFilterDesk>{parts.wires.video.filters()},
-          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()},
-          .bootcore = infra::OptRef<const app::BootcoreCell>{parts.wires.bootcore},
-          .video_geometry = infra::OptRef<const app::VideoGeometryCell>{parts.wires.video
-                                                                            .geometry_cell()},
-          .doc_reads = infra::OptRef<app::DocReadLane>{parts.wires.doc_reads},
-          .script_output = infra::OptRef<const app::ScriptOutputCell>{parts.session.owner
-                                                                          .script_output_cell()},
-          .disk_activity = parts.cells.disk_activity,
-          .ini = parts.cells.ini
+          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()}
       },
       ui_sink_{UiSink::Wiring{
           .menu = ui_model_,
@@ -163,12 +169,6 @@ MenuBlock::MenuBlock(
           .video = infra::OptRef<const app::VideoStatsCell>{parts.wires.video.stats_cell()},
           .osd_status = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
           .ini_problems = infra::OptRef<const app::IniProblemsCell>{parts.cells.ini_problems}
-      }},
-      core_{ui::CorePort::Wiring{
-          .occupancy = infra::OptRef<const app::SlotOccupancyCell>{parts.wires.slot_occupancy},
-          .choice = infra::OptRef<const app::LoadChoiceCell>{parts.wires.load_choice},
-          .uart = infra::OptRef<const app::UartViewCell>{parts.wires.uart_view},
-          .save_states = infra::OptRef<const app::SaveStateFactsCell>{parts.cells.states_facts}
       }},
 
       host_facts_{read_boot_facts(plat), connect_.port(), status_, ui_model_},
@@ -227,9 +227,7 @@ MenuBlock::MenuBlock(
     mgl_pump_.set_info(infra::OptRef<app::InfoSink>{info_sink_});
     ui_context_.info = infra::OptRef<app::InfoSink>{info_sink_};
     ui_context_.status_port = infra::OptRef<ui::StatusPort>{status_};
-    ui_context_.core = infra::OptRef<ui::CorePort>{core_};
     ui_context_.controllers = infra::OptRef<ui::ControllerPort>{controllers_};
-    ui_context_.menu_lock = infra::OptRef<ui::MenuLock>{ui_model_.lock()};
 
     config_latch_.bind(
         UiConfigLatch::Targets{

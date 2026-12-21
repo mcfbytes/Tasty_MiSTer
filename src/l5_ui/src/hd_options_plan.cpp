@@ -334,7 +334,7 @@ void HdOptionsPlan::pushes_(const HdOptionsView::Spec& spec) {
         refs_.emplace_back(video_);
     if (ctx && ctx->audio)
         refs_.emplace_back(sound_);
-    if (ctx && ctx->core && ctx->core->uart() && ctx->core->uart()->binding.capable())
+    if (ctx && ctx->core.uart() && ctx->core.uart()->binding.capable())
         refs_.emplace_back(serial_);
     if (spec.mirror) {
         const auto& slots = spec.mirror->config_slot_table();

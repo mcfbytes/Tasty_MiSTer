@@ -17,6 +17,7 @@
 #include "infra/prelude.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/link/snapshot_status_source.h"
 #include "proto/link/block_poll_route.h"
@@ -64,7 +65,7 @@ class SessionRows final : private proto::user_io::IPollParams {
 public:
     struct Tally {
 
-        std::uint32_t census_row_drops = 0;
+        infra::Tally census_row_drops{};
     };
 
     struct Wiring {

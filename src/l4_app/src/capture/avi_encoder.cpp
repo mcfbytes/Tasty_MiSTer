@@ -82,14 +82,14 @@ bool AviEncoder::open(const RawFrameSlot::Open& s, ControlGeneration gen) noexce
             dirty_ = true;
             if (!refuse_marker_())
                 return false;
-            ++st_.errors;
+            st_.errors.add();
             return true;
         }
     }
     st_.arena_kib = static_cast<std::uint32_t>(chunks_.bytes() / kBytesPerKib);
     last_search_ = codec_->restart(opt_);
     st_.me_rad = last_search_.radius;
-    st_.me_cut = last_search_.cut;
+    st_.me_cut.set(infra::Tally{last_search_.cut});
     dirty_ = true;
     return true;
 }
@@ -159,13 +159,13 @@ bool AviEncoder::chunk_one_(
 ) noexcept {
     const PictureSize want = picture_size_(s);
     if (want.empty()) {
-        ++st_.errors;
+        st_.errors.add();
         dirty_ = true;
         return true;
     }
     if (codec.size().empty() || (real && want != codec.size())) {
         if (auto r = codec.begin(want); !r) {
-            ++st_.errors;
+            st_.errors.add();
             dirty_ = true;
             return true;
         }
@@ -208,14 +208,14 @@ bool AviEncoder::chunk_one_(
         const std::chrono::nanoseconds spent = cpu_now_() - c0;
         st_.enc_us.note(us_of(spent));
         if (!payload.empty()) {
-            ++st_.encoded;
+            st_.encoded.add();
             note_governor_(gov_.on_encoded(spent, now_()));
         }
         lost = picture.bytes.empty();
     }
     if (payload.empty()) {
         if (real) {
-            ++st_.errors;
+            st_.errors.add();
             need_key_ = true;
         }
         if (need_key_) {
@@ -231,7 +231,7 @@ bool AviEncoder::chunk_one_(
         }
         if (payload.empty())
             return true;
-        ++st_.dups;
+        st_.dups.add();
     }
     const AviFrameIndex index = AviFrameIndex{} + seg_frames_;
     commit_(payload.size(), key);
@@ -245,7 +245,7 @@ bool AviEncoder::chunk_one_(
     if (key) {
         need_key_ = false;
         since_key_ = 0;
-        ++st_.keys;
+        st_.keys.add();
     } else {
         ++since_key_;
     }
@@ -301,7 +301,7 @@ bool AviEncoder::chunk(
     }
     const bool ok = chunk_one_(*codec_, s, real, cand, run, stable);
     st_.me_rad = last_search_.radius;
-    st_.me_cut = last_search_.cut;
+    st_.me_cut.set(infra::Tally{last_search_.cut});
     return ok;
 }
 
@@ -362,7 +362,7 @@ template <class A>
 bool AviEncoder::lend_(const A& alt) noexcept {
     auto m = w_.out->acquire();
     if (!m) {
-        ++st_.chunk_full;
+        st_.chunk_full.add();
         held_ = true;
         dirty_ = true;
         return false;
@@ -422,14 +422,14 @@ std::expected<std::span<std::byte>, AviEncoder::Shortfall> AviEncoder::reserve_(
         if (need > data_cap_) {
 
             if (!all_home_()) {
-                ++st_.chunk_full;
+                st_.chunk_full.add();
                 held_ = true;
                 dirty_ = true;
                 return std::unexpected(Shortfall::Busy);
             }
             if (!reserve_chunks_(need)) {
 
-                ++st_.errors;
+                st_.errors.add();
                 data_cap_ = 0;
                 broken_ = true;
                 dirty_ = true;
@@ -438,7 +438,7 @@ std::expected<std::span<std::byte>, AviEncoder::Shortfall> AviEncoder::reserve_(
         }
         loan_ = w_.out->acquire();
         if (!loan_) {
-            ++st_.chunk_full;
+            st_.chunk_full.add();
             held_ = true;
             dirty_ = true;
             return std::unexpected(Shortfall::Busy);

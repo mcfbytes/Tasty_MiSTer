@@ -182,6 +182,10 @@ void AmigaKeyboard::controller_word(hal::LinkWord, Instant) noexcept {
     TASTY_SEAT_BODY(AmigaKeyboard);
 }
 
+void AmigaKeyboard::option(OptionTag, proto::FieldValue) noexcept {
+    TASTY_SEAT_BODY(AmigaKeyboard);
+}
+
 void AmigaKeyboard::tick(Instant now) noexcept {
     TASTY_SEAT_BODY(AmigaKeyboard);
     if (gap_ends_ && now < *gap_ends_)

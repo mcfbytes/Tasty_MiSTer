@@ -9,6 +9,7 @@
 #include "infra/json_out.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 
 namespace mister::app::capture {
@@ -20,9 +21,9 @@ struct RecWriteStatus {
     RecWriteState state = RecWriteState::Idle;
     std::uint8_t pad_ = 0;
     infra::Errno err{};
-    std::uint32_t rows = 0;
-    std::uint32_t dropped = 0;
-    std::uint32_t syncs = 0;
+    infra::Tally rows{};
+    infra::Tally dropped{};
+    infra::Tally syncs{};
     std::uint64_t bytes = 0;
 };
 

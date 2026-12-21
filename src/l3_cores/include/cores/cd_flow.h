@@ -5,18 +5,19 @@
 
 #include "cores/cd_drive_state.h"
 #include "cores/types.h"
+#include "infra/tally.h"
 #include "svc/types.h"
 
 namespace mister::cores {
 
 struct CdFlow {
-    std::uint32_t waits = 0;
-    std::uint32_t cdda_sectors = 0;
+    infra::Tally waits{};
+    infra::Tally cdda_sectors{};
 
-    std::uint32_t data_sectors = 0;
-    std::uint32_t idle_ticks = 0;
+    infra::Tally data_sectors{};
+    infra::Tally idle_ticks{};
 
-    std::uint32_t gated_ticks = 0;
+    infra::Tally gated_ticks{};
 
     CdDriveState drive_state = CdDriveState::NoDisc;
     svc::TrackIndex drive_track{};
@@ -24,13 +25,13 @@ struct CdFlow {
 
     HeadLba drive_audio_lba{};
 
-    std::uint32_t substitutes = 0;
-    std::uint32_t subcode_substitutes = 0;
-    std::uint32_t not_resident = 0;
+    infra::Tally substitutes{};
+    infra::Tally subcode_substitutes{};
+    infra::Tally not_resident{};
     bool drive_is_data = true;
 
-    std::uint32_t busy_ticks = 0;
-    std::uint32_t egress_abandons = 0;
+    infra::Tally busy_ticks{};
+    infra::Tally egress_abandons{};
 };
 
 }

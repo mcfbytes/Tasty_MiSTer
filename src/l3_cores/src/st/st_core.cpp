@@ -68,7 +68,7 @@ Ex<void> StCore::push_control_() {
     }
     if (auto r = frame.end(); !r)
         return r;
-    ++control_pushes_;
+    control_pushes_.add();
     return {};
 }
 
@@ -108,7 +108,7 @@ Ex<void> StCore::eject_all_() {
     return {};
 }
 
-Ex<void> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, std::string_view) {
+Ex<RowsMoved> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, std::string_view) {
     const auto f = StMediaFact::of(facts);
     if (!f) {
         return std::unexpected(
@@ -121,19 +121,23 @@ Ex<void> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, std::s
             if (const auto disk = acsi_port_())
                 disk->abandon_command();
             if (auto r = update_sysctrl_(cfg_.system_ctrl.with(st_ctrl::CtrlWord::kCpuReset)); !r) {
-                return r;
+                return std::unexpected(r.error());
             }
             if (!f->cold) {
-                ++warm_resets_;
+                warm_resets_.add();
                 return {};
             }
-            ++cold_resets_;
+            cold_resets_.add();
             return {};
         case StMediaFact::Verb::NoTos:
-            ++no_tos_refusals_;
+            no_tos_refusals_.add();
             return {};
         case StMediaFact::Verb::Release:
-            return update_sysctrl_(cfg_.system_ctrl.without(st_ctrl::CtrlWord::kCpuReset));
+            if (auto r = update_sysctrl_(cfg_.system_ctrl.without(st_ctrl::CtrlWord::kCpuReset));
+                !r) {
+                return std::unexpected(r.error());
+            }
+            return {};
         case StMediaFact::Verb::kCount:
             break;
     }

@@ -26,6 +26,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/sector_header.h"
@@ -58,7 +59,7 @@ public:
 
     [[nodiscard]] bool read_skips_seek() const noexcept { return read_skips_seek_; }
 
-    [[nodiscard]] std::uint32_t declines() const noexcept { return declines_; }
+    [[nodiscard]] infra::Tally declines() const noexcept { return declines_; }
 
     [[nodiscard]] bool header_owed() const noexcept { return header_owed_; }
 
@@ -190,7 +191,7 @@ private:
     bool toc_at_index1_ = false;
     bool read_skips_seek_ = false;
     bool header_owed_ = false;
-    std::uint32_t declines_ = 0;
+    infra::Tally declines_{};
 
     struct AudioSector {
         std::array<std::uint8_t, svc::disc::kRawFrameBytes> data{};

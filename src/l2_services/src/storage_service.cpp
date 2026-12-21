@@ -716,12 +716,12 @@ ISaveFilesOnIo::Save StorageService::save_on_io(proto::SlotIndex slot) const noe
 
 StorageCounters StorageService::counters() const noexcept {
     StorageCounters c{};
-    c.submits = submits_.get();
-    c.completions = completions_.get();
-    c.errors = errors_.get();
-    c.refusals = refusals_.get();
-    c.depth_max = depth_max_.get();
-    c.misrouted = request_misrouted_.get();
+    c.submits = infra::Tally{submits_.get()};
+    c.completions = infra::Tally{completions_.get()};
+    c.errors = infra::Tally{errors_.get()};
+    c.refusals = infra::Tally{refusals_.get()};
+    c.depth_max.set(infra::Tally{depth_max_.get()});
+    c.misrouted = infra::Tally{request_misrouted_.get()};
     return c;
 }
 

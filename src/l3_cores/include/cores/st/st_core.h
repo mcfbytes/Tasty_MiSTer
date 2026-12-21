@@ -28,6 +28,7 @@
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/status_word.h"
 
 namespace mister::cores::st {
@@ -100,13 +101,13 @@ public:
 
     [[nodiscard]] st_ctrl::ExtWord ext_ctrl() const noexcept { return cfg_.ext_ctrl; }
 
-    [[nodiscard]] std::uint32_t control_pushes() const noexcept { return control_pushes_; }
+    [[nodiscard]] infra::Tally control_pushes() const noexcept { return control_pushes_; }
 
-    [[nodiscard]] std::uint32_t cold_resets() const noexcept { return cold_resets_; }
+    [[nodiscard]] infra::Tally cold_resets() const noexcept { return cold_resets_; }
 
-    [[nodiscard]] std::uint32_t warm_resets() const noexcept { return warm_resets_; }
+    [[nodiscard]] infra::Tally warm_resets() const noexcept { return warm_resets_; }
 
-    [[nodiscard]] std::uint32_t no_tos_refusals() const noexcept { return no_tos_refusals_; }
+    [[nodiscard]] infra::Tally no_tos_refusals() const noexcept { return no_tos_refusals_; }
 
     [[nodiscard]] bool acsi_bound(AcsiTarget target) const noexcept;
 
@@ -119,7 +120,7 @@ public:
 private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
     [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
-    [[nodiscard]] Ex<void> on_apply_load_facts(
+    [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
         std::span<const std::uint8_t> facts,
         std::string_view
     ) override;
@@ -180,10 +181,10 @@ private:
 
     StreamLoadHost stream_;
 
-    std::uint32_t control_pushes_ = 0;
-    std::uint32_t cold_resets_ = 0;
-    std::uint32_t warm_resets_ = 0;
-    std::uint32_t no_tos_refusals_ = 0;
+    infra::Tally control_pushes_{};
+    infra::Tally cold_resets_{};
+    infra::Tally warm_resets_{};
+    infra::Tally no_tos_refusals_{};
 };
 
 }

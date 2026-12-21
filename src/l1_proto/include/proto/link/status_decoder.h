@@ -5,6 +5,7 @@
 #include <functional>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link/core_session.h"
 #include "proto/session_live.h"
 #include "proto/status_cell.h"
@@ -39,9 +40,9 @@ public:
 
     [[nodiscard]] StatusChange last() const noexcept { return last_; }
 
-    [[nodiscard]] std::uint32_t flush_refusals() const noexcept { return flush_refusals_; }
+    [[nodiscard]] infra::Tally flush_refusals() const noexcept { return flush_refusals_; }
 
-    [[nodiscard]] std::uint32_t read_failures() const noexcept { return read_failures_; }
+    [[nodiscard]] infra::Tally read_failures() const noexcept { return read_failures_; }
 
 private:
     CoreSession& session_;
@@ -49,8 +50,8 @@ private:
     const ISessionLive& live_;
     std::reference_wrapper<IStatusSource> source_;
     StatusChange last_{};
-    std::uint32_t flush_refusals_ = 0;
-    std::uint32_t read_failures_ = 0;
+    infra::Tally flush_refusals_{};
+    infra::Tally read_failures_{};
     StatusWord published_{};
 };
 

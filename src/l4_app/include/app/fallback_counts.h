@@ -4,14 +4,15 @@
 #include <cstdint>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 
 struct FallbackCounts {
     TASTY_SEAT_EXEMPT(const_shared);
-    std::uint32_t start_timeouts = 0;
-    std::uint32_t front_end_asked = 0;
-    std::uint32_t front_end_failed = 0;
+    infra::Tally start_timeouts{};
+    infra::Tally front_end_asked{};
+    infra::Tally front_end_failed{};
 };
 
 }

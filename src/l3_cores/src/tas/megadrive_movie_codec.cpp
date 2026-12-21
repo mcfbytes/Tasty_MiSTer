@@ -86,7 +86,7 @@ std::optional<Group> read_group(std::string_view g, unsigned player) {
         const std::string_view name = names[i];
         if (!name.starts_with(std::string_view(prefix, kPrefixBytes)))
             return std::nullopt;
-        if (name.substr(kPrefixBytes) != MegaDriveBk2Format::kPadName[i])
+        if (name.substr(kPrefixBytes) != MegaDriveBk2Format::kPadNames[i].name)
             return std::nullopt;
     }
     return Group{.pad = n == kSixButtonBits ? Pad::Six : Pad::Three, .reset_first = false};
@@ -356,13 +356,14 @@ private:
             for (std::size_t i = 0; i < kThreeButtonBits; ++i)
                 out.c[at++] = ((pad >> i) & std::byte{1}) != std::byte{}
                     ? '.'
-                    : MegaDriveBk2Format::kPadMnemonic[i];
+                    : MegaDriveBk2Format::kPadNames[i].mnemonic;
             if (players_.six()) {
                 for (std::size_t i = 0; i < kXyzmBits; ++i) {
                     const bool down = kind == Pad::Six
                         && ((xyzm >> i) & std::byte{1}) == std::byte{};
-                    out.c[at++] = down ? MegaDriveBk2Format::kPadMnemonic[kThreeButtonBits + i]
-                                       : '.';
+                    out.c[at++] = down
+                        ? MegaDriveBk2Format::kPadNames[kThreeButtonBits + i].mnemonic
+                        : '.';
                 }
             }
             out.c[at++] = '|';
@@ -384,7 +385,7 @@ std::string pad_key(unsigned player, const GmvPlayers& players) {
         k += 'P';
         k += static_cast<char>('0' + player);
         k += ' ';
-        k += MegaDriveBk2Format::kPadName[i];
+        k += MegaDriveBk2Format::kPadNames[i].name;
         k += '|';
     }
     return k;
@@ -742,9 +743,9 @@ Ex<MovieFrame> MegaDriveBk2Format::frame(
         for (std::size_t i = 0; i < field.size(); ++i) {
             if (field[i] == '.')
                 continue;
-            if (field[i] != kPadMnemonic[i])
+            if (field[i] != kPadNames[i].mnemonic)
                 return std::unexpected(movie_refusal(CR::BadLine, ERR_SITE()));
-            m = m.with(kPadBit[i].mask());
+            m = m.with(kPadNames[i].bit.mask());
         }
         out.mask[pad++] = m;
     }

@@ -121,7 +121,7 @@ Ex<unsigned> CmdFifo::service() {
     const std::size_t len = (*got)->size();
     if (len == 0)
         return 0u;
-    ++stats_.reads;
+    stats_.reads.add();
 
     std::string_view rest{buf, len};
     unsigned routed = 0;
@@ -133,19 +133,19 @@ Ex<unsigned> CmdFifo::service() {
 
         if (line.empty())
             continue;
-        ++stats_.lines;
+        stats_.lines.add();
 
         switch (deliver_cmd_line(line, route_.get())) {
             case CmdLineOutcome::Routed:
-                ++routed_;
+                routed_.add();
                 ++routed;
                 break;
             case CmdLineOutcome::Unrouted:
-                ++stats_.unrouted;
+                stats_.unrouted.add();
                 break;
             case CmdLineOutcome::Unrecognised:
 
-                ++stats_.unrecognised;
+                stats_.unrecognised.add();
                 (void)last_bad_.assign(line);
                 break;
         }

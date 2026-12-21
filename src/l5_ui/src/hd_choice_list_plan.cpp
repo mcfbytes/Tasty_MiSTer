@@ -19,13 +19,11 @@ constexpr std::string_view kTitle = "Choose";
 
 HdChoiceListPlan::HdChoiceListPlan(const HdPlanInputs& in) : ctx_(in.ctx), title_(kTitle) {
     TASTY_SEAT_BODY(HdChoiceListPlan);
-    if (!ctx_.core)
-        return;
-    const app::LoadChoiceAsk* asked = ctx_.core->choice();
+    const app::LoadChoiceAsk* asked = ctx_.core.choice();
     if (asked == nullptr || asked->offered().empty())
         return;
     ask_ = *asked;
-    ctx_.core->opened(ask_.asked);
+    ctx_.core.opened(ask_.asked);
     if (!ask_.title.empty())
         title_ = ask_.title.view();
     const std::span<const app::LoadChoiceAsk::Label> offered = ask_.offered();

@@ -25,12 +25,12 @@ public:
         return d_->active();
     }
 
-    std::uint32_t claim_count() const override {
+    infra::Tally claim_count() const override {
         TASTY_SEAT_BODY(DecoderRow);
         if constexpr (requires { d_->osd_claims(); }) {
             return d_->osd_claims();
         } else {
-            return 0;
+            return {};
         }
     }
 

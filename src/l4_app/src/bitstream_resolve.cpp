@@ -158,6 +158,12 @@ MraFacts mra_facts_at(const svc::Vfs& vfs, std::string_view rel) {
     return facts;
 }
 
+MraFacts mgl_facts_of(std::string_view doc) {
+    MraFacts facts{};
+    fill_facts(facts, doc);
+    return facts;
+}
+
 cores::ManifestDocFacts build_doc_facts(
     const svc::Vfs& vfs,
     std::string_view text,

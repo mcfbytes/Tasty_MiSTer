@@ -24,6 +24,7 @@
 #include "infra/xthread/pause_latch.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
@@ -185,9 +186,9 @@ public:
 
     [[nodiscard]] xthread::PauseLatch& pause_latch() noexcept { return pause_; }
 
-    [[nodiscard]] std::uint32_t paused_link_drops() const noexcept { return paused_link_drops_; }
+    [[nodiscard]] infra::Tally paused_link_drops() const noexcept { return paused_link_drops_; }
 
-    [[nodiscard]] std::uint32_t roundless_link_drops() const noexcept {
+    [[nodiscard]] infra::Tally roundless_link_drops() const noexcept {
         return fan_.roundless_drops();
     }
 
@@ -213,7 +214,7 @@ private:
     xthread::WakeFlag stop_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
-    std::uint32_t paused_link_drops_ = 0;
+    infra::Tally paused_link_drops_{};
 
     const infra::OptRef<app::UartModeController::Handoffs> uart_handoffs_;
     xthread::SeatPark park_;

@@ -10,7 +10,7 @@ bool ShowEdgeLatch::on_open(bool open_now) noexcept {
     was_open_ = open_now;
     if (!open_now)
         return false;
-    ++edges_;
+    edges_.add();
     return true;
 }
 

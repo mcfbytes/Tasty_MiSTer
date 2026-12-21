@@ -8,6 +8,7 @@
 #include <type_traits>
 
 #include "app/core_scope.h"
+#include "app/core_name.h"
 #include "app/xml_kind.h"
 #include "app/path_text.h"
 #include "app/services_view.h"
@@ -24,6 +25,7 @@
 #include "proto/reset_edge.h"
 #include "proto/types.h"
 #include "svc/config/ini_edit.h"
+#include "svc/nic_link.h"
 
 namespace mister::svc {
 enum class IniChoice : std::uint8_t;
@@ -61,6 +63,7 @@ struct UiRequest {
         ResetCoreDefaults,
         RunScript,
         StopScript,
+        SetNicLink,
         kCount,
     };
 
@@ -74,6 +77,11 @@ struct UiRequest {
         static constexpr Kind kKind = Kind::LoadCore;
         PathText path{};
         XmlKind xml = XmlKind::Rbf;
+
+        XmlKind named_by = XmlKind::Rbf;
+        CoreName setname{};
+        bool setname_same_dir = false;
+        std::byte pad_[3]{};
     };
 
     struct SaveConfig {
@@ -87,14 +95,14 @@ struct UiRequest {
     struct SaveCoreConfig {
         static constexpr Kind kKind = Kind::SaveCoreConfig;
         cores::ConfigSlot slot{};
-        std::uint8_t pad_ = 0;
+        std::byte pad_{};
         CoreScope scope{};
     };
 
     struct LoadCoreConfig {
         static constexpr Kind kKind = Kind::LoadCoreConfig;
         cores::ConfigSlot slot{};
-        std::uint8_t pad_ = 0;
+        std::byte pad_{};
         CoreScope scope{};
     };
 
@@ -111,7 +119,7 @@ struct UiRequest {
     struct MountImage {
         static constexpr Kind kKind = Kind::MountImage;
         proto::IoIndex index{};
-        std::uint8_t pad_ = 0;
+        std::byte pad_{};
         CoreScope scope{};
         PathText path{};
     };
@@ -119,7 +127,7 @@ struct UiRequest {
     struct UnmountImage {
         static constexpr Kind kKind = Kind::UnmountImage;
         proto::IoIndex index{};
-        std::uint8_t pad_ = 0;
+        std::byte pad_{};
         CoreScope scope{};
     };
 
@@ -127,7 +135,7 @@ struct UiRequest {
         static constexpr Kind kKind = Kind::ResetCore;
         proto::ResetEdge edge{};
         CoreScope scope{};
-        std::uint8_t pad_[2]{};
+        std::byte pad_[2]{};
 
         proto::LinkOp::WriteStatus select{};
     };
@@ -149,7 +157,7 @@ struct UiRequest {
     struct LoadRamImage {
         static constexpr Kind kKind = Kind::LoadRamImage;
         CoreScope scope{};
-        std::uint8_t pad_[2]{};
+        std::byte pad_[2]{};
         cores::tas::RamImageRecipe recipe{};
     };
 
@@ -218,6 +226,13 @@ struct UiRequest {
         CorrelationTag run{};
     };
 
+    struct SetNicLink {
+        static constexpr Kind kKind = Kind::SetNicLink;
+        svc::NicLink link = svc::NicLink::Off;
+        std::byte pad_{};
+        CoreScope scope{};
+    };
+
     using Alternatives = std::tuple<
         LoadCore,
         SaveConfig,
@@ -243,10 +258,11 @@ struct UiRequest {
         Rescue,
         ResetCoreDefaults,
         RunScript,
-        StopScript>;
+        StopScript,
+        SetNicLink>;
 
     Kind kind = Kind::LoadCore;
-    std::uint8_t pad_[3]{};
+    std::byte pad_[3]{};
     Head head{};
     alignas(4) std::array<std::byte, kStore> store{};
 };

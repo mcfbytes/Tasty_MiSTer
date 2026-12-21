@@ -408,7 +408,7 @@ void RtMain::drain_(
 
         if (pads && session_->drops_live_pad(*op))
             continue;
-        const std::uint32_t resets = session_->tally().resets_pulsed;
+        const infra::Tally resets = session_->tally().resets_pulsed;
         const Delivered d = session_->deliver(*op, inbox, windows_closed);
 
         if (timer_ && round_class_for(kind) == RoundClass::Lifecycle) {

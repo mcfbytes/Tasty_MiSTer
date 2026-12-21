@@ -77,6 +77,8 @@ inline constexpr auto kUiAdmission = [] {
 
         {.kind = K::RunScript, .gate_switch = true, .gate_load = true, .target = kScripts},
         {.kind = K::StopScript, .target = kScripts},
+
+        {.kind = K::SetNicLink, .gate_switch = true, .gate_load = true, .scoped = kSession},
     });
 }();
 static_assert(

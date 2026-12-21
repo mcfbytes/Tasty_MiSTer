@@ -117,7 +117,7 @@ HdBackdropDriver::ReadResult HdBackdropDriver::read(
     w_.status.stride_mib = img.stride_mib;
     w_.status.lowlat = img.lowlat;
     if (img.live && img.same && !refilled)
-        ++w_.status.bd_same;
+        w_.status.bd_same.add();
     if (!job_.busy())
         w_.status.sample_us.note(w_.status.read_us.last);
     return job_.busy() ? ReadResult::Scaling : ReadResult::Idle;

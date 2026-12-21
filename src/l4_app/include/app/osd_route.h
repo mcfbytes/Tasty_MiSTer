@@ -16,10 +16,12 @@ struct OsdRoute {
     bool bound = false;
     bool on_ocram = false;
     infra::Tally ring_lost = {};
-    std::uint32_t frames = 0;
-    std::uint32_t rows = 0;
-    std::uint32_t revoked = 0;
-    std::uint32_t restores = 0;
+    infra::Tally unbound_holds = {};
+    infra::Tally full_holds = {};
+    infra::Tally frames{};
+    infra::Tally rows{};
+    infra::Tally revoked{};
+    infra::Tally restores{};
 };
 
 static_assert(std::is_trivially_copyable_v<OsdRoute>);

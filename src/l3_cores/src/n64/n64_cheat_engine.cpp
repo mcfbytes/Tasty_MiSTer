@@ -5,9 +5,14 @@
 
 namespace mister::cores::n64 {
 
-Ex<void> CheatEngine::apply(std::span<const std::uint8_t> table, CheatUnit unit) {
+Ex<void> CheatEngine::apply(
+    std::span<const std::uint8_t> table,
+    CheatUnit unit,
+    proto::link::CheatFeed& feed
+) {
     TASTY_SEAT_BODY(CheatEngine);
-    ++applies_;
+    (void)feed;
+    applies_.add();
     if (table.empty()) {
         count_ = 0;
         return {};
@@ -18,7 +23,7 @@ Ex<void> CheatEngine::apply(std::span<const std::uint8_t> table, CheatUnit unit)
     }
     std::size_t n = table.size() / CheatCode::kBytes;
     if (n > CheatCode::kMax) {
-        dropped_records_ += static_cast<std::uint32_t>(n - CheatCode::kMax);
+        dropped_records_.add(infra::Tally{static_cast<std::uint32_t>(n - CheatCode::kMax)});
         n = CheatCode::kMax;
     }
     for (std::size_t i = 0; i < n; ++i) {
@@ -60,11 +65,11 @@ CheatTick CheatEngine::tick(const CheatGates& gates) noexcept {
     if (count_ == 0 || !gates.enabled)
         return CheatTick::Idle;
     if (!window_) {
-        ++window_refusals_;
+        window_refusals_.add();
         return CheatTick::Idle;
     }
 
-    ++passes_;
+    passes_.add();
     for (std::uint32_t i = 0; i < count_; ++i) {
         switch (execute_(codes_[i], gates.gs_pressed)) {
             case CodeOutcome::Unfulfilled:
@@ -75,7 +80,7 @@ CheatTick CheatEngine::tick(const CheatGates& gates) noexcept {
             case CodeOutcome::Done:
                 continue;
             case CodeOutcome::Invalid:
-                ++invalids_;
+                invalids_.add();
                 return CheatTick::Invalid;
         }
     }
@@ -102,7 +107,7 @@ CheatEngine::CodeOutcome CheatEngine::execute_(CheatCode& c, bool gs_pressed) no
     if (!c.cmp_type || *c.cmp_type != Compare::Always) {
         auto got = window_->read(c.address, std::as_writable_bytes(reach));
         if (!got) {
-            ++wire_faults_;
+            wire_faults_.add();
 
             return CodeOutcome::Done;
         }
@@ -151,10 +156,10 @@ bool CheatEngine::write_back_(const CheatCode& c) noexcept {
     const auto poke = [this](std::size_t at, std::span<const std::uint8_t> b) {
         auto r = window_->write(at, std::as_bytes(b));
         if (!r) {
-            ++wire_faults_;
+            wire_faults_.add();
             return false;
         }
-        ++code_writes_;
+        code_writes_.add();
         return true;
     };
 
@@ -174,37 +179,37 @@ std::uint32_t CheatEngine::count() const noexcept {
     return count_;
 }
 
-std::uint32_t CheatEngine::applies() const noexcept {
+infra::Tally CheatEngine::applies() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return applies_;
 }
 
-std::uint32_t CheatEngine::passes() const noexcept {
+infra::Tally CheatEngine::passes() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return passes_;
 }
 
-std::uint32_t CheatEngine::code_writes() const noexcept {
+infra::Tally CheatEngine::code_writes() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return code_writes_;
 }
 
-std::uint32_t CheatEngine::invalids() const noexcept {
+infra::Tally CheatEngine::invalids() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return invalids_;
 }
 
-std::uint32_t CheatEngine::window_refusals() const noexcept {
+infra::Tally CheatEngine::window_refusals() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return window_refusals_;
 }
 
-std::uint32_t CheatEngine::wire_faults() const noexcept {
+infra::Tally CheatEngine::wire_faults() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return wire_faults_;
 }
 
-std::uint32_t CheatEngine::dropped_records() const noexcept {
+infra::Tally CheatEngine::dropped_records() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return dropped_records_;
 }

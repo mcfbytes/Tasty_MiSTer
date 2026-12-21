@@ -44,7 +44,7 @@ void FrameHasher::release() noexcept {
 bool FrameHasher::push_(const SidecarMsg& m) noexcept {
     if (w_.out.push(m))
         return true;
-    ++st_.ring_full;
+    st_.ring_full.add();
     dirty_ = true;
     return false;
 }
@@ -52,7 +52,7 @@ bool FrameHasher::push_(const SidecarMsg& m) noexcept {
 bool FrameHasher::push_row_(const SidecarMsg::Row& row, ControlGeneration gen) noexcept {
     if (!push_(infra::make<SidecarMsg>(row, SidecarMsg::Head{gen})))
         return false;
-    ++st_.rows;
+    st_.rows.add();
     return true;
 }
 
@@ -113,7 +113,7 @@ bool FrameHasher::on(const RawFrameSlot::Frame& s, ControlGeneration head) noexc
         const auto t0 = w_.clock.now();
         cur_hash_ = hash_rows(s);
         hashed_ = true;
-        ++st_.frames;
+        st_.frames.add();
         st_.hash_us.note(us_of(w_.clock.now() - t0));
     }
     SidecarMsg::Row row{};

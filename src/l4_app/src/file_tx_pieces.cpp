@@ -66,7 +66,7 @@ Ex<FileTxPieces> FileTxPieces::resume(
     p->sent_ = from;
     p->keyed_to_ = proto::kFileStart + total;
     p->crc_ = crc;
-    p->pieces_ = 1;
+    p->pieces_ = infra::Tally{1};
     p->facts_sent_ = false;
     return p;
 }
@@ -139,7 +139,7 @@ FileTxPieces::Pass FileTxPieces::step(
             if (loader_ != nullptr || proto::FileSize{ans->held_bytes} > o.bytes)
                 return fail_(inbox);
             sent_ = o.from + proto::FileSize{ans->held_bytes};
-            ++rewinds_;
+            rewinds_.add();
         } else if (!ans->stream_served) {
             return fail_(inbox);
         }
@@ -152,8 +152,8 @@ FileTxPieces::Pass FileTxPieces::step(
         return fail_(inbox);
     const proto::FileSize n = proto::FileSize::of(std::span<const std::uint8_t>(staged_->bytes));
     const bool last = sent_ + n == proto::kFileStart + total_;
-    const Phase phase = pieces_ == 0 ? (last ? Phase::Whole : Phase::Open)
-                                     : (last ? Phase::Close : Phase::Piece);
+    const Phase phase = pieces_ == infra::Tally{} ? (last ? Phase::Whole : Phase::Open)
+                                                  : (last ? Phase::Close : Phase::Piece);
 
     if (last && !facts_sent_ && loader_ != nullptr && !loader_->facts().empty()) {
 
@@ -209,12 +209,12 @@ FileTxPieces::Pass FileTxPieces::step(
         outstanding_ = Outstanding{.act = act, .from = sent_, .bytes = n};
     }
     sent_ += n;
-    ++pieces_;
+    pieces_.add();
     return last ? Pass::Done : Pass::Stepped;
 }
 
 FileTxPieces::Pass FileTxPieces::fail_(LinkTxChannel<SeatTag::Main>& inbox) {
-    if (pieces_ == 0)
+    if (pieces_ == infra::Tally{})
         return Pass::Failed;
     cut_owed_ = true;
     return cut_(inbox);
@@ -334,7 +334,7 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 return Pass::Waiting;
             if (!*served)
                 return Pass::Failed;
-            ++pieces_;
+            pieces_.add();
             off_step_ = OffLink::Data;
             return off_link_data_(edges, lane);
         }
@@ -477,7 +477,7 @@ FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
 }
 
 FileTxPieces::Pass FileTxPieces::off_link_cut_(const RungEdges& edges, OcramLaneWriter& lane) {
-    if (pieces_ == 0)
+    if (pieces_ == infra::Tally{})
         return Pass::Failed;
     if (!cut_ended_) {
         if (framed_ && !lane.end()) {

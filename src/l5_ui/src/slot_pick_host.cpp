@@ -42,7 +42,7 @@ void SlotPickHost::ask_mount(proto::IoIndex slot, std::string_view path) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 BrowserSession::Request SlotPickHost::browser_request(
@@ -211,7 +211,7 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
                 refusals_.add();
                 return Transition::close_all();
             }
-            ++published_;
+            published_.add();
             return Transition::close_all();
         }
     }

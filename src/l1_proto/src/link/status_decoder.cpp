@@ -7,20 +7,20 @@ void StatusDecoder::service() noexcept {
     TASTY_SEAT_BODY(StatusDecoder);
 
     if (!session_.flush_owed()) {
-        ++flush_refusals_;
+        flush_refusals_.add();
         return;
     }
 
     const auto taken = source_.get().take(last_);
     if (!taken) {
-        ++read_failures_;
+        read_failures_.add();
         return;
     }
     if (!*taken)
         return;
     last_ = (*taken)->change;
     if (!session_.adopt_from_core((*taken)->words))
-        ++flush_refusals_;
+        flush_refusals_.add();
     published_ = session_.status().value();
     cell_.publish(published_);
 }

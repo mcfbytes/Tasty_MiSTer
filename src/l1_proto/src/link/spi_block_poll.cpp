@@ -182,12 +182,12 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
                     d.req.slot = disk->slot();
                     d.req.write = !read;
                     d.decoded = true;
-                    ++diag_.stock_requests;
+                    diag_.stock_requests.add();
                 }
             }
 
             if (config_request) {
-                ++diag_.config_requests;
+                diag_.config_requests.add();
 
                 if (auto r = send_config(); !r)
                     return std::unexpected(r.error());
@@ -211,14 +211,14 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
     if (size.empty())
         size = d.block_size;
     if (size > BlockSize{kBlockStagingBytes}) {
-        ++diag_.oversize_requests;
+        diag_.oversize_requests.add();
         size = BlockSize{kBlockStagingBytes};
     }
 
     BlockCount blks = d.req.block_count;
     const BlockCount staging_blocks = size.blocks_in(FileSize{kBlockStagingBytes});
     if (!size.empty() && blks > staging_blocks) {
-        ++diag_.oversize_requests;
+        diag_.oversize_requests.add();
         blks = staging_blocks;
         if (blks == BlockCount{})
             blks = BlockCount{1};

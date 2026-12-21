@@ -20,6 +20,7 @@ inline constexpr std::array<PbiModeBytes, 3> kPbiModeBytes = {
     PbiModeBytes{PbiDriveMode::Pbi, std::byte{0x01}, std::byte{0x00}},
     PbiModeBytes{PbiDriveMode::Sio, std::byte{0x02}, std::byte{0x01}}
 };
+static_assert(kPbiModeBytes[0].mode == PbiDriveMode::Off, "row 0 is the fall-through: Off");
 
 [[nodiscard]] constexpr std::byte config_byte(PbiDriveMode mode) noexcept {
     for (const PbiModeBytes& row : kPbiModeBytes)

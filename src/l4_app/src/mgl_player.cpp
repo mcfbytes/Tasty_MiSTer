@@ -122,17 +122,18 @@ bool parse_reset_item(std::span<const xml::Attr> attrs, RawItem& it) {
 void MglPlayer::reset() noexcept {
 
     stem_ = {};
-    remembered_ = 0;
-    remember_failures_ = 0;
+    remembered_ = {};
+    remember_failures_ = {};
     scope_ = {};
     entries_ = {};
     file_home_ = {};
     image_home_ = {};
     base_ = PathBase::Home;
+    drives_ = {};
     count_ = 0;
     current_ = MglItemNo{};
-    publishes_ = 0;
-    drops_ = 0;
+    publishes_ = {};
+    drops_ = {};
     last_tag_ = {};
     armed_ = false;
     state_ = MglState::Done;
@@ -216,6 +217,11 @@ MglPlayer::Result MglPlayer::on(
     const os::IClock&
 ) noexcept {
     TASTY_SEAT_BODY(MglPlayer);
+
+    if (drives_.declared() && !drives_.drive_of(load.index)) {
+        state_ = MglState::Done;
+        return {};
+    }
     auto r = publish_load_(load);
     if (r)
         state_ = MglState::Advancing;
@@ -246,18 +252,18 @@ MglPlayer::Result MglPlayer::misrouted(const MglItem&, const os::IClock&) noexce
 
 void MglPlayer::record_publish(CorrelationTag tag) noexcept {
     if (!tag) {
-        ++drops_;
+        drops_.add();
         return;
     }
-    ++publishes_;
+    publishes_.add();
     last_tag_ = tag;
 }
 
 void MglPlayer::record_wire_publish(bool pushed) noexcept {
     if (pushed) {
-        ++publishes_;
+        publishes_.add();
     } else {
-        ++drops_;
+        drops_.add();
     }
 }
 
@@ -270,30 +276,50 @@ Ex<void> MglPlayer::publish_load_(const MglItem::Load& load) {
         return std::unexpected(current_.refusal(Errc::bad_format, ERR_SITE()));
     }
 
-    const std::string_view p = load.path.view();
-    const PathText& home = load.slot == proto::FileRowKind::File ? file_home_ : image_home_;
-    PathText path{};
-    const bool fits = (p.front() == '/' || home.empty() || base_ == PathBase::Card)
-        ? path.assign(p)
-        : path.assign(home.view()) && path.append("/") && path.append(p);
-    if (!fits) {
+    const std::optional<PathText> joined = joined_path_(load);
+    if (!joined) {
         return std::unexpected(current_.refusal(Errc::bad_format, ERR_SITE()));
     }
-    const CorrelationTag tag = load.slot == proto::FileRowKind::File
-        ? asks_.push(UiRequest::LoadFileByDigit{.digit = load.index, .scope = scope_, .path = path})
-        : asks_.push(
-              UiRequest::MountImage{.index = load.index.io_index(), .scope = scope_, .path = path}
-          );
+    const PathText& path = *joined;
+    CorrelationTag tag{};
+    if (const std::optional<proto::IoIndex> drive = drives_.drive_of(load.index)) {
+        tag = asks_.push(UiRequest::MountImage{.index = *drive, .scope = scope_, .path = path});
+    } else if (load.slot == proto::FileRowKind::File) {
+        tag = asks_.push(
+            UiRequest::LoadFileByDigit{.digit = load.index, .scope = scope_, .path = path}
+        );
+    } else {
+        tag = asks_.push(
+            UiRequest::MountImage{.index = load.index.io_index(), .scope = scope_, .path = path}
+        );
+    }
     record_publish(tag);
     entries_[current_].tag = tag;
 
     if (const auto& at = entries_[current_].remember; tag && at) {
         if (names_.save_path(stem_, *at, path.view()))
-            ++remembered_;
+            remembered_.add();
         else
-            ++remember_failures_;
+            remember_failures_.add();
     }
     return {};
+}
+
+std::optional<PathText> MglPlayer::joined_path_(const MglItem::Load& load) const {
+    const std::string_view p = load.path.view();
+    const bool drive = drives_.declared();
+    const PathText& home = drive || load.slot == proto::FileRowKind::File ? file_home_
+                                                                          : image_home_;
+    const bool as_written = p.front() == '/'
+        || home.empty()
+        || base_ == PathBase::Card
+        || (drive && p.starts_with(".."));
+    PathText path{};
+    const bool fits = as_written ? path.assign(p)
+                                 : path.assign(home.view()) && path.append("/") && path.append(p);
+    if (!fits)
+        return std::nullopt;
+    return path;
 }
 
 void MglPlayer::remember(MglItemNo i, const RememberedStem& stem, proto::FileRowId row) noexcept {

@@ -19,6 +19,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/span_cut.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "os/clock.h"
 #include "os/deadline.h"
@@ -145,8 +146,8 @@ private:
 
         constexpr void add_one() noexcept { ++v; }
 
-        [[nodiscard]] constexpr std::uint32_t stats_word() const noexcept {
-            return static_cast<std::uint32_t>(v);
+        [[nodiscard]] constexpr infra::Tally stats_word() const noexcept {
+            return infra::Tally{static_cast<std::uint32_t>(v)};
         }
 
         friend constexpr bool operator==(HeldCount, HeldCount) = default;
@@ -160,8 +161,8 @@ private:
             return FrameWordCount{words};
         }
 
-        [[nodiscard]] std::uint32_t stats_word() const noexcept {
-            return static_cast<std::uint32_t>(v);
+        [[nodiscard]] infra::Tally stats_word() const noexcept {
+            return infra::Tally{static_cast<std::uint32_t>(v)};
         }
 
         [[nodiscard]] svc::FilterBankWordIndex past(svc::FilterBankWordIndex from) const noexcept {

@@ -87,15 +87,15 @@ auto LinkHealthPane::do_line(const StatusPaneParts& parts, LnkItem item, PaneUni
             return counted("Link", [](const Counters& c) { return link_word(c.link); });
         case LnkItem::StaleSteps:
             return counted("Stale owner steps", [](const Counters& c) {
-                return digits(c.stale_owner_steps);
+                return std::string{c.stale_owner_steps.text().view()};
             });
         case LnkItem::StartDrops:
             return counted("Start answers lost", [](const Counters& c) {
-                return digits(c.start_answer_drops);
+                return std::string{c.start_answer_drops.text().view()};
             });
         case LnkItem::Abandons:
             return counted("Cores abandoned", [](const Counters& c) {
-                return digits(c.core_abandons);
+                return std::string{c.core_abandons.text().view()};
             });
         case LnkItem::RefusedEdges:
             return counted("Refused edges", [](const Counters& c) {
@@ -106,14 +106,16 @@ auto LinkHealthPane::do_line(const StatusPaneParts& parts, LnkItem item, PaneUni
                 return std::string{c.core_refused_steps.text().view()};
             });
         case LnkItem::BlockErrors:
-            return counted("Block errors", [](const Counters& c) { return digits(c.blk_errors); });
+            return counted("Block errors", [](const Counters& c) {
+                return std::string{c.blk_errors.text().view()};
+            });
         case LnkItem::BlockExpired:
             return counted("Block reads expired", [](const Counters& c) {
-                return digits(c.blk_expired);
+                return std::string{c.blk_expired.text().view()};
             });
         case LnkItem::StatusRefusals:
             return counted("Status replies refused", [](const Counters& c) {
-                return digits(c.status_reply_refusals);
+                return std::string{c.status_reply_refusals.text().view()};
             });
         case LnkItem::OffLinkOps:
             return counted("Off-link ops refused", [](const Counters& c) {

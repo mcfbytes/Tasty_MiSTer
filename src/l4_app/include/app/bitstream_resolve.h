@@ -21,6 +21,8 @@ namespace mister::app {
 
 [[nodiscard]] MraFacts mra_facts_at(const svc::Vfs& vfs, std::string_view rel);
 
+[[nodiscard]] MraFacts mgl_facts_of(std::string_view doc);
+
 [[nodiscard]] cores::ManifestDocFacts build_doc_facts(
     const svc::Vfs& vfs,
     std::string_view text,

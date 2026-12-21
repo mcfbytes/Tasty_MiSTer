@@ -19,9 +19,9 @@ namespace mister::svc {
 
 DurabilityLog DurabilityCounters::log() const noexcept {
     DurabilityLog out;
-    out.file_syncs = file_syncs_.load(std::memory_order_relaxed);
-    out.dir_syncs = dir_syncs_.load(std::memory_order_relaxed);
-    out.renames = renames_.load(std::memory_order_relaxed);
+    out.file_syncs = infra::Tally{file_syncs_.load(std::memory_order_relaxed)};
+    out.dir_syncs = infra::Tally{dir_syncs_.load(std::memory_order_relaxed)};
+    out.renames = infra::Tally{renames_.load(std::memory_order_relaxed)};
     out.last_file_sync = last_file_sync_.load(std::memory_order_relaxed);
     out.last_rename = last_rename_.load(std::memory_order_relaxed);
     out.dir_sync_failures = infra::Tally{dir_sync_failures_.load(std::memory_order_relaxed)};

@@ -20,9 +20,13 @@ target_link_libraries(mister_hal
   PUBLIC mister_os mister_infra_xthread
   PRIVATE tasty_options)
 
+add_library(mister_hal_types INTERFACE)
+target_include_directories(mister_hal_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mister_hal_types INTERFACE mister_os_types mister_infra mister_infra_xthread)
+target_link_libraries(mister_hal PUBLIC mister_hal_types mister_infra)
+
 tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/aperture_node_decl.h
-  hal/aperture_region.h
   hal/axi.h
   hal/block_view.h
   hal/board_apertures.h
@@ -32,47 +36,24 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/board_regions.h
   hal/board_windows.h
   hal/boards_table.h
-  hal/boot_handoff.h
   hal/bridge_sequencer.h
   hal/cause_reg.h
-  hal/compatible_blob.h
   hal/core_capabilities.h
   hal/core_signals.h
-  hal/doorbell_policy.h
   hal/doorbell_source.h
-  hal/dt_identity.h
-  hal/fabric_access.h
-  hal/fabric_reachable.h
   hal/fabric_witness.h
-  hal/fact.h
-  hal/fact_field.h
   hal/gpi_block.h
   hal/gpo_block.h
   hal/fbdev_placement.h
   hal/fbdev_probe.h
-  hal/fabric_region.h
-  hal/fabric_span.h
-  hal/fpga_aperture.h
   hal/fpga_memory.h
   hal/fpga_programmer.h
-  hal/handoff_page.h
-  hal/hdmi_int.h
   hal/hdmi_int_level.h
-  hal/base_generation.h
-  hal/hps_io_hash.h
-  hal/hps_ddr_region.h
   hal/node_region.h
   hal/irq_pin.h
-  hal/kernel_contract.h
   hal/board_link.h
-  hal/link_standing.h
-  hal/link_timing.h
-  hal/loader_decl.h
-  hal/lw_presence.h
   hal/ocram.h
-  hal/program_feed.h
   hal/entry_verdict.h
-  hal/core_name.h
   hal/lw_map_generation.h
   hal/rbf_digest.h
   hal/ref_clock_hz.h
@@ -83,8 +64,91 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/lw_view_lender.h
   hal/proven_lw.h
   hal/posted_pair.h
-  hal/reach_lend.h
   hal/link_lender.h
+  hal/pixel_clock_reach.h
+  hal/scanout_ask.h
+  hal/scanout_mode.h
+  hal/ocram_control_page.h
+  hal/ocram_hello_state.h
+  hal/ocram_lane_arg.h
+  hal/ocram_lane_shape.h
+  hal/ocram_nonce.h
+  hal/ocram_platform.h
+  hal/node_region.h
+  hal/ocram_line_set.h
+  hal/ocram_mark_word.h
+  hal/ocram_record.h
+  hal/ocram_ring_desc.h
+  hal/ocram_ring_lend.h
+  hal/ocram_ring_reader.h
+  hal/ocram_ring_writer.h
+  hal/ocram_rumble_arg.h
+  hal/ocram_run.h
+  hal/ocram_sector_ask.h
+  hal/ocram_sector_shape.h
+  hal/ocram_slot_arg.h
+  hal/ocram_upload_arg.h
+  hal/ocram_window.h
+  hal/gpo_gpi_pair.h
+  hal/memory_model.h
+  hal/observer_view.h
+  hal/pad_block.h
+  hal/pad_ident.h
+  hal/pad_entries.h
+  hal/pad_stat.h
+  hal/pin_levels.h
+  hal/reg_block.h
+  hal/reg_port.h
+  hal/register_window.h
+  hal/scaler_buffers.h
+  hal/scaler_header.h
+  hal/scaler_probe.h
+  hal/gpo_gpi_port.h
+  hal/gpo_word.h
+  hal/gpo_observer.h
+  hal/pin_sample_source.h
+  hal/sector_block.h
+  hal/osd_block.h
+  hal/osd_status.h
+  hal/sys_block.h
+  hal/dir_count.h
+  hal/dir_layout.h
+  hal/taken_window.h
+  hal/thread_map.h
+  hal/board_doorbell_source.h
+  hal/uio_frame_lane.h
+  hal/uio_reg_file.h
+  hal/window_port.h
+  hal/disk_lamp.h
+  hal/lw_sys_window.h
+)
+
+tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADERS
+  hal/aperture_region.h
+  hal/boot_handoff.h
+  hal/compatible_blob.h
+  hal/doorbell_policy.h
+  hal/dt_identity.h
+  hal/fabric_access.h
+  hal/fabric_reachable.h
+  hal/fact.h
+  hal/fact_field.h
+  hal/fabric_region.h
+  hal/fabric_span.h
+  hal/fpga_aperture.h
+  hal/handoff_page.h
+  hal/hdmi_int.h
+  hal/base_generation.h
+  hal/hps_io_hash.h
+  hal/hps_ddr_region.h
+  hal/kernel_contract.h
+  hal/link_standing.h
+  hal/link_timing.h
+  hal/loader_decl.h
+  hal/lw_presence.h
+  hal/program_feed.h
+  hal/core_name.h
+  hal/reach_lend.h
   hal/scanout_decl.h
   hal/fb_layout.h
   hal/fb_picture.h
@@ -92,50 +156,18 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/fb_scanout.h
   hal/fb_scanout_caps.h
   hal/output_decl.h
-  hal/pixel_clock_reach.h
-  hal/scanout_ask.h
   hal/scanout_limits.h
-  hal/scanout_mode.h
   hal/transmitter_reach.h
-  hal/ocram_control_page.h
   hal/ocram_decl.h
-  hal/ocram_hello_state.h
   hal/ocram_info_arg.h
-  hal/ocram_lane_arg.h
-  hal/ocram_lane_shape.h
-  hal/ocram_nonce.h
   hal/ocram_node.h
-  hal/ocram_platform.h
-  hal/node_region.h
-  hal/ocram_line_set.h
-  hal/ocram_mark_word.h
   hal/ocram_mailbox_slot.h
-  hal/ocram_record.h
   hal/ocram_presence.h
-  hal/ocram_ring_desc.h
-  hal/ocram_ring_lend.h
-  hal/ocram_ring_reader.h
-  hal/ocram_ring_writer.h
   hal/ocram_row_arg.h
-  hal/ocram_rumble_arg.h
-  hal/ocram_run.h
   hal/ocram_run_edge.h
-  hal/ocram_sector_ask.h
-  hal/ocram_sector_shape.h
-  hal/ocram_slot_arg.h
   hal/ocram_slot_binds.h
   hal/ocram_types.h
-  hal/ocram_upload_arg.h
-  hal/ocram_window.h
-  hal/gpo_gpi_pair.h
-  hal/memory_model.h
-  hal/observer_view.h
   hal/phys_region.h
-  hal/pad_block.h
-  hal/pad_ident.h
-  hal/pad_entries.h
-  hal/pad_stat.h
-  hal/pin_levels.h
   hal/pixel_clock_mhz.h
   hal/pixel_pll.h
   hal/pixel_pll_plan.h
@@ -146,48 +178,24 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/chunk_bytes.h
   hal/reboot_flag.h
   hal/reg_access.h
-  hal/reg_block.h
   hal/reg_field.h
-  hal/reg_port.h
   hal/reg_word.h
   hal/region_decl.h
   hal/region_id.h
-  hal/register_window.h
-  hal/scaler_buffers.h
-  hal/scaler_header.h
-  hal/scaler_probe.h
   hal/sdram_cfg.h
   hal/selected.h
-  hal/gpo_gpi_port.h
-  hal/gpo_word.h
-  hal/gpo_observer.h
   hal/pin_sample.h
-  hal/pin_sample_source.h
   hal/spi_transport.h
-  hal/sector_block.h
-  hal/osd_block.h
-  hal/osd_status.h
-  hal/sys_block.h
   hal/sys_directory.h
-  hal/dir_count.h
-  hal/dir_layout.h
   hal/enable_word.h
   hal/entry_mask.h
   hal/reset_counts.h
-  hal/taken_window.h
   hal/stack_bytes.h
-  hal/thread_map.h
   hal/types.h
   hal/unmeasured.h
-  hal/board_doorbell_source.h
-  hal/uio_frame_lane.h
-  hal/uio_reg_file.h
   hal/video_out_decl.h
   hal/scaler_decl.h
   hal/window_decl.h
-  hal/window_port.h
-  hal/disk_lamp.h
-  hal/lw_sys_window.h
   hal/reg_lend.h
   hal/link_halves.h
   hal/link_words.h

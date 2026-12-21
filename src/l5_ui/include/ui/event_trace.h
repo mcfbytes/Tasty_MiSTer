@@ -11,6 +11,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -67,7 +68,7 @@ public:
 
     std::uint32_t records() const noexcept { return seq_.v; }
 
-    std::uint32_t suppressed() const noexcept { return suppressed_; }
+    infra::Tally suppressed() const noexcept { return suppressed_; }
 
 private:
     [[nodiscard]] bool admit_() noexcept;
@@ -84,7 +85,7 @@ private:
     SeatTag lane_ = SeatTag::RT;
     xthread::DiagLog log_;
     TraceSeq seq_{};
-    std::uint32_t suppressed_ = 0;
+    infra::Tally suppressed_{};
     std::uint32_t window_count_ = 0;
     std::int64_t window_start_ns_ = 0;
 };

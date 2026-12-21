@@ -61,7 +61,7 @@ Ex<void> PlayedHistory::load() {
     if (!f) {
 
         if (!no_file_yet(f.error())) {
-            ++errors_;
+            errors_.add();
             return std::unexpected(f.error());
         }
         loaded_ = true;
@@ -72,18 +72,18 @@ Ex<void> PlayedHistory::load() {
     while (total.holds(at)) {
         auto n = (*f)->read_at(at, infra::affine::from(std::span{buf}, at));
         if (!n) {
-            ++errors_;
+            errors_.add();
             return std::unexpected(n.error());
         }
         if (n->empty())
             break;
         at += proto::FileSize::of(*n);
     }
-    ++loads_;
+    loads_.add();
     const proto::FileSize got = at - proto::kFileStart;
 
     if (got < proto::FileSize{sizeof(Header)}) {
-        ++rejected_;
+        rejected_.add();
         loaded_ = true;
         return {};
     }
@@ -91,15 +91,15 @@ Ex<void> PlayedHistory::load() {
         std::span<const std::byte>(buf).first<sizeof(Header)>()
     );
     if (h.magic != kMagic || h.version != kVersion) {
-        ++rejected_;
+        rejected_.add();
         loaded_ = true;
         return {};
     }
     if (h.count > kMax)
-        clamped_ += static_cast<std::uint32_t>(h.count - kMax);
+        clamped_.add(infra::Tally{static_cast<std::uint32_t>(h.count - kMax)});
     const std::size_t count = std::min<std::size_t>(h.count, kMax);
     if (got < proto::FileSize{kHeaderBytes + count * sizeof(Stored)}) {
-        ++rejected_;
+        rejected_.add();
         loaded_ = true;
         return {};
     }
@@ -111,7 +111,7 @@ Ex<void> PlayedHistory::load() {
                                                       .first<sizeof(Stored)>());
         const std::optional<proto::FileRowKind> kind = kind_of_letter(s.slot);
         if (!kind) {
-            ++refusals_;
+            refusals_.add();
             continue;
         }
         Record r{
@@ -127,7 +127,7 @@ Ex<void> PlayedHistory::load() {
         r.title.assign(TextField{std::span{s.title}}.text());
         r.unix_time = s.unix_time;
         if (!names_a_game(r) || !fields_fit(r)) {
-            ++refusals_;
+            refusals_.add();
             continue;
         }
         records_.push_back(static_cast<Record&&>(r));
@@ -139,7 +139,7 @@ Ex<void> PlayedHistory::load() {
 Ex<void> PlayedHistory::record(const Record& r) {
     TASTY_SEAT_BODY(PlayedHistory);
     if (!names_a_game(r) || !fields_fit(r)) {
-        ++refusals_;
+        refusals_.add();
         return {};
     }
 
@@ -184,16 +184,16 @@ Ex<void> PlayedHistory::save_() {
     const auto r = writes_
                        .arm(svc::card_rel({svc::kConfigDir, kRelName}), buf, VerdictSink::Played);
     if (!r)
-        ++errors_;
+        errors_.add();
     return r;
 }
 
 void PlayedHistory::on_written(bool durable) noexcept {
     TASTY_SEAT_BODY(PlayedHistory);
     if (durable) {
-        ++saves_;
+        saves_.add();
     } else {
-        ++errors_;
+        errors_.add();
     }
 }
 

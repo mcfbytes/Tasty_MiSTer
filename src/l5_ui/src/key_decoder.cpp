@@ -165,7 +165,7 @@ void KeyDecoder::enqueue(proto::KeyCode code, bool synth) noexcept {
         return;
     note_modifier_(code);
     if (ring_.push(QueuedKey{.code = code, .synth = synth}))
-        ++dropped_;
+        dropped_.add();
 }
 
 void KeyDecoder::reset() noexcept {

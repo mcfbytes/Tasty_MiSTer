@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "infra/ascii.h"
+#include "infra/ordinal_rows.h"
 #include "ui/settings/entry_form.h"
 #include "ui/settings/modeline_form.h"
 #include "ui/settings/pair_form.h"
@@ -45,53 +46,92 @@ constexpr F kAspectHeight{
     .high = SettingNumber{0x0FFF}
 };
 
-constexpr std::array<F, infra::ordinal(At::kCount)> kModelineFields{{
-    {.label = "Form", .high = kSecondWord, .words = kModeForms},
-    {.label = "Width",
-     .value = SettingNumber{1920},
-     .low = SettingNumber{160},
-     .high = SettingNumber{8192},
-     .step = SettingStep{8}},
-    {.label = "Height",
-     .value = SettingNumber{1080},
-     .low = SettingNumber{120},
-     .high = SettingNumber{4320},
-     .step = SettingStep{8}},
-    {.label = "Refresh (Hz)",
-     .value = SettingNumber{60},
-     .low = SettingNumber{24},
-     .high = SettingNumber{240}},
-    {.label = "Timing", .high = kSecondWord, .words = kTimingWords},
-    {.label = "Horizontal active",
-     .value = SettingNumber{1920},
-     .low = SettingNumber{160},
-     .high = SettingNumber{8192},
-     .step = SettingStep{8}},
-    {.label = "Horizontal front porch", .value = SettingNumber{88}, .high = SettingNumber{1024}},
-    {.label = "Horizontal sync",
-     .value = SettingNumber{44},
-     .low = SettingNumber{1},
-     .high = SettingNumber{1024}},
-    {.label = "Horizontal back porch", .value = SettingNumber{148}, .high = SettingNumber{1024}},
-    {.label = "Vertical active",
-     .value = SettingNumber{1080},
-     .low = SettingNumber{120},
-     .high = SettingNumber{4320},
-     .step = SettingStep{8}},
-    {.label = "Vertical front porch", .value = SettingNumber{4}, .high = SettingNumber{512}},
-    {.label = "Vertical sync",
-     .value = SettingNumber{5},
-     .low = SettingNumber{1},
-     .high = SettingNumber{512}},
-    {.label = "Vertical back porch", .value = SettingNumber{36}, .high = SettingNumber{512}},
-    {.label = "Pixel clock (kHz)",
-     .value = SettingNumber{148500},
-     .low = SettingNumber{10000},
-     .high = SettingNumber{600000},
-     .step = SettingStep{250}},
-    {.label = "Horizontal sync polarity", .high = kSecondWord, .words = kHsyncWords},
-    {.label = "Vertical sync polarity", .high = kSecondWord, .words = kVsyncWords},
+struct ModelineRow {
+    At at;
+    F field;
+};
+
+constexpr std::array<ModelineRow, infra::ordinal(At::kCount)> kModelineRows{{
+    {.at = At::Form, .field = {.label = "Form", .high = kSecondWord, .words = kModeForms}},
+    {.at = At::Width,
+     .field =
+         {.label = "Width",
+          .value = SettingNumber{1920},
+          .low = SettingNumber{160},
+          .high = SettingNumber{8192},
+          .step = SettingStep{8}}},
+    {.at = At::Height,
+     .field =
+         {.label = "Height",
+          .value = SettingNumber{1080},
+          .low = SettingNumber{120},
+          .high = SettingNumber{4320},
+          .step = SettingStep{8}}},
+    {.at = At::Refresh,
+     .field =
+         {.label = "Refresh (Hz)",
+          .value = SettingNumber{60},
+          .low = SettingNumber{24},
+          .high = SettingNumber{240}}},
+    {.at = At::Timing, .field = {.label = "Timing", .high = kSecondWord, .words = kTimingWords}},
+    {.at = At::HActive,
+     .field =
+         {.label = "Horizontal active",
+          .value = SettingNumber{1920},
+          .low = SettingNumber{160},
+          .high = SettingNumber{8192},
+          .step = SettingStep{8}}},
+    {.at = At::HFront,
+     .field =
+         {.label = "Horizontal front porch",
+          .value = SettingNumber{88},
+          .high = SettingNumber{1024}}},
+    {.at = At::HSync,
+     .field =
+         {.label = "Horizontal sync",
+          .value = SettingNumber{44},
+          .low = SettingNumber{1},
+          .high = SettingNumber{1024}}},
+    {.at = At::HBack,
+     .field =
+         {.label = "Horizontal back porch",
+          .value = SettingNumber{148},
+          .high = SettingNumber{1024}}},
+    {.at = At::VActive,
+     .field =
+         {.label = "Vertical active",
+          .value = SettingNumber{1080},
+          .low = SettingNumber{120},
+          .high = SettingNumber{4320},
+          .step = SettingStep{8}}},
+    {.at = At::VFront,
+     .field =
+         {.label = "Vertical front porch", .value = SettingNumber{4}, .high = SettingNumber{512}}},
+    {.at = At::VSync,
+     .field =
+         {.label = "Vertical sync",
+          .value = SettingNumber{5},
+          .low = SettingNumber{1},
+          .high = SettingNumber{512}}},
+    {.at = At::VBack,
+     .field =
+         {.label = "Vertical back porch", .value = SettingNumber{36}, .high = SettingNumber{512}}},
+    {.at = At::Clock,
+     .field =
+         {.label = "Pixel clock (kHz)",
+          .value = SettingNumber{148500},
+          .low = SettingNumber{10000},
+          .high = SettingNumber{600000},
+          .step = SettingStep{250}}},
+    {.at = At::HPolarity,
+     .field = {.label = "Horizontal sync polarity", .high = kSecondWord, .words = kHsyncWords}},
+    {.at = At::VPolarity,
+     .field = {.label = "Vertical sync polarity", .high = kSecondWord, .words = kVsyncWords}},
 }};
+static_assert(
+    infra::rows_are_ordinal<infra::ordinal(At::kCount)>(kModelineRows, &ModelineRow::at),
+    "kModelineRows: one row per At, each naming its own At"
+);
 
 constexpr std::array<At, 3> kCalculatedOrder{At::Width, At::Height, At::Refresh};
 constexpr std::array<At, 9> kFullOrder{
@@ -157,8 +197,10 @@ std::optional<svc::SettingValue> PairForm::compose() const {
     return svc::SettingValue::text(width.ini_text() + kPairSeparator + height.ini_text());
 }
 
-ModelineForm::ModelineForm(std::string_view current) : fields_(kModelineFields) {
+ModelineForm::ModelineForm(std::string_view current) {
     TASTY_SEAT_BODY(ModelineForm);
+    for (std::size_t i = 0; i < fields_.size(); ++i)
+        fields_[i] = kModelineRows[i].field;
     load(current);
 }
 

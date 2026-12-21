@@ -63,6 +63,10 @@ public:
 
     proto::MouseButtons mouse_button_level() const noexcept;
 
+    [[nodiscard]] HeldKeys held_key_level() const noexcept;
+
+    void forget_held(int fd) noexcept;
+
     [[nodiscard]] Ex<void> set_grabbed(bool on);
 
     bool grabbed() const noexcept { return grabbed_; }

@@ -3,10 +3,12 @@
 
 #include <cstdint>
 
+#include "infra/tally.h"
+
 namespace mister::proto {
 
 struct LateAnswers {
-    std::uint32_t count = 0;
+    infra::Tally count{};
     std::uint32_t max_us = 0;
 };
 

@@ -55,7 +55,7 @@ void UiSink::publish_conf_str() {
     }
     const HandoffPath p{w_.tmp_root, "CONFSTR"};
     if (!p.write(text))
-        ++corename_failures_;
+        corename_failures_.add();
 }
 
 void UiSink::stamp_core_identity(bool front_end) {
@@ -65,7 +65,7 @@ void UiSink::stamp_core_identity(bool front_end) {
     publish_conf_str();
     const std::optional<app::SessionIdentity> id = w_.identity.copy();
     if (!id) {
-        ++corename_failures_;
+        corename_failures_.add();
         return;
     }
     if (w_.title.has_value()) {
@@ -80,15 +80,15 @@ void UiSink::stamp_core_identity(bool front_end) {
     const bool a = core.write(id->core.view());
     const bool b = rbf.write(id->conf_name.view());
     if (a && b) {
-        ++corename_writes_;
+        corename_writes_.add();
     } else {
-        ++corename_failures_;
+        corename_failures_.add();
     }
 
     if (id->game_id.writes()) {
         const HandoffPath gid{w_.tmp_root, "GAMEID"};
         if (!gid.write(id->game_id.body().view())) {
-            ++corename_failures_;
+            corename_failures_.add();
         }
     }
 }
@@ -100,7 +100,7 @@ void UiSink::on_visible(bool on) {
     const HandoffPath p{w_.tmp_root, "OSD_VISIBLE"};
     const std::string_view byte = on ? std::string_view{"1"} : std::string_view{"0"};
     if (!p.write(byte))
-        ++osd_visible_failures_;
+        osd_visible_failures_.add();
 }
 
 void UiSink::deliver(const app::Event& e) {
@@ -230,7 +230,7 @@ void UiSink::on(const app::Event::ConfStrOnlySession& a, const app::Event::Head&
 
 void UiSink::misrouted(const app::Event&) noexcept {
     TASTY_SEAT_BODY(UiSink);
-    ++event_misrouted_;
+    event_misrouted_.add();
     w_.trace.record_misrouted();
 }
 

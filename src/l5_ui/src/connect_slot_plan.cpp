@@ -58,11 +58,11 @@ infra::Tally ConnectSlotPlan::refusals() const noexcept {
 }
 
 const ConnectViews& ConnectSlotPlan::views() const noexcept {
-    return ctx_.connect ? ctx_.connect->views() : none_;
+    return ctx_.connect.views();
 }
 
 bool ConnectSlotPlan::send(const svc::connect::ConnectRequest& request) {
-    if (ctx_.connect && ctx_.connect->send(request))
+    if (ctx_.connect.send(request))
         return true;
     refusals_.add();
     return false;

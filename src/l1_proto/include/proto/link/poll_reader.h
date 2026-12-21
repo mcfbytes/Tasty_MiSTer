@@ -8,6 +8,7 @@
 #include "hal/spi_transport.h"
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
@@ -95,13 +96,13 @@ public:
 
     [[nodiscard]] user_io::PollShape shape() const noexcept { return shape_; }
 
-    [[nodiscard]] std::uint32_t polls() const noexcept { return polls_; }
+    [[nodiscard]] infra::Tally polls() const noexcept { return polls_; }
 
-    [[nodiscard]] std::uint32_t pushes() const noexcept { return pushes_; }
+    [[nodiscard]] infra::Tally pushes() const noexcept { return pushes_; }
 
-    [[nodiscard]] std::uint32_t declined() const noexcept { return declined_; }
+    [[nodiscard]] infra::Tally declined() const noexcept { return declined_; }
 
-    [[nodiscard]] std::uint32_t errors() const noexcept { return errors_; }
+    [[nodiscard]] infra::Tally errors() const noexcept { return errors_; }
 
     [[nodiscard]] hal::LinkWord mirror(PollParam param) const noexcept {
         const auto word = mirror_.find(param);
@@ -130,10 +131,10 @@ private:
     bool armed_ = false;
     BindGeneration gen_{};
     infra::IndexedArray<hal::LinkWord, kMaxPollParams, PollParam> mirror_{};
-    std::uint32_t polls_ = 0;
-    std::uint32_t pushes_ = 0;
-    std::uint32_t declined_ = 0;
-    std::uint32_t errors_ = 0;
+    infra::Tally polls_{};
+    infra::Tally pushes_{};
+    infra::Tally declined_{};
+    infra::Tally errors_{};
 };
 
 }

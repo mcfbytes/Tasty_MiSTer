@@ -643,7 +643,7 @@ Transition SystemPage::handle(const UiEvent& ev) {
             if (!push_ask(ui_requests_, app::UiRequest::SaveConfig{})) {
                 refusals_.add();
             } else {
-                ++published_;
+                published_.add();
             }
             return Transition::replace(PageId::CoreOptions);
         }
@@ -717,7 +717,7 @@ Transition SystemPage::reboot_release(const UiEvent& ev) {
     }
     const app::CmdVerb::LoadCore menu{app::kFrontEndImage, app::CmdVerb::RbfOrMra::Rbf};
     if (route_ && route_->on(menu)) {
-        ++published_;
+        published_.add();
     } else {
         refusals_.add();
     }
@@ -750,7 +750,7 @@ bool SystemPage::write_setting_(svc::SettingId id, svc::SettingNumber value) {
     SettingAccess access{ctx_->settings, ctx_->clock, infra::OptRef<ConfirmLaunch>{}};
     if (!access.write(id, svc::SettingEdit::assign(svc::SettingValue::number(value))))
         return false;
-    ++published_;
+    published_.add();
     return true;
 }
 
@@ -767,7 +767,7 @@ bool SystemPage::ask_reboot_() {
         refusals_.add();
         return false;
     }
-    ++published_;
+    published_.add();
     return true;
 }
 

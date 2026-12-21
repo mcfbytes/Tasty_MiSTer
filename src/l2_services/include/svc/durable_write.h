@@ -15,9 +15,9 @@
 namespace mister::svc {
 
 struct DurabilityLog {
-    std::uint64_t file_syncs = 0;
-    std::uint64_t dir_syncs = 0;
-    std::uint64_t renames = 0;
+    infra::Tally file_syncs{};
+    infra::Tally dir_syncs{};
+    infra::Tally renames{};
     infra::Tally dir_sync_failures{};
     std::uint64_t last_file_sync = 0;
     std::uint64_t last_rename = 0;
@@ -43,9 +43,9 @@ private:
     [[nodiscard]] std::uint64_t next_ticket() const noexcept { return ++ticket_; }
 
     mutable std::atomic<std::uint64_t> ticket_{0};
-    mutable std::atomic<std::uint64_t> file_syncs_{0};
-    mutable std::atomic<std::uint64_t> dir_syncs_{0};
-    mutable std::atomic<std::uint64_t> renames_{0};
+    mutable std::atomic<std::uint32_t> file_syncs_{0};
+    mutable std::atomic<std::uint32_t> dir_syncs_{0};
+    mutable std::atomic<std::uint32_t> renames_{0};
     mutable std::atomic<std::uint64_t> last_file_sync_{0};
     mutable std::atomic<std::uint64_t> last_rename_{0};
     mutable std::atomic<std::uint32_t> dir_sync_failures_{0};

@@ -127,7 +127,7 @@ void HdDefineWizardPage::on_enter(PageContext& ctx) {
         return;
     }
     ends_ = ctx.joymap;
-    files_ = ctx.files;
+    files_ = infra::OptRef<const svc::Vfs>{ctx.files};
     clock_ = ctx.clock;
     session_.emplace(
         spec_.first,

@@ -3,10 +3,12 @@
 
 #include <cstdint>
 
+#include "infra/tally.h"
+
 namespace mister::cores::neogeo {
 
 struct WalkTally {
-    std::uint32_t skipped = 0;
+    infra::Tally skipped{};
     std::uint32_t config = 0;
 };
 

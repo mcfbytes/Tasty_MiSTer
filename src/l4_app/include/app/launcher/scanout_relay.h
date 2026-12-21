@@ -9,6 +9,7 @@
 #include "app/launcher/uio_burst.h"
 #include "hal/spi_transport.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 
 namespace mister::app::launcher {
@@ -33,11 +34,11 @@ public:
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept { return round_words_.take(); }
 
-    [[nodiscard]] std::uint32_t bursts() const noexcept { return bursts_; }
+    [[nodiscard]] infra::Tally bursts() const noexcept { return bursts_; }
 
-    [[nodiscard]] std::uint32_t failures() const noexcept { return failures_; }
+    [[nodiscard]] infra::Tally failures() const noexcept { return failures_; }
 
-    [[nodiscard]] std::uint32_t refused() const noexcept { return refused_; }
+    [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
     void emit_(UioBurst& burst) noexcept;
@@ -47,9 +48,9 @@ private:
     ScanoutChannel::Worker channel_;
     ScanoutChannel::Job ask_{};
     RoundWords round_words_{};
-    std::uint32_t bursts_ = 0;
-    std::uint32_t failures_ = 0;
-    std::uint32_t refused_ = 0;
+    infra::Tally bursts_{};
+    infra::Tally failures_{};
+    infra::Tally refused_{};
 };
 
 }

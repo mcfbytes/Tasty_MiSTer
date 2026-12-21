@@ -179,12 +179,12 @@ Ex<void> Adv7513Bus::write_rows(std::span<const RegWrite> rows) {
         auto r = a_.write(kMainAddr, w.reg, w.val);
         if (!r) {
 
-            ++errors_;
+            errors_.add();
             if (!fail_reg_)
                 fail_reg_ = w.reg;
             return err(r.error().code, ERR_SITE(), w.reg.errno_detail(r.error()));
         }
-        ++writes_;
+        writes_.add();
     }
     return {};
 }
@@ -272,13 +272,13 @@ Ex<void> Adv7513Bus::set_mode(const Modeline& m, bool direct_video_menu) {
         for (const RegWrite& w : table) {
             auto r = a_.write(kMainAddr, w.reg, w.val);
             if (!r) {
-                ++errors_;
+                errors_.add();
                 if (!fail_reg_)
                     fail_reg_ = w.reg;
 
                 return err(r.error().code, ERR_SITE(), w.reg.errno_detail(r.error()));
             }
-            ++writes_;
+            writes_.add();
         }
         last_mode_ = b;
         return {};
@@ -324,7 +324,7 @@ Ex<void> Adv7513Bus::set_packet(
 
     auto cur = a_.read(kMainAddr, kRegPacketEnable);
     if (!cur) {
-        ++errors_;
+        errors_.add();
         if (!spd_fail_reg_)
             spd_fail_reg_ = kRegPacketEnable;
         return err(cur.error().code, ERR_SITE(), kRegPacketEnable.errno_detail(cur.error()));
@@ -333,42 +333,42 @@ Ex<void> Adv7513Bus::set_packet(
         ? static_cast<std::uint8_t>(*cur | mask)
         : static_cast<std::uint8_t>(*cur & static_cast<std::uint8_t>(~mask));
     if (auto w = a_.write(kMainAddr, kRegPacketEnable, want); !w) {
-        ++errors_;
+        errors_.add();
         if (!spd_fail_reg_)
             spd_fail_reg_ = kRegPacketEnable;
         return err(w.error().code, ERR_SITE(), kRegPacketEnable.errno_detail(w.error()));
     }
-    ++writes_;
+    writes_.add();
 
     if (!payload)
         return {};
 
     const os::I2cReg upd = reg_after(first_reg, kPacketUpdateOff);
     if (auto w = a_.write(kSpdAddr, upd, 0x80); !w) {
-        ++errors_;
+        errors_.add();
         if (!spd_fail_reg_)
             spd_fail_reg_ = upd;
         return err(w.error().code, ERR_SITE(), upd.errno_detail(w.error()));
     }
-    ++writes_;
+    writes_.add();
     for (std::size_t i = 0; i < payload->size(); ++i) {
         const os::I2cReg reg = reg_after(first_reg, i);
         if (auto w = a_.write(kSpdAddr, reg, (*payload)[i]); !w) {
 
-            ++errors_;
+            errors_.add();
             if (!spd_fail_reg_)
                 spd_fail_reg_ = reg;
             return err(w.error().code, ERR_SITE(), reg.errno_detail(w.error()));
         }
-        ++writes_;
+        writes_.add();
     }
     if (auto w = a_.write(kSpdAddr, upd, 0x00); !w) {
-        ++errors_;
+        errors_.add();
         if (!spd_fail_reg_)
             spd_fail_reg_ = upd;
         return err(w.error().code, ERR_SITE(), upd.errno_detail(w.error()));
     }
-    ++writes_;
+    writes_.add();
     return {};
 }
 

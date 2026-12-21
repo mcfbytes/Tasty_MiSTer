@@ -10,6 +10,7 @@
 #include "proto/types.h"
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::proto::link {
 
@@ -25,10 +26,10 @@ public:
 
     [[nodiscard]] Ex<FrameCount> read(Link& link);
 
-    [[nodiscard]] std::uint32_t reads() const noexcept { return reads_; }
+    [[nodiscard]] infra::Tally reads() const noexcept { return reads_; }
 
 private:
-    std::uint32_t reads_ = 0;
+    infra::Tally reads_{};
 };
 
 }

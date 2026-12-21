@@ -9,6 +9,7 @@
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link_event.h"
 
 namespace mister::fw {
@@ -26,7 +27,7 @@ public:
         return infra::dispatch<app::LinkEventRoutes<app::EventSink::Ui>>(ev, *this, ev);
     }
 
-    [[nodiscard]] std::uint32_t roundless_drops() const noexcept { return roundless_drops_; }
+    [[nodiscard]] infra::Tally roundless_drops() const noexcept { return roundless_drops_; }
 
     using Result = bool;
 
@@ -49,7 +50,7 @@ public:
 
     bool misrouted(const proto::LinkEvent&, const proto::LinkEvent&) noexcept {
         TASTY_SEAT_BODY(UiLinkFan);
-        ++roundless_drops_;
+        roundless_drops_.add();
         return false;
     }
 
@@ -57,13 +58,13 @@ private:
     bool to_round_(const proto::LinkEvent& whole) noexcept {
         if (round_)
             return round_->take_link(whole);
-        ++roundless_drops_;
+        roundless_drops_.add();
         return false;
     }
 
     app::VideoPump& video_;
     infra::OptRef<app::IUiRoundPort> round_;
-    std::uint32_t roundless_drops_ = 0;
+    infra::Tally roundless_drops_{};
 };
 
 }

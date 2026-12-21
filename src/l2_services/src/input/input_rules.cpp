@@ -322,7 +322,7 @@ MergeStats merge_by_id(FactsSpan slots) {
             if (slots[i]->id.merge_id != slots[j]->id.merge_id)
                 continue;
             slots[i]->bind = static_cast<unsigned>(j);
-            ++st.merged;
+            st.merged.add();
             break;
         }
     }
@@ -341,12 +341,12 @@ MergeStats fixup_mouse_nodes(FactsSpan slots, const SpinnerPolicy& spin) {
                 continue;
 
             if (slots[i]->id.merge_id.empty()) {
-                ++st.empty_id_skips;
+                st.empty_id_skips.add();
                 break;
             }
             slots[i]->bind = static_cast<unsigned>(j);
             slots[i]->inherit_identity_from(*slots[j]);
-            ++st.mouse_fixups;
+            st.mouse_fixups.add();
 
             if (slots[i]->quirk == QuirkId::None) {
                 if (spin.claims(slots[i]->id.key())) {
@@ -361,7 +361,7 @@ MergeStats fixup_mouse_nodes(FactsSpan slots, const SpinnerPolicy& spin) {
                 }
                 if (slots[i]->quirk == QuirkId::Mssp) {
                     slots[i]->id.merge_id.append(kSpinnerSuffix);
-                    ++st.mssp;
+                    st.mssp.add();
                 }
             }
             break;

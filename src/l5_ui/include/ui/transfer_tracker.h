@@ -7,6 +7,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "ui/progress_page.h"
 
 namespace mister::ui {
@@ -27,7 +28,7 @@ public:
 
 private:
     bool in_transfer_ = false;
-    std::uint32_t load_asks_seen_ = 0;
+    infra::Tally load_asks_seen_{};
 
     FixedStr<kProgressNameMax + 1, StrFit::Clip> name_{};
 };

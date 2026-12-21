@@ -5,6 +5,7 @@
 
 #include "app/uart_handoff.h"
 #include "app/uart_mode.h"
+#include "infra/tally.h"
 #include "infra/xthread/counter.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -20,18 +21,18 @@ public:
     void misrouted(const UartHandoff& h) noexcept;
 
     struct Stats {
-        std::uint32_t script_spawns = 0;
-        std::uint32_t script_failures = 0;
-        std::uint32_t script_nonzero = 0;
-        std::uint32_t handoff_misrouted = 0;
+        infra::Tally script_spawns{};
+        infra::Tally script_failures{};
+        infra::Tally script_nonzero{};
+        infra::Tally handoff_misrouted{};
     };
 
     Stats stats() const noexcept {
         return {
-            script_spawns_.get(),
-            script_failures_.get(),
-            script_nonzero_.get(),
-            handoff_misrouted_.get()
+            infra::Tally{script_spawns_.get()},
+            infra::Tally{script_failures_.get()},
+            infra::Tally{script_nonzero_.get()},
+            infra::Tally{handoff_misrouted_.get()}
         };
     }
 

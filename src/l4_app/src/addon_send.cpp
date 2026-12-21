@@ -105,7 +105,7 @@ AddonSend::Pass AddonSend::step(cores::ILadderHost& host, const svc::Vfs& vfs) {
         if (!pieces_ && !open_(vfs)) {
             if (image_entry)
                 image_failed_ = true;
-            ++missing_;
+            missing_.add();
             ++next_;
             continue;
         }
@@ -113,7 +113,7 @@ AddonSend::Pass AddonSend::step(cores::ILadderHost& host, const svc::Vfs& vfs) {
         if (pass && *pass == cores::PayloadPieces::Pass::Waiting)
             return Pass::Waiting;
         const bool done = pass && *pass == cores::PayloadPieces::Pass::Done;
-        done ? ++sent_ : ++failed_;
+        (done ? sent_ : failed_).add();
         if (image_entry)
             (done ? image_sent_ : image_failed_) = true;
         pieces_.reset();

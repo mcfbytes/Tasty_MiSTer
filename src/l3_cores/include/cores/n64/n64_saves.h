@@ -25,6 +25,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/image_source.h"
 #include "svc/storage_backend.h"
 #include "svc/vfs.h"
@@ -59,11 +60,11 @@ public:
 
     [[nodiscard]] std::uint64_t channel_bytes() const noexcept;
 
-    [[nodiscard]] std::uint32_t name_refusals() const noexcept { return name_refusals_; }
+    [[nodiscard]] infra::Tally name_refusals() const noexcept { return name_refusals_; }
 
-    [[nodiscard]] std::uint32_t opens() const noexcept { return opens_; }
+    [[nodiscard]] infra::Tally opens() const noexcept { return opens_; }
 
-    [[nodiscard]] std::uint32_t open_failures() const noexcept { return open_failures_; }
+    [[nodiscard]] infra::Tally open_failures() const noexcept { return open_failures_; }
 
     [[nodiscard]] Ex<Mount> mount_at(SaveRow row);
 
@@ -96,9 +97,9 @@ private:
     std::uint64_t total_ = 0;
 
     std::optional<MountPlan> mount_plan_{};
-    std::uint32_t name_refusals_ = 0;
-    std::uint32_t opens_ = 0;
-    std::uint32_t open_failures_ = 0;
+    infra::Tally name_refusals_{};
+    infra::Tally opens_{};
+    infra::Tally open_failures_{};
 
     infra::IndexedArray<SaveOrder, kMaxSaveRows, SaveRow> orders_{};
     SavePlan plan_{};

@@ -124,7 +124,7 @@ BeltOrders ContentPick::plan_addons_(
 ) {
     AddonSend addons = AddonSend::plan(row.addon, pick, load.content.slot);
     if (image.size() != 0 && !addons.take_image(cores::tas::expand(image))) {
-        ++owner_tally_.ram_images_declined;
+        owner_tally_.ram_images_declined.add();
         owner_events_.push(
             Event::RamImageDeclined{.why = Errc::negotiation},
             Event::Head{ERR_SITE(), {}, load.tag}
@@ -244,14 +244,14 @@ ContentPick::After ContentPick::perform_content(
     TASTY_SEAT_BODY(ContentPick);
     content_owed_ = Owed{req.asked, req.tag};
     if (req.path.empty()) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return {};
     }
     const std::string_view path = req.path.view();
     auto f = vfs_.open(path, svc::OpenMode::ReadWhole);
     auto sz = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
     if (!sz) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return {};
     }
     forecast_(*sz, req.tag);
@@ -261,13 +261,13 @@ ContentPick::After ContentPick::perform_content(
     if (derived) {
         auto made = derive_(req, std::move(*f), *sz);
         if (!made) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return {};
         }
         f = std::move(*made);
         auto made_size = (*f)->size();
         if (!made_size) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return {};
         }
         sz = std::move(made_size);
@@ -291,7 +291,7 @@ ContentPick::After ContentPick::perform_content(
             }
         );
         if (!p) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return {};
         }
         forget_watch();
@@ -299,16 +299,16 @@ ContentPick::After ContentPick::perform_content(
     }
 
     if (derived && !quiet && *sz > kDerivedWholeMax) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return {};
     }
 
     if (derived && sz->empty()) {
         if (!order_empty_bracket_(req, path)) {
-            ++owner_tally_.op_drops;
+            owner_tally_.op_drops.add();
             return {};
         }
-        ++owner_tally_.files_loaded;
+        owner_tally_.files_loaded.add();
         publish_done_(req.asked, req.tag);
         if (req.load_addr == hal::FabricAddr{})
             return After{.companion = req.path, .slot = req.slot};
@@ -316,7 +316,7 @@ ContentPick::After ContentPick::perform_content(
     }
     auto buf = read_whole(**f, *sz);
     if (!buf) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return {};
     }
     const std::string_view ext = infra::extension(path);
@@ -335,7 +335,7 @@ ContentPick::After ContentPick::perform_content(
         req.save
     );
     if (!id) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return {};
     }
 
@@ -349,10 +349,10 @@ ContentPick::After ContentPick::perform_content(
     if (!watch.path.assign(path))
         watch.file.reset();
     if (!order_content_tx(*id, std::move(watch))) {
-        ++owner_tally_.op_drops;
+        owner_tally_.op_drops.add();
         return {};
     }
-    ++owner_tally_.files_loaded;
+    owner_tally_.files_loaded.add();
     publish_done_(req.asked, req.tag);
     if (req.load_addr == hal::FabricAddr{})
         return After{.companion = req.path, .slot = req.slot};
@@ -437,7 +437,7 @@ void ContentPick::forget_watch() noexcept {
     if (!watch_)
         return;
     watch_.reset();
-    ++tally_.long_wait_drops;
+    tally_.long_wait_drops.add();
 }
 
 BeltOrders ContentPick::step_watch() {
@@ -468,7 +468,7 @@ BeltOrders ContentPick::step_watch() {
             w.crc
         );
         if (p) {
-            ++tally_.long_wait_resumes;
+            tally_.long_wait_resumes.add();
             watch_.reset();
             return BeltOrders{.pieces = std::move(*p)};
         }
@@ -480,8 +480,8 @@ BeltOrders ContentPick::step_watch() {
     };
     if (!inbox_.push(cut))
         return {};
-    ++owner_tally_.files_failed;
-    ++tally_.long_wait_refusals;
+    owner_tally_.files_failed.add();
+    tally_.long_wait_refusals.add();
     watch_.reset();
     return {};
 }
@@ -521,7 +521,7 @@ ContentPick::Armed ContentPick::arm_loader(
     if (own && belt_.any_live(kLoaderBusy))
         return Armed{.taken = true, .busy = true};
     if (!own && belt_.any_live(kLoaderBusy)) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     content_owed_ = Owed{req.asked, req.tag};
@@ -533,7 +533,7 @@ ContentPick::Armed ContentPick::arm_loader(
     auto f = vfs_.open(path, svc::OpenMode::ReadWhole);
     auto sz = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
     if (!sz) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     forecast_(*sz, req.tag);
@@ -552,14 +552,14 @@ ContentPick::Armed ContentPick::arm_loader(
         return Armed{.taken = true};
     }
     if (!plan || plan->count == 0) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
 
     if (plan->count > 1) {
         auto w = LoadWalk::start(std::move(loader), *plan, profile.windows);
         if (!w) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return Armed{.taken = true};
         }
         forget_watch();
@@ -574,7 +574,7 @@ ContentPick::Armed ContentPick::arm_loader(
         auto made = loader->source(ask, std::move(*f));
         sz = made ? (*made)->size() : Ex<svc::FileSize>{std::unexpected(made.error())};
         if (!sz || sz->empty()) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return Armed{.taken = true};
         }
         f = std::move(made);
@@ -589,7 +589,7 @@ ContentPick::Armed ContentPick::arm_loader(
     }
     auto p = FileTxPieces::start(std::move(*f), *sz, req.slot, path, {}, std::move(loader), r);
     if (!p) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     forget_watch();
@@ -633,7 +633,7 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         windows_.publish();
 
         if (row.placed || row.mirror) {
-            ++owner_tally_.files_failed;
+            owner_tally_.files_failed.add();
             return Armed{.taken = true};
         }
         return std::nullopt;
@@ -649,12 +649,12 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         .save_bytes = save_bytes
     };
     if (!job.save.assign(save)) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     auto l = LoadLadder::start(std::move(job), std::move(*w), req.path.view());
     if (!l) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     forget_watch();
@@ -676,7 +676,7 @@ ContentPick::Armed ContentPick::arm_walk_(
     auto w = plan ? LoadWalk::start(std::move(loader), *plan, row.profile.windows)
                   : Ex<LoadWalk>{std::unexpected(plan.error())};
     if (!w) {
-        ++owner_tally_.files_failed;
+        owner_tally_.files_failed.add();
         return Armed{.taken = true};
     }
     forget_watch();

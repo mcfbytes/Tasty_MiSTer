@@ -30,7 +30,7 @@ inline constexpr proto::FileSize kSmdHeader{128};
     proto::FileSize size,
     proto::BlockSize grid
 ) noexcept {
-    return size - grid.bytes_of(size.whole_units(grid));
+    return size - grid.bytes_of(grid.blocks_in(size));
 }
 
 [[nodiscard]] constexpr proto::FileSize copier_header(proto::FileSize size) noexcept {

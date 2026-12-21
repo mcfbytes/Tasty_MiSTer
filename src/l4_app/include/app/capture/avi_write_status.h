@@ -11,6 +11,7 @@
 #include "infra/json_out.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 
 namespace mister::app::capture {
@@ -22,10 +23,10 @@ struct AviWriteStatus {
     infra::Errno err{};
     SegmentIndex segment{};
     std::uint16_t segments = 0;
-    std::uint32_t frames = 0;
-    std::uint32_t dropped = 0;
-    std::uint32_t header_rewrites = 0;
-    std::uint32_t syncs = 0;
+    infra::Tally frames{};
+    infra::Tally dropped{};
+    infra::Tally header_rewrites{};
+    infra::Tally syncs{};
     std::uint64_t bytes = 0;
 };
 

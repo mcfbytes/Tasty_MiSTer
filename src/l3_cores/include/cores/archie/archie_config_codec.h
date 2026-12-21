@@ -19,6 +19,7 @@ class ArchieConfigCodec final : public IConfigCodec {
 public:
     [[nodiscard]] ConfigSlotCount slot_count() const noexcept override;
     [[nodiscard]] FixedStr<kConfigNameChars, StrFit::Clip> file_name(
+        ConfigStem core,
         ConfigSlot slot
     ) const noexcept override;
     [[nodiscard]] ConfigFit fit() const noexcept override;

@@ -86,7 +86,7 @@ Ex<bool> EdidStore::read_segment(
         io.delay->sleep_for(kReadyPoll);
     }
 
-    ++ready_timeouts_;
+    ready_timeouts_.add();
     if (auto r = io.main->write(adv7513::kRegEdidTrigger, kTriggerStep1); !r) {
         return err(r.error().code, ERR_SITE(), r.error().detail);
     }

@@ -51,11 +51,11 @@ public:
         ++n_;
     }
 
-    constexpr void in_place() noexcept { ++inplace_; }
+    constexpr void in_place() noexcept { inplace_.add(); }
 
-    constexpr void flipped() noexcept { ++flips_; }
+    constexpr void flipped() noexcept { flips_.add(); }
 
-    constexpr void backdrop() noexcept { ++bd_frames_; }
+    constexpr void backdrop() noexcept { bd_frames_.add(); }
 
     constexpr void copied(std::size_t bytes) noexcept { bytes_ += bytes; }
 
@@ -71,9 +71,9 @@ public:
         w.ask_us_min = n_ == 0 ? StatusMicros::zero() : min_;
         w.ask_us_max = max_;
         w.ask_us_p50 = p50_();
-        w.inplace = infra::Tally{inplace_};
-        w.flips = infra::Tally{flips_};
-        w.bd_frames = infra::Tally{bd_frames_};
+        w.inplace = inplace_;
+        w.flips = flips_;
+        w.bd_frames = bd_frames_;
         const std::uint64_t kb = bytes_ / 1024u;
         w.copy_kb = KibCount{sat_u32(kb)};
         *this = HdVisibleStats{};
@@ -105,9 +105,9 @@ private:
     std::uint32_t n_ = 0;
     StatusMicros min_{};
     StatusMicros max_{};
-    std::uint32_t inplace_ = 0;
-    std::uint32_t flips_ = 0;
-    std::uint32_t bd_frames_ = 0;
+    infra::Tally inplace_{};
+    infra::Tally flips_{};
+    infra::Tally bd_frames_{};
 };
 
 }

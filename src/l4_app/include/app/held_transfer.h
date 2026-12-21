@@ -99,6 +99,9 @@ public:
         infra::Tally whole_refusals{};
         infra::Tally whole_load_rounds{};
         infra::Tally whole_load_contended{};
+
+        infra::Tally cheat_held_rounds{};
+        infra::Tally cheat_hold_abandons{};
     };
 
     struct Wiring {
@@ -107,7 +110,7 @@ public:
         infra::ErrorSite advise_site;
         ICheatApply& cheats;
         OsdWire& osd;
-        infra::OptRef<WindowJobService> window_jobs{};
+        WindowJobService& window_jobs;
         FileTxLevelCell& file_tx_level_cell;
     };
 
@@ -171,12 +174,16 @@ public:
 
     [[nodiscard]] bool wire_held() const noexcept {
         TASTY_SEAT_BODY(HeldTransfer);
-        return copy_ds_.has_value() || dat_window_held() || off_link_holds_ || link_.posted();
+        return copy_ds_.has_value()
+            || dat_window_held()
+            || off_link_holds_
+            || link_.posted()
+            || cheats_.feed_held();
     }
 
     [[nodiscard]] bool off_link_sole_hold() const noexcept {
         TASTY_SEAT_BODY(HeldTransfer);
-        return off_link_holds_ && !copy_ds_.has_value() && !link_.posted();
+        return off_link_holds_ && !copy_ds_.has_value() && !link_.posted() && !cheats_.feed_held();
     }
 
     void bind_downloads(Carrier route) noexcept {
@@ -223,7 +230,8 @@ public:
         return ftx_open_.has_value()
             || stage_open_.has_value()
             || plain_ds_.has_value()
-            || off_link_open_();
+            || off_link_open_()
+            || cheats_.feed_held();
     }
 
     [[nodiscard]] bool copy_posted() const noexcept { return copy_ds_.has_value(); }
@@ -285,6 +293,8 @@ private:
         const TransferCtx& tx
     ) noexcept;
     void end_copy_(bool ok, const TransferCtx& tx) noexcept;
+
+    [[nodiscard]] bool hold_cheat_feed_(bool park_asked) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome stage_length_(
         const proto::LinkOp::StagePayload& a,
@@ -371,7 +381,7 @@ private:
     const infra::ErrorSite advise_site_;
     ICheatApply& cheats_;
     OsdWire& osd_;
-    infra::OptRef<WindowJobService> window_jobs_;
+    WindowJobService& window_jobs_;
     Tally tally_{};
 
     proto::FileSize last_tx_bytes_{};

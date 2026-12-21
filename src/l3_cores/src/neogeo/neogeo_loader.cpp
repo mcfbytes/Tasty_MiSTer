@@ -437,7 +437,7 @@ Ex<std::uint32_t> PlanWalk::add_entry(const neogeo::RomsetFile& e) {
     if (!first)
         return std::unexpected(first.error());
     if (*first == 0) {
-        ++result_.tally.skipped;
+        result_.tally.skipped.add();
         return 0u;
     }
     std::uint32_t sz = *first;
@@ -468,14 +468,14 @@ Ex<void> PlanWalk::flush_crom() {
 Ex<std::uint32_t> PlanWalk::add_crom(const neogeo::RomsetFile& e) {
     const auto s = entry_span(e.path, proto::FileOffset{e.offset}, e.size);
     if (!s || s->size == 0) {
-        ++result_.tally.skipped;
+        result_.tally.skipped.add();
         return 0u;
     }
     const std::uint32_t end = e.index.crom_offset() + 2u * s->size;
     crom_sz_ = std::max(crom_sz_, end);
     const proto::FileSize readable = s->rest.min(proto::FileSize{s->size});
     if (readable.empty()) {
-        ++result_.tally.skipped;
+        result_.tally.skipped.add();
         return end;
     }
     auto i = add_row(e.path, RowDest::Window);

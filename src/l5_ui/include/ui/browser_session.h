@@ -116,7 +116,7 @@ public:
 
     std::string selected_full_path() const;
 
-    std::uint32_t scans() const noexcept { return scans_; }
+    infra::Tally scans() const noexcept { return scans_; }
 
     bool folder_missing() const noexcept { return folder_missing_; }
 
@@ -150,7 +150,7 @@ private:
     bool recents_mode_ = false;
 
     std::optional<os::Deadline> filter_deadline_{};
-    std::uint32_t scans_ = 0;
+    infra::Tally scans_{};
     bool folder_missing_ = false;
     infra::Tally refusals_{};
     ListView<BrowserEntry> view_{{}};

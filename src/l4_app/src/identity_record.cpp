@@ -40,6 +40,7 @@ IdentityRecord build_identity_record(
     id.setname_same_dir = facts.setname_same_dir;
     id.host = infra::OptRef<const cores::HostPolicy>{p.host};
     id.slots = p.slots;
+    id.home_dir = p.home_dir;
     id.game_id = game_id_of(facts, in.log_file_entry);
 
     out.mgl_playable = !p.host.front_end && !p.suppresses_mgl;

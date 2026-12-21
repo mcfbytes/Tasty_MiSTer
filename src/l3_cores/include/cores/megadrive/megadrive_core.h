@@ -40,27 +40,27 @@ public:
 
     [[nodiscard]] proto::FileSize bytes_sent() const noexcept { return tx_.bytes(); }
 
-    [[nodiscard]] std::uint32_t transfers() const noexcept { return transfers_; }
+    [[nodiscard]] infra::Tally transfers() const noexcept { return transfers_; }
 
-    [[nodiscard]] std::uint32_t status_reads() const noexcept { return seat_.status_reads(); }
+    [[nodiscard]] infra::Tally status_reads() const noexcept { return seat_.status_reads(); }
 
-    [[nodiscard]] std::uint32_t acks() const noexcept { return seat_.acks(); }
+    [[nodiscard]] infra::Tally acks() const noexcept { return seat_.acks(); }
 
-    [[nodiscard]] std::uint32_t exchanges() const noexcept { return seat_.exchanges(); }
+    [[nodiscard]] infra::Tally exchanges() const noexcept { return seat_.exchanges(); }
 
-    [[nodiscard]] std::uint32_t wire_faults() const noexcept { return seat_.wire_faults(); }
+    [[nodiscard]] infra::Tally wire_faults() const noexcept { return seat_.wire_faults(); }
 
-    [[nodiscard]] std::uint32_t feed_arms() const noexcept { return seat_.feed_arms(); }
+    [[nodiscard]] infra::Tally feed_arms() const noexcept { return seat_.feed_arms(); }
 
-    [[nodiscard]] std::uint32_t feed_refusals() const noexcept { return seat_.feed_refusals(); }
+    [[nodiscard]] infra::Tally feed_refusals() const noexcept { return seat_.feed_refusals(); }
 
-    [[nodiscard]] std::uint32_t feed_deferrals() const noexcept { return seat_.feed_deferrals(); }
+    [[nodiscard]] infra::Tally feed_deferrals() const noexcept { return seat_.feed_deferrals(); }
 
     [[nodiscard]] bool feed_rearm_pending() const noexcept { return seat_.feed_rearm_pending(); }
 
-    [[nodiscard]] std::uint32_t play_refusals() const noexcept { return seat_.play_refusals(); }
+    [[nodiscard]] infra::Tally play_refusals() const noexcept { return seat_.play_refusals(); }
 
-    [[nodiscard]] std::uint32_t ack_timeouts() const noexcept { return seat_.ack_timeouts(); }
+    [[nodiscard]] infra::Tally ack_timeouts() const noexcept { return seat_.ack_timeouts(); }
 
     [[nodiscard]] infra::Tally stranded_drops() const noexcept { return seat_.stranded_drops(); }
 
@@ -97,7 +97,7 @@ private:
 
     StreamTxRecord tx_;
     FixedStr<1024, StrFit::Clip> path_{};
-    std::uint32_t transfers_ = 0;
+    infra::Tally transfers_{};
     proto::FioIndexByte last_index_{};
 
     mdp::CommandSeat seat_;

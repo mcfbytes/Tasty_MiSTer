@@ -5,9 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 
-#include "cores/ide/ide_channel_row.h"
+#include "cores/ide/ide_channel_index.h"
 #include "cores/ide/ide_types.h"
 #include "proto/types.h"
 
@@ -15,17 +14,7 @@ namespace mister::cores::x86 {
 
 struct IdeUnit {
 
-    struct Channel {
-        std::uint8_t v = 0;
-
-        [[nodiscard]] constexpr bool declared_in(
-            std::span<const ide::IdeChannelRow> channels
-        ) const noexcept {
-            return v < channels.size();
-        }
-
-        friend constexpr bool operator==(Channel, Channel) = default;
-    };
+    using Channel = ide::IdeChannelIndex;
 
     Channel channel{};
     ide::IdeDriveSelect drive = ide::IdeDriveSelect::Master;

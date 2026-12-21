@@ -10,7 +10,7 @@ namespace mister::hal {
 
 struct BaseGeneration {
     std::string_view quartus_build;
-    os::SeekOffset hash_at;
+    os::FileOffset hash_at;
     HpsIoHash hps_io;
 };
 

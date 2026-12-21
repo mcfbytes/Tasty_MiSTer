@@ -72,7 +72,7 @@ bool BindTail::identity(const proto::ConfStr& conf) {
     }
     const auto id = inbox_.intern(infra::text_bytes<const std::uint8_t>(blob));
     if (!id) {
-        ++tally_.identity_intern_refusals;
+        tally_.identity_intern_refusals.add();
         return false;
     }
     return push_gating(

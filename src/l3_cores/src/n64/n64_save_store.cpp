@@ -46,7 +46,7 @@ void SaveChannelStore::note_tag(proto::ImageTag tag) noexcept {
         return;
     const SaveLayout live = expand_save_layout(layout_key_from_tag(tag));
     if (!live.valid || live.count != layout_.count) {
-        ++layout_errors_;
+        layout_errors_.add();
         return;
     }
     layout_ = live;
@@ -104,7 +104,7 @@ bool SaveChannelStore::migrate_(const SaveOrder& o) {
     if (plan_.rows[o.row].byteswap)
         word_reverse_.normalize(got->first_in(slot));
     std::ranges::fill(got->past_in(slot), std::uint8_t{0xFF});
-    ++migrated_;
+    migrated_.add();
     return true;
 }
 
@@ -114,7 +114,7 @@ Ex<void> SaveChannelStore::create_(const SaveOrder& o, std::size_t bytes) {
     );
     if (auto r = card_.replace_file(o.path.view(), image); !r)
         return r;
-    ++creates_;
+    creates_.add();
     return {};
 }
 
@@ -180,7 +180,7 @@ Ex<infra::ByteCount> SaveChannelStore::read_at(proto::FileOffset at, std::span<s
     TASTY_SEAT_BODY(SaveChannelStore);
     const std::uint64_t offset = (at - proto::kFileStart).file_word<std::uint64_t>();
     if (layout_.count.none()) {
-        ++stray_;
+        stray_.add();
         return infra::ByteCount{0};
     }
     bool noted = false;
@@ -221,14 +221,14 @@ Ex<infra::ByteCount> SaveChannelStore::write_at(
     TASTY_SEAT_BODY(SaveChannelStore);
     const std::uint64_t offset = (at - proto::kFileStart).file_word<std::uint64_t>();
     if (layout_.count.none()) {
-        ++stray_;
+        stray_.add();
         return infra::ByteCount{0};
     }
 
     if (auto head = layout_.locate(offset); head
         && parts_[head->row].is_open()
         && !parts_[head->row].on_disk().holds(proto::FileOffset{head->rest.offset})) {
-        ++clamped_;
+        clamped_.add();
         return infra::ByteCount{src.size()};
     }
     bool noted = false;
@@ -247,7 +247,7 @@ Ex<infra::ByteCount> SaveChannelStore::write_at(
         const proto::FileOffset row_at{hit->rest.offset};
         const std::size_t fits = part.on_disk().clamp_write(row_at, want);
         if (fits != want)
-            ++clamped_;
+            clamped_.add();
         if (fits == 0) {
             done += want;
             continue;
@@ -270,7 +270,7 @@ Ex<infra::ByteCount> SaveChannelStore::write_at(
         if (existing
             && *existing == infra::ByteCount{fits}
             && std::memcmp(compare_, scratch_, fits) == 0) {
-            ++unchanged_;
+            unchanged_.add();
             done += want;
             continue;
         }

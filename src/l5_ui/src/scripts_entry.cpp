@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "app/name_config.h"
+#include "app/script_output.h"
 #include "infra/opt_ref.h"
 #include "ui/browse_source.h"
 #include "ui/browser_launch.h"
@@ -66,7 +67,7 @@ void ScriptsEntry::bind(PageContext& ctx) {
         {.launches = launches_,
          .storage = ctx.storage,
          .session = infra::OptRef<const SessionFacts>{session_},
-         .script_output = ctx.script_output}
+         .script_output = infra::OptRef<const app::ScriptOutputCell>{ctx.script_output}}
     );
 }
 

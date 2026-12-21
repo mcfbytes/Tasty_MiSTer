@@ -8,12 +8,16 @@
 #include "cores/minimig/io_frame_sink_op.h"
 #include "cores/minimig/minimig_fact.h"
 #include "cores/minimig/minimig_core.h"
+#include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_ladder_hrtmon.h"
 #include "cores/wire_chunk.h"
 #include "hal/types.h"
 #include "proto/link_op.h"
+#include "svc/file.h"
 #include "svc/read_bounded.h"
 #include "svc/search_policy.h"
+#include "svc/types.h"
+#include "svc/vfs.h"
 
 namespace mister::cores::minimig {
 
@@ -40,6 +44,9 @@ constexpr std::string_view kCopperFile = "MINIMIG.COP";
 constexpr std::string_view kKeyFile = "ROM.KEY";
 constexpr std::string_view kHrtmonFile = "HRTMON.ROM";
 
+constexpr svc::EvdevCode kKeyForcesNtsc{59};
+constexpr svc::EvdevCode kKeyForcesPal{60};
+
 constexpr proto::FileSize kOneMore{1};
 constexpr proto::FileSize kConfigReadCap = proto::FileSize{mm_cfg::kImageBytes} + kOneMore;
 constexpr proto::FileSize kHrtmonReadCap = hrtmon::kLargestRom + kOneMore;
@@ -61,7 +68,8 @@ MinimigLadder::MinimigLadder(const CoreProfile& profile, const LadderContext& ct
             const auto& mount = std::get<LadderContext::MountArm>(ctx.arm);
 
             if (mount.slot == MinimigCore::kKickstartSlot
-                || mount.slot == MinimigCore::kExtRomSlot) {
+                || mount.slot == MinimigCore::kExtRomSlot
+                || hard_disk_on(mount.slot)) {
                 slot_ = mount.slot;
                 picked_.assign(mount.image);
                 rung_ = Rung::Bind;
@@ -276,6 +284,14 @@ void MinimigLadder::announce_() {
         screen_.print(frames_, ">>> No config found. Using defaults. <<<");
     count_refusal_(detach_floppies_());
     screen_.print(frames_, cfg_.summary_line().view());
+
+    if (host_.key_held(kKeyForcesNtsc)) {
+        screen_.print(frames_, "Forcing NTSC video ...");
+        count_refusal_(force_video_(MinimigFact::ForceNtsc));
+    } else if (host_.key_held(kKeyForcesPal)) {
+        screen_.print(frames_, "Forcing PAL video ...");
+        count_refusal_(force_video_(MinimigFact::ForcePal));
+    }
 }
 
 void MinimigLadder::machine_() {
@@ -286,9 +302,7 @@ void MinimigLadder::machine_() {
     }
     count_refusal_(reset_hard_disks_());
     frames_.reg(FrameOp::Reset, kHaltCpu);
-    const Ex<MinimigConfig::IdeUnits> opened = open_hard_disks_();
-    count_refusal_(opened);
-    frames_.reg(FrameOp::Hdd, cfg_.hdd_word(opened.value_or(MinimigConfig::IdeUnits{})));
+    frames_.reg(FrameOp::Hdd, cfg_.hdd_word(open_hard_disks_()));
     count_refusal_(open_cd_drives_());
     frames_.reg(FrameOp::Memory, cfg_.memory_word());
     frames_.reg(FrameOp::Cpu, cfg_.cpu_word());
@@ -406,7 +420,7 @@ void MinimigLadder::queue_(const Kickstart& rom) {
     constexpr std::array<std::byte, 2> kNoTag{};
     if (rom.clears_tag)
         frames_.mem(kKickstartMirror, kNoTag);
-    ++report_.assets_loaded;
+    report_.assets_loaded.add();
 }
 
 Ex<void> MinimigLadder::detach_floppies_() {
@@ -416,12 +430,31 @@ Ex<void> MinimigLadder::detach_floppies_() {
     return {};
 }
 
-Ex<void> MinimigLadder::reset_hard_disks_() {
-    return unimplemented(ERR_SITE());
+Ex<void> MinimigLadder::force_video_(MinimigFact forced) {
+    cfg_.set_ntsc(forced == MinimigFact::ForceNtsc);
+    const std::array facts{fact_byte(forced)};
+    if (!host_.order_load_facts(facts))
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    return {};
 }
 
-Ex<MinimigConfig::IdeUnits> MinimigLadder::open_hard_disks_() {
-    return unimplemented(ERR_SITE());
+Ex<void> MinimigLadder::reset_hard_disks_() {
+    constexpr std::array kFacts{fact_byte(MinimigFact::BindHardDisks)};
+    if (!host_.order_load_facts(kFacts))
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    return {};
+}
+
+MinimigConfig::IdeUnits MinimigLadder::open_hard_disks_() const {
+    MinimigConfig::IdeUnits opened{};
+    for (const HardDisk& disk : kHardDisks) {
+        const std::string_view path = cfg_.drive_image(disk.drive);
+        if (!cfg_.unit_enabled(disk.drive) || path.empty())
+            continue;
+        if (vfs_.open(path, svc::OpenMode::Read))
+            opened = opened.with(disk.drive);
+    }
+    return opened;
 }
 
 Ex<void> MinimigLadder::open_cd_drives_() {

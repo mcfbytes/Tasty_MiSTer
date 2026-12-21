@@ -41,7 +41,7 @@ bool LauncherKeyBridge::set_active(bool on) noexcept {
         if (out_.open()) {
             opened_ = true;
         } else {
-            ++n_.open_failures;
+            n_.open_failures.add();
             on = false;
         }
     }
@@ -83,7 +83,7 @@ void LauncherKeyBridge::key(svc::EvdevCode code, bool down) noexcept {
         return;
     held_ = down ? held_.with(code) : held_.without(code);
     sync_(code);
-    ++n_.keys;
+    n_.keys.add();
 }
 
 void LauncherKeyBridge::pad(svc::DeviceSlot slot, svc::JoyMask level) noexcept {
@@ -101,7 +101,7 @@ void LauncherKeyBridge::pad(svc::DeviceSlot slot, svc::JoyMask level) noexcept {
         if (!diff.any(k.bit))
             continue;
         sync_(k.code);
-        ++n_.pad_keys;
+        n_.pad_keys.add();
     }
 }
 
@@ -125,7 +125,7 @@ void LauncherKeyBridge::release_all_() noexcept {
     sent_.drain([this](svc::EvdevCode code) {
         held_ = held_.without(code);
         inject_(code, false);
-        ++n_.releases;
+        n_.releases.add();
     });
     held_ = {};
 }

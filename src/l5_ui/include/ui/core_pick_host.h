@@ -40,14 +40,14 @@ public:
 
     infra::Tally refusals() const noexcept { return refusals_; }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
 private:
     [[nodiscard]] bool deliver_pick_(std::string_view path);
 
     Borrows b_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

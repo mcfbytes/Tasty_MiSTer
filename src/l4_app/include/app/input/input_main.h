@@ -7,6 +7,7 @@
 #include "app/input/input_park.h"
 #include "app/link_rx_channel.h"
 #include "infra/error.h"
+#include "infra/tally.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/pause_latch.h"
@@ -72,7 +73,7 @@ public:
 
     [[nodiscard]] xthread::PauseLatch& pause_latch() noexcept { return pause_; }
 
-    [[nodiscard]] std::uint32_t paused_link_drops() const noexcept { return paused_link_drops_; }
+    [[nodiscard]] infra::Tally paused_link_drops() const noexcept { return paused_link_drops_; }
 
 private:
     void drop_link_events() noexcept;
@@ -85,7 +86,7 @@ private:
     xthread::WakeFlag stop_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
-    std::uint32_t paused_link_drops_ = 0;
+    infra::Tally paused_link_drops_{};
     InputPark park_;
 };
 

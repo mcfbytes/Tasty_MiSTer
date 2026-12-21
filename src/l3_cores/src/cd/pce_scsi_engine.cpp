@@ -217,7 +217,7 @@ void PceScsiEngine::build_subcode_frame_(HeadLba lba, const svc::disc::DiscGeome
         }
         if (!have) {
             if (at)
-                ++stats_.subcode_substitutes;
+                stats_.subcode_substitutes.add();
 
             PceSubq q;
             q.set_track(m.track.number());
@@ -250,7 +250,7 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
         return {};
 
     if (p.egress_busy()) {
-        ++stats_.busy_ticks;
+        stats_.busy_ticks.add();
         return {};
     }
     m.can_read_next = false;
@@ -267,7 +267,7 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
                 std::as_writable_bytes(std::span(sec_buf_ + 2, svc::disc::kUserDataBytes))
             );
             if (!got.is_bytes()) {
-                ++stats_.substitutes;
+                stats_.substitutes.add();
             }
             if (const std::optional<Lba> next = (m.lba + SectorCount{1}).readable()) {
                 facts_.disc.hint(
@@ -283,7 +283,7 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
             !r) {
             return r;
         }
-        ++stats_.data_sectors;
+        stats_.data_sectors.add();
     } else if (m.lba >= head_of(tk.start)) {
         m.is_data = false;
     }
@@ -314,7 +314,7 @@ Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
                 std::as_writable_bytes(std::span(sec_buf_ + 2, svc::disc::kRawFrameBytes))
             );
             if (!got.is_bytes()) {
-                ++stats_.substitutes;
+                stats_.substitutes.add();
             }
             if (const std::optional<Lba> next = (m.lba + SectorCount{1}).readable()) {
                 facts_.disc.hint(
@@ -330,7 +330,7 @@ Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
             !r) {
             return r;
         }
-        ++stats_.cdda_sectors;
+        stats_.cdda_sectors.add();
         build_subcode_frame_(m.lba, p.geom);
         if (auto r = send_frame(p.link, io_.subcode, std::span(sub_buf_, 100)); !r) {
             return r;
@@ -401,7 +401,7 @@ Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
             m.audio_delay.spend();
             skip = true;
         } else if (p.egress_busy()) {
-            ++stats_.busy_ticks;
+            stats_.busy_ticks.add();
             skip = true;
         }
         if (!skip) {

@@ -45,9 +45,9 @@ public:
         bool region_written = false;
         bool savestate_hold_expired = false;
         proto::RegionCode region{};
-        std::uint32_t assets_loaded = 0;
-        std::uint32_t rungs = 0;
-        std::uint32_t bios_missing = 0;
+        infra::Tally assets_loaded{};
+        infra::Tally rungs{};
+        infra::Tally bios_missing{};
 
         infra::Tally asset_refusals{};
 

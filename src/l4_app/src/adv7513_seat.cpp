@@ -77,10 +77,10 @@ Adv7513Seat::Out Adv7513Seat::hotplug(Host h, const svc::video::adv7513::InitOpt
     if (now < next_hpd_)
         return out;
     next_hpd_ = now + std::chrono::milliseconds{100};
-    const std::uint32_t failed_before = breaker_.failures();
+    const infra::Tally failed_before = breaker_.failures();
     if (auto r = h.hdmi.poll_hotplug(*adv_); !r)
         out.error = r.error();
-    bus_.poll_errors.add(infra::Tally{breaker_.failures() - failed_before});
+    bus_.poll_errors.add(breaker_.failures().since(failed_before));
 
     if (const auto g = h.hdmi.hotplug_generation(); g != hpd_gen_seen_) {
         hpd_gen_seen_ = g;
@@ -210,8 +210,8 @@ void Adv7513Seat::observe_bus() noexcept {
 Adv7513Seat::BusReport Adv7513Seat::fold_bus() const noexcept {
     BusReport r = bus_;
     if (adv_) {
-        r.writes = writes_base_.sum(infra::Tally{adv_->writes()});
-        r.errors = errors_base_.sum(infra::Tally{adv_->errors()});
+        r.writes = writes_base_.sum(adv_->writes());
+        r.errors = errors_base_.sum(adv_->errors());
         if (!r.fail_reg)
             r.fail_reg = adv_->fail_reg();
         if (!r.spd_fail_reg)
@@ -224,7 +224,7 @@ Adv7513Seat::BusReport Adv7513Seat::report() const noexcept {
     BusReport r = fold_bus();
     r.first = breaker_.first();
     r.last_errno = breaker_.last_errno();
-    r.trips = infra::Tally{breaker_.trips()};
+    r.trips = breaker_.trips();
     r.breaker_open = breaker_.tripped();
     return r;
 }
@@ -316,9 +316,9 @@ Adv7513Seat::ModeOut Adv7513Seat::program_mode(const svc::video::Modeline& m) {
         out.outcome = VideoI2cOutcome::Failed;
         return out;
     }
-    const std::uint32_t failed_before = breaker_.failures();
+    const infra::Tally failed_before = breaker_.failures();
     auto v = adv_->verify(m, false);
-    bus_.verify_errors.add(infra::Tally{breaker_.failures() - failed_before});
+    bus_.verify_errors.add(breaker_.failures().since(failed_before));
     if (!v) {
         out.error = v.error();
         out.outcome = VideoI2cOutcome::Failed;

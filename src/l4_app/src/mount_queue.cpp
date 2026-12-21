@@ -49,12 +49,12 @@ void MountQueue::on_mount_image(Host& host, const MountAsk& ask) {
             return;
         }
         if (held_mount_.has_value()) {
-            ++tally_.mounts_refused;
+            tally_.mounts_refused.add();
             publish_refusal_(ask.which, Errc::negotiation, ask.tag);
             return;
         }
         held_mount_ = ask;
-        ++tally_.mounts_held;
+        tally_.mounts_held.add();
         tx_deferred_ = tx_deferred_ || tx;
         return;
     }
@@ -64,7 +64,7 @@ void MountQueue::on_mount_image(Host& host, const MountAsk& ask) {
 void MountQueue::arm_mount(Host& host, const MountAsk& ask) {
     TASTY_SEAT_BODY(MountQueue);
     if (negotiated_.core_name().empty()) {
-        ++tally_.mounts_refused;
+        tally_.mounts_refused.add();
         publish_refusal_(ask.which, Errc::core_load, ask.tag);
         return;
     }
@@ -78,7 +78,7 @@ void MountQueue::arm_mount(Host& host, const MountAsk& ask) {
     const cores::CoreProfile& p = negotiated_.loaded_profile();
     const bool serviced = cores::mounts_via_slot_service(p.slots, ask.index);
     if (cores::slot_service_serves(cores::role_of(p, ask.index)) || serviced) {
-        ++tally_.mounts_armed;
+        tally_.mounts_armed.add();
         const cores::StagingPolicy& sp = p.staging;
         const bool framed = sp.save && sp.save->bracket && sp.save->slot == ask.index;
         MountAsk routed = ask;
@@ -116,10 +116,10 @@ std::optional<proto::FioIndexByte> MountQueue::pick_index_word_(
 void MountQueue::arm_ladder_(Host& host, const MountAsk& ask, const cores::CoreFactory& row) {
     if (!ladder_.arm(ask, row, host.ladder_host())) {
         publish_refusal_(ask.which, Errc::core_load, ask.tag);
-        ++tally_.mounts_refused;
+        tally_.mounts_refused.add();
         return;
     }
-    ++tally_.mounts_armed;
+    tally_.mounts_armed.add();
     if (ask.servant == MountAsk::Servant::None)
         host.mount_settled(ask, !ask.path.empty());
 }
@@ -136,8 +136,8 @@ void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
         const auto id = inbox_.intern_file_path(path, size);
         if (!id) {
 
-            ++owner_tally_.files_failed;
-            ++tally_.mounts_refused;
+            owner_tally_.files_failed.add();
+            tally_.mounts_refused.add();
             owner_events_.push(
                 Event::InfoRequest{.id = InfoId::ImageMountFailed},
                 Event::Head{ERR_SITE(), {}, ask.tag}
@@ -145,9 +145,9 @@ void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
             return;
         }
         op.image = *id;
-        ++owner_tally_.images_sized;
+        owner_tally_.images_sized.add();
     }
-    ++tally_.mounts_armed;
+    tally_.mounts_armed.add();
     if (!host.ladder_host().order(op))
         return;
     publish_done_(ask.which, ask.tag);
@@ -300,7 +300,7 @@ void MountQueue::on_timeout_(Host& host, proto::SlotIndex slot) {
     if (m.then_load) {
 
         const ContentRequest load = *m.then_load;
-        ++owner_tally_.open_saves_skipped;
+        owner_tally_.open_saves_skipped.add();
         host.launch_content(load);
         finish_save_mount_(host, false, true);
         return;
@@ -442,7 +442,7 @@ void MountQueue::finish_save_mount_(Host& host, bool ok, bool quiet) {
             );
         }
     } else if (ok && !quiet) {
-        ++tally_.save_mounts_done;
+        tally_.save_mounts_done.add();
         owner_events_.push(
             Event::SdActivity{.index = proto::WideIoIndex::of(index).fio_byte()},
             Event::Head{ERR_SITE(), {}, kUncaused}
@@ -496,25 +496,25 @@ void MountQueue::arm_start_mount_(Host& host, const MountAsk& ask) {
     const cores::CoreProfile& profile = negotiated_.loaded_profile();
     switch (cores::start_mount_of(profile, ask.index)) {
         case cores::StartMount::AsPick:
-            ++tally_.remembered_mounts_armed;
+            tally_.remembered_mounts_armed.add();
             arm_mount(host, ask);
             start_pick_ladder_ = ladder_.live();
             return;
         case cores::StartMount::Unmodelled:
-            ++tally_.remembered_mounts_skipped;
+            tally_.remembered_mounts_skipped.add();
             return;
         case cores::StartMount::Generic:
             break;
     }
     switch (cores::role_of(profile, ask.index)) {
         case cores::SlotRole::Disc:
-            ++tally_.remembered_mounts_skipped;
+            tally_.remembered_mounts_skipped.add();
             return;
         case cores::SlotRole::Save:
         case cores::SlotRole::Drive:
 
-            ++tally_.remembered_mounts_armed;
-            ++tally_.mounts_armed;
+            tally_.remembered_mounts_armed.add();
+            tally_.mounts_armed.add();
             save_mount_.emplace(
                 SaveMount{
                     .ask = ask,
@@ -529,10 +529,10 @@ void MountQueue::arm_start_mount_(Host& host, const MountAsk& ask) {
             break;
     }
     if (!vfs_.open(ask.path.view(), svc::OpenMode::Read)) {
-        ++tally_.remembered_mounts_skipped;
+        tally_.remembered_mounts_skipped.add();
         return;
     }
-    ++tally_.remembered_mounts_armed;
+    tally_.remembered_mounts_armed.add();
     if (cores::role_of(profile, ask.index) == cores::SlotRole::Ladder) {
         arm_mount(host, ask);
         start_pick_ladder_ = ladder_.live();
@@ -578,7 +578,7 @@ bool MountQueue::read_remembered_mounts(RememberedFiles files) {
                                  .fio_byte();
         }
         if (!ask.path.assign(path)) {
-            ++tally_.remembered_mounts_skipped;
+            tally_.remembered_mounts_skipped.add();
             continue;
         }
         start_mounts_.push_back(ask);
@@ -606,8 +606,8 @@ void MountQueue::arm_boot_image_(const MountAsk& ask) {
     switch (cores::role_of(negotiated_.loaded_profile(), ask.index)) {
         case cores::SlotRole::Save:
         case cores::SlotRole::Drive:
-            ++tally_.boot_images_armed;
-            ++tally_.mounts_armed;
+            tally_.boot_images_armed.add();
+            tally_.mounts_armed.add();
             save_mount_.emplace(
                 SaveMount{
                     .ask = ask,
@@ -620,7 +620,7 @@ void MountQueue::arm_boot_image_(const MountAsk& ask) {
         case cores::SlotRole::Disc:
         case cores::SlotRole::Image:
         case cores::SlotRole::Ladder:
-            ++tally_.boot_images_skipped;
+            tally_.boot_images_skipped.add();
             return;
     }
 }

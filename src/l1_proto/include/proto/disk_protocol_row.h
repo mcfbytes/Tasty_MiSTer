@@ -44,6 +44,8 @@ inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}).with(DiskUnit{2}).with(DiskUnit{3}),
      .select = LinkSel::Fpga,
      .status_reads = ReplyCount{2}},
+    {.protocol = DiskProtocol::Ide,
+     .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}).with(DiskUnit{2}).with(DiskUnit{3})},
 });
 
 consteval bool disk_protocol_rows_name_each_label_once() {

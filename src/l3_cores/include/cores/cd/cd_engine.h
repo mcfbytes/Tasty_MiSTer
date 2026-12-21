@@ -82,17 +82,17 @@ public:
 
     CdEngineStats stats() const noexcept { return do_stats(); }
 
-    std::uint32_t crc_faults() const noexcept { return do_stats().crc_faults; }
+    infra::Tally crc_faults() const noexcept { return do_stats().crc_faults; }
 
-    std::uint32_t flow_waits() const noexcept { return do_stats().flow_waits; }
+    infra::Tally flow_waits() const noexcept { return do_stats().flow_waits; }
 
-    std::uint32_t cdda_sectors() const noexcept { return do_stats().cdda_sectors; }
+    infra::Tally cdda_sectors() const noexcept { return do_stats().cdda_sectors; }
 
-    std::uint32_t data_sectors() const noexcept { return do_stats().data_sectors; }
+    infra::Tally data_sectors() const noexcept { return do_stats().data_sectors; }
 
-    std::uint32_t idle_ticks() const noexcept { return do_stats().idle_ticks; }
+    infra::Tally idle_ticks() const noexcept { return do_stats().idle_ticks; }
 
-    std::uint32_t gated_ticks() const noexcept { return cadence_.gated_ticks(); }
+    infra::Tally gated_ticks() const noexcept { return cadence_.gated_ticks(); }
 
     std::size_t command_word_count() const noexcept {
         const std::size_t n = do_command_word_count();

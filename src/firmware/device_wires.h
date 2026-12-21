@@ -75,7 +75,6 @@
 #include "proto/status_cell.h"
 #include "reactor/core_state.h"
 #include "svc/disc/disc_read_service.h"
-#include "svc/disc/unbound_disc.h"
 #include "svc/input/input_rules_cell.h"
 
 namespace mister::fw {
@@ -110,7 +109,6 @@ struct DeviceWires {
 
     svc::disc::DiscReadService::GeomCell disc_geometry_{};
     svc::disc::DiscReadService::CountCell disc_counters_{};
-    svc::disc::UnboundDisc unbound_discs_{};
     app::DiskRelays disk_relays_;
     hal::PinLevelCell pin_levels_{};
 

@@ -8,6 +8,7 @@
 #include "app/hd/page_description.h"
 #include "infra/seat.h"
 #include "ui/row.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -35,7 +36,7 @@ private:
     std::string rel_;
     std::string saved_;
 
-    std::uint32_t armed_failures_ = 0;
+    infra::Tally armed_failures_{};
 };
 
 }

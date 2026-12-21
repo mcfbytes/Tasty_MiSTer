@@ -62,7 +62,7 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     wire.signals.set_core_reset(true);
-    ++holds_;
+    holds_.add();
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -360,7 +360,7 @@ ILinkEncoder::Outcome SpiEncoder::misrouted(
     const WireCtx&
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    ++link_op_misrouted_;
+    link_op_misrouted_.add();
     return ILinkEncoder::Outcome::Dropped;
 }
 

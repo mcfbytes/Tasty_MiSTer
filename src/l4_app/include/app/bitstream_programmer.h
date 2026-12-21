@@ -112,7 +112,7 @@ private:
             std::span<std::byte> buf
         ) noexcept;
         [[nodiscard]] Ex<std::span<std::byte>> read_at(
-            os::SeekOffset at,
+            os::FileOffset at,
             std::span<std::byte> into
         ) override;
         [[nodiscard]] Ex<std::span<std::byte>> read_manifest(std::span<std::byte> into) override;

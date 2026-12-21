@@ -16,6 +16,7 @@
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/seat.h"
 
@@ -53,7 +54,7 @@ public:
         UiRequest::LoadCore req{};
         req.xml = v.kind == CmdVerb::RbfOrMra::Mra ? XmlKind::Mra : XmlKind::Rbf;
         if (!req.path.assign(v.path) || !ui_requests_.push(req)) {
-            ++load_core_drops_;
+            load_core_drops_.add();
         }
         return true;
     }
@@ -147,7 +148,7 @@ public:
         return rec_.take_disarm();
     }
 
-    [[nodiscard]] std::uint32_t load_core_drops() const noexcept { return load_core_drops_; }
+    [[nodiscard]] infra::Tally load_core_drops() const noexcept { return load_core_drops_; }
 
 private:
     infra::OptRef<MglPump> mgl_{};
@@ -158,7 +159,7 @@ private:
     RecorderControl& rec_;
     UiRequestRing& ui_requests_;
     xthread::RtStats& stats_;
-    std::uint32_t load_core_drops_ = 0;
+    infra::Tally load_core_drops_{};
 };
 
 }

@@ -20,7 +20,7 @@ public:
 
     [[nodiscard]] proto::FileSize bytes_sent() const noexcept { return stream_.bytes(); }
 
-    [[nodiscard]] std::uint32_t transfers() const noexcept { return stream_.transfers(); }
+    [[nodiscard]] infra::Tally transfers() const noexcept { return stream_.transfers(); }
 
     [[nodiscard]] proto::FioIndexByte last_index() const noexcept { return stream_.last_index(); }
 

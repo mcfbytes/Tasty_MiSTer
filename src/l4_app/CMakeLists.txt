@@ -19,6 +19,7 @@ target_include_directories(mister_app_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/in
 target_link_libraries(mister_app_base
   PUBLIC mister_cores
   PRIVATE tasty_options)
+target_link_libraries(mister_app_base PUBLIC mister_cores_base mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_reactor_types mister_svc mister_svc_input mister_svc_video)
 
 add_library(mister_app_display STATIC
   src/block_fb_scanout.cpp
@@ -29,6 +30,7 @@ target_include_directories(mister_app_display PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mister_app_display
   PUBLIC mister_app_base
   PRIVATE tasty_options)
+target_link_libraries(mister_app_display PUBLIC mister_hal mister_infra mister_infra_xthread mister_os mister_svc_video)
 
 add_library(mister_app_channels STATIC
   src/core_frame_counter.cpp
@@ -43,6 +45,7 @@ target_include_directories(mister_app_channels PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(mister_app_channels
   PUBLIC mister_app_base mister_cores_tas
   PRIVATE tasty_options)
+target_link_libraries(mister_app_channels PUBLIC mister_cores_base mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_proto_link mister_svc mister_svc_input)
 
 add_library(mister_app_hd STATIC
   src/hd/backdrop_sampler.cpp
@@ -66,6 +69,7 @@ target_include_directories(mister_app_hd PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/incl
 target_link_libraries(mister_app_hd
   PUBLIC mister_app_display mister_app_input mister_app_base
   PRIVATE tasty_options)
+target_link_libraries(mister_app_hd PUBLIC mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os mister_proto_types mister_svc)
 
 add_library(mister_app_capture STATIC
   src/capture/avi_encoder.cpp
@@ -96,6 +100,7 @@ find_package(ZLIB REQUIRED)
 target_link_libraries(mister_app_capture
   PUBLIC mister_app_base mister_app_channels ZLIB::ZLIB
   PRIVATE tasty_options)
+target_link_libraries(mister_app_capture PUBLIC mister_hal mister_infra mister_infra_xthread mister_os mister_proto_types mister_svc)
 
 add_library(mister_app_launcher STATIC
   src/launcher/launcher_host.cpp
@@ -109,6 +114,7 @@ target_include_directories(mister_app_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(mister_app_launcher
   PUBLIC mister_app_display mister_app_base mister_app_channels
   PRIVATE tasty_options)
+target_link_libraries(mister_app_launcher PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os mister_proto_types mister_svc_types)
 
 add_library(mister_app_recents STATIC
   src/recents/recents_store.cpp
@@ -120,6 +126,7 @@ target_include_directories(mister_app_recents PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mister_app_recents
   PUBLIC mister_app_base
   PRIVATE tasty_options)
+target_link_libraries(mister_app_recents PUBLIC mister_infra mister_infra_xthread mister_os_types mister_proto_types mister_svc)
 
 add_library(mister_app_replay STATIC
   src/replay/hash_stage.cpp
@@ -135,6 +142,7 @@ target_include_directories(mister_app_replay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(mister_app_replay
   PUBLIC mister_app_channels mister_app_base mister_cores_tas
   PRIVATE tasty_options)
+target_link_libraries(mister_app_replay PUBLIC mister_cores_base_types mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_proto_link mister_reactor mister_svc mister_svc_input)
 
 add_library(mister_app_input STATIC
   src/input/autofire.cpp
@@ -168,6 +176,7 @@ target_include_directories(mister_app_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/i
 target_link_libraries(mister_app_input
   PUBLIC mister_app_channels mister_app_base mister_os_connect
   PRIVATE tasty_options)
+target_link_libraries(mister_app_input PUBLIC mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os mister_proto mister_proto_link mister_svc mister_svc_input)
 
 add_library(mister_app_pcm STATIC
   src/pcm/companion_host.cpp
@@ -179,6 +188,7 @@ target_include_directories(mister_app_pcm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc
 target_link_libraries(mister_app_pcm
   PUBLIC mister_app_base
   PRIVATE tasty_options)
+target_link_libraries(mister_app_pcm PUBLIC mister_cores mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os_types mister_proto_types mister_proto_link mister_svc_types)
 
 add_library(mister_app STATIC
   src/addon_send.cpp
@@ -323,6 +333,7 @@ target_include_directories(mister_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 target_link_libraries(mister_app
   PUBLIC mister_app_launcher mister_app_capture mister_app_display mister_app_recents mister_app_replay mister_app_input mister_app_base mister_app_channels mister_app_pcm mister_cores mister_cores_tas
   PRIVATE tasty_options)
+target_link_libraries(mister_app PUBLIC mister_cores_base mister_cores_mra mister_hal mister_infra mister_infra_xthread mister_os mister_proto mister_proto_link mister_reactor mister_svc mister_svc_disc mister_svc_input mister_svc_video)
 
 add_library(mister_app_connect STATIC
   src/connect/connect_main.cpp
@@ -331,6 +342,7 @@ target_include_directories(mister_app_connect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mister_app_connect
   PUBLIC mister_svc_connect mister_svc mister_app_input
   PRIVATE tasty_options)
+target_link_libraries(mister_app_connect PUBLIC mister_infra mister_infra_xthread mister_os mister_os_connect)
 
 target_include_directories(mister_app_capture SYSTEM PRIVATE ${TASTY_LZO_INCLUDE_DIR})
 target_link_libraries(mister_app_capture PRIVATE ${TASTY_LZO_LIBRARY})
@@ -425,6 +437,7 @@ tasty_add_header_checks(tasty_app_display_header_checks LIB mister_app_display H
 tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels HEADERS
   app/block_grant.h
   app/conf_str_cell.h
+  app/option_cell.h
   app/core_frame_counter.h
   app/core_frame_record.h
   app/core_input_binding.h
@@ -646,6 +659,7 @@ tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADE
   app/input/roster_entry.h
   app/input/roster_publisher.h
   app/input/device_table_loans.h
+  app/input/held_keys_cell.h
   app/input/host_led_watch.h
   app/input/input_build.h
   app/input/input_capture.h
@@ -941,7 +955,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/mgl_item.h
   app/mgl_item_dispatch.h
   app/mgl_slot_remember.h
-  app/option_cell.h
   app/config_value_cell.h
   app/rtc_cadence.h
   app/owed_mount.h

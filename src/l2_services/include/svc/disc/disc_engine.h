@@ -106,11 +106,11 @@ public:
 
     [[nodiscard]] DiscCounters counters() const noexcept { return chd_.counters(); }
 
-    std::uint32_t sync_decompress() const noexcept { return chd_.sync_decompress(); }
+    infra::Tally sync_decompress() const noexcept { return chd_.sync_decompress(); }
 
-    std::uint32_t park_timeouts() const noexcept { return chd_.park_timeouts(); }
+    infra::Tally park_timeouts() const noexcept { return chd_.park_timeouts(); }
 
-    std::uint32_t prefetch_refusals() const noexcept { return chd_.prefetch_refusals(); }
+    infra::Tally prefetch_refusals() const noexcept { return chd_.prefetch_refusals(); }
 
 private:
     DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_io);

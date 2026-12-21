@@ -289,7 +289,7 @@ struct Walk {
         c.bytes = hex_bytes(acc);
         const proto::FileSize body{c.bytes.size()};
         if (!d.cheat_geometry.unit.whole(body) || body > proto::FileSize{kCheatTableBytes}) {
-            ++d.cheats_dropped;
+            d.cheats_dropped.add();
             return;
         }
         d.cheats.push_back(std::move(c));
@@ -577,7 +577,7 @@ struct Walk {
             case Element::Cheats:
                 insidecheats = true;
                 d.cheats.clear();
-                d.cheats_dropped = 0;
+                d.cheats_dropped = {};
                 d.cheat_geometry = clamp_cheat_geometry(geom.size, geom.max);
                 break;
             case Element::Interleave:

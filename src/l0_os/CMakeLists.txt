@@ -47,6 +47,11 @@ target_link_libraries(mister_os
   PUBLIC mister_infra
   PRIVATE tasty_options)
 
+add_library(mister_os_types INTERFACE)
+target_include_directories(mister_os_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mister_os_types INTERFACE mister_infra)
+target_link_libraries(mister_os PUBLIC mister_os_types)
+
 add_library(mister_os_connect STATIC
   src/connect/ssid.cpp
   src/connect/passphrase.cpp
@@ -71,6 +76,7 @@ add_library(mister_os_connect STATIC
 target_link_libraries(mister_os_connect
   PUBLIC mister_os
   PRIVATE tasty_options)
+target_link_libraries(mister_os_connect PUBLIC mister_infra)
 
 tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/ff_effect_id.h
@@ -79,9 +85,6 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/block_device.h
   os/bt_probe.h
   os/child_process.h
-  os/clock.h
-  os/deadline.h
-  os/delay.h
   os/dir_watch.h
   os/epoll_floor.h
   os/epoll_set.h
@@ -93,40 +96,26 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/file_time.h
   os/framebuffer.h
   os/i2c_device.h
-  os/kernel_rt.h
   os/kernel_rt_probe.h
   os/kernel_tid.h
-  os/key_injector.h
   os/linux_vt_console.h
-  os/local_time.h
   os/ui_vt_console.h
   os/ui_vt_switch.h
-  os/map_length.h
   os/mmio_region.h
   os/monotonic_clock.h
   os/nanosleep_delay.h
-  os/host_types.h
   os/card_facts.h
-  os/card_name.h
   os/cpu_ticks.h
   os/disk_space.h
-  os/kernel_release.h
   os/mem_info.h
-  os/mount_row.h
-  os/time_facts.h
-  os/tz_name.h
   os/host_probe.h
-  os/path_buf.h
   os/positioned_io.h
   os/process_id.h
   os/process_name.h
   os/process_title.h
-  os/raw_monotonic_clock.h
   os/replace_file.h
   os/run_sync.h
-  os/screen_types.h
   os/small_file.h
-  os/stack_touch.h
   os/stop_set.h
   os/sync.h
   os/system_reset.h
@@ -134,11 +123,8 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/task_sched.h
   os/thread_cpu_clock.h
   os/timer_slack.h
-  os/timespec.h
-  os/types.h
   os/uio_handle.h
   os/uio_line_ref.h
-  os/uio_line_space.h
   os/uinput_keyboard.h
   os/uinput_remote.h
   os/vt_console.h
@@ -147,6 +133,29 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/write_all.h
   os/writeback_paths.h
   os/writeback_probe.h
+)
+
+tasty_add_header_checks(tasty_os_types_header_checks LIB mister_os_types HEADERS
+  os/clock.h
+  os/deadline.h
+  os/delay.h
+  os/kernel_rt.h
+  os/key_injector.h
+  os/local_time.h
+  os/map_length.h
+  os/host_types.h
+  os/card_name.h
+  os/kernel_release.h
+  os/mount_row.h
+  os/time_facts.h
+  os/tz_name.h
+  os/path_buf.h
+  os/raw_monotonic_clock.h
+  os/screen_types.h
+  os/stack_touch.h
+  os/timespec.h
+  os/types.h
+  os/uio_line_space.h
 )
 tasty_add_header_checks(tasty_os_connect_header_checks LIB mister_os_connect HEADERS
   os/connect/hex_digit.h

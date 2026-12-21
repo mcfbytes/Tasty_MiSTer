@@ -3,6 +3,7 @@
 
 #include <sched.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <compare>
@@ -15,8 +16,10 @@
 #include <span>
 #include <string_view>
 
+#include "infra/affine.h"
 #include "infra/byte_count.h"
 #include "infra/decimal_text.h"
+#include "infra/endian.h"
 #include "infra/error.h"
 #include "infra/hex_text.h"
 #include "infra/index_set.h"
@@ -26,6 +29,13 @@
 #include "os/map_length.h"
 
 namespace mister::os {
+
+using ::mister::infra::affine::operator+;
+using ::mister::infra::affine::operator-;
+using ::mister::infra::affine::operator*;
+using ::mister::infra::affine::operator/;
+using ::mister::infra::affine::operator+=;
+using ::mister::infra::affine::operator-=;
 
 struct PageLead;
 
@@ -376,25 +386,184 @@ struct I2cReg {
     friend constexpr bool operator==(I2cReg, I2cReg) = default;
 };
 
-struct SeekOffset {
-    std::int64_t v = 0;
+struct ByteSize;
+struct FileOffset;
 
-    [[nodiscard]] constexpr SeekOffset past(infra::ByteCount done) const noexcept {
-        return SeekOffset{v + static_cast<std::int64_t>(done.v)};
+struct FileSize {
+    TASTY_SEAT_EXEMPT(const_shared);
+    std::uint64_t v = 0;
+    static constexpr std::size_t cut_element_bytes = 1;
+
+    [[nodiscard]] static constexpr FileSize of(infra::ByteCount bytes) noexcept {
+        return FileSize{static_cast<std::uint64_t>(bytes.v)};
     }
 
-    [[nodiscard]] constexpr std::optional<infra::ByteCount> from_start() const noexcept {
-        if (v < 0)
+    [[nodiscard]] static constexpr FileSize of(ByteSize size) noexcept;
+
+    template <class B>
+        requires(sizeof(B) == sizeof(char))
+    [[nodiscard]] static constexpr FileSize of(std::span<B> buf) noexcept {
+        return FileSize{buf.size_bytes()};
+    }
+
+    template <class Buf>
+        requires(sizeof(typename Buf::value_type) == sizeof(char))
+    [[nodiscard]] Buf zeroed() const {
+        return Buf(static_cast<std::size_t>(v), typename Buf::value_type{});
+    }
+
+    template <class Buf>
+        requires(sizeof(typename Buf::value_type) == sizeof(char))
+    void resize_in(Buf& buf) const {
+        buf.resize(static_cast<std::size_t>(v));
+    }
+
+    template <class Buf>
+        requires(sizeof(typename Buf::value_type) == sizeof(char))
+    void reserve_in(Buf& buf) const {
+        buf.reserve(static_cast<std::size_t>(v));
+    }
+
+    [[nodiscard]] constexpr std::int64_t seek_length() const noexcept {
+        return static_cast<std::int64_t>(v);
+    }
+
+    [[nodiscard]] constexpr std::uint32_t low_word() const noexcept {
+        return static_cast<std::uint32_t>(v);
+    }
+
+    [[nodiscard]] constexpr std::uint32_t high_word() const noexcept {
+        return static_cast<std::uint32_t>(v >> std::numeric_limits<std::uint32_t>::digits);
+    }
+
+    constexpr void store_le32(std::span<std::byte, 4> dst) const noexcept {
+        infra::store_le<std::uint32_t>(dst, low_word());
+    }
+
+    constexpr void store_be32(std::span<std::byte, 4> dst) const noexcept {
+        infra::store_be<std::uint32_t>(dst, low_word());
+    }
+
+    [[nodiscard]] constexpr std::array<std::uint8_t, 3> csd_size_bytes() const noexcept {
+        constexpr unsigned kCsdSizeShift0 = 9;
+        constexpr unsigned kCsdSizeShift1 = 17;
+        constexpr unsigned kCsdSizeShift2 = 25;
+        return {
+            static_cast<std::uint8_t>(v >> kCsdSizeShift0),
+            static_cast<std::uint8_t>(v >> kCsdSizeShift1),
+            static_cast<std::uint8_t>(v >> kCsdSizeShift2)
+        };
+    }
+
+    [[nodiscard]] constexpr FileSize min(FileSize other) const noexcept {
+        return FileSize{std::min(v, other.v)};
+    }
+
+    [[nodiscard]] constexpr FileSize advance(FileSize by) const noexcept { return *this + by; }
+
+    [[nodiscard]] constexpr std::uint32_t detail() const noexcept { return low_word(); }
+
+    [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
+        return Error{code, at, low_word()};
+    }
+
+    [[nodiscard]] constexpr bool within_tolerance_of(
+        FileSize want,
+        FileSize tolerance
+    ) const noexcept {
+        const std::uint64_t delta = v > want.v ? v - want.v : want.v - v;
+        return delta <= tolerance.v;
+    }
+
+    template <std::integral Word>
+    [[nodiscard]] constexpr Word file_word() const noexcept {
+        constexpr unsigned kHalfBits = 32;
+        return static_cast<Word>(static_cast<std::uint64_t>(high_word()) << kHalfBits | low_word());
+    }
+
+    [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
+
+    using affine_count = FileSize;
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
+
+    [[nodiscard]] constexpr bool within(FileSize lo, FileSize hi) const noexcept {
+        return lo.v <= v && v <= hi.v;
+    }
+
+    [[nodiscard]] constexpr bool holds(FileOffset at) const noexcept;
+
+    [[nodiscard]] constexpr std::size_t clamp_write(FileOffset at, std::size_t want) const noexcept;
+
+    [[nodiscard]] constexpr FileSize after_header(FileSize header) const noexcept {
+        return infra::affine::saturating_sub(*this, header);
+    }
+
+    [[nodiscard]] constexpr std::uint64_t whole_records(FileSize record) const noexcept {
+        return v / record.v;
+    }
+
+    [[nodiscard]] constexpr FileSize bytes_past_whole(FileSize record) const noexcept {
+        return FileSize{v % record.v};
+    }
+
+    friend constexpr bool operator==(FileSize, FileSize) = default;
+    friend constexpr auto operator<=>(FileSize, FileSize) = default;
+};
+
+struct FileOffset {
+    TASTY_SEAT_EXEMPT(const_shared);
+    std::uint64_t v = 0;
+    using affine_count = FileSize;
+    static constexpr std::size_t cut_element_bytes = 1;
+
+    [[nodiscard]] constexpr FileSize remaining_in(FileSize whole) const noexcept;
+
+    [[nodiscard]] constexpr std::int64_t seek_offset() const noexcept {
+        return static_cast<std::int64_t>(v);
+    }
+
+    [[nodiscard]] constexpr std::optional<FileOffset> seek_by(std::int64_t by) const noexcept {
+        const std::int64_t at = static_cast<std::int64_t>(v) + by;
+        if (at < 0)
             return std::nullopt;
-        return infra::ByteCount{static_cast<std::size_t>(v)};
+        return FileOffset{static_cast<std::uint64_t>(at)};
     }
 
-    friend constexpr bool operator==(SeekOffset, SeekOffset) = default;
+    [[nodiscard]] constexpr std::uint64_t seek_word() const noexcept { return v; }
+
+    constexpr void stamp_into(std::uint64_t& word) const noexcept { word = seek_word(); }
+
+    [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
+        return Error{code, at, static_cast<std::uint32_t>(v)};
+    }
+
+    [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
+
+    friend constexpr bool operator==(FileOffset, FileOffset) = default;
+    friend constexpr auto operator<=>(FileOffset, FileOffset) = default;
 };
 
-struct SeekLength {
-    std::int64_t v = 0;
-    friend constexpr bool operator==(SeekLength, SeekLength) = default;
-};
+inline constexpr FileOffset kFileStart{};
+static_assert(infra::affine::Position<FileOffset>);
+static_assert(kFileStart + FileSize{5} - kFileStart == FileSize{5});
+static_assert(!kFileStart.seek_by(-1) && kFileStart.seek_by(7) == kFileStart + FileSize{7});
+
+constexpr FileSize FileOffset::remaining_in(FileSize whole) const noexcept {
+    return whole.after_header(*this - kFileStart);
+}
+
+constexpr bool FileSize::holds(FileOffset at) const noexcept {
+    return at.v < v;
+}
+
+constexpr std::size_t FileSize::clamp_write(FileOffset at, std::size_t want) const noexcept {
+    if (!holds(at))
+        return 0;
+    const std::uint64_t room = v - at.v;
+    return static_cast<std::size_t>(std::min<std::uint64_t>(want, room));
+}
+
+static_assert((kFileStart + FileSize{5}).remaining_in(FileSize{3}) == FileSize{});
 
 }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "infra/tally.h"
 #include "proto/types.h"
 #include "proto/window_fails.h"
 
@@ -12,17 +13,17 @@ namespace mister::app {
 enum class PreludeStep : std::uint8_t { Idle, Owed, AwaitFltNum, Streaming, AwaitTail, Done };
 
 struct PreludeStats {
-    std::uint32_t arms = 0;
-    std::uint32_t completions = 0;
-    std::uint32_t steps = 0;
-    std::uint32_t chunks = 0;
-    std::uint32_t coeff_words = 0;
-    std::uint32_t parked = 0;
-    std::uint32_t barrier_waits = 0;
-    std::uint32_t barrier_timeouts = 0;
-    std::uint32_t errors = 0;
-    std::uint32_t coeff_skips = 0;
-    std::uint32_t afilter_skips = 0;
+    infra::Tally arms{};
+    infra::Tally completions{};
+    infra::Tally steps{};
+    infra::Tally chunks{};
+    infra::Tally coeff_words{};
+    infra::Tally parked{};
+    infra::Tally barrier_waits{};
+    infra::Tally barrier_timeouts{};
+    infra::Tally errors{};
+    infra::Tally coeff_skips{};
+    infra::Tally afilter_skips{};
     proto::ReplyWord flt_flags{};
     proto::ReplyWord fb_ack{};
     proto::ReplyWord hdmi_int{};

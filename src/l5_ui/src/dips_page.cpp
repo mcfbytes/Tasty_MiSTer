@@ -71,7 +71,7 @@ void DipsPage::save_dips() {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 template <class A>
@@ -81,7 +81,7 @@ void DipsPage::push_op(const A& op) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 bool DipsPage::walk(PageWalk& out) const {

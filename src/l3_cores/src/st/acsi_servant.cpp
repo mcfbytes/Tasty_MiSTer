@@ -177,14 +177,14 @@ proto::DiskAct AcsiServant::start(
     const auto command = AcsiState::decode(block);
     if (!command)
         return proto::DiskAct::none();
-    ++commands_;
+    commands_.add();
 
     const auto found = slot_.find(command->target);
     infra::OptRef<svc::IDiskImage> image{};
     if (found)
         image = found->image.get();
     if (!image || image->size() == proto::FileSize{}) {
-        ++naks_;
+        naks_.add();
         nak_();
     } else {
         target_ = command->target;
@@ -393,7 +393,7 @@ std::optional<proto::DiskAct> AcsiServant::read_step_(
     Slot& slot = slot_[target_];
 
     if (!slot.image.get()) {
-        ++io_faults_;
+        io_faults_.add();
         answer_(slot, ScsiStatus::Check, SenseCode::ReadError);
         return std::nullopt;
     }
@@ -410,7 +410,7 @@ std::optional<proto::DiskAct> AcsiServant::read_step_(
         auto got = image ? image->read_at(image_offset(arm.run.start), filled)
                          : Ex<infra::ByteCount>{infra::ByteCount{}};
         if (!got || !got->covers(filled)) {
-            ++io_faults_;
+            io_faults_.add();
             answer_(slot, ScsiStatus::Check, SenseCode::ReadError);
             return std::nullopt;
         }
@@ -449,7 +449,7 @@ bool AcsiServant::write_take_in_(WriteTransfer& arm, std::span<const std::byte> 
 
     Slot& slot = slot_[target_];
     if (!slot.image.get()) {
-        ++io_faults_;
+        io_faults_.add();
         answer_(slot, ScsiStatus::Check, SenseCode::WriteError);
         return false;
     }
@@ -464,7 +464,7 @@ bool AcsiServant::write_take_in_(WriteTransfer& arm, std::span<const std::byte> 
     auto put = image ? image->write_at(image_offset(arm.run.start), filled)
                      : Ex<infra::ByteCount>{infra::ByteCount{}};
     if (!put || !put->covers(filled)) {
-        ++io_faults_;
+        io_faults_.add();
         answer_(slot, ScsiStatus::Check, SenseCode::WriteError);
         return false;
     }

@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "infra/opt_ref.h"
+#include "infra/ordinal_rows.h"
 #include "infra/seat.h"
 #include "ui/build_env.h"
 #include "ui/page_home.h"
@@ -425,91 +426,101 @@ private:
         PageContext& ctx
     );
 
-    static constexpr std::array<Builder, static_cast<std::size_t>(PageId::kCount)> kBuilders{{
-        nullptr,
-        nullptr,
-        nullptr,
-        &build_confirm_,
-        nullptr,
-        &build_select_ini_,
-        &build_browser_,
-        nullptr,
-        &build_cheats_,
-        nullptr,
-        &build_system_,
-        nullptr,
-        &build_misc_,
-        &build_video_proc_,
-        &build_serial_,
-        nullptr,
-        nullptr,
-        &build_script_run_,
-        &build_fb_terminal_,
-        &build_core_options_,
-        &build_arcade_dip_,
-        &build_core_settings_,
-        &build_config_slots_,
-        &build_joy_map_,
-        &build_kbd_remap_,
-        &build_gun_cal_,
-        &build_advanced_list_,
-        &build_advanced_edit_,
-        &build_advanced_buttons_,
-        &build_advanced_capture_,
-        &build_mt32pi_,
-        &build_hd_menu_,
-        &build_hd_core_settings_,
-        &build_hd_core_about_,
-        &build_hd_settings_,
-        &build_hd_controllers_,
-        &build_hd_display_,
-        &build_hd_about_,
-        &build_hd_media_,
-        &build_hd_slot_sheet_,
-        &build_hd_recent_games_,
-        &build_text_entry_,
-        &build_network_,
-        &build_wifi_networks_,
-        &build_wifi_saved_,
-        &build_wifi_advanced_,
-        &build_country_pick_,
-        &build_bluetooth_,
-        &build_bt_pair_,
-        &build_bt_devices_,
-        nullptr,
-        nullptr,
-        &build_settings_group_,
-        &build_value_sheet_,
-        &build_structured_value_,
-        &build_background_sheet_,
-        &build_status_,
-        &build_status_pane_,
-        &build_date_time_,
-        &build_time_zone_pick_,
-        &build_services_,
-        &build_trial_,
-        &build_settings_profile_,
-        nullptr,
-        &build_hd_cheats_,
-        &build_hd_dips_,
-        &build_hd_config_slots_,
-        &build_hd_video_proc_,
-        &build_hd_table_settings_,
-        &build_hd_state_slots_,
-        &build_hd_choice_list_,
-        &build_hd_controller_devices_,
-        &build_hd_controller_device_,
-        &build_hd_controller_players_,
-        &build_hd_input_tester_,
-        &build_hd_define_wizard_,
-        &build_hd_reader_,
-        &build_hd_script_pane_,
+    struct BuilderRow {
+        PageId id;
+        Builder build;
+    };
+
+    static constexpr std::array<BuilderRow, static_cast<std::size_t>(PageId::kCount)> kBuilders{{
+        {PageId::None, nullptr},
+        {PageId::Info, nullptr},
+        {PageId::Progress, nullptr},
+        {PageId::Confirm, &build_confirm_},
+        {PageId::Unlock, nullptr},
+        {PageId::SelectIni, &build_select_ini_},
+        {PageId::Browser, &build_browser_},
+        {PageId::Recents, nullptr},
+        {PageId::Cheats, &build_cheats_},
+        {PageId::About, nullptr},
+        {PageId::System, &build_system_},
+        {PageId::Common, nullptr},
+        {PageId::Misc, &build_misc_},
+        {PageId::VideoProc, &build_video_proc_},
+        {PageId::Uart, &build_serial_},
+        {PageId::UartMode, nullptr},
+        {PageId::UartBaud, nullptr},
+        {PageId::ScriptRun, &build_script_run_},
+        {PageId::FbTerminal, &build_fb_terminal_},
+        {PageId::CoreOptions, &build_core_options_},
+        {PageId::ArcadeDip, &build_arcade_dip_},
+        {PageId::CoreSettings, &build_core_settings_},
+        {PageId::ConfigSlots, &build_config_slots_},
+        {PageId::JoyMap, &build_joy_map_},
+        {PageId::KbdMap, &build_kbd_remap_},
+        {PageId::LightGunCal, &build_gun_cal_},
+        {PageId::AdvancedMapList, &build_advanced_list_},
+        {PageId::AdvancedMapEdit, &build_advanced_edit_},
+        {PageId::AdvancedMapButtons, &build_advanced_buttons_},
+        {PageId::AdvancedMapCapture, &build_advanced_capture_},
+        {PageId::Mt32Pi, &build_mt32pi_},
+        {PageId::HdMenu, &build_hd_menu_},
+        {PageId::HdCoreSettings, &build_hd_core_settings_},
+        {PageId::HdCoreAbout, &build_hd_core_about_},
+        {PageId::HdSettings, &build_hd_settings_},
+        {PageId::HdControllers, &build_hd_controllers_},
+        {PageId::HdDisplay, &build_hd_display_},
+        {PageId::HdAbout, &build_hd_about_},
+        {PageId::HdMedia, &build_hd_media_},
+        {PageId::HdSlotSheet, &build_hd_slot_sheet_},
+        {PageId::HdRecentGames, &build_hd_recent_games_},
+        {PageId::TextEntry, &build_text_entry_},
+        {PageId::Network, &build_network_},
+        {PageId::WifiNetworks, &build_wifi_networks_},
+        {PageId::WifiSaved, &build_wifi_saved_},
+        {PageId::WifiAdvanced, &build_wifi_advanced_},
+        {PageId::CountryPick, &build_country_pick_},
+        {PageId::Bluetooth, &build_bluetooth_},
+        {PageId::BtPair, &build_bt_pair_},
+        {PageId::BtDevices, &build_bt_devices_},
+        {PageId::Indicators, nullptr},
+        {PageId::MountRefusal, nullptr},
+        {PageId::HdSettingsGroup, &build_settings_group_},
+        {PageId::HdValueSheet, &build_value_sheet_},
+        {PageId::HdStructuredValue, &build_structured_value_},
+        {PageId::HdBackgroundSheet, &build_background_sheet_},
+        {PageId::HdStatus, &build_status_},
+        {PageId::HdStatusPane, &build_status_pane_},
+        {PageId::HdDateTime, &build_date_time_},
+        {PageId::HdTimeZonePick, &build_time_zone_pick_},
+        {PageId::HdServices, &build_services_},
+        {PageId::HdTrial, &build_trial_},
+        {PageId::HdSettingsProfile, &build_settings_profile_},
+        {PageId::Rescue, nullptr},
+        {PageId::HdCheats, &build_hd_cheats_},
+        {PageId::HdDips, &build_hd_dips_},
+        {PageId::HdConfigSlots, &build_hd_config_slots_},
+        {PageId::HdVideoProc, &build_hd_video_proc_},
+        {PageId::HdTableSettings, &build_hd_table_settings_},
+        {PageId::HdStateSlots, &build_hd_state_slots_},
+        {PageId::HdChoiceList, &build_hd_choice_list_},
+        {PageId::HdControllerDevices, &build_hd_controller_devices_},
+        {PageId::HdControllerDevice, &build_hd_controller_device_},
+        {PageId::HdControllerPlayers, &build_hd_controller_players_},
+        {PageId::HdInputTester, &build_hd_input_tester_},
+        {PageId::HdDefineWizard, &build_hd_define_wizard_},
+        {PageId::HdReader, &build_hd_reader_},
+        {PageId::HdScriptPane, &build_hd_script_pane_},
     }};
 
 public:
+    static constexpr bool builders_keyed() noexcept {
+        constexpr std::size_t kPages = static_cast<std::size_t>(PageId::kCount);
+        return infra::rows_are_ordinal<kPages>(kBuilders, &BuilderRow::id);
+    }
+
     static constexpr bool builders_match_home() noexcept {
         for (std::size_t i = 0; i < kPageHome.size(); ++i) {
-            if ((kBuilders[i] != nullptr) != (kPageHome[i].builder == PageBuilder::MakePage))
+            if ((kBuilders[i].build != nullptr) != (kPageHome[i].builder == PageBuilder::MakePage))
                 return false;
         }
         return true;
@@ -528,6 +539,10 @@ private:
     infra::OptRef<SettingsPort> settings_{};
 };
 
+static_assert(
+    PageFactory::builders_keyed(),
+    "the builder table is not one row per PageId, in PageId order"
+);
 static_assert(
     PageFactory::builders_match_home(),
     "the builder table and kPageHome disagree: a page added to one and not the "

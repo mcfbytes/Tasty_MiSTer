@@ -219,7 +219,7 @@ void OsdRenderer::stage_row(
         } else if (ch == kEscXorChar) {
             xorchar ^= kLit;
         } else if (ch == '\n' || ch == '\r') {
-            ++newline_refusals_;
+            newline_refusals_.add();
             break;
         } else if (i < linelimit - kGlyphBytes) {
 
@@ -255,12 +255,12 @@ void OsdRenderer::commit(OsdRow row) {
         return;
     const auto dst = surface_.row(row);
     if (std::memcmp(dst.data(), scratch_, proto::OsdSurface::kRowBytes) == 0) {
-        ++suppressed_;
+        suppressed_.add();
         return;
     }
     std::memcpy(dst.data(), scratch_, proto::OsdSurface::kRowBytes);
     surface_.publish(row);
-    ++publishes_;
+    publishes_.add();
 }
 
 void OsdRenderer::clear() {

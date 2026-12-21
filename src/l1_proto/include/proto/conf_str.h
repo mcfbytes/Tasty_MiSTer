@@ -43,7 +43,7 @@ public:
         return caps_.unkinded_decls();
     }
 
-    std::uint32_t axi_unknown_kind_count() const noexcept { return caps_.axi_unknown_kind_count(); }
+    infra::Tally axi_unknown_kind_count() const noexcept { return caps_.axi_unknown_kind_count(); }
 
     infra::Tally irq_unknown_class_count() const noexcept {
         return caps_.irq_unknown_class_count();

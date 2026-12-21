@@ -24,6 +24,7 @@
 #include "infra/prelude.h"
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link/spi_fio_queue.h"
 #include "proto/types.h"
 #include "svc/file.h"
@@ -110,7 +111,7 @@ public:
 
     void abandon(const RungEdges& edges) noexcept;
 
-    [[nodiscard]] std::uint32_t rewinds() const noexcept { return rewinds_; }
+    [[nodiscard]] infra::Tally rewinds() const noexcept { return rewinds_; }
 
     [[nodiscard]] bool resumed() const noexcept { return crc_.has_value(); }
 
@@ -169,8 +170,8 @@ private:
     std::optional<hal::Width> width_{};
     bool cut_owed_ = false;
     bool facts_sent_ = false;
-    std::uint32_t pieces_ = 0;
-    std::uint32_t rewinds_ = 0;
+    infra::Tally pieces_{};
+    infra::Tally rewinds_{};
     std::optional<Outstanding> outstanding_{};
     LastOp last_{};
     std::optional<std::uint32_t> slab_full_at_{};

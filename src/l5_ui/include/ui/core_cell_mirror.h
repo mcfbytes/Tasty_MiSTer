@@ -16,6 +16,7 @@
 #include "proto/conf_str.h"
 #include "proto/status_cell.h"
 #include "ui/status_view.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 class IdentityLatch;
@@ -94,17 +95,17 @@ public:
         return conf_cell_.refusals() + status_cell_.refusals();
     }
 
-    std::uint32_t conf_reparses() const noexcept { return conf_reparses_; }
+    infra::Tally conf_reparses() const noexcept { return conf_reparses_; }
 
-    std::uint32_t conf_failures() const noexcept { return conf_failures_; }
+    infra::Tally conf_failures() const noexcept { return conf_failures_; }
 
-    std::uint32_t conf_truncations() const noexcept { return conf_truncations_; }
+    infra::Tally conf_truncations() const noexcept { return conf_truncations_; }
 
-    std::uint32_t status_reads() const noexcept { return status_reads_; }
+    infra::Tally status_reads() const noexcept { return status_reads_; }
 
-    std::uint32_t cheat_opens() const noexcept { return cheat_opens_; }
+    infra::Tally cheat_opens() const noexcept { return cheat_opens_; }
 
-    std::uint32_t cheat_open_failures() const noexcept { return cheat_open_failures_; }
+    infra::Tally cheat_open_failures() const noexcept { return cheat_open_failures_; }
 
 private:
     [[nodiscard]] bool read_conf_(Changed& out);
@@ -146,12 +147,12 @@ private:
 
     infra::OptRef<Interleave> interleave_{};
     proto::StatusWord status_scratch_{};
-    std::uint32_t cheat_opens_ = 0;
-    std::uint32_t cheat_open_failures_ = 0;
-    std::uint32_t conf_reparses_ = 0;
-    std::uint32_t conf_failures_ = 0;
-    std::uint32_t conf_truncations_ = 0;
-    std::uint32_t status_reads_ = 0;
+    infra::Tally cheat_opens_{};
+    infra::Tally cheat_open_failures_{};
+    infra::Tally conf_reparses_{};
+    infra::Tally conf_failures_{};
+    infra::Tally conf_truncations_{};
+    infra::Tally status_reads_{};
 };
 
 }

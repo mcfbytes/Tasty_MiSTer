@@ -86,7 +86,7 @@ struct SaveSlotRule {
             return Plan{.arm = Create{.len = sz}};
         }
 
-        if (sz == 0 || !size.reaches(lba, block_size))
+        if (sz == 0 || !block_size.image_reaches(size, lba))
             return Plan{};
         const FileOffset offset = block_size.position_of(lba);
         std::uint32_t len = sz;

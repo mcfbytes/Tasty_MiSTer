@@ -84,9 +84,9 @@ public:
 
     [[nodiscard]] infra::Tally hidden() const noexcept { return hidden_; }
 
-    [[nodiscard]] std::uint32_t files_read() const noexcept { return files_read_; }
+    [[nodiscard]] infra::Tally files_read() const noexcept { return files_read_; }
 
-    [[nodiscard]] std::uint32_t rereads() const noexcept { return rereads_; }
+    [[nodiscard]] infra::Tally rereads() const noexcept { return rereads_; }
 
     [[nodiscard]] static std::string core_image_of(
         const svc::Vfs& files,
@@ -122,8 +122,8 @@ private:
     std::vector<Source> sources_;
     std::vector<Record> records_;
     infra::Tally hidden_{};
-    std::uint32_t files_read_ = 0;
-    std::uint32_t rereads_ = 0;
+    infra::Tally files_read_{};
+    infra::Tally rereads_{};
     std::int64_t build_ns_ = 0;
     std::int64_t update_ns_max_ = 0;
     bool built_ = false;

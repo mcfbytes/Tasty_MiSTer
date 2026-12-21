@@ -32,7 +32,7 @@ struct ChdGeometry {
     HunkCount hunk_count{};
 
     [[nodiscard]] constexpr proto::BlockCount sectors_per_hunk() const noexcept {
-        return hunk_bytes.whole_units(unit_bytes);
+        return unit_bytes.blocks_in(hunk_bytes);
     }
 
     [[nodiscard]] constexpr HunkIndex hunk_of(ChdUnit unit) const noexcept {

@@ -26,7 +26,7 @@ std::string_view InfoDecoder::decode(const proto::LinkEvent::PolledWord& w) {
         case proto::user_io::PollShape::kCount:
             break;
     }
-    ++unmapped_;
+    unmapped_.add();
     return {};
 }
 
@@ -63,7 +63,7 @@ std::string_view InfoDecoder::judged_(hal::ocram::InfoArg info, proto::BindGener
     if (info == hal::ocram::InfoArg{})
         return {};
     if (gen != gen_) {
-        ++stale_;
+        stale_.add();
         return {};
     }
     return text_for_(info);
@@ -76,10 +76,10 @@ std::string_view InfoDecoder::text_for_(hal::ocram::InfoArg info) {
     const std::string_view text = row_.has_value() ? table_.subfield(rows[*row_], info.byte())
                                                    : std::string_view{};
     if (text.empty()) {
-        ++unmapped_;
+        unmapped_.add();
         return {};
     }
-    ++decoded_;
+    decoded_.add();
     return text;
 }
 

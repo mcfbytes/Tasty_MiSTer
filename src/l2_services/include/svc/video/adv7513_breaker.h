@@ -7,6 +7,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/video/i2c_adapter.h"
 #include "svc/types.h"
 
@@ -45,11 +46,11 @@ public:
 
     bool tripped() const noexcept { return open_; }
 
-    std::uint32_t failures() const noexcept { return failures_; }
+    infra::Tally failures() const noexcept { return failures_; }
 
-    std::uint32_t trips() const noexcept { return trips_; }
+    infra::Tally trips() const noexcept { return trips_; }
 
-    std::uint32_t refused() const noexcept { return refused_; }
+    infra::Tally refused() const noexcept { return refused_; }
 
     const std::optional<Failure>& first() const noexcept { return first_; }
 
@@ -61,9 +62,9 @@ private:
     II2cAdapter& inner_;
     bool open_ = false;
     std::uint32_t run_ = 0;
-    std::uint32_t failures_ = 0;
-    std::uint32_t trips_ = 0;
-    std::uint32_t refused_ = 0;
+    infra::Tally failures_{};
+    infra::Tally trips_{};
+    infra::Tally refused_{};
     std::optional<Failure> first_{};
     OsErrno last_errno_{};
 };

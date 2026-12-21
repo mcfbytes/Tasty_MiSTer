@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <type_traits>
+
+#include "infra/tally.h"
 
 namespace mister::svc::disc {
 
 struct DiscCounters {
-    std::uint32_t sync_decompress = 0;
-    std::uint32_t park_timeouts = 0;
-    std::uint32_t prefetch_refusals = 0;
+    infra::Tally sync_decompress{};
+    infra::Tally park_timeouts{};
+    infra::Tally prefetch_refusals{};
 };
 
 static_assert(std::is_trivially_copyable_v<DiscCounters>);

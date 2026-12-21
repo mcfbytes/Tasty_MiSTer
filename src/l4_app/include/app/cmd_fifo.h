@@ -12,6 +12,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/unique_fd.h"
 
@@ -20,10 +21,10 @@ namespace mister::app {
 inline constexpr const char* kCmdFifoPath = "/dev/MiSTer_cmd";
 
 struct CmdFifoStats {
-    std::uint32_t reads = 0;
-    std::uint32_t lines = 0;
-    std::uint32_t unrouted = 0;
-    std::uint32_t unrecognised = 0;
+    infra::Tally reads{};
+    infra::Tally lines{};
+    infra::Tally unrouted{};
+    infra::Tally unrecognised{};
 };
 
 using CmdFifoCell = xthread::Telemetry<CmdFifoStats, SeatTag::Ui>;
@@ -48,7 +49,7 @@ public:
 
     [[nodiscard]] Ex<unsigned> service();
 
-    std::uint32_t routed() const noexcept { return routed_; }
+    infra::Tally routed() const noexcept { return routed_; }
 
     using Stats = CmdFifoStats;
 
@@ -69,7 +70,7 @@ private:
 
     CmdFifoCell cell_{};
     std::reference_wrapper<ICmdVerbSink> route_;
-    std::uint32_t routed_ = 0;
+    infra::Tally routed_{};
 };
 
 }

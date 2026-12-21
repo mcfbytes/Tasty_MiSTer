@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
+#include "infra/tally.h"
 
 namespace mister::reactor {
 
@@ -13,7 +13,7 @@ public:
 
     virtual constexpr bool active() const { return true; }
 
-    virtual std::uint32_t claim_count() const { return 0; }
+    virtual infra::Tally claim_count() const { return {}; }
 
     ILinkDecoder(const ILinkDecoder&) = delete;
     ILinkDecoder& operator=(const ILinkDecoder&) = delete;

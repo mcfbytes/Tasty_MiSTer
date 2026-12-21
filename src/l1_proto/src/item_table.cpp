@@ -167,12 +167,12 @@ char at(std::string_view s, std::size_t i) noexcept {
 
 struct PrefixDecode {
     std::string_view token;
-    std::uint32_t cond_overflows = 0;
+    infra::Tally cond_overflows{};
 };
 
 PrefixDecode decode_prefixes(std::string_view field, Item& it) {
     std::string_view p = field;
-    std::uint32_t cond_overflows = 0;
+    infra::Tally cond_overflows{};
 
     while (p.size() > 2) {
         const CondRule* cr = nullptr;
@@ -191,7 +191,7 @@ PrefixDecode decode_prefixes(std::string_view field, Item& it) {
                 decode_hd_selector(p.substr(1))
             };
         } else {
-            ++cond_overflows;
+            cond_overflows.add();
         }
         p.remove_prefix(2);
     }
@@ -335,7 +335,7 @@ Ex<ItemTable> ItemTable::parse(std::string_view raw) {
         } else {
             const PrefixDecode decoded = decode_prefixes(f, it);
             p = decoded.token;
-            t.cond_overflows_ += decoded.cond_overflows;
+            t.cond_overflows_.add(decoded.cond_overflows);
             if (const ItemRule* r = match_rule(p, MatchPhase::AfterPrefixes)) {
                 it.kind = r->kind;
                 it.ex = r->ex;

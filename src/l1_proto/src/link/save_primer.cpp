@@ -17,7 +17,7 @@ Ex<void> SavePrimer::begin(
     const hal::FpgaAperture& aperture
 ) {
     end();
-    load_failures_ = 0;
+    load_failures_ = {};
     const std::optional<SaveStateName> name = SaveStateName::of(target);
     if (!name) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
@@ -100,7 +100,7 @@ bool SavePrimer::load_step_(const Env& env, hal::FpgaMemory& mem) {
     if (!r) {
 
         if (r.error().code != Errc::not_found || off_ != 0)
-            ++load_failures_;
+            load_failures_.add();
         return true;
     }
     off_ += *r;

@@ -10,6 +10,7 @@
 #include "ui/focus_key.h"
 #include "ui/page_id.h"
 #include "ui/types.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -31,7 +32,7 @@ public:
 
     std::size_t size() const noexcept { return entries_.size(); }
 
-    std::uint32_t evictions() const noexcept { return evictions_; }
+    infra::Tally evictions() const noexcept { return evictions_; }
 
 private:
     struct Entry {
@@ -47,7 +48,7 @@ private:
 
     infra::InplaceVector<Entry, kEntries> entries_{};
     std::size_t oldest_ = 0;
-    std::uint32_t evictions_ = 0;
+    infra::Tally evictions_{};
 };
 
 }

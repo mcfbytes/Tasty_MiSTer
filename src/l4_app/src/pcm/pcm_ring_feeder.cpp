@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-#include "cores/pcm_source_factory.h"
+#include "cores/servant_grant.h"
 #include "infra/prelude.h"
 
 namespace mister::app::pcm {
@@ -46,6 +46,7 @@ bool PcmRingFeeder::ready_for_source() noexcept {
 }
 
 Ex<void> PcmRingFeeder::adopt_ring(hal::FpgaMemory&& ring) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
 
     const std::size_t len = ring.region().len;
 
@@ -73,6 +74,11 @@ Ex<void> PcmRingFeeder::adopt_ring(hal::FpgaMemory&& ring) noexcept {
     return {};
 }
 
+void PcmRingFeeder::adopt_source_row(cores::PcmSourceRow source) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
+    source_row_ = source;
+}
+
 Ex<void> PcmRingFeeder::set_sheet(std::string_view sheet) {
     TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, B);
 
@@ -96,6 +102,7 @@ Ex<void> PcmRingFeeder::set_sheet(std::string_view sheet) {
     PcmMedia m{};
     if (!m.sheet.assign(sheet))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    m.source = source_row_;
     if (auto r = hand_over_<PcmCommand::AttachSource>(m); !r)
         return r;
 
@@ -256,12 +263,12 @@ void PcmRingFeeder::on(const PcmCommand::Play& a) noexcept {
 }
 
 void PcmRingFeeder::on(const PcmCommand::Stop&) noexcept {
-    ++served_;
+    served_.add();
     paused_ = true;
 }
 
 void PcmRingFeeder::on(const PcmCommand::Resume&) noexcept {
-    ++served_;
+    served_.add();
     paused_ = false;
 }
 
@@ -287,8 +294,9 @@ void PcmRingFeeder::on(const PcmCommand::AttachSource& a) noexcept {
     release_source_();
     rp_seen_ = infra::CellGen{};
     read_val_ = cores::PcmRingPoint{};
-    if (!m->sheet.empty() && vfs_) {
-        src_ = cores::make_pcm_source(m->sheet.view(), *vfs_);
+    if (!m->sheet.empty() && vfs_ && m->source.declared()) {
+        const cores::ServantGrant serving{.vfs = *vfs_};
+        src_ = m->source.make(m->sheet.view(), serving);
     }
 
     if (!m->sheet.empty() && src_ == nullptr)
@@ -308,6 +316,7 @@ std::optional<PcmMedia> PcmRingFeeder::take_media_(xthread::PoolSlot announced) 
     PcmMedia media{};
     media.ring.swap(job->ring);
     media.sheet = job->sheet;
+    media.source = job->source;
     media.stamp = job->stamp;
     if (job.slot() != announced) {
         misrouted_.add();
@@ -385,7 +394,7 @@ std::uint32_t PcmRingFeeder::prefill_target_() const noexcept {
 
 void PcmRingFeeder::apply_play_(svc::TrackNumber track, [[maybe_unused]] bool loop) noexcept {
 
-    ++served_;
+    served_.add();
     if (src_ != nullptr)
         src_->close();
     paused_ = false;

@@ -13,6 +13,7 @@
 #include "hal/thread_map.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 class EventTrace;
@@ -86,9 +87,9 @@ public:
 
     void misrouted(const app::Event& e) noexcept;
 
-    [[nodiscard]] std::uint32_t event_misrouted() const noexcept { return event_misrouted_; }
+    [[nodiscard]] infra::Tally event_misrouted() const noexcept { return event_misrouted_; }
 
-    [[nodiscard]] std::uint32_t corename_failures() const noexcept { return corename_failures_; }
+    [[nodiscard]] infra::Tally corename_failures() const noexcept { return corename_failures_; }
 
     void set_log_file_entry(bool on) noexcept { log_file_entry_ = on; }
 
@@ -102,11 +103,11 @@ private:
     Wiring w_;
 
     app::ConfStrText conf_text_{};
-    std::uint32_t corename_writes_ = 0;
-    std::uint32_t corename_failures_ = 0;
+    infra::Tally corename_writes_{};
+    infra::Tally corename_failures_{};
     bool log_file_entry_ = false;
-    std::uint32_t osd_visible_failures_ = 0;
-    std::uint32_t event_misrouted_ = 0;
+    infra::Tally osd_visible_failures_{};
+    infra::Tally event_misrouted_{};
 };
 
 }

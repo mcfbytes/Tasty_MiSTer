@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/manifests/minimig.h"
 
+#include <cstddef>
 #include <string_view>
 
+#include "cores/ide/ide_servant.h"
 #include "cores/minimig/akiko_wire.h"
 #include "cores/minimig/cd_bridge.h"
 #include "cores/minimig/cd_decl.h"
 #include "cores/minimig/cd_drives.h"
 #include "cores/minimig/cd_status.h"
 #include "cores/minimig/cr511_wire.h"
+#include "cores/minimig/floppy_poll.h"
 #include "cores/minimig/floppy_servant.h"
 #include "cores/minimig/minimig_ladder.h"
 #include "cores/minimig/share_host.h"
 #include "proto/disk_protocol_row.h"
+#include "proto/link/spi_fio_queue.h"
 #include "svc/adf_codec.h"
 
 namespace mister::cores::manifests {
@@ -41,6 +45,14 @@ std::unique_ptr<IDiskServant> make_minimig_floppy_servant(
         infra::OptRef<const svc::Vfs>{g.vfs},
         p.disk_formats,
         g.activity
+    );
+}
+
+std::unique_ptr<IDiskServant> make_minimig_ide_servant(const CoreProfile&, const ServantGrant& g) {
+    return std::make_unique<ide::IdeServant>(
+        kMinimigIdeBus,
+        infra::OptRef<const svc::Vfs>{g.vfs},
+        kMinimigHardDiskFormats
     );
 }
 
@@ -85,7 +97,10 @@ static_assert(
 );
 static_assert(minimig::mm_cfg::kSlotCount == 10, "menu.cpp:6135: the load page walks ten slots");
 
-static_assert(kMinimigSlots.size() == 6, "four floppy drives, then the kickstart and the ext. ROM");
+static_assert(
+    kMinimigSlots.size() == 10,
+    "four floppy drives, the kickstart and the ext. ROM, then four hard files"
+);
 static_assert(
     kMinimigSlots[4].index == minimig::MinimigCore::kKickstartSlot
         && kMinimigSlots[5].index == minimig::MinimigCore::kExtRomSlot
@@ -98,6 +113,11 @@ static_assert(
         && kMinimigSlots[3].index == IoIndex{3}
         && kMinimigSlots[0].extensions == std::string_view{"ADF"},
     "menu.cpp:5986-5991: df0..df3 browse ADF; menu.cpp:6115: InsertFloppy(&df[menusub])"
+);
+static_assert(
+    kMinimig.host.mgl_drives.drive_of(*proto::FileSlotDigit::from(3)) == IoIndex{3}
+        && !kMinimig.host.mgl_drives.drive_of(*proto::FileSlotDigit::from(4)),
+    "menu.cpp:5943-5950: an MGL item's index below 4 opens df<index>, whatever its type"
 );
 static_assert(
     kMinimigSlots[0].writable && kMinimigSlots[3].writable,
@@ -114,9 +134,10 @@ static_assert(
 
 static_assert(
     kMinimig.grants.has(Grant::Disk)
-        && kMinimigDiskServants.size() == 1
-        && kMinimigDiskServants[0].protocol == proto::DiskProtocol::AmigaFloppy,
-    "user_io.cpp:3172-3190: HandleFDD and UpdateDriveStatus on every pass"
+        && kMinimigDiskServants.size() == 2
+        && kMinimigDiskServants[0].protocol == proto::DiskProtocol::AmigaFloppy
+        && kMinimigDiskServants[1].protocol == proto::DiskProtocol::Ide,
+    "user_io.cpp:3172-3190: HandleFDD, UpdateDriveStatus, then ide_io on both channels"
 );
 static_assert(
     kMinimig.disk_formats.size() == 1
@@ -138,6 +159,56 @@ static_assert(
 static_assert(
     kMinimig.services.size() == 2 && kMinimig.services[0].impl == &kSectorKick<kMinimig>,
     "identity is the profile address: a foreign core bound to this row answers nothing"
+);
+static_assert(
+    minimig::kFloppyPoll.max_words() + ide::kTwoChannelIdePoll.max_words()
+        <= proto::link::tightest_round_budget_words(),
+    "one kick runs both programs, so both fit one round"
+);
+
+consteval bool hard_disks_are_ladder_slots() {
+    for (const minimig::HardDisk& disk : minimig::kHardDisks) {
+        std::size_t declared = 0;
+        for (const FileSlot& slot : kMinimigSlots) {
+            if (slot.index != disk.slot)
+                continue;
+            if (slot.role != SlotRole::Ladder
+                || !slot.writable
+                || slot.extensions != minimig::kHardFileExtensions)
+                return false;
+            ++declared;
+        }
+        if (declared != 1)
+            return false;
+        if (!proto::disk_protocol_row(proto::DiskProtocol::Ide).units.contains(disk.unit))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    hard_disks_are_ladder_slots(),
+    "menu.cpp:6831: a fixed unit browses HDFVHDIMGDSK; menu.cpp:6865-6868: a pick writes "
+    "hardfile[n].filename; the protocol row addresses all four units"
+);
+static_assert(
+    kMinimigIdeChannels.size() == 2
+        && kMinimigIdeChannels[0].units.master == minimig::kHardDisks[0].unit
+        && kMinimigIdeChannels[0].units.slave == minimig::kHardDisks[1].unit
+        && kMinimigIdeChannels[1].units.master == minimig::kHardDisks[2].unit
+        && kMinimigIdeChannels[1].units.slave == minimig::kHardDisks[3].unit,
+    "ide_img_set: port = drvnum >> 1, drv = drvnum & 1"
+);
+static_assert(
+    kMinimigIdeChannels[0].task_file_at == ide::kOneChannelTaskFileAt
+        && kMinimigIdeChannels[1].task_file_at == ide::kSecondChannelTaskFileAt,
+    "each lane's task file sits where the two-channel poll keeps it"
+);
+static_assert(
+    kMinimigHardDiskFormats.size() == 1
+        && kMinimigHardDiskFormats[0].codec == svc::DiskCodec::Raw
+        && kMinimigHardDiskFormats[0].ext.empty(),
+    "ide_img_mount: the hard file opens raw, whatever its name"
 );
 static_assert(kMinimig.no_stream_role, "no file is streamed: every upload is the ladder's frames");
 

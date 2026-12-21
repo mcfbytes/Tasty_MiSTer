@@ -67,12 +67,12 @@ DeviceTable InputEnumerator::take_table() noexcept {
 Ex<void> InputEnumerator::enumerate() {
 
     table_ = DeviceTable{};
-    stats_.overflow = 0;
-    stats_.empty_id_skips = 0;
-    stats_.mouse_fixups = 0;
+    stats_.overflow = {};
+    stats_.empty_id_skips = {};
+    stats_.mouse_fixups = {};
 
-    stats_.rejected = 0;
-    stats_.devices = 0;
+    stats_.rejected = {};
+    stats_.devices = {};
 
     DIR* dir = ::opendir(input_dir_.c_str());
     if (dir == nullptr)
@@ -86,7 +86,7 @@ Ex<void> InputEnumerator::enumerate() {
         ++seen;
         if (table_.full()) {
 
-            ++stats_.overflow;
+            stats_.overflow.add();
             continue;
         }
         std::string path(input_dir_);
@@ -102,7 +102,7 @@ Ex<void> InputEnumerator::enumerate() {
     if (auto r = resolve_identities(); !r)
         return r;
 
-    if (stats_.overflow != 0) {
+    if (stats_.overflow != infra::Tally{}) {
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), seen});
     }
     return {};
@@ -112,7 +112,7 @@ bool InputEnumerator::admit_and_adopt(InputDevice&& dev) {
     const NodeFacts node = NodeFacts::of(dev.identity());
     const Admission adm = admit_node(node);
     if (!adm.accept) {
-        ++stats_.rejected;
+        stats_.rejected.add();
         return false;
     }
     QuirkId quirk = adm.quirk;
@@ -124,7 +124,7 @@ bool InputEnumerator::admit_and_adopt(InputDevice&& dev) {
     }
     dev.set_quirk(quirk);
     if (!table_.add(std::move(dev))) {
-        ++stats_.overflow;
+        stats_.overflow.add();
         return false;
     }
     return true;
@@ -154,7 +154,7 @@ Ex<void> InputEnumerator::resolve_identities() {
     for (InputDevice& d : devices) {
         d.identity().unique_filenames = rules::wants_unique_mapping(d.identity(), unique);
     }
-    stats_.devices = static_cast<unsigned>(devices.size());
+    stats_.devices.set(infra::Tally{static_cast<unsigned>(devices.size())});
     apply_deadzones();
     return {};
 }
@@ -180,7 +180,7 @@ Ex<void> InputEnumerator::load_maps_for(
     const SysWords fallback_sys = rules::default_sys_map();
     const WireWords zero_map{};
 
-    std::uint32_t mapped = 0;
+    infra::Tally mapped{};
     for (InputDevice& d : table_.devices) {
 
         const SysWords* sys = &fallback_sys;
@@ -224,10 +224,10 @@ Ex<void> InputEnumerator::load_maps_for(
 
         d.install_joy_map(*wire);
         if (d.has_nonzero_joy_map())
-            ++mapped;
+            mapped.add();
         bind_engines_(d, core);
     }
-    table_.mapped = mapped;
+    table_.mapped.set(mapped);
     reshape_ = reshape;
     joy_plan_ = joy;
     return {};
@@ -236,7 +236,7 @@ Ex<void> InputEnumerator::load_maps_for(
 Ex<void> InputEnumerator::adopt(InputDevice&& dev) {
     if (auto r = table_.add(std::move(dev)); !r)
         return r;
-    stats_.devices = static_cast<unsigned>(table_.devices.size());
+    stats_.devices.set(infra::Tally{static_cast<unsigned>(table_.devices.size())});
     return {};
 }
 

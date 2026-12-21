@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 #include "svc/disc/chd_meta_row.h"
 #include "svc/disc/chd_prefetch.h"
@@ -55,7 +56,7 @@ public:
 
     void park() noexcept {
         if (!prefetch_.get().settle_park())
-            ++park_timeouts_;
+            park_timeouts_.add();
     }
 
     void release() noexcept;
@@ -74,11 +75,11 @@ public:
         };
     }
 
-    [[nodiscard]] std::uint32_t sync_decompress() const noexcept { return sync_decompress_; }
+    [[nodiscard]] infra::Tally sync_decompress() const noexcept { return sync_decompress_; }
 
-    [[nodiscard]] std::uint32_t park_timeouts() const noexcept { return park_timeouts_; }
+    [[nodiscard]] infra::Tally park_timeouts() const noexcept { return park_timeouts_; }
 
-    [[nodiscard]] std::uint32_t prefetch_refusals() const noexcept { return prefetch_refusals_; }
+    [[nodiscard]] infra::Tally prefetch_refusals() const noexcept { return prefetch_refusals_; }
 
 private:
     [[nodiscard]] Ex<void> do_read_payload(
@@ -101,10 +102,10 @@ private:
     std::reference_wrapper<ChdPrefetch> prefetch_;
 
     HunkCount prefetch_depth_{};
-    std::uint32_t sync_decompress_ = 0;
+    infra::Tally sync_decompress_{};
 
-    std::uint32_t park_timeouts_ = 0;
-    std::uint32_t prefetch_refusals_ = 0;
+    infra::Tally park_timeouts_{};
+    infra::Tally prefetch_refusals_{};
 };
 
 }

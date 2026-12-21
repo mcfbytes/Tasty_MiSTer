@@ -20,7 +20,7 @@ void FabricStateView::refresh(
 
     if (has_sample_ && !stale_ && now - fresh_ > kFabricStale) {
         stale_ = true;
-        ++expiries_;
+        expiries_.add();
     }
 }
 

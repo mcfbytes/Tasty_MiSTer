@@ -153,9 +153,11 @@ private:
     Transition open_browser_(proto::OptionRowIndex index);
     void ask_mount_(proto::IoIndex slot, std::string_view path);
     void ask_reset_(proto::ResetEdge edge);
-    void set_option_(proto::OptionRowIndex row, proto::FieldValue choice);
+    void ask_relink_(proto::FieldValue choice);
+
+    [[nodiscard]] bool set_option_(proto::OptionRowIndex row, proto::FieldValue choice);
     template <class A>
-    void push_op_(const A& op);
+    [[nodiscard]] bool push_op_(const A& op);
 
     PageContext& ctx_;
     infra::OptRef<const app::OptionTable> table_;

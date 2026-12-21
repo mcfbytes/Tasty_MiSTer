@@ -17,6 +17,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "proto/link/frame_counter_read.h"
 #include "proto/link/joystick_port.h"
@@ -128,7 +129,7 @@ private:
         FrameReference ref{};
         FrameReference::Instant began{};
         std::optional<CoreFrameCount> epoch{};
-        std::uint32_t blk_base = 0;
+        infra::Tally blk_base{};
         std::optional<FrameReference::Instant> tick{};
         std::chrono::nanoseconds gap{};
         WideMovieFrame mf = kNoWideMovieFrame;
@@ -193,7 +194,7 @@ private:
     ArmFacts facts_{};
 
     Run run_{};
-    std::uint32_t blk_seen_ = 0;
+    infra::Tally blk_seen_{};
 
     os::RawMonotonicClock::time_point now_{};
     bool ready_ = false;

@@ -81,7 +81,6 @@ static_assert(kOldBytes == infra::ByteCount{3100}, "sizeof(configTYPE_old) on th
 inline constexpr std::string_view kFileId = "MNMGCFG0";
 static_assert(infra::ByteCount{kFileId.size()} == kIdBytes);
 
-inline constexpr std::string_view kFileStem = "Minimig";
 inline constexpr std::string_view kFileExt = ".cfg";
 inline constexpr std::uint8_t kSlotCount = 10;
 

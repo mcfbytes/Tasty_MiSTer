@@ -14,7 +14,7 @@ namespace mister::app {
 
 Ex<void> BoardReboot::reboot(bool cold) {
     TASTY_SEAT_BODY(BoardReboot);
-    ++reboots_;
+    reboots_.add();
     ::sync();
     sleep_ms(sleeper_, kSettleMs);
 
@@ -92,7 +92,7 @@ bool BoardReboot::watch() {
     if (!due_.expired(clock_))
         return true;
 
-    ++tally_.reboot_drain_expiries;
+    tally_.reboot_drain_expiries.add();
     commit_or_finish_();
     return owed_.has_value();
 }
@@ -101,7 +101,7 @@ void BoardReboot::finish() {
     TASTY_SEAT_BODY(BoardReboot);
     const bool cold = owed_ ? owed_->cold : true;
     owed_.reset();
-    ++tally_.reboots_settled;
+    tally_.reboots_settled.add();
     (void)reboot(cold);
 
     (void)order_refusable_(proto::LinkOp::RebootNow{.cold = cold, .quiesce = false});

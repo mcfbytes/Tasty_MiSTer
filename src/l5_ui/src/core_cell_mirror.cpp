@@ -58,19 +58,19 @@ void CoreCellMirror::forget() noexcept {
 bool CoreCellMirror::read_conf_(Changed& out) {
     if (!conf_reader_.take_if_changed(conf_cell_, conf_scratch_))
         return false;
-    ++conf_reparses_;
+    conf_reparses_.add();
     conf_gen_ = conf_scratch_.gen;
 
     savestate_declared_ = !conf_scratch_.truncated && declares_savestate(conf_scratch_.view());
     if (conf_scratch_.truncated) {
-        ++conf_truncations_;
+        conf_truncations_.add();
         out.table = proto::ItemTable{};
     } else {
         auto parsed = proto::ItemTable::parse(conf_scratch_.view());
         if (parsed) {
             out.table = static_cast<proto::ItemTable&&>(*parsed);
         } else {
-            ++conf_failures_;
+            conf_failures_.add();
             out.table = proto::ItemTable{};
         }
     }
@@ -81,7 +81,7 @@ CoreCellMirror::Changed CoreCellMirror::sync() {
     Changed out{};
     (void)read_conf_(out);
     if (status_reader_.take_if_changed(status_cell_, status_scratch_)) {
-        ++status_reads_;
+        status_reads_.add();
         StatusView v;
         v.status = status_scratch_;
         if (set_status_words(v))
@@ -130,7 +130,7 @@ bool CoreCellMirror::sync_cheats_(Changed& out) {
     if (catalog_new) {
         if (cheat_catalog_scratch_.count != 0) {
             cheats_.take(cheat_catalog_scratch_);
-            ++cheat_opens_;
+            cheat_opens_.add();
         } else {
             cheats_.close();
         }
@@ -154,9 +154,9 @@ bool CoreCellMirror::sync_cheats_(Changed& out) {
             const std::optional<app::SessionIdentity> id = identity_.copy();
             const cores::CheatLookup look = id ? id->policy().cheats : cores::CheatLookup{};
             if (cheats_.open(tx_digest_scratch_, id ? id->core.view() : std::string_view{}, look)) {
-                ++cheat_opens_;
+                cheat_opens_.add();
             } else {
-                ++cheat_open_failures_;
+                cheat_open_failures_.add();
             }
         } else if (!catalog_new) {
 

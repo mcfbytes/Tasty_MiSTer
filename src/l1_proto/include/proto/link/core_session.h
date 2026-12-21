@@ -21,6 +21,7 @@
 #include "proto/status_word.h"
 #include "proto/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::proto::link {
 
@@ -93,7 +94,7 @@ public:
         (void)advance(SessionStep::Fatal);
     }
 
-    [[nodiscard]] std::uint32_t refused_steps() const noexcept { return refused_steps_; }
+    [[nodiscard]] infra::Tally refused_steps() const noexcept { return refused_steps_; }
 
     CoreType type() const noexcept { return type_; }
 
@@ -111,7 +112,7 @@ public:
 
     void post(const StatusEdit& edit) noexcept;
 
-    [[nodiscard]] std::uint32_t deferred_bursts() const noexcept { return deferred_bursts_; }
+    [[nodiscard]] infra::Tally deferred_bursts() const noexcept { return deferred_bursts_; }
 
     [[nodiscard]] Ex<void> pulse(StatusBit bit);
 
@@ -202,8 +203,8 @@ private:
     bool dual_sdram_ = false;
     bool suppress_status_wire_ = false;
     MemSizePost memsz_post_ = MemSizePost::None;
-    std::uint32_t deferred_bursts_ = 0;
-    std::uint32_t refused_steps_ = 0;
+    infra::Tally deferred_bursts_{};
+    infra::Tally refused_steps_{};
     hal::CoreCapabilities caps_{};
     StatusRegister status_;
 };

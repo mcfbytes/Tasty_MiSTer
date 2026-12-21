@@ -6,11 +6,11 @@
 namespace mister::proto::link {
 
 void SpiBlockDecoder::service(IBlockRoles& roles) {
-    ++counters_.passes;
+    counters_.passes.add();
     for (unsigned i = 0; i < budget_; ++i) {
         auto d = slots_.poll_block(roles, std::nullopt);
         if (!d) {
-            ++counters_.errors;
+            counters_.errors.add();
             counters_.err_code = errc_code(d.error().code);
             break;
         }
@@ -24,13 +24,13 @@ void SpiBlockDecoder::service(IBlockRoles& roles) {
         }
         auto r = slots_.serve(*d, roles);
         if (!r) {
-            ++counters_.errors;
+            counters_.errors.add();
             counters_.err_code = errc_code(r.error().code);
             break;
         }
         if (*r == BlockSlots::Pass::Deferred) {
 
-            ++counters_.deferred;
+            counters_.deferred.add();
             break;
         }
         const std::uint32_t bytes = d->block_size.window_bytes(d->req.block_count);
@@ -38,9 +38,9 @@ void SpiBlockDecoder::service(IBlockRoles& roles) {
         (void)out_.push(
             LinkEvent::BlockRequest{.slot = d->req.slot, .lba = d->req.lba, .bytes = bytes}
         );
-        ++counters_.served;
+        counters_.served.add();
         if (floor_.is_sector(bytes))
-            ++counters_.sectors;
+            counters_.sectors.add();
     }
 }
 

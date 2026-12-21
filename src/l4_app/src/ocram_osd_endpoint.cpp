@@ -63,34 +63,64 @@ void OcramOsdEndpoint::serve_bound_() noexcept {
         unbind_();
         return;
     }
-
-    if (!writer_->bound())
-        return;
     const proto::OsdRowCount n = bound_rows_();
+
+    if (!writer_->bound()) {
+        const infra::Tally held = dirty_from_(proto::OsdRow{}, n);
+        if (held == infra::Tally{})
+            return;
+        tally_.unbound_holds.add(held);
+        publish_();
+        return;
+    }
+
+    bool moved = false;
     for (proto::OsdRow r{}; n.covers(r); r += proto::kOneOsdRow) {
         if (w_.surface.seq(r) == stored_[r])
             continue;
-        if (!publish_row_(r))
-            break;
+        const Sent sent = publish_row_(r);
+        if (sent == Sent::Stored) {
+            moved = true;
+            continue;
+        }
+
+        if (sent == Sent::Full) {
+            tally_.full_holds.add(dirty_from_(r, n));
+            moved = true;
+        }
+        break;
     }
+    if (moved)
+        publish_();
+}
+
+infra::Tally OcramOsdEndpoint::dirty_from_(
+    proto::OsdRow from,
+    proto::OsdRowCount n
+) const noexcept {
+    infra::Tally dirty{};
+    for (proto::OsdRow r = from; n.covers(r); r += proto::kOneOsdRow)
+        if (w_.surface.seq(r) != stored_[r])
+            dirty.add();
+    return dirty;
 }
 
 bool OcramOsdEndpoint::idle_bound_hook_() const noexcept {
     return true;
 }
 
-bool OcramOsdEndpoint::publish_row_(proto::OsdRow r) noexcept {
+OcramOsdEndpoint::Sent OcramOsdEndpoint::publish_row_(proto::OsdRow r) noexcept {
     infra::CellGen g = w_.surface.seq(r);
     if (!g.held())
-        return false;
+        return Sent::Torn;
 
     const infra::CellGen sampled{w_.surface.sample(r, row_)};
     if (!sampled.held())
-        return false;
+        return Sent::Torn;
     g = sampled;
     const std::optional<ocram::RowArg> arg = r.record_arg();
     if (!arg || !writer_)
-        return false;
+        return Sent::Torn;
     std::array<std::uint32_t, kRowWords> payload{};
     const std::span<const std::uint8_t> bytes{row_.b};
     for (std::size_t i = 0; i < kRowWords; ++i)
@@ -98,10 +128,10 @@ bool OcramOsdEndpoint::publish_row_(proto::OsdRow r) noexcept {
             bytes.subspan(kWordBytes * i).first<kWordBytes>()
         );
     if (!writer_->publish(ocram::RecordHeader::row(*arg), payload))
-        return false;
+        return Sent::Full;
     stored_[r] = g;
-    ++tally_.rows;
-    return true;
+    tally_.rows.add();
+    return Sent::Stored;
 }
 
 proto::OsdRowCount OcramOsdEndpoint::bound_rows_() const noexcept {

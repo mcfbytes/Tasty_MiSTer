@@ -60,6 +60,8 @@ add_library(mister_svc STATIC
   src/archive_copy_image.cpp
   src/image_admission.cpp
   src/adf_codec.cpp
+  src/rdb_blocks.cpp
+  src/rdb_virtual_image.cpp
   src/read_bounded.cpp
   src/save_frame_layer.cpp
   src/save_stage_keeper.cpp
@@ -77,6 +79,11 @@ target_link_libraries(mister_svc
   PUBLIC mister_proto
   PRIVATE tasty_options)
 
+add_library(mister_svc_types INTERFACE)
+target_include_directories(mister_svc_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mister_svc_types INTERFACE mister_hal_types mister_infra mister_infra_xthread mister_proto_types)
+target_link_libraries(mister_svc PUBLIC mister_svc_types mister_hal mister_infra mister_infra_xthread mister_os)
+
 add_library(mister_svc_connect STATIC
   src/connect/wpa_conf_file.cpp
   src/connect/wpa_conf_store.cpp
@@ -88,6 +95,7 @@ target_include_directories(mister_svc_connect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mister_svc_connect
   PUBLIC mister_os_connect
   PRIVATE tasty_options)
+target_link_libraries(mister_svc_connect PUBLIC mister_infra mister_os)
 
 add_library(mister_svc_input STATIC
   src/input/admission_rule.cpp
@@ -122,6 +130,7 @@ add_library(mister_svc_input STATIC
 target_link_libraries(mister_svc_input
   PUBLIC mister_svc mister_proto_link
   PRIVATE tasty_options)
+target_link_libraries(mister_svc_input PUBLIC mister_infra mister_infra_xthread mister_os mister_proto)
 
 add_library(mister_svc_disc STATIC
   src/disc/chd_backing.cpp
@@ -146,6 +155,7 @@ add_library(mister_svc_disc STATIC
 target_link_libraries(mister_svc_disc
   PUBLIC mister_svc
   PRIVATE tasty_options)
+target_link_libraries(mister_svc_disc PUBLIC mister_infra mister_infra_xthread mister_os_types mister_proto_types)
 
 add_library(mister_svc_video STATIC
   src/video/adv7513_breaker.cpp
@@ -181,6 +191,7 @@ add_library(mister_svc_video STATIC
 target_link_libraries(mister_svc_video
   PUBLIC mister_svc mister_proto_link
   PRIVATE tasty_options)
+target_link_libraries(mister_svc_video PUBLIC mister_hal_types mister_infra mister_os mister_proto)
 
 find_package(ZLIB REQUIRED)
 target_link_libraries(mister_svc PRIVATE ZLIB::ZLIB)
@@ -210,20 +221,11 @@ target_link_libraries(mister_svc PUBLIC ${TASTY_MINIZIP_LIBRARY})
 target_sources(mister_svc PRIVATE src/vfs_zip.cpp)
 
 tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
-  svc/bootcore_match.h
-  svc/bootcore_candidate.h
-  svc/bootcore_delay.h
-  svc/core_names.h
   svc/save_files_on_io.h
   svc/vfs_image_opener.h
-  svc/alt_ini_index.h
-  svc/ini_file_name.h
-  svc/ini_catalog.h
   svc/archive.h
   svc/asset_name.h
-  svc/asset_query.h
   svc/afilter_parser.h
-  svc/file_step.h
   svc/filter_files.h
   svc/text_lines.h
   svc/audio_service.h
@@ -231,7 +233,6 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/blank_region.h
   svc/blank_save.h
   svc/block_ctl.h
-  svc/card_dirs.h
   svc/card_writer.h
   svc/slot_arena.h
   svc/config.h
@@ -239,29 +240,18 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/config_parser.h
   svc/parse_log.h
   svc/config_snapshot.h
-  svc/resolution.h
   svc/config/ini_document.h
   svc/config/ini_edit.h
   svc/config/ini_findings.h
-  svc/config/ini_header_text.h
-  svc/config/ini_line_no.h
   svc/config/ini_rescue_edit.h
-  svc/config/ini_scope.h
-  svc/config/ini_stamp.h
-  svc/config/setting_edit.h
   svc/config/setting_id.h
   svc/config/safe_picture.h
-  svc/config/setting_number.h
   svc/config/setting_read.h
-  svc/config/setting_step.h
   svc/config/setting_rule.h
-  svc/config/setting_source.h
   svc/config/setting_traits.h
-  svc/config/setting_value.h
   svc/config/unwired_value.h
   svc/confine_under.h
   svc/crc32_accumulator.h
-  svc/dir_entry.h
   svc/disc_file_access.h
   svc/disk_codec.h
   svc/disk_format_pick.h
@@ -297,10 +287,8 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/game_asset_finder.h
   svc/gzip_inflate.h
   svc/image_opener.h
-  svc/input_gates.h
   svc/but_sw_wire.h
   svc/option_codec.h
-  svc/parse_error.h
   svc/per_core_setting.h
   svc/raw_disk_image.h
   svc/nib_track.h
@@ -316,33 +304,18 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/image_facts.h
   svc/image_field.h
   svc/image_admission.h
-  svc/mount_refusal.h
   svc/adf_codec.h
-  svc/scan_filter.h
+  svc/rdb_blocks.h
+  svc/rdb_virtual_image.h
   svc/read_bounded.h
-  svc/move_names.h
-  svc/rename_files.h
-  svc/search_policy.h
-  svc/io_coworker.h
   svc/io_main.h
   svc/nic_bridge.h
-  svc/nic_control.h
   svc/nic_control_dispatch.h
   svc/nic_frame.h
-  svc/nic_grant.h
   svc/nic_host_port.h
-  svc/nic_host_seed.h
-  svc/nic_link.h
-  svc/nic_link_plan.h
-  svc/nic_mac.h
   svc/nic_main.h
   svc/nic_mapped_window.h
-  svc/nic_personality.h
-  svc/nic_poll.h
-  svc/nic_port.h
-  svc/nic_slot_word.h
   svc/nic_status.h
-  svc/nic_window.h
   svc/nic_window_row.h
   svc/nic_window_source.h
   svc/io_pass.h
@@ -350,21 +323,18 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/blank_bank_filter.h
   svc/save_banks.h
   svc/save_frame_layer.h
-  svc/save_stage_crossings.h
   svc/save_stage_keeper.h
   svc/slot_path.h
   svc/staged_save.h
   svc/storage_backend.h
   svc/storage_lifecycle.h
   svc/storage_service.h
-  svc/types.h
   svc/core_slug.h
   svc/msf.h
   svc/track_row.h
   svc/filter_format.h
   svc/filter_bank_index.h
   svc/filter_send_plan.h
-  svc/evdev_range.h
   svc/vfs_source.h
   svc/vfs.h
   svc/xml_attr.h
@@ -374,6 +344,52 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/xml_token.h
   svc/disk_geometry.h
   svc/vhd_sidecar.h
+)
+
+tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADERS
+  svc/alt_ini_index.h
+  svc/asset_query.h
+  svc/bootcore_candidate.h
+  svc/bootcore_delay.h
+  svc/bootcore_match.h
+  svc/card_dirs.h
+  svc/config/ini_header_text.h
+  svc/config/ini_line_no.h
+  svc/config/ini_scope.h
+  svc/config/ini_stamp.h
+  svc/config/setting_edit.h
+  svc/config/setting_number.h
+  svc/config/setting_source.h
+  svc/config/setting_step.h
+  svc/config/setting_value.h
+  svc/core_names.h
+  svc/dir_entry.h
+  svc/evdev_range.h
+  svc/file_step.h
+  svc/ini_catalog.h
+  svc/ini_file_name.h
+  svc/input_gates.h
+  svc/io_coworker.h
+  svc/mount_refusal.h
+  svc/move_names.h
+  svc/nic_control.h
+  svc/nic_grant.h
+  svc/nic_host_seed.h
+  svc/nic_link.h
+  svc/nic_link_plan.h
+  svc/nic_mac.h
+  svc/nic_personality.h
+  svc/nic_poll.h
+  svc/nic_port.h
+  svc/nic_slot_word.h
+  svc/nic_window.h
+  svc/parse_error.h
+  svc/rename_files.h
+  svc/resolution.h
+  svc/save_stage_crossings.h
+  svc/scan_filter.h
+  svc/search_policy.h
+  svc/types.h
 )
 tasty_add_header_checks(tasty_svc_connect_header_checks LIB mister_svc_connect HEADERS
   svc/connect/bt_page_mode.h

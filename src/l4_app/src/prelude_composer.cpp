@@ -41,7 +41,7 @@ void PreludeComposer::arm(bool front_end) noexcept {
     gamma_cap_ = proto::ReplyWord{};
     shadow_cap_ = proto::ReplyWord{};
     answers_ = Answers{};
-    ++stats_.arms;
+    stats_.arms.add();
     if (const auto b = w_.wire.bound_core()) {
         bound_ = b->gen;
         bound_ok_ = true;
@@ -106,7 +106,7 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
     if (f == nullptr)
         return;
     if (r.fails != kFailsNone)
-        ++stats_.errors;
+        stats_.errors.add();
     const StagedFrame::Kind kind = f->kind;
     if (f->remaining.is_set())
         f->remaining.settle_one();
@@ -155,7 +155,7 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
                 stats_.af_flags = r.word;
                 stats_.tail_fail = r.fails;
                 if (!r.word.nonzero())
-                    ++stats_.afilter_skips;
+                    stats_.afilter_skips.add();
                 w_.audio.on_probe_reply(r.word, front_end_);
                 finish_block_();
             }
@@ -205,17 +205,17 @@ void PreludeComposer::on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept
 
             bare_ = true;
             step_ = PreludeStep::Streaming;
-            ++stats_.steps;
+            stats_.steps.add();
         } else {
             seg_ = {};
             cursor_ = {};
             step_ = PreludeStep::Streaming;
-            ++stats_.steps;
+            stats_.steps.add();
         }
         return;
     }
 
-    ++stats_.coeff_skips;
+    stats_.coeff_skips.add();
     sent_h_ = svc::video::FilterBank{};
     sent_v_ = svc::video::FilterBank{};
     begin_release_();
@@ -226,7 +226,7 @@ void PreludeComposer::on_restream_reply_(const proto::LinkEvent::FrameReply& r) 
     restream_deadline_.reset();
     if (r.fails != kFailsNone || !r.word.nonzero()) {
 
-        ++stats_.coeff_skips;
+        stats_.coeff_skips.add();
         return;
     }
     stats_.flt_flags = r.word;
@@ -239,7 +239,7 @@ void PreludeComposer::expire_restream_() noexcept {
         f->remaining = RepliesOwed{};
     restream_await_ = false;
     restream_deadline_.reset();
-    ++stats_.barrier_timeouts;
+    stats_.barrier_timeouts.add();
 }
 
 bool PreludeComposer::restream(std::unique_ptr<svc::video::FilterSet> set) noexcept {
@@ -253,7 +253,7 @@ bool PreludeComposer::restream(std::unique_ptr<svc::video::FilterSet> set) noexc
     restream_gen_ = w_.wire.staged_generation();
     restream_await_ = true;
     restream_deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
-    ++stats_.steps;
+    stats_.steps.add();
     return true;
 }
 
@@ -304,7 +304,7 @@ void PreludeComposer::service_stream_() noexcept {
         StagedFrame::CoeffChunk c{};
         if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
             return;
-        ++stats_.chunks;
+        stats_.chunks.add();
         bare_ = false;
         if (!bare_no_digests_) {
             sent_h_ = set_->bank(svc::video::VFilter::Horz);
@@ -336,9 +336,9 @@ void PreludeComposer::service_stream_() noexcept {
         });
         if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
             return;
-        ++stats_.chunks;
-        stats_.coeff_words += words.stats_word();
-        ++stats_.steps;
+        stats_.chunks.add();
+        stats_.coeff_words.add(words.stats_word());
+        stats_.steps.add();
         cursor_ = words.past(cursor_);
         if (cursor_.wire_offset(svc::FilterAddressGrid{}) < total)
             continue;
@@ -383,7 +383,7 @@ void PreludeComposer::service_wheel_() noexcept {
             StagedFrame::CoeffChunk c{};
             if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
                 break;
-            ++stats_.chunks;
+            stats_.chunks.add();
             bare_ = false;
             wheel_active_ = false;
             break;
@@ -408,8 +408,8 @@ void PreludeComposer::service_wheel_() noexcept {
         });
         if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
             break;
-        ++stats_.chunks;
-        stats_.coeff_words += words.stats_word();
+        stats_.chunks.add();
+        stats_.coeff_words.add(words.stats_word());
         cursor_ = words.past(cursor_);
         if (cursor_.wire_offset(svc::FilterAddressGrid{}) < total)
             continue;
@@ -476,7 +476,7 @@ void PreludeComposer::service() noexcept {
             tail_done_ = false;
             release_ = Release::AudioTail;
         }
-        ++stats_.steps;
+        stats_.steps.add();
     }
 
     if (w_.output != hal::OutputKind::Fixed
@@ -493,7 +493,7 @@ void PreludeComposer::service() noexcept {
             )) {
             fbuf_owed_ = false;
             began_ = true;
-            ++stats_.steps;
+            stats_.steps.add();
         }
     }
     if (step_ == PreludeStep::Owed
@@ -507,13 +507,13 @@ void PreludeComposer::service() noexcept {
             filter_owed_ = false;
             step_ = PreludeStep::AwaitFltNum;
             deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
-            ++stats_.steps;
+            stats_.steps.add();
         }
     }
 
     if (step_ == PreludeStep::AwaitFltNum && deadline_ && deadline_->expired_at(now())) {
 
-        ++stats_.barrier_timeouts;
+        stats_.barrier_timeouts.add();
         deadline_.reset();
         if (set_ != nullptr) {
             fmt_ = svc::FltFlags{}.format();
@@ -521,7 +521,7 @@ void PreludeComposer::service() noexcept {
             bare_ = true;
             bare_no_digests_ = true;
             step_ = PreludeStep::Streaming;
-            ++stats_.steps;
+            stats_.steps.add();
         } else {
             begin_release_();
         }
@@ -536,7 +536,7 @@ void PreludeComposer::service() noexcept {
 
     if (step_ == PreludeStep::AwaitTail && deadline_ && deadline_->expired_at(now())) {
 
-        ++stats_.barrier_timeouts;
+        stats_.barrier_timeouts.add();
         deadline_.reset();
         if (release_ == Release::AudioTail)
             return;
@@ -602,7 +602,7 @@ void PreludeComposer::release_step_() noexcept {
             tail_done_ = true;
             step_ = PreludeStep::AwaitTail;
             deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
-            ++stats_.steps;
+            stats_.steps.add();
         }
         release_ = Release::None;
     }
@@ -633,7 +633,7 @@ void PreludeComposer::release_step_() noexcept {
         w_.wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = true});
         step_ = PreludeStep::Idle;
         release_ = Release::None;
-        ++stats_.steps;
+        stats_.steps.add();
     }
 }
 
@@ -641,7 +641,7 @@ void PreludeComposer::finish_block_() noexcept {
     if (step_ == PreludeStep::Done)
         return;
     step_ = PreludeStep::Done;
-    ++stats_.completions;
+    stats_.completions.add();
 
     answers_.completions = PreludeCompletions{stats_.completions};
     deadline_.reset();
@@ -721,11 +721,11 @@ void PreludeComposer::hold_(proto::UioOp op, Publish words) noexcept {
         h.op = op;
         h.n = words.count();
         std::memcpy(h.w.data(), from.data(), from.size() * sizeof(hal::LinkWord));
-        ++stats_.parked;
+        stats_.parked.add();
         return;
     }
 
-    ++stats_.errors;
+    stats_.errors.add();
 }
 
 PreludeComposer::InFlight* PreludeComposer::find_flight_(proto::StageGen gen) noexcept {
@@ -767,7 +767,7 @@ Ex<void> PreludeComposer::stage_(
 
 void PreludeComposer::publish_stats_() noexcept {
     stats_.step = step_;
-    stats_.parked = held_count_().stats_word();
+    stats_.parked.set(held_count_().stats_word());
     stats_cell_.publish(stats_);
 }
 

@@ -7,6 +7,7 @@
 #include "app/input/raw_key_edge.h"
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/key_injector.h"
 #include "proto/types.h"
 #include "svc/types.h"
@@ -18,10 +19,10 @@ class LauncherKeyBridge {
 
 public:
     struct Counters {
-        std::uint32_t keys = 0;
-        std::uint32_t pad_keys = 0;
-        std::uint32_t releases = 0;
-        std::uint32_t open_failures = 0;
+        infra::Tally keys{};
+        infra::Tally pad_keys{};
+        infra::Tally releases{};
+        infra::Tally open_failures{};
     };
 
     static constexpr std::size_t kPadSlots = svc::DeviceSlot::kCount;

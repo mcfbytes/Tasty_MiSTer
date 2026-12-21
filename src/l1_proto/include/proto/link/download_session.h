@@ -69,6 +69,10 @@ public:
 
     [[nodiscard]] bool posted() const noexcept { return posted_; }
 
+    [[nodiscard]] bool link_posted() const noexcept {
+        return bracket_.link() != nullptr && bracket_.link()->posted();
+    }
+
     [[nodiscard]] Ex<void> open_dat(hal::Width w);
     [[nodiscard]] Ex<void> feed(std::span<const std::uint8_t> data);
     void release_dat() noexcept;
@@ -79,11 +83,6 @@ public:
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, WideIoIndex index);
 
     [[nodiscard]] static Ex<void> send_file_info(ILinkFrame& frame, std::string_view ext);
-
-    [[nodiscard]] static Ex<void> send_cheats(
-        hal::ISpiTransport& link,
-        std::span<const std::uint8_t> table
-    );
 
     bool active() const noexcept { return bracket_.active(); }
 

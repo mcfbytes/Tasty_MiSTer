@@ -28,9 +28,9 @@ public:
     static constexpr SeatTag kSeat = SeatTag::Diag;
 
     struct Counts {
-        std::uint32_t enumerate_failures = 0;
-        std::uint32_t devices = 0;
-        std::uint32_t rejected = 0;
+        infra::Tally enumerate_failures{};
+        infra::Tally devices{};
+        infra::Tally rejected{};
         infra::Tally rebuilds_done{};
         infra::Tally rebuilds_refused{};
     };

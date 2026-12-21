@@ -23,12 +23,13 @@ std::optional<bool> IdleBlank::tick(
             return std::nullopt;
         blanked_ = false;
         armed_ = false;
-        ++wakes_;
+        wakes_.add();
         return true;
     }
 
-    const bool moved = !seen_ || activity != last_activity_;
-    last_activity_ = activity;
+    const infra::Tally sampled{activity};
+    const bool moved = !seen_ || sampled != last_activity_;
+    last_activity_.set(sampled);
     seen_ = true;
 
     if (!armed_ || moved || !grabbed) {
@@ -36,7 +37,7 @@ std::optional<bool> IdleBlank::tick(
         deadline_ = os::Deadline::at_point(now + minutes_);
         if (blanked_) {
             blanked_ = false;
-            ++wakes_;
+            wakes_.add();
             return true;
         }
         return std::nullopt;
@@ -44,7 +45,7 @@ std::optional<bool> IdleBlank::tick(
 
     if (deadline_.expired_at(now) && !blanked_) {
         blanked_ = true;
-        ++blanks_;
+        blanks_.add();
         return false;
     }
     return std::nullopt;

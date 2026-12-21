@@ -22,6 +22,7 @@
 #include "infra/run.h"
 #include "infra/xthread/wake_flag.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/disk_act.h"
 #include "proto/user_io/poll_frame.h"
 #include "svc/card_writer.h"
@@ -70,11 +71,11 @@ public:
         std::string_view name
     ) noexcept;
 
-    [[nodiscard]] std::uint32_t commands() const noexcept { return commands_; }
+    [[nodiscard]] infra::Tally commands() const noexcept { return commands_; }
 
-    [[nodiscard]] std::uint32_t naks() const noexcept { return naks_; }
+    [[nodiscard]] infra::Tally naks() const noexcept { return naks_; }
 
-    [[nodiscard]] std::uint32_t io_faults() const noexcept { return io_faults_; }
+    [[nodiscard]] infra::Tally io_faults() const noexcept { return io_faults_; }
 
 private:
     struct HeldImage {
@@ -232,9 +233,9 @@ private:
     AcsiTarget target_{};
     Command cmd_{};
 
-    std::uint32_t commands_ = 0;
-    std::uint32_t naks_ = 0;
-    std::uint32_t io_faults_ = 0;
+    infra::Tally commands_{};
+    infra::Tally naks_{};
+    infra::Tally io_faults_{};
 };
 
 }

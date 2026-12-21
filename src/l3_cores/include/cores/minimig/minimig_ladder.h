@@ -17,6 +17,7 @@
 #include "cores/ladder_context.h"
 #include "cores/minimig/kickstart.h"
 #include "cores/minimig/minimig_config.h"
+#include "cores/minimig/minimig_fact.h"
 #include "cores/minimig/minimig_ladder_frames.h"
 #include "cores/minimig/minimig_ladder_screen.h"
 #include "cores/payload_pieces.h"
@@ -106,8 +107,11 @@ private:
     void queue_(const Kickstart& rom);
 
     [[nodiscard]] Ex<void> detach_floppies_();
+
+    [[nodiscard]] Ex<void> force_video_(MinimigFact forced);
     [[nodiscard]] Ex<void> reset_hard_disks_();
-    [[nodiscard]] Ex<MinimigConfig::IdeUnits> open_hard_disks_();
+
+    [[nodiscard]] MinimigConfig::IdeUnits open_hard_disks_() const;
     [[nodiscard]] Ex<void> open_cd_drives_();
 
     template <class T>

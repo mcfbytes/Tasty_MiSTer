@@ -38,7 +38,7 @@ void NeoGeoAliasSource::ensure_index(IRomsetFiles& files, BrowseDirs dirs) {
     index_.scan(xml ? std::string_view(*xml) : std::string_view{});
     indexed_dir_ = std::string(dirs.dir);
     indexed_ = true;
-    ++scans_;
+    scans_.add();
 }
 
 RomsetAlias NeoGeoAliasSource::query(IRomsetFiles& files, BrowseDirs dirs, EntryLookup entry) {

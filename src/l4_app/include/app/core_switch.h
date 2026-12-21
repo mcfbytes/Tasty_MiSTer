@@ -27,6 +27,7 @@
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/seat_set.h"
+#include "infra/tally.h"
 #include "infra/xthread/pause_gen.h"
 #include "infra/xthread/counter.h"
 #include "infra/xthread/pause_latch.h"
@@ -75,18 +76,18 @@ public:
 
         xthread::Counter pause_expiries{};
 
-        std::uint32_t orders_superseded = 0;
-        std::uint32_t loads_held = 0;
-        std::uint32_t loads_cancelled = 0;
+        infra::Tally orders_superseded{};
+        infra::Tally loads_held{};
+        infra::Tally loads_cancelled{};
 
-        std::uint32_t switch_belt_refusals = 0;
+        infra::Tally switch_belt_refusals{};
 
-        std::uint32_t switches_asked = 0;
+        infra::Tally switches_asked{};
 
-        std::uint32_t load_core_refusals = 0;
+        infra::Tally load_core_refusals{};
 
-        std::uint32_t programs_run = 0;
-        std::uint32_t programs_failed = 0;
+        infra::Tally programs_run{};
+        infra::Tally programs_failed{};
 
         Error last_program_error{};
     };
@@ -323,7 +324,7 @@ inline CoreSwitch::Asked CoreSwitch::ask(
     }
 
     if (!teardown_fits(host)) {
-        ++owner_tally_.order_refusals;
+        owner_tally_.order_refusals.add();
         return Asked::NoRoom;
     }
 
@@ -335,7 +336,7 @@ inline CoreSwitch::Asked CoreSwitch::ask(
     }
 
     const proto::BindGeneration next = gen_.next();
-    ++tally_.switches_asked;
+    tally_.switches_asked.add();
     park_.ask(next.pause_gen());
     gen_ = next;
 
@@ -344,7 +345,7 @@ inline CoreSwitch::Asked CoreSwitch::ask(
 
     if (last_order_ && !switch_standing_) {
         last_order_.reset();
-        ++tally_.orders_superseded;
+        tally_.orders_superseded.add();
     }
 
     pause_seats_(gen_, hal::PauseEdge::Ask);
@@ -370,7 +371,7 @@ inline void CoreSwitch::end(A alt) noexcept {
     last_order_ = infra::make<proto::LinkOp>(alt);
 
     if (!push_last_order())
-        ++owner_tally_.order_refusals;
+        owner_tally_.order_refusals.add();
 }
 
 template <class A>

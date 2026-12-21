@@ -94,7 +94,7 @@ Ex<void> SegaCddEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) 
         std::span<const hal::LinkWord>(cmd.words).first<3>()
     );
     if (!cdwire::sega_command_ok(c, row_.crc_start)) {
-        ++stats_.crc_faults;
+        stats_.crc_faults.add();
     }
     command_exec_(Comm::of(SegaFrameWord{c}), p.geom);
     st_.has_command = true;
@@ -188,7 +188,7 @@ Ex<void> SegaCddEngine::update_(CdDialectPorts& p) {
         return {};
     }
 
-    ++stats_.idle_ticks;
+    stats_.idle_ticks.add();
     return {};
 }
 
@@ -202,12 +202,12 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
     pump_pipeline_(p.geom);
 
     if (p.egress_busy()) {
-        ++stats_.busy_ticks;
+        stats_.busy_ticks.add();
         return {};
     }
 
     if (!can_send_ready_(tk.type, row_.ready_probe_skips_mode1, p.link)) {
-        ++stats_.flow_waits;
+        stats_.flow_waits.add();
         return {};
     }
 
@@ -233,7 +233,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
                 )
             );
             if (!got.is_bytes()) {
-                ++stats_.substitutes;
+                stats_.substitutes.add();
             }
             facts_.disc.hint(
                 svc::disc::DiscAsk{
@@ -266,7 +266,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
                         )
                     );
                     if (!got.is_bytes()) {
-                        ++stats_.substitutes;
+                        stats_.substitutes.add();
                     }
                 }
             }
@@ -289,9 +289,11 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
     }
 
     if (!data_track) {
-        stats_.cdda_sectors += static_cast<std::uint32_t>(len / svc::disc::kRawFrameBytes);
+        stats_.cdda_sectors.add(
+            infra::Tally{static_cast<std::uint32_t>(len / svc::disc::kRawFrameBytes)}
+        );
     } else {
-        ++stats_.data_sectors;
+        stats_.data_sectors.add();
     }
 
     m.lba += SectorCount{1};
@@ -321,7 +323,7 @@ std::span<const std::uint8_t> SegaCddEngine::subcode_stage_() {
         }
     );
     if (!sub_got.is_bytes()) {
-        ++stats_.subcode_substitutes;
+        stats_.subcode_substitutes.add();
         return {};
     }
     return std::span<const std::uint8_t>(sub_buf_).first(kSubcodeFrameBytes);

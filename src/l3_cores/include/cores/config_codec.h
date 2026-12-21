@@ -18,9 +18,11 @@ namespace mister::cores {
 
 struct ConfigSlotCount;
 
+class ConfigStem;
+
 inline constexpr std::uint8_t kMaxConfigSlots = 10;
 
-inline constexpr std::size_t kConfigNameChars = 32;
+inline constexpr std::size_t kConfigNameChars = 72;
 inline constexpr std::size_t kConfigPreviewChars = 48;
 
 inline constexpr std::size_t kMaxConfigValueBytes = 8192;
@@ -32,6 +34,7 @@ public:
     [[nodiscard]] virtual ConfigSlotCount slot_count() const noexcept = 0;
 
     [[nodiscard]] virtual FixedStr<kConfigNameChars, StrFit::Clip> file_name(
+        ConfigStem core,
         ConfigSlot slot
     ) const noexcept = 0;
     [[nodiscard]] virtual ConfigFit fit() const noexcept = 0;

@@ -600,7 +600,7 @@ bool HdRenderer::slice_(os::RawMonotonicClock::time_point now) noexcept {
         return false;
     pacer_.advance(now);
     ++ticks_;
-    st_.skipped = static_cast<std::uint32_t>(pacer_.missed());
+    st_.skipped.set(infra::Tally{static_cast<std::uint32_t>(pacer_.missed())});
 
     if (!driver_.samplable() || layout_.game.is_empty() || !samples_())
         return false;

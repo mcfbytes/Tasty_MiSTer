@@ -13,6 +13,7 @@
 #include "infra/xthread/park_like.h"
 #include "infra/park_timeout.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/wake_flag.h"
 
 namespace mister::infra::xthread {
@@ -44,7 +45,7 @@ public:
 
     void wait(infra::ParkTimeout timeout) noexcept {
         const int ms = timeout.count();
-        ++waits_;
+        waits_.add();
         extra_ready_ = false;
         const short extra_events = extra_muted_ ? short{0} : short{POLLIN};
         pollfd fds[3] =
@@ -60,7 +61,7 @@ public:
                 left = remaining_ms_(deadline, timeout);
         }
         if (n == 0) {
-            ++timeouts_;
+            timeouts_.add();
             return;
         }
         if (n < 0)
@@ -70,16 +71,16 @@ public:
                 fatal(Error{Errc::contract, ERR_SITE(), 0}, "SeatPark polls a closed fd");
         extra_ready_ = n > 0 && (fds[kExtraSlot].revents & POLLIN) != 0;
         if (n > 0 && (fds[0].revents & POLLIN) != 0) {
-            ++wakes_;
+            wakes_.add();
             wake_.drain();
         }
     }
 
-    [[nodiscard]] std::uint32_t waits() const noexcept { return waits_; }
+    [[nodiscard]] infra::Tally waits() const noexcept { return waits_; }
 
-    [[nodiscard]] std::uint32_t wakes() const noexcept { return wakes_; }
+    [[nodiscard]] infra::Tally wakes() const noexcept { return wakes_; }
 
-    [[nodiscard]] std::uint32_t timeouts() const noexcept { return timeouts_; }
+    [[nodiscard]] infra::Tally timeouts() const noexcept { return timeouts_; }
 
     [[nodiscard]] bool extra_ready() const noexcept { return extra_ready_; }
 
@@ -97,9 +98,9 @@ private:
     WakeFlag& wake_;
     const WakeFlag& stop_;
     int extra_;
-    std::uint32_t waits_ = 0;
-    std::uint32_t wakes_ = 0;
-    std::uint32_t timeouts_ = 0;
+    infra::Tally waits_{};
+    infra::Tally wakes_{};
+    infra::Tally timeouts_{};
     bool extra_ready_ = false;
     bool extra_muted_ = false;
 };

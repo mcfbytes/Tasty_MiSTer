@@ -164,7 +164,7 @@ void CheatsPage::publish_apply_() {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 Transition CheatsPage::handle(const UiEvent& ev) {

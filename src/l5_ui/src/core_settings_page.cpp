@@ -198,17 +198,18 @@ void CoreSettingsPage::ask_mount(proto::IoIndex index, std::string_view path) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 template <class A>
-void CoreSettingsPage::push_op(const A& op) {
+bool CoreSettingsPage::push_op(const A& op) {
     TASTY_SEAT_BODY(CoreSettingsPage);
     if (!link_tx_ || !link_tx_->push(op)) {
         refusals_.add();
-        return;
+        return false;
     }
-    ++published_;
+    published_.add();
+    return true;
 }
 
 MenuMask CoreSettingsPage::mask() const {
@@ -466,7 +467,15 @@ void CoreSettingsPage::ask_reset(proto::ResetEdge edge) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
+}
+
+void CoreSettingsPage::ask_relink(proto::FieldValue choice) {
+    if (!ask_nic_relink(asks_, choice, conf_gen_)) {
+        refusals_.add();
+        return;
+    }
+    published_.add();
 }
 
 BrowserSession::Request CoreSettingsPage::browser_request(const app::OptionTable::Row& r) {
@@ -563,12 +572,15 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
                 refusals_.add();
                 return Transition{};
             }
-            push_op(
+            const bool landed = push_op(
                 proto::LinkOp::SetCoreOption{
                     .row = proto::OptionRowIndex{l->index},
                     .choice = *next
                 }
             );
+
+            if (landed && cycle->relinks_nic)
+                ask_relink(*next);
             if (cycle->arms_reset)
                 armed_ = true;
             return Transition{};
@@ -578,7 +590,7 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
                 return Transition{};
             const cores::OptionRow::ActionArm* action = d.action_arm();
             if (action != nullptr && action->core_act) {
-                push_op(
+                (void)push_op(
                     proto::LinkOp::SetCoreOption{
                         .row = proto::OptionRowIndex{l->index},
                         .choice = proto::FieldValue{}

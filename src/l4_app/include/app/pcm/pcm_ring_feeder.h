@@ -14,6 +14,8 @@
 #include "cores/pcm_feed_state.h"
 #include "cores/pcm_ring.h"
 #include "cores/pcm_source.h"
+#include "cores/pcm_source_row.h"
+#include "infra/tally.h"
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/xthread/inbox.h"
@@ -72,6 +74,7 @@ struct PcmMedia {
     std::optional<hal::FpgaMemory> ring{};
 
     PathText sheet{};
+    cores::PcmSourceRow source{};
 
     xthread::ReleaseGen stamp{};
 };
@@ -133,6 +136,8 @@ public:
     [[nodiscard]] Ex<void> attach(hal::FpgaMemory ring, std::string_view sheet) noexcept;
 
     [[nodiscard]] Ex<void> adopt_ring(hal::FpgaMemory&& ring) noexcept;
+
+    void adopt_source_row(cores::PcmSourceRow source) noexcept;
 
     void detach() noexcept;
 
@@ -214,6 +219,8 @@ private:
 
     cores::PcmHandovers rings_handed_{};
     cores::PcmHandovers sources_handed_{};
+
+    cores::PcmSourceRow source_row_{};
     mutable Ended ended_{};
 
     PcmLatch::Ticket ticket_{};
@@ -235,7 +242,7 @@ private:
     bool draining_ = false;
     bool primed_ = false;
     bool drained_ = false;
-    std::uint32_t served_ = 0;
+    infra::Tally served_{};
 
     cores::PcmHandovers rings_ended_{};
     cores::PcmHandovers sources_ended_{};

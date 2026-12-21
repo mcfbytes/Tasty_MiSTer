@@ -90,7 +90,7 @@ std::size_t SessionRows::put_census_row_(
         out[n] = row;
         return n + 1;
     }
-    ++tally_.census_row_drops;
+    tally_.census_row_drops.add();
     return n;
 }
 

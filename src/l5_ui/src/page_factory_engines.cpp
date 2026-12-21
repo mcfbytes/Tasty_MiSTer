@@ -53,7 +53,7 @@ std::unique_ptr<Page> PageFactory::build_kbd_remap_(
     return std::make_unique<HdKbdRemapPage>(HdKbdRemapPage::Spec{
         .port = ctx.controllers,
         .writes = ctx.writes,
-        .files = ctx.files,
+        .files = infra::OptRef<const svc::Vfs>{ctx.files},
         .device = device
     });
 }
@@ -137,7 +137,7 @@ std::unique_ptr<Page> PageFactory::build_advanced_capture_(
     return std::make_unique<HdAdvancedCapturePage>(HdAdvancedCapturePage::Spec{
         .port = ctx.controllers,
         .writes = ctx.writes,
-        .files = ctx.files,
+        .files = infra::OptRef<const svc::Vfs>{ctx.files},
         .device = rule->device,
         .slot = rule->slot,
         .core = engine_core_of(ctx).core

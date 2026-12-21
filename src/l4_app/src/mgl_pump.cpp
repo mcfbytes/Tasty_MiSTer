@@ -2,6 +2,8 @@
 #include "app/mgl_pump.h"
 #include "infra/span_cut.h"
 
+#include "app/bitstream_resolve.h"
+
 #include "app/mgl_slot_remember.h"
 
 #include "app/identity_latch.h"
@@ -90,12 +92,16 @@ void MglPump::bind_homes() {
             ? games_home(vfs_, id->policy().cue_browse_dir)
             : file_home;
         bound = player_.set_homes(file_home, image_home);
+        player_.set_drives(id->policy().mgl_drives);
     }
     if (bound)
         return;
 
-    ++stats_.homes_unbound;
-    diag_.appendf("{\"t\":\"ev\",\"k\":\"MglHomeUnbound\",\"n\":%u}", stats_.homes_unbound);
+    stats_.homes_unbound.add();
+    diag_.appendf(
+        "{\"t\":\"ev\",\"k\":\"MglHomeUnbound\",\"n\":%s}",
+        stats_.homes_unbound.text().c_str()
+    );
 }
 
 CoreScope MglPump::sample_scope() {
@@ -128,10 +134,10 @@ bool MglPump::take_playlist(std::string_view path) noexcept {
     (void)latch_.assign(path);
 
     if (pending_)
-        ++stats_.superseded;
+        stats_.superseded.add();
     pending_ = true;
     latched_doc_.reset();
-    ++stats_.routed;
+    stats_.routed.add();
     return true;
 }
 
@@ -139,16 +145,16 @@ bool MglPump::take_parsed(const Mgl& doc) noexcept {
     TASTY_SEAT_BODY(MglPump);
     const PublishOnExit publish_on_exit{this};
     if (!doc.complete()) {
-        ++stats_.read_failures;
+        stats_.read_failures.add();
         last_error_ = Errc::bad_format;
         return false;
     }
     latched_doc_ = doc;
 
     if (pending_)
-        ++stats_.superseded;
+        stats_.superseded.add();
     pending_ = true;
-    ++stats_.routed;
+    stats_.routed.add();
     return true;
 }
 
@@ -199,11 +205,11 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
     IsFileItem is_file;
     for (MglItemNo i{}; i.below(player_.count()); i = i.next())
         if (infra::dispatch<MglItemRoutes>(player_.item(i), is_file))
-            ++stats_.file_items;
+            stats_.file_items.add();
     player_.arm(clock_);
     busy_since_.reset();
     enter(State::Playing);
-    ++stats_.armed;
+    stats_.armed.add();
 }
 
 void MglPump::on_session_over(CorrelationTag tag) {
@@ -240,7 +246,7 @@ void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
         abandon(InfoId::None, Errc::cancelled);
         return;
     }
-    ++stats_.load_retries;
+    stats_.load_retries.add();
     if (retries_used_ >= kMaxLoadRetries || retry_deadline_.expired(clock_)) {
         abandon(InfoId::CoreLoadFailed, Errc::negotiation);
         return;
@@ -257,13 +263,13 @@ void MglPump::replay_busy_(CorrelationTag tag) {
         if (!player_.owns(tag))
             return;
         if (state_ == State::Idle)
-            ++stats_.abandoned;
+            stats_.abandoned.add();
         abandon(InfoId::CoreLoadFailed, Errc::timeout);
         return;
     }
     if (!player_.replay_refused(tag, clock_))
         return;
-    ++stats_.busy_replays;
+    stats_.busy_replays.add();
     state_ = State::Playing;
     check_invariant();
 }
@@ -310,7 +316,7 @@ void MglPump::serve() noexcept {
         case State::AwaitingCore:
 
             if (arm_deadline_.expired(clock_)) {
-                ++stats_.arm_timeouts;
+                stats_.arm_timeouts.add();
                 abandon(InfoId::CoreLoadFailed, Errc::timeout);
             }
             return;
@@ -329,7 +335,7 @@ void MglPump::begin_read() {
     const std::string_view path = latch_.view();
 
     if (state_ != State::Idle)
-        ++stats_.superseded;
+        stats_.superseded.add();
     enter(State::Idle);
 
     load_tag_ = kUncaused;
@@ -337,6 +343,7 @@ void MglPump::begin_read() {
     doc_len_ = infra::ByteCount{};
     rbf_.clear();
     want_.clear();
+    mgl_facts_.reset();
 
     armed_doc_ = std::move(latched_doc_);
     latched_doc_.reset();
@@ -372,15 +379,15 @@ void MglPump::begin_read() {
     }
     doc_len_ = *got;
 
-    (void)resolve_and_load(
-        xml::rbf_text(infra::as_text(doc_len_.first_in(std::span<const char>(doc_))))
-    );
+    const std::string_view doc = infra::as_text(doc_len_.first_in(std::span<const char>(doc_)));
+    mgl_facts_ = mgl_facts_of(doc);
+    (void)resolve_and_load(xml::rbf_text(doc));
 }
 
 bool MglPump::resolve_and_load(std::string_view want) {
     if (want.empty()) {
 
-        ++stats_.no_rbf;
+        stats_.no_rbf.add();
         last_error_ = Errc::not_found;
         if (info_)
             info_->info(InfoId::CoreNotFound);
@@ -391,7 +398,7 @@ bool MglPump::resolve_and_load(std::string_view want) {
     (void)want_.assign(want);
 
     if (auto r = resolve_rbf(want_.view()); !r) {
-        ++stats_.no_rbf;
+        stats_.no_rbf.add();
         last_error_ = r.error().code;
         if (info_)
             info_->info(InfoId::CoreNotFound);
@@ -410,6 +417,11 @@ bool MglPump::publish_load() {
     UiRequest::LoadCore req{};
 
     req.xml = XmlKind::Rbf;
+    if (mgl_facts_) {
+        req.named_by = XmlKind::Mgl;
+        req.setname = mgl_facts_->setname;
+        req.setname_same_dir = mgl_facts_->setname_same_dir;
+    }
     if (!req.path.assign(rbf_.view())) {
         abandon(InfoId::CoreLoadFailed, Errc::bad_format);
         return false;
@@ -417,10 +429,10 @@ bool MglPump::publish_load() {
 
     const CorrelationTag tag = asks_.push(req);
     if (!tag) {
-        ++stats_.load_retries;
+        stats_.load_retries.add();
         return false;
     }
-    ++stats_.loads;
+    stats_.loads.add();
     load_tag_ = tag;
     enter(State::AwaitingCore);
     arm_deadline_ = os::Deadline::in(clock_, kArmTimeoutMs);
@@ -432,15 +444,15 @@ void MglPump::pump_advance() {
     for (unsigned i = 0; i < kAdvanceCap; ++i) {
         const MglState before = player_.state();
         const MglItemNo before_item = player_.current();
-        const std::uint32_t before_pub = player_.publishes();
-        const std::uint32_t before_drop = player_.drops();
-        const std::uint32_t before_saved = player_.remembered();
-        const std::uint32_t before_unsaved = player_.remember_failures();
+        const infra::Tally before_pub = player_.publishes();
+        const infra::Tally before_drop = player_.drops();
+        const infra::Tally before_saved = player_.remembered();
+        const infra::Tally before_unsaved = player_.remember_failures();
         auto r = player_.advance(clock_);
-        stats_.publishes += player_.publishes() - before_pub;
-        stats_.item_drops += player_.drops() - before_drop;
-        stats_.paths_remembered += player_.remembered() - before_saved;
-        stats_.remember_failures += player_.remember_failures() - before_unsaved;
+        stats_.publishes.add(player_.publishes().since(before_pub));
+        stats_.item_drops.add(player_.drops().since(before_drop));
+        stats_.paths_remembered.add(player_.remembered().since(before_saved));
+        stats_.remember_failures.add(player_.remember_failures().since(before_unsaved));
         if (!r) {
 
             abandon(InfoId::CoreLoadFailed, r.error().code);
@@ -462,7 +474,7 @@ void MglPump::pump_advance() {
 
 void MglPump::abandon(InfoId id, Errc code) {
     if (state_ == State::Playing || state_ == State::AwaitingCore) {
-        ++stats_.abandoned;
+        stats_.abandoned.add();
     }
     enter(State::Idle);
 
@@ -478,16 +490,16 @@ void MglPump::abandon(InfoId id, Errc code) {
 
     diag_.appendf(
         "{\"t\":\"ev\",\"k\":\"MglAbandoned\","
-        "\"err\":%u,\"info\":%u,\"ab\":%u,\"fi\":%u}",
+        "\"err\":%u,\"info\":%u,\"ab\":%s,\"fi\":%s}",
         static_cast<unsigned>(code),
         static_cast<unsigned>(id),
-        stats_.abandoned,
-        stats_.file_items
+        stats_.abandoned.text().c_str(),
+        stats_.file_items.text().c_str()
     );
 }
 
 void MglPump::fail_read_(Errc code) noexcept {
-    ++stats_.read_failures;
+    stats_.read_failures.add();
     last_error_ = code;
     if (info_)
         info_->info(InfoId::CoreLoadFailed);

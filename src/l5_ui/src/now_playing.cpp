@@ -19,7 +19,7 @@ bool NowPlaying::on_done(
 ) {
     TASTY_SEAT_BODY(NowPlaying);
     if (!ask) {
-        ++unmatched_;
+        unmatched_.add();
         return false;
     }
     const app::UiRequestRing::Pending& p = *ask;

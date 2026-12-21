@@ -15,6 +15,7 @@
 #include "hal/scaler_probe.h"
 #include "infra/park_timeout.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/raw_monotonic_clock.h"
 
 namespace mister::app::hd {
@@ -34,13 +35,13 @@ public:
         bool lowlat = false;
         bool stuck = false;
         std::uint16_t stride_mib = 0;
-        std::uint32_t torn = 0;
+        infra::Tally torn{};
     };
 
     explicit BackdropSampler(hal::ScalerBuffers window) noexcept;
 
     [[nodiscard]] bool note_applies(
-        std::uint32_t applies,
+        infra::Tally applies,
         os::RawMonotonicClock::time_point now
     ) noexcept;
     void restart(os::RawMonotonicClock::time_point now) noexcept;
@@ -71,8 +72,8 @@ private:
     bool live_ = false;
     bool have_prev_ = false;
     bool same_ = false;
-    std::uint32_t applies_ = 0;
-    std::uint32_t torn_ = 0;
+    infra::Tally applies_{};
+    infra::Tally torn_{};
     hal::ScalerStride stride_ = hal::ScalerStride::Large;
     std::optional<hal::ScalerStride> known_stride_{};
     std::optional<os::RawMonotonicClock::time_point> next_poll_{};

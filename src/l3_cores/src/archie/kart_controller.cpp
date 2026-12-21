@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 
+#include "cores/archie/archie_option.h"
 #include "cores/archie/kart_key_map.h"
 #include "svc/types.h"
 
@@ -40,6 +41,7 @@ void KartController::bind(Instant now) noexcept {
     reset_();
     buttons_ = {};
     gui_left_ = gui_right_ = false;
+    swap_ = false;
     outbox_.clear();
     send_(State::Rak1, kHrst, now);
     ack_due_ = os::Deadline::at_point(now + kResetTimeout);
@@ -112,10 +114,17 @@ void KartController::mouse(
         if (down == buttons_.intersects(bit))
             continue;
 
-        const KartKey button = gui_held_() ? kKartMouseButtonsHostOrder[n] : kKartMouseButtons[n];
+        const bool host_order = swap_ != gui_held_();
+        const KartKey button = host_order ? kKartMouseButtonsHostOrder[n] : kKartMouseButtons[n];
         send_event_(down ? kKeyDown : kKeyUp, button, now);
     }
     buttons_ = buttons;
+}
+
+void KartController::option(OptionTag tag, proto::FieldValue choice) noexcept {
+    TASTY_SEAT_BODY(KartController);
+    if (option_of(tag) == ArchieOption::ButtonSwap)
+        swap_ = choice == proto::FieldValue::flag(true);
 }
 
 void KartController::run_timers_(Instant now) noexcept {

@@ -10,6 +10,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/session_params.h"
 #include "proto/types.h"
 #include "svc/types.h"
@@ -34,19 +35,19 @@ public:
 
     [[nodiscard]] svc::Crc32 crc() const noexcept { return tx_.crc(); }
 
-    [[nodiscard]] std::uint32_t transfers() const noexcept { return transfers_; }
+    [[nodiscard]] infra::Tally transfers() const noexcept { return transfers_; }
 
     [[nodiscard]] proto::BlockCount chunks() const noexcept { return chunks_; }
 
-    [[nodiscard]] std::uint32_t mount_refusals() const noexcept { return mount_refusals_; }
+    [[nodiscard]] infra::Tally mount_refusals() const noexcept { return mount_refusals_; }
 
     [[nodiscard]] proto::FioIndexByte last_index() const noexcept { return last_index_; }
 
 private:
     StreamTxRecord tx_;
-    std::uint32_t transfers_ = 0;
+    infra::Tally transfers_{};
     proto::BlockCount chunks_{};
-    std::uint32_t mount_refusals_ = 0;
+    infra::Tally mount_refusals_{};
     proto::FioIndexByte last_index_{};
 };
 

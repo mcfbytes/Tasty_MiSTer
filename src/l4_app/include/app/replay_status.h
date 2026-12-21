@@ -9,6 +9,8 @@
 #include "app/types.h"
 #include "infra/fixed_str.h"
 #include "infra/json_out.h"
+#include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -18,13 +20,26 @@ namespace mister::app {
 
 enum class ReplayLevel : std::uint8_t { Idle, AwaitPowerOn, Running, kCount };
 
-inline constexpr std::array<const char*, static_cast<std::size_t>(ReplayLevel::kCount)>
-    kReplayLevelNames{"idle", "arming", "running"};
+struct ReplayLevelRow {
+    ReplayLevel level;
+    const char* name;
+};
+
+inline constexpr std::array<ReplayLevelRow, infra::ordinal(ReplayLevel::kCount)> kReplayLevelRows{{
+    {ReplayLevel::Idle, "idle"},
+    {ReplayLevel::AwaitPowerOn, "arming"},
+    {ReplayLevel::Running, "running"},
+}};
+static_assert(
+    infra::rows_are_ordinal(kReplayLevelRows, &ReplayLevelRow::level),
+    "kReplayLevelRows: one row per ReplayLevel, each naming its own level"
+);
+inline constexpr auto kReplayLevelNames = infra::column(kReplayLevelRows, &ReplayLevelRow::name);
 static_assert(infra::json_clean_names(kReplayLevelNames), "a name is rendered unescaped");
 
 [[nodiscard]] constexpr const char* replay_level_name(ReplayLevel level) noexcept {
-    const auto i = static_cast<std::size_t>(level);
-    return i < kReplayLevelNames.size() ? kReplayLevelNames[i] : "?";
+    const std::size_t i = infra::ordinal(level);
+    return i < kReplayLevelRows.size() ? kReplayLevelRows[i].name : "?";
 }
 
 enum class ReplayEnd : std::uint8_t {
@@ -53,56 +68,65 @@ struct ReplayStatus {
     std::uint8_t pad_[2]{};
     infra::Niche<MoviePosition> movie_frame{};
     infra::Niche<MoviePosition> applied_frame{};
-    std::uint32_t writes = 0;
-    std::uint32_t on_time = 0;
-    std::uint32_t late = 0;
-    std::uint32_t pre_epoch = 0;
-    std::uint32_t underruns = 0;
+    infra::Tally writes{};
+    infra::Tally on_time{};
+    infra::Tally late{};
+    infra::Tally pre_epoch{};
+    infra::Tally underruns{};
     CoreFrameCount skipped_edges{};
-    std::uint32_t held_rounds = 0;
-    std::uint32_t pad_drops = 0;
-    std::uint32_t stale = 0;
-    std::uint32_t link_errors = 0;
+    infra::Tally held_rounds{};
+    infra::Tally pad_drops{};
+    infra::Tally stale{};
+    infra::Tally link_errors{};
     infra::Niche<MoviePosition> first_late_frame{};
     infra::Niche<MoviePosition> first_underrun_frame{};
     StatusMicros apply_min_us{};
     StatusMicros apply_max_us{};
     StatusMicros epoch_delay_us{};
     CoreFrameCount epoch_edge{};
-    std::uint32_t blk_late = 0;
+    infra::Tally blk_late{};
     StatusMicros blk_late_max_us{};
-    std::uint32_t lost = 0;
-    std::uint32_t delayed = 0;
+    infra::Tally lost{};
+    infra::Tally delayed{};
     StatusMicros gap_max_us{};
     infra::Niche<MoviePosition> gap_frame{};
     StatusMicros late_gap_us{};
     StatusMicros late_into_us{};
     StatusMicros late_edge_us{};
-    std::uint32_t late_depth = 0;
+    infra::Tally late_depth{};
     std::int32_t depth_min = -1;
     infra::Niche<MoviePosition> depth_min_frame{};
-    std::uint32_t pad_held = 0;
+    infra::Tally pad_held{};
     StatusMicros relay_lag_max_us{};
     infra::Tally relay_superseded{};
 };
 
-inline constexpr std::array<const char*, static_cast<std::size_t>(ReplayEnd::kCount)>
-    kReplayEndNames{
-        "none",
-        "finished",
-        "stopped",
-        "superseded",
-        "switch",
-        "ref_lost",
-        "no_ref",
-        "epoch",
-        "refused"
+struct ReplayEndRow {
+    ReplayEnd end;
+    const char* name;
 };
+
+inline constexpr std::array<ReplayEndRow, infra::ordinal(ReplayEnd::kCount)> kReplayEndRows{{
+    {ReplayEnd::None, "none"},
+    {ReplayEnd::Finished, "finished"},
+    {ReplayEnd::Stopped, "stopped"},
+    {ReplayEnd::Superseded, "superseded"},
+    {ReplayEnd::CoreSwitch, "switch"},
+    {ReplayEnd::RefLost, "ref_lost"},
+    {ReplayEnd::NoReference, "no_ref"},
+    {ReplayEnd::EpochAmbiguous, "epoch"},
+    {ReplayEnd::Refused, "refused"},
+}};
+static_assert(
+    infra::rows_are_ordinal(kReplayEndRows, &ReplayEndRow::end),
+    "kReplayEndRows: one row per ReplayEnd, each naming its own end"
+);
+inline constexpr auto kReplayEndNames = infra::column(kReplayEndRows, &ReplayEndRow::name);
 static_assert(infra::json_clean_names(kReplayEndNames), "a name is rendered unescaped");
 
 [[nodiscard]] constexpr const char* replay_end_name(ReplayEnd e) noexcept {
-    const auto i = static_cast<std::size_t>(e);
-    return i < kReplayEndNames.size() ? kReplayEndNames[i] : "?";
+    const std::size_t i = infra::ordinal(e);
+    return i < kReplayEndRows.size() ? kReplayEndRows[i].name : "?";
 }
 
 constexpr void to_json(infra::JsonOut& o, const ReplayStatus& s) noexcept {

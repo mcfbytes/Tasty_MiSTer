@@ -23,6 +23,7 @@ target_include_directories(mister_boards PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/incl
 target_link_libraries(mister_boards
   PUBLIC mister_hal
   PRIVATE tasty_options)
+target_link_libraries(mister_boards PUBLIC mister_infra mister_os)
 
 tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
   boards/agilex5/agilex5_bridges.h

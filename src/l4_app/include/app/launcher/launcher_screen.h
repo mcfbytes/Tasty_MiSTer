@@ -44,7 +44,7 @@ public:
 
     void serve() noexcept override;
 
-    [[nodiscard]] std::uint32_t raises() const noexcept { return raises_; }
+    [[nodiscard]] infra::Tally raises() const noexcept { return raises_; }
 
 private:
     [[nodiscard]] bool raise_() noexcept;
@@ -56,8 +56,8 @@ private:
     Wiring w_;
     LauncherStateCell::Reader seen_{};
     LauncherState last_{};
-    std::uint32_t applies_seen_ = 0;
-    std::uint32_t raises_ = 0;
+    infra::Tally applies_seen_{};
+    infra::Tally raises_{};
     ScreenGen acked_gen_{};
     std::optional<FbLease> lease_{};
     bool raise_owed_ = false;

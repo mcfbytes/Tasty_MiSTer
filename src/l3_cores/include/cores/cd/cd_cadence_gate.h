@@ -7,6 +7,7 @@
 #include "cores/cd/cd_tick_periods.h"
 #include "infra/niche.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "os/deadline.h"
 
@@ -22,14 +23,14 @@ public:
 
     [[nodiscard]] bool admit(bool active, CdSpeedIndex speed_index) noexcept;
 
-    [[nodiscard]] std::uint32_t gated_ticks() const noexcept { return gated_ticks_; }
+    [[nodiscard]] infra::Tally gated_ticks() const noexcept { return gated_ticks_; }
 
 private:
     CdTickPeriods ticks_;
     const os::IClock& clock_;
 
     infra::Niche<os::Deadline> next_due_{};
-    std::uint32_t gated_ticks_ = 0;
+    infra::Tally gated_ticks_{};
 };
 
 }

@@ -120,9 +120,9 @@ std::optional<infra::Percent> device_battery(
     const PageContext& ctx,
     const app::input::RosterEntry& entry
 ) {
-    if (!entry.addr || !ctx.connect)
+    if (!entry.addr)
         return std::nullopt;
-    const ConnectViews& views = ctx.connect->views();
+    const ConnectViews& views = ctx.connect.views();
     if (!views.devices)
         return std::nullopt;
     for (const auto& row : views.devices->rows) {

@@ -30,7 +30,7 @@ public:
 
     void note_grab_failure() noexcept { counts_.grab_failures.add(); }
 
-    void set_mapped(std::uint32_t n) noexcept { counts_.mapped.set(infra::Tally{n}); }
+    void set_mapped(infra::Tally n) noexcept { counts_.mapped.set(n); }
 
     void set_bound(std::uint32_t bound, PlayerMask live) noexcept {
         counts_.slotted.set(infra::Tally{bound});

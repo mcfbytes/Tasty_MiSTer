@@ -71,7 +71,7 @@ Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
         return std::unexpected(index.refusal(Errc::core_load, ERR_SITE()));
     const n64::FileRoute route = n64::stream_route(index.io());
     last_index_ = index;
-    ++transfers_;
+    transfers_.add();
     bytes_sent_ = proto::FileSize{};
     if (route == n64::FileRoute::Rom) {
         loaded_ = false;
@@ -102,14 +102,17 @@ void N64Core::stream_closed(const StreamLoadEnd& end) noexcept {
         session_->post(proto::StatusEdit{});
 }
 
-Ex<void> N64Core::on_apply_load_facts(std::span<const std::uint8_t> facts, std::string_view image) {
+Ex<RowsMoved> N64Core::on_apply_load_facts(
+    std::span<const std::uint8_t> facts,
+    std::string_view image
+) {
 
     saves_.forget_plan();
     const auto decoded = n64::LoadFacts::of(facts);
     if (decoded && decoded->kind == n64::FactsKind::Disk) {
         const auto order = n64dd::RamSaveOrder::of(decoded->load_addr, image, core_dir_);
         if (!order) {
-            ++facts_refusals_;
+            facts_refusals_.add();
             return std::unexpected(
                 Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(facts.size())}
             );
@@ -118,7 +121,7 @@ Ex<void> N64Core::on_apply_load_facts(std::span<const std::uint8_t> facts, std::
         return {};
     }
     if (!session_ || !decoded) {
-        ++facts_refusals_;
+        facts_refusals_.add();
         return std::unexpected(
             Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(facts.size())}
         );
@@ -131,17 +134,17 @@ Ex<void> N64Core::on_apply_load_facts(std::span<const std::uint8_t> facts, std::
     if (f.kind == n64::FactsKind::IplBoot) {
 
         if (auto r = saves_.plan(*this, image, profile().name, n64::SaveRows{}); !r) {
-            ++save_plan_errors_;
+            save_plan_errors_.add();
             saves_.clear();
         }
         return {};
     }
 
     if (auto r = session_->flush_status(); !r)
-        return r;
+        return std::unexpected(r.error());
 
     if (auto r = saves_.plan(*this, image, profile().name, f.saves); !r) {
-        ++save_plan_errors_;
+        save_plan_errors_.add();
         saves_.clear();
     }
     return {};

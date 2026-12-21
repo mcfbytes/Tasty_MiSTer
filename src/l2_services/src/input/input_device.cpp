@@ -211,6 +211,19 @@ bool InputDevice::release_for_handover() noexcept {
     return ok;
 }
 
+void InputDevice::seed_held_keys() noexcept {
+    const std::bitset<KEY_CNT> held = ev_.held_codes();
+    held_at_open_ = HeldKeys{};
+    for (std::uint16_t code = 0; code < KEY_CNT; ++code)
+        if (held.test(code))
+            held_at_open_ = held_at_open_.with(EvdevCode{code});
+}
+
+void InputDevice::forget_held() noexcept {
+    down_ = HeldKeys{};
+    held_at_open_ = HeldKeys{};
+}
+
 void InputDevice::mark_down(EvdevCode code, bool on) noexcept {
     down_ = on ? down_.with_or_unchanged(code) : down_.without_or_unchanged(code);
 }
@@ -472,6 +485,8 @@ Ex<unsigned> InputDevice::drain() {
         for (std::size_t i = 0; i < whole; ++i) {
             const struct input_event& ev = evs[i];
             ++decoded;
+            if (ev.type == EV_KEY)
+                held_at_open_ = held_at_open_.without_or_unchanged(EvdevCode{ev.code});
 
             if (filter.drops(ev)) {
                 if (report_.quirk_drops != 0xFFFFu)

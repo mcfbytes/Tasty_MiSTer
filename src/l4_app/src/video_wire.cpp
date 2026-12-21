@@ -440,17 +440,17 @@ Delivered VideoWire::FrameArms::misrouted(const StagedFrame&) noexcept {
 
 VideoWire::Stats VideoWire::stats() const noexcept {
     Stats s{};
-    s.staged = staged_.get();
-    s.emitted = emitted_.get();
-    s.stale = stale_.get();
-    s.partial = partial_.get();
-    s.staged_rejected = staged_rejected_.get();
-    s.emit_rejected = emit_rejected_.get();
-    s.rejected = s.staged_rejected + s.emit_rejected;
-    s.arm_fail = arm_fail_.get();
-    s.stale_core = stale_core_.get();
-    s.reply_drops = reply_drops_.get();
-    s.settle_bound_fires = settle_bound_fires_.get();
+    s.staged = infra::Tally{staged_.get()};
+    s.emitted = infra::Tally{emitted_.get()};
+    s.stale = infra::Tally{stale_.get()};
+    s.partial = infra::Tally{partial_.get()};
+    s.staged_rejected = infra::Tally{staged_rejected_.get()};
+    s.emit_rejected = infra::Tally{emit_rejected_.get()};
+    s.rejected = s.staged_rejected.sum(s.emit_rejected);
+    s.arm_fail = infra::Tally{arm_fail_.get()};
+    s.stale_core = infra::Tally{stale_core_.get()};
+    s.reply_drops = infra::Tally{reply_drops_.get()};
+    s.settle_bound_fires = infra::Tally{settle_bound_fires_.get()};
     return s;
 }
 
@@ -540,15 +540,15 @@ Ex<svc::video::VideoSample> VideoWire::sample() {
 
 VideoWire::GeoStats VideoWire::geo_stats() const noexcept {
     GeoStats s;
-    s.rounds = geo_rounds_.get();
-    s.samples = geo_samples_.get();
-    s.changes = geo_changes_.get();
-    s.resends = geo_resends_.get();
-    s.errors = geo_errors_.get();
-    s.late = geo_late_.get();
+    s.rounds = infra::Tally{geo_rounds_.get()};
+    s.samples = infra::Tally{geo_samples_.get()};
+    s.changes = infra::Tally{geo_changes_.get()};
+    s.resends = infra::Tally{geo_resends_.get()};
+    s.errors = infra::Tally{geo_errors_.get()};
+    s.late = infra::Tally{geo_late_.get()};
     s.generation = geo_cell_.generation();
-    s.reads = geo_reads_.get();
-    s.torn = geo_cell_.refusals();
+    s.reads = infra::Tally{geo_reads_.get()};
+    s.torn = infra::Tally{geo_cell_.refusals()};
     return s;
 }
 
@@ -566,9 +566,9 @@ bool VideoWire::update_but_sw(
     if (osd_visible)
         wire = wire.without(proto::ConfSwitches::Bit::UserButton);
     tail_but_sw_ = wire;
-    ++but_sw_writes_;
+    but_sw_writes_.add();
     if (auto r = emit_but_sw_(link, wire, fence); !r) {
-        ++but_sw_errors_;
+        but_sw_errors_.add();
         return false;
     }
     but_sw_shadow_ = composed;

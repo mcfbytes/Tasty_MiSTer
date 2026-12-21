@@ -54,7 +54,7 @@ Ex<bool> SaturnLadder::on_step() {
                 }
                 return false;
             }
-            ++report_.bios_missing;
+            report_.bios_missing.add();
             rung_ = Rung::MountDisc;
             return false;
         }

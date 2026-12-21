@@ -52,6 +52,8 @@ class IWindowSave;
 
 struct MountedPath;
 
+enum class RowsMoved : bool { No, Yes };
+
 class Core : public reactor::ICoreToken {
     TASTY_SEAT_RESIDENT(RT);
 
@@ -82,7 +84,7 @@ public:
 
     [[nodiscard]] svc::Crc32 last_tx_crc() const noexcept { return on_last_tx_crc(); }
 
-    [[nodiscard]] Ex<void> apply_load_facts(
+    [[nodiscard]] Ex<RowsMoved> apply_load_facts(
         std::span<const std::uint8_t> facts,
         std::string_view image
     ) {
@@ -168,11 +170,11 @@ private:
 
     [[nodiscard]] virtual svc::Crc32 on_last_tx_crc() const noexcept { return {}; }
 
-    [[nodiscard]] virtual Ex<void> on_apply_load_facts(
+    [[nodiscard]] virtual Ex<RowsMoved> on_apply_load_facts(
         std::span<const std::uint8_t>,
         std::string_view
     ) {
-        return unimplemented(ERR_SITE());
+        return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
     }
 
     [[nodiscard]] virtual infra::OptRef<IStagingCore> on_staging_core() noexcept { return {}; }

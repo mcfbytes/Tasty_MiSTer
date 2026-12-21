@@ -625,7 +625,7 @@ constexpr woz::InfoFields kInfoFields{
         encode_track(w, nt, disk);
         const woz::BitCount bits = w.count();
         const proto::FileSize bytes = bits.bytes_covering();
-        const proto::BlockCount blocks = bytes.units_covering(woz::kBlock);
+        const proto::BlockCount blocks = woz::kBlock.blocks_covering(bytes);
         woz.resize(end_of(block + blocks));
         std::ranges::copy(
             first(Bytes{room}, bytes),

@@ -51,12 +51,12 @@ proto::MailboxAct MsuMachine::serve(
     };
     const std::optional<msu::Request> request = msu::request_of(frame);
     if (!request) {
-        ++counts_.ignored;
+        counts_.ignored.add();
         return {};
     }
     switch (*request) {
         case msu::Request::Reset:
-            ++counts_.resets;
+            counts_.resets.add();
             return {};
         case msu::Request::Track:
             return track_(AudioTrack::of(data));
@@ -77,7 +77,7 @@ proto::MailboxAct MsuMachine::settle(const proto::MailboxResult&, ActBytes, Bulk
 
 proto::MailboxAct MsuMachine::track_(AudioTrack track) noexcept {
     close_();
-    ++counts_.tracks;
+    counts_.tracks.add();
     char num[12]{};
     const std::string_view name = track.name_into(num);
     const bool named = !name.empty()
@@ -96,7 +96,7 @@ proto::MailboxAct MsuMachine::track_(AudioTrack track) noexcept {
         }
     }
     if (file_ == nullptr)
-        ++counts_.missing;
+        counts_.missing.add();
     const proto::MailboxAct::Command reply{
         .opcode = proto::UioOp::CdSet,
         .words = msu::set_track_size(size_.low_word())
@@ -115,7 +115,7 @@ proto::MailboxAct MsuMachine::next_(ActBytes bytes) noexcept {
         const std::size_t got = ahead_.take(*file_, cursor_, bytes).size();
         cursor_ += proto::FileSize{got};
     }
-    ++counts_.sectors;
+    counts_.sectors.add();
     static_assert(msu::kSectorSize == proto::BlockSize{proto::kMailboxActBytes});
     const proto::MailboxAct::Download reply{
         .index = proto::WideIoIndex{msu::kAudioIndex},

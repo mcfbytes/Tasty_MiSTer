@@ -17,7 +17,7 @@ namespace mister::svc::detail {
 PosixFile::PosixFile(
     UniqueFd fd,
     FileKind kind,
-    std::optional<std::uint64_t> fixed_size,
+    std::optional<FileSize> fixed_size,
     std::string path,
     bool unlink_at_close,
     std::shared_ptr<DurabilityCounters> counters
@@ -37,21 +37,18 @@ PosixFile::~PosixFile() {
 
 Ex<infra::ByteCount> PosixFile::read_at(proto::FileOffset at, std::span<std::byte> dst) {
 
-    return os::pread_at(fd_, dst, at.kernel_offset());
+    return os::pread_at(fd_, dst, at);
 }
 
 Ex<infra::ByteCount> PosixFile::write_at(proto::FileOffset at, std::span<const std::byte> src) {
-    return os::pwrite_at(fd_, src, at.kernel_offset());
+    return os::pwrite_at(fd_, src, at);
 }
 
 Ex<FileSize> PosixFile::size() const {
 
     if (fixed_size_)
-        return FileSize{*fixed_size_};
-    const Ex<os::ByteSize> on_disk = os::file_size(fd_);
-    if (!on_disk)
-        return std::unexpected(on_disk.error());
-    return FileSize::of(*on_disk);
+        return *fixed_size_;
+    return os::file_size(fd_);
 }
 
 Ex<void> PosixFile::flush() {
@@ -62,7 +59,7 @@ Ex<void> PosixFile::flush() {
 }
 
 Ex<void> PosixFile::advise(Access a, proto::FileOffset at, FileSize len) {
-    return os::advise(fd_, at.kernel_offset(), len.kernel_length(), a);
+    return os::advise(fd_, at, len, a);
 }
 
 }

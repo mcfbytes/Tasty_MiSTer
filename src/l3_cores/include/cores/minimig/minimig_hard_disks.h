@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string_view>
+
+#include "cores/minimig/minimig_config.h"
+#include "proto/types.h"
+
+namespace mister::cores::minimig {
+
+inline constexpr proto::IoIndex kHdfSlot0{6};
+inline constexpr proto::IoIndex kHdfSlot1{7};
+inline constexpr proto::IoIndex kHdfSlot2{8};
+inline constexpr proto::IoIndex kHdfSlot3{9};
+
+inline constexpr std::string_view kHardFileExtensions = "HDFVHDIMGDSK";
+
+struct HardDisk {
+    MinimigConfig::Drive drive;
+    proto::IoIndex slot;
+    proto::DiskUnit unit;
+};
+
+inline constexpr auto kHardDisks = std::to_array<HardDisk>({
+    {.drive = MinimigConfig::Drive::Ide0, .slot = kHdfSlot0, .unit = proto::DiskUnit{0}},
+    {.drive = MinimigConfig::Drive::Ide1, .slot = kHdfSlot1, .unit = proto::DiskUnit{1}},
+    {.drive = MinimigConfig::Drive::Ide2, .slot = kHdfSlot2, .unit = proto::DiskUnit{2}},
+    {.drive = MinimigConfig::Drive::Ide3, .slot = kHdfSlot3, .unit = proto::DiskUnit{3}},
+});
+
+[[nodiscard]] constexpr std::optional<HardDisk> hard_disk_on(proto::IoIndex slot) noexcept {
+    for (const HardDisk& disk : kHardDisks)
+        if (disk.slot == slot)
+            return disk;
+    return std::nullopt;
+}
+
+}

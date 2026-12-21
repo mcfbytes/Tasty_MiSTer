@@ -36,6 +36,7 @@
 #include "app/identity_record.h"
 #include "app/core_ini.h"
 #include "app/ini_parse.h"
+#include "app/input/held_keys_cell.h"
 #include "app/ladder_cell.h"
 #include "app/ladder_host_adapter.h"
 #include "app/launcher_latch.h"
@@ -208,9 +209,9 @@ public:
         infra::OptRef<svc::NicControlInbox> nic{};
         MainLogLane& log_lane;
 
-        infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
+        pcm::CompanionHost::Binds& companion_binds;
 
-        infra::OptRef<ServicesViewCell> services_view{};
+        ServicesViewCell& services_view;
 
         HostSettingsPaths host_paths{};
 
@@ -222,6 +223,8 @@ public:
         UartViewCell& uart_view;
 
         svc::input::InputRulesCell& input_rules;
+
+        infra::OptRef<const input::HeldKeysCell> held_keys{};
     };
 
     struct FactoryGrants {
@@ -325,6 +328,8 @@ public:
     void on(const UiRequest::SetIniKey& req, const UiRequest::Head& head);
 
     void on(const UiRequest::Rescue& req, const UiRequest::Head& head);
+
+    void on(const UiRequest::SetNicLink& req, const UiRequest::Head& head);
     void misrouted(const UiRequest& m) noexcept;
 
     void on(const proto::LinkEvent::ReadyEdge& e) noexcept;
@@ -849,8 +854,8 @@ struct OwnerBorrows {
     ShareGrantCell& share_grant;
     infra::OptRef<svc::NicControlInbox> nic{};
     MainLogLane& log_lane;
-    infra::OptRef<pcm::CompanionHost::Binds> companion_binds{};
-    infra::OptRef<ServicesViewCell> services_view{};
+    pcm::CompanionHost::Binds& companion_binds;
+    ServicesViewCell& services_view;
     HostSettingsPaths host_paths{};
     SlotOccupancyCell& slot_occupancy;
     BootcoreCell& bootcore;
@@ -858,6 +863,7 @@ struct OwnerBorrows {
     LoadChoiceCell& load_choice;
     UartViewCell& uart_view;
     svc::input::InputRulesCell& input_rules;
+    infra::OptRef<const input::HeldKeysCell> held_keys{};
 
     CoreBay& bay;
     const BayReleasesCell& bay_releases;

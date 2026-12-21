@@ -11,7 +11,7 @@ bool LauncherScreen::raise_() noexcept {
         return false;
     lease_ = *lease;
     drop_owed_ = false;
-    ++raises_;
+    raises_.add();
     return true;
 }
 
@@ -35,7 +35,7 @@ void LauncherScreen::serve() noexcept {
     TASTY_SEAT_BODY(LauncherScreen);
     retry_drop_();
     LauncherState s{};
-    const std::uint32_t applies = w_.video_stats.sample().value.applies;
+    const infra::Tally applies = w_.video_stats.sample().value.applies;
     if (seen_.take_if_changed(w_.state, s)) {
         w_.fb.hold(s.scanout_owned);
         const bool new_claim = s.owns_screen

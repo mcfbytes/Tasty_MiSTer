@@ -21,6 +21,7 @@
 #include "proto/types.h"
 #include "svc/disc/disc_identity.h"
 #include "svc/nic_link.h"
+#include "svc/types.h"
 
 namespace mister::cores {
 
@@ -92,6 +93,11 @@ public:
     }
 
     [[nodiscard]] virtual bool boot_screen() { return true; }
+
+    [[nodiscard]] virtual bool key_held(svc::EvdevCode code) {
+        (void)code;
+        return false;
+    }
 
     [[nodiscard]] virtual bool start_nic(svc::NicLink link) {
         (void)link;

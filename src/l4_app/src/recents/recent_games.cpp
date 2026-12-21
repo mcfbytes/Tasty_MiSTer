@@ -141,7 +141,7 @@ std::string RecentGames::core_image_of(const svc::Vfs& files, std::string_view c
 
 void RecentGames::read_sources_(const svc::Vfs& files, RecentsStore& recents) {
     sources_.clear();
-    files_read_ = 0;
+    files_read_ = {};
     svc::ScanFilter cfg;
     cfg.extensions = "CFG";
     cfg.directories = false;
@@ -190,7 +190,7 @@ void RecentGames::read_sources_(const svc::Vfs& files, RecentsStore& recents) {
             .entries = recents.load(f.core, RecentsStore::ListId::of(f.row))
         };
         sources_.push_back(std::move(s));
-        ++files_read_;
+        files_read_.add();
     }
 }
 
@@ -220,7 +220,7 @@ void RecentGames::reread_source_(
         );
         if (m)
             s.mtime = *m;
-        ++rereads_;
+        rereads_.add();
         found = true;
     }
     if (found) {
@@ -237,7 +237,7 @@ void RecentGames::reread_source_(
         .mtime = m ? *m : std::chrono::sys_seconds{},
         .entries = recents.load(core, id)
     };
-    ++rereads_;
+    rereads_.add();
     if (s.entries.empty())
         return;
     sources_.push_back(std::move(s));

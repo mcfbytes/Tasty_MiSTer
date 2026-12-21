@@ -9,6 +9,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::os {
 
@@ -34,7 +35,7 @@ public:
 
     [[nodiscard]] std::size_t capacity() const noexcept { return region_.size(); }
 
-    [[nodiscard]] std::uint32_t truncations() const noexcept { return truncations_; }
+    [[nodiscard]] infra::Tally truncations() const noexcept { return truncations_; }
 
 private:
     explicit ProcessTitle(std::span<char> region) noexcept : region_(region) {}
@@ -42,7 +43,7 @@ private:
     void write(std::string_view title) noexcept;
 
     std::span<char> region_{};
-    std::uint32_t truncations_ = 0;
+    infra::Tally truncations_{};
 };
 
 }

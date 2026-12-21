@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "hal/spi_transport.h"
 #include "proto/link/block_poll_route.h"
 #include "proto/block_roles.h"
@@ -35,11 +36,11 @@ public:
             }
         };
 
-        std::uint32_t passes = 0;
-        std::uint32_t served = 0;
-        std::uint32_t errors = 0;
-        std::uint32_t deferred = 0;
-        std::uint32_t sectors = 0;
+        infra::Tally passes{};
+        infra::Tally served{};
+        infra::Tally errors{};
+        infra::Tally deferred{};
+        infra::Tally sectors{};
         Retirements idle_retirements{};
         std::uint16_t err_code = 0;
     };
@@ -66,7 +67,7 @@ public:
 
     void bind_sector_floor(SectorFloor floor) noexcept { floor_ = floor; }
 
-    [[nodiscard]] std::uint32_t osd_claims() const noexcept { return counters_.sectors; }
+    [[nodiscard]] infra::Tally osd_claims() const noexcept { return counters_.sectors; }
 
 private:
     enum class PollLife : std::uint8_t { Polling, Retired };

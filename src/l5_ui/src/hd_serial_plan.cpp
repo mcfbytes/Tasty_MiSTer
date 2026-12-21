@@ -286,9 +286,7 @@ bool HdSerialPlan::capable_() const noexcept {
 }
 
 void HdSerialPlan::adopt_() {
-    if (!ctx_.core)
-        return;
-    const std::optional<app::UartView>& live = ctx_.core->uart();
+    const std::optional<app::UartView>& live = ctx_.core.uart();
     if (!live)
         return;
     if (seen_

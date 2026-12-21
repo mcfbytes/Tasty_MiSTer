@@ -106,7 +106,7 @@ Ex<ISaveChannel::Mount> SaveChannel::mount_at(SaveRow row) {
     const SavePartition& p = infra::at_index(store_->partitions(), row);
     auto path = store_->path_for(p.name);
     if (!path) {
-        ++name_refusals_;
+        name_refusals_.add();
         return std::unexpected(path.error());
     }
     SaveOrder& o = *order;
@@ -189,9 +189,9 @@ void SaveChannel::note_layout(const ILayoutKeySource& live) noexcept {
 void SaveChannel::note_attached(proto::SlotIndex, bool exists, proto::FileSize) noexcept {
     TASTY_SEAT_BODY(SaveChannel);
     if (exists) {
-        ++opens_;
+        opens_.add();
     } else {
-        ++open_failures_;
+        open_failures_.add();
     }
 }
 

@@ -223,7 +223,7 @@ public:
         }
 
         detail::FileKind kind = detail::FileKind::Real;
-        std::optional<std::uint64_t> fixed;
+        std::optional<FileSize> fixed;
 
         if (istarts_with(full, "/dev/shm/")) {
 
@@ -231,7 +231,7 @@ public:
         } else if (S_ISBLK(st.st_mode) || (st.st_rdev != 0 && st.st_size == 0)) {
 
             kind = detail::FileKind::BlockDev;
-            const Ex<std::uint64_t> bytes = os::BlockDevice::borrow(fd.get()).size_bytes();
+            const Ex<FileSize> bytes = os::BlockDevice::borrow(fd.get()).size_bytes();
             if (!bytes)
                 return std::unexpected(bytes.error());
             fixed = *bytes;

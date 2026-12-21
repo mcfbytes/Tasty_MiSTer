@@ -91,6 +91,12 @@ struct MinimigConfig {
 
     [[nodiscard]] bool drive_named(Drive drive) const noexcept;
 
+    [[nodiscard]] std::string_view drive_image(Drive drive) const noexcept;
+
+    void set_drive_image(Drive drive, std::string_view path) noexcept;
+
+    [[nodiscard]] bool unit_enabled(Drive unit) const noexcept;
+
     [[nodiscard]] SummaryText summary_line() const noexcept;
 
     [[nodiscard]] InfoText info_line() const noexcept;

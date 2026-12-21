@@ -467,9 +467,7 @@ void home(Sess& x) {
 void test_cli_play() {
     const char* const av[] = {"tasty", "play", "/m/a.fm2", "--rom", "/r/a.nes", "--stay"};
     const auto a = fw::parse_tasty_args(std::span<const char* const>(av));
-    CHECK(a.has_value());
-    if (!a)
-        return;
+    REQUIRE(a.has_value());
     CHECK(a->verb == fw::TastyVerb::Play);
     CHECK(a->movie.view() == "/m/a.fm2");
     CHECK(a->rom.view() == "/r/a.nes");
@@ -502,9 +500,7 @@ void test_cli_record_options() {
                               "half",  "--every",   "4",     "--from",   "10",    "--to",
                               "20",    "--segment", "32M"};
     const auto a = fw::parse_tasty_args(std::span<const char* const>(av));
-    CHECK(a.has_value());
-    if (!a)
-        return;
+    REQUIRE(a.has_value());
     CHECK(a->rec.codec == app::capture::RecCodec::Zmbv);
     CHECK(a->rec.motion == app::capture::RecMotion::Full);
     CHECK(a->rec.scale == app::capture::RecScale::Half);
@@ -592,9 +588,7 @@ void test_cli_record_options() {
 
 void test_session_passes_record_options() {
     Tmp t("/tasty_tasty_recopt_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     const std::string media = t.p("media");
     const std::string fat = media + "/fat";
     CHECK(::mkdir(media.c_str(), 0755) == 0);
@@ -782,9 +776,7 @@ void test_splash_refuses_a_framebuffer_its_aperture_cannot_name() {
         hal::RegionId::VideoFb
     );
     const auto region = de10.resolve(fb.phys, fb.len, std::string(fb.name).c_str());
-    CHECK(region.has_value());
-    if (!region)
-        return;
+    REQUIRE(region.has_value());
     std::vector<std::byte> backing(region->region().len);
     fw::TastySplash splash;
     const SeatScope seat{SeatTag::Ui};
@@ -863,9 +855,7 @@ void test_splash_sends_its_pixels_at_their_core_address() {
 void test_splash_on_the_de25_asks_the_block() {
     const hal::BoardProfile& de25 = hal::kDe25Profile;
     const auto region = hal::BoardRegions::aperture_region(de25.regions, hal::RegionId::VideoFb);
-    CHECK(region.has_value());
-    if (!region)
-        return;
+    REQUIRE(region.has_value());
     std::vector<std::byte> backing(region->region().len);
     fw::TastySplash splash;
     const SeatScope seat{SeatTag::Ui};
@@ -990,9 +980,7 @@ void test_lock_unlink() {
     CHECK(!t.root.empty());
     const fw::TastyRuntime rt = runtime_in(t.root);
     auto fd = fw::TastyOwnerLock::take(rt.paths);
-    CHECK(fd.has_value());
-    if (!fd)
-        return;
+    REQUIRE(fd.has_value());
     CHECK(fd->write_pid(*os::ProcessId::of(4242)).has_value());
     const fw::TastyStatusFile status{rt.paths};
     CHECK(status.write("x\n").has_value());
@@ -1030,9 +1018,7 @@ void test_two_owner_locks_over_different_paths_coexist() {
 
 void test_status_tmp_path_is_not_clipped() {
     Tmp t("/tasty_tasty_stmp_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     std::string dir = t.root;
     std::vector<std::string> made;
     while (dir.size() < 300) {
@@ -1041,9 +1027,7 @@ void test_status_tmp_path_is_not_clipped() {
         made.push_back(dir);
     }
     auto paths = fw::TastyPaths::in(dir);
-    CHECK(paths.has_value());
-    if (!paths)
-        return;
+    REQUIRE(paths.has_value());
     CHECK(paths->status.size() >= 300);
     CHECK(fw::TastyStatusFile{*paths}.write("x\n").has_value());
     struct stat st{};
@@ -1057,9 +1041,7 @@ void test_status_tmp_path_is_not_clipped() {
         (void)::rmdir(it->c_str());
 
     auto capped = fw::TastyPaths::in("/tmp");
-    CHECK(capped.has_value());
-    if (!capped)
-        return;
+    REQUIRE(capped.has_value());
     CHECK(capped->status.assign(std::string(1020, 'x')));
     const auto over = capped->status_tmp();
     CHECK(!over.has_value());
@@ -1082,9 +1064,7 @@ void test_prepare_record_stem() {
     app::PathText rec{};
     CHECK(rec.assign(t.root));
     const auto out = fw::tasty_prepare_record(rec, "/media/fat/tas/klmz3-smb.fm2");
-    CHECK(out.has_value());
-    if (!out)
-        return;
+    REQUIRE(out.has_value());
     CHECK(out->view().find("klmz3-smb") != std::string_view::npos);
     CHECK(out->view().find(t.root) != std::string_view::npos);
 }
@@ -1145,9 +1125,7 @@ void test_resolve_relative() {
     CHECK(a.movie.assign("m.fm2"));
     const auto resolved = fw::tasty_resolve_args(a);
     CHECK(::chdir(old) == 0);
-    CHECK(resolved.has_value());
-    if (!resolved)
-        return;
+    REQUIRE(resolved.has_value());
     CHECK(resolved->movie.view().find(t.root) != std::string_view::npos);
     CHECK(resolved->movie.view().find("m.fm2") != std::string_view::npos);
 }
@@ -1156,9 +1134,7 @@ void test_info_missing() {
     Tmp t("/tasty_tasty_info_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     CHECK(fw::tasty_info_movie(*vfs, "missing.fm2") == fw::tasty::Exit::Code::Refused);
 }
 
@@ -1205,9 +1181,7 @@ void test_info_frames_and_rerecords() {
     Tmp t("/tasty_tasty_inf2_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     const std::string
         movie = "version 3\nromChecksum base64:AAAAAAAAAAAAAAAAAAAAAA==\nrerecordCount 5\n"
                 "port0 1\nport1 0\nport2 0\n|0|........|||\n|0|........|||\n|0|.......A|||\n";
@@ -1231,9 +1205,7 @@ void test_info_reads_an_overlong_header_line_as_the_feeder_does() {
         Tmp t("/tasty_tasty_ovl_");
         CHECK(!t.root.empty());
         auto vfs = svc::VfsTestAccess::create_at(t.root);
-        CHECK(vfs.has_value());
-        if (!vfs)
-            return;
+        REQUIRE(vfs.has_value());
         std::string tail = rerecord;
         tail.append(241, ' ');
         tail.push_back('X');
@@ -1252,9 +1224,7 @@ void test_info_reads_an_overlong_header_line_as_the_feeder_does() {
         Tmp t("/tasty_tasty_ovl2_");
         CHECK(!t.root.empty());
         auto vfs = svc::VfsTestAccess::create_at(t.root);
-        CHECK(vfs.has_value());
-        if (!vfs)
-            return;
+        REQUIRE(vfs.has_value());
         std::string tail = rerecord;
         tail.append(242, ' ');
         tail.push_back('X');
@@ -1274,9 +1244,7 @@ void test_info_reads_an_unterminated_last_header_line() {
     Tmp t("/tasty_tasty_tail_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     CHECK(t.put(
         "m.fm2",
         std::string("version 3\n")
@@ -1298,9 +1266,7 @@ void test_check_missing() {
     Tmp t("/tasty_tasty_ckm_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     CHECK(
         fw::tasty_check_movie(*vfs, fw::TastyFiles{.movie = "missing.fm2", .rom = "r.nes"})
         == fw::tasty::Exit::Code::Refused
@@ -1346,9 +1312,7 @@ void test_stop_owner_signaled() {
             comm[n - 1] = '\0';
     }
     const auto owner = os::ProcessName::of(comm);
-    CHECK(owner.has_value());
-    if (!owner)
-        return;
+    REQUIRE(owner.has_value());
     rt.owner = *owner;
     auto lock = fw::TastyOwnerLock::take(rt.paths);
     CHECK(lock.has_value());
@@ -1380,9 +1344,7 @@ void test_rec_start_checks_the_owner() {
             comm[n - 1] = '\0';
     }
     const auto owner = os::ProcessName::of(comm);
-    CHECK(owner.has_value());
-    if (!owner)
-        return;
+    REQUIRE(owner.has_value());
     rt.owner = *owner;
     const fw::TastyClient named{rt.paths, rt.owner};
     CHECK(named.joins_owner());
@@ -1409,9 +1371,7 @@ void test_stop_stale_pid() {
 
 void test_load_edge_rereads_geometry() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     app::IdentityLatch ident{};
     publish_id(ident, "NES");
     fw::TastySink sink{*r.pump, infra::OptRef<const app::IdentityLatch>{ident}};
@@ -1437,14 +1397,12 @@ void test_load_edge_rereads_geometry() {
     CHECK(g.valid);
     CHECK(g.rate == app::FrameTicks::plausible(svc::video::FabricTicks{1'663'934}));
     CHECK(g.core_seq == app::CoreEdgeSeq{3});
-    CHECK_EQ(r.pump->stats().edges, 1u);
+    CHECK_EQ(r.pump->stats().edges, infra::Tally{1});
 }
 
 void test_load_edge_sets_name_identity_then_edge() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     app::IdentityLatch ident{};
     {
         const SeatScope rt{SeatTag::RT};
@@ -1474,22 +1432,18 @@ void test_load_edge_sets_name_identity_then_edge() {
 
 void test_unhandled_events_are_counted_silently() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     fw::TastySink sink{*r.pump, {}};
     const SeatScope ui{SeatTag::Ui};
     sink.deliver(infra::make<app::Event>(app::Event::SdActivity{}, app::Event::Head{}));
     sink.deliver(infra::make<app::Event>(app::Event::InfoRequest{}, app::Event::Head{}));
-    CHECK_EQ(sink.event_unhandled_drops(), 2u);
-    CHECK_EQ(sink.event_misrouted(), 0u);
+    CHECK_EQ(sink.event_unhandled_drops(), infra::Tally{2});
+    CHECK_EQ(sink.event_misrouted(), infra::Tally{0});
 }
 
 void test_start_waits_for_video_edge() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
@@ -2033,9 +1987,7 @@ void test_rec_only_a_stopped_recording_after_it_started_is_clean() {
 
 void test_a_recorded_replay_reports_a_failure_while_it_runs() {
     Tmp t("/tasty_tasty_recrep_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     Sess x;
     app::PathText cap{};
     CHECK(cap.assign(t.p("cap")));
@@ -2067,9 +2019,7 @@ void test_a_recorded_replay_reports_a_failure_while_it_runs() {
 
 void test_a_recorded_replay_reports_a_failure_as_it_closes() {
     Tmp t("/tasty_tasty_recrepc_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     Sess x;
     app::PathText cap{};
     CHECK(cap.assign(t.p("cap")));
@@ -2215,9 +2165,7 @@ void test_stale_generation() {
     Tmp t("/tasty_tasty_gen_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     Sess x{&*vfs};
     x.args = play_args();
     (void)x.args.movie.assign("m.fm2");
@@ -2256,9 +2204,7 @@ struct SeedRun {
 SeedRun seed_run(const Tmp& t, const char* save) {
     SeedRun out{};
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return out;
+    REQUIRE_OR(vfs.has_value(), out);
     Sess x{&*vfs};
     x.args.save.emplace();
     (void)x.args.save->assign(save);
@@ -2277,9 +2223,7 @@ SeedRun seed_run(const Tmp& t, const char* save) {
 
 void test_save_seed_copied() {
     Tmp t("/tasty_tasty_seed_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     std::string bytes(8192, '\0');
     for (std::size_t i = 0; i < bytes.size(); ++i)
         bytes[i] = static_cast<char>(i * 7u + 3u);
@@ -2302,9 +2246,7 @@ void test_save_seed_copied() {
 
 void test_save_seed_refusals() {
     Tmp t("/tasty_tasty_seedno_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     const SeedRun missing = seed_run(t, "absent.sav");
     CHECK_EQ(missing.plays, 0u);
     CHECK_EQ(missing.exit_code, 1);
@@ -2375,9 +2317,7 @@ void test_status_frames_total() {
 
 void expect_scale_sentence(std::uint8_t fell, const char* warn, const char* needle) {
     Tmp t("/tasty_tasty_sc_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     const fw::TastyRuntime rt = runtime_in(t.root);
     const std::string st = t.p("status");
     app::capture::EncodeStatusCell enc{};
@@ -2416,9 +2356,7 @@ void expect_scale_sentence(std::uint8_t fell, const char* warn, const char* need
 
 void test_status_scale_step_warns_per_recording() {
     Tmp t("/tasty_tasty_sg_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     const fw::TastyRuntime rt = runtime_in(t.root);
     const std::string st = t.p("status");
     app::capture::EncodeStatusCell enc{};
@@ -2477,9 +2415,7 @@ void test_status_scale_step_warns_once() {
 
 void test_status_scale_return_is_said() {
     Tmp t("/tasty_tasty_sr_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     const fw::TastyRuntime rt = runtime_in(t.root);
     const std::string st = t.p("status");
     app::capture::EncodeStatusCell enc{};
@@ -2543,9 +2479,7 @@ void test_check_exits() {
     Tmp t("/tasty_tasty_ck_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     std::string gmv(64, '\0');
     std::memcpy(gmv.data(), "Gens Movie TEST", 15);
     gmv[0x0F] = 'A';
@@ -2658,9 +2592,7 @@ void test_nes_bk2_check_header_forms() {
     Tmp t("/tasty_tasty_nesbk2_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     std::string body(64, '\0');
     for (std::size_t i = 0; i < body.size(); ++i)
         body[i] = static_cast<char>(i * 7u + 3u);
@@ -2721,9 +2653,7 @@ void test_bk2_sniff() {
     Tmp t("/tasty_tasty_bk2_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     CHECK(write_bk2(t.p("snes.bk2"), "SNES"));
     CHECK(write_bk2(t.p("gen.bk2"), "GEN"));
     CHECK(write_bk2(t.p("psx.bk2"), "PSX"));
@@ -2785,9 +2715,7 @@ void test_bk2_unknown_platform_refused() {
     Tmp t("/tasty_tasty_bk2u_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     CHECK(write_bk2(t.p("n64.bk2"), "N64"));
     CHECK(t.put("r.nes", "xxxx"));
     const char*
@@ -2828,9 +2756,7 @@ void test_cli_run_flags() {
         "--strict"
     };
     const auto a = fw::parse_tasty_args(std::span<const char* const>(av));
-    CHECK(a.has_value());
-    if (!a)
-        return;
+    REQUIRE(a.has_value());
     CHECK(a->stop_at == std::optional<app::MoviePosition>{app::MoviePosition{3600}});
     CHECK(a->linger == std::chrono::seconds{0});
     CHECK(a->strict);
@@ -2932,9 +2858,7 @@ void test_session_direct_video_force() {
     }
     {
         PumpRig pump;
-        CHECK(pump.pump.has_value());
-        if (!pump.pump)
-            return;
+        REQUIRE(pump.pump.has_value());
         const char* ini = "[MiSTer]\ndirect_video=1\nvideo_mode=8\n";
         pump.video_ini.publish(ini);
         app::RunPolicy policy{};
@@ -3001,9 +2925,7 @@ void test_front_policy_reaches_the_device_block() {
 
 void test_strict_rec_start_waits_for_the_ini() {
     PumpRig pump;
-    CHECK(pump.pump.has_value());
-    if (!pump.pump)
-        return;
+    REQUIRE(pump.pump.has_value());
     pump.video_ini.publish("[MiSTer]\ndirect_video=1\nvideo_mode=8\n");
     app::RunPolicy policy{};
     policy.replay_ini = true;
@@ -3206,13 +3128,9 @@ void publish_running(app::ReplayStatusCell& cell, std::int32_t frame) {
 
 void test_recorded_replay_rereads_the_geometry() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     Tmp t("/tasty_tasty_recgeo_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
@@ -3259,9 +3177,7 @@ void test_recorded_replay_rereads_the_geometry() {
 
 void test_unrecorded_replay_leaves_the_geometry() {
     PumpRig r;
-    CHECK(r.pump.has_value());
-    if (!r.pump)
-        return;
+    REQUIRE(r.pump.has_value());
     fw::TastySink sink{*r.pump, {}};
     Sess x;
     x.w.video = infra::OptRef{*r.pump};
@@ -3395,9 +3311,7 @@ void test_loop_with_record_is_refused() {
     Tmp t("/tasty_tasty_loop_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     fw::TastyArgs a{};
     CHECK(a.movie.assign("m.fm2"));
     app::PathText out{};
@@ -3434,9 +3348,7 @@ void test_ram_fill_is_the_codecs() {
     const auto ff = nes->core().ram_fill_need(Fill::Ff);
     CHECK(ff.has_value() && ff->preferred.v == 2 && ff->allowed == proto::ValueSet{1u << 2});
     const auto needs = nes->core().setting_needs_for({}, Fill::Random);
-    CHECK(needs.has_value());
-    if (!needs)
-        return;
+    REQUIRE(needs.has_value());
     unsigned rows = 0;
     for (const auto& n : needs->view()) {
         if (n.name != ff->name)
@@ -3451,9 +3363,7 @@ void test_prepare_play_lead_rom_and_ram() {
     Tmp t("/tasty_tasty_prep_");
     CHECK(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     const std::string rom = nes_rom_bytes();
     const std::string movie = nes_movie(std::string_view(rom).substr(16));
     CHECK(t.put("m.fm2", movie));
@@ -3615,13 +3525,9 @@ void test_tasty_refusal_round_trips() {
 
 void test_prepare_play_names_its_refusal() {
     Tmp t("/tasty_tasty_t9_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
 
     auto refused = [](auto&& call, fw::TastyRefusal::Why why, std::string_view want) {
         StderrTo err;
@@ -3759,9 +3665,7 @@ void test_prepare_play_names_its_refusal() {
 void test_cli_record_empty() {
     const char* const av[] = {"tasty", "play", "m.fm2", "--record", ""};
     const auto a = fw::parse_tasty_args(std::span<const char* const>(av));
-    CHECK(a.has_value());
-    if (!a)
-        return;
+    REQUIRE(a.has_value());
     CHECK(a->record.has_value() && a->record->empty());
     const char* const none[] = {"tasty", "play", "m.fm2"};
     const auto b = fw::parse_tasty_args(std::span<const char* const>(none));
@@ -3778,13 +3682,9 @@ void test_cli_record_empty() {
 
 void test_rom_search_stop_sentence_end_to_end() {
     Tmp t("/tasty_tasty_stop_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     auto vfs = svc::VfsTestAccess::create_at(t.root);
-    CHECK(vfs.has_value());
-    if (!vfs)
-        return;
+    REQUIRE(vfs.has_value());
     const std::string rom = nes_rom_bytes();
     const std::string movie = nes_movie(std::string_view(rom).substr(16));
     CHECK(t.put("m.fm2", movie));
@@ -3983,9 +3883,7 @@ void test_owner_sighup_keeps_running() {
 
 void test_owner_sigterm_ends_and_homes_once() {
     SharedLaunch n;
-    CHECK(n.p != nullptr);
-    if (n.p == nullptr)
-        return;
+    REQUIRE(n.p != nullptr);
     const ChildEnd end = in_child([&] {
         {
             fw::ReturnHome home{{.probe = true}};
@@ -4411,9 +4309,7 @@ void test_second_sigterm_during_stop_homes_after_exit() {
     if (!marker.ok)
         return;
     ShareMap share;
-    CHECK(share.p != nullptr);
-    if (share.p == nullptr)
-        return;
+    REQUIRE(share.p != nullptr);
     int ready[2] = {-1, -1};
     int gone[2] = {-1, -1};
     if (::pipe(ready) != 0 || ::pipe(gone) != 0) {
@@ -4502,9 +4398,7 @@ void test_stop_wait_timeout_launches_nothing() {
     if (!no_mister_yet())
         return;
     SharedLaunch n;
-    CHECK(n.p != nullptr);
-    if (n.p == nullptr)
-        return;
+    REQUIRE(n.p != nullptr);
     const ChildEnd end = in_child([&] {
         const pid_t z = ::fork();
         if (z < 0)
@@ -4671,16 +4565,12 @@ void test_sigbus_during_stop_does_not_home() {
 
 void test_prepare_fails_when_the_pid_file_cannot_be_written() {
     Tmp t("/tasty_tasty_d4_");
-    CHECK(!t.root.empty());
-    if (t.root.empty())
-        return;
+    REQUIRE(!t.root.empty());
     fw::TastyRuntime rt = runtime_in(t.root);
     CHECK(rt.paths.pid.assign(t.p("missing/pid")));
 
     const auto stock = os::ProcessName::of("tasty-no-stock");
-    CHECK(stock.has_value());
-    if (!stock)
-        return;
+    REQUIRE(stock.has_value());
     rt.stock = *stock;
     fw::TastySession::RecordOnlyRun run{};
     const ChildEnd end = in_child([&] {

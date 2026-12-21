@@ -13,6 +13,7 @@
 #include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/types.h"
 
 namespace mister::os {
 
@@ -35,6 +36,10 @@ struct ByteSize {
 
     friend constexpr auto operator<=>(ByteSize, ByteSize) = default;
 };
+
+constexpr FileSize FileSize::of(ByteSize size) noexcept {
+    return FileSize{size.bytes()};
+}
 
 struct Uptime {
     TASTY_SEAT_EXEMPT(component);

@@ -7,6 +7,9 @@ namespace mister::cores::minimig {
 
 enum class MinimigFact : std::uint8_t {
     DetachFloppies,
+    BindHardDisks,
+    ForceNtsc,
+    ForcePal,
     kCount,
 };
 

@@ -29,7 +29,7 @@ void RomPass::begin(
     slab.edit = proto::StatusEdit::seeded(status);
     slab.bytes = size;
     patches_applied_ = infra::Tally{};
-    patch_errors_ = 0;
+    patch_errors_ = {};
     rom_pending_ = false;
     (void)rom_path_.assign(path);
 }
@@ -140,7 +140,7 @@ void RomPass::apply_patches_(const LoadFacts& slab, infra::OptRef<ICoreWindow> w
             continue;
         std::array<std::byte, sizeof(std::uint32_t)> word{};
         if (auto r = window->read(at, word); !r) {
-            ++patch_errors_;
+            patch_errors_.add();
             break;
         }
         std::array<std::byte, sizeof(std::uint32_t)> diff{};
@@ -149,7 +149,7 @@ void RomPass::apply_patches_(const LoadFacts& slab, infra::OptRef<ICoreWindow> w
             word[i] ^= diff[i];
         }
         if (auto r = window->write(at, word); !r) {
-            ++patch_errors_;
+            patch_errors_.add();
             break;
         }
         patches_applied_.add();

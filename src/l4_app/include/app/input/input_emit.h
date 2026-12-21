@@ -30,9 +30,9 @@
 namespace mister::app::input {
 
 struct InputEmitCounts {
-    std::uint32_t rt_rounds = 0;
-    std::uint32_t rt_errors = 0;
-    std::uint32_t edge_resets = 0;
+    infra::Tally rt_rounds{};
+    infra::Tally rt_errors{};
+    infra::Tally edge_resets{};
 };
 
 struct PadRelayEnds {

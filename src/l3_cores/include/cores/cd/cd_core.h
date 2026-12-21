@@ -77,7 +77,7 @@ public:
         drive_.service_tick(image_sink());
     }
 
-    std::uint32_t wire_faults() const noexcept { return drive_.wire_faults(); }
+    infra::Tally wire_faults() const noexcept { return drive_.wire_faults(); }
 
     [[nodiscard]] bool cdda_capture_armed() const noexcept { return drive_.cdda_capture_armed(); }
 

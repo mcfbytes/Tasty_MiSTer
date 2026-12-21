@@ -31,6 +31,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link_event.h"
 #include "proto/link_op.h"
 #include "proto/save_kind.h"
@@ -43,11 +44,11 @@ class CoreOptionCells final : public ICoreOptionActs {
 
 public:
     struct Tally {
-        std::uint32_t dip_sets = 0;
-        std::uint32_t dip_saves = 0;
-        std::uint32_t config_loads = 0;
-        std::uint32_t option_sets = 0;
-        std::uint32_t link_op_misrouted = 0;
+        infra::Tally dip_sets{};
+        infra::Tally dip_saves{};
+        infra::Tally config_loads{};
+        infra::Tally option_sets{};
+        infra::Tally link_op_misrouted{};
     };
 
     struct SaveAnswer {

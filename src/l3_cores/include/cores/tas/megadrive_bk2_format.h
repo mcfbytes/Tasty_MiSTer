@@ -27,10 +27,26 @@ public:
     using Sys = MegaDriveMovieCodec::Sys;
     using Layout = MegaDriveMovieCodec::Layout;
 
-    static constexpr std::array<JoyBit, 12> kPadBit{3, 2, 1, 0, 4, 5, 6, 7, 9, 10, 11, 8};
-    static constexpr std::string_view kPadMnemonic = "UDLRABCSXYZM";
-    static constexpr std::array<std::string_view, 12>
-        kPadName{"Up", "Down", "Left", "Right", "A", "B", "C", "Start", "X", "Y", "Z", "Mode"};
+    struct PadName {
+        std::string_view name;
+        char mnemonic;
+        JoyBit bit;
+    };
+
+    static constexpr std::array<PadName, 12> kPadNames{
+        {{"Up", 'U', 3},
+         {"Down", 'D', 2},
+         {"Left", 'L', 1},
+         {"Right", 'R', 0},
+         {"A", 'A', 4},
+         {"B", 'B', 5},
+         {"C", 'C', 6},
+         {"Start", 'S', 7},
+         {"X", 'X', 9},
+         {"Y", 'Y', 10},
+         {"Z", 'Z', 11},
+         {"Mode", 'M', 8}}
+    };
 
     static constexpr std::string_view kPlatformName = "GEN";
 
@@ -59,8 +75,8 @@ public:
 
 consteval bool megadrive_pad_bits_are_a_permutation() {
     proto::JoyMask seen{};
-    for (const JoyBit b : MegaDriveBk2Format::kPadBit)
-        seen = seen.with(b.mask());
+    for (const MegaDriveBk2Format::PadName& p : MegaDriveBk2Format::kPadNames)
+        seen = seen.with(p.bit.mask());
     return seen == proto::JoyMask{0xFFFu};
 }
 
@@ -68,6 +84,5 @@ static_assert(
     megadrive_pad_bits_are_a_permutation(),
     "the BK2 Genesis pad map is a permutation of JoyMask bits 0-11"
 );
-static_assert(MegaDriveBk2Format::kPadMnemonic.size() == MegaDriveBk2Format::kPadBit.size());
 
 }

@@ -31,19 +31,19 @@ void ScanoutRelay::step(Wire wire) noexcept {
 }
 
 void ScanoutRelay::refuse_(UioBurst& burst) noexcept {
-    ++refused_;
+    refused_.add();
     burst.ok = false;
     burst.count = 0;
 }
 
 void ScanoutRelay::emit_(UioBurst& burst) noexcept {
     burst.ok = true;
-    ++bursts_;
+    bursts_.add();
 
     hal::Selected cs(link_, hal::ChipSelect::Io);
     round_words_.charge(kBeat);
     if (auto r = link_.transfer(burst.opcode); !r) {
-        ++failures_;
+        failures_.add();
         burst.ok = false;
         return;
     }
@@ -51,7 +51,7 @@ void ScanoutRelay::emit_(UioBurst& burst) noexcept {
         round_words_.charge(kBeat);
         auto r = link_.transfer(burst.words[i]);
         if (!r) {
-            ++failures_;
+            failures_.add();
             burst.ok = false;
             return;
         }

@@ -5,12 +5,17 @@
 #include "cores/x86/hdd_table.h"
 #include "proto/types.h"
 #include "svc/disk_geometry.h"
+#include "svc/disk_image.h"
 
 namespace mister::cores::x86 {
 
 class HddTableRule final : public ide::IGeometryRule {
 public:
-    [[nodiscard]] constexpr svc::DiskGeometry guess(proto::FileSize image) const noexcept override {
+    [[nodiscard]] svc::DiskGeometry guess(svc::IDiskImage& image) const noexcept override {
+        return of_size(image.size());
+    }
+
+    [[nodiscard]] static constexpr svc::DiskGeometry of_size(proto::FileSize image) noexcept {
         if (const auto row = hdd_shape_of_size(image))
             return svc::DiskGeometry{{}, row->heads, row->sectors};
         if (image > kMaxChsBytes)

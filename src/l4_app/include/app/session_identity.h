@@ -38,6 +38,8 @@ struct SessionIdentity {
 
     std::span<const cores::FileSlot> slots{};
 
+    std::string_view home_dir{};
+
     GameId game_id{};
 
     [[nodiscard]] constexpr const cores::HostPolicy& policy() const noexcept {
@@ -46,7 +48,8 @@ struct SessionIdentity {
 };
 
 [[nodiscard]] inline std::string_view home_name(const SessionIdentity& id) noexcept {
-    return id.setname_same_dir ? id.conf_name.view() : id.core.view();
+    const std::string_view name = id.setname_same_dir ? id.conf_name.view() : id.core.view();
+    return !id.home_dir.empty() && name == id.conf_name.view() ? id.home_dir : name;
 }
 
 }

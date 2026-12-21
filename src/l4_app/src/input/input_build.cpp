@@ -103,9 +103,9 @@ bool InputBuild::rebind_round() {
 
 InputBuild::Counts InputBuild::counts() const noexcept {
     Counts c{};
-    c.enumerate_failures = n_enum_fail_.get();
-    c.devices = en_.stats().devices;
-    c.rejected = en_.rejected_nodes();
+    c.enumerate_failures = infra::Tally{n_enum_fail_.get()};
+    c.devices.set(infra::Tally{en_.stats().devices});
+    c.rejected = infra::Tally{en_.rejected_nodes()};
     c.rebuilds_done = rebuilds_done_;
     c.rebuilds_refused = rebuilds_refused_;
     return c;

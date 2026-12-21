@@ -79,7 +79,7 @@ void ConfigSlotsPage::ask_slot(cores::ConfigSlot slot) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 std::optional<cores::ConfigSlot> ConfigSlotsPage::slot_at(OsdRow row) const noexcept {

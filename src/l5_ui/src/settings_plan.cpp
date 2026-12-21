@@ -888,9 +888,9 @@ bool SettingsPlan::core_scope_() const noexcept {
 
 void SettingsPlan::resolve_core_() {
     TASTY_SEAT_BODY(SettingsPlan);
-    if (!ctx_.session.core_loaded || ctx_.session.front_end || !ctx_.identity)
+    if (!ctx_.session.core_loaded || ctx_.session.front_end)
         return;
-    const std::optional<app::SessionIdentity> held = ctx_.identity->copy();
+    const std::optional<app::SessionIdentity> held = ctx_.identity.copy();
     if (!held || held->core.empty())
         return;
     svc::IniCoreName name;
@@ -1257,7 +1257,7 @@ Transition SettingsPlan::NoteRow::select(const RowCx&) {
         plan_.refusals_.add();
 
     if (verb_ == SettingVerb::LockNow && plan_.can_lock_now_()) {
-        plan_.ctx_.menu_lock->lock_now();
+        plan_.ctx_.menu_lock.lock_now();
         return Transition::close_all();
     }
     if (verb_ == SettingVerb::LinuxConsole && plan_.can_open_console_()) {
@@ -1269,7 +1269,7 @@ Transition SettingsPlan::NoteRow::select(const RowCx&) {
 bool SettingsPlan::can_lock_now_() const noexcept {
     TASTY_SEAT_BODY(SettingsPlan);
     const MenuLockKnobs& k = ctx_.menu.lock;
-    return ctx_.menu_lock && k.locked() && k.unlocked_for == std::chrono::seconds::zero();
+    return k.locked() && k.unlocked_for == std::chrono::seconds::zero();
 }
 
 bool SettingsPlan::can_open_console_() const noexcept {

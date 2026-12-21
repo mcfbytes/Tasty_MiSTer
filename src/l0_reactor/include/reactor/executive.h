@@ -13,6 +13,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/rt_latency.h"
+#include "infra/tally.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/unique_fd.h"
@@ -77,13 +78,13 @@ public:
 
     [[nodiscard]] bool run_entered() const noexcept { return entered_.generation().held(); }
 
-    [[nodiscard]] std::uint32_t caller_pass_refusals() const noexcept {
+    [[nodiscard]] infra::Tally caller_pass_refusals() const noexcept {
         return caller_pass_refusals_;
     }
 
     static constexpr std::uint8_t kClaimStreakMax = 4;
 
-    std::uint32_t claim_yields() const noexcept { return claim_yields_; }
+    infra::Tally claim_yields() const noexcept { return claim_yields_; }
 
     Executive(Executive&&) noexcept;
     Executive(const Executive&) = delete;
@@ -114,7 +115,7 @@ private:
 
     ServiceTable services_{};
     infra::IndexedArray<RowState, kMaxServices, ServiceSlot> rows_{};
-    std::uint32_t claim_yields_ = 0;
+    infra::Tally claim_yields_{};
     infra::OptRef<CoreState> core_state_;
     TickNo tick_count_{};
     TickDeadline tick_ = TickDeadline::held();
@@ -132,7 +133,7 @@ private:
     Ex<void> fault_{};
 
     xthread::Telemetry<bool> entered_{};
-    std::uint32_t caller_pass_refusals_ = 0;
+    infra::Tally caller_pass_refusals_{};
 
     xthread::WakeFlag::Cursor stop_seen_;
 };

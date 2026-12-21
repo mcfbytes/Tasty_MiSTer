@@ -139,7 +139,7 @@ Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss) {
     }
 
     if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
-        ++span_warnings_;
+        span_warnings_.add();
 
     if (auto m = map_slots(ss, mapped_); !m)
         return m;
@@ -160,7 +160,7 @@ Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss) {
     }
 
     if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
-        ++span_warnings_;
+        span_warnings_.add();
     if (auto m = map_slots(ss, mapped_); !m)
         return m;
     window_ = ss;
@@ -199,12 +199,12 @@ Ex<void> SaveStateEngine::scan_slots() {
         auto w = env_.files.write_all_sync(path_for(slot), payload);
         if (!w) {
 
-            ++write_failures_;
+            write_failures_.add();
             if (!first_error)
                 first_error = w.error();
             continue;
         }
-        ++saves_written_;
+        saves_written_.add();
     }
 
     if (first_error)

@@ -57,7 +57,7 @@ bool CoreSession::can_advance_(CoreSession::SessionStep step) const noexcept {
 }
 
 Ex<void> CoreSession::refused_() {
-    ++refused_steps_;
+    refused_steps_.add();
     return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
 }
 
@@ -214,7 +214,7 @@ Ex<void> CoreSession::apply(const StatusEdit& edit) {
 
 void CoreSession::post(const StatusEdit& edit) noexcept {
     if (!apply(edit))
-        ++deferred_bursts_;
+        deferred_bursts_.add();
 }
 
 Ex<void> CoreSession::pulse(StatusBit bit) {

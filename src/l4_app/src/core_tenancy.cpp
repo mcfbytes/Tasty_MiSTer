@@ -29,8 +29,7 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
 
     if (drop_owed_)
         settle_retire(RetireEnd::Adopt, cx);
-    if (mailbox_)
-        mailbox_->forget();
+    mailbox_.forget();
     switch (a.outcome) {
         case Built::Core:
             break;
@@ -57,7 +56,7 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
 
     const std::optional<xthread::PoolSlot> at = bay_.slot_of(slot);
     if (!at || bay_.at(*at).gen != a.gen || !bay_.at(*at).core) {
-        ++tally_.stale_adopts;
+        tally_.stale_adopts.add();
         release_(slot, a.gen);
         return std::unexpected(slot.refusal(Errc::negotiation, ERR_SITE()));
     }
@@ -77,7 +76,7 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
         (void)disks_->attach(built.disk_servants);
 
     if (built.fed_ring.has_value())
-        (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring));
+        (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring), built.pcm_source);
     const cores::CoreAdopt adopting{
         .session = cx.session,
         .declares_turbo = cx.bindings.declares_turbo()
@@ -99,7 +98,7 @@ void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows, cons
         }
 
         current_->retire();
-        ++tally_.core_shutdowns;
+        tally_.core_shutdowns.add();
 
         if (retiring_.gen.built())
             abandon_retiring_(false, cx.tally);
@@ -142,8 +141,7 @@ void CoreTenancy::settle_retire(RetireEnd end, const TenancyCtx& cx) noexcept {
         return;
     drop_owed_ = false;
 
-    if (discs_)
-        discs_->release();
+    discs_.release();
 
     cx.binder.release_feeder();
     if (retire_logs_) {
@@ -207,7 +205,7 @@ bool CoreTenancy::poll_retiree_(Retiree& r, proto::link::BlockSlots& slots) noex
 
 void CoreTenancy::abandon_retiring_(bool counted, SessionTally& tally) noexcept {
     if (counted) {
-        ++tally_.core_abandons;
+        tally_.core_abandons.add();
         tally.last_error = retiring_.mask.refusal(Errc::timeout, ERR_SITE());
     }
     for (Retiree& a : abandoned_) {

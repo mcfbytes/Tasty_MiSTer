@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "proto/info_window.h"
 #include "ui/glyph_rom.h"
 
@@ -51,16 +52,25 @@ constexpr IconArt kCardFaultArt{
     "................",
 };
 
-constexpr std::array<const IconArt*, infra::ordinal(IndicatorIcon::kCount)> kIcons{
-    &kBlankArt,
-    &kCardArt,
-    &kCardFaultArt
+struct IconRow {
+    IndicatorIcon icon;
+    const IconArt* art;
 };
+
+constexpr std::array<IconRow, infra::ordinal(IndicatorIcon::kCount)> kIcons{{
+    {.icon = IndicatorIcon::None, .art = &kBlankArt},
+    {.icon = IndicatorIcon::Card, .art = &kCardArt},
+    {.icon = IndicatorIcon::CardFault, .art = &kCardFaultArt},
+}};
+static_assert(
+    infra::rows_are_ordinal<infra::ordinal(IndicatorIcon::kCount)>(kIcons, &IconRow::icon),
+    "kIcons: one row per IndicatorIcon, each naming its own icon"
+);
 
 }
 
 const IconArt& icon_art(IndicatorIcon icon) noexcept {
-    return *kIcons[infra::ordinal(icon) < kIcons.size() ? infra::ordinal(icon) : 0];
+    return *kIcons[infra::ordinal(icon) < kIcons.size() ? infra::ordinal(icon) : 0].art;
 }
 
 IndicatorBadge::IndicatorBadge(std::span<const IndicatorCanvas> lines) noexcept {

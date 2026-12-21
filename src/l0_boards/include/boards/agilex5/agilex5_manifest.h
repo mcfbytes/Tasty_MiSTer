@@ -21,7 +21,7 @@ struct CoreManifest {
     hal::CoreName core;
     hal::RbfDigest rbf;
     hal::HpsIoHash hps_io;
-    os::SeekOffset hash_at;
+    os::FileOffset hash_at;
     hal::RefClockHz refclk;
     hal::LwMapGeneration map;
     hal::LwOffset shell;

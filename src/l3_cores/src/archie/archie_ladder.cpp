@@ -23,6 +23,11 @@ static_assert(
     ArchieCore::kRomSlot.below<kLadderCarrySlots>(),
     "the ROM slot's path rides the host's carry"
 );
+static_assert(
+    ArchieCore::kHdd0Slot.below<kLadderCarrySlots>()
+        && ArchieCore::kHdd1Slot.below<kLadderCarrySlots>(),
+    "each hard disk's path rides the host's carry"
+);
 
 }
 
@@ -45,6 +50,10 @@ ArchieLadder::ArchieLadder(const CoreProfile& profile, const LadderContext& ctx)
             if (mount.slot == ArchieCore::kRomSlot && !mount.image.empty()) {
                 rom_path_().assign(mount.image);
                 rung_ = Rung::Bind;
+            } else if (mount.slot == ArchieCore::kHdd0Slot || mount.slot == ArchieCore::kHdd1Slot) {
+                slot_path_(mount.slot).assign(mount.image);
+                pick_ = mount.slot;
+                rung_ = Rung::DiskPick;
             }
             break;
         }
@@ -65,8 +74,14 @@ Ex<bool> ArchieLadder::on_step() {
         case Rung::Hold:
             if (!hold_reset_())
                 return false;
-            rung_ = Rung::Bind;
+            rung_ = Rung::Disk0;
             return false;
+        case Rung::Disk0:
+            return bind_disk_(ArchieCore::kHdd0Slot, Rung::Disk1);
+        case Rung::Disk1:
+            return bind_disk_(ArchieCore::kHdd1Slot, Rung::Bind);
+        case Rung::DiskPick:
+            return pick_ ? bind_disk_(*pick_, Rung::Done) : true;
         case Rung::Bind:
             return bind_rom_();
         case Rung::Rom:
@@ -100,6 +115,21 @@ void ArchieLadder::restore_() {
         ArchieConfig::ConstImage{blob->data(), ArchieConfig::kBytes}
     );
     rom_path_().assign(c.rom_img.view());
+    slot_path_(ArchieCore::kHdd0Slot).assign(c.hdd_img[0].view());
+    slot_path_(ArchieCore::kHdd1Slot).assign(c.hdd_img[1].view());
+}
+
+Ex<bool> ArchieLadder::bind_disk_(IoIndex slot, Rung next) {
+    const std::string& path = slot_path_(slot);
+    if (!path.empty() || pick_) {
+        const auto ordered = order_bind_mount(slot, path);
+        if (!ordered)
+            return std::unexpected(ordered.error());
+        if (!*ordered)
+            return false;
+    }
+    rung_ = next;
+    return rung_ == Rung::Done;
 }
 
 Ex<bool> ArchieLadder::bind_rom_() {

@@ -106,7 +106,7 @@ private:
     BootcodeSum bootcode_sum_{};
     svc::Crc32AccumulatorT<seat_owner::Main> crc_{};
     infra::Tally patches_applied_{};
-    std::uint32_t patch_errors_ = 0;
+    infra::Tally patch_errors_{};
     proto::FileSize cart_bytes_{};
     bool rom_pending_ = false;
 };

@@ -119,7 +119,7 @@ private:
     Edit edit_{};
     Edit saved_{};
     SaveState save_state_ = SaveState::Idle;
-    std::uint32_t armed_failures_ = 0;
+    infra::Tally armed_failures_{};
     infra::Tally refusals_{};
     std::vector<FieldRow> rows_;
     std::vector<std::reference_wrapper<IRow>> refs_;

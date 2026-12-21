@@ -21,6 +21,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 #include "svc/file.h"
 #include "svc/slot_path.h"
@@ -55,7 +56,7 @@ public:
 
     [[nodiscard]] bool matched() const noexcept { return matched_; }
 
-    [[nodiscard]] std::uint32_t markers_cleared() const noexcept { return cleared_; }
+    [[nodiscard]] infra::Tally markers_cleared() const noexcept { return cleared_; }
 
 private:
     enum class Phase : std::uint8_t { Open, Compare, Write, Clear, Done };
@@ -84,7 +85,7 @@ private:
     Phase phase_ = Phase::Open;
     proto::FileOffset off_{};
     proto::FileSize total_{};
-    std::uint32_t cleared_ = 0;
+    infra::Tally cleared_{};
     bool wrote_ = false;
     bool matched_ = false;
     std::optional<Work> work_{};

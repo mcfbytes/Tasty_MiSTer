@@ -11,6 +11,7 @@
 
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/indexed_span.h"
 #include "infra/prelude.h"
 #include "proto/item.h"
@@ -50,7 +51,7 @@ public:
         return std::nullopt;
     }
 
-    [[nodiscard]] std::uint32_t cond_overflows() const noexcept { return cond_overflows_; }
+    [[nodiscard]] infra::Tally cond_overflows() const noexcept { return cond_overflows_; }
 
     [[nodiscard]] bool terminated_early() const noexcept { return terminated_early_; }
 
@@ -61,7 +62,7 @@ private:
     TextSpan name_{};
     std::vector<Item> items_;
     std::vector<TextSpan> spans_;
-    std::uint32_t cond_overflows_ = 0;
+    infra::Tally cond_overflows_{};
     bool terminated_early_ = false;
 };
 

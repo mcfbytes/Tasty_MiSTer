@@ -31,7 +31,7 @@ std::unique_ptr<IReplayStage> ReplayFeeder::make_stage_(IReplayStage::Step::Next
 void ReplayFeeder::refuse_(PlayRefusal why) noexcept {
     last_refusal_ = why.why;
     last_detail_ = why.detail;
-    ++refusals_;
+    refusals_.add();
     active_.reset();
     play_.release_movie();
     const std::string_view setting = play_.report.last_setting;
@@ -75,7 +75,7 @@ bool ReplayFeeder::take_play(const Play& p) noexcept {
     play_.report.last_setting_offered = false;
     play_.report.refusal_path.clear();
     if (active_) {
-        ++refusals_;
+        refusals_.add();
         last_refusal_ = Refusal::Busy;
         last_detail_ = 0;
         w_.diag.appendf("{\"t\":\"tas\",\"k\":\"refused\",\"why\":\"busy\"}");

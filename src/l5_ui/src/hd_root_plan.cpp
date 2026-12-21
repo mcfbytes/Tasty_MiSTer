@@ -192,7 +192,7 @@ void HdRootPlan::walk_(const proto::ItemTable& table, const BuildEnv& env) {
                     .recents = ctx_.recents,
                     .names = ctx_.names,
                     .info = ctx_.info,
-                    .files = ctx_.files,
+                    .files = infra::OptRef<const svc::Vfs>{ctx_.files},
                     .starts = ctx_.slot_starts
                 }
             );
@@ -211,8 +211,7 @@ void HdRootPlan::gate_() noexcept {
     core_settings_ = table_settings_ || has_settings_;
     main_menu_ = ctx_.route.has_value();
 
-    if (ctx_.core)
-        facts_.savestate_live = ctx_.core->savestate_live();
+    facts_.savestate_live = ctx_.core.savestate_live();
 }
 
 const std::optional<proto::BitField>& HdRootPlan::trigger_(ConfigSlotsMode mode) const noexcept {
@@ -243,7 +242,7 @@ Transition HdRootPlan::state_select_(ConfigSlotsMode mode) {
                         .scope = app::CoreScope{env_.conf_gen}
                     });
     if (sent) {
-        ++published_;
+        published_.add();
     } else {
         refusals_.add();
     }
@@ -310,9 +309,9 @@ infra::Tally HdRootPlan::refusals() const noexcept {
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
 }
 
-std::uint32_t HdRootPlan::commands_published() const noexcept {
+infra::Tally HdRootPlan::commands_published() const noexcept {
     TASTY_SEAT_BODY(HdRootPlan);
-    return published_ + (picks_ ? picks_->commands_published() : 0u);
+    return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
 }
 
 bool HdRootPlan::Iconed::shown() const {
@@ -406,7 +405,7 @@ Transition HdRootPlan::reset_yes_() {
     if (!has_reset_ || !push_ask(ctx_.ui_requests, ask)) {
         refusals_.add();
     } else {
-        ++published_;
+        published_.add();
     }
     return Transition::close_all();
 }
@@ -421,7 +420,7 @@ Transition HdRootPlan::main_menu_yes_() {
     if (!ctx_.route || !ctx_.route->on(menu)) {
         refusals_.add();
     } else {
-        ++published_;
+        published_.add();
     }
     return Transition::close_all();
 }

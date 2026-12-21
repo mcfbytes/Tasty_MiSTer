@@ -7,6 +7,7 @@
 
 #include "infra/error.h"
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "infra/prelude.h"
 #include "proto/link_frame.h"
 #include "proto/ps2_frame.h"
@@ -17,20 +18,23 @@ namespace mister::proto {
 enum class Ps2Framing : std::uint8_t { Bytes, ReplyBytes, LePairs, kCount };
 
 struct Ps2StreamFacts {
+    Ps2Stream stream;
     UioOp opcode;
     Ps2Framing framing;
 };
 
 inline constexpr auto kPs2StreamFacts = std::to_array<Ps2StreamFacts>({
-    {.opcode = UioOp::Keyboard, .framing = Ps2Framing::Bytes},
-    {.opcode = UioOp::Keyboard, .framing = Ps2Framing::ReplyBytes},
-    {.opcode = UioOp::Mouse, .framing = Ps2Framing::LePairs},
-    {.opcode = UioOp::Mouse, .framing = Ps2Framing::ReplyBytes},
-    {.opcode = UioOp::Mouse, .framing = Ps2Framing::Bytes},
+    {.stream = Ps2Stream::KeyboardFrame, .opcode = UioOp::Keyboard, .framing = Ps2Framing::Bytes},
+    {.stream = Ps2Stream::KeyboardReply,
+     .opcode = UioOp::Keyboard,
+     .framing = Ps2Framing::ReplyBytes},
+    {.stream = Ps2Stream::MousePacket, .opcode = UioOp::Mouse, .framing = Ps2Framing::LePairs},
+    {.stream = Ps2Stream::MouseReply, .opcode = UioOp::Mouse, .framing = Ps2Framing::ReplyBytes},
+    {.stream = Ps2Stream::MouseBytes, .opcode = UioOp::Mouse, .framing = Ps2Framing::Bytes},
 });
 
 consteval bool ps2_stream_facts_are_ordinal() {
-    if (kPs2StreamFacts.size() != infra::ordinal(Ps2Stream::kCount))
+    if (!infra::rows_are_ordinal(kPs2StreamFacts, &Ps2StreamFacts::stream))
         return false;
     for (const Ps2StreamFacts& row : kPs2StreamFacts)
         if (row.framing == Ps2Framing::kCount)
@@ -38,7 +42,10 @@ consteval bool ps2_stream_facts_are_ordinal() {
     return true;
 }
 
-static_assert(ps2_stream_facts_are_ordinal(), "kPs2StreamFacts is one row per Ps2Stream");
+static_assert(
+    ps2_stream_facts_are_ordinal(),
+    "kPs2StreamFacts is one row per Ps2Stream, each naming its own stream"
+);
 
 [[nodiscard]] constexpr const Ps2StreamFacts& ps2_stream_facts(Ps2Stream s) noexcept {
     return kPs2StreamFacts[infra::ordinal(s)];

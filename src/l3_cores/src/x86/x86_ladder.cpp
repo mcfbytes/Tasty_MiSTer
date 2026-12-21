@@ -6,6 +6,7 @@
 #include <variant>
 
 #include "cores/config_codec.h"
+#include "cores/config_stem.h"
 #include "cores/host_bit_row.h"
 #include "cores/x86/x86_bus_poll.h"
 #include "cores/x86/x86_sys_config.h"
@@ -129,7 +130,7 @@ void X86Ladder::read_paths_() {
     if (!reads_config_ || !profile_.config_codec)
         return;
     const IConfigCodec& codec = *profile_.config_codec;
-    const auto name = codec.file_name(kStartupSlot);
+    const auto name = codec.file_name(ConfigStem{profile_.name}, kStartupSlot);
     if (name.view().empty())
         return;
     const std::string rel = svc::card_rel({svc::kConfigDir, name.view()});

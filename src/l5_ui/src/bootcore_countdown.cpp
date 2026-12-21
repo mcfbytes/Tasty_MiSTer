@@ -18,11 +18,11 @@ bool BootcoreCountdown::tick(PageContext& ctx) {
             load_(ctx);
         return false;
     }
-    if (state_ != State::Waiting || !ctx.bootcore)
+    if (state_ != State::Waiting)
         return false;
     if (!ctx.session.core_loaded || !ctx.session.front_end)
         return false;
-    if (!reader_.take_if_changed(*ctx.bootcore, offer_))
+    if (!reader_.take_if_changed(ctx.bootcore, offer_))
         return false;
     if (offer_.armed && offer_.delay.immediate()) {
         load_(ctx);

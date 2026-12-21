@@ -33,7 +33,7 @@ bool LinkRouter::push(const proto::LinkEvent& e) noexcept {
             break;
     }
     if (!pushed)
-        ++drops_;
+        drops_.add();
     return pushed;
 }
 
@@ -77,7 +77,7 @@ Ex<proto::RxSlabId> LinkRouter::intern(
             break;
     }
     if (!id)
-        ++intern_refusals_;
+        intern_refusals_.add();
     return id;
 }
 

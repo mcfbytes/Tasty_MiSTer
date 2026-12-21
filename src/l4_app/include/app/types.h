@@ -28,6 +28,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 #include "reactor/types.h"
 #include "svc/input/joy_bit.h"
@@ -850,7 +851,7 @@ struct RowAlign {
 };
 
 struct PreludeCompletions {
-    std::uint32_t v = 0;
+    infra::Tally v{};
     friend constexpr bool operator==(PreludeCompletions, PreludeCompletions) = default;
 };
 

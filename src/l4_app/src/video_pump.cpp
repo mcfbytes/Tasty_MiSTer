@@ -155,7 +155,7 @@ void VideoPump::load_filters() {
     std::unique_ptr<svc::video::FilterSet> set = filters_.load(filter_inputs(core->view()));
     scaling_.set_filter_mode(filters_.filter_mode());
     composer_.take_filters(std::move(set));
-    ++stats_.filter_loads;
+    stats_.filter_loads.add();
     publish_scaling_policy();
 }
 
@@ -199,7 +199,7 @@ bool VideoPump::hdmi_sink_detached() const noexcept {
 bool VideoPump::take_fb_cmd(std::string_view) noexcept {
     TASTY_SEAT_BODY(VideoPump);
     const PublishOnExit publish_on_exit{this};
-    ++stats_.fb_cmds_dropped;
+    stats_.fb_cmds_dropped.add();
     return true;
 }
 
@@ -207,12 +207,12 @@ bool VideoPump::take_video_mode(std::string_view spec) noexcept {
     TASTY_SEAT_BODY(VideoPump);
     const PublishOnExit publish_on_exit{this};
     if (spec.empty()) {
-        ++stats_.empty_specs;
+        stats_.empty_specs.add();
         return true;
     }
 
     set_mode_override(spec);
-    ++stats_.routed;
+    stats_.routed.add();
     load_.pending = true;
     return true;
 }
@@ -226,7 +226,7 @@ void VideoPump::on_core_loaded(const VideoLoadIdentity& id, bool front_end) {
 void VideoPump::arm_load_edge(bool front_end) {
     const PublishOnExit publish_on_exit{this};
     i2c_held_ = false;
-    ++stats_.edges;
+    stats_.edges.add();
 
     load_ = LoadEdge{};
     load_.pending = true;
@@ -252,7 +252,7 @@ void VideoPump::on_session_over() {
     if (load_.pending) {
         load_.pending = false;
         load_.filters_pending = false;
-        ++stats_.abandoned;
+        stats_.abandoned.add();
     }
 }
 
@@ -265,7 +265,7 @@ void VideoPump::serve() noexcept {
     service_recovery();
     service_mode_phase();
 
-    ++geo_polls_;
+    geo_polls_.add();
     if (const auto r = video_->poll_resolution(); !r) {
         if (r.error().code != Errc::not_found)
             last_error_ = r.error();
@@ -273,7 +273,7 @@ void VideoPump::serve() noexcept {
     const auto g = video_->resolution_generation();
     if (g != load_.geo_gen_seen) {
         load_.geo_gen_seen = g;
-        ++load_.geo_edges;
+        load_.geo_edges.add();
         publish_core_mode();
         compose_yc();
         service_family_switch();
@@ -314,7 +314,7 @@ void VideoPump::publish_monitoring() noexcept {
 
     GeometryRecord g{};
     const svc::video::VideoSample& s = video_->info();
-    g.valid = load_.geo_edges != 0u || !s.res.empty() || s.active.width != 0u;
+    g.valid = load_.geo_edges != infra::Tally{} || !s.res.empty() || s.active.width != 0u;
     g.fb_en = s.fb_en();
     g.rotated = s.rotated();
     g.res = s.res;
@@ -421,7 +421,7 @@ void VideoPump::service_mode_phase() {
 
 void VideoPump::load_spec_from_ini() {
     load_.ini_read = true;
-    ++stats_.ini_reads;
+    stats_.ini_reads.add();
 
     video_ini_reader_.forget();
     const bool taken = video_ini_reader_.take_if_changed(video_ini_cell_, video_ini_body_);
@@ -460,7 +460,7 @@ void VideoPump::follow_video_ini() {
     const std::string spec_before{spec_.view()};
     if (!video_ini_reader_.take_if_changed(video_ini_cell_, video_ini_body_))
         return;
-    ++stats_.ini_reads;
+    stats_.ini_reads.add();
     project_video_ini();
     if (!before.same_filter_defaults(ini_))
         reseed_filters();
@@ -482,7 +482,7 @@ void VideoPump::reapply_live() {
         return;
     const ModeResolver::Families& fams = resolve_families();
 
-    if (load_.geo_edges != 0
+    if (load_.geo_edges != infra::Tally{}
         && !load_.front_end
         && !load_.clock_fixed()
         && (ini_.vsync_adjust != VsyncAdjust::Off
@@ -561,7 +561,7 @@ const ModeResolver::Families& VideoPump::resolve_families() {
     const ModeResolver::Resolved r = ModeResolver::resolve(facts);
     load_.edid_dvi = r.edid_dvi;
     if (r.default_fell_back)
-        ++stats_.parse_fallbacks;
+        stats_.parse_fallbacks.add();
     if (r.edid_preferred) {
         std::fprintf(
             stderr,
@@ -631,7 +631,7 @@ void VideoPump::service_family_switch() {
         shape.keep_buffered = ini_.scanrate_lock
             && vt::rotation_needs_buffered_scaler(shape.mode, std::nullopt, s);
     }
-    ++stats_.family_switches;
+    stats_.family_switches.add();
     if (const auto r = apply_shaped(fams.of(choice.family), shape); !r) {
         last_error_ = r.error();
         return;
@@ -671,17 +671,17 @@ Ex<void> VideoPump::apply_shaped(const FamilyMode& fm, const ModeShape& shape) {
     } else {
         const auto target = hal::PixelClockMhz::of(clock);
         if (!target) {
-            ++stats_.solve_failures;
+            stats_.solve_failures.add();
             return std::unexpected(Error{Errc::bad_format, ERR_SITE(), fpix_detail(clock)});
         }
 
         const auto plan = pixel_pll_.plan(*target);
         if (!plan) {
-            ++stats_.zero_divider;
+            stats_.zero_divider.add();
             return std::unexpected(Error{Errc::bad_format, ERR_SITE(), fpix_detail(clock)});
         }
         if (plan->approximated)
-            ++stats_.approximated;
+            stats_.approximated.add();
 
         if (!adjusted)
             pll_block = plan->block;
@@ -694,10 +694,10 @@ Ex<void> VideoPump::apply_shaped(const FamilyMode& fm, const ModeShape& shape) {
         wire.vsync_align = false;
     const auto r = video_->apply(m, pll_block, wire);
     if (!r) {
-        ++stats_.stage_failures;
+        stats_.stage_failures.add();
         return r;
     }
-    ++stats_.applies;
+    stats_.applies.add();
     load_.vrr.note_applied(vrr);
     output_lock_ = ini_.vsync_adjust == VsyncAdjust::LowLag && shape.fpix_mhz > 0.0
         ? OutputLock::Locked

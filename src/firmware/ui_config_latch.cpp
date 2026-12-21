@@ -78,9 +78,7 @@ void UiConfigLatch::latch_font(std::string_view name) {
         renderer.set_font(ui::GlyphFont::rom());
         return;
     }
-    if (!to_->ctx.files)
-        return;
-    const auto bytes = svc::read_bounded(*to_->ctx.files, name, ui::kFontFileMaxBytes);
+    const auto bytes = svc::read_bounded(to_->ctx.files, name, ui::kFontFileMaxBytes);
     if (!bytes) {
         report("FONT file (the glyphs drawn stay)", bytes.error());
         return;

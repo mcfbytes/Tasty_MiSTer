@@ -9,6 +9,7 @@
 #include "app/conf_str_cell.h"
 #include "app/info_notice.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/conf_str.h"
 #include "proto/link_event.h"
 #include "proto/types.h"
@@ -28,11 +29,11 @@ public:
 
     [[nodiscard]] std::string_view decode(const InfoNotice& n);
 
-    [[nodiscard]] std::uint32_t decoded() const noexcept { return decoded_; }
+    [[nodiscard]] infra::Tally decoded() const noexcept { return decoded_; }
 
-    [[nodiscard]] std::uint32_t stale() const noexcept { return stale_; }
+    [[nodiscard]] infra::Tally stale() const noexcept { return stale_; }
 
-    [[nodiscard]] std::uint32_t unmapped() const noexcept { return unmapped_; }
+    [[nodiscard]] infra::Tally unmapped() const noexcept { return unmapped_; }
 
 private:
     void refresh_();
@@ -46,9 +47,9 @@ private:
     proto::ItemTable table_{};
     std::optional<proto::ItemOrdinal> row_{};
     proto::BindGeneration gen_{};
-    std::uint32_t decoded_ = 0;
-    std::uint32_t stale_ = 0;
-    std::uint32_t unmapped_ = 0;
+    infra::Tally decoded_{};
+    infra::Tally stale_{};
+    infra::Tally unmapped_{};
 };
 
 }

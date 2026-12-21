@@ -68,7 +68,7 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
 
     if (picks_) {
         refusals_.add(picks_->refusals());
-        published_ += picks_->commands_published();
+        published_.add(picks_->commands_published());
     }
     picks_.emplace(
         env_,
@@ -78,7 +78,7 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
             .recents = ctx.recents,
             .names = ctx.names,
             .info = ctx.info,
-            .files = ctx.files,
+            .files = infra::OptRef<const svc::Vfs>{ctx.files},
             .starts = ctx.slot_starts
         }
     );
@@ -129,7 +129,7 @@ void CoreOptionsPage::save_config() {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 void CoreOptionsPage::refuse() {
@@ -152,7 +152,7 @@ void CoreOptionsPage::toggle(BitField bits, bool ex) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 template <class A>
@@ -161,7 +161,7 @@ void CoreOptionsPage::push_op(const A& op) {
         refusals_.add();
         return;
     }
-    ++published_;
+    published_.add();
 }
 
 Transition CoreOptionsPage::open_browser(const OptionItem& it) {

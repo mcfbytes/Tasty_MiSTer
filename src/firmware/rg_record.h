@@ -7,6 +7,7 @@
 #include "app/ui_page_record.h"
 #include "infra/json_out.h"
 #include "infra/opt_ref.h"
+#include "infra/tally.h"
 #include "record_ctx.h"
 
 namespace mister::fw {
@@ -15,9 +16,9 @@ struct RgView {
     std::uint32_t build_us = 0;
     std::uint32_t update_us_max = 0;
 
-    std::uint32_t lane_refusals = 0;
-    std::uint32_t lane_failures = 0;
-    std::uint32_t store_errors = 0;
+    infra::Tally lane_refusals{};
+    infra::Tally lane_failures{};
+    infra::Tally store_errors{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const RgView& v) noexcept {

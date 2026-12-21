@@ -168,16 +168,14 @@ Transition HdStatusPlan::slot_select(SlotId slot) {
 }
 
 Row HdStatusPlan::network_row_() const {
-    const bool wired_up = ctx_.connect.has_value();
-    const std::optional<svc::connect::NetView> none{};
-    const std::optional<svc::connect::NetView>& net = wired_up ? ctx_.connect->views().net : none;
+    const std::optional<svc::connect::NetView>& net = ctx_.connect.views().net;
     if (!net)
         return row_of(
             RowKind::Submenu,
-            {.label = "Network", .value = wait_.word(wired_up), .icon = IconId::Network}
+            {.label = "Network", .value = wait_.word(true), .icon = IconId::Network}
         );
 
-    const IconId state = net_icon(ctx_.connect->views());
+    const IconId state = net_icon(ctx_.connect.views());
     if (!net->summary.lan_address)
         return row_of(
             RowKind::Submenu,
@@ -196,21 +194,21 @@ Row HdStatusPlan::network_row_() const {
 }
 
 Row HdStatusPlan::controllers_row_() const {
-    const IconId bt = ctx_.connect ? bt_icon(ctx_.connect->views()) : IconId::None;
+    const IconId bt = bt_icon(ctx_.connect.views());
     std::optional<std::size_t> connected{};
     if (ctx_.controllers && ctx_.controllers->roster()) {
         connected = ctx_.controllers->roster()->listed().size();
-    } else if (ctx_.connect && ctx_.connect->views().devices) {
+    } else if (ctx_.connect.views().devices) {
         std::size_t paired_on = 0;
         for (const std::optional<svc::connect::BtDeviceViewRow>& dev :
-             ctx_.connect->views().devices->rows)
+             ctx_.connect.views().devices->rows)
             if (dev && dev->connected)
                 ++paired_on;
         connected = paired_on;
     }
     std::string value;
     if (!connected) {
-        value = std::string{wait_.word(ctx_.controllers || ctx_.connect)};
+        value = std::string{wait_.word(true)};
     } else if (*connected == 0) {
         value = std::string{kNoneConnected};
     } else {

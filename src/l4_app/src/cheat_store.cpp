@@ -125,7 +125,7 @@ void CheatStore::take(const CheatCatalog& cat) {
         const std::span<const std::uint8_t> body = cat.body(src);
 
         if (!geom_.unit.whole(proto::FileSize{body.size()})) {
-            ++refusals_;
+            refusals_.add();
             continue;
         }
         CheatRecord r{};
@@ -163,12 +163,12 @@ void CheatStore::publish_() noexcept {
 
         if (!r.loaded) {
             r.enabled = false;
-            ++refusals_;
+            refusals_.add();
             continue;
         }
 
         if (pos + r.bytes.size() > sizeof(blob_.bytes)) {
-            ++refusals_;
+            refusals_.add();
             continue;
         }
         std::memcpy(blob_.bytes + pos, r.bytes.data(), r.bytes.size());
@@ -183,7 +183,7 @@ void CheatStore::publish_() noexcept {
 Ex<bool> CheatStore::toggle(RowIndex i) {
     TASTY_SEAT_BODY(CheatStore);
     if (!in_range_(i)) {
-        ++refusals_;
+        refusals_.add();
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), 0});
     }
     CheatRecord& r = infra::at_index(recs_, i);
@@ -195,23 +195,23 @@ Ex<bool> CheatStore::toggle(RowIndex i) {
     } else {
         if (!r.loaded) {
             if (archive_.empty()) {
-                ++refusals_;
+                refusals_.add();
             } else {
                 std::string member = archive_;
                 member.push_back('/');
                 member.append(r.name.view());
                 auto f = vfs_->open(member, svc::OpenMode::ReadWhole);
                 if (!f) {
-                    ++refusals_;
+                    refusals_.add();
                 } else if (auto sz = (*f)->size(); !sz) {
-                    ++refusals_;
+                    refusals_.add();
                 } else {
 
                     if (!sz->within(proto::FileSize{1}, proto::FileSize{cores::kCheatTableBytes})
                         || !geom_.unit.whole(*sz)) {
-                        ++refusals_;
+                        refusals_.add();
                     } else if (geom_.unit.count_of(*sz) + loaded_ > geom_.max_active) {
-                        ++refusals_;
+                        refusals_.add();
                     } else {
 
                         std::vector<std::uint8_t> buf = sz->zeroed<std::vector<std::uint8_t>>();
@@ -220,7 +220,7 @@ Ex<bool> CheatStore::toggle(RowIndex i) {
                             std::as_writable_bytes(std::span{buf})
                         );
                         if (!got || *got != infra::ByteCount{buf.size()}) {
-                            ++refusals_;
+                            refusals_.add();
                         } else {
                             r.bytes = std::move(buf);
                             r.loaded = true;

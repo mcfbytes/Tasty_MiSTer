@@ -33,6 +33,9 @@ struct HeldLegs {
 
 void DiskRelay::service_rt(proto::link::Link& link, const proto::DiskPollProgram& poll) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
+    if (rt_.turn == Turn::Waiting)
+        return;
+    rt_.turn = Turn::Spent;
     const bool was_open = rt_.command_open;
     if (Chan::Loan l = chan_.reap())
         land_(std::move(l), &link);

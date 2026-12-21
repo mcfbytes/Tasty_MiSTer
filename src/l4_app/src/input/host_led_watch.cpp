@@ -42,7 +42,7 @@ void HostLedWatch::on_ready() noexcept {
     const auto n = os::pread_at(
         fd_,
         std::as_writable_bytes(std::span(buf, sizeof buf - 1)),
-        os::SeekOffset{}
+        os::kFileStart
     );
     if (n && n->size() > 0 && buf[0] != '0')
         activity_->request();

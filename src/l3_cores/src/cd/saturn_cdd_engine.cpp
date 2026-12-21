@@ -129,7 +129,7 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
     }
 
     if (!comm_.checksum_ok())
-        ++stats_.crc_faults;
+        stats_.crc_faults.add();
 }
 
 Ex<void> SaturnCddEngine::do_tick(CdDialectPorts& p) {
@@ -312,7 +312,7 @@ Ex<void> SaturnCddEngine::update_(CdDialectPorts& p) {
             retrack_(p.geom);
             break;
     }
-    ++stats_.idle_ticks;
+    stats_.idle_ticks.add();
     return {};
 }
 
@@ -332,7 +332,7 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::read_pass_(CdDialectPorts& p) {
             audio_first_ = false;
     }
     if (sent && *sent == Sent::Declined) {
-        ++declines_;
+        declines_.add();
         return sent;
     }
     lba_ += SectorCount{1};
@@ -357,7 +357,7 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::data_sector_send_(CdDialectPorts& p) 
     if (!got.is_bytes()) {
         if (!got.is_failed())
             return Sent::Declined;
-        ++stats_.substitutes;
+        stats_.substitutes.add();
 
         if (header)
             header->write(
@@ -380,7 +380,7 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::data_sector_send_(CdDialectPorts& p) 
     const SaturnModeWord mode = (speed_ == 2 ? SaturnModeWord::speed_double() : SaturnModeWord{})
                                     .with(boot ? SaturnModeWord::boot() : SaturnModeWord{})
                                     .with_slot(read_slot);
-    ++stats_.data_sectors;
+    stats_.data_sectors.add();
     if (auto r = send_mode_(mode, p.link); !r)
         return std::unexpected(r.error());
     return Sent::Yes;
@@ -403,10 +403,10 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::audio_sector_send_(CdDialectPorts& p)
             if (!got.is_bytes()) {
                 if (!got.is_failed())
                     return Sent::Declined;
-                ++stats_.substitutes;
+                stats_.substitutes.add();
             }
         } else {
-            ++stats_.substitutes;
+            stats_.substitutes.add();
         }
         aud_[k].lba = want;
     }
@@ -432,7 +432,7 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::audio_sector_send_(CdDialectPorts& p)
     audio_ring_.advance_write();
     const SaturnSlotRing::Slot read_slot = audio_ring_.take_read();
     const SaturnModeWord mode = SaturnModeWord::cdda().with_slot(read_slot);
-    stats_.cdda_sectors += static_cast<std::uint32_t>(count);
+    stats_.cdda_sectors.add(infra::Tally{static_cast<std::uint32_t>(count)});
     if (auto r = send_mode_(mode, p.link); !r)
         return std::unexpected(r.error());
     return Sent::Yes;
@@ -455,7 +455,7 @@ Ex<void> SaturnCddEngine::ring_sector_send_(CdDialectPorts& p) {
     if (auto w = window_->write(saturn::kRingBodyFirst, std::as_bytes(body)); !w) {
         return std::unexpected(w.error());
     }
-    ++stats_.data_sectors;
+    stats_.data_sectors.add();
     const SaturnModeWord mode = (speed_ == 2 ? SaturnModeWord::speed_double() : SaturnModeWord{})
                                     .with(SaturnModeWord::ring());
     return send_mode_(mode, p.link);
@@ -512,7 +512,7 @@ bool SaturnCddEngine::take_header_(const svc::disc::DiscGeometry& geom) noexcept
         !got.is_bytes()) {
         if (!got.is_failed())
             return false;
-        ++stats_.substitutes;
+        stats_.substitutes.add();
         std::memset(sec_, 0, sizeof sec_);
     }
     std::memcpy(header_, sec_ + (cooked ? 0 : kHeaderBytes), kBootHeaderBytes);

@@ -8,6 +8,7 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "os/deadline.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -27,7 +28,7 @@ public:
 
     void consume_pop() noexcept {
         auto_pop_at_.reset();
-        ++auto_pops_;
+        auto_pops_.add();
     }
 
     void rearm_help(os::RawMonotonicClock::time_point now) noexcept { help_rearm_at_ = now; }
@@ -42,17 +43,17 @@ public:
 
     [[nodiscard]] bool take_status_tick(os::RawMonotonicClock::time_point now) noexcept;
 
-    [[nodiscard]] std::uint32_t auto_pops() const noexcept { return auto_pops_; }
+    [[nodiscard]] infra::Tally auto_pops() const noexcept { return auto_pops_; }
 
-    [[nodiscard]] std::uint32_t status_paints() const noexcept { return status_paints_; }
+    [[nodiscard]] infra::Tally status_paints() const noexcept { return status_paints_; }
 
 private:
     os::Deadline status_due_{os::Deadline::immediate()};
     os::RawMonotonicClock::time_point help_rearm_at_{};
 
     std::optional<os::Deadline> auto_pop_at_{};
-    std::uint32_t auto_pops_ = 0;
-    std::uint32_t status_paints_ = 0;
+    infra::Tally auto_pops_{};
+    infra::Tally status_paints_{};
 };
 
 }

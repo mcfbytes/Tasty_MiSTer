@@ -81,6 +81,7 @@
 #include "app/log_lane.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/opt_ref.h"
 #include "os/clock.h"
 
@@ -255,10 +256,9 @@ public:
 
     [[nodiscard]] const SessionTally& tally() const noexcept { return tally_; }
 
-    [[nodiscard]] std::uint32_t start_answer_drops() const noexcept {
-        return tally_.start_refused_drops
-            + rows_.conf_str_decoder().lost()
-            + tally_.core_made_drops;
+    [[nodiscard]] infra::Tally start_answer_drops() const noexcept {
+        return tally_.start_refused_drops.sum(rows_.conf_str_decoder().lost())
+            .sum(tally_.core_made_drops);
     }
 
     void seal_boot_pump() noexcept;
@@ -468,7 +468,6 @@ private:
 
     infra::OptRef<const svc::Vfs> vfs_{};
     svc::disc::DiscReadService& discs_;
-    svc::disc::DiscReadService& unbound_discs_;
     pcm::MailboxRelay& mailbox_;
     DiskRelays& disks_;
     SaveUploadRelay& saves_;
@@ -520,7 +519,7 @@ private:
     struct TeardownWitness {
 
         xthread::PauseGen dropped{};
-        std::uint32_t holds_at_drop = 0;
+        infra::Tally holds_at_drop{};
 
         proto::BindGeneration torn{};
 

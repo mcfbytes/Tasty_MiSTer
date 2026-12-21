@@ -16,6 +16,7 @@
 #include "cores/mra/rom_plan.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 #include "svc/file.h"
 #include "svc/vfs.h"
@@ -88,7 +89,7 @@ private:
     std::optional<RomPlan> image_;
     std::string error_;
     std::optional<Errc> refused_;
-    std::uint32_t fill_refusals_ = 0;
+    infra::Tally fill_refusals_{};
     ManifestCounts counts_{};
 };
 

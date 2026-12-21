@@ -25,6 +25,7 @@
 #include "infra/prelude.h"
 #include "infra/xthread/wake_flag.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/block_geometry.h"
 #include "proto/types.h"
 #include "svc/card_writer.h"
@@ -68,17 +69,17 @@ public:
         std::span<const std::byte> src
     ) override;
 
-    [[nodiscard]] std::uint32_t unchanged_writes() const noexcept { return unchanged_; }
+    [[nodiscard]] infra::Tally unchanged_writes() const noexcept { return unchanged_; }
 
-    [[nodiscard]] std::uint32_t stray_requests() const noexcept { return stray_; }
+    [[nodiscard]] infra::Tally stray_requests() const noexcept { return stray_; }
 
-    [[nodiscard]] std::uint32_t clamped_writes() const noexcept { return clamped_; }
+    [[nodiscard]] infra::Tally clamped_writes() const noexcept { return clamped_; }
 
-    [[nodiscard]] std::uint32_t layout_errors() const noexcept { return layout_errors_; }
+    [[nodiscard]] infra::Tally layout_errors() const noexcept { return layout_errors_; }
 
-    [[nodiscard]] std::uint32_t creates() const noexcept { return creates_; }
+    [[nodiscard]] infra::Tally creates() const noexcept { return creates_; }
 
-    [[nodiscard]] std::uint32_t migrated() const noexcept { return migrated_; }
+    [[nodiscard]] infra::Tally migrated() const noexcept { return migrated_; }
 
     [[nodiscard]] bool holds(SaveRow row) const noexcept {
         const auto part = parts_.find(row);
@@ -139,12 +140,12 @@ private:
     proto::ImageTag key_{};
     infra::IndexedArray<OpenPartition, kMaxSaveRows, SaveRow> parts_{};
     svc::SlotPathText tmp_{};
-    std::uint32_t unchanged_ = 0;
-    std::uint32_t stray_ = 0;
-    std::uint32_t clamped_ = 0;
-    std::uint32_t layout_errors_ = 0;
-    std::uint32_t creates_ = 0;
-    std::uint32_t migrated_ = 0;
+    infra::Tally unchanged_{};
+    infra::Tally stray_{};
+    infra::Tally clamped_{};
+    infra::Tally layout_errors_{};
+    infra::Tally creates_{};
+    infra::Tally migrated_{};
     std::uint8_t blank_[kMaxPartitionBytes]{};
     std::uint8_t scratch_[kMaxSliceBytes]{};
     std::uint8_t compare_[kMaxSliceBytes]{};

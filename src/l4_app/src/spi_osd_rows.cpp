@@ -41,13 +41,13 @@ bool SpiOsdRows<First>::flush_one() noexcept {
     if (pending > tally_->backlog_hw)
         tally_->backlog_hw = pending;
     if (pending > 1)
-        ++tally_->starved;
+        tally_->starved.add();
 
     const proto::OsdRow row = target;
 
     const std::uint32_t got = surface_->sample(row, scratch_);
     if (got == 0) {
-        ++tally_->sample_refusals;
+        tally_->sample_refusals.add();
         return false;
     }
     proto::link::SpiFrame frame{*link_};
@@ -56,20 +56,21 @@ bool SpiOsdRows<First>::flush_one() noexcept {
         row,
         std::span<const std::uint8_t>(scratch_.b, sizeof scratch_.b)
     );
-    ++(First < proto::OsdSurface::kStatusRow && row < proto::OsdSurface::kStatusRow
-           ? tally_->page_rows_sent
-           : tally_->status_rows_sent);
+    (First < proto::OsdSurface::kStatusRow && row < proto::OsdSurface::kStatusRow
+         ? tally_->page_rows_sent
+         : tally_->status_rows_sent)
+        .add();
     if (!flushed) {
-        ++tally_->flush_failures;
+        tally_->flush_failures.add();
         return true;
     }
 
     if (infra::CellGen{got} != target_seq) {
-        ++tally_->commits_refused;
+        tally_->commits_refused.add();
         return true;
     }
     seen_[row] = target_seq;
-    ++tally_->rows_flushed;
+    tally_->rows_flushed.add();
     return true;
 }
 

@@ -22,7 +22,6 @@ using RowKind = app::hd::PageDescription::RowKind;
 
 constexpr std::string_view kLoading = "Loading...";
 constexpr std::string_view kEmpty = "This document is empty.";
-constexpr std::string_view kNoLane = "Documents cannot be read right now.";
 constexpr std::string_view kNotOnCard = "This file is no longer on the card.";
 constexpr std::string_view kUnreadable = "This document could not be read.";
 constexpr std::string_view kPrevious = "Previous page";
@@ -52,8 +51,8 @@ HdReaderPlan::HdReaderPlan(const HdPlanInputs& in, ReaderRequest doc)
 
 HdReaderPlan::~HdReaderPlan() {
     TASTY_SEAT_BODY(HdReaderPlan);
-    if (out_.issued() && ctx_.doc_reads)
-        ctx_.doc_reads->forget(out_);
+    if (out_.issued())
+        ctx_.doc_reads.forget(out_);
 }
 
 PageId HdReaderPlan::id() const {
@@ -89,9 +88,9 @@ Transition HdReaderPlan::on_tick() {
             build_();
         return Transition{};
     }
-    if (!out_.issued() || !ctx_.doc_reads)
+    if (!out_.issued())
         return Transition{};
-    const std::optional<app::DocReadLane::Answer> answer = ctx_.doc_reads->take(
+    const std::optional<app::DocReadLane::Answer> answer = ctx_.doc_reads.take(
         out_,
         std::as_writable_bytes(std::span{page_})
     );
@@ -109,13 +108,7 @@ Transition HdReaderPlan::on_tick() {
 void HdReaderPlan::ask_(proto::FileOffset from) {
     TASTY_SEAT_BODY(HdReaderPlan);
     showing_ = Showing::Loading;
-    if (!ctx_.doc_reads) {
-        refusals_.add();
-        ask_owed_ = false;
-        fail_(kNoLane);
-        return;
-    }
-    const Ex<app::DocReadLane::Ticket> ticket = ctx_.doc_reads->ask(doc_.rel(), from);
+    const Ex<app::DocReadLane::Ticket> ticket = ctx_.doc_reads.ask(doc_.rel(), from);
     if (ticket) {
         out_ = *ticket;
         ask_owed_ = false;

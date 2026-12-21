@@ -16,6 +16,7 @@
 #include "app/uart_persist.h"
 #include "cores/types.h"
 #include "hal/types.h"
+#include "infra/tally.h"
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -112,14 +113,14 @@ public:
     bool uart_capable() const noexcept { return rt_.uart_capable; }
 
     struct Stats {
-        std::uint32_t mode_writes = 0;
-        std::uint32_t loads = 0;
-        std::uint32_t handoff_drops = 0;
+        infra::Tally mode_writes{};
+        infra::Tally loads{};
+        infra::Tally handoff_drops{};
     };
 
     Stats stats() const noexcept {
         Stats s = rt_.stats;
-        s.handoff_drops = rt_.handoff_drops.get();
+        s.handoff_drops = infra::Tally{rt_.handoff_drops.get()};
         return s;
     }
 

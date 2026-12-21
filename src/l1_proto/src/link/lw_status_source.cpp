@@ -19,10 +19,10 @@ Ex<std::optional<StatusRead>> SnapshotStatusSource::take(StatusChange) noexcept 
     if (!src_ || !gen_.built() || !reader_.take_if_changed(*src_, scratch_))
         return std::nullopt;
     if (scratch_.gen != gen_) {
-        ++stale_;
+        stale_.add();
         return std::nullopt;
     }
-    ++adopted_;
+    adopted_.add();
     return std::optional<StatusRead>{
         StatusRead{.change = StatusChange::of(scratch_.stflg), .words = scratch_.words}
     };

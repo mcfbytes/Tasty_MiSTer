@@ -56,7 +56,7 @@ Ex<bool> ThreeDoLadder::on_step() {
                 return false;
             }
 
-            ++report_.bios_missing;
+            report_.bios_missing.add();
             if (group_gates(BootGroup::First)) {
                 rung_ = Rung::ResetRelease;
                 return false;

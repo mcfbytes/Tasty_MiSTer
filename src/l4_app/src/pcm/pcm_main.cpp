@@ -6,7 +6,7 @@
 
 namespace mister::app::pcm {
 
-std::uint32_t PcmMain::drain_() noexcept {
+infra::Tally PcmMain::drain_() noexcept {
     DrainSink sink{.feeder = feeder_};
     while (const auto c = cmds_.pop())
         infra::dispatch<pcm::PcmCommandRoutes>(*c, sink);
@@ -64,7 +64,7 @@ bool PcmMain::mailbox_rest_() const noexcept {
 void PcmMain::on_pause() noexcept {
 
     (void)feeder_.take_park_ask();
-    paused_cmd_drops_ += drain_();
+    paused_cmd_drops_.add(drain_());
     feeder_.park_now();
     if (mailbox_) {
         mailbox_->relay.park_now();

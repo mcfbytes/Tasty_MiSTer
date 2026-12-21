@@ -4,11 +4,14 @@
 #include <cstring>
 
 #include "cores/file_slot.h"
+#include "cores/ide/ide_poll.h"
 #include "infra/byte_view.h"
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"
 #include "infra/path_parts.h"
+#include "proto/disk_protocol.h"
 #include "proto/link/core_session.h"
+#include "proto/link/link.h"
 #include "proto/status_edit.h"
 
 namespace mister::cores::archie {
@@ -20,6 +23,18 @@ Ex<void> ArchieCore::do_adopt(const CoreAdopt& a) {
     return {};
 }
 
+infra::OptRef<IDiskPort> ArchieCore::ide_port_() const noexcept {
+    return host().disk[proto::DiskProtocol::Ide];
+}
+
+void ArchieCore::service_kick() noexcept {
+    TASTY_SEAT_BODY(ArchieCore);
+    if (const auto port = ide_port_()) {
+        proto::link::Link link{host().link};
+        port->service_rt(link, ide::kOneChannelIdePoll);
+    }
+}
+
 Ex<void> ArchieCore::on_mount(IoIndex slot, const MountedPath& p) {
     if (slot == kRomSlot) {
         (void)cfg_.rom_img.assign(p.path);
@@ -27,6 +42,12 @@ Ex<void> ArchieCore::on_mount(IoIndex slot, const MountedPath& p) {
     }
     if (slot == kFloppy0Slot || slot == kFloppy1Slot) {
         (void)floppy_img_[slot == kFloppy0Slot ? 0 : 1].assign(p.path);
+        return {};
+    }
+    if (slot == kHdd0Slot || slot == kHdd1Slot) {
+        (void)cfg_.hdd_img[slot == kHdd0Slot ? 0 : 1].assign(p.path);
+        if (const auto port = ide_port_())
+            port->order_bind(slot == kHdd0Slot ? kHdd0Unit : kHdd1Unit, p.path);
         return {};
     }
     return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
@@ -72,13 +93,9 @@ OptionRowView ArchieCore::option_view(proto::OptionRowIndex index) noexcept {
                 return {};
             if (!cycle->bits.valid()) {
 
-                const auto o = option_of(r.id);
-                if (!o || *o != ArchieOption::ButtonSwap)
+                if (r.id != tag_of(ArchieOption::ButtonSwap))
                     return {};
-                constexpr proto::FieldValue kOff{};
-                OptionRowView off = OptionRowView::cycle(kOff, cycle->value_name(kOff));
-                off.dimmed = true;
-                return off;
+                return OptionRowView::cycle(button_swap_, cycle->value_name(button_swap_));
             }
             if (!session_)
                 return {};
@@ -118,7 +135,12 @@ Ex<void> ArchieCore::set_option(proto::OptionRowIndex index, proto::FieldValue c
     const OptionRow::CycleArm* cycle = found->cycle_arm();
 
     if (cycle != nullptr && !cycle->bits.valid()) {
-        return std::unexpected(index.refusal(Errc::unimplemented, ERR_SITE()));
+        if (found->id != tag_of(ArchieOption::ButtonSwap)
+            || !choice.within(cycle->choice_count())) {
+            return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
+        }
+        button_swap_ = choice;
+        return {};
     }
     if (!session_ || cycle == nullptr || !choice.within(cycle->choice_count())) {
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));

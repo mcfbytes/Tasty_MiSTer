@@ -5,8 +5,10 @@
 #include <compare>
 #include <cstdint>
 #include <limits>
+#include <span>
 
 #include "hal/types.h"
+#include "infra/endian.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
@@ -26,6 +28,8 @@ struct DiskGeometry {
 
         [[nodiscard]] constexpr Sectors halved() const noexcept { return Sectors{v >> 1}; }
 
+        [[nodiscard]] constexpr Sectors doubled() const noexcept { return Sectors{v << 1}; }
+
         [[nodiscard]] constexpr bool even() const noexcept { return (v & 1u) == 0; }
 
         [[nodiscard]] constexpr bool none() const noexcept { return v == 0; }
@@ -42,6 +46,10 @@ struct DiskGeometry {
             return hal::LinkWord{static_cast<std::uint16_t>(v)};
         }
 
+        constexpr void store_be32(std::span<std::byte, 4> dst) const noexcept {
+            infra::store_be<std::uint32_t>(dst, v);
+        }
+
         friend constexpr bool operator==(Sectors, Sectors) = default;
         friend constexpr auto operator<=>(Sectors, Sectors) = default;
     };
@@ -56,6 +64,12 @@ struct DiskGeometry {
         [[nodiscard]] constexpr bool none() const noexcept { return v == 0; }
 
         [[nodiscard]] constexpr Cylinders next() const noexcept { return Cylinders{v + 1}; }
+
+        [[nodiscard]] constexpr Cylinders previous() const noexcept { return Cylinders{v - 1}; }
+
+        constexpr void store_be32(std::span<std::byte, 4> dst) const noexcept {
+            infra::store_be<std::uint32_t>(dst, v);
+        }
 
         [[nodiscard]] constexpr hal::LinkWord word() const noexcept {
             return hal::LinkWord{static_cast<std::uint16_t>(v)};
@@ -80,6 +94,10 @@ struct DiskGeometry {
 
         [[nodiscard]] constexpr Heads next() const noexcept { return Heads{v + 1}; }
 
+        constexpr void store_be32(std::span<std::byte, 4> dst) const noexcept {
+            infra::store_be<std::uint32_t>(dst, v);
+        }
+
         [[nodiscard]] constexpr bool none() const noexcept { return v == 0; }
 
         [[nodiscard]] constexpr hal::LinkWord word() const noexcept {
@@ -97,6 +115,15 @@ struct DiskGeometry {
             Sectors per_track
         ) const noexcept {
             return Cylinders{total / cylinder_blocks(per_track)};
+        }
+
+        [[nodiscard]] constexpr bool header_cylinder_fits(
+            proto::FileSize image,
+            Sectors per_track
+        ) const noexcept {
+            const std::uint64_t cylinder_bytes = std::uint64_t{v} * per_track.v * kSector.v;
+            return static_cast<std::int32_t>(image.v / cylinder_bytes + 1)
+                <= static_cast<std::int32_t>(kMostAddressed.v);
         }
 
         [[nodiscard]] constexpr Cylinders cylinders_in(
@@ -130,6 +157,14 @@ struct DiskGeometry {
         return DiskGeometry{h.cylinders_in(image, s), h, s};
     }
 
+    [[nodiscard]] constexpr DiskGeometry with_header_cylinder() const noexcept {
+        return DiskGeometry{
+            cylinders < kMostAddressed ? cylinders.next() : cylinders,
+            heads,
+            sectors
+        };
+    }
+
     [[nodiscard]] constexpr proto::BlockCount cylinder_blocks() const noexcept {
         return heads.cylinder_blocks(sectors);
     }
@@ -146,6 +181,13 @@ struct DiskGeometry {
 };
 
 [[nodiscard]] DiskGeometry calc_disk_geometry(proto::FileSize size) noexcept;
+
+struct DiskGeometryGuess {
+    DiskGeometry shape;
+    proto::BlockCount header_blocks;
+};
+
+[[nodiscard]] Ex<DiskGeometryGuess> guess_disk(IDiskImage& image, bool allow_virtual_rdb);
 
 [[nodiscard]] Ex<DiskGeometry> guess_disk_geometry(IDiskImage& image, bool allow_virtual_rdb);
 

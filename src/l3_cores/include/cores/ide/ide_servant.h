@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <optional>
+#include <span>
+#include <string_view>
+
+#include "cores/disk_servant.h"
+#include "cores/ide/ide_bus.h"
+#include "cores/ide/ide_channel.h"
+#include "cores/ide/ide_channel_index.h"
+#include "cores/ide/ide_channel_pair.h"
+#include "cores/mount_state.h"
+#include "infra/opt_ref.h"
+#include "infra/seat.h"
+#include "proto/disk_act.h"
+#include "proto/types.h"
+#include "proto/user_io/poll_frame.h"
+#include "svc/disk_format_row.h"
+
+namespace mister::svc {
+class Vfs;
+}
+
+namespace mister::cores::ide {
+
+class IdeServant final : public IDiskServant {
+    TASTY_SEAT_RESIDENT(Io);
+
+public:
+    IdeServant(
+        const IdeBus& bus,
+        infra::OptRef<const svc::Vfs> vfs,
+        std::span<const svc::DiskFormatRow> formats
+    ) noexcept;
+    IdeServant(const IdeServant&) = delete;
+    IdeServant& operator=(const IdeServant&) = delete;
+    IdeServant(IdeServant&&) = delete;
+    IdeServant& operator=(IdeServant&&) = delete;
+
+    [[nodiscard]] MountState bind(proto::DiskUnit unit, std::string_view path) noexcept override;
+    [[nodiscard]] proto::DiskAct start(
+        const proto::user_io::PollFrame& block,
+        std::span<std::byte, proto::kDiskActBytes> bytes
+    ) noexcept override;
+    [[nodiscard]] proto::DiskAct resume(
+        std::span<std::byte, proto::kDiskActBytes> bytes
+    ) noexcept override;
+    void release() noexcept override;
+
+    [[nodiscard]] const std::optional<IdeChannel>& channel_of(IdeChannelIndex at) const noexcept {
+        return channels_.at(at);
+    }
+
+private:
+    IdeChannelPair channels_;
+
+    std::optional<IdeChannelIndex> last_{};
+    std::optional<IdeChannelIndex> open_{};
+};
+
+}

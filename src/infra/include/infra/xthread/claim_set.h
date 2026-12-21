@@ -11,14 +11,15 @@
 
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::infra::xthread {
 
 struct ClaimSetCounts {
-    std::uint32_t claimed = 0;
-    std::uint32_t refused = 0;
-    std::uint32_t returned = 0;
-    std::uint32_t high_water = 0;
+    infra::Tally claimed{};
+    infra::Tally refused{};
+    infra::Tally returned{};
+    infra::Tally high_water{};
 };
 
 template <class Id, std::size_t N>
@@ -123,10 +124,10 @@ public:
 
     [[nodiscard]] ClaimSetCounts counts() const noexcept {
         return ClaimSetCounts{
-            .claimed = claimed_.load(std::memory_order_relaxed),
-            .refused = refused_.load(std::memory_order_relaxed),
-            .returned = returned_.load(std::memory_order_relaxed),
-            .high_water = high_water_.load(std::memory_order_relaxed)
+            .claimed = infra::Tally{claimed_.load(std::memory_order_relaxed)},
+            .refused = infra::Tally{refused_.load(std::memory_order_relaxed)},
+            .returned = infra::Tally{returned_.load(std::memory_order_relaxed)},
+            .high_water = infra::Tally{high_water_.load(std::memory_order_relaxed)}
         };
     }
 

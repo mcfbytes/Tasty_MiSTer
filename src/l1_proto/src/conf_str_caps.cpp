@@ -241,7 +241,7 @@ Ex<std::string_view> ConfStrCaps::try_axi(std::string_view rest) {
                 break;
             case AxiKind::Unknown:
 
-                ++axi_unknown_kinds_;
+                axi_unknown_kinds_.add();
                 break;
         }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -44,6 +45,18 @@ public:
             return false;
         if (wake_)
             wake_->kick_if_armed();
+        return true;
+    }
+
+    template <std::size_t M>
+    [[nodiscard]] bool push_all(const std::array<T, M>& batch) noexcept {
+        static_assert(M <= N, "a batch larger than the ring never lands");
+        seat_assert<ProducerSeat>(ERR_SITE(), "Inbox::push_all off its producer seat");
+        if (M > N - size())
+            return false;
+        for (const T& v : batch)
+            (void)ring_.push(v);
+        kick_if_armed();
         return true;
     }
 

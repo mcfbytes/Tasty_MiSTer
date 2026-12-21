@@ -90,7 +90,7 @@ bool UiRound::on(const proto::LinkEvent::ButtonLevel& b) noexcept {
 
 void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
     TASTY_SEAT_BODY(UiRound);
-    ++keys_drained_;
+    keys_drained_.add();
 
     if (edge.intent == app::input::KeyIntent::IniSwitch && model_.allow_cfg_switch()) {
         const app::UiRequest::SwitchIni ask{.ini = svc::ini_choice_of_direction(edge.code)};
@@ -139,7 +139,7 @@ bool UiRound::take_link(const proto::LinkEvent& ev) noexcept {
 
 bool UiRound::misrouted(const proto::LinkEvent&) noexcept {
     TASTY_SEAT_BODY(UiRound);
-    ++link_event_misrouted_;
+    link_event_misrouted_.add();
     return false;
 }
 
@@ -188,7 +188,7 @@ bool UiRound::apply_act_(PanelButtons::Act act) {
             if (model_.global_hotkeys_allowed()) {
                 model_.open_bt_pairing(ctx_);
             } else {
-                ++bt_route_refusals_;
+                bt_route_refusals_.add();
             }
             return false;
         }
@@ -242,10 +242,10 @@ void UiRound::ask_user_reset_() {
 void UiRound::ask_reset_(proto::ResetEdge edge) {
     const app::UiRequest::ResetCore ask{.edge = edge, .scope = app::CoreScope{model_.conf_gen()}};
     if (!push_ask(ctx_.ui_requests, ask)) {
-        ++user_reset_refusals_;
+        user_reset_refusals_.add();
         return;
     }
-    ++user_resets_asked_;
+    user_resets_asked_.add();
 }
 
 bool UiRound::terminal_owns_keys_() const noexcept {
@@ -253,11 +253,11 @@ bool UiRound::terminal_owns_keys_() const noexcept {
 }
 
 bool UiRound::publish_visibility(proto::LinkOp::OsdShow show, proto::OsdTarget target) {
-    ++vis_pubs_;
+    vis_pubs_.add();
     const proto::LinkOp::SetOsdVisible op{.show = show, .target = target};
 
     if (!ui_tx_.push(op)) {
-        ++ui_tx_drops_;
+        ui_tx_drops_.add();
         return false;
     }
     return true;
@@ -298,7 +298,7 @@ void UiRound::publish_page_record() {
     const PageStack& st = model_.stack();
     const MenuDiagnostics::Counters counters = model_.diagnostics().counters();
     app::UiPageRecord rec{
-        static_cast<std::uint32_t>(st.depth()),
+        infra::Tally{static_cast<std::uint32_t>(st.depth())},
         label_of(st.top_id()),
         vis_pubs_,
         counters.cell_refusals,
@@ -315,9 +315,9 @@ void UiRound::publish_page_record() {
     rec.recent_build_us = us_of(rg.build_ns());
     rec.recent_update_us_max = us_of(rg.update_ns_max());
 
-    rec.lane_refusals = writes_ ? writes_->refusals() : 0;
-    rec.lane_failures = writes_ ? writes_->failures() : 0;
-    rec.store_errors = ctx_.recents ? ctx_.recents->errors() : 0;
+    rec.lane_refusals = writes_ ? writes_->refusals() : infra::Tally{};
+    rec.lane_failures = writes_ ? writes_->failures() : infra::Tally{};
+    rec.store_errors = ctx_.recents ? ctx_.recents->errors() : infra::Tally{};
     page_cell_.publish(rec);
 }
 
@@ -392,7 +392,7 @@ struct UiRound::Pass {
 
 app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
     const PublishOnExit republish{this};
-    ++ticks_;
+    ticks_.add();
 
     Pass pass{.work = work, .drained = work.menu_keys};
     for (const UiPassStep& s : kUiPassSteps)
@@ -534,7 +534,7 @@ void UiRound::wake_(Pass& pass) {
 
 void UiRound::pump_(Pass& pass) {
     if (!pass.idle) {
-        ++pumps_;
+        pumps_.add();
         header_clock_due_ = os::Deadline::in(clock_, kHeaderClockTick);
 
         const HostSample host = sampler_.snapshot();
@@ -543,7 +543,7 @@ void UiRound::pump_(Pass& pass) {
         ctx_.session.hd_switchable = pass.hd_switchable;
         ctx_.session.autosave = pass.autosave_on;
         ctx_.session.console_view = pass.console_view;
-        ++samples_;
+        samples_.add();
 
         (void)model_.pump(ctx_, renderer_);
     }
@@ -636,8 +636,7 @@ void UiRound::tick_hd_() {
         && (ctx_.settings->queued() || ctx_.settings->awaiting_any() != svc::ApplyClass::Live);
     const app::hd::HdStatusSlots slots = header_slots(
         HeaderFacts{
-            .connect = ctx_.connect ? infra::OptRef<const ConnectViews>{ctx_.connect->views()}
-                                    : infra::OptRef<const ConnectViews>{},
+            .connect = infra::OptRef<const ConnectViews>{ctx_.connect.views()},
             .bt_pairing = model_.bt_pairing_active(),
             .kernel = ctx_.sys.kernel,
             .changes_pending = changes_pending,
@@ -675,7 +674,7 @@ app::UiRoundEdge UiRound::edge_(const Pass& pass) const {
 }
 
 void UiRound::publish_edges_(const app::UiRoundEdge& edge) {
-    const std::uint32_t pubs = vis_pubs_;
+    const infra::Tally pubs = vis_pubs_;
     const proto::OsdTarget target = edge.target;
 
     const bool owed = vis_unlatched_ || target != last_target_;

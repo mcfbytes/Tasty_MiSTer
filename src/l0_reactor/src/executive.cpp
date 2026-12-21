@@ -217,7 +217,7 @@ static_assert(kTickNs == 1'000'000);
 void Executive::service_on_caller() noexcept {
 
     if (run_entered()) {
-        ++caller_pass_refusals_;
+        caller_pass_refusals_.add();
         return;
     }
 
@@ -254,10 +254,10 @@ void Executive::run_service(ServiceSlot row, RoundSegment seg) {
     if (claims && state.claim_streak >= kClaimStreakMax) {
 
         state.claim_streak = 0;
-        ++claim_yields_;
+        claim_yields_.add();
         return;
     }
-    const std::uint32_t claimed = claims ? s.impl()->claim_count() : 0u;
+    const infra::Tally claimed = claims ? s.impl()->claim_count() : infra::Tally{};
     s.impl()->service(*core_state_);
     if (claims) {
         const bool claim = s.impl()->claim_count() != claimed;

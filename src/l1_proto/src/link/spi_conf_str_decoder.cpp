@@ -40,14 +40,14 @@ void SpiConfStrDecoder::service() noexcept {
     if (!active()) {
         if (pending_) {
             pending_ = false;
-            ++lost_;
+            lost_.add();
         }
         return;
     }
 
     if (pending_ && pending_gen_ != gen_) {
         pending_ = false;
-        ++lost_;
+        lost_.add();
     }
     if (!pending_) {
         const auto n = read_();
@@ -56,7 +56,7 @@ void SpiConfStrDecoder::service() noexcept {
             refuse_(n.error().code);
             return;
         }
-        ++reads_;
+        reads_.add();
         pending_len_ = *n;
         pending_gen_ = gen_;
         pending_ = true;
@@ -72,7 +72,7 @@ void SpiConfStrDecoder::refuse_(Errc code) noexcept {
                 .err = code
             }
         ))
-        ++lost_;
+        lost_.add();
 }
 
 void SpiConfStrDecoder::deliver_() noexcept {
@@ -91,14 +91,14 @@ void SpiConfStrDecoder::deliver_() noexcept {
     };
 
     if (!out_.can_intern<LinkEvent::ConfStr>(c0, chunks)) {
-        ++intern_refusals_;
+        intern_refusals_.add();
         return;
     }
     if (chunks != 0) {
         const auto id0 = out_.intern<LinkEvent::ConfStr>(body.first(c0));
         if (!id0) {
             pending_ = false;
-            ++lost_;
+            lost_.add();
             return;
         }
         cs.chunk0 = *id0;
@@ -106,7 +106,7 @@ void SpiConfStrDecoder::deliver_() noexcept {
             const auto id1 = out_.intern<LinkEvent::ConfStr>(body.subspan(c0, n - c0));
             if (!id1) {
                 pending_ = false;
-                ++lost_;
+                lost_.add();
                 return;
             }
             cs.chunk1 = *id1;
@@ -114,13 +114,13 @@ void SpiConfStrDecoder::deliver_() noexcept {
     }
     if (!out_.push(cs)) {
         pending_ = false;
-        ++lost_;
+        lost_.add();
         return;
     }
 
     pending_ = false;
     if (const auto a = session_.accept_conf_str(body.first(n)); !a)
-        ++accept_refusals_;
+        accept_refusals_.add();
 }
 
 }

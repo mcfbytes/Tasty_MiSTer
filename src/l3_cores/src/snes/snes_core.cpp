@@ -16,9 +16,9 @@ Ex<void> SnesCore::do_adopt(const CoreAdopt&) {
     return {};
 }
 
-Ex<void> SnesCore::on_mount(IoIndex, const MountedPath&) {
+Ex<void> SnesCore::on_mount(IoIndex slot, const MountedPath&) {
 
-    return unimplemented(ERR_SITE());
+    return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
 }
 
 }

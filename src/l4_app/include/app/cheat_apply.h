@@ -18,6 +18,12 @@ public:
 
     [[nodiscard]] virtual bool apply_cheats_counted(const CheatCall& call) noexcept = 0;
 
+    [[nodiscard]] virtual bool feed_held() const noexcept = 0;
+
+    virtual void resume_feed() noexcept = 0;
+
+    virtual void abandon_feed() noexcept = 0;
+
 protected:
     ICheatApply() = default;
     ICheatApply(const ICheatApply&) = default;

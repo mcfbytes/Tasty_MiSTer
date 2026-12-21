@@ -9,6 +9,7 @@
 #include "cores/n64/n64_db.h"
 #include "cores/n64/n64_db_tags.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/vfs.h"
 
 namespace mister::cores::n64 {
@@ -25,7 +26,7 @@ public:
 
     [[nodiscard]] std::optional<n64::DbMatch> scan(const n64::DbKey& key);
 
-    [[nodiscard]] std::uint32_t long_lines() const noexcept { return long_lines_; }
+    [[nodiscard]] infra::Tally long_lines() const noexcept { return long_lines_; }
 
 private:
     [[nodiscard]] std::optional<n64::DbMatch> scan_file_(
@@ -35,7 +36,7 @@ private:
 
     const svc::Vfs& vfs_;
     std::string_view core_dir_;
-    std::uint32_t long_lines_ = 0;
+    infra::Tally long_lines_{};
     char buf_[kChunkBytes]{};
 };
 

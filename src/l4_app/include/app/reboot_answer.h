@@ -34,7 +34,7 @@ public:
     };
 
     struct Wiring {
-        infra::OptRef<WindowJobService> window_jobs;
+        WindowJobService& window_jobs;
         infra::OptRef<svc::IStorageLifecycle> storage_life;
     };
 
@@ -62,7 +62,7 @@ private:
     [[nodiscard]] bool io_settled_(const RebootCtx& cx) const noexcept;
     void hold_reset_once_saved_(const RebootCtx& cx);
 
-    infra::OptRef<WindowJobService> window_jobs_{};
+    WindowJobService& window_jobs_;
     infra::OptRef<svc::IStorageLifecycle> storage_life_{};
     RebootState quiesce_{};
 };

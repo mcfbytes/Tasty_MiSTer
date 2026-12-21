@@ -155,7 +155,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::uint32_t skipped() const noexcept { return walked_.skipped; }
+    [[nodiscard]] infra::Tally skipped() const noexcept { return walked_.skipped; }
 
     [[nodiscard]] std::uint32_t config() const noexcept { return walked_.config; }
 

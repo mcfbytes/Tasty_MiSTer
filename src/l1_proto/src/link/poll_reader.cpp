@@ -63,11 +63,11 @@ void PollReader::frame_beat_(
     const user_io::PollShapeRow& row,
     const user_io::PollFrameShape& frame
 ) noexcept {
-    ++polls_;
+    polls_.add();
     Link link{link_};
     const PollFrameRead read = link.read_poll_frame(frame, std::nullopt);
     if (read.outcome == PollFrameRead::Outcome::Faulted)
-        ++errors_;
+        errors_.add();
     if (read.outcome != PollFrameRead::Outcome::Taken)
         return;
     const ReplyIndex last = infra::affine::end_of<ReplyIndex>(read.frame.kept - ReplyCount{1});
@@ -81,10 +81,10 @@ void PollReader::beat_(const user_io::PollShapeRow& row, proto::PollParam param)
     hal::LinkWord word{};
     {
         hal::Selected cs(link_, chip_select(row.select));
-        ++polls_;
+        polls_.add();
         const auto r = link_.transfer(user_io::command_word(row, param));
         if (!r) {
-            ++errors_;
+            errors_.add();
             return;
         }
         word = *r;
@@ -108,10 +108,10 @@ bool PollReader::push_(
     if (!out_.push(
             LinkEvent::PolledWord{.shape = shape, .param = param, .word = word, .bind_gen = gen_}
         )) {
-        ++declined_;
+        declined_.add();
         return false;
     }
-    ++pushes_;
+    pushes_.add();
     return true;
 }
 

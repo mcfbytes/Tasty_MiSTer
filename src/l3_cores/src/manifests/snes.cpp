@@ -22,8 +22,7 @@ std::unique_ptr<Core> make_snes(const CoreProfile& p, const CoreGrant& g) {
 }
 
 std::unique_ptr<ILoader> make_snes_loader(const LoaderContext& ctx) {
-    (void)ctx;
-    return std::make_unique<snes::SnesLoader>();
+    return std::make_unique<snes::SnesLoader>(ctx);
 }
 
 std::unique_ptr<Core> make_sgb(const CoreProfile& p, const CoreGrant& g) {

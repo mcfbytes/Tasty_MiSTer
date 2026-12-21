@@ -118,7 +118,7 @@ private:
     static constexpr proto::BlockCount kReplyBlocks{kBlueScsiReplyBlocks};
 
     [[nodiscard]] static constexpr proto::Lba block_at_(proto::FileOffset at) noexcept {
-        return kCommandLba + (at - proto::kFileStart).whole_units(kBlueScsiBlock);
+        return kCommandLba + kBlueScsiBlock.blocks_in(at - proto::kFileStart);
     }
 
     void reset_status_() noexcept {

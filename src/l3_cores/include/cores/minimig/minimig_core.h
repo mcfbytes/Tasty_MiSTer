@@ -116,15 +116,17 @@ private:
         return infra::OptRef<ISlotMount>{*this};
     }
 
-    [[nodiscard]] Ex<void> on_apply_load_facts(
+    [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
         std::span<const std::uint8_t> facts,
         std::string_view image
     ) override;
 
     [[nodiscard]] infra::OptRef<IDiskPort> floppy_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
 
     [[nodiscard]] static std::optional<proto::DiskUnit> floppy_of_(proto::SlotIndex slot) noexcept;
     void detach_floppies_() noexcept;
+    void bind_hard_disks_() noexcept;
 
     MinimigConfig cfg_ = MinimigConfig::defaults();
     IoFrameSink frames_;

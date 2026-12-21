@@ -21,54 +21,54 @@ struct OwnerTally {
     xthread::Telemetry<FallbackCounts, SeatTag::Main> fallback_cell{};
     DoorbellStatsCell doorbell{};
 
-    std::uint32_t reboot_refusals = 0;
-    std::uint32_t companion_walks = 0;
-    std::uint32_t companion_skips = 0;
+    infra::Tally reboot_refusals{};
+    infra::Tally companion_walks{};
+    infra::Tally companion_skips{};
 
-    std::uint32_t companion_attach_refusals = 0;
+    infra::Tally companion_attach_refusals{};
 
-    std::uint32_t manifest_errors = 0;
+    infra::Tally manifest_errors{};
 
-    std::uint32_t loads_refused_busy = 0;
+    infra::Tally loads_refused_busy{};
 
-    std::uint32_t belt_offers_refused = 0;
+    infra::Tally belt_offers_refused{};
 
-    std::uint32_t savestate_refusals = 0;
+    infra::Tally savestate_refusals{};
 
-    std::uint32_t savestate_hold_expiries = 0;
-    std::uint32_t order_refusals = 0;
+    infra::Tally savestate_hold_expiries{};
+    infra::Tally order_refusals{};
 
-    std::uint32_t stale_events = 0;
-    std::uint32_t core_make_refusals = 0;
+    infra::Tally stale_events{};
+    infra::Tally core_make_refusals{};
 
-    std::uint32_t ui_request_unhandled = 0;
-    std::uint32_t ui_request_misrouted = 0;
+    infra::Tally ui_request_unhandled{};
+    infra::Tally ui_request_misrouted{};
 
-    std::uint32_t link_event_unhandled = 0;
-    std::uint32_t link_event_misrouted = 0;
+    infra::Tally link_event_unhandled{};
+    infra::Tally link_event_misrouted{};
 
-    std::uint32_t fabric_wedges = 0;
+    infra::Tally fabric_wedges{};
 
     infra::Tally failed_before_run{};
 
     xthread::Counter mgl_row0{};
 
-    std::uint32_t files_loaded = 0;
-    std::uint32_t start_assets_ordered = 0;
+    infra::Tally files_loaded{};
+    infra::Tally start_assets_ordered{};
 
-    std::uint32_t remembered_ordered = 0;
-    std::uint32_t remembered_missed = 0;
-    std::uint32_t files_failed = 0;
+    infra::Tally remembered_ordered{};
+    infra::Tally remembered_missed{};
+    infra::Tally files_failed{};
 
-    std::uint32_t addons_sent = 0;
-    std::uint32_t addons_missing = 0;
+    infra::Tally addons_sent{};
+    infra::Tally addons_missing{};
 
-    std::uint32_t ram_images_sent = 0;
-    std::uint32_t ram_images_declined = 0;
+    infra::Tally ram_images_sent{};
+    infra::Tally ram_images_declined{};
 
-    std::uint32_t images_sized = 0;
+    infra::Tally images_sized{};
 
-    std::uint32_t config_saves = 0;
+    infra::Tally config_saves{};
 
     xthread::Counter save_write_failures{};
 
@@ -93,24 +93,24 @@ struct OwnerTally {
 
     xthread::Counter ini_switch_absent{};
 
-    std::uint32_t memsz_unmeasured = 0;
+    infra::Tally memsz_unmeasured{};
 
-    std::uint32_t sdram_write_failures = 0;
-    std::uint32_t op_drops = 0;
-    std::uint32_t identities_ok = 0;
-    std::uint32_t identities_fail = 0;
+    infra::Tally sdram_write_failures{};
+    infra::Tally op_drops{};
+    infra::Tally identities_ok{};
+    infra::Tally identities_fail{};
 
-    std::uint32_t identity_intern_refusals = 0;
+    infra::Tally identity_intern_refusals{};
 
     infra::Tally uart_intern_refusals{};
 
-    std::uint32_t ladders_run = 0;
-    std::uint32_t ladder_failures = 0;
+    infra::Tally ladders_run{};
+    infra::Tally ladder_failures{};
 
-    std::uint32_t resets_ordered = 0;
+    infra::Tally resets_ordered{};
 
-    std::uint32_t open_saves_armed = 0;
-    std::uint32_t open_saves_skipped = 0;
+    infra::Tally open_saves_armed{};
+    infra::Tally open_saves_skipped{};
 
     infra::Tally sidecars_sent{};
     infra::Tally sidecar_failures{};

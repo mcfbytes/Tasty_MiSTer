@@ -95,10 +95,14 @@ protected:
     return {};
 }
 
-[[nodiscard]] inline Ex<void> FileSize::emit_words(ILinkFrame& frame, hal::Width framing) const {
-    if (auto r = emit_u32(frame, low_word(), framing); !r)
+[[nodiscard]] inline Ex<void> emit_size_words(
+    const FileSize& size,
+    ILinkFrame& frame,
+    hal::Width framing
+) {
+    if (auto r = emit_u32(frame, size.low_word(), framing); !r)
         return r;
-    return emit_u32(frame, high_word(), framing);
+    return emit_u32(frame, size.high_word(), framing);
 }
 
 }

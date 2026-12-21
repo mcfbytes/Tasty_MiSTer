@@ -14,7 +14,7 @@ namespace mister::app::hd {
 BackdropSampler::BackdropSampler(hal::ScalerBuffers window) noexcept : window_(std::move(window)) {}
 
 bool BackdropSampler::note_applies(
-    std::uint32_t applies,
+    infra::Tally applies,
     os::RawMonotonicClock::time_point now
 ) noexcept {
     TASTY_SEAT_BODY(BackdropSampler);
@@ -38,7 +38,7 @@ void BackdropSampler::restart(os::RawMonotonicClock::time_point now) noexcept {
     live_ = false;
     have_prev_ = false;
     same_ = false;
-    torn_ = 0;
+    torn_ = {};
     width_ = height_ = line_ = 0;
     view_n_ = 0;
     stride_ = hal::ScalerStride::Large;
@@ -200,7 +200,7 @@ bool BackdropSampler::copy_frame_() noexcept {
     if (lowlat_) {
         const auto after = window_.header(buf * spacing);
         if (after && after->frame_counter() != before)
-            ++torn_;
+            torn_.add();
     }
     return true;
 }

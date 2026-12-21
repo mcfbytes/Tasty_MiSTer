@@ -19,6 +19,7 @@
 #include "app/stream_io.h"
 #include "cores/config_codec.h"
 #include "cores/config_slot_count.h"
+#include "cores/config_stem.h"
 #include "cores/core_manifest.h"
 #include "cores/mra/manifest_dips.h"
 #include "cores/registry.h"
@@ -73,7 +74,10 @@ std::string ConfigSaves::slot_rel(cores::ConfigSlot slot) const {
     std::string rel;
     if (!codec)
         return rel;
-    const auto name = codec->file_name(slot);
+    const auto name = codec->file_name(
+        cores::ConfigStem{negotiated_.saved_cfg_stem().view()},
+        slot
+    );
     if (name.view().empty())
         return {};
     rel = svc::card_rel({svc::kConfigDir, name.view()});
@@ -350,7 +354,7 @@ void ConfigSaves::on_slot_value(const proto::LinkEvent::SaveBytes& e) {
     if (e.tag && !ok)
         publish_save_verdict_(false, e.tag);
     if (e.tag && ok) {
-        ++tally_.config_saves;
+        tally_.config_saves.add();
 
         publish_slot_previews();
     }

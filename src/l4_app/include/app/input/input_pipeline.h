@@ -14,6 +14,7 @@
 #include "svc/input/input_service.h"
 #include "svc/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app::input {
 
@@ -62,26 +63,26 @@ private:
 };
 
 struct InputStats {
-    std::uint32_t rounds = 0;
-    std::uint32_t rt_rounds = 0;
-    std::uint32_t events = 0;
-    std::uint32_t keys_published = 0;
-    std::uint32_t keys_emitted = 0;
-    std::uint32_t mouse_packets = 0;
-    std::uint32_t kicks = 0;
-    std::uint32_t enumerate_failures = 0;
-    std::uint32_t rt_errors = 0;
-    std::uint32_t fd_evictions = 0;
-    std::uint32_t edge_resets = 0;
+    infra::Tally rounds{};
+    infra::Tally rt_rounds{};
+    infra::Tally events{};
+    infra::Tally keys_published{};
+    infra::Tally keys_emitted{};
+    infra::Tally mouse_packets{};
+    infra::Tally kicks{};
+    infra::Tally enumerate_failures{};
+    infra::Tally rt_errors{};
+    infra::Tally fd_evictions{};
+    infra::Tally edge_resets{};
 
-    std::uint32_t devices = 0;
-    std::uint32_t registered = 0;
+    infra::Tally devices{};
+    infra::Tally registered{};
     svc::JoyMask joy_seen{};
     svc::PlayerMask joy_players{};
-    std::uint32_t captures = 0;
+    infra::Tally captures{};
 
     svc::input::InputServiceCounts service{};
-    std::uint32_t rejected = 0;
+    infra::Tally rejected{};
 
     InputKeyCounts keys{};
 };

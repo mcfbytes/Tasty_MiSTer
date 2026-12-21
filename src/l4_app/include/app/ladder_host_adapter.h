@@ -13,6 +13,7 @@
 #include "app/event.h"
 #include "app/file_tx_level.h"
 #include "app/game_id.h"
+#include "app/input/held_keys_cell.h"
 #include "app/ini_parse.h"
 #include "app/link_tx_channel.h"
 #include "app/load_belt.h"
@@ -71,6 +72,8 @@ public:
         GameIdCell& game_id_cell;
 
         infra::OptRef<const ConfigValueCell> config_value_cell{};
+
+        infra::OptRef<const input::HeldKeysCell> held_keys{};
 
         infra::OptRef<svc::NicControlInbox> nic{};
 
@@ -132,8 +135,11 @@ public:
     [[nodiscard]] std::optional<proto::FieldValue> option_choice(cores::OptionTag tag) override;
     [[nodiscard]] std::span<const std::byte> config_value(std::span<std::byte> dst) override;
     [[nodiscard]] bool boot_screen() override;
+    [[nodiscard]] bool key_held(svc::EvdevCode code) override;
 
     [[nodiscard]] bool start_nic(svc::NicLink link) override;
+
+    [[nodiscard]] bool relink_nic(svc::NicLink link);
 
     void game_identified(std::string_view image, const svc::disc::DiscIdText& serial) override;
 

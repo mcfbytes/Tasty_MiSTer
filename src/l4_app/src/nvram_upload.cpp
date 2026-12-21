@@ -18,11 +18,10 @@ namespace mister::app {
 
 NvramUpload::Tally NvramUpload::tally() const noexcept {
     return Tally{
-        .save_uploads = tally_.save_uploads + saves_.saved(),
-        .save_upload_errors = tally_.save_upload_errors
-            + saves_.failed()
-            + saves_.wire_faults()
-            + saves_.liveness_drops()
+        .save_uploads = tally_.save_uploads.sum(infra::Tally{saves_.saved()}),
+        .save_upload_errors = tally_.save_upload_errors.sum(infra::Tally{saves_.failed()})
+                                  .sum(infra::Tally{saves_.wire_faults()})
+                                  .sum(infra::Tally{saves_.liveness_drops()})
     };
 }
 
@@ -106,7 +105,7 @@ bool NvramUpload::save_upload_counted(const SaveCtx& ctx) noexcept {
     TASTY_SEAT_BODY(NvramUpload);
     auto s = save_upload_now(ctx);
     if (!s) {
-        ++tally_.save_upload_errors;
+        tally_.save_upload_errors.add();
         log_lane_.push(LogRec::Refusal{s.error().code, s.error().site}, log_stamp(log_now()));
         return false;
     }

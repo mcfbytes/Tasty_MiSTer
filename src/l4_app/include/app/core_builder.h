@@ -56,6 +56,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
 #include "proto/axi_lw_decl.h"
@@ -221,7 +222,7 @@ public:
         return lane_;
     }
 
-    [[nodiscard]] std::uint32_t directory_reads() const noexcept { return directory_reads_; }
+    [[nodiscard]] infra::Tally directory_reads() const noexcept { return directory_reads_; }
 
     [[nodiscard]] static bool card_admitted(
         const cores::CoreProfile& profile,
@@ -432,7 +433,7 @@ private:
 
     LwLends lends_;
 
-    std::uint32_t directory_reads_ = 0;
+    infra::Tally directory_reads_{};
 
     struct DirReads {
         struct Entry {

@@ -116,7 +116,7 @@ void LauncherHost::step_() noexcept {
         if (stopping_) {
             if (kill_at_ && kill_at_->expired_at(now)) {
                 (void)child_->signal(SIGKILL);
-                ++n_.kills;
+                n_.kills.add();
                 kill_at_.reset();
             }
         } else if (!wanted_()) {
@@ -197,7 +197,7 @@ void LauncherHost::spawn_() noexcept {
     }
     infra::PathText tty;
     if (!tty.assign(tty_text)) {
-        ++n_.spawn_failures;
+        n_.spawn_failures.add();
         on_spawn_failure_();
         return;
     }
@@ -205,11 +205,11 @@ void LauncherHost::spawn_() noexcept {
         {.argv = argv, .envp = envp, .tty = tty, .kept_fd = child_end.get()}
     );
     if (!c) {
-        ++n_.spawn_failures;
+        n_.spawn_failures.add();
         on_spawn_failure_();
         return;
     }
-    ++n_.spawns;
+    n_.spawns.add();
     child_.emplace(std::move(*c));
     watch_(child_->pidfd());
     if (lease_end.valid()) {
@@ -270,7 +270,7 @@ void LauncherHost::on_spawn_failure_() noexcept {
 }
 
 bool LauncherHost::end_attempt_() noexcept {
-    ++n_.exits;
+    n_.exits.add();
     kill_at_.reset();
     settle_by_.reset();
     if (!stopping_)
@@ -284,7 +284,7 @@ void LauncherHost::strike_(Instant now) noexcept {
     if (now - spawned_at_ >= nanoseconds{t_.healthy_run})
         strikes_ = 0;
     ++strikes_;
-    ++n_.strikes;
+    n_.strikes.add();
     if (strikes_ >= t_.strikes) {
         given_up_gen_ = demand_.core_gen;
         strikes_ = 0;
@@ -402,7 +402,7 @@ void LauncherHost::sweep_stale_() noexcept {
         if (exe != want)
             continue;
         if (::kill(static_cast<::pid_t>(pid), SIGKILL) == 0)
-            ++n_.stale_swept;
+            n_.stale_swept.add();
     }
     ::closedir(d);
 }

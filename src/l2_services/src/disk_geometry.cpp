@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -80,6 +81,24 @@ using SectorBytes = std::array<std::byte, DiskGeometry::kSector.block_bytes()>;
     return calc_disk_geometry(size);
 }
 
+constexpr Sectors kVirtualFirstTrack{32};
+constexpr Sectors kVirtualMostTrack{128};
+constexpr Heads kVirtualMostHeads{16};
+
+[[nodiscard]] DiskGeometry virtual_rdb_geometry(proto::FileSize size) noexcept {
+    Heads heads{1};
+    Sectors sectors = kVirtualFirstTrack;
+    while (!heads.header_cylinder_fits(size, sectors) && heads < kVirtualMostHeads) {
+        if (sectors < kVirtualMostTrack) {
+            sectors = sectors.doubled();
+        } else {
+            heads = heads.doubled();
+        }
+    }
+    const Cylinders whole = heads.cylinders_in(size, sectors).next();
+    return DiskGeometry{whole.capped(DiskGeometry::kMostAddressed), heads, sectors};
+}
+
 }
 
 DiskGeometry calc_disk_geometry(proto::FileSize size) noexcept {
@@ -96,7 +115,7 @@ DiskGeometry calc_disk_geometry(proto::FileSize size) noexcept {
     return DiskGeometry{cylinders, kMostHeads.next(), kTrackLadder.back()};
 }
 
-[[nodiscard]] Ex<DiskGeometry> guess_disk_geometry(IDiskImage& image, bool allow_virtual_rdb) {
+[[nodiscard]] Ex<DiskGeometryGuess> guess_disk(IDiskImage& image, bool allow_virtual_rdb) {
     const proto::FileSize size = image.size();
     bool every_sector_blank = true;
     SectorBytes sector{};
@@ -107,12 +126,21 @@ DiskGeometry calc_disk_geometry(proto::FileSize size) noexcept {
         if (!blank(sector))
             every_sector_blank = false;
         if (tagged_rdb(sector))
-            return rdb_geometry(sector, size);
+            return DiskGeometryGuess{rdb_geometry(sector, size), {}};
     }
 
-    if (allow_virtual_rdb && !every_sector_blank)
-        return unimplemented(ERR_SITE());
-    return calc_disk_geometry(size);
+    if (allow_virtual_rdb && !every_sector_blank) {
+        const DiskGeometry shape = virtual_rdb_geometry(size);
+        return DiskGeometryGuess{shape, shape.cylinder_blocks()};
+    }
+    return DiskGeometryGuess{calc_disk_geometry(size), {}};
+}
+
+[[nodiscard]] Ex<DiskGeometry> guess_disk_geometry(IDiskImage& image, bool allow_virtual_rdb) {
+    auto guessed = guess_disk(image, allow_virtual_rdb);
+    if (!guessed)
+        return std::unexpected(guessed.error());
+    return guessed->shape;
 }
 
 }

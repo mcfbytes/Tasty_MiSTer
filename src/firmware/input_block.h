@@ -24,6 +24,7 @@
 #include "app/link_router.h"
 #include "app/link_rx_channel.h"
 #include "app/link_tx_channel.h"
+#include "app/option_cell.h"
 #include "app/pad_grant.h"
 #include "app/pad_route.h"
 #include "app/rumble_levels.h"
@@ -68,6 +69,8 @@ struct InputWiring {
     const svc::input::InputRulesCell& input_rules;
 
     const app::CoreFrameCell& core_frames;
+
+    const app::OptionCell& options;
     os::MonotonicClock& clock;
     OpenVerdict& verdict;
 

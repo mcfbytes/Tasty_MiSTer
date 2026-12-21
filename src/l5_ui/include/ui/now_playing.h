@@ -16,6 +16,7 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "ui/build_env.h"
+#include "infra/tally.h"
 
 namespace mister::cores {
 struct FileSlot;
@@ -63,7 +64,7 @@ public:
 
     [[nodiscard]] const Played& last() const noexcept { return last_; }
 
-    [[nodiscard]] std::uint32_t unmatched() const noexcept { return unmatched_; }
+    [[nodiscard]] infra::Tally unmatched() const noexcept { return unmatched_; }
 
     [[nodiscard]] std::string_view idle_line(const proto::ItemTable& items, const BuildEnv& env);
 
@@ -87,7 +88,7 @@ private:
     Title title_{};
     Played last_{};
     PrimaryRead primary_{};
-    std::uint32_t unmatched_ = 0;
+    infra::Tally unmatched_{};
     bool game_ = false;
 };
 

@@ -30,7 +30,7 @@ bool PageDeadlines::take_status_tick(os::RawMonotonicClock::time_point now) noex
     if (!status_due_.expired_at(now))
         return false;
     status_due_ = os::Deadline::at_point(now + kStatusPeriod);
-    ++status_paints_;
+    status_paints_.add();
     return true;
 }
 

@@ -14,6 +14,7 @@
 #include "hal/link_halves.h"
 #include "infra/path_text.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/file.h"
 #include "svc/vfs.h"
 
@@ -47,11 +48,11 @@ public:
     void release() noexcept override;
 
     struct Counts {
-        std::uint32_t resets = 0;
-        std::uint32_t tracks = 0;
-        std::uint32_t missing = 0;
-        std::uint32_t sectors = 0;
-        std::uint32_t ignored = 0;
+        infra::Tally resets{};
+        infra::Tally tracks{};
+        infra::Tally missing{};
+        infra::Tally sectors{};
+        infra::Tally ignored{};
     };
 
     [[nodiscard]] const Counts& counts() const noexcept { return counts_; }

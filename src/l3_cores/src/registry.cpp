@@ -88,7 +88,9 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
     {.profile = manifests::kThreeDo,
      .make = &manifests::make_threedo,
      .make_ladder = &manifests::make_threedo_ladder},
-    {.profile = manifests::kMegaDrive, .make = &manifests::make_megadrive},
+    {.profile = manifests::kMegaDrive,
+     .make = &manifests::make_megadrive,
+     .pcm_source = manifests::kMdPlusSource},
     {.profile = manifests::kN64,
      .make = &manifests::make_n64,
      .make_loader = &manifests::make_n64_loader,
@@ -131,7 +133,8 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
      .make_ladder = &manifests::make_cdi_ladder},
     {.profile = manifests::kArchie,
      .make = &manifests::make_archie,
-     .make_ladder = &manifests::make_archie_ladder},
+     .make_ladder = &manifests::make_archie_ladder,
+     .disk_servants = manifests::kArchieDiskServants},
     {.profile = manifests::kTk2000, .make = &make_generic},
     {.profile = manifests::kOric, .make = &make_generic},
     {.profile = manifests::kMacLc,
@@ -336,17 +339,24 @@ static_assert(
     "rows"
 );
 
-consteval bool a_row_speaks_one_disk_protocol() {
-    for (const CoreFactory& f : kCoreTable)
-        if (f.disk_servants.size() > 1)
-            return false;
+consteval bool a_rows_disk_relays_share_the_token() {
+    for (const CoreFactory& f : kCoreTable) {
+        proto::DiskProtocolSet dealt{};
+        for (const DiskServantRow& s : f.disk_servants) {
+            if (!proto::DiskProtocolSet::addresses(s.protocol))
+                return false;
+            if (dealt.contains(s.protocol))
+                return false;
+            dealt = dealt.with(s.protocol);
+        }
+    }
     return true;
 }
 
 static_assert(
-    a_row_speaks_one_disk_protocol(),
-    "a row that declares two disk servants lets two relays write an act in one round: "
-    "the disk relays need one round rule between them before that row lands"
+    a_rows_disk_relays_share_the_token(),
+    "the disk relays deal their round token over the protocols a row declares as one "
+    "set: each protocol once and each one the set can hold, so one relay writes a round"
 );
 
 consteval bool in_servant_set(ServantId id) {
@@ -993,6 +1003,23 @@ static_assert(
     "kMaxCoreWindows per manifest and feed PCM from at most one row"
 );
 
+consteval bool pcm_rows_name_their_sources() {
+    for (const CoreFactory& f : kCoreTable) {
+        bool fed = false;
+        for (const CoreWindowDecl& w : f.profile.windows)
+            fed = fed || w.feeds_pcm;
+        if (fed != f.feeds_pcm())
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    pcm_rows_name_their_sources(),
+    "a row declares a feeds_pcm window exactly when it names a PCM source: the feeder "
+    "builds each sheet's source through the row's own cell"
+);
+
 consteval bool share_rows_are_joined() {
     for (const CoreFactory& f : kCoreTable) {
         const bool declared = f.profile.share.has_value();
@@ -1039,6 +1066,9 @@ static_assert(
 consteval bool host_served_drives_own_the_block_service() {
     for (const CoreFactory& f : kCoreTable) {
         for (const DiskServantRow& d : f.disk_servants) {
+
+            if (d.protocol == proto::DiskProtocol::Ide)
+                continue;
             for (const proto::DiskProtocolRow& row : proto::kDiskProtocols) {
                 if (row.protocol != d.protocol)
                     continue;

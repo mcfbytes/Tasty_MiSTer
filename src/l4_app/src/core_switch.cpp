@@ -17,7 +17,7 @@ bool CoreSwitch::validate(const UiRequest::LoadCore& req) {
 bool CoreSwitch::on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host) {
     TASTY_SEAT_BODY(CoreSwitch);
     const auto refuse = [&](Errc code) {
-        ++tally_.load_core_refusals;
+        tally_.load_core_refusals.add();
         publish_refusal_(UiRequest::Kind::LoadCore, code, tag);
     };
 
@@ -40,13 +40,13 @@ bool CoreSwitch::on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag
         return false;
     }
     if (prior) {
-        ++tally_.loads_cancelled;
+        tally_.loads_cancelled.add();
         publish_refusal_(UiRequest::Kind::LoadCore, Errc::cancelled, prior->tag);
     }
 
     if (asked == Asked::NoRoom) {
         held_load_.emplace(HeldLoad{.req = req, .tag = tag});
-        ++tally_.loads_held;
+        tally_.loads_held.add();
         return false;
     }
     return true;
@@ -235,10 +235,10 @@ CoreSwitch::Programmed CoreSwitch::program_(
     auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
     if (!rel) {
         tally_.last_program_error = rel.error();
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
         return Programmed::Failed;
     }
-    ++tally_.programs_run;
+    tally_.programs_run.add();
     const Ex<void> took = programmer_.program(
         receipt,
         std::move(home),
@@ -248,7 +248,7 @@ CoreSwitch::Programmed CoreSwitch::program_(
     );
     if (!took) {
         tally_.last_program_error = took.error();
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
     }
     host.programmed(took.has_value());
     return took ? Programmed::Ok : Programmed::Failed;
@@ -262,7 +262,7 @@ CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     auto verdict = admit_(pending_);
     if (!verdict) {
         tally_.last_program_error = verdict.error();
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
         host.admission_refused();
         return Programmed::Failed;
     }
@@ -270,16 +270,16 @@ CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
     if (!rel) {
         tally_.last_program_error = rel.error();
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
         return Programmed::Failed;
     }
 
     std::optional<AllLeasesHome> home = builder_.nothing_lent();
     if (!home) {
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
         return Programmed::Failed;
     }
-    ++tally_.programs_run;
+    tally_.programs_run.add();
     const Ex<void> took = programmer_.program_at_boot(
         std::move(*home),
         *rel,
@@ -288,7 +288,7 @@ CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     );
     if (!took) {
         tally_.last_program_error = took.error();
-        ++tally_.programs_failed;
+        tally_.programs_failed.add();
     }
     host.programmed(took.has_value());
     return took ? Programmed::Ok : Programmed::Failed;
@@ -305,13 +305,14 @@ CoreSwitch::StepArg CoreSwitch::step_arg(Programmed p) const noexcept {
 bool CoreSwitch::refuse_in_switch(UiRequest::Kind kind, CorrelationTag tag) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
     if (reboot_.owed().has_value()) {
-        ++owner_tally_.reboot_refusals;
+
+        owner_tally_.reboot_refusals.add();
         publish_refusal_(kind, Errc::negotiation, tag);
         return true;
     }
     if (!switch_standing_)
         return false;
-    ++tally_.switch_belt_refusals;
+    tally_.switch_belt_refusals.add();
     publish_refusal_(kind, Errc::negotiation, tag);
     return true;
 }

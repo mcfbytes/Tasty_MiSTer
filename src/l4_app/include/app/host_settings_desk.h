@@ -8,7 +8,6 @@
 #include "app/host_settings_writer.h"
 #include "app/services_view.h"
 #include "app/ui_request.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 
 namespace mister::app {
@@ -17,7 +16,7 @@ class HostSettingsDesk {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    HostSettingsDesk(HostSettingsPaths paths, infra::OptRef<ServicesViewCell> view) noexcept;
+    HostSettingsDesk(HostSettingsPaths paths, ServicesViewCell& view) noexcept;
     HostSettingsDesk(const HostSettingsDesk&) = delete;
     HostSettingsDesk& operator=(const HostSettingsDesk&) = delete;
 
@@ -42,7 +41,7 @@ public:
 
 private:
     HostSettingsWriter writer_;
-    infra::OptRef<ServicesViewCell> view_{};
+    ServicesViewCell& view_;
 };
 
 }

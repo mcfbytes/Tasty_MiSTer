@@ -157,7 +157,7 @@ private:
     [[nodiscard]] bool more_() const noexcept;
 
     PageContext& ctx_;
-    infra::OptRef<app::CheatStore> store_;
+    app::CheatStore& store_;
     std::string title_;
     std::string count_text_;
     RowCount enabled_{};

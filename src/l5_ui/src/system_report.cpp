@@ -105,9 +105,7 @@ std::string network_section(const PageContext& ctx) {
     out += report_line({.key = "Wired", .value = yes_no(ctx.status.net_wired)});
     out += report_line({.key = "Wi-Fi", .value = yes_no(ctx.status.net_wifi)});
     out += report_line({.key = "Bluetooth", .value = yes_no(ctx.status.bluetooth)});
-    if (!ctx.connect)
-        return out;
-    const ConnectViews& views = ctx.connect->views();
+    const ConnectViews& views = ctx.connect.views();
     const PrivacyMask mask = report_mask();
     if (views.net && views.net->summary.lan_address)
         out += report_line(

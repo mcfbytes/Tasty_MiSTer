@@ -175,7 +175,7 @@ bool CdWirePort::egress_idle() const noexcept {
     return fio_queue_.idle();
 }
 
-std::uint32_t CdWirePort::egress_abandons() const noexcept {
+infra::Tally CdWirePort::egress_abandons() const noexcept {
     return fio_queue_.stats().abandons;
 }
 
@@ -196,16 +196,16 @@ bool CdWirePort::can_send_data(cdwire::Selector selector) {
     hal::ISpiTransport& link = link_;
     hal::Selected cs(link, hal::ChipSelect::Io);
     if (auto r = link.transfer(hal::LinkWord{cdwire::kUioCdGet}); !r) {
-        ++wire_faults_;
+        wire_faults_.add();
         return false;
     }
     if (auto r = link.transfer(selector.word()); !r) {
-        ++wire_faults_;
+        wire_faults_.add();
         return false;
     }
     const auto answer = link.transfer(hal::LinkWord{0});
     if (!answer) {
-        ++wire_faults_;
+        wire_faults_.add();
         return false;
     }
     constexpr hal::LinkWord kDataReady{1};
@@ -252,7 +252,7 @@ std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexc
         hal::Selected cs(link, hal::ChipSelect::Io);
         auto first = link.transfer(hal::LinkWord{cdwire::kUioCdGet});
         if (!first) {
-            ++wire_faults_;
+            wire_faults_.add();
             failed = true;
         } else {
             const auto req = first->low_byte();
@@ -260,7 +260,7 @@ std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexc
             if (const auto sel = eng.command_selector(); wanted && sel) {
 
                 if (auto r = link.transfer(sel->word()); !r) {
-                    ++wire_faults_;
+                    wire_faults_.add();
                     failed = true;
                 }
             }
@@ -268,7 +268,7 @@ std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexc
                 for (std::size_t i = 0; i < nwords; ++i) {
                     auto r = link.transfer(hal::LinkWord{0});
                     if (!r) {
-                        ++wire_faults_;
+                        wire_faults_.add();
                         failed = true;
                         break;
                     }

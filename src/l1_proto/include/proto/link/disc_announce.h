@@ -28,7 +28,7 @@ struct DiscAnnounce {
     ) const {
         if (auto r = frame.begin(UioOp::SetSdInfo); !r)
             return r;
-        if (auto r = size_bytes.emit_words(frame, hal::Width::Word); !r)
+        if (auto r = emit_size_words(size_bytes, frame, hal::Width::Word); !r)
             return r;
         if (auto r = frame.end(); !r)
             return r;

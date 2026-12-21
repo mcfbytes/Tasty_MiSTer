@@ -18,6 +18,7 @@
 #include "cores/core.h"
 #include "cores/disk_servant_row.h"
 #include "cores/mailbox_servant_row.h"
+#include "cores/pcm_source_row.h"
 #include "cores/save_store_column.h"
 #include "cores/share_host.h"
 #include "cores/slot_servant_row.h"
@@ -59,6 +60,8 @@ struct CoreFactory {
 
     MailboxServantRow mailbox_servant{};
 
+    PcmSourceRow pcm_source{};
+
     std::span<const SlotServantRow> slot_servants{};
 
     infra::OptRef<const IManifestDocRole> manifest_doc{};
@@ -76,6 +79,8 @@ struct CoreFactory {
     [[nodiscard]] constexpr bool has_mailbox_servant() const noexcept {
         return mailbox_servant.declared();
     }
+
+    [[nodiscard]] constexpr bool feeds_pcm() const noexcept { return pcm_source.declared(); }
 
     [[nodiscard]] constexpr bool serves_slots() const noexcept { return !slot_servants.empty(); }
 

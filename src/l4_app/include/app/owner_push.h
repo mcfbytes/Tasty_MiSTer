@@ -18,7 +18,7 @@ template <class Op>
 ) noexcept {
     if (inbox.push(op))
         return true;
-    ++tally.op_drops;
+    tally.op_drops.add();
     return false;
 }
 
@@ -30,7 +30,7 @@ template <class Op>
 ) noexcept {
     if (inbox.push(op))
         return true;
-    ++tally.order_refusals;
+    tally.order_refusals.add();
     return false;
 }
 

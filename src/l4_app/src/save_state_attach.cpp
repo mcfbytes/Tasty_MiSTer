@@ -117,7 +117,7 @@ void SaveStateAttach::reap_() noexcept {
     const bool stale = done->abort_at != ui_.abort_level;
     bool attached = done.completed() && done->ok && !stale;
     if (done.completed() && done->aborted)
-        ++ui_.facts.prime_aborts;
+        ui_.facts.prime_aborts.add();
 
     if (attached) {
         attached = (ui_.engine.mapped() ? ui_.engine.rebind(done->decl)
@@ -132,10 +132,10 @@ void SaveStateAttach::reap_() noexcept {
 void SaveStateAttach::answer_(bool attached) noexcept {
     ui_.facts.live = attached;
     if (!attached)
-        ++ui_.facts.refusals;
+        ui_.facts.refusals.add();
     ui_.facts.answered = ui_.held;
-    ui_.facts.saves_written = ui_.engine.saves_written();
-    ui_.facts.write_failures = ui_.engine.write_failures();
+    ui_.facts.saves_written.set(ui_.engine.saves_written());
+    ui_.facts.write_failures.set(ui_.engine.write_failures());
     facts_cell_.publish(ui_.facts);
 }
 
@@ -158,8 +158,8 @@ void SaveStateAttach::scan_() noexcept {
     if (ui_.engine.saves_written() == ui_.facts.saves_written
         && ui_.engine.write_failures() == ui_.facts.write_failures)
         return;
-    ui_.facts.saves_written = ui_.engine.saves_written();
-    ui_.facts.write_failures = ui_.engine.write_failures();
+    ui_.facts.saves_written.set(ui_.engine.saves_written());
+    ui_.facts.write_failures.set(ui_.engine.write_failures());
     facts_cell_.publish(ui_.facts);
 }
 
@@ -189,16 +189,16 @@ void SaveStateAttach::on_ui_pause() noexcept {
     ui_.engine.disarm();
     (void)ui_.engine.detach();
 
-    std::uint32_t dropped = 0;
+    infra::Tally dropped{};
     while (const auto ask = asks_.pop()) {
         ui_.held = ask->act;
-        ++dropped;
+        dropped.add();
     }
-    if (dropped == 0 && !ui_.facts.live)
+    if (dropped == infra::Tally{} && !ui_.facts.live)
         return;
     ui_.facts.live = false;
-    ui_.facts.refusals += dropped;
-    if (dropped != 0)
+    ui_.facts.refusals.add(dropped);
+    if (dropped != infra::Tally{})
         ui_.facts.answered = ui_.held;
     facts_cell_.publish(ui_.facts);
 }

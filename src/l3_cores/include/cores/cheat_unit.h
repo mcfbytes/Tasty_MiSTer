@@ -38,7 +38,7 @@ struct CheatUnit {
 
     [[nodiscard]] constexpr bool whole(proto::FileSize bytes) const noexcept {
         const proto::BlockSize unit{v};
-        return v != 0 && bytes.whole_units(unit) == bytes.units_covering(unit);
+        return v != 0 && unit.blocks_in(bytes) == unit.blocks_covering(bytes);
     }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

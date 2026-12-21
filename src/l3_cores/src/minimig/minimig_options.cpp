@@ -13,8 +13,6 @@
 #include "hal/link_halves.h"
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
-#include "infra/byte_offset.h"
-#include "infra/byte_view.h"
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"
 #include "infra/span_cut.h"
@@ -164,34 +162,6 @@ template <class T, std::size_t N>
     if (o == MinimigOption::CdtvDrive || o == MinimigOption::CdtvImage)
         return D::Cdtv;
     return std::nullopt;
-}
-
-[[nodiscard]] constexpr infra::ByteOffset record_at(D drive) noexcept {
-    switch (drive) {
-        case D::Ide0:
-            return mm_cfg::kHardfile0;
-        case D::Ide1:
-            return mm_cfg::kHardfile1;
-        case D::Ide2:
-            return mm_cfg::kHardfile2;
-        case D::Ide3:
-            return mm_cfg::kHardfile3;
-        case D::Cd32:
-            return mm_cfg::kCd32Drive;
-        case D::Cdtv:
-            return mm_cfg::kCdtvDrive;
-        case D::kCount:
-            break;
-    }
-    return mm_cfg::kHardfile0;
-}
-
-[[nodiscard]] std::string_view drive_image(const C& cfg, D drive) noexcept {
-    const std::span<const std::byte> bytes{cfg.image};
-    const infra::ByteOffset name = record_at(drive) + mm_cfg::kDriveName;
-    return infra::text_until_nul(
-        infra::affine::first(infra::affine::from(bytes, name), mm_cfg::kDriveNameBytes)
-    );
 }
 
 void set_nic_link(C& cfg, svc::NicLink link) noexcept {
@@ -387,7 +357,7 @@ OptionRowView MinimigOptions::image_view_(MinimigOption o, const MinimigConfig& 
     const std::optional<D> unit = drive_of(o);
     if (!unit)
         return {};
-    const std::string_view path = drive_image(cfg, *unit);
+    const std::string_view path = cfg.drive_image(*unit);
     (void)text_.assign(path.empty() ? kNotSelected : shown_path(path, kImageNameChars));
     return OptionRowView{
         .current = path.empty() ? std::uint8_t{0} : std::uint8_t{1},
@@ -559,7 +529,7 @@ Ex<void> MinimigOptions::assign_(
             cfg.set_unit_mode(D::Cdtv, on ? C::UnitMode::Fixed : C::UnitMode::Off);
             return {};
         case MinimigOption::Ethernet:
-            set_nic_link(cfg, code_at(svc::kNicLinks, choice));
+            set_nic_link(cfg, svc::nic_link_at(choice));
             return {};
         case MinimigOption::TvStandard:
             cfg.set_ntsc(on);

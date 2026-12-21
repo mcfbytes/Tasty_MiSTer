@@ -9,6 +9,7 @@
 #include "infra/prelude.h"
 #include "svc/input/input_device.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc::input {
 
@@ -20,7 +21,7 @@ struct DeviceTable {
     static constexpr unsigned kMaxDevices = DeviceSlot::kCount;
     std::vector<InputDevice> devices;
 
-    std::uint32_t mapped = 0;
+    infra::Tally mapped{};
 
     [[nodiscard]] bool full() const noexcept { return devices.size() >= kMaxDevices; }
 

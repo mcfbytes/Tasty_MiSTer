@@ -36,7 +36,7 @@ public:
         return d_->active();
     }
 
-    std::uint32_t claim_count() const override {
+    infra::Tally claim_count() const override {
         TASTY_SEAT_BODY(CoreBlockRow);
         return d_->osd_claims();
     }

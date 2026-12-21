@@ -8,6 +8,7 @@
 
 #include "cores/snes/msu_wire.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/file.h"
 
 namespace mister::cores::snes {
@@ -19,10 +20,10 @@ public:
     static constexpr std::size_t kAhead = 8;
 
     struct Tally {
-        std::uint32_t ahead_hits = 0;
-        std::uint32_t ahead_reads = 0;
-        std::uint32_t sync_reads = 0;
-        std::uint32_t read_errors = 0;
+        infra::Tally ahead_hits{};
+        infra::Tally ahead_reads{};
+        infra::Tally sync_reads{};
+        infra::Tally read_errors{};
     };
 
     [[nodiscard]] std::span<std::byte> take(

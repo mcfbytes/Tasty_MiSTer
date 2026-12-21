@@ -48,7 +48,7 @@ std::optional<ReadinessWatch::End> ReadinessWatch::recover_session_(SwitchView s
         return std::nullopt;
     }
     recover_owed_ = false;
-    ++tally_.recoveries;
+    tally_.recoveries.add();
 
     sw.standing = host.ask_recovery_switch();
     if (!sw.standing)

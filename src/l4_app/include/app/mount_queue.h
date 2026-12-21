@@ -83,16 +83,16 @@ public:
 
     struct Tally {
 
-        std::uint32_t mounts_armed = 0;
-        std::uint32_t mounts_held = 0;
-        std::uint32_t mounts_refused = 0;
+        infra::Tally mounts_armed{};
+        infra::Tally mounts_held{};
+        infra::Tally mounts_refused{};
 
-        std::uint32_t remembered_mounts_armed = 0;
-        std::uint32_t remembered_mounts_skipped = 0;
+        infra::Tally remembered_mounts_armed{};
+        infra::Tally remembered_mounts_skipped{};
 
-        std::uint32_t boot_images_armed = 0;
-        std::uint32_t boot_images_skipped = 0;
-        std::uint32_t save_mounts_done = 0;
+        infra::Tally boot_images_armed{};
+        infra::Tally boot_images_skipped{};
+        infra::Tally save_mounts_done{};
 
         infra::Tally mirror_fills{};
         infra::Tally mirror_fills_refused{};

@@ -105,10 +105,10 @@ Ex<IFrameSource::Frame> ScalerFrameSource::capture(bool scaled) {
             std::span<const std::byte, ScalerHeader::kBytes>(again)
         );
         if (after.frame_counter() != head.frame_counter())
-            ++torn_;
+            torn_.add();
     }
 
-    ++captures_;
+    captures_.add();
     return frame;
 }
 

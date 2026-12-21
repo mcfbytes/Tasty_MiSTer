@@ -120,20 +120,20 @@ void LwSysEndpoint::serve_status_(bool rang) noexcept {
     }
     if (!cause.holds(proto::CauseBits{hal::SysBlock::kCauseStatus})) {
         release_();
-        ++tally_.spurious;
+        tally_.spurious.add();
         publish_();
         return;
     }
-    ++tally_.drains;
+    tally_.drains.add();
     std::optional<proto::link::StatusSnapshot> capture{};
     for (unsigned i = 0; i < kMaxReads && !capture; ++i) {
         capture = read_snapshot_();
         if (!capture)
-            ++tally_.retries;
+            tally_.retries.add();
     }
     release_();
     if (!capture) {
-        ++tally_.torn;
+        tally_.torn.add();
         publish_();
         return;
     }
@@ -142,7 +142,7 @@ void LwSysEndpoint::serve_status_(bool rang) noexcept {
         capture->gen = grant_.gen;
         w_.snapshots.publish(*capture);
         sent_stflg_ = capture->stflg;
-        ++tally_.snapshots;
+        tally_.snapshots.add();
     }
     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(clock_.now() - t0);
     tally_.lat_max_us = std::max(tally_.lat_max_us, static_cast<std::uint32_t>(us.count()));

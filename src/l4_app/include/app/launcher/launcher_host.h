@@ -51,16 +51,16 @@ public:
     static constexpr os::ChildProcessExit::ExitStatus kExitReload{42};
 
     struct Counters {
-        std::uint32_t spawns = 0;
-        std::uint32_t spawn_failures = 0;
-        std::uint32_t exits = 0;
-        std::uint32_t kills = 0;
-        std::uint32_t strikes = 0;
+        infra::Tally spawns{};
+        infra::Tally spawn_failures{};
+        infra::Tally exits{};
+        infra::Tally kills{};
+        infra::Tally strikes{};
         infra::Tally leases{};
         infra::Tally refusals{};
         infra::Tally bursts{};
         infra::Tally invalid_packets{};
-        std::uint32_t stale_swept = 0;
+        infra::Tally stale_swept{};
     };
 
     LauncherHost(os::EpollSet epoll, Wiring w, const Timing& t) noexcept

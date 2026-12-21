@@ -3,10 +3,7 @@
 
 namespace mister::app {
 
-HostSettingsDesk::HostSettingsDesk(
-    HostSettingsPaths paths,
-    infra::OptRef<ServicesViewCell> view
-) noexcept
+HostSettingsDesk::HostSettingsDesk(HostSettingsPaths paths, ServicesViewCell& view) noexcept
     : writer_(paths),
       view_(view) {}
 
@@ -51,8 +48,7 @@ std::optional<Event::HostEdited> HostSettingsDesk::on(
 
 void HostSettingsDesk::publish() noexcept {
     TASTY_SEAT_BODY(HostSettingsDesk);
-    if (view_)
-        view_->publish(writer_.read());
+    view_.publish(writer_.read());
 }
 
 }

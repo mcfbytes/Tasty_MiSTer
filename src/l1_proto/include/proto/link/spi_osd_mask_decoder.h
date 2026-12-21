@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "hal/spi_transport.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
@@ -47,9 +48,9 @@ public:
 
     [[nodiscard]] OsdMask mask() const noexcept { return mask_; }
 
-    [[nodiscard]] std::uint32_t publishes() const noexcept { return publishes_; }
+    [[nodiscard]] infra::Tally publishes() const noexcept { return publishes_; }
 
-    [[nodiscard]] std::uint32_t errors() const noexcept { return errors_; }
+    [[nodiscard]] infra::Tally errors() const noexcept { return errors_; }
 
 private:
     hal::ISpiTransport& link_;
@@ -60,8 +61,8 @@ private:
     bool front_end_ = false;
     bool rearmed_ = false;
     unsigned div_ = 0;
-    std::uint32_t publishes_ = 0;
-    std::uint32_t errors_ = 0;
+    infra::Tally publishes_{};
+    infra::Tally errors_{};
 };
 
 }

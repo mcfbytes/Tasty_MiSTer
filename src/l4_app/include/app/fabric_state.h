@@ -8,6 +8,7 @@
 #include "app/types.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/types.h"
 #include "os/raw_monotonic_clock.h"
@@ -49,7 +50,7 @@ public:
 
     [[nodiscard]] const FabricState& value() const noexcept { return last_; }
 
-    [[nodiscard]] std::uint32_t expiries() const noexcept { return expiries_; }
+    [[nodiscard]] infra::Tally expiries() const noexcept { return expiries_; }
 
     [[nodiscard]] bool ever_fresh() const noexcept { return has_sample_; }
 
@@ -57,7 +58,7 @@ private:
     FabricCell::Reader reader_{};
     FabricState last_{};
     os::RawMonotonicClock::time_point fresh_{};
-    std::uint32_t expiries_ = 0;
+    infra::Tally expiries_{};
     bool has_sample_ = false;
     bool stale_ = false;
 };

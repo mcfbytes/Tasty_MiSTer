@@ -149,7 +149,7 @@ std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, Page
         w_.diagnostics.refuse_root_arm();
         return nullptr;
     }
-    std::unique_ptr<Page> p = kBuilders[slot](*this, arg, ctx);
+    std::unique_ptr<Page> p = kBuilders[slot].build(*this, arg, ctx);
 
     if (p == nullptr)
         w_.diagnostics.refuse_root_arm();
@@ -298,13 +298,10 @@ std::unique_ptr<Page> PageFactory::build_joy_map_(
     spec.ends = ctx.joymap;
     spec.writes = ctx.writes;
     spec.front_end = self.w_.binding.front_end();
-    if (ctx.identity) {
-        const std::optional<app::SessionIdentity> cid = ctx.identity->copy();
-        if (cid) {
-            spec.front_end = cid->policy().front_end;
-            spec.core = std::string(cid->core.view());
-            spec.j_names = std::string(cid->j_names.view());
-        }
+    if (const std::optional<app::SessionIdentity> cid = ctx.identity.copy()) {
+        spec.front_end = cid->policy().front_end;
+        spec.core = std::string(cid->core.view());
+        spec.j_names = std::string(cid->j_names.view());
     }
     return std::make_unique<JoyMapPage>(static_cast<JoyMapPage::Spec&&>(spec));
 }
@@ -796,13 +793,10 @@ std::unique_ptr<Page> PageFactory::build_hd_define_wizard_(
     spec.writes = ctx.writes;
     spec.settings = ctx.settings;
     bool front_end = self.w_.binding.front_end();
-    if (ctx.identity) {
-        const std::optional<app::SessionIdentity> cid = ctx.identity->copy();
-        if (cid) {
-            front_end = cid->policy().front_end;
-            spec.core = std::string(cid->core.view());
-            spec.j_names = std::string(cid->j_names.view());
-        }
+    if (const std::optional<app::SessionIdentity> cid = ctx.identity.copy()) {
+        front_end = cid->policy().front_end;
+        spec.core = std::string(cid->core.view());
+        spec.j_names = std::string(cid->j_names.view());
     }
     spec.first = front_end ? DefineSession::Pass::System : DefineSession::Pass::Core;
     const svc::KeyHash device = arg.device().value_or(svc::KeyHash{});
@@ -892,7 +886,7 @@ HdPlanInputs PageFactory::plan_inputs_(PageContext& ctx, const PageArg& arg) {
 PlaceFacts PageFactory::place_facts_(const PageContext& ctx) const noexcept {
     return PlaceFacts{
         .savestate_declared = w_.mirror.savestate_declared(),
-        .savestate_live = ctx.core && ctx.core->savestate_live()
+        .savestate_live = ctx.core.savestate_live()
     };
 }
 

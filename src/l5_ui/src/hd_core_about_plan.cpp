@@ -96,9 +96,7 @@ HdCoreAboutPlan::HdCoreAboutPlan(const HdPlanInputs& in) {
 }
 
 void HdCoreAboutPlan::add_files_(const HdPlanInputs& in) {
-    if (!in.ctx.core)
-        return;
-    const app::SlotOccupancy* held = in.ctx.core->occupancy();
+    const app::SlotOccupancy* held = in.ctx.core.occupancy();
     if (held == nullptr || held->conf_gen != in.env.conf_gen)
         return;
     for (const std::optional<app::SlotHolding>& place : held->slots) {

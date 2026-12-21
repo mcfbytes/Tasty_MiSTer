@@ -5,8 +5,7 @@
 #include <optional>
 #include <span>
 
-#include "cores/ide/ide_channel_row.h"
-#include "cores/ide/ide_geometry_rule.h"
+#include "cores/ide/ide_bus.h"
 #include "cores/x86/x86_slot.h"
 #include "infra/seat.h"
 #include "proto/disk_poll_program.h"
@@ -19,10 +18,7 @@ enum class X86BootRoms : std::uint8_t { None, DdrShadow };
 
 enum class X86Memory : std::uint8_t { StatusRamSize, Fixed16Mb };
 
-struct X86IdeBus {
-    std::span<const ide::IdeChannelRow> channels{};
-    const ide::IGeometryRule& geometry;
-};
+using X86IdeBus = ide::IdeBus;
 
 struct X86Family {
     TASTY_SEAT_EXEMPT(const_shared);

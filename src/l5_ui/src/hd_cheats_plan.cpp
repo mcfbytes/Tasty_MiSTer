@@ -81,8 +81,8 @@ infra::Tally HdCheatsPlan::commands_published() const noexcept {
 
 Transition HdCheatsPlan::on_tick() {
     TASTY_SEAT_BODY(HdCheatsPlan);
-    const bool store_moved = store_
-        && (store_->opens() != opens_seen_ || RowCount::truncating(store_->count()) != total_);
+    const bool store_moved = store_.opens() != opens_seen_
+        || RowCount::truncating(store_.count()) != total_;
     if (store_moved || filter_moved_) {
         first_ = RowIndex{};
         rebuild_();
@@ -95,13 +95,13 @@ void HdCheatsPlan::rebuild_() {
     refs_.clear();
     matches_.clear();
     filter_moved_ = false;
-    total_ = store_ ? RowCount::truncating(store_->count()) : RowCount{};
+    total_ = RowCount::truncating(store_.count());
     none_ = total_.empty();
-    opens_seen_ = store_ ? store_->opens() : svc::Generation{};
+    opens_seen_ = store_.opens();
 
     enabled_ = RowCount{};
     for (const RowIndex i : ui::rows(total_)) {
-        const app::CheatRow code = store_->row(i);
+        const app::CheatRow code = store_.row(i);
         if (code.enabled)
             enabled_ += kOneRow;
         if (filter_.empty() || infra::icontains(code_name(code.name), filter_.view()))
@@ -113,8 +113,8 @@ void HdCheatsPlan::rebuild_() {
         first_ = RowIndex{};
     recount_();
     title_.assign(kTitle);
-    if (store_ && !store_->archive().empty()) {
-        title_.append(": ").append(infra::basename(store_->archive()));
+    if (!store_.archive().empty()) {
+        title_.append(": ").append(infra::basename(store_.archive()));
     }
 
     const RowCount len = std::min(kCodesPerPage, shown_ - first_.before());
@@ -169,31 +169,23 @@ void HdCheatsPlan::publish_apply_() {
 }
 
 void HdCheatsPlan::toggle_(RowIndex at) {
-    if (!store_) {
-        refusals_.add();
-        return;
-    }
-    const auto changed = store_->toggle(at);
+    const auto changed = store_.toggle(at);
     if (!changed || !*changed) {
         refusals_.add();
         return;
     }
     publish_apply_();
-    const bool on = store_->row(at).enabled;
+    const bool on = store_.row(at).enabled;
     enabled_ = on ? enabled_ + kOneRow : enabled_ - kOneRow;
     recount_();
 }
 
 void HdCheatsPlan::all_off_() {
-    if (!store_) {
-        refusals_.add();
-        return;
-    }
     bool any = false;
     for (const RowIndex i : ui::rows(total_)) {
-        if (!store_->row(i).enabled)
+        if (!store_.row(i).enabled)
             continue;
-        const auto changed = store_->toggle(i);
+        const auto changed = store_.toggle(i);
         if (changed && *changed) {
             any = true;
         } else {
@@ -222,7 +214,7 @@ Transition HdCheatsPlan::CountRow::select(const RowCx&) {
 
 Row HdCheatsPlan::CodeRow::describe(const RowCx&) const {
     TASTY_SEAT_BODY(CodeRow);
-    const app::CheatRow code = plan_.store_->row(at_);
+    const app::CheatRow code = plan_.store_.row(at_);
     Row r = plain_row(RowKind::Value, code_name(code.name));
     (void)r.value.assign(code.enabled ? "On" : "Off");
     r.steps = true;

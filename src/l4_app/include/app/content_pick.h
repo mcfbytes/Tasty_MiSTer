@@ -47,6 +47,7 @@
 #include "hal/fpga_aperture.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/prelude.h"
 #include "infra/message_sum.h"
@@ -132,9 +133,9 @@ public:
     };
 
     struct Tally {
-        std::uint32_t long_wait_resumes = 0;
-        std::uint32_t long_wait_refusals = 0;
-        std::uint32_t long_wait_drops = 0;
+        infra::Tally long_wait_resumes{};
+        infra::Tally long_wait_refusals{};
+        infra::Tally long_wait_drops{};
     };
 
     struct Wiring {

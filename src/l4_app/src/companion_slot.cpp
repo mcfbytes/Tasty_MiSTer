@@ -26,7 +26,7 @@ void CompanionSlot::make() {
         )
     );
     if (!attached_)
-        ++tally_.companion_attach_refusals;
+        tally_.companion_attach_refusals.add();
 }
 
 void CompanionSlot::withdraw() noexcept {
@@ -39,7 +39,7 @@ void CompanionSlot::withdraw() noexcept {
                 pcm::CompanionBind::Attach{.servant = cores::ServantId::None}
             )
         ))
-        ++tally_.companion_attach_refusals;
+        tally_.companion_attach_refusals.add();
     attached_ = false;
     companion_.reset();
 }

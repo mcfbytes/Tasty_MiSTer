@@ -18,6 +18,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/types.h"
 
 namespace mister::svc {
@@ -72,7 +73,7 @@ public:
         return *blob_cell_;
     }
 
-    [[nodiscard]] std::uint32_t refusals() const noexcept {
+    [[nodiscard]] infra::Tally refusals() const noexcept {
         TASTY_SEAT_BODY(CheatStore);
         return refusals_;
     }
@@ -95,7 +96,7 @@ private:
     std::string archive_;
     CheatBlob blob_{};
     cores::CheatUnits loaded_{};
-    std::uint32_t refusals_ = 0;
+    infra::Tally refusals_{};
     svc::Generation opens_{};
 };
 

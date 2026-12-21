@@ -17,6 +17,11 @@ target_link_libraries(mister_proto
   PUBLIC mister_hal
   PRIVATE tasty_options)
 
+add_library(mister_proto_types INTERFACE)
+target_include_directories(mister_proto_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mister_proto_types INTERFACE mister_hal_types mister_os_types mister_infra mister_infra_xthread)
+target_link_libraries(mister_proto PUBLIC mister_proto_types mister_infra mister_infra_xthread mister_os_types)
+
 add_library(mister_proto_link STATIC
   src/link/pad_block_decl.cpp
   src/link/sector_block_decl.cpp
@@ -31,6 +36,7 @@ add_library(mister_proto_link STATIC
   src/link/block_slots.cpp
   src/link/core_session.cpp
   src/link/download_session.cpp
+  src/link/cheat_feed.cpp
   src/link/fio_bracket.cpp
   src/link/fio_bracket_words.cpp
   src/link/upload_session.cpp
@@ -64,22 +70,15 @@ add_library(mister_proto_link STATIC
 target_link_libraries(mister_proto_link
   PUBLIC mister_proto mister_hal mister_reactor
   PRIVATE tasty_options)
+target_link_libraries(mister_proto_link PUBLIC mister_infra mister_infra_xthread mister_os_types)
 
 tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
-  proto/bit_field.h
-  proto/block_geometry.h
   proto/block_backing.h
   proto/block_roles.h
-  proto/block_server.h
-  proto/window_geometry.h
-  proto/build_generation.h
   proto/fixed_block_roles.h
   proto/late_answers.h
   proto/no_block_roles.h
   proto/conf_str.h
-  proto/conf_str_entry.h
-  proto/conf_str_file_row.h
-  proto/file_slot_hit.h
   proto/file_slots.h
   proto/dir_entry_kind.h
   proto/op_bitmap.h
@@ -91,35 +90,72 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/axi_unkinded_decl.h
   proto/capability.h
   proto/conf_str_caps.h
-  proto/conf_switches.h
   proto/frame_count.h
+  proto/image_space.h
+  proto/item_rule.h
+  proto/item_table.h
+  proto/link_op.h
+  proto/link_port.h
+  proto/session_live.h
+  proto/link_pad_encoder.h
+  proto/osd_surface.h
+  proto/ps2_command_port.h
+  proto/ps2_keyboard.h
+  proto/ps2_mouse.h
+  proto/fio_tenant.h
+  proto/ps2_wire.h
+  proto/save_request.h
+  proto/save_state_decl.h
+  proto/sd_request.h
+  proto/resident_window.h
+  proto/fio_window.h
+  proto/osd_focus.h
+  proto/save_trigger.h
+  proto/session_terms.h
+  proto/standard_item.h
+  proto/stick_side.h
+  proto/storage_channel.h
+  proto/storage_completion.h
+  proto/storage_completion_dispatch.h
+  proto/storage_request.h
+  proto/storage_request_dispatch.h
+  proto/wire_word.h
+  proto/fio_opcodes.h
+  proto/osd_opcodes.h
+  proto/reset_fence.h
+  proto/rtc_image.h
+  proto/user_io/poll_params.h
+  proto/pad_word.h
+  proto/save_slot_rule.h
+  proto/sd_stat.h
+)
+
+tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types HEADERS
+  proto/bit_field.h
+  proto/block_geometry.h
+  proto/block_server.h
+  proto/window_geometry.h
+  proto/build_generation.h
+  proto/conf_str_entry.h
+  proto/conf_str_file_row.h
+  proto/file_slot_hit.h
+  proto/conf_switches.h
   proto/image_bracket.h
   proto/image_sink.h
   proto/image_source.h
-  proto/image_space.h
   proto/track_shape.h
   proto/irq_binding.h
   proto/item.h
   proto/item_probe.h
-  proto/item_rule.h
-  proto/item_table.h
   proto/text_span.h
   proto/link_event.h
-  proto/link_op.h
-  proto/link_port.h
-  proto/session_live.h
   proto/link_router.h
   proto/save_kind.h
   proto/joy_bits.h
-  proto/link_pad_encoder.h
   proto/info_window.h
-  proto/osd_surface.h
   proto/osd_target.h
-  proto/ps2_command_port.h
   proto/ps2_control_word.h
   proto/mouse_delta.h
-  proto/ps2_keyboard.h
-  proto/ps2_mouse.h
   proto/ps2_frame.h
   proto/disk_act.h
   proto/disk_address.h
@@ -127,7 +163,6 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/disk_poll_program.h
   proto/disk_poll_step.h
   proto/disk_status_tag.h
-  proto/fio_tenant.h
   proto/save_act.h
   proto/disk_protocol.h
   proto/disk_protocol_row.h
@@ -142,17 +177,10 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/mailbox_select_index.h
   proto/mailbox_gate.h
   proto/mailbox_bus.h
-  proto/ps2_wire.h
-  proto/save_request.h
-  proto/save_state_decl.h
   proto/save_state_name.h
-  proto/sd_request.h
   proto/sector_floor.h
   proto/session_params.h
   proto/slot_attributes.h
-  proto/resident_window.h
-  proto/fio_window.h
-  proto/osd_focus.h
   proto/autosave_policy.h
   proto/in_place_opens.h
   proto/save_stage.h
@@ -160,9 +188,6 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/save_stage_row.h
   proto/save_stage_types.h
   proto/stage_key.h
-  proto/save_trigger.h
-  proto/session_terms.h
-  proto/standard_item.h
   proto/standard_item_row.h
   proto/state_slot.h
   proto/status_bit.h
@@ -170,28 +195,17 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/status_word.h
   proto/status_cell.h
   proto/stick_pos.h
-  proto/stick_side.h
   proto/paddle_pos.h
   proto/spinner_delta.h
   proto/spinner_travel.h
-  proto/storage_channel.h
-  proto/storage_completion.h
-  proto/storage_completion_dispatch.h
-  proto/storage_request.h
-  proto/storage_request_dispatch.h
   proto/types.h
   proto/window_fails.h
-  proto/wire_word.h
   proto/uio_opcodes.h
-  proto/fio_opcodes.h
-  proto/osd_opcodes.h
   proto/link_sel.h
   proto/rotation_dir.h
   proto/reset_edge.h
-  proto/reset_fence.h
   proto/reset_terms.h
   proto/rtc_calendar.h
-  proto/rtc_image.h
   proto/user_io/condition.h
   proto/user_io/poll_frame.h
   proto/user_io/poll_frame_decoder.h
@@ -199,14 +213,10 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/user_io/head_lengths.h
   proto/user_io/poll_shape.h
   proto/user_io/rumble_motors.h
-  proto/user_io/poll_params.h
   proto/frame_drops.h
   proto/mailbox_words.h
   proto/osd_rotation.h
-  proto/pad_word.h
-  proto/save_slot_rule.h
   proto/save_target.h
-  proto/sd_stat.h
   proto/user_io/declared_select.h
   proto/pad_masks.h
 )
@@ -242,6 +252,7 @@ tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEA
   proto/link/relay_pad_encoder.h
   proto/link/core_session.h
   proto/link/download_session.h
+  proto/link/cheat_feed.h
   proto/link/frame_counter_read.h
   proto/link/decoder_row.h
   proto/link/osd_transport.h

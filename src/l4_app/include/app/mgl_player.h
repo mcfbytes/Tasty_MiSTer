@@ -26,7 +26,9 @@
 #include "os/deadline.h"
 #include "proto/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "app/mgl_item.h"
+#include "cores/mgl_drives.h"
 
 namespace mister::app {
 
@@ -64,23 +66,25 @@ public:
 
     [[nodiscard]] bool set_homes(std::string_view file_home, std::string_view image_home) noexcept;
 
+    void set_drives(cores::MglDrives d) noexcept { drives_ = d; }
+
     void set_scope(CoreScope s) noexcept { scope_ = s; }
 
     [[nodiscard]] CoreScope scope() const noexcept { return scope_; }
 
     void remember(MglItemNo i, const RememberedStem& stem, proto::FileRowId row) noexcept;
 
-    [[nodiscard]] std::uint32_t remembered() const noexcept { return remembered_; }
+    [[nodiscard]] infra::Tally remembered() const noexcept { return remembered_; }
 
-    [[nodiscard]] std::uint32_t remember_failures() const noexcept { return remember_failures_; }
+    [[nodiscard]] infra::Tally remember_failures() const noexcept { return remember_failures_; }
 
     void arm(const os::IClock& clock);
 
     [[nodiscard]] Ex<void> advance(const os::IClock& clock);
 
-    [[nodiscard]] std::uint32_t publishes() const noexcept { return publishes_; }
+    [[nodiscard]] infra::Tally publishes() const noexcept { return publishes_; }
 
-    [[nodiscard]] std::uint32_t drops() const noexcept { return drops_; }
+    [[nodiscard]] infra::Tally drops() const noexcept { return drops_; }
 
     [[nodiscard]] CorrelationTag last_tag() const noexcept { return last_tag_; }
 
@@ -116,6 +120,8 @@ private:
     [[nodiscard]] Ex<void> dispatch_current(const os::IClock& clock);
 
     [[nodiscard]] Ex<void> publish_load_(const MglItem::Load& load);
+
+    [[nodiscard]] std::optional<PathText> joined_path_(const MglItem::Load& load) const;
     void record_publish(CorrelationTag tag) noexcept;
     void record_wire_publish(bool pushed) noexcept;
 
@@ -130,17 +136,18 @@ private:
     };
 
     RememberedStem stem_{};
-    std::uint32_t remembered_ = 0;
-    std::uint32_t remember_failures_ = 0;
+    infra::Tally remembered_{};
+    infra::Tally remember_failures_{};
     CoreScope scope_{};
     infra::IndexedArray<PlaylistEntry, kMaxItems, MglItemNo> entries_{};
     PathText file_home_{};
     PathText image_home_{};
     PathBase base_ = PathBase::Home;
+    cores::MglDrives drives_{};
     std::uint8_t count_ = 0;
     MglItemNo current_{};
-    std::uint32_t publishes_ = 0;
-    std::uint32_t drops_ = 0;
+    infra::Tally publishes_{};
+    infra::Tally drops_{};
     CorrelationTag last_tag_{};
     bool armed_ = false;
     MglState state_ = MglState::Done;

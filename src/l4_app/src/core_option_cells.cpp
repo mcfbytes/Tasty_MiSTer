@@ -89,7 +89,7 @@ void CoreOptionCells::answer_save_ask_(
     if (accepted && kind == proto::SaveKind::Dips && sw.has_value()) {
 
         sw->mark_dips_saved();
-        ++tally_.dip_saves;
+        tally_.dip_saves.add();
     }
 }
 
@@ -116,7 +116,7 @@ ILinkEncoder::Outcome CoreOptionCells::on(
     if (auto r = cs->apply(cores::ConfigBlob{value}); !r) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    ++tally_.config_loads;
+    tally_.config_loads.add();
     publish_option_table(ctx.core);
     return ILinkEncoder::Outcome::Encoded;
 }
@@ -137,7 +137,7 @@ ILinkEncoder::Outcome CoreOptionCells::misrouted(
     Host&
 ) noexcept {
     TASTY_SEAT_BODY(CoreOptionCells);
-    ++tally_.link_op_misrouted;
+    tally_.link_op_misrouted.add();
     return ILinkEncoder::Outcome::Dropped;
 }
 
@@ -264,7 +264,7 @@ Ex<void> CoreOptionCells::set_dip_counted(
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     if (auto r = sw->set_dip(row, choice); !r)
         return r;
-    ++tally_.dip_sets;
+    tally_.dip_sets.add();
     publish_dip_choices(core);
     return {};
 }
@@ -282,7 +282,7 @@ Ex<void> CoreOptionCells::set_option_counted(
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     if (auto r = rows->set_option(row, choice); !r)
         return r;
-    ++tally_.option_sets;
+    tally_.option_sets.add();
     publish_option_table(core);
     return {};
 }

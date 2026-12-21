@@ -53,7 +53,7 @@ public:
 
     [[nodiscard]] Ex<void> reboot(bool cold);
 
-    [[nodiscard]] std::uint32_t reboots() const noexcept { return reboots_; }
+    [[nodiscard]] infra::Tally reboots() const noexcept { return reboots_; }
 
     struct CommitAllOrder {
         proto::CommitAllSeq seq{};
@@ -68,8 +68,8 @@ public:
     };
 
     struct Tally {
-        std::uint32_t reboots_settled = 0;
-        std::uint32_t reboot_drain_expiries = 0;
+        infra::Tally reboots_settled{};
+        infra::Tally reboot_drain_expiries{};
         infra::Tally reboot_commit_expiries{};
     };
 
@@ -108,7 +108,7 @@ private:
     infra::OptRef<IBoardReset> reset_{};
     infra::OptRef<ISleeper> sleeper_{};
     infra::OptRef<SaveStageDirector> director_{};
-    std::uint32_t reboots_ = 0;
+    infra::Tally reboots_{};
     proto::RebootSeq seq_{};
     proto::CommitAllSeq commit_seq_{};
     std::optional<OwedReboot> owed_{};

@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cstddef>
-#include <ranges>
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -41,13 +40,13 @@ public:
 
     explicit PauseLatches(const Wakes& w) noexcept
         : latches_{
-              PauseLatch(w.ui, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.input, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.io, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.nic, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.pcm, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.prefetch, infra::OptRef<Wake>{w.asker}),
-              PauseLatch(w.launcher, infra::OptRef<Wake>{w.asker})
+              {{SeatTag::Ui, PauseLatch(w.ui, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Input, PauseLatch(w.input, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Io, PauseLatch(w.io, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Nic, PauseLatch(w.nic, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Pcm, PauseLatch(w.pcm, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Prefetch, PauseLatch(w.prefetch, infra::OptRef<Wake>{w.asker})},
+               {SeatTag::Launcher, PauseLatch(w.launcher, infra::OptRef<Wake>{w.asker})}}
           } {}
 
     PauseLatches(const PauseLatches&) = delete;
@@ -70,29 +69,24 @@ public:
     [[nodiscard]] PauseLatch& launcher() noexcept { return find(SeatTag::Launcher).value(); }
 
     [[nodiscard]] infra::OptRef<PauseLatch> find(SeatTag seat) noexcept {
-        for (auto&& [tag, latch] : std::views::zip(kSeats, latches_))
-            if (tag == seat)
-                return infra::OptRef<PauseLatch>{latch};
+        for (SeatLatch& row : latches_)
+            if (row.seat == seat)
+                return infra::OptRef<PauseLatch>{row.latch};
         return {};
     }
 
 private:
-    std::array<PauseLatch, kSeats.size()> latches_;
+    struct SeatLatch {
+        SeatTag seat;
+        PauseLatch latch;
+    };
+
+    std::array<SeatLatch, kSeats.size()> latches_;
 };
 
 static_assert(
     PauseLatches::kSeats.size() == 7,
     "PauseLatches::Wakes and its ctor list seven seats"
-);
-static_assert(
-    PauseLatches::kSeats[0] == SeatTag::Ui
-        && PauseLatches::kSeats[1] == SeatTag::Input
-        && PauseLatches::kSeats[2] == SeatTag::Io
-        && PauseLatches::kSeats[3] == SeatTag::Nic
-        && PauseLatches::kSeats[4] == SeatTag::Pcm
-        && PauseLatches::kSeats[5] == SeatTag::Prefetch
-        && PauseLatches::kSeats[6] == SeatTag::Launcher,
-    "the constructor builds the latches in kSeats order"
 );
 
 }

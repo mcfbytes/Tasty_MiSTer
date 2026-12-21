@@ -86,7 +86,7 @@ bool RomSetAssembler::admit_part(const Rom& rom, const PartCommon& common) {
 }
 
 void RomSetAssembler::refuse_repeat() {
-    ++repeat_refusals_;
+    repeat_refusals_.add();
     if (error_empty())
         error_ = "part repeat over cap";
 }
@@ -350,7 +350,7 @@ RomOffset RomSetAssembler::extent() const noexcept {
 bool RomSetAssembler::refuse_size() {
     if (sized_out_)
         return false;
-    ++repeat_refusals_;
+    repeat_refusals_.add();
     if (error_empty())
         error_ = "rom over size cap";
     sized_out_ = true;

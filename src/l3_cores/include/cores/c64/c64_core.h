@@ -75,7 +75,7 @@ private:
 
     [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return tx_crc_of(stream_); }
 
-    [[nodiscard]] Ex<void> on_apply_load_facts(
+    [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
         std::span<const std::uint8_t> facts,
         std::string_view image
     ) override;

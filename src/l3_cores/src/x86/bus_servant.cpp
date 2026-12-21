@@ -63,15 +63,9 @@ BusServant::BusServant(
     infra::OptRef<RemountCell> remount
 ) noexcept
     : floppy_(vfs, formats, family.drives, params_at, activity),
+      channels_(family.ide, vfs, formats),
       remount_(remount) {
     static_assert(kChannels == 2, "the x86 family's RTL decodes at most two IDE channels");
-    if (!family.ide)
-        return;
-    const X86IdeBus& bus = *family.ide;
-    if (!bus.channels.empty())
-        channels_[kFirstChannel].emplace(bus.channels[0], vfs, formats, bus.geometry);
-    if (bus.channels.size() > 1)
-        channels_[kSecondChannel].emplace(bus.channels[1], vfs, formats, bus.geometry);
 }
 
 void BusServant::publish_image_(X86Slot slot, std::string_view name) noexcept {
@@ -111,10 +105,7 @@ infra::OptRef<ide::IdeChannel> BusServant::channel_for_(BusDevice device) noexce
     const std::optional<IdeUnit::Channel> index = channel_index(device);
     if (!index)
         return {};
-    const auto held = channels_.find(*index);
-    if (!held || !*held)
-        return {};
-    return infra::opt_ref_of(&**held);
+    return channels_.find(*index);
 }
 
 MountState BusServant::bind(proto::DiskUnit unit, std::string_view path) noexcept {
@@ -128,9 +119,9 @@ MountState BusServant::bind(proto::DiskUnit unit, std::string_view path) noexcep
     if (!channel)
         return MountState::Failed;
     const auto held = channels_.find(channel->channel);
-    if (!held || !*held)
+    if (!held)
         return MountState::Failed;
-    (*held)->configure(channel->drive, path);
+    held->configure(channel->drive, path);
     return MountState::Done;
 }
 
@@ -244,9 +235,7 @@ proto::DiskAct BusServant::resume(std::span<std::byte, proto::kDiskActBytes> byt
 void BusServant::release() noexcept {
     TASTY_SEAT_BODY(BusServant);
     floppy_.release();
-    for (std::optional<ide::IdeChannel>& channel : channels_)
-        if (channel)
-            channel->release();
+    channels_.release();
     egress_.clear();
     last_.reset();
     open_.reset();

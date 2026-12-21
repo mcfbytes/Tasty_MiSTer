@@ -101,12 +101,12 @@ void TastySink::on(const app::Event::SessionAdvisory&, const app::Event::Head&) 
 }
 
 void TastySink::note_unhandled_() noexcept {
-    ++event_unhandled_drops_;
+    event_unhandled_drops_.add();
 }
 
 void TastySink::misrouted(const app::Event&) noexcept {
     TASTY_SEAT_BODY(TastySink);
-    ++event_misrouted_;
+    event_misrouted_.add();
 }
 
 static_assert(app::EventUiSink<TastySink>);

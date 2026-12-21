@@ -85,8 +85,8 @@ HdSettingsPlan::States HdSettingsPlan::read_states_() const {
             (void)out.changed.assign(std::to_string(differing));
     }
 
-    if (ctx_.connect && ctx_.connect->views().net) {
-        const svc::connect::NetSummary& net = ctx_.connect->views().net->summary;
+    if (ctx_.connect.views().net) {
+        const svc::connect::NetSummary& net = ctx_.connect.views().net->summary;
         if (net.lan_address) {
             (void)out.network.assign(net.lan_address->text().view());
         } else {

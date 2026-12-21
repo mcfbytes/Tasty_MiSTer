@@ -250,7 +250,7 @@ Ex<void> SentinelCueProgram::parse(std::string_view cue_path, const CueMount& m)
                 }
 
                 const FileSize payload = pending.size.after_header(hdr);
-                t.end = t.start + payload.units_covering(ss);
+                t.end = t.start + ss.blocks_covering(payload);
                 t.start += *frames;
                 m.toc.end = t.end;
             }
@@ -481,7 +481,7 @@ Ex<void> IndexTripleCueProgram::parse(std::string_view cue_path, const CueMount&
                 }
                 t.start = m.toc.end;
                 const proto::BlockSize track_ss{t.sector_size};
-                m.toc.end += pending.size.whole_units(track_ss);
+                m.toc.end += track_ss.blocks_in(pending.size);
                 t.offset = position_bytes(t.start, track_ss);
             }
 
@@ -635,7 +635,7 @@ Ex<void> IndexPairCueProgram::parse(std::string_view cue_path, const CueMount& m
                     return std::unexpected(pushed.error());
                 t.backing = *pushed;
                 start = disc_end + index0 + index1;
-                disc_end += pending.size.whole_units(kRawSector);
+                disc_end += kRawSector.blocks_in(pending.size);
             }
             t.start = start;
             t.pregap = pregap;

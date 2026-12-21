@@ -19,23 +19,23 @@ enum class Advice : std::uint8_t { Sequential, WillNeed };
 [[nodiscard]] Ex<infra::ByteCount> pread_at(
     const UniqueFd& fd,
     std::span<std::byte> dst,
-    SeekOffset at
+    FileOffset at
 ) noexcept;
 
 [[nodiscard]] Ex<infra::ByteCount> pwrite_at(
     const UniqueFd& fd,
     std::span<const std::byte> src,
-    SeekOffset at
+    FileOffset at
 ) noexcept;
 
 [[nodiscard]] Ex<void> advise(
     const UniqueFd& fd,
-    SeekOffset at,
-    SeekLength len,
+    FileOffset at,
+    FileSize len,
     Advice advice
 ) noexcept;
 
-[[nodiscard]] Ex<ByteSize> file_size(const UniqueFd& fd) noexcept;
+[[nodiscard]] Ex<FileSize> file_size(const UniqueFd& fd) noexcept;
 
 [[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept;
 

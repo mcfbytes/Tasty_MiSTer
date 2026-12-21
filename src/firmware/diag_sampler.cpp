@@ -199,8 +199,9 @@ void DiagSampler::sample(bool stopping) noexcept {
         logs_.drain();
 
         bool alarm = false;
-        const std::uint32_t hs = diag_stats_.heartbeat_stalls.get();
-        const std::uint32_t ro = diag_stats_.rss_over_ceiling.get();
+        const infra::Tally hs{diag_stats_.heartbeat_stalls.get()};
+        const infra::Tally ro{diag_stats_.rss_over_ceiling.get()};
+        const infra::Tally spin{stats_.spin_timeouts.get()};
         if (hs != last_hb_stalls_) {
             last_hb_stalls_ = hs;
             alarm = true;
@@ -209,8 +210,8 @@ void DiagSampler::sample(bool stopping) noexcept {
             last_rss_over_ = ro;
             alarm = true;
         }
-        if (stats_.spin_timeouts.get() != last_spin_) {
-            last_spin_ = stats_.spin_timeouts.get();
+        if (spin != last_spin_) {
+            last_spin_ = spin;
             alarm = true;
         }
         for (const Ring r : {Ring::cmd, Ring::event, Ring::prefetch, Ring::log}) {
@@ -385,24 +386,23 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
     constexpr unsigned kRfParseFallback = 1u << 6;
     constexpr unsigned kRfEmptySpec = 1u << 7;
     constexpr unsigned kRfFbCmdsDropped = 1u << 8;
-    const unsigned rf_bits = (vs.solve_failures != 0u ? kRfSolve : 0u)
-        | (vs.zero_divider != 0u ? kRfZeroDivider : 0u)
-        | (vs.stage_failures != 0u ? kRfStage : 0u)
-        | (ws.stale != 0u ? kRfStale : 0u)
-        | (ws.partial != 0u ? kRfPartial : 0u)
-        | (ws.rejected != 0u ? kRfRejected : 0u)
-        | (vs.parse_fallbacks != 0u ? kRfParseFallback : 0u)
-        | (vs.empty_specs != 0u ? kRfEmptySpec : 0u)
-        | (vs.fb_cmds_dropped != 0u ? kRfFbCmdsDropped : 0u);
+    constexpr infra::Tally kNone{};
+    const unsigned rf_bits = (vs.solve_failures != kNone ? kRfSolve : 0u)
+        | (vs.zero_divider != kNone ? kRfZeroDivider : 0u)
+        | (vs.stage_failures != kNone ? kRfStage : 0u)
+        | (ws.stale != kNone ? kRfStale : 0u)
+        | (ws.partial != kNone ? kRfPartial : 0u)
+        | (ws.rejected != kNone ? kRfRejected : 0u)
+        | (vs.parse_fallbacks != kNone ? kRfParseFallback : 0u)
+        | (vs.empty_specs != kNone ? kRfEmptySpec : 0u)
+        | (vs.fb_cmds_dropped != kNone ? kRfFbCmdsDropped : 0u);
 
-    const unsigned long long refused_wide = static_cast<unsigned long long>(vs.solve_failures)
-        + vs.zero_divider
-        + vs.stage_failures
-        + static_cast<unsigned long long>(ws.stale)
-        + ws.partial
-        + ws.rejected
-        + vs.empty_specs;
-    const unsigned video_refused = app::sat_u32(refused_wide);
+    const infra::Tally video_refused = vs.solve_failures.pinned_sum(vs.zero_divider)
+                                           .pinned_sum(vs.stage_failures)
+                                           .pinned_sum(ws.stale)
+                                           .pinned_sum(ws.partial)
+                                           .pinned_sum(ws.rejected)
+                                           .pinned_sum(vs.empty_specs);
 
     static_assert(
         DiagSampler::kRtstatsWorstCase <= DiagSampler::kDiagLineCeiling,
@@ -478,23 +478,23 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         static_cast<unsigned>(events_.depth()),
         ev_lost,
         ev_lost_edge,
-        fs.reads,
-        fs.lines,
-        fs.unrouted,
-        fs.unrecognised,
+        fs.reads.text().c_str(),
+        fs.lines.text().c_str(),
+        fs.unrouted.text().c_str(),
+        fs.unrecognised.text().c_str(),
         static_cast<unsigned>(dc.ladder_live),
         dc.ladder_pc.text().c_str(),
-        dc.ladder_rungs,
+        dc.ladder_rungs.text().c_str(),
         dc.ladder_bytes.text().c_str(),
-        dc.ladder_assets,
+        dc.ladder_assets.text().c_str(),
         static_cast<unsigned>(dc.ladder_bios_found),
         static_cast<unsigned>(dc.ladder_disc_mounted),
         static_cast<unsigned>(dc.ladder_save_mounted),
-        vs.edges,
-        ws.staged,
-        ws.emitted,
-        ws.arm_fail,
-        video_refused,
+        vs.edges.text().c_str(),
+        ws.staged.text().c_str(),
+        ws.emitted.text().c_str(),
+        ws.arm_fail.text().c_str(),
+        video_refused.text().c_str(),
         rf_bits,
         static_cast<unsigned>(vs.last_mode_index.v),
         vs.last_fpix_khz,
@@ -504,31 +504,31 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         gr.res.text().c_str(),
         gr.width,
         gr.height,
-        gs.samples,
-        gs.changes,
-        gs.resends,
-        gs.errors,
-        gs.late,
+        gs.samples.text().c_str(),
+        gs.changes.text().c_str(),
+        gs.resends.text().c_str(),
+        gs.errors.text().c_str(),
+        gs.late.text().c_str(),
         static_cast<unsigned>(gs.generation.v),
-        gs.torn,
-        ps.arms,
-        ps.completions,
-        ps.chunks,
-        ps.coeff_words,
-        ps.parked,
-        ps.barrier_timeouts,
-        ps.errors,
+        gs.torn.text().c_str(),
+        ps.arms.text().c_str(),
+        ps.completions.text().c_str(),
+        ps.chunks.text().c_str(),
+        ps.coeff_words.text().c_str(),
+        ps.parked.text().c_str(),
+        ps.barrier_timeouts.text().c_str(),
+        ps.errors.text().c_str(),
         ps.flt_flags.text().c_str(),
         ps.hdmi_int.text().c_str(),
         ps.gamma_cap.text().c_str(),
         ps.af_flags.text().c_str(),
-        ps.afilter_skips,
+        ps.afilter_skips.text().c_str(),
         ps.tail_fail.text().c_str(),
         static_cast<unsigned>(ps.step),
         app::video_i2c_outcome_name(vs.i2c),
         static_cast<unsigned>(vs.i2c_bus),
-        vs.i2c_writes.v,
-        vs.i2c_errors.v,
+        vs.i2c_writes.text().c_str(),
+        vs.i2c_errors.text().c_str(),
         static_cast<unsigned>(app::reg_for_print(vs.i2c_fail_reg).v),
         static_cast<unsigned>(vs.i2c_first_op),
         static_cast<unsigned>(app::reg_for_print(vs.i2c_first_reg).v),
@@ -537,41 +537,41 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         vs.i2c_verify_errors.text().c_str(),
         vs.i2c_poll_errors.text().c_str(),
         vs.i2c_reprobes.text().c_str(),
-        vs.i2c_trips.v,
+        vs.i2c_trips.text().c_str(),
         static_cast<unsigned>(vs.i2c_breaker_open),
         vs.spd_sends.text().c_str(),
         vs.spd_disables.text().c_str(),
         vs.spd_dv1_sends.text().c_str(),
         vs.spd_noname.text().c_str(),
         static_cast<unsigned>(app::reg_for_print(vs.spd_fail_reg).v),
-        ips.rounds,
-        ips.events,
-        ips.keys_emitted,
+        ips.rounds.text().c_str(),
+        ips.events.text().c_str(),
+        ips.keys_emitted.text().c_str(),
         ips.keys.keys_dropped.text().c_str(),
         ips.keys.key_sweeps.text().c_str(),
         ips.keys.keys_released.text().c_str(),
-        ips.mouse_packets,
-        ips.kicks,
+        ips.mouse_packets.text().c_str(),
+        ips.kicks.text().c_str(),
         build_counts.rebuilds_done.text().c_str(),
         build_counts.rebuilds_refused.text().c_str(),
-        ips.fd_evictions,
-        ips.enumerate_failures,
-        ips.rt_errors,
-        ips.devices,
-        ips.registered,
-        isc.mapped.v,
-        isc.slotted.v,
+        ips.fd_evictions.text().c_str(),
+        ips.enumerate_failures.text().c_str(),
+        ips.rt_errors.text().c_str(),
+        ips.devices.text().c_str(),
+        ips.registered.text().c_str(),
+        isc.mapped.text().c_str(),
+        isc.slotted.text().c_str(),
         gate_word,
-        isc.mask_recomputes.v,
+        isc.mask_recomputes.text().c_str(),
         ips.joy_seen.v,
         ips.joy_players.v,
-        isc.axis_edges.v,
-        isc.mouse_remainder_bytes.v,
-        isc.key_overflows.v,
+        isc.axis_edges.text().c_str(),
+        isc.mouse_remainder_bytes.text().c_str(),
+        isc.key_overflows.text().c_str(),
         ips.keys.menu_keys.text().c_str(),
         ips.keys.menu_keys_dropped.text().c_str(),
-        isc.quirk_drops.v,
-        ips.rejected,
+        isc.quirk_drops.text().c_str(),
+        ips.rejected.text().c_str(),
         0u,
         up.button_actions.text().c_str(),
         isc.live.text().c_str(),
@@ -582,42 +582,42 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         hash3.text().c_str(),
         hash4.text().c_str(),
         hash5.text().c_str(),
-        ms.file_items,
-        ms.abandoned,
-        ms.armed,
-        ms.publishes,
+        ms.file_items.text().c_str(),
+        ms.abandoned.text().c_str(),
+        ms.armed.text().c_str(),
+        ms.publishes.text().c_str(),
         mgl_row0,
-        dc.file_tx_count,
+        dc.file_tx_count.text().c_str(),
         dc.file_tx_bytes.text().c_str(),
         static_cast<unsigned>(dc.file_tx_index.wire_word().low_byte()),
-        dc.file_tx_window,
-        dc.file_tx_window_refusals,
+        dc.file_tx_window.text().c_str(),
+        dc.file_tx_window_refusals.text().c_str(),
         static_cast<unsigned>(dc.file_tx_window_refusal_code),
 
-        dc.blk_rounds,
-        dc.blk_served,
-        dc.blk_errors,
+        dc.blk_rounds.text().c_str(),
+        dc.blk_served.text().c_str(),
+        dc.blk_errors.text().c_str(),
         static_cast<unsigned>(dc.blk_err_code),
-        dc.blk_oversize,
-        dc.blk_unencodable,
-        dc.blk_blank_filled,
-        dc.blk_write_failures,
-        dc.blk_stock,
-        dc.blk_config,
-        dc.blk_discarded,
-        dc.blk_deferred,
-        dc.blk_expired,
-        dc.blk_blocks,
-        dc.blk_pf_expired,
-        dc.blk_staging_expired,
-        dc.blk_stale,
+        dc.blk_oversize.text().c_str(),
+        dc.blk_unencodable.text().c_str(),
+        dc.blk_blank_filled.text().c_str(),
+        dc.blk_write_failures.text().c_str(),
+        dc.blk_stock.text().c_str(),
+        dc.blk_config.text().c_str(),
+        dc.blk_discarded.text().c_str(),
+        dc.blk_deferred.text().c_str(),
+        dc.blk_expired.text().c_str(),
+        dc.blk_blocks.text().c_str(),
+        dc.blk_pf_expired.text().c_str(),
+        dc.blk_staging_expired.text().c_str(),
+        dc.blk_stale.text().c_str(),
 
-        db.declared,
-        db.bound,
-        db.refusals,
-        db.fallbacks,
-        db.retirements,
-        db.release_failures,
+        db.declared.text().c_str(),
+        db.bound.text().c_str(),
+        db.refusals.text().c_str(),
+        db.fallbacks.text().c_str(),
+        db.retirements.text().c_str(),
+        db.release_failures.text().c_str(),
         static_cast<unsigned>(ev_.online_cpus < 0 ? 0 : ev_.online_cpus),
         static_cast<unsigned>(ev_.cpu_coverage.applied),
         static_cast<unsigned long long>(rt_evidence_mask()),
@@ -659,39 +659,39 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         cd.deadline_misses,
         cd.deadline_slots.mask(),
         cd.prefetch_state,
-        cd.hits,
-        cd.misses,
-        cd.decodes,
-        cd.seeks,
-        cd.drops,
-        cd.errors,
-        dc.disc_sync_decompress,
-        dc.disc_park_timeouts,
-        dc.disc_prefetch_refusals,
+        cd.hits.text().c_str(),
+        cd.misses.text().c_str(),
+        cd.decodes.text().c_str(),
+        cd.seeks.text().c_str(),
+        cd.drops.text().c_str(),
+        cd.errors.text().c_str(),
+        dc.disc_sync_decompress.text().c_str(),
+        dc.disc_park_timeouts.text().c_str(),
+        dc.disc_prefetch_refusals.text().c_str(),
 
-        dc.cd_flow_waits,
-        dc.cd_cdda_sectors,
+        dc.cd_flow_waits.text().c_str(),
+        dc.cd_cdda_sectors.text().c_str(),
 
-        dc.cd_data_sectors,
-        dc.cd_idle_ticks,
-        dc.cd_gated_ticks,
+        dc.cd_data_sectors.text().c_str(),
+        dc.cd_idle_ticks.text().c_str(),
+        dc.cd_gated_ticks.text().c_str(),
         static_cast<unsigned>(dc.cd_drive_state),
         dc.cd_drive_track,
         static_cast<int>(dc.cd_drive_lba),
         static_cast<unsigned>(dc.cd_drive_is_data),
         static_cast<int>(dc.cd_drive_audio_lba),
-        dc.cd_substitutes,
-        dc.cd_subcode_substitutes,
-        dc.cd_not_resident,
+        dc.cd_substitutes.text().c_str(),
+        dc.cd_subcode_substitutes.text().c_str(),
+        dc.cd_not_resident.text().c_str(),
         cd.decode_us,
-        cd.evictions,
-        dc.cd_busy_ticks,
-        dc.cd_egress_abandons,
+        cd.evictions.text().c_str(),
+        dc.cd_busy_ticks.text().c_str(),
+        dc.cd_egress_abandons.text().c_str(),
 
-        up.depth,
+        up.depth.text().c_str(),
         up.top_id.wire(),
-        up.vis_publishes,
-        up.cell_refusals,
+        up.vis_publishes.text().c_str(),
+        up.cell_refusals.text().c_str(),
         up.page_refusals.text().c_str(),
         up.button_levels.text().c_str(),
         up.button_edges.text().c_str(),
@@ -702,12 +702,12 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         fr.seq.v,
         shots_.drops(),
         shots_.result_drops(),
-        shots_.written(),
-        shots_.failed(),
+        shots_.written().text().c_str(),
+        shots_.failed().text().c_str(),
 
-        shot.captures,
-        shot.refused,
-        shot.torn,
+        shot.captures.text().c_str(),
+        shot.refused.text().c_str(),
+        shot.torn.text().c_str(),
         diag_.drops(),
         diag_.truncations()
     );

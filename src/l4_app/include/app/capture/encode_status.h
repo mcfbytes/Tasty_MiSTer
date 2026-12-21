@@ -13,6 +13,7 @@
 #include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 
 namespace mister::app::capture {
@@ -20,13 +21,13 @@ namespace mister::app::capture {
 struct EncodeStatus {
 
     struct Video {
-        std::uint32_t encoded = 0;
-        std::uint32_t dups = 0;
-        std::uint32_t keys = 0;
-        std::uint32_t chunk_full = 0;
+        infra::Tally encoded{};
+        infra::Tally dups{};
+        infra::Tally keys{};
+        infra::Tally chunk_full{};
         LatStat enc_us{};
         CpuShare budget_pct{};
-        std::uint32_t me_cut = 0;
+        infra::Tally me_cut{};
         std::uint32_t arena_kib = 0;
         SegmentIndex segment{};
 
@@ -38,13 +39,13 @@ struct EncodeStatus {
         std::uint8_t queue_max = 0;
         std::uint8_t rate_rolls = 0;
         std::uint8_t me_rad = 0;
-        std::uint32_t errors = 0;
+        infra::Tally errors{};
         std::uint64_t bytes = 0;
     };
 
-    std::uint32_t frames = 0;
-    std::uint32_t rows = 0;
-    std::uint32_t ring_full = 0;
+    infra::Tally frames{};
+    infra::Tally rows{};
+    infra::Tally ring_full{};
     LatStat hash_us{};
     Video video{};
 };

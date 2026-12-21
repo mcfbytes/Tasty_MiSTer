@@ -5,6 +5,7 @@
 
 #include "infra/decimal_text.h"
 #include "infra/json_out.h"
+#include "infra/saturating.h"
 #include "infra/seat.h"
 
 namespace mister::infra {
@@ -18,6 +19,14 @@ struct Tally {
     constexpr void set(Tally n) noexcept { v = n.v; }
 
     [[nodiscard]] constexpr Tally sum(Tally by) const noexcept { return Tally{v + by.v}; }
+
+    [[nodiscard]] constexpr Tally since(Tally earlier) const noexcept {
+        return Tally{v - earlier.v};
+    }
+
+    [[nodiscard]] constexpr Tally pinned_sum(Tally by) const noexcept {
+        return Tally{infra::sat_add(v, by.v)};
+    }
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 

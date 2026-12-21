@@ -16,6 +16,7 @@
 #include "os/vt_console.h"
 #include "ui/terminal_recipe.h"
 #include "ui/terminal_script.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -65,7 +66,7 @@ private:
     std::optional<app::FbLease> lease_{};
     TerminalPhase phase_ = TerminalPhase::Idle;
     os::Deadline settle_by_ = os::Deadline::immediate();
-    std::uint32_t applies_seen_ = 0;
+    infra::Tally applies_seen_{};
     bool drop_owed_ = false;
 };
 

@@ -11,6 +11,7 @@
 #include "infra/seat.h"
 #include "hal/fpga_memory.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 #include "hal/thread_map.h"
 #include "hal/types.h"
 
@@ -45,12 +46,12 @@ public:
 
     [[nodiscard]] Counts counts() const noexcept override {
         TASTY_SEAT_BODY(ScalerFrameSource);
-        return Counts{captures_, refusals(), torn_};
+        return Counts{captures_, infra::Tally{refusals()}, torn_};
     }
 
-    [[nodiscard]] std::uint32_t captures() const noexcept { return captures_; }
+    [[nodiscard]] infra::Tally captures() const noexcept { return captures_; }
 
-    [[nodiscard]] std::uint32_t torn() const noexcept { return torn_; }
+    [[nodiscard]] infra::Tally torn() const noexcept { return torn_; }
 
     [[nodiscard]] std::uint32_t refusals() const noexcept;
 
@@ -65,8 +66,8 @@ private:
 
     hal::FpgaMemory window_;
     const VideoGeometryCell& geometry_;
-    std::uint32_t captures_ = 0;
-    std::uint32_t torn_ = 0;
+    infra::Tally captures_{};
+    infra::Tally torn_{};
     std::array<std::uint32_t, kRefusalKinds> refused_{};
 };
 

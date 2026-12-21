@@ -86,11 +86,11 @@ public:
 
     [[nodiscard]] std::string_view auto_detect_info() const noexcept { return rom_.ladder_.info(); }
 
-    [[nodiscard]] std::uint32_t db_long_lines() const noexcept { return rom_.reader_.long_lines(); }
+    [[nodiscard]] infra::Tally db_long_lines() const noexcept { return rom_.reader_.long_lines(); }
 
     [[nodiscard]] infra::Tally patches_applied() const noexcept { return rom_.patches_applied_; }
 
-    [[nodiscard]] std::uint32_t patch_errors() const noexcept { return rom_.patch_errors_; }
+    [[nodiscard]] infra::Tally patch_errors() const noexcept { return rom_.patch_errors_; }
 
     [[nodiscard]] const n64::LoadFacts& load_facts() const noexcept { return slab_; }
 

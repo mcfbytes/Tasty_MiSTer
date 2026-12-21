@@ -11,6 +11,8 @@
 #include "cores/archie/kart_byte.h"
 #include "cores/archie/kart_controller.h"
 #include "cores/archie/kart_key_map.h"
+#include "cores/ide/ide_servant.h"
+#include "cores/servant_grant.h"
 #include "proto/bit_field.h"
 #include "proto/mouse_delta.h"
 #include "proto/status_bit.h"
@@ -161,6 +163,27 @@ static_assert(!kArchie.reset.button_reacts, "a short press is the fabric's own r
 static_assert(kArchieOptionRows.size() == 15);
 static_assert(kArchieSlots[0].extensions == "ADF" && kArchieSlots[1].extensions == "ADF");
 
+static_assert(
+    kArchieSlots[2].index == ArchieCore::kHdd0Slot
+    && kArchieSlots[2].extensions == "HDF"
+    && kArchieSlots[3].index == ArchieCore::kHdd1Slot
+    && kArchieSlots[3].extensions == "HDF"
+);
+static_assert(
+    kArchieIdeChannels.size() == 1
+        && kArchieIdeChannels[0].units.at(ide::IdeDriveSelect::Master) == proto::DiskUnit{0}
+        && kArchieIdeChannels[0].units.at(ide::IdeDriveSelect::Slave) == proto::DiskUnit{1},
+    "archie.cpp:290-292: hdd_open(0) and hdd_open(1) are channel 0's two drives"
+);
+
+static_assert(
+    kArchieIdeChannels[0].base == proto::DiskAddress{0xF000}
+    && kArchieIdeChannels[0].request == proto::ReplyMask{0x0007}
+);
+
+static_assert(ide::kOneChannelIdePoll.kept() == proto::ReplyCount{7});
+static_assert(kArchie.grants.has(Grant::Disk) && !kArchie.disk_formats.empty());
+
 }
 
 std::unique_ptr<Core> make_archie(const CoreProfile& p, const CoreGrant& g) {
@@ -169,6 +192,14 @@ std::unique_ptr<Core> make_archie(const CoreProfile& p, const CoreGrant& g) {
 
 std::unique_ptr<BootLadder> make_archie_ladder(const CoreProfile& p, const LadderContext& ctx) {
     return std::make_unique<archie::ArchieLadder>(p, ctx);
+}
+
+std::unique_ptr<IDiskServant> make_archie_ide(const CoreProfile& p, const ServantGrant& g) {
+    return std::make_unique<ide::IdeServant>(
+        kArchieIdeBus,
+        infra::OptRef<const svc::Vfs>{g.vfs},
+        p.disk_formats
+    );
 }
 
 }

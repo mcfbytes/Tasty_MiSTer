@@ -2,6 +2,7 @@
 #include "cores/ide/ide_channel.h"
 
 #include <array>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -14,6 +15,8 @@
 #include "infra/prelude.h"
 #include "svc/disk_image.h"
 #include "svc/file.h"
+#include "svc/rdb_blocks.h"
+#include "svc/rdb_virtual_image.h"
 #include "svc/read_bounded.h"
 #include "svc/vfs.h"
 
@@ -59,7 +62,7 @@ void IdeChannel::configure(IdeDriveSelect drive, std::string_view path) noexcept
         return;
     }
 
-    if (!presented_ || last_ == IdeRequest::Reset)
+    if (row_.arms == ArmRule::NextReset || !presented_ || last_ == IdeRequest::Reset)
         units_.at(drive).armed = true;
 }
 
@@ -113,6 +116,9 @@ void IdeChannel::mount_(IdeDriveSelect drive, MountWhen when) noexcept {
         case MountRule::DiscElseAbsent:
             mount_disc_(drive, when);
             return;
+        case MountRule::EveryNameDisk:
+            mount_disk_(drive);
+            return;
     }
 }
 
@@ -154,13 +160,20 @@ void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
     }
     const proto::FileSize size = image->size();
     const std::optional<svc::VhdSidecar> sidecar = sidecar_of_(path);
+    const svc::DiskGeometryGuess guess = geometry_.guess_named(*image, path);
+    IdeMedia media = IdeMedia::of(size, guess.shape, sidecar);
+    if (guess.header_blocks != proto::BlockCount{}) {
+        media = media.behind_header();
+        image = svc::RdbVirtualImage::wrap(
+            std::move(image),
+            guess.header_blocks,
+            media.geometry,
+            svc::RdbUnit::of(row_.units.at(drive))
+        );
+    }
     engine_.insert(
         drive,
-        IdeEngine::Mount{
-            .image = std::move(image),
-            .media = IdeMedia::of(size, geometry_.guess(size), sidecar),
-            .name = infra::basename(path)
-        },
+        IdeEngine::Mount{.image = std::move(image), .media = media, .name = infra::basename(path)},
         wire_
     );
     units_.at(drive).tray = Tray::Fixed;
@@ -232,7 +245,7 @@ proto::DiskAct IdeChannel::start(
     presented_ = true;
     last_ = request;
 
-    if (last_ != IdeRequest::Reset) {
+    if (row_.arms == ArmRule::HoldOnly && last_ != IdeRequest::Reset) {
         for (const IdeDriveSelect drive : kDrives)
             units_.at(drive).armed = false;
     }

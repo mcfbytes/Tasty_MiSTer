@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -15,11 +16,11 @@ public:
 
     void mark_closed() noexcept { was_open_ = false; }
 
-    [[nodiscard]] std::uint32_t edges() const noexcept { return edges_; }
+    [[nodiscard]] infra::Tally edges() const noexcept { return edges_; }
 
 private:
     bool was_open_ = false;
-    std::uint32_t edges_ = 0;
+    infra::Tally edges_{};
 };
 
 }

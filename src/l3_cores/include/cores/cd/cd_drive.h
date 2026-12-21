@@ -63,7 +63,7 @@ public:
         return slot_.geometry();
     }
 
-    std::uint32_t wire_faults() const noexcept { return wire_.wire_faults(); }
+    infra::Tally wire_faults() const noexcept { return wire_.wire_faults(); }
 
     [[nodiscard]] bool cdda_capture_armed() const noexcept { return wire_.cdda_capture_armed(); }
 

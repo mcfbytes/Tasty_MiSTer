@@ -47,7 +47,7 @@ public:
 
     const std::vector<AxiUnkindedDecl>& unkinded_decls() const noexcept { return axi_unkinded_; }
 
-    std::uint32_t axi_unknown_kind_count() const noexcept { return axi_unknown_kinds_; }
+    infra::Tally axi_unknown_kind_count() const noexcept { return axi_unknown_kinds_; }
 
     infra::Tally irq_unknown_class_count() const noexcept { return irq_unknown_classes_; }
 
@@ -61,7 +61,7 @@ private:
     std::vector<AxiLwDecl> axi_lw_;
     std::vector<AxiDdrDecl> axi_ddr_;
     std::vector<AxiUnkindedDecl> axi_unkinded_;
-    std::uint32_t axi_unknown_kinds_ = 0;
+    infra::Tally axi_unknown_kinds_{};
     infra::Tally irq_unknown_classes_{};
     std::optional<SaveStateDecl> ss_;
 };

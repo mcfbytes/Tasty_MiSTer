@@ -48,7 +48,7 @@ public:
 
     [[nodiscard]] const CoreFrameRecord& record() const noexcept { return rec_; }
 
-    [[nodiscard]] std::uint32_t reads() const noexcept { return counter_.reads(); }
+    [[nodiscard]] infra::Tally reads() const noexcept { return counter_.reads(); }
 
 private:
     void sample_demand_() noexcept;

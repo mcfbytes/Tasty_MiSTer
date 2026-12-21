@@ -16,6 +16,7 @@
 #include "app/sys_grant.h"
 #include "cores/core_window_grant.h"
 #include "cores/disk_servant.h"
+#include "cores/pcm_source_row.h"
 #include "hal/fpga_memory.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
@@ -47,6 +48,8 @@ struct BuiltCore {
     std::unique_ptr<svc::IStorageBackend> save_store;
 
     cores::DiskServantSet disk_servants{};
+
+    cores::PcmSourceRow pcm_source{};
 
     infra::IndexedArray<
         std::unique_ptr<svc::IStorageBackend>,

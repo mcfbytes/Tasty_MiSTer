@@ -72,8 +72,8 @@ LinkBinder::Wiring binder_wiring(const LinkSessionParts& parts) noexcept {
     return LinkBinder::Wiring{
         .exec = parts.exec,
         .state = parts.core_state,
-        .feeder = infra::OptRef<pcm::PcmRingFeeder>{parts.services.feeder},
-        .tenant = infra::OptRef<proto::IFioTenant>{parts.services.saves},
+        .feeder = parts.services.feeder,
+        .tenant = parts.services.saves,
     };
 }
 
@@ -99,7 +99,6 @@ LinkSession::LinkSession(
       machine_(events, parts.log_lane),
       vfs_(parts.vfs),
       discs_(parts.services.discs),
-      unbound_discs_(parts.unbound_discs),
       mailbox_(parts.services.mailbox),
       disks_(parts.services.disks),
       saves_(parts.services.saves),
@@ -122,7 +121,7 @@ LinkSession::LinkSession(
       ops_(parts.board_ops),
       reboot_(
           RebootAnswer::Wiring{
-              .window_jobs = infra::OptRef{parts.services.window_jobs},
+              .window_jobs = parts.services.window_jobs,
               .storage_life = parts.services.storage_life
           }
       ),
@@ -152,18 +151,17 @@ LinkSession::LinkSession(
           .clock = parts.clock,
           .bulk = binder_.grant_bulk(),
           .fio_queue = binder_.fio_queue(),
-          .unbound_discs = parts.unbound_discs,
+          .discs = parts.services.discs,
+          .prefetch = parts.services.prefetch,
+          .mailbox = parts.services.mailbox,
+          .feeder = parts.services.feeder,
           .vfs = parts.vfs,
-          .discs = infra::OptRef{parts.services.discs},
-          .prefetch = infra::OptRef{parts.services.prefetch},
-          .mailbox = infra::OptRef<cores::IMailboxPort>{parts.services.mailbox},
           .disk = parts.services.disks.ports(),
           .lamp = parts.lamp,
           .disk_activity = parts.disk_activity,
           .remount = parts.remount,
           .mount_reads = parts.mount_reads,
           .save_copy = parts.save_copy,
-          .feeder = infra::OptRef{parts.services.feeder},
           .aperture = parts.fpga_mem,
           .aperture_node = parts.aperture_node,
           .doorbells = parts.doorbells,
@@ -185,7 +183,7 @@ LinkSession::LinkSession(
               .vfs = parts.vfs,
               .storage_life = parts.services.storage_life,
               .disc_backend = parts.services.disc_backend,
-              .prefetch = infra::OptRef{parts.services.prefetch},
+              .prefetch = parts.services.prefetch,
               .storage_channel = parts.storage_channel,
               .lamp = parts.lamp,
               .mount_status_cell = parts.mount_status_cell,
@@ -223,9 +221,9 @@ LinkSession::LinkSession(
               .clock = clock_,
               .log_lane = parts.log_lane,
               .storage_life = parts.services.storage_life,
-              .mailbox = infra::OptRef{parts.services.mailbox},
+              .mailbox = parts.services.mailbox,
               .disks = infra::OptRef{parts.services.disks},
-              .discs = infra::OptRef{parts.services.discs}
+              .discs = parts.services.discs
           }
       ),
       encoder_(link, osd_, parts.input_emitter),
@@ -236,7 +234,7 @@ LinkSession::LinkSession(
               .advise_site = kAdviseSite,
               .cheats = cheats_,
               .osd = osd_,
-              .window_jobs = infra::OptRef{parts.services.window_jobs},
+              .window_jobs = parts.services.window_jobs,
               .file_tx_level_cell = parts.file_tx_level_cell
           }
       ) {}
@@ -498,9 +496,9 @@ Delivered LinkSession::deliver(
         spent = d.round_spent;
     }
     if (r == ILinkEncoder::Outcome::Dropped) {
-        ++tally_.link_op_drops;
+        tally_.link_op_drops.add();
     } else {
-        ++tally_.link_ops_encoded;
+        tally_.link_ops_encoded.add();
         if (r == ILinkEncoder::Outcome::EncodedStatusChange) {
             rows_.publish_status_word(rows_ctx());
             if (const auto core = tenancy_.core())
@@ -565,18 +563,22 @@ ILinkEncoder::Outcome LinkSession::on(
     const infra::OptRef<cores::Core> current = tenancy_.core();
 
     if (!current.has_value() || machine_.state() == SessionState::Failed) {
-        ++tally_.load_facts_refusals;
+        tally_.load_facts_refusals.add();
         return ILinkEncoder::Outcome::Dropped;
     }
 
     const infra::OptRef<const InternedFile> image = ctx.tx.file(a.image);
-    if (!current->apply_load_facts(
-            ctx.tx.bytes(a.facts),
-            image ? image->path.view() : std::string_view{}
-        )) {
-        ++tally_.load_facts_refusals;
+    const Ex<cores::RowsMoved> applied = current->apply_load_facts(
+        ctx.tx.bytes(a.facts),
+        image ? image->path.view() : std::string_view{}
+    );
+    if (!applied) {
+        tally_.load_facts_refusals.add();
         return ILinkEncoder::Outcome::Dropped;
     }
+
+    if (*applied == cores::RowsMoved::Yes)
+        options_.publish_option_table(current);
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -585,7 +587,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const LinkOpCtx&
 ) noexcept {
     if (!tenancy_.core().has_value() || machine_.state() != SessionState::Running) {
-        ++tally_.mailbox_write_drops;
+        tally_.mailbox_write_drops.add();
         return ILinkEncoder::Outcome::Dropped;
     }
     const auto w = proto::command_words(a.opcode, a.words);
@@ -598,7 +600,7 @@ ILinkEncoder::Outcome LinkSession::on(
     (void)q.flush();
     mailbox_.bind(a.poll, a.gen);
     if (!queued) {
-        ++tally_.mailbox_write_drops;
+        tally_.mailbox_write_drops.add();
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -617,7 +619,7 @@ ILinkEncoder::Outcome LinkSession::on(
 ) noexcept {
     const bool at_boot = a.gen == proto::BindGeneration{kBootGen};
     if (!at_boot && (!park_.parked() || !names_park_(a.gen))) {
-        ++tally_.stale_owner_steps;
+        tally_.stale_owner_steps.add();
         return ILinkEncoder::Outcome::Dropped;
     }
     if (!board_link_ || !board_link_->rearm(a.reach))
@@ -630,7 +632,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const LinkOpCtx&
 ) noexcept {
     if (!bindings_.bind_record(identity_record_cell_, a))
-        ++tally_.identity_record_refusals;
+        tally_.identity_record_refusals.add();
     const auto made = tenancy_.adopt(a, tenancy_ctx());
 
     const std::optional<xthread::PoolSlot> held = tenancy_.bay().slot_of(tenancy_.adopted_slot());
@@ -656,7 +658,7 @@ ILinkEncoder::Outcome LinkSession::on(
                 .err = made.has_value() ? Errc{} : made.error().code
             }
         ))
-        ++tally_.core_made_drops;
+        tally_.core_made_drops.add();
     if (!made) {
 
         release_pads_();
@@ -770,7 +772,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const LinkOpCtx&
 ) noexcept {
     if (!loading_.end(a))
-        ++tally_.stale_owner_steps;
+        tally_.stale_owner_steps.add();
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -792,7 +794,7 @@ ILinkEncoder::Outcome LinkSession::on(
             fail_machine_();
             break;
         case RebootAnswer::After::CountStale:
-            ++tally_.stale_owner_steps;
+            tally_.stale_owner_steps.add();
             break;
         case RebootAnswer::After::ReleaseBus:
             release_bus();
@@ -830,7 +832,7 @@ ILinkEncoder::Outcome LinkSession::on(
             return ILinkEncoder::Outcome::Encoded;
         }
         if (!ends_feed)
-            ++tally_.stale_owner_steps;
+            tally_.stale_owner_steps.add();
         return ILinkEncoder::Outcome::Encoded;
     }
     loading_.end(a);
@@ -859,7 +861,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const auto out = encoder_.on(proto::LinkOp::PulseOption{.bit = **pulse}, ctx, wire_ctx());
     if (out != ILinkEncoder::Outcome::EncodedStatusChange)
         return out;
-    ++tally_.resets_pulsed;
+    tally_.resets_pulsed.add();
 
     if (cores::host_pulses(
             current->profile().host_bits,
@@ -876,7 +878,7 @@ ILinkEncoder::Outcome LinkSession::on(
 
 ILinkEncoder::Outcome LinkSession::misrouted(const proto::LinkOp&, const LinkOpCtx&) noexcept {
     TASTY_SEAT_BODY(LinkSession);
-    ++tally_.link_op_misrouted;
+    tally_.link_op_misrouted.add();
     return ILinkEncoder::Outcome::Dropped;
 }
 
@@ -946,7 +948,7 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
 
     const bool at_boot = gen == proto::BindGeneration{kBootGen};
     if (!at_boot && (!park_.parked() || !names_park_(gen))) {
-        ++tally_.stale_owner_steps;
+        tally_.stale_owner_steps.add();
         return;
     }
     core_edge_seq_ = core_edge_seq_.next();
@@ -976,7 +978,7 @@ void LinkSession::apply_core_(const proto::LinkOp::ApplyCore& a) {
 void LinkSession::refuse_start_(const Error& e) noexcept {
     tally_.last_error = e;
     if (!out_.push(proto::LinkEvent::StartRefused{.bind_gen = loading_.gen(), .err = e.code})) {
-        ++tally_.start_refused_drops;
+        tally_.start_refused_drops.add();
     }
 }
 
@@ -1210,7 +1212,7 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.status_off_link = !link_carries(rows_.status_route());
     out.status_snapshot_adopts = rows_.snapshot_status_source().adopted();
     out.status_snapshot_stale = rows_.snapshot_status_source().stale();
-    out.prefetch_park_timeouts = slot_bindings_.tally().prefetch_park_timeouts;
+    out.prefetch_park_timeouts = infra::Tally{slot_bindings_.tally().prefetch_park_timeouts};
     out.stale_owner_steps = tally_.stale_owner_steps;
     out.start_answer_drops = start_answer_drops();
     out.core_abandons = tenancy_.tally().core_abandons;
@@ -1243,16 +1245,16 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
 
     out.last_error_detail = tally_.last_error.detail;
 
-    out.file_tx_count = held_.tally().downloads_closed;
-    out.open_saves_mounted = held_.tally().open_saves_mounted;
-    out.open_save_refusals = held_.tally().open_save_refusals;
+    out.file_tx_count = infra::Tally{held_.tally().downloads_closed};
+    out.open_saves_mounted = infra::Tally{held_.tally().open_saves_mounted};
+    out.open_save_refusals = infra::Tally{held_.tally().open_save_refusals};
     out.off_link_op_refusals = tally_.off_link_op_refusals;
     out.off_link_op_overflows = tally_.off_link_op_overflows;
     out.off_link_windows = held_.tally().off_link_windows;
     out.off_link_cuts = held_.tally().off_link_cuts;
     out.off_link_refusals = held_.tally().off_link_refusals;
     out.session_refused_edges = machine_.refused_edges();
-    out.core_refused_steps = infra::Tally{session_.refused_steps()};
+    out.core_refused_steps = session_.refused_steps();
     out.whole_refusals = held_.tally().whole_refusals;
     out.whole_load_rounds = held_.tally().whole_load_rounds;
     out.whole_load_contended = held_.tally().whole_load_contended;
@@ -1338,7 +1340,7 @@ void LinkSession::on_osd_visibility_edge(bool visible) {
     if (visible || !current.has_value())
         return;
 
-    ++tally_.osd_close_hooks;
+    tally_.osd_close_hooks.add();
     if (auto r = current->osd_closed(); !r) {
         log_edge(LogRec::Refusal{r.error().code, r.error().site});
     }

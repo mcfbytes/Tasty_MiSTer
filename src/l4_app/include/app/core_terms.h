@@ -67,11 +67,12 @@ struct CoreTerms {
     const os::IClock& clock;
     proto::IImageSink& bulk;
     proto::link::SpiFioQueue& fio_queue;
-    svc::disc::DiscReadService& unbound_discs;
+
+    svc::disc::DiscReadService& discs;
+    svc::disc::ChdPrefetch& prefetch;
+    cores::IMailboxPort& mailbox;
+    pcm::PcmRingFeeder& feeder;
     infra::OptRef<const svc::Vfs> vfs{};
-    infra::OptRef<svc::disc::DiscReadService> discs{};
-    infra::OptRef<svc::disc::ChdPrefetch> prefetch{};
-    infra::OptRef<cores::IMailboxPort> mailbox{};
     cores::DiskPorts disk{};
 
     infra::OptRef<hal::DiskLamp> lamp{};
@@ -80,7 +81,6 @@ struct CoreTerms {
     infra::OptRef<cores::RemountCell> remount{};
     infra::OptRef<cores::MountReadsCell> mount_reads{};
     infra::OptRef<const cores::SaveCopyCell> save_copy{};
-    infra::OptRef<pcm::PcmRingFeeder> feeder{};
     hal::FpgaAperture aperture{};
     hal::ApertureNodeDecl aperture_node{};
 

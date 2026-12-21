@@ -16,16 +16,15 @@ Ex<proto::SessionParams> StreamLoadHost::stream_opening(const StreamAsk& ask) {
 void StreamLoadHost::stream_closed(const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(StreamLoadHost);
     last_index_ = end.index;
-    ++transfers_;
-    chunks_ += end.bytes.units_covering(kChunk);
+    transfers_.add();
+    chunks_ += kChunk.blocks_covering(end.bytes);
     tx_.closed(end);
 }
 
 Ex<void> StreamLoadHost::mount(IoIndex slot, const MountedPath&) {
 
-    ++mount_refusals_;
-    (void)slot;
-    return unimplemented(ERR_SITE());
+    mount_refusals_.add();
+    return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
 }
 
 }

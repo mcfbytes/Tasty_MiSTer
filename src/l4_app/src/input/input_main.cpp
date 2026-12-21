@@ -36,7 +36,7 @@ void InputMain::pop_link_events() noexcept {
 
 void InputMain::drop_link_events() noexcept {
     while (link_rx_.pop().has_value())
-        ++paused_link_drops_;
+        paused_link_drops_.add();
 }
 
 }

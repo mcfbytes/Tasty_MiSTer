@@ -2,7 +2,6 @@
 #include "proto/link/download_session.h"
 #include "fio_wire_detail.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -20,9 +19,6 @@ using detail::beat;
 using detail::kModeDownload;
 
 namespace {
-
-constexpr auto kEmptyCheatSet = std::to_array<std::uint8_t>({0, 0});
-constexpr IoIndex kCheatIndex{255};
 
 [[nodiscard]] Ex<void> emit_payload(
     hal::ISpiTransport& link,
@@ -182,12 +178,15 @@ Ex<bool> DownloadSession::settle(std::span<const hal::LinkWord> tail) {
 }
 
 void DownloadSession::abandon() noexcept {
-    if (!posted_)
-        return;
-    posted_ = false;
     hal::ISpiTransport* link = bracket_.link();
-    link->abandon_post();
-    link->deselect();
+    if (link == nullptr)
+        return;
+    const bool hand_held = std::exchange(posted_, false);
+    if (hand_held || link->posted())
+        link->abandon_post();
+    if (hand_held)
+        link->deselect();
+    release_dat();
     bracket_.detach();
 }
 
@@ -237,23 +236,6 @@ Ex<bool> DownloadSession::end_or_post() {
     }
     release_dat();
     return bracket_.end_or_post();
-}
-
-Ex<void> DownloadSession::send_cheats(
-    hal::ISpiTransport& link,
-    std::span<const std::uint8_t> table
-) {
-    auto session = begin(link, kCheatIndex);
-    if (!session)
-        return std::unexpected(session.error());
-
-    const std::span<const std::uint8_t> payload = table.empty()
-        ? std::span<const std::uint8_t>{kEmptyCheatSet}
-        : table;
-    if (auto r = session->write(payload); !r) {
-        return r;
-    }
-    return session->end();
 }
 
 }

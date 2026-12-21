@@ -12,6 +12,7 @@
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
 #include "hal/spi_transport.h"
@@ -66,21 +67,21 @@ public:
     using Slot = SlotRecord::Slot;
 
     struct Diagnostics {
-        std::uint32_t unencodable_announce = 0;
-        std::uint32_t blank_filled = 0;
-        std::uint32_t write_failures = 0;
+        infra::Tally unencodable_announce{};
+        infra::Tally blank_filled{};
+        infra::Tally write_failures{};
         Error last_write_fault{};
         Error last_fetch_fault{};
-        std::uint32_t discarded_writes = 0;
-        std::uint32_t deferred_passes = 0;
+        infra::Tally discarded_writes{};
+        infra::Tally deferred_passes{};
 
-        std::uint32_t blocks_served = 0;
-        std::uint32_t answer_expiries = 0;
-        std::uint32_t prefetch_expiries = 0;
-        std::uint32_t staging_expiries = 0;
-        std::uint32_t stale_completions = 0;
-        std::uint32_t rearmed_substitutes = 0;
-        std::uint32_t late_answers = 0;
+        infra::Tally blocks_served{};
+        infra::Tally answer_expiries{};
+        infra::Tally prefetch_expiries{};
+        infra::Tally staging_expiries{};
+        infra::Tally stale_completions{};
+        infra::Tally rearmed_substitutes{};
+        infra::Tally late_answers{};
     };
 
     enum class Pass : std::uint8_t { Answered, Deferred };
@@ -112,7 +113,7 @@ public:
 
     void change_disc(SlotIndex slot) noexcept;
 
-    void count_unencodable_announce() noexcept { ++diag_.unencodable_announce; }
+    void count_unencodable_announce() noexcept { diag_.unencodable_announce.add(); }
 
     [[nodiscard]] Ex<bool> answer_read(
         SlotIndex slot,

@@ -25,7 +25,7 @@ public:
     PosixFile(
         UniqueFd fd,
         FileKind kind,
-        std::optional<std::uint64_t> fixed_size,
+        std::optional<FileSize> fixed_size,
         std::string path,
         bool unlink_at_close,
         std::shared_ptr<DurabilityCounters> counters
@@ -55,7 +55,7 @@ public:
 private:
     UniqueFd fd_;
     std::string path_;
-    std::optional<std::uint64_t> fixed_size_{};
+    std::optional<FileSize> fixed_size_{};
     FileKind kind_ = FileKind::Real;
     bool unlink_at_close_ = false;
 

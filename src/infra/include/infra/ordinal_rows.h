@@ -27,6 +27,17 @@ template <std::size_t Count, class Row, class K, std::size_t N>
     return true;
 }
 
+template <std::size_t Count, class Row, class K, std::size_t N>
+    requires std::is_enum_v<K>
+[[nodiscard]] consteval bool rows_are_ordinal(const std::array<const Row*, N>& rows, K Row::* key) {
+    if (N != Count)
+        return false;
+    for (std::size_t i = 0; i < N; ++i)
+        if (rows[i] == nullptr || detail::row_ordinal(rows[i]->*key) != i)
+            return false;
+    return true;
+}
+
 template <class Row, class K, std::size_t N>
     requires std::is_enum_v<K>
 [[nodiscard]] consteval bool rows_are_ordinal(const std::array<Row, N>& rows, K Row::* key) {
@@ -42,6 +53,14 @@ template <class Row, std::size_t N>
         if (detail::row_ordinal(rows[i].kind) != i)
             return false;
     return true;
+}
+
+template <class Row, class T, std::size_t N>
+[[nodiscard]] consteval std::array<T, N> column(const std::array<Row, N>& rows, T Row::* col) {
+    std::array<T, N> out{};
+    for (std::size_t i = 0; i < N; ++i)
+        out[i] = rows[i].*col;
+    return out;
 }
 
 namespace detail {

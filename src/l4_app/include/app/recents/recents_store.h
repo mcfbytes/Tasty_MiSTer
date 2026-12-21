@@ -13,6 +13,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 
 namespace mister::svc {
@@ -96,11 +97,11 @@ public:
 
     static std::string join(std::string_view dir, std::string_view name);
 
-    std::uint32_t loads() const noexcept { return loads_; }
+    infra::Tally loads() const noexcept { return loads_; }
 
-    std::uint32_t updates() const noexcept { return updates_; }
+    infra::Tally updates() const noexcept { return updates_; }
 
-    std::uint32_t errors() const noexcept { return errors_; }
+    infra::Tally errors() const noexcept { return errors_; }
 
     void on_written(bool durable) noexcept override;
 
@@ -110,9 +111,9 @@ private:
     const svc::Vfs* vfs_;
     UiWriteLane* writes_;
     bool enabled_;
-    std::uint32_t loads_ = 0;
-    std::uint32_t updates_ = 0;
-    std::uint32_t errors_ = 0;
+    infra::Tally loads_{};
+    infra::Tally updates_{};
+    infra::Tally errors_{};
 };
 
 }

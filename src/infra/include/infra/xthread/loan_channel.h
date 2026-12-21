@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/mint_guard.h"
 #include "infra/opt_ref.h"
+#include "infra/tally.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/pool_slot.h"
 #include "infra/seat.h"
@@ -58,14 +59,14 @@ public:
     struct Census {
         std::uint8_t idle = 0, held_by_owner = 0, outbound = 0, held_by_worker = 0, inbound = 0;
         std::uint8_t live = 0;
-        std::uint32_t breaches = 0;
+        infra::Tally breaches{};
 
         [[nodiscard]] constexpr std::size_t total() const noexcept {
             return std::size_t(idle) + held_by_owner + outbound + held_by_worker + inbound;
         }
 
         [[nodiscard]] constexpr bool intact() const noexcept {
-            return breaches == 0 && total() == live;
+            return breaches == infra::Tally{} && total() == live;
         }
     };
 
@@ -492,7 +493,7 @@ public:
             .held_by_worker = jobs_.load(std::memory_order_relaxed),
             .inbound = static_cast<std::uint8_t>(back_.size()),
             .live = live_,
-            .breaches = breaches()
+            .breaches = infra::Tally{breaches()}
         };
     }
 

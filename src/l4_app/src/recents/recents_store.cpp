@@ -187,7 +187,7 @@ std::vector<RecentsStore::Entry> RecentsStore::load(std::string_view core, ListI
     std::vector<Entry> out;
     if (!enabled_)
         return out;
-    ++loads_;
+    loads_.add();
     auto raw = read_raw(core, id);
     if (!raw)
         return out;
@@ -247,7 +247,7 @@ Ex<void> RecentsStore::update(
         VerdictSink::Recents
     );
     if (!r)
-        ++errors_;
+        errors_.add();
     return r;
 }
 
@@ -260,16 +260,16 @@ Ex<void> RecentsStore::clear(std::string_view core, ListId id) {
         VerdictSink::Recents
     );
     if (!r)
-        ++errors_;
+        errors_.add();
     return r;
 }
 
 void RecentsStore::on_written(bool durable) noexcept {
     TASTY_SEAT_BODY(RecentsStore);
     if (durable) {
-        ++updates_;
+        updates_.add();
     } else {
-        ++errors_;
+        errors_.add();
     }
 }
 

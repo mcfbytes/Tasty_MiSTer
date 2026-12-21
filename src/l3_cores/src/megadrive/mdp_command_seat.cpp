@@ -10,7 +10,7 @@ namespace mister::cores::megadrive::mdp {
 
 void CommandSeat::rearm(std::string_view path, IPcmFeed& fd) noexcept {
     TASTY_SEAT_BODY(CommandSeat);
-    ++feed_arms_;
+    feed_arms_.add();
 
     play_.stranded();
     paused_ = false;
@@ -27,12 +27,12 @@ void CommandSeat::retry_feed_(IPcmFeed& fd) noexcept {
     if (!sheet_.owed())
         return;
     if (!fd.ready_for_source()) {
-        ++feed_deferrals_;
+        feed_deferrals_.add();
         return;
     }
     const std::string_view name = sheet_.act().name.view();
     if (auto r = fd.set_sheet(name); !r) {
-        ++feed_refusals_;
+        feed_refusals_.add();
         sheet_.declined();
         return;
     }
@@ -57,15 +57,15 @@ std::optional<CommandSeat::Status> CommandSeat::read_status_() noexcept {
     hal::Selected cs(link_, hal::ChipSelect::Io);
     const auto w0 = link_.transfer(hal::LinkWord{kCmdStatus});
     if (!w0) {
-        ++wire_faults_;
+        wire_faults_.add();
         return std::nullopt;
     }
     const auto w1 = link_.transfer(hal::LinkWord{0});
     if (!w1) {
-        ++wire_faults_;
+        wire_faults_.add();
         return std::nullopt;
     }
-    ++status_reads_;
+    status_reads_.add();
     return Status::of({.track_flags = *w0, .fade_volume = *w1});
 }
 
@@ -73,7 +73,7 @@ void CommandSeat::send_ack_(std::optional<svc::TrackNumber> track, bool playing)
     TASTY_SEAT_BODY(CommandSeat);
     hal::Selected cs(link_, hal::ChipSelect::Io);
     if (auto r = link_.transfer(hal::LinkWord{kCmdAck}); !r) {
-        ++wire_faults_;
+        wire_faults_.add();
         return;
     }
     constexpr hal::LinkWord kPlaying{1};
@@ -81,10 +81,10 @@ void CommandSeat::send_ack_(std::optional<svc::TrackNumber> track, bool playing)
     const hal::LinkWord base = playing ? kPlaying : kPaused;
     const hal::LinkWord word = track ? track->in_high_byte(base) : base;
     if (auto r = link_.transfer(word); !r) {
-        ++wire_faults_;
+        wire_faults_.add();
         return;
     }
-    ++acks_;
+    acks_.add();
 }
 
 void CommandSeat::pump_(IPcmFeed& fd) noexcept {
@@ -97,17 +97,17 @@ void CommandSeat::pump_(IPcmFeed& fd) noexcept {
         hal::Selected cs(link_, hal::ChipSelect::Io);
         const auto rd = link_.transfer(hal::LinkWord{kCmdAudio});
         if (!rd) {
-            ++wire_faults_;
+            wire_faults_.add();
             return;
         }
         read_point = PcmRingPoint::of(*rd);
         const auto w = link_.transfer(s.write_point.wire_word());
         if (!w) {
-            ++wire_faults_;
+            wire_faults_.add();
             return;
         }
     }
-    ++exchanges_;
+    exchanges_.add();
 
     fd.observe_read_point(read_point);
 }
@@ -124,7 +124,7 @@ void CommandSeat::hold_play_() noexcept {
     if (!sheet_.waited_past())
         return;
     paused_ = false;
-    ++play_refusals_;
+    play_refusals_.add();
     answer_no_play_();
 }
 
@@ -135,7 +135,7 @@ void CommandSeat::arm_play_(IPcmFeed& fd, svc::TrackNumber track, bool loop) noe
     if (!fd.can_serve()) {
         play_.arm(mint_(), PlayAct{.track = track, .loop = loop});
         play_.declined();
-        ++play_refusals_;
+        play_refusals_.add();
         answer_no_play_();
         return;
     }
@@ -144,7 +144,7 @@ void CommandSeat::arm_play_(IPcmFeed& fd, svc::TrackNumber track, bool loop) noe
     play_.arm(mint_(), ask);
     if (auto r = fd.play(track, loop); !r) {
         play_.declined();
-        ++play_refusals_;
+        play_refusals_.add();
         answer_no_play_();
     }
 }
@@ -162,7 +162,7 @@ void CommandSeat::tick(IPcmFeed& fd) noexcept {
         if (!s.primed || s.served == play_.act().served_before) {
             if (!play_.waited_past())
                 return;
-            ++ack_timeouts_;
+            ack_timeouts_.add();
             play_.stranded();
             answer_no_play_();
             return;

@@ -7,6 +7,7 @@
 
 #include "app/bitstream_programmer.h"
 #include "hal/pin_levels.h"
+#include "infra/tally.h"
 #include "infra/xthread/counter.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -48,7 +49,7 @@ public:
     static_assert(std::variant_size_v<End> == 2);
 
     struct Tally {
-        std::uint32_t recoveries = 0;
+        infra::Tally recoveries{};
         xthread::Counter recover_polls{};
     };
 

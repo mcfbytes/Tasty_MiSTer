@@ -7,6 +7,7 @@
 #include "cores/cheat_sink.h"
 #include "infra/error.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
 
@@ -24,9 +25,13 @@ public:
         : link_(&link),
           queue_(&queue) {}
 
-    [[nodiscard]] Ex<void> apply(std::span<const std::uint8_t> table, CheatUnit unit) override;
+    [[nodiscard]] Ex<void> apply(
+        std::span<const std::uint8_t> table,
+        CheatUnit unit,
+        proto::link::CheatFeed& feed
+    ) override;
 
-    [[nodiscard]] std::uint32_t sends() const noexcept {
+    [[nodiscard]] infra::Tally sends() const noexcept {
         TASTY_SEAT_BODY(FioCheatSink);
         return sends_;
     }
@@ -39,7 +44,7 @@ public:
 private:
     hal::ISpiTransport* link_;
     proto::link::SpiFioQueue* queue_;
-    std::uint32_t sends_ = 0;
+    infra::Tally sends_{};
     std::uint64_t bytes_ = 0;
 };
 

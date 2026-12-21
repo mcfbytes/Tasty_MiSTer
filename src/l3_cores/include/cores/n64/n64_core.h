@@ -23,6 +23,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/bit_field.h"
 #include "proto/types.h"
 
@@ -48,7 +49,7 @@ public:
 
     [[nodiscard]] proto::FileSize bytes_sent() const noexcept { return bytes_sent_; }
 
-    [[nodiscard]] std::uint32_t transfers() const noexcept { return transfers_; }
+    [[nodiscard]] infra::Tally transfers() const noexcept { return transfers_; }
 
     [[nodiscard]] proto::FioIndexByte last_index() const noexcept { return last_index_; }
 
@@ -56,13 +57,13 @@ public:
 
     [[nodiscard]] const n64::SaveChannel& saves() const noexcept { return saves_; }
 
-    [[nodiscard]] std::uint32_t save_plan_errors() const noexcept { return save_plan_errors_; }
+    [[nodiscard]] infra::Tally save_plan_errors() const noexcept { return save_plan_errors_; }
 
     [[nodiscard]] bool rom_loaded() const noexcept { return loaded_; }
 
     [[nodiscard]] bool turbo_core() const noexcept { return turbo_core_; }
 
-    [[nodiscard]] std::uint32_t facts_refusals() const noexcept { return facts_refusals_; }
+    [[nodiscard]] infra::Tally facts_refusals() const noexcept { return facts_refusals_; }
 
     [[nodiscard]] bool disk_bound() const noexcept { return disk_.has_value(); }
 
@@ -100,7 +101,7 @@ private:
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
     void stream_closed(const StreamLoadEnd& end) noexcept override;
 
-    [[nodiscard]] Ex<void> on_apply_load_facts(
+    [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
         std::span<const std::uint8_t> facts,
         std::string_view image
     ) override;
@@ -132,10 +133,10 @@ private:
     n64dd::CoreDir core_dir_{};
     svc::Crc32 crc32_{};
     proto::FileSize bytes_sent_{};
-    std::uint32_t transfers_ = 0;
+    infra::Tally transfers_{};
     proto::FioIndexByte last_index_{};
-    std::uint32_t save_plan_errors_ = 0;
-    std::uint32_t facts_refusals_ = 0;
+    infra::Tally save_plan_errors_{};
+    infra::Tally facts_refusals_{};
 
     std::optional<n64dd::RamSaveOrder> disk_{};
     bool loaded_ = false;

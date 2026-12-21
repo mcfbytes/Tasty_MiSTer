@@ -8,6 +8,7 @@
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
 #include "proto/block_backing.h"
@@ -19,9 +20,9 @@
 namespace mister::proto::link {
 
 struct DecodeCounters {
-    std::uint32_t stock_requests = 0;
-    std::uint32_t config_requests = 0;
-    std::uint32_t oversize_requests = 0;
+    infra::Tally stock_requests{};
+    infra::Tally config_requests{};
+    infra::Tally oversize_requests{};
 };
 
 class SpiBlockPoll {

@@ -28,6 +28,7 @@
 #include "cores/types.h"
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "svc/vfs.h"
 
 namespace mister::cores::mra {
@@ -64,7 +65,7 @@ public:
 
     [[nodiscard]] bool valid_rom0() const noexcept { return validrom0_; }
 
-    [[nodiscard]] std::uint32_t repeat_refusals() const noexcept { return repeat_refusals_; }
+    [[nodiscard]] infra::Tally repeat_refusals() const noexcept { return repeat_refusals_; }
 
 private:
     void rom_start() noexcept;
@@ -137,7 +138,7 @@ private:
     std::string error_;
     bool error_overwritten_ = false;
     bool validrom0_ = false;
-    std::uint32_t repeat_refusals_ = 0;
+    infra::Tally repeat_refusals_{};
     bool sized_out_ = false;
 
     RomBytes data_;

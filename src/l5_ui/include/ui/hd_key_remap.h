@@ -11,6 +11,7 @@
 #include "ui/transition.h"
 #include "ui/types.h"
 #include "ui/ui_event.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -48,18 +49,18 @@ public:
     [[nodiscard]] Refresh refresh(const MenuModel& model, const UiEvent& ev);
     [[nodiscard]] static Settled settle(const Transition& answer, std::size_t depth) noexcept;
 
-    std::uint32_t steps_rewritten() const noexcept { return steps_; }
+    infra::Tally steps_rewritten() const noexcept { return steps_; }
 
-    std::uint32_t backs_rewritten() const noexcept { return backs_; }
+    infra::Tally backs_rewritten() const noexcept { return backs_; }
 
-    std::uint32_t axis_moves() const noexcept { return axes_; }
+    infra::Tally axis_moves() const noexcept { return axes_; }
 
 private:
     [[nodiscard]] bool selected_row_steps(const MenuModel& model) const;
 
-    std::uint32_t steps_ = 0;
-    std::uint32_t backs_ = 0;
-    std::uint32_t axes_ = 0;
+    infra::Tally steps_{};
+    infra::Tally backs_{};
+    infra::Tally axes_{};
     std::optional<app::hd::TierSet> pinned_across_;
 };
 

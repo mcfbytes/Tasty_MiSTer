@@ -24,7 +24,7 @@ bool ScreenshotPump::take(std::string_view path, bool scaled) noexcept {
     shot->format = format_;
     shot->ok = false;
     shots_.submit(std::move(shot));
-    ++armed_;
+    armed_.add();
     return true;
 }
 
@@ -33,7 +33,7 @@ void ScreenshotPump::serve() noexcept {
     while (auto res = shots_.reap()) {
 
         const bool wrote = res.completed() && res->ok;
-        ++reaped_;
+        reaped_.add();
         if (!sink_)
             continue;
         sink_->deliver(

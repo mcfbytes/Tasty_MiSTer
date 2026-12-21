@@ -7,6 +7,7 @@
 
 #include "cores/archie/archie_config_codec.h"
 #include "cores/config_codec.h"
+#include "cores/config_stem.h"
 #include "infra/byte_view.h"
 #include "infra/path_parts.h"
 #include "infra/span_cut.h"
@@ -64,6 +65,7 @@ ConfigSlotCount ArchieConfigCodec::slot_count() const noexcept {
 }
 
 FixedStr<kConfigNameChars, StrFit::Clip> ArchieConfigCodec::file_name(
+    ConfigStem,
     ConfigSlot slot
 ) const noexcept {
     FixedStr<kConfigNameChars, StrFit::Clip> name{};

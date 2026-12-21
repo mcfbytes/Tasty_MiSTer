@@ -76,7 +76,7 @@ bool OwnerLadder::arm(
     moved_ = true;
     owed_ = Owed{ask.which, ask.tag};
     index_ = ask.index;
-    ++tally_.ladders_run;
+    tally_.ladders_run.add();
     publish_(true);
     return true;
 }
@@ -86,14 +86,14 @@ OwnerLadder::Step OwnerLadder::step() {
     if (ladder_ == nullptr)
         return {};
     const std::uint32_t before = inbox_.ring().pushed();
-    const std::uint32_t loaded = ladder_->report().assets_loaded;
-    const std::uint32_t missing = ladder_->report().bios_missing;
+    const infra::Tally loaded = ladder_->report().assets_loaded;
+    const infra::Tally missing = ladder_->report().bios_missing;
     const infra::Tally refused = ladder_->report().asset_refusals;
     auto r = ladder_->step();
     if (ladder_->report().asset_refusals != refused)
         report_refusal_();
     moved_ = inbox_.ring().pushed() != before;
-    tally_.files_loaded += ladder_->report().assets_loaded - loaded;
+    tally_.files_loaded.add(ladder_->report().assets_loaded.since(loaded));
     const bool bios_missing = ladder_->report().bios_missing != missing;
     if (!r) {
         return {finish_(false), bios_missing};
@@ -123,7 +123,7 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
     if (ladder_ == nullptr)
         return std::nullopt;
     if (!ok)
-        ++tally_.ladder_failures;
+        tally_.ladder_failures.add();
     publish_(false);
 
     const cores::LadderCarry carry = ladder_->carry();
@@ -133,7 +133,7 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
         slot_paths_[i] = carry.slot_paths[i];
     const cores::BootLadder::Report rep = ladder_->report();
     if (rep.savestate_hold_expired)
-        ++tally_.savestate_hold_expiries;
+        tally_.savestate_hold_expiries.add();
 
     const bool touched = kind_ == LadderKind::Mount || rep.save_mounted || rep.save_detached;
     ladder_.reset();
@@ -203,7 +203,7 @@ bool OwnerLadder::arm_start(
     index_ = sp.save ? sp.save->slot : proto::IoIndex{};
     last_dir_.assign(ladder_->carry().last_dir);
     moved_ = true;
-    ++tally_.ladders_run;
+    tally_.ladders_run.add();
     publish_(true);
     return true;
 }
@@ -238,7 +238,7 @@ bool OwnerLadder::arm_core(
     owed_ = owed;
     index_ = {};
     moved_ = true;
-    ++tally_.ladders_run;
+    tally_.ladders_run.add();
     publish_(true);
     return true;
 }

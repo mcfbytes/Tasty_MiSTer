@@ -131,6 +131,12 @@ public:
 
     [[nodiscard]] const HeldKeys& held_keys() const noexcept { return down_; }
 
+    [[nodiscard]] HeldKeys key_level() const noexcept { return down_.with(held_at_open_); }
+
+    void seed_held_keys() noexcept;
+
+    void forget_held() noexcept;
+
     void install_joy_map(const WireWords& words) noexcept { maps_.wire = words; }
 
     bool has_joy_map() const noexcept { return maps_.wire_present(); }
@@ -232,6 +238,7 @@ private:
     KeyCodeBits key_bits_{};
     AbsCodeBits abs_bits_{};
     HeldKeys down_{};
+    HeldKeys held_at_open_{};
     infra::IndexedArray<StickState, kSticks.size(), StickIndex> sticks_{};
     JoyMask joy_prev_{};
     JoyMask menu_prev_{};

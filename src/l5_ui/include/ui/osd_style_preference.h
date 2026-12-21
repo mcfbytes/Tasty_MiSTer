@@ -5,6 +5,7 @@
 
 #include "app/hd_look.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -22,13 +23,13 @@ public:
     void choose_classic() noexcept {
         TASTY_SEAT_BODY(OsdStylePreference);
         hd_ = false;
-        ++classic_choices_;
+        classic_choices_.add();
     }
 
     void choose_hd() noexcept {
         TASTY_SEAT_BODY(OsdStylePreference);
         hd_ = true;
-        ++hd_choices_;
+        hd_choices_.add();
     }
 
     void boot_hd(bool hd) noexcept { hd_ = hd; }
@@ -43,21 +44,21 @@ public:
     void choose_look(app::HdLookField field, std::uint8_t value) noexcept {
         TASTY_SEAT_BODY(OsdStylePreference);
         look_ = app::hd_look_with(look_, field, value);
-        ++look_choices_;
+        look_choices_.add();
     }
 
-    std::uint32_t classic_choices() const noexcept { return classic_choices_; }
+    infra::Tally classic_choices() const noexcept { return classic_choices_; }
 
-    std::uint32_t hd_choices() const noexcept { return hd_choices_; }
+    infra::Tally hd_choices() const noexcept { return hd_choices_; }
 
-    std::uint32_t look_choices() const noexcept { return look_choices_; }
+    infra::Tally look_choices() const noexcept { return look_choices_; }
 
 private:
     bool hd_;
     app::HdLook look_;
-    std::uint32_t classic_choices_ = 0;
-    std::uint32_t hd_choices_ = 0;
-    std::uint32_t look_choices_ = 0;
+    infra::Tally classic_choices_{};
+    infra::Tally hd_choices_{};
+    infra::Tally look_choices_{};
 };
 
 }

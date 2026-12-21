@@ -346,6 +346,8 @@ struct FabricBytes {
         return base.advanced(v);
     }
 
+    [[nodiscard]] constexpr os::FileSize file_size() const noexcept { return os::FileSize{v}; }
+
     friend constexpr bool operator==(FabricBytes, FabricBytes) = default;
     friend constexpr auto operator<=>(FabricBytes, FabricBytes) = default;
 };

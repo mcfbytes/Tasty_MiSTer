@@ -15,7 +15,7 @@ Ex<LoadPlan> StLoader::plan(const LoadAsk& ask, const proto::StatusWord& status)
         return tos_plan_(ask);
     if (slot == st_ctrl::StSlot::Cart)
         return cart_plan_(ask);
-    return unimplemented(ERR_SITE());
+    return std::unexpected(ask.index.io().refusal(Errc::slot_range, ERR_SITE()));
 }
 
 Ex<LoadPlan> StLoader::tos_plan_(const LoadAsk& ask) {

@@ -12,6 +12,7 @@
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "hal/board_fleet.h"
 #include "hal/link_timing.h"
 #include "infra/prelude.h"
@@ -60,15 +61,15 @@ public:
     };
 
     struct Stats {
-        std::uint32_t acts = 0;
-        std::uint32_t windows = 0;
-        std::uint32_t words = 0;
-        std::uint32_t abandons = 0;
-        std::uint32_t wire_faults = 0;
-        std::uint32_t busy = 0;
-        std::uint32_t oversize = 0;
-        std::uint32_t flushes = 0;
-        std::uint32_t resets = 0;
+        infra::Tally acts{};
+        infra::Tally windows{};
+        infra::Tally words{};
+        infra::Tally abandons{};
+        infra::Tally wire_faults{};
+        infra::Tally busy{};
+        infra::Tally oversize{};
+        infra::Tally flushes{};
+        infra::Tally resets{};
     };
 
     explicit SpiFioQueue(

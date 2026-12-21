@@ -32,7 +32,7 @@ Ex<proto::SessionParams> MegaDriveCore::stream_opening(const StreamAsk& ask) {
 void MegaDriveCore::stream_closed(const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(MegaDriveCore);
     last_index_ = end.index;
-    ++transfers_;
+    transfers_.add();
     tx_.closed(end);
     if (!end.ok)
         return;
@@ -41,9 +41,9 @@ void MegaDriveCore::stream_closed(const StreamLoadEnd& end) noexcept {
         seat_.rearm(path_.view(), *fd);
 }
 
-Ex<void> MegaDriveCore::on_mount(IoIndex, const MountedPath&) {
+Ex<void> MegaDriveCore::on_mount(IoIndex slot, const MountedPath&) {
 
-    return unimplemented(ERR_SITE());
+    return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
 }
 
 void MegaDriveCore::service_pcm_tick() noexcept {

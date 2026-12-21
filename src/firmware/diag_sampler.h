@@ -56,6 +56,7 @@
 #include "infra/opt_ref.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/service_set.h"
+#include "infra/tally.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/thread_map.h"
 #include "infra/seat.h"
@@ -231,9 +232,14 @@ private:
         std::uint32_t deadline_misses = 0;
         ServiceSet deadline_slots{};
         std::uint32_t prefetch_state = 0;
-        std::uint32_t hits = 0, misses = 0, decodes = 0;
-        std::uint32_t seeks = 0, drops = 0, errors = 0;
-        std::uint32_t decode_us = 0, evictions = 0;
+        infra::Tally hits{};
+        infra::Tally misses{};
+        infra::Tally decodes{};
+        infra::Tally seeks{};
+        infra::Tally drops{};
+        infra::Tally errors{};
+        std::uint32_t decode_us = 0;
+        infra::Tally evictions{};
     };
 
     CdInstruments cd_instruments() const noexcept;
@@ -308,10 +314,10 @@ private:
     std::uint32_t last_dump_ = 0;
     std::uint32_t last_ev_loss_[app::EventQueue<SeatTag::RT>::kKinds] = {};
     std::uint64_t heartbeat_prev_ = 0;
-    std::uint32_t last_hb_stalls_ = 0;
-    std::uint32_t last_rss_over_ = 0;
+    infra::Tally last_hb_stalls_{};
+    infra::Tally last_rss_over_{};
     unsigned rss_over_streak_ = 0;
-    std::uint32_t last_spin_ = 0;
+    infra::Tally last_spin_{};
     std::array<std::uint32_t, infra::ordinal(xthread::RtStats::Ring::kCount)> last_ring_{};
     std::uint32_t last_dlm_ = 0;
     DiagRecords records_;

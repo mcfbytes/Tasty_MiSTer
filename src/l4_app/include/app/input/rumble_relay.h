@@ -5,6 +5,7 @@
 
 #include "app/input/rumble_players_cell.h"
 #include "hal/types.h"
+#include "infra/tally.h"
 #include "infra/xthread/diag_log.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
@@ -44,17 +45,17 @@ public:
         return hal::LinkWord{};
     }
 
-    [[nodiscard]] std::uint32_t applied() const noexcept { return applied_; }
+    [[nodiscard]] infra::Tally applied() const noexcept { return applied_; }
 
-    [[nodiscard]] std::uint32_t repeats() const noexcept { return repeats_; }
+    [[nodiscard]] infra::Tally repeats() const noexcept { return repeats_; }
 
-    [[nodiscard]] std::uint32_t no_device() const noexcept { return no_device_; }
+    [[nodiscard]] infra::Tally no_device() const noexcept { return no_device_; }
 
-    [[nodiscard]] std::uint32_t failures() const noexcept { return failures_; }
+    [[nodiscard]] infra::Tally failures() const noexcept { return failures_; }
 
-    [[nodiscard]] std::uint32_t out_of_range() const noexcept { return out_of_range_; }
+    [[nodiscard]] infra::Tally out_of_range() const noexcept { return out_of_range_; }
 
-    [[nodiscard]] std::uint32_t reapplied() const noexcept { return reapplied_; }
+    [[nodiscard]] infra::Tally reapplied() const noexcept { return reapplied_; }
 
 private:
     void apply_(svc::PlayerIndex player, hal::LinkWord word) noexcept;
@@ -70,12 +71,12 @@ private:
 
     infra::IndexedArray<Seen, svc::kMaxPlayers, svc::PlayerIndex> seen_{};
     svc::PlayerMask seen_players_{};
-    std::uint32_t applied_ = 0;
-    std::uint32_t repeats_ = 0;
-    std::uint32_t no_device_ = 0;
-    std::uint32_t failures_ = 0;
-    std::uint32_t out_of_range_ = 0;
-    std::uint32_t reapplied_ = 0;
+    infra::Tally applied_{};
+    infra::Tally repeats_{};
+    infra::Tally no_device_{};
+    infra::Tally failures_{};
+    infra::Tally out_of_range_{};
+    infra::Tally reapplied_{};
 };
 
 }

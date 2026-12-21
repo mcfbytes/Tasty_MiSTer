@@ -63,6 +63,7 @@ void InputService::install(DeviceTable& incoming) noexcept {
     for (InputDevice& d : table_.devices) {
         if (grabbed_ && !d.set_grabbed(true))
             counters_.note_grab_failure();
+        d.seed_held_keys();
     }
     devices_gen_ = devices_gen_.next();
     for (JoyMask& m : joy_mask_) {
@@ -90,6 +91,19 @@ proto::MouseButtons InputService::mouse_button_level() const noexcept {
         level = level.with(d.report().mouse_buttons);
     }
     return level;
+}
+
+HeldKeys InputService::held_key_level() const noexcept {
+    HeldKeys level{};
+    for (const InputDevice& d : table_.devices)
+        level = level.with(d.key_level());
+    return level;
+}
+
+void InputService::forget_held(int fd) noexcept {
+    for (InputDevice& d : table_.devices)
+        if (d.fd() == fd)
+            d.forget_held();
 }
 
 Ex<unsigned> InputService::on_fd_ready(int fd) {
@@ -255,6 +269,7 @@ Ex<void> InputService::set_grabbed(bool on) {
 }
 
 Ex<void> InputService::adopt(InputDevice&& dev) {
+    dev.seed_held_keys();
     if (auto r = table_.add(std::move(dev)); !r)
         return r;
     devices_gen_ = devices_gen_.next();

@@ -16,6 +16,7 @@
 #include "infra/niche.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
 #include "os/deadline.h"
@@ -50,20 +51,24 @@ public:
 
     static constexpr std::chrono::milliseconds kMaxLag{100};
 
-    [[nodiscard]] Ex<void> apply(std::span<const std::uint8_t> table, CheatUnit unit) override;
+    [[nodiscard]] Ex<void> apply(
+        std::span<const std::uint8_t> table,
+        CheatUnit unit,
+        proto::link::CheatFeed& feed
+    ) override;
 
     [[nodiscard]] CheatTick tick(const CheatGates& gates) noexcept;
 
     void rearm_boot_codes() noexcept;
 
     [[nodiscard]] std::uint32_t count() const noexcept;
-    [[nodiscard]] std::uint32_t applies() const noexcept;
-    [[nodiscard]] std::uint32_t passes() const noexcept;
-    [[nodiscard]] std::uint32_t code_writes() const noexcept;
-    [[nodiscard]] std::uint32_t invalids() const noexcept;
-    [[nodiscard]] std::uint32_t window_refusals() const noexcept;
-    [[nodiscard]] std::uint32_t wire_faults() const noexcept;
-    [[nodiscard]] std::uint32_t dropped_records() const noexcept;
+    [[nodiscard]] infra::Tally applies() const noexcept;
+    [[nodiscard]] infra::Tally passes() const noexcept;
+    [[nodiscard]] infra::Tally code_writes() const noexcept;
+    [[nodiscard]] infra::Tally invalids() const noexcept;
+    [[nodiscard]] infra::Tally window_refusals() const noexcept;
+    [[nodiscard]] infra::Tally wire_faults() const noexcept;
+    [[nodiscard]] infra::Tally dropped_records() const noexcept;
 
 private:
     enum class CodeOutcome : std::uint8_t { Done, Unfulfilled, Invalid };
@@ -83,13 +88,13 @@ private:
 
     infra::Niche<os::Deadline> due_{};
     NtscCadence cadence_{};
-    std::uint32_t applies_ = 0;
-    std::uint32_t passes_ = 0;
-    std::uint32_t code_writes_ = 0;
-    std::uint32_t invalids_ = 0;
-    std::uint32_t window_refusals_ = 0;
-    std::uint32_t wire_faults_ = 0;
-    std::uint32_t dropped_records_ = 0;
+    infra::Tally applies_{};
+    infra::Tally passes_{};
+    infra::Tally code_writes_{};
+    infra::Tally invalids_{};
+    infra::Tally window_refusals_{};
+    infra::Tally wire_faults_{};
+    infra::Tally dropped_records_{};
 };
 
 }

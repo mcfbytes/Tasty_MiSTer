@@ -9,6 +9,8 @@
 #include "infra/prelude.h"
 #include "app/tx_digest_cell.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
+#include "proto/link/cheat_feed.h"
 
 namespace mister::app {
 
@@ -24,11 +26,21 @@ public:
     void content_loaded(cores::Core& core, const TxDigest& loaded) noexcept override;
     [[nodiscard]] bool apply_cheats_counted(const CheatCall& call) noexcept override;
 
+    [[nodiscard]] bool feed_held() const noexcept override {
+        TASTY_SEAT_BODY(CheatLink);
+        return feed_.held();
+    }
+
+    void resume_feed() noexcept override;
+    void abandon_feed() noexcept override;
+
     [[nodiscard]] const TxDigestCell& tx_digest_cell() const noexcept { return digest_cell_; }
 
-    [[nodiscard]] std::uint32_t applies() const noexcept { return applies_; }
+    [[nodiscard]] infra::Tally applies() const noexcept { return applies_; }
 
-    [[nodiscard]] std::uint32_t refusals() const noexcept { return refusals_; }
+    [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
+
+    [[nodiscard]] infra::Tally feed_holds() const noexcept { return feed_holds_; }
 
 private:
     const xthread::Telemetry<CheatBlob, SeatTag::Ui>& blob_;
@@ -37,8 +49,11 @@ private:
     TxDigestCell digest_cell_{};
     CheatBlobCell::Reader blob_reader_{};
     CheatBlob blob_scratch_{};
-    std::uint32_t applies_ = 0;
-    std::uint32_t refusals_ = 0;
+
+    proto::link::CheatFeed feed_{};
+    infra::Tally applies_{};
+    infra::Tally refusals_{};
+    infra::Tally feed_holds_{};
 };
 
 }

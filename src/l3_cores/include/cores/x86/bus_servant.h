@@ -12,6 +12,7 @@
 #include "cores/disk_servant.h"
 #include "cores/ide/cdda_egress.h"
 #include "cores/ide/ide_channel.h"
+#include "cores/ide/ide_channel_pair.h"
 #include "cores/ide/ide_channel_row.h"
 #include "cores/ide/ide_remount_ask.h"
 #include "cores/remount_asked.h"
@@ -41,7 +42,7 @@ class BusServant final : public IDiskServant, public ide::IRemountAsk {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    static constexpr std::size_t kChannels = 2;
+    static constexpr std::size_t kChannels = ide::IdeChannelIndex::kCount;
 
     BusServant(
         infra::OptRef<const svc::Vfs> vfs,
@@ -80,7 +81,7 @@ public:
     [[nodiscard]] const std::optional<ide::IdeChannel>& channel_of(
         IdeUnit::Channel at
     ) const noexcept {
-        return channels_[at];
+        return channels_.at(at);
     }
 
 private:
@@ -106,7 +107,7 @@ private:
     void publish_image_(X86Slot slot, std::string_view name) noexcept;
 
     FloppyServant floppy_;
-    infra::IndexedArray<std::optional<ide::IdeChannel>, kChannels, IdeUnit::Channel> channels_{};
+    ide::IdeChannelPair channels_;
     ide::CddaEgress egress_{};
     infra::OptRef<RemountCell> remount_;
 

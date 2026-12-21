@@ -105,7 +105,7 @@ void LwSectorEndpoint::bind_cards_(const SectorGrant& g) noexcept {
             ? hal::FpgaMemory::map(*in.image, os::MmioRegion::Access::ReadOnly)
             : hal::FpgaMemory::borrow(w_.image_backing, in.image->region());
         if (!image) {
-            ++tally_.card_fails;
+            tally_.card_fails.add();
             continue;
         }
         cards_[i] = Card{
@@ -143,7 +143,7 @@ std::optional<LwSectorEndpoint::Request> LwSectorEndpoint::read_request_() noexc
     if (!req.pending)
         return std::nullopt;
     if (!req.slot) {
-        ++tally_.card_misses;
+        tally_.card_misses.add();
         return std::nullopt;
     }
     const SectorBlock::Slot k = *req.slot;
@@ -170,7 +170,7 @@ std::optional<LwSectorEndpoint::Request> LwSectorEndpoint::read_request_() noexc
         };
     }
 
-    ++tally_.card_misses;
+    tally_.card_misses.add();
     return std::nullopt;
 }
 
@@ -190,7 +190,7 @@ void LwSectorEndpoint::serve_bound_() noexcept {
     const std::optional<Request> q = read_request_();
     release_();
     if (rang && !q) {
-        ++tally_.spurious;
+        tally_.spurious.add();
         publish_();
     }
     if (!q) {
@@ -206,7 +206,7 @@ void LwSectorEndpoint::serve_bound_() noexcept {
     if (!lease_())
         return;
     if (store_frame_(q->slot, lba, frame))
-        ++tally_.served;
+        tally_.served.add();
     peek_more_();
     release_();
     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(clock_.now() - t0);
@@ -223,7 +223,7 @@ void LwSectorEndpoint::peek_more_() noexcept {
 void LwSectorEndpoint::read_ahead_one_() noexcept {
     if (!source_.read_ahead_one())
         return;
-    ++tally_.read_ahead;
+    tally_.read_ahead.add();
     publish_();
 }
 
@@ -263,7 +263,7 @@ bool LwSectorEndpoint::store_frame_(
             last = a;
             break;
         }
-        ++tally_.resends;
+        tally_.resends.add();
         if (a.closed) {
             write_lba_(port, slot.regs().begin, lba);
             from = SectorBlock::FrameIndex{};
@@ -278,9 +278,9 @@ bool LwSectorEndpoint::store_frame_(
     }
     store_ctrl_(SectorBlock::Ctrl::word(enables_(), SectorBlock::Abort{true}));
     if (slot.is_primary() && !last.closed) {
-        ++tally_.corrupted;
+        tally_.corrupted.add();
     } else {
-        ++tally_.begin_lost;
+        tally_.begin_lost.add();
     }
 
     recheck_ = true;
@@ -306,7 +306,7 @@ void LwSectorEndpoint::serve_card_(
         peek_more_();
         release_();
         if (whole)
-            ++tally_.card_reads;
+            tally_.card_reads.add();
         note_card_latency_(t0);
         return;
     }
@@ -319,9 +319,9 @@ void LwSectorEndpoint::serve_card_(
     note_card_latency_(t0);
     if (!acked)
         return;
-    ++tally_.card_writes;
+    tally_.card_writes.add();
     if (!sourced) {
-        ++tally_.card_fails;
+        tally_.card_fails.add();
         publish_();
         return;
     }
@@ -340,7 +340,7 @@ void LwSectorEndpoint::note_card_latency_(os::RawMonotonicClock::time_point t0) 
 void LwSectorEndpoint::fill_card_(const Card& c, proto::Lba lba) noexcept {
     const std::span<std::byte> out = c.bytes.block_of(std::span<std::byte>{card_buf_});
     if (blocks_.read_block(c.save_slot(), c.bytes, lba, out) == SaveSlotBlocks::Read::Blank)
-        ++tally_.card_blanks;
+        tally_.card_blanks.add();
 }
 
 bool LwSectorEndpoint::copy_image_(const Card& c, proto::Lba lba) noexcept {
@@ -364,7 +364,7 @@ bool LwSectorEndpoint::store_wack_(const Card& c, proto::Lba lba) noexcept {
             return true;
         if (attempt == kMaxResends)
             break;
-        ++tally_.resends;
+        tally_.resends.add();
     }
     recheck_ = true;
     return false;
@@ -379,14 +379,14 @@ void LwSectorEndpoint::persist_card_(const Card& c, proto::Lba lba) noexcept {
         case SaveSlotBlocks::Write::Wrote:
             break;
         case SaveSlotBlocks::Write::Created:
-            ++tally_.card_creates;
+            tally_.card_creates.add();
             break;
         case SaveSlotBlocks::Write::Discarded:
-            ++tally_.card_discards;
+            tally_.card_discards.add();
             break;
         case SaveSlotBlocks::Write::Failed:
         case SaveSlotBlocks::Write::NoFile:
-            ++tally_.card_fails;
+            tally_.card_fails.add();
             break;
     }
     publish_();

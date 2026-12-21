@@ -17,6 +17,7 @@
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/prelude.h"
 #include "cores/cd_diagnostics.h"
 #include "proto/block_server.h"
@@ -79,11 +80,11 @@ public:
 
     [[nodiscard]] svc::DiscRegion region() const noexcept { return geom_.identity.region; }
 
-    [[nodiscard]] std::uint32_t kicks() const noexcept { return kicks_; }
+    [[nodiscard]] infra::Tally kicks() const noexcept { return kicks_; }
 
-    [[nodiscard]] std::uint32_t held_kicks() const noexcept { return held_kicks_; }
+    [[nodiscard]] infra::Tally held_kicks() const noexcept { return held_kicks_; }
 
-    [[nodiscard]] std::uint32_t wire_faults() const noexcept { return wire_faults_; }
+    [[nodiscard]] infra::Tally wire_faults() const noexcept { return wire_faults_; }
 
     [[nodiscard]] MountState mount_disc(std::string_view path) override;
     void set_region(proto::RegionCode region) override;
@@ -149,9 +150,9 @@ private:
 
     StagePlan plan_{};
 
-    std::uint32_t kicks_ = 0;
-    std::uint32_t held_kicks_ = 0;
-    std::uint32_t wire_faults_ = 0;
+    infra::Tally kicks_{};
+    infra::Tally held_kicks_{};
+    infra::Tally wire_faults_{};
 };
 
 }

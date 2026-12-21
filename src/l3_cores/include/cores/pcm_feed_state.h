@@ -5,6 +5,7 @@
 
 #include "cores/pcm_handovers.h"
 #include "cores/pcm_ring.h"
+#include "infra/tally.h"
 
 namespace mister::cores {
 
@@ -17,7 +18,7 @@ struct PcmFeedState {
 
     bool drained = false;
 
-    std::uint32_t served = 0;
+    infra::Tally served{};
 
     PcmHandovers rings_ended{};
     PcmHandovers sources_ended{};

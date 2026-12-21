@@ -67,64 +67,62 @@ class MenuLock;
 struct PageContext {
     TASTY_SEAT_RESIDENT(Ui);
 
-    infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx{};
-    infra::OptRef<app::InfoSink> info{};
-    infra::OptRef<KeyDecoder> keys{};
-    infra::OptRef<const os::IClock> clock{};
+    app::recents::PlayedHistory& played;
 
-    infra::OptRef<const IBrowseSource> storage{};
+    app::CheatStore& cheats;
 
-    PageLaunches launches{};
+    ConnectPort& connect;
+
+    CorePort& core;
+
+    const svc::Vfs& files;
+
+    const app::IdentityLatch& identity;
+
+    MenuLock& menu_lock;
+
+    const app::BootcoreCell& bootcore;
+
+    const app::VideoGeometryCell& video_geometry;
+
+    app::DocReadLane& doc_reads;
+
+    const app::ScriptOutputCell& script_output;
+
+    xthread::WakeFlag& disk_activity;
+    const app::IniCell& ini;
 
     infra::OptRef<app::recents::RecentsStore> recents{};
     infra::OptRef<app::NameConfig> names{};
 
-    infra::OptRef<app::recents::PlayedHistory> played{};
-
-    infra::OptRef<app::CheatStore> cheats{};
-
-    infra::OptRef<app::ICmdVerbSink> route{};
-
     infra::OptRef<app::UiRequestRing> ui_requests{};
-
-    infra::OptRef<ConnectPort> connect{};
 
     infra::OptRef<SettingsPort> settings{};
 
-    infra::OptRef<StatusPort> status_port{};
-
-    infra::OptRef<CorePort> core{};
-
     infra::OptRef<ControllerPort> controllers{};
 
-    infra::OptRef<const app::input::JoyMapEnds> joymap{};
-    infra::OptRef<const svc::Vfs> files{};
-
     infra::OptRef<app::recents::UiWriteLane> writes{};
-    infra::OptRef<const app::IdentityLatch> identity{};
-
-    infra::OptRef<FrontEndBackground> front_end_bg{};
 
     infra::OptRef<FbTerminalHost> terminal{};
 
     infra::OptRef<app::VideoFilterDesk> filters{};
     infra::OptRef<app::AudioPump> audio{};
 
-    bool bt_reset_before_pair = false;
+    infra::OptRef<app::InfoSink> info{};
 
-    proto::OsdRotation osd_rotation = proto::OsdRotation::None;
+    infra::OptRef<app::ICmdVerbSink> route{};
 
-    MenuKnobs menu{};
+    infra::OptRef<StatusPort> status_port{};
 
-    infra::OptRef<MenuLock> menu_lock{};
+    infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx{};
+    infra::OptRef<KeyDecoder> keys{};
+    infra::OptRef<const os::IClock> clock{};
 
-    infra::OptRef<const app::BootcoreCell> bootcore{};
+    infra::OptRef<const IBrowseSource> storage{};
 
-    infra::OptRef<const app::VideoGeometryCell> video_geometry{};
+    infra::OptRef<const app::input::JoyMapEnds> joymap{};
 
-    infra::OptRef<app::DocReadLane> doc_reads{};
-
-    infra::OptRef<const app::ScriptOutputCell> script_output{};
+    infra::OptRef<FrontEndBackground> front_end_bg{};
 
     infra::OptRef<FirstBootNotice> first_boot{};
 
@@ -132,13 +130,18 @@ struct PageContext {
 
     infra::OptRef<SlotStarts> slot_starts{};
 
+    PageLaunches launches{};
+
+    bool bt_reset_before_pair = false;
+
+    proto::OsdRotation osd_rotation = proto::OsdRotation::None;
+
+    MenuKnobs menu{};
+
     SystemFacts sys{};
     StatusBarFacts status{};
 
     SessionFacts session{};
-
-    xthread::WakeFlag& disk_activity;
-    const app::IniCell& ini;
 };
 
 }

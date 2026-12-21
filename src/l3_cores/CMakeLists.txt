@@ -23,6 +23,11 @@ target_link_libraries(mister_cores_base
   PUBLIC mister_svc mister_svc_disc mister_svc_input mister_proto_link
   PRIVATE tasty_options)
 
+add_library(mister_cores_base_types INTERFACE)
+target_include_directories(mister_cores_base_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mister_cores_base_types INTERFACE mister_hal_types mister_infra mister_os_types mister_proto_types)
+target_link_libraries(mister_cores_base PUBLIC mister_cores_base_types mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_reactor)
+
 add_library(mister_cores_cd STATIC
   src/cd/cd_cadence_gate.cpp
   src/cd/cd_core.cpp
@@ -50,6 +55,7 @@ add_library(mister_cores_cd STATIC
 target_link_libraries(mister_cores_cd
   PUBLIC mister_cores_base mister_svc_disc
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_cd PUBLIC mister_hal mister_infra mister_os_types mister_proto_types mister_proto_link mister_reactor_types mister_svc)
 
 add_library(mister_cores_n64dd STATIC
   src/n64dd/n64dd_disk_map.cpp
@@ -60,6 +66,7 @@ add_library(mister_cores_n64dd STATIC
 target_link_libraries(mister_cores_n64dd
   PUBLIC mister_cores_base
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_n64dd PUBLIC mister_hal_types mister_infra mister_proto_types mister_svc)
 
 add_library(mister_cores_n64 STATIC
   src/n64/n64_cheat_engine.cpp
@@ -79,6 +86,7 @@ add_library(mister_cores_n64 STATIC
 target_link_libraries(mister_cores_n64
   PUBLIC mister_cores_n64dd mister_cores_base mister_svc_input
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_n64 PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto_types mister_proto_link mister_svc)
 
 add_library(mister_cores_mra STATIC
   src/mra/arcade_core.cpp
@@ -93,6 +101,7 @@ add_library(mister_cores_mra STATIC
 target_link_libraries(mister_cores_mra
   PUBLIC mister_cores_base
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_mra PUBLIC mister_hal_types mister_infra mister_os mister_proto_types mister_svc)
 
 add_library(mister_cores_st STATIC
   src/st/acsi_servant.cpp
@@ -105,6 +114,7 @@ add_library(mister_cores_st STATIC
 target_link_libraries(mister_cores_st
   PUBLIC mister_cores_base
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_st PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto_types mister_proto_link mister_svc)
 
 add_library(mister_cores_ide STATIC
   src/ide/atapi_disc.cpp
@@ -114,12 +124,17 @@ add_library(mister_cores_ide STATIC
   src/ide/cdda_egress.cpp
   src/ide/ide_act_wire.cpp
   src/ide/ide_channel.cpp
+  src/ide/ide_channel_pair.cpp
   src/ide/ide_engine.cpp
+  src/ide/ide_header_geometry.cpp
   src/ide/ide_identify.cpp
+  src/ide/ide_servant.cpp
+  src/ide/ide_virtual_header_geometry.cpp
 )
 target_link_libraries(mister_cores_ide
   PUBLIC mister_cores_base
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_ide PUBLIC mister_hal_types mister_infra mister_proto_link mister_proto_types mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_ide_header_checks LIB mister_cores_ide HEADERS
   cores/ide/atapi_disc.h
   cores/ide/atapi_drive.h
@@ -134,22 +149,29 @@ tasty_add_header_checks(tasty_l3_ide_header_checks LIB mister_cores_ide HEADERS
   cores/ide/atapi_volume.h
   cores/ide/cdda_egress.h
   cores/ide/ide_act_wire.h
+  cores/ide/ide_bus.h
   cores/ide/ide_channel.h
+  cores/ide/ide_channel_index.h
+  cores/ide/ide_channel_pair.h
   cores/ide/ide_channel_row.h
   cores/ide/ide_command.h
   cores/ide/ide_drive_pair.h
   cores/ide/ide_engine.h
   cores/ide/ide_geometry_rule.h
+  cores/ide/ide_header_geometry.h
   cores/ide/ide_hot_swap.h
   cores/ide/ide_identify.h
   cores/ide/ide_image_geometry.h
   cores/ide/ide_media.h
+  cores/ide/ide_poll.h
   cores/ide/ide_remount_ask.h
   cores/ide/ide_request.h
+  cores/ide/ide_servant.h
   cores/ide/ide_task_file.h
   cores/ide/ide_tray.h
   cores/ide/ide_transport.h
   cores/ide/ide_types.h
+  cores/ide/ide_virtual_header_geometry.h
 )
 
 add_library(mister_cores_neogeo STATIC
@@ -164,6 +186,7 @@ add_library(mister_cores_neogeo STATIC
 target_link_libraries(mister_cores_neogeo
   PUBLIC mister_cores_cd
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_neogeo PUBLIC mister_cores_base mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_neogeo_header_checks LIB mister_cores_neogeo HEADERS
   cores/neogeo/fix_shape.h
   cores/neogeo/i_rom_shape.h
@@ -195,6 +218,7 @@ add_library(mister_cores_psx STATIC
 target_link_libraries(mister_cores_psx
   PUBLIC mister_cores_cd
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_psx PUBLIC mister_cores_base mister_hal_types mister_infra mister_os_types mister_proto_types mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_psx_header_checks LIB mister_cores_psx HEADERS
   cores/psx/psx_core.h
   cores/psx/psx_disc_rules.h
@@ -213,6 +237,7 @@ add_library(mister_cores_cdi STATIC
 target_link_libraries(mister_cores_cdi
   PUBLIC mister_cores_cd
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_cdi PUBLIC mister_cores_base mister_infra mister_proto_types mister_proto_link mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_cdi_header_checks LIB mister_cores_cdi HEADERS
   cores/cdi/cdi_block.h
   cores/cdi/cdi_core.h
@@ -232,11 +257,13 @@ add_library(mister_cores_snes STATIC
   src/snes/msu_data_loader.cpp
 )
 target_link_libraries(mister_cores_snes PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_snes PUBLIC mister_hal_types mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_snes_header_checks LIB mister_cores_snes HEADERS
   cores/snes/snes_core.h
   cores/snes/snes_loader.h
   cores/snes/snes_rom.h
   cores/snes/snes_rom_file.h
+  cores/snes/snes_spliced_file.h
   cores/snes/snes_header_fields.h
   cores/snes/snes_cart_type.h
   cores/snes/sgb_core.h
@@ -256,6 +283,7 @@ add_library(mister_cores_megadrive STATIC
   src/megadrive/wav_data.cpp
 )
 target_link_libraries(mister_cores_megadrive PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_megadrive PUBLIC mister_hal_types mister_infra mister_proto_types mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_megadrive_header_checks LIB mister_cores_megadrive HEADERS
   cores/megadrive/megadrive_core.h
   cores/megadrive/megadrive_windows.h
@@ -273,6 +301,7 @@ add_library(mister_cores_electron STATIC
   src/electron/uef_loader.cpp
 )
 target_link_libraries(mister_cores_electron PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_electron PUBLIC mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_electron_header_checks LIB mister_cores_electron HEADERS
   cores/electron/electron_core.h
   cores/electron/uef.h
@@ -285,6 +314,7 @@ add_library(mister_cores_zx81 STATIC
   src/zx81/zx81_sidecars.cpp
 )
 target_link_libraries(mister_cores_zx81 PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_zx81 PUBLIC mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_zx81_header_checks LIB mister_cores_zx81 HEADERS
   cores/zx81/char_set.h
   cores/zx81/code_count.h
@@ -325,7 +355,8 @@ add_library(mister_cores_minimig STATIC
   src/minimig/minimig_options.cpp
   src/minimig/share_host.cpp
 )
-target_link_libraries(mister_cores_minimig PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_minimig PUBLIC mister_cores_base mister_cores_ide PRIVATE tasty_options)
+target_link_libraries(mister_cores_minimig PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os mister_proto mister_proto_link mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig HEADERS
   cores/minimig/minimig_core.h
   cores/minimig/io_frame_sink.h
@@ -385,6 +416,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/lance_span.h
   cores/minimig/lance_word.h
   cores/minimig/minimig_fact.h
+  cores/minimig/minimig_hard_disks.h
   cores/minimig/minimig_option_names.h
   cores/minimig/minimig_option_rows.h
   cores/minimig/minimig_options.h
@@ -408,6 +440,7 @@ add_library(mister_cores_mac STATIC
   src/mac/mac_core.cpp
 )
 target_link_libraries(mister_cores_mac PUBLIC mister_cores_base mister_svc_disc PRIVATE tasty_options)
+target_link_libraries(mister_cores_mac PUBLIC mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_mac_header_checks LIB mister_cores_mac HEADERS
   cores/mac/blue_scsi_wire.h
   cores/mac/image_ext.h
@@ -429,7 +462,8 @@ add_library(mister_cores_archie STATIC
   src/archie/archie_ladder.cpp
   src/archie/kart_controller.cpp
 )
-target_link_libraries(mister_cores_archie PUBLIC mister_cores_base PRIVATE mister_os tasty_options)
+target_link_libraries(mister_cores_archie PUBLIC mister_cores_base mister_cores_ide PRIVATE mister_os tasty_options)
+target_link_libraries(mister_cores_archie PUBLIC mister_hal_types mister_infra mister_proto_types mister_proto_link mister_svc)
 tasty_add_header_checks(tasty_l3_archie_header_checks LIB mister_cores_archie HEADERS
   cores/archie/archie_config.h
   cores/archie/archie_config_codec.h
@@ -457,6 +491,7 @@ add_library(mister_cores_x86 STATIC
 target_link_libraries(mister_cores_x86
   PUBLIC mister_cores_base mister_cores_ide
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_x86 PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_proto_link mister_svc)
 tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/bus_register_write.h
   cores/x86/bus_servant.h
@@ -518,6 +553,7 @@ add_library(mister_cores_atari8 STATIC
   src/atari8/xex_feed.cpp
 )
 target_link_libraries(mister_cores_atari8 PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_atari8 PUBLIC mister_hal_types mister_infra mister_os_types mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_atari8_header_checks LIB mister_cores_atari8 HEADERS
   cores/atari8/apt_table.h
   cores/atari8/atari8_address.h
@@ -584,6 +620,7 @@ add_library(mister_cores_c64 STATIC
   src/c64/easyflash_image.cpp
 )
 target_link_libraries(mister_cores_c64 PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_c64 PUBLIC mister_infra mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_c64_header_checks LIB mister_cores_c64 HEADERS
   cores/c64/c64_core.h
   cores/c64/c64_loader.h
@@ -593,7 +630,6 @@ tasty_add_header_checks(tasty_l3_c64_header_checks LIB mister_cores_c64 HEADERS
 
 add_library(mister_cores STATIC
   src/generic_core.cpp
-  src/pcm_source_factory.cpp
   src/registry.cpp
   src/servant_factories.cpp
   src/manifests/megadrive.cpp
@@ -620,6 +656,7 @@ target_link_libraries(mister_cores
   PUBLIC mister_cores_base mister_cores_cd mister_cores_neogeo mister_cores_psx mister_cores_cdi mister_cores_n64dd mister_cores_n64 mister_cores_mra mister_cores_st mister_cores_snes mister_cores_megadrive mister_cores_electron mister_cores_minimig mister_cores_archie mister_cores_mac mister_cores_atari8 mister_cores_c64 mister_cores_zx81 mister_cores_x86
          mister_svc mister_svc_input mister_svc_disc mister_svc_video mister_proto_link
   PRIVATE tasty_options)
+target_link_libraries(mister_cores PUBLIC mister_cores_ide mister_hal mister_infra mister_os_types mister_proto_types mister_reactor_types)
 
 add_library(mister_cores_tas STATIC
   src/tas/movie_archive.cpp
@@ -644,6 +681,7 @@ add_library(mister_cores_tas STATIC
 target_link_libraries(mister_cores_tas
   PUBLIC mister_cores
   PRIVATE tasty_options)
+target_link_libraries(mister_cores_tas PUBLIC mister_cores_base mister_cores_cdi mister_hal_types mister_infra mister_proto_types mister_svc mister_svc_disc)
 
 target_compile_definitions(mister_cores PRIVATE TASTY_VDATE="${TASTY_VDATE}")
 
@@ -686,7 +724,6 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/stream_load_host.h
   cores/stream_tx_record.h
   cores/load_ask.h
-  cores/load_choice.h
   cores/held_image_file.h
   cores/load_plan.h
   cores/loader.h
@@ -765,6 +802,7 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/pcm_handovers.h
   cores/pcm_ring.h
   cores/pcm_source.h
+  cores/pcm_source_row.h
   cores/pcm_wire_rows.h
   cores/save_channel.h
   cores/save_partition.h
@@ -798,16 +836,15 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/stage_plan.h
   cores/staging_core.h
   cores/staging_policy.h
-  cores/types.h
   cores/mra_types.h
   cores/snes_types.h
-  cores/progress.h
   cores/role_row.h
   cores/baud_halves.h
   cores/cd_drive_state.h
   cores/companion.h
   cores/config_codec.h
   cores/config_slot_count.h
+  cores/config_stem.h
   cores/core_adopt.h
   cores/core_window_decl.h
   cores/core_window_grant.h
@@ -816,6 +853,7 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/host_bit_row.h
   cores/host_policy.h
   cores/key_policy.h
+  cores/mgl_drives.h
   cores/ladder_carry.h
   cores/ladder_pc.h
   cores/load_progress.h
@@ -845,6 +883,12 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/sidecar_plan.h
   cores/sidecar_send.h
   cores/mount_index_form.h
+)
+
+tasty_add_header_checks(tasty_l3_base_types_header_checks LIB mister_cores_base_types HEADERS
+  cores/load_choice.h
+  cores/progress.h
+  cores/types.h
 )
 
 tasty_add_header_checks(tasty_l3_n64_header_checks LIB mister_cores_n64 HEADERS
@@ -962,7 +1006,6 @@ tasty_add_header_checks(tasty_l3_header_checks LIB mister_cores HEADERS
   cores/servant_factories.h
   cores/generic_core.h
   cores/doc_census.h
-  cores/pcm_source_factory.h
   cores/registry.h
   cores/manifests/electron.h
   cores/manifests/megacd.h

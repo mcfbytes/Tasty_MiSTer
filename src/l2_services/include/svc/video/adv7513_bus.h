@@ -10,6 +10,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/types.h"
 #include "svc/video/adv7513_probe_report.h"
 #include "svc/core_slug.h"
@@ -129,9 +130,9 @@ public:
 
     unsigned bus() const noexcept { return bus_; }
 
-    std::uint32_t writes() const noexcept { return writes_; }
+    infra::Tally writes() const noexcept { return writes_; }
 
-    std::uint32_t errors() const noexcept { return errors_; }
+    infra::Tally errors() const noexcept { return errors_; }
 
     [[nodiscard]] std::optional<os::I2cReg> fail_reg() const noexcept { return fail_reg_; }
 
@@ -149,8 +150,8 @@ private:
 
     std::optional<ModeBytes> last_mode_{};
 
-    std::uint32_t writes_ = 0;
-    std::uint32_t errors_ = 0;
+    infra::Tally writes_{};
+    infra::Tally errors_{};
     std::optional<os::I2cReg> fail_reg_{};
     std::optional<os::I2cReg> spd_fail_reg_{};
 };

@@ -11,6 +11,7 @@
 #include "app/hd/hd_theme.h"
 #include "app/hd/page_description.h"
 #include "app/hd/tier_set.h"
+#include "infra/ordinal_rows.h"
 
 namespace mister::app::hd {
 
@@ -19,6 +20,7 @@ enum class HdTemplateId : std::uint8_t { Zaparoo, QuickBar, Guide, Pixel };
 enum class HdLoadingStyle : std::uint8_t { Sweep, Pulse, Blocks };
 
 struct HdTemplateTraits {
+    HdTemplateId id;
     std::string_view family;
     std::string_view subtitle_sep;
     std::uint8_t panel_pct;
@@ -39,24 +41,28 @@ struct HdTemplateTraits {
 };
 
 inline constexpr std::array<HdTemplateTraits, 4> kHdTemplateTraits{{
-    {.family = "Noto Sans",
+    {.id = HdTemplateId::Zaparoo,
+     .family = "Noto Sans",
      .subtitle_sep = "\u00B7  ",
      .panel_pct = 36,
      .strip_panel_pct = 36,
      .horizontal_tiers = {}},
-    {.family = "Noto Sans",
+    {.id = HdTemplateId::QuickBar,
+     .family = "Noto Sans",
      .subtitle_sep = "\u00B7  ",
      .panel_pct = 36,
      .strip_panel_pct = 100,
      .horizontal_tiers = TierSet::of(RowTier::Verb, RowTier::Shelf),
      .band_pct = 20},
-    {.family = "Noto Sans",
+    {.id = HdTemplateId::Guide,
+     .family = "Noto Sans",
      .subtitle_sep = "\u00B7  ",
      .panel_pct = 36,
      .strip_panel_pct = 36,
      .horizontal_tiers = {},
      .backdrop_ramp_pct = 35},
-    {.family = "Pixel Operator 8",
+    {.id = HdTemplateId::Pixel,
+     .family = "Pixel Operator 8",
      .subtitle_sep = " \u00B7 ",
      .panel_pct = 50,
      .strip_panel_pct = 50,
@@ -69,8 +75,11 @@ inline constexpr std::array<HdTemplateTraits, 4> kHdTemplateTraits{{
 inline constexpr std::size_t kHdTemplateCount = kHdTemplateTraits.size();
 
 static_assert(
-    static_cast<std::size_t>(HdTemplateId::Pixel) + 1 == kHdTemplateCount,
-    "one traits row per template, in HdTemplateId order"
+    infra::rows_are_ordinal<static_cast<std::size_t>(HdTemplateId::Pixel) + 1>(
+        kHdTemplateTraits,
+        &HdTemplateTraits::id
+    ),
+    "one traits row per template, naming its id, in HdTemplateId order"
 );
 
 static_assert(

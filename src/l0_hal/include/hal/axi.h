@@ -10,6 +10,7 @@
 
 #include "infra/byte_offset.h"
 #include "infra/error.h"
+#include "infra/ordinal_rows.h"
 #include "os/mmio_region.h"
 #include "hal/phys_region.h"
 #include "hal/region_decl.h"
@@ -31,18 +32,27 @@ inline constexpr PhysRegion kScalerOut{os::PhysAddr{0x2000'0000u}, 0x0060'0000u,
 
 inline constexpr PhysRegion kNicMailbox{os::PhysAddr{0x1FF0'0000u}, 0x0001'0000u, "nic-mailbox"};
 
-inline constexpr std::array<PhysRegion, kRegionCount> kCatalog{
-    kNicMailbox,
-    kVideoFb,
-    kScalerOut,
+struct CatalogRow {
+    RegionId id;
+    PhysRegion region;
 };
+
+inline constexpr std::array<CatalogRow, kRegionCount> kCatalog{{
+    {RegionId::NicMailbox, kNicMailbox},
+    {RegionId::VideoFb, kVideoFb},
+    {RegionId::ScalerOut, kScalerOut},
+}};
+static_assert(
+    infra::rows_are_ordinal<kRegionCount>(kCatalog, &CatalogRow::id),
+    "catalog row i must name RegionId i, one row per RegionId"
+);
 
 constexpr bool catalog_names_are_distinct() noexcept {
     for (std::size_t i = 0; i < kRegionCount; ++i) {
-        if (kCatalog[i].name.empty())
+        if (kCatalog[i].region.name.empty())
             return false;
         for (std::size_t j = i + 1; j < kRegionCount; ++j) {
-            if (kCatalog[i].name == kCatalog[j].name)
+            if (kCatalog[i].region.name == kCatalog[j].region.name)
                 return false;
         }
     }
@@ -57,9 +67,9 @@ static_assert(
 
 inline constexpr std::array<RegionDecl, kRegionCount> kUnsourced = [] {
     std::array<RegionDecl, kRegionCount> r{};
-    for (std::size_t i = 0; i < kRegionCount; ++i) {
-        r[i] = RegionDecl{
-            .region = PhysRegion{os::PhysAddr{0u}, kLenUnsourced, kCatalog[i].name},
+    for (const CatalogRow& c : kCatalog) {
+        row_of(r, c.id) = RegionDecl{
+            .region = PhysRegion{os::PhysAddr{0u}, kLenUnsourced, c.region.name},
             .side = ApertureSide::Inside
         };
     }
@@ -71,8 +81,9 @@ inline constexpr std::array<RegionDecl, kRegionCount> kUnsourced = [] {
 constexpr bool regions_well_formed(std::span<const RegionDecl> r) noexcept {
     if (r.size() != kRegionCount)
         return false;
-    for (std::size_t i = 0; i < kRegionCount; ++i) {
-        if (r[i].region.name.empty() || r[i].region.name != regions::kCatalog[i].name)
+    for (const regions::CatalogRow& c : regions::kCatalog) {
+        const std::string_view have = row_of(r, c.id).region.name;
+        if (have.empty() || have != c.region.name)
             return false;
     }
     return true;

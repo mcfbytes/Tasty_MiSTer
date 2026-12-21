@@ -21,7 +21,7 @@ bool push_gating(
 
         sleep_ms(sleeper, std::chrono::milliseconds{1});
     }
-    ++tally.op_drops;
+    tally.op_drops.add();
     return false;
 }
 

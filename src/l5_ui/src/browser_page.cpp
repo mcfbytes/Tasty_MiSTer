@@ -239,10 +239,7 @@ EntryLook BrowserPage::look_() const noexcept {
 }
 
 void BrowserPage::load_names_(const PageContext& ctx) {
-    names_.reset();
-    if (!ctx.files)
-        return;
-    names_ = app::load_core_names(*ctx.files);
+    names_ = app::load_core_names(ctx.files);
 }
 
 Transition BrowserPage::on_tick(PageContext& ctx) {

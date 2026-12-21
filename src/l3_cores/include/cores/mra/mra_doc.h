@@ -14,6 +14,7 @@
 #include "cores/nvram_save.h"
 #include "cores/mra/rom.h"
 #include "cores/mra/switch_table.h"
+#include "infra/tally.h"
 #include "proto/rotation_dir.h"
 #include "proto/types.h"
 #include "svc/vfs.h"
@@ -60,7 +61,7 @@ struct MraDoc {
 
     std::vector<MraCheat> cheats;
     CheatGeometry cheat_geometry{};
-    std::uint32_t cheats_dropped = 0;
+    infra::Tally cheats_dropped{};
 
     [[nodiscard]] std::optional<NvramSave> nvram_save() const noexcept {
         if (!nvram_index || !nvram_size)

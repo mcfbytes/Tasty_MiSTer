@@ -229,7 +229,7 @@ Ex<void> RamSaveJob::clear_(ICoreWindow& window) {
             continue;
         if (auto r = marker_offset(k).write_via(window, zero); !r)
             return r;
-        ++cleared_;
+        cleared_.add();
     }
     phase_ = Phase::Done;
     return {};

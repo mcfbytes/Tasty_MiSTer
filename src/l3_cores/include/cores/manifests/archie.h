@@ -14,12 +14,35 @@
 #include "cores/core_grant.h"
 #include "cores/core_profile.h"
 #include "cores/core.h"
+#include "cores/disk_servant.h"
+#include "cores/disk_servant_row.h"
+#include "cores/ide/ide_bus.h"
+#include "cores/ide/ide_channel_row.h"
+#include "cores/ide/ide_header_geometry.h"
+#include "cores/ide/ide_poll.h"
 #include "cores/input_sink_id.h"
 #include "cores/option_row.h"
+#include "cores/sector_kick_row.h"
+#include "proto/disk_protocol.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_shape.h"
+#include "svc/disk_format_row.h"
+
+namespace mister::cores {
+struct ServantGrant;
+}
 
 namespace mister::cores::manifests {
+
+extern const CoreProfile kArchie;
+
+inline constexpr auto kArchieServices = std::to_array<LinkDecoderDecl>({
+    {"archie.ide_poll",
+     reactor::Cause::Tick,
+     &kSectorKick<kArchie>,
+     std::chrono::milliseconds{1},
+     RoundClaim::Always},
+});
 
 inline constexpr auto kArchieSlots = std::to_array<FileSlot>({
     {.index = archie::ArchieCore::kFloppy0Slot,
@@ -30,6 +53,16 @@ inline constexpr auto kArchieSlots = std::to_array<FileSlot>({
      .extensions = "ADF",
      .label = "Floppy 1",
      .writable = true},
+    {.index = archie::ArchieCore::kHdd0Slot,
+     .extensions = "HDF",
+     .label = "HDD 0",
+     .writable = true,
+     .role = SlotRole::Ladder},
+    {.index = archie::ArchieCore::kHdd1Slot,
+     .extensions = "HDF",
+     .label = "HDD 1",
+     .writable = true,
+     .role = SlotRole::Ladder},
     {.index = archie::ArchieCore::kRomSlot,
      .extensions = "ROM",
      .label = "OS ROM",
@@ -141,16 +174,44 @@ inline constexpr auto kArchiePolls = std::to_array<proto::user_io::PollShape>({
     proto::user_io::PollShape::KbdController,
 });
 
+inline constexpr auto kArchieDiskFormats = std::to_array<svc::DiskFormatRow>({
+    {.ext = {},
+     .size_bytes = 0,
+     .tolerance = 0,
+     .magic = {},
+     .codec = svc::DiskCodec::Raw,
+     .why = "ide.cpp:1115-1164 ide_open: the image opens raw, read-write when allowed"},
+});
+
+inline constexpr auto kArchieIdeChannels = std::to_array<ide::IdeChannelRow>({
+    {.base = ide::kIdeChannel0Base,
+     .request = ide::kIdeChannel0Request,
+     .task_file_at = ide::kOneChannelTaskFileAt,
+     .units = {.master = archie::ArchieCore::kHdd0Unit, .slave = archie::ArchieCore::kHdd1Unit},
+     .mounts = ide::MountRule::EveryNameDisk,
+     .arms = ide::ArmRule::NextReset},
+});
+inline constexpr ide::IdeBus kArchieIdeBus{
+    .channels = kArchieIdeChannels,
+    .geometry = ide::kHeaderGeometry
+};
+
+std::unique_ptr<IDiskServant> make_archie_ide(const CoreProfile& p, const ServantGrant& g);
+inline constexpr auto kArchieDiskServants = std::to_array<DiskServantRow>({
+    {.protocol = proto::DiskProtocol::Ide, .make = &make_archie_ide},
+});
+
 inline constexpr CoreProfile kArchie{
     .kind = CoreKind::Archie,
     .name = "ARCHIE",
     .rbf = "Archie",
-    .services = {},
+    .services = kArchieServices,
     .slots = kArchieSlots,
     .boot_assets = {},
     .start = StartRule::None,
     .signatures = {},
     .suppresses_mgl = true,
+    .disk_formats = kArchieDiskFormats,
     .option_rows = kArchieOptionRows,
     .option_pages = kArchieOptionPages,
 
@@ -161,6 +222,8 @@ inline constexpr CoreProfile kArchie{
 
     .config_codec = infra::OptRef<const IConfigCodec>{archie::kArchieConfigCodec},
     .settings_in_startup_slot = true,
+
+    .grants = {Grant::Disk},
     .polls = kArchiePolls,
     .cmos = infra::OptRef<const CmosLayout>{archie::ArchieCore::kCmos},
 };

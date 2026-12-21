@@ -12,7 +12,11 @@
 
 namespace mister::app {
 LinkBinder::LinkBinder(hal::ISpiTransport& link, const Wiring& w) noexcept
-    : fio_queue_(link, proto::link::SpiFioQueue::kPieceWords, w.tenant),
+    : fio_queue_(
+          link,
+          proto::link::SpiFioQueue::kPieceWords,
+          infra::OptRef<proto::IFioTenant>{w.tenant}
+      ),
       spi_sink_(link, infra::OptRef<proto::link::SpiFioQueue>{fio_queue_}),
       feeder_(w.feeder),
       exec_(w.exec),
@@ -23,17 +27,18 @@ proto::IImageSink& LinkBinder::grant_bulk() noexcept {
 }
 
 void LinkBinder::release_feeder() noexcept {
-    if (feeder_granted_ && feeder_)
-        feeder_->detach();
+    if (feeder_granted_)
+        feeder_.detach();
     feeder_granted_ = false;
 }
 
-bool LinkBinder::adopt_fed_ring(hal::FpgaMemory&& ring) noexcept {
+bool LinkBinder::adopt_fed_ring(hal::FpgaMemory&& ring, cores::PcmSourceRow source) noexcept {
 
-    if (!feeder_ || !feeder_->adopt_ring(std::move(ring))) {
-        ++fed_refusals_;
+    if (!feeder_.adopt_ring(std::move(ring))) {
+        fed_refusals_.add();
         return false;
     }
+    feeder_.adopt_source_row(source);
     feeder_granted_ = true;
     return true;
 }
@@ -80,7 +85,7 @@ Ex<void> LinkBinder::bind_session(
 
 bool LinkBinder::bridge_windows_live() const noexcept {
 
-    if (feeder_ && feeder_->attached())
+    if (feeder_.attached())
         return true;
     return feeder_granted_;
 }

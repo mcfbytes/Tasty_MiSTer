@@ -16,9 +16,9 @@ void ScreenshotDrain::drain() noexcept {
     while (auto req = queue_.take()) {
         const bool ok = serve(*req);
         if (ok) {
-            ++written_;
+            written_.add();
         } else {
-            ++failed_;
+            failed_.add();
         }
         req->ok = ok;
         req.complete();

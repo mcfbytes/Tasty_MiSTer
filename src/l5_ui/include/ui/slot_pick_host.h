@@ -92,7 +92,7 @@ public:
 
     infra::Tally refusals() const noexcept { return refusals_; }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
     Transition on_picked(const BrowserEntry& e, std::string_view path) override;
     Transition on_cancel() override;
@@ -124,7 +124,7 @@ private:
     proto::BindGeneration pending_gen_{};
     bool pending_store_ = false;
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

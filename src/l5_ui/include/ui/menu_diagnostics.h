@@ -43,29 +43,29 @@ public:
     };
 
     struct Counters {
-        std::uint32_t pump_calls{};
-        std::uint32_t root_arms_refused{};
-        std::uint32_t bootcore_cancels{};
-        std::uint32_t help_rearms{};
-        std::uint32_t status_bar_paints{};
-        std::uint32_t info_refusals{};
-        std::uint32_t progress_refusals{};
+        infra::Tally pump_calls{};
+        infra::Tally root_arms_refused{};
+        infra::Tally bootcore_cancels{};
+        infra::Tally help_rearms{};
+        infra::Tally status_bar_paints{};
+        infra::Tally info_refusals{};
+        infra::Tally progress_refusals{};
         infra::Tally page_refusals{};
-        std::uint32_t close_refusals{};
-        std::uint32_t invalidations{};
-        std::uint32_t show_edges{};
-        std::uint32_t overlay_trades{};
-        std::uint32_t progress_masked{};
-        std::uint32_t bt_refusals{};
+        infra::Tally close_refusals{};
+        infra::Tally invalidations{};
+        infra::Tally show_edges{};
+        infra::Tally overlay_trades{};
+        infra::Tally progress_masked{};
+        infra::Tally bt_refusals{};
         infra::Tally sdram_ask_refusals{};
-        std::uint32_t auto_pops{};
-        std::uint32_t cell_refusals{};
-        std::uint32_t cheat_opens{};
-        std::uint32_t cheat_open_failures{};
-        std::uint32_t conf_str_reparses{};
-        std::uint32_t conf_str_parse_failures{};
-        std::uint32_t conf_str_truncations{};
-        std::uint32_t status_cell_reads{};
+        infra::Tally auto_pops{};
+        infra::Tally cell_refusals{};
+        infra::Tally cheat_opens{};
+        infra::Tally cheat_open_failures{};
+        infra::Tally conf_str_reparses{};
+        infra::Tally conf_str_parse_failures{};
+        infra::Tally conf_str_truncations{};
+        infra::Tally status_cell_reads{};
     };
 
     [[nodiscard]] Counters counters() const noexcept;
@@ -74,27 +74,27 @@ public:
 
     [[nodiscard]] ForecastHeard forecast_heard() const noexcept { return forecast_heard_; }
 
-    void count_pump() noexcept { ++pumps_; }
+    void count_pump() noexcept { pumps_.add(); }
 
-    void refuse_root_arm() noexcept { ++root_refusals_; }
+    void refuse_root_arm() noexcept { root_refusals_.add(); }
 
-    void count_bootcore_cancel() noexcept { ++bootcore_cancels_; }
+    void count_bootcore_cancel() noexcept { bootcore_cancels_.add(); }
 
-    void count_help_rearm() noexcept { ++help_rearms_; }
+    void count_help_rearm() noexcept { help_rearms_.add(); }
 
-    void refuse_close() noexcept { ++close_refusals_; }
+    void refuse_close() noexcept { close_refusals_.add(); }
 
-    void count_invalidation() noexcept { ++invalidations_; }
+    void count_invalidation() noexcept { invalidations_.add(); }
 
-    void count_overlay_trade() noexcept { ++overlay_trades_; }
+    void count_overlay_trade() noexcept { overlay_trades_.add(); }
 
-    void count_progress_masked() noexcept { ++progress_masked_; }
+    void count_progress_masked() noexcept { progress_masked_.add(); }
 
-    void refuse_info() noexcept { ++info_refusals_; }
+    void refuse_info() noexcept { info_refusals_.add(); }
 
-    void refuse_progress() noexcept { ++progress_refusals_; }
+    void refuse_progress() noexcept { progress_refusals_.add(); }
 
-    void refuse_bt() noexcept { ++bt_refusals_; }
+    void refuse_bt() noexcept { bt_refusals_.add(); }
 
     void heard_progress(cores::Progress progress) noexcept {
         progress_heard_.last = progress;
@@ -111,17 +111,17 @@ private:
     Wiring w_;
     ProgressHeard progress_heard_{};
     ForecastHeard forecast_heard_{};
-    std::uint32_t pumps_ = 0;
-    std::uint32_t root_refusals_ = 0;
-    std::uint32_t bootcore_cancels_ = 0;
-    std::uint32_t help_rearms_ = 0;
-    std::uint32_t close_refusals_ = 0;
-    std::uint32_t invalidations_ = 0;
-    std::uint32_t overlay_trades_ = 0;
-    std::uint32_t progress_masked_ = 0;
-    std::uint32_t info_refusals_ = 0;
-    std::uint32_t progress_refusals_ = 0;
-    std::uint32_t bt_refusals_ = 0;
+    infra::Tally pumps_{};
+    infra::Tally root_refusals_{};
+    infra::Tally bootcore_cancels_{};
+    infra::Tally help_rearms_{};
+    infra::Tally close_refusals_{};
+    infra::Tally invalidations_{};
+    infra::Tally overlay_trades_{};
+    infra::Tally progress_masked_{};
+    infra::Tally info_refusals_{};
+    infra::Tally progress_refusals_{};
+    infra::Tally bt_refusals_{};
 };
 
 }

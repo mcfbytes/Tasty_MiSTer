@@ -14,6 +14,7 @@
 #include "app/replay/replay_stage.h"
 #include "app/replay/replay_wiring.h"
 #include "cores/tas/movie_codec.h"
+#include "infra/tally.h"
 #include "infra/xthread/coworker.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -85,7 +86,7 @@ public:
         return play_.report.refusal_path;
     }
 
-    [[nodiscard]] std::uint32_t refusals() const noexcept { return refusals_; }
+    [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
     [[nodiscard]] std::uint32_t scanned() const noexcept { return play_.scan.scanned; }
 
@@ -114,7 +115,7 @@ private:
     Stage stage_ = Stage::Idle;
     Refusal last_refusal_ = Refusal::None;
     std::uint32_t last_detail_ = 0;
-    std::uint32_t refusals_ = 0;
+    infra::Tally refusals_{};
 };
 
 }

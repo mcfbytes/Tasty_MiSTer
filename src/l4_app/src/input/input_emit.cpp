@@ -93,9 +93,9 @@ void InputEmit::answer_relay_() noexcept {
 
 InputEmit::Counts InputEmit::counts() const noexcept {
     Counts c{};
-    c.rt_rounds = n_rt_rounds_.get();
-    c.rt_errors = ps2_.errors();
-    c.edge_resets = n_edge_reset_.get();
+    c.rt_rounds = infra::Tally{n_rt_rounds_.get()};
+    c.rt_errors = infra::Tally{ps2_.errors()};
+    c.edge_resets = infra::Tally{n_edge_reset_.get()};
     return c;
 }
 

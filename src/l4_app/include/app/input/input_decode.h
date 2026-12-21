@@ -21,6 +21,7 @@
 #include "app/input/capture_hit.h"
 #include "app/input/input_capture.h"
 #include "app/input/device_roster.h"
+#include "app/input/held_keys_cell.h"
 #include "app/input/roster_publisher.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/input_notice.h"
@@ -37,6 +38,7 @@
 #include "app/input/rumble_players_cell.h"
 #include "app/input/launcher_key_bridge.h"
 #include "app/launcher_state.h"
+#include "app/option_cell.h"
 #include "app/input/mouse_accumulator.h"
 #include "app/input/mouse_divider.h"
 #include "app/input/mouse_emu.h"
@@ -89,17 +91,17 @@ class HostLedWatch;
 class LwPadEndpoint;
 
 struct InputDecodeCounts {
-    std::uint32_t rounds = 0;
-    std::uint32_t events = 0;
-    std::uint32_t keys_published = 0;
-    std::uint32_t keys_emitted = 0;
-    std::uint32_t mouse_packets = 0;
-    std::uint32_t kicks = 0;
-    std::uint32_t fd_evictions = 0;
-    std::uint32_t registered = 0;
+    infra::Tally rounds{};
+    infra::Tally events{};
+    infra::Tally keys_published{};
+    infra::Tally keys_emitted{};
+    infra::Tally mouse_packets{};
+    infra::Tally kicks{};
+    infra::Tally fd_evictions{};
+    infra::Tally registered{};
     svc::JoyMask joy_seen{};
     svc::PlayerMask joy_players{};
-    std::uint32_t captures = 0;
+    infra::Tally captures{};
 
     InputKeyCounts keys{};
 
@@ -173,6 +175,10 @@ public:
         infra::OptRef<InputNoticeCell> notice{};
 
         infra::OptRef<const CoreFrameCell> core_frames{};
+
+        infra::OptRef<HeldKeysCell> held_keys{};
+
+        infra::OptRef<const OptionCell> options{};
     };
 
     InputDecode(
@@ -193,7 +199,7 @@ public:
     void end_ps2_control() noexcept;
     void misrouted(const proto::LinkEvent& m) noexcept;
 
-    std::uint32_t link_event_misrouted() const noexcept { return link_event_misrouted_; }
+    infra::Tally link_event_misrouted() const noexcept { return link_event_misrouted_; }
 
     [[nodiscard]] Ex<void> watch(const xthread::ParkFds& fds) noexcept;
 
@@ -224,7 +230,7 @@ public:
 
     int epoll_fd() const noexcept { return epoll_.fd(); }
 
-    std::uint32_t joy_ui_keys() const noexcept { return joy_ui_keys_; }
+    infra::Tally joy_ui_keys() const noexcept { return joy_ui_keys_; }
 
     proto::Ps2Keyboard& keyboard() noexcept { return kbd_; }
 
@@ -244,6 +250,7 @@ private:
     struct ReadyFd {
         unsigned decoded = 0;
         bool published = false;
+        bool lost = false;
     };
 
     struct EngineRoute {
@@ -264,12 +271,18 @@ private:
     );
 
     ReadyFd drain_ready_fd(os::EpollSet::Event e);
+
+    ReadyFd evict_(os::EpollSet::Event e) noexcept;
     bool push_ui_edge(const RawKeyEdge& e);
     void flush_mouse_();
 
     void bind_core_facts_() noexcept;
 
     void serve_sink_() noexcept;
+
+    void take_options_() noexcept;
+
+    void publish_held_keys_() noexcept;
 
     void take_rumble_levels_() noexcept;
 
@@ -354,8 +367,8 @@ private:
     Ps2Egress egress_;
 
     DeviceInputStates devices_{};
-    std::uint32_t joy_ui_keys_ = 0;
-    std::uint32_t link_event_misrouted_ = 0;
+    infra::Tally joy_ui_keys_{};
+    infra::Tally link_event_misrouted_{};
 
     InputEpoll epoll_;
     svc::Generation seen_gen_{};
@@ -373,6 +386,13 @@ private:
     bool level_owed_ = false;
 
     BtIdleWatch bt_idle_;
+
+    infra::OptRef<HeldKeysCell> held_keys_cell_;
+    svc::input::HeldKeys published_held_{};
+
+    infra::OptRef<const OptionCell> option_cell_;
+    OptionCell::Reader option_reader_{};
+    OptionTable option_scratch_{};
 
     bool muted_ = false;
 

@@ -54,6 +54,8 @@ public:
     [[nodiscard]] std::bitset<KEY_CNT> key_codes() const noexcept;
     [[nodiscard]] std::bitset<ABS_CNT> abs_codes() const noexcept;
 
+    [[nodiscard]] std::bitset<KEY_CNT> held_codes() const noexcept;
+
     [[nodiscard]] Ex<void> grab(bool on) const noexcept;
 
     [[nodiscard]] Ex<void> erase_effect(FfEffectId id) const noexcept;

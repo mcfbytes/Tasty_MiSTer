@@ -54,7 +54,7 @@ public:
             return kUncaused;
         if constexpr (std::is_same_v<A, UiRequest::LoadFile>) {
             ui_.last_load = alt.path;
-            ++ui_.load_asks;
+            ui_.load_asks.add();
             note_(
                 {.tag = tag,
                  .which = A::kKind,
@@ -90,11 +90,11 @@ public:
     [[nodiscard]] infra::OptRef<const Pending> pending(CorrelationTag tag) const noexcept;
     void forget(CorrelationTag tag) noexcept;
 
-    [[nodiscard]] std::uint32_t pending_evicted() const noexcept { return ui_.pending_evicted; }
+    [[nodiscard]] infra::Tally pending_evicted() const noexcept { return ui_.pending_evicted; }
 
     [[nodiscard]] std::string_view last_load_path() const noexcept { return ui_.last_load.view(); }
 
-    [[nodiscard]] std::uint32_t load_asks() const noexcept { return ui_.load_asks; }
+    [[nodiscard]] infra::Tally load_asks() const noexcept { return ui_.load_asks; }
 
     [[nodiscard]] const Pending& last_begun() const noexcept { return ui_.begun; }
 
@@ -117,9 +117,9 @@ private:
     struct Ui {
         CorrelationTag next_tag{1};
         PathText last_load{};
-        std::uint32_t load_asks = 0;
+        infra::Tally load_asks{};
         std::array<Pending, kPending> pending{};
-        std::uint32_t pending_evicted = 0;
+        infra::Tally pending_evicted{};
         Pending begun{};
         infra::Tally begun_count{};
         PathText last_core{};
@@ -188,7 +188,7 @@ inline void UiRequestRing::note_(const Pending& p) noexcept {
             at = &e;
     }
     if (at->tag != kUncaused)
-        ++ui_.pending_evicted;
+        ui_.pending_evicted.add();
     *at = p;
     if (p.game || p.core) {
         ui_.begun = p;

@@ -29,6 +29,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
 #include "os/monotonic_clock.h"
@@ -218,7 +219,7 @@ private:
     app::capture::StepCount said_recovered_{};
     unsigned hide_tries_ = 0;
     infra::CellGen id_gen_{};
-    std::uint32_t video_edges_ = 0;
+    infra::Tally video_edges_{};
     cores::tas::MovieSystem sys_{};
 };
 

@@ -11,6 +11,7 @@
 #include "proto/link_op.h"
 #include "proto/link/spi_frame.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::hal {
 class ISpiTransport;
@@ -44,7 +45,7 @@ public:
         const WireCtx& wire
     ) noexcept;
 
-    [[nodiscard]] std::uint32_t holds() const noexcept { return holds_; }
+    [[nodiscard]] infra::Tally holds() const noexcept { return holds_; }
 
     Outcome on(
         const proto::LinkOp::ReleaseReset& a,
@@ -118,16 +119,16 @@ public:
     void drop_pads() noexcept;
     [[nodiscard]] bool pads_relayed() const noexcept;
 
-    [[nodiscard]] std::uint32_t link_op_misrouted() const noexcept { return link_op_misrouted_; }
+    [[nodiscard]] infra::Tally link_op_misrouted() const noexcept { return link_op_misrouted_; }
 
 private:
-    std::uint32_t holds_ = 0;
+    infra::Tally holds_{};
     hal::ISpiTransport& link_;
 
     proto::link::SpiFrame frame_{link_};
     OsdWire& osd_;
     svc::input::InputEmitter& em_;
-    std::uint32_t link_op_misrouted_ = 0;
+    infra::Tally link_op_misrouted_{};
 };
 
 }

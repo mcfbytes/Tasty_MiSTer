@@ -231,7 +231,7 @@ void MacCdImage::read_data_(proto::FileOffset at, std::span<std::byte> dst) {
             (one_sector - from).file_word<std::size_t>(),
             dst.size() - done
         );
-        read_sector_part_(proto::Lba{} + pos.whole_units(kSector), from, dst.subspan(done, n));
+        read_sector_part_(proto::Lba{} + kSector.blocks_in(pos), from, dst.subspan(done, n));
         done += n;
     }
 }
@@ -258,7 +258,7 @@ Ex<infra::ByteCount> MacCdImage::read_at(proto::FileOffset at, std::span<std::by
         return infra::ByteCount{dst.size()};
     if (kCdAudio.holds_byte(at)) {
 
-        read_audio_(proto::Lba{} + (at - kCdAudio.first_byte()).whole_units(kRawSector), dst);
+        read_audio_(proto::Lba{} + kRawSector.blocks_in(at - kCdAudio.first_byte()), dst);
     } else if (kCdToc.holds_byte(at)) {
         if (served_ != Served::Flat) {
             const std::size_t from = (at - kCdToc.first_byte()).file_word<std::size_t>();

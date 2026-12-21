@@ -169,7 +169,7 @@ void UiMain::serve() noexcept {
 void UiMain::on_pause() noexcept {
     park_.mute_extra(true);
     while (ui_rx_.pop().has_value())
-        ++paused_link_drops_;
+        paused_link_drops_.add();
     if (ui_round_)
         ui_round_->forget_cells();
     coworkers_.on_pause();

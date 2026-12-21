@@ -36,6 +36,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/conf_str.h"
 #include "proto/link_event.h"
 #include "proto/save_trigger.h"
@@ -58,7 +59,7 @@ class NegotiatedCore final {
 
 public:
     struct Tally {
-        std::uint32_t conf_str_parse_refusals = 0;
+        infra::Tally conf_str_parse_refusals{};
     };
 
     struct SaveProbe {
@@ -107,7 +108,7 @@ public:
         pending_ram_image_ = {};
         auto conf = proto::ConfStr::parse(raw, aperture.fabric_span());
         if (!conf) {
-            ++tally_.conf_str_parse_refusals;
+            tally_.conf_str_parse_refusals.add();
             return std::unexpected(conf.error());
         }
         conf_str_gen_ = c.bind_gen;

@@ -212,7 +212,7 @@ private:
     RowIndex sel_{};
     RowIndex first_line_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 
     RebootHold reboot_{};
 

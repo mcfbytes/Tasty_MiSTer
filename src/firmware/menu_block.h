@@ -91,6 +91,8 @@ private:
     ui::ControllerPort controllers_;
 
     ui::MenuModel ui_model_;
+
+    ui::CorePort core_;
     ui::PageContext ui_context_;
 
     MenuInfoSink info_sink_{ui_model_, ui_context_};
@@ -101,8 +103,6 @@ private:
     const app::hd::HdFatalCell& hd_fatal_;
 
     ui::StatusPort status_;
-
-    ui::CorePort core_;
 
     HostFacts host_facts_;
     ui::UiRound ui_round_;

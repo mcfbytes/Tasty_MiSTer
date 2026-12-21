@@ -7,6 +7,7 @@
 #include "app/event_sink.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 class IdentityLatch;
@@ -47,9 +48,9 @@ public:
     void on(const app::Event::RescueAnswered& a, const app::Event::Head& h);
     void misrouted(const app::Event& e) noexcept;
 
-    [[nodiscard]] std::uint32_t event_misrouted() const noexcept { return event_misrouted_; }
+    [[nodiscard]] infra::Tally event_misrouted() const noexcept { return event_misrouted_; }
 
-    [[nodiscard]] std::uint32_t event_unhandled_drops() const noexcept {
+    [[nodiscard]] infra::Tally event_unhandled_drops() const noexcept {
         return event_unhandled_drops_;
     }
 
@@ -58,8 +59,8 @@ private:
 
     app::VideoPump& video_;
     infra::OptRef<const app::IdentityLatch> identity_;
-    std::uint32_t event_misrouted_ = 0;
-    std::uint32_t event_unhandled_drops_ = 0;
+    infra::Tally event_misrouted_{};
+    infra::Tally event_unhandled_drops_{};
     bool ram_image_said_ = false;
 };
 

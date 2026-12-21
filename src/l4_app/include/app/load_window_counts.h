@@ -7,15 +7,16 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::app {
 
 struct LoadWindowCounts {
     TASTY_SEAT_EXEMPT(const_shared);
-    std::uint32_t windows = 0;
-    std::uint32_t refusals = 0;
+    infra::Tally windows{};
+    infra::Tally refusals{};
     std::optional<Errc> refusal{};
-    std::uint32_t cancelled = 0;
+    infra::Tally cancelled{};
 };
 
 }

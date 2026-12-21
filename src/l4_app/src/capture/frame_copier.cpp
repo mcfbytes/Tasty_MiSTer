@@ -418,7 +418,7 @@ void FrameCopier::poll_triple_(os::RawMonotonicClock::time_point now) noexcept {
     constexpr std::uint32_t kPlainFields = 1;
     const auto heads = read_heads_();
     if (!heads) {
-        ++st_.bad_header;
+        st_.bad_header.add();
         dirty_ = true;
         return;
     }
@@ -431,7 +431,7 @@ void FrameCopier::poll_triple_(os::RawMonotonicClock::time_point now) noexcept {
         ++nlive;
         if (hd[i].supported())
             continue;
-        ++st_.bad_header;
+        st_.bad_header.add();
         dirty_ = true;
         return;
     }
@@ -444,7 +444,7 @@ void FrameCopier::poll_triple_(os::RawMonotonicClock::time_point now) noexcept {
         if (nlive < kLiveBuffersForOrder)
             return;
         if (gen_.matched) {
-            ++st_.unmatched;
+            st_.unmatched.add();
             dirty_ = true;
         }
         gen_.matched = false;
@@ -539,7 +539,7 @@ void FrameCopier::track_reset_(
 void FrameCopier::poll_lowlat_(os::RawMonotonicClock::time_point now) noexcept {
     const auto h = window_->header(0);
     if (!h || !h->supported()) {
-        ++st_.bad_header;
+        st_.bad_header.add();
         dirty_ = true;
         return;
     }
@@ -640,7 +640,7 @@ void FrameCopier::on_complete_(
     const auto gap = numbering_.frames_since(ctr, now, cell, lag, behind, gen_.woven, st_.anchored);
     const CoreFrameCount n = gap.frames;
     if (gap.estimated)
-        ++st_.gap_estimated;
+        st_.gap_estimated.add();
     numbering_.advance(n);
 
     if (have
@@ -656,9 +656,9 @@ void FrameCopier::on_complete_(
     }
     const auto stamped = numbering_.stamp(ctr, now, cell, gen_.last_cell, st_.anchored, lag);
     if (stamped.rebased)
-        ++st_.rebased;
+        st_.rebased.add();
     if (stamped.drifted)
-        ++st_.stamp_drift;
+        st_.stamp_drift.add();
     if (stamped.rebased || stamped.drifted)
         dirty_ = true;
     FrameStamp s = stamped.stamp;
@@ -678,7 +678,7 @@ void FrameCopier::on_complete_(
             if (held)
                 field.why = last->why;
             if (!held)
-                ++st_.woven;
+                st_.woven.add();
             defer_(field);
         }
         if (missed != CoreFrameCount{}) {
@@ -690,7 +690,7 @@ void FrameCopier::on_complete_(
         st_.first_core_frame = s.core_frame;
     const auto h = window_->header(base_(buf));
     if (!h || !geometry_ok_(*h)) {
-        ++st_.bad_header;
+        st_.bad_header.add();
         dirty_ = true;
         return defer_(s.run(CoreFrameCount{1}, DupReason::Missed));
     }
@@ -737,7 +737,7 @@ void FrameCopier::deliver_(
     constexpr std::int64_t kSmoothSum = 4;
     auto loan = w_.channel.acquire();
     if (!loan) {
-        ++st_.backpressure;
+        st_.backpressure.add();
         dirty_ = true;
         return defer_(stamp.run(CoreFrameCount{1}, DupReason::Backpressure));
     }
@@ -761,7 +761,7 @@ void FrameCopier::deliver_(
     const std::span<std::byte> stripe = arena_.stripe(*w_.channel.index_of(loan));
     if (bytes > stripe.size()) {
         s.dup = DupReason::Resize;
-        ++st_.resize;
+        st_.resize.add();
         gen_.regrow_bytes = std::max(gen_.regrow_bytes, bytes);
     } else {
         const auto t0 = w_.clock.now();
@@ -773,9 +773,9 @@ void FrameCopier::deliver_(
 
         if (!r || !after || after->frame_counter() != s.header_ctr) {
             s.dup = DupReason::Torn;
-            ++st_.torn;
+            st_.torn.add();
         } else {
-            ++st_.captured;
+            st_.captured.add();
             frame.rgb.bytes = stripe.first(bytes);
         }
     }

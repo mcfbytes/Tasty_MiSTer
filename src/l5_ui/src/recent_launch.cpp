@@ -66,7 +66,7 @@ RecentLaunch::RecentLaunch(const HdPlanInputs& in)
             .recents = ctx_.recents,
             .names = ctx_.names,
             .info = ctx_.info,
-            .files = ctx_.files
+            .files = infra::OptRef<const svc::Vfs>{ctx_.files}
         }
     );
 }
@@ -101,7 +101,7 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
             refusals_.add();
             return Transition{};
         }
-        ++published_;
+        published_.add();
         return Transition::close_all();
     }
 
@@ -120,7 +120,7 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
         refusals_.add();
         return Transition{};
     }
-    ++published_;
+    published_.add();
     return Transition::close_all();
 }
 
@@ -148,9 +148,9 @@ infra::Tally RecentLaunch::refusals() const noexcept {
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
 }
 
-std::uint32_t RecentLaunch::commands_published() const noexcept {
+infra::Tally RecentLaunch::commands_published() const noexcept {
     TASTY_SEAT_BODY(RecentLaunch);
-    return published_ + (picks_ ? picks_->commands_published() : 0u);
+    return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
 }
 
 }

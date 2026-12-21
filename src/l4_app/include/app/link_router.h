@@ -11,6 +11,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/link_event.h"
 #include "proto/link_router.h"
 #include "proto/types.h"
@@ -53,16 +54,16 @@ public:
         std::span<const std::uint8_t> bytes
     ) noexcept override;
 
-    [[nodiscard]] std::uint32_t drops() const noexcept { return drops_; }
+    [[nodiscard]] infra::Tally drops() const noexcept { return drops_; }
 
-    [[nodiscard]] std::uint32_t intern_refusals() const noexcept { return intern_refusals_; }
+    [[nodiscard]] infra::Tally intern_refusals() const noexcept { return intern_refusals_; }
 
 private:
     LinkRxChannel<SeatTag::Main>& main_;
     LinkRxChannel<SeatTag::Ui>& ui_;
     infra::OptRef<LinkRxChannel<SeatTag::Input>> input_{};
-    std::uint32_t drops_ = 0;
-    std::uint32_t intern_refusals_ = 0;
+    infra::Tally drops_{};
+    infra::Tally intern_refusals_{};
 };
 
 static_assert(

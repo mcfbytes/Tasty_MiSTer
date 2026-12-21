@@ -15,6 +15,7 @@
 #include "cores/config_slots.h"
 #include "cores/core_adopt.h"
 #include "cores/core.h"
+#include "cores/disk_port.h"
 #include "cores/host_services.h"
 #include "cores/mounted_path.h"
 #include "cores/nvram_save.h"
@@ -22,6 +23,7 @@
 #include "cores/option_row_view.h"
 #include "cores/option_rows.h"
 #include "cores/save_upload.h"
+#include "cores/sector_kick.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -34,7 +36,11 @@ class CoreSession;
 
 namespace mister::cores::archie {
 
-class ArchieCore final : public Core, public IOptionRows, public IConfigSlots, public ISaveUpload {
+class ArchieCore final : public Core,
+                         public ISectorKick,
+                         public IOptionRows,
+                         public IConfigSlots,
+                         public ISaveUpload {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
@@ -45,6 +51,9 @@ public:
     static constexpr IoIndex kRomSlot{4};
     static constexpr IoIndex kHdd0Slot{2};
     static constexpr IoIndex kHdd1Slot{3};
+
+    static constexpr proto::DiskUnit kHdd0Unit{0};
+    static constexpr proto::DiskUnit kHdd1Unit{1};
     static constexpr std::size_t kFloppies = 2;
 
     static constexpr IoIndex kRomIndex{1};
@@ -59,6 +68,8 @@ public:
     };
     static_assert(kCmos.well_formed());
     static constexpr std::string_view kCmosFile = "cmos.dat";
+
+    void service_kick() noexcept override;
 
     [[nodiscard]] std::span<const OptionRow> option_rows() const noexcept override {
         TASTY_SEAT_BODY(ArchieCore);
@@ -91,6 +102,10 @@ private:
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
     [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
 
+    [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
+        return infra::OptRef<ISectorKick>{*this};
+    }
+
     [[nodiscard]] infra::OptRef<IOptionRows> on_options() noexcept override {
         return infra::OptRef<IOptionRows>{*this};
     }
@@ -103,6 +118,8 @@ private:
         return infra::OptRef<ISaveUpload>{*this};
     }
 
+    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
+
     [[nodiscard]] SystemCtrl live_ctrl_() const noexcept;
     [[nodiscard]] std::string_view file_text_(ArchieOption o) const noexcept;
 
@@ -110,6 +127,8 @@ private:
 
     ArchieConfig cfg_{};
     std::array<ArchieConfig::Path, kFloppies> floppy_img_{};
+
+    proto::FieldValue button_swap_{};
 };
 
 }

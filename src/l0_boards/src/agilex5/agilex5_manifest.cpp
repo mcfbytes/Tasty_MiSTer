@@ -229,7 +229,7 @@ std::optional<CoreManifest> CoreManifest::parse(std::string_view json) noexcept 
         .core = *name,
         .rbf = *digest,
         .hps_io = *io,
-        .hash_at = os::SeekOffset{static_cast<std::int64_t>(*hash_at)},
+        .hash_at = os::FileOffset{*hash_at},
         .refclk = *hz,
         .map = *gen,
         .shell = *shell,

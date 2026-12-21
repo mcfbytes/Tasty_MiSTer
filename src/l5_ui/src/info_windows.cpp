@@ -77,11 +77,9 @@ std::string sanity_text(const svc::ParseLog& log) {
 std::unique_ptr<Page> InfoWindows::due(PageContext& ctx, bool menu_open) {
     TASTY_SEAT_BODY(InfoWindows);
     Sources seen{};
-    if (ctx.video_geometry) {
-        if (const auto g = geometry_reader_.take_if_changed(*ctx.video_geometry))
-            geometry_ = *g;
-        seen.video = geometry_;
-    }
+    if (const auto g = geometry_reader_.take_if_changed(ctx.video_geometry))
+        geometry_ = *g;
+    seen.video = geometry_;
     if (ctx.controllers) {
         if (const app::input::DeviceRoster* r = ctx.controllers->roster())
             seen.roster = infra::OptRef<const app::input::DeviceRoster>{*r};

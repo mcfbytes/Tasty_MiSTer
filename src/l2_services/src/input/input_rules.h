@@ -11,6 +11,7 @@
 
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 #include "svc/input/admission_rule.h"
 #include "svc/input/analog_xy.h"
 #include "svc/input/button_map.h"
@@ -31,10 +32,10 @@ namespace mister::svc::input::rules {
 using FactsSpan = std::span<DeviceFacts* const>;
 
 struct MergeStats {
-    unsigned merged = 0;
-    unsigned mouse_fixups = 0;
-    unsigned empty_id_skips = 0;
-    unsigned mssp = 0;
+    infra::Tally merged{};
+    infra::Tally mouse_fixups{};
+    infra::Tally empty_id_skips{};
+    infra::Tally mssp{};
 };
 
 inline constexpr VidPidKey kVidPidEndRow = VidPidKey{};

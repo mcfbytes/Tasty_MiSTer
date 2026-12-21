@@ -69,7 +69,6 @@ private:
 
     std::deque<HdSlotRow> slots_;
     std::vector<std::reference_wrapper<IRow>> refs_;
-    ConnectViews none_{};
     SlotId asked_ = SlotId::at(RowIndex{});
     infra::Tally refusals_{};
 };

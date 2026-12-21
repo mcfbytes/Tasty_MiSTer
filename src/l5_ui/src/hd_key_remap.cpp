@@ -74,7 +74,7 @@ bool HdKeyRemap::apply(const Axis& a, Navigator& nav) noexcept {
             break;
     }
     if (moved)
-        ++axes_;
+        axes_.add();
     return moved;
 }
 
@@ -90,7 +90,7 @@ HdKeyRemap::Refresh HdKeyRemap::refresh(const MenuModel& model, const UiEvent& e
                              .with({UiEvent::Menu | UiEvent::PadBack});
     if (out.ev.buttons.intersects({UiEvent::PadBack})) {
         out.one_page = true;
-        ++backs_;
+        backs_.add();
         return out;
     }
     constexpr std::uint16_t kSides = UiEvent::Left | UiEvent::Right;
@@ -100,7 +100,7 @@ HdKeyRemap::Refresh HdKeyRemap::refresh(const MenuModel& model, const UiEvent& e
         ev.buttons.intersects({UiEvent::Right}) ? UiEvent::Plus : UiEvent::Minus
     };
     out.ev.buttons = ev.buttons.without({kSides}).with(step);
-    ++steps_;
+    steps_.add();
     return out;
 }
 

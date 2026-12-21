@@ -51,7 +51,7 @@ constexpr app::MoviePosition kResampleFrame{60};
 
 constexpr const char*
     kStatusLineFormat = "{\"play\":\"%s\",\"end\":\"%s\",\"frame\":%s,\"frames\":%s,\"rec\":\"%s\","
-                        "\"rows\":%s,\"late\":%u,\"underruns\":%u,\"skipped\":%s,\"drops\":%u,"
+                        "\"rows\":%s,\"late\":%s,\"underruns\":%s,\"skipped\":%s,\"drops\":%s,"
                         "\"missed\":%s,\"scale\":%u}\n";
 
 template <class Rep>
@@ -77,10 +77,10 @@ template <class Text>
     constexpr infra::JsonWidth frames = width_of<decltype(app::MovieFrameCount::v)>();
     constexpr infra::JsonWidth rec = infra::json_longest(app::capture::kRecStateNames);
     constexpr infra::JsonWidth rows = width_of<decltype(app::CoreFrameCount::v)>();
-    constexpr infra::JsonWidth late = width_of<decltype(app::ReplayStatus::late)>();
-    constexpr infra::JsonWidth underruns = width_of<decltype(app::ReplayStatus::underruns)>();
+    constexpr infra::JsonWidth late = width_of<decltype(infra::Tally::v)>();
+    constexpr infra::JsonWidth underruns = width_of<decltype(infra::Tally::v)>();
     constexpr infra::JsonWidth skipped = width_of<decltype(app::CoreFrameCount::v)>();
-    constexpr infra::JsonWidth drops = width_of<decltype(app::ReplayStatus::pad_drops)>();
+    constexpr infra::JsonWidth drops = width_of<decltype(infra::Tally::v)>();
     constexpr infra::JsonWidth missed = width_of<decltype(app::CoreFrameCount::v)>();
     constexpr infra::JsonWidth scale = width_of<unsigned>();
     const infra::JsonWidth worst = infra::JsonWidth{punctuation}
@@ -386,10 +386,10 @@ void TastySession::write_status_(bool force) noexcept {
         total.text().c_str(),
         app::capture::rec_state_name(rec.state),
         rec.rows.text().c_str(),
-        play.late,
-        play.underruns,
+        play.late.text().c_str(),
+        play.underruns.text().c_str(),
         play.skipped_edges.text().c_str(),
-        play.pad_drops,
+        play.pad_drops.text().c_str(),
         rec.missed.text().c_str(),
         video_scale
     );

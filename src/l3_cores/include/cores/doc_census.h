@@ -6,6 +6,7 @@
 #include <span>
 
 #include "cores/core_profile.h"
+#include "cores/manifests/archie.h"
 #include "cores/manifests/atari8.h"
 #include "cores/manifests/megacd.h"
 #include "cores/manifests/megadrive.h"
@@ -72,6 +73,14 @@ inline constexpr auto kAtariStDocRows = std::to_array<reactor::LinkDecoderDecl>(
 
 inline constexpr auto kX86DocRows = std::to_array<reactor::LinkDecoderDecl>({
     {"x86.bus_poll",
+     reactor::Cause::Tick,
+     nullptr,
+     std::chrono::milliseconds{1},
+     reactor::RoundClaim::Always},
+});
+
+inline constexpr auto kArchieDocRows = std::to_array<reactor::LinkDecoderDecl>({
+    {"archie.ide_poll",
      reactor::Cause::Tick,
      nullptr,
      std::chrono::milliseconds{1},
@@ -165,7 +174,7 @@ inline constexpr auto kAtari5200DocRows = std::to_array<reactor::LinkDecoderDecl
 });
 
 inline constexpr auto kMinimigDocRows = std::to_array<reactor::LinkDecoderDecl>({
-    {"minimig.floppy_poll",
+    {"minimig.disk_poll",
      reactor::Cause::Tick,
      nullptr,
      std::chrono::milliseconds{1},
@@ -197,6 +206,7 @@ inline constexpr auto kDocCensus = std::to_array<DocCensus>({
     {manifests::kTandy1000, kX86DocRows},
     {manifests::kPcjr, kX86DocRows},
     {manifests::kMinimig, kMinimigDocRows},
+    {manifests::kArchie, kArchieDocRows},
 });
 
 namespace detail {

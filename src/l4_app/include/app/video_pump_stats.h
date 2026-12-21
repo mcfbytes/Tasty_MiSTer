@@ -49,20 +49,20 @@ enum class VideoI2cOutcome : std::uint8_t {
 inline constexpr std::uint8_t kI2cBusNeverAcked = 0xFFu;
 
 struct VideoPumpStats {
-    std::uint32_t edges = 0;
-    std::uint32_t routed = 0;
+    infra::Tally edges{};
+    infra::Tally routed{};
 
-    std::uint32_t empty_specs = 0;
+    infra::Tally empty_specs{};
 
-    std::uint32_t fb_cmds_dropped = 0;
-    std::uint32_t applies = 0;
-    std::uint32_t abandoned = 0;
-    std::uint32_t ini_reads = 0;
-    std::uint32_t parse_fallbacks = 0;
-    std::uint32_t solve_failures = 0;
-    std::uint32_t zero_divider = 0;
-    std::uint32_t approximated = 0;
-    std::uint32_t stage_failures = 0;
+    infra::Tally fb_cmds_dropped{};
+    infra::Tally applies{};
+    infra::Tally abandoned{};
+    infra::Tally ini_reads{};
+    infra::Tally parse_fallbacks{};
+    infra::Tally solve_failures{};
+    infra::Tally zero_divider{};
+    infra::Tally approximated{};
+    infra::Tally stage_failures{};
 
     VideoModeIndex last_mode_index = kVideoModeIndexNever;
     std::uint32_t last_fpix_khz = 0;
@@ -91,8 +91,8 @@ struct VideoPumpStats {
     infra::Tally spd_noname{};
     std::optional<os::I2cReg> spd_fail_reg{};
 
-    std::uint32_t filter_loads = 0;
-    std::uint32_t family_switches = 0;
+    infra::Tally filter_loads{};
+    infra::Tally family_switches{};
     infra::Tally clock_fixed_loads{};
 };
 

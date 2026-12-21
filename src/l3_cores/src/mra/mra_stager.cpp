@@ -178,11 +178,11 @@ std::optional<ManifestAct> MraStager::rom_() {
         const Window w = *std::exchange(window_, std::nullopt);
         if (w.torn) {
 
-            ++counts_.ddr_refusals;
-            ++counts_.discarded;
+            counts_.ddr_refusals.add();
+            counts_.discarded.add();
         } else {
-            ++counts_.sent;
-            ++counts_.staged;
+            counts_.sent.add();
+            counts_.staged.add();
             return SendBracket{.index = w.index, .bytes = {}, .aux = w.bytes};
         }
     }
@@ -203,12 +203,12 @@ std::optional<ManifestAct> MraStager::rom_() {
         AssembledRom out = windowed ? a_->assembler.plan(rom) : a_->assembler.assemble(rom);
         const RomLength len = out.length();
         if (!out.send || len.empty()) {
-            ++counts_.discarded;
+            counts_.discarded.add();
             continue;
         }
         if (!out.index) {
 
-            ++counts_.discarded;
+            counts_.discarded.add();
             continue;
         }
         const proto::WideIoIndex index = *out.index;
@@ -219,19 +219,19 @@ std::optional<ManifestAct> MraStager::rom_() {
             return StageWindow{.index = index, .address = rom.address, .bytes = bytes};
         }
         if (out.runs.empty()) {
-            ++counts_.sent;
+            counts_.sent.add();
 
             std::vector<std::uint8_t> wire(out.bytes.begin(), out.bytes.end());
             return SendBracket{.index = index, .bytes = std::move(wire)};
         }
         if (bytes > kPlainFillMax) {
 
-            ++fill_refusals_;
-            ++counts_.discarded;
+            fill_refusals_.add();
+            counts_.discarded.add();
             refused_ = Errc::bad_format;
             return std::nullopt;
         }
-        ++counts_.sent;
+        counts_.sent.add();
 
         std::vector<std::uint8_t> flat(bytes);
         ImageFile f(std::move(out.bytes), std::move(out.runs));
@@ -256,13 +256,13 @@ std::optional<ManifestAct> MraStager::nvram_(const NvramDecl& d) {
         return std::nullopt;
     const auto got = infra::byte_cast<const std::uint8_t>(std::span(*read));
     std::copy(got.begin(), got.end(), buf.begin());
-    ++counts_.nvram_loads;
+    counts_.nvram_loads.add();
     return SendBracket{.index = d.save->index, .bytes = std::move(buf)};
 }
 
 void MraStager::finish_() noexcept {
     const auto& a = a_->assembler;
-    counts_.repeat_refusals = a.repeat_refusals() + fill_refusals_;
+    counts_.repeat_refusals = a.repeat_refusals().sum(fill_refusals_);
     if (!a.valid_rom0() && !a.error().empty())
         error_.assign(a.error());
 }

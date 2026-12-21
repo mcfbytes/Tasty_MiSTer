@@ -267,7 +267,7 @@ Ex<std::vector<std::uint8_t>> PsxDiscKey::toc_prefix(
 
     std::vector<proto::BlockCount> base(c->files.size() + 1);
     for (std::size_t i = 0; i < c->files.size(); ++i)
-        base[i + 1] = base[i] + file_sizes[i].whole_units(kSectorSize);
+        base[i + 1] = base[i] + kSectorSize.blocks_in(file_sizes[i]);
     if (file_sizes.front() < key_bytes())
         return std::unexpected(movie_refusal(CR::Disk, ERR_SITE()));
     std::vector<TocTrack> toc;

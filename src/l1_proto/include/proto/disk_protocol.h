@@ -14,7 +14,9 @@ struct DiskProtocol {
     static const DiskProtocol IsaBus;
     static const DiskProtocol AmigaFloppy;
 
-    static constexpr std::size_t kCount = 4;
+    static const DiskProtocol Ide;
+
+    static constexpr std::size_t kCount = 5;
     friend constexpr bool operator==(DiskProtocol, DiskProtocol) = default;
 };
 
@@ -22,5 +24,6 @@ inline constexpr DiskProtocol DiskProtocol::None{0};
 inline constexpr DiskProtocol DiskProtocol::Acsi{1};
 inline constexpr DiskProtocol DiskProtocol::IsaBus{2};
 inline constexpr DiskProtocol DiskProtocol::AmigaFloppy{3};
+inline constexpr DiskProtocol DiskProtocol::Ide{4};
 
 }

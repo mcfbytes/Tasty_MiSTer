@@ -24,11 +24,11 @@ public:
 
     svc::Crc32 tx_crc() const noexcept { return stream_.crc(); }
 
-    std::uint32_t transfers() const noexcept { return stream_.transfers(); }
+    infra::Tally transfers() const noexcept { return stream_.transfers(); }
 
     proto::BlockCount chunks() const noexcept { return stream_.chunks(); }
 
-    std::uint32_t mount_refusals() const noexcept { return stream_.mount_refusals(); }
+    infra::Tally mount_refusals() const noexcept { return stream_.mount_refusals(); }
 
     proto::FioIndexByte last_index() const noexcept { return stream_.last_index(); }
 

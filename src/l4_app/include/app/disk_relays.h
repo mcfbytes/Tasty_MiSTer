@@ -33,10 +33,14 @@ public:
     static constexpr proto::FioWordCount kMaxRoundWords = DiskRelay::kMaxRoundWords;
 
     explicit DiskRelays(xthread::Polled polled) noexcept
-        : relays_(make_(polled, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {}
+        : relays_(make_(polled, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {
+        deal_(proto::DiskProtocolSet{});
+    }
 
     explicit DiskRelays(xthread::WakeFlag& io_wake) noexcept
-        : relays_(make_(io_wake, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {}
+        : relays_(make_(io_wake, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {
+        deal_(proto::DiskProtocolSet{});
+    }
 
     void seal_boot_pump() noexcept { sealed_ = true; }
 
@@ -65,10 +69,18 @@ private:
         return Relays{DiskRelay{wake, proto::kDiskProtocols[I]}...};
     }
 
+    void deal_(proto::DiskProtocolSet dealt) noexcept;
+    void pass_token_() noexcept;
+
+    [[nodiscard]] proto::DiskProtocol next_holder_() const noexcept;
+
     bool sealed_ = false;
     xthread::Counter sealed_pumps_{};
 
     DiskAttachSeq order_{};
+
+    proto::DiskProtocolSet dealt_{};
+    proto::DiskProtocol holder_ = proto::DiskProtocol::None;
     Relays relays_;
 };
 

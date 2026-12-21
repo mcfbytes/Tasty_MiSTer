@@ -73,6 +73,12 @@ public:
 
     [[nodiscard]] bool settle_attach(DiskAttachSeq order) noexcept;
 
+    void hold_token() noexcept { rt_.turn = Turn::Held; }
+
+    void yield_token() noexcept { rt_.turn = Turn::Waiting; }
+
+    [[nodiscard]] bool token_spent() const noexcept { return rt_.turn == Turn::Spent; }
+
     void serve() noexcept;
 
     [[nodiscard]] bool idle() const noexcept { return chan_.outbound() == 0; }
@@ -194,6 +200,8 @@ private:
 
     [[nodiscard]] bool serves_(const RelayStamp& h) const noexcept;
 
+    enum class Turn : std::uint8_t { Waiting, Held, Spent };
+
     struct Rt {
         RelayStamp stamp{CoreGen{1}, ActEpoch{1}};
         bool command_open = false;
@@ -206,6 +214,8 @@ private:
         infra::IndexedArray<Order, proto::DiskUnits::kSize, proto::DiskUnit> orders{};
 
         RoundWords round_words{};
+
+        Turn turn = Turn::Held;
         xthread::Counter polls{}, lent{}, declines{}, acts{}, stale{}, dropped{}, wire_faults{},
             abandoned{};
     };

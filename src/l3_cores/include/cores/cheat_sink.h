@@ -8,13 +8,21 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 
+namespace mister::proto::link {
+class CheatFeed;
+}
+
 namespace mister::cores {
 
 class ICheatSink {
 public:
     virtual ~ICheatSink() = default;
 
-    [[nodiscard]] virtual Ex<void> apply(std::span<const std::uint8_t> table, CheatUnit unit) = 0;
+    [[nodiscard]] virtual Ex<void> apply(
+        std::span<const std::uint8_t> table,
+        CheatUnit unit,
+        proto::link::CheatFeed& feed
+    ) = 0;
 
 protected:
     ICheatSink() = default;

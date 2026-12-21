@@ -105,7 +105,7 @@ BootLadder::BootLadder(const CoreProfile& profile, const LadderContext& ctx)
 Ex<bool> BootLadder::step() {
     if (done())
         return finish_acts_();
-    ++report_.rungs;
+    report_.rungs.add();
 
     while (start_row_ < start_rows_.size()
            && !start_row_sends(start_rows_[start_row_], index0_taken_))
@@ -255,7 +255,7 @@ Ex<AssetWait> BootLadder::step_pieces_() {
     pieces_.reset();
     load_path_.clear();
     report_.bytes_downloaded += size;
-    ++report_.assets_loaded;
+    report_.assets_loaded.add();
     return AssetWait::Ready;
 }
 

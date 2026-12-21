@@ -7,7 +7,7 @@
 namespace mister::proto::link {
 
 Ex<FrameCount> FrameCounterRead::read(Link& link) {
-    ++reads_;
+    reads_.add();
     const auto r = link.command(UioOp::GetFrCnt);
     if (!r)
         return std::unexpected(r.error());

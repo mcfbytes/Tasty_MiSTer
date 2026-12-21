@@ -8,6 +8,7 @@
 #include "app/input/input_notice.h"
 #include "app/input/capture_hit.h"
 #include "app/input/device_roster.h"
+#include "app/input/held_keys_cell.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/key_focus.h"
 #include "app/input/rumble_players_cell.h"
@@ -42,6 +43,8 @@ struct InputWires {
     xthread::WakeFlag players_reset_{};
 
     app::input::InputNoticeCell input_notice_{};
+
+    app::input::HeldKeysCell held_keys_{};
 
     app::LinkTxChannel<SeatTag::Input> input_inbox_;
     xthread::CoalescedKick<SeatTag::Input, SeatTag::RT> rt_input_kick_;

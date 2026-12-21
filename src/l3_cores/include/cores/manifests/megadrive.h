@@ -3,12 +3,15 @@
 
 #include <array>
 #include <memory>
+#include <string_view>
 
 #include "cores/core_grant.h"
 #include "cores/core_profile.h"
 #include "cores/core.h"
 #include "cores/megadrive/megadrive_windows.h"
 #include "cores/pcm_census_rows.h"
+#include "cores/pcm_source_row.h"
+#include "cores/servant_grant.h"
 
 namespace mister::cores::manifests {
 
@@ -40,5 +43,8 @@ inline constexpr CoreProfile kMegaDrive{
 };
 
 std::unique_ptr<Core> make_megadrive(const CoreProfile& p, const CoreGrant& g);
+
+std::unique_ptr<IPcmSource> make_mdplus_source(std::string_view rom_path, const ServantGrant& g);
+inline constexpr PcmSourceRow kMdPlusSource{.make = &make_mdplus_source};
 
 }

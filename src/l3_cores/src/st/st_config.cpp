@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "cores/config_slot_count.h"
+#include "cores/config_stem.h"
 #include "cores/st/st_sysctrl.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
@@ -131,7 +132,10 @@ ConfigSlotCount StConfigCodec::slot_count() const noexcept {
     return ConfigSlotCount{st_cfg::kSlotCount};
 }
 
-FixedStr<kConfigNameChars, StrFit::Clip> StConfigCodec::file_name(ConfigSlot slot) const noexcept {
+FixedStr<kConfigNameChars, StrFit::Clip> StConfigCodec::file_name(
+    ConfigStem,
+    ConfigSlot slot
+) const noexcept {
     FixedStr<kConfigNameChars, StrFit::Clip> name{};
     if (!slot.within(ConfigSlot{st_cfg::kSlotCount}))
         return name;

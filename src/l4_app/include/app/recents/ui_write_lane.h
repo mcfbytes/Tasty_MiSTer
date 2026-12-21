@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/fixed_str.h"
 #include "infra/indexed_array.h"
+#include "infra/tally.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/pool_slot.h"
@@ -108,11 +109,11 @@ public:
 
     [[nodiscard]] bool holds(std::string_view rel) const noexcept;
 
-    [[nodiscard]] std::uint32_t refusals() const noexcept { return ui_.refusals; }
+    [[nodiscard]] infra::Tally refusals() const noexcept { return ui_.refusals; }
 
-    [[nodiscard]] std::uint32_t failures() const noexcept { return ui_.failures; }
+    [[nodiscard]] infra::Tally failures() const noexcept { return ui_.failures; }
 
-    [[nodiscard]] std::uint32_t writes() const noexcept { return ui_.writes; }
+    [[nodiscard]] infra::Tally writes() const noexcept { return ui_.writes; }
 
     [[nodiscard]] std::optional<Error> last_fault() const noexcept { return ui_.last_fault_; }
 
@@ -139,9 +140,9 @@ private:
     struct Ui {
         WriteArmSeq seq{};
         infra::IndexedArray<Shadow, kDepth, xthread::PoolSlot> shadow{};
-        std::uint32_t refusals = 0;
-        std::uint32_t failures = 0;
-        std::uint32_t writes = 0;
+        infra::Tally refusals{};
+        infra::Tally failures{};
+        infra::Tally writes{};
         std::optional<Error> last_fault_{};
     };
 

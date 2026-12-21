@@ -36,7 +36,7 @@ Ex<void> UartModeController::set_mode(proto::ILinkFrame& frame, UartMode m) {
             return r;
     }
     rt_.mode = masked;
-    ++rt_.stats.mode_writes;
+    rt_.stats.mode_writes.add();
 
     UartHandoff::Mode a{};
     a.baud = baud;
@@ -81,7 +81,7 @@ Ex<void> UartModeController::load_for_core(proto::ILinkFrame& frame, const UartB
     rt_.mlink = BaudSpaceState{BaudTable{kMlinkSpeeds}};
     rt_.uart_capable = binding.capable();
     rt_.usb_ser = binding.usb_ser();
-    ++rt_.stats.loads;
+    rt_.stats.loads.add();
 
     if (binding.capable()) {
 

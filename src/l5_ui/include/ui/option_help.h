@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "proto/bit_field.h"
 #include "proto/item_table.h"
 #include "proto/standard_item.h"
@@ -14,20 +15,32 @@
 
 namespace mister::ui {
 
-inline constexpr std::array<std::string_view, infra::ordinal(proto::StandardItem::kCount)>
-    kOptionHelp{{
-        "Pauses the game while this menu is open.",
-        "Writes the game's save to the card now.",
-        "The shape of the picture: the core's own, or stretched to fill.",
-        "Doubles the lines of a low-resolution picture for a VGA screen.",
-    }};
+struct OptionHelpRow {
+    proto::StandardItem item;
+    std::string_view text;
+};
+
+inline constexpr std::array<OptionHelpRow, infra::ordinal(proto::StandardItem::kCount)> kOptionHelp{
+    {
+        {proto::StandardItem::PauseOnOsd, "Pauses the game while this menu is open."},
+        {proto::StandardItem::SaveRow, "Writes the game's save to the card now."},
+        {proto::StandardItem::AspectRatio,
+         "The shape of the picture: the core's own, or stretched to fill."},
+        {proto::StandardItem::Scandoubler,
+         "Doubles the lines of a low-resolution picture for a VGA screen."},
+    }
+};
+static_assert(
+    infra::rows_are_ordinal(kOptionHelp, &OptionHelpRow::item),
+    "kOptionHelp: one row per StandardItem, each naming its own item"
+);
 
 [[nodiscard]] constexpr std::optional<std::string_view> option_help_of(
     std::optional<proto::StandardItem> item
 ) noexcept {
     if (!item)
         return std::nullopt;
-    return kOptionHelp[infra::ordinal(*item)];
+    return kOptionHelp[infra::ordinal(*item)].text;
 }
 
 inline constexpr std::array<proto::StandardItem, infra::ordinal(proto::StandardItem::kCount)>

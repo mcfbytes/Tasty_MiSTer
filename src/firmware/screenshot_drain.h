@@ -12,6 +12,7 @@
 #include "app/screenshot_queue.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::fw {
 
@@ -33,9 +34,9 @@ public:
 
     void drain() noexcept;
 
-    [[nodiscard]] std::uint32_t written() const noexcept { return written_; }
+    [[nodiscard]] infra::Tally written() const noexcept { return written_; }
 
-    [[nodiscard]] std::uint32_t failed() const noexcept { return failed_; }
+    [[nodiscard]] infra::Tally failed() const noexcept { return failed_; }
 
     [[nodiscard]] std::uint32_t drops() const noexcept { return queue_.drops(); }
 
@@ -57,8 +58,8 @@ private:
     app::capture::BmpEncoder bmp_;
     infra::OptRef<app::capture::IFrameSource> source_;
     std::string dir_;
-    std::uint32_t written_ = 0;
-    std::uint32_t failed_ = 0;
+    infra::Tally written_{};
+    infra::Tally failed_{};
 };
 
 }

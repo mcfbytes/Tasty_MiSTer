@@ -23,6 +23,7 @@
 #include "svc/disc/chd_geometry.h"
 #include "svc/disc/chd_source.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc::disc {
 
@@ -120,16 +121,16 @@ enum class PrefetchRelease : std::uint8_t { Source };
 using PrefetchLatch = xthread::BasicReleaseLatch<PrefetchRelease>;
 
 struct PrefetchCounters {
-    std::uint32_t hits = 0;
-    std::uint32_t misses = 0;
-    std::uint32_t decodes = 0;
-    std::uint32_t seeks = 0;
-    std::uint32_t drops = 0;
-    std::uint32_t errors = 0;
+    infra::Tally hits{};
+    infra::Tally misses{};
+    infra::Tally decodes{};
+    infra::Tally seeks{};
+    infra::Tally drops{};
+    infra::Tally errors{};
     PrefetchState state = PrefetchState::Closed;
 
     std::uint32_t decode_us = 0;
-    std::uint32_t evictions = 0;
+    infra::Tally evictions{};
 };
 
 class ChdPrefetch {

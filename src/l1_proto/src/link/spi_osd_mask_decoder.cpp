@@ -21,12 +21,12 @@ std::optional<OsdMask> SpiOsdMaskDecoder::service() noexcept {
     {
         hal::Selected cs(link_, hal::ChipSelect::Io);
         if (auto r = link_.transfer(word(UioOp::GetOsdMask)); !r) {
-            ++errors_;
+            errors_.add();
             return std::nullopt;
         }
         auto w = link_.transfer(hal::LinkWord{0});
         if (!w) {
-            ++errors_;
+            errors_.add();
             return std::nullopt;
         }
         m = OsdMask::of(*w);
@@ -41,7 +41,7 @@ std::optional<OsdMask> SpiOsdMaskDecoder::service() noexcept {
     mask_ = m;
     seen_ = true;
     rearmed_ = false;
-    ++publishes_;
+    publishes_.add();
     return m;
 }
 

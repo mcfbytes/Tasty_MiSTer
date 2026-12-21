@@ -91,7 +91,7 @@ public:
         return refusals_;
     }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
     bool reset_armed() const noexcept { return armed_; }
 
@@ -106,8 +106,11 @@ private:
     void ask_mount(proto::IoIndex slot, std::string_view path);
 
     void ask_reset(proto::ResetEdge edge);
+
+    void ask_relink(proto::FieldValue choice);
+
     template <class A>
-    void push_op(const A& op);
+    [[nodiscard]] bool push_op(const A& op);
     void track_viewport() noexcept;
 
     template <class Visit>
@@ -161,7 +164,7 @@ private:
     bool armed_ = false;
     proto::IoIndex pending_slot_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

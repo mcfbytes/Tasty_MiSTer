@@ -14,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/seat_owner_ui.h"
+#include "infra/tally.h"
 #include "proto/osd_surface.h"
 
 namespace mister::app {
@@ -67,7 +68,11 @@ private:
     void serve_bound_() noexcept override;
     [[nodiscard]] bool idle_bound_hook_() const noexcept override;
 
-    [[nodiscard]] bool publish_row_(proto::OsdRow r) noexcept;
+    enum class Sent : std::uint8_t { Stored, Torn, Full };
+
+    [[nodiscard]] Sent publish_row_(proto::OsdRow r) noexcept;
+
+    [[nodiscard]] infra::Tally dirty_from_(proto::OsdRow from, proto::OsdRowCount n) const noexcept;
     [[nodiscard]] proto::OsdRowCount bound_rows_() const noexcept;
 
     Wiring w_;

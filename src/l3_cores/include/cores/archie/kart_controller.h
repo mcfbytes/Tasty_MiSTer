@@ -50,6 +50,7 @@ public:
     void key(svc::EvdevCode code, bool pressed, Instant now) noexcept override;
     void mouse(proto::MouseDelta delta, proto::MouseButtons buttons, Instant now) noexcept override;
     void controller_word(hal::LinkWord word, Instant now) noexcept override;
+    void option(OptionTag tag, proto::FieldValue choice) noexcept override;
     void tick(Instant now) noexcept override;
     [[nodiscard]] std::optional<Instant> deadline() const noexcept override;
     [[nodiscard]] std::optional<proto::Ps2Frame> next_frame() noexcept override;
@@ -59,6 +60,8 @@ public:
     [[nodiscard]] bool scan_enabled() const noexcept { return scan_enabled_; }
 
     [[nodiscard]] bool mouse_enabled() const noexcept { return mouse_enabled_; }
+
+    [[nodiscard]] bool buttons_swapped() const noexcept { return swap_; }
 
     [[nodiscard]] infra::Tally queue_drops() const noexcept { return queue_drops_; }
 
@@ -93,6 +96,7 @@ private:
     bool mouse_enabled_ = false;
     bool gui_left_ = false;
     bool gui_right_ = false;
+    bool swap_ = false;
     KartAxis mouse_x_{};
     KartAxis mouse_y_{};
     proto::MouseButtons buttons_{};

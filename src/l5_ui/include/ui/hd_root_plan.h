@@ -65,7 +65,7 @@ public:
     infra::OptRef<IHdRewalk> rewalker() override;
     void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] std::uint32_t commands_published() const noexcept;
+    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
     enum class RootRow : std::uint8_t {
         Resume,
@@ -276,7 +276,7 @@ private:
     bool main_menu_ = false;
     const bool always_ = true;
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 
     ResetAction reset_action_{*this};
     MainMenuAction main_menu_action_{*this};

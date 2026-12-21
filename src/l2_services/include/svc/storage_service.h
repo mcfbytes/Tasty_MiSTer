@@ -16,6 +16,7 @@
 #include "infra/xthread/pool_slot.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/block_geometry.h"
 #include "proto/slot_attributes.h"
 #include "proto/storage_channel.h"
@@ -29,12 +30,12 @@
 namespace mister::svc {
 
 struct StorageCounters {
-    std::uint32_t submits = 0;
-    std::uint32_t completions = 0;
-    std::uint32_t errors = 0;
-    std::uint32_t refusals = 0;
-    std::uint32_t depth_max = 0;
-    std::uint32_t misrouted = 0;
+    infra::Tally submits{};
+    infra::Tally completions{};
+    infra::Tally errors{};
+    infra::Tally refusals{};
+    infra::Tally depth_max{};
+    infra::Tally misrouted{};
 };
 
 class StorageService final : public proto::IStorageChannel,

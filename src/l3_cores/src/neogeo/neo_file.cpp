@@ -60,25 +60,43 @@ std::string_view name_view(const NeoHeader& hdr) noexcept {
     return infra::as_text(std::span(hdr.name).first(n));
 }
 
-const std::array<NeoQuirk, kNeoQuirkCount> kNeoQuirks{{
-    {0x022, 0, 0, 0, 0, 0, 1, 0, 0},
-    {0x050, 0, 0, 0, 0, 0, 0, 1, 0},
-    {0x052, 1, 0, 0, 0, 0, 0, 0, 0},
-    {0x047, 1, 0, 0, 0, 0, 0, 0, 0},
-    {0x006, 2, 0, 0, 0, 0, 0, 0, 0},
-    {0x263, 0, 1, 0, 0, 0, 0, 0, 0},
-    {0x253, 0, 1, 0, 2, 0, 0, 0, 0},
-    {0x251, 0, 0, 0, 1, 0, 0, 0, 0},
-    {0x257, 0, 2, 0, 5, 0, 0, 0, 0},
-    {0x271, 0, 2, 1, 0, 0, 0, 0, 0},
-    {0x055, 0, 0, 0, 0, 0, 0, 1, 1},
-    {0x266, 0, 2, 0, 0, 0, 0, 0, 0},
-    {0x256, 0, 1, 0, 4, 0, 0, 0, 0},
-    {0x268, 0, 0, 1, 0, 0, 0, 0, 0},
-    {0x269, 0, 2, 1, 0, 0, 0, 0, 0},
-    {0x008, 0, 0, 0, 0, 1, 0, 0, 0},
-    {0x3E7, 0, 0, 0, 0, 1, 0, 0, 0},
+namespace {
+
+constexpr std::array<NeoQuirk, kNeoQuirkCount> kNeoQuirkRows{{
+    {.id = 0x022, .mir = 1},
+    {.id = 0x050, .rwait = 1},
+    {.id = 0x052, .hw = 1},
+    {.id = 0x047, .hw = 1},
+    {.id = 0x006, .hw = 2},
+    {.id = 0x263, .cmc = 1},
+    {.id = 0x253, .cmc = 1, .sma = 2},
+    {.id = 0x251, .sma = 1},
+    {.id = 0x257, .cmc = 2, .sma = 5},
+    {.id = 0x271, .cmc = 2, .pvc = 1},
+    {.id = 0x055, .rwait = 1, .pwait = 1},
+    {.id = 0x266, .cmc = 2},
+    {.id = 0x256, .cmc = 1, .sma = 4},
+    {.id = 0x268, .pvc = 1},
+    {.id = 0x269, .cmc = 2, .pvc = 1},
+    {.id = 0x008, .xram = 1},
+    {.id = 0x3E7, .xram = 1},
 }};
+static_assert(
+    [] {
+        for (std::size_t i = 0; i < kNeoQuirkRows.size(); ++i) {
+            if (kNeoQuirkRows[i].id == 0)
+                return false;
+            for (std::size_t j = i + 1; j < kNeoQuirkRows.size(); ++j)
+                if (kNeoQuirkRows[i].id == kNeoQuirkRows[j].id)
+                    return false;
+        }
+        return true;
+    }(),
+    "every quirk row names a distinct non-zero NGH id"
+);
+}
+
+const std::array<NeoQuirk, kNeoQuirkCount> kNeoQuirks = kNeoQuirkRows;
 
 CartQuirks resolve_quirks(const NeoHeader& hdr) noexcept {
 

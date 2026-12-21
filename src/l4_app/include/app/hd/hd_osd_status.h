@@ -30,7 +30,7 @@ struct HdOsdStatus {
     Fail fail = Fail::None;
     Badge badge = Badge::Unknown;
     HdFrameRate fps{};
-    std::uint32_t skipped = 0;
+    infra::Tally skipped{};
     LatStat render_us{};
     LatStat copy_us{};
     LatStat sample_us{};
@@ -45,7 +45,7 @@ struct HdOsdStatus {
 
     bool scaler_uio = false;
 
-    std::uint32_t bd_same = 0;
+    infra::Tally bd_same{};
     LatStat panel_us{};
 
     HdVisibleWindow window{};

@@ -13,6 +13,8 @@
 
 #include "infra/enum_set.h"
 #include "infra/error.h"
+#include "infra/ordinal_rows.h"
+#include "infra/tally.h"
 #include "infra/xthread/pause_gen.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -156,24 +158,32 @@ static_assert(kStages == static_cast<std::size_t>(PhaseKind::Recovering));
 template <class T>
 inline constexpr bool kOverlay = std::is_same_v<T, Recovering> || std::is_same_v<T, Rebooting>;
 
-inline constexpr auto kPhaseNames = std::to_array<std::string_view>(
-    {"Idle",
-     "Asked",
-     "Parking",
-     "Programming",
-     "AwaitIdentity",
-     "AwaitConfStr",
-     "Building",
-     "Tail",
-     "Up",
-     "Refused",
-     "Recovering",
-     "Rebooting"}
+struct PhaseName {
+    PhaseKind kind;
+    std::string_view text;
+};
+
+inline constexpr std::array<PhaseName, kPhases> kPhaseNames{{
+    {PhaseKind::Idle, "Idle"},
+    {PhaseKind::Asked, "Asked"},
+    {PhaseKind::Parking, "Parking"},
+    {PhaseKind::Programming, "Programming"},
+    {PhaseKind::AwaitIdentity, "AwaitIdentity"},
+    {PhaseKind::AwaitConfStr, "AwaitConfStr"},
+    {PhaseKind::Building, "Building"},
+    {PhaseKind::Tail, "Tail"},
+    {PhaseKind::Up, "Up"},
+    {PhaseKind::Refused, "Refused"},
+    {PhaseKind::Recovering, "Recovering"},
+    {PhaseKind::Rebooting, "Rebooting"},
+}};
+static_assert(
+    infra::rows_are_ordinal(kPhaseNames, &PhaseName::kind),
+    "one name row per PhaseKind, in enum order"
 );
-static_assert(kPhaseNames.size() == kPhases);
 
 [[nodiscard]] constexpr std::string_view name(PhaseKind k) noexcept {
-    return kPhaseNames[static_cast<std::size_t>(k)];
+    return kPhaseNames[static_cast<std::size_t>(k)].text;
 }
 
 enum class Stimulus : std::uint8_t {
@@ -214,19 +224,53 @@ enum class Stimulus : std::uint8_t {
 };
 inline constexpr std::size_t kStimuli = static_cast<std::size_t>(Stimulus::kCount);
 
-inline constexpr auto kStimulusNames = std::to_array<std::string_view>(
-    {"LoadCore",        "FrontEnd",         "RecoveryAsk",     "ParkPushed",    "ParkComplete",
-     "PauseExpired",    "ProgramOk",        "ProgramFailed",   "BootLoad",      "BootApply",
-     "BootAdopt",       "IdentityMatched",  "IdentitySpent",   "AcceptRefused", "ConfStrRefused",
-     "ConfStrAccepted", "ConfStrUnawaited", "MakeRefused",     "CoreRefused",   "CoreMade",
-     "ManifestFailed",  "SessionUp",        "StartRefused",    "BoundExpired",  "BridgeEnded",
-     "ReadyLost",       "ProbeOk",          "ProbeExhausted",  "Reboot",        "RebootQuiesced",
-     "PauseWedged",     "ProgramUnlinked",  "AdmissionRefused"}
+struct StimulusName {
+    Stimulus kind;
+    std::string_view text;
+};
+
+inline constexpr std::array<StimulusName, kStimuli> kStimulusNames{{
+    {Stimulus::LoadCore, "LoadCore"},
+    {Stimulus::FrontEnd, "FrontEnd"},
+    {Stimulus::RecoveryAsk, "RecoveryAsk"},
+    {Stimulus::ParkPushed, "ParkPushed"},
+    {Stimulus::ParkComplete, "ParkComplete"},
+    {Stimulus::PauseExpired, "PauseExpired"},
+    {Stimulus::ProgramOk, "ProgramOk"},
+    {Stimulus::ProgramFailed, "ProgramFailed"},
+    {Stimulus::BootLoad, "BootLoad"},
+    {Stimulus::BootApply, "BootApply"},
+    {Stimulus::BootAdopt, "BootAdopt"},
+    {Stimulus::IdentityMatched, "IdentityMatched"},
+    {Stimulus::IdentitySpent, "IdentitySpent"},
+    {Stimulus::AcceptRefused, "AcceptRefused"},
+    {Stimulus::ConfStrRefused, "ConfStrRefused"},
+    {Stimulus::ConfStrAccepted, "ConfStrAccepted"},
+    {Stimulus::ConfStrUnawaited, "ConfStrUnawaited"},
+    {Stimulus::MakeRefused, "MakeRefused"},
+    {Stimulus::CoreRefused, "CoreRefused"},
+    {Stimulus::CoreMade, "CoreMade"},
+    {Stimulus::ManifestFailed, "ManifestFailed"},
+    {Stimulus::SessionUp, "SessionUp"},
+    {Stimulus::StartRefused, "StartRefused"},
+    {Stimulus::BoundExpired, "BoundExpired"},
+    {Stimulus::BridgeEnded, "BridgeEnded"},
+    {Stimulus::ReadyLost, "ReadyLost"},
+    {Stimulus::ProbeOk, "ProbeOk"},
+    {Stimulus::ProbeExhausted, "ProbeExhausted"},
+    {Stimulus::Reboot, "Reboot"},
+    {Stimulus::RebootQuiesced, "RebootQuiesced"},
+    {Stimulus::PauseWedged, "PauseWedged"},
+    {Stimulus::ProgramUnlinked, "ProgramUnlinked"},
+    {Stimulus::AdmissionRefused, "AdmissionRefused"},
+}};
+static_assert(
+    infra::rows_are_ordinal(kStimulusNames, &StimulusName::kind),
+    "one name row per Stimulus, in enum order"
 );
-static_assert(kStimulusNames.size() == kStimuli);
 
 [[nodiscard]] constexpr std::string_view name(Stimulus s) noexcept {
-    return kStimulusNames[static_cast<std::size_t>(s)];
+    return kStimulusNames[static_cast<std::size_t>(s)].text;
 }
 
 enum class Origin : std::uint8_t { Design, Tree, Tolerance, Refusal };
@@ -838,9 +882,9 @@ struct SwitchPhase {
     TASTY_SEAT_RESIDENT(Main);
 
     struct Tally {
-        std::uint32_t tolerated = 0;
-        std::uint32_t misrouted = 0;
-        std::uint32_t refused = 0;
+        infra::Tally tolerated{};
+        infra::Tally misrouted{};
+        infra::Tally refused{};
         std::array<std::uint32_t, kTransitions.size()> taken{};
     };
 
@@ -878,16 +922,16 @@ struct SwitchPhase {
         now_ = step.next;
         ++tally_.taken[step.row];
         if (t.origin == Origin::Tolerance)
-            ++tally_.tolerated;
+            tally_.tolerated.add();
         if (t.origin == Origin::Refusal)
-            ++tally_.misrouted;
+            tally_.misrouted.add();
         return t;
     }
 
     [[nodiscard]] constexpr bool refuse(Stimulus on) noexcept {
         const std::size_t i = row_index(mister::app::phase::kind(now_), on);
         ++tally_.taken[i];
-        ++tally_.refused;
+        tally_.refused.add();
         return kTransitions[i].origin == Origin::Refusal;
     }
 

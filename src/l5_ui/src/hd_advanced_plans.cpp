@@ -84,9 +84,7 @@ infra::OptRef<const svc::ConfigSnapshot> rates_of(const PageContext& ctx) {
 
 EngineCore engine_core_of(const PageContext& ctx) {
     EngineCore out{};
-    if (!ctx.identity)
-        return out;
-    if (const std::optional<app::SessionIdentity> cid = ctx.identity->copy()) {
+    if (const std::optional<app::SessionIdentity> cid = ctx.identity.copy()) {
         out.core = std::string(cid->core.view());
         out.j_names = std::string(cid->j_names.view());
     }
@@ -140,7 +138,7 @@ infra::OptRef<const RosterEntry> HdEnginePlan::entry_of_(svc::KeyHash key) const
 }
 
 MapSources HdEnginePlan::sources_() const {
-    return MapSources{.files = ctx_.files, .writes = ctx_.writes};
+    return MapSources{.files = infra::OptRef<const svc::Vfs>{ctx_.files}, .writes = ctx_.writes};
 }
 
 infra::Tally HdEnginePlan::writes_seen_() const {

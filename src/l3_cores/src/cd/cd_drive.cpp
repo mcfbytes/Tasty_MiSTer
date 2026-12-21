@@ -110,7 +110,7 @@ std::optional<CdFlow> CdDrive::cd_flow() const noexcept {
         .drive_audio_lba = d.audio_lba,
         .substitutes = c.substitutes,
         .subcode_substitutes = c.subcode_substitutes,
-        .not_resident = slot_.not_resident(),
+        .not_resident = infra::Tally{slot_.not_resident()},
         .drive_is_data = d.is_data,
         .busy_ticks = c.busy_ticks,
         .egress_abandons = wire_.egress_abandons()

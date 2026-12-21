@@ -296,7 +296,7 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
         if (sent == Sent::Gone)
             return;
         if (sent == Sent::Stored) {
-            ++tally_.served;
+            tally_.served.add();
             next_ = *wanted_ + proto::BlockCount{1u};
             ahead_left_ = kQueueAhead;
             wanted_.reset();
@@ -310,7 +310,7 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
         if (sent == Sent::Gone)
             return;
         if (sent == Sent::Stored) {
-            ++tally_.read_ahead;
+            tally_.read_ahead.add();
             next_ = *next_ + proto::BlockCount{1u};
             ahead_left_ -= proto::BlockCount{1};
         } else if (sent == Sent::Full) {
@@ -350,7 +350,7 @@ void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) no
                 if (h.slot_arg() != ocram::SlotArg::primary())
                     return;
             } else if (!h.slot_arg().one_block()) {
-                ++tally_.card_misses;
+                tally_.card_misses.add();
                 return;
             }
             if (bind_records_ && !seed_ && !seen_.has(*k)) {
@@ -370,7 +370,7 @@ void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) no
                 || !m->is_bound()
                 || !h.slot_arg().one_block()
                 || h.len() != ocram::RecordHeader::kLbaWords + m->grant.frame) {
-                ++tally_.card_misses;
+                tally_.card_misses.add();
                 return;
             }
             const std::span<const std::uint32_t> words = evt_->read_payload(rec, payload_);
@@ -453,7 +453,7 @@ void OcramSectorEndpoint::persist_write_(const Drained& d) noexcept {
     if (!m || !m->is_bound() || !d.write_lba)
         return;
     const proto::BlockSize bytes = m->grant.block_size();
-    ++tally_.card_writes;
+    tally_.card_writes.add();
 
     switch (blocks_.write_block(
         m->grant.slot,
@@ -464,14 +464,14 @@ void OcramSectorEndpoint::persist_write_(const Drained& d) noexcept {
         case SaveSlotBlocks::Write::Wrote:
             break;
         case SaveSlotBlocks::Write::Created:
-            ++tally_.card_creates;
+            tally_.card_creates.add();
             break;
         case SaveSlotBlocks::Write::Discarded:
-            ++tally_.card_discards;
+            tally_.card_discards.add();
             break;
         case SaveSlotBlocks::Write::Failed:
         case SaveSlotBlocks::Write::NoFile:
-            ++tally_.card_fails;
+            tally_.card_fails.add();
             break;
     }
     publish_();
@@ -534,7 +534,7 @@ OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_mount_(Mount& m) noexcept
     const proto::BlockSize bytes = m.grant.block_size();
     const std::span<std::byte> out = bytes.block_of(std::span<std::byte>{block_});
     if (blocks_.read_block(m.grant.slot, bytes, *m.wanted, out) == SaveSlotBlocks::Read::Blank)
-        ++tally_.card_blanks;
+        tally_.card_blanks.add();
     if (!retake_())
         return Sent::Gone;
     if (!sector_->slot_binds().has(m.k))

@@ -27,6 +27,10 @@ struct IdeMedia {
         return IdeMedia{guess.addressing(image), svc::DiskGeometry::kSector.blocks_in(image)};
     }
 
+    [[nodiscard]] constexpr IdeMedia behind_header() const noexcept {
+        return IdeMedia{geometry.with_header_cylinder(), total};
+    }
+
     friend constexpr bool operator==(const IdeMedia&, const IdeMedia&) = default;
 };
 

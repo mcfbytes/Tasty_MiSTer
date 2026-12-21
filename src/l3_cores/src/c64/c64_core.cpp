@@ -59,7 +59,10 @@ void C64Core::stream_closed(const StreamLoadEnd& end) noexcept {
     stream_.stream_closed(end);
 }
 
-Ex<void> C64Core::on_apply_load_facts(std::span<const std::uint8_t> facts, std::string_view image) {
+Ex<RowsMoved> C64Core::on_apply_load_facts(
+    std::span<const std::uint8_t> facts,
+    std::string_view image
+) {
     const std::optional<infra::PathText> name = save_name_of(image);
     if (proto::FileSize::of(facts) != kCrtHeaderBytes || !name) {
         facts_refusals_.add();

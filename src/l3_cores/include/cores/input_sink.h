@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "cores/input_sink_id.h"
+#include "cores/types.h"
 #include "hal/types.h"
 #include "os/clock.h"
 #include "proto/mouse_delta.h"
@@ -31,6 +32,8 @@ public:
     ) noexcept = 0;
 
     virtual void controller_word(hal::LinkWord word, Instant now) noexcept = 0;
+
+    virtual void option(OptionTag tag, proto::FieldValue choice) noexcept = 0;
 
     virtual void tick(Instant now) noexcept = 0;
 

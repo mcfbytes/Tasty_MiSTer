@@ -18,6 +18,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/bit_field.h"
 #include "proto/types.h"
@@ -75,7 +76,7 @@ struct HdOsdAsk {
     HdOsdShows shows = HdOsdShows::Menu;
     HdEpoch epoch{};
     HdSurface surface{};
-    std::uint32_t video_applies = 0;
+    infra::Tally video_applies{};
     PageDescription page{};
 
     std::uint64_t stamp_ns = 0;

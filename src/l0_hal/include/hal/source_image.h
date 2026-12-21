@@ -19,7 +19,7 @@ public:
     ISourceImage& operator=(const ISourceImage&) = delete;
 
     [[nodiscard]] virtual Ex<std::span<std::byte>> read_at(
-        os::SeekOffset at,
+        os::FileOffset at,
         std::span<std::byte> into
     ) = 0;
 

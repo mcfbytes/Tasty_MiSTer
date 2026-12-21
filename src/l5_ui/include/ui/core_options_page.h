@@ -118,8 +118,8 @@ public:
         return refusals_.sum(view_->refusals()).sum(picks_ ? picks_->refusals() : infra::Tally{});
     }
 
-    std::uint32_t commands_published() const noexcept {
-        return published_ + (picks_ ? picks_->commands_published() : 0u);
+    infra::Tally commands_published() const noexcept {
+        return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
     }
 
     RowIndex first_row() const noexcept {
@@ -159,7 +159,7 @@ private:
 
     std::optional<SlotPickHost> picks_;
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 
     std::unique_ptr<IOptionsView> view_;
 

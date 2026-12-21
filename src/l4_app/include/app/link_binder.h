@@ -9,7 +9,9 @@
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "app/progress_image_sink.h"
+#include "cores/pcm_source_row.h"
 #include "infra/prelude.h"
 #include "reactor/executive.h"
 #include "hal/fpga_memory.h"
@@ -35,10 +37,8 @@ public:
     struct Wiring {
         reactor::Executive& exec;
         reactor::CoreState& state;
-
-        infra::OptRef<pcm::PcmRingFeeder> feeder{};
-
-        infra::OptRef<proto::IFioTenant> tenant{};
+        pcm::PcmRingFeeder& feeder;
+        proto::IFioTenant& tenant;
     };
 
     LinkBinder(hal::ISpiTransport& link, const Wiring& w) noexcept;
@@ -51,7 +51,7 @@ public:
 
     [[nodiscard]] ProgressImageSink& file_progress() noexcept { return progress_sink_; }
 
-    [[nodiscard]] bool adopt_fed_ring(hal::FpgaMemory&& ring) noexcept;
+    [[nodiscard]] bool adopt_fed_ring(hal::FpgaMemory&& ring, cores::PcmSourceRow source) noexcept;
 
     void release_feeder() noexcept;
 
@@ -69,15 +69,15 @@ public:
 
     [[nodiscard]] bool bridge_windows_live() const noexcept;
 
-    [[nodiscard]] std::uint32_t fed_refusals() const noexcept { return fed_refusals_; }
+    [[nodiscard]] infra::Tally fed_refusals() const noexcept { return fed_refusals_; }
 
 private:
     proto::link::SpiFioQueue fio_queue_;
     proto::link::SpiImageSink spi_sink_;
     ProgressImageSink progress_sink_{spi_sink_};
-    infra::OptRef<pcm::PcmRingFeeder> feeder_{};
+    pcm::PcmRingFeeder& feeder_;
     bool feeder_granted_ = false;
-    std::uint32_t fed_refusals_ = 0;
+    infra::Tally fed_refusals_{};
     reactor::Executive& exec_;
     reactor::CoreState& state_;
 };

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
+#include "infra/tally.h"
 
 namespace mister::cores {
 
 struct ManifestCounts {
-    std::uint32_t sent = 0;
-    std::uint32_t discarded = 0;
-    std::uint32_t ddr_refusals = 0;
-    std::uint32_t staged = 0;
-    std::uint32_t repeat_refusals = 0;
-    std::uint32_t nvram_loads = 0;
+    infra::Tally sent{};
+    infra::Tally discarded{};
+    infra::Tally ddr_refusals{};
+    infra::Tally staged{};
+    infra::Tally repeat_refusals{};
+    infra::Tally nvram_loads{};
 };
 
 }

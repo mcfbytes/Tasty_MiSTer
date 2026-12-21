@@ -87,21 +87,21 @@ public:
 
     [[nodiscard]] Ex<void> menu_ctl(bool enable) noexcept;
 
-    std::uint32_t rows_flushed() const noexcept { return tally_.rows_flushed; }
+    infra::Tally rows_flushed() const noexcept { return tally_.rows_flushed; }
 
-    std::uint32_t flush_failures() const noexcept { return tally_.flush_failures; }
+    infra::Tally flush_failures() const noexcept { return tally_.flush_failures; }
 
-    std::uint32_t commits_refused() const noexcept { return tally_.commits_refused; }
+    infra::Tally commits_refused() const noexcept { return tally_.commits_refused; }
 
-    std::uint32_t sample_refusals() const noexcept { return tally_.sample_refusals; }
+    infra::Tally sample_refusals() const noexcept { return tally_.sample_refusals; }
 
-    std::uint32_t starved() const noexcept { return tally_.starved; }
+    infra::Tally starved() const noexcept { return tally_.starved; }
 
     std::uint32_t backlog_high_water() const noexcept { return tally_.backlog_hw; }
 
-    std::uint32_t page_rows_sent() const noexcept { return tally_.page_rows_sent; }
+    infra::Tally page_rows_sent() const noexcept { return tally_.page_rows_sent; }
 
-    std::uint32_t status_rows_sent() const noexcept { return tally_.status_rows_sent; }
+    infra::Tally status_rows_sent() const noexcept { return tally_.status_rows_sent; }
 
     infra::Tally visibility_writes() const noexcept { return vis_writes_; }
 

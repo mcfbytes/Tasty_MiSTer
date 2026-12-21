@@ -10,6 +10,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "svc/config_snapshot.h"
 
@@ -48,12 +49,12 @@ public:
 
     void on_stop() noexcept override;
 
-    std::uint32_t armed() const noexcept {
+    infra::Tally armed() const noexcept {
         TASTY_SEAT_BODY(ScreenshotPump);
         return armed_;
     }
 
-    std::uint32_t reaped() const noexcept {
+    infra::Tally reaped() const noexcept {
         TASTY_SEAT_BODY(ScreenshotPump);
         return reaped_;
     }
@@ -67,8 +68,8 @@ private:
     ConfigSource::Reader config_reader_{};
     svc::ConfigSnapshot config_body_{};
     ScreenshotQueue::Format format_ = ScreenshotQueue::Format::Png;
-    std::uint32_t armed_ = 0;
-    std::uint32_t reaped_ = 0;
+    infra::Tally armed_{};
+    infra::Tally reaped_{};
 };
 
 }

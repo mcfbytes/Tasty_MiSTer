@@ -16,6 +16,7 @@
 #include "cores/payload_pieces.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/types.h"
 
 namespace mister::svc {
@@ -100,11 +101,11 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
 
-    [[nodiscard]] std::uint32_t sent() const noexcept { return sent_; }
+    [[nodiscard]] infra::Tally sent() const noexcept { return sent_; }
 
-    [[nodiscard]] std::uint32_t missing() const noexcept { return missing_; }
+    [[nodiscard]] infra::Tally missing() const noexcept { return missing_; }
 
-    [[nodiscard]] std::uint32_t failed() const noexcept { return failed_; }
+    [[nodiscard]] infra::Tally failed() const noexcept { return failed_; }
 
     [[nodiscard]] bool image_sent() const noexcept { return image_sent_; }
 
@@ -120,9 +121,9 @@ private:
     std::optional<EntryNo> image_at_{};
     std::size_t next_ = 0;
     std::optional<cores::PayloadPieces> pieces_{};
-    std::uint32_t sent_ = 0;
-    std::uint32_t missing_ = 0;
-    std::uint32_t failed_ = 0;
+    infra::Tally sent_{};
+    infra::Tally missing_{};
+    infra::Tally failed_{};
     bool image_sent_ = false;
     bool image_failed_ = false;
 };

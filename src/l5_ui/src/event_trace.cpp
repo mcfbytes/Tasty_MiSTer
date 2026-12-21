@@ -53,6 +53,7 @@ constexpr auto kRequestNames = std::to_array<RequestName>({
     {app::UiRequest::Kind::ResetCoreDefaults, "ResetCoreDefaults"},
     {app::UiRequest::Kind::RunScript, "RunScript"},
     {app::UiRequest::Kind::StopScript, "StopScript"},
+    {app::UiRequest::Kind::SetNicLink, "SetNicLink"},
 });
 static_assert(
     infra::rows_are_ordinal(kRequestNames),
@@ -82,7 +83,7 @@ bool EventTrace::admit_() noexcept {
         window_count_ = 0;
     }
     if (window_count_ >= kMaxPerSec) {
-        ++suppressed_;
+        suppressed_.add();
         return false;
     }
     ++window_count_;
@@ -101,14 +102,14 @@ void EventTrace::write_(
     log_.appendf(
         "{\"t\":\"ev\",\"k\":\"%s\",%s"
         "\"site\":%u,\"tag\":%s,\"depth\":%u,\"lost\":%u,"
-        "\"suppressed\":%u,\"seq\":%s}",
+        "\"suppressed\":%s,\"seq\":%s}",
         name,
         fields,
         static_cast<unsigned>(h.site),
         h.tag.text().c_str(),
         depth,
         static_cast<unsigned>(lost),
-        static_cast<unsigned>(suppressed_),
+        suppressed_.text().c_str(),
         seq_.text().c_str()
     );
     seq_ = seq_.next();
@@ -307,9 +308,9 @@ void EventTrace::record_misrouted() noexcept {
     const bool main_lane = lane_ == SeatTag::Main && main_.has_value();
     log_.appendf(
         "{\"t\":\"ev\",\"k\":\"?\",\"depth\":%u,"
-        "\"suppressed\":%u,\"seq\":%s}",
+        "\"suppressed\":%s,\"seq\":%s}",
         static_cast<unsigned>(main_lane ? main_->depth() : rt_->depth()),
-        static_cast<unsigned>(suppressed_),
+        suppressed_.text().c_str(),
         seq_.text().c_str()
     );
     seq_ = seq_.next();

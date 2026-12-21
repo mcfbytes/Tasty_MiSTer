@@ -14,6 +14,7 @@
 #include "ui/types.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::ui {
 
@@ -116,11 +117,11 @@ public:
 
     proto::OsdSurface& surface() noexcept { return surface_; }
 
-    std::uint32_t publishes() const noexcept { return publishes_; }
+    infra::Tally publishes() const noexcept { return publishes_; }
 
-    std::uint32_t diffs_suppressed() const noexcept { return suppressed_; }
+    infra::Tally diffs_suppressed() const noexcept { return suppressed_; }
 
-    std::uint32_t newline_refusals() const noexcept { return newline_refusals_; }
+    infra::Tally newline_refusals() const noexcept { return newline_refusals_; }
 
 private:
     void stage_row(
@@ -140,9 +141,9 @@ private:
     std::uint8_t title_[kTitleBytes]{};
     Arrow arrow_ = kArrowNone;
     Stripe stripe_ = Stripe::Title;
-    std::uint32_t publishes_ = 0;
-    std::uint32_t suppressed_ = 0;
-    std::uint32_t newline_refusals_ = 0;
+    infra::Tally publishes_{};
+    infra::Tally suppressed_{};
+    infra::Tally newline_refusals_{};
 };
 
 constexpr OsdRenderer::Arrow operator|(OsdRenderer::Arrow a, OsdRenderer::Arrow b) noexcept {

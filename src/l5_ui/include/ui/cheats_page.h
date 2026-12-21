@@ -58,7 +58,7 @@ public:
         return refusals_;
     }
 
-    std::uint32_t commands_published() const noexcept { return published_; }
+    infra::Tally commands_published() const noexcept { return published_; }
 
 private:
     void refresh_();
@@ -70,7 +70,7 @@ private:
     ListView<app::CheatRow> view_;
     svc::Generation opens_seen_{};
     infra::Tally refusals_{};
-    std::uint32_t published_ = 0;
+    infra::Tally published_{};
 };
 
 }

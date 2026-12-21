@@ -7,6 +7,7 @@
 #include "cores/romset_alias_source.h"
 #include "cores/neogeo/romset_index.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::cores::neogeo {
 
@@ -22,7 +23,7 @@ public:
         EntryLookup entry
     ) override;
 
-    std::uint32_t index_scans() const noexcept { return scans_; }
+    infra::Tally index_scans() const noexcept { return scans_; }
 
 private:
     void ensure_index(IRomsetFiles& files, BrowseDirs dirs);
@@ -30,7 +31,7 @@ private:
     std::string indexed_dir_;
     bool indexed_ = false;
     neogeo::RomsetIndex index_;
-    std::uint32_t scans_ = 0;
+    infra::Tally scans_{};
 };
 
 }

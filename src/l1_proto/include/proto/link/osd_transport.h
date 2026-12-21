@@ -15,6 +15,7 @@
 #include "proto/osd_target.h"
 #include "proto/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::proto::link {
 
@@ -51,14 +52,14 @@ public:
 
     OsdTarget target() const noexcept { return target_; }
 
-    std::uint32_t unrouted_selects() const noexcept { return unrouted_selects_; }
+    infra::Tally unrouted_selects() const noexcept { return unrouted_selects_; }
 
 private:
     [[nodiscard]] LinkSel sel() const noexcept;
     [[nodiscard]] Ex<void> command(ILinkFrame& frame, hal::LinkWord cmd);
 
     OsdTarget target_ = OsdTarget::All;
-    std::uint32_t unrouted_selects_ = 0;
+    infra::Tally unrouted_selects_{};
 };
 
 }

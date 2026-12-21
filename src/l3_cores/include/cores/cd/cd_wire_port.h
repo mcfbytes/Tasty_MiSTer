@@ -18,6 +18,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/image_sink.h"
 #include "proto/reset_terms.h"
 #include "proto/link/spi_fio_queue.h"
@@ -49,16 +50,16 @@ public:
     [[nodiscard]] Ex<void> send_status(std::span<const hal::LinkWord> words);
     bool can_send_data(cdwire::Selector selector);
     [[nodiscard]] bool egress_idle() const noexcept;
-    [[nodiscard]] std::uint32_t egress_abandons() const noexcept;
+    [[nodiscard]] infra::Tally egress_abandons() const noexcept;
     [[nodiscard]] Ex<void> submit_sector(const CdSectorAct& act);
 
     [[nodiscard]] std::optional<CdCommandWords> read_command_edge(CdEngine& eng) noexcept;
 
-    void count_fault() noexcept { ++wire_faults_; }
+    void count_fault() noexcept { wire_faults_.add(); }
 
     void declare_resets(const proto::ResetTerms& terms) noexcept;
 
-    [[nodiscard]] std::uint32_t wire_faults() const noexcept { return wire_faults_; }
+    [[nodiscard]] infra::Tally wire_faults() const noexcept { return wire_faults_; }
 
     [[nodiscard]] bool cdda_capture_armed() const noexcept { return cdda_cap_ != nullptr; }
 
@@ -69,7 +70,7 @@ private:
     const CdProfile& cd_;
     hal::ISpiTransport& link_;
     proto::link::SpiFioQueue& fio_queue_;
-    std::uint32_t wire_faults_ = 0;
+    infra::Tally wire_faults_{};
 };
 
 }

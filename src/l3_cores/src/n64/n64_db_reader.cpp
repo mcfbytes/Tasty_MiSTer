@@ -80,7 +80,7 @@ std::optional<n64::DbMatch> N64DbReader::scan_file_(std::string_view name, const
             }
             if (cut == 0) {
 
-                ++long_lines_;
+                long_lines_.add();
                 skipping = true;
                 carry = 0;
                 continue;

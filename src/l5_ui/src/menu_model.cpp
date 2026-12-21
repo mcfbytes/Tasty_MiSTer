@@ -172,17 +172,15 @@ app::recents::RecentGames::Played MenuModel::played_record_() const noexcept {
 }
 
 void MenuModel::refresh_recent_(PageContext& ctx) {
-    if (!ctx.recents || !ctx.files)
+    if (!ctx.recents)
         return;
     recent_games_
-        .refresh(*ctx.files, *ctx.recents, played_record_(), ctx.clock, played_records_(ctx));
+        .refresh(ctx.files, *ctx.recents, played_record_(), ctx.clock, played_records_(ctx));
 }
 
 std::span<const app::recents::PlayedHistory::Record> MenuModel::played_records_(PageContext& ctx) {
-    if (!ctx.played)
-        return {};
-    (void)ctx.played->load();
-    return ctx.played->records();
+    (void)ctx.played.load();
+    return ctx.played.records();
 }
 
 void MenuModel::apply(const Transition& t, PageContext& ctx) {
@@ -276,15 +274,15 @@ bool MenuModel::hd_open_ends_(app::hd::HdPresence presence) const noexcept {
 }
 
 void MenuModel::open_choice_list_(PageContext& ctx) {
-    if (binding_.front_end() || !hd_presence_.is_present() || !ctx.core)
+    if (binding_.front_end() || !hd_presence_.is_present())
         return;
     if (stack_.empty())
         open_root(ctx);
     if (stack_.empty() || !hd_tree())
         return;
     apply(Transition::push(PageId::HdChoiceList), ctx);
-    if (const app::LoadChoiceAsk* asked = ctx.core->choice())
-        ctx.core->opened(asked->asked);
+    if (const app::LoadChoiceAsk* asked = ctx.core.choice())
+        ctx.core.opened(asked->asked);
 }
 
 bool MenuModel::describe_top(app::hd::PageDescription& out) {
@@ -343,12 +341,12 @@ void MenuModel::on_request_done(
         asks->forget(tag);
     const app::recents::RecentGames::Played p = played_record_();
 
-    if (recorded && ctx.played && p.row) {
+    if (recorded && p.row) {
         std::string image{p.core_image};
 
-        if (image.empty() && ctx.files.has_value())
-            image = app::recents::RecentGames::core_image_of(*ctx.files, p.core_name);
-        (void)ctx.played->record(
+        if (image.empty())
+            image = app::recents::RecentGames::core_image_of(ctx.files, p.core_name);
+        (void)ctx.played.record(
             app::recents::PlayedHistory::Record{
                 .core_image = std::move(image),
                 .core_name = std::string{p.core_name},
@@ -360,9 +358,9 @@ void MenuModel::on_request_done(
         );
     }
 
-    if (recent_games_.built() && ctx.recents.has_value() && ctx.files.has_value()) {
+    if (recent_games_.built() && ctx.recents.has_value()) {
         recent_games_
-            .update(*ctx.files, *ctx.recents, played_record_(), ctx.clock, played_records_(ctx));
+            .update(ctx.files, *ctx.recents, played_record_(), ctx.clock, played_records_(ctx));
     }
 }
 
@@ -382,8 +380,8 @@ void MenuModel::on_core_load_done(
         : infra::OptRef<const app::UiRequestRing::Pending>{};
     now_playing_.on_core_loaded(ask);
 
-    if (ask && ctx.played && app::xml_kind_of(ask->path.view()) == app::XmlKind::Mra && !ask->row) {
-        (void)ctx.played->record(
+    if (ask && app::xml_kind_of(ask->path.view()) == app::XmlKind::Mra && !ask->row) {
+        (void)ctx.played.record(
             app::recents::PlayedHistory::Record{
                 .core_image = std::string{ask->path.view()},
                 .core_name = std::string{app::recents::kManifestCore},
@@ -393,14 +391,9 @@ void MenuModel::on_core_load_done(
                 .unix_time = at.time_since_epoch().count(),
             }
         );
-        if (recent_games_.built() && ctx.recents.has_value() && ctx.files.has_value())
-            recent_games_.update(
-                *ctx.files,
-                *ctx.recents,
-                played_record_(),
-                ctx.clock,
-                played_records_(ctx)
-            );
+        if (recent_games_.built() && ctx.recents.has_value())
+            recent_games_
+                .update(ctx.files, *ctx.recents, played_record_(), ctx.clock, played_records_(ctx));
     }
     if (asks)
         asks->forget(tag);
@@ -655,9 +648,9 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     sync_cells();
     stamp_session(ctx);
 
-    if (ctx.connect) {
+    {
         const ConnectDemand wanted = stack_.connect_demand();
-        if (ctx.connect->pump(wanted) && wanted != ConnectDemand{})
+        if (ctx.connect.pump(wanted) && wanted != ConnectDemand{})
             repaint_ = true;
     }
 
@@ -669,7 +662,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
             status_moved_ = true;
     }
 
-    if (ctx.core && ctx.core->pump())
+    if (ctx.core.pump())
         repaint_ = true;
 
     if (ctx.settings) {
@@ -698,7 +691,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     if (!binding_.ui_capable())
         return false;
 
-    if (ctx.core && ctx.core->choice_unopened())
+    if (ctx.core.choice_unopened())
         open_choice_list_(ctx);
 
     if (auto top = stack_.top()) {
@@ -919,13 +912,11 @@ bool MenuModel::cells_pending() const noexcept {
 }
 
 bool MenuModel::connect_pending(const PageContext& ctx) const noexcept {
-    return ctx.connect && ctx.connect->pending(stack_.connect_demand());
+    return ctx.connect.pending(stack_.connect_demand());
 }
 
 bool MenuModel::status_pending(const PageContext& ctx) const noexcept {
-    return status_moved_
-        || (ctx.status_port && ctx.status_port->pending())
-        || (ctx.core && ctx.core->pending());
+    return status_moved_ || (ctx.status_port && ctx.status_port->pending()) || ctx.core.pending();
 }
 
 bool MenuModel::settings_pending(

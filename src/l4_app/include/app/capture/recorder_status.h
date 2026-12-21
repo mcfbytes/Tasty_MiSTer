@@ -11,22 +11,42 @@
 #include "app/types.h"
 #include "infra/fixed_str.h"
 #include "infra/json_out.h"
+#include "infra/message_sum.h"
+#include "infra/ordinal_rows.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 
 namespace mister::app::capture {
 
 enum class RecState : std::uint8_t { Idle, Probing, Armed, Recording, Closing };
 
-inline constexpr std::array<const char*, 5>
-    kRecStateNames{"idle", "probing", "armed", "recording", "closing"};
-static_assert(kRecStateNames.size() == static_cast<std::size_t>(RecState::Closing) + 1);
+struct RecStateRow {
+    RecState state;
+    const char* name;
+};
+
+inline constexpr std::array<RecStateRow, infra::ordinal(RecState::Closing) + 1> kRecStateRows{{
+    {RecState::Idle, "idle"},
+    {RecState::Probing, "probing"},
+    {RecState::Armed, "armed"},
+    {RecState::Recording, "recording"},
+    {RecState::Closing, "closing"},
+}};
+static_assert(
+    infra::rows_are_ordinal<infra::ordinal(RecState::Closing) + 1>(
+        kRecStateRows,
+        &RecStateRow::state
+    ),
+    "kRecStateRows: one row per RecState, each naming its own state"
+);
+inline constexpr auto kRecStateNames = infra::column(kRecStateRows, &RecStateRow::name);
 static_assert(infra::json_clean_names(kRecStateNames), "a name is rendered unescaped");
 
 [[nodiscard]] constexpr const char* rec_state_name(RecState s) noexcept {
-    const auto i = static_cast<std::size_t>(s);
-    return i < kRecStateNames.size() ? kRecStateNames[i] : "?";
+    const std::size_t i = infra::ordinal(s);
+    return i < kRecStateRows.size() ? kRecStateRows[i].name : "?";
 }
 
 [[nodiscard]] const char* rec_verdict_name(RecVerdict v) noexcept;
@@ -46,17 +66,17 @@ struct RecorderStatus {
     std::uint16_t width = 0;
     std::uint16_t height = 0;
     CoreFrameCount rows{};
-    std::uint32_t captured = 0;
+    infra::Tally captured{};
     CoreFrameCount missed{};
-    std::uint32_t torn = 0;
-    std::uint32_t backpressure = 0;
-    std::uint32_t resize = 0;
-    std::uint32_t gap_estimated = 0;
-    std::uint32_t stamp_drift = 0;
-    std::uint32_t rebased = 0;
-    std::uint32_t bad_header = 0;
-    std::uint32_t woven = 0;
-    std::uint32_t unmatched = 0;
+    infra::Tally torn{};
+    infra::Tally backpressure{};
+    infra::Tally resize{};
+    infra::Tally gap_estimated{};
+    infra::Tally stamp_drift{};
+    infra::Tally rebased{};
+    infra::Tally bad_header{};
+    infra::Tally woven{};
+    infra::Tally unmatched{};
     LatStat copy_us{};
     std::uint32_t arena_kib = 0;
     WideCoreFrame first_core_frame{};

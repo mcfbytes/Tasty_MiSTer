@@ -27,7 +27,7 @@ void SidecarWriter::on(const SidecarMsg& m) noexcept {
 
 void SidecarWriter::misrouted(const SidecarMsg&) noexcept {
     TASTY_SEAT_BODY(SidecarWriter);
-    ++st_.dropped;
+    st_.dropped.add();
     dirty_ = true;
 }
 
@@ -84,7 +84,7 @@ void SidecarWriter::unmap_() noexcept {
 void SidecarWriter::on(const SidecarMsg::Row& row, const SidecarMsg::Head& head) noexcept {
     TASTY_SEAT_BODY(SidecarWriter);
     if (head.gen != st_.gen || st_.state != RecWriteState::Open) {
-        ++st_.dropped;
+        st_.dropped.add();
         dirty_ = true;
         return;
     }
@@ -125,13 +125,13 @@ void SidecarWriter::on(const SidecarMsg::Row& row, const SidecarMsg::Head& head)
             fail_(infra::Errno{ENOMEM});
     }
     if (n == 0 || st_.state != RecWriteState::Open) {
-        ++st_.dropped;
+        st_.dropped.add();
         dirty_ = true;
         return;
     }
     std::memcpy(buf_.data() + used_, line, n);
     used_ += n;
-    ++st_.rows;
+    st_.rows.add();
     dirty_ = true;
 }
 
@@ -153,7 +153,7 @@ void SidecarWriter::flush_() noexcept {
 void SidecarWriter::sync_() noexcept {
     if (const auto synced = os::sync(fd_, os::SyncKind::Data); !synced)
         return fail_(synced.error().os_errno());
-    ++st_.syncs;
+    st_.syncs.add();
     dirty_ = true;
 }
 

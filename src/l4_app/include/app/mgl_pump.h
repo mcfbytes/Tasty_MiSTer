@@ -11,9 +11,11 @@
 #include "app/event.h"
 #include "app/mgl.h"
 #include "app/mgl_player.h"
+#include "app/mra_facts.h"
 #include "app/name_config.h"
 #include "app/path_text.h"
 #include "app/types.h"
+#include "infra/tally.h"
 #include "infra/xthread/coworker.h"
 #include "infra/xthread/diag_log.h"
 #include "infra/byte_count.h"
@@ -45,27 +47,27 @@ enum class MglRemember : std::uint8_t { AsStock, Never };
 inline constexpr std::size_t kMglDocMax = 64u * 1024u;
 
 struct MglPumpStats {
-    std::uint32_t routed = 0;
-    std::uint32_t superseded = 0;
-    std::uint32_t read_failures = 0;
-    std::uint32_t no_rbf = 0;
-    std::uint32_t loads = 0;
-    std::uint32_t load_retries = 0;
-    std::uint32_t armed = 0;
-    std::uint32_t abandoned = 0;
-    std::uint32_t arm_timeouts = 0;
+    infra::Tally routed{};
+    infra::Tally superseded{};
+    infra::Tally read_failures{};
+    infra::Tally no_rbf{};
+    infra::Tally loads{};
+    infra::Tally load_retries{};
+    infra::Tally armed{};
+    infra::Tally abandoned{};
+    infra::Tally arm_timeouts{};
 
-    std::uint32_t file_items = 0;
-    std::uint32_t publishes = 0;
+    infra::Tally file_items{};
+    infra::Tally publishes{};
 
-    std::uint32_t item_drops = 0;
+    infra::Tally item_drops{};
 
-    std::uint32_t homes_unbound = 0;
+    infra::Tally homes_unbound{};
 
-    std::uint32_t busy_replays = 0;
+    infra::Tally busy_replays{};
 
-    std::uint32_t paths_remembered = 0;
-    std::uint32_t remember_failures = 0;
+    infra::Tally paths_remembered{};
+    infra::Tally remember_failures{};
 };
 
 using MglPumpCell = xthread::Telemetry<MglPumpStats, SeatTag::Ui>;
@@ -192,6 +194,8 @@ private:
 
     std::optional<Mgl> latched_doc_{};
     std::optional<Mgl> armed_doc_{};
+
+    std::optional<MraFacts> mgl_facts_{};
 
     CorrelationTag load_tag_{};
 

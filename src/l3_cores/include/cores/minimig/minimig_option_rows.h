@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "cores/minimig/minimig_core.h"
+#include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_option_names.h"
 #include "cores/minimig/minimig_options.h"
 #include "cores/option_row.h"
@@ -23,10 +24,6 @@ inline constexpr proto::SubmenuNo kMt32Page{5};
 
 inline constexpr WordId kExtWord{1};
 
-inline constexpr IoIndex kHdfSlot0{6};
-inline constexpr IoIndex kHdfSlot1{7};
-inline constexpr IoIndex kHdfSlot2{8};
-inline constexpr IoIndex kHdfSlot3{9};
 inline constexpr IoIndex kCd32Slot{10};
 inline constexpr IoIndex kCdtvSlot{11};
 
@@ -37,6 +34,7 @@ inline constexpr auto kEthernetNames = std::to_array<std::string_view>(
      svc::nic_link_name(svc::NicLink::Macvlan),
      svc::nic_link_name(svc::NicLink::Tap)}
 );
+static_assert(kEthernetNames.size() == svc::kNicLinks.size(), "a relinks_nic row names every link");
 
 inline constexpr auto kMinimigOptionPages = std::to_array<std::string_view>(
     {"", "System", "Drives", "Audio & Video", "Load preset", "MT32-pi"}
@@ -189,7 +187,12 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
     minimig_cycle(" HRTmon   : ", kSystemPage, MinimigOption::Hrtmon, kEnabledNames),
     OptionRow::separator(kSystemPage),
     minimig_cycle(" Joystick : ", kSystemPage, MinimigOption::JoyMode, kJoyModeNames),
-    minimig_cycle(" Ethernet : ", kSystemPage, MinimigOption::Ethernet, kEthernetNames),
+    OptionRow::cycle(
+        " Ethernet : ",
+        kSystemPage,
+        tag_of(MinimigOption::Ethernet),
+        {.values = kEthernetNames, .relinks_nic = true}
+    ),
     minimig_cycle(" FDD Turbo: ", kSystemPage, MinimigOption::FloppyTurbo, kOffOnNames),
 
     OptionRow::separator(kDrivesPage),

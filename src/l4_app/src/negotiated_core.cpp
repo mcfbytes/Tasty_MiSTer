@@ -34,6 +34,13 @@ void NegotiatedCore::latch_mra_facts(const UiRequest::LoadCore& pending) {
     facts_pending_ = false;
     pending_facts_ = MraFacts{};
     defmra_rel_.clear();
+    if (pending.named_by == XmlKind::Mgl) {
+        pending_facts_.setname = pending.setname;
+        pending_facts_.setname_same_dir = pending.setname_same_dir;
+        facts_pending_ = true;
+        intern_manifest_({});
+        return;
+    }
     if (pending.xml != XmlKind::Mra || pending.path.empty()) {
         intern_manifest_({});
         return;
@@ -70,7 +77,7 @@ std::string NegotiatedCore::defmra_elected(
     const UiRequest::LoadCore& pending
 ) const {
     TASTY_SEAT_BODY(NegotiatedCore);
-    if (pending.xml == XmlKind::Mra)
+    if (pending.xml == XmlKind::Mra || pending.named_by == XmlKind::Mgl)
         return {};
     std::string rel = default_manifest_rel(text);
     if (rel.empty() || !vfs_.probe().file_exists(rel))
@@ -138,7 +145,7 @@ void NegotiatedCore::pack_manifest_cheats_(std::span<const std::uint8_t> doc) {
 void NegotiatedCore::elect_defmra_(std::string_view text, const UiRequest::LoadCore& pending) {
     defmra_rel_.clear();
 
-    if (pending.xml == XmlKind::Mra)
+    if (pending.xml == XmlKind::Mra || pending.named_by == XmlKind::Mgl)
         return;
     pending_facts_ = MraFacts{};
     intern_manifest_({});

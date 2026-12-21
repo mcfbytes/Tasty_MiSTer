@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "cores/config_stem.h"
 #include "cores/minimig/minimig_config.h"
 
 namespace mister::cores::minimig {
@@ -12,12 +13,13 @@ ConfigSlotCount MinimigConfigCodec::slot_count() const noexcept {
 }
 
 FixedStr<kConfigNameChars, StrFit::Clip> MinimigConfigCodec::file_name(
+    ConfigStem core,
     ConfigSlot slot
 ) const noexcept {
     FixedStr<kConfigNameChars, StrFit::Clip> name{};
-    if (!slot.within(ConfigSlot{mm_cfg::kSlotCount}))
+    if (core.empty() || !slot.within(ConfigSlot{mm_cfg::kSlotCount}))
         return name;
-    (void)name.assign(mm_cfg::kFileStem);
+    (void)name.assign(core.view());
 
     if (slot != kStartupSlot) {
         const char digit = slot.digit();
