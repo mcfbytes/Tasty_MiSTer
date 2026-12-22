@@ -6,7 +6,9 @@
 
 #include "cores/disk_ports.h"
 #include "cores/mount_state.h"
+#include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
+#include "proto/drive_speed.h"
 #include "proto/types.h"
 
 namespace mister::proto::link {
@@ -31,6 +33,10 @@ public:
     virtual void abandon_command() noexcept = 0;
 
     virtual void abandon_command_on(proto::DiskUnit unit) noexcept = 0;
+
+    virtual void order_notice(proto::DiskNotice) noexcept {}
+
+    virtual void order_speed(proto::DriveSpeed) noexcept {}
 
 protected:
     IDiskPort() = default;

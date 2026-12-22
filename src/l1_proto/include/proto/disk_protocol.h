@@ -16,7 +16,12 @@ struct DiskProtocol {
 
     static const DiskProtocol Ide;
 
-    static constexpr std::size_t kCount = 5;
+    static const DiskProtocol AmigaCd;
+
+    static constexpr std::size_t kCount = 6;
+
+    [[nodiscard]] constexpr bool listed() const noexcept { return v < kCount; }
+
     friend constexpr bool operator==(DiskProtocol, DiskProtocol) = default;
 };
 
@@ -25,5 +30,6 @@ inline constexpr DiskProtocol DiskProtocol::Acsi{1};
 inline constexpr DiskProtocol DiskProtocol::IsaBus{2};
 inline constexpr DiskProtocol DiskProtocol::AmigaFloppy{3};
 inline constexpr DiskProtocol DiskProtocol::Ide{4};
+inline constexpr DiskProtocol DiskProtocol::AmigaCd{5};
 
 }

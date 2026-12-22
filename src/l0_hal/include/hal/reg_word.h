@@ -19,6 +19,10 @@ struct RegWord {
         return RegWord{measure.v};
     }
 
+    [[nodiscard]] static constexpr RegWord of(LinkHalves h) noexcept {
+        return h.joined([](std::uint32_t w) { return RegWord{w}; });
+    }
+
     [[nodiscard]] constexpr std::uint32_t bits() const noexcept { return v; }
 
     [[nodiscard]] constexpr bool intersects(RegWord mask) const noexcept {
@@ -69,6 +73,14 @@ constexpr LwOffset LwOffset::of(RegWord w) noexcept {
 
 constexpr LwExtent LwExtent::of(RegWord w) noexcept {
     return LwExtent{w.v};
+}
+
+constexpr FabricAddr FabricAddr::of(RegWord w) noexcept {
+    return FabricAddr{w.v};
+}
+
+constexpr FabricBytes FabricBytes::of(RegWord w) noexcept {
+    return FabricBytes{w.v};
 }
 
 }

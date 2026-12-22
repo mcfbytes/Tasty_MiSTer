@@ -54,6 +54,7 @@ enum class Errc : std::uint16_t {
     link_absent,
     dev_mem_renounced,
     base_mismatch,
+    fabric_memory,
 };
 
 namespace detail {
@@ -77,6 +78,7 @@ static_assert(
     && detail::errc_code(Errc::link_absent) == 29
     && detail::errc_code(Errc::dev_mem_renounced) == 30
     && detail::errc_code(Errc::base_mismatch) == 31
+    && detail::errc_code(Errc::fabric_memory) == 32
 );
 
 enum class ErrorSite : std::uint16_t {};
@@ -154,10 +156,11 @@ inline constexpr auto kErrcNames = std::to_array<std::pair<Errc, std::string_vie
     {Errc::link_absent, "link_absent"},
     {Errc::dev_mem_renounced, "dev_mem_renounced"},
     {Errc::base_mismatch, "base_mismatch"},
+    {Errc::fabric_memory, "fabric_memory"},
 });
 
 [[nodiscard]] consteval bool errc_names_are_ordinal() {
-    if (kErrcNames.size() != std::size_t{errc_code(Errc::base_mismatch)} + 1)
+    if (kErrcNames.size() != std::size_t{errc_code(Errc::fabric_memory)} + 1)
         return false;
     for (std::size_t i = 0; i < kErrcNames.size(); ++i) {
         if (std::size_t{errc_code(kErrcNames[i].first)} != i || kErrcNames[i].second.empty())

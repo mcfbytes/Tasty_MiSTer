@@ -9,6 +9,7 @@
 #include "hal/reg_word.h"
 #include "hal/types.h"
 #include "proto/op_bitmap.h"
+#include "proto/link/key_store_codes.h"
 #include "proto/link/osd_fifo_depth.h"
 #include "proto/link/osd_shape.h"
 #include "proto/link/pad_shape.h"
@@ -69,7 +70,20 @@ struct DirWord {
         return (v & kPadLinkArmAbsent) != 0u;
     }
 
-    enum PadFlagBits : std::uint32_t { kPadLinkArmAbsent = 1 };
+    enum PadFlagBits : std::uint32_t {
+        kPadLinkArmAbsent = 1,
+        kPadKeyCodesShift = 1,
+        kPadKeyCodesMask = 3
+    };
+
+    [[nodiscard]] constexpr KeyStoreCodes pad_key_codes() const noexcept {
+        const std::uint32_t c = (v >> kPadKeyCodesShift) & kPadKeyCodesMask;
+        if (c == static_cast<std::uint32_t>(KeyStoreCodes::Ps2))
+            return KeyStoreCodes::Ps2;
+        if (c == static_cast<std::uint32_t>(KeyStoreCodes::NativeKeycode))
+            return KeyStoreCodes::NativeKeycode;
+        return KeyStoreCodes::Unrecognised;
+    }
 
     [[nodiscard]] constexpr LaneCaps caps() const noexcept { return LaneCaps{v}; }
 

@@ -39,10 +39,11 @@ void FrameQueue::push_(std::span<const hal::LinkWord> frame) {
     const std::size_t bytes = frame.size_bytes();
 
     const WireChunk frame_chunk = WireChunk::of(bytes);
-    if (runs_.empty() || runs_.back().frame != frame_chunk) {
+    const Run* last = runs_.empty() ? nullptr : std::get_if<Run>(&runs_.back());
+    if (last == nullptr || last->frame != frame_chunk) {
         runs_.push_back(Run{.bytes = {}, .frame = frame_chunk});
     }
-    std::vector<std::uint8_t>& out = runs_.back().bytes;
+    std::vector<std::uint8_t>& out = std::get<Run>(runs_.back()).bytes;
     const std::size_t at = out.size();
     out.resize(at + bytes);
     std::span<std::uint8_t> dst = std::span(out).subspan(at);
@@ -58,6 +59,19 @@ void FrameQueue::reg(FrameOp op, hal::LinkWord parm) {
 }
 
 void FrameQueue::mem(BusAddr at, std::span<const std::byte> data) {
+    write_(at, data, staging_);
+}
+
+void FrameQueue::write_(BusAddr at, std::span<const std::byte> data, bool staged) {
+    if (staged) {
+
+        if (data.empty())
+            return;
+        if (runs_.empty() || !std::holds_alternative<StagedRun>(runs_.back()))
+            runs_.emplace_back(StagedRun{});
+        std::get<StagedRun>(runs_.back()).add(at.stage_dest(), data);
+        return;
+    }
     scratch_.clear();
     scratch_.push_back(word(FrameOp::Write));
     for (const std::byte b : at.wire_bytes())
@@ -68,11 +82,19 @@ void FrameQueue::mem(BusAddr at, std::span<const std::byte> data) {
 }
 
 void FrameQueue::mem_blocks(BusAddr at, std::span<const std::byte> data) {
+    blocks_(at, data, staging_);
+}
+
+void FrameQueue::stage(BusAddr at, std::span<const std::byte> data) {
+    blocks_(at, data, true);
+}
+
+void FrameQueue::blocks_(BusAddr at, std::span<const std::byte> data, bool staged) {
     while (!data.empty()) {
         const std::span<const std::byte> head = data.first(std::min(data.size(), kBlockBytes));
         std::array<std::byte, kBlockBytes> block{};
         std::ranges::copy(head, block.begin());
-        mem(at, block);
+        write_(at, block, staged);
         at += BusBytes::of(block);
         data = data.subspan(head.size());
     }
@@ -101,7 +123,13 @@ void FrameQueue::ext_cfg(hal::LinkHalves halves) {
 }
 
 FrameQueue::Run FrameQueue::take() {
-    Run run = std::move(runs_.front());
+    Run run = std::move(std::get<Run>(runs_.front()));
+    runs_.pop_front();
+    return run;
+}
+
+StagedRun FrameQueue::take_staged() {
+    StagedRun run = std::move(std::get<StagedRun>(runs_.front()));
     runs_.pop_front();
     return run;
 }

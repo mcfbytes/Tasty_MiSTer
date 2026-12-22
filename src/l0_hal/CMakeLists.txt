@@ -111,6 +111,9 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/osd_block.h
   hal/osd_status.h
   hal/sys_block.h
+  hal/word_cell.h
+  hal/words_block.h
+  hal/words_types.h
   hal/dir_count.h
   hal/dir_layout.h
   hal/taken_window.h

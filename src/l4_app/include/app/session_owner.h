@@ -21,6 +21,9 @@
 #include "app/cheat_catalog_cell.h"
 #include "app/companion_slot.h"
 #include "app/lw_reach.h"
+#include "app/lw_stage_endpoint.h"
+#include "app/stage_grant.h"
+#include "app/stage_route.h"
 #include "app/sidecar_slot.h"
 #include "app/start_chain.h"
 #include "app/start_file.h"
@@ -380,6 +383,7 @@ public:
         const Cell<LoadWindowCounts>& windows;
         const DoorbellStatsCell& doorbell;
         infra::OptRef<const SaveStageDirector> save_director;
+        const StageRouteCell& stage_route;
     };
 
     [[nodiscard]] Diagnostics diagnostics() const noexcept;
@@ -519,8 +523,25 @@ private:
     void note_memsz_(const UiRequest::LoadCore& req) noexcept;
     [[nodiscard]] bool link_stands_by_() const noexcept;
 
-    [[nodiscard]] bool rearm_link_(proto::BindGeneration gen) noexcept;
-    void end_boot_unlinked_() noexcept;
+    struct LendAnswer {
+        enum class Kind : std::uint8_t { Lent, Pending, Refused };
+        Kind kind = Kind::Lent;
+        Errc why = Errc::link_absent;
+    };
+
+    [[nodiscard]] LendAnswer rearm_link_(proto::BindGeneration gen) noexcept;
+
+    struct LendWait {
+        proto::BindGeneration gen;
+        os::Deadline bound;
+        std::optional<CoreSwitch::Barrier> barrier;
+        CoreSwitch::StepArg arg;
+    };
+
+    void resume_lend_wait_();
+    void settle_program_(const CoreSwitch::Barrier& b, LendAnswer lend, bool fire_edge);
+    void finish_boot_start_(const CoreSwitch::StepArg& arg, LendAnswer lend);
+    void end_boot_unlinked_(Errc why = Errc::link_absent) noexcept;
     void release_and_await_identity_(proto::BindGeneration gen) noexcept;
 
     [[nodiscard]] bool order_bind_decoders_(proto::BindGeneration gen) noexcept;
@@ -574,6 +595,10 @@ private:
     bool order_refusable_(const A& alt) noexcept;
     void refuse_started_switch_(Errc why, phase::Stimulus on) noexcept;
     void order_session_up_() noexcept;
+
+    [[nodiscard]] bool take_lw_enable_() noexcept;
+
+    [[nodiscard]] bool bind_stage_for_ladder_() noexcept;
 
     void note_bootcore_();
 
@@ -681,6 +706,7 @@ private:
     const hal::LinkStanding link_standing_;
     const infra::OptRef<hal::ILinkLender> link_lender_;
     std::optional<proto::BindGeneration> granted_;
+    std::optional<LendWait> lend_wait_;
     IdentityRecordCell& identity_record_cell_;
     CoreIni ini_;
     EventQueue<SeatTag::Main>::Producer owner_events_;
@@ -775,6 +801,11 @@ private:
     WindowTally windows_{};
 
     OcramLaneWriter download_lane_;
+
+    StageGrantCell stage_grant_{};
+    StageLeaseCell stage_lease_{};
+    StageRouteCell stage_route_{};
+    LwStageEndpoint stage_;
     LoadBelt belt_;
     ContentPick content_;
     const SaveStateFactsCell& save_state_facts_;

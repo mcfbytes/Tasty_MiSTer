@@ -23,12 +23,12 @@ using svc::disc::kRedBookPregap;
 
 constexpr infra::ByteOffset kInfoFirmwareAt{2};
 constexpr infra::ByteOffset kMultiModeAt{7};
+constexpr infra::ByteOffset kMultiRateAt{8};
+constexpr std::byte kDoubleSpeed{0x40};
 constexpr std::byte kDataRead{0x80};
 constexpr std::byte kLedStrobe{0x80};
 
 constexpr infra::ByteOffset kCascadeFrom{25};
-
-constexpr proto::BlockCount kSubqEndSnap{10};
 
 Lba msf_frames(std::span<const std::byte, 3> bytes) noexcept {
     constexpr std::size_t kFrameAt = 2;
@@ -40,8 +40,8 @@ Lba msf_frames(std::span<const std::byte, 3> bytes) noexcept {
         .lba_of_bcd();
 }
 
-bool is_none(const proto::MailboxAct& act) noexcept {
-    return infra::kind_of(act) == proto::MailboxAct::Kind::None;
+bool is_none(const proto::DiskAct& act) noexcept {
+    return act.kind() == proto::DiskAct::Kind::None;
 }
 
 std::optional<std::vector<std::byte>> read_exact(
@@ -57,27 +57,47 @@ std::optional<std::vector<std::byte>> read_exact(
 
 }
 
-void AkikoDrive::init() noexcept {
-    TASTY_SEAT_BODY(AkikoDrive);
-    initialized_ = akiko::Handshake::Fresh;
-    paused_ = false;
+void AkikoDrive::halt_() noexcept {
     playing_ = false;
+    paused_ = false;
+    read_.reset();
+    cdda_play_.reset();
+    notice_ = akiko::PlayNotice::None;
+}
+
+void AkikoDrive::end_scan_() noexcept {
+    toc_.disarm();
+    toc_last_.reset();
+    scan_tail_ = false;
+}
+
+void AkikoDrive::guest_reset_() noexcept {
+    initialized_ = akiko::Handshake::Fresh;
+    halt_();
     led_on_ = false;
-    play_start_ = Lba{};
-    data_base_.reset();
-    audio_timeout_ = {};
-    disarm_cdda_();
-    media_ = Media::Unknown;
     media_push_pending_ = false;
-    media_event_ = false;
-    swap_absent_ = false;
-    swap_ready_.reset();
-    toc_.clear();
-    prefetch_.invalidate();
+    swap_ = Swap::None;
+    end_scan_();
+    pickup_.turn_at(SectorRate::kSingle);
+    commands_held_to_ = {};
     commands_.clear();
+    front_deferred_ = false;
+    counter_.reset();
     reply_owed_.reset();
     subcode_owed_.reset();
-    counter_.reset();
+    flush_owed_ = true;
+}
+
+void AkikoDrive::init() noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    guest_reset_();
+    flush_owed_ = false;
+    resets_seen_.reset();
+    media_ = Media::Unknown;
+    media_event_ = false;
+    toc_.clear();
+    pickup_ = {};
+    prefetch_.invalidate();
     save_dirty_observed_ = false;
     save_load_failed_ = false;
     if (!save_path_.empty())
@@ -93,14 +113,28 @@ void AkikoDrive::forget() noexcept {
     verify_due_.reset();
     save_load_pending_ = false;
     pending_ = Pending::None;
+    counts_resets_ = false;
+    disc_path_.clear();
+    spin_owed_.reset();
+    spun_up_at_ = {};
     init();
+    tally_ = {};
 }
 
 void AkikoDrive::bind(std::optional<CdDisc> disc, std::string_view path) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
     media_event_ = true;
     disc_ = std::move(disc);
-    const SavePath next = cd_save_path(CdSave::Cd32Nvram, disc_ ? path : std::string_view{});
+    if (!disc_)
+        path = {};
+    if (std::string_view{disc_path_} != path) {
+        disc_path_.assign(path);
+        spun_up_at_ = {};
+        spin_owed_.reset();
+        if (disc_)
+            spin_owed_ = initialized_ == akiko::Handshake::Identified ? kSpinUpWarm : kSpinUpCold;
+    }
+    const SavePath next = cd_save_path(CdSave::Cd32Nvram, path);
     if (next == save_path_)
         return;
 
@@ -112,10 +146,31 @@ void AkikoDrive::bind(std::optional<CdDisc> disc, std::string_view path) noexcep
     save_load_pending_ = !save_path_.empty();
 }
 
+void AkikoDrive::on_status(CdStatus status) noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    status_ = status;
+    counter_.reset();
+    tally_.status = status.word;
+    tally_.passes.add();
+    const GuestResets resets = status.guest_resets();
+    if (resets.counted())
+        counts_resets_ = true;
+    const bool again = resets_seen_ && *resets_seen_ != resets;
+    resets_seen_ = resets;
+    if (!again || !active_)
+        return;
+    tally_.resets.add();
+    guest_reset_();
+}
+
 void AkikoDrive::on_command(std::span<const std::byte> bytes) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
-    if (bytes.empty() || commands_.full())
+    if (bytes.empty())
         return;
+    if (commands_.full()) {
+        tally_.refused.add();
+        return;
+    }
     Command c{};
     c.len = infra::ByteCount{std::min(bytes.size(), akiko::kFrameMax)};
     std::ranges::copy(infra::affine::first(bytes, c.len), c.bytes.begin());
@@ -134,72 +189,123 @@ void AkikoDrive::on_osd(bool shown) noexcept {
     osd_was_shown_ = shown;
 }
 
-void AkikoDrive::settled(
-    const proto::MailboxResult& result,
-    std::span<const std::byte> bulk
-) noexcept {
+void AkikoDrive::settled(std::span<const std::byte> bulk) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
-    const Pending was = std::exchange(pending_, Pending::None);
-    if (was == Pending::NvramDump && result.end == proto::MailboxResult::End::Done)
-        dumped_(bulk.first(kNvramBytes));
+    switch (std::exchange(pending_, Pending::None)) {
+        case Pending::NvramDump:
+            dumped_(bulk.first(kNvramBytes));
+            return;
+        case Pending::Flush:
+            flush_owed_ = false;
+            return;
+        case Pending::Reply:
+            reply_owed_.reset();
+            tally_.replies.add();
+            return;
+        case Pending::LastSector:
+            read_.reset();
+            return;
+        case Pending::None:
+        case Pending::Write:
+        case Pending::Audio:
+            return;
+    }
+}
+
+void AkikoDrive::lost() noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    pending_ = Pending::None;
+    subcode_owed_.reset();
 }
 
 std::span<const Track> AkikoDrive::tracks_() const noexcept {
     return disc_ ? disc_->rows() : std::span<const Track>{};
 }
 
-svc::TrackCount AkikoDrive::real_tracks_() const noexcept {
-    return infra::affine::saturating_sub(
-        svc::TrackCount::truncating(tracks_().size()),
-        svc::TrackCount{1}
-    );
+bool AkikoDrive::audio_at_(Lba lba) const noexcept {
+    const std::span<const Track> rows = tracks_();
+    const std::optional<svc::TrackIndex> in = CdDisc::track_at(rows, lba, CdDisc::Gap::Own);
+    if (in)
+        return !CdDisc::data(infra::at_index(rows, *in));
+    if (const std::optional<svc::TrackIndex> at = CdDisc::track_ahead(rows, lba))
+        return !CdDisc::data(infra::at_index(rows, *at));
+
+    const svc::TrackCount real = CdDisc::real_tracks(rows);
+    return !real.empty()
+        && lba < rows.back().start
+        && !CdDisc::data(infra::at_index(rows, real.last_index()));
 }
 
-void AkikoDrive::disarm_cdda_() noexcept {
-    cdda_play_.reset();
-}
-
-proto::MailboxAct AkikoDrive::written_(proto::MailboxAct act) noexcept {
+proto::DiskAct AkikoDrive::written_(proto::DiskAct act) noexcept {
     if (!is_none(act))
         pending_ = Pending::Write;
     return act;
 }
 
-void AkikoDrive::media_edge_() noexcept {
+void AkikoDrive::media_edge_(Instant now) noexcept {
     const Media level = mounted_() ? Media::Present : Media::Absent;
     if (level == media_ && !media_event_)
         return;
     const bool swap = media_event_
         && level == Media::Present
-        && initialized_ == akiko::Handshake::Identified;
+        && initialized_ != akiko::Handshake::Fresh;
     media_event_ = false;
-    data_base_.reset();
+    pickup_.lose();
     prefetch_.invalidate();
-    disarm_cdda_();
+    halt_();
+    end_scan_();
     toc_.clear();
+    flush_owed_ = active_;
     media_ = level;
     media_push_pending_ = true;
     if (swap)
-        swap_absent_ = true;
-    if (present_()) {
+        swap_ = Swap::Removal;
+    if (present_())
         toc_.build(tracks_());
-        toc_last_.reset();
-    }
+    if (present_() && !swap)
+        spin_up_(now);
 }
 
-proto::MailboxAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
-    TASTY_SEAT_BODY(AkikoDrive);
-    media_edge_();
-    if (!active_)
-        return {};
+void AkikoDrive::spin_up_(Instant now) noexcept {
+    if (const std::optional<std::chrono::milliseconds> takes = std::exchange(spin_owed_, {}))
+        spun_up_at_ = now + *takes;
+}
 
+proto::DiskAct AkikoDrive::owed(BulkBytes bulk) noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    if (flush_owed_) {
+        pending_ = Pending::Flush;
+        return cd_bus::write_words(cd_bridge::kCddaFlush, {}, bulk);
+    }
     if (subcode_owed_) {
         const akiko::Subcode sub = *std::exchange(subcode_owed_, std::nullopt);
         return written_(cd_bus::write_bytes(cd_bridge::kAkikoSubcode, sub, bulk));
     }
-    if (proto::MailboxAct a = saves_(now, bulk); !is_none(a))
+
+    if (!reply_owed_ || status_.akiko_rx_busy())
+        return {};
+    pending_ = Pending::Reply;
+    return cd_bus::write_bytes(
+        cd_bridge::kAkikoCommand,
+        infra::affine::first(std::span(reply_owed_->bytes), reply_owed_->len),
+        bulk
+    );
+}
+
+proto::DiskAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    media_edge_(now);
+    if (!active_)
+        return {};
+    if (proto::DiskAct a = owed(bulk); !is_none(a))
         return a;
-    if (proto::MailboxAct a = pushes_(now, bulk); !is_none(a))
+    if (proto::DiskAct a = saves_(now, bulk); !is_none(a))
+        return a;
+    if (scan_tail_ && !status_.akiko_rx_busy()) {
+        scan_tail_ = false;
+        commands_held_to_ = now + kTurnAround;
+    }
+    if (proto::DiskAct a = pushes_(now, bulk); !is_none(a))
         return a;
 
     if (status_.akiko_nvram_dirty())
@@ -209,34 +315,13 @@ proto::MailboxAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
             Dump::Save,
             save_path_.empty() ? cd32_shared_save_path().view() : save_path_.view()
         );
-    if (audio_timeout_.armed() && !status_.akiko_rx_busy()) {
-        if (const std::optional<akiko::PlayEnd> end = audio_timeout_.step()) {
-            playend_(*end);
-            if (akiko::stops_play(*end))
-                playing_ = false;
-        }
-        return reply_act_(bulk);
-    }
-    if (proto::MailboxAct a = cdda_(bulk); !is_none(a))
+    if (proto::DiskAct a = notices_(now, bulk); !is_none(a))
         return a;
-    if (status_.akiko_sector_request()) {
-        if (proto::MailboxAct a = sector_(bulk); !is_none(a))
-            return a;
-    }
-    return command_(bulk);
-}
-
-proto::MailboxAct AkikoDrive::reply_act_(BulkBytes bulk) noexcept {
-    if (!reply_owed_)
-        return {};
-    const Command r = *std::exchange(reply_owed_, std::nullopt);
-    return written_(
-        cd_bus::write_bytes(
-            cd_bridge::kAkikoCommand,
-            infra::affine::first(std::span(r.bytes), r.len),
-            bulk
-        )
-    );
+    if (proto::DiskAct a = cdda_(bulk); !is_none(a))
+        return a;
+    if (proto::DiskAct a = sector_(now, bulk); !is_none(a))
+        return a;
+    return command_(now, bulk);
 }
 
 std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexcept {
@@ -246,19 +331,22 @@ std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexc
     const auto sooner = [&at](Instant t) {
         at = at ? std::min(*at, t) : t;
     };
-    if (swap_ready_ && media_push_pending_)
-        sooner(*swap_ready_);
+    if (swap_ == Swap::Settling && media_push_pending_)
+        sooner(arrival_at_);
     if (verify_due_)
         sooner(*verify_due_);
     if (initialized_ == akiko::Handshake::Identified && toc_.dripping())
-        sooner(toc_last_ ? *toc_last_ + kTocPeriod : now);
-
-    if (audio_timeout_.armed() || (counter_ && status_.akiko_sector_request()))
+        sooner(spinning_up_(now) ? spun_up_at_ : toc_last_ ? *toc_last_ + kTocPeriod : now);
+    if (!commands_.empty())
+        sooner(commands_held_to_);
+    if (notice_ == akiko::PlayNotice::Starting)
+        sooner(notify_at_);
+    if (notice_ == akiko::PlayNotice::Settling)
         sooner(now + kPass);
     return at;
 }
 
-proto::MailboxAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
+proto::DiskAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
     if (flush_to_) {
         const SavePath to = *std::exchange(flush_to_, std::nullopt);
         return dump_(Dump::Flush, to.view());
@@ -270,7 +358,7 @@ proto::MailboxAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
             const SavePath shared = cd32_shared_save_path();
             const bool migrate = !vfs_.probe().file_exists(save_path_.view())
                 && read_exact(vfs_, shared.view(), kNvramBytes).has_value();
-            const proto::MailboxAct a = load_nvram_(
+            const proto::DiskAct a = load_nvram_(
                 migrate ? shared.view() : save_path_.view(),
                 now,
                 bulk
@@ -286,142 +374,160 @@ proto::MailboxAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
     return {};
 }
 
-proto::MailboxAct AkikoDrive::pushes_(Instant now, BulkBytes bulk) noexcept {
+proto::DiskAct AkikoDrive::pushes_(Instant now, BulkBytes bulk) noexcept {
     if (status_.akiko_rx_busy())
         return {};
     if (initialized_ == akiko::Handshake::Fresh) {
         initialized_ = akiko::Handshake::Greeted;
-        if (present_())
-            reply_(
-                std::array<std::byte, 2>{
-                    akiko::head_byte(akiko::Notify::MediaStatus),
-                    akiko::kMediaPresent
-                }
-            );
-    } else if (swap_absent_ && initialized_ == akiko::Handshake::Identified) {
-
-        reply_(
-            std::array<std::byte, 2>{
-                akiko::head_byte(akiko::Notify::MediaStatus),
-                akiko::kMediaAbsent
-            }
-        );
-        swap_absent_ = false;
-        swap_ready_ = now + kSwapSettle;
-    } else if (
-        media_push_pending_
-        && initialized_ == akiko::Handshake::Identified
-        && (!swap_ready_ || now >= *swap_ready_)
-    ) {
-        swap_ready_.reset();
-        reply_(
-            std::array<std::byte, 2>{
-                akiko::head_byte(akiko::Notify::MediaStatus),
-                present_() ? akiko::kMediaPresent : akiko::kMediaAbsent
-            }
-        );
         media_push_pending_ = false;
+        if (present_())
+            announce_(true);
+    } else if (swap_ == Swap::Removal) {
+        announce_(false);
+        swap_ = Swap::Settling;
+        arrival_at_ = now + kSwapSettle;
+    } else if (media_push_pending_ && (swap_ != Swap::Settling || now >= arrival_at_)) {
+        swap_ = Swap::None;
+        media_push_pending_ = false;
+        announce_(present_());
         toc_.build(tracks_());
-        toc_last_.reset();
+        if (present_())
+            spin_up_(now);
     } else if (
         initialized_ == akiko::Handshake::Identified
         && toc_.dripping()
+        && !spinning_up_(now)
         && (!toc_last_ || now - *toc_last_ >= kTocPeriod)
     ) {
         toc_last_ = now;
         if (const std::optional<akiko::SubqReply> e = toc_.next())
             reply_(e->bytes());
+        scan_tail_ = !toc_.dripping();
     }
-    return reply_act_(bulk);
+    return owed(bulk);
 }
 
-proto::MailboxAct AkikoDrive::cdda_(BulkBytes bulk) noexcept {
-    if (!cdda_play_ || paused_)
+proto::DiskAct AkikoDrive::notices_(Instant now, BulkBytes bulk) noexcept {
+    using akiko::PlayNotice;
+    if (status_.akiko_rx_busy() || initialized_ != akiko::Handshake::Identified)
+        return {};
+    switch (notice_) {
+        case PlayNotice::None:
+            return {};
+        case PlayNotice::Starting:
+            if (now < notify_at_)
+                return {};
+            playend_(akiko::PlayEnd::Playing);
+            break;
+        case PlayNotice::Settling:
+            notice_ = PlayNotice::Ended;
+            return {};
+        case PlayNotice::Ended:
+            playend_(akiko::PlayEnd::Ended);
+            playing_ = false;
+            break;
+        case PlayNotice::Failed:
+            playend_(akiko::PlayEnd::Error);
+            playing_ = false;
+            break;
+    }
+    notice_ = PlayNotice::None;
+    return owed(bulk);
+}
+
+proto::DiskAct AkikoDrive::cdda_(BulkBytes bulk) noexcept {
+    if (!cdda_play_ || paused_ || !status_.cdda_request())
         return {};
     if (!disc_) {
-        disarm_cdda_();
-        audio_timeout_ = akiko::AudioTimeout::kFailed;
+        cdda_play_.reset();
+        notice_ = akiko::PlayNotice::Failed;
         return {};
     }
-    if (!status_.cdda_request())
-        return {};
-    std::array<std::byte, svc::disc::kRawFrameBytes> buf{};
     const Lba lba = cdda_play_->next;
-    const bool read = disc_->read_audio(lba, buf, CdDisc::Gap::Previous);
-    pending_ = Pending::Audio;
-    if (!read) {
-        buf.fill(std::byte{});
-        disarm_cdda_();
-        audio_timeout_ = akiko::AudioTimeout::kFailed;
-        return cd_bus::write_swapped(cd_bridge::kCdda, buf, bulk);
+    const Lba end = cdda_play_->end;
+    if (tracks_().empty() || lba >= tracks_().back().start) {
+        cdda_play_.reset();
+        cdda_pos_ = lba;
+        notice_ = akiko::PlayNotice::Settling;
+        return {};
     }
+    std::array<std::byte, svc::disc::kRawFrameBytes> buf{};
+
+    if (!disc_->read_audio(lba, buf, CdDisc::Gap::Previous))
+        buf.fill(std::byte{});
+    pickup_.play(lba);
     cdda_play_->next = lba + proto::BlockCount{1};
-    cdda_q_pos_ = lba;
     akiko::Subcode sub = akiko::subcode_channels(tracks_(), lba);
     svc::disc::SubcodeInterleaver{}.shape(sub);
     subcode_owed_ = sub;
-    if (cdda_play_->next >= cdda_play_->end) {
-        cdda_q_pos_ = cdda_q_end_;
-        disarm_cdda_();
-        audio_timeout_ = akiko::AudioTimeout::kEnded;
+    if (cdda_play_->next >= end) {
+        cdda_play_.reset();
+        cdda_pos_ = end;
+        notice_ = akiko::PlayNotice::Settling;
     }
-    return cd_bus::write_swapped(cd_bridge::kCdda, buf, bulk);
+    pending_ = Pending::Audio;
+    return cd_bus::write_words(cd_bridge::kCdda, buf, bulk);
 }
 
-proto::MailboxAct AkikoDrive::sector_(BulkBytes bulk) noexcept {
-    if (!counter_ || !data_base_ || !disc_)
+proto::DiskAct AkikoDrive::sector_(Instant now, BulkBytes bulk) noexcept {
+    const std::optional<akiko::SectorCounter> counter = std::exchange(counter_, std::nullopt);
+
+    if (!counter || !read_ || !disc_ || !commands_.empty())
         return {};
-    const Lba lba = *data_base_ + counter_->offset();
+    const Lba asked = read_->base + read_->run.total(*counter);
+    if (read_->end && asked > *read_->end) {
+        read_.reset();
+        return {};
+    }
+
+    const bool at_end = read_->end && asked == *read_->end;
+    const Lba lba = at_end ? asked.wrapping_prev() : asked;
+    if (!CdDisc::data_at(tracks_(), lba)) {
+        if (at_end)
+            read_.reset();
+        return {};
+    }
     std::array<std::byte, svc::disc::kRawFrameBytes> buf{};
-    const svc::TrackCount real = real_tracks_();
-    const Lba lead_out = real > svc::TrackCount{}
-        ? infra::at_index(tracks_(), real.next_index()).start
-        : Lba{};
-    const auto push = [&]() {
-        counter_.reset();
-        return written_(cd_bus::write_words(cd_bridge::kAkikoSector, buf, bulk));
-    };
-    if (lead_out == Lba{} || lba >= lead_out)
-        return push();
-    for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
-        const Track& t = infra::at_index(tracks_(), i);
-        if (!CdDisc::holds(t, lba))
-            continue;
-        if (CdDisc::data(t))
-            break;
-
-        if (held_audio_.hit(lba, akiko::kAudioHold)) {
-            data_base_.reset();
-            playend_(akiko::PlayEnd::Ended);
-            return reply_act_(bulk);
-        }
+    const bool cached = prefetch_.holds(lba);
+    if (prefetch_.get(*disc_, lba, buf) != akiko::AkikoPrefetch::Got::Sector)
         return {};
-    }
-    if (prefetch_.get(*disc_, lba, buf) != akiko::AkikoPrefetch::Got::Sector) {
-        if (!read_retry_.hit(lba, akiko::kReadRetry))
-            return {};
-        buf.fill(std::byte{});
-    }
-    return push();
+
+    if (!cached || now < read_->from)
+        return {};
+    pickup_.read(lba);
+    akiko::Subcode sub = akiko::subcode_channels(tracks_(), lba);
+    svc::disc::SubcodeInterleaver{}.shape(sub);
+    subcode_owed_ = sub;
+    tally_.sectors.add();
+
+    pending_ = at_end ? Pending::LastSector : Pending::Write;
+    return cd_bus::write_words(cd_bridge::kAkikoSector, buf, bulk);
 }
 
-proto::MailboxAct AkikoDrive::command_(BulkBytes bulk) noexcept {
+proto::DiskAct AkikoDrive::command_(Instant now, BulkBytes bulk) noexcept {
+    if (commands_.empty())
+        return {};
+    if (status_.akiko_rx_busy() || toc_.dripping() || scan_tail_ || now < commands_held_to_) {
+        if (!std::exchange(front_deferred_, true))
+            tally_.deferred.add();
+        return {};
+    }
+    front_deferred_ = false;
     const std::optional<Command> c = commands_.pop();
     if (!c)
         return {};
     const std::span<const std::byte> bytes = infra::affine::first(std::span(c->bytes), c->len);
     const akiko::CommandByte head{std::to_integer<std::uint8_t>(bytes.front())};
-    if (const std::optional<infra::ByteCount> need = akiko::frame_bytes(head.opcode())) {
+    tally_.commands[head.tallied_as()].add();
+    const std::optional<infra::ByteCount> need = akiko::frame_bytes(head.opcode());
 
-        if (c->len < *need
-            || !akiko::FrameSum::of(infra::affine::first_clamped(bytes, *need)).holds())
-            cmd_bad_(*c, akiko::DriveStatus::kChecksum);
-        else
-            dispatch_(*c);
-    } else {
-        dispatch_(*c);
-    }
-    return reply_act_(bulk);
+    if (need
+        && (c->len < *need
+            || !akiko::FrameSum::of(infra::affine::first_clamped(bytes, *need)).holds()))
+        cmd_bad_(*c, akiko::DriveStatus::kChecksum);
+    else
+        dispatch_(*c, now);
+    return owed(bulk);
 }
 
 void AkikoDrive::reply_(std::span<const std::byte> payload) noexcept {
@@ -431,7 +537,7 @@ void AkikoDrive::reply_(std::span<const std::byte> payload) noexcept {
         reply_owed_ = r;
 }
 
-void AkikoDrive::dispatch_(const Command& c) noexcept {
+void AkikoDrive::dispatch_(const Command& c, Instant now) noexcept {
     using akiko::Opcode;
     const akiko::CommandByte head{std::to_integer<std::uint8_t>(c.bytes[0])};
     switch (head.opcode()) {
@@ -448,7 +554,7 @@ void AkikoDrive::dispatch_(const Command& c) noexcept {
             cmd_pause_(c, false);
             return;
         case Opcode::Multi:
-            cmd_multi_(c);
+            cmd_multi_(c, now);
             return;
         case Opcode::Led:
             cmd_led_(c);
@@ -484,9 +590,21 @@ void AkikoDrive::cmd_info_(const Command& c) noexcept {
     );
     reply_(r);
     initialized_ = akiko::Handshake::Identified;
-    media_push_pending_ = true;
-    toc_.build(tracks_());
-    toc_last_.reset();
+
+    if (!counts_resets_)
+        media_push_pending_ = true;
+}
+
+void AkikoDrive::announce_(bool present) noexcept {
+    reply_(
+        std::array<std::byte, 2>{
+            akiko::head_byte(akiko::Notify::MediaStatus),
+            present ? akiko::kMediaPresent : akiko::kMediaAbsent
+        }
+    );
+    if (tally_.media == infra::Tally{})
+        tally_.first_media = tally_.passes;
+    tally_.media.add();
 }
 
 void AkikoDrive::playend_(akiko::PlayEnd state) noexcept {
@@ -507,11 +625,9 @@ void AkikoDrive::cmd_stop_(const Command& c) noexcept {
         present_() ? akiko::DriveStatus::kPlayEnd.wire_byte()
                    : akiko::DriveStatus::kNoDisk.with(akiko::DriveStatus::kDoorClosed).wire_byte()
     };
-    playing_ = false;
-    paused_ = false;
-    data_base_.reset();
-    disarm_cdda_();
-    audio_timeout_.cancel_countdown();
+    if (present_())
+        flush_owed_ = true;
+    halt_();
     reply_(r);
 }
 
@@ -521,107 +637,80 @@ void AkikoDrive::cmd_pause_(const Command& c, bool pause) noexcept {
               .with(akiko::DriveStatus::kDoorClosed)
         : akiko::DriveStatus::kNoDisk.with(akiko::DriveStatus::kDoorClosed);
     const std::array<std::byte, 2> r{c.bytes[0], status.wire_byte()};
+    if (present_())
+        paused_ = pause;
     if (pause) {
-        toc_.disarm();
-        toc_last_.reset();
+        end_scan_();
+        notice_ = akiko::PlayNotice::None;
     }
-    paused_ = pause;
     reply_(r);
 }
 
-void AkikoDrive::cmd_multi_(const Command& c) noexcept {
+void AkikoDrive::cmd_multi_(const Command& c, Instant now) noexcept {
     std::array<std::byte, 2> r{c.bytes[0], akiko::DriveStatus::kPlayEnd.wire_byte()};
+    if (std::exchange(playing_, false)) {
+        cdda_play_.reset();
+        flush_owed_ = true;
+    }
+    paused_ = false;
+    const std::byte rate = infra::affine::from(std::span(c.bytes), kMultiRateAt).front();
+    pickup_.turn_at(
+        (rate & kDoubleSpeed) != std::byte{} ? SectorRate::kDouble : SectorRate::kSingle
+    );
     if (!present_()) {
         r[1] = akiko::DriveStatus::kDoorClosed.wire_byte();
         reply_(r);
         return;
     }
     const std::span<const std::byte> args = std::span(c.bytes).subspan(1);
-    const Lba s_msf = msf_frames(args.first<3>());
-    const bool seek_negative = s_msf < Lba{} + kRedBookPregap;
-    const Lba s_lba = s_msf - kRedBookPregap;
-    const Lba e_lba = msf_frames(args.subspan<3, 3>()) - kRedBookPregap;
-    play_start_ = s_lba;
-    const std::span<const Track> t = tracks_();
-    const svc::TrackCount real = real_tracks_();
+    constexpr Lba kFirst = Lba{} + kRedBookPregap;
+    const Lba start_msf = msf_frames(args.first<3>());
+    const Lba end_msf = msf_frames(args.subspan<3, 3>());
+
+    const std::optional<Lba> start = start_msf < kFirst ? std::nullopt
+                                                        : std::optional{start_msf - kRedBookPregap};
+    const std::optional<Lba> end = end_msf < kFirst ? std::nullopt
+                                                    : std::optional{end_msf - kRedBookPregap};
     const std::byte mode = infra::affine::from(std::span(c.bytes), kMultiModeAt).front();
     if ((mode & kDataRead) != std::byte{}) {
+        halt_();
+        if (start)
+            read_ = DataRead{
+                .from = now + pickup_.seek_time(*start, speed_),
+                .base = *start,
+                .end = end
+            };
+        r[1] = akiko::DriveStatus::kPlayStarted.wire_byte();
+    } else if (!start) {
 
-        bool audio = false;
-        bool past = false;
-        if (!seek_negative && disc_) {
-            const Lba lead_out = real > svc::TrackCount{}
-                ? infra::at_index(t, real.next_index()).start
-                : Lba{};
-            past = lead_out != Lba{} && s_lba >= lead_out;
-            for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
-                if (past)
-                    break;
-                const Track& row = infra::at_index(t, i);
-                if (CdDisc::holds(row, s_lba)) {
-                    audio = !CdDisc::data(row);
-                    break;
-                }
-                if (real.contains(i + svc::TrackCount{1})
-                    && s_lba >= row.end
-                    && s_lba < infra::at_index(t, i + svc::TrackCount{1}).start) {
-                    audio = !CdDisc::data(infra::at_index(t, i + svc::TrackCount{1}));
-                    break;
-                }
-            }
-        }
-        if (audio) {
-            data_base_.reset();
-            r[1] = akiko::DriveStatus::kPlayEnd.with(akiko::DriveStatus::kDoorClosed).wire_byte();
-        } else if (past) {
-            data_base_.reset();
-            r[1] = akiko::DriveStatus::kPlayStarted.wire_byte();
-        } else {
-            data_base_ = s_lba;
-            paused_ = false;
-            r[1] = akiko::DriveStatus::kPlayStarted.wire_byte();
-        }
-    } else if (seek_negative) {
-
-        data_base_.reset();
-        playing_ = false;
-        paused_ = false;
+        halt_();
+        end_scan_();
         toc_.arm();
-        toc_last_.reset();
-        r[1] = akiko::DriveStatus::kPlayEnd.wire_byte();
     } else {
-        data_base_.reset();
-        playing_ = true;
-        paused_ = false;
+        read_.reset();
+        end_scan_();
         r[1] = akiko::DriveStatus::kPlayCommandStarting.wire_byte();
-        audio_timeout_ = akiko::AudioTimeout::countdown(akiko::kPlayStartPasses);
-        bool valid = false;
-        if (e_lba > s_lba) {
-            for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
-                if (CdDisc::holds(infra::at_index(t, i), s_lba)) {
-                    valid = !CdDisc::data(infra::at_index(t, i));
-                    break;
-                }
-            }
-        }
-        if (valid) {
-
-            const bool same = cdda_play_
-                && cdda_play_->end == e_lba
-                && cdda_play_->next >= s_lba
-                && cdda_play_->next < e_lba;
-            if (!same) {
-                cdda_play_ = CddaPlay{.next = s_lba, .end = e_lba};
-                cdda_q_pos_ = s_lba;
-            }
-            cdda_q_end_ = e_lba;
-        } else {
-            disarm_cdda_();
-            audio_timeout_ = akiko::AudioTimeout::kFailed;
-            playing_ = false;
-        }
+        play_(*start, end, now);
     }
     reply_(r);
+}
+
+void AkikoDrive::play_(Lba start, std::optional<Lba> end, Instant now) noexcept {
+    cdda_play_.reset();
+    if (!audio_at_(start)) {
+        notice_ = akiko::PlayNotice::Failed;
+        return;
+    }
+    playing_ = true;
+    pickup_.play(start);
+    if (!end || *end <= start) {
+        cdda_pos_ = start;
+        notice_ = akiko::PlayNotice::Settling;
+        return;
+    }
+    cdda_play_ = CddaPlay{.next = start, .end = *end};
+    notice_ = akiko::PlayNotice::Starting;
+    notify_at_ = now + kPlayNotify;
 }
 
 void AkikoDrive::cmd_led_(const Command& c) noexcept {
@@ -635,48 +724,12 @@ void AkikoDrive::cmd_led_(const Command& c) noexcept {
 
 void AkikoDrive::cmd_subq_(const Command& c) noexcept {
     const akiko::CommandByte head{std::to_integer<std::uint8_t>(c.bytes[0])};
-    std::optional<Lba> cur{};
-    if (disc_) {
-        if (data_base_) {
-            cur = *data_base_ + (counter_ ? counter_->offset() : proto::BlockCount{});
-        } else if (playing_ && cdda_q_pos_) {
-            Lba at = *cdda_q_pos_;
-            const bool near_end = cdda_q_end_
-                && *cdda_q_end_ > Lba{}
-                && (at > *cdda_q_end_ || *cdda_q_end_ - at < kSubqEndSnap);
-            if (near_end)
-                at = *cdda_q_end_;
-            cur = at;
-        } else if (playing_ && play_start_ > Lba{}) {
-            cur = play_start_;
-        }
-    }
-    if (!cur) {
+    if (!disc_ || !playing_) {
         reply_(akiko::SubqReply::unknown(head).bytes());
         return;
     }
-    const std::span<const Track> t = tracks_();
-    const svc::TrackCount real = real_tracks_();
-    svc::TrackIndex idx{};
-    for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
-        const Track& row = infra::at_index(t, i);
-        const Lba end = infra::at_index(t, i + svc::TrackCount{1}).start;
-        if (*cur >= row.start && *cur < end) {
-            idx = i;
-            break;
-        }
-    }
-    const Track& tr = infra::at_index(t, idx);
-    const proto::BlockCount into = *cur >= tr.start ? *cur - tr.start : proto::BlockCount{};
-    const svc::disc::QChannel q = svc::disc::QChannel::of_track(
-        CdDisc::q_control(tr),
-        tr.number,
-        svc::disc::QTimes{
-            svc::Msf::of_lba_bcd_masked(Lba{} + into + kRedBookPregap),
-            svc::Msf::of_lba_bcd_masked(*cur + kRedBookPregap)
-        }
-    );
-    reply_(akiko::SubqReply::of(head, q).bytes());
+    const Lba at = cdda_play_ ? cdda_play_->next : cdda_pos_;
+    reply_(akiko::SubqReply::of(head, akiko::q_position(tracks_(), at)).bytes());
 }
 
 void AkikoDrive::cmd_bad_(const Command& c, akiko::DriveStatus err) noexcept {
@@ -688,7 +741,7 @@ void AkikoDrive::cmd_bad_(const Command& c, akiko::DriveStatus err) noexcept {
     reply_(r);
 }
 
-proto::MailboxAct AkikoDrive::load_nvram_(
+proto::DiskAct AkikoDrive::load_nvram_(
     std::string_view path,
     Instant now,
     BulkBytes bulk
@@ -709,7 +762,7 @@ proto::MailboxAct AkikoDrive::load_nvram_(
     return written_(cd_bus::write_words(cd_bridge::kAkikoNvram, *image, bulk));
 }
 
-proto::MailboxAct AkikoDrive::dump_(Dump why, std::string_view path) noexcept {
+proto::DiskAct AkikoDrive::dump_(Dump why, std::string_view path) noexcept {
     dump_for_ = why;
     (void)dump_path_.assign(path);
     pending_ = Pending::NvramDump;

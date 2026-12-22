@@ -5,21 +5,32 @@
 
 #include "cores/core_adopt.h"
 #include "cores/ide/ide_poll.h"
+#include "cores/minimig/cd_decl.h"
 #include "cores/minimig/floppy_poll.h"
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_fact.h"
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/mounted_path.h"
 #include "infra/byte_view.h"
+#include "proto/disk_notice.h"
 #include "proto/disk_protocol.h"
 #include "proto/link/link.h"
+#include "proto/uio_opcodes.h"
 
 namespace mister::cores::minimig {
 
 Ex<void> MinimigCore::do_adopt(const CoreAdopt&) {
     TASTY_SEAT_BODY(MinimigCore);
-    if (!floppy_port_() || !ide_port_())
+    if (!floppy_port_() || !ide_port_() || !cd_port_())
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
+    options_.set_cd_hardware(probe_cd_hardware_());
     return {};
+}
+
+bool MinimigCore::probe_cd_hardware_() const noexcept {
+    proto::link::Link link{host().link};
+    const Ex<hal::LinkWord> reply = link.command(proto::UioOp::GetVmode);
+    return reply && *reply == hal::LinkWord{1};
 }
 
 infra::OptRef<IDiskPort> MinimigCore::floppy_port_() const noexcept {
@@ -30,6 +41,10 @@ infra::OptRef<IDiskPort> MinimigCore::ide_port_() const noexcept {
     return host().disk[proto::DiskProtocol::Ide];
 }
 
+infra::OptRef<IDiskPort> MinimigCore::cd_port_() const noexcept {
+    return host().disk[proto::DiskProtocol::AmigaCd];
+}
+
 void MinimigCore::service_kick() noexcept {
     TASTY_SEAT_BODY(MinimigCore);
     proto::link::Link link{host().link};
@@ -37,6 +52,8 @@ void MinimigCore::service_kick() noexcept {
         port->service_rt(link, kFloppyPoll);
     if (const auto port = ide_port_())
         port->service_rt(link, ide::kTwoChannelIdePoll);
+    if (const auto port = cd_port_())
+        port->service_rt(link, cd_decl::kCdPoll);
 }
 
 MountState MinimigCore::mount_slot(proto::SlotIndex slot, std::string_view path) {
@@ -98,6 +115,29 @@ Ex<RowsMoved> MinimigCore::on_apply_load_facts(
                 cfg_.set_ntsc(false);
                 moved = RowsMoved::Yes;
                 break;
+            case MinimigFact::BindCdDrives:
+                bind_cd_drives_();
+                break;
+            case MinimigFact::CdReset:
+                if (const auto port = cd_port_())
+                    port->order_notice(proto::DiskNotice::Reset);
+                break;
+            case MinimigFact::PresetCd32Whole:
+                apply_start_preset_(MinimigConfig::Preset::Cd32, MinimigConfig::kWholeKickstart);
+                moved = RowsMoved::Yes;
+                break;
+            case MinimigFact::PresetCd32Split:
+                apply_start_preset_(MinimigConfig::Preset::Cd32, proto::FileSize{});
+                moved = RowsMoved::Yes;
+                break;
+            case MinimigFact::PresetCdtvWhole:
+                apply_start_preset_(MinimigConfig::Preset::Cdtv, MinimigConfig::kWholeKickstart);
+                moved = RowsMoved::Yes;
+                break;
+            case MinimigFact::PresetCdtvSplit:
+                apply_start_preset_(MinimigConfig::Preset::Cdtv, proto::FileSize{});
+                moved = RowsMoved::Yes;
+                break;
             case MinimigFact::kCount:
                 return std::unexpected(Error{Errc::bad_format, ERR_SITE(), fact});
         }
@@ -126,6 +166,43 @@ void MinimigCore::bind_hard_disks_() noexcept {
             disk.unit,
             cfg_.unit_enabled(disk.drive) ? cfg_.drive_image(disk.drive) : std::string_view{}
         );
+}
+
+void MinimigCore::bind_cd_drives_() noexcept {
+    order_cd_speed_();
+    for (const CdDriveRow& drive : kCdDrives)
+        bind_cd_drive_(drive);
+}
+
+void MinimigCore::order_cd_speed_() noexcept {
+    if (const auto port = cd_port_())
+        port->order_speed(cfg_.ext_cfg().cd_speed());
+}
+
+void MinimigCore::bind_cd_drive_(const CdDriveRow& drive) noexcept {
+    const infra::OptRef<IDiskPort> port = cd_port_();
+    if (!port)
+        return;
+    port->order_bind(
+        drive.unit,
+        cfg_.unit_mode(drive.drive) != MinimigConfig::UnitMode::Off ? cfg_.drive_image(drive.drive)
+                                                                    : std::string_view{}
+    );
+}
+
+void MinimigCore::apply_start_preset_(
+    MinimigConfig::Preset preset,
+    proto::FileSize kickstart
+) noexcept {
+    cfg_.apply(preset, kickstart);
+    bind_cd_drives_();
+}
+
+Ex<void> MinimigCore::on_osd_opened() {
+    TASTY_SEAT_BODY(MinimigCore);
+    if (const auto port = cd_port_())
+        port->order_notice(proto::DiskNotice::OsdShown);
+    return {};
 }
 
 Ex<void> MinimigCore::apply(ConfigBlob value) {
@@ -160,6 +237,10 @@ Ex<void> MinimigCore::on_mount(proto::IoIndex slot, const MountedPath& image) {
     } else if (const std::optional<HardDisk> disk = hard_disk_on(slot)) {
 
         cfg_.set_drive_image(disk->drive, image.path);
+    } else if (const std::optional<CdDriveRow> cd = cd_drive_on(slot)) {
+
+        cfg_.set_drive_image(cd->drive, image.path);
+        bind_cd_drive_(*cd);
     } else {
 
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));

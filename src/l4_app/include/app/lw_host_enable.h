@@ -66,6 +66,8 @@ public:
 
     [[nodiscard]] Ex<void> take() noexcept;
 
+    [[nodiscard]] bool taken() const noexcept { return taken_; }
+
     void arm_lines() noexcept;
 
     [[nodiscard]] Ex<void> confirm() noexcept;
@@ -94,6 +96,7 @@ private:
     hal::EntryMask linked_{};
     hal::EntryMask lines_{};
     bool any_ = false;
+    bool taken_ = false;
     bool unmapped_ = false;
 };
 

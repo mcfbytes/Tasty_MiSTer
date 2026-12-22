@@ -22,6 +22,7 @@
 #include "app/trial.h"
 #include "app/video_pump.h"
 #include "proto/types.h"
+#include "svc/config/menu_confirm.h"
 #include "svc/ini_catalog.h"
 #include "ui/connect_port.h"
 #include "ui/connect_text.h"
@@ -42,22 +43,19 @@ namespace {
 
 using app::hd::IconId;
 
-constexpr svc::SettingNumber kSwapConfirmOn{1};
-
 bool user_tap_skips(PageId top) noexcept {
     return top == PageId::HdDefineWizard || top == PageId::JoyMap;
 }
 
 }
 
-app::hd::PageDescription::Confirm UiRound::confirm_face(const PageContext& ctx) {
-    using Confirm = app::hd::PageDescription::Confirm;
+svc::MenuConfirm UiRound::confirm_face(const PageContext& ctx) {
     const SettingAccess access{ctx.settings, ctx.clock, infra::OptRef<ConfirmLaunch>{}};
     if (!access.port())
-        return Confirm::South;
+        return svc::MenuConfirm::East;
     const std::optional<svc::SettingNumber> swap = access.current(svc::SettingId::MenuSwapConfirm)
                                                        .as_number();
-    return swap == kSwapConfirmOn ? Confirm::East : Confirm::South;
+    return swap ? svc::menu_confirm_of(*swap) : svc::MenuConfirm::East;
 }
 
 app::hd::HdStatusSlots UiRound::header_slots(const HeaderFacts& facts) noexcept {

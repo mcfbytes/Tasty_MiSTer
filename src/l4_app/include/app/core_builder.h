@@ -22,6 +22,9 @@
 #include "app/lw_host_enable.h"
 #include "app/lw_lend_set.h"
 #include "app/lw_osd.h"
+#include "app/disk_words.h"
+#include "app/lw_words.h"
+#include "app/stage_words.h"
 #include "app/ocram_host_enable.h"
 #include "app/ocram_lane_writer.h"
 #include "app/ocram_osd.h"
@@ -30,6 +33,7 @@
 #include "app/board_lw_reach.h"
 #include "app/lw_reach.h"
 #include "app/lw_sector.h"
+#include "app/lw_stage.h"
 #include "app/lw_sys.h"
 #include "app/mount_slot.h"
 #include "app/osd_grant.h"
@@ -39,6 +43,8 @@
 #include "app/park_receipt.h"
 #include "app/sector_grant.h"
 #include "app/sector_route.h"
+#include "app/stage_grant.h"
+#include "app/stage_route.h"
 #include "app/sys_grant.h"
 #include "app/sys_route.h"
 #include "cores/core_manifest.h"
@@ -62,7 +68,9 @@
 #include "proto/axi_lw_decl.h"
 #include "proto/build_generation.h"
 #include "proto/irq_binding.h"
+#include "proto/select_use.h"
 #include "proto/link/lane_block_decl.h"
+#include "proto/link/words_block_decl.h"
 #include "proto/link_op.h"
 #include "proto/link/sys_directory_image.h"
 #include "proto/session_terms.h"
@@ -122,14 +130,22 @@ public:
         infra::OptRef<xthread::WakeFlag> wake{};
     };
 
+    struct StageCells {
+        StageGrantCell& grant;
+        const StageLeaseCell& lease;
+        infra::OptRef<xthread::WakeFlag> wake{};
+    };
+
     using SectorLend = LwBlockLend<LwSector, SectorCells>;
     using OsdLend = LwBlockLend<LwOsd, OsdCells>;
     using OcramOsdLend = LwBlockLend<OcramOsd, OsdCells>;
     using OcramSectorLend = LwBlockLend<OcramSector, SectorCells>;
     using SysLend = LwBlockLend<LwSys, SysCells>;
     using PadLend = LwBlockLend<LwPad, PadCells>;
+    using StageLend = LwBlockLend<LwStage, StageCells>;
 
-    using LwLends = LwLendSet<SectorLend, OcramSectorLend, OsdLend, OcramOsdLend, SysLend, PadLend>;
+    using LwLends =
+        LwLendSet<SectorLend, OcramSectorLend, OsdLend, OcramOsdLend, SysLend, PadLend, StageLend>;
 
     struct Wiring {
         CoreBay& bay;
@@ -147,6 +163,7 @@ public:
         std::optional<OsdCells> osds{};
         std::optional<SysCells> sys{};
         std::optional<PadCells> pads{};
+        std::optional<StageCells> stages{};
 
         infra::OptRef<ILwReach> lw_reach{};
     };
@@ -301,6 +318,21 @@ public:
 
     [[nodiscard]] const PadLend& pad() const noexcept { return lends_.get<PadLend>(); }
 
+    [[nodiscard]] infra::OptRef<StageWords> stage_words() noexcept {
+        return stage_ ? infra::OptRef<StageWords>{*stage_} : infra::OptRef<StageWords>{};
+    }
+
+    [[nodiscard]] static Ex<LwWords> grant_words(
+        const Directory& dir,
+        const proto::AxiLwDecl& decl
+    ) noexcept;
+
+    [[nodiscard]] StageLend& stage() noexcept { return lends_.get<StageLend>(); }
+
+    [[nodiscard]] const StageLend& stage() const noexcept { return lends_.get<StageLend>(); }
+
+    [[nodiscard]] static Ex<LwStage> grant_stage(const StageWords& words) noexcept;
+
     [[nodiscard]] LwLends& lends() noexcept { return lends_; }
 
     [[nodiscard]] const LwLends& lends() const noexcept { return lends_; }
@@ -345,6 +377,28 @@ private:
 
     [[nodiscard]] bool served_(proto::DirEntryKind kind) noexcept;
 
+    void grant_words_(
+        std::span<const proto::AxiLwDecl> lw,
+        FabricGeneration fabric_gen,
+        proto::BuildGeneration gen,
+        hal::LwPresence lw_presence
+    ) noexcept;
+
+    void carve_stage_() noexcept;
+
+    void release_stage_() noexcept;
+
+    void grant_stage_(FabricGeneration fabric_gen, proto::BuildGeneration gen) noexcept;
+
+    void carve_disks_(BuiltCore& slot) noexcept;
+
+    void home_disks_(BuiltCore& slot) noexcept;
+
+    [[nodiscard]] std::optional<RtWord> carve_rt_(
+        proto::WordRole role,
+        proto::WordDir dir
+    ) noexcept;
+
     void grant_pad_(
         std::span<const proto::AxiLwDecl> lw,
         const cores::CoreProfile& profile,
@@ -382,9 +436,14 @@ private:
 
     void grant_ocram_osd_(FabricGeneration fabric_gen, proto::BuildGeneration gen) noexcept;
 
-    void grant_ocram_lane_(std::span<const proto::IrqBinding> irqs) noexcept;
+    void grant_ocram_lane_(
+        std::span<const proto::IrqBinding> irqs,
+        const proto::SelectUses& selects
+    ) noexcept;
     void drop_ocram_lane_() noexcept;
-    [[nodiscard]] OcramFrameGrant grant_frame_lane_() const noexcept;
+    [[nodiscard]] OcramFrameGrant grant_frame_lane_(
+        const proto::SelectUses& selects
+    ) const noexcept;
 
     void grant_ocram_sector_(
         std::span<const proto::IrqBinding> irqs,
@@ -447,6 +506,8 @@ private:
 
     DirReads dir_reads_{};
     std::optional<proto::link::LaneBlockDecl> lane_{};
+    std::optional<LwWords> words_{};
+    std::optional<StageWords> stage_{};
 
     BayCounts counts_{};
     BayCountsCell counts_cell_{};

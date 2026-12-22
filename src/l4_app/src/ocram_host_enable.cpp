@@ -264,7 +264,7 @@ const char* OcramHostEnable::lane_rings_(const ocram::ControlPage& page, Session
         return "C_STATE faulted";
     const std::optional<ocram::LaneShape> shape = page.c_k_lane();
     if (!shape)
-        return "C_K[9] names no FPGA select";
+        return "C_K[9] names no select";
     got.lane = *ring;
     got.lane_shape = shape;
     return nullptr;

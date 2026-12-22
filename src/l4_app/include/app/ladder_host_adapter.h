@@ -16,6 +16,7 @@
 #include "app/input/held_keys_cell.h"
 #include "app/ini_parse.h"
 #include "app/link_tx_channel.h"
+#include "app/lw_stage_endpoint.h"
 #include "app/load_belt.h"
 #include "app/mount_status_cell.h"
 #include "app/ocram_lane_writer.h"
@@ -84,6 +85,8 @@ public:
 
         infra::OptRef<OcramLaneWriter> lane{};
 
+        infra::OptRef<LwStageEndpoint> stage{};
+
         std::optional<EventQueue<SeatTag::Main>::Producer> events{};
     };
 
@@ -150,6 +153,10 @@ public:
     [[nodiscard]] bool off_link() const noexcept override;
     [[nodiscard]] Ex<proto::FileSize> send_off_link(std::span<const std::uint8_t> bytes) override;
     [[nodiscard]] bool end_off_link() override;
+
+    [[nodiscard]] cores::IStagedCopy* stager() noexcept override;
+
+    [[nodiscard]] bool stage_waiting() const noexcept;
 
 private:
     void publish_closed_() noexcept;

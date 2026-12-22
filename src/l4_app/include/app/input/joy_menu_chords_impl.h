@@ -5,7 +5,7 @@
 
 #include "app/input/joy_menu_chords.h"
 #include "proto/link/joystick_port.h"
-#include "svc/input/input_rules_cell.h"
+#include "svc/config/menu_confirm.h"
 
 namespace mister::app::input {
 
@@ -91,9 +91,9 @@ void JoyMenuChords::publish_joy_menu(
     using namespace detail;
     const bool osd_visible = raises_osd_gate(focus);
 
-    const bool east = confirm_ == svc::input::MenuConfirm::East;
-    const svc::JoyMask now = east ? confirm_swapped(r.menu_buttons) : r.menu_buttons;
-    const svc::JoyMask prev = east ? confirm_swapped(prev_menu) : prev_menu;
+    const bool swapped = confirm_ == svc::MenuConfirm::South;
+    const svc::JoyMask now = swapped ? confirm_swapped(r.menu_buttons) : r.menu_buttons;
+    const svc::JoyMask prev = swapped ? confirm_swapped(prev_menu) : prev_menu;
     prev_menu = r.menu_buttons;
     if (launcher_keys_)
         launcher_keys_->pad(slot, r.menu_buttons);

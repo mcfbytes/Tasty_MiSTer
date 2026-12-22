@@ -98,7 +98,8 @@ namespace {
 
 [[nodiscard]] CoreBuilder builder_over(
     const SessionOwner::Link& link,
-    infra::OptRef<OcramLaneWriter> lane
+    infra::OptRef<OcramLaneWriter> lane,
+    CoreBuilder::StageCells stages
 ) noexcept {
     const CoreBuilder::Wiring wiring{
         .bay = link.factory.bay,
@@ -114,6 +115,7 @@ namespace {
         .osds = link.factory.osds,
         .sys = link.factory.sys,
         .pads = link.factory.pads,
+        .stages = stages,
         .lw_reach = link.board.lw_reach
     };
     return link.factory.doorbell_source
@@ -206,6 +208,11 @@ SessionOwner::Link OwnerBorrows::link() const noexcept {
 }
 
 constexpr infra::ParkTimeout kLastOrderRetryMs{1};
+
+constexpr infra::ParkTimeout kLendRetryMs{10};
+constexpr std::chrono::milliseconds kLendWaitBound{9'000};
+
+constexpr infra::ParkTimeout kStagePollMs{10};
 
 constexpr infra::ParkTimeout kPieceRetryMs{5};
 
@@ -329,6 +336,15 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{inbox_}
           }
       ),
+      stage_(
+          LwStageEndpoint::Wiring{
+              .grant = stage_grant_,
+              .route = stage_route_,
+              .lease = stage_lease_,
+              .map = window_map_,
+              .aperture = aperture_
+          }
+      ),
       belt_(
           RungEdges{
               .inbox = inbox_,
@@ -387,10 +403,15 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
               .vfs = infra::OptRef<const svc::Vfs>{link.storage.vfs},
               .aperture = link.board.aperture,
               .lane = infra::OptRef{download_lane_},
+              .stage = infra::OptRef{stage_},
               .events = owner_events_
           }
       ),
-      builder_(builder_over(link, infra::OptRef{download_lane_})),
+      builder_(builder_over(
+          link,
+          infra::OptRef{download_lane_},
+          CoreBuilder::StageCells{.grant = stage_grant_, .lease = stage_lease_}
+      )),
       osd_mask_cell_(link.services.osd_mask_cell),
       menu_focus_cell_(link.services.menu_focus_cell),
       director_(director_over(link, save_director_cell_)),
@@ -501,7 +522,8 @@ SessionOwner::Diagnostics SessionOwner::diagnostics() const noexcept {
         tally_.fallback_cell,
         windows_.cell(),
         tally_.doorbell,
-        director
+        director,
+        stage_route_
     };
 }
 
@@ -567,6 +589,7 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
     switch (step) {
         case S::Reap:
             builder_.reap();
+            stage_.serve();
             return 0u;
         case S::Scripts:
             scripts_.pump();
@@ -643,37 +666,72 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
 }
 
 void SessionOwner::program_() {
+    if (lend_wait_)
+        return resume_lend_wait_();
     if (rebooting_() && switch_.switch_standing() && !switch_.last_order_owed())
         end_rebooting_switch_();
     const auto b = switch_.try_program(*this);
 
-    const bool linked = b
-        && b->program != CoreSwitch::Programmed::Failed
-        && (!link_stands_by_() || rearm_link_(switch_.bind_generation()));
-    if (b && !rebooting_()) {
+    if (!b)
+        return;
+
+    LendAnswer lend{};
+    if (b->program != CoreSwitch::Programmed::Failed && link_stands_by_())
+        lend = rearm_link_(switch_.bind_generation());
+    if (!rebooting_()) {
         phase_edge_(
             b->opened == CoreSwitch::Barrier::Opened::Expired ? phase::Stimulus::PauseExpired
                                                               : phase::Stimulus::ParkComplete
         );
+        if (lend.kind == LendAnswer::Kind::Pending) {
+            lend_wait_ = LendWait{
+                .gen = switch_.bind_generation(),
+                .bound = os::Deadline::in(clock_, kLendWaitBound),
+                .barrier = *b,
+                .arg = {}
+            };
+            return;
+        }
+    } else if (lend.kind == LendAnswer::Kind::Pending) {
+        lend = LendAnswer{LendAnswer::Kind::Refused, Errc::link_absent};
+    }
+    settle_program_(*b, lend, !rebooting_());
+}
+
+void SessionOwner::settle_program_(const CoreSwitch::Barrier& b, LendAnswer lend, bool fire_edge) {
+    const bool unlinked = lend.kind == LendAnswer::Kind::Refused;
+    if (fire_edge) {
 
         phase::Facts f = facts_of(switch_, negotiated_, reboot_, Errc::negotiation);
         f.bound = os::Deadline::in(clock_, start_bound_);
-        const phase::Stimulus on = b->program == CoreSwitch::Programmed::Failed
+        const phase::Stimulus on = b.program == CoreSwitch::Programmed::Failed
             ? phase::Stimulus::ProgramFailed
-            : !linked ? phase::Stimulus::ProgramUnlinked
-                      : phase::Stimulus::ProgramOk;
+            : unlinked ? phase::Stimulus::ProgramUnlinked
+                       : phase::Stimulus::ProgramOk;
         judge_(phase_.take(on, f), on);
     }
-    if (!b || b->program == CoreSwitch::Programmed::Failed)
+    if (b.program == CoreSwitch::Programmed::Failed)
         return;
 
-    if (!linked) {
-        switch_.end(
-            proto::LinkOp::AbortSwitch{.why = Errc::link_absent, .gen = switch_.bind_generation()}
-        );
+    if (unlinked) {
+        switch_.end(proto::LinkOp::AbortSwitch{.why = lend.why, .gen = switch_.bind_generation()});
         return;
     }
     release_and_await_identity_(switch_.bind_generation());
+}
+
+void SessionOwner::resume_lend_wait_() {
+    LendAnswer a = rearm_link_(lend_wait_->gen);
+    if (a.kind == LendAnswer::Kind::Pending && lend_wait_->bound.expired(clock_))
+        a = LendAnswer{LendAnswer::Kind::Refused, Errc::fabric_memory};
+    if (a.kind == LendAnswer::Kind::Pending)
+        return;
+    const LendWait done = *lend_wait_;
+    lend_wait_.reset();
+    if (done.barrier)
+        settle_program_(*done.barrier, a, !rebooting_());
+    else
+        finish_boot_start_(done.arg, a);
 }
 
 void SessionOwner::swap_launcher_() {
@@ -1306,12 +1364,26 @@ void SessionOwner::start_boot(const BootStart& start) {
     const CoreSwitch::StepArg arg = switch_.step_arg(switch_.program_at_boot(*this));
     switch_.latch_step_arg(arg);
 
-    const bool lent = arg.loaded
-        && link_stands_by_()
-        && rearm_link_(proto::BindGeneration{kBootGen});
-    if (arg.loaded && link_stands_by_() && !lent) {
+    LendAnswer lend{};
+    if (arg.loaded && link_stands_by_())
+        lend = rearm_link_(proto::BindGeneration{kBootGen});
+    if (lend.kind == LendAnswer::Kind::Pending) {
+        lend_wait_ = LendWait{
+            .gen = proto::BindGeneration{kBootGen},
+            .bound = os::Deadline::in(clock_, kLendWaitBound),
+            .barrier = std::nullopt,
+            .arg = arg
+        };
+        return;
+    }
+    finish_boot_start_(arg, lend);
+}
+
+void SessionOwner::finish_boot_start_(const CoreSwitch::StepArg& arg, LendAnswer lend) {
+    const bool lent = lend.kind == LendAnswer::Kind::Lent && arg.loaded && link_stands_by_();
+    if (lend.kind == LendAnswer::Kind::Refused) {
         phase_edge_(phase::Stimulus::ProgramUnlinked);
-        end_boot_unlinked_();
+        end_boot_unlinked_(lend.why);
         publish_fabric_();
         return;
     }
@@ -2217,24 +2289,45 @@ void SessionOwner::finish_core_made_() noexcept {
         const cores::ConfigSlot slot{};
         if (saves_.load_slot(slot, CorrelationTag{}) == SlotLoad::Bound
             && boots
-            && !ladder_.live()
-            && arm_restore_ladder_(saves_.slot_rel(slot))) {
+            && !ladder_.live()) {
+            if (!bind_stage_for_ladder_())
+                return;
+            if (arm_restore_ladder_(saves_.slot_rel(slot))) {
 
-            per_start_.boot_restore = BootRestore::Laddered;
-            return;
+                per_start_.boot_restore = BootRestore::Laddered;
+                return;
+            }
         }
     }
     order_session_up_();
+}
+
+bool SessionOwner::take_lw_enable_() noexcept {
+    if (builder_.lw_enable().taken())
+        return true;
+    if (auto took = builder_.lw_enable().take(); !took) {
+        end_bridge_session_();
+        return false;
+    }
+    return true;
+}
+
+bool SessionOwner::bind_stage_for_ladder_() noexcept {
+    if (rebooting_() || !builder_.stage().built_as(builder_.generation()))
+        return true;
+    if (!take_lw_enable_())
+        return false;
+    builder_.stage().raise(builder_.generation());
+    stage_.serve();
+    return true;
 }
 
 void SessionOwner::order_session_up_() noexcept {
     if (rebooting_())
         return refuse_rebooting_(phase::Stimulus::SessionUp);
 
-    if (auto took = builder_.lw_enable().take(); !took) {
-        end_bridge_session_();
+    if (!take_lw_enable_())
         return;
-    }
 
     saves_.publish_slot_previews();
     const std::vector<RememberedFile> remembered = read_remembered_files_();
@@ -2282,6 +2375,11 @@ void SessionOwner::order_session_up_() noexcept {
     builder_.sys().raise(builder_.generation());
 
     builder_.pad().raise(builder_.generation());
+
+    if (builder_.stage().lent() != builder_.generation()) {
+        builder_.stage().raise(builder_.generation());
+        stage_.serve();
+    }
 
     builder_.lw_enable().arm_lines();
     if (auto held = builder_.lw_enable().confirm(); !held) {
@@ -2784,31 +2882,35 @@ void SessionOwner::forget_core() noexcept {
     forget_core_();
 }
 
-bool SessionOwner::rearm_link_(proto::BindGeneration gen) noexcept {
+SessionOwner::LendAnswer SessionOwner::rearm_link_(proto::BindGeneration gen) noexcept {
+    using Kind = LendAnswer::Kind;
     if (!link_lender_)
-        return false;
+        return LendAnswer{Kind::Refused, Errc::link_absent};
     const auto lent = link_lender_->lend();
-    if (!lent)
-        return false;
+    if (!lent) {
+        if (lent.error().code == Errc::would_block)
+            return LendAnswer{Kind::Pending};
+        return LendAnswer{
+            Kind::Refused,
+            lent.error().code == Errc::fabric_memory ? Errc::fabric_memory : Errc::link_absent
+        };
+    }
     if (order_refusable_(proto::LinkOp::RearmLink{.reach = *lent, .gen = gen})) {
         granted_ = gen;
-        return true;
+        return LendAnswer{Kind::Lent};
     }
 
     link_lender_->withdraw();
-    return false;
+    return LendAnswer{Kind::Refused, Errc::link_absent};
 }
 
 bool SessionOwner::link_stands_by_() const noexcept {
     return link_standing_ == hal::LinkStanding::StandsBy;
 }
 
-void SessionOwner::end_boot_unlinked_() noexcept {
+void SessionOwner::end_boot_unlinked_(Errc why) noexcept {
     if (!order_refusable_(
-            proto::LinkOp::AbortSwitch{
-                .why = Errc::link_absent,
-                .gen = proto::BindGeneration{kBootGen}
-            }
+            proto::LinkOp::AbortSwitch{.why = why, .gen = proto::BindGeneration{kBootGen}}
         ))
         refuse_boot_order("BOOT ORDER: the ring refused AbortSwitch(link_absent)");
 }
@@ -2879,6 +2981,7 @@ void SessionOwner::parkless_teardown() {
     TASTY_SEAT_BODY(SessionOwner);
     drop_ladder_();
     forget_core_();
+    lend_wait_.reset();
     switch_.order_teardown();
 }
 
@@ -2901,6 +3004,9 @@ infra::ParkTimeout SessionOwner::wake_hint_ms(infra::ParkTimeout floor_ms) const
     if (const auto due = director_ ? director_->next_due() : std::nullopt)
         floor_ms = std::min(floor_ms, *due);
 
+    if (lend_wait_)
+        floor_ms = std::min(floor_ms, kLendRetryMs);
+
     if (scripts_.running())
         floor_ms = infra::sooner_of(floor_ms, ScriptRunner::kPumpPeriod);
 
@@ -2921,6 +3027,9 @@ infra::ParkTimeout SessionOwner::wake_hint_ms(infra::ParkTimeout floor_ms) const
         return floor_ms < kLastOrderRetryMs ? floor_ms : kLastOrderRetryMs;
 
     const bool lane_parked = download_lane_.parked();
+
+    if (ladder_host_.stage_waiting())
+        floor_ms = std::min(floor_ms, kStagePollMs);
     if (rung_wait_() != Wait::None && !lane_parked) {
         floor_ms = std::min(floor_ms, download_lane_.granted() ? kLastOrderRetryMs : kPieceRetryMs);
     }

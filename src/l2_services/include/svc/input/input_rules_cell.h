@@ -15,6 +15,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
+#include "svc/config/menu_confirm.h"
 #include "svc/config_snapshot.h"
 #include "svc/input/autofire_rules.h"
 #include "svc/input/bt_idle_minutes.h"
@@ -43,8 +44,6 @@ struct NoMergeCfg {
     [[nodiscard]] std::vector<NoMergeRule> rules() const;
 };
 
-enum class MenuConfirm : std::uint8_t { South, East };
-
 struct InputRules {
     std::array<DeadzoneRule, kDeadzoneRows> deadzones{};
     NoMergeCfg no_merge{};
@@ -53,7 +52,7 @@ struct InputRules {
     PlayerLocks locks{};
     BtIdleMinutes bt_idle{};
     bool rumble = true;
-    MenuConfirm confirm = MenuConfirm::South;
+    MenuConfirm confirm = MenuConfirm::East;
     KeyboardRules keyboard{};
     AutofireRules autofire{};
     PointerRules pointer{};

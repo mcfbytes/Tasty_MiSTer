@@ -3,10 +3,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <type_traits>
 
+#include "hal/types.h"
 #include "infra/seat.h"
+#include "os/map_length.h"
 
 namespace mister::hal {
 template <class Layout>
@@ -35,6 +38,13 @@ public:
 
     [[nodiscard]] Lend first(std::size_t n) const noexcept {
         return Lend(base_, n < len_ ? n : len_);
+    }
+
+    [[nodiscard]] Lend within(LwOffset at, LwExtent n) const noexcept {
+        const std::optional<os::MapLength> rest = os::MapLength{len_}.less(at.byte_offset());
+        if (base_ == nullptr || !rest || n.map_length() > *rest)
+            return Lend{};
+        return Lend(n.map_length().over(at.byte_offset().into(base_)));
     }
 
 private:

@@ -201,10 +201,29 @@ void Bridges::enter_(const hal::EntryVerdict::Enter& e) {
     entered_ = EnteredCore{.core = e.core, .rbf = e.rbf, .map = e.map};
     custody_ = Custody::Entered;
     lending_ = true;
+    memory_ = shell_->caps().intersects(ShellWords::kCapCoreRam) ? FabricMemory::Calibrating
+                                                                 : FabricMemory::Absent;
+    calibration_ = os::Deadline::in(clock_, ShellBounds::kCalibrationBound);
     last_access_ = clock_.now();
     last_core_ = e.core;
     if (shell_->caps().intersects(ShellWords::kCapHdmi))
         enter_scanout_(e.core);
+}
+
+bool Bridges::advance_memory_() noexcept {
+    switch (shell_->cram()) {
+        case CramState::Ready:
+            memory_ = FabricMemory::Ready;
+            break;
+        case CramState::Failed:
+            memory_ = FabricMemory::Failed;
+            break;
+        case CramState::Pending:
+            if (calibration_.expired(clock_))
+                memory_ = FabricMemory::Failed;
+            break;
+    }
+    return memory_ != FabricMemory::Calibrating;
 }
 
 hal::PixelClockReach Bridges::entered_clock_reach_() const noexcept {
@@ -393,6 +412,7 @@ void Bridges::forget_entry_() noexcept {
     shell_.reset();
     entered_.reset();
     run_ = Run::Low;
+    memory_ = FabricMemory::Absent;
     custody_ = Custody::Unknown;
 }
 
@@ -401,6 +421,7 @@ void Bridges::unmap_all_() noexcept {
         fatal(Error{Errc::bridge_state, ERR_SITE(), 0}, "agilex5::Bridges unmap");
     lending_ = false;
     run_ = Run::Low;
+    memory_ = FabricMemory::Absent;
     if (scanout_)
         scanout_->leave();
     shell_.reset();
@@ -454,6 +475,12 @@ Ex<hal::ReachLend> Bridges::lend() {
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     if (!still_ours_())
         end_on_foreign_fabric_();
+    if (memory_ == FabricMemory::Calibrating && !advance_memory_())
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    if (memory_ == FabricMemory::Failed) {
+        std::fprintf(stderr, "agilex5: the link pair is not lent: core RAM failed to calibrate\n");
+        return std::unexpected(Error{Errc::fabric_memory, ERR_SITE(), 0});
+    }
     if (run_ == Run::Stuck) {
         std::fprintf(
             stderr,

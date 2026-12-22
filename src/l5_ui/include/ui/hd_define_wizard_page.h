@@ -82,7 +82,7 @@ private:
 
     [[nodiscard]] bool store_();
     Transition leave_(bool save);
-    [[nodiscard]] bool persist_swap_(DefineSession::Confirm confirm);
+    [[nodiscard]] bool persist_swap_(svc::MenuConfirm confirm);
 
     Spec spec_;
     std::optional<DefineSession> session_{};

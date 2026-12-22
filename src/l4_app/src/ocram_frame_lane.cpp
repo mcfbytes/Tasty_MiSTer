@@ -5,6 +5,7 @@
 #include <span>
 
 #include "infra/prelude.h"
+#include "infra/seat_owner_rt.h"
 #include "proto/link/link_sel_carriers.h"
 
 namespace mister::app {
@@ -13,10 +14,14 @@ namespace ocram = hal::ocram;
 
 namespace {
 
-constexpr std::size_t kPackedWords = OcramFrameLane::kStageWords / ocram::Words::kWordHalves;
+constexpr ocram::Words kPackedWords = ocram::Words::carrying(OcramFrameLane::kStageFrame);
+
+constexpr ocram::Words kHeaderWords{1};
 
 constexpr ocram::Words kWidestFrame = ocram::Words::of(
-    OcramFrameLane::kMaxPlays * (1u + kPackedWords)
+    OcramFrameLane::kMaxPlays
+    * (kHeaderWords.size()
+       + ocram::Words::carrying_halves(OcramFrameLane::kBoundSiteWords.size()).size())
 );
 
 }
@@ -136,6 +141,20 @@ bool OcramFrameLane::busy() const noexcept {
     return posted_ || unplayed_;
 }
 
+bool OcramFrameLane::takes(proto::LinkSel sel, proto::FioWordCount words) const noexcept {
+    TASTY_SEAT_BODY(OcramFrameLane);
+    if (!lend_.lent() || suspended_ || posted_ || words > kStageFrame)
+        return false;
+    const Plays plays = plays_(sel);
+    if (plays.count == 0)
+        return false;
+    const ocram::Words record = kHeaderWords + ocram::Words::carrying(words);
+    ocram::Words need{};
+    for (std::size_t i = 0; i < plays.count; ++i)
+        need = need + record;
+    return need <= lend_.desc().words();
+}
+
 OcramFrameLane::Plays OcramFrameLane::plays_(proto::LinkSel sel) const noexcept {
     Plays p{};
     if (!shape_)
@@ -157,8 +176,8 @@ bool OcramFrameLane::publish_() noexcept {
         staged_
     );
     const Plays plays = plays_(sel_);
-    std::array<std::uint32_t, kPackedWords> packed{};
-    const ocram::Words len = ocram::Words::carrying_halves(link.size());
+    std::array<std::uint32_t, kPackedWords.size()> packed{};
+    const ocram::Words len = ocram::Words::carrying(link);
     const std::span<std::uint32_t> payload = len.prefix_of(std::span<std::uint32_t>(packed));
     ocram::RecordHeader::pack_lframe(link, payload);
     ocram::Words need{};

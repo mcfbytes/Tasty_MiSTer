@@ -67,6 +67,8 @@ struct CuePolicy {
     FrameShaping frame_shaping = FrameShaping::None;
 
     SubcodeShaping subcode_shaping = SubcodeShaping::None;
+
+    bool wave_data_chunk = false;
 };
 
 }

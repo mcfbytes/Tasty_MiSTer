@@ -357,6 +357,7 @@ tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADE
   svc/config/ini_line_no.h
   svc/config/ini_scope.h
   svc/config/ini_stamp.h
+  svc/config/menu_confirm.h
   svc/config/setting_edit.h
   svc/config/setting_number.h
   svc/config/setting_source.h
@@ -428,6 +429,7 @@ tasty_add_header_checks(tasty_svc_connect_header_checks LIB mister_svc_connect H
   svc/connect/wpa_conf_store.h
 )
 tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADERS
+  svc/input/mousedev_packet.h
   svc/input/axis_position.h
   svc/input/axis_slot.h
   svc/input/osd_combo.h

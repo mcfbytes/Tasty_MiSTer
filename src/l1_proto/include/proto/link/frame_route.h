@@ -7,6 +7,8 @@
 #include "proto/link/frame_lane.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link_frame.h"
+#include "proto/link_sel.h"
+#include "proto/types.h"
 
 namespace mister::proto::link {
 
@@ -29,6 +31,8 @@ public:
     void settle(bool park_asked) noexcept;
 
     [[nodiscard]] bool busy() const noexcept;
+
+    [[nodiscard]] bool takes(LinkSel sel, FioWordCount words) const noexcept;
 
     void suspend() noexcept;
     void resume() noexcept;

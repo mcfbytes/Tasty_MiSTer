@@ -21,6 +21,8 @@ inline constexpr infra::ByteCount kKickstartBytes{992};
 inline constexpr infra::ByteCount kLabelBytes{32};
 inline constexpr infra::ByteCount kInfoBytes{64};
 inline constexpr infra::ByteCount kDriveNameBytes{1024};
+inline constexpr infra::ByteCount kEnumBytes{4};
+inline constexpr infra::ByteCount kExternalFloppyBytes{4};
 
 inline constexpr infra::ByteOffset kId{};
 inline constexpr infra::ByteOffset kVersion = kId + kIdBytes;
@@ -50,9 +52,13 @@ inline constexpr infra::ByteOffset kCd32Drive = kInfo + kInfoBytes;
 inline constexpr infra::ByteOffset kCdtvDrive = kCd32Drive + kDriveBytes;
 inline constexpr infra::ByteOffset kNicMode = kCdtvDrive + kDriveBytes;
 
-inline constexpr infra::ByteCount kBytes = kNicMode + kHalf - kId;
+inline constexpr infra::ByteOffset kUserPort = kNicMode + kEnumBytes;
+inline constexpr infra::ByteOffset kExternalFloppy = kUserPort + kEnumBytes;
+inline constexpr infra::ByteOffset kSnacAutofire = kExternalFloppy + kExternalFloppyBytes;
 
-inline constexpr std::size_t kImageBytes = 7270;
+inline constexpr infra::ByteCount kBytes = kSnacAutofire + kEnumBytes - kId;
+
+inline constexpr std::size_t kImageBytes = 7284;
 
 static_assert(
     kKickstart == infra::ByteOffset{12}
@@ -70,6 +76,11 @@ static_assert(
     kCd32Drive == infra::ByteOffset{5216}
     && kCdtvDrive == infra::ByteOffset{6242}
     && kNicMode == infra::ByteOffset{7268}
+);
+static_assert(
+    kUserPort == infra::ByteOffset{7272}
+    && kExternalFloppy == infra::ByteOffset{7276}
+    && kSnacAutofire == infra::ByteOffset{7280}
 );
 static_assert(kBytes == infra::ByteCount{kImageBytes}, "sizeof(mm_configTYPE) on the armhf target");
 

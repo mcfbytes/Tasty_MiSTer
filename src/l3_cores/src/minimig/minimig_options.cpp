@@ -16,6 +16,7 @@
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"
 #include "infra/span_cut.h"
+#include "proto/drive_speed.h"
 #include "proto/status_word.h"
 #include "svc/nic_link.h"
 
@@ -27,7 +28,18 @@ using C = MinimigConfig;
 using D = MinimigConfig::Drive;
 using Ext = ExtCfgWord;
 
-constexpr std::array kCpuRing{C::CpuModel::M68000, C::CpuModel::M68010, C::CpuModel::M68020};
+constexpr std::array kCpuRing{
+    C::CpuModel::M68000,
+    C::CpuModel::M68010,
+    C::CpuModel::Ec020,
+    C::CpuModel::M68020Max,
+    C::CpuModel::Ec030At40,
+    C::CpuModel::Ec030At50,
+    C::CpuModel::Ec030Max,
+    C::CpuModel::M68030At40,
+    C::CpuModel::M68030At50,
+    C::CpuModel::M68030Max
+};
 constexpr std::array kChipsetRing{
     C::ChipsetModel::OcsA500,
     C::ChipsetModel::OcsA1000,
@@ -83,6 +95,13 @@ constexpr std::array kFilterRing{
     Ext::AudioFilter::Off,
     Ext::AudioFilter::On
 };
+constexpr std::array kCdSpeeds{
+    proto::DriveSpeed::Original,
+    proto::DriveSpeed::Double,
+    proto::DriveSpeed::Quad,
+    proto::DriveSpeed::Max
+};
+static_assert(kCdSpeeds.size() == kCdSpeedNames.size());
 
 static_assert(
     kCpuRing.size() == kCpuNames.size()
@@ -133,11 +152,19 @@ template <class T, std::size_t N>
         return C::Preset::A600;
     if (o == MinimigOption::PresetA1200)
         return C::Preset::A1200;
+    if (o == MinimigOption::PresetCd32)
+        return C::Preset::Cd32;
+    if (o == MinimigOption::PresetCdtv)
+        return C::Preset::Cdtv;
     return std::nullopt;
 }
 
 [[nodiscard]] constexpr bool is_cd_preset(MinimigOption o) noexcept {
     return o == MinimigOption::PresetCdtv || o == MinimigOption::PresetCd32;
+}
+
+[[nodiscard]] constexpr bool is_start_game(MinimigOption o) noexcept {
+    return o == MinimigOption::StartCd32 || o == MinimigOption::StartCdtv;
 }
 
 [[nodiscard]] constexpr bool is_mt32(MinimigOption o) noexcept {
@@ -242,6 +269,8 @@ std::optional<proto::FieldValue> MinimigOptions::current_(
             return proto::FieldValue::flag(cfg.unit_mode(D::Cd32) != C::UnitMode::Off);
         case MinimigOption::CdtvDrive:
             return proto::FieldValue::flag(cfg.unit_mode(D::Cdtv) != C::UnitMode::Off);
+        case MinimigOption::CdSpeed:
+            return place_of(kCdSpeeds, ext.cd_speed());
         case MinimigOption::Ethernet:
             return place_of(svc::kNicLinks, cfg.nic_link());
         case MinimigOption::TvStandard:
@@ -305,8 +334,11 @@ bool MinimigOptions::dimmed_(MinimigOption o, const MinimigConfig& cfg) const no
         return !cfg.ide_enabled() || !cfg.cpu_wide();
     if (is_unit(o))
         return !cfg.ide_enabled();
-    if (is_cd_preset(o))
-        return true;
+    if (is_cd_preset(o) || is_start_game(o))
+        return !cd_hardware_;
+    if (o == MinimigOption::CdSpeed)
+        return cfg.unit_mode(D::Cd32) == C::UnitMode::Off
+            && cfg.unit_mode(D::Cdtv) == C::UnitMode::Off;
     if (o == MinimigOption::Cd32Image)
         return cfg.unit_mode(D::Cd32) == C::UnitMode::Off;
     if (o == MinimigOption::CdtvImage)
@@ -339,8 +371,8 @@ OptionRowView MinimigOptions::view(proto::OptionRowIndex index, const MinimigCon
     }
     if (drive_of(*o) && found->file_arm() != nullptr)
         return image_view_(*o, cfg);
-    if (is_cd_preset(*o))
-        return OptionRowView{.dimmed = true};
+    if (is_cd_preset(*o) || is_start_game(*o))
+        return OptionRowView{.dimmed = !cd_hardware_};
     const OptionRow::CycleArm* cycle = found->cycle_arm();
     if (cycle != nullptr && is_mt32(*o))
         return mt32_view_(*cycle, cfg);
@@ -381,8 +413,6 @@ std::string_view MinimigOptions::shown_(
     proto::FieldValue place,
     const MinimigConfig& cfg
 ) const noexcept {
-    if (o == MinimigOption::Cpu)
-        return cfg.cpu_name();
     if (o == MinimigOption::Chipset)
         return cfg.chipset_name();
     if (o == MinimigOption::FastRam)
@@ -413,7 +443,7 @@ Ex<void> MinimigOptions::set(
     if (const OptionRow::ActionArm* act = found->action_arm(); act != nullptr && act->core_act) {
         if (*o == MinimigOption::Mt32Notes)
             return pulse_mt32_notes_(cfg, frames);
-        if (is_cd_preset(*o))
+        if (is_cd_preset(*o) && !cd_hardware_)
             return {};
         return apply_preset_(*o, cfg);
     }
@@ -493,7 +523,7 @@ Ex<void> MinimigOptions::assign_(
             const proto::FieldValue was = place_of(kFastRams, cfg.fast_ram());
             const bool forward = choice == was.cycled_forward(kFastReach);
             C::FastRam next = code_at(kFastRams, choice);
-            if (!cfg.cpu_wide() && !choice.within(kNarrowFastReach))
+            if (!cfg.big_fast_ram() && !choice.within(kNarrowFastReach))
                 next = forward ? C::FastRam::None : C::FastRam::M8;
             cfg.set_fast_ram(next);
             return {};
@@ -556,6 +586,8 @@ Ex<void> MinimigOptions::assign_(
             return set_ext_(ext.with_filter(code_at(kFilterRing, choice)), cfg, frames);
         case MinimigOption::Model:
             return set_ext_(ext.with_model_1200(on), cfg, frames);
+        case MinimigOption::CdSpeed:
+            return set_ext_(ext.with_cd_speed(code_at(kCdSpeeds, choice)), cfg, frames);
         case MinimigOption::PaulaOutput:
             return set_ext_(ext.with_paula_pwm(on), cfg, frames);
         case MinimigOption::None:
@@ -603,7 +635,7 @@ Ex<void> MinimigOptions::set_ext_(ExtCfgWord next, MinimigConfig& cfg, IoFrameSi
 }
 
 Ex<void> MinimigOptions::send_ext_(const MinimigConfig& cfg, IoFrameSink& frames) {
-    const hal::LinkHalves halves = cfg.ext_cfg().halves();
+    const hal::LinkHalves halves = cfg.ext_cfg().to_core().halves();
     std::array<std::uint8_t, 5 * sizeof(hal::LinkWord)> bytes{};
     const std::span<std::uint8_t> out{bytes};
     word(FrameOp::Status).store_le(out.first<sizeof(hal::LinkWord)>());

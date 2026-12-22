@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "app/hd/page_description.h"
+#include "svc/config/menu_confirm.h"
 
 namespace mister::app::hd {
 
@@ -25,18 +25,18 @@ struct HdHelp {
 
 [[nodiscard]] constexpr HdHelp::Glyph hd_help_glyph(
     char key,
-    PageDescription::Confirm confirm = PageDescription::Confirm::South
+    svc::MenuConfirm confirm = svc::MenuConfirm::East
 ) noexcept {
-    const bool east = confirm == PageDescription::Confirm::East;
+    const bool east = confirm == svc::MenuConfirm::East;
     switch (key) {
         case 'A':
             return east ? HdHelp::Glyph::East : HdHelp::Glyph::South;
         case 'B':
             return east ? HdHelp::Glyph::South : HdHelp::Glyph::East;
         case 'X':
-            return HdHelp::Glyph::West;
-        case 'Y':
             return HdHelp::Glyph::North;
+        case 'Y':
+            return HdHelp::Glyph::West;
         default:
             return HdHelp::Glyph::None;
     }
@@ -45,7 +45,7 @@ struct HdHelp {
 [[nodiscard]] constexpr HdHelp hd_help(
     std::string_view footer,
     HdHelp::Lr lr,
-    PageDescription::Confirm confirm = PageDescription::Confirm::South
+    svc::MenuConfirm confirm = svc::MenuConfirm::East
 ) noexcept {
     HdHelp out{};
     const auto push = [&out](HdHelp::Glyph g, std::string_view label) {

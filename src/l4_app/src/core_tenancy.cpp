@@ -73,7 +73,7 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
     adopted_gen_ = a.gen;
 
     if (disks_)
-        (void)disks_->attach(built.disk_servants);
+        (void)disks_->attach(built.disk_servants, infra::OptRef{built.disk_words});
 
     if (built.fed_ring.has_value())
         (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring), built.pcm_source);

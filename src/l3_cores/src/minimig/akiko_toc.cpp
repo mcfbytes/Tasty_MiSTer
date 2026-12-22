@@ -82,15 +82,20 @@ std::optional<SubqReply> AkikoToc::next() noexcept {
     TASTY_SEAT_BODY(AkikoToc);
     if (!push_)
         return std::nullopt;
-    const PointIndex at = push_->point();
-    if (!infra::affine::in_bounds(count_, at)) {
+    if (count_ == PointCount{}) {
         push_.reset();
-        return std::nullopt;
+        return SubqReply::no_toc();
     }
-    SubqReply out = SubqReply::drip(
+    const PointCount tracks = infra::affine::saturating_sub(count_, kLeadInPoints);
+    const PointIndex turn = push_->point();
+    const PointIndex at = infra::affine::in_bounds(tracks, turn)
+        ? turn + kLeadInPoints
+        : PointIndex{} + (turn - infra::affine::end_of<PointIndex>(tracks));
+    const SubqReply out = SubqReply::drip(
         infra::at_index(table_, at).with_relative(push_->lead_in_time())
     );
-    *push_ = push_->next();
+    const DripStep next = push_->next();
+    push_ = infra::affine::in_bounds(count_, next.point()) ? std::optional{next} : std::nullopt;
     return out;
 }
 
@@ -98,33 +103,35 @@ namespace {
 
 constexpr infra::ByteOffset kQChannelAt{12};
 
-const Track& track_at(std::span<const Track> rows, proto::Lba lba) noexcept {
-    const std::size_t real = rows.size() - 1;
-    for (std::size_t i = 0; i < real; ++i) {
-        const proto::Lba end = i + 1 < rows.size() ? rows[i + 1].start : rows[i].end;
-        if (lba >= rows[i].start && lba < end)
-            return rows[i];
-    }
-    return rows.front();
 }
 
+QChannel q_position(std::span<const Track> rows, proto::Lba lba) noexcept {
+    const svc::Msf absolute = svc::Msf::of_lba_bcd_masked(lba + svc::disc::kRedBookPregap);
+    const auto times = [absolute](proto::BlockCount relative) {
+        return QTimes{svc::Msf::of_lba_bcd_masked(proto::Lba{} + relative), absolute};
+    };
+    const std::optional<svc::TrackIndex> in = CdDisc::track_at(rows, lba, CdDisc::Gap::Own);
+    if (in) {
+        const Track& t = infra::at_index(rows, *in);
+        return QChannel::of_track(control_of(t), t.number, times(lba - t.start));
+    }
+    if (const std::optional<svc::TrackIndex> next = CdDisc::track_ahead(rows, lba)) {
+        const Track& t = infra::at_index(rows, *next);
+        return QChannel::of_pregap(control_of(t), t.number, times(t.start - lba));
+    }
+
+    const Track& last = infra::at_index(rows, CdDisc::real_tracks(rows).last_index());
+    return QChannel::of_track(control_of(last), last.number, times(lba - last.start));
 }
 
 Subcode subcode_channels(std::span<const Track> rows, proto::Lba lba) noexcept {
     Subcode out{};
-    if (rows.empty())
+    if (CdDisc::real_tracks(rows).empty())
         return out;
-    const Track& t = track_at(rows, lba);
-    const proto::BlockCount rel = lba >= t.start ? lba - t.start : proto::BlockCount{};
-    const QChannel row = QChannel::of_track(
-        CdDisc::q_control(t),
-        t.number,
-        QTimes{
-            svc::Msf::of_lba_bcd_masked(proto::Lba{} + rel),
-            svc::Msf::of_lba_bcd_masked(lba + svc::disc::kRedBookPregap)
-        }
-    );
-    row.store(infra::affine::from(std::span(out), kQChannelAt).first<QChannel::kBytes>());
+    const QChannel row = q_position(rows, lba);
+    const std::span<std::byte> q = infra::affine::from(std::span(out), kQChannelAt);
+    row.store(q.first<QChannel::kBytes>());
+    std::ranges::copy(row.crc(), q.subspan<QChannel::kBytes>().begin());
     return out;
 }
 

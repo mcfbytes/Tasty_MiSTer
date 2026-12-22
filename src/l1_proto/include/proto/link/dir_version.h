@@ -32,12 +32,13 @@ private:
 
 static_assert(std::to_underlying(DirMajor::V2) == hal::SysDirectory::kMajor);
 
-inline constexpr std::array<std::pair<DirEntryKind, DirMajor>, 5> kKnownMajors{{
+inline constexpr std::array<std::pair<DirEntryKind, DirMajor>, 6> kKnownMajors{{
     {DirEntryKind::Pad, DirMajor::V1},
     {DirEntryKind::Sector, DirMajor::V2},
     {DirEntryKind::Osd, DirMajor::V2},
     {DirEntryKind::Sys, DirMajor::V2},
     {DirEntryKind::Lane, DirMajor::V1},
+    {DirEntryKind::Words, DirMajor::V2},
 }};
 
 [[nodiscard]] constexpr DirMajor kKnownMajor(DirEntryKind kind) noexcept {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <optional>
 
 #include "hal/pad_entries.h"
@@ -22,14 +21,18 @@ public:
 
     [[nodiscard]] static std::optional<PadKeyImage> of(const Ps2Frame& f) noexcept;
 
-    [[nodiscard]] constexpr PadWord word() const noexcept { return PadWord{raw_}; }
+    [[nodiscard]] static constexpr PadKeyImage of_word(PadWord word) noexcept {
+        return PadKeyImage{word};
+    }
+
+    [[nodiscard]] constexpr PadWord word() const noexcept { return word_; }
 
     friend constexpr bool operator==(PadKeyImage, PadKeyImage) = default;
 
 private:
-    constexpr explicit PadKeyImage(std::uint32_t raw) noexcept : raw_(raw) {}
+    constexpr explicit PadKeyImage(PadWord word) noexcept : word_(word) {}
 
-    std::uint32_t raw_ = 0;
+    PadWord word_{};
 };
 
 }

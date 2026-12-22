@@ -4,6 +4,8 @@
 #include <tuple>
 
 #include "bay_record.h"
+#include "car_record.h"
+#include "cd_record.h"
 #include "hd_fatal_record.h"
 #include "hd_record.h"
 #include "rec_record.h"
@@ -24,6 +26,8 @@ using DiagRecords = std::tuple<
     RecRecord,
     HdRecord,
     HdFatalRecord,
-    RgRecord>;
+    RgRecord,
+    CarRecord,
+    CdRecord>;
 
 }

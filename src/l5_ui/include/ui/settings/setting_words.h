@@ -515,7 +515,7 @@ inline constexpr std::array<SettingWords, svc::kSettingCount> kSettingWords{{
      .synonyms = "stream capture mask hide mac bluetooth wifi"},
     {.id = K::MenuSwapConfirm,
      .label = "Swap confirm/back",
-     .help = "East confirms and South goes back in the menu.",
+     .help = "South confirms and East goes back in the menu.",
      .synonyms = "ab button accept cancel nintendo layout"},
     {.id = K::HdTextSize,
      .label = "Text size",

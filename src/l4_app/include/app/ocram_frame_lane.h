@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -11,9 +12,12 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/seat_owner_rt.h"
 #include "infra/tally.h"
+#include "proto/disk_act.h"
 #include "proto/link/frame_lane.h"
 #include "proto/link_sel.h"
+#include "proto/types.h"
 
 namespace mister::app {
 
@@ -21,7 +25,13 @@ class OcramFrameLane final : public proto::link::IFrameLane {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    static constexpr std::size_t kStageWords = 64;
+    static constexpr proto::FioWordCount kBoundSiteWords{64};
+
+    static constexpr proto::FioWordCount kStageFrame = std::max(
+        kBoundSiteWords,
+        proto::DiskAct::max_words()
+    );
+    static constexpr std::size_t kStageWords = kStageFrame.size();
     static constexpr std::size_t kMaxPlays = 2;
 
     struct Counts {
@@ -58,6 +68,7 @@ public:
 
     void settle() noexcept override;
     [[nodiscard]] bool busy() const noexcept override;
+    [[nodiscard]] bool takes(proto::LinkSel sel, proto::FioWordCount words) const noexcept override;
     void abandon() noexcept override;
     void suspend() noexcept override;
     void resume() noexcept override;

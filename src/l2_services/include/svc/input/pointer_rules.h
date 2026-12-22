@@ -29,7 +29,7 @@ enum class SpinnerAxis : std::uint8_t { X = 0, Y = 1, Wheel = 2 };
         case SpinnerAxis::Y:
             return proto::SpinnerTravel{-motion.dy};
         case SpinnerAxis::Wheel:
-            return proto::SpinnerTravel{-motion.wheel};
+            return proto::SpinnerTravel{motion.wheel};
     }
     return proto::SpinnerTravel{};
 }

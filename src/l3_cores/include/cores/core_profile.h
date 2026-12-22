@@ -29,6 +29,7 @@
 #include "infra/prelude.h"
 #include "infra/error.h"
 #include "proto/sector_floor.h"
+#include "proto/select_use.h"
 #include "proto/types.h"
 #include "reactor/link_decoder_decl.h"
 #include "svc/disk_format_row.h"
@@ -38,6 +39,10 @@
 namespace mister::svc::disc {
 class ISectorProgram;
 class IDiscRules;
+}
+
+namespace mister::proto::link {
+class IPadEventImages;
 }
 
 namespace mister::proto::user_io {
@@ -144,6 +149,8 @@ struct CoreProfile {
 
     bool tasty_playable = false;
 
+    proto::SelectUses selects = proto::kStockSelects;
+
     BlockService block_service = BlockService::Generic;
     std::uint8_t block_drain_budget = 4;
 
@@ -172,6 +179,8 @@ struct CoreProfile {
     SlotRole undeclared_role = SlotRole::Image;
 
     HostPolicy host{};
+
+    infra::OptRef<const proto::link::IPadEventImages> pad_images{};
 
     infra::OptRef<const svc::disc::ISectorProgram> sector_program{};
 

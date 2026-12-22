@@ -7,6 +7,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/link/entry_line.h"
+#include "proto/link/key_store_codes.h"
 #include "proto/op_bitmap.h"
 #include "proto/link/pad_shape.h"
 #include "proto/link/sys_directory_image.h"
@@ -20,6 +21,7 @@ struct PadBlockDecl {
     hal::LwExtent size{};
     OpBitmap ops{};
     PadShape shape{};
+    KeyStoreCodes key_codes{};
     EntryLine line{};
     hal::SysDirectory::EntryIndex index{};
 

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -55,7 +56,10 @@ struct MinimigConfig {
 
     [[nodiscard]] static MinimigConfig from_file(std::span<const std::byte> file) noexcept;
 
-    [[nodiscard]] static bool accepts(std::span<const std::byte> file) noexcept;
+    enum class Refusal : std::uint8_t { NoBytes, TooLarge, WrongId, TooManyDrives };
+
+    [[nodiscard]] static std::optional<Refusal> refusal(std::span<const std::byte> file) noexcept;
+    [[nodiscard]] static std::string_view refusal_text(Refusal why) noexcept;
 
     [[nodiscard]] static FixedStr<kConfigPreviewChars, StrFit::Clip> preview(
         ConfigBlob blob
@@ -104,7 +108,23 @@ struct MinimigConfig {
 
     void apply(Preset preset, proto::FileSize kickstart = {}) noexcept;
 
-    enum class CpuModel : std::uint8_t { M68000, M68010, Reserved, M68020 };
+    static constexpr proto::FileSize kWholeKickstart{1024u * 1024u};
+
+    [[nodiscard]] static std::string_view preset_kickstart(Preset preset) noexcept;
+    [[nodiscard]] static std::string_view preset_ext_rom(Preset preset) noexcept;
+
+    enum class CpuModel : std::uint8_t {
+        M68000,
+        M68010,
+        Ec020,
+        M68020Max,
+        Ec030At40,
+        Ec030At50,
+        Ec030Max,
+        M68030At40,
+        M68030At50,
+        M68030Max
+    };
     enum class ChipsetModel : std::uint8_t {
         OcsA500,
         OcsA1000,
@@ -130,6 +150,8 @@ struct MinimigConfig {
     void set_cpu_model(CpuModel model) noexcept;
 
     [[nodiscard]] bool cpu_wide() const noexcept;
+
+    [[nodiscard]] bool big_fast_ram() const noexcept;
     [[nodiscard]] bool dcache() const noexcept;
     void set_dcache(bool on) noexcept;
     [[nodiscard]] ChipsetModel chipset_model() const noexcept;
@@ -189,7 +211,8 @@ private:
     ) const noexcept;
     [[nodiscard]] std::span<std::byte> field_(infra::ByteOffset at, infra::ByteCount len) noexcept;
     [[nodiscard]] hal::LinkWord half_(infra::ByteOffset at) const noexcept;
-    [[nodiscard]] bool well_formed_() const noexcept;
+
+    void normalise_() noexcept;
 
     [[nodiscard]] std::string_view chip_ram_name_() const noexcept;
 

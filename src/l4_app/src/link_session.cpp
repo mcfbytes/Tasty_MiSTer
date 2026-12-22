@@ -703,6 +703,7 @@ void LinkSession::bind_routes_(
         frame_lane_.unbind();
     osd_.bind_frames(infra::OptRef{frames_});
     video_.bind_frames(infra::OptRef{frames_});
+    disks_.bind_frames(infra::OptRef{frames_});
     osd_.bind_rows(routes ? routes->osd : Carrier::Spi);
     encoder_.bind_pads(routes ? routes->pads : Carrier::Spi, gen);
 
@@ -1122,6 +1123,7 @@ void LinkSession::drop_routes_() noexcept {
     frame_lane_.unbind();
     osd_.bind_frames({});
     video_.bind_frames({});
+    disks_.bind_frames({});
     encoder_.drop_pads();
     osd_.bind_rows(Carrier::Spi);
     rows_.bind_status_route(Carrier::Spi, proto::BuildGeneration{});
@@ -1335,6 +1337,9 @@ void LinkSession::on_osd_visibility_edge(bool visible) {
     if (visible && current.has_value()) {
         if (const auto role = current->window_save()) {
             (void)window_jobs_.arm_osd_open(*role);
+        }
+        if (auto r = current->osd_opened(); !r) {
+            log_edge(LogRec::Refusal{r.error().code, r.error().site});
         }
     }
     if (visible || !current.has_value())

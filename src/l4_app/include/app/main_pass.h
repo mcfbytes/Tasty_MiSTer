@@ -84,7 +84,8 @@ inline constexpr std::array kMainPassSteps{
     MainPassStep{
         MainPassStep::Step::Program,
         "a reset that did not take ends a standing switch unprogrammed, as a refusal "
-        "does; else the barrier opens on the acks just taken and the program runs"
+        "does; else the barrier opens on the acks just taken and the program runs; a lend "
+        "still Pending is asked again here, before anything else"
     },
     MainPassStep{
         MainPassStep::Step::Scanout,

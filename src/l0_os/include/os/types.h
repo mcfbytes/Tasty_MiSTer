@@ -483,6 +483,12 @@ struct FileSize {
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 
+    [[nodiscard]] constexpr bool misaligned_to(infra::ByteCount granule) const noexcept {
+        return !granule.divides(v);
+    }
+
+    [[nodiscard]] infra::HexText hex() const noexcept { return infra::HexText{v}; }
+
     using affine_count = FileSize;
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }

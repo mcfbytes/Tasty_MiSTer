@@ -5,6 +5,7 @@
 
 #include "cores/minimig/cd_bridge.h"
 #include "cores/minimig/cd_bus.h"
+#include "cores/minimig/cd_pace.h"
 #include "cores/minimig/cd_saves.h"
 #include "infra/affine.h"
 #include "infra/message_sum.h"
@@ -25,11 +26,12 @@ constexpr infra::ByteCount kBlankLong{14};
 constexpr infra::ByteCount kBlankShort{4};
 
 static_assert(
-    proto::MailboxBusLen::widened(infra::ByteCount{Cr511Drive::kSectorPieceBytes}).fits()
+    Cr511Drive::kSectorPieceBytes
+    <= infra::ByteCount{proto::kDiskSlotBytes / proto::DiskAct::kWordBytes}
 );
 
-bool is_none(const proto::MailboxAct& act) noexcept {
-    return infra::kind_of(act) == proto::MailboxAct::Kind::None;
+bool is_none(const proto::DiskAct& act) noexcept {
+    return act.kind() == proto::DiskAct::Kind::None;
 }
 
 }
@@ -39,6 +41,7 @@ void Cr511Drive::init(Instant now) noexcept {
     framer_ = {};
     commands_.clear();
     read_.reset();
+    seek_until_.reset();
     motor_ = false;
     media_ = !path_.empty();
     isready_ = false;
@@ -90,6 +93,12 @@ void Cr511Drive::bind(std::optional<CdDisc> disc, std::string_view path, Instant
     audio_status_ = cr511::AudioStatus::NoStatus;
     last_lba_ = Lba{};
     play_.reset();
+
+    if (read_ && read_->mid_sector())
+        read_->abandoned = true;
+    else
+        read_.reset();
+    seek_until_.reset();
     finished_ = has_path;
     stch_retries_ = StchBudget::kMediaChange;
     stch_next_ = now;
@@ -109,14 +118,9 @@ void Cr511Drive::on_byte(std::byte byte) noexcept {
             commands_.push(*frame);
 }
 
-void Cr511Drive::settled(
-    const proto::MailboxResult& result,
-    std::span<const std::byte> bulk
-) noexcept {
+void Cr511Drive::settled(std::span<const std::byte> bulk) noexcept {
     TASTY_SEAT_BODY(Cr511Drive);
     const Pending was = std::exchange(pending_, Pending::None);
-    if (result.end != proto::MailboxResult::End::Done)
-        return;
     switch (was) {
         case Pending::StchAck:
             if (stch_wait_ack_ && !bulk.empty() && (std::to_integer<unsigned>(bulk[0]) & 1u) != 0) {
@@ -149,24 +153,24 @@ Lba Cr511Drive::disc_end_() const noexcept {
     return end;
 }
 
-proto::MailboxAct Cr511Drive::written_(proto::MailboxAct act) noexcept {
+proto::DiskAct Cr511Drive::written_(proto::DiskAct act) noexcept {
     if (!is_none(act))
         pending_ = Pending::Write;
     return act;
 }
 
-proto::MailboxAct Cr511Drive::inject_stch_(BulkBytes bulk) noexcept {
+proto::DiskAct Cr511Drive::inject_stch_(BulkBytes bulk) noexcept {
     return written_(
         cd_bus::write_bytes(cd_bridge::kCdtvStch, std::array<std::byte, 1>{std::byte{}}, bulk)
     );
 }
 
-proto::MailboxAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
+proto::DiskAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
     TASTY_SEAT_BODY(Cr511Drive);
     if (!active_)
         return {};
 
-    if (read_)
+    if (read_ && read_->mid_sector())
         return read_data_(now, bulk);
     if (swap_pending_ && swap_ready_ && now >= *swap_ready_) {
         swap_pending_ = false;
@@ -175,11 +179,15 @@ proto::MailboxAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
         stch_retries_ = StchBudget::kMediaChange;
         stch_next_ = now;
     }
-    if (proto::MailboxAct a = stch_(now, bulk); !is_none(a))
+    if (proto::DiskAct a = stch_(now, bulk); !is_none(a))
         return a;
-    if (proto::MailboxAct a = cdda_(now, bulk); !is_none(a))
+    if (proto::DiskAct a = cdda_(now, bulk); !is_none(a))
         return a;
-    if (proto::MailboxAct a = command_(bulk); !is_none(a))
+    if (proto::DiskAct a = read_data_(now, bulk); !is_none(a))
+        return a;
+    if (proto::DiskAct a = seek_end_(now, bulk); !is_none(a))
+        return a;
+    if (proto::DiskAct a = command_(now, bulk); !is_none(a))
         return a;
     if (stch_wait_ack_) {
         pending_ = Pending::StchAck;
@@ -201,10 +209,14 @@ std::optional<Cr511Drive::Instant> Cr511Drive::deadline(Instant now) const noexc
         sooner(*stch_next_);
     if (stch_wait_ack_)
         sooner(now + kSectorGap);
+    if (read_)
+        sooner(read_->due);
+    if (seek_until_)
+        sooner(*seek_until_);
     return at;
 }
 
-proto::MailboxAct Cr511Drive::stch_(Instant now, BulkBytes bulk) noexcept {
+proto::DiskAct Cr511Drive::stch_(Instant now, BulkBytes bulk) noexcept {
     if (std::exchange(stch_playstart_, false))
         return inject_stch_(bulk);
     if (stch_retries_.pending() && stch_next_ && now >= *stch_next_) {
@@ -224,7 +236,7 @@ void Cr511Drive::play_end_(cr511::AudioStatus audio_status) noexcept {
     stch_playstart_ = true;
 }
 
-proto::MailboxAct Cr511Drive::cdda_(Instant now, BulkBytes bulk) noexcept {
+proto::DiskAct Cr511Drive::cdda_(Instant now, BulkBytes bulk) noexcept {
     if (!play_ || paused_)
         return {};
     if (!disc_) {
@@ -239,7 +251,7 @@ proto::MailboxAct Cr511Drive::cdda_(Instant now, BulkBytes bulk) noexcept {
     if (!disc_->read_audio(lba, buf, CdDisc::Gap::Own)) {
         buf.fill(std::byte{});
         play_end_(cr511::AudioStatus::PlayError);
-        return written_(cd_bus::write_swapped(cd_bridge::kCdda, buf, bulk));
+        return written_(cd_bus::write_words(cd_bridge::kCdda, buf, bulk));
     }
     play_->next = lba + proto::BlockCount{1};
     if (play_->next >= play_->end) {
@@ -248,7 +260,7 @@ proto::MailboxAct Cr511Drive::cdda_(Instant now, BulkBytes bulk) noexcept {
         stch_retries_ = StchBudget::kPlayEnd;
         stch_next_ = now + kPlayEndPeriod;
     }
-    return written_(cd_bus::write_swapped(cd_bridge::kCdda, buf, bulk));
+    return written_(cd_bus::write_words(cd_bridge::kCdda, buf, bulk));
 }
 
 bool Cr511Drive::stage_sector_(Read& r) noexcept {
@@ -269,45 +281,62 @@ bool Cr511Drive::stage_sector_(Read& r) noexcept {
     r.sent = infra::ByteCount{};
     r.lba = r.lba + proto::BlockCount{1};
     r.left -= proto::BlockCount{1};
+    r.done += proto::BlockCount{1};
     return true;
 }
 
-proto::MailboxAct Cr511Drive::read_data_(Instant now, BulkBytes bulk) noexcept {
+Cr511Drive::Instant Cr511Drive::next_due_(const Read& r, Instant now) const noexcept {
+    const std::optional<SectorRate> paced = SectorRate::kSingle.at(speed_);
+    if (!paced)
+        return now + kSectorGap;
+    return std::max(r.began + paced->time_of(r.done + proto::BlockCount{1}), now + kPacedGap);
+}
+
+proto::DiskAct Cr511Drive::read_data_(Instant now, BulkBytes bulk) noexcept {
+    if (!read_)
+        return {};
     Read& r = *read_;
-    const bool fresh = r.sent == r.staged;
-    if (fresh && r.left == proto::BlockCount{}) {
-        finished_ = true;
-        read_.reset();
-        return {};
+    if (!r.mid_sector()) {
+        if (now < r.due)
+            return {};
+        if (!stage_sector_(r)) {
+            error_ = true;
+            finished_ = true;
+            read_.reset();
+            return {};
+        }
     }
-    if (fresh && !stage_sector_(r)) {
-        error_ = true;
-        finished_ = true;
-        read_.reset();
-        return {};
-    }
-    const Instant after = fresh ? r.after.value_or(Instant{}) : Instant{};
     const infra::ByteCount piece = std::min(r.staged - r.sent, kSectorPieceBytes);
     const std::span<const std::byte> bytes = infra::affine::first(
         infra::affine::from(std::span(r.slice), r.sent),
         piece
     );
+    const proto::DiskAct act = cd_bus::write_bytes(cd_bridge::kCdtvSector, bytes, bulk);
     r.sent += piece;
-    if (r.sent == r.staged)
-        r.after = now + kSectorGap;
-    const proto::MailboxAct act = cd_bus::write_bytes(cd_bridge::kCdtvSector, bytes, bulk, after);
-    if (r.sent == r.staged && r.left == proto::BlockCount{}) {
-        finished_ = true;
+    if (!r.mid_sector())
+        r.due = next_due_(r, now);
+    if (!r.mid_sector() && (r.abandoned || r.left == proto::BlockCount{})) {
+        if (!r.abandoned)
+            finished_ = true;
         read_.reset();
     }
     return written_(act);
 }
 
-proto::MailboxAct Cr511Drive::command_(BulkBytes bulk) noexcept {
+proto::DiskAct Cr511Drive::seek_end_(Instant now, BulkBytes bulk) noexcept {
+    if (!seek_until_ || now < *seek_until_)
+        return {};
+    seek_until_.reset();
+    return inject_stch_(bulk);
+}
+
+proto::DiskAct Cr511Drive::command_(Instant now, BulkBytes bulk) noexcept {
+    if (read_ || seek_until_)
+        return {};
     const std::optional<CommandFrame> c = commands_.pop();
     if (!c)
         return {};
-    const ReplyFrame out = dispatch_(*c);
+    const ReplyFrame out = dispatch_(*c, now);
     if (out.empty())
         return {};
     return written_(cd_bus::write_bytes(cd_bridge::kCdtvCommand, out.bytes(), bulk));
@@ -341,7 +370,7 @@ void Cr511Drive::stop_play_() noexcept {
     audio_status_ = cr511::AudioStatus::NoStatus;
 }
 
-Cr511Drive::ReplyFrame Cr511Drive::dispatch_(const CommandFrame& c) noexcept {
+Cr511Drive::ReplyFrame Cr511Drive::dispatch_(const CommandFrame& c, Instant now) noexcept {
     if (c.op() != Op::Status && stch_retries_.pending()) {
         stch_retries_ = StchBudget::none();
         stch_wait_ack_ = false;
@@ -351,20 +380,36 @@ Cr511Drive::ReplyFrame Cr511Drive::dispatch_(const CommandFrame& c) noexcept {
         case Op::SyncAlt:
             return ReplyFrame::sync();
         case Op::Seek:
+            finished_ = true;
+            seek_until_ = now;
+            if (const auto times = proto::RateMultiple::of(speed_))
+                *seek_until_ += times->time(kSeekTime);
+            return ReplyFrame::none();
         case Op::FrontPanel:
             finished_ = true;
             return ReplyFrame::none();
         case Op::Read: {
-            if (!disc_ || !disc_->chd()) {
+            if (!disc_) {
                 error_ = true;
                 finished_ = true;
                 return ReplyFrame::none();
             }
-            read_ = Read{.lba = c.read_start(), .left = c.read_count()};
-            if (read_->left == proto::BlockCount{}) {
+
+            if (playing_) {
+                play_.reset();
+                playing_ = false;
+                paused_ = false;
                 finished_ = true;
-                read_.reset();
             }
+            motor_ = true;
+            audio_status_ = cr511::AudioStatus::NotSupported;
+            if (c.read_count() == proto::BlockCount{}) {
+                finished_ = true;
+                return ReplyFrame::none();
+            }
+            read_ = Read{.lba = c.read_start(), .left = c.read_count(), .began = now, .due = now};
+            if (const std::optional<SectorRate> paced = SectorRate::kSingle.at(speed_))
+                read_->due += paced->time_of(proto::BlockCount{1});
             return ReplyFrame::none();
         }
         case Op::MotorOn:
@@ -545,6 +590,11 @@ Cr511Drive::ReplyFrame Cr511Drive::cmd_read_toc_(const CommandFrame& c) noexcept
     const svc::TrackCount real = real_tracks_();
     const AddressForm form = c.address_form();
     std::optional<Address> at{};
+
+    svc::disc::QControl control = svc::disc::QControl::kData;
+    for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1})
+        if (!CdDisc::data(infra::at_index(t, i)))
+            control = svc::disc::QControl::kAudio;
     if (const std::optional<svc::disc::TocPoint> descriptor = c.toc_descriptor()) {
         if (*descriptor == svc::disc::TocPoint::first_track_info())
             at = Address::of_a0(t.front().number, form);
@@ -556,12 +606,14 @@ Cr511Drive::ReplyFrame Cr511Drive::cmd_read_toc_(const CommandFrame& c) noexcept
         const std::optional<svc::TrackNumber> track = c.toc_track();
         track && real.contains(track->index())
     ) {
-        at = Address::of_disc(infra::at_index(t, track->index()).start, form);
+        const Track& row = infra::at_index(t, track->index());
+        at = Address::of_disc(row.start, form);
+        control = CdDisc::q_control(row);
     }
     if (!at)
         return ReplyFrame::none();
     finished_ = true;
-    return ReplyFrame::toc(c.toc_byte(), real, *at);
+    return ReplyFrame::toc(c.toc_byte(), control, real, *at);
 }
 
 Cr511Drive::ReplyFrame Cr511Drive::cmd_info_() noexcept {
@@ -648,12 +700,13 @@ Cr511Drive::ReplyFrame Cr511Drive::ReplyFrame::subq(
 
 Cr511Drive::ReplyFrame Cr511Drive::ReplyFrame::toc(
     std::byte point,
+    svc::disc::QControl control,
     svc::TrackCount real,
     Address at
 ) noexcept {
     ReplyFrame out;
     out.put(kFirstAt, std::byte{});
-    out.put(kSecondAt, svc::disc::QControl::kData.adr_control_byte());
+    out.put(kSecondAt, control.adr_control_byte());
     out.put(kTrackAt, point);
     out.put_count(kIndexAt, real);
     out.put_address(kAddressAt, at);

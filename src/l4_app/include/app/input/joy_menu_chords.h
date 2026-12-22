@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
-
 #include "app/input/key_focus.h"
 #include "app/input/launcher_key_bridge.h"
 #include "app/input/raw_key_edge.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "svc/config/menu_confirm.h"
 #include "svc/input/device_report.h"
 #include "svc/types.h"
-
-namespace mister::svc::input {
-enum class MenuConfirm : std::uint8_t;
-}
 
 namespace mister::app::input {
 
@@ -37,12 +32,11 @@ public:
         MenuSink& sink
     );
 
-    void set_confirm(svc::input::MenuConfirm confirm) noexcept { confirm_ = confirm; }
+    void set_confirm(svc::MenuConfirm confirm) noexcept { confirm_ = confirm; }
 
 private:
     infra::OptRef<LauncherKeyBridge> launcher_keys_;
-
-    svc::input::MenuConfirm confirm_{};
+    svc::MenuConfirm confirm_ = svc::MenuConfirm::East;
 
     svc::JoyMask osdbtn_{};
 };

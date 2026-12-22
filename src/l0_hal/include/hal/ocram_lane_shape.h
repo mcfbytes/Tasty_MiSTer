@@ -13,7 +13,7 @@ namespace mister::hal::ocram {
 class LaneShape {
 public:
     [[nodiscard]] static constexpr std::optional<LaneShape> of(std::uint32_t word) noexcept {
-        if (!kFpgaSel.test(word))
+        if (!kSelMask.test(word) || kAboveSel.test(word))
             return std::nullopt;
         return LaneShape{word};
     }
@@ -25,6 +25,8 @@ public:
     friend constexpr bool operator==(LaneShape, LaneShape) = default;
 
 private:
+    static constexpr RegField<std::uint32_t> kSelMask{16, 0xF};
+    static constexpr RegField<std::uint32_t> kAboveSel{20, 0xFFF};
     static constexpr RegField<std::uint32_t> kUioSel{16, 1};
     static constexpr RegField<std::uint32_t> kFpgaSel{17, 1};
     static constexpr RegField<std::uint32_t> kOsdHdmiSel{18, 1};
@@ -56,8 +58,13 @@ static_assert(
     "the built word {FPGA select, gap 4} decodes"
 );
 static_assert(
-    !LaneShape::of(0x0001'0004u).has_value(),
-    "a mask without the FPGA select is refused"
+    LaneShape::of(0x000D'0005u).has_value()
+        && !LaneShape::of(0x000D'0005u)->serves(UioFrameLane::Sel::Fpga),
+    "UIO, both OSDs and gap 5 decodes and does not serve the FPGA select"
+);
+static_assert(
+    !LaneShape::of(0x0000'0004u).has_value() && !LaneShape::of(0x0010'0004u).has_value(),
+    "a mask naming no select, or one above select 3, is refused"
 );
 static_assert(
     LaneShape::of(0x000B'0004u)->serves(UioFrameLane::Sel::OsdVga)

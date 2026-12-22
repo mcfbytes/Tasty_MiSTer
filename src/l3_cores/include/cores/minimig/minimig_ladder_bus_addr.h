@@ -10,6 +10,7 @@
 #include "cores/minimig/minimig_ladder_bus_bytes.h"
 #include "infra/affine.h"
 #include "infra/endian.h"
+#include "proto/stage_dest.h"
 
 namespace mister::cores::minimig {
 
@@ -29,6 +30,10 @@ struct BusAddr {
         std::array<std::byte, sizeof(std::uint32_t)> out{};
         infra::store_be<std::uint32_t>(std::span<std::byte, sizeof(std::uint32_t)>(out), v);
         return out;
+    }
+
+    [[nodiscard]] constexpr proto::StageDest stage_dest() const noexcept {
+        return proto::StageDest{v};
     }
 
     friend constexpr bool operator==(BusAddr, BusAddr) = default;

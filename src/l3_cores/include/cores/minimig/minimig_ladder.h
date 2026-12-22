@@ -16,11 +16,14 @@
 #include "cores/ladder_carry.h"
 #include "cores/ladder_context.h"
 #include "cores/minimig/kickstart.h"
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_config.h"
 #include "cores/minimig/minimig_fact.h"
 #include "cores/minimig/minimig_ladder_frames.h"
 #include "cores/minimig/minimig_ladder_screen.h"
+#include "cores/minimig/start_game.h"
 #include "cores/payload_pieces.h"
+#include "cores/staged_copy.h"
 #include "infra/error.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
@@ -73,6 +76,7 @@ private:
         WriteBack = 11,
         Nic = 12,
         Floppy = 13,
+        Start = 14,
         Done = LadderPc::kDone,
     };
 
@@ -80,12 +84,26 @@ private:
 
     [[nodiscard]] Ex<bool> drain_();
 
+    [[nodiscard]] Ex<bool> answer_();
+
+    [[nodiscard]] Ex<bool> stage_step_();
+
+    void reset_(hal::LinkWord lines);
+
+    void rom_blocks_(BusAddr at, std::span<const std::byte> bytes);
+
     void hold_after_drain_(std::chrono::milliseconds hold) noexcept { hold_ = hold; }
 
     [[nodiscard]] Ex<bool> bind_pick_();
     [[nodiscard]] Ex<bool> bind_floppy_();
+
+    [[nodiscard]] Ex<bool> start_game_();
+
+    [[nodiscard]] proto::FileSize file_size_(std::string_view path) const;
     [[nodiscard]] Ex<bool> sample_live_();
     void restore_();
+
+    void log_refused_config_(MinimigConfig::Refusal why) const;
 
     void prologue_();
     void draw_();
@@ -113,6 +131,7 @@ private:
 
     [[nodiscard]] MinimigConfig::IdeUnits open_hard_disks_() const;
     [[nodiscard]] Ex<void> open_cd_drives_();
+    [[nodiscard]] Ex<void> reset_cd_drives_();
 
     template <class T>
     void count_refusal_(const Ex<T>& step) noexcept {
@@ -138,11 +157,16 @@ private:
     bool halted_ = false;
     bool starts_nic_ = false;
     bool renamed_ = false;
+
+    std::optional<StartGame> start_{};
+    proto::FileSize start_kickstart_{};
     infra::Tally steps_refused_{};
 
     FrameQueue frames_{};
     BootScreen screen_{};
     std::optional<PayloadPieces> run_{};
+    std::optional<StagedRun> staged_{};
+    bool staged_posted_ = false;
     proto::ActKey16 act_{};
     os::Deadline answer_due_{os::Deadline::immediate()};
     std::optional<std::chrono::milliseconds> hold_{};

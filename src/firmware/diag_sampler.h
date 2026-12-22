@@ -137,6 +137,8 @@ public:
         infra::OptRef<const app::PadRouteCell> pad_route{};
         infra::OptRef<const app::PadLeaseCell> pad_lease{};
         infra::OptRef<app::MainLogLane> main_log{};
+        CarSources carriers{};
+        CdSources cd_drives{};
     };
 
     struct Sources {

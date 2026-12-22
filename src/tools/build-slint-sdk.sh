@@ -23,14 +23,8 @@ want() { case " $TRIPLES " in *" $1 "*) return 0;; esac; return 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || pwd)
 desk=$(dirname "$top")
-repo=$top
 
-patchdir=${SLINT_PATCH_DIR:-}
-if [ -z "$patchdir" ]; then
-  for d in "$here/slint" "$repo"/*/tools/tasty-export/overlay/src/tools/slint; do
-    [ -d "$d" ] && { patchdir=$d; break; }
-  done
-fi
+patchdir=${SLINT_PATCH_DIR:-$here/slint}
 [ -d "$patchdir" ] || { echo "no directory with patches 0004 and 0005 (set SLINT_PATCH_DIR)" >&2; exit 1; }
 out=${1:-$desk/slint-sdk-out}
 rev=${SLINT_SDK_REV:-1}

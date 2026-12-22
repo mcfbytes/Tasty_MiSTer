@@ -19,38 +19,64 @@ std::optional<AkikoPrefetch::WindowIndex> AkikoPrefetch::find_(proto::Lba lba) c
     return std::nullopt;
 }
 
-AkikoPrefetch::WindowIndex AkikoPrefetch::evict_() const noexcept {
-    WindowIndex pick{};
+AkikoPrefetch::WindowIndex AkikoPrefetch::evict_(std::optional<WindowIndex> keep) const noexcept {
+    std::optional<WindowIndex> pick{};
     for (std::uint8_t i = 0; i < kWindows; ++i) {
-        const Window& w = (*windows_)[WindowIndex{i}];
+        const WindowIndex at{i};
+        if (at == keep)
+            continue;
+        const Window& w = (*windows_)[at];
         if (!w.base)
-            return WindowIndex{i};
-        if ((*windows_)[pick].stamp.ahead_of(w.stamp))
-            pick = WindowIndex{i};
+            return at;
+        if (!pick || (*windows_)[*pick].stamp.ahead_of(w.stamp))
+            pick = at;
     }
-    return pick;
+    return pick.value_or(WindowIndex{});
 }
 
-bool AkikoPrefetch::fill_(const CdDisc& disc, Window& w, proto::Lba base) noexcept {
-    w.base = base;
+void AkikoPrefetch::Window::take(proto::Lba at) noexcept {
+    base = at;
+    ahead = {};
+    for (Slot& each : slots)
+        each.valid = false;
+}
+
+bool AkikoPrefetch::Window::extend(const CdDisc& disc, proto::BlockCount n) noexcept {
     bool any = false;
-    proto::Lba at = base;
-    for (Window::Slot& slot : w.slots) {
-        slot.valid = disc.read(at, slot.frame);
-        any = any || slot.valid;
-        at = at + proto::BlockCount{1};
+    const proto::BlockCount to = std::min(ahead + n, kSectors);
+    for (; ahead < to; ahead += proto::BlockCount{1}) {
+        Slot& next = slot(*base + ahead);
+        next.valid = disc.read(*base + ahead, next.frame);
+        any = any || next.valid;
     }
     return any;
 }
 
+void AkikoPrefetch::read_ahead_(const CdDisc& disc, WindowIndex current) noexcept {
+    const Window& now = (*windows_)[current];
+    const proto::Lba base = *now.base + kSectors;
+    std::optional<WindowIndex> at = find_(base);
+    if (!at) {
+        at = evict_(current);
+        (*windows_)[*at].take(base);
+        (*windows_)[*at].stamp = now.stamp;
+    }
+    (void)(*windows_)[*at].extend(disc, kReadAhead);
+}
+
 AkikoPrefetch::Got AkikoPrefetch::get(const CdDisc& disc, proto::Lba lba, RawFrame out) noexcept {
     TASTY_SEAT_BODY(AkikoPrefetch);
+    const bool in_a_run = last_ && lba == *last_ + proto::BlockCount{1};
+    last_ = lba;
     std::optional<WindowIndex> at = find_(lba);
     if (!at) {
         misses_.add();
         at = evict_();
+        Window& w = (*windows_)[*at];
         const proto::Lba base = proto::Lba{} + kSectors * ((lba - proto::Lba{}) / kSectors);
-        if (!fill_(disc, (*windows_)[*at], base))
+        w.take(base);
+        w.ahead = lba - base;
+        if (!w.extend(disc, kFirstFill))
             return Got::FillFailed;
     } else {
         hits_.add();
@@ -65,6 +91,10 @@ AkikoPrefetch::Got AkikoPrefetch::get(const CdDisc& disc, proto::Lba lba, RawFra
             return Got::Unreadable;
     }
     std::ranges::copy(slot.frame, out.begin());
+    if (!w.full())
+        (void)w.extend(disc, kReadAhead);
+    else if (in_a_run)
+        read_ahead_(disc, *at);
     return Got::Sector;
 }
 

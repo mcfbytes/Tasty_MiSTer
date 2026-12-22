@@ -30,6 +30,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/delay.h"
 #include "os/fbdev_probe.h"
 #include "os/raw_monotonic_clock.h"
@@ -106,12 +107,16 @@ private:
 
     enum class Run : std::uint8_t { Low, Raised, Stuck };
 
+    enum class FabricMemory : std::uint8_t { Absent, Calibrating, Ready, Failed };
+
     enum class AfterLeave : std::uint8_t { Unmap, KeepLend };
     [[nodiscard]] Ex<hal::ProvenLw> map_shell_(
         const hal::FabricReachable& proof,
         hal::ProvenLw::Span span
     ) const;
     void enter_(const hal::EntryVerdict::Enter& e);
+
+    [[nodiscard]] bool advance_memory_() noexcept;
     void tell_clock_reach_(hal::PixelClockReach reach) noexcept;
     [[nodiscard]] hal::PixelClockReach entered_clock_reach_() const noexcept;
     void enter_scanout_(const hal::CoreName& core) noexcept;
@@ -154,6 +159,8 @@ private:
     std::optional<ShellPort> shell_;
     std::optional<EnteredCore> entered_;
     Run run_ = Run::Low;
+    FabricMemory memory_ = FabricMemory::Absent;
+    os::Deadline calibration_ = os::Deadline::immediate();
     bool marked_ = false;
     bool adopted_ = false;
     bool adopt_pending_ = false;

@@ -70,6 +70,17 @@ void LadderHostAdapter::progress_(bool edge) noexcept {
     events_->push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
+cores::IStagedCopy* LadderHostAdapter::stager() noexcept {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    if (!edges_.stage || !edges_.stage->bound())
+        return nullptr;
+    return &*edges_.stage;
+}
+
+bool LadderHostAdapter::stage_waiting() const noexcept {
+    return edges_.stage && edges_.stage->awaiting();
+}
+
 bool LadderHostAdapter::end_off_link() {
     TASTY_SEAT_BODY(LadderHostAdapter);
     if (!off_link() || edges_.lane->lost())

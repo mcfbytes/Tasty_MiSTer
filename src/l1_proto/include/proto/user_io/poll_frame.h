@@ -44,15 +44,23 @@ struct PollFrame {
         return ReplyWord::of(replies[i]);
     }
 
-    [[nodiscard]] constexpr infra::ByteCount low_bytes(std::span<std::byte> out) const noexcept {
+    [[nodiscard]] constexpr infra::ByteCount low_bytes(
+        ReplyIndex at,
+        ReplyCount n,
+        std::span<std::byte> out
+    ) const noexcept {
         std::span<std::byte> rest = out;
         infra::ByteCount done{};
-        for (ReplyIndex i{}; infra::affine::in_bounds(kept, i); i += ReplyCount{1}) {
-            rest.front() = replies[i].low_lane();
+        for (const ReplyIndex end = at + n; at < end; at += ReplyCount{1}) {
+            rest.front() = replies[at].low_lane();
             rest = rest.subspan(1);
             done += infra::ByteCount{1};
         }
         return done;
+    }
+
+    [[nodiscard]] constexpr infra::ByteCount low_bytes(std::span<std::byte> out) const noexcept {
+        return low_bytes(ReplyIndex{}, kept, out);
     }
 };
 

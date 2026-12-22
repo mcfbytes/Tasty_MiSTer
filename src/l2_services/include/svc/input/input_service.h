@@ -28,6 +28,7 @@
 #include "svc/input/rumble_out.h"
 #include "svc/types.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 
 namespace mister::svc::input {
 
@@ -57,7 +58,7 @@ public:
 
     PlayerSlots& players() noexcept { return players_; }
 
-    [[nodiscard]] Ex<unsigned> on_fd_ready(int fd);
+    [[nodiscard]] Ex<infra::Tally> on_fd_ready(int fd);
 
     Generation devices_generation() const noexcept { return devices_gen_; }
 

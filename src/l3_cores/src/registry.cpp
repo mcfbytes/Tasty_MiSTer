@@ -161,7 +161,6 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
      .make = &manifests::make_minimig,
      .make_ladder = &manifests::make_minimig_ladder,
      .disk_servants = manifests::kMinimigDiskServants,
-     .mailbox_servant = manifests::kMinimigCdServant,
      .make_nic = &minimig::make_a2065_nic,
      .make_share_host = &manifests::make_minimig_share_host},
     {.profile = manifests::kC64,
@@ -216,6 +215,15 @@ static_assert(
     "a row with a save channel declares no Save slot: its saves have one owner, the "
     "channel or the supervisor's save slots, never both"
 );
+
+consteval bool no_row_owns_uio() {
+    for (const CoreFactory& f : kCoreTable)
+        if (f.profile.selects.io == proto::SelectUse::CoreOwned)
+            return false;
+    return true;
+}
+
+static_assert(no_row_owns_uio(), "selects.io is never CoreOwned: UIO carries status and RTC words");
 
 consteval bool nic_rows_have_a_ladder() {
     for (const CoreFactory& f : kCoreTable)

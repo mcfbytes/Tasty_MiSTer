@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
+#include "infra/endian.h"
 #include "proto/stick_pos.h"
 #include "proto/types.h"
 
@@ -15,6 +18,10 @@ struct PadWord {
 
     [[nodiscard]] static constexpr PadWord of(StickPos pos) noexcept {
         return PadWord{pos.packed()};
+    }
+
+    [[nodiscard]] static constexpr PadWord load_le(std::span<const std::byte, 4> b) noexcept {
+        return PadWord{infra::load_le<std::uint32_t>(b)};
     }
 
     [[nodiscard]] constexpr JoyMask buttons() const noexcept { return JoyMask{v}; }

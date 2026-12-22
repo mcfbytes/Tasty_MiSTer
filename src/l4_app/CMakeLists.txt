@@ -236,6 +236,7 @@ add_library(mister_app STATIC
   src/lw_sector_endpoint.cpp
   src/lw_osd_endpoint.cpp
   src/lw_sys_endpoint.cpp
+  src/lw_stage_endpoint.cpp
   src/core_window.cpp
   src/aperture_window_map.cpp
   src/fabric_state.cpp
@@ -262,6 +263,7 @@ add_library(mister_app STATIC
   src/load_window.cpp
   src/disk_relay.cpp
   src/disk_relays.cpp
+  src/disk_turns.cpp
   src/flat_save_servant.cpp
   src/save_upload_relay.cpp
   src/mgl_player.cpp
@@ -784,9 +786,11 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/ui_page_record.h
   app/page_label.h
   app/disk_slot.h
+  app/disk_words.h
   app/disk_attach_seq.h
   app/disk_relay.h
   app/disk_relays.h
+  app/disk_turns.h
   app/flat_save_servant.h
   app/save_upload_slot.h
   app/save_upload_relay.h
@@ -871,8 +875,15 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/osd_grant.h
   app/osd_route.h
   app/osd_endpoint.h
+  app/lw_stage.h
+  app/lw_stage_endpoint.h
   app/lw_sys.h
   app/lw_sys_endpoint.h
+  app/lw_word.h
+  app/lw_words.h
+  app/stage_words.h
+  app/stage_grant.h
+  app/stage_route.h
   app/sys_grant.h
   app/sys_route.h
   app/session_machine.h

@@ -179,11 +179,6 @@ inline constexpr auto kMinimigDocRows = std::to_array<reactor::LinkDecoderDecl>(
      nullptr,
      std::chrono::milliseconds{1},
      reactor::RoundClaim::Always},
-    {"minimig.mailbox",
-     reactor::Cause::Tick,
-     nullptr,
-     reactor::kEveryRound,
-     reactor::RoundClaim::Never},
 });
 
 inline constexpr auto kDocCensus = std::to_array<DocCensus>({

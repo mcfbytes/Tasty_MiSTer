@@ -9,6 +9,8 @@
 
 #include "app/disk_attach_seq.h"
 #include "app/disk_relay.h"
+#include "app/disk_turns.h"
+#include "app/disk_words.h"
 #include "cores/disk_port.h"
 #include "cores/disk_servant.h"
 #include "infra/opt_ref.h"
@@ -17,8 +19,10 @@
 #include "infra/xthread/counter.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/wake_flag.h"
+#include "os/clock.h"
 #include "proto/disk_protocol.h"
 #include "proto/disk_protocol_row.h"
+#include "proto/link/frame_route.h"
 #include "proto/types.h"
 #include "svc/io_coworker.h"
 
@@ -30,17 +34,20 @@ class DiskRelays final : public svc::IIoCoworker {
 public:
     using Relays = std::array<DiskRelay, std::tuple_size_v<decltype(proto::kDiskProtocols)>>;
 
-    static constexpr proto::FioWordCount kMaxRoundWords = DiskRelay::kMaxRoundWords;
+    static constexpr proto::FioWordCount kMaxRoundWords = DiskRelay::kMaxRoundWords
+        + DiskRelay::kIdlePassWords;
 
-    explicit DiskRelays(xthread::Polled polled) noexcept
-        : relays_(make_(polled, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {
-        deal_(proto::DiskProtocolSet{});
-    }
+    static constexpr proto::FioWordCount kMaxFrameWords = DiskRelay::kMaxFrameWords;
 
-    explicit DiskRelays(xthread::WakeFlag& io_wake) noexcept
-        : relays_(make_(io_wake, std::make_index_sequence<std::tuple_size_v<Relays>>{})) {
-        deal_(proto::DiskProtocolSet{});
-    }
+    DiskRelays(xthread::Polled polled, const os::IClock& clock) noexcept
+        : relays_(
+              make_(polled, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
+          ) {}
+
+    DiskRelays(xthread::WakeFlag& io_wake, const os::IClock& clock) noexcept
+        : relays_(
+              make_(io_wake, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
+          ) {}
 
     void seal_boot_pump() noexcept { sealed_ = true; }
 
@@ -48,7 +55,12 @@ public:
 
     [[nodiscard]] cores::DiskPorts ports() noexcept;
 
-    DiskAttachSeq attach(const cores::DiskServantSet& servants) noexcept;
+    DiskAttachSeq attach(
+        const cores::DiskServantSet& servants,
+        infra::OptRef<DiskWordSet> words = {}
+    ) noexcept;
+
+    void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept;
 
     DiskAttachSeq detach() noexcept;
 
@@ -65,22 +77,21 @@ public:
 
 private:
     template <class Wake, std::size_t... I>
-    [[nodiscard]] static Relays make_(Wake& wake, std::index_sequence<I...>) noexcept {
-        return Relays{DiskRelay{wake, proto::kDiskProtocols[I]}...};
+    [[nodiscard]] static Relays make_(
+        Wake& wake,
+        DiskTurns& turns,
+        const os::IClock& clock,
+        std::index_sequence<I...>
+    ) noexcept {
+        return Relays{DiskRelay{wake, proto::kDiskProtocols[I], turns, clock}...};
     }
-
-    void deal_(proto::DiskProtocolSet dealt) noexcept;
-    void pass_token_() noexcept;
-
-    [[nodiscard]] proto::DiskProtocol next_holder_() const noexcept;
 
     bool sealed_ = false;
     xthread::Counter sealed_pumps_{};
 
     DiskAttachSeq order_{};
 
-    proto::DiskProtocolSet dealt_{};
-    proto::DiskProtocol holder_ = proto::DiskProtocol::None;
+    DiskTurns turns_{};
     Relays relays_;
 };
 

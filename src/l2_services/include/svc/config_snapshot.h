@@ -18,6 +18,8 @@
 #include "infra/seat.h"
 #include "proto/osd_rotation.h"
 #include "svc/bootcore_delay.h"
+#include "svc/config/menu_confirm.h"
+#include "svc/config/setting_number.h"
 #include "svc/config.h"
 #include "svc/types.h"
 
@@ -640,8 +642,8 @@ public:
         return std::chrono::seconds{values_.autosave_info};
     }
 
-    [[nodiscard]] constexpr bool menu_swap_confirm() const noexcept {
-        return values_.menu_swap_confirm;
+    [[nodiscard]] constexpr MenuConfirm menu_confirm() const noexcept {
+        return menu_confirm_of(SettingNumber{values_.menu_swap_confirm});
     }
 
     [[nodiscard]] constexpr bool hd_text_size() const noexcept { return values_.hd_text_size; }

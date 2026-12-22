@@ -79,6 +79,7 @@ inline constexpr std::array<OpRow, 22> kOps{{
 inline constexpr std::string_view kModel = "MATSHITA0.96";
 
 enum class AudioStatus : std::uint8_t {
+    NotSupported = 0x00,
     InProgress = 0x11,
     Paused = 0x12,
     PlayComplete = 0x13,

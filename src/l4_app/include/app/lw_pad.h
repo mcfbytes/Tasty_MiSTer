@@ -8,6 +8,7 @@
 #include "infra/seat.h"
 #include "proto/joy_bits.h"
 #include "proto/link/pad_block_decl.h"
+#include "proto/link/ps2_pad_images.h"
 
 namespace mister::app {
 
@@ -17,11 +18,18 @@ struct LwPad {
     hal::RegisterWindow<hal::UioRegFile> regs;
     proto::link::PadBlockDecl block{};
     proto::JoystickWire wire{};
+    const proto::link::IPadEventImages* images = &proto::link::kPs2PadImages;
     LwGrantStamp stamp{};
+
+    [[nodiscard]] bool keys() const noexcept {
+        return block.keys() && block.key_codes == images->codes();
+    }
 
     [[nodiscard]] Grant lend() const noexcept {
         return Grant{
-            {.block = regs.lend(), .gen = stamp.gen(), .body = {.wire = wire, .keys = block.keys()}}
+            {.block = regs.lend(),
+             .gen = stamp.gen(),
+             .body = {.wire = wire, .keys = keys(), .images = images}}
         };
     }
 };

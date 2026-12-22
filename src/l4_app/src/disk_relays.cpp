@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/disk_relays.h"
 
-#include <optional>
-
 #include "infra/prelude.h"
 
 namespace mister::app {
@@ -24,7 +22,10 @@ cores::DiskPorts DiskRelays::ports() noexcept {
     return ports;
 }
 
-DiskAttachSeq DiskRelays::attach(const cores::DiskServantSet& servants) noexcept {
+DiskAttachSeq DiskRelays::attach(
+    const cores::DiskServantSet& servants,
+    infra::OptRef<DiskWordSet> words
+) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
     order_ = order_.next();
     proto::DiskProtocolSet dealt{};
@@ -34,10 +35,18 @@ DiskAttachSeq DiskRelays::attach(const cores::DiskServantSet& servants) noexcept
         );
         if (servant)
             dealt = dealt.with(relay.protocol());
-        relay.attach(order_, servant);
+        const infra::OptRef<DiskWords> held = words && servant ? words->find(relay.protocol())
+                                                               : infra::OptRef<DiskWords>{};
+        relay.attach(order_, servant, held);
     }
-    deal_(dealt);
+    turns_.deal(dealt);
     return order_;
+}
+
+void DiskRelays::bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (DiskRelay& relay : relays_)
+        relay.bind_frames(frames);
 }
 
 DiskAttachSeq DiskRelays::detach() noexcept {
@@ -45,7 +54,7 @@ DiskAttachSeq DiskRelays::detach() noexcept {
     order_ = order_.next();
     for (DiskRelay& relay : relays_)
         relay.attach(order_, {});
-    deal_(proto::DiskProtocolSet{});
+    turns_.deal(proto::DiskProtocolSet{});
     return order_;
 }
 
@@ -62,47 +71,8 @@ proto::FioWordCount DiskRelays::take_round_words() noexcept {
     proto::FioWordCount wrote{};
     for (DiskRelay& relay : relays_)
         wrote += relay.take_round_words();
-    pass_token_();
+    turns_.close_round();
     return wrote;
-}
-
-void DiskRelays::deal_(proto::DiskProtocolSet dealt) noexcept {
-    dealt_ = dealt;
-    holder_ = proto::DiskProtocol::None;
-    for (DiskRelay& relay : relays_) {
-        relay.yield_token();
-        if (holder_ != proto::DiskProtocol::None || !dealt.contains(relay.protocol()))
-            continue;
-        holder_ = relay.protocol();
-        relay.hold_token();
-    }
-}
-
-void DiskRelays::pass_token_() noexcept {
-    const infra::OptRef<DiskRelay> holder = relay(holder_);
-    if (!holder || !holder->token_spent())
-        return;
-    holder->yield_token();
-    holder_ = next_holder_();
-    if (const infra::OptRef<DiskRelay> next = relay(holder_))
-        next->hold_token();
-}
-
-proto::DiskProtocol DiskRelays::next_holder_() const noexcept {
-    bool past = false;
-    std::optional<proto::DiskProtocol> first{};
-    for (const DiskRelay& relay : relays_) {
-        const proto::DiskProtocol p = relay.protocol();
-        if (dealt_.contains(p)) {
-            if (past)
-                return p;
-            if (!first)
-                first = p;
-        }
-        if (p == holder_)
-            past = true;
-    }
-    return first.value_or(holder_);
 }
 
 void DiskRelays::serve() noexcept {

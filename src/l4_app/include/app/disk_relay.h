@@ -10,10 +10,13 @@
 
 #include "app/disk_attach_seq.h"
 #include "app/disk_slot.h"
+#include "app/disk_turns.h"
+#include "app/disk_words.h"
 #include "app/path_text.h"
 #include "app/round_words.h"
 #include "cores/disk_port.h"
 #include "cores/disk_servant.h"
+#include "cores/drive_tally.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -22,13 +25,22 @@
 #include "infra/xthread/counter.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/xthread/polled.h"
+#include "infra/xthread/telemetry.h"
 #include "infra/xthread/wake_flag.h"
+#include "os/clock.h"
+#include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
 #include "proto/disk_protocol_row.h"
+#include "proto/disk_step_types.h"
+#include "proto/link/frame_route.h"
+#include "proto/link/poll_frame_read.h"
 #include "proto/link/spi_fio_queue.h"
 #include "proto/types.h"
+#include "proto/word_role.h"
 
 namespace mister::app {
+
+using DriveTallyCell = xthread::Telemetry<cores::DriveTally, SeatTag::Io>;
 
 class DiskRelay final : public cores::IDiskPort {
     TASTY_SEAT_MEDIATOR(RT, Io);
@@ -43,16 +55,35 @@ public:
     );
     static_assert(kMaxRoundWords <= proto::link::tightest_round_budget_words());
 
+    static constexpr proto::FioWordCount kMaxFrameWords = proto::DiskAct::max_wide_words();
+
+    static constexpr proto::FioWordCount kIdlePassWords = proto::DiskPollProgram::kMaxWords
+        + proto::DiskAct::max_signal_words();
+
     static_assert(
         proto::DiskPollProgram::kMaxWords + proto::DiskAct::max_signal_words() <= kMaxRoundWords
     );
 
-    DiskRelay(xthread::Polled, const proto::DiskProtocolRow& row) noexcept
+    DiskRelay(
+        xthread::Polled,
+        const proto::DiskProtocolRow& row,
+        DiskTurns& turns,
+        const os::IClock& clock
+    ) noexcept
         : row_(row),
+          turns_(turns),
+          clock_(clock),
           chan_(xthread::Polled{}) {}
 
-    DiskRelay(xthread::WakeFlag& io_wake, const proto::DiskProtocolRow& row) noexcept
+    DiskRelay(
+        xthread::WakeFlag& io_wake,
+        const proto::DiskProtocolRow& row,
+        DiskTurns& turns,
+        const os::IClock& clock
+    ) noexcept
         : row_(row),
+          turns_(turns),
+          clock_(clock),
           chan_(io_wake) {}
 
     DiskRelay(const DiskRelay&) = delete;
@@ -69,15 +100,18 @@ public:
     void abandon_command() noexcept override;
     void abandon_command_on(proto::DiskUnit unit) noexcept override;
 
-    void attach(DiskAttachSeq order, infra::OptRef<cores::IDiskServant> servant) noexcept;
+    void order_notice(proto::DiskNotice kind) noexcept override;
+    void order_speed(proto::DriveSpeed speed) noexcept override;
+
+    void attach(
+        DiskAttachSeq order,
+        infra::OptRef<cores::IDiskServant> servant,
+        infra::OptRef<DiskWords> words = {}
+    ) noexcept;
+
+    void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept;
 
     [[nodiscard]] bool settle_attach(DiskAttachSeq order) noexcept;
-
-    void hold_token() noexcept { rt_.turn = Turn::Held; }
-
-    void yield_token() noexcept { rt_.turn = Turn::Waiting; }
-
-    [[nodiscard]] bool token_spent() const noexcept { return rt_.turn == Turn::Spent; }
 
     void serve() noexcept;
 
@@ -108,12 +142,26 @@ public:
         Loan& l,
         proto::link::Link* link
     ) noexcept;
+    void on(
+        const DiskSlot::Ask::Notice& a,
+        const RelayStamp& h,
+        Loan& l,
+        proto::link::Link* link
+    ) noexcept;
+    void on(
+        const DiskSlot::Ask::Speed& a,
+        const RelayStamp& h,
+        Loan& l,
+        proto::link::Link* link
+    ) noexcept;
     void misrouted(const DiskSlot::Ask& m, Loan& l, proto::link::Link* link) noexcept;
 
     void on(const DiskSlot::Ask::Bind& a, const RelayStamp& h, Job& job) noexcept;
     void on(const DiskSlot::Ask::Command& a, const RelayStamp& h, Job& job) noexcept;
     void on(const DiskSlot::Ask::Resume& a, const RelayStamp& h, Job& job) noexcept;
     void on(const DiskSlot::Ask::Attach& a, const RelayStamp& h, Job& job) noexcept;
+    void on(const DiskSlot::Ask::Notice& a, const RelayStamp& h, Job& job) noexcept;
+    void on(const DiskSlot::Ask::Speed& a, const RelayStamp& h, Job& job) noexcept;
     void misrouted(const DiskSlot::Ask& m, Job& job) noexcept;
 
     [[nodiscard]] bool command_open() const noexcept { return rt_.command_open; }
@@ -133,6 +181,28 @@ public:
     [[nodiscard]] std::uint32_t wire_faults() const noexcept { return rt_.wire_faults.get(); }
 
     [[nodiscard]] std::uint32_t abandoned() const noexcept { return rt_.abandoned.get(); }
+
+    [[nodiscard]] infra::Tally lane_acts() const noexcept {
+        return infra::Tally{rt_.lane_acts.get()};
+    }
+
+    [[nodiscard]] const xthread::Counter& polls_counter() const noexcept { return rt_.polls; }
+
+    [[nodiscard]] const xthread::Counter& lent_counter() const noexcept { return rt_.lent; }
+
+    [[nodiscard]] const xthread::Counter& acts_counter() const noexcept { return rt_.acts; }
+
+    [[nodiscard]] const xthread::Counter& lane_acts_counter() const noexcept {
+        return rt_.lane_acts;
+    }
+
+    [[nodiscard]] infra::Tally waited() const noexcept { return infra::Tally{rt_.waited.get()}; }
+
+    [[nodiscard]] infra::Tally idle_passes() const noexcept {
+        return infra::Tally{rt_.idle_passes.get()};
+    }
+
+    [[nodiscard]] const DriveTallyCell& drive_tally_cell() const noexcept { return drive_tally_; }
 
     [[nodiscard]] Chan::Census census() const noexcept { return chan_.census(); }
 
@@ -176,6 +246,8 @@ private:
 
     enum class Written : std::uint8_t { Whole, Dropped, Faulted };
 
+    enum class LaneForm : std::uint8_t { AsGiven, Piece };
+
     void land_(Chan::Loan&& l, proto::link::Link* link) noexcept;
     [[nodiscard]] Written write_(
         proto::link::Link& link,
@@ -183,14 +255,52 @@ private:
         std::span<std::byte> bytes
     ) noexcept;
 
+    [[nodiscard]] std::optional<LaneForm> lane_form_(const proto::DiskAct& a) const noexcept;
+    [[nodiscard]] Written write_lane_(
+        LaneForm form,
+        const proto::DiskAct& a,
+        std::span<const std::byte> bytes
+    ) noexcept;
+
     void write_standing_(proto::link::Link& link) noexcept;
+
+    [[nodiscard]] bool due_(proto::DiskAct::NotBefore at) const noexcept;
+
+    [[nodiscard]] bool framing_fits_(const proto::DiskAct& a) const noexcept;
 
     [[nodiscard]] bool send_orders_() noexcept;
 
     [[nodiscard]] bool send_order_(proto::DiskUnit unit) noexcept;
     [[nodiscard]] bool send_attach_() noexcept;
 
+    [[nodiscard]] bool send_notices_() noexcept;
+    [[nodiscard]] bool send_speed_() noexcept;
+
+    [[nodiscard]] static bool runs_(
+        std::span<const proto::DiskPollStep> steps,
+        proto::DiskStepIndex at,
+        proto::ReplyWord asked
+    ) noexcept;
+
+    static void keep_window_(
+        proto::user_io::PollFrame& block,
+        const proto::DiskPollStep& step,
+        const proto::user_io::PollFrame& window
+    ) noexcept;
+
     [[nodiscard]] bool poll_(proto::link::Link& link, const proto::DiskPollProgram& poll) noexcept;
+
+    [[nodiscard]] std::span<const proto::DiskPollStep> form_(
+        const proto::DiskPollProgram& poll
+    ) const noexcept;
+
+    [[nodiscard]] proto::link::PollFrameRead read_step_(
+        proto::link::Link& link,
+        const proto::DiskPollStep& step,
+        std::optional<proto::ReplyWord> last_seen
+    ) noexcept;
+
+    [[nodiscard]] infra::OptRef<RtWord> word_(proto::WordUse use) const noexcept;
     void act_(const RelayStamp& h, Loan& l, proto::link::Link* link) noexcept;
     void close_command_() noexcept;
     void close_stale_command_(const RelayStamp& h) noexcept;
@@ -199,8 +309,6 @@ private:
     [[nodiscard]] infra::OptRef<Order> order_of_(proto::DiskUnit unit) noexcept;
 
     [[nodiscard]] bool serves_(const RelayStamp& h) const noexcept;
-
-    enum class Turn : std::uint8_t { Waiting, Held, Spent };
 
     struct Rt {
         RelayStamp stamp{CoreGen{1}, ActEpoch{1}};
@@ -211,13 +319,17 @@ private:
 
         proto::DiskAct standing{};
         Attachment attach{};
+
+        proto::DiskNotices notices{};
+        std::optional<proto::DriveSpeed> speed{};
         infra::IndexedArray<Order, proto::DiskUnits::kSize, proto::DiskUnit> orders{};
 
         RoundWords round_words{};
 
-        Turn turn = Turn::Held;
+        infra::OptRef<DiskWords> words{};
+        infra::OptRef<proto::link::FrameRoute> frames{};
         xthread::Counter polls{}, lent{}, declines{}, acts{}, stale{}, dropped{}, wire_faults{},
-            abandoned{};
+            abandoned{}, lane_acts{}, waited{}, idle_passes{};
     };
 
     struct Io {
@@ -226,9 +338,14 @@ private:
     };
 
     const proto::DiskProtocolRow& row_;
+    DiskTurns& turns_;
+    const os::IClock& clock_;
     Rt rt_{};
     Io io_{};
+    DriveTallyCell drive_tally_{};
     Chan chan_;
+
+    std::optional<Chan::Loan> held_{};
 };
 
 }

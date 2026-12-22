@@ -8,6 +8,7 @@
 #include <span>
 
 #include "infra/affine.h"
+#include "infra/endian.h"
 #include "infra/seat.h"
 #include "infra/span_cut.h"
 #include "proto/types.h"
@@ -42,6 +43,16 @@ struct QChannel {
         return out;
     }
 
+    [[nodiscard]] static constexpr QChannel of_pregap(
+        QControl control,
+        TrackNumber number,
+        QTimes times
+    ) noexcept {
+        QChannel out = of_track(control, number, times);
+        out.write(kIndexAt, kIndex00);
+        return out;
+    }
+
     [[nodiscard]] static constexpr QChannel lead_in(
         QControl control,
         TocPoint point,
@@ -57,6 +68,21 @@ struct QChannel {
 
     constexpr void store(std::span<std::byte, kBytes> dst) const noexcept {
         std::ranges::copy(v, dst.begin());
+    }
+
+    [[nodiscard]] constexpr std::array<std::byte, 2> crc() const noexcept {
+        constexpr std::uint16_t kPoly = 0x1021;
+        constexpr std::uint16_t kTop = 0x8000;
+        constexpr int kByteBits = 8;
+        std::uint16_t crc = 0;
+        for (const std::byte b : v) {
+            crc = static_cast<std::uint16_t>(crc ^ (std::to_integer<unsigned>(b) << kByteBits));
+            for (int bit = 0; bit < kByteBits; ++bit)
+                crc = static_cast<std::uint16_t>((crc << 1) ^ ((crc & kTop) != 0 ? kPoly : 0));
+        }
+        std::array<std::byte, 2> out{};
+        infra::store_be<std::uint16_t>(std::span{out}, static_cast<std::uint16_t>(~crc));
+        return out;
     }
 
     [[nodiscard]] constexpr QChannel with_relative(Msf at) const noexcept {
@@ -80,6 +106,7 @@ private:
     static constexpr infra::ByteOffset kAbsMinuteAt{7};
     static constexpr infra::ByteOffset kAbsSecondAt{8};
     static constexpr infra::ByteOffset kAbsFrameAt{9};
+    static constexpr std::byte kIndex00{};
     static constexpr std::byte kIndex01{proto::PackedBcd::unmasked_byte(1)};
 
     constexpr void write(infra::ByteOffset at, std::byte byte) noexcept {

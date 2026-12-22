@@ -56,6 +56,7 @@ proto::StorageStatus status_of(Errc e) noexcept {
         case Errc::link_absent:
         case Errc::dev_mem_renounced:
         case Errc::base_mismatch:
+        case Errc::fabric_memory:
             return proto::StorageStatus::Refused;
     }
 

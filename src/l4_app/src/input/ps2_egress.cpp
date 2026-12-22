@@ -66,14 +66,21 @@ bool Ps2Egress::has_room_(bool lw) const noexcept {
 
 bool Ps2Egress::flush_sink_frames(cores::IInputSink& sink) noexcept {
     bool framed = false;
-    while (inbox_.ring().size() < proto::kLinkTxCapacity) {
+    const bool lw = lw_ && lw_->keys_bound();
+    while (has_room_(lw)) {
         const auto frame = sink.next_frame();
         if (!frame)
             break;
+        if (lw && lw_->offer(*frame)) {
+            framed = true;
+            continue;
+        }
         if (!inbox_.push(proto::LinkOp::Ps2Frame{*frame}))
             break;
         framed = true;
     }
+    if (lw)
+        lw_->store_events();
     return framed;
 }
 

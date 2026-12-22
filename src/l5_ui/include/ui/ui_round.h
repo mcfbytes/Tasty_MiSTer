@@ -233,7 +233,7 @@ public:
 
     [[nodiscard]] static app::hd::HdStatusSlots header_slots(const HeaderFacts& facts) noexcept;
 
-    [[nodiscard]] static app::hd::PageDescription::Confirm confirm_face(const PageContext& ctx);
+    [[nodiscard]] static svc::MenuConfirm confirm_face(const PageContext& ctx);
 
     static constexpr std::chrono::seconds kHeaderClockTick{1};
 

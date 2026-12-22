@@ -42,6 +42,11 @@ bool FrameRoute::busy() const noexcept {
     return off_link() && lane_->busy();
 }
 
+bool FrameRoute::takes(LinkSel sel, FioWordCount words) const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return off_link() && lane_->takes(sel, words);
+}
+
 void FrameRoute::suspend() noexcept {
     TASTY_SEAT_BODY(FrameRoute);
     if (suspended_)

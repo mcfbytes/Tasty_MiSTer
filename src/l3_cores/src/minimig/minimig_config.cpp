@@ -19,12 +19,16 @@ using infra::ByteOffset;
 
 constexpr std::byte kZero{0};
 
-constexpr std::byte kCpuModelBits{0x03};
-constexpr std::byte kCpuFastTableBit{0x02};
+constexpr std::byte kCpuTypeBits{0x03};
+constexpr std::byte kCpuWideBit{0x02};
+constexpr std::byte kCpuCacheBits{0x1C};
+constexpr std::byte kCpuThirdBit{0x20};
+constexpr std::byte kCpuSpeedBits{0xC0};
 constexpr std::byte kChipsetNtsc{0x02};
 constexpr std::byte kChipsetAga{0x10};
 constexpr std::byte kChipsetNameBits{0x07};
 constexpr std::byte kPairBits{0x03};
+constexpr std::byte kTripleBits{0x07};
 
 constexpr std::byte kFastRamHighCode{0x04};
 constexpr std::byte kMemoryHrtmon{0x40};
@@ -38,13 +42,13 @@ constexpr std::byte kUnitModeBits{0x03};
 constexpr std::byte kAreaPlus{0x01};
 constexpr std::byte kFloppyFast{1};
 constexpr std::byte kOneFloppy{1};
-constexpr std::byte kMaxFloppyDrives{4};
+constexpr std::byte kNoFloppies{4};
 constexpr std::byte kDriveOn{1};
 constexpr std::byte kApplyAutofireMask{0x0C};
 
-constexpr std::byte kCpuWordBits{0x1F};
-constexpr std::byte kChipsetWordBits{0x3F};
+constexpr std::byte kChipsetWordBits{0x7F};
 constexpr std::byte kChipsetCdtvBit{0x20};
+constexpr std::byte kChipsetCd32Bit{0x40};
 constexpr std::byte kIdeWordBits{0x21};
 constexpr std::byte kScanlineBits{0x07};
 constexpr hal::LinkWord kMt32Reset{0x1};
@@ -88,7 +92,7 @@ struct ByteFlag {
     }
 };
 
-constexpr ByteField kCpuModelField{.bits = kCpuModelBits};
+constexpr ByteField kCpuTypeField{.bits = kCpuTypeBits};
 constexpr ByteField kChipsetModelField{.bits = kChipsetNameBits, .shift = 2};
 constexpr ByteField kChipRamField{.bits = kPairBits};
 constexpr ByteField kSlowRamField{.bits = kPairBits, .shift = 2};
@@ -101,11 +105,13 @@ constexpr ByteField kScandoublerField{.bits = kScanlineBits};
 constexpr ByteField kAreaField{.bits = kPairBits, .shift = 6};
 constexpr ByteField kAspectField{.bits = kPairBits, .shift = 4};
 constexpr ByteField kStereoField{.bits = kPairBits};
-constexpr ByteField kFloppyDrivesField{.bits = kPairBits, .shift = 2};
+constexpr ByteField kFloppyDrivesField{.bits = kTripleBits, .shift = 2};
 constexpr ByteField kVideoAreaField{.bits = kPairBits, .shift = 2};
 constexpr ByteField kVideoAspectField{.bits = kPairBits, .shift = 0};
-constexpr ByteFlag kCpuWideFlag{kCpuFastTableBit};
+constexpr ByteFlag kCpuWideFlag{kCpuWideBit};
 constexpr ByteFlag kCpuCacheFlag{kCpuCache};
+constexpr ByteFlag kChipsetCdtvFlag{kChipsetCdtvBit};
+constexpr ByteFlag kChipsetCd32Flag{kChipsetCd32Bit};
 constexpr ByteFlag kNtscFlag{kChipsetNtsc};
 constexpr ByteFlag kHrtmonFlag{kMemoryHrtmon};
 constexpr ByteFlag kJoySwapFlag{kJoySwapBit};
@@ -120,7 +126,42 @@ constexpr std::array<std::string_view, 8> kPlainFastNames =
     {"none", "2M", "4M", "8M", "8M", "8M", "8M", "8M"};
 constexpr std::array<std::string_view, 8> kWideFastNames =
     {"none", "2M", "4M", "8M", "256M", "384M", "256M", "256M"};
-constexpr std::array<std::string_view, 4> kCpuNames = {"68000", "68010", "-----", "68020"};
+constexpr std::array<std::string_view, 4> kCpuTypeNames = {"68000", "68010", "68030", "68020"};
+
+struct CpuRow {
+    MinimigConfig::CpuModel model{};
+    std::byte code{};
+};
+
+constexpr std::array<CpuRow, 10> kCpuRows{
+    {{MinimigConfig::CpuModel::M68000, std::byte{0x00}},
+     {MinimigConfig::CpuModel::M68010, std::byte{0x01}},
+     {MinimigConfig::CpuModel::Ec020, std::byte{0x23}},
+     {MinimigConfig::CpuModel::M68020Max, std::byte{0x03}},
+     {MinimigConfig::CpuModel::Ec030At40, std::byte{0x62}},
+     {MinimigConfig::CpuModel::Ec030At50, std::byte{0xA2}},
+     {MinimigConfig::CpuModel::Ec030Max, std::byte{0x22}},
+     {MinimigConfig::CpuModel::M68030At40, std::byte{0x42}},
+     {MinimigConfig::CpuModel::M68030At50, std::byte{0x82}},
+     {MinimigConfig::CpuModel::M68030Max, std::byte{0x02}}}
+};
+
+[[nodiscard]] constexpr std::byte code_of(MinimigConfig::CpuModel model) noexcept {
+    return std::ranges::find(kCpuRows, model, &CpuRow::model)->code;
+}
+
+[[nodiscard]] constexpr std::byte model_code(std::byte cpu) noexcept {
+    if ((cpu & kCpuWideBit) == kZero)
+        return cpu & kCpuTypeBits;
+    const std::byte unclocked = cpu & (kCpuTypeBits | kCpuThirdBit);
+    const std::byte speed = cpu & kCpuSpeedBits;
+    const bool is_030 = (cpu & kCpuTypeBits) == kCpuWideBit;
+    return is_030 && speed != kCpuSpeedBits ? unclocked | speed : unclocked;
+}
+
+static_assert(std::ranges::all_of(kCpuRows, [](const CpuRow& row) {
+    return code_of(row.model) == row.code && model_code(row.code) == row.code;
+}));
 constexpr std::array<std::string_view, 8> kChipsetNames =
     {"OCS-A500", "OCS-A1000", "ECS", "---", "---", "---", "AGA", "---"};
 constexpr std::array<std::string_view, 4> kJoyModeNames = {"Digital", "Analog", "CD32", "Analog"};
@@ -128,7 +169,7 @@ constexpr std::string_view kNoneFitted = "none";
 
 using C = MinimigConfig;
 static_assert(
-    kCpuNames.size() == std::to_integer<std::size_t>(kCpuModelField.bits) + 1u
+    kCpuTypeNames.size() == std::to_integer<std::size_t>(kCpuTypeField.bits) + 1u
     && kChipsetNames.size() == std::to_integer<std::size_t>(kChipsetModelField.bits) + 1u
     && kChipNames.size() == std::to_integer<std::size_t>(kChipRamField.bits) + 1u
     && kSlowNames.size() == std::to_integer<std::size_t>(kSlowRamField.bits) + 1u
@@ -137,11 +178,9 @@ static_assert(
     && kJoyModeNames.size() == std::to_integer<std::size_t>(kJoyModeField.bits) + 1u
 );
 static_assert(
-    kCpuModelField.in<C::CpuModel>(kCpuModelField.into(std::byte{}, C::CpuModel::M68020))
-        == C::CpuModel::M68020
-    && kChipsetModelField.in<C::ChipsetModel>(
-           kChipsetModelField.into(std::byte{}, C::ChipsetModel::Reserved7)
-       ) == C::ChipsetModel::Reserved7
+    kChipsetModelField.in<C::ChipsetModel>(
+        kChipsetModelField.into(std::byte{}, C::ChipsetModel::Reserved7)
+    ) == C::ChipsetModel::Reserved7
     && kChipRamField.in<C::ChipRam>(kChipRamField.into(std::byte{}, C::ChipRam::M2))
         == C::ChipRam::M2
     && kSlowRamField.in<C::SlowRam>(kSlowRamField.into(std::byte{}, C::SlowRam::M1_5))
@@ -162,9 +201,8 @@ struct PresetRow {
     std::string_view ext_rom{};
 };
 
-constexpr proto::FileSize kWholeKickstart{1024u * 1024u};
 constexpr PresetRow kCd32{
-    .cpu = std::byte{3},
+    .cpu = code_of(C::CpuModel::Ec020),
     .chipset = kChipsetModelField.placed(std::byte{6}),
     .memory = std::byte{3},
     .kickstart = "Games/Amiga/CD32.rom",
@@ -186,7 +224,7 @@ constexpr PresetRow kA600{
     .kickstart = "Games/Amiga/a600.rom"
 };
 constexpr PresetRow kA1200{
-    .cpu = std::byte{3},
+    .cpu = code_of(C::CpuModel::Ec020),
     .chipset = kChipsetModelField.placed(std::byte{6}),
     .memory = std::byte{3},
     .kickstart = "Games/Amiga/a1200.rom"
@@ -228,10 +266,8 @@ void put_text(std::span<std::byte> dst, std::string_view text) noexcept {
     );
 }
 
-std::optional<MinimigConfig> overlay(std::span<const std::byte> file) noexcept {
+MinimigConfig overlay(std::span<const std::byte> file) noexcept {
     MinimigConfig c{};
-    if (file.empty() || file.size() > c.image.size())
-        return std::nullopt;
     if (ByteCount{file.size()} == mm_cfg::kOldBytes) {
         std::ranges::copy(infra::affine::first(file, mm_cfg::kOldCpu), c.image.begin());
         infra::at_index(c.image, mm_cfg::kCpu) = infra::at_index(file, mm_cfg::kOldCpu);
@@ -264,9 +300,13 @@ hal::LinkWord MinimigConfig::half_(ByteOffset at) const noexcept {
     return hal::LinkWord::load_le(field_(at, mm_cfg::kHalf).first<sizeof(hal::LinkWord)>());
 }
 
-bool MinimigConfig::well_formed_() const noexcept {
-    const std::string_view id = infra::as_text(field_(mm_cfg::kId, mm_cfg::kIdBytes));
-    return id == mm_cfg::kFileId && at_(mm_cfg::kFloppyDrives) <= kMaxFloppyDrives;
+void MinimigConfig::normalise_() noexcept {
+    std::byte& cpu = at_(mm_cfg::kCpu);
+    if ((model_code(cpu) & kCpuSpeedBits) == kZero)
+        cpu &= ~kCpuSpeedBits;
+
+    if (fast_ram() == FastRam::Big6 || fast_ram() == FastRam::Big7)
+        set_fast_ram(FastRam::Big4);
 }
 
 MinimigConfig MinimigConfig::defaults() noexcept {
@@ -285,13 +325,40 @@ MinimigConfig MinimigConfig::defaults() noexcept {
 }
 
 MinimigConfig MinimigConfig::from_file(std::span<const std::byte> file) noexcept {
-    const std::optional<MinimigConfig> c = overlay(file);
-    return c && c->well_formed_() ? *c : defaults();
+    if (refusal(file))
+        return defaults();
+    MinimigConfig c = overlay(file);
+    c.normalise_();
+    return c;
 }
 
-bool MinimigConfig::accepts(std::span<const std::byte> file) noexcept {
-    const std::optional<MinimigConfig> c = overlay(file);
-    return c && c->well_formed_();
+std::optional<MinimigConfig::Refusal> MinimigConfig::refusal(
+    std::span<const std::byte> file
+) noexcept {
+    if (file.empty())
+        return Refusal::NoBytes;
+    if (file.size() > mm_cfg::kImageBytes)
+        return Refusal::TooLarge;
+    const MinimigConfig c = overlay(file);
+    if (infra::as_text(c.field_(mm_cfg::kId, mm_cfg::kIdBytes)) != mm_cfg::kFileId)
+        return Refusal::WrongId;
+    if (c.at_(mm_cfg::kFloppyDrives) > kNoFloppies)
+        return Refusal::TooManyDrives;
+    return std::nullopt;
+}
+
+std::string_view MinimigConfig::refusal_text(Refusal why) noexcept {
+    switch (why) {
+        case Refusal::NoBytes:
+            return "empty or unreadable";
+        case Refusal::TooLarge:
+            return "larger than the largest configuration this build knows";
+        case Refusal::WrongId:
+            return "no MNMGCFG0 id";
+        case Refusal::TooManyDrives:
+            return "a floppy drive count past 4";
+    }
+    return {};
 }
 
 FixedStr<kConfigPreviewChars, StrFit::Clip> MinimigConfig::preview(ConfigBlob blob) noexcept {
@@ -345,15 +412,21 @@ void MinimigConfig::set_ext_rom(std::string_view path) noexcept {
 }
 
 MinimigConfig::CpuModel MinimigConfig::cpu_model() const noexcept {
-    return kCpuModelField.in<CpuModel>(at_(mm_cfg::kCpu));
+    const std::byte code = model_code(at_(mm_cfg::kCpu));
+    const auto* const row = std::ranges::find(kCpuRows, code, &CpuRow::code);
+    return row != kCpuRows.end() ? row->model : CpuModel::M68000;
 }
 
 void MinimigConfig::set_cpu_model(CpuModel model) noexcept {
-    at_(mm_cfg::kCpu) = kCpuModelField.into(at_(mm_cfg::kCpu), model);
+    at_(mm_cfg::kCpu) = (at_(mm_cfg::kCpu) & kCpuCacheBits) | code_of(model);
 }
 
 bool MinimigConfig::cpu_wide() const noexcept {
     return kCpuWideFlag.in(at_(mm_cfg::kCpu));
+}
+
+bool MinimigConfig::big_fast_ram() const noexcept {
+    return cpu_wide() && cpu_model() != CpuModel::Ec020;
 }
 
 bool MinimigConfig::dcache() const noexcept {
@@ -516,18 +589,19 @@ hal::LinkWord MinimigConfig::joy_mode_word() const noexcept {
 }
 
 hal::LinkWord MinimigConfig::cpu_word() const noexcept {
-    return low_word(at_(mm_cfg::kCpu) & kCpuWordBits);
+    return low_word(at_(mm_cfg::kCpu));
 }
 
 hal::LinkWord MinimigConfig::chipset_word() const noexcept {
-    const std::byte chipset = at_(mm_cfg::kChipset);
-    const bool cdtv = at_(record_of(Drive::Cdtv)) != kZero;
-    const std::byte machine = cdtv ? chipset | kChipsetCdtvBit : chipset & ~kChipsetCdtvBit;
-    return low_word(machine & kChipsetWordBits);
+    const auto on = [this](Drive drive) {
+        return at_(record_of(drive)) != kZero;
+    };
+    const std::byte cdtv = kChipsetCdtvFlag.into(at_(mm_cfg::kChipset), on(Drive::Cdtv));
+    return low_word(kChipsetCd32Flag.into(cdtv, on(Drive::Cd32)) & kChipsetWordBits);
 }
 
 hal::LinkWord MinimigConfig::floppy_word() const noexcept {
-    const std::byte drives = at_(mm_cfg::kFloppyDrives) & kPairBits;
+    const std::byte drives = at_(mm_cfg::kFloppyDrives);
     const std::byte speed = at_(mm_cfg::kFloppySpeed) & kPairBits;
     return low_word(kFloppyDrivesField.placed(drives) | speed);
 }
@@ -557,10 +631,8 @@ hal::LinkWord MinimigConfig::joy_word() const noexcept {
 }
 
 hal::LinkHalves MinimigConfig::ext_cfg_halves() const noexcept {
-    return hal::LinkHalves{
-        .low = half_(mm_cfg::kExtCfgLow).without(kMt32Reset),
-        .high = half_(mm_cfg::kExtCfgHigh)
-    };
+    const hal::LinkHalves sent = ext_cfg().to_core().halves();
+    return hal::LinkHalves{.low = sent.low.without(kMt32Reset), .high = sent.high};
 }
 
 bool MinimigConfig::hrtmon() const noexcept {
@@ -621,7 +693,7 @@ bool MinimigConfig::drive_named(Drive drive) const noexcept {
 }
 
 std::string_view MinimigConfig::cpu_name() const noexcept {
-    return kCpuNames[std::to_underlying(cpu_model())];
+    return kCpuTypeNames[kCpuTypeField.in<std::uint8_t>(at_(mm_cfg::kCpu))];
 }
 
 std::string_view MinimigConfig::chipset_name() const noexcept {
@@ -633,7 +705,7 @@ std::string_view MinimigConfig::chip_ram_name_() const noexcept {
 }
 
 std::string_view MinimigConfig::fast_ram_label() const noexcept {
-    const auto& names = cpu_wide() ? kWideFastNames : kPlainFastNames;
+    const auto& names = big_fast_ram() ? kWideFastNames : kPlainFastNames;
     return names[std::to_underlying(fast_ram())];
 }
 
@@ -707,24 +779,41 @@ void MinimigConfig::stamp_info() noexcept {
     dst.back() = kZero;
 }
 
+namespace {
+
+[[nodiscard]] constexpr std::optional<PresetRow> row_of(MinimigConfig::Preset preset) noexcept {
+    using P = MinimigConfig::Preset;
+    switch (preset) {
+        case P::Cd32:
+            return kCd32;
+        case P::Cdtv:
+            return kCdtv;
+        case P::A500:
+            return kA500;
+        case P::A600:
+            return kA600;
+        case P::A1200:
+            return kA1200;
+        case P::kCount:
+            break;
+    }
+    return std::nullopt;
+}
+
+}
+
+std::string_view MinimigConfig::preset_kickstart(Preset preset) noexcept {
+    const std::optional<PresetRow> row = row_of(preset);
+    return row ? row->kickstart : std::string_view{};
+}
+
+std::string_view MinimigConfig::preset_ext_rom(Preset preset) noexcept {
+    const std::optional<PresetRow> row = row_of(preset);
+    return row ? row->ext_rom : std::string_view{};
+}
+
 void MinimigConfig::apply(Preset preset, proto::FileSize kickstart) noexcept {
-    const auto row = [preset]() noexcept -> std::optional<PresetRow> {
-        switch (preset) {
-            case Preset::Cd32:
-                return kCd32;
-            case Preset::Cdtv:
-                return kCdtv;
-            case Preset::A500:
-                return kA500;
-            case Preset::A600:
-                return kA600;
-            case Preset::A1200:
-                return kA1200;
-            case Preset::kCount:
-                break;
-        }
-        return std::nullopt;
-    }();
+    const std::optional<PresetRow> row = row_of(preset);
     if (!row)
         return;
     at_(mm_cfg::kCpu) = row->cpu;
@@ -737,6 +826,11 @@ void MinimigConfig::apply(Preset preset, proto::FileSize kickstart) noexcept {
     at_(record_of(Drive::Cd32)) = row->drive == Drive::Cd32 ? std::byte{1} : kZero;
     at_(record_of(Drive::Cdtv)) = row->drive == Drive::Cdtv ? std::byte{1} : kZero;
     at_(mm_cfg::kIdeCfg) = kZero;
+
+    if (preset == Preset::Cd32)
+        at_(mm_cfg::kFloppyDrives) = kNoFloppies;
+    else if (at_(mm_cfg::kFloppyDrives) == kNoFloppies)
+        at_(mm_cfg::kFloppyDrives) = kZero;
 }
 
 }

@@ -6,32 +6,33 @@
 #include "cores/minimig/akiko_wire.h"
 #include "cores/minimig/cd_bridge.h"
 #include "cores/minimig/cd_status.h"
-#include "proto/mailbox_gate.h"
-#include "proto/mailbox_programme.h"
-#include "proto/mailbox_select.h"
+#include "proto/disk_poll_program.h"
+#include "proto/disk_poll_step.h"
 #include "proto/types.h"
 #include "proto/user_io/condition.h"
+#include "proto/user_io/head_lengths.h"
 #include "proto/user_io/poll_frame_shape.h"
 
 namespace mister::cores::minimig::cd_decl {
 
-inline constexpr proto::MailboxSelectIndex kStatusSelect{0};
-inline constexpr proto::MailboxSelectIndex kAkikoDrainSelect{1};
-inline constexpr proto::MailboxSelectIndex kSectorCounterSelect{2};
-inline constexpr proto::MailboxSelectIndex kCdtvDrainSelect{3};
+inline constexpr proto::ReplyIndex kStatusAt{0};
+inline constexpr proto::ReplyIndex kSectorCounterAt{1};
+inline constexpr proto::ReplyIndex kAkikoDrainAt{2};
+inline constexpr proto::ReplyIndex kAkikoDrainLast{14};
+inline constexpr proto::ReplyIndex kCdtvDrainAt{2};
 
-inline constexpr proto::ReplyIndex kFirstReply{0};
+inline constexpr proto::ReplyCount kAkikoDrainReplies{13};
 
-inline constexpr proto::ReplyMask kCounterMask{0x00FF};
+inline constexpr proto::ReplyCount kCdtvRepeats{6};
 
-inline constexpr proto::ReplyCount kCdtvRepeats{12};
+inline constexpr proto::user_io::HeadLengths kDrainLengths = akiko::drain_lengths();
 
 inline constexpr proto::user_io::PollFrameShape kStatusFrame{
     {.opcode = cd_bridge::kStatus,
      .keeps_command_reply = true,
      .guard = {
-         .condition = proto::user_io::Condition::MaskedChangedSinceLast,
-         .reply = kFirstReply,
+         .condition = proto::user_io::Condition::NonZero,
+         .reply = proto::ReplyIndex{},
          .mask = CdStatus::kDrives
      }}
 };
@@ -41,19 +42,14 @@ inline constexpr proto::user_io::PollFrameShape kAkikoDrainFrame{
      .address = cd_bridge::kAkikoCommand,
      .kind = proto::user_io::TransferKind::AckedByte,
      .leading = proto::ReplyCount{1},
-     .head_lengths = akiko::drain_lengths()}
+     .head_lengths = kDrainLengths}
 };
 
 inline constexpr proto::user_io::PollFrameShape kSectorCounterFrame{
     {.opcode = cd_bridge::kRead,
      .address = cd_bridge::kAkikoSector,
-     .kind = proto::user_io::TransferKind::AckedByte,
-     .leading = proto::ReplyCount{1},
-     .guard = {
-         .condition = proto::user_io::Condition::MaskedChangedSinceLast,
-         .reply = kFirstReply,
-         .mask = kCounterMask
-     }}
+     .kind = proto::user_io::TransferKind::AckedWord,
+     .leading = proto::ReplyCount{1}}
 };
 
 inline constexpr proto::user_io::PollFrameShape kCdtvDrainFrame{
@@ -63,20 +59,33 @@ inline constexpr proto::user_io::PollFrameShape kCdtvDrainFrame{
      .leading = proto::ReplyCount{1}}
 };
 
-inline constexpr auto kCdSelects = std::to_array<proto::MailboxSelect>({
-    {.shape = kStatusFrame, .relent_at_bind = true, .relent_after_act = true},
-    {.shape = kAkikoDrainFrame,
-     .gate = proto::MailboxGate{.on = kStatusSelect, .mask = CdStatus::kAkikoRequest},
-     .pops = true},
-    {.shape = kSectorCounterFrame,
-     .relent_at_bind = true,
-     .gate = proto::MailboxGate{.on = kStatusSelect, .mask = CdStatus::kAkikoSectorRequest},
-     .relent_after_act = true},
-    {.shape = kCdtvDrainFrame,
-     .gate = proto::MailboxGate{.on = kStatusSelect, .mask = CdStatus::kCdtvRequest},
+inline constexpr auto kCdPollSteps = std::to_array<proto::DiskPollStep>({
+    {.frame = kStatusFrame},
+    {.frame = kSectorCounterFrame, .gate = CdStatus::kAkikoSectorRequest},
+    {.frame = kAkikoDrainFrame, .gate = CdStatus::kAkikoRequest, .pops = true},
+    {.frame = kCdtvDrainFrame,
+     .gate = CdStatus::kCdtvRequest,
      .pops = true,
-     .repeats = kCdtvRepeats},
+     .repeats = kCdtvRepeats,
+     .alternate = true},
 });
-inline constexpr proto::MailboxProgramme kCdMailbox{kCdSelects};
+inline constexpr proto::DiskPollProgram kCdPoll{kCdPollSteps};
+
+static_assert(kCdPoll.kept() == proto::ReplyCount{15});
+
+static_assert(
+    proto::DiskPollProgram::windows_after_first(
+        kCdPollSteps,
+        infra::affine::end_of<proto::DiskStepIndex>(proto::DiskStepCount::of(kCdPollSteps)).prior()
+    )
+    == kCdtvRepeats
+);
+static_assert(kCdPoll.max_words() == proto::FioWordCount{55});
+static_assert(kAkikoDrainFrame.kept() == kAkikoDrainReplies);
+static_assert(
+    kStatusFrame.kept() == proto::ReplyCount{1}
+    && kSectorCounterFrame.kept() == proto::ReplyCount{1}
+    && kCdtvDrainFrame.kept() == proto::ReplyCount{1}
+);
 
 }

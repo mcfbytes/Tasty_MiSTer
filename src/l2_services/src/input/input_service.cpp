@@ -106,13 +106,13 @@ void InputService::forget_held(int fd) noexcept {
             d.forget_held();
 }
 
-Ex<unsigned> InputService::on_fd_ready(int fd) {
+Ex<infra::Tally> InputService::on_fd_ready(int fd) {
     if (fd < 0)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     if (fd == hotplug_.fd()) {
         if (auto r = hotplug_.on_ready(); !r)
             return std::unexpected(r.error());
-        return 0u;
+        return infra::Tally{};
     }
     for (InputDevice& d : table_.devices) {
         if (d.fd() != fd)

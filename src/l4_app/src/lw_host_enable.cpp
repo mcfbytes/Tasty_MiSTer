@@ -52,6 +52,7 @@ void LwHostEnable::clear_masks() noexcept {
     linked_ = {};
     lines_ = {};
     any_ = false;
+    taken_ = false;
 }
 
 void LwHostEnable::note_grant(
@@ -90,6 +91,7 @@ Ex<void> LwHostEnable::take() noexcept {
         return refuse_(Errc::timeout, port_->read(Reg::Open));
     }
     counts_.resets_last = hal::ResetCounts::of(port_->read(Reg::Resets));
+    taken_ = true;
     publish_();
     return {};
 }

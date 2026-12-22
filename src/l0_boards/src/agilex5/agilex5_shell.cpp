@@ -63,6 +63,12 @@ Ex<void> ShellPort::stop_ddr(os::IDelay& delay) const noexcept {
     return await_(ShellWords::kStatDdrIdle, ShellBounds::kDdrIdleBound, delay);
 }
 
+CramState ShellPort::cram() const noexcept {
+    if (stat_has_(ShellWords::kStatCramFail))
+        return CramState::Failed;
+    return stat_has_(ShellWords::kStatCramReady) ? CramState::Ready : CramState::Pending;
+}
+
 bool ShellPort::stat_has_(hal::RegWord bit) const noexcept {
     return page_.word(ShellPage::at(map_.stat)).intersects(bit);
 }

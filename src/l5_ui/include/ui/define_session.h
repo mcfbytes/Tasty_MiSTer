@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "app/hd/canvas_model.h"
-#include "app/hd/page_description.h"
 #include "app/input/capture_frame.h"
 #include "app/input/capture_hit.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/raw_monotonic_clock.h"
+#include "svc/config/menu_confirm.h"
 #include "svc/types.h"
 #include "ui/joymap_blob.h"
 #include "ui/joymap_page.h"
@@ -39,7 +39,6 @@ public:
     };
 
     enum class Act : std::uint8_t { None, Redescribe, Rearm, Store, Save, Leave };
-    using Confirm = app::hd::PageDescription::Confirm;
     using Clock = os::RawMonotonicClock;
 
     struct PromptCount {
@@ -90,7 +89,7 @@ public:
     Act finish(Clock::time_point now);
     Act cancel();
 
-    Act answer_swap(Confirm confirm);
+    Act answer_swap(svc::MenuConfirm confirm);
 
     Act answer_alt(bool yes, Clock::time_point now);
     Act tick(Clock::time_point now);
@@ -109,7 +108,7 @@ public:
         return lock_;
     }
 
-    [[nodiscard]] std::optional<Confirm> swap_answer() const noexcept { return swap_; }
+    [[nodiscard]] std::optional<svc::MenuConfirm> swap_answer() const noexcept { return swap_; }
 
     [[nodiscard]] app::hd::CanvasModel canvas() const;
 
@@ -162,7 +161,7 @@ private:
 
     bool need_centre_ = false;
     Clock::time_point last_step_;
-    std::optional<Confirm> swap_{};
+    std::optional<svc::MenuConfirm> swap_{};
 };
 
 [[nodiscard]] std::vector<JoyMapPrompt> define_prompts(

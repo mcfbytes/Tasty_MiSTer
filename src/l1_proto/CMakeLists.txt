@@ -10,6 +10,7 @@ add_library(mister_proto STATIC
   src/ps2_wire.cpp
   src/rtc_image.cpp
   src/save_state_name.cpp
+  src/stage_table.cpp
   src/types.cpp
 )
 target_include_directories(mister_proto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -28,6 +29,8 @@ add_library(mister_proto_link STATIC
   src/link/osd_block_decl.cpp
   src/link/sys_block_decl.cpp
   src/link/lane_block_decl.cpp
+  src/link/words_block_decl.cpp
+  src/link/word_role_table.cpp
   src/link/dir_version.cpp
   src/link/sys_directory_image.cpp
   src/link/lw_pad_encoder.cpp
@@ -127,6 +130,11 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/user_io/poll_params.h
   proto/pad_word.h
   proto/save_slot_rule.h
+  proto/stage_dest.h
+  proto/stage_done.h
+  proto/stage_seq.h
+  proto/stage_table.h
+  proto/stage_write.h
   proto/sd_stat.h
 )
 
@@ -159,10 +167,13 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/ps2_frame.h
   proto/disk_act.h
   proto/disk_address.h
+  proto/disk_notice.h
   proto/disk_register_count.h
   proto/disk_poll_program.h
+  proto/disk_step_types.h
   proto/disk_poll_step.h
   proto/disk_status_tag.h
+  proto/drive_speed.h
   proto/save_act.h
   proto/disk_protocol.h
   proto/disk_protocol_row.h
@@ -202,6 +213,8 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/window_fails.h
   proto/uio_opcodes.h
   proto/link_sel.h
+  proto/select_use.h
+  proto/word_role.h
   proto/rotation_dir.h
   proto/reset_edge.h
   proto/reset_terms.h
@@ -228,6 +241,7 @@ tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEA
   proto/link/dir_version.h
   proto/link/dir_word.h
   proto/link/pad_block_decl.h
+  proto/link/staging_extent.h
   proto/link/sys_dir_entry.h
   proto/link/lane_block_decl.h
   proto/link/link.h
@@ -244,8 +258,14 @@ tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEA
   proto/link/osd_shape.h
   proto/link/pad_shape.h
   proto/link/sys_block_decl.h
+  proto/link/word_role_entry.h
+  proto/link/word_role_table.h
+  proto/link/words_block_decl.h
   proto/link/lw_pad_encoder.h
+  proto/link/key_store_codes.h
   proto/link/pad_event.h
+  proto/link/pad_event_images.h
+  proto/link/ps2_pad_images.h
   proto/link/pad_key_image.h
   proto/link/pad_mouse_stores.h
   proto/link/pad_relay.h

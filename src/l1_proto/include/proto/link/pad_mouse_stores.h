@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <optional>
 
 #include "hal/pad_entries.h"
@@ -14,6 +13,12 @@ namespace mister::proto::link {
 
 class PadMouseStores {
 public:
+    struct Words {
+        PadWord ext{};
+        PadWord packet{};
+        friend constexpr bool operator==(Words, Words) = default;
+    };
+
     static constexpr PadLevels::Reg kExtReg{UioOp::Mouse, 1};
     static constexpr PadLevels::Reg kPacketReg{UioOp::Mouse, 0};
 
@@ -23,15 +28,20 @@ public:
 
     [[nodiscard]] static std::optional<PadMouseStores> of(const Ps2Frame& f) noexcept;
 
-    [[nodiscard]] constexpr PadWord ext() const noexcept { return PadWord{ext_}; }
+    [[nodiscard]] static constexpr PadMouseStores of_words(Words words) noexcept {
+        return PadMouseStores{words};
+    }
 
-    [[nodiscard]] constexpr PadWord packet() const noexcept { return PadWord{packet_}; }
+    [[nodiscard]] constexpr PadWord ext() const noexcept { return words_.ext; }
+
+    [[nodiscard]] constexpr PadWord packet() const noexcept { return words_.packet; }
 
     friend constexpr bool operator==(PadMouseStores, PadMouseStores) = default;
 
 private:
-    std::uint32_t ext_ = 0;
-    std::uint32_t packet_ = 0;
+    constexpr explicit PadMouseStores(Words words) noexcept : words_(words) {}
+
+    Words words_{};
 };
 
 }

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <array>
+#include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 
 #include "disc_lex.h"
 #include "infra/ascii.h"
+#include "infra/byte_count.h"
+#include "infra/endian.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/disc/index_pair_cue_program.h"
@@ -31,6 +37,45 @@ constexpr proto::BlockSize kRawSector{kRawFrameBytes};
 constexpr auto position_bytes = [](Lba pos, proto::BlockSize unit) noexcept {
     return unit.position_of(pos).seek_offset();
 };
+
+struct WaveSamples {
+    FileSize header{};
+    FileSize end{};
+};
+
+std::optional<WaveSamples> find_wave_samples(IFile& file, FileSize size) {
+    constexpr std::size_t kTagBytes = 4;
+    using Tag = std::span<const std::byte, kTagBytes>;
+    const auto is = [](Tag at, std::string_view tag) {
+        return std::memcmp(at.data(), tag.data(), kTagBytes) == 0;
+    };
+
+    std::array<std::byte, 3 * kTagBytes> riff{};
+    if (!file.read_exact_at(proto::kFileStart, riff))
+        return std::nullopt;
+    const std::span<const std::byte, 3 * kTagBytes> head{riff};
+    if (!is(head.first<kTagBytes>(), "RIFF") || !is(head.last<kTagBytes>(), "WAVE"))
+        return std::nullopt;
+    proto::FileOffset at = proto::kFileStart + FileSize{riff.size()};
+    constexpr int kMostChunks = 16;
+    constexpr infra::ByteCount kChunkAlign{2};
+    for (int i = 0; i < kMostChunks; ++i) {
+        std::array<std::byte, 2 * kTagBytes> raw{};
+        if (!file.read_exact_at(at, raw))
+            return std::nullopt;
+        const std::span<const std::byte, 2 * kTagBytes> chunk{raw};
+        at += FileSize{raw.size()};
+        const FileSize body{infra::load_le<std::uint32_t>(chunk.last<kTagBytes>())};
+        if (is(chunk.first<kTagBytes>(), "data")) {
+            const FileSize header = at - proto::kFileStart;
+            return WaveSamples{.header = header, .end = header.advance(body).min(size)};
+        }
+        at += body;
+        if (body.misaligned_to(kChunkAlign))
+            at += FileSize{1};
+    }
+    return std::nullopt;
+}
 
 }
 
@@ -84,11 +129,17 @@ Ex<void> SentinelCueProgram::parse(std::string_view cue_path, const CueMount& m)
                 return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
             }
 
-            pending.adopt(std::move(*f), *sz);
-
             constexpr FileSize kWavHeaderBytes{44};
             const bool wav_header = policy_.wav_header_skip && infra::iends_with(fname, ".wav");
             hdr = wav_header ? kWavHeaderBytes : FileSize{};
+            FileSize end = *sz;
+            if (policy_.wave_data_chunk) {
+                if (const std::optional<WaveSamples> pass = find_wave_samples(**f, *sz)) {
+                    hdr = pass->header;
+                    end = pass->end;
+                }
+            }
+            pending.adopt(std::move(*f), end);
             pregap = BlockCount{};
 
             track_pregap = BlockCount{};

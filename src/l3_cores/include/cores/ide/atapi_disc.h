@@ -25,6 +25,7 @@ inline constexpr svc::disc::CuePolicy kAtapiCuePolicy{
     .offset_op = svc::disc::CuePolicy::OffsetOp::Assign,
     .sub_naming = svc::disc::CuePolicy::SubNaming::None,
     .program = svc::disc::CuePolicy::Program::SentinelExclusive,
+    .wave_data_chunk = true,
 };
 
 inline constexpr std::array kAtapiRefusedForms{

@@ -5,10 +5,12 @@
 #include <span>
 #include <string_view>
 
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_core.h"
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_option_names.h"
 #include "cores/minimig/minimig_options.h"
+#include "cores/minimig/start_game.h"
 #include "cores/option_row.h"
 #include "proto/types.h"
 #include "svc/nic_link.h"
@@ -23,9 +25,6 @@ inline constexpr proto::SubmenuNo kPresetPage{4};
 inline constexpr proto::SubmenuNo kMt32Page{5};
 
 inline constexpr WordId kExtWord{1};
-
-inline constexpr IoIndex kCd32Slot{10};
-inline constexpr IoIndex kCdtvSlot{11};
 
 inline constexpr auto kEthernetNames = std::to_array<std::string_view>(
     {svc::nic_link_name(svc::NicLink::Off),
@@ -107,13 +106,13 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         " Start CD32 Game",
         kMainPage,
         tag_of(MinimigOption::StartCd32),
-        {.slot = kCd32Slot, .browse_unmount = true}
+        {.slot = kStartCd32Slot, .browse_unmount = true}
     ),
     OptionRow::file(
         " Start CDTV Game",
         kMainPage,
         tag_of(MinimigOption::StartCdtv),
-        {.slot = kCdtvSlot, .browse_unmount = true}
+        {.slot = kStartCdtvSlot, .browse_unmount = true}
     ),
     OptionRow::separator(kMainPage),
     minimig_cycle(" Joystick Swap:          ", kMainPage, MinimigOption::JoySwap, kJoySwapNames),
@@ -201,6 +200,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
     OptionRow::separator(kDrivesPage),
     minimig_cycle(" CDTV drive       : ", kDrivesPage, MinimigOption::CdtvDrive, kEnabledNames),
     minimig_image(" CDTV disc: ", kDrivesPage, MinimigOption::CdtvImage, kCdtvSlot),
+    minimig_cycle(" CD read speed    : ", kDrivesPage, MinimigOption::CdSpeed, kCdSpeedNames),
     OptionRow::separator(kDrivesPage),
     minimig_cycle(" IDE A600/A1200   : ", kDrivesPage, MinimigOption::IdeEnable, kEnabledNames),
     minimig_cycle(" Fast-IDE (68020) : ", kDrivesPage, MinimigOption::FastIde, kFastIdeNames),

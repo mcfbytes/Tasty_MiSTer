@@ -1038,6 +1038,10 @@ struct ReplyWord {
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 
+    friend constexpr void json_field(infra::JsonOut& o, infra::JsonName key, ReplyWord w) noexcept {
+        o.field(key, w.v);
+    }
+
     friend constexpr bool operator==(ReplyWord, ReplyWord) = default;
 };
 
@@ -1627,6 +1631,10 @@ struct MouseButtons {
 
     std::uint8_t v = 0;
 
+    [[nodiscard]] static constexpr MouseButtons of_ps2_flags(std::byte flags) noexcept {
+        return MouseButtons{std::to_integer<std::uint8_t>(flags & std::byte{kButtonMask})};
+    }
+
     [[nodiscard]] constexpr bool intersects(MouseButtons bits) const noexcept {
         return (v & bits.v) != 0;
     }
@@ -1807,6 +1815,8 @@ struct FioWordCount {
     }
 
     [[nodiscard]] constexpr FioWordCount times(ReplyCount n) const noexcept;
+
+    [[nodiscard]] constexpr std::size_t size() const noexcept { return v; }
 
     [[nodiscard]] constexpr std::uint32_t largest_piece(std::uint32_t asked) const noexcept {
         return std::clamp<std::uint32_t>(asked, 1u, v - 1u);

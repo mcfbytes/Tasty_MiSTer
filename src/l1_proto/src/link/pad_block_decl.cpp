@@ -54,6 +54,7 @@ inline constexpr bool kHasOpBitmap<PadKindWord> = true;
         .size = d->size(),
         .ops = d->bitmap(),
         .shape = shape,
+        .key_codes = d->word(PadKindWord::Flags).pad_key_codes(),
         .line = d->line(),
         .index = d->index()
     };

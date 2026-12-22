@@ -8,7 +8,7 @@
 #include "cores/minimig/akiko_wire.h"
 #include "cores/minimig/cd_bridge.h"
 #include "cores/minimig/cd_decl.h"
-#include "cores/minimig/cd_drives.h"
+#include "cores/minimig/cd_servant.h"
 #include "cores/minimig/cd_status.h"
 #include "cores/minimig/cr511_wire.h"
 #include "cores/minimig/floppy_poll.h"
@@ -25,8 +25,8 @@ std::unique_ptr<Core> make_minimig(const CoreProfile& p, const CoreGrant& g) {
     return std::make_unique<minimig::MinimigCore>(p, g.services);
 }
 
-std::unique_ptr<IMailboxServant> make_minimig_cd_servant(const ServantGrant& g) {
-    return std::make_unique<minimig::CdDrives>(g.vfs);
+std::unique_ptr<IDiskServant> make_minimig_cd_servant(const CoreProfile&, const ServantGrant& g) {
+    return std::make_unique<minimig::CdServant>(g.vfs);
 }
 
 std::unique_ptr<BootLadder> make_minimig_ladder(const CoreProfile& p, const LadderContext& ctx) {
@@ -67,6 +67,12 @@ static_assert(
 );
 
 static_assert(
+    kMinimig.selects.fpga == proto::SelectUse::CoreOwned
+        && kMinimig.selects.io == proto::SelectUse::Registers,
+    "hps_ext.v:92-97 routes select 1 to paula_floppy (minimig_fdd.cpp:197): no bracket"
+);
+
+static_assert(
     kMinimig.start == StartRule::None,
     "user_io.cpp:1577-1582: the start arm is BootInit, never the boot-file chain"
 );
@@ -91,15 +97,26 @@ static_assert(
 
 static_assert(kMinimig.config_codec.has_value());
 static_assert(
-    minimig::mm_cfg::kBytes == infra::ByteCount{7270}
+    minimig::mm_cfg::kBytes == infra::ByteCount{7284}
         && minimig::mm_cfg::kOldBytes == infra::ByteCount{3100},
-    "minimig_config.h:49-70, minimig_config.cpp:31-47: the two file forms"
+    "upstream 9c74457a's mm_configTYPE, minimig_config.cpp:31-47: the two file forms"
 );
 static_assert(minimig::mm_cfg::kSlotCount == 10, "menu.cpp:6135: the load page walks ten slots");
 
 static_assert(
-    kMinimigSlots.size() == 10,
-    "four floppy drives, the kickstart and the ext. ROM, then four hard files"
+    kMinimigSlots.size() == 14,
+    "four floppy drives, the kickstart and the ext. ROM, four hard files, the two CD "
+    "drives' discs and the two Start Game picks"
+);
+static_assert(
+    kMinimigSlots[10].index == minimig::kCd32Slot
+        && kMinimigSlots[11].index == minimig::kCdtvSlot
+        && kMinimigSlots[12].index == minimig::kStartCd32Slot
+        && kMinimigSlots[13].index == minimig::kStartCdtvSlot
+        && kMinimigSlots[10].extensions == minimig::kDiscExtensions
+        && !kMinimigSlots[10].writable
+        && !kMinimigSlots[11].writable,
+    "menu.cpp:5994-6019, :6750-6790: each CD drive browses ISOCUECHDIMG; a disc is read-only"
 );
 static_assert(
     kMinimigSlots[4].index == minimig::MinimigCore::kKickstartSlot
@@ -134,10 +151,12 @@ static_assert(
 
 static_assert(
     kMinimig.grants.has(Grant::Disk)
-        && kMinimigDiskServants.size() == 2
+        && kMinimigDiskServants.size() == 3
         && kMinimigDiskServants[0].protocol == proto::DiskProtocol::AmigaFloppy
-        && kMinimigDiskServants[1].protocol == proto::DiskProtocol::Ide,
-    "user_io.cpp:3172-3190: HandleFDD, UpdateDriveStatus, then ide_io on both channels"
+        && kMinimigDiskServants[1].protocol == proto::DiskProtocol::Ide
+        && kMinimigDiskServants[2].protocol == proto::DiskProtocol::AmigaCd,
+    "user_io.cpp:3172-3195: HandleFDD, UpdateDriveStatus, ide_io on both channels, then "
+    "the CD drives' polls"
 );
 static_assert(
     kMinimig.disk_formats.size() == 1
@@ -157,7 +176,7 @@ static_assert(
     "minimig_fdd.h:12: MAX_TRACKS (83*2)"
 );
 static_assert(
-    kMinimig.services.size() == 2 && kMinimig.services[0].impl == &kSectorKick<kMinimig>,
+    kMinimig.services.size() == 1 && kMinimig.services[0].impl == &kSectorKick<kMinimig>,
     "identity is the profile address: a foreign core bound to this row answers nothing"
 );
 static_assert(
@@ -225,11 +244,9 @@ static_assert(
 
 namespace cdb = minimig::cd_bridge;
 static_assert(
-    kMinimig.services[1].impl == &kMailboxTick<kMinimig>
-        && kMinimig.services[1].period == reactor::kEveryRound,
-    "user_io.cpp:3191-3195: both drive polls run on every user_io pass"
+    kMinimig.grants.has(Grant::Disk) && !kMinimig.grants.has(Grant::Mailbox),
+    "the CD drives ride the disk crossing: no mailbox is granted"
 );
-static_assert(kMinimig.grants.has(Grant::Mailbox));
 static_assert(
     cdb::kStatus == hal::LinkWord{0x63}
         && cdb::kRead == hal::LinkWord{0x62}
@@ -285,6 +302,6 @@ static_assert(
     minimig::akiko::kFrameMax == 32 && minimig::cr511::kFrameMax == 16,
     "AKIKO_CMD_MAX, CDTV_CMD_MAX"
 );
-static_assert(minimig::cd_decl::kCdMailbox.max_words() <= proto::kMailboxPollWords);
+static_assert(minimig::cd_decl::kCdPoll.max_words() <= proto::DiskPollProgram::kMaxWords);
 
 }

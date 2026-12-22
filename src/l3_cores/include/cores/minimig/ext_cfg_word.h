@@ -8,6 +8,7 @@
 
 #include "hal/reg_field.h"
 #include "hal/link_halves.h"
+#include "proto/drive_speed.h"
 
 namespace mister::cores::minimig {
 
@@ -79,6 +80,16 @@ struct ExtCfgWord {
         return flagged_(kPaulaPwm, on);
     }
 
+    [[nodiscard]] constexpr proto::DriveSpeed cd_speed() const noexcept {
+        return static_cast<proto::DriveSpeed>(kCdSpeed.get(v));
+    }
+
+    [[nodiscard]] constexpr ExtCfgWord with_cd_speed(proto::DriveSpeed speed) const noexcept {
+        return placed_(kCdSpeed, std::to_underlying(speed));
+    }
+
+    [[nodiscard]] constexpr ExtCfgWord to_core() const noexcept { return placed_(kDriveSounds, 0); }
+
     friend constexpr bool operator==(ExtCfgWord, ExtCfgWord) = default;
 
 private:
@@ -88,6 +99,8 @@ private:
     static constexpr hal::RegField<std::uint32_t> kFilter{15, 3};
     static constexpr hal::RegField<std::uint32_t> kModel1200{17, 1};
     static constexpr hal::RegField<std::uint32_t> kPaulaPwm{18, 1};
+    static constexpr hal::RegField<std::uint32_t> kDriveSounds{19, 3};
+    static constexpr hal::RegField<std::uint32_t> kCdSpeed{21, 3};
     static constexpr std::array<std::string_view, 8> kScalingNames{
         "Normal",
         "V-Integer",
@@ -123,5 +136,6 @@ static_assert(
     ExtCfgWord{}.with_scaling(ExtCfgWord::Scaling::Code7).scaling() == ExtCfgWord::Scaling::Code7
     && ExtCfgWord{}.with_filter(ExtCfgWord::AudioFilter::On).filter() == ExtCfgWord::AudioFilter::On
 );
+static_assert(ExtCfgWord{0xFFFFFFFF}.to_core() == ExtCfgWord{0xFFE7FFFF});
 
 }

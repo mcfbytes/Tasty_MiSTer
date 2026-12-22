@@ -29,7 +29,10 @@ inline constexpr auto kDeclaredSelects = std::to_array<SelectRowFacts>({
     {SelectRow::AudvolByFilter, UioOp::SetAfilter, kAnyReplyBit},
 });
 static_assert(infra::rows_are_ordinal(kDeclaredSelects));
-static_assert(kDeclaredSelects.size() == 2, "rt-rule: each select row is an operator ruling");
+static_assert(
+    kDeclaredSelects.size() == 2,
+    "a select row adds a reply test to the link thread: review it here"
+);
 
 template <SelectRow R, class T>
     requires std::is_trivially_copyable_v<T>

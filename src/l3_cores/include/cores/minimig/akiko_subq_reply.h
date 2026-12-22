@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <span>
 
+#include "cores/minimig/akiko_drive_status.h"
 #include "cores/minimig/akiko_opcode.h"
 #include "infra/byte_offset.h"
 #include "infra/span_cut.h"
@@ -14,8 +15,6 @@ namespace mister::cores::minimig::akiko {
 
 struct SubqReply {
     std::array<std::byte, 15> v{};
-
-    static constexpr std::byte kNoPosition{0x80};
 
     static constexpr std::byte kTocEntryMark{0x0A};
 
@@ -29,7 +28,13 @@ struct SubqReply {
     [[nodiscard]] static constexpr SubqReply unknown(CommandByte head) noexcept {
         SubqReply out;
         out.put(kHeadAt, head.wire_byte());
-        out.put(kTnoAt, kNoPosition);
+        return out;
+    }
+
+    [[nodiscard]] static constexpr SubqReply no_toc() noexcept {
+        SubqReply out;
+        out.put(kHeadAt, head_byte(Notify::TocEntry));
+        out.put(kMarkAt, DriveStatus::kError.with(DriveStatus::kDoorClosed).wire_byte());
         return out;
     }
 
@@ -49,7 +54,6 @@ private:
     static constexpr infra::ByteOffset kHeadAt{0};
     static constexpr infra::ByteOffset kMarkAt{1};
     static constexpr infra::ByteOffset kQAt{3};
-    static constexpr infra::ByteOffset kTnoAt{4};
 
     constexpr void put(infra::ByteOffset at, std::byte byte) noexcept {
         infra::affine::from(std::span{v}, at).front() = byte;

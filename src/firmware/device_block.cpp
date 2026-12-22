@@ -73,6 +73,31 @@ std::unique_ptr<reactor::FrameClock> DeviceBlock::open_frame_clock(
     return frame;
 }
 
+namespace {
+
+DiskActCounters act_counters_of(app::DiskRelays& relays, proto::DiskProtocol protocol) noexcept {
+    const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
+    if (!relay)
+        return {};
+    return DiskActCounters{
+        .acts = infra::OptRef<const xthread::Counter>{relay->acts_counter()},
+        .lane = infra::OptRef<const xthread::Counter>{relay->lane_acts_counter()}
+    };
+}
+
+CdSources cd_sources_of(app::DiskRelays& relays, proto::DiskProtocol protocol) noexcept {
+    const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
+    if (!relay)
+        return {};
+    return CdSources{
+        .polls = infra::OptRef<const xthread::Counter>{relay->polls_counter()},
+        .lent = infra::OptRef<const xthread::Counter>{relay->lent_counter()},
+        .drive = infra::OptRef<const app::DriveTallyCell>{relay->drive_tally_cell()}
+    };
+}
+
+}
+
 DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexcept {
     const app::SessionOwner::Diagnostics diag = owner_.diagnostics();
     return DiagSampler::DeviceCells{
@@ -105,6 +130,14 @@ DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexce
         .pad_route = infra::OptRef<const app::PadRouteCell>{wires_.device.pad_route_},
         .pad_lease = infra::OptRef<const app::PadLeaseCell>{wires_.device.pad_lease_},
         .main_log = infra::OptRef<app::MainLogLane>{wires_.device.main_log_lane_},
+        .carriers =
+            {.floppy = act_counters_of(
+                 wires_.device.disk_relays_,
+                 proto::DiskProtocol::AmigaFloppy
+             ),
+             .ide = act_counters_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide),
+             .stage = infra::OptRef<const app::StageRouteCell>{diag.stage_route}},
+        .cd_drives = cd_sources_of(wires_.device.disk_relays_, proto::DiskProtocol::AmigaCd),
     };
 }
 

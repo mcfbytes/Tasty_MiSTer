@@ -10,13 +10,12 @@
 #include "cores/config_blob.h"
 #include "cores/config_slots.h"
 #include "cores/core.h"
-#include "cores/mailbox_carriage.h"
-#include "cores/minimig/cd_decl.h"
 #include "cores/disk_port.h"
 #include "cores/mount_state.h"
 #include "cores/sector_kick.h"
 #include "cores/slot_mount.h"
 #include "cores/minimig/io_frame_sink.h"
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_config.h"
 #include "cores/minimig/minimig_options.h"
 #include "cores/option_rows.h"
@@ -26,6 +25,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/drive_speed.h"
 #include "proto/image_sink.h"
 #include "proto/types.h"
 
@@ -49,7 +49,6 @@ public:
     MinimigCore(const CoreProfile& profile, const HostServices& host)
         : Core(profile, host),
           frames_(host.link),
-          mailbox_(MailboxCarriage::granted(host, cd_decl::kCdMailbox)),
           options_(profile.option_rows) {}
 
     [[nodiscard]] Ex<void> apply(ConfigBlob value) override;
@@ -72,7 +71,11 @@ public:
         proto::FieldValue choice
     ) override {
         TASTY_SEAT_BODY(MinimigCore);
-        return options_.set(row, choice, cfg_, frames_);
+        const proto::DriveSpeed was = cfg_.ext_cfg().cd_speed();
+        Ex<void> done = options_.set(row, choice, cfg_, frames_);
+        if (cfg_.ext_cfg().cd_speed() != was)
+            order_cd_speed_();
+        return done;
     }
 
     [[nodiscard]] const IoFrameSink::Tally& frame_tally() const noexcept { return frames_.tally(); }
@@ -80,6 +83,8 @@ public:
     void service_kick() noexcept override;
 
     [[nodiscard]] MountState mount_slot(proto::SlotIndex slot, std::string_view path) override;
+
+    [[nodiscard]] bool cd_hardware() const noexcept { return options_.cd_hardware(); }
 
     [[nodiscard]] bool floppy_bound(proto::DiskUnit unit) const noexcept;
 
@@ -104,9 +109,7 @@ private:
 
     [[nodiscard]] proto::IImageSink& on_image_sink() noexcept override { return frames_; }
 
-    [[nodiscard]] infra::OptRef<IMailboxRows> on_mailbox_rows() noexcept override {
-        return mailbox_rows_of(mailbox_);
-    }
+    [[nodiscard]] Ex<void> on_osd_opened() override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -123,14 +126,22 @@ private:
 
     [[nodiscard]] infra::OptRef<IDiskPort> floppy_port_() const noexcept;
     [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> cd_port_() const noexcept;
 
     [[nodiscard]] static std::optional<proto::DiskUnit> floppy_of_(proto::SlotIndex slot) noexcept;
     void detach_floppies_() noexcept;
     void bind_hard_disks_() noexcept;
+    void bind_cd_drives_() noexcept;
+
+    void order_cd_speed_() noexcept;
+    void bind_cd_drive_(const CdDriveRow& drive) noexcept;
+
+    void apply_start_preset_(MinimigConfig::Preset preset, proto::FileSize kickstart) noexcept;
+
+    [[nodiscard]] bool probe_cd_hardware_() const noexcept;
 
     MinimigConfig cfg_ = MinimigConfig::defaults();
     IoFrameSink frames_;
-    std::optional<MailboxCarriage> mailbox_;
     MinimigOptions options_;
     infra::IndexedArray<FloppyBind, kFloppyDrives, proto::DiskUnit> floppies_{};
 };

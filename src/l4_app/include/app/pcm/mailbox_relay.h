@@ -40,14 +40,6 @@ public:
     static constexpr proto::FioWordCount kMaxRoundWords = proto::kMailboxPollWords
         + proto::kMailboxDirectWords;
 
-    static constexpr proto::FioWordCount kMaxBusWords = proto::user_io::kCommandBeatWords
-        + proto::DiskAddress::kWords
-        + proto::kMailboxBusMaxWords;
-    static_assert(
-        kMaxBusWords == proto::FioWordCount{1179},
-        "the opcode beat, two address words and one raw CD frame as words"
-    );
-
     explicit MailboxRelay(xthread::WakeFlag& servant_wake) noexcept : chan_(servant_wake) {}
 
     MailboxRelay(const MailboxRelay&) = delete;

@@ -149,7 +149,7 @@ InputRules parse_input_rules(const ConfigSnapshot& cfg) {
 
     out.bt_idle = BtIdleMinutes::clamped(cfg.bt_auto_disconnect_ini());
     out.rumble = cfg.rumble();
-    out.confirm = cfg.menu_swap_confirm() ? MenuConfirm::East : MenuConfirm::South;
+    out.confirm = cfg.menu_confirm();
     out.keyboard = parse_keyboard_rules(cfg);
     out.autofire = parse_autofire_rules(cfg);
     out.pointer = parse_pointer_rules(cfg);

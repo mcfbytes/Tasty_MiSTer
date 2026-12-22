@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-#include "cores/mailbox_servant.h"
+#include "cores/minimig/cd_bus.h"
 #include "cores/minimig/cd_disc.h"
 #include "cores/minimig/cd_status.h"
 #include "cores/minimig/cr511_address.h"
@@ -23,8 +23,8 @@
 #include "infra/fixed_ring.h"
 #include "infra/seat.h"
 #include "infra/span_cut.h"
-#include "proto/mailbox_act.h"
-#include "proto/mailbox_result.h"
+#include "proto/disk_act.h"
+#include "proto/drive_speed.h"
 #include "proto/types.h"
 #include "svc/disc/toc_point.h"
 #include "svc/disc/track.h"
@@ -60,11 +60,11 @@ inline constexpr StchBudget StchBudget::kMediaChange{40};
 inline constexpr StchBudget StchBudget::kPlayEnd{400};
 
 class Cr511Drive {
-    TASTY_SEAT_RESIDENT(Pcm);
+    TASTY_SEAT_RESIDENT(Io);
 
 public:
-    using BulkBytes = IMailboxServant::BulkBytes;
-    using Instant = proto::MailboxAct::NotBefore;
+    using BulkBytes = cd_bus::BulkBytes;
+    using Instant = proto::DiskAct::NotBefore;
 
     static constexpr std::chrono::milliseconds kSwapSettle{700};
 
@@ -72,7 +72,10 @@ public:
 
     static constexpr std::chrono::milliseconds kPlayEndPeriod{60};
 
+    static constexpr std::chrono::milliseconds kPacedGap{2};
     static constexpr std::chrono::milliseconds kSectorGap{1};
+
+    static constexpr std::chrono::milliseconds kSeekTime{500};
 
     static constexpr infra::ByteCount kSectorPieceBytes{1176};
 
@@ -84,15 +87,19 @@ public:
 
     void set_active(bool on) noexcept { active_ = on; }
 
+    void set_speed(proto::DriveSpeed speed) noexcept { speed_ = speed; }
+
     void bind(std::optional<CdDisc> disc, std::string_view path, Instant now) noexcept;
 
     void on_status(CdStatus status) noexcept;
 
     void on_byte(std::byte byte) noexcept;
 
-    void settled(const proto::MailboxResult& result, std::span<const std::byte> bulk) noexcept;
-    [[nodiscard]] proto::MailboxAct next(Instant now, BulkBytes bulk) noexcept;
+    void settled(std::span<const std::byte> bulk) noexcept;
+    [[nodiscard]] proto::DiskAct next(Instant now, BulkBytes bulk) noexcept;
     [[nodiscard]] std::optional<Instant> deadline(Instant now) const noexcept;
+
+    void lost() noexcept { pending_ = Pending::None; }
 
     [[nodiscard]] Pending pending() const noexcept { return pending_; }
 
@@ -265,6 +272,7 @@ private:
         ) noexcept;
         [[nodiscard]] static ReplyFrame toc(
             std::byte point,
+            svc::disc::QControl control,
             svc::TrackCount real,
             cr511::Address at
         ) noexcept;
@@ -336,10 +344,15 @@ private:
     struct Read {
         proto::Lba lba{};
         proto::BlockCount left{};
+        Instant began{};
+        Instant due{};
+        proto::BlockCount done{};
         std::array<std::byte, svc::disc::kRawFrameBytes> slice{};
         infra::ByteCount staged{};
         infra::ByteCount sent{};
-        std::optional<Instant> after{};
+        bool abandoned = false;
+
+        [[nodiscard]] bool mid_sector() const noexcept { return sent != staged; }
     };
 
     struct Play {
@@ -347,20 +360,24 @@ private:
         proto::Lba end{};
     };
 
-    static constexpr std::size_t kQueued = 4;
+    static constexpr std::size_t kQueued = 32;
 
-    [[nodiscard]] proto::MailboxAct stch_(Instant now, BulkBytes bulk) noexcept;
-    [[nodiscard]] proto::MailboxAct cdda_(Instant now, BulkBytes bulk) noexcept;
-    [[nodiscard]] proto::MailboxAct read_data_(Instant now, BulkBytes bulk) noexcept;
-    [[nodiscard]] proto::MailboxAct command_(BulkBytes bulk) noexcept;
+    [[nodiscard]] proto::DiskAct stch_(Instant now, BulkBytes bulk) noexcept;
+    [[nodiscard]] proto::DiskAct cdda_(Instant now, BulkBytes bulk) noexcept;
+    [[nodiscard]] proto::DiskAct read_data_(Instant now, BulkBytes bulk) noexcept;
 
-    [[nodiscard]] ReplyFrame dispatch_(const CommandFrame& c) noexcept;
+    [[nodiscard]] proto::DiskAct seek_end_(Instant now, BulkBytes bulk) noexcept;
+    [[nodiscard]] proto::DiskAct command_(Instant now, BulkBytes bulk) noexcept;
+
+    [[nodiscard]] ReplyFrame dispatch_(const CommandFrame& c, Instant now) noexcept;
     [[nodiscard]] ReplyFrame cmd_play_(const CommandFrame& c) noexcept;
     [[nodiscard]] ReplyFrame cmd_subq_(const CommandFrame& c) const noexcept;
     [[nodiscard]] ReplyFrame cmd_read_toc_(const CommandFrame& c) noexcept;
     [[nodiscard]] ReplyFrame cmd_info_() noexcept;
     void stop_play_() noexcept;
     void play_end_(cr511::AudioStatus audio_status) noexcept;
+
+    [[nodiscard]] Instant next_due_(const Read& r, Instant now) const noexcept;
 
     [[nodiscard]] bool stage_sector_(Read& r) noexcept;
 
@@ -371,8 +388,8 @@ private:
     [[nodiscard]] svc::TrackCount real_tracks_() const noexcept;
     [[nodiscard]] proto::Lba disc_end_() const noexcept;
 
-    [[nodiscard]] proto::MailboxAct written_(proto::MailboxAct act) noexcept;
-    [[nodiscard]] proto::MailboxAct inject_stch_(BulkBytes bulk) noexcept;
+    [[nodiscard]] proto::DiskAct written_(proto::DiskAct act) noexcept;
+    [[nodiscard]] proto::DiskAct inject_stch_(BulkBytes bulk) noexcept;
 
     std::optional<CdDisc> disc_;
     CdStatus status_{};
@@ -401,6 +418,8 @@ private:
     Framer framer_{};
     infra::FixedRing<CommandFrame, kQueued> commands_{};
     std::optional<Read> read_{};
+    std::optional<Instant> seek_until_{};
+    proto::DriveSpeed speed_ = proto::DriveSpeed::Original;
     Pending pending_ = Pending::None;
 
     SavePath nvram_path_{};

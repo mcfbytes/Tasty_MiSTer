@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <type_traits>
 
@@ -14,15 +15,18 @@ namespace mister::infra {
 template <class T, std::size_t N>
 class FixedRing {
     TASTY_SEAT_EXEMPT(component);
-    static_assert(N > 0 && N <= 255, "indices are uint8_t");
+    static_assert(N > 0 && N <= std::numeric_limits<std::uint16_t>::max());
     static_assert(std::is_trivially_copyable_v<T>);
+
+    using Index = std::
+        conditional_t<(N <= std::numeric_limits<std::uint8_t>::max()), std::uint8_t, std::uint16_t>;
 
 public:
     bool push(const T& value) noexcept {
         if (count_ >= N)
             return false;
         slots_[tail_] = value;
-        tail_ = static_cast<std::uint8_t>((tail_ + 1u) % N);
+        tail_ = static_cast<Index>((tail_ + 1u) % N);
         ++count_;
         return true;
     }
@@ -35,7 +39,7 @@ public:
         if (count_ == 0)
             return std::nullopt;
         std::optional<T> out{slots_[head_]};
-        head_ = static_cast<std::uint8_t>((head_ + 1u) % N);
+        head_ = static_cast<Index>((head_ + 1u) % N);
         --count_;
         return out;
     }
@@ -52,7 +56,7 @@ public:
 
 private:
     std::array<T, N> slots_{};
-    std::uint8_t head_ = 0, tail_ = 0, count_ = 0;
+    Index head_ = 0, tail_ = 0, count_ = 0;
 };
 
 }

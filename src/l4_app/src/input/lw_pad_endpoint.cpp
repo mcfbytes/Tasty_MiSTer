@@ -75,7 +75,7 @@ bool LwPadEndpoint::offer(const proto::Ps2Frame& f) noexcept {
     TASTY_SEAT_BODY(LwPadEndpoint);
     if (!keys_bound())
         return false;
-    const std::optional<proto::link::PadEvent> e = proto::link::PadEvent::of(f);
+    const std::optional<proto::link::PadEvent> e = grant_.body.images->of(f);
     if (!e)
         return false;
 

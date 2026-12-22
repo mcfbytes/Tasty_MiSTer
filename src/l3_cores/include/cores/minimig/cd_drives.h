@@ -2,11 +2,12 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
-#include "cores/mailbox_servant.h"
 #include "cores/minimig/akiko_drive.h"
+#include "cores/minimig/cd_bus.h"
 #include "cores/minimig/cd_disc.h"
 #include "cores/minimig/cd_slot.h"
 #include "cores/minimig/cd_status.h"
@@ -14,15 +15,19 @@
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
+#include "proto/disk_act.h"
+#include "proto/drive_speed.h"
+#include "proto/user_io/poll_frame.h"
 #include "svc/vfs.h"
 
 namespace mister::cores::minimig {
 
-class CdDrives final : public IMailboxServant {
-    TASTY_SEAT_RESIDENT(Pcm);
+class CdDrives {
+    TASTY_SEAT_RESIDENT(Io);
 
 public:
-    using Instant = proto::MailboxAct::NotBefore;
+    using Instant = proto::DiskAct::NotBefore;
+    using BulkBytes = cd_bus::BulkBytes;
 
     static constexpr std::chrono::milliseconds kTickCap{5};
 
@@ -36,32 +41,22 @@ public:
 
     void bind(CdSlot slot, std::optional<CdDisc> disc, std::string_view path) noexcept;
 
+    void set_speed(proto::DriveSpeed speed) noexcept;
+
     void reset() noexcept;
+
+    void osd_opened() noexcept;
 
     void on_osd(bool shown) noexcept;
 
-    [[nodiscard]] proto::MailboxAct serve(
-        proto::MailboxSelectIndex select,
-        const proto::user_io::PollFrame& frame,
-        ActBytes bytes,
+    void begin_core() noexcept;
+
+    [[nodiscard]] proto::DiskAct serve(
+        const proto::user_io::PollFrame& block,
         BulkBytes bulk
-    ) noexcept override;
-    [[nodiscard]] proto::MailboxAct settle(
-        const proto::MailboxResult& result,
-        ActBytes bytes,
-        BulkBytes bulk
-    ) noexcept override;
-    void begin_core() noexcept override;
-    void rebind(std::string_view stem, bool present) noexcept override;
+    ) noexcept;
 
-    void refill_one() noexcept override { TASTY_SEAT_BODY(CdDrives); }
-
-    [[nodiscard]] bool rest() const noexcept override {
-        TASTY_SEAT_BODY(CdDrives);
-        return true;
-    }
-
-    void release() noexcept override { TASTY_SEAT_BODY(CdDrives); }
+    [[nodiscard]] proto::DiskAct settle(BulkBytes bulk) noexcept;
 
     [[nodiscard]] const AkikoDrive& akiko() const noexcept { return akiko_; }
 
@@ -70,10 +65,13 @@ public:
 private:
     enum class Out : std::uint8_t { None, Akiko, Cdtv, Tick };
 
-    void route_(proto::MailboxSelectIndex select, const proto::user_io::PollFrame& frame) noexcept;
+    void route_(const proto::user_io::PollFrame& block) noexcept;
 
-    [[nodiscard]] proto::MailboxAct pump_(BulkBytes bulk) noexcept;
-    [[nodiscard]] proto::MailboxAct tick_(Instant now) noexcept;
+    void lost_() noexcept;
+
+    [[nodiscard]] proto::DiskAct ask_drives_(BulkBytes bulk) noexcept;
+
+    [[nodiscard]] proto::DiskAct tick_(Instant now) noexcept;
 
     os::MonotonicClock own_clock_{};
     const os::IClock& clock_;

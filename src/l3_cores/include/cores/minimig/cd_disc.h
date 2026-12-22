@@ -25,15 +25,10 @@ using RawFrame = std::span<std::byte, svc::disc::kRawFrameBytes>;
 
 struct CdDisc {
 
-    enum class Image : std::uint8_t { Cue, Chd };
-
     enum class Gap : std::uint8_t { Own, Previous };
 
     std::vector<Track> tracks;
     std::unique_ptr<svc::disc::IDiscReader> reader;
-    Image image = Image::Cue;
-
-    [[nodiscard]] bool chd() const noexcept { return image == Image::Chd; }
 
     [[nodiscard]] std::span<const Track> rows() const noexcept { return tracks; }
 
@@ -45,8 +40,6 @@ struct CdDisc {
     }
 
     [[nodiscard]] bool read_audio(proto::Lba lba, RawFrame out, Gap gap) const {
-        if (!chd())
-            return false;
         const std::optional<svc::TrackIndex> at = track_at(rows(), lba, gap);
         if (!at)
             return false;
@@ -68,15 +61,47 @@ struct CdDisc {
         return svc::disc::QControl::of(t.type);
     }
 
+    [[nodiscard]] static constexpr svc::TrackCount real_tracks(
+        std::span<const Track> rows
+    ) noexcept {
+        return infra::affine::saturating_sub(
+            svc::TrackCount::truncating(rows.size()),
+            svc::TrackCount{1}
+        );
+    }
+
+    [[nodiscard]] static constexpr std::optional<svc::TrackIndex> track_ahead(
+        std::span<const Track> rows,
+        proto::Lba lba
+    ) noexcept {
+        const svc::TrackCount real = real_tracks(rows);
+        for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1})
+            if (lba < infra::at_index(rows, i).start)
+                return i;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] static constexpr bool data_at(
+        std::span<const Track> rows,
+        proto::Lba lba
+    ) noexcept {
+        const svc::TrackCount real = real_tracks(rows);
+        for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
+            const Track& row = infra::at_index(rows, i);
+            if (data(row)
+                && lba >= row.start
+                && lba < infra::at_index(rows, i + svc::TrackCount{1}).start)
+                return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] static constexpr std::optional<svc::TrackIndex> track_at(
         std::span<const Track> rows,
         proto::Lba lba,
         Gap gap
     ) noexcept {
-        const svc::TrackCount real = infra::affine::saturating_sub(
-            svc::TrackCount::truncating(rows.size()),
-            svc::TrackCount{1}
-        );
+        const svc::TrackCount real = real_tracks(rows);
         for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
             const Track& row = infra::at_index(rows, i);
             if (holds(row, lba))

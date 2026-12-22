@@ -17,17 +17,24 @@
 namespace mister::cores::minimig::akiko {
 
 class AkikoPrefetch {
-    TASTY_SEAT_RESIDENT(Pcm);
+    TASTY_SEAT_RESIDENT(Io);
 
 public:
     static constexpr proto::BlockCount kSectors{128};
     static constexpr std::size_t kWindows = 4;
+
+    static constexpr proto::BlockCount kFirstFill{8};
+
+    static constexpr proto::BlockCount kReadAhead{3};
 
     enum class Got : std::uint8_t { Sector, FillFailed, Unreadable };
 
     AkikoPrefetch() : windows_(std::make_unique<Windows>()) {}
 
     void invalidate() noexcept;
+
+    [[nodiscard]] bool holds(proto::Lba lba) const noexcept { return find_(lba).has_value(); }
+
     [[nodiscard]] Got get(const CdDisc& disc, proto::Lba lba, RawFrame out) noexcept;
 
     [[nodiscard]] infra::Tally hits() const noexcept { return hits_; }
@@ -77,11 +84,18 @@ private:
 
         std::optional<proto::Lba> base{};
         UseStamp stamp{};
+        proto::BlockCount ahead{};
         infra::IndexedArray<Slot, kSlots, WindowSlot> slots{};
 
         [[nodiscard]] constexpr bool holds(proto::Lba lba) const noexcept {
             return base && lba >= *base && lba < *base + kSectors;
         }
+
+        [[nodiscard]] constexpr bool full() const noexcept { return ahead >= kSectors; }
+
+        void take(proto::Lba at) noexcept;
+
+        bool extend(const CdDisc& disc, proto::BlockCount n) noexcept;
 
         [[nodiscard]] constexpr Slot& slot(proto::Lba lba) noexcept {
             return slots[WindowSlot::of(lba - *base)];
@@ -91,12 +105,14 @@ private:
     using Windows = infra::IndexedArray<Window, kWindows, WindowIndex>;
 
     [[nodiscard]] std::optional<WindowIndex> find_(proto::Lba lba) const noexcept;
-    [[nodiscard]] WindowIndex evict_() const noexcept;
 
-    [[nodiscard]] static bool fill_(const CdDisc& disc, Window& w, proto::Lba base) noexcept;
+    [[nodiscard]] WindowIndex evict_(std::optional<WindowIndex> keep = {}) const noexcept;
+
+    void read_ahead_(const CdDisc& disc, WindowIndex current) noexcept;
 
     std::unique_ptr<Windows> windows_;
     UseStamp lru_{};
+    std::optional<proto::Lba> last_{};
     infra::Tally hits_{};
     infra::Tally misses_{};
 };

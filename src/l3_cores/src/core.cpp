@@ -74,4 +74,8 @@ Ex<void> Core::osd_closed() {
     return on_osd_closed();
 }
 
+Ex<void> Core::osd_opened() {
+    return on_osd_opened();
+}
+
 }

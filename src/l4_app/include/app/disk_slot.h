@@ -16,6 +16,8 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/disk_act.h"
+#include "proto/disk_notice.h"
+#include "proto/drive_speed.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
 
@@ -28,7 +30,7 @@ struct DiskSlot {
 
     struct Ask {
         TASTY_SEAT_EXEMPT(component);
-        enum class Kind : std::uint8_t { Bind, Command, Resume, Attach, kCount };
+        enum class Kind : std::uint8_t { Bind, Command, Resume, Attach, Notice, Speed, kCount };
 
         using Head = RelayStamp;
 
@@ -56,11 +58,21 @@ struct DiskSlot {
             std::array<std::byte, 4> pad_{};
         };
 
+        struct Notice {
+            static constexpr Kind kKind = Kind::Notice;
+            proto::DiskNotice which{};
+        };
+
+        struct Speed {
+            static constexpr Kind kKind = Kind::Speed;
+            proto::DriveSpeed speed{};
+        };
+
         static constexpr std::size_t kStore = (sizeof(Bind) + alignof(Attach) - 1)
             / alignof(Attach)
             * alignof(Attach);
 
-        using Alternatives = std::tuple<Bind, Command, Resume, Attach>;
+        using Alternatives = std::tuple<Bind, Command, Resume, Attach, Notice, Speed>;
 
         Kind kind = Kind::Attach;
         std::uint8_t pad_{};
@@ -73,7 +85,7 @@ struct DiskSlot {
 
     proto::DiskAct act{};
     cores::MountState bound = cores::MountState::Pending;
-    std::array<std::byte, proto::kDiskActBytes> bytes{};
+    std::array<std::byte, proto::kDiskSlotBytes> bytes{};
 };
 
 static_assert(infra::MessageSum<DiskSlot::Ask> && infra::alternatives_are_total<DiskSlot::Ask>());

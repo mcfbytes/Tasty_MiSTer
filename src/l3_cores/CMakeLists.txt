@@ -345,7 +345,9 @@ add_library(mister_cores_minimig STATIC
   src/minimig/akiko_toc.cpp
   src/minimig/amiga_dos_share.cpp
   src/minimig/amiga_keyboard.cpp
+  src/minimig/amiga_pad_images.cpp
   src/minimig/cd_drives.cpp
+  src/minimig/cd_servant.cpp
   src/minimig/cd_saves.cpp
   src/minimig/cr511_drive.cpp
   src/minimig/floppy_servant.cpp
@@ -362,6 +364,8 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/io_frame_sink.h
   cores/minimig/io_frame_sink_op.h
   cores/minimig/kickstart.h
+  cores/minimig/minimig_cd_units.h
+  cores/minimig/start_game.h
   cores/minimig/minimig_config.h
   cores/minimig/minimig_config_codec.h
   cores/minimig/minimig_config_layout.h
@@ -381,6 +385,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/akiko_drive.h
   cores/minimig/akiko_drive_status.h
   cores/minimig/akiko_opcode.h
+  cores/minimig/akiko_pickup.h
   cores/minimig/akiko_prefetch.h
   cores/minimig/akiko_subcode.h
   cores/minimig/akiko_subq_reply.h
@@ -390,11 +395,14 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/amiga_dos_share.h
   cores/minimig/amiga_key_code.h
   cores/minimig/amiga_keyboard.h
+  cores/minimig/amiga_pad_images.h
   cores/minimig/cd_bridge.h
   cores/minimig/cd_bus.h
   cores/minimig/cd_decl.h
   cores/minimig/cd_disc.h
   cores/minimig/cd_drives.h
+  cores/minimig/cd_pace.h
+  cores/minimig/cd_servant.h
   cores/minimig/cd_saves.h
   cores/minimig/cd_slot.h
   cores/minimig/cd_status.h
@@ -405,6 +413,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/floppy_poll.h
   cores/minimig/floppy_servant.h
   cores/minimig/floppy_write_capture.h
+  cores/minimig/guest_resets.h
   cores/minimig/lance_addr.h
   cores/minimig/lance_bits.h
   cores/minimig/lance_csr.h
@@ -699,6 +708,8 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/disk_port.h
   cores/disk_ports.h
   cores/disk_servant.h
+  cores/drive_opcode.h
+  cores/drive_tally.h
   cores/disk_servant_row.h
   cores/slot_mount.h
   cores/manifest_doc_facts.h
@@ -715,6 +726,8 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/mount_status.h
   cores/mount_state.h
   cores/save_extent.h
+  cores/staged_copy.h
+  cores/staged_run.h
   cores/save_copy_level.h
   cores/stream_ask.h
   cores/stream_load.h

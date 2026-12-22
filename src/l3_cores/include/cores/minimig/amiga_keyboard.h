@@ -16,7 +16,9 @@
 #include "infra/indexed_array.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "proto/link/pad_mouse_stores.h"
 #include "proto/mouse_delta.h"
+#include "proto/pad_word.h"
 #include "proto/ps2_frame.h"
 #include "proto/types.h"
 #include "svc/types.h"
@@ -54,6 +56,24 @@ struct AmigaMouseReport {
         for (std::size_t i = 0; i < v.size(); ++i)
             out.bytes[i] = std::to_integer<std::uint8_t>(v[i]);
         return out;
+    }
+
+    [[nodiscard]] static constexpr std::optional<AmigaMouseReport> of_frame(
+        const proto::Ps2Frame& f
+    ) noexcept {
+        AmigaMouseReport out{};
+        if (f.stream != proto::Ps2Stream::MouseBytes || f.len != out.v.size())
+            return std::nullopt;
+        for (std::size_t i = 0; i < out.v.size(); ++i)
+            out.v[i] = std::byte{f.bytes[i]};
+        return out;
+    }
+
+    [[nodiscard]] constexpr proto::link::PadMouseStores::Words store_words() const noexcept {
+        const auto& [x, y, buttons, wheel] = v;
+        const std::array ext{wheel, std::byte{}, std::byte{}, std::byte{}};
+        const std::array packet{buttons, x, y, std::byte{}};
+        return {.ext = proto::PadWord::load_le(ext), .packet = proto::PadWord::load_le(packet)};
     }
 };
 

@@ -10,6 +10,13 @@ enum class MinimigFact : std::uint8_t {
     BindHardDisks,
     ForceNtsc,
     ForcePal,
+    BindCdDrives,
+    CdReset,
+
+    PresetCd32Whole,
+    PresetCd32Split,
+    PresetCdtvWhole,
+    PresetCdtvSplit,
     kCount,
 };
 

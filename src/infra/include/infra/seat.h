@@ -180,9 +180,3 @@ inline void seat_assert(
 #define TASTY_SEAT_FROM(Owner) \
     using SeatOwner = Owner; \
     static constexpr bool kSeatFrom = true
-
-namespace mister::infra::seat_owner {
-struct RT {
-    TASTY_SEAT_RESIDENT(RT);
-};
-}

@@ -2,6 +2,8 @@
 #pragma once
 
 #include "proto/link_frame.h"
+#include "proto/link_sel.h"
+#include "proto/types.h"
 
 namespace mister::proto::link {
 
@@ -10,6 +12,8 @@ public:
     virtual void settle() noexcept = 0;
 
     [[nodiscard]] virtual bool busy() const noexcept = 0;
+
+    [[nodiscard]] virtual bool takes(LinkSel sel, FioWordCount words) const noexcept = 0;
 
     virtual void abandon() noexcept = 0;
 

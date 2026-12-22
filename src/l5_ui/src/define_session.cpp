@@ -300,7 +300,7 @@ DefineSession::Act DefineSession::cancel() {
     return Act::Leave;
 }
 
-DefineSession::Act DefineSession::answer_swap(Confirm confirm) {
+DefineSession::Act DefineSession::answer_swap(svc::MenuConfirm confirm) {
     if (phase_ != Phase::Swap)
         return Act::None;
     swap_ = confirm;
@@ -490,9 +490,9 @@ DefineSession::Act DefineSession::capture_menu_(
 
 DefineSession::Act DefineSession::answer_face_(svc::EvdevCode code) {
     if (code == svc::EvdevCode{BTN_EAST})
-        return answer_swap(Confirm::East);
+        return answer_swap(svc::MenuConfirm::East);
     if (code == svc::EvdevCode{BTN_SOUTH})
-        return answer_swap(Confirm::South);
+        return answer_swap(svc::MenuConfirm::South);
     return Act::None;
 }
 

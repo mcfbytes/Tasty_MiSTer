@@ -41,9 +41,12 @@ struct ShellWords {
     static constexpr hal::RegWord kPairMagicMask{0xFFFF'FF00u};
     static constexpr hal::RegWord kStatDdrIdle{1u << 1};
     static constexpr hal::RegWord kStatReleased{1u << 2};
+    static constexpr hal::RegWord kStatCramReady{1u << 3};
+    static constexpr hal::RegWord kStatCramFail{1u << 4};
     static constexpr hal::RegWord kRun{1u};
     static constexpr hal::RegWord kStop{0u};
     static constexpr hal::RegWord kRelease{1u};
+    static constexpr hal::RegWord kCapCoreRam{1u << 5};
     static constexpr hal::RegWord kCapHdmi{1u << 2};
     static constexpr hal::RegWord kCapPclk{1u << 7};
     static constexpr hal::RegWord kPairOvf{1u};
@@ -71,7 +74,10 @@ struct ShellBounds {
     static constexpr std::chrono::microseconds kReleaseBound{100'000};
     static constexpr std::chrono::microseconds kDdrIdleBound{5'000};
     static constexpr std::chrono::microseconds kPoll{250};
+    static constexpr std::chrono::milliseconds kCalibrationBound{8'000};
 };
+
+enum class CramState : std::uint8_t { Pending, Ready, Failed };
 
 class ShellPort {
     TASTY_SEAT_RESIDENT(Main);
@@ -88,6 +94,8 @@ public:
     [[nodiscard]] hal::RegWord pair_magic() const noexcept;
     [[nodiscard]] hal::RegWord pair_stat() const noexcept;
     [[nodiscard]] hal::RegWord ticks() const noexcept;
+
+    [[nodiscard]] CramState cram() const noexcept;
 
     [[nodiscard]] Ex<void> measure(
         hal::RefClockHz refclk,

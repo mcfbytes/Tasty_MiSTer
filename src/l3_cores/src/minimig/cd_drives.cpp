@@ -8,15 +8,14 @@
 #include "cores/minimig/cd_decl.h"
 #include "infra/affine.h"
 #include "infra/byte_count.h"
-#include "infra/message_sum.h"
 #include "infra/span_cut.h"
 
 namespace mister::cores::minimig {
 
 namespace {
 
-bool is_none(const proto::MailboxAct& act) noexcept {
-    return infra::kind_of(act) == proto::MailboxAct::Kind::None;
+bool is_none(const proto::DiskAct& act) noexcept {
+    return act.kind() == proto::DiskAct::Kind::None;
 }
 
 }
@@ -45,6 +44,12 @@ void CdDrives::bind(CdSlot slot, std::optional<CdDisc> disc, std::string_view pa
     }
 }
 
+void CdDrives::set_speed(proto::DriveSpeed speed) noexcept {
+    TASTY_SEAT_BODY(CdDrives);
+    akiko_.set_speed(speed);
+    cdtv_.set_speed(speed);
+}
+
 void CdDrives::reset() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.init();
@@ -56,84 +61,94 @@ void CdDrives::on_osd(bool shown) noexcept {
     akiko_.on_osd(shown);
 }
 
+void CdDrives::osd_opened() noexcept {
+    TASTY_SEAT_BODY(CdDrives);
+    akiko_.on_osd(true);
+    akiko_.on_osd(false);
+}
+
 void CdDrives::begin_core() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.forget();
     cdtv_.forget(clock_.now());
+    akiko_.set_active(false);
+    cdtv_.set_active(false);
+    set_speed(proto::DriveSpeed::Original);
     out_ = Out::None;
     status_fresh_ = false;
 }
 
-void CdDrives::rebind(std::string_view, bool) noexcept {
-    TASTY_SEAT_BODY(CdDrives);
+void CdDrives::lost_() noexcept {
     out_ = Out::None;
-    status_fresh_ = false;
+    akiko_.lost();
+    cdtv_.lost();
 }
 
-void CdDrives::route_(
-    proto::MailboxSelectIndex select,
-    const proto::user_io::PollFrame& frame
-) noexcept {
-    if (frame.kept == proto::ReplyCount{})
+void CdDrives::route_(const proto::user_io::PollFrame& block) noexcept {
+    using infra::affine::in_bounds;
+    if (!in_bounds(block.kept, cd_decl::kStatusAt))
         return;
-    if (select == cd_decl::kStatusSelect) {
-        const CdStatus status{frame.reply(cd_decl::kFirstReply)};
-        akiko_.on_status(status);
-        cdtv_.on_status(status);
-        status_fresh_ = true;
-        return;
+    const CdStatus status{block.reply(cd_decl::kStatusAt)};
+    akiko_.on_status(status);
+    cdtv_.on_status(status);
+    status_fresh_ = true;
+    if (status.akiko_request() && in_bounds(block.kept, cd_decl::kAkikoDrainLast)) {
+
+        const proto::ReplyCount more = cd_decl::kDrainLengths.after(
+            block.reply(cd_decl::kAkikoDrainAt)
+        );
+        const proto::ReplyCount len = proto::ReplyCount{1} + more;
+        std::array<std::byte, cd_decl::kAkikoDrainReplies.size()> frame{};
+        const infra::ByteCount held = block.low_bytes(cd_decl::kAkikoDrainAt, len, frame);
+        akiko_.on_command(held.first_in(std::span<const std::byte>{frame}));
     }
-    if (select == cd_decl::kSectorCounterSelect) {
-        akiko_.on_sector_counter(akiko::SectorCounter::of(frame.replies[cd_decl::kFirstReply]));
-        return;
+    if (status.akiko_sector_request() && in_bounds(block.kept, cd_decl::kSectorCounterAt)) {
+        akiko_.on_sector_counter(
+            akiko::SectorCounter::of(block.replies[cd_decl::kSectorCounterAt])
+        );
     }
-    std::array<std::byte, proto::user_io::kMaxPollFrameReplies.size()> bytes{};
-    const infra::ByteCount n = frame.low_bytes(bytes);
-    if (select == cd_decl::kAkikoDrainSelect) {
-        akiko_.on_command(infra::affine::first(std::span{bytes}, n));
-        return;
-    }
-    if (select == cd_decl::kCdtvDrainSelect) {
-        for (const std::byte b : infra::affine::first(std::span{bytes}, n))
-            cdtv_.on_byte(b);
+
+    if (status.cdtv_request() && !status.akiko_request()) {
+        for (proto::ReplyIndex at = cd_decl::kCdtvDrainAt; in_bounds(block.kept, at);
+             at += proto::ReplyCount{1})
+            cdtv_.on_byte(block.replies[at].low_lane());
     }
 }
 
-proto::MailboxAct CdDrives::serve(
-    proto::MailboxSelectIndex select,
-    const proto::user_io::PollFrame& frame,
-    ActBytes,
-    BulkBytes bulk
-) noexcept {
+proto::DiskAct CdDrives::serve(const proto::user_io::PollFrame& block, BulkBytes bulk) noexcept {
     TASTY_SEAT_BODY(CdDrives);
-    route_(select, frame);
-    return pump_(bulk);
+    if (out_ != Out::None)
+        lost_();
+    route_(block);
+    const proto::DiskAct act = ask_drives_(bulk);
+    return is_none(act) ? tick_(clock_.now()) : act;
 }
 
-proto::MailboxAct CdDrives::settle(
-    const proto::MailboxResult& result,
-    ActBytes,
-    BulkBytes bulk
-) noexcept {
+proto::DiskAct CdDrives::settle(BulkBytes bulk) noexcept {
     TASTY_SEAT_BODY(CdDrives);
     switch (std::exchange(out_, Out::None)) {
         case Out::Akiko:
-            akiko_.settled(result, bulk);
+            akiko_.settled(bulk);
             status_fresh_ = false;
-            return {};
+            if (const proto::DiskAct more = akiko_.owed(bulk); !is_none(more)) {
+                out_ = Out::Akiko;
+                return more;
+            }
+            return proto::DiskAct::none();
         case Out::Cdtv:
-            cdtv_.settled(result, bulk);
+            cdtv_.settled(bulk);
             status_fresh_ = false;
-            return {};
+            return proto::DiskAct::none();
         case Out::Tick:
-            return pump_(bulk);
+
+            return ask_drives_(bulk);
         case Out::None:
-            return {};
+            return proto::DiskAct::none();
     }
-    return {};
+    return proto::DiskAct::none();
 }
 
-proto::MailboxAct CdDrives::pump_(BulkBytes bulk) noexcept {
+proto::DiskAct CdDrives::ask_drives_(BulkBytes bulk) noexcept {
     if (out_ != Out::None || !status_fresh_)
         return {};
     const Instant now = clock_.now();
@@ -142,20 +157,21 @@ proto::MailboxAct CdDrives::pump_(BulkBytes bulk) noexcept {
     const std::array<Out, 2> order = cdtv_first ? std::array<Out, 2>{Out::Cdtv, Out::Akiko}
                                                 : std::array<Out, 2>{Out::Akiko, Out::Cdtv};
     for (const Out turn : order) {
-        proto::MailboxAct act = turn == Out::Cdtv ? cdtv_.next(now, bulk) : akiko_.next(now, bulk);
+        proto::DiskAct act = turn == Out::Cdtv ? cdtv_.next(now, bulk) : akiko_.next(now, bulk);
         if (is_none(act))
             continue;
         out_ = last_ = turn;
         return act;
     }
-    return tick_(now);
+    return {};
 }
 
-proto::MailboxAct CdDrives::tick_(Instant now) noexcept {
+proto::DiskAct CdDrives::tick_(Instant now) noexcept {
     std::optional<Instant> at = akiko_.deadline(now);
     if (const std::optional<Instant> c = cdtv_.deadline(now))
         at = at ? std::min(*at, *c) : c;
-    if (!at)
+
+    if (!at || *at <= now)
         return {};
     out_ = Out::Tick;
     return cd_bus::wait_until(std::clamp(*at, now + kTickFloor, now + kTickCap));

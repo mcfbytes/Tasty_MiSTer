@@ -40,11 +40,28 @@ int FfEffectId::erase_on(int fd) const noexcept {
     return ::ioctl(fd, EVIOCRMFF, v);
 }
 
-Ex<std::size_t> Evdev::read(std::span<input_event> out) const noexcept {
-    const ssize_t n = ::read(fd_.get(), out.data(), out.size_bytes());
+namespace {
+
+template <class Call>
+[[nodiscard]] Ex<infra::ByteCount> moved(infra::ErrorSite at, Call call) noexcept {
+    const ssize_t n = call();
     if (n < 0)
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
-    return static_cast<std::size_t>(n);
+        return std::unexpected(infra::errno_error(Errc::os, at, errno));
+    return infra::ByteCount{static_cast<std::size_t>(n)};
+}
+
+}
+
+Ex<infra::ByteCount> Evdev::read(std::span<input_event> out) const noexcept {
+    return moved(ERR_SITE(), [&] { return ::read(fd_.get(), out.data(), out.size_bytes()); });
+}
+
+Ex<infra::ByteCount> Evdev::write_bytes(std::span<const std::byte> in) const noexcept {
+    return moved(ERR_SITE(), [&] { return ::write(fd_.get(), in.data(), in.size_bytes()); });
+}
+
+Ex<infra::ByteCount> Evdev::read_bytes(std::span<std::byte> out) const noexcept {
+    return moved(ERR_SITE(), [&] { return ::read(fd_.get(), out.data(), out.size_bytes()); });
 }
 
 std::optional<input_absinfo> Evdev::abs_info(unsigned code) const noexcept {

@@ -13,6 +13,7 @@
 #include "infra/seat.h"
 #include "infra/seat_owner_io.h"
 #include "infra/seat_owner_main.h"
+#include "infra/seat_owner_rt.h"
 #include "infra/seat_owner_ui.h"
 
 namespace mister::hal::ocram {

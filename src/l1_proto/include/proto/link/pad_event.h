@@ -17,6 +17,12 @@ public:
 
     [[nodiscard]] static std::optional<PadEvent> of(const Ps2Frame& f) noexcept;
 
+    [[nodiscard]] static constexpr PadEvent of_key(PadKeyImage k) noexcept { return PadEvent{k}; }
+
+    [[nodiscard]] static constexpr PadEvent of_mouse(PadMouseStores m) noexcept {
+        return PadEvent{m};
+    }
+
     [[nodiscard]] bool mouse() const noexcept { return mouse_.has_value(); }
 
     [[nodiscard]] hal::PadEntries entries() const noexcept {

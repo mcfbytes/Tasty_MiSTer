@@ -11,6 +11,7 @@
 
 #include "cores/mount_status.h"
 #include "cores/save_extent.h"
+#include "cores/staged_copy.h"
 #include "cores/types.h"
 #include "hal/types.h"
 #include "infra/error.h"
@@ -119,6 +120,8 @@ public:
     }
 
     [[nodiscard]] virtual bool end_off_link() { return true; }
+
+    [[nodiscard]] virtual IStagedCopy* stager() noexcept { return nullptr; }
 
 protected:
     ILadderHost() = default;

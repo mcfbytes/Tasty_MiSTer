@@ -17,7 +17,7 @@ public:
 
     [[nodiscard]] bool serves(proto::DirEntryKind kind) const noexcept override {
         TASTY_SEAT_BODY(ProvenLwReach);
-        return kind == proto::DirEntryKind::Pad;
+        return kind == proto::DirEntryKind::Pad || kind == proto::DirEntryKind::Words;
     }
 
 private:

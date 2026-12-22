@@ -14,6 +14,7 @@
 #include "app/input/joymap_ends.h"
 #include "os/clock.h"
 #include "svc/config/ini_edit.h"
+#include "svc/config/menu_confirm.h"
 #include "svc/config/setting_edit.h"
 #include "svc/config/setting_id.h"
 #include "svc/config/setting_number.h"
@@ -34,9 +35,6 @@ namespace {
 
 using Act = DefineSession::Act;
 using Phase = DefineSession::Phase;
-
-constexpr svc::SettingNumber kSwapConfirmOff{0};
-constexpr svc::SettingNumber kSwapConfirmOn{1};
 
 constexpr std::array<proto::OsdRow, 3> kLineRows{
     proto::OsdRow{3},
@@ -217,18 +215,17 @@ Transition HdDefineWizardPage::leave_(bool save) {
         return Transition::pop();
     if (!store_())
         refusals_.add();
-    if (const std::optional<DefineSession::Confirm> face = session_->swap_answer()) {
+    if (const std::optional<svc::MenuConfirm> face = session_->swap_answer()) {
         if (!persist_swap_(*face))
             refusals_.add();
     }
     return Transition::pop();
 }
 
-bool HdDefineWizardPage::persist_swap_(DefineSession::Confirm confirm) {
+bool HdDefineWizardPage::persist_swap_(svc::MenuConfirm confirm) {
     if (!spec_.settings || !clock_)
         return false;
-    const svc::SettingNumber value = confirm == DefineSession::Confirm::East ? kSwapConfirmOn
-                                                                             : kSwapConfirmOff;
+    const svc::SettingNumber value = svc::SettingNumber::of_enum(confirm);
     const svc::IniEdit edit{
         .id = svc::SettingId::MenuSwapConfirm,
         .scope = svc::IniScope::global(),

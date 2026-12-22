@@ -78,6 +78,8 @@ enum class UioOp : std::uint16_t {
     DmaWrite = 0x61,
     DmaRead = 0x62,
     DmaSdio = 0x63,
+
+    FloppyTrack = 0x64,
 };
 
 [[nodiscard]] constexpr hal::LinkWord word(UioOp op) noexcept {
@@ -167,5 +169,6 @@ static_assert(word(UioOp::Scanout5B) == hal::LinkWord{0x5B});
 static_assert(word(UioOp::DmaWrite) == hal::LinkWord{0x61});
 static_assert(word(UioOp::DmaRead) == hal::LinkWord{0x62});
 static_assert(word(UioOp::DmaSdio) == hal::LinkWord{0x63});
+static_assert(word(UioOp::FloppyTrack) == hal::LinkWord{0x64});
 
 }

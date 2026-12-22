@@ -10,6 +10,7 @@
 
 #include "app/core_deleter.h"
 #include "app/core_window.h"
+#include "app/disk_words.h"
 #include "app/ocram_frame_grant.h"
 #include "app/osd_grant.h"
 #include "app/session_routes.h"
@@ -48,6 +49,8 @@ struct BuiltCore {
     std::unique_ptr<svc::IStorageBackend> save_store;
 
     cores::DiskServantSet disk_servants{};
+
+    DiskWordSet disk_words{};
 
     cores::PcmSourceRow pcm_source{};
 

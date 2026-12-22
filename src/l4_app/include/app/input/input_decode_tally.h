@@ -16,7 +16,7 @@ class InputDecodeTally {
 public:
     void round() noexcept { rounds_.add(1); }
 
-    void events(std::uint32_t n) noexcept { events_.add(n); }
+    void events(infra::Tally n) noexcept { events_.set(infra::Tally{events_.get()}.sum(n)); }
 
     void key_published() noexcept { keys_pub_.add(1); }
 

@@ -66,6 +66,7 @@ enum class MinimigOption : std::uint8_t {
     Cd32Image,
     CdtvDrive,
     CdtvImage,
+    CdSpeed,
     Hdf0,
     Hdf1,
     Hdf2,
@@ -105,6 +106,10 @@ public:
         MinimigConfig& cfg,
         IoFrameSink& frames
     );
+
+    void set_cd_hardware(bool present) noexcept { cd_hardware_ = present; }
+
+    [[nodiscard]] bool cd_hardware() const noexcept { return cd_hardware_; }
 
 private:
     [[nodiscard]] std::optional<proto::FieldValue> current_(
@@ -147,6 +152,7 @@ private:
     [[nodiscard]] Ex<void> send_ext_(const MinimigConfig& cfg, IoFrameSink& frames);
 
     std::span<const OptionRow> rows_;
+    bool cd_hardware_ = false;
     FixedStr<kOptionTextChars + 1, StrFit::Clip> text_{};
 };
 

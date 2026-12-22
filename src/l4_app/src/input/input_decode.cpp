@@ -381,22 +381,22 @@ void InputDecode::stop_pads() noexcept {
         pads_->on_stop();
 }
 
-unsigned InputDecode::decode_batch() {
+infra::Tally InputDecode::decode_batch() {
     auto ready = std::exchange(ready_, Ex<os::EpollSet::Ready>{os::EpollSet::Ready{}});
     const bool rebuilt = rebuilt_;
     rebuilt_ = false;
 
-    unsigned decoded = 0;
+    infra::Tally decoded{};
     bool published = false;
     bool lost = false;
     for (const auto e : ready->events()) {
         const ReadyFd fd_ready = drain_ready_fd(e);
-        decoded += fd_ready.decoded;
+        decoded.add(fd_ready.decoded);
         published = published || fd_ready.published;
         lost = lost || fd_ready.lost;
     }
     capture_.publish_frame();
-    if (decoded != 0u || rebuilt || lost)
+    if (decoded != infra::Tally{} || rebuilt || lost)
         publish_held_keys_();
     bt_idle_.serve();
     roster_publisher_.refresh();
@@ -635,7 +635,7 @@ void InputDecode::publish_from(
 
     if (is_mouse) {
 
-        if (svc_.grabbed()) {
+        if (svc_.grabbed() && route.pointer) {
             mouse_divider_.accumulate(r.motion);
         }
 
@@ -649,6 +649,8 @@ InputDecode::EngineRoute InputDecode::route_engines_(svc::input::InputDevice& d)
     if (autofire_.on_report(d, player, gates_))
         route.osd_combo = false;
     spinner_.on_report(d, player);
+    if (d.quirk() == svc::input::QuirkId::Mssp)
+        route.pointer = false;
     if (kbd_emu_.on_report(d) && svc_.set_kbd_emu(kbd_emu_.mode()))
         level_owed_ = true;
     if (kbd_emu_.takes_keys(d))

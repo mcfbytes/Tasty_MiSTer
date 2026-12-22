@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "cores/drive_opcode.h"
 #include "hal/reg_field.h"
 #include "infra/byte_count.h"
 #include "proto/types.h"
@@ -43,7 +44,7 @@ enum class Notify : std::uint8_t {
     return std::byte{static_cast<std::uint8_t>(head)};
 }
 
-inline constexpr std::byte kMediaPresent{0x01};
+inline constexpr std::byte kMediaPresent{0x83};
 inline constexpr std::byte kMediaAbsent{0x00};
 
 inline constexpr std::array<Opcode, 16> kOpcodes{
@@ -105,6 +106,10 @@ struct CommandByte {
 
     [[nodiscard]] constexpr Opcode opcode() const noexcept {
         return static_cast<Opcode>(kOpcodeField.get(v));
+    }
+
+    [[nodiscard]] constexpr DriveOpcode tallied_as() const noexcept {
+        return DriveOpcode{kOpcodeField.get(v)};
     }
 
     [[nodiscard]] constexpr CommandByte error_echo() const noexcept {

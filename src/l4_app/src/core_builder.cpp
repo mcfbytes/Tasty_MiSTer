@@ -5,7 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -25,18 +27,28 @@
 #include "hal/lw_sys_window.h"
 #include "hal/osd_block.h"
 #include "hal/pad_ident.h"
+#include "hal/reg_word.h"
 #include "hal/sector_block.h"
 #include "hal/irq_pin.h"
 #include "hal/sys_block.h"
 #include "hal/sys_directory.h"
+#include "hal/words_block.h"
+#include "hal/words_types.h"
 #include "infra/xthread/grant_lease.h"
 #include "infra/prelude.h"
 #include "os/map_length.h"
 #include "proto/link/pad_block_decl.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/link/lane_block_decl.h"
 #include "proto/link/osd_block_decl.h"
 #include "proto/link/sector_block_decl.h"
+#include "proto/link/staging_extent.h"
 #include "proto/link/sys_block_decl.h"
+#include "proto/link/word_role_table.h"
+#include "proto/link/words_block_decl.h"
+#include "proto/word_role.h"
+#include "infra/seat_owner_main.h"
+#include "infra/seat_owner_rt.h"
 #include "reactor/cause_set.h"
 
 namespace mister::app {
@@ -74,7 +86,8 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
           wiring.osds,
           wiring.osds,
           std::move(wiring.sys),
-          std::move(wiring.pads)
+          std::move(wiring.pads),
+          std::move(wiring.stages)
       ),
       enable_(counts_, counts_cell_, terms_.clock),
       ocram_(
@@ -247,8 +260,11 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         grant_osd_(ask.lw, profile, ask.fabric_gen, gen_, ask.lw_presence);
     }
     grant_sys_(ask.irqs, ask.lw, ask.fabric_gen, gen_, ask.lw_presence);
+    grant_words_(ask.lw, ask.fabric_gen, gen_, ask.lw_presence);
+    grant_stage_(ask.fabric_gen, gen_);
+    carve_disks_(slot);
 
-    grant_ocram_lane_(ask.irqs);
+    grant_ocram_lane_(ask.irqs, profile.selects);
     lane_ = find_lane_(ask.lw, ask.lw_presence);
 
     slot.routes.osd = ocram_osd().built_as(gen_)
@@ -271,7 +287,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     slot.routes.downloads = download_lane_ && download_lane_->granted() ? Carrier::Ocram
                                                                         : Carrier::Spi;
 
-    slot.frame_lane = grant_frame_lane_();
+    slot.frame_lane = grant_frame_lane_(profile.selects);
     slot.routes.frames = slot.frame_lane.granted() ? Carrier::Ocram : Carrier::Spi;
 
     slot.routes.declared_slots = ask.mount_slots.united(profile_slot_mask(profile));
@@ -307,7 +323,15 @@ void CoreBuilder::reap() noexcept {
 }
 
 std::optional<AllLeasesHome> CoreBuilder::leases_home(const ParkReceipt& receipt) noexcept {
+
     if (lends_.any_mapped())
+        return std::nullopt;
+    release_stage_();
+
+    for (CoreBay::Lease& l : held_)
+        if (l)
+            home_disks_(*l);
+    if (words_ && words_->carved())
         return std::nullopt;
     drop_windows(receipt);
     return AllLeasesHome{};
@@ -333,6 +357,8 @@ void CoreBuilder::drop_windows(const ParkReceipt&) noexcept {
     }
     dir_reads_ = {};
     lane_.reset();
+    stage_.reset();
+    words_.reset();
     drop_ocram_lane_();
 }
 
@@ -394,8 +420,98 @@ namespace {
             return "SYS";
         case proto::DirEntryKind::Lane:
             return "LANE";
+        case proto::DirEntryKind::Words:
+            return "WORDS";
     }
     return "?";
+}
+
+[[nodiscard]] constexpr const char* codes_name(proto::link::KeyStoreCodes codes) noexcept {
+    switch (codes) {
+        case proto::link::KeyStoreCodes::Ps2:
+            return "PS/2";
+        case proto::link::KeyStoreCodes::NativeKeycode:
+            return "Amiga keycode";
+        case proto::link::KeyStoreCodes::Unrecognised:
+            return "unrecognised";
+    }
+    return "?";
+}
+
+void say_pad_granted(const LwPad& pad) noexcept {
+    const char* const want = codes_name(pad.images->codes());
+    if (pad.keys()) {
+        std::fprintf(
+            stderr,
+            "mister: the LW PAD block is granted: pads, keyboard and mouse (%s code set)\n",
+            want
+        );
+        return;
+    }
+    if (!pad.block.keys()) {
+        std::fprintf(
+            stderr,
+            "mister: the LW PAD block is granted: pads only; its entry lists no "
+            "key and mouse stores (K0 0x04, 0x05), so keys and mouse stay on "
+            "the link\n"
+        );
+        return;
+    }
+    std::fprintf(
+        stderr,
+        "mister: the LW PAD block is granted: pads only; its entry declares the %s code "
+        "set (K9 bits 2:1) and this core's frames are %s, so keys and mouse stay on the "
+        "link\n",
+        codes_name(pad.block.key_codes),
+        want
+    );
+}
+
+void say_pad_refused(std::optional<Error> refusal) noexcept {
+    if (refusal && refusal->code == Errc::not_found) {
+        std::fprintf(
+            stderr,
+            "mister: the LW PAD block is not granted: this core's LW directory "
+            "lists no PAD entry this host decodes; pads, keys and mouse stay on "
+            "the link\n"
+        );
+        return;
+    }
+    const Error e = refusal.value_or(Error{Errc::contract, ERR_SITE(), 0});
+    std::fprintf(
+        stderr,
+        "mister: the LW PAD block is not granted (%s, detail 0x%08x): pads, keys and "
+        "mouse stay on the link\n",
+        infra::errc_name(e.code).value_or("?").data(),
+        e.detail
+    );
+}
+
+void say_words_refused(bool read_one, std::optional<Error> refusal) noexcept {
+    if (!read_one) {
+        std::fprintf(
+            stderr,
+            "mister: the LW WORDS block is not granted: no LW directory could be "
+            "read, so disk status and STAGE stay on the link\n"
+        );
+        return;
+    }
+    if (refusal && refusal->code == Errc::not_found) {
+        std::fprintf(
+            stderr,
+            "mister: this core's LW directory lists no WORDS entry (kind 6, "
+            "major 2): disk status and STAGE stay on the link\n"
+        );
+        return;
+    }
+    const Error e = refusal.value_or(Error{Errc::contract, ERR_SITE(), 0});
+    std::fprintf(
+        stderr,
+        "mister: the LW WORDS block is refused (%s, detail 0x%08x): disk status and STAGE "
+        "stay on the link\n",
+        infra::errc_name(e.code).value_or("?").data(),
+        e.detail
+    );
 }
 
 }
@@ -410,8 +526,8 @@ bool CoreBuilder::served_(proto::DirEntryKind kind) noexcept {
         *slot = kind;
     std::fprintf(
         stderr,
-        "mister: the LW %s block is not granted on this board: its LW reach serves pads "
-        "only, so this tier stays where it was\n",
+        "mister: the LW %s block is not granted on this board: its LW reach does not "
+        "serve that kind, so this tier stays where it was\n",
         tier_name(kind)
     );
     return false;
@@ -473,6 +589,51 @@ void CoreBuilder::derive_enable_served_() noexcept {
             pad().held()->block.line.declared()
         );
     }
+    if (words_ && words_->stamp().names(gen_)) {
+        enable_.note_grant(proto::DirEntryKind::Words, words_->block().index, false);
+    }
+}
+
+void CoreBuilder::grant_stage_(FabricGeneration fabric_gen, proto::BuildGeneration gen) noexcept {
+    if (!stage().wired())
+        return;
+
+    if (!stage().retire())
+        return;
+
+    const infra::OptRef<StageWords> words = stage_words();
+    if (!words)
+        return;
+    auto got = grant_stage(*words);
+    if (!got) {
+        std::fprintf(
+            stderr,
+            "mister: the core's STAGE extent is refused (%s, detail 0x%08x): ROM images "
+            "stay on the link\n",
+            infra::errc_name(got.error().code).value_or("?").data(),
+            got.error().detail
+        );
+        return;
+    }
+    std::fprintf(
+        stderr,
+        "mister: the core's STAGE extent is granted: core 0x%s, 0x%s bytes; ROM images "
+        "go by DDR while the CPU is halted\n",
+        got->extent.base.padded_hex().c_str(),
+        got->extent.size.hex().c_str()
+    );
+    stage().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
+}
+
+Ex<LwStage> CoreBuilder::grant_stage(const StageWords& words) noexcept {
+    const std::optional<hal::RegWord> base = words.base.read();
+    const std::optional<hal::RegWord> size = words.size.read();
+    if (!base || !size)
+        return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
+    auto extent = proto::link::StagingExtent::read({.base = *base, .size = *size});
+    if (!extent)
+        return std::unexpected(extent.error());
+    return LwStage{.doorbell = words.doorbell.lend(), .done = words.done.lend(), .extent = *extent};
 }
 
 void CoreBuilder::grant_pad_(
@@ -490,13 +651,21 @@ void CoreBuilder::grant_pad_(
 
     if (!pad().retire()) {
         counts_.pad_refusals.add();
+        std::fprintf(
+            stderr,
+            "mister: the LW PAD block is not granted: the last build's PAD lease "
+            "is still out, so pads, keys and mouse stay on the link\n"
+        );
         return;
     }
     bool arm_absent = false;
+    std::optional<Error> refusal{};
     for (auto hit = next_directory_(lw, lw_presence); hit;
          hit = next_directory_(hit->rest, lw_presence)) {
         auto got = grant_pads(hit->dir, hit->decl);
         if (!got) {
+            if (got.error().code != Errc::not_found || !refusal)
+                refusal = got.error();
             arm_absent = arm_absent
                 || proto::link::pad_link_arm_absent(hit->dir.image, hit->decl.size);
             continue;
@@ -504,6 +673,9 @@ void CoreBuilder::grant_pad_(
 
         got->wire.analog_capable = terms.analog_capable;
         got->wire.suppress_analog_followup = profile.host.suppress_analog_followup;
+        if (profile.pad_images)
+            got->images = &*profile.pad_images;
+        say_pad_granted(*got);
         pad().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
         counts_.pad_grants.add();
         attach_enable_header_(hit->dir);
@@ -518,7 +690,10 @@ void CoreBuilder::grant_pad_(
             "mister: LW PAD grant refused on a core built without the link's pad arm "
             "(PAD K9 bit 0): no pad input this session\n"
         );
+        return;
     }
+    if (refusal)
+        say_pad_refused(refusal);
 }
 
 Ex<CoreBuilder::Directory> CoreBuilder::read_directory(
@@ -827,9 +1002,18 @@ void CoreBuilder::grant_ocram_osd_(
     );
 }
 
-void CoreBuilder::grant_ocram_lane_(std::span<const proto::IrqBinding> irqs) noexcept {
+void CoreBuilder::grant_ocram_lane_(
+    std::span<const proto::IrqBinding> irqs,
+    const proto::SelectUses& selects
+) noexcept {
     drop_ocram_lane_();
     if (!download_lane_)
+        return;
+
+    if (!selects.lane_may_play(proto::LinkSel::Fpga))
+        return;
+    const std::optional<hal::ocram::LaneShape> served = ocram_.lane_shape();
+    if (!served || !served->serves(hal::ocram::LaneArg::Sel::Fpga))
         return;
     const std::optional<hal::ocram::RingDesc> ring = ocram_.lane_ring();
     const std::optional<hal::ocram::RingLend> lend = ocram_.lend_lane();
@@ -857,9 +1041,9 @@ void CoreBuilder::grant_ocram_lane_(std::span<const proto::IrqBinding> irqs) noe
     counts_.lane_grants.add();
 }
 
-OcramFrameGrant CoreBuilder::grant_frame_lane_() const noexcept {
+OcramFrameGrant CoreBuilder::grant_frame_lane_(const proto::SelectUses& selects) const noexcept {
     using Sel = hal::ocram::LaneArg::Sel;
-    if (!download_lane_ || !download_lane_->granted())
+    if (!selects.lane_may_play(proto::LinkSel::Io))
         return OcramFrameGrant{};
     const std::optional<hal::ocram::LaneShape> shape = ocram_.lane_shape();
     if (!shape || !shape->serves(Sel::Uio) || !shape->serves(Sel::OsdVga))
@@ -1120,6 +1304,185 @@ Ex<LwSys> CoreBuilder::grant_sys(
     return LwSys{.regs = std::move(*regs), .line = std::move(*line), .block = block};
 }
 
+void CoreBuilder::grant_words_(
+    std::span<const proto::AxiLwDecl> lw,
+    FabricGeneration fabric_gen,
+    proto::BuildGeneration gen,
+    hal::LwPresence lw_presence
+) noexcept {
+
+    if (!stage().retire()) {
+        std::fprintf(
+            stderr,
+            "mister: the LW WORDS block is not granted: the last build's STAGE "
+            "lease is still out, so this build has no WORDS roles\n"
+        );
+        return;
+    }
+    release_stage_();
+    if (words_ && words_->carved()) {
+        std::fprintf(
+            stderr,
+            "mister: the LW WORDS block is not granted: a role of the last build "
+            "is still carved to another seat, so this build has no WORDS roles\n"
+        );
+        return;
+    }
+    stage_.reset();
+    words_.reset();
+    if (!std::ranges::any_of(lw, may_carry_pads))
+        return;
+    if (!served_(proto::DirEntryKind::Words))
+        return;
+    std::optional<Error> refusal{};
+    bool read_one = false;
+    for (auto hit = next_directory_(lw, lw_presence); hit;
+         hit = next_directory_(hit->rest, lw_presence)) {
+        read_one = true;
+        auto got = grant_words(hit->dir, hit->decl);
+        if (!got) {
+            if (got.error().code != Errc::not_found || !refusal)
+                refusal = got.error();
+            continue;
+        }
+        words_.emplace(std::move(*got));
+        words_->stamp() = LwGrantStamp::built_as(gen, fabric_gen);
+        attach_enable_header_(hit->dir);
+        std::fprintf(
+            stderr,
+            "mister: the LW WORDS block is granted: %s roles\n",
+            words_->roles().count().text().c_str()
+        );
+        carve_stage_();
+        return;
+    }
+    say_words_refused(read_one, refusal);
+}
+
+Ex<LwWords> CoreBuilder::grant_words(const Directory& dir, const proto::AxiLwDecl& decl) noexcept {
+    using hal::WordsBlock;
+    auto found = proto::link::find_words_block(dir.image, decl.size);
+    if (!found)
+        return std::unexpected(found.error());
+    auto regs = dir.win.map<WordsBlock>(found->offset);
+    if (!regs)
+        return std::unexpected(regs.error());
+
+    hal::WordRoleTableWords words{};
+    const std::span<hal::RegWord> table{words};
+    table.front() = regs->read(WordsBlock::Reg::Count);
+    const auto end = infra::affine::end_of<hal::WordRoleIndex>(
+        hal::WordRoleCount::of(table.front()).value_or(hal::WordRoleCount{})
+    );
+    for (hal::WordRoleIndex i{}; i < end; i += hal::WordRoleCount{1}) {
+        const auto entry = i.entry_in(table);
+        entry.front() = regs->read(WordsBlock::descriptor_of(i));
+        entry.back() = regs->read(WordsBlock::offset_of(i));
+    }
+    auto roles = proto::link::WordRoleTable::decode(table);
+    if (!roles)
+        return std::unexpected(roles.error());
+    return LwWords{std::move(*regs), *found, *roles};
+}
+
+void CoreBuilder::carve_stage_() noexcept {
+    using proto::WordDir;
+    using proto::WordRole;
+    using proto::WordUse;
+    using Main = infra::seat_owner::Main;
+    if (!words_)
+        return;
+    if (!words_->roles().find(WordRole{WordUse::StageDoorbell})) {
+        std::fprintf(
+            stderr,
+            "mister: the WORDS table lists no StageDoorbell role: ROM images "
+            "stay on the link\n"
+        );
+        return;
+    }
+    auto doorbell = words_->carve<Main>(WordRole{WordUse::StageDoorbell});
+    auto done = words_->carve<Main>(WordRole{WordUse::StageDone});
+    auto base = words_->carve<Main>(WordRole{WordUse::StageBase});
+    auto size = words_->carve<Main>(WordRole{WordUse::StageSize});
+    const bool whole = doorbell
+        && done
+        && base
+        && size
+        && doorbell->dir() == WordDir::Write
+        && done->dir() == WordDir::Read
+        && base->dir() == WordDir::Read
+        && size->dir() == WordDir::Read;
+    if (whole) {
+        stage_.emplace(
+            StageWords{std::move(*doorbell), std::move(*done), std::move(*base), std::move(*size)}
+        );
+        return;
+    }
+    std::fprintf(
+        stderr,
+        "mister: the WORDS table's STAGE set is not whole (four roles: "
+        "doorbell written, done, base and size read): ROM images stay on the link\n"
+    );
+
+    if (doorbell)
+        words_->home(std::move(*doorbell));
+    if (done)
+        words_->home(std::move(*done));
+    if (base)
+        words_->home(std::move(*base));
+    if (size)
+        words_->home(std::move(*size));
+}
+
+void CoreBuilder::carve_disks_(BuiltCore& slot) noexcept {
+    using proto::WordDir;
+    using proto::WordRole;
+    using proto::WordUse;
+    home_disks_(slot);
+
+    if (!words_ || !words_->stamp().names(gen_))
+        return;
+    for (const proto::DiskProtocolRow& row : proto::kDiskProtocols) {
+        if (!slot.disk_servants[row.protocol])
+            continue;
+        DiskWords& w = slot.disk_words[row.protocol];
+        w.request = carve_rt_(WordRole{WordUse::DiskRequest, row.protocol}, WordDir::Read);
+        w.fifo = carve_rt_(WordRole{WordUse::DiskFifo, row.protocol}, WordDir::Read);
+        w.standing = carve_rt_(WordRole{WordUse::DiskStanding, row.protocol}, WordDir::Write);
+    }
+}
+
+std::optional<RtWord> CoreBuilder::carve_rt_(proto::WordRole role, proto::WordDir dir) noexcept {
+    const std::optional<hal::WordRoleIndex> at = words_->roles().find(role);
+    if (!at || words_->roles().entry(*at).dir != dir)
+        return std::nullopt;
+    auto got = words_->carve<infra::seat_owner::RT>(role);
+    if (!got)
+        return std::nullopt;
+    return std::move(*got);
+}
+
+void CoreBuilder::home_disks_(BuiltCore& slot) noexcept {
+    for (const proto::DiskProtocolRow& row : proto::kDiskProtocols) {
+        DiskWords& w = slot.disk_words[row.protocol];
+        for (std::optional<RtWord>* held : {&w.request, &w.fifo, &w.standing}) {
+            if (*held && words_)
+                words_->home(std::move(**held));
+            held->reset();
+        }
+    }
+}
+
+void CoreBuilder::release_stage_() noexcept {
+    if (!stage_)
+        return;
+    words_->home(std::move(stage_->doorbell));
+    words_->home(std::move(stage_->done));
+    words_->home(std::move(stage_->base));
+    words_->home(std::move(stage_->size));
+    stage_.reset();
+}
+
 void CoreBuilder::pin_sys_line_(os::UioLine line) noexcept {
     if (terms_.doorbell_cpus.empty() || terms_.doorbell_nodes.node_prefix.empty())
         return;
@@ -1204,6 +1567,7 @@ std::uint32_t CoreBuilder::leased() const noexcept {
 
 void CoreBuilder::free_(proto::CoreBaySlot slot) noexcept {
     BuiltCore& b = *held_[slot];
+    home_disks_(b);
     b.core.reset();
     b.save_store.reset();
     b.disk_servants = {};

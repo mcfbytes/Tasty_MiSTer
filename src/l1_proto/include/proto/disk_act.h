@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -12,6 +13,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/raw_monotonic_clock.h"
 #include "proto/disk_address.h"
 #include "proto/disk_status_tag.h"
 #include "proto/types.h"
@@ -20,9 +22,13 @@ namespace mister::proto {
 
 inline constexpr std::size_t kDiskActBytes = 512;
 
+inline constexpr std::size_t kDiskSlotBytes = 2352;
+
 struct DiskAct {
 
-    enum class Kind : std::uint8_t { None, Out, In, Signal };
+    enum class Kind : std::uint8_t { None, Out, In, Signal, Hold };
+
+    using NotBefore = os::RawMonotonicClock::time_point;
 
     static constexpr std::uint32_t kWordBytes = hal::word_bytes(hal::Width::Word);
 
@@ -73,6 +79,14 @@ struct DiskAct {
         return act;
     }
 
+    [[nodiscard]] static constexpr DiskAct hold(NotBefore at) noexcept {
+        DiskAct act;
+        act.kind_ = Kind::Hold;
+        act.last_ = false;
+        act.not_before_ = at;
+        return act;
+    }
+
     [[nodiscard]] constexpr Kind kind() const noexcept { return kind_; }
 
     [[nodiscard]] constexpr bool last() const noexcept { return last_; }
@@ -82,12 +96,33 @@ struct DiskAct {
     [[nodiscard]] constexpr std::uint16_t len() const noexcept { return len_; }
 
     [[nodiscard]] constexpr FioWordCount words() const noexcept {
-        return FioWordCount{1u + len_ / kWordBytes + (has_word_ ? 1u : 0u)}
+        return FioWordCount{1u}
+        + FioWordCount::whole_in(infra::ByteCount{len_}, framing_)
+            + FioWordCount{has_word_ ? 1u : 0u}
         + (addressed_ ? DiskAddress::kWords : FioWordCount{});
     }
 
     [[nodiscard]] static constexpr FioWordCount max_words() noexcept {
         return FioWordCount{1u + kDiskActBytes / kWordBytes} + DiskAddress::kWords;
+    }
+
+    [[nodiscard]] static constexpr FioWordCount max_wide_words() noexcept {
+        return FioWordCount{1u + kDiskSlotBytes / kWordBytes} + DiskAddress::kWords;
+    }
+
+    [[nodiscard]] constexpr FioWordCount data_words() const noexcept {
+        return FioWordCount::whole_in(infra::ByteCount{len_}, framing_);
+    }
+
+    [[nodiscard]] constexpr bool write_only(ReplyCount status_reads) const noexcept {
+        return packed_block_out() && !tagged_ && status_reads == ReplyCount{};
+    }
+
+    [[nodiscard]] constexpr bool packed_block_out() const noexcept {
+        return kind_ == Kind::Out
+            && len_ != 0
+            && len_ <= kDiskActBytes
+            && framing_ == hal::Width::Word;
     }
 
     [[nodiscard]] static constexpr FioWordCount max_signal_words() noexcept {
@@ -120,6 +155,28 @@ struct DiskAct {
         return act;
     }
 
+    [[nodiscard]] constexpr DiskAct widened() const noexcept {
+        if (kind_ != Kind::Out && kind_ != Kind::In) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::widened: not a block act");
+        }
+        DiskAct act = *this;
+        act.framing_ = hal::Width::Byte;
+        return act;
+    }
+
+    [[nodiscard]] constexpr hal::Width framing() const noexcept { return framing_; }
+
+    [[nodiscard]] constexpr DiskAct after(NotBefore at) const noexcept {
+        if (kind_ == Kind::None || kind_ == Kind::Hold) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::after: no act to delay");
+        }
+        DiskAct act = *this;
+        act.not_before_ = at;
+        return act;
+    }
+
+    [[nodiscard]] constexpr NotBefore not_before() const noexcept { return not_before_; }
+
     [[nodiscard]] constexpr std::optional<DiskStatusTag> tag() const noexcept {
         if (!tagged_)
             return std::nullopt;
@@ -149,8 +206,8 @@ struct DiskAct {
 
 private:
     static_assert(
-        kDiskActBytes <= std::numeric_limits<std::uint16_t>::max(),
-        "an act's length field carries one block"
+        kDiskSlotBytes <= std::numeric_limits<std::uint16_t>::max(),
+        "an act's length field carries one slot"
     );
 
     [[nodiscard]] static constexpr std::uint16_t wire_len_(infra::ByteCount len) noexcept {
@@ -170,13 +227,20 @@ private:
     hal::LinkWord word_{};
     DiskAddress address_{};
     DiskStatusTag tag_{};
+    hal::Width framing_ = hal::Width::Word;
+    std::array<std::byte, 3> pad_{};
+    NotBefore not_before_{};
 };
 
 static_assert(std::is_trivially_copyable_v<DiskAct>);
 static_assert(
-    sizeof(DiskAct) == 20u,
-    "the loan slot's payload: eleven bytes, the address and the status tag"
+    sizeof(DiskAct) == 32u,
+    "the loan slot's payload: twenty bytes of framing, address and status tag, the "
+    "payload framing, and the instant"
 );
 static_assert(DiskAct::max_words() == FioWordCount{259});
+static_assert(DiskAct::max_wide_words() == FioWordCount{1179});
+static_assert(DiskAct::out(hal::LinkWord{1}, 512).words() == FioWordCount{257});
+static_assert(DiskAct::out(hal::LinkWord{1}, 1176).widened().words() == FioWordCount{1177});
 
 }

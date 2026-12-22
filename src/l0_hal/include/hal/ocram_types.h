@@ -66,6 +66,12 @@ struct Words {
         return of((n + kWordHalves - 1u) / kWordHalves);
     }
 
+    template <class Halves>
+        requires requires(const Halves& h) { h.size(); }
+    [[nodiscard]] static constexpr Words carrying(const Halves& run) noexcept {
+        return carrying_halves(run.size());
+    }
+
     [[nodiscard]] constexpr std::size_t halves() const noexcept {
         return std::size_t{v} * kWordHalves;
     }

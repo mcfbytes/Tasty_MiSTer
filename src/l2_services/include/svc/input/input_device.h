@@ -17,6 +17,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/evdev.h"
 #include "os/ff_effect_id.h"
 #include "proto/user_io/rumble_motors.h"
@@ -30,6 +31,7 @@
 #include "svc/input/device_identity.h"
 #include "svc/input/device_report.h"
 #include "svc/input/held_keys.h"
+#include "svc/input/mousedev_packet.h"
 #include "svc/input/osd_combo.h"
 #include "svc/input/quirk_id.h"
 #include "svc/input/rumble_channel.h"
@@ -90,6 +92,9 @@ public:
         const DeviceIdentity& id,
         bool mouse
     );
+
+    enum class ImpsPromotion : std::uint8_t { Promoted, WriteRefused, NoAck };
+    [[nodiscard]] ImpsPromotion promote_imps() noexcept;
 
     int fd() const noexcept { return ev_.fd(); }
 
@@ -176,7 +181,7 @@ public:
 
     infra::OptRef<const IAnalogReshape> reshape() const noexcept { return reshape_; }
 
-    [[nodiscard]] Ex<unsigned> drain();
+    [[nodiscard]] Ex<infra::Tally> drain();
 
     const DeviceReport& report() const noexcept { return report_; }
 
@@ -218,6 +223,9 @@ private:
     void decode_key(const input_event& ev) noexcept;
     void decode_rel(const input_event& ev) noexcept;
     void decode_abs(const input_event& ev) noexcept;
+
+    [[nodiscard]] Ex<infra::Tally> drain_mousedev();
+    void decode_mousedev(const MousedevPacket& packet) noexcept;
     os::Evdev ev_{};
     DeviceFacts facts_{};
     RumbleChannel rumble_{};

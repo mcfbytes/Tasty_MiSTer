@@ -2,11 +2,16 @@
 #include "cores/minimig/minimig_ladder.h"
 
 #include <algorithm>
+#include <cinttypes>
+#include <cstdio>
+#include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 
 #include "cores/minimig/io_frame_sink_op.h"
 #include "cores/minimig/minimig_fact.h"
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_core.h"
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_ladder_hrtmon.h"
@@ -69,10 +74,15 @@ MinimigLadder::MinimigLadder(const CoreProfile& profile, const LadderContext& ct
 
             if (mount.slot == MinimigCore::kKickstartSlot
                 || mount.slot == MinimigCore::kExtRomSlot
-                || hard_disk_on(mount.slot)) {
+                || hard_disk_on(mount.slot)
+                || cd_drive_on(mount.slot)) {
                 slot_ = mount.slot;
                 picked_.assign(mount.image);
                 rung_ = Rung::Bind;
+            } else if (start_game_on(mount.slot)) {
+                slot_ = mount.slot;
+                picked_.assign(mount.image);
+                rung_ = Rung::Start;
             } else if (mount.slot.below<MinimigCore::kFloppyDrives>()) {
                 slot_ = mount.slot;
                 picked_.assign(mount.image);
@@ -112,6 +122,8 @@ Ex<bool> MinimigLadder::on_step() {
             return bind_pick_();
         case Rung::Floppy:
             return bind_floppy_();
+        case Rung::Start:
+            return start_game_();
         case Rung::Sample:
             return sample_live_();
         case Rung::Restore:
@@ -162,11 +174,21 @@ Ex<bool> MinimigLadder::on_step() {
 }
 
 Ex<bool> MinimigLadder::drain_() {
-    while (run_ || !frames_.empty()) {
+    while (run_ || staged_ || !frames_.empty()) {
+
+        if (staged_ || (!run_ && frames_.next_is_staged())) {
+            auto copied = stage_step_();
+            if (!copied)
+                return std::unexpected(copied.error());
+            if (!*copied)
+                return false;
+            continue;
+        }
         if (!run_) {
             FrameQueue::Run next = frames_.take();
 
-            act_ = frames_.empty() ? next_gen().narrow() : proto::ActKey16{};
+            act_ = frames_.empty() || frames_.next_is_staged() ? next_gen().narrow()
+                                                               : proto::ActKey16{};
             auto run = PayloadPieces::of_bytes(
                 std::move(next.bytes),
                 {},
@@ -186,19 +208,11 @@ Ex<bool> MinimigLadder::drain_() {
         if (act_)
             answer_due_ = os::Deadline::at_point(now() + kAnswerBound);
     }
-    if (act_) {
-        switch (host_.payload_answer(act_)) {
-            case FileTxAnswer::Pending:
-                if (answer_due_.expired_at(now()))
-                    return std::unexpected(Error{Errc::timeout, ERR_SITE(), 0});
-                return false;
-            case FileTxAnswer::Served:
-                break;
-            case FileTxAnswer::Dropped:
-                return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-        }
-        act_ = proto::ActKey16{};
-    }
+    auto answered = answer_();
+    if (!answered)
+        return std::unexpected(answered.error());
+    if (!*answered)
+        return false;
 
     if (hold_)
         held_until_ = os::Deadline::at_point(now() + *std::exchange(hold_, std::nullopt));
@@ -208,6 +222,66 @@ Ex<bool> MinimigLadder::drain_() {
         held_until_.reset();
     }
     return true;
+}
+
+Ex<bool> MinimigLadder::answer_() {
+    if (!act_)
+        return true;
+    switch (host_.payload_answer(act_)) {
+        case FileTxAnswer::Pending:
+            if (answer_due_.expired_at(now()))
+                return std::unexpected(Error{Errc::timeout, ERR_SITE(), 0});
+            return false;
+        case FileTxAnswer::Served:
+            break;
+        case FileTxAnswer::Dropped:
+            return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
+    }
+    act_ = proto::ActKey16{};
+    return true;
+}
+
+Ex<bool> MinimigLadder::stage_step_() {
+    auto answered = answer_();
+    if (!answered)
+        return std::unexpected(answered.error());
+    if (!*answered)
+        return false;
+    IStagedCopy* const stager = host_.stager();
+    if (stager == nullptr)
+        return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
+    if (!staged_) {
+        staged_ = frames_.take_staged();
+        staged_posted_ = false;
+    }
+    if (!staged_posted_) {
+        auto posted = stager->post(*staged_, now());
+        if (!posted)
+            return std::unexpected(posted.error());
+        staged_posted_ = true;
+        return false;
+    }
+    auto done = stager->poll(now());
+    if (!done)
+        return std::unexpected(done.error());
+    if (!*done)
+        return false;
+    report_.bytes_downloaded += staged_->size();
+    staged_.reset();
+    return true;
+}
+
+void MinimigLadder::reset_(hal::LinkWord lines) {
+    frames_.reg(FrameOp::Reset, lines);
+    frames_.stage_writes(host_.stager() != nullptr && lines.intersects(kHaltCpu));
+}
+
+void MinimigLadder::rom_blocks_(BusAddr at, std::span<const std::byte> bytes) {
+    if (host_.stager() != nullptr) {
+        frames_.stage(at, bytes);
+    } else {
+        frames_.mem_blocks(at, bytes);
+    }
 }
 
 Ex<bool> MinimigLadder::bind_pick_() {
@@ -227,10 +301,61 @@ Ex<bool> MinimigLadder::bind_floppy_() {
     return true;
 }
 
+Ex<bool> MinimigLadder::start_game_() {
+    const std::optional<StartGame> game = start_game_on(slot_);
+    if (!game) {
+        rung_ = Rung::Done;
+        return true;
+    }
+    if (!picked_.empty()) {
+        const StartGame::Roms roms{
+            .kickstart = file_size_(MinimigConfig::preset_kickstart(game->preset)),
+            .ext = file_size_(MinimigConfig::preset_ext_rom(game->preset))
+        };
+        if (!game->startable(roms)) {
+            steps_refused_.add();
+            rung_ = Rung::Done;
+            return true;
+        }
+        start_kickstart_ = roms.kickstart;
+    }
+    auto ordered = order_bind_mount(game->disc.slot, picked_);
+    if (!ordered)
+        return std::unexpected(ordered.error());
+    if (!*ordered)
+        return false;
+    if (picked_.empty()) {
+        rung_ = Rung::Done;
+        return true;
+    }
+    const std::array facts{fact_byte(game->fact_for(start_kickstart_))};
+    if (!host_.order_load_facts(facts))
+        steps_refused_.add();
+    start_ = game;
+    starts_nic_ = true;
+    rung_ = Rung::Sample;
+    return false;
+}
+
+proto::FileSize MinimigLadder::file_size_(std::string_view path) const {
+    if (path.empty())
+        return {};
+    auto file = vfs_.open(path, svc::OpenMode::Read);
+    if (!file)
+        return {};
+    const auto size = (*file)->size();
+    return size ? *size : proto::FileSize{};
+}
+
 Ex<bool> MinimigLadder::sample_live_() {
     const std::span<const std::byte> live = host_.config_value(cfg_.image);
     if (live.size() != cfg_.image.size()) {
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
+    }
+
+    if (start_) {
+        cfg_.apply(start_->preset, start_kickstart_);
+        cfg_.set_drive_image(start_->disc.drive, picked_);
     }
 
     reload_ = cfg_.kickstart() != paths_[MinimigCore::kKickstartSlot]
@@ -241,13 +366,27 @@ Ex<bool> MinimigLadder::sample_live_() {
 
 void MinimigLadder::restore_() {
     const std::vector<std::byte> file = read_(config_, kConfigReadCap);
-    defaulted_ = !MinimigConfig::accepts(file);
+    const std::optional<MinimigConfig::Refusal> refused = MinimigConfig::refusal(file);
+    defaulted_ = refused.has_value();
+    if (refused && vfs_.probe().file_exists(config_))
+        log_refused_config_(*refused);
     cfg_ = MinimigConfig::from_file(file);
 }
 
+void MinimigLadder::log_refused_config_(MinimigConfig::Refusal why) const {
+    const std::string reason{MinimigConfig::refusal_text(why)};
+    std::fprintf(
+        stderr,
+        "mister: Minimig: configuration %s refused, %" PRIu64 " bytes: %s; the defaults are used\n",
+        config_.c_str(),
+        file_size_(config_).file_word<std::uint64_t>(),
+        reason.c_str()
+    );
+}
+
 void MinimigLadder::prologue_() {
-    frames_.reg(FrameOp::Reset, kHeldInReset);
-    frames_.reg(FrameOp::Reset, kHeld);
+    reset_(kHeldInReset);
+    reset_(kHeld);
     if (!host_.boot_screen()) {
         rung_ = Rung::Report;
         return;
@@ -301,7 +440,7 @@ void MinimigLadder::machine_() {
         frames_.reg(FrameOp::Floppy, cfg_.floppy_word());
     }
     count_refusal_(reset_hard_disks_());
-    frames_.reg(FrameOp::Reset, kHaltCpu);
+    reset_(kHaltCpu);
     frames_.reg(FrameOp::Hdd, cfg_.hdd_word(open_hard_disks_()));
     count_refusal_(open_cd_drives_());
     frames_.reg(FrameOp::Memory, cfg_.memory_word());
@@ -317,13 +456,13 @@ void MinimigLadder::hrtmon_() {
     const proto::FileSize size = proto::FileSize::of(std::span<const std::byte>(rom));
     if (size.empty() || size > hrtmon::kLargestRom)
         return;
-    frames_.mem_blocks(kHrtmonRom, rom);
+    rom_blocks_(kHrtmonRom, rom);
     frames_.mem(kHrtmonRom + hrtmon::kConfigAt, hrtmon::config_block(cfg_));
     frames_.mem(kHrtmonRom + hrtmon::kMaxChipAt, hrtmon::max_chip(cfg_));
 }
 
 void MinimigLadder::kickstart_() {
-    frames_.reg(FrameOp::Reset, kHeld);
+    reset_(kHeld);
     const std::string configured{cfg_.kickstart()};
     bool uploaded = !cfg_.ext_rom().empty() && upload_with_ext_rom_();
 
@@ -357,8 +496,8 @@ void MinimigLadder::release_() {
         paths_[MinimigCore::kKickstartSlot].assign(cfg_.kickstart());
         paths_[MinimigCore::kExtRomSlot].assign(cfg_.ext_rom());
     }
-    frames_.reg(FrameOp::Reset, kHeldInReset);
-    frames_.reg(FrameOp::Reset, kRunning);
+    reset_(kHeldInReset);
+    reset_(kRunning);
     frames_.reg(FrameOp::Video, cfg_.video_word());
     frames_.reg(FrameOp::Audio, cfg_.audio_word());
     frames_.reg(FrameOp::Joy, cfg_.joy_word());
@@ -374,6 +513,7 @@ Ex<bool> MinimigLadder::write_back_() {
             return false;
     }
     if (starts_nic_) {
+        count_refusal_(reset_cd_drives_());
         rung_ = Rung::Nic;
         return false;
     }
@@ -415,7 +555,7 @@ bool MinimigLadder::upload_with_ext_rom_() {
 
 void MinimigLadder::queue_(const Kickstart& rom) {
     for (const Kickstart::Region& region : rom.regions)
-        frames_.mem_blocks(region.at, region.bytes);
+        rom_blocks_(region.at, region.bytes);
 
     constexpr std::array<std::byte, 2> kNoTag{};
     if (rom.clears_tag)
@@ -458,7 +598,17 @@ MinimigConfig::IdeUnits MinimigLadder::open_hard_disks_() const {
 }
 
 Ex<void> MinimigLadder::open_cd_drives_() {
-    return unimplemented(ERR_SITE());
+    constexpr std::array kFacts{fact_byte(MinimigFact::BindCdDrives)};
+    if (!host_.order_load_facts(kFacts))
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    return {};
+}
+
+Ex<void> MinimigLadder::reset_cd_drives_() {
+    constexpr std::array kFacts{fact_byte(MinimigFact::CdReset)};
+    if (!host_.order_load_facts(kFacts))
+        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+    return {};
 }
 
 std::vector<std::byte> MinimigLadder::read_(std::string_view path, proto::FileSize cap) const {

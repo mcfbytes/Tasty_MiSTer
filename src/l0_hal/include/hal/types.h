@@ -292,6 +292,11 @@ struct LwOffset {
 
     [[nodiscard]] constexpr LwExtent lead() const noexcept { return LwExtent{v}; }
 
+    template <class Layout>
+    [[nodiscard]] constexpr typename Layout::Reg reg_in() const noexcept {
+        return static_cast<typename Layout::Reg>(v);
+    }
+
     [[nodiscard]] constexpr std::size_t dword_index() const noexcept { return v / kDword; }
 
     [[nodiscard]] constexpr std::uint32_t distance_to(LwOffset from) const noexcept {
@@ -300,6 +305,8 @@ struct LwOffset {
 
     template <class Layout>
     [[nodiscard]] std::optional<BlockView<Layout>> view_in(const reg::Block& lease) const noexcept;
+
+    [[nodiscard]] constexpr os::MapLength byte_offset() const noexcept { return os::MapLength{v}; }
 
     [[nodiscard]] constexpr LwOffset relative_to(LwOffset origin) const noexcept {
         return LwOffset{v - origin.v};
@@ -342,6 +349,14 @@ struct FabricBytes {
         return FabricBytes{static_cast<std::uint32_t>(n.bytes())};
     }
 
+    [[nodiscard]] static constexpr std::optional<FabricBytes> of(os::FileSize n) noexcept {
+        if (n.v > std::numeric_limits<std::uint32_t>::max())
+            return std::nullopt;
+        return FabricBytes{static_cast<std::uint32_t>(n.v)};
+    }
+
+    [[nodiscard]] static constexpr FabricBytes of(RegWord w) noexcept;
+
     [[nodiscard]] constexpr os::PhysAddr past(os::PhysAddr base) const noexcept {
         return base.advanced(v);
     }
@@ -355,6 +370,16 @@ struct FabricBytes {
 struct FabricAddr {
     std::uint32_t v = 0;
     using affine_count = FabricBytes;
+
+    [[nodiscard]] static constexpr FabricAddr of(RegWord w) noexcept;
+
+    [[nodiscard]] constexpr bool dword_aligned() const noexcept {
+        return (v & (LwOffset::kDword - 1u)) == 0u;
+    }
+
+    [[nodiscard]] infra::HexText padded_hex() const noexcept {
+        return infra::HexText::zero_padded(v);
+    }
 
     [[nodiscard]] constexpr std::optional<os::PhysAddr> physical_in(
         const FpgaAperture& aperture

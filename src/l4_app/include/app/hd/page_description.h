@@ -18,6 +18,7 @@
 #include "infra/indexed_array.h"
 #include "infra/percent.h"
 #include "infra/prelude.h"
+#include "svc/config/menu_confirm.h"
 
 namespace mister::app::hd {
 
@@ -155,8 +156,7 @@ struct PageDescription {
 
     CanvasModel canvas{};
 
-    enum class Confirm : std::uint8_t { South, East };
-    Confirm confirm = Confirm::South;
+    svc::MenuConfirm confirm = svc::MenuConfirm::East;
     friend bool operator==(const PageDescription&, const PageDescription&) = default;
 };
 

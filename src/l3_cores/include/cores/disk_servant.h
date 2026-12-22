@@ -6,12 +6,15 @@
 #include <span>
 #include <string_view>
 
+#include "cores/drive_tally.h"
 #include "cores/mount_state.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/xthread/wake_flag.h"
 #include "proto/disk_act.h"
+#include "proto/disk_notice.h"
+#include "proto/drive_speed.h"
 #include "proto/disk_protocol.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
@@ -37,11 +40,30 @@ public:
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept = 0;
 
+    [[nodiscard]] virtual proto::DiskAct start_wide(
+        const proto::user_io::PollFrame& block,
+        std::span<std::byte, proto::kDiskSlotBytes> bytes
+    ) noexcept {
+        return start(block, bytes.first<proto::kDiskActBytes>());
+    }
+
+    [[nodiscard]] virtual proto::DiskAct resume_wide(
+        std::span<std::byte, proto::kDiskSlotBytes> bytes
+    ) noexcept {
+        return resume(bytes.first<proto::kDiskActBytes>());
+    }
+
+    virtual void notice(proto::DiskNotice) noexcept {}
+
+    virtual void set_speed(proto::DriveSpeed) noexcept {}
+
     virtual void release() noexcept = 0;
 
     [[nodiscard]] virtual proto::DiskAct standing() const noexcept {
         return proto::DiskAct::none();
     }
+
+    [[nodiscard]] virtual infra::OptRef<const DriveTally> tally() const noexcept { return {}; }
 
 protected:
     IDiskServant() = default;

@@ -116,8 +116,6 @@ static_assert(infra::ordinal(PageDescription::Shape::List) == 0);
 static_assert(infra::ordinal(PageDescription::Shape::Choice) == 1);
 static_assert(infra::ordinal(PageDescription::Shape::Loading) == 2);
 static_assert(infra::ordinal(PageDescription::Shape::Canvas) == 3);
-static_assert(infra::ordinal(PageDescription::Confirm::South) == 0);
-static_assert(infra::ordinal(PageDescription::Confirm::East) == 1);
 
 static_assert(infra::ordinal(CanvasModel::Kind::None) == 0);
 static_assert(infra::ordinal(CanvasModel::Kind::PadPrompt) == 1);

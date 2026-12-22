@@ -44,7 +44,7 @@ std::optional<PadKeyImage> PadKeyImage::of(const Ps2Frame& f) noexcept {
     std::uint32_t raw = 0;
     for (std::size_t i = 0; i < n; ++i)
         raw = (raw << kByteBits) | std::uint32_t{ps2_frame_word(f, i).low_byte()};
-    return PadKeyImage{raw};
+    return PadKeyImage{PadWord{raw}};
 }
 
 std::optional<PadMouseStores> PadMouseStores::of(const Ps2Frame& f) noexcept {
@@ -62,10 +62,7 @@ std::optional<PadMouseStores> PadMouseStores::of(const Ps2Frame& f) noexcept {
         | sign
         | ((std::uint32_t{w2.high_byte()} & kNibbleMask) << kExtWord2Shift)
         | ((std::uint32_t{w3.high_byte()} & kNibbleMask) << kExtWord3Shift);
-    PadMouseStores stores;
-    stores.ext_ = ext;
-    stores.packet_ = packet;
-    return stores;
+    return PadMouseStores{Words{.ext = PadWord{ext}, .packet = PadWord{packet}}};
 }
 
 std::optional<PadEvent> PadEvent::of(const Ps2Frame& f) noexcept {

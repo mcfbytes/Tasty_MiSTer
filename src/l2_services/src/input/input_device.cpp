@@ -2,12 +2,20 @@
 #include "svc/input/input_device.h"
 #include "svc/input/analog_reshape.h"
 
+#include <array>
 #include <bitset>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
 #include <cmath>
+#include <span>
 #include <utility>
 
+#include "infra/byte_count.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
+#include "infra/saturating.h"
+#include "infra/tally.h"
 #include "input_rules.h"
 #include "input_service_detail.h"
 #include "os/file_create.h"
@@ -85,7 +93,34 @@ Ex<InputDevice> InputDevice::open(std::string_view devnode) {
         dev.rumble_ = RumbleChannel::probe(ev);
     }
     dev.ev_ = std::move(ev);
+
+    if (dev.facts_.mouse)
+        (void)dev.promote_imps();
     return dev;
+}
+
+InputDevice::ImpsPromotion InputDevice::promote_imps() noexcept {
+    static constexpr std::array kSeq{
+        std::byte{0xf3},
+        std::byte{200},
+        std::byte{0xf3},
+        std::byte{100},
+        std::byte{0xf3},
+        std::byte{80}
+    };
+    constexpr std::byte kAck{0xFA};
+    const Ex<infra::ByteCount> wrote = ev_.write_bytes(kSeq);
+    if (!wrote || !wrote->covers(std::span<const std::byte>{kSeq})) {
+        std::fprintf(stderr, "Cannot switch %s to ImPS/2 protocol(1)\n", facts_.devname.c_str());
+        return ImpsPromotion::WriteRefused;
+    }
+    std::array<std::byte, 4> answer{};
+    const Ex<infra::ByteCount> got = ev_.read_bytes(answer);
+    if (!got || *got != infra::ByteCount{1} || answer.front() != kAck) {
+        std::fprintf(stderr, "Failed to switch %s to ImPS/2 protocol(2)\n", facts_.devname.c_str());
+        return ImpsPromotion::NoAck;
+    }
+    return ImpsPromotion::Promoted;
 }
 
 Ex<InputDevice> InputDevice::adopt(
@@ -385,7 +420,7 @@ void InputDevice::decode_rel(const input_event& ev) noexcept {
     else if (ev.code == REL_Y)
         report_.motion.dy += ev.value;
     else if (ev.code == REL_WHEEL)
-        report_.motion.wheel += ev.value;
+        report_.motion.wheel -= ev.value;
     else
         return;
     report_.mouse_changed = true;
@@ -440,7 +475,62 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
         synth_axis(*pos, code, value);
 }
 
-Ex<unsigned> InputDevice::drain() {
+void InputDevice::decode_mousedev(const MousedevPacket& packet) noexcept {
+    const QuirkId quirk = facts_.quirk;
+    if (quirk == QuirkId::TouchGun)
+        return;
+    const MouseMotion m = packet.motion;
+    report_.motion.dx += m.dx;
+    report_.motion.dy += m.dy;
+    report_.motion.wheel += m.wheel;
+    if (quirk == QuirkId::Mssp)
+        return;
+    report_.mouse_buttons = packet.buttons;
+    report_.mouse_changed = true;
+}
+
+namespace {
+
+enum class ReadStop : std::uint8_t { Retry, Drained, Failed };
+
+[[nodiscard]] ReadStop read_stop(const Error& why) noexcept {
+    const auto err = static_cast<int>(why.detail);
+    if (err == EINTR)
+        return ReadStop::Retry;
+    return err == EAGAIN || err == EWOULDBLOCK ? ReadStop::Drained : ReadStop::Failed;
+}
+
+}
+
+Ex<infra::Tally> InputDevice::drain_mousedev() {
+    constexpr unsigned kMaxReadsPerDrain = 64;
+    infra::Tally decoded{};
+    for (unsigned reads = 0; reads < kMaxReadsPerDrain; ++reads) {
+        MousedevPacket::Bytes raw{};
+        const Ex<infra::ByteCount> got = ev_.read_bytes(raw);
+        if (!got) {
+            const ReadStop stop = read_stop(got.error());
+            if (stop == ReadStop::Retry)
+                continue;
+            if (stop == ReadStop::Drained)
+                break;
+            return std::unexpected(got.error());
+        }
+        const std::span<const std::byte> filled = got->first_in(std::span<const std::byte>{raw});
+        if (filled.empty())
+            break;
+        if (!MousedevPacket::kPs2.fits_in(filled))
+            report_.mouse_remainder = infra::sat_add(report_.mouse_remainder, filled.size());
+        decoded.add();
+        decode_mousedev(MousedevPacket::of(raw));
+        if (filled.size() < raw.size())
+            break;
+    }
+    mouse_buttons_ = report_.mouse_buttons;
+    return decoded;
+}
+
+Ex<infra::Tally> InputDevice::drain() {
     if (!ev_.valid())
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
 
@@ -451,40 +541,36 @@ Ex<unsigned> InputDevice::drain() {
 
     for (const StickIndex i : kSticks)
         report_.stick[i] = sticks_[i].published;
-    unsigned decoded = 0;
+    if (facts_.mouse)
+        return drain_mousedev();
+    infra::Tally decoded{};
     keys_changed_ = false;
     const PersonalityFilter filter{quirk_traits(facts_.quirk)};
 
     struct input_event evs[32];
     bool more = true;
     while (more) {
-        const Ex<std::size_t> got = ev_.read(evs);
+        const Ex<infra::ByteCount> got = ev_.read(evs);
         if (!got) {
 
-            const auto err = static_cast<int>(got.error().detail);
-            if (err == EINTR)
+            const ReadStop stop = read_stop(got.error());
+            if (stop == ReadStop::Retry)
                 continue;
-            if (err == EAGAIN || err == EWOULDBLOCK)
+            if (stop == ReadStop::Drained)
                 break;
             return std::unexpected(got.error());
         }
-        const std::size_t n = *got;
-        if (n == 0)
+        if (got->empty())
             break;
-        const auto whole = n / sizeof(struct input_event);
-
-        const std::size_t rem = n - whole * sizeof(struct input_event);
-        if (rem != 0) {
-            const std::uint32_t sum = static_cast<std::uint32_t>(report_.mouse_remainder)
-                + static_cast<std::uint32_t>(rem);
-            report_.mouse_remainder = static_cast<std::uint16_t>(sum > 0xFFFFu ? 0xFFFFu : sum);
-        }
-        if (whole < (sizeof evs / sizeof evs[0]))
+        const std::span<const struct input_event>
+            whole = std::span<const struct input_event>{evs}.first(
+                *got / infra::ByteCount{sizeof(struct input_event)}
+            );
+        if (whole.size() < std::size(evs))
             more = false;
 
-        for (std::size_t i = 0; i < whole; ++i) {
-            const struct input_event& ev = evs[i];
-            ++decoded;
+        for (const struct input_event& ev : whole) {
+            decoded.add();
             if (ev.type == EV_KEY)
                 held_at_open_ = held_at_open_.without_or_unchanged(EvdevCode{ev.code});
 

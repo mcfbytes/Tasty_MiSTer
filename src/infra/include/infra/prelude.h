@@ -11,6 +11,8 @@
 #include "infra/service_slot.h"
 #include "infra/unique_fd.h"
 
+namespace mister::infra::seat_owner {}
+
 namespace mister::infra::xthread {}
 
 namespace mister {

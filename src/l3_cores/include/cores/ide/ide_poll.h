@@ -9,11 +9,13 @@
 #include "proto/disk_address.h"
 #include "proto/disk_poll_program.h"
 #include "proto/disk_poll_step.h"
+#include "proto/disk_protocol.h"
 #include "proto/link/spi_fio_queue.h"
 #include "proto/types.h"
 #include "proto/uio_opcodes.h"
 #include "proto/user_io/condition.h"
 #include "proto/user_io/poll_frame_shape.h"
+#include "proto/word_role.h"
 
 namespace mister::cores::ide {
 
@@ -47,6 +49,13 @@ consteval proto::user_io::PollFrameShape ide_task_file_read(proto::DiskAddress a
     };
 }
 
+consteval proto::DiskPollStep ide_request_word(proto::ReplyMask lanes) {
+    return proto::DiskPollStep{
+        .frame = ide_request_read(lanes),
+        .word = proto::WordRole{proto::WordUse::DiskRequest, proto::DiskProtocol::Ide}
+    };
+}
+
 inline constexpr proto::DiskPollStep kIdeChannel0Step{
     .frame = ide_task_file_read(kIdeChannel0Base),
     .gate = kIdeChannel0Request
@@ -60,7 +69,14 @@ inline constexpr auto kOneChannelIdeSteps = std::to_array<proto::DiskPollStep>({
     {.frame = ide_request_read(kIdeChannel0Request)},
     kIdeChannel0Step,
 });
-inline constexpr proto::DiskPollProgram kOneChannelIdePoll{kOneChannelIdeSteps};
+inline constexpr auto kOneChannelIdeWordsSteps = std::to_array<proto::DiskPollStep>({
+    ide_request_word(kIdeChannel0Request),
+    kIdeChannel0Step,
+});
+inline constexpr proto::DiskPollProgram kOneChannelIdePoll{
+    kOneChannelIdeSteps,
+    proto::DiskPollProgram::WordsForm{kOneChannelIdeWordsSteps}
+};
 inline constexpr proto::ReplyIndex kOneChannelTaskFileAt{1};
 
 static_assert(kOneChannelTaskFileAt == proto::ReplyIndex{} + proto::ReplyCount{1});
@@ -75,7 +91,15 @@ inline constexpr auto kTwoChannelIdeSteps = std::to_array<proto::DiskPollStep>({
     kIdeChannel0Step,
     kIdeChannel1Step,
 });
-inline constexpr proto::DiskPollProgram kTwoChannelIdePoll{kTwoChannelIdeSteps};
+inline constexpr auto kTwoChannelIdeWordsSteps = std::to_array<proto::DiskPollStep>({
+    ide_request_word(kIdeRequests),
+    kIdeChannel0Step,
+    kIdeChannel1Step,
+});
+inline constexpr proto::DiskPollProgram kTwoChannelIdePoll{
+    kTwoChannelIdeSteps,
+    proto::DiskPollProgram::WordsForm{kTwoChannelIdeWordsSteps}
+};
 inline constexpr proto::ReplyIndex kSecondChannelTaskFileAt = kOneChannelTaskFileAt
     + IdeTaskFile::kWords;
 

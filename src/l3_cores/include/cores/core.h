@@ -78,6 +78,8 @@ public:
 
     [[nodiscard]] Ex<void> osd_closed();
 
+    [[nodiscard]] Ex<void> osd_opened();
+
     void status_changed() noexcept { on_status_changed(); }
 
     [[nodiscard]] proto::FileSize last_tx_bytes() const noexcept { return on_last_tx_bytes(); }
@@ -163,6 +165,8 @@ private:
     [[nodiscard]] virtual Ex<void> on_mount(IoIndex, const MountedPath&) { return {}; }
 
     [[nodiscard]] virtual Ex<void> on_osd_closed() { return {}; }
+
+    [[nodiscard]] virtual Ex<void> on_osd_opened() { return {}; }
 
     virtual void on_status_changed() noexcept {}
 

@@ -56,7 +56,9 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
         RecRecord{sources.rec_capture, sources.rec_encode, sources.rec_write, sources.rec_avi},
         HdRecord{sources.hd},
         HdFatalRecord{sources.hd_fatal},
-        RgRecord{sources.ui_pages}
+        RgRecord{sources.ui_pages},
+        CarRecord{d.carriers},
+        CdRecord{d.cd_drives}
     };
 }
 

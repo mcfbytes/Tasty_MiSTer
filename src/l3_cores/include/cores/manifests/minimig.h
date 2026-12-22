@@ -18,15 +18,16 @@
 #include "cores/ide/ide_virtual_header_geometry.h"
 #include "cores/ide/ide_poll.h"
 #include "cores/ladder_context.h"
+#include "cores/minimig/amiga_pad_images.h"
 #include "cores/minimig/minimig_config_codec.h"
 #include "cores/minimig/minimig_config_layout.h"
-#include "cores/mailbox_census_rows.h"
-#include "cores/mailbox_servant_row.h"
 #include "cores/mgl_drives.h"
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_core.h"
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_option_rows.h"
 #include "cores/minimig/share_wire.h"
+#include "cores/minimig/start_game.h"
 #include "cores/sector_kick_row.h"
 #include "cores/servant_grant.h"
 #include "cores/share_host.h"
@@ -51,13 +52,6 @@ inline constexpr auto kMinimigServices = std::to_array<LinkDecoderDecl>({
         &kSectorKick<kMinimig>,
         std::chrono::milliseconds{1},
         RoundClaim::Always,
-    },
-    {
-        "minimig.mailbox",
-        reactor::Cause::Tick,
-        &kMailboxTick<kMinimig>,
-        reactor::kEveryRound,
-        RoundClaim::Never,
     },
 });
 
@@ -135,6 +129,26 @@ inline constexpr auto kMinimigSlots = std::to_array<FileSlot>({
      .label = "Sec. Slave",
      .writable = true,
      .role = SlotRole::Ladder},
+    {.index = minimig::kCd32Slot,
+     .extensions = minimig::kDiscExtensions,
+     .label = "CD32 disc",
+     .writable = false,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kCdtvSlot,
+     .extensions = minimig::kDiscExtensions,
+     .label = "CDTV disc",
+     .writable = false,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kStartCd32Slot,
+     .extensions = minimig::kDiscExtensions,
+     .label = "Start CD32",
+     .writable = false,
+     .role = SlotRole::Ladder},
+    {.index = minimig::kStartCdtvSlot,
+     .extensions = minimig::kDiscExtensions,
+     .label = "Start CDTV",
+     .writable = false,
+     .role = SlotRole::Ladder},
 });
 
 inline constexpr auto kMinimigHardDiskFormats = std::to_array<svc::DiskFormatRow>({
@@ -178,6 +192,8 @@ inline constexpr CoreProfile kMinimig{
 
     .suppress_reset_status_write = true,
 
+    .selects = {.io = proto::SelectUse::Registers, .fpga = proto::SelectUse::CoreOwned},
+
     .block_service = BlockService::CoreOwn,
 
     .disk_formats = kMinimigDiskFormats,
@@ -201,9 +217,10 @@ inline constexpr CoreProfile kMinimig{
 
          .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives})},
 
+    .pad_images = infra::OptRef<const proto::link::IPadEventImages>{minimig::kAmigaPadImages},
     .config_codec = infra::OptRef<const IConfigCodec>{minimig::kMinimigConfigCodec},
 
-    .grants = {Grant::Mailbox, Grant::Disk},
+    .grants = {Grant::Disk},
     .home_dir = minimig::mm_cfg::kHomeDir,
     .rtc_refresh = std::chrono::seconds{60},
 
@@ -211,12 +228,6 @@ inline constexpr CoreProfile kMinimig{
 };
 
 std::unique_ptr<Core> make_minimig(const CoreProfile& p, const CoreGrant& g);
-
-std::unique_ptr<IMailboxServant> make_minimig_cd_servant(const ServantGrant& g);
-inline constexpr MailboxServantRow kMinimigCdServant{
-    .id = ServantId::MinimigCd,
-    .make = &make_minimig_cd_servant
-};
 
 std::unique_ptr<BootLadder> make_minimig_ladder(const CoreProfile& p, const LadderContext& ctx);
 
@@ -228,9 +239,12 @@ std::unique_ptr<IDiskServant> make_minimig_floppy_servant(
 );
 
 std::unique_ptr<IDiskServant> make_minimig_ide_servant(const CoreProfile& p, const ServantGrant& g);
+
+std::unique_ptr<IDiskServant> make_minimig_cd_servant(const CoreProfile& p, const ServantGrant& g);
 inline constexpr auto kMinimigDiskServants = std::to_array<DiskServantRow>({
     {.protocol = proto::DiskProtocol::AmigaFloppy, .make = &make_minimig_floppy_servant},
     {.protocol = proto::DiskProtocol::Ide, .make = &make_minimig_ide_servant},
+    {.protocol = proto::DiskProtocol::AmigaCd, .make = &make_minimig_cd_servant},
 });
 
 }

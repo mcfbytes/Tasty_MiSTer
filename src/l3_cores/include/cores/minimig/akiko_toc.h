@@ -42,10 +42,10 @@ struct PointCount {
 };
 
 struct DripStep {
-    std::uint8_t v = 0;
+    std::uint16_t v = 0;
 
     [[nodiscard]] constexpr PointIndex point() const noexcept {
-        constexpr std::uint8_t kRepeat = 3;
+        constexpr std::uint16_t kRepeat = 3;
         return PointIndex{static_cast<std::uint8_t>(v / kRepeat)};
     }
 
@@ -62,17 +62,18 @@ struct DripStep {
     }
 
     [[nodiscard]] constexpr DripStep next() const noexcept {
-        return DripStep{static_cast<std::uint8_t>(v + 1)};
+        return DripStep{static_cast<std::uint16_t>(v + 1)};
     }
 
     friend constexpr bool operator==(DripStep, DripStep) = default;
 };
 
 class AkikoToc {
-    TASTY_SEAT_RESIDENT(Pcm);
+    TASTY_SEAT_RESIDENT(Io);
 
 public:
-    static constexpr std::size_t kMaxPoints = 32;
+    static constexpr std::size_t kMaxPoints = 3 + 99;
+    static constexpr PointCount kLeadInPoints{3};
 
     static constexpr PointCount kPointLimit{static_cast<std::uint8_t>(kMaxPoints)};
 
@@ -85,9 +86,7 @@ public:
         return infra::at_index(table_, i);
     }
 
-    void arm() noexcept {
-        push_ = count_ > PointCount{} ? std::optional<DripStep>{DripStep{}} : std::nullopt;
-    }
+    void arm() noexcept { push_ = DripStep{}; }
 
     void disarm() noexcept { push_.reset(); }
 

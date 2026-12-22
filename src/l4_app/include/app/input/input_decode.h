@@ -222,7 +222,7 @@ public:
     [[nodiscard]] infra::ParkTimeout wait_bound(infra::ParkTimeout timeout) const noexcept;
 
     [[nodiscard]] bool begin_batch();
-    unsigned decode_batch();
+    infra::Tally decode_batch();
 
     Counts counts() const noexcept;
 
@@ -248,7 +248,7 @@ private:
     enum class Reseat : std::uint8_t { Skip, Bridge };
 
     struct ReadyFd {
-        unsigned decoded = 0;
+        infra::Tally decoded{};
         bool published = false;
         bool lost = false;
     };
@@ -256,6 +256,7 @@ private:
     struct EngineRoute {
         bool keys_to_router = true;
         bool osd_combo = true;
+        bool pointer = true;
     };
 
     void rebuild_registrations(Reseat bridge);

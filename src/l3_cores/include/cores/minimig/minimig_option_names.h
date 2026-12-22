@@ -8,7 +8,18 @@ namespace mister::cores::minimig {
 
 inline constexpr auto kJoySwapNames = std::to_array<std::string_view>({"Off", " On"});
 inline constexpr auto kOffOnNames = std::to_array<std::string_view>({"Off", "On"});
-inline constexpr auto kCpuNames = std::to_array<std::string_view>({"68000", "68010", "68020"});
+inline constexpr auto kCpuNames = std::to_array<std::string_view>(
+    {"68000",
+     "68010",
+     "68EC020",
+     "68020 Max",
+     "68EC030 40MHz",
+     "68EC030 50MHz",
+     "68EC030 Max",
+     "68030 40MHz",
+     "68030 50MHz",
+     "68030 Max"}
+);
 inline constexpr auto kChipsetNames = std::to_array<std::string_view>(
     {"OCS-A500", "OCS-A1000", "ECS", "AGA"}
 );
@@ -43,6 +54,9 @@ inline constexpr auto kRtgNames = std::to_array<std::string_view>({"Normal", "HV
 inline constexpr auto kStereoNames = std::to_array<std::string_view>({"0%", "25%", "50%", "100%"});
 inline constexpr auto kFilterNames = std::to_array<std::string_view>({"Auto(LED)", "Off", "On"});
 inline constexpr auto kModelNames = std::to_array<std::string_view>({"A500", "A1200"});
+inline constexpr auto kCdSpeedNames = std::to_array<std::string_view>(
+    {"Original", "2x", "4x", "Max Speed"}
+);
 inline constexpr auto kPaulaNames = std::to_array<std::string_view>({"Normal", "PWM"});
 
 }
