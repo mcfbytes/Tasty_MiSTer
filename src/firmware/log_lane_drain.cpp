@@ -109,8 +109,37 @@ void LogLaneDrain::render(const app::LogRec& r) noexcept {
     infra::dispatch<app::LogRecRoutes>(r, *this);
 }
 
+LogLaneDrain::MissWindow::Line LogLaneDrain::MissWindow::look(
+    std::chrono::nanoseconds at
+) noexcept {
+    TASTY_SEAT_BODY(MissWindow);
+    if (!opened || at < *opened || at - *opened >= kSpan) {
+        opened = at;
+        printed = {};
+        told = false;
+    }
+    if (printed != kMostLines) {
+        printed.add();
+        return Line::Print;
+    }
+    held.add();
+    return std::exchange(told, true) ? Line::Held : Line::FirstHeld;
+}
+
 void LogLaneDrain::on(const app::LogRec::DeadlineMiss& a, const app::LogRec::Head& h) noexcept {
-    line_(a.kKind, h, a.over, a.slot);
+    switch (misses_.look(h.t)) {
+        case MissWindow::Line::Print:
+            line_(a.kKind, h, a.over, a.slot);
+            return;
+        case MissWindow::Line::FirstHeld:
+            diag_.appendf(
+                "{\"t\":\"drops\",\"src\":\"log_held\",\"n\":%s}",
+                misses_.held.text().c_str()
+            );
+            return;
+        case MissWindow::Line::Held:
+            return;
+    }
 }
 
 void LogLaneDrain::on(

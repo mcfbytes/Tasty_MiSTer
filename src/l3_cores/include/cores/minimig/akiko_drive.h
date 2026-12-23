@@ -154,6 +154,8 @@ private:
 
     enum class Dump : std::uint8_t { Verify, Save, Flush };
 
+    enum class SaveLoad : std::uint8_t { Settled, Owed, Unproven };
+
     struct Command {
         akiko::Frame bytes{};
         infra::ByteCount len{};
@@ -268,9 +270,10 @@ private:
     bool flush_owed_ = false;
     std::optional<akiko::Subcode> subcode_owed_{};
     Pending pending_ = Pending::None;
+    bool music_turn_ = false;
 
     SavePath save_path_{};
-    bool save_load_pending_ = false;
+    SaveLoad save_load_ = SaveLoad::Settled;
     bool save_dirty_observed_ = false;
     bool save_load_failed_ = false;
     bool osd_was_shown_ = false;

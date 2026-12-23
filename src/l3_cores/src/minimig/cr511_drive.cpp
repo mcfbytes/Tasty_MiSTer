@@ -50,6 +50,7 @@ void Cr511Drive::init(Instant now) noexcept {
     audio_status_ = cr511::AudioStatus::NoStatus;
     last_lba_ = Lba{};
     play_.reset();
+    music_turn_ = false;
     finished_ = media_;
     error_ = false;
     sector_size_ = cr511::kUserData;
@@ -181,6 +182,12 @@ proto::DiskAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
     }
     if (proto::DiskAct a = stch_(now, bulk); !is_none(a))
         return a;
+
+    if (play_ && !std::exchange(music_turn_, false))
+        if (proto::DiskAct a = command_(now, bulk); !is_none(a)) {
+            music_turn_ = true;
+            return a;
+        }
     if (proto::DiskAct a = cdda_(now, bulk); !is_none(a))
         return a;
     if (proto::DiskAct a = read_data_(now, bulk); !is_none(a))

@@ -82,6 +82,7 @@ void AkikoDrive::guest_reset_() noexcept {
     commands_held_to_ = {};
     commands_.clear();
     front_deferred_ = false;
+    music_turn_ = false;
     counter_.reset();
     reply_owed_.reset();
     subcode_owed_.reset();
@@ -98,10 +99,9 @@ void AkikoDrive::init() noexcept {
     toc_.clear();
     pickup_ = {};
     prefetch_.invalidate();
-    save_dirty_observed_ = false;
-    save_load_failed_ = false;
-    if (!save_path_.empty())
-        save_load_pending_ = true;
+
+    if (save_load_ == SaveLoad::Unproven)
+        save_load_ = SaveLoad::Owed;
 }
 
 void AkikoDrive::forget() noexcept {
@@ -109,9 +109,11 @@ void AkikoDrive::forget() noexcept {
     active_ = false;
     disc_.reset();
     save_path_ = {};
+    save_dirty_observed_ = false;
+    save_load_failed_ = false;
     flush_to_.reset();
     verify_due_.reset();
-    save_load_pending_ = false;
+    save_load_ = SaveLoad::Settled;
     pending_ = Pending::None;
     counts_resets_ = false;
     disc_path_.clear();
@@ -141,9 +143,10 @@ void AkikoDrive::bind(std::optional<CdDisc> disc, std::string_view path) noexcep
     if (!save_path_.empty() && save_dirty_observed_)
         flush_to_ = save_path_;
     save_path_ = next;
+    verify_due_.reset();
     save_dirty_observed_ = false;
     save_load_failed_ = false;
-    save_load_pending_ = !save_path_.empty();
+    save_load_ = save_path_.empty() ? SaveLoad::Settled : SaveLoad::Owed;
 }
 
 void AkikoDrive::on_status(CdStatus status) noexcept {
@@ -161,6 +164,9 @@ void AkikoDrive::on_status(CdStatus status) noexcept {
         return;
     tally_.resets.add();
     guest_reset_();
+
+    if (save_load_ == SaveLoad::Unproven)
+        save_load_ = SaveLoad::Owed;
 }
 
 void AkikoDrive::on_command(std::span<const std::byte> bytes) noexcept {
@@ -317,11 +323,17 @@ proto::DiskAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
         );
     if (proto::DiskAct a = notices_(now, bulk); !is_none(a))
         return a;
+
+    if (std::exchange(music_turn_, false))
+        if (proto::DiskAct a = cdda_(bulk); !is_none(a))
+            return a;
+    if (proto::DiskAct a = command_(now, bulk); !is_none(a)) {
+        music_turn_ = true;
+        return a;
+    }
     if (proto::DiskAct a = cdda_(bulk); !is_none(a))
         return a;
-    if (proto::DiskAct a = sector_(now, bulk); !is_none(a))
-        return a;
-    return command_(now, bulk);
+    return sector_(now, bulk);
 }
 
 std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexcept {
@@ -352,8 +364,8 @@ proto::DiskAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
         return dump_(Dump::Flush, to.view());
     }
 
-    if (save_load_pending_ && mounted_()) {
-        save_load_pending_ = false;
+    if (save_load_ == SaveLoad::Owed && mounted_()) {
+        save_load_ = SaveLoad::Settled;
         if (!save_path_.empty()) {
             const SavePath shared = cd32_shared_save_path();
             const bool migrate = !vfs_.probe().file_exists(save_path_.view())
@@ -746,17 +758,21 @@ proto::DiskAct AkikoDrive::load_nvram_(
     Instant now,
     BulkBytes bulk
 ) noexcept {
-    if (!vfs_.probe().file_exists(path))
+    if (!vfs_.probe().file_exists(path)) {
+        save_load_failed_ = false;
         return {};
+    }
     const std::optional<std::vector<std::byte>> image = read_exact(vfs_, path, kNvramBytes);
     if (!image) {
 
         auto any = svc::read_bounded(vfs_, path, kNvramBytes + 1);
+        save_load_failed_ = !any;
         if (!any)
-            save_load_failed_ = true;
+            save_load_ = SaveLoad::Unproven;
         return {};
     }
     save_load_failed_ = false;
+    save_load_ = SaveLoad::Unproven;
     (void)verify_path_.assign(path);
     verify_due_ = now + kVerifyAfter;
     return written_(cd_bus::write_words(cd_bridge::kAkikoNvram, *image, bulk));
@@ -778,6 +794,8 @@ void AkikoDrive::dumped_(std::span<const std::byte> image) noexcept {
                 kNvramBytes
             );
             save_load_failed_ = !expected || !std::ranges::equal(*expected, image);
+            if (!save_load_failed_ && save_load_ == SaveLoad::Unproven)
+                save_load_ = SaveLoad::Settled;
             return;
         }
         case Dump::Save:

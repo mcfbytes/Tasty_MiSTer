@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -122,6 +123,21 @@ private:
     ) noexcept;
     void voice_losses_(const LossMoves& moved, LogLaneId lane) noexcept;
 
+    struct MissWindow {
+        TASTY_SEAT_RESIDENT(Diag);
+
+        static constexpr std::chrono::nanoseconds kSpan = std::chrono::minutes{1};
+        static constexpr infra::Tally kMostLines{16};
+        enum class Line : std::uint8_t { Print, FirstHeld, Held };
+
+        std::optional<std::chrono::nanoseconds> opened{};
+        infra::Tally printed{};
+        infra::Tally held{};
+        bool told = false;
+
+        [[nodiscard]] Line look(std::chrono::nanoseconds at) noexcept;
+    };
+
     xthread::DiagLog& diag_;
     app::LogLane& lane_rt_;
     app::LogLane::Consumer rt_rx_;
@@ -129,6 +145,7 @@ private:
     infra::OptRef<app::MainLogLane> lane_main_{};
     app::MainLogLane::Consumer main_rx_;
     LossWatch main_watch_{};
+    MissWindow misses_{};
     infra::Tally misrouted_{};
     infra::Tally voiced_misrouted_{};
 };

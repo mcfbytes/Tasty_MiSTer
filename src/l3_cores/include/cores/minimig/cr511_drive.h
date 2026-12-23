@@ -421,6 +421,7 @@ private:
     std::optional<Instant> seek_until_{};
     proto::DriveSpeed speed_ = proto::DriveSpeed::Original;
     Pending pending_ = Pending::None;
+    bool music_turn_ = false;
 
     SavePath nvram_path_{};
     SavePath card_path_{};
