@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 
+#include "app/input/capture_hit.h"
 #include "app/input/device_roster.h"
 #include "infra/seat.h"
 #include "svc/input/key_layer.h"
@@ -25,8 +26,18 @@ public:
         const MapSources& from
     );
 
+    [[nodiscard]] static KbdRemapDoc load(
+        const app::input::CaptureHit& from_key,
+        const MapSources& from
+    );
+
     [[nodiscard]] static bool forget(
         const app::input::RosterEntry& device,
+        app::recents::UiWriteLane& writes
+    );
+
+    [[nodiscard]] static bool forget(
+        const app::input::CaptureHit& from_key,
         app::recents::UiWriteLane& writes
     );
 

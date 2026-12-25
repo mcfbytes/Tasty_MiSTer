@@ -222,7 +222,7 @@ LinkSession::LinkSession(
               .log_lane = parts.log_lane,
               .storage_life = parts.services.storage_life,
               .mailbox = parts.services.mailbox,
-              .disks = infra::OptRef{parts.services.disks},
+              .disks = parts.services.disks,
               .discs = parts.services.discs
           }
       ),
@@ -786,6 +786,15 @@ ILinkEncoder::Outcome LinkSession::on(
 }
 
 ILinkEncoder::Outcome LinkSession::on(
+    const proto::LinkOp::ApplyUart& a,
+    const LinkOpCtx&
+) noexcept {
+    proto::link::SpiFrame frame{link_};
+    (void)uart_.reapply(frame, bindings_.uart(), a.teardown);
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome LinkSession::on(
     const proto::LinkOp::RebootNow& a,
     const LinkOpCtx&
 ) noexcept {
@@ -932,11 +941,6 @@ Ex<std::optional<UiRequest::LoadCore>> LinkSession::boot(const BootArgs& args) {
     }
     loading_.arm_at_boot();
     return std::nullopt;
-}
-
-Ex<void> LinkSession::load_core(const LoadRequest&) {
-
-    return std::unexpected(Error{Errc::core_load, ERR_SITE(), 1});
 }
 
 bool LinkSession::names_park_(proto::BindGeneration g) const noexcept {
@@ -1338,8 +1342,10 @@ void LinkSession::on_osd_visibility_edge(bool visible) {
         if (const auto role = current->window_save()) {
             (void)window_jobs_.arm_osd_open(*role);
         }
-        if (auto r = current->osd_opened(); !r) {
-            log_edge(LogRec::Refusal{r.error().code, r.error().site});
+        if (const auto moved = current->osd_opened(); !moved) {
+            log_edge(LogRec::Refusal{moved.error().code, moved.error().site});
+        } else if (*moved == cores::RowsMoved::Yes) {
+            options_.publish_option_table(current);
         }
     }
     if (visible || !current.has_value())
@@ -1450,7 +1456,23 @@ void LinkSession::fail_machine_() noexcept {
 
 void LinkSession::move_machine_(SessionState to) noexcept {
     (void)machine_.transition(to);
-    session_level_.publish(SessionLevel{.state = machine_.state(), .ever_ran = ever_running_});
+    publish_level_();
+}
+
+void LinkSession::publish_level_() noexcept {
+    session_level_.publish(
+        SessionLevel{
+            .state = machine_.state(),
+            .ever_ran = ever_running_,
+            .lane_stalled = frame_stall_.stalled()
+        }
+    );
+}
+
+void LinkSession::settle_frames() noexcept {
+    frames_.settle(park_.asked());
+    if (frame_stall_.look(frames_.busy(), clock()))
+        publish_level_();
 }
 
 }

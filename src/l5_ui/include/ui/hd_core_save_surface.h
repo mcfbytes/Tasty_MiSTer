@@ -41,8 +41,6 @@ public:
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
-    [[nodiscard]] infra::Tally saves() const noexcept { return saves_; }
-
 private:
     PageContext& ctx_;
     Target target_;
@@ -50,7 +48,6 @@ private:
     OptionsModel model_{};
     SavedBaseline baseline_{};
     infra::Tally refusals_{};
-    infra::Tally saves_{};
 };
 
 }

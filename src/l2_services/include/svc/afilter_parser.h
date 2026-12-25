@@ -32,8 +32,6 @@ struct AfilterRead {
 struct AfilterParser {
     TASTY_SEAT_RESIDENT(Ui);
 
-    [[nodiscard]] static AfilterParser create() noexcept;
-
     [[nodiscard]] Ex<AfilterRead> parse(const Vfs& vfs, std::string_view name) const;
 };
 

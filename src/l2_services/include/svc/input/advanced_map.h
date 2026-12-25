@@ -38,6 +38,10 @@ struct AdvancedRule {
 
     [[nodiscard]] bool live() const noexcept { return !inputs.front().is_unset(); }
 
+    [[nodiscard]] bool acts() const noexcept {
+        return live() && !(outputs.front().is_unset() && buttons.empty());
+    }
+
     friend constexpr bool operator==(const AdvancedRule&, const AdvancedRule&) = default;
 };
 
@@ -54,9 +58,10 @@ struct AdvancedMap {
     }
 
     [[nodiscard]] std::optional<AdvancedSlot> first_free() const noexcept;
-    [[nodiscard]] bool empty() const noexcept;
 
     [[nodiscard]] std::optional<AdvancedSlot> put(const AdvancedRule& rule) noexcept;
+
+    [[nodiscard]] bool store(std::optional<AdvancedSlot> from, const AdvancedRule& rule) noexcept;
 
     void erase(AdvancedSlot slot) noexcept;
 
@@ -85,6 +90,8 @@ public:
     [[nodiscard]] bool bound() const noexcept { return map_.has_value(); }
 
     void evaluate(const HeldKeys& down, DeviceReport& report) noexcept;
+
+    void rebase(JoyMask reported) noexcept { published_ = reported; }
 
 private:
     using WithheldInputs = std::bitset<kAdvancedCodes>;

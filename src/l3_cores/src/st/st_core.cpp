@@ -81,10 +81,6 @@ void StCore::store_sysctrl_(st_ctrl::CtrlWord ctrl) noexcept {
     cfg_.system_ctrl = ctrl;
 }
 
-Ex<void> StCore::set_system_ctrl(std::uint32_t ctrl) {
-    return update_sysctrl_(st_ctrl::CtrlWord{ctrl});
-}
-
 Ex<void> StCore::set_ext_ctrl(st_ctrl::ExtWord ext) {
     cfg_.ext_ctrl = ext;
     return push_control_();

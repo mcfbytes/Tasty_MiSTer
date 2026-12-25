@@ -30,7 +30,7 @@ tasty::Exit print_err(const Error& e, const char* what) {
         "tasty: %s failed: Errc=%u site=%u detail=%u\n",
         what,
         static_cast<unsigned>(e.code),
-        static_cast<unsigned>(e.site),
+        infra::line_of(e.site),
         static_cast<unsigned>(e.detail)
     );
     return tasty::Exit::Code::Refused;

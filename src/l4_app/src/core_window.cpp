@@ -29,8 +29,4 @@ std::size_t CoreWindow::size() const noexcept {
     return window_.region().len;
 }
 
-const hal::PhysRegion& CoreWindow::region() const noexcept {
-    return window_.region();
-}
-
 }

@@ -48,7 +48,10 @@ public:
     void on(const app::Event::HostEdited& verdict, proto::CorrelationTag asked) noexcept {
         last_edit_ = verdict;
         last_tag_ = asked;
+        restart_owed_ = restart_owed_ || app::moves_root(verdict.edit, verdict.verdict);
     }
+
+    [[nodiscard]] bool restart_owed() const noexcept { return restart_owed_; }
 
     [[nodiscard]] std::optional<app::Event::HostEdited> answer_to(
         proto::CorrelationTag asked
@@ -108,6 +111,7 @@ private:
     std::unique_ptr<app::IniProblems> ini_problems_scratch_{};
     std::optional<app::Event::HostEdited> last_edit_{};
     proto::CorrelationTag last_tag_{};
+    bool restart_owed_ = false;
 };
 
 }

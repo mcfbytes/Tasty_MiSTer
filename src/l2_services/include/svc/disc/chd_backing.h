@@ -50,8 +50,6 @@ public:
 
     [[nodiscard]] bool prefetch_off() const noexcept { return !chd_ || geo_.hunk_bytes.empty(); }
 
-    [[nodiscard]] bool prefetch_opened() const noexcept { return prefetch_.get().opened(); }
-
     void advise_first_window(IFile& primary) noexcept;
 
     void park() noexcept {

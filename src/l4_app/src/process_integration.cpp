@@ -9,13 +9,15 @@
 #include <cstddef>
 #include <cstdio>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "infra/file_mode.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
 #include "infra/unique_fd.h"
 #include "hal/thread_map.h"
-#include "os/bt_probe.h"
+#include "os/small_file.h"
 #include "os/run_sync.h"
 #include "os/write_all.h"
 
@@ -24,6 +26,21 @@ namespace mister::app::proc {
 namespace {
 
 constexpr os::ChildProcessExit::ExitStatus kExecFailed{127};
+
+[[nodiscard]] Ex<void> run_helper(std::span<const char* const> argv) {
+    const auto rc = os::run_sync(argv);
+    if (!rc)
+        return std::unexpected(rc.error());
+    if (rc->exited_with(kExecFailed))
+        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 127});
+    return {};
+}
+
+constexpr const char* kMlinkUtil = "/sbin/mlinkutil";
+
+constexpr std::string_view kSdMount = "/media/fat/";
+constexpr const char* kSoundfontFile = "/tmp/ML_SOUNDFONT";
+constexpr std::string_view kSoundfontDir = "linux/soundfonts";
 
 }
 
@@ -46,19 +63,27 @@ constexpr os::ChildProcessExit::ExitStatus kExecFailed{127};
     return *rc;
 }
 
-[[nodiscard]] Ex<void> mlinkutil_baud(cores::BaudRate) {
-
-    return unimplemented(ERR_SITE());
+[[nodiscard]] Ex<void> mlinkutil_baud(cores::BaudRate baud) {
+    const std::string speed{baud.text().view()};
+    const std::array<const char*, 3> argv{kMlinkUtil, "BAUD", speed.c_str()};
+    return run_helper(argv);
 }
 
-[[nodiscard]] Ex<void> mlinkutil_soundfont(std::string_view) {
-
-    return unimplemented(ERR_SITE());
+[[nodiscard]] Ex<void> mlinkutil_soundfont(std::string_view relative_path) {
+    const std::string path = std::string{kSdMount}.append(relative_path);
+    const std::array<const char*, 3> argv{kMlinkUtil, "FSSFONT", path.c_str()};
+    return run_helper(argv);
 }
 
-[[nodiscard]] Ex<std::string> midilink_soundfont() {
-
-    return unimplemented(ERR_SITE());
+[[nodiscard]] std::string midilink_soundfont() {
+    constexpr std::size_t kLineMax = 254;
+    std::array<char, kLineMax> buf{};
+    const auto text = os::read_small_file(kSoundfontFile, buf);
+    if (!text)
+        return std::string{kSoundfontDir};
+    const std::string_view line{text->data(), text->size()};
+    const std::string_view kept = line.substr(0, line.find('\n'));
+    return std::string{kept.starts_with(kSdMount) ? kept.substr(kSdMount.size()) : kept};
 }
 
 [[nodiscard]] Ex<void> btctl_disconnect(std::string_view) {
@@ -66,20 +91,10 @@ constexpr os::ChildProcessExit::ExitStatus kExecFailed{127};
     return unimplemented(ERR_SITE());
 }
 
-[[nodiscard]] Ex<bool> bt_adapter_up() {
-
-    return os::bluetooth_adapter_up();
-}
-
 [[nodiscard]] Ex<void> killall(const char* name) {
 
     const std::array<const char*, 2> argv{"killall", name};
-    auto rc = os::run_sync(argv);
-    if (!rc)
-        return std::unexpected(rc.error());
-    if (rc->exited_with(kExecFailed))
-        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 127});
-    return {};
+    return run_helper(argv);
 }
 
 void widen_ui_affinity() noexcept {

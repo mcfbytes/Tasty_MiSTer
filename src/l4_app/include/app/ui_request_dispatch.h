@@ -36,6 +36,7 @@ concept UiRequestSink = requires(S& s, const UiRequest& m, const UiRequest::Head
     s.on(std::declval<const UiRequest::RunScript&>(), h);
     s.on(std::declval<const UiRequest::StopScript&>(), h);
     s.on(std::declval<const UiRequest::SetNicLink&>(), h);
+    s.on(std::declval<const UiRequest::SetUart&>(), h);
     s.misrouted(m);
 };
 

@@ -32,7 +32,9 @@
 #include "proto/disk_poll_program.h"
 #include "proto/disk_protocol_row.h"
 #include "proto/disk_step_types.h"
+#include "proto/link/capture_tally.h"
 #include "proto/link/frame_route.h"
+#include "proto/link/frame_ticket.h"
 #include "proto/link/poll_frame_read.h"
 #include "proto/link/spi_fio_queue.h"
 #include "proto/types.h"
@@ -41,6 +43,8 @@
 namespace mister::app {
 
 using DriveTallyCell = xthread::Telemetry<cores::DriveTally, SeatTag::Io>;
+
+using CaptureTallyCell = xthread::Telemetry<proto::link::CaptureTally, SeatTag::Io>;
 
 class DiskRelay final : public cores::IDiskPort {
     TASTY_SEAT_MEDIATOR(RT, Io);
@@ -96,6 +100,7 @@ public:
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
     void order_bind(proto::DiskUnit unit, std::string_view path) noexcept override;
     [[nodiscard]] cores::MountState bind_answer(proto::DiskUnit unit) noexcept override;
+    [[nodiscard]] bool bound_read_only(proto::DiskUnit unit) const noexcept override;
 
     void abandon_command() noexcept override;
     void abandon_command_on(proto::DiskUnit unit) noexcept override;
@@ -204,6 +209,10 @@ public:
 
     [[nodiscard]] const DriveTallyCell& drive_tally_cell() const noexcept { return drive_tally_; }
 
+    [[nodiscard]] const CaptureTallyCell& capture_tally_cell() const noexcept {
+        return capture_tally_;
+    }
+
     [[nodiscard]] Chan::Census census() const noexcept { return chan_.census(); }
 
     [[nodiscard]] Chan& channel_for_test() noexcept { return chan_; }
@@ -215,6 +224,7 @@ private:
         std::uint32_t answered = 0;
         cores::MountState answer = cores::MountState::Pending;
         bool sent = false;
+        bool read_only = false;
     };
 
     struct Attachment {
@@ -244,9 +254,18 @@ private:
         void misrouted(const DiskSlot::Ask&) noexcept {}
     };
 
-    enum class Written : std::uint8_t { Whole, Dropped, Faulted };
+    enum class Written : std::uint8_t { Whole, Staged, Unsent, Dropped, Faulted };
 
     enum class LaneForm : std::uint8_t { AsGiven, Piece };
+
+    struct Unplayed {
+        Chan::Loan slot;
+        proto::link::FrameTicket frame{};
+    };
+
+    void return_played_() noexcept;
+
+    void resume_(Chan::Loan&& l) noexcept;
 
     void land_(Chan::Loan&& l, proto::link::Link* link) noexcept;
     [[nodiscard]] Written write_(
@@ -256,11 +275,15 @@ private:
     ) noexcept;
 
     [[nodiscard]] std::optional<LaneForm> lane_form_(const proto::DiskAct& a) const noexcept;
+
+    [[nodiscard]] bool lane_open_(const proto::DiskLaneAct& lane) const noexcept;
     [[nodiscard]] Written write_lane_(
         LaneForm form,
         const proto::DiskAct& a,
         std::span<const std::byte> bytes
     ) noexcept;
+
+    [[nodiscard]] Written write_capture_(const proto::DiskAct& a) noexcept;
 
     void write_standing_(proto::link::Link& link) noexcept;
 
@@ -343,9 +366,11 @@ private:
     Rt rt_{};
     Io io_{};
     DriveTallyCell drive_tally_{};
+    CaptureTallyCell capture_tally_{};
     Chan chan_;
 
     std::optional<Chan::Loan> held_{};
+    std::optional<Unplayed> unplayed_{};
 };
 
 }

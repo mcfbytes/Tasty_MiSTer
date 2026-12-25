@@ -36,6 +36,7 @@
 #include "reactor/tick.h"
 #include "svc/video/filter_resend.h"
 #include "svc/video/geometry_gate.h"
+#include "svc/video/picture_place.h"
 #include "svc/video/scaling_policy.h"
 #include "svc/video/video_service.h"
 #include "infra/seat.h"
@@ -181,6 +182,10 @@ public:
 
     [[nodiscard]] svc::video::ScalingPolicy published_policy() const noexcept;
 
+    [[nodiscard]] const svc::video::PlaceReportCell& place_reports() const noexcept {
+        return place_cell_;
+    }
+
     struct GeoStats {
         infra::Tally rounds{};
         infra::Tally samples{};
@@ -269,6 +274,7 @@ private:
     xthread::Telemetry<VideoGeoLatch, SeatTag::RT> geo_cell_{};
     CoreEdgeSeq geo_core_seq_{};
     CoreEdgeSeq sampled_seq_{};
+    svc::video::PlaceReportCell place_cell_{};
 
     ResendSeq filter_seq_{};
     ResendSeq scaling_seq_{};

@@ -21,8 +21,11 @@ struct PageFacts {
     PageKeys keys{PageKeys::Menu};
 
     bool allows_global_hotkeys = true;
-    bool allows_popups = false;
     bool counts_as_menu_present = true;
+
+    bool captures_keys = false;
+
+    bool takes_presses = false;
 
     bool allows_cfg_switch = false;
 
@@ -39,6 +42,8 @@ struct PageFacts {
     bool front_page = false;
 
     bool indicator_board = false;
+
+    bool outlives_root = false;
 
     friend constexpr bool operator==(const PageFacts&, const PageFacts&) = default;
 };

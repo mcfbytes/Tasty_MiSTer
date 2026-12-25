@@ -31,6 +31,10 @@ constexpr std::array<std::string_view, 3> kManualExtensions{".md", ".txt", ".pdf
 constexpr std::string_view kNoDocs = "No docs folder on the card";
 constexpr std::string_view kNoDocsValue = "No docs folder";
 
+std::string docs_of(std::string_view core) {
+    return std::string{kDocsDir} + "/" + std::string{core};
+}
+
 app::CoreName running_core(const PageContext& ctx) {
     if (!ctx.session.core_loaded || ctx.session.front_end)
         return {};
@@ -42,7 +46,7 @@ app::CoreName running_core(const PageContext& ctx) {
 
 std::string docs_home_of(const IBrowseSource& storage, std::string_view core) {
     if (!core.empty()) {
-        std::string dir = std::string{kDocsDir} + "/" + std::string{core};
+        std::string dir = docs_of(core);
         if (storage.dir_exists(dir))
             return dir;
     }
@@ -51,13 +55,30 @@ std::string docs_home_of(const IBrowseSource& storage, std::string_view core) {
     return {};
 }
 
+std::string docs_home_of(const PageContext& ctx) {
+    return docs_home_of(*ctx.storage, running_core(ctx).view());
+}
+
+std::string docs_folder_of(const PageContext& ctx) {
+    const app::CoreName core = running_core(ctx);
+    return core.view().empty() ? std::string{kDocsDir} : docs_of(core.view());
+}
+
+BrowserSession::Request docs_browse(std::string home, IBrowserHost& host) {
+    BrowserSession::Request r;
+    r.start_path = std::move(home);
+    r.extensions = kDocExtensions;
+    r.scan.include_dirs = true;
+    r.policy.text_defaults = true;
+    r.host = infra::OptRef<IBrowserHost>{host};
+    return r;
+}
+
 std::optional<std::string> game_manual_of(const IBrowseSource& storage, HelpDocsRow::Game game) {
     const std::string_view stem = infra::stem(game.path);
     if (game.core.empty() || stem.empty())
         return std::nullopt;
-    const std::string base = std::string{kDocsDir}
-        + "/"
-        + std::string{game.core}
+    const std::string base = docs_of(game.core)
         + "/"
         + std::string{kManualsDir}
         + "/"
@@ -73,10 +94,8 @@ std::optional<std::string> game_manual_of(const IBrowseSource& storage, HelpDocs
 HelpDocsRow::HelpDocsRow(std::string_view label, PageContext& ctx) : ctx_(ctx), host_(ctx) {
     TASTY_SEAT_BODY(HelpDocsRow);
     (void)label_.assign(label);
-    if (!ctx_.storage)
-        return;
-    const app::CoreName core = running_core(ctx_);
-    home_ = docs_home_of(*ctx_.storage, core.view());
+    if (ctx_.storage)
+        home_ = docs_home_of(ctx_);
 }
 
 std::string_view HelpDocsRow::why_greyed() const noexcept {
@@ -100,13 +119,7 @@ Transition HelpDocsRow::select(const RowCx&) {
     const infra::OptRef<BrowserLaunch> browser = ctx_.launches.browser;
     if (home_.empty() || !browser || !ctx_.storage)
         return Transition{};
-    BrowserSession::Request r;
-    r.start_path = home_;
-    r.extensions = kDocExtensions;
-    r.scan.include_dirs = true;
-    r.policy.text_defaults = true;
-    r.host = infra::OptRef<IBrowserHost>{host_};
-    return browser->open(PageId::Browser, std::move(r));
+    return browser->open(PageId::Browser, docs_browse(home_, host_));
 }
 
 Transition HelpDocsRow::PickHost::on_picked(const BrowserEntry&, std::string_view path) {

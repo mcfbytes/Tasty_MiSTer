@@ -97,13 +97,6 @@ CdDriveState PceScsiEngine::drive_state_() const noexcept {
     return CdDriveState::Stopped;
 }
 
-Ex<void> PceScsiEngine::do_push_sector(CdDialectPorts& p) {
-    if (st_.state != State::Read || st_.latency.owed() || !p.geom.toc.last.contains(st_.track)) {
-        return {};
-    }
-    return read_send_(p);
-}
-
 Ex<void> PceScsiEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) {
 
     switch (cmd.words[kSubOpcodeWord].low_byte()) {

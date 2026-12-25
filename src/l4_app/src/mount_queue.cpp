@@ -148,8 +148,11 @@ void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
         owner_tally_.images_sized.add();
     }
     tally_.mounts_armed.add();
-    if (!host.ladder_host().order(op))
+    if (!host.ladder_host().order(op)) {
+
+        publish_refusal_(ask.which, Errc::would_block, ask.tag);
         return;
+    }
     publish_done_(ask.which, ask.tag);
     if (ask.servant == MountAsk::Servant::None)
         host.mount_settled(ask, !path.empty());

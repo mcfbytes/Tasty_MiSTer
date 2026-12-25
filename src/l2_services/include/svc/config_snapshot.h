@@ -151,6 +151,7 @@ struct ConfigValues {
     bool hd_text_size = false;
     bool hd_high_contrast = false;
     bool hd_reduce_transparency = false;
+    bool api = false;
 
     std::uint8_t alt_ini = 0;
     bool second_pass_ran = false;
@@ -655,6 +656,8 @@ public:
     [[nodiscard]] constexpr bool hd_reduce_transparency() const noexcept {
         return values_.hd_reduce_transparency;
     }
+
+    [[nodiscard]] constexpr bool api() const noexcept { return values_.api; }
 
 private:
     friend class ConfigBuilder;

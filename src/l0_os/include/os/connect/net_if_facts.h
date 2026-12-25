@@ -31,12 +31,20 @@ struct NetIfFacts {
     bool link_up = false;
     std::optional<LinkSpeed> speed{};
     std::optional<Ipv4Addr> ipv4{};
+    std::optional<Ipv4Addr> last_ipv4{};
     std::optional<PrefixLen> ipv4_prefix{};
     std::array<std::optional<Ipv6Addr>, kIpv6PerIf> ipv6{};
     std::optional<MacAddr> mac{};
     std::optional<Ipv4Addr> gateway{};
     AddrSource source = AddrSource::Unknown;
     std::optional<std::chrono::seconds> lease_left{};
+
+    void add_ipv4(Ipv4Addr addr) noexcept {
+        if (!ipv4)
+            ipv4 = addr;
+        if (!addr.is_link_local())
+            last_ipv4 = addr;
+    }
 
     friend bool operator==(const NetIfFacts&, const NetIfFacts&) = default;
 };

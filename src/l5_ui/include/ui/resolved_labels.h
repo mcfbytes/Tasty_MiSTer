@@ -22,6 +22,7 @@
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
 #include "ui/slot_labels.h"
+#include "ui/slot_starts.h"
 #include "ui/types.h"
 
 namespace mister::ui {
@@ -76,9 +77,39 @@ private:
     return file != nullptr ? file->slot : proto::IoIndex{};
 }
 
+struct FileRowMemory {
+    std::string_view recents_core;
+    infra::OptRef<SlotStarts> starts{};
+    proto::BindGeneration conf_gen{};
+};
+
+[[nodiscard]] inline std::optional<proto::FileRowId> file_row_pick_key(
+    const cores::OptionRow::FileArm& file
+) noexcept {
+    if (file.start == cores::OptionRow::BrowseStart::Home)
+        return std::nullopt;
+    return proto::FileRowId::mount(file.starts_with.value_or(file.slot));
+}
+
+inline void remember_file_pick(
+    const FileRowMemory& memory,
+    const cores::OptionRow::FileArm& file,
+    std::string_view path
+) {
+    const std::optional<proto::FileRowId> key = file_row_pick_key(file);
+    if (!key || !memory.starts)
+        return;
+    if (path.empty()) {
+        memory.starts->forget(memory.conf_gen, *key);
+    } else {
+        memory.starts->set(memory.conf_gen, *key, path);
+    }
+}
+
 [[nodiscard]] inline BrowserSession::Request file_row_browse(
     const app::OptionTable::Row& r,
     const std::string& core_dir,
+    const FileRowMemory& memory,
     IBrowserHost& host
 ) {
     const cores::OptionRow::FileArm* file = r.decl->file_arm();
@@ -87,8 +118,14 @@ private:
     req.scan.include_dirs = true;
     req.policy.eject_on_backspace = file != nullptr && file->browse_unmount;
     req.games_dir = core_dir;
-    req.recents_core = core_dir;
-    req.recents = app::recents::RecentsStore::ListId::of(proto::FileRowId::mount(file_row_slot(r)));
+    req.recents_core = std::string{memory.recents_core};
+    if (file != nullptr && file->recents) {
+        req.recents = app::recents::RecentsStore::ListId::of(*file->recents);
+    }
+    const std::optional<proto::FileRowId> key = file != nullptr ? file_row_pick_key(*file)
+                                                                : std::nullopt;
+    if (key && memory.starts)
+        req.start_path = memory.starts->get(memory.conf_gen, *key);
     req.host = infra::opt_ref_of(&host);
     return req;
 }

@@ -67,7 +67,6 @@ public:
     [[nodiscard]] infra::Tally code_writes() const noexcept;
     [[nodiscard]] infra::Tally invalids() const noexcept;
     [[nodiscard]] infra::Tally window_refusals() const noexcept;
-    [[nodiscard]] infra::Tally wire_faults() const noexcept;
     [[nodiscard]] infra::Tally dropped_records() const noexcept;
 
 private:
@@ -93,7 +92,6 @@ private:
     infra::Tally code_writes_{};
     infra::Tally invalids_{};
     infra::Tally window_refusals_{};
-    infra::Tally wire_faults_{};
     infra::Tally dropped_records_{};
 };
 

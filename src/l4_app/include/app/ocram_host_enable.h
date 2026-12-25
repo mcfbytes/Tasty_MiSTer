@@ -66,6 +66,8 @@ public:
 
         std::optional<hal::ocram::RingDesc> lane{};
         std::optional<hal::ocram::LaneShape> lane_shape{};
+
+        std::optional<hal::ocram::RingDesc> replies{};
     };
 
     OcramHostEnable(
@@ -120,6 +122,8 @@ public:
         return session_ ? session_->lane_shape : std::nullopt;
     }
 
+    [[nodiscard]] std::optional<hal::ocram::RingLend> lend_replies() const noexcept;
+
     [[nodiscard]] bool session_lost() noexcept;
 
     [[nodiscard]] Ex<void> proof() override;
@@ -141,6 +145,10 @@ private:
         Session& got
     ) noexcept;
     [[nodiscard]] static const char* lane_rings_(
+        const hal::ocram::ControlPage& page,
+        Session& got
+    ) noexcept;
+    [[nodiscard]] static const char* reply_ring_(
         const hal::ocram::ControlPage& page,
         Session& got
     ) noexcept;

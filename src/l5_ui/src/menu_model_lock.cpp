@@ -3,8 +3,13 @@
 
 #include <utility>
 
+#include "app/audio_pump.h"
+#include "ui/info_page.h"
 #include "ui/page_context.h"
+#include "ui/ui_event.h"
 #include "ui/unlock_page.h"
+#include "ui/usb_wait_page.h"
+#include "ui/volume_bar.h"
 
 namespace mister::ui {
 
@@ -39,6 +44,41 @@ void MenuModel::raise_info_windows_(PageContext& ctx) {
         lock_.note_open(ctx.clock->now());
     if (auto page = info_windows_.due(ctx, osd_open()))
         raise_overlay(std::move(page), ctx);
+}
+
+bool MenuModel::volume_pending(const PageContext& ctx) const noexcept {
+    return binding_.ui_capable() && ctx.audio && ctx.audio->master_acted();
+}
+
+void MenuModel::raise_volume_window_(PageContext& ctx) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (!ctx.audio || !ctx.audio->take_master_act())
+        return;
+    const auto top = stack_.top();
+    if (menu_has_focus()
+        || hd_open_owed_
+        || stack_.key_owner() == PageKeys::Terminal
+        || (top && top->facts().loading_bar))
+        return;
+    raise_overlay(make_text_info_page(volume_window_text(*ctx.audio), kVolumeWindowShown), ctx);
+}
+
+void MenuModel::repeat_hotkey(proto::KeyCode code, PageContext& ctx) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (keys_captured())
+        return;
+    UiEvent again{};
+    again.raw = code;
+    (void)hotkeys_.take(again, ctx);
+}
+
+void MenuModel::raise_usb_wait_(PageContext& ctx) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (usb_wait_spent_ || !ctx.sys.storage_sd_fallback || hd_open_owed_)
+        return;
+    usb_wait_spent_ = true;
+    if (binding_.front_end() && !rescue_open())
+        raise_overlay(make_usb_wait_page(), ctx);
 }
 
 }

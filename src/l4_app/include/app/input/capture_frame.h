@@ -10,6 +10,7 @@
 
 #include "app/input/axis_level.h"
 #include "app/input/capture_arm.h"
+#include "app/input/captured_chord.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -41,6 +42,10 @@ struct CaptureFrame {
     std::array<std::optional<FrameAxis>, kAxes> axes{};
 
     std::optional<svc::input::GunPoint> aim{};
+
+    std::optional<CapturedChord> chord{};
+
+    svc::KeyHash touched{};
 
     [[nodiscard]] constexpr std::span<const std::optional<FrameAxis>> listed_axes() const noexcept {
         const auto end = std::ranges::find_if(axes, [](const auto& a) { return !a.has_value(); });

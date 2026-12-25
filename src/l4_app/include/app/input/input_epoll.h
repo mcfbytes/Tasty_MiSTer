@@ -28,8 +28,6 @@ public:
     InputEpoll& operator=(InputEpoll&&) = delete;
 
     [[nodiscard]] bool readd(int fd) noexcept;
-
-    [[nodiscard]] Ex<void> add(int fd) noexcept;
     void remove(int fd) noexcept;
 
     [[nodiscard]] bool evict(int fd) noexcept;

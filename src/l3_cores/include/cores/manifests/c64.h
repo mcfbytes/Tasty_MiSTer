@@ -36,7 +36,7 @@ inline constexpr std::array<FileSlot, 2> kC64Slots{{
      .extensions = "D64G64T64D81",
      .label = "Mount #8",
      .writable = true,
-     .role = SlotRole::Save,
+     .role = SlotRole::Drive,
      .mirror =
          DiskMirror{
              .at = {.slot = CoreWindowSlot{0}, .offset = WindowOffset{0}},
@@ -46,7 +46,7 @@ inline constexpr std::array<FileSlot, 2> kC64Slots{{
      .extensions = "D64G64T64D81",
      .label = "Mount #9",
      .writable = true,
-     .role = SlotRole::Save,
+     .role = SlotRole::Drive,
      .mirror = DiskMirror{
          .at = {.slot = CoreWindowSlot{1}, .offset = WindowOffset{0}},
          .room = kC64DriveHalf

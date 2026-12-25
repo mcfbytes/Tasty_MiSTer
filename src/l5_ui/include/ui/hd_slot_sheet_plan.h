@@ -46,7 +46,6 @@ public:
     infra::OptRef<IHdRewalk> rewalker() override;
     void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class HeldRow final : public IRow {

@@ -64,6 +64,8 @@ private:
     infra::OptRef<PageLaunches> launches_{};
     infra::OptRef<const IBrowseSource> storage_{};
     infra::OptRef<app::NameConfig> names_{};
+    infra::OptRef<SlotStarts> starts_{};
+    infra::OptRef<const CorePort> core_{};
     ScriptPickHost script_pick_{};
 };
 

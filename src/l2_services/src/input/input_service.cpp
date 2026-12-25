@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/input/input_service.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "infra/prelude.h"
 #include "input_rules.h"
+#include "proto/joy_bits.h"
 #include "svc/input/fnv1a_32.h"
+#include "svc/input/jamma_panel.h"
 
 namespace mister::svc::input {
 
@@ -13,10 +16,6 @@ namespace {
 
 constexpr std::uint32_t kPadBoundaryByte = 0xFFu;
 
-}
-
-PadSignature PadSignature::of(std::string_view key) noexcept {
-    return none().folded(key);
 }
 
 PadSignature PadSignature::folded(std::string_view next_key) const noexcept {
@@ -65,16 +64,41 @@ void InputService::install(DeviceTable& incoming) noexcept {
             counters_.note_grab_failure();
         d.seed_held_keys();
     }
+    resume_held_(incoming);
     devices_gen_ = devices_gen_.next();
-    for (JoyMask& m : joy_mask_) {
-        m = JoyMask{};
-    }
+    recompute_joy_masks();
     counters_.set_mapped(table_.mapped);
     refresh_slot_census();
     for (InputDevice& d : table_.devices) {
         if (d.drain())
             note_report(d);
     }
+}
+
+void InputService::resume_held_(DeviceTable& outgoing) noexcept {
+    for (InputDevice& before : outgoing.devices) {
+        if (before.is_mouse())
+            continue;
+        const auto now = std::ranges::find_if(table_.devices, [&before](const InputDevice& d) {
+            return d.facts().same_node_as(before.facts());
+        });
+        if (now != table_.devices.end() && before.drain())
+            now->resume_from(before);
+    }
+}
+
+void InputService::claim_held() noexcept {
+    for (InputDevice& d : table_.devices)
+        d.claim_held();
+}
+
+bool InputService::withhold_claimed() noexcept {
+    bool moved = false;
+    for (InputDevice& d : table_.devices)
+        moved = d.withhold_claimed() || moved;
+    if (moved)
+        recompute_joy_masks();
+    return moved;
 }
 
 void InputService::apply_deadzone_rules(std::span<const DeadzoneRule> rows) noexcept {
@@ -166,6 +190,8 @@ void InputService::maybe_assign_slot(InputDevice& dev) {
         return;
     if (players_.slot_of(dev.identity()))
         return;
+    if (JammaPanel::of(dev.engines().role))
+        return;
     const DeviceReport& r = dev.report();
     bool claim = false;
 
@@ -253,7 +279,9 @@ RumbleApply InputService::rumble(PlayerIndex player, proto::user_io::RumbleMotor
 
 JoyMask InputService::joy_mask(PlayerIndex player) const {
     const auto mask = joy_mask_.find(player);
-    return mask ? *mask : JoyMask{};
+    if (!mask)
+        return JoyMask{};
+    return !wanted_maps_ || table_.basis == *wanted_maps_ ? *mask : mask->only(proto::kJoyMove);
 }
 
 Ex<void> InputService::set_grabbed(bool on) {

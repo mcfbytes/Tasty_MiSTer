@@ -5,14 +5,6 @@
 
 namespace mister::proto::link {
 
-void StatusRegister::set_bit(StatusBit bit, bool value) {
-    const StatusWord next = shadow_.with(bit, value);
-    if (next != shadow_) {
-        shadow_ = next;
-        dirty_ = true;
-    }
-}
-
 void StatusRegister::adopt(const StatusWord& word) noexcept {
     shadow_ = word;
     dirty_ = true;
@@ -30,10 +22,6 @@ void StatusRegister::write(const StatusEdit& edit) noexcept {
 
 StatusWord StatusRegister::value() const noexcept {
     return shadow_;
-}
-
-bool StatusRegister::get_bit(StatusBit bit) const {
-    return shadow_.has(bit);
 }
 
 Ex<void> StatusRegister::flush(ILinkFrame& frame) {

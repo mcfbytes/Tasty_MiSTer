@@ -107,6 +107,8 @@ PanelButtons::Acts PanelButtons::sample_user(Time now, bool menu_has_focus) noex
             button_actions_.add();
             acts.insert(Act::UserTap);
         }
+        if (released && m.consumed())
+            acts.insert(Act::UserHoldEnd);
     } else if (user_release_pending_ || m.release_hold(but, now)) {
 
         acts.insert(Act::UserRelease);

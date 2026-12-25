@@ -222,44 +222,4 @@ SpawnOutcome spawn_child(const std::vector<char*>& args) {
     return std::unexpected(Error{Errc::timeout, ERR_SITE(), 0});
 }
 
-[[nodiscard]] Ex<void> run_detached(std::span<const char* const> argv) {
-    if (argv.empty() || argv[0] == nullptr || argv[0][0] != '/') {
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-    }
-
-    std::vector<char*> args;
-    args.reserve(argv.size() + 4);
-    args.push_back(const_cast<char*>("sh"));
-    args.push_back(const_cast<char*>("-c"));
-    args.push_back(const_cast<char*>("\"$0\" \"$@\" &"));
-    for (const char* a : argv)
-        args.push_back(const_cast<char*>(a));
-    args.push_back(nullptr);
-
-    detail::ChildSpawnAttr attr{detail::ChildSignalReset::stop_set, true};
-    if (!attr.ok())
-        return std::unexpected(attr.error());
-    ::pid_t mid = -1;
-    const int e = ::posix_spawn(&mid, kShell, nullptr, attr.get(), args.data(), environ);
-    if (e != 0) {
-        return std::unexpected(infra::errno_error(Errc::io, ERR_SITE(), e));
-    }
-
-    int status = 0;
-    for (;;) {
-        const ::pid_t r = ::waitpid(mid, &status, 0);
-        if (r < 0 && errno == EINTR)
-            continue;
-        if (r < 0) {
-            return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
-        }
-        break;
-    }
-
-    if (!ReapOutcome::reaped(status).exit().succeeded()) {
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-    }
-    return {};
-}
-
 }

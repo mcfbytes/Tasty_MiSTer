@@ -17,6 +17,7 @@
 #include "app/hd/page_description.h"
 #include "app/link_event_dispatch.h"
 #include "app/output_geometry.h"
+#include "app/picture_place_desk.h"
 #include "app/recents/recents_store.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/trial.h"
@@ -32,6 +33,7 @@
 #include "ui/osd_visible_file.h"
 #include "ui/page_ask.h"
 #include "ui/page_id.h"
+#include "ui/page_kind.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/settings_port.h"
 
@@ -44,7 +46,7 @@ namespace {
 using app::hd::IconId;
 
 bool user_tap_skips(PageId top) noexcept {
-    return top == PageId::HdDefineWizard || top == PageId::JoyMap;
+    return top == PageId::HdDefineWizard || top == PageId::JoyMap || top == PageId::ButtonRemap;
 }
 
 }
@@ -96,23 +98,41 @@ void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
         return;
     }
 
+    if (edge.intent == app::input::KeyIntent::KeepPicture
+        || edge.intent == app::input::KeyIntent::CancelPicture) {
+        if (!ctx_.picture)
+            return;
+        if (edge.intent == app::input::KeyIntent::KeepPicture) {
+            ctx_.picture->keep();
+        } else {
+            ctx_.picture->cancel();
+        }
+        return;
+    }
+
     if (const std::optional<proto::ResetEdge> reset = reset_combo_edge(edge)) {
         ask_reset_(*reset);
         return;
     }
     proto::KeyCode code = edge.code.wire_key();
+    if (edge.intent == app::input::KeyIntent::HotkeyRepeat) {
+        model_.repeat_hotkey(code, ctx_);
+        return;
+    }
     if (!edge.pressed)
         code = code.with_release();
 
     const bool fired_break = menu_hold_.on_code(code, clock_.now());
+    if (fired_break)
+        decoder_.menu_release_withheld();
 
-    if (idle_clock_.on_key(edge))
+    if (!HotkeyVerbs::claims(edge.code) && idle_clock_.on_key(edge))
         return;
-
     if (fired_break)
         return;
 
     if (!model_.hd_tree()
+        && !model_.keys_captured()
         && front_end_.on_key(edge, model_.status_words(), model_.front_end(), ui_tx_))
         return;
     decoder_.push_raw(code);
@@ -196,14 +216,21 @@ bool UiRound::apply_act_(PanelButtons::Act act) {
             begin_rescue_();
             return true;
         case Act::OsdTap:
+
+            if (idle_clock_.on_tap())
+                return true;
             decoder_.push_synth(proto::KeyCode{KEY_F12}.with_release());
             button_injects_.add();
             return true;
+        case Act::UserHoldEnd:
+            return model_.offer_user_hold(UserHold::Ended);
         case Act::UserLongPress:
 
-            return model_.open_define_buttons(ctx_);
+            return model_.offer_user_hold(UserHold::Began) || model_.open_define_buttons(ctx_);
         case Act::UserTap:
 
+            if (model_.stack().focus_id() == PageId::UsbWait)
+                return model_.offer_user_hold(UserHold::Began);
             if (!user_tap_skips(model_.stack().top_id()))
                 return false;
             decoder_.push_synth(proto::KeyCode{KEY_ALTERASE});
@@ -262,12 +289,15 @@ bool UiRound::publish_visibility(proto::LinkOp::OsdShow show, proto::OsdTarget t
 }
 
 void UiRound::publish_focus_(std::optional<proto::LinkOp::OsdShow> published_show) {
+    const app::input::KeyFocus closed = ctx_.picture && ctx_.picture->adjusting()
+        ? app::input::KeyFocus::Picture
+        : app::input::KeyFocus::Core;
     const app::input::KeyFocus focus = terminal_owns_keys_()
         ? app::input::KeyFocus::Terminal
         : (last_show_ == proto::LinkOp::OsdShow::Menu
                ? (model_.allow_cfg_switch() ? app::input::KeyFocus::MenuIniSwitch
                                             : app::input::KeyFocus::Menu)
-               : app::input::KeyFocus::Core);
+               : closed);
     const bool focus_edge = focus != last_focus_;
     if (focus_edge) {
         last_focus_ = focus;
@@ -296,7 +326,7 @@ void UiRound::publish_page_record() {
     const PageStack& st = model_.stack();
     const MenuDiagnostics::Counters counters = model_.diagnostics().counters();
     app::UiPageRecord rec{
-        infra::Tally{static_cast<std::uint32_t>(st.depth())},
+        st.open_pages(),
         label_of(st.top_id()),
         vis_pubs_,
         counters.cell_refusals,
@@ -316,6 +346,8 @@ void UiRound::publish_page_record() {
     rec.lane_refusals = writes_ ? writes_->refusals() : infra::Tally{};
     rec.lane_failures = writes_ ? writes_->failures() : infra::Tally{};
     rec.store_errors = ctx_.recents ? ctx_.recents->errors() : infra::Tally{};
+    rec.kind = kind_of(st.top_id());
+    rec.keys = terminal_owns_keys_() ? app::UiKeyOwner::Console : app::UiKeyOwner::Menu;
     page_cell_.publish(rec);
 }
 
@@ -381,6 +413,7 @@ struct UiRound::Pass {
     bool hd_switchable = false;
     bool autosave_on = false;
     bool console_view = false;
+    bool fb_terminal = false;
     app::IdleKnobsCell::Sample idle_knobs{};
     bool idle = false;
     bool terminal_top = false;
@@ -510,9 +543,8 @@ void UiRound::wake_(Pass& pass) {
     ctx_.session.info_plane = info_plane_();
 
     pass.idle_knobs = idle_.sample();
-    pass.console_view = pass.idle_knobs
-        && pass.idle_knobs.value.fb_terminal
-        && !(video_ && video_->direct_video());
+    pass.fb_terminal = pass.idle_knobs && pass.idle_knobs.value.fb_terminal;
+    pass.console_view = pass.fb_terminal && !(video_ && video_->direct_video());
 
     const bool header_clock_due = hd_
         && model_.osd_open()
@@ -526,11 +558,20 @@ void UiRound::wake_(Pass& pass) {
         && !model_.connect_pending(ctx_)
         && !model_.settings_pending(ctx_, clock_.now())
         && !model_.status_pending(ctx_)
+        && !model_.volume_pending(ctx_)
         && !deadline_due
-        && !header_clock_due;
+        && !header_clock_due
+        && !(ctx_.picture && ctx_.picture->ending_owed());
 }
 
 void UiRound::pump_(Pass& pass) {
+
+    while (ctx_.ui_requests) {
+        const auto start = ctx_.ui_requests->take_start();
+        if (!start)
+            break;
+        slot_starts_.set(start->gen, start->row, start->path.view());
+    }
     if (!pass.idle) {
         pumps_.add();
         header_clock_due_ = os::Deadline::in(clock_, kHeaderClockTick);
@@ -541,6 +582,7 @@ void UiRound::pump_(Pass& pass) {
         ctx_.session.hd_switchable = pass.hd_switchable;
         ctx_.session.autosave = pass.autosave_on;
         ctx_.session.console_view = pass.console_view;
+        ctx_.session.fb_terminal = pass.fb_terminal;
         samples_.add();
 
         (void)model_.pump(ctx_, renderer_);
@@ -575,7 +617,7 @@ void UiRound::round_idle_clock_(Pass& pass) {
     const FrontEndIdleClock::Result idle_state = idle_clock_.round(
         FrontEndIdleClock::Inputs{
             .now = pass.now,
-            .any_key = pass.work.menu_keys,
+            .any_key = model_.take_menu_key_read(),
             .on_front_page = live_top && live_top->facts().front_page,
             .front_end = model_.front_end(),
             .knobs_published = static_cast<bool>(knobs),

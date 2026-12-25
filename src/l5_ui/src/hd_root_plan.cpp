@@ -241,11 +241,8 @@ Transition HdRootPlan::state_select_(ConfigSlotsMode mode) {
                         .edge = *edge,
                         .scope = app::CoreScope{env_.conf_gen}
                     });
-    if (sent) {
-        published_.add();
-    } else {
+    if (!sent)
         refusals_.add();
-    }
     return Transition::close_all();
 }
 
@@ -307,11 +304,6 @@ void HdRootPlan::rewalk(const proto::ItemTable& table, const BuildEnv& env) {
 infra::Tally HdRootPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdRootPlan);
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
-}
-
-infra::Tally HdRootPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdRootPlan);
-    return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
 }
 
 bool HdRootPlan::Iconed::shown() const {
@@ -402,11 +394,8 @@ Transition HdRootPlan::MainMenuAction::on_yes() {
 Transition HdRootPlan::reset_yes_() {
     const proto::ResetEdge edge = proto::ResetEdge::osd_toggle(proto::kResetBit, false);
     const app::UiRequest::ResetCore ask{.edge = edge, .scope = app::CoreScope{env_.conf_gen}};
-    if (!has_reset_ || !push_ask(ctx_.ui_requests, ask)) {
+    if (!has_reset_ || !push_ask(ctx_.ui_requests, ask))
         refusals_.add();
-    } else {
-        published_.add();
-    }
     return Transition::close_all();
 }
 
@@ -417,11 +406,8 @@ Transition HdRootPlan::main_menu_yes_() {
         return Transition{};
     }
     const app::CmdVerb::LoadCore menu{app::kFrontEndImage, app::CmdVerb::RbfOrMra::Rbf};
-    if (!ctx_.route || !ctx_.route->on(menu)) {
+    if (!ctx_.route || !ctx_.route->on(menu))
         refusals_.add();
-    } else {
-        published_.add();
-    }
     return Transition::close_all();
 }
 

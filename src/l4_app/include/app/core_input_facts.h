@@ -24,6 +24,8 @@ struct CoreInputFacts {
 
     infra::OptRef<const cores::HostPolicy> host{};
 
+    bool loaded = false;
+
     [[nodiscard]] constexpr const cores::HostPolicy& policy() const noexcept {
         return cores::policy_of(host);
     }

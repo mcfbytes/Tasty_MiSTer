@@ -65,15 +65,6 @@ public:
         const DbusObjectPath& adapter,
         const BtDevicePath& device
     ) noexcept;
-    [[nodiscard]] Ex<DbusSerial> write_adapter_powered(
-        const DbusObjectPath& adapter,
-        bool powered
-    ) noexcept;
-    [[nodiscard]] Ex<DbusSerial> write_adapter_pairable(
-        const DbusObjectPath& adapter,
-        bool pairable
-    ) noexcept;
-
     [[nodiscard]] Ex<DbusSerial> pair(const BtDevicePath& device) noexcept;
     [[nodiscard]] Ex<DbusSerial> cancel_pairing(const BtDevicePath& device) noexcept;
     [[nodiscard]] Ex<DbusSerial> connect_device(const BtDevicePath& device) noexcept;

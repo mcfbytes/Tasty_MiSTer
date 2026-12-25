@@ -51,6 +51,7 @@ inline constexpr CoreProfile kSnes{
     .signatures = {},
     .tasty_playable = true,
     .windows = kSnesWindows,
+    .host = {.serial_sni = true},
 
     .grants = {Grant::Mailbox},
 };

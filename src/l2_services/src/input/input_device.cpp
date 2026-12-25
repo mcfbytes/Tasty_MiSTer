@@ -19,6 +19,7 @@
 #include "input_rules.h"
 #include "input_service_detail.h"
 #include "os/file_create.h"
+#include "svc/input/jamma_panel.h"
 #include "svc/input/sys_button.h"
 
 namespace mister::svc::input {
@@ -188,6 +189,12 @@ void InputDevice::install_sys_map(const SysWords& words) noexcept {
     maps_.set_menu(rules::derive_menu_map(fixed, quirk_traits(facts_.quirk).menu_axis_keys));
 }
 
+JoyMask InputDevice::menu_buttons_of(const HeldKeys& down) const noexcept {
+
+    const std::optional<JammaPanel> panel = JammaPanel::of(engines_.role);
+    return rules::mask_for(maps_.menu, panel ? panel->read(down) : down);
+}
+
 bool InputDevice::matches_sys_button(EvdevCode code) const noexcept {
     if (code.is_unset())
         return false;
@@ -255,16 +262,65 @@ void InputDevice::seed_held_keys() noexcept {
 }
 
 void InputDevice::forget_held() noexcept {
-    down_ = HeldKeys{};
+    hold_ = KeyHold{};
     held_at_open_ = HeldKeys{};
 }
 
+void InputDevice::claim_presses() noexcept {
+    const std::optional<JammaPanel> panel = JammaPanel::of(engines_.role);
+    for (std::size_t i = 0; i < report_.keys.count(); ++i) {
+        const KeyEvent e = report_.keys.at(i);
+        if (!e.pressed)
+            continue;
+        if (panel)
+            hold_.claim(panel->keys_of(e.code));
+        else
+            hold_.claim(e.code);
+    }
+}
+
+bool InputDevice::withhold_claimed() noexcept {
+    if (!hold_.withhold_claimed())
+        return false;
+    refold_();
+    return true;
+}
+
+void InputDevice::resume_from(const InputDevice& before) noexcept {
+    const bool rewritten = engines_.keys.rewrites() || before.engines_.keys.rewrites();
+    hold_ = rewritten ? before.hold_.without(kKeyboardKeys) : before.hold_;
+    osd_ = before.osd_;
+    for (std::size_t row = 0; row < kAxisCount; ++row)
+        axes_[AxisPosition{row}].edge = before.axes_[AxisPosition{row}].edge;
+    for (const StickIndex s : kSticks) {
+        sticks_[s].resume_from(before.sticks_[s]);
+        report_.stick[s] = sticks_[s].published;
+    }
+    refold_();
+}
+
+void InputDevice::refold_() noexcept {
+    if (maps_.wire_present())
+        joy_prev_ = rules::mask_for(*maps_.wire, hold_.for_core());
+    menu_prev_ = menu_buttons_of(hold_.down());
+    report_.buttons = joy_prev_;
+    report_.menu_buttons = menu_prev_;
+    engines_.advanced.rebase(joy_prev_);
+}
+
 void InputDevice::mark_down(EvdevCode code, bool on) noexcept {
-    down_ = on ? down_.with_or_unchanged(code) : down_.without_or_unchanged(code);
+    if (on)
+        hold_.press(code);
+    else
+        hold_.release(code);
 }
 
 void InputDevice::push_key_edge(EvdevCode code, bool pressed) noexcept {
-    mark_down(code, pressed);
+    push_key_edge(HeldAs{code}, code, pressed);
+}
+
+void InputDevice::push_key_edge(HeldAs held, EvdevCode code, bool pressed) noexcept {
+    mark_down(held.key, pressed);
     keys_changed_ = true;
     report_.keys.push(KeyEvent{code, pressed});
 }
@@ -397,10 +453,12 @@ std::optional<StickAxis> stick_of(EvdevCode code) {
 
 void InputDevice::decode_key(const input_event& ev) noexcept {
     const bool pressed = ev.value != 0;
-    const EvdevCode code = engines_.keys.translate(EvdevCode{ev.code}, pressed);
+    const EvdevCode key = engines_.keys.translate(EvdevCode{ev.code}, pressed);
+    const std::optional<JammaPanel> panel = JammaPanel::of(engines_.role);
+    const EvdevCode code = panel ? panel->read(key) : key;
     engines_.gun.note_key(code, pressed);
     track_osd_combo(code, pressed);
-    push_key_edge(code, pressed);
+    push_key_edge(HeldAs{key}, code, pressed);
     if (engines_.keys.menu_tapped()) {
 
         push_key_edge(EvdevCode{KEY_MENU}, true);
@@ -431,9 +489,13 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
     const auto pos = AxisPosition::of<kAxisCount>(code);
     const auto sa = stick_of(code);
 
-    const AxisCal cal = engines_.gun.cal_for(code, pos ? axes_[*pos].cal : kNullAxis);
+    const AxisCal& declared = pos ? axes_[*pos].cal : kNullAxis;
+    const AxisCal cal = engines_.gun.cal_for(code, declared);
     const AbsValue value{ev.value};
-    engines_.gun.note_raw(code, value);
+    const GunPoint before = engines_.gun.aim();
+    engines_.gun.note_raw(code, value, declared);
+    if (engines_.gun.aim() != before)
+        report_.gun_aimed = true;
     if (!sa) {
         if (pos)
             synth_axis(*pos, code, value);
@@ -598,17 +660,18 @@ Ex<infra::Tally> InputDevice::drain() {
     mouse_buttons_ = report_.mouse_buttons;
     if (keys_changed_ && maps_.wire_present()) {
 
-        const JoyMask now = rules::mask_for(*maps_.wire, down_);
+        const JoyMask now = rules::mask_for(*maps_.wire, hold_.for_core());
         report_.buttons = now;
         report_.buttons_changed = !(now == joy_prev_);
         joy_prev_ = now;
     }
     if (keys_changed_) {
-        const JoyMask menu_now = rules::mask_for(maps_.menu, down_);
+        const JoyMask menu_now = menu_buttons_of(hold_.down());
         report_.menu_buttons = menu_now;
         menu_prev_ = menu_now;
     }
-    engines_.advanced.evaluate(down_, report_);
+    report_.own_keys = report_.keys.count();
+    engines_.advanced.evaluate(hold_.for_core(), report_);
     return decoded;
 }
 

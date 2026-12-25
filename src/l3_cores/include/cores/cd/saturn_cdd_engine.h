@@ -87,9 +87,6 @@ private:
 
     [[nodiscard]] Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) override;
     [[nodiscard]] Ex<void> do_tick(CdDialectPorts& p) override;
-
-    [[nodiscard]] Ex<void> do_push_sector(CdDialectPorts&) override { return {}; }
-
     void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept override;
     void do_reset_machine() noexcept override;
     bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept override;

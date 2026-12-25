@@ -115,7 +115,7 @@ void OwnerLadder::report_refusal_() const noexcept {
         static_cast<int>(path.size()),
         path.data(),
         static_cast<unsigned>(e.code),
-        static_cast<unsigned>(e.site)
+        infra::line_of(e.site)
     );
 }
 

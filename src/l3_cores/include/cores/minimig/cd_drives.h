@@ -47,8 +47,6 @@ public:
 
     void osd_opened() noexcept;
 
-    void on_osd(bool shown) noexcept;
-
     void begin_core() noexcept;
 
     [[nodiscard]] proto::DiskAct serve(
@@ -68,6 +66,8 @@ private:
     void route_(const proto::user_io::PollFrame& block) noexcept;
 
     void lost_() noexcept;
+
+    [[nodiscard]] proto::DiskAct sent_(Out from, proto::DiskAct act) noexcept;
 
     [[nodiscard]] proto::DiskAct ask_drives_(BulkBytes bulk) noexcept;
 

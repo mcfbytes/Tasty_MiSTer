@@ -54,7 +54,6 @@ public:
     std::span<const std::reference_wrapper<IRow>> rows() const override;
     RowCount pinned() const noexcept override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     std::string title_;

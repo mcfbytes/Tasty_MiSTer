@@ -573,18 +573,6 @@ std::array<Rgb888, kHdTextGrounds> text_grounds(const HdTheme& t) noexcept {
 
 }
 
-std::array<HdInkPair, kHdHighContrastPairs> hd_high_contrast_pairs(const HdTheme& t) noexcept {
-    std::array<HdInkPair, kHdHighContrastPairs> out{};
-    const std::array<Rgb888, kHdTextGrounds> grounds = text_grounds(t);
-    std::size_t n = 0;
-    for (const Rgb888 ink : {t.text, t.text_label, t.accent})
-        for (const Rgb888 ground : grounds)
-            out[n++] = HdInkPair{.ink = shown_565(ink), .ground = shown_565(ground)};
-    out[n++] = HdInkPair{.ink = shown_565(t.on_accent), .ground = shown_565(t.selection_fill)};
-    out[n] = HdInkPair{.ink = shown_565(t.on_window_focus), .ground = shown_565(t.window_focus)};
-    return out;
-}
-
 HdTheme hd_high_contrast(const HdTheme& base) noexcept {
 
     constexpr double kGroundRoom = 1.15;

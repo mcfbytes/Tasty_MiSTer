@@ -86,8 +86,6 @@ public:
 
     enum class Pass : std::uint8_t { Answered, Deferred };
 
-    void set_storage_live(bool live) noexcept { storage_live_ = live; }
-
     void bind_server(SlotIndex slot, SlotServer server) noexcept {
         if (!slot.below<kBlockSlots>())
             return;
@@ -344,7 +342,6 @@ private:
 
     infra::OptRef<IStorageChannel> chan_;
     infra::OptRef<const os::IClock> clock_;
-    bool storage_live_ = false;
     StorageSeq next_seq_{1};
     infra::OptRef<IImageSource> source_;
 

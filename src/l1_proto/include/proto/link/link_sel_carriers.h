@@ -3,8 +3,10 @@
 
 #include <optional>
 
+#include "hal/ocram_lane_arg.h"
 #include "hal/spi_transport.h"
 #include "hal/uio_frame_lane.h"
+#include "proto/capture_tag.h"
 #include "proto/link_sel.h"
 
 namespace mister::proto::link {
@@ -39,6 +41,10 @@ namespace mister::proto::link {
             break;
     }
     return std::nullopt;
+}
+
+[[nodiscard]] constexpr std::optional<hal::ocram::LaneArg::Tag> lane_tag(CaptureTag tag) noexcept {
+    return tag.decoded(&hal::ocram::LaneArg::Tag::of);
 }
 
 static_assert(

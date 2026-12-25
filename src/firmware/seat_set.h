@@ -38,6 +38,10 @@ namespace mister::app::connect {
 class ConnectMain;
 }
 
+namespace mister::app::api {
+class ApiMain;
+}
+
 namespace mister::app::pcm {
 class PcmMain;
 }
@@ -75,7 +79,8 @@ using SeatMainList = SeatList<
     SeatRow<SeatTag::Launcher, app::launcher::LauncherMain, Presence::ConfigDependent>,
     SeatRow<SeatTag::HdOsd, app::hd::HdOsdMain, Presence::ConfigDependent>,
     SeatRow<SeatTag::Connect, app::connect::ConnectMain, Presence::ConfigDependent>,
-    SeatRow<SeatTag::Nic, svc::NicMain, Presence::ConfigDependent>>;
+    SeatRow<SeatTag::Nic, svc::NicMain, Presence::ConfigDependent>,
+    SeatRow<SeatTag::Api, app::api::ApiMain, Presence::ConfigDependent>>;
 
 constexpr std::size_t seat_index(SeatTag s) noexcept {
     return hal::row_index(s);
@@ -188,6 +193,7 @@ inline constexpr std::array kSpawnOrder{
     SeatTag::Ui,
     SeatTag::Connect,
     SeatTag::Nic,
+    SeatTag::Api,
     SeatTag::Prefetch,
     SeatTag::Pcm,
     SeatTag::Frame,
@@ -205,6 +211,7 @@ inline constexpr std::array kStopOrder{
     SeatTag::Diag,
     SeatTag::Connect,
     SeatTag::Nic,
+    SeatTag::Api,
     SeatTag::Ui,
     SeatTag::Frame,
     SeatTag::Input,
@@ -233,6 +240,7 @@ inline constexpr std::array kJoinOrder{
     SeatTag::Input,
     SeatTag::Connect,
     SeatTag::Nic,
+    SeatTag::Api,
     SeatTag::Ui,
     SeatTag::Diag,
 };

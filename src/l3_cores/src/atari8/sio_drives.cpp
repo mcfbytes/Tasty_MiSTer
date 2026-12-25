@@ -185,11 +185,6 @@ std::optional<SioUnit> SioDrives::unit_of(SioSlot slot) noexcept {
     return std::nullopt;
 }
 
-infra::OptRef<SioDrive> SioDrives::drive(SioUnit unit) noexcept {
-    TASTY_SEAT_BODY(SioDrives);
-    return drives_.find(unit);
-}
-
 infra::OptRef<const SioDrive> SioDrives::drive(SioUnit unit) const noexcept {
     TASTY_SEAT_BODY(SioDrives);
     return drives_.find(unit);

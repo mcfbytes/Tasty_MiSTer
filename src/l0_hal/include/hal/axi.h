@@ -120,11 +120,10 @@ struct MappedRegs {
 std::uint32_t regs_read(const volatile void* base, std::size_t byte_off);
 void regs_write(volatile void* base, std::size_t byte_off, std::uint32_t v);
 
-void regs_write64(volatile void* base, std::size_t byte_off, std::uint64_t v);
-
 std::uint32_t regs_read(const volatile void* base, infra::ByteOffset at);
 void regs_write(volatile void* base, infra::ByteOffset at, std::uint32_t v);
 void regs_write(volatile void* base, infra::ByteOffset at, RegWord word);
+
 void regs_write64(volatile void* base, infra::ByteOffset at, std::uint64_t v);
 
 void regs_fence() noexcept;

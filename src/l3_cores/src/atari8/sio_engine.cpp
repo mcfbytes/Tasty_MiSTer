@@ -72,11 +72,6 @@ SioEngine::Step SioEngine::step() const noexcept {
     return step_;
 }
 
-const SioFrame& SioEngine::frame() const noexcept {
-    TASTY_SEAT_BODY(SioEngine);
-    return frame_;
-}
-
 proto::MailboxAct SioEngine::next(ActBytes bytes, const SioTerms& t) {
     TASTY_SEAT_BODY(SioEngine);
     (void)t;

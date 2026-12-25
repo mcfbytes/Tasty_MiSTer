@@ -11,8 +11,6 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/span_cut.h"
-#include "os/connect/dbus_bus_name.h"
-#include "os/connect/dbus_object_path.h"
 #include "os/connect/dbus_wire_types.h"
 
 namespace mister::os::connect {
@@ -36,15 +34,8 @@ public:
     void align_to(WireBytes boundary) noexcept;
     void u8(WireU8 value) noexcept;
     void boolean(bool value) noexcept;
-    void i16(WireI16 value) noexcept;
-    void u16(WireU16 value) noexcept;
-    void i32(WireI32 value) noexcept;
     void u32(WireU32 value) noexcept;
-    void i64(WireI64 value) noexcept;
-    void u64(WireU64 value) noexcept;
     void string(std::string_view value) noexcept;
-    void object_path(const DbusObjectPath& path) noexcept;
-    void bus_name(const DbusBusName& name) noexcept;
     void signature(std::string_view value) noexcept;
 
     [[nodiscard]] Ex<BufferOffset> begin_array(std::string_view element_signature) noexcept;

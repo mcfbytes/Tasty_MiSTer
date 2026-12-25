@@ -113,7 +113,6 @@ public:
         return {};
     }
 
-    [[nodiscard]] Ex<ButtonMask> buttons();
     void set_disk_led(bool on);
 
     void ocram_run(OcramRunEdge edge) override;

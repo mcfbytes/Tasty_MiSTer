@@ -3,6 +3,7 @@
 
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "svc/types.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -14,6 +15,8 @@ class HotkeyVerbs {
 
 public:
     [[nodiscard]] bool take(const UiEvent& ev, PageContext& ctx);
+
+    [[nodiscard]] static bool claims(svc::EvdevCode code) noexcept;
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 

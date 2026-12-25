@@ -9,6 +9,9 @@
 #include <utility>
 
 #include "app/host_vitals.h"
+#include "app/status_demand.h"
+#include "battery_gauge.h"
+#include "hal/transmitter_reach.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/cpu_ticks.h"
@@ -27,11 +30,13 @@ public:
     HostVitalsProbe(
         app::HostVitalsChannel::Server server,
         std::string_view games_root,
-        os::HostProbePaths paths = os::HostProbePaths{}
+        os::HostProbePaths paths = os::HostProbePaths{},
+        std::optional<hal::I2cBusRange> battery_buses = std::nullopt
     ) noexcept
         : server_(std::move(server)),
           games_root_(games_root),
-          paths_(paths) {}
+          paths_(paths),
+          battery_(battery_buses) {}
 
     HostVitalsProbe(const HostVitalsProbe&) = delete;
     HostVitalsProbe& operator=(const HostVitalsProbe&) = delete;
@@ -39,15 +44,18 @@ public:
     void serve(os::RawMonotonicClock::time_point now) noexcept;
 
 private:
+    friend struct HostVitalsProbeTestAccess;
+
     static constexpr std::size_t kMountRows = 32;
 
-    [[nodiscard]] app::HostVitals sample() noexcept;
+    [[nodiscard]] app::HostVitals sample(app::StatusDemand wanted) noexcept;
     void sample_cpu_load_(app::HostVitals& out) noexcept;
     void sample_mounts_(app::HostVitals& out) noexcept;
 
     app::HostVitalsChannel::Server server_;
     std::string_view games_root_;
     os::HostProbePaths paths_;
+    BatteryGauge battery_;
 
     std::array<std::optional<os::CpuTicks>, app::HostVitals::kCpus> ticks_{};
     std::optional<os::RawMonotonicClock::time_point> sampled_at_{};

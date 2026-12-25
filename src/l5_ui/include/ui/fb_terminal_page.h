@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "ui/document_request.h"
 #include "ui/fb_terminal_host.h"
 #include "ui/page.h"
 #include "ui/script_request.h"
@@ -15,7 +18,8 @@ class FbTerminalPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    FbTerminalPage(ScriptRequest request, infra::OptRef<FbTerminalHost> host) noexcept;
+    FbTerminalPage(ScriptRequest script, infra::OptRef<FbTerminalHost> host) noexcept;
+    FbTerminalPage(const DocumentRequest& document, infra::OptRef<FbTerminalHost> host) noexcept;
 
     ~FbTerminalPage() override;
 
@@ -32,11 +36,14 @@ public:
     infra::Tally refusals() const noexcept override;
 
 private:
+    Transition finish_();
+
     Transition fall_back_(PageContext& ctx);
 
     TerminalPhase phase_ = TerminalPhase::Idle;
-    ScriptRequest request_;
-    TerminalScript script_;
+
+    std::optional<ScriptRequest> ring_script_{};
+    TerminalScript wrapper_;
     infra::OptRef<FbTerminalHost> host_{};
     infra::Tally refusals_{};
 };

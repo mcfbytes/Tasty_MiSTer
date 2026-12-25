@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "app/page_label.h"
+#include "app/ui_page_kind.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
@@ -35,6 +36,9 @@ struct UiPageRecord {
     infra::Tally lane_refusals{};
     infra::Tally lane_failures{};
     infra::Tally store_errors{};
+
+    UiPageKind kind = UiPageKind::None;
+    UiKeyOwner keys = UiKeyOwner::Menu;
 };
 
 using UiPageCell = xthread::Telemetry<UiPageRecord, SeatTag::Ui>;

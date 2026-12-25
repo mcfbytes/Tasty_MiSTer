@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "infra/seat.h"
 #include "ui/info_window_knobs.h"
 #include "ui/menu_lock_knobs.h"
 #include "ui/viewport_policy.h"
@@ -12,6 +13,8 @@ class ConfigSnapshot;
 namespace mister::ui {
 
 struct MenuKnobs {
+    TASTY_SEAT_RESIDENT(Ui);
+
     ViewportPolicy viewport{};
     bool hide_datecode = false;
     MenuLockKnobs lock{};

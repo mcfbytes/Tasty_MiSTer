@@ -51,6 +51,7 @@ private:
     proto::OsdSurface::Row scratch_{};
 
     proto::OsdRowCells<infra::CellGen, proto::OsdSurface::kMaxRows.size()> seen_{};
+    proto::OsdRow next_ = First;
 };
 
 extern template class SpiOsdRows<proto::OsdRow{}>;

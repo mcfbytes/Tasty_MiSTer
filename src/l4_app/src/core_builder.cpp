@@ -13,6 +13,7 @@
 
 #include "app/core_window_map.h"
 #include "app/aperture_window_map.h"
+#include "app/ocram_reply_reader.h"
 #include "app/pcm/pcm_ring_feeder.h"
 #include "app/sector_route.h"
 #include "cores/core_grant.h"
@@ -163,21 +164,26 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         return {.outcome = Built::Refused, .err = Errc::contract};
     }
 
+    slot.frame_lane = grant_frame_lane_(profile.selects);
+    grant_replies_(slot);
+
     cores::DiskPorts disk_ports{};
     if (row) {
-        const cores::ServantGrant serving{
-            .vfs = *terms_.vfs,
-            .activity = terms_.disk_activity,
-            .remount = terms_.remount
-        };
         for (const cores::DiskServantRow& declared : row->disk_servants) {
+
+            const bool captures = proto::disk_protocol_row(declared.protocol).captures();
+            const cores::ServantGrant serving{
+                .vfs = *terms_.vfs,
+                .activity = terms_.disk_activity,
+                .remount = terms_.remount,
+                .replies = infra::opt_ref_of(captures ? slot.replies.get() : nullptr)
+            };
             std::unique_ptr<cores::IDiskServant>& servant = slot.disk_servants[declared.protocol];
             servant = declared.make(profile, serving);
 
             if (servant == nullptr) {
                 drop_unbuilt_sector_();
-                slot.disk_servants = {};
-                slot.save_store.reset();
+                empty_slot_(slot);
                 return {.outcome = Built::Refused, .err = Errc::contract};
             }
             disk_ports[declared.protocol] = terms_.disk[declared.protocol];
@@ -229,13 +235,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
 
     if (slot.core == nullptr) {
         drop_unbuilt_sector_();
-        slot.slot_servants = {};
-        slot.disk_servants = {};
-        slot.pcm_source = {};
-        slot.save_store.reset();
-        for (std::optional<CoreWindow>& window : slot.windows)
-            window.reset();
-        slot.fed_ring.reset();
+        empty_slot_(slot);
         publish_counts_();
         return {.outcome = Built::Refused, .err = Errc::contract};
     }
@@ -287,7 +287,6 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     slot.routes.downloads = download_lane_ && download_lane_->granted() ? Carrier::Ocram
                                                                         : Carrier::Spi;
 
-    slot.frame_lane = grant_frame_lane_(profile.selects);
     slot.routes.frames = slot.frame_lane.granted() ? Carrier::Ocram : Carrier::Spi;
 
     slot.routes.declared_slots = ask.mount_slots.united(profile_slot_mask(profile));
@@ -950,7 +949,8 @@ bool CoreBuilder::bridge_refused() noexcept {
 
     if ((ocram_osd().built_as(gen_)
          || ocram_sector().built_as(gen_)
-         || (download_lane_ && download_lane_->granted()))
+         || (download_lane_ && download_lane_->granted())
+         || captures_built_())
         && ocram_.session_lost())
         refused = true;
     if (!refused)
@@ -1052,6 +1052,22 @@ OcramFrameGrant CoreBuilder::grant_frame_lane_(const proto::SelectUses& selects)
     if (!lend)
         return OcramFrameGrant{};
     return OcramFrameGrant{.lend = *lend, .shape = shape};
+}
+
+void CoreBuilder::grant_replies_(BuiltCore& slot) const noexcept {
+    if (!slot.frame_lane.granted())
+        return;
+    const std::optional<hal::ocram::RingLend> lend = ocram_.lend_replies();
+    if (!lend || !lend->lent())
+        return;
+    slot.replies = std::make_unique<OcramReplyReader>(*lend);
+    slot.frame_lane.captures = true;
+}
+
+bool CoreBuilder::captures_built_() const noexcept {
+    return std::ranges::any_of(held_, [this](const CoreBay::Lease& l) noexcept {
+        return l != nullptr && l->gen == gen_ && l->frame_lane.captures;
+    });
 }
 
 void CoreBuilder::drop_ocram_lane_() noexcept {
@@ -1565,19 +1581,26 @@ std::uint32_t CoreBuilder::leased() const noexcept {
     );
 }
 
+void CoreBuilder::empty_slot_(BuiltCore& slot) noexcept {
+    slot.core.reset();
+    slot.save_store.reset();
+    slot.disk_servants = {};
+    slot.replies.reset();
+    slot.frame_lane = {};
+    slot.pcm_source = {};
+    slot.slot_servants = {};
+    for (std::optional<CoreWindow>& window : slot.windows)
+        window.reset();
+    slot.fed_ring.reset();
+    slot.routes = SessionRoutes{};
+    slot.gen = {};
+}
+
 void CoreBuilder::free_(proto::CoreBaySlot slot) noexcept {
     BuiltCore& b = *held_[slot];
+
     home_disks_(b);
-    b.core.reset();
-    b.save_store.reset();
-    b.disk_servants = {};
-    b.pcm_source = {};
-    b.slot_servants = {};
-    for (auto& w : b.windows)
-        w.reset();
-    b.fed_ring.reset();
-    b.routes = SessionRoutes{};
-    b.gen = {};
+    empty_slot_(b);
     held_[slot].reset();
     counts_.frees.add();
     publish_counts_();

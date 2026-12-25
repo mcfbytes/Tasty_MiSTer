@@ -19,6 +19,8 @@ struct HostSettingsPaths {
     std::string_view zoneinfo = "/usr/share/zoneinfo/posix";
     std::string_view zone_file = "/media/fat/linux/timezone";
     std::string_view storage_file = "/media/fat/config/device.bin";
+
+    std::string_view media_dir = "/media";
 };
 
 }

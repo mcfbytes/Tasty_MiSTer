@@ -39,6 +39,10 @@ inline constexpr auto kMinimigOptionPages = std::to_array<std::string_view>(
     {"", "System", "Drives", "Audio & Video", "Load preset", "MT32-pi"}
 );
 
+inline constexpr auto kPicturePlaceNames = std::to_array<std::string_view>(
+    {"Adjust screen position", "Finish screen adjustment"}
+);
+
 [[nodiscard]] constexpr OptionRow minimig_preset(std::string_view label, MinimigOption o) noexcept {
     return OptionRow::action(label, kPresetPage, tag_of(o), {.core_act = true, .arms_reset = true});
 }
@@ -58,13 +62,37 @@ inline constexpr auto kMinimigOptionPages = std::to_array<std::string_view>(
     );
 }
 
+inline constexpr auto kFloppyRecents = proto::FileRowId::file(IoIndex{0});
+inline constexpr auto kHardfileRecents = proto::FileRowId::mount(IoIndex{0});
+inline constexpr auto kCd32Recents = proto::FileRowId::mount(IoIndex{1});
+inline constexpr auto kCdtvRecents = proto::FileRowId::mount(IoIndex{2});
+
 [[nodiscard]] constexpr OptionRow minimig_image(
     std::string_view label,
     proto::SubmenuNo page,
     MinimigOption o,
+    IoIndex slot,
+    proto::FileRowId recents
+) noexcept {
+    return OptionRow::file(
+        label,
+        page,
+        tag_of(o),
+        {.slot = slot, .browse_unmount = true, .recents = recents, .name_alone = true}
+    );
+}
+
+[[nodiscard]] constexpr OptionRow minimig_floppy(
+    std::string_view label,
+    MinimigOption o,
     IoIndex slot
 ) noexcept {
-    return OptionRow::file(label, page, tag_of(o), {.slot = slot, .browse_unmount = true});
+    return OptionRow::file(
+        label,
+        kMainPage,
+        tag_of(o),
+        {.slot = slot, .ejects_on_select = true, .recents = kFloppyRecents, .counted = true}
+    );
 }
 
 [[nodiscard]] constexpr OptionRow minimig_cycle(
@@ -78,44 +106,37 @@ inline constexpr auto kMinimigOptionPages = std::to_array<std::string_view>(
 
 inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
 
-    OptionRow::file(
-        " df0: ",
-        kMainPage,
-        tag_of(MinimigOption::Floppy0),
-        {.slot = IoIndex{0}, .ejects_on_select = true}
-    ),
-    OptionRow::file(
-        " df1: ",
-        kMainPage,
-        tag_of(MinimigOption::Floppy1),
-        {.slot = IoIndex{1}, .ejects_on_select = true}
-    ),
-    OptionRow::file(
-        " df2: ",
-        kMainPage,
-        tag_of(MinimigOption::Floppy2),
-        {.slot = IoIndex{2}, .ejects_on_select = true}
-    ),
-    OptionRow::file(
-        " df3: ",
-        kMainPage,
-        tag_of(MinimigOption::Floppy3),
-        {.slot = IoIndex{3}, .ejects_on_select = true}
-    ),
+    minimig_floppy(" df0: ", MinimigOption::Floppy0, IoIndex{0}),
+    minimig_floppy(" df1: ", MinimigOption::Floppy1, IoIndex{1}),
+    minimig_floppy(" df2: ", MinimigOption::Floppy2, IoIndex{2}),
+    minimig_floppy(" df3: ", MinimigOption::Floppy3, IoIndex{3}),
     OptionRow::file(
         " Start CD32 Game",
         kMainPage,
         tag_of(MinimigOption::StartCd32),
-        {.slot = kStartCd32Slot, .browse_unmount = true}
+        {.slot = kStartCd32Slot,
+         .browse_unmount = true,
+         .recents = kCd32Recents,
+         .starts_with = kCd32Slot,
+         .closes_on_pick = true}
     ),
     OptionRow::file(
         " Start CDTV Game",
         kMainPage,
         tag_of(MinimigOption::StartCdtv),
-        {.slot = kStartCdtvSlot, .browse_unmount = true}
+        {.slot = kStartCdtvSlot,
+         .browse_unmount = true,
+         .recents = kCdtvRecents,
+         .starts_with = kCdtvSlot,
+         .closes_on_pick = true}
     ),
     OptionRow::separator(kMainPage),
-    minimig_cycle(" Joystick Swap:          ", kMainPage, MinimigOption::JoySwap, kJoySwapNames),
+    OptionRow::cycle(
+        " Joystick Swap:          ",
+        kMainPage,
+        tag_of(MinimigOption::JoySwap),
+        {.values = kJoySwapNames, .steps_on_recent = true}
+    ),
     OptionRow::separator(kMainPage),
     OptionRow::to(
         " CD & HDD",
@@ -158,7 +179,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         " Load preset",
         kMainPage,
         OptionTag{},
-        {.link = OptionRow::Link::SubPage, .link_page = kPresetPage}
+        {.link = OptionRow::Link::SubPage, .link_page = kPresetPage, .menu_returns = true}
     ),
     OptionRow::separator(kMainPage),
     OptionRow::action(" Reset", kMainPage, OptionTag{}, {.reset_act = OptionRow::ResetAct::Cold}),
@@ -175,13 +196,16 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         " ROM      : ",
         kSystemPage,
         tag_of(MinimigOption::Kickstart),
-        {.slot = MinimigCore::kKickstartSlot}
+        {.slot = MinimigCore::kKickstartSlot, .start = OptionRow::BrowseStart::Held}
     ),
     OptionRow::file(
         " Ext.ROM  : ",
         kSystemPage,
         tag_of(MinimigOption::ExtRom),
-        {.slot = MinimigCore::kExtRomSlot, .browse_unmount = true}
+        {.slot = MinimigCore::kExtRomSlot,
+         .browse_unmount = true,
+         .start = OptionRow::BrowseStart::Held,
+         .minus_clears = true}
     ),
     minimig_cycle(" HRTmon   : ", kSystemPage, MinimigOption::Hrtmon, kEnabledNames),
     OptionRow::separator(kSystemPage),
@@ -196,22 +220,46 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
 
     OptionRow::separator(kDrivesPage),
     minimig_cycle(" CD32 drive       : ", kDrivesPage, MinimigOption::Cd32Drive, kEnabledNames),
-    minimig_image(" CD32 disc: ", kDrivesPage, MinimigOption::Cd32Image, kCd32Slot),
+    minimig_image(" CD32 disc: ", kDrivesPage, MinimigOption::Cd32Image, kCd32Slot, kCd32Recents),
     OptionRow::separator(kDrivesPage),
     minimig_cycle(" CDTV drive       : ", kDrivesPage, MinimigOption::CdtvDrive, kEnabledNames),
-    minimig_image(" CDTV disc: ", kDrivesPage, MinimigOption::CdtvImage, kCdtvSlot),
+    minimig_image(" CDTV disc: ", kDrivesPage, MinimigOption::CdtvImage, kCdtvSlot, kCdtvRecents),
     minimig_cycle(" CD read speed    : ", kDrivesPage, MinimigOption::CdSpeed, kCdSpeedNames),
     OptionRow::separator(kDrivesPage),
     minimig_cycle(" IDE A600/A1200   : ", kDrivesPage, MinimigOption::IdeEnable, kEnabledNames),
     minimig_cycle(" Fast-IDE (68020) : ", kDrivesPage, MinimigOption::FastIde, kFastIdeNames),
     minimig_cycle(" \x1bPri. Master: ", kDrivesPage, MinimigOption::Unit0, kUnitNames),
-    minimig_image(" Pri. Master file: ", kDrivesPage, MinimigOption::Hdf0, kHdfSlot0),
+    minimig_image(
+        " Pri. Master file: ",
+        kDrivesPage,
+        MinimigOption::Hdf0,
+        kHdfSlot0,
+        kHardfileRecents
+    ),
     minimig_cycle(" \x1bPri.  Slave: ", kDrivesPage, MinimigOption::Unit1, kUnitNames),
-    minimig_image(" Pri.  Slave file: ", kDrivesPage, MinimigOption::Hdf1, kHdfSlot1),
+    minimig_image(
+        " Pri.  Slave file: ",
+        kDrivesPage,
+        MinimigOption::Hdf1,
+        kHdfSlot1,
+        kHardfileRecents
+    ),
     minimig_cycle(" \x1bSec. Master: ", kDrivesPage, MinimigOption::Unit2, kUnitNames),
-    minimig_image(" Sec. Master file: ", kDrivesPage, MinimigOption::Hdf2, kHdfSlot2),
+    minimig_image(
+        " Sec. Master file: ",
+        kDrivesPage,
+        MinimigOption::Hdf2,
+        kHdfSlot2,
+        kHardfileRecents
+    ),
     minimig_cycle(" \x1bSec.  Slave: ", kDrivesPage, MinimigOption::Unit3, kUnitNames),
-    minimig_image(" Sec.  Slave file: ", kDrivesPage, MinimigOption::Hdf3, kHdfSlot3),
+    minimig_image(
+        " Sec.  Slave file: ",
+        kDrivesPage,
+        MinimigOption::Hdf3,
+        kHdfSlot3,
+        kHardfileRecents
+    ),
 
     minimig_cycle(" TV Standard   : ", kAvPage, MinimigOption::TvStandard, kTvNames),
     OptionRow::separator(kAvPage),
@@ -226,6 +274,13 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
     minimig_cycle(" Audio Filter  : ", kAvPage, MinimigOption::AudioFilter, kFilterNames),
     minimig_cycle(" Model         : ", kAvPage, MinimigOption::Model, kModelNames),
     minimig_cycle(" Paula Output  : ", kAvPage, MinimigOption::PaulaOutput, kPaulaNames),
+    OptionRow::separator(kAvPage),
+    OptionRow::host_fact(
+        " ",
+        kAvPage,
+        OptionTag{},
+        {.host = OptionRow::Host::PicturePlace, .values = kPicturePlaceNames}
+    ),
 
     OptionRow::separator(kPresetPage),
     minimig_preset(" A500  OCS ChipRAM 512KB", MinimigOption::PresetA500),

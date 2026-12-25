@@ -97,6 +97,22 @@ static_assert(
     "menu.cpp:2574 and user_io.cpp:3075: the x86 family's reset IS x86_init"
 );
 static_assert(
+    kAo486.reset.restarts_serial(proto::ResetEdge::osd_toggle(proto::kResetBit, false))
+        && kPcxt.reset.restarts_serial(proto::ResetEdge::osd_toggle(proto::kResetBit, false))
+        && kPc110.reset.restarts_serial(proto::ResetEdge::osd_toggle(proto::kResetBit, false))
+        && !kAo486.reset.restarts_serial(proto::ResetEdge::osd_toggle(proto::StatusBit{1}, false)),
+    "menu.cpp:2574-2578: the whole family's bit 0 row is `x86_init(); ResetUART();`"
+);
+static_assert(
+    kAo486.host.serial_restart_option == proto::StatusBit{10}
+        && kPc110.host.serial_restart_option == proto::StatusBit{10}
+        && kZ486.host.serial_restart_option == proto::StatusBit{10}
+        && kZ386.host.serial_restart_option == proto::StatusBit{10}
+        && !kPcxt.host.serial_restart_option
+        && !kPcjr.host.serial_restart_option,
+    "menu.cpp:2556: `is_x86() && p[1] == 'A'`, and no PCXT core"
+);
+static_assert(
     kPc110.host.forces_gui_f12
         && kZ486.host.forces_gui_f12
         && kZ386.host.forces_gui_f12

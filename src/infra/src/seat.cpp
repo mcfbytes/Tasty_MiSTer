@@ -22,19 +22,4 @@ SeatTag adopt_seat_tag(SeatTag t) noexcept {
     return prev;
 }
 
-namespace seat::detail {
-
-[[noreturn]] void violation(SeatTag want, SeatTag got, infra::ErrorSite site, const char* what) {
-    const std::uint32_t detail = pair_detail(want, got);
-    std::fprintf(
-        stderr,
-        "SEAT VIOLATION: %s — declared %s, running on %s\n",
-        what,
-        seat_name(want),
-        seat_name(got)
-    );
-    fatal(Error{Errc::contract, site, detail}, what);
-}
-
-}
 }

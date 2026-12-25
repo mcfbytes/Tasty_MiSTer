@@ -29,6 +29,27 @@ public:
         cores::BaudRate uart{};
         cores::BaudRate midi{};
         cores::BaudRate mlink{};
+
+        [[nodiscard]] constexpr cores::BaudRate in(BaudSpace space) const noexcept {
+            switch (space) {
+                case BaudSpace::Uart:
+                    return uart;
+                case BaudSpace::Midi:
+                    return midi;
+                case BaudSpace::Mlink:
+                    return mlink;
+            }
+            return uart;
+        }
+
+        [[nodiscard]] constexpr Picks with(BaudSpace space, cores::BaudRate speed) const noexcept {
+            return Picks{
+                space == BaudSpace::Uart ? speed : uart,
+                space == BaudSpace::Midi ? speed : midi,
+                space == BaudSpace::Mlink ? speed : mlink
+            };
+        }
+
         friend constexpr bool operator==(const Picks&, const Picks&) = default;
     };
 
@@ -84,6 +105,8 @@ public:
         std::span<const std::uint8_t> bytes
     ) noexcept;
 
+    [[nodiscard]] UartBinding edited(UartPersist pair, Picks picks, bool usb_ser) const noexcept;
+
     [[nodiscard]] std::span<const std::uint8_t> image() const noexcept {
         return infra::byte_cast<const std::uint8_t>(infra::bytes_of(*this));
     }
@@ -93,6 +116,10 @@ public:
     [[nodiscard]] bool usb_ser() const noexcept { return usb_ser_; }
 
     [[nodiscard]] const UartPersist& persist() const noexcept { return persist_; }
+
+    [[nodiscard]] constexpr UartPersist live() const noexcept {
+        return {listed_mode(persist_.mode), applied_midilink(persist_.midilink, usb_ser_)};
+    }
 
     [[nodiscard]] const BaudTable& uart() const noexcept { return uart_; }
 

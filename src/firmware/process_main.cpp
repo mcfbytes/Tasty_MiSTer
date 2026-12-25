@@ -68,6 +68,8 @@ infra::ParkTimeout ProcessMain::park_ms() const noexcept {
 }
 
 bool ProcessMain::stopping() const noexcept {
+    if (owner_.restart_due())
+        return true;
     return main_verdict(stop_.ever_requested(), outcomes_.rt_exited()) == MainVerdict::Exit;
 }
 

@@ -6,8 +6,6 @@
 #include <limits>
 #include <span>
 
-#include "infra/error.h"
-#include "infra/prelude.h"
 #include "proto/types.h"
 
 namespace mister::cores::megadrive::wav {
@@ -23,15 +21,8 @@ inline constexpr proto::FileOffset kRiffPositionLimit = proto::kFileStart + kRif
 using ChunkHeader = std::span<const std::byte, kChunkHeaderBytes>;
 
 enum class Refusal : std::uint32_t {
-
-    kTooSmall = 1,
     kNoDataChunk = 2,
     kSizeOverflows = 3,
-};
-
-struct WavData {
-    proto::FileOffset start = proto::kFileStart;
-    std::uint32_t size = 0;
 };
 
 [[nodiscard]] constexpr bool can_read_header(
@@ -43,7 +34,5 @@ struct WavData {
 
 [[nodiscard]] bool is_data_chunk(ChunkHeader header) noexcept;
 [[nodiscard]] std::uint32_t declared_size(ChunkHeader header) noexcept;
-
-[[nodiscard]] Ex<WavData> find_data_chunk(std::span<const std::byte> image) noexcept;
 
 }

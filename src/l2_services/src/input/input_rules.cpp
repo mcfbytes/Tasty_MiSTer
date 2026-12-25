@@ -184,10 +184,6 @@ bool wants_unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol) {
     return false;
 }
 
-std::string unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol) {
-    return std::string{unique_mapping_name(id, pol).view()};
-}
-
 UniqueMapName unique_mapping_name(const DeviceIdentity& id, const UniquePolicy& pol) noexcept {
     UniqueMapName out{};
     (void)out.assign(id.id);
@@ -407,6 +403,15 @@ std::string map_filename(std::string_view core, const DeviceIdentity& id, MapKin
         s.append("_m");
     s.append(spec.suffix);
     return s;
+}
+
+std::string port_map_filename(std::string_view core, const DeviceIdentity& id, MapKind kind) {
+    if (!map_spec(kind).port_named || id.merge_id.empty())
+        return {};
+    DeviceIdentity at_port = id;
+    at_port.id = id.merge_id;
+    at_port.unique_filenames = false;
+    return map_filename(core, at_port, kind, false);
 }
 
 MapPaths map_paths(std::string_view name, MapKind kind) {

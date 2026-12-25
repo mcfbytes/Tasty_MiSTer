@@ -8,6 +8,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "svc/input/input_device.h"
+#include "svc/input/map_basis.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 
@@ -22,6 +23,8 @@ struct DeviceTable {
     std::vector<InputDevice> devices;
 
     infra::Tally mapped{};
+
+    MapBasis basis{};
 
     [[nodiscard]] bool full() const noexcept { return devices.size() >= kMaxDevices; }
 

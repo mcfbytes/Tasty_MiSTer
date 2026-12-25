@@ -28,4 +28,20 @@ struct BaudTable {
     }
 };
 
+inline constexpr std::array kMlinkSpeeds{
+    cores::BaudRate{110},
+    cores::BaudRate{300},
+    cores::BaudRate{600},
+    cores::BaudRate{1200},
+    cores::BaudRate{2400},
+    cores::BaudRate{4800},
+    cores::BaudRate{9600},
+    cores::BaudRate{14400},
+    cores::BaudRate{19200},
+    cores::BaudRate{31250},
+    cores::BaudRate{38400},
+    cores::BaudRate{57600},
+    cores::BaudRate{115200},
+};
+
 }

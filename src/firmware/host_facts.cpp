@@ -82,8 +82,10 @@ ui::HostSample HostFacts::snapshot() {
                 break;
             }
         }
+        usb_mounted_ = vitals->usb_drive_mounted;
     }
     sys.avail = avail_;
+    sys.usb_mounted = usb_mounted_;
 
     const std::time_t now = std::time(nullptr);
     struct tm tmv{};
@@ -103,8 +105,9 @@ ui::HostSample HostFacts::snapshot() {
 
     const ui::ConnectViews& views = connect_.views();
     if (views.net) {
-        bar.net_wired = views.net->summary.wired_has_address;
-        bar.net_wifi = views.net->summary.wifi_has_address;
+
+        bar.net_wired = views.net->summary.eth0_address.has_value();
+        bar.net_wifi = views.net->summary.wlan_address.has_value();
     }
 
     if (!menu_.bt_pairing_active()) {

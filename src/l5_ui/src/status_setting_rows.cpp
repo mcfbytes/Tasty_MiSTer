@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/status_setting_rows.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "app/audio_pump.h"
@@ -10,6 +12,7 @@
 #include "infra/seat.h"
 #include "infra/decimal_text.h"
 #include "proto/types.h"
+#include "ui/osd_renderer.h"
 #include "ui/page_context.h"
 #include "ui/audio_filter_rows.h"
 #include "ui/settings/front_end_bg_row.h"
@@ -18,6 +21,7 @@
 #include "ui/settings/mute_row.h"
 #include "ui/settings/volume_row.h"
 #include "ui/transition.h"
+#include "ui/volume_bar.h"
 
 namespace mister::ui {
 namespace {
@@ -116,6 +120,14 @@ Row VolumeRow::describe(const RowCx&) const {
     return row;
 }
 
+std::string VolumeRow::classic_text() const {
+    TASTY_SEAT_BODY(VolumeRow);
+    std::string text{"   Global Volume: "};
+    if (audio_.model().muted())
+        return text.append("< Mute >");
+    return text.append(master_volume_bar(audio_));
+}
+
 Transition VolumeRow::select(const RowCx&) {
     TASTY_SEAT_BODY(VolumeRow);
     audio_.toggle_mute();
@@ -159,6 +171,20 @@ Row CoreVolumeRow::describe(const RowCx&) const {
     (void)row.label.assign(kCoreVolumeLabel);
     draw_rung(row, core_rung(model.lead_with_boost(), model.has_boost()));
     return row;
+}
+
+std::string CoreVolumeRow::classic_text() const {
+    TASTY_SEAT_BODY(CoreVolumeRow);
+    const CoreVolume at = audio_.model().lead_with_boost();
+
+    std::string text{"    "};
+    text.push_back(audio_.filter_answered() ? glyph_char(Glyph::CheatOff) : ' ');
+    text.append("Core Volume: ").append(volume_bar({.own = at.attenuation()}));
+    if (at.boosted())
+        text.push_back('+');
+    if (at.boosted_most())
+        text.push_back('+');
+    return text;
 }
 
 Transition CoreVolumeRow::select(const RowCx&) {

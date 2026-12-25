@@ -72,6 +72,12 @@ struct Words {
         return carrying_halves(run.size());
     }
 
+    template <class Halves>
+        requires requires(const Halves& h) { h.size(); }
+    [[nodiscard]] static constexpr bool leaves_half_spare(const Halves& run) noexcept {
+        return run.size() % kWordHalves != 0u;
+    }
+
     [[nodiscard]] constexpr std::size_t halves() const noexcept {
         return std::size_t{v} * kWordHalves;
     }

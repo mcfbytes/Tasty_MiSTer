@@ -59,6 +59,14 @@ std::span<const std::byte> MinimigConfigCodec::encode(
     return dst.first(v.image.size());
 }
 
+ConfigSlotRules MinimigConfigCodec::rules() const noexcept {
+    return ConfigSlotRules{
+        .empty_text = "< EMPTY >",
+        .startup_needs_file = true,
+        .save_returns = true
+    };
+}
+
 FixedStr<kConfigPreviewChars, StrFit::Clip> MinimigConfigCodec::preview(
     ConfigBlob blob
 ) const noexcept {

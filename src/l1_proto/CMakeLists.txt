@@ -165,6 +165,7 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/ps2_control_word.h
   proto/mouse_delta.h
   proto/ps2_frame.h
+  proto/capture_tag.h
   proto/disk_act.h
   proto/disk_address.h
   proto/disk_notice.h
@@ -176,6 +177,7 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/drive_speed.h
   proto/save_act.h
   proto/disk_protocol.h
+  proto/disk_lane_act.h
   proto/disk_protocol_row.h
   proto/aux_value.h
   proto/mailbox_act.h
@@ -247,8 +249,12 @@ tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEA
   proto/link/link.h
   proto/link/link_ops.h
   proto/link/spi_frame.h
+  proto/link/capture_frame.h
+  proto/link/capture_tally.h
+  proto/link/reply_source.h
   proto/link/frame_lane.h
   proto/link/frame_route.h
+  proto/link/frame_ticket.h
   proto/link/link_sel_carriers.h
   proto/link/sys_directory_image.h
   proto/link/sector_block_decl.h

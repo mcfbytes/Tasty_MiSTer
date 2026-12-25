@@ -47,7 +47,6 @@ public:
     [[nodiscard]] static SioUnit unit_of(SioDevice device) noexcept;
 
     [[nodiscard]] static std::optional<SioUnit> unit_of(SioSlot slot) noexcept;
-    [[nodiscard]] infra::OptRef<SioDrive> drive(SioUnit unit) noexcept;
     [[nodiscard]] infra::OptRef<const SioDrive> drive(SioUnit unit) const noexcept;
 
     [[nodiscard]] bool serves_serial(const SioFrame& frame) const noexcept;

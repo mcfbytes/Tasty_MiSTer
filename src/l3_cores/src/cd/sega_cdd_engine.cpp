@@ -75,15 +75,6 @@ bool SegaCddEngine::do_streaming(const svc::disc::DiscGeometry& geom) const noex
     return row_.stream_on_data_track ? !cdda : cdda;
 }
 
-Ex<void> SegaCddEngine::do_push_sector(CdDialectPorts& p) {
-    if (st_.status != SegaCddStatus::Play
-        || st_.latency.owed()
-        || !p.geom.toc.last.contains(st_.track)) {
-        return {};
-    }
-    return send_sector_(p);
-}
-
 Ex<void> SegaCddEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) {
 
     if (take_reset_request() || cmd.words[0] == cdwire::kSegaResetWord)

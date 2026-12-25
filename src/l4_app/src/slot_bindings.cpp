@@ -34,9 +34,7 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
               .channel = g.storage_channel,
               .lamp = g.lamp
           }
-      ) {
-    slots_.set_storage_live(g.storage_life.has_value());
-}
+      ) {}
 
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::AnnounceMount& a,
@@ -329,11 +327,6 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
         return std::unexpected(si.refusal(Errc::bad_format, ERR_SITE()));
     }
 
-    if (!storage_life_) {
-        save_src_->note_attached(si, false, proto::FileSize{});
-        return SaveBind::Ready;
-    }
-
     const auto servant = servant_of_(core, si);
     const auto backend = servant ? servant : save_backend_(si);
     if (!backend)
@@ -347,8 +340,8 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
         ? cores::disk_formats_of(core->profile(), si.io_index())
         : std::span<const svc::DiskFormatRow>{};
     const bool staged = formats.empty()
-        ? storage_life_->stage_backend(si, *backend, save_src_->order(si), blank_spec)
-        : storage_life_->stage_image(si, *backend, save_src_->order(si), formats);
+        ? storage_life_.stage_backend(si, *backend, save_src_->order(si), blank_spec)
+        : storage_life_.stage_image(si, *backend, save_src_->order(si), formats);
     if (!staged)
         return SaveBind::Declined;
 
@@ -382,11 +375,6 @@ void SlotBindings::begin_detach_(proto::SlotIndex si) noexcept {
     const Attach state = save_src_->attach_state(si);
     if (state != Attach::Attached && state != Attach::Attaching)
         return;
-
-    if (!storage_life_) {
-        save_src_->note_detached(si);
-        return;
-    }
 
     if (state == Attach::Attaching) {
         save_src_->owe_close(si);
@@ -572,19 +560,11 @@ cores::MountState SlotBindings::disc_backend_ready_(
         return cores::MountState::Failed;
     if (channel_borrows_.contains(disc))
         return cores::MountState::Done;
-
-    if (!storage_life_)
-        return cores::MountState::Done;
-    if (!disc_backend_) {
-        ++tally_.stage_refusals;
-        mx.tally.last_error = disc.refusal(Errc::core_load, ERR_SITE());
-        return cores::MountState::Failed;
-    }
-    if (!storage_life_->stage_backend(disc, *disc_backend_, {}, {}))
+    if (!storage_life_.stage_backend(disc, disc_backend_, {}, {}))
         return cores::MountState::Pending;
     CoreBlockRoles roles{*core};
     if (!slots_.submit_attach(disc, roles)) {
-        if (!storage_life_->release_slot(disc)) {
+        if (!storage_life_.release_slot(disc)) {
             ++tally_.stage_refusals;
             mx.tally.last_error = disc.refusal(Errc::core_load, ERR_SITE());
             return cores::MountState::Failed;
@@ -712,20 +692,16 @@ void SlotBindings::mount_save_channel(
             tally.last_error = si.refusal(Errc::would_block, ERR_SITE());
             continue;
         }
-        if (!storage_life_) {
+        const auto port = channel.backend();
+        const bool staged = port
+            && storage_life_.stage_backend(si, *port, channel.compose_order(m->row, part), {});
+        if (staged)
+            channel_borrows_ = channel_borrows_.with(si);
+        if (!staged || !slots_.submit_attach(si, roles)) {
+            ++tally_.stage_refusals;
             channel.descriptor().note_attached(si, false, proto::FileSize{});
         } else {
-            const auto port = channel.backend();
-            const bool staged = port
-                && storage_life_->stage_backend(si, *port, channel.compose_order(m->row, part), {});
-            if (staged)
-                channel_borrows_ = channel_borrows_.with(si);
-            if (!staged || !slots_.submit_attach(si, roles)) {
-                ++tally_.stage_refusals;
-                channel.descriptor().note_attached(si, false, proto::FileSize{});
-            } else {
-                part = Part::RowOnly;
-            }
+            part = Part::RowOnly;
         }
 
         slots_.bind_server(si, proto::SlotServer::CoreDescriptor);
@@ -777,14 +753,12 @@ void SlotBindings::release_channel_slots_(
         const proto::SlotIndex si = proto::SlotIndex::truncating(i);
         if (!mask.contains(si))
             continue;
-        if (!kept.contains(si) && storage_life_) {
+        if (!kept.contains(si)) {
             if (!slots_.submit_detach(si, none))
                 ++tally_.stage_refusals;
             continue;
         }
-        if (!storage_life_)
-            continue;
-        if (storage_life_->release_slot(si)) {
+        if (storage_life_.release_slot(si)) {
             channel_borrows_ = channel_borrows_.without(si);
         } else {
             ++tally_.channel_release_refusals;

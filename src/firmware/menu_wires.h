@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "api_block.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "boot_parts.h"
 #include "connect_block.h"
@@ -16,7 +17,8 @@ struct MenuWires final : SessionMode::Wires {
 
     MenuWires(const BootParts& plat, Ground& ground) noexcept
         : hd{ground.wakes.hd_wake},
-          connect{ground.wakes.connect_wake} {
+          connect{ground.wakes.connect_wake},
+          api{ground.wakes} {
         (void)plat;
     }
 
@@ -28,6 +30,7 @@ struct MenuWires final : SessionMode::Wires {
 
     app::hd::HdFatalCell hd_fatal{};
     ConnectBlockWires connect;
+    ApiBlockWires api;
 };
 
 }

@@ -43,7 +43,6 @@ public:
     infra::OptRef<IHdRewalk> rewalker() override;
     void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class SlotRow final : public IRow {
@@ -100,7 +99,6 @@ private:
     SaveMemoryRow save_row_{*this};
     std::vector<std::reference_wrapper<IRow>> refs_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

@@ -31,6 +31,7 @@ inline constexpr std::array<SeatRoleRow, kSeatTagCount> kSeatRoles{{
     {SeatTag::HdOsd, "hdosd"},
     {SeatTag::Connect, "connect"},
     {SeatTag::Nic, "nic"},
+    {SeatTag::Api, "api"},
     {SeatTag::Main, "main"},
 }};
 

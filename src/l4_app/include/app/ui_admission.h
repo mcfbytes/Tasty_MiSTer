@@ -62,7 +62,7 @@ inline constexpr auto kUiAdmission = [] {
 
         {.kind = K::SetServiceSwitch, .target = kHost},
         {.kind = K::SetTimeZone, .target = kHost},
-        {.kind = K::SetStorageDevice, .target = kHost},
+        {.kind = K::SetStorageDevice, .gate_switch = true, .target = kHost},
         {.kind = K::ReadServices, .target = kHost},
 
         {.kind = K::TrialSetting, .target = kLiveStore},
@@ -79,6 +79,8 @@ inline constexpr auto kUiAdmission = [] {
         {.kind = K::StopScript, .target = kScripts},
 
         {.kind = K::SetNicLink, .gate_switch = true, .gate_load = true, .scoped = kSession},
+
+        {.kind = K::SetUart, .gate_switch = true, .gate_load = true, .scoped = kSession},
     });
 }();
 static_assert(

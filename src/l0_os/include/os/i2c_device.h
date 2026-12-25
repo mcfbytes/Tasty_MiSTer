@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <span>
 
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -20,7 +19,6 @@ public:
 
     [[nodiscard]] Ex<std::uint8_t> read_reg(I2cReg reg);
     [[nodiscard]] Ex<void> write_reg(I2cReg reg, std::uint8_t value);
-    [[nodiscard]] Ex<void> read_block(I2cReg reg, std::span<std::uint8_t> out);
 
     [[nodiscard]] Ex<std::uint16_t> read_word(I2cReg reg);
 

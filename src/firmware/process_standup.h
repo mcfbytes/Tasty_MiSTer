@@ -9,6 +9,7 @@
 
 #include "app/board_ops.h"
 #include "app/boot_handoff.h"
+#include "app/load_request.h"
 #include "app/services_view.h"
 #include "board_parts.h"
 #include "boot_parts.h"
@@ -19,6 +20,7 @@
 #include "infra/prelude.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "load_refusal_log.h"
 #include "os/linux_fbdev_probe.h"
 #include "os/monotonic_clock.h"
 #include "os/nanosleep_delay.h"
@@ -157,6 +159,21 @@ public:
 
     [[nodiscard]] static Ex<OpenedRoot> open_root(app::StorageDevice stored);
 
+    enum class Successor : std::uint8_t {
+        OnMenu,
+        FinishesBoot,
+    };
+
+    [[nodiscard]] static constexpr Successor successor_of(
+        bool waited,
+        app::StorageDevice stored
+    ) noexcept {
+        return waited && stored == app::StorageDevice::Usb ? Successor::FinishesBoot
+                                                           : Successor::OnMenu;
+    }
+
+    [[nodiscard]] static app::LoadRequest command_line_of(Successor next) noexcept;
+
     static bool latch_stop() noexcept;
 
     [[nodiscard]] static const std::atomic<int>& stop_latch() noexcept;
@@ -172,6 +189,8 @@ private:
     [[nodiscard]] Exit spawn_seats();
     [[nodiscard]] Ex<void> supervise();
     [[nodiscard]] int shut_down(const Ex<void>& ran);
+
+    [[noreturn]] void restart_program();
 
     [[nodiscard]] std::optional<ExitCode> step_answer(const Exit& out) const noexcept;
 
@@ -193,10 +212,13 @@ private:
     os::NanosleepDelay delay_{};
     os::LinuxSystemReset reset_{};
     const os::LinuxFbdevProbe fbdev_{};
+    LoadRefusalLog refusals_{kDiagPath};
     std::optional<BoardParts> parts_{};
     std::optional<reactor::Executive> exec_{};
     std::optional<svc::Vfs> vfs_{};
     bool storage_sd_fallback_ = false;
+
+    bool power_on_waits_ = false;
     std::optional<const BootParts> boot_parts_{};
     MainStopSignal stop_signal_{};
     std::unique_ptr<Hub> hub_{};

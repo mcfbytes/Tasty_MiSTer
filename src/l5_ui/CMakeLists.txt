@@ -3,6 +3,7 @@ add_library(mister_ui STATIC
   src/audio_filter_rows.cpp
   src/autosave_clock.cpp
   src/browser_model.cpp
+  src/about_page.cpp
   src/browser_page.cpp
   src/cheats_page.cpp
   src/config_slots_page.cpp
@@ -16,6 +17,7 @@ add_library(mister_ui STATIC
   src/core_cell_mirror.cpp
   src/core_options_page.cpp
   src/core_pick_host.cpp
+  src/core_resume.cpp
   src/core_settings_page.cpp
   src/cores_entry.cpp
   src/cycle_value.cpp
@@ -41,6 +43,7 @@ add_library(mister_ui STATIC
   src/menu_knobs.cpp
   src/menu_lock.cpp
   src/unlock_page.cpp
+  src/usb_wait_page.cpp
   src/bootcore_page.cpp
   src/joymap_page.cpp
   src/key_decoder.cpp
@@ -55,13 +58,21 @@ add_library(mister_ui STATIC
   src/navigator.cpp
   src/option_items.cpp
   src/options_model.cpp
+  src/osd_backdrop.cpp
   src/osd_renderer.cpp
+  src/scroll_line.cpp
   src/page_deadlines.cpp
   src/page_factory.cpp
   src/page_factory_engines.cpp
+  src/button_remap_page.cpp
+  src/chord_run.cpp
   src/engine_map_docs.cpp
   src/hd_advanced_capture_page.cpp
   src/hd_advanced_plans.cpp
+  src/gun_cal_page.cpp
+  src/rule_edit_page.cpp
+  src/rule_list_page.cpp
+  src/rule_texts.cpp
   src/hd_gun_cal_page.cpp
   src/hd_kbd_remap_page.cpp
   src/hd_prompt_page.cpp
@@ -76,15 +87,27 @@ add_library(mister_ui STATIC
   src/script_run_page.cpp
   src/script_runner.cpp
   src/scripts_entry.cpp
+  src/docs_entry.cpp
+  src/kbd_remap_page.cpp
+  src/recents_clear.cpp
   src/sdram_latch.cpp
   src/select_ini_page.cpp
   src/show_edge_latch.cpp
   src/slot_pick_host.cpp
   src/slot_starts.cpp
+  src/star_field.cpp
   src/status_view.cpp
+  src/storage_entry.cpp
+  src/sys_info_box.cpp
   src/system_page.cpp
+  src/reset_entry.cpp
   src/transfer_tracker.cpp
   src/ui_round.cpp
+  src/serial_desk.cpp
+  src/serial_save.cpp
+  src/uart_baud_page.cpp
+  src/uart_mode_page.cpp
+  src/uart_page.cpp
   src/video_proc_page.cpp
 )
 target_include_directories(mister_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -112,6 +135,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/text_entry_page.h
   ui/text_entry_request.h
   ui/text_entry_result.h
+  ui/about_logo.h
+  ui/about_page.h
   ui/audio_filter_rows.h
   ui/autosave_clock.h
   ui/browse_source.h
@@ -129,6 +154,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/confirm_page.h
   ui/core_cell_mirror.h
   ui/core_pick_host.h
+  ui/core_place.h
+  ui/core_resume.h
   ui/core_options_page.h
   ui/core_settings_page.h
   ui/cores_entry.h
@@ -184,6 +211,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/info_window_knobs.h
   ui/menu_lock.h
   ui/unlock_page.h
+  ui/usb_wait_page.h
   ui/bootcore_page.h
   ui/misc_page.h
   ui/navigator.h
@@ -209,7 +237,11 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/option_items/unknown_item.h
   ui/option_items/version_item.h
   ui/options_model.h
+  ui/osd_backdrop.h
   ui/osd_renderer.h
+  ui/osd_row_layout.h
+  ui/scroll_line.h
+  ui/centre_in.h
   ui/osd_tree.h
   ui/osd_style_preference.h
   ui/osd_visible_file.h
@@ -222,6 +254,11 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/reset_combo_ask.h
   ui/engine_map_docs.h
   ui/advanced_doc.h
+  ui/button_remap_page.h
+  ui/chord_run.h
+  ui/rule_edit_page.h
+  ui/rule_list_page.h
+  ui/rule_texts.h
   ui/gun_cal_doc.h
   ui/kbd_remap_doc.h
   ui/map_sources.h
@@ -233,6 +270,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/hd_advanced_list_plan.h
   ui/hd_advanced_edit_plan.h
   ui/hd_advanced_buttons_plan.h
+  ui/gun_cal_page.h
   ui/hd_gun_cal_page.h
   ui/hd_kbd_remap_page.h
   ui/hd_prompt_page.h
@@ -241,6 +279,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/page_home.h
   ui/page_launches.h
   ui/page_id.h
+  ui/page_kind.h
   ui/page_row.h
   ui/page_stack.h
   ui/page_walk.h
@@ -249,18 +288,25 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/script_run_page.h
   ui/script_runner.h
   ui/scripts_entry.h
+  ui/docs_entry.h
+  ui/kbd_remap_page.h
+  ui/recents_clear.h
   ui/sdram_latch.h
   ui/select_ini_page.h
   ui/show_edge_latch.h
   ui/slot_pick_host.h
   ui/slot_starts.h
+  ui/storage_entry.h
   ui/resolved_labels.h
   ui/slot_labels.h
+  ui/star_field.h
   ui/status_bar_facts.h
   ui/status_view.h
   ui/system_facts.h
   ui/reboot_hold.h
+  ui/sys_info_box.h
   ui/system_page.h
+  ui/reset_entry.h
   ui/transfer_tracker.h
   ui/transition.h
   ui/types.h
@@ -268,6 +314,13 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/ui_pass.h
   ui/ui_round.h
   ui/vfs_browse_source.h
+  ui/serial_desk.h
+  ui/serial_save.h
+  ui/speed_list.h
+  ui/uart_baud_page.h
+  ui/uart_mode_page.h
+  ui/uart_page.h
+  ui/uart_steps.h
   ui/video_proc_page.h
   ui/blob_word.h
   ui/host_sample.h
@@ -397,6 +450,7 @@ target_sources(mister_ui PRIVATE
   src/status_panes/video_output_pane.cpp
   src/status_port.cpp
   src/core_port.cpp
+  src/held_media.cpp
 )
 
 tasty_add_header_checks(tasty_ui_status_header_checks LIB mister_ui HEADERS
@@ -421,6 +475,7 @@ tasty_add_header_checks(tasty_ui_status_header_checks LIB mister_ui HEADERS
   ui/status_panes/video_output_pane.h
   ui/status_port.h
   ui/core_port.h
+  ui/held_media.h
 )
 
 
@@ -481,6 +536,7 @@ target_sources(mister_ui PRIVATE
   src/settings_plan.cpp
   src/settings_port.cpp
   src/status_setting_rows.cpp
+  src/volume_bar.cpp
   src/hd_settings_profile_plan.cpp
   src/hd_trial_plan.cpp
   src/rescue_session.cpp
@@ -513,6 +569,7 @@ tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
   ui/settings/settings_plan.h
   ui/settings/settings_port.h
   ui/settings/status_setting_rows.h
+  ui/volume_bar.h
   ui/settings/volume_row.h
   ui/settings/mute_row.h
   ui/settings/core_volume_row.h
@@ -577,6 +634,8 @@ tasty_add_header_checks(tasty_ui_fs8_header_checks LIB mister_ui HEADERS
   ui/hd_reader_plan.h
   ui/hd_script_pane_plan.h
   ui/option_help.h
+  ui/document_launch.h
+  ui/document_request.h
   ui/reader_launch.h
   ui/reader_request.h
   ui/settings/find_entry.h

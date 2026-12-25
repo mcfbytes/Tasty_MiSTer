@@ -22,8 +22,6 @@ struct SaveStateName {
 
     [[nodiscard]] static std::optional<SaveStateName> of(const SaveTarget& target);
 
-    [[nodiscard]] std::string dir() const;
-
     [[nodiscard]] std::string path(StateSlot slot) const;
 
     [[nodiscard]] std::string stock_path() const;

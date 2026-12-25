@@ -176,24 +176,33 @@ struct GunFamily {
     QuirkId quirk;
     EvdevCode aim_x;
     EvdevCode aim_y;
-    std::optional<AbsValue> mirror_x;
-    bool touchscreen;
+    std::optional<AbsValue> mirror_x = std::nullopt;
+
+    bool ir_camera = false;
+
+    bool touchscreen = false;
 };
 
 constexpr AbsValue kWiimoteIrX{1023};
+constexpr AbsValue kWiimoteIrY{767};
 
 constexpr std::array kFamilies{
-    GunFamily{QuirkId::LightGun, EvdevCode{ABS_X}, EvdevCode{ABS_Y}, std::nullopt, false},
-    GunFamily{QuirkId::OpenFire, EvdevCode{ABS_X}, EvdevCode{ABS_Y}, std::nullopt, false},
-    GunFamily{QuirkId::LightGunCrt, EvdevCode{ABS_X}, EvdevCode{ABS_Y}, std::nullopt, false},
-    GunFamily{QuirkId::LightGunMouse, EvdevCode{ABS_X}, EvdevCode{ABS_Y}, std::nullopt, false},
-    GunFamily{QuirkId::Wiimote, EvdevCode{ABS_HAT0X}, EvdevCode{ABS_HAT0Y}, kWiimoteIrX, false},
+    GunFamily{QuirkId::LightGun, EvdevCode{ABS_X}, EvdevCode{ABS_Y}},
+    GunFamily{QuirkId::OpenFire, EvdevCode{ABS_X}, EvdevCode{ABS_Y}},
+    GunFamily{QuirkId::LightGunCrt, EvdevCode{ABS_X}, EvdevCode{ABS_Y}},
+    GunFamily{QuirkId::LightGunMouse, EvdevCode{ABS_X}, EvdevCode{ABS_Y}},
     GunFamily{
-        QuirkId::TouchGun,
-        EvdevCode{ABS_MT_POSITION_X},
-        EvdevCode{ABS_MT_POSITION_Y},
-        std::nullopt,
-        true
+        .quirk = QuirkId::Wiimote,
+        .aim_x = EvdevCode{ABS_HAT0X},
+        .aim_y = EvdevCode{ABS_HAT0Y},
+        .mirror_x = kWiimoteIrX,
+        .ir_camera = true
+    },
+    GunFamily{
+        .quirk = QuirkId::TouchGun,
+        .aim_x = EvdevCode{ABS_MT_POSITION_X},
+        .aim_y = EvdevCode{ABS_MT_POSITION_Y},
+        .touchscreen = true
     },
 };
 
@@ -202,6 +211,10 @@ constexpr std::optional<GunFamily> family_of(QuirkId quirk) noexcept {
         if (f.quirk == quirk)
             return f;
     return std::nullopt;
+}
+
+constexpr bool is_ir_axis(const AxisCal& device_cal) noexcept {
+    return device_cal.max == kWiimoteIrX || device_cal.max == kWiimoteIrY;
 }
 
 constexpr AbsValue kModeSlot{3};
@@ -304,7 +317,7 @@ AxisCal GunState::cal_for(EvdevCode code, const AxisCal& device_cal) const noexc
     return device_cal;
 }
 
-void GunState::note_raw(EvdevCode code, AbsValue value) noexcept {
+void GunState::note_raw(EvdevCode code, AbsValue value, const AxisCal& device_cal) noexcept {
     const std::optional<GunFamily> f = family_of(family_);
     if (!f)
         return;
@@ -314,6 +327,8 @@ void GunState::note_raw(EvdevCode code, AbsValue value) noexcept {
         return;
     }
     if (!aiming_)
+        return;
+    if (f->ir_camera && !is_ir_axis(device_cal))
         return;
     if (code == f->aim_x) {
         const AbsValue x = f->mirror_x ? value.mirrored_in(*f->mirror_x) : value;

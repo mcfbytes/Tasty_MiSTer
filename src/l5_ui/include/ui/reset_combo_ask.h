@@ -20,6 +20,9 @@ namespace mister::ui {
             return proto::ResetEdge::kbd_combo(true);
         case app::input::KeyIntent::Key:
         case app::input::KeyIntent::IniSwitch:
+        case app::input::KeyIntent::KeepPicture:
+        case app::input::KeyIntent::CancelPicture:
+        case app::input::KeyIntent::HotkeyRepeat:
             break;
     }
     return std::nullopt;

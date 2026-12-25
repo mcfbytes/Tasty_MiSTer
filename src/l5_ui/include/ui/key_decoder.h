@@ -40,6 +40,8 @@ public:
 
     void reset() noexcept;
 
+    void menu_release_withheld() noexcept;
+
     std::optional<UiEvent> pop() noexcept;
 
     void set_ini_select_mode(bool on) noexcept { ini_select_ = on; }
@@ -49,6 +51,10 @@ public:
     void set_repeat_all(bool on) noexcept { repeat_all_ = on; }
 
     bool repeat_all() const noexcept { return repeat_all_; }
+
+    void set_repeat_steps(bool on) noexcept { repeat_steps_ = on; }
+
+    void set_menu_on_press(bool on) noexcept { menu_on_press_ = on; }
 
     bool pending() const noexcept { return !ring_.empty() || db_pending_.has_value(); }
 
@@ -114,6 +120,8 @@ private:
     void note_modifier_(proto::KeyCode code) noexcept;
     [[nodiscard]] UiButtonMask held_mods_() const noexcept;
 
+    std::optional<UiEvent> menu_edge_(std::optional<UiEvent> ev, bool first) noexcept;
+
     std::optional<UiEvent> deliver_(
         proto::KeyCode code,
         os::RawMonotonicClock::time_point now,
@@ -129,6 +137,9 @@ private:
     KeyRing ring_;
     bool ini_select_ = false;
     bool repeat_all_ = false;
+    bool repeat_steps_ = false;
+    bool menu_on_press_ = false;
+    bool menu_spent_ = false;
     infra::EnumSet<ModKey> mod_down_{};
     infra::Tally dropped_{};
 

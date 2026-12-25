@@ -12,6 +12,7 @@
 #include "ui/controller_port.h"
 #include "ui/device_faces.h"
 #include "ui/input_code_names.h"
+#include "ui/key_decoder.h"
 #include "ui/page_context.h"
 #include "ui/ui_event.h"
 
@@ -25,6 +26,12 @@ constexpr std::string_view kKeysFooter = "Back: Save with these keys";
 
 constexpr app::hd::StepNumber kChordStep{1};
 constexpr app::hd::StepNumber kKeysStep{2};
+
+constexpr UiButtonMask kLeaveKeys{UiEvent::Menu | UiEvent::Back};
+
+[[nodiscard]] bool leaves_page(svc::EvdevCode typed) noexcept {
+    return KeyDecoder::decode(typed.wire_key().with_release(), false).intersects(kLeaveKeys);
+}
 
 }
 
@@ -84,7 +91,8 @@ void HdAdvancedCapturePage::take_(
 ) {
     const bool foreign = phase_ == Phase::Chord && hit.key != spec_.device;
     const bool seen = std::ranges::find(codes_, hit.code) != codes_.end();
-    if (!foreign && !seen) {
+    const bool ending = phase_ == Phase::Keys && leaves_page(hit.typed);
+    if (!foreign && !seen && !ending) {
         codes_.push_back(hit.code);
         last_code_ = now;
     }
@@ -136,7 +144,7 @@ Transition HdAdvancedCapturePage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(HdAdvancedCapturePage);
     if (phase_ == Phase::Done)
         return Transition::pop();
-    if (!ev.buttons.intersects({UiEvent::Menu | UiEvent::Back}))
+    if (!ev.buttons.intersects(kLeaveKeys))
         return Transition{};
 
     if (phase_ == Phase::Keys)

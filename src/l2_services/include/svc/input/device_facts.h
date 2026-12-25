@@ -29,6 +29,8 @@ struct DeviceFacts {
         return DeviceSlot::at(bind) == self;
     }
 
+    [[nodiscard]] bool same_node_as(const DeviceFacts& other) const noexcept;
+
     void inherit_identity_from(const DeviceFacts& src);
 };
 

@@ -335,6 +335,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::SystemDeveloper, K::FbTerminal),
     R::of_key(G::SystemDeveloper, K::Debug),
     R::of_key(G::SystemDeveloper, K::LogFileEntry),
+    R::of_key(G::SystemDeveloper, K::Api),
     R::of_key(G::SystemDeveloper, K::FbSize),
     R::of_view(G::SystemDeveloper, StatusPane::LinkHealth, "Link health"),
     R::of_view(G::SystemDeveloper, StatusPane::MenuRenderer, "Menu renderer"),

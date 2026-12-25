@@ -11,10 +11,6 @@ bool InputEpoll::readd(int fd) noexcept {
     return true;
 }
 
-Ex<void> InputEpoll::add(int fd) noexcept {
-    return epoll_.add(fd);
-}
-
 void InputEpoll::remove(int fd) noexcept {
     epoll_.remove(fd);
 }

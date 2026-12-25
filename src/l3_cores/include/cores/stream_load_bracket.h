@@ -36,8 +36,6 @@ public:
     StreamLoadBracket& operator=(const StreamLoadBracket&) = delete;
     ~StreamLoadBracket();
 
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> piece);
-
     [[nodiscard]] Ex<std::span<const std::uint8_t>> write_taken(
         std::span<const std::uint8_t> piece
     );

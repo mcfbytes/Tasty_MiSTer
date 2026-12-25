@@ -26,15 +26,6 @@ std::optional<SaveStateName> SaveStateName::of(const SaveTarget& target) {
     return SaveStateName{std::string(dir), std::move(basename)};
 }
 
-std::string SaveStateName::dir() const {
-    std::string out;
-    out.reserve(kSaveStateRoot.size() + subdir.size() + 1u);
-    out.append(kSaveStateRoot);
-    out.push_back('/');
-    out.append(subdir);
-    return out;
-}
-
 std::string SaveStateName::path(StateSlot slot) const {
     std::string out;
     out.reserve(kSaveStateRoot.size() + subdir.size() + stem.size() + kPathSlack);

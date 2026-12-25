@@ -88,10 +88,6 @@ public:
 
     [[nodiscard]] Ex<void> cd(std::string_view pick, const proto::StatusWord& status);
 
-    [[nodiscard]] Ex<std::uint32_t> add_entry(const RomsetFile& e);
-
-    [[nodiscard]] Ex<void> flush_crom();
-
     struct Result {
         LoadPlan plan;
         WalkTally tally;
@@ -114,6 +110,9 @@ private:
     [[nodiscard]] std::string home_dir(std::string_view dir) const;
     [[nodiscard]] Ex<void> frame_save(std::string_view pick);
 
+    [[nodiscard]] Ex<std::uint32_t> add_entry(const RomsetFile& e);
+
+    [[nodiscard]] Ex<void> flush_crom();
     [[nodiscard]] Ex<RowIx> add_row(std::string_view path, RowDest dest);
     [[nodiscard]] Ex<std::uint32_t> add_crom(const RomsetFile& e);
     [[nodiscard]] Ex<std::uint32_t> add_rom(
@@ -568,22 +567,6 @@ Ex<LoadPlan> NeoGeoLoader::plan(const LoadAsk& ask, const proto::StatusWord& sta
     walked_ = took.tally;
     if (!r)
         return std::unexpected(r.error());
-    return std::move(took.plan);
-}
-
-Ex<LoadPlan> NeoGeoLoader::plan_romset(std::span<const neogeo::RomsetFile> entries) {
-    neogeo::PlanWalk walk(*vfs_, profile_, paths_, save_);
-    const Ex<void> walked = [&]() -> Ex<void> {
-        for (const neogeo::RomsetFile& e : entries) {
-            if (auto r = walk.add_entry(e); !r)
-                return std::unexpected(r.error());
-        }
-        return walk.flush_crom();
-    }();
-    neogeo::PlanWalk::Result took = walk.take();
-    walked_ = took.tally;
-    if (!walked)
-        return std::unexpected(walked.error());
     return std::move(took.plan);
 }
 

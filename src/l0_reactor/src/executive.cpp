@@ -41,10 +41,6 @@ constexpr std::uint64_t ep_tag(FdKind k, std::uint32_t idx) noexcept {
 
 }
 
-Ex<Executive> Executive::create(xthread::RtStats& stats) {
-    return create(stats, Wiring{});
-}
-
 Ex<Executive> Executive::create(xthread::RtStats& stats, const Wiring& wiring) {
     Executive ex{stats, wiring};
 

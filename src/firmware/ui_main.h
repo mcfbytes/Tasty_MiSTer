@@ -98,6 +98,7 @@ public:
             save_state,
             card_writes,
             game_id,
+            api,
             owner,
             kCount,
         };
@@ -129,6 +130,8 @@ public:
         infra::OptRef<app::launcher::LauncherScreen> launcher_screen{};
 
         infra::OptRef<xthread::ICoworker> terminal{};
+
+        infra::OptRef<xthread::ICoworker> api_desk{};
         infra::OptRef<app::IUiRoundPort> ui_round{};
 
         infra::OptRef<app::input::MenuKeyInbox> menu_keys{};

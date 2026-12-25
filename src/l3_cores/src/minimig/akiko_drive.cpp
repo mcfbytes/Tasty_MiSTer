@@ -2,6 +2,8 @@
 #include "cores/minimig/akiko_drive.h"
 
 #include <algorithm>
+#include <functional>
+#include <utility>
 #include <vector>
 
 #include "cores/minimig/cd_bridge.h"
@@ -109,9 +111,10 @@ void AkikoDrive::forget() noexcept {
     active_ = false;
     disc_.reset();
     save_path_ = {};
-    save_dirty_observed_ = false;
-    save_load_failed_ = false;
-    flush_to_.reset();
+    unsaved_ = false;
+    store_to_.reset();
+    read_out_.reset();
+    read_again_at_ = {};
     verify_due_.reset();
     save_load_ = SaveLoad::Settled;
     pending_ = Pending::None;
@@ -140,12 +143,13 @@ void AkikoDrive::bind(std::optional<CdDisc> disc, std::string_view path) noexcep
     if (next == save_path_)
         return;
 
-    if (!save_path_.empty() && save_dirty_observed_)
-        flush_to_ = save_path_;
+    if (!store_to_ && !save_path_.empty())
+        store_to_ = save_load_ == SaveLoad::Settled ? save_path_ : SavePath{};
+
+    if (!store_to_)
+        unsaved_ = status_.akiko_nvram_dirty();
     save_path_ = next;
     verify_due_.reset();
-    save_dirty_observed_ = false;
-    save_load_failed_ = false;
     save_load_ = save_path_.empty() ? SaveLoad::Settled : SaveLoad::Owed;
 }
 
@@ -155,6 +159,10 @@ void AkikoDrive::on_status(CdStatus status) noexcept {
     counter_.reset();
     tally_.status = status.word;
     tally_.passes.add();
+    if (status.akiko_nvram_dirty())
+        unsaved_ = true;
+    else if (read_out_)
+        read_out_->seen_down = true;
     const GuestResets resets = status.guest_resets();
     if (resets.counted())
         counts_resets_ = true;
@@ -164,6 +172,7 @@ void AkikoDrive::on_status(CdStatus status) noexcept {
         return;
     tally_.resets.add();
     guest_reset_();
+    read_again_at_ = {};
 
     if (save_load_ == SaveLoad::Unproven)
         save_load_ = SaveLoad::Owed;
@@ -173,6 +182,8 @@ void AkikoDrive::on_command(std::span<const std::byte> bytes) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
     if (bytes.empty())
         return;
+    if (read_out_)
+        read_out_->guest_ran = true;
     if (commands_.full()) {
         tally_.refused.add();
         return;
@@ -190,8 +201,9 @@ void AkikoDrive::on_sector_counter(akiko::SectorCounter counter) noexcept {
 
 void AkikoDrive::on_osd(bool shown) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
-    if (shown && !osd_was_shown_ && status_.akiko_nvram_dirty())
-        osd_edge_ = true;
+
+    if (shown && !osd_was_shown_ && unsaved_ && !store_to_ && save_load_ == SaveLoad::Settled)
+        store_to_ = save_file_();
     osd_was_shown_ = shown;
 }
 
@@ -285,7 +297,7 @@ proto::DiskAct AkikoDrive::owed(BulkBytes bulk) noexcept {
     }
     if (subcode_owed_) {
         const akiko::Subcode sub = *std::exchange(subcode_owed_, std::nullopt);
-        return written_(cd_bus::write_bytes(cd_bridge::kAkikoSubcode, sub, bulk));
+        return cd_bus::write_bytes(cd_bridge::kAkikoSubcode, sub, bulk).ending();
     }
 
     if (!reply_owed_ || status_.akiko_rx_busy())
@@ -313,14 +325,6 @@ proto::DiskAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
     }
     if (proto::DiskAct a = pushes_(now, bulk); !is_none(a))
         return a;
-
-    if (status_.akiko_nvram_dirty())
-        save_dirty_observed_ = true;
-    if (std::exchange(osd_edge_, false) && !(save_load_failed_ && !save_path_.empty()))
-        return dump_(
-            Dump::Save,
-            save_path_.empty() ? cd32_shared_save_path().view() : save_path_.view()
-        );
     if (proto::DiskAct a = notices_(now, bulk); !is_none(a))
         return a;
 
@@ -347,6 +351,8 @@ std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexc
         sooner(arrival_at_);
     if (verify_due_)
         sooner(*verify_due_);
+    if (store_to_ && !read_out_)
+        sooner(read_again_at_);
     if (initialized_ == akiko::Handshake::Identified && toc_.dripping())
         sooner(spinning_up_(now) ? spun_up_at_ : toc_last_ ? *toc_last_ + kTocPeriod : now);
     if (!commands_.empty())
@@ -359,9 +365,11 @@ std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexc
 }
 
 proto::DiskAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
-    if (flush_to_) {
-        const SavePath to = *std::exchange(flush_to_, std::nullopt);
-        return dump_(Dump::Flush, to.view());
+
+    if (store_to_) {
+        const proto::DiskAct read = store_(now);
+        if (store_to_)
+            return read;
     }
 
     if (save_load_ == SaveLoad::Owed && mounted_()) {
@@ -379,10 +387,8 @@ proto::DiskAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
                 return a;
         }
     }
-    if (verify_due_ && now >= *verify_due_) {
-        verify_due_.reset();
-        return dump_(Dump::Verify, verify_path_.view());
-    }
+    if (verify_due_ && now >= *verify_due_)
+        return dump_(Dump::Verify);
     return {};
 }
 
@@ -758,29 +764,24 @@ proto::DiskAct AkikoDrive::load_nvram_(
     Instant now,
     BulkBytes bulk
 ) noexcept {
-    if (!vfs_.probe().file_exists(path)) {
-        save_load_failed_ = false;
+    verify_due_.reset();
+    if (!vfs_.probe().file_exists(path))
         return {};
-    }
     const std::optional<std::vector<std::byte>> image = read_exact(vfs_, path, kNvramBytes);
     if (!image) {
 
-        auto any = svc::read_bounded(vfs_, path, kNvramBytes + 1);
-        save_load_failed_ = !any;
-        if (!any)
+        if (!svc::read_bounded(vfs_, path, kNvramBytes + 1))
             save_load_ = SaveLoad::Unproven;
         return {};
     }
-    save_load_failed_ = false;
     save_load_ = SaveLoad::Unproven;
     (void)verify_path_.assign(path);
     verify_due_ = now + kVerifyAfter;
     return written_(cd_bus::write_words(cd_bridge::kAkikoNvram, *image, bulk));
 }
 
-proto::DiskAct AkikoDrive::dump_(Dump why, std::string_view path) noexcept {
+proto::DiskAct AkikoDrive::dump_(Dump why) noexcept {
     dump_for_ = why;
-    (void)dump_path_.assign(path);
     pending_ = Pending::NvramDump;
     return cd_bus::read_bytes(cd_bridge::kAkikoNvram, infra::ByteCount{kNvramBytes});
 }
@@ -788,21 +789,75 @@ proto::DiskAct AkikoDrive::dump_(Dump why, std::string_view path) noexcept {
 void AkikoDrive::dumped_(std::span<const std::byte> image) noexcept {
     switch (dump_for_) {
         case Dump::Verify: {
+
+            if (!std::exchange(verify_due_, std::nullopt) || save_load_ != SaveLoad::Unproven)
+                return;
             const std::optional<std::vector<std::byte>> expected = read_exact(
                 vfs_,
-                dump_path_.view(),
+                verify_path_.view(),
                 kNvramBytes
             );
-            save_load_failed_ = !expected || !std::ranges::equal(*expected, image);
-            if (!save_load_failed_ && save_load_ == SaveLoad::Unproven)
-                save_load_ = SaveLoad::Settled;
+            if (!expected || !std::ranges::equal(*expected, image))
+                return;
+            save_load_ = SaveLoad::Settled;
+            unsaved_ = false;
             return;
         }
-        case Dump::Save:
-        case Dump::Flush:
-            (void)save_(dump_path_.view(), image);
+        case Dump::Store:
+            read_out_.emplace(
+                NvramRead{.resets = status_.guest_resets(), .dirty = status_.akiko_nvram_dirty()}
+            );
+            std::ranges::copy(image, read_out_->image.begin());
             return;
     }
+}
+
+SavePath AkikoDrive::save_file_() const noexcept {
+    return save_path_.empty() ? cd32_shared_save_path() : save_path_;
+}
+
+AkikoDrive::Answer AkikoDrive::judged_() const noexcept {
+    if (!read_out_ || read_out_->resets != status_.guest_resets())
+        return Answer::Cut;
+
+    const bool doubted = !read_out_->dirty
+        && std::ranges::adjacent_find(read_out_->image, std::not_equal_to{})
+            == read_out_->image.end();
+    const bool written = status_.akiko_nvram_dirty();
+    if (!doubted)
+        return written ? Answer::Cut : Answer::Whole;
+    if (!counts_resets_)
+        return written ? Answer::Cut : Answer::Doubted;
+
+    if (written && store_to_ == save_file_())
+        return Answer::Cut;
+
+    const bool wrote_since = written && read_out_->seen_down;
+    return read_out_->guest_ran || wrote_since ? Answer::Whole : Answer::Doubted;
+}
+
+proto::DiskAct AkikoDrive::store_(Instant now) noexcept {
+    const SavePath to = *store_to_;
+    const bool owed = to.empty() ? status_.akiko_nvram_dirty() : unsaved_;
+    const Answer answer = judged_();
+    if (owed && answer == Answer::Cut) {
+        read_out_.reset();
+        if (now < read_again_at_)
+            return {};
+        read_again_at_ = now + kReadAgain;
+        return dump_(Dump::Store);
+    }
+
+    if (owed && answer == Answer::Doubted && counts_resets_)
+        return {};
+    const bool stored = !owed || (answer == Answer::Whole && save_(to.view(), read_out_->image));
+
+    if (stored || to != save_file_())
+        unsaved_ = status_.akiko_nvram_dirty();
+    store_to_.reset();
+    read_out_.reset();
+    read_again_at_ = {};
+    return {};
 }
 
 bool AkikoDrive::save_(std::string_view path, std::span<const std::byte> image) noexcept {

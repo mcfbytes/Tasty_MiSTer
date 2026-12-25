@@ -342,6 +342,12 @@ struct EvdevCode {
         };
     }
 
+    [[nodiscard]] constexpr std::optional<EvdevCode> emu_axis() const noexcept {
+        if (v < kKeyEmuBase)
+            return std::nullopt;
+        return EvdevCode{static_cast<std::uint16_t>((v - kKeyEmuBase) >> 1u)};
+    }
+
     template <std::size_t Count>
     [[nodiscard]] constexpr bool is_axis_of() const noexcept {
         return v < Count;
@@ -586,6 +592,8 @@ struct Vid {
 
     [[nodiscard]] infra::HexText text() const noexcept { return infra::HexText{v}; }
 
+    [[nodiscard]] constexpr bool is_odd() const noexcept { return (v & 1u) != 0u; }
+
     [[nodiscard]] constexpr std::array<std::uint8_t, 2> bytes_le() const noexcept {
         constexpr unsigned kByteBits = 8;
         return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> kByteBits)};
@@ -617,6 +625,8 @@ struct Pid {
     std::uint16_t v = 0;
 
     [[nodiscard]] infra::HexText text() const noexcept { return infra::HexText{v}; }
+
+    [[nodiscard]] constexpr bool is_odd() const noexcept { return (v & 1u) != 0u; }
 
     [[nodiscard]] constexpr std::array<std::uint8_t, 2> bytes_le() const noexcept {
         constexpr unsigned kByteBits = 8;
@@ -769,6 +779,14 @@ struct CoreVolume {
     [[nodiscard]] constexpr CoreVolume attenuation_only() const noexcept {
         return CoreVolume{static_cast<std::uint8_t>(v & kAttenMask)};
     }
+
+    [[nodiscard]] constexpr proto::Attenuation attenuation() const noexcept {
+        return proto::Attenuation{attenuation_only().v};
+    }
+
+    [[nodiscard]] constexpr bool boosted() const noexcept { return (v & kBoostMask) != 0; }
+
+    [[nodiscard]] constexpr bool boosted_most() const noexcept { return (v & kBoostMax) != 0; }
 
     [[nodiscard]] constexpr std::uint8_t attenuation_over(std::uint8_t master) const noexcept {
         return static_cast<std::uint8_t>(master + attenuation_only().v);

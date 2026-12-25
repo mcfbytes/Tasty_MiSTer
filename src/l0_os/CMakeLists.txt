@@ -62,6 +62,7 @@ add_library(mister_os_connect STATIC
   src/connect/socket_group.cpp
   src/connect/unix_dgram_socket.cpp
   src/connect/unix_stream_socket.cpp
+  src/connect/unix_stream_listener.cpp
   src/connect/wpa_ctrl.cpp
   src/connect/wpa_decode.cpp
   src/connect/dbus_auth.cpp
@@ -152,6 +153,7 @@ tasty_add_header_checks(tasty_os_types_header_checks LIB mister_os_types HEADERS
   os/path_buf.h
   os/raw_monotonic_clock.h
   os/screen_types.h
+  os/smart_battery.h
   os/stack_touch.h
   os/timespec.h
   os/types.h
@@ -189,6 +191,8 @@ tasty_add_header_checks(tasty_os_connect_header_checks LIB mister_os_connect HEA
   os/connect/socket_group.h
   os/connect/unix_dgram_socket.h
   os/connect/unix_stream_socket.h
+  os/connect/unix_stream_listener.h
+  os/connect/user_id.h
   os/connect/wpa_ctrl.h
   os/connect/wpa_event.h
   os/connect/wpa_network_list.h

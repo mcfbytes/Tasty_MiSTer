@@ -44,6 +44,7 @@ public:
     ) noexcept;
 
     [[nodiscard]] MountState bind(proto::DiskUnit unit, std::string_view path) noexcept override;
+    [[nodiscard]] bool read_only(proto::DiskUnit unit) const noexcept override;
     [[nodiscard]] proto::DiskAct start(
         const proto::user_io::PollFrame& block,
         std::span<std::byte, proto::kDiskActBytes> bytes

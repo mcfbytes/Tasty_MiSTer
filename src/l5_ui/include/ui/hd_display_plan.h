@@ -39,7 +39,6 @@ public:
     void refresh(const SystemFacts& facts, const SessionFacts& session) override;
     Footnote footnote(const IRow& focused) const override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
     Shown shown(svc::SettingId id) const override;
     void step(svc::SettingId id, CycleDir dir) override;
@@ -68,7 +67,6 @@ private:
     OsdStylePreference& style_;
     SettingAccess access_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
     HdMenuOffAction menu_off_{*this};
     HdAskRow style_row_;
 

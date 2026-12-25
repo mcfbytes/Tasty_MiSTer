@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "app/dip_cell.h"
@@ -12,6 +13,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "ui/osd_renderer.h"
 #include "ui/page.h"
 #include "svc/types.h"
 
@@ -58,8 +60,6 @@ public:
         return refusals_;
     }
 
-    infra::Tally commands_published() const noexcept { return published_; }
-
 private:
     RowIndex reset_row() const noexcept { return row_after(RowCount::of(table_->labels.count)); }
 
@@ -68,13 +68,14 @@ private:
     void push_op(const A& op);
     void track_viewport() noexcept;
 
+    [[nodiscard]] std::optional<Glyph> leftchar_of(RowIndex at, RowCount height) const noexcept;
+
     const app::DipTable* table_;
     infra::OptRef<app::UiRequestRing> asks_{};
     infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
     RowIndex sel_{};
     RowIndex first_row_{};
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

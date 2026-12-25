@@ -13,6 +13,7 @@
 #include "ui/page_context.h"
 #include "ui/page_row.h"
 #include "ui/page_walk.h"
+#include "ui/row_cx.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -23,13 +24,17 @@ constexpr char kStipple = '\x0b';
 constexpr char kXorChar = '\x0c';
 
 constexpr std::string_view kTitle = "Misc. Options";
+constexpr std::string_view kInfoText = "         Information";
 constexpr std::string_view kConfigText = " Config:";
 constexpr std::string_view kExitText = "            exit";
 
 constexpr std::string_view kConfigLabel = "Config";
 constexpr std::string_view kExitLabel = "Exit";
 
+constexpr proto::OsdRow kInfoRow{1};
 constexpr proto::OsdRow kConfigRow{10};
+constexpr proto::OsdRow kCoreVolumeRow{12};
+constexpr proto::OsdRow kGlobalVolumeRow{13};
 constexpr proto::OsdRow kExitRow{15};
 
 struct ItemRow {
@@ -39,6 +44,8 @@ struct ItemRow {
 
 constexpr std::array<ItemRow, infra::ordinal(MiscItem::Exit) + 1> kItemRows{{
     {MiscItem::Config, kConfigRow},
+    {MiscItem::CoreVolume, kCoreVolumeRow},
+    {MiscItem::GlobalVolume, kGlobalVolumeRow},
     {MiscItem::Exit, kExitRow},
 }};
 
@@ -66,11 +73,34 @@ void MiscPage::on_enter(PageContext& ctx) {
     asks_ = ctx.ui_requests;
     choice_ = ini_.sample().value.active;
     sel_ = MiscItem::Exit;
+    core_volume_.reset();
+    global_volume_.reset();
+    if (ctx.audio) {
+        core_volume_.emplace(*ctx.audio);
+        global_volume_.emplace(*ctx.audio);
+    }
+    box_.open(ctx);
+}
+
+Transition MiscPage::on_tick(PageContext& ctx) {
+    TASTY_SEAT_BODY(MiscPage);
+    box_.tick(ctx);
+    return Transition{};
+}
+
+bool MiscPage::shows_(MiscItem item) const {
+    if (item == MiscItem::CoreVolume)
+        return core_volume_.has_value();
+    if (item == MiscItem::GlobalVolume)
+        return global_volume_.has_value();
+    return true;
 }
 
 MiscPage::Shown MiscPage::shown_items_() const {
     Shown o;
     for (const ItemRow& r : kItemRows) {
+        if (!shows_(r.item))
+            continue;
         o.count.slot_after(o.items) = r.item;
         o.count += kOneRow;
     }
@@ -102,12 +132,16 @@ void MiscPage::set_selection(RowIndex i) {
     const Shown o = shown_items_();
     if (const infra::OptRef<const MiscItem> item = o.view().find(i))
         sel_ = *item;
+
+    if (selected_() != MiscItem::Config)
+        choice_ = ini_.sample().value.active;
 }
 
 PageFacts MiscPage::facts() const {
     TASTY_SEAT_BODY(MiscPage);
     PageFacts f = kDefaultPageFacts;
     f.osd_rows = kFullOsdRows;
+    f.wake_every_round = true;
     return f;
 }
 
@@ -147,18 +181,24 @@ std::string MiscPage::row_text(proto::OsdRow row) const {
     TASTY_SEAT_BODY(MiscPage);
     if (row == kExitRow)
         return std::string{kExitText};
+    if (row == kInfoRow)
+        return std::string{kInfoText};
+    if (row == kCoreVolumeRow && core_volume_)
+        return core_volume_->classic_text();
+    if (row == kGlobalVolumeRow && global_volume_)
+        return global_volume_->classic_text();
     if (row != kConfigRow)
-        return {};
+        return box_.row_text(row);
 
     const app::IniCell::Sample s = ini_.sample();
     const svc::IniCatalog& cat = s.value;
-    const svc::IniChoice active = cat.active;
+    const svc::IniChoice shown = selected_() == MiscItem::Config ? choice_ : cat.active;
 
     std::string text{kConfigText};
     bool selected_before = false;
     for (const svc::IniChoice c : kChoices) {
         const bool en = present(c);
-        const bool selected = en && c == active;
+        const bool selected = en && c == shown;
         if (selected)
             text.push_back(kXorChar);
         text.push_back(' ');
@@ -189,6 +229,14 @@ app::hd::PageDescription::Row MiscPage::hd_row_(MiscItem item) const {
             (void)r.value.assign(ini_.sample().value.index.label_for(choice_));
             r.steps = true;
             break;
+        case MiscItem::CoreVolume:
+            if (core_volume_)
+                r = core_volume_->describe(RowCx{});
+            break;
+        case MiscItem::GlobalVolume:
+            if (global_volume_)
+                r = global_volume_->describe(RowCx{});
+            break;
         case MiscItem::Exit:
             r.kind = Kind::Action;
             (void)r.label.assign(kExitLabel);
@@ -207,7 +255,9 @@ bool MiscPage::walk(PageWalk& out) const {
     (void)out.window(selection(), shown_items_().count);
     for (const RowIndex r : rows(height)) {
         const OsdRow at = osd_row_at(r.before());
-        const std::optional<MiscItem> item = item_at(at);
+        std::optional<MiscItem> item = item_at(at);
+        if (item && !shows_(*item))
+            item.reset();
         const bool live = item.has_value();
         ClassicMarks marks{};
         marks.inverted = live && *item == sel;
@@ -243,9 +293,30 @@ Transition MiscPage::handle(const UiEvent& ev) {
             switch_to_();
         return Transition{};
     }
+
+    if (const infra::OptRef<IRow> volume = volume_row_(sel)) {
+        if (ev.buttons.intersects({UiEvent::Right | UiEvent::Plus}))
+            return volume->step(CycleDir::Next, RowCx{});
+        if (ev.buttons.intersects({UiEvent::Left | UiEvent::Minus}))
+            return volume->step(CycleDir::Back, RowCx{});
+        if (ev.buttons.intersects({UiEvent::Select}))
+            return volume->select(RowCx{});
+        return Transition{};
+    }
     if (ev.buttons.intersects({UiEvent::Select}))
         return Transition::leave();
+
+    if (ev.buttons.intersects({UiEvent::Right}))
+        return Transition::core_root();
     return Transition{};
+}
+
+infra::OptRef<IRow> MiscPage::volume_row_(MiscItem item) {
+    if (item == MiscItem::CoreVolume && core_volume_)
+        return infra::OptRef<IRow>{*core_volume_};
+    if (item == MiscItem::GlobalVolume && global_volume_)
+        return infra::OptRef<IRow>{*global_volume_};
+    return {};
 }
 
 void MiscPage::switch_to_() {

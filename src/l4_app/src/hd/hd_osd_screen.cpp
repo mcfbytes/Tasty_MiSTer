@@ -366,7 +366,10 @@ HdPresence HdOsdScreen::presence(const HdPresenceFacts& facts) const noexcept {
         return HdPresence::absent(HdAbsence::NoSink);
     if (tenant_holds_())
         return HdPresence::absent(HdAbsence::Tenant);
-    if (!fit_surface(w_.fb.region_bytes(), surface_ask_().out, w_.fb.scanout_caps(), under_))
+    const OutputSize out = surface_ask_().out;
+    if (out.empty())
+        return HdPresence::absent(HdAbsence::NoMode);
+    if (!fit_surface(w_.fb.region_bytes(), out, w_.fb.scanout_caps(), under_))
         return HdPresence::absent(HdAbsence::DoesNotFit);
     if (const auto fault = hd_renderer_fault(status_))
         return HdPresence::faulted(*fault);

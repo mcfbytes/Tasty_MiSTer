@@ -49,20 +49,12 @@ void SessionMachine::advise(const Event::ProgressUpdate& a, infra::ErrorSite sit
     events_.push(a, Event::Head{site, {}, kUncaused});
 }
 
-void SessionMachine::close(const Event::SessionFailed& a, infra::ErrorSite site) {
-    events_.push(a, Event::Head{site, {}, tag_});
-}
-
 void SessionMachine::close(const Event::CoreLoaded& a, infra::ErrorSite site) {
     events_.push(a, Event::Head{site, {}, tag_});
 }
 
 void SessionMachine::close(const Event::ConfStrOnlySession& a, infra::ErrorSite site) {
     events_.push(a, Event::Head{site, {}, tag_});
-}
-
-void SessionMachine::echo(const Event::InfoRequest& a, infra::ErrorSite site, CorrelationTag tag) {
-    events_.push(a, Event::Head{site, {}, tag});
 }
 
 }

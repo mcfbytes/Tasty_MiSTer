@@ -13,13 +13,13 @@ inline constexpr std::array<FileSlot, 2> kC128Slots{{
      .extensions = "D64G64D71G71D81T64",
      .label = "Mount #8",
      .writable = true,
-     .role = SlotRole::Save,
+     .role = SlotRole::Drive,
      .mount_index_form = MountIndexForm::ImageCaps},
     {.index = IoIndex{1},
      .extensions = "D64G64D71G71D81T64",
      .label = "Mount #9",
      .writable = true,
-     .role = SlotRole::Save,
+     .role = SlotRole::Drive,
      .mount_index_form = MountIndexForm::ImageCaps},
 }};
 

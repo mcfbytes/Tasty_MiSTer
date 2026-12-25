@@ -92,11 +92,6 @@ infra::Tally HdMediaPlan::refusals() const noexcept {
     return refusals_;
 }
 
-infra::Tally HdMediaPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdMediaPlan);
-    return published_;
-}
-
 app::hd::PageDescription::Row HdMediaPlan::slot_row_(
     const OptionItem& it,
     proto::FileRowId row
@@ -126,7 +121,6 @@ Transition HdMediaPlan::save_memory_() {
         refusals_.add();
         return Transition{};
     }
-    published_.add();
     save_asked_ = true;
     return Transition{};
 }

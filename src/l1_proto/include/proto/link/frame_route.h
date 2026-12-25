@@ -2,9 +2,13 @@
 #pragma once
 
 #include "hal/spi_transport.h"
+#include "infra/error.h"
 #include "infra/opt_ref.h"
+#include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/link/capture_frame.h"
 #include "proto/link/frame_lane.h"
+#include "proto/link/frame_ticket.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link_frame.h"
 #include "proto/link_sel.h"
@@ -32,7 +36,15 @@ public:
 
     [[nodiscard]] bool busy() const noexcept;
 
+    [[nodiscard]] bool drained() const noexcept;
+
     [[nodiscard]] bool takes(LinkSel sel, FioWordCount words) const noexcept;
+
+    [[nodiscard]] FrameTicket ticket() const noexcept;
+    [[nodiscard]] FramePlay play_of(FrameTicket ticket) const noexcept;
+
+    [[nodiscard]] bool captures() const noexcept;
+    [[nodiscard]] Ex<void> capture(const CaptureFrame& frame);
 
     void suspend() noexcept;
     void resume() noexcept;

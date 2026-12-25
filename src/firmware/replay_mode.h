@@ -223,7 +223,6 @@ private:
     std::optional<ReturnHome> home_{};
 };
 
-[[nodiscard]] const std::atomic<int>& tasty_owner_stop_flag() noexcept;
 void tasty_arm_owner_signals() noexcept;
 
 }

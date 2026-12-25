@@ -11,9 +11,19 @@ void JoyLevelEmitter::publish(bool muted, svc::InputGates gates) {
     const infra::Tally binds = pads_.binds();
     const bool rebound = binds != binds_seen_;
     binds_seen_ = binds;
-    if (reset_seen_.take(edge_reset_) || rebound) {
-        for (PlayerLevel& level : levels_)
+    const bool reset = reset_seen_.take(edge_reset_);
+    if (reset || rebound) {
+        for (PlayerLevel& level : levels_) {
             level.posted = {};
+
+            if (reset)
+                level.zero_armed = true;
+        }
+    }
+
+    if (wm_gates_.osd_visible && !gates.osd_visible) {
+        for (PlayerLevel& level : levels_)
+            level.rest_owed = true;
     }
     wm_gates_ = gates;
     const bool grabbed = gates.grabbed;
@@ -37,6 +47,11 @@ void JoyLevelEmitter::publish(bool muted, svc::InputGates gates) {
             level.armed_mask = mask;
             level.armed_autofire = rated;
             level.zero_armed = true;
+        }
+        if (level.rest_owed && !muted && grabbed && !osd_visible) {
+            level.rest_owed = !level.posted.empty() && !pads_.emit(p, proto::PadMasks{});
+            if (!level.rest_owed)
+                level.posted = {};
         }
 
         if (!muted && grabbed && split.composed() != level.posted) {

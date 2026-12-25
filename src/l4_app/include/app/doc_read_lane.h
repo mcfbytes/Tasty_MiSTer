@@ -66,8 +66,6 @@ public:
 
     using Chan = xthread::LoanChannel<Slot, kDepth, SeatTag::Ui, SeatTag::Io>;
 
-    explicit DocReadLane(const svc::Vfs& vfs) noexcept;
-
     DocReadLane(const svc::Vfs& vfs, xthread::WakeFlag& io_wake) noexcept;
     DocReadLane(const DocReadLane&) = delete;
     DocReadLane& operator=(const DocReadLane&) = delete;

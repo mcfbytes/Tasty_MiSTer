@@ -27,7 +27,7 @@ void report(const char* what, const Error& e) {
         "mister: %s failed: Errc=%u site=%u detail=%u",
         what,
         static_cast<unsigned>(e.code),
-        static_cast<unsigned>(e.site),
+        infra::line_of(e.site),
         static_cast<unsigned>(e.detail)
     );
 

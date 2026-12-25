@@ -10,6 +10,7 @@
 #include "infra/prelude.h"
 #include "os/connect/bt_addr.h"
 #include "svc/input/device_identity.h"
+#include "svc/input/device_index_maps.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -51,11 +52,22 @@ struct RosterEntry {
     FixedStr<kRosterPathCap, StrFit::Clip> sysfs{};
     FixedStr<kRosterTextCap, StrFit::Clip> unique{};
 
+    FixedStr<kRosterTextCap, StrFit::Clip> stem{};
+    std::uint32_t unique_hash = 0;
+    bool unique_filenames = false;
+    bool mod = false;
+
+    svc::input::DeviceIndexMaps::KeyBits key_bits{};
+    svc::input::DeviceIndexMaps::AbsBits abs_bits{};
+
     [[nodiscard]] svc::input::DeviceIdentity identity() const {
         svc::input::DeviceIdentity out{};
         out.vid = vid;
         out.pid = pid;
-        out.id = std::string(id.view());
+        out.id = std::string(stem.view());
+        out.merge_id = std::string(id.view());
+        out.unique_hash = unique_hash;
+        out.unique_filenames = unique_filenames;
         return out;
     }
 };

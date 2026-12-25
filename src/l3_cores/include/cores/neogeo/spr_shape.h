@@ -26,10 +26,6 @@ struct WordCount {
         return std::vector<T>(v);
     }
 
-    [[nodiscard]] constexpr WordCount halfword_extent() const noexcept {
-        return WordCount{v == 0u ? 0u : (v << 1) - 1u};
-    }
-
     friend constexpr bool operator==(WordCount, WordCount) = default;
 };
 
@@ -38,12 +34,6 @@ class SprShape final : public IRomShape {
 
 public:
     void transform(std::span<std::uint8_t> piece) noexcept override;
-
-    void transform_skip(
-        std::span<const std::uint16_t> words,
-        std::span<std::uint16_t> out,
-        WordCount count
-    ) noexcept;
 
 private:
     std::vector<std::uint16_t> src_;

@@ -91,4 +91,8 @@ static_assert(
 );
 static_assert(kFloppyPoll.max_words() <= proto::link::tightest_round_budget_words());
 
+inline constexpr proto::user_io::PollFrameShape kFloppyRequestFrame{
+    {.opcode = hal::LinkWord{}, .keeps_command_reply = true, .select = proto::LinkSel::Fpga}
+};
+
 }

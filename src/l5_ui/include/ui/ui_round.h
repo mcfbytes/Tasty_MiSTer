@@ -53,6 +53,7 @@
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
 #include "ui/panel_buttons.h"
+#include "ui/document_launch.h"
 #include "ui/reader_launch.h"
 #include "ui/script_launch.h"
 #include "ui/ui_pass.h"
@@ -161,6 +162,7 @@ public:
         ctx_.launches.confirm = infra::OptRef<ConfirmLaunch>{confirm_launch_};
         ctx_.launches.entry = infra::OptRef<TextEntryLaunch>{entry_launch_};
         ctx_.launches.reader = infra::OptRef<ReaderLaunch>{reader_launch_};
+        ctx_.launches.document = infra::OptRef<DocumentLaunch>{document_launch_};
         ctx_.first_boot = infra::OptRef<FirstBootNotice>{first_boot_};
         ctx_.find = infra::OptRef<FindEntry>{find_entry_};
         ctx_.slot_starts = infra::OptRef<SlotStarts>{slot_starts_};
@@ -359,6 +361,7 @@ private:
     ConfirmLaunch confirm_launch_{};
     TextEntryLaunch entry_launch_{};
     ReaderLaunch reader_launch_{};
+    DocumentLaunch document_launch_{};
     FirstBootNotice first_boot_{};
     FindEntry find_entry_{};
     SlotStarts slot_starts_{};

@@ -39,7 +39,6 @@ public:
     [[nodiscard]] Ex<void> write_byte(std::uint8_t b) { return word(hal::LinkWord{b}); }
 
     [[nodiscard]] Ex<hal::LinkWord> read();
-    [[nodiscard]] Ex<hal::LinkHalves> read_dword();
 
     [[nodiscard]] Ex<hal::LinkWord> exchange(hal::LinkWord w);
 

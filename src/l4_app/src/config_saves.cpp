@@ -16,6 +16,7 @@
 
 #include "app/config_rel.h"
 #include "app/owner_push.h"
+#include "app/settings_acts.h"
 #include "app/stream_io.h"
 #include "cores/config_codec.h"
 #include "cores/config_slot_count.h"
@@ -124,10 +125,7 @@ void ConfigSaves::on(const UiRequest::ResetCoreDefaults&, const UiRequest::Head&
     const CorrelationTag tag = head.tag;
     const auto row = cores::find_core(negotiated_.core_name().view());
 
-    if (row
-        && (!row->profile.option_rows.empty()
-            || row->profile.suppress_reset_status_write
-            || (row->profile.config_codec && row->profile.settings_in_startup_slot))) {
+    if (row && settings_acts(row->profile) != SettingsActs::SaveAndReset) {
         publish_save_verdict_(false, tag);
         return;
     }
@@ -210,6 +208,7 @@ void ConfigSaves::publish_slot_previews() {
             cores::ConfigSlotCount::truncating(cores::kMaxConfigSlots)
         );
         preview_scratch_.count = count;
+        preview_scratch_.rules = codec->rules();
         count.for_each_slot([&](cores::ConfigSlot slot) {
             const std::vector<std::uint8_t> bytes = read_slot_(slot_rel(slot));
             if (!bytes.empty())

@@ -198,7 +198,7 @@ public:
 
     [[nodiscard]] cores::LoaderContext loader_context_();
 
-    [[nodiscard]] std::optional<std::unique_ptr<svc::IFile>> derive_(
+    [[nodiscard]] Ex<std::unique_ptr<svc::IFile>> derive_(
         const ContentRequest& req,
         std::unique_ptr<svc::IFile> raw,
         proto::FileSize size
@@ -292,6 +292,11 @@ private:
 
     [[nodiscard]] bool no_mount_in_flight_() const noexcept;
     void publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept;
+
+    [[nodiscard]] After fail_content_(const ContentRequest& req, Errc why) noexcept;
+    [[nodiscard]] After drop_content_(const ContentRequest& req) noexcept;
+    [[nodiscard]] Armed fail_arm_(const ContentRequest& req, Errc why) noexcept;
+    void publish_refusal_(const ContentRequest& req, Errc why) noexcept;
 
     void forecast_(proto::FileSize size, CorrelationTag tag) noexcept;
 

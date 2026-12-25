@@ -51,8 +51,6 @@ using ConfigCell = xthread::Telemetry<svc::ConfigSnapshot, SeatTag::Main>;
 
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept;
 
-[[nodiscard]] proto::ConfSwitches default_conf_switches() noexcept;
-
 [[nodiscard]] IdleKnobs idle_knobs_of(const svc::ConfigSnapshot& cfg) noexcept;
 
 [[nodiscard]] AutosaveKnobs autosave_knobs_of(const svc::ConfigSnapshot& cfg) noexcept;

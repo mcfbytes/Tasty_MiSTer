@@ -9,7 +9,6 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "os/connect/dbus_bus_name.h"
 #include "os/connect/dbus_object_path.h"
 #include "os/connect/dbus_wire_types.h"
 
@@ -44,12 +43,10 @@ public:
     [[nodiscard]] Ex<WireU64> u64() noexcept;
     [[nodiscard]] Ex<std::string_view> string() noexcept;
     [[nodiscard]] Ex<DbusObjectPath> object_path() noexcept;
-    [[nodiscard]] Ex<DbusBusName> bus_name() noexcept;
 
     [[nodiscard]] Ex<std::string_view> signature() noexcept;
 
     [[nodiscard]] Ex<void> skip_value(std::string_view signature) noexcept;
-    [[nodiscard]] Ex<void> skip(std::string_view signature) noexcept;
 
 private:
     [[nodiscard]] bool need(WireBytes bytes) noexcept;

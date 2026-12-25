@@ -28,9 +28,11 @@ struct BootArgs {
         return args;
     }
 
+    [[nodiscard]] bool names_core() const noexcept { return core[0] != '\0'; }
+
     [[nodiscard]] BootArgs or_home(hal::LinkStanding standing, const char* home) const noexcept {
         BootArgs args = *this;
-        if (args.core[0] == '\0' && standing == hal::LinkStanding::StandsBy)
+        if (!args.names_core() && standing == hal::LinkStanding::StandsBy)
             args.core = home;
         return args;
     }

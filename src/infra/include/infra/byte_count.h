@@ -36,11 +36,15 @@ struct ByteCount {
         return v <= buf.size();
     }
 
-    [[nodiscard]] constexpr bool divides(std::uint64_t n) const noexcept { return n % v == 0; }
+    [[nodiscard]] constexpr bool divides(std::uint64_t n) const noexcept {
+        return v == 0 ? n == 0 : n % v == 0;
+    }
 
     [[nodiscard]] constexpr std::string_view utf8_head_of(std::string_view text) const noexcept {
         return utf8_prefix(text, v);
     }
+
+    [[nodiscard]] constexpr bool divides(ByteCount n) const noexcept { return divides(n.v); }
 
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0; }
 

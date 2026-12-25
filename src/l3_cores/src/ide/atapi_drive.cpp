@@ -61,12 +61,6 @@ void AtapiDrive::remove() noexcept {
     play_ = Play{};
 }
 
-void AtapiDrive::power_on() noexcept {
-    TASTY_SEAT_BODY(AtapiDrive);
-    volumes_ = Volumes{};
-    swapped_ = false;
-}
-
 void AtapiDrive::bus_reset() noexcept {
     TASTY_SEAT_BODY(AtapiDrive);
     play_.state = PlayState::Stopped;

@@ -32,8 +32,4 @@ namespace mister::cores::neogeo {
     return (size + 63u) & ~63u;
 }
 
-[[nodiscard]] constexpr std::uint32_t skp_out_extent(std::uint32_t size) noexcept {
-    return size == 0u ? 0u : (size << 1) - 1u;
-}
-
 }

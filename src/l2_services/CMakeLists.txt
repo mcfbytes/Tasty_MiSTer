@@ -113,6 +113,7 @@ add_library(mister_svc_input STATIC
   src/input/input_rules.cpp
   src/input/input_rules_cell.cpp
   src/input/input_service.cpp
+  src/input/jamma_panel.cpp
   src/input/joy_plan.cpp
   src/input/key_layer.cpp
   src/input/map_codec.cpp
@@ -175,6 +176,7 @@ add_library(mister_svc_video STATIC
   src/video/filter_store.cpp
   src/video/gamma_curve.cpp
   src/video/shadow_mask.cpp
+  src/video/picture_place.cpp
   src/video/shadow_mask_cfg.cpp
   src/video/video_preset.cpp
   src/video/modeline.cpp
@@ -191,7 +193,7 @@ add_library(mister_svc_video STATIC
 target_link_libraries(mister_svc_video
   PUBLIC mister_svc mister_proto_link
   PRIVATE tasty_options)
-target_link_libraries(mister_svc_video PUBLIC mister_hal_types mister_infra mister_os mister_proto)
+target_link_libraries(mister_svc_video PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os mister_proto)
 
 find_package(ZLIB REQUIRED)
 target_link_libraries(mister_svc PRIVATE ZLIB::ZLIB)
@@ -450,6 +452,8 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/spinner_policy.h
   svc/input/device_report.h
   svc/input/device_table.h
+  svc/input/key_hold.h
+  svc/input/map_basis.h
   svc/input/device_facts.h
   svc/input/hotplug_watch.h
   svc/input/input_counters.h
@@ -496,6 +500,7 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/gun_range.h
   svc/input/held_fire.h
   svc/input/input_notice.h
+  svc/input/jamma_panel.h
   svc/input/key_layer.h
   svc/input/keyboard_rules.h
   svc/input/player_locks.h
@@ -601,6 +606,7 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/built_filter_set.h
   svc/video/gamma_curve.h
   svc/video/shadow_mask.h
+  svc/video/picture_place.h
   svc/video/shadow_mask_cfg.h
   svc/video/video_preset.h
   svc/video/scaler_slot_mode.h

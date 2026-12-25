@@ -396,14 +396,6 @@ GcrCaps GcrTrackImage::Tracks::caps() const noexcept {
     return GcrCaps::of_tracks(slots_);
 }
 
-proto::FileOffset GcrTrackImage::Tracks::position_entry_(gcr::HalfTrack track) noexcept {
-    return track.position_entry_at();
-}
-
-proto::FileOffset GcrTrackImage::Tracks::speed_entry_(gcr::HalfTrack track) const noexcept {
-    return track.speed_entry_at(slots_);
-}
-
 std::optional<gcr::ImagePos> GcrTrackImage::Tracks::next_entry_past_(
     gcr::ImagePos from
 ) const noexcept {

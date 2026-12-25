@@ -661,6 +661,11 @@ struct OsdColCount {
     std::uint32_t v = 0;
     using affine_count = OsdColCount;
 
+    template <class T, std::size_t N>
+    [[nodiscard]] constexpr std::span<T> first_of(std::span<T, N> cells) const noexcept {
+        return cells.first(std::min<std::size_t>(v, cells.size()));
+    }
+
     template <std::integral I>
     [[nodiscard]] static constexpr OsdColCount saturating(I n) noexcept {
         constexpr std::uint32_t kField = std::numeric_limits<std::uint8_t>::max();
@@ -668,6 +673,8 @@ struct OsdColCount {
             return OsdColCount{kField};
         return OsdColCount{static_cast<std::uint32_t>(n)};
     }
+
+    [[nodiscard]] constexpr std::size_t size() const noexcept { return v; }
 
     [[nodiscard]] constexpr hal::LinkWord wire_word() const noexcept {
         return hal::LinkWord{
@@ -888,6 +895,10 @@ struct OsdMask {
 
     [[nodiscard]] constexpr OsdMask with(OsdMask bits) const noexcept {
         return OsdMask{static_cast<std::uint16_t>(v | bits.v)};
+    }
+
+    [[nodiscard]] constexpr OsdMask without(OsdMask bits) const noexcept {
+        return OsdMask{static_cast<std::uint16_t>(v & ~bits.v)};
     }
 
     [[nodiscard]] static constexpr OsdMask of(hal::LinkWord w) noexcept {
@@ -1882,6 +1893,18 @@ struct Attenuation {
 
     [[nodiscard]] static constexpr Attenuation of(int step) noexcept {
         return Attenuation{static_cast<std::uint8_t>(static_cast<unsigned>(step) & kMax)};
+    }
+
+    [[nodiscard]] static constexpr std::optional<Attenuation> of_level(
+        std::uint8_t level
+    ) noexcept {
+        if (level > kMax)
+            return std::nullopt;
+        return Attenuation{static_cast<std::uint8_t>(kMax - level)};
+    }
+
+    [[nodiscard]] infra::DecimalText level_text() const noexcept {
+        return infra::DecimalText{static_cast<std::uint8_t>(kMax - v)};
     }
 
     [[nodiscard]] static constexpr Attenuation quietest() noexcept { return Attenuation{kMax}; }

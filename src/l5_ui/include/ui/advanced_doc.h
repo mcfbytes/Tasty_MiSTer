@@ -12,6 +12,7 @@
 #include "app/input/device_roster.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "svc/input/advanced_map.h"
 #include "svc/types.h"
 #include "ui/map_sources.h"
 #include "ui/types.h"
@@ -68,6 +69,21 @@ public:
 
     void next_rate(svc::AdvancedSlot slot) noexcept;
     void prev_rate(svc::AdvancedSlot slot) noexcept;
+
+    [[nodiscard]] svc::input::AdvancedRule rule(svc::AdvancedSlot slot) const noexcept;
+
+    [[nodiscard]] bool store(
+        std::optional<svc::AdvancedSlot> from,
+        const svc::input::AdvancedRule& rule
+    ) noexcept;
+
+    [[nodiscard]] std::string label_of(svc::input::AutofireRateIndex rate) const;
+    [[nodiscard]] svc::input::AutofireRateIndex rate_after(
+        svc::input::AutofireRateIndex rate
+    ) const noexcept;
+    [[nodiscard]] svc::input::AutofireRateIndex rate_before(
+        svc::input::AutofireRateIndex rate
+    ) const noexcept;
 
     std::optional<svc::AdvancedSlot> record(svc::AdvancedSlot slot, Recording recorded);
     void set_buttons(svc::AdvancedSlot slot, svc::JoyMask buttons) noexcept;

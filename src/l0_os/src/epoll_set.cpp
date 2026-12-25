@@ -7,6 +7,27 @@
 #include "infra/prelude.h"
 
 namespace mister::os {
+namespace {
+
+[[nodiscard]] epoll_event record_of(EpollSet::Interest interest) noexcept {
+    epoll_event ev{};
+    switch (interest) {
+        case EpollSet::Interest::None:
+            break;
+        case EpollSet::Interest::Read:
+            ev.events = EPOLLIN;
+            break;
+        case EpollSet::Interest::Write:
+            ev.events = EPOLLOUT;
+            break;
+        case EpollSet::Interest::ReadWrite:
+            ev.events = EPOLLIN | EPOLLOUT;
+            break;
+    }
+    return ev;
+}
+
+}
 
 Ex<EpollSet> EpollSet::create() noexcept {
     UniqueFd fd{::epoll_create1(EPOLL_CLOEXEC)};
@@ -16,10 +37,18 @@ Ex<EpollSet> EpollSet::create() noexcept {
 }
 
 Ex<void> EpollSet::add(int fd) const noexcept {
-    epoll_event ev{};
-    ev.events = EPOLLIN;
+    epoll_event ev = record_of(Interest::Read);
     ev.data.fd = fd;
     if (::epoll_ctl(fd_.get(), EPOLL_CTL_ADD, fd, &ev) < 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return {};
+}
+
+Ex<void> EpollSet::set_interest(int fd, Interest interest) const noexcept {
+    epoll_event ev = record_of(interest);
+    ev.data.fd = fd;
+    if (::epoll_ctl(fd_.get(), EPOLL_CTL_MOD, fd, &ev) < 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
     return {};

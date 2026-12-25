@@ -461,6 +461,25 @@ Ex<void> MinimigOptions::set(
     return assign_(*o, choice, cfg, frames);
 }
 
+Ex<void> MinimigOptions::apply_drives(DriveCount drives, MinimigConfig& cfg, IoFrameSink& frames) {
+    cfg.set_floppy_drives(drives);
+    return send_(frames, FrameOp::Floppy, cfg.floppy_word());
+}
+
+std::optional<MinimigConfig::Drive> MinimigOptions::cd_switch(
+    proto::OptionRowIndex row
+) const noexcept {
+    const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{rows_};
+    const auto found = rows.find(row);
+    if (!found)
+        return std::nullopt;
+    if (found->id == tag_of(MinimigOption::Cd32Drive))
+        return D::Cd32;
+    if (found->id == tag_of(MinimigOption::CdtvDrive))
+        return D::Cdtv;
+    return std::nullopt;
+}
+
 Ex<void> MinimigOptions::apply_preset_(MinimigOption o, MinimigConfig& cfg) {
     const std::optional<MinimigConfig::Preset> preset = preset_of(o);
     if (!preset)

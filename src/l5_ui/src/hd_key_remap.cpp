@@ -120,6 +120,7 @@ constexpr auto kPadBack = std::to_array<PadBackRow>({
     {Transition::Kind::Replace, PadBack::BackDropped},
     {Transition::Kind::CloseAll, PadBack::Back},
     {Transition::Kind::Leave, PadBack::Back},
+    {Transition::Kind::CoreRoot, PadBack::BackDropped},
 });
 static_assert(infra::rows_are_ordinal(kPadBack), "every Transition kind names its pad-B answer");
 

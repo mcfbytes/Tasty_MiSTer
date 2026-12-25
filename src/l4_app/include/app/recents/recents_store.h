@@ -70,6 +70,10 @@ public:
         std::string dir;
         std::string name;
         std::string label;
+    };
+
+    struct ShownEntry {
+        Entry entry;
         bool exists = false;
     };
 
@@ -83,6 +87,8 @@ public:
     void set_enabled(bool e) noexcept { enabled_ = e; }
 
     std::vector<Entry> load(std::string_view core, ListId id);
+
+    std::vector<ShownEntry> shown(std::string_view core, ListId id);
 
     [[nodiscard]] Ex<void> update(
         std::string_view core,

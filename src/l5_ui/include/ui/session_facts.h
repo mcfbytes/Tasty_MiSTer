@@ -26,9 +26,13 @@ struct SessionFacts {
 
     bool console_view = false;
 
+    bool fb_terminal = false;
+
     OsdTree tree = OsdTree::Classic;
 
     proto::OsdRow info_origin{app::kInfoOriginY};
+
+    proto::BindGeneration conf_gen{};
 
     std::optional<app::InfoPlane> info_plane{};
 

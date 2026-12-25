@@ -70,6 +70,13 @@ bool ConfirmPage::walk(PageWalk& out) const {
         if (!out.push(r))
             break;
     }
+
+    for (RowCount line = total; line < kFullOsdRows; line += kOneRow) {
+        PageRow r;
+        r.classic = classic_row(osd_row_at(line), {}, {.arrow = OsdRenderer::kArrowNone});
+        if (!out.push(r))
+            break;
+    }
     return true;
 }
 

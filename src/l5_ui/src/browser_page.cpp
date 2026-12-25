@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/core_names_load.h"
@@ -19,9 +21,9 @@
 #include "infra/byte_count.h"
 #include "infra/opt_ref.h"
 #include "infra/utf8.h"
-#include "svc/scan_filter.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
+#include "ui/centre_in.h"
 #include "ui/draw_classic.h"
 #include "ui/page_row.h"
 #include "ui/page_walk.h"
@@ -43,6 +45,8 @@ constexpr std::size_t kZipSuffixChars = 4;
 constexpr std::size_t kDatecodeColumns = 8;
 constexpr std::size_t kDatecodeChars = kDatecodeColumns - 2;
 
+constexpr std::string_view kClearingRow = "    Clearing the recents";
+
 constexpr std::string_view kEmptyFolderText = "No files in ";
 constexpr std::string_view kMissingFolderText = "Folder not found: ";
 constexpr std::string_view kCardRootName = "the card";
@@ -61,6 +65,26 @@ std::string empty_state_text(const BrowserSession& s) {
 
 std::string blank_row() {
     return std::string(kDirectoryRowColumns, ' ');
+}
+
+std::string empty_list_row(RowCount i, std::string_view home) {
+    constexpr std::string_view kNoFiles = "          No files!";
+    constexpr std::string_view kMissing = "      Missing directory:";
+    constexpr RowCount kMissingRow{6};
+    constexpr RowCount kHomeRow{8};
+    constexpr std::size_t kHomeColumns = 27;
+    std::string s = blank_row();
+    if (i.empty())
+        s.replace(0, kNoFiles.size(), kNoFiles);
+    if (home.empty())
+        return s;
+    if (i == kMissingRow)
+        s.replace(0, kMissing.size(), kMissing);
+    if (i == kHomeRow) {
+        const std::string_view shown = home.substr(0, kHomeColumns);
+        s.replace(1 + CentreIn{kHomeColumns}.before(shown.size()), shown.size(), shown);
+    }
+    return s;
 }
 
 struct DisplayStem {
@@ -91,6 +115,17 @@ DisplayStem display_stem(const BrowserEntry& e, bool cores, const EntryLook& loo
             return DisplayStem{*shown, 0, 0};
     }
     return DisplayStem{name, 0, 0};
+}
+
+std::string_view second_line_of(const BrowserEntry& e, bool cores, const EntryLook& look) noexcept {
+    constexpr std::size_t kOneLine = 28;
+    constexpr std::size_t kLine = 27;
+    if (e.is_dir() || (!look.hide_datecode && !e.datecode.empty()))
+        return {};
+    const std::string_view name = display_stem(e, cores, look).view;
+    if (name.size() <= kOneLine)
+        return {};
+    return name.substr(name.size() - std::min(name.size() - kLine, kLine));
 }
 
 }
@@ -162,6 +197,34 @@ std::string hd_entry_label(const BrowserEntry& e, bool cores, const EntryLook& l
 
 namespace {
 
+std::optional<ScrollLine> browse_line(
+    const BrowserEntry& e,
+    bool cores,
+    const EntryLook& look,
+    bool browse_expand
+) noexcept {
+    constexpr proto::OsdColCount kFileColumns{30};
+    constexpr proto::OsdColCount kDirColumns{23};
+    constexpr proto::OsdColCount kDatedColumns{20};
+    constexpr std::size_t kExpandedScrollAt = 55;
+    std::string_view name{e.altname};
+    if (look.names && is_nameable(e)) {
+        if (const auto shown = look.names->display_name(name))
+            name = *shown;
+    }
+    proto::OsdColCount columns = kFileColumns;
+    if (e.is_dir()) {
+        columns = kDirColumns;
+        if (cores && name.starts_with('_'))
+            name.remove_prefix(1);
+    } else if (!look.hide_datecode && !e.datecode.empty()) {
+        columns = kDatedColumns;
+    } else if (browse_expand && name.size() < kExpandedScrollAt) {
+        return std::nullopt;
+    }
+    return ScrollLine{.head = {}, .name = name, .max_len = columns};
+}
+
 app::hd::IconId icon_of(const BrowserEntry& e) noexcept {
     switch (e.kind) {
         case EntryKind::Recent:
@@ -228,6 +291,7 @@ char browser_ascii_key(proto::KeyCode code) noexcept {
 
 void BrowserPage::follow_menu_(const PageContext& ctx) noexcept {
     session_.view().set_policy(ctx.menu.viewport);
+    browse_expand_ = ctx.menu.viewport.browse_expand;
     hide_datecode_ = ctx.menu.hide_datecode;
 }
 
@@ -245,13 +309,22 @@ void BrowserPage::load_names_(const PageContext& ctx) {
 Transition BrowserPage::on_tick(PageContext& ctx) {
     TASTY_SEAT_BODY(BrowserPage);
     follow_menu_(ctx);
-    return Transition{};
+    if (!clear_.leaves_now())
+        return Transition{};
+    redrawn_ = now();
+    key_held_ = false;
+    return leave_recents_();
 }
 
 void BrowserPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(BrowserPage);
     clock_ = ctx.clock;
     recents_ = ctx.recents;
+    launches_ = infra::OptRef<const PageLaunches>{ctx.launches};
+    tree_ = ctx.session.tree;
+    front_end_ = ctx.session.front_end;
+    knobs_ = infra::OptRef<const MenuKnobs>{ctx.menu};
+    redrawn_ = now();
     follow_menu_(ctx);
     if (req_.scan.cores_only)
         load_names_(ctx);
@@ -260,6 +333,7 @@ void BrowserPage::on_enter(PageContext& ctx) {
 
     if (session_.request().recents_first)
         (void)open_recents_list();
+    make_room_();
 }
 
 bool BrowserPage::walk(PageWalk& out) const {
@@ -267,9 +341,13 @@ bool BrowserPage::walk(PageWalk& out) const {
     const bool cores = session_.request().scan.cores_only;
     const bool recents = session_.recents_active();
     (void)out.page.title.assign(
-        recents ? (cores ? "Recent Cores" : "Recent Files") : (cores ? "Cores" : "Select")
+        recents ? recents_title_() : std::string_view{cores ? "Cores" : "Select"}
     );
     out.title_arrow = OsdRenderer::kArrowNone;
+    if (clear_.clearing()) {
+        walk_clearing_(out);
+        return true;
+    }
 
     const RowSpan<const BrowserEntry> entries{session_.entries()};
     const RowCount count = entries.size();
@@ -278,6 +356,11 @@ bool BrowserPage::walk(PageWalk& out) const {
     const RowIndex first = session_.view().viewport().first;
     const RowIndex selected = session_.view().viewport().selected;
     const EntryLook look = recents ? EntryLook{} : look_();
+    const bool nothing = count.empty() && !recents;
+    const std::string_view games_home = session_.home();
+    const std::string_view home_leaf = session_.filter().empty()
+        ? games_home.substr(games_home.rfind('/') + 1)
+        : std::string_view{};
 
     const app::hd::HdWindow win = out.window(selected, count);
     const RowRange hd_rows = rows(win.start, win.len);
@@ -286,30 +369,49 @@ bool BrowserPage::walk(PageWalk& out) const {
         (void)out.page.footer.assign(session_.filter());
     out.page.letter = app::hd::GroupLetter::of(session_.selected_group());
 
+    const std::string_view second = second_line_();
+    const RowCount second_at = selected - first + kOneRow;
+    const auto entry_at = [&](RowCount i) {
+        return !second.empty() && i >= second_at ? first + i - kOneRow : first + i;
+    };
+    const auto line_of = [&](RowIndex k) -> std::optional<RowCount> {
+        if (k < first)
+            return std::nullopt;
+        const RowCount i = k - first + (!second.empty() && k > selected ? kOneRow : RowCount{});
+        return i < height ? std::optional<RowCount>{i} : std::nullopt;
+    };
     const auto classic_at = [&](RowCount i) {
-        std::string s = blank_row();
+        std::string s = nothing ? empty_list_row(i, home_leaf) : blank_row();
         std::optional<Glyph> leftchar;
         bool stippled = false;
-        const RowIndex k = first + i;
+        const RowIndex k = entry_at(i);
         if (k < end) {
-            s = display_name(entries[k], recents ? false : cores, look);
-            if (recents) {
-                if (i.empty() && k != RowIndex{})
-                    leftchar = Glyph::ArrowUp;
-                if (i + kOneRow == height && k + kOneRow < end)
-                    leftchar = Glyph::ArrowDown;
-                stippled = entries[k].stippled;
+            if (!second.empty() && i == second_at) {
+                s.replace(1, second.size(), second);
+            } else {
+                s = display_name(entries[k], recents ? false : cores, look);
             }
+
+            if (i.empty() && k != RowIndex{})
+                leftchar = Glyph::ArrowUp;
+            if (i + kOneRow == height && k + kOneRow < end)
+                leftchar = Glyph::ArrowDown;
+            stippled = recents && entries[k].stippled;
         }
         return classic_row(
             osd_row_at(i),
             s,
-            {.inverted = k < end && k == selected,
+            {.inverted = (nothing && i.empty()) || (k < end && k == selected),
              .stippled = stippled,
              .leftchar = leftchar,
              .arrow = OsdRenderer::kArrowNone}
         );
     };
+
+    if (selected < end && selected >= first && selected - first < height) {
+        if (const auto line = scroll_line_())
+            out.scrolled = scrolled_name(*line, osd_row_at(selected - first), now() - redrawn_);
+    }
 
     for (const RowIndex at : hd_rows) {
         const BrowserEntry& e = entries[at];
@@ -326,8 +428,8 @@ bool BrowserPage::walk(PageWalk& out) const {
 
         if (!e.is_dir() && !e.datecode.empty() && !look.hide_datecode)
             (void)r.hd.value.assign(hd_date_value(e.datecode));
-        if (at >= first && at - first < height)
-            r.classic = classic_at(at - first);
+        if (const auto i = line_of(at))
+            r.classic = classic_at(*i);
         if (!out.push(r))
             break;
     }
@@ -352,8 +454,9 @@ bool BrowserPage::walk(PageWalk& out) const {
     }
 
     for (const RowIndex line : rows(height)) {
-        const RowIndex k = first + line.before();
-        if (k < end && hd_rows.contains(k))
+        const RowIndex k = entry_at(line.before());
+        const bool is_second = !second.empty() && line.before() == second_at;
+        if (k < end && hd_rows.contains(k) && !is_second)
             continue;
         PageRow r;
         r.classic = classic_at(line.before());
@@ -361,6 +464,69 @@ bool BrowserPage::walk(PageWalk& out) const {
             break;
     }
     return true;
+}
+
+std::string_view BrowserPage::recents_title_() const noexcept {
+    return session_.request().scan.cores_only ? "Recent Cores" : "Recent Files";
+}
+
+void BrowserPage::walk_clearing_(PageWalk& out) const {
+    const proto::OsdRow middle = osd_row_at(CentreIn{height_}.middle());
+    for (const RowIndex line : rows(height_)) {
+        const proto::OsdRow row = osd_row_at(line.before());
+        PageRow r;
+        r.classic = classic_row(
+            row,
+            row == middle ? kClearingRow : std::string_view{},
+            {.arrow = OsdRenderer::kArrowNone}
+        );
+        if (row == middle) {
+            r.has_hd = true;
+            r.hd.kind = app::hd::PageDescription::RowKind::Text;
+            (void)r.hd.label.assign(infra::trim_start_matches(kClearingRow, " "));
+        }
+        if (!out.push(r))
+            break;
+    }
+}
+
+std::string_view BrowserPage::second_line_() const {
+    if (tree_ != OsdTree::Classic || !browse_expand_ || key_held_ || session_.recents_active())
+        return {};
+    const auto e = session_.view().selected();
+    if (!e)
+        return {};
+    return second_line_of(*e, session_.request().scan.cores_only, look_());
+}
+
+void BrowserPage::reprint_(const UiEvent& ev) noexcept {
+    redrawn_ = now();
+    key_held_ = ev.repeat_depth > 1;
+}
+
+void BrowserPage::make_room_() {
+    const Viewport& view = session_.view().viewport();
+    if (view.selected - view.first + kOneRow != height_ || second_line_().empty())
+        return;
+    session_.view().scroll_down();
+}
+
+std::optional<ScrollLine> BrowserPage::scroll_line_() const {
+    const RowSpan<const BrowserEntry> entries{session_.entries()};
+    const RowIndex selected = session_.view().viewport().selected;
+    if (!(selected < row_after(entries.size())))
+        return std::nullopt;
+    const BrowserEntry& e = entries[selected];
+    constexpr proto::OsdColCount kRecentColumns{30};
+    std::optional<ScrollLine> line;
+    if (session_.recents_active()) {
+
+        if (!e.stippled)
+            line = ScrollLine{.head = " ", .name = e.altname, .max_len = kRecentColumns};
+    } else {
+        line = browse_line(e, session_.request().scan.cores_only, look_(), browse_expand_);
+    }
+    return line && scrolls(*line) ? line : std::nullopt;
 }
 
 bool BrowserPage::has_pickable_() const noexcept {
@@ -381,6 +547,24 @@ bool BrowserPage::back_is_idle() const {
 
 Transition BrowserPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(BrowserPage);
+
+    if (tree_ == OsdTree::Classic
+        && knobs_
+        && svc::EvdevCode::of(ev.raw) == svc::EvdevCode{KEY_F2}) {
+        redrawn_ = now();
+        key_held_ = true;
+        hide_datecode_ = knobs_->hide_datecode;
+        return Transition{};
+    }
+
+    if (ev.raw.is_release() && !session_.recents_active())
+        reprint_(ev);
+    const Transition t = on_key_(ev);
+    make_room_();
+    return t;
+}
+
+Transition BrowserPage::on_key_(const UiEvent& ev) {
     if (session_.recents_active())
         return handle_recents(ev);
     const infra::OptRef<IBrowserHost> host = session_.request().host;
@@ -404,22 +588,34 @@ Transition BrowserPage::handle(const UiEvent& ev) {
             refusals_.add();
             return Transition{};
         }
+        reprint_(ev);
         session_.clear_filter();
         session_.note_navigation();
         (void)session_.rescan();
         return Transition{};
     }
 
-    if (ev.buttons.intersects({UiEvent::Recent}))
-        return open_recents_list();
+    if (ev.buttons.intersects({UiEvent::Recent})) {
+        const Transition t = open_recents_list();
+        if (session_.recents_active())
+            reprint_(ev);
+        return t;
+    }
+
+    if (tree_ == OsdTree::Classic
+        && session_.entries().empty()
+        && !ev.buttons.intersects({UiEvent::Select}))
+        return Transition{};
 
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_HOME})) {
+        reprint_(ev);
         session_.note_navigation();
         (void)session_.rescan();
         return Transition{};
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_TAB})) {
 
+        reprint_(ev);
         session_.note_navigation();
         (void)session_.rescan();
         const auto e = session_.view().selected();
@@ -433,23 +629,29 @@ Transition BrowserPage::handle(const UiEvent& ev) {
         return Transition{};
     }
     if (navigate_(ev)) {
+        reprint_(ev);
         session_.note_navigation();
         return Transition{};
     }
 
     if (ev.buttons.intersects({UiEvent::Plus})) {
+        reprint_(ev);
         session_.next_group();
         return Transition{};
     }
     if (ev.buttons.intersects({UiEvent::Minus})) {
+        reprint_(ev);
         session_.prev_group();
         return Transition{};
     }
 
-    if (ev.buttons.intersects({UiEvent::Select}))
+    if (ev.buttons.intersects({UiEvent::Select})) {
+        reprint_(ev);
         return select_current();
+    }
 
     if (const char c = browser_ascii_key(ev.raw); c != 0) {
+        reprint_(ev);
         session_.type_ahead(c, now());
     }
     return Transition{};
@@ -461,45 +663,71 @@ Transition BrowserPage::open_recents_list() {
         refusals_.add();
         return Transition{};
     }
-    auto rows = recents_->load(req.recents_core, *req.recents);
+    auto rows = recents_->shown(req.recents_core, *req.recents);
     if (rows.empty())
         return Transition{};
     std::vector<BrowserEntry> mapped;
     mapped.reserve(rows.size());
-    for (app::recents::RecentsStore::Entry& r : rows) {
+    for (app::recents::RecentsStore::ShownEntry& shown : rows) {
+        app::recents::RecentsStore::Entry& r = shown.entry;
+
+        const bool folder = !shown.exists
+            && req.scan.archive_browse
+            && src_.dir_exists(app::recents::RecentsStore::join(r.dir, r.name));
         BrowserEntry e;
         e.dir = static_cast<std::string&&>(r.dir);
         e.name = static_cast<std::string&&>(r.name);
         e.altname = static_cast<std::string&&>(r.label);
         e.kind = EntryKind::File;
-        e.stippled = !r.exists;
+        e.stippled = !shown.exists && !folder;
         mapped.push_back(static_cast<BrowserEntry&&>(e));
     }
     session_.enter_recents(static_cast<std::vector<BrowserEntry>&&>(mapped));
     return Transition{};
 }
 
+Transition BrowserPage::leave_recents_() {
+    const bool closes = tree_ == OsdTree::Classic && !front_end_;
+    if (closes || session_.request().recents_first) {
+        const infra::OptRef<IBrowserHost> host = session_.request().host;
+        return host ? host->on_cancel() : Transition::pop();
+    }
+    (void)session_.exit_recents();
+    return Transition{};
+}
+
 Transition BrowserPage::handle_recents(const UiEvent& ev) {
-    const infra::OptRef<IBrowserHost> host = session_.request().host;
+    if (clear_.answered())
+        return Transition{};
+    const BrowserSession::Request& req = session_.request();
+    const infra::OptRef<IBrowserHost> host = req.host;
 
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Recent})) {
-        if (session_.request().recents_first) {
-            return host ? host->on_cancel() : Transition::pop();
-        }
-        (void)session_.exit_recents();
-        return Transition{};
+        reprint_(ev);
+        return leave_recents_();
     }
     if (ev.buttons.intersects({UiEvent::Back})) {
-        refusals_.add();
-        return Transition{};
+        return clear_.ask(
+            {.store = recents_,
+             .core = req.recents_core,
+             .id = req.recents.value_or(app::recents::RecentsStore::ListId::cores()),
+             .title = recents_title_()},
+            {.confirm = launches_ ? launches_->confirm : infra::OptRef<ConfirmLaunch>{},
+             .clock = clock_,
+             .tree = tree_}
+        );
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_HOME})) {
+        reprint_(ev);
         session_.view().select(RowIndex{});
         return Transition{};
     }
-    if (navigate_(ev))
+    if (navigate_(ev)) {
+        reprint_(ev);
         return Transition{};
+    }
     if (ev.buttons.intersects({UiEvent::Select})) {
+        reprint_(ev);
         const auto e = session_.view().selected();
 
         if (!e || e->stippled) {
@@ -519,12 +747,12 @@ bool BrowserPage::navigate_(const UiEvent& ev) {
     }
     if (ev.buttons.intersects({UiEvent::Left})
         || KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_PAGEUP})) {
-        session_.view().prev_page();
+        page_(PageDir::Back);
         return true;
     }
     if (ev.buttons.intersects({UiEvent::Right})
         || KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_PAGEDOWN})) {
-        session_.view().next_page();
+        page_(PageDir::Forward);
         return true;
     }
     if (ev.buttons.intersects({UiEvent::Down})) {
@@ -536,6 +764,30 @@ bool BrowserPage::navigate_(const UiEvent& ev) {
         return true;
     }
     return false;
+}
+
+void BrowserPage::page_(PageDir dir) {
+    ListView<BrowserEntry>& view = session_.view();
+    const bool back = dir == PageDir::Back;
+    if (tree_ != OsdTree::Classic || session_.recents_active()) {
+        if (back)
+            return view.prev_page();
+        return view.next_page();
+    }
+    RowCount step = height_;
+    const RowIndex cursor = view.viewport().selected;
+    const RowSpan<const BrowserEntry> entries{session_.entries()};
+    if (browse_expand_
+        && step > kOneRow
+        && !entries.size().empty()
+        && !(back && cursor.before() < step)) {
+        const BrowserEntry& e = entries[back ? cursor - step : cursor];
+        if (!second_line_of(e, session_.request().scan.cores_only, look_()).empty())
+            step = step - kOneRow;
+    }
+    if (back)
+        return view.prev_page(step);
+    view.next_page(step);
 }
 
 Transition BrowserPage::select_current() {
@@ -556,14 +808,9 @@ Transition BrowserPage::select_current() {
             if (!child.empty())
                 child.push_back('/');
             child.append(e->name);
-            svc::ScanFilter f{};
-            f.extensions = session_.extensions();
-            f.directories = false;
-            f.files = true;
-            f.zip_as_directory = false;
-            if (auto listing = src_.scan(child, f); listing && listing->size() == 1) {
+            if (std::optional<std::string> lone = session_.lone_file_in(child)) {
                 BrowserEntry picked;
-                picked.name = (*listing)[0].name;
+                picked.name = std::move(*lone);
                 picked.altname = picked.name;
                 picked.kind = EntryKind::File;
                 child.push_back('/');
@@ -576,7 +823,20 @@ Transition BrowserPage::select_current() {
     }
 
     const std::string full = session_.selected_full_path();
-    return host ? host->on_picked(*e, full) : Transition::pop();
+    return host ? host->on_picked(picked_(*e), full) : Transition::pop();
+}
+
+BrowserEntry BrowserPage::picked_(const BrowserEntry& e) const {
+    constexpr std::size_t kExtChars = 4;
+    BrowserEntry out = e;
+    if (!session_.request().scan.cores_only)
+        return out;
+    std::string label = hd_entry_label(e, true, look_());
+    if (label.size() >= kExtChars && label[label.size() - kExtChars] == '.')
+        label.resize(label.size() - kExtChars);
+    label.resize(std::min(label.size(), label.find("_20")));
+    out.altname = static_cast<std::string&&>(label);
+    return out;
 }
 
 }

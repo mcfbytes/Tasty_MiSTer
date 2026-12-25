@@ -265,11 +265,6 @@ Ex<std::span<const std::byte>> ThreeDoCddEngine::do_disc_descriptor(
     return std::span<const std::byte>(out);
 }
 
-Ex<void> ThreeDoCddEngine::do_push_sector(CdDialectPorts&) {
-
-    return {};
-}
-
 void ThreeDoCddEngine::do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept {
 
     loaded_ = loaded;

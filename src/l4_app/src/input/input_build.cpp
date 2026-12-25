@@ -8,6 +8,13 @@
 #include <utility>
 
 namespace mister::app::input {
+namespace {
+
+[[nodiscard]] svc::input::MapBasis basis_of(const CoreInputFacts& f) noexcept {
+    return svc::input::MapBasis::of(f.core.view(), f.policy().front_end, f.plan);
+}
+
+}
 
 InputBuild::InputBuild(const svc::Vfs& vfs, Ends ends, std::string_view input_dir)
     : ends_(ends),
@@ -76,6 +83,7 @@ bool InputBuild::rebind_round() {
     if (hotplug)
         (void)hotplug_seen_.take(ends_.hotplug);
     rules_rebuild_owed_ = false;
+    core_walk_owed_ = false;
 
     if (auto e = en_.enumerate(); !e) {
         n_enum_fail_.add(1);
@@ -94,11 +102,19 @@ bool InputBuild::rebind_round() {
             facts.plan,
             host.stick_reach
         );
+        walked_ = basis_of(facts);
     }
     hand_over_(std::move(loan));
     rebuilds_done_.add();
     ends_.input_ctrl.kick();
     return true;
+}
+
+bool InputBuild::rebind_on_core() {
+    TASTY_SEAT_BODY(InputBuild);
+    if (core_reader_.take_if_changed(ends_.facts, core_facts_))
+        core_walk_owed_ = basis_of(core_facts_) != walked_;
+    return core_walk_owed_ && rebind_round();
 }
 
 InputBuild::Counts InputBuild::counts() const noexcept {

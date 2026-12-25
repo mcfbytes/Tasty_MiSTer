@@ -45,8 +45,6 @@ public:
 
     [[nodiscard]] Ex<void> on_tick(CdDialectPorts& p);
 
-    [[nodiscard]] Ex<void> push_sector(CdDialectPorts& p);
-
     void reset() noexcept;
 
     [[nodiscard]] bool cart_load_ejects() const noexcept { return do_cart_load_ejects(); }
@@ -142,7 +140,6 @@ protected:
 private:
     [[nodiscard]] virtual Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) = 0;
     [[nodiscard]] virtual Ex<void> do_tick(CdDialectPorts& p) = 0;
-    [[nodiscard]] virtual Ex<void> do_push_sector(CdDialectPorts& p) = 0;
     virtual void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept = 0;
     virtual void do_reset_machine() noexcept = 0;
     virtual bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept = 0;

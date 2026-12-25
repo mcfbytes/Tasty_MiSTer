@@ -11,6 +11,8 @@
 
 namespace mister::svc::video {
 
+enum class PlacePoll : std::uint8_t { Off, Watch, Hold };
+
 struct ScalingPolicy {
     std::uint16_t scrw = 0;
     std::uint16_t scrh = 0;
@@ -20,6 +22,7 @@ struct ScalingPolicy {
     bool front_end = false;
     ScalerCaps scaler{};
     YcPars yc{};
+    PlacePoll place = PlacePoll::Off;
 
     [[nodiscard]] constexpr bool steps_height() const noexcept {
         return vscale_mode != VscaleMode::Fit;

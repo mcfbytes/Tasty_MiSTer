@@ -13,6 +13,7 @@
 #include "ui/browser_launch.h"
 #include "ui/build_env.h"
 #include "ui/game_title.h"
+#include "ui/held_media.h"
 #include "ui/option_item.h"
 #include "ui/page_ask.h"
 
@@ -38,11 +39,8 @@ void SlotPickHost::ask_mount(proto::IoIndex slot, std::string_view path) {
     const bool landed = path.empty()
         ? push_ask(b_.asks, app::UiRequest::UnmountImage{.index = slot, .scope = scope})
         : push_ask(b_.asks, app::UiRequest::MountImage{.index = slot, .scope = scope}, path);
-    if (!landed) {
+    if (!landed)
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 BrowserSession::Request SlotPickHost::browser_request(
@@ -56,9 +54,8 @@ BrowserSession::Request SlotPickHost::browser_request(
     r.scan.include_dirs = true;
     r.start_path = start_for_(row, it.store_name);
 
-    const std::string_view home = browse_home_(it);
-    r.games_dir = home;
-    r.recents_core = home;
+    r.games_dir = browse_home_(it);
+    r.recents_core = env_.file_stem.view();
     r = it.shape_browse(
         std::move(r),
         OptionItem::BrowseFacts{
@@ -83,6 +80,9 @@ std::string_view SlotPickHost::browse_home_(const OptionItem& it) const noexcept
 }
 
 std::string SlotPickHost::start_for_(proto::FileRowId row, bool stored) const {
+
+    if (b_.held && row.kind == proto::FileRowKind::Mount)
+        return b_.held->path(row.index);
     if (b_.starts) {
         const std::string_view last = b_.starts->get(env_.conf_gen, row);
         if (!last.empty())
@@ -106,7 +106,7 @@ std::optional<SlotPickHost::RecentsRef> SlotPickHost::recents_ref(const OptionIt
         return std::nullopt;
     return RecentsRef{
         .id = app::recents::RecentsStore::ListId::of(*row),
-        .core = std::string{browse_home_(it)}
+        .core = std::string{env_.file_stem.view()}
     };
 }
 
@@ -186,7 +186,7 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
         const app::recents::RecentsStore::ListId id = app::recents::RecentsStore::ListId::of(
             *pending_row_
         );
-        if (!b_.recents->update(env_.core_dir, id, path, e.altname))
+        if (!b_.recents->update(env_.file_stem.view(), id, path, e.altname))
             refusals_.add();
     }
     if (pending_store_ && b_.names) {
@@ -199,7 +199,7 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
     switch (pending_row_->kind) {
         case proto::FileRowKind::Mount:
             ask_mount(pending_row_->index, path);
-            return Transition::close_all();
+            return env_.image_pick_stays ? Transition::pop() : Transition::close_all();
         case proto::FileRowKind::File: {
 
             const app::UiRequest::LoadFile ask{
@@ -211,7 +211,6 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
                 refusals_.add();
                 return Transition::close_all();
             }
-            published_.add();
             return Transition::close_all();
         }
     }
@@ -230,7 +229,7 @@ Transition SlotPickHost::on_eject() {
         return Transition{};
     }
     unmount_(*pending_row_);
-    return Transition::close_all();
+    return Transition::pop();
 }
 
 Transition SlotPickHost::on_clear() {

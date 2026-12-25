@@ -36,8 +36,6 @@ public:
 
     [[nodiscard]] std::uint32_t sample(OsdRow r, Row& dst) const noexcept;
 
-    std::uint32_t refusals() const noexcept;
-
     void publish_info_window(const InfoWindow& w) noexcept;
 
     [[nodiscard]] const xthread::Telemetry<InfoWindow>& info_window_cell() const noexcept {

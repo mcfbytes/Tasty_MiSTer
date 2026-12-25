@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -9,14 +8,13 @@
 #include <string_view>
 #include <vector>
 
-#include "app/uart_binding.h"
 #include "app/uart_persist.h"
 #include "app/uart_view.h"
-#include "cores/types.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "ui/hd_plan.h"
+#include "ui/speed_list.h"
 
 namespace mister::ui {
 
@@ -38,25 +36,9 @@ public:
     infra::Tally refusals() const noexcept override;
     Transition on_tick() override;
 
-    struct SpeedCount {
-        std::size_t v = 0;
-        using affine_count = SpeedCount;
-        friend constexpr auto operator<=>(SpeedCount, SpeedCount) = default;
-    };
-
-    struct SpeedPick {
-        std::size_t v = 0;
-        using affine_count = SpeedCount;
-        using affine_index = SpeedPick;
-
-        [[nodiscard]] constexpr SpeedPick stepped(CycleDir dir, SpeedCount n) const noexcept {
-            return SpeedPick{dir == CycleDir::Next ? (v + 1) % n.v : (v + n.v - 1) % n.v};
-        }
-
-        friend constexpr auto operator<=>(SpeedPick, SpeedPick) = default;
-    };
-
 private:
+    using SpeedPick = SpeedList::Pick;
+
     enum class Field : std::uint8_t {
         Connection,
         Link,
@@ -96,10 +78,10 @@ private:
 
     enum class SaveState : std::uint8_t { Idle, Armed, Refused };
 
-    [[nodiscard]] static Edit edit_of_(const app::UartBinding& binding) noexcept;
+    [[nodiscard]] static Edit edit_of_(const app::UartView& view) noexcept;
     [[nodiscard]] static SpeedPick pick_of_(const Edit& e, Field f) noexcept;
 
-    [[nodiscard]] bool capable_() const noexcept;
+    [[nodiscard]] bool capable_() const noexcept { return seen_ && seen_->capable(); }
 
     void adopt_();
     [[nodiscard]] bool shown_(Field f) const noexcept;
@@ -107,7 +89,7 @@ private:
     void step_(Field f, CycleDir dir);
     Transition save_();
 
-    [[nodiscard]] std::span<const cores::BaudRate> speeds_(Field f) const noexcept;
+    [[nodiscard]] SpeedList speeds_(Field f) const noexcept;
     [[nodiscard]] SpeedPick& pick_(Field f) noexcept;
     [[nodiscard]] bool mode_allowed_(app::UartMode m) const noexcept;
     [[nodiscard]] bool differs_(Field f) const noexcept;

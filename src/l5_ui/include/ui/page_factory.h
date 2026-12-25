@@ -11,6 +11,7 @@
 #include "infra/ordinal_rows.h"
 #include "infra/seat.h"
 #include "ui/build_env.h"
+#include "ui/cheats_page.h"
 #include "ui/page_home.h"
 #include "ui/page_id.h"
 #include "ui/place_facts.h"
@@ -91,340 +92,80 @@ public:
     [[nodiscard]] app::RememberedStem file_stem() const noexcept;
 
 private:
-    using Builder = std::unique_ptr<Page> (*)(PageFactory&, const PageArg&, PageContext&);
+    using Builder = std::unique_ptr<Page> (PageFactory::*)(const PageArg&, PageContext&);
 
-    static std::unique_ptr<Page> build_confirm_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_select_ini_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_browser_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_cheats_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_system_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_misc_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_video_proc_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_script_run_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_fb_terminal_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_core_options_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_arcade_dip_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_core_settings_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_config_slots_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_joy_map_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_menu_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_core_settings_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_core_about_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_settings_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_controllers_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_display_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_about_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_media_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_slot_sheet_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_recent_games_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_text_entry_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_network_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_wifi_networks_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_wifi_saved_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_wifi_advanced_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_country_pick_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_bluetooth_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_bt_pair_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_bt_devices_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_settings_group_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_value_sheet_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_structured_value_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_background_sheet_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_status_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_status_pane_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_date_time_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_time_zone_pick_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_services_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_trial_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_settings_profile_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_serial_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_mt32pi_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_cheats_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_dips_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_config_slots_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_video_proc_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_table_settings_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_state_slots_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_choice_list_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_controller_devices_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_controller_device_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_controller_players_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_input_tester_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_define_wizard_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
+    std::unique_ptr<Page> build_confirm_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_select_ini_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_browser_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_cheats_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_system_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_about_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_misc_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_video_proc_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_script_run_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_fb_terminal_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_core_options_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_arcade_dip_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_core_settings_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_config_slots_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_joy_map_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_menu_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_core_settings_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_core_about_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_settings_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_controllers_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_display_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_about_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_media_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_slot_sheet_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_recent_games_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_text_entry_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_network_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_wifi_networks_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_wifi_saved_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_wifi_advanced_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_country_pick_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_bluetooth_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_bt_pair_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_bt_devices_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_settings_group_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_value_sheet_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_structured_value_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_background_sheet_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_status_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_status_pane_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_date_time_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_time_zone_pick_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_services_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_trial_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_settings_profile_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_serial_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_uart_mode_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_uart_baud_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_mt32pi_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_cheats_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_dips_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_config_slots_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_video_proc_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_table_settings_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_state_slots_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_choice_list_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_controller_devices_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_controller_device_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_controller_players_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_input_tester_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_define_wizard_(const PageArg& arg, PageContext& ctx);
 
-    static std::unique_ptr<Page> build_hd_reader_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_hd_script_pane_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
+    std::unique_ptr<Page> build_hd_reader_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_hd_script_pane_(const PageArg& arg, PageContext& ctx);
 
-    static std::unique_ptr<Page> build_kbd_remap_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_gun_cal_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_advanced_list_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_advanced_edit_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_advanced_buttons_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
-    static std::unique_ptr<Page> build_advanced_capture_(
-        PageFactory& self,
-        const PageArg& arg,
-        PageContext& ctx
-    );
+    std::unique_ptr<Page> build_kbd_remap_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_button_remap_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_gun_cal_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_advanced_list_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_advanced_edit_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_advanced_buttons_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_advanced_capture_(const PageArg& arg, PageContext& ctx);
 
     struct BuilderRow {
         PageId id;
@@ -435,81 +176,83 @@ private:
         {PageId::None, nullptr},
         {PageId::Info, nullptr},
         {PageId::Progress, nullptr},
-        {PageId::Confirm, &build_confirm_},
+        {PageId::Confirm, &PageFactory::build_confirm_},
         {PageId::Unlock, nullptr},
-        {PageId::SelectIni, &build_select_ini_},
-        {PageId::Browser, &build_browser_},
+        {PageId::SelectIni, &PageFactory::build_select_ini_},
+        {PageId::Browser, &PageFactory::build_browser_},
         {PageId::Recents, nullptr},
-        {PageId::Cheats, &build_cheats_},
-        {PageId::About, nullptr},
-        {PageId::System, &build_system_},
+        {PageId::Cheats, &PageFactory::build_cheats_},
+        {PageId::About, &PageFactory::build_about_},
+        {PageId::System, &PageFactory::build_system_},
         {PageId::Common, nullptr},
-        {PageId::Misc, &build_misc_},
-        {PageId::VideoProc, &build_video_proc_},
-        {PageId::Uart, &build_serial_},
-        {PageId::UartMode, nullptr},
-        {PageId::UartBaud, nullptr},
-        {PageId::ScriptRun, &build_script_run_},
-        {PageId::FbTerminal, &build_fb_terminal_},
-        {PageId::CoreOptions, &build_core_options_},
-        {PageId::ArcadeDip, &build_arcade_dip_},
-        {PageId::CoreSettings, &build_core_settings_},
-        {PageId::ConfigSlots, &build_config_slots_},
-        {PageId::JoyMap, &build_joy_map_},
-        {PageId::KbdMap, &build_kbd_remap_},
-        {PageId::LightGunCal, &build_gun_cal_},
-        {PageId::AdvancedMapList, &build_advanced_list_},
-        {PageId::AdvancedMapEdit, &build_advanced_edit_},
-        {PageId::AdvancedMapButtons, &build_advanced_buttons_},
-        {PageId::AdvancedMapCapture, &build_advanced_capture_},
-        {PageId::Mt32Pi, &build_mt32pi_},
-        {PageId::HdMenu, &build_hd_menu_},
-        {PageId::HdCoreSettings, &build_hd_core_settings_},
-        {PageId::HdCoreAbout, &build_hd_core_about_},
-        {PageId::HdSettings, &build_hd_settings_},
-        {PageId::HdControllers, &build_hd_controllers_},
-        {PageId::HdDisplay, &build_hd_display_},
-        {PageId::HdAbout, &build_hd_about_},
-        {PageId::HdMedia, &build_hd_media_},
-        {PageId::HdSlotSheet, &build_hd_slot_sheet_},
-        {PageId::HdRecentGames, &build_hd_recent_games_},
-        {PageId::TextEntry, &build_text_entry_},
-        {PageId::Network, &build_network_},
-        {PageId::WifiNetworks, &build_wifi_networks_},
-        {PageId::WifiSaved, &build_wifi_saved_},
-        {PageId::WifiAdvanced, &build_wifi_advanced_},
-        {PageId::CountryPick, &build_country_pick_},
-        {PageId::Bluetooth, &build_bluetooth_},
-        {PageId::BtPair, &build_bt_pair_},
-        {PageId::BtDevices, &build_bt_devices_},
+        {PageId::Misc, &PageFactory::build_misc_},
+        {PageId::VideoProc, &PageFactory::build_video_proc_},
+        {PageId::Uart, &PageFactory::build_serial_},
+        {PageId::UartMode, &PageFactory::build_uart_mode_},
+        {PageId::UartBaud, &PageFactory::build_uart_baud_},
+        {PageId::ScriptRun, &PageFactory::build_script_run_},
+        {PageId::FbTerminal, &PageFactory::build_fb_terminal_},
+        {PageId::CoreOptions, &PageFactory::build_core_options_},
+        {PageId::ArcadeDip, &PageFactory::build_arcade_dip_},
+        {PageId::CoreSettings, &PageFactory::build_core_settings_},
+        {PageId::ConfigSlots, &PageFactory::build_config_slots_},
+        {PageId::JoyMap, &PageFactory::build_joy_map_},
+        {PageId::KbdMap, &PageFactory::build_kbd_remap_},
+        {PageId::LightGunCal, &PageFactory::build_gun_cal_},
+        {PageId::AdvancedMapList, &PageFactory::build_advanced_list_},
+        {PageId::AdvancedMapEdit, &PageFactory::build_advanced_edit_},
+        {PageId::AdvancedMapButtons, &PageFactory::build_advanced_buttons_},
+        {PageId::AdvancedMapCapture, &PageFactory::build_advanced_capture_},
+        {PageId::Mt32Pi, &PageFactory::build_mt32pi_},
+        {PageId::HdMenu, &PageFactory::build_hd_menu_},
+        {PageId::HdCoreSettings, &PageFactory::build_hd_core_settings_},
+        {PageId::HdCoreAbout, &PageFactory::build_hd_core_about_},
+        {PageId::HdSettings, &PageFactory::build_hd_settings_},
+        {PageId::HdControllers, &PageFactory::build_hd_controllers_},
+        {PageId::HdDisplay, &PageFactory::build_hd_display_},
+        {PageId::HdAbout, &PageFactory::build_hd_about_},
+        {PageId::HdMedia, &PageFactory::build_hd_media_},
+        {PageId::HdSlotSheet, &PageFactory::build_hd_slot_sheet_},
+        {PageId::HdRecentGames, &PageFactory::build_hd_recent_games_},
+        {PageId::TextEntry, &PageFactory::build_text_entry_},
+        {PageId::Network, &PageFactory::build_network_},
+        {PageId::WifiNetworks, &PageFactory::build_wifi_networks_},
+        {PageId::WifiSaved, &PageFactory::build_wifi_saved_},
+        {PageId::WifiAdvanced, &PageFactory::build_wifi_advanced_},
+        {PageId::CountryPick, &PageFactory::build_country_pick_},
+        {PageId::Bluetooth, &PageFactory::build_bluetooth_},
+        {PageId::BtPair, &PageFactory::build_bt_pair_},
+        {PageId::BtDevices, &PageFactory::build_bt_devices_},
         {PageId::Indicators, nullptr},
         {PageId::MountRefusal, nullptr},
-        {PageId::HdSettingsGroup, &build_settings_group_},
-        {PageId::HdValueSheet, &build_value_sheet_},
-        {PageId::HdStructuredValue, &build_structured_value_},
-        {PageId::HdBackgroundSheet, &build_background_sheet_},
-        {PageId::HdStatus, &build_status_},
-        {PageId::HdStatusPane, &build_status_pane_},
-        {PageId::HdDateTime, &build_date_time_},
-        {PageId::HdTimeZonePick, &build_time_zone_pick_},
-        {PageId::HdServices, &build_services_},
-        {PageId::HdTrial, &build_trial_},
-        {PageId::HdSettingsProfile, &build_settings_profile_},
+        {PageId::HdSettingsGroup, &PageFactory::build_settings_group_},
+        {PageId::HdValueSheet, &PageFactory::build_value_sheet_},
+        {PageId::HdStructuredValue, &PageFactory::build_structured_value_},
+        {PageId::HdBackgroundSheet, &PageFactory::build_background_sheet_},
+        {PageId::HdStatus, &PageFactory::build_status_},
+        {PageId::HdStatusPane, &PageFactory::build_status_pane_},
+        {PageId::HdDateTime, &PageFactory::build_date_time_},
+        {PageId::HdTimeZonePick, &PageFactory::build_time_zone_pick_},
+        {PageId::HdServices, &PageFactory::build_services_},
+        {PageId::HdTrial, &PageFactory::build_trial_},
+        {PageId::HdSettingsProfile, &PageFactory::build_settings_profile_},
         {PageId::Rescue, nullptr},
-        {PageId::HdCheats, &build_hd_cheats_},
-        {PageId::HdDips, &build_hd_dips_},
-        {PageId::HdConfigSlots, &build_hd_config_slots_},
-        {PageId::HdVideoProc, &build_hd_video_proc_},
-        {PageId::HdTableSettings, &build_hd_table_settings_},
-        {PageId::HdStateSlots, &build_hd_state_slots_},
-        {PageId::HdChoiceList, &build_hd_choice_list_},
-        {PageId::HdControllerDevices, &build_hd_controller_devices_},
-        {PageId::HdControllerDevice, &build_hd_controller_device_},
-        {PageId::HdControllerPlayers, &build_hd_controller_players_},
-        {PageId::HdInputTester, &build_hd_input_tester_},
-        {PageId::HdDefineWizard, &build_hd_define_wizard_},
-        {PageId::HdReader, &build_hd_reader_},
-        {PageId::HdScriptPane, &build_hd_script_pane_},
+        {PageId::HdCheats, &PageFactory::build_hd_cheats_},
+        {PageId::HdDips, &PageFactory::build_hd_dips_},
+        {PageId::HdConfigSlots, &PageFactory::build_hd_config_slots_},
+        {PageId::HdVideoProc, &PageFactory::build_hd_video_proc_},
+        {PageId::HdTableSettings, &PageFactory::build_hd_table_settings_},
+        {PageId::HdStateSlots, &PageFactory::build_hd_state_slots_},
+        {PageId::HdChoiceList, &PageFactory::build_hd_choice_list_},
+        {PageId::HdControllerDevices, &PageFactory::build_hd_controller_devices_},
+        {PageId::HdControllerDevice, &PageFactory::build_hd_controller_device_},
+        {PageId::HdControllerPlayers, &PageFactory::build_hd_controller_players_},
+        {PageId::HdInputTester, &PageFactory::build_hd_input_tester_},
+        {PageId::HdDefineWizard, &PageFactory::build_hd_define_wizard_},
+        {PageId::HdReader, &PageFactory::build_hd_reader_},
+        {PageId::HdScriptPane, &PageFactory::build_hd_script_pane_},
+        {PageId::ButtonRemap, &PageFactory::build_button_remap_},
+        {PageId::UsbWait, nullptr},
     }};
 
 public:
@@ -537,6 +280,7 @@ private:
     Wiring w_;
 
     infra::OptRef<SettingsPort> settings_{};
+    CheatCursor cheat_cursor_{};
 };
 
 static_assert(

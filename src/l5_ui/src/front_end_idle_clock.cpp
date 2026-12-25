@@ -8,8 +8,9 @@ using namespace mister;
 FrontEndIdleClock::Result FrontEndIdleClock::round(const Inputs& in) noexcept {
     TASTY_SEAT_BODY(FrontEndIdleClock);
 
-    const bool any_key = in.any_key || wake_seen_;
+    const bool any_key = in.any_key || wake_seen_ || edge_seen_;
     wake_seen_ = false;
+    edge_seen_ = false;
     offered_.reset();
 
     Result out;
@@ -99,13 +100,24 @@ bool FrontEndIdleClock::on_key(const app::input::RawKeyEdge& edge) noexcept {
             release_owed_ = false;
             return true;
         }
+        edge_seen_ = true;
         return false;
     }
-    if (idle_ == app::hd::FrontEndIdle::Awake || wake_seen_)
+    if (idle_ == app::hd::FrontEndIdle::Awake || wake_seen_) {
+        edge_seen_ = true;
         return false;
+    }
 
     release_code_ = edge.code;
     release_owed_ = true;
+    wake_seen_ = true;
+    return true;
+}
+
+bool FrontEndIdleClock::on_tap() noexcept {
+    TASTY_SEAT_BODY(FrontEndIdleClock);
+    if (idle_ == app::hd::FrontEndIdle::Awake || wake_seen_)
+        return false;
     wake_seen_ = true;
     return true;
 }

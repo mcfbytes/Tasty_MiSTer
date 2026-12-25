@@ -32,11 +32,6 @@ public:
 
     static constexpr std::uint32_t kMaxCoworkersDetail = kMaxCoworkers;
 
-    explicit IoMain(
-        xthread::ParkFds fds,
-        xthread::PauseLatch& pause,
-        infra::OptRef<IoPassCell> pass = {}
-    ) noexcept;
     IoMain(
         xthread::ParkFds fds,
         xthread::PauseLatch& pause,

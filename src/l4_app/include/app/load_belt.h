@@ -96,6 +96,8 @@ public:
 
         virtual void content_loaded() = 0;
 
+        virtual void content_failed(Errc why) = 0;
+
         virtual void addons_closed() = 0;
 
         virtual void last_piece_sent(FileTxPieces& pieces) = 0;

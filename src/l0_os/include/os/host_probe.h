@@ -30,6 +30,8 @@ struct HostProbePaths {
     std::string_view rtc = "/dev/rtc0";
 
     std::string_view ntp_pid_file = "/var/run/ntpd.pid";
+
+    std::string_view media = "/media";
 };
 
 [[nodiscard]] Ex<Uptime> parse_uptime(std::string_view proc_uptime) noexcept;

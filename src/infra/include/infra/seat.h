@@ -26,6 +26,7 @@ enum class SeatTag : std::uint8_t {
     HdOsd,
     Connect,
     Nic,
+    Api,
     Main,
     kCount,
 };
@@ -52,6 +53,7 @@ inline constexpr SeatTag Launcher = SeatTag::Launcher;
 inline constexpr SeatTag HdOsd = SeatTag::HdOsd;
 inline constexpr SeatTag Connect = SeatTag::Connect;
 inline constexpr SeatTag Nic = SeatTag::Nic;
+inline constexpr SeatTag Api = SeatTag::Api;
 inline constexpr SeatTag Main = SeatTag::Main;
 }
 
@@ -83,6 +85,7 @@ inline constexpr std::array<SeatNameRow, kSeatTagCount> kSeatNames{{
     {SeatTag::HdOsd, "T-HDOSD"},
     {SeatTag::Connect, "T-CONNECT"},
     {SeatTag::Nic, "T-NIC"},
+    {SeatTag::Api, "T-API"},
     {SeatTag::Main, "MAIN"},
 }};
 

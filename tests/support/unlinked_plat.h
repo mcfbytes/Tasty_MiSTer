@@ -27,6 +27,7 @@
 #include "svc/vfs.h"
 #include "testing/fixed_fbdev_probe.h"
 #include "testing/recording_delay.h"
+#include "testing/recording_load_refusals.h"
 #include "testing/recording_system_reset.h"
 #include "testing/step_clock.h"
 #include "vfs_access.h"
@@ -52,7 +53,11 @@ public:
                 *row_,
                 **windows_,
                 stats(),
-                {.clock = clock_, .delay = delay_, .reset = reset_, .fbdev = fbdev_}
+                {.clock = clock_,
+                 .delay = delay_,
+                 .reset = reset_,
+                 .fbdev = fbdev_,
+                 .refusals = refusals_}
             )
         );
         if (!*parts_)
@@ -100,11 +105,13 @@ public:
                 .link_standing = hal::LinkStanding::Live,
                 .cmd_fifo_path = fifo_path_.c_str(),
                 .diag_path = diag_path_.c_str(),
-                .connect = fw::ConnectPaths{
-                    .conf = conf_path_,
-                    .net_class = net_path_,
-                    .bus_socket = bus_path_
-                },
+                .connect =
+                    fw::ConnectPaths{
+                        .conf = conf_path_,
+                        .net_class = net_path_,
+                        .bus_socket = bus_path_
+                    },
+                .api = fw::ApiPaths{.socket = api_path_},
             }
         );
     }
@@ -147,11 +154,13 @@ private:
     std::string conf_path_ = root_.path() + "/wpa_supplicant.conf";
     std::string net_path_ = root_.path() + "/net";
     std::string bus_path_ = root_.path() + "/no-bus";
+    std::string api_path_ = root_.path() + "/api.sock";
     std::optional<Ex<hal::BoardWindows>> windows_{};
 
     StepClock clock_{};
     RecordingDelay delay_{};
     RecordingSystemReset reset_{};
+    RecordingLoadRefusals refusals_{};
     FixedFbdevProbe fbdev_{std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0})};
     std::optional<std::expected<fw::BoardParts, fw::BoardParts::Refusal>> parts_{};
     std::optional<Ex<reactor::Executive>> exec_{};

@@ -7,14 +7,8 @@
 #include <span>
 
 #include "app/hd/hd_theme.h"
-#include "infra/byte_view.h"
 
 namespace mister::app::hd {
-
-std::span<const std::uint8_t> LogoArt::bytes() const noexcept {
-    const std::span<const LogoPixel> all = pixels();
-    return infra::byte_cast<const std::uint8_t>(std::as_bytes(all));
-}
 
 Logo565::Levels Logo565::levels() const noexcept {
     constexpr unsigned kRedShift = 11;

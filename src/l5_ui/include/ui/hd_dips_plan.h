@@ -41,7 +41,6 @@ public:
     RowCount pinned() const noexcept override;
     Footnote footnote(const IRow& focused) const override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class SwitchRow final : public IRow {
@@ -98,7 +97,6 @@ private:
     infra::OptRef<const app::DipTable> table_;
     proto::BindGeneration conf_gen_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
     RestoreAction restore_action_{*this};
     ApplyAction apply_action_{*this};
     HdAskRow restore_row_;

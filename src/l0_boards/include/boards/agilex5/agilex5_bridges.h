@@ -15,6 +15,8 @@
 #include "hal/entry_verdict.h"
 #include "hal/fabric_reachable.h"
 #include "hal/link_lender.h"
+#include "hal/load_refusal.h"
+#include "hal/load_refusal_sink.h"
 #include "hal/lw_view_hold.h"
 #include "hal/lw_view_lender.h"
 #include "hal/pixel_clock_reach.h"
@@ -58,7 +60,8 @@ public:
         const os::IFbdevProbe& probe,
         const os::IClock& clock,
         os::IDelay& delay,
-        os::ISystemReset& reset
+        os::ISystemReset& reset,
+        hal::ILoadRefusalSink& refusals
     ) noexcept;
 
     ~Bridges() override;
@@ -107,7 +110,7 @@ private:
 
     enum class Run : std::uint8_t { Low, Raised, Stuck };
 
-    enum class FabricMemory : std::uint8_t { Absent, Calibrating, Ready, Failed };
+    enum class FabricMemory : std::uint8_t { Absent, Calibrating, Ready, Failed, TimedOut };
 
     enum class AfterLeave : std::uint8_t { Unmap, KeepLend };
     [[nodiscard]] Ex<hal::ProvenLw> map_shell_(
@@ -138,6 +141,7 @@ private:
         const char* guard
     ) noexcept;
     void remove_all_(std::span<const MarkerScan::Found> markers) noexcept;
+    [[nodiscard]] Error refuse_memory_() const noexcept;
     void refuse_enter_(const char* step, const Error& e) noexcept;
     void refuse_scanout_(const char* step, const Error& e) noexcept;
     void sleep_quiesce_() noexcept;
@@ -152,6 +156,7 @@ private:
     const os::IClock& clock_;
     os::IDelay& delay_;
     os::ISystemReset& reset_;
+    hal::ILoadRefusalSink& refusals_;
     std::span<const ShellMap> maps_ = kShellMaps;
 
     std::optional<hal::FabricReachable> proof_;

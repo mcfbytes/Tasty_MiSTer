@@ -66,6 +66,11 @@ public:
 
     [[nodiscard]] bool release(RepeatDepth depth) noexcept;
 
+    void cancel() noexcept {
+        phase_ = Phase::Idle;
+        slide_ = ColdSlide{};
+    }
+
     [[nodiscard]] std::optional<std::string_view> tail() const noexcept {
         if (phase_ == Phase::Idle)
             return std::nullopt;

@@ -11,6 +11,8 @@
 #include "infra/prelude.h"
 #include "proto/types.h"
 #include "ui/glyph_font.h"
+#include "ui/osd_row_layout.h"
+#include "ui/scroll_line.h"
 #include "ui/types.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
@@ -19,17 +21,20 @@
 namespace mister::ui {
 
 struct StatusBarFacts;
+class OsdBackdrop;
 
 using proto::OsdRow;
 
 enum class Glyph : std::uint8_t {
     SubmenuArrow = 0x16,
+    Padlock = 0x17,
     CheatOn = 0x1A,
     CheatOff = 0x1B,
     ArrowUp = 0x11,
     ArrowDown = 0x10,
     BarFilled = 0x7F,
     BarEmpty = 0x8C,
+    Speaker = 0x8D,
 };
 
 [[nodiscard]] constexpr unsigned char glyph_code(Glyph g) noexcept {
@@ -39,18 +44,6 @@ enum class Glyph : std::uint8_t {
 [[nodiscard]] constexpr char glyph_char(Glyph g) noexcept {
     return static_cast<char>(g);
 }
-
-inline constexpr unsigned kOsdColumns = 32;
-
-inline constexpr unsigned kSideStripeBytes = 22;
-
-inline constexpr unsigned kProgressMax = 167;
-
-inline constexpr unsigned kClassicRowColumns = 28;
-
-inline constexpr unsigned kArrowColumn = kClassicRowColumns - 1;
-
-inline constexpr unsigned kDirectoryRowColumns = kOsdColumns;
 
 inline constexpr std::size_t kTitleBytes = 256;
 
@@ -85,7 +78,7 @@ public:
 
     void set_arrow(Arrow arrow) noexcept { arrow_ = arrow; }
 
-    enum class Stripe : std::uint8_t { Title, Blank };
+    enum class Stripe : std::uint8_t { Title, Window };
 
     void set_stripe(Stripe s) noexcept { stripe_ = s; }
 
@@ -102,11 +95,28 @@ public:
         bool stippled = false,
         std::optional<Glyph> leftchar = std::nullopt
     );
+
+    void scrolled_text(
+        OsdRow row,
+        std::string_view s,
+        bool inverted,
+        bool stippled,
+        std::optional<Glyph> leftchar,
+        const ScrollLine::Frame& name
+    );
     void key_value(OsdRow row, std::string_view name, std::string_view value);
     void glyph(OsdRow row, unsigned col, Glyph g);
 
+    void text_over(
+        OsdRow row,
+        std::string_view s,
+        bool inverted,
+        bool stippled,
+        std::optional<Glyph> leftchar,
+        const OsdBackdrop& backdrop
+    );
+
     void columns(OsdRow row, std::span<const std::uint8_t> bytes);
-    void box(OsdRow top, OsdRow bottom);
     void bar(OsdRow row, unsigned col, std::uint32_t value, std::uint32_t max, unsigned width);
 
     void progress(OsdRow row, unsigned step);
@@ -124,6 +134,8 @@ public:
     infra::Tally newline_refusals() const noexcept { return newline_refusals_; }
 
 private:
+    [[nodiscard]] std::size_t text_start_(OsdRow row) const noexcept;
+
     void stage_row(
         OsdRow row,
         std::string_view s,

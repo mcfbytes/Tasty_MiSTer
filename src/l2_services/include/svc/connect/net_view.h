@@ -25,6 +25,9 @@ struct NetSummary {
     std::optional<os::connect::Ipv4Addr> lan_address{};
     os::connect::NetIfKind lan_kind = os::connect::NetIfKind::Other;
 
+    std::optional<os::connect::Ipv4Addr> eth0_address{};
+    std::optional<os::connect::Ipv4Addr> wlan_address{};
+
     [[nodiscard]] static NetSummary of(std::span<const os::connect::NetIfFacts> ifs) noexcept;
     friend bool operator==(const NetSummary&, const NetSummary&) = default;
 };

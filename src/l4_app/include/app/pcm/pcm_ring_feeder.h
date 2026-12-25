@@ -133,8 +133,6 @@ public:
 
     [[nodiscard]] bool park_acked() const noexcept { return latch_.released(ticket_); }
 
-    [[nodiscard]] Ex<void> attach(hal::FpgaMemory ring, std::string_view sheet) noexcept;
-
     [[nodiscard]] Ex<void> adopt_ring(hal::FpgaMemory&& ring) noexcept;
 
     void adopt_source_row(cores::PcmSourceRow source) noexcept;

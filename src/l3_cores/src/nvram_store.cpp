@@ -59,38 +59,10 @@ Ex<NvramStore> NvramStore::load(
     return s;
 }
 
-Ex<void> NvramStore::relayout(std::span<const std::uint32_t> lengths) {
-    if (lengths.size() != count_) {
-        return std::unexpected(
-            Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(lengths.size())}
-        );
-    }
-    std::uint32_t offset = 0;
-    for (std::uint8_t i = 0; i < count_; ++i) {
-        if (lengths[i] == 0) {
-            return std::unexpected(Error{Errc::bad_format, ERR_SITE(), i});
-        }
-        table_[i].length = lengths[i];
-        table_[i].offset = offset;
-        offset += lengths[i];
-    }
-    return {};
-}
-
 Ex<SavePartition> NvramStore::partition_view(std::string_view partition) const {
     for (std::uint8_t i = 0; i < count_; ++i) {
         if (table_[i].name == partition)
             return table_[i];
-    }
-    return std::unexpected(Error{Errc::not_found, ERR_SITE(), count_});
-}
-
-Ex<PartitionHit> NvramStore::resolve(std::uint64_t absolute_offset) const {
-    for (std::uint8_t i = 0; i < count_; ++i) {
-        const std::uint64_t end = static_cast<std::uint64_t>(table_[i].offset) + table_[i].length;
-        if (absolute_offset < end) {
-            return PartitionHit{SaveRow{i}, absolute_offset - table_[i].offset};
-        }
     }
     return std::unexpected(Error{Errc::not_found, ERR_SITE(), count_});
 }
@@ -112,16 +84,6 @@ Ex<SavePath> NvramStore::path_for(std::string_view partition) const {
     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
 }
 
-Ex<SavePath> NvramStore::stock_path_for(std::string_view partition) const {
-    auto p = partition_view(partition);
-    if (!p)
-        return std::unexpected(p.error());
-    if (policy_.naming != SaveNaming::PerDiscFnv1a) {
-        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    }
-    return stock_disc_path(*p);
-}
-
 Ex<SavePath> NvramStore::per_disc_path(const SavePartition&) const {
     SavePath out;
     bool ok = out.assign(policy_.force_sd_root ? svc::kSdSavesPrefix : svc::kSavesPrefix);
@@ -130,17 +92,6 @@ Ex<SavePath> NvramStore::per_disc_path(const SavePartition&) const {
     ok = ok && out.append(policy_.prefix);
     ok = ok && out.append("-");
     ok = ok && out.append(fnv1a64_hex(image_.view()).view());
-    ok = ok && out.append(".");
-    ok = ok && out.append(policy_.extension);
-    return built(ok, out);
-}
-
-Ex<SavePath> NvramStore::stock_disc_path(const SavePartition&) const {
-    SavePath out;
-    bool ok = out.assign(policy_.force_sd_root ? svc::kSdSavesPrefix : svc::kSavesPrefix);
-    ok = ok && out.append(policy_.directory);
-    ok = ok && out.append("/");
-    ok = ok && out.append(policy_.prefix);
     ok = ok && out.append(".");
     ok = ok && out.append(policy_.extension);
     return built(ok, out);

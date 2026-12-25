@@ -28,6 +28,22 @@ struct ZipListing {
     Crc32 crc
 );
 
+class ZipMembers {
+public:
+    ZipMembers();
+    ~ZipMembers();
+    ZipMembers(const ZipMembers&) = delete;
+    ZipMembers& operator=(const ZipMembers&) = delete;
+
+    [[nodiscard]] bool has(const std::string& archive, const std::string& member);
+
+private:
+    struct Open;
+    std::unique_ptr<Open> open_;
+};
+
+[[nodiscard]] bool zip_has_folder(const std::string& archive, std::string member);
+
 [[nodiscard]] bool zip_archive_opens(const std::string& archive);
 
 [[nodiscard]] Ex<std::unique_ptr<IArchive>> zip_make_archive(

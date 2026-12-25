@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/input/capture_hit.h"
 #include "app/input/roster_entry.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/recents/verdict_sinks.h"
@@ -36,10 +37,11 @@ std::optional<ButtonMap> read_map(
     MapKind kind,
     std::string_view core,
     const DeviceIdentity& id,
-    const MapSources& from
+    const MapSources& from,
+    bool mod = false
 ) {
     if (from.writes) {
-        const MapStore::Write names = MapStore::locate(core, id, kind, false);
+        const MapStore::Write names = MapStore::locate(core, id, kind, mod);
         const auto armed = from.writes->peek(names.rel);
         if (!armed)
             return std::nullopt;
@@ -55,7 +57,7 @@ std::optional<ButtonMap> read_map(
     }
     if (!from.files)
         return std::nullopt;
-    auto loaded = MapStore{*from.files}.load(core, id, kind, false);
+    auto loaded = MapStore{*from.files}.load(core, id, kind, mod);
     if (!loaded)
         return std::nullopt;
     return std::move(*loaded);
@@ -65,9 +67,10 @@ bool arm_map(
     const ButtonMap& map,
     std::string_view core,
     const DeviceIdentity& id,
-    UiWriteLane& writes
+    UiWriteLane& writes,
+    bool mod = false
 ) {
-    const auto encoded = MapStore::encode(core, id, map, false);
+    const auto encoded = MapStore::encode(core, id, map, mod);
     return encoded
         && writes.arm(
             UiWriteLane::Target{.rel = encoded->rel, .retire = encoded->retire},
@@ -80,12 +83,15 @@ bool arm_forget(
     MapKind kind,
     std::string_view core,
     const DeviceIdentity& id,
-    UiWriteLane& writes
+    UiWriteLane& writes,
+    bool mod = false
 ) {
-    const MapStore::Write names = MapStore::locate(core, id, kind, false);
+    const MapStore::Write names = MapStore::locate(core, id, kind, mod);
+
+    const std::string& other = names.port_copy.empty() ? names.retire : names.port_copy;
     return writes
         .arm_remove(
-            UiWriteLane::Target{.rel = names.rel, .retire = names.retire},
+            UiWriteLane::Target{.rel = names.rel, .retire = other},
             app::recents::VerdictSink::Maps
         )
         .has_value();
@@ -99,15 +105,21 @@ bool forget_joystick_maps(
     UiWriteLane& writes
 ) {
     const DeviceIdentity id = device.identity();
-    bool ok = arm_forget(MapKind::Joystick, {}, id, writes);
+    bool ok = arm_forget(MapKind::Joystick, {}, id, writes, device.mod);
     if (!core.empty())
-        ok = arm_forget(MapKind::Joystick, core, id, writes) && ok;
+        ok = arm_forget(MapKind::Joystick, core, id, writes, device.mod) && ok;
     return ok;
+}
+
+bool forget_joymap(const app::input::CaptureHit& lock, std::string_view core, UiWriteLane& writes) {
+    return !lock.id_clipped
+        && arm_forget(MapKind::Joystick, core, lock.identity(), writes, lock.mod);
 }
 
 struct KbdRemapDoc::Impl {
     DeviceIdentity id{};
     svc::input::KeyRemap remap{};
+    bool nameless = false;
 };
 
 KbdRemapDoc::KbdRemapDoc(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
@@ -116,19 +128,42 @@ KbdRemapDoc::KbdRemapDoc(KbdRemapDoc&&) noexcept = default;
 KbdRemapDoc& KbdRemapDoc::operator=(KbdRemapDoc&&) noexcept = default;
 KbdRemapDoc::~KbdRemapDoc() = default;
 
+namespace {
+
+svc::input::KeyRemap read_remap(const DeviceIdentity& id, const MapSources& from) {
+    if (const std::optional<ButtonMap> map = read_map(MapKind::Keyboard, {}, id, from)) {
+        if (auto decoded = svc::input::KeyRemap::decode(*map))
+            return *decoded;
+    }
+    return {};
+}
+
+}
+
 KbdRemapDoc KbdRemapDoc::load(const app::input::RosterEntry& device, const MapSources& from) {
     TASTY_SEAT_BODY(KbdRemapDoc);
     auto impl = std::make_unique<Impl>();
     impl->id = device.identity();
-    if (const std::optional<ButtonMap> map = read_map(MapKind::Keyboard, {}, impl->id, from)) {
-        if (auto decoded = svc::input::KeyRemap::decode(*map))
-            impl->remap = *decoded;
-    }
+    impl->remap = read_remap(impl->id, from);
+    return KbdRemapDoc{std::move(impl)};
+}
+
+KbdRemapDoc KbdRemapDoc::load(const app::input::CaptureHit& from_key, const MapSources& from) {
+    TASTY_SEAT_BODY(KbdRemapDoc);
+    auto impl = std::make_unique<Impl>();
+    impl->id = from_key.identity();
+    impl->nameless = from_key.id_clipped;
+    if (!impl->nameless)
+        impl->remap = read_remap(impl->id, from);
     return KbdRemapDoc{std::move(impl)};
 }
 
 bool KbdRemapDoc::forget(const app::input::RosterEntry& device, UiWriteLane& writes) {
     return arm_forget(MapKind::Keyboard, {}, device.identity(), writes);
+}
+
+bool KbdRemapDoc::forget(const app::input::CaptureHit& from_key, UiWriteLane& writes) {
+    return !from_key.id_clipped && arm_forget(MapKind::Keyboard, {}, from_key.identity(), writes);
 }
 
 std::optional<svc::EvdevCode> KbdRemapDoc::target(svc::EvdevCode from) const noexcept {
@@ -148,7 +183,7 @@ bool KbdRemapDoc::empty() const noexcept {
 }
 
 bool KbdRemapDoc::save(UiWriteLane& writes) const {
-    return arm_map(impl_->remap.encode(), {}, impl_->id, writes);
+    return !impl_->nameless && arm_map(impl_->remap.encode(), {}, impl_->id, writes);
 }
 
 struct GunCalDoc::Impl {
@@ -193,6 +228,7 @@ bool GunCalDoc::save(UiWriteLane& writes) const {
 struct AdvancedDoc::Impl {
     DeviceIdentity id{};
     std::string core;
+    bool mod = false;
     svc::input::AdvancedMap map{};
     svc::input::AutofireRates rates{};
 };
@@ -236,6 +272,7 @@ AdvancedDoc AdvancedDoc::load(
     auto impl = std::make_unique<Impl>();
     impl->id = device.identity();
     impl->core = std::string(core);
+    impl->mod = device.mod;
 
     if (rates) {
         impl->rates = svc::input::parse_autofire_rules(*rates).rates;
@@ -243,7 +280,8 @@ AdvancedDoc AdvancedDoc::load(
         const auto defaults = std::make_unique<svc::ConfigSnapshot>();
         impl->rates = svc::input::parse_autofire_rules(*defaults).rates;
     }
-    if (const std::optional<ButtonMap> map = read_map(MapKind::Advanced, core, impl->id, from)) {
+    if (const std::optional<ButtonMap>
+            map = read_map(MapKind::Advanced, core, impl->id, from, impl->mod)) {
         if (auto decoded = svc::input::AdvancedMap::decode(*map))
             impl->map = *decoded;
     } else if (!core.empty()) {
@@ -261,7 +299,7 @@ bool AdvancedDoc::forget(
     std::string_view core,
     UiWriteLane& writes
 ) {
-    return arm_forget(MapKind::Advanced, core, device.identity(), writes);
+    return arm_forget(MapKind::Advanced, core, device.identity(), writes, device.mod);
 }
 
 std::optional<svc::JoyMask> AdvancedDoc::button_mask(RowIndex index) noexcept {
@@ -300,17 +338,17 @@ svc::JoyMask AdvancedDoc::buttons(svc::AdvancedSlot slot) const noexcept {
 }
 
 std::string AdvancedDoc::rate_label(svc::AdvancedSlot slot) const {
-    return std::string(impl_->rates.at(impl_->map.at(slot).autofire).label.view());
+    return label_of(impl_->map.at(slot).autofire);
 }
 
 void AdvancedDoc::next_rate(svc::AdvancedSlot slot) noexcept {
     svc::input::AutofireRateIndex& rate = impl_->map.at(slot).autofire;
-    rate = rate.next(impl_->rates.count);
+    rate = rate_after(rate);
 }
 
 void AdvancedDoc::prev_rate(svc::AdvancedSlot slot) noexcept {
     svc::input::AutofireRateIndex& rate = impl_->map.at(slot).autofire;
-    rate = rate.prev(impl_->rates.count);
+    rate = rate_before(rate);
 }
 
 bool AdvancedDoc::side_full(std::span<const svc::EvdevCode> codes) noexcept {
@@ -337,6 +375,33 @@ std::optional<svc::AdvancedSlot> AdvancedDoc::record(svc::AdvancedSlot slot, Rec
     return free;
 }
 
+svc::input::AdvancedRule AdvancedDoc::rule(svc::AdvancedSlot slot) const noexcept {
+    return impl_->map.at(slot);
+}
+
+bool AdvancedDoc::store(
+    std::optional<svc::AdvancedSlot> from,
+    const svc::input::AdvancedRule& rule
+) noexcept {
+    return impl_->map.store(from, rule);
+}
+
+std::string AdvancedDoc::label_of(svc::input::AutofireRateIndex rate) const {
+    return std::string(impl_->rates.at(rate).label.view());
+}
+
+svc::input::AutofireRateIndex AdvancedDoc::rate_after(
+    svc::input::AutofireRateIndex rate
+) const noexcept {
+    return rate.next(impl_->rates.count);
+}
+
+svc::input::AutofireRateIndex AdvancedDoc::rate_before(
+    svc::input::AutofireRateIndex rate
+) const noexcept {
+    return rate.prev(impl_->rates.count);
+}
+
 void AdvancedDoc::set_buttons(svc::AdvancedSlot slot, svc::JoyMask buttons) noexcept {
     impl_->map.at(slot).buttons = buttons;
 }
@@ -346,7 +411,7 @@ void AdvancedDoc::erase(svc::AdvancedSlot slot) noexcept {
 }
 
 bool AdvancedDoc::save(UiWriteLane& writes) const {
-    return arm_map(impl_->map.encode(), impl_->core, impl_->id, writes);
+    return arm_map(impl_->map.encode(), impl_->core, impl_->id, writes, impl_->mod);
 }
 
 }

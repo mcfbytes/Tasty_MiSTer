@@ -134,21 +134,6 @@ FilterParse parse_video_filter(std::string_view text) {
     return parsed;
 }
 
-FilterBank nearest_neighbour_bank() {
-    FilterBank b{};
-    const FilterPhase nn[2] = {FilterPhase{{0, 256, 0, 0}}, FilterPhase{{0, 0, 256, 0}}};
-    (void)scale_phases(b.phases.data(), nn, 2);
-    b.digest_valid = true;
-    return b;
-}
-
-ScalerSlots<ScalerSlot> decode_scaler_cfg(
-    std::span<const std::byte> blob,
-    const ScalerSeeds& seeds
-) {
-    return decode_scaler_cfg(blob, seeds, ScalerSlots<ScalerSlot>{});
-}
-
 ScalerSlots<ScalerSlot> decode_scaler_cfg(
     std::span<const std::byte> blob,
     const ScalerSeeds& seeds,
@@ -242,24 +227,6 @@ BuiltFilterSet build_filter_set(const Vfs& vfs, const ScalerSlots<ScalerSlot>& s
         out.parsed[slot] = parsed.parsed();
     }
     return out;
-}
-
-std::unique_ptr<FilterSet> load_filter_set(
-    const Vfs& vfs,
-    CoreSlug core,
-    const ScalerSeeds& seeds
-) {
-    std::string cfg_path = svc::card_rel({svc::kConfigDir, core.view()});
-    cfg_path += "_scaler.cfg";
-    const auto blob = read_file(vfs, cfg_path);
-    const auto slots = decode_scaler_cfg(std::span<const std::byte>(blob), seeds);
-
-    BuiltFilterSet built = build_filter_set(vfs, slots);
-    for (const ScalerSlotIndex slot : kScalerSlotOrder) {
-        if (!built.parsed[slot])
-            built.set->slots[slot].mode = ScalerSlotMode::off();
-    }
-    return std::move(built.set);
 }
 
 namespace {

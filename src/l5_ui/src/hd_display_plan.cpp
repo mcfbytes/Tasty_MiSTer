@@ -123,11 +123,6 @@ infra::Tally HdDisplayPlan::refusals() const noexcept {
     return refusals_.sum(access_.refusals());
 }
 
-infra::Tally HdDisplayPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    return published_;
-}
-
 app::HdLook HdDisplayPlan::effective_look_() const {
     TASTY_SEAT_BODY(HdDisplayPlan);
     app::HdLook look = style_.look();
@@ -175,11 +170,10 @@ void HdDisplayPlan::step(svc::SettingId id, CycleDir dir) {
     const std::uint8_t next = app::hd::hd_look_step(*field, look, dir);
     if (next == app::hd_look_get(look, *field))
         return;
-    if (access_.write(
-            id,
-            svc::SettingEdit::assign(svc::SettingValue::number(svc::SettingNumber{next}))
-        ))
-        published_.add();
+    (void)access_.write(
+        id,
+        svc::SettingEdit::assign(svc::SettingValue::number(svc::SettingNumber{next}))
+    );
     follow_settings_();
 }
 
@@ -206,8 +200,7 @@ Transition HdDisplayPlan::HdMenuOffAction::on_yes() {
     const svc::SettingValue classic = svc::SettingValue::number(
         svc::SettingNumber::of_enum(app::OsdStyle::Classic)
     );
-    if (plan_.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic)))
-        plan_.published_.add();
+    (void)plan_.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic));
     plan_.style_.choose_classic();
     return Transition::close_all();
 }

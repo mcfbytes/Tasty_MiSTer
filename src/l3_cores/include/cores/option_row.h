@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -18,7 +19,7 @@
 
 namespace mister::cores {
 
-inline constexpr std::size_t kMaxOptionRows = 80;
+inline constexpr std::size_t kMaxOptionRows = 82;
 
 inline constexpr std::size_t kOptionTextChars = 31;
 
@@ -30,7 +31,7 @@ struct OptionRow {
 
     enum class Link : std::uint8_t { None, SubPage, LoadConfig, SaveConfig, Mt32Pi, kCount };
 
-    enum class Host : std::uint8_t { None, JoySwap, kCount };
+    enum class Host : std::uint8_t { None, JoySwap, PicturePlace, kCount };
 
     enum class ResetAct : std::uint8_t { None, Warm, Cold, kCount };
 
@@ -41,6 +42,7 @@ struct OptionRow {
         ChoiceCount choices{};
         bool arms_reset = false;
         bool relinks_nic = false;
+        bool steps_on_recent = false;
 
         [[nodiscard]] constexpr proto::FieldCount choice_count() const noexcept {
             return choices.reach(proto::FieldCount::saturating(values.size()));
@@ -53,10 +55,24 @@ struct OptionRow {
         }
     };
 
+    enum class BrowseStart : std::uint8_t {
+        LastPick,
+        Held,
+        Home,
+    };
+
     struct FileArm {
         IoIndex slot{};
         bool ejects_on_select = false;
         bool browse_unmount = false;
+        std::optional<proto::FileRowId> recents{};
+        bool recents_in_browser_only = false;
+        BrowseStart start = BrowseStart::LastPick;
+        std::optional<IoIndex> starts_with{};
+        bool closes_on_pick = false;
+        bool minus_clears = false;
+        bool name_alone = false;
+        bool counted = false;
     };
 
     struct ActionArm {
@@ -68,6 +84,7 @@ struct OptionRow {
     struct LinkArm {
         Link link = Link::None;
         proto::SubmenuNo link_page{};
+        bool menu_returns = false;
     };
 
     struct HostArm {

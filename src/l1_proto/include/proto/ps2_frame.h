@@ -13,6 +13,7 @@ enum class Ps2Stream : std::uint8_t {
     MousePacket,
     MouseReply,
     MouseBytes,
+    PictureKey,
     kCount,
 };
 

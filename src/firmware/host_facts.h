@@ -48,6 +48,8 @@ private:
 
     proto::FileSize avail_{};
 
+    bool usb_mounted_ = false;
+
     bool bt_up_ = false;
 };
 

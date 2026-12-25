@@ -65,25 +65,27 @@ void AudioPump::write_(std::string_view rel, std::span<const std::byte> bytes) n
 
 void AudioPump::set_mute(bool on) noexcept {
     model_.set_mute(on);
-    note_change_();
-    stage_volume_();
+    finish_master_act_();
 }
 
 void AudioPump::set_attenuation(proto::Attenuation a) noexcept {
     model_.set_attenuation(a);
-    note_change_();
-    stage_volume_();
+    finish_master_act_();
 }
 
 void AudioPump::nudge(proto::VolumeStep step) noexcept {
     model_.nudge(step);
-    note_change_();
-    stage_volume_();
+    finish_master_act_();
 }
 
 void AudioPump::toggle_mute() noexcept {
     model_.toggle_mute();
+    finish_master_act_();
+}
+
+void AudioPump::finish_master_act_() noexcept {
     note_change_();
+    master_acted_ = true;
     stage_volume_();
 }
 
@@ -109,6 +111,7 @@ void AudioPump::load_for_core(
     front_end_ = front_end;
     runtime_gens_ = {};
     save_owed_ = false;
+    master_acted_ = false;
     save_at_.reset();
 
     bool enabled = false;

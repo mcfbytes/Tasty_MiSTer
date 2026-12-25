@@ -7,15 +7,10 @@
 #include "app/built_core.h"
 #include "app/disk_attach_seq.h"
 #include "infra/indexed_array.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/build_generation.h"
 #include "proto/link_op.h"
 #include "proto/types.h"
-
-namespace mister::svc {
-class IStorageLifecycle;
-}
 
 namespace mister::app {
 
@@ -23,7 +18,6 @@ struct Retiree {
     TASTY_SEAT_EXEMPT(component);
     proto::CoreBaySlot slot = proto::LinkOp::AdoptCore::kNoSlot;
     proto::BuildGeneration gen{};
-    infra::OptRef<svc::IStorageLifecycle> seat{};
     proto::BlockSlotMask mask{};
     proto::BlockSlotMask sent{};
 

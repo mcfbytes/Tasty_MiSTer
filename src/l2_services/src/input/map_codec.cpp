@@ -44,6 +44,8 @@ MapWrite locate_map(std::string_view core, const DeviceIdentity& id, MapKind kin
     }
 
     w.rel = svc::card_rel({svc::kConfigDir, paths.primary});
+    if (const std::string former = rules::port_map_filename(core, id, kind); !former.empty())
+        w.port_copy = svc::card_rel({svc::kConfigDir, rules::map_paths(former, kind).primary});
     return w;
 }
 

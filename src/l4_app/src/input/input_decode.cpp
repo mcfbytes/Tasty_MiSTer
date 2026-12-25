@@ -19,6 +19,7 @@
 
 #include "app/input/bt_idle_watch.h"
 #include "app/input/host_led_watch.h"
+#include "app/input/menu_code.h"
 #include "app/input/roster_publisher.h"
 #include "app/link_event_dispatch.h"
 #include "app/link_tx_channel.h"
@@ -27,12 +28,6 @@
 #include "infra/prelude.h"
 
 namespace mister::app::input {
-
-namespace {
-
-constexpr svc::EvdevCode kKeyF12{88};
-
-}
 
 Ex<InputDecode::Fds> InputDecode::Fds::create(
     xthread::WakeFlag& ctrl,
@@ -78,6 +73,7 @@ InputDecode::InputDecode(
       diag_(w.diag),
       inbox_(w.inbox),
       rt_kick_(w.rt_kick),
+      menu_claim_(svc),
       rumble_(svc, w.rumble_players, w.diag),
       rumble_levels_(w.rumble_levels),
       clock_(clock),
@@ -293,11 +289,25 @@ void InputDecode::wait_events(infra::ParkTimeout timeout) noexcept {
 void InputDecode::bind_core_facts_() noexcept {
     const cores::HostPolicy& policy = core_facts_scratch_.policy();
     key_router_.bind(policy);
+    if (core_facts_scratch_.loaded)
+        menu_claim_.on_core(policy.front_end);
     const auto& made = sinks_[infra::ordinal(policy.input_sink)];
     sink_ = made ? infra::OptRef<cores::IInputSink>{*made} : infra::OptRef<cores::IInputSink>{};
     key_router_.set_sink(sink_);
     if (sink_)
         sink_->bind(clock_.now());
+}
+
+void InputDecode::expect_maps_() noexcept {
+    if (!maps_reader_.take_if_changed(core_facts_, maps_scratch_))
+        return;
+    svc_.expect_maps(
+        svc::input::MapBasis::of(
+            maps_scratch_.core.view(),
+            maps_scratch_.policy().front_end,
+            maps_scratch_.plan
+        )
+    );
 }
 
 void InputDecode::take_options_() noexcept {
@@ -362,6 +372,7 @@ void InputDecode::park() noexcept {
 
     sink_ = std::nullopt;
     key_router_.clear_sink();
+    menu_claim_.on_switch();
     muted_ = true;
     end_ps2_control();
 }
@@ -389,6 +400,8 @@ infra::Tally InputDecode::decode_batch() {
     infra::Tally decoded{};
     bool published = false;
     bool lost = false;
+    if (!muted_ && menu_claim_.serve(gates_.osd_visible || bridging_))
+        level_owed_ = true;
     for (const auto e : ready->events()) {
         const ReadyFd fd_ready = drain_ready_fd(e);
         decoded.add(fd_ready.decoded);
@@ -401,6 +414,8 @@ infra::Tally InputDecode::decode_batch() {
     bt_idle_.serve();
     roster_publisher_.refresh();
     serve_engines_();
+
+    expect_maps_();
 
     if (pads_)
         pads_->serve();
@@ -488,11 +503,24 @@ InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
             continue;
         }
         const svc::DeviceSlot slot = svc::DeviceSlot::at(pos).value_or(svc::DeviceSlot{});
+        if (!muted_)
+            menu_claim_.take(d);
         bt_idle_.note_key(d);
         if (capture_.streams(d)) {
 
             capture_.note_frame(d);
             devices_[slot].prev_menu = d.report().menu_buttons;
+            break;
+        }
+        if (capture_.chord().takes(d)) {
+
+            publish_from(
+                capture_.chord().take(d, devices_[slot].prev_menu),
+                d.is_mouse(),
+                slot,
+                EngineRoute{}
+            );
+            out.published = true;
             break;
         }
         if (capture_.answer(d, slot))
@@ -617,6 +645,8 @@ void InputDecode::publish_from(
     DeviceInputState& state = devices_[slot];
     if (route.keys_to_router)
         key_router_.route(r, slot, focus, bridging_, devices_, *this);
+    else
+        KeyRouter::note_withheld(r, state);
 
     if (!one_hit && route.osd_combo) {
         for (std::uint8_t i = 0; i < r.osd_makes; ++i) {
@@ -653,7 +683,7 @@ InputDecode::EngineRoute InputDecode::route_engines_(svc::input::InputDevice& d)
         route.pointer = false;
     if (kbd_emu_.on_report(d) && svc_.set_kbd_emu(kbd_emu_.mode()))
         level_owed_ = true;
-    if (kbd_emu_.takes_keys(d))
+    if (kbd_emu_.takes_keys(d, gates_.osd_visible))
         route.keys_to_router = false;
     if (mouse_emu_.on_report(d, kbd_emu_.mode(), gates_.osd_visible))
         route.keys_to_router = false;

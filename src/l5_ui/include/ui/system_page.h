@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -15,10 +16,16 @@
 #include "infra/tally.h"
 #include "ui/audio_filter_rows.h"
 #include "ui/cores_entry.h"
+#include "ui/docs_entry.h"
 #include "ui/page.h"
 #include "ui/page_context.h"
+#include "ui/reset_entry.h"
 #include "ui/scripts_entry.h"
+#include "ui/serial_desk.h"
+#include "ui/storage_entry.h"
 #include "ui/system_facts.h"
+#include "app/core_name.h"
+#include "app/settings_acts.h"
 #include "svc/config/setting_id.h"
 #include "svc/config/setting_number.h"
 #include "svc/types.h"
@@ -41,19 +48,25 @@ struct BrowserLaunch;
 
 enum class SystemItem : std::uint8_t {
     Core = 0,
-    SwitchStorage = 1,
-    RemapKeyboard = 2,
-    DefineJoystick = 3,
-    VideoProc = 4,
-    AudioEnable = 5,
-    AudioFile = 6,
-    Scripts = 7,
-    Help = 8,
-    SaveSettings = 9,
-    Reboot = 10,
-    Autosave = 11,
-    UseHd = 12,
-    Exit = 13,
+    LockOsd = 1,
+    SwitchStorage = 2,
+    RemapKeyboard = 3,
+    DefineJoystick = 4,
+    ButtonRemap = 5,
+    ResetPlayers = 6,
+    Uart = 7,
+    VideoProc = 8,
+    AudioEnable = 9,
+    AudioFile = 10,
+    Scripts = 11,
+    Help = 12,
+    About = 13,
+    ResetSettings = 14,
+    SaveSettings = 15,
+    Reboot = 16,
+    Autosave = 17,
+    UseHd = 18,
+    Exit = 19,
 
     kCount,
 };
@@ -61,20 +74,16 @@ enum class SystemItem : std::uint8_t {
 inline constexpr std::size_t kSystemItemTotal = std::to_underlying(SystemItem::kCount);
 inline constexpr infra::IndexedArray<SystemItem, kSystemItemTotal, RowIndex> kSystemItems = [] {
     constexpr std::array<SystemItem, kSystemItemTotal> order{
-        SystemItem::Core,
-        SystemItem::SwitchStorage,
-        SystemItem::RemapKeyboard,
-        SystemItem::DefineJoystick,
-        SystemItem::VideoProc,
-        SystemItem::AudioEnable,
-        SystemItem::AudioFile,
-        SystemItem::Scripts,
-        SystemItem::Help,
-        SystemItem::SaveSettings,
-        SystemItem::Reboot,
-        SystemItem::Autosave,
-        SystemItem::UseHd,
-        SystemItem::Exit
+        SystemItem::Core,           SystemItem::LockOsd,
+        SystemItem::SwitchStorage,  SystemItem::RemapKeyboard,
+        SystemItem::DefineJoystick, SystemItem::ButtonRemap,
+        SystemItem::ResetPlayers,   SystemItem::Uart,
+        SystemItem::VideoProc,      SystemItem::AudioEnable,
+        SystemItem::AudioFile,      SystemItem::Scripts,
+        SystemItem::Help,           SystemItem::About,
+        SystemItem::ResetSettings,  SystemItem::SaveSettings,
+        SystemItem::Reboot,         SystemItem::Autosave,
+        SystemItem::UseHd,          SystemItem::Exit
     };
     infra::IndexedArray<SystemItem, kSystemItemTotal, RowIndex> t;
     for (std::size_t i = 0; i < kSystemItemTotal; ++i)
@@ -137,6 +146,8 @@ public:
 
     void set_selection(RowIndex i) override {
         TASTY_SEAT_BODY(SystemPage);
+        if (!(i == sel_))
+            reboot_.cancel();
         sel_ = i;
         first_line_ = viewport_();
     }
@@ -178,6 +189,9 @@ public:
         TASTY_SEAT_BODY(SystemPage);
         return refusals_.sum(scripts_.refusals())
             .sum(cores_.refusals())
+            .sum(storage_.refusals())
+            .sum(docs_.refusals())
+            .sum(reset_.refusals())
             .sum(audio_rows_.refusals());
     }
 
@@ -186,7 +200,9 @@ private:
 
     [[nodiscard]] bool shown_(SystemItem it) const noexcept;
 
-    [[nodiscard]] RowCount extras_() const noexcept;
+    [[nodiscard]] std::string define_row_() const;
+
+    [[nodiscard]] std::string uart_row_() const;
 
     [[nodiscard]] RowIndex line_at_(proto::OsdRow base) const noexcept;
     [[nodiscard]] RowIndex line_of_(SystemItem it) const noexcept;
@@ -200,6 +216,9 @@ private:
     Transition open_cores_(bool recents_first);
     Transition reboot_release(const UiEvent& ev);
     Transition use_hd_();
+    Transition lock_osd_();
+    Transition reset_players_();
+    Transition reset_settings_();
     Transition select_filter_row_(SystemItem it);
     Transition toggle_autosave_();
     [[nodiscard]] bool write_setting_(svc::SettingId id, svc::SettingNumber value);
@@ -221,8 +240,19 @@ private:
     infra::OptRef<app::UiRequestRing> ui_requests_{};
     ScriptsEntry scripts_;
     CoresEntry cores_{};
+    StorageEntry storage_{};
+    DocsEntry docs_{};
+    ResetEntry reset_{};
+
+    struct CoreFacts {
+        app::CoreName name{};
+        app::SettingsActs acts = app::SettingsActs::SaveAndReset;
+    };
+
+    std::optional<CoreFacts> core_{};
     infra::OptRef<app::VideoFilterDesk> filters_{};
     AudioFilterRows audio_rows_{};
+    SerialDesk serial_{};
     infra::OptRef<OsdStylePreference> style_{};
 };
 
@@ -241,6 +271,7 @@ enum class SystemRow : std::uint8_t {
     Joystick,
     Scripts,
     Help,
+    About,
     Save,
     Reboot,
     UseHd,

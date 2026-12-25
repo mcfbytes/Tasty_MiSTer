@@ -101,12 +101,6 @@ void LwPadEndpoint::store_events() noexcept {
         store_();
 }
 
-std::optional<proto::PadWord> LwPadEndpoint::wanted(PadLevels::Slot s) const noexcept {
-    if (!pads_)
-        return std::nullopt;
-    return pads_->wanted(s);
-}
-
 void LwPadEndpoint::set_level_(svc::PlayerIndex player, svc::JoyMask composed) noexcept {
     const proto::JoystickWire& wire = grant_.body.wire;
     const svc::PlayerIndex port = wire.port_of(player);

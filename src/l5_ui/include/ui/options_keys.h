@@ -18,6 +18,7 @@ struct OptionsKeys {
     bool left = false;
     bool right = false;
     bool recent = false;
+    bool pad_back = false;
 
     [[nodiscard]] static OptionsKeys of(const UiEvent& ev) noexcept {
         OptionsKeys k;
@@ -29,6 +30,7 @@ struct OptionsKeys {
         k.left = ev.buttons.intersects({UiEvent::Left});
         k.right = ev.buttons.intersects({UiEvent::Right});
         k.recent = ev.buttons.intersects({UiEvent::Recent});
+        k.pad_back = ev.buttons.intersects({UiEvent::PadBack});
         return k;
     }
 

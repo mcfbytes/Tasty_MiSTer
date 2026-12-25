@@ -11,6 +11,7 @@
 
 #include "cores/config_blob.h"
 #include "cores/config_codec.h"
+#include "cores/minimig/drive_count.h"
 #include "cores/minimig/minimig_config_layout.h"
 #include "cores/minimig/minimig_ladder_bus_addr.h"
 #include "cores/minimig/ext_cfg_word.h"
@@ -93,8 +94,6 @@ struct MinimigConfig {
 
     [[nodiscard]] BusAddr chip_ram_top() const noexcept;
 
-    [[nodiscard]] bool drive_named(Drive drive) const noexcept;
-
     [[nodiscard]] std::string_view drive_image(Drive drive) const noexcept;
 
     void set_drive_image(Drive drive, std::string_view path) noexcept;
@@ -172,6 +171,9 @@ struct MinimigConfig {
 
     [[nodiscard]] bool floppy_turbo() const noexcept;
     void set_floppy_turbo(bool on) noexcept;
+
+    [[nodiscard]] DriveCount floppy_drives() const noexcept;
+    void set_floppy_drives(DriveCount drives) noexcept;
     void set_ide_enabled(bool on) noexcept;
     [[nodiscard]] bool ide_slow() const noexcept;
     void set_ide_slow(bool on) noexcept;

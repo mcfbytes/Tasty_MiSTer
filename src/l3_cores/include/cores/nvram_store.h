@@ -7,18 +7,12 @@
 #include <string_view>
 
 #include "cores/save_partition.h"
-#include "cores/types.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 
 namespace mister::cores {
-
-struct PartitionHit {
-    SaveRow row{};
-    std::uint64_t offset = 0;
-};
 
 enum class SaveNaming : std::uint8_t {
     PerDiscFnv1a,
@@ -55,25 +49,18 @@ public:
         std::span<const SavePartition> declared
     );
 
-    [[nodiscard]] Ex<void> relayout(std::span<const std::uint32_t> lengths);
-
     std::string_view image() const noexcept { return image_.view(); }
 
     std::span<const SavePartition> partitions() const noexcept { return {table_, count_}; }
 
     [[nodiscard]] Ex<SavePath> path_for(std::string_view partition) const;
 
-    [[nodiscard]] Ex<SavePath> stock_path_for(std::string_view partition) const;
-
     [[nodiscard]] Ex<SavePartition> partition_view(std::string_view partition) const;
-
-    [[nodiscard]] Ex<PartitionHit> resolve(std::uint64_t absolute_offset) const;
 
 private:
     NvramStore() = default;
 
     [[nodiscard]] Ex<SavePath> per_disc_path(const SavePartition& p) const;
-    [[nodiscard]] Ex<SavePath> stock_disc_path(const SavePartition& p) const;
     [[nodiscard]] Ex<SavePath> per_core_path(const SavePartition& p) const;
     [[nodiscard]] Ex<SavePath> per_core_indexed_path(const SavePartition& p) const;
     [[nodiscard]] Ex<SavePath> per_image_path(const SavePartition& p) const;

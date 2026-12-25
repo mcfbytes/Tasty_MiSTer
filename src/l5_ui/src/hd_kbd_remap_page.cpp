@@ -79,7 +79,8 @@ void HdKbdRemapPage::take_(
     const app::input::CaptureHit& hit,
     os::RawMonotonicClock::time_point now
 ) {
-    if (hit.key != spec_.device) {
+
+    if (hit.key != spec_.device || hit.typed == kClearKey) {
         arm_();
         return;
     }
@@ -152,6 +153,8 @@ Transition HdKbdRemapPage::clear_() {
     doc_.emplace(KbdRemapDoc::load(*entry_, MapSources{}));
     dirty_ = false;
     last_ = "All keys back to their own codes";
+    phase_ = Phase::Source;
+    arm_();
     return Transition{};
 }
 

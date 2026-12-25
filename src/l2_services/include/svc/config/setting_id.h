@@ -138,6 +138,7 @@ enum class SettingId : std::uint8_t {
     HdTextSize,
     HdHighContrast,
     HdReduceTransparency,
+    Api,
     kCount,
 };
 

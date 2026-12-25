@@ -3,21 +3,18 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <iterator>
 #include <span>
 
 #include "app/hd/row_marks.h"
 #include "app/recents/ui_write_lane.h"
-#include "app/uart_mode.h"
 #include "app/uart_mode_facts.h"
-#include "infra/affine.h"
-#include "infra/indexed_span.h"
 #include "infra/message_sum.h"
-#include "infra/opt_ref.h"
 #include "ui/core_port.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_context.h"
+#include "ui/serial_save.h"
+#include "ui/uart_steps.h"
 
 namespace mister::ui {
 namespace {
@@ -71,26 +68,6 @@ constexpr MidiLinkMode link_of(MidiRoute r) noexcept {
     return MidiLinkMode::FSynth;
 }
 
-constexpr std::string_view mode_text(UartMode m) noexcept {
-    switch (m) {
-        case UartMode::None:
-            return "None";
-        case UartMode::Ppp:
-            return "PPP";
-        case UartMode::Console:
-            return "Console";
-        case UartMode::Midi:
-            return "MIDI";
-        case UartMode::Modem:
-            return "Modem";
-        case UartMode::Udp:
-            return "UDP";
-        case UartMode::Sni:
-            return "SNI";
-    }
-    return "None";
-}
-
 constexpr std::string_view link_text(MidiLinkMode m) noexcept {
     switch (m) {
         case MidiLinkMode::UdpAlt:
@@ -119,47 +96,6 @@ constexpr std::string_view route_text(MidiRoute r) noexcept {
     return "Local";
 }
 
-UartMode normal_mode(UartMode stored) noexcept {
-    const UartMode m = app::masked_mode(stored);
-    return std::ranges::find(kModeRing, m) != kModeRing.end() ? m : UartMode::None;
-}
-
-std::span<const cores::BaudRate> offered(const app::BaudTable& table) noexcept {
-    const auto end = std::ranges::find(table.speed, cores::BaudRate{});
-    return {table.speed.begin(), end};
-}
-
-using SpeedPick = HdSerialPlan::SpeedPick;
-using SpeedCount = HdSerialPlan::SpeedCount;
-
-class SpeedList {
-public:
-    explicit SpeedList(std::span<const cores::BaudRate> speeds) noexcept : v_(speeds) {}
-
-    [[nodiscard]] bool empty() const noexcept { return v_.empty(); }
-
-    [[nodiscard]] SpeedPick place_of(cores::BaudRate want) const noexcept {
-        const SpeedPick end = infra::affine::end_of<SpeedPick>(v_.size());
-        for (SpeedPick p{}; p < end; p += SpeedCount{1}) {
-            if (v_[p] == want)
-                return p;
-        }
-        return SpeedPick{};
-    }
-
-    [[nodiscard]] cores::BaudRate at(SpeedPick place) const noexcept {
-        const infra::OptRef<const cores::BaudRate> speed = v_.find(place);
-        return speed ? *speed : cores::BaudRate{};
-    }
-
-    [[nodiscard]] SpeedPick step(SpeedPick place, CycleDir dir) const noexcept {
-        return place.stepped(dir, v_.size());
-    }
-
-private:
-    infra::IndexedSpan<const cores::BaudRate, SpeedPick> v_;
-};
-
 template <class T, std::size_t N>
 T ring_next(const std::array<T, N>& ring, T value, CycleDir dir) noexcept {
     auto at = std::ranges::find(ring, value);
@@ -169,11 +105,6 @@ T ring_next(const std::array<T, N>& ring, T value, CycleDir dir) noexcept {
         return std::next(at) == ring.end() ? ring.front() : *std::next(at);
     return at == ring.begin() ? ring.back() : *std::prev(at);
 }
-
-struct CardWrite {
-    std::string_view name;
-    std::span<const std::byte> bytes;
-};
 
 }
 
@@ -234,7 +165,7 @@ Transition HdSerialPlan::on_tick() {
     return Transition{};
 }
 
-HdSerialPlan::SpeedPick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept {
+SpeedList::Pick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept {
     switch (f) {
         case Field::UartSpeed:
             return e.uart;
@@ -253,7 +184,7 @@ HdSerialPlan::SpeedPick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept 
     return SpeedPick{};
 }
 
-HdSerialPlan::SpeedPick& HdSerialPlan::pick_(Field f) noexcept {
+SpeedList::Pick& HdSerialPlan::pick_(Field f) noexcept {
     switch (f) {
         case Field::MidiSpeed:
             return edit_.midi;
@@ -271,18 +202,17 @@ HdSerialPlan::SpeedPick& HdSerialPlan::pick_(Field f) noexcept {
     return edit_.uart;
 }
 
-HdSerialPlan::Edit HdSerialPlan::edit_of_(const app::UartBinding& binding) noexcept {
+HdSerialPlan::Edit HdSerialPlan::edit_of_(const app::UartView& view) noexcept {
     Edit e{};
-    const app::UartPersist stored = binding.persist();
-    e.pair = app::clamp_uart_modes(app::UartPersist{normal_mode(stored.mode), stored.midilink});
-    e.uart = SpeedList{offered(binding.uart())}.place_of(binding.picks().uart);
-    e.midi = SpeedList{offered(binding.midi())}.place_of(binding.picks().midi);
-    e.link = SpeedList{app::kMlinkSpeeds}.place_of(binding.picks().mlink);
+    const app::UartPersist stored = view.binding.persist();
+    const app::UartBinding::Picks& picks = view.binding.picks();
+    e.pair = app::clamp_uart_modes(
+        app::UartPersist{app::listed_mode(stored.mode), stored.midilink}
+    );
+    e.uart = SpeedList{view.uart}.place_of(picks.uart);
+    e.midi = SpeedList{view.midi}.place_of(picks.midi);
+    e.link = SpeedList{app::kMlinkMenu}.place_of(picks.mlink);
     return e;
-}
-
-bool HdSerialPlan::capable_() const noexcept {
-    return seen_ && !seen_->core.empty() && seen_->binding.capable();
 }
 
 void HdSerialPlan::adopt_() {
@@ -294,22 +224,22 @@ void HdSerialPlan::adopt_() {
         && std::ranges::equal(seen_->binding.image(), live->binding.image()))
         return;
     seen_ = *live;
-    bound_ = edit_of_(seen_->binding);
+    bound_ = edit_of_(*seen_);
     edit_ = bound_;
     saved_ = bound_;
     save_state_ = SaveState::Idle;
 }
 
-std::span<const cores::BaudRate> HdSerialPlan::speeds_(Field f) const noexcept {
+SpeedList HdSerialPlan::speeds_(Field f) const noexcept {
     if (!seen_)
         return {};
     switch (f) {
         case Field::UartSpeed:
-            return offered(seen_->binding.uart());
+            return SpeedList{seen_->uart};
         case Field::MidiSpeed:
-            return offered(seen_->binding.midi());
+            return SpeedList{seen_->midi};
         case Field::LinkSpeed:
-            return std::span<const cores::BaudRate>{app::kMlinkSpeeds};
+            return SpeedList{app::kMlinkMenu};
         case Field::Connection:
         case Field::Link:
         case Field::MidiLink:
@@ -396,7 +326,7 @@ Row HdSerialPlan::describe_(Field f) const {
     switch (f) {
         case Field::Connection:
             (void)r.label.assign("Connection");
-            (void)r.value.assign(mode_text(edit_.pair.mode));
+            (void)r.value.assign(uart_mode_name(edit_.pair.mode));
             break;
         case Field::Link:
             (void)r.label.assign("Link");
@@ -415,15 +345,15 @@ Row HdSerialPlan::describe_(Field f) const {
             break;
         case Field::UartSpeed:
             (void)r.label.assign("UART speed");
-            (void)r.value.assign(SpeedList{speeds_(f)}.at(edit_.uart).text().view());
+            (void)r.value.assign(speeds_(f).at(edit_.uart).text().view());
             break;
         case Field::MidiSpeed:
             (void)r.label.assign("MIDI speed");
-            (void)r.value.assign(SpeedList{speeds_(f)}.at(edit_.midi).text().view());
+            (void)r.value.assign(speeds_(f).at(edit_.midi).text().view());
             break;
         case Field::LinkSpeed:
             (void)r.label.assign("Link speed");
-            (void)r.value.assign(SpeedList{speeds_(f)}.at(edit_.link).text().view());
+            (void)r.value.assign(speeds_(f).at(edit_.link).text().view());
             break;
         case Field::Save:
         case Field::Count:
@@ -496,7 +426,7 @@ void HdSerialPlan::step_(Field f, CycleDir dir) {
         case Field::UartSpeed:
         case Field::MidiSpeed:
         case Field::LinkSpeed: {
-            const SpeedList list{speeds_(f)};
+            const SpeedList list = speeds_(f);
             if (!list.empty())
                 pick_(f) = list.step(pick_(f), dir);
             break;
@@ -514,31 +444,12 @@ Transition HdSerialPlan::save_() {
         return Transition{};
     }
     app::recents::UiWriteLane& lane = *ctx_.writes;
-    const auto mode_name = app::UartBinding::Files::mode_name(seen_->core.view());
-    const auto speeds_name = app::UartBinding::Files::speeds_name(seen_->core.view());
-    if (!mode_name || !speeds_name) {
-        refusals_.add();
-        return Transition{};
-    }
-    const auto mode_bytes = app::UartBinding::Files::mode_to_card(edit_.pair);
     const app::UartBinding::SpeedsFile speeds{
-        SpeedList{speeds_(Field::UartSpeed)}.at(edit_.uart),
-        SpeedList{speeds_(Field::MidiSpeed)}.at(edit_.midi),
-        SpeedList{speeds_(Field::LinkSpeed)}.at(edit_.link)
+        speeds_(Field::UartSpeed).at(edit_.uart),
+        speeds_(Field::MidiSpeed).at(edit_.midi),
+        speeds_(Field::LinkSpeed).at(edit_.link)
     };
-    const auto speed_bytes = speeds.to_card();
-    const std::array writes{
-        CardWrite{mode_name->view(), std::as_bytes(std::span<const std::uint8_t>{mode_bytes})},
-        CardWrite{speeds_name->view(), std::as_bytes(std::span<const std::uint8_t>{speed_bytes})}
-    };
-    if (lane.in_flight() + writes.size() > app::recents::UiWriteLane::kDepth) {
-        refusals_.add();
-        return Transition{};
-    }
-    const bool armed = std::ranges::all_of(writes, [&](const CardWrite& w) {
-        return lane.arm(w.name, w.bytes).has_value();
-    });
-    if (!armed) {
+    if (!arm_serial_save(lane, seen_->core.view(), edit_.pair, speeds)) {
         refusals_.add();
         return Transition{};
     }

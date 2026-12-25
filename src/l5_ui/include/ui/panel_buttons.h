@@ -30,6 +30,7 @@ public:
         OsdRescueHold,
         OsdTap,
         UserLongPress,
+        UserHoldEnd,
         UserTap,
         UserRelease,
         kCount,
@@ -43,6 +44,7 @@ public:
         Act::OsdRescueHold,
         Act::OsdTap,
         Act::UserLongPress,
+        Act::UserHoldEnd,
         Act::UserTap,
         Act::UserRelease,
     };

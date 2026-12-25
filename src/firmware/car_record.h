@@ -9,6 +9,7 @@
 #include "disk_act_counters.h"
 #include "infra/json_out.h"
 #include "infra/tally.h"
+#include "proto/link/capture_tally.h"
 #include "record_ctx.h"
 
 namespace mister::fw {
@@ -34,6 +35,7 @@ struct CarView {
     DiskActSplit floppy{};
     DiskActSplit ide{};
     app::StageRoute stage{};
+    proto::link::CaptureTally captures{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const CarView& v) noexcept {
@@ -44,6 +46,9 @@ constexpr void to_json(infra::JsonOut& o, const CarView& v) noexcept {
     o.field("stpost", v.stage.posts);
     o.field("stcopy", v.stage.copies);
     o.field("stfail", v.stage.failures);
+    o.field("capok", v.captures.whole);
+    o.field("capmiss", v.captures.lost);
+    o.field("caplate", v.captures.stray);
 }
 
 struct CarRecord {
@@ -57,7 +62,8 @@ struct CarRecord {
         return View{
             .floppy = DiskActSplit::of(sources.floppy),
             .ide = DiskActSplit::of(sources.ide),
-            .stage = sample_published(sources.stage).value_or(app::StageRoute{})
+            .stage = sample_published(sources.stage).value_or(app::StageRoute{}),
+            .captures = sample_published(sources.captures).value_or(proto::link::CaptureTally{})
         };
     }
 };

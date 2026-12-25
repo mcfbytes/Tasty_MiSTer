@@ -2,8 +2,14 @@
 #include "ui/core_options_page.h"
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 
+#include "app/remembered_path.h"
+#include "infra/path_parts.h"
+#include "app/identity_latch.h"
+#include "app/session_identity.h"
 #include "ui/dips_page.h"
 #include "ui/page_ask.h"
 #include "ui/page_context.h"
@@ -44,8 +50,16 @@ CoreOptionsPage::CoreOptionsPage(
 
 CoreOptionsPage::~CoreOptionsPage() = default;
 
+void CoreOptionsPage::follow_rows_(const BuildEnv& env) {
+    TASTY_SEAT_BODY(CoreOptionsPage);
+    host_ = env.host;
+    media_.follow(env.host, env.conf_gen);
+    env_.image_pick_stays = !hd_ && host_ && host_->image_pick_stays;
+}
+
 void CoreOptionsPage::first_walk_(const proto::ItemTable& table, const BuildEnv& env) {
     TASTY_SEAT_BODY(CoreOptionsPage);
+    follow_rows_(env);
     if (hd_)
         hd_->on_table(table);
     model_.build(table, view_->walk_env(env));
@@ -55,6 +69,7 @@ void CoreOptionsPage::first_walk_(const proto::ItemTable& table, const BuildEnv&
 void CoreOptionsPage::rebuild(const proto::ItemTable& table, const BuildEnv& env) {
     TASTY_SEAT_BODY(CoreOptionsPage);
     env_ = SlotPickHost::Env{env};
+    follow_rows_(env);
     if (hd_)
         hd_->on_table(table);
     model_.build(table, view_->walk_env(env));
@@ -65,11 +80,15 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(CoreOptionsPage);
     asks_ = ctx.ui_requests;
     link_tx_ = ctx.link_tx;
+    serial_.bind(ctx);
+    const std::optional<app::SessionIdentity> id = ctx.identity.copy();
+    serial_restart_option_ = id ? id->policy().serial_restart_option : std::nullopt;
 
     if (picks_) {
         refusals_.add(picks_->refusals());
-        published_.add(picks_->commands_published());
     }
+    media_.enter(ctx);
+    const bool opens_on_held = !hd_ && host_ && host_->image_starts_held;
     picks_.emplace(
         env_,
         SlotPickHost::Borrows{
@@ -79,9 +98,12 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
             .names = ctx.names,
             .info = ctx.info,
             .files = infra::OptRef<const svc::Vfs>{ctx.files},
-            .starts = ctx.slot_starts
+            .starts = ctx.slot_starts,
+            .held = opens_on_held ? infra::OptRef<const HeldMedia>{media_}
+                                  : infra::OptRef<const HeldMedia>{}
         }
     );
+    files_ = infra::OptRef<const svc::Vfs>{ctx.files};
 
     if (hd_) {
         hd_->on_enter(
@@ -91,7 +113,26 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
 }
 
 std::string CoreOptionsPage::compose(const OptionItem& it) const {
-    return it.compose(OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits)});
+    const std::string held = held_name(it);
+    return it.compose(
+        OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits), .held = held}
+    );
+}
+
+std::string CoreOptionsPage::held_name(const OptionItem& it) const {
+    TASTY_SEAT_BODY(CoreOptionsPage);
+    constexpr std::size_t kImageChars = 19;
+    const std::optional<proto::FileRowId> row = it.file_row();
+    if (hd_ || !row || !host_ || host_->held_names == cores::HeldNames::None)
+        return {};
+    if (host_->held_names == cores::HeldNames::ImagesAndLoads
+        && row->kind == proto::FileRowKind::File) {
+        if (!files_)
+            return {};
+        const std::string path = app::read_remembered_path(*files_, env_.file_stem, *row);
+        return std::string{infra::basename(path)};
+    }
+    return media_.name(row->index).substr(0, kImageChars);
 }
 
 Transition CoreOptionsPage::handle(const UiEvent& ev) {
@@ -125,11 +166,8 @@ Transition CoreOptionsPage::open_recents(const OptionItem& it) {
 
 void CoreOptionsPage::save_config() {
     TASTY_SEAT_BODY(CoreOptionsPage);
-    if (!push_ask(asks_, app::UiRequest::SaveConfig{})) {
+    if (!push_ask(asks_, app::UiRequest::SaveConfig{}))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 void CoreOptionsPage::refuse() {
@@ -139,7 +177,11 @@ void CoreOptionsPage::refuse() {
 
 void CoreOptionsPage::write_status(BitField bits, proto::FieldValue value) {
     TASTY_SEAT_BODY(CoreOptionsPage);
-    push_op(proto::LinkOp::WriteStatus{.field = bits, .value = value});
+    if (!push_op(proto::LinkOp::WriteStatus{.field = bits, .value = value}))
+        return;
+
+    if (serial_restart_option_ == bits.start)
+        serial_.restart();
 }
 
 void CoreOptionsPage::toggle(BitField bits, bool ex) {
@@ -148,20 +190,17 @@ void CoreOptionsPage::toggle(BitField bits, bool ex) {
         .edge = proto::ResetEdge::osd_toggle(bits.start, ex),
         .scope = app::CoreScope{env_.conf_gen}
     };
-    if (!push_ask(asks_, ask)) {
+    if (!push_ask(asks_, ask))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 template <class A>
-void CoreOptionsPage::push_op(const A& op) {
+bool CoreOptionsPage::push_op(const A& op) {
     if (!link_tx_ || !link_tx_->push(op)) {
         refusals_.add();
-        return;
+        return false;
     }
-    published_.add();
+    return true;
 }
 
 Transition CoreOptionsPage::open_browser(const OptionItem& it) {

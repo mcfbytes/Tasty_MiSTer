@@ -363,6 +363,13 @@ std::optional<EvdevCode> SdlNumber::pick(std::span<const EvdevCode> codes) const
     return codes[at];
 }
 
+std::optional<SdlNumber> SdlNumber::of(EvdevCode code, std::span<const EvdevCode> codes) noexcept {
+    const auto at = std::ranges::find(codes, code);
+    if (at == codes.end())
+        return std::nullopt;
+    return SdlNumber{static_cast<std::uint16_t>(at - codes.begin())};
+}
+
 DeviceIndexMaps DeviceIndexMaps::of(const KeyBits& keys, const AbsBits& abs) {
 
     const auto codes_in = [](const auto& bits, EvdevRun run) {
@@ -446,13 +453,6 @@ std::optional<DbMap> ControllerDb::lookup(const InputDevice& d) {
     if (!m)
         return std::nullopt;
     return DbMap{m->map, m->from.origin};
-}
-
-std::optional<std::string> ControllerDb::line_for(const InputDevice& d) {
-    const std::optional<Match> m = match_(d);
-    if (!m)
-        return std::nullopt;
-    return m->from.line;
 }
 
 }

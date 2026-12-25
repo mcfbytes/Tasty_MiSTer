@@ -34,6 +34,8 @@ class ProcessTitle;
 
 namespace mister::fw {
 
+class ApiDesk;
+
 class UiSink : public app::IEventSink, public ui::IOsdVisibleFile {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -56,6 +58,8 @@ public:
         const char* tmp_root = kHandoffRoot;
 
         infra::OptRef<os::ProcessTitle> title{};
+
+        infra::OptRef<ApiDesk> api{};
     };
 
     explicit UiSink(const Wiring& w) noexcept : w_(w) {}

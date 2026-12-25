@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,7 +60,6 @@ public:
     }
 
     [[nodiscard]] CheatRow row(RowIndex i) const noexcept;
-    [[nodiscard]] std::span<const std::uint8_t> blob() const noexcept;
 
     [[nodiscard]] std::string_view archive() const noexcept {
         TASTY_SEAT_BODY(CheatStore);

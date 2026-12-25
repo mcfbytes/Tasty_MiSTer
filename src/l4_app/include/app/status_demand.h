@@ -21,18 +21,28 @@ public:
         return out;
     }
 
+    [[nodiscard]] static constexpr StatusDemand vitals_and_battery() noexcept {
+        StatusDemand out = vitals();
+        out.battery_ = true;
+        return out;
+    }
+
     [[nodiscard]] constexpr StatusDemand merged_with(StatusDemand other) const noexcept {
         StatusDemand out = *this;
         out.vitals_ = vitals_ || other.vitals_;
+        out.battery_ = battery_ || other.battery_;
         return out;
     }
 
     [[nodiscard]] constexpr bool wants_vitals() const noexcept { return vitals_; }
 
+    [[nodiscard]] constexpr bool wants_battery() const noexcept { return battery_; }
+
     friend constexpr bool operator==(StatusDemand, StatusDemand) = default;
 
 private:
     bool vitals_ = false;
+    bool battery_ = false;
 };
 
 static_assert(std::is_trivially_copyable_v<StatusDemand>);

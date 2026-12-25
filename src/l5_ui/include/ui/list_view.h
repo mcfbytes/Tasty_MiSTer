@@ -22,7 +22,12 @@ struct Viewport {
     RowIndex first{};
     RowIndex selected{};
 
-    static Viewport centre(RowIndex selected, ListWindow window, ViewportPolicy p) noexcept;
+    static Viewport centre(
+        RowIndex selected,
+        ListWindow window,
+        ViewportPolicy p,
+        RowIndex from = {}
+    ) noexcept;
 };
 
 enum class Wrap : bool { No, Yes };
@@ -59,12 +64,17 @@ public:
 
     void recentre() noexcept;
 
+    void scroll_down() noexcept;
+
     void select(RowIndex i) noexcept;
 
     void next() noexcept;
     void prev() noexcept;
     void next_page() noexcept;
     void prev_page() noexcept;
+
+    void next_page(RowCount step) noexcept;
+    void prev_page(RowCount step) noexcept;
     void home() noexcept;
     void end() noexcept;
 

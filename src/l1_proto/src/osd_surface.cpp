@@ -43,13 +43,6 @@ std::uint32_t OsdSurface::sample(OsdRow r, Row& dst) const noexcept {
     return published_[r].sample_into(dst);
 }
 
-std::uint32_t OsdSurface::refusals() const noexcept {
-    std::uint32_t n = 0;
-    for (const auto& cell : published_)
-        n += cell.refusals();
-    return n;
-}
-
 void OsdSurface::publish_info_window(const InfoWindow& w) noexcept {
     if (w == ui_.last_info_window)
         return;

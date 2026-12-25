@@ -38,6 +38,7 @@ namespace mister::ui {
 
 struct BrowserLaunch;
 struct BuildEnv;
+class HeldMedia;
 class OptionItem;
 
 class SlotPickHost final : private IBrowserHost {
@@ -56,6 +57,8 @@ public:
         std::span<const cores::FileSlot> slots;
         bool image_no_zip;
         proto::BindGeneration conf_gen;
+
+        bool image_pick_stays = false;
     };
 
     struct Borrows {
@@ -68,6 +71,8 @@ public:
         infra::OptRef<const svc::Vfs> files;
 
         infra::OptRef<SlotStarts> starts{};
+
+        infra::OptRef<const HeldMedia> held{};
     };
 
     struct RecentsRef {
@@ -91,8 +96,6 @@ public:
     [[nodiscard]] bool has_recents(const OptionItem& it) const;
 
     infra::Tally refusals() const noexcept { return refusals_; }
-
-    infra::Tally commands_published() const noexcept { return published_; }
 
     Transition on_picked(const BrowserEntry& e, std::string_view path) override;
     Transition on_cancel() override;
@@ -124,7 +127,6 @@ private:
     proto::BindGeneration pending_gen_{};
     bool pending_store_ = false;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

@@ -64,7 +64,8 @@ constexpr std::array kSessionHeld{
     Kind::SessionUp,
     Kind::CoreReset,
     Kind::MailboxWrite,
-    Kind::RearmLink
+    Kind::RearmLink,
+    Kind::ApplyUart
 };
 
 constexpr std::array kSlotKinds{

@@ -74,11 +74,6 @@ infra::Tally HdCheatsPlan::refusals() const noexcept {
     return refusals_;
 }
 
-infra::Tally HdCheatsPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdCheatsPlan);
-    return published_;
-}
-
 Transition HdCheatsPlan::on_tick() {
     TASTY_SEAT_BODY(HdCheatsPlan);
     const bool store_moved = store_.opens() != opens_seen_
@@ -161,11 +156,8 @@ void HdCheatsPlan::turn_(bool forward) {
 }
 
 void HdCheatsPlan::publish_apply_() {
-    if (!ctx_.link_tx || !ctx_.link_tx->push(proto::LinkOp::ApplyCheats{})) {
+    if (!ctx_.link_tx || !ctx_.link_tx->push(proto::LinkOp::ApplyCheats{}))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 void HdCheatsPlan::toggle_(RowIndex at) {

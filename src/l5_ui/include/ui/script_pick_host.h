@@ -23,6 +23,8 @@ struct BrowserEntry;
 struct SessionFacts;
 struct ScriptLaunch;
 struct PageLaunches;
+class SlotStarts;
+class CorePort;
 
 class ScriptPickHost final : public IBrowserHost {
     TASTY_SEAT_RESIDENT(Ui);
@@ -35,6 +37,9 @@ public:
         infra::OptRef<const SessionFacts> session{};
 
         infra::OptRef<const app::ScriptOutputCell> script_output{};
+
+        infra::OptRef<SlotStarts> starts{};
+        infra::OptRef<const CorePort> core{};
     };
 
     void bind(Borrows b) noexcept;

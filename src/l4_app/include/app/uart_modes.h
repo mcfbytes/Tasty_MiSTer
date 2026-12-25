@@ -33,4 +33,18 @@ enum class BaudSpace : std::uint8_t {
 
 enum class MidiLinkGroup : std::uint8_t { Local, Network, Neither };
 
+[[nodiscard]] constexpr UartMode masked_mode(UartMode m) noexcept {
+    constexpr std::uint8_t kModeMask = 0x0F;
+    return static_cast<UartMode>(static_cast<std::uint8_t>(m) & kModeMask);
+}
+
+[[nodiscard]] constexpr UartMode listed_mode(UartMode stored) noexcept {
+    const UartMode m = masked_mode(stored);
+    return m <= UartMode::Sni ? m : UartMode::None;
+}
+
+[[nodiscard]] constexpr MidiLinkMode applied_midilink(MidiLinkMode m, bool usb_ser) noexcept {
+    return m == MidiLinkMode::UsbSer && !usb_ser ? MidiLinkMode::Tcp : m;
+}
+
 }

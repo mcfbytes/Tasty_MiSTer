@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,7 +13,10 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "os/clock.h"
 #include "ui/list_view.h"
+#include "ui/scroll_line.h"
+#include "ui/osd_tree.h"
 #include "ui/page.h"
 #include "svc/types.h"
 
@@ -24,11 +28,18 @@ namespace mister::ui {
 
 [[nodiscard]] std::string cheat_row_text(const app::CheatRow& row);
 
+struct CheatCursor {
+    TASTY_SEAT_RESIDENT(Ui);
+
+    svc::Generation opens{};
+    RowIndex row{};
+};
+
 class CheatsPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit CheatsPage(app::CheatStore& store) noexcept;
+    CheatsPage(app::CheatStore& store, CheatCursor& cursor) noexcept;
 
     PageId id() const override {
         TASTY_SEAT_BODY(CheatsPage);
@@ -36,6 +47,8 @@ public:
     }
 
     void on_enter(PageContext& ctx) override;
+
+    PageFacts facts() const override;
 
     [[nodiscard]] std::string title_text() const;
 
@@ -58,19 +71,28 @@ public:
         return refusals_;
     }
 
-    infra::Tally commands_published() const noexcept { return published_; }
-
 private:
     void refresh_();
+
+    bool navigate_(const UiEvent& ev);
     void publish_apply_();
 
+    [[nodiscard]] std::optional<ScrollLine> scroll_line_() const;
+
+    os::RawMonotonicClock::time_point now_() const noexcept {
+        return clock_ ? clock_->now() : os::RawMonotonicClock::time_point{};
+    }
+
     app::CheatStore* store_;
+    CheatCursor& cursor_;
     infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
     std::vector<app::CheatRow> rows_;
     ListView<app::CheatRow> view_;
     svc::Generation opens_seen_{};
+    infra::OptRef<const os::IClock> clock_{};
+    os::RawMonotonicClock::time_point redrawn_{};
+    OsdTree tree_ = OsdTree::Classic;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

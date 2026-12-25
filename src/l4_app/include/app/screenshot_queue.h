@@ -6,6 +6,9 @@
 #include <string_view>
 #include <utility>
 
+#include "app/shot_name.h"
+#include "app/shot_outcome.h"
+#include "app/shot_ticket.h"
 #include "app/types.h"
 #include "infra/ascii.h"
 #include "infra/error.h"
@@ -43,6 +46,10 @@ public:
         bool scaled = false;
         bool ok = false;
         Format format = Format::Png;
+
+        ShotTicket ticket{};
+        ShotVerdict verdict = ShotVerdict::Pending;
+        ShotName written{};
     };
 
     using Chan = xthread::LoanChannel<Shot, kDepth, SeatTag::Ui, SeatTag::Diag>;

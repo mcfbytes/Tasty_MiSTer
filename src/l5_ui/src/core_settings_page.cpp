@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "app/picture_place_desk.h"
+#include "cores/drive_act.h"
 #include "infra/indexed_array.h"
 #include "infra/message_sum.h"
 #include "ui/arc_label.h"
@@ -29,6 +32,8 @@ namespace {
 
 constexpr const char kStdExit[] = "            exit";
 constexpr const char kStdBack[] = "            back";
+
+constexpr std::string_view kNameIndent = "   ";
 
 struct LinkTarget {
     cores::OptionRow::Link kind;
@@ -76,6 +81,16 @@ constexpr infra::OptRef<const LinkTarget> link_target_of(cores::OptionRow::Link 
     return {};
 }
 
+constexpr bool names_alone(const cores::OptionRow& d) noexcept {
+    const cores::OptionRow::FileArm* file = d.file_arm();
+    return file != nullptr && file->name_alone;
+}
+
+constexpr std::size_t file_row_columns(const cores::OptionRow& d) noexcept {
+    const cores::OptionRow::FileArm* file = d.file_arm();
+    return file != nullptr && file->counted ? kStripedRowColumns : kClassicRowColumns;
+}
+
 inline constexpr std::size_t kHostOffSlot = 0;
 inline constexpr std::size_t kHostOnSlot = 1;
 
@@ -105,8 +120,11 @@ CoreSettingsPage::CoreSettingsPage(Spec s)
       mt32_available_(s.mt32_available),
       joyswap_(s.joyswap),
       arc_{s.custom_aspect_ratio[0], s.custom_aspect_ratio[1]},
-      conf_gen_(s.conf_gen) {
+      conf_gen_(s.conf_gen),
+      file_stem_(s.file_stem) {
+    media_.follow(s.host, s.conf_gen);
     rebuild();
+    menu_returns_ = opened_by_returning_link();
 }
 
 std::string CoreSettingsPage::value_label(
@@ -163,6 +181,14 @@ void CoreSettingsPage::rebuild() {
     }
 }
 
+bool CoreSettingsPage::opened_by_returning_link() const noexcept {
+    const auto opens_this = [this](const app::OptionTable::Row& row) {
+        const cores::OptionRow::LinkArm* link = row.decl ? row.decl->link_arm() : nullptr;
+        return link != nullptr && link->menu_returns && link->link_page == page_;
+    };
+    return std::ranges::any_of(std::span(table_.rows).first(table_.count), opens_this);
+}
+
 RowIndex CoreSettingsPage::exit_drawn() const noexcept {
     const RowCount rows = osd_height();
     const RowCount content = RowCount::truncating(lines_.size());
@@ -186,6 +212,9 @@ void CoreSettingsPage::on_enter(PageContext& ctx) {
     link_tx_ = ctx.link_tx;
     browser_ = ctx.launches.browser;
     recents_ = ctx.recents;
+    starts_ = ctx.slot_starts;
+    media_.enter(ctx);
+    picture_ = ctx.picture;
     core_dir_.assign(ctx.session.core_dir.view());
 }
 
@@ -194,11 +223,8 @@ void CoreSettingsPage::ask_mount(proto::IoIndex index, std::string_view path) {
     const bool landed = path.empty()
         ? push_ask(asks_, app::UiRequest::UnmountImage{.index = index, .scope = scope})
         : push_ask(asks_, app::UiRequest::MountImage{.index = index, .scope = scope}, path);
-    if (!landed) {
+    if (!landed)
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 template <class A>
@@ -208,13 +234,29 @@ bool CoreSettingsPage::push_op(const A& op) {
         refusals_.add();
         return false;
     }
-    published_.add();
     return true;
 }
 
 MenuMask CoreSettingsPage::mask() const {
     TASTY_SEAT_BODY(CoreSettingsPage);
-    return dense_mask(selectable_ + kOneRow);
+    MenuMask m = dense_mask(selectable_ + kOneRow);
+    for (const Line& l : lines_)
+        if (l.selectable && table_.rows[l.index].skipped)
+            m = m.without(l.ordinal);
+    return m;
+}
+
+bool CoreSettingsPage::host_on(const cores::OptionRow::HostArm& host) const noexcept {
+    switch (host.host) {
+        case cores::OptionRow::Host::JoySwap:
+            return joyswap_;
+        case cores::OptionRow::Host::PicturePlace:
+            return picture_ && picture_->adjusting();
+        case cores::OptionRow::Host::None:
+        case cores::OptionRow::Host::kCount:
+            break;
+    }
+    return false;
 }
 
 std::string CoreSettingsPage::compose(const Line& l) const {
@@ -238,7 +280,7 @@ std::string CoreSettingsPage::compose(const Line& l) const {
 
             const cores::OptionRow::HostArm* host = d.host_arm();
             if (host != nullptr && host->values.size() > kHostOnSlot) {
-                s.append(host->values[joyswap_ ? kHostOnSlot : kHostOffSlot]);
+                s.append(host->values[host_on(*host) ? kHostOnSlot : kHostOffSlot]);
             }
             return s;
         }
@@ -248,10 +290,11 @@ std::string CoreSettingsPage::compose(const Line& l) const {
             return s;
         }
         case cores::OptionRow::Kind::File:
-            s.assign(d.label);
+            if (!tr.bare)
+                s.assign(names_alone(d) ? kNameIndent : d.label);
             s.append(tr.text.view());
-            if (s.size() > kClassicRowColumns)
-                s.resize(kClassicRowColumns);
+            if (s.size() > file_row_columns(d))
+                s.resize(file_row_columns(d));
             return s;
     }
     return s;
@@ -462,25 +505,77 @@ Transition CoreSettingsPage::leave() {
     return Transition::pop();
 }
 
-void CoreSettingsPage::ask_reset(proto::ResetEdge edge) {
-    if (!ask_core_reset(asks_, edge, conf_gen_)) {
+void CoreSettingsPage::step_file(const Line& l, const cores::OptionRow::FileArm& file, bool minus) {
+    if (file.counted) {
+        ask_drives(l, minus ? cores::DriveAct::Remove : cores::DriveAct::Add);
+    } else if (file.minus_clears && minus) {
+        ask_mount(file.slot, {});
+    } else {
         refusals_.add();
+    }
+}
+
+void CoreSettingsPage::ask_drives(const Line& l, cores::DriveAct act) {
+    (void)push_op(
+        proto::LinkOp::SetCoreOption{
+            .row = proto::OptionRowIndex{l.index},
+            .choice = cores::choice_of(act)
+        }
+    );
+}
+
+void CoreSettingsPage::eject_counted_drives() {
+    for (const Line& l : lines_) {
+        const cores::OptionRow::FileArm* file = table_.rows[l.index].decl->file_arm();
+        if (file == nullptr || !file->counted)
+            continue;
+        ask_drives(l, cores::DriveAct::EjectAll);
         return;
     }
-    published_.add();
+}
+
+void CoreSettingsPage::select_next_drive() {
+    const infra::OptRef<const Line> next = line_for_ordinal(sel_ + kOneRow);
+    if (!next || table_.rows[next->index].skipped)
+        return;
+    const cores::OptionRow::FileArm* file = table_.rows[next->index].decl->file_arm();
+    if (file != nullptr && file->counted)
+        set_selection(next->ordinal);
+}
+
+void CoreSettingsPage::ask_reset(proto::ResetEdge edge) {
+    if (!ask_core_reset(asks_, edge, conf_gen_))
+        refusals_.add();
 }
 
 void CoreSettingsPage::ask_relink(proto::FieldValue choice) {
-    if (!ask_nic_relink(asks_, choice, conf_gen_)) {
+    if (!ask_nic_relink(asks_, choice, conf_gen_))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 BrowserSession::Request CoreSettingsPage::browser_request(const app::OptionTable::Row& r) {
     pending_slot_ = file_row_slot(r);
-    return file_row_browse(r, core_dir_, *this);
+    pending_file_ = infra::opt_ref_of(r.decl->file_arm());
+    return file_row_browse(r, core_dir_, {file_stem_.view(), starts_, conf_gen_}, *this);
+}
+
+std::string CoreSettingsPage::start_for_(const cores::OptionRow::FileArm& file) {
+    using Start = cores::OptionRow::BrowseStart;
+    if (file.start == Start::Home)
+        return {};
+    if (file.start == Start::Held)
+        return media_.path(file.slot);
+    const proto::IoIndex slot = file.starts_with.value_or(file.slot);
+    const proto::FileRowId key = proto::FileRowId::mount(slot);
+    if (starts_) {
+        const std::string_view last = starts_->get(conf_gen_, key);
+        if (!last.empty())
+            return std::string{last};
+    }
+    const std::string held = media_.path(slot);
+    if (starts_ && !held.empty())
+        starts_->set(conf_gen_, key, held);
+    return held;
 }
 
 Transition CoreSettingsPage::open_browser(const app::OptionTable::Row& r, bool recents_first) {
@@ -496,9 +591,12 @@ Transition CoreSettingsPage::open_browser(const app::OptionTable::Row& r, bool r
             refusals_.add();
             return Transition{};
         }
-        if (recents_->load(req.recents_core, *req.recents).empty())
+        if (!req.recents || recents_->load(req.recents_core, *req.recents).empty()) {
             return Transition{};
+        }
         req.recents_first = true;
+    } else if (pending_file_) {
+        req.start_path = start_for_(*pending_file_);
     }
     return browser_->open(PageId::Browser, std::move(req));
 }
@@ -508,12 +606,16 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
     const bool at_root = page_ == proto::kRootSubmenu;
     const OptionsKeys keys = OptionsKeys::of(ev);
 
-    if (keys.menu)
-        return Transition::close_all();
+    if (keys.menu && (at_root || !keys.pad_back))
+        return menu_returns_ ? leave() : Transition::close_all();
 
-    if (!at_root && (keys.back || keys.left))
+    if (!at_root && (keys.back || keys.pad_back || keys.left))
         return leave();
     if (at_root && keys.no_row_key()) {
+        if (keys.back) {
+            eject_counted_drives();
+            return Transition{};
+        }
 
         if (const std::optional<Transition> ring = ring_transition(at_root, keys))
             return *ring;
@@ -540,18 +642,23 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
 
     switch (d.kind()) {
         case cores::OptionRow::Kind::File: {
+            const cores::OptionRow::FileArm* file = d.file_arm();
+            if (file == nullptr)
+                break;
 
             if (!select && !recent) {
+                step_file(*l, *file, minus);
+                return Transition{};
+            }
+
+            if (tr.skipped || (tr.dimmed && !file->counted)) {
                 refusals_.add();
                 return Transition{};
             }
 
-            if (tr.dimmed) {
-                refusals_.add();
+            if (!select && file->recents_in_browser_only)
                 return Transition{};
-            }
-            const cores::OptionRow::FileArm* file = d.file_arm();
-            if (file != nullptr && file->ejects_on_select && tr.current != 0) {
+            if (file->ejects_on_select && tr.current != 0) {
                 ask_mount(file->slot, {});
                 return Transition{};
             }
@@ -561,6 +668,9 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
             const cores::OptionRow::CycleArm* cycle = d.cycle_arm();
             if (cycle == nullptr)
                 break;
+
+            if (!select && !keys.plus && !minus && !cycle->steps_on_recent)
+                return Transition{};
 
             const std::optional<proto::FieldValue> next = stepped_choice(
                 *cycle,
@@ -628,7 +738,17 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
             const PageArg arg = target.fixed_arg.value_or(PageArg{link->link_page});
             return Transition::push(target.page, arg);
         }
-        case cores::OptionRow::Kind::Host:
+        case cores::OptionRow::Kind::Host: {
+            const cores::OptionRow::HostArm* host = d.host_arm();
+            if (host == nullptr || host->host != cores::OptionRow::Host::PicturePlace)
+                break;
+
+            if (!select)
+                return Transition{};
+            if (!picture_ || !picture_->toggle())
+                break;
+            return Transition::close_all();
+        }
         case cores::OptionRow::Kind::Separator:
         case cores::OptionRow::Kind::kCount:
             break;
@@ -643,12 +763,27 @@ Transition CoreSettingsPage::on_picked(const BrowserEntry& e, std::string_view p
         refusals_.add();
         return Transition::pop();
     }
-    const app::recents::RecentsStore::ListId id = app::recents::RecentsStore::ListId::of(
-        proto::FileRowId::mount(pending_slot_)
-    );
-    if (recents_ && !recents_->update(core_dir_, id, path, e.altname))
-        refusals_.add();
+    if (pending_file_) {
+        if (pending_file_->recents
+            && recents_
+            && !recents_->update(
+                file_stem_.view(),
+                app::recents::RecentsStore::ListId::of(*pending_file_->recents),
+                path,
+                e.altname
+            )) {
+            refusals_.add();
+        }
+        remember_file_pick({file_stem_.view(), starts_, conf_gen_}, *pending_file_, path);
+    }
     ask_mount(pending_slot_, path);
+    const infra::OptRef<const Line> picked = line_for_ordinal(sel_);
+    const cores::OptionRow::FileArm* file = picked ? table_.rows[picked->index].decl->file_arm()
+                                                   : nullptr;
+    if (file != nullptr && file->closes_on_pick)
+        return Transition::close_all();
+    if (file != nullptr && file->counted)
+        select_next_drive();
     return Transition::pop();
 }
 
@@ -659,6 +794,10 @@ Transition CoreSettingsPage::on_cancel() {
 
 Transition CoreSettingsPage::on_eject() {
     TASTY_SEAT_BODY(CoreSettingsPage);
+
+    if (pending_file_ && !pending_file_->starts_with) {
+        remember_file_pick({file_stem_.view(), starts_, conf_gen_}, *pending_file_, {});
+    }
     ask_mount(pending_slot_, {});
     return Transition::pop();
 }

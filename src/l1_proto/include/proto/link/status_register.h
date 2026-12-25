@@ -26,9 +26,6 @@ public:
 
     void write(const StatusEdit& edit) noexcept;
 
-    void set_bit(StatusBit bit, bool value);
-    bool get_bit(StatusBit bit) const;
-
     void adopt(const StatusWord& word) noexcept;
 
     void fence_with(IResetFence* fence) noexcept { fence_ = infra::opt_ref_of(fence); }

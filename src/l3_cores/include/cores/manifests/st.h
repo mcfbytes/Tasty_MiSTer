@@ -121,13 +121,17 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         " A: ",
         kStMainPage,
         st::tag_of(st::StOption::FloppyA),
-        {.slot = IoIndex{0}, .ejects_on_select = true}
+        {.slot = IoIndex{0},
+         .ejects_on_select = true,
+         .recents = proto::FileRowId::file(IoIndex{0})}
     ),
     OptionRow::file(
         " B: ",
         kStMainPage,
         st::tag_of(st::StOption::FloppyB),
-        {.slot = IoIndex{1}, .ejects_on_select = true}
+        {.slot = IoIndex{1},
+         .ejects_on_select = true,
+         .recents = proto::FileRowId::file(IoIndex{1})}
     ),
     OptionRow::cycle(
         " Write protect:  ",
@@ -142,7 +146,10 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         " Cart: ",
         kStMainPage,
         st::tag_of(st::StOption::Cartridge),
-        {.slot = IoIndex{5}, .ejects_on_select = true}
+        {.slot = IoIndex{5},
+         .ejects_on_select = true,
+         .recents = proto::FileRowId::file(IoIndex{3}),
+         .recents_in_browser_only = true}
     ),
     OptionRow::separator(kStMainPage),
     OptionRow::host_fact(
@@ -194,13 +201,13 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         " HDD0: ",
         kStConfigPage,
         st::tag_of(st::StOption::Hdd0),
-        {.slot = IoIndex{2}, .browse_unmount = true}
+        {.slot = IoIndex{2}, .browse_unmount = true, .recents = proto::FileRowId::mount(IoIndex{0})}
     ),
     OptionRow::file(
         " HDD1: ",
         kStConfigPage,
         st::tag_of(st::StOption::Hdd1),
-        {.slot = IoIndex{3}, .browse_unmount = true}
+        {.slot = IoIndex{3}, .browse_unmount = true, .recents = proto::FileRowId::mount(IoIndex{1})}
     ),
     OptionRow::separator(kStConfigPage),
     OptionRow::cycle(

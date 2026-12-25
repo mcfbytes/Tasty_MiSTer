@@ -324,7 +324,7 @@ bool BlockSlots::submit_fetch(
 
     if (s.size_bytes.empty() && !s.deferred_create && policy != WindowPolicy::Extentless)
         return false;
-    if (!storage_live_ || !chan_ || !source_of_(backing))
+    if (!chan_ || !source_of_(backing))
         return false;
 
     const StorageRequest::Kind kind = answer_owed ? StorageRequest::Kind::Fetch
@@ -363,7 +363,7 @@ bool BlockSlots::submit_create(
     std::uint32_t len,
     const BlockBacking& backing
 ) noexcept {
-    if (!storage_live_ || !chan_)
+    if (!chan_)
         return false;
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
@@ -382,7 +382,7 @@ bool BlockSlots::submit_write(
     const SaveSlotRule::Write& w,
     const BlockBacking& backing
 ) noexcept {
-    if (!storage_live_ || !chan_)
+    if (!chan_)
         return false;
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
@@ -415,7 +415,7 @@ bool BlockSlots::submit_track_fetch_(
     const Slot& s = records_[slot].slot;
     if (s.state != Slot::State::Mounted)
         return false;
-    if (!storage_live_ || !chan_ || !source_of_(backing))
+    if (!chan_ || !source_of_(backing))
         return false;
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
@@ -439,7 +439,7 @@ bool BlockSlots::submit_track_write_(
     const TrackShape::Ask& ask,
     const BlockBacking& backing
 ) noexcept {
-    if (!storage_live_ || !chan_)
+    if (!chan_)
         return false;
     const TrackShape& shape = records_[slot].slot.track;
     const std::optional<StorageSeq> seq = submit_(
@@ -461,7 +461,7 @@ bool BlockSlots::submit_track_write_(
 Ex<void> BlockSlots::submit_attach(SlotIndex slot, IBlockRoles& roles) noexcept {
     if (!slot.below<kBlockSlots>())
         return std::unexpected(submit_refusal(Errc::slot_range, slot));
-    if (!storage_live_ || !chan_)
+    if (!chan_)
         return std::unexpected(submit_refusal(Errc::seat_absent, slot));
     if (slot_busy(slot))
         return std::unexpected(submit_refusal(Errc::busy, slot));
@@ -481,7 +481,7 @@ Ex<void> BlockSlots::submit_attach(SlotIndex slot, IBlockRoles& roles) noexcept 
 Ex<void> BlockSlots::submit_detach(SlotIndex slot, IBlockRoles& roles) noexcept {
     if (!slot.below<kBlockSlots>())
         return std::unexpected(submit_refusal(Errc::slot_range, slot));
-    if (!storage_live_ || !chan_)
+    if (!chan_)
         return std::unexpected(submit_refusal(Errc::seat_absent, slot));
     if (slot_busy(slot))
         return std::unexpected(submit_refusal(Errc::busy, slot));
@@ -810,11 +810,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_read(
     const bool no_extent = s.size_bytes.empty()
         && !s.deferred_create
         && policy != WindowPolicy::Extentless;
-    if (s.state != Slot::State::Mounted
-        || no_extent
-        || !storage_live_
-        || !chan_
-        || !source_of_(backing)) {
+    if (s.state != Slot::State::Mounted || no_extent || !chan_ || !source_of_(backing)) {
         return answer_read_substitute_(pass, false);
     }
     if (submit_fetch(slot, req.lba, block_size, true, backing, policy)) {

@@ -23,6 +23,7 @@
 #include "svc/input/input_counters.h"
 #include "svc/input/no_merge_rule.h"
 #include "svc/input/input_rules_cell.h"
+#include "svc/input/map_basis.h"
 #include "svc/input/player_slots.h"
 #include "svc/input/role_fold.h"
 #include "svc/input/rumble_out.h"
@@ -65,6 +66,12 @@ public:
     proto::MouseButtons mouse_button_level() const noexcept;
 
     [[nodiscard]] HeldKeys held_key_level() const noexcept;
+
+    void claim_held() noexcept;
+
+    [[nodiscard]] bool withhold_claimed() noexcept;
+
+    void expect_maps(const MapBasis& wanted) noexcept { wanted_maps_ = wanted; }
 
     void forget_held(int fd) noexcept;
 
@@ -112,7 +119,11 @@ private:
 
     void refresh_slot_census() noexcept;
 
+    void resume_held_(DeviceTable& outgoing) noexcept;
+
     DeviceTable table_{};
+
+    std::optional<MapBasis> wanted_maps_{};
     PlayerSlots players_;
     HotplugWatch hotplug_;
 

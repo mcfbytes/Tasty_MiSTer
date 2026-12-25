@@ -8,6 +8,7 @@
 #include "app/hd/page_description.h"
 #include "infra/seat.h"
 #include "ui/browser_host.h"
+#include "ui/browser_session.h"
 #include "ui/row.h"
 
 namespace mister::app {
@@ -21,6 +22,12 @@ using IBrowseSource = app::IBrowseSource;
 struct PageContext;
 
 [[nodiscard]] std::string docs_home_of(const IBrowseSource& storage, std::string_view core);
+
+[[nodiscard]] std::string docs_home_of(const PageContext& ctx);
+
+[[nodiscard]] std::string docs_folder_of(const PageContext& ctx);
+
+[[nodiscard]] BrowserSession::Request docs_browse(std::string home, IBrowserHost& host);
 
 class HelpDocsRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);

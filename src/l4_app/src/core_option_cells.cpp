@@ -180,6 +180,8 @@ void CoreOptionCells::publish_option_table(infra::OptRef<cores::Core> core) noex
             row.decl = infra::OptRef<const cores::OptionRow>{decls[i]};
             row.current = v.current;
             row.dimmed = v.dimmed;
+            row.skipped = v.skipped;
+            row.bare = v.bare;
             (void)row.text.assign(v.text);
 
             const cores::OptionRow::FileArm* file = decls[i].file_arm();

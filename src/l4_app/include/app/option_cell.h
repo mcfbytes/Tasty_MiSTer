@@ -24,6 +24,8 @@ struct OptionTable {
         infra::OptRef<const cores::OptionRow> decl{};
         std::uint8_t current = 0;
         bool dimmed = false;
+        bool skipped = false;
+        bool bare = false;
         FixedStr<cores::kOptionTextChars + 1, StrFit::Clip> text{};
 
         FixedStr<16, StrFit::Clip> ext{};

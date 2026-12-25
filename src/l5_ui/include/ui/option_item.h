@@ -75,6 +75,7 @@ public:
     struct Look {
         bool flat = false;
         proto::FieldValue value{};
+        std::string_view held{};
     };
 
     struct BrowseFacts {

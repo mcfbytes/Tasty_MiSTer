@@ -14,6 +14,8 @@
 #include "app/services_view.h"
 #include "app/trial.h"
 #include "app/types.h"
+#include "app/uart_binding.h"
+#include "app/uart_persist.h"
 #include "cores/tas/ram_image_recipe.h"
 #include "cores/load_choice.h"
 #include "cores/types.h"
@@ -64,6 +66,7 @@ struct UiRequest {
         RunScript,
         StopScript,
         SetNicLink,
+        SetUart,
         kCount,
     };
 
@@ -233,6 +236,17 @@ struct UiRequest {
         CoreScope scope{};
     };
 
+    enum class UartApply : std::uint8_t { PicksOnly, Enter, Restart };
+
+    struct SetUart {
+        static constexpr Kind kKind = Kind::SetUart;
+        UartBinding::Picks picks{};
+        UartPersist pair{};
+        CoreScope scope{};
+        UartApply apply = UartApply::PicksOnly;
+        std::byte pad_[3]{};
+    };
+
     using Alternatives = std::tuple<
         LoadCore,
         SaveConfig,
@@ -259,7 +273,8 @@ struct UiRequest {
         ResetCoreDefaults,
         RunScript,
         StopScript,
-        SetNicLink>;
+        SetNicLink,
+        SetUart>;
 
     Kind kind = Kind::LoadCore;
     std::byte pad_[3]{};

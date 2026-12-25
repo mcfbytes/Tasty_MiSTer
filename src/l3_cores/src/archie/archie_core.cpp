@@ -16,6 +16,12 @@
 
 namespace mister::cores::archie {
 
+namespace {
+
+constexpr std::string_view kNoDisk = "* no disk *";
+
+}
+
 ArchieCore::ArchieCore(const CoreProfile& p, const HostServices& h) : Core(p, h) {}
 
 Ex<void> ArchieCore::do_adopt(const CoreAdopt& a) {
@@ -110,10 +116,11 @@ OptionRowView ArchieCore::option_view(proto::OptionRowIndex index) noexcept {
             const OptionRow::FileArm* file = r.file_arm();
 
             const bool served = file != nullptr && declares_index(profile().slots, file->slot);
+            const bool names_disk = path.empty() && *o != ArchieOption::OsRom;
             return OptionRowView{
                 .current = path.empty() ? std::uint8_t{0} : std::uint8_t{1},
                 .dimmed = !served,
-                .text = infra::basename(path)
+                .text = names_disk ? kNoDisk : infra::basename(path)
             };
         }
         case OptionRow::Kind::Action:

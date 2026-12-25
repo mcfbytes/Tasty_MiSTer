@@ -6,6 +6,7 @@
 #include "infra/prelude.h"
 #include "infra/xthread/wake_flag.h"
 #include "os/clock.h"
+#include "proto/link/reply_source.h"
 
 namespace mister::svc {
 class Vfs;
@@ -18,6 +19,7 @@ struct ServantGrant {
     infra::OptRef<xthread::WakeFlag> activity{};
     infra::OptRef<const os::IClock> clock{};
     infra::OptRef<RemountCell> remount{};
+    infra::OptRef<proto::link::IReplySource> replies{};
 };
 
 }

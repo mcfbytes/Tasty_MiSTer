@@ -55,6 +55,10 @@ public:
 
     [[nodiscard]] std::optional<UiRequest::LoadCore> swap_to_image(SwapGate gate);
 
+    [[nodiscard]] bool hosts_front_end() const noexcept {
+        return cell_.has_value() && demand_.profile.has_value() && !demand_.program.empty();
+    }
+
     [[nodiscard]] const launcher::LauncherDemand& demand() const noexcept { return demand_; }
 
     [[nodiscard]] bool swap_owed() const noexcept { return swap_owed_; }

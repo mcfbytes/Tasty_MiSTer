@@ -1,6 +1,7 @@
 find_package(Threads REQUIRED)
 
 add_library(mister_fw_assembly STATIC
+  battery_gauge.cpp
   board_parts.cpp
   board_reset.cpp
   boot_run.cpp
@@ -12,7 +13,9 @@ add_library(mister_fw_assembly STATIC
   diag_main.cpp
   disc_io_block.cpp
   diag_sampler.cpp
+  load_refusal_log.cpp
   log_lane_drain.cpp
+  log_line.cpp
   round_trace_voice.cpp
   host_vitals_probe.cpp
   fabric_gate.cpp
@@ -48,11 +51,13 @@ add_library(mister_fw_assembly STATIC
 )
 target_include_directories(mister_fw_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_assembly
-  PUBLIC mister_app mister_app_hd mister_app_recents mister_app_connect mister_cores_tas mister_cores mister_boards Threads::Threads
+  PUBLIC mister_app mister_app_hd mister_app_recents mister_app_connect mister_app_api mister_cores_tas mister_cores mister_boards Threads::Threads
   PRIVATE tasty_options)
 target_link_libraries(mister_fw_assembly PUBLIC mister_app_base mister_app_capture mister_app_channels mister_app_display mister_app_input mister_app_launcher mister_app_pcm mister_app_replay mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_proto_link mister_reactor mister_svc mister_svc_connect mister_svc_disc mister_svc_input mister_svc_video)
 
 add_library(mister_fw_menu STATIC
+  api_block.cpp
+  api_desk.cpp
   connect_block.cpp
   boot_facts.cpp
   hd_osd_block.cpp
@@ -68,7 +73,7 @@ target_include_directories(mister_fw_menu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_menu
   PUBLIC mister_fw_assembly mister_ui
   PRIVATE tasty_options)
-target_link_libraries(mister_fw_menu PUBLIC mister_app mister_app_base mister_app_channels mister_app_connect mister_app_display mister_app_hd mister_app_input mister_app_launcher mister_app_recents mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto_types mister_reactor mister_svc mister_svc_connect mister_svc_input)
+target_link_libraries(mister_fw_menu PUBLIC mister_app mister_app_base mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_input mister_app_launcher mister_app_recents mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto_types mister_reactor mister_svc mister_svc_connect mister_svc_input)
 target_compile_definitions(mister_fw_menu PRIVATE TASTY_VDATE="${TASTY_VDATE}")
 
 add_library(mister_fw_tasty STATIC
@@ -98,7 +103,7 @@ target_include_directories(mister_fw_tasty PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_tasty
   PUBLIC mister_fw_assembly
   PRIVATE tasty_options)
-target_link_libraries(mister_fw_tasty PUBLIC mister_app mister_app_base mister_app_capture mister_app_channels mister_app_connect mister_app_display mister_app_hd mister_app_launcher mister_app_recents mister_app_replay mister_cores mister_cores_tas mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_reactor mister_svc mister_svc_connect mister_svc_input mister_svc_video)
+target_link_libraries(mister_fw_tasty PUBLIC mister_app mister_app_base mister_app_capture mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_launcher mister_app_recents mister_app_replay mister_cores mister_cores_tas mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_reactor mister_svc mister_svc_connect mister_svc_input mister_svc_video)
 target_compile_definitions(mister_fw_tasty PRIVATE TASTY_VDATE="${TASTY_VDATE}")
 
 if(NOT TASTY_SPLASH_PNG)

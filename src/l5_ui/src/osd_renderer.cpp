@@ -9,6 +9,7 @@
 #include "app/link_tx_channel.h"
 #include "infra/prelude.h"
 #include "ui/glyph_rom.h"
+#include "ui/osd_backdrop.h"
 #include "ui/status_bar_facts.h"
 
 namespace mister::ui {
@@ -50,6 +51,8 @@ FixedStr<kClassicRowColumns + 1, StrFit::Clip> format_key_value(
 namespace {
 
 constexpr unsigned kLineBytes = proto::OsdSurface::kRowBytes;
+constexpr std::uint8_t kLit = 0xFF;
+constexpr std::size_t kWindowMarginBytes = kGlyphBytes;
 
 constexpr char kEscStipple = 0x0B;
 constexpr char kEscXorChar = 0x0C;
@@ -124,7 +127,6 @@ void OsdRenderer::stage_row(
     bool stippled,
     std::optional<Glyph> leftchar
 ) {
-    constexpr std::uint8_t kLit = 0xFF;
     constexpr std::uint8_t kStippleOdd = 0x55;
     constexpr std::uint8_t kStippleFlip = 0xAA;
     constexpr std::size_t kBorder = 3;
@@ -157,15 +159,18 @@ void OsdRenderer::stage_row(
 
     const std::size_t linelimit = arrow_right ? kLineBytes - kRightArrowBytes : kLineBytes;
 
+    const bool window = inside && stripe_ == Stripe::Window;
+    const std::size_t text_end = window ? linelimit : linelimit - 1;
+
     std::size_t i = 0;
     std::uint8_t* cur = scratch_;
     std::size_t si = 0;
     for (;;) {
         if (i == 0 && inside) {
 
-            if (stripe_ == Stripe::Blank) {
-                cur = std::fill_n(cur, kSideStripeBytes, std::uint8_t{0});
-                i += kSideStripeBytes;
+            if (window) {
+                cur = std::fill_n(cur, kWindowMarginBytes, xormask);
+                i += kWindowMarginBytes;
                 continue;
             }
             const std::uint8_t* p;
@@ -221,7 +226,7 @@ void OsdRenderer::stage_row(
         } else if (ch == '\n' || ch == '\r') {
             newline_refusals_.add();
             break;
-        } else if (i < linelimit - kGlyphBytes) {
+        } else if (i + kGlyphBytes <= text_end) {
 
             const std::uint8_t* p = font_.glyph(std::bit_cast<unsigned char>(ch)).data();
             for (std::size_t c = 0; c < kGlyphBytes; ++c) {
@@ -243,6 +248,12 @@ void OsdRenderer::stage_row(
         }
         cur = std::fill_n(cur, kBorder, xormask);
     }
+}
+
+std::size_t OsdRenderer::text_start_(OsdRow row) const noexcept {
+    if (!in_height(row))
+        return 0;
+    return stripe_ == Stripe::Window ? kWindowMarginBytes : kSideStripeBytes;
 }
 
 void OsdRenderer::stage_from_surface(OsdRow row) {
@@ -278,12 +289,48 @@ void OsdRenderer::text(
     commit(row);
 }
 
+void OsdRenderer::scrolled_text(
+    OsdRow row,
+    std::string_view s,
+    bool inverted,
+    bool stippled,
+    std::optional<Glyph> leftchar,
+    const ScrollLine::Frame& name
+) {
+    stage_row(row, s, inverted, stippled, leftchar);
+    const std::uint8_t mask = inverted ? kLit : 0;
+    std::span<std::uint8_t> room = app::InfoSpan::of(name.cells)
+                                       .first_of(std::span{scratch_}.subspan(kSideStripeBytes));
+    const auto glyph_of = [this](char ch) {
+        return std::span{font_.glyph(std::bit_cast<unsigned char>(ch))};
+    };
+    const auto put = [&](std::span<const std::uint8_t> columns) {
+        const auto drawn = room.first(std::min(columns.size(), room.size()));
+        std::ranges::copy(columns.first(drawn.size()), drawn.begin());
+        for (std::uint8_t& column : drawn)
+            column ^= mask;
+        room = room.subspan(drawn.size());
+    };
+    if (in_height(row)) {
+        for (const char ch : name.head.view())
+            put(glyph_of(ch));
+        app::InfoSpan hidden = name.shift;
+        for (const char ch : name.window.view()) {
+            put(hidden.past(glyph_of(ch)));
+            hidden = {};
+        }
+        while (!room.empty())
+            put(glyph_of(' '));
+    }
+    commit(row);
+}
+
 void OsdRenderer::key_value(OsdRow row, std::string_view name, std::string_view value) {
     text(row, format_key_value(name, value).view(), false);
 }
 
 void OsdRenderer::glyph(OsdRow row, unsigned col, Glyph g) {
-    const std::size_t first = in_height(row) ? kSideStripeBytes : 0;
+    const std::size_t first = text_start_(row);
     const std::size_t at = first + col * kGlyphBytes;
     if (at + kGlyphBytes > kLineBytes)
         return;
@@ -294,34 +341,28 @@ void OsdRenderer::glyph(OsdRow row, unsigned col, Glyph g) {
     commit(row);
 }
 
+void OsdRenderer::text_over(
+    OsdRow row,
+    std::string_view s,
+    bool inverted,
+    bool stippled,
+    std::optional<Glyph> leftchar,
+    const OsdBackdrop& backdrop
+) {
+    stage_row(row, s, inverted, stippled, leftchar);
+    if (in_height(row)) {
+        std::size_t at = kSideStripeBytes;
+        for (const std::uint8_t lit : backdrop.under(row))
+            scratch_[at++] |= lit;
+    }
+    commit(row);
+}
+
 void OsdRenderer::columns(OsdRow row, std::span<const std::uint8_t> bytes) {
     const std::size_t n = std::min<std::size_t>(bytes.size(), kLineBytes);
     std::fill(std::begin(scratch_), std::end(scratch_), std::uint8_t{0});
     std::copy_n(bytes.begin(), n, std::begin(scratch_));
     commit(row);
-}
-
-void OsdRenderer::box(OsdRow top, OsdRow bottom) {
-    constexpr char kRuleCell = '\x81';
-    constexpr std::size_t kCellsBesideStripe = 29;
-    constexpr std::size_t kCellsFullRow = 31;
-    if (bottom < top)
-        return;
-    char rule[kOsdColumns];
-    std::fill(std::begin(rule), std::end(rule), kRuleCell);
-    for (OsdRow row = top; row <= bottom && proto::OsdSurface::kMaxRows.covers(row);
-         row += proto::kOneOsdRow) {
-        const bool edge = (row == top || row == bottom);
-        const std::size_t cells = in_height(row) ? kCellsBesideStripe : kCellsFullRow;
-        stage_row(
-            row,
-            edge ? std::string_view(rule, cells) : std::string_view{},
-            false,
-            false,
-            std::nullopt
-        );
-        commit(row);
-    }
 }
 
 void OsdRenderer::bar(
@@ -333,7 +374,7 @@ void OsdRenderer::bar(
 ) {
     if (width == 0)
         return;
-    const std::size_t first = in_height(row) ? kSideStripeBytes : 0;
+    const std::size_t first = text_start_(row);
     const std::size_t at = first + col * kGlyphBytes;
     if (at + width * kGlyphBytes > kLineBytes)
         return;

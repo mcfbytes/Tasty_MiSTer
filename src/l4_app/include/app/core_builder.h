@@ -445,6 +445,11 @@ private:
         const proto::SelectUses& selects
     ) const noexcept;
 
+    void grant_replies_(BuiltCore& slot) const noexcept;
+
+    static void empty_slot_(BuiltCore& slot) noexcept;
+    [[nodiscard]] bool captures_built_() const noexcept;
+
     void grant_ocram_sector_(
         std::span<const proto::IrqBinding> irqs,
         const cores::CoreProfile& profile,

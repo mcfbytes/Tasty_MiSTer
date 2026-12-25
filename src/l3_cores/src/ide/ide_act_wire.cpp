@@ -2,6 +2,8 @@
 #include "cores/ide/ide_act_wire.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <variant>
 
@@ -9,6 +11,9 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
+#include "proto/disk_protocol.h"
+#include "proto/disk_protocol_row.h"
+#include "proto/link_sel.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::cores::ide {
@@ -20,6 +25,11 @@ constexpr hal::LinkWord kDataIn = proto::word(proto::UioOp::DmaRead);
 
 constexpr infra::ByteCount kMostPerAct{proto::kDiskActBytes};
 constexpr infra::ByteCount kWordBytes{sizeof(hal::LinkWord)};
+
+constexpr infra::ByteCount kSectorBytes{proto::kDiskActBytes};
+
+constexpr proto::LinkSel kCaptureSelect = proto::disk_protocol_row(proto::DiskProtocol::Ide)
+                                              .lane->select;
 
 }
 
@@ -36,7 +46,16 @@ void IdeActWire::clear() noexcept {
     verb_ = 0;
     at_ = {};
     in_piece_ = {};
+    captured_.reset();
+    reading_ = Reading::Captured;
+    block_in_ = false;
     receive_done_ = false;
+}
+
+bool IdeActWire::moves_data() const noexcept {
+    return std::ranges::any_of(std::span{verbs_}.first(asked_), [](const Verb& verb) {
+        return std::holds_alternative<Send>(verb) || std::holds_alternative<Receive>(verb);
+    });
 }
 
 void IdeActWire::ask_(const Verb& verb) noexcept {
@@ -48,11 +67,6 @@ void IdeActWire::ask_(const Verb& verb) noexcept {
 
 proto::DiskAddress IdeActWire::address_(IdeRegister reg) const noexcept {
     return row_.base + reg.offset();
-}
-
-infra::ByteCount IdeActWire::piece_of_(infra::ByteOffset at, infra::ByteCount whole) noexcept {
-    const infra::ByteCount left = infra::affine::end_of<infra::ByteOffset>(whole) - at;
-    return left < kMostPerAct ? left : kMostPerAct;
 }
 
 void IdeActWire::write_task_file(const IdeTaskFile& regs) noexcept {
@@ -79,25 +93,72 @@ void IdeActWire::write_reg(IdeRegister reg, hal::LinkWord value) noexcept {
     ask_(WriteReg{.reg = reg, .word = value});
 }
 
+void IdeActWire::land_(std::span<const std::byte, proto::kDiskActBytes> bytes) noexcept {
+    if (reading_ == Reading::Rewind) {
+        reading_ = Reading::Rewound;
+        return;
+    }
+    if (in_piece_.empty())
+        return;
+    if (captured_) {
+        const proto::link::CaptureFrame asked = *captured_;
+        captured_.reset();
+        if (!replies_ || !replies_->take(asked, in_piece_)) {
+            in_piece_ = {};
+            at_ = {};
+            reading_ = Reading::Rewind;
+            return;
+        }
+    } else {
+        std::copy_n(bytes.begin(), in_piece_.size(), in_piece_.begin());
+    }
+    piece_home_();
+}
+
+void IdeActWire::piece_home_() noexcept {
+
+    const infra::ByteCount whole{std::get<Receive>(verbs_[verb_]).bytes.size()};
+    at_ += infra::ByteCount{in_piece_.size()};
+    in_piece_ = {};
+    if (at_ != infra::affine::end_of<infra::ByteOffset>(whole))
+        return;
+    ++verb_;
+    at_ = {};
+    reading_ = Reading::Captured;
+    block_in_ = block_in_ || kSectorBytes.divides(whole);
+    receive_done_ = true;
+}
+
+proto::DiskAct IdeActWire::receive_(const Receive& recv) noexcept {
+    const infra::ByteCount whole{recv.bytes.size()};
+    if (reading_ == Reading::Captured) {
+        const std::optional<proto::CaptureTag> tag = replies_ && kSectorBytes.divides(whole)
+            ? replies_->open()
+            : std::optional<proto::CaptureTag>{};
+        if (tag) {
+            in_piece_ = proto::kDiskCaptureBytes.first_in(infra::affine::from(recv.bytes, at_));
+            const proto::DiskAct act = proto::DiskAct::in(
+                                           kDataIn,
+                                           infra::ByteCount{in_piece_.size()}
+            )
+                                           .at(address_(IdeRegister::kData))
+                                           .captured(*tag);
+            captured_ = proto::link::CaptureFrame::of(act, kCaptureSelect);
+            return act;
+        }
+        reading_ = at_ == infra::ByteOffset{} ? Reading::Link : Reading::Rewind;
+        at_ = {};
+    }
+    if (reading_ == Reading::Rewind)
+        return proto::DiskAct::in(kDataIn, kWordBytes).at(address_(IdeRegister::kTaskFile));
+    in_piece_ = kMostPerAct.first_in(infra::affine::from(recv.bytes, at_));
+    return proto::DiskAct::in(kDataIn, infra::ByteCount{in_piece_.size()})
+        .at(address_(IdeRegister::kData));
+}
+
 proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes) noexcept {
     TASTY_SEAT_BODY(IdeActWire);
-
-    if (!in_piece_.empty()) {
-        const std::size_t piece = in_piece_.size();
-        std::copy_n(bytes.begin(), piece, in_piece_.begin());
-        in_piece_ = {};
-
-        const Receive& recv = std::get<Receive>(verbs_[verb_]);
-        const infra::ByteOffset end = infra::affine::end_of<infra::ByteOffset>(
-            infra::ByteCount{recv.bytes.size()}
-        );
-        at_ += infra::ByteCount{piece};
-        if (at_ == end) {
-            ++verb_;
-            at_ = {};
-            receive_done_ = true;
-        }
-    }
+    land_(bytes);
     if (verb_ >= asked_)
         return proto::DiskAct::none();
 
@@ -109,14 +170,16 @@ proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes
                                                            : task->regs.encode();
         std::ranges::copy(image, bytes.begin());
         act = proto::DiskAct::out(kDataOut, kTaskFileBytes).at(address_(IdeRegister::kTaskFile));
+
+        if (block_in_ && replies_)
+            act = act.over_link();
         ++verb_;
     } else if (const auto* send = std::get_if<Send>(&verb)) {
         const infra::ByteCount whole{send->bytes.size()};
-        const infra::ByteCount piece = piece_of_(at_, whole);
-        const std::span<const std::byte> part = infra::affine::first(
-            infra::affine::from(send->bytes, at_),
-            piece
+        const std::span<const std::byte> part = kMostPerAct.first_in(
+            infra::affine::from(send->bytes, at_)
         );
+        const infra::ByteCount piece{part.size()};
         std::copy(part.begin(), part.end(), bytes.begin());
         act = proto::DiskAct::out(kDataOut, piece).at(address_(IdeRegister::kData));
         at_ += piece;
@@ -125,9 +188,7 @@ proto::DiskAct IdeActWire::next(std::span<std::byte, proto::kDiskActBytes> bytes
             at_ = {};
         }
     } else if (const auto* recv = std::get_if<Receive>(&verb)) {
-        const infra::ByteCount piece = piece_of_(at_, infra::ByteCount{recv->bytes.size()});
-        in_piece_ = infra::affine::first(infra::affine::from(recv->bytes, at_), piece);
-        act = proto::DiskAct::in(kDataIn, piece).at(address_(IdeRegister::kData));
+        act = receive_(*recv);
     } else if (const auto* reg = std::get_if<WriteReg>(&verb)) {
         reg->word.store_le(bytes.first<sizeof(hal::LinkWord)>());
         act = proto::DiskAct::out(kDataOut, kWordBytes).at(address_(reg->reg));

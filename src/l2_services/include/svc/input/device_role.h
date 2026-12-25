@@ -9,6 +9,11 @@ enum class RoleKind : std::uint8_t { None, KeyboardJoystick, Jamma, Jamma2, Whee
 
 struct DeviceRole {
     RoleKind kind = RoleKind::None;
+
+    [[nodiscard]] constexpr bool is_keyboard_joystick() const noexcept {
+        return kind == RoleKind::KeyboardJoystick;
+    }
+
     friend constexpr bool operator==(DeviceRole, DeviceRole) = default;
 };
 

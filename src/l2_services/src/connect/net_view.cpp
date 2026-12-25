@@ -2,6 +2,8 @@
 #include "svc/connect/net_view.h"
 
 #include <optional>
+#include <span>
+#include <string_view>
 
 namespace mister::svc::connect {
 namespace {
@@ -10,10 +12,29 @@ namespace {
     return facts.link_up && facts.ipv4.has_value() && !facts.ipv4->is_link_local();
 }
 
+constexpr std::string_view kStockWired = "eth0";
+constexpr std::string_view kStockWifi = "wlan";
+
+void fold_stock_addresses(std::span<const os::connect::NetIfFacts> ifs, NetSummary& out) noexcept {
+    std::string_view wifi_name{};
+    for (const os::connect::NetIfFacts& facts : ifs) {
+        if (!facts.last_ipv4)
+            continue;
+        const std::string_view name = facts.name.view();
+        if (name == kStockWired)
+            out.eth0_address = facts.last_ipv4;
+        if (!name.starts_with(kStockWifi) || name < wifi_name)
+            continue;
+        wifi_name = name;
+        out.wlan_address = facts.last_ipv4;
+    }
+}
+
 }
 
 NetSummary NetSummary::of(std::span<const os::connect::NetIfFacts> ifs) noexcept {
     NetSummary out{};
+    fold_stock_addresses(ifs, out);
     std::optional<os::connect::Ipv4Addr> wifi_address{};
     for (const auto& facts : ifs) {
         if (facts.kind == os::connect::NetIfKind::Wired)

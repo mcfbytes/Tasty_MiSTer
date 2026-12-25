@@ -97,11 +97,8 @@ public:
     void advise(const Event::SdActivity& a, infra::ErrorSite site);
     void advise(const Event::ProgressUpdate& a, infra::ErrorSite site);
 
-    void close(const Event::SessionFailed& a, infra::ErrorSite site);
     void close(const Event::CoreLoaded& a, infra::ErrorSite site);
     void close(const Event::ConfStrOnlySession& a, infra::ErrorSite site);
-
-    void echo(const Event::InfoRequest& a, infra::ErrorSite site, CorrelationTag tag);
 
 private:
     EventQueue<SeatTag::RT>::Producer events_;

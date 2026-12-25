@@ -23,6 +23,7 @@
 #include "app/info_notice.h"
 #include "app/pcm/companion_host.h"
 #include "app/conf_str_cell.h"
+#include "app/config_value_cell.h"
 #include "app/core_frame_counter.h"
 #include "app/core_input_binding.h"
 #include "app/core_input_facts.h"
@@ -141,7 +142,6 @@
 #include "svc/io_pass.h"
 #include "svc/disc/prefetch_main.h"
 #include "svc/file_slot_backend.h"
-#include "svc/save_stage_keeper.h"
 #include "svc/storage_service.h"
 #include "surface_block.h"
 
@@ -190,6 +190,8 @@ public:
 
             proto::StatusCell& status;
             app::OptionCell& option;
+
+            const app::ConfigValueCell& config_value;
 
             app::HostVitalsChannel& host_vitals;
             app::ServicesViewCell& services_view;
@@ -283,9 +285,6 @@ public:
     [[nodiscard]] DiagSampler::DeviceCells diag_sources(const BootParts& plat) noexcept;
 
     [[nodiscard]] DiagSampler::Services diag_services() noexcept;
-
-    [[nodiscard]] svc::SaveStageOrders& save_stage_orders() noexcept;
-    [[nodiscard]] const svc::SaveStageCell& save_stage_cell() const noexcept;
 
     void latch_input() noexcept;
 

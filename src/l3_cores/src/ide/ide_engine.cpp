@@ -180,6 +180,26 @@ void IdeEngine::data_request(IIdeTransport& wire) noexcept {
     abort_(wire);
 }
 
+void IdeEngine::cut() noexcept {
+    TASTY_SEAT_BODY(IdeEngine);
+    switch (phase_) {
+        case Phase::WriteReceiving:
+            phase_ = Phase::WriteReady;
+            return;
+        case Phase::Reading:
+        case Phase::WriteReady:
+        case Phase::PacketCommand:
+        case Phase::PacketDataIn:
+        case Phase::PacketDataOut:
+            phase_ = Phase::Idle;
+            transfer_ = Transfer{};
+            return;
+        case Phase::Idle:
+        case Phase::ReadyOwed:
+            return;
+    }
+}
+
 void IdeEngine::reset(const IdeTaskFile& presented, IIdeTransport& wire) noexcept {
     TASTY_SEAT_BODY(IdeEngine);
     transfer_ = Transfer{};

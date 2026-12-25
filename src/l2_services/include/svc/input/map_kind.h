@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,8 @@ struct MapKindSpec {
     bool mod_suffix;
     std::string_view suffix;
     PathPolicy paths;
+
+    bool port_named = false;
 };
 
 inline constexpr auto kMapKinds = std::to_array<MapKindSpec>({
@@ -48,7 +51,8 @@ inline constexpr auto kMapKinds = std::to_array<MapKindSpec>({
      .stem = StemSource::Id,
      .mod_suffix = true,
      .suffix = "_v1.map",
-     .paths = PathPolicy::InputsOnly},
+     .paths = PathPolicy::InputsOnly,
+     .port_named = true},
     {.kind = MapKind::Keyboard,
      .bytes = 256,
      .core_prefix = false,
@@ -56,7 +60,8 @@ inline constexpr auto kMapKinds = std::to_array<MapKindSpec>({
      .stem = StemSource::Id,
      .mod_suffix = false,
      .suffix = ".map",
-     .paths = PathPolicy::ConfigOnly},
+     .paths = PathPolicy::ConfigOnly,
+     .port_named = true},
     {.kind = MapKind::Gun,
      .bytes = 2048,
      .core_prefix = true,
@@ -89,6 +94,10 @@ consteval bool map_kinds_are_indexed_by_enumerator() {
 }
 
 static_assert(map_kinds_are_indexed_by_enumerator());
+
+static_assert(std::ranges::none_of(kMapKinds, [](const MapKindSpec& s) {
+    return s.port_named && s.paths == PathPolicy::InputsThenConfig;
+}));
 
 constexpr const MapKindSpec& map_spec(MapKind k) noexcept {
     return kMapKinds[static_cast<std::size_t>(k)];

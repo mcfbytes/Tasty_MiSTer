@@ -3,6 +3,16 @@
 
 namespace mister::svc::input {
 
+bool DeviceFacts::same_node_as(const DeviceFacts& other) const noexcept {
+    return devname == other.devname
+        && mouse == other.mouse
+        && uniq == other.uniq
+        && id.key() == other.id.key()
+        && id.version == other.id.version
+        && id.bustype == other.id.bustype
+        && id.name == other.id.name;
+}
+
 void DeviceFacts::inherit_identity_from(const DeviceFacts& src) {
     id.vid = src.id.vid;
     id.pid = src.id.pid;

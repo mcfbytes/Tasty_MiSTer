@@ -134,11 +134,6 @@ infra::Tally HdSlotSheetPlan::refusals() const noexcept {
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
 }
 
-infra::Tally HdSlotSheetPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdSlotSheetPlan);
-    return picks_ ? picks_->commands_published() : infra::Tally{};
-}
-
 bool HdSlotSheetPlan::HeldRow::shown() const {
     TASTY_SEAT_BODY(HeldRow);
     return plan_.slot_.has_value();

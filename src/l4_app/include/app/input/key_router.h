@@ -56,6 +56,8 @@ public:
 
     [[nodiscard]] bool f12_mod_needed() const noexcept { return f12_mod_needed_; }
 
+    static void note_withheld(const svc::input::DeviceReport& r, DeviceInputState& state) noexcept;
+
     template <class MenuSink>
     void route(
         const svc::input::DeviceReport& r,

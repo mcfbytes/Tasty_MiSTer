@@ -7,6 +7,7 @@
 #include "app/recents/recents_store.h"
 #include "app/ui_request_ring.h"
 #include "infra/opt_ref.h"
+#include "infra/path_parts.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
 #include "ui/browser_launch.h"
@@ -15,6 +16,17 @@
 #include "ui/page_launches.h"
 
 namespace mister::ui {
+namespace {
+
+std::string_view under_root(std::string_view path, std::string_view root) noexcept {
+    if (!path.starts_with('/'))
+        return path;
+    if (path.size() > root.size() && path.starts_with(root) && path[root.size()] == '/')
+        return path.substr(root.size() + 1);
+    return infra::basename(path);
+}
+
+}
 
 void CoresEntry::bind(PageContext& ctx) {
     TASTY_SEAT_BODY(CoresEntry);
@@ -34,7 +46,9 @@ Transition CoresEntry::open(PageContext& ctx, bool recents_first) {
     }
     BrowserSession::Request r;
     if (ctx.ui_requests)
-        r.start_path = std::string{ctx.ui_requests->last_core_path()};
+        r.start_path = std::string{
+            under_root(ctx.ui_requests->last_core_path(), storage_->root_path())
+        };
     r.extensions = "RBFMRAMGL";
     r.scan.cores_only = true;
     const app::recents::RecentsStore::ListId

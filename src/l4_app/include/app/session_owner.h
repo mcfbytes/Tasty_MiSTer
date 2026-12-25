@@ -178,8 +178,7 @@ public:
 
         SaveStateAttach::AskInbox& save_state_asks;
         const SaveStateFactsCell& save_state_facts;
-
-        std::optional<SaveStageDirector::Ends> save_stages{};
+        SaveStageDirector::Ends save_stages;
     };
 
     struct ServiceGrants {
@@ -236,10 +235,10 @@ public:
         const CoreTerms& core_terms;
         infra::OptRef<hal::IDoorbellSource> doorbell_source{};
 
-        std::optional<CoreBuilder::SectorCells> sectors{};
-        std::optional<CoreBuilder::OsdCells> osds{};
-        std::optional<CoreBuilder::SysCells> sys{};
-        std::optional<CoreBuilder::PadCells> pads{};
+        CoreBuilder::SectorCells sectors;
+        CoreBuilder::OsdCells osds;
+        CoreBuilder::SysCells sys;
+        CoreBuilder::PadCells pads;
     };
 
     struct Link {
@@ -333,6 +332,8 @@ public:
     void on(const UiRequest::Rescue& req, const UiRequest::Head& head);
 
     void on(const UiRequest::SetNicLink& req, const UiRequest::Head& head);
+
+    void on(const UiRequest::SetUart& req, const UiRequest::Head& head);
     void misrouted(const UiRequest& m) noexcept;
 
     void on(const proto::LinkEvent::ReadyEdge& e) noexcept;
@@ -382,7 +383,7 @@ public:
         const Cell<FallbackCounts>& fallbacks;
         const Cell<LoadWindowCounts>& windows;
         const DoorbellStatsCell& doorbell;
-        infra::OptRef<const SaveStageDirector> save_director;
+        const SaveStageDirector& save_director;
         const StageRouteCell& stage_route;
     };
 
@@ -420,6 +421,8 @@ public:
 
     [[nodiscard]] bool switch_standing() const noexcept;
     [[nodiscard]] bool reboot_owed() const noexcept;
+
+    [[nodiscard]] bool restart_due() const noexcept;
     [[nodiscard]] const std::optional<proto::ConfStr>& conf_str() const noexcept;
     [[nodiscard]] const RememberedStem& remembered_stem() const noexcept;
     [[nodiscard]] bool ladder_live() const noexcept;
@@ -441,6 +444,7 @@ private:
     [[nodiscard]] Wait held_wait(RungSlot slot) const noexcept override;
     [[nodiscard]] Wait rung_wait_() const noexcept;
     void content_loaded() override;
+    void content_failed(Errc why) override;
     void addons_closed() override;
     void last_piece_sent(FileTxPieces& pieces) override;
     void manifest_failed(Errc why) override;
@@ -510,6 +514,7 @@ private:
         const proto::LinkOp::CoreReset& op,
         CorrelationTag tag
     ) noexcept;
+    void restart_serial_();
     [[nodiscard]] std::optional<PathText> open_save_path_(
         std::string_view rom,
         UiRequest::SaveChoice choice
@@ -691,6 +696,8 @@ private:
     void refuse_rebooting_(phase::Stimulus on) noexcept;
     void log_conf_str_(const proto::LinkEvent::ConfStr& c) noexcept;
 
+    void log_program_failed_();
+
     void answer_irq_rows_(
         const proto::ConfStr& cs,
         std::span<const proto::AxiLwDecl> lw,
@@ -781,6 +788,8 @@ private:
 
         std::optional<proto::LinkOp::CoreReset> reset_owed{};
 
+        bool serial_restart_owed = false;
+
         std::optional<StartRun> run{};
         BootRestore boot_restore = BootRestore::None;
 
@@ -815,7 +824,7 @@ private:
 
     const OsdMaskCell& osd_mask_cell_;
     const MenuFocusCell& menu_focus_cell_;
-    std::optional<SaveStageDirector> director_;
+    SaveStageDirector director_;
     BoardReboot reboot_;
     CoreSwitch switch_;
     PathText boot_companion_{};
@@ -864,7 +873,7 @@ struct OwnerBorrows {
     const SessionLevelCell& session_level_cell;
     SaveStateAttach::AskInbox& save_state_asks;
     const SaveStateFactsCell& save_state_facts;
-    std::optional<SaveStageDirector::Ends> save_stages{};
+    SaveStageDirector::Ends save_stages;
 
     ConfigCell& config_cell;
     IniCell& ini_cell;
@@ -900,10 +909,10 @@ struct OwnerBorrows {
     const BayReleasesCell& bay_releases;
     const CoreTerms& core_terms;
     infra::OptRef<hal::IDoorbellSource> doorbell_source{};
-    std::optional<CoreBuilder::SectorCells> sectors{};
-    std::optional<CoreBuilder::OsdCells> osds{};
-    std::optional<CoreBuilder::SysCells> sys{};
-    std::optional<CoreBuilder::PadCells> pads{};
+    CoreBuilder::SectorCells sectors;
+    CoreBuilder::OsdCells osds;
+    CoreBuilder::SysCells sys;
+    CoreBuilder::PadCells pads;
 
     [[nodiscard]] SessionOwner::Link link() const noexcept;
 };

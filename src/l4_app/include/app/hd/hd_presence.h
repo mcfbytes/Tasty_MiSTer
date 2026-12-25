@@ -15,6 +15,7 @@ enum class HdAbsence : std::uint8_t {
     NoFramebuffer,
     DirectVideo,
     NoSink,
+    NoMode,
     Tenant,
     DoesNotFit,
 };
@@ -58,6 +59,14 @@ public:
     [[nodiscard]] constexpr bool is_absent() const noexcept { return kind_ == Kind::Absent; }
 
     [[nodiscard]] constexpr std::optional<HdAbsence> absence() const noexcept { return why_; }
+
+    [[nodiscard]] constexpr bool awaits_display() const noexcept {
+        return why_ == HdAbsence::NoSink || why_ == HdAbsence::NoMode;
+    }
+
+    [[nodiscard]] constexpr bool classic_stands_in() const noexcept {
+        return is_absent() && why_ != HdAbsence::StyleOff && why_ != HdAbsence::Tenant;
+    }
 
     [[nodiscard]] constexpr std::optional<HdRendererFault> fault() const noexcept { return cause_; }
 

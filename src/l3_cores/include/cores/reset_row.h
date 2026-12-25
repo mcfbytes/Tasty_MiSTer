@@ -23,6 +23,10 @@ struct ResetRow {
 
     bool reapplies_live_config = false;
 
+    bool toggle_restarts_serial = false;
+
+    bool combo_spares_button = false;
+
     std::optional<proto::StatusBit> remapped{};
 
     std::chrono::milliseconds reload_hold{};
@@ -38,6 +42,21 @@ struct ResetRow {
             case proto::ResetSource::OptionAction:
             case proto::ResetSource::OptionSettle:
                 return action_reacts;
+        }
+        return false;
+    }
+
+    [[nodiscard]] constexpr bool restarts_serial(const proto::ResetEdge& e) const noexcept {
+        switch (e.source) {
+            case proto::ResetSource::OsdToggle:
+                return toggle_restarts_serial && e.toggles_reset_bit();
+            case proto::ResetSource::UserButton:
+                return true;
+            case proto::ResetSource::KbdCombo:
+                return !e.cold && !combo_spares_button;
+            case proto::ResetSource::OptionAction:
+            case proto::ResetSource::OptionSettle:
+                return false;
         }
         return false;
     }

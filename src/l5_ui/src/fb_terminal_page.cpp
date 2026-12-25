@@ -43,9 +43,16 @@ constexpr std::string_view kNagLines[] = {
 
 }
 
-FbTerminalPage::FbTerminalPage(ScriptRequest request, infra::OptRef<FbTerminalHost> host) noexcept
-    : request_(static_cast<ScriptRequest&&>(request)),
-      script_(TerminalScript::for_user_script(request_.argv0())),
+FbTerminalPage::FbTerminalPage(ScriptRequest script, infra::OptRef<FbTerminalHost> host) noexcept
+    : ring_script_(static_cast<ScriptRequest&&>(script)),
+      wrapper_(TerminalScript::for_user_script(ring_script_->argv0())),
+      host_(host) {}
+
+FbTerminalPage::FbTerminalPage(
+    const DocumentRequest& document,
+    infra::OptRef<FbTerminalHost> host
+) noexcept
+    : wrapper_(TerminalScript::for_document(document.path())),
       host_(host) {}
 
 FbTerminalPage::~FbTerminalPage() {
@@ -66,7 +73,7 @@ void FbTerminalPage::on_enter(PageContext&) {
         refusals_.add();
         return;
     }
-    const Ex<void> launched = host_->launch(script_);
+    const Ex<void> launched = host_->launch(wrapper_);
     if (!launched)
         refusals_.add();
     phase_ = launched ? host_->phase() : TerminalPhase::Failed;
@@ -97,18 +104,24 @@ Transition FbTerminalPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(FbTerminalPage);
     if (phase_ != TerminalPhase::Ended || !ev.raw.is_release())
         return Transition{};
+    return finish_();
+}
+
+Transition FbTerminalPage::finish_() {
     if (host_)
         host_->finish();
-    return Transition::pop();
+    return ring_script_ ? Transition::pop() : Transition::leave();
 }
 
 Transition FbTerminalPage::fall_back_(PageContext& ctx) {
     TASTY_SEAT_BODY(FbTerminalPage);
+    if (!ring_script_)
+        return Transition::pop();
     if (!ctx.launches.script) {
         refusals_.add();
         return Transition::pop();
     }
-    return ctx.launches.script->open(PageId::ScriptRun, request_, true);
+    return ctx.launches.script->open(PageId::ScriptRun, *ring_script_, true);
 }
 
 Transition FbTerminalPage::on_tick(PageContext& ctx) {
@@ -123,6 +136,9 @@ Transition FbTerminalPage::on_tick(PageContext& ctx) {
     phase_ = host_->phase();
     if (phase_ == TerminalPhase::Failed)
         return fall_back_(ctx);
+
+    if (phase_ == TerminalPhase::Ended && !ring_script_ && host_->exited_clean())
+        return finish_();
     if (phase_ == TerminalPhase::Detached)
         return Transition::pop();
 

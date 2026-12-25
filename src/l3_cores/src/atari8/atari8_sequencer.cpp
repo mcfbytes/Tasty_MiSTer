@@ -49,11 +49,6 @@ void Atari8Sequencer::release_hold() noexcept {
     pause_ = Pause::Run;
 }
 
-bool Atari8Sequencer::held() const noexcept {
-    TASTY_SEAT_BODY(Atari8Sequencer);
-    return hold_;
-}
-
 bool Atari8Sequencer::take_warm_boot() noexcept {
     TASTY_SEAT_BODY(Atari8Sequencer);
     const bool began = warm_began_;

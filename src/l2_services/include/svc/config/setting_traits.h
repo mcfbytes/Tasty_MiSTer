@@ -1220,6 +1220,15 @@ inline constexpr std::array<SettingTraits, kSettingCount> kSettingTraits{{
      .scopes = S::GlobalOnly,
      .default_kind = D::InRange,
      .ladder = whole({0, 1})},
+    {.id = I::Api,
+     .ini_key = "API",
+     .shape = V::Integer,
+     .wired = W::Yes,
+     .apply = A::Reboot,
+     .risk = R::Safe,
+     .scopes = S::GlobalOnly,
+     .default_kind = D::InRange,
+     .ladder = whole({0, 1})},
 }};
 }
 

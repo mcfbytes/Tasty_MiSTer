@@ -18,7 +18,7 @@
 #include "cores/loader.h"
 #include "cores/row_shape_key.h"
 #include "cores/neogeo/neo_transform.h"
-#include "cores/neogeo/romset_file.h"
+#include "cores/neogeo/neogeo_file_index.h"
 #include "cores/neogeo/spr_dbl_shape.h"
 #include "cores/neogeo/spr_dbl_swap_shape.h"
 #include "cores/neogeo/spr_shape.h"
@@ -136,8 +136,6 @@ public:
           profile_(profile) {}
 
     [[nodiscard]] Ex<LoadPlan> plan(const LoadAsk& ask, const proto::StatusWord& status) override;
-
-    [[nodiscard]] Ex<LoadPlan> plan_romset(std::span<const neogeo::RomsetFile> entries);
 
     void shape(
         const TransferRow& row,

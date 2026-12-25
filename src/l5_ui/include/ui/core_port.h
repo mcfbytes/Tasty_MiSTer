@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 
+#include "app/config_value_cell.h"
 #include "app/load_choice_ask.h"
 #include "app/save_state_facts.h"
 #include "app/slot_occupancy.h"
@@ -24,6 +27,7 @@ public:
         infra::OptRef<const app::LoadChoiceCell> choice{};
         infra::OptRef<const app::UartViewCell> uart{};
         infra::OptRef<const app::SaveStateFactsCell> save_states{};
+        infra::OptRef<const app::ConfigValueCell> config_value{};
     };
 
     explicit CorePort(Wiring wiring) noexcept;
@@ -41,6 +45,10 @@ public:
 
     [[nodiscard]] const app::SlotOccupancy* occupancy() const noexcept { return occupancy_.get(); }
 
+    [[nodiscard]] proto::BindGeneration conf_gen() const noexcept {
+        return occupancy_ ? occupancy_->conf_gen : proto::BindGeneration{};
+    }
+
     [[nodiscard]] bool choice_unopened() const noexcept;
 
     [[nodiscard]] const app::LoadChoiceAsk* choice() const noexcept { return choice_.get(); }
@@ -51,17 +59,22 @@ public:
 
     [[nodiscard]] bool savestate_live() const noexcept;
 
+    [[nodiscard]] std::span<const std::byte> config_value() const noexcept;
+
 private:
     Wiring wiring_;
     app::SlotOccupancyCell::Reader occupancy_reader_{};
     app::LoadChoiceCell::Reader choice_reader_{};
     app::UartViewCell::Reader uart_reader_{};
     app::SaveStateFactsCell::Reader states_reader_{};
+    app::ConfigValueCell::Reader config_reader_{};
 
     std::unique_ptr<app::SlotOccupancy> occupancy_{};
     std::unique_ptr<app::SlotOccupancy> occupancy_scratch_{};
     std::unique_ptr<app::LoadChoiceAsk> choice_{};
     std::unique_ptr<app::LoadChoiceAsk> choice_scratch_{};
+    std::unique_ptr<app::ConfigValueImage> config_{};
+    std::unique_ptr<app::ConfigValueImage> config_scratch_{};
     std::optional<app::UartView> uart_{};
     std::optional<app::SaveStateFacts> states_{};
     proto::CorrelationTag opened_{};

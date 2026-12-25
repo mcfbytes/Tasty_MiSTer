@@ -137,6 +137,7 @@ bool MglPump::take_playlist(std::string_view path) noexcept {
         stats_.superseded.add();
     pending_ = true;
     latched_doc_.reset();
+    outcomes_.take();
     stats_.routed.add();
     return true;
 }
@@ -150,6 +151,7 @@ bool MglPump::take_parsed(const Mgl& doc) noexcept {
         return false;
     }
     latched_doc_ = doc;
+    outcomes_.take();
 
     if (pending_)
         stats_.superseded.add();
@@ -158,14 +160,31 @@ bool MglPump::take_parsed(const Mgl& doc) noexcept {
     return true;
 }
 
+void MglPump::withdraw() noexcept {
+    TASTY_SEAT_BODY(MglPump);
+    const PublishOnExit publish_on_exit{this};
+    if (pending_) {
+        stats_.superseded.add();
+        pending_ = false;
+        latched_doc_.reset();
+        outcomes_.withdraw();
+    }
+    if (state_ == State::PendingRead)
+        abandon(InfoId::None, Errc::cancelled);
+    overtaken_ = state_ == State::AwaitingCore;
+}
+
 void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
     const PublishOnExit publish_on_exit{this};
     check_invariant();
 
     if (state_ == State::Playing) {
+        outcomes_.settle(Errc::cancelled);
         abandon(InfoId::CoreLoadFailed, Errc::negotiation);
         return;
     }
+    if (state_ == State::Idle)
+        outcomes_.settle(Errc::cancelled);
 
     if (!load_tag_ || tag != load_tag_)
         return;
@@ -174,6 +193,7 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
         return;
 
     if (!mgl_capable) {
+        outcomes_.settle(Errc::bad_format);
         abandon(InfoId::None, Errc::negotiation);
         return;
     }
@@ -199,6 +219,7 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
     if (player_.count() == 0) {
 
         enter(State::Idle);
+        settle_if_played_();
         return;
     }
 
@@ -208,6 +229,8 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
             stats_.file_items.add();
     player_.arm(clock_);
     busy_since_.reset();
+    last_answered_ = {};
+    item_error_.reset();
     enter(State::Playing);
     stats_.armed.add();
 }
@@ -216,9 +239,12 @@ void MglPump::on_session_over(CorrelationTag tag) {
     const PublishOnExit publish_on_exit{this};
     check_invariant();
     if (state_ == State::Playing) {
+        outcomes_.settle(Errc::cancelled);
         abandon(InfoId::CoreLoadFailed, Errc::core_load);
         return;
     }
+    if (state_ == State::Idle)
+        outcomes_.settle(Errc::cancelled);
     if (!load_tag_ || tag != load_tag_)
         return;
     load_tag_ = kUncaused;
@@ -235,6 +261,10 @@ void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
         replay_busy_(tag);
         return;
     }
+    if (state_ == State::Playing || state_ == State::Idle) {
+        on_item_failed(tag, why);
+        return;
+    }
 
     if (state_ != State::AwaitingCore)
         return;
@@ -242,17 +272,45 @@ void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
         return;
     load_tag_ = kUncaused;
 
-    if (why == Errc::cancelled) {
+    if (why == Errc::cancelled || overtaken_) {
         abandon(InfoId::None, Errc::cancelled);
         return;
     }
     stats_.load_retries.add();
     if (retries_used_ >= kMaxLoadRetries || retry_deadline_.expired(clock_)) {
+        outcomes_.settle(why);
         abandon(InfoId::CoreLoadFailed, Errc::negotiation);
         return;
     }
     ++retries_used_;
     enter(State::PendingRead);
+}
+
+void MglPump::on_request_done(CorrelationTag tag) noexcept {
+    if (!player_.owns(tag))
+        return;
+    last_answered_ = tag;
+    settle_if_played_();
+}
+
+void MglPump::on_item_failed(CorrelationTag tag, Errc why) noexcept {
+    if (!player_.owns(tag))
+        return;
+    if (!item_error_)
+        item_error_ = why;
+    last_answered_ = tag;
+    settle_if_played_();
+}
+
+void MglPump::settle_if_played_() noexcept {
+    if (state_ != State::Idle || !outcomes_.unsettled())
+        return;
+    const CorrelationTag last = player_.last_tag();
+    if (last && last_answered_ != last)
+        return;
+    if (!item_error_ && player_.drops() != infra::Tally{})
+        item_error_ = Errc::would_block;
+    outcomes_.settle(item_error_);
 }
 
 void MglPump::replay_busy_(CorrelationTag tag) {
@@ -336,10 +394,13 @@ void MglPump::begin_read() {
 
     if (state_ != State::Idle)
         stats_.superseded.add();
+    outcomes_.begin();
+    item_error_.reset();
     enter(State::Idle);
 
     load_tag_ = kUncaused;
     retries_used_ = 0;
+    overtaken_ = false;
     doc_len_ = infra::ByteCount{};
     rbf_.clear();
     want_.clear();
@@ -389,6 +450,7 @@ bool MglPump::resolve_and_load(std::string_view want) {
 
         stats_.no_rbf.add();
         last_error_ = Errc::not_found;
+        outcomes_.settle(Errc::not_found);
         if (info_)
             info_->info(InfoId::CoreNotFound);
         last_info_ = InfoId::CoreNotFound;
@@ -400,6 +462,7 @@ bool MglPump::resolve_and_load(std::string_view want) {
     if (auto r = resolve_rbf(want_.view()); !r) {
         stats_.no_rbf.add();
         last_error_ = r.error().code;
+        outcomes_.settle(r.error().code);
         if (info_)
             info_->info(InfoId::CoreNotFound);
         last_info_ = InfoId::CoreNotFound;
@@ -432,6 +495,8 @@ bool MglPump::publish_load() {
         stats_.load_retries.add();
         return false;
     }
+    if (!armed_doc_)
+        asks_.core_named_by(latch_.view());
     stats_.loads.add();
     load_tag_ = tag;
     enter(State::AwaitingCore);
@@ -461,6 +526,7 @@ void MglPump::pump_advance() {
         if (player_.done()) {
             state_ = State::Idle;
             check_invariant();
+            settle_if_played_();
             return;
         }
         if (player_.publishes() != before_pub || player_.drops() != before_drop) {
@@ -477,6 +543,7 @@ void MglPump::abandon(InfoId id, Errc code) {
         stats_.abandoned.add();
     }
     enter(State::Idle);
+    outcomes_.settle(code);
 
     load_tag_ = kUncaused;
     doc_len_ = infra::ByteCount{};
@@ -500,6 +567,7 @@ void MglPump::abandon(InfoId id, Errc code) {
 
 void MglPump::fail_read_(Errc code) noexcept {
     stats_.read_failures.add();
+    outcomes_.settle(code);
     last_error_ = code;
     if (info_)
         info_->info(InfoId::CoreLoadFailed);

@@ -38,7 +38,6 @@ public:
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class SlotRow final : public IRow {
@@ -63,7 +62,6 @@ private:
     const ConfigSlotsMode mode_;
     proto::BindGeneration conf_gen_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
     HdHeaderRow startup_header_{"Startup configuration"};
     HdHeaderRow other_header_{"Other configurations"};
     std::vector<SlotRow> slots_;

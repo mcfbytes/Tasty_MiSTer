@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 
 #include "hal/pad_block.h"
 #include "hal/reg_port.h"
@@ -34,10 +33,6 @@ public:
     [[nodiscard]] std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept override;
 
     void put(PadLevels::Slot level, PadWord word) noexcept { want_.put(level, word); }
-
-    [[nodiscard]] std::optional<PadWord> wanted(PadLevels::Slot level) const noexcept {
-        return want_.at(level);
-    }
 
     [[nodiscard]] bool owes() const noexcept;
 

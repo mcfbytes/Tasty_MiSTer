@@ -3,6 +3,12 @@
 
 #include <string>
 
+#include "infra/opt_ref.h"
+
+namespace mister::svc {
+class ConfigSnapshot;
+}
+
 namespace mister::ui {
 
 struct PageContext;
@@ -13,5 +19,7 @@ struct EngineCore {
 };
 
 [[nodiscard]] EngineCore engine_core_of(const PageContext& ctx);
+
+[[nodiscard]] infra::OptRef<const svc::ConfigSnapshot> autofire_rates_of(const PageContext& ctx);
 
 }

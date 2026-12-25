@@ -112,6 +112,16 @@ UartBinding UartBinding::decode(const Inputs& in) noexcept {
     return b;
 }
 
+UartBinding UartBinding::edited(UartPersist pair, Picks picks, bool usb_ser) const noexcept {
+    UartBinding b = *this;
+    if (!capable_)
+        return b;
+    b.usb_ser_ = usb_ser;
+    b.persist_ = UartPersist{pair.mode, applied_midilink(pair.midilink, usb_ser)};
+    b.picks_ = picks;
+    return b;
+}
+
 std::optional<UartBinding> UartBinding::of(std::span<const std::uint8_t> bytes) noexcept {
 
     if (bytes.size() != sizeof(UartBinding))

@@ -39,8 +39,6 @@ class InputEnumerator {
     TASTY_SEAT_RESIDENT(Diag);
 
 public:
-    [[nodiscard]] static InputEnumerator create(std::string_view input_dir);
-
     [[nodiscard]] static InputEnumerator create(const Vfs& storage, std::string_view input_dir);
 
     [[nodiscard]] Ex<void> enumerate();
@@ -98,8 +96,6 @@ public:
     infra::Tally rejected_nodes() const noexcept { return stats_.rejected; }
 
 private:
-    explicit InputEnumerator(std::string_view input_dir) noexcept : input_dir_(input_dir) {}
-
     InputEnumerator(const Vfs& storage, std::string_view input_dir) noexcept
         : maps_(storage),
           db_(storage),

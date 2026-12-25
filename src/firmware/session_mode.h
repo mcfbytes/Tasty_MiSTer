@@ -9,6 +9,7 @@
 
 #include "app/boot_args.h"
 #include "app/cmd_verb_sink.h"
+#include "app/api/api_main.h"
 #include "app/connect/connect_main.h"
 #include "app/event_sink.h"
 #include "app/hd/hd_osd_main.h"
@@ -18,6 +19,7 @@
 #include "app/osd_close.h"
 #include "app/ui_page_record.h"
 #include "app/recents/verdict_sinks.h"
+#include "app/replay_status.h"
 #include "device_block.h"
 #include "ground.h"
 #include "hal/board_profile.h"
@@ -46,6 +48,7 @@ class LauncherScreen;
 class LinkSession;
 class MglPump;
 class SaveStateAttach;
+class ScreenshotPump;
 
 namespace launcher {
 class ScanoutRelay;
@@ -81,6 +84,7 @@ public:
             infra::OptRef<app::launcher::LauncherScreen> launcher_screen{};
 
             infra::OptRef<xthread::ICoworker> terminal{};
+            infra::OptRef<xthread::ICoworker> api_desk{};
             infra::OptRef<app::IUiRoundPort> ui_round{};
             infra::OptRef<app::SaveStateAttach> save_states{};
 
@@ -123,6 +127,16 @@ public:
             return on_make_connect_main(cx);
         }
 
+        [[nodiscard]] std::optional<app::api::ApiMain> make_api_main(const MainCx& cx) noexcept {
+            expect_(Stage::Latched, "Face::make_api_main before Face::latch");
+            return on_make_api_main(cx);
+        }
+
+        void lend_to_api(app::ScreenshotPump& shots, const app::ReplayStatusCell& replay) noexcept {
+            expect_(Stage::Routed, "Face::lend_to_api before Face::route_pages_to");
+            on_lend_to_api(shots, replay);
+        }
+
     private:
         enum class Stage : std::uint8_t { Born, Opened, Routed, Latched };
 
@@ -146,6 +160,14 @@ public:
         ) noexcept {
             return std::nullopt;
         }
+
+        [[nodiscard]] virtual std::optional<app::api::ApiMain> on_make_api_main(
+            const MainCx&
+        ) noexcept {
+            return std::nullopt;
+        }
+
+        virtual void on_lend_to_api(app::ScreenshotPump&, const app::ReplayStatusCell&) noexcept {}
 
         Stage stage_ = Stage::Born;
     };

@@ -275,13 +275,14 @@ void fold_addresses(const ::ifaddrs* list, std::span<NetIfFacts> facts) noexcept
         if (f == nullptr)
             continue;
         if (ifa->ifa_addr->sa_family == AF_INET) {
-            if (f->ipv4)
-                continue;
+            const bool first = !f->ipv4;
             const auto* sin = reinterpret_cast<const ::sockaddr_in*>(ifa->ifa_addr);
-            f->ipv4 = Ipv4Addr::of_octets(
-                infra::byte_cast<const std::uint8_t>(infra::bytes_of(sin->sin_addr))
+            f->add_ipv4(
+                Ipv4Addr::of_octets(
+                    infra::byte_cast<const std::uint8_t>(infra::bytes_of(sin->sin_addr))
+                )
             );
-            if (ifa->ifa_netmask != nullptr) {
+            if (first && ifa->ifa_netmask != nullptr) {
                 const auto* mask = reinterpret_cast<const ::sockaddr_in*>(ifa->ifa_netmask);
                 f->ipv4_prefix = PrefixLen::of_netmask(ntohl(mask->sin_addr.s_addr));
             }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "proto/conf_str.h"
@@ -24,6 +25,8 @@ public:
     virtual Transition open_recents(const OptionItem& row) = 0;
 
     virtual void save_config() = 0;
+
+    [[nodiscard]] virtual std::string held_name(const OptionItem&) const { return {}; }
 
 protected:
     IOptionsSurface() = default;

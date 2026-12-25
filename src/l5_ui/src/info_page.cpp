@@ -78,7 +78,6 @@ public:
         f.auto_pop = timeout_;
         f.has_title_strip = false;
         f.keys = PageKeys::Below;
-        f.allows_popups = true;
         f.overlay_slot = true;
         return f;
     }

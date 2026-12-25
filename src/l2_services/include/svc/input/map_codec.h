@@ -25,6 +25,8 @@ struct ButtonMap;
 struct MapWrite {
     std::string rel;
     std::string retire;
+
+    std::string port_copy;
     std::span<const std::byte> bytes;
 };
 

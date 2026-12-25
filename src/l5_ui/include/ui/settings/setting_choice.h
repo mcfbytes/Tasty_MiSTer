@@ -173,6 +173,8 @@ inline constexpr auto kSettingChoices = std::to_array<SettingChoice>({
     {.id = K::HdHighContrast, .number = N{1}, .label = "On"},
     {.id = K::HdReduceTransparency, .number = N{0}, .label = "Off"},
     {.id = K::HdReduceTransparency, .number = N{1}, .label = "On"},
+    {.id = K::Api, .number = N{0}, .label = "Off"},
+    {.id = K::Api, .number = N{1}, .label = "On"},
 });
 }
 

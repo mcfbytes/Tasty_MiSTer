@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <limits>
 #include <optional>
 #include <utility>
 
@@ -289,16 +288,6 @@ std::string_view shorter_head(std::string_view raw, infra::ByteCount want) noexc
 DocText::Format DocText::format_of(std::string_view rel) noexcept {
     return infra::iends_with(rel, ".md") || infra::iends_with(rel, ".markdown") ? Format::Markdown
                                                                                 : Format::Plain;
-}
-
-std::vector<DocText::Line> DocText::lay_out(std::string_view bytes, Format format, bool ends) {
-    return lay_out_page(
-               bytes,
-               format,
-               ends,
-               RowCount::truncating(std::numeric_limits<std::uint32_t>::max())
-    )
-        .lines;
 }
 
 DocText::Page DocText::lay_out_page(

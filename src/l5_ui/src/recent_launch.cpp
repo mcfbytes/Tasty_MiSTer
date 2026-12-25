@@ -101,7 +101,6 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
             refusals_.add();
             return Transition{};
         }
-        published_.add();
         return Transition::close_all();
     }
 
@@ -120,7 +119,6 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
         refusals_.add();
         return Transition{};
     }
-    published_.add();
     return Transition::close_all();
 }
 
@@ -146,11 +144,6 @@ Transition RecentLaunch::ask(
 infra::Tally RecentLaunch::refusals() const noexcept {
     TASTY_SEAT_BODY(RecentLaunch);
     return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
-}
-
-infra::Tally RecentLaunch::commands_published() const noexcept {
-    TASTY_SEAT_BODY(RecentLaunch);
-    return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
 }
 
 }

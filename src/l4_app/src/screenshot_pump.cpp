@@ -14,15 +14,40 @@ void ScreenshotPump::follow_format_() noexcept {
 
 bool ScreenshotPump::take(std::string_view path, bool scaled) noexcept {
     TASTY_SEAT_BODY(ScreenshotPump);
+
+    (void)submit_(path, scaled, ShotTicket{});
+    return true;
+}
+
+std::optional<ShotTicket> ScreenshotPump::take_ticketed(
+    const ShotName& name,
+    bool scaled
+) noexcept {
+    TASTY_SEAT_BODY(ScreenshotPump);
+    const ShotTicket ticket = newest_.next();
+    if (!submit_(name.view(), scaled, ticket))
+        return std::nullopt;
+    newest_ = ticket;
+    return ticket;
+}
+
+ShotOutcome ScreenshotPump::outcome(ShotTicket ticket) const noexcept {
+    const auto ended = ended_.oldest_where([ticket](const Ended& e) { return e.ticket == ticket; });
+    return ended ? ended->outcome : ShotOutcome{};
+}
+
+bool ScreenshotPump::submit_(std::string_view path, bool scaled, ShotTicket ticket) noexcept {
     follow_format_();
     auto shot = shots_.arm();
-
     if (!shot)
-        return true;
+        return false;
     (void)shot->path.assign(path);
     shot->scaled = scaled;
     shot->format = format_;
     shot->ok = false;
+    shot->ticket = ticket;
+    shot->verdict = ShotVerdict::Pending;
+    shot->written.clear();
     shots_.submit(std::move(shot));
     armed_.add();
     return true;
@@ -34,6 +59,11 @@ void ScreenshotPump::serve() noexcept {
 
         const bool wrote = res.completed() && res->ok;
         reaped_.add();
+        if (res->ticket != ShotTicket{}) {
+
+            const ShotVerdict verdict = res.completed() ? res->verdict : ShotVerdict::Failed;
+            ended_.push_newest(Ended{res->ticket, {.verdict = verdict, .name = res->written}});
+        }
         if (!sink_)
             continue;
         sink_->deliver(

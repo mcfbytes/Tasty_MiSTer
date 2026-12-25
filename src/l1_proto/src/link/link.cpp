@@ -30,18 +30,6 @@ Ex<hal::LinkWord> Link::read() {
     return frame_.beat(hal::LinkWord{});
 }
 
-Ex<hal::LinkHalves> Link::read_dword() {
-    TASTY_SEAT_BODY(Link);
-
-    auto lo = read();
-    if (!lo)
-        return std::unexpected(lo.error());
-    auto hi = read();
-    if (!hi)
-        return std::unexpected(hi.error());
-    return hal::LinkHalves{.low = *lo, .high = *hi};
-}
-
 Ex<hal::LinkWord> Link::exchange(hal::LinkWord w) {
     TASTY_SEAT_BODY(Link);
     return frame_.beat(w);

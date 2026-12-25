@@ -113,14 +113,6 @@ Ex<void> PcmRingFeeder::set_sheet(std::string_view sheet) {
     return {};
 }
 
-Ex<void> PcmRingFeeder::attach(hal::FpgaMemory ring, std::string_view sheet) noexcept {
-    if (sheet.empty())
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    if (auto r = adopt_ring(std::move(ring)); !r)
-        return r;
-    return set_sheet(sheet);
-}
-
 void PcmRingFeeder::detach() noexcept {
 
     request_park();
@@ -186,7 +178,8 @@ Ex<void> PcmRingFeeder::hand_over_(PcmMedia& media) noexcept {
 }
 
 Ex<void> PcmRingFeeder::submit_(const PcmCommand& c) noexcept {
-    if (!source_live_() || latch_.outstanding()) {
+
+    if (latch_.outstanding() || !source_live_()) {
         discards_.add();
         return {};
     }
@@ -393,6 +386,7 @@ std::uint32_t PcmRingFeeder::prefill_target_() const noexcept {
 }
 
 void PcmRingFeeder::apply_play_(svc::TrackNumber track, [[maybe_unused]] bool loop) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, A);
 
     served_.add();
     if (src_ != nullptr)
@@ -473,6 +467,7 @@ void PcmRingFeeder::refresh_read_point_() noexcept {
 }
 
 void PcmRingFeeder::fill_() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(PcmRingFeeder, A);
     if (!playing_ || paused_ || src_ == nullptr || !ring_.has_value())
         return;
 

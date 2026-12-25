@@ -183,6 +183,7 @@ inline constexpr std::array<SettingPlacement, svc::kSettingCount> kSettingPlacem
     {.id = K::HdTextSize, .tier = T::Everyday, .widget = Wd::Choice},
     {.id = K::HdHighContrast, .tier = T::Everyday, .widget = Wd::Toggle},
     {.id = K::HdReduceTransparency, .tier = T::Everyday, .widget = Wd::Toggle},
+    {.id = K::Api, .tier = T::Expert, .widget = Wd::Toggle},
 }};
 }
 

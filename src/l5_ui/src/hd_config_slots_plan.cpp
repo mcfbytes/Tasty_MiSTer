@@ -72,11 +72,6 @@ infra::Tally HdConfigSlotsPlan::refusals() const noexcept {
     return refusals_;
 }
 
-infra::Tally HdConfigSlotsPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdConfigSlotsPlan);
-    return published_;
-}
-
 bool HdConfigSlotsPlan::selectable_(cores::ConfigSlot slot) const noexcept {
     if (mode_ == ConfigSlotsMode::Save || slot == cores::kStartupSlot)
         return true;
@@ -96,7 +91,6 @@ Transition HdConfigSlotsPlan::pick_(cores::ConfigSlot slot) {
         refusals_.add();
         return Transition{};
     }
-    published_.add();
     return Transition::pop();
 }
 

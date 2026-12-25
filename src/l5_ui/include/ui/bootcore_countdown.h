@@ -10,6 +10,8 @@
 #include "infra/tally.h"
 #include "os/clock.h"
 #include "os/deadline.h"
+#include "proto/types.h"
+#include "svc/types.h"
 
 namespace mister::ui {
 
@@ -21,7 +23,13 @@ class BootcoreCountdown {
 public:
     [[nodiscard]] bool tick(PageContext& ctx);
 
+    [[nodiscard]] bool on_key(proto::KeyCode edge) noexcept;
+
+    [[nodiscard]] bool claims(proto::KeyCode edge) noexcept;
+
     void cancel() noexcept;
+
+    void on_core_loaded(bool front_end) noexcept;
 
     [[nodiscard]] bool armed() const noexcept { return state_ == State::Counting; }
 
@@ -44,6 +52,8 @@ private:
     app::BootcoreOffer offer_{};
     os::Deadline due_ = os::Deadline::immediate();
     State state_ = State::Waiting;
+    bool key_first_ = false;
+    std::optional<svc::EvdevCode> ending_key_{};
     infra::Tally refusals_{};
 };
 

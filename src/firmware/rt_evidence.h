@@ -115,8 +115,13 @@ inline constexpr std::array<RtEvidenceRow, kRtEvidenceRows> kRtEvidenceRowTable{
     affinity_row(SeatTag::RecWrite),
 };
 
-inline constexpr std::array
-    kRtOkOptionalSeats{SeatTag::Launcher, SeatTag::HdOsd, SeatTag::Connect, SeatTag::Nic};
+inline constexpr std::array kRtOkOptionalSeats{
+    SeatTag::Launcher,
+    SeatTag::HdOsd,
+    SeatTag::Connect,
+    SeatTag::Nic,
+    SeatTag::Api
+};
 
 consteval bool rt_evidence_rows_named_once() {
     for (std::size_t i = 0; i < kRtEvidenceRows; ++i) {

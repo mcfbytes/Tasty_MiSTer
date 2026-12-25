@@ -45,7 +45,6 @@ public:
     Footnote footnote(const IRow& focused) const override;
     Transition on_tick() override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class CountRow final : public IRow {
@@ -172,7 +171,6 @@ private:
     svc::Generation opens_seen_{};
     bool none_ = true;
     infra::Tally refusals_{};
-    infra::Tally published_{};
     CountRow count_row_{*this};
     HdValueRow empty_row_{HdValueRow::Spec{.label = "No cheats loaded", .value = {}}};
     HdGatedRow empty_gate_{empty_row_, none_};

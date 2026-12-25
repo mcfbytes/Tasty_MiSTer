@@ -486,6 +486,16 @@ void VideoWire::on_rt_round(
         geo_late_.add();
     }
 
+    if (policy_.place != svc::video::PlacePoll::Off) {
+        if (const auto report = ops.read_place_report()) {
+            place_cell_.publish(*report);
+        } else {
+            geo_errors_.add();
+        }
+        if (policy_.place == svc::video::PlacePoll::Hold)
+            return;
+    }
+
     bool force = force_seen_.take(force_);
 
     if (geo_force_next_) {
@@ -527,6 +537,7 @@ void VideoWire::reset_geometry(CoreEdgeSeq core_seq) noexcept {
     geo_next_.reset();
 
     geo_cell_.invalidate();
+    place_cell_.invalidate();
 }
 
 Ex<svc::video::VideoSample> VideoWire::sample() {

@@ -104,11 +104,6 @@ infra::Tally HdDipsPlan::refusals() const noexcept {
     return refusals_.sum(save_host_.refusals());
 }
 
-infra::Tally HdDipsPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdDipsPlan);
-    return published_.sum(save_host_.saves());
-}
-
 proto::DipChoice HdDipsPlan::stepped_(
     proto::DipChoice cur,
     proto::DipChoiceCount choices,
@@ -128,11 +123,8 @@ proto::DipChoice HdDipsPlan::stepped_(
 
 template <class A>
 void HdDipsPlan::push_op_(const A& op) {
-    if (!ctx_.link_tx || !ctx_.link_tx->push(op)) {
+    if (!ctx_.link_tx || !ctx_.link_tx->push(op))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 void HdDipsPlan::step_(proto::DipRowIndex at, CycleDir dir) {
@@ -147,11 +139,8 @@ void HdDipsPlan::step_(proto::DipRowIndex at, CycleDir dir) {
 }
 
 void HdDipsPlan::save_dips_() {
-    if (!push_ask(ctx_.ui_requests, app::UiRequest::SaveDips{})) {
+    if (!push_ask(ctx_.ui_requests, app::UiRequest::SaveDips{}))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 bool HdDipsPlan::SwitchRow::shown() const {
@@ -189,11 +178,8 @@ Transition HdDipsPlan::SwitchRow::step(CycleDir dir, const RowCx&) {
 Transition HdDipsPlan::RestoreAction::on_yes() {
     TASTY_SEAT_BODY(RestoreAction);
     const app::UiRequest::ResetCoreDefaults ask{.scope = app::CoreScope{plan_.conf_gen_}};
-    if (!push_ask(plan_.ctx_.ui_requests, ask)) {
+    if (!push_ask(plan_.ctx_.ui_requests, ask))
         plan_.refusals_.add();
-    } else {
-        plan_.published_.add();
-    }
     return Transition::pop();
 }
 

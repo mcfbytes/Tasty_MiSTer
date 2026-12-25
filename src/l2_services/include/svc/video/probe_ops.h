@@ -10,6 +10,7 @@
 #include "infra/seat.h"
 #include "proto/link/link.h"
 #include "svc/video/geometry_gate.h"
+#include "svc/video/picture_place.h"
 #include "svc/video/shadow_mask_word.h"
 #include "svc/video/video_sample.h"
 #include "svc/video/video_wire_emit.h"
@@ -54,6 +55,8 @@ public:
     [[nodiscard]] Ex<hal::LinkWord> emit_afilter_probe();
 
     [[nodiscard]] Ex<void> emit_table_chunk(TableOp op, std::span<const hal::LinkWord> words);
+
+    [[nodiscard]] Ex<PlaceReport> read_place_report();
 
     [[nodiscard]] Ex<GeometryResult> sample_video_geometry(
         bool force,

@@ -150,6 +150,7 @@ infra::OptRef<IStorageBackend> StorageService::live_(
 }
 
 void StorageService::on(const Req::Fetch& a, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Cmp::Fetch c{};
     Outcome o{};
     if (!w.arena) {
@@ -178,6 +179,7 @@ StorageService::Outcome StorageService::fetch_bytes_(
     SlotArena& arena,
     IStorageBackend& b
 ) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     const std::span<std::uint8_t> whole = arena.bytes;
     auto n = b.read_at(a.block_size.position_of(a.base), infra::byte_cast<std::byte>(whole));
     const ISaveFilesOnIo::Save& save = io_.slots[h.slot].save();
@@ -214,6 +216,7 @@ StorageService::Outcome StorageService::fetch_track_(
     SlotArena& arena,
     IStorageBackend& b
 ) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     ITrackBackend* const tracks = b.track_capability();
     if (tracks == nullptr) {
         arena.window = proto::ResidentWindow::substitute();
@@ -233,6 +236,7 @@ StorageService::Outcome StorageService::fetch_track_(
 }
 
 void StorageService::on(const Req::ReadAhead& a, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Cmp::ReadAhead c{};
     Outcome o{};
     if (!w.arena) {
@@ -262,6 +266,7 @@ void StorageService::on(const Req::ReadAhead& a, const Req::Head& h, Work& w) no
 }
 
 void StorageService::on(const Req::Write& a, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Cmp::Write c{};
     Outcome o{};
     if (!w.arena) {
@@ -307,6 +312,7 @@ void StorageService::on(const Req::Write& a, const Req::Head& h, Work& w) noexce
 }
 
 void StorageService::on(const Req::Create& a, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Cmp::Create c{};
     Outcome o{};
     if (!w.arena) {
@@ -335,6 +341,7 @@ void StorageService::on(const Req::Create& a, const Req::Head& h, Work& w) noexc
 }
 
 void StorageService::on(const Req::Flush&, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Outcome o{};
     if (const auto live = live_(h.slot, w); !live) {
         o = from(infra::refused(Errc::stale));
@@ -350,6 +357,7 @@ void StorageService::on(const Req::Flush&, const Req::Head& h, Work& w) noexcept
 }
 
 void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Cmp::Attach c{};
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
@@ -380,6 +388,7 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
 }
 
 void StorageService::on(const Req::Detach&, const Req::Head& h, Work& w) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
     if (!served) {

@@ -7,6 +7,7 @@
 
 #include "cores/config_codec.h"
 #include "cores/config_slot_count.h"
+#include "cores/config_slot_rules.h"
 #include "cores/types.h"
 #include "infra/fixed_str.h"
 #include "infra/index_set.h"
@@ -24,6 +25,7 @@ struct ConfigSlotTable {
     TASTY_SEAT_EXEMPT(const_shared);
     cores::ConfigSlotCount count{};
     ConfigSlotMask exists{};
+    cores::ConfigSlotRules rules{};
     infra::IndexedArray<
         FixedStr<cores::kConfigPreviewChars, StrFit::Clip>,
         cores::kMaxConfigSlots,

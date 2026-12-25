@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "app/remembered_path.h"
+#include "infra/opt_ref.h"
 #include "infra/path_text.h"
 #include "proto/conf_str.h"
 #include "proto/types.h"
@@ -13,6 +14,7 @@
 
 namespace mister::cores {
 struct FileSlot;
+struct HostPolicy;
 }
 
 namespace mister::ui {
@@ -43,6 +45,8 @@ struct BuildEnv {
     bool image_no_zip = false;
 
     proto::BindGeneration conf_gen{};
+
+    infra::OptRef<const cores::HostPolicy> host{};
 };
 
 }

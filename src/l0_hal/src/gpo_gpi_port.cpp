@@ -393,16 +393,6 @@ Ex<void> GpoGpiPort::block_read(std::span<std::uint8_t> data) {
     return {};
 }
 
-Ex<ButtonMask> GpoGpiPort::buttons() {
-    commit_gpo(gpo_.with(gpo::kCoreEnable));
-    const GpiWord gpi = read_gpi();
-    if (gpi.test(kGpiNotReadyField)) {
-
-        return std::unexpected(gpi.refusal(Errc::fpga_not_ready, ERR_SITE()));
-    }
-    return gpi.buttons();
-}
-
 void GpoGpiPort::set_disk_led(bool on) {
     commit_gpo(on ? gpo_.with(gpo::kDiskLed) : gpo_.without(gpo::kDiskLed));
 }

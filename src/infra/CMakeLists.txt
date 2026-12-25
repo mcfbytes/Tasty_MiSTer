@@ -33,6 +33,15 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/inplace_vector.h
   infra/indexed_array.h
   infra/indexed_span.h
+  infra/json_check.h
+  infra/json_elements.h
+  infra/json_in.h
+  infra/json_integer.h
+  infra/json_lex.h
+  infra/json_members.h
+  infra/json_text.h
+  infra/json_value.h
+  infra/json_line_out.h
   infra/json_name.h
   infra/json_out.h
   infra/json_width.h
@@ -69,6 +78,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/tally.h
   infra/unique_fd.h
   infra/utf8.h
+  infra/utf8_seq.h
   infra/wired_end.h
   infra/decimal_text.h
   infra/hex_text.h
@@ -86,6 +96,7 @@ tasty_add_header_checks(tasty_infra_xthread_header_checks LIB mister_infra_xthre
   infra/xthread/coworker.h
   infra/xthread/demand_status.h
   infra/xthread/diag_log.h
+  infra/xthread/diag_log_trim.h
   infra/xthread/grant_lease.h
   infra/xthread/inbox.h
   infra/xthread/kick_policy.h

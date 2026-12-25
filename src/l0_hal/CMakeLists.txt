@@ -37,6 +37,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/board_windows.h
   hal/boards_table.h
   hal/bridge_sequencer.h
+  hal/load_refusal_sink.h
   hal/cause_reg.h
   hal/core_capabilities.h
   hal/core_signals.h
@@ -72,6 +73,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/ocram_hello_state.h
   hal/ocram_lane_arg.h
   hal/ocram_lane_shape.h
+  hal/ocram_lframe_stage.h
   hal/ocram_nonce.h
   hal/ocram_platform.h
   hal/node_region.h
@@ -127,6 +129,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
 )
 
 tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADERS
+  hal/load_refusal.h
   hal/aperture_region.h
   hal/boot_handoff.h
   hal/compatible_blob.h

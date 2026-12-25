@@ -22,8 +22,6 @@ public:
 
     [[nodiscard]] Error refusal(Errc why, infra::ErrorSite at) const noexcept;
     [[nodiscard]] bool has_major(DirMajor m) const noexcept;
-
-    [[nodiscard]] bool is_base_minor() const noexcept;
     friend bool operator==(DirVersion, DirVersion) = default;
 
 private:

@@ -22,6 +22,8 @@ public:
 
     std::size_t depth() const noexcept { return pages_.size(); }
 
+    [[nodiscard]] infra::Tally open_pages() const noexcept { return infra::Tally::size_of(pages_); }
+
     [[nodiscard]] StackDepth top_level() const noexcept {
         return StackDepth::truncating(pages_.size() - 1);
     }
@@ -58,6 +60,8 @@ public:
     void replace(std::unique_ptr<Page> p);
     void clear() noexcept;
 
+    [[nodiscard]] std::unique_ptr<Page> take_top() noexcept;
+
     infra::Tally page_refusals() const noexcept;
 
     bool any_bt_pairing() const noexcept;
@@ -79,10 +83,15 @@ public:
     bool any_takes_focus() const noexcept;
 
     infra::OptRef<const Page> focus_top() const noexcept;
+    infra::OptRef<Page> focus_top() noexcept;
+
+    PageId focus_id() const noexcept;
 
     PageKeys key_owner() const noexcept;
 
 private:
+    [[nodiscard]] infra::OptRef<const std::unique_ptr<Page>> focus_slot_() const noexcept;
+
     [[nodiscard]] Page* top_() noexcept { return pages_.empty() ? nullptr : pages_.back().get(); }
 
     [[nodiscard]] const Page* top_() const noexcept {

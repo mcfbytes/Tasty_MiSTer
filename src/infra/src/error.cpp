@@ -12,7 +12,7 @@ namespace mister::infra {
         "FATAL: %s (code=%u site=%u detail=%u)\n",
         what,
         static_cast<unsigned>(e.code),
-        static_cast<unsigned>(e.site),
+        infra::line_of(e.site),
         e.detail
     );
     std::abort();

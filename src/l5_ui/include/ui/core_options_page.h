@@ -22,14 +22,25 @@
 #include "ui/options_model.h"
 #include "ui/option_item.h"
 #include "ui/page.h"
+#include "ui/held_media.h"
+#include "ui/serial_desk.h"
 #include "ui/slot_pick_host.h"
 #include "ui/status_view.h"
 #include "ui/types.h"
+#include "cores/host_policy.h"
 #include "svc/types.h"
+#include "ui/core_place.h"
+
+namespace mister::svc {
+class Vfs;
+}
 
 namespace mister::ui {
 
-class CoreOptionsPage final : public Page, public IMaskRebuild, private IOptionsSurface {
+class CoreOptionsPage final : public Page,
+                              public IMaskRebuild,
+                              public ICorePage,
+                              private IOptionsSurface {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -88,6 +99,21 @@ public:
         return model_.page();
     }
 
+    infra::OptRef<ICorePage> core_page() override {
+        TASTY_SEAT_BODY(CoreOptionsPage);
+        return infra::OptRef<ICorePage>{*this};
+    }
+
+    CorePlace place() const override {
+        TASTY_SEAT_BODY(CoreOptionsPage);
+        return CorePlace{.page = id(), .submenu = model_.page(), .row = view_->selection()};
+    }
+
+    void take_up(const CorePlace& p) override {
+        TASTY_SEAT_BODY(CoreOptionsPage);
+        view_->set_selection(p.row);
+    }
+
     PageFacts facts() const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
         PageFacts f{};
@@ -108,18 +134,16 @@ public:
 
     std::string compose(const OptionItem& it) const;
 
-    [[nodiscard]] bool empty() const {
+    [[nodiscard]] bool empty() const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
         return view_->empty();
     }
 
     infra::Tally refusals() const noexcept override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return refusals_.sum(view_->refusals()).sum(picks_ ? picks_->refusals() : infra::Tally{});
-    }
-
-    infra::Tally commands_published() const noexcept {
-        return published_.sum(picks_ ? picks_->commands_published() : infra::Tally{});
+        return refusals_.sum(view_->refusals())
+            .sum(picks_ ? picks_->refusals() : infra::Tally{})
+            .sum(serial_.refusals());
     }
 
     RowIndex first_row() const noexcept {
@@ -144,22 +168,31 @@ private:
     StatusView live_words() const override;
     Transition open_recents(const OptionItem& it) override;
     void save_config() override;
+    std::string held_name(const OptionItem& it) const override;
+
+    void follow_rows_(const BuildEnv& env);
 
     template <class A>
-    void push_op(const A& op);
+    bool push_op(const A& op);
 
     OptionsModel model_;
 
     std::string title_;
 
     SlotPickHost::Env env_;
+
+    infra::OptRef<const cores::HostPolicy> host_{};
+    infra::OptRef<const svc::Vfs> files_{};
+    HeldMedia media_{};
     infra::OptRef<const StatusView> status_;
     infra::OptRef<app::UiRequestRing> asks_{};
     infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
 
+    SerialDesk serial_{};
+    std::optional<proto::StatusBit> serial_restart_option_{};
+
     std::optional<SlotPickHost> picks_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 
     std::unique_ptr<IOptionsView> view_;
 

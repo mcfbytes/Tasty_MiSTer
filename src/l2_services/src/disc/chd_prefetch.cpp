@@ -94,13 +94,14 @@ bool ChdPrefetch::settle_park() noexcept {
 
 Ex<void> ChdPrefetch::attach(std::unique_ptr<IChdSource> src, ChdGeometry geo) noexcept {
 
+    if (!opened())
+        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
+
     if (!owner_sees_parked_())
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     if (!src || geo.hunk_extent() == 0 || geo.hunk_count == HunkCount{}) {
         return std::unexpected(geo.hunk_bytes.refusal(Errc::bad_format, ERR_SITE()));
     }
-    if (!opened())
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
 
     depth_ = HunkCount{};
     hunk_extent_ = 0;

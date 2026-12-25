@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "hal/axi.h"
+#include "hal/ocram_hello_state.h"
 #include "hal/ocram_line_set.h"
 #include "hal/ocram_record.h"
 #include "hal/ocram_ring_desc.h"
@@ -50,6 +51,13 @@ public:
 
     [[nodiscard]] bool lent() const noexcept { return lend_.lent(); }
 
+    [[nodiscard]] bool echoed() const noexcept {
+        TASTY_SEAT_BODY(SeatOwner);
+        if (!lend_.lent())
+            return false;
+        return HelloState::of(read(control::kCHello)).echoes(HelloState::session(lend_.nonce()));
+    }
+
     [[nodiscard]] bool notices_bound() const noexcept {
         TASTY_SEAT_BODY(SeatOwner);
         if (!lend_.lent())
@@ -63,6 +71,15 @@ public:
             return false;
         head_ = RingIndex::from_word(read(index_word_(control::kCIdx)));
         return head_ != tail_;
+    }
+
+    [[nodiscard]] bool pending_behind(Ring peer) noexcept {
+        TASTY_SEAT_BODY(SeatOwner);
+        if (!lend_.lent())
+            return false;
+        if (const std::optional<PerRingWord> word = PerRingWord::of(peer))
+            (void)read(word->at(control::kCIdx));
+        return pending();
     }
 
     [[nodiscard]] std::optional<Record> next() noexcept {

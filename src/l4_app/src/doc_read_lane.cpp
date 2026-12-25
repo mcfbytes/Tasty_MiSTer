@@ -13,10 +13,6 @@
 
 namespace mister::app {
 
-DocReadLane::DocReadLane(const svc::Vfs& vfs) noexcept
-    : vfs_(vfs),
-      chan_(xthread::Polled{}, xthread::Polled{}) {}
-
 DocReadLane::DocReadLane(const svc::Vfs& vfs, xthread::WakeFlag& io_wake) noexcept
     : vfs_(vfs),
       chan_(io_wake, xthread::Polled{}) {}

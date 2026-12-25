@@ -200,10 +200,6 @@ void AudioService::load_core_volume(CoreVolume raw) noexcept {
     corevol_ = CoreVolume{static_cast<std::uint8_t>(atten | boost)};
 }
 
-AfilterParser AfilterParser::create() noexcept {
-    return AfilterParser();
-}
-
 Ex<AfilterRead> AfilterParser::parse(const Vfs& vfs, std::string_view name) const {
     if (name.empty()) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});

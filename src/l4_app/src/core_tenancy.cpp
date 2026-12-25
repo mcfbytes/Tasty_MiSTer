@@ -72,8 +72,7 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
     adopted_slot_ = slot;
     adopted_gen_ = a.gen;
 
-    if (disks_)
-        (void)disks_->attach(built.disk_servants, infra::OptRef{built.disk_words});
+    (void)disks_.attach(built.disk_servants, infra::OptRef{built.disk_words});
 
     if (built.fed_ring.has_value())
         (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring), built.pcm_source);
@@ -105,10 +104,9 @@ void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows, cons
         retiring_ = Retiree{
             .slot = adopted_slot_,
             .gen = adopted_gen_,
-            .seat = storage_life_,
-            .mask = storage_life_ ? channel_borrows : proto::BlockSlotMask{},
+            .mask = channel_borrows,
             .sent = {},
-            .disks = disks_ ? disks_->detach() : DiskAttachSeq{}
+            .disks = disks_.detach()
         };
         current_.reset();
         adopted_slot_ = proto::LinkOp::AdoptCore::kNoSlot;
@@ -157,10 +155,9 @@ void CoreTenancy::drop_borrow_(const TenancyCtx& cx) noexcept {
     Retiree refused{
         .slot = adopted_slot_,
         .gen = adopted_gen_,
-        .seat = storage_life_,
         .mask = {},
         .sent = {},
-        .disks = disks_ ? disks_->detach() : DiskAttachSeq{}
+        .disks = disks_.detach()
     };
     adopted_slot_ = proto::LinkOp::AdoptCore::kNoSlot;
     adopted_gen_ = {};
@@ -194,11 +191,11 @@ bool CoreTenancy::poll_retiree_(Retiree& r, proto::link::BlockSlots& slots) noex
             continue;
         }
 
-        if (!r.seat || r.seat->release_slot(si))
+        if (storage_life_.release_slot(si))
             r.mask = r.mask.without(si);
     }
 
-    if (r.disks.ordered() && (!disks_ || disks_->settle_attach(r.disks)))
+    if (r.disks.ordered() && disks_.settle_attach(r.disks))
         r.disks = {};
     return !r.held();
 }

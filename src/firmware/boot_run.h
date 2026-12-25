@@ -35,6 +35,7 @@ public:
         ProcessStandup::ExitPath& exit;
         hal::IBoardLink& link;
         hal::IBridgeSequencer& bridges;
+        bool awaits_usb;
     };
 
     explicit BootRun(const Wiring& wiring) noexcept;

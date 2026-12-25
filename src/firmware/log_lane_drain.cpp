@@ -12,6 +12,8 @@
 #include "infra/message_sum.h"
 #include "infra/narrow_duration.h"
 #include "infra/wired_end.h"
+#include "load_refusal_log.h"
+#include "log_line.h"
 
 namespace mister::fw {
 
@@ -63,14 +65,7 @@ void LogLaneDrain::line_(
     std::uint32_t a,
     std::uint32_t b
 ) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%u,\"b\":%u}",
-        static_cast<unsigned>(k),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        a,
-        b
-    );
+    line_(k, h, {.a = infra::DecimalText{a}, .b = infra::DecimalText{b}});
 }
 
 void LogLaneDrain::line_(
@@ -78,14 +73,7 @@ void LogLaneDrain::line_(
     const app::LogRec::Head& h,
     const LogWords& w
 ) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%s,\"b\":%s}",
-        static_cast<unsigned>(k),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        w.a.c_str(),
-        w.b.c_str()
-    );
+    append_log_line(diag_, k, h, w);
 }
 
 void LogLaneDrain::line_(
@@ -170,14 +158,7 @@ void LogLaneDrain::on(const app::LogRec::Unmount& a, const app::LogRec::Head& h)
 }
 
 void LogLaneDrain::on(const app::LogRec::Refusal& a, const app::LogRec::Head& h) noexcept {
-    diag_.appendf(
-        "{\"t\":\"log\",\"k\":%u,\"sev\":%u,\"ts\":%llu,\"a\":%u,\"b\":%u}",
-        static_cast<unsigned>(a.kKind),
-        static_cast<unsigned>(h.sev),
-        static_cast<unsigned long long>(h.t.count()),
-        static_cast<unsigned>(a.code),
-        static_cast<unsigned>(a.site)
-    );
+    line_(a.kKind, h, errc_code(a.code), infra::line_of(a.site));
 }
 
 void LogLaneDrain::on(const app::LogRec::RingLoss& a, const app::LogRec::Head& h) noexcept {
@@ -207,6 +188,24 @@ void LogLaneDrain::on(const app::LogRec::ConfStrArrived& a, const app::LogRec::H
         {.a = a.bind_gen.text(),
          .b = infra::DecimalText{pack_bytes(a.phase, a.under, std::uint8_t{a.awaited})}}
     );
+}
+
+void LogLaneDrain::on(const app::LogRec::ProgramFailed& a, const app::LogRec::Head& h) noexcept {
+    line_(
+        a.kKind,
+        h,
+        {.a = infra::DecimalText{errc_code(a.why.code)},
+         .b = infra::DecimalText{a.why.detail},
+         .site = infra::DecimalText{infra::line_of(a.why.site)}}
+    );
+}
+
+void LogLaneDrain::on(const app::LogRec::ProgramImage& a, const app::LogRec::Head& h) noexcept {
+    line_(a.kKind, h, {.a = a.sha.text(), .b = infra::DecimalText{0u}});
+}
+
+void LogLaneDrain::on(const app::LogRec::LoadRefused& a, const app::LogRec::Head& h) noexcept {
+    append_load_refused(diag_, a, h);
 }
 
 static_assert(app::LogRecSink<LogLaneDrain>);

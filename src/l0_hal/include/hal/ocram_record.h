@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 
+#include "hal/link_halves.h"
 #include "hal/ocram_info_arg.h"
 #include "hal/ocram_lane_arg.h"
 #include "hal/ocram_row_arg.h"
@@ -44,6 +46,8 @@ public:
     static constexpr Words kStatusWords{4};
     static constexpr Words kRumbleWords{1};
 
+    static constexpr Words kMostCaptured{1020};
+
     [[nodiscard]] static constexpr RecordHeader row(RowArg arg) noexcept {
         return RecordHeader{Kind::Row, kArgField.set(0u, arg.field()), kRowWords};
     }
@@ -70,10 +74,7 @@ public:
         LaneArg::Sel sel,
         std::span<const LinkWord> link
     ) noexcept {
-        return lframe(
-            LaneArg::of(sel, link.size() % Words::kWordHalves != 0u),
-            Words::carrying_halves(link.size())
-        );
+        return lframe(LaneArg::of(sel, Words::leaves_half_spare(link)), Words::carrying(link));
     }
 
     static constexpr void pack_lframe(
@@ -86,6 +87,22 @@ public:
             const LinkWord high = at + 1u < link.size() ? link[at + 1u] : LinkWord{};
             out[i] = LinkWord::joined(low, high);
         }
+    }
+
+    static constexpr void unpack_lframe(
+        std::span<const std::uint32_t> payload,
+        std::span<LinkWord> lead,
+        std::span<std::byte> data
+    ) noexcept {
+        const auto word_at = [payload](std::size_t at) {
+            const LinkHalves pair = LinkHalves::of(payload[at / Words::kWordHalves]);
+            return at % Words::kWordHalves == 0u ? pair.low : pair.high;
+        };
+        std::size_t at = 0;
+        for (LinkWord& w : lead)
+            w = word_at(at++);
+        for (; !data.empty(); data = data.subspan(sizeof(LinkWord)))
+            word_at(at++).store_le(data.first<sizeof(LinkWord)>());
     }
 
     [[nodiscard]] static constexpr RecordHeader write(SlotArg arg, Words block) noexcept {
@@ -110,6 +127,10 @@ public:
 
     [[nodiscard]] static constexpr RecordHeader rumble(RumbleArg arg) noexcept {
         return RecordHeader{Kind::Rumble, kArgField.set(0u, arg.field()), kRumbleWords};
+    }
+
+    [[nodiscard]] static constexpr RecordHeader reply_to(RecordHeader asked) noexcept {
+        return RecordHeader{Kind::Reply, asked.arg_, asked.len_};
     }
 
     [[nodiscard]] constexpr Kind kind() const noexcept { return kind_; }
@@ -235,6 +256,17 @@ static_assert(
 static_assert(
     RecordHeader::upload(UploadArg::of(3)).word() == 0x2903'0000u,
     "UPLOAD's header is {kind 0x29, the upload index, 0 words}"
+);
+static_assert(
+    RecordHeader::reply_to(
+        RecordHeader::lframe(
+            LaneArg::of(LaneArg::Sel::Uio, true).capturing(LaneArg::Tag::of(5).value()),
+            Words{130}
+        )
+    )
+            .word()
+        == 0x22AC'0082u,
+    "a REPLY's header is {kind 0x22, the capture's {odd, tag 5, capture, sel 0}, its len}"
 );
 static_assert(
     RecordHeader::rumble(RumbleArg::of(5).value()).word() == 0x2A05'0001u,

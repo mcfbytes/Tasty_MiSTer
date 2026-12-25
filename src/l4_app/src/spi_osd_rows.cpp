@@ -31,7 +31,7 @@ bool SpiOsdRows<First>::flush_one() noexcept {
         const infra::CellGen s = surface_->seq(r);
         if (s == seen_[r])
             continue;
-        if (++pending == 1) {
+        if (++pending == 1 || (target < next_ && r >= next_)) {
             target = r;
             target_seq = s;
         }
@@ -50,6 +50,7 @@ bool SpiOsdRows<First>::flush_one() noexcept {
         tally_->sample_refusals.add();
         return false;
     }
+    next_ = row + proto::kOneOsdRow;
     proto::link::SpiFrame frame{*link_};
     const auto flushed = rows_.flush_row(
         frame,

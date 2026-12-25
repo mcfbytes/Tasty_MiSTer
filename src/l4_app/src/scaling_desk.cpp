@@ -11,10 +11,16 @@ void ScalingDesk::on_apply(const svc::video::Modeline& programmed) noexcept {
     TASTY_SEAT_BODY(ScalingDesk);
     scrw_ = static_cast<std::uint16_t>(programmed.h.active);
     scrh_ = static_cast<std::uint16_t>(programmed.v.active);
+    pixel_repeat_ = programmed.pixel_repeat;
 }
 
 OutputSize ScalingDesk::output_size() const noexcept {
     return OutputSize{OutputPixels::of(scrw_), OutputPixels::of(scrh_)};
+}
+
+svc::Resolution ScalingDesk::named_size() const noexcept {
+    constexpr std::uint32_t kRepeated = 2;
+    return svc::Resolution{.width = pixel_repeat_ ? scrw_ * kRepeated : scrw_, .height = scrh_};
 }
 
 svc::video::OutputLines ScalingDesk::output_lines() const noexcept {

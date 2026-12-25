@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 
+#include "infra/decimal_text.h"
 #include "infra/endian.h"
 
 namespace mister::svc::input {
@@ -36,6 +37,12 @@ struct AbsValue {
         const AxisCal& cal,
         std::int32_t reach
     ) const noexcept;
+
+    [[nodiscard]] constexpr infra::DecimalText reading() const noexcept {
+        constexpr std::size_t kDigits = 4;
+        return infra::DecimalText::zero_padded(v, kDigits);
+    }
+
     friend constexpr auto operator<=>(AbsValue, AbsValue) = default;
 };
 

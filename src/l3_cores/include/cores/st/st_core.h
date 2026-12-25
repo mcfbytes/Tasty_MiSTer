@@ -94,7 +94,6 @@ public:
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
     void stream_closed(const StreamLoadEnd& end) noexcept override;
 
-    [[nodiscard]] Ex<void> set_system_ctrl(std::uint32_t ctrl);
     [[nodiscard]] Ex<void> set_ext_ctrl(st_ctrl::ExtWord ext);
 
     [[nodiscard]] st_ctrl::CtrlWord system_ctrl() const noexcept { return cfg_.system_ctrl; }

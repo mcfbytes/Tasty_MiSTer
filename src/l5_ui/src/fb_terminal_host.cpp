@@ -77,14 +77,17 @@ void FbTerminalHost::spawn_() noexcept {
         return;
     }
     child_.emplace(std::move(*child));
+    exited_clean_ = false;
     phase_ = TerminalPhase::Running;
 }
 
 void FbTerminalHost::reap_() noexcept {
     if (!child_.has_value())
         return;
-    if (!child_->try_reap())
+    const std::optional<os::ChildProcessExit> ended = child_->try_reap();
+    if (!ended)
         return;
+    exited_clean_ = ended->succeeded();
     child_.reset();
     if (phase_ == TerminalPhase::Running)
         phase_ = TerminalPhase::Ended;

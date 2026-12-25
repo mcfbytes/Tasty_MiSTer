@@ -19,6 +19,7 @@
 #include "infra/service_slot.h"
 #include "infra/tally.h"
 #include "infra/xthread/diag_log.h"
+#include "log_line.h"
 #include "proto/types.h"
 
 namespace mister::fw {
@@ -55,6 +56,9 @@ public:
     void on(const app::LogRec::DoorbellPolling& a, const app::LogRec::Head& h) noexcept;
     void on(const app::LogRec::PhaseTolerated& a, const app::LogRec::Head& h) noexcept;
     void on(const app::LogRec::ConfStrArrived& a, const app::LogRec::Head& h) noexcept;
+    void on(const app::LogRec::ProgramFailed& a, const app::LogRec::Head& h) noexcept;
+    void on(const app::LogRec::ProgramImage& a, const app::LogRec::Head& h) noexcept;
+    void on(const app::LogRec::LoadRefused& a, const app::LogRec::Head& h) noexcept;
     void misrouted(const app::LogRec& r) noexcept;
 
 private:
@@ -65,12 +69,6 @@ private:
         std::uint32_t a,
         std::uint32_t b
     ) noexcept;
-
-    struct LogWords {
-        infra::DecimalText a;
-        infra::DecimalText b;
-    };
-
     void line_(app::LogRec::Kind k, const app::LogRec::Head& h, const LogWords& w) noexcept;
     void line_(
         app::LogRec::Kind k,

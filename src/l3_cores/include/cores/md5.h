@@ -4,7 +4,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
 
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
@@ -22,7 +21,6 @@ public:
     void update(std::span<const std::uint8_t> data) noexcept;
     [[nodiscard]] std::array<std::uint8_t, 16> digest() noexcept;
     [[nodiscard]] Md5Hex hex_str() noexcept;
-    [[nodiscard]] std::string hex_digest() noexcept;
 
 private:
     void block(const std::uint8_t* p) noexcept;

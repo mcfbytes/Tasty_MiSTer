@@ -15,6 +15,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "os/raw_monotonic_clock.h"
 #include "svc/input/input_service.h"
 #include "svc/input/mapping_wizard.h"
 #include "ui/page.h"
@@ -73,11 +74,27 @@ public:
     Transition handle(const UiEvent& ev) override;
     Transition on_tick(PageContext& ctx) override;
 
+    MenuMask mask() const override;
+
+    void set_selection(RowIndex i) override {
+        TASTY_SEAT_BODY(JoyMapPage);
+        if (alt_answer_)
+            alt_answer_ = i;
+    }
+
+    RowIndex selection() const override {
+        TASTY_SEAT_BODY(JoyMapPage);
+        return alt_answer_.value_or(RowIndex{});
+    }
+
+    bool take_user_hold(UserHold hold) override;
+
     PageFacts facts() const override {
         TASTY_SEAT_BODY(JoyMapPage);
         PageFacts f{};
         f.wake_every_round = !done_;
         f.allows_global_hotkeys = false;
+        f.takes_presses = !done_ && !alt_answer_;
         return f;
     }
 
@@ -101,20 +118,40 @@ public:
     svc::input::MappingWizard wizard() const noexcept { return wizard_; }
 
 private:
-    enum class RowRole : std::uint8_t { Line, Legend };
+    enum class RowRole : std::uint8_t { Line, Legend, Choice };
 
     template <class Visit>
     void for_each_row(Visit&& visit) const;
 
-    svc::EvdevCode captured_code(std::size_t i) const noexcept;
+    std::optional<svc::EvdevCode> captured_code(std::size_t i) const noexcept;
+
+    [[nodiscard]] app::input::CaptureMode arm_mode_() const noexcept;
+
+    [[nodiscard]] bool mapping_core_pad_() const noexcept;
+
+    [[nodiscard]] bool testing_() const noexcept;
+
+    [[nodiscard]] bool lock_to_(const app::input::CaptureHit& hit, const PageContext& ctx);
+    Transition go_to_(std::size_t next);
+    Transition skip_();
+
+    Transition end_pass_();
+    Transition answer_alt_(const UiEvent& ev);
+    void clear_all_();
+    Transition test_(const app::input::CaptureHit& hit, const PageContext& ctx);
+    Transition axis_(const app::input::CaptureHit& hit, const PageContext& ctx);
+    Transition on_menu_(const app::input::CaptureHit& hit, const PageContext& ctx);
+    [[nodiscard]] bool test_axis_found_(svc::EvdevCode axis) const noexcept;
 
     void arm_next();
     void rebegin();
     void disarm();
 
     bool wizard_advance_into(svc::input::MappingWizard::Step want);
-    void record(const JoyMapPrompt& p, svc::EvdevCode code);
-    bool duplicate_in_segment(const JoyMapPrompt& p, svc::EvdevCode code) const;
+    void record(const JoyMapPrompt& p, const app::input::CaptureHit& hit);
+
+    [[nodiscard]] bool taken_(const JoyMapPrompt& p, svc::EvdevCode code) const;
+    void store_();
     Transition finish(bool save);
 
     Spec spec_;
@@ -126,6 +163,18 @@ private:
     bool armed_ = false;
     bool done_ = false;
     bool saved_ = false;
+    BlobWord next_test_axis_ = JoyMapBlob::kTestAxes;
+
+    std::optional<os::RawMonotonicClock::time_point> menu_down_{};
+    bool canceling_ = false;
+    bool clear_key_down_ = false;
+    bool clearing_ = false;
+    WordHalf half_ = WordHalf::Primary;
+    bool offers_alt_ = false;
+    std::optional<RowIndex> alt_answer_{};
+
+    enum class Reset : std::uint8_t { None, Held, Done };
+    Reset reset_ = Reset::None;
 
     std::optional<app::input::CaptureHit> lock_;
 

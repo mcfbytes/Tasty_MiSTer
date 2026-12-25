@@ -97,6 +97,7 @@ public:
 
     void bind(Instant now) noexcept override;
     void key(svc::EvdevCode code, bool pressed, Instant now) noexcept override;
+    void use_keys(KeyUse use) noexcept override;
     void mouse(proto::MouseDelta delta, proto::MouseButtons buttons, Instant now) noexcept override;
     void controller_word(hal::LinkWord word, Instant now) noexcept override;
     void option(OptionTag tag, proto::FieldValue choice) noexcept override;
@@ -111,12 +112,14 @@ public:
     [[nodiscard]] infra::Tally outbox_drops() const noexcept { return outbox_drops_; }
 
 private:
-    void send_(AmigaKeyCode code, Instant now) noexcept;
+    void send_(const proto::Ps2Frame& key, Instant now) noexcept;
     void post_(const proto::Ps2Frame& frame) noexcept;
 
     bool caps_down_ = false;
     std::optional<Instant> gap_ends_{};
-    infra::FixedRing<AmigaKeyCode, kQueueDepth> queue_{};
+    KeyUse use_ = KeyUse::Machine;
+
+    infra::FixedRing<proto::Ps2Frame, kQueueDepth> queue_{};
     infra::FixedRing<proto::Ps2Frame, kOutboxSlots> outbox_{};
     infra::Tally queue_drops_{};
     infra::Tally outbox_drops_{};

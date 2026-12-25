@@ -19,6 +19,7 @@
 #include "infra/prelude.h"
 #include "hal/board_fleet.h"
 #include "hal/entry_verdict.h"
+#include "hal/rbf_digest.h"
 #include "hal/source_image.h"
 #include "hal/program_geometry.h"
 
@@ -93,6 +94,8 @@ public:
     [[nodiscard]] bool gates_entry() const noexcept;
 
     [[nodiscard]] Ex<hal::EntryVerdict> admit(std::string_view rel);
+
+    [[nodiscard]] Ex<hal::RbfDigest> image_digest(std::string_view rel);
 
     [[nodiscard]] bool bridges_down() const noexcept { return bridges_down_; }
 

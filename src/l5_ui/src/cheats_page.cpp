@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/cheats_page.h"
 
+#include <array>
 #include <format>
+#include <linux/input-event-codes.h>
 #include <span>
 
 #include "app/cheat_store.h"
@@ -9,6 +11,7 @@
 #include "infra/indexed_array.h"
 #include "app/hd/page_description.h"
 #include "ui/draw_classic.h"
+#include "ui/key_decoder.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
 #include "ui/page_row.h"
@@ -61,9 +64,37 @@ std::string CheatsPage::title_text() const {
     return std::format("Cheats ({})", store_->loaded().text().c_str());
 }
 
-CheatsPage::CheatsPage(app::CheatStore& store) noexcept
+CheatsPage::CheatsPage(app::CheatStore& store, CheatCursor& cursor) noexcept
     : store_(&store),
+      cursor_(cursor),
       view_(rows_, ViewportPolicy{}) {}
+
+std::optional<ScrollLine> CheatsPage::scroll_line_() const {
+
+    static constexpr std::array<char, 3> kOn{' ', glyph_char(Glyph::CheatOn), ' '};
+    static constexpr std::array<char, 3> kOff{' ', glyph_char(Glyph::CheatOff), ' '};
+    constexpr proto::OsdColCount kColumns{30};
+    const RowIndex selected = view_.viewport().selected;
+
+    if (store_->opens() != opens_seen_
+        || !(selected < row_after(RowCount::truncating(rows_.size()))))
+        return std::nullopt;
+    const RowSpan<const app::CheatRow> rows{rows_};
+    const app::CheatRow& row = rows[selected];
+    std::string_view name = row.name;
+    if (ends_with_gg(name))
+        name.remove_suffix(kGgSuffix.size());
+    const std::array<char, 3>& head = row.enabled ? kOn : kOff;
+    const ScrollLine line{.head = {head.data(), head.size()}, .name = name, .max_len = kColumns};
+    return scrolls(line) ? std::optional<ScrollLine>{line} : std::nullopt;
+}
+
+PageFacts CheatsPage::facts() const {
+    TASTY_SEAT_BODY(CheatsPage);
+    PageFacts f = Page::facts();
+    f.wake_every_round = tree_ == OsdTree::Classic && scroll_line_().has_value();
+    return f;
+}
 
 void CheatsPage::refresh_() {
     TASTY_SEAT_BODY(CheatsPage);
@@ -79,10 +110,16 @@ void CheatsPage::refresh_() {
 void CheatsPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(CheatsPage);
     link_tx_ = ctx.link_tx;
+    clock_ = ctx.clock;
+    tree_ = ctx.session.tree;
+    redrawn_ = now_();
     refresh_();
     view_.set_policy(ctx.menu.viewport);
     view_.set_height(osd_height());
-    view_.home();
+
+    if (cursor_.opens != opens_seen_)
+        cursor_ = CheatCursor{.opens = opens_seen_};
+    view_.select(cursor_.row);
 }
 
 Transition CheatsPage::on_tick(PageContext&) {
@@ -90,6 +127,7 @@ Transition CheatsPage::on_tick(PageContext&) {
     if (store_->opens() != opens_seen_ || rows_.size() != store_->count()) {
         refresh_();
         view_.home();
+        cursor_ = CheatCursor{.opens = opens_seen_};
     }
     return Transition{};
 }
@@ -131,6 +169,11 @@ bool CheatsPage::walk(PageWalk& out) const {
         );
     };
 
+    if (sel < end && viewport.contains(sel)) {
+        if (const auto line = scroll_line_())
+            out.scrolled = scrolled_name(*line, osd_row_at(sel - first), now_() - redrawn_);
+    }
+
     for (const RowIndex at : window) {
         PageRow r;
         r.has_hd = true;
@@ -160,35 +203,44 @@ bool CheatsPage::walk(PageWalk& out) const {
 void CheatsPage::publish_apply_() {
     TASTY_SEAT_BODY(CheatsPage);
 
-    if (!link_tx_ || !link_tx_->push(proto::LinkOp::ApplyCheats{})) {
+    if (!link_tx_ || !link_tx_->push(proto::LinkOp::ApplyCheats{}))
         refusals_.add();
-        return;
+}
+
+bool CheatsPage::navigate_(const UiEvent& ev) {
+    TASTY_SEAT_BODY(CheatsPage);
+    const auto pressed = [&](svc::EvdevCode key) {
+        return KeyDecoder::is_make(ev.raw, key);
+    };
+    if (pressed(svc::EvdevCode{KEY_HOME})) {
+        view_.home();
+    } else if (pressed(svc::EvdevCode{KEY_END})) {
+        view_.end();
+    } else if (ev.buttons.intersects({UiEvent::Left}) || pressed(svc::EvdevCode{KEY_PAGEUP})) {
+        view_.prev_page();
+    } else if (ev.buttons.intersects({UiEvent::Right}) || pressed(svc::EvdevCode{KEY_PAGEDOWN})) {
+        view_.next_page();
+    } else if (ev.buttons.intersects({UiEvent::Down})) {
+        view_.next();
+    } else if (ev.buttons.intersects({UiEvent::Up})) {
+        view_.prev();
+    } else {
+        return false;
     }
-    published_.add();
+    return true;
 }
 
 Transition CheatsPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(CheatsPage);
+    redrawn_ = now_();
     if (ev.buttons.intersects({UiEvent::Menu})) {
 
         return Transition::pop();
     }
     view_.set_height(osd_height());
 
-    if (ev.buttons.intersects({UiEvent::Left | UiEvent::Back})) {
-        view_.prev_page();
-        return Transition{};
-    }
-    if (ev.buttons.intersects({UiEvent::Right})) {
-        view_.next_page();
-        return Transition{};
-    }
-    if (ev.buttons.intersects({UiEvent::Down})) {
-        view_.next();
-        return Transition{};
-    }
-    if (ev.buttons.intersects({UiEvent::Up})) {
-        view_.prev();
+    if (navigate_(ev)) {
+        cursor_.row = view_.viewport().selected;
         return Transition{};
     }
     if (ev.buttons.intersects({UiEvent::Select})) {

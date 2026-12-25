@@ -50,19 +50,6 @@ void StreamLoadBracket::cut_() noexcept {
     bracket_.reset();
 }
 
-Ex<void> StreamLoadBracket::write(std::span<const std::uint8_t> piece) {
-    TASTY_SEAT_BODY(StreamLoadBracket);
-    if (!bracket_)
-        return std::unexpected(index_.refusal(Errc::negotiation, ERR_SITE()));
-    while (!piece.empty()) {
-        const std::size_t n = std::min(piece.size(), kFileTxChunkBytes);
-        if (auto r = bracket_->write(piece.first(n)); !r)
-            return r;
-        piece = piece.subspan(n);
-    }
-    return {};
-}
-
 Ex<std::span<const std::uint8_t>> StreamLoadBracket::write_taken(
     std::span<const std::uint8_t> piece
 ) {

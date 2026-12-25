@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "app/cmd_fifo.h"
+#include "api_paths.h"
 #include "connect_paths.h"
 #include "hal/aperture_node_decl.h"
 #include "hal/bridge_sequencer.h"
@@ -108,6 +109,8 @@ struct BootParts {
     const char* diag_path = kDiagPath;
 
     ConnectPaths connect{};
+
+    ApiPaths api{};
 };
 
 }

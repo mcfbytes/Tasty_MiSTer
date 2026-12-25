@@ -56,6 +56,16 @@ void BootcoreOwner::on_front_end_loaded(
     offer_(*target, in_force.bootcore_delay());
 }
 
+void BootcoreOwner::on_hosted_front_end_loaded(
+    const svc::ConfigSnapshot& in_force,
+    std::string_view path
+) {
+    TASTY_SEAT_BODY(BootcoreOwner);
+    if (started_)
+        on_core_loaded(in_force, path);
+    started_ = true;
+}
+
 void BootcoreOwner::on_core_loaded(const svc::ConfigSnapshot& in_force, std::string_view path) {
     TASTY_SEAT_BODY(BootcoreOwner);
     started_ = true;

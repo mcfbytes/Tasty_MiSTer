@@ -94,33 +94,45 @@ inline constexpr auto kArchieOptionRows = std::to_array<OptionRow>({
         " Floppy 0: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::Floppy0),
-        {.slot = archie::ArchieCore::kFloppy0Slot, .browse_unmount = true}
+        {.slot = archie::ArchieCore::kFloppy0Slot,
+         .browse_unmount = true,
+         .recents = proto::FileRowId::mount(IoIndex{0}),
+         .start = OptionRow::BrowseStart::Home}
     ),
     OptionRow::file(
         " Floppy 1: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::Floppy1),
-        {.slot = archie::ArchieCore::kFloppy1Slot, .browse_unmount = true}
+        {.slot = archie::ArchieCore::kFloppy1Slot,
+         .browse_unmount = true,
+         .recents = proto::FileRowId::mount(IoIndex{0}),
+         .start = OptionRow::BrowseStart::Home}
     ),
     OptionRow::separator(kArchiePage),
     OptionRow::file(
         " HDD 0: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::Hdd0),
-        {.slot = archie::ArchieCore::kHdd0Slot, .browse_unmount = true}
+        {.slot = archie::ArchieCore::kHdd0Slot,
+         .browse_unmount = true,
+         .recents = proto::FileRowId::mount(IoIndex{1}),
+         .start = OptionRow::BrowseStart::Home}
     ),
     OptionRow::file(
         " HDD 1: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::Hdd1),
-        {.slot = archie::ArchieCore::kHdd1Slot, .browse_unmount = true}
+        {.slot = archie::ArchieCore::kHdd1Slot,
+         .browse_unmount = true,
+         .recents = proto::FileRowId::mount(IoIndex{1}),
+         .start = OptionRow::BrowseStart::Home}
     ),
     OptionRow::separator(kArchiePage),
     OptionRow::file(
         " OS ROM: ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::OsRom),
-        {.slot = archie::ArchieCore::kRomSlot}
+        {.slot = archie::ArchieCore::kRomSlot, .closes_on_pick = true}
     ),
     OptionRow::separator(kArchiePage),
     OptionRow::cycle(

@@ -10,6 +10,7 @@
 
 #include "cores/config_blob.h"
 #include "cores/config_fit.h"
+#include "cores/config_slot_rules.h"
 #include "cores/types.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
@@ -50,6 +51,8 @@ public:
         std::span<const std::byte> value,
         std::span<std::byte> dst
     ) const noexcept = 0;
+
+    [[nodiscard]] virtual ConfigSlotRules rules() const noexcept { return {}; }
 
     [[nodiscard]] virtual FixedStr<kConfigPreviewChars, StrFit::Clip> preview(
         ConfigBlob blob

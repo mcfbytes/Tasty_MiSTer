@@ -22,7 +22,7 @@ class LwViewHold {
 public:
     LwViewHold() noexcept = default;
     LwViewHold(const LwViewHold& o) noexcept;
-    LwViewHold& operator=(const LwViewHold& o) noexcept;
+    LwViewHold& operator=(const LwViewHold&) = delete;
     LwViewHold(LwViewHold&& o) noexcept;
     LwViewHold& operator=(LwViewHold&& o) noexcept;
     ~LwViewHold();

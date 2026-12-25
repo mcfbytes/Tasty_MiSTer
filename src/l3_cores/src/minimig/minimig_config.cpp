@@ -507,6 +507,14 @@ void MinimigConfig::set_floppy_turbo(bool on) noexcept {
     at_(mm_cfg::kFloppySpeed) = kFloppyFastFlag.into(at_(mm_cfg::kFloppySpeed), on);
 }
 
+DriveCount MinimigConfig::floppy_drives() const noexcept {
+    return DriveCount::of_stored(at_(mm_cfg::kFloppyDrives));
+}
+
+void MinimigConfig::set_floppy_drives(DriveCount drives) noexcept {
+    at_(mm_cfg::kFloppyDrives) = drives.stored();
+}
+
 void MinimigConfig::set_ide_enabled(bool on) noexcept {
     at_(mm_cfg::kIdeCfg) = kIdeEnableFlag.into(at_(mm_cfg::kIdeCfg), on);
 }
@@ -672,24 +680,6 @@ void MinimigConfig::set_drive_image(Drive drive, std::string_view path) noexcept
 
 bool MinimigConfig::unit_enabled(Drive unit) const noexcept {
     return ide_enabled() && unit_mode(unit) != UnitMode::Off;
-}
-
-bool MinimigConfig::drive_named(Drive drive) const noexcept {
-    const ByteOffset record = record_of(drive);
-    const bool named = at_(record + mm_cfg::kDriveName) != kZero;
-    switch (drive) {
-        case Drive::Ide0:
-        case Drive::Ide1:
-        case Drive::Ide2:
-        case Drive::Ide3:
-            return named;
-        case Drive::Cd32:
-        case Drive::Cdtv:
-            return named && at_(record) != kZero;
-        case Drive::kCount:
-            break;
-    }
-    return false;
 }
 
 std::string_view MinimigConfig::cpu_name() const noexcept {

@@ -166,14 +166,6 @@ VideoService::VideoService(Wiring w, adv7513::Io io) noexcept
       sampler_(w.sampler),
       pll_(w.pll) {}
 
-VideoService VideoService::create(Wiring w, adv7513::Io io) {
-    return VideoService(w, io);
-}
-
-VideoService VideoService::create() {
-    return VideoService(Wiring{}, adv7513::Io{});
-}
-
 Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) const {
 
     const auto scanned = scan_mode(spec);

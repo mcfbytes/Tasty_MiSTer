@@ -128,6 +128,9 @@ private:
     Act capture_menu_(const app::input::CaptureFrame& f, bool made, Clock::time_point now);
     Act answer_face_(svc::EvdevCode code);
     [[nodiscard]] bool axis_taken_(svc::EvdevCode axis) const noexcept;
+
+    void store_button_(BlobWord word, svc::EvdevCode code) noexcept;
+    void clear_button_(BlobWord word) noexcept;
     void clear_prompt_(const JoyMapPrompt& p) noexcept;
     Act advance_(Clock::time_point now);
     Act end_();

@@ -13,16 +13,6 @@ LwViewHold::LwViewHold(const LwViewHold& o) noexcept : lw_(o.lw_), count_(o.coun
     take_();
 }
 
-LwViewHold& LwViewHold::operator=(const LwViewHold& o) noexcept {
-    if (this == &o)
-        return *this;
-    give_back_();
-    lw_ = o.lw_;
-    count_ = o.count_;
-    take_();
-    return *this;
-}
-
 LwViewHold::LwViewHold(LwViewHold&& o) noexcept
     : lw_(std::exchange(o.lw_, {})),
       count_(std::exchange(o.count_, {})) {

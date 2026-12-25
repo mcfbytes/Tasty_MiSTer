@@ -31,22 +31,6 @@ class ILinkFrame;
 
 namespace mister::app {
 
-inline constexpr std::array kMlinkSpeeds{
-    cores::BaudRate{110},
-    cores::BaudRate{300},
-    cores::BaudRate{600},
-    cores::BaudRate{1200},
-    cores::BaudRate{2400},
-    cores::BaudRate{4800},
-    cores::BaudRate{9600},
-    cores::BaudRate{14400},
-    cores::BaudRate{19200},
-    cores::BaudRate{31250},
-    cores::BaudRate{38400},
-    cores::BaudRate{57600},
-    cores::BaudRate{115200},
-};
-
 inline constexpr std::array<const char*, 2> kMidiLinkRetiredSentinels{
     "/tmp/ML_TCP_ALT",
     "/tmp/ML_SERMIDI",
@@ -69,11 +53,6 @@ struct CoreNames {
     std::string_view conf_str;
 };
 
-[[nodiscard]] constexpr UartMode masked_mode(UartMode m) noexcept {
-    constexpr std::uint8_t kModeMask = 0x0F;
-    return static_cast<UartMode>(static_cast<std::uint8_t>(m) & kModeMask);
-}
-
 [[nodiscard]] constexpr hal::LinkWord wire_mode(UartMode masked) noexcept {
     return hal::LinkWord{
         static_cast<std::uint16_t>(uart_mode_facts(masked).wire_as.value_or(masked))
@@ -88,17 +67,18 @@ public:
 
     explicit UartModeController(infra::OptRef<Handoffs> inbox = {}) noexcept : inbox_(inbox) {}
 
-    [[nodiscard]] Ex<UartMode> probe_mode() const;
-    [[nodiscard]] Ex<MidiLinkMode> probe_midilink() const;
-
     [[nodiscard]] Ex<void> set_mode(proto::ILinkFrame& frame, UartMode m);
     void set_midilink(MidiLinkMode ml);
-    [[nodiscard]] Ex<void> reset_uart(proto::ILinkFrame& frame);
 
     void bind_identity(CoreNames names) noexcept;
 
     [[nodiscard]] Ex<void> load_for_core(proto::ILinkFrame& frame, const UartBinding& binding);
-    [[nodiscard]] Ex<void> save_for_core(std::string_view core_name) const;
+
+    [[nodiscard]] Ex<void> reapply(
+        proto::ILinkFrame& frame,
+        const UartBinding& binding,
+        bool teardown
+    );
 
     std::span<const cores::BaudRate> baud_table(BaudSpace s) const;
 
@@ -171,6 +151,10 @@ private:
     [[nodiscard]] cores::BaudRate latched_(const BaudSpaceState& s) const noexcept;
 
     void latch_(BaudSpaceState& s, cores::BaudRate baud) const noexcept;
+
+    void adopt_(const UartBinding& binding) noexcept;
+
+    [[nodiscard]] Ex<void> apply_(proto::ILinkFrame& frame, UartPersist pair, bool teardown);
 
     void post_(const UartHandoff& h) noexcept;
 

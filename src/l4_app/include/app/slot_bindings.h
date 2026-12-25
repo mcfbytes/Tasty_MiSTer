@@ -97,10 +97,8 @@ public:
         svc::SaveSlotBackends& save_backends;
 
         infra::OptRef<const svc::Vfs> vfs{};
-
-        infra::OptRef<svc::IStorageLifecycle> storage_life{};
-
-        infra::OptRef<svc::IStorageBackend> disc_backend{};
+        svc::IStorageLifecycle& storage_life;
+        svc::IStorageBackend& disc_backend;
         svc::disc::ChdPrefetch& prefetch;
 
         infra::OptRef<proto::IStorageChannel> storage_channel{};
@@ -286,8 +284,8 @@ private:
     const infra::ErrorSite advise_site_;
     LogLane::Producer log_lane_;
     infra::OptRef<const svc::Vfs> vfs_;
-    infra::OptRef<svc::IStorageLifecycle> storage_life_;
-    infra::OptRef<svc::IStorageBackend> disc_backend_;
+    svc::IStorageLifecycle& storage_life_;
+    svc::IStorageBackend& disc_backend_;
     svc::SaveSlotBackends& save_backends_;
     svc::disc::ChdPrefetch& prefetch_;
     MountStatusCell& mount_status_cell_;

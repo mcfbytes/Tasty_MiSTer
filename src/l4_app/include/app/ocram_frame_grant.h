@@ -11,6 +11,8 @@ struct OcramFrameGrant {
     hal::ocram::RingLend lend{};
     std::optional<hal::ocram::LaneShape> shape{};
 
+    bool captures = false;
+
     [[nodiscard]] bool granted() const noexcept { return lend.lent() && shape.has_value(); }
 };
 

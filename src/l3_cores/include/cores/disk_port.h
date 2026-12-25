@@ -30,6 +30,8 @@ public:
 
     [[nodiscard]] virtual MountState bind_answer(proto::DiskUnit unit) noexcept = 0;
 
+    [[nodiscard]] virtual bool bound_read_only(proto::DiskUnit) const noexcept { return false; }
+
     virtual void abandon_command() noexcept = 0;
 
     virtual void abandon_command_on(proto::DiskUnit unit) noexcept = 0;

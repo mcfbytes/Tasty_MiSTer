@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "infra/decimal_text.h"
 #include "infra/seat.h"
 #include "svc/types.h"
 
@@ -21,6 +22,14 @@ struct SdlNumber {
     [[nodiscard]] static std::optional<SdlNumber> parse(std::string_view digits) noexcept;
 
     [[nodiscard]] std::optional<EvdevCode> pick(std::span<const EvdevCode> codes) const noexcept;
+
+    [[nodiscard]] static std::optional<SdlNumber> of(
+        EvdevCode code,
+        std::span<const EvdevCode> codes
+    ) noexcept;
+
+    [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
+
     friend constexpr bool operator==(SdlNumber, SdlNumber) = default;
 };
 
@@ -40,6 +49,14 @@ public:
 
     [[nodiscard]] std::optional<EvdevCode> axis(SdlNumber n) const noexcept {
         return n.pick(axes_);
+    }
+
+    [[nodiscard]] std::optional<SdlNumber> button_number(EvdevCode code) const noexcept {
+        return SdlNumber::of(code, buttons_);
+    }
+
+    [[nodiscard]] std::optional<SdlNumber> axis_number(EvdevCode code) const noexcept {
+        return SdlNumber::of(code, axes_);
     }
 
 private:

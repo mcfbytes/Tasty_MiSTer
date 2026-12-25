@@ -22,11 +22,6 @@ class SurfaceBlock {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    struct Parts {
-        app::OsdWire& wire;
-        app::OsdEndpoints endpoints;
-    };
-
     SurfaceBlock(
         const app::OsdGrantCell& grant,
         app::OsdRouteCell& route,
@@ -35,8 +30,6 @@ public:
     ) noexcept;
     SurfaceBlock(const SurfaceBlock&) = delete;
     SurfaceBlock& operator=(const SurfaceBlock&) = delete;
-
-    [[nodiscard]] Parts parts() noexcept;
 
     [[nodiscard]] app::OsdWire& wire() noexcept { return wires_.wire(); }
 

@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "app/event_sink.h"
 #include "app/screenshot_queue.h"
+#include "app/shot_name.h"
+#include "app/shot_outcome.h"
+#include "app/shot_ticket.h"
 #include "infra/xthread/coworker.h"
+#include "infra/fixed_ring.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -35,6 +41,13 @@ public:
 
     [[nodiscard]] bool take(std::string_view path, bool scaled) noexcept;
 
+    [[nodiscard]] std::optional<ShotTicket> take_ticketed(
+        const ShotName& name,
+        bool scaled
+    ) noexcept;
+
+    [[nodiscard]] ShotOutcome outcome(ShotTicket ticket) const noexcept;
+
     void set_format(ScreenshotQueue::Format f) noexcept {
         TASTY_SEAT_BODY(ScreenshotPump);
         format_ = f;
@@ -60,6 +73,8 @@ public:
     }
 
 private:
+    [[nodiscard]] bool submit_(std::string_view path, bool scaled, ShotTicket ticket) noexcept;
+
     void follow_format_() noexcept;
 
     ScreenshotQueue& shots_;
@@ -68,6 +83,15 @@ private:
     ConfigSource::Reader config_reader_{};
     svc::ConfigSnapshot config_body_{};
     ScreenshotQueue::Format format_ = ScreenshotQueue::Format::Png;
+
+    struct Ended {
+        ShotTicket ticket{};
+        ShotOutcome outcome{};
+    };
+
+    ShotTicket newest_{};
+
+    infra::FixedRing<Ended, 2 * ScreenshotQueue::kDepth> ended_{};
     infra::Tally armed_{};
     infra::Tally reaped_{};
 };

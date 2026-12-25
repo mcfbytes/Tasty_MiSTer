@@ -41,6 +41,7 @@
 #include "app/core_option_cells.h"
 #include "app/session_rows.h"
 #include "app/held_transfer.h"
+#include "app/frame_stall.h"
 #include "app/ocram_frame_lane.h"
 #include "app/ladder_cell.h"
 #include "app/session_tally.h"
@@ -50,7 +51,6 @@
 #include "app/quiesce_ack.h"
 #include "app/identity_latch.h"
 #include "app/identity_record.h"
-#include "app/load_request.h"
 #include "app/fenced_core_signals.h"
 #include "app/link_binder.h"
 #include "app/link_router.h"
@@ -217,7 +217,7 @@ public:
 
     [[nodiscard]] bool wire_held() const noexcept { return wire_hold() != WireHold::None; }
 
-    void settle_frames() noexcept { frames_.settle(park_.asked()); }
+    void settle_frames() noexcept;
 
     [[nodiscard]] const proto::link::FrameRoute& frames() const noexcept { return frames_; }
 
@@ -244,6 +244,7 @@ public:
     Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SetKeyMap& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::EndLoading& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::ApplyUart& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
 
     [[nodiscard]] bool declares_turbo() const noexcept;
@@ -343,7 +344,6 @@ public:
     enum class OffLinkCount : std::uint8_t { Refused, Overflowed };
 
     void count_off_link(OffLinkCount what) noexcept;
-    [[nodiscard]] Ex<void> load_core(const LoadRequest& req);
 
     [[nodiscard]] Ex<ExitReboot> shutdown();
 
@@ -438,6 +438,7 @@ private:
     void fail_machine_() noexcept;
 
     void move_machine_(SessionState to) noexcept;
+    void publish_level_() noexcept;
 
     [[nodiscard]] bool fio_free_() noexcept;
 
@@ -463,6 +464,7 @@ private:
 
     OcramFrameLane frame_lane_;
     proto::link::FrameRoute frames_;
+    FrameStall frame_stall_{};
 
     SessionMachine machine_;
 

@@ -10,6 +10,7 @@
 #include "app/capture/frame_source.h"
 #include "app/capture/png_encoder.h"
 #include "app/screenshot_queue.h"
+#include "app/shot_outcome.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -47,9 +48,9 @@ public:
     }
 
 private:
-    [[nodiscard]] bool serve(const app::ScreenshotQueue::Shot& shot) noexcept;
-    [[nodiscard]] bool write_file(
-        const app::ScreenshotQueue::Shot& shot,
+    [[nodiscard]] app::ShotVerdict serve(app::ScreenshotQueue::Shot& shot) noexcept;
+    [[nodiscard]] app::ShotVerdict write_file(
+        app::ScreenshotQueue::Shot& shot,
         const std::vector<std::uint8_t>& bytes
     ) const noexcept;
 

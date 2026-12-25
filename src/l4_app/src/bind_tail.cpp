@@ -31,10 +31,6 @@ std::string card_path_(std::string_view stem, std::string_view core) {
     return rel;
 }
 
-bool usb_serial_present_() noexcept {
-    return os::path_kind("/dev/ttyUSB0") != os::PathKind::Absent;
-}
-
 }
 
 std::array<std::string_view, SessionBindings::kIdentityFields> bind_identity_fields(
@@ -119,21 +115,33 @@ void BindTail::facts(const MraFacts& facts) noexcept {
     (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
 }
 
+bool BindTail::usb_serial_present() noexcept {
+    return os::path_kind("/dev/ttyUSB0") != os::PathKind::Absent;
+}
+
+BindTail::UartCaps BindTail::UartCaps::of(const proto::ConfStr* conf) noexcept {
+    UartCaps out{};
+    if (conf == nullptr)
+        return out;
+    for (const auto& cap : conf->capabilities()) {
+        if (cap.kind == proto::Capability::Kind::Uart) {
+            out.capable = true;
+            out.tokens.uart = cap.raw;
+        } else if (cap.kind == proto::Capability::Kind::Midi) {
+            out.tokens.midi = cap.raw;
+        }
+    }
+    return out;
+}
+
 UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* conf) {
     TASTY_SEAT_BODY(BindTail);
     UartBinding::Inputs in{};
-    in.usb_ser = usb_serial_present_();
+    in.usb_ser = usb_serial_present();
     in.default_baud = cores::profile_for(core_name).default_uart_baud;
-    if (conf != nullptr) {
-        for (const auto& cap : conf->capabilities()) {
-            if (cap.kind == proto::Capability::Kind::Uart) {
-                in.capable = true;
-                in.tokens.uart = cap.raw;
-            } else if (cap.kind == proto::Capability::Kind::Midi) {
-                in.tokens.midi = cap.raw;
-            }
-        }
-    }
+    const UartCaps caps = UartCaps::of(conf);
+    in.capable = caps.capable;
+    in.tokens = caps.tokens;
 
     if (in.capable && !core_name.empty()) {
         in.files = UartBinding::Files::from_card(
@@ -159,6 +167,32 @@ UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* con
 
     (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
     return binding;
+}
+
+bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply apply) {
+    TASTY_SEAT_BODY(BindTail);
+    const auto id = inbox_.intern(binding.image());
+    if (!id) {
+        tally_.uart_intern_refusals.add();
+        return false;
+    }
+    if (!push_gating(
+            inbox_,
+            tally_,
+            sleeper_,
+            infra::make<proto::LinkOp>(proto::LinkOp::BindUart{.binding = *id})
+        ))
+        return false;
+    if (apply == UiRequest::UartApply::PicksOnly)
+        return true;
+    return push_gating(
+        inbox_,
+        tally_,
+        sleeper_,
+        infra::make<proto::LinkOp>(
+            proto::LinkOp::ApplyUart{.teardown = apply == UiRequest::UartApply::Restart}
+        )
+    );
 }
 
 bool BindTail::reset_level(bool asserted) {

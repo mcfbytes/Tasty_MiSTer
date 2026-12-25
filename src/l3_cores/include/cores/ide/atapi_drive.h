@@ -52,8 +52,6 @@ public:
     void insert(Disc disc) noexcept;
     void remove() noexcept;
 
-    void power_on() noexcept;
-
     void bus_reset() noexcept;
 
     void begin_packet(infra::ByteCount limit) noexcept;

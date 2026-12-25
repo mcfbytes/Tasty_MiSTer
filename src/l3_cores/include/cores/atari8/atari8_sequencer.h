@@ -33,7 +33,6 @@ public:
     void order_cold_boot(bool hold) noexcept;
 
     void release_hold() noexcept;
-    [[nodiscard]] bool held() const noexcept;
 
     [[nodiscard]] bool take_warm_boot() noexcept;
 

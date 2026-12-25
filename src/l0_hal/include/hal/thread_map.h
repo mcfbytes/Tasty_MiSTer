@@ -97,6 +97,8 @@ inline constexpr StackBytes kConnectStackBytes = StackBytes::kib(512);
 
 inline constexpr StackBytes kNicStackBytes = StackBytes::kib(256);
 
+inline constexpr StackBytes kApiStackBytes = StackBytes::kib(256);
+
 inline constexpr SeatPolicyTable kSeatPolicyTable{{
     {.seat = SeatTag::RT,
      .policy = SchedPolicy::Fifo,
@@ -177,6 +179,11 @@ inline constexpr SeatPolicyTable kSeatPolicyTable{{
      .prio = 0,
      .stack_bytes = kNicStackBytes,
      .spawn = SpawnKind::Create},
+    {.seat = SeatTag::Api,
+     .policy = SchedPolicy::Other,
+     .prio = 0,
+     .stack_bytes = kApiStackBytes,
+     .spawn = SpawnKind::Create},
 }};
 
 inline constexpr PlacementTable kDe10Placement{{
@@ -195,6 +202,7 @@ inline constexpr PlacementTable kDe10Placement{{
     {.seat = SeatTag::HdOsd, .cpu = os::CpuId{0}},
     {.seat = SeatTag::Connect, .cpu = os::CpuId{0}},
     {.seat = SeatTag::Nic, .cpu = os::CpuId{0}},
+    {.seat = SeatTag::Api, .cpu = os::CpuId{0}},
 }};
 
 constexpr bool has_row(SeatTag tag) noexcept {
@@ -268,6 +276,7 @@ inline constexpr PlacementTable kDe25Placement{{
     {.seat = SeatTag::HdOsd, .cpu = os::CpuId{3}},
     {.seat = SeatTag::Connect, .cpu = os::CpuId{0}},
     {.seat = SeatTag::Nic, .cpu = os::CpuId{0}},
+    {.seat = SeatTag::Api, .cpu = os::CpuId{0}},
 }};
 
 inline constexpr ThreadMap kDe25ThreadMap = join_threads(kSeatPolicyTable, kDe25Placement);

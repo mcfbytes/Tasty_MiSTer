@@ -13,14 +13,17 @@
 #include "app/cmd_verb_sink.h"
 #include "app/hd/page_description.h"
 #include "app/bitstream_resolve.h"
+#include "app/identity_latch.h"
 #include "app/ui_request_ring.h"
 #include "app/video_filter_desk.h"
 #include "infra/ascii.h"
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/ordinal_rows.h"
+#include "ui/controller_port.h"
 #include "ui/draw_classic.h"
 #include "ui/free_space.h"
+#include "ui/menu_lock.h"
 #include "ui/osd_renderer.h"
 #include "ui/osd_style_preference.h"
 #include "ui/osd_tree.h"
@@ -30,6 +33,7 @@
 #include "ui/page_context.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/settings_port.h"
+#include "ui/uart_steps.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -43,11 +47,19 @@ constexpr const char kStdExit[] = "            exit";
 
 constexpr const char kRowCore[] = " Core                      \x16";
 constexpr const char kRowRemap[] = " Remap keyboard            \x16";
+constexpr const char kRowButtons[] = " Button/Key remap          \x16";
+
+constexpr const char kRowLock[] = " Lock OSD";
+constexpr const char kRowPlayers[] = " Reset player assignment";
+constexpr const char kRowReset[] = " Reset settings";
+
+constexpr std::size_t kDefineColumns = 27;
 constexpr const char kRowJoy[] = " Define joystick buttons   \x16";
 
 constexpr const char kRowVideoProc[] = " Video processing          \x16";
 constexpr const char kRowScripts[] = " Scripts                   \x16";
 constexpr const char kRowHelp[] = " Help                      \x16";
+constexpr const char kRowAbout[] = " About";
 constexpr const char kRowSave[] = " Save settings";
 constexpr const char kRowReboot[] = " Reboot (hold \x16 cold reboot)";
 constexpr const char kRowUseHd[] = " Use HD OSD";
@@ -76,6 +88,8 @@ std::string_view plain_label(std::string_view t) noexcept {
     return infra::trim_end_matches(infra::trim_start_matches(t, " "), " \x16");
 }
 
+enum class RowSpace : std::uint8_t { Fixed, Extra, FrontEnd };
+
 struct SystemRowFact {
     SystemItem item;
     proto::OsdRow line;
@@ -83,7 +97,7 @@ struct SystemRowFact {
     std::string_view hd_label;
     std::string_view hd_value;
     app::hd::PageDescription::RowKind kind;
-    bool collapses = false;
+    RowSpace space = RowSpace::Fixed;
 };
 
 constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
@@ -93,6 +107,13 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      {},
      {},
      app::hd::PageDescription::RowKind::Submenu},
+    {SystemItem::LockOsd,
+     proto::OsdRow{1},
+     kRowLock,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Action,
+     RowSpace::Extra},
     {SystemItem::SwitchStorage,
      proto::OsdRow{5},
      {},
@@ -104,34 +125,56 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      kRowRemap,
      {},
      {},
-     app::hd::PageDescription::RowKind::Action},
+     app::hd::PageDescription::RowKind::Submenu,
+     RowSpace::FrontEnd},
     {SystemItem::DefineJoystick,
      proto::OsdRow{8},
      kRowJoy,
      {},
      {},
      app::hd::PageDescription::RowKind::Submenu},
+    {SystemItem::ButtonRemap,
+     proto::OsdRow{9},
+     kRowButtons,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu,
+     RowSpace::Extra},
+    {SystemItem::ResetPlayers,
+     proto::OsdRow{9},
+     kRowPlayers,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Action,
+     RowSpace::Extra},
+    {SystemItem::Uart,
+     proto::OsdRow{9},
+     {},
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu,
+     RowSpace::Extra},
     {SystemItem::VideoProc,
      proto::OsdRow{9},
      kRowVideoProc,
      {},
      {},
      app::hd::PageDescription::RowKind::Submenu,
-     true},
+     RowSpace::Extra},
     {SystemItem::AudioEnable,
-     proto::OsdRow{10},
+     proto::OsdRow{9},
      {},
      {},
      {},
      app::hd::PageDescription::RowKind::Value,
-     true},
+     RowSpace::Extra},
     {SystemItem::AudioFile,
-     proto::OsdRow{11},
+     proto::OsdRow{9},
      {},
      {},
      {},
      app::hd::PageDescription::RowKind::Value,
-     true},
+     RowSpace::Extra},
     {SystemItem::Scripts,
      proto::OsdRow{9},
      kRowScripts,
@@ -143,7 +186,21 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      kRowHelp,
      {},
      {},
-     app::hd::PageDescription::RowKind::Action},
+     app::hd::PageDescription::RowKind::Submenu},
+    {SystemItem::About,
+     proto::OsdRow{11},
+     kRowAbout,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu,
+     RowSpace::Extra},
+    {SystemItem::ResetSettings,
+     proto::OsdRow{11},
+     kRowReset,
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu,
+     RowSpace::Extra},
     {SystemItem::SaveSettings,
      proto::OsdRow{11},
      kRowSave,
@@ -181,45 +238,30 @@ static_assert(
     "kSystemRows names every SystemItem, in ordinal order"
 );
 
-consteval bool system_rows_ascend() {
-    std::optional<proto::OsdRow> last{};
+consteval bool system_rows_in_draw_order() {
+    std::optional<SystemRowFact> last{};
     for (const SystemRowFact& r : kSystemRows) {
-        if (r.collapses)
-            continue;
-        if (last && !(*last < r.line))
+        const bool shares = last && last->space == RowSpace::Extra;
+        if (last && (shares ? r.line < last->line : !(last->line < r.line)))
             return false;
-        last = r.line;
+        last = r;
     }
     return true;
 }
 
-static_assert(system_rows_ascend(), "kSystemRows' fixed lines ascend with its ordinals");
+static_assert(system_rows_in_draw_order(), "kSystemRows' lines follow its ordinals");
 
-constexpr SystemItem kExtrasAfter = SystemItem::DefineJoystick;
-constexpr proto::OsdRow kExtrasBase = kSystemRows[infra::ordinal(kExtrasAfter)].line;
-
-consteval bool collapsing_rows_follow_define_joystick() {
-    proto::OsdRow want = kExtrasBase;
-    bool ended = false;
-    for (std::size_t i = infra::ordinal(kExtrasAfter) + 1; i < kSystemRows.size(); ++i) {
-        if (!kSystemRows[i].collapses) {
-            ended = true;
-            continue;
-        }
-        want = want + proto::kOneOsdRow;
-        if (ended || kSystemRows[i].line != want)
-            return false;
-    }
-    for (std::size_t i = 0; i <= infra::ordinal(kExtrasAfter); ++i)
-        if (kSystemRows[i].collapses)
-            return false;
-    return true;
+[[nodiscard]] constexpr RowIndex moved_by(
+    const SystemRowFact& r,
+    bool shown,
+    RowIndex line
+) noexcept {
+    if (r.space == RowSpace::Extra && shown)
+        return line + kOneRow;
+    if (r.space == RowSpace::FrontEnd && !shown)
+        return line - kOneRow;
+    return line;
 }
-
-static_assert(
-    collapsing_rows_follow_define_joystick(),
-    "the collapsing rows sit together right after Define joystick"
-);
 
 [[nodiscard]] constexpr const SystemRowFact* find_system_row(SystemItem it) noexcept {
     const std::size_t i = infra::ordinal(it);
@@ -256,17 +298,43 @@ void SystemPage::on_enter(PageContext& ctx) {
     ui_requests_ = ctx.ui_requests;
     scripts_.bind(ctx);
     cores_.bind(ctx);
+    storage_.bind(ctx);
+    docs_.bind(ctx);
+    reset_.bind(ctx);
+    core_.reset();
+    if (const std::optional<app::SessionIdentity> id = ctx.identity.copy()) {
+        core_ = CoreFacts{
+            .name = id->core,
+            .acts = app::declared_settings_acts(id->conf_name.view())
+        };
+    }
     filters_ = ctx.filters;
     audio_rows_.bind(ctx);
+    serial_.bind(ctx);
     first_line_ = viewport_();
 }
 
 bool SystemPage::shown_(SystemItem it) const noexcept {
     switch (it) {
+        case SystemItem::About:
+            return session_.core_loaded && session_.tree == OsdTree::Classic;
         case SystemItem::SaveSettings:
+            return session_.core_loaded && !(core_ && core_->acts == app::SettingsActs::Neither);
+
+        case SystemItem::ResetSettings:
+            return session_.core_loaded && core_ && core_->acts != app::SettingsActs::Neither;
+        case SystemItem::LockOsd:
+            return session_.core_loaded && ctx_ && ctx_->menu_lock.locks_only_by_hand();
+        case SystemItem::RemapKeyboard:
+            return !session_.core_loaded;
+        case SystemItem::ButtonRemap:
             return session_.core_loaded;
+        case SystemItem::ResetPlayers:
+            return session_.core_loaded && ctx_ && ctx_->controllers;
         case SystemItem::UseHd:
             return session_.shows_hd_switch();
+        case SystemItem::Uart:
+            return session_.core_loaded && serial_.view();
         case SystemItem::VideoProc:
             return session_.core_loaded && filters_ && filters_->available();
         case SystemItem::AudioEnable:
@@ -274,7 +342,6 @@ bool SystemPage::shown_(SystemItem it) const noexcept {
             return session_.core_loaded && audio_rows_.shown();
         case SystemItem::Core:
         case SystemItem::SwitchStorage:
-        case SystemItem::RemapKeyboard:
         case SystemItem::DefineJoystick:
         case SystemItem::Scripts:
         case SystemItem::Help:
@@ -297,38 +364,47 @@ MenuMask SystemPage::mask() const {
     return m;
 }
 
-RowCount SystemPage::extras_() const noexcept {
-    RowCount n{};
-    for (const SystemRowFact& r : kSystemRows)
-        if (r.collapses && shown_(r.item))
-            n += kOneRow;
-    return n;
-}
-
 RowIndex SystemPage::line_at_(proto::OsdRow base) const noexcept {
-    const RowIndex line = row_index_of(base);
-    return base > kExtrasBase ? line + extras_() : line;
+    RowIndex line = row_index_of(base);
+    for (const SystemRowFact& r : kSystemRows)
+        if (r.line <= base)
+            line = moved_by(r, shown_(r.item), line);
+    return line;
 }
 
 RowIndex SystemPage::line_of_(SystemItem it) const noexcept {
     const SystemRowFact* const fact = find_system_row(it);
     if (fact == nullptr)
         return RowIndex{};
-    if (!fact->collapses)
-        return line_at_(fact->line);
-    RowIndex line = row_index_of(kExtrasBase);
+    RowIndex line = row_index_of(fact->line);
     for (const SystemRowFact& r : kSystemRows) {
-        if (!r.collapses || !shown_(r.item))
-            continue;
-        line += kOneRow;
         if (r.item == it)
             break;
+        line = moved_by(r, shown_(r.item), line);
     }
     return line;
 }
 
+std::string SystemPage::define_row_() const {
+    if (!session_.core_loaded || !core_ || core_->name.empty())
+        return std::string{system_row_label(SystemItem::DefineJoystick)};
+    std::string row = std::string{" Define "}.append(core_->name.view()).append(" buttons");
+    row.resize(kDefineColumns, ' ');
+    row.push_back('\x16');
+    return row;
+}
+
+std::string SystemPage::uart_row_() const {
+    constexpr std::size_t kArrowAt = 27;
+    std::string row = std::string{" UART mode ("}.append(uart_mode_name(serial_.live().mode));
+    row.push_back(')');
+    row.resize(kArrowAt, ' ');
+    row.push_back(glyph_char(Glyph::SubmenuArrow));
+    return row;
+}
+
 RowIndex SystemPage::viewport_() const noexcept {
-    const RowIndex last_first = row_after(extras_());
+    const RowIndex last_first = line_of_(SystemItem::Exit) + kOneRow - kFullOsdRows;
     RowIndex first = first_line_ < last_first ? first_line_ : last_first;
     const std::optional<SystemItem> it = system_item_of(sel_);
     if (!it || !shown_(*it))
@@ -354,7 +430,7 @@ constexpr std::array<proto::OsdRow, 5>
 consteval RowCount fixed_rows() {
     RowCount n{};
     for (const SystemRowFact& r : kSystemRows)
-        if (!r.collapses)
+        if (r.space != RowSpace::Extra)
             n += kOneRow;
     return n;
 }
@@ -382,7 +458,7 @@ consteval bool rows_partition_the_classic_page() {
         if (!claim(row))
             return false;
     for (const SystemRowFact& fact : kSystemRows)
-        if (!fact.collapses && !claim(fact.line))
+        if (fact.space != RowSpace::Extra && !claim(fact.line))
             return false;
     for (const bool d : drawn)
         if (!d)
@@ -404,6 +480,8 @@ void SystemPage::for_each_row(Visit&& visit) const {
         draw_item(it, system_row_label(it), false);
     };
     draw_label(SystemItem::Core);
+    if (shown_(SystemItem::LockOsd))
+        draw_label(SystemItem::LockOsd);
 
     if (!facts_.os_version.empty()) {
         std::snprintf(
@@ -419,30 +497,33 @@ void SystemPage::for_each_row(Visit&& visit) const {
     visit(line_at_(kLineVersion), std::nullopt, std::string_view{s.data()}, false);
     visit(line_at_(kLineKernel), std::nullopt, std::string_view{kernel_row(facts_.kernel)}, false);
 
-    std::string_view storage;
-    std::string_view switch_to;
-    bool switch_stippled = false;
+    std::string_view storage = "      Storage: SD card";
     if (facts_.storage_usb) {
         storage = "        Storage: USB";
-        switch_to = "      Switch to SD card";
     } else if (facts_.storage_sd_fallback) {
         storage = " No USB found, using SD card";
-        switch_to = "      Switch to SD card";
-    } else {
-        storage = "      Storage: SD card";
-        switch_to = "        Switch to USB";
-        switch_stippled = !facts_.usb_mounted;
     }
+    const std::string_view switch_to = storage_.target(facts_) == app::StorageDevice::Usb
+        ? "        Switch to USB"
+        : "      Switch to SD card";
     visit(line_at_(kLineStorage), std::nullopt, storage, false);
 
     const std::string space = "   Available space: "
         + format_free_space(facts_.avail, FreeSpaceStyle::Classic);
     visit(line_at_(kLineSpace), std::nullopt, space, false);
-    draw_item(SystemItem::SwitchStorage, switch_to, switch_stippled);
+    draw_item(SystemItem::SwitchStorage, switch_to, storage_.blocked(facts_));
 
     visit(line_at_(kLineGapMid), std::nullopt, std::string_view{}, false);
-    draw_label(SystemItem::RemapKeyboard);
-    draw_label(SystemItem::DefineJoystick);
+
+    if (shown_(SystemItem::RemapKeyboard))
+        draw_label(SystemItem::RemapKeyboard);
+    draw_item(SystemItem::DefineJoystick, define_row_(), false);
+    if (shown_(SystemItem::ButtonRemap))
+        draw_label(SystemItem::ButtonRemap);
+    if (shown_(SystemItem::ResetPlayers))
+        draw_label(SystemItem::ResetPlayers);
+    if (shown_(SystemItem::Uart))
+        draw_item(SystemItem::Uart, uart_row_(), false);
 
     if (shown_(SystemItem::VideoProc))
         draw_label(SystemItem::VideoProc);
@@ -455,10 +536,21 @@ void SystemPage::for_each_row(Visit&& visit) const {
     }
     draw_label(SystemItem::Scripts);
     draw_label(SystemItem::Help);
+    if (shown_(SystemItem::About))
+        draw_label(SystemItem::About);
+
+    if (shown_(SystemItem::ResetSettings)) {
+        draw_item(
+            SystemItem::ResetSettings,
+            system_row_label(SystemItem::ResetSettings),
+            core_->acts == app::SettingsActs::SaveOnly
+        );
+    }
 
     draw_item(
         SystemItem::SaveSettings,
-        session_.core_loaded ? system_row_label(SystemItem::SaveSettings) : std::string_view{},
+        shown_(SystemItem::SaveSettings) ? system_row_label(SystemItem::SaveSettings)
+                                         : std::string_view{},
         false
     );
 
@@ -600,9 +692,11 @@ Transition SystemPage::handle(const UiEvent& ev) {
     if (ev.buttons.intersects({UiEvent::Left})) {
         (void)reboot_release(ev);
 
-        if (session_.front_end)
-            return Transition{};
-        return Transition::replace(PageId::CoreOptions);
+        if (session_.front_end) {
+            return session_.tree == OsdTree::Classic ? Transition::replace(PageId::Misc)
+                                                     : Transition{};
+        }
+        return Transition::core_root();
     }
 
     if (ev.buttons.intersects({UiEvent::Recent}) && item_selected(SystemItem::Core)) {
@@ -633,9 +727,15 @@ Transition SystemPage::handle(const UiEvent& ev) {
             return Transition::leave();
         case SystemItem::Scripts:
             return open_scripts_();
+        case SystemItem::LockOsd:
+            return lock_osd_();
+        case SystemItem::ResetPlayers:
+            return reset_players_();
+        case SystemItem::ResetSettings:
+            return reset_settings_();
         case SystemItem::SaveSettings: {
 
-            if (!session_.core_loaded) {
+            if (!shown_(SystemItem::SaveSettings)) {
                 refusals_.add();
                 return Transition{};
             }
@@ -645,7 +745,7 @@ Transition SystemPage::handle(const UiEvent& ev) {
             } else {
                 published_.add();
             }
-            return Transition::replace(PageId::CoreOptions);
+            return Transition::core_root();
         }
         case SystemItem::Reboot: {
 
@@ -661,16 +761,40 @@ Transition SystemPage::handle(const UiEvent& ev) {
         case SystemItem::DefineJoystick:
 
             return Transition::push(PageId::JoyMap);
+        case SystemItem::Uart:
+
+            if (shown_(SystemItem::Uart))
+                return Transition::push(PageId::Uart);
+            refusals_.add();
+            return Transition{};
+        case SystemItem::About:
+
+            if (!shown_(*item))
+                break;
+            return Transition::push(PageId::About);
         case SystemItem::VideoProc:
         case SystemItem::AudioEnable:
         case SystemItem::AudioFile:
             return select_filter_row_(*item);
         case SystemItem::SwitchStorage:
-        case SystemItem::RemapKeyboard:
-        case SystemItem::Help:
 
-            refusals_.add();
+            if (settings_sent_())
+                storage_.press(facts_);
+            else
+                refusals_.add();
             return Transition{};
+        case SystemItem::RemapKeyboard:
+
+            if (!shown_(*item))
+                break;
+            return Transition::push(PageId::KbdMap, PageArg{svc::KeyHash{}});
+        case SystemItem::ButtonRemap:
+
+            if (!shown_(*item))
+                break;
+            return Transition::push(PageId::ButtonRemap);
+        case SystemItem::Help:
+            return docs_.open();
         case SystemItem::kCount:
 
             break;
@@ -722,6 +846,36 @@ Transition SystemPage::reboot_release(const UiEvent& ev) {
         refusals_.add();
     }
     return Transition{};
+}
+
+Transition SystemPage::lock_osd_() {
+    TASTY_SEAT_BODY(SystemPage);
+    if (!shown_(SystemItem::LockOsd)) {
+        refusals_.add();
+        return Transition{};
+    }
+    ctx_->menu_lock.lock_now();
+    return Transition::close_all();
+}
+
+Transition SystemPage::reset_players_() {
+    TASTY_SEAT_BODY(SystemPage);
+    if (!shown_(SystemItem::ResetPlayers)) {
+        refusals_.add();
+        return Transition{};
+    }
+    ctx_->controllers->reset_players();
+    published_.add();
+    return Transition::close_all();
+}
+
+Transition SystemPage::reset_settings_() {
+    TASTY_SEAT_BODY(SystemPage);
+    if (!shown_(SystemItem::ResetSettings) || core_->acts != app::SettingsActs::SaveAndReset) {
+        refusals_.add();
+        return Transition{};
+    }
+    return reset_.open(session_.conf_gen);
 }
 
 Transition SystemPage::use_hd_() {
@@ -821,6 +975,8 @@ const char* system_row_text(SystemRow r) noexcept {
             return text(SystemItem::Scripts);
         case SystemRow::Help:
             return text(SystemItem::Help);
+        case SystemRow::About:
+            return text(SystemItem::About);
         case SystemRow::Save:
             return text(SystemItem::SaveSettings);
         case SystemRow::Reboot:

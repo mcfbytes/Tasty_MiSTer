@@ -3,18 +3,25 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "app/hd/hd_window.h"
 #include "app/hd/page_description.h"
+#include "infra/opt_ref.h"
 #include "ui/page_row.h"
+#include "ui/scroll_line.h"
 #include "ui/types.h"
 
 namespace mister::ui {
 
+class OsdBackdrop;
+
 struct PageWalk {
     app::hd::PageDescription& page;
+    infra::OptRef<const OsdBackdrop> backdrop{};
     OsdRenderer::Arrow title_arrow = OsdRenderer::kArrowNone;
+    std::optional<ScrollLine::Frame> scrolled{};
 
     explicit constexpr PageWalk(app::hd::PageDescription& target) noexcept : page(target) {}
 

@@ -11,6 +11,7 @@
 #include "hal/types.h"
 #include "svc/input/input_enumerator.h"
 #include "svc/input/input_rules_cell.h"
+#include "svc/input/map_basis.h"
 #include "infra/tally.h"
 #include "infra/prelude.h"
 #include "svc/vfs.h"
@@ -55,6 +56,8 @@ public:
 
     bool rebind_round();
 
+    bool rebind_on_core();
+
     svc::input::InputEnumerator& enumerator() noexcept { return en_; }
 
     const svc::input::InputEnumerator& enumerator() const noexcept { return en_; }
@@ -70,6 +73,10 @@ private:
 
     Ends ends_;
     xthread::WakeFlag::Cursor hotplug_seen_{};
+    CoreInputCell::Reader core_reader_{};
+    CoreInputFacts core_facts_{};
+    svc::input::MapBasis walked_{};
+    bool core_walk_owed_ = false;
     svc::input::InputRulesCell::Reader rules_reader_{};
     svc::input::InputRules incoming_{};
     svc::input::InputRules rules_{};

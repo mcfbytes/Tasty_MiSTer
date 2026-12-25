@@ -74,12 +74,12 @@ std::string slot_text(svc::AdvancedSlot slot) {
     return std::string{slot.number().view()};
 }
 
-infra::OptRef<const svc::ConfigSnapshot> rates_of(const PageContext& ctx) {
+}
+
+infra::OptRef<const svc::ConfigSnapshot> autofire_rates_of(const PageContext& ctx) {
     if (!ctx.settings)
         return {};
     return infra::OptRef<const svc::ConfigSnapshot>{ctx.settings->config()};
-}
-
 }
 
 EngineCore engine_core_of(const PageContext& ctx) {
@@ -406,7 +406,7 @@ void HdAdvancedEditPlan::reload_() {
     if (e)
         entry_ = *e;
     if (entry_)
-        doc_.emplace(AdvancedDoc::load(*entry_, core_.core, sources_(), rates_of(ctx_)));
+        doc_.emplace(AdvancedDoc::load(*entry_, core_.core, sources_(), autofire_rates_of(ctx_)));
 }
 
 void HdAdvancedEditPlan::refresh(const SystemFacts&, const SessionFacts&) {

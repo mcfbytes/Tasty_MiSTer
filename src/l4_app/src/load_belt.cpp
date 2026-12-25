@@ -290,12 +290,15 @@ void LoadBelt::close_pieces_(Rung::Pass pass, Host& host) {
         pieces_.reset();
         host.last_piece_sent(done);
         return;
-    } else if (pass == Rung::Pass::Failed) {
-        tally_.files_failed.add();
-    } else {
-        return;
     }
+    if (pass != Rung::Pass::Failed)
+        return;
+    tally_.files_failed.add();
+
+    const bool owes = !pieces_->resumed();
     pieces_.reset();
+    if (owes)
+        host.content_failed(Errc::io);
 }
 
 void LoadBelt::close_load_(Rung::Pass pass, Host& host) {
@@ -308,6 +311,7 @@ void LoadBelt::close_load_(Rung::Pass pass, Host& host) {
         host.content_loaded();
     } else {
         tally_.files_failed.add();
+        host.content_failed(Errc::io);
     }
     edges_.windows.publish();
 }
@@ -348,6 +352,8 @@ void LoadBelt::close_walk_(Rung::Pass pass, Host& host) {
                 Event::Head{ERR_SITE(), {}, kUncaused}
             );
         }
+
+        host.content_failed(walk_->refused() ? Errc::bad_format : Errc::io);
     } else {
         return;
     }

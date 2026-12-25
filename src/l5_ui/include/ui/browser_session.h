@@ -45,6 +45,8 @@ struct BrowserPolicy {
     bool clear_on_backspace = false;
     bool text_defaults = false;
     bool saves_home = false;
+
+    bool missing_lists_empty = false;
 };
 
 class BrowserSession {
@@ -61,6 +63,8 @@ public:
         std::string home_path;
 
         bool cd_descend = false;
+
+        bool lone_start_opens_parent = false;
 
         std::optional<app::recents::RecentsStore::ListId> recents{};
         std::string recents_core;
@@ -110,11 +114,15 @@ public:
 
     const std::string& path() const noexcept { return path_; }
 
+    const std::string& home() const noexcept { return home_; }
+
     std::string_view extensions() const noexcept { return ext_; }
 
     const Request& request() const noexcept { return req_; }
 
     std::string selected_full_path() const;
+
+    [[nodiscard]] std::optional<std::string> lone_file_in(std::string_view folder) const;
 
     infra::Tally scans() const noexcept { return scans_; }
 
@@ -139,6 +147,7 @@ private:
 
     [[nodiscard]] bool assign_romset_display(BrowserEntry& e) const;
     std::string resolve_content_home() const;
+    void step_out_of_lone_folder_();
 
     infra::OptRef<const IBrowseSource> src_{};
     Request req_{};
@@ -148,6 +157,15 @@ private:
     std::string path_;
     std::string home_;
     bool recents_mode_ = false;
+
+    struct Under {
+        std::vector<BrowserEntry> entries;
+        std::string filter;
+        std::optional<os::Deadline> filter_deadline;
+        ListView<BrowserEntry> view;
+    };
+
+    std::optional<Under> under_{};
 
     std::optional<os::Deadline> filter_deadline_{};
     infra::Tally scans_{};

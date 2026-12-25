@@ -24,6 +24,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "proto/disk_act.h"
+#include "proto/link/reply_source.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
 #include "svc/card_writer.h"
@@ -45,7 +46,8 @@ public:
         const IdeChannelRow& row,
         infra::OptRef<const svc::Vfs> vfs,
         std::span<const svc::DiskFormatRow> formats,
-        const IGeometryRule& geometry
+        const IGeometryRule& geometry,
+        infra::OptRef<proto::link::IReplySource> replies = {}
     ) noexcept;
 
     void configure(IdeDriveSelect drive, std::string_view path) noexcept;
@@ -67,7 +69,6 @@ public:
     void release() noexcept;
 
     [[nodiscard]] bool present(IdeDriveSelect drive) const noexcept;
-    [[nodiscard]] svc::DiskGeometry geometry(IdeDriveSelect drive) const noexcept;
 
     [[nodiscard]] infra::OptRef<AtapiDrive> playing_drive() noexcept;
 
@@ -93,6 +94,8 @@ private:
     };
 
     enum class MountWhen : std::uint8_t { Reset, AtOnce };
+
+    void cut_() noexcept;
 
     void mount_(IdeDriveSelect drive, MountWhen when) noexcept;
     void mount_disk_(IdeDriveSelect drive) noexcept;

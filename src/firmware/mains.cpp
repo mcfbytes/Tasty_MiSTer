@@ -62,7 +62,8 @@ IoRiders Mains::riders_(Residents& r, const MainCx& cx) noexcept {
 Mains::Latched::Latched(const MainCx& cx, Residents& r) noexcept
     : launcher{r.front->make_launcher_main(cx)},
       hd{r.face->make_hd_main(cx)},
-      connect{r.face->make_connect_main(cx)} {}
+      connect{r.face->make_connect_main(cx)},
+      api{r.face->make_api_main(cx)} {}
 
 void Mains::latch(const MainCx& cx, Residents& r) noexcept {
     if (latched)
@@ -102,6 +103,8 @@ MainSlots Mains::slots() noexcept {
             out.bind(&*latched->hd);
         if (latched->connect)
             out.bind(&*latched->connect);
+        if (latched->api)
+            out.bind(&*latched->api);
     }
     return out;
 }

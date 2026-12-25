@@ -2,12 +2,14 @@
 #include "app/negotiated_core.h"
 
 #include <memory>
+#include <span>
 
 #include "app/cheat_catalog_pack.h"
 #include "app/config_rel.h"
 #include "app/stream_io.h"
 #include "cores/cheat_records.h"
 #include "cores/core_profile.h"
+#include "cores/ines_header.h"
 #include "cores/manifest_doc_role.h"
 #include "cores/registry.h"
 #include "infra/byte_view.h"
@@ -55,14 +57,33 @@ void NegotiatedCore::forget() noexcept {
 
     conf_str_.reset();
     save_probe_.reset();
+    battery_cart_ = false;
     pending_ram_image_ = {};
     core_live_ = false;
 }
 
 bool NegotiatedCore::save_probe_usable(proto::OsdMask m) const noexcept {
     TASTY_SEAT_BODY(NegotiatedCore);
-    return save_probe_
-        && (save_probe_->row.self_gated || conf_str_->save_trigger_usable(save_probe_->trigger, m));
+    if (!save_probe_)
+        return false;
+    const cores::SaveProbeRow& row = save_probe_->row;
+    if (row.self_gated || conf_str_->save_trigger_usable(save_probe_->trigger, m))
+        return true;
+
+    if (row.ines_cart && !battery_cart_)
+        return false;
+    return conf_str_->save_trigger_usable(save_probe_->trigger, m.without(row.own_autosave));
+}
+
+void NegotiatedCore::note_saved_content(std::string_view path) {
+    TASTY_SEAT_BODY(NegotiatedCore);
+    if (!save_probe_ || !save_probe_->row.ines_cart)
+        return;
+    cores::InesHeader head{};
+    const auto file = vfs_.open(path, svc::OpenMode::Read);
+    battery_cart_ = file
+        && (*file)->read_exact_at(proto::FileOffset{}, std::as_writable_bytes(std::span{&head, 1}))
+        && head.battery_cart();
 }
 
 void NegotiatedCore::note_build(std::string_view built_from) {

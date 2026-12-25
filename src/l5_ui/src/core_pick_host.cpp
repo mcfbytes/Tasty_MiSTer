@@ -56,11 +56,8 @@ Transition CorePickHost::on_picked(const BrowserEntry& e, std::string_view path)
         refusals_.add();
         return Transition::close_all();
     }
-    if (deliver_pick_(path)) {
-        published_.add();
-    } else {
+    if (!deliver_pick_(path))
         refusals_.add();
-    }
     return Transition::close_all();
 }
 

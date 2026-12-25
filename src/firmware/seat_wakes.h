@@ -18,6 +18,7 @@ struct SeatWakes {
     xthread::WakeFlag launcher_wake;
     xthread::WakeFlag hd_wake;
     xthread::WakeFlag connect_wake;
+    xthread::WakeFlag api_wake;
     xthread::WakeFlag capture_wake;
     xthread::WakeFlag encode_wake;
     xthread::WakeFlag rec_write_wake;

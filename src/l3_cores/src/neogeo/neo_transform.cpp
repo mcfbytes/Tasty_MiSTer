@@ -55,21 +55,6 @@ void SprShape::transform(std::span<std::uint8_t> piece) noexcept {
     );
 }
 
-void SprShape::transform_skip(
-    std::span<const std::uint16_t> words,
-    std::span<std::uint16_t> out,
-    WordCount words_n
-) noexcept {
-    TASTY_SEAT_BODY(SprShape);
-    const auto src = infra::affine::first_clamped(
-        words,
-        infra::affine::rounded_up_to(words_n, kSprBlock)
-    );
-    const auto dst = infra::affine::first_clamped(out, words_n.halfword_extent());
-    for (std::uint32_t i = 0; words_n.holds(i); ++i)
-        dst[i << 1] = src[spr_index(i)];
-}
-
 void SprDblShape::transform(std::span<std::uint8_t> piece) noexcept {
     TASTY_SEAT_BODY(SprDblShape);
     src_ = infra::affine::rounded_up_to(WordCount::of(piece), kDblBlock)

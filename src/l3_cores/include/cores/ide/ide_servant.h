@@ -14,6 +14,8 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/disk_act.h"
+#include "proto/link/capture_tally.h"
+#include "proto/link/reply_source.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
 #include "svc/disk_format_row.h"
@@ -31,7 +33,8 @@ public:
     IdeServant(
         const IdeBus& bus,
         infra::OptRef<const svc::Vfs> vfs,
-        std::span<const svc::DiskFormatRow> formats
+        std::span<const svc::DiskFormatRow> formats,
+        infra::OptRef<proto::link::IReplySource> replies = {}
     ) noexcept;
     IdeServant(const IdeServant&) = delete;
     IdeServant& operator=(const IdeServant&) = delete;
@@ -47,12 +50,15 @@ public:
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept override;
     void release() noexcept override;
+    [[nodiscard]] infra::OptRef<const proto::link::CaptureTally>
+    capture_tally() const noexcept override;
 
     [[nodiscard]] const std::optional<IdeChannel>& channel_of(IdeChannelIndex at) const noexcept {
         return channels_.at(at);
     }
 
 private:
+    infra::OptRef<proto::link::IReplySource> replies_;
     IdeChannelPair channels_;
 
     std::optional<IdeChannelIndex> last_{};

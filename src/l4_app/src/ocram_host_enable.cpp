@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "infra/prelude.h"
+#include "proto/disk_act.h"
 
 namespace mister::app {
 
@@ -15,6 +16,9 @@ namespace {
 constexpr ocram::ImageRowBytes kOsdRowBytes = ocram::ImageRowBytes::of_words(
     ocram::RecordHeader::kRowWords
 );
+
+constexpr ocram::Words kWidestReply = ocram::Words{1}
+    + ocram::Words::carrying(proto::DiskAct::max_capture_words());
 
 void say(const char* what) noexcept {
     std::fprintf(stderr, "mister: OCRAM: %s\n", what);
@@ -172,6 +176,15 @@ std::optional<OcramHostEnable::Session> OcramHostEnable::read_session() noexcept
     if (lane_why != nullptr) {
         std::fprintf(stderr, "mister: OCRAM: no download lane (%s)\n", lane_why);
     }
+
+    if (page.c_caps().captures()) {
+        if (const char* why = reply_ring_(page, got); why != nullptr)
+            std::fprintf(
+                stderr,
+                "mister: OCRAM: no captures (%s): block reads stay on the link\n",
+                why
+            );
+    }
     if (!got.ring && !got.sector && !got.lane)
         return no_ring("no OSD, SECTOR or download tier");
     session_ = got;
@@ -270,6 +283,24 @@ const char* OcramHostEnable::lane_rings_(const ocram::ControlPage& page, Session
     return nullptr;
 }
 
+const char* OcramHostEnable::reply_ring_(const ocram::ControlPage& page, Session& got) noexcept {
+    if (!got.lane)
+        return "no download lane to capture on";
+    if (got.sector)
+        return "the SECTOR tier reads the EVT ring";
+    if (!page.c_caps().ring(ocram::Ring::Evt))
+        return "C_CAPS declares no EVT ring";
+    const std::optional<ocram::RingDesc> ring = page.c_ring(ocram::Ring::Evt);
+    if (!ring || ring->kind() != ocram::RingDesc::Kind::Evt)
+        return "C_RING[3] malformed";
+    if (ring->words() < kWidestReply)
+        return "C_RING[3] is shorter than a capture's REPLY";
+    if (page.faulted(ocram::Ring::Evt))
+        return "C_STATE faulted";
+    got.replies = ring;
+    return nullptr;
+}
+
 bool OcramHostEnable::stop_after_drop() noexcept {
     TASTY_SEAT_BODY(OcramHostEnable);
     counts_.ocram_drops.add();
@@ -304,6 +335,12 @@ std::optional<ocram::RingLend> OcramHostEnable::lend_lane() const noexcept {
     if (!mapped_ || !session_ || !session_->lane)
         return std::nullopt;
     return mapped_->lend_ring(*session_->lane, session_->nonce);
+}
+
+std::optional<ocram::RingLend> OcramHostEnable::lend_replies() const noexcept {
+    if (!mapped_ || !session_ || !session_->replies)
+        return std::nullopt;
+    return mapped_->lend_ring(*session_->replies, session_->nonce);
 }
 
 std::optional<OcramHostEnable::SectorRings> OcramHostEnable::sector_rings() const noexcept {
@@ -356,12 +393,16 @@ bool OcramHostEnable::session_lost() noexcept {
 
     const bool lane_stopped = session_->lane && page.faulted(ocram::Ring::Lane);
 
-    if (echo && !lane_stopped && (bind || !bound_seen_))
+    const bool replies_stopped = session_->replies && page.faulted(ocram::Ring::Evt);
+    const bool stopped = lane_stopped || replies_stopped;
+
+    if (echo && !stopped && (bind || !bound_seen_))
         return false;
-    if (!echo || lane_stopped || (bound_seen_ && !bind)) {
-        say(!echo              ? "the echo went away: session lost"
-                : lane_stopped ? "ring 1 stopped on a fault: session lost"
-                               : "the OSD ring's bind went away: session lost");
+    if (!echo || stopped || (bound_seen_ && !bind)) {
+        say(!echo                 ? "the echo went away: session lost"
+                : lane_stopped    ? "ring 1 stopped on a fault: session lost"
+                : replies_stopped ? "the EVT ring stopped on a fault: session lost"
+                                  : "the OSD ring's bind went away: session lost");
         lost_ = true;
         counts_.ocram_lost.add();
         publish_();

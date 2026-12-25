@@ -88,6 +88,7 @@ UiMain::UiMain(
     slots[infra::ordinal(Roster::Slot::card_writes)] = ui_write_ticker_ ? Body{*ui_write_ticker_}
                                                                         : Body{};
     slots[infra::ordinal(Roster::Slot::game_id)] = slot_of(wiring.game_id);
+    slots[infra::ordinal(Roster::Slot::api)] = slot_of(wiring.api_desk);
     slots[infra::ordinal(Roster::Slot::owner)] = slot_of(wiring.owner_tick);
     coworkers_ = Roster{slots};
 }

@@ -146,16 +146,16 @@ public:
         return true;
     }
 
-    bool skip_value(std::string_view signature) noexcept {
+    bool skip_value(std::string_view signature, ContainerDepth depth = {}) noexcept {
         if (signature.empty())
             return refuse();
         switch (signature.front()) {
             case kByte:
-            case kBoolean:
                 return skip_bytes(WireU8::kWidth);
             case kInt16:
             case kUint16:
                 return align_to(WireU16::kWidth) && skip_bytes(WireU16::kWidth);
+            case kBoolean:
             case kInt32:
             case kUint32:
                 return align_to(WireU32::kWidth) && skip_bytes(WireU32::kWidth);
@@ -171,9 +171,10 @@ public:
                 const auto inner = signature_text();
                 if (!inner)
                     return false;
-                if (!single_complete_type(*inner))
+                const auto inside = depth.deeper();
+                if (!inside || !single_complete_type(*inner))
                     return refuse();
-                return skip_value(*inner);
+                return skip_value(*inner, *inside);
             }
             case kArray: {
                 const std::string_view element = signature.substr(1);
@@ -956,20 +957,6 @@ Ex<DbusSerial> BluezClient::set_property(
     if (!writer.ok())
         return std::unexpected(writer.error());
     return send(path, kPropertiesInterface, "Set", kService, "ssv", writer.written());
-}
-
-Ex<DbusSerial> BluezClient::write_adapter_powered(
-    const DbusObjectPath& adapter,
-    bool powered
-) noexcept {
-    return set_property(adapter.view(), kAdapterInterface, "Powered", powered);
-}
-
-Ex<DbusSerial> BluezClient::write_adapter_pairable(
-    const DbusObjectPath& adapter,
-    bool pairable
-) noexcept {
-    return set_property(adapter.view(), kAdapterInterface, "Pairable", pairable);
 }
 
 Ex<DbusSerial> BluezClient::pair(const BtDevicePath& device) noexcept {

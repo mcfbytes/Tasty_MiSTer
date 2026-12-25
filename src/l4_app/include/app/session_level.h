@@ -12,6 +12,7 @@ struct SessionLevel {
     TASTY_SEAT_EXEMPT(const_shared);
     SessionState state = SessionState::Boot;
     bool ever_ran = false;
+    bool lane_stalled = false;
 
     [[nodiscard]] constexpr bool failed() const noexcept { return state == SessionState::Failed; }
 };

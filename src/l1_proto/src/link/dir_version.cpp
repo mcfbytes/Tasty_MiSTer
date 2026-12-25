@@ -22,8 +22,4 @@ bool DirVersion::has_major(DirMajor m) const noexcept {
     return DirWord{v}.high16() == std::to_underlying(m);
 }
 
-bool DirVersion::is_base_minor() const noexcept {
-    return DirWord{v}.low16() == 0;
-}
-
 }

@@ -23,6 +23,7 @@
 #include "cores/x86/x86_bus_poll.h"
 #include "cores/x86/x86_family.h"
 #include "cores/x86/x86_slot.h"
+#include "cores/x86/x86_sys_config.h"
 #include "cores/x86/x86_sys_config_codec.h"
 #include "svc/disk_format_row.h"
 
@@ -130,6 +131,8 @@ inline constexpr auto kAo486HostBits = std::to_array<HostBitRow>({
     {.fact = HostFact::RamSize, .bits = proto::BitField{proto::StatusBit{11}, 1}},
 });
 
+inline constexpr proto::StatusBit kUserPortRow{10};
+
 inline constexpr ide::HotSwapRow kAo486HotSwap{
     .master = ide::HotSwapBit{proto::ReplyMask{0x0100}, ide::HotSwapBit::AllowWhen::Clear},
     .slave = ide::HotSwapBit{proto::ReplyMask{0x0200}, ide::HotSwapBit::AllowWhen::Set}
@@ -177,11 +180,30 @@ inline constexpr x86::X86Family kPcjrFamily{
     .drives = proto::DiskUnits{}.with(proto::DiskUnit{0})
 };
 
-inline constexpr x86::X86SysConfigCodec kAo486SysConfig{"AO486sys.cfg"};
-inline constexpr x86::X86SysConfigCodec kPcxtSysConfig{"PCXTsys.cfg"};
-inline constexpr x86::X86SysConfigCodec kPcxtEgaSysConfig{"PCXT-EGAsys.cfg"};
-inline constexpr x86::X86SysConfigCodec kTandy1000SysConfig{"Tandy1000sys.cfg"};
-inline constexpr x86::X86SysConfigCodec kPcjrSysConfig{"PCjrsys.cfg"};
+inline constexpr std::string_view kAo486SysFile = "AO486sys.cfg";
+inline constexpr std::string_view kPcxtSysFile = "PCXTsys.cfg";
+inline constexpr std::string_view kPcxtEgaSysFile = "PCXT-EGAsys.cfg";
+inline constexpr std::string_view kTandy1000SysFile = "Tandy1000sys.cfg";
+inline constexpr std::string_view kPcjrSysFile = "PCjrsys.cfg";
+inline constexpr x86::X86SysConfigCodec kAo486SysConfig{kAo486SysFile};
+inline constexpr x86::X86SysConfigCodec kPcxtSysConfig{kPcxtSysFile};
+inline constexpr x86::X86SysConfigCodec kPcxtEgaSysConfig{kPcxtEgaSysFile};
+inline constexpr x86::X86SysConfigCodec kTandy1000SysConfig{kTandy1000SysFile};
+inline constexpr x86::X86SysConfigCodec kPcjrSysConfig{kPcjrSysFile};
+inline constexpr x86::X86SavedMedia kAo486Saved{kAo486SysFile};
+inline constexpr x86::X86SavedMedia kPcxtSaved{kPcxtSysFile};
+inline constexpr x86::X86SavedMedia kPcxtEgaSaved{kPcxtEgaSysFile};
+inline constexpr x86::X86SavedMedia kTandy1000Saved{kTandy1000SysFile};
+inline constexpr x86::X86SavedMedia kPcjrSaved{kPcjrSysFile};
+
+consteval HostPolicy pcxt_host(const x86::X86SavedMedia& saved) {
+    return HostPolicy{
+        .keys = {.gui_chords_own = true},
+        .held_names = HeldNames::ImagesAndLoads,
+        .image_starts_held = true,
+        .saved_media = infra::OptRef<const ISavedMedia>{saved}
+    };
+}
 
 consteval CoreProfile x86_profile(
     CoreKind kind,
@@ -195,6 +217,7 @@ consteval CoreProfile x86_profile(
     std::optional<ShareRow> share = std::nullopt
 ) {
     host.forces_gui_f12 = true;
+    host.image_pick_stays = true;
     return CoreProfile{
         .kind = kind,
         .name = name,
@@ -209,7 +232,12 @@ consteval CoreProfile x86_profile(
         .windows = windows,
         .host_bits = host_bits,
 
-        .reset = {.toggle_reacts = true, .button_reacts = true, .ladders = true, .reinits = true},
+        .reset =
+            {.toggle_reacts = true,
+             .button_reacts = true,
+             .ladders = true,
+             .reinits = true,
+             .toggle_restarts_serial = true},
         .undeclared_start_mount = StartMount::Unmodelled,
         .host = host,
         .config_codec = infra::OptRef<const IConfigCodec>{codec},
@@ -230,8 +258,15 @@ consteval CoreProfile x86_generic_profile(CoreKind kind, std::string_view name) 
         .start = StartRule::None,
         .signatures = {},
         .block_service = BlockService::CoreOwn,
+        .reset = {.toggle_restarts_serial = true},
         .undeclared_start_mount = StartMount::Unmodelled,
-        .host = {.image_rows_no_zip = true, .forces_gui_f12 = true},
+        .host = {
+            .image_rows_no_zip = true,
+            .forces_gui_f12 = true,
+            .serial_restart_option = kUserPortRow,
+            .held_names = HeldNames::Images,
+            .image_pick_stays = true
+        },
     };
 }
 
@@ -274,7 +309,10 @@ inline constexpr CoreProfile kAo486 = x86_profile(
     kAo486HostBits,
     kAo486Windows,
     kAo486SysConfig,
-    {.image_rows_no_zip = true},
+    {.image_rows_no_zip = true,
+     .serial_restart_option = kUserPortRow,
+     .held_names = HeldNames::Images,
+     .saved_media = infra::OptRef<const ISavedMedia>{kAo486Saved}},
     kAo486Share
 );
 inline constexpr CoreProfile kPcxt = x86_profile(
@@ -285,7 +323,7 @@ inline constexpr CoreProfile kPcxt = x86_profile(
     {},
     {},
     kPcxtSysConfig,
-    {.keys = {.gui_chords_own = true}}
+    pcxt_host(kPcxtSaved)
 );
 inline constexpr CoreProfile kPcxtEga = x86_profile(
     CoreKind::PcxtEga,
@@ -295,7 +333,7 @@ inline constexpr CoreProfile kPcxtEga = x86_profile(
     {},
     {},
     kPcxtEgaSysConfig,
-    {.keys = {.gui_chords_own = true}}
+    pcxt_host(kPcxtEgaSaved)
 );
 inline constexpr CoreProfile kTandy1000 = x86_profile(
     CoreKind::Tandy1000,
@@ -305,7 +343,7 @@ inline constexpr CoreProfile kTandy1000 = x86_profile(
     {},
     {},
     kTandy1000SysConfig,
-    {.keys = {.gui_chords_own = true}}
+    pcxt_host(kTandy1000Saved)
 );
 inline constexpr CoreProfile kPcjr = x86_profile(
     CoreKind::Pcjr,
@@ -315,7 +353,7 @@ inline constexpr CoreProfile kPcjr = x86_profile(
     {},
     {},
     kPcjrSysConfig,
-    {.keys = {.gui_chords_own = true}}
+    pcxt_host(kPcjrSaved)
 );
 
 }

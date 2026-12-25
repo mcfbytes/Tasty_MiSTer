@@ -23,6 +23,7 @@
 #include "infra/prelude.h"
 #include "proto/block_geometry.h"
 #include "proto/build_generation.h"
+#include "proto/link/reply_source.h"
 #include "proto/types.h"
 #include "svc/storage_backend.h"
 #include "infra/seat.h"
@@ -47,6 +48,8 @@ struct BuiltCore {
     TASTY_SEAT_MEDIATOR(Main, RT);
 
     std::unique_ptr<svc::IStorageBackend> save_store;
+
+    std::unique_ptr<proto::link::IReplySource> replies;
 
     cores::DiskServantSet disk_servants{};
 

@@ -32,13 +32,33 @@ void Page::draw_classic(OsdRenderer& out, const PageWalk& w) const {
         if (!r.classic || !out.in_height(r.classic->row))
             continue;
         out.set_arrow(r.classic->arrow.value_or(w.title_arrow));
-        out.text(
-            r.classic->row,
-            r.classic->text.view(),
-            r.classic->inverted,
-            r.classic->stippled,
-            r.classic->leftchar
-        );
+        if (w.scrolled && w.scrolled->row == r.classic->row) {
+            out.scrolled_text(
+                r.classic->row,
+                r.classic->text.view(),
+                r.classic->inverted,
+                r.classic->stippled,
+                r.classic->leftchar,
+                *w.scrolled
+            );
+        } else if (w.backdrop) {
+            out.text_over(
+                r.classic->row,
+                r.classic->text.view(),
+                r.classic->inverted,
+                r.classic->stippled,
+                r.classic->leftchar,
+                *w.backdrop
+            );
+        } else {
+            out.text(
+                r.classic->row,
+                r.classic->text.view(),
+                r.classic->inverted,
+                r.classic->stippled,
+                r.classic->leftchar
+            );
+        }
     }
 }
 

@@ -18,7 +18,6 @@ PageFacts IndicatorPage::facts() const {
     PageFacts f{};
     f.has_title_strip = false;
     f.keys = PageKeys::Below;
-    f.allows_popups = true;
     f.counts_as_menu_present = false;
     f.indicator_board = true;
     return f;

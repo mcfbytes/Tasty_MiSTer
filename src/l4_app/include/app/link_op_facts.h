@@ -159,6 +159,7 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
     {proto::LinkOp::Kind::RearmLink, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::SetKeyMap, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::EndLoading, OpTarget::Session, Window::None, {}},
+    {proto::LinkOp::Kind::ApplyUart, OpTarget::Session, Window::FramedLive, {"req", ""}},
 });
 static_assert(
     infra::rows_are_ordinal(kLinkOpFacts),

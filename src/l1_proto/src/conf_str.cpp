@@ -131,16 +131,6 @@ std::vector<ConfStrFileRow> ConfStr::remembered_rows() const {
     return rows;
 }
 
-std::vector<IoIndex> ConfStr::remembered_mounts() const {
-    std::vector<IoIndex> slots;
-    for (const Item& it : ast_.items()) {
-        if (it.kind != ItemKind::MountSlot || !it.store_name || !it.digit)
-            continue;
-        slots.push_back(it.digit->io_index());
-    }
-    return slots;
-}
-
 BlockSlotMask ConfStr::mount_slot_mask() const noexcept {
     BlockSlotMask mask{};
     for (const Item& it : ast_.items()) {

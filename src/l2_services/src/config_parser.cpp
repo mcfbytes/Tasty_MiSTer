@@ -280,11 +280,6 @@ bool config_parser::admits(char c) {
         || c == '\t';
 }
 
-std::int64_t config_parser::clamp(const Option& o, std::int64_t v) {
-
-    return clamp_to_row(o, v);
-}
-
 SectionMatch config_parser::match_section(std::string_view header, const PassNames& names) {
     if (header.empty())
         return SectionMatch::Global;
@@ -337,12 +332,6 @@ config_parser::PassOutcome config_parser::parse(
             break;
     }
     return outcome;
-}
-
-ParsedConfig config_parser::parse_two_pass(std::string_view text, const PassNames& names) {
-    ConfigBuilder builder;
-    const ParseLog log = parse_two_pass(text, names, builder);
-    return ParsedConfig{builder.finish(), log};
 }
 
 ParseLog config_parser::parse_two_pass(

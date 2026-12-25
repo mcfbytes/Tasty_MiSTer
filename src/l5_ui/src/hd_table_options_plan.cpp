@@ -7,8 +7,10 @@
 #include <utility>
 
 #include "app/option_cell.h"
+#include "app/picture_place_desk.h"
 #include "app/recents/recents_store.h"
 #include "app/ui_request.h"
+#include "infra/ascii.h"
 #include "ui/arc_label.h"
 #include "ui/browser_entry.h"
 #include "ui/browser_launch.h"
@@ -46,6 +48,21 @@ const app::OptionTable::Row& row_at(
     return infra::IndexedSpan<const app::OptionTable::Row, proto::OptionRowIndex>{
         table.rows
     }[index];
+}
+
+bool counted_drive(const app::OptionTable::Row& row) noexcept {
+    const cores::OptionRow::FileArm* file = row.decl->file_arm();
+    return file != nullptr && file->counted;
+}
+
+std::string_view disk_name(const app::OptionTable::Row& row) noexcept {
+    static constexpr std::array kBehindTheName{' ', glyph_char(Glyph::Padlock)};
+    if (row.current == 0 || row.bare)
+        return {};
+    return infra::trim_end_matches(
+        row.text.view(),
+        std::string_view{kBehindTheName.data(), kBehindTheName.size()}
+    );
 }
 
 infra::OptRef<const app::OptionTable> option_table_of(const HdPlanInputs& in) noexcept {
@@ -135,11 +152,8 @@ void HdCoreSaveSurface::save_config() {
     const bool landed = target_ == Target::Dips
         ? push_ask(ctx_.ui_requests, app::UiRequest::SaveDips{})
         : push_ask(ctx_.ui_requests, app::UiRequest::SaveConfig{});
-    if (!landed) {
+    if (!landed)
         refusals_.add();
-        return;
-    }
-    saves_.add();
 }
 
 Row HdTableRows::CycleRow::describe(const RowCx&) const {
@@ -172,14 +186,17 @@ Row HdTableRows::FileRow::describe(const RowCx&) const {
     Row r{};
     r.kind = RowKind::Action;
     (void)r.label.assign(plain_label(tr.decl->label));
-    (void)r.value.assign(tr.text.view());
-    r.enabled = !tr.dimmed;
+    const bool counted = counted_drive(tr);
+    (void)r.value.assign(counted ? disk_name(tr) : tr.text.view());
+    r.enabled = counted || !tr.dimmed;
     return r;
 }
 
 Transition HdTableRows::FileRow::select(const RowCx&) {
     TASTY_SEAT_BODY(FileRow);
     const app::OptionTable::Row& tr = row_at(*owner_.table_, index_);
+    if (counted_drive(tr))
+        return owner_.open_browser_(index_);
     if (tr.dimmed) {
         owner_.refusals_.add();
         return Transition{};
@@ -190,6 +207,33 @@ Transition HdTableRows::FileRow::select(const RowCx&) {
         return Transition{};
     }
     return owner_.open_browser_(index_);
+}
+
+bool HdTableRows::EjectRow::shown() const {
+    TASTY_SEAT_BODY(EjectRow);
+    return owner_.ctx_.ui_requests.has_value() && row_at(*owner_.table_, index_).current != 0;
+}
+
+Row HdTableRows::EjectRow::describe(const RowCx&) const {
+    TASTY_SEAT_BODY(EjectRow);
+    Row r{};
+    r.kind = RowKind::Action;
+    (void)r.label.assign("Eject ");
+    (void)r.label.append(
+        infra::trim_end_matches(
+            plain_label(row_at(*owner_.table_, index_).decl->label),
+            std::string_view{":"}
+        )
+    );
+    return r;
+}
+
+Transition HdTableRows::EjectRow::select(const RowCx&) {
+    TASTY_SEAT_BODY(EjectRow);
+    if (!shown())
+        return Transition{};
+    owner_.ask_mount_(file_row_slot(row_at(*owner_.table_, index_)), {});
+    return Transition{};
 }
 
 Row HdTableRows::HostRow::describe(const RowCx&) const {
@@ -210,6 +254,32 @@ Transition HdTableRows::HostRow::select(const RowCx&) {
     TASTY_SEAT_BODY(HostRow);
     owner_.refusals_.add();
     return Transition{};
+}
+
+Row HdTableRows::PicturePlaceRow::describe(const RowCx&) const {
+    TASTY_SEAT_BODY(PicturePlaceRow);
+    const infra::OptRef<app::PicturePlaceDesk> desk = owner_.ctx_.picture;
+    Row r{};
+    r.kind = RowKind::Action;
+    r.enabled = desk && desk->available();
+
+    const cores::OptionRow::HostArm* host = row_at(*owner_.table_, index_).decl->host_arm();
+    if (host != nullptr && !host->values.empty()) {
+        (void)r.label.assign(
+            desk && desk->adjusting() ? host->values.back() : host->values.front()
+        );
+    }
+    return r;
+}
+
+Transition HdTableRows::PicturePlaceRow::select(const RowCx&) {
+    TASTY_SEAT_BODY(PicturePlaceRow);
+    const infra::OptRef<app::PicturePlaceDesk> desk = owner_.ctx_.picture;
+    if (!desk || !desk->toggle()) {
+        owner_.refusals_.add();
+        return Transition{};
+    }
+    return Transition::close_all();
 }
 
 HdTableRows::ActionRow::ActionRow(HdTableRows& owner, proto::OptionRowIndex index)
@@ -283,9 +353,11 @@ HdTableRows::HdTableRows(const Spec& spec)
       table_(spec.table),
       page_(spec.page),
       mt32_present_(spec.mt32_present),
+      readout_(spec.readout),
       conf_gen_(spec.env.conf_gen),
       arc_{spec.env.custom_aspect_ratio[0], spec.env.custom_aspect_ratio[1]},
-      core_dir_(spec.ctx.session.core_dir.view()) {
+      core_dir_(spec.ctx.session.core_dir.view()),
+      file_stem_(spec.env.file_stem) {
     TASTY_SEAT_BODY(HdTableRows);
     build_();
 }
@@ -298,7 +370,6 @@ bool HdTableRows::push_op_(const A& op) {
         refusals_.add();
         return false;
     }
-    published_.add();
     return true;
 }
 
@@ -339,10 +410,18 @@ std::unique_ptr<IRow> HdTableRows::link_row_(const cores::OptionRow& d) const {
     return std::make_unique<HdPushRow>(spec);
 }
 
+std::unique_ptr<IRow> HdTableRows::host_row_(proto::OptionRowIndex index) {
+    const cores::OptionRow::HostArm* host = row_at(*table_, index).decl->host_arm();
+    if (host != nullptr && host->host == cores::OptionRow::Host::PicturePlace)
+        return std::make_unique<PicturePlaceRow>(*this, index);
+    return std::make_unique<HostRow>(*this, index);
+}
+
 void HdTableRows::build_() {
     if (!table_)
         return;
     const app::OptionTable& table = *table_;
+    std::optional<std::size_t> last_gap{};
     for (std::uint8_t i = 0; i < table.count; ++i) {
         const app::OptionTable::Row& tr = table.rows[i];
         if (!tr.decl || tr.decl->page != page_)
@@ -351,6 +430,7 @@ void HdTableRows::build_() {
         switch (d.kind()) {
             case cores::OptionRow::Kind::Separator:
                 if (plain_label(d.label).empty()) {
+                    last_gap = owned_.size();
                     owned_.push_back(std::make_unique<HdSeparatorRow>());
                 } else {
                     owned_.push_back(std::make_unique<HdHeaderRow>(plain_label(d.label)));
@@ -361,12 +441,14 @@ void HdTableRows::build_() {
                 break;
             case cores::OptionRow::Kind::File:
                 owned_.push_back(std::make_unique<FileRow>(*this, proto::OptionRowIndex{i}));
+                if (counted_drive(tr))
+                    owned_.push_back(std::make_unique<EjectRow>(*this, proto::OptionRowIndex{i}));
                 break;
             case cores::OptionRow::Kind::Action:
                 owned_.push_back(std::make_unique<ActionRow>(*this, proto::OptionRowIndex{i}));
                 break;
             case cores::OptionRow::Kind::Host:
-                owned_.push_back(std::make_unique<HostRow>(*this, proto::OptionRowIndex{i}));
+                owned_.push_back(host_row_(proto::OptionRowIndex{i}));
                 break;
             case cores::OptionRow::Kind::Link:
                 if (std::unique_ptr<IRow> link = link_row_(d))
@@ -378,10 +460,23 @@ void HdTableRows::build_() {
     }
     if (owned_.empty())
         return;
+    const std::size_t declared = owned_.size();
     owned_.push_back(std::make_unique<RestartRow>(*this));
-    refs_.reserve(owned_.size());
-    for (const std::unique_ptr<IRow>& row : owned_)
-        refs_.emplace_back(*row);
+    list_rows_(last_gap ? last_gap : std::optional{declared});
+}
+
+void HdTableRows::list_rows_(std::optional<std::size_t> last_gap) {
+    if (readout_)
+        readout_gap_ = std::make_unique<HdSeparatorRow>();
+    constexpr std::size_t kReadoutRows = 2;
+    refs_.reserve(owned_.size() + (readout_ ? kReadoutRows : 0));
+    for (std::size_t i = 0; i < owned_.size(); ++i) {
+        if (readout_ && last_gap == i) {
+            refs_.emplace_back(*readout_gap_);
+            refs_.emplace_back(*readout_);
+        }
+        refs_.emplace_back(*owned_[i]);
+    }
 }
 
 proto::FieldValue HdTableRows::drawn_choice_(proto::OptionRowIndex index) const {
@@ -431,7 +526,11 @@ Transition HdTableRows::open_browser_(proto::OptionRowIndex index) {
     }
     const app::OptionTable::Row& r = row_at(*table_, index);
     pending_slot_ = file_row_slot(r);
-    return ctx_.launches.browser->open(PageId::Browser, file_row_browse(r, core_dir_, *this));
+    pending_file_ = infra::opt_ref_of(r.decl->file_arm());
+    return ctx_.launches.browser->open(
+        PageId::Browser,
+        file_row_browse(r, core_dir_, {file_stem_.view(), ctx_.slot_starts, conf_gen_}, *this)
+    );
 }
 
 void HdTableRows::ask_mount_(proto::IoIndex slot, std::string_view path) {
@@ -443,27 +542,18 @@ void HdTableRows::ask_mount_(proto::IoIndex slot, std::string_view path) {
               app::UiRequest::MountImage{.index = slot, .scope = scope},
               path
           );
-    if (!landed) {
+    if (!landed)
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 void HdTableRows::ask_reset_(proto::ResetEdge edge) {
-    if (!ask_core_reset(ctx_.ui_requests, edge, conf_gen_)) {
+    if (!ask_core_reset(ctx_.ui_requests, edge, conf_gen_))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 void HdTableRows::ask_relink_(proto::FieldValue choice) {
-    if (!ask_nic_relink(ctx_.ui_requests, choice, conf_gen_)) {
+    if (!ask_nic_relink(ctx_.ui_requests, choice, conf_gen_))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 Transition HdTableRows::on_picked(const BrowserEntry& e, std::string_view path) {
@@ -472,11 +562,19 @@ Transition HdTableRows::on_picked(const BrowserEntry& e, std::string_view path) 
         refusals_.add();
         return Transition::pop();
     }
-    const app::recents::RecentsStore::ListId id = app::recents::RecentsStore::ListId::of(
-        proto::FileRowId::mount(pending_slot_)
-    );
-    if (ctx_.recents && !ctx_.recents->update(core_dir_, id, path, e.altname))
-        refusals_.add();
+    if (pending_file_) {
+        if (pending_file_->recents
+            && ctx_.recents
+            && !ctx_.recents->update(
+                file_stem_.view(),
+                app::recents::RecentsStore::ListId::of(*pending_file_->recents),
+                path,
+                e.altname
+            )) {
+            refusals_.add();
+        }
+        remember_file_pick({file_stem_.view(), ctx_.slot_starts, conf_gen_}, *pending_file_, path);
+    }
     ask_mount_(pending_slot_, path);
     return Transition::pop();
 }
@@ -488,6 +586,9 @@ Transition HdTableRows::on_cancel() {
 
 Transition HdTableRows::on_eject() {
     TASTY_SEAT_BODY(HdTableRows);
+    if (pending_file_) {
+        remember_file_pick({file_stem_.view(), ctx_.slot_starts, conf_gen_}, *pending_file_, {});
+    }
     ask_mount_(pending_slot_, {});
     return Transition::pop();
 }
@@ -535,11 +636,6 @@ RowCount HdTableOptionsPlan::pinned() const noexcept {
 infra::Tally HdTableOptionsPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdTableOptionsPlan);
     return table_.refusals().sum(save_host_.refusals());
-}
-
-infra::Tally HdTableOptionsPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdTableOptionsPlan);
-    return table_.commands_published().sum(save_host_.saves());
 }
 
 }

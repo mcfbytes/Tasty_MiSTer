@@ -33,7 +33,6 @@ public:
     std::string_view title() const override;
     std::span<const std::reference_wrapper<IRow>> rows() const override;
     infra::Tally refusals() const noexcept override;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     class ChoiceRow final : public IRow {
@@ -63,7 +62,6 @@ private:
     std::vector<ChoiceRow> rows_;
     std::vector<std::reference_wrapper<IRow>> refs_;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

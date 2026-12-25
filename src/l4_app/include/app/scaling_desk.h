@@ -29,6 +29,8 @@ public:
     [[nodiscard]] OutputSize output_size() const noexcept;
     [[nodiscard]] svc::video::OutputLines output_lines() const noexcept;
 
+    [[nodiscard]] svc::Resolution named_size() const noexcept;
+
     void set_vscale(svc::VscaleMode mode, svc::video::VscaleBorder border) noexcept;
 
     [[nodiscard]] svc::VscaleMode vscale_mode() const noexcept { return vscale_mode_; }
@@ -60,6 +62,7 @@ private:
 
     std::uint16_t scrw_ = 0;
     std::uint16_t scrh_ = 0;
+    bool pixel_repeat_ = false;
     svc::VscaleMode vscale_mode_ = svc::VscaleMode::Fit;
     svc::video::VscaleBorder vscale_border_{};
     svc::video::YcPars yc_{};

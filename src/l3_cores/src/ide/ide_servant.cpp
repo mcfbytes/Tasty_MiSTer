@@ -10,9 +10,11 @@ namespace mister::cores::ide {
 IdeServant::IdeServant(
     const IdeBus& bus,
     infra::OptRef<const svc::Vfs> vfs,
-    std::span<const svc::DiskFormatRow> formats
+    std::span<const svc::DiskFormatRow> formats,
+    infra::OptRef<proto::link::IReplySource> replies
 ) noexcept
-    : channels_(std::optional<IdeBus>{bus}, vfs, formats) {}
+    : replies_(replies),
+      channels_(std::optional<IdeBus>{bus}, vfs, formats, replies) {}
 
 MountState IdeServant::bind(proto::DiskUnit unit, std::string_view path) noexcept {
     TASTY_SEAT_BODY(IdeServant);
@@ -49,6 +51,13 @@ proto::DiskAct IdeServant::resume(std::span<std::byte, proto::kDiskActBytes> byt
     if (act.kind() == proto::DiskAct::Kind::None)
         open_.reset();
     return act;
+}
+
+infra::OptRef<const proto::link::CaptureTally> IdeServant::capture_tally() const noexcept {
+    TASTY_SEAT_BODY(IdeServant);
+    if (!replies_)
+        return {};
+    return infra::OptRef<const proto::link::CaptureTally>{replies_->tally()};
 }
 
 void IdeServant::release() noexcept {

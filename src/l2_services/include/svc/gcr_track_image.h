@@ -166,9 +166,6 @@ private:
 
         explicit Tracks(gcr::TrackTotal slots) noexcept : slots_(slots) {}
 
-        [[nodiscard]] static proto::FileOffset position_entry_(gcr::HalfTrack track) noexcept;
-        [[nodiscard]] proto::FileOffset speed_entry_(gcr::HalfTrack track) const noexcept;
-
         [[nodiscard]] std::optional<gcr::ImagePos> next_entry_past_(
             gcr::ImagePos from
         ) const noexcept;

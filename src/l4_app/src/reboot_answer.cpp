@@ -43,9 +43,7 @@ void RebootAnswer::hold_reset_once_saved_(const RebootCtx& cx) {
 }
 
 bool RebootAnswer::io_settled_(const RebootCtx& cx) const noexcept {
-    return (!storage_life_ || storage_life_->quiesced())
-        && cx.nvram.saves_drained()
-        && !window_jobs_.busy();
+    return storage_life_.quiesced() && cx.nvram.saves_drained() && !window_jobs_.busy();
 }
 
 RebootAnswer::After RebootAnswer::perform_reboot_() const noexcept {

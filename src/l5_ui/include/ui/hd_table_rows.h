@@ -4,11 +4,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "app/remembered_path.h"
+#include "cores/option_row.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -44,6 +47,8 @@ public:
         const BuildEnv& env;
 
         bool mt32_present;
+
+        infra::OptRef<IRow> readout{};
     };
 
     explicit HdTableRows(const Spec& spec);
@@ -56,8 +61,6 @@ public:
     }
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
-
-    [[nodiscard]] infra::Tally commands_published() const noexcept { return published_; }
 
     Transition on_picked(const BrowserEntry& e, std::string_view path) override;
     Transition on_cancel() override;
@@ -97,11 +100,44 @@ private:
         proto::OptionRowIndex index_;
     };
 
+    class EjectRow final : public IRow {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        EjectRow(HdTableRows& owner, proto::OptionRowIndex index) noexcept
+            : owner_(owner),
+              index_(index) {}
+
+        bool shown() const override;
+        app::hd::PageDescription::Row describe(const RowCx&) const override;
+        Transition select(const RowCx&) override;
+
+    private:
+        HdTableRows& owner_;
+        proto::OptionRowIndex index_;
+    };
+
     class HostRow final : public IRow {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
         HostRow(HdTableRows& owner, proto::OptionRowIndex index) noexcept
+            : owner_(owner),
+              index_(index) {}
+
+        app::hd::PageDescription::Row describe(const RowCx&) const override;
+        Transition select(const RowCx&) override;
+
+    private:
+        HdTableRows& owner_;
+        proto::OptionRowIndex index_;
+    };
+
+    class PicturePlaceRow final : public IRow {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        PicturePlaceRow(HdTableRows& owner, proto::OptionRowIndex index) noexcept
             : owner_(owner),
               index_(index) {}
 
@@ -146,7 +182,11 @@ private:
 
     void build_();
 
+    void list_rows_(std::optional<std::size_t> last_gap);
+
     [[nodiscard]] std::unique_ptr<IRow> link_row_(const cores::OptionRow& d) const;
+
+    [[nodiscard]] std::unique_ptr<IRow> host_row_(proto::OptionRowIndex index);
     void step_cycle_(proto::OptionRowIndex index, CycleDir dir);
     [[nodiscard]] std::string cycle_value_(proto::OptionRowIndex index) const;
     [[nodiscard]] proto::FieldValue drawn_choice_(proto::OptionRowIndex index) const;
@@ -163,13 +203,16 @@ private:
     infra::OptRef<const app::OptionTable> table_;
     proto::SubmenuNo page_;
     bool mt32_present_;
+    infra::OptRef<IRow> readout_{};
+    std::unique_ptr<IRow> readout_gap_{};
     proto::BindGeneration conf_gen_;
     std::string_view arc_[2]{};
     std::string core_dir_;
+    app::RememberedStem file_stem_{};
     proto::IoIndex pending_slot_{};
+    infra::OptRef<const cores::OptionRow::FileArm> pending_file_{};
     bool armed_ = false;
     infra::Tally refusals_{};
-    infra::Tally published_{};
     std::vector<std::unique_ptr<IRow>> owned_;
     std::vector<std::reference_wrapper<IRow>> refs_;
 };

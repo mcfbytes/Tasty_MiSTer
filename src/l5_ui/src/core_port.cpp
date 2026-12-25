@@ -8,7 +8,8 @@ namespace mister::ui {
 CorePort::CorePort(Wiring wiring) noexcept
     : wiring_(std::move(wiring)),
       occupancy_scratch_(std::make_unique<app::SlotOccupancy>()),
-      choice_scratch_(std::make_unique<app::LoadChoiceAsk>()) {}
+      choice_scratch_(std::make_unique<app::LoadChoiceAsk>()),
+      config_scratch_(std::make_unique<app::ConfigValueImage>()) {}
 
 bool CorePort::pump() noexcept {
     TASTY_SEAT_BODY(CorePort);
@@ -37,6 +38,13 @@ bool CorePort::pump() noexcept {
             moved = moved || !states_ || states_->live != f->live;
             states_ = *f;
         }
+    }
+
+    if (wiring_.config_value
+        && config_reader_.take_if_changed(*wiring_.config_value, *config_scratch_)) {
+        if (!config_)
+            config_ = std::make_unique<app::ConfigValueImage>();
+        std::swap(config_, config_scratch_);
     }
     return moved;
 }
@@ -70,6 +78,11 @@ bool CorePort::choice_unopened() const noexcept {
 bool CorePort::savestate_live() const noexcept {
     TASTY_SEAT_BODY(CorePort);
     return states_ && states_->live;
+}
+
+std::span<const std::byte> CorePort::config_value() const noexcept {
+    TASTY_SEAT_BODY(CorePort);
+    return config_ ? config_->view() : std::span<const std::byte>{};
 }
 
 }

@@ -4,6 +4,7 @@
 #include <sys/epoll.h>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 
@@ -21,6 +22,8 @@ class EpollSet {
 public:
     static constexpr int kMaxReady = 16;
 
+    enum class Interest : std::uint8_t { None, Read, Write, ReadWrite };
+
     class Event {
     public:
         [[nodiscard]] int fd() const noexcept { return ev_.data.fd; }
@@ -28,6 +31,10 @@ public:
         [[nodiscard]] bool failed() const noexcept {
             return (ev_.events & (EPOLLHUP | EPOLLERR)) != 0u;
         }
+
+        [[nodiscard]] bool readable() const noexcept { return (ev_.events & EPOLLIN) != 0u; }
+
+        [[nodiscard]] bool writable() const noexcept { return (ev_.events & EPOLLOUT) != 0u; }
 
     private:
         friend class EpollSet;
@@ -60,6 +67,8 @@ public:
 
     [[nodiscard]] static Ex<EpollSet> create() noexcept;
     [[nodiscard]] Ex<void> add(int fd) const noexcept;
+
+    [[nodiscard]] Ex<void> set_interest(int fd, Interest interest) const noexcept;
     [[nodiscard]] Ex<void> readd(int fd) const noexcept;
     void remove(int fd) const noexcept;
     [[nodiscard]] Ex<Ready> wait(infra::ParkTimeout timeout) const noexcept;

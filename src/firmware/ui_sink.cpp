@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "api_desk.h"
 #include "app/event.h"
 #include "app/event_dispatch.h"
 #include "app/identity_latch.h"
@@ -142,12 +143,16 @@ void UiSink::on(const app::Event::CoreLoaded& a, const app::Event::Head& h) {
         std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()),
         w_.ctx
     );
+    if (w_.api)
+        w_.api->on_core_loaded(h.tag);
 }
 
 void UiSink::session_over_(const app::Event::Head& h) {
     w_.mgl.on_session_over(h.tag);
     w_.video.on_session_over();
     w_.input.on_core_detached();
+    if (w_.api)
+        w_.api->on_session_over(h.tag);
 }
 
 void UiSink::on(const app::Event::SessionFailed& a, const app::Event::Head& h) {
@@ -163,6 +168,8 @@ void UiSink::on(const app::Event::SessionEnded& a, const app::Event::Head& h) {
 
 void UiSink::on(const app::Event::SessionAdvisory& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
+    if (w_.api)
+        w_.api->on_advisory(a.why);
 }
 
 void UiSink::on(const app::Event::RamImageDeclined& a, const app::Event::Head& h) {
@@ -173,16 +180,24 @@ void UiSink::on(const app::Event::RequestRefused& a, const app::Event::Head& h) 
     w_.trace.record(a, h);
     w_.mgl.on_request_refused(h.tag, a.why);
     w_.menu.on_request_refused(h.tag, w_.ctx);
+    if (w_.api)
+        w_.api->on_request_refused(h.tag, a.why);
 }
 
 void UiSink::on(const app::Event::RequestDone& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
+    w_.mgl.on_request_done(h.tag);
     w_.menu.on_request_done(h.tag, static_cast<std::int64_t>(std::time(nullptr)), w_.ctx);
+    if (w_.api)
+        w_.api->on_request_done(h.tag);
 }
 
 void UiSink::on(const app::Event::MountRefused& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
+    w_.mgl.on_item_failed(h.tag, Errc::mount_failed);
     w_.menu.on_mount_refused(a.reason, w_.ctx);
+    if (w_.api)
+        w_.api->on_mount_refused(h.tag, a);
 }
 
 void UiSink::on(const app::Event::LoadForecast& a, const app::Event::Head& h) {
@@ -212,7 +227,11 @@ void UiSink::on(const app::Event::RescueAnswered& a, const app::Event::Head& h) 
 
 void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
+    if (a.id == app::InfoId::ImageMountFailed)
+        w_.mgl.on_item_failed(h.tag, Errc::mount_failed);
     w_.menu.on_info(a.id, w_.ctx);
+    if (w_.api)
+        w_.api->on_info(h.tag, a.id);
 }
 
 void UiSink::on(const app::Event::ProgressUpdate& a, const app::Event::Head& h) {

@@ -48,6 +48,9 @@ public:
 
     void bind(Instant now) noexcept override;
     void key(svc::EvdevCode code, bool pressed, Instant now) noexcept override;
+
+    void use_keys(KeyUse) noexcept override { TASTY_SEAT_BODY(KartController); }
+
     void mouse(proto::MouseDelta delta, proto::MouseButtons buttons, Instant now) noexcept override;
     void controller_word(hal::LinkWord word, Instant now) noexcept override;
     void option(OptionTag tag, proto::FieldValue choice) noexcept override;

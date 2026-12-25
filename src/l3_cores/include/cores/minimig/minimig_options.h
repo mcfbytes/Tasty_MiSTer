@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "cores/minimig/drive_count.h"
 #include "cores/minimig/io_frame_sink.h"
 #include "cores/minimig/io_frame_sink_op.h"
 #include "cores/minimig/minimig_config.h"
@@ -110,6 +111,12 @@ public:
     void set_cd_hardware(bool present) noexcept { cd_hardware_ = present; }
 
     [[nodiscard]] bool cd_hardware() const noexcept { return cd_hardware_; }
+
+    [[nodiscard]] Ex<void> apply_drives(DriveCount drives, MinimigConfig& cfg, IoFrameSink& frames);
+
+    [[nodiscard]] std::optional<MinimigConfig::Drive> cd_switch(
+        proto::OptionRowIndex row
+    ) const noexcept;
 
 private:
     [[nodiscard]] std::optional<proto::FieldValue> current_(

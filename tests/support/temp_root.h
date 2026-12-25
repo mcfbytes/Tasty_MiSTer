@@ -62,6 +62,15 @@ namespace detail {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
+[[nodiscard]] inline bool mount_stand_in_drive(const std::string& media) {
+    std::error_code ec;
+    std::filesystem::create_directories(media, ec);
+    if (ec)
+        return false;
+    std::filesystem::create_directory_symlink("/proc", media + "/usb0", ec);
+    return !ec;
+}
+
 class TempRoot {
 public:
     explicit TempRoot(std::string_view stem) {

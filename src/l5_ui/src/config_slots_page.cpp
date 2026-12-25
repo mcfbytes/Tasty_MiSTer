@@ -49,7 +49,9 @@ RowCount ConfigSlotsPage::slot_count() const noexcept {
 bool ConfigSlotsPage::selectable(cores::ConfigSlot slot) const noexcept {
     if (!slot_count().contains(app::row_of(slot)))
         return false;
-    if (mode_ == Mode::Save || slot == cores::kStartupSlot)
+    if (mode_ == Mode::Save)
+        return true;
+    if (slot == cores::kStartupSlot && !table_->rules.startup_needs_file)
         return true;
     return table_->exists.contains(slot);
 }
@@ -69,17 +71,16 @@ void ConfigSlotsPage::on_enter(PageContext& ctx) {
             m = m.with(i);
     }
     mask_ = m.with(row_after(slot_count()));
+    if (!mask_.contains(sel_))
+        sel_ = mask_.lowest().value_or(sel_);
 }
 
 void ConfigSlotsPage::ask_slot(cores::ConfigSlot slot) {
     const bool landed = mode_ == Mode::Load
         ? push_ask(asks_, app::UiRequest::LoadCoreConfig{.slot = slot, .scope = {drawn_}})
         : push_ask(asks_, app::UiRequest::SaveCoreConfig{.slot = slot, .scope = {drawn_}});
-    if (!landed) {
+    if (!landed)
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 std::optional<cores::ConfigSlot> ConfigSlotsPage::slot_at(OsdRow row) const noexcept {
@@ -119,7 +120,8 @@ std::string ConfigSlotsPage::row_text(OsdRow at) const {
 
     if (!selectable(*slot))
         return "  ";
-    return std::string{"  "} + std::string(table_->preview[*slot].view());
+    const std::string_view preview = table_->preview[*slot].view();
+    return std::string{"  "} + std::string(preview.empty() ? table_->rules.empty_text : preview);
 }
 
 bool ConfigSlotsPage::walk(PageWalk& out) const {
@@ -222,7 +224,7 @@ bool ConfigSlotsPage::walk(PageWalk& out) const {
 
 Transition ConfigSlotsPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(ConfigSlotsPage);
-    if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Left | UiEvent::Back})) {
+    if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Left})) {
         return Transition::pop();
     }
     if (!ev.buttons.intersects({UiEvent::Select}))
@@ -236,7 +238,8 @@ Transition ConfigSlotsPage::handle(const UiEvent& ev) {
         return Transition{};
     }
     ask_slot(*sel.slot);
-    return Transition::close_all();
+    return mode_ == Mode::Save && table_->rules.save_returns ? Transition::pop()
+                                                             : Transition::close_all();
 }
 
 }

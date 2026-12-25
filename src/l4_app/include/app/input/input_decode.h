@@ -33,6 +33,7 @@
 #include "app/input/input_epoll.h"
 #include "app/input/joy_menu_chords.h"
 #include "app/input/key_focus.h"
+#include "app/input/menu_claim.h"
 #include "app/input/key_router.h"
 #include "app/input/ps2_egress.h"
 #include "app/input/rumble_players_cell.h"
@@ -281,6 +282,8 @@ private:
 
     void serve_sink_() noexcept;
 
+    void expect_maps_() noexcept;
+
     void take_options_() noexcept;
 
     void publish_held_keys_() noexcept;
@@ -321,6 +324,7 @@ private:
 
     KeyFocus focus_ = KeyFocus::Core;
     InputDecodeTally tally_{};
+    MenuClaim menu_claim_;
     RumbleRelay rumble_;
     infra::OptRef<const RumbleLevelsCell> rumble_levels_;
     RumbleLevelsCell::Reader rumble_levels_reader_{};
@@ -330,6 +334,8 @@ private:
     const CoreInputCell& core_facts_;
     CoreInputCell::Reader core_facts_reader_{};
     CoreInputFacts core_facts_scratch_{};
+    CoreInputCell::Reader maps_reader_{};
+    CoreInputFacts maps_scratch_{};
 
     std::array<std::unique_ptr<cores::IInputSink>, infra::ordinal(cores::InputSinkId::kCount)>
         sinks_{};

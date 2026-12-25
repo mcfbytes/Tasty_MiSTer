@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "hal/video_out_decl.h"
 #include "handoff_root.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -49,7 +50,12 @@ Residents::Residents(
       fifo{device.open_cmd_fifo(plat, router)},
       zone_watch{os::HostProbePaths{}.zone_file, w.zone_kick},
       zone_follow{w.zone_kick},
-      host_vitals{device.parts().wires.host_vitals.server(), plat.vfs.root_path()},
+      host_vitals{
+          device.parts().wires.host_vitals.server(),
+          plat.vfs.root_path(),
+          os::HostProbePaths{},
+          hal::transmitter_buses(plat.video, ERR_SITE()).value_or(std::nullopt)
+      },
       diag_sampler{
           DiagSampler::Wiring{
               .stats = plat.stats,
@@ -91,6 +97,7 @@ void Residents::open(const BootParts& plat) noexcept {
     face->open();
     device.open_wires(plat);
     face->route_pages_to(router);
+    face->lend_to_api(shots, replay.status());
     front->open_seat_fds(device);
 }
 
@@ -151,6 +158,7 @@ std::optional<UiMain> Residents::make_ui_main(const MainCx& cx, xthread::ParkFds
             .recorder = rec.recorder_,
             .launcher_screen = face_parts.launcher_screen,
             .terminal = face_parts.terminal,
+            .api_desk = face_parts.api_desk,
             .ui_round = face_parts.ui_round,
             .menu_keys = infra::OptRef<app::input::MenuKeyInbox>{device.menu_keys()},
             .link_rx = device.ui_rx(),

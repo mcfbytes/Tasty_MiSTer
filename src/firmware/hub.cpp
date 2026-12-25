@@ -55,18 +55,25 @@ Hub::~Hub() {
     p.session.owner.retire_lw_at_exit();
 }
 
-void Hub::latch_boot_config() noexcept {
+Ex<void> Hub::latch_boot_config() noexcept {
     const DeviceBlock::Parts p = residents_.device.parts();
 
     auto c = std::make_unique<svc::ConfigSnapshot>();
     if (p.cells.config.sample_into(*c) == 0)
         c = std::make_unique<svc::ConfigSnapshot>();
+    return latch_config(*c);
+}
 
-    residents_.latch(*c);
+Ex<void> Hub::latch_config(const svc::ConfigSnapshot& c) noexcept {
+
+    residents_.latch(c);
+    if (auto opened = ground_.verdict.result(); !opened)
+        return opened;
     const MainCx cx{ground_, wires_};
     mains_->latch(cx, residents_);
 
     residents_.device.serve_pauses(mains_->pause_seats());
+    return {};
 }
 
 }

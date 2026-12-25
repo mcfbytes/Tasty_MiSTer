@@ -133,8 +133,8 @@ app::LinkSessionParts::Services DiscIoBlock::services(
         .discs = discs_,
         .window_jobs = window_jobs_,
         .save_backends = save_backends_,
-        .storage_life = infra::OptRef<svc::IStorageLifecycle>{wires_.storage_},
-        .disc_backend = infra::OptRef<svc::IStorageBackend>{disc_store_},
+        .storage_life = wires_.storage_,
+        .disc_backend = disc_store_,
     };
 }
 

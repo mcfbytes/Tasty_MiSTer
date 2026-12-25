@@ -31,6 +31,7 @@ inline constexpr auto kPs2StreamFacts = std::to_array<Ps2StreamFacts>({
     {.stream = Ps2Stream::MousePacket, .opcode = UioOp::Mouse, .framing = Ps2Framing::LePairs},
     {.stream = Ps2Stream::MouseReply, .opcode = UioOp::Mouse, .framing = Ps2Framing::ReplyBytes},
     {.stream = Ps2Stream::MouseBytes, .opcode = UioOp::Mouse, .framing = Ps2Framing::Bytes},
+    {.stream = Ps2Stream::PictureKey, .opcode = UioOp::KbdOsd, .framing = Ps2Framing::Bytes},
 });
 
 consteval bool ps2_stream_facts_are_ordinal() {

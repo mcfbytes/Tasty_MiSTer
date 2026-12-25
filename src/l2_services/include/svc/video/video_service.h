@@ -36,9 +36,6 @@ public:
     VideoService& operator=(const VideoService&) = delete;
 
     explicit VideoService(Wiring w, adv7513::Io io) noexcept;
-    [[nodiscard]] static VideoService create(Wiring w, adv7513::Io io);
-
-    [[nodiscard]] static VideoService create();
 
     [[nodiscard]] Ex<video_timing::ParsedMode> parse_mode(std::string_view spec) const;
 

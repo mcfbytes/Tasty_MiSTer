@@ -74,8 +74,8 @@ PageFacts BootcorePage::facts() const {
     PageFacts f{};
     f.has_title_strip = false;
     f.keys = PageKeys::Below;
-    f.allows_popups = true;
     f.wake_every_round = true;
+    f.outlives_root = true;
     return f;
 }
 
@@ -98,9 +98,18 @@ Transition BootcorePage::on_tick(PageContext& ctx) {
     TASTY_SEAT_BODY(BootcorePage);
     if (!countdown_.armed() && !countdown_.loading())
         return Transition::pop();
+    read_time_left_(ctx);
+    return Transition{};
+}
+
+void BootcorePage::on_enter(PageContext& ctx) {
+    TASTY_SEAT_BODY(BootcorePage);
+    read_time_left_(ctx);
+}
+
+void BootcorePage::read_time_left_(const PageContext& ctx) noexcept {
     if (ctx.clock)
         left_ = countdown_.remaining(ctx.clock->now()).value_or(left_.zero());
-    return Transition{};
 }
 
 void BootcorePage::render(OsdRenderer& out) const {

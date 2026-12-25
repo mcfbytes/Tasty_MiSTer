@@ -25,8 +25,10 @@ class IdentityLatch;
 class InfoSink;
 class CheatStore;
 class NameConfig;
+class PicturePlaceDesk;
 class UiRequestRing;
 class VideoFilterDesk;
+class VideoPump;
 }
 
 namespace mister::app::recents {
@@ -107,6 +109,10 @@ struct PageContext {
 
     infra::OptRef<app::VideoFilterDesk> filters{};
     infra::OptRef<app::AudioPump> audio{};
+
+    infra::OptRef<app::VideoPump> video{};
+
+    infra::OptRef<app::PicturePlaceDesk> picture{};
 
     infra::OptRef<app::InfoSink> info{};
 

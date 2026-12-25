@@ -5,7 +5,6 @@
 #include <optional>
 
 #include "infra/error.h"
-#include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "proto/build_generation.h"
 #include "proto/link/frame_pad_encoder.h"
@@ -28,11 +27,6 @@ public:
 
     InputEmitter(const InputEmitter&) = delete;
     InputEmitter& operator=(const InputEmitter&) = delete;
-
-    void set_joy_mask(PlayerIndex player, JoyMask mask) noexcept;
-    JoyMask joy_mask(PlayerIndex player) const noexcept;
-    void set_autofire_mask(PlayerIndex player, JoyMask mask) noexcept;
-    JoyMask autofire_mask(PlayerIndex player) const noexcept;
 
     proto::link::JoystickPort& joysticks() noexcept { return joy_; }
 
@@ -70,8 +64,6 @@ public:
         proto::StickPos pos
     );
 
-    [[nodiscard]] Ex<unsigned> service_joysticks(proto::ILinkFrame& frame, bool local_walk = true);
-
 private:
     [[nodiscard]] proto::ILinkPadEncoder& route() noexcept {
         if (relay_)
@@ -99,42 +91,6 @@ private:
     std::optional<proto::link::RelayPadEncoder> relay_{};
     bool gated_ = false;
     infra::Tally relay_seq_{};
-
-    class PlayerMasks {
-        TASTY_SEAT_RESIDENT(RT);
-
-    public:
-        [[nodiscard]] JoyMask joy() const noexcept { return joy_; }
-
-        [[nodiscard]] JoyMask autofire() const noexcept { return autofire_; }
-
-        void set_joy(JoyMask mask) noexcept {
-            if (!(mask == joy_))
-                zero_armed_ = true;
-            joy_ = mask;
-        }
-
-        void set_autofire(JoyMask mask) noexcept {
-            if (!(mask == autofire_))
-                zero_armed_ = true;
-            autofire_ = mask;
-        }
-
-        [[nodiscard]] JoyMask composed() const noexcept;
-
-        [[nodiscard]] proto::PadMasks pad() const noexcept;
-
-        [[nodiscard]] bool zero_armed() const noexcept { return zero_armed_; }
-
-        void disarm() noexcept { zero_armed_ = false; }
-
-    private:
-        JoyMask joy_{};
-        JoyMask autofire_{};
-        bool zero_armed_ = true;
-    };
-
-    infra::IndexedArray<PlayerMasks, kMaxPlayers, PlayerIndex> masks_{};
 };
 
 }

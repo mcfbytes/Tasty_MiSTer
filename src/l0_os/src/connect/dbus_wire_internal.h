@@ -31,6 +31,8 @@ inline constexpr char kDictClose = '}';
 inline constexpr WireU8 kLittleEndianMarker{0x6c};
 inline constexpr WireU8 kBigEndianMarker{0x42};
 
+inline constexpr WireU8 kInvalidFieldCode{0};
+
 [[nodiscard]] constexpr std::optional<std::endian> byte_order_of(WireU8 marker) noexcept {
     if (marker == kLittleEndianMarker)
         return std::endian::little;
@@ -85,6 +87,18 @@ inline constexpr WireU8 kBigEndianMarker{0x42};
             return false;
     }
 }
+
+struct ContainerDepth {
+    enum : std::uint8_t { kMax = 64 };
+
+    std::uint8_t v = 0;
+
+    [[nodiscard]] constexpr std::optional<ContainerDepth> deeper() const noexcept {
+        if (v == kMax)
+            return std::nullopt;
+        return ContainerDepth{static_cast<std::uint8_t>(v + 1)};
+    }
+};
 
 [[nodiscard]] bool signature_valid(std::string_view signature, bool allow_sequence) noexcept;
 [[nodiscard]] bool single_complete_type(std::string_view signature) noexcept;

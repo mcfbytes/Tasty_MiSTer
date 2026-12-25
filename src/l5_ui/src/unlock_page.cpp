@@ -11,6 +11,7 @@
 #include "infra/opt_ref.h"
 #include "os/clock.h"
 #include "proto/types.h"
+#include "ui/centre_in.h"
 #include "ui/draw_classic.h"
 #include "ui/key_decoder.h"
 #include "ui/menu_lock.h"
@@ -72,8 +73,7 @@ bool UnlockPage::walk(PageWalk& out) const {
     const LockStepCount taken = lock_.progress();
     FixedStr<kClassicRowCap, StrFit::Clip> dots{};
     FixedStr<kClassicRowCap, StrFit::Clip> hd_dots{};
-    constexpr std::uint32_t kSides = 2;
-    const proto::OsdColCount margin = (kDotSpan - total.cells()) / kSides;
+    const proto::OsdColCount margin = CentreIn{kDotSpan}.before(total.cells());
     for (proto::OsdCol col{}; margin.covers(col); col += proto::OsdColCount{1})
         (void)dots.append(kBlank);
     for (LockStepCount step{}; step < total; step += LockStepCount{1}) {

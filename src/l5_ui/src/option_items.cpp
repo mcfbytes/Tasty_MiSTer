@@ -161,6 +161,10 @@ std::string compose_slot(const OptionItem& it, std::string_view verb) {
     return std::string{verb} + ext;
 }
 
+std::string held_slot(const OptionItem& it, std::string_view held) {
+    return " " + it.label + " " + std::string{held};
+}
+
 bool pulse_one_bit(const OptionItem& it, IOptionHost& host) {
     if (it.bits.width != 1) {
         host.refuse();
@@ -359,6 +363,8 @@ BrowserSession::Request ImageItem::on_shape_browse(
         if (s.index == ioctl_index)
             opens_zip = s.opens_zip;
     req.scan.no_zip = f.image_no_zip && !opens_zip;
+
+    req.lone_start_opens_parent = f.image_no_zip && !req.policy.saves_home;
     req.policy.eject_on_backspace = true;
     return req;
 }
@@ -367,8 +373,8 @@ OptionItem::Carry FileItem::on_build(const Source& in, const BuildEnv&) {
     return build_slot(*this, in, io_index_after(in.taken));
 }
 
-std::string FileItem::on_compose(const Look&) const {
-    return compose_slot(*this, " Load *.");
+std::string FileItem::on_compose(const Look& look) const {
+    return look.held.empty() ? compose_slot(*this, " Load *.") : held_slot(*this, look.held);
 }
 
 std::optional<app::hd::PageDescription::Row> FileItem::on_describe(const Look&) const {
@@ -388,8 +394,8 @@ OptionItem::Carry ImageItem::on_build(const Source& in, const BuildEnv&) {
     return build_slot(*this, in, proto::IoIndex{});
 }
 
-std::string ImageItem::on_compose(const Look&) const {
-    return compose_slot(*this, " Mount *.");
+std::string ImageItem::on_compose(const Look& look) const {
+    return look.held.empty() ? compose_slot(*this, " Mount *.") : held_slot(*this, look.held);
 }
 
 std::optional<app::hd::PageDescription::Row> ImageItem::on_describe(const Look&) const {
@@ -770,7 +776,7 @@ Transition ExitItem::on_select(IOptionHost&) const {
 }
 
 Transition ExitItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
-    return page == proto::kRootSubmenu ? Transition::leave() : Transition::pop();
+    return Transition{};
 }
 
 }

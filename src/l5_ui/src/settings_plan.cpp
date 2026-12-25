@@ -71,12 +71,12 @@ constexpr std::array<std::string_view, 2> kMainMenuBody{
     "to the main menu?"
 };
 constexpr std::array<std::string_view, 2> kUseUsbBody{
-    "Use the USB drive as storage",
-    "from the next start?"
+    "Use the USB drive as storage?",
+    "Closes any game and restarts MiSTer."
 };
 constexpr std::array<std::string_view, 2> kUseSdBody{
-    "Use the SD card as storage",
-    "from the next start?"
+    "Use the SD card as storage?",
+    "Closes any game and restarts MiSTer."
 };
 constexpr std::array<std::string_view, 2> kYesNo{"Yes", "No"};
 constexpr RowIndex kYes{0};
@@ -86,7 +86,8 @@ constexpr std::string_view kReloadHelp = "Loads the running core again from its 
 constexpr std::string_view kRestartMenuHelp = "Not implemented yet. Use Reboot instead.";
 constexpr std::string_view kRebootHelp = "Restarts the whole box, as a power cycle does.";
 constexpr std::string_view kMainMenuHelp = "Closes the game and loads the Menu core.";
-constexpr std::string_view kStorageHelp = "The drive the next start uses. Applies after a restart.";
+constexpr std::string_view
+    kStorageHelp = "The drive that holds the games and cores. Changing it restarts MiSTer.";
 constexpr std::string_view kBootSwitchesHelp = "Set by files on the card. Read-only here.";
 constexpr std::string_view kLockNowHelp = "Locks the menu until the unlock sequence is entered.";
 constexpr std::string_view
@@ -1284,6 +1285,18 @@ std::optional<app::StorageDevice> SettingsPlan::StorageDeviceRow::next_() const 
     return plan_.ctx_.status_port->services()->next_storage;
 }
 
+std::optional<app::StorageDevice> SettingsPlan::StorageDeviceRow::other_() const {
+    TASTY_SEAT_BODY(StorageDeviceRow);
+    const std::optional<app::StorageDevice> next = next_();
+    if (!next)
+        return std::nullopt;
+    if (*next == app::StorageDevice::Usb)
+        return app::StorageDevice::SdCard;
+    if (!plan_.ctx_.sys.usb_mounted)
+        return std::nullopt;
+    return app::StorageDevice::Usb;
+}
+
 bool SettingsPlan::StorageDeviceRow::shown() const {
     TASTY_SEAT_BODY(StorageDeviceRow);
     return plan_.ctx_.launches.confirm.has_value();
@@ -1294,9 +1307,8 @@ Row SettingsPlan::StorageDeviceRow::describe(const RowCx&) const {
     Row r{};
     r.kind = RowKind::Value;
     (void)r.label.assign(label_);
-    r.marks = r.marks.with(app::hd::RowMarks::Mark::Reboot);
     const std::optional<app::StorageDevice> next = next_();
-    r.enabled = next.has_value();
+    r.enabled = other_().has_value();
     if (next)
         (void)r.value.assign(*next == app::StorageDevice::Usb ? kUsbWord : kSdWord);
     return r;
@@ -1304,15 +1316,15 @@ Row SettingsPlan::StorageDeviceRow::describe(const RowCx&) const {
 
 Transition SettingsPlan::StorageDeviceRow::select(const RowCx&) {
     TASTY_SEAT_BODY(StorageDeviceRow);
-    const std::optional<app::StorageDevice> next = next_();
-    if (!next || !plan_.ctx_.launches.confirm) {
+    const std::optional<app::StorageDevice> other = other_();
+    if (!other || !plan_.ctx_.launches.confirm) {
         plan_.refusals_.add();
         return Transition{};
     }
     ConfirmPage::Spec ask{};
     ask.title = label_;
-    ask.body = *next == app::StorageDevice::SdCard ? std::span<const std::string_view>{kUseUsbBody}
-                                                   : std::span<const std::string_view>{kUseSdBody};
+    ask.body = *other == app::StorageDevice::Usb ? std::span<const std::string_view>{kUseUsbBody}
+                                                 : std::span<const std::string_view>{kUseSdBody};
     ask.choices = kYesNo;
     ask.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
     ask.initial = kOnNo;
@@ -1323,16 +1335,18 @@ Transition SettingsPlan::StorageDeviceRow::on_confirm(RowIndex choice) {
     TASTY_SEAT_BODY(StorageDeviceRow);
     if (choice != kYes)
         return Transition::pop();
-    const std::optional<app::StorageDevice> next = next_();
-    if (!next) {
+    const std::optional<app::StorageDevice> other = other_();
+    if (!other) {
         plan_.refusals_.add();
         return Transition::pop();
     }
-    const app::StorageDevice other = *next == app::StorageDevice::Usb ? app::StorageDevice::SdCard
-                                                                      : app::StorageDevice::Usb;
-    if (!push_ask(plan_.ctx_.ui_requests, app::UiRequest::SetStorageDevice{.device = other}))
+    if (plan_.ctx_.settings && !plan_.ctx_.settings->edits_sent_first()) {
         plan_.refusals_.add();
-    return Transition::pop();
+        return Transition{};
+    }
+    if (!push_ask(plan_.ctx_.ui_requests, app::UiRequest::SetStorageDevice{.device = *other}))
+        plan_.refusals_.add();
+    return Transition::close_all();
 }
 
 Transition SettingsPlan::LoadAction::on_yes() {

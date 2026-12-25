@@ -10,6 +10,7 @@
 #include "boards/agilex5/agilex5_settled_load.h"
 #include "hal/board_profile.h"
 #include "hal/fact_field.h"
+#include "hal/load_refusal.h"
 #include "hal/posted_pair.h"
 #include "infra/decimal_text.h"
 #include "infra/prelude.h"
@@ -34,7 +35,8 @@ Bridges::Bridges(
     const os::IFbdevProbe& probe,
     const os::IClock& clock,
     os::IDelay& delay,
-    os::ISystemReset& reset
+    os::ISystemReset& reset,
+    hal::ILoadRefusalSink& refusals
 ) noexcept
     : row_(row),
       programmer_(programmer),
@@ -45,7 +47,8 @@ Bridges::Bridges(
       probe_(probe),
       clock_(clock),
       delay_(delay),
-      reset_(reset) {}
+      reset_(reset),
+      refusals_(refusals) {}
 
 Bridges::~Bridges() {
 
@@ -84,6 +87,7 @@ Ex<void> Bridges::pre_program() {
             "agilex5: a tier view is still out (%s); the load is refused\n",
             views_.text().c_str()
         );
+        refusals_.refused(hal::LoadRefusal::ViewOut);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     }
 
@@ -220,7 +224,7 @@ bool Bridges::advance_memory_() noexcept {
             break;
         case CramState::Pending:
             if (calibration_.expired(clock_))
-                memory_ = FabricMemory::Failed;
+                memory_ = FabricMemory::TimedOut;
             break;
     }
     return memory_ != FabricMemory::Calibrating;
@@ -362,6 +366,7 @@ Ex<void> Bridges::leave_(const char* going_on, OnStuck on_stuck, AfterLeave afte
                     stderr,
                     "agilex5: the scan-out block did not idle; the load is refused\n"
                 );
+                refusals_.refused(hal::LoadRefusal::ScanoutNotIdle);
                 return std::unexpected(idle.error());
             }
             std::fprintf(
@@ -381,6 +386,7 @@ Ex<void> Bridges::leave_(const char* going_on, OnStuck on_stuck, AfterLeave afte
                 "refused and the entered marker kept\n",
                 infra::DecimalText{ShellBounds::kDdrIdleBound.count()}.c_str()
             );
+            refusals_.refused(hal::LoadRefusal::DdrNotIdle);
             return std::unexpected(idle.error());
         }
         std::fprintf(
@@ -447,6 +453,7 @@ void Bridges::end_on_foreign_fabric_() const noexcept {
         "agilex5: the fabric changed under this process (token or state); it is not "
         "touched again\n"
     );
+    refusals_.refused(hal::LoadRefusal::ForeignFabric);
     fatal(
         Error{Errc::bridge_state, ERR_SITE(), 0},
         "agilex5::Bridges: a foreign load replaced the fabric"
@@ -477,16 +484,15 @@ Ex<hal::ReachLend> Bridges::lend() {
         end_on_foreign_fabric_();
     if (memory_ == FabricMemory::Calibrating && !advance_memory_())
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
-    if (memory_ == FabricMemory::Failed) {
-        std::fprintf(stderr, "agilex5: the link pair is not lent: core RAM failed to calibrate\n");
-        return std::unexpected(Error{Errc::fabric_memory, ERR_SITE(), 0});
-    }
+    if (memory_ == FabricMemory::Failed || memory_ == FabricMemory::TimedOut)
+        return std::unexpected(refuse_memory_());
     if (run_ == Run::Stuck) {
         std::fprintf(
             stderr,
             "agilex5: the link pair is not lent: an earlier grant's DDR master never idled "
             "after RUN 0; the entry ends linkless, the entered marker kept\n"
         );
+        refusals_.refused(hal::LoadRefusal::DdrNotIdle);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     }
     if (run_ == Run::Low) {
@@ -507,6 +513,7 @@ Ex<hal::ReachLend> Bridges::lend() {
                 code_of(w.error().error).c_str(),
                 infra::DecimalText{w.error().error.detail}.c_str()
             );
+            refusals_.refused(hal::LoadRefusal::MarkerNotWritten);
             return std::unexpected(w.error().error);
         }
         marked_ = true;
@@ -517,6 +524,26 @@ Ex<hal::ReachLend> Bridges::lend() {
     if (!lent)
         return std::unexpected(pair->reach().refusal(Errc::bad_format, ERR_SITE()));
     return *lent;
+}
+
+Error Bridges::refuse_memory_() const noexcept {
+    if (memory_ == FabricMemory::Failed) {
+        std::fprintf(
+            stderr,
+            "agilex5: the link pair is not lent: core RAM failed to calibrate "
+            "(the shell's FAIL bit)\n"
+        );
+        refusals_.refused(hal::LoadRefusal::CoreRamFailed);
+    } else {
+        std::fprintf(
+            stderr,
+            "agilex5: the link pair is not lent: core RAM raised neither READY nor FAIL "
+            "within %s ms\n",
+            infra::DecimalText{ShellBounds::kCalibrationBound.count()}.c_str()
+        );
+        refusals_.refused(hal::LoadRefusal::CoreRamTimeout);
+    }
+    return Error{Errc::fabric_memory, ERR_SITE(), 0};
 }
 
 void Bridges::withdraw() noexcept {
@@ -568,6 +595,7 @@ Ex<void> Bridges::stop_inherited_() noexcept {
             static_cast<int>(dir.size()),
             dir.data()
         );
+        refusals_.refused(hal::LoadRefusal::MarkersUnreadable);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     }
     if (scan.markers().empty()) {
@@ -623,6 +651,7 @@ Ex<void> Bridges::stop_inherited_() noexcept {
             "agilex5: a load was attempted since a core of ours was entered and did not "
             "settle on operating; the load is refused and the marker kept\n"
         );
+        refusals_.refused(hal::LoadRefusal::LaterLoadUnsettled);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     }
     for (const MarkerScan::Found& f : scan.markers())
@@ -640,30 +669,31 @@ Ex<void> Bridges::run_stop_(
     const char* guard
 ) noexcept {
     const char* const why = guard != nullptr ? guard : "same load";
-    const auto refuse = [why](const char* step) -> Ex<void> {
+    const auto refuse = [this, why](const char* step, hal::LoadRefusal reason) -> Ex<void> {
         std::fprintf(
             stderr,
             "agilex5: the inherited stop (%s) refused the load at %s; the marker kept\n",
             why,
             step
         );
+        refusals_.refused(reason);
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     };
     const SettledLoad read = read_settled(programmer_.loader(), delay_);
     const CoreWitness witness = read.witness(programmer_.loader());
     if (witness == CoreWitness::None)
-        return refuse("the manager's state");
+        return refuse("the manager's state", hal::LoadRefusal::InheritedUnproven);
     if (witness == CoreWitness::BootCoreUnknown)
         report_unknown_state(programmer_.loader());
     auto proof = reach_.attest(Inherited{read});
     if (!proof)
-        return refuse("the mint");
+        return refuse("the mint", hal::LoadRefusal::InheritedUnproven);
     auto lw = map_shell_(*proof, hal::ProvenLw::Span::ThroughBlock);
     if (!lw)
-        return refuse("the map");
+        return refuse("the map", hal::LoadRefusal::InheritedUnproven);
     const auto page = lw->block().view<ShellPage>(0u);
     if (!page)
-        return refuse("the map");
+        return refuse("the map", hal::LoadRefusal::InheritedUnproven);
     if (ShellPort::magic(*page) != ShellWords::kMagic) {
         remove_all_(markers);
         std::fprintf(
@@ -677,7 +707,10 @@ Ex<void> Bridges::run_stop_(
     const auto found = ShellWords::map_generation(ShellPort::gen(*page));
     const auto map = found ? map_of(maps_, *found) : std::nullopt;
     if (!map)
-        return refuse("SHELL_GEN (a map generation this host does not know)");
+        return refuse(
+            "SHELL_GEN (a map generation this host does not know)",
+            hal::LoadRefusal::InheritedUnproven
+        );
     for (const MarkerScan::Found& f : markers) {
         if (f.marker && !(f.marker->map == map->gen)) {
             std::fprintf(
@@ -692,7 +725,7 @@ Ex<void> Bridges::run_stop_(
     const ShellPort port{*page, *map};
 
     if (port.caps().intersects(ShellWords::kCapHdmi) && !idle_inherited_block_(*proof))
-        return refuse("the scan-out block's idle");
+        return refuse("the scan-out block's idle", hal::LoadRefusal::ScanoutNotIdle);
     if (auto idle = port.stop_ddr(delay_); !idle) {
         std::fprintf(
             stderr,
@@ -701,6 +734,7 @@ Ex<void> Bridges::run_stop_(
             why,
             infra::DecimalText{ShellBounds::kDdrIdleBound.count()}.c_str()
         );
+        refusals_.refused(hal::LoadRefusal::DdrNotIdle);
         return std::unexpected(idle.error());
     }
     remove_all_(markers);

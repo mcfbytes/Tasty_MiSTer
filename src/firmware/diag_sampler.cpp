@@ -4,6 +4,8 @@
 #include "infra/wired_end.h"
 #include "rt_evidence.h"
 #include "infra/seat.h"
+#include "infra/errno.h"
+#include "infra/xthread/diag_log_trim.h"
 #include "rtstats_format.h"
 #include "os/vm_status.h"
 
@@ -180,6 +182,7 @@ void DiagSampler::sample(bool stopping) noexcept {
     diag_stats_.drains.add();
 
     if (diag_.is_open()) {
+        bound_diag_();
 
         if (diag_ask_)
             diag_ask_->publish(diag_stats_.drains.get());
@@ -249,6 +252,21 @@ void DiagSampler::sample(bool stopping) noexcept {
     shots_.drain();
 }
 
+void DiagSampler::bound_diag_() noexcept {
+    const Ex<infra::ByteCount> cut = xthread::DiagLogTrim::run(diag_, xthread::kDiagLogBound);
+    if (cut || diag_trim_refused_)
+        return;
+    diag_trim_refused_ = true;
+    const std::string_view why = infra::errc_name(cut.error().code).value_or("unnamed");
+    std::fprintf(
+        stderr,
+        "cannot trim the diag log: %.*s, detail %u\n",
+        static_cast<int>(why.size()),
+        why.data(),
+        unsigned{cut.error().detail}
+    );
+}
+
 void DiagSampler::answer() noexcept {
     if (diag_.is_open()) {
         traces_.drain(diag_seq_);
@@ -258,6 +276,8 @@ void DiagSampler::answer() noexcept {
             render_records(RecordReason::Cmd);
         }
     }
+    if (input_build_)
+        (void)input_build_->rebind_on_core();
     shots_.drain();
 }
 

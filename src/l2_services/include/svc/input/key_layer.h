@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -62,6 +63,10 @@ public:
 
     [[nodiscard]] bool remapped() const noexcept { return remap_.has_value(); }
 
+    [[nodiscard]] bool rewrites() const noexcept {
+        return remap_ || keyrah_ || menu_as_rgui_ || shift_code_;
+    }
+
     [[nodiscard]] EvdevCode source_of(EvdevCode translated) const noexcept;
 
     [[nodiscard]] bool menu_tapped() const noexcept { return menu_tap_; }
@@ -73,6 +78,7 @@ private:
     std::optional<KeyRemap> remap_{};
     bool keyrah_ = false;
     bool menu_as_rgui_ = false;
+    std::span<const KeyRemap::Refresh> device_swaps_{};
     std::optional<EvdevCode> shift_code_{};
     bool shifted_ = false;
     Fn fn_ = Fn::Up;

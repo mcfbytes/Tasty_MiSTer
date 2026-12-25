@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app/staged_frame.h"
@@ -53,6 +54,10 @@ public:
     void nudge(proto::VolumeStep step) noexcept;
     void toggle_mute() noexcept;
 
+    [[nodiscard]] bool master_acted() const noexcept { return master_acted_; }
+
+    [[nodiscard]] bool take_master_act() noexcept { return std::exchange(master_acted_, false); }
+
     void step_core_volume(proto::VolumeStep step) noexcept;
 
     [[nodiscard]] svc::AfilterEnable filter_enable() const noexcept {
@@ -91,6 +96,8 @@ public:
 private:
     void note_change_() noexcept { save_owed_ = true; }
 
+    void finish_master_act_() noexcept;
+
     void stage_volume_() noexcept;
 
     void stage_filter_push_() noexcept;
@@ -124,6 +131,7 @@ private:
     std::array<proto::StageGen, 4> runtime_gens_{};
 
     bool save_owed_ = false;
+    bool master_acted_ = false;
     std::optional<os::RawMonotonicClock::time_point> save_at_{};
 };
 

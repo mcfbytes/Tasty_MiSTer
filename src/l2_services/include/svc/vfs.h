@@ -40,8 +40,11 @@ struct UsbSlot {
     std::uint8_t v = 0;
 
     [[nodiscard]] std::string path() const;
+    [[nodiscard]] std::string path_in(std::string_view media_dir) const;
     friend constexpr bool operator==(UsbSlot, UsbSlot) = default;
 };
+
+[[nodiscard]] std::optional<UsbSlot> first_usb_drive(std::string_view media_dir);
 
 enum class RootChoice { Sd, Usb };
 
@@ -59,6 +62,11 @@ public:
 
     bool dir_exists(std::string_view path) const noexcept;
     bool file_exists(std::string_view path) const noexcept;
+
+    bool content_dir_exists(std::string_view path) const noexcept;
+    bool content_file_exists(std::string_view path) const noexcept;
+
+    [[nodiscard]] std::vector<bool> content_files_exist(std::span<const std::string> paths) const;
 
     enum class NameKind : std::uint8_t { Absent, PlainFile, Other };
     [[nodiscard]] NameKind name_kind(std::string_view path) const noexcept;
@@ -105,7 +113,7 @@ class Vfs {
 public:
     ~Vfs();
     Vfs(Vfs&&) noexcept;
-    Vfs& operator=(Vfs&&) noexcept;
+    Vfs& operator=(Vfs&&) = delete;
     Vfs(const Vfs&) = delete;
     Vfs& operator=(const Vfs&) = delete;
 

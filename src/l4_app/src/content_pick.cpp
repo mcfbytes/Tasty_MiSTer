@@ -243,33 +243,25 @@ ContentPick::After ContentPick::perform_content(
 ) {
     TASTY_SEAT_BODY(ContentPick);
     content_owed_ = Owed{req.asked, req.tag};
-    if (req.path.empty()) {
-        owner_tally_.files_failed.add();
-        return {};
-    }
+    if (req.path.empty())
+        return fail_content_(req, Errc::bad_format);
     const std::string_view path = req.path.view();
     auto f = vfs_.open(path, svc::OpenMode::ReadWhole);
     auto sz = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
-    if (!sz) {
-        owner_tally_.files_failed.add();
-        return {};
-    }
+    if (!sz)
+        return fail_content_(req, sz.error().code);
     forecast_(*sz, req.tag);
 
     const auto row = negotiated_.load_row();
     const bool derived = row && row->derives_content;
     if (derived) {
         auto made = derive_(req, std::move(*f), *sz);
-        if (!made) {
-            owner_tally_.files_failed.add();
-            return {};
-        }
+        if (!made)
+            return fail_content_(req, made.error().code);
         f = std::move(*made);
         auto made_size = (*f)->size();
-        if (!made_size) {
-            owner_tally_.files_failed.add();
-            return {};
-        }
+        if (!made_size)
+            return fail_content_(req, made_size.error().code);
         sz = std::move(made_size);
     }
 
@@ -290,24 +282,18 @@ ContentPick::After ContentPick::perform_content(
                 .companion = req.load_addr == hal::FabricAddr{}
             }
         );
-        if (!p) {
-            owner_tally_.files_failed.add();
-            return {};
-        }
+        if (!p)
+            return fail_content_(req, p.error().code);
         forget_watch();
         return After{.orders = {.pieces = std::move(*p)}};
     }
 
-    if (derived && !quiet && *sz > kDerivedWholeMax) {
-        owner_tally_.files_failed.add();
-        return {};
-    }
+    if (derived && !quiet && *sz > kDerivedWholeMax)
+        return fail_content_(req, Errc::bad_format);
 
     if (derived && sz->empty()) {
-        if (!order_empty_bracket_(req, path)) {
-            owner_tally_.op_drops.add();
-            return {};
-        }
+        if (!order_empty_bracket_(req, path))
+            return drop_content_(req);
         owner_tally_.files_loaded.add();
         publish_done_(req.asked, req.tag);
         if (req.load_addr == hal::FabricAddr{})
@@ -315,10 +301,8 @@ ContentPick::After ContentPick::perform_content(
         return {};
     }
     auto buf = read_whole(**f, *sz);
-    if (!buf) {
-        owner_tally_.files_failed.add();
-        return {};
-    }
+    if (!buf)
+        return fail_content_(req, buf.error().code);
     const std::string_view ext = infra::extension(path);
     const std::uint64_t payload_bytes = buf->size();
     LoadKey key(buf->size());
@@ -334,10 +318,8 @@ ContentPick::After ContentPick::perform_content(
         },
         req.save
     );
-    if (!id) {
-        owner_tally_.files_failed.add();
-        return {};
-    }
+    if (!id)
+        return fail_content_(req, id.error().code);
 
     ContentWatch watch{
         .file = std::move(*f),
@@ -348,10 +330,8 @@ ContentPick::After ContentPick::perform_content(
     };
     if (!watch.path.assign(path))
         watch.file.reset();
-    if (!order_content_tx(*id, std::move(watch))) {
-        owner_tally_.op_drops.add();
-        return {};
-    }
+    if (!order_content_tx(*id, std::move(watch)))
+        return drop_content_(req);
     owner_tally_.files_loaded.add();
     publish_done_(req.asked, req.tag);
     if (req.load_addr == hal::FabricAddr{})
@@ -372,7 +352,7 @@ cores::LoaderContext ContentPick::loader_context_() {
     };
 }
 
-std::optional<std::unique_ptr<svc::IFile>> ContentPick::derive_(
+Ex<std::unique_ptr<svc::IFile>> ContentPick::derive_(
     const ContentRequest& req,
     std::unique_ptr<svc::IFile> raw,
     proto::FileSize size
@@ -380,14 +360,11 @@ std::optional<std::unique_ptr<svc::IFile>> ContentPick::derive_(
     TASTY_SEAT_BODY(ContentPick);
     const auto row = negotiated_.load_row();
     if (!row || !row->has_loader())
-        return std::nullopt;
+        return std::unexpected(infra::refused(Errc::core_load));
     auto loader = row->make_loader(loader_context_());
     const cores::LoadAsk
         ask{.index = req.slot, .path = req.path.view(), .size = size, .load_addr = req.load_addr};
-    auto made = loader->source(ask, std::move(raw));
-    if (!made)
-        return std::nullopt;
-    return std::optional<std::unique_ptr<svc::IFile>>{std::move(*made)};
+    return loader->source(ask, std::move(raw));
 }
 
 bool ContentPick::order_empty_bracket_(const ContentRequest& req, std::string_view path) {
@@ -520,10 +497,8 @@ ContentPick::Armed ContentPick::arm_loader(
 
     if (own && belt_.any_live(kLoaderBusy))
         return Armed{.taken = true, .busy = true};
-    if (!own && belt_.any_live(kLoaderBusy)) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!own && belt_.any_live(kLoaderBusy))
+        return fail_arm_(req, Errc::would_block);
     content_owed_ = Owed{req.asked, req.tag};
     if (own && cores::walks_romset(row->profile.slots, req.slot.io())) {
         return arm_walk_(req, *row);
@@ -532,10 +507,8 @@ ContentPick::Armed ContentPick::arm_loader(
     const std::string_view path = req.path.view();
     auto f = vfs_.open(path, svc::OpenMode::ReadWhole);
     auto sz = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
-    if (!sz) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!sz)
+        return fail_arm_(req, sz.error().code);
     forecast_(*sz, req.tag);
     auto loader = make(loader_context_());
     const cores::LoadAsk ask{
@@ -551,17 +524,15 @@ ContentPick::Armed ContentPick::arm_loader(
         choice_refusal_ = std::move(loader);
         return Armed{.taken = true};
     }
-    if (!plan || plan->count == 0) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!plan)
+        return fail_arm_(req, plan.error().code);
+    if (plan->count == 0)
+        return fail_arm_(req, Errc::bad_format);
 
     if (plan->count > 1) {
         auto w = LoadWalk::start(std::move(loader), *plan, profile.windows);
-        if (!w) {
-            owner_tally_.files_failed.add();
-            return Armed{.taken = true};
-        }
+        if (!w)
+            return fail_arm_(req, w.error().code);
         forget_watch();
         return Armed{.taken = true, .orders = {.walk = std::move(*w)}};
     }
@@ -573,10 +544,10 @@ ContentPick::Armed ContentPick::arm_loader(
     if (r.derived) {
         auto made = loader->source(ask, std::move(*f));
         sz = made ? (*made)->size() : Ex<svc::FileSize>{std::unexpected(made.error())};
-        if (!sz || sz->empty()) {
-            owner_tally_.files_failed.add();
-            return Armed{.taken = true};
-        }
+        if (!sz)
+            return fail_arm_(req, sz.error().code);
+        if (sz->empty())
+            return fail_arm_(req, Errc::bad_format);
         f = std::move(made);
     }
     if (r.dest == cores::RowDest::Window) {
@@ -588,10 +559,8 @@ ContentPick::Armed ContentPick::arm_loader(
             return {};
     }
     auto p = FileTxPieces::start(std::move(*f), *sz, req.slot, path, {}, std::move(loader), r);
-    if (!p) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!p)
+        return fail_arm_(req, p.error().code);
     forget_watch();
     return Armed{.taken = true, .orders = {.pieces = std::move(*p)}};
 }
@@ -632,10 +601,8 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         windows_.refused(w.error().code);
         windows_.publish();
 
-        if (row.placed || row.mirror) {
-            owner_tally_.files_failed.add();
-            return Armed{.taken = true};
-        }
+        if (row.placed || row.mirror)
+            return fail_arm_(req, w.error().code);
         return std::nullopt;
     }
     LoadLadder::Job job{
@@ -648,15 +615,11 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         .mirror = std::move(mirror),
         .save_bytes = save_bytes
     };
-    if (!job.save.assign(save)) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!job.save.assign(save))
+        return fail_arm_(req, Errc::bad_format);
     auto l = LoadLadder::start(std::move(job), std::move(*w), req.path.view());
-    if (!l) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!l)
+        return fail_arm_(req, l.error().code);
     forget_watch();
     return Armed{.taken = true, .orders = {.load = std::move(*l)}};
 }
@@ -675,10 +638,8 @@ ContentPick::Armed ContentPick::arm_walk_(
     const auto plan = loader->plan(ask, status_cell_.sample().value);
     auto w = plan ? LoadWalk::start(std::move(loader), *plan, row.profile.windows)
                   : Ex<LoadWalk>{std::unexpected(plan.error())};
-    if (!w) {
-        owner_tally_.files_failed.add();
-        return Armed{.taken = true};
-    }
+    if (!w)
+        return fail_arm_(req, w.error().code);
     forget_watch();
     return Armed{.taken = true, .orders = {.walk = std::move(*w)}};
 }
@@ -714,6 +675,33 @@ void ContentPick::forecast_(proto::FileSize size, CorrelationTag tag) noexcept {
     forecast_tag_ = tag;
     const LoadEstimate eta = LoadEstimate::of(size, LoadEstimate::kFileStreamPerMiB);
     owner_events_.push(Event::LoadForecast{.estimate = eta}, Event::Head{ERR_SITE(), {}, tag});
+}
+
+ContentPick::After ContentPick::fail_content_(const ContentRequest& req, Errc why) noexcept {
+    owner_tally_.files_failed.add();
+    publish_refusal_(req, why);
+    return {};
+}
+
+ContentPick::After ContentPick::drop_content_(const ContentRequest& req) noexcept {
+    owner_tally_.op_drops.add();
+    publish_refusal_(req, Errc::would_block);
+    return {};
+}
+
+ContentPick::Armed ContentPick::fail_arm_(const ContentRequest& req, Errc why) noexcept {
+    owner_tally_.files_failed.add();
+    publish_refusal_(req, why);
+    return Armed{.taken = true};
+}
+
+void ContentPick::publish_refusal_(const ContentRequest& req, Errc why) noexcept {
+    if (req.tag == kUncaused)
+        return;
+    owner_events_.push(
+        Event::RequestRefused{.which = req.asked, .why = why},
+        Event::Head{ERR_SITE(), {}, req.tag}
+    );
 }
 
 void ContentPick::publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept {

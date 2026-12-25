@@ -28,7 +28,10 @@ public:
 
     [[nodiscard]] svc::input::KbdEmu mode() const noexcept { return mode_; }
 
-    [[nodiscard]] bool takes_keys(const svc::input::InputDevice& d) const noexcept;
+    [[nodiscard]] bool takes_keys(
+        const svc::input::InputDevice& d,
+        bool osd_visible
+    ) const noexcept;
     [[nodiscard]] std::optional<svc::input::InputNotice> take_notice() noexcept;
 
 private:

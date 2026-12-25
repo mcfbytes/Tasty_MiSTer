@@ -13,7 +13,7 @@ namespace mister::ui {
 
 enum class MapScope : std::uint8_t { System, Core };
 
-enum class PromptKind : std::uint8_t { Button, Alt, Axis, Menu };
+enum class PromptKind : std::uint8_t { Button, Alt, Axis, Menu, DpadTest, StickTest };
 
 struct JoyMapPrompt {
     BlobWord word{};
@@ -27,5 +27,7 @@ struct JoyMapPrompt {
     MapScope scope,
     std::string_view j_names
 );
+
+[[nodiscard]] std::vector<JoyMapPrompt> asked_core_prompts(std::string_view j_names);
 
 }

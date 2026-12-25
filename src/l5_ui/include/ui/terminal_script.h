@@ -6,11 +6,15 @@
 #include <string_view>
 #include <utility>
 
+#include "infra/ascii.h"
+
 namespace mister::ui {
 
 class TerminalScript {
 public:
     [[nodiscard]] static TerminalScript for_user_script(std::string_view path);
+
+    [[nodiscard]] static TerminalScript for_document(std::string_view path);
 
     [[nodiscard]] std::string_view text() const noexcept { return text_; }
 
@@ -35,6 +39,27 @@ inline std::string single_quoted(std::string_view s) {
     return out;
 }
 
+}
+
+inline TerminalScript TerminalScript::for_document(std::string_view path) {
+    const std::string file = detail::single_quoted(path);
+    std::string text;
+    text.append("#!/bin/bash\n");
+    text.append("export LC_ALL=en_US.UTF-8\n");
+    text.append("export HOME=/root\n");
+    text.append("export LESSKEY=/media/fat/linux/lesskey\n");
+    text.append("cd \"$(dirname ").append(file).append(")\"\n");
+    if (infra::iends_with(path, ".pdf")) {
+        text.append("/media/fat/linux/pdfviewer --zoom_to_fit --cache_size=1 ").append(file);
+    } else if (infra::iends_with(path, ".md")) {
+        text.append("/media/fat/linux/glow --style dark ").append(file).append(" | less -R");
+    } else {
+        text.append("less ").append(file);
+    }
+    text.append("\nEXITSTATUS=$?\n");
+    text.append("echo \"Press any key to continue\"\n");
+    text.append("exit $EXITSTATUS\n");
+    return TerminalScript{std::move(text)};
 }
 
 inline TerminalScript TerminalScript::for_user_script(std::string_view path) {

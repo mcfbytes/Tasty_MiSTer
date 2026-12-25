@@ -8,6 +8,7 @@
 #include "cores/config_codec.h"
 #include "cores/config_fit.h"
 #include "cores/config_slot_count.h"
+#include "cores/config_slot_rules.h"
 #include "cores/types.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
@@ -29,6 +30,7 @@ public:
         std::span<const std::byte> value,
         std::span<std::byte> dst
     ) const noexcept override;
+    [[nodiscard]] ConfigSlotRules rules() const noexcept override;
     [[nodiscard]] FixedStr<kConfigPreviewChars, StrFit::Clip> preview(
         ConfigBlob blob
     ) const noexcept override;

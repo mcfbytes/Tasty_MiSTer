@@ -47,6 +47,8 @@ public:
 
     [[nodiscard]] TerminalPhase phase() const noexcept { return phase_; }
 
+    [[nodiscard]] bool exited_clean() const noexcept { return exited_clean_; }
+
     [[nodiscard]] bool child_running() const noexcept {
         return child_.has_value() && !child_->reaped();
     }
@@ -68,6 +70,7 @@ private:
     os::Deadline settle_by_ = os::Deadline::immediate();
     infra::Tally applies_seen_{};
     bool drop_owed_ = false;
+    bool exited_clean_ = false;
 };
 
 }

@@ -18,6 +18,11 @@ struct StickState {
     float max_cardinal = 0.0f;
     float max_range_sq = 0.0f;
 
+    void resume_from(const StickState& before) noexcept {
+        raw = before.raw;
+        published = before.published;
+    }
+
     void learn(bool diagonal) noexcept {
         const float card = magnitude_cardinal(raw);
         if (card > max_cardinal)

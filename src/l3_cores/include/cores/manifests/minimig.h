@@ -26,6 +26,7 @@
 #include "cores/minimig/minimig_core.h"
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_option_rows.h"
+#include "cores/minimig/minimig_saved_media.h"
 #include "cores/minimig/share_wire.h"
 #include "cores/minimig/start_game.h"
 #include "cores/sector_kick_row.h"
@@ -210,12 +211,18 @@ inline constexpr CoreProfile kMinimig{
          .action_reacts = true,
          .ladders = true,
          .restore_boots = true,
-         .reapplies_live_config = true},
+         .reapplies_live_config = true,
+         .combo_spares_button = true},
 
     .host =
         {.input_sink = InputSinkId::PacedKeycodes,
 
-         .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives})},
+         .button_names = "A(Red/Fire),B(Blue),C(Yellow),D(Green),RT,LT,Pause",
+         .places_picture = true,
+
+         .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives}),
+
+         .saved_media = infra::OptRef<const ISavedMedia>{minimig::kMinimigSavedMedia}},
 
     .pad_images = infra::OptRef<const proto::link::IPadEventImages>{minimig::kAmigaPadImages},
     .config_codec = infra::OptRef<const IConfigCodec>{minimig::kMinimigConfigCodec},

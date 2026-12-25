@@ -59,7 +59,6 @@ std::uint32_t str_hash(std::string_view s, std::uint32_t seed = kDjb2Seed);
 void derive_idstr(DeviceFacts& slot);
 
 bool wants_unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol);
-std::string unique_mapping(const DeviceIdentity& id, const UniquePolicy& pol);
 
 using input::UniqueMapName;
 UniqueMapName unique_mapping_name(const DeviceIdentity& id, const UniquePolicy& pol) noexcept;
@@ -85,6 +84,8 @@ MergeStats resolve_identities(
 bool is_mouse_node(std::string_view devname);
 
 std::string map_filename(std::string_view core, const DeviceIdentity& id, MapKind kind, bool mod);
+
+std::string port_map_filename(std::string_view core, const DeviceIdentity& id, MapKind kind);
 
 struct MapPaths {
     std::string primary;

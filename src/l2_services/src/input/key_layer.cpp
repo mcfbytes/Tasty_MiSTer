@@ -30,9 +30,8 @@ namespace {
 
 using CodeSwap = KeyRemap::Refresh;
 
-template <std::size_t N>
 [[nodiscard]] constexpr std::optional<EvdevCode> swap_of(
-    const std::array<CodeSwap, N>& table,
+    std::span<const CodeSwap> table,
     EvdevCode code
 ) noexcept {
     for (const CodeSwap& row : table) {
@@ -109,6 +108,27 @@ inline constexpr auto kKeyrahFn = std::to_array<CodeSwap>({
     {EvdevCode{KEY_RIGHTBRACE}, EvdevCode{KEY_F14}},
     {EvdevCode{KEY_DOT}, EvdevCode{KEY_KPDOT}},
     {EvdevCode{KEY_ENTER}, EvdevCode{KEY_KPENTER}},
+});
+
+struct DeviceSwaps {
+    VidPidPattern ids;
+    std::span<const CodeSwap> swaps;
+};
+
+inline constexpr auto kPscReceiver = std::to_array<CodeSwap>({
+    {EvdevCode{KEY_PLAYPAUSE}, EvdevCode{KEY_MENU}},
+    {EvdevCode{KEY_ESC}, EvdevCode{KEY_MENU}},
+});
+
+inline constexpr auto kXInputPad = std::to_array<CodeSwap>({
+    {EvdevCode{KEY_BACK}, EvdevCode{BTN_SELECT}},
+    {EvdevCode{KEY_MENU}, EvdevCode{BTN_MODE}},
+    {EvdevCode{KEY_RECORD}, EvdevCode{BTN_Z}},
+});
+
+inline constexpr auto kDeviceSwaps = std::to_array<DeviceSwaps>({
+    {{Vid{0x054C}, Pid{0x0CDA}}, kPscReceiver},
+    {{.vid = Vid{0x045E}}, kXInputPad},
 });
 
 inline constexpr EvdevCode kKeyrahFnKey{KEY_102ND};
@@ -202,6 +222,10 @@ void KeyLayer::bind(
     remap_ = remap && !remap->empty() ? remap : std::nullopt;
     keyrah_ = rules.keyrah && *rules.keyrah == VidPidKey::of(facts.id.vid, facts.id.pid);
     menu_as_rgui_ = rules.menu_as_rgui;
+    const auto own = std::ranges::find_if(kDeviceSwaps, [&](const DeviceSwaps& row) {
+        return row.ids.matches(VidPidKey::of(facts.id.vid, facts.id.pid));
+    });
+    device_swaps_ = own == kDeviceSwaps.end() ? std::span<const CodeSwap>{} : own->swaps;
     shift_code_ = facts.quirk == QuirkId::Shift ? rules.xbe2_shift : std::nullopt;
     shifted_ = false;
     fn_ = Fn::Up;
@@ -215,6 +239,7 @@ EvdevCode KeyLayer::translate(EvdevCode code, bool pressed) noexcept {
         shifted_ = pressed;
     if (shifted_)
         code = swap_of(kChatpadShift, code).value_or(code);
+    code = swap_of(device_swaps_, code).value_or(code);
     const EvdevCode source = code;
     if (remap_)
         code = remap_->target(code).value_or(code);

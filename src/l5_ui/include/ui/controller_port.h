@@ -40,7 +40,13 @@ public:
 
     [[nodiscard]] std::optional<app::CaptureToken> stream(svc::KeyHash device) noexcept;
 
+    [[nodiscard]] std::optional<app::CaptureToken> stream_guns() noexcept;
+
+    [[nodiscard]] bool has_light_gun() const noexcept;
+
     [[nodiscard]] std::optional<app::CaptureToken> arm_one(app::input::CaptureMode mode) noexcept;
+
+    [[nodiscard]] std::optional<app::CaptureToken> record_chord() noexcept;
 
     [[nodiscard]] std::optional<app::input::CaptureHit> hit() noexcept;
 
@@ -55,6 +61,11 @@ public:
     void reset_players() noexcept;
 
 private:
+    [[nodiscard]] std::optional<app::CaptureToken> arm_(
+        app::input::CaptureMode mode,
+        svc::KeyHash device
+    ) noexcept;
+
     Wiring wiring_;
     app::input::DeviceRosterCell::Reader roster_reader_{};
     app::input::CaptureFrameCell::Reader frame_reader_{};

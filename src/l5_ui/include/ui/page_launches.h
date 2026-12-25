@@ -8,6 +8,7 @@ namespace mister::ui {
 
 struct BrowserLaunch;
 struct ConfirmLaunch;
+struct DocumentLaunch;
 struct ReaderLaunch;
 struct ScriptLaunch;
 struct TextEntryLaunch;
@@ -20,6 +21,7 @@ struct PageLaunches {
     infra::OptRef<ConfirmLaunch> confirm{};
     infra::OptRef<TextEntryLaunch> entry{};
     infra::OptRef<ReaderLaunch> reader{};
+    infra::OptRef<DocumentLaunch> document{};
 };
 
 }

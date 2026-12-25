@@ -404,6 +404,37 @@ Ex<std::unique_ptr<IFile>> zip_wrap_current(
 
 }
 
+struct ZipMembers::Open {
+    std::string archive;
+    Ex<ZipHandle> handle;
+};
+
+ZipMembers::ZipMembers() = default;
+ZipMembers::~ZipMembers() = default;
+
+bool ZipMembers::has(const std::string& archive, const std::string& member) {
+    if (member.empty() || zip_name_is_dir(member))
+        return false;
+    if (!open_ || open_->archive != archive)
+        open_ = std::make_unique<Open>(
+            Open{.archive = archive, .handle = ZipHandle::open(archive)}
+        );
+    return open_->handle && zip_locate(open_->handle->get(), member) == UNZ_OK;
+}
+
+bool zip_has_folder(const std::string& archive, std::string member) {
+    if (member.empty())
+        return zip_archive_opens(archive);
+    if (member.back() != '/')
+        member.push_back('/');
+    auto listing = zip_list(archive);
+    if (!listing)
+        return false;
+    return std::any_of(listing->members.begin(), listing->members.end(), [&](const ZipMember& m) {
+        return infra::icontains(m.name, member);
+    });
+}
+
 Ex<std::unique_ptr<IFile>> zip_open_member(const std::string& archive, const std::string& member) {
     auto h = ZipHandle::open(archive);
     if (!h)

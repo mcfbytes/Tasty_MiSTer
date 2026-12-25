@@ -51,10 +51,6 @@ public:
 
     const std::optional<SaveStateDecl>& savestate() const noexcept { return caps_.savestate(); }
 
-    std::optional<os::UioLine> irq_line_for(IrqClass klass) const {
-        return caps_.irq_line_for(klass);
-    }
-
     const std::vector<std::string>& raw_items() const noexcept { return items_; }
 
     ItemTable item_table() const { return ast_; }
@@ -105,8 +101,6 @@ public:
     std::optional<ConfStrFileRow> menu_pick(ItemOrdinal item, IoIndex drawn) const noexcept;
 
     [[nodiscard]] std::vector<ConfStrFileRow> remembered_rows() const;
-
-    [[nodiscard]] std::vector<IoIndex> remembered_mounts() const;
 
     [[nodiscard]] BlockSlotMask mount_slot_mask() const noexcept;
 

@@ -253,12 +253,4 @@ void ConfStrCaps::carry_unknown(std::string_view run) {
     caps_.push_back({Capability::Kind::Unknown, std::string(run)});
 }
 
-std::optional<os::UioLine> ConfStrCaps::irq_line_for(IrqClass klass) const {
-    for (const IrqBinding& b : irq_) {
-        if (b.klass == klass)
-            return b.line;
-    }
-    return std::nullopt;
-}
-
 }

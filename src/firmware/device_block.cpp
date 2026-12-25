@@ -85,6 +85,16 @@ DiskActCounters act_counters_of(app::DiskRelays& relays, proto::DiskProtocol pro
     };
 }
 
+infra::OptRef<const app::CaptureTallyCell> captures_of(
+    app::DiskRelays& relays,
+    proto::DiskProtocol protocol
+) noexcept {
+    const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
+    if (!relay)
+        return {};
+    return infra::OptRef<const app::CaptureTallyCell>{relay->capture_tally_cell()};
+}
+
 CdSources cd_sources_of(app::DiskRelays& relays, proto::DiskProtocol protocol) noexcept {
     const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
     if (!relay)
@@ -136,7 +146,8 @@ DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexce
                  proto::DiskProtocol::AmigaFloppy
              ),
              .ide = act_counters_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide),
-             .stage = infra::OptRef<const app::StageRouteCell>{diag.stage_route}},
+             .stage = infra::OptRef<const app::StageRouteCell>{diag.stage_route},
+             .captures = captures_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide)},
         .cd_drives = cd_sources_of(wires_.device.disk_relays_, proto::DiskProtocol::AmigaCd),
     };
 }
@@ -517,6 +528,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .main_doorbells = main_doorbell_set_(),
              .status = wires_.device.status,
              .option = wires_.device.option,
+             .config_value = wires_.device.config_value,
              .host_vitals = wires_.device.host_vitals,
              .services_view = wires_.device.services_view,
              .slot_occupancy = wires_.device.slot_occupancy,
@@ -606,14 +618,6 @@ void DeviceBlock::seat_boot_cookie(const BootParts& plat) noexcept {
     if (const auto page = plat.programmer.boot_handoff()) {
         owner_.set_boot_cookie(proto::MemSizeCookie::of(page->boot_cookie()));
     }
-}
-
-svc::SaveStageOrders& DeviceBlock::save_stage_orders() noexcept {
-    return disc_io_.save_orders();
-}
-
-const svc::SaveStageCell& DeviceBlock::save_stage_cell() const noexcept {
-    return disc_io_.save_cell();
 }
 
 void DeviceBlock::latch_input() noexcept {

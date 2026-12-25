@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -14,6 +13,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/raw_monotonic_clock.h"
+#include "proto/capture_tag.h"
 #include "proto/disk_address.h"
 #include "proto/disk_status_tag.h"
 #include "proto/types.h"
@@ -24,9 +24,13 @@ inline constexpr std::size_t kDiskActBytes = 512;
 
 inline constexpr std::size_t kDiskSlotBytes = 2352;
 
+inline constexpr infra::ByteCount kDiskCaptureBytes{4 * kDiskActBytes};
+
 struct DiskAct {
 
     enum class Kind : std::uint8_t { None, Out, In, Signal, Hold };
+
+    enum class Carriage : std::uint8_t { Any, LinkOnly, Captured };
 
     using NotBefore = os::RawMonotonicClock::time_point;
 
@@ -115,7 +119,11 @@ struct DiskAct {
     }
 
     [[nodiscard]] constexpr bool write_only(ReplyCount status_reads) const noexcept {
-        return packed_block_out() && !tagged_ && status_reads == ReplyCount{};
+        return kind_ == Kind::Out
+            && len_ != 0
+            && !tagged_
+            && carriage_ == Carriage::Any
+            && status_reads == ReplyCount{};
     }
 
     [[nodiscard]] constexpr bool packed_block_out() const noexcept {
@@ -123,6 +131,12 @@ struct DiskAct {
             && len_ != 0
             && len_ <= kDiskActBytes
             && framing_ == hal::Width::Word;
+    }
+
+    [[nodiscard]] static constexpr FioWordCount max_capture_words() noexcept {
+        return FioWordCount{1u}
+        + FioWordCount::whole_in(kDiskCaptureBytes, hal::Width::Word)
+            + DiskAddress::kWords;
     }
 
     [[nodiscard]] static constexpr FioWordCount max_signal_words() noexcept {
@@ -161,6 +175,54 @@ struct DiskAct {
         }
         DiskAct act = *this;
         act.framing_ = hal::Width::Byte;
+        return act;
+    }
+
+    [[nodiscard]] constexpr DiskAct confirming() const noexcept {
+        if (kind_ != Kind::Out) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::confirming: not a block out");
+        }
+        DiskAct act = *this;
+        act.confirms_ = true;
+        return act;
+    }
+
+    [[nodiscard]] constexpr bool confirms() const noexcept { return confirms_; }
+
+    [[nodiscard]] constexpr DiskAct captured(CaptureTag tag) const noexcept {
+        if (kind_ != Kind::In || !addressed_ || tagged_) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::captured: not an addressed In");
+        }
+        DiskAct act = *this;
+        act.carriage_ = Carriage::Captured;
+        act.capture_ = tag;
+        act.confirms_ = true;
+        return act;
+    }
+
+    [[nodiscard]] constexpr std::optional<CaptureTag> capture() const noexcept {
+        if (carriage_ != Carriage::Captured)
+            return std::nullopt;
+        return capture_;
+    }
+
+    [[nodiscard]] constexpr DiskAct over_link() const noexcept {
+        if (kind_ != Kind::Out) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::over_link: not a block out");
+        }
+        DiskAct act = *this;
+        act.carriage_ = Carriage::LinkOnly;
+        return act;
+    }
+
+    [[nodiscard]] constexpr Carriage carriage() const noexcept { return carriage_; }
+
+    [[nodiscard]] constexpr DiskAct ending() const noexcept {
+        if (kind_ != Kind::Out) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::ending: not a block out");
+        }
+        DiskAct act = *this;
+        act.last_ = true;
         return act;
     }
 
@@ -228,7 +290,9 @@ private:
     DiskAddress address_{};
     DiskStatusTag tag_{};
     hal::Width framing_ = hal::Width::Word;
-    std::array<std::byte, 3> pad_{};
+    bool confirms_ = false;
+    Carriage carriage_ = Carriage::Any;
+    CaptureTag capture_{};
     NotBefore not_before_{};
 };
 
@@ -236,11 +300,23 @@ static_assert(std::is_trivially_copyable_v<DiskAct>);
 static_assert(
     sizeof(DiskAct) == 32u,
     "the loan slot's payload: twenty bytes of framing, address and status tag, the "
-    "payload framing, and the instant"
+    "payload framing, the confirmation, the carriage and its tag, and the instant"
 );
 static_assert(DiskAct::max_words() == FioWordCount{259});
 static_assert(DiskAct::max_wide_words() == FioWordCount{1179});
+static_assert(DiskAct::max_capture_words() == FioWordCount{1027});
+static_assert(
+    DiskAct::max_capture_words() <= DiskAct::max_wide_words(),
+    "a lane that stages the widest act stages the longest capture"
+);
+static_assert(
+    DiskAct::in(hal::LinkWord{1}, 512).at(DiskAddress{2}).captured(CaptureTag{3}).confirms()
+);
 static_assert(DiskAct::out(hal::LinkWord{1}, 512).words() == FioWordCount{257});
 static_assert(DiskAct::out(hal::LinkWord{1}, 1176).widened().words() == FioWordCount{1177});
+static_assert(
+    DiskAct::out(hal::LinkWord{1}, 96).widened().ending().last()
+    && !DiskAct::out(hal::LinkWord{1}, 96).confirming().last()
+);
 
 }

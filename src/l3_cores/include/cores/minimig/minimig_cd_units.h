@@ -33,4 +33,13 @@ inline constexpr auto kCdDrives = std::to_array<CdDriveRow>({
     return std::nullopt;
 }
 
+[[nodiscard]] constexpr std::optional<CdDriveRow> cd_drive_of(
+    MinimigConfig::Drive record
+) noexcept {
+    for (const CdDriveRow& drive : kCdDrives)
+        if (drive.drive == record)
+            return drive;
+    return std::nullopt;
+}
+
 }

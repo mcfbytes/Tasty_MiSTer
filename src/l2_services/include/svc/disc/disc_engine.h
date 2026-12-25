@@ -92,8 +92,6 @@ public:
 
     std::optional<TrackIndex> track_for_lba(Lba lba) const;
 
-    SeekTime seek_time(SeekSpan span) const;
-
     static constexpr proto::BlockCount kAdviseAheadSectors{kFramesPerSecond};
 
     void advise_ahead(Lba lba) noexcept;

@@ -107,7 +107,6 @@ CheatEngine::CodeOutcome CheatEngine::execute_(CheatCode& c, bool gs_pressed) no
     if (!c.cmp_type || *c.cmp_type != Compare::Always) {
         auto got = window_->read(c.address, std::as_writable_bytes(reach));
         if (!got) {
-            wire_faults_.add();
 
             return CodeOutcome::Done;
         }
@@ -155,10 +154,8 @@ CheatEngine::CodeOutcome CheatEngine::compare_(
 bool CheatEngine::write_back_(const CheatCode& c) noexcept {
     const auto poke = [this](std::size_t at, std::span<const std::uint8_t> b) {
         auto r = window_->write(at, std::as_bytes(b));
-        if (!r) {
-            wire_faults_.add();
+        if (!r)
             return false;
-        }
         code_writes_.add();
         return true;
     };
@@ -202,11 +199,6 @@ infra::Tally CheatEngine::invalids() const noexcept {
 infra::Tally CheatEngine::window_refusals() const noexcept {
     TASTY_SEAT_BODY(CheatEngine);
     return window_refusals_;
-}
-
-infra::Tally CheatEngine::wire_faults() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return wire_faults_;
 }
 
 infra::Tally CheatEngine::dropped_records() const noexcept {

@@ -25,16 +25,9 @@ public:
 
     [[nodiscard]] static Ex<DownloadSession> begin(
         hal::ISpiTransport& link,
-        IoIndex index,
-        const SessionParams& params
-    );
-    [[nodiscard]] static Ex<DownloadSession> begin(
-        hal::ISpiTransport& link,
         WideIoIndex index,
         const SessionParams& params = {}
     );
-
-    [[nodiscard]] static Ex<DownloadSession> open(hal::ISpiTransport& link, WideIoIndex index);
 
     [[nodiscard]] static Ex<DownloadSession> open(
         hal::ISpiTransport& link,
@@ -81,8 +74,6 @@ public:
 
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, FioIndexByte index);
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, WideIoIndex index);
-
-    [[nodiscard]] static Ex<void> send_file_info(ILinkFrame& frame, std::string_view ext);
 
     bool active() const noexcept { return bracket_.active(); }
 

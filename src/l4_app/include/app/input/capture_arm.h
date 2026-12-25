@@ -15,7 +15,15 @@ enum class CaptureMode : std::uint8_t {
     OneHit,
     Stream,
     OneKey,
+    Define,
+    DefineCore,
+    Guns,
+    Chord,
 };
+
+[[nodiscard]] constexpr bool answers_once(CaptureMode mode) noexcept {
+    return mode != CaptureMode::Stream && mode != CaptureMode::Guns && mode != CaptureMode::Chord;
+}
 
 struct CaptureArm {
     CaptureToken token{};

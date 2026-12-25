@@ -6,7 +6,6 @@
 #include <optional>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "infra/ascii.h"
 #include "svc/input/device_facts.h"
@@ -115,18 +114,6 @@ std::optional<DeadzoneRule> parse_deadzone_rule(std::string_view line) {
 
     r.deadzone = Deadzone::clamped(value);
     return r;
-}
-
-std::vector<DeadzoneRule> parse_deadzone_rules(const ConfigSnapshot& cfg) {
-    std::vector<DeadzoneRule> out;
-    const ConfigSnapshot::DeadzoneRows rows = cfg.deadzone_rows();
-    for (const std::string_view line : rows) {
-        if (line.empty())
-            break;
-        if (auto r = parse_deadzone_rule(line))
-            out.push_back(*r);
-    }
-    return out;
 }
 
 }

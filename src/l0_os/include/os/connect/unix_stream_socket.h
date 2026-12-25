@@ -33,6 +33,8 @@ public:
     ) noexcept;
 
 private:
+    friend class UnixStreamListener;
+
     explicit UnixStreamSocket(UniqueFd fd) noexcept : fd_(std::move(fd)) {}
 
     UniqueFd fd_;

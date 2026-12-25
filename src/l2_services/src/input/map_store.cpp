@@ -37,7 +37,14 @@ Ex<ButtonMap> MapStore::load(
             return std::unexpected(f.error());
         resolved = std::move(*f);
     } else {
-        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
+
+        const std::string former = rules::port_map_filename(core, id, kind);
+        if (former.empty())
+            return std::unexpected(r.error());
+        auto f = vfs_->resolve(rules::map_paths(former, kind).primary, policy);
+        if (!f)
+            return std::unexpected(f.error());
+        resolved = std::move(*f);
     }
 
     auto file = vfs_->open(resolved, OpenMode::ReadWhole);

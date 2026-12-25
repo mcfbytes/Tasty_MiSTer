@@ -56,11 +56,6 @@ void CdDrives::reset() noexcept {
     cdtv_.init(clock_.now());
 }
 
-void CdDrives::on_osd(bool shown) noexcept {
-    TASTY_SEAT_BODY(CdDrives);
-    akiko_.on_osd(shown);
-}
-
 void CdDrives::osd_opened() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.on_osd(true);
@@ -130,10 +125,8 @@ proto::DiskAct CdDrives::settle(BulkBytes bulk) noexcept {
         case Out::Akiko:
             akiko_.settled(bulk);
             status_fresh_ = false;
-            if (const proto::DiskAct more = akiko_.owed(bulk); !is_none(more)) {
-                out_ = Out::Akiko;
-                return more;
-            }
+            if (const proto::DiskAct more = akiko_.owed(bulk); !is_none(more))
+                return sent_(Out::Akiko, more);
             return proto::DiskAct::none();
         case Out::Cdtv:
             cdtv_.settled(bulk);
@@ -148,6 +141,14 @@ proto::DiskAct CdDrives::settle(BulkBytes bulk) noexcept {
     return proto::DiskAct::none();
 }
 
+proto::DiskAct CdDrives::sent_(Out from, proto::DiskAct act) noexcept {
+    last_ = from;
+    out_ = act.last() ? Out::None : from;
+    if (act.last())
+        status_fresh_ = false;
+    return act;
+}
+
 proto::DiskAct CdDrives::ask_drives_(BulkBytes bulk) noexcept {
     if (out_ != Out::None || !status_fresh_)
         return {};
@@ -160,8 +161,7 @@ proto::DiskAct CdDrives::ask_drives_(BulkBytes bulk) noexcept {
         proto::DiskAct act = turn == Out::Cdtv ? cdtv_.next(now, bulk) : akiko_.next(now, bulk);
         if (is_none(act))
             continue;
-        out_ = last_ = turn;
-        return act;
+        return sent_(turn, act);
     }
     return {};
 }

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include "cores/cheat_lookup.h"
@@ -8,8 +13,11 @@
 #include "cores/key_policy.h"
 #include "cores/mgl_drives.h"
 #include "cores/pause_on_osd.h"
+#include "infra/byte_count.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "proto/status_bit.h"
+#include "proto/types.h"
 #include "svc/input/stick_reach.h"
 
 namespace mister::svc::input {
@@ -17,6 +25,32 @@ class IAnalogReshape;
 }
 
 namespace mister::cores {
+
+class ISavedMedia {
+    TASTY_SEAT_EXEMPT(const_shared);
+
+public:
+    struct File {
+        std::string_view name;
+        infra::ByteCount bytes{};
+    };
+
+    [[nodiscard]] virtual std::optional<File> file() const noexcept { return std::nullopt; }
+
+    [[nodiscard]] virtual std::string media_path(
+        std::span<const std::byte> config,
+        proto::IoIndex io
+    ) const = 0;
+
+protected:
+    ~ISavedMedia() = default;
+};
+
+enum class HeldNames : std::uint8_t {
+    None,
+    Images,
+    ImagesAndLoads,
+};
 
 struct HostPolicy {
     TASTY_SEAT_EXEMPT(const_shared);
@@ -41,11 +75,25 @@ struct HostPolicy {
 
     bool forces_gui_f12 = false;
 
+    bool serial_sni = false;
+
+    std::optional<proto::StatusBit> serial_restart_option{};
+
     InputSinkId input_sink = InputSinkId::None;
 
     KeyPolicy keys{};
 
+    std::string_view button_names{};
+
+    bool places_picture = false;
+
     MglDrives mgl_drives{};
+    HeldNames held_names = HeldNames::None;
+
+    bool image_pick_stays = false;
+
+    bool image_starts_held = false;
+    infra::OptRef<const ISavedMedia> saved_media{};
 };
 
 inline constexpr HostPolicy kNoHostPolicy{};

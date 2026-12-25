@@ -39,7 +39,7 @@ public:
 
     [[nodiscard]] AxisCal cal_for(EvdevCode code, const AxisCal& device_cal) const noexcept;
 
-    void note_raw(EvdevCode code, AbsValue value) noexcept;
+    void note_raw(EvdevCode code, AbsValue value, const AxisCal& device_cal) noexcept;
 
     void note_key(EvdevCode code, bool pressed) noexcept;
 

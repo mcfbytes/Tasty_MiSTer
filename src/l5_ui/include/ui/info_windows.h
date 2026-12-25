@@ -13,6 +13,7 @@
 #include "app/ini_problems.h"
 #include "app/input/device_roster.h"
 #include "app/input/input_notice.h"
+#include "app/picture_place_desk.h"
 #include "app/video_geometry_record.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -38,6 +39,8 @@ public:
         infra::OptRef<const app::IniProblems> problems{};
 
         std::optional<svc::input::InputNotice> notice{};
+
+        std::optional<app::PicturePlaceDesk::Ended> picture{};
         bool sanity_check = false;
 
         bool session = false;

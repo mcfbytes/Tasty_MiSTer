@@ -25,7 +25,7 @@ public:
     CoreInputBinding(const CoreInputBinding&) = delete;
     CoreInputBinding& operator=(const CoreInputBinding&) = delete;
 
-    void on_core_loaded(const CoreInputFacts& f) noexcept;
+    void on_core_loaded(CoreInputFacts f) noexcept;
 
     void on_core_detached() noexcept;
 

@@ -88,6 +88,7 @@ struct LinkOp {
         RearmLink,
         SetKeyMap,
         EndLoading,
+        ApplyUart,
         kCount,
     };
     static constexpr std::size_t kStore = 12;
@@ -482,6 +483,11 @@ struct LinkOp {
         BindGeneration gen{};
     };
 
+    struct ApplyUart {
+        static constexpr Kind kKind = Kind::ApplyUart;
+        bool teardown = false;
+    };
+
     using Alternatives = std::tuple<
         HoldReset,
         ReleaseReset,
@@ -534,7 +540,8 @@ struct LinkOp {
         OcramRun,
         RearmLink,
         SetKeyMap,
-        EndLoading>;
+        EndLoading,
+        ApplyUart>;
     Kind kind = Kind::HoldReset;
     std::uint8_t pad_[3]{};
     alignas(std::uint32_t) std::array<std::byte, kStore> store{};
@@ -542,7 +549,7 @@ struct LinkOp {
 
 static_assert(infra::MessageSum<LinkOp> && infra::alternatives_are_total<LinkOp>());
 static_assert(sizeof(LinkOp) == 16 && alignof(LinkOp) == alignof(std::uint32_t));
-static_assert(infra::ordinal(LinkOp::Kind::kCount) == 52);
+static_assert(infra::ordinal(LinkOp::Kind::kCount) == 53);
 
 [[nodiscard]] constexpr bool sets_region(const LinkOp::StagePayload& a) noexcept {
     return a.region != RegionCode::kNone;

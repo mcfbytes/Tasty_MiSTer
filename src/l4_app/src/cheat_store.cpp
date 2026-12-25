@@ -149,11 +149,6 @@ CheatRow CheatStore::row(RowIndex i) const noexcept {
     return CheatRow{r.name.view(), r.enabled};
 }
 
-std::span<const std::uint8_t> CheatStore::blob() const noexcept {
-    TASTY_SEAT_BODY(CheatStore);
-    return blob_.body();
-}
-
 void CheatStore::publish_() noexcept {
     TASTY_SEAT_BODY(CheatStore);
     std::size_t pos = 0;

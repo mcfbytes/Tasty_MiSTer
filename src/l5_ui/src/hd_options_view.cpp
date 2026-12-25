@@ -127,8 +127,10 @@ bool HdOptionsView::walk(PageWalk& out) const {
 Transition HdOptionsView::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(HdOptionsView);
     bury_();
-    const bool back = ev.buttons.intersects({UiEvent::Back});
-    if (parked_ && back && !ev.buttons.intersects({UiEvent::Menu})) {
+
+    const bool back = ev.buttons.intersects({UiEvent::PadBack})
+        || (ev.buttons.intersects({UiEvent::Back}) && !ev.buttons.intersects({UiEvent::Menu}));
+    if (parked_ && back) {
         close_sheet();
         settle_();
         return Transition{};

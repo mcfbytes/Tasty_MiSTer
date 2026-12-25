@@ -130,12 +130,8 @@ std::optional<AdvancedSlot> AdvancedMap::first_free() const noexcept {
     return std::nullopt;
 }
 
-bool AdvancedMap::empty() const noexcept {
-    return std::ranges::all_of(rules, [](const AdvancedRule& rule) { return rule.empty(); });
-}
-
 std::optional<AdvancedSlot> AdvancedMap::put(const AdvancedRule& rule) noexcept {
-    if (!rule.live() || (rule.outputs.front().is_unset() && rule.buttons.empty()))
+    if (!rule.acts())
         return std::nullopt;
     for (std::size_t row = 0; row < rules.size() && rules[row].live(); ++row) {
         if (!same(rules[row].inputs, rule.inputs))
@@ -147,6 +143,18 @@ std::optional<AdvancedSlot> AdvancedMap::put(const AdvancedRule& rule) noexcept 
     if (free)
         at(*free) = rule;
     return free;
+}
+
+bool AdvancedMap::store(std::optional<AdvancedSlot> from, const AdvancedRule& rule) noexcept {
+    const AdvancedMap before = *this;
+    if (!from) {
+        (void)put(rule);
+    } else if (rule.acts()) {
+        at(*from) = rule;
+    } else {
+        erase(*from);
+    }
+    return *this != before;
 }
 
 void AdvancedMap::erase(AdvancedSlot slot) noexcept {

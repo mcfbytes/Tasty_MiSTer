@@ -74,8 +74,4 @@ private:
     std::string_view movie_path
 ) noexcept;
 
-[[nodiscard]] infra::OptRef<const MovieCodec> movie_codec_for_path(
-    std::string_view movie_path
-) noexcept;
-
 }

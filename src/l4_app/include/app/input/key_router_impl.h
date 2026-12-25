@@ -8,13 +8,14 @@
 #include <optional>
 
 #include "app/input/key_router.h"
+#include "app/input/menu_code.h"
 
 namespace mister::app::input {
 
 namespace detail {
 
-inline constexpr svc::EvdevCode kKeyF12{88};
-inline constexpr svc::EvdevCode kKeyMenu{139};
+inline constexpr svc::EvdevCode kKeepPictureKey{28};
+inline constexpr svc::EvdevCode kCancelPictureKey{1};
 inline constexpr svc::EvdevCode kKeyLeftMeta{125};
 inline constexpr svc::EvdevCode kKeyRightMeta{126};
 
@@ -45,6 +46,7 @@ struct HotkeyRule {
     svc::EvdevCode code;
     HotkeyGate gate;
     std::optional<svc::EvdevCode> shifted_as;
+    bool repeats = false;
 };
 
 inline constexpr svc::EvdevCode kKeyLeftShift{42};
@@ -56,9 +58,24 @@ inline constexpr svc::EvdevCode kKeyPrint{210};
 inline constexpr std::array<HotkeyRule, 4> kHotkeyRules{{
     {kKeySysRq, HotkeyGate::GuiHeld, kKeyPrint},
     {kKeyMute, HotkeyGate::Always, std::nullopt},
-    {kKeyVolumeDown, HotkeyGate::Always, std::nullopt},
-    {kKeyVolumeUp, HotkeyGate::Always, std::nullopt},
+    {kKeyVolumeDown, HotkeyGate::Always, std::nullopt, true},
+    {kKeyVolumeUp, HotkeyGate::Always, std::nullopt, true},
 }};
+
+inline bool hotkey_repeats(svc::EvdevCode code) noexcept {
+    const auto rule = std::ranges::find(kHotkeyRules, code, &HotkeyRule::code);
+    return rule != kHotkeyRules.end() && rule->repeats;
+}
+
+inline std::optional<KeyIntent> picture_end_of(svc::EvdevCode code, bool pressed) noexcept {
+    if (!pressed)
+        return std::nullopt;
+    if (code == kKeepPictureKey)
+        return KeyIntent::KeepPicture;
+    if (code == kCancelPictureKey)
+        return KeyIntent::CancelPicture;
+    return std::nullopt;
+}
 
 inline proto::HidUsage hid_usage_of(svc::EvdevCode code) noexcept {
     return code.hid_usage();
@@ -76,9 +93,9 @@ inline bool KeyRouter::is_osd_toggle_(
     svc::EvdevCode code,
     const DeviceInputStates& devices
 ) const noexcept {
-    if (code == detail::kKeyMenu)
+    if (code == kKeyMenu)
         return true;
-    if (code != detail::kKeyF12)
+    if (code != kKeyF12)
         return false;
     if (!f12_mod_needed_ && !forces_gui_f12_)
         return true;
@@ -114,6 +131,17 @@ inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
     return rule->shifted_as;
 }
 
+inline void KeyRouter::note_withheld(
+    const svc::input::DeviceReport& r,
+    DeviceInputState& state
+) noexcept {
+    for (std::size_t i = 0; i < r.keys.count(); ++i) {
+        const svc::input::KeyEvent e = r.keys.at(i);
+        if (!e.pressed)
+            state.ui_down = state.ui_down.without_or_unchanged(typed_code(e.code));
+    }
+}
+
 template <class MenuSink>
 void KeyRouter::route(
     const svc::input::DeviceReport& r,
@@ -129,8 +157,7 @@ void KeyRouter::route(
     KeyDownSet& ui_down = devices[slot].ui_down;
     for (std::size_t i = 0; i < r.keys.count(); ++i) {
         const svc::input::KeyEvent e = r.keys.at(i);
-
-        const svc::EvdevCode code = e.code;
+        const svc::EvdevCode code = typed_code(e.code);
         if (!code.is_key())
             continue;
 
@@ -147,13 +174,16 @@ void KeyRouter::route(
         const RawKeyEdge ke{code, e.pressed != 0, KeyIntent::Key};
 
         if (const std::optional<svc::EvdevCode> as = hotkey_of_(code, ke.pressed, devices)) {
-            if (!ui_repeat && !menu.push_ui_edge(RawKeyEdge{*as, ke.pressed, ke.intent}))
+            if (ui_repeat && !detail::hotkey_repeats(code))
+                continue;
+            const KeyIntent intent = ui_repeat ? KeyIntent::HotkeyRepeat : ke.intent;
+            if (!menu.push_ui_edge(RawKeyEdge{*as, ke.pressed, intent}))
                 break;
             continue;
         }
         if (is_osd_toggle_(code, devices)) {
 
-            const RawKeyEdge tog{kKeyF12, ke.pressed, ke.intent};
+            const RawKeyEdge tog{menu_code(code), ke.pressed, ke.intent};
             if (!ui_repeat && !menu.push_ui_edge(tog))
                 break;
             continue;
@@ -170,7 +200,17 @@ void KeyRouter::route(
         }
 
         if (sink_) {
+            if (moves_picture(focus)) {
+                if (const auto end = picture_end_of(code, ke.pressed)) {
+                    if (!ui_repeat && !menu.push_ui_edge(RawKeyEdge{code, true, *end}))
+                        break;
+                    continue;
+                }
+            }
             if (!ui_repeat) {
+                sink_->use_keys(
+                    moves_picture(focus) ? cores::KeyUse::Picture : cores::KeyUse::Machine
+                );
                 sink_->key(code, ke.pressed, clock_.now());
                 tally_.key_published();
             }

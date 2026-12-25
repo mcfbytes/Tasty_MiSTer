@@ -641,6 +641,7 @@ inline constexpr Option kExtSchema[] = {
      TASTY_CFG_OFF(hd_reduce_transparency),
      0,
      false},
+    {"API", OptionType::U8, OptionShape::Int{0, 1, 0}, TASTY_CFG_OFF(api), 0, false},
 };
 
 template <class F>
@@ -751,6 +752,7 @@ consteval bool default_agrees(const ConfigValues& d, const Option& o) {
     TASTY_CFG_CHECK(hd_text_size)
     TASTY_CFG_CHECK(hd_high_contrast)
     TASTY_CFG_CHECK(hd_reduce_transparency)
+    TASTY_CFG_CHECK(api)
     TASTY_CFG_CHECK(alt_ini)
 #undef TASTY_CFG_CHECK
     return o.shape.as_int().def == 0;

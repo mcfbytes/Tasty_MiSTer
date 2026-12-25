@@ -38,18 +38,18 @@ public:
         const os::IClock& clock,
         LinkTxChannel<SeatTag::Main>& inbox,
         OwnerTally& owner_tally,
+        SaveStageDirector& director,
         infra::OptRef<hal::IBootHandoff> handoff,
         infra::OptRef<IBoardReset> reset,
-        infra::OptRef<ISleeper> sleeper,
-        infra::OptRef<SaveStageDirector> director = {}
+        infra::OptRef<ISleeper> sleeper
     ) noexcept
         : clock_(clock),
           inbox_(inbox),
           owner_tally_(owner_tally),
+          director_(director),
           handoff_(handoff),
           reset_(reset),
-          sleeper_(sleeper),
-          director_(director) {}
+          sleeper_(sleeper) {}
 
     [[nodiscard]] Ex<void> reboot(bool cold);
 
@@ -60,8 +60,11 @@ public:
         bool ordered = false;
     };
 
+    enum class Tail : std::uint8_t { BoardReset, ProgramRestart };
+
     struct OwedReboot {
         bool cold = true;
+        Tail tail = Tail::BoardReset;
         bool ordered = false;
         proto::RebootSeq seq{};
         std::optional<CommitAllOrder> commit{};
@@ -77,6 +80,10 @@ public:
     static_assert(proto::kRebootCommitBound == kDrainBoundNs);
 
     void settle(bool cold);
+
+    void settle_restart();
+
+    [[nodiscard]] bool restart_due() const noexcept { return restart_due_; }
 
     void quiesced();
 
@@ -99,21 +106,23 @@ public:
 private:
     bool order_refusable_(const proto::LinkOp::RebootNow& op) noexcept;
     bool repush_(const proto::LinkOp::RebootNow& op) noexcept;
-    void commit_or_finish_();
+    void settle_(bool cold, Tail tail);
+    void commit_();
 
     const os::IClock& clock_;
     LinkTxChannel<SeatTag::Main>& inbox_;
     OwnerTally& owner_tally_;
+    SaveStageDirector& director_;
     infra::OptRef<hal::IBootHandoff> handoff_{};
     infra::OptRef<IBoardReset> reset_{};
     infra::OptRef<ISleeper> sleeper_{};
-    infra::OptRef<SaveStageDirector> director_{};
     infra::Tally reboots_{};
     proto::RebootSeq seq_{};
     proto::CommitAllSeq commit_seq_{};
     std::optional<OwedReboot> owed_{};
     os::Deadline due_ = os::Deadline::immediate();
     bool failed_ = false;
+    bool restart_due_ = false;
     Tally tally_{};
 };
 

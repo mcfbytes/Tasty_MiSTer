@@ -42,9 +42,36 @@ bool FrameRoute::busy() const noexcept {
     return off_link() && lane_->busy();
 }
 
+bool FrameRoute::drained() const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return !lane_ || lane_->drained();
+}
+
 bool FrameRoute::takes(LinkSel sel, FioWordCount words) const noexcept {
     TASTY_SEAT_BODY(FrameRoute);
     return off_link() && lane_->takes(sel, words);
+}
+
+FrameTicket FrameRoute::ticket() const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return lane_ ? lane_->ticket() : FrameTicket{};
+}
+
+FramePlay FrameRoute::play_of(FrameTicket ticket) const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return lane_ ? lane_->play_of(ticket) : FramePlay::Abandoned;
+}
+
+bool FrameRoute::captures() const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return off_link() && lane_->captures();
+}
+
+Ex<void> FrameRoute::capture(const CaptureFrame& frame) {
+    TASTY_SEAT_BODY(FrameRoute);
+    if (!captures())
+        return std::unexpected(frame.opcode.refusal(Errc::negotiation, ERR_SITE()));
+    return lane_->capture(frame);
 }
 
 void FrameRoute::suspend() noexcept {

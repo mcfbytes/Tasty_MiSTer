@@ -6,6 +6,7 @@
 #include "svc/input/admission_rule.h"
 #include "svc/input/analog_reshape.h"
 #include "svc/input/button_map.h"
+#include "svc/input/map_basis.h"
 #include "svc/input/wheel_setup.h"
 #include "svc/vfs.h"
 
@@ -48,10 +49,6 @@ constexpr std::string_view kProcDevices = "/proc/bus/input/devices";
     return quirk != QuirkId::TouchGun && !quirk_traits(quirk).pdsp;
 }
 
-}
-
-InputEnumerator InputEnumerator::create(std::string_view input_dir) {
-    return InputEnumerator(input_dir);
 }
 
 InputEnumerator InputEnumerator::create(const Vfs& storage, std::string_view input_dir) {
@@ -228,6 +225,7 @@ Ex<void> InputEnumerator::load_maps_for(
         bind_engines_(d, core);
     }
     table_.mapped.set(mapped);
+    table_.basis = MapBasis::of(core_in.view(), front_end, joy);
     reshape_ = reshape;
     joy_plan_ = joy;
     return {};

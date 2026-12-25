@@ -36,7 +36,7 @@ inline constexpr std::size_t kVideoWireWords = 26;
     std::span<const hal::LinkWord> chunk
 );
 
-enum class TableOp : std::uint8_t { GammaCurve, GammaEnable, ShadowMask, kCount };
+enum class TableOp : std::uint8_t { GammaCurve, GammaEnable, ShadowMask, PicturePlace, kCount };
 
 enum class TableGate : std::uint8_t { Unconditional, ReplyNonZero };
 
@@ -76,6 +76,7 @@ inline constexpr auto kTableOps = std::to_array<TableOpRow>({
     {TableOp::GammaCurve, proto::UioOp::SetGamCurv, TableGate::Unconditional, TableWordCount{63}},
     {TableOp::GammaEnable, proto::UioOp::SetGamma, TableGate::Unconditional, TableWordCount{1}},
     {TableOp::ShadowMask, proto::UioOp::ShadowMask, TableGate::ReplyNonZero, TableWordCount{64}},
+    {TableOp::PicturePlace, proto::UioOp::SetVpos, TableGate::Unconditional, TableWordCount{4}},
 });
 static_assert(infra::rows_are_ordinal(kTableOps));
 

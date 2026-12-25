@@ -164,6 +164,12 @@ Ex<hal::EntryVerdict> BitstreamProgrammer::admit(std::string_view rel) {
     return programmer_->admit(source);
 }
 
+Ex<hal::RbfDigest> BitstreamProgrammer::image_digest(std::string_view rel) {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    VfsSourceImage source{*vfs_, rel, std::span<std::byte>(buf_)};
+    return source.digest();
+}
+
 bool BitstreamProgrammer::programmed() const {
     return programmer_->programmed();
 }

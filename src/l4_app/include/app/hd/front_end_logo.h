@@ -59,8 +59,6 @@ struct LogoArt {
     [[nodiscard]] constexpr std::span<const LogoPixel> pixels() const noexcept {
         return {v.data(), v.size()};
     }
-
-    [[nodiscard]] std::span<const std::uint8_t> bytes() const noexcept;
 };
 
 extern const LogoArt kLogoArt;

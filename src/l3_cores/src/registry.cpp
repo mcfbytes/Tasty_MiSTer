@@ -630,7 +630,8 @@ consteval bool caps_slots_route_alike_under_a_manifest() {
         for (const FileSlot& s : f.profile.slots) {
             if (is_load_row(s) || s.mount_index_form != MountIndexForm::ImageCaps)
                 continue;
-            if (role_of(f.profile, s.index) != role_of(mra::kArcadeProfile, s.index))
+            if (slot_service_serves(role_of(f.profile, s.index))
+                != slot_service_serves(role_of(mra::kArcadeProfile, s.index)))
                 return false;
             if (start_mount_of(f.profile, s.index) != start_mount_of(mra::kArcadeProfile, s.index))
                 return false;

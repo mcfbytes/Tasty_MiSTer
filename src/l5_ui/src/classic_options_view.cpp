@@ -43,7 +43,10 @@ proto::FieldValue ClassicOptionsView::status_field(proto::BitField b) const {
 }
 
 std::string ClassicOptionsView::compose(const OptionItem& it) const {
-    return it.compose(OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits)});
+    const std::string held = surface_.held_name(it);
+    return it.compose(
+        OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits), .held = held}
+    );
 }
 
 std::optional<Glyph> ClassicOptionsView::leftchar_of(OsdRow row, bool has_ring) const noexcept {
@@ -201,13 +204,13 @@ Transition ClassicOptionsView::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(ClassicOptionsView);
     const OptionsKeys keys = OptionsKeys::of(ev);
 
-    if (keys.menu) {
+    if (keys.menu && !keys.pad_back) {
         return Transition::close_all();
     }
 
     const bool at_root = (model_.page() == proto::kRootSubmenu);
 
-    if (keys.back || (keys.left && !at_root)) {
+    if (keys.back || keys.pad_back || (keys.left && !at_root)) {
         return at_root ? Transition::leave() : Transition::pop();
     }
 

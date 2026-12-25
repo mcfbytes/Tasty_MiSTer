@@ -529,6 +529,10 @@ inline constexpr std::array<SettingWords, svc::kSettingCount> kSettingWords{{
      .label = "Reduce transparency",
      .help = "Makes the menu panel opaque, so a bright game does not show through.",
      .synonyms = "opaque opacity transparent background accessibility"},
+    {.id = K::Api,
+     .label = "Control API",
+     .help = "Lets programs on this device control it through a local socket.",
+     .synonyms = "json rpc remote script automation"},
 }};
 }
 

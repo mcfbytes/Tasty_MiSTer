@@ -105,6 +105,7 @@ public:
 
         conf_str_.reset();
         save_probe_.reset();
+        battery_cart_ = false;
         pending_ram_image_ = {};
         auto conf = proto::ConfStr::parse(raw, aperture.fabric_span());
         if (!conf) {
@@ -196,6 +197,8 @@ public:
     }
 
     [[nodiscard]] bool save_probe_usable(proto::OsdMask m) const noexcept;
+
+    void note_saved_content(std::string_view path);
 
     [[nodiscard]] CoreScope conf_scope() const noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
@@ -326,6 +329,8 @@ private:
     std::optional<proto::ConfStr> conf_str_{};
 
     std::optional<SaveProbe> save_probe_{};
+
+    bool battery_cart_ = false;
     proto::BindGeneration conf_str_gen_{};
 
     bool core_live_ = false;

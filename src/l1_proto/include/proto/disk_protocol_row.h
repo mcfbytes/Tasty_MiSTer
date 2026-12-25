@@ -10,6 +10,7 @@
 #include "infra/index_set.h"
 #include "infra/seat.h"
 #include "proto/disk_address.h"
+#include "proto/disk_lane_act.h"
 #include "proto/disk_protocol.h"
 #include "proto/link_sel.h"
 #include "proto/types.h"
@@ -21,12 +22,6 @@ inline constexpr std::size_t kMaxDiskUnits = 6;
 using DiskUnits = infra::IndexSet<DiskUnit, kMaxDiskUnits, std::uint8_t>;
 
 using DiskProtocolSet = infra::IndexSet<DiskProtocol, DiskProtocol::kCount, std::uint8_t>;
-
-struct DiskLaneAct {
-    LinkSel select = LinkSel::Io;
-
-    std::optional<hal::LinkWord> opcode{};
-};
 
 struct DiskProtocolRow {
     TASTY_SEAT_EXEMPT(const_shared);
@@ -41,6 +36,8 @@ struct DiskProtocolRow {
     std::optional<DiskLaneAct> lane{};
 
     bool wide = false;
+
+    [[nodiscard]] constexpr bool captures() const noexcept { return lane && lane->captures; }
 };
 
 inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
@@ -60,9 +57,10 @@ inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
      .lane = DiskLaneAct{.opcode = word(UioOp::FloppyTrack)}},
     {.protocol = DiskProtocol::Ide,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}).with(DiskUnit{2}).with(DiskUnit{3}),
-     .lane = DiskLaneAct{}},
+     .lane = DiskLaneAct{.captures = true}},
     {.protocol = DiskProtocol::AmigaCd,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}),
+     .lane = DiskLaneAct{.needs = LaneNeed::LongFrame},
      .wide = true},
 });
 
@@ -85,7 +83,16 @@ consteval bool disk_protocol_rows_name_each_label_once() {
         if (lane && !lane->opcode && kDiskProtocols[i].status_reads != ReplyCount{})
             return false;
 
-        if (lane && kDiskProtocols[i].wide)
+        if (lane && (lane->needs == LaneNeed::LongFrame) != kDiskProtocols[i].wide)
+            return false;
+        if (lane && lane->opcode && lane->needs != LaneNeed::RequestWord)
+            return false;
+
+        if (lane
+            && lane->captures
+            && (lane->opcode
+                || lane->select != kDiskProtocols[i].select
+                || kDiskProtocols[i].status_reads != ReplyCount{}))
             return false;
         for (std::size_t j = i + 1; j < kDiskProtocols.size(); ++j)
             if (kDiskProtocols[j].protocol == kDiskProtocols[i].protocol)
@@ -97,8 +104,8 @@ consteval bool disk_protocol_rows_name_each_label_once() {
 static_assert(
     disk_protocol_rows_name_each_label_once(),
     "kDiskProtocols holds one row per DiskProtocol label but None, with its units, no "
-    "more status reads than an address costs, no as-given lane on a status row, and no "
-    "lane on a wide row"
+    "more status reads than an address costs, no as-given lane on a status row, and the "
+    "long-frame need on the wide rows' lanes alone"
 );
 
 inline constexpr DiskProtocolRow kUnservedDiskProtocol{};

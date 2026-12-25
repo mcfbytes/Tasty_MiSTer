@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ui/chord_run.h"
+
+#include "app/input/capture_frame.h"
+#include "ui/controller_port.h"
+
+namespace mister::ui {
+
+using app::input::ChordHold;
+
+ChordRun::~ChordRun() {
+    disarm();
+}
+
+bool ChordRun::arm() noexcept {
+    side_ = app::input::CapturedChord{};
+    device_ = svc::KeyHash{};
+    touched_ = svc::KeyHash{};
+    since_.reset();
+    token_ = port_ ? port_->record_chord() : std::nullopt;
+    return token_.has_value();
+}
+
+void ChordRun::disarm() noexcept {
+    if (token_ && port_)
+        port_->disarm();
+    token_.reset();
+}
+
+void ChordRun::poll(os::RawMonotonicClock::time_point now) noexcept {
+    if (!token_ || !port_)
+        return;
+    const std::optional<app::input::CaptureFrame>& f = port_->frame();
+    if (!f || f->token != *token_ || !f->chord)
+        return;
+    side_ = *f->chord;
+    device_ = f->device;
+    touched_ = f->touched;
+    if (side_.hold == ChordHold::None) {
+        since_.reset();
+    } else if (!since_) {
+        since_ = now;
+    }
+}
+
+bool ChordRun::is_only(svc::EvdevCode key) const noexcept {
+    return side_.pressed().size() == 1 && side_.pressed().front() == key;
+}
+
+ChordHold ChordRun::held_long(os::RawMonotonicClock::time_point now) const noexcept {
+    if (side_.closed || !since_ || now - *since_ < kHold)
+        return ChordHold::None;
+    return side_.hold;
+}
+
+}

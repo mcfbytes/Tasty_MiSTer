@@ -3,7 +3,12 @@
 
 namespace mister::ui {
 
-Viewport Viewport::centre(RowIndex selected, ListWindow window, ViewportPolicy p) noexcept {
+Viewport Viewport::centre(
+    RowIndex selected,
+    ListWindow window,
+    ViewportPolicy p,
+    RowIndex from
+) noexcept {
     Viewport v{};
     if (window.items.empty() || window.height.empty())
         return v;
@@ -21,7 +26,13 @@ Viewport Viewport::centre(RowIndex selected, ListWindow window, ViewportPolicy p
         first = (sel.before() > half) ? sel - half : RowIndex{};
     } else {
 
-        first = (sel.before() >= window.height) ? sel - window.height + kOneRow : RowIndex{};
+        if (sel < from) {
+            first = sel;
+        } else if (sel - from >= window.height) {
+            first = sel - window.height + kOneRow;
+        } else {
+            first = from;
+        }
     }
 
     if (first.before() > max_first)

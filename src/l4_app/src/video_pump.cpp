@@ -25,6 +25,8 @@ namespace mister::app {
 
 namespace {
 
+constexpr double kKhzPerMhz = 1000.0;
+
 std::uint32_t fpix_detail(double f) noexcept {
     constexpr double kFpixHzCeiling = 4.0e9;
     if (!(f > 0.0) || !(f < kFpixHzCeiling))
@@ -34,7 +36,6 @@ std::uint32_t fpix_detail(double f) noexcept {
 
 std::uint32_t fpix_khz(double mhz) noexcept {
     constexpr double kFpixMhzCeiling = 4.0e6;
-    constexpr double kKhzPerMhz = 1000.0;
     constexpr double kRoundHalf = 0.5;
     if (!(mhz > 0.0) || !(mhz < kFpixMhzCeiling))
         return 0u;
@@ -73,6 +74,7 @@ VideoPump::VideoPump(
       audio_(vfs, wire_, wiring.writes),
       composer_({wire_, audio_, clock_, output_, sends_filters_}),
       filters_({.vfs = vfs, .wire = wire_, .composer = composer_, .writes = wiring.writes}),
+      places_({.vfs = vfs, .wire = wire_, .composer = composer_, .writes = wiring.writes}),
       video_(
           std::in_place,
           svc::video::VideoService::Wiring{
@@ -220,10 +222,10 @@ bool VideoPump::take_video_mode(std::string_view spec) noexcept {
 void VideoPump::on_core_loaded(const VideoLoadIdentity& id, bool front_end) {
     set_core_name(id.core);
     set_spd_identity(id.home, id.rotation);
-    arm_load_edge(front_end);
+    arm_load_edge(front_end, id.places_picture);
 }
 
-void VideoPump::arm_load_edge(bool front_end) {
+void VideoPump::arm_load_edge(bool front_end, bool places_picture) {
     const PublishOnExit publish_on_exit{this};
     i2c_held_ = false;
     stats_.edges.add();
@@ -240,6 +242,7 @@ void VideoPump::arm_load_edge(bool front_end) {
     scaling_.on_load_edge();
     composer_.arm(front_end);
     filters_.on_load_edge();
+    places_.on_load_edge(places_picture);
     seat_.on_core_loaded(seat_host());
     video_->reset_resolution_gate();
     publish_scaling_policy();
@@ -249,6 +252,7 @@ void VideoPump::on_session_over() {
     const PublishOnExit publish_on_exit{this};
     composer_.abandon();
     filters_.abandon();
+    places_.abandon();
     if (load_.pending) {
         load_.pending = false;
         load_.filters_pending = false;
@@ -274,6 +278,7 @@ void VideoPump::serve() noexcept {
     if (g != load_.geo_gen_seen) {
         load_.geo_gen_seen = g;
         load_.geo_edges.add();
+        places_.on_geometry_edge();
         publish_core_mode();
         compose_yc();
         service_family_switch();
@@ -297,6 +302,7 @@ void VideoPump::serve() noexcept {
         publish_scaling_policy();
     }
     filters_.service();
+    service_place();
     service_scaler_caps();
     audio_.tick(clock_.now());
 
@@ -325,8 +331,31 @@ void VideoPump::publish_monitoring() noexcept {
     geo_cell_.publish(g);
 }
 
+VideoModes VideoPump::video_modes() const noexcept {
+    TASTY_SEAT_BODY(VideoPump);
+    const svc::video::VideoSample& s = video_->info();
+    const svc::Resolution fb{.width = s.fb_width, .height = s.fb_height};
+    return VideoModes{
+        .core = s.fb_en() ? fb : s.active,
+        .interlaced = s.interlaced(),
+        .line = svc::video::FabricTicks{s.htime},
+        .frame = s.vtime,
+        .output = scaling_.named_size(),
+        .clock = hal::PixelClockMhz::of(stats_.last_fpix_khz / kKhzPerMhz),
+        .output_frame = s.vtimeh
+    };
+}
+
 void VideoPump::publish_scaling_policy() noexcept {
-    wire_.publish_policy(scaling_.policy(load_.front_end));
+    svc::video::ScalingPolicy policy = scaling_.policy(load_.front_end);
+    policy.place = place_sent_ = places_.poll();
+    wire_.publish_policy(policy);
+}
+
+void VideoPump::service_place() {
+    if (places_.poll() != place_sent_)
+        publish_scaling_policy();
+    places_.service();
 }
 
 void VideoPump::service_scaler_caps() {
@@ -530,6 +559,11 @@ Ex<void> VideoPump::apply_now() {
 
         if (sends_filters_)
             load_filters();
+        places_.load(
+            {.core = core_name_.view(),
+             .home = spd_name_.view(),
+             .shared_folder = video_ini_body_.cfg.shared_folder()}
+        );
     }
 
     spd_form_ = svc::video::spd_form(ini_.direct_video, ini_.spd_quirk);

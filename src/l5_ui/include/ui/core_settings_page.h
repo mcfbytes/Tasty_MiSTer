@@ -11,22 +11,32 @@
 #include "app/option_cell.h"
 #include "app/hd/page_description.h"
 #include "app/recents/recents_store.h"
+#include "app/remembered_path.h"
+#include "cores/option_row.h"
 #include "app/ui_request_ring.h"
+#include "cores/drive_act.h"
 #include "proto/reset_edge.h"
 #include "infra/prelude.h"
+#include "ui/held_media.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "ui/browser_host.h"
 #include "ui/browser_session.h"
+#include "ui/core_place.h"
 #include "ui/page.h"
 #include "svc/types.h"
+
+namespace mister::app {
+class PicturePlaceDesk;
+}
 
 namespace mister::ui {
 
 struct BrowserLaunch;
+class SlotStarts;
 
-class CoreSettingsPage final : public Page, public IBrowserHost {
+class CoreSettingsPage final : public Page, public IBrowserHost, public ICorePage {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -43,6 +53,10 @@ public:
         std::string_view custom_aspect_ratio[2]{};
 
         proto::BindGeneration conf_gen{};
+
+        app::RememberedStem file_stem{};
+
+        infra::OptRef<const cores::HostPolicy> host{};
     };
 
     explicit CoreSettingsPage(Spec s);
@@ -54,7 +68,39 @@ public:
 
     proto::SubmenuNo page() const noexcept { return page_; }
 
-    bool empty_page() const noexcept { return selectable_.empty(); }
+    [[nodiscard]] bool empty() const override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        return selectable_.empty();
+    }
+
+    PageFacts facts() const override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        PageFacts f{};
+        f.allows_cfg_switch = page_ == proto::kRootSubmenu;
+        return f;
+    }
+
+    infra::OptRef<ICorePage> core_page() override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        return infra::OptRef<ICorePage>{*this};
+    }
+
+    CorePlace place() const override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        return CorePlace{
+            .page = id(),
+            .submenu = page_,
+            .row = sel_,
+            .owes_reset = armed_,
+            .resumes_from_itself = true
+        };
+    }
+
+    void take_up(const CorePlace& p) override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        set_selection(p.row);
+        armed_ = p.owes_reset;
+    }
 
     void on_enter(PageContext& ctx) override;
 
@@ -91,8 +137,6 @@ public:
         return refusals_;
     }
 
-    infra::Tally commands_published() const noexcept { return published_; }
-
     bool reset_armed() const noexcept { return armed_; }
 
 private:
@@ -111,12 +155,21 @@ private:
 
     template <class A>
     [[nodiscard]] bool push_op(const A& op);
+
+    void step_file(const Line& l, const cores::OptionRow::FileArm& file, bool minus);
+    void ask_drives(const Line& l, cores::DriveAct act);
+    void eject_counted_drives();
+    void select_next_drive();
+
+    [[nodiscard]] bool opened_by_returning_link() const noexcept;
     void track_viewport() noexcept;
 
     template <class Visit>
     void for_each_row(Visit&& visit) const;
 
     [[nodiscard]] std::string compose(const Line& l) const;
+
+    [[nodiscard]] bool host_on(const cores::OptionRow::HostArm& host) const noexcept;
 
     [[nodiscard]] app::hd::PageDescription::Row hd_row(
         infra::OptRef<const Line> line,
@@ -139,6 +192,8 @@ private:
     [[nodiscard]] RowIndex exit_ordinal() const noexcept { return row_after(selectable_); }
 
     [[nodiscard]] BrowserSession::Request browser_request(const app::OptionTable::Row& r);
+
+    [[nodiscard]] std::string start_for_(const cores::OptionRow::FileArm& file);
     Transition open_browser(const app::OptionTable::Row& r, bool recents_first);
     Transition leave();
 
@@ -148,6 +203,7 @@ private:
     bool mt32_available_;
     bool joyswap_;
     std::string_view arc_[2]{};
+    bool menu_returns_ = false;
 
     std::vector<Line> lines_;
     RowCount selectable_{};
@@ -157,14 +213,19 @@ private:
     infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
     infra::OptRef<BrowserLaunch> browser_{};
     infra::OptRef<app::recents::RecentsStore> recents_{};
+    infra::OptRef<app::PicturePlaceDesk> picture_{};
     std::string core_dir_;
+    app::RememberedStem file_stem_{};
+    infra::OptRef<SlotStarts> starts_{};
+    HeldMedia media_{};
 
     RowIndex sel_{};
     RowIndex first_row_{};
     bool armed_ = false;
     proto::IoIndex pending_slot_{};
+
+    infra::OptRef<const cores::OptionRow::FileArm> pending_file_{};
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

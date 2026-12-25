@@ -12,6 +12,8 @@
 #include "infra/indexed_array.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
+#include "proto/link/capture_frame.h"
+#include "proto/link/frame_ticket.h"
 #include "proto/link/link.h"
 #include "proto/link/poll_frame_read.h"
 #include "proto/link_frame.h"
@@ -65,9 +67,13 @@ struct HeldLegs {
 
 void DiskRelay::service_rt(proto::link::Link& link, const proto::DiskPollProgram& poll) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
+    const bool was_open = rt_.command_open;
+    return_played_();
+
+    if (rt_.frames && !rt_.frames->drained())
+        return;
     if (!turns_.begin(row_.protocol))
         return;
-    const bool was_open = rt_.command_open;
     if (held_) {
         Chan::Loan l = std::move(*held_);
         held_.reset();
@@ -87,6 +93,33 @@ void DiskRelay::service_rt(proto::link::Link& link, const proto::DiskPollProgram
     if (rt_.lent.get() == lent_before && !rt_.command_open && turns_.pass_idle(row_.protocol)) {
         rt_.idle_passes.add();
     }
+}
+
+void DiskRelay::return_played_() noexcept {
+    if (!unplayed_)
+        return;
+    using proto::link::FramePlay;
+    switch (rt_.frames ? rt_.frames->play_of(unplayed_->frame) : FramePlay::Abandoned) {
+        case FramePlay::Waiting:
+            return;
+        case FramePlay::Played: {
+            Chan::Loan l = std::move(unplayed_->slot);
+            unplayed_.reset();
+            resume_(std::move(l));
+            return;
+        }
+        case FramePlay::Abandoned:
+            unplayed_.reset();
+            rt_.abandoned.add();
+            close_command_();
+            return;
+    }
+}
+
+void DiskRelay::resume_(Chan::Loan&& l) noexcept {
+    l->ask = ask_of(Ask::Resume{}, rt_.stamp);
+    l->act = {};
+    chan_.send(std::move(l));
 }
 
 proto::FioWordCount DiskRelay::take_round_words() noexcept {
@@ -136,6 +169,12 @@ cores::MountState DiskRelay::bind_answer(proto::DiskUnit unit) noexcept {
     return o.seq != 0 && o.answered == o.seq ? o.answer : cores::MountState::Pending;
 }
 
+bool DiskRelay::bound_read_only(proto::DiskUnit unit) const noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
+    const auto order = rt_.orders.find(unit);
+    return order && order->read_only;
+}
+
 void DiskRelay::abandon_command() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
     if (!rt_.command_open)
@@ -143,6 +182,7 @@ void DiskRelay::abandon_command() noexcept {
     rt_.stamp = rt_.stamp.next_epoch();
     close_command_();
     held_.reset();
+    unplayed_.reset();
     rt_.abandoned.add();
 }
 
@@ -175,6 +215,7 @@ void DiskRelay::attach(
     rt_.words = words;
     close_command_();
     held_.reset();
+    unplayed_.reset();
     rt_.orders = {};
     rt_.notices = {};
     rt_.speed.reset();
@@ -261,6 +302,7 @@ void DiskRelay::on(
         return;
     o.answered = a.seq;
     o.answer = l->bound;
+    o.read_only = l->read_only;
 }
 
 void DiskRelay::on(
@@ -336,15 +378,17 @@ void DiskRelay::act_(const RelayStamp& h, Chan::Loan& l, proto::link::Link* link
         return;
     }
     if (a.kind() == proto::DiskAct::Kind::Hold) {
-        l->ask = ask_of(Ask::Resume{}, rt_.stamp);
-        l->act = {};
-        chan_.send(std::move(l));
+        resume_(std::move(l));
         return;
     }
     const Written written = link == nullptr ? Written::Faulted : write_(*link, a, l->bytes);
     switch (written) {
         case Written::Whole:
+        case Written::Staged:
             break;
+        case Written::Unsent:
+            resume_(std::move(l));
+            return;
         case Written::Dropped:
             rt_.dropped.add();
             close_command_();
@@ -359,9 +403,11 @@ void DiskRelay::act_(const RelayStamp& h, Chan::Loan& l, proto::link::Link* link
         close_command_();
         return;
     }
-    l->ask = ask_of(Ask::Resume{}, rt_.stamp);
-    l->act = {};
-    chan_.send(std::move(l));
+    if (written == Written::Staged && a.confirms()) {
+        unplayed_ = Unplayed{.slot = std::move(l), .frame = rt_.frames->ticket()};
+        return;
+    }
+    resume_(std::move(l));
 }
 
 DiskRelay::Written DiskRelay::write_(
@@ -377,6 +423,8 @@ DiskRelay::Written DiskRelay::write_(
         return Written::Faulted;
     if (a.address() && reads != proto::ReplyCount{})
         return Written::Faulted;
+    if (a.capture())
+        return write_capture_(a);
 
     if (const std::optional<LaneForm> form = lane_form_(a))
         return write_lane_(*form, a, bytes);
@@ -434,12 +482,22 @@ DiskRelay::Written DiskRelay::write_(
     return Written::Whole;
 }
 
+bool DiskRelay::lane_open_(const proto::DiskLaneAct& lane) const noexcept {
+    switch (lane.needs) {
+        case proto::LaneNeed::RequestWord:
+            return word_(proto::WordUse::DiskRequest).has_value();
+        case proto::LaneNeed::LongFrame:
+            return rt_.frames->takes(lane.select, kMaxFrameWords);
+    }
+    return false;
+}
+
 std::optional<DiskRelay::LaneForm> DiskRelay::lane_form_(const proto::DiskAct& a) const noexcept {
     if (!row_.lane || !rt_.frames || !rt_.frames->off_link())
         return std::nullopt;
-    if (!word_(proto::WordUse::DiskRequest))
-        return std::nullopt;
     const proto::DiskLaneAct& lane = *row_.lane;
+    if (!lane_open_(lane))
+        return std::nullopt;
     if (lane.opcode) {
         const bool piece = a.packed_block_out() && !a.address();
         if (!piece || !rt_.frames->takes(lane.select, kPieceHeadWords + a.data_words()))
@@ -482,14 +540,25 @@ DiskRelay::Written DiskRelay::write_lane_(
             break;
         }
     }
-    for (ActWords words{bytes.first(a.len()), hal::Width::Word}; words.left();) {
+    for (ActWords words{bytes.first(a.len()), a.framing()}; words.left();) {
         if (!frame.word(words.next()))
             return Written::Faulted;
     }
     if (!frame.end())
         return Written::Faulted;
     rt_.lane_acts.add();
-    return Written::Whole;
+    return Written::Staged;
+}
+
+DiskRelay::Written DiskRelay::write_capture_(const proto::DiskAct& a) noexcept {
+    if (!row_.captures() || !rt_.frames || !rt_.frames->captures() || !lane_open_(*row_.lane))
+        return Written::Unsent;
+    const proto::LinkSel select = row_.lane->select;
+    const std::optional<proto::link::CaptureFrame> frame = proto::link::CaptureFrame::of(a, select);
+    if (!frame || !rt_.frames->takes(select, frame->words()) || !rt_.frames->capture(*frame))
+        return Written::Unsent;
+    rt_.lane_acts.add();
+    return Written::Staged;
 }
 
 bool DiskRelay::due_(proto::DiskAct::NotBefore at) const noexcept {
@@ -499,11 +568,12 @@ bool DiskRelay::due_(proto::DiskAct::NotBefore at) const noexcept {
 }
 
 bool DiskRelay::framing_fits_(const proto::DiskAct& a) const noexcept {
-    const std::size_t most = row_.wide ? proto::kDiskSlotBytes : proto::kDiskActBytes;
+    const infra::ByteCount most{row_.wide ? proto::kDiskSlotBytes : proto::kDiskActBytes};
     if (a.framing() == hal::Width::Byte) {
         return row_.wide && a.len() <= proto::kDiskSlotBytes / proto::DiskAct::kWordBytes;
     }
-    return (a.len() & 1u) == 0u && a.len() <= most;
+    return (a.len() & 1u) == 0u
+        && infra::ByteCount{a.len()} <= (a.capture() ? proto::kDiskCaptureBytes : most);
 }
 
 void DiskRelay::write_standing_(proto::link::Link& link) noexcept {
@@ -595,6 +665,7 @@ bool DiskRelay::send_order_(proto::DiskUnit unit) noexcept {
     l->ask = ask_of(b, rt_.stamp);
     l->act = {};
     l->bound = cores::MountState::Pending;
+    l->read_only = false;
     chan_.send(std::move(l));
     o.sent = true;
     return true;
@@ -771,6 +842,8 @@ void DiskRelay::serve() noexcept {
         return;
     if (const infra::OptRef<const cores::DriveTally> did = io_.servant->tally())
         drive_tally_.publish(*did);
+    if (const infra::OptRef<const proto::link::CaptureTally> came = io_.servant->capture_tally())
+        capture_tally_.publish(*came);
 }
 
 bool DiskRelay::serves_(const RelayStamp& h) const noexcept {
@@ -780,6 +853,7 @@ bool DiskRelay::serves_(const RelayStamp& h) const noexcept {
 void DiskRelay::on(const Ask::Bind& a, const RelayStamp& h, Job& job) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, B);
     job->bound = serves_(h) ? io_.servant->bind(a.unit, a.path.view()) : cores::MountState::Failed;
+    job->read_only = serves_(h) && io_.servant->read_only(a.unit);
     job->act = serves_(h) ? io_.servant->standing() : proto::DiskAct::none();
 }
 
@@ -814,6 +888,7 @@ void DiskRelay::on(const Ask::Attach& a, const RelayStamp& h, Job& job) noexcept
     io_.servant = a.servant;
     io_.served = h;
     drive_tally_.publish(cores::DriveTally{});
+    capture_tally_.publish(proto::link::CaptureTally{});
     job->act = io_.servant ? io_.servant->standing() : proto::DiskAct::none();
 }
 

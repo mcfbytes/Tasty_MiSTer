@@ -73,7 +73,6 @@ PageFacts HdTrialPlan::facts() const {
     TASTY_SEAT_BODY(HdTrialPlan);
     PageFacts f{};
     f.allows_global_hotkeys = false;
-    f.allows_popups = false;
     f.allows_cfg_switch = false;
     f.wake_every_round = true;
     return f;

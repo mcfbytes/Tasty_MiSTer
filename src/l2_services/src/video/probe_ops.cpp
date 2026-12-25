@@ -91,6 +91,22 @@ Ex<void> ProbeOps::emit_table_chunk(TableOp op, std::span<const hal::LinkWord> w
     return {};
 }
 
+Ex<PlaceReport> ProbeOps::read_place_report() {
+    PlaceReport out{};
+    if (auto op = link_.command(proto::UioOp::GetVmode); !op)
+        return std::unexpected(op.error());
+    for (hal::LinkWord& w : out.w) {
+        const auto r = link_.read();
+        if (!r) {
+            link_.close();
+            return std::unexpected(r.error());
+        }
+        w = *r;
+    }
+    link_.close();
+    return out;
+}
+
 Ex<GeometryResult> ProbeOps::sample_video_geometry(
     bool force,
     const GeometryGate& gate,

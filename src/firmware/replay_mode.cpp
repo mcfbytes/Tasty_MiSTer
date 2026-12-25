@@ -110,10 +110,6 @@ extern "C" void on_tasty_fatal(int sig) {
 
 namespace mister::fw {
 
-const std::atomic<int>& tasty_owner_stop_flag() noexcept {
-    return ProcessStandup::stop_latch();
-}
-
 void tasty_arm_owner_signals() noexcept {
     stack_t ss{};
     ss.ss_sp = g_fatal_stack;

@@ -44,19 +44,8 @@ Layout layout_for(RowCount count, RowCount rows) noexcept {
 std::string dip_row_text(const app::DipLabels::Row& row, proto::DipChoice current) {
     const std::string_view id = current.within(row.choices) ? current.pick(row.ids).view()
                                                             : std::string_view{};
-    std::string s;
-    s.push_back(' ');
-    std::string_view name = row.name.view();
-    while (!name.empty() && name.back() == ' ')
-        name.remove_suffix(1);
-    s.append(name);
-    s.push_back(':');
-    const std::size_t idlen = id.size();
 
-    if (s.size() + idlen < kClassicRowColumns)
-        s.append(kClassicRowColumns - idlen - s.size(), ' ');
-    s.append(id);
-    return s;
+    return std::string{format_key_value(row.name.view(), id).view()};
 }
 
 void DipsPage::on_enter(PageContext& ctx) {
@@ -67,21 +56,15 @@ void DipsPage::on_enter(PageContext& ctx) {
 
 void DipsPage::save_dips() {
     TASTY_SEAT_BODY(DipsPage);
-    if (!push_ask(asks_, app::UiRequest::SaveDips{})) {
+    if (!push_ask(asks_, app::UiRequest::SaveDips{}))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 template <class A>
 void DipsPage::push_op(const A& op) {
     TASTY_SEAT_BODY(DipsPage);
-    if (!link_tx_ || !link_tx_->push(op)) {
+    if (!link_tx_ || !link_tx_->push(op))
         refusals_.add();
-        return;
-    }
-    published_.add();
 }
 
 bool DipsPage::walk(PageWalk& out) const {
@@ -129,9 +112,7 @@ bool DipsPage::walk(PageWalk& out) const {
             s,
             {.inverted = selected_row,
              .stippled = false,
-             .leftchar = at == RowIndex{} && first_row_ != RowIndex{}
-                 ? std::optional<Glyph>{Glyph::ArrowUp}
-                 : std::nullopt,
+             .leftchar = leftchar_of(at, height),
              .arrow = OsdRenderer::kArrowNone}
         );
     };
@@ -202,10 +183,17 @@ void DipsPage::track_viewport() noexcept {
     }
 }
 
+std::optional<Glyph> DipsPage::leftchar_of(RowIndex at, RowCount height) const noexcept {
+    if (at == RowIndex{} && first_row_ != RowIndex{})
+        return Glyph::ArrowUp;
+    if (at + kOneRow == row_after(height))
+        return Glyph::ArrowDown;
+    return std::nullopt;
+}
+
 Transition DipsPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(DipsPage);
-    const bool back = ev.buttons.intersects({UiEvent::Menu | UiEvent::Back | UiEvent::Left});
-    if (back) {
+    if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Left})) {
 
         save_dips();
         return Transition::pop();

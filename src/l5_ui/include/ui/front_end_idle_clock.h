@@ -45,6 +45,8 @@ public:
 
     bool on_key(const app::input::RawKeyEdge& edge) noexcept;
 
+    bool on_tap() noexcept;
+
     [[nodiscard]] app::hd::FrontEndIdle idle() const noexcept { return idle_; }
 
     [[nodiscard]] infra::Tally menu_ctls() const noexcept { return ctls_; }
@@ -65,6 +67,8 @@ private:
     bool release_owed_ = false;
 
     bool wake_seen_ = false;
+
+    bool edge_seen_ = false;
 
     std::optional<bool> owed_{};
     std::optional<bool> offered_{};

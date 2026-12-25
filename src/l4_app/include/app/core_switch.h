@@ -183,6 +183,8 @@ public:
 
     void order_teardown() noexcept;
     Programmed program_at_boot(Host& host);
+
+    [[nodiscard]] Ex<hal::RbfDigest> pending_image_digest();
     [[nodiscard]] StepArg step_arg(Programmed p) const noexcept;
 
     [[nodiscard]] bool program_owed() const noexcept;

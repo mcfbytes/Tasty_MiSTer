@@ -12,6 +12,7 @@
 #include "app/cec_pump.h"
 #include "app/display_id.h"
 #include "app/prelude_composer.h"
+#include "app/picture_place_desk.h"
 #include "app/video_filter_desk.h"
 #include "infra/opt_ref.h"
 #include "app/event.h"
@@ -26,6 +27,7 @@
 #include "app/session_identity.h"
 #include "app/video_geometry_record.h"
 #include "app/video_ini.h"
+#include "app/video_modes.h"
 #include "app/video_pump_stats.h"
 #include "app/video_wire.h"
 #include "app/vrr_link.h"
@@ -62,11 +64,17 @@ struct VideoLoadIdentity {
     std::string_view core;
     std::string_view home;
     proto::RotationDir rotation = proto::RotationDir::None;
+    bool places_picture = false;
 
     [[nodiscard]] static VideoLoadIdentity of(const std::optional<SessionIdentity>& id) noexcept {
         if (!id)
             return {};
-        return VideoLoadIdentity{id->core.view(), home_name(*id), id->rotation};
+        return VideoLoadIdentity{
+            id->core.view(),
+            home_name(*id),
+            id->rotation,
+            id->policy().places_picture
+        };
     }
 };
 
@@ -117,6 +125,7 @@ public:
         i2c_held_ = true;
         composer_.abandon();
         filters_.abandon();
+        places_.abandon();
     }
 
     [[nodiscard]] bool i2c_held() const noexcept { return i2c_held_; }
@@ -136,6 +145,8 @@ public:
 
     const VideoFilterDesk& filters() const noexcept { return filters_; }
 
+    PicturePlaceDesk& picture_place() noexcept { return places_; }
+
     svc::video::VideoService::IVideoWireSink& mode_sink() noexcept { return composer_; }
 
     void on_frame_reply(const proto::LinkEvent::FrameReply& r) noexcept;
@@ -147,6 +158,8 @@ public:
     }
 
     [[nodiscard]] const VideoGeometryCell& geometry_cell() const noexcept { return geo_cell_; }
+
+    [[nodiscard]] VideoModes video_modes() const noexcept;
 
     void resample_geometry() noexcept { video_->request_force_sample(); }
 
@@ -223,7 +236,7 @@ public:
 private:
     void set_core_name(std::string_view name) noexcept;
     void set_spd_identity(std::string_view name, proto::RotationDir dir) noexcept;
-    void arm_load_edge(bool front_end);
+    void arm_load_edge(bool front_end, bool places_picture);
     using FamilyMode = ModeResolver::FamilyMode;
 
     struct LoadEdge {
@@ -299,6 +312,8 @@ private:
 
     void reseed_filters();
 
+    void service_place();
+
     [[nodiscard]] VideoFilterDesk::LoadInputs filter_inputs(std::string_view core) const noexcept;
     void latch_spec(std::string_view spec) noexcept;
 
@@ -337,6 +352,8 @@ private:
     AudioPump audio_;
     PreludeComposer composer_;
     VideoFilterDesk filters_;
+    PicturePlaceDesk places_;
+    svc::video::PlacePoll place_sent_ = svc::video::PlacePoll::Off;
     std::optional<svc::video::VideoService> video_;
 
     VideoIni ini_{};

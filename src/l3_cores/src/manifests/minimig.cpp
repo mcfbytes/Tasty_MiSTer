@@ -52,7 +52,8 @@ std::unique_ptr<IDiskServant> make_minimig_ide_servant(const CoreProfile&, const
     return std::make_unique<ide::IdeServant>(
         kMinimigIdeBus,
         infra::OptRef<const svc::Vfs>{g.vfs},
-        kMinimigHardDiskFormats
+        kMinimigHardDiskFormats,
+        g.replies
     );
 }
 
@@ -89,6 +90,11 @@ static_assert(
 static_assert(
     kMinimig.reset.button_reacts,
     "user_io.cpp:3070 and :4207: the user button and the reset combo run minimig_reset"
+);
+static_assert(
+    kMinimig.reset.restarts_serial(proto::ResetEdge::user_button())
+        && !kMinimig.reset.restarts_serial(proto::ResetEdge::kbd_combo(false)),
+    "user_io.cpp:4206: the combo runs minimig_reset alone; :3079 follows the button"
 );
 static_assert(
     kMinimig.rtc_refresh == std::chrono::seconds{60},

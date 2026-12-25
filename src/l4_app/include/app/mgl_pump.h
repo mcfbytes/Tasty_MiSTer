@@ -10,6 +10,7 @@
 #include "app/conf_str_cell.h"
 #include "app/event.h"
 #include "app/mgl.h"
+#include "app/mgl_outcome.h"
 #include "app/mgl_player.h"
 #include "app/mra_facts.h"
 #include "app/name_config.h"
@@ -95,11 +96,22 @@ public:
 
     [[nodiscard]] bool take_parsed(const Mgl& doc) noexcept;
 
+    void withdraw() noexcept;
+
     void serve() noexcept override;
 
     void on_core_loaded(CorrelationTag tag, bool mgl_capable);
     void on_session_over(CorrelationTag tag);
     void on_request_refused(CorrelationTag tag, Errc why);
+
+    void on_request_done(CorrelationTag tag) noexcept;
+    void on_item_failed(CorrelationTag tag, Errc why) noexcept;
+
+    [[nodiscard]] MglTicket ticket() const noexcept { return outcomes_.newest(); }
+
+    [[nodiscard]] MglOutcome outcome(MglTicket ticket) const noexcept {
+        return outcomes_.of(ticket);
+    }
 
     using Stats = MglPumpStats;
 
@@ -152,6 +164,8 @@ private:
 
     [[nodiscard]] CoreScope sample_scope();
 
+    void settle_if_played_() noexcept;
+
     void latch_remember_();
 
     const svc::Vfs& vfs_;
@@ -178,6 +192,9 @@ private:
         ~PublishOnExit() { self->cell_.publish(self->stats_); }
     };
 
+    MglOutcomes outcomes_{};
+    CorrelationTag last_answered_{};
+    std::optional<Errc> item_error_{};
     InfoId last_info_ = InfoId::None;
 
     std::optional<Errc> last_error_{};
@@ -200,6 +217,8 @@ private:
     CorrelationTag load_tag_{};
 
     std::uint32_t retries_used_ = 0;
+
+    bool overtaken_ = false;
 
     os::Deadline arm_deadline_ = os::Deadline::immediate();
     os::Deadline retry_deadline_ = os::Deadline::immediate();

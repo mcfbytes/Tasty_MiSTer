@@ -27,8 +27,4 @@ SurfaceBlock::SurfaceBlock(
           }
       ) {}
 
-SurfaceBlock::Parts SurfaceBlock::parts() noexcept {
-    return Parts{.wire = wires_.wire(), .endpoints = app::OsdEndpoints{osd_endpoints_}};
-}
-
 }

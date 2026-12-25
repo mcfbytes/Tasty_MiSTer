@@ -85,6 +85,7 @@ struct DiskSlot {
 
     proto::DiskAct act{};
     cores::MountState bound = cores::MountState::Pending;
+    bool read_only = false;
     std::array<std::byte, proto::kDiskSlotBytes> bytes{};
 };
 

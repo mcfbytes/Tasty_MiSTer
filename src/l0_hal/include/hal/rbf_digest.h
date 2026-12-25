@@ -8,6 +8,8 @@
 #include <span>
 #include <string_view>
 
+#include "infra/decimal_text.h"
+#include "infra/endian.h"
 #include "infra/hex_text.h"
 #include "infra/parse_int.h"
 
@@ -64,6 +66,22 @@ public:
             std::string_view(byte.c_str()).copy(&t.digits_[i * kDigitsPerByte], kDigitsPerByte);
         }
         return t;
+    }
+
+    struct Prefix {
+        std::uint32_t v = 0;
+
+        [[nodiscard]] constexpr infra::DecimalText text() const noexcept {
+            return infra::DecimalText{v};
+        }
+
+        friend constexpr bool operator==(Prefix, Prefix) = default;
+    };
+
+    [[nodiscard]] constexpr Prefix prefix() const noexcept {
+        return Prefix{infra::load_be<std::uint32_t>(
+            std::span<const std::uint8_t, kBytes>{raw_}.first<sizeof(std::uint32_t)>()
+        )};
     }
 
     friend constexpr bool operator==(const RbfDigest&, const RbfDigest&) = default;

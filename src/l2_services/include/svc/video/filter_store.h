@@ -4,12 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string_view>
 
 #include "infra/fixed_str.h"
-#include "svc/core_slug.h"
 #include "infra/prelude.h"
 #include "svc/video/filter_bank.h"
 #include "svc/filter_format.h"
@@ -18,12 +16,6 @@
 #include "svc/video/scaler_slot_mode.h"
 #include "svc/types.h"
 #include "svc/video/video_timing.h"
-
-namespace mister::svc {
-
-class Vfs;
-
-}
 
 namespace mister::svc::video {
 
@@ -48,8 +40,6 @@ struct FilterParse {
 
 [[nodiscard]] FilterParse parse_video_filter(std::string_view text);
 
-[[nodiscard]] FilterBank nearest_neighbour_bank();
-
 inline constexpr std::size_t kScalerNameCap = 1023;
 inline constexpr std::size_t kScalerCfgBytes = kScalerSlots * (1 + kScalerNameCap);
 
@@ -60,11 +50,6 @@ struct ScalerSlot {
 };
 
 using ScalerSeeds = ScalerSlots<std::string_view>;
-
-[[nodiscard]] ScalerSlots<ScalerSlot> decode_scaler_cfg(
-    std::span<const std::byte> blob,
-    const ScalerSeeds& seeds
-);
 
 using ScalerCfgBlob = std::array<std::byte, kScalerCfgBytes>;
 
@@ -84,12 +69,6 @@ void write_named_record(
     std::span<const std::byte> blob,
     const ScalerSeeds& seeds,
     const ScalerSlots<ScalerSlot>& base
-);
-
-[[nodiscard]] std::unique_ptr<FilterSet> load_filter_set(
-    const Vfs& vfs,
-    CoreSlug core,
-    const ScalerSeeds& seeds
 );
 
 [[nodiscard]] constexpr std::size_t filter_bank_word_count(FilterFormat fmt) noexcept {

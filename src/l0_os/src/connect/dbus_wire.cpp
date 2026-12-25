@@ -169,7 +169,8 @@ constexpr WireBytes kOneLevel{1};
 [[nodiscard]] Ex<BufferOffset> skip_complete(
     DbusReader& reader,
     std::string_view sig,
-    BufferOffset at
+    BufferOffset at,
+    ContainerDepth depth
 );
 
 [[nodiscard]] Ex<void> skip_basic(DbusReader& reader, char code) noexcept {
@@ -248,7 +249,8 @@ constexpr WireBytes kOneLevel{1};
 [[nodiscard]] Ex<BufferOffset> skip_array(
     DbusReader& reader,
     std::string_view sig,
-    BufferOffset at
+    BufferOffset at,
+    ContainerDepth inside
 ) noexcept {
     const std::span<const char> text = chars_of(sig);
     const BufferOffset element_begin = at;
@@ -261,13 +263,15 @@ constexpr WireBytes kOneLevel{1};
         return std::unexpected(length.error());
     const std::span<const char> element = element_begin.up_to(after_element, text);
     reader.align_to(align_of(element.front()));
+    if (!reader.ok())
+        return std::unexpected(short_read_error());
     const WireBytes count = as_bytes(*length);
     if (count > reader.remaining())
         return std::unexpected(infra::refused(Errc::bad_format));
     const BufferOffset end = reader.position() + count;
     while (reader.position() < end) {
         const BufferOffset before = reader.position();
-        auto stepped = skip_complete(reader, sig, element_begin);
+        auto stepped = skip_complete(reader, sig, element_begin, inside);
         if (!stepped)
             return std::unexpected(stepped.error());
         if (reader.position() == before || reader.position() > end) {
@@ -282,14 +286,25 @@ constexpr WireBytes kOneLevel{1};
 [[nodiscard]] Ex<BufferOffset> skip_complete(
     DbusReader& reader,
     std::string_view sig,
-    BufferOffset at
+    BufferOffset at,
+    ContainerDepth depth
 ) {
     const std::span<const char> text = chars_of(sig);
     if (at >= end_of(text))
         return std::unexpected(infra::refused(Errc::bad_format));
     const char code = text_at(text, at);
+    if (is_basic(code)) {
+        reader.align_to(align_of(code));
+        auto skipped = skip_basic(reader, code);
+        if (!skipped)
+            return std::unexpected(skipped.error());
+        return advance(at, WireU8::kWidth);
+    }
+    const std::optional<ContainerDepth> inside = depth.deeper();
+    if (!inside)
+        return std::unexpected(infra::refused(Errc::bad_format));
     if (code == kArray) {
-        return skip_array(reader, sig, advance(at, WireU8::kWidth));
+        return skip_array(reader, sig, advance(at, WireU8::kWidth), *inside);
     }
     if (code == kDictOpen) {
         at = advance(at, WireU8::kWidth);
@@ -297,46 +312,35 @@ constexpr WireBytes kOneLevel{1};
         if (at >= end_of(text) || !is_basic(text_at(text, at))) {
             return std::unexpected(infra::refused(Errc::bad_format));
         }
-        const auto key = skip_complete(reader, sig, at);
+        const auto key = skip_complete(reader, sig, at, *inside);
         if (!key)
             return std::unexpected(key.error());
         at = *key;
         if (at >= end_of(text))
             return std::unexpected(infra::refused(Errc::bad_format));
-        const auto value = skip_complete(reader, sig, at);
+        const auto value = skip_complete(reader, sig, at, *inside);
         if (!value)
             return std::unexpected(value.error());
         at = *value;
         if (at >= end_of(text) || text_at(text, at) != kDictClose) {
             return std::unexpected(infra::refused(Errc::bad_format));
         }
-        at = advance(at, WireU8::kWidth);
-        reader.align_to(WireU64::kWidth);
-        return at;
+        return advance(at, WireU8::kWidth);
     }
     if (code == kVariant) {
         at = advance(at, WireU8::kWidth);
         auto inner = reader.signature();
         if (!inner)
             return std::unexpected(inner.error());
-        const std::span<const char> nested_sig = chars_of(*inner);
-        BufferOffset nested = BufferOffset::kStart;
-        while (nested < end_of(nested_sig)) {
-            const auto stepped = skip_complete(reader, *inner, nested);
-            if (!stepped)
-                return std::unexpected(stepped.error());
-            nested = *stepped;
+        if (!single_complete_type(*inner)) {
+            return std::unexpected(infra::refused(Errc::bad_format));
         }
+        const auto value = skip_complete(reader, *inner, BufferOffset::kStart, *inside);
+        if (!value)
+            return std::unexpected(value.error());
         return at;
     }
-    if (!is_basic(code))
-        return std::unexpected(infra::refused(Errc::bad_format));
-    at = advance(at, WireU8::kWidth);
-    reader.align_to(align_of(code));
-    auto skipped = skip_basic(reader, code);
-    if (!skipped)
-        return std::unexpected(skipped.error());
-    return at;
+    return std::unexpected(infra::refused(Errc::bad_format));
 }
 
 }
@@ -408,7 +412,7 @@ bool member_valid(std::string_view member) noexcept {
 
 bool signature_valid(std::string_view signature, bool allow_sequence) noexcept {
     if (signature.empty())
-        return false;
+        return allow_sequence;
     const std::span<const char> text = chars_of(signature);
     BufferOffset at = BufferOffset::kStart;
     do {
@@ -498,52 +502,12 @@ void DbusWriter::boolean(bool value) noexcept {
     u32(value ? kWireTrue : kWireFalse);
 }
 
-void DbusWriter::i16(WireI16 value) noexcept {
-    align_to(WireI16::kWidth);
-    if (!reserve(WireI16::kWidth))
-        return;
-    value.store_le(at_.at(out_));
-    at_ = advance(at_, WireI16::kWidth);
-}
-
-void DbusWriter::u16(WireU16 value) noexcept {
-    align_to(WireU16::kWidth);
-    if (!reserve(WireU16::kWidth))
-        return;
-    value.store_le(at_.at(out_));
-    at_ = advance(at_, WireU16::kWidth);
-}
-
-void DbusWriter::i32(WireI32 value) noexcept {
-    align_to(WireI32::kWidth);
-    if (!reserve(WireI32::kWidth))
-        return;
-    value.store_le(at_.at(out_));
-    at_ = advance(at_, WireI32::kWidth);
-}
-
 void DbusWriter::u32(WireU32 value) noexcept {
     align_to(WireU32::kWidth);
     if (!reserve(WireU32::kWidth))
         return;
     value.store_le(at_.at(out_));
     at_ = advance(at_, WireU32::kWidth);
-}
-
-void DbusWriter::i64(WireI64 value) noexcept {
-    align_to(WireI64::kWidth);
-    if (!reserve(WireI64::kWidth))
-        return;
-    value.store_le(at_.at(out_));
-    at_ = advance(at_, WireI64::kWidth);
-}
-
-void DbusWriter::u64(WireU64 value) noexcept {
-    align_to(WireU64::kWidth);
-    if (!reserve(WireU64::kWidth))
-        return;
-    value.store_le(at_.at(out_));
-    at_ = advance(at_, WireU64::kWidth);
 }
 
 bool DbusWriter::text(std::string_view value) noexcept {
@@ -566,14 +530,6 @@ void DbusWriter::string(std::string_view value) noexcept {
     }
     u32(as_u32(WireBytes{value.size()}));
     (void)text(value);
-}
-
-void DbusWriter::object_path(const DbusObjectPath& path) noexcept {
-    string(path.view());
-}
-
-void DbusWriter::bus_name(const DbusBusName& name) noexcept {
-    string(name.view());
 }
 
 void DbusWriter::signature(std::string_view value) noexcept {
@@ -773,16 +729,6 @@ Ex<DbusObjectPath> DbusReader::object_path() noexcept {
     return *parsed;
 }
 
-Ex<DbusBusName> DbusReader::bus_name() noexcept {
-    auto text_value = string();
-    if (!text_value)
-        return std::unexpected(text_value.error());
-    auto parsed = DbusBusName::parse(*text_value);
-    if (!parsed)
-        return std::unexpected(parsed.error());
-    return *parsed;
-}
-
 Ex<std::string_view> DbusReader::signature() noexcept {
     align_to(WireU8::kWidth);
     auto length = u8();
@@ -801,23 +747,9 @@ Ex<std::string_view> DbusReader::signature() noexcept {
 Ex<void> DbusReader::skip_value(std::string_view signature) noexcept {
     if (!detail::single_complete_type(signature))
         return fail(Errc::bad_format);
-    auto skipped = skip_complete(*this, signature, BufferOffset::kStart);
+    auto skipped = skip_complete(*this, signature, BufferOffset::kStart, ContainerDepth{});
     if (!skipped)
         return std::unexpected(skipped.error());
-    return {};
-}
-
-Ex<void> DbusReader::skip(std::string_view signature) noexcept {
-    if (!detail::signature_valid(signature, true))
-        return fail(Errc::bad_format);
-    const std::span<const char> text_value = chars_of(signature);
-    BufferOffset at = BufferOffset::kStart;
-    while (at < end_of(text_value)) {
-        auto stepped = skip_complete(*this, signature, at);
-        if (!stepped)
-            return std::unexpected(stepped.error());
-        at = *stepped;
-    }
     return {};
 }
 
@@ -1006,12 +938,18 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
         auto code_value = reader.u8();
         if (!code_value)
             return std::unexpected(code_value.error());
-        if (!field_code_known(*code_value))
+        if (*code_value == kInvalidFieldCode)
             return std::unexpected(infra::refused(Errc::bad_format));
-        const DbusHeaderField::Code code = DbusHeaderField::field_code(*code_value);
         auto sig = reader.signature();
         if (!sig)
             return std::unexpected(sig.error());
+        if (!field_code_known(*code_value)) {
+            auto ignored = reader.skip_value(*sig);
+            if (!ignored)
+                return std::unexpected(ignored.error());
+            continue;
+        }
+        const DbusHeaderField::Code code = DbusHeaderField::field_code(*code_value);
         if (sig->size() != 1 || sig->front() != field_signature(code)) {
             return std::unexpected(infra::refused(Errc::bad_format));
         }

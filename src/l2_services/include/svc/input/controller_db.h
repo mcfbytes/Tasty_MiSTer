@@ -44,8 +44,6 @@ public:
 
     [[nodiscard]] std::optional<DbMap> lookup(const InputDevice& d);
 
-    [[nodiscard]] std::optional<std::string> line_for(const InputDevice& d);
-
     [[nodiscard]] static std::optional<SysWords> decode(
         std::string_view line,
         const DeviceIndexMaps& numbering

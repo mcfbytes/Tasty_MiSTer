@@ -9,6 +9,7 @@
 #include "infra/ascii.h"
 #include "proto/save_trigger.h"
 #include "proto/status_bit.h"
+#include "proto/types.h"
 
 namespace mister::cores {
 
@@ -18,6 +19,10 @@ struct SaveProbeRow {
     bool ex = false;
 
     bool self_gated = false;
+
+    proto::OsdMask own_autosave{};
+
+    bool ines_cart = false;
 
     [[nodiscard]] constexpr bool matches(const proto::SaveTrigger& t) const noexcept {
         return t.bit == bit && t.ex == ex;
@@ -33,14 +38,24 @@ inline constexpr auto kSaveProbeRows = std::to_array<SaveProbeRow>({
     {.core = "Jaguar", .bit = proto::StatusBit{11}, .ex = false},
     {.core = "Loopy", .bit = proto::StatusBit{16}, .ex = false},
     {.core = "MegaCD", .bit = proto::StatusBit{17}, .ex = false},
-    {.core = "MegaDrive", .bit = proto::StatusBit{17}, .ex = false},
-    {.core = "NES", .bit = proto::StatusBit{7}, .ex = false},
+    {.core = "MegaDrive",
+     .bit = proto::StatusBit{17},
+     .ex = false,
+     .own_autosave = proto::OsdMask{0x0040}},
+    {.core = "NES",
+     .bit = proto::StatusBit{7},
+     .ex = false,
+     .own_autosave = proto::OsdMask{0x0020},
+     .ines_cart = true},
     {.core = "NEOGEO", .bit = proto::StatusBit{12}, .ex = false, .self_gated = true},
     {.core = "PSX", .bit = proto::StatusBit{13}, .ex = false},
     {.core = "PokemonMini", .bit = proto::StatusBit{10}, .ex = false},
     {.core = "S32X", .bit = proto::StatusBit{17}, .ex = false},
     {.core = "SGB", .bit = proto::StatusBit{13}, .ex = false},
-    {.core = "SMS", .bit = proto::StatusBit{7}, .ex = false},
+    {.core = "SMS",
+     .bit = proto::StatusBit{7},
+     .ex = false,
+     .own_autosave = proto::OsdMask{0x0200}},
     {.core = "SNES", .bit = proto::StatusBit{13}, .ex = false},
     {.core = "Saturn", .bit = proto::StatusBit{25}, .ex = false},
     {.core = "SuperAcan", .bit = proto::StatusBit{13}, .ex = false},

@@ -76,22 +76,9 @@ inline constexpr int kWindowBands = 8;
 
 inline constexpr double kHdHighContrastFloor = 7.0;
 
-struct HdInkPair {
-    Rgb888 ink{};
-    Rgb888 ground{};
-};
-
 inline constexpr std::size_t kHdSolidGrounds = 5;
 inline constexpr std::size_t kHdTextGrounds = kHdSolidGrounds
     + static_cast<std::size_t>(kWindowBands);
-
-inline constexpr std::size_t kHdGroundInks = 3;
-inline constexpr std::size_t kHdFocusPairs = 2;
-inline constexpr std::size_t kHdHighContrastPairs = kHdGroundInks * kHdTextGrounds + kHdFocusPairs;
-
-[[nodiscard]] std::array<HdInkPair, kHdHighContrastPairs> hd_high_contrast_pairs(
-    const HdTheme& t
-) noexcept;
 
 [[nodiscard]] HdTheme hd_high_contrast(const HdTheme& t) noexcept;
 

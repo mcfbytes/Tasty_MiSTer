@@ -21,6 +21,7 @@
 #include "os/local_time.h"
 #include "os/replace_file.h"
 #include "os/write_all.h"
+#include "svc/vfs.h"
 
 namespace mister::app {
 namespace {
@@ -382,6 +383,9 @@ HostEditVerdict HostSettingsWriter::set_storage(StorageDevice device) noexcept {
     const std::optional<StorageWord> word = StorageWord::of(device);
     if (!word)
         return HostEditVerdict::RefusedValue;
+
+    if (device == StorageDevice::Usb && !svc::first_usb_drive(paths_.media_dir))
+        return HostEditVerdict::RefusedAbsent;
     if (next_storage() == device)
         return HostEditVerdict::Unchanged;
     const StorageBytes bytes = std::bit_cast<StorageBytes>(*word);

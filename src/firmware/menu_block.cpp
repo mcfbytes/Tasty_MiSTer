@@ -115,7 +115,8 @@ MenuBlock::MenuBlock(
           .occupancy = infra::OptRef<const app::SlotOccupancyCell>{parts.wires.slot_occupancy},
           .choice = infra::OptRef<const app::LoadChoiceCell>{parts.wires.load_choice},
           .uart = infra::OptRef<const app::UartViewCell>{parts.wires.uart_view},
-          .save_states = infra::OptRef<const app::SaveStateFactsCell>{parts.cells.states_facts}
+          .save_states = infra::OptRef<const app::SaveStateFactsCell>{parts.cells.states_facts},
+          .config_value = infra::OptRef<const app::ConfigValueCell>{parts.wires.config_value}
       }},
 
       ui_context_{
@@ -139,8 +140,24 @@ MenuBlock::MenuBlock(
           .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
           .terminal = infra::OptRef<ui::FbTerminalHost>{fb_terminal_host_},
           .filters = infra::OptRef<app::VideoFilterDesk>{parts.wires.video.filters()},
-          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()}
+          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()},
+          .video = infra::OptRef<app::VideoPump>{parts.wires.video},
+          .picture = infra::OptRef<app::PicturePlaceDesk>{parts.wires.video.picture_place()}
       },
+      api_desk_{ApiDesk::Wiring{
+          .channel = wires.api.channel_,
+          .notices = wires.api.notices_,
+          .api_wake = parts.ground.wakes.api_wake,
+          .session = wires.api.session_,
+          .identity = parts.session.link.identity(),
+          .conf_str = parts.cells.conf_str,
+          .asks = parts.session.owner.ui_requests(),
+          .mgl = mgl_pump_,
+          .audio = parts.wires.video.audio(),
+          .menu = ui_model_,
+          .ctx = ui_context_,
+          .clock = parts.wires.clock
+      }},
       ui_sink_{UiSink::Wiring{
           .menu = ui_model_,
           .ctx = ui_context_,
@@ -150,7 +167,8 @@ MenuBlock::MenuBlock(
           .input = parts.wires.core_input,
           .identity = parts.session.link.identity(),
           .conf_str = parts.cells.conf_str,
-          .title = title
+          .title = title,
+          .api = infra::OptRef<ApiDesk>{api_desk_}
       }},
       hd_{plat,
           parts.wires.clock,
@@ -222,6 +240,18 @@ MenuBlock::MenuBlock(
           .fb = hps_fb_,
           .video_stats = parts.wires.video.stats_cell(),
           .osd = ui_model_
+      }},
+      api_{ApiBlock::Wiring{
+          .paths = plat.api,
+          .wires = wires.api,
+          .api_wake = parts.ground.wakes.api_wake,
+          .vfs = plat.vfs,
+          .slots = parts.wires.slot_occupancy,
+          .menu = ui_round_.page_cell(),
+          .timing = plat.round_timer.cell(),
+          .stats = plat.stats,
+          .clock = parts.wires.clock,
+          .verdict = verdict
       }} {
 
     mgl_pump_.set_info(infra::OptRef<app::InfoSink>{info_sink_});
@@ -251,6 +281,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
         .fb = infra::OptRef<app::HpsFramebuffer>{hps_fb_},
         .launcher_screen = infra::OptRef{launcher_screen_},
         .terminal = infra::OptRef<xthread::ICoworker>{fb_terminal_host_},
+        .api_desk = infra::OptRef<xthread::ICoworker>{api_desk_},
         .ui_round = infra::OptRef<app::IUiRoundPort>{ui_round_},
         .save_states = infra::OptRef<app::SaveStateAttach>{save_states_},
         .verdicts =
@@ -298,6 +329,9 @@ void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
     ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
     hd_.latch(c);
     connect_.latch(clock_);
+    if (c.api())
+        api_.open();
+    api_desk_.set_enabled(api_.is_open());
 
     config_latch_.seed(c);
 }
@@ -310,6 +344,17 @@ std::optional<app::connect::ConnectMain> MenuBlock::on_make_connect_main(
     const MainCx& cx
 ) noexcept {
     return connect_.make_main(cx);
+}
+
+std::optional<app::api::ApiMain> MenuBlock::on_make_api_main(const MainCx& cx) noexcept {
+    return api_.make_main(cx);
+}
+
+void MenuBlock::on_lend_to_api(
+    app::ScreenshotPump& shots,
+    const app::ReplayStatusCell& replay
+) noexcept {
+    api_desk_.lend(shots, replay);
 }
 
 }

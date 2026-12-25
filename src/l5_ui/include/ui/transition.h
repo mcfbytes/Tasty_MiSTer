@@ -42,8 +42,12 @@ public:
         friend constexpr bool operator==(Leave, Leave) = default;
     };
 
-    enum class Kind : std::uint8_t { Stay, Push, Pop, Replace, CloseAll, Leave, kCount };
-    using Arm = std::variant<Stay, Push, Pop, Replace, CloseAll, Leave>;
+    struct CoreRoot {
+        friend constexpr bool operator==(CoreRoot, CoreRoot) = default;
+    };
+
+    enum class Kind : std::uint8_t { Stay, Push, Pop, Replace, CloseAll, Leave, CoreRoot, kCount };
+    using Arm = std::variant<Stay, Push, Pop, Replace, CloseAll, Leave, CoreRoot>;
     static_assert(
         std::variant_size_v<Arm> == infra::ordinal(Kind::kCount),
         "Transition: one Kind per arm"
@@ -58,6 +62,7 @@ public:
         && kArmIs<Kind::Replace, Replace>
         && kArmIs<Kind::CloseAll, CloseAll>
         && kArmIs<Kind::Leave, Leave>
+        && kArmIs<Kind::CoreRoot, CoreRoot>
     );
 
     constexpr Transition() noexcept = default;
@@ -80,6 +85,10 @@ public:
     }
 
     [[nodiscard]] static constexpr Transition leave() noexcept { return Transition{Arm{Leave{}}}; }
+
+    [[nodiscard]] static constexpr Transition core_root() noexcept {
+        return Transition{Arm{CoreRoot{}}};
+    }
 
     [[nodiscard]] constexpr Kind kind() const noexcept { return static_cast<Kind>(arm_.index()); }
 

@@ -72,6 +72,10 @@ std::string sanity_text(const svc::ParseLog& log) {
     return out;
 }
 
+constexpr std::string_view ending_text(app::PicturePlaceDesk::Ended ended) noexcept {
+    return ended == app::PicturePlaceDesk::Ended::Kept ? "Stored" : "Canceled";
+}
+
 }
 
 std::unique_ptr<Page> InfoWindows::due(PageContext& ctx, bool menu_open) {
@@ -85,6 +89,9 @@ std::unique_ptr<Page> InfoWindows::due(PageContext& ctx, bool menu_open) {
             seen.roster = infra::OptRef<const app::input::DeviceRoster>{*r};
         seen.notice = ctx.controllers->take_notice();
     }
+
+    if (ctx.picture && !menu_open)
+        seen.picture = ctx.picture->take_ending();
     if (ctx.status_port) {
         if (const app::IniProblems* p = ctx.status_port->ini_problems())
             seen.problems = infra::OptRef<const app::IniProblems>{*p};
@@ -104,6 +111,8 @@ std::unique_ptr<Page> InfoWindows::due(const Sources& seen, bool menu_open) {
     const std::optional<std::string> pads = pad_owed_(seen, menu_open);
     if (sanity)
         return make_text_info_page(*sanity, kSanityShown);
+    if (seen.picture && !menu_open)
+        return make_text_info_page(std::string{ending_text(*seen.picture)}, kNoticeShown);
     if (notice)
         return make_text_info_page(*notice, kNoticeShown);
     if (video)

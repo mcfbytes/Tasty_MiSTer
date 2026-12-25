@@ -54,4 +54,15 @@ private:
 
 [[nodiscard]] UartPersist clamp_uart_modes(UartPersist p) noexcept;
 
+[[nodiscard]] constexpr UartPersist entered_mode(UartPersist now, UartMode to) noexcept {
+    const MidiLinkMode link = now.midilink;
+    if (to == UartMode::Modem)
+        return {to, link == MidiLinkMode::UsbMidi ? MidiLinkMode::UsbSer : MidiLinkMode::Tcp};
+    if (to != UartMode::Midi)
+        return {to, link};
+    if (link == MidiLinkMode::UsbSer)
+        return {to, MidiLinkMode::UsbMidi};
+    return {to, link > MidiLinkMode::Udp ? MidiLinkMode::FSynth : link};
+}
+
 }

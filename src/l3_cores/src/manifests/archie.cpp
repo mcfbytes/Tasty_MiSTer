@@ -198,7 +198,8 @@ std::unique_ptr<IDiskServant> make_archie_ide(const CoreProfile& p, const Servan
     return std::make_unique<ide::IdeServant>(
         kArchieIdeBus,
         infra::OptRef<const svc::Vfs>{g.vfs},
-        p.disk_formats
+        p.disk_formats,
+        g.replies
     );
 }
 

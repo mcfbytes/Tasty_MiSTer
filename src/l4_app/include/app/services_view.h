@@ -161,4 +161,9 @@ enum class HostEditVerdict : std::uint8_t {
 
 enum class HostEdit : std::uint8_t { Switch, TimeZone, StorageDevice };
 
+[[nodiscard]] constexpr bool moves_root(HostEdit edit, HostEditVerdict verdict) noexcept {
+    return edit == HostEdit::StorageDevice
+        && (verdict == HostEditVerdict::Written || verdict == HostEditVerdict::Unchanged);
+}
+
 }

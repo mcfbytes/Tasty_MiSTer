@@ -112,18 +112,6 @@ std::optional<IReplayCore::SettingNeeds> IReplayCore::setting_needs_for(
     return needs;
 }
 
-std::optional<std::string_view> IReplayCore::check_settings(
-    const proto::StatusWord& live,
-    const MovieFacts& f
-) const noexcept {
-    const SettingNeeds needs = setting_needs(f);
-    for (const SettingNeed& n : needs.view()) {
-        if (!n.met_by(live))
-            return n.name;
-    }
-    return std::nullopt;
-}
-
 Ex<std::unique_ptr<svc::IFile>> IMovieFormat::open_plain_or_archive(
     infra::OptRef<const MovieArchiveFormat> container,
     const svc::Vfs& vfs,
@@ -217,13 +205,6 @@ const MovieCodecRow* unique_row_for_ext(std::string_view movie_path) noexcept {
         ++n;
     }
     return n == 1 ? found : nullptr;
-}
-
-infra::OptRef<const MovieCodec> movie_codec_for_path(std::string_view movie_path) noexcept {
-    const MovieCodecRow* row = unique_row_for_ext(movie_path);
-    if (row == nullptr)
-        return {};
-    return infra::OptRef<const MovieCodec>{row->codec};
 }
 
 }

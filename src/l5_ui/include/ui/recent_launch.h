@@ -53,7 +53,6 @@ public:
     );
 
     [[nodiscard]] infra::Tally refusals() const noexcept;
-    [[nodiscard]] infra::Tally commands_published() const noexcept;
 
 private:
     [[nodiscard]] infra::OptRef<const OptionItem> slot_for_(
@@ -67,7 +66,6 @@ private:
     std::optional<SlotPickHost> picks_;
     bool front_end_ = false;
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

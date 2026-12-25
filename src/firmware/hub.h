@@ -19,6 +19,7 @@
 #include "seat_set.h"
 #include "session_mode.h"
 #include "spine_park.h"
+#include "svc/config_snapshot.h"
 #include "thread_assembly.h"
 #include "wires.h"
 
@@ -44,7 +45,9 @@ public:
 
     xthread::WakeFlag& main_stop() noexcept { return ground_.wakes.main_stop; }
 
-    void latch_boot_config() noexcept;
+    [[nodiscard]] Ex<void> latch_boot_config() noexcept;
+
+    [[nodiscard]] Ex<void> latch_config(const svc::ConfigSnapshot& c) noexcept;
 
     ThreadAssembly& threads() noexcept { return threads_; }
 

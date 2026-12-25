@@ -11,8 +11,6 @@ struct PadSignature {
 
     [[nodiscard]] static constexpr PadSignature none() noexcept { return PadSignature{}; }
 
-    [[nodiscard]] static PadSignature of(std::string_view key) noexcept;
-
     [[nodiscard]] PadSignature folded(std::string_view next_key) const noexcept;
 
     [[nodiscard]] constexpr bool is_bound() const noexcept { return v != 0; }

@@ -201,9 +201,24 @@ std::vector<RecentsStore::Entry> RecentsStore::load(std::string_view core, ListI
         e.dir = std::string{rec.dir()};
         e.name = std::string{name};
         e.label = std::string{rec.label()};
-        e.exists = vfs_->probe().file_exists(join(e.dir, e.name));
         out.push_back(static_cast<Entry&&>(e));
     }
+    return out;
+}
+
+std::vector<RecentsStore::ShownEntry> RecentsStore::shown(std::string_view core, ListId id) {
+    TASTY_SEAT_BODY(RecentsStore);
+    std::vector<Entry> listed = load(core, id);
+    std::vector<std::string> paths;
+    paths.reserve(listed.size());
+    for (const Entry& e : listed)
+        paths.push_back(join(e.dir, e.name));
+    const std::vector<bool> found = vfs_->probe().content_files_exist(paths);
+    std::vector<ShownEntry> out;
+    out.reserve(listed.size());
+    auto exists = found.begin();
+    for (Entry& e : listed)
+        out.push_back(ShownEntry{.entry = static_cast<Entry&&>(e), .exists = *exists++});
     return out;
 }
 

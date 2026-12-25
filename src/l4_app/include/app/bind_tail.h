@@ -11,6 +11,7 @@
 #include "app/owner_tally.h"
 #include "app/session_bindings.h"
 #include "app/uart_binding.h"
+#include "app/ui_request.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -45,7 +46,17 @@ public:
     void joy(std::string_view core_name) noexcept;
     void facts(const MraFacts& facts) noexcept;
 
+    struct UartCaps {
+        bool capable = false;
+        UartBinding::Tokens tokens{};
+        [[nodiscard]] static UartCaps of(const proto::ConfStr* conf) noexcept;
+    };
+
+    [[nodiscard]] static bool usb_serial_present() noexcept;
+
     UartBinding uart(std::string_view core_name, const proto::ConfStr* conf);
+
+    [[nodiscard]] bool rebind_uart(const UartBinding& binding, UiRequest::UartApply apply);
     [[nodiscard]] bool reset_level(bool asserted);
 
     [[nodiscard]] bool front_end_pal(bool pal);

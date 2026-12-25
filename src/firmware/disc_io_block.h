@@ -137,12 +137,6 @@ public:
 
     [[nodiscard]] bool prefetch_open() const noexcept { return prefetch_fds_.has_value(); }
 
-    [[nodiscard]] svc::SaveStageOrders& save_orders() noexcept { return wires_.save_stage_orders_; }
-
-    [[nodiscard]] const svc::SaveStageCell& save_cell() const noexcept {
-        return wires_.save_stage_cell_;
-    }
-
 private:
     [[nodiscard]] std::optional<xthread::ParkFds> open_prefetch_fds_(OpenVerdict& verdict);
     [[nodiscard]] std::optional<xthread::ParkFds> open_io_fds_(

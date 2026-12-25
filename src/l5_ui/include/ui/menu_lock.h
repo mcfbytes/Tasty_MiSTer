@@ -24,6 +24,10 @@ public:
 
     void lock_now() noexcept;
 
+    [[nodiscard]] bool locks_only_by_hand() const noexcept {
+        return knobs_.locked() && knobs_.unlocked_for == std::chrono::seconds{};
+    }
+
     [[nodiscard]] LockStepCount progress() const noexcept { return matched_; }
 
     [[nodiscard]] LockStepCount length() const noexcept { return knobs_.count; }

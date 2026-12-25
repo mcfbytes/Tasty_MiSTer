@@ -4,11 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
 #include "cores/config_codec.h"
+#include "cores/host_policy.h"
 #include "cores/x86/x86_slot.h"
 #include "infra/byte_offset.h"
 #include "infra/fixed_str.h"
@@ -46,5 +49,29 @@ static_assert(
 );
 static_assert(sizeof(X86SysConfig) <= kMaxConfigValueBytes);
 static_assert(X86SysConfig::kBytes == 6148);
+
+class X86SavedMedia final : public ISavedMedia {
+    TASTY_SEAT_EXEMPT(boot);
+
+public:
+    explicit constexpr X86SavedMedia(std::string_view file_name) noexcept : file_name_(file_name) {}
+
+    [[nodiscard]] std::optional<File> file() const noexcept override {
+        return File{.name = file_name_, .bytes = infra::ByteCount{X86SysConfig::kBytes}};
+    }
+
+    [[nodiscard]] std::string media_path(
+        std::span<const std::byte> config,
+        proto::IoIndex io
+    ) const override {
+        const std::optional<X86Slot> slot = X86Slot::of(io);
+        if (!slot || config.size() < X86SysConfig::kBytes)
+            return {};
+        return std::string{X86SysConfig::decode(config.first<X86SysConfig::kBytes>()).path(*slot)};
+    }
+
+private:
+    std::string_view file_name_;
+};
 
 }

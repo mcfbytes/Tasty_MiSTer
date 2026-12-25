@@ -100,6 +100,8 @@ public:
 
     static constexpr std::chrono::milliseconds kVerifyAfter{100};
 
+    static constexpr std::chrono::milliseconds kReadAgain{100};
+
     static constexpr std::chrono::milliseconds kPass{1};
 
     enum class Pending : std::uint8_t { None, Write, LastSector, Audio, Flush, Reply, NvramDump };
@@ -141,7 +143,9 @@ public:
 
     [[nodiscard]] std::string_view save_path() const noexcept { return save_path_.view(); }
 
-    [[nodiscard]] bool save_load_failed() const noexcept { return save_load_failed_; }
+    [[nodiscard]] bool save_load_failed() const noexcept {
+        return save_load_ == SaveLoad::Unproven && !verify_due_;
+    }
 
     [[nodiscard]] const akiko::AkikoToc& toc() const noexcept { return toc_; }
 
@@ -152,9 +156,19 @@ private:
 
     enum class Swap : std::uint8_t { None, Removal, Settling };
 
-    enum class Dump : std::uint8_t { Verify, Save, Flush };
+    enum class Dump : std::uint8_t { Verify, Store };
 
     enum class SaveLoad : std::uint8_t { Settled, Owed, Unproven };
+
+    struct NvramRead {
+        GuestResets resets{};
+        bool dirty = false;
+        bool guest_ran = false;
+        bool seen_down = false;
+        std::array<std::byte, kNvramBytes> image{};
+    };
+
+    enum class Answer : std::uint8_t { Cut, Doubted, Whole };
 
     struct Command {
         akiko::Frame bytes{};
@@ -223,8 +237,14 @@ private:
         Instant now,
         BulkBytes bulk
     ) noexcept;
-    [[nodiscard]] proto::DiskAct dump_(Dump why, std::string_view path) noexcept;
+    [[nodiscard]] proto::DiskAct dump_(Dump why) noexcept;
     void dumped_(std::span<const std::byte> image) noexcept;
+
+    [[nodiscard]] proto::DiskAct store_(Instant now) noexcept;
+
+    [[nodiscard]] Answer judged_() const noexcept;
+
+    [[nodiscard]] SavePath save_file_() const noexcept;
     [[nodiscard]] bool save_(std::string_view path, std::span<const std::byte> image) noexcept;
 
     [[nodiscard]] proto::DiskAct written_(proto::DiskAct act) noexcept;
@@ -274,15 +294,15 @@ private:
 
     SavePath save_path_{};
     SaveLoad save_load_ = SaveLoad::Settled;
-    bool save_dirty_observed_ = false;
-    bool save_load_failed_ = false;
+    bool unsaved_ = false;
     bool osd_was_shown_ = false;
-    bool osd_edge_ = false;
     std::optional<Instant> verify_due_{};
     SavePath verify_path_{};
-    std::optional<SavePath> flush_to_{};
+
+    std::optional<SavePath> store_to_{};
+    std::optional<NvramRead> read_out_{};
+    Instant read_again_at_{};
     Dump dump_for_ = Dump::Verify;
-    SavePath dump_path_{};
 
     DriveTally tally_{};
 };

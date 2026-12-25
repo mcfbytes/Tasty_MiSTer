@@ -4,7 +4,6 @@ add_library(mister_cores_base STATIC
   src/cmos_image.cpp
   src/core_profile.cpp
   src/core.cpp
-  src/disc_save_migration.cpp
   src/fio_cheat_sink.cpp
   src/held_image_file.cpp
   src/mailbox_carriage.cpp
@@ -366,10 +365,12 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/kickstart.h
   cores/minimig/minimig_cd_units.h
   cores/minimig/start_game.h
+  cores/minimig/drive_count.h
   cores/minimig/minimig_config.h
   cores/minimig/minimig_config_codec.h
   cores/minimig/minimig_config_layout.h
   cores/minimig/minimig_ladder.h
+  cores/minimig/minimig_saved_media.h
   cores/minimig/minimig_ladder_bus_addr.h
   cores/minimig/minimig_ladder_bus_bytes.h
   cores/minimig/minimig_ladder_font.h
@@ -800,12 +801,12 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/cheat_engine_row.h
   cores/save_row_count.h
   cores/save_probe_rows.h
+  cores/ines_header.h
   cores/loader_memo.h
   cores/window_job.h
   cores/window_job_order.h
   cores/job_arena.h
   cores/nvram_store.h
-  cores/disc_save_migration.h
   cores/scsi_sense.h
   cores/pcm_census_rows.h
   cores/pcm_extent.h
@@ -857,6 +858,7 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/companion.h
   cores/config_codec.h
   cores/config_slot_count.h
+  cores/config_slot_rules.h
   cores/config_stem.h
   cores/core_adopt.h
   cores/core_window_decl.h
@@ -899,6 +901,7 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
 )
 
 tasty_add_header_checks(tasty_l3_base_types_header_checks LIB mister_cores_base_types HEADERS
+  cores/drive_act.h
   cores/load_choice.h
   cores/progress.h
   cores/types.h

@@ -176,6 +176,8 @@ private:
 
         [[nodiscard]] std::optional<app::StorageDevice> next_() const;
 
+        [[nodiscard]] std::optional<app::StorageDevice> other_() const;
+
         SettingsPlan& plan_;
         std::string_view label_;
     };

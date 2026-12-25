@@ -121,10 +121,6 @@ svc::ConfigSnapshot parse_ini_text(
     return c;
 }
 
-[[nodiscard]] proto::ConfSwitches default_conf_switches() noexcept {
-    return conf_switches(svc::ConfigSnapshot{});
-}
-
 IdleKnobs idle_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
     return IdleKnobs{
         .osd_timeout = cfg.osd_timeout(),

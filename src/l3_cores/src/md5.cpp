@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
 
 #include "infra/endian.h"
 
@@ -160,10 +159,6 @@ Md5Hex Md5::hex_str() noexcept {
     Md5Hex hex;
     (void)hex.assign(std::string_view(out, n));
     return hex;
-}
-
-std::string Md5::hex_digest() noexcept {
-    return std::string(hex_str().view());
 }
 
 }

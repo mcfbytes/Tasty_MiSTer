@@ -54,6 +54,7 @@ constexpr auto kRequestNames = std::to_array<RequestName>({
     {app::UiRequest::Kind::RunScript, "RunScript"},
     {app::UiRequest::Kind::StopScript, "StopScript"},
     {app::UiRequest::Kind::SetNicLink, "SetNicLink"},
+    {app::UiRequest::Kind::SetUart, "SetUart"},
 });
 static_assert(
     infra::rows_are_ordinal(kRequestNames),
@@ -105,7 +106,7 @@ void EventTrace::write_(
         "\"suppressed\":%s,\"seq\":%s}",
         name,
         fields,
-        static_cast<unsigned>(h.site),
+        infra::line_of(h.site),
         h.tag.text().c_str(),
         depth,
         static_cast<unsigned>(lost),

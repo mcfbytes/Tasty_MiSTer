@@ -2,12 +2,14 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <type_traits>
 
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 
 namespace mister::infra {
@@ -29,6 +31,22 @@ public:
         tail_ = static_cast<Index>((tail_ + 1u) % N);
         ++count_;
         return true;
+    }
+
+    void push_newest(const T& value) noexcept {
+        if (full())
+            (void)pop();
+        (void)push(value);
+    }
+
+    template <std::predicate<const T&> Wanted>
+    [[nodiscard]] OptRef<T> oldest_where(Wanted wanted) noexcept {
+        return oldest_in_(slots_, wanted);
+    }
+
+    template <std::predicate<const T&> Wanted>
+    [[nodiscard]] OptRef<const T> oldest_where(Wanted wanted) const noexcept {
+        return oldest_in_(slots_, wanted);
     }
 
     [[nodiscard]] T& front() noexcept { return slots_[head_]; }
@@ -55,6 +73,17 @@ public:
     static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
+    template <class Slots, class Wanted>
+    [[nodiscard]] auto oldest_in_(Slots& slots, Wanted& wanted) const noexcept {
+        OptRef<std::remove_reference_t<decltype(slots[head_])>> found{};
+        for (std::size_t n = 0; n < count_ && !found; ++n) {
+            auto& value = slots[(head_ + n) % N];
+            if (wanted(value))
+                found = decltype(found){value};
+        }
+        return found;
+    }
+
     std::array<T, N> slots_{};
     Index head_ = 0, tail_ = 0, count_ = 0;
 };

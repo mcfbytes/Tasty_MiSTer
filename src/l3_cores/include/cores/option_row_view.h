@@ -13,6 +13,8 @@ struct OptionRowView {
     std::uint8_t current = 0;
     bool dimmed = false;
     std::string_view text{};
+    bool skipped = false;
+    bool bare = false;
 
     [[nodiscard]] static constexpr OptionRowView cycle(
         proto::FieldValue current,

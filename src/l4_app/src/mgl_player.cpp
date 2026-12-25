@@ -282,18 +282,25 @@ Ex<void> MglPlayer::publish_load_(const MglItem::Load& load) {
     }
     const PathText& path = *joined;
     CorrelationTag tag{};
+    std::optional<proto::FileRowId> row;
     if (const std::optional<proto::IoIndex> drive = drives_.drive_of(load.index)) {
+        row = proto::FileRowId::mount(*drive);
         tag = asks_.push(UiRequest::MountImage{.index = *drive, .scope = scope_, .path = path});
     } else if (load.slot == proto::FileRowKind::File) {
+        row = proto::FileRowId::file(load.index.io_index());
         tag = asks_.push(
             UiRequest::LoadFileByDigit{.digit = load.index, .scope = scope_, .path = path}
         );
     } else {
+        row = proto::FileRowId::mount(load.index.io_index());
         tag = asks_.push(
             UiRequest::MountImage{.index = load.index.io_index(), .scope = scope_, .path = path}
         );
     }
     record_publish(tag);
+
+    if (tag)
+        asks_.note_start({.gen = scope_.gen, .row = *row, .path = path});
     entries_[current_].tag = tag;
 
     if (const auto& at = entries_[current_].remember; tag && at) {

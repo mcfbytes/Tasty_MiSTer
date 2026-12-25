@@ -7,7 +7,9 @@
 #include "ui/browser_entry.h"
 #include "ui/page_launches.h"
 #include "ui/script_launch.h"
+#include "ui/core_port.h"
 #include "ui/session_facts.h"
+#include "ui/slot_starts.h"
 
 namespace mister::ui {
 
@@ -29,6 +31,11 @@ Transition ScriptPickHost::on_picked(const BrowserEntry&, std::string_view path)
     if (!script || !b_.storage || path.empty()) {
         refusals_.add();
         return Transition::pop();
+    }
+
+    if (b_.starts && b_.session && b_.session->fb_terminal) {
+        const proto::BindGeneration gen = b_.core ? b_.core->conf_gen() : proto::BindGeneration{};
+        b_.starts->set(gen, proto::FileRowId::file(proto::IoIndex{}), path);
     }
     const std::string argv0 = std::string(b_.storage->root_path()) + "/" + std::string(path);
     return script->open(page_(), ScriptLaunch::Request::script(argv0), true);

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <iterator>
 #include <linux/input-event-codes.h>
+#include <utility>
 
 #include "os/clock.h"
 #include "svc/evdev_range.h"
@@ -13,6 +14,8 @@
 namespace mister::ui {
 
 namespace {
+
+constexpr svc::EvdevCode kMenuKey{KEY_F12};
 
 struct DecodeRow {
     svc::EvdevCode code;
@@ -103,6 +106,14 @@ bool ascii_printable(proto::KeyCode code) noexcept {
         if (row.contains(k))
             return true;
     }
+    return false;
+}
+
+bool is_hd_step(proto::KeyCode code) noexcept {
+    if (code.is_release())
+        return false;
+    const svc::EvdevCode k = svc::EvdevCode::of(code);
+    using E = svc::EvdevCode;
     return k == E{KEY_MINUS} || k == E{KEY_EQUAL} || k == E{KEY_SPACE};
 }
 
@@ -178,6 +189,16 @@ void KeyDecoder::reset() noexcept {
     hold_cnt_ = 0;
 }
 
+void KeyDecoder::menu_release_withheld() noexcept {
+    menu_spent_ = false;
+    if (!is_make(last_seen_, kMenuKey))
+        return;
+    last_seen_ = proto::KeyCode{};
+    hold_cnt_ = 0;
+    if (!ring_.empty() && is_make(ring_.head().code, kMenuKey))
+        (void)ring_.take();
+}
+
 std::optional<UiEvent> KeyDecoder::deliver_(
     proto::KeyCode code,
     os::RawMonotonicClock::time_point now,
@@ -194,7 +215,7 @@ std::optional<UiEvent> KeyDecoder::deliver_(
         repeat_at_ = now + kRepeatDelay;
     } else if (now >= repeat_at_) {
         repeat_at_ = now + kRepeatRate;
-        if (repeatable(code) || repeat_all_) {
+        if (repeatable(code) || repeat_all_ || (repeat_steps_ && is_hd_step(code))) {
             c = code;
             ++hold_cnt_;
         }
@@ -211,13 +232,33 @@ std::optional<UiEvent> KeyDecoder::deliver_(
     return ev;
 }
 
+std::optional<UiEvent> KeyDecoder::menu_edge_(std::optional<UiEvent> ev, bool first) noexcept {
+    if (!ev || svc::EvdevCode::of(ev->raw) != kMenuKey)
+        return ev;
+    if (ev->raw.is_release()) {
+        if (std::exchange(menu_spent_, false)) {
+            ev->buttons = {};
+            ev->mods = {};
+        }
+        return ev;
+    }
+    if (first)
+        menu_spent_ = false;
+    if (menu_on_press_ && !ini_select_) {
+        ev->buttons = UiButtonMask{UiEvent::Menu};
+        ev->mods = held_mods_();
+        menu_spent_ = true;
+    }
+    return ev;
+}
+
 std::optional<UiEvent> KeyDecoder::accept_(
     proto::KeyCode code,
     os::RawMonotonicClock::time_point now
 ) noexcept {
     last_seen_ = code;
     db_at_ = now + kDebounce;
-    return deliver_(code, now, true);
+    return menu_edge_(deliver_(code, now, true), true);
 }
 
 std::optional<UiEvent> KeyDecoder::pop() noexcept {
@@ -259,7 +300,7 @@ std::optional<UiEvent> KeyDecoder::pop() noexcept {
         } else if (c1 != last_seen_) {
             ev = accept_(c1, now);
         } else {
-            ev = deliver_(c1, now, false);
+            ev = menu_edge_(deliver_(c1, now, false), false);
         }
         const bool stays = held_make(c1) && ring_.size() == 1;
         if (!stays)

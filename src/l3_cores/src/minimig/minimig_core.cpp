@@ -2,6 +2,7 @@
 #include "cores/minimig/minimig_core.h"
 
 #include <cstring>
+#include <utility>
 
 #include "cores/core_adopt.h"
 #include "cores/ide/ide_poll.h"
@@ -12,12 +13,27 @@
 #include "cores/minimig/minimig_hard_disks.h"
 #include "cores/mounted_path.h"
 #include "infra/byte_view.h"
+#include "infra/indexed_span.h"
+#include "infra/path_parts.h"
 #include "proto/disk_notice.h"
 #include "proto/disk_protocol.h"
 #include "proto/link/link.h"
+#include "proto/link/poll_frame_read.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::cores::minimig {
+
+namespace {
+
+constexpr std::string_view kNoDisk = "* no disk *";
+constexpr std::string_view kAfterReset = "* active after reset *";
+constexpr std::string_view kCountHint = " KP +/- to add/remove drives";
+
+constexpr std::size_t kWholeNameChars = 22;
+constexpr std::size_t kCutNameChars = 21;
+constexpr std::string_view kPadlock = " \x17";
+
+}
 
 Ex<void> MinimigCore::do_adopt(const CoreAdopt&) {
     TASTY_SEAT_BODY(MinimigCore);
@@ -78,6 +94,7 @@ MountState MinimigCore::mount_slot(proto::SlotIndex slot, std::string_view path)
         return MountState::Pending;
     b.out = false;
     b.bound = answer == MountState::Done && !path.empty();
+    b.read_only = b.bound && port->bound_read_only(unit);
     return answer;
 }
 
@@ -91,6 +108,91 @@ std::optional<proto::DiskUnit> MinimigCore::floppy_of_(proto::SlotIndex slot) no
 bool MinimigCore::floppy_bound(proto::DiskUnit unit) const noexcept {
     const auto found = floppies_.find(unit);
     return found && found->bound;
+}
+
+std::optional<proto::DiskUnit> MinimigCore::floppy_row_(proto::OptionRowIndex row) const noexcept {
+    const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{profile().option_rows};
+    const auto found = rows.find(row);
+    const OptionRow::FileArm* const file = found ? found->file_arm() : nullptr;
+    if (file == nullptr || !file->counted)
+        return std::nullopt;
+    return floppy_of_(file->slot.block_slot());
+}
+
+OptionRowView MinimigCore::option_view(proto::OptionRowIndex row) noexcept {
+    TASTY_SEAT_BODY(MinimigCore);
+    if (const std::optional<proto::DiskUnit> unit = floppy_row_(row))
+        return floppy_view_(*unit);
+    return options_.view(row, cfg_);
+}
+
+Ex<void> MinimigCore::set_option(proto::OptionRowIndex row, proto::FieldValue choice) {
+    TASTY_SEAT_BODY(MinimigCore);
+    if (floppy_row_(row)) {
+        const std::optional<DriveAct> act = drive_act_at(choice);
+        if (!act)
+            return std::unexpected(row.refusal(Errc::slot_range, ERR_SITE()));
+        return count_floppies_(*act);
+    }
+    const proto::DriveSpeed was = cfg_.ext_cfg().cd_speed();
+    Ex<void> done = options_.set(row, choice, cfg_, frames_);
+    if (cfg_.ext_cfg().cd_speed() != was)
+        order_cd_speed_();
+    if (const auto record = options_.cd_switch(row); done && record)
+        if (const std::optional<CdDriveRow> drive = cd_drive_of(*record))
+            bind_cd_drive_(*drive);
+    return done;
+}
+
+OptionRowView MinimigCore::floppy_view_(proto::DiskUnit unit) noexcept {
+    const DriveCount configured = cfg_.floppy_drives();
+    const bool runs = running_.holds(unit);
+    const FloppyBind& b = floppies_[unit];
+    OptionRowView view{
+        .current = runs && b.bound ? std::uint8_t{1} : std::uint8_t{0},
+        .dimmed = !runs || !configured.holds(unit),
+        .skipped = !runs
+    };
+    if (configured.ends_at(unit)) {
+        view.text = kCountHint;
+        view.bare = true;
+    } else if (runs && b.bound) {
+        const std::string_view name = infra::basename(b.path.view());
+        (void)floppy_text_.assign(
+            name.size() > kWholeNameChars ? name.substr(0, kCutNameChars) : name
+        );
+        if (b.read_only)
+            (void)floppy_text_.append(kPadlock);
+        view.text = floppy_text_.view();
+    } else if (runs) {
+        view.text = kNoDisk;
+    } else if (configured.holds(unit)) {
+        view.text = kAfterReset;
+    } else {
+        view.bare = true;
+    }
+    return view;
+}
+
+Ex<void> MinimigCore::count_floppies_(DriveAct act) {
+    if (act == DriveAct::EjectAll) {
+        running_.each([this](proto::DiskUnit unit) { eject_floppy_(unit); });
+        return {};
+    }
+    const DriveCount was = cfg_.floppy_drives();
+    const DriveCount next = act == DriveAct::Add ? was.more() : was.fewer();
+    if (next == was)
+        return {};
+    return options_.apply_drives(next, cfg_, frames_);
+}
+
+RowsMoved MinimigCore::read_running_drives_() noexcept {
+    proto::link::Link link{host().link};
+    const proto::link::PollFrameRead read = link.read_poll_frame(kFloppyRequestFrame, std::nullopt);
+    if (read.outcome != proto::link::PollFrameRead::Outcome::Taken)
+        return RowsMoved::No;
+    const DriveCount now = DriveCount::of_request(read.frame.replies[kFloppyRequestReply]);
+    return std::exchange(running_, now) == now ? RowsMoved::No : RowsMoved::Yes;
 }
 
 Ex<RowsMoved> MinimigCore::on_apply_load_facts(
@@ -121,6 +223,9 @@ Ex<RowsMoved> MinimigCore::on_apply_load_facts(
             case MinimigFact::CdReset:
                 if (const auto port = cd_port_())
                     port->order_notice(proto::DiskNotice::Reset);
+
+                if (read_running_drives_() == RowsMoved::Yes)
+                    moved = RowsMoved::Yes;
                 break;
             case MinimigFact::PresetCd32Whole:
                 apply_start_preset_(MinimigConfig::Preset::Cd32, MinimigConfig::kWholeKickstart);
@@ -146,15 +251,16 @@ Ex<RowsMoved> MinimigCore::on_apply_load_facts(
 }
 
 void MinimigCore::detach_floppies_() noexcept {
+    DriveCount{kFloppyDrives}.each([this](proto::DiskUnit unit) { eject_floppy_(unit); });
+}
+
+void MinimigCore::eject_floppy_(proto::DiskUnit unit) noexcept {
+    floppies_[unit] = FloppyBind{};
     const infra::OptRef<IDiskPort> port = floppy_port_();
-    for (std::uint8_t u = 0; u < kFloppyDrives; ++u) {
-        const proto::DiskUnit unit{u};
-        floppies_[unit] = FloppyBind{};
-        if (!port)
-            continue;
-        port->abandon_command_on(unit);
-        port->order_bind(unit, {});
-    }
+    if (!port)
+        return;
+    port->abandon_command_on(unit);
+    port->order_bind(unit, {});
 }
 
 void MinimigCore::bind_hard_disks_() noexcept {
@@ -198,11 +304,11 @@ void MinimigCore::apply_start_preset_(
     bind_cd_drives_();
 }
 
-Ex<void> MinimigCore::on_osd_opened() {
+Ex<RowsMoved> MinimigCore::on_osd_opened() {
     TASTY_SEAT_BODY(MinimigCore);
     if (const auto port = cd_port_())
         port->order_notice(proto::DiskNotice::OsdShown);
-    return {};
+    return read_running_drives_();
 }
 
 Ex<void> MinimigCore::apply(ConfigBlob value) {

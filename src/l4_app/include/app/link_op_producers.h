@@ -169,7 +169,8 @@ using LinkOpProducers = std::tuple<
     OpProducer<proto::LinkOp::Kind::OcramRun, SessionOwner>,
     OpProducer<proto::LinkOp::Kind::RearmLink, SessionOwner>,
     OpProducer<proto::LinkOp::Kind::SetKeyMap, KeyMapLatch>,
-    OpProducer<proto::LinkOp::Kind::EndLoading, SessionOwner>>;
+    OpProducer<proto::LinkOp::Kind::EndLoading, SessionOwner>,
+    OpProducer<proto::LinkOp::Kind::ApplyUart, BindTail>>;
 
 namespace detail {
 template <class T>

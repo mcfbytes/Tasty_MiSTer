@@ -11,9 +11,11 @@
 #include "cores/config_slots.h"
 #include "cores/core.h"
 #include "cores/disk_port.h"
+#include "cores/drive_act.h"
 #include "cores/mount_state.h"
 #include "cores/sector_kick.h"
 #include "cores/slot_mount.h"
+#include "cores/minimig/drive_count.h"
 #include "cores/minimig/io_frame_sink.h"
 #include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_config.h"
@@ -61,22 +63,8 @@ public:
         return profile().option_rows;
     }
 
-    [[nodiscard]] OptionRowView option_view(proto::OptionRowIndex row) noexcept override {
-        TASTY_SEAT_BODY(MinimigCore);
-        return options_.view(row, cfg_);
-    }
-
-    [[nodiscard]] Ex<void> set_option(
-        proto::OptionRowIndex row,
-        proto::FieldValue choice
-    ) override {
-        TASTY_SEAT_BODY(MinimigCore);
-        const proto::DriveSpeed was = cfg_.ext_cfg().cd_speed();
-        Ex<void> done = options_.set(row, choice, cfg_, frames_);
-        if (cfg_.ext_cfg().cd_speed() != was)
-            order_cd_speed_();
-        return done;
-    }
+    [[nodiscard]] OptionRowView option_view(proto::OptionRowIndex row) noexcept override;
+    [[nodiscard]] Ex<void> set_option(proto::OptionRowIndex row, proto::FieldValue choice) override;
 
     [[nodiscard]] const IoFrameSink::Tally& frame_tally() const noexcept { return frames_.tally(); }
 
@@ -93,6 +81,7 @@ private:
         FixedStr<kFloppyPathBytes, StrFit::Clip> path{};
         bool out = false;
         bool bound = false;
+        bool read_only = false;
     };
 
     [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
@@ -109,7 +98,7 @@ private:
 
     [[nodiscard]] proto::IImageSink& on_image_sink() noexcept override { return frames_; }
 
-    [[nodiscard]] Ex<void> on_osd_opened() override;
+    [[nodiscard]] Ex<RowsMoved> on_osd_opened() override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -130,6 +119,16 @@ private:
 
     [[nodiscard]] static std::optional<proto::DiskUnit> floppy_of_(proto::SlotIndex slot) noexcept;
     void detach_floppies_() noexcept;
+    void eject_floppy_(proto::DiskUnit unit) noexcept;
+
+    [[nodiscard]] std::optional<proto::DiskUnit> floppy_row_(
+        proto::OptionRowIndex row
+    ) const noexcept;
+
+    [[nodiscard]] OptionRowView floppy_view_(proto::DiskUnit unit) noexcept;
+    [[nodiscard]] Ex<void> count_floppies_(DriveAct act);
+
+    [[nodiscard]] RowsMoved read_running_drives_() noexcept;
     void bind_hard_disks_() noexcept;
     void bind_cd_drives_() noexcept;
 
@@ -144,6 +143,8 @@ private:
     IoFrameSink frames_;
     MinimigOptions options_;
     infra::IndexedArray<FloppyBind, kFloppyDrives, proto::DiskUnit> floppies_{};
+    DriveCount running_{1};
+    FixedStr<kOptionTextChars + 1, StrFit::Clip> floppy_text_{};
 };
 
 }

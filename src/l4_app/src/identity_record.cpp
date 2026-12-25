@@ -30,7 +30,8 @@ IdentityRecord build_identity_record(
                 in.button_override.defaults
             );
         id.joy = svc::input::build_joy_plan(lists, in.gamepad_defaults);
-        (void)id.j_names.assign(lists.j);
+        const std::string_view fixed = p.host.button_names;
+        (void)id.j_names.assign(fixed.empty() ? lists.j : fixed);
     }
     id.joy.stick_dpad = !p.host.suppress_stick_dpad;
     (void)id.core.assign(eff);

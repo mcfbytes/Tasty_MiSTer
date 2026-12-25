@@ -139,6 +139,12 @@ MountState FloppyServant::bind(proto::DiskUnit unit, std::string_view path) noex
     return MountState::Done;
 }
 
+bool FloppyServant::read_only(proto::DiskUnit unit) const noexcept {
+    TASTY_SEAT_BODY(FloppyServant);
+    const auto drive = drives_.find(unit);
+    return drive && drive->image && !drive->image->writable();
+}
+
 void FloppyServant::release() noexcept {
     TASTY_SEAT_BODY(FloppyServant);
     capture_.end(FloppyWriteCapture::End::Withdrawn);

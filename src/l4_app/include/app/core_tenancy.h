@@ -63,9 +63,9 @@ public:
         infra::ErrorSite advise_site;
         const os::IClock& clock;
         LogLane& log_lane;
-        infra::OptRef<svc::IStorageLifecycle> storage_life{};
+        svc::IStorageLifecycle& storage_life;
         pcm::MailboxRelay& mailbox;
-        infra::OptRef<DiskRelays> disks{};
+        DiskRelays& disks;
         svc::disc::DiscReadService& discs;
     };
 
@@ -121,9 +121,9 @@ private:
     const infra::ErrorSite advise_site_;
     const os::IClock& clock_;
     LogLane::Producer log_lane_;
-    const infra::OptRef<svc::IStorageLifecycle> storage_life_;
+    svc::IStorageLifecycle& storage_life_;
     pcm::MailboxRelay& mailbox_;
-    const infra::OptRef<DiskRelays> disks_;
+    DiskRelays& disks_;
     svc::disc::DiscReadService& discs_;
 
     infra::OptRef<cores::Core> current_{};

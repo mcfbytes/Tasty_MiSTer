@@ -35,7 +35,7 @@ public:
 
     struct Wiring {
         WindowJobService& window_jobs;
-        infra::OptRef<svc::IStorageLifecycle> storage_life;
+        svc::IStorageLifecycle& storage_life;
     };
 
     enum class After : std::uint8_t { EndStartAndFail, CountStale, ReleaseBus };
@@ -63,7 +63,7 @@ private:
     void hold_reset_once_saved_(const RebootCtx& cx);
 
     WindowJobService& window_jobs_;
-    infra::OptRef<svc::IStorageLifecycle> storage_life_{};
+    svc::IStorageLifecycle& storage_life_;
     RebootState quiesce_{};
 };
 

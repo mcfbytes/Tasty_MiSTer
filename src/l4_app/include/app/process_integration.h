@@ -17,16 +17,14 @@ namespace mister::app::proc {
 [[nodiscard]] Ex<void> mlinkutil_baud(cores::BaudRate baud);
 [[nodiscard]] Ex<void> mlinkutil_soundfont(std::string_view relative_path);
 
-[[nodiscard]] Ex<std::string> midilink_soundfont();
+[[nodiscard]] std::string midilink_soundfont();
 
 static_assert(
-    std::is_same_v<decltype(midilink_soundfont()), Ex<std::string>>,
-    "item: midilink_soundfont() must return an OWNING "
-    "Ex<std::string>, not a dangling Ex<std::string_view>"
+    std::is_same_v<decltype(midilink_soundfont()), std::string>,
+    "item: midilink_soundfont() must return an OWNING std::string"
 );
 
 [[nodiscard]] Ex<void> btctl_disconnect(std::string_view mac);
-[[nodiscard]] Ex<bool> bt_adapter_up();
 
 [[nodiscard]] Ex<void> killall(const char* name);
 

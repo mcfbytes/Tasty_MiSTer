@@ -6,6 +6,8 @@
 
 #include "app/name_config.h"
 #include "app/script_output.h"
+#include "ui/core_port.h"
+#include "ui/slot_starts.h"
 #include "infra/opt_ref.h"
 #include "ui/browse_source.h"
 #include "ui/browser_launch.h"
@@ -63,11 +65,15 @@ void ScriptsEntry::bind(PageContext& ctx) {
     launches_ = infra::OptRef<PageLaunches>{ctx.launches};
     storage_ = ctx.storage;
     names_ = ctx.names;
+    starts_ = ctx.slot_starts;
+    core_ = infra::OptRef<const CorePort>{ctx.core};
     script_pick_.bind(
         {.launches = launches_,
          .storage = ctx.storage,
          .session = infra::OptRef<const SessionFacts>{session_},
-         .script_output = infra::OptRef<const app::ScriptOutputCell>{ctx.script_output}}
+         .script_output = infra::OptRef<const app::ScriptOutputCell>{ctx.script_output},
+         .starts = ctx.slot_starts,
+         .core = core_}
     );
 }
 
@@ -118,6 +124,11 @@ std::optional<BrowserSession::Request> ScriptsEntry::arm_scripts_browser_() {
     r.home_path = "Scripts";
     r.games_dir.assign(session_.core_dir.view());
     r.host = infra::opt_ref_of(static_cast<IBrowserHost*>(&script_pick_));
+
+    if (starts_) {
+        const proto::BindGeneration gen = core_ ? core_->conf_gen() : proto::BindGeneration{};
+        r.start_path = std::string{starts_->get(gen, proto::FileRowId::file(proto::IoIndex{}))};
+    }
 
     return r;
 }

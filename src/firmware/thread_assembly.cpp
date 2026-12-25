@@ -23,6 +23,7 @@
 #include <string_view>
 
 #include "app/capture/capture_main.h"
+#include "app/api/api_main.h"
 #include "app/connect/connect_main.h"
 #include "app/capture/encode_main.h"
 #include "app/hd/hd_osd_main.h"

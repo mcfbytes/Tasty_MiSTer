@@ -92,6 +92,8 @@ public:
     }
 
 private:
+    friend class DiagLogTrim;
+
     void trunc_record_(std::size_t need) noexcept {
         char buf[kTruncRecordMax];
         const int n = std::snprintf(

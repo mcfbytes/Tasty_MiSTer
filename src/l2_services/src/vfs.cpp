@@ -48,6 +48,7 @@ using detail::path_exists;
 using detail::path_is_dir;
 using detail::path_is_regular;
 using detail::zip_archive_opens;
+using detail::zip_has_folder;
 using detail::zip_list;
 using detail::zip_make_archive;
 using detail::zip_open_member;
@@ -67,8 +68,8 @@ constexpr std::uint8_t kUsbSearchSlots = 6;
 
 constexpr unsigned long kExt4SuperMagic = 0xEF53UL;
 
-bool usb_mounted(UsbSlot slot) {
-    const std::string path = slot.path();
+bool usb_mounted(UsbSlot slot, std::string_view media_dir) {
+    const std::string path = slot.path_in(media_dir);
 
     struct ::stat self{};
     if (::stat(path.c_str(), &self) != 0)
@@ -77,7 +78,7 @@ bool usb_mounted(UsbSlot slot) {
         return false;
 
     struct ::stat parent{};
-    if (::stat(std::string(kMediaDir).c_str(), &parent) != 0)
+    if (::stat(std::string(media_dir).c_str(), &parent) != 0)
         return false;
     if (self.st_dev == parent.st_dev)
         return false;
@@ -265,20 +266,31 @@ private:
 }
 
 std::string UsbSlot::path() const {
-    std::string s = "/media/usb";
+    return path_in(kMediaDir);
+}
+
+std::string UsbSlot::path_in(std::string_view media_dir) const {
+    std::string s{media_dir};
+    s += "/usb";
     s.push_back(static_cast<char>('0' + v));
     return s;
+}
+
+std::optional<UsbSlot> first_usb_drive(std::string_view media_dir) {
+    for (std::uint8_t i = 0; i < kUsbRootSlots; ++i) {
+        const UsbSlot slot{i};
+        if (usb_mounted(slot, media_dir))
+            return slot;
+    }
+    return std::nullopt;
 }
 
 Ex<Vfs> Vfs::create(RootChoice choice) {
     if (choice == RootChoice::Sd)
         return Vfs{StorageRoot{}, std::string(kSdRoot)};
 
-    for (std::uint8_t i = 0; i < kUsbRootSlots; ++i) {
-        const UsbSlot slot{i};
-        if (usb_mounted(slot))
-            return Vfs{StorageRoot{.usb = slot}, slot.path()};
-    }
+    if (const std::optional<UsbSlot> slot = first_usb_drive(kMediaDir))
+        return Vfs{StorageRoot{.usb = slot}, slot->path()};
     return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
 }
 
@@ -413,6 +425,38 @@ bool StorageProbe::dir_exists(std::string_view path) const noexcept {
 
 bool StorageProbe::file_exists(std::string_view path) const noexcept {
     return path_is_regular(compose(card_.root_path(), path));
+}
+
+bool StorageProbe::content_dir_exists(std::string_view path) const noexcept {
+    const std::string full = compose(card_.root_path(), path);
+    const asset_name::ZipSplit zs = asset_name::zip_split(full);
+    if (!zs.zipped)
+        return path_is_dir(full);
+    return zip_has_folder(std::string(zs.archive), std::string(zs.member));
+}
+
+bool StorageProbe::content_file_exists(std::string_view path) const noexcept {
+    const std::string full = compose(card_.root_path(), path);
+    const asset_name::ZipSplit zs = asset_name::zip_split(full);
+    if (!zs.zipped)
+        return path_is_regular(full);
+    return detail::ZipMembers{}.has(std::string(zs.archive), std::string(zs.member));
+}
+
+std::vector<bool> StorageProbe::content_files_exist(std::span<const std::string> paths) const {
+    std::vector<bool> out;
+    out.reserve(paths.size());
+    detail::ZipMembers archive;
+    for (const std::string& path : paths) {
+        const std::string full = compose(card_.root_path(), path);
+        const asset_name::ZipSplit zs = asset_name::zip_split(full);
+        if (!zs.zipped) {
+            out.push_back(path_is_regular(full));
+            continue;
+        }
+        out.push_back(archive.has(std::string(zs.archive), std::string(zs.member)));
+    }
+    return out;
 }
 
 StorageProbe::NameKind StorageProbe::name_kind(std::string_view path) const noexcept {
@@ -645,7 +689,6 @@ Ex<std::string> Vfs::find_game_asset(const AssetQuery& q) const {
 
 Vfs::~Vfs() = default;
 Vfs::Vfs(Vfs&&) noexcept = default;
-Vfs& Vfs::operator=(Vfs&&) noexcept = default;
 
 Vfs::Vfs(StorageRoot root, std::string root_path)
     : root_(root),

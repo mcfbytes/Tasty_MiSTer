@@ -14,6 +14,12 @@ struct Tally {
     TASTY_SEAT_EXEMPT(component);
     std::uint32_t v = 0;
 
+    template <class Held>
+        requires requires(const Held& h) { h.size(); }
+    [[nodiscard]] static constexpr Tally size_of(const Held& held) noexcept {
+        return Tally{static_cast<std::uint32_t>(held.size())};
+    }
+
     constexpr void add(Tally by = Tally{1}) noexcept { v += by.v; }
 
     constexpr void set(Tally n) noexcept { v = n.v; }
@@ -27,6 +33,8 @@ struct Tally {
     [[nodiscard]] constexpr Tally pinned_sum(Tally by) const noexcept {
         return Tally{infra::sat_add(v, by.v)};
     }
+
+    [[nodiscard]] constexpr bool reached(Tally bound) const noexcept { return bound.v <= v; }
 
     [[nodiscard]] infra::DecimalText text() const noexcept { return infra::DecimalText{v}; }
 

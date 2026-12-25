@@ -13,11 +13,13 @@
 #include "os/mem_info.h"
 #include "os/mount_row.h"
 #include "proto/types.h"
+#include "svc/vfs.h"
 
 namespace mister::fw {
 
 void HostVitalsProbe::serve(os::RawMonotonicClock::time_point now) noexcept {
-    if (!server_.demand().wants_vitals()) {
+    const app::StatusDemand wanted = server_.demand();
+    if (!wanted.wants_vitals()) {
         ticks_ = {};
         sampled_at_.reset();
         return;
@@ -25,10 +27,10 @@ void HostVitalsProbe::serve(os::RawMonotonicClock::time_point now) noexcept {
     if (sampled_at_.has_value() && now - *sampled_at_ < kPeriod)
         return;
     sampled_at_ = now;
-    server_.publish(sample());
+    server_.publish(sample(wanted));
 }
 
-app::HostVitals HostVitalsProbe::sample() noexcept {
+app::HostVitals HostVitalsProbe::sample(app::StatusDemand wanted) noexcept {
     app::HostVitals v{};
     if (const Ex<os::Uptime> up = os::read_uptime(paths_))
         v.uptime = *up;
@@ -41,6 +43,7 @@ app::HostVitals HostVitalsProbe::sample() noexcept {
     sample_cpu_load_(v);
     v.cpu_speed = os::read_cpu_khz(paths_);
     sample_mounts_(v);
+    v.usb_drive_mounted = svc::first_usb_drive(paths_.media).has_value();
     if (const std::optional<os::CardFacts> card = os::read_card(paths_)) {
         v.card = app::VitalsCard{
             .size = proto::FileSize::of(card->size),
@@ -49,6 +52,8 @@ app::HostVitals HostVitalsProbe::sample() noexcept {
         };
     }
     v.time = os::read_time_facts(paths_);
+    if (wanted.wants_battery())
+        v.battery = battery_.sample();
     return v;
 }
 

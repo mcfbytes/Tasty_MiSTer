@@ -68,20 +68,30 @@ PadPart word_part(DefineSession::Pass pass, BlobWord word) noexcept {
     return PadPart::None;
 }
 
-void prompt_text(FixedStr<64, StrFit::Clip>& out, const JoyMapPrompt& p, const JoyMapBlob& blob) {
+svc::EvdevCode button_of(DefineSession::Pass pass, const JoyMapBlob& blob, BlobWord word) {
+    return pass == DefineSession::Pass::System ? blob.code(word)
+                                               : blob.half(word, WordHalf::Primary);
+}
+
+void prompt_text(
+    FixedStr<64, StrFit::Clip>& out,
+    const JoyMapPrompt& p,
+    const JoyMapBlob& blob,
+    DefineSession::Pass pass
+) {
     svc::EvdevCode now{};
     FixedStr<24, StrFit::Clip> now_name{};
     switch (p.kind) {
         case PromptKind::Button:
             (void)out.assign("Press ");
             (void)out.append(p.text());
-            now = blob.code(p.word);
+            now = button_of(pass, blob, p.word);
             now_name = input_code_label(now);
             break;
         case PromptKind::Alt:
             (void)out.assign("Press another button for ");
             (void)out.append(p.text());
-            now = blob.alt(p.word);
+            now = blob.half(p.word, WordHalf::Alternative);
             now_name = input_code_label(now);
             break;
         case PromptKind::Axis:
@@ -95,6 +105,9 @@ void prompt_text(FixedStr<64, StrFit::Clip>& out, const JoyMapPrompt& p, const J
             now = blob.menu()[0];
             now_name = input_code_label(now);
             break;
+        case PromptKind::DpadTest:
+        case PromptKind::StickTest:
+            return;
     }
     if (now.is_unset())
         return;
@@ -127,9 +140,9 @@ std::vector<JoyMapPrompt> define_prompts(DefineSession::Pass pass, std::string_v
             return out;
         }
         case DefineSession::Pass::Core:
-            return build_joymap_prompts(MapScope::Core, j_names);
+            return asked_core_prompts(j_names);
         case DefineSession::Pass::Alt: {
-            std::vector<JoyMapPrompt> out = build_joymap_prompts(MapScope::Core, j_names);
+            std::vector<JoyMapPrompt> out = asked_core_prompts(j_names);
             for (JoyMapPrompt& p : out)
                 p.kind = PromptKind::Alt;
             return out;
@@ -358,7 +371,7 @@ app::hd::CanvasModel DefineSession::canvas() const {
             const JoyMapPrompt& p = asked_();
             c.highlight = p.kind == PromptKind::Menu ? PadPart::Menu : word_part(pass_, p.word);
             c.step = app::hd::StepCount{cur_.step(), app::hd::StepNumber::clamped(steps)};
-            prompt_text(c.prompt, p, blob_);
+            prompt_text(c.prompt, p, blob_, pass_);
             break;
         }
         case Phase::Lost:
@@ -431,15 +444,21 @@ DefineSession::Act DefineSession::capture_(svc::EvdevCode code, Clock::time_poin
     const JoyMapPrompt& p = asked_();
     switch (p.kind) {
         case PromptKind::Button:
-            if (blob_.duplicate_in(p.word, code))
+            if (blob_.duplicate_in(
+                    p.word,
+                    code,
+                    pass_ == Pass::System ? MapScope::System : MapScope::Core
+                ))
                 return Act::None;
-            blob_.store(p.word, code);
+            store_button_(p.word, code);
             break;
         case PromptKind::Alt:
-            blob_.store_alt(p.word, code);
+            blob_.store_half(p.word, WordHalf::Alternative, code);
             break;
         case PromptKind::Axis:
         case PromptKind::Menu:
+        case PromptKind::DpadTest:
+        case PromptKind::StickTest:
             return Act::None;
     }
     return advance_(now);
@@ -506,17 +525,39 @@ bool DefineSession::axis_taken_(svc::EvdevCode axis) const noexcept {
     return false;
 }
 
+void DefineSession::store_button_(BlobWord word, svc::EvdevCode code) noexcept {
+    if (pass_ == Pass::System) {
+        blob_.store(word, code);
+        return;
+    }
+    blob_.store_half(word, WordHalf::Primary, code);
+    blob_.store_half(word, WordHalf::Alternative, svc::EvdevCode{});
+}
+
+void DefineSession::clear_button_(BlobWord word) noexcept {
+    if (pass_ == Pass::System) {
+        blob_.clear(word);
+        return;
+    }
+    store_button_(word, svc::EvdevCode{});
+}
+
 void DefineSession::clear_prompt_(const JoyMapPrompt& p) noexcept {
     switch (p.kind) {
         case PromptKind::Button:
+            clear_button_(p.word);
+            break;
         case PromptKind::Axis:
             blob_.clear(p.word);
             break;
         case PromptKind::Alt:
-            blob_.store_alt(p.word, svc::EvdevCode{});
+            blob_.store_half(p.word, WordHalf::Alternative, svc::EvdevCode{});
             break;
         case PromptKind::Menu:
             blob_.clear_menu();
+            break;
+        case PromptKind::DpadTest:
+        case PromptKind::StickTest:
             break;
     }
 }

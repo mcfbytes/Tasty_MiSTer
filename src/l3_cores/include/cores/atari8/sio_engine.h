@@ -93,7 +93,6 @@ public:
     void settled(const proto::MailboxResult& result, const SioTerms& t);
 
     [[nodiscard]] Step step() const noexcept;
-    [[nodiscard]] const SioFrame& frame() const noexcept;
 
     static constexpr SioRunCount kMostStaged = SioRunCount{SioDrives::kBufferBytes.size() + 2};
 

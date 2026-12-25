@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "infra/indexed_array.h"
@@ -23,12 +24,14 @@ struct DeviceReport {
     bool mouse_changed = false;
 
     KeyEventBatch keys{};
+    std::size_t own_keys = 0;
     std::uint16_t axis_edges = 0;
     std::uint16_t mouse_remainder = 0;
     std::uint16_t quirk_drops = 0;
 
     std::uint8_t osd_makes = 0;
     std::uint8_t osd_breaks = 0;
+    bool gun_aimed = false;
     HeldFires fires{};
 };
 

@@ -29,6 +29,7 @@ struct JoyPlan {
     bool present = false;
 
     bool stick_dpad = true;
+    friend bool operator==(const JoyPlan&, const JoyPlan&) = default;
 };
 
 static_assert(std::is_trivially_copyable_v<JoyPlan>, "JoyPlan is copied between threads by value");

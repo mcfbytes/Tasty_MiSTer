@@ -82,10 +82,6 @@ public:
 
     [[nodiscard]] const PadRoute& route() const noexcept { return tally_; }
 
-    [[nodiscard]] std::optional<proto::PadWord> wanted(
-        proto::link::PadLevels::Slot s
-    ) const noexcept;
-
 private:
     using Base = GrantEndpoint<PadGrant, PadRoute, seat_owner::Input>;
     static_assert(

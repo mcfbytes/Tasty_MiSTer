@@ -33,6 +33,9 @@ inline constexpr std::array<LogKindRow, infra::ordinal(LogRec::Kind::kCount)> kL
     {LogRec::Kind::DoorbellPolling, LogSev::warn},
     {LogRec::Kind::PhaseTolerated, LogSev::warn},
     {LogRec::Kind::ConfStrArrived, LogSev::info},
+    {LogRec::Kind::ProgramFailed, LogSev::alarm},
+    {LogRec::Kind::ProgramImage, LogSev::alarm},
+    {LogRec::Kind::LoadRefused, LogSev::alarm},
 }};
 static_assert(
     infra::rows_are_ordinal(kLogKindRows),

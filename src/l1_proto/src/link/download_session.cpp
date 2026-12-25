@@ -45,20 +45,8 @@ Ex<void> DownloadSession::set_index(ILinkFrame& frame, WideIoIndex index) {
     return FioBracket::set_index(frame, index);
 }
 
-Ex<void> DownloadSession::send_file_info(ILinkFrame& frame, std::string_view ext) {
-    return FioBracket::send_file_info(frame, ext);
-}
-
 Ex<DownloadSession> DownloadSession::begin(hal::ISpiTransport& link, IoIndex index) {
     return begin(link, WideIoIndex::of(index, 0), SessionParams{});
-}
-
-Ex<DownloadSession> DownloadSession::begin(
-    hal::ISpiTransport& link,
-    IoIndex index,
-    const SessionParams& params
-) {
-    return begin(link, WideIoIndex::of(index, 0), params);
 }
 
 Ex<DownloadSession> DownloadSession::begin(
@@ -67,13 +55,6 @@ Ex<DownloadSession> DownloadSession::begin(
     const SessionParams& params
 ) {
     auto b = FioBracket::begin(link, index, kModeDownload, params);
-    if (!b)
-        return std::unexpected(b.error());
-    return DownloadSession{std::move(*b)};
-}
-
-Ex<DownloadSession> DownloadSession::open(hal::ISpiTransport& link, WideIoIndex index) {
-    auto b = FioBracket::window(link, index, kModeDownload);
     if (!b)
         return std::unexpected(b.error());
     return DownloadSession{std::move(*b)};

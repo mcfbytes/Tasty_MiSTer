@@ -20,7 +20,7 @@ bool BootcoreCountdown::tick(PageContext& ctx) {
     }
     if (state_ != State::Waiting)
         return false;
-    if (!ctx.session.core_loaded || !ctx.session.front_end)
+    if (!ctx.session.front_end)
         return false;
     if (!reader_.take_if_changed(ctx.bootcore, offer_))
         return false;
@@ -29,7 +29,7 @@ bool BootcoreCountdown::tick(PageContext& ctx) {
         return false;
     }
 
-    if (!offer_.armed || !ctx.clock) {
+    if (!offer_.armed || !ctx.clock || key_first_) {
         state_ = State::Spent;
         return false;
     }
@@ -38,9 +38,35 @@ bool BootcoreCountdown::tick(PageContext& ctx) {
     return true;
 }
 
+bool BootcoreCountdown::on_key(proto::KeyCode edge) noexcept {
+    TASTY_SEAT_BODY(BootcoreCountdown);
+    if (state_ == State::Waiting)
+        key_first_ = true;
+    if (state_ != State::Counting)
+        return false;
+    state_ = State::Spent;
+    ending_key_ = svc::EvdevCode::of(edge);
+    return true;
+}
+
+bool BootcoreCountdown::claims(proto::KeyCode edge) noexcept {
+    TASTY_SEAT_BODY(BootcoreCountdown);
+    if (ending_key_ != svc::EvdevCode::of(edge))
+        return false;
+    if (edge.is_release())
+        ending_key_.reset();
+    return true;
+}
+
 void BootcoreCountdown::cancel() noexcept {
     TASTY_SEAT_BODY(BootcoreCountdown);
-    if (state_ == State::Counting)
+    if (state_ != State::Loading)
+        state_ = State::Spent;
+}
+
+void BootcoreCountdown::on_core_loaded(bool front_end) noexcept {
+    TASTY_SEAT_BODY(BootcoreCountdown);
+    if (state_ != State::Waiting || !front_end)
         state_ = State::Spent;
 }
 

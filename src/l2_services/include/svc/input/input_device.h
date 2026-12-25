@@ -31,6 +31,7 @@
 #include "svc/input/device_identity.h"
 #include "svc/input/device_report.h"
 #include "svc/input/held_keys.h"
+#include "svc/input/key_hold.h"
 #include "svc/input/mousedev_packet.h"
 #include "svc/input/osd_combo.h"
 #include "svc/input/quirk_id.h"
@@ -56,7 +57,7 @@ inline constexpr EvdevCode kKeyEmuBase{EvdevCode::kKeyEmuBase};
 
 static_assert(
     kDownWords * 64u == 896u && 896u > EvdevCode::kKeyEmuBase + 2u * (kAxisCount - 1u) + 1u,
-    "down_ must hold every KEY_EMU synthetic axis code "
+    "hold_ must hold every KEY_EMU synthetic axis code "
     "(input.cpp:6113): 768 + 2*63 + 1 = 895"
 );
 
@@ -134,13 +135,21 @@ public:
 
     [[nodiscard]] const AbsCodeBits& abs_bits() const noexcept { return abs_bits_; }
 
-    [[nodiscard]] const HeldKeys& held_keys() const noexcept { return down_; }
+    [[nodiscard]] HeldKeys core_keys() const noexcept { return hold_.for_core(); }
 
-    [[nodiscard]] HeldKeys key_level() const noexcept { return down_.with(held_at_open_); }
+    [[nodiscard]] HeldKeys key_level() const noexcept { return hold_.down().with(held_at_open_); }
 
     void seed_held_keys() noexcept;
 
     void forget_held() noexcept;
+
+    void claim_presses() noexcept;
+
+    void claim_held() noexcept { hold_.claim_all(); }
+
+    [[nodiscard]] bool withhold_claimed() noexcept;
+
+    void resume_from(const InputDevice& before) noexcept;
 
     void install_joy_map(const WireWords& words) noexcept { maps_.wire = words; }
 
@@ -154,6 +163,7 @@ public:
 
     std::span<const PackedKeys> menu_map() const noexcept { return maps_.menu; }
 
+    [[nodiscard]] JoyMask menu_buttons_of(const HeldKeys& down) const noexcept;
     bool matches_sys_button(EvdevCode code) const noexcept;
 
     [[nodiscard]] JoyMask osd_combo_buttons() const noexcept;
@@ -216,7 +226,15 @@ private:
     InputDevice() = default;
     void mark_down(EvdevCode code, bool on) noexcept;
 
+    void refold_() noexcept;
+
     void push_key_edge(EvdevCode code, bool pressed) noexcept;
+
+    struct HeldAs {
+        EvdevCode key{};
+    };
+
+    void push_key_edge(HeldAs held, EvdevCode code, bool pressed) noexcept;
     void track_osd_combo(EvdevCode code, bool pressed) noexcept;
     void synth_axis(AxisPosition slot, EvdevCode code, AbsValue value) noexcept;
 
@@ -245,7 +263,7 @@ private:
     AxisSlots axes_{};
     KeyCodeBits key_bits_{};
     AbsCodeBits abs_bits_{};
-    HeldKeys down_{};
+    KeyHold hold_{};
     HeldKeys held_at_open_{};
     infra::IndexedArray<StickState, kSticks.size(), StickIndex> sticks_{};
     JoyMask joy_prev_{};

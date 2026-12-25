@@ -36,12 +36,6 @@ public:
         std::string_view taken;
     };
 
-    [[nodiscard]] static std::vector<Line> lay_out(
-        std::string_view bytes,
-        Format format,
-        bool ends
-    );
-
     [[nodiscard]] static Page lay_out_page(
         std::string_view bytes,
         Format format,

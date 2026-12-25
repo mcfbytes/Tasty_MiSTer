@@ -42,7 +42,6 @@ public:
     };
 
     [[nodiscard]] static Ex<Executive> create(xthread::RtStats& stats, const Wiring& wiring);
-    [[nodiscard]] static Ex<Executive> create(xthread::RtStats& stats);
 
     [[nodiscard]] Ex<void> bind(const ServiceTable& services, CoreState& state);
 

@@ -16,6 +16,7 @@
 #include "os/card_name.h"
 #include "os/host_types.h"
 #include "os/mount_row.h"
+#include "os/smart_battery.h"
 #include "os/time_facts.h"
 #include "proto/types.h"
 
@@ -54,8 +55,12 @@ struct HostVitals {
     std::optional<SpaceUse> memory{};
 
     std::array<std::optional<VitalsMount>, kMounts> mounts{};
+
+    bool usb_drive_mounted = false;
     std::optional<VitalsCard> card{};
     os::TimeFacts time{};
+
+    std::optional<os::SmartBattery> battery{};
 };
 
 static_assert(std::is_trivially_copyable_v<HostVitals>);

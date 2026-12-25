@@ -254,6 +254,14 @@ CoreSwitch::Programmed CoreSwitch::program_(
     return took ? Programmed::Ok : Programmed::Failed;
 }
 
+Ex<hal::RbfDigest> CoreSwitch::pending_image_digest() {
+    TASTY_SEAT_BODY(CoreSwitch);
+    const auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
+    if (!rel)
+        return std::unexpected(rel.error());
+    return programmer_.image_digest(*rel);
+}
+
 CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
     TASTY_SEAT_BODY(CoreSwitch);
     if (pending_.path.empty())

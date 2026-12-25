@@ -12,6 +12,7 @@
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "proto/link/reply_source.h"
 #include "proto/types.h"
 #include "svc/disk_format_row.h"
 
@@ -31,7 +32,8 @@ public:
     IdeChannelPair(
         const std::optional<IdeBus>& bus,
         infra::OptRef<const svc::Vfs> vfs,
-        std::span<const svc::DiskFormatRow> formats
+        std::span<const svc::DiskFormatRow> formats,
+        infra::OptRef<proto::link::IReplySource> replies = {}
     ) noexcept;
 
     IdeChannelPair(const IdeChannelPair&) = delete;

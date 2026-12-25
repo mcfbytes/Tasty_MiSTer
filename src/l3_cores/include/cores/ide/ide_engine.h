@@ -67,6 +67,8 @@ public:
 
     void data_request(IIdeTransport& wire) noexcept;
 
+    void cut() noexcept;
+
     void reset(const IdeTaskFile& presented, IIdeTransport& wire) noexcept;
 
     void received(IIdeTransport& wire, infra::OptRef<IRemountAsk> ask = {}) noexcept;

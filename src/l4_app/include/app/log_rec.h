@@ -9,6 +9,8 @@
 
 #include "app/session_state.h"
 #include "app/switch_phase.h"
+#include "hal/load_refusal.h"
+#include "hal/rbf_digest.h"
 #include "hal/types.h"
 #include "infra/error.h"
 #include "infra/message_sum.h"
@@ -43,6 +45,9 @@ struct LogRec {
         DoorbellPolling,
         PhaseTolerated,
         ConfStrArrived,
+        ProgramFailed,
+        ProgramImage,
+        LoadRefused,
         kCount,
     };
     static constexpr std::size_t kStore = 8;
@@ -141,6 +146,21 @@ struct LogRec {
         std::uint8_t pad_[3]{};
     };
 
+    struct ProgramFailed {
+        static constexpr Kind kKind = Kind::ProgramFailed;
+        Error why{};
+    };
+
+    struct ProgramImage {
+        static constexpr Kind kKind = Kind::ProgramImage;
+        hal::RbfDigest::Prefix sha{};
+    };
+
+    struct LoadRefused {
+        static constexpr Kind kKind = Kind::LoadRefused;
+        hal::LoadRefusal why{};
+    };
+
     using Alternatives = std::tuple<
         DeadlineMiss,
         SessionTransition,
@@ -154,7 +174,10 @@ struct LogRec {
         DoorbellBound,
         DoorbellPolling,
         PhaseTolerated,
-        ConfStrArrived>;
+        ConfStrArrived,
+        ProgramFailed,
+        ProgramImage,
+        LoadRefused>;
 
     Kind kind = Kind::DeadlineMiss;
     std::uint8_t pad_[7]{};

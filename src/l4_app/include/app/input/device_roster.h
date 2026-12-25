@@ -11,6 +11,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/telemetry.h"
+#include "svc/input/engine_types.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -18,6 +19,8 @@ namespace mister::app::input {
 struct DeviceRoster {
     static constexpr std::size_t kMaxEntries = svc::DeviceSlot::kCount;
     std::array<std::optional<RosterEntry>, kMaxEntries> entries{};
+
+    svc::input::KbdEmu kbd_emu = svc::input::KbdEmu::Off;
 
     [[nodiscard]] infra::OptRef<const RosterEntry> find(svc::KeyHash key) const noexcept;
 

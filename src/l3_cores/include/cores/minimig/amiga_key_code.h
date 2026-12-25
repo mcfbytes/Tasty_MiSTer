@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "cores/input_sink.h"
 #include "proto/pad_word.h"
 #include "proto/ps2_frame.h"
 
@@ -18,8 +19,12 @@ struct AmigaKeyCode {
         return AmigaKeyCode{static_cast<std::uint8_t>(v | kReleaseBit)};
     }
 
-    [[nodiscard]] constexpr proto::Ps2Frame frame() const noexcept {
-        proto::Ps2Frame out{.stream = proto::Ps2Stream::KeyboardFrame, .len = 1};
+    [[nodiscard]] constexpr proto::Ps2Frame frame(KeyUse use = KeyUse::Machine) const noexcept {
+        proto::Ps2Frame out{
+            .stream = use == KeyUse::Picture ? proto::Ps2Stream::PictureKey
+                                             : proto::Ps2Stream::KeyboardFrame,
+            .len = 1
+        };
         out.bytes[0] = v;
         return out;
     }

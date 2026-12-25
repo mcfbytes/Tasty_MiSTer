@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <compare>
 #include <cstdint>
 #include <optional>
 
+#include "app/info_span.h"
 #include "app/output_pixels.h"
 #include "app/output_size.h"
 #include "infra/affine.h"
@@ -16,44 +16,6 @@
 namespace mister::app {
 
 enum class InfoAnchor : std::uint8_t { InfoOrigin, BottomRight };
-
-struct InfoSpan {
-    std::uint32_t v = 0;
-    using affine_count = InfoSpan;
-
-    [[nodiscard]] static constexpr InfoSpan across(OutputPixels clocks) noexcept {
-        constexpr std::uint32_t kPixelShift = 9;
-        const std::uint32_t pixel = clocks.v >> kPixelShift;
-        return InfoSpan{pixel > 1 ? clocks.v / pixel : clocks.v};
-    }
-
-    [[nodiscard]] static constexpr InfoSpan down(OutputPixels lines) noexcept {
-        constexpr std::array<std::uint32_t, 4> kBandEdges{320, 640, 960, 1280};
-        std::uint32_t band = 1;
-        for (const std::uint32_t edge : kBandEdges) {
-            if (lines.v >= edge)
-                ++band;
-        }
-        return InfoSpan{lines.v / band};
-    }
-
-    [[nodiscard]] static constexpr InfoSpan of(proto::OsdColCount cells) noexcept {
-        constexpr std::uint32_t kCellPixels = 8;
-        return InfoSpan{cells.v * kCellPixels};
-    }
-
-    [[nodiscard]] static constexpr InfoSpan of(proto::OsdRowCount rows) noexcept {
-        constexpr std::uint32_t kRowPixels = 8;
-        return InfoSpan{rows.v * kRowPixels};
-    }
-
-    [[nodiscard]] constexpr proto::OsdCol as_x() const noexcept { return proto::OsdCol{v}; }
-
-    [[nodiscard]] constexpr proto::OsdRow as_y() const noexcept { return proto::OsdRow{v}; }
-
-    friend constexpr bool operator==(InfoSpan, InfoSpan) = default;
-    friend constexpr auto operator<=>(InfoSpan, InfoSpan) = default;
-};
 
 using ::mister::infra::affine::operator+;
 using ::mister::infra::affine::operator-;

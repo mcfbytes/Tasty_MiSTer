@@ -7,7 +7,6 @@
 
 #include "cores/core_window.h"
 #include "hal/fpga_memory.h"
-#include "hal/phys_region.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -29,8 +28,6 @@ public:
     [[nodiscard]] Ex<std::size_t> read(std::size_t off, std::span<std::byte> dst) const override;
     void publish() noexcept override;
     [[nodiscard]] std::size_t size() const noexcept override;
-
-    [[nodiscard]] const hal::PhysRegion& region() const noexcept;
 
 private:
     hal::FpgaMemory window_;

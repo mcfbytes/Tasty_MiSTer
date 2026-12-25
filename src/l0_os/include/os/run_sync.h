@@ -15,6 +15,4 @@ namespace mister::os {
     std::chrono::milliseconds timeout = std::chrono::seconds{30}
 );
 
-[[nodiscard]] Ex<void> run_detached(std::span<const char* const> argv);
-
 }

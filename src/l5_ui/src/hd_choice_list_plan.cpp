@@ -55,11 +55,6 @@ infra::Tally HdChoiceListPlan::refusals() const noexcept {
     return refusals_;
 }
 
-infra::Tally HdChoiceListPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdChoiceListPlan);
-    return published_;
-}
-
 Transition HdChoiceListPlan::pick_(cores::LoadChoice choice) {
     const app::UiRequest::LoadFile again{
         .index = ask_.index,
@@ -68,11 +63,8 @@ Transition HdChoiceListPlan::pick_(cores::LoadChoice choice) {
         .scope = ask_.scope,
         .path = ask_.path
     };
-    if (!push_ask(ctx_.ui_requests, again)) {
+    if (!push_ask(ctx_.ui_requests, again))
         refusals_.add();
-    } else {
-        published_.add();
-    }
     return Transition::pop();
 }
 

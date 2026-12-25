@@ -233,7 +233,8 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 seams.fbdev,
                 seams.clock,
                 seams.delay,
-                seams.reset
+                seams.reset,
+                seams.refusals
             );
 
             auto lw_reach = std::make_unique<app::ProvenLwReach>(*brg);

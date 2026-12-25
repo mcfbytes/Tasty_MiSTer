@@ -53,8 +53,6 @@ public:
 
     const std::optional<SaveStateDecl>& savestate() const noexcept { return ss_; }
 
-    std::optional<os::UioLine> irq_line_for(IrqClass klass) const;
-
 private:
     std::vector<Capability> caps_;
     std::vector<IrqBinding> irq_;

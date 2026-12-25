@@ -40,6 +40,8 @@ struct UiEvent {
     UiButtonMask mods{};
 
     std::uint16_t repeat_depth = 0;
+
+    [[nodiscard]] constexpr bool held_on() const noexcept { return repeat_depth > 1; }
 };
 
 }

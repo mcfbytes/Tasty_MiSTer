@@ -155,11 +155,6 @@ public:
         std::optional<RamFill> fill
     ) const noexcept;
 
-    [[nodiscard]] std::optional<std::string_view> check_settings(
-        const proto::StatusWord& live,
-        const MovieFacts& f
-    ) const noexcept;
-
     [[nodiscard]] RamImageRecipe power_on_ram(const MovieFacts& f) const noexcept {
         return f.recorder_ram;
     }

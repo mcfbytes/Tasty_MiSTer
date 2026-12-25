@@ -38,13 +38,14 @@ IdeChannel::IdeChannel(
     const IdeChannelRow& row,
     infra::OptRef<const svc::Vfs> vfs,
     std::span<const svc::DiskFormatRow> formats,
-    const IGeometryRule& geometry
+    const IGeometryRule& geometry,
+    infra::OptRef<proto::link::IReplySource> replies
 ) noexcept
     : row_(row),
       vfs_(vfs),
       formats_(formats),
       geometry_(geometry),
-      wire_(row) {
+      wire_(row, replies) {
     if (vfs_)
         card_.emplace(*vfs_);
 }
@@ -53,7 +54,7 @@ void IdeChannel::configure(IdeDriveSelect drive, std::string_view path) noexcept
     TASTY_SEAT_BODY(IdeChannel);
 
     if (open_)
-        fatal(Error{Errc::contract, ERR_SITE(), 0}, "IdeChannel: a bind while a command is open");
+        cut_();
     if (!units_.at(drive).configured.assign(path))
         units_.at(drive).configured.clear();
 
@@ -64,6 +65,14 @@ void IdeChannel::configure(IdeDriveSelect drive, std::string_view path) noexcept
 
     if (row_.arms == ArmRule::NextReset || !presented_ || last_ == IdeRequest::Reset)
         units_.at(drive).armed = true;
+}
+
+void IdeChannel::cut_() noexcept {
+    open_ = false;
+    if (!wire_.moves_data())
+        return;
+    wire_.clear();
+    engine_.cut();
 }
 
 std::optional<IdeRequest> IdeChannel::asks(const proto::user_io::PollFrame& block) const noexcept {
@@ -242,6 +251,8 @@ proto::DiskAct IdeChannel::start(
 ) noexcept {
     TASTY_SEAT_BODY(IdeChannel);
     const std::optional<IdeRequest> request = asks(block);
+    if (open_)
+        cut_();
     presented_ = true;
     last_ = request;
 
@@ -332,10 +343,6 @@ bool IdeChannel::present(IdeDriveSelect drive) const noexcept {
 
 infra::OptRef<AtapiDrive> IdeChannel::playing_drive() noexcept {
     return engine_.playing_drive();
-}
-
-svc::DiskGeometry IdeChannel::geometry(IdeDriveSelect drive) const noexcept {
-    return engine_.geometry(drive);
 }
 
 }

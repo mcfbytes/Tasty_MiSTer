@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "app/info_plane.h"
 #include "app/hd/page_description.h"
@@ -37,6 +38,7 @@ class OsdRenderer;
 struct PageContext;
 struct BuildEnv;
 struct PageWalk;
+class ICorePage;
 
 class IProgressView {
 public:
@@ -60,6 +62,10 @@ protected:
     IMaskRebuild(const IMaskRebuild&) = default;
     IMaskRebuild& operator=(const IMaskRebuild&) = default;
 };
+
+enum class UserHold : std::uint8_t { Began, Ended };
+
+inline constexpr std::string_view kUserHoldResetText = "       Reset to default";
 
 class Page {
 public:
@@ -107,6 +113,8 @@ public:
 
     virtual Transition handle(const UiEvent&) = 0;
 
+    virtual bool take_user_hold(UserHold) { return false; }
+
     virtual void on_facts(const struct SystemFacts&, const struct SessionFacts&) {}
 
     [[nodiscard]] virtual std::optional<proto::InfoWindow> info_window() const { return {}; }
@@ -118,6 +126,11 @@ public:
     virtual infra::OptRef<IProgressView> progress_view() { return {}; }
 
     virtual infra::OptRef<IMaskRebuild> mask_rebuild() { return {}; }
+
+    virtual infra::OptRef<ICorePage> core_page() {
+        TASTY_SEAT_BODY(Page);
+        return {};
+    }
 
     virtual bool holds_live_script() const { return false; }
 

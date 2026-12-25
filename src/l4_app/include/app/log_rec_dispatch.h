@@ -23,6 +23,9 @@ concept LogRecSink = requires(S& s, const LogRec& m, const LogRec::Head& h) {
     s.on(std::declval<const LogRec::DoorbellPolling&>(), h);
     s.on(std::declval<const LogRec::PhaseTolerated&>(), h);
     s.on(std::declval<const LogRec::ConfStrArrived&>(), h);
+    s.on(std::declval<const LogRec::ProgramFailed&>(), h);
+    s.on(std::declval<const LogRec::ProgramImage&>(), h);
+    s.on(std::declval<const LogRec::LoadRefused&>(), h);
     s.misrouted(m);
 };
 

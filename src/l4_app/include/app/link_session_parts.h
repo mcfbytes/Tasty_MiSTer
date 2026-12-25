@@ -109,10 +109,8 @@ struct LinkSessionParts {
         svc::disc::DiscReadService& discs;
         WindowJobService& window_jobs;
         svc::SaveSlotBackends& save_backends;
-
-        infra::OptRef<svc::IStorageLifecycle> storage_life{};
-
-        infra::OptRef<svc::IStorageBackend> disc_backend{};
+        svc::IStorageLifecycle& storage_life;
+        svc::IStorageBackend& disc_backend;
     };
 
     VideoWire& video;

@@ -18,8 +18,15 @@ void ListView<T>::recentre() noexcept {
     view_ = Viewport::centre(
         view_.selected,
         ListWindow{.items = items_.size(), .height = height_},
-        policy_
+        policy_,
+        view_.first
     );
+}
+
+template <class T>
+void ListView<T>::scroll_down() noexcept {
+    if (view_.first.before() + height_ < items_.size())
+        view_.first += kOneRow;
 }
 
 template <class T>
@@ -73,19 +80,27 @@ void ListView<T>::prev() noexcept {
 
 template <class T>
 void ListView<T>::next_page() noexcept {
+    next_page(page_step());
+}
+
+template <class T>
+void ListView<T>::next_page(RowCount step) noexcept {
     if (items_.empty())
         return;
     const RowIndex last = last_row(items_.size());
-    const RowCount step = page_step();
     view_.selected = (last - view_.selected < step) ? last : view_.selected + step;
     recentre();
 }
 
 template <class T>
 void ListView<T>::prev_page() noexcept {
+    prev_page(page_step());
+}
+
+template <class T>
+void ListView<T>::prev_page(RowCount step) noexcept {
     if (items_.empty())
         return;
-    const RowCount step = page_step();
     view_.selected = (view_.selected.before() < step) ? RowIndex{} : view_.selected - step;
     recentre();
 }

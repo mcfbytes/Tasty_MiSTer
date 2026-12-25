@@ -134,6 +134,7 @@ std::optional<AmigaKeyboard::Mapping> AmigaKeyboard::mapping_of(svc::EvdevCode c
 void AmigaKeyboard::bind(Instant) noexcept {
     TASTY_SEAT_BODY(AmigaKeyboard);
     caps_down_ = false;
+    use_ = KeyUse::Machine;
     gap_ends_.reset();
     queue_.clear();
     outbox_.clear();
@@ -144,8 +145,13 @@ void AmigaKeyboard::post_(const proto::Ps2Frame& frame) noexcept {
         outbox_drops_.add();
 }
 
-void AmigaKeyboard::send_(AmigaKeyCode code, Instant now) noexcept {
-    post_(code.frame());
+void AmigaKeyboard::use_keys(KeyUse use) noexcept {
+    TASTY_SEAT_BODY(AmigaKeyboard);
+    use_ = use;
+}
+
+void AmigaKeyboard::send_(const proto::Ps2Frame& key, Instant now) noexcept {
+    post_(key);
     gap_ends_ = now + kKeyGap;
 }
 
@@ -166,10 +172,10 @@ void AmigaKeyboard::key(svc::EvdevCode code, bool pressed, Instant now) noexcept
     }
     const bool gap_over = !gap_ends_ || now >= *gap_ends_;
     if (gap_over && queue_.empty()) {
-        send_(sent, now);
+        send_(sent.frame(use_), now);
         return;
     }
-    if (!queue_.push(sent))
+    if (!queue_.push(sent.frame(use_)))
         queue_drops_.add();
 }
 

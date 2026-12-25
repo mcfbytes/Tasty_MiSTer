@@ -76,8 +76,6 @@ public:
         return refusals_;
     }
 
-    infra::Tally commands_published() const noexcept { return published_; }
-
 private:
     void ask_slot(cores::ConfigSlot slot);
     [[nodiscard]] RowCount slot_count() const noexcept;
@@ -94,7 +92,6 @@ private:
     MenuMask mask_{};
     RowIndex sel_{};
     infra::Tally refusals_{};
-    infra::Tally published_{};
 };
 
 }

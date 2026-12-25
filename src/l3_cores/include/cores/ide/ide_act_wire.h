@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -17,9 +18,12 @@
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 #include "infra/message_sum.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/disk_act.h"
 #include "proto/disk_address.h"
+#include "proto/link/capture_frame.h"
+#include "proto/link/reply_source.h"
 #include "proto/types.h"
 
 namespace mister::cores::ide {
@@ -37,13 +41,20 @@ public:
 
     static constexpr infra::ByteCount kTaskFileBytes{std::tuple_size_v<IdeTaskFile::Image>};
 
-    explicit IdeActWire(const IdeChannelRow& row) noexcept : row_(row) {}
+    explicit IdeActWire(
+        const IdeChannelRow& row,
+        infra::OptRef<proto::link::IReplySource> replies = {}
+    ) noexcept
+        : row_(row),
+          replies_(replies) {}
 
     void begin(proto::DiskUnit unit) noexcept;
 
     void clear() noexcept;
 
     [[nodiscard]] bool empty() const noexcept { return verb_ >= asked_; }
+
+    [[nodiscard]] bool moves_data() const noexcept;
 
     [[nodiscard]] proto::DiskAct next(std::span<std::byte, proto::kDiskActBytes> bytes) noexcept;
 
@@ -90,20 +101,27 @@ private:
         && kArmIs<VerbKind::WriteReg, WriteReg>
     );
 
+    enum class Reading : std::uint8_t { Captured, Rewind, Rewound, Link };
+
     void ask_(const Verb& verb) noexcept;
+
+    void land_(std::span<const std::byte, proto::kDiskActBytes> bytes) noexcept;
+    void piece_home_() noexcept;
+
+    [[nodiscard]] proto::DiskAct receive_(const Receive& recv) noexcept;
     [[nodiscard]] proto::DiskAddress address_(IdeRegister reg) const noexcept;
-    [[nodiscard]] static infra::ByteCount piece_of_(
-        infra::ByteOffset at,
-        infra::ByteCount whole
-    ) noexcept;
 
     const IdeChannelRow& row_;
+    infra::OptRef<proto::link::IReplySource> replies_;
     proto::DiskUnit unit_{};
     std::array<Verb, kMaxVerbsPerAnswer> verbs_{};
     std::size_t asked_ = 0;
     std::size_t verb_ = 0;
     infra::ByteOffset at_{};
     std::span<std::byte> in_piece_{};
+    std::optional<proto::link::CaptureFrame> captured_{};
+    Reading reading_ = Reading::Captured;
+    bool block_in_ = false;
     bool receive_done_ = false;
     bool first_ = true;
 };

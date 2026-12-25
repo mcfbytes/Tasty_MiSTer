@@ -89,6 +89,10 @@ inline constexpr ErrorSite kNoSite{};
     return static_cast<ErrorSite>(line);
 }
 
+[[nodiscard]] constexpr unsigned line_of(ErrorSite site) noexcept {
+    return static_cast<unsigned>(site);
+}
+
 [[nodiscard]] constexpr ErrorSite site_of(const std::source_location& at) noexcept {
     return static_cast<ErrorSite>(at.line());
 }

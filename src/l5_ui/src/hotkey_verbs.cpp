@@ -49,6 +49,10 @@ constexpr std::array<HotkeyRow, 5> kHotkeys{{
 
 }
 
+bool HotkeyVerbs::claims(svc::EvdevCode code) noexcept {
+    return std::ranges::contains(kHotkeys, code, &HotkeyRow::code);
+}
+
 bool HotkeyVerbs::take(const UiEvent& ev, PageContext& ctx) {
     TASTY_SEAT_BODY(HotkeyVerbs);
     const svc::EvdevCode code = svc::EvdevCode::of(ev.raw);
@@ -56,7 +60,7 @@ bool HotkeyVerbs::take(const UiEvent& ev, PageContext& ctx) {
     if (row == kHotkeys.end())
         return false;
 
-    if (ev.raw.is_release())
+    if (ev.raw.is_release() || ev.held_on())
         return true;
     if (!ctx.route || !send(row->act, *ctx.route))
         refusals_.add();

@@ -559,10 +559,6 @@ void DiscEngine::open_sub_or_cdg_(std::string_view cue_path) {
         sub_shaper_ = std::make_unique<RwInterleaver>();
 }
 
-SeekTime DiscEngine::seek_time(SeekSpan span) const {
-    return svc::disc::seek_time(span);
-}
-
 void DiscEngine::advise_ahead(Lba lba) noexcept {
 
     if (chd_.attached() || !mounted_)
@@ -587,11 +583,9 @@ Ex<void> DiscEngine::mount_chd_path(std::string_view chd_path) {
         return std::unexpected(src.error());
 
     std::unique_ptr<IChdSource> second;
-    if (chd_.prefetch_opened()) {
-        if (auto f2 = files_io_.open_file(chd_path)) {
-            if (auto s2 = open_chd(std::move(*f2)); s2)
-                second = std::move(*s2);
-        }
+    if (auto f2 = files_io_.open_file(chd_path)) {
+        if (auto s2 = open_chd(std::move(*f2)); s2)
+            second = std::move(*s2);
     }
     auto mounted = mount_chd(std::move(*src), std::move(second));
     if (!mounted)

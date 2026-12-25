@@ -26,7 +26,10 @@ static_assert(proto::kDiskSlotBytes == svc::disc::kRawFrameBytes);
     BulkBytes bulk
 ) noexcept {
     std::ranges::copy(bytes, bulk.begin());
-    return proto::DiskAct::out(cd_bridge::kWrite, infra::ByteCount{bytes.size()}).widened().at(at);
+    return proto::DiskAct::out(cd_bridge::kWrite, infra::ByteCount{bytes.size()})
+        .widened()
+        .at(at)
+        .confirming();
 }
 
 [[nodiscard]] inline proto::DiskAct write_words(
@@ -35,7 +38,9 @@ static_assert(proto::kDiskSlotBytes == svc::disc::kRawFrameBytes);
     BulkBytes bulk
 ) noexcept {
     std::ranges::copy(bytes, bulk.begin());
-    return proto::DiskAct::out(cd_bridge::kWrite, infra::ByteCount{bytes.size()}).at(at);
+    return proto::DiskAct::out(cd_bridge::kWrite, infra::ByteCount{bytes.size()})
+        .at(at)
+        .confirming();
 }
 
 [[nodiscard]] inline proto::DiskAct read_bytes(proto::DiskAddress at, infra::ByteCount n) noexcept {

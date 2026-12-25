@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "api_block.h"
+#include "api_desk.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
 #include "app/launcher/launcher_screen.h"
@@ -69,6 +71,13 @@ private:
     [[nodiscard]] std::optional<app::connect::ConnectMain> on_make_connect_main(
         const MainCx& cx
     ) noexcept override;
+    [[nodiscard]] std::optional<app::api::ApiMain> on_make_api_main(
+        const MainCx& cx
+    ) noexcept override;
+    void on_lend_to_api(
+        app::ScreenshotPump& shots,
+        const app::ReplayStatusCell& replay
+    ) noexcept override;
 
     const os::IClock& clock_;
     const char* diag_path_;
@@ -95,7 +104,9 @@ private:
     ui::CorePort core_;
     ui::PageContext ui_context_;
 
-    MenuInfoSink info_sink_{ui_model_, ui_context_};
+    ApiDesk api_desk_;
+
+    MenuInfoSink info_sink_{ui_model_, ui_context_, api_desk_};
     UiSink ui_sink_;
 
     HdOsdBlock hd_;
@@ -109,6 +120,7 @@ private:
 
     app::SaveStateAttach save_states_;
     app::launcher::LauncherScreen launcher_screen_;
+    ApiBlock api_;
 };
 
 }

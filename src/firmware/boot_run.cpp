@@ -36,10 +36,8 @@ ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
 
         const mister::SeatScope boot_stands_in_for_rt{mister::SeatTag::RT};
 
-        const app::BootArgs boot_args = mode.traits().boot_args.or_home(
-            standing,
-            app::kFrontEndImageText
-        );
+        const app::BootArgs argv = mode.traits().boot_args;
+        const app::BootArgs boot_args = argv.or_home(standing, app::kFrontEndImageText);
 
         if (const Ex<void> silenced = mode.before_boot(owner); !silenced) {
             report("MAIN: StdoutRouter::install_initial_silence", silenced.error());
@@ -54,13 +52,7 @@ ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
         {
 
             const mister::SeatScope main_as_main{mister::SeatTag::Main};
-            app::BootStart start{
-                .load = std::nullopt,
-                .companion = boot_args.companion.value_or("")
-            };
-            if (*b)
-                start.load = **b;
-            owner.start_boot(start);
+            owner.start_boot(app::BootStart::of(*b, argv, wiring_.awaits_usb));
         }
 
         bool boot_config_latched = false;
@@ -77,7 +69,7 @@ ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
                         const app::ExitReboot
                             failed = wiring_.handoff.handoff_to_alternate_executable(
                                 exe->c_str(),
-                                boot_args,
+                                argv,
                                 [this, &session] {
                                     const mister::SeatScope session_as_rt{mister::SeatTag::RT};
                                     session.hold_core();
@@ -93,7 +85,10 @@ ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
                         }
                         ::_exit(process_status(ExitCode::Refused));
                     }
-                    hub.latch_boot_config();
+                    if (const Ex<void> latched = hub.latch_boot_config(); !latched) {
+                        report("Hub::latch_boot_config", latched.error());
+                        return wiring_.exit.fail();
+                    }
                 }
             }
 
@@ -117,8 +112,12 @@ ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
             break;
         }
 
-        if (!boot_config_latched)
-            hub.latch_boot_config();
+        if (!boot_config_latched) {
+            if (const Ex<void> latched = hub.latch_boot_config(); !latched) {
+                report("Hub::latch_boot_config", latched.error());
+                return wiring_.exit.fail();
+            }
+        }
         if (session.state() == app::SessionState::Failed) {
 
             return wiring_.exit.fail();

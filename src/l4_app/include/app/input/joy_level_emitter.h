@@ -62,6 +62,8 @@ private:
         svc::JoyMask armed_mask{};
         svc::JoyMask armed_autofire{};
         svc::JoyMask autofire{};
+
+        bool rest_owed = false;
     };
 
     infra::IndexedArray<PlayerLevel, svc::kMaxPlayers, svc::PlayerIndex> levels_{};

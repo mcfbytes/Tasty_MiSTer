@@ -245,6 +245,7 @@ private:
     };
 
     CdInstruments cd_instruments() const noexcept;
+    void bound_diag_() noexcept;
 
     enum class RecordReason : std::uint8_t { Cmd, Alarm, Final };
 
@@ -310,6 +311,7 @@ private:
     xthread::DiagLog& diag_;
     LogLaneDrain logs_;
     RoundTraceVoice traces_;
+    bool diag_trim_refused_ = false;
     DiagSeq diag_seq_{};
 
     unsigned unchanged_streak_ = 0;

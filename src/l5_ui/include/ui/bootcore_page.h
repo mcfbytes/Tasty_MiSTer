@@ -24,6 +24,8 @@ public:
 
     PageId id() const override;
 
+    void on_enter(PageContext& ctx) override;
+
     PageFacts facts() const override;
     MenuMask mask() const override;
     bool walk(PageWalk&) const override;
@@ -37,6 +39,8 @@ public:
 
 private:
     using Line = infra::FixedStr<64, infra::StrFit::Clip>;
+
+    void read_time_left_(const PageContext& ctx) noexcept;
 
     [[nodiscard]] infra::Percent left_share_() const noexcept;
 

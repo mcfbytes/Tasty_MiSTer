@@ -107,6 +107,12 @@ void fill_entry(
     (void)e.id.assign(id.merge_id);
     (void)e.sysfs.assign(d.sysfs());
     (void)e.unique.assign(svc::input::forced_unique_name(id, unique).view());
+    (void)e.stem.assign(id.id);
+    e.unique_hash = id.unique_hash;
+    e.unique_filenames = id.unique_filenames;
+    e.mod = d.mod();
+    e.key_bits = d.key_bits();
+    e.abs_bits = d.abs_bits();
 }
 
 }
@@ -133,7 +139,7 @@ void RosterPublisher::refresh() noexcept {
         slots_[p] = census.slot_hash[p];
         owed_ = true;
     }
-    if (!owed_)
+    if (!owed_ && image_.kbd_emu == svc_.kbd_emu())
         return;
     owed_ = false;
     publish_();
@@ -142,6 +148,7 @@ void RosterPublisher::refresh() noexcept {
 void RosterPublisher::publish_() noexcept {
     for (std::optional<RosterEntry>& e : image_.entries)
         e.reset();
+    image_.kbd_emu = svc_.kbd_emu();
     std::size_t listed = 0;
     std::size_t self = 0;
     for (const svc::input::InputDevice& d : svc_.devices()) {

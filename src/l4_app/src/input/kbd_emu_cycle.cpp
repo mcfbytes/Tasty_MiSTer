@@ -117,14 +117,14 @@ bool KbdEmuCycle::on_report(const svc::input::InputDevice& d) noexcept {
     return stepped;
 }
 
-bool KbdEmuCycle::takes_keys(const svc::input::InputDevice& d) const noexcept {
+bool KbdEmuCycle::takes_keys(const svc::input::InputDevice& d, bool osd_visible) const noexcept {
     if (took_mode_key_)
         return true;
     const svc::input::KeyEventBatch& keys = d.report().keys;
     for (std::size_t i = 0; i < keys.count(); ++i)
         if (svc::input::role_takes_key(d, keys.at(i).code))
             return true;
-    if (!is_pad_mode(mode_) || d.engines().role.kind != svc::input::RoleKind::None)
+    if (osd_visible || !is_pad_mode(mode_) || d.engines().role.kind != svc::input::RoleKind::None)
         return false;
     for (std::size_t i = 0; i < keys.count(); ++i) {
         const EvdevCode code = keys.at(i).code;

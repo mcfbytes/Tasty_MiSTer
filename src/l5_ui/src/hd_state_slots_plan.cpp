@@ -81,11 +81,6 @@ infra::Tally HdStateSlotsPlan::refusals() const noexcept {
     return refusals_;
 }
 
-infra::Tally HdStateSlotsPlan::commands_published() const noexcept {
-    TASTY_SEAT_BODY(HdStateSlotsPlan);
-    return published_;
-}
-
 Transition HdStateSlotsPlan::pick_(proto::FieldValue value) {
     if (!slot_field_ || !edge_) {
         refusals_.add();
@@ -99,7 +94,6 @@ Transition HdStateSlotsPlan::pick_(proto::FieldValue value) {
     if (!push_ask(ctx_.ui_requests, pulse)) {
         refusals_.add();
     } else {
-        published_.add();
         current_ = value;
     }
     return Transition::close_all();

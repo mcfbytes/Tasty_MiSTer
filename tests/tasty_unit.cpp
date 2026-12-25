@@ -58,6 +58,7 @@
 #include "tasty_say.h"
 #include "tasty_sentences.h"
 #include "ground.h"
+#include "process_standup.h"
 #include "replay_mode.h"
 #include "tasty_home_lane.h"
 #include "tasty_return_home.h"
@@ -712,13 +713,6 @@ void test_registry() {
     }
     CHECK(tagged == 4);
     CHECK(!fw::tasty_plays("SGB"));
-}
-
-void test_codec_path() {
-    CHECK(cores::tas::movie_codec_for_path("a.fm2").has_value());
-    CHECK(cores::tas::movie_codec_for_path("a.lsmv").has_value());
-    CHECK(cores::tas::movie_codec_for_path("a.gmv").has_value());
-    CHECK(!cores::tas::movie_codec_for_path("a.bk2").has_value());
 }
 
 void test_null_osd() {
@@ -3863,14 +3857,14 @@ void test_home_lane_unbind_clears_the_probe() {
 void test_owner_sighup_keeps_running() {
     const ChildEnd end = in_child([] {
         fw::tasty_arm_owner_signals();
-        Sess x{nullptr, &fw::tasty_owner_stop_flag()};
+        Sess x{nullptr, &fw::ProcessStandup::stop_latch()};
         to_run(x);
         while (x.load_asked()) {
         }
         const unsigned stops = x.replay.stops;
         ::raise(SIGHUP);
         x.tick();
-        if (fw::tasty_owner_stop_flag().load(std::memory_order_seq_cst) != 0)
+        if (fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) != 0)
             return 2;
         if (x.replay.stops != stops)
             return 3;
@@ -3889,14 +3883,14 @@ void test_owner_sigterm_ends_and_homes_once() {
             fw::ReturnHome home{{.probe = true}};
             fw::HomeLane::owe();
             fw::tasty_arm_owner_signals();
-            Sess x{nullptr, &fw::tasty_owner_stop_flag()};
+            Sess x{nullptr, &fw::ProcessStandup::stop_latch()};
             to_run(x);
             while (x.load_asked()) {
             }
             ::raise(SIGTERM);
             if (fw::HomeLane::launches() != LaunchCount{})
                 return 2;
-            if (fw::tasty_owner_stop_flag().load(std::memory_order_seq_cst) == 0)
+            if (fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) == 0)
                 return 3;
             x.tick();
             if (x.replay.stops < 1)
@@ -3929,7 +3923,7 @@ void test_owner_closed_stdio_survives() {
         (void)std::fwrite(raw, 1, sizeof raw - 1, stderr);
         std::fflush(stderr);
         fw::tasty_say("tasty: still here");
-        Sess x{nullptr, &fw::tasty_owner_stop_flag()};
+        Sess x{nullptr, &fw::ProcessStandup::stop_latch()};
         to_run(x);
         x.replay.lines.push_back("kept");
         x.tick();
@@ -4136,7 +4130,7 @@ void test_owner_second_sigterm_homes_and_exits() {
         ::raise(SIGTERM);
         if (marker.started())
             return 2;
-        if (fw::tasty_owner_stop_flag().load(std::memory_order_seq_cst) == 0)
+        if (fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) == 0)
             return 3;
         ::raise(SIGTERM);
         return 4;
@@ -4361,7 +4355,7 @@ void test_second_sigterm_during_stop_homes_after_exit() {
             ::usleep(100 * 1000);
             ::kill(::getpid(), SIGTERM);
             for (int i = 0;
-                 i < 200 && fw::tasty_owner_stop_flag().load(std::memory_order_seq_cst) == 0;
+                 i < 200 && fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) == 0;
                  ++i)
                 ::usleep(1000);
             if (!fw::HomeLane::may_launch() && fw::HomeLane::lane() == fw::HomeLane::Lane::Stopping)
@@ -4830,7 +4824,6 @@ int main(int argc, char** argv) {
     test_save_seed_refusals();
     test_manifest_doc_role_is_declared();
     test_registry();
-    test_codec_path();
     test_null_osd();
     test_movie_system_path();
     test_splash_pixel();

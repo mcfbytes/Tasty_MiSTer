@@ -116,11 +116,6 @@ Ex<void> CdEngine::on_tick(CdDialectPorts& p) {
     return do_tick(p);
 }
 
-Ex<void> CdEngine::push_sector(CdDialectPorts& p) {
-
-    return do_push_sector(p);
-}
-
 void CdEngine::reset() noexcept {
     request_reset();
 }

@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "app/api/api_main.h"
 #include "app/capture/capture_main.h"
 #include "app/capture/encode_main.h"
 #include "app/capture/rec_write_main.h"
@@ -41,6 +42,7 @@ struct Mains {
         std::optional<app::launcher::LauncherMain> launcher;
         std::optional<app::hd::HdOsdMain> hd;
         std::optional<app::connect::ConnectMain> connect;
+        std::optional<app::api::ApiMain> api;
     };
 
     Mains(const BootParts& plat, const MainCx& cx, Residents& r, SpinePark park) noexcept;

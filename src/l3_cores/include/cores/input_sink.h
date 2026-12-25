@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 
@@ -15,6 +16,8 @@
 
 namespace mister::cores {
 
+enum class KeyUse : std::uint8_t { Machine, Picture };
+
 class IInputSink {
 public:
     using Instant = os::RawMonotonicClock::time_point;
@@ -24,6 +27,8 @@ public:
     virtual void bind(Instant now) noexcept = 0;
 
     virtual void key(svc::EvdevCode code, bool pressed, Instant now) noexcept = 0;
+
+    virtual void use_keys(KeyUse use) noexcept = 0;
 
     virtual void mouse(
         proto::MouseDelta delta,

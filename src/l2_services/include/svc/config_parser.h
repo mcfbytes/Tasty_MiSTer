@@ -43,8 +43,6 @@ PassOutcome parse(
     ParseLog& log
 );
 
-[[nodiscard]] ParsedConfig parse_two_pass(std::string_view text, const PassNames& names);
-
 [[nodiscard]] ParseLog parse_two_pass(
     std::string_view text,
     const PassNames& names,
@@ -52,8 +50,6 @@ PassOutcome parse(
 );
 
 bool admits(char c);
-
-std::int64_t clamp(const Option& o, std::int64_t v);
 
 SectionMatch match_section(std::string_view header, const PassNames& names);
 

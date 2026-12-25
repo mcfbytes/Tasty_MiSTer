@@ -33,6 +33,8 @@ public:
     void latch_home(const app::IdentityLatch& identity) noexcept;
 
     [[nodiscard]] std::string_view browse_home(std::string_view core_name) const noexcept;
+
+    [[nodiscard]] std::string_view shown_name(std::string_view conf_name) const noexcept;
     [[nodiscard]] app::RememberedStem file_stem(std::string_view core_name) const noexcept;
 
     cores::PauseOnOsd pause_rule() const noexcept { return pause_rule_; }
@@ -42,6 +44,7 @@ private:
     bool front_end_ = false;
     cores::PauseOnOsd pause_rule_ = cores::PauseOnOsd::Option;
     app::CoreName browse_home_{};
+    app::CoreName shown_name_{};
     app::RememberedStem file_stem_{};
 };
 

@@ -108,29 +108,4 @@ Ex<void> I2cDevice::write_reg(I2cReg reg, std::uint8_t value) {
     return smbus_ioctl(fd_.get(), kSmbusWrite, reg, I2C_SMBUS_BYTE_DATA, &data, ERR_SITE());
 }
 
-Ex<void> I2cDevice::read_block(I2cReg reg, std::span<std::uint8_t> out) {
-    constexpr auto kBlockMax = static_cast<std::size_t>(I2C_SMBUS_BLOCK_MAX);
-    if (out.empty() || out.size() > kBlockMax) {
-        return std::unexpected(
-            Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(out.size())}
-        );
-    }
-
-    i2c_smbus_data data{};
-    data.block[0] = static_cast<std::uint8_t>(out.size());
-
-    const int type = out.size() == kBlockMax ? I2C_SMBUS_I2C_BLOCK_BROKEN
-                                             : I2C_SMBUS_I2C_BLOCK_DATA;
-    if (auto r = smbus_ioctl(fd_.get(), kSmbusRead, reg, type, &data, ERR_SITE()); !r) {
-        return std::unexpected(r.error());
-    }
-
-    if (data.block[0] != out.size()) {
-        return std::unexpected(Error{Errc::short_read, ERR_SITE(), data.block[0]});
-    }
-    for (std::size_t i = 0; i < out.size(); ++i)
-        out[i] = data.block[i + 1];
-    return {};
-}
-
 }

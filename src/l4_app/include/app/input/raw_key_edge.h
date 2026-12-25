@@ -10,7 +10,15 @@
 
 namespace mister::app::input {
 
-enum class KeyIntent : std::uint8_t { Key, IniSwitch, ResetCombo, ColdResetCombo };
+enum class KeyIntent : std::uint8_t {
+    Key,
+    IniSwitch,
+    ResetCombo,
+    ColdResetCombo,
+    KeepPicture,
+    CancelPicture,
+    HotkeyRepeat
+};
 
 struct RawKeyEdge {
     svc::EvdevCode code{};

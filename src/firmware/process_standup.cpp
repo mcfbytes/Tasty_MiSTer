@@ -32,10 +32,12 @@
 #include "process_main.h"
 #include "report.h"
 #include "app/board_ops.h"
+#include "app/bitstream_resolve.h"
 #include "app/board_reboot.h"
 #include "app/boot_handoff.h"
 #include "app/deadline_miss_log.h"
 #include "app/host_settings_writer.h"
+#include "app/load_request.h"
 #include "app/log_lane.h"
 #include "infra/error.h"
 #include "infra/heartbeat.h"
@@ -101,7 +103,24 @@ constinit app::LogLane rt_lane TASTY_PERSIST(proc, main_rt_lane){};
 
 constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt_lane.producer()};
 
-[[noreturn]] void exit_poisoned(const fw::ThreadAssembly& assembly, const fw::SessionMode& mode) {
+bool restart_wanted(const app::BoardReboot& reboot) noexcept {
+    return reboot.restart_due()
+        && fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) == 0;
+}
+
+void reset_for_owed_restart(app::BoardReboot& reboot) {
+    const mister::SeatScope main_as_main{mister::SeatTag::Main};
+    if (!restart_wanted(reboot))
+        return;
+    if (auto r = reboot.reboot(true); !r)
+        report("BoardReboot::reboot", r.error());
+}
+
+[[noreturn]] void exit_poisoned(
+    const fw::ThreadAssembly& assembly,
+    const fw::SessionMode& mode,
+    app::BoardReboot& reboot
+) {
     const infra::SeatSet poisoned = assembly.poisoned();
     for (const SeatTag s : fw::kJoinOrder) {
         if (!poisoned.contains(s))
@@ -110,6 +129,7 @@ constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt
         to_json(out, fw::WedgeRecord{.seat = s, .tid = assembly.tid(s), .at = fw::WedgeAt::Io});
         mode.voice().wedged(out.take_line());
     }
+    reset_for_owed_restart(reboot);
     ::_exit(fw::kRtWedgeExitStatus);
 }
 
@@ -117,7 +137,8 @@ constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt
     fw::ThreadAssembly& assembly,
     const xthread::RtStats& rt_stats,
     const Error& why,
-    const fw::SessionMode& mode
+    const fw::SessionMode& mode,
+    app::BoardReboot& reboot
 ) {
     const std::optional<os::KernelTid> rt_tid = assembly.tid(SeatTag::RT);
     std::optional<os::TaskSched> sched{};
@@ -158,6 +179,7 @@ constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt
     );
     if (n > 0)
         mode.voice().wedged(std::string_view(line, static_cast<std::size_t>(n)));
+    reset_for_owed_restart(reboot);
     ::_exit(fw::kRtWedgeExitStatus);
 }
 
@@ -421,7 +443,13 @@ ProcessStandup::Exit ProcessStandup::open_platform() {
     hal::BoardWindows& windows = *(new (static_cast<void*>(g_windows_storage))
                                        hal::BoardWindows(std::move(*opened_windows)));
 
-    const fw::OsSeams seams{.clock = clock_, .delay = delay_, .reset = reset_, .fbdev = fbdev_};
+    const fw::OsSeams seams{
+        .clock = clock_,
+        .delay = delay_,
+        .reset = reset_,
+        .fbdev = fbdev_,
+        .refusals = refusals_
+    };
     auto parts = fw::BoardParts::make(board, windows, stats, seams);
     if (!parts) {
         report(parts.error().role, parts.error().why);
@@ -493,6 +521,7 @@ ProcessStandup::Exit ProcessStandup::open_storage() {
         return exit_.fail();
     }
     storage_sd_fallback_ = root->sd_fallback;
+    power_on_waits_ = storage_sd_fallback_ && !mode_.traits().boot_args.names_core();
     if (storage_sd_fallback_)
         std::fprintf(
             stderr,
@@ -590,6 +619,7 @@ ProcessStandup::Exit ProcessStandup::run_boot_ladder() {
         .exit = exit_,
         .link = parts_->link(),
         .bridges = parts_->bridges(),
+        .awaits_usb = storage_sd_fallback_,
     }};
     return boot.run(link_standing_.value_or(hal::LinkStanding::Live));
 }
@@ -604,7 +634,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
         if (auto j = assembly.join(); !j)
             report("ThreadAssembly::join", j.error());
         if (!assembly.poisoned().is_empty())
-            exit_poisoned(assembly, mode_);
+            exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
         return exit_.fail();
     }
 
@@ -618,7 +648,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
     assembly.mark_quiescing();
     if (rt_up.join_owed()) {
         if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j)
-            exit_wedged(assembly, stats, j.error(), mode_);
+            exit_wedged(assembly, stats, j.error(), mode_, hub_->owner().board_reboot());
     }
 
     const Exit stopping = exit_.fail();
@@ -626,7 +656,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
     if (auto j = assembly.join(); !j)
         report("ThreadAssembly::join", j.error());
     if (!assembly.poisoned().is_empty())
-        exit_poisoned(assembly, mode_);
+        exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
     return stopping;
 }
 
@@ -640,7 +670,7 @@ Ex<void> ProcessStandup::supervise() {
 
     process_main.start();
     if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j) {
-        exit_wedged(assembly, stats, j.error(), mode_);
+        exit_wedged(assembly, stats, j.error(), mode_, hub_->owner().board_reboot());
     }
     return assembly.rt_result();
 }
@@ -682,11 +712,46 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
         report("ThreadAssembly::join", j.error());
     }
     if (!assembly.poisoned().is_empty())
-        exit_poisoned(assembly, mode_);
+        exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
     if (!ran)
         report("RtMain::start", ran.error());
+    {
+        const mister::SeatScope main_as_main{mister::SeatTag::Main};
+        if (restart_wanted(hub_->owner().board_reboot()))
+            restart_program();
+    }
 
     return process_status(mode_.exit_status(ran));
+}
+
+app::LoadRequest ProcessStandup::command_line_of(Successor next) noexcept {
+    app::LoadRequest line{};
+    static_assert(app::kFrontEndImage.size() <= app::PathText::kCapacity);
+    if (next == Successor::OnMenu)
+        (void)line.path.assign(app::kFrontEndImage);
+    return line;
+}
+
+void ProcessStandup::restart_program() {
+    const mister::SeatScope main_as_main{mister::SeatTag::Main};
+    app::SessionOwner& owner = hub_->owner();
+    app::LinkSession& session = hub_->link_session();
+
+    owner.retire_lw_at_exit();
+    const Successor next = successor_of(power_on_waits_, app::HostSettingsWriter{}.next_storage());
+    const Ex<void> failed = handoff_->re_exec(
+        command_line_of(next),
+        [this, &session] {
+            const mister::SeatScope session_as_rt{mister::SeatTag::RT};
+            session.hold_core();
+            parts_->link().quiesce();
+        },
+        [this] { parts_->bridges().leave_for_handoff(); }
+    );
+
+    report("BootHandoff::re_exec", failed.error());
+    exit_.session().reboot_at_exit(ColdRebootCause::ExecFailed);
+    ::_exit(process_status(ExitCode::Refused));
 }
 
 }
