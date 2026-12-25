@@ -58,6 +58,7 @@ UiMain::UiMain(
           wired_end(wiring.owner_events.consumer(), "T-UI: MAIN event lane consumer minted twice")
       ),
       fifo_(wiring.fifo),
+      mgl_(wiring.mgl),
       video_(wiring.video),
       ui_sink_(wiring.ui_sink),
       ui_round_(wiring.ui_round),
@@ -154,8 +155,11 @@ void UiMain::serve() noexcept {
             ++popped;
         }
     }
+    const bool playlist = mgl_ && mgl_->unfinished();
     const std::optional<app::UiRoundEdge> edge = ui_round_
-        ? std::optional{ui_round_->round(app::UiPassWork{link_work, popped > 0})}
+        ? std::optional{ui_round_->round(
+              {.link_events = link_work, .menu_keys = popped > 0, .playlist = playlist}
+          )}
         : std::nullopt;
 
     for (app::OsdEndpoint& ep : osd_endpoints_)

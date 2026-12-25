@@ -184,7 +184,7 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
         return;
     }
     if (state_ == State::Idle)
-        outcomes_.settle(Errc::cancelled);
+        drop_answer_();
 
     if (!load_tag_ || tag != load_tag_)
         return;
@@ -244,7 +244,7 @@ void MglPump::on_session_over(CorrelationTag tag) {
         return;
     }
     if (state_ == State::Idle)
-        outcomes_.settle(Errc::cancelled);
+        drop_answer_();
     if (!load_tag_ || tag != load_tag_)
         return;
     load_tag_ = kUncaused;
@@ -302,6 +302,17 @@ void MglPump::on_item_failed(CorrelationTag tag, Errc why) noexcept {
     settle_if_played_();
 }
 
+void MglPump::drop_answer_() noexcept {
+    outcomes_.settle(Errc::cancelled);
+    answer_due_ = os::Deadline::immediate();
+}
+
+bool MglPump::unfinished() const noexcept {
+    if (pending_ || state_ != State::Idle)
+        return true;
+    return !answer_due_.expired(clock_);
+}
+
 void MglPump::settle_if_played_() noexcept {
     if (state_ != State::Idle || !outcomes_.unsettled())
         return;
@@ -311,6 +322,8 @@ void MglPump::settle_if_played_() noexcept {
     if (!item_error_ && player_.drops() != infra::Tally{})
         item_error_ = Errc::would_block;
     outcomes_.settle(item_error_);
+
+    answer_due_ = last ? os::Deadline::in(clock_, kAnswerTailMs) : os::Deadline::immediate();
 }
 
 void MglPump::replay_busy_(CorrelationTag tag) {
@@ -525,6 +538,7 @@ void MglPump::pump_advance() {
         }
         if (player_.done()) {
             state_ = State::Idle;
+            answer_due_ = os::Deadline::in(clock_, kAnswerBoundMs);
             check_invariant();
             settle_if_played_();
             return;
@@ -544,6 +558,7 @@ void MglPump::abandon(InfoId id, Errc code) {
     }
     enter(State::Idle);
     outcomes_.settle(code);
+    answer_due_ = os::Deadline::immediate();
 
     load_tag_ = kUncaused;
     doc_len_ = infra::ByteCount{};

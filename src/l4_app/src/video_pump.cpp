@@ -151,10 +151,7 @@ VideoFilterDesk::LoadInputs VideoPump::filter_inputs(std::string_view core) cons
 
 void VideoPump::load_filters() {
 
-    const auto core = svc::CoreSlug::of(core_name_.view());
-    if (!core)
-        fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
-    std::unique_ptr<svc::video::FilterSet> set = filters_.load(filter_inputs(core->view()));
+    std::unique_ptr<svc::video::FilterSet> set = filters_.load(filter_inputs(core_name_.view()));
     scaling_.set_filter_mode(filters_.filter_mode());
     composer_.take_filters(std::move(set));
     stats_.filter_loads.add();
@@ -164,10 +161,7 @@ void VideoPump::load_filters() {
 void VideoPump::reseed_filters() {
     if (!sends_filters_ || !filters_.available())
         return;
-    const auto core = svc::CoreSlug::of(core_name_.view());
-    if (!core)
-        return;
-    filters_.reseed(filter_inputs(core->view()));
+    filters_.reseed(filter_inputs(core_name_.view()));
 }
 
 void VideoPump::latch_spec(std::string_view spec) noexcept {

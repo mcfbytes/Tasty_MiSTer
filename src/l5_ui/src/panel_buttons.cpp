@@ -40,7 +40,7 @@ PanelButtons::Acts PanelButtons::on_core_edge(
         if (core_pop) {
             osd_btn_.adopt_press(osd_rose_at_, kOsdLongPress);
         } else if (osd_held_) {
-            osd_btn_.sit_out();
+            osd_btn_.sit_out(at_edge);
         }
         user_held_ = false;
         user_release_pending_ = false;
@@ -57,12 +57,16 @@ PanelButtons::Acts PanelButtons::on_core_edge(
 
 PanelButtons::Acts PanelButtons::sample_osd(
     Time now,
-    std::chrono::milliseconds rescue_hold
+    std::chrono::milliseconds rescue_hold,
+    bool playlist
 ) noexcept {
     TASTY_SEAT_BODY(PanelButtons);
     Acts acts{};
     const bool but = osd_held_;
     ButtonMachine& m = osd_btn_;
+
+    if (playlist && but && (!m.held() || m.adopted()))
+        m.wait_out(now);
     if (m.press_edge(but, now, kOsdLongPress))
         button_edges_.add();
     if (m.long_ready(but, now) && !m.adopted()) {

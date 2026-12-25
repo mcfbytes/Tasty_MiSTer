@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "infra/seat.h"
-#include "infra/error.h"
 #include "infra/prelude.h"
 #include "app/input/input_build.h"
 
@@ -93,15 +92,8 @@ bool InputBuild::rebind_round() {
         const CoreInputFacts facts = ends_.facts.sample().value;
         const cores::HostPolicy& host = facts.policy();
         const auto core = svc::CoreSlug::of(facts.core.view());
-        if (!core)
-            fatal(Error{Errc::bad_format, ERR_SITE(), 0}, "core name is not a slug");
-        (void)en_.load_maps_for(
-            *core,
-            host.front_end,
-            host.analog_reshape,
-            facts.plan,
-            host.stick_reach
-        );
+        (void)en_
+            .load_maps_for(core, host.front_end, host.analog_reshape, facts.plan, host.stick_reach);
         walked_ = basis_of(facts);
     }
     hand_over_(std::move(loan));

@@ -201,6 +201,7 @@ private:
     app::EventQueue<SeatTag::RT>::Consumer events_;
     app::EventQueue<SeatTag::Main>::Consumer owner_events_;
     const infra::OptRef<app::CmdFifo> fifo_;
+    const infra::OptRef<app::MglPump> mgl_;
     app::VideoPump& video_;
     app::UartPerformer uart_performer_{};
     app::IEventSink& ui_sink_;

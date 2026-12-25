@@ -163,13 +163,13 @@ bool UiRound::misrouted(const proto::LinkEvent&) noexcept {
 
 static_assert(app::LinkEventMenuSink<UiRound>);
 
-bool UiRound::poll_buttons(bool link_work) {
+bool UiRound::poll_buttons(const app::UiPassWork& work) {
 
-    bool drained = link_work;
+    bool drained = work.link_events;
     if (apply_acts_(buttons_.on_core_edge(binding_.core_edges(), model_.front_end(), clock_)))
         drained = true;
     const os::RawMonotonicClock::time_point now = clock_.now();
-    if (apply_acts_(buttons_.sample_osd(now, kRescueHold)))
+    if (apply_acts_(buttons_.sample_osd(now, kRescueHold, work.playlist)))
         drained = true;
 
     if (apply_acts_(buttons_.sample_user(now, model_.menu_has_focus())))
@@ -435,7 +435,7 @@ void UiRound::run_(UiPassStep::Step step, Pass& pass) {
     using S = UiPassStep::Step;
     switch (step) {
         case S::Buttons:
-            if (poll_buttons(pass.work.link_events))
+            if (poll_buttons(pass.work))
                 pass.drained = true;
             return;
         case S::MenuKeyHold:

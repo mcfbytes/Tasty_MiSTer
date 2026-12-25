@@ -274,12 +274,7 @@ void Adv7513Seat::send_spd(Out& out, const Spd& spd, const svc::video::VideoSamp
     } else if (spd.form == svc::video::SpdForm::Standard) {
         if (spd.name.empty())
             bus_.spd_noname.add();
-        const auto core = svc::CoreSlug::of(spd.name);
-        if (!core) {
-            out.error = Error{Errc::bad_format, ERR_SITE(), 0};
-            return;
-        }
-        r = adv_->spd_config(svc::video::adv7513::build_standard_spd(*core));
+        r = adv_->spd_config(svc::video::adv7513::build_standard_spd(svc::CoreSlug::of(spd.name)));
         if (r)
             bus_.spd_sends.add();
     } else {

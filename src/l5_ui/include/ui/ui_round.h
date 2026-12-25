@@ -323,7 +323,7 @@ private:
         ~PublishOnExit() { self->publish_page_record(); }
     };
 
-    bool poll_buttons(bool link_work);
+    bool poll_buttons(const app::UiPassWork& work);
 
     [[nodiscard]] bool apply_acts_(PanelButtons::Acts acts);
     [[nodiscard]] bool apply_act_(PanelButtons::Act act);

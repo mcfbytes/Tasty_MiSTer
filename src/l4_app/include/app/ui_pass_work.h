@@ -6,6 +6,8 @@ namespace mister::app {
 struct UiPassWork {
     bool link_events = false;
     bool menu_keys = false;
+
+    bool playlist = false;
 };
 
 }

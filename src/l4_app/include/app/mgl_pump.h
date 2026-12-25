@@ -121,6 +121,8 @@ public:
 
     [[nodiscard]] State state() const noexcept { return state_; }
 
+    [[nodiscard]] bool unfinished() const noexcept;
+
     [[nodiscard]] InfoId last_info() const noexcept { return last_info_; }
 
     [[nodiscard]] std::optional<Errc> last_error() const noexcept { return last_error_; }
@@ -139,6 +141,10 @@ public:
     static constexpr unsigned kAdvanceCap = 4;
 
     static constexpr std::chrono::milliseconds kBusyBoundMs{60000};
+
+    static constexpr std::chrono::milliseconds kAnswerBoundMs{10000};
+
+    static constexpr std::chrono::milliseconds kAnswerTailMs{500};
 
     [[nodiscard]] std::string_view rbf_request() const noexcept { return want_.view(); }
 
@@ -165,6 +171,7 @@ private:
     [[nodiscard]] CoreScope sample_scope();
 
     void settle_if_played_() noexcept;
+    void drop_answer_() noexcept;
 
     void latch_remember_();
 
@@ -193,6 +200,7 @@ private:
     };
 
     MglOutcomes outcomes_{};
+    os::Deadline answer_due_ = os::Deadline::immediate();
     CorrelationTag last_answered_{};
     std::optional<Errc> item_error_{};
     InfoId last_info_ = InfoId::None;

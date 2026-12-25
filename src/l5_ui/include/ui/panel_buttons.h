@@ -62,7 +62,11 @@ public:
         const os::IClock& clock
     ) noexcept;
 
-    [[nodiscard]] Acts sample_osd(Time now, std::chrono::milliseconds rescue_hold) noexcept;
+    [[nodiscard]] Acts sample_osd(
+        Time now,
+        std::chrono::milliseconds rescue_hold,
+        bool playlist
+    ) noexcept;
 
     [[nodiscard]] Acts sample_user(Time now, bool menu_has_focus) noexcept;
 
@@ -124,10 +128,20 @@ private:
 
         [[nodiscard]] bool consumed() const noexcept { return consumed_; }
 
-        void sit_out() noexcept {
+        void sit_out(os::RawMonotonicClock::time_point now) noexcept {
+            pressed_at_ = now;
             last_ = true;
             consumed_ = true;
             rescued_ = true;
+        }
+
+        void wait_out(os::RawMonotonicClock::time_point now) noexcept {
+            if (!last_)
+                pressed_at_ = now;
+            rescued_ = adopted_;
+            last_ = true;
+            consumed_ = true;
+            adopted_ = false;
         }
 
         void adopt_press(
@@ -141,6 +155,8 @@ private:
         }
 
         [[nodiscard]] bool adopted() const noexcept { return adopted_; }
+
+        [[nodiscard]] bool held() const noexcept { return last_; }
 
         void end_sample(bool level) noexcept {
             if (!level) {
