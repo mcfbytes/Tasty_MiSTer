@@ -311,6 +311,8 @@ private:
     ) noexcept;
 
     void credit_data_(SlotIndex slot, StorageRequest::Kind kind) noexcept;
+
+    void note_read_(const SdRequest& req, BlockSize block_size) noexcept;
     [[nodiscard]] Ex<void> submit_lifecycle_(SlotIndex slot, const StorageRequest& r) noexcept;
     [[nodiscard]] StorageRequest::Head request_head_(
         SlotIndex slot,

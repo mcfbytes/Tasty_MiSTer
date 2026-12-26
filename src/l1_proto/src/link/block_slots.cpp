@@ -143,6 +143,7 @@ void BlockSlots::mount_row_(
     s.deferred_create = attr.deferred_create;
     s.mount = attr.mount;
     s.track = attr.track;
+    s.read_run = FileSize{};
 }
 
 Ex<void> BlockSlots::mount(
@@ -1045,14 +1046,29 @@ Ex<BlockSlots::Pass> BlockSlots::serve(const SpiBlockPoll::Decode& d, IBlockRole
             backing,
             d.policy
         };
-        return answer_read_substitute_(pass, rearmed);
+        auto r = answer_read_substitute_(pass, rearmed);
+        if (r && !track)
+            note_read_(d.req, d.block_size);
+        return r;
     }
     if (track) {
         return d.req.write ? serve_track_write_(d.req, *track, d.ack, backing)
                            : serve_track_read_(d.req, *track, d.ack, backing);
     }
-    return d.req.write ? serve_write(d.req, d.block_size, d.ack, backing, d.policy)
-                       : serve_read(d.req, d.block_size, d.ack, backing, d.policy);
+    if (d.req.write)
+        return serve_write(d.req, d.block_size, d.ack, backing, d.policy);
+    auto r = serve_read(d.req, d.block_size, d.ack, backing, d.policy);
+    if (r && *r == Pass::Answered)
+        note_read_(d.req, d.block_size);
+    return r;
+}
+
+void BlockSlots::note_read_(const SdRequest& req, BlockSize block_size) noexcept {
+    const infra::affine::Run<Lba> read{req.lba, req.block_count};
+    const FileSize end = block_size.image_bytes(read.end());
+    FileSize& run = records_[req.slot].slot.read_run;
+    if (block_size.image_bytes(read.start) <= run && end > run)
+        run = end;
 }
 
 Ex<SpiBlockPoll::Decode> BlockSlots::poll_block(

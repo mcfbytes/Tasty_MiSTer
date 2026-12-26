@@ -727,6 +727,7 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/mount_status.h
   cores/mount_state.h
   cores/save_extent.h
+  cores/save_load.h
   cores/staged_copy.h
   cores/staged_run.h
   cores/save_copy_level.h

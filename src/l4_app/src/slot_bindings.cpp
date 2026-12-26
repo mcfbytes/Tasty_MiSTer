@@ -24,6 +24,7 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
       save_extent_cell_(g.save_extent_cell),
       owed_mount_(mount_status_cell_, g.link_rx),
       owed_save_(make_owed_saves<SaveImageSource::kSlots + 1>(save_extent_cell_, g.link_rx)),
+      owed_load_(g.save_load_cell, g.link_rx),
       save_src_(vfs_ ? std::make_unique<SaveImageSource>() : nullptr),
       slots_(
           proto::link::BlockSlots::Wiring{
@@ -60,6 +61,37 @@ ILinkEncoder::Outcome SlotBindings::on(
     const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
+
+    if (owed_load_.awaits(a.slot))
+        owed_load_.strand();
+    const ILinkEncoder::Outcome bound = bind_slot_(a, ctx, mx);
+    if (a.act_gen)
+        owe_save_load_(a, bound, ctx.core);
+    return bound;
+}
+
+void SlotBindings::owe_save_load_(
+    const proto::LinkOp::BindSlot& a,
+    ILinkEncoder::Outcome bound,
+    infra::OptRef<cores::Core> core
+) noexcept {
+    const proto::FileSize whole = core.has_value() && core->profile().staging.save
+        ? core->profile().staging.save->load_bytes
+        : proto::FileSize{};
+    owed_load_.arm(a.act_gen, a.slot, whole);
+    const bool loads = bound == ILinkEncoder::Outcome::Encoded
+        && !whole.empty()
+        && a.bind == proto::LinkOp::SlotBind::Mount
+        && slots_.slot(a.slot).writable;
+    if (!loads)
+        owed_load_.answer(cores::SaveLoadVerdict::NotLoading);
+}
+
+ILinkEncoder::Outcome SlotBindings::bind_slot_(
+    const proto::LinkOp::BindSlot& a,
+    const LinkOpCtx& ctx,
+    const MountCtx& mx
+) noexcept {
     const proto::SlotIndex si = a.slot;
     if (!si.in_block_slots()) {
         return ILinkEncoder::Outcome::Dropped;
@@ -205,6 +237,7 @@ ILinkEncoder::Outcome SlotBindings::misrouted(
 void SlotBindings::settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     settle_save_binds_();
+    settle_save_load_();
     settle_stage_mount_(core, mx);
 }
 
@@ -220,6 +253,7 @@ void SlotBindings::drop_bindings() noexcept {
     owed_mount_.strand();
     for (OwedSaveBind& owed : owed_save_)
         owed.strand();
+    owed_load_.strand();
 
     channel_slots_ = {};
     slots_.reset_all();
@@ -519,6 +553,11 @@ void SlotBindings::settle_save_binds_() noexcept {
             )
         );
     }
+}
+
+void SlotBindings::settle_save_load_() noexcept {
+    if (owed_load_.owed())
+        owed_load_.note_read(slots_.slot(owed_load_.slot()).read_run);
 }
 
 void SlotBindings::settle_stage_mount_(

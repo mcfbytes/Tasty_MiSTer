@@ -60,6 +60,7 @@
 #include "app/main_pass.h"
 #include "app/save_director_status.h"
 #include "app/save_extent_cell.h"
+#include "app/save_load_cell.h"
 #include "app/servant_mounts.h"
 #include "app/session_level.h"
 #include "app/services_view.h"
@@ -169,6 +170,7 @@ public:
         const proto::StatusCell& status_cell;
         const MountStatusCell& mount_status_cell;
         const SaveExtentCell& save_extent_cell;
+        const SaveLoadCell& save_load_cell;
 
         const cores::RemountCell& remount_cell;
         const cores::MountReadsCell& mount_reads_cell;
@@ -866,6 +868,7 @@ struct OwnerBorrows {
     const proto::StatusCell& status_cell;
     const MountStatusCell& mount_status_cell;
     const SaveExtentCell& save_extent_cell;
+    const SaveLoadCell& save_load_cell;
     const cores::RemountCell& remount_cell;
     const cores::MountReadsCell& mount_reads_cell;
     const svc::MountRefusalCell& mount_refusal_cell;

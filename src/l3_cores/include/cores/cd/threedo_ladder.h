@@ -39,6 +39,7 @@ private:
         MountSave = 6,
         DiscInfo = 7,
         ResetRelease = 8,
+        SaveLoad = 9,
         Done = LadderPc::kDone,
     };
 

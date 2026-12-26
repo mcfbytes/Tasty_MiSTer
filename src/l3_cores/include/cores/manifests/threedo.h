@@ -171,6 +171,7 @@ inline constexpr StagingPolicy kThreeDoStaging{
         .slot = IoIndex{0},
         .bracket = WideIoIndex{4},
         .disc_words = kThreeDoDiscWords,
+        .load_bytes = proto::FileSize{32 * 1024},
     },
 };
 

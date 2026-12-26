@@ -36,6 +36,8 @@ struct OwnerTally {
     infra::Tally savestate_refusals{};
 
     infra::Tally savestate_hold_expiries{};
+
+    infra::Tally save_load_expiries{};
     infra::Tally order_refusals{};
 
     infra::Tally stale_events{};

@@ -43,6 +43,7 @@ public:
         bool save_mounted = false;
         bool save_detached = false;
         bool region_written = false;
+        bool save_load_expired = false;
         bool savestate_hold_expired = false;
         proto::RegionCode region{};
         infra::Tally assets_loaded{};
@@ -122,6 +123,8 @@ protected:
 
     [[nodiscard]] Ex<bool> mount_save_rung_();
 
+    [[nodiscard]] bool save_loaded_();
+
     [[nodiscard]] bool hold_reset_();
 
     [[nodiscard]] bool release_reset_();
@@ -191,6 +194,8 @@ private:
     bool cheats_ordered_ = false;
     proto::ActKey mount_gen_{};
     proto::ActKey save_gen_{};
+    proto::ActKey save_load_gen_{};
+    os::Deadline save_load_due_{os::Deadline::immediate()};
     proto::FileSize save_size_{};
     bool save_exists_ = false;
     MountStatus mount_answer_{};

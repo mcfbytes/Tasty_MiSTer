@@ -25,6 +25,7 @@
 #include "app/owner_tally.h"
 #include "app/path_text.h"
 #include "app/save_extent_cell.h"
+#include "app/save_load_cell.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
 #include "app/share_grant.h"
@@ -65,6 +66,7 @@ public:
         const proto::StatusCell& status_cell;
         const MountStatusCell& mount_status_cell;
         const SaveExtentCell& save_extent_cell;
+        const SaveLoadCell& save_load_cell;
         const OptionCell& option_cell;
         infra::OptRef<SaveStateAttach::AskInbox> save_state_asks;
         infra::OptRef<const SaveStateFactsCell> save_state_facts;
@@ -134,6 +136,7 @@ public:
     [[nodiscard]] bool order_savestates(std::string_view image, proto::ActKey gen) override;
     [[nodiscard]] proto::ActKey savestates_answered() override;
     [[nodiscard]] cores::SaveExtent save_extent() override;
+    [[nodiscard]] cores::SaveLoad save_load() override;
     [[nodiscard]] proto::StatusWord status_word() override;
     [[nodiscard]] std::optional<proto::FieldValue> option_choice(cores::OptionTag tag) override;
     [[nodiscard]] std::span<const std::byte> config_value(std::span<std::byte> dst) override;

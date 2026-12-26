@@ -187,7 +187,8 @@ LinkSession::LinkSession(
               .storage_channel = parts.storage_channel,
               .lamp = parts.lamp,
               .mount_status_cell = parts.mount_status_cell,
-              .save_extent_cell = parts.save_extent_cell
+              .save_extent_cell = parts.save_extent_cell,
+              .save_load_cell = parts.save_load_cell
           }
       ),
       rows_(

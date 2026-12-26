@@ -11,6 +11,7 @@
 
 #include "cores/mount_status.h"
 #include "cores/save_extent.h"
+#include "cores/save_load.h"
 #include "cores/staged_copy.h"
 #include "cores/types.h"
 #include "hal/types.h"
@@ -27,6 +28,8 @@
 namespace mister::cores {
 
 inline constexpr std::chrono::nanoseconds kSaveStateHoldBound{20'000'000'000};
+
+inline constexpr std::chrono::nanoseconds kSaveLoadBound = std::chrono::milliseconds{500};
 
 enum class FileTxAnswer : std::uint8_t { Pending, Served, Dropped };
 
@@ -84,6 +87,9 @@ public:
 
     [[nodiscard]] virtual proto::ActKey savestates_answered() = 0;
     [[nodiscard]] virtual SaveExtent save_extent() = 0;
+
+    [[nodiscard]] virtual SaveLoad save_load() { return {}; }
+
     [[nodiscard]] virtual proto::StatusWord status_word() = 0;
 
     [[nodiscard]] virtual std::optional<proto::FieldValue> option_choice(OptionTag tag) = 0;

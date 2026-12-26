@@ -44,6 +44,7 @@
 #include "app/recents/ui_write_lane.h"
 #include "app/rumble_levels.h"
 #include "app/save_extent_cell.h"
+#include "app/save_load_cell.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
 #include "app/sector_grant.h"
@@ -169,6 +170,7 @@ struct DeviceWires {
     app::ConfigValueCell config_value;
     app::MountStatusCell mount_status;
     app::SaveExtentCell save_extent;
+    app::SaveLoadCell save_load;
     app::FileTxLevelCell file_tx_level;
     app::SessionLevelCell session_level;
 

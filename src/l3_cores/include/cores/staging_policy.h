@@ -22,6 +22,8 @@ struct SaveMountPolicy {
     bool pre_on_empty = false;
 
     std::string_view start_dir{};
+
+    proto::FileSize load_bytes{};
 };
 
 struct StagingPolicy {

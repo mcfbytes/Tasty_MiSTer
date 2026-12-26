@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/owner_ladder.h"
 
+#include <chrono>
 #include <cstdio>
 #include <utility>
 
@@ -119,6 +120,16 @@ void OwnerLadder::report_refusal_() const noexcept {
     );
 }
 
+void OwnerLadder::report_unread_save_() const noexcept {
+    const auto bound = std::chrono::duration_cast<std::chrono::milliseconds>(cores::kSaveLoadBound);
+    std::fprintf(
+        stderr,
+        "mister: ladder: the core did not read its mounted save within %lld ms; reset "
+        "released without it\n",
+        static_cast<long long>(bound.count())
+    );
+}
+
 std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
     if (ladder_ == nullptr)
         return std::nullopt;
@@ -134,6 +145,10 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
     const cores::BootLadder::Report rep = ladder_->report();
     if (rep.savestate_hold_expired)
         tally_.savestate_hold_expiries.add();
+    if (rep.save_load_expired) {
+        tally_.save_load_expiries.add();
+        report_unread_save_();
+    }
 
     const bool touched = kind_ == LadderKind::Mount || rep.save_mounted || rep.save_detached;
     ladder_.reset();

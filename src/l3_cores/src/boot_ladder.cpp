@@ -440,7 +440,28 @@ bool BootLadder::order_mount_save(std::string_view path, bool bracketed) {
         return false;
     op.bind = proto::LinkOp::SlotBind::Mount;
     op.path = *id;
-    return host_.order(op);
+    if (save->load_bytes.empty())
+        return host_.order(op);
+    op.act_gen = next_gen();
+    if (!host_.order(op))
+        return false;
+    save_load_gen_ = op.act_gen;
+    save_load_due_ = os::Deadline::at_point(now() + kSaveLoadBound);
+    return true;
+}
+
+bool BootLadder::save_loaded_() {
+    if (!save_load_gen_)
+        return true;
+    const SaveLoad load = host_.save_load();
+    const bool answered = load.act == save_load_gen_ && load.answer;
+    if (!answered) {
+        if (!save_load_due_.expired_at(now()))
+            return false;
+        report_.save_load_expired = true;
+    }
+    save_load_gen_ = {};
+    return true;
 }
 
 bool BootLadder::order_announce_disc(proto::FileSize size_bytes) {

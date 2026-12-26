@@ -236,6 +236,11 @@ cores::SaveExtent LadderHostAdapter::save_extent() {
     return edges_.save_extent_cell.sample().value;
 }
 
+cores::SaveLoad LadderHostAdapter::save_load() {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    return edges_.save_load_cell.sample().value;
+}
+
 proto::StatusWord LadderHostAdapter::status_word() {
     TASTY_SEAT_BODY(LadderHostAdapter);
     return edges_.status_cell.sample().value;

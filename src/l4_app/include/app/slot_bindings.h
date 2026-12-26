@@ -25,9 +25,11 @@
 #include "app/mount_status_cell.h"
 #include "app/owed_mount.h"
 #include "app/owed_save_bind.h"
+#include "app/owed_save_load.h"
 #include "app/save_channel_roles.h"
 #include "app/save_extent_cell.h"
 #include "app/save_image_source.h"
+#include "app/save_load_cell.h"
 #include "app/session_bindings.h"
 #include "app/session_machine.h"
 #include "app/session_tally.h"
@@ -107,6 +109,7 @@ public:
 
         MountStatusCell& mount_status_cell;
         SaveExtentCell& save_extent_cell;
+        SaveLoadCell& save_load_cell;
     };
 
     explicit SlotBindings(const Wiring& g) noexcept;
@@ -234,6 +237,18 @@ private:
         bool exists = false
     ) noexcept;
 
+    [[nodiscard]] ILinkEncoder::Outcome bind_slot_(
+        const proto::LinkOp::BindSlot& a,
+        const LinkOpCtx& ctx,
+        const MountCtx& mx
+    ) noexcept;
+
+    void owe_save_load_(
+        const proto::LinkOp::BindSlot& a,
+        ILinkEncoder::Outcome bound,
+        infra::OptRef<cores::Core> core
+    ) noexcept;
+
     [[nodiscard]] ILinkEncoder::Outcome perform_bound_mount_(
         const proto::LinkOp::BindMount& bm,
         const std::optional<SessionBindings::Mount>& image,
@@ -253,6 +268,7 @@ private:
     ) noexcept;
 
     void settle_save_binds_() noexcept;
+    void settle_save_load_() noexcept;
     void settle_stage_mount_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
     [[nodiscard]] cores::MountState present_mount_(
         infra::OptRef<cores::Core> core,
@@ -293,6 +309,7 @@ private:
 
     OwedMount owed_mount_;
     std::array<OwedSaveBind, SaveImageSource::kSlots + 1> owed_save_;
+    OwedSaveLoad owed_load_;
 
     std::unique_ptr<SaveImageSource> save_src_;
 

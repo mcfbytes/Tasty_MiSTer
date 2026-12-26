@@ -118,6 +118,13 @@ Ex<bool> ThreeDoLadder::on_step() {
 
             if (!order_disc_payload())
                 return false;
+            rung_ = Rung::SaveLoad;
+            return false;
+
+        case Rung::SaveLoad:
+
+            if (!save_loaded_())
+                return false;
             rung_ = Rung::ResetRelease;
             return false;
 

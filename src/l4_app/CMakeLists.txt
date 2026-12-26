@@ -802,6 +802,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/save_director_status.h
   app/autosave_cells.h
   app/save_extent_cell.h
+  app/save_load_cell.h
   app/core_init.h
   app/core_option_cells.h
   app/core_window.h
@@ -1033,6 +1034,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/rtc_cadence.h
   app/owed_mount.h
   app/owed_save_bind.h
+  app/owed_save_load.h
   app/owner_tally.h
   app/progress_image_sink.h
   app/relay_stamp.h

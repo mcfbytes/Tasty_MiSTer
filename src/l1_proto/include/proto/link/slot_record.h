@@ -39,6 +39,7 @@ struct SlotRecord {
         bool deferred_create = false;
         MountClass mount = MountClass::Image;
         TrackShape track{};
+        FileSize read_run{};
     };
 
     struct Credit {
