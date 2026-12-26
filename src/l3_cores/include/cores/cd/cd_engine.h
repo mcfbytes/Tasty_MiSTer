@@ -123,6 +123,10 @@ public:
         return do_disc_descriptor(out, geom);
     }
 
+    [[nodiscard]] bool descriptor_ready(const svc::disc::DiscGeometry& geom) {
+        return do_descriptor_ready(geom);
+    }
+
 protected:
     CdEngine(const CdTickPeriods& ticks, const os::IClock& c, std::uint8_t req_seed)
         : cadence_(ticks, c),
@@ -160,6 +164,8 @@ private:
     ) {
         return std::span<const std::byte>{};
     }
+
+    [[nodiscard]] virtual bool do_descriptor_ready(const svc::disc::DiscGeometry&) { return true; }
 
     [[nodiscard]] virtual bool do_cart_load_ejects() const noexcept { return false; }
 

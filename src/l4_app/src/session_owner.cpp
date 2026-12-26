@@ -1174,6 +1174,7 @@ bool SessionOwner::order_reset_(const proto::LinkOp::CoreReset& op, CorrelationT
         publish_refusal(UiRequest::ResetCore::kKind, Errc::would_block, tag);
         return false;
     }
+    director_.restart_clock();
     tally_.resets_ordered.add();
     return true;
 }
@@ -1684,6 +1685,7 @@ SessionOwner::Wait SessionOwner::held_wait(RungSlot slot) const noexcept {
 
 void SessionOwner::content_loaded() {
     TASTY_SEAT_BODY(SessionOwner);
+    director_.restart_clock();
     publish_done(content_.content_owed().which, content_.content_owed().tag);
 }
 
@@ -1844,6 +1846,8 @@ void SessionOwner::launch_content(const ContentRequest& cr) {
 
 bool SessionOwner::content_tx_live() const noexcept {
     TASTY_SEAT_BODY(SessionOwner);
+    if (per_start_.run)
+        return true;
     if (per_start_.loading.loading())
         return false;
     return belt_.any_live(kPieceRun) || content_.content_watched();
@@ -1948,6 +1952,7 @@ void SessionOwner::step_ladder_() {
 
 void SessionOwner::finish_ladder_(const OwnerLadder::Ended& end) {
     mounts_.ladder_ended();
+    director_.restart_clock();
     const Event::Head head{ERR_SITE(), {}, kUncaused};
     if (end.ok) {
         if (end.touched) {
@@ -2449,7 +2454,9 @@ void SessionOwner::order_session_up_() noexcept {
     order_remembered_files_(remembered);
     per_start_.run.emplace(StartRun{.chain = std::move(chain), .held = held});
     step_start_chain_();
-    if (per_start_.run)
+    if (per_start_.run
+        && (belt_.any_live(kLoaderBusy)
+            || !per_start_.run->next.ends(per_start_.run->chain.files())))
         tally_.start_chains_stepped.add();
     note_bootcore_();
 }
@@ -2471,7 +2478,8 @@ bool SessionOwner::start_burst_due_() const noexcept {
     return per_start_.run.has_value()
         && inbox_.ring().size() == 0
         && !sidecars_.live()
-        && !belt_.any_live(kLoadBelt);
+        && !belt_.any_live(kLoadBelt)
+        && !content_.content_watched();
 }
 
 void SessionOwner::step_start_chain_() {
@@ -2483,7 +2491,7 @@ void SessionOwner::step_start_chain_() {
     const bool tail = run.next.past(files).ends(files);
     run.next = run.next.past_ordered(order_start_chain_(burst, tail));
 
-    if (!run.next.ends(files) || belt_.any_live(kLoaderBusy))
+    if (!run.next.ends(files) || belt_.any_live(kLoaderBusy) || content_.content_watched())
         return;
     if (run.held)
         (void)bind_.reset_level(false);
@@ -2509,7 +2517,8 @@ void SessionOwner::order_end_loading_() {
 }
 
 void SessionOwner::step_servants_() {
-    if (!negotiated_.core_live())
+
+    if (!negotiated_.core_live() || per_start_.run)
         return;
     const svc::ConfigSnapshot& cfg = ini_.cell().sample().value;
     servants_.step(

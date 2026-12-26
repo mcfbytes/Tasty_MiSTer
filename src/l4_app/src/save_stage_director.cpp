@@ -97,6 +97,12 @@ std::optional<proto::ResetEdge> SaveStageDirector::probe_due_(
     return p.edge;
 }
 
+void SaveStageDirector::restart_clock() noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    if (due_)
+        due_ = clock_.now() + proto::kAutosaveProbePeriod;
+}
+
 void SaveStageDirector::rows_() noexcept {
     for (Stage& st : stages_) {
         if (st.watch.key == st.row.key)

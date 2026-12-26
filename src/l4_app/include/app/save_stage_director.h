@@ -71,6 +71,8 @@ public:
     [[nodiscard]] bool open_window() noexcept;
     void cancel_window() noexcept;
 
+    void restart_clock() noexcept;
+
     void release_holds() noexcept;
 
     [[nodiscard]] bool order_commit_all(proto::CommitAllSeq seq) noexcept;

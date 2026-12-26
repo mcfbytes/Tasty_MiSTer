@@ -76,7 +76,7 @@ Ex<proto::FileId> FileBytes<P>::intern(FileIntern&& file) {
         && (file.piece.whole.empty() || file.piece.offset != proto::kFileStart + file.piece.whole))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
 
-    if (file.bytes.empty() && (file.save != proto::FileId{} || file.edge != ContentEdge::Content))
+    if (file.bytes.empty() && file.save != proto::FileId{})
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     reap_all_();
     if (live_files_() >= InternedFile::kMaxLiveFiles) {

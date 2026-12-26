@@ -88,6 +88,7 @@ public:
         proto::WideIoIndex wire_index{};
         PathText path{};
         proto::FileOffset from{};
+        ContentEdge edge = ContentEdge::Content;
         bool cut_on_hold = false;
     };
 

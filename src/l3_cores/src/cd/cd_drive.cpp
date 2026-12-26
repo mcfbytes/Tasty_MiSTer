@@ -46,6 +46,8 @@ MountState CdDrive::disc_mount_state() {
         case svc::disc::DiscMountState::Pending:
             return MountState::Pending;
         case svc::disc::DiscMountState::Mounted:
+            if (engine_ && !engine_->descriptor_ready(slot_.geometry()))
+                return MountState::Pending;
             return MountState::Done;
         case svc::disc::DiscMountState::Failed:
         case svc::disc::DiscMountState::Idle:

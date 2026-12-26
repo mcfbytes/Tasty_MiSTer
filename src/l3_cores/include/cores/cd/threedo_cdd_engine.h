@@ -80,12 +80,17 @@ private:
         const svc::disc::DiscGeometry& geom
     ) override;
 
+    [[nodiscard]] bool do_descriptor_ready(const svc::disc::DiscGeometry& geom) override;
+
     void command_exec_(const CddCommand& command, const svc::disc::DiscGeometry& geom);
     [[nodiscard]] Ex<void> update_(CdDialectPorts& p);
     void hint_at_(HeadLba lba, const svc::disc::DiscGeometry& geom) noexcept;
-    void read_data_(const svc::disc::DiscGeometry& geom);
 
-    [[nodiscard]] Ex<void> data_sector_send_(
+    [[nodiscard]] bool stage_sector_(HeadLba head, const svc::disc::DiscGeometry& geom);
+
+    enum class Sent : std::uint8_t { Yes, Declined };
+
+    [[nodiscard]] Ex<Sent> data_sector_send_(
         std::span<const std::uint8_t> header,
         CdDialectPorts& p
     );
@@ -101,6 +106,7 @@ private:
     svc::TrackIndex track_{};
     bool read_pend_ = false;
     bool loaded_ = false;
+    bool info_staged_ = false;
 };
 
 }

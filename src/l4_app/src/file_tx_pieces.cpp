@@ -56,11 +56,12 @@ Ex<FileTxPieces> FileTxPieces::resume(
     proto::WideIoIndex wire_index,
     std::string_view path,
     proto::FileOffset from,
-    svc::Crc32 crc
+    svc::Crc32 crc,
+    ContentEdge edge
 ) {
     if (from > proto::kFileStart + total)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), kPastEnd});
-    auto p = start(std::move(file), total, wire_index, path);
+    auto p = start(std::move(file), total, wire_index, path, FileTxStamp{.edge = edge});
     if (!p)
         return p;
     p->sent_ = from;
@@ -202,7 +203,8 @@ FileTxPieces::Pass FileTxPieces::step(
             .from = sent_,
             .crc = crc,
             .shaped = loader_ != nullptr,
-            .stamped = stamp_.any(),
+            .saved = stamp_.save.any(),
+            .edge = stamp_.edge,
             .remounts_saves = facts_sent_
         };
     } else {
@@ -375,7 +377,8 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 .from = sent_,
                 .crc = crc,
                 .shaped = loader_ != nullptr,
-                .stamped = stamp_.any(),
+                .saved = stamp_.save.any(),
+                .edge = stamp_.edge,
                 .remounts_saves = facts_sent_
             };
             return Pass::Done;

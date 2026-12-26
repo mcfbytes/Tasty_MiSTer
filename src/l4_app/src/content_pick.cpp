@@ -326,7 +326,8 @@ ContentPick::After ContentPick::perform_content(
         .total = payload_bytes,
         .crc = key.value(),
         .wire_index = req.slot,
-        .cut_on_hold = req.save.any() || req.edge != ContentEdge::Content
+        .edge = req.edge,
+        .cut_on_hold = req.save.any()
     };
     if (!watch.path.assign(path))
         watch.file.reset();
@@ -442,7 +443,8 @@ BeltOrders ContentPick::step_watch() {
             w.wire_index,
             w.path.view(),
             w.from + proto::FileSize{l.held_bytes},
-            w.crc
+            w.crc,
+            w.edge
         );
         if (p) {
             tally_.long_wait_resumes.add();
@@ -473,7 +475,8 @@ void ContentPick::watch_last_piece(FileTxPieces& pieces) {
         .crc = l.crc,
         .wire_index = pieces.wire_index(),
         .from = l.from,
-        .cut_on_hold = l.shaped || l.stamped
+        .edge = l.edge,
+        .cut_on_hold = l.shaped || l.saved
     };
     if (!w.path.assign(pieces.path()))
         w.file.reset();

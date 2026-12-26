@@ -54,7 +54,8 @@ public:
         proto::FileOffset from{};
         svc::Crc32 crc{};
         bool shaped = false;
-        bool stamped = false;
+        bool saved = false;
+        ContentEdge edge = ContentEdge::Content;
         bool remounts_saves = false;
     };
 
@@ -74,7 +75,8 @@ public:
         proto::WideIoIndex wire_index,
         std::string_view path,
         proto::FileOffset from,
-        svc::Crc32 crc
+        svc::Crc32 crc,
+        ContentEdge edge
     );
 
     [[nodiscard]] Pass step(
