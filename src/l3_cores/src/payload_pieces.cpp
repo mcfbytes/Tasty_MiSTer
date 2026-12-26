@@ -184,8 +184,8 @@ Ex<PayloadPieces::Pass> PayloadPieces::order_off_link_(
         }
         id = *r;
     }
-    proto::ActKey16 key = host.next_act().narrow();
-    if (!key)
+    proto::ActKey16 key = phase == Phase::Close ? frame_.act : proto::ActKey16{};
+    while (!key)
         key = host.next_act().narrow();
     proto::LinkOp::StagePayload op{.payload = id, .dest = frame_.dest, .phase = phase};
     if (phase == Phase::Close)
