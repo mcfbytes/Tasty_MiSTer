@@ -43,6 +43,7 @@
 #include "ui/connect_views.h"
 #include "ui/text_entry_launch.h"
 #include "ui/front_end_background.h"
+#include "ui/front_end_console_flag.h"
 #include "ui/front_end_idle_clock.h"
 #include "ui/indicator_board.h"
 #include "ui/key_decoder.h"
@@ -57,6 +58,7 @@
 #include "ui/reader_launch.h"
 #include "ui/script_launch.h"
 #include "ui/ui_pass.h"
+#include "app/core_notice.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -112,6 +114,11 @@ public:
 
         infra::OptRef<const app::InfoNoticeCell> info_notices{};
 
+        infra::OptRef<const app::CoreNoticeCell> core_notice{};
+        infra::OptRef<const app::DiskNoticeCell> disk_notices{};
+        infra::OptRef<const app::CartNoticeCell> cart_notices{};
+        infra::OptRef<const app::TapeCell> tape{};
+
         infra::OptRef<app::hd::HdFatalCell> fatal{};
         infra::OptRef<xthread::WakeFlag> main_stop{};
     };
@@ -146,6 +153,10 @@ public:
           osd_file_(w.osd_file),
           info_(w.conf_str),
           info_notices_(w.info_notices),
+          core_notice_(w.core_notice),
+          disk_notices_(w.disk_notices),
+          cart_notices_(w.cart_notices),
+          tape_(w.tape),
           writes_(w.writes),
           idle_(w.idle),
           ini_(w.ini),
@@ -291,6 +302,12 @@ private:
     struct Pass;
 
     void run_(UiPassStep::Step step, Pass& pass);
+
+    [[nodiscard]] bool take_notices_();
+
+    [[nodiscard]] bool post_servant_(const app::ServantNoticeRecord& record, infra::Tally& told);
+
+    void show_tape_();
     void fire_menu_hold_(Pass& pass);
     void spend_boot_hold_(Pass& pass);
     void wake_(Pass& pass);
@@ -386,6 +403,17 @@ private:
     infra::OptRef<const app::InfoNoticeCell> info_notices_;
     app::InfoNoticeCell::Reader info_notice_reader_{};
     app::InfoNotice info_notice_{};
+
+    infra::OptRef<const app::CoreNoticeCell> core_notice_;
+    app::CoreNoticeCell::Reader core_notice_reader_{};
+    app::CoreNotice core_notice_record_{};
+    infra::OptRef<const app::DiskNoticeCell> disk_notices_;
+    app::DiskNoticeCell::Reader disk_notice_reader_{};
+    infra::Tally disk_told_{};
+    infra::OptRef<const app::CartNoticeCell> cart_notices_;
+    app::CartNoticeCell::Reader cart_notice_reader_{};
+    infra::Tally cart_told_{};
+    infra::OptRef<const app::TapeCell> tape_;
     infra::OptRef<app::recents::UiWriteLane> writes_;
 
     const app::IdleKnobsCell& idle_;
@@ -400,6 +428,7 @@ private:
     infra::Tally samples_{};
     proto::LinkOp::OsdShow last_show_ = proto::LinkOp::OsdShow::Off;
     proto::OsdTarget last_target_ = proto::OsdTarget::All;
+    bool last_dark_ = false;
 
     app::input::KeyFocus last_focus_ = app::input::KeyFocus::Core;
     bool vis_unlatched_ = false;
@@ -410,6 +439,7 @@ private:
     app::UiPageCell page_cell_{};
 
     FrontEndBackground front_end_;
+    FrontEndConsoleFlag console_flag_{};
 
     FrontEndIdleClock idle_clock_{};
 

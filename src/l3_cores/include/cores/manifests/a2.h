@@ -3,12 +3,14 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
 #include "cores/core_profile.h"
 #include "svc/disk_codec.h"
 #include "svc/disk_format_row.h"
+#include "svc/nib_track.h"
 
 namespace mister::cores::manifests {
 
@@ -21,9 +23,16 @@ inline constexpr auto kNibbleDriveFormats = std::to_array<svc::DiskFormatRow>({
      .codec = svc::DiskCodec::Nib,
      .why = "a .do has the .dsk byte layout; stock translates it on the Pravetz "
             "drives only (user_io.cpp:2161-2162, :2177)"},
+    {.ext = "po",
+     .codec = svc::DiskCodec::NibProDos,
+     .why = "a .po is the same disk by ProDOS half-block; stock since 90bcbad"},
+    {.ext = "dsk",
+     .size_bytes = svc::kNibImageBytes.file_word<std::uint32_t>(),
+     .codec = svc::DiskCodec::Raw,
+     .why = "a 35-track NIB is the file, whatever its name; stock since 90bcbad"},
     {.ext = {},
      .codec = svc::DiskCodec::Raw,
-     .why = "user_io.cpp:2148-2150: a .nib, a .po and any other image is the file"},
+     .why = "user_io.cpp:2148-2150: a .nib and any other image is the file"},
 });
 
 inline constexpr std::array kExtendedCpcDisk{
@@ -53,7 +62,8 @@ inline constexpr auto kSharedDriveFormats = std::to_array<svc::DiskFormatRow>({
      .codec = svc::DiskCodec::Raw,
      .why = "an extended CPC disk is the Microdisc's own image; the magic pass runs first "
             "and reads no extension"},
-    kNibbleDriveFormats[2],
+    kNibbleDriveFormats[3],
+    kNibbleDriveFormats[4],
 });
 
 inline constexpr auto kTk2000Slots = std::to_array<FileSlot>({
@@ -131,18 +141,32 @@ static_assert(
     "user_io.cpp:2162, :2177: a .do is typed SD_TYPE_A2 where stock types it at all"
 );
 static_assert(
+    kNibbleDriveFormats[2].ext == std::string_view{"po"}
+    && kNibbleDriveFormats[2].codec == svc::DiskCodec::NibProDos
+);
+static_assert(
+    kNibbleDriveFormats[3].ext == kNibbleDriveFormats[0].ext
+        && kNibbleDriveFormats[3].size_bytes == 232'960
+        && kNibbleDriveFormats[3].tolerance == 0
+        && kNibbleDriveFormats[3].codec == svc::DiskCodec::Raw,
+    "the size pass takes a whole NIB of any name; behind the .dsk row, so that the "
+    "extension pass never does"
+);
+static_assert(
     kNibbleDriveFormats[0].size_bytes == 0
         && kNibbleDriveFormats[0].magic.empty()
         && kNibbleDriveFormats[1].size_bytes == 0
-        && kNibbleDriveFormats[1].magic.empty(),
-    "user_io.cpp:2161-2162: stock types the image by its extension alone"
+        && kNibbleDriveFormats[1].magic.empty()
+        && kNibbleDriveFormats[2].size_bytes == 0
+        && kNibbleDriveFormats[2].magic.empty(),
+    "user_io.cpp:2161-2162: a sector disk is typed by its extension, whatever its size"
 );
 static_assert(
     kNibbleDriveFormats.back().ext.empty()
         && kNibbleDriveFormats.back().size_bytes == 0
         && kNibbleDriveFormats.back().magic.empty()
         && kNibbleDriveFormats.back().codec == svc::DiskCodec::Raw,
-    "the catch-all row is last and carries no rule: a .nib and a .po are the file"
+    "the catch-all row is last and carries no rule: a .nib is the file"
 );
 
 consteval const svc::DiskFormatRow& signature_row() {
@@ -160,14 +184,16 @@ static_assert(
     "the factory's probe, is the file itself"
 );
 static_assert(
-    kSharedDriveFormats.size() == kNibbleDriveFormats.size() + 1
+    kSharedDriveFormats.size() == kNibbleDriveFormats.size()
         && kSharedDriveFormats[0].codec == svc::DiskCodec::Nib
         && kSharedDriveFormats[1].codec == svc::DiskCodec::Nib
         && !signature_row().ext.empty()
+        && kSharedDriveFormats[3].size_bytes == kNibbleDriveFormats[3].size_bytes
         && kSharedDriveFormats.back().ext.empty()
         && kSharedDriveFormats.back().codec == svc::DiskCodec::Raw,
-    "the signature row sits behind the two extension rows and names an extension, so "
-    "the extension pass never takes it for the catch-all"
+    "no .po, which the Oric's own row does not offer; the signature row sits behind the "
+    "two extension rows and names an extension, so the extension pass never takes it for "
+    "the catch-all"
 );
 
 static_assert(
@@ -284,10 +310,13 @@ inline constexpr auto kAppleIIgsSlots = std::to_array<FileSlot>({
      .disk_formats = kFluxDrive525Formats},
 });
 
+inline constexpr std::array kAppleIISaveStateMedia{IoIndex{0}, IoIndex{2}, IoIndex{1}};
+
 consteval CoreProfile flux_drive_profile(
     CoreKind kind,
     std::string_view name,
-    std::span<const FileSlot> slots
+    std::span<const FileSlot> slots,
+    std::span<const IoIndex> savestate_media
 ) {
     return CoreProfile{
         .kind = kind,
@@ -299,19 +328,18 @@ consteval CoreProfile flux_drive_profile(
         .signatures = {},
         .undeclared_start_mount = StartMount::Generic,
         .undeclared_role = SlotRole::Save,
+        .savestate_media = savestate_media,
     };
 }
 
 inline constexpr CoreProfile kAppleII = flux_drive_profile(
     CoreKind::AppleII,
     "Apple-II",
-    kAppleIISlots
+    kAppleIISlots,
+    kAppleIISaveStateMedia
 );
-inline constexpr CoreProfile kAppleIIgs = flux_drive_profile(
-    CoreKind::AppleIIgs,
-    "Apple-IIgs",
-    kAppleIIgsSlots
-);
+inline constexpr CoreProfile
+    kAppleIIgs = flux_drive_profile(CoreKind::AppleIIgs, "Apple-IIgs", kAppleIIgsSlots, {});
 
 static_assert(
     kFluxDrive525Formats.size() == 1
@@ -340,6 +368,14 @@ static_assert(
     kAppleIIgs.name == std::string_view{"Apple-IIgs"}
         && kAppleII.name == std::string_view{"Apple-II"},
     "iigs_disk.cpp:40-44: the hook keys on CONF_STR field 0 Apple-IIgs"
+);
+static_assert(
+    kAppleII.savestate_media.size() == 3
+        && kAppleII.savestate_media[0] == IoIndex{0}
+        && kAppleII.savestate_media[1] == IoIndex{2}
+        && kAppleII.savestate_media[2] == IoIndex{1}
+        && kAppleIIgs.savestate_media.empty(),
+    "process_ss a2_ss_slot: S0, S2, then S1; the IIgs declares no SS window"
 );
 static_assert(
     every_row_is_a_written_drive(kAppleII.slots) && every_row_is_a_written_drive(kAppleIIgs.slots),

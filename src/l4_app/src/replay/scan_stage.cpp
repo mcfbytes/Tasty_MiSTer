@@ -9,6 +9,7 @@
 
 #include "app/output_lock.h"
 #include "app/replay/replay_msg.h"
+#include "cores/tas/movie_refusal.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
 #include "svc/file.h"

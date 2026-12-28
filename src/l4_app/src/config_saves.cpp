@@ -61,7 +61,8 @@ ConfigSaves::ConfigSaves(const Wiring& w) noexcept
       card_(w.vfs),
       status_cell_(w.status_cell),
       negotiated_(w.negotiated),
-      sleeper_(w.sleeper) {}
+      sleeper_(w.sleeper),
+      config_slot_cell_(w.config_slot) {}
 
 infra::OptRef<const cores::IConfigCodec> ConfigSaves::codec_() const noexcept {
     const auto row = cores::find_core(negotiated_.core_name().view());
@@ -282,7 +283,7 @@ bool ConfigSaves::order_save_ask(proto::SaveKind kind, CorrelationTag tag, bool 
 bool ConfigSaves::write_durably_(std::string_view rel, std::span<const std::byte> bytes) {
     if (card_.replace_file(rel, bytes).has_value())
         return true;
-    tally_.save_write_failures.add();
+    tally_.crossed.save_write_failures.add();
     return false;
 }
 
@@ -315,8 +316,13 @@ void ConfigSaves::on(const UiRequest::SaveConfig&, const UiRequest::Head& head) 
     }
 
     const proto::StatusWord::Bytes bytes = sample.value.to_le_bytes();
-    const bool ok = write_durably_(rel->view(), std::as_bytes(std::span{bytes}));
+    bool ok = write_durably_(rel->view(), std::as_bytes(std::span{bytes}));
 
+    if (row && row->profile.config_codec) {
+
+        slot_save_slot_ = cores::kStartupSlot;
+        ok = negotiated_.core_live() && order_save_ask(proto::SaveKind::Slot, tag) && ok;
+    }
     order_save_upload_();
     publish_save_verdict_(ok, tag);
 }

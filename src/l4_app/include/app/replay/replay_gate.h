@@ -23,7 +23,6 @@
 #include "proto/link/joystick_port.h"
 #include "proto/late_answers.h"
 #include "proto/link_op.h"
-#include "proto/link/spi_frame.h"
 #include "proto/types.h"
 #include "reactor/frame_clock.h"
 #include "reactor/tick.h"
@@ -40,7 +39,6 @@ class ReplayGate {
 
 public:
     struct Wiring {
-        hal::ISpiTransport& link;
         CoreFrameCounter& frames;
         svc::input::InputEmitter& emitter;
         const os::IClock& clock;
@@ -78,6 +76,7 @@ public:
     ReplayGate& operator=(const ReplayGate&) = delete;
 
     void tick(
+        hal::ISpiTransport& link,
         bool ready,
         CoreEdgeSeq core_edge_seq,
         proto::LateAnswers late = {},
@@ -87,16 +86,16 @@ public:
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept { return round_words_.take(); }
 
-    void on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h) noexcept;
-    void on(const ReplayMsg::Input& r, const ReplayMsg::Head& h) noexcept;
-    void on(const ReplayMsg::End& e, const ReplayMsg::Head& h) noexcept;
-    void misrouted(const ReplayMsg&) noexcept;
+    void on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h, hal::ISpiTransport&) noexcept;
+    void on(const ReplayMsg::Input& r, const ReplayMsg::Head& h, hal::ISpiTransport& link) noexcept;
+    void on(const ReplayMsg::End& e, const ReplayMsg::Head& h, hal::ISpiTransport&) noexcept;
+    void misrouted(const ReplayMsg&, hal::ISpiTransport&) noexcept;
 
-    void settle() noexcept;
+    void settle(hal::ISpiTransport& link) noexcept;
 
-    void note_download_end(proto::FioIndexByte wire_index) noexcept;
+    void note_download_end(hal::ISpiTransport& link, proto::FioIndexByte wire_index) noexcept;
 
-    void note_core_reset() noexcept;
+    void note_core_reset(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] bool suppresses(const proto::LinkOp& op) noexcept;
 
@@ -142,20 +141,21 @@ private:
     };
 
     void sample_control_() noexcept;
-    [[nodiscard]] bool sample_ref_() noexcept;
-    void begin_run_() noexcept;
-    void decide_epoch_(FrameReference::Step step) noexcept;
-    void decide_silence_(FrameReference::Step step) noexcept;
+    [[nodiscard]] bool sample_ref_(hal::ISpiTransport& link) noexcept;
+    void begin_run_(hal::ISpiTransport& link) noexcept;
+    void decide_epoch_(hal::ISpiTransport& link, FrameReference::Step step) noexcept;
+    void decide_silence_(hal::ISpiTransport& link, FrameReference::Step step) noexcept;
 
     [[nodiscard]] infra::OptRef<const FrameReference::Dating> dating_() const noexcept;
     [[nodiscard]] bool due_(const ReplayMsg::Input& r) const noexcept;
-    void apply_(const ReplayMsg::Input& r) noexcept;
-    void write_(const ReplayMsg::Input& r) noexcept;
+    void apply_(hal::ISpiTransport& link, const ReplayMsg::Input& r) noexcept;
+    void write_(hal::ISpiTransport& link, const ReplayMsg::Input& r) noexcept;
     void write_masks_(
+        hal::ISpiTransport& link,
         const std::array<proto::JoyMask, kReplayPorts>& mask,
         svc::PlayerMask ports
     ) noexcept;
-    void force_release_(svc::PlayerMask ports) noexcept;
+    void force_release_(hal::ISpiTransport& link, svc::PlayerMask ports) noexcept;
     void count_write_(const Ex<bool>& out, std::uint32_t held_before) noexcept;
     void note_late_(MoviePosition first) noexcept;
     void note_gap_() noexcept;
@@ -164,7 +164,7 @@ private:
     void note_relay_() noexcept;
 
     [[nodiscard]] bool relay_owes_() const noexcept;
-    void disarm_(ReplayEnd why, bool release) noexcept;
+    void disarm_(hal::ISpiTransport& link, ReplayEnd why, bool release) noexcept;
     [[nodiscard]] bool pre_epoch_(MoviePosition frame) const noexcept;
     [[nodiscard]] bool live_() const noexcept;
 
@@ -173,13 +173,11 @@ private:
 
     [[nodiscard]] std::chrono::nanoseconds since_offset_() const noexcept;
 
-    [[nodiscard]] Ex<proto::FrameCount> read_counter_() noexcept;
+    [[nodiscard]] Ex<proto::FrameCount> read_counter_(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] static Wrapping wrap_(proto::FrameCount c) noexcept;
 
     Wiring w_;
-
-    proto::link::SpiFrame frame_{w_.link};
     ReplayControlCell::Reader control_seen_{};
     ReplayControl ctrl_{};
     ReplayStatus status_{};

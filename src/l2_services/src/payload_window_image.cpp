@@ -42,6 +42,9 @@ Ex<infra::ByteCount> PayloadWindowImage::write_at(
     std::span<const std::byte> src
 ) {
     TASTY_SEAT_BODY(PayloadWindowImage);
+
+    if (extent_.clamp_write(at, src.size()) != src.size())
+        return std::unexpected(proto::FileSize::of(src).refusal(Errc::short_write, ERR_SITE()));
     return file_->write_at(payload_ + (at - proto::kFileStart), src);
 }
 

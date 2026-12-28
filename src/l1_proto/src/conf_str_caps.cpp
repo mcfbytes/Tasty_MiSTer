@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proto/conf_str_caps.h"
-#include "conf_str_detail.h"
+#include "field_scan.h"
 
 #include <array>
 #include <charconv>

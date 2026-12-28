@@ -53,7 +53,7 @@ private:
     [[nodiscard]] DetectFlags lookup_and_apply_(LoadFacts& slab, const DbKey& key);
     void apply_tags_(LoadFacts& slab, const DbTags& t);
     [[nodiscard]] bool apply_homebrew_(const RomFacts& facts, LoadFacts& slab);
-    void apply_unknown_defaults_(LoadFacts& slab);
+    void apply_unknown_defaults_(const RomFacts& facts, LoadFacts& slab);
     void apply_ipl3_(LoadFacts& slab, const Ipl3Detect& d, DetectFlags& detected);
 
     N64DbReader& reader_;

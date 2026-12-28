@@ -19,7 +19,8 @@
 #include "infra/tally.h"
 #include "proto/types.h"
 #include "ui/confirm_host.h"
-#include "ui/hd_options_view.h"
+#include "ui/hd_options_session.h"
+#include "ui/hd_options_spec.h"
 #include "ui/hd_plan.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
@@ -31,6 +32,7 @@
 #include "ui/placer.h"
 #include "ui/row.h"
 #include "ui/types.h"
+#include "ui/value_sheet.h"
 
 namespace mister::ui {
 
@@ -48,8 +50,8 @@ class HdOptionsPlan final : public IHdPlan {
 public:
     HdOptionsPlan(
         IOptionsSurface& surface,
-        const HdOptionsView::Spec& spec,
-        const HdOptionsView::Session& session,
+        const HdOptionsSpec& spec,
+        const HdOptionsSession& session,
         IValueSheet& sheet
     );
     HdOptionsPlan(const HdOptionsPlan&) = delete;
@@ -156,7 +158,7 @@ private:
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        ReaderHost(IOptionHost& page, const HdOptionsView::Session& session) noexcept
+        ReaderHost(IOptionHost& page, const HdOptionsSession& session) noexcept
             : page_(page),
               session_(session) {}
 
@@ -170,7 +172,7 @@ private:
 
     private:
         IOptionHost& page_;
-        const HdOptionsView::Session& session_;
+        const HdOptionsSession& session_;
     };
 
     struct Probed {
@@ -187,7 +189,7 @@ private:
 
     void options_(bool root);
 
-    void pushes_(const HdOptionsView::Spec& spec);
+    void pushes_(const HdOptionsSpec& spec);
 
     void pinned_group_(bool root);
 
@@ -202,7 +204,7 @@ private:
     Transition reset_yes_();
 
     IOptionsSurface& surface_;
-    const HdOptionsView::Session& session_;
+    const HdOptionsSession& session_;
 
     mutable ReaderHost host_;
     IValueSheet& sheet_;

@@ -39,6 +39,9 @@ struct MinimigConfig {
 
     enum class Drive : std::uint8_t { Ide0, Ide1, Ide2, Ide3, Cd32, Cdtv, kCount };
 
+    enum class UserPort : std::uint8_t { Mt32Pi, MisterFloppy, Snac1, Snac2 };
+    enum class SnacAutofire : std::uint8_t { Off, Slow, Fast };
+
     struct IdeUnits {
         std::byte units{};
 
@@ -83,9 +86,13 @@ struct MinimigConfig {
 
     [[nodiscard]] hal::LinkWord joy_word() const noexcept;
 
-    [[nodiscard]] hal::LinkHalves ext_cfg_halves() const noexcept;
+    [[nodiscard]] hal::LinkHalves ext_cfg_halves(DriveSounds sounds) const noexcept;
 
     [[nodiscard]] bool hrtmon() const noexcept;
+    [[nodiscard]] UserPort user_port() const noexcept;
+    [[nodiscard]] SnacAutofire snac_autofire() const noexcept;
+
+    [[nodiscard]] hal::LinkWord user_port_word() const noexcept;
 
     [[nodiscard]] svc::NicLink nic_link() const noexcept;
     [[nodiscard]] bool ide_enabled() const noexcept;
@@ -137,6 +144,8 @@ struct MinimigConfig {
     enum class ChipRam : std::uint8_t { K512, M1, M1_5, M2 };
     enum class SlowRam : std::uint8_t { None, K512, M1, M1_5 };
 
+    enum class Cartridge : std::uint8_t { Off, Hrtmon, ActionReplay };
+
     enum class FastRam : std::uint8_t { None, M2, M4, M8, Big4, Big5, Big6, Big7 };
     enum class JoyMode : std::uint8_t { Digital, Analog, Cd32, Analog3 };
 
@@ -163,7 +172,10 @@ struct MinimigConfig {
     void set_slow_ram(SlowRam size) noexcept;
     [[nodiscard]] FastRam fast_ram() const noexcept;
     void set_fast_ram(FastRam size) noexcept;
-    void set_hrtmon(bool on) noexcept;
+    [[nodiscard]] Cartridge cartridge() const noexcept;
+    void set_cartridge(Cartridge fitted) noexcept;
+    void set_user_port(UserPort port) noexcept;
+    void set_snac_autofire(SnacAutofire rate) noexcept;
     [[nodiscard]] bool joy_swap() const noexcept;
     void set_joy_swap(bool on) noexcept;
     [[nodiscard]] JoyMode joy_mode() const noexcept;

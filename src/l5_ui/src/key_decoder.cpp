@@ -139,12 +139,12 @@ bool KeyDecoder::repeatable(proto::KeyCode code) noexcept {
     return ascii_printable(code) || is_cursor(code);
 }
 
-void KeyDecoder::push_raw(proto::KeyCode code) noexcept {
-    enqueue(code, false);
+void KeyDecoder::push_raw(proto::KeyCode code, UiButtonMask chord) noexcept {
+    enqueue(QueuedKey{.code = code, .chord = chord});
 }
 
 void KeyDecoder::push_synth(proto::KeyCode code) noexcept {
-    enqueue(code, true);
+    enqueue(QueuedKey{.code = code, .synth = true});
 }
 
 void KeyDecoder::note_modifier_(proto::KeyCode code) noexcept {
@@ -170,12 +170,12 @@ UiButtonMask KeyDecoder::held_mods_() const noexcept {
     return held;
 }
 
-void KeyDecoder::enqueue(proto::KeyCode code, bool synth) noexcept {
+void KeyDecoder::enqueue(QueuedKey key) noexcept {
 
-    if (code == proto::KeyCode{})
+    if (key.code == proto::KeyCode{})
         return;
-    note_modifier_(code);
-    if (ring_.push(QueuedKey{.code = code, .synth = synth}))
+    note_modifier_(key.code);
+    if (ring_.push(key))
         dropped_.add();
 }
 
@@ -200,10 +200,11 @@ void KeyDecoder::menu_release_withheld() noexcept {
 }
 
 std::optional<UiEvent> KeyDecoder::deliver_(
-    proto::KeyCode code,
+    const QueuedKey& key,
     os::RawMonotonicClock::time_point now,
     bool first
 ) noexcept {
+    const proto::KeyCode code = key.code;
     std::optional<proto::KeyCode> c;
     if (first) {
         c = code;
@@ -227,12 +228,16 @@ std::optional<UiEvent> KeyDecoder::deliver_(
     ev.raw = *c;
     ev.buttons = decode(*c, ini_select_);
     if (ev.buttons.intersects({UiEvent::Menu}))
-        ev.mods = held_mods_();
+        ev.mods = held_mods_().with(key.chord);
     ev.repeat_depth = hold_cnt_;
     return ev;
 }
 
-std::optional<UiEvent> KeyDecoder::menu_edge_(std::optional<UiEvent> ev, bool first) noexcept {
+std::optional<UiEvent> KeyDecoder::menu_edge_(
+    std::optional<UiEvent> ev,
+    UiButtonMask chord,
+    bool first
+) noexcept {
     if (!ev || svc::EvdevCode::of(ev->raw) != kMenuKey)
         return ev;
     if (ev->raw.is_release()) {
@@ -246,33 +251,32 @@ std::optional<UiEvent> KeyDecoder::menu_edge_(std::optional<UiEvent> ev, bool fi
         menu_spent_ = false;
     if (menu_on_press_ && !ini_select_) {
         ev->buttons = UiButtonMask{UiEvent::Menu};
-        ev->mods = held_mods_();
+        ev->mods = held_mods_().with(chord);
         menu_spent_ = true;
     }
     return ev;
 }
 
 std::optional<UiEvent> KeyDecoder::accept_(
-    proto::KeyCode code,
+    const QueuedKey& key,
     os::RawMonotonicClock::time_point now
 ) noexcept {
-    last_seen_ = code;
+    last_seen_ = key.code;
     db_at_ = now + kDebounce;
-    return menu_edge_(deliver_(code, now, true), true);
+    return menu_edge_(deliver_(key, now, true), key.chord, true);
 }
 
 std::optional<UiEvent> KeyDecoder::pop() noexcept {
     const os::RawMonotonicClock::time_point now = clock_->now();
 
     if (db_pending_.has_value() && now >= db_at_) {
-        const proto::KeyCode bounced = *db_pending_;
+        const QueuedKey bounced = *db_pending_;
         db_pending_.reset();
         db_at_ = os::RawMonotonicClock::time_point{};
 
-        if (held_make(bounced) && ring_.empty()) {
-            (void)ring_.push(QueuedKey{.code = bounced, .synth = false});
-        }
-        if (bounced != last_seen_)
+        if (held_make(bounced.code) && ring_.empty())
+            (void)ring_.push(bounced);
+        if (bounced.code != last_seen_)
             return accept_(bounced, now);
     }
     if (ring_.empty())
@@ -281,8 +285,8 @@ std::optional<UiEvent> KeyDecoder::pop() noexcept {
     if (!ring_.head().synth && now < db_at_) {
         bool swallowed = false;
         while (!ring_.empty() && !ring_.head().synth) {
-            const proto::KeyCode c = ring_.head().code;
-            if (!swallowed && ring_.size() == 1 && held_make(c) && c == last_seen_)
+            const QueuedKey c = ring_.head();
+            if (!swallowed && ring_.size() == 1 && held_make(c.code) && c.code == last_seen_)
                 break;
             db_pending_ = c;
             (void)ring_.take();
@@ -294,15 +298,15 @@ std::optional<UiEvent> KeyDecoder::pop() noexcept {
 
     std::optional<UiEvent> ev;
     for (;;) {
-        const proto::KeyCode c1 = ring_.head().code;
-        if (ring_.head().synth) {
+        const QueuedKey c1 = ring_.head();
+        if (c1.synth) {
             ev = deliver_(c1, now, true);
-        } else if (c1 != last_seen_) {
+        } else if (c1.code != last_seen_) {
             ev = accept_(c1, now);
         } else {
-            ev = menu_edge_(deliver_(c1, now, false), false);
+            ev = menu_edge_(deliver_(c1, now, false), c1.chord, false);
         }
-        const bool stays = held_make(c1) && ring_.size() == 1;
+        const bool stays = held_make(c1.code) && ring_.size() == 1;
         if (!stays)
             (void)ring_.take();
         if (ev.has_value() || stays || ring_.empty())

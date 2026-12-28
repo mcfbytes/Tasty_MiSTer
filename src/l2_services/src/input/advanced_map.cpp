@@ -240,10 +240,6 @@ std::optional<AdvancedMap> load_advanced_map(
     return *converted;
 }
 
-void AdvancedState::bind(std::optional<AdvancedMap> map) noexcept {
-    bind(std::move(map), std::span<const PackedKeys>{});
-}
-
 void AdvancedState::bind(
     std::optional<AdvancedMap> map,
     std::span<const PackedKeys> wire

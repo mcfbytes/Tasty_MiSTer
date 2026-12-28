@@ -14,7 +14,7 @@ struct NicStatus {
     NicLink link = NicLink::Off;
     bool up = false;
 
-    infra::Tally refused_unmeasured{};
+    infra::Tally refused_unproven{};
     infra::Tally refused_link{};
     infra::Tally start_failures{};
     NicPoll totals{};

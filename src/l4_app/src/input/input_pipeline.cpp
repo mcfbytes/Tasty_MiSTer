@@ -14,7 +14,7 @@ static_assert(
         InputBuild&,
         InputEmit&,
         svc::input::InputService,
-        os::IClock&,
+        const os::IClock&,
         InputDecode::Wiring>,
     "the intended constructor must still exist"
 );
@@ -28,7 +28,7 @@ InputPipeline::InputPipeline(
     InputBuild& build,
     InputEmit& emit,
     svc::input::InputService service,
-    os::IClock& clock,
+    const os::IClock& clock,
     InputDecode::Wiring decode_wiring
 ) noexcept
     : build_(build),
@@ -36,7 +36,7 @@ InputPipeline::InputPipeline(
       service_(std::move(service)),
       decode_(std::move(fds), service_, build.tables(), clock, decode_wiring),
       sample_{
-          infra::OptRef<const InputDecode::CountsCell>{decode_.counts_cell()},
+          infra::OptRef<const InputDecode::CountsCell>{decode_wiring.counts},
           infra::OptRef<const InputEmit::CountsCell>{emit_.counts_cell()},
           infra::OptRef<const InputGatesCell>{decode_wiring.gates}
       } {}

@@ -5,6 +5,10 @@
 #include <optional>
 #include <utility>
 
+#include "infra/seat_owner_diag.h"
+#include "infra/seat_owner_ui.h"
+#include "infra/xthread/demand_status.h"
+
 namespace mister::ui {
 
 bool StatusPort::pump(app::StatusDemand wanted) noexcept {
@@ -66,5 +70,11 @@ bool StatusPort::pending() const noexcept {
         return true;
     return wiring_.services && services_reader_.unread(*wiring_.services);
 }
+
+}
+
+namespace mister::infra::xthread {
+
+template class DemandViewer<app::StatusDemand, seat_owner::Ui, app::HostVitals, seat_owner::Diag>;
 
 }

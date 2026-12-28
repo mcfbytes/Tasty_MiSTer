@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "os/connect/usb_adapter_cycle.h"
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -12,8 +11,10 @@
 #include <string>
 #include <string_view>
 
+#include "infra/errno.h"
 #include "infra/prelude.h"
 #include "infra/unique_fd.h"
+#include "os/dir_walk.h"
 #include "os/write_all.h"
 
 namespace mister::os::connect {
@@ -30,28 +31,26 @@ constexpr std::string_view kAuthorize{"1"};
 }
 
 [[nodiscard]] bool has_adapter(const std::string& dir) noexcept {
-    ::DIR* device = ::opendir(dir.c_str());
-    if (device == nullptr)
+    auto device = DirWalk::open(dir.c_str());
+    if (!device)
         return false;
     bool found = false;
-    while (const ::dirent* iface = ::readdir(device)) {
-        const std::string_view name{iface->d_name};
+    for (auto iface = device->next(); iface && *iface; iface = device->next()) {
+        const std::string_view name = (*iface)->name;
         if (dot_entry(name))
             continue;
         std::string bt = dir;
         bt.append("/").append(name).append("/").append(kBluetoothDir);
-        ::DIR* radio = ::opendir(bt.c_str());
-        if (radio == nullptr)
+        auto radio = DirWalk::open(bt.c_str());
+        if (!radio)
             continue;
-        while (const ::dirent* hci = ::readdir(radio)) {
-            if (std::string_view{hci->d_name}.starts_with(kAdapterPrefix))
+        for (auto hci = radio->next(); hci && *hci; hci = radio->next()) {
+            if ((*hci)->name.starts_with(kAdapterPrefix))
                 found = true;
         }
-        ::closedir(radio);
         if (found)
             break;
     }
-    ::closedir(device);
     return found;
 }
 
@@ -65,15 +64,15 @@ constexpr std::string_view kAuthorize{"1"};
 }
 
 Ex<UsbDeviceCount> UsbAdapterCycle::cycle() const noexcept {
-    ::DIR* root = ::opendir(root_.c_str());
-    if (root == nullptr) {
-        if (errno == ENOENT)
+    auto root = DirWalk::open(root_.c_str());
+    if (!root) {
+        if (root.error().os_errno() == infra::Errno{ENOENT})
             return UsbDeviceCount{};
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+        return std::unexpected(root.error());
     }
     UsbDeviceCount cycled{};
-    while (const ::dirent* entry = ::readdir(root)) {
-        const std::string_view name{entry->d_name};
+    for (auto entry = root->next(); entry && *entry; entry = root->next()) {
+        const std::string_view name = (*entry)->name;
         if (dot_entry(name))
             continue;
         std::string device = root_;
@@ -86,7 +85,6 @@ Ex<UsbDeviceCount> UsbAdapterCycle::cycle() const noexcept {
         (void)write_text(toggle, kAuthorize);
         cycled = cycled.plus_one();
     }
-    ::closedir(root);
     return cycled;
 }
 

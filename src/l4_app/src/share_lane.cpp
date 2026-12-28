@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/share_lane.h"
 
-#include <span>
 #include <utility>
 
 #include "infra/prelude.h"
@@ -12,9 +11,9 @@ void ShareLane::serve() noexcept {
     TASTY_SEAT_BODY(ShareLane);
     if (reader_.take_if_changed(w_.grant, incoming_))
         apply_(incoming_);
-    if (!host_)
+    if (!host_ || !page_)
         return;
-    host_->serve();
+    host_->serve(*page_);
     tally_.served.add();
 }
 
@@ -64,16 +63,17 @@ void ShareLane::open_(const ShareGrant::Open& o) noexcept {
         tally_.refused.add();
         return;
     }
-    auto page = w_.map.map(*region);
-    if (!page) {
+    auto mapped = w_.map.map(*region);
+    if (!mapped) {
         tally_.refused.add();
         return;
     }
-    if (auto bound = host->bind(page->view(0, page->region().len)); !bound) {
+    SharePage page{std::move(*mapped)};
+    if (auto bound = host->bind(page); !bound) {
         tally_.refused.add();
         return;
     }
-    page_.emplace(std::move(*page));
+    page_.emplace(std::move(page));
     host_ = std::move(host);
     poll_ = o.poll;
     tally_.opened.add();
@@ -84,7 +84,6 @@ void ShareLane::close_() noexcept {
     poll_ = infra::kForever;
     if (!host_)
         return;
-    host_->unbind();
     host_.reset();
     page_.reset();
     tally_.closed.add();

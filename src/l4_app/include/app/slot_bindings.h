@@ -14,7 +14,6 @@
 #include "app/core_option_cells.h"
 #include "app/event.h"
 #include "app/interned_file.h"
-#include "app/link_binder.h"
 #include "app/link_encoder.h"
 #include "app/link_op_ctx.h"
 #include "app/link_op_dispatch.h"
@@ -58,6 +57,7 @@
 #include "proto/link_op.h"
 #include "proto/no_block_roles.h"
 #include "proto/link/spi_frame.h"
+#include "proto/link/wire.h"
 #include "proto/storage_channel.h"
 #include "proto/types.h"
 #include "svc/disc/chd_prefetch.h"
@@ -90,7 +90,6 @@ public:
     };
 
     struct Wiring {
-        hal::ISpiTransport& link;
         const os::IClock& clock;
         ICheatApply& cheats;
         LinkRxChannel<SeatTag::Main>& link_rx;
@@ -168,6 +167,7 @@ public:
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const MountCtx& mx) noexcept;
 
     void mount_save_channel(
+        hal::ISpiTransport& link,
         cores::ISaveChannel& channel,
         proto::BlockSlotMask poisoned,
         bool remounts_saves,
@@ -187,6 +187,7 @@ public:
     void bind_core_roles(infra::OptRef<cores::Core> core) noexcept;
 
     [[nodiscard]] Ex<void> apply_bind_slot(
+        hal::ISpiTransport& link,
         proto::SlotIndex slot,
         proto::LinkOp::SlotBind kind,
         proto::FileSize size,
@@ -203,7 +204,7 @@ private:
 
     [[nodiscard]] const os::IClock& clock() const noexcept { return clock_; }
 
-    void unmount_save_channel();
+    void unmount_save_channel(hal::ISpiTransport& link);
 
     void release_channel_slots_(proto::BlockSlotMask mask, proto::BlockSlotMask kept) noexcept;
 
@@ -218,6 +219,7 @@ private:
     [[nodiscard]] proto::FileSize save_extent_of_(proto::SlotIndex slot) const noexcept;
 
     [[nodiscard]] Ex<void> apply_bind_slot_(
+        hal::ISpiTransport& link,
         proto::SlotIndex slot,
         proto::LinkOp::SlotBind kind,
         proto::FileSize size,
@@ -226,6 +228,7 @@ private:
     );
 
     [[nodiscard]] Ex<void> announce_disc_(
+        hal::ISpiTransport& link,
         proto::SlotIndex slot,
         proto::FileSize size,
         proto::IBlockRoles& roles
@@ -293,7 +296,6 @@ private:
         proto::SlotIndex slot
     ) noexcept;
 
-    hal::ISpiTransport& link_;
     const os::IClock& clock_;
 
     ICheatApply& cheats_;

@@ -34,7 +34,9 @@ struct ShareKey {
 
 enum class ShareLockKind : std::uint8_t {};
 enum class ShareFileKind : std::uint8_t {};
+enum class ShareFindKind : std::uint8_t {};
 using ShareLockKey = ShareKey<ShareLockKind>;
 using ShareFileKey = ShareKey<ShareFileKind>;
+using ShareFindKey = ShareKey<ShareFindKind>;
 
 }

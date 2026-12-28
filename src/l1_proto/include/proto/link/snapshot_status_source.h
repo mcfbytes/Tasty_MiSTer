@@ -23,7 +23,10 @@ class SnapshotStatusSource final : public IStatusSource {
 public:
     void bind(infra::OptRef<const StatusSnapshotCell> src, BuildGeneration gen) noexcept;
 
-    [[nodiscard]] Ex<std::optional<StatusRead>> take(StatusChange) noexcept override;
+    [[nodiscard]] Ex<std::optional<StatusRead>> take(
+        hal::ISpiTransport&,
+        StatusChange
+    ) noexcept override;
 
     [[nodiscard]] infra::Tally adopted() const noexcept { return adopted_; }
 

@@ -2,6 +2,7 @@
 #include "svc/input/input_device.h"
 #include "svc/input/analog_reshape.h"
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cerrno>
@@ -12,13 +13,17 @@
 #include <utility>
 
 #include "infra/byte_count.h"
+#include "infra/error.h"
 #include "infra/indexed_array.h"
 #include "infra/prelude.h"
 #include "infra/saturating.h"
 #include "infra/tally.h"
+#include "proto/paddle_pos.h"
+#include "proto/spinner_travel.h"
 #include "input_rules.h"
-#include "input_service_detail.h"
 #include "os/file_create.h"
+#include "svc/input/device_roles.h"
+#include "svc/input/evdev_wheel_motor.h"
 #include "svc/input/jamma_panel.h"
 #include "svc/input/sys_button.h"
 
@@ -57,6 +62,17 @@ OsdCombo::Claim claim_of(
     return OsdCombo::Claim{sys[word] == PackedKeys::lone(code), pressed};
 }
 
+struct LightCode {
+    LockLed led;
+    unsigned code;
+};
+
+constexpr std::array kLightCodes{
+    LightCode{LockLed::Scroll, LED_SCROLLL},
+    LightCode{LockLed::Num, LED_NUML},
+    LightCode{LockLed::Caps, LED_CAPSL}
+};
+
 }
 
 Ex<InputDevice> InputDevice::open(std::string_view devnode) {
@@ -88,10 +104,15 @@ Ex<InputDevice> InputDevice::open(std::string_view devnode) {
         char uniq[32] = {};
         if (const auto got = ev.uniq(uniq))
             dev.facts_.uniq = *got;
+        dev.facts_.accelerometer = ev.has_prop(INPUT_PROP_ACCELEROMETER);
         dev.axes_ = cache_slots(ev);
         dev.key_bits_ = ev.key_codes();
         dev.abs_bits_ = ev.abs_codes();
         dev.rumble_ = RumbleChannel::probe(ev);
+        dev.force_ = ForceChannel::probe(ev);
+        dev.has_lights_ = std::ranges::any_of(kLightCodes, [&ev](const LightCode& l) {
+            return ev.has_led(l.code);
+        });
     }
     dev.ev_ = std::move(ev);
 
@@ -124,22 +145,6 @@ InputDevice::ImpsPromotion InputDevice::promote_imps() noexcept {
     return ImpsPromotion::Promoted;
 }
 
-Ex<InputDevice> InputDevice::adopt(
-    int fd,
-    std::string_view devnode,
-    const DeviceIdentity& id,
-    bool mouse
-) {
-    if (fd < 0)
-        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    InputDevice dev;
-    dev.ev_ = os::Evdev::adopt(UniqueFd{fd});
-    dev.facts_.devname = devnode;
-    dev.facts_.mouse = mouse;
-    dev.facts_.id = id;
-    return dev;
-}
-
 const AxisCal& InputDevice::axis(EvdevCode code) const {
     const auto slot = AxisPosition::of<kAxisCount>(code);
     if (!slot)
@@ -160,17 +165,6 @@ Ex<void> InputDevice::hold_spring(const ff_effect& spring) noexcept {
     return ev_.play(*id);
 }
 
-void InputDevice::replace_axes(const AxisTable& table) noexcept {
-    for (std::size_t row = 0; row < kAxisCount; ++row) {
-        axes_[AxisPosition{row}].cal = table[row];
-    }
-}
-
-StickCal InputDevice::stick_cal(StickIndex stick) const noexcept {
-    const auto s = sticks_.find(stick);
-    return s ? s->cal() : StickCal{};
-}
-
 const SysWords& DeviceMaps::install_sys(const SysWords& words) noexcept {
     sys = words;
     if (packed_word(sys[kSysBtnCntEsc]) == 0)
@@ -184,7 +178,16 @@ std::span<const PackedKeys> DeviceMaps::wire_view() const noexcept {
 }
 
 void InputDevice::install_sys_map(const SysWords& words) noexcept {
-    const SysWords& fixed = maps_.install_sys(words);
+
+    SysWords own = words;
+    if (quirk_traits(facts_.quirk).wheel) {
+        for (const SysButton axis : kSysAxisCluster)
+            own[axis] = PackedKeys{};
+        own[kSysBtnAxisX] = PackedKeys{};
+        own[kSysBtnAxisY] = PackedKeys{};
+    }
+    const SysWords& fixed = maps_.install_sys(own);
+    stick_route_ = StickRoute::of(fixed);
 
     maps_.set_menu(rules::derive_menu_map(fixed, quirk_traits(facts_.quirk).menu_axis_keys));
 }
@@ -244,7 +247,37 @@ Ex<void> InputDevice::set_grabbed(bool on) {
     return {};
 }
 
+void InputDevice::show_lights(LockLeds level) noexcept {
+    if (!has_lights_)
+        return;
+    for (const LightCode& l : kLightCodes)
+        (void)ev_.set_led(l.code, level.contains(l.led));
+}
+
+HostCentring InputDevice::host_centring_(WheelForce strength) const noexcept {
+    return HostCentring{
+        .kind = wheel_centring_of(facts_.id.key()),
+        .spring = spring_,
+        .strength = strength
+    };
+}
+
+void InputDevice::drive_wheel(
+    const proto::user_io::WheelForces& forces,
+    WheelForce strength
+) noexcept {
+    centred_at_ = strength;
+    EvdevWheelMotor motor{ev_};
+    force_.drive(motor, forces, host_centring_(strength));
+}
+
+void InputDevice::release_wheel(WheelForce strength) noexcept {
+    EvdevWheelMotor motor{ev_};
+    force_.release(motor, host_centring_(strength));
+}
+
 bool InputDevice::release_for_handover() noexcept {
+    release_wheel(centred_at_);
     bool ok = rumble_.release(ev_);
     if (grabbed_) {
         ok = ev_.valid() && ev_.grab(false).has_value() && ok;
@@ -290,13 +323,30 @@ void InputDevice::resume_from(const InputDevice& before) noexcept {
     const bool rewritten = engines_.keys.rewrites() || before.engines_.keys.rewrites();
     hold_ = rewritten ? before.hold_.without(kKeyboardKeys) : before.hold_;
     osd_ = before.osd_;
+    touchpad_ = before.touchpad_;
     for (std::size_t row = 0; row < kAxisCount; ++row)
         axes_[AxisPosition{row}].edge = before.axes_[AxisPosition{row}].edge;
     for (const StickIndex s : kSticks) {
         sticks_[s].resume_from(before.sticks_[s]);
         report_.stick[s] = sticks_[s].published;
     }
+
+    if (facts_.quirk == before.facts_.quirk) {
+        engines_.spinner = before.engines_.spinner;
+        engines_.vcs = before.engines_.vcs;
+        engines_.madcatz = before.engines_.madcatz;
+    }
+    if (engines_.joycon && before.engines_.joycon)
+        engines_.joycon->resume_from(*before.engines_.joycon);
     refold_();
+}
+
+void InputDevice::declare_hat() noexcept {
+    for (const EvdevCode axis : {EvdevCode{ABS_HAT0X}, EvdevCode{ABS_HAT0Y}}) {
+        const auto pos = AxisPosition::of<kAxisCount>(axis);
+        if (pos)
+            axes_[*pos].cal = AxisCal{.min = AbsValue{-1}, .max = AbsValue{1}};
+    }
 }
 
 void InputDevice::refold_() noexcept {
@@ -367,9 +417,9 @@ void InputDevice::synth_axis(AxisPosition slot, EvdevCode code, AbsValue value) 
             if (w != PackedKeys{} && w.lo == code)
                 only_max = false;
         }
-        if (value.below_centre_of(cal) && !only_max)
+        if (value.below_centre_of(cal, dpad_threshold_) && !only_max)
             edge = AxisSlot::Edge::low;
-        if (value.above_centre_of(cal))
+        if (value.above_centre_of(cal, dpad_threshold_))
             edge = AxisSlot::Edge::high;
     }
 
@@ -393,6 +443,7 @@ namespace {
 
 struct PersonalityFilter {
     QuirkTraits traits{};
+    bool touchpad_aims = false;
 
     static constexpr EvdevCode kLastDsAxis{40};
 
@@ -412,7 +463,9 @@ struct PersonalityFilter {
         if (code > kLastDsAxis)
             return true;
 
-        return traits.touchpad && (code == EvdevCode{ABS_X} || code == EvdevCode{ABS_Y});
+        return traits.touchpad
+            && !touchpad_aims
+            && (code == EvdevCode{ABS_X} || code == EvdevCode{ABS_Y});
     }
 };
 
@@ -430,30 +483,37 @@ std::int32_t normalize_axis(AbsValue value, const AxisCal& cal, StickReach reach
     return v;
 }
 
-struct StickAxis {
-    StickIndex stick;
-    AnalogXy::Axis axis;
-};
-
 constexpr Deadzone kStickJitter{1};
 
-std::optional<StickAxis> stick_of(EvdevCode code) {
-    if (code == EvdevCode{ABS_X})
-        return StickAxis{kLeftStick, AnalogXy::Axis::X};
-    if (code == EvdevCode{ABS_Y})
-        return StickAxis{kLeftStick, AnalogXy::Axis::Y};
-    if (code == EvdevCode{ABS_RX})
-        return StickAxis{kRightStick, AnalogXy::Axis::X};
-    if (code == EvdevCode{ABS_RY})
-        return StickAxis{kRightStick, AnalogXy::Axis::Y};
-    return std::nullopt;
+constexpr StickAxis kSteering{kLeftStick, AnalogXy::Axis::X};
+constexpr StickAxis kAccelerator{kLeftStick, AnalogXy::Axis::Y};
+constexpr StickAxis kBrake{kRightStick, AnalogXy::Axis::Y};
+constexpr StickAxis kClutch{kRightStick, AnalogXy::Axis::X};
+
 }
 
+EvdevCode InputDevice::named_key_(EvdevCode raw, bool pressed) noexcept {
+    if (facts_.quirk != QuirkId::AtariVcs)
+        return raw;
+    engines_.vcs.note_key(raw, pressed);
+    return VcsStick::button_of(raw);
 }
 
 void InputDevice::decode_key(const input_event& ev) noexcept {
     const bool pressed = ev.value != 0;
-    const EvdevCode key = engines_.keys.translate(EvdevCode{ev.code}, pressed);
+    const EvdevCode raw{ev.code};
+    if (facts_.quirk == QuirkId::MadCatz360 && engines_.madcatz.takes_key(raw, pressed))
+        return;
+    if (engines_.joycon) {
+        engines_.joycon->note_key(raw, pressed);
+        if (const auto hat = engines_.joycon->take_direction(raw, pressed)) {
+            const auto at = AxisPosition::of<kAxisCount>(hat->axis);
+            if (at)
+                synth_axis(*at, hat->axis, hat->value);
+            return;
+        }
+    }
+    const EvdevCode key = engines_.keys.translate(named_key_(raw, pressed), pressed);
     const std::optional<JammaPanel> panel = JammaPanel::of(engines_.role);
     const EvdevCode code = panel ? panel->read(key) : key;
     engines_.gun.note_key(code, pressed);
@@ -473,6 +533,11 @@ void InputDevice::decode_key(const input_event& ev) noexcept {
 }
 
 void InputDevice::decode_rel(const input_event& ev) noexcept {
+
+    if (ev.code == REL_DIAL) {
+        report_.dials = report_.dials.with_spin(proto::SpinnerTravel{ev.value});
+        return;
+    }
     if (ev.code == REL_X)
         report_.motion.dx += ev.value;
     else if (ev.code == REL_Y)
@@ -484,30 +549,126 @@ void InputDevice::decode_rel(const input_event& ev) noexcept {
     report_.mouse_changed = true;
 }
 
+bool InputDevice::takes_dial_axis_(EvdevCode code, AbsValue value) noexcept {
+    if (facts_.quirk == QuirkId::AtariVcs && code == EvdevCode{ABS_RUDDER}) {
+        report_.dials = report_.dials.folded(engines_.vcs.turn(value));
+        return true;
+    }
+    if (facts_.quirk == QuirkId::MadCatz360
+        && code == EvdevCode{ABS_HAT0X}
+        && engines_.madcatz.takes_hat()) {
+        report_.dials = report_.dials.folded(engines_.madcatz.hat(value));
+
+        if (const auto pos = AxisPosition::of<kAxisCount>(code))
+            synth_axis(*pos, code, AbsValue{});
+        return true;
+    }
+    return false;
+}
+
+void InputDevice::note_paddle_(const AxisCal& declared, AbsValue value) noexcept {
+    const auto range = declared.paddle_range();
+    report_.dials = range ? report_.dials.with_paddle(proto::PaddlePos::scaled(value.v, *range))
+                          : report_.dials.with_range_fault();
+}
+
+std::optional<StickAxis> InputDevice::stick_axis_(EvdevCode code) const noexcept {
+    if (engines_.gun.is_gun()) {
+        if (code == EvdevCode{ABS_X})
+            return StickAxis{kLeftStick, AnalogXy::Axis::X};
+        if (code == EvdevCode{ABS_Y})
+            return StickAxis{kLeftStick, AnalogXy::Axis::Y};
+    }
+    return stick_route_.of_code(code);
+}
+
+bool InputDevice::takes_touchpad_axis_(EvdevCode code, AbsValue value) noexcept {
+    if (!touchpad_.brief.on || !of_touchpad_pad())
+        return false;
+    const bool x = code == EvdevCode{ABS_X};
+    if (!x && code != EvdevCode{ABS_Y})
+        return false;
+    if (facts_.quirk != QuirkId::Ds4Touch)
+        return true;
+    const AnalogXy::Axis axis = x ? AnalogXy::Axis::X : AnalogXy::Axis::Y;
+    const AxisCal cal = TouchpadGun::range_of(axis);
+    move_stick_(StickAxis{kLeftStick, axis}, normalize_axis(value, cal, reach_), cal, std::nullopt);
+    return true;
+}
+
+void InputDevice::turn_wheel_(
+    EvdevCode code,
+    AbsValue value,
+    const AxisCal& cal,
+    std::optional<AxisPosition> pos
+) noexcept {
+    const WheelAxes& wheel = engines_.role.wheel;
+    const std::int32_t swing = normalize_axis(value, cal, reach_);
+    if (code == wheel.steer)
+        return move_stick_(kSteering, swing, cal, pos);
+    const std::int32_t pedal = wheel.rest == PedalRest::AtMin ? cal.pedal_at_bottom(value)
+                                                              : cal.pedal_at_top(value);
+    if (wheel.accel == code)
+        return move_stick_(kAccelerator, pedal, cal, pos);
+    if (wheel.brake == code)
+        return move_stick_(kBrake, pedal, cal, pos);
+    if (wheel.clutch == code)
+        return move_stick_(kClutch, pedal, cal, pos);
+    if (wheel.combo != code)
+        return;
+    const bool centred = kStickJitter.swallows(swing < 0 ? -swing : swing);
+    move_stick_(kAccelerator, !centred && swing < 0 ? swing : 0, cal, pos);
+    move_stick_(kBrake, !centred && swing > 0 ? -swing : 0, cal, pos);
+}
+
 void InputDevice::decode_abs(const input_event& ev) noexcept {
     const EvdevCode code{ev.code};
+    const AbsValue sent{ev.value};
+    const AbsValue value = engines_.joycon ? engines_.joycon->oriented(code, sent) : sent;
+    if (takes_dial_axis_(code, value) || takes_touchpad_axis_(code, value))
+        return;
     const auto pos = AxisPosition::of<kAxisCount>(code);
-    const auto sa = stick_of(code);
 
     const AxisCal& declared = pos ? axes_[*pos].cal : kNullAxis;
     const AxisCal cal = engines_.gun.cal_for(code, declared);
-    const AbsValue value{ev.value};
     const GunPoint before = engines_.gun.aim();
     engines_.gun.note_raw(code, value, declared);
     if (engines_.gun.aim() != before)
         report_.gun_aimed = true;
-    if (!sa) {
+    if (quirk_traits(facts_.quirk).wheel) {
+
+        if (declared.spans())
+            turn_wheel_(code, value, cal, pos);
         if (pos)
             synth_axis(*pos, code, value);
         return;
     }
-    const StickIndex stick = sa->stick;
-    const AnalogXy::Axis axis = sa->axis;
-    StickState& st = sticks_[stick];
+    const std::optional<StickAxis> at = stick_axis_(code);
+    if (!at) {
+        if (code == EvdevCode{ABS_WHEEL})
+            note_paddle_(declared, value);
+        if (pos)
+            synth_axis(*pos, code, value);
+        return;
+    }
 
     const std::int32_t norm = normalize_axis(value, cal, reach_);
     const bool jitter = kStickJitter.swallows(norm < 0 ? -norm : norm);
     const std::int32_t v = jitter && quirk_traits(facts_.quirk).stick_arm ? 0 : norm;
+    move_stick_(*at, v, cal, pos);
+
+    if (pos)
+        synth_axis(*pos, code, value);
+}
+
+void InputDevice::move_stick_(
+    StickAxis at,
+    std::int32_t v,
+    const AxisCal& cal,
+    std::optional<AxisPosition> pos
+) noexcept {
+    const auto [stick, axis] = at;
+    StickState& st = sticks_[stick];
     st.raw = axis == AnalogXy::Axis::X ? AnalogXy{v, st.raw.y} : AnalogXy{st.raw.x, v};
 
     st.learn(rules::is_diagonal(st.raw));
@@ -532,21 +693,28 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
         st.published = xy;
     }
     report_.stick[stick] = xy;
-
-    if (pos)
-        synth_axis(*pos, code, value);
 }
 
 void InputDevice::decode_mousedev(const MousedevPacket& packet) noexcept {
     const QuirkId quirk = facts_.quirk;
     if (quirk == QuirkId::TouchGun)
         return;
+    if (touchpad_.brief.on && of_touchpad_pad()) {
+
+        report_.mouse_changed = report_.mouse_buttons != proto::MouseButtons{};
+        report_.mouse_buttons = proto::MouseButtons{};
+        return;
+    }
     const MouseMotion m = packet.motion;
     report_.motion.dx += m.dx;
     report_.motion.dy += m.dy;
     report_.motion.wheel += m.wheel;
-    if (quirk == QuirkId::Mssp)
+    if (quirk == QuirkId::Mssp) {
+        if (const auto down = engines_.spinner.button_edge(packet.buttons))
+            push_key_edge(kDialButton, *down);
+        report_.dials = report_.dials.folded(engines_.spinner.turn(m, facts_.spinner_prediv));
         return;
+    }
     report_.mouse_buttons = packet.buttons;
     report_.mouse_changed = true;
 }
@@ -589,6 +757,8 @@ Ex<infra::Tally> InputDevice::drain_mousedev() {
             break;
     }
     mouse_buttons_ = report_.mouse_buttons;
+    if (quirk_traits(facts_.quirk).pdsp)
+        close_drain_();
     return decoded;
 }
 
@@ -603,11 +773,14 @@ Ex<infra::Tally> InputDevice::drain() {
 
     for (const StickIndex i : kSticks)
         report_.stick[i] = sticks_[i].published;
+    keys_changed_ = false;
     if (facts_.mouse)
         return drain_mousedev();
     infra::Tally decoded{};
-    keys_changed_ = false;
-    const PersonalityFilter filter{quirk_traits(facts_.quirk)};
+    const PersonalityFilter filter{
+        .traits = quirk_traits(facts_.quirk),
+        .touchpad_aims = touchpad_.aims()
+    };
 
     struct input_event evs[32];
     bool more = true;
@@ -635,6 +808,8 @@ Ex<infra::Tally> InputDevice::drain() {
             decoded.add();
             if (ev.type == EV_KEY)
                 held_at_open_ = held_at_open_.without_or_unchanged(EvdevCode{ev.code});
+            if (filter.traits.touchpad && ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID)
+                touchpad_.touched = ev.value >= 0;
 
             if (filter.drops(ev)) {
                 if (report_.quirk_drops != 0xFFFFu)
@@ -658,6 +833,11 @@ Ex<infra::Tally> InputDevice::drain() {
     }
 
     mouse_buttons_ = report_.mouse_buttons;
+    close_drain_();
+    return decoded;
+}
+
+void InputDevice::close_drain_() noexcept {
     if (keys_changed_ && maps_.wire_present()) {
 
         const JoyMask now = rules::mask_for(*maps_.wire, hold_.for_core());
@@ -672,7 +852,6 @@ Ex<infra::Tally> InputDevice::drain() {
     }
     report_.own_keys = report_.keys.count();
     engines_.advanced.evaluate(hold_.for_core(), report_);
-    return decoded;
 }
 
 }

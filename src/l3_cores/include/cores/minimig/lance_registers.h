@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "cores/minimig/a2065_command.h"
 #include "cores/minimig/a2065_window.h"
 #include "cores/minimig/lance_bits.h"
 #include "cores/minimig/lance_csr.h"
+#include "cores/minimig/lance_event_marks.h"
 #include "cores/minimig/lance_events.h"
 #include "cores/minimig/lance_filter.h"
 #include "cores/minimig/lance_ring.h"
@@ -29,7 +31,7 @@ public:
 
     void select(LanceWord rap) noexcept { rap_ = LanceCsr::selected(rap); }
 
-    void write(LanceWord v) noexcept;
+    void write(LanceWord v, A2065CommandSeq at) noexcept;
 
     void rethink() noexcept;
 
@@ -63,12 +65,16 @@ public:
 
     [[nodiscard]] LanceRing& tx() noexcept { return tx_; }
 
+    [[nodiscard]] LanceHandedSlots& rx_handed() noexcept { return handed_; }
+
     [[nodiscard]] const svc::MacAddress& station() const noexcept { return station_; }
 
     void set_station(svc::MacAddress station) noexcept { station_ = station; }
 
 private:
-    void write_status_(LanceWord v) noexcept;
+    void write_status_(LanceWord v, A2065CommandSeq at) noexcept;
+
+    void raise_idon_(A2065CommandSeq at) noexcept;
 
     void init_() noexcept;
 
@@ -85,6 +91,8 @@ private:
     LanceFilter filter_{};
     LanceRing rx_{};
     LanceRing tx_{};
+    LanceHandedSlots handed_{};
+    LanceEventMarks marks_{};
     svc::MacAddress station_{};
 };
 

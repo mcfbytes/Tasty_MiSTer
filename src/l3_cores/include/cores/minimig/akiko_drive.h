@@ -247,6 +247,8 @@ private:
     [[nodiscard]] SavePath save_file_() const noexcept;
     [[nodiscard]] bool save_(std::string_view path, std::span<const std::byte> image) noexcept;
 
+    void reload_after_a_reset_() noexcept;
+
     [[nodiscard]] proto::DiskAct written_(proto::DiskAct act) noexcept;
 
     const svc::Vfs& vfs_;
@@ -282,6 +284,7 @@ private:
     Instant commands_held_to_{};
     std::optional<GuestResets> resets_seen_{};
     bool counts_resets_ = false;
+    bool reloading_ = false;
 
     infra::FixedRing<Command, kQueued> commands_{};
     std::optional<akiko::SectorCounter> counter_{};

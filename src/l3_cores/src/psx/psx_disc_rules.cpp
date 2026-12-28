@@ -5,9 +5,11 @@
 #include <cstring>
 #include <string_view>
 
-#include "cores/psx/psx_core.h"
+#include "cores/psx/psx_game_id.h"
 #include "cores/psx/psx_sector_map.h"
 #include "infra/byte_view.h"
+#include "svc/disc/disc_ask.h"
+#include "svc/disc/disc_reader.h"
 #include "svc/disc/track.h"
 
 namespace mister::cores::psx {

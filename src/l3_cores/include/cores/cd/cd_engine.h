@@ -15,6 +15,7 @@
 #include "cores/cd/cd_engine_stats.h"
 #include "cores/cd/cd_profile.h"
 #include "cores/cd/cd_tick_periods.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/core_window.h"
 #include "cores/types.h"
 #include "infra/error.h"
@@ -22,7 +23,9 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
-#include "svc/disc/disc_read_service.h"
+#include "proto/aux_value.h"
+#include "proto/link_op.h"
+#include "svc/disc/disc_geometry.h"
 #include "svc/types.h"
 
 namespace mister::cores::cd {
@@ -72,7 +75,7 @@ public:
 
     void set_region(bool region) noexcept { do_set_region(region); }
 
-    void notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept;
+    void notify_disc(bool loaded, LentDisc& disc) noexcept;
 
     bool streaming(const svc::disc::DiscGeometry& geom) const noexcept {
         return do_streaming(geom);
@@ -116,16 +119,20 @@ public:
         return do_drive_view(geom);
     }
 
-    [[nodiscard]] Ex<std::span<const std::byte>> disc_descriptor(
+    struct DiscDescriptor {
+        std::span<const std::byte> bytes{};
+        proto::AuxValue at{};
+    };
+
+    [[nodiscard]] Ex<DiscDescriptor> disc_descriptor(
         std::span<std::byte, kMaxDescriptorBytes> out,
-        const svc::disc::DiscGeometry& geom
+        LentDisc& disc,
+        const proto::LinkOp::StageDiscPayload& facts
     ) {
-        return do_disc_descriptor(out, geom);
+        return do_disc_descriptor(out, disc, facts);
     }
 
-    [[nodiscard]] bool descriptor_ready(const svc::disc::DiscGeometry& geom) {
-        return do_descriptor_ready(geom);
-    }
+    [[nodiscard]] bool descriptor_ready(LentDisc& disc) { return do_descriptor_ready(disc); }
 
 protected:
     CdEngine(const CdTickPeriods& ticks, const os::IClock& c, std::uint8_t req_seed)
@@ -144,7 +151,7 @@ protected:
 private:
     [[nodiscard]] virtual Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) = 0;
     [[nodiscard]] virtual Ex<void> do_tick(CdDialectPorts& p) = 0;
-    virtual void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept = 0;
+    virtual void do_notify_disc(bool loaded, LentDisc& disc) noexcept = 0;
     virtual void do_reset_machine() noexcept = 0;
     virtual bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept = 0;
     virtual DriveView do_drive_view(const svc::disc::DiscGeometry& geom) const noexcept = 0;
@@ -158,14 +165,15 @@ private:
 
     virtual void do_set_region(bool) noexcept {}
 
-    [[nodiscard]] virtual Ex<std::span<const std::byte>> do_disc_descriptor(
+    [[nodiscard]] virtual Ex<DiscDescriptor> do_disc_descriptor(
         std::span<std::byte, kMaxDescriptorBytes>,
-        const svc::disc::DiscGeometry&
+        LentDisc&,
+        const proto::LinkOp::StageDiscPayload&
     ) {
-        return std::span<const std::byte>{};
+        return DiscDescriptor{};
     }
 
-    [[nodiscard]] virtual bool do_descriptor_ready(const svc::disc::DiscGeometry&) { return true; }
+    [[nodiscard]] virtual bool do_descriptor_ready(LentDisc&) { return true; }
 
     [[nodiscard]] virtual bool do_cart_load_ejects() const noexcept { return false; }
 
@@ -177,7 +185,6 @@ private:
 
 std::unique_ptr<CdEngine> make_cd_engine(
     const CdProfile& profile,
-    svc::disc::DiscReadService& disc,
     const os::IClock& clock,
     infra::OptRef<ICoreWindow> window = {}
 );

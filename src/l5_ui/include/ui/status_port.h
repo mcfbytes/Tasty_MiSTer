@@ -15,6 +15,9 @@
 #include "app/video_pump_stats.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/seat_owner_diag.h"
+#include "infra/seat_owner_ui.h"
+#include "infra/xthread/demand_status.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/types.h"
 
@@ -114,4 +117,13 @@ private:
     bool restart_owed_ = false;
 };
 
+}
+
+namespace mister::infra::xthread {
+
+extern template class DemandViewer<
+    app::StatusDemand,
+    seat_owner::Ui,
+    app::HostVitals,
+    seat_owner::Diag>;
 }

@@ -40,6 +40,8 @@ struct LinkEvent {
         RebootQuiesced,
         PolledWord,
         FrameReply,
+        KeyboardLeds,
+        PolledFrame,
         kCount,
     };
     static constexpr std::size_t kStore = 12;
@@ -172,6 +174,20 @@ struct LinkEvent {
         std::uint8_t pad_[2]{};
     };
 
+    struct KeyboardLeds {
+        static constexpr Kind kKind = Kind::KeyboardLeds;
+        hal::LinkWord word{};
+    };
+
+    struct PolledFrame {
+        static constexpr Kind kKind = Kind::PolledFrame;
+        static constexpr std::size_t kWords = 4;
+        user_io::PollShape shape{};
+        PollParam param{};
+        std::array<hal::LinkWord, kWords> words{};
+        BindGeneration bind_gen{};
+    };
+
     using Alternatives = std::tuple<
         ReadyEdge,
         ButtonLevel,
@@ -187,7 +203,9 @@ struct LinkEvent {
         StartRefused,
         RebootQuiesced,
         PolledWord,
-        FrameReply>;
+        FrameReply,
+        KeyboardLeds,
+        PolledFrame>;
     Kind kind = Kind::ReadyEdge;
     std::uint8_t pad_[3]{};
     alignas(4) std::array<std::byte, kStore> store{};
@@ -195,7 +213,11 @@ struct LinkEvent {
 
 static_assert(infra::MessageSum<LinkEvent> && infra::alternatives_are_total<LinkEvent>());
 static_assert(sizeof(LinkEvent) == 16 && alignof(LinkEvent) == 4);
-static_assert(infra::ordinal(LinkEvent::Kind::kCount) == 15);
+static_assert(infra::ordinal(LinkEvent::Kind::kCount) == 17);
+static_assert(
+    sizeof(LinkEvent::PolledFrame) == LinkEvent::kStore,
+    "PolledFrame: shape@0 param@1 words@2 bind_gen@10, the store exactly"
+);
 static_assert(
     sizeof(LinkEvent::FrameReply) == 12 && alignof(LinkEvent::FrameReply) == 4,
     "FrameReply: window@0 fails@1 word@2 bind_gen@4 pad_@6 gen@8, no hole"

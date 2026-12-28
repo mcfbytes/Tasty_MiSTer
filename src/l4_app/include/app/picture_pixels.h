@@ -65,15 +65,6 @@ struct PicturePixels {
         return static_cast<T>(v);
     }
 
-private:
-    friend class HpsFramebuffer;
-
-    [[nodiscard]] constexpr int clamp_side(int requested, int floor) const noexcept {
-        return requested < floor || requested > static_cast<int>(v) ? static_cast<int>(v)
-                                                                    : requested;
-    }
-
-public:
     [[nodiscard]] constexpr PixelIndex last_index() const noexcept {
         return PixelIndex{static_cast<std::uint32_t>(v) - 1u};
     }

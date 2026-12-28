@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hal/scaler_buffers.h"
 
+#include "hal/aperture_span.h"
 #include "hal/board_regions.h"
 #include "hal/fpga_memory.h"
 
+#include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 
@@ -46,12 +49,6 @@ std::optional<Ex<ScalerBuffers>> ScalerBuffers::of_board(
     return std::nullopt;
 }
 
-ScalerBuffers ScalerBuffers::borrow(std::span<std::byte> backing) {
-    return ScalerBuffers{
-        FpgaMemory::borrow(backing, PhysRegion{os::PhysAddr{0}, backing.size(), "scaler-triple"})
-    };
-}
-
 Ex<ScalerHeader> ScalerBuffers::header(std::size_t off) const {
     std::byte raw[ScalerHeader::kBytes]{};
     if (auto r = mem_.read_at(off, std::span<std::byte>(raw)); !r)
@@ -59,19 +56,20 @@ Ex<ScalerHeader> ScalerBuffers::header(std::size_t off) const {
     return ScalerHeader::decode(std::span<const std::byte, ScalerHeader::kBytes>(raw));
 }
 
-Ex<void> ScalerBuffers::copy(std::size_t off, std::span<std::byte> dst) {
+Ex<void> ScalerBuffers::copy(std::size_t off, std::span<std::byte> dst) const {
     if (!span_fits(off, dst.size(), len()))
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), 0});
     if (dst.empty())
         return {};
-    copy_wide(dst, mem_.view(off, dst.size()));
+    copy_wide(dst, mem_.lend(infra::ByteOffset{off}, infra::ByteCount{dst.size()}));
     return {};
 }
 
-void copy_wide(std::span<std::byte> dst, std::span<const std::byte> src) noexcept {
-    if (src.size() > dst.size()) {
+namespace {
+
+void copy_blocks(std::span<std::byte> dst, std::span<const std::byte> src) noexcept {
+    if (src.size() > dst.size())
         fatal(Error{Errc::slot_range, ERR_SITE(), 0}, "hal::copy_wide past the destination span");
-    }
     std::byte* out = dst.data();
     const std::byte* in = src.data();
     std::size_t n = src.size();
@@ -122,6 +120,16 @@ void copy_wide(std::span<std::byte> dst, std::span<const std::byte> src) noexcep
         }
     }
     std::memcpy(out, in, n);
+}
+
+}
+
+void copy_wide(std::span<std::byte> dst, ApertureSpan src) noexcept {
+    copy_blocks(dst, {src.base_, src.len_});
+}
+
+void copy_wide(ApertureSpan dst, std::span<const std::byte> src) noexcept {
+    copy_blocks({dst.base_, dst.len_}, src);
 }
 
 }

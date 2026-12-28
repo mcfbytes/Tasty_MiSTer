@@ -10,6 +10,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "child_spawn.h"
@@ -24,15 +25,6 @@ int open_pidfd(::pid_t pid) noexcept {
 
 std::unexpected<Error> os_error(infra::ErrorSite site, int e) {
     return std::unexpected(infra::errno_error(Errc::os, site, e));
-}
-
-std::vector<char*> terminated(std::span<const char* const> v) {
-    std::vector<char*> out;
-    out.reserve(v.size() + 1);
-    for (const char* s : v)
-        out.push_back(const_cast<char*>(s));
-    out.push_back(nullptr);
-    return out;
 }
 
 struct SpawnObjects {
@@ -116,6 +108,13 @@ int add_file_actions(
 
 }
 
+std::vector<const char*> inherited_env() {
+    std::vector<const char*> envp;
+    for (char** e = environ; e != nullptr && *e != nullptr; ++e)
+        envp.push_back(*e);
+    return envp;
+}
+
 Ex<ChildProcess> ChildProcess::spawn(
     const ChildProcessSpec& spec,
     infra::OptRef<const infra::UniqueFd> output
@@ -133,14 +132,14 @@ Ex<ChildProcess> ChildProcess::spawn(
     if (!o.attr.ok())
         return std::unexpected(o.attr.error());
 
-    std::vector<char*> argv = terminated(spec.argv);
-    std::vector<char*> envp = terminated(spec.envp);
+    std::vector<char*> argv = detail::terminated(spec.argv);
+    std::vector<char*> envp = detail::terminated(spec.envp);
     ::pid_t pid = -1;
     if (const int rc = ::posix_spawn(&pid, argv[0], &o.fa, o.attr.get(), argv.data(), envp.data()))
         return os_error(ERR_SITE(), rc);
 
-    const int pidfd = open_pidfd(pid);
-    if (pidfd < 0) {
+    infra::UniqueFd pidfd{open_pidfd(pid)};
+    if (!pidfd.valid()) {
         const int e = errno;
         (void)::kill(pid, SIGKILL);
         int st = 0;
@@ -148,21 +147,18 @@ Ex<ChildProcess> ChildProcess::spawn(
         }
         return os_error(ERR_SITE(), e);
     }
-    return ChildProcess{pid, pidfd};
+    return ChildProcess{pid, std::move(pidfd)};
 }
 
-ChildProcess::ChildProcess(ChildProcess&& o) noexcept : pid_(o.pid_), pidfd_(o.pidfd_) {
-    o.pid_ = -1;
-    o.pidfd_ = -1;
-}
+ChildProcess::ChildProcess(ChildProcess&& o) noexcept
+    : pid_(std::exchange(o.pid_, -1)),
+      pidfd_(std::move(o.pidfd_)) {}
 
 ChildProcess& ChildProcess::operator=(ChildProcess&& o) noexcept {
     if (this != &o) {
         release_();
-        pid_ = o.pid_;
-        pidfd_ = o.pidfd_;
-        o.pid_ = -1;
-        o.pidfd_ = -1;
+        pid_ = std::exchange(o.pid_, -1);
+        pidfd_ = std::move(o.pidfd_);
     }
     return *this;
 }
@@ -180,10 +176,7 @@ void ChildProcess::release_() noexcept {
         }
         pid_ = -1;
     }
-    if (pidfd_ >= 0) {
-        (void)::close(pidfd_);
-        pidfd_ = -1;
-    }
+    pidfd_.reset();
 }
 
 Ex<void> ChildProcess::signal(int sig) noexcept {
@@ -216,10 +209,7 @@ ChildProcessExit ChildProcessExit::from_wait_status(WaitStatus status) noexcept 
 }
 
 void ChildProcess::abandon() noexcept {
-    if (pidfd_ >= 0) {
-        (void)::close(pidfd_);
-        pidfd_ = -1;
-    }
+    pidfd_.reset();
     pid_ = -1;
 }
 
@@ -234,10 +224,7 @@ std::optional<ChildProcessExit> ChildProcess::try_reap() noexcept {
     if (r == 0)
         return std::nullopt;
     pid_ = -1;
-    if (pidfd_ >= 0) {
-        (void)::close(pidfd_);
-        pidfd_ = -1;
-    }
+    pidfd_.reset();
     if (r < 0)
         return ChildProcessExit::failed();
     return ChildProcessExit::from_wait_status(ChildProcessExit::WaitStatus{st});

@@ -4,9 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "app/crt_console.h"
 #include "app/fb_shrink.h"
 #include "app/fb_tenancy.h"
 #include "app/fb_view.h"
@@ -58,6 +60,10 @@ public:
 
     void set_shrink(FbShrink shrink) noexcept { shrink_ = shrink; }
 
+    void set_crt_console(std::optional<CrtConsole> console) noexcept { crt_console_ = console; }
+
+    [[nodiscard]] std::optional<CrtConsole> crt_console() const noexcept { return crt_console_; }
+
     [[nodiscard]] Ex<FbLease> raise(FbTenant who) noexcept;
 
     [[nodiscard]] Ex<FbLease> raise_view(FbTenant who, const FbView& view) noexcept;
@@ -71,6 +77,10 @@ public:
     [[nodiscard]] bool raised() const noexcept { return tenancy_.claimed(); }
 
     [[nodiscard]] bool held() const noexcept { return tenancy_.held(); }
+
+    [[nodiscard]] bool shows_console() const noexcept {
+        return tenancy_.shown_full_by(FbTenant::Terminal);
+    }
 
     [[nodiscard]] bool holds(const FbLease& lease) const noexcept { return tenancy_.holds(lease); }
 
@@ -98,6 +108,7 @@ private:
     hal::PhysRegion fb_;
     std::string mode_param_;
     FbShrink shrink_{};
+    std::optional<CrtConsole> crt_console_{};
     FbView picture_{};
     FbTenancy tenancy_{};
     infra::Tally refused_{};

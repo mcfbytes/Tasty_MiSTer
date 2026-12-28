@@ -32,6 +32,11 @@ struct DbMap {
     MapOrigin origin = MapOrigin::Database;
 };
 
+struct CoreNames {
+    std::string_view core{};
+    std::string_view conf{};
+};
+
 class ControllerDb {
     TASTY_SEAT_RESIDENT(Diag);
 
@@ -42,11 +47,12 @@ public:
 
     [[nodiscard]] static ControllerGuid guid_of(const InputDevice& d) noexcept;
 
-    [[nodiscard]] std::optional<DbMap> lookup(const InputDevice& d);
+    [[nodiscard]] std::optional<DbMap> lookup(const InputDevice& d, CoreNames names = {});
 
     [[nodiscard]] static std::optional<SysWords> decode(
         std::string_view line,
-        const DeviceIndexMaps& numbering
+        const DeviceIndexMaps& numbering,
+        CoreNames names = {}
     );
 
     static constexpr std::size_t kCached = 6;
@@ -69,13 +75,19 @@ private:
 
     [[nodiscard]] static std::optional<Match> first_binding_(
         const Cached& c,
-        const DeviceIndexMaps& numbering
+        const DeviceIndexMaps& numbering,
+        CoreNames names
     );
 
-    [[nodiscard]] std::optional<Match> match_(const InputDevice& d);
+    [[nodiscard]] std::optional<Match> match_(const InputDevice& d, CoreNames names);
+
+    void keep_for_(CoreNames names) noexcept;
 
     infra::OptRef<const Vfs> vfs_{};
     std::array<std::optional<Cached>, kCached> cache_{};
+    static constexpr std::size_t kNameCap = 64;
+    FixedStr<kNameCap, StrFit::Clip> cached_core_{};
+    FixedStr<kNameCap, StrFit::Clip> cached_conf_{};
 };
 
 }

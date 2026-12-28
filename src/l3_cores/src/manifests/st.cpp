@@ -243,8 +243,9 @@ static_assert(
 );
 
 static_assert(
-    kStOptionRows.size() == 43 && kStOptionRows.size() <= kMaxOptionRows,
-    "menu.cpp:4627-4661 writes 15 rows before Exit and :4813-4897 writes 20 before "
+    kStOptionRows.size() == 44 && kStOptionRows.size() <= kMaxOptionRows,
+    "menu.cpp:4627-4661 writes 15 rows before Exit and :4813-4897, with stock 8482082's "
+    "Border, writes 21 before "
     "Back, separators included; Exit and Back are the page frame, not rows; "
     ":5188-5380 draws the MT32-pi page's 8"
 );
@@ -285,10 +286,10 @@ constexpr std::size_t st_rows_on(proto::SubmenuNo page) noexcept {
 
 static_assert(
     st_rows_on(kStMainPage) == 15
-        && st_rows_on(kStConfigPage) == 20
+        && st_rows_on(kStConfigPage) == 21
         && st_rows_on(kStMt32Page) == 8,
     "menu.cpp:4629 menumask 0xeff = 11 selectable rows + Exit, and 4 separators; "
-    ":4814 menumask 0x1fffb = 15 selectable rows + Back, and 5 separators; :5192 "
+    ":4814 menumask 0x3fffb (8482082) = 16 selectable rows + Back, and 5 separators; :5192 "
     "menumask 0x7F = 5 field rows, the notes act and Back, and 2 separators"
 );
 static_assert(
@@ -317,11 +318,12 @@ static_assert(
         && st_row(st::StOption::Screen) == 25
         && st_row(st::StOption::Mono60) == 26
         && st_row(st::StOption::VideoCrop) == 27
-        && st_row(st::StOption::Scale) == 28
-        && st_row(st::StOption::Scanlines) == 29
-        && st_row(st::StOption::Dongle) == 31
-        && st_row(st::StOption::YmAudio) == 33,
-    "menu.cpp:4824-4895: the config page's row ORDER"
+        && st_row(st::StOption::Border) == 28
+        && st_row(st::StOption::Scale) == 29
+        && st_row(st::StOption::Scanlines) == 30
+        && st_row(st::StOption::Dongle) == 32
+        && st_row(st::StOption::YmAudio) == 34,
+    "menu.cpp:4824-4895 and stock 8482082: the config page's row ORDER"
 );
 static_assert(
     cycle_of(st::StOption::WriteProtect).bits == proto::BitField{proto::StatusBit{6}, 2}
@@ -360,7 +362,14 @@ static_assert(
     cycle_of(st::StOption::Scale).word == kStExtCtrl
         && cycle_of(st::StOption::Scale).bits == proto::BitField{proto::StatusBit{11}, 2}
         && cycle_of(st::StOption::Scale).values.size() == 4,
-    "menu.cpp:4876,:5020-5021: config_scale[(ext >> 11) & 3], the ONLY ext_ctrl row"
+    "menu.cpp:4876,:5020-5021: config_scale[(ext >> 11) & 3], in the extension word"
+);
+static_assert(
+    cycle_of(st::StOption::Border).word == kStExtCtrl
+        && cycle_of(st::StOption::Border).bits == proto::BitField{proto::StatusBit{13}, 1}
+        && cycle_of(st::StOption::Border).values.size() == 2
+        && cycle_of(st::StOption::Border).values[0] == "Yes",
+    "stock 8482082: ext bit 13 (0x2000) set reads No, clear reads Yes"
 );
 static_assert(
     file_of(st::StOption::FloppyA).slot == IoIndex{0}
@@ -408,12 +417,12 @@ static_assert(
     "menu.cpp:4927 is the ONLY ST browse opened with SCANO_UMOUNT"
 );
 static_assert(
-    st_row(st::StOption::Mt32Use) == 35
-        && st_row(st::StOption::Mt32Info) == 36
-        && st_row(st::StOption::Mt32Synth) == 38
-        && st_row(st::StOption::Mt32Rom) == 39
-        && st_row(st::StOption::Mt32Font) == 40
-        && st_row(st::StOption::Mt32Notes) == 42,
+    st_row(st::StOption::Mt32Use) == 36
+        && st_row(st::StOption::Mt32Info) == 37
+        && st_row(st::StOption::Mt32Synth) == 39
+        && st_row(st::StOption::Mt32Rom) == 40
+        && st_row(st::StOption::Mt32Font) == 41
+        && st_row(st::StOption::Mt32Notes) == 43,
     "menu.cpp:5188-5278: use, info, a gap, the three defaults, a gap, the notes act"
 );
 static_assert(

@@ -33,6 +33,8 @@ public:
 
     void on_hosted_front_end_loaded(const svc::ConfigSnapshot& in_force, std::string_view path);
 
+    void keep_loaded_core(std::string_view path);
+
     void on_core_loaded(const svc::ConfigSnapshot& in_force, std::string_view path);
 
     void decline_offer() noexcept {

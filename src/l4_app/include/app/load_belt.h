@@ -20,6 +20,7 @@
 #include "app/rung_mask.h"
 #include "app/rung_rows.h"
 #include "cores/ladder_host.h"
+#include "cores/load_notice.h"
 #include "cores/mount_status.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -89,6 +90,13 @@ public:
         os::Deadline due = os::Deadline::immediate();
     };
 
+    struct PiecesGate {
+        proto::ActKey key{};
+        os::Deadline due = os::Deadline::immediate();
+    };
+
+    static constexpr std::chrono::seconds kServantSettleBound{5};
+
     class Host {
     public:
         virtual void step_held(RungSlot slot) = 0;
@@ -98,12 +106,16 @@ public:
 
         virtual void content_failed(Errc why) = 0;
 
+        virtual void rest_ended() = 0;
+
         virtual void addons_closed() = 0;
 
         virtual void last_piece_sent(FileTxPieces& pieces) = 0;
 
         virtual void manifest_failed(Errc why) = 0;
         virtual void manifest_done() = 0;
+
+        [[nodiscard]] virtual proto::BindGeneration conf_gen() const noexcept = 0;
 
     protected:
         Host() = default;
@@ -124,6 +136,8 @@ public:
     void offer(LoadWalk&& w, proto::ActKey gen);
     void hold(const SaveStateHold& h);
 
+    void gate(const PiecesGate& g);
+
     void refuse_walk(proto::ActKey gen) noexcept;
 
     void step(Host& host, cores::ILadderHost& ladder);
@@ -134,6 +148,10 @@ public:
 
     [[nodiscard]] infra::OptRef<const SaveStateHold> savestate_hold() const noexcept;
     [[nodiscard]] std::optional<SaveStateHold> take_savestate_hold() noexcept;
+    [[nodiscard]] infra::OptRef<const PiecesGate> pieces_gate() const noexcept;
+    void open_gate() noexcept;
+
+    void refuse_gated(Host& host);
     [[nodiscard]] bool addons_after_owed() const noexcept;
     void promote_addons_after() noexcept;
 
@@ -171,6 +189,8 @@ private:
 
     void settle_(RungSlot slot, Rung::Pass pass, Host& host);
     void close_addons_(Rung::Pass pass, Host& host);
+
+    [[nodiscard]] bool tell_(cores::LoadNotice notice, const Host& host) noexcept;
     void close_pieces_(Rung::Pass pass, Host& host);
     void close_load_(Rung::Pass pass, Host& host);
     void close_manifest_(Rung::Pass pass, Host& host);
@@ -182,6 +202,7 @@ private:
     std::optional<AddonSend> addons_after_{};
     std::optional<SaveStateHold> ss_hold_{};
     std::optional<FileTxPieces> pieces_{};
+    std::optional<PiecesGate> gate_{};
     std::optional<LoadLadder> load_{};
     std::optional<ManifestLadder> manifest_{};
     std::optional<LoadWalk> walk_{};

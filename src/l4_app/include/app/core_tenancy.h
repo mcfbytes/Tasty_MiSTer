@@ -90,9 +90,18 @@ public:
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
-    [[nodiscard]] Ex<void> adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx& cx);
+    [[nodiscard]] Ex<void> adopt(
+        proto::link::Wire& wire,
+        const proto::LinkOp::AdoptCore& a,
+        const TenancyCtx& cx
+    );
 
-    void drop(LogInstant t0, proto::BlockSlotMask channel_borrows, const TenancyCtx& cx);
+    void drop(
+        proto::link::Wire& wire,
+        LogInstant t0,
+        proto::BlockSlotMask channel_borrows,
+        const TenancyCtx& cx
+    );
 
     void settle_retire(RetireEnd end, const TenancyCtx& cx) noexcept;
 

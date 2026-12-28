@@ -25,6 +25,7 @@
 #include "infra/index_set.h"
 #include "infra/json_out.h"
 #include "infra/niche.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
@@ -420,6 +421,13 @@ struct DeviceSlot {
         return DeviceSlot{static_cast<std::uint8_t>(i)};
     }
 
+    template <class Device>
+    [[nodiscard]] constexpr infra::OptRef<Device> among(std::span<Device> devices) const noexcept {
+        if (v >= devices.size())
+            return {};
+        return infra::OptRef<Device>{devices[v]};
+    }
+
     friend constexpr bool operator==(DeviceSlot, DeviceSlot) = default;
 };
 
@@ -578,6 +586,10 @@ struct Crc32 {
 
     constexpr void store_le32(std::span<std::byte, 4> dst) const noexcept {
         infra::store_le<std::uint32_t>(dst, v);
+    }
+
+    [[nodiscard]] infra::HexText text() const noexcept {
+        return infra::HexText::zero_padded(v, infra::HexCase::Upper);
     }
 
     friend constexpr bool operator==(Crc32, Crc32) = default;

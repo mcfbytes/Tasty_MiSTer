@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 
 namespace mister::cores::zx81 {
 
@@ -13,7 +13,7 @@ struct CodeCount {
 
     [[nodiscard]] static constexpr CodeCount of_text(std::string_view decimal) noexcept {
         constexpr int kMost = 128;
-        const int quantity = stock_scan::scan_atoi(decimal);
+        const int quantity = infra::stock_scan::scan_atoi(decimal);
         if (quantity < 1)
             return CodeCount{};
         return CodeCount{static_cast<std::uint8_t>(quantity > kMost ? kMost : quantity)};

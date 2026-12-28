@@ -3,10 +3,10 @@
 
 #include <cstring>
 #include <span>
+#include <string>
 
-#include "cores/boot_asset.h"
 #include "cores/n64/n64_db.h"
-#include "cores/n64/n64_path.h"
+#include "svc/games_home.h"
 
 namespace mister::cores::n64 {
 
@@ -20,21 +20,19 @@ namespace {
 
 std::optional<n64::DbMatch> N64DbReader::scan(const n64::DbKey& key) {
     TASTY_SEAT_BODY(N64DbReader);
-    for (std::string_view name : n64::kDbFileNames)
-        if (auto match = scan_file_(name, key))
+    const std::string home = svc::find_games_dir(home_.view(), vfs_);
+    for (std::string_view name : n64::kDbFileNames) {
+        const auto path = vfs_.find_in({.dir = home, .name = name});
+        if (!path)
+            continue;
+        if (auto match = scan_file_(*path, key))
             return match;
+    }
     return std::nullopt;
 }
 
-std::optional<n64::DbMatch> N64DbReader::scan_file_(std::string_view name, const n64::DbKey& key) {
-    const auto rel = n64::core_relative(core_dir_, name);
-    if (!rel)
-        return std::nullopt;
-    const svc::SearchPolicy policy{kCoreHomeDir, true};
-    auto path = vfs_.resolve(rel->view(), policy);
-    if (!path)
-        return std::nullopt;
-    auto file = vfs_.open(*path, svc::OpenMode::ReadWhole);
+std::optional<n64::DbMatch> N64DbReader::scan_file_(std::string_view path, const n64::DbKey& key) {
+    auto file = vfs_.open(path, svc::OpenMode::ReadWhole);
     if (!file)
         return std::nullopt;
 

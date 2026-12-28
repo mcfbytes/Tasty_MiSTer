@@ -55,7 +55,7 @@ SegaCddEngine::Comm SegaCddEngine::Comm::of(SegaFrameWord frame) noexcept {
     return out;
 }
 
-void SegaCddEngine::do_notify_disc(bool loaded, const svc::disc::DiscGeometry&) noexcept {
+void SegaCddEngine::do_notify_disc(bool loaded, LentDisc&) noexcept {
 
     st_.loaded = loaded;
     st_.status = loaded ? SegaCddStatus::Stop : SegaCddStatus::NoDisc;
@@ -87,7 +87,7 @@ Ex<void> SegaCddEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) 
     if (!cdwire::sega_command_ok(c, row_.crc_start)) {
         stats_.crc_faults.add();
     }
-    command_exec_(Comm::of(SegaFrameWord{c}), p.geom);
+    command_exec_(Comm::of(SegaFrameWord{c}), p.disc);
     st_.has_command = true;
     return {};
 }
@@ -120,7 +120,7 @@ bool SegaCddEngine::can_send_ready_(TrackType type, bool skip_mode1, ICdLink& li
 
 Ex<void> SegaCddEngine::update_(CdDialectPorts& p) {
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
 
     if (m.status == SegaCddStatus::Stop
         || m.status == SegaCddStatus::Tray
@@ -186,11 +186,11 @@ Ex<void> SegaCddEngine::update_(CdDialectPorts& p) {
 Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
 
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
     const svc::disc::Track& tk = toc.tracks[m.track];
     const bool data_track = tk.type != TrackType::Cdda;
 
-    pump_pipeline_(p.geom);
+    pump_pipeline_(p.disc);
 
     if (p.egress_busy()) {
         stats_.busy_ticks.add();
@@ -217,7 +217,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
         header[3] = 0x01;
         if (const std::optional<Lba> at = m.lba.readable()) {
 
-            const svc::disc::DiscTake got = facts_.disc.take(
+            const svc::disc::DiscTake got = p.disc.reads.take(
                 svc::disc::DiscAsk{.form = svc::disc::DiscForm::UserData, .lba = *at},
                 std::as_writable_bytes(
                     std::span(sec_buf_).subspan(kUserDataAt, svc::disc::kUserDataBytes)
@@ -226,12 +226,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
             if (!got.is_bytes()) {
                 stats_.substitutes.add();
             }
-            facts_.disc.hint(
-                svc::disc::DiscAsk{
-                    .form = svc::disc::DiscForm::UserData,
-                    .lba = *(m.lba + SectorCount{1}).readable()
-                }
-            );
+            hint_head(p.disc.reads, svc::disc::DiscForm::UserData, m.lba + SectorCount{1});
         }
     } else {
         if (m.lba >= head_of(tk.start)) {
@@ -246,7 +241,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
             for (SectorCount i{}; i < sectors; i += SectorCount{1}) {
                 const auto read_lba = (from + i).readable();
                 if (read_lba) {
-                    const svc::disc::DiscTake got = facts_.disc.take(
+                    const svc::disc::DiscTake got = p.disc.reads.take(
                         svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *read_lba},
                         std::as_writable_bytes(
                             infra::affine::from(
@@ -265,7 +260,7 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
         }
     }
 
-    const std::span<const std::uint8_t> sub = subcode_stage_();
+    const std::span<const std::uint8_t> sub = subcode_stage_(p.disc);
     const std::span<const std::uint8_t> sector = std::span<const std::uint8_t>(sec_buf_).first(len);
     if (p.link.egress_bound()) {
         if (auto r = p.link.submit_sector({io_.subcode, sub, idx, sector}); !r)
@@ -293,26 +288,21 @@ Ex<void> SegaCddEngine::send_sector_(CdDialectPorts& p) {
         m.is_data = true;
     }
 
-    pump_pipeline_(p.geom);
+    pump_pipeline_(p.disc);
     return {};
 }
 
-std::span<const std::uint8_t> SegaCddEngine::subcode_stage_() {
+std::span<const std::uint8_t> SegaCddEngine::subcode_stage_(LentDisc& disc) {
 
     auto& m = st_;
     const std::optional<Lba> sub_at = m.lba.readable();
     if (!sub_at)
         return {};
-    const svc::disc::DiscTake sub_got = facts_.disc.take(
+    const svc::disc::DiscTake sub_got = disc.reads.take(
         svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = *sub_at},
         std::as_writable_bytes(std::span(sub_buf_).first(svc::disc::kSubcodeBytes))
     );
-    facts_.disc.hint(
-        svc::disc::DiscAsk{
-            .form = svc::disc::DiscForm::Subcode,
-            .lba = *(m.lba + SectorCount{1}).readable()
-        }
-    );
+    hint_head(disc.reads, svc::disc::DiscForm::Subcode, m.lba + SectorCount{1});
     if (!sub_got.is_bytes()) {
         stats_.subcode_substitutes.add();
         return {};
@@ -320,16 +310,16 @@ std::span<const std::uint8_t> SegaCddEngine::subcode_stage_() {
     return std::span<const std::uint8_t>(sub_buf_).first(kSubcodeFrameBytes);
 }
 
-void SegaCddEngine::hint_at_(HeadLba lba, const svc::disc::DiscGeometry& geom) noexcept {
+void SegaCddEngine::hint_at_(HeadLba lba, LentDisc& disc) noexcept {
     const std::optional<Lba> at = lba.readable();
     if (!at)
         return;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     const svc::TrackIndex tr = track_scan(toc, lba);
     const bool data = toc.last.contains(tr) && toc.tracks[tr].type != TrackType::Cdda;
 
     prime_head(
-        facts_.disc,
+        disc.reads,
         *at,
         {.form = data ? svc::disc::DiscForm::UserData : svc::disc::DiscForm::RawFrame,
          .pair = !data,
@@ -337,34 +327,34 @@ void SegaCddEngine::hint_at_(HeadLba lba, const svc::disc::DiscGeometry& geom) n
     );
 }
 
-void SegaCddEngine::pump_pipeline_(const svc::disc::DiscGeometry& geom) noexcept {
+void SegaCddEngine::pump_pipeline_(LentDisc& disc) noexcept {
     auto& m = st_;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     const std::optional<Lba> head = m.lba.readable();
     if (toc.last == svc::TrackCount{} || !head)
         return;
     const svc::TrackIndex tr = track_scan(toc, m.lba);
     if (toc.last.contains(tr) && toc.tracks[tr].type != TrackType::Cdda) {
-        facts_.disc.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::UserData, .lba = *head});
+        disc.reads.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::UserData, .lba = *head});
     } else if (const std::optional<Lba> from = m.cdda.at(m.lba).readable()) {
-        facts_.disc.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *from});
+        disc.reads.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *from});
         if (const std::optional<Lba> next = m.cdda.at(m.lba + SectorCount{1}).readable()) {
-            facts_.disc.hint(
+            disc.reads.hint(
                 svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *next}
             );
         }
     }
-    facts_.disc.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = *head});
+    disc.reads.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = *head});
 }
 
-void SegaCddEngine::seek_(HeadLba lba, bool play, const svc::disc::DiscGeometry& geom) {
+void SegaCddEngine::seek_(HeadLba lba, bool play, LentDisc& disc) {
 
     auto& m = st_;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     m.latency = (play ? kPlayBiasTicks : PollTicks{}) + seek_latency_ticks(lba - m.lba);
     m.lba = lba;
     m.track = track_scan(toc, lba);
-    hint_at_(lba, geom);
+    hint_at_(lba, disc);
 
     m.cdda.locate();
     if (play)
@@ -385,10 +375,10 @@ void SegaCddEngine::do_reset_machine() noexcept {
     m.stat = SegaCddStat{};
 }
 
-void SegaCddEngine::command_exec_(const Comm& frame, const svc::disc::DiscGeometry& geom) {
+void SegaCddEngine::command_exec_(const Comm& frame, LentDisc& disc) {
 
     auto& m = st_;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     using Field = SegaCddStat::Field;
     const auto cur_type_nib = [&]() -> std::uint8_t {
         return toc.last.contains(m.track) ? static_cast<std::uint8_t>(toc.tracks[m.track].type)
@@ -529,7 +519,7 @@ void SegaCddEngine::command_exec_(const Comm& frame, const svc::disc::DiscGeomet
             const Msf msf = frame.msf();
             const HeadLba lba = HeadLba::of(msf) - kPregapSectors;
             const bool play = *command == SegaCddCommand::Play;
-            seek_(lba, play, geom);
+            seek_(lba, play, disc);
             m.is_data = true;
             m.status = play ? SegaCddStatus::Play : SegaCddStatus::Seek;
             m.stat.set_status(SegaCddStatus::Seek);
@@ -576,7 +566,7 @@ void SegaCddEngine::command_exec_(const Comm& frame, const svc::disc::DiscGeomet
                           .clamped_number(svc::CueField{frame.digits(SegaCddStat::BcdSlot::Bcd0)})
                           .index();
             const HeadLba lba = head_of(toc.tracks[row].start);
-            seek_(lba, true, geom);
+            seek_(lba, true, disc);
             m.is_data = true;
             m.status = SegaCddStatus::Play;
             m.stat.set_status(SegaCddStatus::Seek);

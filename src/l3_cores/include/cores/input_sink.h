@@ -2,10 +2,8 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 
-#include "cores/input_sink_id.h"
 #include "cores/types.h"
 #include "hal/types.h"
 #include "os/clock.h"
@@ -44,6 +42,8 @@ public:
 
     [[nodiscard]] virtual std::optional<Instant> deadline() const noexcept = 0;
 
+    [[nodiscard]] virtual bool caps_lit() const noexcept { return false; }
+
     [[nodiscard]] virtual std::optional<proto::Ps2Frame> next_frame() noexcept = 0;
 
 protected:
@@ -51,7 +51,5 @@ protected:
     IInputSink(const IInputSink&) = default;
     IInputSink& operator=(const IInputSink&) = default;
 };
-
-[[nodiscard]] std::unique_ptr<IInputSink> make_input_sink(InputSinkId id);
 
 }

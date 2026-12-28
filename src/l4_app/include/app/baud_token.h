@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 #include "cores/types.h"
 #include "infra/ascii.h"
 
@@ -28,9 +28,9 @@ void for_each_baud(std::string_view token, Take&& take) noexcept {
 
     for (std::size_t i = 0; i < kTokenMax && p < n; ++i) {
 
-        const cores::stock_scan::Scan scanned = cores::stock_scan::scan_ul(
+        const infra::stock_scan::Scan scanned = infra::stock_scan::scan_ul(
             token.substr(p),
-            cores::stock_scan::Radix::Dec
+            infra::stock_scan::Radix::Dec
         );
         p += scanned.used;
 

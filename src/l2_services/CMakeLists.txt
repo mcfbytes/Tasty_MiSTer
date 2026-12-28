@@ -9,7 +9,6 @@ add_library(mister_svc STATIC
   src/crc32_accumulator.cpp
   src/crc32_extend.cpp
   src/audio_service.cpp
-  src/config.cpp
   src/config_field.cpp
   src/config_parser.cpp
   src/ini_document.cpp
@@ -26,11 +25,14 @@ add_library(mister_svc STATIC
   src/open_disk_image.cpp
   src/g64_synthesis.cpp
   src/gcr.cpp
+  src/mounted_caps.cpp
   src/sector_mirror.cpp
   src/track_file_mirror.cpp
   src/gcr_track_image.cpp
   src/t64.cpp
   src/t64_image.cpp
+  src/trd.cpp
+  src/trd_image.cpp
   src/atx_image.cpp
   src/atx_drive.cpp
   src/flat_sector_image.cpp
@@ -52,6 +54,7 @@ add_library(mister_svc STATIC
   src/six_and_two.cpp
   src/nib_codec.cpp
   src/woz_format.cpp
+  src/woz_bits.cpp
   src/woz525_codec.cpp
   src/woz35_codec.cpp
   src/twomg_image.cpp
@@ -59,6 +62,7 @@ add_library(mister_svc STATIC
   src/payload_window_image.cpp
   src/archive_copy_image.cpp
   src/image_admission.cpp
+  src/sector_order.cpp
   src/adf_codec.cpp
   src/rdb_blocks.cpp
   src/rdb_virtual_image.cpp
@@ -68,6 +72,7 @@ add_library(mister_svc STATIC
   src/staged_save.cpp
   src/storage_service.cpp
   src/game_asset_finder.cpp
+  src/games_home.cpp
   src/vfs.cpp
   src/xml_scan.cpp
   src/xml_scanner.cpp
@@ -116,15 +121,20 @@ add_library(mister_svc_input STATIC
   src/input/jamma_panel.cpp
   src/input/joy_plan.cpp
   src/input/key_layer.cpp
+  src/input/madcatz_stick.cpp
   src/input/map_codec.cpp
   src/input/map_store.cpp
-  src/input/mapping_wizard.cpp
   src/input/mouse_fixup_rule.cpp
   src/input/no_merge_rule.cpp
   src/input/player_slots.cpp
   src/input/pointer_rules.cpp
   src/input/role_fold.cpp
   src/input/rumble_channel.cpp
+  src/input/vcs_stick.cpp
+  src/input/force_channel.cpp
+  src/input/joycon_half.cpp
+  src/input/joycon_pairs.cpp
+  src/input/led_path.cpp
   src/input/wheel_setup.cpp
 )
 
@@ -161,9 +171,9 @@ target_link_libraries(mister_svc_disc PUBLIC mister_infra mister_infra_xthread m
 add_library(mister_svc_video STATIC
   src/video/adv7513_breaker.cpp
   src/video/adv7513_bus.cpp
-  src/video/adv7513_reg_write.cpp
   src/video/dv1_spd.cpp
   src/video/adv7513_spare_packet.cpp
+  src/video/adv7513_tables.cpp
   src/video/cec_protocol.cpp
   src/video/cec_state_machine.cpp
   src/video/known_dac.cpp
@@ -237,24 +247,10 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/block_ctl.h
   svc/card_writer.h
   svc/slot_arena.h
-  svc/config.h
-  svc/config_field.h
-  svc/config_parser.h
-  svc/parse_log.h
-  svc/config_snapshot.h
-  svc/config/ini_document.h
-  svc/config/ini_edit.h
-  svc/config/ini_findings.h
-  svc/config/ini_rescue_edit.h
-  svc/config/setting_id.h
-  svc/config/safe_picture.h
-  svc/config/setting_read.h
-  svc/config/setting_rule.h
-  svc/config/setting_traits.h
-  svc/config/unwired_value.h
   svc/confine_under.h
   svc/crc32_accumulator.h
   svc/disc_file_access.h
+  svc/file_facts.h
   svc/disk_codec.h
   svc/disk_format_pick.h
   svc/disk_format_row.h
@@ -269,10 +265,13 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/gcr_types.h
   svc/mirror_piece.h
   svc/mirror_source.h
+  svc/mounted_caps.h
   svc/sector_mirror.h
   svc/track_file_mirror.h
   svc/t64.h
   svc/t64_image.h
+  svc/trd.h
+  svc/trd_image.h
   svc/atx_types.h
   svc/atx_drive.h
   svc/atx_image.h
@@ -290,13 +289,13 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/gzip_inflate.h
   svc/image_opener.h
   svc/but_sw_wire.h
-  svc/option_codec.h
   svc/per_core_setting.h
   svc/raw_disk_image.h
   svc/nib_track.h
   svc/six_and_two.h
   svc/nib_codec.h
   svc/woz_format.h
+  svc/woz_bits.h
   svc/woz525_codec.h
   svc/woz35_codec.h
   svc/twomg_image.h
@@ -306,6 +305,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/image_facts.h
   svc/image_field.h
   svc/image_admission.h
+  svc/sector_order.h
   svc/adf_codec.h
   svc/rdb_blocks.h
   svc/rdb_virtual_image.h
@@ -318,6 +318,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/nic_main.h
   svc/nic_mapped_window.h
   svc/nic_status.h
+  svc/nic_window_owner.h
   svc/nic_window_row.h
   svc/nic_window_source.h
   svc/io_pass.h
@@ -337,11 +338,13 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/filter_format.h
   svc/filter_bank_index.h
   svc/filter_send_plan.h
+  svc/games_home.h
   svc/vfs_source.h
   svc/vfs.h
   svc/xml_attr.h
   svc/xml_scan.h
   svc/xml_scanner.h
+  svc/xml_space.h
   svc/xml_tag.h
   svc/xml_token.h
   svc/disk_geometry.h
@@ -350,11 +353,29 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
 
 tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADERS
   svc/alt_ini_index.h
+  svc/config.h
+  svc/config_field.h
+  svc/config_parser.h
+  svc/config_snapshot.h
+  svc/option_codec.h
+  svc/parse_log.h
   svc/asset_query.h
   svc/bootcore_candidate.h
   svc/bootcore_delay.h
   svc/bootcore_match.h
   svc/card_dirs.h
+  svc/config/ini_charset.h
+  svc/config/ini_document.h
+  svc/config/ini_edit.h
+  svc/config/ini_findings.h
+  svc/config/ini_rescue_edit.h
+  svc/config/safe_picture.h
+  svc/config/field_ref.h
+  svc/config/setting_id.h
+  svc/config/setting_read.h
+  svc/config/setting_rule.h
+  svc/config/setting_traits.h
+  svc/config/unwired_value.h
   svc/config/ini_header_text.h
   svc/config/ini_line_no.h
   svc/config/ini_scope.h
@@ -451,6 +472,9 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/device_match.h
   svc/input/spinner_policy.h
   svc/input/device_report.h
+  svc/input/dial_gate.h
+  svc/input/dial_level.h
+  svc/input/dial_report.h
   svc/input/device_table.h
   svc/input/key_hold.h
   svc/input/map_basis.h
@@ -469,13 +493,19 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/map_codec.h
   svc/input/map_kind.h
   svc/input/map_store.h
-  svc/input/mapping_wizard.h
   svc/input/mouse_fixup_rule.h
   svc/input/no_merge_rule.h
   svc/input/player_slots.h
   svc/input/quirk_id.h
   svc/input/stick_cal.h
+  svc/input/touchpad_gun.h
   svc/input/stick_index.h
+  svc/input/evdev_wheel_motor.h
+  svc/input/force_channel.h
+  svc/input/joycon_half.h
+  svc/input/joycon_pairs.h
+  svc/input/led_path.h
+  svc/input/stick_route.h
   svc/input/stick_reach.h
   svc/input/stick_state.h
   svc/input/advanced_map.h
@@ -502,11 +532,15 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/input_notice.h
   svc/input/jamma_panel.h
   svc/input/key_layer.h
+  svc/input/madcatz_stick.h
   svc/input/keyboard_rules.h
   svc/input/player_locks.h
   svc/input/key_list.h
   svc/input/pointer_rules.h
+  svc/input/spinner_mouse.h
   svc/input/spinner_rest.h
+  svc/input/vcs_stick.h
+  svc/input/wheel_force_out.h
   svc/input/wheel_types.h
   svc/input/role_fold.h
 )
@@ -534,6 +568,7 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/disc_reader.h
   svc/disc/disc_store.h
   svc/disc/disc_take.h
+  svc/disc/file_chain_cue_program.h
   svc/disc/file_table_backing.h
   svc/disc/frame_shaper.h
   svc/disc/index_pair_cue_program.h
@@ -563,6 +598,7 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/adv7513_bus.h
   svc/video/adv7513_hdr_mode.h
   svc/video/adv7513_init_options.h
+  svc/video/adv7513_int_bits.h
   svc/video/adv7513_io.h
   svc/video/adv7513_linux_adapter.h
   svc/video/adv7513_probe_report.h
@@ -570,6 +606,7 @@ tasty_add_header_checks(tasty_svc_video_header_checks LIB mister_svc_video HEADE
   svc/video/adv7513_reg_write.h
   svc/video/adv7513_spd_packet.h
   svc/video/adv7513_sub_map.h
+  svc/video/adv7513_tables.h
   svc/video/dv1_spd.h
   svc/video/probe_ops.h
   svc/video/shadow_mask_word.h

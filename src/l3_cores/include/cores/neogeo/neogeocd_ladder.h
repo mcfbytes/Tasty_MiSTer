@@ -9,6 +9,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/raw_monotonic_clock.h"
 
 namespace mister::cores::neogeo {
 

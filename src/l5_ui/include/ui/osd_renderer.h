@@ -104,8 +104,6 @@ public:
         std::optional<Glyph> leftchar,
         const ScrollLine::Frame& name
     );
-    void key_value(OsdRow row, std::string_view name, std::string_view value);
-    void glyph(OsdRow row, unsigned col, Glyph g);
 
     void text_over(
         OsdRow row,
@@ -120,8 +118,6 @@ public:
     void bar(OsdRow row, unsigned col, std::uint32_t value, std::uint32_t max, unsigned width);
 
     void progress(OsdRow row, unsigned step);
-
-    void scroll_stripes(bool more_above, bool more_below);
 
     void composite_status_bar(const StatusBarFacts& facts);
 

@@ -13,7 +13,7 @@ Ex<proto::SessionParams> StreamLoadHost::stream_opening(const StreamAsk& ask) {
     return params;
 }
 
-void StreamLoadHost::stream_closed(const StreamLoadEnd& end) noexcept {
+void StreamLoadHost::stream_closed(proto::link::Wire&, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(StreamLoadHost);
     last_index_ = end.index;
     transfers_.add();

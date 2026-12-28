@@ -83,8 +83,6 @@ class AdvancedState {
     TASTY_SEAT_EXEMPT(component);
 
 public:
-    void bind(std::optional<AdvancedMap> map) noexcept;
-
     void bind(std::optional<AdvancedMap> map, std::span<const PackedKeys> wire) noexcept;
 
     [[nodiscard]] bool bound() const noexcept { return map_.has_value(); }

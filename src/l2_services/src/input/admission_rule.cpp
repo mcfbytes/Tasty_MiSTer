@@ -129,13 +129,56 @@ constexpr AdmissionRule kAdmissionRules[] = {
      AdmitAction::Reject,
      QuirkId::None,
      "input.cpp:5322-5327 — Nintendo IMU node"},
+    {kVidNintendo,
+     kAnyPid,
+     "(IMU)",
+     NameMatch::ContainsCs,
+     AdmitAction::Reject,
+     QuirkId::None,
+     "input.cpp — the same node under the mainline driver's name"},
+    {kVidNintendo,
+     Pid{0x2006},
+     nullptr,
+     NameMatch::Any,
+     AdmitAction::Assign,
+     QuirkId::JoyConLeft,
+     "input.cpp:5331 — the left Joy-Con"},
+    {kVidNintendo,
+     Pid{0x2007},
+     nullptr,
+     NameMatch::Any,
+     AdmitAction::Assign,
+     QuirkId::JoyConRight,
+     "input.cpp:5336 — the right Joy-Con"},
     {Vid{0x3250},
      Pid{0x1001},
      nullptr,
      NameMatch::Any,
      AdmitAction::Assign,
      QuirkId::AtariVcs,
-     "input.cpp:5484-5490 — Atari VCS joystick; `vcs_proc` is unported (item)"},
+     "input.cpp:5484-5490 — Atari VCS wireless joystick with a spinner"},
+
+    {kAnyVid,
+     kAnyPid,
+     "MiSTer-A1",
+     NameMatch::NameOrUniqCs,
+     AdmitAction::Assign,
+     QuirkId::DialPad,
+     "input.cpp:5470-5471 — an arcade panel with a spinner, a paddle or both"},
+    {kAnyVid,
+     kAnyPid,
+     "MiSTer-S1",
+     NameMatch::NameOrUniqCs,
+     AdmitAction::Assign,
+     QuirkId::DialOverlay,
+     "input.cpp:5462-5463 — mr.Spinner, over another pad"},
+    {Vid{0x0738},
+     Pid{0x4758},
+     nullptr,
+     NameMatch::Any,
+     AdmitAction::Assign,
+     QuirkId::MadCatz360,
+     "input.cpp:5456 — Mad Catz Arcade Stick 360"},
 };
 
 }
@@ -145,6 +188,8 @@ std::span<const AdmissionRule> admission_rules() {
 }
 
 Admission admit_node(const NodeFacts& f) {
+    if (f.accelerometer)
+        return Admission{false, QuirkId::None};
     for (const AdmissionRule& r : admission_rules()) {
         if (r.vid != kAnyVid && r.vid != f.vid)
             continue;
@@ -163,6 +208,11 @@ Admission admit_node(const NodeFacts& f) {
                 break;
             case NameMatch::ContainsCs:
                 if (f.name.find(r.name) == std::string_view::npos)
+                    continue;
+                break;
+            case NameMatch::NameOrUniqCs:
+                if (f.name.find(r.name) == std::string_view::npos
+                    && f.uniq.find(r.name) == std::string_view::npos)
                     continue;
                 break;
         }

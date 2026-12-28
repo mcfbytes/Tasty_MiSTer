@@ -12,7 +12,7 @@
 
 #include "app/cmd_verb_sink.h"
 #include "app/hd/page_description.h"
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/identity_latch.h"
 #include "app/ui_request_ring.h"
 #include "app/video_filter_desk.h"
@@ -954,44 +954,6 @@ std::unique_ptr<SystemPage> make_system_page(
     infra::OptRef<OsdStylePreference> style
 ) {
     return std::make_unique<SystemPage>(facts, session, style);
-}
-
-const char* system_row_text(SystemRow r) noexcept {
-
-    const auto text = [](SystemItem it) {
-        const std::string_view label = system_row_label(it);
-        return label.empty() ? "" : label.data();
-    };
-    switch (r) {
-        case SystemRow::Title:
-            return kTitle;
-        case SystemRow::Core:
-            return text(SystemItem::Core);
-        case SystemRow::Remap:
-            return text(SystemItem::RemapKeyboard);
-        case SystemRow::Joystick:
-            return text(SystemItem::DefineJoystick);
-        case SystemRow::Scripts:
-            return text(SystemItem::Scripts);
-        case SystemRow::Help:
-            return text(SystemItem::Help);
-        case SystemRow::About:
-            return text(SystemItem::About);
-        case SystemRow::Save:
-            return text(SystemItem::SaveSettings);
-        case SystemRow::Reboot:
-            return text(SystemItem::Reboot);
-        case SystemRow::UseHd:
-            return text(SystemItem::UseHd);
-        case SystemRow::Exit:
-            return text(SystemItem::Exit);
-    }
-    return "";
-}
-
-OsdRow system_item_row(SystemItem it) noexcept {
-    const SystemRowFact* const row = find_system_row(it);
-    return row ? row->line : OsdRow{};
 }
 
 }

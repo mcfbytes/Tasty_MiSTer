@@ -6,7 +6,7 @@
 
 namespace mister::cores::electron {
 
-Ex<void> ElectronCore::do_adopt(const CoreAdopt&) {
+Ex<void> ElectronCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
     return {};
 }
 

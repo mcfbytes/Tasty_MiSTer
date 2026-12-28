@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -8,9 +9,12 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/bit_field.h"
+#include "proto/item.h"
 #include "proto/item_probe.h"
 #include "proto/item_table.h"
 #include "proto/standard_item_row.h"
+#include "proto/standard_place.h"
+#include "proto/types.h"
 
 namespace mister::proto {
 
@@ -84,15 +88,17 @@ inline constexpr FieldCount kToggleValues{2};
 
 }
 
-[[nodiscard]] inline std::optional<ItemProbe> find_standard_item(
+[[nodiscard]] inline std::optional<StandardPlace> place_standard_item(
     const ItemTable& table,
     StandardItem item
 ) noexcept {
     if (item == StandardItem::kCount)
-        fatal(Error{Errc::not_found, ERR_SITE(), 0}, "find_standard_item: kCount is not an item");
+        fatal(Error{Errc::not_found, ERR_SITE(), 0}, "place_standard_item: kCount is not an item");
     const StandardItemRow& row = kStandardItemRows[std::to_underlying(item)];
-    std::optional<ItemProbe> found;
-    for (const auto& it : table.items()) {
+    const auto items = table.items();
+    std::optional<StandardPlace> found;
+    for (std::uint16_t i = 0; i < items.size(); ++i) {
+        const Item& it = items[i];
         if (it.kind != ItemKind::Option || !it.bits.valid())
             continue;
         if (!detail::standard_row_matches(row, table.subfield(it, 1)))
@@ -110,9 +116,19 @@ inline constexpr FieldCount kToggleValues{2};
             continue;
         if (found)
             return std::nullopt;
-        found = probe;
+        found = StandardPlace{.probe = *probe, .item = ItemOrdinal{i}};
     }
     return found;
+}
+
+[[nodiscard]] inline std::optional<ItemProbe> find_standard_item(
+    const ItemTable& table,
+    StandardItem item
+) noexcept {
+    const std::optional<StandardPlace> place = place_standard_item(table, item);
+    if (!place)
+        return std::nullopt;
+    return place->probe;
 }
 
 }

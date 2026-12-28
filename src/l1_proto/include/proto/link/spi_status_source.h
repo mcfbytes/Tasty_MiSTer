@@ -16,12 +16,10 @@ class SpiStatusSource final : public IStatusSource {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    explicit SpiStatusSource(hal::ISpiTransport& link) noexcept : link_(link) {}
-
-    [[nodiscard]] Ex<std::optional<StatusRead>> take(StatusChange held) noexcept override;
-
-private:
-    hal::ISpiTransport& link_;
+    [[nodiscard]] Ex<std::optional<StatusRead>> take(
+        hal::ISpiTransport& link,
+        StatusChange held
+    ) noexcept override;
 };
 
 }

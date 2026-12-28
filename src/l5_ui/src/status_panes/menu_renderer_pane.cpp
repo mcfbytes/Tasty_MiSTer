@@ -53,13 +53,13 @@ std::string_view fail_word(app::hd::HdOsdStatus::Fail fail) {
     return "Deadline missed";
 }
 
-std::string_view mapping_word(hal::FpgaMemory::Mapping mapping) {
+std::string_view mapping_word(app::hd::HdOsdStatus::SlotsMapping mapping) {
     switch (mapping) {
-        case hal::FpgaMemory::Mapping::DevMem:
+        case app::hd::HdOsdStatus::SlotsMapping::DevMem:
             return "Memory device";
-        case hal::FpgaMemory::Mapping::Uio:
+        case app::hd::HdOsdStatus::SlotsMapping::Uio:
             return "UIO";
-        case hal::FpgaMemory::Mapping::Fbdev:
+        case app::hd::HdOsdStatus::SlotsMapping::Fbdev:
             break;
     }
     return "Framebuffer";

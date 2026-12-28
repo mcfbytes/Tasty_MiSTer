@@ -8,7 +8,7 @@
 
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
-#include "svc/config_parser.h"
+#include "svc/config/ini_charset.h"
 
 namespace mister::svc::ini_lex {
 

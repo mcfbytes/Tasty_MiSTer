@@ -49,8 +49,6 @@ PassOutcome parse(
     ConfigBuilder& into
 );
 
-bool admits(char c);
-
 SectionMatch match_section(std::string_view header, const PassNames& names);
 
 }

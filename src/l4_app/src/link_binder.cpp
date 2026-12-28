@@ -11,14 +11,8 @@
 #include "infra/prelude.h"
 
 namespace mister::app {
-LinkBinder::LinkBinder(hal::ISpiTransport& link, const Wiring& w) noexcept
-    : fio_queue_(
-          link,
-          proto::link::SpiFioQueue::kPieceWords,
-          infra::OptRef<proto::IFioTenant>{w.tenant}
-      ),
-      spi_sink_(link, infra::OptRef<proto::link::SpiFioQueue>{fio_queue_}),
-      feeder_(w.feeder),
+LinkBinder::LinkBinder(const Wiring& w) noexcept
+    : feeder_(w.feeder),
       exec_(w.exec),
       state_(w.state) {}
 

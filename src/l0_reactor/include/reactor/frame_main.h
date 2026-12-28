@@ -15,7 +15,7 @@ class FrameMain final : public xthread::SeatMain<FrameMain> {
     TASTY_SEAT_RESIDENT(Frame);
 
 public:
-    explicit FrameMain(FrameClock& clock) noexcept : clock_(clock) {}
+    FrameMain(FrameClock& clock, xthread::WakeFlag& stop) noexcept : clock_(clock), stop_(stop) {}
 
     FrameMain(const FrameMain&) = delete;
     FrameMain& operator=(const FrameMain&) = delete;
@@ -25,8 +25,6 @@ public:
     [[nodiscard]] FrameClock& clock() noexcept { return clock_; }
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -46,7 +44,7 @@ public:
 
 private:
     FrameClock& clock_;
-    xthread::WakeFlag stop_{};
+    const xthread::WakeFlag& stop_;
     xthread::NeverPark park_{};
 };
 

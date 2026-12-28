@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "infra/message_sum.h"
+#include "infra/seat.h"
 #include "infra/xthread/inbox.h"
 #include "svc/nic_link.h"
 #include "svc/nic_personality.h"
@@ -38,6 +39,11 @@ struct NicControl {
 static_assert(infra::MessageSum<NicControl> && infra::alternatives_are_total<NicControl>());
 
 inline constexpr std::size_t kNicControlDepth = 4;
-using NicControlInbox = infra::xthread::Inbox<NicControl, kNicControlDepth>;
+using NicControlInbox = infra::xthread::Inbox<
+    NicControl,
+    kNicControlDepth,
+    infra::xthread::EventFdKick,
+    infra::SeatTag::Main,
+    infra::SeatTag::Nic>;
 
 }

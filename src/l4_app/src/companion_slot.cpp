@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/companion_slot.h"
 
+#include <memory>
 #include <utility>
 
 #include "cores/registry.h"
@@ -54,11 +55,11 @@ Ex<CompanionWalk> CompanionSlot::plan(std::string_view path) {
     auto plan = companion_->plan(ask);
     if (!plan)
         return std::unexpected(plan.error());
-    gen_ = gen_.next();
+    std::unique_ptr<cores::ILoader> loader = plan->load ? companion_->loader() : nullptr;
     return CompanionWalk::start(
-        *plan,
-        gen_,
-        plan->load ? companion_->loader() : nullptr,
+        std::move(*plan),
+        gens_.next(),
+        std::move(loader),
         negotiated_.loaded_profile().windows,
         attached_ ? binds_ : infra::OptRef<pcm::CompanionHost::Binds>{}
     );

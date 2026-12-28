@@ -9,24 +9,12 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "infra/rename_files.h"
-#include "infra/tally.h"
 #include "os/file_create.h"
 #include "os/replace_file.h"
 #include "os/sync.h"
 #include "vfs_detail.h"
 
 namespace mister::svc {
-
-DurabilityLog DurabilityCounters::log() const noexcept {
-    DurabilityLog out;
-    out.file_syncs = infra::Tally{file_syncs_.load(std::memory_order_relaxed)};
-    out.dir_syncs = infra::Tally{dir_syncs_.load(std::memory_order_relaxed)};
-    out.renames = infra::Tally{renames_.load(std::memory_order_relaxed)};
-    out.last_file_sync = last_file_sync_.load(std::memory_order_relaxed);
-    out.last_rename = last_rename_.load(std::memory_order_relaxed);
-    out.dir_sync_failures = infra::Tally{dir_sync_failures_.load(std::memory_order_relaxed)};
-    return out;
-}
 
 void DurabilityCounters::note_file_sync() const noexcept {
     last_file_sync_.store(next_ticket(), std::memory_order_relaxed);

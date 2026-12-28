@@ -118,6 +118,19 @@ namespace mister::infra {
     return line;
 }
 
+struct Prefix {
+    std::string_view text{};
+};
+
+[[nodiscard]] constexpr std::optional<std::string_view> strip_prefix(
+    std::string_view s,
+    Prefix prefix
+) noexcept {
+    if (!s.starts_with(prefix.text))
+        return std::nullopt;
+    return s.substr(prefix.text.size());
+}
+
 template <class P>
     requires std::predicate<const P&, char>
 [[nodiscard]] constexpr std::string_view trim_start_matches(

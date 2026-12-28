@@ -50,12 +50,12 @@ std::optional<RamSaveOrder> RamSaveOrder::of(
     return o;
 }
 
-IWindowJob* build_ram_save_job(JobArena& arena, const WindowJobOrder& order) noexcept {
+std::unique_ptr<IWindowJob> build_ram_save_job(const WindowJobOrder& order) noexcept {
     seat_assert<SeatTag::Io>(ERR_SITE(), "build_ram_save_job off T-IO");
     const auto o = order.as<RamSaveOrder>();
     if (!o)
         return nullptr;
-    return arena.emplace<RamSaveJob>(o->load_addr, o->disk_path.view(), o->core_dir.view());
+    return std::make_unique<RamSaveJob>(o->load_addr, o->disk_path.view(), o->core_dir.view());
 }
 
 RamSaveJob::RamSaveJob(
@@ -107,7 +107,7 @@ Ex<void> RamSaveJob::open_(ICoreWindow& window, const svc::Vfs& vfs) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     if (window.size() < kFlatBytes)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 1});
-    work_.emplace();
+    work_ = std::make_unique<Work>();
     Work& w = *work_;
     auto disk = vfs.open(disk_path_.view(), svc::OpenMode::Read);
     if (!disk)

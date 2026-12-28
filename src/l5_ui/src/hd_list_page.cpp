@@ -262,11 +262,6 @@ bool HdListPage::bt_pairing_active() const {
     return plan_->holds_pairing();
 }
 
-RowCount HdListPage::rows_dropped() const noexcept {
-    TASTY_SEAT_BODY(HdListPage);
-    return page_rows_().dropped;
-}
-
 bool HdListPage::walk(PageWalk& out) const {
     TASTY_SEAT_BODY(HdListPage);
     const Window w = window_(out.page.first);

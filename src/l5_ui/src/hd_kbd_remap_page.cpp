@@ -56,7 +56,7 @@ void HdKbdRemapPage::on_enter(PageContext& ctx) {
     entry_ = *e;
     device_ = device_name_shown(ctx, *e);
     doc_.emplace(
-        KbdRemapDoc::load(*entry_, MapSources{.files = spec_.files, .writes = spec_.writes})
+        KbdRemapDoc::load(*entry_, app::MapSources{.files = spec_.files, .writes = spec_.writes})
     );
     arm_();
 }
@@ -150,7 +150,7 @@ Transition HdKbdRemapPage::clear_() {
         refuse_();
         return Transition{};
     }
-    doc_.emplace(KbdRemapDoc::load(*entry_, MapSources{}));
+    doc_.emplace(KbdRemapDoc::load(*entry_, app::MapSources{}));
     dirty_ = false;
     last_ = "All keys back to their own codes";
     phase_ = Phase::Source;

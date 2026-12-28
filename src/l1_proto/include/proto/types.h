@@ -257,6 +257,10 @@ struct WideSub {
 
     [[nodiscard]] constexpr IoIndex slot_index() const noexcept { return IoIndex{v}; }
 
+    [[nodiscard]] constexpr WideSub next() const noexcept {
+        return WideSub{static_cast<std::uint8_t>(v + 1u)};
+    }
+
     friend constexpr bool operator==(WideSub, WideSub) = default;
     friend constexpr auto operator<=>(WideSub, WideSub) = default;
 };
@@ -319,6 +323,10 @@ struct WideIoIndex {
         return WideIoIndex{
             static_cast<std::uint16_t>((static_cast<std::uint16_t>(sub) << 6) | io.v)
         };
+    }
+
+    [[nodiscard]] static constexpr WideIoIndex of(IoIndex io, WideSub sub) noexcept {
+        return of(io, sub.v);
     }
 
     [[nodiscard]] static constexpr WideIoIndex of(IoIndex io) noexcept { return of(io, 0); }

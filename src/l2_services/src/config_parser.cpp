@@ -8,13 +8,16 @@
 #include "config_detail.h"
 #include "ini_lex.h"
 #include "infra/ascii.h"
+#include "infra/byte_count.h"
+#include "infra/tally.h"
 
-#include <cstdlib>
-#include <cstring>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <variant>
 
 namespace mister::svc {
 
@@ -25,6 +28,184 @@ using infra::ieq;
 using detail::RowId;
 using detail::kExtSchema;
 using detail::kSchema;
+
+static_assert(std::size(kSchema) == kNumIniOptions, "req: ini_vars[] has exactly 111 entries");
+static_assert(
+    std::size(kExtSchema) == kNumExtOptions,
+    "kNumExtOptions must count the tasty-only rows exactly"
+);
+
+consteval infra::Tally count_sentinels() {
+    infra::Tally n{};
+    for (const Option& o : kSchema) {
+        if (o.sentinel_default)
+            n.add();
+    }
+    return n;
+}
+
+static_assert(
+    count_sentinels() == infra::Tally{3},
+    "req: exactly three options have "
+    "a compiled-in default outside [Int::min, Int::max]"
+);
+
+consteval bool shape_agrees_with_type(const Option& o) {
+    switch (codec_for(o.type).shape) {
+        case FieldShape::Scalar:
+        case FieldShape::CountedU32:
+            return std::holds_alternative<OptionShape::Int>(o.shape.value);
+        case FieldShape::String:
+            return std::holds_alternative<OptionShape::Str>(o.shape.value);
+        case FieldShape::StringSlots:
+            return std::holds_alternative<OptionShape::StrArr>(o.shape.value);
+        case FieldShape::Inert:
+            return false;
+    }
+    return false;
+}
+
+consteval bool rows_have_matching_shapes(std::span<const Option> rows) {
+    for (const Option& o : rows) {
+        if (!shape_agrees_with_type(o))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    rows_have_matching_shapes(kSchema),
+    "a schema row's OptionShape arm does not match its OptionType"
+);
+static_assert(
+    rows_have_matching_shapes(kExtSchema),
+    "an ext row's OptionShape arm does not match its OptionType"
+);
+
+consteval bool ext_rows_are_scalar() {
+    for (const Option& o : kExtSchema) {
+        if (codec_for(o.type).width == 0)
+            return false;
+    }
+    return true;
+}
+
+static_assert(ext_rows_are_scalar(), "an ext row must be a fixed-width scalar type");
+
+[[nodiscard]] constexpr infra::ByteCount field_width(const FieldView& field) noexcept {
+    if (std::holds_alternative<const std::uint8_t*>(field))
+        return {sizeof(std::uint8_t)};
+    if (std::holds_alternative<const bool*>(field))
+        return {sizeof(bool)};
+    if (std::holds_alternative<const std::uint16_t*>(field))
+        return {sizeof(std::uint16_t)};
+    if (std::holds_alternative<const std::int16_t*>(field))
+        return {sizeof(std::int16_t)};
+    if (std::holds_alternative<const std::int32_t*>(field))
+        return {sizeof(std::int32_t)};
+    if (std::holds_alternative<const std::uint32_t*>(field))
+        return {sizeof(std::uint32_t)};
+    if (std::holds_alternative<const float*>(field))
+        return {sizeof(float)};
+    return {};
+}
+
+[[nodiscard]] constexpr bool row_matches_field(const Option& o, const FieldView& field) {
+    const OptionCodec& codec = codec_for(o.type);
+    switch (codec.shape) {
+        case FieldShape::Scalar:
+            return field_width(field) == infra::ByteCount{codec.width};
+        case FieldShape::String: {
+            const auto* text = std::get_if<std::span<const char>>(&field);
+            return text != nullptr
+                && text->size() == o.length
+                && static_cast<std::size_t>(o.shape.as_str().max) <= text->size();
+        }
+        case FieldShape::StringSlots: {
+            const auto* slots = std::get_if<std::span<const char[256]>>(&field);
+            if (slots == nullptr)
+                return false;
+            const OptionShape::StrArr& shape = o.shape.as_strarr();
+            return static_cast<std::size_t>(shape.slots) == slots->size()
+                && static_cast<std::size_t>(shape.max) == sizeof((*slots)[0])
+                && slots->size_bytes() == o.length;
+        }
+        case FieldShape::CountedU32: {
+            const auto* list = std::get_if<std::span<const std::uint32_t, 256>>(&field);
+            return list != nullptr && list->size_bytes() == o.length;
+        }
+        case FieldShape::Inert:
+            return false;
+    }
+    return false;
+}
+
+consteval bool rows_match_fields() {
+    const ConfigValues d{};
+    return detail::every_row([&d](RowId row) {
+        return row_matches_field(
+            detail::option_at(row),
+            detail::field_of(d, detail::setting_of(row))
+        );
+    });
+}
+
+static_assert(rows_match_fields(), "a schema row and its field disagree in form or size");
+
+[[nodiscard]] constexpr const void* address_of(const FieldView& field) noexcept {
+    if (const auto* p = std::get_if<const std::uint8_t*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const bool*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const std::uint16_t*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const std::int16_t*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const std::int32_t*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const std::uint32_t*>(&field))
+        return *p;
+    if (const auto* p = std::get_if<const float*>(&field))
+        return *p;
+    if (const auto* s = std::get_if<std::span<const char>>(&field))
+        return s->data();
+    if (const auto* s = std::get_if<std::span<const char[256]>>(&field))
+        return s->data();
+    if (const auto* s = std::get_if<std::span<const std::uint32_t, 256>>(&field))
+        return s->data();
+    return nullptr;
+}
+
+consteval bool fields_are_distinct() {
+    const ConfigValues d{};
+    std::array<const void*, kNumIniOptions + kNumExtOptions> at{};
+    std::size_t n = 0;
+    (void)detail::every_row([&](RowId row) {
+        at[n++] = address_of(detail::field_of(d, detail::setting_of(row)));
+        return true;
+    });
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (at[i] == at[j])
+                return false;
+        }
+    }
+    return n == at.size();
+}
+
+static_assert(fields_are_distinct(), "two schema rows name one field");
+
+consteval bool ext_names_are_new() {
+    for (const Option& e : kExtSchema) {
+        for (const Option& o : kSchema) {
+            if (ieq(e.name, o.name))
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(ext_names_are_new(), "an ext row reuses a classic option name");
 
 constexpr char kSectionStart = '[';
 constexpr char kSectionEnd = ']';
@@ -56,14 +237,14 @@ void record_unknown(ParseLog& log, std::string_view key) {
 void record_diag(
     ParseLog& log,
     const Option& o,
-    const char* text,
+    std::string_view text,
     std::optional<ParseError::Kind> kind
 ) {
     if (kind)
         record(log, *kind, o.name, text);
 }
 
-void assign_number(const Option& o, const char* text, ConfigField out, ParseLog& log) {
+void assign_number(const Option& o, std::string_view text, ConfigField out, ParseLog& log) {
     const ParsedValue v = codec_for(o.type).parse(o, text);
     record_diag(log, o, text, v.error);
     out.store(v.bits);
@@ -196,7 +377,7 @@ void parse_var(
     while (char_at(line, i) == '=' || infra::ascii_blank(char_at(line, i)))
         ++i;
 
-    const char* value = line.data() + i;
+    const std::string_view text = line.substr(i);
 
     std::optional<RowId> found;
     for (std::size_t j = 0; j < std::size(kSchema); ++j) {
@@ -215,10 +396,8 @@ void parse_var(
     }
 
     const RowId var_id = *found;
-    const Option& o = option_at(var_id);
-    ConfigField field{into, o};
-    const std::size_t vlen = std::strlen(value);
-    const std::string_view text{value, vlen};
+    const Option& o = detail::option_at(var_id);
+    ConfigField field{into, detail::setting_of(var_id)};
 
     switch (codec_for(o.type).shape) {
         case FieldShape::String:
@@ -239,45 +418,18 @@ void parse_var(
                 field.clear_count();
             }
             if (std::optional<ConfigField> element = field.next_element())
-                assign_number(o, value, *element, log);
+                assign_number(o, text, *element, log);
             break;
         }
         case FieldShape::Scalar:
 
-            assign_number(o, value, field, log);
+            assign_number(o, text, field, log);
             break;
         case FieldShape::Inert:
             break;
     }
 }
 
-}
-
-bool config_parser::admits(char c) {
-
-    return (c >= 'a' && c <= 'z')
-        || (c >= 'A' && c <= 'Z')
-        || (c >= '0' && c <= '9')
-        || c == '['
-        || c == ']'
-        || c == '('
-        || c == ')'
-        || c == '-'
-        || c == '+'
-        || c == '/'
-        || c == '='
-        || c == '#'
-        || c == '$'
-        || c == '@'
-        || c == '_'
-        || c == ','
-        || c == '.'
-        || c == '!'
-        || c == '*'
-        || c == ':'
-        || c == '~'
-        || c == ' '
-        || c == '\t';
 }
 
 SectionMatch config_parser::match_section(std::string_view header, const PassNames& names) {

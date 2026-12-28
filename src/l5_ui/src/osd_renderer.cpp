@@ -325,22 +325,6 @@ void OsdRenderer::scrolled_text(
     commit(row);
 }
 
-void OsdRenderer::key_value(OsdRow row, std::string_view name, std::string_view value) {
-    text(row, format_key_value(name, value).view(), false);
-}
-
-void OsdRenderer::glyph(OsdRow row, unsigned col, Glyph g) {
-    const std::size_t first = text_start_(row);
-    const std::size_t at = first + col * kGlyphBytes;
-    if (at + kGlyphBytes > kLineBytes)
-        return;
-    stage_from_surface(row);
-    const std::uint8_t* p = font_.glyph(glyph_code(g)).data();
-    for (std::size_t c = 0; c < kGlyphBytes; ++c)
-        scratch_[at + c] = p[c];
-    commit(row);
-}
-
 void OsdRenderer::text_over(
     OsdRow row,
     std::string_view s,
@@ -402,16 +386,6 @@ void OsdRenderer::progress(OsdRow row, unsigned step) {
         buf[n++] = glyph_char(Glyph::BarFilled);
     buf[n++] = kPartial[step % kSteps];
     text(row, std::string_view(buf, n < kLine ? n : kLine));
-}
-
-void OsdRenderer::scroll_stripes(bool more_above, bool more_below) {
-    if (height_.empty())
-        return;
-    if (more_above)
-        glyph(OsdRow{}, 0, Glyph::ArrowUp);
-    if (more_below) {
-        glyph(last_osd_row(height_), 0, Glyph::ArrowDown);
-    }
 }
 
 void OsdRenderer::composite_status_bar(const StatusBarFacts& facts) {

@@ -9,7 +9,8 @@
 
 namespace mister::svc {
 
-using SaveStageOrders = xthread::Inbox<proto::SaveStageOrder, 16>;
+using SaveStageOrders = xthread::
+    Inbox<proto::SaveStageOrder, 16, xthread::EventFdKick, SeatTag::Main, SeatTag::Io>;
 
 using SaveStageCell = xthread::Telemetry<proto::SaveStageReport, SeatTag::Io>;
 

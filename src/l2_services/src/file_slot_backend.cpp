@@ -92,14 +92,15 @@ Ex<proto::FileSize> FileSlotBackend::open_extent(
 
 Ex<proto::FileSize> FileSlotBackend::open_save_extent(
     proto::SlotIndex,
-    const BlockCtl::StorageOrder& order
+    const BlockCtl::StorageOrder& order,
+    infra::OptRef<const BlankSaveSpec> blank
 ) {
     TASTY_SEAT_BODY(FileSlotBackend);
     close_();
     if (!in_place_.take_path(order))
         return no_file(ERR_SITE());
     in_place_.make_parent();
-    auto grant = keeper_.adopt(in_place_.path());
+    auto grant = keeper_.adopt(in_place_.path(), blank);
     if (!grant)
         return std::unexpected(grant.error());
     if (!grant->has_value()) {
@@ -187,6 +188,11 @@ void FileSlotBackend::release(proto::SlotIndex) noexcept {
     close_();
 }
 
+proto::MediaAccess FileSlotBackend::media_access() const noexcept {
+    TASTY_SEAT_BODY(FileSlotBackend);
+    return file_.get().access();
+}
+
 bool FileSlotBackend::InPlace::take_path(const BlockCtl::StorageOrder& order) noexcept {
     TASTY_SEAT_BODY(InPlace);
 
@@ -208,7 +214,17 @@ void FileSlotBackend::InPlace::make_parent() {
 Ex<proto::FileSize> FileSlotBackend::InPlace::open_file() {
     TASTY_SEAT_BODY(InPlace);
     file_.reset();
-    auto f = card_.open(path_.view(), OpenMode::ReadWrite);
+    const bool barred = vfs_.probe().write_protected(path_.view());
+    access_ = barred ? proto::MediaAccess::ReadOnly : proto::MediaAccess::ReadWrite;
+    auto f = barred ? vfs_.open(path_.view(), OpenMode::Read)
+                    : card_.open(path_.view(), OpenMode::ReadWrite);
+
+    if (!barred && !f && f.error().code != Errc::not_found) {
+        if (auto read_only = vfs_.open(path_.view(), OpenMode::Read)) {
+            f = std::move(read_only);
+            access_ = proto::MediaAccess::ReadOnly;
+        }
+    }
 
     if (!f)
         return std::unexpected(f.error());
@@ -272,6 +288,7 @@ Ex<proto::FileSize> FileSlotBackend::InPlace::create(std::span<const std::byte> 
         return std::unexpected(r.error());
     card_.sync_parent_dir(path);
     file_ = std::move(*f);
+    access_ = proto::MediaAccess::ReadWrite;
     return proto::FileSize{first.size()};
 }
 
@@ -282,9 +299,15 @@ Ex<void> FileSlotBackend::InPlace::flush() {
     return file_->flush();
 }
 
+proto::MediaAccess FileSlotBackend::InPlace::access() const noexcept {
+    TASTY_SEAT_BODY(InPlace);
+    return access_;
+}
+
 void FileSlotBackend::InPlace::close() noexcept {
     TASTY_SEAT_BODY(InPlace);
     file_.reset();
+    access_ = proto::MediaAccess::ReadWrite;
     if (counted_by_)
         counted_by_->note_in_place_closed();
     counted_by_ = {};
@@ -296,14 +319,9 @@ Ex<proto::FileSize> FileSlotBackend::Coded::open(
 ) {
     TASTY_SEAT_BODY(Coded);
     image_.reset();
-    auto image = open_disk_image(card_, path, rows);
-
-    if (!image) {
-        auto read_only = open_disk_image(vfs_, path, rows, OpenMode::Read);
-        if (!read_only)
-            return std::unexpected(image.error());
-        image = std::move(read_only);
-    }
+    auto image = open_disk_image_as_permitted(vfs_, card_, path, rows);
+    if (!image)
+        return std::unexpected(image.error());
     image_ = std::move(*image);
     return image_->size();
 }
@@ -351,6 +369,12 @@ infra::OptRef<ITrackImage> FileSlotBackend::Coded::track_image() const noexcept 
     if (image_ == nullptr)
         return {};
     return image_->track_image();
+}
+
+proto::MediaAccess FileSlotBackend::Coded::access() const noexcept {
+    TASTY_SEAT_BODY(Coded);
+    return image_ != nullptr && !image_->writable() ? proto::MediaAccess::ReadOnly
+                                                    : proto::MediaAccess::ReadWrite;
 }
 
 void FileSlotBackend::Coded::close() noexcept {
@@ -408,6 +432,11 @@ Ex<proto::FileSize> FileSlotBackend::Staged::create(std::span<const std::byte> f
 Ex<void> FileSlotBackend::Staged::flush() {
     TASTY_SEAT_BODY(Staged);
     return {};
+}
+
+proto::MediaAccess FileSlotBackend::Staged::access() const noexcept {
+    TASTY_SEAT_BODY(Staged);
+    return proto::MediaAccess::ReadWrite;
 }
 
 void FileSlotBackend::Staged::close() noexcept {

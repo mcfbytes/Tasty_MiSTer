@@ -99,7 +99,7 @@ private:
     Rung rung_ = Rung::Done;
     bool whole_init_ = false;
     bool share_asked_ = false;
-    bool reads_config_ = false;
+    std::string config_;
     proto::DiskUnit drive_{};
     std::optional<X86Slot> pick_{};
     std::span<const X86Slot> ide_left_{};

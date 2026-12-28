@@ -4,9 +4,9 @@
 #include <memory>
 #include <optional>
 
-#include "tasty_cli.h"
+#include "argv_area.h"
+#include "tasty_args.h"
 #include "tasty_cli_refusal.h"
-#include "tasty_entry.h"
 #include "tasty_exit.h"
 #include "tasty_runtime.h"
 

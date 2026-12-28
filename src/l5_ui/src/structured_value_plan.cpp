@@ -261,7 +261,7 @@ Transition StructuredValuePlan::save_() {
     const svc::SettingEdit edit = svc::SettingEdit::assign(*value);
 
     if (svc::runs_trial(id_))
-        return open_trial(access_, id_, edit);
+        return access_.open_trial(id_, edit);
     if (!access_.write(id_, edit))
         return Transition{};
     return Transition::pop();

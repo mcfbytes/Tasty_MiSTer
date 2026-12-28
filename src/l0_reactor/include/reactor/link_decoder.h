@@ -6,10 +6,11 @@
 namespace mister::reactor {
 
 struct CoreState;
+class IWireToken;
 
 class ILinkDecoder {
 public:
-    virtual void service(CoreState& core) const = 0;
+    virtual void service(CoreState& core, IWireToken& wire) const = 0;
 
     virtual constexpr bool active() const { return true; }
 

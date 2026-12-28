@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "cores/core_adopt.h"
+#include "cores/fact_files.h"
 #include "cores/ide/ide_poll.h"
 #include "cores/minimig/cd_decl.h"
 #include "cores/minimig/floppy_poll.h"
@@ -19,6 +20,7 @@
 #include "proto/disk_protocol.h"
 #include "proto/link/link.h"
 #include "proto/link/poll_frame_read.h"
+#include "proto/link/wire.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::cores::minimig {
@@ -35,16 +37,16 @@ constexpr std::string_view kPadlock = " \x17";
 
 }
 
-Ex<void> MinimigCore::do_adopt(const CoreAdopt&) {
+Ex<void> MinimigCore::do_adopt(proto::link::Wire& wire, const CoreAdopt&) {
     TASTY_SEAT_BODY(MinimigCore);
     if (!floppy_port_() || !ide_port_() || !cd_port_())
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    options_.set_cd_hardware(probe_cd_hardware_());
+    options_.set_cd_hardware(probe_cd_hardware_(wire.port()));
     return {};
 }
 
-bool MinimigCore::probe_cd_hardware_() const noexcept {
-    proto::link::Link link{host().link};
+bool MinimigCore::probe_cd_hardware_(hal::ISpiTransport& port) const noexcept {
+    proto::link::Link link{port};
     const Ex<hal::LinkWord> reply = link.command(proto::UioOp::GetVmode);
     return reply && *reply == hal::LinkWord{1};
 }
@@ -61,9 +63,9 @@ infra::OptRef<IDiskPort> MinimigCore::cd_port_() const noexcept {
     return host().disk[proto::DiskProtocol::AmigaCd];
 }
 
-void MinimigCore::service_kick() noexcept {
+void MinimigCore::service_kick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(MinimigCore);
-    proto::link::Link link{host().link};
+    proto::link::Link link{wire.port()};
     if (const auto port = floppy_port_())
         port->service_rt(link, kFloppyPoll);
     if (const auto port = ide_port_())
@@ -72,12 +74,19 @@ void MinimigCore::service_kick() noexcept {
         port->service_rt(link, cd_decl::kCdPoll);
 }
 
-MountState MinimigCore::mount_slot(proto::SlotIndex slot, std::string_view path) {
+MountState MinimigCore::mount_slot(
+    proto::link::Wire&,
+    proto::SlotIndex slot,
+    std::string_view path
+) {
     TASTY_SEAT_BODY(MinimigCore);
     const std::optional<proto::DiskUnit> drive = floppy_of_(slot);
     const infra::OptRef<IDiskPort> port = floppy_port_();
     if (!drive || !port)
         return MountState::Failed;
+
+    if (configured_drives_() == DriveCount{} && !path.empty())
+        return MountState::Done;
     const proto::DiskUnit unit = *drive;
     const auto found = floppies_.find(unit);
     if (!found)
@@ -105,11 +114,6 @@ std::optional<proto::DiskUnit> MinimigCore::floppy_of_(proto::SlotIndex slot) no
     return proto::DiskUnit::of(slot);
 }
 
-bool MinimigCore::floppy_bound(proto::DiskUnit unit) const noexcept {
-    const auto found = floppies_.find(unit);
-    return found && found->bound;
-}
-
 std::optional<proto::DiskUnit> MinimigCore::floppy_row_(proto::OptionRowIndex row) const noexcept {
     const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{profile().option_rows};
     const auto found = rows.find(row);
@@ -126,16 +130,20 @@ OptionRowView MinimigCore::option_view(proto::OptionRowIndex row) noexcept {
     return options_.view(row, cfg_);
 }
 
-Ex<void> MinimigCore::set_option(proto::OptionRowIndex row, proto::FieldValue choice) {
+Ex<void> MinimigCore::set_option(
+    proto::link::Wire& wire,
+    proto::OptionRowIndex row,
+    proto::FieldValue choice
+) {
     TASTY_SEAT_BODY(MinimigCore);
     if (floppy_row_(row)) {
         const std::optional<DriveAct> act = drive_act_at(choice);
         if (!act)
             return std::unexpected(row.refusal(Errc::slot_range, ERR_SITE()));
-        return count_floppies_(*act);
+        return count_floppies_(wire, *act);
     }
     const proto::DriveSpeed was = cfg_.ext_cfg().cd_speed();
-    Ex<void> done = options_.set(row, choice, cfg_, frames_);
+    Ex<void> done = options_.set(row, choice, cfg_, {frames_, wire});
     if (cfg_.ext_cfg().cd_speed() != was)
         order_cd_speed_();
     if (const auto record = options_.cd_switch(row); done && record)
@@ -144,14 +152,23 @@ Ex<void> MinimigCore::set_option(proto::OptionRowIndex row, proto::FieldValue ch
     return done;
 }
 
+DriveCount MinimigCore::configured_drives_() const noexcept {
+    const DriveCount saved = cfg_.floppy_drives();
+    if (saved == DriveCount{} && takes_none_ == ZeroDrives::Unsupported)
+        return DriveCount{1};
+    return saved;
+}
+
 OptionRowView MinimigCore::floppy_view_(proto::DiskUnit unit) noexcept {
-    const DriveCount configured = cfg_.floppy_drives();
+    const DriveCount configured = configured_drives_();
     const bool runs = running_.holds(unit);
     const FloppyBind& b = floppies_[unit];
+
+    const bool hints_at_none = configured == DriveCount{} && configured.ends_at(unit);
     OptionRowView view{
         .current = runs && b.bound ? std::uint8_t{1} : std::uint8_t{0},
         .dimmed = !runs || !configured.holds(unit),
-        .skipped = !runs
+        .skipped = !runs && !hints_at_none
     };
     if (configured.ends_at(unit)) {
         view.text = kCountHint;
@@ -174,30 +191,35 @@ OptionRowView MinimigCore::floppy_view_(proto::DiskUnit unit) noexcept {
     return view;
 }
 
-Ex<void> MinimigCore::count_floppies_(DriveAct act) {
+Ex<void> MinimigCore::count_floppies_(proto::link::Wire& wire, DriveAct act) {
     if (act == DriveAct::EjectAll) {
         running_.each([this](proto::DiskUnit unit) { eject_floppy_(unit); });
         return {};
     }
-    const DriveCount was = cfg_.floppy_drives();
-    const DriveCount next = act == DriveAct::Add ? was.more() : was.fewer();
+    const DriveCount was = configured_drives_();
+    const DriveCount next = act == DriveAct::Add ? was.more() : was.fewer(takes_none_);
     if (next == was)
         return {};
-    return options_.apply_drives(next, cfg_, frames_);
+    return options_.apply_drives(next, cfg_, {frames_, wire});
 }
 
-RowsMoved MinimigCore::read_running_drives_() noexcept {
-    proto::link::Link link{host().link};
+RowsMoved MinimigCore::read_running_drives_(hal::ISpiTransport& port) noexcept {
+    proto::link::Link link{port};
     const proto::link::PollFrameRead read = link.read_poll_frame(kFloppyRequestFrame, std::nullopt);
     if (read.outcome != proto::link::PollFrameRead::Outcome::Taken)
         return RowsMoved::No;
-    const DriveCount now = DriveCount::of_request(read.frame.replies[kFloppyRequestReply]);
-    return std::exchange(running_, now) == now ? RowsMoved::No : RowsMoved::Yes;
+    const hal::LinkWord request = read.frame.replies[kFloppyRequestReply];
+    const DriveCount now = DriveCount::of_request(request);
+    const ZeroDrives takes = DriveCount::zero_support(request);
+    const bool count_moved = std::exchange(running_, now) != now;
+    const bool takes_moved = std::exchange(takes_none_, takes) != takes;
+    return count_moved || takes_moved ? RowsMoved::Yes : RowsMoved::No;
 }
 
 Ex<RowsMoved> MinimigCore::on_apply_load_facts(
+    proto::link::Wire& wire,
     std::span<const std::uint8_t> facts,
-    std::string_view
+    const FactFiles&
 ) {
     TASTY_SEAT_BODY(MinimigCore);
     RowsMoved moved = RowsMoved::No;
@@ -224,7 +246,7 @@ Ex<RowsMoved> MinimigCore::on_apply_load_facts(
                 if (const auto port = cd_port_())
                     port->order_notice(proto::DiskNotice::Reset);
 
-                if (read_running_drives_() == RowsMoved::Yes)
+                if (read_running_drives_(wire.port()) == RowsMoved::Yes)
                     moved = RowsMoved::Yes;
                 break;
             case MinimigFact::PresetCd32Whole:
@@ -241,6 +263,10 @@ Ex<RowsMoved> MinimigCore::on_apply_load_facts(
                 break;
             case MinimigFact::PresetCdtvSplit:
                 apply_start_preset_(MinimigConfig::Preset::Cdtv, proto::FileSize{});
+                moved = RowsMoved::Yes;
+                break;
+            case MinimigFact::DriveSoundsLoaded:
+                options_.set_drive_sounds(DriveSounds::Loaded);
                 moved = RowsMoved::Yes;
                 break;
             case MinimigFact::kCount:
@@ -304,14 +330,14 @@ void MinimigCore::apply_start_preset_(
     bind_cd_drives_();
 }
 
-Ex<RowsMoved> MinimigCore::on_osd_opened() {
+Ex<RowsMoved> MinimigCore::on_osd_opened(proto::link::Wire& wire) {
     TASTY_SEAT_BODY(MinimigCore);
     if (const auto port = cd_port_())
         port->order_notice(proto::DiskNotice::OsdShown);
-    return read_running_drives_();
+    return read_running_drives_(wire.port());
 }
 
-Ex<void> MinimigCore::apply(ConfigBlob value) {
+Ex<void> MinimigCore::apply(proto::link::Wire&, ConfigBlob value) {
     TASTY_SEAT_BODY(MinimigCore);
     if (value.bytes.empty()) {
         cfg_ = MinimigConfig::defaults();
@@ -334,7 +360,7 @@ std::span<const std::byte> MinimigCore::value(std::span<std::byte> dst) const no
     return dst.first(cfg_.image.size());
 }
 
-Ex<void> MinimigCore::on_mount(proto::IoIndex slot, const MountedPath& image) {
+Ex<void> MinimigCore::on_mount(proto::link::Wire&, proto::IoIndex slot, const MountedPath& image) {
     TASTY_SEAT_BODY(MinimigCore);
     if (slot == kKickstartSlot) {
         cfg_.set_kickstart(image.path);

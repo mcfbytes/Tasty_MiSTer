@@ -5,10 +5,10 @@
 
 namespace mister::proto::link {
 
-void SpiIdentifyDecoder::service() noexcept {
+void SpiIdentifyDecoder::service(Wire& wire) noexcept {
 
     if (session_.configure_posted()) {
-        const auto settled = session_.settle_configure();
+        const auto settled = session_.settle_configure(wire);
         if (!settled) {
             refuse_(settled.error(), true);
             return;
@@ -18,11 +18,11 @@ void SpiIdentifyDecoder::service() noexcept {
     }
     const Ex<hal::CoreTypeByte> id = signals_.identify();
     if (session_.phase() == SessionPhase::Start) {
-        if (const auto t = session_.accept_identity(id); !t) {
+        if (const auto t = session_.accept_identity(wire, id); !t) {
             refuse_(t.error(), true);
             return;
         }
-        if (const auto r = session_.configure_after_identity(); !r) {
+        if (const auto r = session_.configure_after_identity(wire); !r) {
             refuse_(r.error(), true);
             return;
         }

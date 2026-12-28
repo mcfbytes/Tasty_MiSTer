@@ -5,7 +5,10 @@
 #include <string_view>
 
 #include "app/identity_latch.h"
+#include "app/session_identity.h"
+#include "cores/core_folders.h"
 #include "infra/ascii.h"
+#include "infra/path_parts.h"
 #include "proto/status_word.h"
 
 namespace mister::ui {
@@ -153,7 +156,9 @@ bool CoreCellMirror::sync_cheats_(Changed& out) {
         if (tx_digest_scratch_.gen == conf_gen_) {
             const std::optional<app::SessionIdentity> id = identity_.copy();
             const cores::CheatLookup look = id ? id->policy().cheats : cores::CheatLookup{};
-            if (cheats_.open(tx_digest_scratch_, id ? id->core.view() : std::string_view{}, look)) {
+            const cores::CoreFolders folders = id ? app::folders_of(*id) : cores::CoreFolders{};
+            const std::string serial = disc_serial(tx_digest_scratch_.path.view());
+            if (cheats_.open(tx_digest_scratch_, folders.save.view(), look, serial)) {
                 cheat_opens_.add();
             } else {
                 cheat_open_failures_.add();
@@ -165,6 +170,25 @@ bool CoreCellMirror::sync_cheats_(Changed& out) {
         repaint = true;
     }
     return repaint;
+}
+
+std::string CoreCellMirror::disc_serial(std::string_view path) const {
+    TASTY_SEAT_BODY(CoreCellMirror);
+    const auto named = game_id_cell_.sample();
+    if (!named)
+        return {};
+    app::GameId::Name leaf{};
+    (void)leaf.assign(infra::basename(path));
+    if (leaf.view() != named.value.file.view())
+        return {};
+    return std::string{named.value.serial.view()};
+}
+
+svc::Crc32 CoreCellMirror::content_crc(std::string_view path) const noexcept {
+    TASTY_SEAT_BODY(CoreCellMirror);
+    if (infra::basename(path) != infra::basename(tx_digest_scratch_.path.view()))
+        return {};
+    return tx_digest_scratch_.crc;
 }
 
 bool CoreCellMirror::set_status_words(StatusView s) noexcept {

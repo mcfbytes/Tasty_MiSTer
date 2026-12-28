@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/core_notice.h"
 #include "app/event.h"
 #include "app/file_tx_level.h"
 #include "app/link_tx_channel.h"
@@ -31,6 +32,7 @@ struct RungEdges {
     const svc::Vfs& vfs;
     WindowTally& windows;
     const os::IClock& clock;
+    CoreNoticeCell& notices;
 
     infra::OptRef<OcramLaneWriter> lane{};
 };

@@ -27,7 +27,7 @@ public:
         InputBuild& build,
         InputEmit& emit,
         svc::input::InputService service,
-        os::IClock& clock,
+        const os::IClock& clock,
         InputDecode::Wiring decode_wiring
     ) noexcept;
 

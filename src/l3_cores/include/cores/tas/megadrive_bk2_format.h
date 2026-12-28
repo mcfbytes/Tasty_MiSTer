@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -48,9 +49,21 @@ public:
          {"Mode", 'M', 8}}
     };
 
+    [[nodiscard]] static constexpr std::span<const PadName> columns_of(Pad p) noexcept {
+        constexpr std::size_t kThreeButtonBits = 8;
+        constexpr std::size_t kSixButtonBits = 12;
+        return std::span<const PadName>(kPadNames).first(
+            p == Pad::Six         ? kSixButtonBits
+                : p == Pad::Three ? kThreeButtonBits
+                                  : 0u
+        );
+    }
+
     static constexpr std::string_view kPlatformName = "GEN";
 
     static constexpr ReplayLead kGpgxLead{-3};
+
+    static constexpr ReplayLead kGensLead{-2};
 
     [[nodiscard]] infra::OptRef<const MovieArchiveFormat> archive() const noexcept override;
     [[nodiscard]] bool starts_log(std::string_view line) const noexcept override;

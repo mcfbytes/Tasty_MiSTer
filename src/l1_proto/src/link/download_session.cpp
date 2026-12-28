@@ -37,10 +37,6 @@ namespace {
 
 }
 
-Ex<void> DownloadSession::set_index(ILinkFrame& frame, FioIndexByte index) {
-    return FioBracket::set_index(frame, index);
-}
-
 Ex<void> DownloadSession::set_index(ILinkFrame& frame, WideIoIndex index) {
     return FioBracket::set_index(frame, index);
 }
@@ -71,79 +67,74 @@ Ex<DownloadSession> DownloadSession::open(
     return DownloadSession{std::move(*b)};
 }
 
-DownloadSession::~DownloadSession() {
-    if (dat_held_)
-        release_dat();
-    if (posted_)
-        abandon();
-}
-
-Ex<void> DownloadSession::write(std::span<const std::uint8_t> data) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr)
+Ex<void> DownloadSession::write(hal::ISpiTransport& link, std::span<const std::uint8_t> data) {
+    if (!active())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
-    return write(data, link->width());
+    return write(link, data, link.width());
 }
 
-Ex<void> DownloadSession::write(std::span<const std::uint8_t> data, hal::Width w) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr) {
+Ex<void> DownloadSession::write(
+    hal::ISpiTransport& link,
+    std::span<const std::uint8_t> data,
+    hal::Width w
+) {
+    if (!active()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    hal::Selected cs(*link, hal::ChipSelect::Fpga);
-    if (auto r = link->transfer(word(FioOp::FileTxDat)); !r)
+    hal::Selected cs(link, hal::ChipSelect::Fpga);
+    if (auto r = link.transfer(word(FioOp::FileTxDat)); !r)
         return std::unexpected(r.error());
-    return emit_payload(*link, data, w);
+    return emit_payload(link, data, w);
 }
 
-Ex<std::size_t> DownloadSession::write_taken(std::span<const std::uint8_t> data) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr)
+Ex<std::size_t> DownloadSession::write_taken(
+    hal::ISpiTransport& link,
+    std::span<const std::uint8_t> data
+) {
+    if (!active())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
-    if (link->posted())
+    if (link.posted())
         return 0;
-    hal::Selected cs(*link, hal::ChipSelect::Fpga);
-    auto head = link->transfer_or_post(word(FioOp::FileTxDat));
+    hal::Selected cs(link, hal::ChipSelect::Fpga);
+    auto head = link.transfer_or_post(word(FioOp::FileTxDat));
     if (!head)
         return std::unexpected(head.error());
     if (!*head)
         return 0;
-    return for_each_word(link->width(), data, [link](hal::LinkWord word) {
-        auto r = link->transfer_or_post(word);
+    return for_each_word(link.width(), data, [&link](hal::LinkWord word) {
+        auto r = link.transfer_or_post(word);
         if (!r)
             return Ex<bool>{std::unexpected(r.error())};
         return Ex<bool>{*r};
     });
 }
 
-Ex<void> DownloadSession::post(std::span<const hal::LinkWord> words) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr || posted_ || words.empty()) {
+Ex<void> DownloadSession::post(hal::ISpiTransport& link, std::span<const hal::LinkWord> words) {
+    if (!active() || posted_ || words.empty()) {
         return std::unexpected(bracket_.index().refusal(Errc::negotiation, ERR_SITE()));
     }
 
-    link->select(hal::ChipSelect::Fpga);
-    Ex<void> r = link->transfer(word(FioOp::FileTxDat)).transform([](hal::LinkWord) noexcept {});
+    link.select(hal::ChipSelect::Fpga);
+    Ex<void> r = link.transfer(word(FioOp::FileTxDat)).transform([](hal::LinkWord) noexcept {});
     for (std::size_t i = 0; r && i + 1u < words.size(); ++i)
-        r = beat(*link, words[i]).transform([](hal::LinkWord) noexcept {});
+        r = beat(link, words[i]).transform([](hal::LinkWord) noexcept {});
     if (r)
-        r = link->post(words.back());
+        r = link.post(words.back());
     if (!r) {
-        link->deselect();
+        link.deselect();
         return r;
     }
     posted_ = true;
     return {};
 }
 
-Ex<bool> DownloadSession::settle(std::span<const hal::LinkWord> tail) {
+Ex<bool> DownloadSession::settle(hal::ISpiTransport& link, std::span<const hal::LinkWord> tail) {
     if (!posted_) {
         return std::unexpected(bracket_.index().refusal(Errc::negotiation, ERR_SITE()));
     }
-    hal::ISpiTransport* link = bracket_.link();
-    auto done = link->posted_done();
+    auto done = link.posted_done();
     if (!done) {
-        abandon();
+        abandon(link);
         return std::unexpected(done.error());
     }
     if (!*done)
@@ -151,35 +142,33 @@ Ex<bool> DownloadSession::settle(std::span<const hal::LinkWord> tail) {
     posted_ = false;
     Ex<void> r{};
     for (std::size_t i = 0; r && i < tail.size(); ++i)
-        r = beat(*link, tail[i]).transform([](hal::LinkWord) noexcept {});
-    link->deselect();
+        r = beat(link, tail[i]).transform([](hal::LinkWord) noexcept {});
+    link.deselect();
     if (!r)
         return std::unexpected(r.error());
     return true;
 }
 
-void DownloadSession::abandon() noexcept {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr)
+void DownloadSession::abandon(hal::ISpiTransport& link) noexcept {
+    if (!bracket_.active())
         return;
     const bool hand_held = std::exchange(posted_, false);
-    if (hand_held || link->posted())
-        link->abandon_post();
+    if (hand_held || link.posted())
+        link.abandon_post();
     if (hand_held)
-        link->deselect();
-    release_dat();
+        link.deselect();
+    release_dat(link);
     bracket_.detach();
 }
 
-Ex<void> DownloadSession::open_dat(hal::Width w) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr || posted_ || dat_held_ || link->posted()) {
+Ex<void> DownloadSession::open_dat(hal::ISpiTransport& link, hal::Width w) {
+    if (!active() || posted_ || dat_held_ || link.posted()) {
         return std::unexpected(bracket_.index().refusal(Errc::negotiation, ERR_SITE()));
     }
-    link->select(hal::ChipSelect::Fpga);
-    Ex<void> r = link->transfer(word(FioOp::FileTxDat)).transform([](hal::LinkWord) noexcept {});
+    link.select(hal::ChipSelect::Fpga);
+    Ex<void> r = link.transfer(word(FioOp::FileTxDat)).transform([](hal::LinkWord) noexcept {});
     if (!r) {
-        link->deselect();
+        link.deselect();
         return r;
     }
     dat_ = w;
@@ -187,36 +176,34 @@ Ex<void> DownloadSession::open_dat(hal::Width w) {
     return {};
 }
 
-Ex<void> DownloadSession::feed(std::span<const std::uint8_t> data) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr || !dat_held_) {
+Ex<void> DownloadSession::feed(hal::ISpiTransport& link, std::span<const std::uint8_t> data) {
+    if (!active() || !dat_held_) {
         return std::unexpected(bracket_.index().refusal(Errc::negotiation, ERR_SITE()));
     }
-    return emit_payload(*link, data, dat_);
+    return emit_payload(link, data, dat_);
 }
 
-void DownloadSession::release_dat() noexcept {
+void DownloadSession::release_dat(hal::ISpiTransport& link) noexcept {
     if (!dat_held_)
         return;
     dat_held_ = false;
-    if (hal::ISpiTransport* link = bracket_.link())
-        link->deselect();
+    link.deselect();
 }
 
-Ex<void> DownloadSession::end() {
+Ex<void> DownloadSession::end(hal::ISpiTransport& link) {
     if (posted_) {
         return std::unexpected(bracket_.index().refusal(Errc::would_block, ERR_SITE()));
     }
-    release_dat();
-    return bracket_.end();
+    release_dat(link);
+    return bracket_.end(link);
 }
 
-Ex<bool> DownloadSession::end_or_post() {
+Ex<bool> DownloadSession::end_or_post(hal::ISpiTransport& link) {
     if (posted_) {
         return std::unexpected(bracket_.index().refusal(Errc::would_block, ERR_SITE()));
     }
-    release_dat();
-    return bracket_.end_or_post();
+    release_dat(link);
+    return bracket_.end_or_post(link);
 }
 
 }

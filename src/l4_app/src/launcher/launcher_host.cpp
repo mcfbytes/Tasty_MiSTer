@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/launcher/launcher_host.h"
 
-#include <dirent.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -24,6 +23,7 @@
 #include "infra/path_text.h"
 #include "infra/prelude.h"
 #include "os/deadline.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "os/path_buf.h"
 
@@ -375,13 +375,13 @@ infra::ParkTimeout LauncherHost::park_ms() const noexcept {
 
 void LauncherHost::sweep_stale_() noexcept {
     swept_ = true;
-    DIR* d = ::opendir("/proc");
-    if (d == nullptr)
+    auto walk = os::DirWalk::open("/proc");
+    if (!walk)
         return;
     const std::string_view want = demand_.program.view();
     const ::pid_t self = ::getpid();
-    while (const dirent* ent = ::readdir(d)) {
-        const long pid = infra::parse_int<long>(ent->d_name).value_or(0);
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+        const long pid = infra::parse_int<long>((*entry)->name).value_or(0);
         if (pid <= 0 || pid == self)
             continue;
 
@@ -404,7 +404,6 @@ void LauncherHost::sweep_stale_() noexcept {
         if (::kill(static_cast<::pid_t>(pid), SIGKILL) == 0)
             n_.stale_swept.add();
     }
-    ::closedir(d);
 }
 
 }

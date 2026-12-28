@@ -2,8 +2,12 @@
 #include "proto/link/savestate_engine.h"
 
 #include <array>
+#include <cstddef>
+#include <span>
 #include <utility>
 
+#include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "infra/prelude.h"
 
 namespace mister::proto::link {
@@ -64,14 +68,6 @@ Ex<void> SaveStateEngine::arm(const SaveTarget& target) {
 
 void SaveStateEngine::disarm() noexcept {
     armed_ = false;
-}
-
-std::uint32_t SaveStateEngine::shadow_counter(StateSlot slot) const {
-    const auto shadow = shadows_.find(slot);
-    if (!shadow) {
-        fatal(Error{Errc::slot_range, ERR_SITE(), slot.digit()}, "savestate slot");
-    }
-    return shadow->counter;
 }
 
 std::string SaveStateEngine::path_for(StateSlot slot) const {
@@ -195,8 +191,13 @@ Ex<void> SaveStateEngine::scan_slots() {
         if (env_.toast)
             env_.toast->on_save(slot);
 
-        const auto payload = mem.view(0, static_cast<std::size_t>(bytes));
-        auto w = env_.files.write_all_sync(path_for(slot), payload);
+        auto w = mem.file_out(
+            infra::ByteOffset{0},
+            infra::ByteCount::of(bytes),
+            [&](std::span<const std::byte> payload) {
+                return env_.files.write_all_sync(path_for(slot), payload);
+            }
+        );
         if (!w) {
 
             write_failures_.add();

@@ -26,6 +26,8 @@
 #include "app/ui_request.h"
 #include "app/xml_kind.h"
 #include "cores/tas/ram_image_recipe.h"
+#include "cores/cart_save.h"
+#include "cores/core_folders.h"
 #include "cores/save_probe_rows.h"
 #include "hal/lw_presence.h"
 #include "hal/ocram_presence.h"
@@ -105,7 +107,7 @@ public:
 
         conf_str_.reset();
         save_probe_.reset();
-        battery_cart_ = false;
+        cart_save_ = cores::CartSave::Unsaid;
         pending_ram_image_ = {};
         auto conf = proto::ConfStr::parse(raw, aperture.fabric_span());
         if (!conf) {
@@ -116,6 +118,7 @@ public:
         const proto::ConfStr& cs = conf_str_.emplace(std::move(*conf));
 
         (void)core_name_.assign(cs.name());
+        name_folders_({.own = cs.name()});
 
         const std::optional<proto::SaveTrigger> trigger = cs.save_trigger();
         const std::optional<cores::SaveProbeRow> census = cores::find_save_probe(core_name_.view());
@@ -144,9 +147,15 @@ public:
         return std::exchange(pending_ram_image_, {});
     }
 
+    void hold_mgl_options(const UiRequest::MglOptions& options) noexcept {
+        TASTY_SEAT_BODY(NegotiatedCore);
+        mgl_options_ = options;
+    }
+
     void clear_core_name() noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
         core_name_.clear();
+        folders_ = {};
     }
 
     void note_build(std::string_view built_from);
@@ -213,6 +222,11 @@ public:
     [[nodiscard]] const CoreName& core_name() const noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
         return core_name_;
+    }
+
+    [[nodiscard]] const cores::CoreFolders& folders() const noexcept {
+        TASTY_SEAT_BODY(NegotiatedCore);
+        return folders_;
     }
 
     [[nodiscard]] const PathText& saved_cfg_stem() const noexcept {
@@ -305,11 +319,23 @@ public:
     }
 
 private:
+    void name_folders_(const cores::CoreFolders::Names& names) noexcept;
     void intern_manifest_(std::string_view rel);
     [[nodiscard]] std::vector<std::uint8_t> read_manifest_(std::string_view rel) const;
     void pack_manifest_cheats_(std::span<const std::uint8_t> doc);
     void elect_defmra_(std::string_view text, const UiRequest::LoadCore& pending);
-    [[nodiscard]] proto::TxSlabId intern_saved_cfg_(std::string_view core_name);
+    [[nodiscard]] proto::TxSlabId intern_saved_cfg_(
+        std::string_view core_name,
+        const proto::ConfStr& cs,
+        const UiRequest::LoadCore& pending
+    );
+
+    [[nodiscard]] bool apply_mgl_options_(
+        const proto::ConfStr& cs,
+        const UiRequest::LoadCore& pending,
+        bool found,
+        proto::StatusWord::Bytes& image
+    ) const;
 
     const LinkRxChannel<SeatTag::Main>& rx_;
     ConfStrCell& conf_str_cell_;
@@ -318,6 +344,8 @@ private:
     CheatCatalog cheats_{};
 
     CoreName core_name_{};
+
+    cores::CoreFolders folders_{};
     proto::SessionTerms terms_{};
 
     PathText saved_cfg_stem_{};
@@ -330,13 +358,15 @@ private:
 
     std::optional<SaveProbe> save_probe_{};
 
-    bool battery_cart_ = false;
+    cores::CartSave cart_save_ = cores::CartSave::Unsaid;
     proto::BindGeneration conf_str_gen_{};
 
     bool core_live_ = false;
     hal::Width link_width_ = hal::Width::Byte;
     hal::LwPresence lw_presence_{};
     hal::OcramPresence ocram_presence_{};
+
+    UiRequest::MglOptions mgl_options_{};
 
     cores::tas::RamImageRecipe pending_ram_image_{};
     bool made_with_manifest_ = false;

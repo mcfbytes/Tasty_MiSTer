@@ -9,13 +9,13 @@
 #include "app/companion_walk.h"
 #include "app/negotiated_core.h"
 #include "app/owner_tally.h"
+#include "app/servant_gens.h"
 #include "cores/companion.h"
 #include "hal/types.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/types.h"
-#include "proto/types.h"
 
 namespace mister::svc {
 class Vfs;
@@ -32,12 +32,14 @@ public:
         const NegotiatedCore& negotiated,
         OwnerTally& tally,
         hal::FabricAddr fabric_base,
+        ServantGens& gens,
         infra::OptRef<pcm::CompanionHost::Binds> binds
     ) noexcept
         : vfs_(vfs),
           negotiated_(negotiated),
           tally_(tally),
           fabric_base_(fabric_base),
+          gens_(gens),
           binds_(binds) {}
 
     CompanionSlot(const CompanionSlot&) = delete;
@@ -55,10 +57,10 @@ private:
     const NegotiatedCore& negotiated_;
     OwnerTally& tally_;
     hal::FabricAddr fabric_base_;
+    ServantGens& gens_;
     infra::OptRef<pcm::CompanionHost::Binds> binds_;
     std::unique_ptr<cores::ICompanion> companion_{};
     bool attached_ = false;
-    proto::CompanionBindGen gen_{};
 };
 
 }

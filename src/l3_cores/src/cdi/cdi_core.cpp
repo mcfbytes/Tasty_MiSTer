@@ -12,6 +12,7 @@
 #include "infra/prelude.h"
 #include "svc/disc/track.h"
 #include "proto/block_geometry.h"
+#include "proto/link/wire.h"
 
 namespace mister::cores::cdi {
 namespace {
@@ -21,18 +22,17 @@ constexpr proto::StatusBit kServoAudioCd{12};
 
 }
 
-Ex<void> CdiCore::do_adopt(const CoreAdopt& a) {
+Ex<void> CdiCore::do_adopt(proto::link::Wire&, const CoreAdopt& a) {
     if (!host().discs)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     session_ = infra::OptRef<proto::link::CoreSession>{a.session};
-    discs_ = host().discs;
-    geom_ = discs_->geometry();
+    geom_ = host().discs->geometry();
     return {};
 }
 
-MountState CdiCore::mount_disc(std::string_view path) {
+Ex<MountState> CdiCore::mount_disc(proto::link::Wire& wire, std::string_view path) {
     TASTY_SEAT_BODY(CdiCore);
-    const auto m = mount(profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
+    const auto m = mount(wire, profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
     if (!m)
         return cd::mount_answer_of(m.error());
     if (path.empty())
@@ -41,24 +41,26 @@ MountState CdiCore::mount_disc(std::string_view path) {
         case svc::disc::DiscMountState::Pending:
             return MountState::Pending;
         case svc::disc::DiscMountState::Mounted:
-            return finish_mount_();
+            return finish_mount_(wire);
         case svc::disc::DiscMountState::Failed:
         case svc::disc::DiscMountState::Idle:
             break;
     }
-    return MountState::Failed;
+    return std::unexpected(
+        host().discs->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+    );
 }
 
-Ex<void> CdiCore::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> CdiCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
     if (slot != profile().staging.disc_slot)
         return {};
-    if (!discs_)
+    if (!host().discs)
         return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
 
     if (mount_seen_ == svc::disc::DiscMountState::Mounted && image_path_.view() == p.path)
         return {};
     if (p.path.empty()) {
-        if (discs_->arm_mount(
+        if (host().discs->arm_mount(
                 svc::disc::DiscOp::Unmount,
                 infra::OptRef<const svc::disc::CuePolicy>{cue_},
                 std::string_view{}
@@ -75,7 +77,7 @@ Ex<void> CdiCore::on_mount(IoIndex slot, const MountedPath& p) {
         clear_mount_();
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    const svc::disc::DiscArm arm = discs_->arm_mount(
+    const svc::disc::DiscArm arm = host().discs->arm_mount(
         svc::disc::DiscOp::Mount,
         infra::OptRef<const svc::disc::CuePolicy>{cue_},
         p.path,
@@ -87,7 +89,7 @@ Ex<void> CdiCore::on_mount(IoIndex slot, const MountedPath& p) {
     (void)refresh_disc_();
     if (arm == svc::disc::DiscArm::Failed) {
         return std::unexpected(
-            discs_->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+            host().discs->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
         );
     }
     (void)image_path_.assign(p.path);
@@ -101,27 +103,27 @@ void CdiCore::clear_mount_() noexcept {
 }
 
 svc::disc::DiscMountState CdiCore::refresh_disc_() noexcept {
-    if (!discs_)
+    if (!host().discs)
         return svc::disc::DiscMountState::Failed;
-    const svc::disc::DiscMountState st = discs_->mount_state();
+    const svc::disc::DiscMountState st = host().discs->mount_state();
     if (st != mount_seen_) {
         mount_seen_ = st;
-        geom_ = discs_->geometry();
+        geom_ = host().discs->geometry();
     }
     return st;
 }
 
-MountState CdiCore::finish_mount_() {
+Ex<MountState> CdiCore::finish_mount_(proto::link::Wire& wire) {
     if (probed_)
         return MountState::Done;
 
     if (!geom_.mounted || geom_.toc.last == svc::TrackCount{})
-        return MountState::Failed;
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     if (probe_boot_() == MountState::Pending)
         return MountState::Pending;
     if (session_) {
 
-        session_->post(proto::StatusEdit::bit(kServoAudioCd, audio_cd_));
+        session_->post(wire, proto::StatusEdit::bit(kServoAudioCd, audio_cd_));
     }
     disc_type_ = cdi::disc_type(geom_.toc, disc_type_);
     plan_.disc_size_bytes = proto::BlockSize{cdi::kSectorBytes}.image_bytes(geom_.toc.end);
@@ -141,7 +143,7 @@ MountState CdiCore::probe_boot_() {
         return MountState::Done;
     }
     std::array<std::byte, svc::disc::kFullFrameBytes> frame;
-    const svc::disc::DiscTake got = discs_->take(
+    const svc::disc::DiscTake got = host().discs->take(
         svc::disc::DiscAsk{.form = svc::disc::DiscForm::FullFrame, .lba = *at},
         frame
     );
@@ -164,7 +166,7 @@ proto::BlockGeometry CdiCore::geometry_for(
     proto::SlotIndex slot,
     proto::Lba,
     proto::BlockGeometry wire
-) {
+) const {
     TASTY_SEAT_BODY(CdiCore);
 
     if (slot != profile().staging.disc_slot.block_slot())

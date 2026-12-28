@@ -7,17 +7,20 @@
 #include "svc/input/analog_reshape.h"
 #include "svc/input/button_map.h"
 #include "svc/input/map_basis.h"
+#include "svc/input/packed_keys.h"
+#include "svc/input/spinner_mouse.h"
 #include "svc/input/wheel_setup.h"
 #include "svc/vfs.h"
 
-#include <dirent.h>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <utility>
 
+#include "infra/error.h"
 #include "infra/prelude.h"
 #include "input_rules.h"
-#include "input_service_detail.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "os/write_all.h"
 
@@ -46,7 +49,13 @@ constexpr std::string_view kProcDevices = "/proc/bus/input/devices";
 }
 
 [[nodiscard]] bool consults_db(QuirkId quirk) noexcept {
-    return quirk != QuirkId::TouchGun && !quirk_traits(quirk).pdsp;
+    return quirk != QuirkId::TouchGun;
+}
+
+[[nodiscard]] WireWords dial_map_for(const JoyPlan& joy) noexcept {
+    WireWords map{};
+    map[joy.paddle_idx.value_or(kJoyBitBtn1)] = PackedKeys::lone(kDialButton);
+    return map;
 }
 
 }
@@ -71,13 +80,13 @@ Ex<void> InputEnumerator::enumerate() {
     stats_.rejected = {};
     stats_.devices = {};
 
-    DIR* dir = ::opendir(input_dir_.c_str());
-    if (dir == nullptr)
-        return std::unexpected(os_error(ERR_SITE()));
+    auto walk = os::DirWalk::open(input_dir_.c_str());
+    if (!walk)
+        return std::unexpected(walk.error());
 
     unsigned seen = 0;
-    while (const struct dirent* de = ::readdir(dir)) {
-        const std::string_view name(de->d_name);
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+        const std::string_view name = (*entry)->name;
         if (!name.starts_with("event") && !name.starts_with("mouse"))
             continue;
         ++seen;
@@ -94,7 +103,6 @@ Ex<void> InputEnumerator::enumerate() {
             continue;
         (void)admit_and_adopt(std::move(*dev));
     }
-    ::closedir(dir);
 
     if (auto r = resolve_identities(); !r)
         return r;
@@ -106,7 +114,7 @@ Ex<void> InputEnumerator::enumerate() {
 }
 
 bool InputEnumerator::admit_and_adopt(InputDevice&& dev) {
-    const NodeFacts node = NodeFacts::of(dev.identity());
+    const NodeFacts node = NodeFacts::of(dev.facts());
     const Admission adm = admit_node(node);
     if (!adm.accept) {
         stats_.rejected.add();
@@ -147,6 +155,7 @@ Ex<void> InputEnumerator::resolve_identities() {
     const rules::UniquePolicy unique{false, false, unique_rows_};
     stats_.mouse_fixups = st.mouse_fixups;
     stats_.empty_id_skips = st.empty_id_skips;
+    joycons_.join(slots);
 
     for (InputDevice& d : devices) {
         d.identity().unique_filenames = rules::wants_unique_mapping(d.identity(), unique);
@@ -159,7 +168,42 @@ Ex<void> InputEnumerator::resolve_identities() {
 void InputEnumerator::apply_deadzones() noexcept {
     for (InputDevice& d : table_.devices) {
         d.set_deadzone(rules::deadzone_for(d.facts(), cfg_deadzone_));
+        d.set_dpad_threshold(cfg_dpad_threshold_);
     }
+}
+
+void InputEnumerator::install_maps_(
+    InputDevice& d,
+    std::string_view core,
+    const JoyPlan& joy,
+    CoreNames names
+) {
+
+    SysWords sys = rules::default_sys_map();
+    MapOrigin origin = MapOrigin::Default;
+    if (auto m = maps_.load_joy_words(std::string_view{}, d.identity(), d.mod()); m) {
+        sys = as_sys_words(*m);
+        origin = MapOrigin::File;
+    } else if (
+        std::optional<DbMap> db = consults_db(d.quirk()) ? db_.lookup(d, names) : std::nullopt
+    ) {
+        sys = db->map;
+        origin = db->origin;
+    }
+    d.install_sys_map(sys);
+    d.set_map_origin(origin);
+
+    if (core.empty()) {
+        d.install_joy_map(as_wire_words(sys));
+        return;
+    }
+
+    if (auto m = maps_.load_joy_words(core, d.identity(), d.mod()); m) {
+        d.install_joy_map(*m);
+        return;
+    }
+
+    d.install_joy_map(rules::derive_joy_map(d.sys_map(), joy.stick_dpad, joy));
 }
 
 Ex<void> InputEnumerator::load_maps_for(
@@ -167,79 +211,44 @@ Ex<void> InputEnumerator::load_maps_for(
     bool front_end,
     infra::OptRef<const IAnalogReshape> reshape,
     const JoyPlan& joy,
-    StickReach reach
+    StickReach reach,
+    CoreNames names
 ) {
 
     const std::string_view core = front_end ? std::string_view{} : core_in.view();
 
-    const bool axis_emu = joy.stick_dpad;
-
-    const SysWords fallback_sys = rules::default_sys_map();
-    const WireWords zero_map{};
+    const WireWords dial_map = dial_map_for(joy);
 
     infra::Tally mapped{};
     for (InputDevice& d : table_.devices) {
+        if (quirk_traits(d.quirk()).pdsp) {
 
-        const SysWords* sys = &fallback_sys;
-        SysWords sys_file{};
-        MapOrigin origin = MapOrigin::Default;
-        if (auto m = maps_.load_joy_words(std::string_view{}, d.identity(), d.mod()); m) {
-            sys_file = as_sys_words(*m);
-            sys = &sys_file;
-            origin = MapOrigin::File;
-        } else if (
-            std::optional<DbMap> db = consults_db(d.quirk()) ? db_.lookup(d) : std::nullopt
-        ) {
-            sys_file = db->map;
-            sys = &sys_file;
-            origin = db->origin;
+            d.install_sys_map(SysWords{});
+            d.set_map_origin(MapOrigin::Default);
+            d.install_joy_map(dial_map);
+        } else {
+            install_maps_(d, core, joy, names);
         }
-        d.install_sys_map(*sys);
-        d.set_map_origin(origin);
 
         d.set_reshape(reshape);
         d.set_stick_reach(reach);
-
-        WireWords sys_as_wire = as_wire_words(*sys);
-        const WireWords* wire = &sys_as_wire;
-        WireWords core_file{};
-        WireWords derived{};
-        if (!core.empty()) {
-            if (auto m = maps_.load_joy_words(core, d.identity(), d.mod()); m) {
-
-                core_file = *m;
-                wire = &core_file;
-            } else if (quirk_traits(d.quirk()).pdsp) {
-
-                wire = &zero_map;
-            } else {
-
-                derived = rules::derive_joy_map(d.sys_map(), axis_emu, joy);
-                wire = &derived;
-            }
-        }
-
-        d.install_joy_map(*wire);
         if (d.has_nonzero_joy_map())
             mapped.add();
         bind_engines_(d, core);
     }
     table_.mapped.set(mapped);
-    table_.basis = MapBasis::of(core_in.view(), front_end, joy);
+    table_.basis = MapBasis::of(core_in.view(), front_end, joy, names.conf);
     reshape_ = reshape;
     joy_plan_ = joy;
     return {};
 }
 
-Ex<void> InputEnumerator::adopt(InputDevice&& dev) {
-    if (auto r = table_.add(std::move(dev)); !r)
-        return r;
-    stats_.devices.set(infra::Tally{static_cast<unsigned>(table_.devices.size())});
-    return {};
-}
-
-void InputEnumerator::set_cfg_deadzone_rules(std::span<const DeadzoneRule> rows) {
+void InputEnumerator::set_cfg_deadzone_rules(
+    std::span<const DeadzoneRule> rows,
+    DpadThreshold edge
+) {
     cfg_deadzone_.assign(rows.begin(), rows.end());
+    cfg_dpad_threshold_ = edge;
     apply_deadzones();
 }
 
@@ -255,6 +264,12 @@ void InputEnumerator::bind_engines_(InputDevice& d, std::string_view core) {
     DeviceEngines& e = d.engines();
     const VidPidKey key = d.identity().key();
     e.role = bind_role(roles_, key, d.quirk());
+    if (const std::optional<JoyConSide> side = joycon_side(d.quirk())) {
+        const bool joined = d.facts().joycon_mate.has_value();
+        e.joycon.emplace(*side, joined ? JoyConHold::Joined : JoyConHold::Alone);
+        if (joined && *side == JoyConSide::Left)
+            d.declare_hat();
+    }
 
     const bool joystick = e.role.kind == RoleKind::KeyboardJoystick;
     e.keys
@@ -265,8 +280,10 @@ void InputEnumerator::bind_engines_(InputDevice& d, std::string_view core) {
     const std::optional<GunCal> cal = defaults ? load_gun_cal(maps_, core, d.identity())
                                                : std::nullopt;
     e.gun.bind(d.quirk(), cal ? cal : defaults);
-    if (e.role.kind == RoleKind::Wheel)
+    if (e.role.kind == RoleKind::Wheel) {
+        e.role.wheel = wheel_axes_of(NodeFacts::of(d.facts())).value_or(WheelAxes{});
         apply_wheel_setup(d, roles_);
+    }
 }
 
 void InputEnumerator::set_unique_mapping(std::span<const VidPidKey> rows) {

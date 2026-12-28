@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 
+#include "cores/former_save.h"
 #include "cores/neogeo/neo_header.h"
 #include "cores/neogeo/neo_quirk.h"
 #include "cores/neogeo/neo_transform.h"
@@ -20,8 +21,8 @@
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
 #include "svc/card_writer.h"
+#include "svc/games_home.h"
 #include "svc/read_bounded.h"
-#include "svc/search_policy.h"
 
 namespace mister::cores::neogeo {
 
@@ -65,24 +66,20 @@ namespace {
 
 constexpr proto::FileSize kMaxXmlBytes{16u * 1024u * 1024u};
 
+[[nodiscard]] constexpr bool fits_path(std::string_view path) noexcept {
+    return path.size() < NeoGeoLoader::kPathChars;
 }
 
-using SaveBuf = FixedStr<NeoGeoLoader::kPathChars, StrFit::Reject>;
-using PathBufs = std::array<SaveBuf, kMaxTransferRows>;
+}
+
 using RowIx = LoadPlan::RowIx;
 
 class PlanWalk final {
 public:
-    PlanWalk(
-        const svc::Vfs& vfs,
-        const CoreProfile& profile,
-        PathBufs& paths,
-        SaveBuf& save
-    ) noexcept
+    PlanWalk(const svc::Vfs& vfs, const CoreProfile& profile, const CoreFolders& folders) noexcept
         : vfs_(&vfs),
           profile_(&profile),
-          paths_(&paths),
-          save_(&save) {}
+          folders_(&folders) {}
 
     [[nodiscard]] Ex<void> cart(std::string_view pick, const proto::StatusWord& status);
 
@@ -91,6 +88,7 @@ public:
     struct Result {
         LoadPlan plan;
         WalkTally tally;
+        std::string missing{};
     };
 
     [[nodiscard]] Result take() noexcept { return std::move(result_); }
@@ -132,8 +130,7 @@ private:
     Result result_{};
     const svc::Vfs* vfs_;
     const CoreProfile* profile_;
-    PathBufs* paths_;
-    SaveBuf* save_;
+    const CoreFolders* folders_;
     std::uint32_t crom_sz_ = 0;
     std::optional<RowIx> last_crom_;
 };
@@ -235,14 +232,17 @@ Ex<void> PlanWalk::cd(std::string_view pick, const proto::StatusWord& status) {
 }
 
 Ex<void> PlanWalk::frame_save(std::string_view pick) {
-    const std::string_view core = profile_->name;
-    const std::string save = neogeo::save_path(core, pick);
-    std::string dir = svc::card_rel({svc::kSavesDir, core});
+    const std::string_view folder = folders_->save.view();
+    SavePlaces at{.stock = neogeo::save_path(folder, pick), .former = {}};
+    if (!folders_->former.empty())
+        at.former = neogeo::save_path(folders_->former.view(), pick);
     svc::CardWriter card{*vfs_};
-    (void)card.ensure_dir(dir);
-    if (!save_->assign(save))
+
+    (void)card.ensure_dir(svc::card_rel({svc::kSavesDir, folder}));
+    std::string save = save_to_mount(std::move(at), *vfs_, card);
+    if (!fits_path(save))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 2});
-    result_.plan.frame.save = save_->view();
+    result_.plan.frame.save = std::move(save);
     result_.plan.frame.release_reset = true;
     return {};
 }
@@ -323,8 +323,10 @@ Ex<std::optional<std::uint32_t>> PlanWalk::add_xml(std::string_view pick, std::s
         for (const neogeo::RomsetFile& f : plan.files) {
             if (!ok)
                 break;
-            if (!f.name.empty() && !exists(neogeo::make_path(root, f.name)))
+            if (!f.name.empty() && !exists(neogeo::make_path(root, f.name))) {
+                result_.missing = "Missing " + f.name + " !";
                 ok = false;
+            }
         }
         if (!ok) {
             result_.plan.frame.refused = true;
@@ -387,17 +389,7 @@ bool PlanWalk::exists(std::string_view path) const {
 }
 
 std::string PlanWalk::home_dir(std::string_view dir) const {
-    const std::string_view name = !dir.empty() ? dir : profile_->name;
-    static constexpr svc::SearchDir kHome[] = {svc::SearchDir::CoreDir};
-    if (auto r = vfs_->resolve(name, svc::SearchPolicy{kHome, true})) {
-        const std::string& root = vfs_->root_path();
-        if (r->size() > root.size() + 1 && r->starts_with(root) && (*r)[root.size()] == '/')
-            return r->substr(root.size() + 1);
-        return *r;
-    }
-    std::string home{svc::kGamesPrefix};
-    home.append(name);
-    return home;
+    return svc::games_dir(!dir.empty() ? dir : folders_->home.view(), *vfs_);
 }
 
 Ex<RowIx> PlanWalk::add_row(std::string_view path, RowDest dest) {
@@ -405,14 +397,14 @@ Ex<RowIx> PlanWalk::add_row(std::string_view path, RowDest dest) {
         return std::unexpected(
             Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(result_.plan.count)}
         );
-    if (!(*paths_)[result_.plan.count].assign(path))
+    if (!fits_path(path))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     const RowIx ix{result_.plan.count};
     TransferRow& r = result_.plan[ix];
     r = TransferRow{};
     r.dest = dest;
     r.bracket = RowBracket::None;
-    r.source = (*paths_)[result_.plan.count].view();
+    r.source = path;
     ++result_.plan.count;
     return ix;
 }
@@ -555,16 +547,18 @@ Ex<bool> PlanWalk::add_lo_rom(std::string_view home) {
 
 Ex<LoadPlan> NeoGeoLoader::plan(const LoadAsk& ask, const proto::StatusWord& status) {
     TASTY_SEAT_BODY(NeoGeoLoader);
+    missing_.clear();
     if (!ask.disc && !walks_romset(profile_.slots, ask.index.io())) {
         LoadPlan p{};
         p.count = 1;
         p.rows[0].index = ask.index;
         return p;
     }
-    neogeo::PlanWalk walk(*vfs_, profile_, paths_, save_);
+    neogeo::PlanWalk walk(*vfs_, profile_, folders_);
     const Ex<void> r = ask.disc ? walk.cd(ask.path, status) : walk.cart(ask.path, status);
     neogeo::PlanWalk::Result took = walk.take();
     walked_ = took.tally;
+    missing_ = std::move(took.missing);
     if (!r)
         return std::unexpected(r.error());
     return std::move(took.plan);

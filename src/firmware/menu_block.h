@@ -3,11 +3,15 @@
 
 #include "api_block.h"
 #include "api_desk.h"
+#include "app/fb_terminal_host.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
 #include "app/launcher/launcher_screen.h"
 #include "app/map_save_verdict.h"
 #include "app/mgl_pump.h"
+#include "app/cd_save_notices.h"
+#include "app/mlink_mt32_link.h"
+#include "app/mt32_usb_desk.h"
 #include "app/save_state_attach.h"
 #include "boot_facts.h"
 #include "boot_parts.h"
@@ -24,7 +28,6 @@
 #include "stores_block.h"
 #include "svc/config_snapshot.h"
 #include "ui/event_trace.h"
-#include "ui/fb_terminal_host.h"
 #include "ui/menu_model.h"
 #include "ui/settings/settings_port.h"
 #include "ui/controller_port.h"
@@ -88,8 +91,10 @@ private:
     app::MglPump mgl_pump_;
     app::HpsFramebuffer hps_fb_;
     os::UiVtSwitch ui_vt_switch_;
-    ui::FbTerminalHost fb_terminal_host_;
+    app::FbTerminalHost fb_terminal_host_;
     ui::VfsBrowseSource browse_source_;
+    app::MlinkMt32Link mt32_link_;
+    app::Mt32UsbDesk mt32_;
 
     ConnectBlock connect_;
 
@@ -107,6 +112,7 @@ private:
     ApiDesk api_desk_;
 
     MenuInfoSink info_sink_{ui_model_, ui_context_, api_desk_};
+    app::CdSaveNotices cd_notices_;
     UiSink ui_sink_;
 
     HdOsdBlock hd_;

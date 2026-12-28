@@ -3,6 +3,6 @@
 
 namespace mister::fw {
 
-SurfaceWires::SurfaceWires(hal::ISpiTransport& link) noexcept : wire_{surface_, link} {}
+SurfaceWires::SurfaceWires() noexcept : wire_{surface_} {}
 
 }

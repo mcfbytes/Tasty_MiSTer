@@ -10,6 +10,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 
 namespace mister::app {
@@ -22,7 +23,7 @@ public:
         hal::ScanoutAskCell& asks,
         const hal::ScanoutLimits& limits,
         const IOutputGeometry& output,
-        xthread::WakeFlag& main_wake
+        xthread::WakeRef<SeatTag::Main> main_wake
     ) noexcept;
     BlockFbScanout(const BlockFbScanout&) = delete;
     BlockFbScanout& operator=(const BlockFbScanout&) = delete;

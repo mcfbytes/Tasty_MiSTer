@@ -7,6 +7,7 @@
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "os/deadline.h"
+#include "os/local_time.h"
 #include "proto/link_op.h"
 
 namespace mister::app {
@@ -17,7 +18,7 @@ class RtcCadence final {
 public:
     explicit RtcCadence(const os::IClock& clock) noexcept : clock_(clock) {}
 
-    void arm(std::chrono::seconds period) noexcept;
+    void arm(std::chrono::seconds period, os::ZoneReading zone) noexcept;
     void disarm() noexcept;
 
     void restart() noexcept;
@@ -31,6 +32,7 @@ public:
 private:
     const os::IClock& clock_;
     std::chrono::seconds period_{};
+    os::ZoneReading zone_{os::ZoneReading::Standard};
     os::Deadline next_{os::Deadline::immediate()};
 };
 

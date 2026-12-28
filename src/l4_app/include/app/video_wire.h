@@ -18,7 +18,6 @@
 #include "proto/conf_switches.h"
 #include "hal/types.h"
 #include "infra/opt_ref.h"
-#include "proto/reset_fence.h"
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/indexed_array.h"
@@ -29,6 +28,7 @@
 #include "hal/link_timing.h"
 #include "proto/link/frame_route.h"
 #include "proto/link/link.h"
+#include "proto/link/wire.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
@@ -116,12 +116,12 @@ public:
     [[nodiscard]] Delivered on(
         const proto::LinkOp::StagedFrame& op,
         const LinkOpCtx& ctx,
-        proto::link::Link& link
+        proto::link::Wire& wire
     ) noexcept;
     [[nodiscard]] Delivered misrouted(
         const proto::LinkOp& op,
         const LinkOpCtx& ctx,
-        proto::link::Link& link
+        proto::link::Wire& wire
     ) noexcept;
 
     void bind_core(
@@ -137,11 +137,7 @@ public:
     static constexpr std::chrono::milliseconds kGeoFirstPeriod{1000};
     static constexpr std::chrono::milliseconds kGeoPeriod{500};
 
-    void on_rt_round(
-        proto::link::Link& link,
-        std::int64_t now_ns,
-        infra::OptRef<proto::IResetFence> fence = {}
-    );
+    void on_rt_round(proto::link::Link& link, std::int64_t now_ns);
 
     [[nodiscard]] Ex<svc::video::VideoSample> sample() override;
 
@@ -163,12 +159,7 @@ public:
 
     [[nodiscard]] proto::ConfSwitches key_map() const noexcept { return tail_but_sw_; }
 
-    bool update_but_sw(
-        proto::link::Link& link,
-        hal::ButtonMask buttons,
-        bool osd_visible,
-        infra::OptRef<proto::IResetFence> fence = {}
-    ) noexcept;
+    bool update_but_sw(proto::link::Wire& wire, hal::ButtonMask buttons, bool osd_visible) noexcept;
 
     void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept { frames_ = frames; }
 
@@ -219,8 +210,7 @@ public:
 private:
     struct FrameArms {
         using Result = Delivered;
-        proto::link::Link& link;
-        infra::OptRef<proto::IResetFence> fence;
+        proto::link::Wire& wire;
         Port& replies;
         VideoWire& self;
         const proto::LinkOp::StagedFrame& op;
@@ -231,7 +221,7 @@ private:
             proto::ReplyWord word
         ) noexcept;
 
-        void fbuf_probe_(hal::LinkWord word0) noexcept;
+        void fbuf_probe_(proto::link::Link& link, hal::LinkWord word0) noexcept;
 
         void answer_mode_(proto::link::Link& l) noexcept;
 
@@ -253,8 +243,7 @@ private:
     [[nodiscard]] Delivered run_frame_(
         const StagedFrame& f,
         const proto::LinkOp::StagedFrame& op,
-        proto::link::Link& link,
-        infra::OptRef<proto::IResetFence> fence
+        proto::link::Wire& wire
     ) noexcept;
 
     LinkTxChannel<SeatTag::Ui>& link_tx_;
@@ -287,14 +276,12 @@ private:
 
     svc::video::GeometryGate geo_gate_{};
 
+    [[nodiscard]] proto::ConfSwitches on_wire_(proto::ConfSwitches w) const noexcept;
+
     proto::ConfSwitches tail_but_sw_{};
     proto::ConfSwitches but_sw_sent_{};
     infra::OptRef<proto::link::FrameRoute> frames_{};
-    [[nodiscard]] Ex<void> emit_but_sw_(
-        proto::link::Link& link,
-        proto::ConfSwitches word,
-        infra::OptRef<proto::IResetFence> fence
-    ) noexcept;
+    [[nodiscard]] Ex<void> emit_but_sw_(proto::link::Wire& wire, proto::ConfSwitches word) noexcept;
     proto::ConfSwitches but_sw_shadow_{};
     bool but_sw_seen_ = false;
     infra::Tally but_sw_writes_{};

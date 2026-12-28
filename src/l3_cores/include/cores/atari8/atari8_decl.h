@@ -21,9 +21,10 @@ inline constexpr proto::MailboxSelectIndex kStatusSelect{0};
 
 inline constexpr proto::ReplyMask kHotkeyMask{0x0007};
 static_assert(kHotkeyMask.wire_word() == Atari8Status::kHotkeys);
-inline constexpr proto::ReplyMask kComputerStatusMask{0x87C7};
+inline constexpr proto::ReplyMask kComputerStatusMask{0x87EF};
 static_assert(
-    kComputerStatusMask.wire_word() == Atari8Status::kHotkeys.with(Atari8Status::kDriveOptions)
+    kComputerStatusMask.wire_word()
+    == Atari8Status::kHotkeys.with(Atari8Status::kDriveOptions).with(Atari8Status::kBootOptions)
 );
 
 inline constexpr proto::user_io::PollFrameShape kStatusFrame{

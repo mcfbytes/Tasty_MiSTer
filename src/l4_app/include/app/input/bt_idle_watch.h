@@ -23,7 +23,7 @@ class BtIdleWatch {
 
 public:
     BtIdleWatch(
-        os::IClock& clock,
+        const os::IClock& clock,
         svc::input::InputService& svc,
         infra::OptRef<BtIdleCell> cell
     ) noexcept;
@@ -46,7 +46,7 @@ private:
         bool keyed = false;
     };
 
-    os::IClock& clock_;
+    const os::IClock& clock_;
     svc::input::InputService& svc_;
     infra::OptRef<BtIdleCell> cell_;
     svc::input::BtIdleMinutes after_{};

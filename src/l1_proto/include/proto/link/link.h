@@ -44,17 +44,19 @@ public:
 
     [[nodiscard]] PollFrameRead read_poll_frame(
         const user_io::PollFrameShape& shape,
-        std::optional<ReplyWord> last_seen
+        std::optional<ReplyWord> last_seen,
+        std::optional<hal::LinkWord> with_param = std::nullopt
     ) noexcept;
 
     void close() noexcept;
-    [[nodiscard]] bool open() const noexcept;
 
     [[nodiscard]] ILinkFrame& frame() noexcept { return frame_; }
 
     [[nodiscard]] hal::Width width() const noexcept { return frame_.width(); }
 
 private:
+    friend struct LinkTestAccess;
+
     [[nodiscard]] bool receive_(
         const user_io::PollFrameShape::Row& row,
         ReplyCount receives,

@@ -47,6 +47,18 @@ protected:
 
 [[nodiscard]] Ex<std::vector<std::byte>> read_whole(IDiskImage& image);
 
+[[nodiscard]] Ex<void> read_exact(
+    IDiskImage& image,
+    proto::FileOffset at,
+    std::span<std::byte> dst
+);
+
+[[nodiscard]] Ex<void> write_all(
+    IDiskImage& image,
+    proto::FileOffset at,
+    std::span<const std::byte> src
+);
+
 [[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_disk_image(
     const Vfs& vfs,
     std::string_view path,
@@ -55,6 +67,13 @@ protected:
 );
 
 [[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_disk_image(
+    CardWriter& card,
+    std::string_view path,
+    std::span<const DiskFormatRow> rows
+);
+
+[[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_disk_image_as_permitted(
+    const Vfs& vfs,
     CardWriter& card,
     std::string_view path,
     std::span<const DiskFormatRow> rows

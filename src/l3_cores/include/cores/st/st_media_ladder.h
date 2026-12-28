@@ -60,6 +60,7 @@ private:
         CartAnswer = 10,
         Release = 11,
         Clear = 12,
+        TosName = 13,
         Done = LadderPc::kDone,
     };
 
@@ -92,6 +93,7 @@ private:
 
     Rung rung_ = Rung::Done;
     bool cold_ = false;
+    bool tos_named_ = false;
     bool dongle_ = false;
     std::optional<bool> restored_dongle_{};
     std::string config_;

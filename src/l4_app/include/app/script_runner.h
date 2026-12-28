@@ -27,7 +27,8 @@ public:
 
     static constexpr infra::ByteCount kPumpBytes{16 * 1024};
 
-    ScriptRunner() = default;
+    explicit ScriptRunner(ScriptOutputCell& cell) noexcept : cell_(cell) {}
+
     ScriptRunner(const ScriptRunner&) = delete;
     ScriptRunner& operator=(const ScriptRunner&) = delete;
 
@@ -50,8 +51,6 @@ public:
 
     [[nodiscard]] bool running() const noexcept { return child_.has_value(); }
 
-    [[nodiscard]] const ScriptOutputCell& cell() const noexcept { return cell_; }
-
 private:
     void drain_(infra::ByteCount budget) noexcept;
 
@@ -72,7 +71,7 @@ private:
 
     enum class Escape : std::uint8_t { None, Started, Csi };
     Escape escape_ = Escape::None;
-    ScriptOutputCell cell_{};
+    ScriptOutputCell& cell_;
 };
 
 }

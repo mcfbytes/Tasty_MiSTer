@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "posix_file.h"
 
+#include <sys/stat.h>
+
+#include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include "infra/errno.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
 #include "os/positioned_io.h"
 #include "os/sync.h"
 #include "svc/durable_write.h"
+#include "vfs_stat.h"
 
 namespace mister::svc::detail {
 
@@ -60,6 +66,22 @@ Ex<void> PosixFile::flush() {
 
 Ex<void> PosixFile::advise(Access a, proto::FileOffset at, FileSize len) {
     return os::advise(fd_, at, len, a);
+}
+
+Ex<FileFacts> PosixFile::facts() const {
+    struct ::stat st{};
+    if (::fstat(fd_.get(), &st) != 0) {
+        return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
+    }
+    return facts_of(st);
+}
+
+Ex<void> PosixFile::set_len(FileSize size) {
+    return os::set_len(fd_, size);
+}
+
+Ex<void> PosixFile::set_modified(std::chrono::sys_seconds when) {
+    return os::set_modified(fd_, when);
 }
 
 }

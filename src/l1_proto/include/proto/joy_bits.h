@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
-
+#include "proto/pad_directive.h"
 #include "proto/types.h"
 
 namespace mister::proto {
@@ -47,14 +46,14 @@ struct JoystickWire {
     bool joyswap = false;
 
     bool suppress_analog_followup = false;
-    std::uint8_t joy_transl = 0;
+    JoyTranslation translation = JoyTranslation::None;
 
     [[nodiscard]] constexpr PlayerIndex port_of(PlayerIndex player) const noexcept {
         return joyswap ? player.joyswapped() : player;
     }
 
     [[nodiscard]] constexpr bool translates() const noexcept {
-        return !suppress_analog_followup && joy_transl == 1;
+        return !suppress_analog_followup && translation == JoyTranslation::DpadAsStick;
     }
 
     friend constexpr bool operator==(const JoystickWire&, const JoystickWire&) = default;

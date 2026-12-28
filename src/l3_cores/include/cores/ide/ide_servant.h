@@ -59,6 +59,7 @@ public:
 
 private:
     infra::OptRef<proto::link::IReplySource> replies_;
+    infra::OptRef<const svc::Vfs> vfs_;
     IdeChannelPair channels_;
 
     std::optional<IdeChannelIndex> last_{};

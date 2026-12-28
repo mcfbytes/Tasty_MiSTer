@@ -2,11 +2,20 @@
 #pragma once
 
 #include <array>
+#include <memory>
 
 #include "cores/core_profile.h"
+#include "cores/manifests/c64.h"
+#include "cores/c64/c64_core.h"
+#include "proto/reset_terms.h"
+#include "proto/status_bit.h"
 #include "svc/gcr_format_rows.h"
 
 namespace mister::cores::manifests {
+
+inline constexpr proto::ResetTerms kC128ResetTerms = c64::kResetTerms.with_held(
+    proto::StatusBit{123}
+);
 
 inline constexpr std::array<FileSlot, 2> kC128Slots{{
     {.index = IoIndex{0},
@@ -32,7 +41,11 @@ inline constexpr CoreProfile kC128{
     .boot_assets = {},
     .signatures = {},
     .disk_formats = svc::kGcrFormatRows,
-    .undeclared_start_mount = StartMount::Unmodelled,
+    .host_bits = kC64HostBits,
+    .undeclared_role = SlotRole::Save,
+    .largest_save = c64::kEasyFlashImageBytes,
 };
+
+std::unique_ptr<Core> make_c128(const CoreProfile& p, const CoreGrant& g);
 
 }

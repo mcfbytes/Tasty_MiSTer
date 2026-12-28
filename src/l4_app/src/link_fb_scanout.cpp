@@ -8,6 +8,7 @@
 #include "hal/link_halves.h"
 #include "hal/types.h"
 #include "os/types.h"
+#include "proto/uio_opcodes.h"
 
 namespace mister::app {
 namespace {

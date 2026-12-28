@@ -48,6 +48,8 @@ struct Track {
     OpenFileId backing{};
 
     bool pregap_declared = false;
+
+    BlockCount file_index1{};
 };
 
 }

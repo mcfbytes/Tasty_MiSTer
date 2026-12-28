@@ -14,7 +14,7 @@
 #include "infra/seat.h"
 #include "svc/input/advanced_map.h"
 #include "svc/types.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/types.h"
 
 namespace mister::app::recents {
@@ -41,7 +41,7 @@ public:
     [[nodiscard]] static AdvancedDoc load(
         const app::input::RosterEntry& device,
         std::string_view core,
-        const MapSources& from,
+        const app::MapSources& from,
         infra::OptRef<const svc::ConfigSnapshot> rates = {}
     );
 
@@ -54,7 +54,7 @@ public:
     [[nodiscard]] static std::optional<svc::JoyMask> button_mask(RowIndex index) noexcept;
 
     AdvancedDoc(AdvancedDoc&&) noexcept;
-    AdvancedDoc& operator=(AdvancedDoc&&) noexcept;
+    AdvancedDoc& operator=(AdvancedDoc&&) = delete;
     ~AdvancedDoc();
 
     [[nodiscard]] bool used(svc::AdvancedSlot slot) const noexcept;

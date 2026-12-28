@@ -35,6 +35,7 @@ public:
 
     void quiesce() noexcept override;
     [[nodiscard]] Ex<void> rearm(hal::ReachLend lend) override;
+    void ocram_run(hal::OcramRunEdge edge) override;
 };
 
 }

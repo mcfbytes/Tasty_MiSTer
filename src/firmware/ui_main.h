@@ -98,6 +98,8 @@ public:
             save_state,
             card_writes,
             game_id,
+            mt32,
+            cd_notices,
             api,
             owner,
             kCount,
@@ -132,6 +134,10 @@ public:
         infra::OptRef<xthread::ICoworker> terminal{};
 
         infra::OptRef<xthread::ICoworker> api_desk{};
+
+        infra::OptRef<xthread::ICoworker> mt32{};
+
+        infra::OptRef<xthread::ICoworker> cd_notices{};
         infra::OptRef<app::IUiRoundPort> ui_round{};
 
         infra::OptRef<app::input::MenuKeyInbox> menu_keys{};
@@ -152,7 +158,7 @@ public:
 
     UiMain(
         app::EventQueue<SeatTag::RT>& events,
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Ui> fds,
         infra::OptRef<app::UartModeController::Handoffs> handoffs,
         const Wiring& wiring,
         xthread::PauseLatch& pause
@@ -163,8 +169,6 @@ public:
     UiMain& operator=(UiMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -215,7 +219,7 @@ private:
     std::optional<app::UiWriteTicker> ui_write_ticker_{};
     Roster coworkers_{};
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     infra::Tally paused_link_drops_{};

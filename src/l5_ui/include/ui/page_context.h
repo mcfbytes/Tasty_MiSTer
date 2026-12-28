@@ -19,12 +19,14 @@
 namespace mister::app {
 class AudioPump;
 class DocReadLane;
+class FbTerminalHost;
 class IBrowseSource;
 class ICmdVerbSink;
 class IdentityLatch;
 class InfoSink;
 class CheatStore;
 class NameConfig;
+class Mt32UsbDesk;
 class PicturePlaceDesk;
 class UiRequestRing;
 class VideoFilterDesk;
@@ -58,7 +60,6 @@ class ControllerPort;
 class SettingsPort;
 class StatusPort;
 class CorePort;
-class FbTerminalHost;
 class FindEntry;
 class FirstBootNotice;
 class FrontEndBackground;
@@ -105,7 +106,7 @@ struct PageContext {
 
     infra::OptRef<app::recents::UiWriteLane> writes{};
 
-    infra::OptRef<FbTerminalHost> terminal{};
+    infra::OptRef<app::FbTerminalHost> terminal{};
 
     infra::OptRef<app::VideoFilterDesk> filters{};
     infra::OptRef<app::AudioPump> audio{};
@@ -113,6 +114,8 @@ struct PageContext {
     infra::OptRef<app::VideoPump> video{};
 
     infra::OptRef<app::PicturePlaceDesk> picture{};
+
+    infra::OptRef<app::Mt32UsbDesk> mt32{};
 
     infra::OptRef<app::InfoSink> info{};
 
@@ -140,7 +143,7 @@ struct PageContext {
 
     bool bt_reset_before_pair = false;
 
-    proto::OsdRotation osd_rotation = proto::OsdRotation::None;
+    proto::OsdRotate osd_rotate = proto::OsdRotate::None;
 
     MenuKnobs menu{};
 

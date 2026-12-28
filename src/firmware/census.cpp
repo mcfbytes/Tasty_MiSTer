@@ -17,7 +17,7 @@ namespace mister::fw {
             continue;
         const cores::DocCensus* doc = nullptr;
         for (const cores::DocCensus& d : docs) {
-            if (&d.profile == &p) {
+            if (d.kind == p.kind) {
                 doc = &d;
                 break;
             }
@@ -35,7 +35,7 @@ namespace mister::fw {
     for (std::size_t i = 0; i < docs.size(); ++i) {
         bool found = false;
         for (const cores::CoreFactory& f : table) {
-            if (&f.profile == &docs[i].profile) {
+            if (f.profile.kind == docs[i].kind) {
                 found = true;
                 break;
             }

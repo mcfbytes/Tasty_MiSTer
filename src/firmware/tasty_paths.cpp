@@ -24,16 +24,6 @@ TastyPaths::TastyPaths() noexcept
       status{must_fit(kTastyStatusPath)},
       cmd{must_fit(kMisterCmdPath)} {}
 
-Ex<TastyPaths> TastyPaths::in(std::string_view dir) noexcept {
-    TastyPaths paths{};
-    const std::string base(dir);
-    if (!paths.lock.assign(base + "/lock")
-        || !paths.pid.assign(base + "/pid")
-        || !paths.status.assign(base + "/status"))
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    return paths;
-}
-
 Ex<infra::PathText> TastyPaths::status_tmp() const noexcept {
     infra::PathText tmp{};
     if (!tmp.assign(std::string(status.view()) + ".tmp"))

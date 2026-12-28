@@ -165,7 +165,7 @@ constexpr std::string_view kVideoHeader = "video=";
         case SettingVerdict::kCount:
             break;
     }
-    return t.settings_write_failed;
+    return t.crossed.settings_write_failed;
 }
 
 }

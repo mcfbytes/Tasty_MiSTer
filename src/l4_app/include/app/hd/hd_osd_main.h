@@ -17,10 +17,10 @@ class HdOsdMain final : public xthread::SeatMain<HdOsdMain> {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    HdOsdMain(HdRenderer& renderer, xthread::ParkFds fds) noexcept
+    HdOsdMain(HdRenderer& renderer, xthread::SeatParkFds<SeatTag::HdOsd> fds) noexcept
         : renderer_(renderer),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_) {}
 
     HdOsdMain(const HdOsdMain&) = delete;
@@ -29,8 +29,6 @@ public:
     HdOsdMain& operator=(HdOsdMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -51,7 +49,7 @@ public:
 private:
     HdRenderer& renderer_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

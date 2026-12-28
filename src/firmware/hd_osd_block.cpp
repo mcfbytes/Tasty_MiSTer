@@ -12,6 +12,7 @@
 #include "hal/board_regions.h"
 #include "hal/scaler_buffers.h"
 #include "proto/osd_rotation.h"
+#include "proto/rotation_dir.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
 #include "app/hd/slint_raster.h"
@@ -32,15 +33,19 @@ constexpr app::hd::LogoRotation logo_rotation_of(proto::OsdRotation r) noexcept 
     return app::hd::LogoRotation::Upright;
 }
 
-static_assert(logo_rotation_of(proto::osd_rotation_of_ini(0)) == app::hd::LogoRotation::Upright);
-static_assert(logo_rotation_of(proto::osd_rotation_of_ini(1)) == app::hd::LogoRotation::Left);
-static_assert(logo_rotation_of(proto::osd_rotation_of_ini(2)) == app::hd::LogoRotation::Right);
-static_assert(logo_rotation_of(proto::osd_rotation_of_ini(3)) == app::hd::LogoRotation::Upright);
+constexpr app::hd::LogoRotation logo_rotation_of(proto::OsdRotate r) noexcept {
+    return logo_rotation_of(proto::osd_rotations_for(r, proto::RotationDir::None).hdmi);
+}
+
+static_assert(logo_rotation_of(proto::OsdRotate::None) == app::hd::LogoRotation::Upright);
+static_assert(logo_rotation_of(proto::OsdRotate::Right) == app::hd::LogoRotation::Left);
+static_assert(logo_rotation_of(proto::OsdRotate::Left) == app::hd::LogoRotation::Right);
+static_assert(logo_rotation_of(proto::OsdRotate::MatchGame) == app::hd::LogoRotation::Upright);
 
 }
 
 app::hd::HdRenderKnobs hd_render_knobs_of(const svc::ConfigSnapshot& c) noexcept {
-    const app::hd::LogoRotation rotation = logo_rotation_of(c.osd_rotation());
+    const app::hd::LogoRotation rotation = logo_rotation_of(c.osd_rotate());
     return app::hd::HdRenderKnobs{
         .rate = app::hd::HdFrameRate::per_second(c.hd_osd_fps_ini()),
         .logo =
@@ -89,7 +94,8 @@ HdOsdBlock::HdOsdBlock(
     const app::IOutputGeometry& output,
     const app::VideoStatsCell& stats,
     HdOsdBlockWires& wires,
-    xthread::WakeFlag& hd_wake,
+    xthread::WakeRef<SeatTag::HdOsd> hd_wake,
+    SeatStops& stops,
     OpenVerdict& verdict
 )
     : wires_(wires),
@@ -118,7 +124,7 @@ HdOsdBlock::HdOsdBlock(
 
     if (!hd_raster_)
         return;
-    if (auto fds = xthread::ParkFds::create(hd_wake)) {
+    if (auto fds = stops.open(hd_wake)) {
         hd_fds_.emplace(std::move(*fds));
     } else {
         verdict.refuse("T-HDOSD: ParkFds::create", fds.error());

@@ -12,18 +12,20 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
 #include "infra/byte_view.h"
-#include "infra/endian.h"
 #include "infra/message_sum.h"
 #include "svc/config.h"
+#include "svc/config/ini_charset.h"
 #include "svc/config/setting_traits.h"
 #include "svc/config_snapshot.h"
 #include "svc/option_codec.h"
 
+#include "config_detail.h"
 #include "ini_lex.h"
 
 namespace mister::svc {
@@ -796,44 +798,43 @@ bool reads_alike(SettingId id, const ConfigValues& a, const ConfigValues& b) noe
     if (!names_a_row(id))
         return true;
     const Option& o = option_of(id);
-    const OptionCodec& codec = codec_for(o.type);
-    const std::span<const std::byte> fa = infra::bytes_of(a).subspan(o.offset);
-    const std::span<const std::byte> fb = infra::bytes_of(b).subspan(o.offset);
-    switch (codec.shape) {
+
+    const FieldView fa = detail::field_of(a, id);
+    const FieldView fb = detail::field_of(b, id);
+    switch (codec_for(o.type).shape) {
         case FieldShape::Scalar:
-            return std::ranges::equal(fa.first(codec.width), fb.first(codec.width));
+
+            return detail::stored_bits(fa) == detail::stored_bits(fb);
         case FieldShape::String: {
+            const auto* ta = std::get_if<std::span<const char>>(&fa);
+            const auto* tb = std::get_if<std::span<const char>>(&fb);
+            if (ta == nullptr || tb == nullptr)
+                break;
             const auto cap = static_cast<std::size_t>(o.shape.as_str().max);
-            return infra::text_until_nul(fa.first(cap)) == infra::text_until_nul(fb.first(cap));
+            return infra::text_until_nul(ta->first(cap)) == infra::text_until_nul(tb->first(cap));
         }
         case FieldShape::StringSlots: {
-            const OptionShape::StrArr& shape = o.shape.as_strarr();
-            const auto item = static_cast<std::size_t>(shape.max);
-            const auto slots = static_cast<std::size_t>(shape.slots);
-            for (std::size_t n = 0; n < slots; ++n) {
-                if (infra::text_until_nul(fa.subspan(n * item, item))
-                    != infra::text_until_nul(fb.subspan(n * item, item)))
+            const auto* sa = std::get_if<std::span<const char[256]>>(&fa);
+            const auto* sb = std::get_if<std::span<const char[256]>>(&fb);
+            if (sa == nullptr || sb == nullptr)
+                break;
+            for (std::size_t n = 0; n < sa->size(); ++n) {
+                if (infra::text_until_nul(std::span{(*sa)[n]})
+                    != infra::text_until_nul(std::span{(*sb)[n]}))
                     return false;
             }
             return true;
         }
         case FieldShape::CountedU32: {
+            const auto* la = std::get_if<std::span<const std::uint32_t, 256>>(&fa);
+            const auto* lb = std::get_if<std::span<const std::uint32_t, 256>>(&fb);
+            if (la == nullptr || lb == nullptr)
+                break;
 
-            constexpr std::size_t kElement = sizeof(std::uint32_t);
-            const std::size_t last = o.length / kElement - 1;
-            const std::size_t na = std::min<std::size_t>(
-                infra::load_native<std::uint32_t>(fa.first<kElement>()),
-                last
-            );
-            const std::size_t nb = std::min<std::size_t>(
-                infra::load_native<std::uint32_t>(fb.first<kElement>()),
-                last
-            );
-            return na == nb
-                && std::ranges::equal(
-                       fa.subspan(kElement, na * kElement),
-                       fb.subspan(kElement, nb * kElement)
-                );
+            const std::size_t last = la->size() - 1;
+            const std::size_t na = std::min<std::size_t>((*la)[0], last);
+            const std::size_t nb = std::min<std::size_t>((*lb)[0], last);
+            return na == nb && std::ranges::equal(la->subspan(1, na), lb->subspan(1, nb));
         }
         case FieldShape::Inert:
             break;

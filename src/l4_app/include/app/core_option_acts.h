@@ -12,6 +12,10 @@ namespace mister::cores {
 class Core;
 }
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::app {
 
 class ICoreOptionActs {
@@ -19,11 +23,13 @@ public:
     virtual ~ICoreOptionActs() = default;
 
     [[nodiscard]] virtual Ex<void> set_dip_counted(
+        proto::link::Wire& wire,
         infra::OptRef<cores::Core> core,
         proto::DipRowIndex row,
         proto::DipChoice choice
     ) noexcept = 0;
     [[nodiscard]] virtual Ex<void> set_option_counted(
+        proto::link::Wire& wire,
         infra::OptRef<cores::Core> core,
         proto::OptionRowIndex row,
         proto::FieldValue choice

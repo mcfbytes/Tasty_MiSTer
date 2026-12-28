@@ -9,7 +9,6 @@
 #include "proto/build_generation.h"
 #include "proto/link/link.h"
 #include "proto/link_op.h"
-#include "proto/link/spi_frame.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 
@@ -29,92 +28,82 @@ class SpiEncoder final : public ILinkEncoder {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    SpiEncoder(hal::ISpiTransport& link, OsdWire& osd, svc::input::InputEmitter& em) noexcept;
+    SpiEncoder(OsdWire& osd, svc::input::InputEmitter& em) noexcept;
 
     using Result = ILinkEncoder::Outcome;
 
     Outcome encode(
         const proto::LinkOp& op,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept override;
 
-    Outcome on(
-        const proto::LinkOp::HoldReset& a,
-        const LinkOpCtx& ctx,
-        const WireCtx& wire
-    ) noexcept;
+    Outcome on(const proto::LinkOp::HoldReset& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
 
     [[nodiscard]] infra::Tally holds() const noexcept { return holds_; }
 
     Outcome on(
         const proto::LinkOp::ReleaseReset& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
     Outcome on(
         const proto::LinkOp::WriteStatus& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome on(
-        const proto::LinkOp::OsdFlush& a,
-        const LinkOpCtx& ctx,
-        const WireCtx& wire
-    ) noexcept;
-    Outcome on(const proto::LinkOp::JoyEmit& a, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
-    Outcome on(const proto::LinkOp::SendRtc& a, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
+    Outcome on(const proto::LinkOp::OsdFlush& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
+    Outcome on(const proto::LinkOp::JoyEmit& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
+    Outcome on(const proto::LinkOp::SendRtc& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
     Outcome on(
         const proto::LinkOp::BlockAnswer& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome on(const proto::LinkOp::BindJoy& a, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
+    Outcome on(const proto::LinkOp::BindJoy& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
     Outcome on(
         const proto::LinkOp::JoyRelease& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
+    ) noexcept;
+    Outcome on(const proto::LinkOp::JoyStick& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
+    Outcome on(const proto::LinkOp::JoyPaddle& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
+    Outcome on(
+        const proto::LinkOp::JoySpinner& a,
+        const LinkOpCtx& ctx,
+        const WireCtx& wx
     ) noexcept;
     Outcome on(
-        const proto::LinkOp::JoyStick& a,
+        const proto::LinkOp::SetBoardLeds& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome on(
-        const proto::LinkOp::SaveUpload& a,
-        const LinkOpCtx& ctx,
-        const WireCtx& wire
-    ) noexcept;
-    Outcome on(
-        const proto::LinkOp::Ps2Frame& a,
-        const LinkOpCtx& ctx,
-        const WireCtx& wire
-    ) noexcept;
+    Outcome on(const proto::LinkOp::Ps2Frame& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
     Outcome on(
         const proto::LinkOp::SetOsdVisible& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome on(const proto::LinkOp::MenuCtl& a, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
+    Outcome on(const proto::LinkOp::MenuCtl& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
     Outcome on(
         const proto::LinkOp::PulseOption& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
     Outcome on(
         const proto::LinkOp::ApplyCheats& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome on(const proto::LinkOp::SetDip& a, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
+    Outcome on(const proto::LinkOp::SetDip& a, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
     Outcome on(
         const proto::LinkOp::SetCoreOption& a,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept;
-    Outcome misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const WireCtx& wire) noexcept;
+    Outcome misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const WireCtx& wx) noexcept;
 
-    void bind_pads(Carrier pads, proto::BuildGeneration gen) noexcept;
+    void bind_pads(hal::ISpiTransport& link, Carrier pads, proto::BuildGeneration gen) noexcept;
 
     void drop_pads() noexcept;
     [[nodiscard]] bool pads_relayed() const noexcept;
@@ -123,9 +112,6 @@ public:
 
 private:
     infra::Tally holds_{};
-    hal::ISpiTransport& link_;
-
-    proto::link::SpiFrame frame_{link_};
     OsdWire& osd_;
     svc::input::InputEmitter& em_;
     infra::Tally link_op_misrouted_{};

@@ -12,6 +12,7 @@
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/xthread/loan_channel.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -49,7 +50,7 @@ public:
 
     explicit DiscReadService(const Wiring& w) noexcept;
 
-    DiscReadService(xthread::WakeFlag& io_wake, const Wiring& w) noexcept;
+    DiscReadService(xthread::WakeRef<SeatTag::Io> io_wake, const Wiring& w) noexcept;
 
     void set_generation(DiscMountGen g) noexcept;
 

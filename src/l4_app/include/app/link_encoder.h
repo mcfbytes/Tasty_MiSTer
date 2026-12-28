@@ -20,7 +20,7 @@ public:
     [[nodiscard]] virtual Outcome encode(
         const proto::LinkOp& op,
         const LinkOpCtx& ctx,
-        const WireCtx& wire
+        const WireCtx& wx
     ) noexcept = 0;
 
     ILinkEncoder(const ILinkEncoder&) = delete;

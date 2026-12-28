@@ -127,7 +127,7 @@ private:
     void apply_scanout_() noexcept;
     [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;
-    [[noreturn]] void end_on_foreign_fabric_() const noexcept;
+    [[noreturn]] void end_on_foreign_fabric_() noexcept;
     [[nodiscard]] Ex<void> leave_(
         const char* going_on,
         OnStuck on_stuck,
@@ -141,7 +141,7 @@ private:
         const char* guard
     ) noexcept;
     void remove_all_(std::span<const MarkerScan::Found> markers) noexcept;
-    [[nodiscard]] Error refuse_memory_() const noexcept;
+    [[nodiscard]] Error refuse_memory_() noexcept;
     void refuse_enter_(const char* step, const Error& e) noexcept;
     void refuse_scanout_(const char* step, const Error& e) noexcept;
     void sleep_quiesce_() noexcept;

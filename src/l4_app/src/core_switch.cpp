@@ -155,7 +155,7 @@ std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(Host& host) {
         return std::nullopt;
 
     if (!all && mapping_owner_late_(gen_)) {
-        tally_.pause_expiries.add();
+        owner_tally_.crossed.pause_expiries.add();
         receipt_.reset();
         host.pause_wedged();
         return std::nullopt;
@@ -169,7 +169,7 @@ std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(Host& host) {
         return std::nullopt;
 
     if (!all)
-        tally_.pause_expiries.add();
+        owner_tally_.crossed.pause_expiries.add();
     const Barrier::Opened opened = all ? Barrier::Opened::Acked : Barrier::Opened::Expired;
     const ParkReceipt r = std::move(*receipt_);
     receipt_.reset();

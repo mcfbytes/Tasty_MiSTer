@@ -43,33 +43,6 @@ Ex<BoardWindows> BoardWindows::open(const BoardProfile& profile, FallbackNotice 
     return w;
 }
 
-Ex<BoardWindows> BoardWindows::attach(
-    const BoardProfile& profile,
-    std::span<const WindowImage> images
-) {
-    if (!windows_well_formed(profile.windows)) {
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    }
-    BoardWindows w{profile};
-    for (const WindowImage& img : images) {
-        const std::size_t slot = infra::ordinal(img.id);
-        if (slot >= profile.windows.size()) {
-            return std::unexpected(
-                Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(slot)}
-            );
-        }
-
-        if (auto b = w.bind_slot(
-                img.id,
-                reg::Lend::over(img.words).first(profile.windows[slot].region.len)
-            );
-            !b) {
-            return std::unexpected(b.error());
-        }
-    }
-    return w;
-}
-
 Ex<void> BoardWindows::bind_slot(WindowId id, reg::Lend lend) {
     const std::size_t slot = infra::ordinal(id);
     if (slot >= profile_->windows.size()

@@ -23,6 +23,8 @@ struct DiskPollStep {
     ReplyCount repeats{};
 
     bool alternate = false;
+
+    bool reads_twice = false;
 };
 
 }

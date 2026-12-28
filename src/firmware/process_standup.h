@@ -9,7 +9,9 @@
 
 #include "app/board_ops.h"
 #include "app/boot_handoff.h"
+#include "app/deadline_miss_log.h"
 #include "app/load_request.h"
+#include "app/log_lane.h"
 #include "app/services_view.h"
 #include "board_parts.h"
 #include "boot_parts.h"
@@ -20,12 +22,14 @@
 #include "infra/prelude.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/xthread/wake_flag.h"
 #include "load_refusal_log.h"
 #include "os/linux_fbdev_probe.h"
 #include "os/monotonic_clock.h"
 #include "os/nanosleep_delay.h"
 #include "os/linux_system_reset.h"
 #include "reactor/executive.h"
+#include "reactor/round_timer.h"
 #include "run_exit.h"
 #include "stop_signals.h"
 #include "svc/vfs.h"
@@ -213,6 +217,11 @@ private:
     os::LinuxSystemReset reset_{};
     const os::LinuxFbdevProbe fbdev_{};
     LoadRefusalLog refusals_{kDiagPath};
+
+    xthread::WakeFlag rt_wake_{};
+    reactor::RoundTimer round_timer_{};
+    app::LogLane rt_lane_{};
+    app::DeadlineMissLog miss_log_{rt_lane_.producer()};
     std::optional<BoardParts> parts_{};
     std::optional<reactor::Executive> exec_{};
     std::optional<svc::Vfs> vfs_{};

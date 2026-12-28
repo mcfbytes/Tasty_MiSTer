@@ -2,6 +2,7 @@
 #include "svc/video/hdmi_link.h"
 
 #include "svc/video/adv7513_bus.h"
+#include "svc/video/adv7513_int_bits.h"
 
 #include "hal/hdmi_int.h"
 

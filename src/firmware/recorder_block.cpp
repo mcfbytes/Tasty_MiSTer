@@ -45,7 +45,7 @@ RecorderBlock::RecorderBlock(
               .replay = replay_status,
               .writer = wires_.rec_write_status_,
               .avi_writer = wires_.avi_write_status_,
-              .video = parts.wires.video.geometry_cell(),
+              .video = parts.cells.video.geometry,
               .channel = wires_.raw_frames_
           },
           map_scaler_buffers(plat, verdict)
@@ -72,20 +72,20 @@ RecorderBlock::RecorderBlock(
           .status = infra::OptRef<const app::capture::RecorderStatusCell>{wires_.rec_status_},
           .writer = infra::OptRef<const app::capture::RecWriteStatusCell>{wires_.rec_write_status_},
           .diag = infra::OptRef<xthread::DiagLog>{parts.wires.diag},
-          .identity = infra::OptRef<const app::IdentityLatch>{parts.session.link.identity()}
+          .identity = infra::OptRef<const app::IdentityLatch>{parts.cells.link.identity}
       }} {
 
-    auto c = xthread::ParkFds::create(parts.ground.wakes.capture_wake);
+    auto c = parts.ground.stops.open(parts.ground.wakes.capture_wake);
     if (!c) {
         verdict.refuse("T-CAPTURE: ParkFds::create", c.error());
         return;
     }
-    auto e = xthread::ParkFds::create(parts.ground.wakes.encode_wake);
+    auto e = parts.ground.stops.open(parts.ground.wakes.encode_wake);
     if (!e) {
         verdict.refuse("T-ENCODE: ParkFds::create", e.error());
         return;
     }
-    auto w = xthread::ParkFds::create(parts.ground.wakes.rec_write_wake);
+    auto w = parts.ground.stops.open(parts.ground.wakes.rec_write_wake);
     if (!w) {
         verdict.refuse("T-RECWRITE: ParkFds::create", w.error());
         return;

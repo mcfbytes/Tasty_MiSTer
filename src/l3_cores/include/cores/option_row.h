@@ -19,7 +19,7 @@
 
 namespace mister::cores {
 
-inline constexpr std::size_t kMaxOptionRows = 82;
+inline constexpr std::size_t kMaxOptionRows = 85;
 
 inline constexpr std::size_t kOptionTextChars = 31;
 
@@ -90,9 +90,12 @@ struct OptionRow {
     struct HostArm {
         Host host = Host::None;
         std::span<const std::string_view> values{};
+        bool steps = false;
     };
 
-    struct SeparatorArm {};
+    struct SeparatorArm {
+        bool reads_synth = false;
+    };
 
     enum class Kind : std::uint8_t { Cycle, File, Action, Link, Host, Separator, kCount };
     using Arm = std::variant<CycleArm, FileArm, ActionArm, LinkArm, HostArm, SeparatorArm>;
@@ -138,6 +141,10 @@ struct OptionRow {
 
     [[nodiscard]] constexpr const HostArm* host_arm() const noexcept {
         return std::get_if<HostArm>(&arm);
+    }
+
+    [[nodiscard]] constexpr const SeparatorArm* separator_arm() const noexcept {
+        return std::get_if<SeparatorArm>(&arm);
     }
 
     [[nodiscard]] static constexpr OptionRow cycle(
@@ -187,6 +194,17 @@ struct OptionRow {
 
     [[nodiscard]] static constexpr OptionRow separator(proto::SubmenuNo page) noexcept {
         return headed({}, page, OptionTag{}, SeparatorArm{});
+    }
+
+    [[nodiscard]] static constexpr OptionRow heading(
+        std::string_view label,
+        proto::SubmenuNo page
+    ) noexcept {
+        return headed(label, page, OptionTag{}, SeparatorArm{});
+    }
+
+    [[nodiscard]] static constexpr OptionRow synth_line(proto::SubmenuNo page) noexcept {
+        return headed({}, page, OptionTag{}, SeparatorArm{.reads_synth = true});
     }
 
 private:

@@ -12,15 +12,13 @@
 #include "cores/host_bit_row.h"
 #include "cores/types.h"
 #include "infra/ascii.h"
-#include "svc/search_policy.h"
 
 namespace mister::cores {
 
 enum class AssetAnchor : std::uint8_t {
-    Search,
+    CoreHome,
     ImageDir,
     ImageParentDir,
-    CoreHome,
 };
 
 enum class AssetWait : std::uint8_t { Ready, Miss, Pending };
@@ -33,9 +31,8 @@ enum class BootGroup : std::uint8_t {
 
 struct BootAsset {
     std::string_view name;
-    std::span<const svc::SearchDir> where;
     bool optional = true;
-    AssetAnchor anchor = AssetAnchor::Search;
+    AssetAnchor anchor = AssetAnchor::CoreHome;
     std::string_view subdir{};
     WideIoIndex dest{};
     BootGroup group = BootGroup::First;
@@ -65,20 +62,9 @@ inline constexpr std::size_t kMaxBootBuffers = 3;
 
 inline constexpr std::size_t kMaxStartAssets = 5;
 
-inline constexpr svc::SearchDir kCoreHomeDir[] = {svc::SearchDir::CoreDir};
-
-consteval std::array<BootAsset, 5> stock_start_chain(
-    std::string_view subdir,
-    AssetAnchor anchor = AssetAnchor::Search
-) {
-    const auto row = [subdir, anchor](std::string_view name, std::uint8_t sub) consteval {
-        return BootAsset{
-            .name = name,
-            .where = kCoreHomeDir,
-            .anchor = anchor,
-            .subdir = subdir,
-            .dest = WideIoIndex::of(IoIndex{}, sub)
-        };
+consteval std::array<BootAsset, 5> stock_start_chain() {
+    const auto row = [](std::string_view name, std::uint8_t sub) consteval {
+        return BootAsset{.name = name, .dest = WideIoIndex::of(IoIndex{}, sub)};
     };
     return {
         {row("boot0.rom", 0),
@@ -89,14 +75,14 @@ consteval std::array<BootAsset, 5> stock_start_chain(
     };
 }
 
-static_assert(
-    stock_start_chain({})[1].dest == WideIoIndex{0x40}
-    && stock_start_chain({})[2].dest == WideIoIndex{0x80}
-    && stock_start_chain({})[3].dest == WideIoIndex{0xC0}
-);
-
-inline constexpr auto kCoreHomeChain = stock_start_chain({}, AssetAnchor::CoreHome);
+inline constexpr auto kCoreHomeChain = stock_start_chain();
 static_assert(kCoreHomeChain.size() <= kMaxStartAssets);
+
+static_assert(
+    kCoreHomeChain[1].dest == WideIoIndex{0x40}
+    && kCoreHomeChain[2].dest == WideIoIndex{0x80}
+    && kCoreHomeChain[3].dest == WideIoIndex{0xC0}
+);
 
 [[nodiscard]] constexpr bool start_row_sends(const BootAsset& row, bool index0_taken) noexcept {
     return !(index0_taken && row.dest == WideIoIndex{});

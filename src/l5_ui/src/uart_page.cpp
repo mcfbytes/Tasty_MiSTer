@@ -6,10 +6,10 @@
 #include <string>
 #include <utility>
 
+#include "app/mt32_usb_desk.h"
 #include "app/process_integration.h"
 #include "app/uart_binding.h"
 #include "infra/message_sum.h"
-#include "os/file_create.h"
 #include "ui/browser_launch.h"
 #include "ui/browser_session.h"
 #include "ui/draw_classic.h"
@@ -37,6 +37,7 @@ constexpr std::size_t kSynthColumns = 6;
 
 constexpr std::string_view kBaudRow = " Baud                      \x16";
 constexpr std::size_t kBaudLabelAt = 6;
+constexpr std::string_view kMt32Row = " mt32-pi Control          \x16";
 
 std::string right_aligned(std::string_view text, std::size_t columns) {
     std::string s(columns > text.size() ? columns - text.size() : 0, ' ');
@@ -78,11 +79,6 @@ constexpr bool local_route(MidiLinkMode m) noexcept {
     return m <= MidiLinkMode::Munt;
 }
 
-bool usb_midi_present() noexcept {
-    return os::path_kind("/dev/midi1") != os::PathKind::Absent
-        || os::path_kind("/dev/ttyUSB0") != os::PathKind::Absent;
-}
-
 constexpr auto kItems = std::to_array<Item>(
     {Item::Connection,
      Item::Link,
@@ -107,6 +103,7 @@ void UartPage::on_enter(PageContext& ctx) {
     desk_.bind(ctx);
     browser_ = ctx.launches.browser;
     writes_ = ctx.writes;
+    mt32_ = ctx.mt32;
     sel_ = Item::Connection;
 }
 
@@ -122,6 +119,8 @@ bool UartPage::shown_(Item item) const noexcept {
         case Item::MidiLink:
             return now.mode == UartMode::Midi;
         case Item::Synth:
+            return now.mode == UartMode::Midi
+                && (local_route(now.midilink) || now.midilink == MidiLinkMode::UsbMidi);
         case Item::Soundfont:
             return now.mode == UartMode::Midi && local_route(now.midilink);
         case Item::Baud:
@@ -180,6 +179,8 @@ std::string UartPage::text_(Item item) const {
                 right_aligned(route_name(now.midilink), kRouteColumns)
             );
         case Item::Synth:
+            if (now.midilink == MidiLinkMode::UsbMidi)
+                return std::string{kMt32Row};
             return std::string{" Type:                "}.append(
                 right_aligned(now.midilink == MidiLinkMode::Munt ? "MUNT" : "FSYNTH", kSynthColumns)
             );
@@ -270,9 +271,11 @@ Transition UartPage::act_(Item item, CycleDir dir, bool select) {
             route_(stepped_modem_link(now.midilink, dir));
             return Transition{};
         case Item::MidiLink:
-            route_(stepped_midi_route(now.midilink, dir, usb_midi_present()));
+            route_(stepped_midi_route(now.midilink, dir, app::proc::usb_midi_present()));
             return Transition{};
         case Item::Synth:
+            if (now.midilink == MidiLinkMode::UsbMidi)
+                return Transition::push(PageId::Mt32Usb);
             route_(toggled_synth(now.midilink));
             return Transition{};
         case Item::Soundfont:
@@ -343,6 +346,8 @@ Transition UartPage::save_() {
         desk_.refuse();
         return Transition{};
     }
+    if (mt32_)
+        mt32_->save();
     return Transition::pop();
 }
 

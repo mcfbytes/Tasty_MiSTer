@@ -17,6 +17,10 @@ struct AssetQuery {
     std::string_view cd_asset_dir;
 
     bool require_zip = false;
+
+    std::string_view serial{};
+
+    bool beside_rom = true;
 };
 
 }

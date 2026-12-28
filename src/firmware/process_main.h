@@ -29,7 +29,7 @@ public:
     ProcessMain(
         app::SessionOwner& owner,
         const SeatOutcomes& outcomes,
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Main> fds,
         infra::OptRef<const os::EpollSet> doorbells = {},
         infra::OptRef<ZoneFollow> zone = {}
     ) noexcept;
@@ -41,8 +41,6 @@ public:
     static void pass(app::SessionOwner& owner) noexcept;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
     [[nodiscard]] bool idle() const noexcept;
@@ -61,7 +59,7 @@ private:
     app::SessionOwner& owner_;
     const SeatOutcomes& outcomes_;
     infra::OptRef<ZoneFollow> zone_;
-    xthread::WakeFlag& stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

@@ -22,15 +22,15 @@ class ProgressTicker {
 public:
     void bind(infra::OptRef<ILoadProgress> sink) noexcept { sink_ = sink; }
 
-    void begin(proto::FileSize total) noexcept {
+    void begin(proto::link::Wire& wire, proto::FileSize total) noexcept {
         step_ = 0;
         per_step_ = progress_step_bytes(total);
         next_at_ = per_step_;
         if (sink_)
-            sink_->on_load_progress(Progress{});
+            sink_->on_load_progress(wire, Progress{});
     }
 
-    void advance(proto::FileSize done) noexcept {
+    void advance(proto::link::Wire& wire, proto::FileSize done) noexcept {
         if (!sink_ || done < next_at_ || step_ >= kProgressSteps)
             return;
         std::uint16_t reached = step_;
@@ -40,12 +40,12 @@ public:
             return;
         step_ = reached;
         next_at_ = per_step_ * std::uint64_t{reached + 1u};
-        sink_->on_load_progress(Progress{.done = step_, .total = kProgressSteps});
+        sink_->on_load_progress(wire, Progress{.done = step_, .total = kProgressSteps});
     }
 
-    void finish() noexcept {
+    void finish(proto::link::Wire& wire) noexcept {
         if (sink_)
-            sink_->on_load_progress(Progress{});
+            sink_->on_load_progress(wire, Progress{});
     }
 
 private:

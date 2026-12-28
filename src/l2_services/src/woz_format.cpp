@@ -40,6 +40,7 @@ static_assert(
 );
 
 constexpr proto::FileSize kVersionAt{};
+constexpr proto::FileSize kWriteProtectedAt{2};
 constexpr proto::FileSize kCreatorAt{5};
 constexpr proto::FileSize kCreatorBytes{32};
 constexpr proto::FileSize kSidesAt{37};
@@ -82,6 +83,25 @@ template <class Hit>
         if (auto found = hit(at))
             return found;
         at = at + kChunkHeadBytes + chunk_size_at(file, at + kChunkSizeAt);
+    }
+    return std::nullopt;
+}
+
+struct HeldTrack {
+    TrackSlot slot{};
+    TrackEntry entry{};
+};
+
+[[nodiscard]] std::optional<HeldTrack> held_track(Bytes file, proto::Lba lba) noexcept {
+    const std::optional<Bytes> trks = find_chunk(file, kTrks);
+    if (!trks)
+        return std::nullopt;
+    for (TrackSlot t{}; t < TrackSlot::kEnd; t = t.next()) {
+        const std::optional<TrackEntry> e = track_entry(*trks, t);
+        if (!e || e->blocks == proto::BlockCount{})
+            continue;
+        if (lba >= e->start && lba < e->start + e->blocks)
+            return HeldTrack{.slot = t, .entry = *e};
     }
     return std::nullopt;
 }
@@ -132,18 +152,11 @@ std::optional<TrackEntry> track_entry(Bytes trks, TrackSlot track) noexcept {
     return TrackEntry::load(first(from(trks, at), kEntryBytes).first<8>());
 }
 
-std::optional<TrackSlot> track_holding(Bytes file, proto::Lba lba) noexcept {
-    const std::optional<Bytes> trks = find_chunk(file, kTrks);
-    if (!trks)
+std::optional<TrackSlot> track_closed_by(Bytes file, proto::Lba lba) noexcept {
+    const std::optional<HeldTrack> held = held_track(file, lba);
+    if (!held || held->entry.last_block() != lba)
         return std::nullopt;
-    for (TrackSlot t{}; t < TrackSlot::kEnd; t = t.next()) {
-        const std::optional<TrackEntry> e = track_entry(*trks, t);
-        if (!e || e->blocks == proto::BlockCount{})
-            continue;
-        if (lba >= e->start && lba < e->start + e->blocks)
-            return t;
-    }
-    return std::nullopt;
+    return held->slot;
 }
 
 void put_header(std::span<std::byte> file, const InfoFields& fields) noexcept {
@@ -155,6 +168,7 @@ void put_header(std::span<std::byte> file, const InfoFields& fields) noexcept {
     const std::span<std::byte> info = info_of(file);
     put_byte(info, kVersionAt, kInfoVersion);
     put_byte(info, kInfoTypeAt, info_byte(fields.type));
+    put_byte(info, kWriteProtectedAt, fields.write_protected ? std::byte{1} : std::byte{0});
     const std::span<std::byte> creator = first(from(info, kCreatorAt), kCreatorBytes);
     std::ranges::fill(creator, std::byte{' '});
     std::ranges::copy(

@@ -17,6 +17,8 @@ struct CheatLookup {
     bool reset_on_remount = false;
 
     bool reset_on_mount = true;
+
+    bool by_disc_serial = false;
 };
 
 }

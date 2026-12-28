@@ -45,10 +45,12 @@ public:
 
     void warm_booted() noexcept;
 
-    void mount(SioSlot slot, std::string_view path, Atari8Status status);
+    [[nodiscard]] bool mount(SioSlot slot, std::string_view path, Atari8Status status);
     void on_rx(SioRxStatus status) noexcept;
 
     [[nodiscard]] std::optional<ColdBoot> take_cold_boot() noexcept;
+
+    [[nodiscard]] bool booting() const noexcept;
 
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes, Atari8Status status);
 

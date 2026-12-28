@@ -33,6 +33,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/coworker.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "os/clock.h"
 #include "os/deadline.h"
@@ -58,7 +59,7 @@ public:
     struct Wiring {
         app::api::ApiChannel& channel;
         app::api::ApiNoticeLane& notices;
-        xthread::WakeFlag& api_wake;
+        xthread::WakeRef<SeatTag::Api> api_wake;
         app::api::ApiSessionCell& session;
         const app::IdentityLatch& identity;
         const app::ConfStrCell& conf_str;

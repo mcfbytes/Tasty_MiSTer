@@ -36,6 +36,8 @@ enum class WheelCentring : std::uint8_t { None, Autocentre, Spring };
 
 [[nodiscard]] WheelCentring wheel_centring_of(VidPidKey device) noexcept;
 
+[[nodiscard]] std::optional<WheelAxes> wheel_axes_of(const NodeFacts& node) noexcept;
+
 [[nodiscard]] std::optional<QuirkId> classify_role(
     const DeviceRoleRules& rules,
     const NodeFacts& node

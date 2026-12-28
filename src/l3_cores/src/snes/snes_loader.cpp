@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/snes/snes_loader.h"
+#include "infra/byte_view.h"
+#include "infra/crc32.h"
 #include "infra/span_cut.h"
 
 #include <algorithm>
@@ -21,8 +23,7 @@
 #include "infra/indexed_array.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
-#include "svc/card_dirs.h"
-#include "svc/search_policy.h"
+#include "svc/games_home.h"
 
 namespace mister::cores::snes {
 
@@ -184,7 +185,7 @@ Ex<void> detail::SnesSplicedFile::flush() {
 
 SnesLoader::SnesLoader(const LoaderContext& ctx) noexcept
     : vfs_(infra::OptRef<const svc::Vfs>{ctx.vfs}),
-      home_(ctx.profile.home_dir.empty() ? ctx.profile.name : ctx.profile.home_dir) {}
+      home_(ctx.folders.or_of(ctx.profile).home) {}
 
 Ex<LoadPlan> SnesLoader::plan(const LoadAsk&, const proto::StatusWord&) {
     TASTY_SEAT_BODY(SnesLoader);
@@ -220,12 +221,12 @@ Ex<SnesLoader::RomShape> SnesLoader::shape_of_(svc::IFile& file, proto::FileSize
     if (size > kMaxRomBytes)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
 
-    const std::uint32_t base = copier_offset(size);
-    const proto::FileSize payload = size.after_header(proto::FileSize{base});
+    const proto::FileSize base = copier_offset(size);
+    const proto::FileSize payload = size.after_header(base);
     std::vector<std::uint8_t> image = payload.zeroed<std::vector<std::uint8_t>>();
     if (!image.empty()) {
         if (auto r = file.read_exact_at(
-                proto::kFileStart + proto::FileSize{base},
+                proto::kFileStart + base,
                 std::as_writable_bytes(std::span(image))
             );
             !r) {
@@ -250,15 +251,19 @@ Ex<SnesLoader::RomShape> SnesLoader::shape_of_(svc::IFile& file, proto::FileSize
             payload.file_word<std::uint32_t>(),
             typed ? &typing : nullptr
         ),
-        .base = proto::FileSize{base},
+        .base = base,
         .payload = payload,
-        .padded = proto::FileSize{mirrored_size(payload.file_word<std::uint32_t>())}
+        .padded = proto::FileSize{mirrored_size(payload.file_word<std::uint32_t>())},
+        .key = svc::Crc32{infra::crc32_update(0, image)}
     };
 }
 
 namespace {
 
 constexpr std::string_view kBiosName = "bsx_bios.rom";
+
+constexpr proto::FileSize kRegs{256};
+constexpr proto::FileSize kSpcHead{kRegs + kRegs};
 
 constexpr proto::FileSize kBsKiB{1024};
 constexpr proto::FileSize kBsCopierHeader{512};
@@ -327,18 +332,10 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::open_bios_(std::string_view picked) 
     if (auto f = vfs.open(beside, svc::OpenMode::Read))
         return std::move(*f);
 
-    static constexpr svc::SearchDir kHome[] = {svc::SearchDir::CoreDir};
-    std::string home{svc::kGamesPrefix};
-    home += home_;
-    if (auto r = vfs.resolve(home_, svc::SearchPolicy{kHome, true})) {
-        const std::string& root = vfs.root_path();
-        home = r->size() > root.size() + 1 && r->starts_with(root) && (*r)[root.size()] == '/'
-            ? r->substr(root.size() + 1)
-            : *r;
-    }
-    home += '/';
-    home += kBiosName;
-    auto f = vfs.open(home, svc::OpenMode::Read);
+    auto f = vfs.open(
+        svc::games_dir(home_.view(), vfs) + '/' + std::string(kBiosName),
+        svc::OpenMode::Read
+    );
     if (!f)
         return std::unexpected(f.error());
     return std::move(*f);
@@ -350,8 +347,10 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source_bs_(
 ) {
     TASTY_SEAT_BODY(SnesLoader);
     auto bios = open_bios_(ask.path);
-    if (!bios)
+    if (!bios) {
+        bios_missing_ = true;
         return std::unexpected(bios.error());
+    }
     const auto bios_size = (*bios)->size();
     if (!bios_size)
         return std::unexpected(bios_size.error());
@@ -394,10 +393,13 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source_bs_(
         }
     }
     pieces.push_back({detail::SpliceSource::Picked, cursor, ask.size.after_header(cursor)});
-    return std::make_unique<detail::SnesSplicedFile>(
-        detail::SnesSplicedFile::Files{.picked = std::move(raw), .bios = std::move(*bios)},
-        std::move(held),
-        std::move(pieces)
+    return keyed_(
+        std::make_unique<detail::SnesSplicedFile>(
+            detail::SnesSplicedFile::Files{.picked = std::move(raw), .bios = std::move(*bios)},
+            std::move(held),
+            std::move(pieces)
+        ),
+        proto::FileSize{kHeaderBlockBytes} + *bios_size
     );
 }
 
@@ -407,7 +409,6 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source_spc_(
 ) {
     TASTY_SEAT_BODY(SnesLoader);
 
-    constexpr proto::FileSize kRegs{256};
     constexpr proto::FileSize kRam{64 * 1024};
     if (ask.size < kRam + kRegs + kRegs)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
@@ -422,6 +423,33 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source_spc_(
     );
 }
 
+Ex<std::unique_ptr<svc::IFile>> SnesLoader::keyed_(
+    std::unique_ptr<svc::IFile> made,
+    proto::FileSize from
+) {
+    TASTY_SEAT_BODY(SnesLoader);
+    const auto size = made->size();
+    if (!size)
+        return std::unexpected(size.error());
+    const proto::FileSize sent = size->after_header(from);
+    proto::FileSize at = from + proto::FileSize{crc32_header_skip(sent.file_word<std::uint64_t>())};
+    std::vector<std::byte> chunk = kChunk.zeroed<std::vector<std::byte>>();
+    std::uint32_t crc = 0;
+    while (at < *size) {
+        const std::span<std::byte> piece = infra::affine::first(
+            std::span<std::byte>(chunk),
+            size->after_header(at).min(kChunk)
+        );
+        if (auto r = made->read_exact_at(proto::kFileStart + at, piece); !r) {
+            return std::unexpected(r.error());
+        }
+        crc = infra::crc32_update(crc, infra::byte_cast<const std::uint8_t>(piece));
+        at = at + proto::FileSize::of(piece);
+    }
+    key_ = svc::Crc32{crc};
+    return made;
+}
+
 Ex<std::unique_ptr<svc::IFile>> SnesLoader::source(
     const LoadAsk& ask,
     std::unique_ptr<svc::IFile> raw
@@ -429,6 +457,8 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source(
     TASTY_SEAT_BODY(SnesLoader);
     if (raw == nullptr)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    key_.reset();
+    bios_missing_ = false;
 
     if (ask.size.empty())
         return raw;
@@ -442,13 +472,18 @@ Ex<std::unique_ptr<svc::IFile>> SnesLoader::source(
     if (!rom_arm) {
         if (infra::ieq(ext, ".BS"))
             return source_bs_(ask, std::move(raw));
-        if (infra::ieq(ext, ".SPC"))
-            return source_spc_(ask, std::move(raw));
+        if (infra::ieq(ext, ".SPC")) {
+            auto spc = source_spc_(ask, std::move(raw));
+            if (!spc)
+                return spc;
+            return keyed_(std::move(*spc), kSpcHead);
+        }
         return raw;
     }
     auto shape = shape_of_(*raw, ask.size);
     if (!shape)
         return std::unexpected(shape.error());
+    key_ = shape->key;
     return std::make_unique<detail::SnesRomFile>(
         std::move(raw),
         detail::ImageExtent{

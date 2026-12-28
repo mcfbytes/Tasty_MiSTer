@@ -6,17 +6,18 @@
 #include <optional>
 #include <span>
 
-#include "cores/cd/cd_dialect_facts.h"
 #include "cores/cd/cd_dialect_ports.h"
 #include "cores/cd/cd_engine.h"
 #include "cores/cd/cd_engine_stats.h"
 #include "cores/cd/cd_profile.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/types.h"
 #include "hal/types.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "proto/link_op.h"
 #include "svc/disc/disc_read_service.h"
 
 namespace mister::cores::cd {
@@ -27,17 +28,13 @@ class ThreeDoCddEngine final : public CdEngine {
 public:
     static constexpr std::size_t kDiscInfoBytes = 2048;
 
-    ThreeDoCddEngine(
-        const CdDialectFacts& facts,
-        const CdProfile::ThreeDoFacts&,
-        const os::IClock& c
-    )
-        : CdEngine(facts.profile.ticks, c, 255),
-          facts_(facts) {}
+    ThreeDoCddEngine(const CdProfile& profile, const CdProfile::ThreeDoFacts&, const os::IClock& c)
+        : CdEngine(profile.ticks, c, 255),
+          data_(profile.io.data) {}
 
     [[nodiscard]] Ex<void> build_disc_info(
         std::span<std::byte, kDiscInfoBytes> out,
-        const svc::disc::DiscGeometry& geom
+        LentDisc& disc
     );
 
     [[nodiscard]] bool disc_loaded() const noexcept { return loaded_; }
@@ -58,7 +55,7 @@ private:
 
     [[nodiscard]] Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) override;
     [[nodiscard]] Ex<void> do_tick(CdDialectPorts& p) override;
-    void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept override;
+    void do_notify_disc(bool loaded, LentDisc& disc) noexcept override;
     void do_reset_machine() noexcept override;
     bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept override;
     DriveView do_drive_view(const svc::disc::DiscGeometry& geom) const noexcept override;
@@ -75,18 +72,19 @@ private:
 
     [[nodiscard]] CdEngineStats do_stats() const noexcept override { return stats_; }
 
-    [[nodiscard]] Ex<std::span<const std::byte>> do_disc_descriptor(
+    [[nodiscard]] Ex<DiscDescriptor> do_disc_descriptor(
         std::span<std::byte, kMaxDescriptorBytes> out,
-        const svc::disc::DiscGeometry& geom
+        LentDisc& disc,
+        const proto::LinkOp::StageDiscPayload& facts
     ) override;
 
-    [[nodiscard]] bool do_descriptor_ready(const svc::disc::DiscGeometry& geom) override;
+    [[nodiscard]] bool do_descriptor_ready(LentDisc& disc) override;
 
-    void command_exec_(const CddCommand& command, const svc::disc::DiscGeometry& geom);
+    void command_exec_(const CddCommand& command, LentDisc& disc);
     [[nodiscard]] Ex<void> update_(CdDialectPorts& p);
-    void hint_at_(HeadLba lba, const svc::disc::DiscGeometry& geom) noexcept;
+    void hint_at_(HeadLba lba, LentDisc& disc) noexcept;
 
-    [[nodiscard]] bool stage_sector_(HeadLba head, const svc::disc::DiscGeometry& geom);
+    [[nodiscard]] bool stage_sector_(HeadLba head, LentDisc& disc);
 
     enum class Sent : std::uint8_t { Yes, Declined };
 
@@ -95,7 +93,7 @@ private:
         CdDialectPorts& p
     );
 
-    CdDialectFacts facts_;
+    IoIndex data_;
     CdEngineStats stats_{};
 
     std::uint8_t sec_buf_[svc::disc::kRawFrameBytes] = {};

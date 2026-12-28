@@ -19,6 +19,9 @@
 #include "cores/cd/cd_tick_periods.h"
 #include "cores/core_profile.h"
 #include "cores/cd/saturn_cue.h"
+#include "cores/cd/saturn_disc_rules.h"
+#include "infra/opt_ref.h"
+#include "svc/disc/disc_rules.h"
 #include "svc/search_policy.h"
 
 namespace mister::cores::manifests {
@@ -103,24 +106,18 @@ inline constexpr std::string_view kSaturnDiscWords[] = {"disc"};
 
 inline constexpr auto kSaturnBootAssets = std::to_array<BootAsset>({
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageDir,
-     .subdir = {},
      .dest = WideIoIndex{0},
      .group = BootGroup::First},
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageParentDir,
-     .subdir = {},
      .dest = WideIoIndex{0},
      .group = BootGroup::First},
     {.name = "boot.rom",
-     .where = kCoreHomeDir,
      .optional = true,
-     .anchor = AssetAnchor::Search,
-     .subdir = "Saturn",
+     .anchor = AssetAnchor::CoreHome,
      .dest = WideIoIndex{0},
      .group = BootGroup::First},
 });
@@ -159,6 +156,7 @@ inline constexpr StagingPolicy kSaturnStaging{
         .slot = IoIndex{1},
         .bracket = WideIoIndex{4},
         .disc_words = kSaturnDiscWords,
+        .load_bytes = proto::FileSize{64 * 1024},
     },
 };
 
@@ -174,11 +172,12 @@ inline constexpr CoreProfile kSaturn{
     .staging = kSaturnStaging,
     .windows = kSaturnWindows,
 
-    .reset = {.toggle_reacts = true, .button_reacts = true},
+    .reset = {.toggle_reacts = true, .button_reacts = true, .ladders = true},
     .host =
         {.image_rows_no_zip = true,
 
          .cheats = {.reset_on_mount = false}},
+    .disc_rules = infra::OptRef<const svc::disc::IDiscRules>{cd::kSaturnDiscRules},
 
     .grants = {Grant::Lamp, Grant::Discs},
 };

@@ -22,6 +22,7 @@
 #include "svc/dir_entry.h"
 #include "svc/durable_write.h"
 #include "svc/file.h"
+#include "svc/file_facts.h"
 #include "svc/move_names.h"
 #include "svc/rename_files.h"
 #include "svc/scan_filter.h"
@@ -74,6 +75,10 @@ public:
     [[nodiscard]] Ex<std::string> canonical(std::string_view path) const;
 
     [[nodiscard]] Ex<std::chrono::sys_seconds> modified(std::string_view path) const;
+
+    [[nodiscard]] Ex<FileFacts> facts(std::string_view path) const;
+
+    [[nodiscard]] bool write_protected(std::string_view path) const;
 
     struct Space {
         FileSize total{};
@@ -131,16 +136,21 @@ public:
 
     [[nodiscard]] Ex<std::string> resolve(std::string_view rel, const SearchPolicy& policy) const;
 
+    struct Leaf {
+        std::string_view dir{};
+        std::string_view name{};
+    };
+
+    [[nodiscard]] std::optional<std::string> find_in(const Leaf& leaf) const;
+
     Ex<std::unique_ptr<IFile>> open(std::string_view path, OpenMode mode) const;
 
     Ex<std::vector<DirEntry>> scan(std::string_view dir, const ScanFilter& f) const;
 
     [[nodiscard]] Ex<std::vector<DirEntry>> list_names(std::string_view dir) const;
+
+    [[nodiscard]] Ex<std::vector<std::string>> names_in(std::string_view dir) const;
     [[nodiscard]] Ex<std::unique_ptr<IFile>> open_named(std::string_view path, OpenMode mode) const;
-
-    using DurabilityLog = mister::svc::DurabilityLog;
-
-    [[nodiscard]] DurabilityLog durability_log() const noexcept { return durable_.log(); }
 
     using AssetQuery = svc::AssetQuery;
     [[nodiscard]] Ex<std::string> find_game_asset(const AssetQuery& q) const;
@@ -155,7 +165,6 @@ private:
     Ex<std::unique_ptr<IFile>> open_backend_(std::string_view path, OpenMode mode) const;
 
     Ex<std::unique_ptr<IFile>> open_named_(std::string_view path, OpenMode mode) const;
-    [[nodiscard]] std::string composed_(std::string_view path) const;
 
     Ex<std::unique_ptr<IFile>> open_write_(std::string_view path, OpenMode mode) const;
 

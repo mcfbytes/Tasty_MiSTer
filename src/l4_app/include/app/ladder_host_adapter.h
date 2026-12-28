@@ -19,6 +19,7 @@
 #include "app/lw_stage_endpoint.h"
 #include "app/load_belt.h"
 #include "app/mount_status_cell.h"
+#include "app/load_window_map.h"
 #include "app/ocram_lane_writer.h"
 #include "app/option_cell.h"
 #include "app/config_value_cell.h"
@@ -29,12 +30,15 @@
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
 #include "app/share_grant.h"
+#include "app/window_stall.h"
 #include "cores/ladder_host.h"
 #include "cores/progress.h"
 #include "hal/fpga_aperture.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/xthread/park_wake.h"
+#include "os/clock.h"
 #include "proto/status_cell.h"
 #include "svc/nic_control.h"
 #include "svc/nic_link.h"
@@ -73,6 +77,7 @@ public:
         const LoadBelt& belt;
         const ConfigCell& config_cell;
         GameIdCell& game_id_cell;
+        const os::IClock& clock;
 
         infra::OptRef<const ConfigValueCell> config_value_cell{};
 
@@ -81,13 +86,15 @@ public:
         infra::OptRef<svc::NicControlInbox> nic{};
 
         infra::OptRef<ShareGrantCell> share_grant{};
-        infra::OptRef<xthread::WakeFlag> io_wake{};
+        std::optional<xthread::WakeRef<SeatTag::Io>> io_wake{};
         infra::OptRef<const svc::Vfs> vfs{};
         hal::FpgaAperture aperture{};
 
         infra::OptRef<OcramLaneWriter> lane{};
 
         infra::OptRef<LwStageEndpoint> stage{};
+
+        infra::OptRef<ILoadWindowMap<seat_owner::Main>> windows{};
 
         std::optional<EventQueue<SeatTag::Main>::Producer> events{};
     };
@@ -139,6 +146,7 @@ public:
     [[nodiscard]] cores::SaveLoad save_load() override;
     [[nodiscard]] proto::StatusWord status_word() override;
     [[nodiscard]] std::optional<proto::FieldValue> option_choice(cores::OptionTag tag) override;
+    [[nodiscard]] bool option_greyed(cores::OptionTag tag) override;
     [[nodiscard]] std::span<const std::byte> config_value(std::span<std::byte> dst) override;
     [[nodiscard]] bool boot_screen() override;
     [[nodiscard]] bool key_held(svc::EvdevCode code) override;
@@ -152,10 +160,21 @@ public:
     void reset_share() override;
 
     void close_share() noexcept;
+    [[nodiscard]] bool fill_window(
+        const hal::FabricRegion& row,
+        std::span<const cores::WindowPiece> pieces
+    ) override;
 
     [[nodiscard]] bool off_link() const noexcept override;
-    [[nodiscard]] Ex<proto::FileSize> send_off_link(std::span<const std::uint8_t> bytes) override;
+    [[nodiscard]] Ex<proto::FileSize> send_off_link(const OffLinkSend& send) override;
     [[nodiscard]] bool end_off_link() override;
+
+    void drop_window() noexcept;
+
+    [[nodiscard]] bool payload_stalled() const noexcept {
+        TASTY_SEAT_BODY(LadderHostAdapter);
+        return stall_.stalled();
+    }
 
     [[nodiscard]] cores::IStagedCopy* stager() noexcept override;
 
@@ -177,7 +196,13 @@ private:
     proto::FileSize window_total_{};
     proto::FileSize window_sent_{};
     cores::Progress bar_{};
+    bool bar_shown_ = false;
     void progress_(bool edge) noexcept;
+    WindowStall stall_{};
+
+    void await_lane_(OcramLaneWriter::Wait on, proto::ActKey window) noexcept;
+
+    void close_bar_() noexcept;
 };
 
 }

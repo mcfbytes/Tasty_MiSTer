@@ -2,17 +2,19 @@
 #include "cores/mra/mra_doc.h"
 
 #include <limits>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
-#include "cores/mra/arcade_facts.h"
 #include "cores/mra/interleave_widths.h"
-#include "cores/stock_scan.h"
+#include "cores/mra/mra_nvram_decl.h"
+#include "infra/stock_scan.h"
 #include "cores/mra_types.h"
 #include "hal/types.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"
-#include "svc/xml_scan.h"
+#include "svc/games_home.h"
 #include "svc/xml_scanner.h"
 
 namespace mister::cores::mra {
@@ -51,21 +53,23 @@ std::vector<std::uint8_t> hex_bytes(std::string_view text) {
 }
 
 std::optional<proto::WideIoIndex> rom_index_of(std::string_view digits) noexcept {
-    const int n = stock_scan::scan_atoi(digits);
+    const int n = infra::stock_scan::scan_atoi(digits);
     if (n < 0 || n > std::numeric_limits<std::uint8_t>::max())
         return std::nullopt;
     return proto::WideIoIndex{static_cast<std::uint16_t>(n)};
 }
 
 std::optional<proto::WideIoIndex> nvram_index_of(std::string_view digits) noexcept {
-    const std::uint32_t n = stock_scan::scan_ul(digits, stock_scan::Radix::Auto).value;
+    const std::uint32_t n = infra::stock_scan::scan_ul(digits, infra::stock_scan::Radix::Auto)
+                                .value;
     if (n == 0 || n > std::numeric_limits<std::uint8_t>::max())
         return std::nullopt;
     return proto::WideIoIndex{static_cast<std::uint16_t>(n)};
 }
 
 std::optional<proto::FileSize> nvram_size_of(std::string_view digits) noexcept {
-    const std::uint32_t n = stock_scan::scan_ul(digits, stock_scan::Radix::Auto).value;
+    const std::uint32_t n = infra::stock_scan::scan_ul(digits, infra::stock_scan::Radix::Auto)
+                                .value;
     if (n == 0 || n > kNvramCap)
         return std::nullopt;
     return proto::FileSize{n};
@@ -73,10 +77,10 @@ std::optional<proto::FileSize> nvram_size_of(std::string_view digits) noexcept {
 
 namespace {
 
-using stock_scan::is_c_space;
-using stock_scan::Radix;
-using stock_scan::Scan;
-using stock_scan::scan_ul;
+using infra::stock_scan::is_c_space;
+using infra::stock_scan::Radix;
+using infra::stock_scan::Scan;
+using infra::stock_scan::scan_ul;
 
 struct BitsScan {
     int num = 0;
@@ -711,9 +715,12 @@ std::string_view zip_prefix(std::string_view zip) noexcept {
     return zip.empty() || zip.front() != '/' ? std::string_view{"/mame/"} : std::string_view{};
 }
 
-std::string_view mame_root_of(const svc::Vfs& vfs, std::string_view manifest_rel) noexcept {
-    return vfs.probe().dir_exists("games/mame") ? std::string_view("games")
-                                                : arcade_root_of(manifest_rel);
+std::string mame_root_of(const svc::Vfs& vfs, std::string_view manifest_rel) {
+    const std::string mame = svc::find_games_dir("mame", vfs);
+    const std::string_view up = mame.empty() ? arcade_root_of(manifest_rel)
+                                             : infra::dir_or_empty(svc::from_root(mame, vfs));
+
+    return up.empty() ? vfs.root_path() : std::string(up);
 }
 
 std::string_view arcade_root_of(std::string_view mra_path) noexcept {

@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <span>
 
-#include "hal/spi_transport.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -26,21 +25,31 @@ public:
         infra::Tally faults{};
     };
 
-    explicit IoFrameSink(hal::ISpiTransport& link) noexcept : link_(link) {}
-
     [[nodiscard]] Ex<void> begin(
+        proto::link::Wire& wire,
         proto::WideIoIndex index,
         const proto::SessionParams& params
     ) override;
 
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> data) override;
-    [[nodiscard]] Ex<void> end() override;
+    [[nodiscard]] Ex<void> write(
+        proto::link::Wire& wire,
+        std::span<const std::uint8_t> data
+    ) override;
+    [[nodiscard]] Ex<void> end(proto::link::Wire& wire) override;
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
-    hal::ISpiTransport& link_;
     Tally tally_{};
+};
+
+struct FrameLane {
+    IoFrameSink& sink;
+    proto::link::Wire& wire;
+
+    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> frame) const {
+        return sink.write(wire, frame);
+    }
 };
 
 }

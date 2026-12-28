@@ -8,7 +8,6 @@
 #include "app/remembered_path.h"
 #include "infra/opt_ref.h"
 #include "infra/path_text.h"
-#include "proto/conf_str.h"
 #include "proto/types.h"
 #include "ui/types.h"
 

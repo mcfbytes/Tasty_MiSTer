@@ -12,8 +12,10 @@
 #include "cores/mailbox_req_id.h"
 #include "cores/mailbox_window.h"
 #include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "infra/run.h"
 #include "infra/seat.h"
 #include "svc/vfs.h"
 
@@ -44,27 +46,10 @@ public:
         : sandbox_(vfs, share_root),
           protocol_(std::move(protocol)) {}
 
-    [[nodiscard]] Ex<void> bind_page(std::span<std::byte> page) {
-        window_ = MailboxWindow{};
-        last_req_id_ = MailboxReqId{};
-        if constexpr (Protocol::kDataLength == 0u) {
-            return {};
-        } else {
-            constexpr MailboxSpan kDataWindow{
-                .off = {Protocol::kDataOffset},
-                .len = {Protocol::kDataLength}
-            };
-            const MailboxLen page_len = mailbox_len(page.size());
-            if (!kDataWindow.fits(page_len))
-                return page_refused(page_len);
-            window_ = MailboxWindow{kDataWindow.of(page)};
-            return {};
-        }
-    }
-
-    void unbind() noexcept { window_ = MailboxWindow{}; }
-
-    MailboxWindow& data_window() noexcept { return window_; }
+    struct MailboxLoan {
+        std::span<std::byte> reply{};
+        std::span<std::byte> data_page{};
+    };
 
     struct MailboxOutcome {
         bool served = false;
@@ -74,29 +59,48 @@ public:
     [[nodiscard]] Ex<MailboxOutcome> on_mailbox_edge(
         MailboxReqId req_id,
         std::span<const std::byte> request,
-        std::span<std::byte> reply_out
+        MailboxLoan lent
     ) {
         if (req_id == last_req_id_) {
             return MailboxOutcome{};
         }
-        auto len = serve_request(request, reply_out);
-        if (!len)
-            return std::unexpected(len.error());
-        last_req_id_ = req_id;
-        return MailboxOutcome{true, *len};
-    }
-
-    [[nodiscard]] Ex<infra::ByteCount> serve_request(
-        std::span<const std::byte> request,
-        std::span<std::byte> reply_out
-    ) {
+        auto window = window_of_(lent.data_page);
+        if (!window)
+            return std::unexpected(window.error());
         auto req = protocol_.decode(request);
         if (!req)
             return std::unexpected(req.error());
-        auto rep = protocol_.serve(*req, sandbox_, window_);
+        auto rep = protocol_.serve(*req, sandbox_, *window);
         if (!rep)
             return std::unexpected(rep.error());
-        return protocol_.encode(*rep, reply_out);
+        const infra::ByteCount length = protocol_.encode(*rep, lent.reply);
+        last_req_id_ = req_id;
+        return MailboxOutcome{true, length};
+    }
+
+    struct Answer {
+        typename Protocol::Reply reply;
+        infra::ByteCount length{};
+    };
+
+    [[nodiscard]] Ex<Answer> serve_page(
+        std::span<std::byte> page,
+        infra::affine::Run<infra::ByteOffset> packet
+    ) {
+        if (!packet.fits_in(infra::ByteCount{page.size()}))
+            return page_refused(mailbox_len(page.size()));
+
+        auto req = protocol_.decode(packet.slice_of(std::span<const std::byte>{page}));
+        if (!req)
+            return std::unexpected(req.error());
+        auto window = window_of_(page);
+        if (!window)
+            return std::unexpected(window.error());
+        auto rep = protocol_.serve(*req, sandbox_, *window);
+        if (!rep)
+            return std::unexpected(rep.error());
+        const infra::ByteCount length = protocol_.encode(*rep, packet.slice_of(page));
+        return Answer{.reply = std::move(*rep), .length = length};
     }
 
     HostFileSandbox& sandbox() noexcept { return sandbox_; }
@@ -104,9 +108,24 @@ public:
     Protocol& protocol() noexcept { return protocol_; }
 
 private:
+    static constexpr MailboxSpan kDataWindow{
+        .off = {Protocol::kDataOffset},
+        .len = {Protocol::kDataLength}
+    };
+
+    [[nodiscard]] static Ex<MailboxWindow> window_of_(std::span<std::byte> page) {
+        if constexpr (Protocol::kDataLength == 0u) {
+            return MailboxWindow{};
+        } else {
+            const MailboxLen page_len = mailbox_len(page.size());
+            if (!kDataWindow.fits(page_len))
+                return page_refused(page_len);
+            return MailboxWindow{kDataWindow.of(page)};
+        }
+    }
+
     HostFileSandbox sandbox_;
     Protocol protocol_;
-    MailboxWindow window_;
     MailboxReqId last_req_id_{};
 };
 

@@ -41,7 +41,7 @@ inline constexpr proto::ReplyMask kCoreVrrBit{0x0002};
 ) noexcept;
 
 [[nodiscard]] constexpr bool vrr_on_wire(const VrrPlan& p, const VrrSituation& at) noexcept {
-    return p.kind != VrrKind::None && at.core_supports_vrr && !at.vsync_adjust;
+    return p.kind != VrrKind::None && !at.front_end && at.core_supports_vrr && !at.vsync_adjust;
 }
 
 [[nodiscard]] VrrPackets vrr_packets(const VrrPlan& plan, const Modeline& m) noexcept;

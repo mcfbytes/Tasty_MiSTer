@@ -44,6 +44,7 @@ inline constexpr BusAddr kKickstartRom{0xF80000};
 inline constexpr BusAddr kKickstartMirror{0xFC0000};
 inline constexpr BusAddr kExtendedRom{0xE00000};
 inline constexpr BusAddr kHrtmonRom{0xA10000};
+inline constexpr BusAddr kActionReplayRom{0xA80000};
 inline constexpr BusAddr kCustomChips{0xDFF000};
 inline constexpr BusAddr kBootScreen{0x080000};
 

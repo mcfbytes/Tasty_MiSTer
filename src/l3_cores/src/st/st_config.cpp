@@ -46,7 +46,7 @@ constexpr std::string_view kEmptySlot = "< empty slot >";
 StConfig StConfig::defaults() noexcept {
     StConfig c{};
     c.system_ctrl = st_ctrl::CtrlWord{st_ctrl::kDefaultSystemCtrl};
-    (void)c.tos_img.assign("games/AtariST/TOS.IMG");
+    (void)c.tos_img.assign(st_cfg::kDefaultTos);
     return c;
 }
 

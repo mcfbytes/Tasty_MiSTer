@@ -98,6 +98,8 @@ public:
 
     [[nodiscard]] bool viewing() const noexcept;
 
+    [[nodiscard]] bool shown_full_by(FbTenant who) const noexcept;
+
 private:
     std::optional<Lease> current_{};
     FbGen next_gen_ = FbGen::first();
@@ -137,6 +139,10 @@ inline void FbTenancy::hold(bool on) noexcept {
 
 inline bool FbTenancy::viewing() const noexcept {
     return current_.has_value() && viewing_;
+}
+
+inline bool FbTenancy::shown_full_by(FbTenant who) const noexcept {
+    return current_.has_value() && current_->who == who && !viewing_ && !held_;
 }
 
 }

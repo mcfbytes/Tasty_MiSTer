@@ -5,6 +5,7 @@
 
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/joy_bits.h"
 #include "proto/link_pad_encoder.h"
 #include "proto/link/pad_levels.h"
 
@@ -19,7 +20,7 @@ public:
 
     [[nodiscard]] std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept override;
 
-    [[nodiscard]] Ex<void> release(ILinkPadEncoder& to) const;
+    [[nodiscard]] Ex<void> release(ILinkPadEncoder& to, const JoystickWire& wire) const;
 
     [[nodiscard]] std::uint32_t held() const noexcept { return held_; }
 

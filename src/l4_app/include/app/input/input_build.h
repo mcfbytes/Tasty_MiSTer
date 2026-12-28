@@ -7,6 +7,7 @@
 
 #include "app/core_input_facts.h"
 #include "app/input/device_table_loans.h"
+#include "app/input/joycon_ask_cell.h"
 #include "hal/thread_map.h"
 #include "hal/types.h"
 #include "svc/input/input_enumerator.h"
@@ -42,6 +43,8 @@ public:
         xthread::WakeFlag::Kicker input_ctrl;
 
         infra::OptRef<const svc::input::InputRulesCell> rules{};
+
+        infra::OptRef<const JoyConAskCell> joycon_ask{};
     };
 
     InputBuild(
@@ -73,6 +76,7 @@ private:
 
     Ends ends_;
     xthread::WakeFlag::Cursor hotplug_seen_{};
+    JoyConAskCell::Reader joycon_reader_{};
     CoreInputCell::Reader core_reader_{};
     CoreInputFacts core_facts_{};
     svc::input::MapBasis walked_{};

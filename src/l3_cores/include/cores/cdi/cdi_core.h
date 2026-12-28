@@ -38,7 +38,10 @@ public:
 
     [[nodiscard]] DiscType disc_type() const noexcept { return disc_type_; }
 
-    [[nodiscard]] MountState mount_disc(std::string_view path) override;
+    [[nodiscard]] Ex<MountState> mount_disc(
+        proto::link::Wire& wire,
+        std::string_view path
+    ) override;
 
     void set_region(proto::RegionCode) override { TASTY_SEAT_BODY(CdiCore); }
 
@@ -58,11 +61,15 @@ public:
         proto::SlotIndex slot,
         proto::Lba lba,
         proto::BlockGeometry wire
-    ) override;
+    ) const override;
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<IStagingCore> on_staging_core() noexcept override {
         return infra::OptRef<IStagingCore>{*this};
@@ -77,11 +84,9 @@ private:
 
     [[nodiscard]] MountState probe_boot_();
 
-    [[nodiscard]] MountState finish_mount_();
+    [[nodiscard]] Ex<MountState> finish_mount_(proto::link::Wire& wire);
 
     const svc::disc::CuePolicy& cue_;
-
-    infra::OptRef<svc::disc::DiscReadService> discs_{};
     infra::OptRef<proto::link::CoreSession> session_{};
     svc::disc::DiscMountState mount_seen_ = svc::disc::DiscMountState::Idle;
     svc::disc::DiscGeometry geom_{};

@@ -12,7 +12,7 @@ using namespace mister;
 PcmBlock::PcmBlock(const BootParts& plat, Ground& ground, PcmWires& wires) noexcept
     : wires_(wires),
       ground_(ground),
-      companion_host_{ground.wakes.pcm_wake},
+      companion_host_{ground.wakes.pcm_wake, ground.wakes.main_wake},
       pcm_fds_(open_fds_()),
       vfs_(plat.vfs) {}
 
@@ -25,7 +25,7 @@ PcmBlock::Parts PcmBlock::parts() noexcept {
 }
 
 void PcmBlock::install_servants() noexcept {
-    companion_host_.install(cores::make_servants(vfs_, ground_.clock));
+    companion_host_.install(cores::make_servants(vfs_, ground_.clock, companion_host_.posts()));
 }
 
 std::optional<app::pcm::PcmMain> PcmBlock::make_main(const MainCx& cx) noexcept {
@@ -41,13 +41,13 @@ std::optional<app::pcm::PcmMain> PcmBlock::make_main(const MainCx& cx) noexcept 
     };
 }
 
-std::optional<xthread::ParkFds> PcmBlock::open_fds_() noexcept {
-    auto fds = xthread::ParkFds::create(ground_.wakes.pcm_wake);
+std::optional<xthread::SeatParkFds<SeatTag::Pcm>> PcmBlock::open_fds_() noexcept {
+    auto fds = ground_.stops.open(ground_.wakes.pcm_wake);
     if (!fds) {
         ground_.verdict.refuse("T-PCM: ParkFds::create", fds.error());
         return std::nullopt;
     }
-    return std::optional<xthread::ParkFds>{std::in_place, std::move(*fds)};
+    return std::optional<xthread::SeatParkFds<SeatTag::Pcm>>{std::in_place, std::move(*fds)};
 }
 
 }

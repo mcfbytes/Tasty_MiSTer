@@ -106,6 +106,9 @@ constexpr ByteField kAreaField{.bits = kPairBits, .shift = 6};
 constexpr ByteField kAspectField{.bits = kPairBits, .shift = 4};
 constexpr ByteField kStereoField{.bits = kPairBits};
 constexpr ByteField kFloppyDrivesField{.bits = kTripleBits, .shift = 2};
+
+constexpr ByteField kSnacPortField{.bits = kPairBits, .shift = 1};
+constexpr ByteField kSnacAutofireField{.bits = kPairBits, .shift = 3};
 constexpr ByteField kVideoAreaField{.bits = kPairBits, .shift = 2};
 constexpr ByteField kVideoAspectField{.bits = kPairBits, .shift = 0};
 constexpr ByteFlag kCpuWideFlag{kCpuWideBit};
@@ -479,8 +482,50 @@ void MinimigConfig::set_fast_ram(FastRam size) noexcept {
     at_(mm_cfg::kMemory) = kept | kFastSplitField.placed(code) | kFastHighField.placed(code);
 }
 
-void MinimigConfig::set_hrtmon(bool on) noexcept {
-    at_(mm_cfg::kMemory) = kHrtmonFlag.into(at_(mm_cfg::kMemory), on);
+MinimigConfig::Cartridge MinimigConfig::cartridge() const noexcept {
+    if (!hrtmon())
+        return Cartridge::Off;
+    return ext_cfg().action_replay() ? Cartridge::ActionReplay : Cartridge::Hrtmon;
+}
+
+void MinimigConfig::set_cartridge(Cartridge fitted) noexcept {
+    at_(mm_cfg::kMemory) = kHrtmonFlag.into(at_(mm_cfg::kMemory), fitted != Cartridge::Off);
+    set_ext_cfg(ext_cfg().with_action_replay(fitted == Cartridge::ActionReplay));
+}
+
+MinimigConfig::UserPort MinimigConfig::user_port() const noexcept {
+    const auto code = std::to_integer<std::uint8_t>(at_(mm_cfg::kUserPort));
+    if (code == std::to_underlying(UserPort::Mt32Pi))
+        return UserPort::Mt32Pi;
+    if (code == std::to_underlying(UserPort::Snac1))
+        return UserPort::Snac1;
+    if (code == std::to_underlying(UserPort::Snac2))
+        return UserPort::Snac2;
+    return UserPort::MisterFloppy;
+}
+
+void MinimigConfig::set_user_port(UserPort port) noexcept {
+    at_(mm_cfg::kUserPort) = std::byte{std::to_underlying(port)};
+}
+
+MinimigConfig::SnacAutofire MinimigConfig::snac_autofire() const noexcept {
+    const auto code = std::to_integer<std::uint8_t>(at_(mm_cfg::kSnacAutofire));
+    return static_cast<SnacAutofire>(code % (std::to_underlying(SnacAutofire::Fast) + 1u));
+}
+
+void MinimigConfig::set_snac_autofire(SnacAutofire rate) noexcept {
+    at_(mm_cfg::kSnacAutofire) = std::byte{std::to_underlying(rate)};
+}
+
+hal::LinkWord MinimigConfig::user_port_word() const noexcept {
+    const UserPort port = user_port();
+    if (port != UserPort::Snac1 && port != UserPort::Snac2)
+        return low_word(std::byte{std::to_underlying(port)});
+    const std::byte pad = kSnacPortField.placed(
+        port == UserPort::Snac1 ? std::byte{1} : std::byte{2}
+    );
+    const std::byte rate{std::to_underlying(snac_autofire())};
+    return low_word(pad | kSnacAutofireField.placed(rate));
 }
 
 bool MinimigConfig::joy_swap() const noexcept {
@@ -638,8 +683,8 @@ hal::LinkWord MinimigConfig::joy_word() const noexcept {
     return hal::LinkWord::load_le(std::array{at_(mm_cfg::kAutofire), kApplyAutofireMask});
 }
 
-hal::LinkHalves MinimigConfig::ext_cfg_halves() const noexcept {
-    const hal::LinkHalves sent = ext_cfg().to_core().halves();
+hal::LinkHalves MinimigConfig::ext_cfg_halves(DriveSounds sounds) const noexcept {
+    const hal::LinkHalves sent = ext_cfg().to_core(sounds).halves();
     return hal::LinkHalves{.low = sent.low.without(kMt32Reset), .high = sent.high};
 }
 
@@ -754,8 +799,8 @@ MinimigConfig::InfoText MinimigConfig::info_line() const noexcept {
         (void)out.append("+");
         (void)out.append(slow);
     }
-    if (hrtmon())
-        (void)out.append(" HRT");
+    if (const Cartridge fitted = cartridge(); fitted != Cartridge::Off)
+        (void)out.append(fitted == Cartridge::ActionReplay ? " AR" : " HRT");
     (void)out.append("\n");
     (void)out.append(infra::basename(kickstart()));
     return out;

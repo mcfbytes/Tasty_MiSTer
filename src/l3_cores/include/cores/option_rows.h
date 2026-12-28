@@ -11,6 +11,10 @@
 #include "infra/prelude.h"
 #include "proto/types.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::cores {
 
 class IOptionRows {
@@ -22,6 +26,7 @@ public:
     [[nodiscard]] virtual OptionRowView option_view(proto::OptionRowIndex row) noexcept = 0;
 
     [[nodiscard]] virtual Ex<void> set_option(
+        proto::link::Wire& wire,
         proto::OptionRowIndex row,
         proto::FieldValue choice
     ) = 0;

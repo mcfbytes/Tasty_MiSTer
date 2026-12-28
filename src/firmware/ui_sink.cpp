@@ -131,8 +131,10 @@ void UiSink::on(const app::Event::CoreLoaded& a, const app::Event::Head& h) {
         const app::SessionIdentity cid = latched.value_or(app::SessionIdentity{});
 
         app::CoreInputFacts f{};
-        (void)f.core.assign(cid.core.view());
+        f.core = cid.core;
+        f.conf_name = cid.conf_name;
         f.plan = cid.joy;
+        f.keyboard_first = cid.keyboard_first;
         f.host = cid.host;
 
         w_.input.on_core_loaded(f);
@@ -229,7 +231,10 @@ void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     if (a.id == app::InfoId::ImageMountFailed)
         w_.mgl.on_item_failed(h.tag, Errc::mount_failed);
-    w_.menu.on_info(a.id, w_.ctx);
+
+    const bool quiet = a.id == app::InfoId::ScreenshotWritten && !screenshot_info_;
+    if (!quiet && !a.api_only)
+        w_.menu.on_info(a.id, w_.ctx);
     if (w_.api)
         w_.api->on_info(h.tag, a.id);
 }

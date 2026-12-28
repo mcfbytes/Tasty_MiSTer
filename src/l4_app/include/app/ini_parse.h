@@ -21,7 +21,6 @@
 namespace mister::svc {
 class Vfs;
 class IFile;
-struct IniCatalog;
 }
 
 namespace mister::app {
@@ -39,14 +38,6 @@ using ConfigCell = xthread::Telemetry<svc::ConfigSnapshot, SeatTag::Main>;
     std::string_view text,
     const svc::config_parser::PassNames& names,
     const svc::ConfigSnapshot& from
-);
-
-[[nodiscard]] svc::ConfigSnapshot parse_ini_for_core(
-    const svc::Vfs* vfs,
-    const svc::ConfigSnapshot& defaults,
-    std::string_view conf_str_name,
-    const MraFacts& facts,
-    const svc::IniCatalog& ini
 );
 
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept;

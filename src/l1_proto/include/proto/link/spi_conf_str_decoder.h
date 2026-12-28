@@ -11,6 +11,7 @@
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
 #include "proto/link/core_session.h"
+#include "proto/link/wire.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
@@ -24,18 +25,12 @@ class SpiConfStrDecoder {
 public:
     using Port = LinkPort<LinkEvent::ConfStr>;
 
-    SpiConfStrDecoder(
-        hal::ISpiTransport& link,
-        CoreSession& session,
-        ILinkRouter& router,
-        const BindGeneration& gen
-    ) noexcept
-        : link_(link),
-          session_(session),
+    SpiConfStrDecoder(CoreSession& session, ILinkRouter& router, const BindGeneration& gen) noexcept
+        : session_(session),
           gen_(gen),
           out_(router) {}
 
-    void service() noexcept;
+    void service(Wire& wire) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return session_.conf_str_window_open(); }
 
@@ -48,11 +43,10 @@ public:
     [[nodiscard]] infra::Tally accept_refusals() const noexcept { return accept_refusals_; }
 
 private:
-    [[nodiscard]] Ex<std::size_t> read_() noexcept;
-    void deliver_() noexcept;
+    [[nodiscard]] Ex<std::size_t> read_(hal::ISpiTransport& link) noexcept;
+    void deliver_(Wire& wire) noexcept;
     void refuse_(Errc code) noexcept;
 
-    hal::ISpiTransport& link_;
     CoreSession& session_;
     const BindGeneration& gen_;
     Port out_;

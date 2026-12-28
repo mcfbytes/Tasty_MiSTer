@@ -10,10 +10,13 @@
 
 #include "infra/affine.h"
 #include "infra/indexed_array.h"
+#include "infra/seat.h"
 #include "proto/types.h"
+#include "svc/disc/data_sector_sealer.h"
 #include "svc/disc/disc_ask.h"
 #include "svc/disc/disc_reader.h"
 #include "svc/disc/q_channel.h"
+#include "svc/disc/sector_header.h"
 #include "svc/disc/track.h"
 #include "svc/types.h"
 
@@ -24,6 +27,7 @@ using svc::disc::Track;
 using RawFrame = std::span<std::byte, svc::disc::kRawFrameBytes>;
 
 struct CdDisc {
+    TASTY_SEAT_RESIDENT(Io);
 
     enum class Gap : std::uint8_t { Own, Previous };
 
@@ -36,7 +40,25 @@ struct CdDisc {
         if (!reader)
             return false;
         const auto got = reader->read_form(svc::disc::DiscForm::RawFrame, lba, out);
-        return got && got->size() == out.size();
+        if (!got || got->size() != out.size())
+            return false;
+        if (cooked_data(rows(), lba)
+            && svc::disc::SectorHeader::read(out.first<svc::disc::SectorHeader::kBytes>()))
+            svc::disc::DataSectorSealer{}.seal_with_parity(out);
+        return true;
+    }
+
+    [[nodiscard]] static constexpr bool cooked_data(
+        std::span<const Track> rows,
+        proto::Lba lba
+    ) noexcept {
+        const svc::TrackCount real = real_tracks(rows);
+        for (svc::TrackIndex i{}; real.contains(i); i += svc::TrackCount{1}) {
+            const Track& row = infra::at_index(rows, i);
+            if (lba < row.end)
+                return data(row) && row.sector_size == svc::disc::kUserDataBytes;
+        }
+        return false;
     }
 
     [[nodiscard]] bool read_audio(proto::Lba lba, RawFrame out, Gap gap) const {

@@ -9,7 +9,7 @@
 
 namespace mister::svc::input {
 
-enum class InputNoticeKind : std::uint8_t { Autofire, KbdEmu, MouseEmu, GunMode };
+enum class InputNoticeKind : std::uint8_t { Autofire, KbdEmu, MouseEmu, GunMode, DialMode };
 
 inline constexpr std::size_t kNoticeChars = 64;
 

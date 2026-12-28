@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "infra/seat.h"
@@ -16,6 +17,7 @@ struct DeviceFacts {
     TASTY_SEAT_EXEMPT(component);
     std::string devname;
     bool mouse = false;
+    bool accelerometer = false;
     std::string uniq;
 
     std::string mac;
@@ -24,6 +26,8 @@ struct DeviceFacts {
     QuirkId quirk = QuirkId::None;
     SpinnerPrediv spinner_prediv{};
     unsigned bind = 0;
+
+    std::optional<DeviceSlot> joycon_mate{};
 
     [[nodiscard]] constexpr bool owns_identity(DeviceSlot self) const noexcept {
         return DeviceSlot::at(bind) == self;

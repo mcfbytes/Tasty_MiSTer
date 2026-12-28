@@ -55,6 +55,11 @@ bool SioEngine::wants_reboot() const noexcept {
     return step_ == Step::BootWait;
 }
 
+bool SioEngine::booting() const noexcept {
+    TASTY_SEAT_BODY(SioEngine);
+    return step_ == Step::BootLead || step_ == Step::BootWait || step_ == Step::BootTail;
+}
+
 void SioEngine::reboot_ordered() noexcept {
     TASTY_SEAT_BODY(SioEngine);
     stage_(Step::BootTail, {}, false);
@@ -65,11 +70,6 @@ void SioEngine::reboot_ordered() noexcept {
 void SioEngine::on_rx(SioRxStatus status) noexcept {
     TASTY_SEAT_BODY(SioEngine);
     rx_known_ = status.held();
-}
-
-SioEngine::Step SioEngine::step() const noexcept {
-    TASTY_SEAT_BODY(SioEngine);
-    return step_;
 }
 
 proto::MailboxAct SioEngine::next(ActBytes bytes, const SioTerms& t) {

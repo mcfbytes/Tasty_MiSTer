@@ -10,6 +10,8 @@
 #include <type_traits>
 #include <variant>
 
+#include "cores/core_folders.h"
+#include "cores/ladder_carry.h"
 #include "cores/ladder_host.h"
 #include "infra/seat.h"
 #include "os/clock.h"
@@ -35,6 +37,7 @@ struct LadderContext {
     struct CoreStartArm {
 
         bool index0_taken = false;
+        std::string_view config{};
     };
 
     struct ResetArm {
@@ -67,7 +70,10 @@ struct LadderContext {
     std::string_view last_dir{};
     bool noreset = false;
     std::span<const std::string> slot_paths{};
+    DiscGames games{};
+    bool drive_sounds = false;
     Arm arm = MountArm{};
+    CoreFolders folders{};
 
     [[nodiscard]] ArmKind kind() const noexcept { return static_cast<ArmKind>(arm.index()); }
 };

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -8,6 +10,8 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/types.h"
+#include "svc/read_bounded.h"
 #include "svc/vfs.h"
 #include "app/browse_source.h"
 
@@ -59,6 +63,21 @@ public:
     std::string_view root_path() const override {
         TASTY_SEAT_BODY(VfsBrowseSource);
         return vfs_.root_path();
+    }
+
+    [[nodiscard]] std::optional<std::string> read_text(
+        std::string_view rel,
+        proto::FileSize cap
+    ) const override {
+        TASTY_SEAT_BODY(VfsBrowseSource);
+        const auto bytes = svc::read_bounded(vfs_, rel, cap);
+        if (!bytes)
+            return std::nullopt;
+        std::string text;
+        text.reserve(bytes->size());
+        for (const std::byte b : *bytes)
+            text.push_back(std::to_integer<char>(b));
+        return text;
     }
 
 private:

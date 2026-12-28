@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <limits>
 
@@ -34,9 +35,15 @@ struct SpinnerTravel {
         return SpinnerTravel{v - sent.v};
     }
 
+    [[nodiscard]] constexpr SpinnerTravel halved() const noexcept { return SpinnerTravel{v / 2}; }
+
+    [[nodiscard]] constexpr SpinnerTravel half_rest() const noexcept {
+        return SpinnerTravel{v % 2};
+    }
+
     [[nodiscard]] constexpr bool overflows() const noexcept { return !rest().none(); }
 
-    friend constexpr bool operator==(SpinnerTravel, SpinnerTravel) = default;
+    friend constexpr auto operator<=>(SpinnerTravel, SpinnerTravel) = default;
 };
 
 static_assert(SpinnerTravel{3}.plus(SpinnerTravel{-5}) == SpinnerTravel{-2}, "a signed sum");
@@ -53,6 +60,15 @@ static_assert(
     SpinnerTravel{std::numeric_limits<std::int32_t>::min()}.rest()
         == SpinnerTravel{std::numeric_limits<std::int32_t>::min() + 128},
     "the rest of a held counter does not overflow"
+);
+static_assert(
+    SpinnerTravel{-5}.halved() == SpinnerTravel{-2}
+        && SpinnerTravel{5}.halved() == SpinnerTravel{2},
+    "a half cuts toward zero, whichever way the spinner turned"
+);
+static_assert(
+    SpinnerTravel{-5}.half_rest() == SpinnerTravel{-1} && SpinnerTravel{4}.half_rest().none(),
+    "the odd count keeps its sign"
 );
 
 }

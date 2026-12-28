@@ -152,7 +152,6 @@ struct DbusHeader {
     [[nodiscard]] std::string_view interface_name() const noexcept;
     [[nodiscard]] std::string_view member() const noexcept;
     [[nodiscard]] std::string_view error_name() const noexcept;
-    [[nodiscard]] std::string_view destination() const noexcept;
     [[nodiscard]] std::string_view sender() const noexcept;
     [[nodiscard]] std::string_view signature() const noexcept;
     [[nodiscard]] DbusSerial reply_serial() const noexcept;

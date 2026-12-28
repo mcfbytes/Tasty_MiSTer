@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -18,6 +19,7 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/file.h"
+#include "svc/games_home.h"
 #include "svc/read_bounded.h"
 
 namespace mister::cores::st {
@@ -79,8 +81,10 @@ Ex<bool> StMediaLadder::on_step() {
             return order_mount_(slot_, paths_[slot_], cold_ ? Rung::Hold : Rung::Done);
         case Rung::Restore:
             restore_();
-            rung_ = Rung::Hold;
+            rung_ = tos_named_ ? Rung::TosName : Rung::Hold;
             return false;
+        case Rung::TosName:
+            return order_mount_(st_ctrl::StSlot::Tos, paths_[st_ctrl::StSlot::Tos], Rung::Hold);
         case Rung::EjectA:
             return order_mount_(st_ctrl::StSlot::FloppyA, {}, Rung::EjectB);
         case Rung::EjectB:
@@ -148,10 +152,17 @@ void StMediaLadder::restore_() {
                 blob = std::move(*read);
         }
     }
-    StConfig c = StConfig::defaults();
-    (void)c.cart_img.assign(paths_[st_ctrl::StSlot::Cart]);
     std::array<std::byte, st_cfg::kBytes> img{};
+
+    StConfig held = StConfig::defaults();
+    held.overlay(blob, img);
+    StConfig c = StConfig::defaults();
+    c.tos_img.assign(
+        svc::games_dir(folders_.home.view(), vfs_) + '/' + std::string(st_cfg::kTosFile)
+    );
+    c.cart_img.assign(paths_[st_ctrl::StSlot::Cart]);
     c.overlay(blob, img);
+    tos_named_ = c.tos_img.view() != held.tos_img.view();
     paths_[st_ctrl::StSlot::Tos].assign(c.tos_img.view());
     for (std::uint8_t t = 0; t < StConfig::kAcsiTargets; ++t)
         paths_[st_ctrl::kAcsiSlots[t]].assign(c.acsi_img[AcsiTarget{t}].view());

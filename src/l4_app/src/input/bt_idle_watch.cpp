@@ -20,7 +20,7 @@ constexpr std::chrono::seconds kCheckEvery{6};
 }
 
 BtIdleWatch::BtIdleWatch(
-    os::IClock& clock,
+    const os::IClock& clock,
     svc::input::InputService& svc,
     infra::OptRef<BtIdleCell> cell
 ) noexcept
@@ -54,6 +54,8 @@ void BtIdleWatch::note_key(const svc::input::InputDevice& d) noexcept {
     if (!owner)
         return;
     clocks_[*owner].keyed = true;
+    if (const auto mate = d.facts().joycon_mate)
+        clocks_[*mate].keyed = true;
     keyed_ = true;
 }
 

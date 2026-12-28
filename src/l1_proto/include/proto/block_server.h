@@ -14,7 +14,7 @@ namespace mister::proto {
 
 class IBlockServer : public IImageSource {
 public:
-    [[nodiscard]] virtual BlockGeometry geometry_for(SlotIndex, Lba, BlockGeometry wire) {
+    [[nodiscard]] virtual BlockGeometry geometry_for(SlotIndex, Lba, BlockGeometry wire) const {
         return wire;
     }
 

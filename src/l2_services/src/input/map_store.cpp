@@ -6,9 +6,9 @@
 
 #include <utility>
 
+#include "infra/error.h"
 #include "infra/prelude.h"
 #include "input_rules.h"
-#include "input_service_detail.h"
 
 namespace mister::svc::input {
 

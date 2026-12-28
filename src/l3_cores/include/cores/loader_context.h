@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include "cores/core_folders.h"
 #include "hal/fpga_aperture.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -25,6 +26,8 @@ struct LoaderContext {
     hal::FpgaAperture aperture{};
 
     infra::OptRef<const proto::StatusCell> status_cell{};
+
+    CoreFolders folders{};
 };
 
 using MakeLoader = std::unique_ptr<ILoader> (*)(const LoaderContext&);

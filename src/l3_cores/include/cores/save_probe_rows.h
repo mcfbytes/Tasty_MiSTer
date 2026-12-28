@@ -6,6 +6,7 @@
 #include <optional>
 #include <string_view>
 
+#include "cores/cart_save.h"
 #include "infra/ascii.h"
 #include "proto/save_trigger.h"
 #include "proto/status_bit.h"
@@ -22,10 +23,14 @@ struct SaveProbeRow {
 
     proto::OsdMask own_autosave{};
 
-    bool ines_cart = false;
+    CartHeader cart = CartHeader::None;
 
     [[nodiscard]] constexpr bool matches(const proto::SaveTrigger& t) const noexcept {
         return t.bit == bit && t.ex == ex;
+    }
+
+    [[nodiscard]] constexpr bool hidden_usable(CartSave s) const noexcept {
+        return cart != CartHeader::Ines || s == CartSave::Battery;
     }
 
     friend constexpr bool operator==(const SaveProbeRow&, const SaveProbeRow&) = default;
@@ -41,12 +46,13 @@ inline constexpr auto kSaveProbeRows = std::to_array<SaveProbeRow>({
     {.core = "MegaDrive",
      .bit = proto::StatusBit{17},
      .ex = false,
-     .own_autosave = proto::OsdMask{0x0040}},
+     .own_autosave = proto::OsdMask{0x0040},
+     .cart = CartHeader::MegaDrive},
     {.core = "NES",
      .bit = proto::StatusBit{7},
      .ex = false,
      .own_autosave = proto::OsdMask{0x0020},
-     .ines_cart = true},
+     .cart = CartHeader::Ines},
     {.core = "NEOGEO", .bit = proto::StatusBit{12}, .ex = false, .self_gated = true},
     {.core = "PSX", .bit = proto::StatusBit{13}, .ex = false},
     {.core = "PokemonMini", .bit = proto::StatusBit{10}, .ex = false},
@@ -56,7 +62,7 @@ inline constexpr auto kSaveProbeRows = std::to_array<SaveProbeRow>({
      .bit = proto::StatusBit{7},
      .ex = false,
      .own_autosave = proto::OsdMask{0x0200}},
-    {.core = "SNES", .bit = proto::StatusBit{13}, .ex = false},
+    {.core = "SNES", .bit = proto::StatusBit{13}, .ex = false, .cart = CartHeader::Snes},
     {.core = "Saturn", .bit = proto::StatusBit{25}, .ex = false},
     {.core = "SuperAcan", .bit = proto::StatusBit{13}, .ex = false},
     {.core = "TGFX16", .bit = proto::StatusBit{7}, .ex = false},

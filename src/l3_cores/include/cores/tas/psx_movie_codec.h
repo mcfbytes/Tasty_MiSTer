@@ -54,6 +54,13 @@ public:
 
     enum class FirmwareRegion : std::uint8_t { None, Usa, Japan, Europe };
 
+    static constexpr std::array<FirmwareRegion, 4> kRegionByCode{
+        FirmwareRegion::None,
+        FirmwareRegion::Usa,
+        FirmwareRegion::Japan,
+        FirmwareRegion::Europe
+    };
+
     struct Layout {
         Emu emu = Emu::None;
         FirmwareRegion firmware_region = FirmwareRegion::None;

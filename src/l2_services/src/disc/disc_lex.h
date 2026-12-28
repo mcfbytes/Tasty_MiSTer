@@ -105,18 +105,15 @@ struct CueFileDecl {
 struct PendingFile {
     std::unique_ptr<IFile> file{};
     proto::FileSize size{};
-    bool open = false;
+
+    [[nodiscard]] bool is_open() const noexcept { return file != nullptr; }
 
     void adopt(std::unique_ptr<IFile> f, proto::FileSize sz) noexcept {
         file = std::move(f);
         size = sz;
-        open = true;
     }
 
-    [[nodiscard]] std::unique_ptr<IFile> take() noexcept {
-        open = false;
-        return std::move(file);
-    }
+    [[nodiscard]] std::unique_ptr<IFile> take() noexcept { return std::move(file); }
 };
 
 class LineReader {

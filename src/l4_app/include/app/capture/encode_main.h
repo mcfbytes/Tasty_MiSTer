@@ -18,10 +18,14 @@ class EncodeMain final : public xthread::SeatMain<EncodeMain> {
     TASTY_SEAT_RESIDENT(Encode);
 
 public:
-    EncodeMain(FrameHasher& hasher, xthread::ParkFds fds, os::IDelay& delay) noexcept
+    EncodeMain(
+        FrameHasher& hasher,
+        xthread::SeatParkFds<SeatTag::Encode> fds,
+        os::IDelay& delay
+    ) noexcept
         : hasher_(hasher),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_),
           delay_(delay) {}
 
@@ -31,8 +35,6 @@ public:
     EncodeMain& operator=(EncodeMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -55,7 +57,7 @@ public:
 private:
     FrameHasher& hasher_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
     os::IDelay& delay_;
 };

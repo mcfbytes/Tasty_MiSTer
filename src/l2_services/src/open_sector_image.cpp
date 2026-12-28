@@ -35,6 +35,7 @@ namespace {
             return AtxImage::open(std::move(*file), writable);
 
         case DiskCodec::Nib:
+        case DiskCodec::NibProDos:
         case DiskCodec::GcrSectors:
         case DiskCodec::GcrTracks:
         case DiskCodec::T64:
@@ -42,6 +43,9 @@ namespace {
         case DiskCodec::Woz35:
         case DiskCodec::ProDosBlocks:
         case DiskCodec::Adf:
+        case DiskCodec::TrdScl:
+        case DiskCodec::TrdFdi:
+        case DiskCodec::TrdUdi:
         case DiskCodec::kCount:
             break;
     }

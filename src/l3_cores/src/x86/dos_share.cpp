@@ -2,20 +2,25 @@
 #include "cores/x86/dos_share.h"
 
 #include <algorithm>
-#include <chrono>
-#include <cstring>
-#include <ctime>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
+#include "cores/x86/dos_entry.h"
+#include "cores/x86/dos_folder_names.h"
+#include "cores/x86/dos_pattern.h"
+#include "cores/x86/dos_share_op.h"
+#include "cores/x86/long_share_op.h"
+#include "cores/x86/long_share_reply.h"
+#include "cores/x86/long_share_request.h"
 #include "infra/affine.h"
-#include "infra/ascii.h"
-#include "infra/byte_view.h"
-#include "infra/endian.h"
 #include "infra/opt_ref.h"
 #include "infra/span_cut.h"
-#include "svc/dir_entry.h"
+#include "svc/file_facts.h"
 #include "svc/move_names.h"
 
 namespace mister::cores::x86 {
@@ -23,11 +28,13 @@ namespace mister::cores::x86 {
 namespace {
 
 using Kind = HostFileSandbox::Kind;
+using Facts = svc::FileFacts;
 
 constexpr infra::ByteCount kObjectNameAt{0};
 constexpr infra::ByteCount kRenameLengthAt{0};
 constexpr infra::ByteCount kRenameNameAt{1};
 constexpr infra::ByteCount kAttrWordAt{0};
+constexpr infra::ByteCount kCreateNewAt{1};
 constexpr infra::ByteCount kActionWordAt{2};
 constexpr infra::ByteCount kModeWordAt{4};
 constexpr infra::ByteCount kOpenNameAt{6};
@@ -70,28 +77,8 @@ constexpr std::string_view kWildcards = "?*";
     return infra::affine::from_clamped(packet, at);
 }
 
-[[nodiscard]] svc::OpenMode access_mode(DosOpenMode::Access access) noexcept {
-    switch (access) {
-        case DosOpenMode::Access::Read:
-            return svc::OpenMode::Read;
-        case DosOpenMode::Access::Write:
-        case DosOpenMode::Access::ReadWrite:
-            return svc::OpenMode::ReadWrite;
-        case DosOpenMode::Access::Neither:
-            return svc::OpenMode::Read;
-    }
-    return svc::OpenMode::Read;
-}
-
-void store_cut(
-    std::span<std::byte> packet_out,
-    const std::optional<infra::ByteOffset>& at
-) noexcept {
-    if (!at)
-        return;
-    const std::span<std::byte> cut = infra::affine::from_clamped(packet_out, *at);
-    if (!cut.empty())
-        cut[0] = std::byte{0};
+[[nodiscard]] DosAttr attr_of(const Facts& facts) noexcept {
+    return facts.kind == Facts::Kind::Dir ? kDosAttrDirectory : DosAttr{};
 }
 
 [[nodiscard]] infra::ByteCount write_body(
@@ -146,6 +133,12 @@ void store_cut(
             if (const auto* arm = std::get_if<DosShareReply::Stale>(&body))
                 return arm->length();
             break;
+        case BodyKind::Long:
+            if (const auto* arm = std::get_if<DosShareReply::Long>(&body)) {
+                arm->store(payload);
+                return arm->length();
+            }
+            break;
         case BodyKind::kCount:
             break;
     }
@@ -154,133 +147,8 @@ void store_cut(
 
 }
 
-DosStamp DosShare::stamp_of_(const HostFileSandbox& share, std::string_view path) const noexcept {
-    if (const auto when = share.modified(path))
-        return DosStamp::of(*when);
-    return {};
-}
-
-proto::FileSize DosShare::size_of_(const HostFileSandbox& share, const DosPath& path) const {
-    const auto entries = share.list(path.parent());
-    if (!entries)
-        return {};
-    const std::string_view leaf = path.leaf();
-    for (const svc::DirEntry& entry : *entries) {
-        if (std::string_view{entry.name} == leaf)
-            return entry.size;
-    }
-    return {};
-}
-
-DosStamp DosStamp::of(std::chrono::sys_seconds when) noexcept {
-    std::tm local{};
-    const std::time_t clock = when.time_since_epoch().count();
-    if (::localtime_r(&clock, &local) == nullptr)
-        return {};
-    std::uint32_t word = 0;
-    word = kSeconds.set(
-        word,
-        Field::Value{static_cast<std::uint32_t>(local.tm_sec) / kSecondsStep}
-    );
-    word = kMinutes.set(word, Field::Value{static_cast<std::uint32_t>(local.tm_min)});
-    word = kHours.set(word, Field::Value{static_cast<std::uint32_t>(local.tm_hour)});
-    word = kDay.set(word, Field::Value{static_cast<std::uint32_t>(local.tm_mday)});
-    word = kMonth.set(word, Field::Value{static_cast<std::uint32_t>(local.tm_mon + 1)});
-    word = kYear.set(word, Field::Value{static_cast<std::uint32_t>(local.tm_year - kTmYearBase)});
-    return DosStamp{word};
-}
-
-Name83 Name83::of(std::string_view host_name) noexcept {
-    Name83 out{};
-    out.text.fill(kPad);
-    const std::size_t slash = host_name.rfind('/');
-    const std::string_view leaf = slash == std::string_view::npos ? host_name
-                                                                  : host_name.substr(slash + 1);
-    std::string_view name = leaf;
-    std::string_view ext{};
-    if (leaf != "." && leaf != "..") {
-        const std::size_t dot = leaf.rfind('.');
-        if (dot != std::string_view::npos) {
-            name = leaf.substr(0, dot);
-            ext = leaf.substr(dot + 1);
-        }
-    }
-    const std::size_t name_len = std::min(name.size(), kNameBytes);
-    for (std::size_t i = 0; i < name_len; ++i)
-        out.text[i] = infra::ascii_upper(name[i]);
-    const std::size_t ext_len = std::min(ext.size(), kExtBytes);
-    for (std::size_t i = 0; i < ext_len; ++i)
-        out.text[kNameBytes + i] = infra::ascii_upper(ext[i]);
-    return out;
-}
-
-bool Name83::matches(std::string_view host_name) const noexcept {
-    const std::size_t dot = host_name.rfind('.');
-    const std::size_t name_len = dot == std::string_view::npos ? host_name.size() : dot;
-    const std::size_t ext_len = dot == std::string_view::npos ? 0 : host_name.size() - dot - 1;
-    if (name_len > kNameBytes || ext_len > kExtBytes)
-        return false;
-    const Name83 candidate = of(host_name);
-    bool starred = false;
-    for (std::size_t i = 0; i < kBytes; ++i) {
-        if (i == kNameBytes)
-            starred = false;
-        if (starred)
-            continue;
-        const char filter = text[i];
-        if (filter == '?')
-            continue;
-        if (filter == '*') {
-            starred = true;
-            continue;
-        }
-        if (filter != candidate.text[i])
-            return false;
-    }
-    return true;
-}
-
-void Name83::store(std::span<std::byte, kBytes> out) const noexcept {
-    std::memcpy(out.data(), text.data(), text.size());
-}
-
-DosPath DosPath::of(std::string_view guest_name) {
-    const std::size_t colon = guest_name.find(':');
-    const std::string_view after = colon == std::string_view::npos ? guest_name
-                                                                   : guest_name.substr(colon + 1);
-    std::string text;
-    text.reserve(after.size());
-    for (const char c : after)
-        text.push_back(c == '\\' ? '/' : c);
-    const std::size_t first = text.find_first_not_of('/');
-    if (first == std::string::npos)
-        return DosPath{std::string{kRoot}};
-    return DosPath{text.substr(first)};
-}
-
-std::string_view DosPath::parent() const noexcept {
-    std::string_view text = text_;
-    while (text.size() > 1 && text.back() == '/')
-        text.remove_suffix(1);
-    const std::size_t cut = text.rfind('/');
-    return cut == std::string_view::npos ? std::string_view{kRoot} : text.substr(0, cut);
-}
-
-std::string_view DosPath::leaf() const noexcept {
-    std::string_view text = text_;
-    while (text.size() > 1 && text.back() == '/')
-        text.remove_suffix(1);
-    const std::size_t cut = text.rfind('/');
-    return cut == std::string_view::npos ? text : text.substr(cut + 1);
-}
-
-std::string DosPath::under(std::string_view name) const {
-    if (is_root())
-        return std::string{name};
-    std::string out{text_};
-    out.push_back('/');
-    out.append(name);
-    return out;
+infra::ByteCount DosShare::declared_length(std::span<const std::byte> packet) noexcept {
+    return DosWord::decode(infra::affine::from_clamped(packet, kLengthAt)).bytes();
 }
 
 Ex<DosShare::Request> DosShare::decode(std::span<const std::byte> packet) const {
@@ -288,18 +156,23 @@ Ex<DosShare::Request> DosShare::decode(std::span<const std::byte> packet) const 
     if (infra::ByteCount{packet.size()} < kHeaderSize) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    const std::uint16_t declared = infra::load_le<std::uint16_t>(packet.first<2>());
-    const infra::ByteCount length{declared};
+    const infra::ByteCount length = declared_length(packet);
     if (length >= infra::ByteCount{kDataLength}) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     Request r;
-    r.op = dos_share_op_of(infra::affine::from(packet, kFuncAt)[0]);
-    r.length = MailboxLen{declared};
-    r.terminator = kPayloadAt + length;
-    if (!r.op)
+    r.length = mailbox_len(length);
+    const std::byte code = infra::affine::from(packet, kFuncAt)[0];
+    if (const std::optional<LongShareOp> long_op = long_share_op_of(code)) {
+        const auto payload = infra::affine::from_clamped(packet, kPayloadAt);
+        r.ask = LongShareRequest::decode(*long_op, length.first_in(payload));
         return r;
-    switch (*r.op) {
+    }
+    const std::optional<DosShareOp> op = dos_share_op_of(code);
+    if (!op)
+        return r;
+    r.ask = *op;
+    switch (*op) {
         case DosShareOp::Rmdir:
         case DosShareOp::Mkdir:
         case DosShareOp::Chdir:
@@ -320,6 +193,9 @@ Ex<DosShare::Request> DosShare::decode(std::span<const std::byte> packet) const 
             ));
             break;
         case DosShareOp::Create:
+            r.if_there = byte_at(packet, kPayloadAt + kCreateNewAt) == std::byte{0}
+                ? Request::IfThere::Empty
+                : Request::IfThere::Refuse;
             r.path = DosPath::of(text_at(
                 packet,
                 kPayloadAt + kOpenNameAt,
@@ -368,7 +244,6 @@ Ex<DosShare::Request> DosShare::decode(std::span<const std::byte> packet) const 
                 kPayloadAt + target_at,
                 infra::affine::saturating_sub(length, target_at)
             ));
-            r.split = kPayloadAt + target_at;
             break;
         }
         case DosShareOp::FindFirst:
@@ -397,8 +272,9 @@ void DosShare::reset() noexcept {
     TASTY_SEAT_BODY(DosShare);
     locks_.clear();
     files_.clear();
+    names_.clear();
+    long_.reset();
     next_lock_ = ShareLockKey::first();
-    next_file_ = ShareFileKey::first();
 }
 
 ShareLockKey DosShare::add_lock_(DosToken token) {
@@ -416,74 +292,100 @@ ShareLockKey DosShare::add_lock_(DosToken token) {
     return key;
 }
 
-ShareFileKey DosShare::take_file_key_() {
-    ShareFileKey key = next_file_.next();
-    while (files_.contains(key))
-        key = key.next();
-    next_file_ = key;
-    return key;
-}
-
-std::optional<std::string> DosShare::find_path_(
+std::optional<DosShare::Place> DosShare::find_path_(
     const HostFileSandbox& share,
-    const DosPath& path
-) const {
-    if (share.kind(path.parent()) != Kind::Dir)
+    const DosPath& path,
+    LastName last
+) {
+    if (path.leaves_share())
         return std::nullopt;
-    if (!share.resolve(path.view()))
+    Place at;
+    std::span<const std::string> rest = path.parts();
+    while (!rest.empty()) {
+        const std::string_view part = rest.front();
+        rest = rest.subspan(1);
+        const bool is_pattern = (rest.empty() && last == LastName::Pattern)
+            || part.find_first_of(kWildcards) != std::string_view::npos;
+        std::optional<DosFolderNames::Child> child = is_pattern
+            ? DosFolderNames::Child{.path = at.path.child(part)}
+            : names_.child_named(share, at.path, part, DosFolderNames::NameSet::Dos);
+        if (!child)
+            return std::nullopt;
+        at.folder = std::exchange(at.path, std::move(child->path));
+    }
+
+    if (share.kind(at.folder.view()) != Kind::Dir)
         return std::nullopt;
-    return std::string{path.view()};
+    if (!share.resolve(at.path.view()))
+        return std::nullopt;
+    return at;
 }
 
 Ex<DosShare::Reply> DosShare::serve(Request& asked, HostFileSandbox& share, MailboxWindow& window) {
     TASTY_SEAT_BODY(DosShare);
-    Reply answered = [&]() -> Reply {
-        if (!asked.op)
-            return failed_(DosError::Unknown);
-        switch (*asked.op) {
-            case DosShareOp::Rmdir:
-                return rmdir_(asked, share);
-            case DosShareOp::Mkdir:
-                return mkdir_(asked, share);
-            case DosShareOp::Chdir:
-                return chdir_(asked, share);
-            case DosShareOp::Close:
-                return close_(asked);
-            case DosShareOp::Read:
-                return read_(asked, window);
-            case DosShareOp::Write:
-                return write_(asked, window);
-            case DosShareOp::Lock:
-                return ok_();
-            case DosShareOp::DiskSpace:
-                return disk_space_(share);
-            case DosShareOp::SetAttr:
-                return ok_();
-            case DosShareOp::GetAttr:
-                return get_attr_(asked, share);
-            case DosShareOp::Rename:
-                return rename_(asked, share);
-            case DosShareOp::Delete:
-                return delete_(asked, share);
-            case DosShareOp::Open:
-                return open_(asked, share);
-            case DosShareOp::Create:
-                return create_(asked, share);
-            case DosShareOp::FindFirst:
-                return find_first_(asked, share);
-            case DosShareOp::FindNext:
-                return find_next_(asked);
-            case DosShareOp::SkfMend:
-                return skf_mend_(asked);
-            case DosShareOp::Qualify:
-                return qualify_();
-            case DosShareOp::SpOpen:
-                return sp_open_(asked, share);
-        }
-        return failed_(DosError::Unknown);
-    }();
-    answered.terminator = asked.terminator;
-    return answered;
+    switch (asked.kind()) {
+        case Request::Kind::Dos:
+            if (const auto* op = std::get_if<DosShareOp>(&asked.ask))
+                return dos_request_(*op, asked, share, window);
+            break;
+        case Request::Kind::Long:
+            if (const auto* request = std::get_if<LongShareRequest>(&asked.ask))
+                return long_request_(*request, share);
+            break;
+        case Request::Kind::Unknown:
+        case Request::Kind::kCount:
+            break;
+    }
+    return failed_(DosError::Unknown);
+}
+
+DosShare::Reply DosShare::dos_request_(
+    DosShareOp op,
+    const Request& asked,
+    HostFileSandbox& share,
+    const MailboxWindow& window
+) {
+    switch (op) {
+        case DosShareOp::Rmdir:
+            return rmdir_(asked, share);
+        case DosShareOp::Mkdir:
+            return mkdir_(asked, share);
+        case DosShareOp::Chdir:
+            return chdir_(asked, share);
+        case DosShareOp::Close:
+            return close_(asked);
+        case DosShareOp::Read:
+            return read_(asked, window);
+        case DosShareOp::Write:
+            return write_(asked, window);
+        case DosShareOp::Lock:
+            return ok_();
+        case DosShareOp::DiskSpace:
+            return disk_space_(share);
+        case DosShareOp::SetAttr:
+            return ok_();
+        case DosShareOp::GetAttr:
+            return get_attr_(asked, share);
+        case DosShareOp::Rename:
+            return rename_(asked, share);
+        case DosShareOp::Delete:
+            return delete_(asked, share);
+        case DosShareOp::Open:
+            return open_(asked, share);
+        case DosShareOp::Create:
+            return create_(asked, share);
+        case DosShareOp::FindFirst:
+            return find_first_(asked, share);
+        case DosShareOp::FindNext:
+            return find_next_(asked);
+        case DosShareOp::SkfMend:
+            return skf_mend_(asked);
+        case DosShareOp::Qualify:
+            return qualify_();
+        case DosShareOp::SpOpen:
+            return sp_open_(asked, share);
+    }
+    return failed_(DosError::Unknown);
 }
 
 DosShare::Reply DosShare::ok_() noexcept {
@@ -499,61 +401,57 @@ DosShare::Reply DosShare::qualify_() noexcept {
 }
 
 DosShare::Reply DosShare::rmdir_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::PathNotFound);
-    return share.remove_dir(*path) ? ok_() : failed_(DosError::WriteFault);
+    return share.remove_dir(place->path.view()) ? ok_() : failed_(DosError::WriteFault);
 }
 
 DosShare::Reply DosShare::mkdir_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::PathNotFound);
 
-    const Kind kind = share.kind(*path);
-    if (kind == Kind::Dir)
-        return ok_();
-    if (kind == Kind::File)
-        return failed_(DosError::WriteFault);
-    return share.make_dir(*path) ? ok_() : failed_(DosError::WriteFault);
+    if (share.facts(place->path.view()))
+        return failed_(DosError::AccessDenied);
+    return share.make_dir(place->path.view()) ? ok_() : failed_(DosError::WriteFault);
 }
 
 DosShare::Reply DosShare::chdir_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place || share.kind(place->path.view()) != Kind::Dir) {
         return failed_(DosError::PathNotFound);
-    return share.kind(*path) == Kind::Dir ? ok_() : failed_(DosError::PathNotFound);
+    }
+    return ok_();
 }
 
 DosShare::Reply DosShare::close_(const Request& asked) {
-    files_.erase(asked.file);
+    files_.close(asked.file);
     return ok_();
 }
 
 DosShare::Reply DosShare::read_(const Request& asked, const MailboxWindow& window) {
-    const auto it = files_.find(asked.file);
-    if (it == files_.end())
+    const auto open = files_.find(asked.file);
+    if (!open)
         return failed_(DosError::AccessDenied);
-    OpenFile& open = it->second;
     const infra::ByteCount room = std::min(asked.count, infra::ByteCount{window.size()});
     if (room.empty())
         return Reply{.body = Reply::Data{}};
-    if (!dos_access_reads(open.access))
+    if (!dos_access_reads(open->access))
         return failed_(DosError::AccessDenied);
     const auto dst = window.at(MailboxSpan{.off = {}, .len = mailbox_len(room)});
     if (!dst)
         return failed_(DosError::AccessDenied);
-    const auto got = open.file->read_at(asked.at, *dst);
+    const auto got = open->file->read_at(asked.at, *dst);
     if (!got)
         return failed_(DosError::AccessDenied);
     return Reply{.body = Reply::Data{.count = *got}};
 }
 
 DosShare::Reply DosShare::write_(const Request& asked, const MailboxWindow& window) {
-    const auto it = files_.find(asked.file);
-    if (it == files_.end())
+    const auto open = files_.find(asked.file);
+    if (!open)
         return failed_(DosError::AccessDenied);
-    OpenFile& open = it->second;
     const infra::ByteCount room = infra::affine::saturating_sub(
         infra::ByteCount{window.size()},
         kWriteDataAt
@@ -561,12 +459,12 @@ DosShare::Reply DosShare::write_(const Request& asked, const MailboxWindow& wind
     const infra::ByteCount want = std::min(asked.count, room);
     if (want.empty())
         return Reply{.body = Reply::Written{}};
-    if (!dos_access_writes(open.access))
+    if (!dos_access_writes(open->access))
         return failed_(DosError::AccessDenied);
     const auto src = window.at(MailboxSpan{.off = kWriteWindowAt, .len = mailbox_len(want)});
     if (!src)
         return failed_(DosError::AccessDenied);
-    if (!open.file->write_all_at(asked.at, *src))
+    if (!open->file->write_all_at(asked.at, *src))
         return failed_(DosError::AccessDenied);
     return Reply{.body = Reply::Written{.count = DosWord::of(want)}};
 }
@@ -594,66 +492,62 @@ DosShare::Reply DosShare::disk_space_(const HostFileSandbox& share) const {
     };
 }
 
-DosShare::Reply DosShare::get_attr_(const Request& asked, HostFileSandbox& share) const {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+DosShare::Reply DosShare::get_attr_(const Request& asked, HostFileSandbox& share) {
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::FileNotFound);
-    const Kind kind = share.kind(*path);
-    if (kind == Kind::Absent)
+    const auto facts = share.facts(place->path.view());
+    if (!facts || facts->kind == Facts::Kind::Other)
         return failed_(DosError::FileNotFound);
-    const auto when = share.modified(*path);
-    if (!when)
-        return failed_(DosError::FileNotFound);
-    const proto::FileSize size = kind == Kind::File ? size_of_(share, asked.path)
-                                                    : proto::FileSize{};
     return Reply{
         .body = Reply::Attribute{
-            .stamp = DosStamp::of(*when),
-            .size = size,
-            .attr = kind == Kind::Dir ? kDosAttrDirectory : DosAttr{}
+            .stamp = DosStamp::of(facts->modified),
+            .size = facts->size,
+            .attr = attr_of(*facts)
         }
     };
 }
 
 DosShare::Reply DosShare::rename_(const Request& asked, HostFileSandbox& share) {
-    const auto to = find_path_(share, asked.target);
+    const auto to = find_path_(share, asked.target, LastName::Host);
     if (!to)
         return failed_(DosError::PathNotFound);
+    const auto from = find_path_(share, asked.path, LastName::Host);
+    if (!from)
+        return failed_(DosError::FileNotFound);
 
-    Reply answered = ok_();
-    answered.split = asked.split;
-    const auto from = find_path_(share, asked.path);
-    if (!from) {
-        answered.result = dos_error(DosError::FileNotFound);
-        return answered;
+    if (const auto there = share.facts(to->path.view())) {
+        const auto mine = share.facts(from->path.view());
+        if (!mine || !(mine->id == there->id))
+            return failed_(DosError::AccessDenied);
     }
-    if (!share.move(svc::MoveNames{.from = *from, .to = *to})) {
-        answered.result = dos_error(DosError::AccessDenied);
-        return answered;
-    }
-    return answered;
+    const auto moved = share.move(svc::MoveNames{.from = from->path.view(), .to = to->path.view()});
+    return moved ? ok_() : failed_(DosError::AccessDenied);
 }
 
 DosShare::Reply DosShare::delete_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::PathNotFound);
-    if (asked.path.view().find_first_of(kWildcards) == std::string_view::npos) {
-        if (share.kind(*path) == Kind::Absent)
+    const std::string_view leaf = asked.path.leaf();
+    if (leaf.find_first_of(kWildcards) == std::string_view::npos) {
+        if (share.kind(place->path.view()) == Kind::Absent)
             return failed_(DosError::FileNotFound);
-        return share.remove(*path) ? ok_() : failed_(DosError::FileNotFound);
+        return share.remove(place->path.view()) ? ok_() : failed_(DosError::FileNotFound);
     }
-    const DosPath dir = DosPath::of(asked.path.parent());
-    const auto entries = share.list(dir.view());
+    const auto entries = names_.view(share, place->folder);
     if (!entries)
         return failed_(DosError::FileNotFound);
-    const Name83 filter = Name83::of(asked.path.leaf());
+    const DosPattern pattern = DosPattern::of(leaf);
     bool found = false;
     bool refused = false;
-    for (const svc::DirEntry& entry : *entries) {
-        if (!filter.matches(entry.name))
+    for (const DosEntry& entry : *entries) {
+        if (!pattern.matches(entry.dos))
             continue;
-        if (share.remove(dir.under(entry.name)))
+        const SharePath child = place->folder.child(entry.host);
+        if (share.kind(child.view()) != Kind::File)
+            continue;
+        if (share.remove(child.view()))
             found = true;
         else
             refused = true;
@@ -661,65 +555,88 @@ DosShare::Reply DosShare::delete_(const Request& asked, HostFileSandbox& share) 
     return found && !refused ? ok_() : failed_(DosError::FileNotFound);
 }
 
-DosShare::Reply DosShare::open_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
-        return failed_(DosError::PathNotFound);
-    if (share.kind(*path) != Kind::File)
-        return failed_(DosError::FileNotFound);
-    const DosOpenMode::Access access = asked.mode.access();
-    auto file = share.open(*path, access_mode(access));
-    if (!file)
-        return failed_(DosError::AccessDenied);
-    const ShareFileKey key = take_file_key_();
-    const auto size = (*file)->size();
-    files_[key] = OpenFile{.file = std::move(*file), .access = access};
+DosShare::Reply DosShare::opened_(
+    const HostFileSandbox& share,
+    const Place& place,
+    const Request& asked,
+    Opening opening
+) {
+    const ShareFileKey key = files_.add(
+        {.file = std::move(opening.file), .access = opening.access}
+    );
+
+    const auto facts = share.facts(place.path.view());
     return Reply{
         .body = Reply::Opened{
-            .name = Name83::of(asked.path.leaf()),
-            .stamp = stamp_of_(share, *path),
-            .size = size ? *size : proto::FileSize{},
+            .name = Name83::echoed(asked.path.leaf()),
+            .stamp = facts ? DosStamp::of(facts->modified) : DosStamp{},
+            .size = facts ? facts->size : proto::FileSize{},
             .key = key,
+            .extra = opening.extra,
+            .mode = opening.mode
+        }
+    };
+}
+
+DosShare::Reply DosShare::open_(const Request& asked, HostFileSandbox& share) {
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
+        return failed_(DosError::PathNotFound);
+    if (share.kind(place->path.view()) != Kind::File)
+        return failed_(DosError::FileNotFound);
+    const DosOpenMode::Access access = asked.mode.access();
+    auto file = share.open(place->path.view(), host_open_mode(access));
+    if (!file)
+        return failed_(DosError::AccessDenied);
+    return opened_(
+        share,
+        *place,
+        asked,
+        Opening{
+            .file = std::move(*file),
+            .access = access,
             .extra = kSpOpenPlain,
             .mode = asked.mode
         }
-    };
+    );
 }
 
 DosShare::Reply DosShare::create_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::PathNotFound);
-    auto file = share.open(*path, svc::OpenMode::Truncate);
+    if (asked.if_there == Request::IfThere::Refuse
+        && share.kind(place->path.view()) == Kind::File) {
+        return failed_(DosError::FileExists);
+    }
+    auto file = share.open(place->path.view(), svc::OpenMode::Truncate);
     if (!file)
         return failed_(DosError::AccessDenied);
-    const ShareFileKey key = take_file_key_();
-    const auto size = (*file)->size();
-    files_[key] = OpenFile{.file = std::move(*file), .access = DosOpenMode::Access::ReadWrite};
-    return Reply{
-        .body = Reply::Opened{
-            .name = Name83::of(asked.path.leaf()),
-            .stamp = stamp_of_(share, *path),
-            .size = size ? *size : proto::FileSize{},
-            .key = key,
+    return opened_(
+        share,
+        *place,
+        asked,
+        Opening{
+            .file = std::move(*file),
+            .access = DosOpenMode::Access::ReadWrite,
             .extra = kSpOpenPlain,
             .mode = kDosOpenReadWrite
         }
-    };
+    );
 }
 
 DosShare::Reply DosShare::sp_open_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
+    const auto place = find_path_(share, asked.path, LastName::Host);
+    if (!place)
         return failed_(DosError::PathNotFound);
     svc::OpenMode mode = svc::OpenMode::Read;
     DosOpenMode::Access access = DosOpenMode::Access::ReadWrite;
     DosWord extra = kSpOpenPlain;
-    if (share.kind(*path) == Kind::File) {
+    if (share.kind(place->path.view()) == Kind::File) {
         switch (asked.action.existing) {
             case Request::Existing::Open: {
                 access = asked.mode.access();
-                mode = access_mode(access);
+                mode = host_open_mode(access);
                 extra = kSpOpenOpened;
                 break;
             }
@@ -737,83 +654,63 @@ DosShare::Reply DosShare::sp_open_(const Request& asked, HostFileSandbox& share)
         mode = svc::OpenMode::Create;
         extra = kSpOpenCreated;
     }
-    auto file = share.open(*path, mode);
+    auto file = share.open(place->path.view(), mode);
     if (!file)
         return failed_(DosError::AccessDenied);
-    const ShareFileKey key = take_file_key_();
-    const auto size = (*file)->size();
-    files_[key] = OpenFile{.file = std::move(*file), .access = access};
-    return Reply{
-        .body = Reply::Opened{
-            .name = Name83::of(asked.path.leaf()),
-            .stamp = stamp_of_(share, *path),
-            .size = size ? *size : proto::FileSize{},
-            .key = key,
-            .extra = extra,
-            .mode = asked.mode
-        }
+    return opened_(
+        share,
+        *place,
+        asked,
+        Opening{.file = std::move(*file), .access = access, .extra = extra, .mode = asked.mode}
+    );
+}
+
+DosShare::Item DosShare::item_of_(const Name83& name, const svc::FileFacts& facts) noexcept {
+    return Item{
+        .name = name,
+        .stamp = DosStamp::of(facts.modified),
+        .size = facts.size,
+        .attr = attr_of(facts)
     };
 }
 
 DosShare::Reply DosShare::find_first_(const Request& asked, HostFileSandbox& share) {
-    const auto path = find_path_(share, asked.path);
-    if (!path)
-        return failed_(DosError::NoMoreFiles);
+    const auto place = find_path_(share, asked.path, LastName::Pattern);
+    if (!place)
+        return failed_(DosError::PathNotFound);
     const ShareLockKey key = add_lock_(asked.token);
-    if (asked.attr == kDosAttrVolume) {
-        locks_[key].items.push_back(Item{.name = Name83::volume_label()});
-        return Reply{
-            .body = Reply::Found{
-                .attr = kDosAttrVolume,
-                .name = Name83::volume_label(),
-                .stamp = {},
-                .size = {},
-                .key = key,
-                .cursor = {}
-            }
-        };
-    }
-    const auto entries = share.list(asked.path.parent());
+    const auto entries = names_.view(share, place->folder);
     if (!entries) {
         locks_.erase(key);
-        return failed_(DosError::NoMoreFiles);
+        return failed_(DosError::PathNotFound);
     }
-    const DosPath dir = DosPath::of(asked.path.parent());
-    const Name83 filter = Name83::of(asked.path.leaf());
+    std::vector<Item>& items = locks_[key].items;
+    if (asked.attr == kDosAttrVolume) {
+        items.push_back(Item{.name = Name83::volume_label(), .attr = kDosAttrVolume});
+        return item_reply_(key, DosCursor{});
+    }
+    const DosPattern pattern = DosPattern::of(asked.path.leaf());
+    const bool with_dirs = asked.attr.has(kDosAttrDirectory);
 
-    const bool with_dots = asked.attr.has(kDosAttrDirectory);
-    for (const std::string_view name : {std::string_view{"."}, std::string_view{".."}}) {
-        if (!with_dots || !filter.matches(name))
-            continue;
-        const std::string child = dir.under(name);
-        const Kind special_kind = share.kind(child);
-        Item item{.name = Name83::of(name), .attr = kDosAttrDirectory};
-        if (special_kind != Kind::Absent) {
-            if (const auto when = share.modified(child))
-                item.stamp = DosStamp::of(*when);
-        }
-        locks_[key].items.push_back(std::move(item));
-    }
-    for (const svc::DirEntry& entry : *entries) {
-        const std::string child = dir.under(entry.name);
-        const Kind kind = share.kind(child);
-        if (kind == Kind::Absent)
-            continue;
-        if (kind == Kind::Dir && !asked.attr.has(kDosAttrDirectory))
-            continue;
-        if (!filter.matches(entry.name))
-            continue;
-        const auto when = share.modified(child);
-        if (!when)
-            continue;
-        locks_[key].items.push_back(
-            Item{
-                .name = Name83::of(entry.name),
-                .stamp = DosStamp::of(*when),
-                .size = entry.size,
-                .attr = kind == Kind::Dir ? kDosAttrDirectory : DosAttr{}
+    if (with_dirs && !place->folder.is_root()) {
+        for (const std::string_view dots : {std::string_view{"."}, std::string_view{".."}}) {
+            const Name83 name = Name83::echoed(dots);
+            if (!pattern.matches(name))
+                continue;
+            if (const auto facts = share.facts(place->folder.child(dots).view())) {
+                items.push_back(item_of_(name, *facts));
             }
-        );
+        }
+    }
+    for (const DosEntry& entry : *entries) {
+        if (!pattern.matches(entry.dos))
+            continue;
+        const auto facts = share.facts(place->folder.child(entry.host).view());
+        if (!facts || facts->kind == Facts::Kind::Other)
+            continue;
+        if (facts->kind == Facts::Kind::Dir && !with_dirs)
+            continue;
+        items.push_back(item_of_(entry.dos, *facts));
     }
     return item_reply_(key, DosCursor{});
 }
@@ -844,22 +741,30 @@ DosShare::Reply DosShare::item_reply_(ShareLockKey key, DosCursor cursor) {
     return failed_(DosError::NoMoreFiles);
 }
 
-DosShare::Reply DosShare::skf_mend_(const Request& asked) const {
-    const auto it = files_.find(asked.file);
-    if (it == files_.end())
+DosShare::Reply DosShare::skf_mend_(const Request& asked) {
+    const auto open = files_.find(asked.file);
+    if (!open)
         return failed_(DosError::FileNotFound);
-    const auto size = it->second.file->size();
+    const auto size = open->file->size();
     if (!size)
         return failed_(DosError::FileNotFound);
     return Reply{.body = Reply::Position{.at = DosLong::of(asked.displacement.from(*size))}};
+}
+
+DosShare::Reply DosShare::long_request_(const LongShareRequest& asked, HostFileSandbox& share) {
+    const LongShareReply answered = long_.serve(asked, share, files_, names_);
+    if (answered.error() != DosError::None)
+        return failed_(answered.error());
+    const std::span<const std::byte> bytes = answered.bytes();
+    if (bytes.size() >= kDataLength)
+        return failed_(DosError::AccessDenied);
+    return Reply{.body = Reply::Long{.bytes = {bytes.begin(), bytes.end()}}};
 }
 
 infra::ByteCount DosShare::encode(const Reply& answered, std::span<std::byte> packet_out) const {
     TASTY_SEAT_BODY(DosShare);
     if (infra::ByteCount{packet_out.size()} < kHeaderSize)
         return {};
-    store_cut(packet_out, answered.terminator);
-    store_cut(packet_out, answered.split);
     store_dos_result(answered.result, infra::affine::from(packet_out, kResultAt).first<2>());
     const std::span<std::byte> payload = infra::affine::from(packet_out, kPayloadAt);
     const infra::ByteCount length = write_body(answered.body, payload);

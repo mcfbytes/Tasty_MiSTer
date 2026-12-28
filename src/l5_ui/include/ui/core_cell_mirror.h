@@ -3,18 +3,22 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "app/cheat_catalog_cell.h"
 #include "app/cheat_store.h"
 #include "app/conf_str_cell.h"
 #include "app/config_slot_cell.h"
 #include "app/dip_cell.h"
+#include "app/game_id.h"
 #include "app/option_cell.h"
 #include "app/tx_digest_cell.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "proto/status_cell.h"
+#include "svc/types.h"
 #include "ui/status_view.h"
 #include "infra/tally.h"
 
@@ -39,6 +43,7 @@ public:
         const app::CheatCatalogCell& cheat_catalog;
         app::CheatStore& cheats;
         const app::IdentityLatch& identity;
+        const app::GameIdCell& game_id;
     };
 
     explicit CoreCellMirror(const Wiring& w) noexcept
@@ -51,7 +56,8 @@ public:
           tx_digest_cell_(w.tx_digest),
           cheat_catalog_cell_(w.cheat_catalog),
           cheats_(w.cheats),
-          identity_(w.identity) {}
+          identity_(w.identity),
+          game_id_cell_(w.game_id) {}
 
     struct Changed {
         std::optional<proto::ItemTable> table{};
@@ -89,6 +95,10 @@ public:
 
     proto::BindGeneration conf_gen() const noexcept { return conf_gen_; }
 
+    [[nodiscard]] std::string disc_serial(std::string_view path) const;
+
+    [[nodiscard]] svc::Crc32 content_crc(std::string_view path) const noexcept;
+
     bool savestate_declared() const noexcept { return savestate_declared_; }
 
     std::uint32_t cell_refusals() const noexcept {
@@ -124,6 +134,7 @@ private:
     const app::CheatCatalogCell& cheat_catalog_cell_;
     app::CheatStore& cheats_;
     const app::IdentityLatch& identity_;
+    const app::GameIdCell& game_id_cell_;
     StatusView status_words_{};
     bool savestate_declared_ = false;
     app::ConfStrCell::Reader conf_reader_{};

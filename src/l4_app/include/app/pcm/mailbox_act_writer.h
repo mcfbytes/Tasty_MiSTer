@@ -16,6 +16,7 @@
 #include "proto/link/link.h"
 #include "proto/link/poll_frame_read.h"
 #include "proto/link/spi_fio_queue.h"
+#include "proto/link/wire.h"
 #include "proto/link_sel.h"
 #include "proto/disk_address.h"
 #include "proto/mailbox_act.h"
@@ -37,8 +38,7 @@ class ActWriter final {
 public:
     using Result = ActEnd;
 
-    proto::link::Link& link;
-    proto::link::SpiFioQueue& queue;
+    proto::link::Wire& wire;
     const proto::MailboxProgramme& programme;
     const os::IClock& clock;
     MailboxSlot& slot;
@@ -58,7 +58,7 @@ public:
 
     ActEnd on(const proto::MailboxAct::Command& a) noexcept {
         TASTY_SEAT_BODY(ActWriter);
-        count_(queue.append_command(proto::command_words(a.opcode, a.words)).has_value());
+        count_(wire.append_command(proto::command_words(a.opcode, a.words)).has_value());
         return ActEnd::Written;
     }
 
@@ -66,7 +66,7 @@ public:
         TASTY_SEAT_BODY(ActWriter);
         const std::span<const std::byte, proto::kMailboxActBytes> bytes(slot.bytes);
         const proto::link::SpiFioQueue::Bracket b[] = {{d.index, wire_bytes(d.len.of(bytes))}};
-        count_(queue.append(b).has_value());
+        count_(wire.append(b).has_value());
         return ActEnd::Written;
     }
 
@@ -79,8 +79,8 @@ public:
             {d.index, wire_bytes(d.len.of(bytes)), d.address}
         };
         return report_(
-            queue.append(b).has_value() ? proto::MailboxResult::End::Done
-                                        : proto::MailboxResult::End::Refused
+            wire.append(b).has_value() ? proto::MailboxResult::End::Done
+                                       : proto::MailboxResult::End::Refused
         );
     }
 
@@ -99,16 +99,16 @@ public:
 
     ActEnd on(const proto::MailboxAct::AddressedUpload& u) noexcept {
         TASTY_SEAT_BODY(ActWriter);
-        if (!due_(u.not_before) || !direct_may_run_() || queue.held() || queue.tenant_holds_fio())
+        if (!due_(u.not_before) || !direct_may_run_() || wire.line().taken())
             return ActEnd::Held;
         const std::span<std::byte> into = u.len.of(
             std::span<std::byte, proto::kMailboxActBytes>(slot.bytes)
         );
-        const proto::FioWordCount whole = queue.upload_words(proto::FileSize{into.size()});
+        const proto::FioWordCount whole = wire.upload_words(proto::FileSize{into.size()});
         if (whole > proto::kMailboxDirectWords)
             return report_(proto::MailboxResult::End::Refused);
         direct_spent = true;
-        const Ex<proto::FioWordCount> wrote = queue.upload(u.index, u.address, wire_bytes(into));
+        const Ex<proto::FioWordCount> wrote = wire.upload(u.index, u.address, wire_bytes(into));
 
         round_words.charge(wrote ? *wrote : whole);
         return report_(
@@ -118,7 +118,7 @@ public:
 
     ActEnd on(const proto::MailboxAct::BusWrite& b) noexcept {
         TASTY_SEAT_BODY(ActWriter);
-        if (!due_(b.not_before) || bus_spent || !queue.idle())
+        if (!due_(b.not_before) || bus_spent || !wire.queue_idle())
             return ActEnd::Held;
         if (!b.len.fits())
             return report_(proto::MailboxResult::End::Refused);
@@ -128,7 +128,7 @@ public:
 
     ActEnd on(const proto::MailboxAct::BusRead& b) noexcept {
         TASTY_SEAT_BODY(ActWriter);
-        if (!due_(b.not_before) || bus_spent || !queue.idle())
+        if (!due_(b.not_before) || bus_spent || !wire.queue_idle())
             return ActEnd::Held;
         if (!b.len.fits())
             return report_(proto::MailboxResult::End::Refused);
@@ -173,7 +173,11 @@ private:
         return ActEnd::Reported;
     }
 
-    [[nodiscard]] bool bus_open_(proto::UioOp opcode, proto::DiskAddress address) noexcept {
+    [[nodiscard]] bool bus_open_(
+        proto::link::Link& link,
+        proto::UioOp opcode,
+        proto::DiskAddress address
+    ) noexcept {
         round_words.charge(proto::user_io::kCommandBeatWords + proto::DiskAddress::kWords);
         const hal::LinkHalves at = address.halves();
         return link.command(proto::LinkSel::Io, proto::word(opcode))
@@ -188,15 +192,16 @@ private:
             std::span<const std::byte, proto::kMailboxBulkBytes>(slot.bulk)
         );
         round_words.charge(b.len.link_words());
-        if (!bus_open_(b.opcode, b.address))
-            return bus_fault_();
+        proto::link::Link link{wire.port()};
+        if (!bus_open_(link, b.opcode, b.address))
+            return bus_fault_(link);
         const bool words = b.len.framing == hal::Width::Word;
         const std::size_t step = words ? sizeof(hal::LinkWord) : 1;
         for (std::size_t at = 0; at + step <= payload.size(); at += step) {
             const hal::LinkWord w = words ? hal::LinkWord::load_le(payload.subspan(at).first<2>())
                                           : hal::LinkWord::of_byte(payload[at]);
             if (!link.word(w))
-                return bus_fault_();
+                return bus_fault_(link);
         }
         link.close();
         return proto::MailboxResult::End::Done;
@@ -209,14 +214,15 @@ private:
             std::span<std::byte, proto::kMailboxBulkBytes>(slot.bulk)
         );
         round_words.charge(b.len.link_words());
-        if (!bus_open_(b.opcode, b.address))
-            return bus_fault_();
+        proto::link::Link link{wire.port()};
+        if (!bus_open_(link, b.opcode, b.address))
+            return bus_fault_(link);
         const bool words = b.len.framing == hal::Width::Word;
         const std::size_t step = words ? sizeof(hal::LinkWord) : 1;
         for (std::size_t at = 0; at + step <= into.size(); at += step) {
             const Ex<hal::LinkWord> reply = link.read();
             if (!reply)
-                return bus_fault_();
+                return bus_fault_(link);
             if (words) {
                 reply->store_le(into.subspan(at).first<2>());
             } else {
@@ -227,7 +233,7 @@ private:
         return proto::MailboxResult::End::Done;
     }
 
-    [[nodiscard]] proto::MailboxResult::End bus_fault_() noexcept {
+    [[nodiscard]] proto::MailboxResult::End bus_fault_(proto::link::Link& link) noexcept {
         link.close();
         return proto::MailboxResult::End::Faulted;
     }
@@ -236,7 +242,9 @@ private:
         return at == proto::MailboxAct::NotBefore{} || clock.now() >= at;
     }
 
-    [[nodiscard]] bool direct_may_run_() const noexcept { return !direct_spent && queue.idle(); }
+    [[nodiscard]] bool direct_may_run_() const noexcept {
+        return !direct_spent && wire.queue_idle();
+    }
 
     [[nodiscard]] bool run_fits_(
         const proto::MailboxAct::CommandRun& r,
@@ -254,6 +262,7 @@ private:
         infra::OptRef<const proto::user_io::PollFrameShape> guard
     ) noexcept {
         slot.result.replies = {};
+        proto::link::Link link{wire.port()};
         proto::MailboxRunReader commands{
             std::span<const std::byte, proto::kMailboxActBytes>(slot.bytes),
             r.words

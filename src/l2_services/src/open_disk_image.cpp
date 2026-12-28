@@ -26,6 +26,7 @@
 #include "svc/t64.h"
 #include "svc/t64_image.h"
 #include "svc/track_file_mirror.h"
+#include "svc/trd_image.h"
 
 namespace mister::svc {
 
@@ -59,7 +60,9 @@ namespace {
         case DiskCodec::Raw:
             return std::unique_ptr<IDiskImage>(new RawDiskImage(std::move(*file), size, writable));
         case DiskCodec::Nib:
-            return NibCodec::open(std::move(*file), writable);
+            return NibCodec::open(std::move(*file), FileSectorOrder::Dos, writable);
+        case DiskCodec::NibProDos:
+            return NibCodec::open(std::move(*file), FileSectorOrder::ProDos, writable);
         case DiskCodec::GcrSectors:
             return track_image_over(
                 std::make_unique<RawDiskImage>(std::move(*file), size, writable),
@@ -84,6 +87,12 @@ namespace {
             return open_flux_image(FluxSide::Inch35, std::move(*file), path, size, writable);
         case DiskCodec::ProDosBlocks:
             return open_block_image(std::move(*file), path, size, writable);
+        case DiskCodec::TrdScl:
+            return TrdImage::open(std::move(*file), size, trd::Container::Scl);
+        case DiskCodec::TrdFdi:
+            return TrdImage::open(std::move(*file), size, trd::Container::Fdi);
+        case DiskCodec::TrdUdi:
+            return TrdImage::open(std::move(*file), size, trd::Container::Udi);
 
         case DiskCodec::Atx:
         case DiskCodec::kCount:
@@ -98,15 +107,43 @@ namespace {
 
 Ex<std::vector<std::byte>> read_whole(IDiskImage& image) {
     std::vector<std::byte> bytes = image.size().zeroed<std::vector<std::byte>>();
-    for (proto::FileSize got{}; got < image.size();) {
-        auto n = image.read_at(proto::kFileStart + got, infra::affine::from(std::span{bytes}, got));
+    if (auto r = read_exact(image, proto::kFileStart, bytes); !r)
+        return std::unexpected(r.error());
+    return bytes;
+}
+
+[[nodiscard]] Ex<void> read_exact(
+    IDiskImage& image,
+    proto::FileOffset at,
+    std::span<std::byte> dst
+) {
+    while (!dst.empty()) {
+        const auto n = image.read_at(at, dst);
         if (!n)
             return std::unexpected(n.error());
         if (n->empty())
-            return std::unexpected(Error{Errc::short_read, ERR_SITE(), got.detail()});
-        got += proto::FileSize::of(*n);
+            return std::unexpected(at.refusal(Errc::short_read, ERR_SITE()));
+        at += proto::FileSize::of(*n);
+        dst = n->past_in(dst);
     }
-    return bytes;
+    return {};
+}
+
+[[nodiscard]] Ex<void> write_all(
+    IDiskImage& image,
+    proto::FileOffset at,
+    std::span<const std::byte> src
+) {
+    while (!src.empty()) {
+        const auto n = image.write_at(at, src);
+        if (!n)
+            return std::unexpected(n.error());
+        if (n->empty())
+            return std::unexpected(at.refusal(Errc::short_write, ERR_SITE()));
+        at += proto::FileSize::of(*n);
+        src = n->past_in(src);
+    }
+    return {};
 }
 
 [[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_disk_image(
@@ -126,6 +163,21 @@ Ex<std::vector<std::byte>> read_whole(IDiskImage& image) {
     return bind_disk_image(card.open(path, OpenMode::ReadWrite), path, rows, OpenMode::ReadWrite);
 }
 
+[[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_disk_image_as_permitted(
+    const Vfs& vfs,
+    CardWriter& card,
+    std::string_view path,
+    std::span<const DiskFormatRow> rows
+) {
+    if (vfs.probe().write_protected(path))
+        return open_disk_image(vfs, path, rows, OpenMode::Read);
+    auto image = open_disk_image(card, path, rows);
+    if (image)
+        return image;
+    auto read_only = open_disk_image(vfs, path, rows, OpenMode::Read);
+    return read_only ? std::move(read_only) : std::move(image);
+}
+
 namespace {
 
 [[nodiscard]] proto::FileSize sector_image_bytes(proto::FileSize size) noexcept {
@@ -133,12 +185,9 @@ namespace {
     return size.min(gcr::SectorMap::kSector.bytes_of(map.sectors()));
 }
 
-[[nodiscard]] Ex<std::vector<std::byte>> read_prefix(IFile& file, proto::FileSize want) {
+[[nodiscard]] std::vector<std::byte> read_prefix(IFile& file, proto::FileSize want) {
     std::vector<std::byte> bytes = want.zeroed<std::vector<std::byte>>();
-    auto got = file.read_prefix_at(proto::kFileStart, std::span<std::byte>{bytes});
-    if (!got)
-        return std::unexpected(got.error());
-    bytes.resize(infra::affine::first(std::span<std::byte>{bytes}, *got).size());
+    file.read_prefix_at(proto::kFileStart, std::span<std::byte>{bytes}).resize_in(bytes);
     return bytes;
 }
 
@@ -157,14 +206,10 @@ namespace {
     if (!pick)
         return std::unexpected(pick.error());
     switch (pick->row.codec) {
-        case DiskCodec::GcrSectors: {
-            auto sectors = read_prefix(**file, sector_image_bytes(pick->size));
-            if (!sectors)
-                return std::unexpected(sectors.error());
+        case DiskCodec::GcrSectors:
             return std::unique_ptr<IMirrorSource>{
-                new SectorMirror{pick->size, std::move(*sectors)}
+                new SectorMirror{pick->size, read_prefix(**file, sector_image_bytes(pick->size))}
             };
-        }
         case DiskCodec::GcrTracks:
 
             if (pick->size > room)
@@ -176,10 +221,8 @@ namespace {
         case DiskCodec::T64: {
             if (pick->size > t64::kMostTapeBytes)
                 return std::unexpected(pick->size.refusal(Errc::bad_format, ERR_SITE()));
-            auto tape = read_prefix(**file, pick->size);
-            if (!tape)
-                return std::unexpected(tape.error());
-            std::optional<std::vector<std::byte>> disk = t64::to_d64(*tape);
+            const std::vector<std::byte> tape = read_prefix(**file, pick->size);
+            std::optional<std::vector<std::byte>> disk = t64::to_d64(tape);
             if (!disk)
                 return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
             const proto::FileSize size = proto::FileSize::of(std::span<const std::byte>{*disk});
@@ -187,11 +230,15 @@ namespace {
         }
         case DiskCodec::Raw:
         case DiskCodec::Nib:
+        case DiskCodec::NibProDos:
         case DiskCodec::Woz525:
         case DiskCodec::Woz35:
         case DiskCodec::ProDosBlocks:
         case DiskCodec::Atx:
         case DiskCodec::Adf:
+        case DiskCodec::TrdScl:
+        case DiskCodec::TrdFdi:
+        case DiskCodec::TrdUdi:
         case DiskCodec::kCount:
             return std::unique_ptr<IMirrorSource>{};
     }

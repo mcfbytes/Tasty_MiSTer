@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "svc/image_field.h"
+#include "svc/payload_window_image.h"
 
 namespace mister::svc {
 namespace {
@@ -52,27 +53,20 @@ std::optional<Dc42Image::Header> Dc42Image::Header::probe(
     return Header{.data = data};
 }
 
-Ex<std::unique_ptr<IDiskImage>> Dc42Image::open(
-    std::unique_ptr<IDiskImage> file,
-    PayloadReach reach
-) {
+Ex<std::unique_ptr<IDiskImage>> Dc42Image::open(std::unique_ptr<IDiskImage> file) {
     TASTY_SEAT_BODY(Dc42Image);
     std::array<std::byte, kHeaderBytes.file_word<std::size_t>()> head{};
     auto got = file->read_at(proto::kFileStart, head);
     if (!got)
         return std::unexpected(got.error());
-    const proto::FileSize size = file->size();
     const std::optional<Header> h = Header::probe(
         got->first_in(std::span<const std::byte>(head)),
-        size
+        file->size()
     );
     if (!h)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-
-    const proto::FileSize extent = reach == PayloadReach::Declared ? h->data
-                                                                   : kPayload.remaining_in(size);
     return std::unique_ptr<IDiskImage>{
-        std::make_unique<PayloadWindowImage>(std::move(file), kPayload, extent)
+        std::make_unique<PayloadWindowImage>(std::move(file), kPayload, h->data)
     };
 }
 

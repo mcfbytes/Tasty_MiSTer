@@ -9,7 +9,7 @@
 #include "app/hd/page_description.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
 #include "ui/options_view.h"
 #include "ui/osd_renderer.h"
 
@@ -36,11 +36,11 @@ public:
     MenuMask mask() const override;
     void set_selection(RowIndex i) override;
     RowIndex selection() const override;
-
-    RowIndex first_row() const noexcept;
     bool empty() const override;
 
 private:
+    friend struct ClassicOptionsViewTestAccess;
+
     [[nodiscard]] proto::FieldValue status_field(proto::BitField b) const;
     [[nodiscard]] std::string compose(const OptionItem& it) const;
 

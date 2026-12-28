@@ -12,6 +12,7 @@
 #include "app/hd/hd_theme.h"
 #include "app/hd/hd_themes.h"
 #include "app/log_clock.h"
+#include "hal/fpga_memory.h"
 #include "hal/scaler_buffers.h"
 
 namespace mister::app::hd {
@@ -22,6 +23,20 @@ namespace {
     os::RawMonotonicClock::time_point to
 ) noexcept {
     return us_of(to - from);
+}
+
+[[nodiscard]] HdOsdStatus::SlotsMapping slots_mapping_of(
+    hal::FpgaMemory::Mapping mapping
+) noexcept {
+    switch (mapping) {
+        case hal::FpgaMemory::Mapping::DevMem:
+            return HdOsdStatus::SlotsMapping::DevMem;
+        case hal::FpgaMemory::Mapping::Uio:
+            return HdOsdStatus::SlotsMapping::Uio;
+        case hal::FpgaMemory::Mapping::Fbdev:
+            break;
+    }
+    return HdOsdStatus::SlotsMapping::Fbdev;
 }
 
 }
@@ -79,7 +94,7 @@ void HdRenderer::begin() noexcept {
     st_ = {};
     st_.fps = pacer_.fps();
     if (slots_)
-        st_.slots_map = slots_->mapping();
+        st_.slots_map = slots_mapping_of(slots_->mapping());
     st_.scaler_uio = scaler_uio_;
     if (raster_() || driver_.samplable()) {
         driver_.open(theme_);

@@ -8,8 +8,8 @@
 #include <string_view>
 
 #include "cores/tas/bk2_column.h"
+#include "cores/tas/i_movie_format.h"
 #include "cores/tas/movie_archive.h"
-#include "cores/tas/movie_codec.h"
 #include "cores/types.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"

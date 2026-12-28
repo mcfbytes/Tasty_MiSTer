@@ -6,11 +6,11 @@
 #include <span>
 #include <string_view>
 
-#include "app/core_name.h"
 #include "app/event_sink.h"
 #include "app/load_window_map.h"
 #include "app/path_text.h"
 #include "app/save_state_facts.h"
+#include "cores/core_folders.h"
 #include "cores/registry.h"
 #include "cores/save_copy_level.h"
 #include "hal/fpga_aperture.h"
@@ -24,7 +24,7 @@
 #include "infra/seat_owner_io.h"
 #include "infra/seat_owner_ui.h"
 #include "infra/xthread/telemetry.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "proto/save_state_decl.h"
 #include "proto/link/savestate_engine.h"
@@ -53,18 +53,20 @@ public:
     struct Ask {
         TASTY_SEAT_EXEMPT(component);
         proto::SaveStateDecl decl{};
-        CoreName core_name{};
+        cores::FolderName folder{};
+        cores::FolderName former{};
         PathText rom_path{};
         cores::LoadHint load_hint = cores::LoadHint::None;
         proto::ActKey act{};
     };
 
-    using AskInbox = xthread::Inbox<Ask, 2>;
+    using AskInbox = xthread::Inbox<Ask, 2, xthread::EventFdKick, SeatTag::Main, SeatTag::Ui>;
 
     struct PrimeOrder {
         TASTY_SEAT_MEDIATOR(Any, Any);
         proto::SaveStateDecl decl{};
-        CoreName core_name{};
+        cores::FolderName folder{};
+        cores::FolderName former{};
         PathText rom_path{};
         cores::LoadHint load_hint = cores::LoadHint::None;
         bool ok = false;
@@ -84,7 +86,7 @@ public:
         ILoadWindowMap<seat_owner::Ui>& ui_map;
         hal::FpgaAperture aperture;
         const os::IClock& clock;
-        xthread::WakeFlag& io_wake;
+        xthread::WakeRef<SeatTag::Io> io_wake;
         infra::OptRef<IEventSink> toast{};
     };
 

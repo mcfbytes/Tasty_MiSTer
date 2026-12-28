@@ -46,9 +46,11 @@
 #include "cores/manifests/c64.h"
 
 #include "cores/manifests/zx81.h"
+#include "cores/manifests/msx.h"
 #include "cores/manifests/amstrad.h"
 #include "hal/board_apertures.h"
 #include "infra/ascii.h"
+#include "proto/autosave_policy.h"
 #include "proto/disk_protocol_row.h"
 #include "infra/indexed_array.h"
 
@@ -140,11 +142,16 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
     {.profile = manifests::kMacLc,
      .make = &manifests::make_maclc,
      .slot_servants = manifests::kMacLcSlotServants},
+    {.profile = manifests::kMacPlus, .make = &make_generic},
+    {.profile = manifests::kMacQuadra800, .make = &make_generic},
     {.profile = manifests::kZx81,
      .make = &make_generic,
      .make_sidecar = &manifests::make_zx81_sidecars},
     {.profile = manifests::kAmstrad, .make = &make_generic},
-    {.profile = manifests::kC128, .make = &make_generic},
+    {.profile = manifests::kC128,
+     .make = &manifests::make_c128,
+     .make_loader = &manifests::make_c64_loader,
+     .own_row_under_manifest = true},
 
     {.profile = mra::kArcadeProfile,
      .make = &mra::make_arcade,
@@ -168,6 +175,9 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
      .make_loader = &manifests::make_c64_loader},
     {.profile = manifests::kAppleII, .make = &make_generic},
     {.profile = manifests::kAppleIIgs, .make = &make_generic},
+    {.profile = manifests::kMsx,
+     .make = &manifests::make_msx,
+     .mailbox_servant = manifests::kMsxServant},
 });
 
 consteval bool every_row_makes_a_core() {
@@ -380,7 +390,11 @@ consteval bool mailbox_rows_name_their_servants() {
             return false;
         if (s.declared() == (s.id == ServantId::None) || !in_servant_set(s.id))
             return false;
+        if (s.declared() && (s.tie == ServantTie::Companion) != (f.make_companion != nullptr))
+            return false;
         if (f.make_companion != nullptr && !s.declared())
+            return false;
+        if (s.save_owners && (s.tie == ServantTie::Companion || s.save_owners->file_of == nullptr))
             return false;
         for (std::size_t j = i + 1; j < kCoreTable.size(); ++j) {
             const MailboxServantRow& o = kCoreTable[j].mailbox_servant;
@@ -394,7 +408,9 @@ consteval bool mailbox_rows_name_their_servants() {
 static_assert(
     mailbox_rows_name_their_servants(),
     "a row grants Mailbox exactly when it declares a mailbox servant under an id of "
-    "the set; a companion's row declares one; one id has one factory"
+    "the set; a companion's row declares one, tied to it, and a servant of the machine "
+    "or of the core has no companion; only such a servant's core names its own saves, each "
+    "by a function; one id has one factory"
 );
 
 consteval bool kinds_are_the_rows() {
@@ -421,14 +437,14 @@ consteval bool doc_census_keys_are_the_service_rows() {
         const std::size_t want = f.profile.services.empty() ? 0u : 1u;
         std::size_t hits = 0;
         for (const DocCensus& d : kDocCensus)
-            hits += (&d.profile == &f.profile) ? 1u : 0u;
+            hits += (d.kind == f.profile.kind) ? 1u : 0u;
         if (hits != want)
             return false;
     }
     for (const DocCensus& d : kDocCensus) {
         std::size_t hits = 0;
         for (const CoreFactory& f : kCoreTable)
-            hits += (&f.profile == &d.profile) ? 1u : 0u;
+            hits += (f.profile.kind == d.kind) ? 1u : 0u;
         if (hits != 1)
             return false;
     }
@@ -452,7 +468,7 @@ consteval bool doc_census_content_is_the_service_rows() {
         if (f.profile.services.empty())
             continue;
         for (const DocCensus& d : kDocCensus) {
-            if (&d.profile != &f.profile)
+            if (d.kind != f.profile.kind)
                 continue;
             if (d.rows.size() != f.profile.services.size())
                 return false;
@@ -624,6 +640,23 @@ consteval bool no_row_defaults_to_a_disc() {
 }
 
 static_assert(no_row_defaults_to_a_disc(), "no row's undeclared_role may be Disc");
+
+consteval bool servant_roles_have_a_machine_servant() {
+    for (const CoreFactory& f : kCoreTable) {
+        bool names_servant = f.profile.undeclared_role == SlotRole::Servant;
+        for (const FileSlot& s : f.profile.slots)
+            names_servant = names_servant || s.role == SlotRole::Servant;
+        const MailboxServantRow& servant = f.mailbox_servant;
+        if (names_servant && (!servant.declared() || servant.tie != ServantTie::Machine))
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    servant_roles_have_a_machine_servant(),
+    "a slot of role Servant sits on a row whose own servant the machine attaches"
+);
 
 consteval bool caps_slots_route_alike_under_a_manifest() {
     for (const CoreFactory& f : kCoreTable) {
@@ -810,6 +843,25 @@ static_assert(
     "a profile's blank_save.fill is std::byte{0x00} or BlankSaveSpec::kErased"
 );
 
+consteval bool save_labels_open_a_volume() {
+    for (const CoreFactory& f : kCoreTable) {
+        const svc::BlankSaveSpec& b = f.profile.blank_save;
+        if (b.label.empty() != b.volume.empty())
+            return false;
+        if (!b.label.fits_in(b.header) || b.label > svc::kMaxSaveLabel)
+            return false;
+        if (b.volume > proto::kStagedSaveMaxBytes)
+            return false;
+    }
+    return true;
+}
+
+static_assert(
+    save_labels_open_a_volume(),
+    "a blank_save label fits its header and the keeper's read buffer, and comes with the "
+    "size of the volume it opens, one a stage can hold"
+);
+
 consteval std::size_t boot_buffers_of(std::span<const BootAsset> rows) {
     std::size_t outside = 0;
     bool group0 = false;
@@ -821,7 +873,7 @@ consteval std::size_t boot_buffers_of(std::span<const BootAsset> rows) {
 }
 
 consteval BootAsset row_in(BootGroup group) {
-    return BootAsset{.name = {}, .where = {}, .group = group};
+    return BootAsset{.name = {}, .group = group};
 }
 
 constexpr BootAsset kTwoLayeredRows[] = {
@@ -878,23 +930,23 @@ static_assert(
     "a Chain row's own chain aside"
 );
 
-consteval bool no_manifest_row_anchors_core_home() {
-    const auto anchored = [](std::span<const BootAsset> rows) consteval {
-        for (const BootAsset& r : rows)
-            if (r.anchor == AssetAnchor::CoreHome)
-                return true;
-        return false;
-    };
-    for (const CoreFactory& f : kCoreTable)
-        if (anchored(f.profile.boot_assets)
-            || (!declares_its_chain(f.profile) && anchored(f.profile.start_assets)))
-            return false;
+consteval bool fixed_homes_are_the_cd_home() {
+    for (const CoreFactory& f : kCoreTable) {
+        for (const BootAsset& r : f.profile.start_assets)
+            if (!r.subdir.empty())
+                return false;
+        for (const BootAsset& r : f.profile.boot_assets)
+            if (!r.subdir.empty()
+                && (r.anchor != AssetAnchor::CoreHome || r.subdir != f.profile.host.cue_browse_dir))
+                return false;
+    }
     return true;
 }
 
 static_assert(
-    no_manifest_row_anchors_core_home(),
-    "AssetAnchor::CoreHome is the start chain's alone; no ladder can resolve it"
+    fixed_homes_are_the_cd_home(),
+    "only a CD BIOS row names a fixed home, the one its CUE browser opens; every other "
+    "file is in the session's home"
 );
 
 consteval bool chain_rows_are_well_formed() {
@@ -1059,7 +1111,10 @@ consteval bool staging_rows_declare_a_ladder() {
         const bool laddered = staged || ladder_rows(f.profile.slots) != 0;
         if (laddered != f.has_ladder())
             return false;
-        if (f.profile.reset.ladders != (!staged && laddered))
+        const bool resets = f.profile.reset.ladders;
+        if (resets && !laddered)
+            return false;
+        if (!staged && laddered && !resets)
             return false;
     }
     return true;
@@ -1068,8 +1123,8 @@ consteval bool staging_rows_declare_a_ladder() {
 static_assert(
     staging_rows_declare_a_ladder(),
     "a CoreProfile with a staging order or a Ladder slot names the ladder that runs "
-    "beside it, a profile with neither names none, and only a Ladder-slot row resets "
-    "through it"
+    "beside it, a profile with neither names none; a Ladder-slot row resets through it, "
+    "and a staged row may"
 );
 
 consteval bool host_served_drives_own_the_block_service() {
@@ -1262,6 +1317,8 @@ proto::FileSize largest_declared_save() noexcept {
     LoadHint hint
 ) {
     if (hint == LoadHint::XmlManifest) {
+        if (const auto own = find_core(conf_str_name); own && own->own_row_under_manifest)
+            return own;
         for (const CoreFactory& f : kCoreTable) {
             if (f.manifest_doc)
                 return infra::OptRef<const CoreFactory>{f};

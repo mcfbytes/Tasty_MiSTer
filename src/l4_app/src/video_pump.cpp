@@ -72,7 +72,7 @@ VideoPump::VideoPump(
       seat_(clock, board, i2c, hdmi_int),
       wire_(VideoWire::Wiring{.link_tx = wiring.link_tx, .replies = wiring.replies}),
       audio_(vfs, wire_, wiring.writes),
-      composer_({wire_, audio_, clock_, output_, sends_filters_}),
+      composer_({wire_, audio_, clock_, wiring.cells.prelude, output_, sends_filters_}),
       filters_({.vfs = vfs, .wire = wire_, .composer = composer_, .writes = wiring.writes}),
       places_({.vfs = vfs, .wire = wire_, .composer = composer_, .writes = wiring.writes}),
       video_(
@@ -84,6 +84,7 @@ VideoPump::VideoPump(
           },
           seat_.io()
       ),
+      cells_(wiring.cells),
       activity_(wiring.activity),
       gates_cell_(wiring.gates),
       video_ini_cell_(wiring.video_ini),
@@ -145,7 +146,7 @@ VideoFilterDesk::LoadInputs VideoPump::filter_inputs(std::string_view core) cons
         .preset_default = ini_.preset_default,
         .shmask_default = ini_.shmask_default,
         .shmask_mode_default = ini_.shmask_mode_default,
-        .direct_video = ini_.direct_video
+        .direct_video = ini_.direct_video_asked
     };
 }
 
@@ -215,19 +216,22 @@ bool VideoPump::take_video_mode(std::string_view spec) noexcept {
 
 void VideoPump::on_core_loaded(const VideoLoadIdentity& id, bool front_end) {
     set_core_name(id.core);
-    set_spd_identity(id.home, id.rotation);
-    arm_load_edge(front_end, id.places_picture);
+    set_spd_identity(id.spd.view(), id.rotation);
+    set_home_name(id.home);
+    arm_load_edge(id, front_end);
 }
 
-void VideoPump::arm_load_edge(bool front_end, bool places_picture) {
+void VideoPump::arm_load_edge(const VideoLoadIdentity& id, bool front_end) {
     const PublishOnExit publish_on_exit{this};
     i2c_held_ = false;
+    staged_.reset();
     stats_.edges.add();
 
     load_ = LoadEdge{};
     load_.pending = true;
     load_.filters_pending = true;
     load_.front_end = front_end;
+    load_.may_show_framebuffer = id.shows_own_framebuffer;
     load_.geo_gen_seen = video_->resolution_generation();
     if (pixel_clock_cell_)
         load_.clock = pixel_clock_cell_->sample().value;
@@ -236,7 +240,7 @@ void VideoPump::arm_load_edge(bool front_end, bool places_picture) {
     scaling_.on_load_edge();
     composer_.arm(front_end);
     filters_.on_load_edge();
-    places_.on_load_edge(places_picture);
+    places_.on_load_edge(id.places_picture);
     seat_.on_core_loaded(seat_host());
     video_->reset_resolution_gate();
     publish_scaling_policy();
@@ -275,11 +279,15 @@ void VideoPump::serve() noexcept {
         places_.on_geometry_edge();
         publish_core_mode();
         compose_yc();
-        service_family_switch();
+        const bool moved = move_core_framebuffer_();
+        if (!moved)
+            service_family_switch();
         scaling_.note_overflow(video_->info().picture());
 
-        if (spd_form_ == svc::video::SpdForm::Dv1 || spd_form_ == svc::video::SpdForm::Dv1Menu) {
-            take_edge(seat_.update_spd(spd_inputs(), video_->info()));
+        if (!moved
+            && (spd_form_ == svc::video::SpdForm::Dv1
+                || spd_form_ == svc::video::SpdForm::Dv1Menu)) {
+            resend_spd_();
         }
     }
     follow_video_ini();
@@ -310,7 +318,7 @@ void VideoPump::serve() noexcept {
 void VideoPump::publish_monitoring() noexcept {
     Adv7513Seat::apply(seat_.report(), stats_);
     stats_.i2c_bus = seat_.probe().bus.value_or(kI2cBusNeverAcked);
-    stats_cell_.publish(stats_);
+    cells_.stats.publish(stats_);
 
     GeometryRecord g{};
     const svc::video::VideoSample& s = video_->info();
@@ -322,7 +330,7 @@ void VideoPump::publish_monitoring() noexcept {
     g.height = s.active.height;
     g.rate = FrameTicks::plausible(s.vtime);
     g.core_seq = wire_.sampled_core_seq();
-    geo_cell_.publish(g);
+    cells_.geometry.publish(g);
 }
 
 VideoModes VideoPump::video_modes() const noexcept {
@@ -343,6 +351,8 @@ VideoModes VideoPump::video_modes() const noexcept {
 void VideoPump::publish_scaling_policy() noexcept {
     svc::video::ScalingPolicy policy = scaling_.policy(load_.front_end);
     policy.place = place_sent_ = places_.poll();
+    policy.fb_par_every_pass = load_.may_show_framebuffer && ini_.direct_video_asked;
+    policy.direct_video_held_off = load_.core_framebuffer;
     wire_.publish_policy(policy);
 }
 
@@ -389,6 +399,10 @@ void VideoPump::set_core_name(std::string_view name) noexcept {
     (void)core_name_.assign(name);
 }
 
+void VideoPump::set_home_name(std::string_view name) noexcept {
+    (void)home_name_.assign(name);
+}
+
 void VideoPump::set_spd_identity(std::string_view name, proto::RotationDir dir) noexcept {
     (void)spd_name_.assign(name);
     spd_dir_ = dir;
@@ -404,11 +418,26 @@ void VideoPump::note_menu_present(bool present) noexcept {
     if (i2c_held_)
         return;
     const PublishOnExit publish_on_exit{this};
-    take_edge(seat_.update_spd(spd_inputs(), video_->info()));
+    resend_spd_();
 }
 
 Adv7513Seat::Spd VideoPump::spd_inputs() const noexcept {
-    return Adv7513Seat::Spd{spd_name_.view(), spd_form_, spd_dir_, menu_present_};
+
+    const proto::RotationDir dir = load_.core_framebuffer ? proto::RotationDir::None : spd_dir_;
+    return Adv7513Seat::Spd{spd_name_.view(), spd_form_, dir, menu_present_};
+}
+
+std::optional<svc::video::VideoSample> VideoPump::spd_sample_() const {
+    if (!load_.core_framebuffer)
+        return video_->info();
+    if (!load_.programmed)
+        return std::nullopt;
+    return svc::video::output_spd_sample(*load_.programmed);
+}
+
+void VideoPump::resend_spd_() {
+    if (const auto sample = spd_sample_())
+        take_edge(seat_.update_spd(spd_inputs(), *sample));
 }
 
 void VideoPump::note_i2c(I2cOutcome o) noexcept {
@@ -456,7 +485,9 @@ void VideoPump::load_spec_from_ini() {
 
 void VideoPump::project_video_ini() {
     const svc::ConfigSnapshot& in_force = video_ini_body_.cfg;
-    ini_ = parse_video_ini(in_force, ini_force_);
+    VideoIni::Force force = ini_force_;
+    force.core_framebuffer = load_.core_framebuffer;
+    ini_ = parse_video_ini(in_force, force);
     scaling_.set_vscale(ini_.vscale_mode, ini_.vscale_border);
     afilter_default_ = in_force.afilter_default();
     idle_.set_timeout_minutes(in_force.hdmi_off());
@@ -490,16 +521,19 @@ void VideoPump::follow_video_ini() {
     if (!before.same_followers(ini_))
         send_picture();
     publish_scaling_policy();
+
+    if (move_core_framebuffer_())
+        return;
     if (before.same_output(ini_) && spec_before == spec_.view())
         return;
     reapply_live();
 }
 
 void VideoPump::reapply_live() {
-    const svc::video::SpdForm form = svc::video::spd_form(ini_.direct_video, ini_.spd_quirk);
+    const svc::video::SpdForm form = svc::video::spd_form(ini_.direct_video_asked, ini_.spd_quirk);
     if (form != spd_form_) {
         spd_form_ = form;
-        take_edge(seat_.update_spd(spd_inputs(), video_->info()));
+        resend_spd_();
     }
     if (output_ == hal::OutputKind::Fixed)
         return;
@@ -508,6 +542,7 @@ void VideoPump::reapply_live() {
     if (load_.geo_edges != infra::Tally{}
         && !load_.front_end
         && !load_.clock_fixed()
+        && !load_.core_framebuffer
         && (ini_.vsync_adjust != VsyncAdjust::Off
             || svc::video::video_timing::adjusts_resolution(scaling_.vscale_mode()))) {
         service_family_switch();
@@ -555,22 +590,53 @@ Ex<void> VideoPump::apply_now() {
             load_filters();
         places_.load(
             {.core = core_name_.view(),
-             .home = spd_name_.view(),
+             .home = home_name_.view(),
              .shared_folder = video_ini_body_.cfg.shared_folder()}
         );
     }
 
-    spd_form_ = svc::video::spd_form(ini_.direct_video, ini_.spd_quirk);
+    spd_form_ = svc::video::spd_form(ini_.direct_video_asked, ini_.spd_quirk);
 
-    take_edge(seat_.configure(seat_host(), init_options(), spd_inputs(), video_->info()));
+    const bool moved = std::exchange(load_.framebuffer_moved, false);
+    const std::optional<svc::video::VideoSample> picture = spd_sample_();
+    Adv7513Seat::Spd spd = spd_inputs();
+    if (moved || !picture)
+        spd.form = svc::video::SpdForm::None;
+
+    take_edge(seat_.configure(seat_host(), init_options(), spd, picture.value_or(video_->info())));
     send_picture();
 
     if (display_id_cell_)
         ensure_edid_read();
 
-    if (output_ == hal::OutputKind::Fixed)
-        return {};
-    return apply_family(resolve_families().of(svc::video::VmodeFamily::Default), 0.0);
+    const Ex<void> applied = output_ == hal::OutputKind::Fixed
+        ? Ex<void>{}
+        : apply_family(resolve_families().of(svc::video::VmodeFamily::Default), 0.0);
+    if (moved) {
+        if (applied) {
+            resend_spd_();
+
+            composer_.owe_scaling_pair();
+        }
+        video_->request_force_sample();
+    }
+    return applied;
+}
+
+bool VideoPump::move_core_framebuffer_() {
+    const svc::video::VideoSample& s = video_->info();
+    const bool showing = load_.may_show_framebuffer
+        && ini_.direct_video_asked
+        && (s.hps_fb() ? load_.core_framebuffer : s.fb_en());
+    if (showing == load_.core_framebuffer)
+        return false;
+    load_.core_framebuffer = showing;
+    load_.framebuffer_moved = true;
+    load_.pending = true;
+    project_video_ini();
+    seat_.owe_init();
+    publish_scaling_policy();
+    return true;
 }
 
 const ModeResolver::Families& VideoPump::resolve_families() {
@@ -609,7 +675,8 @@ void VideoPump::service_family_switch() {
     if (!load_.families
         || load_.front_end
         || output_ == hal::OutputKind::Fixed
-        || load_.clock_fixed())
+        || load_.clock_fixed()
+        || load_.core_framebuffer)
         return;
     const ModeResolver::Families& fams = *load_.families;
     const bool by_resolution = vt::adjusts_resolution(scaling_.vscale_mode());
@@ -654,6 +721,9 @@ void VideoPump::service_family_switch() {
             shape = held;
             const auto exact = hal::PixelClockMhz::of(*est);
             shape.fpix_mhz = lock && exact ? held_scanrate_clock(shape.mode, *exact).mhz() : *est;
+
+            if (!lock && ini_.vsync_adjust == VsyncAdjust::LowLag)
+                shape = with_trim_room_(shape, vtime);
         }
 
         shape.keep_buffered = ini_.scanrate_lock
@@ -676,6 +746,23 @@ hal::PixelClockMhz VideoPump::held_scanrate_clock(
     if (!table)
         return exact;
     return pixel_pll_.held_scanrate_clock({.table = *table, .exact = exact});
+}
+
+VideoPump::ModeShape VideoPump::with_trim_room_(
+    const ModeShape& shape,
+    svc::video::FabricTicks vtime
+) const {
+    const auto wanted = hal::PixelClockMhz::of(shape.fpix_mhz);
+    if (!wanted || pixel_pll_.trim_room(*wanted) != hal::TrimRoom::WholeMultiplier)
+        return shape;
+    const auto padded = svc::video::video_timing::pad_for_trim(shape.mode, vtime, pixel_pll_);
+    if (!padded)
+        return shape;
+    ModeShape out = shape;
+    out.mode = padded->mode;
+    out.fpix_mhz = padded->clock.mhz();
+    out.reshaped = true;
+    return out;
 }
 
 Ex<void> VideoPump::apply_family(const FamilyMode& fm, double fpix_mhz) {
@@ -726,6 +813,7 @@ Ex<void> VideoPump::apply_shaped(const FamilyMode& fm, const ModeShape& shape) {
         return r;
     }
     stats_.applies.add();
+    load_.programmed = shape.mode;
     load_.vrr.note_applied(vrr);
     output_lock_ = ini_.vsync_adjust == VsyncAdjust::LowLag && shape.fpix_mhz > 0.0
         ? OutputLock::Locked

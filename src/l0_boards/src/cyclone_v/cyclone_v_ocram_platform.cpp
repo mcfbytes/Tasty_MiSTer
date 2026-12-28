@@ -39,12 +39,12 @@ void OcramPlatform::prepare_for_host_stores() {
     clear_ecc_flags();
 }
 
-void OcramPlatform::disarm_warm_boot() {
+void OcramPlatform::disarm_warm_boot() const {
     TASTY_SEAT_BODY(OcramPlatform);
     sys_.write(SysMgr::Reg::WarmRamGrpEnable, hal::RegWord{0u});
 }
 
-void OcramPlatform::clear_ecc_flags() {
+void OcramPlatform::clear_ecc_flags() const {
     TASTY_SEAT_BODY(OcramPlatform);
     sys_.write(SysMgr::Reg::EccGrpOcram, hal::RegWord{SysMgr::kOcramEccFlags});
 }

@@ -37,8 +37,13 @@ public:
 
     [[nodiscard]] StreamLoadKind kind() const noexcept { return kind_; }
 
-    void close(infra::OptRef<IStreamLoad> live, proto::FileSize bytes, svc::Crc32 crc) noexcept;
-    void cut(infra::OptRef<IStreamLoad> live) noexcept;
+    void close(
+        proto::link::Wire& wire,
+        infra::OptRef<IStreamLoad> live,
+        proto::FileSize bytes,
+        svc::Crc32 crc
+    ) noexcept;
+    void cut(proto::link::Wire& wire, infra::OptRef<IStreamLoad> live) noexcept;
 
 private:
     OffLinkWindow(

@@ -11,13 +11,13 @@
 #include "hal/spi_transport.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
-#include "proto/reset_fence.h"
 #include "proto/rtc_image.h"
 #include "proto/session_terms.h"
 #include "proto/status_bit.h"
 #include "proto/status_edit.h"
 #include "proto/link/frame_route.h"
 #include "proto/link/status_register.h"
+#include "proto/link/wire.h"
 #include "proto/status_word.h"
 #include "proto/types.h"
 #include "infra/seat.h"
@@ -41,56 +41,57 @@ class CoreSession {
 
 public:
     [[nodiscard]] static CoreSession detached(
-        hal::ISpiTransport& link,
         hal::ICoreSignals& signals,
-        IResetFence* fence = nullptr,
         infra::OptRef<FrameRoute> frames = {}
     ) {
-        return CoreSession(link, signals, fence, frames);
+        return CoreSession(signals, frames);
     }
 
     [[nodiscard]] static CoreSession adopted(
-        hal::ISpiTransport& link,
         hal::ICoreSignals& signals,
         MemSizeCookie cookie,
-        IResetFence* fence = nullptr,
         infra::OptRef<FrameRoute> frames = {}
     ) {
-        return CoreSession(link, signals, cookie, fence, frames);
+        return CoreSession(signals, cookie, frames);
     }
 
     SessionPhase phase() const noexcept { return phase_; }
 
     [[nodiscard]] bool negotiating() const noexcept;
 
-    [[nodiscard]] Ex<CoreType> accept_identity(const Ex<hal::CoreTypeByte>& id);
+    [[nodiscard]] Ex<CoreType> accept_identity(Wire& wire, const Ex<hal::CoreTypeByte>& id);
 
-    [[nodiscard]] Ex<void> configure_after_identity();
+    [[nodiscard]] Ex<void> configure_after_identity(Wire& wire);
 
-    [[nodiscard]] Ex<bool> settle_configure();
+    [[nodiscard]] Ex<bool> settle_configure(Wire& wire);
 
     [[nodiscard]] bool configure_posted() const noexcept {
         return memsz_post_ != MemSizePost::None;
     }
 
-    void abandon_configure() noexcept;
+    void abandon_configure(Wire& wire) noexcept;
 
-    [[nodiscard]] Ex<void> set_memory_size(MemSizeCookie cookie);
+    [[nodiscard]] Ex<void> set_memory_size(Wire& wire, MemSizeCookie cookie);
 
-    [[nodiscard]] Ex<void> assert_reset();
+    [[nodiscard]] Ex<void> assert_reset(Wire& wire);
 
-    [[nodiscard]] Ex<void> accept_conf_str(const Ex<std::span<const std::uint8_t>>& body);
+    [[nodiscard]] Ex<void> accept_conf_str(
+        Wire& wire,
+        const Ex<std::span<const std::uint8_t>>& body
+    );
 
     [[nodiscard]] bool conf_str_window_open() const noexcept;
 
-    [[nodiscard]] Ex<void> load_saved_config();
+    [[nodiscard]] Ex<void> load_saved_config(Wire& wire);
 
-    [[nodiscard]] Ex<void> send_rtc_image(const RtcImage& image);
+    [[nodiscard]] Ex<void> send_rtc_image(Wire& wire, const RtcImage& image);
 
-    [[nodiscard]] Ex<void> release_reset();
+    [[nodiscard]] Ex<void> release_reset(Wire& wire);
 
-    void refuse() noexcept {
-        abandon_configure();
+    [[nodiscard]] Ex<void> run_held(Wire& wire);
+
+    void refuse(Wire& wire) noexcept {
+        abandon_configure(wire);
         (void)advance(SessionStep::Fatal);
     }
 
@@ -108,17 +109,17 @@ public:
 
     void stage(const StatusEdit& edit) noexcept;
 
-    [[nodiscard]] Ex<void> apply(const StatusEdit& edit);
+    [[nodiscard]] Ex<void> apply(Wire& wire, const StatusEdit& edit);
 
-    void post(const StatusEdit& edit) noexcept;
+    void post(Wire& wire, const StatusEdit& edit) noexcept;
 
     [[nodiscard]] infra::Tally deferred_bursts() const noexcept { return deferred_bursts_; }
 
-    [[nodiscard]] Ex<void> pulse(StatusBit bit);
+    [[nodiscard]] Ex<void> pulse(Wire& wire, StatusBit bit);
 
-    [[nodiscard]] Ex<void> adopt_from_core(const StatusWord& core);
+    [[nodiscard]] Ex<void> adopt_from_core(Wire& wire, const StatusWord& core);
 
-    [[nodiscard]] Ex<void> flush_owed();
+    [[nodiscard]] Ex<void> flush_owed(Wire& wire);
 
     static constexpr std::size_t kConfStrCap = 10240;
 
@@ -126,7 +127,7 @@ public:
 
     [[nodiscard]] bool suppress_status_wire() const noexcept { return suppress_status_wire_; }
 
-    [[nodiscard]] Ex<void> flush_status();
+    [[nodiscard]] Ex<void> flush_status(Wire& wire);
 
 private:
     enum class SessionStep : std::uint8_t {
@@ -144,36 +145,21 @@ private:
 
     enum class MemSizePost : std::uint8_t { None, Opcode, Cookie };
 
-    CoreSession(
-        hal::ISpiTransport& link,
-        hal::ICoreSignals& signals,
-        IResetFence* fence,
-        infra::OptRef<FrameRoute> frames
-    )
-        : link_(&link),
-          signals_(&signals),
-          frames_(frames) {
-        status_.fence_with(fence);
-    }
+    CoreSession(hal::ICoreSignals& signals, infra::OptRef<FrameRoute> frames)
+        : signals_(&signals),
+          frames_(frames) {}
 
-    CoreSession(
-        hal::ISpiTransport& link,
-        hal::ICoreSignals& signals,
-        MemSizeCookie cookie,
-        IResetFence* fence,
-        infra::OptRef<FrameRoute> frames
-    )
-        : link_(&link),
-          signals_(&signals),
+    CoreSession(hal::ICoreSignals& signals, MemSizeCookie cookie, infra::OptRef<FrameRoute> frames)
+        : signals_(&signals),
           frames_(frames),
           phase_(SessionPhase::Start),
-          cookie_(cookie) {
-        status_.fence_with(fence);
-    }
+          cookie_(cookie) {}
 
-    [[nodiscard]] Ex<void> fail(Error e);
+    [[nodiscard]] Ex<void> fail(Wire& wire, Error e);
 
-    [[nodiscard]] Ex<void> send_rtc_frames_(ILinkFrame& frame, const RtcImage& image);
+    void memsz_at_(Wire& wire, MemSizePost at) noexcept;
+
+    [[nodiscard]] Ex<void> send_rtc_frames_(Wire& wire, ILinkFrame& frame, const RtcImage& image);
 
     [[nodiscard]] bool can_advance_(SessionStep step) const noexcept;
 
@@ -192,7 +178,6 @@ private:
         return phase_ == SessionPhase::Identified && type_ == CoreType::EightBit;
     }
 
-    hal::ISpiTransport* link_;
     hal::ICoreSignals* signals_;
 
     infra::OptRef<FrameRoute> frames_{};

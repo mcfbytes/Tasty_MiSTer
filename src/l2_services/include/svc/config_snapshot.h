@@ -20,7 +20,6 @@
 #include "svc/bootcore_delay.h"
 #include "svc/config/menu_confirm.h"
 #include "svc/config/setting_number.h"
-#include "svc/config.h"
 #include "svc/types.h"
 
 namespace mister::svc {
@@ -152,6 +151,9 @@ struct ConfigValues {
     bool hd_high_contrast = false;
     bool hd_reduce_transparency = false;
     bool api = false;
+    bool screenshot_info = true;
+    bool remember_last_core = false;
+    std::uint8_t dpad_threshold = 50;
 
     std::uint8_t alt_ini = 0;
     bool second_pass_ran = false;
@@ -287,8 +289,13 @@ public:
 
     [[nodiscard]] constexpr bool fb_terminal() const noexcept { return values_.fb_terminal != 0; }
 
-    [[nodiscard]] constexpr proto::OsdRotation osd_rotation() const noexcept {
-        return proto::osd_rotation_of_ini(values_.osd_rotate);
+    [[nodiscard]] constexpr bool fb_terminal_crt() const noexcept {
+        constexpr std::uint8_t kCrt = 2;
+        return values_.fb_terminal == kCrt;
+    }
+
+    [[nodiscard]] constexpr proto::OsdRotate osd_rotate() const noexcept {
+        return proto::osd_rotate_of_ini(values_.osd_rotate);
     }
 
     [[nodiscard]] constexpr std::chrono::seconds osd_timeout() const noexcept {
@@ -658,6 +665,18 @@ public:
     }
 
     [[nodiscard]] constexpr bool api() const noexcept { return values_.api; }
+
+    [[nodiscard]] constexpr bool screenshot_info() const noexcept {
+        return values_.screenshot_info;
+    }
+
+    [[nodiscard]] constexpr bool remember_last_core() const noexcept {
+        return values_.remember_last_core;
+    }
+
+    [[nodiscard]] constexpr std::uint8_t dpad_threshold_ini() const noexcept {
+        return values_.dpad_threshold;
+    }
 
 private:
     friend class ConfigBuilder;

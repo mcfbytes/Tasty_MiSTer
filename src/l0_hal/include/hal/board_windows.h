@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
 #include <utility>
 
 #include "infra/xthread/claim_set.h"
@@ -22,11 +21,6 @@
 #include "infra/prelude.h"
 
 namespace mister::hal {
-
-struct WindowImage {
-    WindowId id;
-    std::span<std::uint32_t> words;
-};
 
 enum class FallbackNotice : std::uint8_t { Announce, Quiet };
 
@@ -78,11 +72,6 @@ private:
     friend struct BoardWindowsTestAccess;
 
     explicit BoardWindows(const BoardProfile& profile) : profile_(&profile) {}
-
-    [[nodiscard]] static Ex<BoardWindows> attach(
-        const BoardProfile& profile,
-        std::span<const WindowImage> images
-    );
 
     [[nodiscard]] Ex<reg::Block> lead_of(WindowId id, std::size_t need) const;
 

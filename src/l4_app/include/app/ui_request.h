@@ -9,6 +9,7 @@
 
 #include "app/core_scope.h"
 #include "app/core_name.h"
+#include "app/mgl_options.h"
 #include "app/xml_kind.h"
 #include "app/path_text.h"
 #include "app/services_view.h"
@@ -21,6 +22,7 @@
 #include "cores/types.h"
 #include "infra/fixed_str.h"
 #include "infra/message_sum.h"
+#include "infra/niche.h"
 #include "infra/seat.h"
 #include "os/tz_name.h"
 #include "proto/link_op.h"
@@ -36,6 +38,18 @@ enum class IniChoice : std::uint8_t;
 namespace mister::app {
 
 enum class OsdStyle : std::uint8_t { Classic = 0, Hd = 1 };
+
+struct ShownPickWord {
+    proto::FioIndexByte byte{};
+
+    struct NichePolicy {
+        [[nodiscard]] static constexpr ShownPickWord none() noexcept { return ShownPickWord{}; }
+
+        [[nodiscard]] static constexpr bool is_none(ShownPickWord word) noexcept {
+            return word.byte == proto::FioIndexByte{};
+        }
+    };
+};
 
 struct UiRequest {
     TASTY_SEAT_EXEMPT(component);
@@ -67,6 +81,7 @@ struct UiRequest {
         StopScript,
         SetNicLink,
         SetUart,
+        MglOptions,
         kCount,
     };
 
@@ -84,7 +99,8 @@ struct UiRequest {
         XmlKind named_by = XmlKind::Rbf;
         CoreName setname{};
         bool setname_same_dir = false;
-        std::byte pad_[3]{};
+        MglOptionsId options{};
+        std::byte pad_[2]{};
     };
 
     struct SaveConfig {
@@ -122,7 +138,8 @@ struct UiRequest {
     struct MountImage {
         static constexpr Kind kKind = Kind::MountImage;
         proto::IoIndex index{};
-        std::byte pad_{};
+
+        infra::Niche<ShownPickWord> shown_word{};
         CoreScope scope{};
         PathText path{};
     };
@@ -130,7 +147,8 @@ struct UiRequest {
     struct UnmountImage {
         static constexpr Kind kKind = Kind::UnmountImage;
         proto::IoIndex index{};
-        std::byte pad_{};
+
+        proto::FileRowKind row = proto::FileRowKind::Mount;
         CoreScope scope{};
     };
 
@@ -247,6 +265,13 @@ struct UiRequest {
         std::byte pad_[3]{};
     };
 
+    struct MglOptions {
+        static constexpr Kind kKind = Kind::MglOptions;
+        MglOptionsId id{};
+        std::byte pad_{};
+        MglOptionList list{};
+    };
+
     using Alternatives = std::tuple<
         LoadCore,
         SaveConfig,
@@ -274,7 +299,8 @@ struct UiRequest {
         RunScript,
         StopScript,
         SetNicLink,
-        SetUart>;
+        SetUart,
+        MglOptions>;
 
     Kind kind = Kind::LoadCore;
     std::byte pad_[3]{};

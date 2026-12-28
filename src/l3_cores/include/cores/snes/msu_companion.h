@@ -8,7 +8,6 @@
 #include "cores/companion_plan.h"
 #include "cores/loader.h"
 #include "cores/servant_id.h"
-#include "infra/path_text.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "svc/vfs.h"
@@ -34,9 +33,6 @@ public:
 
 private:
     const svc::Vfs& vfs_;
-
-    infra::PathText stem_{};
-    infra::PathText data_{};
 };
 
 }

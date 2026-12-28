@@ -3,6 +3,7 @@
 
 #include "uio_node.h"
 
+#include "hal/aperture_span.h"
 #include "hal/fact_field.h"
 #include "hal/fpga_memory.h"
 #include "hal/phys_region.h"
@@ -466,18 +467,36 @@ FpgaMemory FpgaMemory::borrow(std::span<std::byte> backing, PhysRegion r) {
     return mem;
 }
 
-std::span<std::byte> FpgaMemory::view(std::size_t off, std::size_t len) {
+std::byte* FpgaMemory::bounded_(infra::ByteOffset at, infra::ByteCount n) const {
     if (base_ == nullptr) {
-        fatal(region_.phys.refusal(Errc::mmap_failed, ERR_SITE()), "FpgaMemory::view unmapped");
+        fatal(region_.phys.refusal(Errc::mmap_failed, ERR_SITE()), "FpgaMemory: unmapped");
     }
-    const std::optional<os::MapLength> in = os::MapLength{off}.less(lead_);
-    if (!span_fits(off, len, region_.len) || !in) {
+    const std::optional<os::MapLength> in = os::MapLength{at.bytes()}.less(lead_);
+    if (!infra::affine::fits(at, n, infra::ByteCount{region_.len}) || !in) {
         fatal(
-            Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(off)},
-            "FpgaMemory::view out of range"
+            (at - infra::ByteOffset{}).refusal(Errc::slot_range, ERR_SITE()),
+            "FpgaMemory: out of range"
         );
     }
-    return {in->into(base_), len};
+    return in->into(base_);
+}
+
+std::span<std::byte> FpgaMemory::view(std::size_t off, std::size_t len) {
+    return {bounded_(infra::ByteOffset{off}, infra::ByteCount{len}), len};
+}
+
+ApertureSpan FpgaMemory::lend(infra::ByteOffset at, infra::ByteCount n) const {
+    return ApertureSpan{bounded_(at, n), n.size()};
+}
+
+ApertureSpan ApertureSpan::sub(infra::ByteOffset at) const {
+    if (at.bytes() > len_) {
+        fatal(
+            infra::ByteCount{at.bytes()}.refusal(Errc::slot_range, ERR_SITE()),
+            "ApertureSpan::sub past the end"
+        );
+    }
+    return ApertureSpan{at.in(base_), len_ - at.bytes()};
 }
 
 Ex<std::size_t> FpgaMemory::write_at(std::size_t off, std::span<const std::byte> src) {
@@ -514,6 +533,39 @@ Ex<std::size_t> FpgaMemory::read_at(std::size_t off, std::span<std::byte> dst) c
     return dst.size();
 }
 
+void FpgaMemory::fill(infra::ByteOffset at, infra::ByteCount n, std::byte v) {
+    std::byte* const dst = bounded_(at, n);
+    if (!n.empty())
+        std::memset(dst, std::to_integer<int>(v), n.size());
+}
+
+Ex<std::size_t> FpgaMemory::write_lanes(
+    infra::ByteOffset at,
+    std::span<const std::byte> src,
+    std::size_t stride
+) {
+    constexpr std::size_t kUnit = HalfwordOffset::kHalfwordBytes;
+    const std::size_t units = src.size() / kUnit;
+    if (stride == 0)
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    if (units == 0)
+        return std::size_t{0};
+    if (base_ == nullptr) {
+        return std::unexpected(region_.phys.refusal(Errc::mmap_failed, ERR_SITE()));
+    }
+
+    const std::size_t len = kUnit * stride * (units - 1) + kUnit;
+    const std::optional<os::MapLength> in = os::MapLength{at.bytes()}.less(lead_);
+    if (!span_fits(at.bytes(), len, region_.len) || !in) {
+        return std::unexpected(infra::ByteCount{at.bytes()}.refusal(Errc::slot_range, ERR_SITE()));
+    }
+    std::byte* const dst = in->into(base_);
+    for (std::size_t i = 0; i < units; ++i)
+        std::memcpy(dst + i * kUnit * stride, src.data() + i * kUnit, kUnit);
+    publish();
+    return units * kUnit;
+}
+
 void FpgaMemory::publish() noexcept {
     std::atomic_thread_fence(std::memory_order_release);
 }
@@ -532,29 +584,52 @@ void FpgaMemory::handoff() noexcept {
 #endif
 }
 
-void FpgaMemory::store_release(WordOffset at, std::uint32_t v) {
+namespace {
 
-    const bool fits = base_ != nullptr && at.fits_in(region_.len);
-    const std::optional<os::MapLength> in = fits ? at.byte_offset().less(lead_) : std::nullopt;
-    if (!in) {
-        fatal(at.refusal(Errc::slot_range, ERR_SITE()), "FpgaMemory::store_release");
-    }
-    auto* p = reinterpret_cast<volatile std::uint32_t*>(in->into(base_));
+template <class Offset>
+std::byte* handshake_cell(
+    std::byte* base,
+    const PhysRegion& r,
+    os::MapLength lead,
+    Offset at,
+    const char* verb
+) {
+    const bool fits = base != nullptr && at.fits_in(r.len);
+    const std::optional<os::MapLength> in = fits ? at.byte_offset().less(lead) : std::nullopt;
+    if (!in)
+        fatal(at.refusal(Errc::slot_range, ERR_SITE()), verb);
+    return in->into(base);
+}
 
+template <class T>
+void store_released(std::byte* cell, T v) noexcept {
+    auto* p = reinterpret_cast<volatile T*>(cell);
     std::atomic_thread_fence(std::memory_order_release);
     *p = v;
 }
 
-std::uint32_t FpgaMemory::load_acquire(WordOffset at) const {
-    const bool fits = base_ != nullptr && at.fits_in(region_.len);
-    const std::optional<os::MapLength> in = fits ? at.byte_offset().less(lead_) : std::nullopt;
-    if (!in) {
-        fatal(at.refusal(Errc::slot_range, ERR_SITE()), "FpgaMemory::load_acquire");
-    }
-    const auto* p = reinterpret_cast<const volatile std::uint32_t*>(in->into(base_));
-    const std::uint32_t v = *p;
+template <class T>
+T load_acquired(const std::byte* cell) noexcept {
+    const auto* p = reinterpret_cast<const volatile T*>(cell);
+    const T v = *p;
     std::atomic_thread_fence(std::memory_order_acquire);
     return v;
+}
+
+}
+
+void FpgaMemory::store_release(WordOffset at, std::uint32_t v) {
+    store_released(handshake_cell(base_, region_, lead_, at, "FpgaMemory::store_release"), v);
+}
+
+std::uint32_t FpgaMemory::load_acquire(WordOffset at) const {
+    return load_acquired<std::uint32_t>(
+        handshake_cell(base_, region_, lead_, at, "FpgaMemory::load_acquire")
+    );
+}
+
+void FpgaMemory::store_release(HalfwordOffset at, std::uint16_t v) {
+    store_released(handshake_cell(base_, region_, lead_, at, "FpgaMemory::store_release"), v);
 }
 
 }

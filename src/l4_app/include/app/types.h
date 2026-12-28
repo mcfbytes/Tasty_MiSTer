@@ -17,6 +17,7 @@
 #include "app/play_refusal.h"
 #include "app/ratio.h"
 #include "cores/config_slot_count.h"
+#include "cores/load_choice.h"
 #include "cores/types.h"
 #include "hal/types.h"
 #include "infra/affine.h"
@@ -154,6 +155,16 @@ struct RowCount {
     friend constexpr auto operator<=>(RowCount, RowCount) = default;
 };
 
+struct MenuEntry {
+    std::uint8_t v = 0;
+
+    [[nodiscard]] constexpr proto::FioIndexByte word(proto::WideSub group) const noexcept {
+        return proto::WideIoIndex::of(proto::IoIndex{v}, group).fio_byte();
+    }
+
+    friend constexpr bool operator==(MenuEntry, MenuEntry) = default;
+};
+
 struct RowIndex {
     std::uint32_t v = 0;
     using affine_count = RowCount;
@@ -168,6 +179,14 @@ struct RowIndex {
     [[nodiscard]] constexpr int as_int() const noexcept { return static_cast<int>(v); }
 
     [[nodiscard]] constexpr RowIndex next() const noexcept { return RowIndex{v + 1u}; }
+
+    [[nodiscard]] constexpr MenuEntry menu_entry() const noexcept {
+        return MenuEntry{static_cast<std::uint8_t>(v + 1u)};
+    }
+
+    [[nodiscard]] constexpr cores::LoadChoice load_choice() const noexcept {
+        return cores::LoadChoice::at(v);
+    }
 
     template <class E>
         requires std::is_enum_v<E>

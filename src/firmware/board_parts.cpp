@@ -95,7 +95,6 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::IFpgaProgrammer> programmer,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
-    hal::IOcramRun* run,
     std::unique_ptr<hal::DiskLamp> lamp,
     std::unique_ptr<const hal::IPixelPll> pixel_pll
 ) noexcept
@@ -103,7 +102,6 @@ BoardParts::BoardParts(
       programmer_(std::move(programmer)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
-      ocram_run_(infra::opt_ref_of(run)),
       lamp_(std::move(lamp)),
       pixel_pll_(required(std::move(pixel_pll))) {}
 
@@ -116,7 +114,6 @@ BoardParts::BoardParts(
     std::unique_ptr<hal::PixelClockReachCell> clock_reach,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
-    hal::IOcramRun* run,
     hal::ILinkLender* lender,
     std::unique_ptr<app::ProvenLwReach> lw_reach,
     std::unique_ptr<const hal::IPixelPll> pixel_pll
@@ -129,7 +126,6 @@ BoardParts::BoardParts(
       clock_reach_(std::move(clock_reach)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
-      ocram_run_(infra::opt_ref_of(run)),
       lender_(infra::opt_ref_of(lender)),
       lw_reach_(std::move(lw_reach)),
       pixel_pll_(required(std::move(pixel_pll))) {}
@@ -161,7 +157,6 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 );
             }
             auto link = std::make_unique<hal::GpoGpiPort>(std::move(bus->bus));
-            hal::IOcramRun* const run = link.get();
             auto prog = boards::cyclone_v::Programmer::open(windows);
             if (!prog)
                 return refuse_after_link(
@@ -169,7 +164,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     "BoardParts::make (cyclone_v::Programmer::open)",
                     prog.error()
                 );
-            auto brg = boards::cyclone_v::Bridges::open(windows);
+            auto brg = boards::cyclone_v::Bridges::open(windows, seams.delay);
             if (!brg)
                 return refuse_after_link(
                     *link,
@@ -193,7 +188,6 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::cyclone_v::Programmer>(std::move(*prog)),
                 std::make_unique<boards::cyclone_v::Bridges>(std::move(*brg)),
                 std::make_unique<boards::cyclone_v::OcramPlatform>(std::move(*ocram)),
-                run,
                 std::move(lamp),
                 std::make_unique<svc::video::FractionalPll>()
             );
@@ -255,13 +249,11 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     std::move(brg),
                     nullptr,
                     nullptr,
-                    nullptr,
                     std::move(lw_reach),
                     std::make_unique<boards::agilex5::IntegerPll>()
                 );
             }
             auto link = std::make_unique<boards::agilex5::GatedPairLink>(std::move(*gated));
-            hal::IOcramRun* const run = link.get();
             hal::ILinkLender* const lender = brg.get();
 
             auto ocram = std::make_unique<boards::agilex5::OcramPlatform>(*brg);
@@ -274,7 +266,6 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(clock_reach),
                 std::move(brg),
                 std::move(ocram),
-                run,
                 lender,
                 std::move(lw_reach),
                 std::make_unique<boards::agilex5::IntegerPll>()
@@ -287,7 +278,6 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::RefusingBridges>(),
                 nullptr,
                 nullptr,
-                nullptr,
                 std::make_unique<boards::RefusingPixelPll>()
             );
         case hal::BoardId::SpiSbc:
@@ -295,7 +285,6 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::make_unique<boards::RefusingBoardLink>(),
                 std::make_unique<boards::RefusingProgrammer>(),
                 std::make_unique<boards::RefusingBridges>(),
-                nullptr,
                 nullptr,
                 nullptr,
                 std::make_unique<boards::RefusingPixelPll>()

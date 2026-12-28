@@ -16,7 +16,7 @@
 #include "infra/tally.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/xthread/polled.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "proto/types.h"
 #include "svc/io_coworker.h"
 
@@ -66,7 +66,7 @@ public:
 
     using Chan = xthread::LoanChannel<Slot, kDepth, SeatTag::Ui, SeatTag::Io>;
 
-    DocReadLane(const svc::Vfs& vfs, xthread::WakeFlag& io_wake) noexcept;
+    DocReadLane(const svc::Vfs& vfs, xthread::WakeRef<SeatTag::Io> io_wake) noexcept;
     DocReadLane(const DocReadLane&) = delete;
     DocReadLane& operator=(const DocReadLane&) = delete;
     DocReadLane(DocReadLane&&) = delete;

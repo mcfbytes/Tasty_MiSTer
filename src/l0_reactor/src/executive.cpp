@@ -41,17 +41,22 @@ constexpr std::uint64_t ep_tag(FdKind k, std::uint32_t idx) noexcept {
 
 }
 
-Ex<Executive> Executive::create(xthread::RtStats& stats, const Wiring& wiring) {
-    Executive ex{stats, wiring};
+Ex<Executive> Executive::create(
+    xthread::RtStats& stats,
+    xthread::WakeFlag& wake,
+    const Wiring& wiring
+) {
+    Executive ex{stats, wake, wiring};
 
     ex.epfd_.reset(::epoll_create1(EPOLL_CLOEXEC));
     if (!ex.epfd_.valid()) {
         return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(errno)});
     }
-    if (auto w = ex.wake_.open_fd(); !w) {
-        return std::unexpected(w.error());
+    if (wake.fd() < 0) {
+        if (auto w = wake.open_fd(); !w)
+            return std::unexpected(w.error());
     }
-    if (auto added = ep_add(ex.epfd_.get(), ex.wake_.fd(), ep_tag(FdKind::Kick, 0)); !added) {
+    if (auto added = ep_add(ex.epfd_.get(), wake.fd(), ep_tag(FdKind::Kick, 0)); !added) {
         return std::unexpected(added.error());
     }
     return ex;
@@ -61,7 +66,7 @@ Executive::Executive(Executive&& o) noexcept
     : stats_(o.stats_),
       latency_(o.latency_),
       epfd_(std::move(o.epfd_)),
-      wake_(std::move(o.wake_)),
+      wake_(o.wake_),
       core_state_(o.core_state_),
       tick_count_(o.tick_count_),
       tick_(o.tick_),
@@ -177,11 +182,11 @@ bool Executive::take_stop() noexcept {
     return !fault_ || stop_seen_.take(wake_);
 }
 
-void Executive::service_round() noexcept {
+void Executive::service_round(IWireToken& wire) noexcept {
     if (round_timer_)
         round_timer_->mark(RoundSegment::Steps, timer_ns(os::steady_now()));
     if (!bound_in_round_)
-        service_round(swept_);
+        service_round(swept_, wire);
 }
 
 void Executive::end_round(RoundTail tail) noexcept {
@@ -210,7 +215,7 @@ void Executive::settle() noexcept {
 
 static_assert(kTickNs == 1'000'000);
 
-void Executive::service_on_caller() noexcept {
+void Executive::service_on_caller(IWireToken& wire) noexcept {
 
     if (run_entered()) {
         caller_pass_refusals_.add();
@@ -219,24 +224,24 @@ void Executive::service_on_caller() noexcept {
 
     t_wake_ = os::steady_now();
     if (!bound_in_round_)
-        service_round(true);
+        service_round(true, wire);
     bound_in_round_ = false;
 }
 
-void Executive::service_round(bool swept) {
+void Executive::service_round(bool swept, IWireToken& wire) {
 
     for (ServiceSlot row{}; row < services_.live_end(); row = row.next()) {
         const BoundRow& s = services_[row];
         RowState& state = rows_[row];
         if (s.period() == kEveryRound) {
-            run_service(row, RoundSegment::RowSwept);
+            run_service(row, RoundSegment::RowSwept, wire);
         } else if (swept && tick_count_ >= state.next_due) {
-            run_service(row, RoundSegment::RowSwept);
+            run_service(row, RoundSegment::RowSwept, wire);
         }
     }
 }
 
-void Executive::run_service(ServiceSlot row, RoundSegment seg) {
+void Executive::run_service(ServiceSlot row, RoundSegment seg, IWireToken& wire) {
     if (!core_state_)
         return;
     const BoundRow& s = services_[row];
@@ -254,7 +259,7 @@ void Executive::run_service(ServiceSlot row, RoundSegment seg) {
         return;
     }
     const infra::Tally claimed = claims ? s.impl()->claim_count() : infra::Tally{};
-    s.impl()->service(*core_state_);
+    s.impl()->service(*core_state_, wire);
     if (claims) {
         const bool claim = s.impl()->claim_count() != claimed;
         if (claim)
@@ -294,14 +299,6 @@ void Executive::run_service(ServiceSlot row, RoundSegment seg) {
 
     if (s.period() != kEveryRound)
         state.next_due = tick_count_.after(s.period());
-}
-
-void Executive::stop() noexcept {
-    wake_.request();
-}
-
-void Executive::kick() {
-    wake_.kick();
 }
 
 }

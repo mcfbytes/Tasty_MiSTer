@@ -4,7 +4,8 @@
 #include "cores/cheat_geometry.h"
 #include "infra/prelude.h"
 #include "proto/link/cheat_feed.h"
-#include "proto/link/spi_fio_queue.h"
+#include "proto/link/link_line.h"
+#include "proto/link/wire.h"
 
 namespace mister::cores {
 
@@ -22,6 +23,7 @@ static_assert(
 );
 
 Ex<void> FioCheatSink::apply(
+    proto::link::Wire& wire,
     std::span<const std::uint8_t> table,
     CheatUnit unit,
     proto::link::CheatFeed& feed
@@ -29,14 +31,19 @@ Ex<void> FioCheatSink::apply(
     TASTY_SEAT_BODY(FioCheatSink);
 
     (void)unit;
+    using Line = proto::link::LinkLine;
 
-    if (queue_->tenant_holds_fio()) {
+    if (!wire.take_window(Line::Window::Cheats)) {
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
-    (void)queue_->flush();
 
-    if (auto r = feed.open(*link_, table); !r)
-        return std::unexpected(r.error());
+    const auto opened = feed.open(wire.port(), table);
+    Line& line = wire.line();
+    if (!feed.held())
+        line.release(Line::Window::Cheats);
+    line.note(wire.port(), Line::Word::Download);
+    if (!opened)
+        return std::unexpected(opened.error());
     sends_.add();
     bytes_ += table.size();
     return {};

@@ -65,7 +65,7 @@ void ApiBlock::open() noexcept {
     auto epoll = os::EpollSet::create();
     if (!epoll)
         return w_.verdict.refuse("T-API: EpollSet::create", epoll.error());
-    auto fds = xthread::ParkFds::create(w_.api_wake);
+    auto fds = w_.stops.open(w_.api_wake);
     if (!fds)
         return w_.verdict.refuse("T-API: ParkFds::create", fds.error());
     const auto boot_id = draw_boot_id();

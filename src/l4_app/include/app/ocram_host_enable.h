@@ -7,7 +7,7 @@
 #include <optional>
 
 #include "app/bay_counts.h"
-#include "app/board_ops.h"
+#include "app/board_reset.h"
 #include "app/program_guard.h"
 #include "app/types.h"
 #include "hal/ocram.h"

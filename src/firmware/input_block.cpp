@@ -29,7 +29,6 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
       },
       input_emit_{
           w.edge_reset,
-          w.plat.link,
           w.router,
           w.clock,
           app::input::PadRelayEnds{
@@ -51,10 +50,12 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
               .facts = w.wires.core_facts_,
               .hotplug = w.hotplug,
               .input_ctrl = w.input_ctrl.kicker(),
-              .rules = infra::OptRef<const svc::input::InputRulesCell>{w.input_rules}
+              .rules = infra::OptRef<const svc::input::InputRulesCell>{w.input_rules},
+              .joycon_ask = infra::OptRef<const app::input::JoyConAskCell>{w.wires.joycon_ask_}
           },
           w.plat.input_dir
       },
+      pad_lights_{w.wires.device_roster_},
       led_watch_(open_led_watch_(w)),
       input_pipeline_(open_pipeline_(w)),
       input_fds_(open_fds_(w)) {}
@@ -71,7 +72,9 @@ InputBlock::Parts InputBlock::parts() noexcept {
         .inbox = wires_.input_inbox_,
         .rt_kick = wires_.rt_input_kick_,
         .rumble_players = wires_.rumble_players_,
+        .wheel_players = wires_.wheel_players_,
         .build = input_build_,
+        .pad_lights = pad_lights_,
         .pipeline = input_pipeline_ ? infra::OptRef<app::input::InputPipeline>{*input_pipeline_}
                                     : infra::OptRef<app::input::InputPipeline>{},
     };
@@ -132,6 +135,7 @@ std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputW
             .capture_arm = w.wires.capture_arm_,
             .capture_hit = w.wires.capture_hit_,
             .rumble_players = w.wires.rumble_players_,
+            .counts = w.wires.decode_counts_,
             .pads = infra::OptRef<app::input::LwPadEndpoint>{lw_pad_},
             .core_facts = w.wires.core_facts_,
             .rumble_levels = infra::OptRef<const app::RumbleLevelsCell>{w.rumble_levels},
@@ -143,15 +147,19 @@ std::optional<app::input::InputPipeline> InputBlock::open_pipeline_(const InputW
             .notice = infra::OptRef<app::input::InputNoticeCell>{w.wires.input_notice_},
             .core_frames = infra::OptRef<const app::CoreFrameCell>{w.core_frames},
             .held_keys = infra::OptRef<app::input::HeldKeysCell>{w.wires.held_keys_},
+            .joycon_ask = infra::OptRef<app::input::JoyConAskCell>{w.wires.joycon_ask_},
+            .wheel_players = infra::OptRef<app::input::WheelPlayersCell>{w.wires.wheel_players_},
             .options = infra::OptRef<const app::OptionCell>{w.options},
         }
     };
 }
 
-std::optional<xthread::ParkFds> InputBlock::open_fds_(const InputWiring& w) noexcept {
+std::optional<xthread::SeatParkFds<SeatTag::Input>> InputBlock::open_fds_(
+    const InputWiring& w
+) noexcept {
     if (!input_pipeline_)
         return std::nullopt;
-    auto park = xthread::ParkFds::create(w.input_wake);
+    auto park = w.stops.open(w.input_wake);
     if (!park) {
         w.verdict.refuse("T-INPUT: ParkFds::create", park.error());
         return std::nullopt;
@@ -160,7 +168,7 @@ std::optional<xthread::ParkFds> InputBlock::open_fds_(const InputWiring& w) noex
         w.verdict.refuse("T-INPUT: InputDecode::watch", watched.error());
         return std::nullopt;
     }
-    return std::optional<xthread::ParkFds>{std::in_place, std::move(*park)};
+    return std::optional<xthread::SeatParkFds<SeatTag::Input>>{std::in_place, std::move(*park)};
 }
 
 std::optional<app::input::InputMain> InputBlock::make_main(const MainCx& cx) noexcept {

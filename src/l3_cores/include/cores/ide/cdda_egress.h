@@ -10,6 +10,7 @@
 #include "cores/ide/atapi_drive.h"
 #include "infra/seat.h"
 #include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "proto/disk_act.h"
 #include "svc/disc/track.h"
 
@@ -43,16 +44,18 @@ public:
 
     [[nodiscard]] std::optional<Piece> next() noexcept;
 
-    [[nodiscard]] bool pending() const noexcept { return !rest_.empty(); }
+    [[nodiscard]] bool pending() const noexcept { return sent_ != kSpent; }
 
-    void clear() noexcept { rest_ = {}; }
+    void clear() noexcept { sent_ = kSpent; }
 
 private:
+    static constexpr infra::ByteOffset kSpent{svc::disc::kRawFrameBytes};
+
     void level_(AtapiDrive::Volumes volumes) noexcept;
 
     std::array<std::byte, svc::disc::kRawFrameBytes> frame_{};
 
-    std::span<const std::byte> rest_{};
+    infra::ByteOffset sent_ = kSpent;
 };
 
 }

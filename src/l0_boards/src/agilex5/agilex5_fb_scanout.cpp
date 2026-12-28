@@ -20,12 +20,6 @@ static_assert(
     "the DE25 row's ScanoutLimits must be the block's Layout"
 );
 
-FbScanout FbScanout::attach(hal::BlockView<Layout> block, os::IDelay& delay) noexcept {
-    FbScanout s(delay);
-    s.attached_.emplace(block);
-    return s;
-}
-
 Ex<void> FbScanout::enter(const hal::BoardProfile& row, const hal::FabricReachable& proof) {
     TASTY_SEAT_BODY(FbScanout);
     if (view_.bound())

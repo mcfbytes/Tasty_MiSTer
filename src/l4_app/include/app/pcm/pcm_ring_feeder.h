@@ -19,6 +19,7 @@
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/xthread/inbox.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
@@ -88,18 +89,19 @@ class PcmRingFeeder final : public cores::IPcmFeed {
     using Media = xthread::LoanChannel<PcmMedia, kPcmMediaLeases, SeatTag::RT, SeatTag::Pcm>;
 
 public:
-    using Commands = xthread::Inbox<PcmCommand, kPcmCommandDepth>;
+    using Commands = xthread::
+        Inbox<PcmCommand, kPcmCommandDepth, xthread::EventFdKick, SeatTag::RT, SeatTag::Pcm>;
 
     PcmRingFeeder(
         const os::IClock& clock,
         Commands& commands,
-        xthread::WakeFlag& wake,
+        xthread::WakeRef<SeatTag::Pcm> wake,
         infra::OptRef<const svc::Vfs> vfs
     ) noexcept
         : clock_(clock),
           vfs_(vfs),
           commands_(commands),
-          latch_(wake) {}
+          latch_(wake.flag()) {}
 
     ~PcmRingFeeder() override = default;
 
@@ -166,9 +168,9 @@ public:
 
     [[nodiscard]] Media::Census media_census_for_test() const noexcept { return media_.census(); }
 
-    [[nodiscard]] bool returned_media_hold_no_ring_for_test() noexcept;
-
 private:
+    friend struct PcmRingFeederTestAccess;
+
     void wake_main_() noexcept;
     [[nodiscard]] Ex<void> submit_(const PcmCommand& c) noexcept;
     void request_swap_() noexcept;

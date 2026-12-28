@@ -75,6 +75,8 @@ struct VideoIni {
         bool replay = false;
         bool strict_direct_video = false;
         std::optional<VsyncAdjust> vsync{};
+
+        bool core_framebuffer = false;
     };
 
     svc::video::Modeline::WireOptions wire{};
@@ -93,6 +95,7 @@ struct VideoIni {
     double refresh_min = 0.0;
     double refresh_max = 0.0;
     bool direct_video = false;
+    bool direct_video_asked = false;
     std::uint8_t direct_video_ini = 0;
     bool menu_pal = false;
     bool forced_scandoubler = false;

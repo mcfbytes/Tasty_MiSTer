@@ -16,6 +16,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/block_geometry.h"
+#include "proto/media_access.h"
 #include "proto/save_stage.h"
 #include "proto/types.h"
 #include "svc/card_writer.h"
@@ -58,7 +59,8 @@ public:
 
     [[nodiscard]] Ex<proto::FileSize> open_save_extent(
         proto::SlotIndex slot,
-        const BlockCtl::StorageOrder& order
+        const BlockCtl::StorageOrder& order,
+        infra::OptRef<const BlankSaveSpec> blank
     ) override;
 
     [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
@@ -86,6 +88,8 @@ public:
 
     void release(proto::SlotIndex slot) noexcept override;
 
+    [[nodiscard]] proto::MediaAccess media_access() const noexcept override;
+
 private:
     class ISlotFile {
     public:
@@ -102,6 +106,7 @@ private:
 
         [[nodiscard]] virtual infra::OptRef<ITrackImage> track_image() const noexcept { return {}; }
 
+        [[nodiscard]] virtual proto::MediaAccess access() const noexcept = 0;
         virtual void close() noexcept = 0;
 
     protected:
@@ -115,7 +120,7 @@ private:
         TASTY_SEAT_RESIDENT(Io);
 
     public:
-        explicit InPlace(const Vfs& vfs) noexcept : card_(vfs) {}
+        explicit InPlace(const Vfs& vfs) noexcept : vfs_(vfs), card_(vfs) {}
 
         [[nodiscard]] bool take_path(const BlockCtl::StorageOrder& order) noexcept;
 
@@ -137,10 +142,13 @@ private:
         ) override;
         [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
         [[nodiscard]] Ex<void> flush() override;
+        [[nodiscard]] proto::MediaAccess access() const noexcept override;
         void close() noexcept override;
 
     private:
+        const Vfs& vfs_;
         CardWriter card_;
+        proto::MediaAccess access_ = proto::MediaAccess::ReadWrite;
         SlotPathText path_{};
         std::unique_ptr<IFile> file_{};
         infra::OptRef<SaveStageKeeper> counted_by_{};
@@ -168,6 +176,7 @@ private:
         [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
         [[nodiscard]] Ex<void> flush() override;
         [[nodiscard]] infra::OptRef<ITrackImage> track_image() const noexcept override;
+        [[nodiscard]] proto::MediaAccess access() const noexcept override;
         void close() noexcept override;
 
     private:
@@ -198,6 +207,7 @@ private:
         ) override;
         [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first) override;
         [[nodiscard]] Ex<void> flush() override;
+        [[nodiscard]] proto::MediaAccess access() const noexcept override;
         void close() noexcept override;
 
     private:

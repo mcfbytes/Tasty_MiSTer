@@ -72,6 +72,7 @@ enum class UioOp : std::uint16_t {
     GetFrCnt = 0x42,
     GetF12Mod = 0x43,
     HdmiInt = 0x44,
+    GetWheelForce = 0x45,
     Scanout57 = 0x57,
     Scanout59 = 0x59,
     Scanout5B = 0x5B,
@@ -80,6 +81,10 @@ enum class UioOp : std::uint16_t {
     DmaSdio = 0x63,
 
     FloppyTrack = 0x64,
+
+    NvramInfo = 0x70,
+    NvramAck = 0x71,
+    NvramHello = 0x72,
 };
 
 [[nodiscard]] constexpr hal::LinkWord word(UioOp op) noexcept {
@@ -163,6 +168,7 @@ static_assert(word(UioOp::SetYcPar) == hal::LinkWord{0x41});
 static_assert(word(UioOp::GetFrCnt) == hal::LinkWord{0x42});
 static_assert(word(UioOp::GetF12Mod) == hal::LinkWord{0x43});
 static_assert(word(UioOp::HdmiInt) == hal::LinkWord{0x44});
+static_assert(word(UioOp::GetWheelForce) == hal::LinkWord{0x45});
 static_assert(word(UioOp::Scanout57) == hal::LinkWord{0x57});
 static_assert(word(UioOp::Scanout59) == hal::LinkWord{0x59});
 static_assert(word(UioOp::Scanout5B) == hal::LinkWord{0x5B});
@@ -170,5 +176,8 @@ static_assert(word(UioOp::DmaWrite) == hal::LinkWord{0x61});
 static_assert(word(UioOp::DmaRead) == hal::LinkWord{0x62});
 static_assert(word(UioOp::DmaSdio) == hal::LinkWord{0x63});
 static_assert(word(UioOp::FloppyTrack) == hal::LinkWord{0x64});
+static_assert(word(UioOp::NvramInfo) == hal::LinkWord{0x70});
+static_assert(word(UioOp::NvramAck) == hal::LinkWord{0x71});
+static_assert(word(UioOp::NvramHello) == hal::LinkWord{0x72});
 
 }

@@ -16,12 +16,14 @@
 #include "app/rung.h"
 #include "app/save_ref.h"
 #include "cores/file_tx.h"
+#include "cores/load_plan.h"
 #include "cores/loader.h"
 #include "cores/payload_pieces.h"
 #include "cores/progress.h"
 #include "cores/wire_chunk.h"
 #include "hal/types.h"
 #include "infra/prelude.h"
+#include "os/deadline.h"
 #include "infra/error.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -35,6 +37,8 @@ struct FileTxStamp {
     SaveRef save{};
     ContentEdge edge = ContentEdge::Content;
     bool companion = false;
+
+    std::optional<svc::Crc32> key{};
 
     [[nodiscard]] bool any() const noexcept { return save.any() || edge != ContentEdge::Content; }
 };
@@ -79,6 +83,8 @@ public:
         ContentEdge edge
     );
 
+    void arm_swap(cores::SaveSwap swap) { swap_.emplace(std::move(swap)); }
+
     [[nodiscard]] Pass step(
         LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level,
@@ -108,6 +114,11 @@ public:
     [[nodiscard]] LastOp last_op() const noexcept { return last_; }
 
     [[nodiscard]] bool companion_follows() const noexcept { return stamp_.companion; }
+
+    [[nodiscard]] cores::LoadNotice notice() const noexcept {
+        TASTY_SEAT_BODY(FileTxPieces);
+        return loader_ ? loader_->notice() : cores::LoadNotice{};
+    }
 
     [[nodiscard]] std::unique_ptr<svc::IFile> take_file() noexcept { return std::move(file_); }
 
@@ -142,6 +153,11 @@ private:
 
     [[nodiscard]] std::optional<FileTxLevel> answer_(const FileTxLevelCell& level) const noexcept;
 
+    [[nodiscard]] svc::Crc32 file_key_() const noexcept {
+        TASTY_SEAT_BODY(FileTxPieces);
+        return crc_.value_or(stamp_.key.value_or(key_.value()));
+    }
+
     [[nodiscard]] bool stage_(proto::FileSize piece);
 
     [[nodiscard]] Pass fail_(LinkTxChannel<SeatTag::Main>& inbox);
@@ -151,6 +167,12 @@ private:
     [[nodiscard]] Pass off_link_data_(const RungEdges& edges, OcramLaneWriter& lane);
     [[nodiscard]] Pass off_link_close_acts_(const RungEdges& edges, cores::ILadderHost& owner);
     [[nodiscard]] Pass off_link_cut_(const RungEdges& edges, OcramLaneWriter& lane);
+
+    [[nodiscard]] Rung::Pass step_swap_(const RungEdges& edges);
+
+    [[nodiscard]] Rung::Pass stream_(const RungEdges& edges, cores::ILadderHost& owner);
+
+    [[nodiscard]] Rung::Pass release_(LinkTxChannel<SeatTag::Main>& inbox, Rung::Pass end);
 
     [[nodiscard]] std::optional<bool> off_link_answer_(const FileTxLevelCell& level) const noexcept;
 
@@ -198,6 +220,13 @@ private:
     bool cut_ended_ = false;
     bool framed_ = false;
     cores::Progress bar_{};
+
+    enum class SwapStep : std::uint8_t { Facts, PulseOn, PulseOff, Hold };
+    std::optional<cores::SaveSwap> swap_{};
+    SwapStep swap_step_ = SwapStep::Facts;
+    os::Deadline pulse_due_ = os::Deadline::immediate();
+    bool held_ = false;
+    std::optional<Rung::Pass> owed_end_{};
 };
 
 }

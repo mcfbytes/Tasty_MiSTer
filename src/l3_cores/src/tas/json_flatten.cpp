@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <optional>
 
-#include "cores/tas/movie_archive.h"
-#include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_line_max.h"
+#include "cores/tas/movie_refusal.h"
 #include "infra/ascii.h"
 #include "infra/prelude.h"
 
@@ -118,7 +118,7 @@ private:
             return false;
         const char c = in_[pos_];
         if (c == '{' || c == '[') {
-            if (depth == MovieArchiveFormat::kJsonDepth)
+            if (depth == kJsonDepth)
                 return false;
             const bool obj = c == '{';
             ++pos_;

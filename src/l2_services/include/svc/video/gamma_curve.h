@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "hal/types.h"
@@ -56,6 +57,6 @@ struct GammaCurve {
     [[nodiscard]] std::span<const hal::LinkWord> words() const noexcept { return storage; }
 };
 
-[[nodiscard]] GammaCurve parse_gamma_curve(std::span<char> text);
+[[nodiscard]] GammaCurve parse_gamma_curve(std::string_view text);
 
 }

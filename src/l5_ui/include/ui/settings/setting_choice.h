@@ -76,12 +76,14 @@ inline constexpr auto kSettingChoices = std::to_array<SettingChoice>({
     {.id = K::FbSize, .number = N{4}, .label = "Quarter size"},
     {.id = K::FbTerminal, .number = N{0}, .label = "Off"},
     {.id = K::FbTerminal, .number = N{1}, .label = "On"},
+    {.id = K::FbTerminal, .number = N{2}, .label = "On, sized for a CRT"},
     {.id = K::DirectVideo, .number = N{0}, .label = "Off"},
     {.id = K::DirectVideo, .number = N{1}, .label = "On"},
     {.id = K::DirectVideo, .number = N{2}, .label = "Auto (known DAC)"},
     {.id = K::OsdRotate, .number = N{0}, .label = "No rotation"},
     {.id = K::OsdRotate, .number = N{1}, .label = "Right (+90)"},
     {.id = K::OsdRotate, .number = N{2}, .label = "Left (-90)"},
+    {.id = K::OsdRotate, .number = N{3}, .label = "Match the game"},
     {.id = K::GamepadDefaults, .number = N{0}, .label = "By button name"},
     {.id = K::GamepadDefaults, .number = N{1}, .label = "By position"},
     {.id = K::Recents, .number = N{0}, .label = "Off"},
@@ -175,6 +177,10 @@ inline constexpr auto kSettingChoices = std::to_array<SettingChoice>({
     {.id = K::HdReduceTransparency, .number = N{1}, .label = "On"},
     {.id = K::Api, .number = N{0}, .label = "Off"},
     {.id = K::Api, .number = N{1}, .label = "On"},
+    {.id = K::ScreenshotInfo, .number = N{0}, .label = "Off"},
+    {.id = K::ScreenshotInfo, .number = N{1}, .label = "On"},
+    {.id = K::RememberLastCore, .number = N{0}, .label = "Off"},
+    {.id = K::RememberLastCore, .number = N{1}, .label = "On"},
 });
 }
 

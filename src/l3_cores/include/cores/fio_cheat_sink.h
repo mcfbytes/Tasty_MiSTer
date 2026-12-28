@@ -9,11 +9,6 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/prelude.h"
-#include "hal/spi_transport.h"
-
-namespace mister::proto::link {
-class SpiFioQueue;
-}
 
 namespace mister::cores {
 
@@ -21,11 +16,8 @@ class FioCheatSink final : public ICheatSink {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    FioCheatSink(hal::ISpiTransport& link, proto::link::SpiFioQueue& queue) noexcept
-        : link_(&link),
-          queue_(&queue) {}
-
     [[nodiscard]] Ex<void> apply(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> table,
         CheatUnit unit,
         proto::link::CheatFeed& feed
@@ -42,8 +34,6 @@ public:
     }
 
 private:
-    hal::ISpiTransport* link_;
-    proto::link::SpiFioQueue* queue_;
     infra::Tally sends_{};
     std::uint64_t bytes_ = 0;
 };

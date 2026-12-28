@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "ground.h"
 #include "main_cx.h"
 #include "reactor/frame_main.h"
 
@@ -12,10 +13,13 @@ namespace mister::fw {
     reactor::FrameClock* clock,
     const MainCx& cx
 ) noexcept {
-    (void)cx;
     if (clock == nullptr)
         return std::nullopt;
-    return std::optional<reactor::FrameMain>{std::in_place, *clock};
+    return std::optional<reactor::FrameMain>{
+        std::in_place,
+        *clock,
+        cx.ground.stops.of(SeatTag::Frame)
+    };
 }
 
 }

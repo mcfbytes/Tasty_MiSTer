@@ -33,6 +33,8 @@ struct StagingPolicy {
 
     IoIndex disc_slot{1};
     std::optional<SaveMountPolicy> save{};
+
+    bool rows_open_save = false;
 };
 
 }

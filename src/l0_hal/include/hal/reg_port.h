@@ -6,47 +6,28 @@
 
 namespace mister::hal {
 
-template <class Layout, class = void>
-class IRegPort;
+template <class Layout>
+    requires(writable(Layout::kAccess))
+class IRegWriter {
+public:
+    using Reg = typename Layout::Reg;
+
+    virtual void write(Reg r, RegWord w) const noexcept = 0;
+
+protected:
+    IRegWriter() = default;
+    IRegWriter(const IRegWriter&) = default;
+    IRegWriter& operator=(const IRegWriter&) = default;
+    ~IRegWriter() = default;
+};
 
 template <class Layout>
     requires(readable(Layout::kAccess) && writable(Layout::kAccess))
-class IRegPort<Layout, void> {
+class IRegPort : public IRegWriter<Layout> {
 public:
     using Reg = typename Layout::Reg;
 
-    [[nodiscard]] virtual RegWord read(Reg r) noexcept = 0;
-    virtual void write(Reg r, RegWord w) noexcept = 0;
-
-protected:
-    IRegPort() = default;
-    IRegPort(const IRegPort&) = default;
-    IRegPort& operator=(const IRegPort&) = default;
-    ~IRegPort() = default;
-};
-
-template <class Layout>
-    requires(readable(Layout::kAccess) && !writable(Layout::kAccess))
-class IRegPort<Layout, void> {
-public:
-    using Reg = typename Layout::Reg;
-
-    [[nodiscard]] virtual RegWord read(Reg r) noexcept = 0;
-
-protected:
-    IRegPort() = default;
-    IRegPort(const IRegPort&) = default;
-    IRegPort& operator=(const IRegPort&) = default;
-    ~IRegPort() = default;
-};
-
-template <class Layout>
-    requires(!readable(Layout::kAccess) && writable(Layout::kAccess))
-class IRegPort<Layout, void> {
-public:
-    using Reg = typename Layout::Reg;
-
-    virtual void write(Reg r, RegWord w) noexcept = 0;
+    [[nodiscard]] virtual RegWord read(Reg r) const noexcept = 0;
 
 protected:
     IRegPort() = default;

@@ -17,9 +17,9 @@ namespace detail {
 struct CdCommandEdgeRole {
     TASTY_SEAT_RESIDENT(RT);
 
-    void service(Core& c) const noexcept {
+    void service(Core& c, proto::link::Wire& wire) const noexcept {
         if (const auto r = c.cd_service_rows())
-            r->service_command_edge();
+            r->service_command_edge(wire);
     }
 };
 

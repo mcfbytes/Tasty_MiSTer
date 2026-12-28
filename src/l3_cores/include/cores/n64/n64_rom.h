@@ -170,7 +170,11 @@ protected:
     std::array<char, kInternalNameChars> buf{};
     for (std::size_t i = 0; i < len; ++i) {
         const std::uint8_t c = field[begin + i];
-        buf[i] = (c >= 0x20 && c < 0xa0) ? static_cast<char>(c) : '?';
+        if (c < 0x20 || c >= 0xa0) {
+            len = i;
+            break;
+        }
+        buf[i] = static_cast<char>(c);
     }
     (void)out.assign(std::string_view{buf.data(), len});
     return out;

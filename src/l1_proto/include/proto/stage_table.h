@@ -23,13 +23,6 @@ struct StageEntry {
     StageDest dest{};
     os::FileSize src{};
     os::FileSize len{};
-
-    [[nodiscard]] constexpr bool lands() const noexcept { return dest.lands(len); }
-
-    [[nodiscard]] constexpr bool lies_in(os::FileSize extent) const noexcept {
-        return src <= extent && len <= extent - src;
-    }
-
     friend constexpr bool operator==(StageEntry, StageEntry) = default;
 };
 
@@ -65,12 +58,6 @@ public:
         os::FileSize total{};
     };
 
-    struct Decoded {
-        StageStatus status = StageStatus::BadTable;
-        StageSeq seq{};
-        std::vector<StageEntry> entries{};
-    };
-
     [[nodiscard]] static Ex<Layout> plan(
         std::span<const StageWrite> writes,
         os::FileSize extent
@@ -80,8 +67,6 @@ public:
     [[nodiscard]] static std::vector<std::byte> encode_entries(std::span<const StageEntry> entries);
 
     [[nodiscard]] static Header encode_header(StageSeq seq, std::span<const StageEntry> entries);
-
-    [[nodiscard]] static Decoded decode(std::span<const std::byte> extent);
 };
 
 inline constexpr StageTable::EntryCount StageTable::EntryCount::kMost{4096};

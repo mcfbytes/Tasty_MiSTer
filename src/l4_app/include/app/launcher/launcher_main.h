@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <utility>
-
 #include "app/launcher/launcher_host.h"
 #include "infra/error.h"
 #include "infra/xthread/park_fds.h"
@@ -20,10 +18,14 @@ class LauncherMain final : public xthread::SeatMain<LauncherMain> {
     TASTY_SEAT_RESIDENT(Launcher);
 
 public:
-    LauncherMain(LauncherHost& host, xthread::ParkFds fds, xthread::PauseLatch& pause) noexcept
+    LauncherMain(
+        LauncherHost& host,
+        xthread::SeatParkFds<SeatTag::Launcher> fds,
+        xthread::PauseLatch& pause
+    ) noexcept
         : host_(host),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           pause_(pause),
           park_(wake_, stop_, host_.poll_fd()) {}
 
@@ -33,8 +35,6 @@ public:
     LauncherMain& operator=(LauncherMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept { host_.serve(); }
 
@@ -65,7 +65,7 @@ public:
 private:
     LauncherHost& host_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     xthread::SeatPark park_;

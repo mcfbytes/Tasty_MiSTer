@@ -9,7 +9,7 @@
 #include "app/types.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
-#include "ui/page_ask.h"
+#include "ui/osd_row_layout.h"
 #include "ui/page_context.h"
 #include "ui/page_row.h"
 #include "ui/page_walk.h"
@@ -20,12 +20,9 @@ namespace mister::ui {
 
 namespace {
 
-constexpr char kStipple = '\x0b';
-constexpr char kXorChar = '\x0c';
-
 constexpr std::string_view kTitle = "Misc. Options";
 constexpr std::string_view kInfoText = "         Information";
-constexpr std::string_view kConfigText = " Config:";
+constexpr std::string_view kConfigText = " Config: ";
 constexpr std::string_view kExitText = "            exit";
 
 constexpr std::string_view kConfigLabel = "Config";
@@ -57,21 +54,10 @@ constexpr std::array<ItemRow, infra::ordinal(MiscItem::Exit) + 1> kItemRows{{
     return std::nullopt;
 }
 
-enum : std::size_t { kChoiceCount = svc::kMaxAltInis + 1 };
-
-constexpr std::array<svc::IniChoice, kChoiceCount> kChoices{
-    svc::IniChoice::Main,
-    svc::IniChoice::Alt1,
-    svc::IniChoice::Alt2,
-    svc::IniChoice::Alt3
-};
-
 }
 
 void MiscPage::on_enter(PageContext& ctx) {
     TASTY_SEAT_BODY(MiscPage);
-    asks_ = ctx.ui_requests;
-    choice_ = ini_.sample().value.active;
     sel_ = MiscItem::Exit;
     core_volume_.reset();
     global_volume_.reset();
@@ -132,9 +118,6 @@ void MiscPage::set_selection(RowIndex i) {
     const Shown o = shown_items_();
     if (const infra::OptRef<const MiscItem> item = o.view().find(i))
         sel_ = *item;
-
-    if (selected_() != MiscItem::Config)
-        choice_ = ini_.sample().value.active;
 }
 
 PageFacts MiscPage::facts() const {
@@ -148,33 +131,6 @@ PageFacts MiscPage::facts() const {
 MenuMask MiscPage::mask() const {
     TASTY_SEAT_BODY(MiscPage);
     return dense_mask(shown_items_().count);
-}
-
-bool MiscPage::present(svc::IniChoice c) const noexcept {
-    TASTY_SEAT_BODY(MiscPage);
-    return c == svc::IniChoice::Main || ini_.sample().value.has(c);
-}
-
-void MiscPage::cycle(bool forward) {
-    TASTY_SEAT_BODY(MiscPage);
-    const svc::IniCatalog& cat = ini_.sample().value;
-    std::size_t at = 0;
-    for (std::size_t i = 0; i < kChoiceCount; ++i) {
-        if (kChoices[i] == choice_) {
-            at = i;
-            break;
-        }
-    }
-    for (std::size_t step = 1; step < kChoiceCount; ++step) {
-        const std::size_t next = forward ? (at + step) % kChoiceCount
-                                         : (at + kChoiceCount - step) % kChoiceCount;
-        const svc::IniChoice c = kChoices[next];
-
-        if (c == svc::IniChoice::Main || cat.has(c)) {
-            choice_ = c;
-            return;
-        }
-    }
 }
 
 std::string MiscPage::row_text(proto::OsdRow row) const {
@@ -191,31 +147,10 @@ std::string MiscPage::row_text(proto::OsdRow row) const {
         return box_.row_text(row);
 
     const app::IniCell::Sample s = ini_.sample();
-    const svc::IniCatalog& cat = s.value;
-    const svc::IniChoice shown = selected_() == MiscItem::Config ? choice_ : cat.active;
-
     std::string text{kConfigText};
-    bool selected_before = false;
-    for (const svc::IniChoice c : kChoices) {
-        const bool en = present(c);
-        const bool selected = en && c == shown;
-        if (selected)
-            text.push_back(kXorChar);
-        text.push_back(' ');
-        if (selected_before) {
-            text.push_back(kXorChar);
-            text.push_back(' ');
-        }
-        selected_before = selected;
-        if (!en)
-            text.push_back(kStipple);
-        text += cat.index.label_for(c);
-        if (!en)
-            text.push_back(kStipple);
-    }
-    text.push_back(' ');
-    if (selected_before)
-        text.push_back(kXorChar);
+    text += s.value.index.display_name(s.value.active);
+    text.resize(kArrowColumn, ' ');
+    text.push_back(glyph_char(Glyph::SubmenuArrow));
     return text;
 }
 
@@ -223,12 +158,13 @@ app::hd::PageDescription::Row MiscPage::hd_row_(MiscItem item) const {
     using Kind = app::hd::PageDescription::RowKind;
     app::hd::PageDescription::Row r{};
     switch (item) {
-        case MiscItem::Config:
+        case MiscItem::Config: {
+            const app::IniCell::Sample s = ini_.sample();
             r.kind = Kind::Value;
             (void)r.label.assign(kConfigLabel);
-            (void)r.value.assign(ini_.sample().value.index.label_for(choice_));
-            r.steps = true;
+            (void)r.value.assign(s.value.index.display_name(s.value.active));
             break;
+        }
         case MiscItem::CoreVolume:
             if (core_volume_)
                 r = core_volume_->describe(RowCx{});
@@ -280,19 +216,9 @@ Transition MiscPage::handle(const UiEvent& ev) {
         return Transition::leave();
 
     const MiscItem sel = selected_();
-    if (sel == MiscItem::Config) {
-        if (ev.buttons.intersects({UiEvent::Left | UiEvent::Minus})) {
-            cycle(false);
-            return Transition{};
-        }
-        if (ev.buttons.intersects({UiEvent::Right | UiEvent::Plus})) {
-            cycle(true);
-            return Transition{};
-        }
-        if (ev.buttons.intersects({UiEvent::Select}))
-            switch_to_();
-        return Transition{};
-    }
+
+    if (sel == MiscItem::Config && ev.buttons.intersects({UiEvent::Select}))
+        return Transition::push(PageId::IniList);
 
     if (const infra::OptRef<IRow> volume = volume_row_(sel)) {
         if (ev.buttons.intersects({UiEvent::Right | UiEvent::Plus}))
@@ -317,11 +243,6 @@ infra::OptRef<IRow> MiscPage::volume_row_(MiscItem item) {
     if (item == MiscItem::GlobalVolume && global_volume_)
         return infra::OptRef<IRow>{*global_volume_};
     return {};
-}
-
-void MiscPage::switch_to_() {
-    TASTY_SEAT_BODY(MiscPage);
-    (void)push_ask(asks_, app::UiRequest::SwitchIni{.ini = choice_});
 }
 
 }

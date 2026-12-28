@@ -9,7 +9,7 @@
 #include "infra/ascii.h"
 #include "proto/item_rule.h"
 
-#include "conf_str_detail.h"
+#include "addon_latch.h"
 
 namespace mister::proto {
 
@@ -112,17 +112,17 @@ FileSlotHit FileSlots::load(FileSlotDigit digit) const noexcept {
     return find(FileRowKind::File, digit);
 }
 
-std::uint8_t ext_subindex(std::string_view filename, std::string_view ext_list) noexcept {
+WideSub ext_subindex(std::string_view filename, std::string_view ext_list) noexcept {
     constexpr std::size_t kExtGroup = 3;
     const std::size_t dot = filename.rfind('.');
     if (dot == std::string_view::npos)
-        return 0;
+        return {};
 
     std::array<char, kExtGroup> e{' ', ' ', ' '};
     for (std::size_t i = 0; i < kExtGroup && dot + 1 + i < filename.size(); ++i) {
         e[i] = filename[dot + 1 + i];
     }
-    std::uint8_t idx = 0;
+    WideSub idx{};
     std::string_view rest = ext_list;
     while (!rest.empty()) {
         bool found = true;
@@ -141,10 +141,10 @@ std::uint8_t ext_subindex(std::string_view filename, std::string_view ext_list) 
             return idx;
         if (rest.size() <= kExtGroup)
             break;
-        ++idx;
+        idx = idx.next();
         rest.remove_prefix(kExtGroup);
     }
-    return 0;
+    return {};
 }
 
 }

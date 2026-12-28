@@ -19,7 +19,7 @@ DiscReadService::DiscReadService(const Wiring& w) noexcept
       reader_(w.reader),
       mounter_(w.mounter) {}
 
-DiscReadService::DiscReadService(xthread::WakeFlag& io_wake, const Wiring& w) noexcept
+DiscReadService::DiscReadService(xthread::WakeRef<SeatTag::Io> io_wake, const Wiring& w) noexcept
     : chan_(io_wake),
       mounts_(io_wake),
       geom_cell_(w.geometry),

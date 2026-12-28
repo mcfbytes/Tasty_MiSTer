@@ -139,6 +139,9 @@ enum class SettingId : std::uint8_t {
     HdHighContrast,
     HdReduceTransparency,
     Api,
+    ScreenshotInfo,
+    RememberLastCore,
+    DpadThreshold,
     kCount,
 };
 

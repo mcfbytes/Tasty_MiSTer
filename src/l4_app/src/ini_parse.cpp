@@ -4,16 +4,15 @@
 #include "app/config_apply.h"
 #include "app/types.h"
 #include "app/video_ini.h"
-#include "infra/byte_view.h"
 #include "infra/prelude.h"
 #include "svc/config_parser.h"
-#include "svc/ini_catalog.h"
 #include "svc/vfs.h"
 
 #include <array>
 #include <chrono>
 #include <span>
-#include <string>
+#include <string_view>
+#include <vector>
 
 namespace mister::app {
 namespace {
@@ -81,27 +80,6 @@ svc::ConfigSnapshot parse_ini_text(
     if (!f)
         return std::unexpected(f.error());
     return read_ini_whole(**f);
-}
-
-[[nodiscard]] svc::ConfigSnapshot parse_ini_for_core(
-    const svc::Vfs* vfs,
-    const svc::ConfigSnapshot& defaults,
-    std::string_view conf_str_name,
-    const MraFacts& facts,
-    const svc::IniCatalog& ini
-) {
-    std::string text;
-    if (vfs != nullptr) {
-        if (auto bytes = read_ini_whole(*vfs, ini.active_name())) {
-            text.assign(infra::as_text(std::span(*bytes)));
-        }
-    }
-    const svc::config_parser::PassNames names{
-        .core_name = effective_name(conf_str_name, facts),
-        .orig_core_name = conf_str_name,
-        .core_sections = load_kind_sections(facts)
-    };
-    return parse_ini_text(text, names, defaults);
 }
 
 [[nodiscard]] proto::ConfSwitches conf_switches(const svc::ConfigSnapshot& cfg) noexcept {

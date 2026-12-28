@@ -28,24 +28,18 @@ public:
         return row >= First && proto::OsdSurface::kMaxRows.covers(row);
     }
 
-    SpiOsdRows(
-        const proto::OsdSurface& surface,
-        hal::ISpiTransport& link,
-        OsdRowTally& tally
-    ) noexcept
+    SpiOsdRows(const proto::OsdSurface& surface, OsdRowTally& tally) noexcept
         : surface_(&surface),
-          link_(&link),
           tally_(&tally) {}
 
     SpiOsdRows(const SpiOsdRows&) = delete;
     SpiOsdRows& operator=(const SpiOsdRows&) = delete;
 
-    bool flush_one() noexcept;
+    bool flush_one(hal::ISpiTransport& link) noexcept;
     [[nodiscard]] proto::OsdRowCount backlog() const noexcept;
 
 private:
     const proto::OsdSurface* surface_;
-    hal::ISpiTransport* link_;
     OsdRowTally* tally_;
     proto::link::OsdTransport rows_{};
     proto::OsdSurface::Row scratch_{};

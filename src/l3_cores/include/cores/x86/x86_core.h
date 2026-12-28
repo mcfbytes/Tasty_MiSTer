@@ -18,7 +18,12 @@
 #include "cores/x86/x86_slot.h"
 #include "cores/x86/x86_sys_config.h"
 #include "infra/indexed_array.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
+
+namespace mister::proto::link {
+class CoreSession;
+}
 
 namespace mister::cores::x86 {
 
@@ -32,25 +37,33 @@ class X86Core final : public Core,
 public:
     X86Core(const CoreProfile& p, const HostServices& h, const X86Family& family);
 
-    void service_kick() noexcept override;
+    void service_kick(proto::link::Wire& wire) noexcept override;
 
-    [[nodiscard]] MountState mount_slot(proto::SlotIndex slot, std::string_view path) override;
+    [[nodiscard]] MountState mount_slot(
+        proto::link::Wire& wire,
+        proto::SlotIndex slot,
+        std::string_view path
+    ) override;
 
-    [[nodiscard]] Ex<void> apply(ConfigBlob value) override;
+    [[nodiscard]] Ex<void> apply(proto::link::Wire& wire, ConfigBlob value) override;
     [[nodiscard]] std::span<const std::byte> value(
         std::span<std::byte> dst
     ) const noexcept override;
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] std::string_view path(X86Slot slot) const noexcept { return cfg_.path(slot); }
 
     [[nodiscard]] const X86Family& family() const noexcept { return family_; }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -74,7 +87,10 @@ private:
 
     [[nodiscard]] infra::OptRef<IDiskPort> bus_port_() const noexcept;
 
+    [[nodiscard]] bool held_in_reset_() const noexcept;
+
     const X86Family& family_;
+    infra::OptRef<proto::link::CoreSession> session_{};
     X86SysConfig cfg_{};
     StreamLoadHost stream_;
 

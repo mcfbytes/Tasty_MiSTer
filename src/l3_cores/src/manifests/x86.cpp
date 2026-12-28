@@ -216,7 +216,10 @@ std::unique_ptr<BootLadder> make_pcjr_ladder(const CoreProfile& p, const LadderC
 }
 
 std::unique_ptr<ILoader> make_ao486_loader(const LoaderContext& ctx) {
-    return std::make_unique<x86::X86BootLoader>(ctx.vfs, ctx.profile.name);
+    return std::make_unique<x86::X86BootLoader>(
+        ctx.vfs,
+        ctx.folders.or_of(ctx.profile).home.view()
+    );
 }
 
 }

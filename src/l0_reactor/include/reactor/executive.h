@@ -27,6 +27,7 @@
 #include "reactor/tick_no.h"
 #include "reactor/types.h"
 #include "reactor/link_decoder_decl.h"
+#include "reactor/wire_token.h"
 #include "infra/seat.h"
 
 namespace mister::reactor {
@@ -41,7 +42,11 @@ public:
         infra::OptRef<IDeadlineMissSink> miss_log{};
     };
 
-    [[nodiscard]] static Ex<Executive> create(xthread::RtStats& stats, const Wiring& wiring);
+    [[nodiscard]] static Ex<Executive> create(
+        xthread::RtStats& stats,
+        xthread::WakeFlag& wake,
+        const Wiring& wiring
+    );
 
     [[nodiscard]] Ex<void> bind(const ServiceTable& services, CoreState& state);
 
@@ -53,7 +58,7 @@ public:
 
     [[nodiscard]] bool take_stop() noexcept;
 
-    void service_round() noexcept;
+    void service_round(IWireToken& wire) noexcept;
 
     [[nodiscard]] bool round_unclaimed() const noexcept { return !round_claimed_; }
 
@@ -63,17 +68,11 @@ public:
 
     [[nodiscard]] Ex<void> fault() const noexcept { return fault_; }
 
-    void stop() noexcept;
-
-    void kick();
-
-    [[nodiscard]] xthread::WakeFlag::Kicker kicker() noexcept { return wake_.kicker(); }
-
     [[nodiscard]] const infra::RtLatency& latency() const noexcept { return latency_; }
 
     std::size_t service_count() const noexcept { return services_.size(); }
 
-    void service_on_caller() noexcept;
+    void service_on_caller(IWireToken& wire) noexcept;
 
     [[nodiscard]] bool run_entered() const noexcept { return entered_.generation().held(); }
 
@@ -93,18 +92,19 @@ public:
 private:
     friend struct ExecutiveTestAccess;
 
-    Executive(xthread::RtStats& stats, const Wiring& wiring)
+    Executive(xthread::RtStats& stats, xthread::WakeFlag& wake, const Wiring& wiring)
         : stats_(stats),
+          wake_(wake),
           miss_log_(wiring.miss_log),
           round_timer_(wiring.round_timer) {}
 
-    void service_round(bool swept);
-    void run_service(ServiceSlot row, RoundSegment seg);
+    void service_round(bool swept, IWireToken& wire);
+    void run_service(ServiceSlot row, RoundSegment seg, IWireToken& wire);
 
     xthread::RtStats& stats_;
     infra::RtLatency latency_{};
     UniqueFd epfd_;
-    xthread::WakeFlag wake_;
+    xthread::WakeFlag& wake_;
 
     struct RowState {
         TASTY_SEAT_RESIDENT(RT);
@@ -131,7 +131,7 @@ private:
     int n_ready_ = 0;
     Ex<void> fault_{};
 
-    xthread::Telemetry<bool> entered_{};
+    xthread::Telemetry<bool, SeatTag::RT> entered_{};
     infra::Tally caller_pass_refusals_{};
 
     xthread::WakeFlag::Cursor stop_seen_;

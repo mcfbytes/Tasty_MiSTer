@@ -2,8 +2,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "infra/park_timeout.h"
+#include "svc/nic_window_owner.h"
 
 namespace mister::svc {
 
@@ -15,13 +17,12 @@ struct NicWindowRow {
 
     infra::ParkTimeout poll{};
 
-    bool measured = false;
+    std::optional<NicWindowOwner> owner{};
 };
 
 inline constexpr NicWindowRow kNicWindow{
     .memory = NicWindowRow::Memory::WriteCombined,
     .poll = infra::ParkTimeout{1},
-    .measured = false,
 };
 
 }

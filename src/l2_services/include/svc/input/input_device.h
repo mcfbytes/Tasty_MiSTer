@@ -35,9 +35,12 @@
 #include "svc/input/mousedev_packet.h"
 #include "svc/input/osd_combo.h"
 #include "svc/input/quirk_id.h"
+#include "svc/input/force_channel.h"
+#include "svc/input/touchpad_gun.h"
 #include "svc/input/rumble_channel.h"
 #include "svc/input/stick_cal.h"
 #include "svc/input/stick_reach.h"
+#include "svc/input/stick_route.h"
 #include "svc/input/stick_state.h"
 #include "svc/types.h"
 
@@ -86,13 +89,6 @@ class InputDevice {
 
 public:
     [[nodiscard]] static Ex<InputDevice> open(std::string_view devnode);
-
-    [[nodiscard]] static Ex<InputDevice> adopt(
-        int fd,
-        std::string_view devnode,
-        const DeviceIdentity& id,
-        bool mouse
-    );
 
     enum class ImpsPromotion : std::uint8_t { Promoted, WriteRefused, NoAck };
     [[nodiscard]] ImpsPromotion promote_imps() noexcept;
@@ -149,6 +145,8 @@ public:
 
     [[nodiscard]] bool withhold_claimed() noexcept;
 
+    void declare_hat() noexcept;
+
     void resume_from(const InputDevice& before) noexcept;
 
     void install_joy_map(const WireWords& words) noexcept { maps_.wire = words; }
@@ -181,7 +179,7 @@ public:
 
     Deadzone deadzone() const noexcept { return deadzone_; }
 
-    StickCal stick_cal(StickIndex stick) const noexcept;
+    void set_dpad_threshold(DpadThreshold edge) noexcept { dpad_threshold_ = edge; }
 
     void set_reshape(infra::OptRef<const IAnalogReshape> r) noexcept { reshape_ = r; }
 
@@ -209,6 +207,21 @@ public:
 
     [[nodiscard]] Ex<void> hold_spring(const ff_effect& spring) noexcept;
 
+    [[nodiscard]] bool has_wheel_force() const noexcept { return force_.capable(); }
+
+    void drive_wheel(const proto::user_io::WheelForces& forces, WheelForce strength) noexcept;
+    void release_wheel(WheelForce strength) noexcept;
+
+    void brief_touchpad(TouchpadGun::Brief brief) noexcept { touchpad_.brief = brief; }
+
+    [[nodiscard]] bool touchpad_touched() const noexcept { return touchpad_.touched; }
+
+    [[nodiscard]] bool of_touchpad_pad() const noexcept {
+        return facts_.quirk == QuirkId::Ds4 || facts_.quirk == QuirkId::Ds4Touch;
+    }
+
+    void show_lights(LockLeds level) noexcept;
+
     [[nodiscard]] bool release_for_handover() noexcept;
 
     InputDevice(InputDevice&&) noexcept = default;
@@ -218,8 +231,6 @@ public:
 
 private:
     friend struct InputDeviceTestAccess;
-
-    void replace_axes(const AxisTable& table) noexcept;
 
     void mark_grabbed(bool on) noexcept { grabbed_ = on; }
 
@@ -242,16 +253,48 @@ private:
     void decode_rel(const input_event& ev) noexcept;
     void decode_abs(const input_event& ev) noexcept;
 
+    [[nodiscard]] EvdevCode named_key_(EvdevCode raw, bool pressed) noexcept;
+
+    [[nodiscard]] bool takes_dial_axis_(EvdevCode code, AbsValue value) noexcept;
+
+    [[nodiscard]] std::optional<StickAxis> stick_axis_(EvdevCode code) const noexcept;
+
+    void move_stick_(
+        StickAxis at,
+        std::int32_t v,
+        const AxisCal& cal,
+        std::optional<AxisPosition> pos
+    ) noexcept;
+
+    void turn_wheel_(
+        EvdevCode code,
+        AbsValue value,
+        const AxisCal& cal,
+        std::optional<AxisPosition> pos
+    ) noexcept;
+
+    void note_paddle_(const AxisCal& declared, AbsValue value) noexcept;
+
     [[nodiscard]] Ex<infra::Tally> drain_mousedev();
     void decode_mousedev(const MousedevPacket& packet) noexcept;
+
+    void close_drain_() noexcept;
     os::Evdev ev_{};
     DeviceFacts facts_{};
+
+    [[nodiscard]] bool takes_touchpad_axis_(EvdevCode code, AbsValue value) noexcept;
+    [[nodiscard]] HostCentring host_centring_(WheelForce strength) const noexcept;
     RumbleChannel rumble_{};
+    ForceChannel force_{};
+    TouchpadGun touchpad_{};
+    WheelForce centred_at_{};
     os::FfEffectId spring_{};
     OsdCombo osd_{};
     bool mod_ = false;
     bool grabbed_ = false;
+    bool has_lights_ = false;
     Deadzone deadzone_{};
+    DpadThreshold dpad_threshold_{};
     infra::OptRef<const IAnalogReshape> reshape_;
     StickReach reach_ = StickReach::Symmetric;
     proto::MouseButtons mouse_buttons_{};
@@ -259,6 +302,7 @@ private:
 
     DeviceMaps maps_{};
     MapOrigin map_origin_ = MapOrigin::Default;
+    StickRoute stick_route_{};
     DeviceEngines engines_{};
     AxisSlots axes_{};
     KeyCodeBits key_bits_{};

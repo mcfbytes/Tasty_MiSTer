@@ -14,8 +14,11 @@
 #include "app/hd/hd_surface.h"
 #include "app/hd/slot_pixels.h"
 #include "app/log_clock.h"
+#include "hal/aperture_span.h"
 #include "hal/fpga_memory.h"
 #include "hal/scaler_buffers.h"
+#include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 
 namespace mister::app::hd {
 namespace {
@@ -226,7 +229,10 @@ void HdPanelPainter::copy_rect(
     if (!box)
         return;
     const std::size_t bytes = s.slot_bytes();
-    std::span<std::byte> dst = frame.slots.view(buffer.in(s.slots.offset), bytes);
+    const hal::ApertureSpan dst = frame.slots.lend(
+        infra::ByteOffset{buffer.in(s.slots.offset)},
+        infra::ByteCount{bytes}
+    );
     const bool widen = s.slots.layout != kCanvasLayout;
     const auto put = [&](std::int32_t x, std::int32_t y, std::span<const std::uint16_t> px) {
         const std::size_t at = s.slot_byte_offset(
@@ -234,7 +240,7 @@ void HdPanelPainter::copy_rect(
             static_cast<std::uint32_t>(y)
         );
         if (!widen) {
-            hal::copy_wide(dst.subspan(at), std::as_bytes(px));
+            hal::copy_wide(dst.sub(infra::ByteOffset{at}), std::as_bytes(px));
             return;
         }
 
@@ -245,7 +251,8 @@ void HdPanelPainter::copy_rect(
             );
             const std::span<std::uint32_t> out = std::span{wide}.first(part.size());
             widen_565_row(part, out, s.slots.layout.order);
-            hal::copy_wide(dst.subspan(at + s.slot_pixel_bytes().span(done)), std::as_bytes(out));
+            const infra::ByteOffset chunk{at + s.slot_pixel_bytes().span(done)};
+            hal::copy_wide(dst.sub(chunk), std::as_bytes(out));
         }
     };
     const bool glass = frame.compose;

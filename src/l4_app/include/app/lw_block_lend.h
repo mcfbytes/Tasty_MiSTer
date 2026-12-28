@@ -13,7 +13,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 
 namespace mister::app {
 
@@ -31,9 +31,7 @@ concept LwLendCells = requires(C c, const C k) {
 };
 
 template <class C>
-concept LwWakingCells = requires(C c) {
-    { c.wake } -> std::convertible_to<infra::OptRef<xthread::WakeFlag>>;
-};
+concept LwWakingCells = requires(const C c) { c.wake; };
 
 template <class C>
 concept LwRoutedCells = requires(const C c) { c.route.sample().value.bind_gen; };
@@ -100,7 +98,7 @@ public:
 
         if constexpr (LwWakingCells<Cells>) {
             if (cells_->wake)
-                cells_->wake->request();
+                cells_->wake->flag().request();
         }
         revoked_ = false;
         lent_ = held_->stamp.gen();

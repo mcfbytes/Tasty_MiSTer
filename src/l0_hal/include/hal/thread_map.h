@@ -9,7 +9,6 @@
 
 #include "hal/stack_bytes.h"
 #include "hal/types.h"
-#include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/seat_role.h"
@@ -26,6 +25,8 @@ enum class PauseEdge : std::uint8_t { Ask, Receipt };
 inline constexpr std::size_t kThreadSeats = kSeatTagCount - 2;
 static_assert(static_cast<std::size_t>(SeatTag::Main) == kSeatTagCount - 1, "Main is the last tag");
 
+inline constexpr StackBytes kSeatGuardBytes = StackBytes::kib(64);
+
 struct SeatPolicy {
     SeatTag seat;
     SchedPolicy policy;
@@ -34,6 +35,7 @@ struct SeatPolicy {
     SpawnKind spawn;
     DdrMapping ddr = DdrMapping::None;
     PauseEdge pause_at = PauseEdge::Ask;
+    StackBytes guard_bytes = kSeatGuardBytes;
     friend constexpr bool operator==(const SeatPolicy&, const SeatPolicy&) = default;
 };
 
@@ -84,6 +86,7 @@ constexpr CommName comm_name(std::string_view prefix, std::string_view role) noe
 }
 
 inline constexpr StackBytes kFifoStackBytes = StackBytes::kib(256);
+static_assert(kSeatGuardBytes.bytes() * 4 >= kFifoStackBytes.bytes());
 
 inline constexpr StackBytes kOtherStackBytes = StackBytes::mib(8);
 
@@ -552,11 +555,5 @@ constexpr bool main_off_rt_cpu(const ThreadMap& m, os::CpuId main_cpu) noexcept 
     }
     return false;
 }
-
-void adopt_placement(const ThreadMap& m, SeatTag seat) noexcept;
-
-[[nodiscard]] Ex<void> widen_self_affinity() noexcept;
-
-[[nodiscard]] Ex<void> restore_self_affinity() noexcept;
 
 }

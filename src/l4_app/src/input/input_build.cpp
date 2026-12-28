@@ -2,6 +2,7 @@
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "app/input/input_build.h"
+#include "app/core_name.h"
 
 #include <string_view>
 #include <utility>
@@ -9,9 +10,10 @@
 namespace mister::app::input {
 namespace {
 
-[[nodiscard]] svc::input::MapBasis basis_of(const CoreInputFacts& f) noexcept {
-    return svc::input::MapBasis::of(f.core.view(), f.policy().front_end, f.plan);
-}
+static_assert(
+    svc::input::MapBasis::kStemCap == CoreName::kBufSize,
+    "a shorter basis would call two core names one and skip the second one's walk"
+);
 
 }
 
@@ -51,7 +53,7 @@ bool InputBuild::take_rules_() {
     en_.set_unique_mapping(rules_.unique_mapping.listed());
     en_.set_keyboard_rules(rules_.keyboard);
     en_.set_role_rules(rules_.roles);
-    en_.set_cfg_deadzone_rules(rules_.deadzone_rules());
+    en_.set_cfg_deadzone_rules(rules_.deadzone_rules(), rules_.dpad_threshold);
     return true;
 }
 
@@ -84,6 +86,10 @@ bool InputBuild::rebind_round() {
     rules_rebuild_owed_ = false;
     core_walk_owed_ = false;
 
+    if (ends_.joycon_ask) {
+        if (const auto ask = joycon_reader_.take_if_changed(*ends_.joycon_ask))
+            en_.answer(*ask);
+    }
     if (auto e = en_.enumerate(); !e) {
         n_enum_fail_.add(1);
     }
@@ -92,9 +98,15 @@ bool InputBuild::rebind_round() {
         const CoreInputFacts facts = ends_.facts.sample().value;
         const cores::HostPolicy& host = facts.policy();
         const auto core = svc::CoreSlug::of(facts.core.view());
-        (void)en_
-            .load_maps_for(core, host.front_end, host.analog_reshape, facts.plan, host.stick_reach);
-        walked_ = basis_of(facts);
+        (void)en_.load_maps_for(
+            core,
+            host.front_end,
+            host.analog_reshape,
+            facts.plan,
+            host.stick_reach,
+            {.core = facts.core.view(), .conf = facts.conf_name.view()}
+        );
+        walked_ = facts.map_basis();
     }
     hand_over_(std::move(loan));
     rebuilds_done_.add();
@@ -105,7 +117,7 @@ bool InputBuild::rebind_round() {
 bool InputBuild::rebind_on_core() {
     TASTY_SEAT_BODY(InputBuild);
     if (core_reader_.take_if_changed(ends_.facts, core_facts_))
-        core_walk_owed_ = basis_of(core_facts_) != walked_;
+        core_walk_owed_ = core_facts_.map_basis() != walked_;
     return core_walk_owed_ && rebind_round();
 }
 

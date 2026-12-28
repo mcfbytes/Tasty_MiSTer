@@ -65,10 +65,6 @@ void MapLength::release(const volatile void* base) const noexcept {
     ::munmap(const_cast<void*>(base), v);
 }
 
-std::span<std::byte> MapLength::plain_bytes(void* base) const noexcept {
-    return std::span<std::byte>(reinterpret_cast<std::byte*>(base), v);
-}
-
 MmioRegion::~MmioRegion() {
     if (base_ != nullptr)
         len_.release(base_);

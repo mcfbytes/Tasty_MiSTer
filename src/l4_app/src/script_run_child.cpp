@@ -36,13 +36,6 @@ constexpr std::byte kDelete{0x7f};
 constexpr std::byte kCsiFinalFirst{0x40};
 constexpr std::byte kCsiFinalLast{0x7e};
 
-std::vector<const char*> inherited_env() {
-    std::vector<const char*> envp;
-    for (char** e = environ; e != nullptr && *e != nullptr; ++e)
-        envp.push_back(*e);
-    return envp;
-}
-
 }
 
 Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
@@ -79,7 +72,7 @@ Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
         return std::unexpected(refused);
     }
     const std::array<const char*, 2> argv{kShell, script.c_str()};
-    const std::vector<const char*> envp = inherited_env();
+    const std::vector<const char*> envp = os::inherited_env();
     Ex<os::ChildProcess> child = os::ChildProcess::spawn(
         {.argv = argv, .envp = envp},
         infra::OptRef<const UniqueFd>{write_end}

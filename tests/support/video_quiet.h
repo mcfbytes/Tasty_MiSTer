@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/input/input_gates_cell.h"
+#include "app/video_pump_cells.h"
 #include "hal/hdmi_int.h"
 #include "infra/xthread/counter.h"
 #include "infra/prelude.h"
@@ -17,6 +18,7 @@ struct QuietHdmi final : hal::IHdmiInterrupt {
 struct QuietVideoEnv {
     xthread::Counter activity;
     app::input::InputGatesCell gates;
+    app::VideoPumpCells cells;
     QuietHdmi hdmi;
 };
 

@@ -34,7 +34,7 @@ public:
 
     explicit KeyDecoder(const os::IClock& clock) noexcept : clock_(&clock) {}
 
-    void push_raw(proto::KeyCode code) noexcept;
+    void push_raw(proto::KeyCode code, UiButtonMask chord = {}) noexcept;
 
     void push_synth(proto::KeyCode code) noexcept;
 
@@ -76,6 +76,7 @@ private:
     struct QueuedKey {
         proto::KeyCode code{};
         bool synth = false;
+        UiButtonMask chord{};
     };
 
     class KeyRing {
@@ -115,21 +116,25 @@ private:
         std::size_t count_ = 0;
     };
 
-    void enqueue(proto::KeyCode code, bool synth) noexcept;
+    void enqueue(QueuedKey key) noexcept;
 
     void note_modifier_(proto::KeyCode code) noexcept;
     [[nodiscard]] UiButtonMask held_mods_() const noexcept;
 
-    std::optional<UiEvent> menu_edge_(std::optional<UiEvent> ev, bool first) noexcept;
+    std::optional<UiEvent> menu_edge_(
+        std::optional<UiEvent> ev,
+        UiButtonMask chord,
+        bool first
+    ) noexcept;
 
     std::optional<UiEvent> deliver_(
-        proto::KeyCode code,
+        const QueuedKey& key,
         os::RawMonotonicClock::time_point now,
         bool first
     ) noexcept;
 
     std::optional<UiEvent> accept_(
-        proto::KeyCode code,
+        const QueuedKey& key,
         os::RawMonotonicClock::time_point now
     ) noexcept;
 
@@ -144,7 +149,7 @@ private:
     infra::Tally dropped_{};
 
     proto::KeyCode last_seen_{};
-    std::optional<proto::KeyCode> db_pending_;
+    std::optional<QueuedKey> db_pending_;
     os::RawMonotonicClock::time_point db_at_{};
     os::RawMonotonicClock::time_point repeat_at_{};
     std::uint16_t hold_cnt_ = 0;

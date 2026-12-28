@@ -12,6 +12,7 @@
 #include "infra/mint_guard.h"
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/pool_slot.h"
 #include "infra/seat.h"
@@ -310,13 +311,13 @@ public:
         LoanChannel* ch_ = nullptr;
     };
 
-    explicit LoanChannel(WakeFlag& worker_wake) noexcept
+    explicit LoanChannel(WakeRef<WorkerSeat> worker_wake) noexcept
         requires(!SeatMayBlock<OwnerSeat> && SeatMayBlock<WorkerSeat>)
-        : worker_wake_(worker_wake) {}
+        : worker_wake_(worker_wake.flag()) {}
 
-    explicit LoanChannel(WakeFlag& owner_wake) noexcept
+    explicit LoanChannel(WakeRef<OwnerSeat> owner_wake) noexcept
         requires(SeatMayBlock<OwnerSeat> && !SeatMayBlock<WorkerSeat>)
-        : owner_wake_(owner_wake) {}
+        : owner_wake_(owner_wake.flag()) {}
 
     explicit LoanChannel(Polled) noexcept
         requires(SeatMayBlock<OwnerSeat> != SeatMayBlock<WorkerSeat>)
@@ -326,18 +327,18 @@ public:
         requires(SeatMayBlock<OwnerSeat> && SeatMayBlock<WorkerSeat>)
     {}
 
-    LoanChannel(WakeFlag& worker_wake, WakeFlag& owner_wake) noexcept
+    LoanChannel(WakeRef<WorkerSeat> worker_wake, WakeRef<OwnerSeat> owner_wake) noexcept
         requires(SeatMayBlock<OwnerSeat> && SeatMayBlock<WorkerSeat>)
-        : worker_wake_(worker_wake),
-          owner_wake_(owner_wake) {}
+        : worker_wake_(worker_wake.flag()),
+          owner_wake_(owner_wake.flag()) {}
 
-    LoanChannel(WakeFlag& worker_wake, Polled) noexcept
+    LoanChannel(WakeRef<WorkerSeat> worker_wake, Polled) noexcept
         requires(SeatMayBlock<OwnerSeat> && SeatMayBlock<WorkerSeat>)
-        : worker_wake_(worker_wake) {}
+        : worker_wake_(worker_wake.flag()) {}
 
-    LoanChannel(Polled, WakeFlag& owner_wake) noexcept
+    LoanChannel(Polled, WakeRef<OwnerSeat> owner_wake) noexcept
         requires(SeatMayBlock<OwnerSeat> && SeatMayBlock<WorkerSeat>)
-        : owner_wake_(owner_wake) {}
+        : owner_wake_(owner_wake.flag()) {}
 
     LoanChannel(const LoanChannel&) = delete;
     LoanChannel& operator=(const LoanChannel&) = delete;

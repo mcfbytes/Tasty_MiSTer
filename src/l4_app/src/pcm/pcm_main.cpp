@@ -15,7 +15,7 @@ infra::Tally PcmMain::drain_() noexcept {
 
 PcmMain::PcmMain(
     PcmRingFeeder& feeder,
-    xthread::ParkFds fds,
+    xthread::SeatParkFds<SeatTag::Pcm> fds,
     PcmRingFeeder::Commands& commands,
     xthread::PauseLatch& pause,
     std::optional<Mailbox> mailbox
@@ -23,7 +23,7 @@ PcmMain::PcmMain(
     : feeder_(feeder),
       mailbox_(std::move(mailbox)),
       wake_(fds.wake()),
-      stop_(std::move(fds).take_stop()),
+      stop_(fds.stop()),
       cmds_(commands),
       pause_(pause),
       park_(wake_, stop_) {}
@@ -54,6 +54,7 @@ void PcmMain::serve_mailbox_() noexcept {
         return;
     mailbox_->host.apply_pending();
     mailbox_->relay.serve_worker(mailbox_->host);
+    mailbox_->host.publish_settled();
     mailbox_->host.refill_one();
 }
 

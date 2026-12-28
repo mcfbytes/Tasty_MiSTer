@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/core_tenancy.h"
 
+#include "app/session_identity.h"
 #include "infra/prelude.h"
 
 namespace mister::app {
@@ -23,7 +24,11 @@ proto::BlockSlotMask CoreTenancy::poisoned_slots() const noexcept {
     return m;
 }
 
-Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx& cx) {
+Ex<void> CoreTenancy::adopt(
+    proto::link::Wire& wire,
+    const proto::LinkOp::AdoptCore& a,
+    const TenancyCtx& cx
+) {
     TASTY_SEAT_BODY(CoreTenancy);
     using Built = proto::LinkOp::Built;
 
@@ -78,9 +83,10 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
         (void)cx.binder.adopt_fed_ring(std::move(*built.fed_ring), built.pcm_source);
     const cores::CoreAdopt adopting{
         .session = cx.session,
-        .declares_turbo = cx.bindings.declares_turbo()
+        .declares_turbo = cx.bindings.declares_turbo(),
+        .folders = folders_of(cx.bindings.record().identity)
     };
-    if (auto r = current_->adopt(adopting); !r) {
+    if (auto r = current_->adopt(wire, adopting); !r) {
         cx.binder.release_feeder();
         drop_borrow_(cx);
         return r;
@@ -88,7 +94,12 @@ Ex<void> CoreTenancy::adopt(const proto::LinkOp::AdoptCore& a, const TenancyCtx&
     return {};
 }
 
-void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows, const TenancyCtx& cx) {
+void CoreTenancy::drop(
+    proto::link::Wire& wire,
+    LogInstant t0,
+    proto::BlockSlotMask channel_borrows,
+    const TenancyCtx& cx
+) {
     TASTY_SEAT_BODY(CoreTenancy);
     if (current_.has_value()) {
 
@@ -96,7 +107,7 @@ void CoreTenancy::drop(LogInstant t0, proto::BlockSlotMask channel_borrows, cons
             cx.machine.advise(Event::SessionAdvisory{.why = r.error().code}, advise_site_);
         }
 
-        current_->retire();
+        current_->retire(wire);
         tally_.core_shutdowns.add();
 
         if (retiring_.gen.built())

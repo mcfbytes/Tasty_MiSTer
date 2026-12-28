@@ -7,6 +7,7 @@
 
 #include "infra/percent.h"
 #include "infra/seat.h"
+#include "os/ff_strength.h"
 
 namespace mister::os {
 
@@ -19,6 +20,10 @@ public:
     constexpr FfLevel() noexcept = default;
 
     [[nodiscard]] static constexpr FfLevel of(infra::Percent share) noexcept;
+
+    [[nodiscard]] static constexpr FfLevel twice(FfStrength strength) noexcept {
+        return FfLevel{static_cast<std::uint16_t>(strength.to_kernel() * 2)};
+    }
 
     constexpr void saturate(ff_condition_effect& c) const noexcept {
         c.right_saturation = v;

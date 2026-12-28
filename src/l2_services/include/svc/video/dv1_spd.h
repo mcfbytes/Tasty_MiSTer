@@ -9,6 +9,7 @@
 
 namespace mister::svc::video {
 
+struct Modeline;
 struct VideoSample;
 
 enum class SpdForm : std::uint8_t { None, Standard, Dv1, Dv1Menu };
@@ -55,6 +56,8 @@ struct Dv1Facts {
     bool menu = false;
     proto::RotationDir dir{};
 };
+
+[[nodiscard]] VideoSample output_spd_sample(const Modeline& mode) noexcept;
 
 [[nodiscard]] adv7513::SpdPacket build_dv1_spd(const Dv1Facts& f, std::string_view name) noexcept;
 

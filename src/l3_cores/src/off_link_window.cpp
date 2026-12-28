@@ -25,20 +25,24 @@ Ex<OffLinkWindow> OffLinkWindow::open(
 }
 
 void OffLinkWindow::close(
+    proto::link::Wire& wire,
     infra::OptRef<IStreamLoad> live,
     proto::FileSize bytes,
     svc::Crc32 crc
 ) noexcept {
     TASTY_SEAT_BODY(OffLinkWindow);
     if (live) {
-        live->stream_closed(StreamLoadEnd{.index = index_, .bytes = bytes, .crc = crc, .ok = true});
+        live->stream_closed(
+            wire,
+            StreamLoadEnd{.index = index_, .bytes = bytes, .crc = crc, .ok = true}
+        );
     }
 }
 
-void OffLinkWindow::cut(infra::OptRef<IStreamLoad> live) noexcept {
+void OffLinkWindow::cut(proto::link::Wire& wire, infra::OptRef<IStreamLoad> live) noexcept {
     TASTY_SEAT_BODY(OffLinkWindow);
     if (live)
-        live->stream_closed(StreamLoadEnd{.index = index_});
+        live->stream_closed(wire, StreamLoadEnd{.index = index_});
 }
 
 }

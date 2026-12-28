@@ -49,7 +49,7 @@ public:
         std::optional<svc::disc::SectorHeader> header = {}
     ) override;
 
-    [[nodiscard]] const svc::disc::Toc& toc() const noexcept { return holder_.engine()->toc(); }
+    [[nodiscard]] const svc::disc::Toc& toc() const noexcept;
 
 private:
     AtapiDisc() = default;

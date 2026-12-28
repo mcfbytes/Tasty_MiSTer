@@ -22,6 +22,7 @@
 #include "infra/prelude.h"
 #include "proto/image_bracket.h"
 #include "proto/link/spi_fio_queue.h"
+#include "proto/link/wire.h"
 #include "reactor/tick.h"
 
 #ifndef TASTY_CDDA_DUMP_ENABLED
@@ -107,10 +108,7 @@ struct CdWirePort::CddaCapture {
     }
 };
 
-CdWirePort::CdWirePort(const CdProfile& cd, const HostServices& host)
-    : cd_(cd),
-      link_(host.link),
-      fio_queue_(host.fio_queue) {
+CdWirePort::CdWirePort(const CdProfile& cd) : cd_(cd) {
 #if TASTY_CDDA_DUMP_ENABLED
     if (const char* dump = std::getenv("TASTY_CDDA_DUMP"); dump != nullptr && *dump != '\0') {
         const char* mb = std::getenv("TASTY_CDDA_DUMP_MB");
@@ -131,55 +129,53 @@ CdWirePort::~CdWirePort() {
 }
 
 Ex<void> CdWirePort::send_data(
+    proto::link::Wire& wire,
     IoIndex io_index,
     std::span<const std::byte> payload,
     proto::IImageSink& sink
 ) {
     TASTY_SEAT_BODY(CdWirePort);
-    proto::link::SpiFioQueue& q = fio_queue_;
-    if (!q.idle() || payload.size() > kInlineFrameBytes) {
+    if (!wire.queue_idle() || payload.size() > kInlineFrameBytes) {
         const proto::link::SpiFioQueue::Bracket b{
             proto::WideIoIndex::of(io_index),
             infra::byte_cast<const std::uint8_t>(payload)
         };
-        if (q.append(std::span(&b, 1))) {
+        if (wire.append(std::span(&b, 1))) {
             if (cdda_cap_ && cd_.io.cdda == io_index)
                 cdda_cap_->append(payload);
             return {};
         }
-        (void)q.flush();
+        (void)wire.flush();
     }
-    return bracket_inline(io_index, payload, sink);
+    return bracket_inline(wire, io_index, payload, sink);
 }
 
 Ex<void> CdWirePort::bracket_inline(
+    proto::link::Wire& wire,
     IoIndex io_index,
     std::span<const std::byte> payload,
-    proto::IImageSink& sink
+    proto::IImageSink& sink,
+    const proto::SessionParams& params
 ) {
     if (cdda_cap_ && cd_.io.cdda == io_index) {
         cdda_cap_->append(payload);
     }
-    auto ds = proto::ImageBracket::open(sink, proto::WideIoIndex::of(io_index));
-    if (!ds)
-        return std::unexpected(ds.error());
 
-    if (auto w = ds->write(infra::byte_cast<const std::uint8_t>(payload)); !w) {
-        return w;
-    }
-    return ds->end();
+    return proto::ImageBracket::send(
+        wire,
+        sink,
+        proto::WideIoIndex::of(io_index),
+        infra::byte_cast<const std::uint8_t>(payload),
+        params
+    );
 }
 
-bool CdWirePort::egress_idle() const noexcept {
+bool CdWirePort::egress_idle(const proto::link::Wire& wire) const noexcept {
     TASTY_SEAT_BODY(CdWirePort);
-    return fio_queue_.idle();
+    return wire.queue_idle();
 }
 
-infra::Tally CdWirePort::egress_abandons() const noexcept {
-    return fio_queue_.stats().abandons;
-}
-
-Ex<void> CdWirePort::submit_sector(const CdSectorAct& act) {
+Ex<void> CdWirePort::submit_sector(proto::link::Wire& wire, const CdSectorAct& act) {
     TASTY_SEAT_BODY(CdWirePort);
     if (cdda_cap_ && cd_.io.cdda == act.index)
         cdda_cap_->append(std::as_bytes(act.sector));
@@ -188,12 +184,11 @@ Ex<void> CdWirePort::submit_sector(const CdSectorAct& act) {
     if (!act.subcode.empty())
         b[n++] = {proto::WideIoIndex::of(act.sub_index), act.subcode};
     b[n++] = {proto::WideIoIndex::of(act.index), act.sector};
-    return fio_queue_.submit(std::span(b.data(), n));
+    return wire.submit(std::span(b.data(), n));
 }
 
-bool CdWirePort::can_send_data(cdwire::Selector selector) {
+bool CdWirePort::can_send_data(hal::ISpiTransport& link, cdwire::Selector selector) {
     TASTY_SEAT_BODY(CdWirePort);
-    hal::ISpiTransport& link = link_;
     hal::Selected cs(link, hal::ChipSelect::Io);
     if (auto r = link.transfer(hal::LinkWord{cdwire::kUioCdGet}); !r) {
         wire_faults_.add();
@@ -212,22 +207,22 @@ bool CdWirePort::can_send_data(cdwire::Selector selector) {
     return *answer == kDataReady;
 }
 
-Ex<void> CdWirePort::send_status(std::span<const hal::LinkWord> words) {
+Ex<void> CdWirePort::send_status(proto::link::Wire& wire, std::span<const hal::LinkWord> words) {
     TASTY_SEAT_BODY(CdWirePort);
     const std::size_t n = words.size();
 
     if (n > CdEngine::kMaxStatusWords)
         return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
 
-    if (proto::link::SpiFioQueue& q = fio_queue_; !q.idle()) {
+    if (!wire.queue_idle()) {
         hal::LinkWord cmd[kStatusCommandWords] = {hal::LinkWord{cdwire::kUioCdSet}};
         for (std::size_t i = 0; i < n; ++i)
             cmd[1 + i] = words[i];
-        if (q.append_command(std::span<const hal::LinkWord>(cmd, 1 + n)))
+        if (wire.append_command(std::span<const hal::LinkWord>(cmd, 1 + n)))
             return {};
-        (void)q.flush();
+        (void)wire.flush();
     }
-    hal::ISpiTransport& link = link_;
+    hal::ISpiTransport& link = wire.port();
     hal::Selected cs(link, hal::ChipSelect::Io);
     if (auto r = link.transfer(hal::LinkWord{cdwire::kUioCdSet}); !r) {
         return std::unexpected(r.error());
@@ -240,7 +235,10 @@ Ex<void> CdWirePort::send_status(std::span<const hal::LinkWord> words) {
     return {};
 }
 
-std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexcept {
+std::optional<CdCommandWords> CdWirePort::read_command_edge(
+    hal::ISpiTransport& link,
+    CdEngine& eng
+) noexcept {
     TASTY_SEAT_BODY(CdWirePort);
     const std::size_t nwords = eng.command_word_count();
 
@@ -248,7 +246,6 @@ std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexc
     bool wanted = false;
     bool failed = false;
     {
-        hal::ISpiTransport& link = link_;
         hal::Selected cs(link, hal::ChipSelect::Io);
         auto first = link.transfer(hal::LinkWord{cdwire::kUioCdGet});
         if (!first) {
@@ -282,10 +279,6 @@ std::optional<CdCommandWords> CdWirePort::read_command_edge(CdEngine& eng) noexc
         return std::nullopt;
     out.count = nwords;
     return out;
-}
-
-void CdWirePort::declare_resets(const proto::ResetTerms& terms) noexcept {
-    fio_queue_.declare_resets(terms);
 }
 
 }

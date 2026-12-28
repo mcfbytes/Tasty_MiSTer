@@ -36,7 +36,7 @@ public:
     }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
     proto::FileSize on_last_tx_bytes() const noexcept override { return tx_bytes_of(stream_); }
 
@@ -46,7 +46,11 @@ private:
         return infra::OptRef<IStreamLoad>{stream_};
     }
 
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<ISlotServants> on_slot_servants() noexcept override {
         return infra::OptRef<ISlotServants>{*this};

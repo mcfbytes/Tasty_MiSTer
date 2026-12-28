@@ -18,11 +18,15 @@ class PrefetchMain final : public xthread::SeatMain<PrefetchMain> {
     TASTY_SEAT_RESIDENT(Prefetch);
 
 public:
-    PrefetchMain(ChdPrefetch& prefetch, xthread::ParkFds fds, xthread::PauseLatch& pause) noexcept
+    PrefetchMain(
+        ChdPrefetch& prefetch,
+        xthread::SeatParkFds<SeatTag::Prefetch> fds,
+        xthread::PauseLatch& pause
+    ) noexcept
         : prefetch_(prefetch),
           pause_(pause),
-          stop_(std::move(fds).take_stop()),
-          park_(prefetch_.wake(), stop_) {}
+          stop_(fds.stop()),
+          park_(prefetch_.wake().flag(), stop_) {}
 
     PrefetchMain(const PrefetchMain&) = delete;
     PrefetchMain& operator=(const PrefetchMain&) = delete;
@@ -32,8 +36,6 @@ public:
     [[nodiscard]] ChdPrefetch& prefetch() noexcept { return prefetch_; }
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -63,7 +65,7 @@ private:
     ChdPrefetch& prefetch_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

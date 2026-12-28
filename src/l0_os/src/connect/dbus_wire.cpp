@@ -819,11 +819,6 @@ std::string_view DbusHeader::error_name() const noexcept {
     return field == nullptr ? std::string_view{} : field->view();
 }
 
-std::string_view DbusHeader::destination() const noexcept {
-    const DbusHeaderField* field = find(DbusHeaderField::Code::Destination);
-    return field == nullptr ? std::string_view{} : field->view();
-}
-
 std::string_view DbusHeader::sender() const noexcept {
     const DbusHeaderField* field = find(DbusHeaderField::Code::Sender);
     return field == nullptr ? std::string_view{} : field->view();

@@ -73,8 +73,7 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
 
 }
 
-[[nodiscard]] Ex<void> SpiBlockPoll::send_config() {
-    hal::ISpiTransport& link = wiring_.link;
+[[nodiscard]] Ex<void> SpiBlockPoll::send_config(hal::ISpiTransport& link) {
     const FileSize size0 = wiring_.slot0_file_bytes ? *wiring_.slot0_file_bytes : FileSize{};
     std::array<std::uint8_t, kCsd.size()> csd = kCsd;
     const auto [csize0, csize1, csize2] = size0.csd_size_bytes();
@@ -98,11 +97,11 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
 }
 
 [[nodiscard]] Ex<SpiBlockPoll::Decode> SpiBlockPoll::poll(
+    hal::ISpiTransport& link,
     IBlockRoles& roles,
     const SlotServers& servers,
     std::optional<SdStatusWord> known
 ) {
-    hal::ISpiTransport& link = wiring_.link;
     if (known.has_value() && !known->valid()) {
 
         known = std::nullopt;
@@ -189,7 +188,7 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
             if (config_request) {
                 diag_.config_requests.add();
 
-                if (auto r = send_config(); !r)
+                if (auto r = send_config(link); !r)
                     return std::unexpected(r.error());
             }
         }

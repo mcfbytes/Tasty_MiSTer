@@ -14,6 +14,8 @@ inline constexpr std::string_view kSaveStateRoot = "savestates";
 inline constexpr std::string_view kSaveStateArcadeSubdir = "Arcade";
 inline constexpr std::string_view kSaveStateExt = ".ss";
 
+[[nodiscard]] std::string_view savestate_folder(const SaveTarget& target) noexcept;
+
 [[nodiscard]] std::string savestate_stem(std::string_view rom_path);
 
 struct SaveStateName {
@@ -21,6 +23,8 @@ struct SaveStateName {
     std::string stem;
 
     [[nodiscard]] static std::optional<SaveStateName> of(const SaveTarget& target);
+
+    [[nodiscard]] static std::optional<SaveStateName> former_of(const SaveTarget& target);
 
     [[nodiscard]] std::string path(StateSlot slot) const;
 

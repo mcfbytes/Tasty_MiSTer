@@ -29,6 +29,8 @@ constexpr auto kNoMergeRules = std::to_array<NoMergeRule>({
      .why = "req row 8: Reflex Adapt Classic2USB"},
     {.match = {.vid = Vid{0x1209}, .pid = Pid{0x595A}, .arity = MatchArity::VidAndPid},
      .why = "req row 9: RetroZord adapter"},
+    {.match = {.vid = Vid{0x303A}, .pid = Pid{0x83F7}, .arity = MatchArity::VidAndPid},
+     .why = "req row 10: USB SuperSNAC adapter"},
 });
 
 consteval bool quirk_rows_are_vid_exact() {

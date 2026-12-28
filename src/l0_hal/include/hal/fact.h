@@ -4,6 +4,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "infra/error.h"
 #include "hal/unmeasured.h"
@@ -36,7 +37,7 @@ public:
     constexpr Fact(Provisional<U> p) noexcept : v_(p.v),
                                                 standing_(FactStanding::Provisional) {}
 
-    constexpr Fact(Unmeasured) noexcept : v_{}, standing_(FactStanding::Unmeasured) {}
+    constexpr Fact(Unmeasured) noexcept : v_(std::nullopt), standing_(FactStanding::Unmeasured) {}
 
     [[nodiscard]] constexpr bool measured() const noexcept {
         return standing_ == FactStanding::Measured;
@@ -47,20 +48,20 @@ public:
     [[nodiscard]] consteval T value() const {
         if (standing_ != FactStanding::Measured)
             detail::unmeasured_fact_read_in_a_constant_expression();
-        return v_;
+        return *v_;
     }
 
     [[nodiscard]] constexpr Ex<T> resolve(
         infra::ErrorSite site,
         std::uint32_t field
     ) const noexcept {
-        if (standing_ == FactStanding::Unmeasured)
+        if (!v_)
             return std::unexpected(Error{Errc::unimplemented, site, field});
-        return v_;
+        return *v_;
     }
 
 private:
-    T v_;
+    std::optional<T> v_;
     FactStanding standing_;
 };
 

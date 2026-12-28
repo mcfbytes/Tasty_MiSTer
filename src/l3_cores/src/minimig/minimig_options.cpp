@@ -59,6 +59,29 @@ constexpr std::array kFastRams{
     C::FastRam::Big6,
     C::FastRam::Big7
 };
+constexpr std::array kUserPorts{
+    C::UserPort::Mt32Pi,
+    C::UserPort::MisterFloppy,
+    C::UserPort::Snac1,
+    C::UserPort::Snac2
+};
+constexpr std::array kSnacAutofires{
+    C::SnacAutofire::Off,
+    C::SnacAutofire::Slow,
+    C::SnacAutofire::Fast
+};
+constexpr std::array kDriveVolumes{
+    ExtCfgWord::DriveVolume::Off,
+    ExtCfgWord::DriveVolume::Quiet,
+    ExtCfgWord::DriveVolume::Normal,
+    ExtCfgWord::DriveVolume::Loud
+};
+constexpr std::string_view kNoDriveSounds = "No file";
+constexpr std::array kCartridges{
+    C::Cartridge::Off,
+    C::Cartridge::Hrtmon,
+    C::Cartridge::ActionReplay
+};
 constexpr std::array
     kJoyModes{C::JoyMode::Digital, C::JoyMode::Analog, C::JoyMode::Cd32, C::JoyMode::Analog3};
 constexpr std::array kUnitModes{C::UnitMode::Off, C::UnitMode::Fixed, C::UnitMode::Removable};
@@ -111,6 +134,10 @@ static_assert(
     && kFastRams.size() >= kFastRamNames.size()
     && kJoyModes.size() >= kJoyModeNames.size()
     && kUnitModes.size() == kUnitNames.size()
+    && kCartridges.size() == kCartridgeNames.size()
+    && kUserPorts.size() == kUserPortNames.size()
+    && kSnacAutofires.size() == kSnacAutofireNames.size()
+    && kDriveVolumes.size() == kDriveSoundNames.size()
     && kScandoublers.size() >= kScandoublerNames.size()
     && kAspects.size() == kAspectNames.size()
     && kStereoMixes.size() == kStereoNames.size()
@@ -126,7 +153,9 @@ constexpr infra::ByteCount kRomNameChars{20};
 constexpr infra::ByteCount kImageNameChars{25};
 constexpr std::string_view kNotSelected = "** not selected **";
 
-constexpr std::string_view kHomePrefix = "games/Amiga/";
+constexpr std::array<std::string_view, 4>
+    kCardHomes{"cifs/games/Amiga/", "cifs/Amiga/", "games/Amiga/", "Amiga/"};
+constexpr std::string_view kHomeDir = "/Amiga/";
 
 template <class T, std::size_t N>
 [[nodiscard]] constexpr proto::FieldValue place_of(const std::array<T, N>& ring, T value) noexcept {
@@ -202,8 +231,17 @@ void set_nic_link(C& cfg, svc::NicLink link) noexcept {
 }
 
 [[nodiscard]] std::string_view shown_path(std::string_view path, infra::ByteCount chars) noexcept {
-    if (infra::istarts_with(path, kHomePrefix))
-        path.remove_prefix(kHomePrefix.size());
+    if (path.starts_with('/')) {
+        if (const auto at = infra::ifind(path, kHomeDir))
+            path = at->tail_of(path).substr(kHomeDir.size());
+        return infra::affine::first_clamped(path, chars);
+    }
+    for (const std::string_view home : kCardHomes) {
+        if (!infra::istarts_with(path, home))
+            continue;
+        path.remove_prefix(home.size());
+        break;
+    }
     return infra::affine::first_clamped(path, chars);
 }
 
@@ -251,7 +289,13 @@ std::optional<proto::FieldValue> MinimigOptions::current_(
         case MinimigOption::SlowRam:
             return place_of(kSlowRams, cfg.slow_ram());
         case MinimigOption::Hrtmon:
-            return proto::FieldValue::flag(cfg.hrtmon());
+            return place_of(kCartridges, cfg.cartridge());
+        case MinimigOption::UserPort:
+            return place_of(kUserPorts, cfg.user_port());
+        case MinimigOption::SnacAutofire:
+            return place_of(kSnacAutofires, cfg.snac_autofire());
+        case MinimigOption::DriveSounds:
+            return place_of(kDriveVolumes, ext.drive_volume());
         case MinimigOption::JoyMode:
             return place_of(kJoyModes, cfg.joy_mode());
         case MinimigOption::FloppyTurbo:
@@ -328,6 +372,10 @@ std::optional<proto::FieldValue> MinimigOptions::current_(
 }
 
 bool MinimigOptions::dimmed_(MinimigOption o, const MinimigConfig& cfg) const noexcept {
+    if (o == MinimigOption::SnacAutofire)
+        return !snac_(cfg);
+    if (o == MinimigOption::DriveSounds)
+        return sounds_ == cores::minimig::DriveSounds::Absent;
     if (o == MinimigOption::DCache)
         return !cfg.cpu_wide();
     if (o == MinimigOption::FastIde)
@@ -347,6 +395,10 @@ bool MinimigOptions::dimmed_(MinimigOption o, const MinimigConfig& cfg) const no
         return !cfg.ide_enabled() || cfg.unit_mode(*unit) == C::UnitMode::Off;
     }
     return false;
+}
+
+bool MinimigOptions::snac_(const MinimigConfig& cfg) noexcept {
+    return cfg.user_port() == C::UserPort::Snac1 || cfg.user_port() == C::UserPort::Snac2;
 }
 
 OptionRowView MinimigOptions::view(proto::OptionRowIndex index, const MinimigConfig& cfg) noexcept {
@@ -373,6 +425,11 @@ OptionRowView MinimigOptions::view(proto::OptionRowIndex index, const MinimigCon
         return image_view_(*o, cfg);
     if (is_cd_preset(*o) || is_start_game(*o))
         return OptionRowView{.dimmed = !cd_hardware_};
+    if (*o == MinimigOption::DriveSounds && dimmed_(*o, cfg))
+        return OptionRowView{.dimmed = true, .text = kNoDriveSounds};
+
+    if (*o == MinimigOption::SnacAutofire && !snac_(cfg))
+        return OptionRowView{.dimmed = true, .skipped = true, .bare = true};
     const OptionRow::CycleArm* cycle = found->cycle_arm();
     if (cycle != nullptr && is_mt32(*o))
         return mt32_view_(*cycle, cfg);
@@ -431,7 +488,7 @@ Ex<void> MinimigOptions::set(
     proto::OptionRowIndex index,
     proto::FieldValue choice,
     MinimigConfig& cfg,
-    IoFrameSink& frames
+    const FrameLane& frames
 ) {
     const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{rows_};
     const auto found = rows.find(index);
@@ -461,7 +518,11 @@ Ex<void> MinimigOptions::set(
     return assign_(*o, choice, cfg, frames);
 }
 
-Ex<void> MinimigOptions::apply_drives(DriveCount drives, MinimigConfig& cfg, IoFrameSink& frames) {
+Ex<void> MinimigOptions::apply_drives(
+    DriveCount drives,
+    MinimigConfig& cfg,
+    const FrameLane& frames
+) {
     cfg.set_floppy_drives(drives);
     return send_(frames, FrameOp::Floppy, cfg.floppy_word());
 }
@@ -492,7 +553,7 @@ Ex<void> MinimigOptions::set_mt32_(
     const OptionRow::CycleArm& cycle,
     proto::FieldValue choice,
     MinimigConfig& cfg,
-    IoFrameSink& frames
+    const FrameLane& frames
 ) {
     const proto::StatusWord next = cycle.bits.write(
         proto::StatusWord::of(cfg.ext_cfg().halves()),
@@ -501,7 +562,7 @@ Ex<void> MinimigOptions::set_mt32_(
     return set_ext_(ext_of(next), cfg, frames);
 }
 
-Ex<void> MinimigOptions::pulse_mt32_notes_(MinimigConfig& cfg, IoFrameSink& frames) {
+Ex<void> MinimigOptions::pulse_mt32_notes_(MinimigConfig& cfg, const FrameLane& frames) {
     const proto::StatusWord word = proto::StatusWord::of(cfg.ext_cfg().halves());
     const proto::StatusWord raised = kMt32PiNotesBits.write(word, proto::FieldValue::flag(true));
     if (auto sent = set_ext_(ext_of(raised), cfg, frames); !sent)
@@ -517,7 +578,7 @@ Ex<void> MinimigOptions::assign_(
     MinimigOption o,
     proto::FieldValue choice,
     MinimigConfig& cfg,
-    IoFrameSink& frames
+    const FrameLane& frames
 ) {
     const bool on = choice != proto::FieldValue{};
     const ExtCfgWord ext = cfg.ext_cfg();
@@ -551,8 +612,16 @@ Ex<void> MinimigOptions::assign_(
             cfg.set_slow_ram(code_at(kSlowRams, choice));
             return {};
         case MinimigOption::Hrtmon:
-            cfg.set_hrtmon(on);
+            cfg.set_cartridge(code_at(kCartridges, choice));
             return {};
+        case MinimigOption::UserPort:
+            cfg.set_user_port(code_at(kUserPorts, choice));
+            return send_(frames, FrameOp::UserPort, cfg.user_port_word());
+        case MinimigOption::DriveSounds:
+            return set_ext_(ext.with_drive_volume(code_at(kDriveVolumes, choice)), cfg, frames);
+        case MinimigOption::SnacAutofire:
+            cfg.set_snac_autofire(code_at(kSnacAutofires, choice));
+            return send_(frames, FrameOp::UserPort, cfg.user_port_word());
         case MinimigOption::JoyMode:
             cfg.set_joy_mode(code_at(kJoyModes, choice));
             return send_(frames, FrameOp::Joy, cfg.joy_mode_word());
@@ -641,20 +710,20 @@ Ex<void> MinimigOptions::assign_(
     return std::unexpected(tag_of(o).refusal(Errc::slot_range, ERR_SITE()));
 }
 
-Ex<void> MinimigOptions::send_(IoFrameSink& frames, FrameOp op, hal::LinkWord parm) {
+Ex<void> MinimigOptions::send_(const FrameLane& frames, FrameOp op, hal::LinkWord parm) {
     std::array<std::uint8_t, 2 * sizeof(hal::LinkWord)> bytes{};
     word(op).store_le(std::span(bytes).first<sizeof(hal::LinkWord)>());
     parm.store_le(std::span(bytes).last<sizeof(hal::LinkWord)>());
     return frames.write(bytes);
 }
 
-Ex<void> MinimigOptions::set_ext_(ExtCfgWord next, MinimigConfig& cfg, IoFrameSink& frames) {
+Ex<void> MinimigOptions::set_ext_(ExtCfgWord next, MinimigConfig& cfg, const FrameLane& frames) {
     cfg.set_ext_cfg(next);
     return send_ext_(cfg, frames);
 }
 
-Ex<void> MinimigOptions::send_ext_(const MinimigConfig& cfg, IoFrameSink& frames) {
-    const hal::LinkHalves halves = cfg.ext_cfg().to_core().halves();
+Ex<void> MinimigOptions::send_ext_(const MinimigConfig& cfg, const FrameLane& frames) {
+    const hal::LinkHalves halves = cfg.ext_cfg().to_core(sounds_).halves();
     std::array<std::uint8_t, 5 * sizeof(hal::LinkWord)> bytes{};
     const std::span<std::uint8_t> out{bytes};
     word(FrameOp::Status).store_le(out.first<sizeof(hal::LinkWord)>());

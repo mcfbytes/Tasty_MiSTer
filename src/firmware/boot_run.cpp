@@ -5,7 +5,7 @@
 
 #include <atomic>
 
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/board_ops.h"
 #include "app/boot_args.h"
 #include "app/boot_start.h"

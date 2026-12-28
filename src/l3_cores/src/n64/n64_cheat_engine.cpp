@@ -6,6 +6,7 @@
 namespace mister::cores::n64 {
 
 Ex<void> CheatEngine::apply(
+    proto::link::Wire&,
     std::span<const std::uint8_t> table,
     CheatUnit unit,
     proto::link::CheatFeed& feed
@@ -169,41 +170,6 @@ bool CheatEngine::write_back_(const CheatCode& c) noexcept {
             && ok;
     });
     return ok;
-}
-
-std::uint32_t CheatEngine::count() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return count_;
-}
-
-infra::Tally CheatEngine::applies() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return applies_;
-}
-
-infra::Tally CheatEngine::passes() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return passes_;
-}
-
-infra::Tally CheatEngine::code_writes() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return code_writes_;
-}
-
-infra::Tally CheatEngine::invalids() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return invalids_;
-}
-
-infra::Tally CheatEngine::window_refusals() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return window_refusals_;
-}
-
-infra::Tally CheatEngine::dropped_records() const noexcept {
-    TASTY_SEAT_BODY(CheatEngine);
-    return dropped_records_;
 }
 
 }

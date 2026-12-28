@@ -11,7 +11,8 @@ namespace mister::fw {
 
 NicBlock::NicBlock(
     std::span<const hal::RegionDecl> regions,
-    xthread::WakeFlag& wake,
+    xthread::WakeRef<SeatTag::Nic> wake,
+    SeatStops& stops,
     xthread::PauseLatch& pause,
     NicWires& wires,
     OpenVerdict& verdict
@@ -21,7 +22,7 @@ NicBlock::NicBlock(
     const auto page = hal::BoardRegions::hps_region(regions, hal::RegionId::NicMailbox);
     if (!page)
         return;
-    if (auto fds = xthread::ParkFds::create(wake); !fds) {
+    if (auto fds = stops.open(wake); !fds) {
         verdict.refuse("T-NIC: ParkFds::create", fds.error());
     } else {
         window_.emplace(*page);

@@ -107,6 +107,10 @@ struct TrackEntry {
     proto::BlockCount blocks{};
     BitCount bits{};
 
+    [[nodiscard]] constexpr proto::Lba last_block() const noexcept {
+        return start + (blocks - proto::BlockCount{1});
+    }
+
     [[nodiscard]] static TrackEntry load(std::span<const std::byte, 8> entry) noexcept;
 
     [[nodiscard]] bool store(std::span<std::byte, 8> entry) const noexcept;
@@ -122,7 +126,7 @@ struct TrackEntry {
 
 [[nodiscard]] std::optional<TrackEntry> track_entry(Bytes trks, TrackSlot track) noexcept;
 
-[[nodiscard]] std::optional<TrackSlot> track_holding(Bytes file, proto::Lba lba) noexcept;
+[[nodiscard]] std::optional<TrackSlot> track_closed_by(Bytes file, proto::Lba lba) noexcept;
 
 [[nodiscard]] Crc32 crc32(Bytes bytes) noexcept;
 
@@ -135,6 +139,7 @@ struct InfoFields {
     std::string_view creator{};
     std::byte sides{};
     std::byte bit_timing{};
+    bool write_protected = false;
 };
 
 void put_header(std::span<std::byte> file, const InfoFields& info) noexcept;

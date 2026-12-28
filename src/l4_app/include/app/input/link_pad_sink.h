@@ -30,6 +30,8 @@ public:
         proto::StickSide side,
         proto::StickPos pos
     ) noexcept override;
+    [[nodiscard]] bool paddle(svc::PlayerIndex player, proto::PaddlePos pos) noexcept override;
+    [[nodiscard]] bool spinner(svc::PlayerIndex player, proto::SpinnerDelta step) noexcept override;
 
 private:
     LinkTxChannel<SeatTag::Input>& inbox_;

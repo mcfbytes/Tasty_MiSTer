@@ -87,6 +87,8 @@ public:
 
     void on_core_loaded(Host h);
 
+    void owe_init() noexcept { init_pending_ = true; }
+
     Out configure(
         Host h,
         const svc::video::adv7513::InitOptions& init,

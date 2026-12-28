@@ -37,8 +37,7 @@ bool has_abs_axis(const svc::input::InputDevice& d) noexcept {
 DeviceKind kind_of(const svc::input::InputDevice& d) noexcept {
     switch (d.quirk()) {
         case svc::input::QuirkId::Mssp:
-        case svc::input::QuirkId::Paddle:
-        case svc::input::QuirkId::Spinner:
+        case svc::input::QuirkId::DialOverlay:
             return DeviceKind::Spinner;
         case svc::input::QuirkId::LightGun:
         case svc::input::QuirkId::OpenFire:
@@ -56,8 +55,12 @@ DeviceKind kind_of(const svc::input::InputDevice& d) noexcept {
             return DeviceKind::Gamepad;
         case svc::input::QuirkId::Jamma:
         case svc::input::QuirkId::Jamma2:
+        case svc::input::QuirkId::DialPad:
+        case svc::input::QuirkId::MadCatz360:
             return DeviceKind::FightStick;
         case svc::input::QuirkId::Shift:
+        case svc::input::QuirkId::JoyConLeft:
+        case svc::input::QuirkId::JoyConRight:
             return DeviceKind::Gamepad;
         case svc::input::QuirkId::None:
         case svc::input::QuirkId::Count:
@@ -85,7 +88,7 @@ void fill_entry(
     RosterEntry& e,
     const svc::input::InputDevice& d,
     svc::DeviceSlot slot,
-    const svc::input::PlayerSlots& players,
+    std::optional<svc::PlayerIndex> player,
     const svc::input::KeyList& unique
 ) noexcept {
     const svc::input::DeviceIdentity& id = d.identity();
@@ -97,7 +100,7 @@ void fill_entry(
     e.rumble = d.has_rumble();
     e.vid = id.vid;
     e.pid = id.pid;
-    e.player = players.slot_of(id);
+    e.player = player;
     if (svc::input::bt_idle_eligible(d.facts())) {
         const Ex<os::connect::BtAddr> addr = os::connect::BtAddr::parse(d.mac());
         if (addr)
@@ -134,9 +137,10 @@ void RosterPublisher::refresh() noexcept {
         return;
     const svc::input::InputServiceCounts& census = svc_.counters().record();
     for (const svc::PlayerIndex p : svc::kPlayers) {
-        if (census.slot_hash[p] == slots_[p])
+        const svc::input::SlotHashes now = census.hashes[p];
+        if (now == slots_[p])
             continue;
-        slots_[p] = census.slot_hash[p];
+        slots_[p] = now;
         owed_ = true;
     }
     if (!owed_ && image_.kbd_emu == svc_.kbd_emu())
@@ -157,7 +161,7 @@ void RosterPublisher::publish_() noexcept {
             break;
         if (!d.facts().owns_identity(*slot))
             continue;
-        fill_entry(image_.entries[listed].emplace(), d, *slot, svc_.players(), unique_rows_);
+        fill_entry(image_.entries[listed].emplace(), d, *slot, svc_.player_of(d), unique_rows_);
         ++listed;
     }
     cell_->publish(image_);

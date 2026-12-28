@@ -2,28 +2,34 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "cores/host_file_sandbox.h"
 #include "cores/mailbox_window.h"
 #include "cores/x86/dos_attr.h"
+#include "cores/x86/dos_folder_names.h"
 #include "cores/x86/dos_name83.h"
+#include "cores/x86/dos_open_files.h"
 #include "cores/x86/dos_open_mode.h"
 #include "cores/x86/dos_path.h"
+#include "cores/x86/dos_share_op.h"
 #include "cores/x86/dos_share_reply.h"
 #include "cores/x86/dos_share_request.h"
 #include "cores/x86/dos_stamp.h"
+#include "cores/x86/dos_word.h"
+#include "cores/x86/long_share.h"
+#include "cores/x86/share_path.h"
 #include "cores/x86/x86_share_key.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "svc/file.h"
+#include "svc/file_facts.h"
 
 namespace mister::cores::x86 {
 
@@ -45,6 +51,10 @@ public:
     static constexpr infra::ByteOffset kFuncAt{4};
     static constexpr infra::ByteOffset kResultAt{4};
     static constexpr infra::ByteOffset kLengthAt{0};
+
+    [[nodiscard]] static infra::ByteCount declared_length(
+        std::span<const std::byte> packet
+    ) noexcept;
 
     [[nodiscard]] Ex<Request> decode(std::span<const std::byte> packet) const;
 
@@ -70,17 +80,31 @@ private:
         std::vector<Item> items{};
     };
 
-    struct OpenFile {
-        std::unique_ptr<svc::IFile> file{};
-        DosOpenMode::Access access{};
+    struct Place {
+        SharePath folder{};
+        SharePath path{};
     };
 
-    [[nodiscard]] std::optional<std::string> find_path_(
+    struct Opening {
+        std::unique_ptr<svc::IFile> file{};
+        DosOpenMode::Access access{};
+        DosWord extra{};
+        DosOpenMode mode{};
+    };
+
+    [[nodiscard]] std::optional<Place> find_path_(
         const HostFileSandbox& share,
-        const DosPath& path
-    ) const;
+        const DosPath& path,
+        LastName last
+    );
+    [[nodiscard]] Reply opened_(
+        const HostFileSandbox& share,
+        const Place& place,
+        const Request& asked,
+        Opening opening
+    );
+    [[nodiscard]] static Item item_of_(const Name83& name, const svc::FileFacts& facts) noexcept;
     [[nodiscard]] ShareLockKey add_lock_(DosToken token);
-    [[nodiscard]] ShareFileKey take_file_key_();
     [[nodiscard]] Reply item_reply_(ShareLockKey key, DosCursor cursor);
 
     [[nodiscard]] Reply rmdir_(const Request& asked, HostFileSandbox& share);
@@ -90,7 +114,7 @@ private:
     [[nodiscard]] Reply read_(const Request& asked, const MailboxWindow& window);
     [[nodiscard]] Reply write_(const Request& asked, const MailboxWindow& window);
     [[nodiscard]] Reply disk_space_(const HostFileSandbox& share) const;
-    [[nodiscard]] Reply get_attr_(const Request& asked, HostFileSandbox& share) const;
+    [[nodiscard]] Reply get_attr_(const Request& asked, HostFileSandbox& share);
     [[nodiscard]] Reply rename_(const Request& asked, HostFileSandbox& share);
     [[nodiscard]] Reply delete_(const Request& asked, HostFileSandbox& share);
     [[nodiscard]] Reply open_(const Request& asked, HostFileSandbox& share);
@@ -98,20 +122,23 @@ private:
     [[nodiscard]] Reply sp_open_(const Request& asked, HostFileSandbox& share);
     [[nodiscard]] Reply find_first_(const Request& asked, HostFileSandbox& share);
     [[nodiscard]] Reply find_next_(const Request& asked);
-    [[nodiscard]] Reply skf_mend_(const Request& asked) const;
-    [[nodiscard]] DosStamp stamp_of_(
-        const HostFileSandbox& share,
-        std::string_view path
-    ) const noexcept;
-    [[nodiscard]] proto::FileSize size_of_(const HostFileSandbox& share, const DosPath& path) const;
+    [[nodiscard]] Reply skf_mend_(const Request& asked);
+    [[nodiscard]] Reply dos_request_(
+        DosShareOp op,
+        const Request& asked,
+        HostFileSandbox& share,
+        const MailboxWindow& window
+    );
+    [[nodiscard]] Reply long_request_(const LongShareRequest& asked, HostFileSandbox& share);
     [[nodiscard]] static Reply qualify_() noexcept;
     [[nodiscard]] static Reply ok_() noexcept;
     [[nodiscard]] static Reply failed_(DosError error) noexcept;
 
     std::map<ShareLockKey, Lock> locks_{};
-    std::map<ShareFileKey, OpenFile> files_{};
+    DosOpenFiles files_{};
+    DosFolderNames names_{};
+    LongShare long_{};
     ShareLockKey next_lock_{};
-    ShareFileKey next_file_{ShareFileKey::first()};
 };
 
 }

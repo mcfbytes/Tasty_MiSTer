@@ -191,7 +191,7 @@ Ex<ProbeOps::FbParStep> ProbeOps::read_fb_par_(
     out.crc = FbParCrc::of(*op);
     out.fb_changed = (out.crc != gate.last_fb_crc);
     out.sample.fb_crc = out.crc;
-    if (!out.fb_changed && !force && !res_changed)
+    if (!out.fb_changed && !force && !res_changed && !gate.policy.fb_par_every_pass)
         return out;
     std::array<hal::LinkWord, VideoSample::kFbParRunWords> run{};
     for (hal::LinkWord& w : run) {
@@ -201,6 +201,7 @@ Ex<ProbeOps::FbParStep> ProbeOps::read_fb_par_(
         w = *r;
     }
     out.sample = out.sample.with_fb_par_run(run);
+    out.fb_changed = out.fb_changed || !out.sample.same_fb_par(gate.last);
     return out;
 }
 

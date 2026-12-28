@@ -64,13 +64,13 @@ public:
 
     [[nodiscard]] infra::ParkTimeout park_ms() const noexcept;
 
-    [[nodiscard]] infra::Tally clients() const noexcept;
-
     [[nodiscard]] infra::Tally served() const noexcept { return served_; }
 
     [[nodiscard]] infra::Tally turned_away() const noexcept { return turned_away_; }
 
 private:
+    friend struct ApiHostTestAccess;
+
     using Instant = ApiClient::Instant;
     using Clients = std::array<std::unique_ptr<ApiClient>, kMaxClients>;
 

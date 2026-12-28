@@ -18,7 +18,7 @@
 #include "infra/tally.h"
 #include "svc/types.h"
 #include "ui/hd_plan.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/row.h"
 #include "ui/types.h"
 
@@ -76,7 +76,7 @@ protected:
 
     [[nodiscard]] infra::OptRef<const app::input::RosterEntry> entry_of_(svc::KeyHash key) const;
 
-    [[nodiscard]] MapSources sources_() const;
+    [[nodiscard]] app::MapSources sources_() const;
 
     [[nodiscard]] infra::Tally writes_seen_() const;
 

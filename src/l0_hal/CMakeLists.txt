@@ -1,6 +1,7 @@
 add_library(mister_hal STATIC
   src/axi.cpp
   src/board_profile.cpp
+  src/boards_table.cpp
   src/board_windows.cpp
   src/compatible_blob.cpp
   src/irq_pin.cpp
@@ -13,7 +14,7 @@ add_library(mister_hal STATIC
   src/scaler_buffers.cpp
   src/scaler_probe.cpp
   src/gpo_gpi_port.cpp
-  src/thread_map.cpp
+  src/self_affinity.cpp
 )
 target_include_directories(mister_hal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_hal
@@ -48,16 +49,13 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/fbdev_placement.h
   hal/fbdev_probe.h
   hal/fpga_memory.h
+  hal/aperture_span.h
   hal/fpga_programmer.h
   hal/hdmi_int_level.h
   hal/node_region.h
   hal/irq_pin.h
   hal/board_link.h
   hal/ocram.h
-  hal/entry_verdict.h
-  hal/lw_map_generation.h
-  hal/rbf_digest.h
-  hal/ref_clock_hz.h
   hal/source_image.h
   hal/lw_view_count.h
   hal/lw_view_hold.h
@@ -66,7 +64,6 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/proven_lw.h
   hal/posted_pair.h
   hal/link_lender.h
-  hal/pixel_clock_reach.h
   hal/scanout_ask.h
   hal/scanout_mode.h
   hal/ocram_control_page.h
@@ -76,7 +73,6 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/ocram_lframe_stage.h
   hal/ocram_nonce.h
   hal/ocram_platform.h
-  hal/node_region.h
   hal/ocram_line_set.h
   hal/ocram_mark_word.h
   hal/ocram_record.h
@@ -85,7 +81,6 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/ocram_ring_reader.h
   hal/ocram_ring_writer.h
   hal/ocram_rumble_arg.h
-  hal/ocram_run.h
   hal/ocram_sector_ask.h
   hal/ocram_sector_shape.h
   hal/ocram_slot_arg.h
@@ -98,7 +93,6 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/pad_ident.h
   hal/pad_entries.h
   hal/pad_stat.h
-  hal/pin_levels.h
   hal/reg_block.h
   hal/reg_port.h
   hal/register_window.h
@@ -119,11 +113,13 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/dir_count.h
   hal/dir_layout.h
   hal/taken_window.h
-  hal/thread_map.h
+  hal/self_affinity.h
   hal/board_doorbell_source.h
   hal/uio_frame_lane.h
   hal/uio_reg_file.h
   hal/window_port.h
+  hal/window_reader.h
+  hal/window_writer.h
   hal/disk_lamp.h
   hal/lw_sys_window.h
 )
@@ -154,6 +150,10 @@ tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADE
   hal/lw_presence.h
   hal/program_feed.h
   hal/core_name.h
+  hal/entry_verdict.h
+  hal/lw_map_generation.h
+  hal/rbf_digest.h
+  hal/ref_clock_hz.h
   hal/reach_lend.h
   hal/scanout_decl.h
   hal/fb_layout.h
@@ -175,6 +175,7 @@ tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADE
   hal/ocram_types.h
   hal/phys_region.h
   hal/pixel_clock_mhz.h
+  hal/pixel_clock_reach.h
   hal/pixel_pll.h
   hal/pixel_pll_plan.h
   hal/scanrate_clocks.h
@@ -190,6 +191,7 @@ tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADE
   hal/region_id.h
   hal/sdram_cfg.h
   hal/selected.h
+  hal/pin_levels.h
   hal/pin_sample.h
   hal/spi_transport.h
   hal/sys_directory.h
@@ -197,6 +199,7 @@ tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADE
   hal/entry_mask.h
   hal/reset_counts.h
   hal/stack_bytes.h
+  hal/thread_map.h
   hal/types.h
   hal/unmeasured.h
   hal/video_out_decl.h

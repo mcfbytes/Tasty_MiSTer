@@ -71,14 +71,22 @@ Transition DocsEntry::open() {
 
 Transition DocsEntry::on_picked(const BrowserEntry&, std::string_view path) {
     TASTY_SEAT_BODY(DocsEntry);
-    if (path.empty())
+    return show(path);
+}
+
+Transition DocsEntry::show(std::string_view path) {
+    TASTY_SEAT_BODY(DocsEntry);
+    if (path.empty() || !ctx_ || !ctx_->storage)
         return refuse_();
     const PageLaunches& launches = ctx_->launches;
     if (!ctx_->session.console_view)
         return needs_console_();
     if (!launches.document)
         return refuse_();
-    std::string file = std::string{ctx_->storage->root_path()} + "/" + std::string{path};
+
+    std::string file = path.starts_with('/')
+        ? std::string{path}
+        : std::string{ctx_->storage->root_path()} + "/" + std::string{path};
     return launches.document->open(PageId::FbTerminal, DocumentRequest{std::move(file)});
 }
 

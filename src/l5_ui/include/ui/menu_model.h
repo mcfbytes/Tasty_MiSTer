@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -23,13 +24,14 @@
 #include "app/hd/hd_surface.h"
 #include "app/recents/recent_games.h"
 #include "app/session_identity.h"
+#include "cores/load_notice.h"
 #include "proto/status_cell.h"
 #include "app/tx_digest_cell.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "proto/types.h"
-#include "proto/item_probe.h"
 #include "proto/link_op.h"
 #include "proto/save_trigger.h"
+#include "proto/standard_place.h"
 #include "ui/bootcore_countdown.h"
 #include "ui/core_cell_mirror.h"
 #include "ui/core_resume.h"
@@ -88,6 +90,10 @@ public:
 
     void on_hd_mask(proto::OsdMask m, bool front_end, infra::OptRef<app::UiRequestRing> asks);
     void on_info(app::InfoId id, PageContext& ctx);
+
+    void post_notice(std::string_view text, cores::NoticeHold hold, proto::BindGeneration gen);
+
+    [[nodiscard]] bool notice_owed() const noexcept { return notice_ && !notice_->raised; }
 
     void on_mount_refused(svc::MountRefusal reason, PageContext& ctx);
     void on_progress(cores::Progress progress, PageContext& ctx);
@@ -209,7 +215,10 @@ public:
               }
           ) {}
 
-    void forget_cells() noexcept { mirror_.forget(); }
+    void forget_cells() noexcept {
+        mirror_.forget();
+        binding_.depart();
+    }
 
     const app::DipTable& dip_table() const noexcept { return mirror_.dip_table(); }
 
@@ -234,8 +243,6 @@ public:
 
     void repeat_hotkey(proto::KeyCode code, PageContext& ctx);
 
-    void set_status_words(StatusView s) noexcept;
-
     const StatusView& status_words() const noexcept { return mirror_.status_words(); }
 
     void set_flat(bool on) noexcept { flat_ = on; }
@@ -243,8 +250,6 @@ public:
     bool flat() const noexcept { return flat_; }
 
     BuildEnv build_env(proto::SubmenuNo page) const noexcept;
-
-    bool core_options_available() const;
 
     [[nodiscard]] bool open_indicators(PageContext& ctx, const IndicatorBoard& board);
     bool close_indicators(PageContext& ctx);
@@ -282,6 +287,10 @@ public:
     void set_front_end(bool on) noexcept { binding_.set_front_end(on); }
 
     bool front_end() const noexcept { return binding_.front_end(); }
+
+    [[nodiscard]] bool front_end_live() const noexcept {
+        return binding_.front_end() && !binding_.departed();
+    }
 
     app::hd::HdUnder hd_under() const noexcept {
         return binding_.front_end() ? app::hd::HdUnder::FrontEnd : app::hd::HdUnder::Core;
@@ -354,6 +363,8 @@ public:
     const MenuDiagnostics& diagnostics() const noexcept { return diagnostics_; }
 
 private:
+    friend struct MenuModelTestAccess;
+
     void apply(const Transition& t, PageContext& ctx);
 
     void note_core_page_();
@@ -436,6 +447,20 @@ private:
 
     void raise_volume_window_(PageContext& ctx);
 
+    void raise_core_notice_(PageContext& ctx);
+
+    void rearm_notice_(const PageContext& ctx) noexcept;
+
+    static constexpr std::chrono::seconds kErrorNoticeShown{5};
+
+    struct HeldNotice {
+        std::string text;
+        cores::NoticeHold hold = cores::NoticeHold::Info;
+        proto::BindGeneration gen{};
+        bool raised = false;
+        os::RawMonotonicClock::time_point until{};
+    };
+
     void raise_usb_wait_(PageContext& ctx);
 
     bool show_progress(PageContext& ctx, cores::Progress progress);
@@ -485,6 +510,7 @@ private:
     MenuLock lock_{};
     bool lock_seeded_ = false;
     InfoWindows info_windows_{};
+    std::optional<HeldNotice> notice_{};
     bool usb_wait_spent_ = false;
     HotkeyVerbs hotkeys_{};
     CoresEntry cores_{};
@@ -492,7 +518,7 @@ private:
 
     SdramLatch sdram_latch_{};
     proto::ItemTable items_{};
-    std::optional<proto::ItemProbe> pause_probe_{};
+    std::optional<proto::StandardPlace> pause_row_{};
 
     CoreCellMirror mirror_;
 

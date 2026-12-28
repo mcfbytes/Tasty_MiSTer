@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "infra/prelude.h"
+#include "infra/seat.h"
 #include "infra/xthread/park_fds.h"
 
 namespace mister::fw {
@@ -14,9 +15,9 @@ struct SpinePark {
 
     [[nodiscard]] static SpinePark open(Ground& g) noexcept;
 
-    std::optional<xthread::ParkFds> diag;
-    std::optional<xthread::ParkFds> ui;
-    std::optional<xthread::ParkFds> main;
+    std::optional<xthread::SeatParkFds<SeatTag::Diag>> diag;
+    std::optional<xthread::SeatParkFds<SeatTag::Ui>> ui;
+    std::optional<xthread::SeatParkFds<SeatTag::Main>> main;
 };
 
 }

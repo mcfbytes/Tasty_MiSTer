@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "hal/spi_transport.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/link/status_change.h"
@@ -19,7 +20,10 @@ class IStatusSource {
 public:
     virtual ~IStatusSource() = default;
 
-    [[nodiscard]] virtual Ex<std::optional<StatusRead>> take(StatusChange held) noexcept = 0;
+    [[nodiscard]] virtual Ex<std::optional<StatusRead>> take(
+        hal::ISpiTransport& link,
+        StatusChange held
+    ) noexcept = 0;
 
 protected:
     IStatusSource() = default;

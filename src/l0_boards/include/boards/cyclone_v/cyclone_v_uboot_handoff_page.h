@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -36,35 +35,37 @@ inline constexpr std::size_t kHandoffSdramOffset = 0xF00;
 inline constexpr std::size_t kHandoffAltCfgOffset = 0xF04;
 inline constexpr std::size_t kHandoffRebootOffset = 0xF08;
 
+inline constexpr std::size_t kCellBytes = 4;
+
 struct HandoffCell {
     std::size_t at;
     std::span<const std::uint8_t> cookie;
 
-    [[nodiscard]] constexpr bool present(std::span<const std::uint8_t> page) const noexcept {
-        return at + cookie.size() <= page.size()
-            && std::ranges::equal(cookie, page.subspan(at, cookie.size()));
-    }
-
-    constexpr void stamp(std::span<std::uint8_t> page) const noexcept {
-        std::ranges::copy(cookie, page.subspan(at, cookie.size()).begin());
+    [[nodiscard]] constexpr bool present(
+        std::span<const std::uint8_t, kCellBytes> cell
+    ) const noexcept {
+        return std::ranges::equal(cookie, cell.first(cookie.size()));
     }
 
     [[nodiscard]] constexpr std::span<const std::uint8_t> value_of(
-        std::span<const std::uint8_t> page
+        std::span<const std::uint8_t, kCellBytes> cell
     ) const noexcept {
-        return page.subspan(at + cookie.size());
+        return cell.subspan(cookie.size());
     }
 
-    [[nodiscard]] constexpr std::span<std::uint8_t> value_of(
-        std::span<std::uint8_t> page
-    ) const noexcept {
-        return page.subspan(at + cookie.size());
+    [[nodiscard]] std::span<const std::byte> cookie_bytes() const noexcept {
+        return std::as_bytes(cookie);
     }
 };
 
 inline constexpr HandoffCell kEnvCell{kHandoffEnvOffset, kHandoffEnvCookie};
 inline constexpr HandoffCell kSdramCell{kHandoffSdramOffset, kHandoffSdramCookie};
 inline constexpr HandoffCell kAltCfgCell{kHandoffAltCfgOffset, kHandoffAltCfgCookie};
+static_assert(
+    kEnvCell.cookie.size() <= kCellBytes
+    && kSdramCell.cookie.size() <= kCellBytes
+    && kAltCfgCell.cookie.size() <= kCellBytes
+);
 
 inline constexpr std::array<char, 2> kEnvTrailer{'"', '\n'};
 
@@ -76,8 +77,7 @@ class UbootHandoffPage final : public hal::IBootHandoff {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    explicit UbootHandoffPage(std::optional<hal::FpgaMemory> page) noexcept
-        : page_(std::move(page)) {}
+    explicit UbootHandoffPage(hal::FpgaMemory page) noexcept : page_(std::move(page)) {}
 
     [[nodiscard]] Ex<hal::HandoffPage> handoff() override;
 
@@ -86,16 +86,19 @@ public:
         std::span<const std::byte> cfg
     ) override;
 
-    [[nodiscard]] Ex<void> write_sdram_cfg(std::uint16_t cfg) override;
+    [[nodiscard]] Ex<void> write_sdram_cfg(hal::SdramCfg cfg) override;
 
     [[nodiscard]] Ex<void> write_altcfg(std::uint8_t alt) override;
 
     [[nodiscard]] Ex<void> write_reboot_flag(bool warm) override;
 
 private:
-    [[nodiscard]] std::byte* base() noexcept;
+    using CellBytes = std::array<std::uint8_t, kCellBytes>;
+    [[nodiscard]] Ex<CellBytes> read_cell_(const HandoffCell& cell) const;
 
-    std::optional<hal::FpgaMemory> page_;
+    [[nodiscard]] Ex<void> write_cell_(const HandoffCell& cell, std::span<const std::byte> value);
+
+    hal::FpgaMemory page_;
 };
 
 }

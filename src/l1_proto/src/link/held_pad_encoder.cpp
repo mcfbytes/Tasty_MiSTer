@@ -22,12 +22,16 @@ std::uint32_t HeldPadEncoder::link_words(UioOp, bool) const noexcept {
     return 0;
 }
 
-Ex<void> HeldPadEncoder::release(ILinkPadEncoder& to) const {
+Ex<void> HeldPadEncoder::release(ILinkPadEncoder& to, const JoystickWire& wire) const {
     TASTY_SEAT_BODY(HeldPadEncoder);
     Ex<void> first{};
-    for (std::size_t i = 0; i < PadLevels::kCount; ++i)
-        if (auto r = want_.replay(PadLevels::slot_at(i), to); !r && first)
+    for (std::size_t i = 0; i < PadLevels::kCount; ++i) {
+        const PadLevels::Slot level = PadLevels::slot_at(i);
+        if (!PadLevels::is_digital(level) && !wire.analog_capable)
+            continue;
+        if (auto r = want_.replay(level, to); !r && first)
             first = r;
+    }
     return first;
 }
 

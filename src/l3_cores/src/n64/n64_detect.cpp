@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/n64/n64_detect.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <string_view>
 
 #include "infra/parse_int.h"
 
@@ -16,6 +19,28 @@ namespace {
 
 [[nodiscard]] bool pad_is_pinned(PadType p) noexcept {
     return p == PadType::Snac || p == PadType::Keyboard || p == PadType::Mouse;
+}
+
+[[nodiscard]] FeatureSet pak_features(const decltype(RomFacts::controllers)& controllers) noexcept {
+    constexpr std::uint8_t kRumblePak = 0x01;
+    constexpr std::uint8_t kControllerPak = 0x02;
+    constexpr std::uint8_t kTransferPak = 0x03;
+    FeatureSet out;
+    if (std::ranges::contains(controllers, kRumblePak))
+        out.add(Tag::Rpak);
+    if (std::ranges::contains(controllers, kControllerPak))
+        out.add(Tag::Cpak);
+
+    if (controllers.front() == kTransferPak)
+        out.add(Tag::Tpak);
+    return out;
+}
+
+[[nodiscard]] bool names_a_cart(std::string_view id) noexcept {
+    constexpr std::size_t kLetters = 4;
+    return id.size() == kCartIdChars
+        && id.substr(1, 2) != "ED"
+        && !id.substr(0, kLetters).contains('?');
 }
 
 }
@@ -33,7 +58,7 @@ DetectOutcome DetectLadder::run(const RomFacts& facts, LoadFacts& slab) {
             out.homebrew = true;
             detected_ = DetectFlags{}.with(DetectFlag::Db);
         } else if (slab.options().auto_detect()) {
-            apply_unknown_defaults_(slab);
+            apply_unknown_defaults_(facts, slab);
         }
     }
 
@@ -106,18 +131,10 @@ bool DetectLadder::apply_homebrew_(const RomFacts& facts, LoadFacts& slab) {
             break;
     }
 
-    FeatureSet features;
+    const auto& cs = facts.controllers;
+    FeatureSet features = pak_features(cs);
     if ((hex_to_dec(id[5]) & 1u) != 0u)
         features.add(Tag::Rtc);
-
-    const auto& cs = facts.controllers;
-    if (cs[0] == 0x01 || cs[1] == 0x01 || cs[2] == 0x01 || cs[3] == 0x01)
-        features.add(Tag::Rpak);
-    if (cs[0] == 0x02 || cs[1] == 0x02 || cs[2] == 0x02 || cs[3] == 0x02)
-        features.add(Tag::Cpak);
-
-    if (cs[0] == 0x03)
-        features.add(Tag::Tpak);
 
     for (const FeatureRow& row : kFeatureRows)
         if (row.from_header)
@@ -145,10 +162,11 @@ bool DetectLadder::apply_homebrew_(const RomFacts& facts, LoadFacts& slab) {
     return true;
 }
 
-void DetectLadder::apply_unknown_defaults_(LoadFacts& slab) {
+void DetectLadder::apply_unknown_defaults_(const RomFacts& facts, LoadFacts& slab) {
 
+    const FeatureSet features = pak_features(facts.controllers);
     for (const FeatureRow& row : kFeatureRows)
-        slab.set_flag(row.field, false);
+        slab.set_flag(row.field, features.has(row.tag));
     slab.set_cart_save_type(MemoryType::None);
 }
 
@@ -176,7 +194,7 @@ void DetectLadder::compose_info(const RomFacts& facts, const LoadFacts& slab, bo
     app("Auto-detect:");
 
     const std::string_view id = facts.cart_id.view();
-    if (!id.empty() && (id[1] != 'E' || id[2] != 'D')) {
+    if (names_a_cart(id)) {
         char line[40]{};
         const int n = std::snprintf(
             line,
@@ -195,17 +213,12 @@ void DetectLadder::compose_info(const RomFacts& facts, const LoadFacts& slab, bo
         app("\"");
     }
 
-    if (!detected_.has(DetectFlag::Region)) {
-        app("\nUnknown Region/CIC");
-    } else {
-        const SystemType sys = slab.options().system();
-        const Cic cic = slab.options().cic();
-        app("\nRegion: ");
-        app(system_text(sys));
-        app(" (");
-        app(cic_text(cic));
-        app(")");
-    }
+    app("\nRegion: ");
+    app(system_text(slab.options().system()));
+    app(" (");
+    app(detected_.has(DetectFlag::Region) ? cic_text(slab.options().cic())
+                                          : std::string_view{"Unknown CIC"});
+    app(")");
 
     if (!detected_.has(DetectFlag::Db)) {
         app("\nROM missing from database.\nYou might not be able to save.");

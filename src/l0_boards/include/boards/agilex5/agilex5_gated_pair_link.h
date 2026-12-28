@@ -12,7 +12,7 @@
 #include "hal/posted_pair.h"
 #include "hal/gpo_gpi_port.h"
 #include "hal/link_timing.h"
-#include "hal/ocram_run.h"
+#include "hal/ocram_run_edge.h"
 #include "hal/reach_lend.h"
 #include "hal/reg_block.h"
 #include "infra/error.h"
@@ -25,7 +25,7 @@ struct RtStats;
 
 namespace mister::boards::agilex5 {
 
-class GatedPairLink final : public hal::IBoardLink, public hal::IOcramRun {
+class GatedPairLink final : public hal::IBoardLink {
     TASTY_SEAT_RESIDENT(RT);
 
 public:

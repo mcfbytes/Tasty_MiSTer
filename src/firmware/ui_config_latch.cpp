@@ -22,15 +22,17 @@ UiConfigLatch::Followed UiConfigLatch::followed_(const svc::ConfigSnapshot& cfg)
     knobs.logo.direct_video = seen_.knobs.logo.direct_video;
     return Followed{
         .bt_reset_before_pair = cfg.bt_reset_before_pair(),
-        .osd_rotation = cfg.osd_rotation(),
+        .osd_rotate = cfg.osd_rotate(),
         .log_file_entry = cfg.log_file_entry(),
+        .screenshot_info = cfg.screenshot_info(),
         .recents = cfg.recents(),
         .hd_style = cfg.hd_style(),
         .look = app::hd::hd_look_from_ini(cfg),
         .knobs = knobs,
         .menu = ui::menu_knobs_of(cfg),
         .font = std::string{cfg.font()},
-        .fb_shrink = app::FbShrink::of_ini(cfg.fb_size_ini())
+        .fb_shrink = app::FbShrink::of_ini(cfg.fb_size_ini()),
+        .crt_console = app::CrtConsole::of(cfg)
     };
 }
 
@@ -47,10 +49,12 @@ void UiConfigLatch::follow(const svc::ConfigSnapshot& cfg) {
     const Targets& to = *to_;
     if (now.bt_reset_before_pair != seen_.bt_reset_before_pair)
         to.ctx.bt_reset_before_pair = now.bt_reset_before_pair;
-    if (now.osd_rotation != seen_.osd_rotation)
-        to.ctx.osd_rotation = now.osd_rotation;
+    if (now.osd_rotate != seen_.osd_rotate)
+        to.ctx.osd_rotate = now.osd_rotate;
     if (now.log_file_entry != seen_.log_file_entry)
         to.sink.set_log_file_entry(now.log_file_entry);
+    if (now.screenshot_info != seen_.screenshot_info)
+        to.sink.set_screenshot_info(now.screenshot_info);
     if (now.recents != seen_.recents)
         to.recents.set_enabled(now.recents);
     if (now.hd_style != seen_.hd_style)
@@ -67,6 +71,8 @@ void UiConfigLatch::follow(const svc::ConfigSnapshot& cfg) {
         latch_font(now.font);
     if (now.fb_shrink != seen_.fb_shrink && to.fb)
         to.fb->set_shrink(now.fb_shrink);
+    if (now.crt_console != seen_.crt_console && to.fb)
+        to.fb->set_crt_console(now.crt_console);
     seen_ = now;
 }
 

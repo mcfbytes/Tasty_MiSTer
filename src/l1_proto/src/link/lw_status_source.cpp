@@ -14,7 +14,10 @@ void SnapshotStatusSource::bind(
     reader_.forget();
 }
 
-Ex<std::optional<StatusRead>> SnapshotStatusSource::take(StatusChange) noexcept {
+Ex<std::optional<StatusRead>> SnapshotStatusSource::take(
+    hal::ISpiTransport&,
+    StatusChange
+) noexcept {
     TASTY_SEAT_BODY(SnapshotStatusSource);
     if (!src_ || !gen_.built() || !reader_.take_if_changed(*src_, scratch_))
         return std::nullopt;

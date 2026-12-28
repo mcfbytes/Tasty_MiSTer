@@ -48,7 +48,11 @@ public:
         proto::DipRowIndex row,
         proto::DipChoice choice
     ) const noexcept override;
-    [[nodiscard]] Ex<void> set_dip(proto::DipRowIndex row, proto::DipChoice choice) override;
+    [[nodiscard]] Ex<void> set_dip(
+        proto::link::Wire& wire,
+        proto::DipRowIndex row,
+        proto::DipChoice choice
+    ) override;
 
     [[nodiscard]] std::string_view dip_file_name() const noexcept override {
         TASTY_SEAT_BODY(ArcadeCore);
@@ -73,13 +77,17 @@ public:
     [[nodiscard]] std::string_view nvram_file_name() const noexcept { return nvm_name_; }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt&) override { return {}; }
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire&, const CoreAdopt&) override { return {}; }
 
     [[nodiscard]] infra::OptRef<IStreamLoad> on_stream_load() noexcept override {
         return infra::OptRef<IStreamLoad>{stream_};
     }
 
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
     proto::FileSize on_last_tx_bytes() const noexcept override;
     svc::Crc32 on_last_tx_crc() const noexcept override;
 
@@ -93,7 +101,7 @@ private:
 
     [[nodiscard]] Ex<void> on_osd_closed() override { return {}; }
 
-    [[nodiscard]] Ex<void> send_dips_();
+    [[nodiscard]] Ex<void> send_dips_(proto::link::Wire& wire);
     [[nodiscard]] proto::DipChoice current_choice_(const mra::DipRow& d) const noexcept;
 
     StreamLoadHost stream_;

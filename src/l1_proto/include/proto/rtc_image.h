@@ -4,12 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <type_traits>
 
 #include "hal/link_halves.h"
 #include "hal/types.h"
-#include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
 
@@ -60,7 +58,5 @@ struct RtcImage {
 static_assert(sizeof(RtcImage) == 12 && alignof(RtcImage) == 4);
 static_assert(std::is_trivially_copyable_v<RtcImage>);
 static_assert(std::has_unique_object_representations_v<RtcImage>);
-
-[[nodiscard]] Ex<RtcImage> rtc_image_at(std::time_t unix_seconds) noexcept;
 
 }

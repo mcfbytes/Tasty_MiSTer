@@ -9,13 +9,13 @@ namespace mister::fw {
 
 SpinePark SpinePark::open(Ground& g) noexcept {
     SpinePark p;
-    auto diag = xthread::ParkFds::create(g.wakes.diag_wake);
+    auto diag = g.stops.open(g.wakes.diag_wake);
     if (!diag) {
         g.verdict.refuse("T-DIAG/T-UI: ParkFds::create", diag.error());
         return p;
     }
     p.diag.emplace(std::move(*diag));
-    auto ui = xthread::ParkFds::create(g.wakes.ui_wake);
+    auto ui = g.stops.open(g.wakes.ui_wake);
     if (!ui) {
         g.verdict.refuse("T-DIAG/T-UI: ParkFds::create", ui.error());
         return p;

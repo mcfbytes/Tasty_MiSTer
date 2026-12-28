@@ -8,21 +8,30 @@ namespace mister::cores {
 class Core;
 }
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::app {
 
 class ICheatApply {
 public:
     virtual ~ICheatApply() = default;
 
-    virtual void content_loaded(cores::Core& core, const TxDigest& loaded) noexcept = 0;
+    virtual void content_loaded(
+        proto::link::Wire& wire,
+        cores::Core& core,
+        const TxDigest& loaded
+    ) noexcept = 0;
 
-    [[nodiscard]] virtual bool apply_cheats_counted(const CheatCall& call) noexcept = 0;
+    [[nodiscard]] virtual bool apply_cheats_counted(
+        proto::link::Wire& wire,
+        const CheatCall& call
+    ) noexcept = 0;
 
-    [[nodiscard]] virtual bool feed_held() const noexcept = 0;
+    virtual void resume_feed(proto::link::Wire& wire) noexcept = 0;
 
-    virtual void resume_feed() noexcept = 0;
-
-    virtual void abandon_feed() noexcept = 0;
+    virtual void abandon_feed(proto::link::Wire& wire) noexcept = 0;
 
 protected:
     ICheatApply() = default;

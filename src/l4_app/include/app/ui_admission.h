@@ -81,6 +81,7 @@ inline constexpr auto kUiAdmission = [] {
         {.kind = K::SetNicLink, .gate_switch = true, .gate_load = true, .scoped = kSession},
 
         {.kind = K::SetUart, .gate_switch = true, .gate_load = true, .scoped = kSession},
+        {.kind = K::MglOptions},
     });
 }();
 static_assert(

@@ -22,7 +22,7 @@
 
 namespace mister::cores::n64 {
 
-enum class FactsKind : std::uint8_t { Rom, IplBoot, IplPreload, Disk };
+enum class FactsKind : std::uint8_t { Rom, IplBoot, IplPreload, Disk, SaveSwap };
 
 struct LoadFacts {
     TASTY_SEAT_EXEMPT(component);
@@ -39,7 +39,7 @@ struct LoadFacts {
         if (bytes.size() != sizeof(LoadFacts))
             return std::nullopt;
         const auto f = infra::load_native<LoadFacts>(bytes.first<sizeof(LoadFacts)>());
-        if (f.kind > FactsKind::Disk || !f.saves.count.fits())
+        if (f.kind > FactsKind::SaveSwap || !f.saves.count.fits())
             return std::nullopt;
         return f;
     }

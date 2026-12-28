@@ -42,6 +42,9 @@ inline constexpr std::uint8_t kScoreRomSizeCeiling = 0x10;
 inline constexpr std::uint8_t kScoreRamSizeCeiling = 0x08;
 inline constexpr std::uint8_t kScoreRegionCeiling = 14;
 
+inline constexpr std::uint8_t kGsuRomType = 0x13;
+inline constexpr std::uint8_t kGsuRamRomType = 0x14;
+
 inline constexpr HeaderScore kChecksumBonus{4};
 inline constexpr HeaderScore kCompanyBonus{2};
 inline constexpr HeaderScore kFieldBonus{1};
@@ -130,6 +133,18 @@ std::uint8_t HeaderFields::mapper_class() const noexcept {
     std::uint8_t out = infra::affine::from_clamped(window_, kMapper).front();
     out &= kMapperClassMask;
     return out;
+}
+
+bool HeaderFields::superfx_without_battery() const noexcept {
+    const std::uint8_t type = infra::affine::from_clamped(window_, kRomType).front();
+
+    return chip_for(
+               infra::affine::from_clamped(window_, kMapper).front(),
+               type,
+               infra::affine::from_clamped(window_, kCompany).front()
+           )
+        == CartChip::Gsu
+        && (type == kGsuRomType || type == kGsuRamRomType);
 }
 
 bool HeaderFields::extended_company() const noexcept {

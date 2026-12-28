@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proto/conf_str.h"
 #include "infra/prelude.h"
-#include "conf_str_detail.h"
+#include "addon_latch.h"
+#include "field_scan.h"
 
 #include <optional>
 
@@ -88,6 +89,34 @@ std::string_view ConfStr::button_list(int type) const noexcept {
         return tail;
     }
     return {};
+}
+
+PadDirective ConfStr::pad_directive() const noexcept {
+    PadDirective out{};
+    for (const std::string& raw : items_) {
+        std::string_view p{raw};
+        if (p.empty())
+            break;
+        if (!p.starts_with('J'))
+            continue;
+        p.remove_prefix(1);
+        const auto takes = [&p](char c) noexcept {
+            const bool hit = p.starts_with(c);
+            if (hit)
+                p.remove_prefix(1);
+            return hit;
+        };
+        if (takes('D')) {
+            out.translation = JoyTranslation::None;
+        } else if (takes('A')) {
+            out.translation = JoyTranslation::DpadAsStick;
+        } else if (takes('N')) {
+            out.translation = JoyTranslation::Neither;
+        }
+        if (takes('1'))
+            out.keyboard_first = true;
+    }
+    return out;
 }
 
 void ConfStr::walk_items() {

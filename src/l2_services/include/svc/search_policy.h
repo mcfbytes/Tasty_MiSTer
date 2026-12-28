@@ -9,10 +9,14 @@ namespace mister::svc {
 enum class SearchDir : std::uint8_t {
     CurrentRoot,
     SdRoot,
-    UsbPrefixed,
+    Usb0,
+    Usb1,
+    Usb2,
+    Usb3,
+    Usb4,
+    Usb5,
     Network,
     Cifs,
-    CoreDir,
     ConfigDir,
 };
 
@@ -24,7 +28,12 @@ struct SearchPolicy {
 namespace search {
 
 inline constexpr SearchDir kPrefixed[] = {
-    SearchDir::UsbPrefixed,
+    SearchDir::Usb0,
+    SearchDir::Usb1,
+    SearchDir::Usb2,
+    SearchDir::Usb3,
+    SearchDir::Usb4,
+    SearchDir::Usb5,
     SearchDir::Network,
     SearchDir::Cifs,
     SearchDir::CurrentRoot,

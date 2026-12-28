@@ -17,7 +17,7 @@
 
 namespace mister::ui {
 
-HdOptionsView::HdOptionsView(IOptionsSurface& surface, const Spec& spec) noexcept
+HdOptionsView::HdOptionsView(IOptionsSurface& surface, const HdOptionsSpec& spec) noexcept
     : surface_(surface),
       spec_(spec),
       list_(make_list_()) {

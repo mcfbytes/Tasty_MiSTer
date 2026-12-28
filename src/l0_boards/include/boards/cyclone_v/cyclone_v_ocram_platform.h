@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "hal/ocram_platform.h"
-#include "hal/ocram_run.h"
 #include "hal/reg_block.h"
 #include "hal/register_window.h"
 #include "boards/cyclone_v/cyclone_v_bridges.h"
@@ -35,9 +34,9 @@ private:
         : rst_(std::move(rst)),
           sys_(std::move(sys)) {}
 
-    void disarm_warm_boot();
+    void disarm_warm_boot() const;
 
-    void clear_ecc_flags();
+    void clear_ecc_flags() const;
 
     hal::RegisterWindow<RstMgr> rst_;
     hal::RegisterWindow<SysMgr> sys_;

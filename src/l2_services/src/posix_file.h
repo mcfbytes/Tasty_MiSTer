@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -51,6 +52,10 @@ public:
     [[nodiscard]] Ex<void> flush() override;
 
     [[nodiscard]] Ex<void> advise(Access a, proto::FileOffset at, FileSize len) override;
+
+    [[nodiscard]] Ex<FileFacts> facts() const override;
+    [[nodiscard]] Ex<void> set_len(FileSize size) override;
+    [[nodiscard]] Ex<void> set_modified(std::chrono::sys_seconds when) override;
 
 private:
     UniqueFd fd_;

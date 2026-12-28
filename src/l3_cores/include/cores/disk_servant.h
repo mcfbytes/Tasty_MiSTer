@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "cores/drive_tally.h"
+#include "cores/load_notice.h"
 #include "cores/mount_state.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
@@ -65,6 +66,8 @@ public:
     [[nodiscard]] virtual proto::DiskAct standing() const noexcept {
         return proto::DiskAct::none();
     }
+
+    [[nodiscard]] virtual ServantNotice take_notice() noexcept { return ServantNotice::None; }
 
     [[nodiscard]] virtual infra::OptRef<const DriveTally> tally() const noexcept { return {}; }
 

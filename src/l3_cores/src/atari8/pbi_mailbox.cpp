@@ -65,11 +65,6 @@ void PbiMailbox::begin_core() noexcept {
     modes_ = {};
 }
 
-PbiMailbox::Step PbiMailbox::step() const noexcept {
-    TASTY_SEAT_BODY(PbiMailbox);
-    return step_;
-}
-
 bool PbiMailbox::wants(const SioTerms& t) const noexcept {
     TASTY_SEAT_BODY(PbiMailbox);
     return step_ != Step::Idle || t.status.pbi();

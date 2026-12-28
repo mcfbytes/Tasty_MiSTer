@@ -17,6 +17,7 @@ enum class MinimigFact : std::uint8_t {
     PresetCd32Split,
     PresetCdtvWhole,
     PresetCdtvSplit,
+    DriveSoundsLoaded,
     kCount,
 };
 

@@ -23,13 +23,19 @@ inline constexpr HeaderAddr kImageStart{};
 
 inline constexpr HeaderScore kRefused{};
 
-inline constexpr std::uint32_t kCopierHeaderBytes = 512;
+inline constexpr proto::FileSize kCopierHeaderBytes{512};
 
-[[nodiscard]] constexpr std::uint32_t copier_offset(proto::FileSize file_size) noexcept {
-    constexpr proto::FileSize kSizeCycle{2 * kCopierHeaderBytes};
-    return file_size.bytes_past_whole(kSizeCycle) >= proto::FileSize{kCopierHeaderBytes}
-        ? kCopierHeaderBytes
-        : 0u;
+[[nodiscard]] constexpr proto::FileSize copier_offset(proto::FileSize file_size) noexcept {
+    constexpr proto::FileSize kSizeCycle = kCopierHeaderBytes + kCopierHeaderBytes;
+    return file_size.bytes_past_whole(kSizeCycle) >= kCopierHeaderBytes ? kCopierHeaderBytes
+                                                                        : proto::FileSize{};
+}
+
+[[nodiscard]] constexpr proto::FileOffset header_offset(
+    HeaderAddr addr,
+    proto::FileSize file_size
+) noexcept {
+    return proto::kFileStart + copier_offset(file_size) + addr.before();
 }
 
 inline constexpr ResetVector kResetVectorFloor{0x8000};
@@ -41,7 +47,7 @@ inline constexpr ResetVector kResetVectorFloor{0x8000};
 
 [[nodiscard]] HeaderAddr find_header(std::span<const std::uint8_t> image) noexcept;
 
-inline constexpr HeaderLen kHeaderWindow{64};
+inline constexpr HeaderLen kHeaderWindow{HeaderFields::kWindowBytes};
 
 inline constexpr HeaderLen kOneByte{1};
 

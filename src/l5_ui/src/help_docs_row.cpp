@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/help_docs_row.h"
 
-#include <array>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include "app/core_name.h"
+#include "app/docs_folders.h"
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
 #include "infra/opt_ref.h"
-#include "infra/path_parts.h"
 #include "ui/browse_source.h"
 #include "ui/browser_entry.h"
 #include "ui/browser_launch.h"
@@ -24,16 +23,10 @@ namespace mister::ui {
 namespace {
 
 constexpr std::string_view kDocsDir = "docs";
-constexpr std::string_view kManualsDir = "Manuals";
 
 constexpr std::string_view kDocExtensions = "TXTMD PDF";
-constexpr std::array<std::string_view, 3> kManualExtensions{".md", ".txt", ".pdf"};
 constexpr std::string_view kNoDocs = "No docs folder on the card";
 constexpr std::string_view kNoDocsValue = "No docs folder";
-
-std::string docs_of(std::string_view core) {
-    return std::string{kDocsDir} + "/" + std::string{core};
-}
 
 app::CoreName running_core(const PageContext& ctx) {
     if (!ctx.session.core_loaded || ctx.session.front_end)
@@ -46,8 +39,8 @@ app::CoreName running_core(const PageContext& ctx) {
 
 std::string docs_home_of(const IBrowseSource& storage, std::string_view core) {
     if (!core.empty()) {
-        std::string dir = docs_of(core);
-        if (storage.dir_exists(dir))
+        std::string dir = app::docs_dir_of(storage, core);
+        if (!dir.empty())
             return dir;
     }
     if (storage.dir_exists(kDocsDir))
@@ -61,7 +54,14 @@ std::string docs_home_of(const PageContext& ctx) {
 
 std::string docs_folder_of(const PageContext& ctx) {
     const app::CoreName core = running_core(ctx);
-    return core.view().empty() ? std::string{kDocsDir} : docs_of(core.view());
+    if (core.view().empty())
+        return std::string{kDocsDir};
+    if (ctx.storage) {
+        std::string dir = app::docs_dir_of(*ctx.storage, core.view());
+        if (!dir.empty())
+            return dir;
+    }
+    return app::docs_of(core.view());
 }
 
 BrowserSession::Request docs_browse(std::string home, IBrowserHost& host) {
@@ -72,23 +72,6 @@ BrowserSession::Request docs_browse(std::string home, IBrowserHost& host) {
     r.policy.text_defaults = true;
     r.host = infra::OptRef<IBrowserHost>{host};
     return r;
-}
-
-std::optional<std::string> game_manual_of(const IBrowseSource& storage, HelpDocsRow::Game game) {
-    const std::string_view stem = infra::stem(game.path);
-    if (game.core.empty() || stem.empty())
-        return std::nullopt;
-    const std::string base = docs_of(game.core)
-        + "/"
-        + std::string{kManualsDir}
-        + "/"
-        + std::string{stem};
-    for (const std::string_view ext : kManualExtensions) {
-        std::string candidate = base + std::string{ext};
-        if (storage.file_exists(candidate))
-            return candidate;
-    }
-    return std::nullopt;
 }
 
 HelpDocsRow::HelpDocsRow(std::string_view label, PageContext& ctx) : ctx_(ctx), host_(ctx) {

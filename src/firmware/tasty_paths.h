@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <string>
-#include <string_view>
 
 #include "infra/error.h"
 #include "infra/path_text.h"
@@ -31,8 +30,6 @@ struct TastyPaths {
     infra::PathText cmd{};
 
     TastyPaths() noexcept;
-
-    [[nodiscard]] static Ex<TastyPaths> in(std::string_view dir) noexcept;
 
     [[nodiscard]] Ex<infra::PathText> status_tmp() const noexcept;
 };

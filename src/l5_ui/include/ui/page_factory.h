@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "infra/opt_ref.h"
@@ -142,6 +144,10 @@ private:
     std::unique_ptr<Page> build_serial_(const PageArg& arg, PageContext& ctx);
     std::unique_ptr<Page> build_uart_mode_(const PageArg& arg, PageContext& ctx);
     std::unique_ptr<Page> build_uart_baud_(const PageArg& arg, PageContext& ctx);
+
+    std::unique_ptr<Page> build_choice_list_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_ini_list_(const PageArg& arg, PageContext& ctx);
+    std::unique_ptr<Page> build_mt32_usb_(const PageArg& arg, PageContext& ctx);
     std::unique_ptr<Page> build_mt32pi_(const PageArg& arg, PageContext& ctx);
     std::unique_ptr<Page> build_hd_cheats_(const PageArg& arg, PageContext& ctx);
     std::unique_ptr<Page> build_hd_dips_(const PageArg& arg, PageContext& ctx);
@@ -253,6 +259,9 @@ private:
         {PageId::HdScriptPane, &PageFactory::build_hd_script_pane_},
         {PageId::ButtonRemap, &PageFactory::build_button_remap_},
         {PageId::UsbWait, nullptr},
+        {PageId::ChoiceList, &PageFactory::build_choice_list_},
+        {PageId::IniList, &PageFactory::build_ini_list_},
+        {PageId::Mt32Usb, &PageFactory::build_mt32_usb_},
     }};
 
 public:
@@ -270,10 +279,12 @@ public:
     }
 
 private:
-    std::unique_ptr<Page> make_core_options_page_(proto::SubmenuNo page);
+    std::unique_ptr<Page> make_core_options_page_(proto::SubmenuNo page, PageContext& ctx);
     std::unique_ptr<Page> make_core_settings_page_(proto::SubmenuNo page);
     std::unique_ptr<Page> make_hd_list_(std::unique_ptr<IHdPlan> plan, const PageArg& arg);
     [[nodiscard]] HdPlanInputs plan_inputs_(PageContext& ctx, const PageArg& arg);
+
+    [[nodiscard]] std::optional<std::string> running_manual_(const PageContext& ctx) const;
 
     [[nodiscard]] PlaceFacts place_facts_(const PageContext& ctx) const noexcept;
 

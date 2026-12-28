@@ -84,7 +84,7 @@ bool BindTail::identity(const proto::ConfStr& conf) {
     );
 }
 
-void BindTail::joy(std::string_view core_name) noexcept {
+void BindTail::joy(const proto::ConfStr& conf) noexcept {
     TASTY_SEAT_BODY(BindTail);
 
     (void)push_gating(
@@ -92,7 +92,9 @@ void BindTail::joy(std::string_view core_name) noexcept {
         tally_,
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::BindJoy{
-            .suppress_analog_followup = cores::profile_for(core_name).host.suppress_analog_followup
+            .suppress_analog_followup = cores::profile_for(conf.name())
+                                            .host.suppress_analog_followup,
+            .translation = conf.pad_directive().translation
         })
     );
 }
@@ -195,7 +197,7 @@ bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply appl
     );
 }
 
-bool BindTail::reset_level(bool asserted) {
+bool BindTail::release_start_hold() {
     TASTY_SEAT_BODY(BindTail);
     return push_gating(
         inbox_,
@@ -203,7 +205,7 @@ bool BindTail::reset_level(bool asserted) {
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::WriteStatus{
             .field = proto::kResetField,
-            .value = proto::FieldValue::flag(asserted)
+            .value = proto::FieldValue::flag(false)
         })
     );
 }

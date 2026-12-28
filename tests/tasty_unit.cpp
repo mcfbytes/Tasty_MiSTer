@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/xthread/wake_flag.h"
 #include "support/check.h"
+#include "support/tasty_paths_in.h"
+#include "support/tasty_splash_access.h"
 #include "support/temp_root.h"
 #include "support/prelude_stand.h"
+#include "support/ui_ask.h"
 #include "support/unlinked_plat.h"
 #include "support/video_quiet.h"
 
@@ -28,6 +32,8 @@
 #include "cores/tas/movie_codec.h"
 #include "cores/tas/movie_system.h"
 #include "cores/registry.h"
+#include "cores/tas/movie_codec_table.h"
+#include "cores/tas/movie_refusal.h"
 #include "cores/tas/rom_digest.h"
 #include "app/fb_view.h"
 #include "app/output_size.h"
@@ -174,7 +180,7 @@ struct Tmp {
 };
 
 fw::TastyRuntime runtime_in(std::string_view dir) {
-    auto paths = fw::TastyPaths::in(dir);
+    auto paths = mister::testing::tasty_paths_in(dir);
     CHECK(paths.has_value());
     fw::TastyRuntime rt{};
     if (paths)
@@ -410,6 +416,7 @@ struct PumpRig {
                 mister::testing::video_wiring(
                     quiet.activity,
                     quiet.gates,
+                    quiet.cells,
                     tx,
                     replies,
                     video_ini.cell()
@@ -753,6 +760,45 @@ void test_splash_pixel() {
     CHECK(fw::TastySplash::pixel(16, 16) != 0xFF101018u);
 }
 
+void test_splash_blit_writes_its_rows_past_the_header_page() {
+    const hal::FpgaAperture& de10 = hal::board_by_id(hal::BoardId::De10Nano).fpga_mem;
+    const hal::PhysRegion fb = hal::region(
+        hal::board_by_id(hal::BoardId::De10Nano),
+        hal::RegionId::VideoFb
+    );
+    const auto region = de10.resolve(fb.phys, fb.len, std::string(fb.name).c_str());
+    REQUIRE(region.has_value());
+    std::vector<std::byte> backing(region->region().len);
+    fw::TastySplash splash;
+    const SeatScope seat{SeatTag::Ui};
+    fw::TastySplashTestAccess::adopt(
+        splash,
+        *region,
+        hal::FpgaMemory::borrow(backing, region->region())
+    );
+    const app::OutputSize out{
+        app::OutputPixels::of(fw::TastySplash::kDefaultW),
+        app::OutputPixels::of(fw::TastySplash::kDefaultH)
+    };
+    REQUIRE(splash.blit(out));
+    const std::size_t first = app::kFramebufferPageBytes;
+    const std::size_t end = first
+        + std::size_t{fw::TastySplash::kDefaultW}
+            * fw::TastySplash::kDefaultH
+            * sizeof(std::uint32_t);
+    std::size_t outside = 0;
+    for (std::size_t i = 0; i < backing.size(); ++i)
+        if ((i < first || i >= end) && backing[i] != std::byte{0})
+            ++outside;
+    CHECK_EQ(outside, std::size_t{0});
+
+    std::size_t clear = 0;
+    for (std::size_t i = first + 3; i < end; i += sizeof(std::uint32_t))
+        if (backing[i] != std::byte{0xFF})
+            ++clear;
+    CHECK_EQ(clear, std::size_t{0});
+}
+
 void test_splash_refuses_a_framebuffer_its_aperture_cannot_name() {
     struct WordWire final : svc::video::VideoService::IVideoWireSink {
         unsigned blocks = 0;
@@ -774,7 +820,11 @@ void test_splash_refuses_a_framebuffer_its_aperture_cannot_name() {
     std::vector<std::byte> backing(region->region().len);
     fw::TastySplash splash;
     const SeatScope seat{SeatTag::Ui};
-    CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value());
+    fw::TastySplashTestAccess::adopt(
+        splash,
+        *region,
+        hal::FpgaMemory::borrow(backing, region->region())
+    );
     WordWire wire;
     app::LinkFbScanout link{wire, de25};
     const app::OutputSize out{
@@ -820,8 +870,10 @@ void test_splash_sends_its_pixels_at_their_core_address() {
             continue;
         std::vector<std::byte> backing(region->region().len);
         fw::TastySplash splash;
-        CHECK(
-            splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value()
+        fw::TastySplashTestAccess::adopt(
+            splash,
+            *region,
+            hal::FpgaMemory::borrow(backing, region->region())
         );
         CHECK(splash.mapped());
         WordWire wire;
@@ -853,7 +905,11 @@ void test_splash_on_the_de25_asks_the_block() {
     std::vector<std::byte> backing(region->region().len);
     fw::TastySplash splash;
     const SeatScope seat{SeatTag::Ui};
-    CHECK(splash.adopt(*region, hal::FpgaMemory::borrow(backing, region->region())).has_value());
+    fw::TastySplashTestAccess::adopt(
+        splash,
+        *region,
+        hal::FpgaMemory::borrow(backing, region->region())
+    );
     hal::ScanoutAskCell asks;
     xthread::WakeFlag main_wake;
     const app::OutputSize out{
@@ -1020,7 +1076,7 @@ void test_status_tmp_path_is_not_clipped() {
         CHECK(::mkdir(dir.c_str(), 0755) == 0);
         made.push_back(dir);
     }
-    auto paths = fw::TastyPaths::in(dir);
+    auto paths = mister::testing::tasty_paths_in(dir);
     REQUIRE(paths.has_value());
     CHECK(paths->status.size() >= 300);
     CHECK(fw::TastyStatusFile{*paths}.write("x\n").has_value());
@@ -1034,7 +1090,7 @@ void test_status_tmp_path_is_not_clipped() {
     for (auto it = made.rbegin(); it != made.rend(); ++it)
         (void)::rmdir(it->c_str());
 
-    auto capped = fw::TastyPaths::in("/tmp");
+    auto capped = mister::testing::tasty_paths_in("/tmp");
     REQUIRE(capped.has_value());
     CHECK(capped->status.assign(std::string(1020, 'x')));
     const auto over = capped->status_tmp();
@@ -1608,7 +1664,7 @@ void test_a_port_that_forgets_a_verb_is_abstract() {
 void test_a_core_ask_on_a_full_ring_is_retried() {
     Sess x;
     unsigned filled = 0;
-    while (x.asks.push(app::UiRequest::LoadCore{}))
+    while (testing::ask_for(x.asks, app::UiRequest::LoadCore{}))
         ++filled;
     CHECK(filled > 0u);
     x.tick();
@@ -1636,7 +1692,7 @@ void test_a_menu_ask_on_a_full_ring_is_retried() {
     while (x.load_asked()) {
     }
     unsigned filled = 0;
-    while (x.asks.push(app::UiRequest::LoadCore{}))
+    while (testing::ask_for(x.asks, app::UiRequest::LoadCore{}))
         ++filled;
     CHECK(filled > 0u);
     x.stop.store(1);
@@ -2895,7 +2951,8 @@ void test_front_policy_reaches_the_device_block() {
     args.vsync_adjust = app::VsyncAdjust::Match;
     fw::TastySession::PlayRun run{};
     fw::ReplayMode mode{args, run};
-    fw::Ground ground{};
+    xthread::WakeFlag rt_wake;
+    fw::Ground ground{rt_wake};
     fw::Wires wires{unlinked.plat(), ground, mode.wires(unlinked.plat(), ground)};
     auto front = mode.front(unlinked.plat(), ground);
     CHECK(front != nullptr);
@@ -4828,6 +4885,7 @@ int main(int argc, char** argv) {
     test_movie_system_path();
     test_splash_pixel();
     test_splash_refuses_a_framebuffer_its_aperture_cannot_name();
+    test_splash_blit_writes_its_rows_past_the_header_page();
     test_splash_sends_its_pixels_at_their_core_address();
     test_splash_on_the_de25_asks_the_block();
     test_replay_end_names();

@@ -36,7 +36,7 @@ public:
 
     void note_hotplug_consumed() noexcept { rearm_credit_ = kEvictRearmCredit; }
 
-    [[nodiscard]] Ex<void> watch(const xthread::ParkFds& fds) noexcept;
+    [[nodiscard]] Ex<void> watch(const xthread::SeatParkFds<SeatTag::Input>& fds) noexcept;
 
     [[nodiscard]] Ex<os::EpollSet::Ready> wait(infra::ParkTimeout timeout) const noexcept {
         return epoll_.wait(timeout);

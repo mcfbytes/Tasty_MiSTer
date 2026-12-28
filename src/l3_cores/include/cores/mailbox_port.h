@@ -8,8 +8,7 @@ class IClock;
 }
 
 namespace mister::proto::link {
-class Link;
-class SpiFioQueue;
+class Wire;
 }
 
 namespace mister::cores {
@@ -19,8 +18,7 @@ public:
     virtual ~IMailboxPort() = default;
 
     virtual void service_rt(
-        proto::link::Link& link,
-        proto::link::SpiFioQueue& queue,
+        proto::link::Wire& wire,
         const proto::MailboxProgramme& programme,
         const os::IClock& clock
     ) noexcept = 0;

@@ -12,6 +12,7 @@
 
 #include "app/replay/replay_feeder.h"
 #include "app/run_policy.h"
+#include "argv_area.h"
 #include "boot_parts.h"
 #include "device_block.h"
 #include "ground.h"
@@ -24,8 +25,7 @@
 #include "replay_port.h"
 #include "run_exit.h"
 #include "session_mode.h"
-#include "tasty_cli.h"
-#include "tasty_entry.h"
+#include "tasty_args.h"
 #include "tasty_home_lane.h"
 #include "tasty_osd.h"
 #include "tasty_refusal.h"
@@ -169,7 +169,7 @@ private:
 
     public:
         explicit Sink(DeviceBlock& device) noexcept
-            : tasty_sink_{device.video_pump(), infra::OptRef{device.link_session().identity()}} {}
+            : tasty_sink_{device.video_pump(), infra::OptRef{device.parts().cells.link.identity}} {}
 
         [[nodiscard]] Parts parts() noexcept override {
             return Parts{.osd_close = null_osd_, .ui_sink = tasty_sink_};

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/video/shadow_mask.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
-#include <cstdio>
+#include <cstdint>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <string_view>
-#include <utility>
 
 #include "infra/ascii.h"
+#include "infra/stock_scan.h"
 #include "svc/text_lines.h"
 
 namespace mister::svc::video {
@@ -72,56 +75,49 @@ hal::LinkWord shadow_mask_flag(ShadowMaskMode m) noexcept {
     return hal::LinkWord{};
 }
 
-std::optional<ShadowMaskImage> parse_shadow_mask(std::span<char> text, OutputLines height) {
-    if (text.empty())
-        return std::nullopt;
-    char* const end = text.data() + text.size() - 1;
+std::optional<ShadowMaskImage> parse_shadow_mask(std::string_view text, OutputLines height) {
 
-    char* start = text.data();
+    std::string_view start = text;
     {
-        TextLines cursor{text.data(), end};
-        unsigned res = 0;
-        while (const char* line = cursor.next()) {
-            if (!infra::istarts_with(line, kResolutionKey))
+        TextLines cursor{text};
+        std::array<std::uint32_t, 1> res{};
+        while (const std::optional<std::string_view> line = cursor.next()) {
+            if (!infra::istarts_with(*line, kResolutionKey))
                 continue;
-            if (std::sscanf(line + kResolutionKey.size(), "%u", &res) == 0)
+
+            const std::string_view value = line->substr(kResolutionKey.size());
+            if (infra::stock_scan::scan_u32s(value, ' ', res) == 0
+                && !std::ranges::all_of(value, infra::ascii_space))
                 continue;
-            if (ScannedLines{res}.reached_by(height))
-                start = cursor.pos;
+            if (ScannedLines{res[0]}.reached_by(height))
+                start = cursor.rest();
         }
     }
 
     ShadowMaskImage image{};
-    TextLines cursor{start, end};
+    TextLines cursor{start};
     MaskSize size{-1, -1};
     auto& [w, h] = size;
     int y = 0;
     bool v2 = false;
     bool loaded = false;
-    while (const char* line = cursor.next()) {
+    while (const std::optional<std::string_view> line = cursor.next()) {
         if (w == -1) {
-            if (infra::ieq(line, "v2")) {
+            if (infra::ieq(*line, "v2")) {
                 v2 = true;
                 continue;
             }
-            if (infra::istarts_with(line, kResolutionKey))
+            if (infra::istarts_with(*line, kResolutionKey))
                 continue;
-            const int n = std::sscanf(line, "%d,%d", &w, &h);
+            const std::size_t n = infra::stock_scan::scan_i32s(*line, ',', size);
             constexpr auto kMaxDim = std::ssize(ShadowMaskRow{});
-            if (n != std::ssize(size) || w <= 0 || h <= 0 || w > kMaxDim || h > kMaxDim)
+            if (n != size.size() || w <= 0 || h <= 0 || w > kMaxDim || h > kMaxDim)
                 return std::nullopt;
         } else {
 
             ShadowMaskRow p{};
-            const bool whole = [&]<std::size_t... I>(std::index_sequence<I...>) {
-                return std::sscanf(
-                           line,
-                           "%X,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x",
-                           &p[I]...
-                       )
-                    == w;
-            }(std::make_index_sequence<std::tuple_size_v<ShadowMaskRow>>{});
-            if (!whole)
+            const std::size_t cells = infra::stock_scan::scan_hex32s(*line, ',', p);
+            if (cells != static_cast<std::size_t>(w))
                 return std::nullopt;
             for (const unsigned cell : p)
                 image.storage.push_back(ScannedCell{cell}.lut_word(v2));

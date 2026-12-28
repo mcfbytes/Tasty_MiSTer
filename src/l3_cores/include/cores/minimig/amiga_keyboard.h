@@ -105,6 +105,11 @@ public:
     [[nodiscard]] std::optional<Instant> deadline() const noexcept override;
     [[nodiscard]] std::optional<proto::Ps2Frame> next_frame() noexcept override;
 
+    [[nodiscard]] bool caps_lit() const noexcept override {
+        TASTY_SEAT_BODY(AmigaKeyboard);
+        return caps_down_;
+    }
+
     [[nodiscard]] bool caps_down() const noexcept { return caps_down_; }
 
     [[nodiscard]] infra::Tally queue_drops() const noexcept { return queue_drops_; }

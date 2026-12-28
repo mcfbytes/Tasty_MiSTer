@@ -250,8 +250,6 @@ inline constexpr const char* kModelPath = "/proc/device-tree/model";
 
 [[nodiscard]] Ex<CompatibleBlob> read_compatible(const char* path);
 
-[[nodiscard]] Ex<const BoardProfile*> select_board(const CompatibleBlob& blob);
-
 [[nodiscard]] Ex<DtModelText> read_dt_model(const char* path);
 
 [[nodiscard]] Ex<void> assert_dt_identity(const BoardProfile& profile, std::string_view dt_model);

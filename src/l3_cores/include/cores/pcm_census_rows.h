@@ -14,9 +14,9 @@ namespace detail {
 struct PcmWireRole {
     TASTY_SEAT_RESIDENT(RT);
 
-    void service(Core& c) const noexcept {
+    void service(Core& c, proto::link::Wire& wire) const noexcept {
         if (const auto r = c.pcm_wire_rows())
-            r->service_pcm_tick();
+            r->service_pcm_tick(wire);
     }
 };
 

@@ -23,6 +23,7 @@
 #include "app/ini_cell.h"
 #include "app/ini_problems.h"
 #include "app/video_ini_cell.h"
+#include "app/video_pump_cells.h"
 #include "app/core_mode_cell.h"
 #include "app/bootcore_offer.h"
 #include "app/display_id.h"
@@ -31,6 +32,7 @@
 #include "app/input/raw_key_edge.h"
 #include "app/ladder_cell.h"
 #include "app/link_rx_channel.h"
+#include "app/link_session_cells.h"
 #include "app/link_tx_channel.h"
 #include "app/log_lane.h"
 #include "app/mount_status_cell.h"
@@ -38,6 +40,7 @@
 #include "app/host_vitals.h"
 #include "app/osd_route.h"
 #include "app/option_cell.h"
+#include "app/owner_cells.h"
 #include "app/pad_grant.h"
 #include "app/pad_route.h"
 #include "app/doc_read_lane.h"
@@ -53,6 +56,7 @@
 #include "app/session_level.h"
 #include "app/slot_occupancy.h"
 #include "app/load_choice_ask.h"
+#include "app/manifest_cell.h"
 #include "app/uart_view.h"
 #include "app/share_grant.h"
 #include "app/switch_park.h"
@@ -128,12 +132,15 @@ struct DeviceWires {
 
     app::DisplayIdCell display_id_cell_{};
     app::BootcoreCell bootcore_cell_{};
+
+    app::VideoPumpCells video_cells_{};
     app::LinkRxChannel<SeatTag::Input> input_rx_;
 
     app::LinkTxChannel<SeatTag::Main> main_inbox_;
     app::FabricCell fabric_cell_{};
     app::SwitchPark switch_park_;
     app::LinkRxChannel<SeatTag::Main> main_rx_;
+    app::OwnerCells owner_cells_;
     app::LinkRxChannel<SeatTag::Ui> ui_rx_;
 
     app::input::MenuKeyInbox menu_keys_;
@@ -173,6 +180,7 @@ struct DeviceWires {
     app::SaveLoadCell save_load;
     app::FileTxLevelCell file_tx_level;
     app::SessionLevelCell session_level;
+    app::LinkSessionCells link_cells_{};
 
     app::HostVitalsChannel host_vitals;
     app::ServicesViewCell services_view{};
@@ -180,6 +188,7 @@ struct DeviceWires {
     app::SlotOccupancyCell slot_occupancy{};
     app::LoadChoiceCell load_choice{};
     app::UartViewCell uart_view{};
+    app::ManifestCell manifest{};
 
 private:
     static std::optional<os::EpollSet> open_io_doorbells_(OpenVerdict& verdict) noexcept;

@@ -120,7 +120,7 @@ void WindowJobService::serve() noexcept {
         if (!io_.job)
             return;
         WindowJobSlot& slot = *io_.job;
-        io_.running.reset(slot.build ? slot.build(slot.arena, slot.order) : nullptr);
+        io_.running = slot.build ? slot.build(slot.order) : nullptr;
         if (!io_.running) {
             finish_(Error{Errc::bad_format, ERR_SITE(), 0});
             return;

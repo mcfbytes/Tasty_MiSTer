@@ -15,11 +15,13 @@
 #include "infra/message_sum.h"
 #include "ui/arc_label.h"
 #include "ui/browser_launch.h"
+#include "ui/build_env.h"
 #include "ui/config_slots_page.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
 #include "ui/slot_labels.h"
+#include "ui/synth_reading.h"
 #include "ui/options_keys.h"
 #include "ui/page_context.h"
 #include "ui/page_home.h"
@@ -60,7 +62,10 @@ constexpr auto kLinkTargets = std::to_array<LinkTarget>({
      PageId::ConfigSlots,
      PageArg{ConfigSlotsMode::Save},
      "menu.cpp:5001-5013"},
-    {cores::OptionRow::Link::Mt32Pi, PageId::Mt32Pi, PageArg{}, "menu.cpp:5015-5030"},
+    {cores::OptionRow::Link::Mt32Pi,
+     PageId::CoreSettings,
+     std::nullopt,
+     "menu.cpp:4773, :6052 — the page of this table that holds the synth's rows"},
 });
 
 static_assert(
@@ -84,6 +89,13 @@ constexpr infra::OptRef<const LinkTarget> link_target_of(cores::OptionRow::Link 
 constexpr bool names_alone(const cores::OptionRow& d) noexcept {
     const cores::OptionRow::FileArm* file = d.file_arm();
     return file != nullptr && file->name_alone;
+}
+
+constexpr std::string_view kCurrentConfig = "Current Config";
+
+constexpr bool reads_synth(const cores::OptionRow& d) noexcept {
+    const cores::OptionRow::SeparatorArm* line = d.separator_arm();
+    return line != nullptr && line->reads_synth;
 }
 
 constexpr std::size_t file_row_columns(const cores::OptionRow& d) noexcept {
@@ -117,13 +129,12 @@ CoreSettingsPage::CoreSettingsPage(Spec s)
     : table_(s.table),
       page_(s.page),
       title_(std::move(s.title)),
-      mt32_available_(s.mt32_available),
-      joyswap_(s.joyswap),
+      osd_mask_(s.osd_mask),
       arc_{s.custom_aspect_ratio[0], s.custom_aspect_ratio[1]},
       conf_gen_(s.conf_gen),
       file_stem_(s.file_stem) {
-    media_.follow(s.host, s.conf_gen);
-    rebuild();
+    media_.follow(s.host, s.conf_gen, s.file_stem);
+    walk_rows_();
     menu_returns_ = opened_by_returning_link();
 }
 
@@ -153,12 +164,12 @@ proto::FieldValue CoreSettingsPage::drawn_choice(const app::OptionTable::Row& r)
     return choice_slot(ResolvedLabels{*d, arc_}, proto::FieldValue{r.current}, choices);
 }
 
-void CoreSettingsPage::rebuild() {
+void CoreSettingsPage::walk_rows_() {
     lines_.clear();
     selectable_ = RowCount{};
-    const std::size_t n = table_.count;
-    for (std::size_t i = 0; i < n; ++i) {
-        const app::OptionTable::Row& row = table_.rows[i];
+    for (std::uint8_t i = 0; i < table_.count; ++i) {
+        const proto::OptionRowIndex at{i};
+        const app::OptionTable::Row& row = row_at(table_, at);
         if (!row.decl || row.decl->page != page_)
             continue;
 
@@ -167,11 +178,11 @@ void CoreSettingsPage::rebuild() {
             const infra::OptRef<const LinkTarget> target = link_target_of(link->link);
             if (!target || !buildable(target->page))
                 continue;
-            if (link->link == cores::OptionRow::Link::Mt32Pi && !mt32_available_)
+            if (link->link == cores::OptionRow::Link::Mt32Pi && !osd_mask_.intersects(kMt32Present))
                 continue;
         }
         Line l;
-        l.index = static_cast<std::uint8_t>(i);
+        l.index = at;
         l.selectable = row.decl->kind() != cores::OptionRow::Kind::Separator;
         if (l.selectable) {
             l.ordinal = row_after(selectable_);
@@ -179,6 +190,24 @@ void CoreSettingsPage::rebuild() {
         }
         lines_.push_back(l);
     }
+}
+
+RowIndex CoreSettingsPage::ordinal_from_(proto::OptionRowIndex index) const noexcept {
+    for (const Line& l : lines_)
+        if (l.selectable && l.index >= index)
+            return l.ordinal;
+    return exit_ordinal();
+}
+
+void CoreSettingsPage::rebuild(const proto::ItemTable&, const BuildEnv& env) {
+    TASTY_SEAT_BODY(CoreSettingsPage);
+    std::optional<proto::OptionRowIndex> held{};
+    if (const infra::OptRef<const Line> line = line_for_ordinal(sel_))
+        held = line->index;
+    osd_mask_ = env.hdmask;
+    walk_rows_();
+    sel_ = held ? ordinal_from_(*held) : exit_ordinal();
+    track_viewport();
 }
 
 bool CoreSettingsPage::opened_by_returning_link() const noexcept {
@@ -241,15 +270,18 @@ MenuMask CoreSettingsPage::mask() const {
     TASTY_SEAT_BODY(CoreSettingsPage);
     MenuMask m = dense_mask(selectable_ + kOneRow);
     for (const Line& l : lines_)
-        if (l.selectable && table_.rows[l.index].skipped)
+        if (l.selectable && row_at(table_, l.index).skipped)
             m = m.without(l.ordinal);
     return m;
 }
 
-bool CoreSettingsPage::host_on(const cores::OptionRow::HostArm& host) const noexcept {
-    switch (host.host) {
+bool CoreSettingsPage::host_on(const app::OptionTable::Row& r) const noexcept {
+    const cores::OptionRow::HostArm* host = r.decl->host_arm();
+    if (host == nullptr)
+        return false;
+    switch (host->host) {
         case cores::OptionRow::Host::JoySwap:
-            return joyswap_;
+            return r.current != 0;
         case cores::OptionRow::Host::PicturePlace:
             return picture_ && picture_->adjusting();
         case cores::OptionRow::Host::None:
@@ -260,11 +292,17 @@ bool CoreSettingsPage::host_on(const cores::OptionRow::HostArm& host) const noex
 }
 
 std::string CoreSettingsPage::compose(const Line& l) const {
-    const auto& tr = table_.rows[l.index];
+    const auto& tr = row_at(table_, l.index);
     const cores::OptionRow& d = *tr.decl;
     std::string s;
     switch (d.kind()) {
         case cores::OptionRow::Kind::Separator:
+            s.assign(d.label);
+            if (reads_synth(d)) {
+                s.assign(1, ' ').append(kCurrentConfig).append(": ");
+                s.append(synth_reading(osd_mask_));
+            }
+            return s;
         case cores::OptionRow::Kind::kCount:
             return s;
         case cores::OptionRow::Kind::Action:
@@ -280,7 +318,7 @@ std::string CoreSettingsPage::compose(const Line& l) const {
 
             const cores::OptionRow::HostArm* host = d.host_arm();
             if (host != nullptr && host->values.size() > kHostOnSlot) {
-                s.append(host->values[host_on(*host) ? kHostOnSlot : kHostOffSlot]);
+                s.append(host->values[host_on(tr) ? kHostOnSlot : kHostOffSlot]);
             }
             return s;
         }
@@ -324,7 +362,7 @@ void CoreSettingsPage::for_each_row(Visit&& visit) const {
         bool stippled = false;
         if (line) {
             selected = line->selectable && sel_ == line->ordinal;
-            stippled = table_.rows[line->index].dimmed;
+            stippled = row_at(table_, line->index).dimmed;
         } else if (drawn == exit_row) {
             selected = sel_ == exit_ordinal();
         }
@@ -345,13 +383,19 @@ app::hd::PageDescription::Row CoreSettingsPage::hd_row(
         (void)row.label.assign(plain_label(text));
         return row;
     }
-    const app::OptionTable::Row& tr = table_.rows[line->index];
+    const app::OptionTable::Row& tr = row_at(table_, line->index);
     const cores::OptionRow& d = *tr.decl;
     row.kind = row_kind_of(d.kind());
     (void)row.label.assign(plain_label(d.label));
     if (d.kind() == cores::OptionRow::Kind::Cycle) {
         row.steps = true;
         (void)row.value.assign(cycle_value(tr));
+    } else if (reads_synth(d)) {
+        row.kind = app::hd::PageDescription::RowKind::ReadOut;
+        (void)row.label.assign(kCurrentConfig);
+        (void)row.value.assign(synth_reading(osd_mask_));
+    } else if (d.kind() == cores::OptionRow::Kind::Separator && !d.label.empty()) {
+        row.kind = app::hd::PageDescription::RowKind::Header;
     }
     return row;
 }
@@ -516,17 +560,12 @@ void CoreSettingsPage::step_file(const Line& l, const cores::OptionRow::FileArm&
 }
 
 void CoreSettingsPage::ask_drives(const Line& l, cores::DriveAct act) {
-    (void)push_op(
-        proto::LinkOp::SetCoreOption{
-            .row = proto::OptionRowIndex{l.index},
-            .choice = cores::choice_of(act)
-        }
-    );
+    (void)push_op(proto::LinkOp::SetCoreOption{.row = l.index, .choice = cores::choice_of(act)});
 }
 
 void CoreSettingsPage::eject_counted_drives() {
     for (const Line& l : lines_) {
-        const cores::OptionRow::FileArm* file = table_.rows[l.index].decl->file_arm();
+        const cores::OptionRow::FileArm* file = row_at(table_, l.index).decl->file_arm();
         if (file == nullptr || !file->counted)
             continue;
         ask_drives(l, cores::DriveAct::EjectAll);
@@ -536,9 +575,9 @@ void CoreSettingsPage::eject_counted_drives() {
 
 void CoreSettingsPage::select_next_drive() {
     const infra::OptRef<const Line> next = line_for_ordinal(sel_ + kOneRow);
-    if (!next || table_.rows[next->index].skipped)
+    if (!next || row_at(table_, next->index).skipped)
         return;
-    const cores::OptionRow::FileArm* file = table_.rows[next->index].decl->file_arm();
+    const cores::OptionRow::FileArm* file = row_at(table_, next->index).decl->file_arm();
     if (file != nullptr && file->counted)
         set_selection(next->ordinal);
 }
@@ -601,6 +640,40 @@ Transition CoreSettingsPage::open_browser(const app::OptionTable::Row& r, bool r
     return browser_->open(PageId::Browser, std::move(req));
 }
 
+Transition CoreSettingsPage::act_on_host(const Line& l, const OptionsKeys& keys) {
+    const app::OptionTable::Row& tr = row_at(table_, l.index);
+    const cores::OptionRow::HostArm* host = tr.decl->host_arm();
+    if (host == nullptr)
+        return Transition{};
+    switch (host->host) {
+        case cores::OptionRow::Host::JoySwap:
+
+            if (!keys.select && !(host->steps && (keys.plus || keys.minus)))
+                return Transition{};
+            if (tr.dimmed)
+                break;
+            (void)push_op(
+                proto::LinkOp::SetCoreOption{
+                    .row = l.index,
+                    .choice = proto::FieldValue::flag(!host_on(tr))
+                }
+            );
+            return Transition{};
+        case cores::OptionRow::Host::PicturePlace:
+
+            if (!keys.select)
+                return Transition{};
+            if (!picture_ || !picture_->toggle())
+                break;
+            return Transition::close_all();
+        case cores::OptionRow::Host::None:
+        case cores::OptionRow::Host::kCount:
+            break;
+    }
+    refusals_.add();
+    return Transition{};
+}
+
 Transition CoreSettingsPage::handle(const UiEvent& ev) {
     TASTY_SEAT_BODY(CoreSettingsPage);
     const bool at_root = page_ == proto::kRootSubmenu;
@@ -633,11 +706,11 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
         return at_root ? Transition::leave() : leave();
     }
     const infra::OptRef<const Line> l = line_for_ordinal(sel_);
-    if (!l || !table_.rows[l->index].decl) {
+    if (!l || !row_at(table_, l->index).decl) {
         refusals_.add();
         return Transition{};
     }
-    const app::OptionTable::Row& tr = table_.rows[l->index];
+    const app::OptionTable::Row& tr = row_at(table_, l->index);
     const cores::OptionRow& d = *tr.decl;
 
     switch (d.kind()) {
@@ -651,7 +724,7 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
                 return Transition{};
             }
 
-            if (tr.skipped || (tr.dimmed && !file->counted)) {
+            if (tr.skipped || (file->counted && tr.bare) || (tr.dimmed && !file->counted)) {
                 refusals_.add();
                 return Transition{};
             }
@@ -683,10 +756,7 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
                 return Transition{};
             }
             const bool landed = push_op(
-                proto::LinkOp::SetCoreOption{
-                    .row = proto::OptionRowIndex{l->index},
-                    .choice = *next
-                }
+                proto::LinkOp::SetCoreOption{.row = l->index, .choice = *next}
             );
 
             if (landed && cycle->relinks_nic)
@@ -701,10 +771,7 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
             const cores::OptionRow::ActionArm* action = d.action_arm();
             if (action != nullptr && action->core_act) {
                 (void)push_op(
-                    proto::LinkOp::SetCoreOption{
-                        .row = proto::OptionRowIndex{l->index},
-                        .choice = proto::FieldValue{}
-                    }
+                    proto::LinkOp::SetCoreOption{.row = l->index, .choice = proto::FieldValue{}}
                 );
                 if (action->arms_reset)
                     armed_ = true;
@@ -738,17 +805,8 @@ Transition CoreSettingsPage::handle(const UiEvent& ev) {
             const PageArg arg = target.fixed_arg.value_or(PageArg{link->link_page});
             return Transition::push(target.page, arg);
         }
-        case cores::OptionRow::Kind::Host: {
-            const cores::OptionRow::HostArm* host = d.host_arm();
-            if (host == nullptr || host->host != cores::OptionRow::Host::PicturePlace)
-                break;
-
-            if (!select)
-                return Transition{};
-            if (!picture_ || !picture_->toggle())
-                break;
-            return Transition::close_all();
-        }
+        case cores::OptionRow::Kind::Host:
+            return act_on_host(*l, keys);
         case cores::OptionRow::Kind::Separator:
         case cores::OptionRow::Kind::kCount:
             break;
@@ -778,7 +836,7 @@ Transition CoreSettingsPage::on_picked(const BrowserEntry& e, std::string_view p
     }
     ask_mount(pending_slot_, path);
     const infra::OptRef<const Line> picked = line_for_ordinal(sel_);
-    const cores::OptionRow::FileArm* file = picked ? table_.rows[picked->index].decl->file_arm()
+    const cores::OptionRow::FileArm* file = picked ? row_at(table_, picked->index).decl->file_arm()
                                                    : nullptr;
     if (file != nullptr && file->closes_on_pick)
         return Transition::close_all();

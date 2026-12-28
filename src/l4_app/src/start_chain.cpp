@@ -10,14 +10,21 @@
 #include "app/bitstream_programmer.h"
 #include "app/stream_io.h"
 #include "cores/asset_sweep.h"
-#include "svc/card_dirs.h"
-#include "svc/search_policy.h"
+#include "infra/path_parts.h"
+#include "svc/games_home.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
 
+namespace {
+
+constexpr std::string_view kBootRom = "boot.rom";
+
+}
+
 StartChain StartChain::plan(const Facts& f, const svc::Vfs& vfs) {
     StartChain c;
+    c.pace_ = f.pace;
     switch (f.rule) {
         case cores::StartRule::None:
             break;
@@ -31,9 +38,16 @@ StartChain StartChain::plan(const Facts& f, const svc::Vfs& vfs) {
     return c;
 }
 
-void StartChain::plan_assets_(const Facts& f, const svc::Vfs& vfs) {
-    if (f.ladder)
+void StartChain::yield_to_ladder() noexcept {
+    if (hold_)
         return;
+    files_.clear();
+    cheat_reset_ = false;
+}
+
+void StartChain::plan_assets_(const Facts& f, const svc::Vfs& vfs) {
+    cheat_reset_ = !f.manifest_load;
+    const std::string home = svc::find_games_dir(f.home, vfs);
     for (const cores::BootAsset& row : f.declared) {
         if (!cores::start_row_sends(row, f.index0_taken))
             continue;
@@ -41,11 +55,7 @@ void StartChain::plan_assets_(const Facts& f, const svc::Vfs& vfs) {
         if (row.unless
             && cores::host_value(f.status, f.host_bits, *row.unless) != proto::FieldValue{})
             continue;
-        std::string rel(row.subdir);
-        if (!rel.empty())
-            rel += '/';
-        rel.append(row.name);
-        const auto path = vfs.resolve(rel, svc::SearchPolicy{row.where, true});
+        const auto path = vfs.find_in({.dir = home, .name = row.name});
         if (path)
             add_(*path, row.dest);
     }
@@ -54,11 +64,12 @@ void StartChain::plan_assets_(const Facts& f, const svc::Vfs& vfs) {
 void StartChain::plan_chain_(const Facts& f, const svc::Vfs& vfs) {
     if (!f.generic_identity || f.manifest_load)
         return;
-    const std::string home = core_home(f.home, vfs);
+    const std::string home = svc::find_games_dir(f.home, vfs);
     const std::span<const cores::BootAsset> rows = f.declared.empty()
         ? std::span<const cores::BootAsset>(cores::kCoreHomeChain)
         : f.declared;
     const bool composite = !f.rbf.empty() && plan_composite_(f.rbf, vfs);
+    cheat_reset_ = !composite;
 
     const auto add_present = [&](std::string_view name, proto::WideIoIndex dest) {
         std::string path(home);
@@ -66,6 +77,15 @@ void StartChain::plan_chain_(const Facts& f, const svc::Vfs& vfs) {
         path.append(name);
         if (vfs.probe().file_exists(path))
             add_(path, dest);
+    };
+
+    const auto boot_rom_missing = [&] {
+        if (composite || f.index0_taken)
+            return false;
+        const auto row = std::ranges::find(rows, kBootRom, &cores::BootAsset::name);
+        if (row != rows.end() && !sends_(*row, f))
+            return false;
+        return home.empty() || !vfs.probe().file_exists(home + '/' + std::string(kBootRom));
     };
     for (const cores::BootAsset& row : rows) {
         if (home.empty())
@@ -86,8 +106,12 @@ void StartChain::plan_chain_(const Facts& f, const svc::Vfs& vfs) {
                 break;
         }
     }
+    if (boot_rom_missing()) {
+        if (const auto own = named_(f, {.ext = ".ROM", .last_dir = "bootrom/"}, vfs))
+            add_(*own, proto::WideIoIndex{0});
+    }
     hold_ = !files_.empty() || f.remembered;
-    plan_boot_images_(f.slot0_held, home, vfs);
+    plan_boot_images_(f, home, vfs);
 }
 
 bool StartChain::sends_(const cores::BootAsset& row, const Facts& f) noexcept {
@@ -98,43 +122,64 @@ bool StartChain::sends_(const cores::BootAsset& row, const Facts& f) noexcept {
     });
 }
 
-void StartChain::plan_boot_images_(bool slot0_held, std::string_view home, const svc::Vfs& vfs) {
-    if (home.empty())
-        return;
-    const auto image = [&](std::string_view name, proto::WideIoIndex dest) {
-        std::string path(home);
-        path += '/';
-        path.append(name);
-        if (!vfs.probe().file_exists(path) || images_.size() == images_.capacity())
+void StartChain::plan_boot_images_(const Facts& f, std::string_view home, const svc::Vfs& vfs) {
+    const auto image = [&](std::string_view path, proto::WideIoIndex dest) {
+        if (images_.size() == images_.capacity())
             return;
         if (auto s = file_(path, dest, proto::kFileStart))
             images_.push_back(*s);
     };
 
-    for (std::uint8_t i = slot0_held ? std::uint8_t{1} : std::uint8_t{0}; i < kNumberedBootImages;
+    const auto in_home = [&](std::string_view name) -> std::optional<std::string> {
+        if (home.empty())
+            return std::nullopt;
+        std::string path(home);
+        path += '/';
+        path.append(name);
+        if (!vfs.probe().file_exists(path))
+            return std::nullopt;
+        return path;
+    };
+
+    for (std::uint8_t i = f.slot0_held ? std::uint8_t{1} : std::uint8_t{0}; i < kNumberedBootImages;
          ++i) {
         std::string name = "boot";
         name += static_cast<char>('0' + i);
         name += ".vhd";
-        image(name, proto::WideIoIndex::of(proto::IoIndex{}, i));
+        if (const auto path = in_home(name))
+            image(*path, proto::WideIoIndex::of(proto::IoIndex{}, i));
     }
-    if (!slot0_held)
-        image("boot.vhd", proto::WideIoIndex{});
+    if (f.slot0_held)
+        return;
+    if (const auto path = in_home("boot.vhd")) {
+        image(*path, proto::WideIoIndex{});
+    } else if (const auto own = named_(f, {.ext = ".VHD"}, vfs)) {
+        image(*own, proto::WideIoIndex{});
+    }
 }
 
-std::string StartChain::core_home(std::string_view name, const svc::Vfs& vfs) {
-    if (name.empty())
-        return {};
-    std::string games{svc::kGamesPrefix};
-    games.append(name);
-    for (const svc::SearchDir& root : svc::search::kPrefixed) {
-        const svc::SearchPolicy one{std::span<const svc::SearchDir>(&root, 1), true};
-        for (const std::string_view rel : {name, std::string_view(games)}) {
-            if (auto p = vfs.resolve(rel, one); p && vfs.probe().dir_exists(*p))
-                return *p;
-        }
+std::optional<std::string> StartChain::named_(
+    const Facts& f,
+    const OwnFile& own,
+    const svc::Vfs& vfs
+) {
+    if (f.settings_name.empty())
+        return std::nullopt;
+    const std::string file = std::string(f.settings_name) + std::string(own.ext);
+    const auto at = [&](std::string_view dir) -> std::optional<std::string> {
+        std::string path = std::string(dir) + file;
+        if (!vfs.probe().file_exists(path))
+            return std::nullopt;
+        return path;
+    };
+
+    if (const std::string_view beside = infra::dir_prefix_any_sep(f.rbf); !beside.empty()) {
+        if (auto found = at(beside))
+            return found;
     }
-    return {};
+    if (auto found = at({}))
+        return found;
+    return own.last_dir.empty() ? std::nullopt : at(own.last_dir);
 }
 
 bool StartChain::plan_composite_(std::string_view rbf, const svc::Vfs& vfs) {

@@ -45,6 +45,7 @@ namespace mister::testing {
 [[nodiscard]] inline app::VideoPump::Wiring video_wiring(
     const xthread::Counter& activity,
     const app::input::InputGatesCell& gates,
+    app::VideoPumpCells& cells,
     app::LinkTxChannel<SeatTag::Ui>& link_tx,
     proto::ILinkRouter& replies,
     const app::VideoIniCell& ini = kStandVideoIniCell,
@@ -57,6 +58,7 @@ namespace mister::testing {
         .replies = replies,
         .video_ini = ini,
         .core_mode = stand_core_mode_cell,
+        .cells = cells,
         .pixel_pll = pll
     };
 }
@@ -91,7 +93,7 @@ public:
           ui_rx_(ui_rx),
           vfs_(vfs),
           clock_{std::chrono::nanoseconds{0}},
-          composer_({.wire = wire, .audio = audio_, .clock = clock_}) {}
+          composer_({.wire = wire, .audio = audio_, .clock = clock_, .stats_cell = stats_cell_}) {}
 
     PreludeStand(const PreludeStand&) = delete;
     PreludeStand& operator=(const PreludeStand&) = delete;
@@ -151,6 +153,7 @@ private:
     const svc::Vfs& vfs_;
     app::AudioPump audio_{vfs_, wire_, {}};
     StepClock clock_{std::chrono::nanoseconds{0}};
+    app::PreludeStatsCell stats_cell_{};
     app::PreludeComposer composer_;
     bool armed_ = false;
     proto::BindGeneration gen_{};

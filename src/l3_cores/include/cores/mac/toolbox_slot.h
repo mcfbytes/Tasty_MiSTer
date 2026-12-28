@@ -34,8 +34,6 @@ public:
         : server_(vfs, std::string_view{}, std::move(protocol)),
           request_(kBlueScsiRequestBytes),
           reply_(kBlueScsiReplyBytes) {
-
-        (void)server_.bind_page(reply_).has_value();
         reset_status_();
     }
 
@@ -111,6 +109,11 @@ public:
     }
 
 private:
+    static_assert(
+        P::kDataOffset + P::kDataLength <= kBlueScsiReplyBytes,
+        "the reply holds the protocol's window"
+    );
+
     static constexpr proto::Lba kCommandLba{};
     static constexpr proto::Lba kPayloadLba{1};
     static constexpr proto::BlockCount kOneBlock{1};
@@ -131,7 +134,11 @@ private:
         reset_status_();
 
         edge_ = edge_.next();
-        const auto served = server_.on_mailbox_edge(edge_, request_, status_);
+        const auto served = server_.on_mailbox_edge(
+            edge_,
+            request_,
+            {.reply = status_, .data_page = reply_}
+        );
         if (!served)
             reset_status_();
     }

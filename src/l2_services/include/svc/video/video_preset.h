@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <span>
+#include <string_view>
 
 #include "svc/video/filter_store.h"
 #include "svc/video/gamma_curve.h"
@@ -27,6 +27,6 @@ struct PresetResult {
     PresetTouched touched;
 };
 
-[[nodiscard]] PresetResult apply_video_preset(std::span<char> text, const VideoFilterModel& base);
+[[nodiscard]] PresetResult apply_video_preset(std::string_view text, const VideoFilterModel& base);
 
 }

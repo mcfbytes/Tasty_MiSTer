@@ -18,14 +18,17 @@
 namespace mister::svc {
 namespace {
 
+using infra::affine::first;
 using infra::affine::first_clamped;
 using infra::affine::from;
 
 using Bytes = std::span<const std::byte>;
 
-constexpr proto::FileSize kWriteActBytes{512};
+using SectorTrack = std::array<std::byte, kDosTrackBytes.file_word<std::size_t>()>;
 
-using DosTrack = std::array<std::byte, kDosTrackBytes.file_word<std::size_t>()>;
+using RingTrack = std::
+    array<std::byte, (kNibTrackBytes + kTrackBlockBytes).file_word<std::size_t>()>;
+static_assert(kTrackBlockBytes >= kNibSectorBytes, "a field split by the track's end is whole");
 
 constexpr std::byte kZeroByte{};
 
@@ -47,28 +50,51 @@ constexpr std::byte kZeroByte{};
     return {};
 }
 
-[[nodiscard]] Ex<void> encode_track(IFile& file, NibTrack track, std::span<std::byte> image) {
-    DosTrack source{};
-    if (auto r = read_zero_filled(file, track.source_start(), source); !r)
-        return r;
-    encode_nib_track(track, source, track.nibbles_in(image));
-    return {};
+[[nodiscard]] std::optional<TrackSector> home_of(
+    const NibSectorWalk::Found& found,
+    NibTrack track,
+    FileSectorOrder order
+) noexcept {
+    if (found.track != track.address())
+        return std::nullopt;
+    const std::optional<TrackSector> dos = found.place_in_track();
+    if (!dos)
+        return std::nullopt;
+    return dos->home_in(order);
 }
 
 }
 
-NibCodec::NibCodec(std::unique_ptr<IFile> file, bool writable) noexcept
+NibCodec::NibCodec(std::unique_ptr<IFile> file, FileSectorOrder order, bool writable) noexcept
     : file_(std::move(file)),
+      order_(order),
       writable_(writable) {}
 
-Ex<std::unique_ptr<IDiskImage>> NibCodec::open(std::unique_ptr<IFile> file, bool writable) {
+Ex<std::unique_ptr<IDiskImage>> NibCodec::open(
+    std::unique_ptr<IFile> file,
+    FileSectorOrder order,
+    bool writable
+) {
     TASTY_SEAT_BODY(NibCodec);
-    std::unique_ptr<NibCodec> codec{new NibCodec(std::move(file), writable)};
+    std::unique_ptr<NibCodec> codec{new NibCodec(std::move(file), order, writable)};
     for (std::optional<NibTrack> track = NibTrack{}; track; track = track->next()) {
-        if (auto e = encode_track(*codec->file_, *track, codec->image_); !e)
+        if (auto e = codec->encode_track_(*track); !e)
             return std::unexpected(e.error());
     }
     return std::unique_ptr<IDiskImage>{std::move(codec)};
+}
+
+Ex<void> NibCodec::encode_track_(NibTrack track) {
+    SectorTrack source{};
+    if (auto r = read_zero_filled(*file_, track.source_start(), source); !r)
+        return r;
+    encode_nib_track_in_order(
+        track,
+        order_,
+        source,
+        track.nibbles_in(std::span<std::byte>{image_})
+    );
+    return {};
 }
 
 FileSize NibCodec::size() const noexcept {
@@ -96,7 +122,7 @@ Ex<infra::ByteCount> NibCodec::write_at(proto::FileOffset at, std::span<const st
     if (!writable_)
         return std::unexpected(infra::Errno{EROFS}.refusal(Errc::io, ERR_SITE()));
     for (Bytes rest = src; !rest.empty();) {
-        const Bytes act = first_clamped(rest, kWriteActBytes);
+        const Bytes act = first_clamped(rest, kTrackBlockBytes);
         if (auto r = write_act_(at, act); !r)
             return std::unexpected(r.error());
         at += proto::FileSize::of(act);
@@ -109,33 +135,54 @@ Ex<void> NibCodec::write_act_(proto::FileOffset at, std::span<const std::byte> a
     const std::optional<NibTrack> track = NibTrack::holding(at);
     if (!track)
         return {};
-    if (pending_.track_start != track->image_start())
-        pending_ = Pending{.track_start = track->image_start()};
-    const std::span<std::byte> room = from(
-        std::span<std::byte>{pending_.bytes},
-        at - track->image_start()
-    );
+    if (pending_.track != track) {
+        const std::optional<NibTrack> dropped = pending_.track;
+        pending_ = Pending{.track = track};
+
+        if (dropped) {
+            if (auto e = encode_track_(*dropped); !e)
+                return e;
+        }
+    }
+    const proto::FileSize into = at - track->image_start();
+    const std::span<std::byte> room = from(track->nibbles_in(std::span<std::byte>{image_}), into);
     const Bytes taken = act.first(std::min(act.size(), room.size()));
     std::ranges::copy(taken, room.begin());
-    pending_.filled += proto::FileSize::of(taken);
-
-    bool wrote = false;
-    NibSectorWalk walk{first_clamped(Bytes{pending_.bytes}, pending_.filled)};
-    for (std::optional<NibSectorWalk::Found> found = walk.next(); found; found = walk.next()) {
-        if (found->track != track->address())
-            continue;
-        const std::optional<proto::FileSize> place = found->place_in_track();
-        if (!place)
-            continue;
-        if (auto w = file_->write_all_at(track->source_start() + *place, found->data); !w)
-            return w;
-        wrote = true;
-    }
-    if (!wrote)
+    if (const std::optional<TrackBlock> block = TrackBlock::landing(into, taken))
+        pending_.blocks = pending_.blocks.with(*block);
+    if (pending_.blocks != TrackBlocks::all())
         return {};
-    if (auto f = file_->flush(); !f)
-        return f;
-    return encode_track(*file_, *track, image_);
+    pending_ = Pending{};
+    return store_track_(*track);
+}
+
+Ex<void> NibCodec::store_track_(NibTrack track) {
+    RingTrack ring{};
+    const Bytes nibbles = track.nibbles_in(Bytes{image_});
+    const auto end = std::ranges::copy(nibbles, ring.begin()).out;
+    std::ranges::copy(first(nibbles, kTrackBlockBytes), end);
+
+    SectorTrack sectors{};
+    if (auto r = read_zero_filled(*file_, track.source_start(), sectors); !r)
+        return r;
+    SectorSet good{};
+    NibSectorWalk walk{ring};
+    for (std::optional<NibSectorWalk::Found> found = walk.next(); found; found = walk.next()) {
+        const std::optional<TrackSector> home = home_of(*found, track, order_);
+        if (!home)
+            continue;
+        std::ranges::copy(found->data, home->bytes_in(std::span<std::byte>{sectors}).begin());
+        good = good.with(*home);
+    }
+    Ex<void> stored{};
+    if (!good.empty())
+        stored = file_->write_all_at(track.source_start(), sectors);
+    if (!good.empty() && stored)
+        stored = file_->flush();
+
+    if (auto e = encode_track_(track); !e && stored)
+        return e;
+    return stored;
 }
 
 }

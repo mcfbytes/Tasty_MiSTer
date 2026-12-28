@@ -19,7 +19,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "os/vt_console.h"
 
@@ -39,7 +39,7 @@ public:
         HdOsdAskCell& ask;
         const HdOsdStatusCell& status;
         HdFlipChannel& flips;
-        xthread::WakeFlag& wake;
+        xthread::WakeRef<SeatTag::HdOsd> wake;
         HpsFramebuffer& fb;
         const IOutputGeometry& output;
         const VideoStatsCell& stats;
@@ -73,9 +73,10 @@ public:
     [[nodiscard]] HdPresence presence(const HdPresenceFacts& facts) const noexcept;
 
     void release_console() noexcept;
-    [[nodiscard]] infra::Tally stale_drops() const noexcept;
 
 private:
+    friend struct HdOsdScreenTestAccess;
+
     enum class Phase : std::uint8_t { Closed, Open, Intends, Covers };
 
     struct SurfaceAsk {

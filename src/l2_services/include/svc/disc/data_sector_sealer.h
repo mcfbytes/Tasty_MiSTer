@@ -20,6 +20,8 @@ public:
 
     void seal(std::span<std::byte, kRawFrameBytes> sector) const noexcept;
 
+    void seal_with_parity(std::span<std::byte, kRawFrameBytes> sector) const noexcept;
+
 private:
     [[nodiscard]] static std::uint32_t checksum(std::span<const std::byte> payload) noexcept;
 };

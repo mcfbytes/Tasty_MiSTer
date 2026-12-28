@@ -14,8 +14,8 @@
 #include "cores/ide/ide_channel.h"
 #include "cores/ide/ide_channel_pair.h"
 #include "cores/ide/ide_channel_row.h"
-#include "cores/ide/ide_remount_ask.h"
 #include "cores/remount_asked.h"
+#include "cores/x86/remount_desk.h"
 #include "cores/x86/x86_bus_poll.h"
 #include "cores/x86/x86_family.h"
 #include "cores/x86/x86_floppy_servant.h"
@@ -38,7 +38,7 @@ namespace mister::cores::x86 {
 
 enum class BusDevice : std::uint8_t { Fdc, Ide0, Ide1, Cdda };
 
-class BusServant final : public IDiskServant, public ide::IRemountAsk {
+class BusServant final : public IDiskServant {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
@@ -67,12 +67,7 @@ public:
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept override;
     void release() noexcept override;
-
-    void asked(
-        ide::RemountTarget target,
-        ide::IdeDriveSelect addressed,
-        std::string_view name
-    ) noexcept override;
+    void notice(proto::DiskNotice which) noexcept override;
 
     [[nodiscard]] const FloppyServant& floppy() const noexcept { return floppy_; }
 
@@ -104,14 +99,10 @@ private:
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept;
 
-    void publish_image_(X86Slot slot, std::string_view name) noexcept;
-
     FloppyServant floppy_;
     ide::IdeChannelPair channels_;
     ide::CddaEgress egress_{};
-    infra::OptRef<RemountCell> remount_;
-
-    std::optional<IdeUnit::Channel> serving_{};
+    RemountDesk desk_;
     std::optional<BusDevice> last_{};
     std::optional<BusDevice> open_{};
 };

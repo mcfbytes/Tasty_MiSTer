@@ -123,7 +123,7 @@ bool VideoWire::prelude_settled(os::RawMonotonicClock::time_point now) noexcept 
 Delivered VideoWire::on(
     const proto::LinkOp::StagedFrame& op,
     const LinkOpCtx& ctx,
-    proto::link::Link& link
+    proto::link::Wire& wire
 ) noexcept {
 
     if (op.bind_gen != bound_) {
@@ -146,23 +146,22 @@ Delivered VideoWire::on(
     if (k >= kStagedFrameFacts.size() || !admitted(kStagedFrameFacts[k].window, ctx)) {
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
-    return run_frame_(local, op, link, infra::OptRef<proto::IResetFence>{ctx.fence});
+    return run_frame_(local, op, wire);
 }
 
 Delivered VideoWire::run_frame_(
     const StagedFrame& f,
     const proto::LinkOp::StagedFrame& op,
-    proto::link::Link& link,
-    infra::OptRef<proto::IResetFence> fence
+    proto::link::Wire& wire
 ) noexcept {
-    FrameArms arms{.link = link, .fence = fence, .replies = replies_, .self = *this, .op = op};
+    FrameArms arms{.wire = wire, .replies = replies_, .self = *this, .op = op};
     return infra::dispatch<StagedFrameRoutes>(f, arms);
 }
 
 Delivered VideoWire::misrouted(
     const proto::LinkOp&,
     const LinkOpCtx&,
-    proto::link::Link&
+    proto::link::Wire&
 ) noexcept {
     return Delivered{ILinkEncoder::Outcome::Dropped, false};
 }
@@ -188,34 +187,38 @@ void VideoWire::FrameArms::answer_mode_(proto::link::Link& l) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::Mode& m) noexcept {
-    const auto r = svc::video::emit_video_words(
-        link.frame(),
-        m.m.opcode,
-        infra::affine::first(std::span<const hal::LinkWord>(m.m.w), m.m.count)
-    );
+    {
+        proto::link::Link link{wire.port()};
+        const auto r = svc::video::emit_video_words(
+            link.frame(),
+            m.m.opcode,
+            infra::affine::first(std::span<const hal::LinkWord>(m.m.w), m.m.count)
+        );
 
-    const bool burst = m.m.opcode == proto::UioOp::SetVideo;
-    if (!r) {
+        const bool burst = m.m.opcode == proto::UioOp::SetVideo;
+        if (!r) {
 
-        self.partial_.add();
+            self.partial_.add();
+            if (burst)
+                answer_(
+                    proto::LinkEvent::ReplyWindow::ModeEmitted,
+                    proto::WindowFails{}.with(FrameWindow::ModeEmitted),
+                    proto::ReplyWord{}
+                );
+            return Delivered{ILinkEncoder::Outcome::Dropped, false};
+        }
+        self.emitted_.add();
         if (burst)
-            answer_(
-                proto::LinkEvent::ReplyWindow::ModeEmitted,
-                proto::WindowFails{}.with(FrameWindow::ModeEmitted),
-                proto::ReplyWord{}
-            );
-        return Delivered{ILinkEncoder::Outcome::Dropped, false};
+            answer_mode_(link);
     }
-    self.emitted_.add();
-    if (burst)
-        answer_mode_(link);
 
-    if (auto arm = self.emit_but_sw_(link, self.tail_but_sw_, fence); !arm)
+    if (auto arm = self.emit_but_sw_(wire, self.tail_but_sw_); !arm)
         self.arm_fail_.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, false};
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::ModeInBlock& m) noexcept {
+    proto::link::Link link{wire.port()};
     const auto r = svc::video::emit_video_words(
         link.frame(),
         m.m.opcode,
@@ -240,7 +243,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ModeInBlock& m) noexcept {
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
-void VideoWire::FrameArms::fbuf_probe_(hal::LinkWord word0) noexcept {
+void VideoWire::FrameArms::fbuf_probe_(proto::link::Link& link, hal::LinkWord word0) noexcept {
     const auto fb = svc::video::emit_fbuf(link.frame(), word0);
     proto::ReplyWord word{};
     proto::WindowFails fails{};
@@ -254,14 +257,16 @@ void VideoWire::FrameArms::fbuf_probe_(hal::LinkWord word0) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbe& f) noexcept {
-    fbuf_probe_(f.word);
+    proto::link::Link link{wire.port()};
+    fbuf_probe_(link, f.word);
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbes& f) noexcept {
-    svc::video::ProbeOps ops{link};
+    proto::link::Link link{wire.port()};
 
-    fbuf_probe_(hal::LinkWord{});
+    fbuf_probe_(link, hal::LinkWord{});
+    svc::video::ProbeOps ops{link};
 
     {
         const auto hi = ops.emit_hdmi_int_probe();
@@ -294,6 +299,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbes& f) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::FilterMode& m) noexcept {
+    proto::link::Link link{wire.port()};
     svc::video::ProbeOps ops{link};
     const auto f = ops.emit_filter_mode(m.mode);
     if (!f) {
@@ -314,6 +320,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::FilterMode& m) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::CoeffChunk& c) noexcept {
+    proto::link::Link link{wire.port()};
     if (auto r = svc::video::emit_filter_coeff_chunk(
             link.frame(),
             infra::affine::first(std::span<const hal::LinkWord>(c.w), c.count)
@@ -324,6 +331,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::CoeffChunk& c) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::ShadowMask& s) noexcept {
+    proto::link::Link link{wire.port()};
     svc::video::ProbeOps ops{link};
     const auto r = ops.emit_shadow_mask(s.flag);
     if (!r) {
@@ -344,40 +352,43 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ShadowMask& s) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::AudioTail& t) noexcept {
-    svc::video::ProbeOps ops{link};
     proto::WindowFails fails{};
     proto::ReplyWord r{};
-    if (const auto p = ops.emit_afilter_probe(); p) {
-        r = proto::ReplyWord::of(*p);
-    } else {
-        fails = fails.with(TailWindow::Probe);
-    }
-
-    if (r.nonzero()) {
-        const svc::CoreVolume lead = t.lead.pick(r);
-        Ex<void> pushed{};
-        switch (t.push) {
-            case AfilterPushForm::Withheld:
-                break;
-            case AfilterPushForm::Byte:
-                pushed = svc::emit_afilter_volume(link.frame(), lead);
-                break;
-            case AfilterPushForm::Stream:
-                pushed = svc::emit_afilter_stream(
-                    link.frame(),
-                    lead,
-                    infra::affine::first(std::span<const hal::LinkWord>(t.words), t.count)
-                );
-                break;
+    {
+        proto::link::Link link{wire.port()};
+        svc::video::ProbeOps ops{link};
+        if (const auto p = ops.emit_afilter_probe(); p) {
+            r = proto::ReplyWord::of(*p);
+        } else {
+            fails = fails.with(TailWindow::Probe);
         }
-        if (!pushed)
-            fails = fails.with(TailWindow::Push);
+
+        if (r.nonzero()) {
+            const svc::CoreVolume lead = t.lead.pick(r);
+            Ex<void> pushed{};
+            switch (t.push) {
+                case AfilterPushForm::Withheld:
+                    break;
+                case AfilterPushForm::Byte:
+                    pushed = svc::emit_afilter_volume(link.frame(), lead);
+                    break;
+                case AfilterPushForm::Stream:
+                    pushed = svc::emit_afilter_stream(
+                        link.frame(),
+                        lead,
+                        infra::affine::first(std::span<const hal::LinkWord>(t.words), t.count)
+                    );
+                    break;
+            }
+            if (!pushed)
+                fails = fails.with(TailWindow::Push);
+        }
+
+        if (auto e = svc::emit_audvol(link.frame(), t.audvol.pick(r)); !e)
+            fails = fails.with(TailWindow::AudVol);
     }
 
-    if (auto e = svc::emit_audvol(link.frame(), t.audvol.pick(r)); !e)
-        fails = fails.with(TailWindow::AudVol);
-
-    if (auto e = self.emit_but_sw_(link, self.tail_but_sw_, fence); !e)
+    if (auto e = self.emit_but_sw_(wire, self.tail_but_sw_); !e)
         fails = fails.with(TailWindow::ButSw);
 
     answer_(proto::LinkEvent::ReplyWindow::AfilterProbe, fails, r);
@@ -385,6 +396,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AudioTail& t) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::AudVol& a) noexcept {
+    proto::link::Link link{wire.port()};
 
     if (auto e = svc::emit_audvol(link.frame(), a.vol); !e)
         self.partial_.add();
@@ -392,6 +404,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AudVol& a) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::AfilterPush& a) noexcept {
+    proto::link::Link link{wire.port()};
 
     svc::video::ProbeOps ops{link};
     proto::WindowFails fails{};
@@ -428,6 +441,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AfilterPush& a) noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::TableChunk& t) noexcept {
+    proto::link::Link link{wire.port()};
     svc::video::ProbeOps ops{link};
     if (auto r = ops.emit_table_chunk(t.op, table_words(t)); !r)
         self.partial_.add();
@@ -454,14 +468,9 @@ VideoWire::Stats VideoWire::stats() const noexcept {
     return s;
 }
 
-void VideoWire::on_rt_round(
-    proto::link::Link& link,
-    std::int64_t now_ns,
-    infra::OptRef<proto::IResetFence> fence
-) {
+void VideoWire::on_rt_round(proto::link::Link& link, std::int64_t now_ns) {
 
     const os::RawMonotonicClock::time_point now{std::chrono::nanoseconds{now_ns}};
-    (void)fence;
     svc::video::ProbeOps ops{link};
     geo_rounds_.add();
 
@@ -529,6 +538,11 @@ void VideoWire::on_rt_round(
 }
 
 void VideoWire::reset_geometry(CoreEdgeSeq core_seq) noexcept {
+
+    if (auto v = policy_seen_.take_if_changed(policy_cell_))
+        policy_ = *v;
+    policy_.fb_par_every_pass = false;
+    policy_.direct_video_held_off = false;
     geo_core_seq_ = core_seq;
     geo_gate_ = svc::video::GeometryGate{};
 
@@ -564,39 +578,42 @@ VideoWire::GeoStats VideoWire::geo_stats() const noexcept {
 }
 
 bool VideoWire::update_but_sw(
-    proto::link::Link& link,
+    proto::link::Wire& wire,
     hal::ButtonMask buttons,
-    bool osd_visible,
-    infra::OptRef<proto::IResetFence> fence
+    bool osd_visible
 ) noexcept {
     const proto::ConfSwitches composed = tail_but_sw_.with_buttons(buttons);
-    if (but_sw_seen_ && composed == but_sw_shadow_)
+    const proto::ConfSwitches heard = on_wire_(composed);
+    if (but_sw_seen_ && heard == but_sw_shadow_)
         return false;
 
-    proto::ConfSwitches wire = composed;
+    proto::ConfSwitches word = composed;
     if (osd_visible)
-        wire = wire.without(proto::ConfSwitches::Bit::UserButton);
-    tail_but_sw_ = wire;
+        word = word.without(proto::ConfSwitches::Bit::UserButton);
+    tail_but_sw_ = word;
     but_sw_writes_.add();
-    if (auto r = emit_but_sw_(link, wire, fence); !r) {
+    if (auto r = emit_but_sw_(wire, word); !r) {
         but_sw_errors_.add();
         return false;
     }
-    but_sw_shadow_ = composed;
+    but_sw_shadow_ = heard;
     but_sw_seen_ = true;
     return true;
 }
 
-Ex<void> VideoWire::emit_but_sw_(
-    proto::link::Link& link,
-    proto::ConfSwitches word,
-    infra::OptRef<proto::IResetFence> fence
-) noexcept {
-    if (fence)
-        fence->before_buttons(but_sw_sent_, word);
+proto::ConfSwitches VideoWire::on_wire_(proto::ConfSwitches w) const noexcept {
+    if (!policy_.direct_video_held_off)
+        return w;
+    return w.without(proto::ConfSwitches::Bit::DirectVideo)
+        .without(proto::ConfSwitches::Bit::DirectVideo2);
+}
 
-    const bool lane = frames_.has_value() && frames_->off_link();
-    auto r = svc::emit_but_sw(lane ? frames_->frame() : link.frame(), word);
+Ex<void> VideoWire::emit_but_sw_(proto::link::Wire& wire, proto::ConfSwitches word) noexcept {
+    word = on_wire_(word);
+    wire.before_buttons(but_sw_sent_, word);
+    proto::link::Link link{wire.port()};
+
+    auto r = svc::emit_but_sw(frames_ ? frames_->frame(link.frame()) : link.frame(), word);
     if (r)
         but_sw_sent_ = word;
     return r;
@@ -623,6 +640,7 @@ svc::video::ScalingPolicy VideoWire::published_policy() const noexcept {
 }
 
 Delivered VideoWire::FrameArms::on(const StagedFrame::ScalingPair& p) noexcept {
+    proto::link::Link link{wire.port()};
 
     if (auto r = link.command(proto::UioOp::SetHeight); !r) {
         self.partial_.add();

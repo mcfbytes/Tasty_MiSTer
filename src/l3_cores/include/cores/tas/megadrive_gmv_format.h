@@ -19,8 +19,6 @@ class MegaDriveGmvFormat final : public MegaDriveBk2Format {
     TASTY_SEAT_EXEMPT(boot);
 
 public:
-    static constexpr ReplayLead kGensLead{-2};
-
     [[nodiscard]] Ex<std::unique_ptr<svc::IFile>> open_movie(
         const svc::Vfs& vfs,
         std::string_view path

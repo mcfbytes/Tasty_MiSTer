@@ -9,6 +9,10 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::app {
 
 class FencedCoreSignals;
@@ -26,9 +30,9 @@ public:
 
     [[nodiscard]] Ex<LoadRequest> argv_request(const BootArgs& args) const;
 
-    [[nodiscard]] UiRequest::LoadCore program(const LoadRequest& req);
+    [[nodiscard]] UiRequest::LoadCore program(proto::link::Wire& wire, const LoadRequest& req);
 
-    void hold_core();
+    void hold_core(proto::link::Wire& wire);
 
 private:
     const SessionMachine& machine_;

@@ -54,7 +54,7 @@
     },
     {
       "title": "Supported Systems and Movie Requirements",
-      "purpose": "Say what Tasty can replay and what a movie must look like, from `src/l3_cores/src/tas/movie_codec.cpp`, `src/l3_cores/include/cores/tas/movie_refusal.h` and `README.md`: the per-system status, the movie formats, what makes a movie refused, matching the ROM, the settings a movie needs, and choosing `--lead`.",
+      "purpose": "Say what Tasty can replay and what a movie must look like, from `src/l3_cores/src/tas/movie_codec_table.cpp`, `src/l3_cores/include/cores/tas/movie_refusal.h` and `README.md`: the per-system status, the movie formats, what makes a movie refused, matching the ROM, the settings a movie needs, and choosing `--lead`.",
       "parent": "Overview",
       "page_notes": [
         {
@@ -87,7 +87,7 @@
       "parent": "Movie Replay",
       "page_notes": [
         {
-          "content": "`kMovieCodecs` in `src/l3_cores/src/tas/movie_codec.cpp` has seven rows: NES `.fm2`, NES `.bk2`, SNES `.lsmv`, SNES `.bk2`, Mega Drive `.bk2`, Mega Drive `.gmv`, PlayStation `.bk2`. The codec files are `nes_fm2_codec.h`, `nes_bk2_codec.h`, `snes_lsmv_codec.h`, `snes_bk2_codec.h`, `megadrive_bk2_format.h`, `megadrive_gmv_format.h` and `psx_bk2_format.h`, all under `src/l3_cores/include/cores/tas/`.\n\n`.bk2` and `.lsmv` files are zip containers themselves (`movie_archive.h`). That is separate from a movie that was downloaded inside a `.zip`. `.bk2` serves four systems, so its `Platform` header line decides.\n\nReasons a movie is refused are the values of `MovieRefusal` in `movie_refusal.h`."
+          "content": "`kMovieCodecs` in `src/l3_cores/src/tas/movie_codec_table.cpp` has seven rows: NES `.fm2`, NES `.bk2`, SNES `.lsmv`, SNES `.bk2`, Mega Drive `.bk2`, Mega Drive `.gmv`, PlayStation `.bk2`. The codec files are `nes_fm2_codec.h`, `nes_bk2_codec.h`, `snes_lsmv_codec.h`, `snes_bk2_codec.h`, `megadrive_bk2_format.h`, `megadrive_gmv_format.h` and `psx_bk2_format.h`, all under `src/l3_cores/include/cores/tas/`.\n\n`.bk2` and `.lsmv` files are zip containers themselves (`movie_archive.h`). That is separate from a movie that was downloaded inside a `.zip`. `.bk2` serves four systems, so its `Platform` header line decides.\n\nReasons a movie is refused are the values of `MovieRefusal` in `movie_refusal.h`."
         }
       ]
     },
@@ -221,7 +221,7 @@
           "content": "Amiga (Minimig): four floppy drives with ADF images served as MFM tracks; IDE hard disks and CD-ROM units; the CD32 drive (`AkikoDrive`) and the CDTV drive (`Cr511Drive`), run by `CdDrives` with speeds Original, 2x, 4x and Max Speed; file slots for a CD32 disc and a CDTV disc, and rows that start a CD32 or a CDTV; an A2065 network card; a shared folder. The games folder is `Amiga` and the default Kickstart is `games/Amiga/KICK.ROM`.\n\nProcessors offered: 68000, 68010, 68EC020, 68020 Max, 68EC030 and 68030 at 40 MHz, 50 MHz and Max. Chipsets: OCS-A500, OCS-A1000, ECS, AGA.\n\nSettings are kept in ten slots. A settings file begins with `MNMGCFG0` and is 7,284 bytes; the older 3,100-byte form is read too (`minimig_config_codec.h`)."
         },
         {
-          "content": "Other computers: IDE and ATAPI for the PC cores, the Archimedes and the Amiga is in `src/l3_cores/include/cores/ide/`; the Atari ST uses ACSI; floppy and disk image formats are decoded by codecs in `src/l2_services/include/svc/` (`disk_codec.h` lists Raw, Nib, GcrSectors, GcrTracks, T64, Woz525, Woz35, ProDosBlocks, Atx, Adf). A core's manifest says which formats it accepts.\n\nShared folders let a computer core see a directory on the card, `shared` by default. `x86/dos_share.h` serves the PC cores and `minimig/amiga_dos_share.h` the Amiga; both stay inside the chosen folder (`host_file_sandbox.h`)."
+          "content": "Other computers: IDE and ATAPI for the PC cores, the Archimedes and the Amiga is in `src/l3_cores/include/cores/ide/`; the Atari ST uses ACSI; floppy and disk image formats are decoded by codecs in `src/l2_services/include/svc/` (`disk_codec.h` lists Raw, Nib, NibProDos, GcrSectors, GcrTracks, T64, Woz525, Woz35, ProDosBlocks, Atx, Adf). A core's manifest says which formats it accepts.\n\nShared folders let a computer core see a directory on the card, `shared` by default. `x86/dos_share.h` serves the PC cores and `minimig/amiga_dos_share.h` the Amiga; both stay inside the chosen folder (`host_file_sandbox.h`)."
         }
       ]
     },

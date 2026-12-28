@@ -58,21 +58,18 @@ ThreeDoCddEngine::CddCommand ThreeDoCddEngine::CddCommand::of(
 Ex<void> ThreeDoCddEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) {
     std::array<std::uint8_t, CddCommand::kBytes> b{};
     cmd.store_le(b);
-    command_exec_(CddCommand::of(b), p.geom);
+    command_exec_(CddCommand::of(b), p.disc);
     return {};
 }
 
-void ThreeDoCddEngine::command_exec_(
-    const CddCommand& command,
-    const svc::disc::DiscGeometry& geom
-) {
+void ThreeDoCddEngine::command_exec_(const CddCommand& command, LentDisc& disc) {
     switch (command.op) {
         case Op::Nop:
             break;
         case Op::Read:
             lba_ = command.target - kPregapSectors;
-            hint_at_(lba_, geom);
-            track_ = track_scan(geom.toc, lba_);
+            hint_at_(lba_, disc);
+            track_ = track_scan(disc.geom.toc, lba_);
             read_pend_ = true;
             block_reads_ = command.blocks;
             break;
@@ -105,11 +102,11 @@ Ex<void> ThreeDoCddEngine::do_tick(CdDialectPorts& p) {
 }
 
 Ex<void> ThreeDoCddEngine::update_(CdDialectPorts& p) {
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
     if (state_ != State::Read) {
 
         if (state_ != State::Open)
-            track_ = track_scan(p.geom.toc, lba_);
+            track_ = track_scan(p.disc.geom.toc, lba_);
         stats_.idle_ticks.add();
         return {};
     }
@@ -140,7 +137,7 @@ Ex<void> ThreeDoCddEngine::update_(CdDialectPorts& p) {
     }
 
     lba_ += SectorCount{1};
-    track_ = track_scan(p.geom.toc, lba_);
+    track_ = track_scan(p.disc.geom.toc, lba_);
     block_reads_ -= SectorCount{1};
     if (!sent)
         return std::unexpected(sent.error());
@@ -153,7 +150,7 @@ Ex<ThreeDoCddEngine::Sent> ThreeDoCddEngine::data_sector_send_(
 ) {
 
     info_staged_ = false;
-    if (!stage_sector_(lba_, p.geom))
+    if (!stage_sector_(lba_, p.disc))
         return Sent::Declined;
     if (!header.empty())
         std::memcpy(sec_buf_, header.data(), header.size());
@@ -167,7 +164,7 @@ Ex<ThreeDoCddEngine::Sent> ThreeDoCddEngine::data_sector_send_(
 
     stats_.data_sectors.add();
     if (auto r = p.link.send_data(
-            facts_.profile.io.data,
+            data_,
             std::as_bytes(
                 std::span<const std::uint8_t>(
                     sec_buf_ + kHeaderBytes,
@@ -181,23 +178,23 @@ Ex<ThreeDoCddEngine::Sent> ThreeDoCddEngine::data_sector_send_(
     return Sent::Yes;
 }
 
-void ThreeDoCddEngine::hint_at_(HeadLba lba, const svc::disc::DiscGeometry& geom) noexcept {
+void ThreeDoCddEngine::hint_at_(HeadLba lba, LentDisc& disc) noexcept {
     const std::optional<svc::disc::Lba> at = lba.readable();
     if (!at)
         return;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
 
     prime_head(
-        facts_.disc,
+        disc.reads,
         *at,
         {.form = toc.sector_size == svc::disc::kUserDataBytes ? svc::disc::DiscForm::UserData
                                                               : svc::disc::DiscForm::RawFrame}
     );
 }
 
-bool ThreeDoCddEngine::stage_sector_(HeadLba head, const svc::disc::DiscGeometry& geom) {
+bool ThreeDoCddEngine::stage_sector_(HeadLba head, LentDisc& disc) {
 
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     const svc::TrackIndex track = track_scan(toc, head);
     if (!toc.last.contains(track) || toc.tracks[track].type != svc::disc::TrackType::Mode1)
         return true;
@@ -211,7 +208,7 @@ bool ThreeDoCddEngine::stage_sector_(HeadLba head, const svc::disc::DiscGeometry
     const std::span<std::uint8_t> dst = form == svc::disc::DiscForm::UserData
         ? std::span<std::uint8_t>(sec_buf_ + kHeaderBytes, svc::disc::kUserDataBytes)
         : std::span<std::uint8_t>(sec_buf_, svc::disc::kRawFrameBytes);
-    const svc::disc::DiscTake got = facts_.disc.take(
+    const svc::disc::DiscTake got = disc.reads.take(
         svc::disc::DiscAsk{.form = form, .lba = *at},
         std::as_writable_bytes(dst)
     );
@@ -222,29 +219,29 @@ bool ThreeDoCddEngine::stage_sector_(HeadLba head, const svc::disc::DiscGeometry
         stats_.substitutes.add();
     }
     if (const std::optional<svc::disc::Lba> next = (from + SectorCount{1}).readable()) {
-        facts_.disc.hint(svc::disc::DiscAsk{.form = form, .lba = *next});
+        disc.reads.hint(svc::disc::DiscAsk{.form = form, .lba = *next});
     }
     return true;
 }
 
-bool ThreeDoCddEngine::do_descriptor_ready(const svc::disc::DiscGeometry& geom) {
+bool ThreeDoCddEngine::do_descriptor_ready(LentDisc& disc) {
     if (!info_staged_)
-        info_staged_ = stage_sector_(HeadLba{}, geom);
+        info_staged_ = stage_sector_(HeadLba{}, disc);
     return info_staged_;
 }
 
 Ex<void> ThreeDoCddEngine::build_disc_info(
     std::span<std::byte, kDiscInfoBytes> out,
-    const svc::disc::DiscGeometry& geom
+    LentDisc& disc
 ) {
 
-    if (!geom.mounted)
+    if (!disc.geom.mounted)
         return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
 
     lba_ = HeadLba{};
-    if (!do_descriptor_ready(geom))
+    if (!do_descriptor_ready(disc))
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     std::memset(out.data(), 0x00, out.size());
     const std::span<std::uint8_t> bytes = infra::byte_cast<std::uint8_t>(out);
     std::uint8_t* const b = bytes.data();
@@ -277,22 +274,23 @@ Ex<void> ThreeDoCddEngine::build_disc_info(
     return {};
 }
 
-Ex<std::span<const std::byte>> ThreeDoCddEngine::do_disc_descriptor(
+Ex<CdEngine::DiscDescriptor> ThreeDoCddEngine::do_disc_descriptor(
     std::span<std::byte, kMaxDescriptorBytes> out,
-    const svc::disc::DiscGeometry& geom
+    LentDisc& disc,
+    const proto::LinkOp::StageDiscPayload&
 ) {
-    if (auto r = build_disc_info(out, geom); !r)
+    if (auto r = build_disc_info(out, disc); !r)
         return std::unexpected(r.error());
-    return std::span<const std::byte>(out);
+    return DiscDescriptor{.bytes = out};
 }
 
-void ThreeDoCddEngine::do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept {
+void ThreeDoCddEngine::do_notify_disc(bool loaded, LentDisc& disc) noexcept {
 
     loaded_ = loaded;
     info_staged_ = false;
 
     if (loaded)
-        hint_at_(HeadLba{}, geom);
+        hint_at_(HeadLba{}, disc);
 
     if (!loaded)
         do_reset_machine();

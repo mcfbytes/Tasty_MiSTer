@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace mister::cores::st::st_cfg {
 
@@ -24,6 +25,10 @@ static_assert(kBytes == 4108, "sizeof(tos_config_t) on the armhf target");
 inline constexpr const char* kFileStem = "ATARIST";
 inline constexpr const char* kFileExt = ".CFG";
 inline constexpr std::uint8_t kSlotCount = 9;
+
+inline constexpr std::string_view kTosFile = "TOS.IMG";
+inline constexpr std::string_view kDefaultTos = "games/AtariST/TOS.IMG";
+static_assert(kDefaultTos.ends_with(kTosFile));
 
 inline constexpr std::size_t kPreviewChars = 64;
 inline constexpr std::size_t kTosExtChars = 4;

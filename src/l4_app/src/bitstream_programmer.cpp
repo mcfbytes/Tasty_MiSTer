@@ -11,7 +11,7 @@
 #include "infra/byte_view.h"
 #include "infra/path_text.h"
 
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/stream_io.h"
 #include "cores/tas/rom_digest.h"
 #include "hal/source_image.h"

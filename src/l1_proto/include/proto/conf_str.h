@@ -16,6 +16,7 @@
 #include "proto/file_slots.h"
 #include "proto/irq_binding.h"
 #include "proto/item_table.h"
+#include "proto/pad_directive.h"
 #include "proto/save_state_decl.h"
 #include "proto/save_trigger.h"
 #include "proto/types.h"
@@ -95,6 +96,8 @@ public:
     }
 
     std::string_view button_list(int type) const noexcept;
+
+    [[nodiscard]] PadDirective pad_directive() const noexcept;
 
     const FileSlots& file_slots() const noexcept { return slots_; }
 

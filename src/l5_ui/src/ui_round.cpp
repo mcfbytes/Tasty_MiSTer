@@ -22,6 +22,7 @@
 #include "app/recents/ui_write_lane.h"
 #include "app/trial.h"
 #include "app/video_pump.h"
+#include "proto/osd_rotation.h"
 #include "proto/types.h"
 #include "svc/config/menu_confirm.h"
 #include "svc/ini_catalog.h"
@@ -36,6 +37,9 @@
 #include "ui/page_kind.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/settings_port.h"
+#include "ui/tape_window.h"
+#include "ui/types.h"
+#include "ui/ui_event.h"
 
 #include <linux/input-event-codes.h>
 
@@ -47,6 +51,14 @@ using app::hd::IconId;
 
 bool user_tap_skips(PageId top) noexcept {
     return top == PageId::HdDefineWizard || top == PageId::JoyMap || top == PageId::ButtonRemap;
+}
+
+UiButtonMask chord_of(app::input::KeyIntent intent) noexcept {
+    if (intent == app::input::KeyIntent::MenuWithAlt)
+        return UiButtonMask{UiEvent::Alt};
+    if (intent == app::input::KeyIntent::MenuWithWin)
+        return UiButtonMask{UiEvent::Win};
+    return {};
 }
 
 }
@@ -92,6 +104,11 @@ void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
     TASTY_SEAT_BODY(UiRound);
     keys_drained_.add();
 
+    if (edge.intent == app::input::KeyIntent::CoreF11) {
+        show_tape_();
+        return;
+    }
+
     if (edge.intent == app::input::KeyIntent::IniSwitch && model_.allow_cfg_switch()) {
         const app::UiRequest::SwitchIni ask{.ini = svc::ini_choice_of_direction(edge.code)};
         (void)push_ask(ctx_.ui_requests, ask);
@@ -135,7 +152,7 @@ void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
         && !model_.keys_captured()
         && front_end_.on_key(edge, model_.status_words(), model_.front_end(), ui_tx_))
         return;
-    decoder_.push_raw(code);
+    decoder_.push_raw(code, chord_of(edge.intent));
 }
 
 bool UiRound::on(const proto::LinkEvent::OsdMask& m) noexcept {
@@ -146,8 +163,70 @@ bool UiRound::on(const proto::LinkEvent::OsdMask& m) noexcept {
 
 bool UiRound::on(const proto::LinkEvent::PolledWord& w) {
     TASTY_SEAT_BODY(UiRound);
-    (void)info_.decode(w);
-    return false;
+    const std::string_view text = info_.decode(w);
+    if (text.empty())
+        return false;
+    model_.post_notice(text, cores::NoticeHold::Info, w.bind_gen);
+    return true;
+}
+
+bool UiRound::take_notices_() {
+    TASTY_SEAT_BODY(UiRound);
+    bool posted = false;
+    if (info_notices_ && info_notice_reader_.take_if_changed(*info_notices_, info_notice_)) {
+        if (const std::string_view text = info_.decode(info_notice_); !text.empty()) {
+            model_.post_notice(text, cores::NoticeHold::Info, info_notice_.bind_gen);
+            posted = true;
+        }
+    }
+    if (core_notice_ && core_notice_reader_.take_if_changed(*core_notice_, core_notice_record_)) {
+        model_.post_notice(
+            core_notice_record_.text.view(),
+            core_notice_record_.hold,
+            core_notice_record_.gen
+        );
+        posted = true;
+    }
+    app::ServantNoticeRecord record{};
+    if (disk_notices_
+        && disk_notice_reader_.take_if_changed(*disk_notices_, record)
+        && post_servant_(record, disk_told_))
+        posted = true;
+    if (cart_notices_
+        && cart_notice_reader_.take_if_changed(*cart_notices_, record)
+        && post_servant_(record, cart_told_))
+        posted = true;
+    return posted;
+}
+
+bool UiRound::post_servant_(const app::ServantNoticeRecord& record, infra::Tally& told) {
+    TASTY_SEAT_BODY(UiRound);
+    if (record.count == told)
+        return false;
+    told = record.count;
+    std::string_view text{};
+    switch (record.notice) {
+        case cores::ServantNotice::None:
+            return false;
+        case cores::ServantNotice::WriteError:
+            text = "Write error";
+            break;
+        case cores::ServantNotice::CartSaved:
+            text = "Cart image saved.";
+            break;
+    }
+    model_.post_notice(text, cores::NoticeHold::Info, model_.conf_gen());
+    return true;
+}
+
+void UiRound::show_tape_() {
+    TASTY_SEAT_BODY(UiRound);
+    if (!tape_)
+        return;
+    const auto sample = tape_->sample();
+    if (!sample || !sample.value)
+        return;
+    model_.post_notice(tape_window_text(*sample.value), cores::NoticeHold::Info, model_.conf_gen());
 }
 
 bool UiRound::take_link(const proto::LinkEvent& ev) noexcept {
@@ -377,7 +456,7 @@ std::optional<app::InfoPlane> UiRound::info_plane_() const noexcept {
     const app::VideoGeometryRecord geo = video_->geometry_record();
     return app::info_plane_for(
         app::InfoPlaneFacts{
-            .rotation = ctx_.osd_rotation,
+            .rotation = proto::osd_rotations_for(ctx_.osd_rotate, video_->spd_rotation()),
             .direct_video = video_->direct_video(),
             .hd_style = hd_ && model_.style().hd(),
             .output = output_ ? output_->output_size() : app::OutputSize{},
@@ -445,8 +524,8 @@ void UiRound::run_(UiPassStep::Step step, Pass& pass) {
             spend_boot_hold_(pass);
             return;
         case S::InfoNotice:
-            if (info_notices_ && info_notice_reader_.take_if_changed(*info_notices_, info_notice_))
-                (void)info_.decode(info_notice_);
+            if (take_notices_())
+                pass.drained = true;
             return;
         case S::Board:
             if (host_board_(clock_.now()))
@@ -597,6 +676,11 @@ void UiRound::round_front_end_(Pass& pass) {
         model_.front_end() && !model_.launcher_hosting() && !pass.terminal_top,
         ctx_.ui_requests
     );
+    console_flag_.round(
+        model_.status_words(),
+        {.front_end = model_.front_end_live(), .console = fb_ && fb_->shows_console()},
+        ui_tx_
+    );
 }
 
 void UiRound::follow_ini_() {
@@ -717,19 +801,24 @@ void UiRound::publish_edges_(const app::UiRoundEdge& edge) {
     const infra::Tally pubs = vis_pubs_;
     const proto::OsdTarget target = edge.target;
 
-    const bool owed = vis_unlatched_ || target != last_target_;
+    const auto top = model_.stack().top();
+    const bool dark = top && top->facts().osd_dark;
+    const bool owed = vis_unlatched_ || target != last_target_ || dark != last_dark_;
     const proto::LinkOp::OsdShow show = edge.pumped || vis_unlatched_ ? model_.osd_show()
                                                                       : last_show_;
 
     const bool awake = idle_clock_.idle() == app::hd::FrontEndIdle::Awake;
     std::optional<proto::LinkOp::OsdShow> vis_edge{};
-    if (awake && (edge.pumped ? (show != last_show_ || target != last_target_) : owed)) {
+    const bool moved = show != last_show_ || target != last_target_ || dark != last_dark_;
+    if (awake && (edge.pumped ? moved : owed)) {
 
         if (last_show_ == proto::LinkOp::OsdShow::Menu && show != last_show_)
             decoder_.reset();
-        if (publish_visibility(show, target)) {
+
+        if (publish_visibility(dark ? proto::LinkOp::OsdShow::Off : show, target)) {
             last_show_ = show;
             last_target_ = target;
+            last_dark_ = dark;
             vis_unlatched_ = false;
             vis_edge = show;
         } else {

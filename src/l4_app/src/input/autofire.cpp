@@ -44,7 +44,7 @@ constexpr std::string_view kRateOn = "Autofire: ";
 
 }
 
-Autofire::Autofire(os::IClock& clock, infra::OptRef<const CoreFrameCell> frames) noexcept
+Autofire::Autofire(const os::IClock& clock, infra::OptRef<const CoreFrameCell> frames) noexcept
     : clock_(clock),
       frames_(frames),
       clock_mark_(frame_on_clock_(clock.now())) {}

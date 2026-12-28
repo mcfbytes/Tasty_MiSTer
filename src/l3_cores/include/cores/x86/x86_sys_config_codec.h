@@ -2,7 +2,6 @@
 #pragma once
 
 #include <span>
-#include <string_view>
 
 #include "cores/config_blob.h"
 #include "cores/config_codec.h"
@@ -19,9 +18,6 @@ class X86SysConfigCodec final : public IConfigCodec {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    explicit constexpr X86SysConfigCodec(std::string_view file_name) noexcept
-        : file_name_(file_name) {}
-
     [[nodiscard]] ConfigSlotCount slot_count() const noexcept override;
     [[nodiscard]] FixedStr<kConfigNameChars, StrFit::Clip> file_name(
         ConfigStem core,
@@ -37,9 +33,6 @@ public:
     [[nodiscard]] FixedStr<kConfigPreviewChars, StrFit::Clip> preview(
         ConfigBlob blob
     ) const noexcept override;
-
-private:
-    std::string_view file_name_;
 };
 
 }

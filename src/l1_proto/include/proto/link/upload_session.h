@@ -30,10 +30,14 @@ public:
     UploadSession(UploadSession&&) noexcept = default;
     UploadSession& operator=(UploadSession&&) = delete;
 
-    [[nodiscard]] Ex<void> read(std::span<std::uint8_t> data);
-    [[nodiscard]] Ex<void> read(std::span<std::uint8_t> data, hal::Width w);
+    [[nodiscard]] Ex<void> read(hal::ISpiTransport& link, std::span<std::uint8_t> data);
+    [[nodiscard]] Ex<void> read(
+        hal::ISpiTransport& link,
+        std::span<std::uint8_t> data,
+        hal::Width w
+    );
 
-    [[nodiscard]] Ex<void> end() { return bracket_.end(); }
+    [[nodiscard]] Ex<void> end(hal::ISpiTransport& link) { return bracket_.end(link); }
 
     bool active() const noexcept { return bracket_.active(); }
 

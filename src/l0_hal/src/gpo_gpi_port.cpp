@@ -104,33 +104,6 @@ Ex<GpoGpiPortOpen> GpoGpiPort::open(
     return GpoGpiPortOpen{.bus = std::move(bus), .look = look};
 }
 
-Ex<GpoGpiPortOpen> GpoGpiPort::attach_registers(
-    BlockView<GpoBlock> gpo,
-    BlockView<GpiBlock> gpi,
-    IGpoObserver* obs,
-    const LinkTimingValues& timing,
-    LookPolicy policy,
-    xthread::RtStats* stats
-) noexcept {
-    if (!gpo.bound() || !gpi.bound()) {
-        fatal(Error{Errc::io, ERR_SITE(), 0}, "GpoGpiPort::attach_registers");
-    }
-    GpoGpiPort bus;
-    bus.gpo_reg_ = gpo;
-    bus.gpi_reg_ = gpi;
-    bus.obs_ = infra::opt_ref_of(obs);
-    bus.stats_ = infra::opt_ref_of(stats);
-    bus.ack_soft_spins_ = timing.ack_soft_spins;
-    bus.ack_timeout_ns_ = timing.ack_timeout_ns;
-
-    const LinkLook look = bus.look_at_open_();
-    if (look == LinkLook::LwHostEnabled && policy == LookPolicy::StopOnHost) {
-        return std::unexpected(Error{Errc::busy, ERR_SITE(), 0});
-    }
-    bus.commit_gpo(GpoWord{});
-    return GpoGpiPortOpen{.bus = std::move(bus), .look = look};
-}
-
 GpoGpiPort GpoGpiPort::unbound(const LinkTimingValues& timing, xthread::RtStats* stats) noexcept {
     GpoGpiPort bus;
     bus.stats_ = infra::opt_ref_of(stats);

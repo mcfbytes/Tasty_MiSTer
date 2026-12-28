@@ -447,7 +447,7 @@ bool Bridges::still_ours_() const noexcept {
     return compare(record.token, read_token(programmer_.loader())) != Since::LoadedSince;
 }
 
-void Bridges::end_on_foreign_fabric_() const noexcept {
+void Bridges::end_on_foreign_fabric_() noexcept {
     std::fprintf(
         stderr,
         "agilex5: the fabric changed under this process (token or state); it is not "
@@ -526,7 +526,7 @@ Ex<hal::ReachLend> Bridges::lend() {
     return *lent;
 }
 
-Error Bridges::refuse_memory_() const noexcept {
+Error Bridges::refuse_memory_() noexcept {
     if (memory_ == FabricMemory::Failed) {
         std::fprintf(
             stderr,

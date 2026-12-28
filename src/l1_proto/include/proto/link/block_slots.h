@@ -42,8 +42,6 @@ class BlockSlots {
 
 public:
     struct Wiring {
-
-        hal::ISpiTransport& link;
         infra::OptRef<IImageSource> source{};
         infra::OptRef<const os::IClock> clock{};
 
@@ -52,7 +50,6 @@ public:
         infra::OptRef<hal::DiskLamp> lamp{};
     };
 
-    explicit BlockSlots(hal::ISpiTransport& link) noexcept;
     explicit BlockSlots(Wiring w) noexcept;
 
     BlockSlots(const BlockSlots&) = delete;
@@ -98,14 +95,15 @@ public:
     }
 
     [[nodiscard]] Ex<void> mount(
+        hal::ISpiTransport& link,
         SlotIndex slot,
         FileSize size_bytes,
         PathId path_id,
         IBlockRoles& roles
     );
-    [[nodiscard]] Ex<void> unmount(SlotIndex slot);
+    [[nodiscard]] Ex<void> unmount(hal::ISpiTransport& link, SlotIndex slot);
 
-    [[nodiscard]] Ex<void> announce_bare(SlotIndex slot);
+    [[nodiscard]] Ex<void> announce_bare(hal::ISpiTransport& link, SlotIndex slot);
 
     [[nodiscard]] Ex<void> install_disc(SlotIndex slot, FileSize size_bytes, IBlockRoles& roles);
 
@@ -114,15 +112,21 @@ public:
     void count_unencodable_announce() noexcept { diag_.unencodable_announce.add(); }
 
     [[nodiscard]] Ex<bool> answer_read(
+        hal::ISpiTransport& link,
         SlotIndex slot,
         Lba lba,
         std::uint32_t nbytes,
         SectorAck ack
     );
 
-    [[nodiscard]] Ex<Pass> serve(const SpiBlockPoll::Decode& d, IBlockRoles& roles);
+    [[nodiscard]] Ex<Pass> serve(
+        hal::ISpiTransport& link,
+        const SpiBlockPoll::Decode& d,
+        IBlockRoles& roles
+    );
 
     [[nodiscard]] Ex<SpiBlockPoll::Decode> poll_block(
+        hal::ISpiTransport& link,
         IBlockRoles& roles,
         std::optional<SdStatusWord> known = std::nullopt
     );
@@ -134,8 +138,6 @@ public:
     [[nodiscard]] bool slot_busy(SlotIndex slot) const noexcept;
 
     const Slot& slot(SlotIndex i) const;
-
-    void invalidate(SlotIndex i);
 
     void reset_all() noexcept;
 
@@ -189,6 +191,8 @@ public:
     [[nodiscard]] const SpiBlockPoll& block_poll() const noexcept { return block_poll_; }
 
 private:
+    friend struct BlockSlotsTestAccess;
+
     enum class Gate : std::uint8_t { Open, Defer, Substitute };
 
     [[nodiscard]] Gate gate_(SlotIndex slot, os::RawMonotonicClock::time_point now) noexcept;
@@ -207,8 +211,12 @@ private:
 
     [[nodiscard]] std::optional<StorageSeq> submit_(const StorageRequest& r) noexcept;
 
-    [[nodiscard]] Ex<void> send_config();
-    [[nodiscard]] Ex<void> announce(SlotIndex slot, FileSize size_bytes, bool writable);
+    [[nodiscard]] Ex<void> announce(
+        hal::ISpiTransport& link,
+        SlotIndex slot,
+        FileSize size_bytes,
+        bool writable
+    );
 
     struct MountSizes {
         FileSize file_bytes{};
@@ -223,6 +231,7 @@ private:
     ) noexcept;
 
     [[nodiscard]] Ex<Pass> serve_read(
+        hal::ISpiTransport& link,
         const SdRequest& req,
         BlockSize block_size,
         SectorAck ack,
@@ -230,6 +239,7 @@ private:
         WindowPolicy policy
     );
     [[nodiscard]] Ex<Pass> serve_write(
+        hal::ISpiTransport& link,
         const SdRequest& req,
         BlockSize block_size,
         SectorAck ack,
@@ -238,12 +248,14 @@ private:
     );
 
     [[nodiscard]] Ex<Pass> serve_track_read_(
+        hal::ISpiTransport& link,
         const SdRequest& req,
         const TrackShape::Ask& ask,
         SectorAck ack,
         const BlockBacking& backing
     );
     [[nodiscard]] Ex<Pass> serve_track_write_(
+        hal::ISpiTransport& link,
         const SdRequest& req,
         const TrackShape::Ask& ask,
         SectorAck ack,
@@ -251,12 +263,14 @@ private:
     );
 
     [[nodiscard]] Ex<std::span<std::uint8_t>> drain_write_(
+        hal::ISpiTransport& link,
         SlotIndex slot,
         infra::ByteCount payload,
         SectorAck ack
     );
 
     struct ReadPass {
+        hal::ISpiTransport& link;
         SlotIndex slot;
         Lba lba;
         BlockCount blks;
@@ -269,9 +283,20 @@ private:
 
     [[nodiscard]] Ex<Pass> answer_read_image_(const ReadPass& p, const ResidentWindow::Hit& image);
 
+    [[nodiscard]] Ex<Pass> answer_read_changing_(
+        const ReadPass& p,
+        os::RawMonotonicClock::time_point now
+    );
+
+    [[nodiscard]] Ex<Pass> answer_read_overdue_(
+        const ReadPass& p,
+        os::RawMonotonicClock::time_point now
+    );
+
     [[nodiscard]] Ex<Pass> answer_read_substitute_(const ReadPass& p, bool rearmed);
 
     [[nodiscard]] Ex<void> emit_read_data_phase_(
+        hal::ISpiTransport& link,
         SlotIndex slot,
         std::span<const std::uint8_t> serve,
         std::size_t offset,
@@ -334,8 +359,6 @@ private:
         return source_;
     }
 
-    hal::ISpiTransport& link_;
-
     infra::IndexedArray<SlotRecord, kBlockSlots, SlotIndex> records_{};
 
     SlotServers server_{};
@@ -352,7 +375,6 @@ private:
     alignas(kBlankPageAlign) std::array<std::uint8_t, kBlockStagingBytes> blank_page_{};
 
     SpiBlockPoll block_poll_{SpiBlockPoll::Wiring{
-        .link = link_,
         .slot0_file_bytes = infra::OptRef<const FileSize>{records_[SlotIndex{0}].slot.file_bytes}
     }};
     Diagnostics diag_{};

@@ -4,15 +4,21 @@
 #include "cores/cheat_sink.h"
 #include "cores/core.h"
 #include "proto/link/cheat_feed.h"
+#include "proto/link/link_line.h"
+#include "proto/link/wire.h"
 
 namespace mister::app {
 
-void CheatLink::content_loaded(cores::Core& core, const TxDigest& loaded) noexcept {
+void CheatLink::content_loaded(
+    proto::link::Wire& wire,
+    cores::Core& core,
+    const TxDigest& loaded
+) noexcept {
     TASTY_SEAT_BODY(CheatLink);
 
     if (feed_.held()) {
         refusals_.add();
-    } else if (!core.cheat_sink().apply({}, cores::CheatUnit{}, feed_)) {
+    } else if (!core.cheat_sink().apply(wire, {}, cores::CheatUnit{}, feed_)) {
         refusals_.add();
     } else if (feed_.held()) {
         feed_holds_.add();
@@ -22,7 +28,7 @@ void CheatLink::content_loaded(cores::Core& core, const TxDigest& loaded) noexce
     digest_cell_.publish(digest_scratch_);
 }
 
-bool CheatLink::apply_cheats_counted(const CheatCall& call) noexcept {
+bool CheatLink::apply_cheats_counted(proto::link::Wire& wire, const CheatCall& call) noexcept {
     TASTY_SEAT_BODY(CheatLink);
     if (!call.core) {
         refusals_.add();
@@ -40,7 +46,7 @@ bool CheatLink::apply_cheats_counted(const CheatCall& call) noexcept {
     }
     cores::ICheatSink& sink = call.core->cheat_sink();
 
-    if (!sink.apply(blob_scratch_.body(), blob_scratch_.unit, feed_)) {
+    if (!sink.apply(wire, blob_scratch_.body(), blob_scratch_.unit, feed_)) {
         refusals_.add();
         return false;
     }
@@ -50,18 +56,23 @@ bool CheatLink::apply_cheats_counted(const CheatCall& call) noexcept {
     return true;
 }
 
-void CheatLink::resume_feed() noexcept {
+void CheatLink::resume_feed(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(CheatLink);
     if (!feed_.held())
         return;
 
-    if (!feed_.resume())
+    if (!feed_.resume(wire.port()))
         refusals_.add();
+    if (!feed_.held())
+        wire.line().release(proto::link::LinkLine::Window::Cheats);
+    wire.line().note(wire.port(), proto::link::LinkLine::Word::Download);
 }
 
-void CheatLink::abandon_feed() noexcept {
+void CheatLink::abandon_feed(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(CheatLink);
-    feed_.abandon();
+    feed_.abandon(wire.port());
+    wire.line().release(proto::link::LinkLine::Window::Cheats);
+    wire.line().note(wire.port(), proto::link::LinkLine::Word::Download);
 }
 
 }

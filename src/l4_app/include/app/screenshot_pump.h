@@ -11,6 +11,7 @@
 #include "app/shot_name.h"
 #include "app/shot_outcome.h"
 #include "app/shot_ticket.h"
+#include "cores/core_folders.h"
 #include "infra/xthread/coworker.h"
 #include "infra/fixed_ring.h"
 #include "infra/opt_ref.h"
@@ -22,6 +23,8 @@
 
 namespace mister::app {
 
+class IdentityLatch;
+
 class ScreenshotPump : public xthread::ICoworker {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -32,12 +35,14 @@ public:
         ScreenshotQueue& queue;
         infra::OptRef<IEventSink> sink{};
         infra::OptRef<const ConfigSource> config{};
+        infra::OptRef<const IdentityLatch> identity{};
     };
 
     explicit ScreenshotPump(Wiring w) noexcept
         : shots_(w.queue),
           sink_(w.sink),
-          config_(w.config) {}
+          config_(w.config),
+          identity_(w.identity) {}
 
     [[nodiscard]] bool take(std::string_view path, bool scaled) noexcept;
 
@@ -77,9 +82,12 @@ private:
 
     void follow_format_() noexcept;
 
+    [[nodiscard]] cores::FolderName folder_() const noexcept;
+
     ScreenshotQueue& shots_;
     infra::OptRef<IEventSink> sink_;
     infra::OptRef<const ConfigSource> config_;
+    infra::OptRef<const IdentityLatch> identity_;
     ConfigSource::Reader config_reader_{};
     svc::ConfigSnapshot config_body_{};
     ScreenshotQueue::Format format_ = ScreenshotQueue::Format::Png;

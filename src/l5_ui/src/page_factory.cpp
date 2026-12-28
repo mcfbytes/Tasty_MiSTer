@@ -9,16 +9,20 @@
 #include <string>
 #include <utility>
 
+#include "app/docs_folders.h"
 #include "app/hd/hd_presence.h"
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
+#include "cores/cheat_lookup.h"
+#include "cores/core_folders.h"
 #include "infra/message_sum.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 
 #include "ui/about_page.h"
 #include "ui/bluetooth_plan.h"
 #include "ui/browser_launch.h"
 #include "ui/browser_page.h"
+#include "ui/choice_list_page.h"
 #include "ui/confirm_launch.h"
 #include "ui/text_entry_launch.h"
 #include "ui/bt_devices_plan.h"
@@ -62,6 +66,7 @@
 #include "ui/hd_label.h"
 #include "ui/hd_list_page.h"
 #include "ui/hd_media_plan.h"
+#include "ui/hd_options_spec.h"
 #include "ui/hd_options_view.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/hd_recent_games_plan.h"
@@ -82,7 +87,9 @@
 #include "ui/joymap_page.h"
 #include "ui/menu_core_binding.h"
 #include "ui/menu_diagnostics.h"
+#include "ui/ini_list_page.h"
 #include "ui/misc_page.h"
+#include "ui/mt32_usb_page.h"
 #include "ui/network_plan.h"
 #include "ui/now_playing.h"
 #include "ui/options_model.h"
@@ -93,7 +100,6 @@
 #include "ui/document_launch.h"
 #include "ui/reader_launch.h"
 #include "ui/script_launch.h"
-#include "ui/settings/help_docs_row.h"
 #include "ui/script_run_page.h"
 #include "ui/select_ini_page.h"
 #include "ui/status_view.h"
@@ -124,22 +130,35 @@ std::optional<std::string_view> declared_title(
     return std::nullopt;
 }
 
-std::optional<std::string> running_manual(
-    const PageContext& ctx,
-    const NowPlaying& now,
-    const app::IdentityLatch& identity
-) {
-    if (!ctx.storage || !now.game_loaded())
-        return std::nullopt;
-    const std::optional<app::SessionIdentity> cid = identity.copy();
-    if (!cid)
-        return std::nullopt;
-    return game_manual_of(
-        *ctx.storage,
-        {.core = app::home_name(*cid), .path = now.last().path.view()}
-    );
 }
 
+std::optional<std::string> PageFactory::running_manual_(const PageContext& ctx) const {
+    const NowPlaying& now = w_.now_playing;
+    const CoreCellMirror& mirror = w_.mirror;
+    if (!ctx.storage || !now.game_loaded())
+        return std::nullopt;
+    const std::optional<app::SessionIdentity> cid = w_.identity.copy();
+    if (!cid)
+        return std::nullopt;
+    const cores::CoreFolders folders = app::folders_of(*cid);
+    const cores::CheatLookup look = cid->policy().cheats;
+    const NowPlaying::Played& game = now.last();
+    const std::string_view path = game.path.view();
+    std::string cd_core{};
+    if (look.cd_asset_layout && game.row && game.row->kind == proto::FileRowKind::Mount) {
+        cd_core = folders.save.view();
+        cd_core += look.cd_dir_suffix;
+    }
+    const std::string serial = look.by_disc_serial ? mirror.disc_serial(path) : std::string{};
+    return app::game_manual_of(
+        *ctx.storage,
+        ctx.files,
+        {.core = folders.save.view(),
+         .path = path,
+         .crc = mirror.content_crc(path),
+         .serial = serial,
+         .cd_core = cd_core}
+    );
 }
 
 std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, PageContext& ctx) {
@@ -163,6 +182,14 @@ std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, Page
 
 std::unique_ptr<Page> PageFactory::build_select_ini_(const PageArg&, PageContext& ctx) {
     return std::make_unique<SelectIniPage>(ctx.ini);
+}
+
+std::unique_ptr<Page> PageFactory::build_mt32_usb_(const PageArg&, PageContext&) {
+    return std::make_unique<Mt32UsbPage>();
+}
+
+std::unique_ptr<Page> PageFactory::build_ini_list_(const PageArg&, PageContext& ctx) {
+    return std::make_unique<IniListPage>(ctx.ini);
 }
 
 std::unique_ptr<Page> PageFactory::build_misc_(const PageArg&, PageContext& ctx) {
@@ -234,8 +261,8 @@ std::unique_ptr<Page> PageFactory::build_cheats_(const PageArg&, PageContext&) {
     return std::make_unique<CheatsPage>(w_.cheats, cheat_cursor_);
 }
 
-std::unique_ptr<Page> PageFactory::build_core_options_(const PageArg& arg, PageContext&) {
-    return make_core_options_page_(*arg.submenu_or_root());
+std::unique_ptr<Page> PageFactory::build_core_options_(const PageArg& arg, PageContext& ctx) {
+    return make_core_options_page_(*arg.submenu_or_root(), ctx);
 }
 
 std::unique_ptr<Page> PageFactory::build_core_settings_(const PageArg& arg, PageContext&) {
@@ -309,12 +336,12 @@ std::unique_ptr<Page> PageFactory::build_hd_core_settings_(const PageArg& arg, P
     }
     BuildEnv env = build_env(page);
 
-    const std::optional<std::string> manual = running_manual(ctx, w_.now_playing, w_.identity);
+    const std::optional<std::string> manual = running_manual_(ctx);
     if (manual && env.manual.assign(*manual))
         env.manual_available = true;
 
     w_.baseline.take(w_.items, w_.mirror.status_words());
-    const HdOptionsView::Spec hd{
+    const HdOptionsSpec hd{
         .slots = env.slots,
         .verbs = w_.verbs,
         .facts = place_facts_(ctx),
@@ -400,16 +427,25 @@ std::unique_ptr<Page> PageFactory::build_bt_devices_(const PageArg& arg, PageCon
     return make_hd_list_(std::make_unique<BtDevicesPlan>(plan_inputs_(ctx, arg)), arg);
 }
 
-std::unique_ptr<Page> PageFactory::make_core_options_page_(proto::SubmenuNo page) {
+std::unique_ptr<Page> PageFactory::make_core_options_page_(
+    proto::SubmenuNo page,
+    PageContext& ctx
+) {
     std::string_view title = w_.binding.shown_name(w_.items.core_name());
     if (page != proto::kRootSubmenu)
         title = declared_title(w_.items, page).value_or(title);
+    BuildEnv env = build_env(page);
+
+    std::optional<std::string> manual = running_manual_(ctx);
+    env.manual_available = manual.has_value();
     auto p = std::make_unique<CoreOptionsPage>(
         w_.items,
-        build_env(page),
+        env,
         title,
         infra::OptRef<const StatusView>{w_.mirror.status_words()}
     );
+    if (manual)
+        p->offer_manual(std::move(*manual));
 
     if (p->model().empty_page())
         return nullptr;
@@ -426,9 +462,9 @@ std::unique_ptr<Page> PageFactory::make_core_settings_page_(proto::SubmenuNo pag
     spec.title = declared
         ? std::string(*declared)
         : (page == proto::kRootSubmenu ? std::string(w_.items.core_name()) : std::string{});
-    spec.mt32_available = w_.hd_mask.intersects(kMt32Present);
 
     const BuildEnv env = build_env(page);
+    spec.osd_mask = env.hdmask;
     spec.custom_aspect_ratio[0] = env.custom_aspect_ratio[0];
     spec.custom_aspect_ratio[1] = env.custom_aspect_ratio[1];
     spec.conf_gen = env.conf_gen;
@@ -514,6 +550,13 @@ std::unique_ptr<Page> PageFactory::build_uart_mode_(const PageArg&, PageContext&
 
 std::unique_ptr<Page> PageFactory::build_uart_baud_(const PageArg&, PageContext&) {
     return std::make_unique<UartBaudPage>();
+}
+
+std::unique_ptr<Page> PageFactory::build_choice_list_(const PageArg&, PageContext& ctx) {
+    auto page = std::make_unique<ChoiceListPage>(ctx);
+    if (page->empty())
+        return nullptr;
+    return page;
 }
 
 std::unique_ptr<Page> PageFactory::build_mt32pi_(const PageArg& arg, PageContext& ctx) {

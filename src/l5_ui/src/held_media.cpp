@@ -6,6 +6,7 @@
 
 #include "app/card_file.h"
 #include "app/slot_occupancy.h"
+#include "cores/config_stem.h"
 #include "cores/host_policy.h"
 #include "infra/path_parts.h"
 #include "svc/card_dirs.h"
@@ -17,11 +18,13 @@ namespace mister::ui {
 
 void HeldMedia::follow(
     infra::OptRef<const cores::HostPolicy> host,
-    proto::BindGeneration gen
+    proto::BindGeneration gen,
+    const app::RememberedStem& stem
 ) noexcept {
     TASTY_SEAT_BODY(HeldMedia);
     host_ = host;
     gen_ = gen;
+    stem_ = stem;
 }
 
 void HeldMedia::enter(PageContext& ctx) {
@@ -32,10 +35,12 @@ void HeldMedia::enter(PageContext& ctx) {
     saved_.clear();
     if (!host_ || !host_->saved_media)
         return;
-    const std::optional<cores::ISavedMedia::File> file = host_->saved_media->file();
-    if (!file)
+    const std::optional<cores::ISavedMedia::File> file = host_->saved_media->file(
+        cores::ConfigStem{stem_.view()}
+    );
+    if (!file || file->name.empty())
         return;
-    const std::string rel = svc::card_rel({svc::kConfigDir, file->name});
+    const std::string rel = svc::card_rel({svc::kConfigDir, file->name.view()});
     file->bytes.resize_in(saved_);
 
     if (app::read_card_file(ctx.files, rel, saved_).empty())
@@ -45,7 +50,7 @@ void HeldMedia::enter(PageContext& ctx) {
 std::string HeldMedia::path(proto::IoIndex drive) const {
     TASTY_SEAT_BODY(HeldMedia);
     const bool configured = host_ && host_->saved_media;
-    if (configured && !host_->saved_media->file())
+    if (configured && !host_->saved_media->file(cores::ConfigStem{stem_.view()}))
         return core_ ? host_->saved_media->media_path(core_->config_value(), drive) : std::string{};
     if (starts_) {
         const auto last = starts_->touched(gen_, proto::FileRowId::mount(drive));

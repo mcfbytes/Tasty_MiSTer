@@ -12,6 +12,7 @@
 #include "app/ui_request_ring.h"
 #include "cores/option_row.h"
 #include "infra/ascii.h"
+#include "infra/indexed_span.h"
 #include "infra/opt_ref.h"
 #include "proto/reset_edge.h"
 #include "proto/types.h"
@@ -70,6 +71,15 @@ private:
         next = next.wrapped_back(choices);
     }
     return labels.has_label(next) ? next : cur;
+}
+
+[[nodiscard]] inline const app::OptionTable::Row& row_at(
+    const app::OptionTable& table,
+    proto::OptionRowIndex index
+) noexcept {
+    return infra::IndexedSpan<const app::OptionTable::Row, proto::OptionRowIndex>{
+        table.rows
+    }[index];
 }
 
 [[nodiscard]] inline proto::IoIndex file_row_slot(const app::OptionTable::Row& r) noexcept {

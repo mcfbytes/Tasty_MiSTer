@@ -5,62 +5,62 @@
 #include <utility>
 
 #include "infra/prelude.h"
-#include "proto/link/spi_fio_queue.h"
+#include "proto/link/link_line.h"
+#include "proto/link/wire.h"
 
 namespace mister::proto::link {
 
-Ex<void> SpiImageSink::begin(WideIoIndex index, const SessionParams& params) {
+Ex<void> SpiImageSink::begin(Wire& wire, WideIoIndex index, const SessionParams& params) {
     TASTY_SEAT_BODY(SpiImageSink);
     if (active()) {
         return std::unexpected(index.refusal(Errc::negotiation, ERR_SITE()));
     }
 
-    if (queue_ && queue_->held()) {
-        return std::unexpected(index.refusal(Errc::would_block, ERR_SITE()));
-    }
-
-    if (queue_ && queue_->tenant_holds_fio()) {
+    if (!wire.take_window(LinkLine::Window::File)) {
         return std::unexpected(index.refusal(Errc::would_block, ERR_SITE()));
     }
     ds_.reset();
-    if (queue_)
-        (void)queue_->flush();
-    auto s = DownloadSession::begin(link_, index, params);
-    if (!s)
+    auto s = DownloadSession::begin(wire.port(), index, params);
+    note_word_(wire);
+    if (!s) {
+        wire.line().release(LinkLine::Window::File);
         return std::unexpected(s.error());
+    }
     ds_.emplace(std::move(*s));
-
-    if (queue_)
-        queue_->hold();
     return {};
 }
 
-Ex<void> SpiImageSink::write(std::span<const std::uint8_t> data) {
+Ex<void> SpiImageSink::write(Wire& wire, std::span<const std::uint8_t> data) {
     TASTY_SEAT_BODY(SpiImageSink);
     if (!active()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    return ds_->write(data);
+    return ds_->write(wire.port(), data);
 }
 
-Ex<std::size_t> SpiImageSink::write_taken(std::span<const std::uint8_t> data) {
+Ex<std::size_t> SpiImageSink::write_taken(Wire& wire, std::span<const std::uint8_t> data) {
     TASTY_SEAT_BODY(SpiImageSink);
     if (!active()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    return ds_->write_taken(data);
+    auto taken = ds_->write_taken(wire.port(), data);
+    note_word_(wire);
+    return taken;
 }
 
-Ex<void> SpiImageSink::end() {
+Ex<void> SpiImageSink::end(Wire& wire) {
     TASTY_SEAT_BODY(SpiImageSink);
     if (!ds_) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    auto r = ds_->end();
+    auto r = ds_->end(wire.port());
     ds_.reset();
-    if (queue_)
-        queue_->release();
+    wire.line().release(LinkLine::Window::File);
     return r;
+}
+
+void SpiImageSink::note_word_(Wire& wire) noexcept {
+    wire.line().note(wire.port(), LinkLine::Word::Download);
 }
 
 }

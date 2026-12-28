@@ -20,7 +20,6 @@
 #include "hal/link_timing.h"
 #include "hal/ocram_platform.h"
 #include "hal/link_lender.h"
-#include "hal/ocram_run.h"
 #include "hal/memory_model.h"
 #include "hal/region_decl.h"
 #include "hal/pixel_clock_reach.h"
@@ -33,6 +32,7 @@
 #include "app/log_lane.h"
 #include "app/lw_reach.h"
 #include "infra/xthread/rt_stats.h"
+#include "infra/xthread/wake_flag.h"
 #include "infra/prelude.h"
 #include "os/kernel_rt.h"
 #include "os/types.h"
@@ -64,8 +64,6 @@ struct BootParts {
 
     infra::OptRef<hal::IOcramPlatform> ocram_platform{};
 
-    infra::OptRef<hal::IOcramRun> ocram_run{};
-
     infra::OptRef<hal::ILinkLender> link_lender{};
 
     infra::OptRef<app::ILwReach> lw_reach{};
@@ -85,6 +83,8 @@ struct BootParts {
     infra::OptRef<hal::DiskLamp> disk_lamp{};
     const hal::ThreadMap& threads;
     reactor::Executive& exec;
+
+    xthread::WakeFlag& rt_wake;
     xthread::RtStats& stats;
 
     reactor::RoundTimer& round_timer;

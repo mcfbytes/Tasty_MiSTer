@@ -104,6 +104,8 @@ public:
 
     [[nodiscard]] RingIndex head() const noexcept { return head_; }
 
+    [[nodiscard]] RingIndex tail() const noexcept { return lend_.lent() ? tail_() : RingIndex{}; }
+
     [[nodiscard]] Words size() const noexcept { return lend_.desc().words(); }
 
     [[nodiscard]] RingIndex half_behind() const noexcept { return head_ - size().half(); }

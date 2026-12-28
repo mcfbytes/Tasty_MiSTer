@@ -38,14 +38,13 @@ IdeChannel::IdeChannel(
     const IdeChannelRow& row,
     infra::OptRef<const svc::Vfs> vfs,
     std::span<const svc::DiskFormatRow> formats,
-    const IGeometryRule& geometry,
-    infra::OptRef<proto::link::IReplySource> replies
+    const IGeometryRule& geometry
 ) noexcept
     : row_(row),
       vfs_(vfs),
       formats_(formats),
       geometry_(geometry),
-      wire_(row, replies) {
+      wire_(row) {
     if (vfs_)
         card_.emplace(*vfs_);
 }
@@ -145,21 +144,15 @@ void IdeChannel::serve_empty_(IdeDriveSelect drive) noexcept {
 
 void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
     const std::string_view path = units_.at(drive).configured.view();
-    if (!vfs_) {
+    if (!vfs_ || !card_) {
         units_.at(drive).mounted = units_.at(drive).configured;
         engine_.eject(drive, wire_);
         units_.at(drive).tray = Tray::Fixed;
         return;
     }
     std::unique_ptr<svc::IDiskImage> image;
-    if (card_) {
-        if (auto opened = svc::open_disk_image(*card_, path, formats_))
-            image = std::move(*opened);
-    }
-    if (!image) {
-        if (auto opened = svc::open_disk_image(*vfs_, path, formats_, svc::OpenMode::Read))
-            image = std::move(*opened);
-    }
+    if (auto opened = svc::open_disk_image_as_permitted(*vfs_, *card_, path, formats_))
+        image = std::move(*opened);
     if (!image) {
 
         io_faults_.add();
@@ -247,7 +240,8 @@ void IdeChannel::latch_hot_swap_(const proto::user_io::PollFrame& block) noexcep
 
 proto::DiskAct IdeChannel::start(
     const proto::user_io::PollFrame& block,
-    std::span<std::byte, proto::kDiskActBytes> bytes
+    std::span<std::byte, proto::kDiskActBytes> bytes,
+    infra::OptRef<proto::link::IReplySource> replies
 ) noexcept {
     TASTY_SEAT_BODY(IdeChannel);
     const std::optional<IdeRequest> request = asks(block);
@@ -263,7 +257,7 @@ proto::DiskAct IdeChannel::start(
 
     if (!wire_.empty() && last_ != IdeRequest::Reset) {
         open_ = true;
-        const proto::DiskAct act = wire_.next(bytes);
+        const proto::DiskAct act = wire_.next(engine_, bytes, replies);
         if (act.kind() == proto::DiskAct::Kind::None)
             open_ = false;
         return act;
@@ -300,7 +294,7 @@ proto::DiskAct IdeChannel::start(
         engine_.data_request(wire_);
     }
     open_ = true;
-    const proto::DiskAct act = wire_.next(bytes);
+    const proto::DiskAct act = wire_.next(engine_, bytes, replies);
     if (act.kind() == proto::DiskAct::Kind::None)
         open_ = false;
     return act;
@@ -308,18 +302,19 @@ proto::DiskAct IdeChannel::start(
 
 proto::DiskAct IdeChannel::resume(
     std::span<std::byte, proto::kDiskActBytes> bytes,
-    infra::OptRef<IRemountAsk> ask
+    infra::OptRef<IRemountAsk> ask,
+    infra::OptRef<proto::link::IReplySource> replies
 ) noexcept {
     TASTY_SEAT_BODY(IdeChannel);
     if (!open_)
         return proto::DiskAct::none();
-    proto::DiskAct act = wire_.next(bytes);
+    proto::DiskAct act = wire_.next(engine_, bytes, replies);
     if (act.kind() != proto::DiskAct::Kind::None)
         return act;
     if (wire_.receive_done()) {
         wire_.received_taken();
         engine_.received(wire_, ask);
-        act = wire_.next(bytes);
+        act = wire_.next(engine_, bytes, replies);
         if (act.kind() != proto::DiskAct::Kind::None)
             return act;
     }
@@ -337,8 +332,9 @@ void IdeChannel::release() noexcept {
     presented_ = false;
 }
 
-bool IdeChannel::present(IdeDriveSelect drive) const noexcept {
-    return engine_.present(drive);
+void IdeChannel::restore_volumes() noexcept {
+    TASTY_SEAT_BODY(IdeChannel);
+    engine_.restore_volumes();
 }
 
 infra::OptRef<AtapiDrive> IdeChannel::playing_drive() noexcept {

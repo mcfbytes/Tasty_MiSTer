@@ -33,36 +33,31 @@ public:
         AuxValue address = {}
     );
 
-    [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, FioIndexByte index);
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, WideIoIndex index);
     [[nodiscard]] static Ex<void> send_file_info(ILinkFrame& frame, std::string_view ext);
 
     ~FioBracket();
 
-    FioBracket(FioBracket&& o) noexcept
-        : link_(std::exchange(o.link_, nullptr)),
-          index_(o.index_) {}
+    FioBracket(FioBracket&& o) noexcept : open_(std::exchange(o.open_, false)), index_(o.index_) {}
 
     FioBracket& operator=(FioBracket&&) = delete;
 
-    [[nodiscard]] Ex<void> end();
+    [[nodiscard]] Ex<void> end(hal::ISpiTransport& link);
 
-    [[nodiscard]] Ex<bool> end_or_post();
+    [[nodiscard]] Ex<bool> end_or_post(hal::ISpiTransport& link);
 
-    [[nodiscard]] bool active() const noexcept { return link_ != nullptr; }
-
-    [[nodiscard]] hal::ISpiTransport* link() const noexcept { return link_; }
+    [[nodiscard]] bool active() const noexcept { return open_; }
 
     [[nodiscard]] WideIoIndex index() const noexcept { return index_; }
 
 private:
     friend class DownloadSession;
 
-    void detach() noexcept { link_ = nullptr; }
+    void detach() noexcept { open_ = false; }
 
-    FioBracket(hal::ISpiTransport& link, WideIoIndex index) : link_(&link), index_(index) {}
+    explicit FioBracket(WideIoIndex index) noexcept : index_(index) {}
 
-    hal::ISpiTransport* link_;
+    bool open_ = true;
     WideIoIndex index_;
 };
 

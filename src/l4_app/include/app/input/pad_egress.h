@@ -43,6 +43,14 @@ public:
         return route_().stick(player, side, pos);
     }
 
+    [[nodiscard]] bool paddle(svc::PlayerIndex player, proto::PaddlePos pos) noexcept {
+        return route_().paddle(player, pos);
+    }
+
+    [[nodiscard]] bool spinner(svc::PlayerIndex player, proto::SpinnerDelta step) noexcept {
+        return route_().spinner(player, step);
+    }
+
     [[nodiscard]] infra::Tally binds() const noexcept;
 
     [[nodiscard]] infra::Tally gate_ends() const noexcept;

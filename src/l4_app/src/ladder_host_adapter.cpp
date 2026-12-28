@@ -6,15 +6,16 @@
 #include <span>
 #include <utility>
 
+#include "app/core_window_map.h"
 #include "app/negotiated_core.h"
 #include "app/owner_push.h"
-#include "app/start_chain.h"
 #include "app/types.h"
 #include "cores/registry.h"
 #include "cores/share_root.h"
 #include "infra/message_sum.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "svc/games_home.h"
 
 namespace mister::app {
 
@@ -35,7 +36,7 @@ bool LadderHostAdapter::off_link() const noexcept {
     return edges_.lane && edges_.lane->granted();
 }
 
-Ex<proto::FileSize> LadderHostAdapter::send_off_link(std::span<const std::uint8_t> bytes) {
+Ex<proto::FileSize> LadderHostAdapter::send_off_link(const OffLinkSend& send) {
     TASTY_SEAT_BODY(LadderHostAdapter);
     if (!off_link() || edges_.lane->lost()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
@@ -44,16 +45,22 @@ Ex<proto::FileSize> LadderHostAdapter::send_off_link(std::span<const std::uint8_
     const FileTxLevel level = edges_.ftx_level_cell.sample().value;
     if (framed_ != level.act) {
         if (!lane.open(level.params)) {
-            lane.wait(OcramLaneWriter::Wait::Room);
+            await_lane_(OcramLaneWriter::Wait::Room, level.act);
             return proto::FileSize{};
         }
         framed_ = level.act;
+        bar_shown_ = send.progress;
+        if (bar_shown_)
+            progress_(true);
     }
-    const proto::FileSize taken = lane.data(bytes, link_width());
+    const proto::FileSize taken = lane.data(send.bytes, link_width());
     if (taken.empty())
-        lane.wait(OcramLaneWriter::Wait::Room);
+        await_lane_(OcramLaneWriter::Wait::Room, level.act);
+    else
+        stall_.moved();
     window_sent_ = window_sent_ + taken;
-    progress_(false);
+    if (bar_shown_)
+        progress_(false);
     return taken;
 }
 
@@ -70,6 +77,42 @@ void LadderHostAdapter::progress_(bool edge) noexcept {
     events_->push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
+void LadderHostAdapter::close_bar_() noexcept {
+    if (std::exchange(bar_shown_, false))
+        progress_(true);
+    window_total_ = {};
+}
+
+void LadderHostAdapter::drop_window() noexcept {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    close_bar_();
+    stall_.moved();
+}
+
+void LadderHostAdapter::await_lane_(OcramLaneWriter::Wait on, proto::ActKey window) noexcept {
+    edges_.lane->wait(on);
+    if (const auto tail = edges_.lane->tail())
+        stall_.waits(window, *tail, edges_.clock);
+}
+
+bool LadderHostAdapter::fill_window(
+    const hal::FabricRegion& row,
+    std::span<const cores::WindowPiece> pieces
+) {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    if (!edges_.windows)
+        return false;
+    CoreWindowMap map{edges_.aperture, *edges_.windows};
+    auto mem = map.map(row);
+    if (!mem)
+        return false;
+    for (const cores::WindowPiece& piece : pieces)
+        if (!mem->write_at(piece.at, piece.bytes))
+            return false;
+    mem->handoff();
+    return true;
+}
+
 cores::IStagedCopy* LadderHostAdapter::stager() noexcept {
     TASTY_SEAT_BODY(LadderHostAdapter);
     if (!edges_.stage || !edges_.stage->bound())
@@ -83,31 +126,33 @@ bool LadderHostAdapter::stage_waiting() const noexcept {
 
 bool LadderHostAdapter::end_off_link() {
     TASTY_SEAT_BODY(LadderHostAdapter);
-    if (!off_link() || edges_.lane->lost())
+    if (!off_link() || edges_.lane->lost()) {
+        drop_window();
         return true;
+    }
     OcramLaneWriter& lane = *edges_.lane;
     const FileTxLevel level = edges_.ftx_level_cell.sample().value;
     if (framed_ != level.act) {
         if (!lane.open(level.params)) {
-            lane.wait(OcramLaneWriter::Wait::Room);
+            await_lane_(OcramLaneWriter::Wait::Room, level.act);
             return false;
         }
         framed_ = level.act;
     }
     if (ended_ != level.act) {
         if (!lane.end()) {
-            lane.wait(OcramLaneWriter::Wait::Room);
+            await_lane_(OcramLaneWriter::Wait::Room, level.act);
             return false;
         }
         ended_ = level.act;
     }
     if (!lane.played()) {
-        lane.wait(OcramLaneWriter::Wait::Played);
+        await_lane_(OcramLaneWriter::Wait::Played, level.act);
         return false;
     }
+    stall_.moved();
     lane.close_window();
-    progress_(true);
-    window_total_ = {};
+    close_bar_();
     return true;
 }
 
@@ -135,9 +180,9 @@ Ex<proto::FileId> LadderHostAdapter::intern_piece(
     TASTY_SEAT_BODY(LadderHostAdapter);
 
     if (off_link() && bytes.empty() && !whole.empty()) {
+        close_bar_();
         window_total_ = whole;
         window_sent_ = {};
-        progress_(true);
     }
     std::vector<std::uint8_t> buf(bytes.begin(), bytes.end());
     return edges_.inbox.intern_file(
@@ -213,7 +258,8 @@ bool LadderHostAdapter::order_savestates(std::string_view image, proto::ActKey g
         && edges_.save_state_facts->generation().held();
     SaveStateAttach::Ask ask{
         .decl = *conf->savestate(),
-        .core_name = edges_.negotiated.core_name(),
+        .folder = edges_.negotiated.folders().save,
+        .former = edges_.negotiated.folders().former,
         .load_hint = edges_.negotiated.made_with_manifest() ? cores::LoadHint::XmlManifest
                                                             : cores::LoadHint::None,
         .act = gen
@@ -256,6 +302,16 @@ std::optional<proto::FieldValue> LadderHostAdapter::option_choice(cores::OptionT
     if (row == rows.end())
         return std::nullopt;
     return proto::FieldValue{row->current};
+}
+
+bool LadderHostAdapter::option_greyed(cores::OptionTag tag) {
+    TASTY_SEAT_BODY(LadderHostAdapter);
+    const OptionTable table = edges_.option_cell.sample().value;
+    const auto rows = std::span(table.rows).first(table.count);
+    const auto row = std::ranges::find_if(rows, [tag](const OptionTable::Row& r) {
+        return r.decl.has_value() && r.decl->id == tag;
+    });
+    return row != rows.end() && row->dimmed;
 }
 
 std::span<const std::byte> LadderHostAdapter::config_value(std::span<std::byte> dst) {
@@ -344,11 +400,9 @@ void LadderHostAdapter::reset_share() {
     next.poll = share.poll;
     const auto page = share.page.address_in(row->profile.windows, edges_.aperture.fabric_base);
 
-    const std::string_view home_name = row->profile.home_dir.empty()
-        ? edges_.negotiated.core_name().view()
-        : row->profile.home_dir;
+    const std::string_view home_name = edges_.negotiated.folders().home.view();
 
-    const std::string home = StartChain::core_home(home_name, *edges_.vfs);
+    const std::string home = svc::find_games_dir(home_name, *edges_.vfs);
     const svc::ConfigSnapshot cfg = edges_.config_cell.sample().value;
     const cores::ShareRootRule rule{
         .home = home,
@@ -370,7 +424,7 @@ void LadderHostAdapter::reset_share() {
     share_ = std::move(next);
     open_live_ = true;
     if (edges_.io_wake)
-        edges_.io_wake->kick();
+        edges_.io_wake->flag().kick();
 }
 
 void LadderHostAdapter::close_share() noexcept {
@@ -386,7 +440,7 @@ void LadderHostAdapter::publish_closed_() noexcept {
         return;
     edges_.share_grant->publish(ShareGrant{});
     if (edges_.io_wake)
-        edges_.io_wake->kick();
+        edges_.io_wake->flag().kick();
 }
 
 }

@@ -9,6 +9,7 @@
 #include "cores/atari8/atari8_machine.h"
 #include "cores/atari8/atari8_status.h"
 #include "cores/atari8/atari8_wire.h"
+#include "cores/atari8/cart_mode.h"
 #include "cores/atari8/cart_selects.h"
 #include "cores/atari8/reboot_phase.h"
 #include "infra/seat.h"
@@ -31,6 +32,9 @@ public:
     void order_reset() noexcept;
 
     void order_cold_boot(bool hold) noexcept;
+
+    enum class AfterSelect : std::uint8_t { Rest, ColdBoot };
+    void order_select(CartMode mode, AfterSelect after) noexcept;
 
     void release_hold() noexcept;
 
@@ -58,6 +62,7 @@ private:
     void read_edges_() noexcept;
     void advance_(const proto::MailboxResult& result) noexcept;
     void add_pause_(proto::MailboxRun& run, wire::Pause level) noexcept;
+    [[nodiscard]] proto::MailboxAct select_act_(ActBytes bytes) const noexcept;
     [[nodiscard]] proto::MailboxAct reset_head_(ActBytes bytes) noexcept;
     [[nodiscard]] proto::MailboxAct head_(ActBytes bytes) noexcept;
     [[nodiscard]] proto::MailboxAct probe_(ActBytes bytes) noexcept;
@@ -77,6 +82,8 @@ private:
     bool hold_ = false;
     bool warm_began_ = false;
     CartSelects carts_{};
+    CartMode select_{};
+    AfterSelect after_select_ = AfterSelect::Rest;
     Atari8Fill fill_{};
 };
 

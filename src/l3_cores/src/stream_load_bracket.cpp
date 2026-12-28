@@ -10,6 +10,7 @@
 namespace mister::cores {
 
 Ex<StreamLoadBracket> StreamLoadBracket::open(
+    proto::link::Wire& wire,
     IStreamLoad& core,
     proto::IImageSink& sink,
     const StreamAsk& ask,
@@ -21,45 +22,23 @@ Ex<StreamLoadBracket> StreamLoadBracket::open(
         return std::unexpected(params.error());
     if (length != 0)
         params->aux = proto::AuxValue{length};
-    auto b = proto::ImageBracket::open(sink, proto::WideIoIndex::of(ask.index), *params);
+    auto b = proto::ImageBracket::open(wire, sink, proto::WideIoIndex::of(ask.index), *params);
     if (!b)
         return std::unexpected(b.error());
     return StreamLoadBracket(ask.index, kind, std::move(*b));
 }
 
-StreamLoadBracket::StreamLoadBracket(StreamLoadBracket&& o) noexcept
-    : index_(o.index_),
-      kind_(o.kind_),
-      bracket_(std::move(o.bracket_)) {
-    o.bracket_.reset();
-}
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-
-StreamLoadBracket::~StreamLoadBracket() {
-    cut_();
-}
-
-#pragma GCC diagnostic pop
-
-void StreamLoadBracket::cut_() noexcept {
-    if (!bracket_)
-        return;
-    (void)bracket_->end();
-    bracket_.reset();
-}
-
 Ex<std::span<const std::uint8_t>> StreamLoadBracket::write_taken(
+    proto::link::Wire& wire,
     std::span<const std::uint8_t> piece
 ) {
     TASTY_SEAT_BODY(StreamLoadBracket);
-    if (!bracket_)
+    if (!bracket_.active())
         return std::unexpected(index_.refusal(Errc::negotiation, ERR_SITE()));
     std::size_t taken = 0;
     while (taken < piece.size()) {
         const std::size_t n = std::min(piece.size() - taken, kFileTxChunkBytes);
-        auto r = bracket_->write_taken(piece.subspan(taken, n));
+        auto r = bracket_.write_taken(wire, piece.subspan(taken, n));
         if (!r)
             return std::unexpected(r.error());
         taken += *r;
@@ -69,33 +48,23 @@ Ex<std::span<const std::uint8_t>> StreamLoadBracket::write_taken(
     return piece.first(taken);
 }
 
-Ex<void> StreamLoadBracket::close(
-    infra::OptRef<IStreamLoad> live,
+StreamLoadEnd StreamLoadBracket::close(
+    proto::link::Wire& wire,
+    proto::IImageSink& sink,
     proto::FileSize bytes,
     svc::Crc32 crc
-) {
+) noexcept {
     TASTY_SEAT_BODY(StreamLoadBracket);
-    if (!bracket_)
-        return std::unexpected(index_.refusal(Errc::negotiation, ERR_SITE()));
-    auto r = bracket_->end();
-    bracket_.reset();
-    if (live) {
-        live->stream_closed(
-            r ? StreamLoadEnd{.index = index_, .bytes = bytes, .crc = crc, .ok = true}
-              : StreamLoadEnd{.index = index_}
-        );
-    }
-    return r;
+
+    if (!bracket_.active() || !bracket_.end(wire, sink))
+        return StreamLoadEnd{.index = index_};
+    return StreamLoadEnd{.index = index_, .bytes = bytes, .crc = crc, .ok = true};
 }
 
-void StreamLoadBracket::cut(infra::OptRef<IStreamLoad> live) noexcept {
+StreamLoadEnd StreamLoadBracket::cut(proto::link::Wire& wire, proto::IImageSink& sink) noexcept {
     TASTY_SEAT_BODY(StreamLoadBracket);
-    if (!bracket_)
-        return;
-    (void)bracket_->end();
-    bracket_.reset();
-    if (live)
-        live->stream_closed(StreamLoadEnd{.index = index_});
+    (void)bracket_.end(wire, sink);
+    return StreamLoadEnd{.index = index_};
 }
 
 }

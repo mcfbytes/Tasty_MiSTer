@@ -24,6 +24,10 @@ struct ScalingPolicy {
     YcPars yc{};
     PlacePoll place = PlacePoll::Off;
 
+    bool fb_par_every_pass = false;
+
+    bool direct_video_held_off = false;
+
     [[nodiscard]] constexpr bool steps_height() const noexcept {
         return vscale_mode != VscaleMode::Fit;
     }

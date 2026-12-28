@@ -110,7 +110,7 @@ constexpr std::array<std::uint32_t, 256> kEv2Ps2Set2 = {
     0x61,
     0x78,
     0x07,
-    0x13,
+    0x51,
     0x13,
     0x13,
     0x64,

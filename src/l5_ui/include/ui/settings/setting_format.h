@@ -91,6 +91,12 @@ public:
 
     Transition try_value(svc::SettingId id, const svc::IniScope& scope);
 
+    [[nodiscard]] Transition open_trial(
+        svc::SettingId id,
+        const svc::SettingEdit& edit,
+        const svc::IniScope& scope = svc::IniScope::global()
+    );
+
     Transition choose(svc::SettingId id, const svc::SettingValue& value);
 
     Transition reset(svc::SettingId id);
@@ -128,12 +134,5 @@ private:
     std::optional<Asked> asked_{};
     std::optional<Untried> untried_{};
 };
-
-[[nodiscard]] Transition open_trial(
-    SettingAccess& access,
-    svc::SettingId id,
-    const svc::SettingEdit& edit,
-    const svc::IniScope& scope = svc::IniScope::global()
-);
 
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -11,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "cores/core_folders.h"
 #include "cores/core_profile.h"
 #include "cores/neogeo/fix_shape.h"
 #include "cores/neogeo/i_rom_shape.h"
@@ -23,7 +23,6 @@
 #include "cores/neogeo/spr_dbl_swap_shape.h"
 #include "cores/neogeo/spr_shape.h"
 #include "cores/types.h"
-#include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -129,11 +128,17 @@ class NeoGeoLoader final : public ILoader {
 public:
     static constexpr CoreWindowSlot kMemWindow = neogeo::kMemWindowSlot;
     static constexpr CoreWindowSlot kRomWindow = neogeo::kRomWindowSlot;
+
     static constexpr std::size_t kPathChars = 1024;
 
-    explicit NeoGeoLoader(const svc::Vfs& vfs, const CoreProfile& profile) noexcept
+    explicit NeoGeoLoader(
+        const svc::Vfs& vfs,
+        const CoreProfile& profile,
+        const CoreFolders& folders = {}
+    ) noexcept
         : vfs_(&vfs),
-          profile_(profile) {}
+          profile_(profile),
+          folders_(folders.or_of(profile)) {}
 
     [[nodiscard]] Ex<LoadPlan> plan(const LoadAsk& ask, const proto::StatusWord& status) override;
 
@@ -153,6 +158,11 @@ public:
         return {};
     }
 
+    [[nodiscard]] LoadNotice notice() const noexcept override {
+        TASTY_SEAT_BODY(NeoGeoLoader);
+        return {.text = missing_};
+    }
+
     [[nodiscard]] infra::Tally skipped() const noexcept { return walked_.skipped; }
 
     [[nodiscard]] std::uint32_t config() const noexcept { return walked_.config; }
@@ -162,14 +172,13 @@ private:
 
     const svc::Vfs* vfs_;
     const CoreProfile& profile_;
-
-    std::array<FixedStr<kPathChars, StrFit::Reject>, kMaxTransferRows> paths_{};
-    FixedStr<kPathChars, StrFit::Reject> save_{};
+    const CoreFolders folders_;
     neogeo::FixShape fix_shape_{};
     neogeo::SprShape spr_shape_{};
     neogeo::SprDblShape spr_dbl_shape_{};
     neogeo::SprDblSwapShape spr_dbl_swap_shape_{};
     neogeo::WalkTally walked_{};
+    std::string missing_{};
 };
 
 }

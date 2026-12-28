@@ -230,6 +230,8 @@ void InputCapture::publish_chord_() noexcept {
 bool InputCapture::answer(const svc::input::InputDevice& d, svc::DeviceSlot slot) {
     if (!arm_.armed || !answers_once(arm_.mode))
         return false;
+    if (svc::input::quirk_traits(d.quirk()).pdsp)
+        return false;
     if (arm_.token == CaptureToken{} || arm_.token == served_)
         return false;
     if (arm_.mode == CaptureMode::DefineCore && (menu_held_ || d.report().osd_makes > 0))

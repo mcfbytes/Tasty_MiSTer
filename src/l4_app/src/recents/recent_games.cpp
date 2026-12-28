@@ -20,13 +20,7 @@ constexpr std::string_view kDateTag = "_20";
 using infra::ieq;
 
 bool iless(std::string_view a, std::string_view b) noexcept {
-    return std::lexicographical_compare(
-        a.begin(),
-        a.end(),
-        b.begin(),
-        b.end(),
-        [](char x, char y) noexcept { return infra::ascii_lower(x) < infra::ascii_lower(y); }
-    );
+    return infra::icompare(a, b) < 0;
 }
 
 os::RawMonotonicClock::time_point now_at(infra::OptRef<const os::IClock> clock) {

@@ -24,10 +24,10 @@ add_library(mister_ui STATIC
   src/dips_page.cpp
   src/draw_classic.cpp
   src/event_trace.cpp
-  src/fb_terminal_host.cpp
   src/fb_terminal_page.cpp
   src/filter_row.cpp
   src/front_end_background.cpp
+  src/front_end_console_flag.cpp
   src/front_end_idle_clock.cpp
   src/game_slot.cpp
   src/hd_key_remap.cpp
@@ -54,6 +54,8 @@ add_library(mister_ui STATIC
   src/menu_diagnostics.cpp
   src/menu_model.cpp
   src/menu_model_lock.cpp
+  src/ini_list_page.cpp
+  src/mt32_usb_page.cpp
   src/misc_page.cpp
   src/navigator.cpp
   src/option_items.cpp
@@ -98,6 +100,7 @@ add_library(mister_ui STATIC
   src/star_field.cpp
   src/status_view.cpp
   src/storage_entry.cpp
+  src/synth_reading.cpp
   src/sys_info_box.cpp
   src/system_page.cpp
   src/reset_entry.cpp
@@ -106,6 +109,7 @@ add_library(mister_ui STATIC
   src/serial_desk.cpp
   src/serial_save.cpp
   src/uart_baud_page.cpp
+  src/choice_list_page.cpp
   src/uart_mode_page.cpp
   src/uart_page.cpp
   src/video_proc_page.cpp
@@ -114,7 +118,7 @@ target_include_directories(mister_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_ui
   PUBLIC mister_app mister_app_hd mister_app_recents mister_app_connect
   PRIVATE tasty_options)
-target_link_libraries(mister_ui PUBLIC mister_app_base mister_app_channels mister_app_display mister_app_input mister_cores_base mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_svc mister_svc_connect mister_svc_input)
+target_link_libraries(mister_ui PUBLIC mister_app_base mister_app_carrier mister_app_channels mister_app_display mister_app_input mister_cores_base mister_infra mister_infra_xthread mister_os_connect mister_os_types mister_proto mister_svc mister_svc_connect mister_svc_input)
 
 tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/focus_key.h
@@ -164,7 +168,6 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/dips_page.h
   ui/draw_classic.h
   ui/event_trace.h
-  ui/fb_terminal_host.h
   ui/fb_terminal_page.h
   ui/filter_row.h
   ui/filter_rows/filter_gamma_row.h
@@ -176,6 +179,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/filter_rows/filter_slot_file_row.h
   ui/filter_rows/filter_slot_mode_row.h
   ui/front_end_background.h
+  ui/front_end_console_flag.h
   ui/front_end_idle_clock.h
   ui/load_clock.h
   ui/load_watch.h
@@ -213,6 +217,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/unlock_page.h
   ui/usb_wait_page.h
   ui/bootcore_page.h
+  ui/ini_list_page.h
+  ui/mt32_usb_page.h
   ui/misc_page.h
   ui/navigator.h
   ui/option_host.h
@@ -261,7 +267,6 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/rule_texts.h
   ui/gun_cal_doc.h
   ui/kbd_remap_doc.h
-  ui/map_sources.h
   ui/hd_advanced_capture_page.h
   ui/hd_advanced_plans.h
   ui/engine_core.h
@@ -317,7 +322,9 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/serial_desk.h
   ui/serial_save.h
   ui/speed_list.h
+  ui/synth_reading.h
   ui/uart_baud_page.h
+  ui/choice_list_page.h
   ui/uart_mode_page.h
   ui/uart_page.h
   ui/uart_steps.h
@@ -329,8 +336,6 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/options_keys.h
   ui/script_request.h
   ui/session_facts.h
-  ui/terminal_recipe.h
-  ui/terminal_script.h
 )
 
 
@@ -489,6 +494,8 @@ target_sources(mister_ui PRIVATE
 tasty_add_header_checks(tasty_ui_options_view_header_checks LIB mister_ui HEADERS
   ui/classic_options_view.h
   ui/hd_options_plan.h
+  ui/hd_options_session.h
+  ui/hd_options_spec.h
   ui/hd_options_view.h
   ui/hd_value_sheet_plan.h
   ui/value_sheet.h
@@ -537,6 +544,7 @@ target_sources(mister_ui PRIVATE
   src/settings_port.cpp
   src/status_setting_rows.cpp
   src/volume_bar.cpp
+  src/tape_window.cpp
   src/hd_settings_profile_plan.cpp
   src/hd_trial_plan.cpp
   src/rescue_session.cpp
@@ -570,6 +578,7 @@ tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
   ui/settings/settings_port.h
   ui/settings/status_setting_rows.h
   ui/volume_bar.h
+  ui/tape_window.h
   ui/settings/volume_row.h
   ui/settings/mute_row.h
   ui/settings/core_volume_row.h

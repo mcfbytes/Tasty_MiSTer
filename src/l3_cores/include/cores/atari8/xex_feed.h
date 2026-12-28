@@ -69,12 +69,12 @@ public:
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes);
     void settled(const proto::MailboxResult& result, ActBytes bytes);
 
-    [[nodiscard]] Step step() const noexcept;
-
     static constexpr infra::ByteOffset kStatusAt{0x0E};
     static constexpr infra::ByteCount kPollBytes{kStatusAt.v + 1};
 
 private:
+    friend struct XexFeedTestAccess;
+
     void read_start_() noexcept;
     void read_end_() noexcept;
     [[nodiscard]] std::optional<HostAddress> read_pair_() noexcept;

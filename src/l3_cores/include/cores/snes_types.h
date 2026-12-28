@@ -8,6 +8,7 @@
 #include "infra/affine.h"
 #include "infra/endian.h"
 #include "infra/span_cut.h"
+#include "proto/types.h"
 
 namespace mister::cores {
 
@@ -56,6 +57,8 @@ struct HeaderAddr {
             return {};
         return infra::affine::first_clamped(window.subspan(v - base.v), len);
     }
+
+    [[nodiscard]] constexpr proto::FileSize before() const noexcept { return proto::FileSize{v}; }
 
     [[nodiscard]] constexpr HeaderAddr bank_start() const noexcept {
         constexpr std::uint32_t kBankOffset = 0x7fff;

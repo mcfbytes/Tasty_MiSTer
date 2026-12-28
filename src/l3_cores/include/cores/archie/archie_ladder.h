@@ -34,8 +34,6 @@ public:
 
     static constexpr BootAsset kDefaultRom{
         .name = "RISCOS.ROM",
-        .where = kCoreHomeDir,
-        .subdir = "ARCHIE",
         .dest = proto::WideIoIndex::of(ArchieCore::kRomIndex)
     };
 
@@ -45,11 +43,7 @@ public:
             && kCmosSaved.substr(svc::kConfigDir.size() + 1).starts_with(svc::kNvramDir),
         "the CMOS image lives under the card's config/nvram directory"
     );
-    static constexpr BootAsset kCmosStock{
-        .name = ArchieCore::kCmosFile,
-        .where = kCoreHomeDir,
-        .subdir = "ARCHIE"
-    };
+    static constexpr BootAsset kCmosStock{.name = ArchieCore::kCmosFile};
 
     static constexpr proto::FioWordCount kCmosPieceWords{256};
 

@@ -63,7 +63,7 @@ void HdAdvancedCapturePage::on_enter(PageContext& ctx) {
         AdvancedDoc::load(
             *entry_,
             spec_.core,
-            MapSources{.files = spec_.files, .writes = spec_.writes}
+            app::MapSources{.files = spec_.files, .writes = spec_.writes}
         )
     );
     arm_();

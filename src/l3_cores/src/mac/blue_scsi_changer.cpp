@@ -103,10 +103,9 @@ std::vector<svc::DirEntry> BlueScsiChanger::discs_(const HostFileSandbox& discs)
             continue;
         sheet.assign(kSheetBytes, '\0');
         const infra::ByteCount got = (*f)->read_prefix_at(
-                                             proto::kFileStart,
-                                             infra::byte_cast<std::byte>(std::span<char>(sheet))
-        )
-                                         .value_or(infra::ByteCount{});
+            proto::kFileStart,
+            infra::byte_cast<std::byte>(std::span<char>(sheet))
+        );
         got.resize_in(sheet);
         quoted_files(sheet, owned);
     }

@@ -66,6 +66,7 @@ static_assert(
 
 inline constexpr std::size_t kSidecarRingRows = 512;
 
-using SidecarRing = xthread::Inbox<SidecarMsg, kSidecarRingRows>;
+using SidecarRing = xthread::
+    Inbox<SidecarMsg, kSidecarRingRows, xthread::EventFdKick, SeatTag::Encode, SeatTag::RecWrite>;
 
 }

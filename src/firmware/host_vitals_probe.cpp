@@ -6,6 +6,9 @@
 #include <span>
 #include <string_view>
 
+#include "infra/seat_owner_diag.h"
+#include "infra/seat_owner_ui.h"
+#include "infra/xthread/demand_status.h"
 #include "os/card_facts.h"
 #include "os/cpu_ticks.h"
 #include "os/disk_space.h"
@@ -109,5 +112,11 @@ void HostVitalsProbe::sample_mounts_(app::HostVitals& out) noexcept {
     if (games.has_value())
         out.mounts[*games]->holds_games = true;
 }
+
+}
+
+namespace mister::infra::xthread {
+
+template class DemandServer<app::StatusDemand, seat_owner::Ui, app::HostVitals, seat_owner::Diag>;
 
 }

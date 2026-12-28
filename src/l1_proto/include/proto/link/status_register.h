@@ -6,10 +6,8 @@
 
 #include "infra/error.h"
 #include "hal/types.h"
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "proto/link_frame.h"
-#include "proto/reset_fence.h"
 #include "proto/status_bit.h"
 #include "proto/status_edit.h"
 #include "proto/status_word.h"
@@ -17,6 +15,8 @@
 #include "infra/seat.h"
 
 namespace mister::proto::link {
+
+class Wire;
 
 class StatusRegister {
     TASTY_SEAT_RESIDENT(RT);
@@ -28,9 +28,7 @@ public:
 
     void adopt(const StatusWord& word) noexcept;
 
-    void fence_with(IResetFence* fence) noexcept { fence_ = infra::opt_ref_of(fence); }
-
-    [[nodiscard]] Ex<void> flush(ILinkFrame& frame);
+    [[nodiscard]] Ex<void> flush(Wire& wire, ILinkFrame& frame);
 
     bool dirty() const noexcept { return dirty_; }
 
@@ -42,7 +40,6 @@ private:
     StatusWord shadow_{};
     bool dirty_ = false;
     StatusWord sent_{};
-    infra::OptRef<IResetFence> fence_{};
 };
 
 static_assert(

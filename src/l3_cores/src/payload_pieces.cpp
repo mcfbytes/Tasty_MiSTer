@@ -235,7 +235,9 @@ Ex<PayloadPieces::Pass> PayloadPieces::step_off_link_(ILadderHost& host) {
                     staged_at_ = proto::kFileStart;
                 }
                 const std::span<const std::uint8_t> piece(*staged_);
-                auto taken = host.send_off_link(infra::affine::from(piece, staged_at_));
+                auto taken = host.send_off_link(
+                    {.bytes = infra::affine::from(piece, staged_at_), .progress = frame_.progress}
+                );
                 if (!taken) {
                     failure_ = taken.error();
                     off_step_ = OffLinkStep::Ending;

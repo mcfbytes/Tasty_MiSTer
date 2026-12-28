@@ -14,6 +14,9 @@
 #include "hal/transmitter_reach.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/seat_owner_diag.h"
+#include "infra/seat_owner_ui.h"
+#include "infra/xthread/demand_status.h"
 #include "os/cpu_ticks.h"
 #include "os/host_probe.h"
 #include "os/mount_row.h"
@@ -63,4 +66,13 @@ private:
     std::array<os::MountRow, kMountRows> rows_{};
 };
 
+}
+
+namespace mister::infra::xthread {
+
+extern template class DemandServer<
+    app::StatusDemand,
+    seat_owner::Ui,
+    app::HostVitals,
+    seat_owner::Diag>;
 }

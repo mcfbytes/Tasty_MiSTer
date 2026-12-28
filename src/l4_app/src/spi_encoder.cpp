@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/spi_encoder.h"
 
+#include <array>
 #include <cstdint>
 #include <span>
 
 #include "app/encoder_roles.h"
 #include "app/fenced_core_signals.h"
-#include "app/link_op_dispatch.h"
+#include "app/link_op_wire.h"
 #include "app/link_tx_channel.h"
 #include "app/osd_wire.h"
-#include "app/save_flush.h"
 #include "app/session_tally.h"
 #include "app/cheat_apply.h"
 #include "app/core_option_acts.h"
@@ -19,6 +19,7 @@
 #include "proto/link/block_slots.h"
 #include "proto/link/core_session.h"
 #include "proto/link/joystick_port.h"
+#include "proto/link_frame.h"
 #include "proto/link_op.h"
 #include "proto/osd_surface.h"
 #include "proto/ps2_frame.h"
@@ -26,6 +27,7 @@
 #include "proto/link/osd_transport.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link/status_register.h"
+#include "proto/link/wire.h"
 #include "svc/input/input_emitter.h"
 
 namespace mister::app {
@@ -37,31 +39,24 @@ constexpr proto::PlayerIndex kPlayerLimit{proto::link::JoystickPort::kMaxPorts};
 constexpr proto::SlotIndex kBlockSlotLimit{proto::kBlockSlots};
 }
 
-SpiEncoder::SpiEncoder(
-    hal::ISpiTransport& link,
-    OsdWire& osd,
-    svc::input::InputEmitter& em
-) noexcept
-    : link_(link),
-      osd_(osd),
-      em_(em) {}
+SpiEncoder::SpiEncoder(OsdWire& osd, svc::input::InputEmitter& em) noexcept : osd_(osd), em_(em) {}
 
 ILinkEncoder::Outcome SpiEncoder::encode(
     const proto::LinkOp& op,
     const LinkOpCtx& ctx,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    return infra::dispatch<LinkOpRoutes<OpTarget::Wire>>(op, *this, ctx, wire);
+    return infra::dispatch<LinkOpRoutes<OpTarget::Wire>>(op, *this, ctx, wx);
 }
 
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::HoldReset&,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    wire.signals.set_core_reset(true);
+    wx.signals.set_core_reset(wx.wire, true);
     holds_.add();
     return ILinkEncoder::Outcome::Encoded;
 }
@@ -69,25 +64,25 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::ReleaseReset&,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    wire.signals.set_core_reset(false);
+    wx.signals.set_core_reset(wx.wire, false);
     return ILinkEncoder::Outcome::Encoded;
 }
 
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::WriteStatus& a,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    if (!wire.session.terms().bursts_status) {
+    if (!wx.session.terms().bursts_status) {
         return ILinkEncoder::Outcome::Dropped;
     }
     if (!a.field.fits_status())
         return ILinkEncoder::Outcome::Dropped;
-    if (auto r = wire.session.apply(proto::StatusEdit::field(a.field, a.value)); !r) {
+    if (auto r = wx.session.apply(wx.wire, proto::StatusEdit::field(a.field, a.value)); !r) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::EncodedStatusChange;
@@ -96,14 +91,14 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::OsdFlush& a,
     const LinkOpCtx& ctx,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if ((a.rows > 1) || a.row >= kOsdRowLimit) {
         return ILinkEncoder::Outcome::Dropped;
     }
     proto::link::OsdTransport osd;
-    proto::link::SpiFrame frame{link_};
+    proto::link::SpiFrame frame{wx.wire.port()};
     const proto::OsdRow row = a.row;
     Ex<void> flushed;
     if (a.bytes == proto::TxSlabId{}) {
@@ -129,13 +124,14 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::JoyEmit& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if (a.player >= kPlayerLimit) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    const auto r = em_.submit(frame_, a.player, proto::PadMasks{a.mask, a.autofire});
+    proto::link::SpiFrame frame{wx.wire.port()};
+    const auto r = em_.submit(frame, a.player, proto::PadMasks{a.mask, a.autofire});
     if (!r || !*r) {
         return ILinkEncoder::Outcome::Dropped;
     }
@@ -145,24 +141,29 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::BindJoy& a,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     proto::JoystickWire jw{};
     jw.joyswap = a.joyswap;
     jw.suppress_analog_followup = a.suppress_analog_followup;
-    jw.joy_transl = a.joy_transl;
+    jw.translation = a.translation;
 
-    jw.analog_capable = wire.session.terms().analog_capable;
-    jw.analog_word = wire.session.capabilities().io_version != hal::IoVersion{0};
+    jw.analog_capable = wx.session.terms().analog_capable;
+    jw.analog_word = wx.session.capabilities().io_version != hal::IoVersion{0};
     em_.joysticks().configure(jw);
     return ILinkEncoder::Outcome::Encoded;
 }
 
-void SpiEncoder::bind_pads(Carrier pads, proto::BuildGeneration gen) noexcept {
+void SpiEncoder::bind_pads(
+    hal::ISpiTransport& link,
+    Carrier pads,
+    proto::BuildGeneration gen
+) noexcept {
 
     if (link_carries(pads)) {
-        em_.bind_pads(frame_);
+        proto::link::SpiFrame frame{link};
+        em_.bind_pads(frame);
     } else {
         em_.bind_relay(gen);
     }
@@ -179,13 +180,14 @@ bool SpiEncoder::pads_relayed() const noexcept {
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::JoyRelease& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if (a.player >= kPlayerLimit) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    const auto r = em_.release(frame_, a.player, a.mask);
+    proto::link::SpiFrame frame{wx.wire.port()};
+    const auto r = em_.release(frame, a.player, a.mask);
     if (!r || !*r) {
         return ILinkEncoder::Outcome::Dropped;
     }
@@ -195,13 +197,60 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::JoyStick& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if (a.player >= kPlayerLimit) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    if (!em_.push_stick(frame_, a.player, a.side, a.pos)) {
+    proto::link::SpiFrame frame{wx.wire.port()};
+    if (!em_.push_stick(frame, a.player, a.side, a.pos)) {
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome SpiEncoder::on(
+    const proto::LinkOp::JoyPaddle& a,
+    const LinkOpCtx&,
+    const WireCtx& wx
+) noexcept {
+    TASTY_SEAT_BODY(SpiEncoder);
+    if (a.player >= kPlayerLimit) {
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    proto::link::SpiFrame frame{wx.wire.port()};
+    if (!em_.push_paddle(frame, a.player, a.pos)) {
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome SpiEncoder::on(
+    const proto::LinkOp::JoySpinner& a,
+    const LinkOpCtx&,
+    const WireCtx& wx
+) noexcept {
+    TASTY_SEAT_BODY(SpiEncoder);
+    if (a.player >= kPlayerLimit) {
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    proto::link::SpiFrame frame{wx.wire.port()};
+    if (!em_.push_spinner(frame, a.player, a.step)) {
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome SpiEncoder::on(
+    const proto::LinkOp::SetBoardLeds& a,
+    const LinkOpCtx&,
+    const WireCtx& wx
+) noexcept {
+    TASTY_SEAT_BODY(SpiEncoder);
+    const std::array words{a.word};
+    proto::link::SpiFrame frame{wx.wire.port()};
+    if (!proto::send_frame(frame, proto::UioOp::Leds, words)) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -210,11 +259,12 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::Ps2Frame& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     const proto::Ps2Frame& frame = a.frame;
-    if (frame.len == 0 || !proto::write_ps2_frame(frame_, frame)) {
+    proto::link::SpiFrame wire_frame{wx.wire.port()};
+    if (frame.len == 0 || !proto::write_ps2_frame(wire_frame, frame)) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -223,10 +273,10 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::SendRtc& a,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
-    const auto r = wire.session.send_rtc_image(a.image);
+    const auto r = wx.session.send_rtc_image(wx.wire, a.image);
     if (!r) {
         return ILinkEncoder::Outcome::Dropped;
     }
@@ -236,30 +286,15 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::BlockAnswer& a,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if (a.slot >= kBlockSlotLimit) {
         return ILinkEncoder::Outcome::Dropped;
     }
 
-    const auto r = wire.slots.answer_read(a.slot, a.lba, a.bytes, a.ack);
+    const auto r = wx.slots.answer_read(wx.wire.port(), a.slot, a.lba, a.bytes, a.ack);
     if (!r || !*r) {
-        return ILinkEncoder::Outcome::Dropped;
-    }
-    return ILinkEncoder::Outcome::Encoded;
-}
-
-ILinkEncoder::Outcome SpiEncoder::on(
-    const proto::LinkOp::SaveUpload&,
-    const LinkOpCtx& ctx,
-    const WireCtx&
-) noexcept {
-    TASTY_SEAT_BODY(SpiEncoder);
-    if (!ctx.roles || !ctx.roles->saves) {
-        return ILinkEncoder::Outcome::Dropped;
-    }
-    if (!ctx.roles->saves->counted()) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -268,14 +303,14 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::PulseOption& a,
     const LinkOpCtx&,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
 
-    if (!wire.session.terms().bursts_status) {
+    if (!wx.session.terms().bursts_status) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    if (auto r = wire.session.pulse(a.bit); !r)
+    if (auto r = wx.session.pulse(wx.wire, a.bit); !r)
         return ILinkEncoder::Outcome::Dropped;
     return ILinkEncoder::Outcome::EncodedStatusChange;
 }
@@ -283,14 +318,14 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::ApplyCheats&,
     const LinkOpCtx& ctx,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
 
     if (!ctx.roles || !ctx.roles->cheats) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    if (!ctx.roles->cheats->apply_cheats_counted(ctx.roles->cheat_call)) {
+    if (!ctx.roles->cheats->apply_cheats_counted(wx.wire, ctx.roles->cheat_call)) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -299,15 +334,15 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::SetDip& a,
     const LinkOpCtx& ctx,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
 
     if (!ctx.roles || !ctx.roles->acts) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    if (const auto r = ctx.roles->acts->set_dip_counted(ctx.core, a.row, a.choice); !r) {
-        wire.tally.last_error = r.error();
+    if (const auto r = ctx.roles->acts->set_dip_counted(wx.wire, ctx.core, a.row, a.choice); !r) {
+        wx.tally.last_error = r.error();
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -316,14 +351,15 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::SetCoreOption& a,
     const LinkOpCtx& ctx,
-    const WireCtx& wire
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
     if (!ctx.roles || !ctx.roles->acts) {
         return ILinkEncoder::Outcome::Dropped;
     }
-    if (const auto r = ctx.roles->acts->set_option_counted(ctx.core, a.row, a.choice); !r) {
-        wire.tally.last_error = r.error();
+    if (const auto r = ctx.roles->acts->set_option_counted(wx.wire, ctx.core, a.row, a.choice);
+        !r) {
+        wx.tally.last_error = r.error();
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -332,11 +368,11 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::SetOsdVisible& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
 
-    if (!osd_.set_show(a.show, a.target)) {
+    if (!osd_.set_show(wx.wire.port(), a.show, a.target)) {
         return ILinkEncoder::Outcome::Dropped;
     }
     return ILinkEncoder::Outcome::Encoded;
@@ -345,11 +381,11 @@ ILinkEncoder::Outcome SpiEncoder::on(
 ILinkEncoder::Outcome SpiEncoder::on(
     const proto::LinkOp::MenuCtl& a,
     const LinkOpCtx&,
-    const WireCtx&
+    const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
 
-    if (!osd_.menu_ctl(a.enable))
+    if (!osd_.menu_ctl(wx.wire.port(), a.enable))
         return ILinkEncoder::Outcome::Dropped;
     return ILinkEncoder::Outcome::Encoded;
 }

@@ -141,11 +141,6 @@ bool XexFeed::arming() const noexcept {
     return false;
 }
 
-XexFeed::Step XexFeed::step() const noexcept {
-    TASTY_SEAT_BODY(XexFeed);
-    return step_;
-}
-
 proto::MailboxAct XexFeed::next(ActBytes bytes) {
     TASTY_SEAT_BODY(XexFeed);
     proto::MailboxRun run{bytes};

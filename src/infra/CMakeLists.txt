@@ -46,6 +46,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/json_out.h
   infra/json_width.h
   infra/lat_hist.h
+  infra/stock_scan.h
   infra/listed_enum.h
   infra/park_timeout.h
   infra/message_sum.h
@@ -77,6 +78,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/niche.h
   infra/tally.h
   infra/unique_fd.h
+  infra/utf16.h
   infra/utf8.h
   infra/utf8_seq.h
   infra/wired_end.h
@@ -105,6 +107,7 @@ tasty_add_header_checks(tasty_infra_xthread_header_checks LIB mister_infra_xthre
   infra/xthread/observed.h
   infra/xthread/park_fds.h
   infra/xthread/park_like.h
+  infra/xthread/park_wake.h
   infra/xthread/pause_gen.h
   infra/xthread/pause_latch.h
   infra/xthread/pause_latches.h

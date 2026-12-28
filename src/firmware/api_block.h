@@ -16,11 +16,12 @@
 #include "infra/seat.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/xthread/rt_stats.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "main_cx.h"
 #include "open_verdict.h"
 #include "os/clock.h"
 #include "reactor/round_timing.h"
+#include "seat_stops.h"
 #include "seat_wakes.h"
 #include "svc/vfs.h"
 
@@ -43,7 +44,8 @@ public:
     struct Wiring {
         ApiPaths paths;
         ApiBlockWires& wires;
-        xthread::WakeFlag& api_wake;
+        xthread::WakeRef<SeatTag::Api> api_wake;
+        SeatStops& stops;
         const svc::Vfs& vfs;
         const app::SlotOccupancyCell& slots;
         const app::UiPageCell& menu;
@@ -66,7 +68,7 @@ public:
 
 private:
     Wiring w_;
-    std::optional<xthread::ParkFds> fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Api>> fds_;
     std::optional<app::api::ApiHost> host_;
 };
 

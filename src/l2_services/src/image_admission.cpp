@@ -14,6 +14,7 @@
 #include "svc/asset_name.h"
 #include "svc/dc42_image.h"
 #include "svc/raw_disk_image.h"
+#include "svc/sector_order.h"
 #include "svc/twomg_image.h"
 #include "svc/woz35_codec.h"
 #include "svc/woz525_codec.h"
@@ -93,7 +94,7 @@ struct Conversion {
         writable
     );
     if (const auto m = TwoMgImage::Header::parse(f.file_head(), f.size)) {
-        auto payload = TwoMgImage::open(std::move(raw), PayloadReach::Declared);
+        auto payload = TwoMgImage::open(std::move(raw));
         if (!payload)
             return std::unexpected(payload.error());
         const Order order = m->order == TwoMgImage::Order::ProDos ? Order::ProDos
@@ -102,19 +103,30 @@ struct Conversion {
         return Conversion{
             .source = std::move(*payload),
             .order = order,
-            .writes_back = writable && order != Order::Nibble
+            .writes_back = writable && !m->locked
         };
     }
     if (Dc42Image::Header::probe(f.file_head(), f.size)) {
-        auto payload = Dc42Image::open(std::move(raw), PayloadReach::Declared);
+        auto payload = Dc42Image::open(std::move(raw));
         if (!payload)
             return std::unexpected(payload.error());
 
         return Conversion{.source = std::move(*payload), .order = Order::ProDos};
     }
     if (f.size == kNibbleBytes)
-        return Conversion{.source = std::move(raw), .order = Order::Nibble};
-    const Order order = infra::ieq(f.ext, "po") ? Order::ProDos : Order::Dos;
+        return Conversion{
+            .source = std::move(raw),
+            .order = Order::Nibble,
+            .writes_back = writable
+        };
+    Order order = infra::ieq(f.ext, "po") ? Order::ProDos : Order::Dos;
+    if (f.size == k140KBytes) {
+
+        const auto disk = read_whole(*raw);
+        if (!disk)
+            return std::unexpected(disk.error());
+        order = order_shown_by(*disk).value_or(order);
+    }
     return Conversion{.source = std::move(raw), .order = order, .writes_back = writable};
 }
 
@@ -247,18 +259,21 @@ Ex<std::unique_ptr<IDiskImage>> open_block_image(
     const auto admitted = admit_block_image(*facts);
     if (!admitted)
         return std::unexpected(refusal_error(admitted.error(), ERR_SITE()));
+
+    const auto header = TwoMgImage::Header::parse(facts->file_head(), facts->size);
+    const bool sealed = *admitted == BlockAdmission::Dc42Payload || (header && header->locked);
     std::unique_ptr<IDiskImage> raw = std::make_unique<RawDiskImage>(
         std::move(file),
         size,
-        writable
+        writable && !sealed
     );
     switch (*admitted) {
         case BlockAdmission::Passthrough:
             return raw;
         case BlockAdmission::TwoMgPayload:
-            return TwoMgImage::open(std::move(raw), PayloadReach::ToFileEnd);
+            return TwoMgImage::open(std::move(raw));
         case BlockAdmission::Dc42Payload:
-            return Dc42Image::open(std::move(raw), PayloadReach::ToFileEnd);
+            return Dc42Image::open(std::move(raw));
     }
     return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
 }

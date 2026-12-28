@@ -2,8 +2,9 @@
 #pragma once
 
 #include "cores/cd/cd_link.h"
+#include "cores/cd/lent_disc.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "svc/disc/disc_read_service.h"
 
 namespace mister::hal {
 class DiskLamp;
@@ -14,7 +15,7 @@ namespace mister::cores::cd {
 struct CdDialectPorts {
     TASTY_SEAT_RESIDENT(RT);
 
-    const svc::disc::DiscGeometry& geom;
+    LentDisc disc;
     ICdLink& link;
     infra::OptRef<hal::DiskLamp> lamp{};
 

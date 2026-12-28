@@ -51,6 +51,7 @@ MenuKnobs menu_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
     k.viewport.lookahead = cfg.lookahead();
     k.viewport.browse_expand = cfg.browse_expand();
     k.hide_datecode = cfg.rbf_hide_datecode();
+    k.remember_last_core = cfg.remember_last_core();
     k.info.video = cfg.video_info();
     k.info.controller = cfg.controller_info();
     k.lock = lock_of(cfg.osd_lock(), cfg.osd_lock_time());

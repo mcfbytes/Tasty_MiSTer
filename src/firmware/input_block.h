@@ -18,8 +18,10 @@
 #include "app/input/key_focus.h"
 #include "app/input/launcher_key_bridge.h"
 #include "app/input/lw_pad_endpoint.h"
+#include "app/input/pad_lights.h"
 #include "app/input/raw_key_edge.h"
 #include "app/input/rumble_players_cell.h"
+#include "app/input/wheel_players_cell.h"
 #include "app/launcher_state.h"
 #include "app/link_router.h"
 #include "app/link_rx_channel.h"
@@ -38,10 +40,12 @@
 #include "infra/xthread/park_fds.h"
 #include "infra/xthread/pause_latch.h"
 #include "infra/xthread/polled.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "input_wires.h"
 #include "main_cx.h"
 #include "open_verdict.h"
+#include "seat_stops.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
 #include "svc/input/input_rules_cell.h"
@@ -56,7 +60,8 @@ struct InputWiring {
     xthread::WakeFlag& edge_reset;
     xthread::WakeFlag& hotplug;
     xthread::WakeFlag& input_ctrl;
-    xthread::WakeFlag& input_wake;
+    xthread::WakeRef<SeatTag::Input> input_wake;
+    SeatStops& stops;
     xthread::WakeFlag& disk_activity;
     app::LinkRouter& router;
     app::LinkRxChannel<SeatTag::Input>& input_rx;
@@ -93,7 +98,9 @@ public:
         app::LinkTxChannel<SeatTag::Input>& inbox;
         xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>& rt_kick;
         app::input::RumblePlayersCell& rumble_players;
+        const app::input::WheelPlayersCell& wheel_players;
         app::input::InputBuild& build;
+        app::input::PadLights& pad_lights;
 
         infra::OptRef<app::input::InputPipeline> pipeline{};
     };
@@ -112,7 +119,9 @@ private:
     [[nodiscard]] std::optional<app::input::InputPipeline> open_pipeline_(
         const InputWiring& w
     ) noexcept;
-    [[nodiscard]] std::optional<xthread::ParkFds> open_fds_(const InputWiring& w) noexcept;
+    [[nodiscard]] std::optional<xthread::SeatParkFds<SeatTag::Input>> open_fds_(
+        const InputWiring& w
+    ) noexcept;
     [[nodiscard]] std::optional<app::input::HostLedWatch> open_led_watch_(
         const InputWiring& w
     ) noexcept;
@@ -123,10 +132,11 @@ private:
     app::input::InputEmit input_emit_;
     app::input::LwPadEndpoint lw_pad_;
     app::input::InputBuild input_build_;
+    app::input::PadLights pad_lights_;
     std::optional<app::input::HostLedWatch> led_watch_;
 
     std::optional<app::input::InputPipeline> input_pipeline_;
-    std::optional<xthread::ParkFds> input_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Input>> input_fds_;
 };
 
 }

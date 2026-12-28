@@ -8,7 +8,8 @@
 #include <vector>
 
 #include "cores/tas/json_flatten.h"
-#include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_line_max.h"
+#include "cores/tas/movie_refusal.h"
 #include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/crc32.h"

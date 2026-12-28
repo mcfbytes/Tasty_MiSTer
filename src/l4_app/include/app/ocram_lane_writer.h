@@ -66,6 +66,8 @@ public:
 
     [[nodiscard]] bool unplayed() const noexcept;
 
+    [[nodiscard]] std::optional<hal::ocram::RingIndex> tail() const noexcept;
+
     void wait(Wait on) noexcept;
 
     [[nodiscard]] bool parked() const noexcept { return waiting_ != Wait::None && line_open_; }

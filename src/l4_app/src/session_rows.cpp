@@ -17,23 +17,27 @@ SessionRows::SessionRows(const Wiring& w) noexcept
       status_cell_(w.status_cell),
       identify_decoder_(w.signals, w.session, w.router, w.bindings.generation()),
       status_decoder_(w.session, status_cell_, w.live, spi_status_source_),
-      spi_status_source_(w.link),
       status_snapshots_(w.status_snapshots),
-      conf_str_decoder_(w.link, w.session, w.router, w.bindings.generation()),
+      conf_str_decoder_(w.session, w.router, w.bindings.generation()),
       block_decoder_(w.router, w.slots, w.live),
       info_poll_(
-          w.link,
           w.router,
           w.live,
           static_cast<proto::user_io::IPollParams&>(*this),
           proto::user_io::PollShape::InfoPoll
       ),
       rumble_poll_(
-          w.link,
           w.router,
           w.live,
           static_cast<proto::user_io::IPollParams&>(*this),
           proto::user_io::PollShape::RumblePoll
+      ),
+      wheel_players_(w.wheel_players),
+      wheel_force_poll_(
+          w.router,
+          w.live,
+          static_cast<proto::user_io::IPollParams&>(*this),
+          proto::user_io::PollShape::WheelForcePoll
       ),
       declared_polls_{
           DeclaredPoll{w, poll_params(), kDeclarablePolls[0]},
@@ -73,6 +77,13 @@ SessionRows::SessionRows(const Wiring& w) noexcept
 
 proto::ParamSet SessionRows::issued_params(proto::user_io::PollShape s) noexcept {
     TASTY_SEAT_BODY(SessionRows);
+    if (s == proto::user_io::PollShape::WheelForcePoll) {
+        if (!wheel_players_)
+            return proto::ParamSet{};
+        if (const auto m = wheel_players_reader_.take_if_changed(*wheel_players_))
+            wheels_ = *m;
+        return wheels_.as_param_set();
+    }
     if (s != proto::user_io::PollShape::RumblePoll)
         return proto::ParamSet{};
 
@@ -154,6 +165,8 @@ std::span<const reactor::LinkDecoderDecl> SessionRows::census_rows(
 
         if (polls)
             n = put_census_row_(out, n, rumble_poll_.census_row(rumble_row_));
+        if (polls && wheel_players_)
+            n = put_census_row_(out, n, wheel_force_poll_.census_row(wheel_force_row_));
     }
     return std::span<const reactor::LinkDecoderDecl>(out.data(), n);
 }
@@ -200,6 +213,7 @@ void SessionRows::disarm_polls(const RowsCtx& cx) noexcept {
     TASTY_SEAT_BODY(SessionRows);
     info_poll_.arm(false, cx.bindings.generation());
     rumble_poll_.arm(false, cx.bindings.generation());
+    wheel_force_poll_.arm(false, cx.bindings.generation());
     for (DeclaredPoll& poll : declared_polls_)
         poll.reader.arm(false, cx.bindings.generation());
 }
@@ -212,6 +226,7 @@ void SessionRows::arm_session_polls(
     TASTY_SEAT_BODY(SessionRows);
     info_poll_.arm(!front_end && cx.bindings.declares_info(), cx.bindings.generation());
     rumble_poll_.arm(!front_end, cx.bindings.generation());
+    wheel_force_poll_.arm(!front_end, cx.bindings.generation());
     for (DeclaredPoll& poll : declared_polls_) {
         bool declares = false;
         for (const proto::user_io::PollShape shape : declared)

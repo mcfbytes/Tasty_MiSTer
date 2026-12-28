@@ -8,13 +8,14 @@
 
 namespace mister::cores::neogeo {
 
-Ex<void> NeoGeoCore::do_adopt(const CoreAdopt&) {
-    return drive_.adopt();
+Ex<void> NeoGeoCore::do_adopt(proto::link::Wire& wire, const CoreAdopt&) {
+    return drive_.adopt(wire, host().discs);
 }
 
-MountState NeoGeoCore::mount_disc(std::string_view path) {
+Ex<MountState> NeoGeoCore::mount_disc(proto::link::Wire& wire, std::string_view path) {
     TASTY_SEAT_BODY(NeoGeoCore);
-    if (const auto m = mount(profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
+    if (const auto
+            m = mount(wire, profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
         !m) {
         return cd::mount_answer_of(m.error());
     }
@@ -30,7 +31,7 @@ Ex<void> NeoGeoCore::do_reset() {
     return drive_.reset();
 }
 
-Ex<void> NeoGeoCore::on_mount(IoIndex, const MountedPath& p) {
+Ex<void> NeoGeoCore::on_mount(proto::link::Wire&, IoIndex, const MountedPath& p) {
     cd_mode_ = true;
     return drive_.arm_disc(p);
 }

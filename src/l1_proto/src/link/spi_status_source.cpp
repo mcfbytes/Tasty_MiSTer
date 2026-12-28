@@ -6,10 +6,13 @@
 
 namespace mister::proto::link {
 
-Ex<std::optional<StatusRead>> SpiStatusSource::take(StatusChange held) noexcept {
+Ex<std::optional<StatusRead>> SpiStatusSource::take(
+    hal::ISpiTransport& link,
+    StatusChange held
+) noexcept {
     TASTY_SEAT_BODY(SpiStatusSource);
-    hal::Selected cs(link_, hal::ChipSelect::Io);
-    const auto head = link_.transfer(word(UioOp::GetStatus));
+    hal::Selected cs(link, hal::ChipSelect::Io);
+    const auto head = link.transfer(word(UioOp::GetStatus));
     if (!head)
         return std::unexpected(head.error());
     const auto change = StatusChange::of_word(*head);
@@ -17,7 +20,7 @@ Ex<std::optional<StatusRead>> SpiStatusSource::take(StatusChange held) noexcept 
         return std::nullopt;
     StatusRead read{.change = *change, .words = {}};
     for (unsigned i = 0; i < StatusWord::kWords; ++i) {
-        const auto w = link_.transfer(hal::LinkWord{0});
+        const auto w = link.transfer(hal::LinkWord{0});
         if (!w)
             return std::unexpected(w.error());
         read.words.words[i] = *w;

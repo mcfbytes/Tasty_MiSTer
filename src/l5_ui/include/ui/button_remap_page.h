@@ -16,7 +16,7 @@
 #include "svc/types.h"
 #include "ui/advanced_doc.h"
 #include "ui/chord_run.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/page.h"
 
 namespace mister::ui {
@@ -29,7 +29,7 @@ class ButtonRemapPage final : public Page {
 public:
     struct Spec {
         infra::OptRef<ControllerPort> port{};
-        MapSources maps{};
+        app::MapSources maps{};
         std::string core;
     };
 

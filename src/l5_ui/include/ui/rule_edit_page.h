@@ -14,7 +14,7 @@
 #include "svc/types.h"
 #include "ui/advanced_doc.h"
 #include "ui/chord_run.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/navigator.h"
 #include "ui/page.h"
 #include "ui/rule_texts.h"
@@ -34,7 +34,7 @@ class RuleEditPage final : public Page {
 public:
     struct Spec {
         infra::OptRef<ControllerPort> port{};
-        MapSources maps{};
+        app::MapSources maps{};
         infra::OptRef<const svc::ConfigSnapshot> rates{};
         svc::KeyHash device{};
         svc::AdvancedSlot slot{};

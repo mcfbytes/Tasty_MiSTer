@@ -14,7 +14,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 
 namespace mister::app {
 
@@ -31,7 +31,7 @@ public:
     struct Wiring {
         const LauncherStateCell& state;
         LauncherFbAckCell& fb_ack;
-        xthread::WakeFlag& launcher_wake;
+        xthread::WakeRef<SeatTag::Launcher> launcher_wake;
         HpsFramebuffer& fb;
         const VideoStatsCell& video_stats;
         IOsdClose& osd;

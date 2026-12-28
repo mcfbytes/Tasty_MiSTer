@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "cores/core_folders.h"
 #include "cores/n64/n64_memory_type.h"
 #include "cores/n64/n64_save_layout.h"
 #include "cores/nvram_store.h"
@@ -25,7 +26,9 @@ struct SavePlan {
     };
 
     SavePath stock{};
+    FolderName former{};
     infra::IndexedArray<Row, kMaxSaveRows, SaveRow> rows{};
+    SavePath pak_plain{};
 
     [[nodiscard]] constexpr SaveLayout layout() const noexcept {
         SaveLayout out{};
@@ -45,6 +48,6 @@ struct SavePlan {
 };
 
 static_assert(std::is_trivially_copyable_v<SavePlan>);
-static_assert(sizeof(SavePlan) == 344);
+static_assert(sizeof(SavePlan) == 640);
 
 }

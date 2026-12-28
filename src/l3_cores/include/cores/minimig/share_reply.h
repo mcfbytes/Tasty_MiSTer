@@ -9,7 +9,9 @@
 #include "cores/minimig/amiga_date.h"
 #include "cores/minimig/share_cursor.h"
 #include "cores/minimig/share_key.h"
+#include "cores/minimig/share_packet.h"
 #include "cores/minimig/share_wire.h"
+#include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 #include "proto/types.h"
 
@@ -55,6 +57,19 @@ struct ShareReply {
     ShareError error = ShareError::None;
     Body body = Bare{};
     std::optional<infra::ByteOffset> terminator{};
+
+    [[nodiscard]] infra::ByteOffset end() const noexcept {
+        if (std::holds_alternative<Bare>(body))
+            return kBodyAt;
+        if (std::holds_alternative<Volume>(body))
+            return kVolumeUsedAt + kWord;
+        if (const auto* examined = std::get_if<Examined>(&body))
+            return kExamineNameAt
+                + infra::ByteCount{1}
+            + infra::ByteCount{examined->name.size()}
+            + infra::ByteCount{1};
+        return kBodyAt + kWord;
+    }
 };
 
 }

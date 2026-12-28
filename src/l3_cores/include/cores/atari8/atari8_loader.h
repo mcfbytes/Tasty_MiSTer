@@ -51,11 +51,14 @@ public:
 
     [[nodiscard]] LoadChoiceList choices() const noexcept override;
 
+    [[nodiscard]] PlanRefusal refusal() const noexcept override;
+
 private:
     const svc::Vfs& vfs_;
     LoaderMemo& memo_;
     Atari8Machine machine_;
     std::optional<CartMatch> planned_{};
+    PlanRefusal refusal_ = PlanRefusal::Plain;
 
     std::vector<std::string_view> choices_{};
 

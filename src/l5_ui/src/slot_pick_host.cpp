@@ -8,7 +8,9 @@
 #include "app/info_sink.h"
 #include "app/name_config.h"
 #include "app/romset_alias_reader.h"
+#include "cores/host_policy.h"
 #include "infra/ascii.h"
+#include "proto/conf_str_file_row.h"
 #include "ui/browser_entry.h"
 #include "ui/browser_launch.h"
 #include "ui/build_env.h"
@@ -25,6 +27,7 @@ SlotPickHost::Env::Env(const BuildEnv& env)
       file_stem(env.file_stem),
       slots(env.slots),
       image_no_zip(env.image_no_zip),
+      host(env.host),
       conf_gen(env.conf_gen) {}
 
 SlotPickHost::SlotPickHost(const Env& env, Borrows b)
@@ -33,15 +36,6 @@ SlotPickHost::SlotPickHost(const Env& env, Borrows b)
       romsets_(b.files ? std::make_unique<app::RomsetAliasReader>(*b.files) : nullptr) {}
 
 SlotPickHost::~SlotPickHost() = default;
-
-void SlotPickHost::ask_mount(proto::IoIndex slot, std::string_view path) {
-    const app::CoreScope scope{env_.conf_gen};
-    const bool landed = path.empty()
-        ? push_ask(b_.asks, app::UiRequest::UnmountImage{.index = slot, .scope = scope})
-        : push_ask(b_.asks, app::UiRequest::MountImage{.index = slot, .scope = scope}, path);
-    if (!landed)
-        refusals_.add();
-}
 
 BrowserSession::Request SlotPickHost::browser_request(
     const OptionItem& it,
@@ -61,7 +55,8 @@ BrowserSession::Request SlotPickHost::browser_request(
         OptionItem::BrowseFacts{
             .slots = env_.slots,
             .image_no_zip = env_.image_no_zip,
-            .romsets = infra::opt_ref_of(romsets_.get())
+            .romsets = infra::opt_ref_of(romsets_.get()),
+            .unloads = env_.ejects(row)
         }
     );
     r.host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
@@ -98,6 +93,16 @@ void SlotPickHost::arm_(const OptionItem& it, proto::FileRowId row) noexcept {
     pending_item_ = it.item;
     pending_gen_ = env_.conf_gen;
     pending_store_ = it.store_name;
+    pending_entry_.reset();
+    if (it.selectable_index)
+        pending_entry_ = it.selectable_index->menu_entry();
+    pending_ext_ = it.ext_list;
+}
+
+infra::Niche<app::ShownPickWord> SlotPickHost::shown_word_(std::string_view path) const {
+    if (!pending_entry_)
+        return {};
+    return app::ShownPickWord{pending_entry_->word(proto::ext_subindex(path, pending_ext_))};
 }
 
 std::optional<SlotPickHost::RecentsRef> SlotPickHost::recents_ref(const OptionItem& it) const {
@@ -155,7 +160,7 @@ Transition SlotPickHost::pick(const OptionItem& it, std::string_view path) {
 Transition SlotPickHost::eject(const OptionItem& it) {
     TASTY_SEAT_BODY(SlotPickHost);
     const std::optional<proto::FileRowId> row = it.file_row();
-    if (!row || row->kind != proto::FileRowKind::Mount || !b_.asks) {
+    if (!row || !b_.asks || !env_.ejects(*row)) {
         refusals_.add();
         return Transition{};
     }
@@ -164,15 +169,25 @@ Transition SlotPickHost::eject(const OptionItem& it) {
     return Transition::pop();
 }
 
+bool SlotPickHost::Env::ejects(proto::FileRowId row) const noexcept {
+    TASTY_SEAT_BODY(Env);
+    return row.kind == proto::FileRowKind::Mount
+        || cores::unloads(cores::policy_of(host), row.index);
+}
+
 void SlotPickHost::unmount_(proto::FileRowId row) {
     if (b_.starts)
         b_.starts->forget(env_.conf_gen, row);
-    if (pending_store_
-        && b_.names
-        && !b_.names->save_path(env_.file_stem, proto::FileRowId::mount(row.index), {})) {
+    if (pending_store_ && b_.names && !b_.names->save_path(env_.file_stem, row, {})) {
         refusals_.add();
     }
-    ask_mount(row.index, {});
+    const app::UiRequest::UnmountImage ask{
+        .index = row.index,
+        .row = row.kind,
+        .scope = {env_.conf_gen}
+    };
+    if (!push_ask(b_.asks, ask))
+        refusals_.add();
 }
 
 Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path) {
@@ -198,7 +213,16 @@ Transition SlotPickHost::on_picked(const BrowserEntry& e, std::string_view path)
 
     switch (pending_row_->kind) {
         case proto::FileRowKind::Mount:
-            ask_mount(pending_row_->index, path);
+            if (!push_ask(
+                    b_.asks,
+                    app::UiRequest::MountImage{
+                        .index = pending_row_->index,
+                        .shown_word = shown_word_(path),
+                        .scope = {env_.conf_gen}
+                    },
+                    path
+                ))
+                refusals_.add();
             return env_.image_pick_stays ? Transition::pop() : Transition::close_all();
         case proto::FileRowKind::File: {
 
@@ -224,12 +248,13 @@ Transition SlotPickHost::on_cancel() {
 
 Transition SlotPickHost::on_eject() {
     TASTY_SEAT_BODY(SlotPickHost);
-    if (!pending_row_ || pending_row_->kind != proto::FileRowKind::Mount) {
+    if (!pending_row_ || !env_.ejects(*pending_row_)) {
         refusals_.add();
         return Transition{};
     }
     unmount_(*pending_row_);
-    return Transition::pop();
+    return pending_row_->kind == proto::FileRowKind::File ? Transition::close_all()
+                                                          : Transition::pop();
 }
 
 Transition SlotPickHost::on_clear() {

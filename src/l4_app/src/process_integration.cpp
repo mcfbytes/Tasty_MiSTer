@@ -16,7 +16,7 @@
 #include "infra/prelude.h"
 #include "os/file_create.h"
 #include "infra/unique_fd.h"
-#include "hal/thread_map.h"
+#include "hal/self_affinity.h"
 #include "os/small_file.h"
 #include "os/run_sync.h"
 #include "os/write_all.h"
@@ -40,11 +40,12 @@ constexpr const char* kMlinkUtil = "/sbin/mlinkutil";
 
 constexpr std::string_view kSdMount = "/media/fat/";
 constexpr const char* kSoundfontFile = "/tmp/ML_SOUNDFONT";
+constexpr const char* kControlFile = "/tmp/ML_CONTROL";
 constexpr std::string_view kSoundfontDir = "linux/soundfonts";
 
 }
 
-[[nodiscard]] Ex<os::ChildProcessExit> uartmode_script(std::uint8_t mode) {
+[[nodiscard]] Ex<os::ChildProcessExit> uartmode_script(UartMode mode) {
 
     char n[8] = {};
     const int len = std::snprintf(n, sizeof n, "%u", static_cast<unsigned>(mode));
@@ -75,6 +76,33 @@ constexpr std::string_view kSoundfontDir = "linux/soundfonts";
     return run_helper(argv);
 }
 
+[[nodiscard]] Ex<void> mlinkutil_sysex(const Mt32SysEx& message) {
+    const auto hex = [](std::uint8_t byte) {
+        std::array<char, 3> text{};
+        (void)std::snprintf(text.data(), text.size(), "%02X", static_cast<unsigned>(byte));
+        return text;
+    };
+    const std::array<char, 3> command = hex(static_cast<std::uint8_t>(message.command));
+    const std::array<char, 3> operand = hex(
+        std::to_integer<std::uint8_t>(message.operand.value_or(std::byte{}))
+    );
+    std::array<const char*, 7> argv{kMlinkUtil, "SYSEX", "F0", "7D", command.data()};
+    std::size_t n = 5;
+    if (message.operand)
+        argv[n++] = operand.data();
+    argv[n++] = "F7";
+    const auto rc = os::run_sync(std::span<const char* const>{argv}.first(n));
+    if (!rc)
+        return std::unexpected(rc.error());
+    if (!rc->exited_with(os::ChildProcessExit::ExitStatus{0}))
+        return std::unexpected(Error{Errc::os, ERR_SITE(), 0});
+    return {};
+}
+
+[[nodiscard]] bool mlinkutil_listening() noexcept {
+    return os::path_kind(kControlFile) != os::PathKind::Absent;
+}
+
 [[nodiscard]] std::string midilink_soundfont() {
     constexpr std::size_t kLineMax = 254;
     std::array<char, kLineMax> buf{};
@@ -86,9 +114,9 @@ constexpr std::string_view kSoundfontDir = "linux/soundfonts";
     return std::string{kept.starts_with(kSdMount) ? kept.substr(kSdMount.size()) : kept};
 }
 
-[[nodiscard]] Ex<void> btctl_disconnect(std::string_view) {
-
-    return unimplemented(ERR_SITE());
+[[nodiscard]] bool usb_midi_present() noexcept {
+    return os::path_kind("/dev/midi1") != os::PathKind::Absent
+        || os::path_kind("/dev/ttyUSB0") != os::PathKind::Absent;
 }
 
 [[nodiscard]] Ex<void> killall(const char* name) {

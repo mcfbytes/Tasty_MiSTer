@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/tas/snes_lsmv_codec.h"
 
+#include "cores/tas/copier_header.h"
+#include "cores/tas/movie_line_max.h"
+#include "cores/tas/movie_refusal.h"
+#include "cores/tas/movie_rerecord_count.h"
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
 

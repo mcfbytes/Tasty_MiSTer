@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/vfs.h"
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -28,6 +27,7 @@
 #include "infra/rename_files.h"
 #include "infra/unique_fd.h"
 #include "os/block_device.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "os/file_time.h"
 #include "os/replace_file.h"
@@ -44,9 +44,11 @@ static_assert(sizeof(::off_t) >= 8, "_FILE_OFFSET_BITS=64 is required (warnings.
 namespace mister::svc {
 
 using detail::compose;
+using detail::facts_of;
 using detail::path_exists;
 using detail::path_is_dir;
 using detail::path_is_regular;
+using detail::size_of;
 using detail::zip_archive_opens;
 using detail::zip_has_folder;
 using detail::zip_list;
@@ -64,7 +66,6 @@ constexpr std::string_view kNetworkDir = "/media/network";
 constexpr std::string_view kCifsDir = "cifs";
 
 constexpr std::uint8_t kUsbRootSlots = 4;
-constexpr std::uint8_t kUsbSearchSlots = 6;
 
 constexpr unsigned long kExt4SuperMagic = 0xEF53UL;
 
@@ -89,8 +90,14 @@ bool usb_mounted(UsbSlot slot, std::string_view media_dir) {
     return static_cast<unsigned long>(fs.f_type) != kExt4SuperMagic;
 }
 
-std::optional<std::string> fold_case_lookup(std::string_view base, std::string_view rel) {
-    std::string cur(base);
+struct RelPath {
+    std::string_view base{};
+    std::string_view rel{};
+};
+
+std::optional<std::string> fold_case_lookup(const RelPath& path) {
+    const std::string_view rel = path.rel;
+    std::string cur(path.base);
     while (cur.size() > 1 && cur.back() == '/')
         cur.pop_back();
 
@@ -112,17 +119,16 @@ std::optional<std::string> fold_case_lookup(std::string_view base, std::string_v
             continue;
         }
 
-        ::DIR* d = ::opendir(cur.c_str());
-        if (d == nullptr)
+        auto walk = os::DirWalk::open(cur.c_str());
+        if (!walk)
             return std::nullopt;
         std::string hit;
-        while (const ::dirent* de = ::readdir(d)) {
-            if (ieq(std::string_view(de->d_name), comp)) {
-                hit = de->d_name;
+        for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+            if (ieq((*entry)->name, comp)) {
+                hit = (*entry)->name;
                 break;
             }
         }
-        ::closedir(d);
         if (hit.empty())
             return std::nullopt;
         cur.push_back('/');
@@ -131,13 +137,46 @@ std::optional<std::string> fold_case_lookup(std::string_view base, std::string_v
     return cur;
 }
 
+std::optional<std::string> probe_in(const RelPath& path, bool fold) {
+    std::string cand = compose(path.base, path.rel);
+    if (path_exists(cand))
+        return cand;
+    if (!fold)
+        return std::nullopt;
+    return fold_case_lookup(path);
+}
+
+std::string directory_of(SearchDir place, std::string_view root) {
+    switch (place) {
+        case SearchDir::CurrentRoot:
+            return std::string(root);
+        case SearchDir::SdRoot:
+            return std::string(kSdRoot);
+        case SearchDir::Usb0:
+            return UsbSlot{0}.path();
+        case SearchDir::Usb1:
+            return UsbSlot{1}.path();
+        case SearchDir::Usb2:
+            return UsbSlot{2}.path();
+        case SearchDir::Usb3:
+            return UsbSlot{3}.path();
+        case SearchDir::Usb4:
+            return UsbSlot{4}.path();
+        case SearchDir::Usb5:
+            return UsbSlot{5}.path();
+        case SearchDir::Network:
+            return std::string(kNetworkDir);
+        case SearchDir::Cifs:
+            return compose(root, kCifsDir);
+        case SearchDir::ConfigDir:
+            return compose(root, kConfigDir);
+    }
+    std::unreachable();
+}
+
 }
 
 namespace {
-
-[[nodiscard]] FileSize size_of(const struct ::stat& st) noexcept {
-    return FileSize{static_cast<std::uint64_t>(st.st_size)};
-}
 
 std::expected<UniqueFd, infra::Errno> open_in_mode(const char* path, OpenMode m) noexcept {
     using os::OpenFlags;
@@ -317,56 +356,21 @@ Ex<std::string> Vfs::resolve(std::string_view rel, const SearchPolicy& policy) c
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     }
 
-    const auto probe = [&](std::string_view base) -> std::optional<std::string> {
-        std::string cand = compose(base, rel);
-        if (path_exists(cand))
-            return cand;
-        if (!policy.case_insensitive)
-            return std::nullopt;
-        if (auto folded = fold_case_lookup(base, rel))
-            return folded;
-        return std::nullopt;
-    };
-
-    for (const SearchDir d : policy.order) {
-        switch (d) {
-            case SearchDir::CurrentRoot:
-                if (auto p = probe(root_path_))
-                    return *p;
-                break;
-            case SearchDir::SdRoot:
-
-                if (auto p = probe(kSdRoot))
-                    return *p;
-                break;
-            case SearchDir::UsbPrefixed:
-
-                for (std::uint8_t i = 0; i < kUsbSearchSlots; ++i) {
-                    const std::string usb_dir = UsbSlot{i}.path();
-                    if (auto p = probe(usb_dir))
-                        return *p;
-                }
-                break;
-            case SearchDir::Network:
-                if (auto p = probe(kNetworkDir))
-                    return *p;
-                break;
-            case SearchDir::Cifs:
-                if (auto p = probe(compose(root_path_, kCifsDir)))
-                    return *p;
-                break;
-            case SearchDir::CoreDir:
-
-                if (auto p = probe(compose(root_path_, kGamesDir)))
-                    return *p;
-                break;
-            case SearchDir::ConfigDir:
-                if (auto p = probe(compose(root_path_, kConfigDir)))
-                    return *p;
-                break;
-        }
+    for (const SearchDir place : policy.order) {
+        if (auto hit = probe_in(
+                {.base = directory_of(place, root_path_), .rel = rel},
+                policy.case_insensitive
+            ))
+            return *std::move(hit);
     }
     return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
+}
+
+std::optional<std::string> Vfs::find_in(const Leaf& leaf) const {
+    if (leaf.dir.empty() || leaf.name.empty())
+        return std::nullopt;
+    const std::string base = compose(root_path_, leaf.dir);
+    return probe_in({.base = base, .rel = leaf.name}, true);
 }
 
 Ex<std::unique_ptr<IFile>> Vfs::open(std::string_view path, OpenMode mode) const {
@@ -486,7 +490,22 @@ Ex<std::chrono::sys_seconds> StorageProbe::modified(std::string_view path) const
     return std::chrono::floor<std::chrono::seconds>(os::mtime_of(st));
 }
 
+Ex<FileFacts> StorageProbe::facts(std::string_view path) const {
+    const std::string full = compose(card_.root_path(), path);
+    struct ::stat st{};
+    if (::stat(full.c_str(), &st) != 0) {
+        return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
+    }
+    return facts_of(st);
+}
+
+bool StorageProbe::write_protected(std::string_view path) const {
+    const Ex<FileFacts> found = facts(path);
+    return found && !found->owner_may_write;
+}
+
 Ex<std::vector<DirEntry>> Vfs::scan(std::string_view dir, const ScanFilter& f) const {
+    using Kind = os::DirWalk::Kind;
     const std::string full = compose(root_path_, dir);
 
     if (detail::has_nested_zip(full)) {
@@ -501,40 +520,33 @@ Ex<std::vector<DirEntry>> Vfs::scan(std::string_view dir, const ScanFilter& f) c
         return detail::zip_folder_entries(zs.member, listing->members, f);
     }
 
-    ::DIR* d = ::opendir(full.c_str());
-    if (d == nullptr) {
-        const auto e = static_cast<std::uint32_t>(errno);
-        return std::unexpected(Error{Errc::os, ERR_SITE(), e});
-    }
+    auto walk = os::DirWalk::open(full.c_str());
+    if (!walk)
+        return std::unexpected(walk.error());
 
     std::vector<DirEntry> out;
     const detail::BrowseDepth depth = dir.empty() ? detail::BrowseDepth::Root
                                                   : detail::BrowseDepth::Nested;
 
     for (;;) {
-        errno = 0;
-        const ::dirent* de = ::readdir(d);
-        if (de == nullptr) {
-            const int e = errno;
-            if (e != 0) {
-                ::closedir(d);
-                return std::unexpected(Error{Errc::os, ERR_SITE(), static_cast<std::uint32_t>(e)});
-            }
+        const auto entry = walk->next();
+        if (!entry)
+            return std::unexpected(entry.error());
+        if (!*entry)
             break;
-        }
-        const std::string_view name(de->d_name);
+        const auto [name, listed] = **entry;
         if (name == ".")
             continue;
 
         std::optional<detail::EntryKind> kind;
         bool have_st = false;
         struct ::stat st{};
-        if (de->d_type == DT_DIR) {
+        if (listed == Kind::Directory) {
             kind = detail::EntryKind::Dir;
-        } else if (de->d_type == DT_REG) {
+        } else if (listed == Kind::Regular) {
             kind = detail::EntryKind::File;
         }
-        if (de->d_type == DT_LNK || de->d_type == DT_REG || de->d_type == DT_UNKNOWN) {
+        if (listed == Kind::Link || listed == Kind::Regular || listed == Kind::Unknown) {
             std::string child = full;
             child.push_back('/');
             child.append(name);
@@ -564,37 +576,46 @@ Ex<std::vector<DirEntry>> Vfs::scan(std::string_view dir, const ScanFilter& f) c
         }
         out.push_back(std::move(e));
     }
-    ::closedir(d);
 
     std::stable_sort(out.begin(), out.end(), detail::dirent_less);
     return out;
 }
 
-Ex<std::vector<DirEntry>> Vfs::list_names(std::string_view dir) const {
+Ex<std::vector<std::string>> Vfs::names_in(std::string_view dir) const {
     const std::string full = compose(root_path_, dir);
-    ::DIR* d = ::opendir(full.c_str());
-    if (d == nullptr)
-        return std::unexpected(infra::Errno{errno}.refusal(Errc::os, ERR_SITE()));
+    auto walk = os::DirWalk::open(full.c_str());
+    if (!walk)
+        return std::unexpected(walk.error());
 
-    std::vector<DirEntry> out;
+    std::vector<std::string> out;
     for (;;) {
-        errno = 0;
-        const ::dirent* de = ::readdir(d);
-        if (de == nullptr) {
-            const int e = errno;
-            ::closedir(d);
-            if (e != 0)
-                return std::unexpected(infra::Errno{e}.refusal(Errc::os, ERR_SITE()));
+        const auto entry = walk->next();
+        if (!entry)
+            return std::unexpected(entry.error());
+        if (!*entry)
             break;
-        }
-        const std::string_view name(de->d_name);
+        const std::string_view name = (*entry)->name;
         if (name == "." || name == "..")
             continue;
-        DirEntry e;
-        e.name = std::string(name);
+        out.emplace_back(name);
+    }
+    return out;
+}
+
+Ex<std::vector<DirEntry>> Vfs::list_names(std::string_view dir) const {
+    auto names = names_in(dir);
+    if (!names)
+        return std::unexpected(names.error());
+
+    const std::string full = compose(root_path_, dir);
+    std::vector<DirEntry> out;
+    out.reserve(names->size());
+    for (std::string& name : *names) {
         std::string child = full;
         child.push_back('/');
         child.append(name);
+        DirEntry e;
+        e.name = std::move(name);
         struct ::stat st{};
         if (::stat(child.c_str(), &st) == 0) {
             e.is_dir = S_ISDIR(st.st_mode);
@@ -695,9 +716,5 @@ Vfs::Vfs(StorageRoot root, std::string root_path)
       root_path_(std::move(root_path)),
       durable_(root_path_),
       source_(std::make_unique<FilesystemSource>(durable_.counters())) {}
-
-std::string Vfs::composed_(std::string_view path) const {
-    return compose(root_path_, path);
-}
 
 }

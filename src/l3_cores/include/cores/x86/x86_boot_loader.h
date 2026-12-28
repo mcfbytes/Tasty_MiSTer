@@ -4,9 +4,9 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 
+#include "cores/core_folders.h"
 #include "cores/load_ask.h"
 #include "cores/load_plan.h"
 #include "cores/loader.h"
@@ -38,7 +38,9 @@ public:
         {.guest_at = WindowOffset{0xF0000}, .rom = "boot0.rom"},
     });
 
-    X86BootLoader(const svc::Vfs& vfs, std::string_view home) noexcept : vfs_(vfs), home_(home) {}
+    X86BootLoader(const svc::Vfs& vfs, std::string_view home) noexcept : vfs_(vfs) {
+        home_.assign(home);
+    }
 
     [[nodiscard]] Ex<LoadPlan> plan(const LoadAsk& ask, const proto::StatusWord& status) override;
     [[nodiscard]] Ex<void> finish(infra::OptRef<ICoreWindow> window) override;
@@ -50,9 +52,7 @@ public:
 
 private:
     const svc::Vfs& vfs_;
-    std::string_view home_;
-
-    std::array<std::string, kShadow.size()> paths_{};
+    FolderName home_{};
 };
 
 }

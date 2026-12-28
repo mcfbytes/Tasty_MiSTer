@@ -22,6 +22,8 @@ public:
 
     Transition open();
 
+    Transition show(std::string_view path);
+
     infra::Tally refusals() const noexcept {
         TASTY_SEAT_BODY(DocsEntry);
         return refusals_;

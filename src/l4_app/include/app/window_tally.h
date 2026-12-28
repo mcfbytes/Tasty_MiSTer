@@ -17,6 +17,8 @@ class WindowTally final {
 public:
     using Cell = xthread::Telemetry<LoadWindowCounts, SeatTag::Main>;
 
+    explicit WindowTally(Cell& cell) noexcept : cell_(cell) {}
+
     void refused(Errc why) noexcept {
         counts_.refusals.add();
         counts_.refusal = why;
@@ -30,11 +32,9 @@ public:
 
     [[nodiscard]] const LoadWindowCounts& counts() const noexcept { return counts_; }
 
-    [[nodiscard]] const Cell& cell() const noexcept { return cell_; }
-
 private:
     LoadWindowCounts counts_{};
-    Cell cell_{};
+    Cell& cell_;
 };
 
 }

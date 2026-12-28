@@ -7,6 +7,7 @@ namespace mister::cores::atari8 {
 
 enum class RebootPhase : std::uint8_t {
     Rest,
+    Select,
     Mirror,
     ResetHead,
     ResetClear,

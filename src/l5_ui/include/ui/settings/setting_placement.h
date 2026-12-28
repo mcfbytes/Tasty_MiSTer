@@ -78,7 +78,7 @@ inline constexpr std::array<SettingPlacement, svc::kSettingCount> kSettingPlacem
     {.id = K::BootcoreTimeout, .tier = T::More, .widget = Wd::Stepper},
     {.id = K::Font, .tier = T::Expert, .widget = Wd::FilePick},
     {.id = K::FbSize, .tier = T::Expert, .widget = Wd::Choice},
-    {.id = K::FbTerminal, .tier = T::More, .widget = Wd::Toggle},
+    {.id = K::FbTerminal, .tier = T::More, .widget = Wd::Choice},
     {.id = K::OsdTimeout, .tier = T::Everyday, .widget = Wd::Stepper},
     {.id = K::DirectVideo, .tier = T::Expert, .widget = Wd::Choice},
     {.id = K::OsdRotate, .tier = T::More, .widget = Wd::Choice},
@@ -184,6 +184,9 @@ inline constexpr std::array<SettingPlacement, svc::kSettingCount> kSettingPlacem
     {.id = K::HdHighContrast, .tier = T::Everyday, .widget = Wd::Toggle},
     {.id = K::HdReduceTransparency, .tier = T::Everyday, .widget = Wd::Toggle},
     {.id = K::Api, .tier = T::Expert, .widget = Wd::Toggle},
+    {.id = K::ScreenshotInfo, .tier = T::More, .widget = Wd::Toggle},
+    {.id = K::RememberLastCore, .tier = T::More, .widget = Wd::Toggle},
+    {.id = K::DpadThreshold, .tier = T::More, .widget = Wd::Stepper},
 }};
 }
 

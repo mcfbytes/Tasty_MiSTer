@@ -8,7 +8,7 @@
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "ui/build_env.h"
 #include "ui/option_item.h"
 #include "ui/types.h"

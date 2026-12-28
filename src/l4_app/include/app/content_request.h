@@ -16,6 +16,8 @@
 
 namespace mister::app {
 
+enum class RefusalNotice : std::uint8_t { Silent, Browser };
+
 struct ContentRequest {
     TASTY_SEAT_EXEMPT(component);
     PathText path{};
@@ -27,6 +29,7 @@ struct ContentRequest {
 
     UiRequest::Kind asked{};
     CorrelationTag tag{};
+    RefusalNotice notice = RefusalNotice::Silent;
     cores::LoadChoice choice{};
 };
 

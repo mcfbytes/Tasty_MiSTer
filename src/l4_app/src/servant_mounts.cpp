@@ -4,21 +4,22 @@
 #include <string>
 #include <string_view>
 
-#include "app/start_chain.h"
+#include "app/mount_ask.h"
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
 #include "svc/confine_under.h"
+#include "svc/games_home.h"
 
 namespace mister::app {
 
 namespace {
 
-[[nodiscard]] MountQueue::MountAsk servant_ask(
+[[nodiscard]] MountAsk servant_ask(
     proto::SlotIndex slot,
     std::string_view path,
-    MountQueue::MountAsk::Servant kind
+    MountAsk::Servant kind
 ) noexcept {
-    MountQueue::MountAsk ask{
+    MountAsk ask{
         .which = UiRequest::Kind::MountImage,
         .index = slot.io_index(),
         .tag = proto::kUncaused,
@@ -48,7 +49,7 @@ std::string ServantMounts::directory_of(const cores::ControlSlot& row, const Fac
     if (row.root == cores::ControlSlot::Root::SharedFolder && !facts.shared_folder.empty())
         return std::string(facts.shared_folder);
     std::string dir{svc::kGamesPrefix};
-    dir.append(facts.core.view());
+    dir.append(facts.folders.save.view());
     dir.push_back('/');
     dir.append(row.subdir);
     return dir;
@@ -56,7 +57,7 @@ std::string ServantMounts::directory_of(const cores::ControlSlot& row, const Fac
 
 void ServantMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::Host& host) {
     TASTY_SEAT_BODY(ServantMounts);
-    if (facts.core.empty())
+    if (facts.folders.save.empty())
         return;
 
     if (const auto asked = remount_reader_.take_if_changed(remount_))
@@ -85,19 +86,15 @@ bool ServantMounts::step_remount_(const Facts& facts, MountQueue& mounts, MountQ
     if (owed.path.empty())
         return false;
     if (facts.profile.grants.has(cores::Grant::Servants)) {
-        const MountQueue::MountAsk ask = servant_ask(
-            owed.slot,
-            owed.path.view(),
-            MountQueue::MountAsk::Servant::Image
-        );
+        const MountAsk ask = servant_ask(owed.slot, owed.path.view(), MountAsk::Servant::Image);
         if (ask.path.empty())
             return false;
         mounts.on_mount_image(host, ask);
         return true;
     }
-    const std::string home = StartChain::core_home(facts.core.view(), vfs_);
+    const std::string home = svc::find_games_dir(facts.folders.home.view(), vfs_);
     const Ex<std::string> path = svc::ConfineRoot{home}.confine(vfs_, owed.path.view());
-    MountQueue::MountAsk ask{.index = owed.slot.io_index(), .tag = proto::kUncaused};
+    MountAsk ask{.index = owed.slot.io_index(), .tag = proto::kUncaused};
     if (!path || !ask.path.assign(*path)) {
         refused_names_.add();
         return false;
@@ -118,11 +115,7 @@ bool ServantMounts::step_control_(const Facts& facts, MountQueue& mounts, MountQ
         if (row.announce == cores::ControlSlot::Announce::WhenDirectory
             && !vfs_.probe().dir_exists(dir))
             continue;
-        const MountQueue::MountAsk ask = servant_ask(
-            row.slot,
-            dir,
-            MountQueue::MountAsk::Servant::Control
-        );
+        const MountAsk ask = servant_ask(row.slot, dir, MountAsk::Servant::Control);
         if (ask.path.empty())
             continue;
         mounts.on_mount_image(host, ask);
@@ -156,10 +149,10 @@ void ServantMounts::step_repulse_(
     repulse_due_.reset();
     if (!seen_.translated || seen_.data_reads > rule.unread_reads)
         return;
-    const MountQueue::MountAsk ask = servant_ask(
+    const MountAsk ask = servant_ask(
         rule.slot,
         mounts.mounted_path(rule.slot),
-        MountQueue::MountAsk::Servant::Image
+        MountAsk::Servant::Image
     );
     if (ask.path.empty())
         return;

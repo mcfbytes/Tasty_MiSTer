@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <span>
 #include <string_view>
 #include <variant>
 
@@ -14,7 +13,7 @@ namespace mister::svc {
 
 inline constexpr std::size_t kNumIniOptions = 111;
 
-inline constexpr std::size_t kNumExtOptions = 16;
+inline constexpr std::size_t kNumExtOptions = 19;
 
 inline constexpr std::size_t kMaxParseErrors = 4;
 
@@ -75,15 +74,10 @@ struct Option {
     std::string_view name;
     OptionType type;
     OptionShape shape;
-    std::uint16_t offset;
     std::uint16_t length;
 
     bool sentinel_default;
 };
-
-std::span<const Option> option_schema();
-
-std::span<const Option> option_schema_ext();
 
 enum class SectionMatch : std::uint8_t {
     Global,

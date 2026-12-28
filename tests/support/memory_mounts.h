@@ -78,6 +78,8 @@ private:
     std::vector<Blob> blobs_;
     std::vector<Refusal> refusals_;
     infra::OptRef<IIoMeter> meter_{};
+    friend class MemorySource;
+    bool as_root_ = false;
 };
 
 class MemorySource final : public VfsSource {

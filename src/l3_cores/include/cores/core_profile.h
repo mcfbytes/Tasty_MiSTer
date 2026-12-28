@@ -35,6 +35,7 @@
 #include "svc/disk_format_row.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "os/local_time.h"
 
 namespace mister::svc::disc {
 class ISectorProgram;
@@ -97,6 +98,9 @@ enum class CoreKind : std::uint8_t {
     C128,
     AppleII,
     AppleIIgs,
+    Msx,
+    MacPlus,
+    MacQuadra800,
     Count,
 };
 
@@ -138,6 +142,8 @@ struct CoreProfile {
     std::span<const BootAsset> start_assets{};
 
     StartRule start = StartRule::Chain;
+
+    StartPace start_pace = StartPace::Burst;
     std::span<const SignatureRow> signatures;
     svc::BlankSaveSpec blank_save{};
 
@@ -206,9 +212,13 @@ struct CoreProfile {
 
     std::chrono::seconds rtc_refresh{};
 
+    os::ZoneReading rtc_zone = os::ZoneReading::Standard;
+
     proto::FileSize largest_save{};
 
     std::optional<ShareRow> share{};
+
+    std::span<const IoIndex> savestate_media{};
 };
 
 [[nodiscard]] constexpr StartMount start_mount_of(const CoreProfile& p, IoIndex index) {

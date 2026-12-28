@@ -71,7 +71,7 @@ struct BlockCtl {
 
 static_assert(
     std::is_trivially_copyable_v<BlockCtl>
-    && sizeof(BlockCtl) <= 104u
+    && sizeof(BlockCtl) <= 112u
             + kStorageOrderBytes
             + sizeof(infra::OptRef<const BlankSaveSpec>)
             + sizeof(std::span<const DiskFormatRow>)

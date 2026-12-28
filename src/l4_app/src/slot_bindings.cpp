@@ -10,8 +10,7 @@ namespace mister::app {
 static_assert(std::tuple_size_v<svc::SaveSlotBackends> == SaveImageSource::kSlots);
 
 SlotBindings::SlotBindings(const Wiring& g) noexcept
-    : link_(g.link),
-      clock_(g.clock),
+    : clock_(g.clock),
       cheats_(g.cheats),
       advise_site_(g.advise_site),
       log_lane_(g.log_lane.producer()),
@@ -28,7 +27,6 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
       save_src_(vfs_ ? std::make_unique<SaveImageSource>() : nullptr),
       slots_(
           proto::link::BlockSlots::Wiring{
-              .link = link_,
               .source = save_src_ ? infra::OptRef<proto::IImageSource>{*save_src_}
                                   : infra::OptRef<proto::IImageSource>{},
               .clock = infra::OptRef<const os::IClock>{clock_},
@@ -40,7 +38,7 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
 ILinkEncoder::Outcome SlotBindings::on(
     const proto::LinkOp::AnnounceMount& a,
     const LinkOpCtx&,
-    const MountCtx&
+    const MountCtx& mx
 ) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
     const proto::SlotIndex si = a.slot;
@@ -48,7 +46,7 @@ ILinkEncoder::Outcome SlotBindings::on(
         return ILinkEncoder::Outcome::Dropped;
     }
 
-    proto::link::SpiFrame frame{link_};
+    proto::link::SpiFrame frame{mx.wire.port()};
     if (auto r = announce_.flag_form(frame, a.loaded); !r) {
         return ILinkEncoder::Outcome::Dropped;
     }
@@ -121,12 +119,12 @@ ILinkEncoder::Outcome SlotBindings::bind_slot_(
     const proto::PathId path_id = a.path.path();
     if (!a.bracketed) {
         if (a.sends_index && kind != proto::LinkOp::SlotBind::MountCd) {
-            (void)mx.binder.fio_queue().flush();
-            proto::link::SpiFrame frame{link_};
+            (void)mx.wire.flush();
+            proto::link::SpiFrame frame{mx.wire.port()};
             if (auto r = proto::link::DownloadSession::set_index(frame, a.index_word); !r)
                 return ILinkEncoder::Outcome::Dropped;
         }
-        if (auto r = apply_bind_slot_(si, kind, size, path_id, roles); !r) {
+        if (auto r = apply_bind_slot_(mx.wire.port(), si, kind, size, path_id, roles); !r) {
             return ILinkEncoder::Outcome::Dropped;
         }
         return ILinkEncoder::Outcome::Encoded;
@@ -139,11 +137,11 @@ ILinkEncoder::Outcome SlotBindings::bind_slot_(
         return ILinkEncoder::Outcome::Dropped;
 
     proto::FixedBlockRoles bracketed_roles{roles.resolve(slots_.server(si))};
-    auto frame = proto::ImageBracket::open(ctx.core->image_sink(), *staging.save->bracket);
+    auto frame = proto::ImageBracket::open(mx.wire, ctx.core->image_sink(), *staging.save->bracket);
     if (!frame)
         return ILinkEncoder::Outcome::Dropped;
-    const auto bound = apply_bind_slot_(si, kind, size, path_id, bracketed_roles);
-    const auto closed = frame->end();
+    const auto bound = apply_bind_slot_(mx.wire.port(), si, kind, size, path_id, bracketed_roles);
+    const auto closed = frame->end(mx.wire, ctx.core->image_sink());
     if (closed)
         save_bracket_gen_ = save_bracket_gen_.next();
     if (!bound || !closed)
@@ -220,7 +218,7 @@ ILinkEncoder::Outcome SlotBindings::on(
     loaded.kind = TxDigest::Kind::Mount;
     loaded.same_game = a.same_game;
     (void)loaded.path.assign(file->path.view());
-    cheats_.content_loaded(*ctx.core, loaded);
+    cheats_.content_loaded(mx.wire, *ctx.core, loaded);
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -319,6 +317,7 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
 }
 
 [[nodiscard]] Ex<void> SlotBindings::apply_bind_slot(
+    hal::ISpiTransport& link,
     proto::SlotIndex slot,
     proto::LinkOp::SlotBind kind,
     proto::FileSize size,
@@ -326,7 +325,7 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
     proto::IBlockRoles& roles
 ) {
     TASTY_SEAT_BODY(SlotBindings);
-    return apply_bind_slot_(slot, kind, size, path_id, roles);
+    return apply_bind_slot_(link, slot, kind, size, path_id, roles);
 }
 
 [[nodiscard]] Ex<SlotBindings::SaveBind> SlotBindings::bind_save_(
@@ -371,7 +370,7 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
         : infra::OptRef<const svc::BlankSaveSpec>{};
 
     const std::span<const svc::DiskFormatRow> formats = manual && core.has_value()
-        ? cores::disk_formats_of(core->profile(), si.io_index())
+        ? cores::disk_formats_of(core->named_profile(), si.io_index())
         : std::span<const svc::DiskFormatRow>{};
     const bool staged = formats.empty()
         ? storage_life_.stage_backend(si, *backend, save_src_->order(si), blank_spec)
@@ -381,6 +380,8 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
 
     if (servant)
         channel_borrows_ = channel_borrows_.with(si);
+
+    slots_.change_disc(si);
 
     proto::NoBlockRoles none;
     if (!slots_.submit_attach(si, none)) {
@@ -443,9 +444,13 @@ ILinkEncoder::Outcome SlotBindings::perform_bound_mount_(
     }
     Ex<void> r{};
     if (bm.image == proto::FileId{}) {
-        r = core->mount(bm.index, cores::MountedPath{});
+        r = core->mount(mx.wire, bm.index, cores::MountedPath{});
     } else if (image.has_value()) {
-        r = core->mount(bm.index, cores::MountedPath{image->path.view(), image->size_bytes});
+        r = core->mount(
+            mx.wire,
+            bm.index,
+            cores::MountedPath{image->path.view(), image->size_bytes}
+        );
     } else {
         r = std::unexpected(bm.index.block_slot().refusal(Errc::not_found, ERR_SITE()));
     }
@@ -624,7 +629,7 @@ cores::MountState SlotBindings::present_mount_(
     if (!core.has_value())
         return cores::MountState::Failed;
     if (const auto sm = core->slot_mount())
-        return sm->mount_slot(slot, path);
+        return sm->mount_slot(mx.wire, slot, path);
     const auto cd = core->staging_core();
     if (!cd)
         return cores::MountState::Failed;
@@ -636,7 +641,10 @@ cores::MountState SlotBindings::present_mount_(
         if (ready != cores::MountState::Done)
             return ready;
     }
-    return cd->mount_disc(path);
+    const Ex<cores::MountState> got = cd->mount_disc(mx.wire, path);
+    if (!got)
+        mx.tally.last_error = got.error();
+    return got.value_or(cores::MountState::Failed);
 }
 
 void SlotBindings::after_mount_answer_(
@@ -662,6 +670,7 @@ cores::SaveExtent SlotBindings::save_body_(proto::FileSize size_bytes, bool exis
 }
 
 [[nodiscard]] Ex<void> SlotBindings::apply_bind_slot_(
+    hal::ISpiTransport& link,
     proto::SlotIndex slot,
     proto::LinkOp::SlotBind kind,
     proto::FileSize size,
@@ -670,27 +679,29 @@ cores::SaveExtent SlotBindings::save_body_(proto::FileSize size_bytes, bool exis
 ) {
     switch (kind) {
         case proto::LinkOp::SlotBind::Mount:
-            return slots_.mount(slot, size, path_id, roles);
+            return slots_.mount(link, slot, size, path_id, roles);
         case proto::LinkOp::SlotBind::Unmount:
-            return slots_.unmount(slot);
+            return slots_.unmount(link, slot);
         case proto::LinkOp::SlotBind::MountCd:
-            return announce_disc_(slot, size, roles);
+            return announce_disc_(link, slot, size, roles);
         case proto::LinkOp::SlotBind::Announce:
-            return slots_.announce_bare(slot);
+            return slots_.announce_bare(link, slot);
     }
     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), proto::LinkOp::detail(kind)});
 }
 
 [[nodiscard]] Ex<void> SlotBindings::announce_disc_(
+    hal::ISpiTransport& link,
     proto::SlotIndex slot,
     proto::FileSize size,
     proto::IBlockRoles& roles
 ) {
-    proto::link::SpiFrame frame{link_};
+    proto::link::SpiFrame frame{link};
     return announce_.mount_disc(slots_, frame, slot, size, roles);
 }
 
 void SlotBindings::mount_save_channel(
+    hal::ISpiTransport& link,
     cores::ISaveChannel& channel,
     proto::BlockSlotMask poisoned,
     bool remounts_saves,
@@ -705,7 +716,7 @@ void SlotBindings::mount_save_channel(
 
     SaveChannelRoles roles{channel};
     const proto::BlockSlotMask previous = channel_slots_;
-    unmount_save_channel();
+    unmount_save_channel(link);
 
     for (const auto& m : plan->mounts()) {
         if (!m)
@@ -745,6 +756,7 @@ void SlotBindings::mount_save_channel(
 
         slots_.bind_server(si, proto::SlotServer::CoreDescriptor);
         if (auto r = apply_bind_slot_(
+                link,
                 si,
                 proto::LinkOp::SlotBind::Mount,
                 m->size,
@@ -761,7 +773,7 @@ void SlotBindings::mount_save_channel(
     }
 }
 
-void SlotBindings::unmount_save_channel() {
+void SlotBindings::unmount_save_channel(hal::ISpiTransport& link) {
     proto::NoBlockRoles none;
     for (std::uint8_t i = 0; i < proto::kBlockSlots; ++i) {
         const proto::SlotIndex si{i};
@@ -769,6 +781,7 @@ void SlotBindings::unmount_save_channel() {
             continue;
         slots_.bind_server(si, proto::SlotServer::Session);
         if (auto r = apply_bind_slot_(
+                link,
                 si,
                 proto::LinkOp::SlotBind::Unmount,
                 proto::FileSize{},

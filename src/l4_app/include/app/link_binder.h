@@ -16,8 +16,8 @@
 #include "reactor/executive.h"
 #include "hal/fpga_memory.h"
 #include "proto/image_sink.h"
-#include "proto/link/spi_fio_queue.h"
 #include "proto/link/spi_image_sink.h"
+#include "proto/link/wire.h"
 
 namespace mister::cores {
 class Core;
@@ -38,16 +38,13 @@ public:
         reactor::Executive& exec;
         reactor::CoreState& state;
         pcm::PcmRingFeeder& feeder;
-        proto::IFioTenant& tenant;
     };
 
-    LinkBinder(hal::ISpiTransport& link, const Wiring& w) noexcept;
+    explicit LinkBinder(const Wiring& w) noexcept;
 
-    void service_on_caller() noexcept { exec_.service_on_caller(); }
+    void service_on_caller(proto::link::Wire& wire) noexcept { exec_.service_on_caller(wire); }
 
     [[nodiscard]] proto::IImageSink& grant_bulk() noexcept;
-
-    [[nodiscard]] proto::link::SpiFioQueue& fio_queue() noexcept { return fio_queue_; }
 
     [[nodiscard]] ProgressImageSink& file_progress() noexcept { return progress_sink_; }
 
@@ -72,7 +69,6 @@ public:
     [[nodiscard]] infra::Tally fed_refusals() const noexcept { return fed_refusals_; }
 
 private:
-    proto::link::SpiFioQueue fio_queue_;
     proto::link::SpiImageSink spi_sink_;
     ProgressImageSink progress_sink_{spi_sink_};
     pcm::PcmRingFeeder& feeder_;

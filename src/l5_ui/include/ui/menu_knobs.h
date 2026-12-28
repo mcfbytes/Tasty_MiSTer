@@ -17,6 +17,7 @@ struct MenuKnobs {
 
     ViewportPolicy viewport{};
     bool hide_datecode = false;
+    bool remember_last_core = false;
     MenuLockKnobs lock{};
     InfoWindowKnobs info{};
     friend constexpr bool operator==(const MenuKnobs&, const MenuKnobs&) = default;

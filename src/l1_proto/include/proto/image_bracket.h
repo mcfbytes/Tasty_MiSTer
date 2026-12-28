@@ -18,27 +18,38 @@ class ImageBracket {
 
 public:
     [[nodiscard]] static Ex<ImageBracket> open(
+        link::Wire& wire,
         IImageSink& sink,
         WideIoIndex index,
         const SessionParams& params = {}
     );
 
-    ~ImageBracket() {
-        if (open_)
-            (void)sink_->end();
-    }
+    [[nodiscard]] static Ex<void> send(
+        link::Wire& wire,
+        IImageSink& sink,
+        WideIoIndex index,
+        std::span<const std::uint8_t> data,
+        const SessionParams& params = {}
+    );
+
+    ~ImageBracket();
 
     ImageBracket(ImageBracket&& o) noexcept : sink_(o.sink_), open_(o.open_) { o.open_ = false; }
 
     ImageBracket& operator=(ImageBracket&&) = delete;
 
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> data) { return sink_->write(data); }
-
-    [[nodiscard]] Ex<std::size_t> write_taken(std::span<const std::uint8_t> data) {
-        return sink_->write_taken(data);
+    [[nodiscard]] Ex<void> write(link::Wire& wire, std::span<const std::uint8_t> data) {
+        return sink_->write(wire, data);
     }
 
-    [[nodiscard]] Ex<void> end();
+    [[nodiscard]] Ex<std::size_t> write_taken(
+        link::Wire& wire,
+        std::span<const std::uint8_t> data
+    ) {
+        return sink_->write_taken(wire, data);
+    }
+
+    [[nodiscard]] Ex<void> end(link::Wire& wire, IImageSink& sink);
 
     [[nodiscard]] bool active() const noexcept { return open_; }
 

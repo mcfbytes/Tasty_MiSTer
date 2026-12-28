@@ -14,11 +14,19 @@ IdeServant::IdeServant(
     infra::OptRef<proto::link::IReplySource> replies
 ) noexcept
     : replies_(replies),
-      channels_(std::optional<IdeBus>{bus}, vfs, formats, replies) {}
+      vfs_(vfs),
+      channels_(std::optional<IdeBus>{bus}, vfs, formats) {}
 
 MountState IdeServant::bind(proto::DiskUnit unit, std::string_view path) noexcept {
     TASTY_SEAT_BODY(IdeServant);
-    return channels_.bind(unit, path);
+    const MountState bound = channels_.bind(unit, path);
+
+    if (bound == MountState::Done
+        && !path.empty()
+        && vfs_
+        && !vfs_->open(path, svc::OpenMode::Read))
+        return MountState::Failed;
+    return bound;
 }
 
 proto::DiskAct IdeServant::start(
@@ -31,7 +39,7 @@ proto::DiskAct IdeServant::start(
         const infra::OptRef<IdeChannel> channel = channels_.find(at);
         if (!channel)
             continue;
-        const proto::DiskAct act = channel->start(block, bytes);
+        const proto::DiskAct act = channel->start(block, bytes, replies_);
         if (act.kind() == proto::DiskAct::Kind::None)
             continue;
         last_ = at;
@@ -47,7 +55,8 @@ proto::DiskAct IdeServant::resume(std::span<std::byte, proto::kDiskActBytes> byt
         return proto::DiskAct::none();
     const infra::OptRef<IdeChannel> channel = channels_.find(*open_);
 
-    const proto::DiskAct act = channel ? channel->resume(bytes) : proto::DiskAct::none();
+    const proto::DiskAct act = channel ? channel->resume(bytes, {}, replies_)
+                                       : proto::DiskAct::none();
     if (act.kind() == proto::DiskAct::Kind::None)
         open_.reset();
     return act;

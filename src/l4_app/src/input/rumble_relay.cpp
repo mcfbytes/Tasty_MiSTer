@@ -22,9 +22,14 @@ void RumbleRelay::refresh() noexcept {
         const hal::LinkWord held = seen_[p].word;
         seen_[p].pad = now.pads[p];
         seen_[p].word = hal::LinkWord{};
-        if (held != hal::LinkWord{} && now.players.contains(p)) {
+        if (held == hal::LinkWord{})
+            continue;
+        if (now.players.contains(p)) {
             reapplied_.add();
             apply_(p, held);
+        } else {
+
+            (void)out_.rumble(p, proto::user_io::RumbleMotors{});
         }
     }
     if (!players_moved)

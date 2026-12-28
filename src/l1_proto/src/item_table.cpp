@@ -2,7 +2,7 @@
 #include "proto/item_table.h"
 #include "proto/item_rule.h"
 #include "proto/status_bit.h"
-#include "conf_str_detail.h"
+#include "field_scan.h"
 
 #include <cctype>
 #include <limits>

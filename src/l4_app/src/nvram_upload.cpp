@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/nvram_upload.h"
 
+#include <string_view>
+
 #include "app/config_rel.h"
 #include "app/log_clock.h"
 #include "app/save_upload_relay.h"
@@ -16,27 +18,18 @@
 
 namespace mister::app {
 
-NvramUpload::Tally NvramUpload::tally() const noexcept {
-    return Tally{
-        .save_uploads = tally_.save_uploads.sum(infra::Tally{saves_.saved()}),
-        .save_upload_errors = tally_.save_upload_errors.sum(infra::Tally{saves_.failed()})
-                                  .sum(infra::Tally{saves_.wire_faults()})
-                                  .sum(infra::Tally{saves_.liveness_drops()})
-    };
-}
-
 bool NvramUpload::saves_drained() const noexcept {
     return saves_.drained();
 }
 
-bool NvramUpload::settle_step(bool fio_free) {
+bool NvramUpload::settle_step(proto::link::Wire& wire, bool fio_free) {
     TASTY_SEAT_BODY(NvramUpload);
     if (saves_.settled())
         return false;
 
-    if (!fio_free && !saves_.holds_fio())
+    if (!fio_free && !wire.line().uploading())
         return false;
-    saves_.service_rt(proto::FioWordCount{proto::link::SpiFioQueue::kUnbudgeted}, fio_free);
+    saves_.service_rt(wire, proto::FioWordCount{proto::link::SpiFioQueue::kUnbudgeted}, fio_free);
     return true;
 }
 
@@ -44,14 +37,14 @@ namespace {
 
 [[nodiscard]] FixedStr<kConfigRelCap, StrFit::Reject> save_rel(
     const cores::ISaveUpload& up,
-    std::string_view core
+    std::string_view folder
 ) {
     const std::string_view name = up.save_file_name();
     switch (up.save_home()) {
         case cores::SaveHome::ConfigNvram:
             return config_rel("nvram/", name);
         case cores::SaveHome::CoreSaves: {
-            auto rel = core_saves_dir(core);
+            auto rel = core_saves_dir(folder);
             if (rel.empty() || name.empty() || !rel.append(name))
                 rel.clear();
             return rel;
@@ -62,8 +55,11 @@ namespace {
 
 }
 
-Ex<std::size_t> NvramUpload::write_save_upload_(cores::ISaveUpload& up, std::string_view core) {
-    const auto rel = save_rel(up, core);
+Ex<std::size_t> NvramUpload::write_save_upload_(cores::ISaveUpload& up, const SaveCtx& ctx) {
+    const auto rel = save_rel(
+        up,
+        ctx.folder.empty() ? ctx.core->profile().name : ctx.folder.view()
+    );
     if (rel.empty())
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 1});
 
@@ -74,7 +70,7 @@ Ex<std::size_t> NvramUpload::write_save_upload_(cores::ISaveUpload& up, std::str
     return image->size.file_word<std::size_t>();
 }
 
-Ex<std::size_t> NvramUpload::flush_save_upload(const SaveCtx& ctx) {
+Ex<std::size_t> NvramUpload::flush_save_upload(hal::ISpiTransport& link, const SaveCtx& ctx) {
     TASTY_SEAT_BODY(NvramUpload);
     const infra::OptRef<cores::Core> current = ctx.core;
     if (!current)
@@ -91,14 +87,14 @@ Ex<std::size_t> NvramUpload::flush_save_upload(const SaveCtx& ctx) {
     if (up->save_file_name().empty()) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    proto::link::Link link{link_};
-    proto::link::LinkOps ops{link};
+    proto::link::Link probe{link};
+    proto::link::LinkOps ops{probe};
     auto req = ops.read_save_request();
     if (!req)
         return std::unexpected(req.error());
     if (!req->requested())
         return std::size_t{0};
-    return write_save_upload_(*up, current->profile().name);
+    return write_save_upload_(*up, ctx);
 }
 
 bool NvramUpload::save_upload_counted(const SaveCtx& ctx) noexcept {
@@ -127,7 +123,7 @@ Ex<std::size_t> NvramUpload::save_upload_now(const SaveCtx& ctx) {
     if (up->save_file_name().empty()) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    return write_save_upload_(*up, current->profile().name);
+    return write_save_upload_(*up, ctx);
 }
 
 }

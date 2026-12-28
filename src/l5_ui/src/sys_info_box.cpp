@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <ratio>
 #include <string_view>
 
 #include "app/video_pump.h"
@@ -46,15 +45,6 @@ constexpr std::string_view kNoAnswer = "n/a";
 
 constexpr std::uint8_t kTurns = 4;
 constexpr std::uint8_t kFirstBatteryTurn = 2;
-
-using svc::video::FabricTicks;
-
-constexpr float kTicksPerSecond = static_cast<float>(FabricTicks::period::den);
-constexpr float kTicksPerMilli = kTicksPerSecond / static_cast<float>(std::milli::den);
-
-float rate_of(FabricTicks period, float ticks) {
-    return period == FabricTicks::zero() ? 0.f : ticks / static_cast<float>(period.count());
-}
 
 std::string rule(std::string_view left, std::string_view right) {
     std::string out{left};
@@ -106,25 +96,13 @@ std::string mode_line(
 }
 
 std::string core_line(const app::VideoModes& m) {
-    return mode_line(
-        m.core,
-        m.interlaced,
-        static_cast<double>(rate_of(m.line, kTicksPerMilli)),
-        "KHz",
-        rate_of(m.frame, kTicksPerSecond)
-    );
+    return mode_line(m.core, m.interlaced, static_cast<double>(m.line_khz()), "KHz", m.frame_hz());
 }
 
 std::string output_line(const app::VideoModes& m) {
     if (m.output == svc::Resolution{})
         return {};
-    return mode_line(
-        m.output,
-        false,
-        m.clock ? m.clock->mhz() : 0.0,
-        "MHz",
-        rate_of(m.output_frame, kTicksPerSecond)
-    );
+    return mode_line(m.output, false, m.clock ? m.clock->mhz() : 0.0, "MHz", m.output_hz());
 }
 
 std::string charge_line(const os::SmartBattery& b) {

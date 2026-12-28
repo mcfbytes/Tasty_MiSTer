@@ -7,7 +7,9 @@
 #include <string>
 #include <string_view>
 
+#include "app/autosave_knobs.h"
 #include "app/board_ops.h"
+#include "app/idle_knobs.h"
 #include "app/ini_cell.h"
 #include "app/ini_parse.h"
 #include "app/ini_problems.h"
@@ -52,9 +54,20 @@ public:
         infra::OptRef<const launcher::LauncherProfile> launcher{};
     };
 
+    struct Cells {
+
+        xthread::Telemetry<std::uint8_t, SeatTag::Main> direct_video{};
+        IdleKnobsCell idle{};
+
+        AutosaveKnobsCell autosave{};
+
+        SettingsViewCell settings_view{};
+    };
+
     struct Outputs {
         VideoIniCell& video_ini;
         IniProblemsCell& problems;
+        Cells& cells;
 
         infra::OptRef<svc::input::InputRulesCell> input_rules{};
     };
@@ -71,6 +84,7 @@ public:
           ini_cell_(ini_cell),
           video_ini_cell_(out.video_ini),
           ini_problems_cell_(out.problems),
+          cells_(out.cells),
           input_rules_cell_(out.input_rules),
           vfs_(vfs),
           sleeper_(sleeper),
@@ -93,21 +107,8 @@ public:
 
     [[nodiscard]] const std::string& boot_handoff() const noexcept { return boot_handoff_; }
 
-    [[nodiscard]] const xthread::Telemetry<std::uint8_t, SeatTag::Main>&
-    direct_video_cell() const noexcept {
-        return dv_cell_;
-    }
-
-    [[nodiscard]] const IdleKnobsCell& idle_cell() const noexcept { return idle_cell_; }
-
-    [[nodiscard]] const AutosaveKnobsCell& autosave_cell() const noexcept { return autosave_cell_; }
-
     [[nodiscard]] StdoutRouter::Sink saved_stdout_sink() const noexcept {
         return StdoutRouter::sink_for(saved_.debug_ini());
-    }
-
-    [[nodiscard]] const SettingsViewCell& settings_view_cell() const noexcept {
-        return settings_view_cell_;
     }
 
     [[nodiscard]] svc::IniStamp parsed_stamp() const noexcept { return doc_.stamp(); }
@@ -156,16 +157,13 @@ private:
     IniCell& ini_cell_;
     VideoIniCell& video_ini_cell_;
     IniProblemsCell& ini_problems_cell_;
+    Cells& cells_;
     infra::OptRef<svc::input::InputRulesCell> input_rules_cell_;
     const svc::Vfs& vfs_;
     infra::OptRef<ISleeper> sleeper_;
     infra::OptRef<hal::IBootHandoff> handoff_;
     bool replay_ = false;
     bool strict_ = false;
-    xthread::Telemetry<std::uint8_t, SeatTag::Main> dv_cell_{};
-    IdleKnobsCell idle_cell_{};
-    AutosaveKnobsCell autosave_cell_{};
-    SettingsViewCell settings_view_cell_{};
     TrialOverlay overlay_{};
     proto::ConfSwitches in_force_conf_{};
 

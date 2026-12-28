@@ -19,7 +19,6 @@
 #include "hal/thread_map.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
-#include "reactor/notifier.h"
 #include "seat_set.h"
 
 namespace mister::fw {
@@ -42,7 +41,7 @@ std::unique_ptr<hal::IFbScanout> DeviceBlock::choose_scanout(
     const BootParts& plat,
     app::VideoPump& video,
     const app::IOutputGeometry& output,
-    xthread::WakeFlag& main_wake,
+    xthread::WakeRef<SeatTag::Main> main_wake,
     OpenVerdict& verdict
 ) {
     const infra::OptRef<const hal::ScanoutLimits> limits = plat.video.scanout.limits();
@@ -75,6 +74,9 @@ std::unique_ptr<reactor::FrameClock> DeviceBlock::open_frame_clock(
 
 namespace {
 
+constexpr proto::DiskProtocol kFloppyBays = proto::DiskProtocol::AmigaFloppy;
+constexpr proto::DiskProtocol kDiscDrives = proto::DiskProtocol::AmigaCd;
+
 DiskActCounters act_counters_of(app::DiskRelays& relays, proto::DiskProtocol protocol) noexcept {
     const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
     if (!relay)
@@ -95,6 +97,16 @@ infra::OptRef<const app::CaptureTallyCell> captures_of(
     return infra::OptRef<const app::CaptureTallyCell>{relay->capture_tally_cell()};
 }
 
+infra::OptRef<const app::DiskNoticeCell> notices_of(
+    app::DiskRelays& relays,
+    proto::DiskProtocol protocol
+) noexcept {
+    const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
+    if (!relay)
+        return {};
+    return infra::OptRef<const app::DiskNoticeCell>{relay->notice_cell()};
+}
+
 CdSources cd_sources_of(app::DiskRelays& relays, proto::DiskProtocol protocol) noexcept {
     const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
     if (!relay)
@@ -109,22 +121,22 @@ CdSources cd_sources_of(app::DiskRelays& relays, proto::DiskProtocol protocol) n
 }
 
 DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexcept {
-    const app::SessionOwner::Diagnostics diag = owner_.diagnostics();
+    const app::OwnerCells& owner = wires_.device.owner_cells_;
     return DiagSampler::DeviceCells{
-        .mgl_row0 = diag.tally.mgl_row0,
-        .window_counts = diag.windows,
-        .bay_counts = owner_.core_builder().counts_cell(),
+        .mgl_row0 = owner.counts.mgl_row0,
+        .window_counts = owner.windows,
+        .bay_counts = owner.bay_counts,
         .diag = wires_.device.diag_counters,
         .diag_ask = infra::OptRef<xthread::Telemetry<std::uint32_t, SeatTag::Diag>>{wires_.device
                                                                                         .diag_ask_},
         .ladder = infra::OptRef<const app::LadderStateCell>{wires_.device.ladder_cell_},
         .sess =
-            {.pause_expiries = diag.pause_expiries,
-             .recover_polls = diag.recover_polls,
-             .save_write_failures = diag.tally.save_write_failures,
-             .fallbacks = diag.fallbacks,
-             .ini_write_failures = diag.tally.settings_write_failed},
-        .doorbell = diag.doorbell,
+            {.pause_expiries = owner.counts.pause_expiries,
+             .recover_polls = owner.counts.recover_polls,
+             .save_write_failures = owner.counts.save_write_failures,
+             .fallbacks = owner.counts.fallbacks,
+             .ini_write_failures = owner.counts.settings_write_failed},
+        .doorbell = owner.counts.doorbell,
         .round_timing = plat.round_timer.cell(),
         .round_traces = plat.round_timer.traces(),
 
@@ -141,14 +153,11 @@ DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexce
         .pad_lease = infra::OptRef<const app::PadLeaseCell>{wires_.device.pad_lease_},
         .main_log = infra::OptRef<app::MainLogLane>{wires_.device.main_log_lane_},
         .carriers =
-            {.floppy = act_counters_of(
-                 wires_.device.disk_relays_,
-                 proto::DiskProtocol::AmigaFloppy
-             ),
+            {.floppy = act_counters_of(wires_.device.disk_relays_, kFloppyBays),
              .ide = act_counters_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide),
-             .stage = infra::OptRef<const app::StageRouteCell>{diag.stage_route},
+             .stage = infra::OptRef<const app::StageRouteCell>{owner.stage_route},
              .captures = captures_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide)},
-        .cd_drives = cd_sources_of(wires_.device.disk_relays_, proto::DiskProtocol::AmigaCd),
+        .cd_drives = cd_sources_of(wires_.device.disk_relays_, kDiscDrives),
     };
 }
 
@@ -164,6 +173,8 @@ DiagSampler::Services DeviceBlock::diag_services() noexcept {
             : infra::OptRef<const app::input::InputSample>{},
         .input_build = input_opened ? infra::OptRef<app::input::InputBuild>{in.build}
                                     : infra::OptRef<app::input::InputBuild>{},
+        .pad_lights = input_opened ? infra::OptRef<app::input::PadLights>{in.pad_lights}
+                                   : infra::OptRef<app::input::PadLights>{},
         .prefetch = disc_io_.prefetch_open()
             ? infra::OptRef<const svc::disc::ChdPrefetch>{disc_io_.prefetch()}
             : infra::OptRef<const svc::disc::ChdPrefetch>{},
@@ -233,6 +244,7 @@ DeviceBlock::DeviceBlock(
           .hotplug = ground_.wakes.hotplug,
           .input_ctrl = ground_.wakes.input_ctrl,
           .input_wake = ground_.wakes.input_wake,
+          .stops = ground_.stops,
           .disk_activity = ground_.wakes.disk_activity,
           .router = link_router_,
           .input_rx = wires_.device.input_rx_,
@@ -262,6 +274,7 @@ DeviceBlock::DeviceBlock(
               .replies = link_router_,
               .video_ini = wires_.device.video_ini_cell_,
               .core_mode = wires_.device.core_mode_cell_,
+              .cells = wires_.device.video_cells_,
               .pixel_pll = plat.pixel_pll,
               .pixel_clock = plat.pixel_clock_reach,
               .writes = infra::OptRef<app::recents::UiWriteLane>{wires_.device.ui_writes_},
@@ -284,6 +297,7 @@ DeviceBlock::DeviceBlock(
               .wires = wires_.disc,
               .clock = ground_.clock,
               .io_wake = ground_.wakes.io_wake,
+              .stops = ground_.stops,
               .io_pause = wires_.pauses.io(),
               .prefetch_pause = wires_.pauses.prefetch(),
               .input_ctrl = ground_.wakes.input_ctrl,
@@ -304,7 +318,7 @@ DeviceBlock::DeviceBlock(
           },
           ground_.verdict
       },
-      capture_{plat, video_pump_.geometry_cell(), wires_.capture, ground_.verdict},
+      capture_{plat, wires_.device.video_cells_.geometry, wires_.capture, ground_.verdict},
       surface_{
           wires_.device.osd_grant_,
           wires_.device.osd_route_,
@@ -337,6 +351,7 @@ DeviceBlock::DeviceBlock(
               .save_load_cell = wires_.device.save_load,
               .file_tx_level_cell = wires_.device.file_tx_level,
               .session_level_cell = wires_.device.session_level,
+              .cells = wires_.device.link_cells_,
               .ui_inbox = wires_.device.ui_inbox_,
               .input_inbox = input_.parts().inbox,
               .router = link_router_,
@@ -357,7 +372,6 @@ DeviceBlock::DeviceBlock(
               .vfs = infra::OptRef<const svc::Vfs>{plat.vfs},
               .uart_handoffs = uart_handoffs_,
               .doorbells = plat.doorbells,
-              .ocram_run = plat.ocram_run,
               .board_link = infra::OptRef<hal::IBoardLink>{plat.link},
               .fpga_mem = plat.fpga_mem,
               .aperture_node = plat.aperture_node,
@@ -377,13 +391,22 @@ DeviceBlock::DeviceBlock(
               .save_copy = infra::OptRef<const cores::SaveCopyCell>{wires_.device.save_copy_},
               .services = services_(),
               .osd_mask_cell = infra::OptRef<app::OsdMaskCell>{wires_.device.osd_mask_cell_},
+              .wheel_players = infra::OptRef<
+                  const app::input::WheelPlayersCell>{input_.parts().wheel_players},
           }
               .parts()
       },
       bitstream_{plat.programmer, plat.bridges, plat.vfs, plat.program_chunk},
       window_map_{plat.aperture_node},
       ui_window_map_{plat.aperture_node},
-      nic_{plat.regions, ground_.wakes.nic_wake, wires_.pauses.nic(), wires_.nic, ground_.verdict},
+      nic_{
+          plat.regions,
+          ground_.wakes.nic_wake,
+          ground_.stops,
+          wires_.pauses.nic(),
+          wires_.nic,
+          ground_.verdict
+      },
       owner_{
           wires_.device.switch_park_,
           app::OwnerBorrows{
@@ -394,6 +417,7 @@ DeviceBlock::DeviceBlock(
               .main_doorbells = main_doorbell_set_(),
               .io_wake = ground_.wakes.io_wake,
               .pauses = wires.pauses,
+              .cells = wires_.device.owner_cells_,
 
               .ops = {.reset = infra::OptRef<app::IBoardReset>{board_reset_}},
               .boot_handoff = plat.programmer.boot_handoff(),
@@ -445,12 +469,15 @@ DeviceBlock::DeviceBlock(
               .nic = nic_.inbox(),
               .log_lane = wires_.device.main_log_lane_,
               .companion_binds = pcm_.parts().host.binds(),
+              .servant_settled = pcm_.parts().host.settled(),
+              .save_owners = pcm_.parts().host.save_owners(),
               .services_view = wires_.device.services_view,
               .slot_occupancy = wires_.device.slot_occupancy,
               .bootcore = wires_.device.bootcore_cell_,
               .display_id = wires_.device.display_id_cell_,
               .load_choice = wires_.device.load_choice,
               .uart_view = wires_.device.uart_view,
+              .manifest = wires_.device.manifest,
               .input_rules = wires_.device.input_rules_,
               .held_keys = infra::OptRef<const app::input::HeldKeysCell>{wires_.input.held_keys_},
               .bay = wires_.device.bay_,
@@ -461,7 +488,7 @@ DeviceBlock::DeviceBlock(
                       .grant = wires_.device.sector_grant_,
                       .route = wires_.device.sector_route_,
                       .lease = wires_.device.sector_lease_,
-                      .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake}
+                      .wake = ground_.wakes.io_wake
                   },
               .osds = app::CoreBuilder::
                   OsdCells{.grant = wires_.device.osd_grant_, .lease = wires_.device.osd_lease_},
@@ -470,24 +497,21 @@ DeviceBlock::DeviceBlock(
                       .grant = wires_.device.sys_grant_,
                       .route = wires_.device.sys_route_,
                       .lease = wires_.device.sys_lease_,
-                      .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.io_wake}
+                      .wake = ground_.wakes.io_wake
                   },
               .pads =
                   app::CoreBuilder::PadCells{
                       .grant = wires_.device.pad_grant_,
                       .lease = wires_.device.pad_lease_,
-                      .wake = infra::OptRef<xthread::WakeFlag>{ground_.wakes.input_ctrl}
+                      .wake = ground_.wakes.input_ctrl
                   }
           }.link()
       },
       frame_counter_{app::CoreFrameCounter::Wiring{
-          .link = plat.link,
           .clock = ground_.clock,
           .demand = infra::OptRef<const app::FrameDemandCell>{wires_.device.frame_demand_},
           .out = infra::OptRef<app::CoreFrameCell>{wires_.device.core_frames_}
       }} {
-
-    static_assert(svc::IoMain::kMaxCoworkers >= 13);
 
     const app::RunPolicy& policy = front.policy;
     video_pump_.apply_run_policy(policy);
@@ -509,6 +533,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .ui_writes = wires_.device.ui_writes_,
              .doc_reads = wires_.device.doc_reads_,
              .ui_inbox = wires_.device.ui_inbox_,
+             .ui_requests = wires_.device.owner_cells_.ui_requests,
              .video = video_pump_,
              .scanout = *scanout_,
              .output = output_geometry(),
@@ -537,9 +562,13 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .bootcore = wires_.device.bootcore_cell_,
              .load_choice = wires_.device.load_choice,
              .uart_view = wires_.device.uart_view,
+             .manifest = wires_.device.manifest,
              .diag_counters = wires_.device.diag_counters},
         .cells =
-            {.config = wires_.device.config_cell_,
+            {.video = wires_.device.video_cells_,
+             .link = wires_.device.link_cells_,
+             .owner = wires_.device.owner_cells_,
+             .config = wires_.device.config_cell_,
              .conf_str = wires_.device.conf_str_cell_,
              .cheat_blob = wires_.device.cheat_blob_,
              .cheat_catalog = wires_.device.cheat_catalog_,
@@ -555,8 +584,12 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .ini_problems = wires_.device.ini_problems_cell_,
              .disk_activity = ground_.wakes.disk_activity,
              .menu_focus = wires_.device.menu_focus_cell_,
-             .info_notices = wires_.device.info_notices_},
-        .session = {.link = session_, .owner = owner_},
+             .info_notices = wires_.device.info_notices_,
+             .disk_notices = notices_of(wires_.device.disk_relays_, kFloppyBays),
+             .cart_notices = pcm_.parts().mailbox.notice_cell(),
+             .tape = pcm_.parts().mailbox.tape_cell(),
+             .cd_tally = cd_sources_of(wires_.device.disk_relays_, kDiscDrives).drive},
+        .session = {.owner = owner_},
     };
 }
 

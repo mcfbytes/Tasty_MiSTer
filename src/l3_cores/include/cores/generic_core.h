@@ -33,7 +33,7 @@ public:
     proto::FioIndexByte last_index() const noexcept { return stream_.last_index(); }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
     proto::FileSize on_last_tx_bytes() const noexcept override { return tx_bytes_of(stream_); }
 
@@ -43,7 +43,11 @@ private:
         return infra::OptRef<IStreamLoad>{stream_};
     }
 
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     StreamLoadHost stream_;
 };

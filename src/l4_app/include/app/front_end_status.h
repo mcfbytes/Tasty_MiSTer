@@ -10,4 +10,8 @@ inline constexpr proto::BitField kFrontEndBgField{.start = proto::StatusBit{1}, 
 
 inline constexpr proto::BitField kFrontEndPalField{.start = proto::StatusBit{4}, .width = 1};
 
+inline constexpr proto::BitField kFrontEndConsoleField{.start = proto::StatusBit{5}, .width = 4};
+
+inline constexpr proto::FieldValue kFrontEndConsoleShown{0xB};
+
 }

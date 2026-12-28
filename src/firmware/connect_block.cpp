@@ -19,7 +19,8 @@ namespace mister::fw {
 ConnectBlock::ConnectBlock(
     const ConnectPaths& paths,
     ConnectBlockWires& wires,
-    xthread::WakeFlag& connect_wake,
+    xthread::WakeRef<SeatTag::Connect> connect_wake,
+    SeatStops& stops,
     const app::input::BtIdleCell& bt_idle,
     OpenVerdict& verdict
 ) noexcept
@@ -29,7 +30,7 @@ ConnectBlock::ConnectBlock(
       paths_(paths) {
     if (auto set = os::EpollSet::create(); !set) {
         verdict.refuse("T-CONNECT: EpollSet::create", set.error());
-    } else if (auto fds = xthread::ParkFds::create(connect_wake); !fds) {
+    } else if (auto fds = stops.open(connect_wake); !fds) {
         verdict.refuse("T-CONNECT: ParkFds::create", fds.error());
     } else {
         epoll_.emplace(std::move(*set));

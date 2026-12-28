@@ -6,7 +6,7 @@
 
 namespace mister::proto::link {
 
-std::optional<OsdMask> SpiOsdMaskDecoder::service() noexcept {
+std::optional<OsdMask> SpiOsdMaskDecoder::service(hal::ISpiTransport& link) noexcept {
     if (!active()) {
         div_ = 0;
         return std::nullopt;
@@ -19,12 +19,12 @@ std::optional<OsdMask> SpiOsdMaskDecoder::service() noexcept {
 
     OsdMask m{};
     {
-        hal::Selected cs(link_, hal::ChipSelect::Io);
-        if (auto r = link_.transfer(word(UioOp::GetOsdMask)); !r) {
+        hal::Selected cs(link, hal::ChipSelect::Io);
+        if (auto r = link.transfer(word(UioOp::GetOsdMask)); !r) {
             errors_.add();
             return std::nullopt;
         }
-        auto w = link_.transfer(hal::LinkWord{0});
+        auto w = link.transfer(hal::LinkWord{0});
         if (!w) {
             errors_.add();
             return std::nullopt;

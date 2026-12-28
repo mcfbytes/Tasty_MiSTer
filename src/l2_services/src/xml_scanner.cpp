@@ -5,6 +5,8 @@
 #include <limits>
 #include <string_view>
 
+#include "svc/xml_space.h"
+
 namespace mister::svc::xml {
 
 namespace {

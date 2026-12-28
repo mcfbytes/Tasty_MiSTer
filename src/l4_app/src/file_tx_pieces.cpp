@@ -11,6 +11,7 @@
 #include "cores/progress.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "proto/bit_field.h"
 
 namespace mister::app {
 
@@ -158,14 +159,17 @@ FileTxPieces::Pass FileTxPieces::step(
 
     if (last && !facts_sent_ && loader_ != nullptr && !loader_->facts().empty()) {
 
-        const auto sent = inbox.push_load_facts(loader_->facts(), path_.view());
+        const auto sent = inbox.push_load_facts(
+            loader_->facts(),
+            {.image = path_.view(), .save = loader_->facts_save()}
+        );
         if (!sent)
             return sent.error().code == Errc::would_block ? Pass::Waiting : fail_(inbox);
         facts_sent_ = true;
     }
 
     const RestPlace rest = n.empty() ? RestPlace::at_end(total_, sent_) : RestPlace{};
-    const svc::Crc32 crc = last ? crc_.value_or(key_.value()) : svc::Crc32{};
+    const svc::Crc32 crc = last ? file_key_() : svc::Crc32{};
 
     staged_->ext = infra::extension(path_.view());
     staged_->path = path_.view();
@@ -240,6 +244,11 @@ bool FileTxPieces::wants_pass(
 ) const noexcept {
     TASTY_SEAT_BODY(FileTxPieces);
 
+    if (swap_ && swap_step_ == SwapStep::PulseOff)
+        return false;
+    if (swap_ || owed_end_)
+        return inbox.ring().size() < proto::kLinkTxCapacity;
+
     if (off_link_ && *off_link_)
         return !lane_waiting_;
     return ready(inbox, level);
@@ -247,6 +256,75 @@ bool FileTxPieces::wants_pass(
 
 Rung::Pass FileTxPieces::step(const RungEdges& edges, cores::ILadderHost& owner) {
     TASTY_SEAT_BODY(FileTxPieces);
+    if (owed_end_)
+        return release_(edges.inbox, *owed_end_);
+    if (swap_)
+        return step_swap_(edges);
+    const Pass pass = stream_(edges, owner);
+    if (held_ && (pass == Pass::Done || pass == Pass::Failed))
+        return release_(edges.inbox, pass);
+    return pass;
+}
+
+Rung::Pass FileTxPieces::step_swap_(const RungEdges& edges) {
+    const auto write = [&edges](proto::BitField field, bool on) {
+        return edges.inbox.push(
+            proto::LinkOp::WriteStatus{.field = field, .value = proto::FieldValue::flag(on)}
+        );
+    };
+    switch (swap_step_) {
+        case SwapStep::Facts: {
+            const auto sent = edges.inbox.push_load_facts(
+                swap_->facts,
+                {.image = swap_->image, .save = swap_->save},
+                proto::LinkOp::LoadFacts::Mount::Now
+            );
+            if (!sent)
+                return sent.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
+            if (swap_->reload) {
+                swap_step_ = SwapStep::PulseOn;
+            } else {
+                swap_.reset();
+            }
+            return Pass::Stepped;
+        }
+        case SwapStep::PulseOn:
+            if (!write(*swap_->reload, true))
+                return Pass::Waiting;
+            pulse_due_ = os::Deadline::in(edges.clock, swap_->pulse);
+            swap_step_ = SwapStep::PulseOff;
+            return Pass::Stepped;
+        case SwapStep::PulseOff:
+            if (!pulse_due_.expired(edges.clock) || !write(*swap_->reload, false))
+                return Pass::Waiting;
+            swap_step_ = SwapStep::Hold;
+            return Pass::Stepped;
+        case SwapStep::Hold:
+            if (!write(proto::kResetField, true))
+                return Pass::Waiting;
+            held_ = true;
+            swap_.reset();
+            return Pass::Stepped;
+    }
+    return Pass::Failed;
+}
+
+Rung::Pass FileTxPieces::release_(LinkTxChannel<SeatTag::Main>& inbox, Rung::Pass end) {
+    if (!inbox.push(
+            proto::LinkOp::WriteStatus{
+                .field = proto::kResetField,
+                .value = proto::FieldValue::flag(false)
+            }
+        )) {
+        owed_end_ = end;
+        return Pass::Waiting;
+    }
+    owed_end_.reset();
+    held_ = false;
+    return end;
+}
+
+Rung::Pass FileTxPieces::stream_(const RungEdges& edges, cores::ILadderHost& owner) {
 
     if (!off_link_)
         off_link_ = !resumed() && edges.lane && edges.lane->granted();
@@ -356,7 +434,7 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 return park(OcramLaneWriter::Wait::Played);
 
             lane.close_window();
-            const svc::Crc32 crc = key_.value();
+            const svc::Crc32 crc = file_key_();
             auto id = edges.inbox.intern_file_path(path_.view(), total_, crc, 0, stamp_.edge);
             if (!id)
                 return id.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
@@ -439,7 +517,10 @@ FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
             return Pass::Waiting;
         }
         if (!facts_sent_ && loader_ != nullptr && !loader_->facts().empty()) {
-            const auto sent = edges.inbox.push_load_facts(loader_->facts(), path_.view());
+            const auto sent = edges.inbox.push_load_facts(
+                loader_->facts(),
+                {.image = path_.view(), .save = loader_->facts_save()}
+            );
             if (!sent)
                 return sent.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
             facts_sent_ = true;

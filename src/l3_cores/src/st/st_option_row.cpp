@@ -233,6 +233,7 @@ const StOptionRow& StOptionRow::of(StOption o) noexcept {
         case StOption::Chipset:
         case StOption::Screen:
         case StOption::Mono60:
+        case StOption::Border:
         case StOption::Scale:
         case StOption::Scanlines:
         case StOption::Dongle:

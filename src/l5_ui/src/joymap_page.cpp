@@ -16,13 +16,12 @@
 
 #include "app/identity_latch.h"
 #include "app/hd/page_description.h"
-#include "app/recents/ui_write_lane.h"
-#include "app/recents/verdict_sinks.h"
+#include "app/input_map_files.h"
+#include "app/map_sources.h"
 #include "infra/endian.h"
 #include "os/clock.h"
 #include "svc/input/button_map.h"
 #include "svc/input/device_identity.h"
-#include "svc/input/map_store.h"
 #include "ui/draw_classic.h"
 #include "ui/engine_map_docs.h"
 #include "ui/navigator.h"
@@ -250,7 +249,6 @@ JoyMapPage::JoyMapPage(Spec spec)
     TASTY_SEAT_BODY(JoyMapPage);
     offers_alt_ = scope_ == MapScope::Core;
     prompts_ = scope_ == MapScope::System ? menu_core_prompts() : asked_core_prompts(spec_.j_names);
-    wizard_.begin(svc::input::DeviceIdentity{}, svc::input::MapKind::Joystick);
     if (!spec_.ends || prompts_.empty()) {
         done_ = true;
         refusals_.add();
@@ -484,7 +482,6 @@ bool JoyMapPage::testing_() const noexcept {
 bool JoyMapPage::lock_to_(const app::input::CaptureHit& hit, const PageContext& ctx) {
     if (!lock_) {
         lock_ = hit;
-        wizard_.on_device(hit.identity());
 
         if (testing_()) {
             blob_ = load_joymap(hit, {}, ctx.files).value_or(JoyMapBlob{});
@@ -502,8 +499,6 @@ Transition JoyMapPage::go_to_(std::size_t next) {
     cur_ = next;
     if (cur_ >= prompts_.size())
         return end_pass_();
-    if (lock_)
-        rebegin();
     arm_next();
     return Transition{};
 }
@@ -623,11 +618,8 @@ Transition JoyMapPage::on_menu_(const app::input::CaptureHit& hit, const PageCon
 Transition JoyMapPage::finish(bool save) {
     disarm();
     done_ = true;
-    if (!save) {
-        wizard_.cancel();
-        return Transition::pop();
-    }
-    store_();
+    if (save)
+        store_();
     return Transition::pop();
 }
 
@@ -646,7 +638,6 @@ bool JoyMapPage::take_user_hold(UserHold hold) {
     if (reset_ != Reset::Held)
         return false;
     disarm();
-    wizard_.cancel();
     if (!spec_.writes || !forget_joymap(*lock_, spec_.core, *spec_.writes))
         refusals_.add();
     reset_ = Reset::Done;
@@ -748,26 +739,14 @@ Transition JoyMapPage::on_tick(PageContext& ctx) {
         arm_next();
         return Transition{};
     }
-    wizard_.on_button(hit.code);
 
-    if (!wizard_advance_into(svc::input::MappingWizard::Step::Confirm)
-        || !wizard_advance_into(svc::input::MappingWizard::Step::Persist)) {
+    if (hit.code.is_unset()) {
         refusals_.add();
-        rebegin();
         arm_next();
         return Transition{};
     }
     record(prompts_[cur_], hit);
     return go_to_(cur_ + 1);
-}
-
-bool JoyMapPage::wizard_advance_into(svc::input::MappingWizard::Step want) {
-    const auto step = wizard_.advance();
-    return step && *step == want;
-}
-
-void JoyMapPage::rebegin() {
-    wizard_.begin(lock_->identity(), svc::input::MapKind::Joystick);
 }
 
 template <class Visit>
@@ -981,14 +960,8 @@ bool persist_joymap(
     map.kind = svc::input::MapKind::Joystick;
     map.blob.resize(words.size() * sizeof(std::uint32_t));
     infra::store_le_run<std::uint32_t>(words, std::span<std::byte>{map.blob});
-    const auto encoded = svc::input::MapStore::encode(core, lock.identity(), map, lock.mod);
 
-    return encoded
-        && writes.arm(
-            app::recents::UiWriteLane::Target{.rel = encoded->rel, .retire = encoded->retire},
-            encoded->bytes,
-            app::recents::VerdictSink::Maps
-        );
+    return app::arm_input_map(map, core, lock.identity(), writes, lock.mod);
 }
 
 std::optional<JoyMapBlob> load_joymap(
@@ -998,7 +971,16 @@ std::optional<JoyMapBlob> load_joymap(
 ) {
     if (lock.id_clipped)
         return std::nullopt;
-    const auto loaded = svc::input::MapStore{files}.load_joy_words(core, lock.identity(), lock.mod);
+    const std::optional<svc::input::ButtonMap> map = app::read_input_map(
+        svc::input::MapKind::Joystick,
+        core,
+        lock.identity(),
+        app::MapSources{.files = infra::OptRef<const svc::Vfs>{files}},
+        lock.mod
+    );
+    if (!map)
+        return std::nullopt;
+    const auto loaded = map->words();
     if (!loaded)
         return std::nullopt;
     static_assert(svc::kJoyWords == JoyMapBlob::kWords, "a map file is one blob");

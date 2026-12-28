@@ -8,7 +8,7 @@
 
 namespace mister::app::input {
 
-void InputEmit::on_rt_round(bool tick, CoreEdgeSeq core_edge_seq, bool live) {
+void InputEmit::on_rt_round(hal::ISpiTransport& link, Round round, CoreEdgeSeq core_edge_seq) {
 
     TASTY_SEAT_BODY(InputEmit);
     n_rt_rounds_.add(1);
@@ -18,10 +18,10 @@ void InputEmit::on_rt_round(bool tick, CoreEdgeSeq core_edge_seq, bool live) {
         ps2_.forget();
     }
 
-    if (live) {
-        if (tick)
-            ps2_.probe();
-        ps2_.service();
+    if (round.live) {
+        if (round.tick && !round.front_end)
+            ps2_.probe(link);
+        ps2_.service(link);
     }
     counts_cell_.publish(counts());
 }

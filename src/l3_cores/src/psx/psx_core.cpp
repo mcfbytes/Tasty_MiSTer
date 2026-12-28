@@ -15,22 +15,22 @@
 #include "infra/prelude.h"
 #include "proto/image_bracket.h"
 #include "proto/image_sink.h"
+#include "proto/link/wire.h"
 #include "svc/disc/toc_frame.h"
 
 namespace mister::cores::psx {
 
-Ex<void> PsxCore::do_adopt(const CoreAdopt&) {
+Ex<void> PsxCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
 
     if (!host().discs)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    discs_ = host().discs;
-    geom_ = discs_->geometry();
+    geom_ = host().discs->geometry();
     return {};
 }
 
-MountState PsxCore::mount_disc(std::string_view path) {
+Ex<MountState> PsxCore::mount_disc(proto::link::Wire& wire, std::string_view path) {
     TASTY_SEAT_BODY(PsxCore);
-    const auto m = mount(profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
+    const auto m = mount(wire, profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
     if (!m)
         return cd::mount_answer_of(m.error());
     if (path.empty())
@@ -45,17 +45,19 @@ MountState PsxCore::mount_disc(std::string_view path) {
         case svc::disc::DiscMountState::Idle:
             break;
     }
-    return MountState::Failed;
+    return std::unexpected(
+        host().discs->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+    );
 }
 
 void PsxCore::set_region(proto::RegionCode) {
     TASTY_SEAT_BODY(PsxCore);
 }
 
-Ex<void> PsxCore::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> PsxCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
     if (slot != profile().staging.disc_slot)
         return {};
-    if (!discs_) {
+    if (!host().discs) {
         return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
     }
 
@@ -64,7 +66,7 @@ Ex<void> PsxCore::on_mount(IoIndex slot, const MountedPath& p) {
     }
 
     if (p.path.empty()) {
-        if (discs_->arm_mount(svc::disc::DiscOp::Unmount, cue_, std::string_view{})
+        if (host().discs->arm_mount(svc::disc::DiscOp::Unmount, cue_, std::string_view{})
             == svc::disc::DiscArm::Declined) {
             return std::unexpected(cd::mount_declined(ERR_SITE()));
         }
@@ -79,14 +81,14 @@ Ex<void> PsxCore::on_mount(IoIndex slot, const MountedPath& p) {
     }
 
     const svc::disc::DiscArm
-        arm = discs_->arm_mount(svc::disc::DiscOp::Mount, cue_, p.path, profile().disc_rules);
+        arm = host().discs->arm_mount(svc::disc::DiscOp::Mount, cue_, p.path, profile().disc_rules);
     if (arm == svc::disc::DiscArm::Declined)
         return std::unexpected(cd::mount_declined(ERR_SITE()));
     clear_mount_();
     (void)refresh_disc_();
     if (arm == svc::disc::DiscArm::Failed) {
         return std::unexpected(
-            discs_->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
+            host().discs->mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
         );
     }
     (void)image_path_.assign(p.path);
@@ -100,12 +102,12 @@ void PsxCore::clear_mount_() noexcept {
 }
 
 svc::disc::DiscMountState PsxCore::refresh_disc_() noexcept {
-    if (!discs_)
+    if (!host().discs)
         return svc::disc::DiscMountState::Failed;
-    const svc::disc::DiscMountState st = discs_->mount_state();
+    const svc::disc::DiscMountState st = host().discs->mount_state();
     if (st != mount_seen_) {
         mount_seen_ = st;
-        geom_ = discs_->geometry();
+        geom_ = host().discs->geometry();
     }
     return st;
 }
@@ -122,34 +124,36 @@ bool PsxCore::finish_mount_() {
     return true;
 }
 
-Ex<void> PsxCore::stage_disc_payload(const proto::LinkOp::StageDiscPayload& op) {
+Ex<void> PsxCore::stage_disc_payload(
+    proto::link::Wire& wire,
+    const proto::LinkOp::StageDiscPayload& op
+) {
     TASTY_SEAT_BODY(PsxCore);
     if (!geom_.mounted) {
         return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
     }
     const svc::disc::TocFrameMeta meta{geom_.identity.region, op.reset, op.libcrypt_mask};
     const auto frame = svc::disc::build_toc_frame(geom_.toc, meta);
-    auto ds = proto::ImageBracket::open(image_sink(), proto::WideIoIndex{251});
-    if (!ds)
-        return std::unexpected(ds.error());
-    if (auto w = ds->write(infra::byte_cast<const std::uint8_t>(std::span(frame))); !w) {
-        return w;
-    }
-    return ds->end();
+    return proto::ImageBracket::send(
+        wire,
+        image_sink(),
+        proto::WideIoIndex{251},
+        infra::byte_cast<const std::uint8_t>(std::span(frame))
+    );
 }
 
-void PsxCore::service_kick() noexcept {
+void PsxCore::service_kick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(PsxCore);
 
-    if (discs_)
-        counters_ = discs_->counters();
+    if (host().discs)
+        counters_ = host().discs->counters();
 
     if (copy_in_flight_()) {
         held_kicks_.add();
         return;
     }
-    hal::Selected cs(host().link, hal::ChipSelect::Io);
-    if (auto r = host().link.transfer(cd::cdwire::kUioCdGet); !r)
+    hal::Selected cs(wire.port(), hal::ChipSelect::Io);
+    if (auto r = wire.port().transfer(cd::cdwire::kUioCdGet); !r)
         wire_faults_.add();
     kicks_.add();
 }
@@ -167,7 +171,7 @@ proto::BlockGeometry PsxCore::geometry_for(
     proto::SlotIndex slot,
     proto::Lba,
     proto::BlockGeometry wire
-) {
+) const {
     TASTY_SEAT_BODY(PsxCore);
     if (profile().staging.disc_slot.block_slot() != slot)
         return wire;

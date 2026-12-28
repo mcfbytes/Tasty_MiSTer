@@ -4,12 +4,19 @@
 #include "app/core_loading.h"
 #include "app/delivered.h"
 #include "app/link_tx_channel.h"
+#include "proto/link/wire.h"
 
 namespace mister::app {
 
+namespace {
+
+using LineWindow = proto::link::LinkLine::Window;
+using Word = proto::link::LinkLine::Word;
+
+}
+
 HeldTransfer::HeldTransfer(const Wiring& w) noexcept
-    : link_(w.link),
-      machine_(w.machine),
+    : machine_(w.machine),
       advise_site_(w.advise_site),
       cheats_(w.cheats),
       osd_(w.osd),
@@ -53,11 +60,11 @@ Delivered HeldTransfer::on(
         return off_link_file_tx_(a, ctx, tx);
     const infra::OptRef<const InternedFile> file = ctx.tx.file(a.file);
 
-    if (a.phase == Phase::Whole && file && !admit_whole_(*file, ctx)) {
+    if (a.phase == Phase::Whole && file && !admit_whole_(*file, ctx, tx.wire.port().width())) {
         publish_stream(a.act, false);
         return Delivered{ILinkEncoder::Outcome::Dropped, spends};
     }
-    cut_stage_();
+    cut_stage_(tx);
     if (a.phase == Phase::Whole || a.phase == Phase::Close || a.phase == Phase::Empty)
         arm_open_save_(file, ctx.tx);
 
@@ -67,7 +74,7 @@ Delivered HeldTransfer::on(
     const bool ok = answered.has_value();
     const Delivered::Edge edge = answered.value_or(Delivered::Edge::None);
     open_save_.reset();
-    if (!window && !(ok && link_.posted()))
+    if (!window && !(ok && tx.wire.line().core_holds()))
         publish_stream(a.act, ok);
     if (!ok)
         return Delivered{ILinkEncoder::Outcome::Dropped, spends};
@@ -100,8 +107,8 @@ Delivered HeldTransfer::on(
     TASTY_SEAT_BODY(HeldTransfer);
     using Phase = proto::LinkOp::StagePhase;
 
-    if (dat_window_held() && !keeps_window(a))
-        release_window();
+    if (tx.wire.line().window() == LineWindow::PlainDat && !keeps_window(a))
+        release_window(tx.wire);
     const bool opens = a.phase == Phase::Whole || a.phase == Phase::Open;
     const bool closes = a.phase == Phase::Whole || a.phase == Phase::Close;
     const bool spends = a.payload != proto::FileId{};
@@ -114,21 +121,22 @@ Delivered HeldTransfer::on(
         bytes = file->bytes;
     }
     if (opens) {
-        cut_stage_();
+        cut_stage_(tx);
         cut_file_tx_(ctx.core, tx);
 
-        if (tx.binder.fio_queue().held() || tx.binder.fio_queue().tenant_holds_fio()) {
+        if (!tx.wire.take_window(LineWindow::Plain)) {
             return Delivered{drop_plain_(tx), spends};
         }
-        (void)tx.binder.fio_queue().flush();
-        auto ds = proto::link::DownloadSession::begin(link_, a.dest);
-        if (!ds)
+        auto ds = proto::link::DownloadSession::begin(tx.wire.port(), a.dest);
+        tx.wire.line().note(tx.wire.port(), Word::Download);
+        if (!ds) {
+            tx.wire.line().release(LineWindow::Plain);
             return Delivered{ILinkEncoder::Outcome::Dropped, spends};
+        }
         plain_ds_.emplace(std::move(*ds));
-
-        tx.binder.fio_queue().hold();
-        if (auto r = plain_ds_->open_dat(a.framing); !r)
+        if (auto r = plain_ds_->open_dat(tx.wire.port(), a.framing); !r)
             return Delivered{drop_plain_(tx), spends};
+        tx.wire.line().grip();
     } else if (!plain_ds_) {
         return Delivered{drop_plain_(tx), spends};
     }
@@ -146,10 +154,11 @@ Delivered HeldTransfer::on(
     }
 
     if (!plain_ds_->dat_held()) {
-        if (auto r = plain_ds_->open_dat(a.framing); !r)
+        if (auto r = plain_ds_->open_dat(tx.wire.port(), a.framing); !r)
             return Delivered{drop_plain_(tx), spends};
+        tx.wire.line().grip();
     }
-    if (auto r = plain_ds_->feed(bytes); !r)
+    if (auto r = plain_ds_->feed(tx.wire.port(), bytes); !r)
         return Delivered{drop_plain_(tx), spends};
     if (closes)
         end_plain_(tx);
@@ -166,14 +175,15 @@ bool HeldTransfer::keeps_window(const proto::LinkOp::PlainDownload& a) const noe
     return a.dest == plain_ds_->index();
 }
 
-void HeldTransfer::release_window() noexcept {
+void HeldTransfer::release_window(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
     if (plain_ds_)
-        plain_ds_->release_dat();
+        plain_ds_->release_dat(wire.port());
+    wire.line().loosen();
 }
 
 void HeldTransfer::echo_payload_act_(const proto::LinkOp::StagePayload& a, bool encoded) noexcept {
-    if (a.act && !copy_posted() && !length_act_)
+    if (a.act && !copy_ds_ && !length_act_)
         publish_payload_echo(a.act.widen(), encoded);
 }
 
@@ -188,22 +198,22 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
     const bool has_staging = ctx.core.has_value() && ctx.core->staging_core();
 
     if (!ctx.core.has_value() || (!has_staging && proto::sets_region(a))) {
-        return drop_stage_();
+        return drop_stage_(tx);
     }
     infra::OptRef<const InternedFile> file{};
     std::span<const std::uint8_t> bytes{};
     if (a.payload != proto::FileId{}) {
         file = ctx.tx.file(a.payload);
         if (!file)
-            return drop_stage_();
+            return drop_stage_(tx);
         bytes = file->bytes;
     }
 
     const bool load_phase = a.phase == Phase::Whole && CoreLoading::starting(ctx.loading);
-    if (!load_phase && !stage_fits_round_(bytes.size()))
-        return drop_stage_();
+    if (!load_phase && !stage_fits_round_(tx.wire.port().width(), bytes.size()))
+        return drop_stage_(tx);
     if (a.copy_word != 0) {
-        return a.phase == Phase::Whole ? stage_copy_(a, bytes, tx) : drop_stage_();
+        return a.phase == Phase::Whole ? stage_copy_(a, bytes, tx) : drop_stage_(tx);
     }
     if (a.phase == Phase::Whole && file && bytes.empty() && file->aux != 0) {
         return stage_length_(a, *file, tx);
@@ -211,39 +221,41 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
 
     if (a.phase == Phase::Close && !file) {
         if (!stage_open_)
-            return drop_stage_();
-        cut_stage_();
+            return drop_stage_(tx);
+        cut_stage_(tx);
         return ILinkEncoder::Outcome::Encoded;
     }
     if (opens) {
-        cut_stage_();
+        cut_stage_(tx);
         cut_file_tx_(ctx.core, tx);
         proto::SessionParams params{};
         if (file) {
             params.ext = file->ext.view();
             params.aux = proto::AuxValue{file->aux};
         }
-        auto ds = proto::ImageBracket::open(ctx.core->image_sink(), a.dest, params);
+        auto ds = proto::ImageBracket::open(tx.wire, ctx.core->image_sink(), a.dest, params);
         if (!ds)
             return ILinkEncoder::Outcome::Dropped;
         stage_open_.emplace(std::move(*ds));
+        cover_file_(tx);
         stage_tick_.bind(
             a.progress ? infra::OptRef<cores::ILoadProgress>{*this}
                        : infra::OptRef<cores::ILoadProgress>{}
         );
-        stage_tick_.begin(file ? file->size_bytes : proto::FileSize{});
+        stage_tick_.begin(tx.wire, file ? file->size_bytes : proto::FileSize{});
     } else if (!stage_open_) {
-        return drop_stage_();
+        return drop_stage_(tx);
     }
-    if (!bytes.empty() && !drain_payload_(bytes, a.chunk, *file)) {
-        cut_stage_();
+    if (!bytes.empty() && !drain_payload_(tx.wire, bytes, a.chunk, *file)) {
+        cut_stage_(tx);
         return ILinkEncoder::Outcome::Dropped;
     }
     if (!closes)
         return ILinkEncoder::Outcome::Encoded;
-    stage_tick_.finish();
-    const bool ended = stage_open_->end().has_value();
+    stage_tick_.finish(tx.wire);
+    const bool ended = stage_open_->end(tx.wire, ctx.core->image_sink()).has_value();
     stage_open_.reset();
+    tx.wire.line().release(LineWindow::File);
     if (!ended)
         return ILinkEncoder::Outcome::Dropped;
 
@@ -258,14 +270,14 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
 Delivered HeldTransfer::on(
     const proto::LinkOp::StageDiscPayload& a,
     const LinkOpCtx& ctx,
-    const TransferCtx&
+    const TransferCtx& tx
 ) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
     const auto cd = ctx.core.has_value() ? ctx.core->staging_core()
                                          : infra::OptRef<cores::IStagingCore>{};
     if (!cd)
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
-    if (auto r = cd->stage_disc_payload(a); !r) {
+    if (auto r = cd->stage_disc_payload(tx.wire, a); !r) {
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
     return Delivered{ILinkEncoder::Outcome::Encoded, false};
@@ -298,8 +310,8 @@ Delivered HeldTransfer::on(
     if (!cd) {
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
-    (void)tx.binder.fio_queue().flush();
-    proto::link::SpiFrame frame{link_};
+    (void)tx.wire.flush();
+    proto::link::SpiFrame frame{tx.wire.port()};
     if (auto r = proto::link::DownloadSession::set_index(frame, a.dest); !r) {
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
@@ -338,6 +350,7 @@ void HeldTransfer::announce_open_save(proto::IBlockRoles& roles, const TransferC
     const OpenSave s = *open_save_;
     open_save_.reset();
     if (!tx.slot_bindings.apply_bind_slot(
+            tx.wire.port(),
             proto::SlotIndex{0},
             proto::LinkOp::SlotBind::Mount,
             s.size,
@@ -364,8 +377,13 @@ void HeldTransfer::before_close(bool remounts_saves, const TransferCtx& tx) noex
     if (!remounts_saves || !core)
         return;
     if (const auto channel = core->save_channel())
-        tx.slot_bindings
-            .mount_save_channel(*channel, tx.tenancy.poisoned_slots(), remounts_saves, tx.tally);
+        tx.slot_bindings.mount_save_channel(
+            tx.wire.port(),
+            *channel,
+            tx.tenancy.poisoned_slots(),
+            remounts_saves,
+            tx.tally
+        );
 }
 
 std::optional<Delivered::Edge> HeldTransfer::stream_file_tx_(
@@ -409,14 +427,14 @@ std::optional<Delivered::Edge> HeldTransfer::stream_file_tx_(
             cut_file_tx_(here, tx);
             return std::nullopt;
         }
-        const auto taken = ftx_open_->write_taken(file->bytes);
+        const auto taken = ftx_open_->write_taken(tx.wire, file->bytes);
         if (!taken) {
             ++tally_.file_tx_piece_drops;
             cut_file_tx_(here, tx);
             return std::nullopt;
         }
 
-        if (link_.posted()) {
+        if (tx.wire.line().core_holds()) {
             ++tally_.file_tx_holds;
             open_save_.reset();
             publish_stream(a.act, true, static_cast<std::uint32_t>(taken->size()));
@@ -447,10 +465,8 @@ bool HeldTransfer::open_stream_bracket_(
     }
 
     if (!window) {
-        tx.binder.file_progress().arm(
-            *this,
-            a.phase == Phase::Whole ? file->bytes.size() : a.total
-        );
+        tx.binder.file_progress()
+            .arm(tx.wire, *this, a.phase == Phase::Whole ? file->bytes.size() : a.total);
     }
     const auto load = window ? current.window_load() : current.stream_load();
     if (!load) {
@@ -460,6 +476,7 @@ bool HeldTransfer::open_stream_bracket_(
 
     const cores::StreamAsk ask{.index = a.wire_index, .path = file->path.view()};
     auto b = cores::StreamLoadBracket::open(
+        tx.wire,
         *load,
         current.image_sink(),
         ask,
@@ -471,6 +488,7 @@ bool HeldTransfer::open_stream_bracket_(
         return false;
     }
     ftx_open_.emplace(std::move(*b));
+    cover_file_(tx);
     if (!window)
         return true;
 
@@ -494,17 +512,16 @@ std::optional<Delivered::Edge> HeldTransfer::close_stream_bracket_(
 
     before_close(file.remounts_saves, tx);
     const std::uint64_t total = a.phase == Phase::Whole ? file.bytes.size() : a.total;
-    const bool ok = ftx_open_
-                        ->close(
-                            live_load_(current, ftx_open_->kind()),
-                            proto::FileSize{total},
-                            file.crc
-                        )
-                        .has_value();
+    const cores::StreamLoadKind kind = ftx_open_->kind();
+    const cores::StreamLoadEnd
+        end = ftx_open_->close(tx.wire, current.image_sink(), proto::FileSize{total}, file.crc);
     ftx_open_.reset();
+    tx.wire.line().release(LineWindow::File);
+    if (const auto live = live_load_(current, kind))
+        live->stream_closed(tx.wire, end);
     if (!window)
-        tx.binder.file_progress().disarm();
-    if (!ok)
+        tx.binder.file_progress().disarm(tx.wire);
+    if (!end.ok)
         return std::nullopt;
 
     if (file.edge != ContentEdge::Companion)
@@ -516,7 +533,7 @@ void HeldTransfer::refuse_open_(bool window, proto::ActKey act, const TransferCt
     if (window) {
         publish_window_level(act, false, tx);
     } else {
-        tx.binder.file_progress().disarm();
+        tx.binder.file_progress().disarm(tx.wire);
     }
 }
 
@@ -538,7 +555,7 @@ Delivered::Edge HeldTransfer::after_file_tx(
         loaded.kind = TxDigest::Kind::Load;
         loaded.crc = current.last_tx_crc();
         (void)loaded.path.assign(edge == ContentEdge::ChainEnd ? std::string_view{} : path);
-        cheats_.content_loaded(current, loaded);
+        cheats_.content_loaded(tx.wire, current, loaded);
     }
     machine_.advise(Event::SdActivity{.index = index}, advise_site_);
     return Delivered::Edge::DownloadClosed;
@@ -586,12 +603,13 @@ void HeldTransfer::publish_stream(
     ftx_level_cell_.publish(ftx_level_scratch_);
 }
 
-bool HeldTransfer::save_pull_fenced(infra::OptRef<cores::Core> current) noexcept {
+bool HeldTransfer::save_pull_fenced(
+    infra::OptRef<cores::Core> current,
+    const proto::link::LinkLine& line
+) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
-    if ((!ftx_open_ && !stage_open_ && !plain_ds_ && !off_link_open_())
-        || !current->save_upload()) {
+    if (!line.downloading() || !current->save_upload())
         return false;
-    }
     ++tally_.save_pulls_fenced;
     return true;
 }
@@ -603,6 +621,16 @@ infra::OptRef<cores::IStreamLoad> HeldTransfer::live_load_(
     return kind == cores::StreamLoadKind::Window ? core.window_load() : core.stream_load();
 }
 
+void HeldTransfer::cover_file_(const TransferCtx& tx) noexcept {
+    if (tx.wire.line().shut())
+        (void)tx.wire.line().claim(LineWindow::File);
+}
+
+proto::IImageSink& HeldTransfer::sink_of_(const TransferCtx& tx) const noexcept {
+    const infra::OptRef<cores::Core> core = tx.tenancy.core();
+    return core ? core->image_sink() : tx.binder.grant_bulk();
+}
+
 void HeldTransfer::cut_file_tx_(
     infra::OptRef<cores::Core> current,
     const TransferCtx& tx
@@ -610,11 +638,16 @@ void HeldTransfer::cut_file_tx_(
     if (!ftx_open_)
         return;
 
-    if (current)
-        ftx_open_->cut(live_load_(*current, ftx_open_->kind()));
+    const cores::StreamLoadKind kind = ftx_open_->kind();
+    const cores::StreamLoadEnd end = ftx_open_->cut(tx.wire, sink_of_(tx));
     ftx_open_.reset();
+    tx.wire.line().release(LineWindow::File);
+    if (current) {
+        if (const auto live = live_load_(*current, kind))
+            live->stream_closed(tx.wire, end);
+    }
     ++tally_.file_tx_cuts;
-    tx.binder.file_progress().disarm();
+    tx.binder.file_progress().disarm(tx.wire);
 }
 
 Delivered HeldTransfer::off_link_file_tx_(
@@ -640,15 +673,11 @@ bool HeldTransfer::off_link_takes_queue_(
     infra::OptRef<cores::Core> current,
     const TransferCtx& tx
 ) noexcept {
-    cut_stage_();
+    cut_stage_(tx);
     cut_file_tx_(current, tx);
     end_plain_(tx);
     end_off_link_(current, true, tx);
-
-    if (tx.binder.fio_queue().held() || tx.binder.fio_queue().tenant_holds_fio())
-        return false;
-    (void)tx.binder.fio_queue().flush();
-    return true;
+    return tx.wire.take_window(LineWindow::OffLink);
 }
 
 Delivered HeldTransfer::off_link_open_window_(
@@ -663,8 +692,10 @@ Delivered HeldTransfer::off_link_open_window_(
     if (!file || !off_link_takes_queue_(here, tx))
         return off_link_refuse_(window, a.act, tx);
     const auto load = window ? current.window_load() : current.stream_load();
-    if (!load)
+    if (!load) {
+        tx.wire.line().release(LineWindow::OffLink);
         return off_link_refuse_(window, a.act, tx);
+    }
     const cores::StreamAsk ask{.index = a.wire_index, .path = file->path.view()};
     auto w = cores::OffLinkWindow::open(
         *load,
@@ -672,9 +703,10 @@ Delivered HeldTransfer::off_link_open_window_(
         window ? cores::StreamLoadKind::Window : cores::StreamLoadKind::Stream,
         window ? proto::AuxValue{a.total} : proto::AuxValue{}
     );
-    if (!w)
+    if (!w) {
+        tx.wire.line().release(LineWindow::OffLink);
         return off_link_refuse_(window, a.act, tx);
-    tx.binder.fio_queue().hold();
+    }
     off_link_.emplace(std::move(*w));
     tally_.off_link_windows.add();
     if (window) {
@@ -725,7 +757,12 @@ Delivered HeldTransfer::off_link_close_(
             publish_stream(a.act, true);
         return Delivered{ILinkEncoder::Outcome::Encoded, false};
     }
-    off_link_->close(live_load_(current, off_link_->kind()), proto::FileSize{a.total}, file->crc);
+    off_link_->close(
+        tx.wire,
+        live_load_(current, off_link_->kind()),
+        proto::FileSize{a.total},
+        file->crc
+    );
     end_off_link_(here, false, tx);
 
     const Delivered::Edge edge = file->edge != ContentEdge::Companion
@@ -744,15 +781,14 @@ ILinkEncoder::Outcome HeldTransfer::off_link_stage_payload_(
     using Phase = proto::LinkOp::StagePhase;
     const bool has_staging = ctx.core.has_value() && ctx.core->staging_core();
     if (!ctx.core.has_value() || (!has_staging && proto::sets_region(a)))
-        return drop_stage_();
+        return drop_stage_(tx);
     if (a.phase == Phase::Open) {
 
         const infra::OptRef<const InternedFile> file = ctx.tx.file(a.payload);
         if (!file || !off_link_takes_queue_(ctx.core, tx)) {
             tally_.off_link_refusals.add();
-            return drop_stage_();
+            return drop_stage_(tx);
         }
-        tx.binder.fio_queue().hold();
         const proto::SessionParams own{.aux = proto::AuxValue{file->aux}, .ext = file->ext.view()};
         ftx_level_scratch_.params = proto::link::FioOpen::of(a.dest, own);
         off_link_stage_ = a.dest;
@@ -761,7 +797,7 @@ ILinkEncoder::Outcome HeldTransfer::off_link_stage_payload_(
         return ILinkEncoder::Outcome::Encoded;
     }
     if (!off_link_stage_)
-        return drop_stage_();
+        return drop_stage_(tx);
 
     const bool cut = a.payload == proto::FileId{};
     end_off_link_(ctx.core, cut, tx);
@@ -784,20 +820,19 @@ void HeldTransfer::end_off_link_(
     if (!off_link_open_())
         return;
     if (cut && off_link_ && current)
-        off_link_->cut(live_load_(*current, off_link_->kind()));
+        off_link_->cut(tx.wire, live_load_(*current, off_link_->kind()));
     if (cut)
         tally_.off_link_cuts.add();
     off_link_.reset();
     off_link_stage_.reset();
-    off_link_holds_ = false;
 
     if (tx.frames)
         tx.frames->resume();
-    tx.binder.fio_queue().release();
+    tx.wire.line().release(LineWindow::OffLink);
 }
 
 void HeldTransfer::hold_off_link_(const TransferCtx& tx) noexcept {
-    off_link_holds_ = true;
+    tx.wire.line().grip();
     if (tx.frames)
         tx.frames->suspend();
 }
@@ -807,9 +842,9 @@ ILinkEncoder::Outcome HeldTransfer::stage_copy_(
     std::span<const std::uint8_t> bytes,
     const TransferCtx& tx
 ) noexcept {
-    cut_stage_();
+    cut_stage_(tx);
     const std::size_t n = bytes.size() / sizeof(hal::LinkWord);
-    if (copy_ds_ || proto::sets_region(a) || a.copy_word > n || n > kCopyWordsMax) {
+    if (proto::sets_region(a) || a.copy_word > n || n > kCopyWordsMax) {
         return ILinkEncoder::Outcome::Dropped;
     }
     std::array<hal::LinkWord, kCopyWordsMax> w{};
@@ -819,11 +854,19 @@ ILinkEncoder::Outcome HeldTransfer::stage_copy_(
             bytes.subspan(i * sizeof(hal::LinkWord)).first<sizeof(hal::LinkWord)>()
         );
     }
-    (void)tx.binder.fio_queue().flush();
-    auto ds = proto::link::DownloadSession::begin(link_, a.dest);
-    if (!ds)
+    if (!tx.wire.take_window(LineWindow::Copy))
         return ILinkEncoder::Outcome::Dropped;
-    if (auto r = ds->post(std::span(w).first(a.copy_word)); !r) {
+    auto ds = proto::link::DownloadSession::begin(tx.wire.port(), a.dest);
+    tx.wire.line().note(tx.wire.port(), Word::Download);
+    if (!ds) {
+        tx.wire.line().release(LineWindow::Copy);
+        return ILinkEncoder::Outcome::Dropped;
+    }
+    const auto posted = ds->post(tx.wire.port(), std::span(w).first(a.copy_word));
+    tx.wire.line().note(tx.wire.port(), Word::Download);
+    if (!posted) {
+        (void)ds->end(tx.wire.port());
+        tx.wire.line().release(LineWindow::Copy);
         return ILinkEncoder::Outcome::Dropped;
     }
     copy_tail_n_ = static_cast<std::uint8_t>(n - a.copy_word);
@@ -839,16 +882,19 @@ ILinkEncoder::Outcome HeldTransfer::stage_length_(
     const InternedFile& file,
     const TransferCtx& tx
 ) noexcept {
-    cut_stage_();
-    if (copy_ds_ || tx.binder.fio_queue().held() || tx.binder.fio_queue().tenant_holds_fio()) {
+    cut_stage_(tx);
+    if (!tx.wire.take_window(LineWindow::File))
+        return ILinkEncoder::Outcome::Dropped;
+    proto::SessionParams params{.aux = proto::AuxValue{file.aux}, .ext = file.ext.view()};
+    auto ds = proto::link::DownloadSession::begin(tx.wire.port(), a.dest, params);
+    if (!ds) {
+        tx.wire.line().note(tx.wire.port(), Word::Download);
+        tx.wire.line().release(LineWindow::File);
         return ILinkEncoder::Outcome::Dropped;
     }
-    (void)tx.binder.fio_queue().flush();
-    proto::SessionParams params{.aux = proto::AuxValue{file.aux}, .ext = file.ext.view()};
-    auto ds = proto::link::DownloadSession::begin(link_, a.dest, params);
-    if (!ds)
-        return ILinkEncoder::Outcome::Dropped;
-    const auto closed = ds->end_or_post();
+    const auto closed = ds->end_or_post(tx.wire.port());
+    tx.wire.line().release(LineWindow::File);
+    tx.wire.line().note(tx.wire.port(), Word::Download);
     if (!closed)
         return ILinkEncoder::Outcome::Dropped;
     if (!*closed)
@@ -867,15 +913,16 @@ void HeldTransfer::end_length_(bool ok, const TransferCtx& tx) noexcept {
 
 bool HeldTransfer::hold_wire(bool park_asked, const TransferCtx& tx) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
-    if (!wire_held())
+    proto::link::LinkLine& line = tx.wire.line();
+    if (!line.busy())
         return false;
 
-    if (tx.session.configure_posted())
+    if (line.word() == Word::MemorySize)
         return true;
 
-    if (cheats_.feed_held())
-        return hold_cheat_feed_(park_asked);
-    if (plain_ds_ && plain_ds_->dat_held()) {
+    if (line.window() == LineWindow::Cheats)
+        return hold_cheat_feed_(park_asked, tx);
+    if (line.window() == LineWindow::PlainDat) {
 
         if (park_asked) {
             end_plain_(tx);
@@ -886,65 +933,69 @@ bool HeldTransfer::hold_wire(bool park_asked, const TransferCtx& tx) noexcept {
         return true;
     }
 
-    if (!copy_ds_ && !link_.posted()) {
+    if (line.off_link_alone()) {
         tally_.off_link_rounds.add();
         return true;
     }
-    if (!copy_ds_) {
+    if (line.window() != LineWindow::Copy) {
 
         if (park_asked) {
-            link_.abandon_post();
+            line.drop(tx.wire.port());
             ++tally_.file_tx_hold_abandons;
             end_length_(false, tx);
-            return off_link_holds_;
+            return line.busy();
         }
-        const auto done = link_.posted_done();
+        const auto done = line.look(tx.wire.port());
         if (done && !*done) {
             ++tally_.file_tx_held_rounds;
             return true;
         }
         end_length_(done.has_value(), tx);
-        return off_link_holds_;
+        return line.busy();
     }
     if (park_asked) {
-        copy_ds_->abandon();
+        copy_ds_->abandon(tx.wire.port());
+        line.note(tx.wire.port(), Word::Download);
         end_copy_(false, tx);
         return false;
     }
-    const auto done = copy_ds_->settle(std::span(copy_tail_).first(copy_tail_n_));
+    const auto done = copy_ds_->settle(tx.wire.port(), std::span(copy_tail_).first(copy_tail_n_));
+    line.note(tx.wire.port(), Word::Download);
     if (done && !*done) {
         ++tally_.copy_held_rounds;
         return true;
     }
-    const bool ok = done.has_value() && copy_ds_->end().has_value();
-    end_copy_(ok, tx);
+    const bool ended = copy_ds_->end(tx.wire.port()).has_value();
+    end_copy_(done.has_value() && ended, tx);
     return false;
 }
 
-bool HeldTransfer::hold_cheat_feed_(bool park_asked) noexcept {
+bool HeldTransfer::hold_cheat_feed_(bool park_asked, const TransferCtx& tx) noexcept {
+    proto::link::LinkLine& line = tx.wire.line();
     if (park_asked) {
-        cheats_.abandon_feed();
+        cheats_.abandon_feed(tx.wire);
         tally_.cheat_hold_abandons.add();
         return false;
     }
-    if (link_.posted()) {
-        const auto done = link_.posted_done();
+    if (line.core_holds()) {
+        const auto done = line.look(tx.wire.port());
         if (done && !*done) {
             tally_.cheat_held_rounds.add();
             return true;
         }
         if (!done) {
-            cheats_.abandon_feed();
+            cheats_.abandon_feed(tx.wire);
             tally_.cheat_hold_abandons.add();
             return false;
         }
     }
-    cheats_.resume_feed();
-    return wire_held();
+    cheats_.resume_feed(tx.wire);
+    return line.busy();
 }
 
 void HeldTransfer::end_copy_(bool ok, const TransferCtx& tx) noexcept {
     copy_ds_.reset();
+    tx.wire.line().release(LineWindow::Copy);
     if (copy_act_)
         publish_payload_echo(copy_act_, ok);
     if (!ok)
@@ -955,61 +1006,70 @@ void HeldTransfer::end_copy_(bool ok, const TransferCtx& tx) noexcept {
 
 void HeldTransfer::cut_all(const TransferCtx& tx) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
+    proto::link::LinkLine& line = tx.wire.line();
 
     if (copy_ds_) {
-        copy_ds_->abandon();
+        copy_ds_->abandon(tx.wire.port());
+        line.note(tx.wire.port(), Word::Download);
         end_copy_(false, tx);
     }
 
-    if (cheats_.feed_held()) {
-        cheats_.abandon_feed();
+    if (line.window() == LineWindow::Cheats) {
+        cheats_.abandon_feed(tx.wire);
         tally_.cheat_hold_abandons.add();
     }
-    if (owns_post_(tx)) {
-        link_.abandon_post();
+
+    line.note(tx.wire.port(), Word::Download);
+    if (line.word() == Word::Download) {
+        line.drop(tx.wire.port());
         ++tally_.file_tx_hold_abandons;
     }
     end_length_(false, tx);
 
     cut_file_tx_(tx.tenancy.core(), tx);
-    cut_stage_();
+    cut_stage_(tx);
     end_plain_(tx);
     end_off_link_(tx.tenancy.core(), true, tx);
     window_jobs_.forget_held();
 }
 
 bool HeldTransfer::drain_payload_(
+    proto::link::Wire& wire,
     std::span<const std::uint8_t> bytes,
     std::uint16_t chunk_bytes,
     const InternedFile& from
 ) noexcept {
     const auto chunk = static_cast<std::size_t>(chunk_bytes);
     if (chunk == 0)
-        return stage_open_->write(bytes).has_value();
+        return stage_open_->write(wire, bytes).has_value();
     std::size_t off = 0;
     while (off < bytes.size()) {
         const std::size_t n = std::min(chunk, bytes.size() - off);
-        if (auto w = stage_open_->write(bytes.subspan(off, n)); !w)
+        if (auto w = stage_open_->write(wire, bytes.subspan(off, n)); !w)
             return false;
         off += n;
-        stage_tick_.advance(from.offset - proto::kFileStart + proto::FileSize{off});
+        stage_tick_.advance(wire, from.offset - proto::kFileStart + proto::FileSize{off});
     }
     return true;
 }
 
-ILinkEncoder::Outcome HeldTransfer::drop_stage_() noexcept {
+ILinkEncoder::Outcome HeldTransfer::drop_stage_(const TransferCtx& tx) noexcept {
     ++tally_.stage_drops;
-    cut_stage_();
+    cut_stage_(tx);
     return ILinkEncoder::Outcome::Dropped;
 }
 
-bool HeldTransfer::stage_fits_round_(std::size_t bytes) const noexcept {
-    const std::size_t words = hal::words(link_.width(), bytes);
+bool HeldTransfer::stage_fits_round_(hal::Width width, std::size_t bytes) noexcept {
+    const std::size_t words = hal::words(width, bytes);
     return words <= proto::link::tightest_load_budget_words();
 }
 
-bool HeldTransfer::admit_whole_(const InternedFile& file, const LinkOpCtx& ctx) noexcept {
-    if (stage_fits_round_(file.bytes.size()))
+bool HeldTransfer::admit_whole_(
+    const InternedFile& file,
+    const LinkOpCtx& ctx,
+    hal::Width width
+) noexcept {
+    if (stage_fits_round_(width, file.bytes.size()))
         return true;
     if (!CoreLoading::loading(ctx.loading)) {
         tally_.whole_refusals.add();
@@ -1030,37 +1090,38 @@ ILinkEncoder::Outcome HeldTransfer::drop_plain_(const TransferCtx& tx) noexcept 
 void HeldTransfer::end_plain_(const TransferCtx& tx) noexcept {
     if (!plain_ds_)
         return;
-    plain_ds_->release_dat();
-    (void)plain_ds_->end();
+    (void)plain_ds_->end(tx.wire.port());
     plain_ds_.reset();
-    tx.binder.fio_queue().release();
+    tx.wire.line().release(LineWindow::Plain);
 }
 
-void HeldTransfer::cut_stage_() noexcept {
+void HeldTransfer::cut_stage_(const TransferCtx& tx) noexcept {
     if (!stage_open_)
         return;
+    (void)stage_open_->end(tx.wire, sink_of_(tx));
     stage_open_.reset();
+    tx.wire.line().release(LineWindow::File);
     ++tally_.stage_cuts;
-    stage_tick_.finish();
+    stage_tick_.finish(tx.wire);
 }
 
-void HeldTransfer::on_load_progress(cores::Progress progress) noexcept {
+void HeldTransfer::on_load_progress(proto::link::Wire& wire, cores::Progress progress) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
 
     machine_.advise(Event::ProgressUpdate{.progress = progress}, advise_site_);
 
-    if (link_.posted())
+    if (wire.line().core_holds())
         return;
 
     const bool done = progress.dismisses();
 
     if (!done && !osd_.opened_by(OsdWire::ShowOwner::Bar) && !osd_.lit()) {
-        (void)osd_.show_as(proto::LinkOp::OsdShow::Overlay, OsdWire::ShowOwner::Bar);
+        (void)osd_.show_as(wire.port(), proto::LinkOp::OsdShow::Overlay, OsdWire::ShowOwner::Bar);
     } else if (done) {
-        (void)osd_.release(OsdWire::ShowOwner::Bar);
+        (void)osd_.release(wire.port(), OsdWire::ShowOwner::Bar);
     }
 
-    for (proto::OsdRow r{}; proto::OsdSurface::kMaxRows.covers(r) && osd_.flush_one();
+    for (proto::OsdRow r{}; proto::OsdSurface::kMaxRows.covers(r) && osd_.flush_one(wire.port());
          r += proto::kOneOsdRow) {
     }
 }

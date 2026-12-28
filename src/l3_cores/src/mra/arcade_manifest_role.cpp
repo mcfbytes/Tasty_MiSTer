@@ -70,7 +70,7 @@ proto::FileSize ArcadeManifestRole::archive_bytes(
     const auto parsed = read_arcade_document({}, manifest_rel, vfs);
     if (!parsed)
         return proto::FileSize{};
-    const std::string_view root = mra::mame_root_of(vfs, manifest_rel);
+    const std::string root = mra::mame_root_of(vfs, manifest_rel);
     std::vector<std::string> seen;
     proto::FileSize total{};
     for (const mra::Rom& rom : parsed->roms) {

@@ -29,43 +29,17 @@ CmdFifo::CmdFifo(UniqueFd fd, std::string_view path, ICmdVerbSink& route) noexce
 CmdFifo::CmdFifo(CmdFifo&& o) noexcept
     : fd_(static_cast<UniqueFd&&>(o.fd_)),
       path_(o.path_),
-      last_bad_(o.last_bad_),
       stats_(o.stats_),
       route_(o.route_),
       routed_(o.routed_) {
 
     o.path_.clear();
-    o.last_bad_.clear();
-}
-
-CmdFifo& CmdFifo::operator=(CmdFifo&& o) noexcept {
-    if (this != &o) {
-        if (fd_.valid() && !path_.empty())
-            (void)os::remove_file(path_.c_str());
-        fd_ = static_cast<UniqueFd&&>(o.fd_);
-        path_ = o.path_;
-        last_bad_ = o.last_bad_;
-        stats_ = o.stats_;
-        route_ = o.route_;
-        routed_ = o.routed_;
-        o.path_.clear();
-        o.last_bad_.clear();
-    }
-    return *this;
 }
 
 CmdFifo::~CmdFifo() {
 
     if (fd_.valid() && !path_.empty())
         (void)os::remove_file(path_.c_str());
-}
-
-std::string_view CmdFifo::path() const noexcept {
-    return path_.view();
-}
-
-std::string_view CmdFifo::last_unrecognised() const noexcept {
-    return last_bad_.view();
 }
 
 Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route) {
@@ -146,7 +120,6 @@ Ex<unsigned> CmdFifo::service() {
             case CmdLineOutcome::Unrecognised:
 
                 stats_.unrecognised.add();
-                (void)last_bad_.assign(line);
                 break;
         }
     }

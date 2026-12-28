@@ -21,7 +21,7 @@ public:
         proto::MouseButtons buttons{};
     };
 
-    explicit MouseDivider(os::IClock& clock) noexcept : clock_(clock) {}
+    explicit MouseDivider(const os::IClock& clock) noexcept : clock_(clock) {}
 
     MouseDivider(const MouseDivider&) = delete;
     MouseDivider& operator=(const MouseDivider&) = delete;
@@ -40,7 +40,7 @@ public:
 private:
     [[nodiscard]] svc::MouseMotion take_throttled_() noexcept;
 
-    os::IClock& clock_;
+    const os::IClock& clock_;
     MouseAccumulator acc_{};
     os::RawMonotonicClock::time_point last_mouse_{};
     bool mouse_pending_ = false;

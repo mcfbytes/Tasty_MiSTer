@@ -19,7 +19,7 @@ infra::ByteCount read_card_file(
     const auto file = files.open(rel, svc::OpenMode::ReadWhole);
     if (!file)
         return {};
-    return (*file)->read_prefix_at(proto::kFileStart, into).value_or(infra::ByteCount{});
+    return (*file)->read_prefix_at(proto::kFileStart, into);
 }
 
 }

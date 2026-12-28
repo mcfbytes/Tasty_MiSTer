@@ -2,14 +2,13 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 
 #include "app/input/capture_hit.h"
 #include "app/input/device_roster.h"
 #include "infra/seat.h"
 #include "svc/input/key_layer.h"
 #include "svc/types.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 
 namespace mister::app::recents {
 class UiWriteLane;
@@ -23,12 +22,12 @@ class KbdRemapDoc final {
 public:
     [[nodiscard]] static KbdRemapDoc load(
         const app::input::RosterEntry& device,
-        const MapSources& from
+        const app::MapSources& from
     );
 
     [[nodiscard]] static KbdRemapDoc load(
         const app::input::CaptureHit& from_key,
-        const MapSources& from
+        const app::MapSources& from
     );
 
     [[nodiscard]] static bool forget(
@@ -42,14 +41,11 @@ public:
     );
 
     KbdRemapDoc(KbdRemapDoc&&) noexcept;
-    KbdRemapDoc& operator=(KbdRemapDoc&&) noexcept;
+    KbdRemapDoc& operator=(KbdRemapDoc&&) = delete;
     ~KbdRemapDoc();
-
-    [[nodiscard]] std::optional<svc::EvdevCode> target(svc::EvdevCode from) const noexcept;
 
     [[nodiscard]] bool set(svc::input::KeyRemap::Refresh entry) noexcept;
     void clear(svc::EvdevCode from) noexcept;
-    [[nodiscard]] bool empty() const noexcept;
 
     [[nodiscard]] bool save(app::recents::UiWriteLane& writes) const;
 

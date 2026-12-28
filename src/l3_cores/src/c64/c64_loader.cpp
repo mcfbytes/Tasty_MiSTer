@@ -26,9 +26,20 @@ Ex<LoadPlan> C64Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
 
     CrtHeader header{};
     if (auto file = vfs_.open(ask.path, svc::OpenMode::Read))
-        (void)(*file)->read_prefix_at(proto::kFileStart, std::as_writable_bytes(std::span(header)));
+        (*file)->read_prefix_at(proto::kFileStart, std::as_writable_bytes(std::span(header)));
     plan.rows[0].derived = EasyFlashImage::named_by(header);
     return plan;
+}
+
+std::optional<std::string> C64Loader::saved_(std::string_view name) const {
+    for (const FolderName& folder : {folders_.save, folders_.former}) {
+        if (folder.empty())
+            continue;
+        std::string save = svc::card_rel({svc::kSavesDir, folder.view(), name});
+        if (vfs_.probe().file_exists(save))
+            return save;
+    }
+    return std::nullopt;
 }
 
 Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
@@ -40,14 +51,16 @@ Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
     from_save_ = false;
     packets_skipped_ = infra::Tally{};
     std::unique_ptr<svc::IFile> file = std::move(raw);
-    if (const std::optional<infra::PathText> name = save_name_of(ask.path)) {
-        const std::string save = svc::card_rel({svc::kSavesDir, core_dir_, name->view()});
-        if (vfs_.probe().file_exists(save)) {
-            auto opened = vfs_.open(save, svc::OpenMode::ReadWhole);
-            if (!opened)
-                return std::unexpected(opened.error());
-            file = std::move(*opened);
-            from_save_ = true;
+
+    if (!ask.picked_only) {
+        if (const std::optional<infra::PathText> name = save_name_of(ask.path)) {
+            if (const std::optional<std::string> save = saved_(name->view())) {
+                auto opened = vfs_.open(*save, svc::OpenMode::ReadWhole);
+                if (!opened)
+                    return std::unexpected(opened.error());
+                file = std::move(*opened);
+                from_save_ = true;
+            }
         }
     }
     if (file == nullptr)
@@ -66,7 +79,7 @@ Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
     ChipPacket packet{};
     for (proto::FileOffset at = proto::kFileStart + kCrtHeaderBytes;; at += kChipPacketBytes) {
         const proto::FileSize got = proto::FileSize::of(
-            *file->read_prefix_at(at, std::as_writable_bytes(std::span(packet)))
+            file->read_prefix_at(at, std::as_writable_bytes(std::span(packet)))
         );
         if (got.empty())
             break;

@@ -81,7 +81,7 @@ void HdSlotSheetPlan::walk_(const proto::ItemTable& table, const BuildEnv& env) 
 }
 
 bool HdSlotSheetPlan::ejectable_() const {
-    if (!slot_ || !focus_ || focus_->kind != proto::FileRowKind::Mount)
+    if (!slot_ || !focus_ || !env_.ejects(*focus_))
         return false;
     const std::optional<app::SlotHolding> held = held_();
     return (held && held->source != app::SlotSource::Empty)

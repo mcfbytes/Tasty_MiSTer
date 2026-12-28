@@ -169,7 +169,7 @@ inline constexpr auto kArchieOptionRows = std::to_array<OptionRow>({
         " Swap Joysticks:  ",
         kArchiePage,
         archie::tag_of(archie::ArchieOption::JoySwap),
-        {.host = OptionRow::Host::JoySwap, .values = kArchieYesNo}
+        {.host = OptionRow::Host::JoySwap, .values = kArchieYesNo, .steps = true}
     ),
     OptionRow::cycle(
         " Swap Btn 2/3:    ",
@@ -230,7 +230,10 @@ inline constexpr CoreProfile kArchie{
     .no_stream_role = true,
 
     .reset = {.ladders = true, .restore_boots = true, .reload_hold = std::chrono::seconds{1}},
-    .host = {.forces_gui_f12 = true, .input_sink = InputSinkId::KbdController},
+    .host =
+        {.forces_gui_f12 = true,
+         .input_sink = InputSinkId::KbdController,
+         .keys = {.num_lock_own = true}},
 
     .config_codec = infra::OptRef<const IConfigCodec>{archie::kArchieConfigCodec},
     .settings_in_startup_slot = true,

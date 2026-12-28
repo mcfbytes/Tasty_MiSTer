@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 #include "cores/minimig/a2065_mac_munge.h"
@@ -23,6 +24,8 @@ public:
 
     static constexpr infra::ByteCount kMinReceive{20};
 
+    enum class Walk : std::uint8_t { Idle, Consumed, Sent };
+
     LanceRings(
         LanceRegisters& regs,
         A2065Window& ram,
@@ -37,11 +40,15 @@ public:
     LanceRings(const LanceRings&) = delete;
     LanceRings& operator=(const LanceRings&) = delete;
 
-    bool transmit() noexcept;
+    [[nodiscard]] Walk transmit() noexcept;
+
+    [[nodiscard]] bool tx_ready() noexcept;
 
     void receive(std::span<const std::byte> frame) noexcept;
 
     [[nodiscard]] bool rx_has_space() noexcept;
+
+    [[nodiscard]] bool rx_unserviced() noexcept;
 
     void reset_loopback_count() noexcept { loopback_.set(infra::Tally{}); }
 

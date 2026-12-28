@@ -20,6 +20,11 @@ struct DriveTally {
     infra::Tally media{};
     infra::Tally first_media{};
     infra::Tally passes{};
+    infra::Tally saves_written{};
+    infra::Tally save_load_failures{};
+    infra::Tally saves_blocked{};
+    infra::Tally save_erases_refused{};
+    infra::Tally save_failures{};
     proto::ReplyWord status{};
 
     [[nodiscard]] constexpr infra::Tally commands_from(DriveOpcode first) const noexcept {

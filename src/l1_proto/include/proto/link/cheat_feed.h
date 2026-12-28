@@ -22,9 +22,6 @@ public:
     static constexpr infra::ByteCount kMaxBytes{2048};
 
     CheatFeed() noexcept = default;
-
-    ~CheatFeed() { abandon(); }
-
     CheatFeed(const CheatFeed&) = delete;
     CheatFeed& operator=(const CheatFeed&) = delete;
 
@@ -32,9 +29,9 @@ public:
 
     [[nodiscard]] bool held() const noexcept { return ds_.has_value(); }
 
-    [[nodiscard]] Ex<bool> resume();
+    [[nodiscard]] Ex<bool> resume(hal::ISpiTransport& link);
 
-    void abandon() noexcept;
+    void abandon(hal::ISpiTransport& link) noexcept;
 
 private:
     std::optional<DownloadSession> ds_;

@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <variant>
 
+#include "cores/ide/ide_block.h"
 #include "cores/ide/ide_channel_row.h"
 #include "cores/ide/ide_task_file.h"
 #include "cores/ide/ide_transport.h"
@@ -41,12 +42,7 @@ public:
 
     static constexpr infra::ByteCount kTaskFileBytes{std::tuple_size_v<IdeTaskFile::Image>};
 
-    explicit IdeActWire(
-        const IdeChannelRow& row,
-        infra::OptRef<proto::link::IReplySource> replies = {}
-    ) noexcept
-        : row_(row),
-          replies_(replies) {}
+    explicit IdeActWire(const IdeChannelRow& row) noexcept : row_(row) {}
 
     void begin(proto::DiskUnit unit) noexcept;
 
@@ -56,24 +52,28 @@ public:
 
     [[nodiscard]] bool moves_data() const noexcept;
 
-    [[nodiscard]] proto::DiskAct next(std::span<std::byte, proto::kDiskActBytes> bytes) noexcept;
+    [[nodiscard]] proto::DiskAct next(
+        IIdeBlocks& blocks,
+        std::span<std::byte, proto::kDiskActBytes> bytes,
+        infra::OptRef<proto::link::IReplySource> replies = {}
+    ) noexcept;
 
     [[nodiscard]] bool receive_done() const noexcept { return receive_done_; }
 
     void received_taken() noexcept { receive_done_ = false; }
 
     void write_task_file(const IdeTaskFile& regs) noexcept override;
-    void send_data(std::span<const std::byte> data) noexcept override;
-    void receive_data(std::span<std::byte> into) noexcept override;
+    void send_data(const IdeSendBlock& block) noexcept override;
+    void receive_data(const IdeReceiveBlock& block) noexcept override;
     void write_reg(IdeRegister reg, hal::LinkWord value) noexcept override;
 
 private:
     struct Send {
-        std::span<const std::byte> bytes;
+        IdeSendBlock block;
     };
 
     struct Receive {
-        std::span<std::byte> bytes;
+        IdeReceiveBlock block;
     };
 
     struct TaskFile {
@@ -105,20 +105,26 @@ private:
 
     void ask_(const Verb& verb) noexcept;
 
-    void land_(std::span<const std::byte, proto::kDiskActBytes> bytes) noexcept;
+    void land_(
+        IIdeBlocks& blocks,
+        std::span<const std::byte, proto::kDiskActBytes> bytes,
+        infra::OptRef<proto::link::IReplySource> replies
+    ) noexcept;
     void piece_home_() noexcept;
 
-    [[nodiscard]] proto::DiskAct receive_(const Receive& recv) noexcept;
+    [[nodiscard]] proto::DiskAct receive_(
+        const Receive& recv,
+        infra::OptRef<proto::link::IReplySource> replies
+    ) noexcept;
     [[nodiscard]] proto::DiskAddress address_(IdeRegister reg) const noexcept;
 
     const IdeChannelRow& row_;
-    infra::OptRef<proto::link::IReplySource> replies_;
     proto::DiskUnit unit_{};
     std::array<Verb, kMaxVerbsPerAnswer> verbs_{};
     std::size_t asked_ = 0;
     std::size_t verb_ = 0;
     infra::ByteOffset at_{};
-    std::span<std::byte> in_piece_{};
+    infra::ByteCount in_piece_{};
     std::optional<proto::link::CaptureFrame> captured_{};
     Reading reading_ = Reading::Captured;
     bool block_in_ = false;

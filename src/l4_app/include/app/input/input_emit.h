@@ -52,20 +52,25 @@ public:
 
     InputEmit(
         const xthread::WakeFlag& edge_reset,
-        hal::ISpiTransport& link,
         proto::ILinkRouter& router,
-        os::IClock& clock,
+        const os::IClock& clock,
         PadRelayEnds relay = {}
     ) noexcept
         : edge_reset_(edge_reset),
           clock_(clock),
-          ps2_(link, router),
+          ps2_(router),
           relay_ends_(relay) {}
 
     InputEmit(const InputEmit&) = delete;
     InputEmit& operator=(const InputEmit&) = delete;
 
-    void on_rt_round(bool tick, CoreEdgeSeq core_edge_seq, bool live);
+    struct Round {
+        bool tick = false;
+        bool live = false;
+        bool front_end = false;
+    };
+
+    void on_rt_round(hal::ISpiTransport& link, Round round, CoreEdgeSeq core_edge_seq);
 
     void apply_edge_reset();
 
@@ -90,7 +95,7 @@ private:
 
     const xthread::WakeFlag& edge_reset_;
 
-    os::IClock& clock_;
+    const os::IClock& clock_;
 
     proto::link::SpiPs2Decoder ps2_;
 

@@ -8,9 +8,11 @@
 #include <span>
 #include <string_view>
 
+#include "cores/core_folders.h"
 #include "cores/core_window.h"
 #include "cores/loader.h"
 #include "cores/loader_memo.h"
+#include "cores/nvram_store.h"
 #include "cores/n64/n64_disk_pass.h"
 #include "cores/n64/n64_ipl_pass.h"
 #include "cores/n64/n64_load_facts.h"
@@ -39,15 +41,15 @@ public:
 
     N64Loader(
         const svc::Vfs& vfs,
-        std::string_view core_dir,
+        const CoreFolders& folders,
         bool turbo,
         LoaderMemo& memo,
         infra::OptRef<const proto::StatusCell> status_cell = {}
     ) noexcept
         : vfs_(vfs),
-          core_dir_(core_dir),
+          folders_(folders),
           memo_(memo),
-          rom_(vfs, core_dir, turbo, memo, status_cell),
+          rom_(vfs, folders.home.view(), turbo, memo, status_cell),
           ipl_(vfs, memo) {}
 
     [[nodiscard]] Ex<LoadPlan> plan(const LoadAsk& ask, const proto::StatusWord& status) override;
@@ -65,6 +67,11 @@ public:
     [[nodiscard]] Ex<bool> conclude(const TransferRow& row, ICoreWindow& window) override;
     [[nodiscard]] Ex<void> finish(infra::OptRef<ICoreWindow> window) override;
     [[nodiscard]] std::span<const std::uint8_t> facts() const noexcept override;
+
+    [[nodiscard]] std::string_view facts_save() const noexcept override {
+        TASTY_SEAT_BODY(N64Loader);
+        return facts_save_.view();
+    }
 
     [[nodiscard]] infra::OptRef<const n64dd::SystemArea> disk_area() const noexcept {
         if (!disk_)
@@ -86,6 +93,11 @@ public:
 
     [[nodiscard]] std::string_view auto_detect_info() const noexcept { return rom_.ladder_.info(); }
 
+    [[nodiscard]] LoadNotice notice() const noexcept override {
+        TASTY_SEAT_BODY(N64Loader);
+        return {.text = auto_detect_info(), .hold = NoticeHold::Summary};
+    }
+
     [[nodiscard]] infra::Tally db_long_lines() const noexcept { return rom_.reader_.long_lines(); }
 
     [[nodiscard]] infra::Tally patches_applied() const noexcept { return rom_.patches_applied_; }
@@ -98,22 +110,26 @@ private:
     [[nodiscard]] Ex<LoadPlan> plan_rom_(const LoadAsk& ask, const proto::StatusWord& status);
     [[nodiscard]] Ex<LoadPlan> plan_disk_(const LoadAsk& ask, const proto::StatusWord& status);
 
+    [[nodiscard]] LoadPlan plan_pak_(const LoadAsk& ask, const proto::StatusWord& status);
+
+    [[nodiscard]] SavePath pak_save_();
+
     void plan_autoload_(LoadPlan& p);
 
     [[nodiscard]] n64::IRowPass* pass_(n64::PassKind kind) noexcept;
 
     const svc::Vfs& vfs_;
-    std::string_view core_dir_;
+    const CoreFolders folders_;
     LoaderMemo& memo_;
     n64::LoadFacts slab_{};
     bool concluded_ = false;
     bool bad_row_ = false;
-    Path cart_path_{};
     n64::RomPass rom_;
     n64::IplPass ipl_;
     std::unique_ptr<n64::DiskPass> disk_{};
 
     std::optional<n64::PassKind> current_{};
+    SavePath facts_save_{};
 };
 
 }

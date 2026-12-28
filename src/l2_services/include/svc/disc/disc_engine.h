@@ -61,7 +61,7 @@ public:
     );
 
     [[nodiscard]] Ex<void> mount(std::string_view image_path);
-    [[nodiscard]] Ex<void> unmount();
+    void unmount();
 
     [[nodiscard]] Ex<void> mount_chd(
         std::unique_ptr<IChdSource> source,

@@ -3,10 +3,9 @@
 
 #include <cstdint>
 
-#include "app/doorbell_cell.h"
 #include "app/fallback_counts.h"
+#include "app/owner_crossings.h"
 #include "infra/xthread/counter.h"
-#include "infra/xthread/telemetry.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -17,9 +16,11 @@ namespace mister::app {
 struct OwnerTally {
     TASTY_SEAT_RESIDENT(Main);
 
+    explicit OwnerTally(OwnerCrossings& c) noexcept : crossed(c) {}
+
+    OwnerCrossings& crossed;
+
     FallbackCounts fallbacks{};
-    xthread::Telemetry<FallbackCounts, SeatTag::Main> fallback_cell{};
-    DoorbellStatsCell doorbell{};
 
     infra::Tally reboot_refusals{};
     infra::Tally companion_walks{};
@@ -37,6 +38,8 @@ struct OwnerTally {
 
     infra::Tally savestate_hold_expiries{};
 
+    infra::Tally servant_gate_expiries{};
+
     infra::Tally save_load_expiries{};
     infra::Tally order_refusals{};
 
@@ -52,8 +55,6 @@ struct OwnerTally {
     infra::Tally fabric_wedges{};
 
     infra::Tally failed_before_run{};
-
-    xthread::Counter mgl_row0{};
 
     infra::Tally files_loaded{};
     infra::Tally start_assets_ordered{};
@@ -72,8 +73,6 @@ struct OwnerTally {
 
     infra::Tally config_saves{};
 
-    xthread::Counter save_write_failures{};
-
     xthread::Counter settings_written{};
     xthread::Counter settings_written_shadowed{};
     xthread::Counter settings_unchanged{};
@@ -82,7 +81,6 @@ struct OwnerTally {
     xthread::Counter settings_refused_range{};
     xthread::Counter settings_refused_unwired{};
     xthread::Counter settings_refused_scope{};
-    xthread::Counter settings_write_failed{};
 
     xthread::Counter host_edits_written{};
     xthread::Counter host_edits_unchanged{};

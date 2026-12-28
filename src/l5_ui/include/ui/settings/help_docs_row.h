@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -33,11 +32,6 @@ class HelpDocsRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Game {
-        std::string_view core;
-        std::string_view path;
-    };
-
     HelpDocsRow(std::string_view label, PageContext& ctx);
 
     app::hd::PageDescription::Row describe(const RowCx& cx) const override;
@@ -64,10 +58,5 @@ private:
     std::string home_;
     PickHost host_;
 };
-
-[[nodiscard]] std::optional<std::string> game_manual_of(
-    const IBrowseSource& storage,
-    HelpDocsRow::Game game
-);
 
 }

@@ -169,6 +169,7 @@ inline constexpr CoreProfile kNeoGeo{
          .cheats = {.reset_on_mount = false}},
 
     .grants = {Grant::Lamp, Grant::Discs},
+    .rtc_refresh = std::chrono::seconds{60},
 };
 
 std::unique_ptr<Core> make_neogeo(const CoreProfile& p, const CoreGrant& g);

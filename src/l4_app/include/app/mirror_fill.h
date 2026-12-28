@@ -48,6 +48,8 @@ private:
         LoadWindow<seat_owner::Main> window
     ) noexcept;
 
+    [[nodiscard]] Ex<bool> copy_piece_();
+
     std::unique_ptr<svc::IMirrorSource> source_;
     LoadWindow<seat_owner::Main> window_;
     bool handed_ = false;

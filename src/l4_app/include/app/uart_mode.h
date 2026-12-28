@@ -63,7 +63,8 @@ class UartModeController {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    using Handoffs = xthread::Inbox<UartHandoff, kUartHandoffDepth>;
+    using Handoffs = xthread::
+        Inbox<UartHandoff, kUartHandoffDepth, xthread::EventFdKick, SeatTag::RT, SeatTag::Ui>;
 
     explicit UartModeController(infra::OptRef<Handoffs> inbox = {}) noexcept : inbox_(inbox) {}
 
@@ -79,8 +80,6 @@ public:
         const UartBinding& binding,
         bool teardown
     );
-
-    std::span<const cores::BaudRate> baud_table(BaudSpace s) const;
 
     void validate_baud(UartMode m, cores::BaudRate baud);
 
@@ -105,6 +104,8 @@ public:
     }
 
 private:
+    friend struct UartModeControllerTestAccess;
+
     struct BaudSpaceState {
 
         struct Slot {

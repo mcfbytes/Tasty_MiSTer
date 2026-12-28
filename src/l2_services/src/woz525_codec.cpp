@@ -11,8 +11,11 @@
 #include <utility>
 #include <vector>
 
+#include "infra/byte_count.h"
 #include "infra/span_cut.h"
+#include "svc/nib_track.h"
 #include "svc/six_and_two.h"
+#include "svc/woz_bits.h"
 #include "svc/woz_format.h"
 
 namespace mister::svc {
@@ -35,68 +38,107 @@ static_assert(
     "iigs_fmt.cpp:417: WOZ525_SIZE is the 1,536 header bytes and 35 tracks"
 );
 
-[[nodiscard]] constexpr Out sector_in(TrackSector at, Out track) noexcept {
-    return first(from(track, at.offset()), kDosSectorBytes);
+constexpr std::size_t kFramedBytes = (woz::kBlock.bytes_of(kBlocksPerTrack)
+                                      + woz::kWrapBits.bytes_covering())
+                                         .file_word<std::size_t>();
+
+using DosTrack = std::array<std::byte, kDosTrackBytes.file_word<std::size_t>()>;
+
+[[nodiscard]] FileSectorOrder sectors_of(Woz525Codec::SectorOrder order) noexcept {
+    using Order = Woz525Codec::SectorOrder;
+    return order == Order::ProDos ? FileSectorOrder::ProDos : FileSectorOrder::Dos;
 }
 
-using SectorMap = std::array<TrackSector, kDosTrackBytes.whole_records(kDosSectorBytes)>;
-constexpr SectorMap kDosToProDos{
-    {{0}, {8}, {1}, {9}, {2}, {10}, {3}, {11}, {4}, {12}, {5}, {13}, {6}, {14}, {7}, {15}}
-};
-constexpr SectorMap kProDosToDos{
-    {{0}, {2}, {4}, {6}, {8}, {10}, {12}, {14}, {1}, {3}, {5}, {7}, {9}, {11}, {13}, {15}}
-};
+void put_in_dos_order(Out dos, Bytes track, FileSectorOrder order) noexcept {
+    for (std::optional<TrackSector> at = TrackSector{}; at; at = at->next())
+        std::ranges::copy(at->home_in(order).bytes_in(track), at->bytes_in(dos).begin());
+}
 
-void reorder_track(Out dst, Bytes src, const SectorMap& map) noexcept {
-    for (Bytes rest = src; const TrackSector to : map) {
-        std::ranges::copy(first(rest, kDosSectorBytes), sector_in(to, dst).begin());
-        rest = from(rest, kDosSectorBytes);
+[[nodiscard]] std::vector<std::byte> nibbles_of(Bytes disk, FileSectorOrder order) {
+    std::vector<std::byte> nib = kNibImageBytes.zeroed<std::vector<std::byte>>();
+    for (std::optional<NibTrack> t = NibTrack{}; t; t = t->next()) {
+        DosTrack dos{};
+        put_in_dos_order(dos, t->sectors_in(disk), order);
+        encode_nib_track(*t, dos, t->nibbles_in(Out{nib}));
     }
+    return nib;
 }
 
-proto::FileSize decode_track(Bytes nibbles, Out sectors) noexcept {
-    proto::FileSize landed{};
-    NibSectorWalk walk{nibbles};
+[[nodiscard]] SectorSet lay_sectors(
+    Bytes framed,
+    NibTrack track,
+    FileSectorOrder order,
+    Out into
+) noexcept {
+    SectorSet kept{};
+    NibSectorWalk walk{framed};
     for (std::optional<NibSectorWalk::Found> s = walk.next(); s; s = walk.next()) {
-        const std::optional<proto::FileSize> place = s->place_in_track();
-        if (!place)
+        const std::optional<TrackSector> at = s->place_in_track();
+        if (!at || s->track != track.address() || kept.contains(*at))
             continue;
-        std::ranges::copy(s->data, from(sectors, *place).begin());
-        landed += kDosSectorBytes;
+        std::ranges::copy(s->data, at->home_in(order).bytes_in(into).begin());
+        kept = kept.with(*at);
     }
-    return landed;
+    return kept;
 }
 
 constexpr std::byte kZeroByte{};
-constexpr woz::InfoFields kInfoFields{
-    .type = woz::DiskType::Inch525,
-    .creator = "MiSTer IIgs easy-WOZ 5.25",
-    .sides = std::byte{1},
-    .bit_timing = std::byte{32}
-};
 
-[[nodiscard]] bool lay_out_woz(Out woz, Bytes nib) noexcept {
+[[nodiscard]] constexpr woz::InfoFields info_fields(bool writes_back) noexcept {
+    return {
+        .type = woz::DiskType::Inch525,
+        .creator = "MiSTer IIgs easy-WOZ 5.25",
+        .sides = std::byte{1},
+        .bit_timing = std::byte{32},
+        .write_protected = !writes_back
+    };
+}
+
+[[nodiscard]] woz::BitCount lay_bits(Bytes nibbles, Out blocks) noexcept {
+    constexpr std::byte kMarkByte{0xD5};
+    woz::BitWriter w{blocks};
+    for (Bytes rest = nibbles; !rest.empty();) {
+        const auto past = std::ranges::find_if(rest, [](std::byte nibble) {
+            return nibble != woz::kSyncByte;
+        });
+        const Bytes run{rest.begin(), past};
+        const Bytes after{past, rest.end()};
+        if (run.empty()) {
+            w.put(rest.front());
+            rest = rest.subspan(1);
+            continue;
+        }
+        if (after.empty() || after.front() == kMarkByte) {
+            w.gap(woz::SyncRun::filling(infra::ByteCount{run.size()}));
+        } else {
+            w.put(run);
+        }
+        rest = after;
+    }
+    return w.count();
+}
+
+[[nodiscard]] bool lay_out_woz(Out woz, Bytes nib, bool writes_back) noexcept {
     std::ranges::fill(woz, kZeroByte);
-    woz::put_header(woz, kInfoFields);
+    woz::put_header(woz, info_fields(writes_back));
     woz::put_track_data_size(woz, woz::kBlock.blocks_in(kNibImageBytes));
     const Out tmap = woz::tmap_of(woz);
     std::ranges::fill(tmap, woz::kNoTrack);
     const Out dir = woz::trks_of(woz);
-
-    constexpr std::uint32_t kBitsPerNibble = 8;
-    constexpr woz::BitCount kTrackBits{kNibTrackBytes.file_word<std::uint32_t>() * kBitsPerNibble};
     proto::Lba start = woz::kFirstBitsBlock;
-    for (woz::TrackSlot slot{}; slot.nib_track(); slot = slot.next()) {
+    woz::TrackSlot slot{};
+    for (std::optional<NibTrack> t = NibTrack{}; t; t = t->next(), slot = slot.next()) {
         slot.map_whole_track(tmap);
+        const Out blocks = first(from(woz, woz::kBlock.position_of(start)), kNibTrackBytes);
+        const woz::BitCount bits = lay_bits(t->nibbles_in(nib), blocks);
         if (!woz::put_track_entry(
                 dir,
                 slot,
-                woz::TrackEntry{.start = start, .blocks = kBlocksPerTrack, .bits = kTrackBits}
+                woz::TrackEntry{.start = start, .blocks = kBlocksPerTrack, .bits = bits}
             ))
             return false;
         start += kBlocksPerTrack;
     }
-    std::ranges::copy(first(nib, kNibImageBytes), from(woz, kFirstTrack).begin());
     if (!woz::put_largest_track(woz, kBlocksPerTrack))
         return false;
     woz::seal(woz);
@@ -113,8 +155,7 @@ Woz525Codec::Woz525Codec(std::unique_ptr<IDiskImage> source, SectorOrder order, 
     : source_(std::move(source)),
       order_(order),
       writes_back_(writes_back),
-      woz_(kWoz525ImageBytes.zeroed<std::vector<std::byte>>()),
-      dos_(kDosDiskBytes.zeroed<std::vector<std::byte>>()) {}
+      woz_(kWoz525ImageBytes.zeroed<std::vector<std::byte>>()) {}
 
 Ex<std::unique_ptr<IDiskImage>> Woz525Codec::open(
     std::unique_ptr<IDiskImage> source,
@@ -125,40 +166,14 @@ Ex<std::unique_ptr<IDiskImage>> Woz525Codec::open(
     auto payload = read_whole(*source);
     if (!payload)
         return std::unexpected(payload.error());
-    const Bytes given{*payload};
-    const proto::FileSize length = proto::FileSize::of(given);
+    const bool nibbles = order == SectorOrder::Nibble;
+    if (proto::FileSize::of(std::span{*payload}) != (nibbles ? kNibImageBytes : kDosDiskBytes))
+        return std::unexpected(not_convertible(ERR_SITE()));
 
-    std::vector<std::byte> dos = kDosDiskBytes.zeroed<std::vector<std::byte>>();
-    const Out disk{dos};
-    switch (order) {
-        case SectorOrder::Nibble: {
-            if (length != kNibImageBytes)
-                return std::unexpected(not_convertible(ERR_SITE()));
-            bool whole = true;
-            for (std::optional<NibTrack> t = NibTrack{}; t; t = t->next())
-                whole = decode_track(t->nibbles_in(given), t->sectors_in(disk)) >= kDosTrackBytes
-                    && whole;
-            if (!whole)
-                return std::unexpected(not_convertible(ERR_SITE()));
-            break;
-        }
-        case SectorOrder::ProDos:
-            if (length != kDosDiskBytes)
-                return std::unexpected(not_convertible(ERR_SITE()));
-            for (std::optional<NibTrack> t = NibTrack{}; t; t = t->next())
-                reorder_track(t->sectors_in(disk), t->sectors_in(given), kProDosToDos);
-            break;
-        case SectorOrder::Dos:
-            if (length != kDosDiskBytes)
-                return std::unexpected(not_convertible(ERR_SITE()));
-            std::ranges::copy(given, disk.begin());
-            break;
-    }
-    std::vector<std::byte> nib = kNibImageBytes.zeroed<std::vector<std::byte>>();
-    for (std::optional<NibTrack> t = NibTrack{}; t; t = t->next())
-        encode_nib_track(*t, t->sectors_in(Bytes{disk}), t->nibbles_in(Out{nib}));
+    const std::vector<std::byte> nib = nibbles ? std::move(*payload)
+                                               : nibbles_of(*payload, sectors_of(order));
     std::unique_ptr<Woz525Codec> codec{new Woz525Codec(std::move(source), order, writes_back)};
-    if (!lay_out_woz(codec->woz_, nib))
+    if (!lay_out_woz(codec->woz_, nib, writes_back))
         return std::unexpected(not_convertible(ERR_SITE()));
     return std::unique_ptr<IDiskImage>{std::move(codec)};
 }
@@ -203,35 +218,34 @@ Ex<void> Woz525Codec::write_act_(proto::FileOffset at, std::span<const std::byte
     if (!writes_back_)
         return {};
     const proto::Lba lba = proto::Lba{} + woz::kBlock.blocks_in(at - proto::kFileStart);
-    const std::optional<woz::TrackSlot> slot = woz::track_holding(woz_, lba);
+    const std::optional<woz::TrackSlot> slot = woz::track_closed_by(woz_, lba);
     if (!slot)
         return {};
-
     const std::optional<NibTrack> track = slot->nib_track();
-    if (woz::disk_type(woz_) != woz::DiskType::Inch525 || !track)
+    const std::optional<woz::TrackBits> bits = woz::TrackBits::of(woz_, *slot);
+    if (!track || !bits || woz::disk_type(woz_) != woz::DiskType::Inch525)
         return {};
-    const std::optional<Bytes> trks = woz::find_chunk(woz_, woz::kTrks);
-    if (!trks)
-        return {};
-    const std::optional<woz::TrackEntry> e = woz::track_entry(*trks, *slot);
-    if (!e || e->blocks == proto::BlockCount{})
-        return {};
-    const proto::FileOffset bits = woz::kBlock.position_of(e->start);
-    if (bits + kNibTrackBytes > proto::kFileStart + kWoz525ImageBytes)
-        return {};
-    const Out dos = track->sectors_in(Out{dos_});
-    if (decode_track(first(from(Bytes{woz_}, bits), kNibTrackBytes), dos).empty())
-        return {};
-    std::array<std::byte, kDosTrackBytes.file_word<std::size_t>()> out{};
-    if (order_ == SectorOrder::ProDos) {
-        reorder_track(out, dos, kDosToProDos);
-    } else {
-        std::ranges::copy(dos, out.begin());
+    std::array<std::byte, kFramedBytes> framed{};
+    const infra::ByteCount latched = bits->frame(framed);
+    return store_track_(*track, first(Bytes{framed}, latched));
+}
+
+Ex<void> Woz525Codec::store_track_(NibTrack track, std::span<const std::byte> framed) {
+    DosTrack sectors{};
+    const FileSectorOrder order = sectors_of(order_);
+    if (order_ == SectorOrder::Nibble) {
+
+        if (lay_sectors(framed, track, order, sectors) != SectorSet::all())
+            return {};
+        std::array<std::byte, kNibTrackBytes.file_word<std::size_t>()> nibbles{};
+        encode_nib_track(track, sectors, nibbles);
+        return write_all(*source_, track.image_start(), nibbles);
     }
-    auto w = source_->write_at(track->source_start(), out);
-    if (!w)
-        return std::unexpected(w.error());
-    return {};
+    if (auto r = read_exact(*source_, track.source_start(), sectors); !r)
+        return r;
+    if (lay_sectors(framed, track, order, sectors).empty())
+        return {};
+    return write_all(*source_, track.source_start(), sectors);
 }
 
 }

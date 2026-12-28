@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "svc/video/modeline.h"
+#include "svc/video/pll_block.h"
 
 namespace mister::svc::video {
 

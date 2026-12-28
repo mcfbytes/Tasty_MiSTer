@@ -117,18 +117,21 @@ private:
         proto::OptionRowIndex index_;
     };
 
-    class HostRow final : public IRow {
+    class JoySwapRow final : public IRow {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        HostRow(HdTableRows& owner, proto::OptionRowIndex index) noexcept
+        JoySwapRow(HdTableRows& owner, proto::OptionRowIndex index) noexcept
             : owner_(owner),
               index_(index) {}
 
         app::hd::PageDescription::Row describe(const RowCx&) const override;
         Transition select(const RowCx&) override;
+        Transition step(CycleDir dir, const RowCx&) override;
 
     private:
+        void flip_();
+
         HdTableRows& owner_;
         proto::OptionRowIndex index_;
     };

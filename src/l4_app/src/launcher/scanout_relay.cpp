@@ -16,7 +16,7 @@ bool ScanoutRelay::collect() noexcept {
     return static_cast<bool>(ask_);
 }
 
-void ScanoutRelay::step(Wire wire) noexcept {
+void ScanoutRelay::step(hal::ISpiTransport& link, Wire wire) noexcept {
     TASTY_SEAT_BODY(ScanoutRelay);
     if (wire == Wire::Held || !collect())
         return;
@@ -26,7 +26,7 @@ void ScanoutRelay::step(Wire wire) noexcept {
     if (wire == Wire::CoreStarting || burst.count > UioBurst::kMaxWords)
         refuse_(burst);
     else
-        emit_(burst);
+        emit_(link, burst);
     job.complete();
 }
 
@@ -36,20 +36,20 @@ void ScanoutRelay::refuse_(UioBurst& burst) noexcept {
     burst.count = 0;
 }
 
-void ScanoutRelay::emit_(UioBurst& burst) noexcept {
+void ScanoutRelay::emit_(hal::ISpiTransport& link, UioBurst& burst) noexcept {
     burst.ok = true;
     bursts_.add();
 
-    hal::Selected cs(link_, hal::ChipSelect::Io);
+    hal::Selected cs(link, hal::ChipSelect::Io);
     round_words_.charge(kBeat);
-    if (auto r = link_.transfer(burst.opcode); !r) {
+    if (auto r = link.transfer(burst.opcode); !r) {
         failures_.add();
         burst.ok = false;
         return;
     }
     for (std::uint8_t i = 0; i < burst.count; ++i) {
         round_words_.charge(kBeat);
-        auto r = link_.transfer(burst.words[i]);
+        auto r = link.transfer(burst.words[i]);
         if (!r) {
             failures_.add();
             burst.ok = false;

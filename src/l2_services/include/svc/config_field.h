@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
 #include "infra/seat.h"
 #include "svc/config.h"
+#include "svc/config/field_ref.h"
+#include "svc/config/setting_id.h"
 #include "svc/config_snapshot.h"
 
 namespace mister::svc {
@@ -16,7 +17,7 @@ class ConfigField {
 public:
     TASTY_SEAT_EXEMPT(component);
 
-    ConfigField(ConfigValues& snapshot, const Option& row) noexcept;
+    ConfigField(ConfigValues& snapshot, SettingId id) noexcept;
 
     void store(std::uint32_t bits) noexcept;
 
@@ -30,9 +31,9 @@ public:
     [[nodiscard]] std::optional<ConfigField> next_element() noexcept;
 
 private:
-    ConfigField(std::byte* base, const Option& row) noexcept : base_(base), row_(row) {}
+    ConfigField(const FieldRef& field, const Option& row) noexcept : field_(field), row_(row) {}
 
-    std::byte* base_;
+    FieldRef field_;
     Option row_;
 };
 

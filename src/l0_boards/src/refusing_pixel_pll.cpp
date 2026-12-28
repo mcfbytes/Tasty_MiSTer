@@ -15,4 +15,9 @@ hal::PixelClockMhz RefusingPixelPll::held_scanrate_clock(
     return clocks.table;
 }
 
+hal::TrimRoom RefusingPixelPll::trim_room(hal::PixelClockMhz) const noexcept {
+    TASTY_SEAT_BODY(RefusingPixelPll);
+    return hal::TrimRoom::Unreached;
+}
+
 }

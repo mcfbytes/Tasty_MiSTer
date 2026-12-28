@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 
 namespace mister::cores::zx81 {
 
@@ -41,11 +41,11 @@ struct ColourAttr {
 private:
     [[nodiscard]] static constexpr unsigned colour_bits(std::string_view decimal) noexcept {
         constexpr unsigned kColour = 7;
-        return static_cast<unsigned>(stock_scan::scan_atoi(decimal)) & kColour;
+        return static_cast<unsigned>(infra::stock_scan::scan_atoi(decimal)) & kColour;
     }
 
     [[nodiscard]] static constexpr unsigned bright_bit(std::string_view decimal) noexcept {
-        return static_cast<unsigned>(stock_scan::scan_atoi(decimal)) & 1u;
+        return static_cast<unsigned>(infra::stock_scan::scan_atoi(decimal)) & 1u;
     }
 };
 

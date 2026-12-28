@@ -37,7 +37,7 @@ using snes::kSnesMailbox;
 using snes::kSnesMailboxFrame;
 using snes::kSnesWindows;
 
-inline constexpr auto kSnesStartAssets = stock_start_chain("SNES");
+inline constexpr auto kSnesStartAssets = kCoreHomeChain;
 
 inline constexpr CoreProfile kSnes{
     .kind = CoreKind::Snes,

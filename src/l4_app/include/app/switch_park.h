@@ -11,6 +11,7 @@
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 
 namespace mister::app {
@@ -19,8 +20,8 @@ class SwitchPark {
     TASTY_SEAT_MEDIATOR(Main, RT);
 
 public:
-    explicit SwitchPark(xthread::WakeFlag& main_wake) noexcept
-        : latch_(xthread::Observed{}, infra::OptRef<xthread::WakeFlag>{main_wake}) {}
+    explicit SwitchPark(xthread::WakeRef<SeatTag::Main> main_wake) noexcept
+        : latch_(xthread::Observed{}, infra::OptRef<xthread::WakeFlag>{main_wake.flag()}) {}
 
     explicit SwitchPark(xthread::Polled) noexcept
         : latch_(xthread::Observed{}, infra::OptRef<xthread::WakeFlag>{}) {}

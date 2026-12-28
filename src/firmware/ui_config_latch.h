@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "app/crt_console.h"
 #include "app/hd/hd_osd_ask.h"
 #include "app/hd_look.h"
 #include "app/hps_framebuffer.h"
@@ -62,8 +63,9 @@ public:
 private:
     struct Followed {
         bool bt_reset_before_pair = false;
-        proto::OsdRotation osd_rotation = proto::OsdRotation::None;
+        proto::OsdRotate osd_rotate = proto::OsdRotate::None;
         bool log_file_entry = false;
+        bool screenshot_info = true;
         bool recents = false;
         bool hd_style = false;
         app::HdLook look{};
@@ -71,6 +73,7 @@ private:
         ui::MenuKnobs menu{};
         std::string font;
         app::FbShrink fb_shrink{};
+        std::optional<app::CrtConsole> crt_console{};
     };
 
     [[nodiscard]] Followed followed_(const svc::ConfigSnapshot& cfg) const;

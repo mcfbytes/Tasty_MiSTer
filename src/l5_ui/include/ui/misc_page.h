@@ -19,10 +19,6 @@
 #include "ui/settings/volume_row.h"
 #include "ui/sys_info_box.h"
 
-namespace mister::app {
-class UiRequestRing;
-}
-
 namespace mister::ui {
 
 enum class MiscItem : std::uint8_t { Config, CoreVolume, GlobalVolume, Exit };
@@ -61,13 +57,6 @@ public:
     RowIndex selection() const override;
 
     [[nodiscard]] std::string row_text(proto::OsdRow row) const;
-    [[nodiscard]] bool present(svc::IniChoice c) const noexcept;
-    void cycle(bool forward);
-
-    [[nodiscard]] svc::IniChoice choice() const noexcept {
-        TASTY_SEAT_BODY(MiscPage);
-        return choice_;
-    }
 
 private:
     struct Shown {
@@ -85,11 +74,8 @@ private:
     [[nodiscard]] app::hd::PageDescription::Row hd_row_(MiscItem item) const;
 
     [[nodiscard]] infra::OptRef<IRow> volume_row_(MiscItem item);
-    void switch_to_();
 
     const app::IniCell& ini_;
-    infra::OptRef<app::UiRequestRing> asks_{};
-    svc::IniChoice choice_ = svc::IniChoice::Main;
     MiscItem sel_ = MiscItem::Exit;
     SysInfoBox box_{};
     std::optional<CoreVolumeRow> core_volume_{};

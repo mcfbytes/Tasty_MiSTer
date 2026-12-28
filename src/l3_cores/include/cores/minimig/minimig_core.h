@@ -29,6 +29,7 @@
 #include "infra/seat.h"
 #include "proto/drive_speed.h"
 #include "proto/image_sink.h"
+#include "proto/link/wire.h"
 #include "proto/types.h"
 
 namespace mister::cores::minimig {
@@ -50,10 +51,9 @@ public:
 
     MinimigCore(const CoreProfile& profile, const HostServices& host)
         : Core(profile, host),
-          frames_(host.link),
           options_(profile.option_rows) {}
 
-    [[nodiscard]] Ex<void> apply(ConfigBlob value) override;
+    [[nodiscard]] Ex<void> apply(proto::link::Wire& wire, ConfigBlob value) override;
     [[nodiscard]] std::span<const std::byte> value(
         std::span<std::byte> dst
     ) const noexcept override;
@@ -64,17 +64,23 @@ public:
     }
 
     [[nodiscard]] OptionRowView option_view(proto::OptionRowIndex row) noexcept override;
-    [[nodiscard]] Ex<void> set_option(proto::OptionRowIndex row, proto::FieldValue choice) override;
+    [[nodiscard]] Ex<void> set_option(
+        proto::link::Wire& wire,
+        proto::OptionRowIndex row,
+        proto::FieldValue choice
+    ) override;
 
     [[nodiscard]] const IoFrameSink::Tally& frame_tally() const noexcept { return frames_.tally(); }
 
-    void service_kick() noexcept override;
+    void service_kick(proto::link::Wire& wire) noexcept override;
 
-    [[nodiscard]] MountState mount_slot(proto::SlotIndex slot, std::string_view path) override;
+    [[nodiscard]] MountState mount_slot(
+        proto::link::Wire& wire,
+        proto::SlotIndex slot,
+        std::string_view path
+    ) override;
 
     [[nodiscard]] bool cd_hardware() const noexcept { return options_.cd_hardware(); }
-
-    [[nodiscard]] bool floppy_bound(proto::DiskUnit unit) const noexcept;
 
 private:
     struct FloppyBind {
@@ -84,9 +90,13 @@ private:
         bool read_only = false;
     };
 
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
-    [[nodiscard]] Ex<void> on_mount(proto::IoIndex slot, const MountedPath& image) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        proto::IoIndex slot,
+        const MountedPath& image
+    ) override;
 
     [[nodiscard]] infra::OptRef<IConfigSlots> on_config_slots() noexcept override {
         return infra::OptRef<IConfigSlots>{*this};
@@ -98,7 +108,7 @@ private:
 
     [[nodiscard]] proto::IImageSink& on_image_sink() noexcept override { return frames_; }
 
-    [[nodiscard]] Ex<RowsMoved> on_osd_opened() override;
+    [[nodiscard]] Ex<RowsMoved> on_osd_opened(proto::link::Wire& wire) override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -109,8 +119,9 @@ private:
     }
 
     [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> facts,
-        std::string_view image
+        const FactFiles& files
     ) override;
 
     [[nodiscard]] infra::OptRef<IDiskPort> floppy_port_() const noexcept;
@@ -125,10 +136,12 @@ private:
         proto::OptionRowIndex row
     ) const noexcept;
 
-    [[nodiscard]] OptionRowView floppy_view_(proto::DiskUnit unit) noexcept;
-    [[nodiscard]] Ex<void> count_floppies_(DriveAct act);
+    [[nodiscard]] DriveCount configured_drives_() const noexcept;
 
-    [[nodiscard]] RowsMoved read_running_drives_() noexcept;
+    [[nodiscard]] OptionRowView floppy_view_(proto::DiskUnit unit) noexcept;
+    [[nodiscard]] Ex<void> count_floppies_(proto::link::Wire& wire, DriveAct act);
+
+    [[nodiscard]] RowsMoved read_running_drives_(hal::ISpiTransport& port) noexcept;
     void bind_hard_disks_() noexcept;
     void bind_cd_drives_() noexcept;
 
@@ -137,13 +150,14 @@ private:
 
     void apply_start_preset_(MinimigConfig::Preset preset, proto::FileSize kickstart) noexcept;
 
-    [[nodiscard]] bool probe_cd_hardware_() const noexcept;
+    [[nodiscard]] bool probe_cd_hardware_(hal::ISpiTransport& port) const noexcept;
 
     MinimigConfig cfg_ = MinimigConfig::defaults();
     IoFrameSink frames_;
     MinimigOptions options_;
     infra::IndexedArray<FloppyBind, kFloppyDrives, proto::DiskUnit> floppies_{};
     DriveCount running_{1};
+    ZeroDrives takes_none_ = ZeroDrives::Unsupported;
     FixedStr<kOptionTextChars + 1, StrFit::Clip> floppy_text_{};
 };
 

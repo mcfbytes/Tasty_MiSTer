@@ -7,6 +7,7 @@
 #include "cores/minimig/lance_span.h"
 #include "cores/minimig/lance_word.h"
 #include "infra/affine.h"
+#include "infra/index_set.h"
 #include "infra/seat.h"
 
 namespace mister::cores::minimig {
@@ -59,6 +60,8 @@ constexpr LanceRingSlot LanceRingSlot::next() const noexcept {
     return *this + LanceRingLength{1};
 }
 
+using LanceHandedSlots = infra::IndexSet<LanceRingSlot, LanceRingLength::kMax.v>;
+
 struct LanceRing {
     TASTY_SEAT_RESIDENT(Nic);
 
@@ -74,8 +77,12 @@ struct LanceRing {
 
     [[nodiscard]] constexpr bool unconfigured() const noexcept { return !length.accepted(); }
 
+    [[nodiscard]] constexpr LanceAddr descriptor_at(LanceRingSlot s) const noexcept {
+        return base + s.offset(kStride);
+    }
+
     [[nodiscard]] constexpr LanceAddr descriptor() const noexcept {
-        return base + length.wrap(cursor).offset(kStride);
+        return descriptor_at(length.wrap(cursor));
     }
 
     constexpr void wrap() noexcept { cursor = length.wrap(cursor); }

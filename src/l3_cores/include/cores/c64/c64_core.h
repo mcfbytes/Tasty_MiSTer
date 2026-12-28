@@ -41,7 +41,13 @@ class C64Core final : public Core, public ISaveUpload, public IStreamLoad {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    C64Core(const CoreProfile& p, const HostServices& h) : Core(p, h) {}
+    C64Core(
+        const CoreProfile& p,
+        const HostServices& h,
+        const proto::ResetTerms& resets = kResetTerms
+    )
+        : Core(p, h),
+          resets_(resets) {}
 
     [[nodiscard]] std::string_view save_file_name() const noexcept override;
     [[nodiscard]] std::optional<mra::NvramSave> save_image() const noexcept override;
@@ -59,15 +65,19 @@ public:
     [[nodiscard]] SaveShape save_shape() const noexcept override;
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] bool holds_dump() const noexcept { return dump_.has_value(); }
 
     [[nodiscard]] infra::Tally facts_refusals() const noexcept { return facts_refusals_; }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
         return tx_bytes_of(stream_);
@@ -76,8 +86,9 @@ private:
     [[nodiscard]] svc::Crc32 on_last_tx_crc() const noexcept override { return tx_crc_of(stream_); }
 
     [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> facts,
-        std::string_view image
+        const FactFiles& files
     ) override;
     [[nodiscard]] infra::OptRef<ISaveUpload> on_save_upload() noexcept override;
 
@@ -90,6 +101,7 @@ private:
         infra::PathText save_name{};
     };
 
+    const proto::ResetTerms resets_;
     StreamLoadHost stream_;
     std::optional<Dump> dump_{};
     infra::Tally facts_refusals_{};

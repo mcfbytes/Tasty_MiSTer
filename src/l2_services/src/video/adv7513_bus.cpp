@@ -8,6 +8,7 @@
 #include "svc/video/adv7513_linux_adapter.h"
 #include "svc/video/adv7513_probe_report.h"
 #include "svc/video/adv7513_reg_write.h"
+#include "svc/video/adv7513_tables.h"
 #include "svc/video/i2c_adapter.h"
 #include "svc/video/modeline.h"
 

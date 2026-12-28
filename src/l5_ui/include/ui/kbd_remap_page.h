@@ -13,7 +13,7 @@
 #include "os/deadline.h"
 #include "svc/types.h"
 #include "ui/kbd_remap_doc.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/page.h"
 
 namespace mister::ui {
@@ -26,7 +26,7 @@ class KbdRemapPage final : public Page {
 public:
     struct Spec {
         infra::OptRef<ControllerPort> port{};
-        MapSources maps{};
+        app::MapSources maps{};
     };
 
     static constexpr std::chrono::seconds kLeaveHold{1};

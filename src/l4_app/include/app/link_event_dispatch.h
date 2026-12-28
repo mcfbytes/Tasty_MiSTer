@@ -59,6 +59,8 @@ template <class S>
 concept LinkEventInputSink = requires(S& s, const proto::LinkEvent& m) {
     s.on(std::declval<const proto::LinkEvent::Ps2Control&>());
     s.on(std::declval<const proto::LinkEvent::Ps2ControlEnded&>());
+    s.on(std::declval<const proto::LinkEvent::KeyboardLeds&>());
+    s.on(std::declval<const proto::LinkEvent::PolledFrame&>());
     s.on(std::declval<const proto::LinkEvent::PolledWord&>());
     s.misrouted(m);
 };

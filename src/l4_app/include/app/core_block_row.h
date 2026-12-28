@@ -5,11 +5,14 @@
 
 #include "app/core_block_roles.h"
 #include "cores/core.h"
+#include "hal/spi_transport.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/no_block_roles.h"
 #include "proto/link/spi_block_decoder.h"
+#include "proto/link/wire.h"
 #include "reactor/link_decoder.h"
+#include "reactor/wire_token.h"
 
 namespace mister::app {
 
@@ -20,14 +23,15 @@ public:
     explicit constexpr CoreBlockRow(proto::link::SpiBlockDecoder& decoder) noexcept
         : d_(&decoder) {}
 
-    void service(reactor::CoreState& st) const override {
+    void service(reactor::CoreState& st, reactor::IWireToken& wire) const override {
         TASTY_SEAT_BODY(CoreBlockRow);
+        hal::ISpiTransport& link = proto::link::wire_of(wire).port();
         if (const infra::OptRef<cores::Core> core = cores::bound_core(st)) {
             CoreBlockRoles roles{*core};
-            d_->service(roles);
+            d_->service(link, roles);
         } else {
             proto::NoBlockRoles none;
-            d_->service(none);
+            d_->service(link, none);
         }
     }
 

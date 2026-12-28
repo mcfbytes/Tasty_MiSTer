@@ -22,6 +22,8 @@
 #include "app/readiness_watch.h"
 #include "app/types.h"
 #include "app/ui_request.h"
+#include "hal/entry_verdict.h"
+#include "hal/rbf_digest.h"
 #include "hal/thread_map.h"
 #include "infra/error.h"
 #include "infra/message_sum.h"
@@ -29,7 +31,6 @@
 #include "infra/seat_set.h"
 #include "infra/tally.h"
 #include "infra/xthread/pause_gen.h"
-#include "infra/xthread/counter.h"
 #include "infra/xthread/pause_latch.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -73,8 +74,6 @@ public:
     };
 
     struct Tally {
-
-        xthread::Counter pause_expiries{};
 
         infra::Tally orders_superseded{};
         infra::Tally loads_held{};
@@ -189,7 +188,10 @@ public:
 
     [[nodiscard]] bool program_owed() const noexcept;
 
-    [[nodiscard]] proto::BindGeneration bind_generation() const noexcept { return gen_; }
+    [[nodiscard]] proto::BindGeneration bind_generation() const noexcept {
+        TASTY_SEAT_BODY(CoreSwitch);
+        return gen_;
+    }
 
     [[nodiscard]] const UiRequest::LoadCore& pending() const noexcept { return pending_; }
 
@@ -228,10 +230,6 @@ public:
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
     [[nodiscard]] bool lease_holding() const noexcept { return lease_hold_.has_value(); }
-
-    [[nodiscard]] const xthread::Counter& pause_expiries_cell() const noexcept {
-        return tally_.pause_expiries;
-    }
 
 private:
     struct HeldLoad {

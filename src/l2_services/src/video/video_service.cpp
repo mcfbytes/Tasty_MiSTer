@@ -298,7 +298,7 @@ Ex<void> VideoService::poll_resolution() {
     if (res_changed)
         mirror_.vi_seen = true;
 
-    const bool fb_changed = (s->fb_crc != mirror_.last_fb_crc);
+    const bool fb_changed = s->fb_crc != mirror_.last_fb_crc || !s->same_fb_par(mirror_.last);
     mirror_.last_fb_crc = s->fb_crc;
 
     mirror_.last = *s;

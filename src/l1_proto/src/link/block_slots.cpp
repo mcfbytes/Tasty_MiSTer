@@ -7,7 +7,6 @@
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 #include "proto/save_slot_rule.h"
-#include "proto/link/disc_announce.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link_frame.h"
 #include "hal/selected.h"
@@ -73,18 +72,19 @@ static_assert(
 
 }
 
-BlockSlots::BlockSlots(hal::ISpiTransport& link) noexcept : BlockSlots(Wiring{.link = link}) {}
-
 BlockSlots::BlockSlots(Wiring w) noexcept
-    : link_(w.link),
-      chan_(w.channel),
+    : chan_(w.channel),
       clock_(w.clock),
       source_(w.source),
       lamp_(w.lamp) {}
 
-Ex<void> BlockSlots::announce(SlotIndex slot, FileSize size_bytes, bool writable) {
-    hal::ISpiTransport& link = link_;
-    if (auto r = block_poll_.send_config(); !r)
+Ex<void> BlockSlots::announce(
+    hal::ISpiTransport& link,
+    SlotIndex slot,
+    FileSize size_bytes,
+    bool writable
+) {
+    if (auto r = block_poll_.send_config(link); !r)
         return r;
 
     SpiFrame frame{link};
@@ -110,7 +110,7 @@ Ex<void> BlockSlots::announce(SlotIndex slot, FileSize size_bytes, bool writable
     return frame.end();
 }
 
-Ex<void> BlockSlots::announce_bare(SlotIndex slot) {
+Ex<void> BlockSlots::announce_bare(hal::ISpiTransport& link, SlotIndex slot) {
     if (slot > kLastAnnounceableSlot) {
         diag_.unencodable_announce.add();
         return std::unexpected(slot.refusal(Errc::negotiation, ERR_SITE()));
@@ -118,7 +118,7 @@ Ex<void> BlockSlots::announce_bare(SlotIndex slot) {
 
     constexpr SlotAttributes kControl{.writable = true, .mount = MountClass::Image};
     mount_row_(slot, kControl, MountSizes{}, PathId{});
-    SpiFrame frame{link_};
+    SpiFrame frame{link};
     if (auto r = frame.begin(UioOp::SetSdStat); !r)
         return r;
     if (auto r = frame.word(SdStatParameter::of(slot, false).wire_word()); !r)
@@ -147,6 +147,7 @@ void BlockSlots::mount_row_(
 }
 
 Ex<void> BlockSlots::mount(
+    hal::ISpiTransport& link,
     SlotIndex slot,
     FileSize size_bytes,
     PathId path_id,
@@ -172,17 +173,17 @@ Ex<void> BlockSlots::mount(
 
     drop_(slot);
 
-    return announce(slot, size_bytes, attr.writable);
+    return announce(link, slot, size_bytes, attr.writable);
 }
 
-Ex<void> BlockSlots::unmount(SlotIndex slot) {
+Ex<void> BlockSlots::unmount(hal::ISpiTransport& link, SlotIndex slot) {
     if (!slot.below<kBlockSlots>()) {
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
     }
 
     records_[slot].slot = Slot{};
     drop_(slot);
-    return announce(slot, FileSize{0}, false);
+    return announce(link, slot, FileSize{0}, false);
 }
 
 Ex<void> BlockSlots::install_disc(SlotIndex slot, FileSize size_bytes, IBlockRoles& roles) {
@@ -219,13 +220,6 @@ const BlockSlots::Slot& BlockSlots::slot(SlotIndex i) const {
         fatal(i.refusal(Errc::slot_range, ERR_SITE()), "block slot index");
     }
     return records_[i].slot;
-}
-
-void BlockSlots::invalidate(SlotIndex i) {
-    if (!i.below<kBlockSlots>()) {
-        fatal(i.refusal(Errc::slot_range, ERR_SITE()), "block slot index");
-    }
-    drop_(i);
 }
 
 void BlockSlots::invalidate_all() noexcept {
@@ -634,6 +628,7 @@ void BlockSlots::on(
     if (const auto src = source_of_(backing_(roles, slot))) {
         const bool ok = h.status == StorageStatus::Ok;
         src->note_track_shape(slot, ok ? a.track : TrackShape{});
+        src->note_media_access(slot, ok ? a.access : MediaAccess::ReadWrite);
         src->note_attached(slot, ok, ok ? a.size : FileSize{});
     }
     if (records_[slot].ctl.stale(records_[slot].epoch))
@@ -707,6 +702,7 @@ std::span<const std::uint8_t> BlockSlots::substitute_(
 }
 
 [[nodiscard]] Ex<void> BlockSlots::emit_read_data_phase_(
+    hal::ISpiTransport& link,
     SlotIndex slot,
     std::span<const std::uint8_t> serve,
     std::size_t offset,
@@ -715,7 +711,6 @@ std::span<const std::uint8_t> BlockSlots::substitute_(
     BlockCount blks,
     bool count_blocks
 ) {
-    hal::ISpiTransport& link = link_;
     hal::Selected cs(link, hal::ChipSelect::Io);
 
     if (auto r = link.transfer(ack.with_opcode(UioOp::SectorRd)); !r) {
@@ -736,7 +731,13 @@ std::span<const std::uint8_t> BlockSlots::substitute_(
     return {};
 }
 
-Ex<bool> BlockSlots::answer_read(SlotIndex slot, Lba lba, std::uint32_t nbytes, SectorAck ack) {
+Ex<bool> BlockSlots::answer_read(
+    hal::ISpiTransport& link,
+    SlotIndex slot,
+    Lba lba,
+    std::uint32_t nbytes,
+    SectorAck ack
+) {
     if (!slot.below<kBlockSlots>() || nbytes == 0)
         return false;
 
@@ -757,13 +758,15 @@ Ex<bool> BlockSlots::answer_read(SlotIndex slot, Lba lba, std::uint32_t nbytes, 
     );
     if (hit.is != ResidentWindow::Hit::Is::Image)
         return false;
-    if (auto r = emit_read_data_phase_(slot, hit.bytes, 0, FileSize{nbytes}, ack, blks, true); !r) {
+    if (auto r = emit_read_data_phase_(link, slot, hit.bytes, 0, FileSize{nbytes}, ack, blks, true);
+        !r) {
         return std::unexpected(r.error());
     }
     return true;
 }
 
 Ex<BlockSlots::Pass> BlockSlots::serve_read(
+    hal::ISpiTransport& link,
     const SdRequest& req,
     BlockSize block_size,
     SectorAck ack,
@@ -774,26 +777,17 @@ Ex<BlockSlots::Pass> BlockSlots::serve_read(
     const BlockCount blks = req.block_count;
     const ResidentWindow::Ask ask{infra::affine::Run<Lba>{req.lba, blks}, block_size};
 
-    const ReadPass
-        pass{slot, req.lba, blks, block_size, block_size.bytes_of(blks), ack, backing, policy};
-
-    if (records_[slot].slot.state == Slot::State::Changing) {
-        const os::RawMonotonicClock::time_point now = now_at_();
-        SlotRecord& r = records_[slot];
-        if (!clock_.has_value()) {
-            diag_.deferred_passes.add();
-            return Pass::Deferred;
-        }
-        if (!r.change_due.has_value() || now < r.change_due->at()) {
-            if (!r.change_due.has_value())
-                r.change_due = due_after(now, kAnswerDeadlineNs);
-            diag_.deferred_passes.add();
-            return Pass::Deferred;
-        }
-
-        r.change_due = due_after(now, kAnswerDeadlineNs);
-        return answer_read_substitute_(pass, false);
-    }
+    const ReadPass pass{
+        link,
+        slot,
+        req.lba,
+        blks,
+        block_size,
+        block_size.bytes_of(blks),
+        ack,
+        backing,
+        policy
+    };
 
     const std::optional<IStorageChannel::HomeWindow> home = chan_ ? chan_->window(slot)
                                                                   : std::nullopt;
@@ -822,13 +816,42 @@ Ex<BlockSlots::Pass> BlockSlots::serve_read(
     return answer_read_substitute_(pass, false);
 }
 
+Ex<BlockSlots::Pass> BlockSlots::answer_read_changing_(
+    const ReadPass& p,
+    os::RawMonotonicClock::time_point now
+) {
+    SlotRecord& r = records_[p.slot];
+    if (!clock_.has_value()) {
+        diag_.deferred_passes.add();
+        return Pass::Deferred;
+    }
+    if (!r.change_due.has_value() || now < r.change_due->at()) {
+        if (!r.change_due.has_value())
+            r.change_due = due_after(now, kAnswerDeadlineNs);
+        diag_.deferred_passes.add();
+        return Pass::Deferred;
+    }
+
+    r.change_due = due_after(now, kAnswerDeadlineNs);
+    return answer_read_substitute_(p, false);
+}
+
 Ex<BlockSlots::Pass> BlockSlots::answer_read_image_(
     const ReadPass& p,
     const ResidentWindow::Hit& image
 ) {
 
     const bool blank = records_[p.slot].slot.deferred_create;
-    if (auto r = emit_read_data_phase_(p.slot, image.bytes, 0, p.nbytes, p.ack, p.blks, !blank);
+    if (auto r = emit_read_data_phase_(
+            p.link,
+            p.slot,
+            image.bytes,
+            0,
+            p.nbytes,
+            p.ack,
+            p.blks,
+            !blank
+        );
         !r) {
         return std::unexpected(r.error());
     }
@@ -842,9 +865,21 @@ Ex<BlockSlots::Pass> BlockSlots::answer_read_image_(
     return Pass::Answered;
 }
 
+Ex<BlockSlots::Pass> BlockSlots::answer_read_overdue_(
+    const ReadPass& p,
+    os::RawMonotonicClock::time_point now
+) {
+    SlotRecord::Credit& c = records_[p.slot].data;
+    const bool rearmed = c.phase == SlotRecord::Credit::Phase::Rearmed;
+    c.phase = SlotRecord::Credit::Phase::Rearmed;
+    c.due = due_after(now, bound_of(StorageRequest::Kind::Fetch));
+    return answer_read_substitute_(p, rearmed);
+}
+
 Ex<BlockSlots::Pass> BlockSlots::answer_read_substitute_(const ReadPass& p, bool rearmed) {
     (rearmed ? diag_.rearmed_substitutes : diag_.blank_filled).add();
     if (auto r = emit_read_data_phase_(
+            p.link,
             p.slot,
             substitute_(p.slot, p.lba, p.backing),
             0,
@@ -860,11 +895,11 @@ Ex<BlockSlots::Pass> BlockSlots::answer_read_substitute_(const ReadPass& p, bool
 }
 
 Ex<std::span<std::uint8_t>> BlockSlots::drain_write_(
+    hal::ISpiTransport& link,
     SlotIndex slot,
     infra::ByteCount payload,
     SectorAck ack
 ) {
-    hal::ISpiTransport& link = link_;
 
     if (!chan_) {
         return std::unexpected(slot.refusal(Errc::io, ERR_SITE()));
@@ -890,13 +925,14 @@ Ex<std::span<std::uint8_t>> BlockSlots::drain_write_(
 }
 
 Ex<BlockSlots::Pass> BlockSlots::serve_write(
+    hal::ISpiTransport& link,
     const SdRequest& req,
     BlockSize block_size,
     SectorAck ack,
     const BlockBacking& backing,
     WindowPolicy policy
 ) {
-    if (auto drained = drain_write_(req.slot, block_size.window_count(req.block_count), ack);
+    if (auto drained = drain_write_(link, req.slot, block_size.window_count(req.block_count), ack);
         !drained) {
         return std::unexpected(drained.error());
     }
@@ -948,6 +984,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_write(
 }
 
 Ex<BlockSlots::Pass> BlockSlots::serve_track_read_(
+    hal::ISpiTransport& link,
     const SdRequest& req,
     const TrackShape::Ask& ask,
     SectorAck ack,
@@ -956,6 +993,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_read_(
     const SlotIndex slot = req.slot;
     const TrackShape& shape = records_[slot].slot.track;
     const ReadPass pass{
+        link,
         slot,
         req.lba,
         ask.units,
@@ -971,6 +1009,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_read_(
                                          : ResidentWindow::Hit{};
     if (hit.is == ResidentWindow::Hit::Is::Image) {
         if (auto r = emit_read_data_phase_(
+                link,
                 slot,
                 hit.bytes,
                 0,
@@ -998,6 +1037,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_read_(
 }
 
 Ex<BlockSlots::Pass> BlockSlots::serve_track_write_(
+    hal::ISpiTransport& link,
     const SdRequest& req,
     const TrackShape::Ask& ask,
     SectorAck ack,
@@ -1005,7 +1045,8 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_write_(
 ) {
     const SlotIndex slot = req.slot;
     const Slot& s = records_[slot].slot;
-    if (auto drained = drain_write_(slot, s.track.unit.window_count(ask.units), ack); !drained) {
+    if (auto drained = drain_write_(link, slot, s.track.unit.window_count(ask.units), ack);
+        !drained) {
         return std::unexpected(drained.error());
     }
 
@@ -1017,7 +1058,11 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_write_(
     return Pass::Answered;
 }
 
-Ex<BlockSlots::Pass> BlockSlots::serve(const SpiBlockPoll::Decode& d, IBlockRoles& roles) {
+Ex<BlockSlots::Pass> BlockSlots::serve(
+    hal::ISpiTransport& link,
+    const SpiBlockPoll::Decode& d,
+    IBlockRoles& roles
+) {
 
     const os::RawMonotonicClock::time_point now = now_at_();
     const Gate gate = gate_(d.req.slot, now);
@@ -1031,12 +1076,11 @@ Ex<BlockSlots::Pass> BlockSlots::serve(const SpiBlockPoll::Decode& d, IBlockRole
 
     const TrackShape& shape = records_[d.req.slot].slot.track;
     const std::optional<TrackShape::Ask> track = shape.ask(d.req.lba, d.req.block_count);
-    if (gate == Gate::Substitute) {
-        SlotRecord::Credit& c = records_[d.req.slot].data;
-        const bool rearmed = c.phase == SlotRecord::Credit::Phase::Rearmed;
-        c.phase = SlotRecord::Credit::Phase::Rearmed;
-        c.due = due_after(now, bound_of(StorageRequest::Kind::Fetch));
+
+    const bool changing = records_[d.req.slot].slot.state == Slot::State::Changing;
+    if (gate == Gate::Substitute || (changing && !d.req.write)) {
         const ReadPass pass{
+            link,
             d.req.slot,
             d.req.lba,
             d.req.block_count,
@@ -1046,18 +1090,19 @@ Ex<BlockSlots::Pass> BlockSlots::serve(const SpiBlockPoll::Decode& d, IBlockRole
             backing,
             d.policy
         };
-        auto r = answer_read_substitute_(pass, rearmed);
-        if (r && !track)
+        auto r = gate == Gate::Substitute ? answer_read_overdue_(pass, now)
+                                          : answer_read_changing_(pass, now);
+        if (r && *r == Pass::Answered && !track)
             note_read_(d.req, d.block_size);
         return r;
     }
     if (track) {
-        return d.req.write ? serve_track_write_(d.req, *track, d.ack, backing)
-                           : serve_track_read_(d.req, *track, d.ack, backing);
+        return d.req.write ? serve_track_write_(link, d.req, *track, d.ack, backing)
+                           : serve_track_read_(link, d.req, *track, d.ack, backing);
     }
     if (d.req.write)
-        return serve_write(d.req, d.block_size, d.ack, backing, d.policy);
-    auto r = serve_read(d.req, d.block_size, d.ack, backing, d.policy);
+        return serve_write(link, d.req, d.block_size, d.ack, backing, d.policy);
+    auto r = serve_read(link, d.req, d.block_size, d.ack, backing, d.policy);
     if (r && *r == Pass::Answered)
         note_read_(d.req, d.block_size);
     return r;
@@ -1072,10 +1117,11 @@ void BlockSlots::note_read_(const SdRequest& req, BlockSize block_size) noexcept
 }
 
 Ex<SpiBlockPoll::Decode> BlockSlots::poll_block(
+    hal::ISpiTransport& link,
     IBlockRoles& roles,
     std::optional<SdStatusWord> known
 ) {
-    return block_poll_.poll(roles, server_, known);
+    return block_poll_.poll(link, roles, server_, known);
 }
 
 void BlockSlots::reset_all() noexcept {

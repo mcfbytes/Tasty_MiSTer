@@ -2,11 +2,16 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
-#include <string_view>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include "cores/transfer_row.h"
 #include "infra/seat.h"
+#include "proto/bit_field.h"
 
 namespace mister::cores {
 
@@ -16,7 +21,16 @@ struct PlanFrame {
     bool hold_reset = false;
     bool release_reset = false;
     bool refused = false;
-    std::string_view save{};
+    std::string save{};
+};
+
+struct SaveSwap {
+    std::vector<std::uint8_t> facts{};
+    std::string image{};
+    std::string save{};
+
+    std::optional<proto::BitField> reload{};
+    std::chrono::milliseconds pulse{};
 };
 
 struct LoadPlan {
@@ -30,6 +44,7 @@ struct LoadPlan {
     std::array<TransferRow, kMaxTransferRows> rows{};
     std::size_t count = 0;
     PlanFrame frame{};
+    std::optional<SaveSwap> swap{};
 
     [[nodiscard]] constexpr TransferRow& operator[](RowIx ix) noexcept { return rows[ix.v]; }
 

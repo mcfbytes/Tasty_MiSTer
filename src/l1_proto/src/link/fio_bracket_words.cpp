@@ -29,10 +29,6 @@ constexpr std::uint8_t ascii_upper(std::uint8_t c) noexcept {
 
 }
 
-Ex<void> FioBracketWords::set_index(ILinkFrame& frame, FioIndexByte index) {
-    return write_index_register(frame, index.wire_word());
-}
-
 Ex<void> FioBracketWords::set_index(ILinkFrame& frame, WideIoIndex index) {
     return write_index_register(frame, index.wire_word());
 }

@@ -148,7 +148,7 @@ MenuMode::Launcher::Launcher(
     Ground& ground,
     MenuWires& wires
 )
-    : launcher_{plat, wires.launcher, ground.wakes.launcher_wake},
+    : launcher_{wires.launcher, ground.wakes.launcher_wake, ground.stops},
       title_{title},
       composed_{composes_launcher(plat)},
       wires_{wires} {}

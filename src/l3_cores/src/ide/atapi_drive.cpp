@@ -2,11 +2,11 @@
 #include "cores/ide/atapi_drive.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "cores/ide/atapi_packet_op.h"
 #include "cores/ide/atapi_replies.h"
 #include "cores/ide/atapi_toc.h"
-#include "cores/ide/ide_task_file.h"
 #include "infra/byte_offset.h"
 #include "infra/indexed_span.h"
 #include "infra/span_cut.h"
@@ -47,7 +47,7 @@ constexpr AtapiDrive::Load AtapiDrive::settled_(Load load) noexcept {
 
 void AtapiDrive::insert(Disc disc) noexcept {
     TASTY_SEAT_BODY(AtapiDrive);
-    disc_.emplace(disc);
+    disc_.emplace(std::move(disc));
     load_ = Load::Settling;
     swapped_ = true;
     play_ = Play{};
@@ -66,20 +66,18 @@ void AtapiDrive::bus_reset() noexcept {
     play_.state = PlayState::Stopped;
 }
 
+void AtapiDrive::restore_volume() noexcept {
+    TASTY_SEAT_BODY(AtapiDrive);
+    volumes_ = {};
+}
+
 void AtapiDrive::begin_packet(infra::ByteCount limit) noexcept {
     TASTY_SEAT_BODY(AtapiDrive);
     limit_ = limit == infra::ByteCount{} ? kBuffer : limit;
 }
 
-std::span<const std::byte> AtapiDrive::reply() const noexcept {
-    return infra::affine::first_clamped(std::span<const std::byte>{buf_}, reply_len_);
-}
-
-std::span<const std::byte> AtapiDrive::reply_words() const noexcept {
-    return infra::affine::first_clamped(
-        std::span<const std::byte>{buf_},
-        PacketWords::of(reply_len_).bytes()
-    );
+std::span<const std::byte> AtapiDrive::reply_words(PacketWords words) const noexcept {
+    return infra::affine::first_clamped(std::span<const std::byte>{buf_}, words.bytes());
 }
 
 const svc::disc::Toc& AtapiDrive::table_() const noexcept {
@@ -239,7 +237,7 @@ AtapiStep AtapiDrive::serve_read_() noexcept {
 
 void AtapiDrive::fill_block_(Lba block, std::span<std::byte> user_data) noexcept {
     if (disc_) {
-        const auto got = disc_->reader.read_form(DiscForm::UserData, block, user_data);
+        const auto got = disc_->reader->read_form(DiscForm::UserData, block, user_data);
         if (got && got->size() == user_data.size())
             return;
     }
@@ -331,7 +329,7 @@ bool AtapiDrive::play_frame(std::span<std::byte, svc::disc::kRawFrameBytes> fram
         const AtapiToc toc{disc_->toc};
         const std::optional<AtapiToc::Hit> hit = toc.row_at(play_.head);
         if (hit && toc.row(hit->row).type == svc::disc::TrackType::Cdda) {
-            const auto got = disc_->reader.read_form(DiscForm::RawFrame, play_.head, frame);
+            const auto got = disc_->reader->read_form(DiscForm::RawFrame, play_.head, frame);
             served = got && got->size() == frame.size();
         }
     }

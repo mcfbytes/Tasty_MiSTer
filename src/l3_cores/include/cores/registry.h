@@ -17,6 +17,8 @@
 #include "cores/core_profile.h"
 #include "cores/core.h"
 #include "cores/disk_servant_row.h"
+#include "cores/input_sink.h"
+#include "cores/input_sink_id.h"
 #include "cores/mailbox_servant_row.h"
 #include "cores/pcm_source_row.h"
 #include "cores/save_store_column.h"
@@ -66,6 +68,8 @@ struct CoreFactory {
 
     infra::OptRef<const IManifestDocRole> manifest_doc{};
 
+    bool own_row_under_manifest = false;
+
     svc::MakeNic make_nic = nullptr;
 
     MakeShareHost make_share_host = nullptr;
@@ -109,6 +113,8 @@ enum class LoadHint : std::uint8_t { None, XmlManifest };
     std::string_view conf_str_name,
     LoadHint hint
 );
+
+[[nodiscard]] std::unique_ptr<IInputSink> make_input_sink(InputSinkId id);
 
 infra::OptRef<const IManifestDocRole> manifest_doc_role();
 

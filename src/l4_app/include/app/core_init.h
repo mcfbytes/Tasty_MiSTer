@@ -22,10 +22,10 @@ using cores::InitStatus;
 using cores::OnError;
 using cores::kEightBitDialect;
 
-[[nodiscard]] Ex<void> init_reset_video_geometry(CoreInitContext& ctx);
-[[nodiscard]] Ex<void> init_bind_video_prelude(CoreInitContext& ctx);
-[[nodiscard]] Ex<void> init_flush_status(CoreInitContext& ctx);
-[[nodiscard]] Ex<void> init_publish_identity(CoreInitContext& ctx);
+[[nodiscard]] Ex<void> init_reset_video_geometry(proto::link::Wire& wire, CoreInitContext& ctx);
+[[nodiscard]] Ex<void> init_bind_video_prelude(proto::link::Wire& wire, CoreInitContext& ctx);
+[[nodiscard]] Ex<void> init_flush_status(proto::link::Wire& wire, CoreInitContext& ctx);
+[[nodiscard]] Ex<void> init_publish_identity(proto::link::Wire& wire, CoreInitContext& ctx);
 
 inline constexpr std::string_view
     kGapIdleGuardedDigital = "M2 F1 - the only emitter is JoystickPort::push_digital, "
@@ -34,29 +34,29 @@ inline constexpr std::string_view
                              "(input.cpp:6380), so closing this is a DIVERGENCE with its "
                              "own ledger row and a pass of its own";
 inline constexpr std::string_view
-    kGapIdleGuardedAnalogL = "M2 F1 - the only emitter is JoystickPort::push_analog_l, "
-                             "and JoystickPort::submit's edge guard returns early "
-                             "for an idle pad. STOCK IS IDENTICALLY GUARDED "
-                             "(input.cpp:6380), so closing this is a DIVERGENCE with its "
+    kGapIdleGuardedAnalogL = "M2 F1 - written when the left stick moves (JoystickPort::push_stick) "
+                             "or a direction edge is translated (push_analog_l); no core load "
+                             "writes it on the link. STOCK WRITES IT ONLY ON A DEVICE EVENT "
+                             "(input.cpp:2637), so closing this is a DIVERGENCE with its "
                              "own ledger row and a pass of its own";
 inline constexpr std::string_view
-    kGapIdleGuardedAnalogR = "M2 F1 - the only emitter is JoystickPort::push_analog_r, "
-                             "and JoystickPort::submit's edge guard returns early "
-                             "for an idle pad. STOCK IS IDENTICALLY GUARDED "
-                             "(input.cpp:6380), so closing this is a DIVERGENCE with its "
+    kGapIdleGuardedAnalogR = "M2 F1 - written when the right stick moves "
+                             "(JoystickPort::push_stick); no core load writes it on the link. "
+                             "STOCK WRITES IT ONLY ON A DEVICE EVENT "
+                             "(input.cpp:2633), so closing this is a DIVERGENCE with its "
                              "own ledger row and a pass of its own";
 inline constexpr std::string_view
-    kGapIdleGuardedPaddle = "M2 F1 - the only emitter is JoystickPort::push_paddle, "
-                            "and JoystickPort::submit's edge guard returns early "
-                            "for an idle pad. STOCK IS IDENTICALLY GUARDED "
-                            "(input.cpp:6380), so closing this is a DIVERGENCE with its "
-                            "own ledger row and a pass of its own";
+    kGapIdleGuardedPaddle = "M2 F1 - written when a paddle moves (app::input::DialEmitter), "
+                            "and once at zero by a PAD block's bind (LwPadEncoder::restore); "
+                            "no core load writes it on the link. STOCK WRITES IT ONLY ON A "
+                            "DEVICE EVENT (input.cpp:3901), so closing this is a DIVERGENCE "
+                            "with its own ledger row and a pass of its own";
 inline constexpr std::string_view
-    kGapIdleGuardedSpinner = "M2 F1 - the only emitter is JoystickPort::push_spinner, "
-                             "and JoystickPort::submit's edge guard returns early "
-                             "for an idle pad. STOCK IS IDENTICALLY GUARDED "
-                             "(input.cpp:6380), so closing this is a DIVERGENCE with its "
-                             "own ledger row and a pass of its own";
+    kGapIdleGuardedSpinner = "M2 F1 - written when a spinner turns (app::input::DialEmitter); "
+                             "every word is one more step, so no core load may write one. "
+                             "STOCK WRITES IT ONLY ON A DEVICE EVENT (input.cpp:4022), so "
+                             "closing this is a DIVERGENCE with its own ledger row and a pass "
+                             "of its own";
 
 inline constexpr auto kCoreInitBase = std::to_array<CoreInitStep>({
     {.name = "video.reset_geometry",
@@ -211,6 +211,7 @@ inline constexpr std::size_t kCoreInitStepCount = kCoreInitBase.size();
 static_assert(kCoreInitBase.size() == 46, "43 class-H registers + 3 host-only rows");
 
 [[nodiscard]] Ex<void> run_core_init(
+    proto::link::Wire& wire,
     CoreInitContext& ctx,
     std::span<const CoreInitStep> additions = {}
 );

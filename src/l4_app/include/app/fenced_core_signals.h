@@ -4,42 +4,24 @@
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "hal/core_signals.h"
-#include "proto/reset_fence.h"
+#include "proto/link/wire.h"
 
 namespace mister::app {
 
-class FencedCoreSignals final : public hal::ICoreSignals {
+class FencedCoreSignals final {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    FencedCoreSignals(hal::ICoreSignals& inner, proto::IResetFence& fence) noexcept
-        : inner_(inner),
-          fence_(fence) {}
+    explicit FencedCoreSignals(hal::ICoreSignals& inner) noexcept : inner_(inner) {}
 
-    [[nodiscard]] Ex<hal::CoreTypeByte> identify() override {
+    void set_core_reset(proto::link::Wire& wire, bool asserted) {
         TASTY_SEAT_BODY(FencedCoreSignals);
-        return inner_.identify();
-    }
-
-    hal::CoreCapabilities latch_capabilities() override {
-        TASTY_SEAT_BODY(FencedCoreSignals);
-        return inner_.latch_capabilities();
-    }
-
-    void set_core_reset(bool asserted) override {
-        TASTY_SEAT_BODY(FencedCoreSignals);
-        fence_.before_reset_line();
+        wire.before_reset_line();
         inner_.set_core_reset(asserted);
-    }
-
-    void clear_signals() override {
-        TASTY_SEAT_BODY(FencedCoreSignals);
-        inner_.clear_signals();
     }
 
 private:
     hal::ICoreSignals& inner_;
-    proto::IResetFence& fence_;
 };
 
 }

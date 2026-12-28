@@ -30,7 +30,7 @@ void HdOsdScreen::publish_ask_(bool is_open) noexcept {
     const std::int64_t ns = os::since_boot(w_.clock.now()).count();
     ask.stamp_ns = ns < 0 ? 0 : static_cast<std::uint64_t>(ns);
     w_.ask.publish(ask);
-    w_.wake.kick_if_armed();
+    w_.wake.flag().kick_if_armed();
 }
 
 void HdOsdScreen::retry_drop_() noexcept {
@@ -384,11 +384,6 @@ HdPresence HdOsdScreen::presence(const HdPresenceFacts& facts) const noexcept {
             break;
     }
     return HdPresence::pending();
-}
-
-infra::Tally HdOsdScreen::stale_drops() const noexcept {
-    TASTY_SEAT_BODY(HdOsdScreen);
-    return stale_drops_;
 }
 
 }

@@ -11,9 +11,10 @@
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "main_cx.h"
 #include "open_verdict.h"
+#include "seat_stops.h"
 #include "os/clock.h"
 #include "os/epoll_set.h"
 #include "ui/connect_port.h"
@@ -23,7 +24,8 @@ namespace mister::fw {
 struct ConnectBlockWires {
     TASTY_SEAT_EXEMPT(boot);
 
-    explicit ConnectBlockWires(xthread::WakeFlag& connect_wake) noexcept : channel_(connect_wake) {}
+    explicit ConnectBlockWires(xthread::WakeRef<SeatTag::Connect> connect_wake) noexcept
+        : channel_(connect_wake) {}
 
     app::connect::ConnectChannel channel_;
 };
@@ -35,7 +37,8 @@ public:
     ConnectBlock(
         const ConnectPaths& paths,
         ConnectBlockWires& wires,
-        xthread::WakeFlag& connect_wake,
+        xthread::WakeRef<SeatTag::Connect> connect_wake,
+        SeatStops& stops,
         const app::input::BtIdleCell& bt_idle,
         OpenVerdict& verdict
     ) noexcept;
@@ -50,7 +53,7 @@ public:
     ConnectBlockWires& wires_;
     const app::input::BtIdleCell& bt_idle_;
     std::optional<os::EpollSet> epoll_;
-    std::optional<xthread::ParkFds> fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Connect>> fds_;
     ui::ConnectPort port_;
     std::optional<app::connect::ConnectHost> host_;
 

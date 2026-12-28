@@ -18,6 +18,8 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/tally.h"
+#include "../../l2_services/src/vfs_detail.h"
+#include "support/durability_log.h"
 #include "support/memory_mounts.h"
 #include "support/temp_root.h"
 #include "svc/types.h"
@@ -39,7 +41,7 @@ struct VfsTestAccess {
     ) {
         if (path.empty())
             return std::unexpected(infra::errno_error(Errc::io, ERR_SITE(), EINVAL));
-        overlay_(v).mount(v.composed_(path), blob, crc);
+        overlay_(v).mount(composed_(v, path), blob, crc);
         return {};
     }
 
@@ -49,7 +51,7 @@ struct VfsTestAccess {
     ) noexcept {
         if (!has_overlay(v))
             return infra::Tally{};
-        return memory_of(v).mounts().sequential_hints(v.composed_(path));
+        return memory_of(v).mounts().sequential_hints(composed_(v, path));
     }
 
     [[nodiscard]] static bool has_overlay(const Vfs& v) noexcept {
@@ -77,10 +79,20 @@ struct VfsTestAccess {
         infra::Errno err,
         FileSize grace = FileSize{}
     ) {
-        refuse_io(overlay_(v), v.composed_(path), verb, err, grace);
+        refuse_io(overlay_(v), composed_(v, path), verb, err, grace);
+    }
+
+    static void open_as_root(Vfs& v) { overlay_(v).as_root_ = true; }
+
+    [[nodiscard]] static DurabilityLog durability_log(const Vfs& v) noexcept {
+        return DurabilityCountersTestAccess::log(*v.durable_.counters());
     }
 
 private:
+    [[nodiscard]] static std::string composed_(const Vfs& v, std::string_view path) {
+        return detail::compose(v.root_path_, path);
+    }
+
     [[nodiscard]] static const MemorySource& memory_of(const Vfs& v) noexcept {
         return static_cast<const MemorySource&>(*v.source_);
     }

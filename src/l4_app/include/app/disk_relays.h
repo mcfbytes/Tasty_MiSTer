@@ -18,7 +18,7 @@
 #include "infra/seat.h"
 #include "infra/xthread/counter.h"
 #include "infra/xthread/polled.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "proto/disk_protocol.h"
 #include "proto/disk_protocol_row.h"
@@ -44,7 +44,7 @@ public:
               make_(polled, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
           ) {}
 
-    DiskRelays(xthread::WakeFlag& io_wake, const os::IClock& clock) noexcept
+    DiskRelays(xthread::WakeRef<SeatTag::Io> io_wake, const os::IClock& clock) noexcept
         : relays_(
               make_(io_wake, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
           ) {}

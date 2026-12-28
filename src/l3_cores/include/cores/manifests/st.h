@@ -99,6 +99,8 @@ inline constexpr auto kStScreenNames = std::to_array<std::string_view>({"Mono", 
 inline constexpr auto kStVideoCropNames = std::to_array<std::string_view>(
     {"Full", "Visible", "Visible 216p(5x)"}
 );
+
+inline constexpr auto kStBorderNames = std::to_array<std::string_view>({"Yes", "No"});
 inline constexpr auto kStScaleNames = std::to_array<std::string_view>(
     {"Normal", "V-Integer", "HV-Integer-", "HV-Integer+"}
 );
@@ -181,7 +183,7 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         " MT32-pi",
         kStMainPage,
         st::tag_of(st::StOption::Mt32Pi),
-        {.link = OptionRow::Link::Mt32Pi, .link_page = kStMt32Page}
+        {.link = OptionRow::Link::Mt32Pi, .link_page = kStMt32Page, .menu_returns = true}
     ),
     OptionRow::separator(kStMainPage),
     OptionRow::action(
@@ -276,6 +278,14 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         {.word = kStSystemCtrl, .values = kStVideoCropNames}
     ),
     OptionRow::cycle(
+        " Border:     ",
+        kStConfigPage,
+        st::tag_of(st::StOption::Border),
+        {.word = kStExtCtrl,
+         .bits = proto::BitField{proto::StatusBit{13}, 1},
+         .values = kStBorderNames}
+    ),
+    OptionRow::cycle(
         " Scale:      ",
         kStConfigPage,
         st::tag_of(st::StOption::Scale),
@@ -323,7 +333,7 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         st::tag_of(st::StOption::Mt32Info),
         {.word = kStExtCtrl, .bits = kMt32PiInfoBits, .values = kMt32PiInfoNames}
     ),
-    OptionRow::separator(kStMt32Page),
+    OptionRow::heading(" Default Config:", kStMt32Page),
     OptionRow::cycle(
         " Synth: ",
         kStMt32Page,
@@ -345,7 +355,7 @@ inline constexpr auto kStOptionRows = std::to_array<OptionRow>({
         st::tag_of(st::StOption::Mt32Font),
         {.word = kStExtCtrl, .bits = kMt32PiFontBits, .values = kMt32PiFontNames}
     ),
-    OptionRow::separator(kStMt32Page),
+    OptionRow::synth_line(kStMt32Page),
     OptionRow::action(
         " Reset Hanging Notes",
         kStMt32Page,

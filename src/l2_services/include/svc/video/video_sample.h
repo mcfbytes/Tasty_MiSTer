@@ -102,6 +102,18 @@ struct VideoSample {
         constexpr std::uint16_t kFbEnable = 0x40;
         return (fb_fmt & kFbEnable) != 0;
     }
+
+    [[nodiscard]] bool hps_fb() const noexcept {
+        constexpr std::uint16_t kHpsEnable = 0x80;
+        return (fb_fmt & kHpsEnable) != 0;
+    }
+
+    [[nodiscard]] constexpr bool same_fb_par(const VideoSample& o) const noexcept {
+        return aspect == o.aspect
+            && fb_fmt == o.fb_fmt
+            && fb_width == o.fb_width
+            && fb_height == o.fb_height;
+    }
 };
 
 static_assert(

@@ -19,6 +19,8 @@ struct CuePolicy {
         IndexTriple,
 
         IndexPair,
+
+        FileChain,
     };
     enum class TypeDetect : std::uint8_t {
         Track0Only,

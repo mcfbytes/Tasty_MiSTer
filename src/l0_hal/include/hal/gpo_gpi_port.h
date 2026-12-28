@@ -13,7 +13,7 @@
 #include "hal/link_timing.h"
 #include "hal/lw_presence.h"
 #include "hal/gpo_gpi_pair.h"
-#include "hal/ocram_run.h"
+#include "hal/ocram_run_edge.h"
 #include "hal/gpo_word.h"
 #include "hal/gpo_observer.h"
 #include "hal/pin_sample.h"
@@ -49,7 +49,7 @@ enum class LookPolicy : std::uint8_t { TakeOver, StopOnHost };
 
 struct GpoGpiPortOpen;
 
-class GpoGpiPort final : public IBoardLink, public IOcramRun {
+class GpoGpiPort final : public IBoardLink {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
@@ -136,15 +136,6 @@ private:
     friend struct GpoGpiPortTestAccess;
 
     GpoGpiPort() = default;
-
-    [[nodiscard]] static Ex<GpoGpiPortOpen> attach_registers(
-        BlockView<GpoBlock> gpo,
-        BlockView<GpiBlock> gpi,
-        IGpoObserver* obs,
-        const LinkTimingValues& timing,
-        LookPolicy policy,
-        xthread::RtStats* stats = nullptr
-    ) noexcept;
 
     [[nodiscard]] LinkLook look_at_open_() noexcept;
 

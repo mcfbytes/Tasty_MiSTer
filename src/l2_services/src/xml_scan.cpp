@@ -3,6 +3,7 @@
 
 #include "infra/ascii.h"
 #include "svc/xml_scanner.h"
+#include "svc/xml_space.h"
 
 namespace mister::svc::xml {
 

@@ -30,6 +30,7 @@
 #include "proto/types.h"
 #include "svc/card_writer.h"
 #include "svc/file.h"
+#include "svc/move_names.h"
 #include "svc/slot_path.h"
 #include "svc/storage_backend.h"
 #include "svc/vfs.h"
@@ -127,7 +128,15 @@ private:
 
     [[nodiscard]] Ex<std::size_t> render_(const SaveOrder& o);
     [[nodiscard]] bool migrate_(const SaveOrder& o);
+
+    [[nodiscard]] Ex<bool> take_former_(const SaveOrder& o);
     [[nodiscard]] Ex<void> create_(const SaveOrder& o, std::size_t bytes);
+
+    [[nodiscard]] Ex<SavePath> seat_pak_(const SaveOrder& o);
+
+    [[nodiscard]] bool keep_backup_(std::string_view save);
+
+    [[nodiscard]] Ex<void> copy_pak_(const svc::MoveNames& names, proto::FileSize bytes);
 
     [[nodiscard]] bool all_blank_(std::span<const std::uint8_t> image) const noexcept;
 

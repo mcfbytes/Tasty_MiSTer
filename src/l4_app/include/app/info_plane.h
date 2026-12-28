@@ -59,7 +59,7 @@ struct InfoPlane {
 };
 
 struct InfoPlaneFacts {
-    proto::OsdRotation rotation = proto::OsdRotation::None;
+    proto::OsdRotations rotation{};
     bool direct_video = false;
     bool hd_style = false;
     OutputSize output{};
@@ -67,9 +67,11 @@ struct InfoPlaneFacts {
 };
 
 [[nodiscard]] constexpr std::optional<InfoPlane> info_plane_for(const InfoPlaneFacts& f) noexcept {
-    if (f.rotation != proto::OsdRotation::None)
+    if (f.rotation.hdmi != proto::OsdRotation::None)
         return std::nullopt;
-    const std::optional<InfoPlane> analog = f.core_lines
+
+    const bool analog_level = f.rotation.vga == proto::OsdRotation::None;
+    const std::optional<InfoPlane> analog = f.core_lines && analog_level
         ? std::optional{InfoPlane::analog(*f.core_lines)}
         : std::nullopt;
     if (f.direct_video)

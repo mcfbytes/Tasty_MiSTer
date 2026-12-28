@@ -37,6 +37,8 @@ inline constexpr auto kLinkEventFacts = std::to_array<LinkEventFacts>({
     {proto::LinkEvent::Kind::RebootQuiesced, EventSink::Main},
     {proto::LinkEvent::Kind::PolledWord, EventSink::Ui},
     {proto::LinkEvent::Kind::FrameReply, EventSink::Ui},
+    {proto::LinkEvent::Kind::KeyboardLeds, EventSink::Input},
+    {proto::LinkEvent::Kind::PolledFrame, EventSink::Input},
 });
 static_assert(
     infra::rows_are_ordinal(kLinkEventFacts),
@@ -71,6 +73,20 @@ static_assert(
         kLinkEventFacts[infra::ordinal(proto::LinkEvent::Kind::PolledWord)].sink
     ),
     "every poll row's seat drains an event channel; PolledWord's row names the first's"
+);
+
+consteval bool whole_frames_land_on_their_kind_s_sink() {
+    const EventSink kind = kLinkEventFacts[infra::ordinal(proto::LinkEvent::Kind::PolledFrame)]
+                               .sink;
+    for (const proto::user_io::PollShapeRow& r : proto::user_io::kPollShapes)
+        if (r.whole_frame && sink_of(r.sink) != kind)
+            return false;
+    return true;
+}
+
+static_assert(
+    whole_frames_land_on_their_kind_s_sink(),
+    "PolledFrame routes by its kind, so every whole_frame row names that seat"
 );
 
 [[nodiscard]] constexpr EventSink poll_sink(proto::user_io::PollShape s) noexcept {

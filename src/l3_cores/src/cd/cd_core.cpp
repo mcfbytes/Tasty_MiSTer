@@ -20,13 +20,14 @@ CdCore::CdCore(const CoreProfile& profile, const CdProfile& cd, const HostServic
                                   : host.windows.named(profile.windows[0].region.name)
       ) {}
 
-Ex<void> CdCore::do_adopt(const CoreAdopt&) {
-    return drive_.adopt();
+Ex<void> CdCore::do_adopt(proto::link::Wire& wire, const CoreAdopt&) {
+    return drive_.adopt(wire, host().discs);
 }
 
-MountState CdCore::mount_disc(std::string_view path) {
+Ex<MountState> CdCore::mount_disc(proto::link::Wire& wire, std::string_view path) {
     TASTY_SEAT_BODY(CdCore);
-    if (const auto m = mount(profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
+    if (const auto
+            m = mount(wire, profile().staging.disc_slot, MountedPath{path, proto::FileSize{}});
         !m) {
         return mount_answer_of(m.error());
     }
@@ -36,8 +37,8 @@ MountState CdCore::mount_disc(std::string_view path) {
     return drive_.disc_mount_state();
 }
 
-Ex<void> CdCore::on_mount(IoIndex, const MountedPath& p) {
-    return drive_.arm_disc(p);
+Ex<void> CdCore::on_mount(proto::link::Wire&, IoIndex, const MountedPath& p) {
+    return drive_.arm_disc(p, profile().disc_rules);
 }
 
 Ex<proto::SessionParams> CdCore::stream_opening(const StreamAsk& ask) {
@@ -50,7 +51,7 @@ Ex<proto::SessionParams> CdCore::stream_opening(const StreamAsk& ask) {
     return params;
 }
 
-void CdCore::stream_closed(const StreamLoadEnd& end) noexcept {
+void CdCore::stream_closed(proto::link::Wire&, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(CdCore);
     tx_.closed(end);
 }

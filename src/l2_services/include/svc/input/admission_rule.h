@@ -5,7 +5,7 @@
 #include <span>
 #include <string_view>
 
-#include "svc/input/device_identity.h"
+#include "svc/input/device_facts.h"
 #include "svc/input/quirk_id.h"
 #include "svc/types.h"
 
@@ -16,6 +16,7 @@ enum class NameMatch : std::uint8_t {
     Exact,
     Contains,
     ContainsCs,
+    NameOrUniqCs,
 };
 
 enum class AdmitAction : std::uint8_t {
@@ -39,9 +40,11 @@ struct NodeFacts {
     Vid vid{};
     Pid pid{};
     std::string_view name{};
+    std::string_view uniq{};
+    bool accelerometer = false;
 
-    [[nodiscard]] static NodeFacts of(const DeviceIdentity& id) noexcept {
-        return NodeFacts{id.vid, id.pid, id.name};
+    [[nodiscard]] static NodeFacts of(const DeviceFacts& f) noexcept {
+        return NodeFacts{f.id.vid, f.id.pid, f.id.name, f.uniq, f.accelerometer};
     }
 };
 

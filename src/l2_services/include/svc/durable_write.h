@@ -10,18 +10,8 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/tally.h"
 
 namespace mister::svc {
-
-struct DurabilityLog {
-    infra::Tally file_syncs{};
-    infra::Tally dir_syncs{};
-    infra::Tally renames{};
-    infra::Tally dir_sync_failures{};
-    std::uint64_t last_file_sync = 0;
-    std::uint64_t last_rename = 0;
-};
 
 class DurabilityCounters {
     TASTY_SEAT_MEDIATOR(Any, Any);
@@ -31,8 +21,6 @@ public:
     DurabilityCounters(const DurabilityCounters&) = delete;
     DurabilityCounters& operator=(const DurabilityCounters&) = delete;
 
-    [[nodiscard]] DurabilityLog log() const noexcept;
-
     void note_file_sync() const noexcept;
 
     void note_rename() const noexcept;
@@ -40,6 +28,8 @@ public:
     void note_dir_sync_failure() const noexcept;
 
 private:
+    friend struct DurabilityCountersTestAccess;
+
     [[nodiscard]] std::uint64_t next_ticket() const noexcept { return ++ticket_; }
 
     mutable std::atomic<std::uint64_t> ticket_{0};
@@ -61,8 +51,6 @@ public:
     void sync_parent_dir(std::string_view path) const noexcept;
 
     void sync_dir_containing(const std::string& abs) const noexcept { sync_dir_of_(abs); }
-
-    [[nodiscard]] DurabilityLog log() const noexcept { return counters_->log(); }
 
     [[nodiscard]] std::shared_ptr<DurabilityCounters> counters() const noexcept {
         return counters_;

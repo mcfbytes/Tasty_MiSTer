@@ -33,10 +33,12 @@
 #include "infra/seat_owner_io.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/xthread/pause_latch.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "io_riders.h"
 #include "main_cx.h"
 #include "open_verdict.h"
+#include "seat_stops.h"
 #include "os/epoll_set.h"
 #include "os/monotonic_clock.h"
 #include "proto/link/status_snapshot.h"
@@ -69,7 +71,8 @@ struct DiscIoWiring {
     const BootParts& plat;
     DiscWires& wires;
     os::MonotonicClock& clock;
-    xthread::WakeFlag& io_wake;
+    xthread::WakeRef<SeatTag::Io> io_wake;
+    SeatStops& stops;
 
     xthread::PauseLatch& io_pause;
 
@@ -138,9 +141,13 @@ public:
     [[nodiscard]] bool prefetch_open() const noexcept { return prefetch_fds_.has_value(); }
 
 private:
-    [[nodiscard]] std::optional<xthread::ParkFds> open_prefetch_fds_(OpenVerdict& verdict);
-    [[nodiscard]] std::optional<xthread::ParkFds> open_io_fds_(
-        xthread::WakeFlag& io_wake,
+    [[nodiscard]] std::optional<xthread::SeatParkFds<SeatTag::Prefetch>> open_prefetch_fds_(
+        SeatStops& stops,
+        OpenVerdict& verdict
+    );
+    [[nodiscard]] std::optional<xthread::SeatParkFds<SeatTag::Io>> open_io_fds_(
+        xthread::WakeRef<SeatTag::Io> io_wake,
+        SeatStops& stops,
         OpenVerdict& verdict
     );
 
@@ -153,8 +160,8 @@ private:
     ) noexcept;
 
     DiscWires& wires_;
-    std::optional<xthread::ParkFds> prefetch_fds_;
-    std::optional<xthread::ParkFds> io_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Prefetch>> prefetch_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Io>> io_fds_;
     svc::SaveStageKeeper save_stage_keeper_;
     svc::SaveSlotBackends save_backends_;
 

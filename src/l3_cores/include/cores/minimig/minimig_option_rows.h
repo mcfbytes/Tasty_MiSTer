@@ -137,6 +137,18 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         tag_of(MinimigOption::JoySwap),
         {.values = kJoySwapNames, .steps_on_recent = true}
     ),
+    OptionRow::cycle(
+        " User Port:    ",
+        kMainPage,
+        tag_of(MinimigOption::UserPort),
+        {.values = kUserPortNames, .steps_on_recent = true}
+    ),
+    OptionRow::cycle(
+        " SNAC Autofire:",
+        kMainPage,
+        tag_of(MinimigOption::SnacAutofire),
+        {.values = kSnacAutofireNames, .steps_on_recent = true}
+    ),
     OptionRow::separator(kMainPage),
     OptionRow::to(
         " CD & HDD",
@@ -160,7 +172,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         " MT32-pi",
         kMainPage,
         OptionTag{},
-        {.link = OptionRow::Link::Mt32Pi, .link_page = kMt32Page}
+        {.link = OptionRow::Link::Mt32Pi, .link_page = kMt32Page, .menu_returns = true}
     ),
     OptionRow::separator(kMainPage),
     OptionRow::to(
@@ -207,7 +219,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
          .start = OptionRow::BrowseStart::Held,
          .minus_clears = true}
     ),
-    minimig_cycle(" HRTmon   : ", kSystemPage, MinimigOption::Hrtmon, kEnabledNames),
+    minimig_cycle(" Cartridge: ", kSystemPage, MinimigOption::Hrtmon, kCartridgeNames),
     OptionRow::separator(kSystemPage),
     minimig_cycle(" Joystick : ", kSystemPage, MinimigOption::JoyMode, kJoyModeNames),
     OptionRow::cycle(
@@ -274,7 +286,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
     minimig_cycle(" Audio Filter  : ", kAvPage, MinimigOption::AudioFilter, kFilterNames),
     minimig_cycle(" Model         : ", kAvPage, MinimigOption::Model, kModelNames),
     minimig_cycle(" Paula Output  : ", kAvPage, MinimigOption::PaulaOutput, kPaulaNames),
-    OptionRow::separator(kAvPage),
+    minimig_cycle(" Drive Sounds  : ", kAvPage, MinimigOption::DriveSounds, kDriveSoundNames),
     OptionRow::host_fact(
         " ",
         kAvPage,
@@ -292,7 +304,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
 
     minimig_mt32(" Use MT32-pi: ", MinimigOption::Mt32Use, kMt32PiUseBits, kMt32PiUseNames),
     minimig_mt32(" Show Info: ", MinimigOption::Mt32Info, kMt32PiInfoBits, kMt32PiInfoNames),
-    OptionRow::separator(kMt32Page),
+    OptionRow::heading(" Default Config:", kMt32Page),
     minimig_mt32(" Synth: ", MinimigOption::Mt32Synth, kMt32PiSynthBits, kMt32PiSynthNames),
     minimig_mt32(
         " Munt ROM: ",
@@ -302,7 +314,7 @@ inline constexpr auto kMinimigOptionRows = std::to_array<OptionRow>({
         kMt32PiRomReach
     ),
     minimig_mt32(" SoundFont: ", MinimigOption::Mt32Font, kMt32PiFontBits, kMt32PiFontNames),
-    OptionRow::separator(kMt32Page),
+    OptionRow::synth_line(kMt32Page),
     OptionRow::action(
         " Reset Hanging Notes",
         kMt32Page,

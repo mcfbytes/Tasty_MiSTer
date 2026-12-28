@@ -13,7 +13,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
@@ -26,7 +26,7 @@ public:
 
     void bind(
         infra::OptRef<launcher::LauncherDemandCell> demand_cell,
-        infra::OptRef<xthread::WakeFlag> host_wake
+        std::optional<xthread::WakeRef<SeatTag::Launcher>> host_wake
     ) noexcept {
         cell_ = demand_cell;
         wake_ = host_wake;
@@ -70,7 +70,7 @@ private:
     launcher::LauncherDemand demand_{};
     PathText image_{};
     infra::OptRef<launcher::LauncherDemandCell> cell_{};
-    infra::OptRef<xthread::WakeFlag> wake_{};
+    std::optional<xthread::WakeRef<SeatTag::Launcher>> wake_{};
     bool swap_owed_ = false;
 };
 

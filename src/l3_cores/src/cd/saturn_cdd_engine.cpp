@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/cd/saturn_cdd_engine.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 
 #include "cd_core_detail.h"
 #include "cores/cd/saturn_seek.h"
 #include "infra/prelude.h"
+#include "proto/aux_value.h"
 
 namespace mister::cores::cd {
 
@@ -18,6 +21,9 @@ constexpr std::size_t kStatusWords = SaturnCddFrame::kBytes / 2;
 constexpr std::uint8_t kAbsentTrack = 0xAA;
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kRingHeaderBytes = 12;
+
+constexpr std::byte kCartTag{0xA1};
+constexpr proto::AuxValue kCartAt{SaturnCddEngine::kBootHeaderBytes};
 
 }
 
@@ -33,12 +39,12 @@ void SaturnCddEngine::reset_status_() noexcept {
 Ex<void> SaturnCddEngine::do_accept(const CdCommandWords& cmd, CdDialectPorts& p) {
 
     comm_.load(cmd);
-    command_exec_(p.geom);
+    command_exec_(p.disc);
     return {};
 }
 
-void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcept {
-    const svc::disc::Toc& toc = geom.toc;
+void SaturnCddEngine::command_exec_(LentDisc& disc) noexcept {
+    const svc::disc::Toc& toc = disc.geom.toc;
     const SaturnCddFrame::Comm cmd = comm_.comm();
     HeadLba cmd_head = cmd.head;
     std::uint32_t cmd_idx = cmd.index;
@@ -53,7 +59,7 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
         cmd_tno = next.number();
         cmd_head = start_of_(next);
     }
-    const HeadLba head = cmd_head + offset_by_index_(cmd_tno, cmd_idx, geom);
+    const HeadLba head = cmd_head + offset_by_index_(cmd_tno, cmd_idx, disc.geom);
     const std::int32_t speed = cmd.speed == 1 ? 1 : 2;
 
     if (!cmd.command) {
@@ -64,7 +70,7 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
         switch (*cmd.command) {
             case Opcode::SeekRing:
                 seek_lba_ = head;
-                track_ = track_by_lba_(seek_lba_, geom);
+                track_ = track_by_lba_(seek_lba_, disc.geom);
                 index_ = index_by_lba_(track_, seek_lba_);
                 pend_.seek_ring = true;
                 pend_.read_pend = false;
@@ -84,20 +90,20 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
                 const HeadLba lba_old = lba_;
                 seek_lba_ = head - saturn::kReadHeadLead;
                 lba_ = seek_lba_;
-                track_ = track_by_lba_(seek_lba_, geom);
+                track_ = track_by_lba_(seek_lba_, disc.geom);
                 index_ = index_by_lba_(track_, seek_lba_);
                 pend_.read_pend = true;
                 pend_.seek_pend = true;
                 const HeadMove move{lba_old - saturn::kSeekOriginLead, head};
-                const bool cross_track = track_by_lba_(move.from, geom)
-                    != track_by_lba_(head, geom);
+                const bool cross_track = track_by_lba_(move.from, disc.geom)
+                    != track_by_lba_(head, disc.geom);
                 seek_delay_ = saturn::seek_delay_ticks(move, cross_track);
                 pend_.pause_pend = false;
                 speed_ = speed;
                 audio_first_ = true;
                 if (read_skips_seek_)
                     pend_.seek_pend = false;
-                prime_(geom);
+                prime_(disc);
                 break;
             }
             case Opcode::Pause:
@@ -109,18 +115,18 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
                 const HeadLba lba_old = lba_;
                 seek_lba_ = head;
                 lba_ = seek_lba_;
-                track_ = track_by_lba_(seek_lba_, geom);
+                track_ = track_by_lba_(seek_lba_, disc.geom);
                 index_ = index_by_lba_(track_, seek_lba_);
                 pend_.seek_pend = true;
                 const HeadMove move{lba_old - saturn::kSeekOriginLead, head};
-                const bool cross_track = track_by_lba_(move.from, geom)
-                    != track_by_lba_(head, geom);
+                const bool cross_track = track_by_lba_(move.from, disc.geom)
+                    != track_by_lba_(head, disc.geom);
                 seek_delay_ = saturn::seek_delay_ticks(move, cross_track);
                 pend_.final_read = pend_.read_pend;
                 pend_.read_pend = false;
                 pend_.pause_pend = false;
                 speed_ = speed;
-                prime_(geom);
+                prime_(disc);
                 break;
             }
             case Opcode::Nop:
@@ -134,17 +140,7 @@ void SaturnCddEngine::command_exec_(const svc::disc::DiscGeometry& geom) noexcep
 
 Ex<void> SaturnCddEngine::do_tick(CdDialectPorts& p) {
 
-    if (header_owed_ && take_header_(p.geom)) {
-        header_owed_ = false;
-        if (auto r = p.link.send_data(
-                io_.info,
-                std::as_bytes(std::span<const std::uint8_t>(header_))
-            );
-            !r) {
-            return r;
-        }
-    }
-    process_(p.geom);
+    process_(p.disc.geom);
     std::array<hal::LinkWord, kStatusWords> words{};
     for (std::size_t i = 0; i < words.size(); ++i)
         words[i] = stat_.word(i);
@@ -288,7 +284,7 @@ Ex<void> SaturnCddEngine::update_(CdDialectPorts& p) {
             lba_ += SectorCount{1};
             if (lba_ > seek_lba_ + SectorCount{4})
                 lba_ -= SectorCount{4};
-            retrack_(p.geom);
+            retrack_(p.disc.geom);
             break;
         case State::Open:
         case State::ReadToc:
@@ -300,16 +296,16 @@ Ex<void> SaturnCddEngine::update_(CdDialectPorts& p) {
             return {};
         }
         case State::Stop:
-            retrack_(p.geom);
+            retrack_(p.disc.geom);
             break;
         case State::Seek:
             if (!pend_.seek_pend)
                 lba_ = seek_lba_;
-            retrack_(p.geom);
+            retrack_(p.disc.geom);
             break;
         case State::SeekRing:
             lba_ = seek_lba_;
-            retrack_(p.geom);
+            retrack_(p.disc.geom);
             break;
     }
     stats_.idle_ticks.add();
@@ -317,13 +313,13 @@ Ex<void> SaturnCddEngine::update_(CdDialectPorts& p) {
 }
 
 Ex<SaturnCddEngine::Sent> SaturnCddEngine::read_pass_(CdDialectPorts& p) {
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
     Ex<Sent> sent = Sent::Yes;
     if (lba_ >= head_of(toc.end)) {
         auto r = ring_sector_send_(p);
         if (!r)
             sent = std::unexpected(r.error());
-    } else if (is_data_(track_, p.geom)) {
+    } else if (is_data_(track_, p.disc.geom)) {
 
         sent = data_sector_send_(p);
     } else {
@@ -336,9 +332,9 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::read_pass_(CdDialectPorts& p) {
         return sent;
     }
     lba_ += SectorCount{1};
-    retrack_(p.geom);
+    retrack_(p.disc.geom);
     seek_lba_ = lba_;
-    prime_(p.geom);
+    prime_(p.disc);
     return sent;
 }
 
@@ -348,9 +344,9 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::data_sector_send_(CdDialectPorts& p) 
     if (!lba)
         return Sent::Declined;
 
-    const std::optional<svc::disc::SectorHeader> header = data_header_(p.geom);
+    const std::optional<svc::disc::SectorHeader> header = data_header_(p.disc.geom);
     const std::span<std::uint8_t> dst(sec_);
-    const svc::disc::DiscTake got = facts_.disc.take(
+    const svc::disc::DiscTake got = p.disc.reads.take(
         svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *lba, .header = header},
         std::as_writable_bytes(dst)
     );
@@ -396,7 +392,7 @@ Ex<SaturnCddEngine::Sent> SaturnCddEngine::audio_sector_send_(CdDialectPorts& p)
             continue;
         if (const std::optional<svc::disc::Lba> at = want.readable()) {
             const std::span<std::uint8_t> dst(aud_[k].data);
-            const svc::disc::DiscTake got = facts_.disc.take(
+            const svc::disc::DiscTake got = p.disc.reads.take(
                 svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *at},
                 std::as_writable_bytes(dst)
             );
@@ -467,20 +463,20 @@ Ex<void> SaturnCddEngine::send_mode_(SaturnModeWord mode, ICdLink& link) {
     return link.send_data(io_.data, std::as_bytes(std::span<const std::uint8_t>(bytes)));
 }
 
-void SaturnCddEngine::prime_(const svc::disc::DiscGeometry& geom) noexcept {
+void SaturnCddEngine::prime_(LentDisc& disc) noexcept {
 
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     if (lba_ >= head_of(toc.end))
         return;
     const HeadLba at = lba_ >= HeadLba{} ? lba_ : HeadLba{};
-    if (is_data_(track_, geom)) {
+    if (is_data_(track_, disc.geom)) {
 
         if (const std::optional<svc::disc::Lba> lba = at.readable()) {
-            facts_.disc.hint(
+            disc.reads.hint(
                 svc::disc::DiscAsk{
                     .form = svc::disc::DiscForm::RawFrame,
                     .lba = *lba,
-                    .header = data_header_(geom)
+                    .header = data_header_(disc.geom)
                 }
             );
         }
@@ -489,18 +485,16 @@ void SaturnCddEngine::prime_(const svc::disc::DiscGeometry& geom) noexcept {
     const HeadLba first = audio_first_ ? lba_ : lba_ + SectorCount{1};
     for (HeadLba at2 = first; at2 <= lba_ + SectorCount{1}; at2 += SectorCount{1}) {
         if (const std::optional<svc::disc::Lba> lba = at2.readable()) {
-            facts_.disc.hint(
-                svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *lba}
-            );
+            disc.reads.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *lba});
         }
     }
 }
 
-bool SaturnCddEngine::take_header_(const svc::disc::DiscGeometry& geom) noexcept {
+SaturnCddEngine::Header SaturnCddEngine::take_header_(LentDisc& disc) noexcept {
 
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     if (toc.last == svc::TrackCount{})
-        return false;
+        return Header::Unread;
     const bool cooked = toc.tracks[svc::TrackIndex{}].sector_size == svc::disc::kUserDataBytes;
     const svc::disc::DiscForm form = cooked ? svc::disc::DiscForm::UserData
                                             : svc::disc::DiscForm::RawFrame;
@@ -508,61 +502,64 @@ bool SaturnCddEngine::take_header_(const svc::disc::DiscGeometry& geom) noexcept
         ? std::span<std::uint8_t>(sec_, svc::disc::kUserDataBytes)
         : std::span<std::uint8_t>(sec_);
     const svc::disc::DiscAsk ask{.form = form, .lba = svc::disc::Lba{0}};
-    if (const svc::disc::DiscTake got = facts_.disc.take(ask, std::as_writable_bytes(dst));
+    if (const svc::disc::DiscTake got = disc.reads.take(ask, std::as_writable_bytes(dst));
         !got.is_bytes()) {
         if (!got.is_failed())
-            return false;
+            return Header::Unread;
         stats_.substitutes.add();
-        std::memset(sec_, 0, sizeof sec_);
+        return Header::Unreadable;
     }
     std::memcpy(header_, sec_ + (cooked ? 0 : kHeaderBytes), kBootHeaderBytes);
     const std::span<const std::uint8_t> h(header_);
     toc_at_index1_ = quirk_matches(row_.quirks, CdQuirk::TocStartsAtIndex1, h);
     read_skips_seek_ = quirk_matches(row_.quirks, CdQuirk::ReadSkipsSeek, h);
-    return true;
+    return Header::Home;
 }
 
-Ex<std::span<const std::byte>> SaturnCddEngine::do_disc_descriptor(
+bool SaturnCddEngine::do_descriptor_ready(LentDisc& disc) {
+    if (header_state_ == Header::Unread)
+        header_state_ = take_header_(disc);
+    return header_state_ != Header::Unread;
+}
+
+Ex<CdEngine::DiscDescriptor> SaturnCddEngine::do_disc_descriptor(
     std::span<std::byte, kMaxDescriptorBytes> out,
-    const svc::disc::DiscGeometry& geom
+    LentDisc& disc,
+    const proto::LinkOp::StageDiscPayload& facts
 ) {
-
-    if (!geom.mounted)
-        return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
-    if (!take_header_(geom)) {
-        header_owed_ = true;
-        facts_.disc.hint(
-            svc::disc::DiscAsk{
-                .form = geom.toc.tracks[svc::TrackIndex{}].sector_size == svc::disc::kUserDataBytes
-                    ? svc::disc::DiscForm::UserData
-                    : svc::disc::DiscForm::RawFrame,
-                .lba = svc::disc::Lba{0}
-            }
-        );
-        return std::span<const std::byte>{};
+    const std::array<std::byte, kCartTailBytes> tail{proto::wire_byte(facts.ram_cart), kCartTag};
+    if (!facts.facts_only) {
+        if (!disc.geom.mounted)
+            return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
+        if (!do_descriptor_ready(disc))
+            return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
-    header_owed_ = false;
+    if (facts.facts_only || header_state_ == Header::Unreadable) {
+        std::ranges::copy(tail, out.begin());
+        return DiscDescriptor{.bytes = out.first<kCartTailBytes>(), .at = kCartAt};
+    }
     std::memcpy(out.data(), header_, kBootHeaderBytes);
-    const std::span<const std::byte> written = out.first<kBootHeaderBytes>();
-    return written;
+    std::ranges::copy(tail, out.subspan<kBootHeaderBytes>().begin());
+    return DiscDescriptor{.bytes = out.first<kBootHeaderBytes + kCartTailBytes>()};
 }
 
-void SaturnCddEngine::do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept {
+void SaturnCddEngine::do_notify_disc(bool loaded, LentDisc& disc) noexcept {
 
     toc_at_index1_ = false;
     read_skips_seek_ = false;
-    header_owed_ = false;
-    stock_toc_.learn(geom);
+    header_state_ = Header::Unread;
+    stock_toc_.learn(disc.geom);
     if (!loaded) {
         do_reset_machine();
         return;
     }
     lid_open_ = false;
     pend_.stop_pend = true;
-    if (geom.toc.last != svc::TrackCount{}) {
-        facts_.disc.hint(
+    if (disc.geom.toc.last != svc::TrackCount{}) {
+        disc.reads.hint(
             svc::disc::DiscAsk{
-                .form = geom.toc.tracks[svc::TrackIndex{}].sector_size == svc::disc::kUserDataBytes
+                .form = disc.geom.toc.tracks[svc::TrackIndex{}].sector_size
+                        == svc::disc::kUserDataBytes
                     ? svc::disc::DiscForm::UserData
                     : svc::disc::DiscForm::RawFrame,
                 .lba = svc::disc::Lba{0}

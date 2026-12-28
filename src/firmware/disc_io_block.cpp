@@ -31,17 +31,13 @@ bool DiscIoBlock::rides_io_(
 
 DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
     : wires_(w.wires),
-      prefetch_fds_(open_prefetch_fds_(verdict)),
-      io_fds_(open_io_fds_(w.io_wake, verdict)),
+      prefetch_fds_(open_prefetch_fds_(w.stops, verdict)),
+      io_fds_(open_io_fds_(w.io_wake, w.stops, verdict)),
       save_stage_keeper_(w.plat.vfs, w.clock, wires_.save_stage_orders_, wires_.save_stage_cell_),
       save_backends_{
           svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, wires_.mount_refusal_cell_)
       },
-      save_relay_{
-          w.plat.link,
-          w.io_wake,
-          std::make_unique<app::FlatSaveServant>(save_stage_keeper_)
-      },
+      save_relay_{w.io_wake, std::make_unique<app::FlatSaveServant>(save_stage_keeper_)},
       disc_store_{w.plat.vfs, w.geometry, w.counters, wires_.prefetch_},
       discs_(
           w.io_wake,
@@ -160,29 +156,33 @@ void DiscIoBlock::ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& 
     (void)rides_io_(io, wires_.storage_, "T-IO: add_coworker(storage)", verdict);
 }
 
-std::optional<xthread::ParkFds> DiscIoBlock::open_prefetch_fds_(OpenVerdict& verdict) {
+std::optional<xthread::SeatParkFds<SeatTag::Prefetch>> DiscIoBlock::open_prefetch_fds_(
+    SeatStops& stops,
+    OpenVerdict& verdict
+) {
     if (auto po = wires_.prefetch_.open(); !po) {
         verdict.refuse("T-PREFETCH: ChdPrefetch::open", po.error());
         return std::nullopt;
     }
-    auto fds = xthread::ParkFds::create(wires_.prefetch_.wake());
+    auto fds = stops.open(wires_.prefetch_.wake());
     if (!fds) {
         verdict.refuse("T-PREFETCH: ParkFds::create", fds.error());
         return std::nullopt;
     }
-    return std::optional<xthread::ParkFds>{std::move(*fds)};
+    return std::optional<xthread::SeatParkFds<SeatTag::Prefetch>>{std::move(*fds)};
 }
 
-std::optional<xthread::ParkFds> DiscIoBlock::open_io_fds_(
-    xthread::WakeFlag& io_wake,
+std::optional<xthread::SeatParkFds<SeatTag::Io>> DiscIoBlock::open_io_fds_(
+    xthread::WakeRef<SeatTag::Io> io_wake,
+    SeatStops& stops,
     OpenVerdict& verdict
 ) {
-    auto fds = xthread::ParkFds::create(io_wake);
+    auto fds = stops.open(io_wake);
     if (!fds) {
         verdict.refuse("T-IO: ParkFds::create", fds.error());
         return std::nullopt;
     }
-    return std::optional<xthread::ParkFds>{std::move(*fds)};
+    return std::optional<xthread::SeatParkFds<SeatTag::Io>>{std::move(*fds)};
 }
 
 std::optional<svc::disc::PrefetchMain> DiscIoBlock::make_prefetch_main(const MainCx& cx) noexcept {

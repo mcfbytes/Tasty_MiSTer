@@ -12,6 +12,7 @@
 
 #include "hal/selected.h"
 #include "infra/prelude.h"
+#include "infra/seat.h"
 #include "proto/fio_opcodes.h"
 #include "proto/link_frame.h"
 #include "proto/link/fio_bracket_words.h"
@@ -29,10 +30,6 @@ constexpr bool taken(hal::LinkWord) noexcept {
     return true;
 }
 
-}
-
-Ex<void> FioBracket::set_index(ILinkFrame& frame, FioIndexByte index) {
-    return FioBracketWords::set_index(frame, index);
 }
 
 Ex<void> FioBracket::set_index(ILinkFrame& frame, WideIoIndex index) {
@@ -73,13 +70,13 @@ Ex<FioBracket> FioBracket::begin(
             auto r = guarded ? link.transfer_or_post(w) : beat(link, w).transform(taken);
             if (!r)
                 return std::unexpected(r.error());
-            bracket.emplace(FioBracket{link, index});
+            bracket.emplace(FioBracket{index});
             return {};
         };
         if (auto r = FioBracketWords::for_window_words(mode, params.aux, put); !r) {
             if (bracket) {
                 cs.release();
-                (void)bracket->end();
+                (void)bracket->end(link);
             }
             return std::unexpected(r.error());
         }
@@ -93,50 +90,57 @@ Ex<FioBracket> FioBracket::window(
     hal::LinkWord mode,
     AuxValue address
 ) {
-    hal::Selected cs(link, hal::ChipSelect::Fpga);
-    if (auto r = link.transfer(word(FioOp::FileTx)); !r)
-        return std::unexpected(r.error());
-    if (auto r = FioBracketWords::for_window_words(
-            mode,
-            address,
-            [&link](hal::LinkWord w) -> Ex<void> {
-                if (auto t = link.transfer(w); !t)
-                    return std::unexpected(t.error());
-                return {};
+    std::optional<FioBracket> bracket;
+    {
+        hal::Selected cs(link, hal::ChipSelect::Fpga);
+        if (auto r = link.transfer(word(FioOp::FileTx)); !r)
+            return std::unexpected(r.error());
+
+        const auto put = [&](hal::LinkWord w) -> Ex<void> {
+            if (auto t = link.transfer(w); !t)
+                return std::unexpected(t.error());
+            if (!bracket)
+                bracket.emplace(FioBracket{index});
+            return {};
+        };
+        if (auto r = FioBracketWords::for_window_words(mode, address, put); !r) {
+            if (bracket) {
+                cs.release();
+                (void)bracket->end(link);
             }
-        );
-        !r) {
-        return std::unexpected(r.error());
+            return std::unexpected(r.error());
+        }
     }
-    return FioBracket{link, index};
+    return std::move(*bracket);
 }
 
 FioBracket::~FioBracket() {
-    if (link_ != nullptr)
-        (void)end();
+    if constexpr (kSeatChecksEnabled) {
+        if (open_)
+            fatal(index_.refusal(Errc::contract, ERR_SITE()), "FIO window dropped open");
+    }
 }
 
-Ex<void> FioBracket::end() {
-    if (link_ == nullptr)
+Ex<void> FioBracket::end(hal::ISpiTransport& link) {
+    if (!open_)
         return {};
-
-    hal::ISpiTransport* link = std::exchange(link_, nullptr);
-    hal::Selected cs(*link, hal::ChipSelect::Fpga);
-    if (auto r = link->transfer(word(FioOp::FileTx)); !r)
+    open_ = false;
+    hal::Selected cs(link, hal::ChipSelect::Fpga);
+    if (auto r = link.transfer(word(FioOp::FileTx)); !r)
         return std::unexpected(r.error());
-    if (auto r = link->transfer(kModeEnd); !r)
+    if (auto r = link.transfer(kModeEnd); !r)
         return std::unexpected(r.error());
     return {};
 }
 
-Ex<bool> FioBracket::end_or_post() {
-    if (link_ == nullptr)
+Ex<bool> FioBracket::end_or_post(hal::ISpiTransport& link) {
+    if (!open_)
         return true;
-    hal::ISpiTransport* link = std::exchange(link_, nullptr);
-    hal::Selected cs(*link, hal::ChipSelect::Fpga);
-    if (auto r = link->transfer(word(FioOp::FileTx)); !r)
+    open_ = false;
+    hal::Selected cs(link, hal::ChipSelect::Fpga);
+    if (auto r = link.transfer(word(FioOp::FileTx)); !r)
         return std::unexpected(r.error());
-    return link->transfer_or_post(kModeEnd);
+    return link.transfer_or_post(kModeEnd);
 }
 
 }

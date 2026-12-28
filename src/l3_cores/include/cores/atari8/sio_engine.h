@@ -86,17 +86,19 @@ public:
     void reboot_ordered() noexcept;
     [[nodiscard]] bool wants_reboot() const noexcept;
 
+    [[nodiscard]] bool booting() const noexcept;
+
     void on_rx(SioRxStatus status) noexcept;
 
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes, const SioTerms& t);
 
     void settled(const proto::MailboxResult& result, const SioTerms& t);
 
-    [[nodiscard]] Step step() const noexcept;
-
     static constexpr SioRunCount kMostStaged = SioRunCount{SioDrives::kBufferBytes.size() + 2};
 
 private:
+    friend struct SioEngineTestAccess;
+
     struct Staged {
         infra::IndexedArray<proto::MailboxRunCommand, kMostStaged.v, SioRunIndex> commands{};
         SioRunCount size{};

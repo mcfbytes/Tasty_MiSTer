@@ -34,6 +34,7 @@ enum class StOption : std::uint8_t {
     Screen,
     Mono60,
     VideoCrop,
+    Border,
     Scale,
     Scanlines,
     Dongle,

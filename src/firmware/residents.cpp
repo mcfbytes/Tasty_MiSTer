@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "app/identity_latch.h"
 #include "hal/video_out_decl.h"
 #include "handoff_root.h"
 #include "infra/opt_ref.h"
@@ -31,9 +32,10 @@ Residents::Residents(
       shots{app::ScreenshotPump::Wiring{
           .queue = device.shots(),
           .sink = face_parts.shot_sink,
-          .config = infra::OptRef<const app::ConfigCell>{device.parts().cells.config}
+          .config = infra::OptRef<const app::ConfigCell>{device.parts().cells.config},
+          .identity = infra::OptRef<const app::IdentityLatch>{device.parts().cells.link.identity}
       }},
-      game_id{device.owner().game_id_cell(), kHandoffRoot},
+      game_id{device.parts().cells.owner.game_id, kHandoffRoot},
       replay{plat, device.parts(), w.replay, shots, face_parts.osd_close},
       rec{plat, device.parts(), w.rec, device.verdict(), replay.status()},
       tail{mode.tail(plat, device, replay, rec)},
@@ -44,7 +46,7 @@ Residents::Residents(
           .shots = shots,
           .replay = replay.replay_feeder_,
           .rec = rec.recorder_,
-          .ui_requests = device.owner().ui_requests(),
+          .ui_requests = device.parts().wires.ui_requests,
           .stats = plat.stats
       }},
       fifo{device.open_cmd_fifo(plat, router)},
@@ -77,10 +79,10 @@ DiagSampler::Sources Residents::sources_(const BootParts& plat) noexcept {
         .fifo = infra::opt_ref_of(fifo ? &fifo->stats_cell() : nullptr),
         .mgl = infra::opt_ref_of(face_parts.mgl ? &face_parts.mgl->stats_cell() : nullptr),
         .device = d,
-        .video_stats = p.wires.video.stats_cell(),
-        .video_geometry = p.wires.video.geometry_cell(),
+        .video_stats = p.cells.video.stats,
+        .video_geometry = p.cells.video.geometry,
         .video_wire = p.wires.video.wire(),
-        .prelude_stats = p.wires.video.prelude().stats_cell(),
+        .prelude_stats = p.cells.video.prelude,
         .ui_pages = f.ui_pages,
         .hd = f.hd,
         .hd_fatal = f.hd_fatal,
@@ -117,7 +119,7 @@ void Residents::latch(const svc::ConfigSnapshot& boot) noexcept {
 
 std::optional<ProcessMain> Residents::make_process_main(
     const MainCx& cx,
-    xthread::ParkFds fds
+    xthread::SeatParkFds<SeatTag::Main> fds
 ) noexcept {
     const DeviceBlock::Parts p = device.parts();
     const infra::OptRef<ZoneFollow> zone{zone_follow};
@@ -131,7 +133,10 @@ std::optional<ProcessMain> Residents::make_process_main(
     };
 }
 
-std::optional<DiagMain> Residents::make_diag_main(const MainCx&, xthread::ParkFds fds) noexcept {
+std::optional<DiagMain> Residents::make_diag_main(
+    const MainCx&,
+    xthread::SeatParkFds<SeatTag::Diag> fds
+) noexcept {
     return std::optional<DiagMain>{
         std::in_place,
         diag_sampler,
@@ -141,7 +146,10 @@ std::optional<DiagMain> Residents::make_diag_main(const MainCx&, xthread::ParkFd
     };
 }
 
-std::optional<UiMain> Residents::make_ui_main(const MainCx& cx, xthread::ParkFds fds) noexcept {
+std::optional<UiMain> Residents::make_ui_main(
+    const MainCx& cx,
+    xthread::SeatParkFds<SeatTag::Ui> fds
+) noexcept {
     return std::optional<UiMain>{
         std::in_place,
         device.events(),
@@ -159,6 +167,8 @@ std::optional<UiMain> Residents::make_ui_main(const MainCx& cx, xthread::ParkFds
             .launcher_screen = face_parts.launcher_screen,
             .terminal = face_parts.terminal,
             .api_desk = face_parts.api_desk,
+            .mt32 = face_parts.mt32,
+            .cd_notices = face_parts.cd_notices,
             .ui_round = face_parts.ui_round,
             .menu_keys = infra::OptRef<app::input::MenuKeyInbox>{device.menu_keys()},
             .link_rx = device.ui_rx(),

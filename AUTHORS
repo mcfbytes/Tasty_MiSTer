@@ -1,0 +1,287 @@
+Credits
+=======
+
+Parts of this program derive from Main_MiSTer, https://github.com/MiSTer-devel/Main_MiSTer, which is under the GNU
+General Public License, version 3 (LICENSE). These are the notices and credits of the files concerned, as the files have
+them. The libraries in the release binary are in THIRD-PARTY-NOTICES.md.
+
+GPL-3.0-or-later
+================
+
+  menu.cpp, osd.cpp, support/minimig/minimig_fdd.cpp
+
+    Copyright 2005, 2006, 2007 Dennis van Weeren
+    Copyright 2008, 2009 Jakub Bednarski
+
+    This file is part of Minimig
+
+    Minimig is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 3 of the License, or
+    (at your option) any later version.
+
+    Minimig is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+GPL-2.0-or-later
+================
+
+  battery.cpp
+
+    Copyright 2016, 2017  rricharz
+    MiSTer port. Copyright 2018 Sorgelig
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program; if not, write to the Free Software
+    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+    MA 02110-1301, USA.
+
+  hdmi_cec.cpp
+
+    CEC implementation for MiSTer
+    (C) 2026 misteraddons
+    (C) 2026 Alexey Melnikov
+
+    This program is free software; you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by the Free
+    Software Foundation; either version 2 of the License, or (at your option)
+    any later version.
+
+    This program is distributed in the hope that it will be useful, but WITHOUT
+    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+    more details.
+
+    You should have received a copy of the GNU General Public License along
+    with this program; if not, write to the Free Software Foundation, Inc.,
+    51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+
+  fpga_base_addr_ac5.h
+
+    Copyright (C) 2012 Altera Corporation <www.altera.com>
+
+    SPDX-License-Identifier:    GPL-2.0+
+
+  fpga_system_manager.h
+
+    Copyright (C) 2013 Altera Corporation <www.altera.com>
+
+    SPDX-License-Identifier:    GPL-2.0+
+
+  fpga_nic301.h
+
+    Copyright (C) 2014 Marek Vasut <marex@denx.de>
+
+    SPDX-License-Identifier:    GPL-2.0+
+
+LGPL-2.1-or-later
+=================
+
+  smbus.cpp
+
+    smbus.c - SMBus level access helper functions
+
+    Copyright (C) 1995-1997  Simon G. Vogl
+    Copyright (C) 1998-1999  Frodo Looijaard <frodol@dds.nl>
+    Copyright (C) 2012-2013  Jean Delvare <jdelvare@suse.de>
+
+    This library is free software; you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published
+    by the Free Software Foundation; either version 2.1 of the License, or
+    (at your option) any later version.
+
+  The licence's text: licenses/glibc-LGPL-2.1.txt.
+
+MPL-2.0 (Mozilla)
+=================
+
+  support/uef/uef_reader.cpp
+
+    Modified for MiSTer by alanswx 2022
+
+    Originally from Replay Firmware
+
+                          Replay Firmware
+                         www.fpgaarcade.com
+                        All rights reserved.
+
+                        admin@fpgaarcade.com
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+    Copyright (c) 2020, The FPGAArcade community (see AUTHORS.txt)
+
+BSD
+===
+
+  support/x86/x86.cpp
+
+    Copyright (c) 2014, Aleksander Osman
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  support/x86/x86_share.cpp
+
+    Copyright (c) 2020, Alexey Melnikov
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Other copyright and author lines
+================================
+
+  support/pcecd/seektime.cpp
+
+    Author      : Dave Shadoff
+    Copyright   : (C) 2018 Dave Shadoff
+
+  scaler.cpp, scaler.h
+
+    Copyright 2019 alanswx
+    with help from the MiSTer contributors including Grabulosaure
+
+  support/neogeo/neogeo_loader.cpp
+
+    Part of Neogeo_MiSTer
+    (C) 2019 Sean 'furrtek' Gonsalves
+
+  cfg.cpp, cfg.h
+
+    2015, rok.krajnc@gmail.com
+    2017+, Sorgelig
+
+  bootcore.cpp, bootcore.h
+
+    2024, Aitor Gomez Garcia (info@aitorgomez.net)
+    Thanks to Sorgelig and BBond007 for their help and advice in the development of this feature.
+
+  support/minimig/minimig_boot.cpp, support/minimig/minimig_boot.h
+
+    2014, rok.krajnc@gmail.com
+
+  support/vhd/vhdcgf.cpp
+
+    vhdcfg.cpp uses simplified code from cfg.cpp
+    2015, rok.krajnc@gmail.com
+    2017+, Sorgelig
+
+Origins
+=======
+
+  support/minimig/minimig_a2065_registers.cpp
+
+    AMD Am7990 CSR register emulation — ported from Amiberry a2065.cpp
+
+  support/minimig/minimig_a2065_rings.cpp
+
+    TX/RX descriptor ring walker — ported from Amiberry a2065.cpp
+
+  support/minimig/minimig_a2065_mac.cpp
+
+    MAC address translation — ported from Amiberry a2065.cpp
+
+  support/a2/iigs_fmt.cpp
+
+    Algorithm ported from Clemens (clem_disk.c), itself from CiderPress Nibble35.
+
+  support/a2/iigs_fmt.h
+
+    GCR (6-and-2 + 3-register scrambling checksum) ported from Clemens/CiderPress.
+
+  support/a2/dsk2nib_lib.cpp
+
+    Constants from original dsk2nib.c
+
+  support/c64/c64.cpp, in gcr2bin()
+
+    from VICE
+
+  support/cdi/cdi.cpp
+
+    For calculation, we use the same algorithm, used by cdrdao
+    https://github.com/cdrdao/cdrdao/blob/87a1db17571162803d62fb058d911c17ba93e18e/trackdb/Cue2Toc.cc#L666C26-L666C48
+
+    CRC routine from https://github.com/mamedev/mame/blob/master/src/mame/philips/cdicdic.cpp
+
+    sector descrambling routine from https://github.com/mamedev/mame/blob/master/src/mame/philips/cdicdic.cpp
+
+  support/cdi/cdg_unpacker.hpp
+
+    Offsets for deinterleaving, thanks to the author of karaoke-dx
+
+  support/arcade/mra_loader.cpp
+
+    adapted from https://gist.github.com/xsleonard/7341172
+
+  support/atari8bit/boot_xex_loader.h
+
+    This loader is most probably originally from SDrive(Max). Should probably be reviewed,
+    but then the best way to load XEX files on MiSTer is using the DMA loader anyways...
+
+  support/atari8bit/xex_loader.h
+
+    This file was generated from sources in the Atari800 core repository:
+
+    https://github.com/MiSTer-devel/Atari800_MiSTer/tree/master/asm
+
+    and any updates there should trigger regeneration and update of this file here.
+
+  video.cpp
+
+    Based on xfree86 cvt.c and https://tomverbeure.github.io/video_timings_calculator

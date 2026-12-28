@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <span>
 
@@ -14,6 +15,7 @@
 #include "hal/taken_window.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/delay.h"
 
 namespace mister::boards::cyclone_v {
 
@@ -59,11 +61,13 @@ inline constexpr BridgeStep kEnableSequence[] = {
     {BridgeBlock::Nic301, Nic301::kBridgesVisible},
 };
 
+inline constexpr std::chrono::microseconds kShellBirthReset{21'000};
+
 class Bridges final : public hal::IBridgeSequencer {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    [[nodiscard]] static Ex<Bridges> open(hal::BoardWindows& windows);
+    [[nodiscard]] static Ex<Bridges> open(hal::BoardWindows& windows, os::IDelay& delay);
 
     [[nodiscard]] Ex<void> pre_program() override;
     [[nodiscard]] Ex<void> post_program(const mister::hal::EntryVerdict&) override;
@@ -81,14 +85,16 @@ private:
         hal::TakenWindow<SdrCtl> sdr,
         hal::TakenWindow<RstMgr> rst,
         hal::TakenWindow<SysMgr> sys,
-        hal::TakenWindow<Nic301> nic
+        hal::TakenWindow<Nic301> nic,
+        os::IDelay& delay
     );
-    void apply(std::span<const BridgeStep> steps);
+    void apply(std::span<const BridgeStep> steps) const;
 
     hal::TakenWindow<SdrCtl> sdr_;
     hal::TakenWindow<RstMgr> rst_;
     hal::TakenWindow<SysMgr> sys_;
     hal::TakenWindow<Nic301> nic_;
+    os::IDelay& delay_;
 };
 
 }

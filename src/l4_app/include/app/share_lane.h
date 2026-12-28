@@ -6,8 +6,8 @@
 
 #include "app/load_window_map.h"
 #include "app/share_grant.h"
+#include "app/share_page.h"
 #include "hal/fpga_aperture.h"
-#include "hal/fpga_memory.h"
 #include "infra/park_timeout.h"
 #include "infra/seat.h"
 #include "infra/seat_owner_io.h"
@@ -64,7 +64,7 @@ private:
     ShareGrant incoming_{};
     std::optional<ShareGrant::Open> applied_{};
     std::unique_ptr<cores::IShareHost> host_{};
-    std::optional<hal::FpgaMemory> page_{};
+    std::optional<SharePage> page_{};
     infra::ParkTimeout poll_{infra::kForever};
     Tally tally_{};
 };

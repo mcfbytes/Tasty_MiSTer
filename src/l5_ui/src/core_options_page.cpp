@@ -37,7 +37,7 @@ CoreOptionsPage::CoreOptionsPage(
     const BuildEnv& env,
     std::string_view title,
     infra::OptRef<const StatusView> status,
-    const HdOptionsView::Spec& hd
+    const HdOptionsSpec& hd
 )
     : title_(title),
       env_(env),
@@ -53,7 +53,7 @@ CoreOptionsPage::~CoreOptionsPage() = default;
 void CoreOptionsPage::follow_rows_(const BuildEnv& env) {
     TASTY_SEAT_BODY(CoreOptionsPage);
     host_ = env.host;
-    media_.follow(env.host, env.conf_gen);
+    media_.follow(env.host, env.conf_gen, env.file_stem);
     env_.image_pick_stays = !hd_ && host_ && host_->image_pick_stays;
 }
 
@@ -72,7 +72,10 @@ void CoreOptionsPage::rebuild(const proto::ItemTable& table, const BuildEnv& env
     follow_rows_(env);
     if (hd_)
         hd_->on_table(table);
-    model_.build(table, view_->walk_env(env));
+
+    BuildEnv walked = env;
+    walked.manual_available = env.manual_available || !manual_.empty();
+    model_.build(table, view_->walk_env(walked));
     view_->on_model_rebuilt();
 }
 
@@ -81,6 +84,7 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
     asks_ = ctx.ui_requests;
     link_tx_ = ctx.link_tx;
     serial_.bind(ctx);
+    manual_viewer_.bind(ctx);
     const std::optional<app::SessionIdentity> id = ctx.identity.copy();
     serial_restart_option_ = id ? id->policy().serial_restart_option : std::nullopt;
 
@@ -112,13 +116,6 @@ void CoreOptionsPage::on_enter(PageContext& ctx) {
     }
 }
 
-std::string CoreOptionsPage::compose(const OptionItem& it) const {
-    const std::string held = held_name(it);
-    return it.compose(
-        OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits), .held = held}
-    );
-}
-
 std::string CoreOptionsPage::held_name(const OptionItem& it) const {
     TASTY_SEAT_BODY(CoreOptionsPage);
     constexpr std::size_t kImageChars = 19;
@@ -133,6 +130,15 @@ std::string CoreOptionsPage::held_name(const OptionItem& it) const {
         return std::string{infra::basename(path)};
     }
     return media_.name(row->index).substr(0, kImageChars);
+}
+
+Transition CoreOptionsPage::open_manual(std::string_view) {
+    TASTY_SEAT_BODY(CoreOptionsPage);
+    if (manual_.empty()) {
+        refuse();
+        return Transition{};
+    }
+    return manual_viewer_.show(manual_);
 }
 
 Transition CoreOptionsPage::handle(const UiEvent& ev) {

@@ -19,6 +19,7 @@
 #include "svc/input/input_device.h"
 #include "svc/input/joy_plan.h"
 #include "svc/input/key_layer.h"
+#include "svc/input/joycon_pairs.h"
 #include "svc/input/map_store.h"
 #include "svc/input/no_merge_rule.h"
 #include "svc/types.h"
@@ -53,10 +54,9 @@ public:
         bool front_end,
         infra::OptRef<const IAnalogReshape> reshape = std::nullopt,
         const JoyPlan& joy = JoyPlan{},
-        StickReach reach = StickReach::Symmetric
+        StickReach reach = StickReach::Symmetric,
+        CoreNames names = {}
     );
-
-    [[nodiscard]] Ex<void> adopt(InputDevice&& dev);
 
     const DeviceTable& table() const noexcept { return table_; }
 
@@ -68,7 +68,7 @@ public:
 
     void set_cfg_no_merge_rules(std::span<const NoMergeRule> rows);
 
-    void set_cfg_deadzone_rules(std::span<const DeadzoneRule> rows);
+    void set_cfg_deadzone_rules(std::span<const DeadzoneRule> rows, DpadThreshold edge);
     void set_spinner(SpinnerPolicy spinner) noexcept;
 
     void set_unique_mapping(std::span<const VidPidKey> rows);
@@ -76,6 +76,8 @@ public:
     void set_keyboard_rules(KeyboardRules rules) noexcept { keyboard_ = rules; }
 
     void set_role_rules(DeviceRoleRules rules) noexcept { roles_ = rules; }
+
+    void answer(const JoyConAsk& ask) noexcept { joycons_.answer(ask); }
 
     const JoyPlan& joy_plan() const noexcept { return joy_plan_; }
 
@@ -96,10 +98,14 @@ public:
     infra::Tally rejected_nodes() const noexcept { return stats_.rejected; }
 
 private:
+    friend struct InputEnumeratorTestAccess;
+
     InputEnumerator(const Vfs& storage, std::string_view input_dir) noexcept
         : maps_(storage),
           db_(storage),
           input_dir_(input_dir) {}
+
+    void install_maps_(InputDevice& d, std::string_view core, const JoyPlan& joy, CoreNames names);
 
     void bind_engines_(InputDevice& d, std::string_view core);
 
@@ -109,12 +115,14 @@ private:
     std::string input_dir_;
     std::vector<NoMergeRule> cfg_no_merge_;
     std::vector<DeadzoneRule> cfg_deadzone_;
+    DpadThreshold cfg_dpad_threshold_{};
     JoyPlan joy_plan_{};
     infra::OptRef<const IAnalogReshape> reshape_;
     std::vector<VidPidKey> unique_rows_;
     SpinnerPolicy spinner_{};
     KeyboardRules keyboard_{};
     DeviceRoleRules roles_{};
+    JoyConPairs joycons_{};
     Stats stats_{};
 };
 

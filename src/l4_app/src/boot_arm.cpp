@@ -7,6 +7,7 @@
 #include "app/fenced_core_signals.h"
 #include "app/xml_kind.h"
 #include "infra/prelude.h"
+#include "proto/link/wire.h"
 
 namespace mister::app {
 
@@ -37,19 +38,19 @@ Ex<LoadRequest> BootArm::argv_request(const BootArgs& args) const {
     return req;
 }
 
-UiRequest::LoadCore BootArm::program(const LoadRequest& req) {
+UiRequest::LoadCore BootArm::program(proto::link::Wire& wire, const LoadRequest& req) {
     TASTY_SEAT_BODY(BootArm);
     UiRequest::LoadCore sw{};
     sw.path = req.path;
     sw.xml = req.kind;
 
-    signals_.set_core_reset(true);
+    signals_.set_core_reset(wire, true);
     return sw;
 }
 
-void BootArm::hold_core() {
+void BootArm::hold_core(proto::link::Wire& wire) {
     TASTY_SEAT_BODY(BootArm);
-    signals_.set_core_reset(true);
+    signals_.set_core_reset(wire, true);
 }
 
 }

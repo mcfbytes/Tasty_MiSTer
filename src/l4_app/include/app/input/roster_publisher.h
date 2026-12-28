@@ -35,7 +35,7 @@ private:
     svc::input::KeyList unique_rows_{};
     DeviceRoster image_{};
     bool owed_ = true;
-    infra::IndexedArray<svc::KeyHash, svc::kMaxPlayers, svc::PlayerIndex> slots_{};
+    infra::IndexedArray<svc::input::SlotHashes, svc::kMaxPlayers, svc::PlayerIndex> slots_{};
 };
 
 }

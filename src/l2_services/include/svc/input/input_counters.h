@@ -38,8 +38,13 @@ public:
     }
 
     void set_slot_hash(PlayerIndex player, KeyHash h) noexcept {
-        if (const auto slot = counts_.slot_hash.find(player))
-            *slot = h;
+        if (const auto slot = counts_.hashes.find(player))
+            slot->pad = h;
+    }
+
+    void set_dial_hash(PlayerIndex player, KeyHash h) noexcept {
+        if (const auto slot = counts_.hashes.find(player))
+            slot->dial = h;
     }
 
     void set_ghosts(std::uint32_t n) noexcept { counts_.ghost_slots.set(infra::Tally{n}); }

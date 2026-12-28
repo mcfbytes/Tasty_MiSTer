@@ -14,9 +14,9 @@ namespace detail {
 struct CheatEngineRole {
     TASTY_SEAT_RESIDENT(RT);
 
-    void service(Core& c) const noexcept {
+    void service(Core& c, proto::link::Wire& wire) const noexcept {
         if (const auto r = c.cheat_engine())
-            r->service_cheat_tick();
+            r->service_cheat_tick(wire);
     }
 };
 

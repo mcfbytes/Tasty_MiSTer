@@ -47,15 +47,6 @@ struct PictureRows {
         return static_cast<T>(v);
     }
 
-private:
-    friend class HpsFramebuffer;
-
-    [[nodiscard]] constexpr int clamp_side(int requested, int floor) const noexcept {
-        return requested < floor || requested > static_cast<int>(v) ? static_cast<int>(v)
-                                                                    : requested;
-    }
-
-public:
     [[nodiscard]] constexpr int last_index() const noexcept { return static_cast<int>(v) - 1; }
 
     [[nodiscard]] constexpr os::ScreenLines screen_lines() const noexcept {

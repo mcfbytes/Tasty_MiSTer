@@ -256,11 +256,10 @@ public:
 private:
     friend struct FbScanoutTestAccess;
 
-    [[nodiscard]] static FbScanout attach(hal::BlockView<Layout> block, os::IDelay& delay) noexcept;
-
     [[nodiscard]] Ex<void> check_identity_() noexcept;
 
     os::IDelay& delay_;
+
     std::optional<hal::BlockView<Layout>> attached_;
     std::optional<hal::ProvenLw> lw_;
     hal::BlockView<Layout> view_{};

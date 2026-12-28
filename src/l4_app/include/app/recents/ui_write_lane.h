@@ -18,7 +18,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "svc/card_writer.h"
 #include "svc/io_coworker.h"
 
@@ -76,7 +76,7 @@ public:
           card_(vfs),
           chan_(xthread::Polled{}, xthread::Polled{}) {}
 
-    UiWriteLane(const svc::Vfs& vfs, xthread::WakeFlag& io_wake) noexcept
+    UiWriteLane(const svc::Vfs& vfs, xthread::WakeRef<SeatTag::Io> io_wake) noexcept
         : vfs_(vfs),
           card_(vfs),
           chan_(io_wake, xthread::Polled{}) {}

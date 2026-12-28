@@ -34,8 +34,9 @@ public:
 
     [[nodiscard]] Ex<void> open(
         const TxDigest& d,
-        std::string_view core,
-        const cores::CheatLookup& look
+        std::string_view folder,
+        const cores::CheatLookup& look,
+        std::string_view serial = {}
     );
 
     void take(const CheatCatalog& cat);

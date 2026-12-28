@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -67,11 +67,9 @@ private:
     svc::IniCatalog catalog_{};
     std::optional<svc::IniChoice> asked_{};
     ConfirmBody body_{};
-    ProfileRow main_{*this, svc::IniChoice::Main};
-    ProfileRow alt1_{*this, svc::IniChoice::Alt1};
-    ProfileRow alt2_{*this, svc::IniChoice::Alt2};
-    ProfileRow alt3_{*this, svc::IniChoice::Alt3};
-    std::array<std::reference_wrapper<IRow>, 4> rows_{main_, alt1_, alt2_, alt3_};
+
+    std::vector<ProfileRow> slots_;
+    std::vector<std::reference_wrapper<IRow>> rows_;
     infra::Tally refusals_{};
 };
 

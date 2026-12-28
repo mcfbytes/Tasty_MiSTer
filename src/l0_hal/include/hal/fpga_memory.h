@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
+#include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 #include "infra/error.h"
 #include "os/framebuffer.h"
@@ -13,6 +16,7 @@
 #include "hal/aperture_node_decl.h"
 #include "hal/node_region.h"
 #include "hal/aperture_region.h"
+#include "hal/aperture_span.h"
 #include "hal/fbdev_placement.h"
 #include "hal/hps_ddr_region.h"
 #include "hal/memory_model.h"
@@ -97,6 +101,8 @@ public:
 
     std::span<std::byte> view(std::size_t off, std::size_t len);
 
+    [[nodiscard]] ApertureSpan lend(infra::ByteOffset at, infra::ByteCount n) const;
+
     [[nodiscard]] Ex<std::size_t> write_at(std::size_t off, std::span<const std::byte> src);
     [[nodiscard]] Ex<std::size_t> read_at(std::size_t off, std::span<std::byte> dst) const;
 
@@ -106,6 +112,26 @@ public:
 
     [[nodiscard]] Ex<std::size_t> read_at(infra::ByteOffset at, std::span<std::byte> dst) const {
         return read_at(at.bytes(), dst);
+    }
+
+    void fill(infra::ByteOffset at, infra::ByteCount n, std::byte v);
+
+    [[nodiscard]] Ex<std::size_t> write_lanes(
+        infra::ByteOffset at,
+        std::span<const std::byte> src,
+        std::size_t stride
+    );
+
+    template <class F>
+        requires std::invocable<F, std::span<std::byte>>
+    [[nodiscard]] decltype(auto) file_in(infra::ByteOffset at, infra::ByteCount n, F&& read) {
+        return std::forward<F>(read)(view(at.bytes(), n.size()));
+    }
+
+    template <class F>
+        requires std::invocable<F, std::span<const std::byte>>
+    [[nodiscard]] decltype(auto) file_out(infra::ByteOffset at, infra::ByteCount n, F&& write) {
+        return std::forward<F>(write)(std::span<const std::byte>(view(at.bytes(), n.size())));
     }
 
     void publish() noexcept;
@@ -124,6 +150,7 @@ public:
 
     void store_release(WordOffset at, std::uint32_t v);
     std::uint32_t load_acquire(WordOffset at) const;
+    void store_release(HalfwordOffset at, std::uint16_t v);
 
 private:
     [[nodiscard]] static Ex<FpgaMemory> map_phys(PhysRegion r, os::MmioRegion::Access access);
@@ -134,6 +161,8 @@ private:
         std::byte* base,
         os::MmioRegion::Access access
     ) noexcept;
+
+    [[nodiscard]] std::byte* bounded_(infra::ByteOffset at, infra::ByteCount n) const;
 
     FpgaMemory() = default;
     PhysRegion region_{};

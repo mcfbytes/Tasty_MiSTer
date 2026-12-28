@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -10,6 +11,7 @@
 #include "infra/prelude.h"
 #include "os/positioned_io.h"
 #include "proto/types.h"
+#include "svc/file_facts.h"
 
 namespace mister::svc {
 
@@ -49,10 +51,7 @@ public:
     [[nodiscard]] Ex<void> read_exact_at(proto::FileOffset at, std::span<std::byte> dst);
     [[nodiscard]] Ex<void> write_all_at(proto::FileOffset at, std::span<const std::byte> src);
 
-    [[nodiscard]] Ex<infra::ByteCount> read_prefix_at(
-        proto::FileOffset at,
-        std::span<std::byte> dst
-    );
+    infra::ByteCount read_prefix_at(proto::FileOffset at, std::span<std::byte> dst);
 
     [[nodiscard]] virtual Ex<FileSize> size() const = 0;
     [[nodiscard]] virtual Ex<void> flush() = 0;
@@ -60,6 +59,18 @@ public:
     using Access = os::Advice;
 
     [[nodiscard]] virtual Ex<void> advise(Access, proto::FileOffset, FileSize) { return {}; }
+
+    [[nodiscard]] virtual Ex<FileFacts> facts() const {
+        return std::unexpected(infra::refused(Errc::contract));
+    }
+
+    [[nodiscard]] virtual Ex<void> set_len(FileSize) {
+        return std::unexpected(infra::refused(Errc::contract));
+    }
+
+    [[nodiscard]] virtual Ex<void> set_modified(std::chrono::sys_seconds) {
+        return std::unexpected(infra::refused(Errc::contract));
+    }
 
 protected:
     IFile() = default;
@@ -96,10 +107,7 @@ protected:
     return {};
 }
 
-[[nodiscard]] inline Ex<infra::ByteCount> IFile::read_prefix_at(
-    proto::FileOffset at,
-    std::span<std::byte> dst
-) {
+inline infra::ByteCount IFile::read_prefix_at(proto::FileOffset at, std::span<std::byte> dst) {
     std::span<std::byte> left = dst;
     while (!left.empty()) {
         const auto n = read_at(at, left);

@@ -8,10 +8,10 @@
 #include <string_view>
 #include <utility>
 
-#include "app/hd/hd_status_slots.h"
 #include "app/host_vitals.h"
 #include "infra/parse_int.h"
 #include "infra/seat.h"
+#include "os/local_time.h"
 #include "svc/connect/bt_presence.h"
 #include "ui/connect_port.h"
 #include "ui/menu_model.h"
@@ -88,16 +88,11 @@ ui::HostSample HostFacts::snapshot() {
     sys.usb_mounted = usb_mounted_;
 
     const std::time_t now = std::time(nullptr);
-    struct tm tmv{};
-    if (::localtime_r(&now, &tmv) != nullptr) {
-        char text[decltype(bar.clock)::kBufSize] = {};
-        (void)std::strftime(text, sizeof text, "%b %d %a%H:%M:%S", &tmv);
-        (void)bar.clock.assign(std::string_view{text});
+    if (const std::optional<std::tm> local = os::local_at(now)) {
+        (void)bar.clock.assign(os::clock_text(*local, os::ClockForm::MonthDayWeekdayTime).view());
 
         if (build_day_ && std::chrono::system_clock::from_time_t(now) >= *build_day_) {
-            char digits[app::hd::HdClockText::kBufSize] = {};
-            (void)std::strftime(digits, sizeof digits, "%H:%M", &tmv);
-            (void)bar.hd_clock.assign(std::string_view{digits});
+            (void)bar.hd_clock.assign(os::clock_text(*local, os::ClockForm::HourMinute).view());
         }
     }
     bar.splash = !splash_spent_;

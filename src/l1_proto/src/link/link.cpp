@@ -51,12 +51,13 @@ bool Link::receive_(
 
 PollFrameRead Link::read_poll_frame(
     const user_io::PollFrameShape& shape,
-    std::optional<ReplyWord> last_seen
+    std::optional<ReplyWord> last_seen,
+    std::optional<hal::LinkWord> with_param
 ) noexcept {
     TASTY_SEAT_BODY(Link);
     const user_io::PollFrameShape::Row& row = shape.row();
     PollFrameRead out{.charged = shape.max_words()};
-    const auto opened = command(row.select, row.opcode);
+    const auto opened = command(row.select, with_param.value_or(row.opcode));
     if (!opened)
         return out;
     if (row.keeps_command_reply)
@@ -83,10 +84,6 @@ PollFrameRead Link::read_poll_frame(
 
 void Link::close() noexcept {
     frame_.abandon();
-}
-
-bool Link::open() const noexcept {
-    return frame_.is_open();
 }
 
 }

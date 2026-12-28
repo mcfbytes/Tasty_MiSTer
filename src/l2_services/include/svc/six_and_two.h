@@ -19,6 +19,13 @@ void encode_nib_track(
     std::span<std::byte> nibbles
 ) noexcept;
 
+void encode_nib_track_in_order(
+    NibTrack track,
+    FileSectorOrder order,
+    std::span<const std::byte> sectors,
+    std::span<std::byte> nibbles
+) noexcept;
+
 class NibSectorWalk {
 public:
     struct Found {
@@ -26,7 +33,7 @@ public:
         std::byte sector{};
         DosSectorBytes data{};
 
-        [[nodiscard]] std::optional<proto::FileSize> place_in_track() const noexcept;
+        [[nodiscard]] std::optional<TrackSector> place_in_track() const noexcept;
     };
 
     explicit NibSectorWalk(std::span<const std::byte> window) noexcept : window_(window) {}

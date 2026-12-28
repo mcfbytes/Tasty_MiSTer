@@ -12,6 +12,8 @@
 
 namespace mister::cores::minimig {
 
+enum class DriveSounds : bool { Absent, Loaded };
+
 struct ExtCfgWord {
     enum class Scaling : std::uint8_t {
         Normal,
@@ -25,6 +27,7 @@ struct ExtCfgWord {
     };
 
     enum class AudioFilter : std::uint8_t { Auto, AutoOn, Off, On };
+    enum class DriveVolume : std::uint8_t { Off, Quiet, Normal, Loud };
 
     std::uint32_t v = 0;
 
@@ -88,7 +91,23 @@ struct ExtCfgWord {
         return placed_(kCdSpeed, std::to_underlying(speed));
     }
 
-    [[nodiscard]] constexpr ExtCfgWord to_core() const noexcept { return placed_(kDriveSounds, 0); }
+    [[nodiscard]] constexpr bool action_replay() const noexcept { return has_(kActionReplay); }
+
+    [[nodiscard]] constexpr ExtCfgWord with_action_replay(bool on) const noexcept {
+        return flagged_(kActionReplay, on);
+    }
+
+    [[nodiscard]] constexpr DriveVolume drive_volume() const noexcept {
+        return static_cast<DriveVolume>(kDriveSounds.get(v));
+    }
+
+    [[nodiscard]] constexpr ExtCfgWord with_drive_volume(DriveVolume volume) const noexcept {
+        return placed_(kDriveSounds, std::to_underlying(volume));
+    }
+
+    [[nodiscard]] constexpr ExtCfgWord to_core(DriveSounds sounds) const noexcept {
+        return sounds == DriveSounds::Loaded ? *this : placed_(kDriveSounds, 0);
+    }
 
     friend constexpr bool operator==(ExtCfgWord, ExtCfgWord) = default;
 
@@ -101,6 +120,7 @@ private:
     static constexpr hal::RegField<std::uint32_t> kPaulaPwm{18, 1};
     static constexpr hal::RegField<std::uint32_t> kDriveSounds{19, 3};
     static constexpr hal::RegField<std::uint32_t> kCdSpeed{21, 3};
+    static constexpr hal::RegField<std::uint32_t> kActionReplay{23, 1};
     static constexpr std::array<std::string_view, 8> kScalingNames{
         "Normal",
         "V-Integer",
@@ -136,6 +156,9 @@ static_assert(
     ExtCfgWord{}.with_scaling(ExtCfgWord::Scaling::Code7).scaling() == ExtCfgWord::Scaling::Code7
     && ExtCfgWord{}.with_filter(ExtCfgWord::AudioFilter::On).filter() == ExtCfgWord::AudioFilter::On
 );
-static_assert(ExtCfgWord{0xFFFFFFFF}.to_core() == ExtCfgWord{0xFFE7FFFF});
+static_assert(
+    ExtCfgWord{0xFFFFFFFF}.to_core(DriveSounds::Absent) == ExtCfgWord{0xFFE7FFFF}
+    && ExtCfgWord{0xFFFFFFFF}.to_core(DriveSounds::Loaded) == ExtCfgWord{0xFFFFFFFF}
+);
 
 }

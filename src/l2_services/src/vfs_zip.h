@@ -10,7 +10,9 @@
 #include "browse_rules.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
-#include "svc/vfs.h"
+#include "svc/archive.h"
+#include "svc/file.h"
+#include "svc/types.h"
 
 namespace mister::svc::detail {
 

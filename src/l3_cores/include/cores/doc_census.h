@@ -11,6 +11,7 @@
 #include "cores/manifests/megacd.h"
 #include "cores/manifests/megadrive.h"
 #include "cores/manifests/minimig.h"
+#include "cores/manifests/msx.h"
 #include "cores/manifests/n64.h"
 #include "cores/manifests/neogeo.h"
 #include "cores/manifests/pce.h"
@@ -25,7 +26,7 @@
 namespace mister::cores {
 
 struct DocCensus {
-    const CoreProfile& profile;
+    CoreKind kind;
     std::span<const reactor::LinkDecoderDecl> rows;
 };
 
@@ -181,27 +182,36 @@ inline constexpr auto kMinimigDocRows = std::to_array<reactor::LinkDecoderDecl>(
      reactor::RoundClaim::Always},
 });
 
+inline constexpr auto kMsxDocRows = std::to_array<reactor::LinkDecoderDecl>({
+    {"msx.mailbox",
+     reactor::Cause::Tick,
+     nullptr,
+     std::chrono::milliseconds{100},
+     reactor::RoundClaim::Never},
+});
+
 inline constexpr auto kDocCensus = std::to_array<DocCensus>({
-    {manifests::kMegaCd, kMegaCdDocRows},
-    {manifests::kPceCd, kPceCdDocRows},
-    {manifests::kPsx, kPsxDocRows},
-    {manifests::kSnes, kSnesDocRows},
-    {manifests::kSgb, kSgbDocRows},
-    {manifests::kAtariSt, kAtariStDocRows},
-    {manifests::kThreeDo, kThreeDoDocRows},
-    {manifests::kMegaDrive, kMegaDriveDocRows},
-    {manifests::kN64, kN64DocRows},
-    {manifests::kSaturn, kSaturnDocRows},
-    {manifests::kNeoGeo, kNeoGeoDocRows},
-    {manifests::kAtari800, kAtari800DocRows},
-    {manifests::kAtari5200, kAtari5200DocRows},
-    {manifests::kAo486, kX86DocRows},
-    {manifests::kPcxt, kX86DocRows},
-    {manifests::kPcxtEga, kX86DocRows},
-    {manifests::kTandy1000, kX86DocRows},
-    {manifests::kPcjr, kX86DocRows},
-    {manifests::kMinimig, kMinimigDocRows},
-    {manifests::kArchie, kArchieDocRows},
+    {CoreKind::MegaCd, kMegaCdDocRows},
+    {CoreKind::PceCd, kPceCdDocRows},
+    {CoreKind::Psx, kPsxDocRows},
+    {CoreKind::Snes, kSnesDocRows},
+    {CoreKind::Sgb, kSgbDocRows},
+    {CoreKind::AtariSt, kAtariStDocRows},
+    {CoreKind::ThreeDo, kThreeDoDocRows},
+    {CoreKind::MegaDrive, kMegaDriveDocRows},
+    {CoreKind::N64, kN64DocRows},
+    {CoreKind::Saturn, kSaturnDocRows},
+    {CoreKind::NeoGeo, kNeoGeoDocRows},
+    {CoreKind::Atari800, kAtari800DocRows},
+    {CoreKind::Atari5200, kAtari5200DocRows},
+    {CoreKind::Ao486, kX86DocRows},
+    {CoreKind::Pcxt, kX86DocRows},
+    {CoreKind::PcxtEga, kX86DocRows},
+    {CoreKind::Tandy1000, kX86DocRows},
+    {CoreKind::Pcjr, kX86DocRows},
+    {CoreKind::Minimig, kMinimigDocRows},
+    {CoreKind::Archie, kArchieDocRows},
+    {CoreKind::Msx, kMsxDocRows},
 });
 
 namespace detail {
@@ -209,16 +219,16 @@ namespace detail {
 consteval bool keys_are_distinct() {
     for (std::size_t i = 0; i < kDocCensus.size(); ++i) {
         for (std::size_t j = i + 1; j < kDocCensus.size(); ++j) {
-            if (&kDocCensus[i].profile == &kDocCensus[j].profile)
+            if (kDocCensus[i].kind == kDocCensus[j].kind)
                 return false;
         }
     }
     return true;
 }
 
-consteval bool keys_ship_rows() {
+consteval bool keys_carry_rows() {
     for (const DocCensus& d : kDocCensus) {
-        if (d.profile.services.empty() || d.rows.empty())
+        if (d.rows.empty())
             return false;
     }
     return true;
@@ -228,12 +238,9 @@ consteval bool keys_ship_rows() {
 
 static_assert(
     detail::keys_are_distinct(),
-    "one document table per profile: a repeated key makes the census join ambiguous"
+    "one document table per kind: a repeated key makes the census join ambiguous"
 );
-static_assert(
-    detail::keys_ship_rows(),
-    "a doc key names a profile that ships census rows and carries rows of its own"
-);
+static_assert(detail::keys_carry_rows(), "a doc key carries rows of its own");
 
 [[nodiscard]] constexpr std::span<const DocCensus> doc_census() noexcept {
     return kDocCensus;

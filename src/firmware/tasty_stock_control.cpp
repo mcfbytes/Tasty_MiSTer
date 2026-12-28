@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tasty_stock_control.h"
 
-#include <dirent.h>
 #include <signal.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
 #include "os/delay.h"
+#include "os/dir_walk.h"
 #include "os/process_id.h"
 #include "os/timespec.h"
 
@@ -39,15 +39,16 @@ void sleep_grace(std::chrono::seconds grace) noexcept {
 }
 
 Ex<bool> StockControl::stop() const noexcept {
-    DIR* d = ::opendir("/proc");
-    if (d == nullptr)
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    auto walk = os::DirWalk::open("/proc");
+    if (!walk)
+        return std::unexpected(walk.error());
     std::array<std::optional<os::ProcessId>, 16> pids{};
     std::size_t n = 0;
-    while (const dirent* e = ::readdir(d)) {
-        if (e->d_name[0] < '1' || e->d_name[0] > '9')
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+        const std::string_view name = (*entry)->name;
+        if (name.empty() || name.front() < '1' || name.front() > '9')
             continue;
-        const auto raw = infra::parse_int<int>(e->d_name);
+        const auto raw = infra::parse_int<int>(name);
         if (!raw)
             continue;
         const auto pid = os::ProcessId::of(*raw);
@@ -56,7 +57,6 @@ Ex<bool> StockControl::stop() const noexcept {
         if (n < pids.size())
             pids[n++] = pid;
     }
-    ::closedir(d);
     for (std::size_t i = 0; i < n; ++i)
         (void)pids[i]->terminate();
     constexpr std::chrono::seconds kTermGrace{2};

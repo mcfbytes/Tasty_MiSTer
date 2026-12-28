@@ -119,11 +119,6 @@ proto::TrackShape GcrTrackImage::track_shape() const noexcept {
     return gcr::kTrackShape;
 }
 
-GcrCaps GcrTrackImage::caps() const noexcept {
-    TASTY_SEAT_BODY(GcrTrackImage);
-    return layout_->caps();
-}
-
 Ex<infra::ByteCount> GcrTrackImage::read_track(
     const proto::TrackShape::Ask& ask,
     std::span<std::byte> dst
@@ -211,11 +206,6 @@ Ex<proto::FileOffset> GcrTrackImage::File::append(std::span<const std::byte> src
 
 proto::FileOffset GcrTrackImage::File::end_offset() const noexcept {
     return end_;
-}
-
-GcrCaps GcrTrackImage::Sectors::caps() const noexcept {
-    TASTY_SEAT_BODY(Sectors);
-    return GcrCaps::of_sectors(map_.tracks());
 }
 
 Ex<TrackLength> GcrTrackImage::Sectors::read(
@@ -389,11 +379,6 @@ Ex<std::unique_ptr<GcrTrackImage::Tracks>> GcrTrackImage::Tracks::open(IDiskImag
         };
     }
     return made;
-}
-
-GcrCaps GcrTrackImage::Tracks::caps() const noexcept {
-    TASTY_SEAT_BODY(Tracks);
-    return GcrCaps::of_tracks(slots_);
 }
 
 std::optional<gcr::ImagePos> GcrTrackImage::Tracks::next_entry_past_(

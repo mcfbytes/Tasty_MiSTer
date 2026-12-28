@@ -23,16 +23,11 @@ public:
 
     static constexpr unsigned kPollTicks = 50;
 
-    SpiOsdMaskDecoder(
-        hal::ISpiTransport& link,
-        ILinkRouter& router,
-        const IOsdFocus& focus
-    ) noexcept
-        : link_(link),
-          focus_(focus),
+    SpiOsdMaskDecoder(ILinkRouter& router, const IOsdFocus& focus) noexcept
+        : focus_(focus),
           out_(router) {}
 
-    [[nodiscard]] std::optional<OsdMask> service() noexcept;
+    [[nodiscard]] std::optional<OsdMask> service(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return focus_.osd_focused() || rearmed_; }
 
@@ -53,7 +48,6 @@ public:
     [[nodiscard]] infra::Tally errors() const noexcept { return errors_; }
 
 private:
-    hal::ISpiTransport& link_;
     const IOsdFocus& focus_;
     Port out_;
     OsdMask mask_{};

@@ -7,7 +7,7 @@
 namespace mister::app {
 
 Ex<CompanionWalk> CompanionWalk::start(
-    const cores::CompanionPlan& plan,
+    cores::CompanionPlan plan,
     proto::CompanionBindGen gen,
     std::unique_ptr<cores::ILoader> loader,
     std::span<const cores::CoreWindowDecl> windows,
@@ -15,12 +15,10 @@ Ex<CompanionWalk> CompanionWalk::start(
 ) {
     if (gen.is_none() || (plan.load && loader == nullptr))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    CompanionWalk w(plan, gen, std::move(loader), windows, binds);
-    if (!w.stem_.assign(plan.stem) || (plan.load && !w.source_.assign(plan.load->row.source)))
+    CompanionWalk w(std::move(plan), gen, std::move(loader), windows, binds);
+    const std::optional<cores::CompanionPlan::Load>& load = w.plan_.load;
+    if (!w.stem_.assign(w.plan_.stem) || (load && load->row.source.size() > PathText::kCapacity))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 1});
-    w.plan_.stem = {};
-    if (w.plan_.load)
-        w.plan_.load->row.source = {};
     return w;
 }
 
@@ -91,10 +89,10 @@ CompanionWalk::Pass CompanionWalk::load_(Host& h) {
     if (!walk_) {
         cores::LoadPlan p{};
         p.rows[0] = plan_.load->row;
-        p.rows[0].source = source_.view();
         p.count = 1;
 
-        auto w = LoadWalk::start(std::move(loader_), p, windows_, ContentEdge::Companion);
+        auto
+            w = LoadWalk::start(std::move(loader_), std::move(p), windows_, ContentEdge::Companion);
         if (!w) {
             pc_ = Pc::After;
             return Pass::Stepped;

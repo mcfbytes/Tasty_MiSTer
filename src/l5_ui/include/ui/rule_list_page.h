@@ -12,7 +12,7 @@
 #include "svc/input/advanced_map.h"
 #include "svc/input/device_index_maps.h"
 #include "svc/types.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 #include "ui/page.h"
 #include "ui/rule_texts.h"
 #include "ui/types.h"
@@ -27,7 +27,7 @@ class RuleListPage final : public Page {
 public:
     struct Spec {
         infra::OptRef<const ControllerPort> port{};
-        MapSources maps{};
+        app::MapSources maps{};
         svc::KeyHash device{};
         std::string core;
         std::string j_names;

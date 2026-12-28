@@ -68,7 +68,7 @@ static_assert(
 
 }
 
-void PceScsiEngine::do_notify_disc(bool loaded, const svc::disc::DiscGeometry&) noexcept {
+void PceScsiEngine::do_notify_disc(bool loaded, LentDisc&) noexcept {
 
     st_.loaded = loaded;
     st_.state = loaded ? State::Idle : State::NoDisc;
@@ -168,20 +168,16 @@ Ex<void> PceScsiEngine::do_tick(CdDialectPorts& p) {
     return update_(p);
 }
 
-void PceScsiEngine::hint_at_(
-    HeadLba lba,
-    bool doubled,
-    const svc::disc::DiscGeometry& geom
-) noexcept {
+void PceScsiEngine::hint_at_(HeadLba lba, bool doubled, LentDisc& disc) noexcept {
     const std::optional<Lba> at = lba.readable();
     if (!at)
         return;
-    const svc::disc::Toc& toc = geom.toc;
-    const svc::TrackIndex tr = track_by_lba_(lba, geom);
+    const svc::disc::Toc& toc = disc.geom.toc;
+    const svc::TrackIndex tr = track_by_lba_(lba, disc.geom);
     const bool data = toc.last.contains(tr) && toc.tracks[tr].type != TrackType::Cdda;
 
     prime_head(
-        facts_.disc,
+        disc.reads,
         *at,
         {.form = data ? svc::disc::DiscForm::UserData : svc::disc::DiscForm::RawFrame,
          .pair = doubled && !data,
@@ -189,21 +185,21 @@ void PceScsiEngine::hint_at_(
     );
 }
 
-void PceScsiEngine::build_subcode_frame_(HeadLba lba, const svc::disc::DiscGeometry& geom) {
+void PceScsiEngine::build_subcode_frame_(HeadLba lba, LentDisc& disc) {
 
     auto& m = st_;
     if (lba != m.subc_lba && !m.latency.owed()) {
         bool have = false;
         const std::optional<Lba> at = lba.readable();
         if (at) {
-            have = facts_.disc
+            have = disc.reads
                        .take(
                            svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = *at},
                            std::as_writable_bytes(std::span(m.subc, svc::disc::kSubcodeBytes))
                        )
                        .is_bytes();
             if (const std::optional<Lba> next = (lba + SectorCount{1}).readable()) {
-                facts_.disc.hint(
+                disc.reads.hint(
                     svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = *next}
                 );
             }
@@ -214,7 +210,7 @@ void PceScsiEngine::build_subcode_frame_(HeadLba lba, const svc::disc::DiscGeome
 
             PceSubq q;
             q.set_track(m.track.number());
-            const svc::disc::Toc& toc = geom.toc;
+            const svc::disc::Toc& toc = disc.geom.toc;
 
             const HeadLba base = head_of(toc.tracks[m.track].start);
 
@@ -238,7 +234,7 @@ void PceScsiEngine::build_subcode_frame_(HeadLba lba, const svc::disc::DiscGeome
 Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
 
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
     if (!m.can_read_next)
         return {};
 
@@ -255,7 +251,7 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
         sec_buf_[0] = 0x00;
         sec_buf_[1] = 0x08 | 0x80;
         if (const std::optional<Lba> at = m.lba.readable()) {
-            const svc::disc::DiscTake got = facts_.disc.take(
+            const svc::disc::DiscTake got = p.disc.reads.take(
                 svc::disc::DiscAsk{.form = svc::disc::DiscForm::UserData, .lba = *at},
                 std::as_writable_bytes(std::span(sec_buf_ + 2, svc::disc::kUserDataBytes))
             );
@@ -263,7 +259,7 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
                 stats_.substitutes.add();
             }
             if (const std::optional<Lba> next = (m.lba + SectorCount{1}).readable()) {
-                facts_.disc.hint(
+                p.disc.reads.hint(
                     svc::disc::DiscAsk{.form = svc::disc::DiscForm::UserData, .lba = *next}
                 );
             }
@@ -296,13 +292,13 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
 
 Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
 
     if (toc.tracks[m.track].type == TrackType::Cdda) {
         sec_buf_[0] = 0x30;
         sec_buf_[1] = 0x09;
         if (const std::optional<Lba> at = m.lba.readable()) {
-            const svc::disc::DiscTake got = facts_.disc.take(
+            const svc::disc::DiscTake got = p.disc.reads.take(
                 svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *at},
                 std::as_writable_bytes(std::span(sec_buf_ + 2, svc::disc::kRawFrameBytes))
             );
@@ -310,7 +306,7 @@ Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
                 stats_.substitutes.add();
             }
             if (const std::optional<Lba> next = (m.lba + SectorCount{1}).readable()) {
-                facts_.disc.hint(
+                p.disc.reads.hint(
                     svc::disc::DiscAsk{.form = svc::disc::DiscForm::RawFrame, .lba = *next}
                 );
             }
@@ -324,7 +320,7 @@ Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
             return r;
         }
         stats_.cdda_sectors.add();
-        build_subcode_frame_(m.lba, p.geom);
+        build_subcode_frame_(m.lba, p.disc);
         if (auto r = send_frame(p.link, io_.subcode, std::span(sub_buf_, 100)); !r) {
             return r;
         }
@@ -333,17 +329,17 @@ Ex<void> PceScsiEngine::deliver_cdda_pass_(CdDialectPorts& p) {
     return {};
 }
 
-void PceScsiEngine::pump_pipeline_(const svc::disc::DiscGeometry& geom) noexcept {
+void PceScsiEngine::pump_pipeline_(LentDisc& disc) noexcept {
     auto& m = st_;
-    const svc::disc::Toc& toc = geom.toc;
+    const svc::disc::Toc& toc = disc.geom.toc;
     const std::optional<Lba> head = m.lba.readable();
     if (toc.last == svc::TrackCount{} || !head)
         return;
-    const svc::TrackIndex tr = track_by_lba_(m.lba, geom);
+    const svc::TrackIndex tr = track_by_lba_(m.lba, disc.geom);
     const bool data = toc.last.contains(tr) && toc.tracks[tr].type != TrackType::Cdda;
 
     prime_head(
-        facts_.disc,
+        disc.reads,
         *head,
         {.form = data ? svc::disc::DiscForm::UserData : svc::disc::DiscForm::RawFrame,
          .subcode = true}
@@ -352,9 +348,9 @@ void PceScsiEngine::pump_pipeline_(const svc::disc::DiscGeometry& geom) noexcept
 
 Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
 
-    pump_pipeline_(p.geom);
+    pump_pipeline_(p.disc);
 
     PceSubqReply subq;
     subq.set_play_state(
@@ -398,7 +394,7 @@ Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
             skip = true;
         }
         if (!skip) {
-            m.track = track_by_lba_(m.lba, p.geom);
+            m.track = track_by_lba_(m.lba, p.disc.geom);
             if (p.lamp)
                 p.lamp->note();
 
@@ -415,7 +411,7 @@ Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
             if (past_end || data_hit || m.track > toc.last.next_index()) {
                 if (m.cdda_mode == PceCommand::CddaMode::Loop) {
                     m.lba = m.cdda.start();
-                    hint_at_(m.lba, false, p.geom);
+                    hint_at_(m.lba, false, p.disc);
                 } else {
                     m.state = State::Idle;
                 }
@@ -434,7 +430,7 @@ Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
         subq_send = m.subq_pend;
         m.subq_pend = false;
 
-        build_subcode_frame_(m.lba, p.geom);
+        build_subcode_frame_(m.lba, p.disc);
         if (auto r = send_frame(p.link, io_.subcode, std::span(sub_buf_, 100)); !r) {
             return r;
         }
@@ -476,7 +472,7 @@ void PceScsiEngine::do_reset_machine() noexcept {
 Ex<void> PceScsiEngine::command_exec_(const PceCommand& command, CdDialectPorts& p) {
 
     auto& m = st_;
-    const svc::disc::Toc& toc = p.geom.toc;
+    const svc::disc::Toc& toc = p.disc.geom.toc;
     m.int_pend = false;
 
     const std::optional<PceCommand::Opcode> op = command.opcode();
@@ -531,7 +527,7 @@ Ex<void> PceScsiEngine::command_exec_(const PceCommand& command, CdDialectPorts&
 
         case PceCommand::Read6: {
             const PceCommand::ReadOperands operands = command.read6();
-            m.track = track_by_lba_(operands.head, p.geom);
+            m.track = track_by_lba_(operands.head, p.disc.geom);
 
             bool matched = false;
             for (const auto& fp : row_.seek_fast_paths) {
@@ -545,12 +541,12 @@ Ex<void> PceScsiEngine::command_exec_(const PceCommand& command, CdDialectPorts&
                 if (command.fast_seek()) {
                     m.latency = PollTicks{};
                 } else {
-                    m.latency = seek_ticks_(HeadMove{m.lba, operands.head}, p.geom);
+                    m.latency = seek_ticks_(HeadMove{m.lba, operands.head}, p.disc.geom);
                     m.audio_delay = PollTicks{};
                 }
             }
             m.lba = operands.head;
-            hint_at_(m.lba, false, p.geom);
+            hint_at_(m.lba, false, p.disc);
             m.cnt = operands.count;
             m.can_read_next = true;
             m.state = State::Read;
@@ -572,7 +568,7 @@ Ex<void> PceScsiEngine::command_exec_(const PceCommand& command, CdDialectPorts&
                 m.audio_delay = PollTicks{};
             } else {
 
-                const PollTicks seek = seek_ticks_(HeadMove{m.lba, new_lba}, p.geom);
+                const PollTicks seek = seek_ticks_(HeadMove{m.lba, new_lba}, p.disc.geom);
                 m.audio_delay = kSpinUpTicks;
                 if (seek > m.audio_delay) {
                     m.latency = seek - m.audio_delay;
@@ -582,8 +578,8 @@ Ex<void> PceScsiEngine::command_exec_(const PceCommand& command, CdDialectPorts&
                 }
             }
             m.lba = new_lba;
-            hint_at_(m.lba, true, p.geom);
-            m.track = track_by_lba_(new_lba, p.geom);
+            hint_at_(m.lba, true, p.disc);
+            m.track = track_by_lba_(new_lba, p.disc.geom);
             m.cdda.play(HeadMove{new_lba, head_of(toc.end)});
             m.cdda_mode = command.cdda_mode();
             m.cdda_first = true;

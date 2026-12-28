@@ -20,12 +20,12 @@
 #include "infra/seat.h"
 #include "infra/span_cut.h"
 #include "infra/tally.h"
-#include "infra/xthread/telemetry.h"
 #include "os/clock.h"
 #include "os/deadline.h"
 #include "os/raw_monotonic_clock.h"
 #include "proto/link_event.h"
 #include "proto/types.h"
+#include "svc/filter_format.h"
 #include "svc/filter_send_plan.h"
 #include "svc/types.h"
 #include "svc/video/filter_set.h"
@@ -41,6 +41,7 @@ public:
         VideoWire& wire;
         AudioPump& audio;
         const os::IClock& clock;
+        PreludeStatsCell& stats_cell;
 
         hal::OutputKind output = hal::OutputKind::Negotiated;
 
@@ -103,9 +104,7 @@ public:
 
     [[nodiscard]] bool restream(std::unique_ptr<svc::video::FilterSet> set) noexcept;
 
-    [[nodiscard]] const xthread::Telemetry<PreludeStats, SeatTag::Ui>& stats_cell() const noexcept {
-        return stats_cell_;
-    }
+    [[nodiscard]] const PreludeStatsCell& stats_cell() const noexcept { return w_.stats_cell; }
 
 private:
     struct Publish {
@@ -297,7 +296,6 @@ private:
 
     Answers answers_{};
     PreludeStats stats_{};
-    xthread::Telemetry<PreludeStats, SeatTag::Ui> stats_cell_{};
 };
 
 }

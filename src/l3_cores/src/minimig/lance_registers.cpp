@@ -42,6 +42,15 @@ void LanceRegisters::reset() noexcept {
 void LanceRegisters::raise(LanceWord bits) noexcept {
     LanceWord& c0 = csr_[LanceCsr::kStatus];
     c0 = c0.with(bits);
+    if (bits.intersects(Csr0::kAcks))
+        marks_.raised(bits, ram_.write_index());
+}
+
+void LanceRegisters::raise_idon_(A2065CommandSeq at) noexcept {
+    constexpr A2065CommandCount kNext{1};
+    LanceWord& c0 = csr_[LanceCsr::kStatus];
+    c0 = c0.with(Csr0::kIdon);
+    marks_.raised(Csr0::kIdon, at + kNext);
 }
 
 void LanceRegisters::lower(LanceWord bits) noexcept {
@@ -66,13 +75,13 @@ void LanceRegisters::rethink() noexcept {
         events_.interrupt();
 }
 
-void LanceRegisters::write(LanceWord v) noexcept {
+void LanceRegisters::write(LanceWord v, A2065CommandSeq at) noexcept {
     using Rule = LanceCsr::Rule;
     LanceWord& reg = csr_[rap_];
     const bool stopped = csr0().intersects(Csr0::kStop);
     switch (rap_.rule()) {
         case Rule::Status:
-            write_status_(v);
+            write_status_(v, at);
             return;
         case Rule::InitLow:
             if (stopped)
@@ -123,12 +132,12 @@ void LanceRegisters::write(LanceWord v) noexcept {
     }
 }
 
-void LanceRegisters::write_status_(LanceWord v) noexcept {
+void LanceRegisters::write_status_(LanceWord v, A2065CommandSeq at) noexcept {
     const LanceWord before = csr0();
     LanceWord& c0 = csr_[LanceCsr::kStatus];
     c0 = c0.without(Csr0::kInea).with(v.masked(Csr0::kInea));
     c0 = c0.with(v.masked(Csr0::kCommands));
-    c0 = c0.without(v.masked(Csr0::kAcks));
+    c0 = c0.without(marks_.settled(v.masked(Csr0::kAcks), at));
     c0 = c0.without(Csr0::kErr);
 
     const auto rose = [&](LanceWord bit) {
@@ -143,12 +152,12 @@ void LanceRegisters::write_status_(LanceWord v) noexcept {
         start_units_();
         if (rose(Csr0::kInit)) {
             init_();
-            raise(Csr0::kIdon);
+            raise_idon_(at);
             initialised_ = true;
         }
     } else if (rose(Csr0::kInit) && before.intersects(Csr0::kStop)) {
         init_();
-        raise(Csr0::kIdon);
+        raise_idon_(at);
         lower(Csr0::kRxon.with(Csr0::kTxon).with(Csr0::kStop));
         initialised_ = true;
         csr_[LanceCsr::kBus] = LanceWord{};
@@ -207,6 +216,7 @@ void LanceRegisters::mask_rings_() noexcept {
     tx_.base = tx_.base.in_ram();
     rx_.cursor = LanceRingSlot{};
     tx_.cursor = LanceRingSlot{};
+    handed_ = LanceHandedSlots{};
 }
 
 }

@@ -16,15 +16,11 @@ class MailboxCarriage final : public IMailboxRows {
 
 public:
     MailboxCarriage(
-        hal::ISpiTransport& link,
         IMailboxPort& port,
-        proto::link::SpiFioQueue& queue,
         const os::IClock& clock,
         proto::MailboxProgramme programme
     ) noexcept
-        : link_(link),
-          port_(port),
-          queue_(queue),
+        : port_(port),
           clock_(clock),
           programme_(programme) {}
 
@@ -34,22 +30,13 @@ public:
     ) noexcept {
         if (!h.mailbox)
             return std::nullopt;
-        return std::optional<MailboxCarriage>{
-            std::in_place,
-            h.link,
-            *h.mailbox,
-            h.fio_queue,
-            h.clock,
-            programme
-        };
+        return std::optional<MailboxCarriage>{std::in_place, *h.mailbox, h.clock, programme};
     }
 
-    void service_mailbox_tick() noexcept override;
+    void service_mailbox_tick(proto::link::Wire& wire) noexcept override;
 
 private:
-    hal::ISpiTransport& link_;
     IMailboxPort& port_;
-    proto::link::SpiFioQueue& queue_;
     const os::IClock& clock_;
     proto::MailboxProgramme programme_;
 };

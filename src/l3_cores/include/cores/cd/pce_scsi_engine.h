@@ -6,13 +6,13 @@
 #include <optional>
 #include <span>
 
-#include "cores/cd/cd_dialect_facts.h"
 #include "cores/cd/cd_dialect_ports.h"
 #include "cores/cd/cd_engine.h"
 #include "cores/cd/cd_io_indices.h"
 #include "cores/cd/cdda_play_range.h"
 #include "cores/cd/cd_engine_stats.h"
 #include "cores/cd/cd_profile.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/cd/pce_command.h"
 #include "cores/cd/poll_ticks.h"
 #include "cores/scsi_sense.h"
@@ -30,13 +30,12 @@ public:
     enum class State : std::uint8_t { Idle = 0, NoDisc = 1, Read = 2, Play = 3, Pause = 4 };
 
     PceScsiEngine(
-        const CdDialectFacts& facts,
+        const CdProfile& profile,
         const CdProfile::PceScsiFacts& row,
         const os::IClock& c,
         SectorIo io
     )
-        : CdEngine(facts.profile.ticks, c, 0),
-          facts_(facts),
+        : CdEngine(profile.ticks, c, 0),
           row_(row),
           io_(io) {}
 
@@ -105,7 +104,7 @@ private:
 
     [[nodiscard]] Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) override;
     [[nodiscard]] Ex<void> do_tick(CdDialectPorts& p) override;
-    void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept override;
+    void do_notify_disc(bool loaded, LentDisc& disc) noexcept override;
     void do_reset_machine() noexcept override;
     bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept override;
 
@@ -139,17 +138,16 @@ private:
     [[nodiscard]] Ex<void> command_exec_(const PceCommand& command, CdDialectPorts& p);
     [[nodiscard]] Ex<void> send_status_(Status status, ICdLink& link);
     [[nodiscard]] Ex<void> send_data_request_(ICdLink& link);
-    void build_subcode_frame_(HeadLba lba, const svc::disc::DiscGeometry& geom);
+    void build_subcode_frame_(HeadLba lba, LentDisc& disc);
     svc::TrackIndex track_by_lba_(HeadLba lba, const svc::disc::DiscGeometry& geom) const;
     PollTicks seek_ticks_(HeadMove move, const svc::disc::DiscGeometry& geom) const;
 
-    void hint_at_(HeadLba lba, bool doubled, const svc::disc::DiscGeometry& geom) noexcept;
-    void pump_pipeline_(const svc::disc::DiscGeometry& geom) noexcept;
+    void hint_at_(HeadLba lba, bool doubled, LentDisc& disc) noexcept;
+    void pump_pipeline_(LentDisc& disc) noexcept;
 
     static constexpr std::size_t kFramePairBytes = 2 * svc::disc::kRawFrameBytes;
     static constexpr std::size_t kSubcodeStageBytes = 100;
 
-    CdDialectFacts facts_;
     const CdProfile::PceScsiFacts& row_;
 
     SectorIo io_;

@@ -8,12 +8,12 @@
 #include "app/prelude_composer.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/staged_frame.h"
-#include "app/start_chain.h"
 #include "app/video_wire.h"
 #include "cores/share_root.h"
 #include "infra/message_sum.h"
 #include "proto/types.h"
 #include "svc/card_dirs.h"
+#include "svc/games_home.h"
 #include "svc/read_bounded.h"
 #include "svc/vfs.h"
 
@@ -88,7 +88,7 @@ void PicturePlaceDesk::load(const LoadInputs& in) {
         return;
     config_rel_ = svc::card_rel({svc::kConfigDir, in.core});
     config_rel_.append(kFileSuffix);
-    const std::string home = StartChain::core_home(in.home, w_.vfs);
+    const std::string home = svc::find_games_dir(in.home, w_.vfs);
     shared_path_ = cores::share_root(
         {.home = home,
          .configured = in.shared_folder,

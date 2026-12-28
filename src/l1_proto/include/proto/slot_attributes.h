@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "proto/media_access.h"
 #include "proto/track_shape.h"
 
 namespace mister::proto {
@@ -19,10 +20,15 @@ struct SlotAttributes {
 
     TrackShape track{};
 
-    [[nodiscard]] static constexpr SlotAttributes at_mount(MountClass mount, bool exists) noexcept {
+    [[nodiscard]] static constexpr SlotAttributes at_mount(
+        MountClass mount,
+        bool exists,
+        MediaAccess access = MediaAccess::ReadWrite
+    ) noexcept {
         const bool save = mount == MountClass::Save;
+        const bool barred = exists && access == MediaAccess::ReadOnly;
         return SlotAttributes{
-            .writable = save || exists,
+            .writable = (save || exists) && !barred,
             .growable = save,
             .deferred_create = save && !exists,
             .mount = mount

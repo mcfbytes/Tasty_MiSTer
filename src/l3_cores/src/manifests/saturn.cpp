@@ -83,16 +83,24 @@ static_assert(
 );
 static_assert(
     kSaturn.signatures.empty(),
-    "support/saturn carries no region enum, byte or BIOS sniff: region is "
-    "whatever boot.rom the user placed"
+    "support/saturn carries no region enum, byte or BIOS sniff: the core takes it "
+    "from status bits 33-35"
 );
 static_assert(
     !kSaturn.host.cheats.reset_on_mount && kSaturn.host.cheats.cd_dir_suffix.empty(),
     "sat.cpp:205 comments cheats_init out and cheats.cpp names no Saturn arm"
 );
 static_assert(
-    kSaturn.reset.toggle_reacts && kSaturn.reset.button_reacts && !kSaturn.reset.toggle_ejects,
-    "user_io.cpp:3074, menu.cpp:2599 reach saturn_reset(); nothing ejects"
+    kSaturn.reset.toggle_reacts
+        && kSaturn.reset.button_reacts
+        && kSaturn.reset.ladders
+        && !kSaturn.reset.toggle_ejects,
+    "user_io.cpp:3074, menu.cpp:2599 reach saturn_reset(), which sends the cartridge's "
+    "frame under the held bit: the ladder's reset arm; nothing ejects"
+);
+static_assert(
+    kSaturn.disc_rules.has_value(),
+    "saturn.cpp:205-222: the product number in the boot header decides the reset"
 );
 
 static_assert(
@@ -141,13 +149,13 @@ static_assert(
     kSaturnBootAssets.size() == 3
         && kSaturnBootAssets[0].anchor == AssetAnchor::ImageDir
         && kSaturnBootAssets[1].anchor == AssetAnchor::ImageParentDir
-        && kSaturnBootAssets[2].anchor == AssetAnchor::Search,
+        && kSaturnBootAssets[2].anchor == AssetAnchor::CoreHome,
     "sat.cpp:180-185: image dir, its parent, then HomeDir()"
 );
 static_assert(
     kSaturnBootAssets[0].name == std::string_view{"cd_bios.rom"}
         && kSaturnBootAssets[2].name == std::string_view{"boot.rom"}
-        && kSaturnBootAssets[2].subdir == std::string_view{"Saturn"},
+        && kSaturnBootAssets[2].subdir.empty(),
     "sat.cpp:180,:184: cd_bios.rom twice, then <HomeDir>/boot.rom"
 );
 static_assert(

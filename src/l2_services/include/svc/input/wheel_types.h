@@ -2,10 +2,13 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "infra/decimal_text.h"
 #include "infra/percent.h"
 #include "os/ff_level.h"
+#include "os/ff_strength.h"
+#include "svc/types.h"
 
 namespace mister::svc::input {
 
@@ -17,6 +20,10 @@ struct WheelForce {
     [[nodiscard]] static constexpr WheelForce clamped(std::uint8_t key) noexcept;
 
     [[nodiscard]] constexpr os::FfLevel ff_level() const noexcept { return os::FfLevel::of(v); }
+
+    [[nodiscard]] constexpr os::FfStrength share_of(os::FfStrength asked) const noexcept {
+        return asked.scaled(v);
+    }
 
     friend constexpr bool operator==(WheelForce, WheelForce) = default;
 };
@@ -45,5 +52,17 @@ inline constexpr WheelRange WheelRange::kMax{1000};
 constexpr WheelRange WheelRange::clamped(std::uint16_t key) noexcept {
     return key > kMax.v ? kMax : WheelRange{key};
 }
+
+enum class PedalRest : std::uint8_t { AtMax, AtMin };
+
+struct WheelAxes {
+    EvdevCode steer{};
+    std::optional<EvdevCode> accel{};
+    std::optional<EvdevCode> brake{};
+    std::optional<EvdevCode> clutch{};
+    std::optional<EvdevCode> combo{};
+    PedalRest rest = PedalRest::AtMax;
+    friend constexpr bool operator==(const WheelAxes&, const WheelAxes&) = default;
+};
 
 }

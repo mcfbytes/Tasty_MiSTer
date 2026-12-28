@@ -2,7 +2,6 @@
 #include "hal/ocram.h"
 
 #include <cstdio>
-#include <span>
 #include <string_view>
 #include <utility>
 
@@ -43,15 +42,6 @@ Ex<Window> Window::map(const OcramNode& node) noexcept {
         );
     }
     return Window(std::move(mapped->pages), mapped->lead, infra::ByteOffset{region.len});
-}
-
-Window Window::over(std::span<std::uint32_t> words) noexcept {
-    if (words.empty())
-        return Window{};
-    Window w;
-    w.base_ = reinterpret_cast<volatile std::byte*>(words.data());
-    w.region_end_ = infra::ByteOffset{words.size_bytes()};
-    return w;
 }
 
 template class RingWriter<seat_owner::Ui>;

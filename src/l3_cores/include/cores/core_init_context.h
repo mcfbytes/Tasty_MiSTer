@@ -3,10 +3,6 @@
 
 #include "infra/opt_ref.h"
 
-namespace mister::hal {
-class ISpiTransport;
-}
-
 namespace mister::proto::link {
 class CoreSession;
 }
@@ -17,7 +13,6 @@ class ICoreInitHost;
 class Core;
 
 struct CoreInitContext {
-    hal::ISpiTransport& link;
     proto::link::CoreSession& session;
     ICoreInitHost& host;
     infra::OptRef<Core> core{};

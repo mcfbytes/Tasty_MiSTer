@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -8,11 +9,13 @@
 #include <string>
 
 #include "disc_lex.h"
+#include "infra/affine.h"
 #include "infra/ascii.h"
 #include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "svc/disc/file_chain_cue_program.h"
 #include "svc/disc/index_pair_cue_program.h"
 #include "svc/disc/index_triple_cue_program.h"
 #include "svc/disc/sentinel_cue_program.h"
@@ -30,6 +33,20 @@ constexpr std::string_view kMode2Raw = "MODE2/2352";
 constexpr OpenFileId kNoBacking{kMaxTracks};
 
 constexpr std::string_view kSegaMagic = "SEGADISCSYSTEM";
+
+struct ChainTrackType {
+    std::string_view token;
+    TrackType type;
+    std::uint32_t sector_size;
+};
+
+constexpr std::array<ChainTrackType, 5> kChainTrackTypes{{
+    {"AUDIO", TrackType::Cdda, kRawFrameBytes},
+    {kMode1Raw, TrackType::Mode1, kRawFrameBytes},
+    {kMode1Cooked, TrackType::Mode1, kUserDataBytes},
+    {kMode2Raw, TrackType::Mode2, kRawFrameBytes},
+    {"MODE2/2336", TrackType::Mode2, kMode2Cooked},
+}};
 
 constexpr proto::BlockSize kCookedSector{kUserDataBytes};
 constexpr proto::BlockSize kRawSector{kRawFrameBytes};
@@ -210,7 +227,7 @@ Ex<void> SentinelCueProgram::parse(std::string_view cue_path, const CueMount& m)
                     break;
             }
 
-            if (!last.empty() && !pending.open)
+            if (!last.empty() && !pending.is_open())
                 m.toc.tracks[last.last_index()].end = Lba{0};
             continue;
         }
@@ -253,7 +270,7 @@ Ex<void> SentinelCueProgram::parse(std::string_view cue_path, const CueMount& m)
                 t.offset += position_bytes(Lba{0} + pregap, kRawSector);
             }
 
-            if (!pending.open) {
+            if (!pending.is_open()) {
 
                 if (m.table.count().empty()) {
                     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
@@ -302,7 +319,11 @@ Ex<void> SentinelCueProgram::parse(std::string_view cue_path, const CueMount& m)
 
                 const FileSize payload = pending.size.after_header(hdr);
                 t.end = t.start + ss.blocks_covering(payload);
-                t.start += *frames;
+                if (pregap_relative) {
+                    t.file_index1 = *frames;
+                } else {
+                    t.start += *frames;
+                }
                 m.toc.end = t.end;
             }
 
@@ -478,7 +499,7 @@ Ex<void> IndexTripleCueProgram::parse(std::string_view cue_path, const CueMount&
 
             if (*index == 0) {
 
-                if (!pending.open)
+                if (!pending.is_open())
                     pregap = *frames;
                 continue;
             }
@@ -488,7 +509,7 @@ Ex<void> IndexTripleCueProgram::parse(std::string_view cue_path, const CueMount&
             Track& t = m.toc.tracks[last.next_index()];
             t.number = last.next_index().number();
 
-            if (!pending.open) {
+            if (!pending.is_open()) {
 
                 if (m.table.count().empty()) {
                     return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
@@ -659,7 +680,7 @@ Ex<void> IndexPairCueProgram::parse(std::string_view cue_path, const CueMount& m
 
             Track& t = m.toc.tracks[last.next_index()];
             t.number = last.next_index().number();
-            const bool shared_file = !pending.open;
+            const bool shared_file = !pending.is_open();
             if (shared_file) {
 
                 if (last.empty())
@@ -722,6 +743,144 @@ void IndexPairCueProgram::shift_chd_toc_(Toc& toc, TrackCount count) const {
 
 bool IndexPairCueProgram::pregap_in_own_file_() const {
     return true;
+}
+
+Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m) const {
+    m.cdda_order = CddaOrder::LittleEndian;
+
+    auto text_r = m.io.read_cue_text(cue_path);
+    if (!text_r)
+        return std::unexpected(text_r.error());
+    const std::string text = std::move(*text_r);
+    const std::string_view base_dir = infra::dir_prefix_any_sep(cue_path);
+
+    TrackCount last{};
+    BlockCount synth{};
+    BlockCount pending{};
+    Lba file_base{};
+    std::optional<ChainTrackType> type;
+    std::optional<BlockCount> index0;
+    std::string fname;
+    std::optional<OpenFileId> backing;
+    FileSize fsize{};
+
+    std::optional<BlockCount> open_index1;
+
+    const auto close_open = [&](BlockCount bound) noexcept {
+        Track& p = m.toc.tracks[last.last_index()];
+        p.end = p.start + infra::affine::saturating_sub(bound, *open_index1);
+    };
+    const auto file_frames = [&]() noexcept {
+        return proto::BlockSize{m.toc.tracks[last.last_index()].sector_size}.blocks_in(fsize);
+    };
+
+    std::string_view remaining(text);
+    while (!remaining.empty()) {
+
+        const std::size_t eol = remaining.find_first_of("\r\n");
+        const std::string_view sv = lstrip(remaining.substr(0, eol));
+        remaining.remove_prefix(eol == std::string_view::npos ? remaining.size() : eol + 1);
+
+        if (infra::istarts_with(sv, kKwFile)) {
+            if (open_index1) {
+                close_open(file_frames());
+                file_base = m.toc.tracks[last.last_index()].end - synth;
+            }
+            const std::size_t opening = sv.find('"');
+            const std::size_t closing = opening == std::string_view::npos
+                ? opening
+                : sv.find('"', opening + 1);
+            if (closing == std::string_view::npos
+                || closing == opening + 1
+                || !infra::icontains(sv.substr(closing + 1), "BINARY")) {
+                return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+            }
+            fname.assign(base_dir);
+            fname.append(sv.substr(opening + 1, closing - opening - 1));
+            backing.reset();
+            open_index1.reset();
+            continue;
+        }
+
+        if (infra::istarts_with(sv, kKwTrack)) {
+            if (last == kMaxCueTracks)
+                break;
+            index0.reset();
+            const auto found = std::ranges::find_if(kChainTrackTypes, [&](const ChainTrackType& t) {
+                return infra::icontains(sv, t.token);
+            });
+            if (found == kChainTrackTypes.end()) {
+                return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+            }
+            type = *found;
+            continue;
+        }
+
+        if (infra::istarts_with(sv, kKwPregap)) {
+            if (const auto frames = take_msf(past(sv, kKwPregap)))
+                pending += *frames;
+            continue;
+        }
+
+        if (infra::istarts_with(sv, kKwIndex) && type) {
+            std::string_view rest = past(sv, kKwIndex);
+
+            const std::uint32_t index = take_uint(rest).value_or(0);
+            const BlockCount frames = take_msf(rest).value_or(BlockCount{});
+            if (index == 0) {
+                index0 = frames;
+                continue;
+            }
+            if (index != 1)
+                continue;
+            if (last == kMaxCueTracks)
+                break;
+
+            if (!backing) {
+                if (fname.empty()) {
+                    return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+                }
+                auto f = m.io.open_file(fname);
+                if (!f)
+                    return std::unexpected(f.error());
+                auto sz = (*f)->size();
+                if (!sz)
+                    return std::unexpected(sz.error());
+                const auto pushed = m.table.push(std::move(*f));
+                if (!pushed)
+                    return std::unexpected(pushed.error());
+                backing = *pushed;
+                fsize = *sz;
+            }
+
+            if (open_index1)
+                close_open(index0.value_or(frames));
+
+            synth += pending;
+            const Lba base = file_base + synth;
+            Track& t = m.toc.tracks[last.next_index()];
+            t.number = last.next_index().number();
+            t.type = type->type;
+            t.sector_size = type->sector_size;
+            t.backing = *backing;
+            t.start = base + frames;
+            t.offset = position_bytes(base, proto::BlockSize{t.sector_size});
+            t.pregap = infra::affine::saturating_sub(frames, index0.value_or(frames)) + pending;
+            pending = BlockCount{};
+            open_index1 = frames;
+            last += TrackCount{1};
+        }
+    }
+
+    if (open_index1)
+        close_open(file_frames());
+    if (last.empty())
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+
+    m.toc.end = m.toc.tracks[last.last_index()].end;
+    m.toc.sector_size = m.toc.tracks[TrackIndex{}].sector_size;
+    m.toc.close(last);
+    return {};
 }
 
 }

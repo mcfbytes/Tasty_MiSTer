@@ -79,6 +79,12 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
         )) {
         cat.index = svc::AltIniIndex::from_scan(*entries);
     }
+    if (auto entries = vfs_.scan(
+            svc::kIniFolder,
+            svc::ScanFilter{.extensions = "INI", .directories = false}
+        )) {
+        cat.index.add_folder(*entries);
+    }
     std::uint8_t alt = 0;
     if (handoff_) {
         if (const auto page = handoff_->handoff())
@@ -152,7 +158,7 @@ svc::ConfigSnapshot CoreIni::parsed_() {
     if (replay_) {
 
         const svc::DirectVideo dv = svc::direct_video_resolved(cfg);
-        dv_cell_.publish(svc::wire_of(dv));
+        cells_.direct_video.publish(svc::wire_of(dv));
         svc::ConfigBuilder replayed{cfg};
         replayed.values().waitmount[0] = '\0';
         if (!strict_ && dv != svc::DirectVideo::Off)
@@ -167,13 +173,13 @@ void CoreIni::publish(const svc::ConfigSnapshot& cfg) {
     if (&cfg != &saved_)
         saved_ = cfg;
     cell_.publish(saved_);
-    idle_cell_.publish(idle_knobs_of(saved_));
-    autosave_cell_.publish(autosave_knobs_of(saved_));
+    cells_.idle.publish(idle_knobs_of(saved_));
+    cells_.autosave.publish(autosave_knobs_of(saved_));
     if (input_rules_cell_) {
         input_rules_ = svc::input::parse_input_rules(saved_);
         input_rules_cell_->publish(input_rules_);
     }
-    settings_view_cell_.publish(settings_view_of(doc_, pass_names(), saved_));
+    cells_.settings_view.publish(settings_view_of(doc_, pass_names(), saved_));
     compose_in_force_();
     publish_beside_();
     boot_pending_ = false;

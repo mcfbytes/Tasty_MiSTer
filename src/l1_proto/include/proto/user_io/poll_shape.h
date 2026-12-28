@@ -24,12 +24,15 @@ enum class PollShape : std::uint8_t {
     F12ModPoll,
     KbdController,
     ChangeCounter,
+    WheelForcePoll,
     kCount,
 };
 
 enum class CommandForm : std::uint8_t { Bare, ParamInHighByte, kCount };
 
 inline constexpr proto::ParamSet kBareRowParams{0x01};
+
+inline constexpr std::uint8_t kWheelForcePorts = 6;
 
 enum class Cadence : std::uint8_t { Census, SessionStart, kCount };
 
@@ -47,6 +50,10 @@ struct PollShapeRow {
     LinkSel select = LinkSel::Io;
 
     std::optional<PollFrameShape> frame{};
+
+    bool whole_frame = false;
+
+    bool absent_when_held = false;
 };
 
 inline constexpr auto kPollShapes = std::to_array<PollShapeRow>({
@@ -99,6 +106,23 @@ inline constexpr auto kPollShapes = std::to_array<PollShapeRow>({
      .params = 1,
      .cadence = Cadence::Census,
      .select = LinkSel::Fpga},
+    {.shape = PollShape::WheelForcePoll,
+     .opcode = UioOp::GetWheelForce,
+     .mask = ReplyMask{0xFF00},
+     .push_when = Condition::NonZero,
+     .sink = SeatTag::Input,
+     .form = CommandForm::ParamInHighByte,
+     .params = kWheelForcePorts,
+     .cadence = Cadence::Census,
+     .select = LinkSel::Io,
+     .frame = PollFrameShape{PollFrameShape::Row{
+         .opcode = word(UioOp::GetWheelForce),
+         .keeps_command_reply = true,
+         .guarded = ReplyCount{3},
+         .guard = {.condition = Condition::NonZero, .mask = ReplyMask{0xFF00}}
+     }},
+     .whole_frame = true,
+     .absent_when_held = true},
 });
 
 consteval bool poll_rows_are_ordinal() {
@@ -132,10 +156,15 @@ consteval bool poll_rows_fit_their_select() {
             return false;
         if (!r.opcode && (r.frame || r.form != CommandForm::Bare))
             return false;
+        if (!r.frame && (r.whole_frame || r.absent_when_held))
+            return false;
         if (!r.frame)
             continue;
         const PollFrameShape::Row& f = r.frame->row();
-        if (r.form != CommandForm::Bare || r.cadence != Cadence::Census)
+        if (r.cadence != Cadence::Census)
+            return false;
+
+        if (r.form != CommandForm::Bare && !r.whole_frame)
             return false;
         if (f.opcode != word(*r.opcode) || f.guard.mask != r.mask)
             return false;

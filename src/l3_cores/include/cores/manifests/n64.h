@@ -26,10 +26,10 @@ using n64::kDdIplLoadAddr;
 using n64::kN64Windows;
 
 inline constexpr auto kN64StartAssets = std::to_array<BootAsset>({
-    {.name = "boot0.rom", .where = kCoreHomeDir, .subdir = "N64", .dest = WideIoIndex{0x00}},
-    {.name = "boot1.rom", .where = kCoreHomeDir, .subdir = "N64", .dest = WideIoIndex{0x40}},
-    {.name = "boot2.rom", .where = kCoreHomeDir, .subdir = "N64", .dest = WideIoIndex{0x80}},
-    {.name = "boot.rom", .where = kCoreHomeDir, .subdir = "N64", .dest = WideIoIndex{0x00}},
+    {.name = "boot0.rom", .dest = WideIoIndex{0x00}},
+    {.name = "boot1.rom", .dest = WideIoIndex{0x40}},
+    {.name = "boot2.rom", .dest = WideIoIndex{0x80}},
+    {.name = "boot.rom", .dest = WideIoIndex{0x00}},
 });
 
 inline constexpr auto kN64Slots = std::to_array<FileSlot>({

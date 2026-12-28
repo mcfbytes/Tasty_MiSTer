@@ -32,7 +32,7 @@ void UartPerformer::on(const UartHandoff::Mode& a) {
     (void)proc::write_tmp_handoff(kRbfNameFile, a.rbf.view());
     (void)proc::write_tmp_handoff(kUartSpeedFile, a.baud.text().view());
     script_spawns_.add(1);
-    if (const auto r = proc::uartmode_script(static_cast<std::uint8_t>(a.mode)); !r) {
+    if (const auto r = proc::uartmode_script(a.mode); !r) {
         script_failures_.add(1);
     } else if (!r->succeeded()) {
 

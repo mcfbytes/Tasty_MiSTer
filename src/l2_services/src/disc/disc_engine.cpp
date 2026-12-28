@@ -4,6 +4,7 @@
 #include "svc/disc/chd_prefetch.h"
 #include "svc/disc/chd_track.h"
 #include "svc/disc/data_sector_sealer.h"
+#include "svc/disc/file_chain_cue_program.h"
 #include "svc/disc/index_pair_cue_program.h"
 #include "svc/disc/index_triple_cue_program.h"
 #include "svc/disc/rw_interleaver.h"
@@ -77,6 +78,9 @@ DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_
         case CuePolicy::Program::IndexPair:
             cue_ = std::make_unique<IndexPairCueProgram>();
             break;
+        case CuePolicy::Program::FileChain:
+            cue_ = std::make_unique<FileChainCueProgram>();
+            break;
     }
 }
 
@@ -101,7 +105,7 @@ Ex<void> DiscEngine::mount(std::string_view image_path) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
 
-    (void)unmount();
+    unmount();
 
     Ex<void> r = {};
 
@@ -117,7 +121,7 @@ Ex<void> DiscEngine::mount(std::string_view image_path) {
     }
 
     if (!r) {
-        (void)unmount();
+        unmount();
         return r;
     }
 
@@ -146,7 +150,7 @@ Ex<void> DiscEngine::mount(std::string_view image_path) {
     return {};
 }
 
-Ex<void> DiscEngine::unmount() {
+void DiscEngine::unmount() {
 
     chd_.park();
     table_.reset();
@@ -155,7 +159,6 @@ Ex<void> DiscEngine::unmount() {
     chd_.release();
     toc_ = Toc{};
     mounted_ = false;
-    return {};
 }
 
 Ex<void> DiscEngine::mount_cue(std::string_view cue_path) {
@@ -265,7 +268,7 @@ Ex<void> DiscEngine::mount_chd(
 ) {
     if (!source)
         return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
-    (void)unmount();
+    unmount();
 
     auto attached = chd_.attach(
         ChdHandles{.primary = std::move(source), .prefetch = std::move(prefetch_source)}
@@ -323,7 +326,7 @@ Ex<void> DiscEngine::mount_chd(
     }
 
     if (count.empty()) {
-        (void)unmount();
+        unmount();
         return std::unexpected(Error{Errc::mount_failed, ERR_SITE(), 0});
     }
 

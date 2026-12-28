@@ -10,70 +10,86 @@
 #include "cores/cd/cd_command_round.h"
 #include "cores/cd/cd_engine.h"
 #include "cores/cd_flow.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/cd/mount_answer.h"
 #include "cores/mounted_path.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "proto/link/wire.h"
+#include "proto/reset_terms.h"
 #include "svc/disc/cue_policy.h"
 #include "svc/disc/disc_counters.h"
 #include "svc/disc/disc_mounter.h"
 
 namespace mister::cores::cd {
 
-void CdDrive::service_command_edge(proto::IImageSink& sink) noexcept {
+void CdDrive::service_command_edge(proto::link::Wire& wire, proto::IImageSink& sink) noexcept {
     TASTY_SEAT_BODY(CdDrive);
     if (!engine_)
         return;
-    run_command_round(wire_, *engine_, slot_.geometry(), sink);
+    const std::optional<LentDisc> disc = slot_.lend();
+    if (!disc)
+        return;
+    run_command_round(port_, wire, *engine_, *disc, sink);
 }
 
-void CdDrive::service_tick(proto::IImageSink& sink) noexcept {
+void CdDrive::service_tick(proto::link::Wire& wire, proto::IImageSink& sink) noexcept {
     TASTY_SEAT_BODY(CdDrive);
     if (!engine_)
         return;
 
     (void)slot_.refresh(engine_ref_());
-    CdWireLink link{wire_, sink};
-    CdDialectPorts p{slot_.geometry(), link, lamp_};
+
+    const std::optional<LentDisc> disc = slot_.lend();
+    if (!disc)
+        return;
+    CdWireLink link{port_, wire, sink};
+    CdDialectPorts p{*disc, link, lamp_};
     if (auto r = engine_->on_tick(p); !r)
-        wire_.count_fault();
+        port_.count_fault();
 }
 
-MountState CdDrive::disc_mount_state() {
+Ex<MountState> CdDrive::disc_mount_state() {
     TASTY_SEAT_BODY(CdDrive);
     switch (slot_.refresh(engine_ref_())) {
         case svc::disc::DiscMountState::Pending:
             return MountState::Pending;
-        case svc::disc::DiscMountState::Mounted:
-            if (engine_ && !engine_->descriptor_ready(slot_.geometry()))
+        case svc::disc::DiscMountState::Mounted: {
+            std::optional<LentDisc> disc = slot_.lend();
+            if (engine_ && disc && !engine_->descriptor_ready(*disc))
                 return MountState::Pending;
             return MountState::Done;
+        }
         case svc::disc::DiscMountState::Failed:
         case svc::disc::DiscMountState::Idle:
             break;
     }
-    return MountState::Failed;
+    return std::unexpected(slot_.mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0}));
 }
 
 Ex<void> CdDrive::stage_disc_payload(
-    const proto::LinkOp::StageDiscPayload&,
+    proto::link::Wire& wire,
+    const proto::LinkOp::StageDiscPayload& facts,
     proto::IImageSink& sink
 ) {
     TASTY_SEAT_BODY(CdDrive);
     if (engine_ == nullptr)
         return {};
+    std::optional<LentDisc> disc = slot_.lend();
+    if (!disc)
+        return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
     std::byte frame[CdEngine::kMaxDescriptorBytes]{};
-    const auto written = engine_->disc_descriptor(frame, slot_.geometry());
+    const auto written = engine_->disc_descriptor(frame, *disc, facts);
     if (!written)
         return std::unexpected(written.error());
-    if (written->empty())
+    if (written->bytes.empty())
         return {};
 
     const std::optional<IoIndex> info = cd_.io.info;
     if (!info)
         return {};
-    return wire_.bracket_inline(*info, *written, sink);
+    return port_.bracket_inline(wire, *info, written->bytes, sink, {.aux = written->at});
 }
 
 void CdDrive::set_region(proto::RegionCode region) {
@@ -114,37 +130,38 @@ std::optional<CdFlow> CdDrive::cd_flow() const noexcept {
         .subcode_substitutes = c.subcode_substitutes,
         .not_resident = infra::Tally{slot_.not_resident()},
         .drive_is_data = d.is_data,
-        .busy_ticks = c.busy_ticks,
-        .egress_abandons = wire_.egress_abandons()
+        .busy_ticks = c.busy_ticks
     };
 }
 
 CdDrive::CdDrive(const CdProfile& cd, const HostServices& host, infra::OptRef<ICoreWindow> window)
     : cd_(cd),
-      granted_discs_(host.discs),
       lamp_(host.lamp),
-      wire_(cd, host) {
+      port_(cd) {
 
-    if (!granted_discs_)
+    if (!host.discs)
         return;
 
-    engine_ = make_cd_engine(cd_, *granted_discs_, host.clock, window);
+    engine_ = make_cd_engine(cd_, host.clock, window);
 }
 
 CdDrive::~CdDrive() = default;
 
-Ex<void> CdDrive::adopt() {
+Ex<void> CdDrive::adopt(
+    proto::link::Wire& wire,
+    infra::OptRef<svc::disc::DiscReadService> granted
+) {
 
-    if (!granted_discs_)
+    if (!granted)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
 
-    slot_.adopt(granted_discs_);
-    wire_.declare_resets(cd_.reset);
+    slot_.adopt(granted);
+    wire.declare_resets(cd_.reset);
     return {};
 }
 
-void CdDrive::retire() noexcept {
-    wire_.declare_resets(proto::ResetTerms::framework());
+void CdDrive::retire(proto::link::Wire& wire) noexcept {
+    wire.declare_resets(proto::ResetTerms::framework());
 }
 
 Ex<void> CdDrive::reset() {
@@ -154,7 +171,13 @@ Ex<void> CdDrive::reset() {
     return {};
 }
 
-Ex<void> CdDrive::arm_disc(const MountedPath& p) {
+void CdDrive::tell_ejected_() noexcept {
+    std::optional<LentDisc> disc = slot_.lend();
+    if (engine_ && disc)
+        engine_->notify_disc(false, *disc);
+}
+
+Ex<void> CdDrive::arm_disc(const MountedPath& p, infra::OptRef<const svc::disc::IDiscRules> rules) {
 
     if (!slot_.bound() || !engine_) {
         return std::unexpected(Error{Errc::core_load, ERR_SITE(), 0});
@@ -164,12 +187,13 @@ Ex<void> CdDrive::arm_disc(const MountedPath& p) {
     const svc::disc::DiscArm arm = slot_.arm_mount(
         op,
         infra::OptRef<const svc::disc::CuePolicy>{cd_.cue},
-        p.path
+        p.path,
+        rules
     );
     if (arm == svc::disc::DiscArm::Declined)
         return std::unexpected(mount_declined(ERR_SITE()));
     if (arm == svc::disc::DiscArm::Failed) {
-        engine_->notify_disc(false, slot_.geometry());
+        tell_ejected_();
         return std::unexpected(
             slot_.mount_fault().value_or(Error{Errc::mount_failed, ERR_SITE(), 0})
         );
@@ -177,7 +201,7 @@ Ex<void> CdDrive::arm_disc(const MountedPath& p) {
     (void)slot_.refresh(engine_ref_());
 
     if (op == svc::disc::DiscOp::Unmount && arm != svc::disc::DiscArm::Mounted) {
-        engine_->notify_disc(false, slot_.geometry());
+        tell_ejected_();
     }
     return {};
 }
@@ -193,7 +217,7 @@ Ex<void> CdDrive::eject_for_cart() {
         std::string_view{}
     );
     (void)slot_.refresh(engine_ref_());
-    engine_->notify_disc(false, slot_.geometry());
+    tell_ejected_();
 
     engine_->reset();
     (void)engine_->apply_pending_reset();

@@ -9,11 +9,11 @@ namespace mister::cores::ide {
 
 bool CddaEgress::stage(AtapiDrive& drive) noexcept {
     TASTY_SEAT_BODY(CddaEgress);
-    rest_ = {};
+    sent_ = kSpent;
     if (!drive.play_frame(std::span{frame_}))
         return false;
     level_(drive.volumes());
-    rest_ = frame_;
+    sent_ = infra::ByteOffset{};
     return true;
 }
 
@@ -21,8 +21,11 @@ std::optional<CddaEgress::Piece> CddaEgress::next() noexcept {
     TASTY_SEAT_BODY(CddaEgress);
     if (!pending())
         return std::nullopt;
-    const std::span<const std::byte> bytes = infra::affine::first_clamped(rest_, kPiece);
-    rest_ = rest_.subspan(bytes.size());
+    const std::span<const std::byte> bytes = infra::affine::first_clamped(
+        infra::affine::from(std::span<const std::byte>{frame_}, sent_),
+        kPiece
+    );
+    sent_ += infra::ByteCount{bytes.size()};
     return Piece{.bytes = bytes, .last = !pending()};
 }
 

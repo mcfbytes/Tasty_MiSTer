@@ -49,11 +49,12 @@ protected:
             if (stopping && (paused || d.idle()))
                 break;
             if (paused || d.idle()) {
-                auto& p = d.park();
-                p.arm();
-                if (!d.pause_pending() && (paused || d.idle()))
-                    p.wait(d.park_ms());
-                p.disarm();
+                d.park().arm();
+                if (!d.pause_pending() && (paused || d.idle())) {
+                    const infra::ParkTimeout ms = d.park_ms();
+                    d.park().wait(ms);
+                }
+                d.park().disarm();
             }
         }
         d.settle();

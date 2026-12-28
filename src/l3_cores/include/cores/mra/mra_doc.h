@@ -27,10 +27,7 @@ inline constexpr std::uint64_t kMraDocMax = 16u * 1024u * 1024u;
 
 [[nodiscard]] std::string_view arcade_root_of(std::string_view mra_path) noexcept;
 
-[[nodiscard]] std::string_view mame_root_of(
-    const svc::Vfs& vfs,
-    std::string_view manifest_rel
-) noexcept;
+[[nodiscard]] std::string mame_root_of(const svc::Vfs& vfs, std::string_view manifest_rel);
 
 [[nodiscard]] std::string_view zip_prefix(std::string_view zip) noexcept;
 

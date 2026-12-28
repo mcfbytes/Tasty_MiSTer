@@ -13,11 +13,13 @@
 #include "rt_setup.h"
 #include "seat_outcomes.h"
 #include "seat_set.h"
+#include "seat_stops.h"
 #include "hal/thread_map.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/opt_ref.h"
 #include "infra/xthread/telemetry.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "infra/seat.h"
 #include "infra/seat_set.h"
@@ -68,10 +70,11 @@ public:
     ThreadAssembly(
         const hal::ThreadMap& threads,
         RtEvidence& boot,
-        xthread::WakeFlag& main_wake,
+        xthread::WakeRef<SeatTag::Main> main_wake,
         SeatOutcomes& outcomes,
         xthread::WakeFlag& quiescing,
         xthread::DiagLog& diag_log,
+        SeatStops& stops,
         SeatContract contract = SeatContract::Declared,
         RtPublishWait rt_publish = kShippingRtPublish
     ) noexcept;
@@ -79,10 +82,11 @@ public:
     ThreadAssembly(
         const hal::ThreadMap&,
         RtEvidence&&,
-        xthread::WakeFlag&,
+        xthread::WakeRef<SeatTag::Main>,
         SeatOutcomes&,
         xthread::WakeFlag&,
         xthread::DiagLog&,
+        SeatStops&,
         SeatContract = SeatContract::Declared,
         RtPublishWait = kShippingRtPublish
     ) = delete;
@@ -157,12 +161,6 @@ private:
 
     [[noreturn]] void exit_seats_live_() const noexcept;
 
-    void stop_bound_(SeatTag s) noexcept;
-    template <class... Rows>
-    void stop_seat_(SeatTag s, SeatList<Rows...>) noexcept;
-    template <class Row>
-    void stop_one_() noexcept;
-
     MainSlots mains_{};
 
     SeatContract contract_ = SeatContract::Declared;
@@ -187,6 +185,7 @@ private:
     xthread::WakeFlag& main_wake_;
 
     xthread::DiagLog& diag_log_;
+    SeatStops& stops_;
     xthread::WakeFlag& quiescing_;
 
     SeatOutcomes& outcomes_;

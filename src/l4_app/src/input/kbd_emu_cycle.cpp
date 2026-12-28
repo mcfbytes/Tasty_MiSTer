@@ -43,20 +43,6 @@ constexpr std::array<ModeKey, infra::ordinal(KbdEmuModeKey::kCount)> kModeKeys{{
     return infra::OptRef<const ModeKey>{*at};
 }
 
-[[nodiscard]] KbdEmu next_mode(KbdEmu mode, bool skip_mouse) noexcept {
-    switch (mode) {
-        case KbdEmu::Off:
-            return skip_mouse ? KbdEmu::Joy0 : KbdEmu::Mouse;
-        case KbdEmu::Mouse:
-            return KbdEmu::Joy0;
-        case KbdEmu::Joy0:
-            return KbdEmu::Joy1;
-        case KbdEmu::Joy1:
-            break;
-    }
-    return KbdEmu::Off;
-}
-
 [[nodiscard]] std::string_view notice_text(KbdEmu mode) noexcept {
     switch (mode) {
         case KbdEmu::Joy0:
@@ -84,11 +70,41 @@ constexpr std::array<ModeKey, infra::ordinal(KbdEmuModeKey::kCount)> kModeKeys{{
 
 }
 
+bool ModeKeyGate::admits(KbdEmuModeKey key) const noexcept {
+    if (!takes_modes || (core_owns_keyboard && !gui_held))
+        return false;
+    if (key == KbdEmuModeKey::NumLock)
+        return !num_lock_own;
+    if (key == KbdEmuModeKey::ScrollLock)
+        return core_owns_keyboard || !(gui_held || alt_held);
+    return true;
+}
+
+KbdEmu KbdEmuCycle::next_() const noexcept {
+    switch (mode_) {
+        case KbdEmu::Off:
+            return skip_mouse_ || pads_only_ ? KbdEmu::Joy0 : KbdEmu::Mouse;
+        case KbdEmu::Mouse:
+            return KbdEmu::Joy0;
+        case KbdEmu::Joy0:
+            return KbdEmu::Joy1;
+        case KbdEmu::Joy1:
+            break;
+    }
+    return pads_only_ ? KbdEmu::Joy0 : KbdEmu::Off;
+}
+
+void KbdEmuCycle::on_core(bool keyboard_first) noexcept {
+    pads_only_ = keyboard_first;
+    mode_ = keyboard_first ? KbdEmu::Joy0 : KbdEmu::Off;
+    notice_owed_ = keyboard_first;
+}
+
 void KbdEmuCycle::set_rules(svc::input::DeviceRoleRules rules) noexcept {
     skip_mouse_ = rules.kbd_nomouse;
 }
 
-bool KbdEmuCycle::on_report(const svc::input::InputDevice& d) noexcept {
+bool KbdEmuCycle::on_report(const svc::input::InputDevice& d, const ModeKeyGate& gate) noexcept {
     took_mode_key_ = false;
 
     if (d.engines().role.kind == svc::input::RoleKind::KeyboardJoystick)
@@ -100,16 +116,26 @@ bool KbdEmuCycle::on_report(const svc::input::InputDevice& d) noexcept {
         const infra::OptRef<const ModeKey> mk = mode_key_of(e.code);
         if (!mk)
             continue;
-        took_mode_key_ = true;
         const bool was_held = held_.contains(mk->id);
-        if (e.pressed) {
-            held_.insert(mk->id);
-        } else {
+        if (!e.pressed) {
             held_.remove(mk->id);
-        }
-        if (!e.pressed || was_held)
+            typed_.remove(mk->id);
+            if (was_held)
+                took_mode_key_ = true;
             continue;
-        mode_ = mk->sets ? *mk->sets : next_mode(mode_, skip_mouse_);
+        }
+        if (!was_held && (typed_.contains(mk->id) || !gate.admits(mk->id))) {
+            typed_.insert(mk->id);
+            continue;
+        }
+        took_mode_key_ = true;
+        if (was_held)
+            continue;
+        held_.insert(mk->id);
+        const KbdEmu next = mk->sets.value_or(next_());
+        if (pads_only_ && !is_pad_mode(next))
+            continue;
+        mode_ = next;
         stepped = true;
     }
     if (stepped)

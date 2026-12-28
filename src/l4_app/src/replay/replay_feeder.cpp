@@ -8,6 +8,8 @@
 #include "app/replay/run_stage.h"
 #include "app/replay/scan_stage.h"
 #include "app/replay/settle_stage.h"
+#include "cores/tas/movie_codec_table.h"
+#include "cores/tas/movie_refusal.h"
 #include "infra/xthread/diag_log.h"
 
 namespace mister::app::replay {

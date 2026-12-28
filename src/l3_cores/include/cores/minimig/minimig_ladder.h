@@ -57,7 +57,8 @@ private:
         TASTY_SEAT_BODY(MinimigLadder);
         return LadderCarry{
             .last_dir = image_dir(),
-            .slot_paths = std::span<const std::string>(paths_.begin(), paths_.size())
+            .slot_paths = std::span<const std::string>(paths_.begin(), paths_.size()),
+            .drive_sounds = sounds_ == DriveSounds::Loaded
         };
     }
 
@@ -113,6 +114,10 @@ private:
 
     void machine_();
     void hrtmon_();
+
+    void action_replay_();
+
+    void load_drive_sounds_();
     void kickstart_();
     void release_();
     [[nodiscard]] Ex<bool> write_back_();
@@ -120,6 +125,10 @@ private:
     [[nodiscard]] bool start_nic_();
 
     [[nodiscard]] bool upload_kickstart_(std::string_view path);
+
+    [[nodiscard]] std::string preset_home_(std::string_view path) const;
+
+    [[nodiscard]] std::string home_kickstart_() const;
 
     [[nodiscard]] bool upload_with_ext_rom_();
     void queue_(const Kickstart& rom);
@@ -157,6 +166,10 @@ private:
     bool halted_ = false;
     bool starts_nic_ = false;
     bool renamed_ = false;
+    bool ext_owed_ = false;
+    bool port_set_ = false;
+    DriveSounds sounds_ = DriveSounds::Absent;
+    std::string held_kickstart_;
 
     std::optional<StartGame> start_{};
     proto::FileSize start_kickstart_{};

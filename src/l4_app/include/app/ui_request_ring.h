@@ -16,7 +16,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "proto/types.h"
 
 namespace mister::app {
@@ -42,7 +42,7 @@ public:
 
     UiRequestRing() noexcept : ring_(xthread::Polled{}) {}
 
-    explicit UiRequestRing(xthread::WakeFlag& wake) noexcept : ring_(wake) {}
+    explicit UiRequestRing(xthread::WakeRef<SeatTag::Main> wake) noexcept : ring_(wake) {}
 
     UiRequestRing(const UiRequestRing&) = delete;
     UiRequestRing& operator=(const UiRequestRing&) = delete;
@@ -81,7 +81,7 @@ public:
                  .path = alt.path}
             );
         } else if constexpr (std::is_same_v<A, UiRequest::UnmountImage>) {
-            note_({.tag = tag, .which = A::kKind, .row = proto::FileRowId::mount(alt.index)});
+            note_({.tag = tag, .which = A::kKind, .row = proto::FileRowId::of(alt.row, alt.index)});
         } else if constexpr (std::is_same_v<A, UiRequest::LoadCore>) {
             ui_.last_core = alt.path;
             note_({.tag = tag, .which = A::kKind, .path = alt.path, .core = true});
@@ -139,7 +139,7 @@ private:
         std::array<std::optional<PlaylistStart>, kStarts> starts{};
     };
 
-    xthread::Inbox<UiRequest, kSlots> ring_;
+    xthread::Inbox<UiRequest, kSlots, xthread::EventFdKick, SeatTag::Ui, SeatTag::Main> ring_;
 
     Ui ui_;
 

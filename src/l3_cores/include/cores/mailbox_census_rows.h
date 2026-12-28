@@ -14,9 +14,9 @@ namespace detail {
 struct MailboxRole {
     TASTY_SEAT_RESIDENT(RT);
 
-    void service(Core& c) const noexcept {
+    void service(Core& c, proto::link::Wire& wire) const noexcept {
         if (const auto r = c.mailbox_rows())
-            r->service_mailbox_tick();
+            r->service_mailbox_tick(wire);
     }
 };
 

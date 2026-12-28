@@ -4,7 +4,7 @@
 #include <string>
 
 #include "app/session_identity.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "infra/utf8.h"
 #include "ui/game_slot.h"
 #include "ui/game_title.h"

@@ -13,6 +13,7 @@
 #include "tasty_exit.h"
 #include "tasty_record.h"
 #include "tasty_runtime.h"
+#include "tasty_usage.h"
 
 namespace {
 

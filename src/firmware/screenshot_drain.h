@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstdint>
+#include <ctime>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,13 @@
 #include "infra/tally.h"
 
 namespace mister::fw {
+
+[[nodiscard]] std::string shot_file_name(
+    const std::tm& at,
+    std::string_view word,
+    app::ScreenshotQueue::Format format,
+    unsigned nth
+);
 
 class ScreenshotDrain {
     TASTY_SEAT_RESIDENT(Diag);

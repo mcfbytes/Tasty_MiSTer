@@ -9,10 +9,13 @@
 namespace mister::ui {
 
 class FileItem final : public OptionItem {
+    TASTY_SEAT_RESIDENT(Ui);
+
 public:
     FileItem() noexcept : OptionItem(Kind::File) {}
 
     [[nodiscard]] std::optional<proto::FileRowId> file_row() const noexcept override {
+        TASTY_SEAT_BODY(FileItem);
         return proto::FileRowId::file(ioctl_index);
     }
 

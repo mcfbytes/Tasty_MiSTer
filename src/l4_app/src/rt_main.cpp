@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <tuple>
 #include <type_traits>
 
 #include "hal/disk_lamp.h"
@@ -13,7 +12,6 @@
 #include "app/delivered.h"
 #include "app/link_session.h"
 #include "app/link_op_facts.h"
-#include "app/link_op_producers.h"
 #include "app/core_frame_counter.h"
 #include "app/disk_relays.h"
 #include "app/replay/replay_gate.h"
@@ -23,7 +21,8 @@
 #include "app/video_wire.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
-#include "proto/link/spi_fio_queue.h"
+#include "proto/link/link_line.h"
+#include "proto/link/wire.h"
 #include "proto/link_op.h"
 #include "reactor/executive.h"
 #include "reactor/round_timer.h"
@@ -65,7 +64,10 @@ constexpr std::array kSessionHeld{
     Kind::CoreReset,
     Kind::MailboxWrite,
     Kind::RearmLink,
-    Kind::ApplyUart
+    Kind::ApplyUart,
+    Kind::SaveUpload,
+    Kind::SessionUpHeld,
+    Kind::ResetCheats
 };
 
 constexpr std::array kSlotKinds{
@@ -102,21 +104,8 @@ constexpr std::array kSlotKinds{
     return OffLinkPass::Cross;
 }
 
-inline constexpr auto kUnproducedByKind = [] {
-    std::array<bool, infra::ordinal(Kind::kCount)> flags{};
-    std::apply(
-        [&flags](auto... entry) {
-            ((flags[infra::ordinal(decltype(entry)::kKind)] = detail::IsOpUnproduced<
-                  decltype(entry)>::value),
-             ...);
-        },
-        LinkOpProducers{}
-    );
-    return flags;
-}();
-
 [[nodiscard]] consteval bool unproduced(Kind k) {
-    return kUnproducedByKind[infra::ordinal(k)];
+    return std::ranges::contains(kUnproducedOps, k, &UnproducedOp::kind);
 }
 
 [[nodiscard]] consteval bool off_link_policy_holds() {
@@ -173,16 +162,12 @@ static_assert(std::is_same_v<decltype(VideoWire::Wiring::link_tx), LinkTxChannel
 void RtMain::start() noexcept {
     TASTY_SEAT_BODY(RtMain);
     stopping_ = false;
-    exec_.enter();
+    exec_().enter();
     result_ = {};
 
     park_.wait(park_ms());
     loop_();
-    result_ = exec_.fault();
-}
-
-void RtMain::stop() noexcept {
-    exec_.stop();
+    result_ = exec_().fault();
 }
 
 Ex<void> RtMain::result() const noexcept {
@@ -190,39 +175,40 @@ Ex<void> RtMain::result() const noexcept {
     return result_;
 }
 
-void RtMain::serve() noexcept {
-    const bool tick = exec_.dispatch_ready();
+void RtMain::serve(infra::OptRef<proto::link::Wire> lent) noexcept {
+    const bool tick = exec_().dispatch_ready();
 
-    if (exec_.take_stop()) {
+    if (exec_().take_stop()) {
         stopping_ = true;
         return;
     }
 
     RoundBudget budget{round_budget_words_};
-    round(tick);
+    round(tick, lent);
+    const infra::OptRef<proto::link::Wire> wire = lent_wire_(lent);
 
-    if (transfer_holds_()) {
-        exec_.end_round(reactor::RoundTail::StepsOnly);
+    if (transfer_holds_() || !wire) {
+        exec_().end_round(reactor::RoundTail::StepsOnly);
         return;
     }
-    exec_.service_round();
+    exec_().service_round(*wire);
     if (wire_held_()) {
-        exec_.end_round(reactor::RoundTail::Idle);
+        exec_().end_round(reactor::RoundTail::Idle);
         return;
     }
 
     const FioStep fio = drain_fio_(budget);
     const bool wrote = fio != FioStep::Drained
-        && exec_.round_unclaimed()
+        && exec_().round_unclaimed()
         && osd_
         && !switch_window_()
-        && osd_->flush_one();
+        && osd_->flush_one(wire->port());
     const bool worked = fio != FioStep::Quiet || wrote;
-    exec_.end_round(worked ? reactor::RoundTail::Worked : reactor::RoundTail::Idle);
+    exec_().end_round(worked ? reactor::RoundTail::Worked : reactor::RoundTail::Idle);
 }
 
 void RtMain::settle() noexcept {
-    exec_.settle();
+    exec_().settle();
 }
 
 RtMain::FioStep RtMain::drain_fio_(RoundBudget& budget) noexcept {
@@ -242,13 +228,16 @@ RtMain::FioStep RtMain::drain_fio_(RoundBudget& budget) noexcept {
         return FioStep::Quiet;
 
     budget.debit(RoundAct::Saves, session_->saves().take_round_words());
-    proto::link::SpiFioQueue& q = session_->binder().fio_queue();
+    proto::link::Wire& wire = session_->wire();
 
     const bool parked = session_->park().engaged();
-    if (parked && !session_->saves().holds_fio()) {
-        q.abandon();
+    if (parked && !session_->save_window_due()) {
+        wire.abandon();
         return FioStep::Wrote;
     }
+
+    if (parked && !session_->line().uploading())
+        wire.drop_queued();
 
     session_->service_saves(budget.remaining());
     const proto::FioWordCount saved = session_->saves().take_round_words();
@@ -256,7 +245,7 @@ RtMain::FioStep RtMain::drain_fio_(RoundBudget& budget) noexcept {
     const FioStep relay = saved != proto::FioWordCount{} ? FioStep::Wrote : FioStep::Quiet;
     if (parked)
         return relay;
-    return q.drain(budget.remaining()) != proto::FioWordCount{} ? FioStep::Drained : relay;
+    return wire.drain(budget.remaining()) != proto::FioWordCount{} ? FioStep::Drained : relay;
 }
 
 struct RtMain::RoundPass {
@@ -264,15 +253,15 @@ struct RtMain::RoundPass {
     LinkSession::RoundEntry entry{};
 };
 
-void RtMain::round(bool tick) {
+void RtMain::round(bool tick, infra::OptRef<proto::link::Wire> lent) {
     TASTY_SEAT_BODY(RtMain);
     RoundPass pass{.tick = tick};
     for (const RoundStep what : kRoundOrder)
-        if (!step_(what, pass))
+        if (!step_(what, pass, lent))
             return;
 }
 
-bool RtMain::step_(RoundStep what, RoundPass& pass) {
+bool RtMain::step_(RoundStep what, RoundPass& pass, infra::OptRef<proto::link::Wire> lent) {
     switch (what) {
         case RoundStep::NoteSwitchEnter:
             note_switch_();
@@ -308,7 +297,7 @@ bool RtMain::step_(RoundStep what, RoundPass& pass) {
             return true;
 
         case RoundStep::ReplayStep:
-            replay_step_();
+            replay_step_(lent);
             return true;
 
         case RoundStep::InputRelay:
@@ -317,11 +306,11 @@ bool RtMain::step_(RoundStep what, RoundPass& pass) {
             return true;
 
         case RoundStep::FramesStep:
-            frames_step_();
+            frames_step_(lent);
             return true;
 
         case RoundStep::ScanoutStep:
-            scanout_step_();
+            scanout_step_(lent);
             return true;
 
         case RoundStep::LampRound:
@@ -330,8 +319,7 @@ bool RtMain::step_(RoundStep what, RoundPass& pass) {
             return true;
 
         case RoundStep::InputRound:
-            if (input_)
-                input_->on_rt_round(pass.tick, core_edge_seq_(), session_live_());
+            input_step_(pass.tick, lent);
             return true;
 
         case RoundStep::OsdMaskPoll:
@@ -351,7 +339,7 @@ void RtMain::drain_ops() noexcept {
     if (!session_)
         return;
 
-    const bool save_window = session_->saves().holds_fio();
+    const bool save_window = session_->save_window_due();
 
     bool closed = session_->park().engaged();
     OpRoundBudget link_ops{kLinkOpBudget};
@@ -418,11 +406,11 @@ void RtMain::drain_(
 
         if (replay_ && d.edge == Delivered::Edge::DownloadClosed) {
             if (const auto end = session_->last_download())
-                replay_->gate().note_download_end(*end);
+                replay_->gate().note_download_end(session_->wire().port(), *end);
         }
 
         if (replay_ && session_->tally().resets_pulsed != resets)
-            replay_->gate().note_core_reset();
+            replay_->gate().note_core_reset(session_->wire().port());
 
         if (d.round_spent && round_cost_for(kind) == RoundCost::Payload)
             break;
@@ -442,65 +430,83 @@ bool RtMain::off_link_crosses_(const proto::LinkOp& op) noexcept {
     return false;
 }
 
-void RtMain::scanout_step_() noexcept {
+void RtMain::scanout_step_(infra::OptRef<proto::link::Wire> lent) noexcept {
     if (!scanout_)
         return;
 
-    using Wire = launcher::ScanoutRelay::Wire;
-    if (!scanout_->collect()) {
-        scanout_->step(Wire::Held);
-        return;
+    using Hold = launcher::ScanoutRelay::Wire;
+    Hold hold = Hold::Held;
+    if (scanout_->collect()) {
+        if (session_ && session_->session_starting()) {
+            hold = Hold::CoreStarting;
+        } else if (
+            !wire_held_()
+            && (!session_
+                || (!session_->park().engaged()
+                    && session_->ui_inbox().drained()
+                    && session_->prelude_settled()))
+        ) {
+            hold = Hold::Ready;
+        }
     }
-    if (session_ && session_->session_starting())
-        scanout_->step(Wire::CoreStarting);
-    else if (
-        wire_held_()
-        || (session_
-            && (session_->park().engaged()
-                || !session_->ui_inbox().drained()
-                || !session_->prelude_settled()))
-    )
-        scanout_->step(Wire::Held);
-    else
-        scanout_->step(Wire::Ready);
+    if (const auto wire = lent_wire_(lent))
+        scanout_->step(wire->port(), hold);
 }
 
 bool RtMain::replay_ready_() const noexcept {
     return session_live_() && (!session_ || !session_->park().engaged());
 }
 
-void RtMain::replay_step_() noexcept {
+void RtMain::replay_step_(infra::OptRef<proto::link::Wire> lent) noexcept {
     if (!replay_)
         return;
     const proto::LateAnswers late = session_ ? session_->take_late_answers() : proto::LateAnswers{};
-    replay_->gate().tick(
-        replay_ready_(),
-        core_edge_seq_(),
-        late,
-        static_cast<std::uint32_t>(replay_->ring().size())
-    );
+    const bool ready = replay_ready_();
+    const CoreEdgeSeq edges = core_edge_seq_();
+    const auto wire = lent_wire_(lent);
+    if (!wire)
+        return;
+    hal::ISpiTransport& link = wire->port();
+    replay_->gate()
+        .tick(link, ready, edges, late, static_cast<std::uint32_t>(replay_->ring().size()));
     for (unsigned n = 0; n < replay::ReplayGate::kReplayBudget && replay_->gate().wants_record();
          ++n) {
         const auto m = replay_->ring().pop();
         if (!m)
             break;
-        infra::dispatch<infra::AllRouted>(*m, replay_->gate());
+        infra::dispatch<infra::AllRouted>(*m, replay_->gate(), link);
     }
-    replay_->gate().settle();
+    replay_->gate().settle(link);
 }
 
-void RtMain::frames_step_() noexcept {
+void RtMain::input_step_(bool tick, infra::OptRef<proto::link::Wire> lent) {
+    if (!input_)
+        return;
+    const input::InputEmit::Round round{
+        .tick = tick,
+        .live = session_live_(),
+        .front_end = front_end_()
+    };
+    const CoreEdgeSeq edges = core_edge_seq_();
+    if (const auto wire = lent_wire_(lent))
+        input_->on_rt_round(wire->port(), round, edges);
+}
+
+void RtMain::frames_step_(infra::OptRef<proto::link::Wire> lent) noexcept {
     if (!frames_)
         return;
     MoviePosition movie = kNoMovieFrame;
     if (replay_ && replay_->gate().armed())
         movie = replay_->gate().status().movie_frame.value_or(kNoMovieFrame);
-    frames_->settle(replay_ready_(), core_edge_seq_(), movie);
+    const bool ready = replay_ready_();
+    const CoreEdgeSeq edges = core_edge_seq_();
+    if (const auto wire = lent_wire_(lent))
+        frames_->settle(wire->port(), ready, edges, movie);
 }
 
 Ex<void> RtMain::pump_boot() {
 
-    if (!session_ || exec_.run_entered()) {
+    if (!session_ || exec_().run_entered()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0u});
     }
     LinkSession& s = *session_;
@@ -525,7 +531,7 @@ Ex<void> RtMain::pump_boot() {
         s.settle_boot_slot_mount();
 
         if (s.wire_hold() != LinkSession::WireHold::Frames)
-            s.binder().service_on_caller();
+            s.binder().service_on_caller(s.wire());
         if (s.session_starting()) {
             return std::unexpected(
                 Error{Errc::would_block, ERR_SITE(), static_cast<std::uint32_t>(s.state())}
@@ -543,12 +549,18 @@ bool RtMain::wire_held_() const noexcept {
     return session_ && session_->wire_held();
 }
 
+infra::OptRef<proto::link::Wire> RtMain::lent_wire_(
+    infra::OptRef<proto::link::Wire> lent
+) noexcept {
+    return session_ ? infra::OptRef<proto::link::Wire>{session_->wire()} : lent;
+}
+
 bool RtMain::dat_window_held_() const noexcept {
-    return session_ && session_->held().dat_window_held();
+    return session_ && session_->line().window() == proto::link::LinkLine::Window::PlainDat;
 }
 
 bool RtMain::off_link_sole_hold_() const noexcept {
-    return session_ && session_->held().off_link_sole_hold();
+    return session_ && session_->line().off_link_alone();
 }
 
 bool RtMain::transfer_holds_() const noexcept {
@@ -560,6 +572,10 @@ bool RtMain::transfer_holds_() const noexcept {
 
 bool RtMain::session_live_() const noexcept {
     return !session_ || session_->liveness().session_live();
+}
+
+bool RtMain::front_end_() const noexcept {
+    return session_ && session_->bindings().record().identity.policy().front_end;
 }
 
 CoreEdgeSeq RtMain::core_edge_seq_() const noexcept {

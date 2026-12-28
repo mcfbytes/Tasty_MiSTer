@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/saved_baseline.h"
 
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
+#include "proto/item_table.h"
 
 namespace mister::ui {
 
@@ -28,11 +29,6 @@ void SavedBaseline::rebase(const proto::ItemTable& items, const StatusView& live
 void SavedBaseline::clear() noexcept {
     TASTY_SEAT_BODY(SavedBaseline);
     held_.reset();
-}
-
-bool SavedBaseline::held() const noexcept {
-    TASTY_SEAT_BODY(SavedBaseline);
-    return held_.has_value();
 }
 
 bool SavedBaseline::unsaved(const StatusView& live) const noexcept {

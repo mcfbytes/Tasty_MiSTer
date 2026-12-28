@@ -70,17 +70,3 @@ using HostVitalsChannel = xthread::
 using HostVitalsCell = HostVitalsChannel::StatusCell;
 
 }
-
-namespace mister::infra::xthread {
-
-extern template class DemandViewer<
-    app::StatusDemand,
-    seat_owner::Ui,
-    app::HostVitals,
-    seat_owner::Diag>;
-extern template class DemandServer<
-    app::StatusDemand,
-    seat_owner::Ui,
-    app::HostVitals,
-    seat_owner::Diag>;
-}

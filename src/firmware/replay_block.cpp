@@ -16,7 +16,6 @@ ReplayBlock::ReplayBlock(
 )
     : wires_(wires),
       replay_gate_{app::replay::ReplayGate::Wiring{
-          .link = plat.link,
           .frames = parts.wires.frames,
           .emitter = parts.wires.input_emit.emitter(),
           .clock = parts.wires.clock,
@@ -31,10 +30,10 @@ ReplayBlock::ReplayBlock(
           .ring = wired_end(wires_.replay_ring_.sender(), "ReplayRing sender"),
           .control = wires_.replay_control_,
           .status = wires_.replay_status_,
-          .identity = parts.session.link.identity(),
+          .identity = parts.cells.link.identity,
           .core_status = parts.wires.status,
           .conf = parts.cells.conf_str,
-          .asks = parts.session.owner.ui_requests(),
+          .asks = parts.wires.ui_requests,
           .output_lock = parts.wires.video.output_lock(),
           .input = parts.wires.core_input,
           .shots = shots,

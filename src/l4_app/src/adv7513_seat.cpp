@@ -279,7 +279,7 @@ void Adv7513Seat::send_spd(Out& out, const Spd& spd, const svc::video::VideoSamp
             bus_.spd_sends.add();
     } else {
 
-        if (sample.active.width == 0) {
+        if (spd.form == svc::video::SpdForm::Dv1 && sample.active.width == 0) {
             bus_.spd_dv1_nowidth.add();
             return;
         }

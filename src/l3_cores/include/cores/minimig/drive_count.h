@@ -10,6 +10,8 @@
 
 namespace mister::cores::minimig {
 
+enum class ZeroDrives : bool { Unsupported, Supported };
+
 struct DriveCount {
     std::uint8_t v = 0;
 
@@ -29,7 +31,18 @@ struct DriveCount {
     [[nodiscard]] static constexpr DriveCount of_request(hal::LinkWord request) noexcept {
         constexpr unsigned kLastDriveShift = 4;
         constexpr std::byte kLastDriveBits{0x03};
-        return of_stored((std::byte{request.high_byte()} >> kLastDriveShift) & kLastDriveBits);
+        constexpr std::byte kNoneActive{0x04};
+        const std::byte high{request.high_byte()};
+        if (zero_support(request) == ZeroDrives::Supported && (high & kNoneActive) != std::byte{})
+            return DriveCount{};
+        return of_stored((high >> kLastDriveShift) & kLastDriveBits);
+    }
+
+    [[nodiscard]] static constexpr ZeroDrives zero_support(hal::LinkWord request) noexcept {
+        constexpr std::byte kTakesNone{0x08};
+        return (std::byte{request.high_byte()} & kTakesNone) != std::byte{}
+            ? ZeroDrives::Supported
+            : ZeroDrives::Unsupported;
     }
 
     [[nodiscard]] constexpr bool holds(proto::DiskUnit unit) const noexcept { return unit.v < v; }
@@ -42,8 +55,9 @@ struct DriveCount {
         return DriveCount{std::min(static_cast<std::uint8_t>(v + 1u), kMost)};
     }
 
-    [[nodiscard]] constexpr DriveCount fewer() const noexcept {
-        return v > 1 ? DriveCount{static_cast<std::uint8_t>(v - 1u)} : *this;
+    [[nodiscard]] constexpr DriveCount fewer(ZeroDrives zero) const noexcept {
+        const std::uint8_t least = zero == ZeroDrives::Supported ? 0 : 1;
+        return v > least ? DriveCount{static_cast<std::uint8_t>(v - 1u)} : *this;
     }
 
     template <class F>
@@ -64,6 +78,8 @@ static_assert(
 static_assert(
     DriveCount::of_request(hal::LinkWord{0x2800}) == DriveCount{3}
     && DriveCount::of_request(hal::LinkWord{0xC100}) == DriveCount{1}
+    && DriveCount::of_request(hal::LinkWord{0x0C00}) == DriveCount{}
+    && DriveCount::of_request(hal::LinkWord{0x0400}) == DriveCount{1}
 );
 
 }

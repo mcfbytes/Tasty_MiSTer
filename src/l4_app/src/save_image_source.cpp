@@ -27,6 +27,7 @@ bool SaveImageSource::bind(
     b->exists = false;
     b->size = proto::FileSize{};
     b->track = proto::TrackShape{};
+    b->access = proto::MediaAccess::ReadWrite;
     b->blank = blank;
     b->manual = !path.empty() && manual;
     b->close_owed = false;
@@ -59,7 +60,8 @@ proto::SlotAttributes SaveImageSource::attributes(proto::SlotIndex slot) const {
         return proto::SlotAttributes{};
     proto::SlotAttributes attr = proto::SlotAttributes::at_mount(
         b->manual ? proto::MountClass::Image : proto::MountClass::Save,
-        b->exists
+        b->exists,
+        b->access
     );
     attr.track = b->track;
     return attr;
@@ -99,6 +101,12 @@ void SaveImageSource::note_track_shape(proto::SlotIndex slot, proto::TrackShape 
         b->track = shape;
 }
 
+void SaveImageSource::note_media_access(proto::SlotIndex slot, proto::MediaAccess access) noexcept {
+    TASTY_SEAT_BODY(SaveImageSource);
+    if (const auto b = find(slot))
+        b->access = access;
+}
+
 void SaveImageSource::note_attached(
     proto::SlotIndex slot,
     bool exists,
@@ -121,6 +129,7 @@ void SaveImageSource::note_detached(proto::SlotIndex slot) noexcept {
     b->exists = false;
     b->size = proto::FileSize{};
     b->track = proto::TrackShape{};
+    b->access = proto::MediaAccess::ReadWrite;
 
     b->path.clear();
     b->blank = svc::BlankSaveSpec{};
@@ -151,7 +160,7 @@ bool SaveImageSource::fill_blank(
     proto::SlotIndex slot,
     proto::Lba lba,
     std::span<std::uint8_t> window
-) {
+) const {
     TASTY_SEAT_BODY(SaveImageSource);
     const auto b = find(slot);
     if (!b || !b->blank.declared())

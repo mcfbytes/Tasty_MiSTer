@@ -56,6 +56,10 @@ public:
 
     [[nodiscard]] bool has_ff(unsigned code) const noexcept;
 
+    [[nodiscard]] bool has_led(unsigned code) const noexcept;
+
+    [[nodiscard]] bool has_prop(unsigned prop) const noexcept;
+
     [[nodiscard]] std::bitset<KEY_CNT> key_codes() const noexcept;
     [[nodiscard]] std::bitset<ABS_CNT> abs_codes() const noexcept;
 
@@ -69,7 +73,11 @@ public:
 
     [[nodiscard]] Ex<void> play(FfEffectId id) const noexcept;
 
+    [[nodiscard]] Ex<void> stop(FfEffectId id) const noexcept;
+
     [[nodiscard]] Ex<void> set_autocentre(FfLevel level) const noexcept;
+
+    [[nodiscard]] Ex<void> set_led(unsigned code, bool on) const noexcept;
 
 private:
     explicit Evdev(UniqueFd fd) noexcept : fd_(std::move(fd)) {}

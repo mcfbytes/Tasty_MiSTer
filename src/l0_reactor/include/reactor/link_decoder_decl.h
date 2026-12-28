@@ -33,7 +33,7 @@ class UnusedLinkDecoder final : public ILinkDecoder {
 public:
     constexpr UnusedLinkDecoder() noexcept = default;
 
-    void service(CoreState&) const override {}
+    void service(CoreState&, IWireToken&) const override {}
 };
 
 inline constexpr UnusedLinkDecoder kUnusedLinkDecoder{};

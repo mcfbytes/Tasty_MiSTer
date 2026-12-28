@@ -131,6 +131,13 @@ bool OcramLaneWriter::unplayed() const noexcept {
     return ring_.has_value() && !lost() && !ring_->drained();
 }
 
+std::optional<ocram::RingIndex> OcramLaneWriter::tail() const noexcept {
+    TASTY_SEAT_BODY(OcramLaneWriter);
+    if (!ring_)
+        return std::nullopt;
+    return ring_->tail();
+}
+
 void OcramLaneWriter::wait(Wait on) noexcept {
     TASTY_SEAT_BODY(OcramLaneWriter);
     if (!ring_) {

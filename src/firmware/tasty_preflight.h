@@ -5,7 +5,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "tasty_cli.h"
+#include "tasty_args.h"
 #include "tasty_cli_refusal.h"
 #include "tasty_files.h"
 

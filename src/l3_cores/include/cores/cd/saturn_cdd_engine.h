@@ -7,14 +7,15 @@
 #include <optional>
 #include <span>
 
-#include "cores/cd/cd_dialect_facts.h"
 #include "cores/cd/cd_dialect_ports.h"
 #include "cores/cd/cd_engine.h"
 #include "cores/cd/cd_io_indices.h"
 #include "cores/cd/cd_engine_stats.h"
 #include "cores/cd/cd_profile.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/core_window.h"
 #include "cores/cd/saturn_cdd_frame.h"
+#include "cores/cd/saturn_game_id.h"
 #include "cores/cd/saturn_stock_toc.h"
 #include "cores/cd/saturn_mode.h"
 #include "cores/types.h"
@@ -28,6 +29,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/clock.h"
+#include "proto/link_op.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/sector_header.h"
 #include "svc/disc/track.h"
@@ -38,17 +40,18 @@ class SaturnCddEngine final : public CdEngine {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    static constexpr std::size_t kBootHeaderBytes = 256;
+    static constexpr std::size_t kBootHeaderBytes = kSaturnBootHeaderBytes;
+
+    static constexpr std::size_t kCartTailBytes = 2;
 
     SaturnCddEngine(
-        const CdDialectFacts& facts,
+        const CdProfile& profile,
         const CdProfile::SaturnFacts& row,
         const os::IClock& c,
         infra::OptRef<ICoreWindow> window,
         DescriptorIo io
     )
-        : CdEngine(facts.profile.ticks, c, 255),
-          facts_(facts),
+        : CdEngine(profile.ticks, c, 255),
           row_(row),
           io_(io),
           window_(window) {
@@ -60,8 +63,6 @@ public:
     [[nodiscard]] bool read_skips_seek() const noexcept { return read_skips_seek_; }
 
     [[nodiscard]] infra::Tally declines() const noexcept { return declines_; }
-
-    [[nodiscard]] bool header_owed() const noexcept { return header_owed_; }
 
     [[nodiscard]] std::span<const std::uint8_t, SaturnCddFrame::kBytes>
     status_frame() const noexcept {
@@ -87,7 +88,7 @@ private:
 
     [[nodiscard]] Ex<void> do_accept(const CdCommandWords& cmd, CdDialectPorts& p) override;
     [[nodiscard]] Ex<void> do_tick(CdDialectPorts& p) override;
-    void do_notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept override;
+    void do_notify_disc(bool loaded, LentDisc& disc) noexcept override;
     void do_reset_machine() noexcept override;
     bool do_streaming(const svc::disc::DiscGeometry& geom) const noexcept override;
     DriveView do_drive_view(const svc::disc::DiscGeometry& geom) const noexcept override;
@@ -108,13 +109,15 @@ private:
         return CdSpeedIndex{static_cast<std::uint8_t>(speed_)};
     }
 
-    [[nodiscard]] Ex<std::span<const std::byte>> do_disc_descriptor(
+    [[nodiscard]] Ex<DiscDescriptor> do_disc_descriptor(
         std::span<std::byte, kMaxDescriptorBytes> out,
-        const svc::disc::DiscGeometry& geom
+        LentDisc& disc,
+        const proto::LinkOp::StageDiscPayload& facts
     ) override;
+    [[nodiscard]] bool do_descriptor_ready(LentDisc& disc) override;
 
     void reset_status_() noexcept;
-    void command_exec_(const svc::disc::DiscGeometry& geom) noexcept;
+    void command_exec_(LentDisc& disc) noexcept;
     void process_(const svc::disc::DiscGeometry& geom) noexcept;
     void fill_position_(
         StatusCode code,
@@ -128,8 +131,10 @@ private:
     [[nodiscard]] Ex<Sent> audio_sector_send_(CdDialectPorts& p);
     [[nodiscard]] Ex<void> ring_sector_send_(CdDialectPorts& p);
     [[nodiscard]] Ex<void> send_mode_(SaturnModeWord mode, ICdLink& link);
-    [[nodiscard]] bool take_header_(const svc::disc::DiscGeometry& geom) noexcept;
-    void prime_(const svc::disc::DiscGeometry& geom) noexcept;
+
+    enum class Header : std::uint8_t { Unread, Home, Unreadable };
+    [[nodiscard]] Header take_header_(LentDisc& disc) noexcept;
+    void prime_(LentDisc& disc) noexcept;
     void retrack_(const svc::disc::DiscGeometry& geom) noexcept;
 
     [[nodiscard]] svc::TrackIndex track_by_lba_(
@@ -156,7 +161,6 @@ private:
         const svc::disc::DiscGeometry& geom
     ) const noexcept;
 
-    CdDialectFacts facts_;
     const CdProfile::SaturnFacts& row_;
 
     DescriptorIo io_;
@@ -187,7 +191,7 @@ private:
 
     bool toc_at_index1_ = false;
     bool read_skips_seek_ = false;
-    bool header_owed_ = false;
+    Header header_state_ = Header::Unread;
     infra::Tally declines_{};
 
     struct AudioSector {

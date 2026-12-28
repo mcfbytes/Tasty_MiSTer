@@ -8,7 +8,9 @@
 #include <span>
 
 #include "infra/endian.h"
+#include "svc/resolution.h"
 #include "svc/video/adv7513_spd_packet.h"
+#include "svc/video/modeline.h"
 #include "svc/video/video_sample.h"
 
 namespace mister::svc::video {
@@ -71,6 +73,18 @@ struct SpdWord {
     }
 };
 
+}
+
+VideoSample output_spd_sample(const Modeline& mode) noexcept {
+
+    constexpr std::uint32_t kRepeated = 2;
+    const std::uint32_t repeat = mode.pixel_repeat ? kRepeated : 1u;
+    VideoSample out{};
+    out.active = Resolution{.width = mode.h.active * repeat, .height = mode.v.active};
+    out.pixrep = 1;
+    out.de_h = static_cast<std::uint16_t>(mode.h.back_porch * repeat);
+    out.de_v = static_cast<std::uint16_t>(mode.v.back_porch);
+    return out;
 }
 
 adv7513::SpdPacket build_dv1_spd(const Dv1Facts& f, std::string_view name) noexcept {

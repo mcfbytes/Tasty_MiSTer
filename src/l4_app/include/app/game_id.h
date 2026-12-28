@@ -67,6 +67,6 @@ struct GameId {
     }
 };
 
-using GameIdCell = xthread::Telemetry<GameId, SeatTag::Unbound>;
+using GameIdCell = xthread::Telemetry<GameId, SeatTag::Main>;
 
 }

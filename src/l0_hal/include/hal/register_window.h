@@ -64,7 +64,7 @@ public:
         return RegWord{detail::regs_read(base_, offset_of(r))};
     }
 
-    void write(Reg r, RegWord w)
+    void write(Reg r, RegWord w) const
         requires(writable(Layout::kAccess))
     {
         w.emit([this, r](std::uint32_t bits) { detail::regs_write(base_, offset_of(r), bits); });
@@ -72,10 +72,12 @@ public:
 
     class Transaction {
     public:
-        explicit Transaction(RegisterWindow& w) {
+        explicit Transaction(const RegisterWindow& w) {
             (void)w;
             detail::regs_fence();
         }
+
+        explicit Transaction(const RegisterWindow&&) = delete;
 
         ~Transaction() { detail::regs_fence(); }
 

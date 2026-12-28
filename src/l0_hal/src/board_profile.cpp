@@ -5,7 +5,6 @@
 #include <optional>
 #include <span>
 
-#include "hal/boards_table.h"
 #include "infra/prelude.h"
 #include "os/small_file.h"
 
@@ -30,16 +29,6 @@ namespace mister::hal {
         return std::unexpected(r.error());
     }
     return blob;
-}
-
-[[nodiscard]] Ex<const BoardProfile*> select_board(const CompatibleBlob& blob) {
-    for (const BoardProfile* p : kBoardTable) {
-        for (const std::string_view s : p->compatible) {
-            if (blob.contains(s))
-                return p;
-        }
-    }
-    return std::unexpected(Error{Errc::dt_missing, ERR_SITE(), 0});
 }
 
 [[nodiscard]] Ex<DtModelText> read_dt_model(const char* path) {

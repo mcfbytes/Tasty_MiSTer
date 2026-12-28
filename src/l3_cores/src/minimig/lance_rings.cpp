@@ -41,13 +41,14 @@ bool LanceRings::find_start_() noexcept {
     return false;
 }
 
-bool LanceRings::transmit() noexcept {
-    if (!regs_.csr0().intersects(Csr0::kTxon))
-        return false;
-    LanceRing& ring = regs_.tx();
-    if (!ring.walkable() || !find_start_())
-        return false;
+bool LanceRings::tx_ready() noexcept {
+    return regs_.csr0().intersects(Csr0::kTxon) && regs_.tx().walkable() && find_start_();
+}
 
+LanceRings::Walk LanceRings::transmit() noexcept {
+    if (!tx_ready())
+        return Walk::Idle;
+    LanceRing& ring = regs_.tx();
     LanceWord flags = ram_.ram_word(ring.descriptor() + kFlags);
     const bool add_fcs = flags.intersects(Tmd1::kAddFcs);
     tx_.clear();
@@ -97,7 +98,7 @@ bool LanceRings::transmit() noexcept {
     if (underrun) {
         regs_.raise(Csr0::kTint);
         regs_.rethink();
-        return false;
+        return Walk::Consumed;
     }
     if (tx_.size() < kMinFrame && !regs_.loopback()) {
         status = status.with(Tmd3::kBuff.with(Tmd3::kUflo));
@@ -107,7 +108,7 @@ bool LanceRings::transmit() noexcept {
         ram_.put_ram_word(d + kFlags, flags);
         regs_.raise(Csr0::kTint);
         regs_.rethink();
-        return false;
+        return Walk::Consumed;
     }
 
     const LanceWord mode = regs_.mode();
@@ -140,7 +141,7 @@ bool LanceRings::transmit() noexcept {
     }
     regs_.raise(Csr0::kTint);
     regs_.rethink();
-    return sent;
+    return sent ? Walk::Sent : Walk::Consumed;
 }
 
 bool LanceRings::accepted_(std::span<const std::byte> frame) const noexcept {
@@ -202,6 +203,7 @@ void LanceRings::receive(std::span<const std::byte> frame) noexcept {
             return;
         }
         flags = flags.without(Rmd1::kOwn);
+        regs_.rx_handed() = regs_.rx_handed().with(ring.cursor);
         ring.advance();
         if (first) {
             flags = flags.with(Rmd1::kStp);
@@ -238,6 +240,24 @@ bool LanceRings::rx_has_space() noexcept {
     if (!ring.walkable())
         return true;
     return ram_.ram_word(ring.descriptor() + kFlags).intersects(Rmd1::kOwn);
+}
+
+bool LanceRings::rx_unserviced() noexcept {
+    LanceHandedSlots& handed = regs_.rx_handed();
+    const LanceRing& ring = regs_.rx();
+    if (handed.empty() || !ring.walkable())
+        return false;
+    bool waiting = false;
+    const LanceRingSlot end = LanceRingSlot{} + ring.length;
+    for (LanceRingSlot s{}; s != end; s = s.next()) {
+        if (!handed.contains(s))
+            continue;
+        if (ram_.ram_word(ring.descriptor_at(s) + kFlags).intersects(Rmd1::kOwn))
+            handed = handed.without(s);
+        else
+            waiting = true;
+    }
+    return waiting;
 }
 
 }

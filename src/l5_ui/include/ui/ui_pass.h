@@ -61,8 +61,8 @@ inline constexpr std::array kUiPassSteps{
     },
     UiPassStep{
         UiPassStep::Step::InfoNotice,
-        "the mailbox's info byte is decoded once a round; order-free, because no later "
-        "step of the round reads the decoder"
+        "the core's messages are taken once a round, before the predicate: a posted one "
+        "pumps this round"
     },
     UiPassStep{
         UiPassStep::Step::Board,
@@ -158,6 +158,11 @@ inline constexpr std::array kUiPassOrder{
         UiPassStep::Step::BootHold,
         UiPassStep::Step::Wake,
         "the boot hold's Rescue is work this round"
+    },
+    UiPassStep::Order{
+        UiPassStep::Step::InfoNotice,
+        UiPassStep::Step::Wake,
+        "a posted message is work this round"
     },
     UiPassStep::Order{
         UiPassStep::Step::Board,

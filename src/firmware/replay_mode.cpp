@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "app/session_owner.h"
+#include "cores/tas/movie_refusal.h"
 #include "hal/axi.h"
 #include "hal/board_regions.h"
 #include "hal/region_id.h"
@@ -310,9 +311,9 @@ ReplayMode::Owner::Owner(
            .output = infra::OptRef<const app::IOutputGeometry>{device.output_geometry()},
            .replay = feeder_,
            .rec = rec.recorder_,
-           .asks = device.owner().ui_requests(),
+           .asks = device.parts().wires.ui_requests,
            .link_tx = device.ui_inbox(),
-           .identity = device.link_session().identity(),
+           .identity = device.parts().cells.link.identity,
            .play = replay.status(),
            .recstat = rec.status(),
            .encstat = rec.encode_status(),
@@ -325,7 +326,7 @@ ReplayMode::Owner::Owner(
            .aperture_node = plat.aperture_node,
            .fb_node = plat.video.fb_device,
            .scanout = infra::OptRef<hal::IFbScanout>{device.scanout()},
-           .direct_video_ini = device.owner().direct_video_ini_cell()},
+           .direct_video_ini = device.parts().cells.owner.ini.direct_video},
           args,
           run
       } {}

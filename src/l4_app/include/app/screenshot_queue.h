@@ -10,6 +10,7 @@
 #include "app/shot_outcome.h"
 #include "app/shot_ticket.h"
 #include "app/types.h"
+#include "cores/core_folders.h"
 #include "infra/ascii.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -42,6 +43,7 @@ public:
         TASTY_SEAT_MEDIATOR(Any, Any);
 
         FixedStr<kNameMax, StrFit::Clip> path{};
+        cores::FolderName folder{};
         CorrelationTag tag{};
         bool scaled = false;
         bool ok = false;

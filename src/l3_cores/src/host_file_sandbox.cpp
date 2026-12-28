@@ -27,14 +27,39 @@ Ex<std::unique_ptr<svc::IFile>> HostFileSandbox::create(std::string_view guest_p
 }
 
 HostFileSandbox::Kind HostFileSandbox::kind(std::string_view guest_path) const {
+    const auto found = facts(guest_path);
+    if (!found)
+        return Kind::Absent;
+    switch (found->kind) {
+        case svc::FileFacts::Kind::File:
+            return Kind::File;
+        case svc::FileFacts::Kind::Dir:
+            return Kind::Dir;
+        case svc::FileFacts::Kind::Other:
+            return Kind::Absent;
+    }
+    return Kind::Absent;
+}
+
+Ex<svc::FileFacts> HostFileSandbox::facts(std::string_view guest_path) const {
     const auto host = resolve(guest_path);
     if (!host)
-        return Kind::Absent;
-    if (vfs_->probe().dir_exists(*host))
-        return Kind::Dir;
-    if (vfs_->probe().file_exists(*host))
-        return Kind::File;
-    return Kind::Absent;
+        return std::unexpected(host.error());
+    return vfs_->probe().facts(*host);
+}
+
+std::optional<svc::FileFacts> HostFileSandbox::found(std::string_view guest_path) const {
+    const auto at = facts(guest_path);
+    if (!at)
+        return std::nullopt;
+    return *at;
+}
+
+Ex<std::vector<std::string>> HostFileSandbox::names(std::string_view guest_dir) const {
+    const auto host = resolve(guest_dir);
+    if (!host)
+        return std::unexpected(host.error());
+    return vfs_->names_in(*host);
 }
 
 Ex<std::vector<svc::DirEntry>> HostFileSandbox::list(std::string_view guest_dir) const {

@@ -10,6 +10,7 @@
 #include "hal/taken_window.h"
 #include "hal/boards_table.h"
 #include "infra/prelude.h"
+#include "os/delay.h"
 
 namespace mister::boards::cyclone_v {
 
@@ -39,14 +40,16 @@ Bridges::Bridges(
     hal::TakenWindow<SdrCtl> sdr,
     hal::TakenWindow<RstMgr> rst,
     hal::TakenWindow<SysMgr> sys,
-    hal::TakenWindow<Nic301> nic
+    hal::TakenWindow<Nic301> nic,
+    os::IDelay& delay
 )
     : sdr_(std::move(sdr)),
       rst_(std::move(rst)),
       sys_(std::move(sys)),
-      nic_(std::move(nic)) {}
+      nic_(std::move(nic)),
+      delay_(delay) {}
 
-Ex<Bridges> Bridges::open(hal::BoardWindows& windows) {
+Ex<Bridges> Bridges::open(hal::BoardWindows& windows, os::IDelay& delay) {
     auto sdr = windows.take<SdrCtl>(cyclone_v::id(Window::Sdr));
     if (!sdr)
         return std::unexpected(sdr.error());
@@ -59,10 +62,10 @@ Ex<Bridges> Bridges::open(hal::BoardWindows& windows) {
     auto nic = windows.take<Nic301>(cyclone_v::id(Window::Nic301));
     if (!nic)
         return std::unexpected(nic.error());
-    return Bridges(std::move(*sdr), std::move(*rst), std::move(*sys), std::move(*nic));
+    return Bridges(std::move(*sdr), std::move(*rst), std::move(*sys), std::move(*nic), delay);
 }
 
-void Bridges::apply(std::span<const BridgeStep> steps) {
+void Bridges::apply(std::span<const BridgeStep> steps) const {
     for (const BridgeStep& step : steps) {
         switch (step.block) {
             case BridgeBlock::Sdr: {
@@ -98,6 +101,7 @@ Ex<void> Bridges::pre_program() {
 Ex<void> Bridges::post_program(const hal::EntryVerdict&) {
     TASTY_SEAT_BODY(Bridges);
     apply(kEnableSequence);
+    delay_.sleep_for(kShellBirthReset);
     return {};
 }
 

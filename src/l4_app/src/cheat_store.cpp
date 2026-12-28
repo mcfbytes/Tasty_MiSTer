@@ -70,18 +70,19 @@ void CheatStore::sort_() noexcept {
 
 Ex<void> CheatStore::open(
     const TxDigest& d,
-    std::string_view core,
-    const cores::CheatLookup& look
+    std::string_view folder,
+    const cores::CheatLookup& look,
+    std::string_view serial
 ) {
     TASTY_SEAT_BODY(CheatStore);
     reset_();
-    if (d.kind == TxDigest::Kind::None || core.empty()) {
+    if (d.kind == TxDigest::Kind::None || folder.empty()) {
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     }
 
-    const std::string core_dir = compose_dir(core, {});
+    const std::string core_dir = compose_dir(folder, {});
     const bool cd = d.kind == TxDigest::Kind::Mount && look.cd_asset_layout;
-    const std::string cd_dir = cd ? compose_dir(core, look.cd_dir_suffix) : std::string{};
+    const std::string cd_dir = cd ? compose_dir(folder, look.cd_dir_suffix) : std::string{};
 
     svc::Vfs::AssetQuery q{};
     q.rom_path = d.path.view();
@@ -90,6 +91,7 @@ Ex<void> CheatStore::open(
     q.core_dir = core_dir;
     q.cd_asset_dir = cd_dir;
     q.require_zip = true;
+    q.serial = look.by_disc_serial ? serial : std::string_view{};
     auto found = vfs_->find_game_asset(q);
     if (!found)
         return std::unexpected(found.error());

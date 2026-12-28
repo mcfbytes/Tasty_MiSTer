@@ -14,8 +14,8 @@
 #include "proto/types.h"
 #include "svc/asset_name.h"
 #include "svc/file.h"
-#include "svc/xml_scan.h"
 #include "svc/xml_scanner.h"
+#include "svc/xml_space.h"
 
 namespace mister::cores::zx81 {
 
@@ -48,23 +48,23 @@ bool only_space(std::string_view tail) noexcept {
     return std::ranges::all_of(tail, [](char c) noexcept { return xml::is_space(c); });
 }
 
-template <class OnStart, class OnEnd, class OnText>
-bool walk(std::string_view doc, OnStart&& on_start, OnEnd&& on_end, OnText&& on_text) {
-    xml::XmlScanner scan(doc);
-    std::string_view tail = doc;
+template <class Doc>
+bool walk(std::string_view text, Doc& doc) {
+    xml::XmlScanner scan(text);
+    std::string_view tail = text;
     while (const auto t = scan.next_token()) {
-        tail = doc.substr(scan.pos());
+        tail = text.substr(scan.pos());
         switch (t->kind) {
             case xml::Token::Kind::Start:
-                on_start(t->tag);
+                doc.on_start(t->tag);
                 if (t->tag.self_closing)
-                    on_end(t->tag.name);
+                    doc.on_end(t->tag.name);
                 break;
             case xml::Token::Kind::End:
-                on_end(t->tag.name);
+                doc.on_end(t->tag.name);
                 break;
             case xml::Token::Kind::Text:
-                on_text(t->text);
+                doc.on_text(t->text);
                 break;
             case xml::Token::Kind::Markup:
                 break;
@@ -73,23 +73,19 @@ bool walk(std::string_view doc, OnStart&& on_start, OnEnd&& on_end, OnText&& on_
     return only_space(tail);
 }
 
-}
-
-std::optional<ColourMap> Zx81Sidecars::colour_map(std::string_view doc) const {
-    TASTY_SEAT_BODY(Zx81Sidecars);
-
+struct ColourDoc {
     struct Entry {
         ColourCode first{};
         CodeCount count{};
         ColourMap::Cell cell{};
     };
 
-    ColourMap map;
-    std::optional<Entry> entry;
-    std::optional<PixelLine> line;
+    ColourMap map{};
+    std::optional<Entry> entry{};
+    std::optional<PixelLine> line{};
     bool border = false, colour = false, bright = false, paper = false, ink = false;
 
-    const auto on_start = [&](const xml::Tag& tag) {
+    void on_start(const xml::Tag& tag) {
         if (ieq(tag.name, "colourisation")) {
             entry.reset();
             line.reset();
@@ -118,8 +114,9 @@ std::optional<ColourMap> Zx81Sidecars::colour_map(std::string_view doc) const {
             paper = true;
         if (ieq(tag.name, "ink"))
             ink = true;
-    };
-    const auto on_end = [&](std::string_view name) {
+    }
+
+    void on_end(std::string_view name) {
         if (ieq(name, "border"))
             border = false;
         if (ieq(name, "colour"))
@@ -137,8 +134,9 @@ std::optional<ColourMap> Zx81Sidecars::colour_map(std::string_view doc) const {
                 map.paint(entry->first, entry->count, entry->cell);
             entry.reset();
         }
-    };
-    const auto on_text = [&](std::string_view text) {
+    }
+
+    void on_text(std::string_view text) {
         if (border && colour)
             map.set_border(map.border().with_ink(text));
         if (border && bright)
@@ -154,20 +152,15 @@ std::optional<ColourMap> Zx81Sidecars::colour_map(std::string_view doc) const {
             attr = attr.with_paper(text);
         if (paper && bright)
             attr = attr.with_paper_bright(text);
-    };
+    }
+};
 
-    if (!walk(doc, on_start, on_end, on_text))
-        return std::nullopt;
-    return map;
-}
-
-std::optional<CharSet> Zx81Sidecars::char_set(std::string_view doc) const {
-    TASTY_SEAT_BODY(Zx81Sidecars);
+struct CharDoc {
     CharSet set = CharSet::stock();
-    std::optional<GlyphSlot> entry;
-    std::optional<PixelLine> line;
+    std::optional<GlyphSlot> entry{};
+    std::optional<PixelLine> line{};
 
-    const auto on_start = [&](const xml::Tag& tag) {
+    void on_start(const xml::Tag& tag) {
         if (ieq(tag.name, "definition")) {
             entry.reset();
             line.reset();
@@ -176,15 +169,16 @@ std::optional<CharSet> Zx81Sidecars::char_set(std::string_view doc) const {
             entry = GlyphSlot::of_text(attr_text(tag.attrs, "code"));
         if (ieq(tag.name, "line"))
             line = PixelLine::of_text(attr_text(tag.attrs, "index"));
-    };
-    const auto on_end = [&](std::string_view name) {
+    }
+
+    void on_end(std::string_view name) {
         if (ieq(name, "line"))
             line.reset();
         if (ieq(name, "entry"))
             entry.reset();
-    };
+    }
 
-    const auto on_text = [&](std::string_view text) {
+    void on_text(std::string_view text) {
         if (!entry || !line)
             return;
         GlyphRow row{};
@@ -192,11 +186,25 @@ std::optional<CharSet> Zx81Sidecars::char_set(std::string_view doc) const {
             row = entry->inverse() ? read->inverted() : *read;
         set.set(*entry, *line, row);
         line.reset();
-    };
+    }
+};
 
-    if (!walk(doc, on_start, on_end, on_text))
+}
+
+std::optional<ColourMap> Zx81Sidecars::colour_map(std::string_view doc) const {
+    TASTY_SEAT_BODY(Zx81Sidecars);
+    ColourDoc parsed{};
+    if (!walk(doc, parsed))
         return std::nullopt;
-    return set;
+    return parsed.map;
+}
+
+std::optional<CharSet> Zx81Sidecars::char_set(std::string_view doc) const {
+    TASTY_SEAT_BODY(Zx81Sidecars);
+    CharDoc parsed{};
+    if (!walk(doc, parsed))
+        return std::nullopt;
+    return parsed.set;
 }
 
 std::optional<std::vector<std::uint8_t>> Zx81Sidecars::read_sibling_(

@@ -6,6 +6,7 @@
 #include <optional>
 #include <string_view>
 
+#include "cores/core_folders.h"
 #include "cores/n64/n64_db.h"
 #include "cores/n64/n64_db_tags.h"
 #include "infra/seat.h"
@@ -20,9 +21,9 @@ class N64DbReader {
 public:
     static constexpr std::size_t kChunkBytes = 8192;
 
-    N64DbReader(const svc::Vfs& vfs, std::string_view core_dir) noexcept
-        : vfs_(vfs),
-          core_dir_(core_dir) {}
+    N64DbReader(const svc::Vfs& vfs, std::string_view home) noexcept : vfs_(vfs) {
+        home_.assign(home);
+    }
 
     [[nodiscard]] std::optional<n64::DbMatch> scan(const n64::DbKey& key);
 
@@ -30,12 +31,12 @@ public:
 
 private:
     [[nodiscard]] std::optional<n64::DbMatch> scan_file_(
-        std::string_view name,
+        std::string_view path,
         const n64::DbKey& key
     );
 
     const svc::Vfs& vfs_;
-    std::string_view core_dir_;
+    FolderName home_{};
     infra::Tally long_lines_{};
     char buf_[kChunkBytes]{};
 };

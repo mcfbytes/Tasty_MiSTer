@@ -163,14 +163,14 @@ static_assert(
 static_assert(
     kThreeDoBootAssets[0].anchor == AssetAnchor::ImageDir
         && kThreeDoBootAssets[1].anchor == AssetAnchor::ImageParentDir
-        && kThreeDoBootAssets[2].anchor == AssetAnchor::Search,
+        && kThreeDoBootAssets[2].anchor == AssetAnchor::CoreHome,
     "3do.cpp:135-146: image dir, then its parent, then HomeDir()"
 );
 static_assert(
     kThreeDoBootAssets[2].name == std::string_view{"boot.rom"}
-        && kThreeDoBootAssets[2].subdir == std::string_view{"3DO"},
+        && kThreeDoBootAssets[2].subdir.empty(),
     "3do.cpp:141: the home-folder candidate is boot.rom, NOT "
-    "cd_bios.rom, and HomeDir() is games/<core name>"
+    "cd_bios.rom, in the session's own HomeDir()"
 );
 static_assert(
     kThreeDoBootAssets[3].dest == WideIoIndex{3} && kThreeDoBootAssets[4].dest == WideIoIndex{3},
@@ -206,6 +206,18 @@ static_assert(
     threedo_blank::kSaveBlank[0] == std::byte{0x01}
         && threedo_blank::kSaveBlank[6] == std::byte{0x02},
     "3do.cpp:199: the record opens 01 5A 5A 5A 5A 5A 02"
+);
+static_assert(
+    kThreeDoBlankSave.label == infra::ByteCount{7}
+        && svc::opens_with_label(
+            kThreeDoBlankSave,
+            std::span(threedo_blank::kSaveBlank).first<7>()
+        ),
+    "stock 0fd69ca, p3do_format_save: seven bytes say whether a save holds a volume"
+);
+static_assert(
+    kThreeDoBlankSave.volume == kThreeDoStaging.save->load_bytes,
+    "the volume a formatted save holds is the backup RAM the core loads"
 );
 static_assert(
     threedo_blank::kSaveBlank[40] == std::byte{'N'}

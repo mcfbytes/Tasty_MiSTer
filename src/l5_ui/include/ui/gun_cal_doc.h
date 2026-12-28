@@ -37,7 +37,7 @@ public:
     );
 
     GunCalDoc(GunCalDoc&&) noexcept;
-    GunCalDoc& operator=(GunCalDoc&&) noexcept;
+    GunCalDoc& operator=(GunCalDoc&&) = delete;
     ~GunCalDoc();
 
     [[nodiscard]] bool save(app::recents::UiWriteLane& writes) const;

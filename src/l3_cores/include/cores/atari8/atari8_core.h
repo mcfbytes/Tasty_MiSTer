@@ -29,7 +29,7 @@ public:
           mailbox_(MailboxCarriage::granted(h, mailbox)) {}
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt&) override { return {}; }
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire&, const CoreAdopt&) override { return {}; }
 
     proto::FileSize on_last_tx_bytes() const noexcept override {
         return tx_bytes_of(stream_.host());
@@ -41,7 +41,11 @@ private:
         return infra::OptRef<IStreamLoad>{stream_};
     }
 
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override {
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire&,
+        IoIndex slot,
+        const MountedPath& p
+    ) override {
         return stream_.host().mount(slot, p);
     }
 

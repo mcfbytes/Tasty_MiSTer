@@ -128,6 +128,19 @@ public:
         return std::string_view{bytes_.data(), bytes_.size()};
     }
 
+    [[nodiscard]] constexpr char32_t scalar() const noexcept {
+        constexpr char32_t kLeadMask = 0x7F;
+        constexpr char32_t kTailMask = 0x3F;
+        constexpr char32_t kOneTail = 6;
+        const std::string_view all = view();
+        const char32_t lead = static_cast<unsigned char>(all.front());
+
+        char32_t value = all.size() == 1 ? lead : lead & (kLeadMask >> all.size());
+        for (const char tail : all.substr(1))
+            value = (value << kOneTail) | (static_cast<unsigned char>(tail) & kTailMask);
+        return value;
+    }
+
     friend constexpr bool operator==(const Utf8Char& a, const Utf8Char& b) noexcept {
         return a.view() == b.view();
     }

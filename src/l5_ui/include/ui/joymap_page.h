@@ -16,8 +16,6 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/raw_monotonic_clock.h"
-#include "svc/input/input_service.h"
-#include "svc/input/mapping_wizard.h"
 #include "ui/page.h"
 #include "ui/joymap_blob.h"
 #include "ui/joymap_prompt.h"
@@ -115,8 +113,6 @@ public:
 
     app::CaptureToken arm_token() const noexcept { return token_; }
 
-    svc::input::MappingWizard wizard() const noexcept { return wizard_; }
-
 private:
     enum class RowRole : std::uint8_t { Line, Legend, Choice };
 
@@ -144,10 +140,7 @@ private:
     [[nodiscard]] bool test_axis_found_(svc::EvdevCode axis) const noexcept;
 
     void arm_next();
-    void rebegin();
     void disarm();
-
-    bool wizard_advance_into(svc::input::MappingWizard::Step want);
     void record(const JoyMapPrompt& p, const app::input::CaptureHit& hit);
 
     [[nodiscard]] bool taken_(const JoyMapPrompt& p, svc::EvdevCode code) const;
@@ -178,7 +171,6 @@ private:
 
     std::optional<app::input::CaptureHit> lock_;
 
-    svc::input::MappingWizard wizard_{};
     app::input::CaptureHitCell::Reader hit_reader_{};
     infra::Tally refusals_{};
 };

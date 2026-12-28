@@ -3,10 +3,9 @@
 
 #include <string>
 
-#include "cores/boot_asset.h"
 #include "cores/window_spot.h"
 #include "infra/prelude.h"
-#include "svc/search_policy.h"
+#include "svc/games_home.h"
 #include "svc/vfs.h"
 
 namespace mister::cores::x86 {
@@ -19,6 +18,7 @@ Ex<LoadPlan> X86BootLoader::plan(const LoadAsk& ask, const proto::StatusWord&) {
         p.rows[0] = TransferRow{.index = ask.index};
         return p;
     }
+    const std::string home = svc::find_games_dir(home_.view(), vfs_);
     for (std::size_t i = 0; i < kShadow.size(); ++i) {
         const UmaRow& u = kShadow[i];
         TransferRow r{
@@ -31,21 +31,17 @@ Ex<LoadPlan> X86BootLoader::plan(const LoadAsk& ask, const proto::StatusWord&) {
         if (u.rom.empty()) {
             r.extent = u.bytes;
         } else {
-            std::string rel{home_};
-            rel += '/';
-            rel.append(u.rom);
-            auto found = vfs_.resolve(rel, svc::SearchPolicy{kCoreHomeDir, true});
+            auto found = vfs_.find_in({.dir = home, .name = u.rom});
             if (!found)
                 continue;
-            paths_[i] = std::move(*found);
-            auto f = vfs_.open(paths_[i], svc::OpenMode::ReadWhole);
+            auto f = vfs_.open(*found, svc::OpenMode::ReadWhole);
             const auto size = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
             if (!size || size->empty())
                 continue;
-            r.source = paths_[i];
+            r.source = std::move(*found);
             r.set_file_extent(*size, *size);
         }
-        p.rows[p.count++] = r;
+        p.rows[p.count++] = std::move(r);
     }
     return p;
 }

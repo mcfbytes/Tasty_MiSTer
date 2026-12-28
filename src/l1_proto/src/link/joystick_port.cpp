@@ -29,7 +29,7 @@ Ex<void> JoystickPort::push_digital(
     if (auto e = pads.digital(opcode, map); !e)
         return e;
 
-    if (!wire_.suppress_analog_followup && wire_.joy_transl == 1 && new_dir) {
+    if (wire_.translates() && new_dir) {
         const std::uint8_t x = map.any(kJoyLeft) ? 0x80 : (map.any(kJoyRight) ? 0x7F : 0);
         const std::uint8_t y = map.any(kJoyUp) ? 0x80 : (map.any(kJoyDown) ? 0x7F : 0);
         return push_analog_l(pads, stick_index(player), StickPos{x, y});
@@ -54,11 +54,6 @@ Ex<void> JoystickPort::push_analog_l(ILinkPadEncoder& pads, AnalogIndex index, S
     return push_analog(pads, UioOp::Astick, index, pos);
 }
 
-Ex<void> JoystickPort::push_analog_r(ILinkPadEncoder& pads, AnalogIndex index, StickPos pos) {
-
-    return push_analog(pads, UioOp::Astick2, index, pos);
-}
-
 Ex<void> JoystickPort::push_stick(
     ILinkPadEncoder& pads,
     PlayerIndex player,
@@ -70,22 +65,17 @@ Ex<void> JoystickPort::push_stick(
     return push_analog(pads, stick_opcode(side), stick_index(player), pos);
 }
 
-Ex<void> JoystickPort::push_paddle(ILinkPadEncoder& pads, PlayerIndex player, std::uint8_t value) {
+Ex<void> JoystickPort::push_paddle(ILinkPadEncoder& pads, PlayerIndex player, PaddlePos pos) {
     if (!prev_.find(player))
         return bad_player(player, ERR_SITE());
-    return push_analog(pads, UioOp::Astick, paddle_index(player), StickPos{value, 0});
+    return push_analog(pads, UioOp::Astick, paddle_index(player), pos.stick());
 }
 
-Ex<void> JoystickPort::push_spinner(ILinkPadEncoder& pads, PlayerIndex player, std::int8_t delta) {
+Ex<void> JoystickPort::push_spinner(ILinkPadEncoder& pads, PlayerIndex player, SpinnerDelta step) {
     if (!prev_.find(player))
         return bad_player(player, ERR_SITE());
 
-    return push_analog(
-        pads,
-        UioOp::Astick,
-        spinner_index(player),
-        StickPos{static_cast<std::uint8_t>(delta), 0}
-    );
+    return push_analog(pads, UioOp::Astick, spinner_index(player), step.stick());
 }
 
 Ex<bool> JoystickPort::submit(ILinkPadEncoder& pads, PlayerIndex player, PadMasks masks) {
@@ -115,26 +105,6 @@ Ex<bool> JoystickPort::release(ILinkPadEncoder& pads, PlayerIndex player, JoyMas
         return std::unexpected(e.error());
     }
     return true;
-}
-
-Ex<std::uint8_t> JoystickPort::paddle_scale(std::int32_t raw, std::int32_t min, std::int32_t max) {
-
-    if (max == min) {
-        return std::unexpected(
-            Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(min)}
-        );
-    }
-    std::int32_t value = raw;
-    if (value < min)
-        value = min;
-    else if (value > max)
-        value = max;
-
-    const std::int64_t num = std::int64_t{value - min} * 255;
-    const std::int64_t den = std::int64_t{max} - min;
-    const std::int64_t scaled = num / den;
-
-    return static_cast<std::uint8_t>(scaled);
 }
 
 }

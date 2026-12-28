@@ -3,12 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 
 #include "cores/stream_load.h"
+#include "cores/stream_load_end.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/image_bracket.h"
@@ -23,6 +22,7 @@ class StreamLoadBracket {
 
 public:
     [[nodiscard]] static Ex<StreamLoadBracket> open(
+        proto::link::Wire& wire,
         IStreamLoad& core,
         proto::IImageSink& sink,
         const StreamAsk& ask,
@@ -30,23 +30,24 @@ public:
         std::uint32_t length = 0
     );
 
-    StreamLoadBracket(StreamLoadBracket&& o) noexcept;
+    StreamLoadBracket(StreamLoadBracket&& o) noexcept = default;
     StreamLoadBracket& operator=(StreamLoadBracket&&) = delete;
     StreamLoadBracket(const StreamLoadBracket&) = delete;
     StreamLoadBracket& operator=(const StreamLoadBracket&) = delete;
-    ~StreamLoadBracket();
 
     [[nodiscard]] Ex<std::span<const std::uint8_t>> write_taken(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> piece
     );
 
-    [[nodiscard]] Ex<void> close(
-        infra::OptRef<IStreamLoad> live,
+    [[nodiscard]] StreamLoadEnd close(
+        proto::link::Wire& wire,
+        proto::IImageSink& sink,
         proto::FileSize bytes,
         svc::Crc32 crc
-    );
+    ) noexcept;
 
-    void cut(infra::OptRef<IStreamLoad> live) noexcept;
+    [[nodiscard]] StreamLoadEnd cut(proto::link::Wire& wire, proto::IImageSink& sink) noexcept;
 
     [[nodiscard]] StreamLoadKind kind() const noexcept { return kind_; }
 
@@ -60,11 +61,9 @@ private:
           kind_(kind),
           bracket_(std::move(b)) {}
 
-    void cut_() noexcept;
-
     proto::FioIndexByte index_;
     StreamLoadKind kind_;
-    std::optional<proto::ImageBracket> bracket_;
+    proto::ImageBracket bracket_;
 };
 
 }

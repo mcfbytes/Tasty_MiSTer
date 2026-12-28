@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "svc/image_field.h"
+#include "svc/payload_window_image.h"
 
 namespace mister::svc {
 namespace {
@@ -22,6 +23,15 @@ constexpr std::array kMagic{std::byte{'2'}, std::byte{'I'}, std::byte{'M'}, std:
 
 constexpr proto::FileSize kHeaderBytes{64};
 constexpr proto::BlockSize kProDosBlock{512};
+
+struct Flags {
+    std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr bool locked() const noexcept {
+        constexpr std::uint32_t kLocked = 0x8000'0000;
+        return (v & kLocked) != 0;
+    }
+};
 
 }
 
@@ -36,6 +46,7 @@ std::optional<TwoMgImage::Header> TwoMgImage::Header::parse(
         return std::nullopt;
     constexpr proto::FileOffset kLengthAt{8};
     constexpr proto::FileOffset kFormatAt{12};
+    constexpr proto::FileOffset kFlagsAt{16};
     constexpr proto::FileOffset kBlocksAt{20};
     constexpr proto::FileOffset kOffsetAt{24};
     constexpr proto::FileOffset kDataAt{28};
@@ -43,6 +54,7 @@ std::optional<TwoMgImage::Header> TwoMgImage::Header::parse(
         kLengthAt
     };
     constexpr ImageField<Order, std::uint32_t, std::endian::little> kFormatField{kFormatAt};
+    constexpr ImageField<Flags, std::uint32_t, std::endian::little> kFlagsField{kFlagsAt};
     constexpr ImageField<proto::BlockCount, std::uint32_t, std::endian::little> kBlocksField{
         kBlocksAt
     };
@@ -61,32 +73,25 @@ std::optional<TwoMgImage::Header> TwoMgImage::Header::parse(
     return Header{
         .order = kFormatField.read(head),
         .payload = proto::kFileStart + offset,
-        .declared = data
+        .declared = data,
+        .locked = kFlagsField.read(head).locked()
     };
 }
 
-Ex<std::unique_ptr<IDiskImage>> TwoMgImage::open(
-    std::unique_ptr<IDiskImage> file,
-    PayloadReach reach
-) {
+Ex<std::unique_ptr<IDiskImage>> TwoMgImage::open(std::unique_ptr<IDiskImage> file) {
     TASTY_SEAT_BODY(TwoMgImage);
     std::array<std::byte, kHeaderBytes.file_word<std::size_t>()> head{};
     auto got = file->read_at(proto::kFileStart, head);
     if (!got)
         return std::unexpected(got.error());
-    const proto::FileSize size = file->size();
     const std::optional<Header> h = Header::parse(
         got->first_in(std::span<const std::byte>(head)),
-        size
+        file->size()
     );
     if (!h)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-
-    const proto::FileSize past = h->payload.remaining_in(size);
-    const proto::FileSize extent = reach == PayloadReach::Declared ? h->declared
-                                                                   : (past.empty() ? size : past);
     return std::unique_ptr<IDiskImage>{
-        std::make_unique<PayloadWindowImage>(std::move(file), h->payload, extent)
+        std::make_unique<PayloadWindowImage>(std::move(file), h->payload, h->declared)
     };
 }
 

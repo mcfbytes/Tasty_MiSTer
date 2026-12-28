@@ -2,6 +2,7 @@
 #include "svc/alt_ini_index.h"
 
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,39 +21,45 @@ inline constexpr std::string_view kMainIni = "MiSTer.ini";
 inline constexpr std::size_t kAltLabelBytes = 5;
 inline constexpr std::size_t kAltLabelPad = 4;
 
+[[nodiscard]] bool fits(std::string_view path) noexcept {
+    return path.size() <= IniFileName::kCapacity;
+}
+
+void fill(std::span<IniFileName> slots, std::vector<std::string> names) {
+    std::ranges::sort(names, [](std::string_view a, std::string_view b) {
+        return infra::icompare(a, b) < 0;
+    });
+    for (const auto& [slot, name] : std::views::zip(slots, names))
+        (void)slot.assign(name);
+}
+
 }
 
 AltIniIndex AltIniIndex::scan(std::span<const std::string> root_dirents) {
     AltIniIndex idx;
-
-    std::size_t found = 0;
+    std::vector<std::string> alts;
     for (const std::string& d : root_dirents) {
-        if (found >= kMaxAltInis)
-            break;
 
-        if (infra::icompare_n(d, kAltStem, infra::ByteCount{kAltStem.size()}) != 0)
+        if (!infra::istarts_with(d, kAltStem) || !infra::iends_with(d, kAltSuffix) || !fits(d))
             continue;
-        if (!infra::ieq(std::string_view{d}.substr(d.size() - kAltSuffix.size()), kAltSuffix)) {
-            continue;
-        }
-
-        (void)idx.names_[found].assign(d);
-        ++found;
+        alts.push_back(d);
     }
-
-    for (std::size_t i = 1; i < kMaxAltInis; ++i) {
-        for (std::size_t j = 1; j < kMaxAltInis; ++j) {
-            const bool prev_empty = idx.names_[j - 1].empty();
-            const bool cur_empty = idx.names_[j].empty();
-            const bool swap_them = (prev_empty && !cur_empty)
-                || (!prev_empty
-                    && !cur_empty
-                    && infra::icompare(idx.names_[j - 1].view(), idx.names_[j].view()) > 0);
-            if (swap_them)
-                std::swap(idx.names_[j - 1], idx.names_[j]);
-        }
-    }
+    fill(std::span{idx.names_}.first(kRootAlts), std::move(alts));
     return idx;
+}
+
+void AltIniIndex::add_folder(std::span<const DirEntry> entries) {
+    std::vector<std::string> paths;
+    for (const DirEntry& e : entries) {
+        if (e.is_dir || e.name.starts_with('.') || !infra::iends_with(e.name, kAltSuffix))
+            continue;
+        std::string path{kIniFolder};
+        path += '/';
+        path += e.name;
+        if (fits(path))
+            paths.push_back(std::move(path));
+    }
+    fill(std::span{names_}.subspan(kRootAlts), std::move(paths));
 }
 
 AltIniIndex AltIniIndex::from_scan(std::span<const DirEntry> entries) {
@@ -88,42 +95,36 @@ std::string_view AltIniIndex::name_for(IniChoice c) const noexcept {
 }
 
 std::string AltIniIndex::label_for(IniChoice c) const {
-
     if (c == IniChoice::Main)
         return "Main";
-    const std::string_view name = name_for(c);
-    if (name.empty())
+    std::string_view name = ini_short_name(name_for(c));
+    if (name_for(c).empty())
         return " -- ";
+    if (name.starts_with('_'))
+        name.remove_prefix(1);
 
-    char label[kAltLabelBytes + 1] = {};
-    const std::string_view tail = name.substr(kAltStem.size());
-    const std::size_t n = std::min<std::size_t>(tail.size(), kAltLabelBytes);
-    for (std::size_t k = 0; k < n; ++k)
-        label[k] = tail[k];
-
-    for (std::size_t k = n; k-- > 0;) {
-        if (label[k] == '.') {
-            label[k] = '\0';
-            break;
-        }
-    }
-
-    const std::string_view stem{label};
-    if (infra::ieq(stem, "alt"))
+    name = name.substr(0, kAltLabelBytes);
+    if (infra::ieq(name, "alt"))
         return "Alt1";
-    if (infra::ieq(stem, "alt_1"))
+    if (infra::ieq(name, "alt_1"))
         return "Alt1";
-    if (infra::ieq(stem, "alt_2"))
+    if (infra::ieq(name, "alt_2"))
         return "Alt2";
-    if (infra::ieq(stem, "alt_3"))
+    if (infra::ieq(name, "alt_3"))
         return "Alt3";
 
-    for (std::size_t k = 0; k < kAltLabelPad; ++k) {
-        if (label[k] == '\0')
-            label[k] = ' ';
-    }
-    label[kAltLabelPad] = '\0';
-    return std::string{label};
+    std::string label{name.substr(0, kAltLabelPad)};
+    label.resize(kAltLabelPad, ' ');
+    return label;
+}
+
+std::string_view AltIniIndex::display_name(IniChoice c) const noexcept {
+    if (c == IniChoice::Main)
+        return "Main";
+    std::string_view name = ini_short_name(name_for(c));
+    if (name.starts_with('_'))
+        name.remove_prefix(1);
+    return name;
 }
 
 }

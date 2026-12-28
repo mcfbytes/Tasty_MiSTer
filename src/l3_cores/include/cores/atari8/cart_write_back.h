@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "cores/atari8/atari8_address.h"
 #include "cores/atari8/cart_flash.h"
 #include "cores/atari8/cart_match.h"
 #include "cores/atari8/cart_selects.h"
 #include "cores/atari8/cart_slot.h"
+#include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "infra/seat.h"
 #include "proto/mailbox_act.h"
@@ -58,11 +59,25 @@ public:
 
     void begin_core() noexcept;
 
+    void reset() noexcept;
+
     void hold(CartSlot slot, Held held) noexcept;
 
     void drop(CartSlot slot) noexcept;
 
+    void deselect() noexcept;
+
     [[nodiscard]] CartSelects selects() const noexcept;
+
+    void ask_boot(CartSlot slot) noexcept;
+
+    [[nodiscard]] bool take_boot() noexcept;
+
+    [[nodiscard]] bool take_saved() noexcept;
+
+    [[nodiscard]] bool busy() const noexcept;
+
+    [[nodiscard]] bool saving() const noexcept;
 
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes, NotBefore now) noexcept;
     void settled(const proto::MailboxResult& result, ActBytes bytes, NotBefore now) noexcept;
@@ -73,36 +88,60 @@ public:
     static constexpr std::chrono::milliseconds kAutosaveQuiet{2000};
 
 private:
-    struct Save {
-        CartSlot slot = CartSlot::First;
-        proto::FileOffset at{};
-        proto::FileOffset end{};
-        Atari8Address memory{};
-        bool car = false;
-        CarChecksum sum{};
+    struct Bay {
+        std::optional<Held> held{};
+        bool selected = false;
+        bool written = false;
     };
 
-    [[nodiscard]] static proto::MailboxActLen piece_len(const Save& s) noexcept;
-    [[nodiscard]] std::optional<Held>& held_(CartSlot slot) noexcept;
-    [[nodiscard]] bool holds_any_() const noexcept;
+    struct Stretch {
+        Atari8Address from{};
+        proto::FileSize want{};
+        std::vector<std::byte> bytes{};
+
+        [[nodiscard]] static Stretch of(Atari8Address from, proto::FileSize want);
+        [[nodiscard]] proto::FileSize home() const noexcept;
+
+        [[nodiscard]] bool whole() const noexcept { return home() >= want; }
+
+        [[nodiscard]] infra::ByteCount next_length() const noexcept;
+        [[nodiscard]] proto::MailboxAct next_read() const noexcept;
+        void take(std::span<const std::byte> act_bytes);
+    };
+
+    struct Save {
+        CartSlot slot = CartSlot::First;
+        std::unique_ptr<svc::IFile> file{};
+        proto::FileOffset at{};
+        bool car = false;
+        bool announce = false;
+        Stretch image{};
+    };
+
+    [[nodiscard]] Bay& bay_(CartSlot slot) noexcept;
+    [[nodiscard]] bool moving_now_() const noexcept;
+    [[nodiscard]] bool polls_() const noexcept;
+    void polled_(CartFlash flash, NotBefore now) noexcept;
     void read_flash_(CartFlash flash, NotBefore now) noexcept;
     [[nodiscard]] std::optional<Save> save_of_(CartSlot slot) noexcept;
-    void saved_(std::span<const std::byte> piece) noexcept;
-    [[nodiscard]] proto::MailboxAct move_act_(ActBytes bytes) const noexcept;
-    [[nodiscard]] proto::MailboxAct save_act_() const noexcept;
 
-    std::optional<Held> first_{};
-    std::optional<Held> second_{};
+    [[nodiscard]] bool write_save_() noexcept;
+    void end_save_() noexcept;
+    void refused_() noexcept;
+    [[nodiscard]] proto::MailboxAct move_act_(ActBytes bytes) const noexcept;
+
+    Bay first_{};
+    Bay second_{};
     Phase phase_ = Phase::Idle;
     NotBefore next_poll_{};
-
-    bool dirty_ = false;
-    bool dirty_second_ = false;
     NotBefore quiet_at_{};
+    std::optional<CartSlot> boot_asked_{};
+    bool boot_owed_ = false;
+    bool saved_owed_ = false;
 
     CartSlot moving_ = CartSlot::First;
+    Stretch eeprom_{};
     proto::FileSize moved_{};
-    std::array<std::byte, proto::kMailboxActBytes> piece_{};
     std::optional<Save> save_{};
 };
 

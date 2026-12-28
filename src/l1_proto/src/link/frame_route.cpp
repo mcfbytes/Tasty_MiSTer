@@ -20,12 +20,18 @@ void FrameRoute::unbind() noexcept {
     lane_.reset();
 }
 
-ILinkFrame& FrameRoute::frame() noexcept {
+ILinkFrame& FrameRoute::frame(ILinkFrame& on_link) noexcept {
     TASTY_SEAT_BODY(FrameRoute);
-    spi_.abandon();
     if (off_link())
         return *lane_;
-    return spi_;
+    return on_link;
+}
+
+infra::OptRef<ILinkFrame> FrameRoute::lane() noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    if (off_link())
+        return infra::OptRef<ILinkFrame>{*lane_};
+    return {};
 }
 
 void FrameRoute::settle(bool park_asked) noexcept {

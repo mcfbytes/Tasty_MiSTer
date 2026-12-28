@@ -20,7 +20,7 @@ std::unique_ptr<Core> make_n64(const CoreProfile& p, const CoreGrant& g) {
 std::unique_ptr<ILoader> make_n64_loader(const LoaderContext& ctx) {
     return std::make_unique<n64::N64Loader>(
         ctx.vfs,
-        ctx.profile.name,
+        ctx.folders.or_of(ctx.profile),
         ctx.turbo,
         ctx.memo,
         ctx.status_cell
@@ -41,7 +41,7 @@ static_assert(
 );
 static_assert(
     kN64.name.size() <= n64dd::kCoreDirChars,
-    "the RAM save's directory is the profile's name: a name that does not fit fails boot"
+    "the RAM save's directory is the profile's name, which must not be cut"
 );
 static_assert(
     kN64.services[0].round_claim == RoundClaim::Always,

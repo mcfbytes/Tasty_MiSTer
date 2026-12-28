@@ -28,7 +28,10 @@ public:
 
     cd::CdDrive& drive() noexcept { return drive_; }
 
-    [[nodiscard]] MountState mount_disc(std::string_view path) override;
+    [[nodiscard]] Ex<MountState> mount_disc(
+        proto::link::Wire& wire,
+        std::string_view path
+    ) override;
 
     void set_region(proto::RegionCode region) override {
         TASTY_SEAT_BODY(NeoGeoCore);
@@ -40,28 +43,35 @@ public:
         return drive_.deferred_reset();
     }
 
-    [[nodiscard]] Ex<void> stage_disc_payload(const proto::LinkOp::StageDiscPayload& op) override {
+    [[nodiscard]] Ex<void> stage_disc_payload(
+        proto::link::Wire& wire,
+        const proto::LinkOp::StageDiscPayload& op
+    ) override {
         TASTY_SEAT_BODY(NeoGeoCore);
-        return drive_.stage_disc_payload(op, image_sink());
+        return drive_.stage_disc_payload(wire, op, host().bulk);
     }
 
-    void service_command_edge() noexcept override {
+    void service_command_edge(proto::link::Wire& wire) noexcept override {
         TASTY_SEAT_BODY(NeoGeoCore);
-        drive_.service_command_edge(image_sink());
+        drive_.service_command_edge(wire, host().bulk);
     }
 
-    void service_tick() noexcept override {
+    void service_tick(proto::link::Wire& wire) noexcept override {
         TASTY_SEAT_BODY(NeoGeoCore);
-        drive_.service_tick(image_sink());
+        drive_.service_tick(wire, host().bulk);
     }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
-    void do_retire() noexcept override { drive_.retire(); }
+    void do_retire(proto::link::Wire& wire) noexcept override { drive_.retire(wire); }
 
     [[nodiscard]] Ex<void> do_reset() override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<IStagingCore> on_staging_core() noexcept override {
         return infra::OptRef<IStagingCore>{*this};

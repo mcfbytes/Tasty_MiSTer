@@ -10,6 +10,7 @@
 #include "app/event.h"
 #include "app/link_tx_channel.h"
 #include "app/mirror_fill.h"
+#include "app/mount_ask.h"
 #include "app/owner_tally.h"
 #include "app/path_text.h"
 #include "app/slot_occupancy.h"
@@ -43,19 +44,6 @@ class MountQueue {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    struct MountAsk {
-        UiRequest::Kind which = UiRequest::Kind::MountImage;
-        proto::IoIndex index{};
-        PathText path{};
-        CorrelationTag tag{};
-        std::optional<proto::FioIndexByte> index_word{};
-
-        enum class Servant : std::uint8_t { None, Image, Control };
-        Servant servant = Servant::None;
-
-        SlotSource source = SlotSource::User;
-    };
-
     class Host {
     public:
         [[nodiscard]] virtual cores::ILadderHost& ladder_host() noexcept = 0;
@@ -69,6 +57,8 @@ public:
         virtual void launch_content(const ContentRequest& cr) = 0;
 
         virtual void mount_settled(const MountAsk&, bool) {}
+
+        [[nodiscard]] virtual bool mount_on_servant(const MountAsk&) { return false; }
 
         [[nodiscard]] virtual bool content_tx_live() const noexcept { return false; }
 
@@ -97,6 +87,8 @@ public:
         infra::Tally mirror_fills{};
         infra::Tally mirror_fills_refused{};
         infra::Tally mirror_fills_skipped{};
+
+        infra::Tally caps_unread{};
     };
 
     struct Wiring {
@@ -154,7 +146,7 @@ public:
 
     [[nodiscard]] std::string_view mounted_path(proto::SlotIndex slot) const noexcept {
         const auto held = mounted_.find(slot);
-        return held ? held->view() : std::string_view{};
+        return held ? held->path.view() : std::string_view{};
     }
 
     [[nodiscard]] bool announced(proto::SlotIndex slot) const noexcept {
@@ -173,6 +165,8 @@ private:
 
     void arm_ladder_(Host& host, const MountAsk& ask, const cores::CoreFactory& row);
     void arm_plain_mount_(Host& host, const MountAsk& ask);
+
+    void arm_servant_mount_(Host& host, const MountAsk& ask);
     void arm_start_mount_(Host& host, const MountAsk& ask);
 
     [[nodiscard]] std::optional<proto::FioIndexByte> pick_index_word_(
@@ -190,6 +184,13 @@ private:
     void advance_unmount_(Host& host, proto::SlotIndex slot);
     void advance_detach_(Host& host, proto::SlotIndex slot);
     void advance_attach_(Host& host, proto::SlotIndex slot);
+
+    [[nodiscard]] std::optional<proto::WideIoIndex> caps_word_(const SaveMount& m);
+
+    [[nodiscard]] bool order_savestates_(Host& host, SaveMount& m);
+    [[nodiscard]] std::string_view savestate_name_(const SaveMount& m) const;
+
+    [[nodiscard]] bool savestates_home_(Host& host, const SaveMount& m);
 
     void begin_mirror_(SaveMount& m);
 
@@ -231,6 +232,7 @@ private:
         enum class Step : std::uint8_t {
             Unmount,
             Act,
+            SaveStates,
             Mirror,
             Announce,
             ClassHalf,
@@ -243,6 +245,7 @@ private:
         MountAsk ask{};
         Step step = first_step(ask);
         proto::ActKey gen{};
+        proto::ActKey savestate_gen{};
         proto::FileSize bytes{};
         os::Deadline due{os::Deadline::immediate()};
 
@@ -254,11 +257,24 @@ private:
         bool class_follows = false;
 
         std::optional<MirrorFill> fill{};
+
+        std::optional<proto::WideIoIndex> caps_word{};
+
+        [[nodiscard]] std::optional<proto::WideIoIndex> index_word() const noexcept {
+            if (caps_word || !ask.index_word)
+                return caps_word;
+            return proto::WideIoIndex::of(*ask.index_word);
+        }
     };
 
     std::optional<SaveMount> save_mount_;
 
-    infra::IndexedArray<PathText, proto::kAnnounceableSlots, proto::SlotIndex> mounted_{};
+    struct SlotImage {
+        PathText path{};
+        bool opened = false;
+    };
+
+    infra::IndexedArray<SlotImage, proto::kAnnounceableSlots, proto::SlotIndex> mounted_{};
 
     proto::BlockSlotMask announced_{};
 

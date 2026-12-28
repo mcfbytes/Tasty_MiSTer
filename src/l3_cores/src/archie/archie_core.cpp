@@ -12,6 +12,7 @@
 #include "proto/disk_protocol.h"
 #include "proto/link/core_session.h"
 #include "proto/link/link.h"
+#include "proto/link/wire.h"
 #include "proto/status_edit.h"
 
 namespace mister::cores::archie {
@@ -24,8 +25,9 @@ constexpr std::string_view kNoDisk = "* no disk *";
 
 ArchieCore::ArchieCore(const CoreProfile& p, const HostServices& h) : Core(p, h) {}
 
-Ex<void> ArchieCore::do_adopt(const CoreAdopt& a) {
+Ex<void> ArchieCore::do_adopt(proto::link::Wire&, const CoreAdopt& a) {
     session_ = infra::OptRef<proto::link::CoreSession>{a.session};
+    hdd_asked_ = {};
     return {};
 }
 
@@ -33,15 +35,29 @@ infra::OptRef<IDiskPort> ArchieCore::ide_port_() const noexcept {
     return host().disk[proto::DiskProtocol::Ide];
 }
 
-void ArchieCore::service_kick() noexcept {
+void ArchieCore::service_kick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(ArchieCore);
     if (const auto port = ide_port_()) {
-        proto::link::Link link{host().link};
+        proto::link::Link link{wire.port()};
         port->service_rt(link, ide::kOneChannelIdePoll);
+        answer_hard_disks_(*port);
     }
 }
 
-Ex<void> ArchieCore::on_mount(IoIndex slot, const MountedPath& p) {
+void ArchieCore::answer_hard_disks_(IDiskPort& port) noexcept {
+    for (const proto::DiskUnit unit : {kHdd0Unit, kHdd1Unit}) {
+        if (!hdd_asked_.contains(unit))
+            continue;
+        const MountState answer = port.bind_answer(unit);
+        if (answer == MountState::Pending)
+            continue;
+        hdd_asked_ = hdd_asked_.without(unit);
+        if (answer == MountState::Failed)
+            infra::at_index(cfg_.hdd_img, unit) = {};
+    }
+}
+
+Ex<void> ArchieCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
     if (slot == kRomSlot) {
         (void)cfg_.rom_img.assign(p.path);
         return {};
@@ -51,9 +67,12 @@ Ex<void> ArchieCore::on_mount(IoIndex slot, const MountedPath& p) {
         return {};
     }
     if (slot == kHdd0Slot || slot == kHdd1Slot) {
-        (void)cfg_.hdd_img[slot == kHdd0Slot ? 0 : 1].assign(p.path);
-        if (const auto port = ide_port_())
-            port->order_bind(slot == kHdd0Slot ? kHdd0Unit : kHdd1Unit, p.path);
+        const proto::DiskUnit unit = slot == kHdd0Slot ? kHdd0Unit : kHdd1Unit;
+        (void)infra::at_index(cfg_.hdd_img, unit).assign(p.path);
+        if (const auto port = ide_port_()) {
+            port->order_bind(unit, p.path);
+            hdd_asked_ = p.path.empty() ? hdd_asked_.without(unit) : hdd_asked_.with(unit);
+        }
         return {};
     }
     return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
@@ -133,7 +152,11 @@ OptionRowView ArchieCore::option_view(proto::OptionRowIndex index) noexcept {
     return {};
 }
 
-Ex<void> ArchieCore::set_option(proto::OptionRowIndex index, proto::FieldValue choice) {
+Ex<void> ArchieCore::set_option(
+    proto::link::Wire& wire,
+    proto::OptionRowIndex index,
+    proto::FieldValue choice
+) {
     TASTY_SEAT_BODY(ArchieCore);
     const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{profile().option_rows};
     const auto found = rows.find(index);
@@ -152,7 +175,7 @@ Ex<void> ArchieCore::set_option(proto::OptionRowIndex index, proto::FieldValue c
     if (!session_ || cycle == nullptr || !choice.within(cycle->choice_count())) {
         return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
     }
-    return session_->apply(proto::StatusEdit::field(cycle->bits, choice));
+    return session_->apply(wire, proto::StatusEdit::field(cycle->bits, choice));
 }
 
 SystemCtrl ArchieCore::live_ctrl_() const noexcept {
@@ -165,7 +188,7 @@ SystemCtrl ArchieCore::live_ctrl_() const noexcept {
     return ctrl;
 }
 
-Ex<void> ArchieCore::apply(ConfigBlob value) {
+Ex<void> ArchieCore::apply(proto::link::Wire& wire, ConfigBlob value) {
     TASTY_SEAT_BODY(ArchieCore);
     ArchieConfig next{};
     if (!value.bytes.empty()) {
@@ -182,7 +205,7 @@ Ex<void> ArchieCore::apply(ConfigBlob value) {
     proto::StatusEdit edit{};
     for (const SystemCtrl::Home& h : SystemCtrl::kHomes)
         edit = edit.then(proto::StatusEdit::field(h.status, cfg_.system_ctrl.get(h)));
-    return session_->apply(edit);
+    return session_->apply(wire, edit);
 }
 
 std::span<const std::byte> ArchieCore::value(std::span<std::byte> dst) const noexcept {

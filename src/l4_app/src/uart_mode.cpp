@@ -157,10 +157,6 @@ void UartModeController::latch_(BaudSpaceState& s, cores::BaudRate baud) const n
     s.latched = BaudSpaceState::Slot::of(at);
 }
 
-std::span<const cores::BaudRate> UartModeController::baud_table(BaudSpace s) const {
-    return offered_(space_of_(s));
-}
-
 void UartModeController::validate_baud(UartMode m, cores::BaudRate baud) {
     latch_(space_of_(uart_mode_facts(m).space), baud);
 }

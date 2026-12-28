@@ -11,15 +11,19 @@
 #include "app/info_sink.h"
 #include "app/rbf_resolve.h"
 #include "app/session_identity.h"
+#include "infra/ascii.h"
+#include "infra/fixed_str.h"
 #include "infra/byte_view.h"
 #include "infra/message_sum.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/conf_str.h"
+#include "proto/mgl_option.h"
 #include "svc/card_dirs.h"
-#include "svc/search_policy.h"
+#include "svc/games_home.h"
 #include "svc/xml_scan.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -45,14 +49,20 @@ struct RbfName {
 }
 
 std::string games_home(const svc::Vfs& vfs, std::string_view dir) {
-    const svc::SearchPolicy prefixed{svc::search::kPrefixed, true};
-    if (auto p = vfs.resolve(dir, prefixed); p && vfs.probe().dir_exists(*p))
-        return *p;
-    std::string games{svc::kGamesPrefix};
-    games.append(dir);
-    if (auto p = vfs.resolve(games, prefixed); p && vfs.probe().dir_exists(*p))
-        return *p;
-    return games;
+    std::string home = svc::find_games_dir(dir, vfs);
+    if (home.empty())
+        home.append(svc::kGamesPrefix).append(dir);
+    return home;
+}
+
+[[nodiscard]] FixedStr<64, StrFit::Clip> record_safe(std::string_view label) {
+    std::string safe{label};
+    for (char& c : safe)
+        if (c == '"' || c == '\\' || infra::ascii_control(c))
+            c = '_';
+    FixedStr<64, StrFit::Clip> out{};
+    (void)out.assign(safe);
+    return out;
 }
 
 struct IsFileItem {
@@ -73,6 +83,7 @@ MglPump::MglPump(const svc::Vfs& vfs, const os::IClock& clock, Wiring wiring) no
     : vfs_(vfs),
       identity_(wiring.identity),
       conf_cell_(wiring.conf),
+      manifest_(wiring.manifest),
       names_(wiring.names),
       clock_(clock),
       info_(wiring.info),
@@ -82,7 +93,24 @@ MglPump::MglPump(const svc::Vfs& vfs, const os::IClock& clock, Wiring wiring) no
           MglPlayer::Wiring{.link_tx = wiring.link_tx, .asks = wiring.asks, .names = wiring.names}
       ) {}
 
+void MglPump::bind_games_paths_() {
+    for (MglItemNo i{}; i.below(player_.count()); i = i.next()) {
+        const auto load = load_of(player_.item(i));
+        if (!load || !load->from_games)
+            continue;
+
+        const std::string_view rel = infra::trim_start_matches(load->path.view(), "/");
+        const std::size_t cut = std::min(rel.find('/'), rel.size());
+        std::string home = games_home(vfs_, rel.substr(0, cut));
+        if (!home.starts_with('/'))
+            home = std::string{vfs_.root_path()} + "/" + home;
+        home.append(rel.substr(cut));
+        player_.set_games_path(i, home);
+    }
+}
+
 void MglPump::bind_homes() {
+    bind_games_paths_();
     const std::optional<SessionIdentity> id = identity_.copy();
     bool bound = id.has_value();
     if (id) {
@@ -180,14 +208,19 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
 
     if (state_ == State::Playing) {
         outcomes_.settle(Errc::cancelled);
-        abandon(InfoId::CoreLoadFailed, Errc::negotiation);
-        return;
+        if (!playing_manifest_) {
+            abandon(InfoId::CoreLoadFailed, Errc::negotiation);
+            return;
+        }
+        abandon(InfoId::None, Errc::cancelled);
     }
     if (state_ == State::Idle)
         drop_answer_();
 
-    if (!load_tag_ || tag != load_tag_)
+    if (!load_tag_ || tag != load_tag_) {
+        mount_manifest_(mgl_capable);
         return;
+    }
     load_tag_ = kUncaused;
     if (state_ != State::AwaitingCore)
         return;
@@ -197,6 +230,7 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
         abandon(InfoId::None, Errc::negotiation);
         return;
     }
+    playing_manifest_ = false;
 
     if (!armed_doc_) {
         player_.parse(infra::as_text(doc_len_.first_in(std::span<const char>(doc_))), true);
@@ -216,6 +250,7 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
     bind_homes();
     player_.set_scope(sample_scope());
     latch_remember_();
+    check_options_(player_.scope());
     if (player_.count() == 0) {
 
         enter(State::Idle);
@@ -235,12 +270,64 @@ void MglPump::on_core_loaded(CorrelationTag tag, bool mgl_capable) {
     stats_.armed.add();
 }
 
+void MglPump::check_options_(CoreScope scope) {
+    if (options_.empty() && !options_dropped_)
+        return;
+    bool missed = options_dropped_;
+    if (!scope.gen.is_unminted() && !conf_scratch_.truncated) {
+        if (const auto table = proto::ItemTable::parse(conf_scratch_.view())) {
+            options_.for_each([&](const proto::MglOptionText& option) {
+                const auto edit = proto::place_mgl_option(*table, option);
+                if (edit)
+                    return;
+                missed = true;
+                const FixedStr<64, StrFit::Clip> name = record_safe(option.name);
+                diag_.appendf(
+                    "{\"t\":\"ev\",\"k\":\"MglOptionMissed\",\"name\":\"%s\","
+                    "\"why\":%u}",
+                    name.c_str(),
+                    static_cast<unsigned>(edit.error())
+                );
+            });
+        }
+    }
+    if (missed)
+        option_notice_ = os::Deadline::in(clock_, kOptionNoticeMs);
+}
+
+void MglPump::mount_manifest_(bool mgl_capable) {
+
+    if (!mgl_capable || state_ != State::Idle || pending_)
+        return;
+    const ManifestCell::Sample manifest = manifest_.sample();
+    const CoreScope scope = sample_scope();
+    if (!manifest || scope.gen.is_unminted() || manifest.value.gen != scope.gen)
+        return;
+    if (!infra::iends_with(manifest.value.rel.view(), ".mra"))
+        return;
+    const auto doc = manifest_doc_at(vfs_, manifest.value.rel.view());
+    if (!doc)
+        return;
+    player_.parse_mounts(*doc);
+    if (player_.count() == 0)
+        return;
+    bind_homes();
+    player_.set_scope(scope);
+    latch_remember_();
+    player_.arm(clock_);
+    busy_since_.reset();
+    last_answered_ = {};
+    item_error_.reset();
+    playing_manifest_ = true;
+    enter(State::Playing);
+}
+
 void MglPump::on_session_over(CorrelationTag tag) {
     const PublishOnExit publish_on_exit{this};
     check_invariant();
     if (state_ == State::Playing) {
         outcomes_.settle(Errc::cancelled);
-        abandon(InfoId::CoreLoadFailed, Errc::core_load);
+        abandon(playing_manifest_ ? InfoId::None : InfoId::CoreLoadFailed, Errc::core_load);
         return;
     }
     if (state_ == State::Idle)
@@ -314,16 +401,21 @@ bool MglPump::unfinished() const noexcept {
 }
 
 void MglPump::settle_if_played_() noexcept {
-    if (state_ != State::Idle || !outcomes_.unsettled())
+    if (state_ != State::Idle)
         return;
     const CorrelationTag last = player_.last_tag();
     if (last && last_answered_ != last)
         return;
+
+    const bool owed = outcomes_.unsettled();
+
+    if (owed || !answer_due_.expired(clock_))
+        answer_due_ = last ? os::Deadline::in(clock_, kAnswerTailMs) : os::Deadline::immediate();
+    if (!owed)
+        return;
     if (!item_error_ && player_.drops() != infra::Tally{})
         item_error_ = Errc::would_block;
     outcomes_.settle(item_error_);
-
-    answer_due_ = last ? os::Deadline::in(clock_, kAnswerTailMs) : os::Deadline::immediate();
 }
 
 void MglPump::replay_busy_(CorrelationTag tag) {
@@ -369,6 +461,13 @@ void MglPump::serve() noexcept {
     const PublishOnExit publish_on_exit{this};
     check_invariant();
 
+    if (option_notice_ && option_notice_->expired(clock_)) {
+        option_notice_.reset();
+        last_info_ = InfoId::MglOptionRefused;
+        if (info_)
+            info_->info(InfoId::MglOptionRefused);
+    }
+
     if (pending_) {
         begin_read();
         return;
@@ -408,8 +507,10 @@ void MglPump::begin_read() {
     if (state_ != State::Idle)
         stats_.superseded.add();
     outcomes_.begin();
+    answer_due_ = os::Deadline::immediate();
     item_error_.reset();
     enter(State::Idle);
+    playing_manifest_ = false;
 
     load_tag_ = kUncaused;
     retries_used_ = 0;
@@ -418,6 +519,10 @@ void MglPump::begin_read() {
     rbf_.clear();
     want_.clear();
     mgl_facts_.reset();
+    options_ = {};
+    options_id_ = {};
+    options_dropped_ = false;
+    option_notice_.reset();
 
     armed_doc_ = std::move(latched_doc_);
     latched_doc_.reset();
@@ -455,6 +560,9 @@ void MglPump::begin_read() {
 
     const std::string_view doc = infra::as_text(doc_len_.first_in(std::span<const char>(doc_)));
     mgl_facts_ = mgl_facts_of(doc);
+    options_dropped_ = !MglPlayer::parse_options(doc, options_);
+    if (!options_.empty())
+        options_id_ = last_options_id_ = last_options_id_.next();
     (void)resolve_and_load(xml::rbf_text(doc));
 }
 
@@ -501,6 +609,14 @@ bool MglPump::publish_load() {
     if (!req.path.assign(rbf_.view())) {
         abandon(InfoId::CoreLoadFailed, Errc::bad_format);
         return false;
+    }
+
+    if (!options_id_.none()) {
+        if (!asks_.push(UiRequest::MglOptions{.id = options_id_, .list = options_})) {
+            stats_.load_retries.add();
+            return false;
+        }
+        req.options = options_id_;
     }
 
     const CorrelationTag tag = asks_.push(req);
@@ -563,6 +679,7 @@ void MglPump::abandon(InfoId id, Errc code) {
     load_tag_ = kUncaused;
     doc_len_ = infra::ByteCount{};
     armed_doc_.reset();
+    option_notice_.reset();
     last_error_ = code;
     if (id != InfoId::None) {
         last_info_ = id;

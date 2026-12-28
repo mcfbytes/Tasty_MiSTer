@@ -21,7 +21,7 @@ struct SeatEvidence {
 };
 
 struct RtEvidence {
-    TASTY_SEAT_MEDIATOR(Any, Diag);
+    TASTY_SEAT_EXEMPT(boot);
     RtSetup mem_lock;
     RtSetup trim_pin;
     RtSetup mmap_pin;

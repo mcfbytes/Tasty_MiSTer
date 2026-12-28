@@ -9,11 +9,14 @@
 #include <string_view>
 
 #include "cores/cheat_lookup.h"
+#include "cores/config_codec.h"
+#include "cores/config_stem.h"
 #include "cores/input_sink_id.h"
 #include "cores/key_policy.h"
 #include "cores/mgl_drives.h"
 #include "cores/pause_on_osd.h"
 #include "infra/byte_count.h"
+#include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/status_bit.h"
@@ -31,11 +34,13 @@ class ISavedMedia {
 
 public:
     struct File {
-        std::string_view name;
+        FixedStr<kConfigNameChars, StrFit::Clip> name{};
         infra::ByteCount bytes{};
     };
 
-    [[nodiscard]] virtual std::optional<File> file() const noexcept { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<File> file(ConfigStem) const noexcept {
+        return std::nullopt;
+    }
 
     [[nodiscard]] virtual std::string media_path(
         std::span<const std::byte> config,
@@ -87,6 +92,8 @@ struct HostPolicy {
 
     bool places_picture = false;
 
+    bool shows_own_framebuffer = false;
+
     MglDrives mgl_drives{};
     HeldNames held_names = HeldNames::None;
 
@@ -94,7 +101,16 @@ struct HostPolicy {
 
     bool image_starts_held = false;
     infra::OptRef<const ISavedMedia> saved_media{};
+
+    std::span<const proto::IoIndex> unload_rows{};
 };
+
+[[nodiscard]] constexpr bool unloads(const HostPolicy& policy, proto::IoIndex index) noexcept {
+    for (const proto::IoIndex row : policy.unload_rows)
+        if (row == index)
+            return true;
+    return false;
+}
 
 inline constexpr HostPolicy kNoHostPolicy{};
 

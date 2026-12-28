@@ -155,36 +155,28 @@ inline constexpr svc::BlankSaveSpec kMegaCdBlankSave{
 inline constexpr auto kMegaCdBootAssets = std::to_array<BootAsset>({
 
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageParentDir,
-     .subdir = {},
      .dest = WideIoIndex{0},
      .group = BootGroup::First,
      .group_required = true},
 
     {.name = "boot.rom",
-     .where = kCoreHomeDir,
      .optional = true,
-     .anchor = AssetAnchor::Search,
-     .subdir = "MEGACD",
+     .anchor = AssetAnchor::CoreHome,
      .dest = WideIoIndex{0},
      .group = BootGroup::First,
      .group_required = true},
 
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageDir,
-     .subdir = {},
      .dest = WideIoIndex{0},
      .group = BootGroup::Second},
 
     {.name = "cart.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageDir,
-     .subdir = {},
      .dest = WideIoIndex{0x40},
      .group = BootGroup::Third},
 });

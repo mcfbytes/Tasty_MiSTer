@@ -71,6 +71,10 @@ void RefusingBoardLink::quiesce() noexcept {
     TASTY_SEAT_BODY(RefusingBoardLink);
 }
 
+void RefusingBoardLink::ocram_run(hal::OcramRunEdge) {
+    TASTY_SEAT_BODY(RefusingBoardLink);
+}
+
 Ex<void> RefusingBoardLink::rearm(hal::ReachLend) {
     TASTY_SEAT_BODY(RefusingBoardLink);
     return std::unexpected(Error{Errc::link_absent, ERR_SITE(), 0});

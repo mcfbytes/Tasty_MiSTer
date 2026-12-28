@@ -62,8 +62,6 @@ public:
         std::optional<SectorHeader> header = {}
     ) override;
 
-    [[nodiscard]] bool mounted_for_test() const noexcept;
-
     [[nodiscard]] Ex<infra::ByteCount> read_at(
         proto::FileOffset at,
         std::span<std::byte> dst
@@ -79,6 +77,8 @@ public:
     void release(proto::SlotIndex slot) noexcept override;
 
 private:
+    friend struct DiscStoreTestAccess;
+
     [[nodiscard]] DiscMountAnswer do_mount(
         infra::OptRef<const CuePolicy> policy,
         std::string_view path,

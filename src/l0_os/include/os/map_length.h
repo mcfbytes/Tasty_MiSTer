@@ -34,8 +34,6 @@ struct MapLength {
 
     void release(const volatile void* base) const noexcept;
 
-    [[nodiscard]] std::span<std::byte> plain_bytes(void* base) const noexcept;
-
     [[nodiscard]] constexpr std::optional<MapLength> less(MapLength head) const noexcept {
         return infra::affine::checked_sub(*this, head);
     }

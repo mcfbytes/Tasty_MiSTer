@@ -31,20 +31,12 @@ class ChdPrefetch;
 class DiscReadService;
 }
 
-namespace mister::hal {
-class ISpiTransport;
-}
-
 namespace mister::os {
 class IClock;
 }
 
 namespace mister::proto {
 class IImageSink;
-}
-
-namespace mister::proto::link {
-class SpiFioQueue;
 }
 
 namespace mister::cores {
@@ -63,10 +55,8 @@ class PcmRingFeeder;
 
 struct CoreTerms {
     TASTY_SEAT_EXEMPT(const_shared);
-    hal::ISpiTransport& link;
     const os::IClock& clock;
     proto::IImageSink& bulk;
-    proto::link::SpiFioQueue& fio_queue;
 
     svc::disc::DiscReadService& discs;
     svc::disc::ChdPrefetch& prefetch;

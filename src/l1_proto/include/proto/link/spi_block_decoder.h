@@ -50,7 +50,7 @@ public:
           live_(live),
           out_(router) {}
 
-    void service(IBlockRoles& roles);
+    void service(hal::ISpiTransport& link, IBlockRoles& roles);
 
     [[nodiscard]] bool active() const noexcept {
         return live_.session_live() && life_ == PollLife::Polling;

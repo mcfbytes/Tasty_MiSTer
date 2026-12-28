@@ -28,9 +28,11 @@
 #include "app/video_geometry_record.h"
 #include "app/video_ini.h"
 #include "app/video_modes.h"
+#include "app/video_pump_cells.h"
 #include "app/video_pump_stats.h"
 #include "app/video_wire.h"
 #include "app/vrr_link.h"
+#include "cores/core_folders.h"
 #include "infra/xthread/coworker.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -43,6 +45,8 @@
 #include "hal/pixel_pll.h"
 #include "hal/video_out_decl.h"
 #include "svc/video/adv7513_probe_report.h"
+#include "svc/video/modeline.h"
+#include "svc/video/video_sample.h"
 #include "app/input/input_gates_cell.h"
 #include "infra/xthread/counter.h"
 #include "svc/video/i2c_adapter.h"
@@ -64,7 +68,11 @@ struct VideoLoadIdentity {
     std::string_view core;
     std::string_view home;
     proto::RotationDir rotation = proto::RotationDir::None;
+
     bool places_picture = false;
+    cores::FolderName spd{};
+
+    bool shows_own_framebuffer = false;
 
     [[nodiscard]] static VideoLoadIdentity of(const std::optional<SessionIdentity>& id) noexcept {
         if (!id)
@@ -73,7 +81,9 @@ struct VideoLoadIdentity {
             id->core.view(),
             home_name(*id),
             id->rotation,
-            id->policy().places_picture
+            id->policy().places_picture,
+            folders_of(*id).save,
+            id->policy().shows_own_framebuffer
         };
     }
 };
@@ -92,6 +102,8 @@ public:
         const VideoIniCell& video_ini;
 
         CoreModeCell& core_mode;
+
+        VideoPumpCells& cells;
 
         const hal::IPixelPll& pixel_pll;
 
@@ -154,10 +166,12 @@ public:
     using GeometryRecord = VideoGeometryRecord;
 
     [[nodiscard]] GeometryRecord geometry_record() const noexcept {
-        return geo_cell_.sample().value;
+        return cells_.geometry.sample().value;
     }
 
-    [[nodiscard]] const VideoGeometryCell& geometry_cell() const noexcept { return geo_cell_; }
+    [[nodiscard]] const VideoGeometryCell& geometry_cell() const noexcept {
+        return cells_.geometry;
+    }
 
     [[nodiscard]] VideoModes video_modes() const noexcept;
 
@@ -213,11 +227,11 @@ public:
 
     using Stats = VideoPumpStats;
 
-    [[nodiscard]] Stats stats() const noexcept { return stats_cell_.sample().value; }
+    [[nodiscard]] Stats stats() const noexcept { return cells_.stats.sample().value; }
 
     [[nodiscard]] const OutputLock& output_lock() const noexcept { return output_lock_; }
 
-    [[nodiscard]] const VideoStatsCell& stats_cell() const noexcept { return stats_cell_; }
+    [[nodiscard]] const VideoStatsCell& stats_cell() const noexcept { return cells_.stats; }
 
     std::optional<Error> last_error() const noexcept { return last_error_; }
 
@@ -226,6 +240,8 @@ public:
     [[nodiscard]] std::string_view core_name() const noexcept { return core_name_.view(); }
 
     [[nodiscard]] std::string_view spd_name() const noexcept { return spd_name_.view(); }
+
+    [[nodiscard]] std::string_view home() const noexcept { return home_name_.view(); }
 
     [[nodiscard]] proto::RotationDir spd_rotation() const noexcept { return spd_dir_; }
 
@@ -236,7 +252,8 @@ public:
 private:
     void set_core_name(std::string_view name) noexcept;
     void set_spd_identity(std::string_view name, proto::RotationDir dir) noexcept;
-    void arm_load_edge(bool front_end, bool places_picture);
+    void set_home_name(std::string_view name) noexcept;
+    void arm_load_edge(const VideoLoadIdentity& id, bool front_end);
     using FamilyMode = ModeResolver::FamilyMode;
 
     struct LoadEdge {
@@ -255,6 +272,12 @@ private:
         svc::Generation geo_gen_seen{};
 
         VrrLink vrr{};
+
+        bool may_show_framebuffer = false;
+        bool core_framebuffer = false;
+        bool framebuffer_moved = false;
+
+        std::optional<svc::video::Modeline> programmed{};
 
         hal::PixelClockReach clock = hal::PixelClockReach::FollowsMode;
 
@@ -287,9 +310,16 @@ private:
         bool keep_buffered = false;
     };
 
+    [[nodiscard]] ModeShape with_trim_room_(
+        const ModeShape& shape,
+        svc::video::FabricTicks vtime
+    ) const;
+
     [[nodiscard]] Ex<void> apply_shaped(const FamilyMode& fm, const ModeShape& shape);
 
     void service_family_switch();
+
+    [[nodiscard]] bool move_core_framebuffer_();
     void service_recovery();
     void service_mode_phase();
 
@@ -337,6 +367,9 @@ private:
 
     [[nodiscard]] Adv7513Seat::Spd spd_inputs() const noexcept;
 
+    [[nodiscard]] std::optional<svc::video::VideoSample> spd_sample_() const;
+    void resend_spd_();
+
     const os::IClock& clock_;
 
     const hal::OutputKind output_;
@@ -363,8 +396,7 @@ private:
 
     Stats stats_{};
 
-    VideoStatsCell stats_cell_{};
-    VideoGeometryCell geo_cell_{};
+    VideoPumpCells& cells_;
     void publish_monitoring() noexcept;
 
     struct PublishOnExit {
@@ -411,6 +443,7 @@ private:
     CoreName core_name_{};
 
     CoreName spd_name_{};
+    CoreName home_name_{};
     proto::RotationDir spd_dir_{};
     svc::video::SpdForm spd_form_ = svc::video::SpdForm::None;
     bool menu_present_ = false;

@@ -353,6 +353,7 @@ void CasFeed::begin_core() noexcept {
     step_ = Step::Idle;
     open_ = false;
     boot_ = false;
+    boot_owed_ = false;
     pending_.clear();
 }
 
@@ -360,6 +361,7 @@ void CasFeed::mount(std::unique_ptr<svc::IFile> file, bool boot) noexcept {
     TASTY_SEAT_BODY(CasFeed);
     file_ = std::move(file);
     boot_ = boot;
+    boot_owed_ = false;
     open_ = false;
     pending_.clear();
     at_ = {};
@@ -370,6 +372,7 @@ void CasFeed::unmount() noexcept {
     TASTY_SEAT_BODY(CasFeed);
     file_.reset();
     open_ = false;
+    boot_owed_ = false;
     pending_.clear();
     step_ = Step::Idle;
 }
@@ -431,6 +434,23 @@ proto::MailboxAct CasFeed::run_(ActBytes bytes, NotBefore at) noexcept {
     return {};
 }
 
+bool CasFeed::take_boot() noexcept {
+    TASTY_SEAT_BODY(CasFeed);
+    return std::exchange(boot_owed_, false);
+}
+
+std::optional<CasFeed::Position> CasFeed::position() const noexcept {
+    TASTY_SEAT_BODY(CasFeed);
+    if (!open_)
+        return std::nullopt;
+    return Position{.at = walk_.offset(), .size = walk_.size()};
+}
+
+bool CasFeed::busy() const noexcept {
+    TASTY_SEAT_BODY(CasFeed);
+    return step_ == Step::Reset || boot_owed_;
+}
+
 proto::MailboxAct CasFeed::next(ActBytes bytes, NotBefore) noexcept {
     TASTY_SEAT_BODY(CasFeed);
     return run_(bytes, at_);
@@ -461,8 +481,7 @@ void CasFeed::settled(const proto::MailboxResult& result, ActBytes, NotBefore no
         case Step::Pulses:
             return;
         case Step::Reset: {
-            pause_ = Atari8Status2{kept_reply(replies, kResetStatus2)}.tape_slow() ? kSlowPause
-                                                                                   : kPause;
+            slow_tape_ = Atari8Status2{kept_reply(replies, kResetStatus2)}.tape_slow();
             std::vector<std::byte> bytes = read_tape(file_.get());
             open_ = !bytes.empty()
                 && walk_.open(std::move(bytes), Atari8Status3{kept_reply(replies, kResetStatus3)});
@@ -472,6 +491,7 @@ void CasFeed::settled(const proto::MailboxResult& result, ActBytes, NotBefore no
                 step_ = Step::Idle;
                 return;
             }
+            boot_owed_ = boot_;
             pending_.assign(out.begin(), out.end());
             after_ = After::More;
             if (pending_.empty()) {
@@ -498,7 +518,7 @@ void CasFeed::settled(const proto::MailboxResult& result, ActBytes, NotBefore no
                 return;
             }
             step_ = Step::Pause;
-            at_ = now + pause_;
+            at_ = now + (slow_tape_ && walk_.turbo() ? kSlowPause : kPause);
             return;
         case Step::Pause:
             step_ = Step::Motor;

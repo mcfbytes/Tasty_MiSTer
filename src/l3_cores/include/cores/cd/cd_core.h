@@ -42,15 +42,14 @@ public:
 
     [[nodiscard]] const CdEngine* engine() const noexcept { return drive_.engine(); }
 
-    [[nodiscard]] infra::OptRef<svc::disc::DiscReadService> discs() const noexcept {
-        return drive_.discs();
-    }
-
     [[nodiscard]] const svc::disc::DiscGeometry& geometry() const noexcept {
         return drive_.geometry();
     }
 
-    [[nodiscard]] MountState mount_disc(std::string_view path) override;
+    [[nodiscard]] Ex<MountState> mount_disc(
+        proto::link::Wire& wire,
+        std::string_view path
+    ) override;
 
     void set_region(proto::RegionCode region) override {
         TASTY_SEAT_BODY(CdCore);
@@ -62,19 +61,27 @@ public:
         return drive_.deferred_reset();
     }
 
-    [[nodiscard]] Ex<void> stage_disc_payload(const proto::LinkOp::StageDiscPayload& op) override {
+    [[nodiscard]] Ex<void> stage_disc_payload(
+        proto::link::Wire& wire,
+        const proto::LinkOp::StageDiscPayload& op
+    ) override {
         TASTY_SEAT_BODY(CdCore);
-        return drive_.stage_disc_payload(op, image_sink());
+        return drive_.stage_disc_payload(wire, op, host().bulk);
     }
 
-    void service_command_edge() noexcept override {
+    StagePlan stage_plan() noexcept override {
         TASTY_SEAT_BODY(CdCore);
-        drive_.service_command_edge(image_sink());
+        return {.game_id = drive_.geometry().identity.id};
     }
 
-    void service_tick() noexcept override {
+    void service_command_edge(proto::link::Wire& wire) noexcept override {
         TASTY_SEAT_BODY(CdCore);
-        drive_.service_tick(image_sink());
+        drive_.service_command_edge(wire, host().bulk);
+    }
+
+    void service_tick(proto::link::Wire& wire) noexcept override {
+        TASTY_SEAT_BODY(CdCore);
+        drive_.service_tick(wire, host().bulk);
     }
 
     infra::Tally wire_faults() const noexcept { return drive_.wire_faults(); }
@@ -82,9 +89,9 @@ public:
     [[nodiscard]] bool cdda_capture_armed() const noexcept { return drive_.cdda_capture_armed(); }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
-    void do_retire() noexcept override { drive_.retire(); }
+    void do_retire(proto::link::Wire& wire) noexcept override { drive_.retire(wire); }
 
     [[nodiscard]] Ex<void> do_reset() override { return drive_.reset(); }
 
@@ -100,10 +107,14 @@ private:
         return infra::OptRef<const ICdDiagnostics>{drive_};
     }
 
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] infra::OptRef<IStreamLoad> on_stream_load() noexcept override {
         return infra::OptRef<IStreamLoad>{*this};

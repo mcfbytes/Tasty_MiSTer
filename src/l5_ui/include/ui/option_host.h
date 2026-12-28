@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
 #include "proto/types.h"
 #include "ui/page_id.h"
 #include "ui/transition.h"

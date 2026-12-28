@@ -50,12 +50,16 @@ public:
 
     struct Tally {
         infra::Tally recoveries{};
-        xthread::Counter recover_polls{};
     };
 
-    ReadinessWatch(const hal::PinLevelCell& levels, BitstreamProgrammer& programmer) noexcept
+    ReadinessWatch(
+        const hal::PinLevelCell& levels,
+        BitstreamProgrammer& programmer,
+        xthread::Counter& recover_polls
+    ) noexcept
         : levels_(levels),
-          programmer_(programmer) {}
+          programmer_(programmer),
+          recover_polls_(recover_polls) {}
 
     ReadinessWatch(const ReadinessWatch&) = delete;
     ReadinessWatch& operator=(const ReadinessWatch&) = delete;
@@ -81,10 +85,6 @@ public:
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
-    [[nodiscard]] const xthread::Counter& recover_polls_cell() const noexcept {
-        return tally_.recover_polls;
-    }
-
 private:
     [[nodiscard]] std::optional<End> recover_session_(SwitchView sw, Host& host);
 
@@ -92,6 +92,7 @@ private:
 
     const hal::PinLevelCell& levels_;
     BitstreamProgrammer& programmer_;
+    xthread::Counter& recover_polls_;
 
     bool ready_watch_armed_ = false;
     bool recovering_ = false;

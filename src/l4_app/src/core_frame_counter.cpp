@@ -18,10 +18,10 @@ void CoreFrameCounter::sample_demand_() noexcept {
     demand_ = d;
 }
 
-Ex<proto::FrameCount> CoreFrameCounter::read() noexcept {
+Ex<proto::FrameCount> CoreFrameCounter::read(hal::ISpiTransport& link) noexcept {
     TASTY_SEAT_BODY(CoreFrameCounter);
-    proto::link::Link link{w_.link};
-    const auto r = counter_.read(link);
+    proto::link::Link view{link};
+    const auto r = counter_.read(view);
     if (!r)
         return r;
     read_this_round_ = true;
@@ -52,6 +52,7 @@ Ex<proto::FrameCount> CoreFrameCounter::read() noexcept {
 }
 
 void CoreFrameCounter::settle(
+    hal::ISpiTransport& link,
     bool ready,
     CoreEdgeSeq core_seq,
     MoviePosition movie_frame
@@ -65,7 +66,7 @@ void CoreFrameCounter::settle(
         dirty_ = true;
     }
     if (demanded() && ready && !read_this_round_) {
-        (void)read();
+        (void)read(link);
         round_words_.charge(proto::link::FrameCounterRead::kReadWords);
     }
     read_this_round_ = false;

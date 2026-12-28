@@ -253,7 +253,10 @@ LoadLadder::Pass LoadLadder::facts_(Host& h) {
         if (h.inbox.ring().size() >= proto::kLinkTxCapacity)
             return Pass::Waiting;
 
-        const auto sent = h.inbox.push_load_facts(facts, path_.view());
+        const auto sent = h.inbox.push_load_facts(
+            facts,
+            {.image = path_.view(), .save = job_.loader->facts_save()}
+        );
         if (!sent)
             return sent.error().code == Errc::would_block ? Pass::Waiting : cut_(h);
         facts_pushed_ = true;

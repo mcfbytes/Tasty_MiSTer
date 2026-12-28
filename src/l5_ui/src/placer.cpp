@@ -8,7 +8,7 @@
 
 #include "app/session_identity.h"
 #include "proto/reset_edge.h"
-#include "ui/hd_page0_walk.h"
+#include "ui/option_host.h"
 #include "ui/options_model.h"
 #include "ui/option_item.h"
 
@@ -56,6 +56,25 @@ consteval bool kind_places_are_indexed_by_kind() {
 
 static_assert(kind_places_are_indexed_by_kind());
 
+class PulseRecorder final : public IOptionHost {
+public:
+    void refuse() override {}
+
+    proto::FieldValue field(proto::BitField) const override { return {}; }
+
+    void write_status(proto::BitField, proto::FieldValue) override {}
+
+    void toggle(proto::BitField bits, bool ex) override {
+        edge = proto::ResetEdge::osd_toggle(bits.start, ex);
+    }
+
+    Transition open_browser(const OptionItem&) override { return Transition{}; }
+
+    PageId core_page(CorePage) const override { return PageId::None; }
+
+    std::optional<proto::ResetEdge> edge{};
+};
+
 }
 
 Placer::Placer(
@@ -91,10 +110,17 @@ Placement Placer::of(const OptionItem& item) const {
     return Placement::Hidden;
 }
 
+std::optional<proto::ResetEdge> Placer::pulse_of(const OptionItem& item) {
+    TASTY_SEAT_BODY(Placer);
+    PulseRecorder recorder;
+    (void)item.select(recorder);
+    return recorder.edge;
+}
+
 bool Placer::resets_the_game_(const OptionItem& it) const {
     if (it.page != proto::kRootSubmenu || !it.drawn_row || !it.selectable_index || it.disabled)
         return false;
-    const std::optional<proto::ResetEdge> edge = HdPage0Walk::pulse_of(it);
+    const std::optional<proto::ResetEdge> edge = pulse_of(it);
     return edge && !edge->ex && edge->toggles_reset_bit();
 }
 

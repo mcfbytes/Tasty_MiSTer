@@ -87,9 +87,9 @@ public:
     app::capture::FrameHasher hasher_;
     app::capture::SidecarWriter sidecar_writer_;
     app::capture::AviWriter avi_writer_;
-    std::optional<xthread::ParkFds> capture_fds_;
-    std::optional<xthread::ParkFds> encode_fds_;
-    std::optional<xthread::ParkFds> rec_write_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Capture>> capture_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Encode>> encode_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::RecWrite>> rec_write_fds_;
     app::RecorderControl recorder_;
 };
 

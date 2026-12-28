@@ -465,7 +465,7 @@ Transition SettingAccess::try_value(SettingId id, const svc::IniScope& scope) {
         refusals_.add();
         return Transition{};
     }
-    return open_trial(*this, id, svc::SettingEdit::assign(*value), scope);
+    return open_trial(id, svc::SettingEdit::assign(*value), scope);
 }
 
 Transition SettingAccess::open(SettingId id) {
@@ -608,20 +608,19 @@ Footnote SettingAccess::footnote(const IRow& focused) const {
     return note;
 }
 
-Transition open_trial(
-    SettingAccess& access,
+Transition SettingAccess::open_trial(
     svc::SettingId id,
     const svc::SettingEdit& edit,
     const svc::IniScope& scope
 ) {
-    const infra::OptRef<SettingsPort> port = access.port();
-    const std::optional<os::RawMonotonicClock::time_point> now = access.now();
-    if (!access.shown(id).enabled || !port || !now) {
-        access.count_refusal();
+    TASTY_SEAT_BODY(SettingAccess);
+    const std::optional<os::RawMonotonicClock::time_point> instant = now();
+    if (!shown(id).enabled || !port_ || !instant) {
+        count_refusal();
         return Transition{};
     }
     const svc::IniEdit ask{.id = id, .scope = scope, .edit = edit};
-    if (!port->trial().begin(ask, *now))
+    if (!port_->trial().begin(ask, *instant))
         return Transition{};
     return Transition::push(PageId::HdTrial, PageArg{id});
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -37,6 +38,10 @@ enum class Advice : std::uint8_t { Sequential, WillNeed };
 
 [[nodiscard]] Ex<FileSize> file_size(const UniqueFd& fd) noexcept;
 
+[[nodiscard]] Ex<void> set_len(const UniqueFd& fd, FileSize size) noexcept;
+
 [[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept;
+
+[[nodiscard]] Ex<void> set_modified(const UniqueFd& fd, std::chrono::sys_seconds when) noexcept;
 
 }

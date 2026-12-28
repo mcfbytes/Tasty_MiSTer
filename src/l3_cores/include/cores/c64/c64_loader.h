@@ -3,10 +3,13 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "cores/c64/easyflash_image.h"
+#include "cores/core_folders.h"
 #include "cores/core_profile.h"
 #include "cores/loader.h"
 #include "cores/loader_context.h"
@@ -27,7 +30,7 @@ class C64Loader final : public ILoader {
 public:
     explicit C64Loader(const LoaderContext& ctx) noexcept
         : vfs_(ctx.vfs),
-          core_dir_(ctx.profile.name) {}
+          folders_(ctx.folders.or_of(ctx.profile)) {}
 
     [[nodiscard]] Ex<LoadPlan> plan(const LoadAsk& ask, const proto::StatusWord& status) override;
 
@@ -45,7 +48,10 @@ public:
 
 private:
     const svc::Vfs& vfs_;
-    std::string_view core_dir_;
+
+    [[nodiscard]] std::optional<std::string> saved_(std::string_view name) const;
+
+    const CoreFolders folders_;
     CrtHeader header_{};
     bool framed_ = false;
     bool from_save_ = false;

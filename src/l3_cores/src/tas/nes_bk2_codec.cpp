@@ -3,7 +3,10 @@
 
 #include "cores/tas/bk2_log.h"
 #include "cores/tas/bk2_text.h"
+#include "cores/tas/copier_header.h"
 #include "cores/tas/digest_value.h"
+#include "cores/tas/movie_refusal.h"
+#include "cores/tas/movie_rerecord_count.h"
 #include "infra/prelude.h"
 #include "svc/file.h"
 #include "svc/vfs.h"

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
+#include "cores/types.h"
 #include "svc/disc/disc_ask.h"
 #include "svc/disc/disc_geometry.h"
 #include "svc/disc/disc_read_service.h"
@@ -30,6 +33,15 @@ inline void prime_head(
     }
     if (what.subcode)
         disc.hint(svc::disc::DiscAsk{.form = svc::disc::DiscForm::Subcode, .lba = at});
+}
+
+inline void hint_head(
+    svc::disc::DiscReadService& disc,
+    svc::disc::DiscForm form,
+    HeadLba head
+) noexcept {
+    if (const std::optional<svc::disc::Lba> at = head.readable())
+        disc.hint(svc::disc::DiscAsk{.form = form, .lba = *at});
 }
 
 }

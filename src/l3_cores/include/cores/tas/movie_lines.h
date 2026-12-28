@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-#include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_line_max.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"

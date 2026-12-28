@@ -7,9 +7,11 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "app/config_apply.h"
 #include "infra/prelude.h"
+#include "os/detached_exec.h"
 
 namespace mister::app {
 
@@ -23,9 +25,6 @@ void BootHandoff::pause_() noexcept {
 
 ExitReboot BootHandoff::exec_alternate_(const char* exe, const BootArgs& args) {
 
-    const char* core = args.core;
-    const char* companion = args.companion.value_or(nullptr);
-
     std::fprintf(
         stderr,
         "mister: current exec is %s, core requires exec %s: handing off\n",
@@ -33,19 +32,10 @@ ExitReboot BootHandoff::exec_alternate_(const char* exe, const BootArgs& args) {
         exe
     );
 
-    const ::pid_t child = ::fork();
-    if (child > 0)
-        ::_exit(0);
-    if (child == 0) {
-        (void)::setsid();
-        const ::pid_t grandchild = ::fork();
-        if (grandchild > 0)
-            ::_exit(0);
-        if (grandchild == 0) {
-
-            (void)::execl(exe, exe, core, companion, static_cast<char*>(nullptr));
-        }
-    }
+    std::vector<const char*> argv{exe, args.core};
+    if (const char* const companion = args.companion.value_or(nullptr))
+        argv.push_back(companion);
+    (void)os::detach_and_exec(exe, argv);
 
     return ExitReboot::Cold;
 }
@@ -58,28 +48,11 @@ Ex<void> BootHandoff::re_exec_(const LoadRequest& req) {
     const std::string path(req.path.view());
     const std::string xml(req.xml.view());
 
-    const char* xml_arg = xml.empty() ? nullptr : xml.c_str();
+    std::vector<const char*> argv{app.c_str(), path.c_str()};
+    if (!xml.empty())
+        argv.push_back(xml.c_str());
 
-    const ::pid_t child = ::fork();
-    if (child > 0)
-        ::_exit(0);
-    if (child == 0) {
-        (void)::setsid();
-        const ::pid_t grandchild = ::fork();
-        if (grandchild > 0)
-            ::_exit(0);
-        if (grandchild == 0) {
-            (void)::execl(
-                app.c_str(),
-                app.c_str(),
-                path.c_str(),
-                xml_arg,
-                static_cast<char*>(nullptr)
-            );
-        }
-    }
-
-    return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    return std::unexpected(os::detach_and_exec(app.c_str(), argv));
 }
 
 }

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "cores/disk_port.h"
+#include "cores/fact_files.h"
 #include "cores/st/acsi_poll.h"
 #include "cores/st/st_media_fact.h"
 #include "infra/byte_view.h"
@@ -17,6 +18,7 @@
 #include "proto/link/link.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link/download_session.h"
+#include "proto/link/wire.h"
 #include "proto/status_word.h"
 #include "proto/uio_opcodes.h"
 
@@ -55,8 +57,8 @@ static_assert(
 
 StCore::StCore(const CoreProfile& p, const HostServices& h) : Core(p, h) {}
 
-Ex<void> StCore::push_control_() {
-    proto::link::SpiFrame frame{host().link};
+Ex<void> StCore::push_control_(proto::link::Wire& wire) {
+    proto::link::SpiFrame frame{wire.port()};
     if (auto r = frame.begin(proto::UioOp::SetStatus2); !r)
         return r;
     const hal::LinkHalves sys = cfg_.system_ctrl.wire_halves();
@@ -72,21 +74,21 @@ Ex<void> StCore::push_control_() {
     return {};
 }
 
-Ex<void> StCore::update_sysctrl_(st_ctrl::CtrlWord ctrl) {
+Ex<void> StCore::update_sysctrl_(proto::link::Wire& wire, st_ctrl::CtrlWord ctrl) {
     store_sysctrl_(ctrl);
-    return push_control_();
+    return push_control_(wire);
 }
 
 void StCore::store_sysctrl_(st_ctrl::CtrlWord ctrl) noexcept {
     cfg_.system_ctrl = ctrl;
 }
 
-Ex<void> StCore::set_ext_ctrl(st_ctrl::ExtWord ext) {
+Ex<void> StCore::set_ext_ctrl(proto::link::Wire& wire, st_ctrl::ExtWord ext) {
     cfg_.ext_ctrl = ext;
-    return push_control_();
+    return push_control_(wire);
 }
 
-Ex<void> StCore::do_adopt(const CoreAdopt&) {
+Ex<void> StCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
     if (!acsi_port_())
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     return {};
@@ -96,15 +98,19 @@ infra::OptRef<IDiskPort> StCore::acsi_port_() const noexcept {
     return host().disk[proto::DiskProtocol::Acsi];
 }
 
-Ex<void> StCore::eject_all_() {
+Ex<void> StCore::eject_all_(proto::link::Wire& wire) {
     for (const st_ctrl::StSlot slot : kDiskSlots) {
-        if (auto r = insert_disk_(slot, {}); !r)
+        if (auto r = insert_disk_(wire, slot, {}); !r)
             return r;
     }
     return {};
 }
 
-Ex<RowsMoved> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, std::string_view) {
+Ex<RowsMoved> StCore::on_apply_load_facts(
+    proto::link::Wire& wire,
+    std::span<const std::uint8_t> facts,
+    const FactFiles&
+) {
     const auto f = StMediaFact::of(facts);
     if (!f) {
         return std::unexpected(
@@ -116,7 +122,8 @@ Ex<RowsMoved> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, s
 
             if (const auto disk = acsi_port_())
                 disk->abandon_command();
-            if (auto r = update_sysctrl_(cfg_.system_ctrl.with(st_ctrl::CtrlWord::kCpuReset)); !r) {
+            if (auto r = update_sysctrl_(wire, cfg_.system_ctrl.with(st_ctrl::CtrlWord::kCpuReset));
+                !r) {
                 return std::unexpected(r.error());
             }
             if (!f->cold) {
@@ -129,7 +136,10 @@ Ex<RowsMoved> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, s
             no_tos_refusals_.add();
             return {};
         case StMediaFact::Verb::Release:
-            if (auto r = update_sysctrl_(cfg_.system_ctrl.without(st_ctrl::CtrlWord::kCpuReset));
+            if (auto r = update_sysctrl_(
+                    wire,
+                    cfg_.system_ctrl.without(st_ctrl::CtrlWord::kCpuReset)
+                );
                 !r) {
                 return std::unexpected(r.error());
             }
@@ -140,12 +150,16 @@ Ex<RowsMoved> StCore::on_apply_load_facts(std::span<const std::uint8_t> facts, s
     return std::unexpected(f->refusal(Errc::bad_format, ERR_SITE()));
 }
 
-Ex<void> StCore::insert_disk_(st_ctrl::StSlot slot, std::string_view path) {
+Ex<void> StCore::insert_disk_(
+    proto::link::Wire& wire,
+    st_ctrl::StSlot slot,
+    std::string_view path
+) {
     if (const auto target = slot.acsi_target()) {
 
         if (!path.empty())
             return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
-        return eject_hdd_(*target);
+        return eject_hdd_(wire, *target);
     }
     if (!slot.is_floppy())
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
@@ -155,23 +169,27 @@ Ex<void> StCore::insert_disk_(st_ctrl::StSlot slot, std::string_view path) {
     const st_ctrl::CtrlWord sc = cfg_.system_ctrl;
     const st_ctrl::CtrlWord::Bit bit = st_ctrl::write_protect_bit(slot);
     store_sysctrl_(img.empty() ? sc.with(bit) : sc.without(bit));
-    return push_control_();
+    return push_control_(wire);
 }
 
-Ex<void> StCore::eject_hdd_(AcsiTarget target) {
+Ex<void> StCore::eject_hdd_(proto::link::Wire& wire, AcsiTarget target) {
     const infra::OptRef<IDiskPort> disk = acsi_port_();
     if (disk)
         disk->abandon_command_on(target.unit());
     (void)cfg_.acsi_img[target].assign({});
     store_sysctrl_(cfg_.system_ctrl.without(st_ctrl::acsi_enable_bit(target)));
     acsi_[target] = AcsiBind{};
-    auto pushed = push_control_();
+    auto pushed = push_control_(wire);
     if (disk)
         disk->order_bind(target.unit(), {});
     return pushed;
 }
 
-MountState StCore::mount_slot(proto::SlotIndex slot, std::string_view path) {
+MountState StCore::mount_slot(
+    proto::link::Wire& wire,
+    proto::SlotIndex slot,
+    std::string_view path
+) {
     TASTY_SEAT_BODY(StCore);
     const auto disk_slot = st_ctrl::StSlot::of(slot.io_index());
     if (!disk_slot)
@@ -196,7 +214,7 @@ MountState StCore::mount_slot(proto::SlotIndex slot, std::string_view path) {
     acsi_[*target].bound = answer == MountState::Done && !path.empty();
     const st_ctrl::CtrlWord sc = cfg_.system_ctrl;
     store_sysctrl_(acsi_[*target].bound ? sc.with(enable) : sc.without(enable));
-    if (auto r = push_control_(); !r)
+    if (auto r = push_control_(wire); !r)
         return MountState::Failed;
     return answer;
 }
@@ -206,17 +224,17 @@ Ex<proto::SessionParams> StCore::stream_opening(const StreamAsk& ask) {
     return stream_.stream_opening(StreamAsk{.index = ask.index});
 }
 
-void StCore::stream_closed(const StreamLoadEnd& end) noexcept {
+void StCore::stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(StCore);
-    stream_.stream_closed(end);
+    stream_.stream_closed(wire, end);
 }
 
-Ex<void> StCore::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> StCore::on_mount(proto::link::Wire& wire, IoIndex slot, const MountedPath& p) {
     const auto disk_slot = st_ctrl::StSlot::of(slot);
     if (!disk_slot)
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
     if (disk_slot->is_disk())
-        return insert_disk_(*disk_slot, p.path);
+        return insert_disk_(wire, *disk_slot, p.path);
     if (*disk_slot == st_ctrl::StSlot::Tos) {
 
         (void)cfg_.tos_img.assign(p.path);
@@ -230,7 +248,7 @@ Ex<void> StCore::on_mount(IoIndex slot, const MountedPath& p) {
     return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
 }
 
-Ex<void> StCore::apply(ConfigBlob value) {
+Ex<void> StCore::apply(proto::link::Wire& wire, ConfigBlob value) {
     TASTY_SEAT_BODY(StCore);
     StConfig next = StConfig::defaults();
     if (!value.bytes.empty()) {
@@ -239,7 +257,7 @@ Ex<void> StCore::apply(ConfigBlob value) {
         }
         std::memcpy(&next, value.bytes.data(), sizeof next);
     }
-    if (auto r = eject_all_(); !r)
+    if (auto r = eject_all_(wire); !r)
         return r;
     cfg_ = next;
     if (!cfg_.cart_img.empty())
@@ -261,10 +279,10 @@ proto::StatusWord StCore::word_(WordId w) const noexcept {
     return w == WordId{0} ? cfg_.system_ctrl.status_word() : cfg_.ext_ctrl.status_word();
 }
 
-Ex<void> StCore::push_word_(WordId w, const proto::StatusWord& v) {
+Ex<void> StCore::push_word_(proto::link::Wire& wire, WordId w, const proto::StatusWord& v) {
     if (w == WordId{0})
-        return update_sysctrl_(st_ctrl::CtrlWord::of(v));
-    return set_ext_ctrl(st_ctrl::ExtWord::of(v));
+        return update_sysctrl_(wire, st_ctrl::CtrlWord::of(v));
+    return set_ext_ctrl(wire, st_ctrl::ExtWord::of(v));
 }
 
 OptionRowView StCore::option_view(proto::OptionRowIndex index) noexcept {
@@ -325,7 +343,11 @@ StOptionRow::Facts StCore::facts_() const noexcept {
     return f;
 }
 
-Ex<void> StCore::set_option(proto::OptionRowIndex index, proto::FieldValue choice) {
+Ex<void> StCore::set_option(
+    proto::link::Wire& wire,
+    proto::OptionRowIndex index,
+    proto::FieldValue choice
+) {
     TASTY_SEAT_BODY(StCore);
     const infra::IndexedSpan<const OptionRow, proto::OptionRowIndex> rows{profile().option_rows};
     const auto found = rows.find(index);
@@ -349,9 +371,9 @@ Ex<void> StCore::set_option(proto::OptionRowIndex index, proto::FieldValue choic
                 const auto w = StOptionRow::of(*o).cycle_set(facts_(), choice);
                 if (!w)
                     return std::unexpected(w.error());
-                return apply_write_(*w);
+                return apply_write_(wire, *w);
             }
-            return push_word_(cycle->word, cycle->bits.write(word_(cycle->word), choice));
+            return push_word_(wire, cycle->word, cycle->bits.write(word_(cycle->word), choice));
         }
         case OptionRow::Kind::Action: {
 
@@ -361,9 +383,9 @@ Ex<void> StCore::set_option(proto::OptionRowIndex index, proto::FieldValue choic
             const auto pulse = StOptionRow::of(*o).pulse(facts_());
             if (!pulse)
                 return std::unexpected(pulse.error());
-            if (auto sent = apply_write_(pulse->raise); !sent)
+            if (auto sent = apply_write_(wire, pulse->raise); !sent)
                 return sent;
-            return apply_write_(pulse->release);
+            return apply_write_(wire, pulse->release);
         }
         case OptionRow::Kind::File:
         case OptionRow::Kind::Link:
@@ -375,32 +397,22 @@ Ex<void> StCore::set_option(proto::OptionRowIndex index, proto::FieldValue choic
     return std::unexpected(index.refusal(Errc::slot_range, ERR_SITE()));
 }
 
-Ex<void> StCore::apply_write_(const StOptionRow::Write& w) {
+Ex<void> StCore::apply_write_(proto::link::Wire& wire, const StOptionRow::Write& w) {
     if (w.system_ctrl) {
-        if (auto r = update_sysctrl_(*w.system_ctrl); !r)
+        if (auto r = update_sysctrl_(wire, *w.system_ctrl); !r)
             return r;
     }
     if (w.ext_ctrl)
-        return set_ext_ctrl(*w.ext_ctrl);
+        return set_ext_ctrl(wire, *w.ext_ctrl);
     return {};
 }
 
-void StCore::service_kick() noexcept {
+void StCore::service_kick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(StCore);
     if (const auto disk = acsi_port_()) {
-        proto::link::Link link{host().link};
+        proto::link::Link link{wire.port()};
         disk->service_rt(link, kAcsiPoll);
     }
-}
-
-bool StCore::acsi_bound(AcsiTarget target) const noexcept {
-    const auto bind = acsi_.find(target);
-    return bind && bind->bound;
-}
-
-std::string_view StCore::acsi_path(AcsiTarget target) const noexcept {
-    const auto img = cfg_.acsi_img.find(target);
-    return img ? img->view() : std::string_view{};
 }
 
 }

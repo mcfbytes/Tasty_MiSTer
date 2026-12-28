@@ -7,7 +7,8 @@
 #include <span>
 #include <string_view>
 
-#include "cores/tas/movie_codec.h"
+#include "cores/tas/i_movie_format.h"
+#include "cores/tas/i_replay_core.h"
 #include "cores/types.h"
 #include "infra/seat.h"
 

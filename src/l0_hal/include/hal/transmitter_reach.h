@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <optional>
 
-#include "hal/fact.h"
-
 namespace mister::hal {
 
 struct I2cBusRange {
@@ -20,16 +18,14 @@ public:
     }
 
     [[nodiscard]] static constexpr TransmitterReach fabric_owned() noexcept {
-        return TransmitterReach{};
+        return TransmitterReach{std::nullopt};
     }
 
     [[nodiscard]] constexpr std::optional<I2cBusRange> buses() const noexcept { return buses_; }
 
 private:
-    friend class Fact<TransmitterReach>;
-    constexpr TransmitterReach() noexcept = default;
-
-    constexpr explicit TransmitterReach(I2cBusRange buses) noexcept : buses_(buses) {}
+    constexpr explicit TransmitterReach(std::optional<I2cBusRange> buses) noexcept
+        : buses_(buses) {}
 
     std::optional<I2cBusRange> buses_;
 };

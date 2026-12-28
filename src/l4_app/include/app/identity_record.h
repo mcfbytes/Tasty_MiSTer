@@ -26,6 +26,7 @@ struct IdentityRecord {
 
         std::array<std::string_view, 4> fields{};
         cores::ButtonOverride button_override{};
+        bool keyboard_first = false;
         bool gamepad_defaults = false;
         bool log_file_entry = false;
         Stamp stamp{};

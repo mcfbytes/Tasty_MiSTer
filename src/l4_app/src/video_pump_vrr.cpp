@@ -10,7 +10,7 @@ svc::video::VrrSituation VideoPump::vrr_situation() noexcept {
     const auto caps = composer_.scaler_caps();
     return svc::video::VrrSituation{
         .front_end = load_.front_end,
-        .direct_video = ini_.direct_video,
+        .direct_video = ini_.direct_video_asked,
         .edid_valid = video_->hdmi().edid().current().has_value(),
         .vsync_adjust = ini_.vsync_adjust != VsyncAdjust::Off,
         .core_supports_vrr = caps.has_value() && svc::video::core_signals_vrr(*caps),
@@ -21,7 +21,7 @@ svc::video::VrrSituation VideoPump::vrr_situation() noexcept {
 
 bool VideoPump::plan_vrr_for_apply() {
 
-    if (ini_.vrr.mode != svc::video::VrrMode::Off && !load_.front_end && !ini_.direct_video)
+    if (ini_.vrr.mode != svc::video::VrrMode::Off && !ini_.direct_video_asked)
         ensure_edid_read();
     const svc::video::VrrSituation at = vrr_situation();
     return load_.vrr.plan(ini_.vrr, svc::video::vrr_caps(video_->hdmi().edid().full()), at);
@@ -33,7 +33,7 @@ void VideoPump::send_vrr(const svc::video::Modeline& applied) {
     take_edge(seat_.send_vrr(load_.vrr.packets(applied)));
 
     if (freesync_before && !seat_.freesync_live()) {
-        take_edge(seat_.update_spd(spd_inputs(), video_->info()));
+        resend_spd_();
     }
 
     load_.vrr.note_packets_sent(vrr_situation());

@@ -65,6 +65,7 @@ public:
         exec_.emplace(
             reactor::Executive::create(
                 stats(),
+                rt_wake_,
                 {.round_timer = infra::OptRef<reactor::RoundTimer>{round_timer()},
                  .miss_log = infra::OptRef<reactor::IDeadlineMissSink>{miss_log_}}
             )
@@ -94,6 +95,7 @@ public:
                 .kernel = row_->kernel,
                 .threads = row_->threads,
                 .exec = **exec_,
+                .rt_wake = rt_wake_,
                 .stats = stats(),
                 .round_timer = round_timer(),
                 .rt_lane = rt_lane(),
@@ -163,6 +165,7 @@ private:
     RecordingLoadRefusals refusals_{};
     FixedFbdevProbe fbdev_{std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0})};
     std::optional<std::expected<fw::BoardParts, fw::BoardParts::Refusal>> parts_{};
+    xthread::WakeFlag rt_wake_{};
     std::optional<Ex<reactor::Executive>> exec_{};
     std::optional<Ex<svc::Vfs>> vfs_{};
     fw::RtEvidence ev_{};

@@ -46,14 +46,22 @@ Ex<bool> MirrorFill::step() {
     TASTY_SEAT_BODY(MirrorFill);
     if (handed_)
         return true;
+    const Ex<bool> copied = copy_piece_();
+    if (copied && *copied)
+        return false;
+    window_.handoff();
+    handed_ = true;
+    if (!copied)
+        return std::unexpected(copied.error());
+    return true;
+}
+
+Ex<bool> MirrorFill::copy_piece_() {
     auto next = source_->next();
     if (!next)
         return std::unexpected(next.error());
-    if (!next->has_value()) {
-        window_.handoff();
-        handed_ = true;
-        return true;
-    }
+    if (!next->has_value())
+        return false;
     const svc::MirrorPiece& piece = **next;
     const auto wrote = window_.write(
         (piece.at - proto::kFileStart).file_word<std::size_t>(),
@@ -66,7 +74,7 @@ Ex<bool> MirrorFill::step() {
     }
     tally_.pieces.add();
     tally_.bytes = tally_.bytes + proto::FileSize::of(piece.bytes);
-    return false;
+    return true;
 }
 
 }

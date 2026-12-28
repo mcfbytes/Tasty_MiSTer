@@ -12,6 +12,7 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "svc/disk_image.h"
+#include "svc/nib_track.h"
 
 namespace mister::svc {
 
@@ -45,11 +46,12 @@ private:
     Woz525Codec(std::unique_ptr<IDiskImage> source, SectorOrder order, bool writes_back);
     [[nodiscard]] Ex<void> write_act_(proto::FileOffset at, std::span<const std::byte> act);
 
+    [[nodiscard]] Ex<void> store_track_(NibTrack track, std::span<const std::byte> framed);
+
     std::unique_ptr<IDiskImage> source_;
     SectorOrder order_;
     bool writes_back_;
     std::vector<std::byte> woz_;
-    std::vector<std::byte> dos_;
 };
 
 }

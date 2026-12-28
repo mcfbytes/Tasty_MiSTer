@@ -28,6 +28,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/types.h"
 
 namespace mister::proto::link {
@@ -69,7 +70,7 @@ public:
     static_assert(kCmos.well_formed());
     static constexpr std::string_view kCmosFile = "cmos.dat";
 
-    void service_kick() noexcept override;
+    void service_kick(proto::link::Wire& wire) noexcept override;
 
     [[nodiscard]] std::span<const OptionRow> option_rows() const noexcept override {
         TASTY_SEAT_BODY(ArchieCore);
@@ -77,9 +78,13 @@ public:
     }
 
     [[nodiscard]] OptionRowView option_view(proto::OptionRowIndex row) noexcept override;
-    [[nodiscard]] Ex<void> set_option(proto::OptionRowIndex row, proto::FieldValue choice) override;
+    [[nodiscard]] Ex<void> set_option(
+        proto::link::Wire& wire,
+        proto::OptionRowIndex row,
+        proto::FieldValue choice
+    ) override;
 
-    [[nodiscard]] Ex<void> apply(ConfigBlob value) override;
+    [[nodiscard]] Ex<void> apply(proto::link::Wire& wire, ConfigBlob value) override;
     [[nodiscard]] std::span<const std::byte> value(
         std::span<std::byte> dst
     ) const noexcept override;
@@ -99,8 +104,12 @@ public:
     }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -120,12 +129,16 @@ private:
 
     [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
 
+    void answer_hard_disks_(IDiskPort& port) noexcept;
+
     [[nodiscard]] SystemCtrl live_ctrl_() const noexcept;
     [[nodiscard]] std::string_view file_text_(ArchieOption o) const noexcept;
 
     infra::OptRef<proto::link::CoreSession> session_{};
 
     ArchieConfig cfg_{};
+
+    proto::DiskUnits hdd_asked_{};
     std::array<ArchieConfig::Path, kFloppies> floppy_img_{};
 
     proto::FieldValue button_swap_{};

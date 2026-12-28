@@ -3,15 +3,28 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "cores/n64/n64_cpak.h"
 #include "cores/n64/n64_save_attach.h"
 #include "cores/n64/n64_save_layout_key.h"
 #include "infra/byte_view.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "svc/card_dirs.h"
+#include "svc/read_bounded.h"
 
 namespace mister::cores::n64 {
+
+namespace {
+
+constexpr std::string_view kShareSuffix = ".sav";
+constexpr std::string_view kBackupSuffix = "_bak.sav";
+constexpr std::uint8_t kErased = 0xFF;
+
+}
 
 SaveChannelStore::SaveChannelStore(
     const svc::Vfs& vfs,
@@ -25,7 +38,7 @@ bool SaveChannelStore::all_blank_(std::span<const std::uint8_t> image) const noe
     if (image.empty())
         return true;
     const std::uint8_t head = image[0];
-    if (head != 0x00 && head != 0xFF)
+    if (head != 0x00 && head != kErased)
         return false;
     for (std::size_t i = 1; i < image.size(); ++i) {
         if (image[i] != head)
@@ -58,6 +71,11 @@ Ex<std::size_t> SaveChannelStore::render_(const SaveOrder& o) {
     std::memset(blank_, 0, sz);
     if (migrate_(o))
         return sz;
+    const auto taken = take_former_(o);
+    if (!taken)
+        return std::unexpected(taken.error());
+    if (*taken)
+        return sz;
     switch (o.create) {
         case CreateImage::ControllerPak: {
             auto serial = cpak::random_serial();
@@ -72,9 +90,10 @@ Ex<std::size_t> SaveChannelStore::render_(const SaveOrder& o) {
         case CreateImage::Blank:
             break;
         case CreateImage::Never:
+        case CreateImage::SharedCartSave:
             std::unreachable();
     }
-    std::memset(blank_, 0xFF, sz);
+    std::memset(blank_, kErased, sz);
     return sz;
 }
 
@@ -103,7 +122,29 @@ bool SaveChannelStore::migrate_(const SaveOrder& o) {
     const std::span<std::uint8_t> slot(blank_, sz);
     if (plan_.rows[o.row].byteswap)
         word_reverse_.normalize(got->first_in(slot));
-    std::ranges::fill(got->past_in(slot), std::uint8_t{0xFF});
+    std::ranges::fill(got->past_in(slot), kErased);
+    migrated_.add();
+    return true;
+}
+
+Ex<bool> SaveChannelStore::take_former_(const SaveOrder& o) {
+    if (plan_.former.empty())
+        return false;
+    const std::string was = svc::card_rel(
+        {svc::kSavesDir, plan_.former.view(), infra::basename(o.path.view())}
+    );
+    if (!vfs_.probe().file_exists(was))
+        return false;
+    auto f = vfs_.open(was, svc::OpenMode::ReadWhole);
+    if (!f)
+        return std::unexpected(f.error());
+    const std::span<std::uint8_t> slot(blank_, o.bytes);
+    auto got = (*f)->read_at(proto::kFileStart, std::as_writable_bytes(slot));
+    if (!got)
+        return std::unexpected(got.error());
+    if (got->empty() || all_blank_(got->first_in(slot)))
+        return false;
+    std::ranges::fill(got->past_in(slot), kErased);
     migrated_.add();
     return true;
 }
@@ -116,6 +157,71 @@ Ex<void> SaveChannelStore::create_(const SaveOrder& o, std::size_t bytes) {
         return r;
     creates_.add();
     return {};
+}
+
+Ex<void> SaveChannelStore::copy_pak_(const svc::MoveNames& names, proto::FileSize bytes) {
+    auto data = svc::read_bounded(vfs_, names.from, bytes);
+    if (!data)
+        return std::unexpected(data.error());
+    data->resize(bytes.file_word<std::size_t>(), std::byte{0});
+    return card_.replace_file(names.to, *data);
+}
+
+bool SaveChannelStore::keep_backup_(std::string_view save) {
+    SavePath backup{};
+    const bool named = save.ends_with(kShareSuffix)
+        && backup.assign(save.substr(0, save.size() - kShareSuffix.size()))
+        && backup.append(kBackupSuffix);
+    if (!named)
+        return false;
+    if (vfs_.probe().file_exists(backup.view()))
+        return true;
+
+    const auto data = svc::read_bounded(vfs_, save, proto::FileSize{kMaxPartitionBytes});
+    return data && card_.replace_file(backup.view(), *data).has_value();
+}
+
+Ex<SavePath> SaveChannelStore::seat_pak_(const SaveOrder& o) {
+    const std::string_view save = o.path.view();
+    SaveOrder plain = o;
+    plain.path = plan_.pak_plain;
+    plain.create = CreateImage::Blank;
+    if (plain.path.empty())
+        return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
+    const proto::FileSize bytes{o.bytes};
+    const bool had_plain = vfs_.probe().file_exists(plain.path.view());
+
+    const auto make_plain = [&]() -> Ex<SavePath> {
+        if (vfs_.probe().file_exists(plain.path.view()))
+            return plain.path;
+        const auto n = render_(plain);
+        if (!n)
+            return std::unexpected(n.error());
+        if (auto r = create_(plain, *n); !r)
+            return std::unexpected(r.error());
+        return plain.path;
+    };
+    if (!vfs_.probe().file_exists(save)) {
+
+        if (had_plain) {
+            if (auto r = copy_pak_({.from = plain.path.view(), .to = save}, bytes); !r)
+                return std::unexpected(r.error());
+            creates_.add();
+        } else {
+            const auto n = render_(plain);
+            if (!n)
+                return std::unexpected(n.error());
+            if (auto r = create_(o, *n); !r)
+                return std::unexpected(r.error());
+        }
+        return o.path;
+    }
+
+    if (!had_plain)
+        (void)copy_pak_({.from = save, .to = plain.path.view()}, bytes);
+    if (keep_backup_(save))
+        return o.path;
+    return make_plain();
 }
 
 Ex<proto::FileSize> SaveChannelStore::open_extent(
@@ -142,6 +248,12 @@ Ex<proto::FileSize> SaveChannelStore::open_extent(
         adopt_(*attach->plan);
     if (o.path.view().empty()) {
         return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
+    }
+    if (o.create == CreateImage::SharedCartSave) {
+        const auto use = seat_pak_(o);
+        if (!use)
+            return std::unexpected(use.error());
+        return part->open(card_, use->view());
     }
     if (o.create != CreateImage::Never && !vfs_.probe().file_exists(o.path.view())) {
         auto n = render_(o);

@@ -94,6 +94,11 @@ public:
 
     [[nodiscard]] const cores::ILoader& loader() const noexcept { return *job_.loader; }
 
+    [[nodiscard]] cores::LoadNotice notice() const noexcept {
+        TASTY_SEAT_BODY(LoadLadder);
+        return job_.loader ? job_.loader->notice() : cores::LoadNotice{};
+    }
+
     [[nodiscard]] std::unique_ptr<cores::ILoader> take_loader() && noexcept {
         return std::move(job_.loader);
     }

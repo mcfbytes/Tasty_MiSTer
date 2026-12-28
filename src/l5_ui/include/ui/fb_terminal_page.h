@@ -3,14 +3,14 @@
 
 #include <optional>
 
+#include "app/fb_terminal_host.h"
+#include "app/terminal_script.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "ui/document_request.h"
-#include "ui/fb_terminal_host.h"
 #include "ui/page.h"
 #include "ui/script_request.h"
-#include "ui/terminal_script.h"
 
 namespace mister::ui {
 
@@ -18,8 +18,11 @@ class FbTerminalPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    FbTerminalPage(ScriptRequest script, infra::OptRef<FbTerminalHost> host) noexcept;
-    FbTerminalPage(const DocumentRequest& document, infra::OptRef<FbTerminalHost> host) noexcept;
+    FbTerminalPage(ScriptRequest script, infra::OptRef<app::FbTerminalHost> host) noexcept;
+    FbTerminalPage(
+        const DocumentRequest& document,
+        infra::OptRef<app::FbTerminalHost> host
+    ) noexcept;
 
     ~FbTerminalPage() override;
 
@@ -40,11 +43,13 @@ private:
 
     Transition fall_back_(PageContext& ctx);
 
-    TerminalPhase phase_ = TerminalPhase::Idle;
+    app::TerminalPhase phase_ = app::TerminalPhase::Idle;
 
     std::optional<ScriptRequest> ring_script_{};
-    TerminalScript wrapper_;
-    infra::OptRef<FbTerminalHost> host_{};
+    app::TerminalScript wrapper_;
+
+    const bool on_analog_;
+    infra::OptRef<app::FbTerminalHost> host_{};
     infra::Tally refusals_{};
 };
 

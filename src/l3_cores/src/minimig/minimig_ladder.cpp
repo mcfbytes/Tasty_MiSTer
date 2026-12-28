@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "cores/minimig/drive_sounds.h"
 #include "cores/minimig/io_frame_sink_op.h"
 #include "cores/minimig/minimig_fact.h"
 #include "cores/minimig/minimig_cd_units.h"
@@ -19,8 +20,8 @@
 #include "hal/types.h"
 #include "proto/link_op.h"
 #include "svc/file.h"
+#include "svc/games_home.h"
 #include "svc/read_bounded.h"
-#include "svc/search_policy.h"
 #include "svc/types.h"
 #include "svc/vfs.h"
 
@@ -48,6 +49,8 @@ constexpr std::string_view kBallFile = "MINIMIG.BAL";
 constexpr std::string_view kCopperFile = "MINIMIG.COP";
 constexpr std::string_view kKeyFile = "ROM.KEY";
 constexpr std::string_view kHrtmonFile = "HRTMON.ROM";
+constexpr std::string_view kActionReplayFile = "AR5.ROM";
+constexpr std::string_view kDriveSoundFile = "drivesounds.bin";
 
 constexpr svc::EvdevCode kKeyForcesNtsc{59};
 constexpr svc::EvdevCode kKeyForcesPal{60};
@@ -55,6 +58,9 @@ constexpr svc::EvdevCode kKeyForcesPal{60};
 constexpr proto::FileSize kOneMore{1};
 constexpr proto::FileSize kConfigReadCap = proto::FileSize{mm_cfg::kImageBytes} + kOneMore;
 constexpr proto::FileSize kHrtmonReadCap = hrtmon::kLargestRom + kOneMore;
+constexpr proto::FileSize kLargestActionReplay{512u * 1024u};
+constexpr proto::FileSize kActionReplayReadCap = kLargestActionReplay + kOneMore;
+constexpr proto::FileSize kDriveSoundReadCap = proto::FileSize{kDriveSoundFileMost} + kOneMore;
 
 static_assert(
     MinimigCore::kKickstartSlot.below<kLadderCarrySlots>()
@@ -68,6 +74,8 @@ MinimigLadder::MinimigLadder(const CoreProfile& profile, const LadderContext& ct
     : BootLadder(profile, ctx) {
     const std::size_t n = std::min(ctx.slot_paths.size(), paths_.size());
     std::copy_n(ctx.slot_paths.begin(), n, paths_.begin());
+    if (ctx.drive_sounds)
+        sounds_ = DriveSounds::Loaded;
     switch (ctx.kind()) {
         case LadderContext::ArmKind::Mount: {
             const auto& mount = std::get<LadderContext::MountArm>(ctx.arm);
@@ -309,10 +317,11 @@ Ex<bool> MinimigLadder::start_game_() {
     }
     if (!picked_.empty()) {
         const StartGame::Roms roms{
-            .kickstart = file_size_(MinimigConfig::preset_kickstart(game->preset)),
-            .ext = file_size_(MinimigConfig::preset_ext_rom(game->preset))
+            .kickstart = file_size_(preset_home_(MinimigConfig::preset_kickstart(game->preset))),
+            .ext = file_size_(preset_home_(MinimigConfig::preset_ext_rom(game->preset)))
         };
-        if (!game->startable(roms)) {
+
+        if (!game->startable(roms) || host_.option_greyed(tag_of(game->row))) {
             steps_refused_.add();
             rung_ = Rung::Done;
             return true;
@@ -352,11 +361,13 @@ Ex<bool> MinimigLadder::sample_live_() {
     if (live.size() != cfg_.image.size()) {
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     }
+    port_set_ = cfg_.user_port() != MinimigConfig::UserPort::Mt32Pi;
 
     if (start_) {
         cfg_.apply(start_->preset, start_kickstart_);
         cfg_.set_drive_image(start_->disc.drive, picked_);
     }
+    held_kickstart_.assign(cfg_.kickstart());
 
     reload_ = cfg_.kickstart() != paths_[MinimigCore::kKickstartSlot]
         || cfg_.ext_rom() != paths_[MinimigCore::kExtRomSlot];
@@ -365,12 +376,18 @@ Ex<bool> MinimigLadder::sample_live_() {
 }
 
 void MinimigLadder::restore_() {
+    MinimigConfig live{};
+    port_set_ = host_.config_value(live.image).size() == live.image.size()
+        && live.user_port() != MinimigConfig::UserPort::Mt32Pi;
     const std::vector<std::byte> file = read_(config_, kConfigReadCap);
     const std::optional<MinimigConfig::Refusal> refused = MinimigConfig::refusal(file);
     defaulted_ = refused.has_value();
     if (refused && vfs_.probe().file_exists(config_))
         log_refused_config_(*refused);
     cfg_ = MinimigConfig::from_file(file);
+    held_kickstart_.assign(cfg_.kickstart());
+    if (defaulted_)
+        cfg_.set_kickstart(home_kickstart_());
 }
 
 void MinimigLadder::log_refused_config_(MinimigConfig::Refusal why) const {
@@ -384,9 +401,33 @@ void MinimigLadder::log_refused_config_(MinimigConfig::Refusal why) const {
     );
 }
 
+void MinimigLadder::load_drive_sounds_() {
+    const auto found = vfs_.find_in(
+        {.dir = svc::find_games_dir(folders_.home.view(), vfs_), .name = kDriveSoundFile}
+    );
+    if (!found)
+        return;
+    const std::vector<DriveSoundPiece> sounds = drive_sound_pieces(
+        read_(*found, kDriveSoundReadCap)
+    );
+    if (sounds.empty())
+        return;
+    std::vector<WindowPiece> writes;
+    writes.reserve(sounds.size());
+    for (const DriveSoundPiece& p : sounds)
+        writes.push_back({.at = p.at, .bytes = p.bytes});
+    if (!host_.fill_window(kDriveSoundsRegion, writes))
+        return;
+    sounds_ = DriveSounds::Loaded;
+    constexpr std::array kFacts{fact_byte(MinimigFact::DriveSoundsLoaded)};
+    if (!host_.order_load_facts(kFacts))
+        steps_refused_.add();
+}
+
 void MinimigLadder::prologue_() {
     reset_(kHeldInReset);
     reset_(kHeld);
+    load_drive_sounds_();
     if (!host_.boot_screen()) {
         rung_ = Rung::Report;
         return;
@@ -449,9 +490,22 @@ void MinimigLadder::machine_() {
     frames_.reg(FrameOp::Floppy, cfg_.floppy_word());
 }
 
+void MinimigLadder::action_replay_() {
+    frames_.ext_cfg(cfg_.ext_cfg_halves(sounds_));
+    const std::vector<std::byte> rom = read_home_(kActionReplayFile, kActionReplayReadCap);
+    const proto::FileSize size = proto::FileSize::of(std::span<const std::byte>(rom));
+    if (size.empty() || size > kLargestActionReplay)
+        return;
+    rom_blocks_(kActionReplayRom, rom);
+}
+
 void MinimigLadder::hrtmon_() {
     if (!cfg_.hrtmon())
         return;
+    if (cfg_.ext_cfg().action_replay()) {
+        action_replay_();
+        return;
+    }
     const std::vector<std::byte> rom = read_home_(kHrtmonFile, kHrtmonReadCap);
     const proto::FileSize size = proto::FileSize::of(std::span<const std::byte>(rom));
     if (size.empty() || size > hrtmon::kLargestRom)
@@ -463,20 +517,26 @@ void MinimigLadder::hrtmon_() {
 
 void MinimigLadder::kickstart_() {
     reset_(kHeld);
-    const std::string configured{cfg_.kickstart()};
+    const std::string kick = preset_home_(cfg_.kickstart());
+    const std::string ext = preset_home_(cfg_.ext_rom());
+    if (kick != cfg_.kickstart() || ext != cfg_.ext_rom()) {
+        cfg_.set_kickstart(kick);
+        cfg_.set_ext_rom(ext);
+    }
     bool uploaded = !cfg_.ext_rom().empty() && upload_with_ext_rom_();
 
     if (!uploaded)
-        uploaded = upload_kickstart_(configured);
+        uploaded = upload_kickstart_(cfg_.kickstart());
     if (!uploaded) {
-        cfg_.set_kickstart(mm_cfg::kDefaultKickstart);
+        cfg_.set_kickstart(home_kickstart_());
         uploaded = upload_kickstart_(cfg_.kickstart());
     }
     if (!uploaded) {
         cfg_.set_kickstart(mm_cfg::kKickstartName);
         uploaded = upload_kickstart_(cfg_.kickstart());
     }
-    renamed_ = cfg_.kickstart() != configured;
+    renamed_ = cfg_.kickstart() != held_kickstart_;
+    ext_owed_ = false;
     paths_[MinimigCore::kKickstartSlot].assign(cfg_.kickstart());
     paths_[MinimigCore::kExtRomSlot].assign(cfg_.ext_rom());
     if (!uploaded) {
@@ -501,7 +561,10 @@ void MinimigLadder::release_() {
     frames_.reg(FrameOp::Video, cfg_.video_word());
     frames_.reg(FrameOp::Audio, cfg_.audio_word());
     frames_.reg(FrameOp::Joy, cfg_.joy_word());
-    frames_.ext_cfg(cfg_.ext_cfg_halves());
+
+    if (port_set_ || cfg_.user_port() != MinimigConfig::UserPort::Mt32Pi)
+        frames_.reg(FrameOp::UserPort, cfg_.user_port_word());
+    frames_.ext_cfg(cfg_.ext_cfg_halves(sounds_));
 }
 
 Ex<bool> MinimigLadder::write_back_() {
@@ -511,6 +574,16 @@ Ex<bool> MinimigLadder::write_back_() {
             return std::unexpected(ordered.error());
         if (!*ordered)
             return false;
+        renamed_ = false;
+        ext_owed_ = !cfg_.ext_rom().empty();
+    }
+    if (ext_owed_) {
+        auto ordered = order_bind_mount(MinimigCore::kExtRomSlot, cfg_.ext_rom());
+        if (!ordered)
+            return std::unexpected(ordered.error());
+        if (!*ordered)
+            return false;
+        ext_owed_ = false;
     }
     if (starts_nic_) {
         count_refusal_(reset_cd_drives_());
@@ -526,6 +599,20 @@ bool MinimigLadder::start_nic_() {
         return false;
     rung_ = Rung::Done;
     return true;
+}
+
+std::string MinimigLadder::preset_home_(std::string_view path) const {
+    constexpr std::string_view kPresetDir = "Games/Amiga/";
+    if (!path.starts_with(kPresetDir))
+        return std::string{path};
+    std::string home = svc::games_dir(folders_.home.view(), vfs_)
+        + '/'
+        + std::string{path.substr(kPresetDir.size())};
+    return vfs_.probe().file_exists(home) ? home : std::string{path};
+}
+
+std::string MinimigLadder::home_kickstart_() const {
+    return svc::games_dir(folders_.home.view(), vfs_) + '/' + std::string(mm_cfg::kKickstartName);
 }
 
 bool MinimigLadder::upload_kickstart_(std::string_view path) {
@@ -621,11 +708,10 @@ std::vector<std::byte> MinimigLadder::read_(std::string_view path, proto::FileSi
 }
 
 std::vector<std::byte> MinimigLadder::read_home_(std::string_view name, proto::FileSize cap) const {
-    std::string rel{profile_.home_dir.empty() ? profile_.name : profile_.home_dir};
-    rel += '/';
-    rel += name;
     std::vector<std::byte> bytes;
-    if (auto found = vfs_.resolve(rel, svc::SearchPolicy{kCoreHomeDir, true})) {
+    if (auto found = vfs_.find_in(
+            {.dir = svc::find_games_dir(folders_.home.view(), vfs_), .name = name}
+        )) {
         bytes = read_(*found, cap);
     }
     if (bytes.empty())

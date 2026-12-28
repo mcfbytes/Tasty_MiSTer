@@ -46,14 +46,14 @@ public:
 
     RomPass(
         const svc::Vfs& vfs,
-        std::string_view core_dir,
+        std::string_view home,
         bool turbo,
         LoaderMemo& memo,
         infra::OptRef<const proto::StatusCell> status_cell
     ) noexcept
         : turbo_(turbo),
           memo_(memo),
-          reader_(vfs, core_dir),
+          reader_(vfs, home),
           status_cell_(status_cell) {}
 
     void begin(

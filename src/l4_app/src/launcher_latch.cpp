@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/launcher_latch.h"
 
+#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "os/file_create.h"
 
 namespace mister::app {
@@ -52,7 +54,7 @@ void LauncherLatch::publish(
     demand_.core_gen = demand_.core_gen.next();
     cell_->publish(demand_);
     if (wake_)
-        wake_->kick_if_armed();
+        wake_->flag().kick_if_armed();
 }
 
 void LauncherLatch::withdraw() noexcept {
@@ -66,7 +68,7 @@ void LauncherLatch::withdraw() noexcept {
     demand_.core_gen = demand_.core_gen.next();
     cell_->publish(demand_);
     if (wake_)
-        wake_->kick_if_armed();
+        wake_->flag().kick_if_armed();
 }
 
 std::optional<UiRequest::LoadCore> LauncherLatch::swap_to_image(SwapGate gate) {

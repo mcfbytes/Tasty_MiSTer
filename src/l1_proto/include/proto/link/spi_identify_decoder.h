@@ -6,6 +6,7 @@
 #include "infra/prelude.h"
 #include "hal/core_signals.h"
 #include "proto/link/core_session.h"
+#include "proto/link/wire.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
@@ -30,7 +31,7 @@ public:
           gen_(gen),
           out_(router) {}
 
-    void service() noexcept;
+    void service(Wire& wire) noexcept;
 
     [[nodiscard]] bool active() const noexcept {
         return session_.configure_posted() || !session_.negotiating();

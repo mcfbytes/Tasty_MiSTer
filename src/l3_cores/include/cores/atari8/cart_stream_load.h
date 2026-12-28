@@ -23,7 +23,7 @@ public:
     explicit CartStreamLoad(Atari8Machine machine) noexcept : machine_(machine) {}
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] StreamLoadHost& host() noexcept { return host_; }
 

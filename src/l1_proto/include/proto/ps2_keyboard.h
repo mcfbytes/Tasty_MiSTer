@@ -47,6 +47,10 @@ public:
 
     bool control_owned() const noexcept { return ps2_control_; }
 
+    [[nodiscard]] std::optional<bool> caps_led() const noexcept {
+        return ps2_control_ ? std::optional<bool>{caps_led_} : std::nullopt;
+    }
+
     std::size_t queued() const noexcept { return frames_.size(); }
 
     static constexpr std::size_t capacity() noexcept { return kFrameQueueCap; }
@@ -66,6 +70,7 @@ private:
     void push_frame(std::span<const std::uint8_t> bytes);
 
     bool ps2_control_ = false;
+    bool caps_led_ = false;
     Ps2CommandPort port_;
 
     void decode_control(std::uint8_t kbd_ctl);

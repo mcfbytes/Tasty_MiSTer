@@ -5,7 +5,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
+
+#include "os/timespec.h"
 
 namespace mister::os {
 
@@ -85,8 +88,23 @@ static_assert(sizeof(::off_t) == sizeof(std::int64_t), "_FILE_OFFSET_BITS=64: wa
     return FileSize{static_cast<std::uint64_t>(st.st_size)};
 }
 
+[[nodiscard]] Ex<void> set_len(const UniqueFd& fd, FileSize size) noexcept {
+    if (::ftruncate(fd.get(), size.seek_length()) != 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return {};
+}
+
 [[nodiscard]] Ex<void> cut_to_empty(const UniqueFd& fd) noexcept {
-    if (::ftruncate(fd.get(), 0) != 0) {
+    return set_len(fd, FileSize{});
+}
+
+[[nodiscard]] Ex<void> set_modified(const UniqueFd& fd, std::chrono::sys_seconds when) noexcept {
+    timespec keep{};
+    keep.tv_nsec = UTIME_OMIT;
+
+    const std::array<timespec, 2> times{keep, to_timespec(when.time_since_epoch())};
+    if (::futimens(fd.get(), times.data()) != 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
     return {};

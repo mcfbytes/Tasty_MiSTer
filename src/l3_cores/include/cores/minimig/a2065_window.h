@@ -7,6 +7,7 @@
 #include <span>
 
 #include "cores/minimig/a2065_command.h"
+#include "cores/minimig/a2065_interrupt_slot.h"
 #include "cores/minimig/lance_addr.h"
 #include "cores/minimig/lance_word.h"
 #include "infra/byte_count.h"
@@ -53,7 +54,8 @@ public:
 
     [[nodiscard]] A2065Command command(A2065CommandSeq at) const noexcept;
     void store_shadow(const Shadow& csrs) noexcept;
-    void store_interrupt(bool raised) noexcept;
+
+    void store_interrupt(const A2065InterruptSlot& slot) noexcept;
 
     void store_station(const svc::MacAddress& m) noexcept;
 

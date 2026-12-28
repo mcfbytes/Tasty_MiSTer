@@ -22,7 +22,7 @@ Ex<std::optional<MirrorPiece>> TrackFileMirror::next() {
         return std::optional<MirrorPiece>{};
     const proto::FileSize want = left.min(kTrackFilePieceBytes);
     const std::span<std::byte> dst = infra::affine::first(std::span<std::byte>{buf_}, want);
-    auto got = file_->read_prefix_at(at_, dst);
+    auto got = file_->read_at(at_, dst);
     if (!got)
         return std::unexpected(got.error());
     if (got->empty())

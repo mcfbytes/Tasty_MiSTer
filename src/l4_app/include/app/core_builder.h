@@ -14,7 +14,7 @@
 #include "app/all_leases_home.h"
 #include "app/bay_counts.h"
 #include "app/bay_releases.h"
-#include "app/board_ops.h"
+#include "app/board_reset.h"
 #include "app/types.h"
 #include "app/built_core.h"
 #include "app/core_terms.h"
@@ -58,13 +58,14 @@
 #include "hal/ocram_platform.h"
 #include "hal/sys_directory.h"
 #include "hal/board_doorbell_source.h"
+#include "os/delay.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "proto/axi_lw_decl.h"
 #include "proto/build_generation.h"
 #include "proto/irq_binding.h"
@@ -102,6 +103,8 @@ public:
         proto::BlockSlotMask mount_slots{};
         proto::SessionTerms terms{};
 
+        proto::JoyTranslation translation = proto::JoyTranslation::None;
+
         proto::BindGeneration conf_gen{};
     };
 
@@ -109,7 +112,7 @@ public:
         SectorGrantCell& grant;
         const SectorRouteCell& route;
         const SectorLeaseCell& lease;
-        infra::OptRef<xthread::WakeFlag> wake{};
+        std::optional<xthread::WakeRef<SeatTag::Io>> wake{};
     };
 
     struct OsdCells {
@@ -121,19 +124,18 @@ public:
         SysGrantCell& grant;
         const SysRouteCell& route;
         const SysLeaseCell& lease;
-        infra::OptRef<xthread::WakeFlag> wake{};
+        std::optional<xthread::WakeRef<SeatTag::Io>> wake{};
     };
 
     struct PadCells {
         PadGrantCell& grant;
         const PadLeaseCell& lease;
-        infra::OptRef<xthread::WakeFlag> wake{};
+        std::optional<xthread::WakeRef<SeatTag::Input>> wake{};
     };
 
     struct StageCells {
         StageGrantCell& grant;
         const StageLeaseCell& lease;
-        infra::OptRef<xthread::WakeFlag> wake{};
     };
 
     using SectorLend = LwBlockLend<LwSector, SectorCells>;
@@ -151,6 +153,7 @@ public:
         CoreBay& bay;
         const BayReleasesCell& releases;
         const CoreTerms& terms;
+        BayCountsCell& counts_cell;
 
         hal::OcramNode ocram_window{};
         infra::OptRef<hal::IOcramPlatform> ocram_platform{};
@@ -341,13 +344,11 @@ public:
 
     [[nodiscard]] const LwHostEnable& lw_enable() const noexcept { return enable_; }
 
-    [[nodiscard]] std::uint32_t leased() const noexcept;
-
     [[nodiscard]] const BayCounts& counts() const noexcept { return counts_; }
 
-    [[nodiscard]] const BayCountsCell& counts_cell() const noexcept { return counts_cell_; }
-
 private:
+    friend struct CoreBuilderTestAccess;
+
     CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam) noexcept;
 
     [[nodiscard]] hal::IDoorbellSource& source_() noexcept;
@@ -400,12 +401,9 @@ private:
     ) noexcept;
 
     void grant_pad_(
-        std::span<const proto::AxiLwDecl> lw,
+        const Ask& ask,
         const cores::CoreProfile& profile,
-        const proto::SessionTerms& terms,
-        FabricGeneration fabric_gen,
-        proto::BuildGeneration gen,
-        hal::LwPresence lw_presence
+        proto::BuildGeneration gen
     ) noexcept;
 
     void grant_sector_(
@@ -515,7 +513,7 @@ private:
     std::optional<StageWords> stage_{};
 
     BayCounts counts_{};
-    BayCountsCell counts_cell_{};
+    BayCountsCell& counts_cell_;
 
     std::optional<hal::RegisterWindow<hal::SysDirectory>> enable_header_{};
     LwHostEnable enable_;

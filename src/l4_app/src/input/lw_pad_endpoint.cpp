@@ -2,7 +2,10 @@
 #include "app/input/lw_pad_endpoint.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
+#include "hal/pad_entries.h"
 #include "hal/pad_stat.h"
 #include "infra/prelude.h"
 #include "os/timespec.h"
@@ -17,6 +20,7 @@ namespace {
 
 using proto::link::PadLevels;
 constexpr svc::PlayerIndex kPortLimit{proto::link::kPadPorts};
+constexpr hal::PadEntries kSpinEntries{1};
 
 }
 
@@ -24,12 +28,8 @@ bool LwPadEndpoint::emit(svc::PlayerIndex player, proto::PadMasks masks) noexcep
     TASTY_SEAT_BODY(LwPadEndpoint);
     if (!pads_ || !(player < kPortLimit))
         return false;
-
-    if (gated_) {
-        tally_.gated_drops.add();
-        unpublished_ = true;
+    if (drop_gated_())
         return true;
-    }
     set_level_(player, masks.composed());
     return true;
 }
@@ -41,11 +41,8 @@ bool LwPadEndpoint::release(svc::PlayerIndex player, svc::JoyMask tested) noexce
 
     if (tested.empty())
         return false;
-    if (gated_) {
-        tally_.gated_drops.add();
-        unpublished_ = true;
+    if (drop_gated_())
         return true;
-    }
     set_level_(player, svc::JoyMask{});
     return true;
 }
@@ -58,17 +55,56 @@ bool LwPadEndpoint::stick(
     TASTY_SEAT_BODY(LwPadEndpoint);
     if (!pads_ || !(player < kPortLimit))
         return false;
-    if (gated_) {
-        tally_.gated_drops.add();
-        unpublished_ = true;
+    if (drop_gated_())
         return true;
-    }
 
     const proto::JoystickWire& wire = grant_.body.wire;
     if (!wire.analog_capable)
         return true;
     store_stick_(wire.port_of(player), side, pos);
     return true;
+}
+
+bool LwPadEndpoint::paddle(svc::PlayerIndex player, proto::PaddlePos pos) noexcept {
+    TASTY_SEAT_BODY(LwPadEndpoint);
+    if (!pads_ || !(player < kPortLimit))
+        return false;
+    if (drop_gated_())
+        return true;
+    if (!grant_.body.wire.analog_capable)
+        return true;
+    (void)pads_->stick(proto::UioOp::Astick, proto::AnalogIndex::paddle(player), pos.stick());
+    return true;
+}
+
+bool LwPadEndpoint::spinner(svc::PlayerIndex player, proto::SpinnerDelta step) noexcept {
+    TASTY_SEAT_BODY(LwPadEndpoint);
+    if (!pads_ || !(player < kPortLimit))
+        return false;
+    if (drop_gated_())
+        return true;
+    if (!grant_.body.wire.analog_capable)
+        return true;
+    std::optional<proto::SpinnerDelta>& waiting = spins_[player];
+    if (waiting)
+        return false;
+    waiting = step;
+    return true;
+}
+
+bool LwPadEndpoint::drop_gated_() noexcept {
+    if (!gated_)
+        return false;
+    tally_.gated_drops.add();
+    unpublished_ = true;
+    return true;
+}
+
+bool LwPadEndpoint::spins_owed_() const noexcept {
+    for (const std::optional<proto::SpinnerDelta>& step : spins_)
+        if (step)
+            return true;
+    return false;
 }
 
 bool LwPadEndpoint::offer(const proto::Ps2Frame& f) noexcept {
@@ -154,6 +190,13 @@ void LwPadEndpoint::unbind_hook_() noexcept {
         refused_before_ = refused_before_.sum(pads_->refused());
         stores_before_ = stores_before_.sum(pads_->stores());
     }
+
+    for (std::optional<proto::SpinnerDelta>& step : spins_) {
+        if (step)
+            refused_before_.add();
+        step.reset();
+    }
+    tally_.events_refused = refused_before_;
     pads_.reset();
     block_.reset();
     stat_.reset();
@@ -168,7 +211,7 @@ void LwPadEndpoint::unbind_hook_() noexcept {
 
 void LwPadEndpoint::serve_bound_() noexcept {
     const bool moved = apply_relay_(false);
-    if (pads_->owes() || !events_.empty()) {
+    if (pads_->owes() || events_pending()) {
         store_();
         return;
     }
@@ -177,7 +220,7 @@ void LwPadEndpoint::serve_bound_() noexcept {
 }
 
 bool LwPadEndpoint::idle_bound_hook_() const noexcept {
-    return !pads_ || (!pads_->owes() && events_.empty());
+    return !pads_ || (!pads_->owes() && !events_pending());
 }
 
 bool LwPadEndpoint::apply_relay_(bool binding) noexcept {
@@ -211,12 +254,37 @@ void LwPadEndpoint::store_() noexcept {
     if (!lease_())
         return;
     pads_->open(true);
+    store_spins_();
     drain_events_();
     pads_->settle();
     pads_->open(false);
     tally_.stores = stores_before_.sum(pads_->stores());
     tally_.events_refused = refused_before_.sum(pads_->refused());
     release_();
+}
+
+void LwPadEndpoint::store_spins_() noexcept {
+    hal::PadEntries room{};
+    for (std::uint8_t i = 0; i < proto::link::kPadPorts; ++i) {
+        const svc::PlayerIndex p{i};
+        std::optional<proto::SpinnerDelta>& step = spins_[p];
+        if (!step)
+            continue;
+        if (drop_gated_()) {
+            step.reset();
+            continue;
+        }
+        if (stat_) {
+            if (room < kSpinEntries)
+                room = hal::PadStat::of(stat_->read(hal::PadIdent::Reg::Stat)).room();
+            if (room < kSpinEntries)
+                return;
+            room = room.minus(kSpinEntries);
+        }
+        if (!pads_->stick(proto::UioOp::Astick, proto::AnalogIndex::spinner(p), step->stick()))
+            return;
+        step.reset();
+    }
 }
 
 void LwPadEndpoint::drain_events_() noexcept {

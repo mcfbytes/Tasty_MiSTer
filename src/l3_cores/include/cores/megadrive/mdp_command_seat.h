@@ -30,11 +30,9 @@ public:
 
     static constexpr std::uint32_t kAckTicks = 75;
 
-    explicit CommandSeat(hal::ISpiTransport& link) noexcept : link_(link) {}
-
     void rearm(std::string_view path, IPcmFeed& fd) noexcept;
 
-    void tick(IPcmFeed& fd) noexcept;
+    void tick(hal::ISpiTransport& link, IPcmFeed& fd) noexcept;
 
     [[nodiscard]] infra::Tally status_reads() const noexcept { return status_reads_; }
 
@@ -95,18 +93,26 @@ private:
     };
 
     void retry_feed_(IPcmFeed& fd) noexcept;
-    [[nodiscard]] std::optional<Status> read_status_() noexcept;
-    void send_ack_(std::optional<svc::TrackNumber> track, bool playing) noexcept;
-    void pump_(IPcmFeed& fd) noexcept;
+    [[nodiscard]] std::optional<Status> read_status_(hal::ISpiTransport& link) noexcept;
+    void send_ack_(
+        hal::ISpiTransport& link,
+        std::optional<svc::TrackNumber> track,
+        bool playing
+    ) noexcept;
+    void pump_(hal::ISpiTransport& link, IPcmFeed& fd) noexcept;
 
-    void hold_play_() noexcept;
-    void arm_play_(IPcmFeed& fd, svc::TrackNumber track, bool loop) noexcept;
+    void hold_play_(hal::ISpiTransport& link) noexcept;
+    void arm_play_(
+        hal::ISpiTransport& link,
+        IPcmFeed& fd,
+        svc::TrackNumber track,
+        bool loop
+    ) noexcept;
 
-    void answer_no_play_() noexcept;
+    void answer_no_play_(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] proto::ActKey mint_() noexcept { return next_gen_ = next_gen_.next(); }
 
-    hal::ISpiTransport& link_;
     infra::Tally status_reads_{};
     infra::Tally acks_{};
     infra::Tally exchanges_{};

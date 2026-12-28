@@ -90,7 +90,7 @@ public:
     [[nodiscard]] MapLength extent() const noexcept { return len_; }
 
     [[nodiscard]] std::span<std::byte> plain_bytes() const noexcept {
-        return len_.plain_bytes(const_cast<void*>(base_));
+        return len_.over(static_cast<std::byte*>(const_cast<void*>(base_)));
     }
 
 private:

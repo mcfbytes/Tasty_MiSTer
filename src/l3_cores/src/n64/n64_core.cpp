@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/n64/n64_core.h"
 #include "cores/core_adopt.h"
+#include "cores/fact_files.h"
 
 #include <cstring>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/link/core_session.h"
+#include "proto/link/wire.h"
 
 namespace mister::cores::n64 {
 
@@ -25,12 +27,14 @@ N64Core::N64Core(const CoreProfile& p, const HostServices& h)
 
 using n64::SystemType;
 
-Ex<void> N64Core::do_adopt(const CoreAdopt& a) {
+Ex<void> N64Core::do_adopt(proto::link::Wire&, const CoreAdopt& a) {
 
     session_ = infra::OptRef<proto::link::CoreSession>{a.session};
     turbo_core_ = a.declares_turbo;
+    const CoreFolders folders = a.folders.or_of(profile());
+    former_dir_ = folders.former;
 
-    if (!core_dir_.assign(profile().name)) {
+    if (!core_dir_.assign(folders.save.view())) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     return {};
@@ -42,7 +46,7 @@ Ex<void> N64Core::do_reset() {
     return {};
 }
 
-void N64Core::service_cheat_tick() noexcept {
+void N64Core::service_cheat_tick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(N64Core);
     if (!session_)
         return;
@@ -56,7 +60,7 @@ void N64Core::service_cheat_tick() noexcept {
         {.loaded = loaded_, .system = system, .enabled = opts.cheats_enabled(), .gs_pressed = false}
     );
     if (t == n64::CheatTick::Invalid)
-        disable_cheats_();
+        disable_cheats_(wire);
 }
 
 void N64Core::on_status_changed() noexcept {
@@ -85,7 +89,7 @@ Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
     return params;
 }
 
-void N64Core::stream_closed(const StreamLoadEnd& end) noexcept {
+void N64Core::stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(N64Core);
     bytes_sent_ = end.bytes;
     if (!end.ok)
@@ -99,18 +103,19 @@ void N64Core::stream_closed(const StreamLoadEnd& end) noexcept {
     }
 
     if (route == n64::FileRoute::Ipl)
-        session_->post(proto::StatusEdit{});
+        session_->post(wire, proto::StatusEdit{});
 }
 
 Ex<RowsMoved> N64Core::on_apply_load_facts(
+    proto::link::Wire& wire,
     std::span<const std::uint8_t> facts,
-    std::string_view image
+    const FactFiles& files
 ) {
 
     saves_.forget_plan();
     const auto decoded = n64::LoadFacts::of(facts);
     if (decoded && decoded->kind == n64::FactsKind::Disk) {
-        const auto order = n64dd::RamSaveOrder::of(decoded->load_addr, image, core_dir_);
+        const auto order = n64dd::RamSaveOrder::of(decoded->load_addr, files.image, core_dir_);
         if (!order) {
             facts_refusals_.add();
             return std::unexpected(
@@ -127,23 +132,41 @@ Ex<RowsMoved> N64Core::on_apply_load_facts(
         );
     }
     const n64::LoadFacts& f = *decoded;
+
+    if (f.kind == n64::FactsKind::SaveSwap) {
+        if (auto r = saves_.plan(
+                *this,
+                files.image,
+                core_dir_.view(),
+                f.saves,
+                former_dir_,
+                files.save
+            );
+            !r) {
+            save_plan_errors_.add();
+            saves_.clear();
+        }
+        return {};
+    }
     session_->stage(f.edit);
     crc32_ = f.crc32;
     if (f.kind == n64::FactsKind::IplPreload)
         return {};
     if (f.kind == n64::FactsKind::IplBoot) {
 
-        if (auto r = saves_.plan(*this, image, profile().name, n64::SaveRows{}); !r) {
+        if (auto r = saves_.plan(*this, files.image, core_dir_.view(), n64::SaveRows{}); !r) {
             save_plan_errors_.add();
             saves_.clear();
         }
         return {};
     }
 
-    if (auto r = session_->flush_status(); !r)
+    if (auto r = session_->flush_status(wire); !r)
         return std::unexpected(r.error());
 
-    if (auto r = saves_.plan(*this, image, profile().name, f.saves); !r) {
+    if (auto r = saves_
+                     .plan(*this, files.image, core_dir_.view(), f.saves, former_dir_, files.save);
+        !r) {
         save_plan_errors_.add();
         saves_.clear();
     }
@@ -154,9 +177,9 @@ n64::Options N64Core::options_() const noexcept {
     return n64::Options{session_->status().value()};
 }
 
-void N64Core::disable_cheats_() noexcept {
+void N64Core::disable_cheats_(proto::link::Wire& wire) noexcept {
 
-    session_->post(proto::StatusEdit::field(n64::opt::kCheats, proto::FieldValue{1}));
+    session_->post(wire, proto::StatusEdit::field(n64::opt::kCheats, proto::FieldValue{1}));
 }
 
 n64::SaveLayoutKey N64Core::layout_key(n64::SaveRowCount rows) const noexcept {

@@ -48,7 +48,7 @@ Body slot_of(infra::OptRef<T> body) noexcept {
 
 UiMain::UiMain(
     app::EventQueue<SeatTag::RT>& events,
-    xthread::ParkFds fds,
+    xthread::SeatParkFds<SeatTag::Ui> fds,
     infra::OptRef<app::UartModeController::Handoffs> handoffs,
     const Wiring& wiring,
     xthread::PauseLatch& pause
@@ -67,7 +67,7 @@ UiMain::UiMain(
       osd_endpoints_(wiring.osd_endpoints),
       ui_rx_(wiring.link_rx),
       wake_(fds.wake()),
-      stop_(std::move(fds).take_stop()),
+      stop_(fds.stop()),
       pause_(pause),
       uart_handoffs_(handoffs),
       park_(wake_, stop_, fifo_ ? fifo_->fd() : -1) {
@@ -89,6 +89,8 @@ UiMain::UiMain(
     slots[infra::ordinal(Roster::Slot::card_writes)] = ui_write_ticker_ ? Body{*ui_write_ticker_}
                                                                         : Body{};
     slots[infra::ordinal(Roster::Slot::game_id)] = slot_of(wiring.game_id);
+    slots[infra::ordinal(Roster::Slot::mt32)] = slot_of(wiring.mt32);
+    slots[infra::ordinal(Roster::Slot::cd_notices)] = slot_of(wiring.cd_notices);
     slots[infra::ordinal(Roster::Slot::api)] = slot_of(wiring.api_desk);
     slots[infra::ordinal(Roster::Slot::owner)] = slot_of(wiring.owner_tick);
     coworkers_ = Roster{slots};

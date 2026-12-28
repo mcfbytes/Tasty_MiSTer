@@ -219,8 +219,11 @@ inline constexpr CoreProfile kMinimig{
 
          .button_names = "A(Red/Fire),B(Blue),C(Yellow),D(Green),RT,LT,Pause",
          .places_picture = true,
+         .shows_own_framebuffer = true,
 
-         .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives}),
+         .mgl_drives = MglDrives::below(proto::IoIndex{minimig::MinimigCore::kFloppyDrives})
+                           .starting({.index = proto::IoIndex{4}, .slot = minimig::kStartCd32Slot})
+                           .starting({.index = proto::IoIndex{5}, .slot = minimig::kStartCdtvSlot}),
 
          .saved_media = infra::OptRef<const ISavedMedia>{minimig::kMinimigSavedMedia}},
 

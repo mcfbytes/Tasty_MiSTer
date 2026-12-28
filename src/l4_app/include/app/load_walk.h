@@ -36,6 +36,7 @@ public:
     enum class Pc : std::uint8_t {
         Hold,
         Row,
+        States,
         Rung,
         Pieces,
         Echo,
@@ -61,7 +62,7 @@ public:
 
     [[nodiscard]] static Ex<LoadWalk> start(
         std::unique_ptr<cores::ILoader> loader,
-        const cores::LoadPlan& plan,
+        cores::LoadPlan plan,
         std::span<const cores::CoreWindowDecl> windows,
         ContentEdge edge = ContentEdge::Content
     );
@@ -82,20 +83,28 @@ public:
 
     [[nodiscard]] bool stalled() const noexcept { return stalled_; }
 
+    [[nodiscard]] cores::LoadNotice notice() const noexcept {
+        TASTY_SEAT_BODY(LoadWalk);
+        if (loader_)
+            return loader_->notice();
+        return ladder_ ? ladder_->notice() : cores::LoadNotice{};
+    }
+
 private:
     LoadWalk(
         std::unique_ptr<cores::ILoader> loader,
-        const cores::LoadPlan& plan,
+        cores::LoadPlan plan,
         std::span<const cores::CoreWindowDecl> windows,
         ContentEdge edge
     ) noexcept
         : loader_(std::move(loader)),
-          plan_(plan),
+          plan_(std::move(plan)),
           windows_(windows),
           edge_(edge) {}
 
     [[nodiscard]] Pass hold_(Host& h);
     [[nodiscard]] Pass row_step_(Host& h);
+    [[nodiscard]] Pass states_(Host& h);
     [[nodiscard]] Pass window_(Host& h, const cores::TransferRow& r);
     [[nodiscard]] Pass payload_(Host& h, const cores::TransferRow& r);
     [[nodiscard]] Pass pieces_step_(Host& h);
@@ -117,7 +126,7 @@ private:
 
     std::unique_ptr<cores::ILoader> loader_;
 
-    const cores::LoadPlan plan_;
+    cores::LoadPlan plan_;
     std::span<const cores::CoreWindowDecl> windows_;
     ContentEdge edge_ = ContentEdge::Content;
     std::optional<LoadLadder> ladder_;
@@ -127,6 +136,9 @@ private:
     std::size_t row_ = 0;
     proto::ActKey save_gen_{};
     std::optional<os::Deadline> save_due_{};
+    proto::ActKey states_gen_{};
+    std::optional<os::Deadline> states_due_{};
+    bool states_done_ = false;
     bool failed_ = false;
     bool stalled_ = false;
     bool landed_ = false;

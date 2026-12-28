@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/st/st_loader.h"
 
+#include <string>
+
 #include "cores/st/st_slot.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -31,7 +33,7 @@ Ex<LoadPlan> StLoader::tos_plan_(const LoadAsk& ask) {
     plan.rows[0] = TransferRow{
         .dest = RowDest::Payload,
         .index = index,
-        .source = ask.path,
+        .source = std::string{ask.path},
         .file_offset = proto::kFileStart,
         .file_len = ask.size,
         .extent = ask.size
@@ -58,7 +60,7 @@ Ex<LoadPlan> StLoader::cart_plan_(const LoadAsk& ask) {
     plan.rows[0] = TransferRow{
         .dest = RowDest::Payload,
         .index = kCartIndex,
-        .source = ask.path,
+        .source = std::string{ask.path},
         .file_offset = proto::kFileStart + kCartHeaderBytes,
         .file_len = kCartBytes,
         .extent = kCartBytes

@@ -43,6 +43,8 @@ struct PageFacts {
 
     bool indicator_board = false;
 
+    bool osd_dark = false;
+
     bool outlives_root = false;
 
     friend constexpr bool operator==(const PageFacts&, const PageFacts&) = default;

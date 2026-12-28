@@ -3,10 +3,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include "cores/core_window.h"
-#include "cores/job_arena.h"
 #include "cores/window_job_order.h"
 #include "hal/types.h"
 #include "infra/error.h"
@@ -33,7 +33,7 @@ protected:
     IWindowJob() = default;
 };
 
-using WindowJobBuild = IWindowJob* (*)(JobArena& arena, const WindowJobOrder& order) noexcept;
+using WindowJobBuild = std::unique_ptr<IWindowJob> (*)(const WindowJobOrder& order) noexcept;
 
 class IWindowSave {
 public:

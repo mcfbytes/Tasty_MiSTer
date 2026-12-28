@@ -13,9 +13,12 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
+#include "proto/item_table.h"
 #include "ui/build_env.h"
 #include "ui/classic_options_view.h"
+#include "ui/docs_entry.h"
+#include "ui/hd_options_spec.h"
 #include "ui/hd_options_view.h"
 #include "ui/options_surface.h"
 #include "ui/options_view.h"
@@ -56,7 +59,7 @@ public:
         const BuildEnv& env,
         std::string_view title,
         infra::OptRef<const StatusView> status,
-        const HdOptionsView::Spec& hd
+        const HdOptionsSpec& hd
     );
     ~CoreOptionsPage() override;
 
@@ -132,7 +135,10 @@ public:
 
     void rebuild(const proto::ItemTable& table, const BuildEnv& env) override;
 
-    std::string compose(const OptionItem& it) const;
+    void offer_manual(std::string rel) noexcept {
+        TASTY_SEAT_BODY(CoreOptionsPage);
+        manual_ = std::move(rel);
+    }
 
     [[nodiscard]] bool empty() const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
@@ -143,16 +149,13 @@ public:
         TASTY_SEAT_BODY(CoreOptionsPage);
         return refusals_.sum(view_->refusals())
             .sum(picks_ ? picks_->refusals() : infra::Tally{})
-            .sum(serial_.refusals());
-    }
-
-    RowIndex first_row() const noexcept {
-        if (classic_)
-            return classic_->first_row();
-        return RowIndex{};
+            .sum(serial_.refusals())
+            .sum(manual_viewer_.refusals());
     }
 
 private:
+    friend struct CoreOptionsPageTestAccess;
+
     void first_walk_(const proto::ItemTable& table, const BuildEnv& env);
 
     void refuse() override;
@@ -162,6 +165,8 @@ private:
     Transition open_browser(const OptionItem& it) override;
 
     PageId core_page(CorePage which) const override;
+
+    Transition open_manual(std::string_view rel) override;
 
     std::string_view heading() const override;
     proto::FieldValue field(BitField bits) const override;
@@ -190,6 +195,9 @@ private:
 
     SerialDesk serial_{};
     std::optional<proto::StatusBit> serial_restart_option_{};
+
+    std::string manual_{};
+    DocsEntry manual_viewer_{};
 
     std::optional<SlotPickHost> picks_;
     infra::Tally refusals_{};

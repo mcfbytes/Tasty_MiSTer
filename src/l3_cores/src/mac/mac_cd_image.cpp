@@ -27,10 +27,8 @@ constexpr proto::FileSize kMode2Header{24};
 constexpr proto::BlockCount kOneBlock{1};
 
 constexpr svc::disc::CuePolicy kCuePolicy{
-    .type_detect = svc::disc::CuePolicy::TypeDetect::PerTrack,
-    .offset_op = svc::disc::CuePolicy::OffsetOp::Assign,
     .sub_naming = svc::disc::CuePolicy::SubNaming::None,
-    .program = svc::disc::CuePolicy::Program::SentinelExclusive,
+    .program = svc::disc::CuePolicy::Program::FileChain,
 };
 
 [[nodiscard]] bool volume_descriptor(std::span<const std::byte> at) noexcept {
@@ -61,7 +59,7 @@ void MacCdImage::publish_() noexcept {
 void MacCdImage::close_() noexcept {
     file_.reset();
     if (const auto engine = disc_.engine(); engine && engine->mounted())
-        (void)engine->unmount().has_value();
+        engine->unmount();
     served_ = Served::Nothing;
     data_track_.reset();
     sectors_ = {};
@@ -71,6 +69,20 @@ void MacCdImage::close_() noexcept {
 void MacCdImage::release(proto::SlotIndex) noexcept {
     TASTY_SEAT_BODY(MacCdImage);
     close_();
+}
+
+proto::MediaAccess MacCdImage::media_access() const noexcept {
+    TASTY_SEAT_BODY(MacCdImage);
+    switch (served_) {
+        case Served::Nothing:
+            return proto::MediaAccess::ReadWrite;
+        case Served::Flat:
+            return flat_access_;
+        case Served::Raw:
+        case Served::Disc:
+            break;
+    }
+    return proto::MediaAccess::ReadOnly;
 }
 
 Ex<infra::ByteCount> MacCdImage::write_at(proto::FileOffset, std::span<const std::byte>) {
@@ -172,6 +184,10 @@ Ex<proto::FileSize> MacCdImage::open_raw_(std::string_view path) {
     if (!size)
         return std::unexpected(infra::refused(Errc::mount_failed));
     const std::optional<Layout> found = probe_(**file);
+    const Ex<svc::FileFacts> facts = (*file)->facts();
+
+    flat_access_ = facts && facts->owner_may_write ? proto::MediaAccess::ReadWrite
+                                                   : proto::MediaAccess::ReadOnly;
     file_ = std::move(*file);
     if (!found || found->sector == kSector) {
         served_ = Served::Flat;
@@ -219,7 +235,7 @@ void MacCdImage::read_sector_part_(
 
 void MacCdImage::read_data_(proto::FileOffset at, std::span<std::byte> dst) {
     if (served_ == Served::Flat) {
-        (void)file_->read_prefix_at(at, dst);
+        file_->read_prefix_at(at, dst);
         return;
     }
     const proto::FileSize one_sector = kSector.bytes_of(kOneBlock);
@@ -243,7 +259,11 @@ void MacCdImage::read_audio_(proto::Lba frame, std::span<std::byte> dst) {
     for (std::size_t done = 0; done + kFrameBytes <= dst.size();
          done += kFrameBytes, frame += kOneBlock) {
         const auto track = engine.track_for_lba(frame);
-        if (!track || engine.toc().tracks[*track].type != svc::disc::TrackType::Cdda)
+        if (!track)
+            continue;
+        const svc::disc::Track& t = engine.toc().tracks[*track];
+
+        if (t.type != svc::disc::TrackType::Cdda || frame < t.start)
             continue;
         const std::span<std::byte> out = dst.subspan(done, kFrameBytes);
         if (!engine.read_raw_frame(frame, out))

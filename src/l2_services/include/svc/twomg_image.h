@@ -12,7 +12,6 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "svc/disk_image.h"
-#include "svc/payload_window_image.h"
 
 namespace mister::svc {
 
@@ -26,6 +25,7 @@ public:
         Order order{};
         proto::FileOffset payload{};
         proto::FileSize declared{};
+        bool locked = false;
 
         [[nodiscard]] static std::optional<Header> parse(
             std::span<const std::byte> head,
@@ -33,10 +33,7 @@ public:
         ) noexcept;
     };
 
-    [[nodiscard]] static Ex<std::unique_ptr<IDiskImage>> open(
-        std::unique_ptr<IDiskImage> file,
-        PayloadReach reach
-    );
+    [[nodiscard]] static Ex<std::unique_ptr<IDiskImage>> open(std::unique_ptr<IDiskImage> file);
 };
 
 }

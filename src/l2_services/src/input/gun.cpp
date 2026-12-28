@@ -92,6 +92,7 @@ constexpr std::array kPidsBlamcon{
 };
 constexpr std::array kPidsRetroShooter{Pid{0x5750}, Pid{0x5751}, Pid{0x5752}, Pid{0x5753}};
 constexpr std::array kPidsSinden{Pid{0x0F01}, Pid{0x0F02}, Pid{0x0F38}, Pid{0x0F39}};
+constexpr std::array kPidsXGunner{Pid{0x0001}, Pid{0x0002}, Pid{0x0003}, Pid{0x0004}};
 
 constexpr Vid kVidArduino{0x2341};
 constexpr Vid kVidMcsOpen{0x16D0};
@@ -136,6 +137,8 @@ constexpr std::array kGunRows{
         QuirkId::LightGunMouse,
         kCalRetroShooter
     },
+
+    GunRow{Vid{0x1209}, kPidsXGunner, NameTest::Any, {}, QuirkId::LightGunMouse, kCalPositive15},
     GunRow{Vid{0x16C0}, kPidsSinden, NameTest::Any, {}, QuirkId::LightGun, kCalPositive16},
     GunRow{kVidMcsOpen, kPidsSinden, NameTest::Any, {}, QuirkId::LightGun, kCalPositive16},
 };
@@ -369,8 +372,12 @@ std::optional<InputNotice> GunState::take_notice() noexcept {
     if (!notice_owed_)
         return std::nullopt;
     notice_owed_ = false;
+    return gun_mode_notice(aiming_);
+}
+
+InputNotice gun_mode_notice(bool on) noexcept {
     InputNotice n{.kind = InputNoticeKind::GunMode, .text = {}};
-    (void)n.text.assign(aiming_ ? kGunModeOn : kGunModeOff);
+    (void)n.text.assign(on ? kGunModeOn : kGunModeOff);
     return n;
 }
 

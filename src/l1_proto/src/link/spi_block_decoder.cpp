@@ -5,10 +5,10 @@
 
 namespace mister::proto::link {
 
-void SpiBlockDecoder::service(IBlockRoles& roles) {
+void SpiBlockDecoder::service(hal::ISpiTransport& link, IBlockRoles& roles) {
     counters_.passes.add();
     for (unsigned i = 0; i < budget_; ++i) {
-        auto d = slots_.poll_block(roles, std::nullopt);
+        auto d = slots_.poll_block(link, roles, std::nullopt);
         if (!d) {
             counters_.errors.add();
             counters_.err_code = errc_code(d.error().code);
@@ -22,7 +22,7 @@ void SpiBlockDecoder::service(IBlockRoles& roles) {
             }
             break;
         }
-        auto r = slots_.serve(*d, roles);
+        auto r = slots_.serve(link, *d, roles);
         if (!r) {
             counters_.errors.add();
             counters_.err_code = errc_code(r.error().code);

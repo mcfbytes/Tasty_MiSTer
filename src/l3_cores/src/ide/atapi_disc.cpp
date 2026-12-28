@@ -28,4 +28,10 @@ Ex<std::span<std::byte>> AtapiDisc::read_form(
     return holder_.read_form(form, lba, dst, header);
 }
 
+const svc::disc::Toc& AtapiDisc::toc() const noexcept {
+    static constinit const svc::disc::Toc kNoTable{};
+    const auto engine = holder_.engine();
+    return engine ? engine->toc() : kNoTable;
+}
+
 }

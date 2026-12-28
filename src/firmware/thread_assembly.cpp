@@ -34,6 +34,7 @@
 #include "app/capture/rec_write_main.h"
 #include "app/rt_main.h"
 #include "app/video_pump.h"
+#include "hal/self_affinity.h"
 #include "svc/nic_main.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
@@ -73,6 +74,7 @@ struct SpawnOutcome {
     }
     pthread_t handle{};
     (void)::pthread_attr_setstacksize(&attr, r.seat_policy.stack_bytes.bytes());
+    (void)::pthread_attr_setguardsize(&attr, r.seat_policy.guard_bytes.bytes());
     cpu_set_t set = os::cpu_set_of(r.cpu);
     (void)infra::pthread_attr_setaffinity_np(&attr, sizeof set, &set);
     (void)::pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
@@ -168,10 +170,11 @@ static_assert(
 ThreadAssembly::ThreadAssembly(
     const hal::ThreadMap& threads,
     RtEvidence& boot,
-    xthread::WakeFlag& main_wake,
+    xthread::WakeRef<SeatTag::Main> main_wake,
     SeatOutcomes& outcomes,
     xthread::WakeFlag& quiescing,
     xthread::DiagLog& diag_log,
+    SeatStops& stops,
     SeatContract contract,
     RtPublishWait rt_publish
 ) noexcept
@@ -179,8 +182,9 @@ ThreadAssembly::ThreadAssembly(
       rt_publish_(rt_publish),
       ev_(boot),
       threads_(threads),
-      main_wake_(main_wake),
+      main_wake_(main_wake.flag()),
       diag_log_(diag_log),
+      stops_(stops),
       quiescing_(quiescing),
       outcomes_(outcomes) {}
 
@@ -274,21 +278,6 @@ void ThreadAssembly::collect_births_() noexcept {
             ev_.seats[i].affinity = birth.value.affinity;
         }
     }
-}
-
-template <class Row>
-void ThreadAssembly::stop_one_() noexcept {
-    if (auto* m = mains_.get<typename Row::Main>(); m != nullptr)
-        m->stop();
-}
-
-template <class... Rows>
-void ThreadAssembly::stop_seat_(SeatTag s, SeatList<Rows...>) noexcept {
-    ((Rows::seat == s ? stop_one_<Rows>() : void()), ...);
-}
-
-void ThreadAssembly::stop_bound_(SeatTag s) noexcept {
-    stop_seat_(s, SeatMainList{});
 }
 
 template <class Row>
@@ -448,7 +437,7 @@ Ex<void> ThreadAssembly::stop_and_join_rt(std::chrono::nanoseconds deadline) {
     const auto hard = std::chrono::steady_clock::now() + deadline;
     for (;;) {
 
-        mains_.get<app::RtMain>()->stop();
+        stops_.of(SeatTag::RT).request();
         std::chrono::nanoseconds rem = hard - std::chrono::steady_clock::now();
         if (rem <= std::chrono::nanoseconds::zero())
             return join_rt_within(std::chrono::nanoseconds::zero());
@@ -466,7 +455,7 @@ void ThreadAssembly::stop() noexcept {
     for (const SeatTag s : kStopOrder) {
         if (s == SeatTag::RT && !seats_[seat_index(s)].live)
             continue;
-        stop_bound_(s);
+        stops_.of(s).request();
     }
 }
 
@@ -503,7 +492,7 @@ Ex<void> ThreadAssembly::join(StopBudget budget) {
 
         const bool drained = drains_after_join(kStopAfterJoinOf, s);
         if (drained)
-            stop_bound_(s);
+            stops_.of(s).request();
         const std::size_t i = seat_index(s);
         if (!seats_[i].live || poisoned_.contains(s))
             continue;

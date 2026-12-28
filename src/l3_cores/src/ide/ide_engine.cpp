@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
+#include <tuple>
 #include <utility>
+#include <variant>
 
 #include "cores/ide/atapi_step.h"
 #include "infra/byte_view.h"
@@ -32,6 +35,19 @@ constexpr IdeStatus kPacketIdentified = kPacketBurst | IdeStatus::kLastRead;
 
 constexpr IdeStatus kUnsettled = IdeStatus::kBusy | IdeStatus::kError;
 
+static_assert(
+    IdeSendBlock::kIdentifyBytes == kAtapiIdentifyBytes
+        && IdeSendBlock::kIdentifyBytes == infra::ByteCount{std::tuple_size_v<IdeIdentify::Image>},
+    "both drive kinds' identity blocks are the length their name carries"
+);
+
+[[nodiscard]] std::span<std::byte> burst_of(
+    std::span<std::byte> buffer,
+    proto::BlockCount burst
+) noexcept {
+    return infra::affine::first(buffer, kSector.window_count(burst));
+}
+
 }
 
 void IdeEngine::insert(IdeDriveSelect which, Mount mount, IIdeTransport& wire) noexcept {
@@ -53,14 +69,18 @@ void IdeEngine::insert(IdeDriveSelect which, Mount mount, IIdeTransport& wire) n
 void IdeEngine::insert_disc(IdeDriveSelect which, DiscMount mount, IIdeTransport& wire) noexcept {
     TASTY_SEAT_BODY(IdeEngine);
     Drive& slot = drive_(which);
-    PacketDrive* held = std::get_if<PacketDrive>(&slot);
-    PacketDrive& packet = held != nullptr ? *held : slot.emplace<PacketDrive>();
 
+    if (kind_of(slot) != DriveKind::Packet)
+        slot.emplace<PacketDrive>();
+    PacketDrive& packet = as_packet_(slot);
     packet.drive.remove();
-    packet.disc = std::move(mount.disc);
     packet.identify = atapi_identify(mount.name);
-    if (packet.disc)
-        packet.drive.insert(AtapiDrive::Disc{packet.disc->toc(), *packet.disc});
+    if (mount.disc) {
+
+        AtapiDrive::Disc disc{.toc = mount.disc->toc()};
+        disc.reader = std::move(mount.disc);
+        packet.drive.insert(std::move(disc));
+    }
     announce_(which, wire);
 }
 
@@ -80,6 +100,13 @@ void IdeEngine::forget() noexcept {
     packet_out_ = {};
 }
 
+void IdeEngine::restore_volumes() noexcept {
+    TASTY_SEAT_BODY(IdeEngine);
+    for (const IdeDriveSelect which : kDrives)
+        if (auto* packet = std::get_if<PacketDrive>(&drive_(which)))
+            packet->drive.restore_volume();
+}
+
 void IdeEngine::announce_(IdeDriveSelect which, IIdeTransport& wire) noexcept {
     transfer_ = Transfer{};
     phase_ = Phase::ReadyOwed;
@@ -91,35 +118,41 @@ bool IdeEngine::present(IdeDriveSelect which) const noexcept {
     return kind_of(drive_(which)) != DriveKind::NoDrive;
 }
 
-svc::DiskGeometry IdeEngine::geometry(IdeDriveSelect which) const noexcept {
-    if (const auto* disk = std::get_if<DiskDrive>(&drive_(which)))
-        return disk->geometry;
-    return {};
+bool IdeEngine::plays_(IdeDriveSelect which) const noexcept {
+    const auto* packet = std::get_if<PacketDrive>(&drive_(which));
+    return packet != nullptr && packet->drive.playing();
 }
 
 infra::OptRef<AtapiDrive> IdeEngine::playing_drive() noexcept {
-    for (const IdeDriveSelect which : kDrives) {
-        PacketDrive* packet = std::get_if<PacketDrive>(&drive_(which));
-        if (packet != nullptr && packet->drive.playing())
-            return infra::opt_ref_of(&packet->drive);
-    }
+    for (const IdeDriveSelect which : kDrives)
+        if (plays_(which))
+            return infra::OptRef<AtapiDrive>{as_packet_(drive_(which)).drive};
     return {};
 }
 
-bool IdeEngine::transfer_open() const noexcept {
-    switch (phase_) {
-        case Phase::Reading:
-        case Phase::WriteReady:
-        case Phase::WriteReceiving:
-        case Phase::PacketCommand:
-        case Phase::PacketDataIn:
-        case Phase::PacketDataOut:
-            return true;
-        case Phase::Idle:
-        case Phase::ReadyOwed:
-            return false;
+std::span<const std::byte> IdeEngine::bytes_of(const IdeSendBlock& block) const noexcept {
+    TASTY_SEAT_BODY(IdeEngine);
+    if (const auto* burst = std::get_if<IdeSendBlock::Burst>(&block.which))
+        return infra::affine::first(std::span<const std::byte>{buffer_}, burst->bytes);
+    if (const auto* own = std::get_if<IdeSendBlock::Identify>(&block.which)) {
+        const Drive& unit = drive_(own->drive);
+        if (const auto* disk = std::get_if<DiskDrive>(&unit))
+            return disk->identify.bytes();
+        if (const auto* packet = std::get_if<PacketDrive>(&unit))
+            return packet->identify;
     }
-    return false;
+    if (const auto* reply = std::get_if<IdeSendBlock::AtapiReply>(&block.which)) {
+        if (const auto* packet = std::get_if<PacketDrive>(&drive_(reply->drive)))
+            return packet->drive.reply_words(reply->words);
+    }
+    fatal(Error{Errc::contract, ERR_SITE(), 0}, "IdeEngine: a block nobody holds");
+}
+
+std::span<std::byte> IdeEngine::bytes_into(const IdeReceiveBlock& block) noexcept {
+    TASTY_SEAT_BODY(IdeEngine);
+    if (const auto* packet = std::get_if<IdeReceiveBlock::Packet>(&block.which))
+        return infra::affine::first(std::span<std::byte>{packet_buffer_}, packet->bytes);
+    return infra::affine::first(std::span<std::byte>{buffer_}, block.bytes());
 }
 
 void IdeEngine::idle(IIdeTransport& wire) noexcept {
@@ -149,13 +182,13 @@ void IdeEngine::data_request(IIdeTransport& wire) noexcept {
             return;
         case Phase::WriteReady:
             phase_ = Phase::WriteReceiving;
-            wire.receive_data(burst_bytes_());
+            wire.receive_data(
+                IdeReceiveBlock{IdeReceiveBlock::Burst{kSector.window_count(transfer_.burst)}}
+            );
             return;
         case Phase::PacketCommand:
 
-            wire.receive_data(
-                infra::affine::first(std::span<std::byte>{packet_buffer_}, AtapiPacket::kBytes)
-            );
+            wire.receive_data(IdeReceiveBlock{IdeReceiveBlock::Packet{AtapiPacket::kBytes}});
             return;
         case Phase::PacketDataIn:
             packet_step_(selected_packet_().drive.data_in_done(), wire);
@@ -163,10 +196,10 @@ void IdeEngine::data_request(IIdeTransport& wire) noexcept {
         case Phase::PacketDataOut:
 
             wire.receive_data(
-                infra::affine::first_clamped(
-                    std::span<std::byte>{packet_buffer_},
-                    PacketWords::of(packet_out_).bytes()
-                )
+                IdeReceiveBlock{IdeReceiveBlock::Packet{std::min(
+                    PacketWords::of(packet_out_).bytes(),
+                    infra::ByteCount{packet_buffer_.size()}
+                )}}
             );
             return;
         case Phase::Idle:
@@ -278,7 +311,7 @@ void IdeEngine::deliver_name_(infra::OptRef<IRemountAsk> ask) noexcept {
     );
     if (!ask)
         return;
-    const std::string_view sector = infra::as_text(burst_bytes_());
+    const std::string_view sector = infra::as_text(burst_of(buffer_, transfer_.burst));
     ask->asked(regs_.address.remount_target(), regs_.drive, sector.substr(0, sector.find('\0')));
 }
 
@@ -331,10 +364,6 @@ proto::BlockCount IdeEngine::next_burst_() noexcept {
             return regs_.count.burst(drive_burst_());
     }
     return kOneSector;
-}
-
-std::span<std::byte> IdeEngine::burst_bytes_() noexcept {
-    return infra::affine::first(std::span<std::byte>(buffer_), kSector.bytes_of(transfer_.burst));
 }
 
 bool IdeEngine::run_(IdeCommand command, IIdeTransport& wire) noexcept {
@@ -395,8 +424,8 @@ bool IdeEngine::run_disk_(IdeCommand command, IIdeTransport& wire) noexcept {
             complete_(kDoneSettled, wire);
             return true;
         case IdeCommand::InitParameters: {
-            DiskDrive& disk = selected_disk_();
             const svc::DiskGeometry named{{}, regs_.address.head_count(), regs_.count.sectors()};
+            DiskDrive& disk = selected_disk_();
             disk.geometry = named.addressing(disk.image->size());
             complete_(kDone, wire);
             return true;
@@ -414,7 +443,6 @@ bool IdeEngine::run_disk_(IdeCommand command, IIdeTransport& wire) noexcept {
 }
 
 bool IdeEngine::run_packet_(IdeCommand command, IIdeTransport& wire) noexcept {
-    PacketDrive& packet = selected_packet_();
     switch (command) {
         case IdeCommand::IdentifyPacket: {
 
@@ -424,7 +452,7 @@ bool IdeEngine::run_packet_(IdeCommand command, IIdeTransport& wire) noexcept {
             regs_.count = InterruptReason::kDataOut.count();
             regs_.packet = PacketWords::of(kAtapiIdentifyBytes);
             regs_.status = kPacketIdentified;
-            wire.send_data(packet.identify);
+            wire.send_data(IdeSendBlock{IdeSendBlock::Identify{regs_.drive}});
             write_regs_(wire);
             phase_ = Phase::Idle;
             return true;
@@ -432,7 +460,8 @@ bool IdeEngine::run_packet_(IdeCommand command, IIdeTransport& wire) noexcept {
         case IdeCommand::Packet: {
             if (regs_.dma_feature())
                 return false;
-            packet.drive.begin_packet(regs_.address.byte_count());
+            const infra::ByteCount limit = regs_.address.byte_count();
+            selected_packet_().drive.begin_packet(limit);
             regs_.count = InterruptReason::kCommand.count();
             regs_.packet = PacketWords::of(AtapiPacket::kBytes);
             regs_.status = kBurstWanted;
@@ -448,7 +477,7 @@ bool IdeEngine::run_packet_(IdeCommand command, IIdeTransport& wire) noexcept {
             phase_ = Phase::Idle;
             return true;
         case IdeCommand::Reset: {
-            packet.drive.bus_reset();
+            selected_packet_().drive.bus_reset();
             regs_.address = IdeAddress::packet_signature();
             regs_.count = InterruptReason::kCommand.count();
             regs_.fault = Fault::DiagnosticPassed;
@@ -487,7 +516,6 @@ bool IdeEngine::run_packet_(IdeCommand command, IIdeTransport& wire) noexcept {
 }
 
 void IdeEngine::packet_step_(const AtapiStep& step, IIdeTransport& wire) noexcept {
-    PacketDrive& packet = selected_packet_();
     regs_.packet = PacketWords{};
     if (const auto* in = std::get_if<AtapiStep::DataIn>(&step.phase)) {
         regs_.count = InterruptReason::kDataIn.count();
@@ -497,7 +525,9 @@ void IdeEngine::packet_step_(const AtapiStep& step, IIdeTransport& wire) noexcep
         regs_.packet_sense.reset();
         regs_.status = kPacketBurst;
         phase_ = Phase::PacketDataIn;
-        wire.send_data(packet.drive.reply_words());
+        wire.send_data(
+            IdeSendBlock{IdeSendBlock::AtapiReply{regs_.drive, PacketWords::of(in->bytes)}}
+        );
         write_regs_(wire);
         return;
     }
@@ -537,7 +567,7 @@ void IdeEngine::identify_(IIdeTransport& wire) noexcept {
     regs_.drive = drive;
     regs_.burst = kOneSector;
     regs_.status = kIdentified;
-    wire.send_data(selected_disk_().identify.bytes());
+    wire.send_data(IdeSendBlock{IdeSendBlock::Identify{regs_.drive}});
     write_regs_(wire);
 }
 
@@ -548,12 +578,11 @@ void IdeEngine::begin_read_(Bursts bursts, IIdeTransport& wire) noexcept {
 
 void IdeEngine::send_burst_(IIdeTransport& wire) noexcept {
     transfer_.burst = next_burst_();
-    const std::span<std::byte> burst = burst_bytes_();
+
+    const std::span<std::byte> burst = burst_of(buffer_, transfer_.burst);
     if (!transfer_.lost) {
-        const auto got = selected_disk_().image->read_at(
-            kSector.position_of(transfer_.next),
-            burst
-        );
+        const auto got = as_disk_(drives_.at(regs_.drive))
+                             .image->read_at(kSector.position_of(transfer_.next), burst);
         if (!got)
             io_faults_.add();
         if (!got || got->empty())
@@ -570,11 +599,13 @@ void IdeEngine::send_burst_(IIdeTransport& wire) noexcept {
     regs_.burst = transfer_.burst;
     const bool last = regs_.count.none();
     regs_.status = last ? kBurstOut | IdeStatus::kLastRead : kBurstOut;
+
+    const IdeSendBlock sent{IdeSendBlock::Burst{kSector.window_count(transfer_.burst)}};
     if (regs_.fast_read) {
         write_regs_(wire);
-        wire.send_data(burst);
+        wire.send_data(sent);
     } else {
-        wire.send_data(burst);
+        wire.send_data(sent);
         regs_.status = regs_.status.without(IdeStatus::kFastRead);
         write_regs_(wire);
     }
@@ -598,11 +629,9 @@ void IdeEngine::ask_burst_(IdeStatus irq, IIdeTransport& wire) noexcept {
 
 void IdeEngine::keep_burst_() noexcept {
     if (!transfer_.lost) {
-        const std::span<const std::byte> burst = burst_bytes_();
-        const auto put = selected_disk_().image->write_at(
-            kSector.position_of(transfer_.next),
-            burst
-        );
+        const std::span<const std::byte> burst = burst_of(buffer_, transfer_.burst);
+        const auto put = as_disk_(drives_.at(regs_.drive))
+                             .image->write_at(kSector.position_of(transfer_.next), burst);
         if (!put || put->empty() || !put->covers(burst)) {
             transfer_.lost = true;
             io_faults_.add();

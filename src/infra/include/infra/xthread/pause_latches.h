@@ -6,6 +6,7 @@
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/pause_latch.h"
 #include "infra/xthread/wake_flag.h"
 
@@ -28,25 +29,27 @@ public:
     };
 
     struct Wakes {
-        Wake& ui;
-        Wake& input;
-        Wake& io;
-        Wake& nic;
-        Wake& pcm;
-        Wake& prefetch;
-        Wake& launcher;
-        Wake& asker;
+        WakeRef<SeatTag::Ui> ui;
+        WakeRef<SeatTag::Input> input;
+        WakeRef<SeatTag::Io> io;
+        WakeRef<SeatTag::Nic> nic;
+        WakeRef<SeatTag::Pcm> pcm;
+        WakeRef<SeatTag::Prefetch> prefetch;
+        WakeRef<SeatTag::Launcher> launcher;
+        WakeRef<SeatTag::Main> asker;
     };
 
     explicit PauseLatches(const Wakes& w) noexcept
         : latches_{
-              {{SeatTag::Ui, PauseLatch(w.ui, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Input, PauseLatch(w.input, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Io, PauseLatch(w.io, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Nic, PauseLatch(w.nic, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Pcm, PauseLatch(w.pcm, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Prefetch, PauseLatch(w.prefetch, infra::OptRef<Wake>{w.asker})},
-               {SeatTag::Launcher, PauseLatch(w.launcher, infra::OptRef<Wake>{w.asker})}}
+              {{SeatTag::Ui, PauseLatch(w.ui.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Input, PauseLatch(w.input.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Io, PauseLatch(w.io.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Nic, PauseLatch(w.nic.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Pcm, PauseLatch(w.pcm.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Prefetch,
+                PauseLatch(w.prefetch.flag(), infra::OptRef<Wake>{w.asker.flag()})},
+               {SeatTag::Launcher,
+                PauseLatch(w.launcher.flag(), infra::OptRef<Wake>{w.asker.flag()})}}
           } {}
 
     PauseLatches(const PauseLatches&) = delete;

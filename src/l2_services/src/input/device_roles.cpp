@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "infra/opt_ref.h"
+#include "infra/prelude.h"
 #include "svc/config_snapshot.h"
 #include "svc/input/admission_rule.h"
 #include "svc/input/vid_pid_key.h"
@@ -21,6 +23,7 @@ constexpr Vid kVidThrustmaster{0x044F};
 constexpr Vid kVidArduino{0x2341};
 constexpr Vid kVidPidCodes{0x1209};
 constexpr Vid kVidReflex{0x16D0};
+constexpr Vid kVidHori{0x0F0D};
 
 constexpr VidPidKey kXboxElite2 = VidPidKey::of(Vid{0x045E}, Pid{0x0B00});
 
@@ -28,34 +31,72 @@ struct WheelRow {
     VidPidPattern ids;
     const char* name;
     WheelCentring centring;
+    WheelAxes axes;
 };
+
+constexpr WheelAxes kThreePedals{
+    .accel = EvdevCode{2},
+    .brake = EvdevCode{5},
+    .clutch = EvdevCode{1}
+};
+constexpr WheelAxes kNeGcon{.accel = EvdevCode{6}, .brake = EvdevCode{10}, .clutch = EvdevCode{2}};
+constexpr WheelAxes kTwoPedals51{.accel = EvdevCode{5}, .brake = EvdevCode{1}};
 
 constexpr WheelRow kWheelRows[] = {
-    {{kVidLogitech, Pid{0xC299}}, nullptr, WheelCentring::Autocentre},
-    {{kVidLogitech, Pid{0xC29B}}, nullptr, WheelCentring::Autocentre},
-    {{kVidLogitech, Pid{0xC24F}}, nullptr, WheelCentring::Autocentre},
-    {{kVidLogitech, Pid{0xC294}}, nullptr, WheelCentring::Autocentre},
-    {{kVidLogitech, Pid{0xC298}}, nullptr, WheelCentring::Autocentre},
-    {{kVidLogitech, Pid{0xC29A}}, nullptr, WheelCentring::Autocentre},
-    {{kVidFanatec, Pid{0x0004}}, nullptr, WheelCentring::Spring},
-    {{kVidFanatec, Pid{0x0006}}, nullptr, WheelCentring::Spring},
-    {{kVidFanatec, Pid{0x0007}}, nullptr, WheelCentring::Spring},
-    {{kVidGuillemot, Pid{0x0004}}, nullptr, WheelCentring::Autocentre},
-    {{kVidThrustmaster, Pid{0xB655}}, nullptr, WheelCentring::None},
-    {{kVidThrustmaster, Pid{0xB65B}}, nullptr, WheelCentring::None},
-    {{kVidThrustmaster, Pid{0xB66E}}, nullptr, WheelCentring::None},
-    {{.vid = kVidArduino}, "RZordPsWheel", WheelCentring::None},
-    {{kVidPidCodes, Pid{0x595A}}, "RZordPsWheel", WheelCentring::None},
-    {{kVidReflex, Pid{0x127E}}, "ReflexPSWheel", WheelCentring::None},
+    {{kVidLogitech, Pid{0xC299}}, nullptr, WheelCentring::Autocentre, kThreePedals},
+    {{kVidLogitech, Pid{0xC29B}}, nullptr, WheelCentring::Autocentre, kThreePedals},
+    {{kVidLogitech, Pid{0xC24F}}, nullptr, WheelCentring::Autocentre, kThreePedals},
+
+    {{kVidLogitech, Pid{0xC294}}, nullptr, WheelCentring::Autocentre, {.combo = EvdevCode{1}}},
+    {{kVidLogitech, Pid{0xC298}},
+     nullptr,
+     WheelCentring::Autocentre,
+     {.accel = EvdevCode{1}, .brake = EvdevCode{5}}},
+    {{kVidLogitech, Pid{0xC29A}},
+     nullptr,
+     WheelCentring::Autocentre,
+     {.accel = EvdevCode{1}, .brake = EvdevCode{2}}},
+    {{kVidFanatec, Pid{0x0004}}, nullptr, WheelCentring::Spring, kThreePedals},
+    {{kVidFanatec, Pid{0x0006}}, nullptr, WheelCentring::Spring, kThreePedals},
+    {{kVidFanatec, Pid{0x0007}}, nullptr, WheelCentring::Spring, kThreePedals},
+
+    {{kVidGuillemot, Pid{0x0004}},
+     nullptr,
+     WheelCentring::Autocentre,
+     {.steer = EvdevCode{8},
+      .accel = EvdevCode{9},
+      .brake = EvdevCode{10},
+      .rest = PedalRest::AtMin}},
+
+    {{kVidThrustmaster, Pid{0xB655}}, nullptr, WheelCentring::None, kTwoPedals51},
+    {{kVidThrustmaster, Pid{0xB65B}}, nullptr, WheelCentring::None, kTwoPedals51},
+    {{kVidThrustmaster, Pid{0xB66E}},
+     nullptr,
+     WheelCentring::None,
+     {.accel = EvdevCode{5}, .brake = EvdevCode{1}, .clutch = EvdevCode{6}}},
+
+    {{.vid = kVidArduino}, "RZordPsWheel", WheelCentring::None, kNeGcon},
+    {{kVidPidCodes, Pid{0x595A}}, "RZordPsWheel", WheelCentring::None, kNeGcon},
+    {{kVidReflex, Pid{0x127E}}, "ReflexPSWheel", WheelCentring::None, kNeGcon},
+
+    {{kVidHori, Pid{0x015D}},
+     nullptr,
+     WheelCentring::None,
+     {.accel = EvdevCode{1},
+      .brake = EvdevCode{2},
+      .clutch = EvdevCode{5},
+      .rest = PedalRest::AtMin}},
 };
 
-[[nodiscard]] bool is_wheel(const NodeFacts& node) noexcept {
+[[nodiscard]] infra::OptRef<const WheelRow> wheel_row_of(const NodeFacts& node) noexcept {
     const VidPidKey key = VidPidKey::of(node.vid, node.pid);
-    return std::ranges::any_of(kWheelRows, [&](const WheelRow& r) {
+    for (const WheelRow& r : kWheelRows) {
         if (!r.ids.matches(key))
-            return false;
-        return r.name == nullptr || node.name.find(r.name) != std::string_view::npos;
-    });
+            continue;
+        if (r.name == nullptr || node.name.find(r.name) != std::string_view::npos)
+            return infra::OptRef<const WheelRow>{r};
+    }
+    return infra::OptRef<const WheelRow>{};
 }
 
 [[nodiscard]] std::optional<VidPidKey> interface_key(Vid vid, Pid pid) noexcept {
@@ -92,9 +133,14 @@ WheelCentring wheel_centring_of(VidPidKey device) noexcept {
     return WheelCentring::None;
 }
 
+std::optional<WheelAxes> wheel_axes_of(const NodeFacts& node) noexcept {
+    const infra::OptRef<const WheelRow> row = wheel_row_of(node);
+    return row ? std::optional<WheelAxes>{row->axes} : std::nullopt;
+}
+
 std::optional<QuirkId> classify_role(const DeviceRoleRules& rules, const NodeFacts& node) noexcept {
     const VidPidKey key = VidPidKey::of(node.vid, node.pid);
-    if (is_wheel(node))
+    if (wheel_row_of(node))
         return QuirkId::Wheel;
     if (key == kXboxElite2)
         return QuirkId::Shift;

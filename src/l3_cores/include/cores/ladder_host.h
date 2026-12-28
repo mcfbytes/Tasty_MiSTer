@@ -14,6 +14,7 @@
 #include "cores/save_load.h"
 #include "cores/staged_copy.h"
 #include "cores/types.h"
+#include "hal/fabric_region.h"
 #include "hal/types.h"
 #include "infra/error.h"
 #include "infra/message_sum.h"
@@ -32,6 +33,11 @@ inline constexpr std::chrono::nanoseconds kSaveStateHoldBound{20'000'000'000};
 inline constexpr std::chrono::nanoseconds kSaveLoadBound = std::chrono::milliseconds{500};
 
 enum class FileTxAnswer : std::uint8_t { Pending, Served, Dropped };
+
+struct WindowPiece {
+    std::size_t at = 0;
+    std::span<const std::byte> bytes{};
+};
 
 class ILadderHost {
 public:
@@ -94,6 +100,20 @@ public:
 
     [[nodiscard]] virtual std::optional<proto::FieldValue> option_choice(OptionTag tag) = 0;
 
+    [[nodiscard]] virtual bool option_greyed(OptionTag tag) {
+        (void)tag;
+        return false;
+    }
+
+    [[nodiscard]] virtual bool fill_window(
+        const hal::FabricRegion& row,
+        std::span<const WindowPiece> pieces
+    ) {
+        (void)row;
+        (void)pieces;
+        return false;
+    }
+
     [[nodiscard]] virtual std::span<const std::byte> config_value(std::span<std::byte> dst) {
         (void)dst;
         return {};
@@ -120,8 +140,13 @@ public:
 
     [[nodiscard]] virtual bool off_link() const noexcept { return false; }
 
-    [[nodiscard]] virtual Ex<proto::FileSize> send_off_link(std::span<const std::uint8_t> bytes) {
-        (void)bytes;
+    struct OffLinkSend {
+        std::span<const std::uint8_t> bytes{};
+        bool progress = false;
+    };
+
+    [[nodiscard]] virtual Ex<proto::FileSize> send_off_link(const OffLinkSend& send) {
+        (void)send;
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
 

@@ -19,11 +19,11 @@ BlockFbScanout::BlockFbScanout(
     hal::ScanoutAskCell& asks,
     const hal::ScanoutLimits& limits,
     const IOutputGeometry& output,
-    xthread::WakeFlag& main_wake
+    xthread::WakeRef<SeatTag::Main> main_wake
 ) noexcept
     : asks_(asks),
       output_(output),
-      main_wake_(main_wake),
+      main_wake_(main_wake.flag()),
       layouts_{limits.layout},
       caps_{
           .layouts = layouts_,

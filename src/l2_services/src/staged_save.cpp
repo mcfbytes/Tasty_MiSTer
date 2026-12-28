@@ -5,15 +5,27 @@
 #include <cerrno>
 #include <utility>
 
+#include "infra/byte_view.h"
 #include "infra/errno.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 #include "proto/autosave_policy.h"
+#include "svc/blank_save.h"
 
 namespace mister::svc {
 
 using proto::FileSize;
 using proto::StageState;
+
+namespace {
+
+constexpr std::byte kClearedRam{0x00};
+
+constexpr bool erased(std::byte b) noexcept {
+    return b == kClearedRam || b == BlankSaveSpec::kErased;
+}
+
+}
 
 Error StagedSave::too_large(infra::ErrorSite at) noexcept {
     return infra::Errno{EFBIG}.refusal(Errc::os, at);
@@ -28,6 +40,8 @@ void StagedSave::take_(proto::StageKey key, std::string_view path) {
     key_ = key;
     rev_ = proto::StageRevision{};
     saved_ = proto::StageRevision{};
+    blank_ = false;
+    declared_blank_.reset();
     loaded_ = proto::kFileStart;
     broken_.reset();
     load_.reset();
@@ -35,10 +49,17 @@ void StagedSave::take_(proto::StageKey key, std::string_view path) {
         path_.clear();
 }
 
-void StagedSave::take_absent(proto::StageKey key, std::string_view path) {
+void StagedSave::take_absent(
+    proto::StageKey key,
+    std::string_view path,
+    infra::OptRef<const BlankSaveSpec> blank
+) {
     TASTY_SEAT_BODY(StagedSave);
     take_(key, path);
     present_ = false;
+    blank_ = true;
+    if (blank && blank->declared())
+        declared_blank_ = blank;
     proto::kStageFirstReserve.reserve_in(image_);
     state_ = StageState::Live;
 }
@@ -57,6 +78,20 @@ void StagedSave::take_loading(
     state_ = StageState::Loading;
     if (size.empty())
         step_load();
+}
+
+void StagedSave::take_reformatted(
+    proto::StageKey key,
+    std::string_view path,
+    const BlankSaveSpec& blank
+) {
+    TASTY_SEAT_BODY(StagedSave);
+    take_(key, path);
+    present_ = true;
+    blank.volume.resize_in(image_);
+    render_blank(blank, proto::kFileStart, infra::byte_cast<std::uint8_t>(std::span(image_)));
+    rev_ = rev_.next();
+    state_ = StageState::Live;
 }
 
 void StagedSave::step_load() noexcept {
@@ -112,6 +147,8 @@ void StagedSave::release() noexcept {
     load_.reset();
     broken_.reset();
     path_.clear();
+    blank_ = false;
+    declared_blank_.reset();
     state_ = StageState::Free;
 }
 
@@ -166,6 +203,17 @@ Ex<infra::ByteCount> StagedSave::read(proto::FileOffset at, std::span<std::byte>
     return infra::ByteCount{n};
 }
 
+bool StagedSave::stays_blank_(proto::FileOffset at, std::span<const std::byte> src) const noexcept {
+    if (!blank_ || src.empty())
+        return false;
+    if (at - proto::kFileStart > extent())
+        return false;
+    if (declared_blank_)
+        return is_declared_blank(*declared_blank_, at, src);
+    const std::byte fill = image_.empty() ? src.front() : image_.front();
+    return erased(fill) && std::ranges::all_of(src, [fill](std::byte b) { return b == fill; });
+}
+
 Ex<infra::ByteCount> StagedSave::write(
     proto::FileOffset at,
     std::span<const std::byte> src,
@@ -177,6 +225,7 @@ Ex<infra::ByteCount> StagedSave::write(
     const FileSize end = (at - proto::kFileStart) + FileSize::of(src);
     if (end > proto::kStagedSaveMaxBytes)
         return std::unexpected(too_large(ERR_SITE()));
+    const bool still_blank = stays_blank_(at, src);
     last_write_ = now;
     if (end <= extent()) {
         const std::span<std::byte> dst = infra::affine::from(std::span(image_), at)
@@ -188,6 +237,9 @@ Ex<infra::ByteCount> StagedSave::write(
         end.resize_in(image_);
         std::ranges::copy(src, infra::affine::from(std::span(image_), at).begin());
     }
+    if (still_blank)
+        return infra::ByteCount{src.size()};
+    blank_ = false;
     rev_ = rev_.next();
     return infra::ByteCount{src.size()};
 }
@@ -198,9 +250,19 @@ Ex<FileSize> StagedSave::create(std::span<const std::byte> first, TimePoint now)
     if (!w)
         return std::unexpected(w.error());
 
-    if (!present_ && !unsaved())
+    if (first.empty() && !present_ && !unsaved()) {
+        blank_ = false;
         rev_ = rev_.next();
+    }
     return FileSize::of(*w);
+}
+
+void StagedSave::want_file() noexcept {
+    TASTY_SEAT_BODY(StagedSave);
+    if (!blank())
+        return;
+    blank_ = false;
+    rev_ = rev_.next();
 }
 
 proto::SaveStageRow StagedSave::row() const noexcept {
@@ -208,6 +270,7 @@ proto::SaveStageRow StagedSave::row() const noexcept {
     r.key = key_;
     r.state = state_;
     r.present = present_;
+    r.blank = blank();
     r.rev = rev_;
     r.saved = saved_;
     r.last_write = last_write_;

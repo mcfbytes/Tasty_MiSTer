@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -398,23 +397,6 @@ std::string WpaConfFile::text() const {
     if (any && trailing_newline_)
         out.push_back(kNewline);
     return out;
-}
-
-std::optional<os::connect::CountryCode> WpaConfFile::country() const noexcept {
-    for (const Item& item : items_) {
-        if (item.is_block())
-            continue;
-        const KeyValue kv = split_key_value(structural(line_at(item.at)));
-        if (!kv.ok || kv.key != kCountryKey)
-            continue;
-        const QuotedValue quoted{kv.value};
-        const std::string_view value = quoted.wrapped() ? quoted.inner() : kv.value;
-        auto code = os::connect::CountryCode::parse(value);
-        if (code)
-            return *code;
-        return std::nullopt;
-    }
-    return std::nullopt;
 }
 
 }

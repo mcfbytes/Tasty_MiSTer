@@ -35,7 +35,6 @@ struct MovieArchiveFormat {
     static constexpr std::uint64_t kValueMax = 192;
     static constexpr std::size_t kHeadMax = 64 * 1024;
     static constexpr std::uint64_t kLogMax = 64u << 20;
-    static constexpr std::size_t kJsonDepth = 8;
 
     std::span<const Rule> rules;
     Use others = Use::Presence;

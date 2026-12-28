@@ -10,6 +10,9 @@
 
 #include "app/recents/recents_store.h"
 #include "app/remembered_path.h"
+#include "app/types.h"
+#include "app/ui_request.h"
+#include "infra/niche.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/types.h"
@@ -28,6 +31,7 @@ class UiRequestRing;
 
 namespace mister::cores {
 struct FileSlot;
+struct HostPolicy;
 }
 
 namespace mister::svc {
@@ -50,12 +54,16 @@ public:
 
         explicit Env(const BuildEnv& env);
 
+        [[nodiscard]] bool ejects(proto::FileRowId row) const noexcept;
+
         std::string core_dir;
         std::string cue_dir;
         app::RememberedStem file_stem;
 
         std::span<const cores::FileSlot> slots;
         bool image_no_zip;
+
+        infra::OptRef<const cores::HostPolicy> host;
         proto::BindGeneration conf_gen;
 
         bool image_pick_stays = false;
@@ -116,7 +124,8 @@ private:
     void arm_(const OptionItem& it, proto::FileRowId row) noexcept;
 
     void unmount_(proto::FileRowId row);
-    void ask_mount(proto::IoIndex slot, std::string_view path);
+
+    [[nodiscard]] infra::Niche<app::ShownPickWord> shown_word_(std::string_view path) const;
 
     const Env& env_;
     const Borrows b_;
@@ -126,6 +135,8 @@ private:
     proto::ItemOrdinal pending_item_{};
     proto::BindGeneration pending_gen_{};
     bool pending_store_ = false;
+    std::optional<app::MenuEntry> pending_entry_{};
+    std::string pending_ext_{};
     infra::Tally refusals_{};
 };
 

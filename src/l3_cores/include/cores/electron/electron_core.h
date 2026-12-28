@@ -25,7 +25,7 @@ public:
     [[nodiscard]] proto::FioIndexByte last_index() const noexcept { return stream_.last_index(); }
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
     [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override {
         return tx_bytes_of(stream_);

@@ -14,10 +14,6 @@ template <SeatTag Producer>
 class LinkTxChannel;
 }
 
-namespace mister::proto {
-class IResetFence;
-}
-
 namespace mister::cores {
 class Core;
 }
@@ -38,8 +34,6 @@ struct LinkOpCtx {
     CoreLoading::Phase loading = CoreLoading::Phase::Off;
 
     bool core_ready = false;
-
-    proto::IResetFence& fence;
 
     infra::OptRef<const EncoderRoles> roles{};
 

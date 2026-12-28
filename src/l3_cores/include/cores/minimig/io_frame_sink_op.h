@@ -22,6 +22,7 @@ enum class FrameOp : std::uint8_t {
     Floppy = 0xF7,
     Hdd = 0xF8,
     Joy = 0xF9,
+    UserPort = 0xFC,
 };
 
 [[nodiscard]] constexpr hal::LinkWord word(FrameOp op) noexcept {
@@ -39,7 +40,8 @@ inline constexpr std::array kFrameOps{
     FrameOp::Video,
     FrameOp::Floppy,
     FrameOp::Hdd,
-    FrameOp::Joy
+    FrameOp::Joy,
+    FrameOp::UserPort
 };
 
 [[nodiscard]] constexpr bool opens_frame(hal::LinkWord head) noexcept {
@@ -51,6 +53,7 @@ static_assert(
     && opens_frame(hal::LinkWord{0xF9})
     && opens_frame(hal::LinkWord{0x1E})
 );
+static_assert(opens_frame(hal::LinkWord{0xFC}) && !opens_frame(hal::LinkWord{0xFB}));
 static_assert(
     !opens_frame(hal::LinkWord{0xFA})
     && !opens_frame(hal::LinkWord{0xEF})

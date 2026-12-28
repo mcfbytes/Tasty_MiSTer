@@ -166,7 +166,7 @@ Ex<bool> PceCdLadder::on_step() {
 
         case Rung::SgxProbe: {
 
-            BootAsset probe{.name = kSgxSibling, .where = {}, .anchor = AssetAnchor::ImageDir};
+            BootAsset probe{.name = kSgxSibling, .anchor = AssetAnchor::ImageDir};
             auto p = resolve_row(probe);
             if (p && vfs_.open(*p, svc::OpenMode::Read))
                 sgx_seen_ = true;

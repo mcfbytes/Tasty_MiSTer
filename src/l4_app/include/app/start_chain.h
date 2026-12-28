@@ -32,6 +32,7 @@ class StartChain {
 public:
     struct Facts {
         cores::StartRule rule = cores::StartRule::None;
+        cores::StartPace pace = cores::StartPace::Burst;
         std::span<const cores::BootAsset> declared{};
         std::string_view home{};
         std::string_view rbf{};
@@ -39,26 +40,30 @@ public:
         bool generic_identity = false;
         bool index0_taken = false;
         bool remembered = false;
-        bool ladder = false;
         bool slot0_held = false;
         std::span<const cores::HostBitRow> host_bits{};
         proto::StatusWord status{};
 
         std::span<const std::string_view> remembered_exts{};
+        std::string_view settings_name{};
     };
 
     struct Place {
         std::size_t v = 0;
 
         [[nodiscard]] constexpr std::span<const StartFile> burst(
-            std::span<const StartFile> files
+            std::span<const StartFile> files,
+            std::size_t cap
         ) const noexcept {
             const std::span<const StartFile> rest = files.subspan(std::min(v, files.size()));
-            return rest.first(std::min(rest.size(), cores::kMaxStartAssets));
+            return rest.first(std::min(rest.size(), cap));
         }
 
-        [[nodiscard]] constexpr Place past(std::span<const StartFile> files) const noexcept {
-            return Place{v + burst(files).size()};
+        [[nodiscard]] constexpr Place past(
+            std::span<const StartFile> files,
+            std::size_t cap
+        ) const noexcept {
+            return Place{v + burst(files, cap).size()};
         }
 
         [[nodiscard]] constexpr Place past_ordered(
@@ -78,17 +83,34 @@ public:
 
     [[nodiscard]] bool holds_reset() const noexcept { return hold_; }
 
+    [[nodiscard]] bool cheat_reset() const noexcept { return cheat_reset_; }
+
+    void yield_to_ladder() noexcept;
+
+    [[nodiscard]] std::size_t burst_cap() const noexcept {
+        return pace_ == cores::StartPace::Answered ? 1u : cores::kMaxStartAssets;
+    }
+
     [[nodiscard]] std::span<const StartFile> boot_images() const noexcept {
         return {images_.data(), images_.size()};
     }
-
-    [[nodiscard]] static std::string core_home(std::string_view name, const svc::Vfs& vfs);
 
 private:
     void plan_assets_(const Facts& f, const svc::Vfs& vfs);
     void plan_chain_(const Facts& f, const svc::Vfs& vfs);
     [[nodiscard]] bool plan_composite_(std::string_view rbf, const svc::Vfs& vfs);
-    void plan_boot_images_(bool slot0_held, std::string_view home, const svc::Vfs& vfs);
+    void plan_boot_images_(const Facts& f, std::string_view home, const svc::Vfs& vfs);
+
+    struct OwnFile {
+        std::string_view ext{};
+        std::string_view last_dir{};
+    };
+
+    [[nodiscard]] static std::optional<std::string> named_(
+        const Facts& f,
+        const OwnFile& own,
+        const svc::Vfs& vfs
+    );
     void add_(
         std::string_view path,
         proto::WideIoIndex dest,
@@ -109,6 +131,8 @@ private:
     std::vector<StartFile> files_{};
     infra::InplaceVector<StartFile, kBootImages> images_{};
     bool hold_ = false;
+    bool cheat_reset_ = false;
+    cores::StartPace pace_ = cores::StartPace::Burst;
 };
 
 }

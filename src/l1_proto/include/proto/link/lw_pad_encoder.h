@@ -20,7 +20,7 @@ class LwPadEncoder final : public ILinkPadEncoder {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    using Port = hal::IRegPort<hal::PadBlock>;
+    using Port = hal::IRegWriter<hal::PadBlock>;
 
     explicit LwPadEncoder(Port& pad) noexcept : pad_(pad) {}
 

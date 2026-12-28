@@ -18,9 +18,7 @@ class ScanoutRelay {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    ScanoutRelay(hal::ISpiTransport& link, ScanoutChannel::Worker channel) noexcept
-        : link_(link),
-          channel_(std::move(channel)) {}
+    explicit ScanoutRelay(ScanoutChannel::Worker channel) noexcept : channel_(std::move(channel)) {}
 
     ScanoutRelay(const ScanoutRelay&) = delete;
     ScanoutRelay& operator=(const ScanoutRelay&) = delete;
@@ -30,7 +28,7 @@ public:
     enum class Wire : std::uint8_t { Ready, Held, CoreStarting };
 
     bool collect() noexcept;
-    void step(Wire wire) noexcept;
+    void step(hal::ISpiTransport& link, Wire wire) noexcept;
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept { return round_words_.take(); }
 
@@ -41,10 +39,9 @@ public:
     [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
-    void emit_(UioBurst& burst) noexcept;
+    void emit_(hal::ISpiTransport& link, UioBurst& burst) noexcept;
     void refuse_(UioBurst& burst) noexcept;
 
-    hal::ISpiTransport& link_;
     ScanoutChannel::Worker channel_;
     ScanoutChannel::Job ask_{};
     RoundWords round_words_{};

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_refusal.h"
 #include "cores/tas/movie_rom_match.h"
 #include "cores/tas/movie_system.h"
 #include "svc/vfs.h"

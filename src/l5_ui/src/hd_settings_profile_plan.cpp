@@ -36,6 +36,10 @@ constexpr RowIndex kOnNo{1};
 
 HdSettingsProfilePlan::HdSettingsProfilePlan(const HdPlanInputs& in) : ctx_(in.ctx) {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
+    slots_.reserve(svc::kMaxAltInis + 1);
+    rows_.reserve(svc::kMaxAltInis + 1);
+    for (std::size_t n = 0; n <= svc::kMaxAltInis; ++n)
+        slots_.emplace_back(*this, svc::ini_choice_at(n));
     read_catalog_();
 }
 
@@ -44,6 +48,11 @@ void HdSettingsProfilePlan::read_catalog_() {
     const app::IniCell::Sample held = ctx_.ini.sample();
     if (held)
         catalog_ = held.value;
+    rows_.clear();
+    for (std::size_t n = 0; n < slots_.size(); ++n) {
+        if (offers_(svc::ini_choice_at(n)))
+            rows_.emplace_back(slots_[n]);
+    }
 }
 
 bool HdSettingsProfilePlan::offers_(svc::IniChoice choice) const noexcept {

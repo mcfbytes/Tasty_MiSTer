@@ -27,6 +27,8 @@ public:
 
     void wait(infra::ParkTimeout ms) noexcept;
 
+    [[nodiscard]] reactor::Executive& exec() noexcept { return exec_; }
+
 private:
     reactor::Executive& exec_;
 };

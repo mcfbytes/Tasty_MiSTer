@@ -12,8 +12,10 @@
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
+#include "proto/link/wire.h"
 #include "proto/session_live.h"
 #include "proto/types.h"
+#include "proto/user_io/poll_frame.h"
 #include "proto/user_io/poll_params.h"
 #include "proto/user_io/poll_shape.h"
 #include "reactor/link_decoder_decl.h"
@@ -47,6 +49,11 @@ inline constexpr auto kHostPollRows = std::to_array<LinkDecoderDecl>({
      nullptr,
      reactor::kEveryRound,
      reactor::RoundClaim::Never},
+    {"link.wheel_force_poll",
+     reactor::Cause::Tick,
+     nullptr,
+     std::chrono::milliseconds{8},
+     reactor::RoundClaim::Never},
 });
 static_assert(kHostPollRows.size() == user_io::kPollShapes.size(), "one census row per poll shape");
 
@@ -65,24 +72,22 @@ class PollReader {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    using Port = LinkPort<LinkEvent::PolledWord>;
+    using Port = LinkPort<LinkEvent::PolledWord, LinkEvent::PolledFrame>;
 
     PollReader(
-        hal::ISpiTransport& link,
         ILinkRouter& router,
         const ISessionLive& live,
         user_io::IPollParams& params,
         user_io::PollShape shape
     ) noexcept
-        : link_(link),
-          live_(live),
+        : live_(live),
           params_(params),
           shape_(shape),
           out_(router) {}
 
-    void service() noexcept;
+    void service(Wire& wire) noexcept;
 
-    void start_beat() noexcept;
+    void start_beat(Wire& wire) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return armed_ && live_.session_live(); }
 
@@ -110,12 +115,23 @@ public:
     }
 
 private:
-    void issue_(const user_io::PollShapeRow& row) noexcept;
-    void beat_(const user_io::PollShapeRow& row, PollParam param) noexcept;
+    void issue_(hal::ISpiTransport& link, const user_io::PollShapeRow& row) noexcept;
+    void beat_(
+        hal::ISpiTransport& link,
+        const user_io::PollShapeRow& row,
+        PollParam param
+    ) noexcept;
 
     void frame_beat_(
+        hal::ISpiTransport& link,
         const user_io::PollShapeRow& row,
-        const user_io::PollFrameShape& frame
+        const user_io::PollFrameShape& frame,
+        PollParam param
+    ) noexcept;
+    void push_frame_(
+        user_io::PollShape shape,
+        PollParam param,
+        const user_io::PollFrame& frame
     ) noexcept;
     [[nodiscard]] bool push_(
         user_io::PollShape shape,
@@ -123,7 +139,6 @@ private:
         hal::LinkWord word
     ) noexcept;
 
-    hal::ISpiTransport& link_;
     const ISessionLive& live_;
     user_io::IPollParams& params_;
     user_io::PollShape shape_;

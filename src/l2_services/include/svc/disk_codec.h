@@ -11,6 +11,7 @@ namespace mister::svc {
 enum class DiskCodec : std::uint8_t {
     Raw,
     Nib,
+    NibProDos,
     GcrSectors,
     GcrTracks,
     T64,
@@ -19,6 +20,9 @@ enum class DiskCodec : std::uint8_t {
     ProDosBlocks,
     Atx,
     Adf,
+    TrdScl,
+    TrdFdi,
+    TrdUdi,
     kCount,
 };
 
@@ -34,11 +38,15 @@ enum class DiskCodec : std::uint8_t {
             return true;
         case DiskCodec::Raw:
         case DiskCodec::Nib:
+        case DiskCodec::NibProDos:
         case DiskCodec::GcrSectors:
         case DiskCodec::GcrTracks:
         case DiskCodec::T64:
         case DiskCodec::Atx:
         case DiskCodec::Adf:
+        case DiskCodec::TrdScl:
+        case DiskCodec::TrdFdi:
+        case DiskCodec::TrdUdi:
         case DiskCodec::kCount:
             break;
     }

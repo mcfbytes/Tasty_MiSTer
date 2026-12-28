@@ -26,7 +26,7 @@
 
 namespace mister::app {
 
-enum class InfoId : std::uint32_t {
+enum class InfoId : std::uint8_t {
     None = 0,
     CoreNotFound,
     CoreLoadFailed,
@@ -42,7 +42,15 @@ enum class InfoId : std::uint32_t {
     CdBiosMissing,
     RomLoadFailed,
     SavingState,
+    UnsupportedCartridge,
     SettingsUnsent,
+    MglOptionRefused,
+
+    CdSaveWritten,
+    CdSaveLoadFailed,
+    CdSaveBlocked,
+    CdSaveEraseRefused,
+    CdSaveFailed,
 };
 
 struct Event {
@@ -98,6 +106,8 @@ struct Event {
     struct InfoRequest {
         static constexpr Kind kKind = Kind::InfoRequest;
         InfoId id = InfoId::None;
+
+        bool api_only = false;
     };
 
     struct ProgressUpdate {

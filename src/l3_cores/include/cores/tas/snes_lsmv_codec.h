@@ -7,8 +7,8 @@
 #include <span>
 #include <string_view>
 
+#include "cores/tas/i_movie_format.h"
 #include "cores/tas/movie_archive.h"
-#include "cores/tas/movie_codec.h"
 #include "cores/tas/snes_movie_codec.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"

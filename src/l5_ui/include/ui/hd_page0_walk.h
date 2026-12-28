@@ -49,8 +49,6 @@ public:
 
     [[nodiscard]] infra::OptRef<const OptionItem> option_on(proto::BitField field) const;
 
-    [[nodiscard]] static std::optional<proto::ResetEdge> pulse_of(const OptionItem& item);
-
     [[nodiscard]] std::optional<proto::ResetEdge> trigger_edge(
         const std::optional<proto::BitField>& declared,
         Placement placed_as

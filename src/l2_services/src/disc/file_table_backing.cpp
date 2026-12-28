@@ -41,6 +41,16 @@ Ex<void> FileTableBacking::do_read_payload(
     return {};
 }
 
+Ex<OpenFileId> FileTableBacking::push(std::unique_ptr<IFile> f) noexcept {
+    constexpr OpenFileCount capacity{kMaxTracks};
+    const OpenFileId slot = file_count_.next_index();
+    if (!capacity.contains(slot))
+        return std::unexpected(capacity.refusal(Errc::bad_format, ERR_SITE()));
+    files_[slot] = std::move(f);
+    file_count_ += OpenFileCount{1};
+    return slot;
+}
+
 void FileTableBacking::advise_first_window(const Track& t0) noexcept {
     if (IFile* const f = resident_(t0.backing)) {
         constexpr FileSize kFirstWindowBytes{1u * 1024u * 1024u};

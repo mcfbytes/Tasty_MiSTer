@@ -40,22 +40,32 @@ void NicBridge::on(const NicControl::Start& s) noexcept {
         card_->reset();
         return;
     }
-    if (s.link == NicLink::Off || s.make == nullptr)
+    if (s.make == nullptr)
         return;
+    const bool wanted = s.link != NicLink::Off;
 
-    if (!row_.measured) {
-        status_.refused_unmeasured.add();
+    if (!row_.owner) {
+        if (wanted)
+            status_.refused_unproven.add();
         return;
     }
-    if (!port_.supports(s.link)) {
+    const bool carried = wanted && port_.supports(s.link);
+    if (wanted && !carried)
         status_.refused_link.add();
-        return;
-    }
     if (auto opened = window_.open(); !opened) {
         status_.start_failures.add();
         return;
     }
-    card_ = s.make(NicGrant{.window = window_.window(), .port = port_, .link = s.link});
+    card_ = s.make(
+        NicGrant{.window = window_.window(), .port = port_, .link = carried ? s.link : NicLink::Off}
+    );
+
+    if (card_ && !carried) {
+        card_->rest();
+        card_.reset();
+        window_.close();
+        return;
+    }
     if (!card_ || !card_->start()) {
         if (card_)
             card_->stop();

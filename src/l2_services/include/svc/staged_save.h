@@ -10,6 +10,7 @@
 
 #include "infra/byte_count.h"
 #include "infra/error.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -20,6 +21,8 @@
 #include "svc/slot_path.h"
 
 namespace mister::svc {
+
+struct BlankSaveSpec;
 
 class StagedSave {
     TASTY_SEAT_RESIDENT(Io);
@@ -34,7 +37,11 @@ public:
     StagedSave& operator=(StagedSave&&) noexcept = default;
     ~StagedSave() = default;
 
-    void take_absent(proto::StageKey key, std::string_view path);
+    void take_absent(
+        proto::StageKey key,
+        std::string_view path,
+        infra::OptRef<const BlankSaveSpec> blank = {}
+    );
 
     void take_loading(
         proto::StageKey key,
@@ -42,6 +49,8 @@ public:
         std::unique_ptr<IFile> file,
         proto::FileSize size
     );
+
+    void take_reformatted(proto::StageKey key, std::string_view path, const BlankSaveSpec& blank);
 
     void step_load() noexcept;
 
@@ -72,6 +81,8 @@ public:
 
     [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first, TimePoint now);
 
+    void want_file() noexcept;
+
     [[nodiscard]] static Error too_large(infra::ErrorSite at) noexcept;
     [[nodiscard]] static bool is_too_large(const Error& e) noexcept;
 
@@ -89,6 +100,8 @@ public:
 
     [[nodiscard]] bool present() const noexcept { return present_; }
 
+    [[nodiscard]] bool blank() const noexcept { return blank_ && !image_.empty(); }
+
     [[nodiscard]] bool holds(proto::StageKey key) const noexcept;
 
     [[nodiscard]] bool resident() const noexcept;
@@ -104,12 +117,19 @@ private:
     void take_(proto::StageKey key, std::string_view path);
     void break_(Error e) noexcept;
 
+    [[nodiscard]] bool stays_blank_(
+        proto::FileOffset at,
+        std::span<const std::byte> src
+    ) const noexcept;
+
     std::vector<std::byte> image_{};
     proto::StageState state_ = proto::StageState::Free;
     proto::StageKey key_{};
     proto::StageRevision rev_{};
     proto::StageRevision saved_{};
     bool present_ = false;
+    bool blank_ = false;
+    infra::OptRef<const BlankSaveSpec> declared_blank_{};
     TimePoint last_write_{};
     infra::Tally commits_{};
     infra::Tally skipped_identical_{};

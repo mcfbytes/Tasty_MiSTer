@@ -13,8 +13,8 @@ enum class QuirkId : std::uint16_t {
     None = 0,
     Mssp,
     AtariVcs,
-    Paddle,
-    Spinner,
+    DialOverlay,
+    DialPad,
     LightGun,
     OpenFire,
     Wheel,
@@ -30,6 +30,9 @@ enum class QuirkId : std::uint16_t {
     Jamma,
     Jamma2,
     Shift,
+    MadCatz360,
+    JoyConLeft,
+    JoyConRight,
     Count,
 };
 
@@ -55,8 +58,8 @@ inline constexpr std::array<QuirkTraits, static_cast<std::size_t>(kQuirkCount)> 
     {QuirkId::None},
     {QuirkId::Mssp, kDeadzoneDefault, false, false, true},
     {QuirkId::AtariVcs},
-    {QuirkId::Paddle, kDeadzoneDefault, false, false, true},
-    {QuirkId::Spinner, kDeadzoneDefault, false, false, true},
+    {QuirkId::DialOverlay, kDeadzoneDefault, false, false, true},
+    {QuirkId::DialPad},
     {QuirkId::LightGun, kDeadzoneNone, false, false, false, false},
     {QuirkId::OpenFire, kDeadzoneNone, false, false, false, false},
     {QuirkId::Wheel, kDeadzoneNone, false, false, false, false, false, true},
@@ -70,6 +73,9 @@ inline constexpr std::array<QuirkTraits, static_cast<std::size_t>(kQuirkCount)> 
     {QuirkId::Jamma},
     {QuirkId::Jamma2},
     {QuirkId::Shift},
+    {QuirkId::MadCatz360},
+    {QuirkId::JoyConLeft},
+    {QuirkId::JoyConRight},
 
 }};
 

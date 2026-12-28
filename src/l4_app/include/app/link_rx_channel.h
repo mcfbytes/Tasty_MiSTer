@@ -12,7 +12,7 @@
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "proto/link_event.h"
 
 namespace mister::app {
@@ -32,7 +32,7 @@ public:
 
     LinkRxChannel() noexcept : rx_(xthread::Polled{}) {}
 
-    explicit LinkRxChannel(xthread::WakeFlag& wake) noexcept : rx_(wake) {}
+    explicit LinkRxChannel(xthread::WakeRef<Consumer> wake) noexcept : rx_(wake) {}
 
     LinkRxChannel(const LinkRxChannel&) = delete;
     LinkRxChannel& operator=(const LinkRxChannel&) = delete;
@@ -81,7 +81,9 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return rx_.size(); }
 
 private:
-    xthread::Inbox<proto::LinkEvent, proto::kLinkRxCapacity> rx_;
+    xthread::
+        Inbox<proto::LinkEvent, proto::kLinkRxCapacity, xthread::EventFdKick, SeatTag::RT, Consumer>
+            rx_;
     Bytes bytes_{};
 };
 

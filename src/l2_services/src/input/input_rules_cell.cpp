@@ -98,6 +98,7 @@ std::span<const DeadzoneRule> InputRules::deadzone_rules() const noexcept {
 
 bool InputRules::enumerates_as(const InputRules& other) const noexcept {
     return std::ranges::equal(deadzone_rules(), other.deadzone_rules())
+        && dpad_threshold == other.dpad_threshold
         && no_merge.vid == other.no_merge.vid
         && no_merge.pid == other.no_merge.pid
         && std::ranges::equal(no_merge.vidpids.listed(), other.no_merge.vidpids.listed())
@@ -130,6 +131,7 @@ InputRules parse_input_rules(const ConfigSnapshot& cfg) {
             *next_rule++ = *rule;
     }
 
+    out.dpad_threshold = DpadThreshold::of_key(cfg.dpad_threshold_ini());
     out.no_merge.vid = cfg.no_merge_vid();
     out.no_merge.pid = cfg.no_merge_pid();
     out.no_merge.vidpids = KeyList::of_cfg(cfg.no_merge_vidpid_ini());

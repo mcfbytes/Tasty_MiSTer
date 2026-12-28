@@ -223,7 +223,7 @@ BlueScsiToolbox::Reply BlueScsiToolbox::get_(
         return kGood;
     }
     const std::span<std::byte> into = asked.want.first_in(out);
-    const infra::ByteCount got = file_->read_prefix_at(asked.at, into).value_or(infra::ByteCount{});
+    const infra::ByteCount got = file_->read_prefix_at(asked.at, into);
     if (got.empty())
         (void)close_();
     return Reply{.status = BlueScsiStatus::Good, .bytes = got};

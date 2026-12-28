@@ -9,8 +9,8 @@ namespace mister::os {
 
 class NanosleepDelay final : public IDelay {
 public:
-    void sleep_for(std::chrono::microseconds d) override;
-    void sleep_until(RawMonotonicClock::time_point at) override;
+    void sleep_for(std::chrono::microseconds d) const override;
+    void sleep_until(RawMonotonicClock::time_point at) const override;
 };
 
 }

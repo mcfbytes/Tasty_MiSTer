@@ -18,7 +18,7 @@ std::unique_ptr<IRomsetAliasSource> make_neogeo_alias_source() {
 }
 
 std::unique_ptr<ILoader> make_neogeo_loader(const LoaderContext& ctx) {
-    return std::make_unique<neogeo::NeoGeoLoader>(ctx.vfs, ctx.profile);
+    return std::make_unique<neogeo::NeoGeoLoader>(ctx.vfs, ctx.profile, ctx.folders);
 }
 
 std::unique_ptr<Core> make_neogeo(const CoreProfile& p, const CoreGrant& g) {
@@ -40,6 +40,10 @@ static_assert(kNeoGeo.kind == CoreKind::NeoGeo);
 static_assert(
     kNeoGeo.name == std::string_view{"NEOGEO"},
     "user_io.cpp:272: is_neogeo() is strcasecmp(orig_name, \"neogeo\")"
+);
+static_assert(
+    kNeoGeo.rtc_refresh == std::chrono::seconds{60},
+    "user_io.cpp:3533-3538: the clock is re-sent once a minute, cart and CD alike"
 );
 static_assert(kNeoGeo.rbf.empty(), "no rbf stem: the core is found by CONF_STR name");
 

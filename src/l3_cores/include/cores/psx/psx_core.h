@@ -25,31 +25,6 @@
 
 namespace mister::cores::psx {
 
-struct PsxGameId {
-    TASTY_SEAT_EXEMPT(component);
-    static constexpr std::size_t kChars = 11;
-    FixedStr<kChars, StrFit::Clip> text{};
-
-    [[nodiscard]] std::string_view view() const noexcept { return text.view(); }
-
-    [[nodiscard]] bool empty() const noexcept { return text.empty(); }
-
-    void clear() noexcept { text.clear(); }
-
-    void assign(std::span<const std::uint8_t> hit, std::size_t raw_len) noexcept {
-        text.clear();
-        const std::size_t n = raw_len > kChars ? kChars : raw_len;
-        const bool full = raw_len == kChars;
-        for (std::size_t i = 0; i < n; ++i) {
-
-            if (full && i == 8 && hit[i] == '.')
-                continue;
-            const char c = full && i == 4 && hit[i] == '_' ? '-' : static_cast<char>(hit[i]);
-            (void)text.append(std::string_view{&c, 1});
-        }
-    }
-};
-
 class PsxCore final : public Core,
                       public IStagingCore,
                       public ISectorKick,
@@ -64,7 +39,7 @@ public:
 
     [[nodiscard]] std::optional<svc::disc::DiscCounters> disc_counters() const noexcept override {
         TASTY_SEAT_BODY(PsxCore);
-        if (!discs_)
+        if (!host().discs)
             return std::nullopt;
         return counters_;
     }
@@ -86,7 +61,10 @@ public:
 
     [[nodiscard]] infra::Tally wire_faults() const noexcept { return wire_faults_; }
 
-    [[nodiscard]] MountState mount_disc(std::string_view path) override;
+    [[nodiscard]] Ex<MountState> mount_disc(
+        proto::link::Wire& wire,
+        std::string_view path
+    ) override;
     void set_region(proto::RegionCode region) override;
 
     [[nodiscard]] Ex<void> deferred_reset() override {
@@ -99,9 +77,12 @@ public:
         return plan_;
     }
 
-    [[nodiscard]] Ex<void> stage_disc_payload(const proto::LinkOp::StageDiscPayload& op) override;
+    [[nodiscard]] Ex<void> stage_disc_payload(
+        proto::link::Wire& wire,
+        const proto::LinkOp::StageDiscPayload& op
+    ) override;
 
-    void service_kick() noexcept override;
+    void service_kick(proto::link::Wire& wire) noexcept override;
 
     proto::SlotAttributes attributes(proto::SlotIndex slot) const override;
 
@@ -109,11 +90,15 @@ public:
         proto::SlotIndex slot,
         proto::Lba lba,
         proto::BlockGeometry wire
-    ) override;
+    ) const override;
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
 
     [[nodiscard]] infra::OptRef<IStagingCore> on_staging_core() noexcept override {
         return infra::OptRef<IStagingCore>{*this};
@@ -139,8 +124,6 @@ private:
     [[nodiscard]] bool copy_in_flight_() const noexcept;
 
     infra::OptRef<const svc::disc::CuePolicy> cue_;
-
-    infra::OptRef<svc::disc::DiscReadService> discs_{};
     svc::disc::DiscCounters counters_{};
     svc::disc::DiscMountState mount_seen_ = svc::disc::DiscMountState::Idle;
 

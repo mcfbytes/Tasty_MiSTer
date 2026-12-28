@@ -24,11 +24,11 @@ public:
 
     void clear() noexcept;
 
-    [[nodiscard]] bool held() const noexcept;
-
     [[nodiscard]] bool unsaved(const StatusView& live) const noexcept;
 
 private:
+    friend struct SavedBaselineTestAccess;
+
     struct Held {
         StatusView words{};
         std::vector<proto::BitField> fields;

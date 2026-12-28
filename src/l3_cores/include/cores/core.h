@@ -27,11 +27,13 @@ struct ResetTerms;
 
 namespace mister::proto::link {
 class CoreSession;
+class Wire;
 }
 
 namespace mister::cores {
 
 struct CoreAdopt;
+struct FactFiles;
 class ISaveChannel;
 
 class IStagingCore;
@@ -63,22 +65,26 @@ public:
     Core(const Core&) = delete;
     Core& operator=(const Core&) = delete;
 
-    [[nodiscard]] Ex<void> adopt(const CoreAdopt& a);
+    [[nodiscard]] Ex<void> adopt(proto::link::Wire& wire, const CoreAdopt& a);
 
-    void retire() noexcept;
+    void retire(proto::link::Wire& wire) noexcept;
 
     [[nodiscard]] Ex<std::optional<proto::StatusBit>> reset(const proto::ResetEdge& edge);
     [[nodiscard]] Ex<void> shutdown();
 
     const CoreProfile& profile() const noexcept { return *profile_; }
 
+    const CoreProfile& named_profile() const noexcept {
+        return host_.name_row ? *host_.name_row : *profile_;
+    }
+
     std::span<const LinkDecoderDecl> services() const noexcept { return profile_->services; }
 
-    [[nodiscard]] Ex<void> mount(IoIndex slot, const MountedPath& p);
+    [[nodiscard]] Ex<void> mount(proto::link::Wire& wire, IoIndex slot, const MountedPath& p);
 
     [[nodiscard]] Ex<void> osd_closed();
 
-    [[nodiscard]] Ex<RowsMoved> osd_opened();
+    [[nodiscard]] Ex<RowsMoved> osd_opened(proto::link::Wire& wire);
 
     void status_changed() noexcept { on_status_changed(); }
 
@@ -87,10 +93,11 @@ public:
     [[nodiscard]] svc::Crc32 last_tx_crc() const noexcept { return on_last_tx_crc(); }
 
     [[nodiscard]] Ex<RowsMoved> apply_load_facts(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> facts,
-        std::string_view image
+        const FactFiles& files
     ) {
-        return on_apply_load_facts(facts, image);
+        return on_apply_load_facts(wire, facts, files);
     }
 
     [[nodiscard]] infra::OptRef<IStagingCore> staging_core() noexcept { return on_staging_core(); }
@@ -144,29 +151,28 @@ public:
     [[nodiscard]] proto::IImageSink& image_sink() noexcept { return on_image_sink(); }
 
 protected:
-    Core(const CoreProfile& p, const HostServices& h)
-        : profile_(&p),
-          host_(h),
-          fio_cheats_(h.link, h.fio_queue) {}
+    Core(const CoreProfile& p, const HostServices& h) : profile_(&p), host_(h) {}
 
     const HostServices& host() const noexcept { return host_; }
 
-    void declare_resets(const proto::ResetTerms& terms) noexcept;
+    void declare_resets(proto::link::Wire& wire, const proto::ResetTerms& terms) noexcept;
 
 private:
-    [[nodiscard]] virtual Ex<void> do_adopt(const CoreAdopt& a) = 0;
+    [[nodiscard]] virtual Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) = 0;
 
-    virtual void do_retire() noexcept {}
+    virtual void do_retire(proto::link::Wire&) noexcept {}
 
     [[nodiscard]] virtual Ex<void> do_reset() { return {}; }
 
     [[nodiscard]] virtual Ex<void> do_shutdown() { return {}; }
 
-    [[nodiscard]] virtual Ex<void> on_mount(IoIndex, const MountedPath&) { return {}; }
+    [[nodiscard]] virtual Ex<void> on_mount(proto::link::Wire&, IoIndex, const MountedPath&) {
+        return {};
+    }
 
     [[nodiscard]] virtual Ex<void> on_osd_closed() { return {}; }
 
-    [[nodiscard]] virtual Ex<RowsMoved> on_osd_opened() { return RowsMoved::No; }
+    [[nodiscard]] virtual Ex<RowsMoved> on_osd_opened(proto::link::Wire&) { return RowsMoved::No; }
 
     virtual void on_status_changed() noexcept {}
 
@@ -175,8 +181,9 @@ private:
     [[nodiscard]] virtual svc::Crc32 on_last_tx_crc() const noexcept { return {}; }
 
     [[nodiscard]] virtual Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire&,
         std::span<const std::uint8_t>,
-        std::string_view
+        const FactFiles&
     ) {
         return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
     }
@@ -232,7 +239,7 @@ private:
 
     const CoreProfile* profile_;
     HostServices host_;
-    FioCheatSink fio_cheats_;
+    FioCheatSink fio_cheats_{};
     bool adopted_ = false;
 };
 

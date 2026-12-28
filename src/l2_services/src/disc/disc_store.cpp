@@ -8,11 +8,6 @@
 
 namespace mister::svc::disc {
 
-bool DiscStore::mounted_for_test() const noexcept {
-    const infra::OptRef<const DiscEngine> engine = holder_.engine();
-    return engine && engine->mounted();
-}
-
 void DiscStore::publish_(infra::OptRef<const IDiscRules> rules) noexcept {
 
     if (const infra::OptRef<DiscEngine> engine = holder_.engine()) {
@@ -35,7 +30,7 @@ void DiscStore::publish_(infra::OptRef<const IDiscRules> rules) noexcept {
 
 Ex<infra::ByteCount> DiscStore::read_at(proto::FileOffset at, std::span<std::byte> dst) {
     TASTY_SEAT_BODY(DiscStore);
-    if (!holder_.engine() || !rules_) {
+    if (!holder_.engine() || !rules_ || rules_->block_size() == proto::BlockSize{}) {
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     }
     const infra::OptRef<const IDiscRules> rules = rules_;
@@ -126,7 +121,7 @@ DiscMountAnswer DiscStore::do_mount(
     }
 
     if (path.empty()) {
-        (void)holder_.engine()->unmount();
+        holder_.engine()->unmount();
         publish_();
         return DiscMountAnswer{};
     }
@@ -139,7 +134,7 @@ DiscMountAnswer DiscStore::do_unmount(infra::OptRef<const CuePolicy> policy) noe
     TASTY_SEAT_BODY(DiscStore);
     if (!ensure_engine_(policy))
         return DiscMountAnswer{};
-    (void)holder_.engine()->unmount();
+    holder_.engine()->unmount();
     publish_();
     return DiscMountAnswer{};
 }

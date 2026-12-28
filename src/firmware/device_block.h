@@ -28,6 +28,7 @@
 #include "app/core_input_binding.h"
 #include "app/core_input_facts.h"
 #include "app/core_frame_record.h"
+#include "app/core_notice.h"
 #include "app/aperture_window_map.h"
 #include "app/event.h"
 #include "app/fabric_state.h"
@@ -82,6 +83,7 @@
 #include "app/screenshot_queue.h"
 #include "app/sector_grant.h"
 #include "app/sector_route.h"
+#include "app/owner_cells.h"
 #include "app/session_owner.h"
 #include "app/sys_grant.h"
 #include "app/sys_route.h"
@@ -116,6 +118,7 @@
 #include "infra/seat_set.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/unique_fd.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "board_reset.h"
 #include "diag_sampler.h"
@@ -156,13 +159,14 @@ public:
         struct Wires {
             xthread::DiagLog& diag;
             os::MonotonicClock& clock;
-            xthread::WakeFlag& main_wake;
+            xthread::WakeRef<SeatTag::Main> main_wake;
             xthread::WakeFlag& main_stop;
-            xthread::WakeFlag& ui_wake;
-            xthread::WakeFlag& io_wake;
+            xthread::WakeRef<SeatTag::Ui> ui_wake;
+            xthread::WakeRef<SeatTag::Io> io_wake;
             app::recents::UiWriteLane& ui_writes;
             app::DocReadLane& doc_reads;
             app::LinkTxChannel<SeatTag::Ui>& ui_inbox;
+            app::UiRequestRing& ui_requests;
             app::VideoPump& video;
 
             hal::IFbScanout& scanout;
@@ -201,11 +205,15 @@ public:
             const app::BootcoreCell& bootcore;
             app::LoadChoiceCell& load_choice;
             app::UartViewCell& uart_view;
+            const app::ManifestCell& manifest;
 
             const app::DiagCountersCell& diag_counters;
         };
 
         struct Cells {
+            const app::VideoPumpCells& video;
+            const app::LinkSessionCells& link;
+            const app::OwnerCells& owner;
             app::ConfigCell& config;
             app::ConfStrCell& conf_str;
             app::CheatBlobCell& cheat_blob;
@@ -228,16 +236,21 @@ public:
             app::MenuFocusCell& menu_focus;
 
             const app::InfoNoticeCell& info_notices;
+
+            infra::OptRef<const app::DiskNoticeCell> disk_notices;
+            const app::CartNoticeCell& cart_notices;
+            const app::TapeCell& tape;
+
+            infra::OptRef<const app::DriveTallyCell> cd_tally;
         };
 
         struct SessionFacts {
-            app::LinkSession& link;
             app::SessionOwner& owner;
         };
 
         struct Frontend {
             infra::OptRef<app::launcher::LauncherDemandCell> launcher_demand{};
-            infra::OptRef<xthread::WakeFlag> launcher_wake{};
+            std::optional<xthread::WakeRef<SeatTag::Launcher>> launcher_wake{};
             infra::OptRef<const app::LauncherStateCell> launcher_state{};
             infra::OptRef<app::input::LauncherKeyBridge> launcher_keys{};
             bool grants_uart = false;
@@ -301,13 +314,9 @@ public:
 
     [[nodiscard]] app::SessionOwner& owner() noexcept { return owner_; }
 
-    [[nodiscard]] xthread::WakeFlag& main_wake() noexcept { return ground_.wakes.main_wake; }
-
     [[nodiscard]] xthread::PauseLatches& pauses() noexcept { return wires_.pauses; }
 
     [[nodiscard]] xthread::WakeFlag& main_stop() noexcept { return ground_.wakes.main_stop; }
-
-    [[nodiscard]] xthread::WakeFlag& ui_wake() noexcept { return ground_.wakes.ui_wake; }
 
     [[nodiscard]] xthread::WakeFlag& disk_activity() noexcept {
         return ground_.wakes.disk_activity;
@@ -386,7 +395,7 @@ private:
         const BootParts& plat,
         app::VideoPump& video,
         const app::IOutputGeometry& output,
-        xthread::WakeFlag& main_wake,
+        xthread::WakeRef<SeatTag::Main> main_wake,
         OpenVerdict& verdict
     );
     static std::unique_ptr<reactor::FrameClock> open_frame_clock(

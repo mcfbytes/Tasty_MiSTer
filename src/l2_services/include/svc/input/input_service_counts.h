@@ -11,6 +11,12 @@
 
 namespace mister::svc::input {
 
+struct SlotHashes {
+    KeyHash pad{};
+    KeyHash dial{};
+    friend constexpr bool operator==(const SlotHashes&, const SlotHashes&) = default;
+};
+
 struct InputServiceCounts {
     infra::Tally mapped{};
     infra::Tally slotted{};
@@ -21,21 +27,21 @@ struct InputServiceCounts {
     infra::Tally quirk_drops{};
     infra::Tally grab_failures{};
     PlayerMask live{};
-    infra::IndexedArray<KeyHash, kMaxPlayers, PlayerIndex> slot_hash{};
+    infra::IndexedArray<SlotHashes, kMaxPlayers, PlayerIndex> hashes{};
     infra::Tally ghost_slots{};
 
     [[nodiscard]] KeyHash slot_key_hash(PlayerIndex player) const noexcept {
-        const auto h = slot_hash.find(player);
-        return h ? *h : KeyHash{};
+        const auto h = hashes.find(player);
+        return h ? h->pad : KeyHash{};
     }
 };
 
 [[nodiscard]] constexpr std::array<KeyHash, kMaxPlayers> printed_hashes(
-    const infra::IndexedArray<KeyHash, kMaxPlayers, PlayerIndex>& hashes
+    const infra::IndexedArray<SlotHashes, kMaxPlayers, PlayerIndex>& hashes
 ) noexcept {
     std::array<KeyHash, kMaxPlayers> out{};
     for (std::size_t i = 0; i < kMaxPlayers; ++i)
-        out[i] = hashes[PlayerIndex::truncating(i)];
+        out[i] = hashes[PlayerIndex::truncating(i)].pad;
     return out;
 }
 

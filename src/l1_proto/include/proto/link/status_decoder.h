@@ -11,6 +11,7 @@
 #include "proto/status_cell.h"
 #include "proto/link/status_change.h"
 #include "proto/link/status_source.h"
+#include "proto/link/wire.h"
 #include "proto/status_word.h"
 
 namespace mister::proto::link {
@@ -32,7 +33,7 @@ public:
 
     void bind_source(IStatusSource& source) noexcept { source_ = source; }
 
-    void service() noexcept;
+    void service(Wire& wire) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return live_.session_live(); }
 

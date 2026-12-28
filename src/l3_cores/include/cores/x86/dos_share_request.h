@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <variant>
 
 #include "cores/mailbox_types.h"
 #include "cores/x86/dos_attr.h"
@@ -13,16 +15,31 @@
 #include "cores/x86/dos_path.h"
 #include "cores/x86/dos_share_op.h"
 #include "cores/x86/dos_token.h"
+#include "cores/x86/long_share_request.h"
 #include "cores/x86/x86_share_key.h"
 #include "hal/reg_field.h"
 #include "infra/byte_count.h"
-#include "infra/byte_offset.h"
 #include "infra/endian.h"
 #include "proto/types.h"
 
 namespace mister::cores::x86 {
 
 struct DosShareRequest {
+
+    enum class Kind : std::uint8_t { Unknown, Dos, Long, kCount };
+    using Ask = std::variant<std::monostate, DosShareOp, LongShareRequest>;
+    static_assert(
+        std::variant_size_v<Ask> == static_cast<std::size_t>(Kind::kCount),
+        "DosShareRequest: one Kind name per arm"
+    );
+    template <Kind K, class T>
+    static constexpr bool
+        kArmIs = std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(K), Ask>, T>;
+    static_assert(
+        kArmIs<Kind::Unknown, std::monostate>
+        && kArmIs<Kind::Dos, DosShareOp>
+        && kArmIs<Kind::Long, LongShareRequest>
+    );
 
     enum class Missing : std::uint8_t { Fail, Create };
     enum class Existing : std::uint8_t { Fail, Open, Truncate };
@@ -56,6 +73,8 @@ struct DosShareRequest {
         }
     };
 
+    enum class IfThere : std::uint8_t { Empty, Refuse };
+
     struct Displacement {
         std::int32_t v = 0;
 
@@ -71,7 +90,9 @@ struct DosShareRequest {
         }
     };
 
-    std::optional<DosShareOp> op{};
+    [[nodiscard]] Kind kind() const noexcept { return static_cast<Kind>(ask.index()); }
+
+    Ask ask{};
     MailboxLen length{};
     DosPath path{};
     DosPath target{};
@@ -83,12 +104,9 @@ struct DosShareRequest {
     DosOpenMode mode{};
     DosAttr attr{};
     SpOpenAction action{};
+    IfThere if_there{};
     Displacement displacement{};
     DosCursor cursor{};
-
-    std::optional<infra::ByteOffset> terminator{};
-
-    std::optional<infra::ByteOffset> split{};
 };
 
 }

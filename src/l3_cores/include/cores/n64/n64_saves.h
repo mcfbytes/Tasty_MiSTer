@@ -50,7 +50,9 @@ public:
         const ILayoutKeySource& live,
         std::string_view image_path,
         std::string_view core_dir,
-        const SaveRows& rows
+        const SaveRows& rows,
+        const FolderName& former = {},
+        std::string_view pak_save = {}
     );
 
     void forget_plan() noexcept;
@@ -103,6 +105,7 @@ private:
 
     infra::IndexedArray<SaveOrder, kMaxSaveRows, SaveRow> orders_{};
     SavePlan plan_{};
+    SavePath pak_save_{};
     SaveAttach::Planned outbox_{};
     infra::OptRef<svc::IStorageBackend> store_port_;
 };

@@ -18,6 +18,7 @@
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/link/wire.h"
 #include "proto/types.h"
 
 namespace mister::cores::minimig {
@@ -81,6 +82,9 @@ enum class MinimigOption : std::uint8_t {
     Mt32Rom,
     Mt32Font,
     Mt32Notes,
+    UserPort,
+    SnacAutofire,
+    DriveSounds,
     kCount,
 };
 
@@ -105,14 +109,20 @@ public:
         proto::OptionRowIndex row,
         proto::FieldValue choice,
         MinimigConfig& cfg,
-        IoFrameSink& frames
+        const FrameLane& frames
     );
 
     void set_cd_hardware(bool present) noexcept { cd_hardware_ = present; }
 
+    void set_drive_sounds(cores::minimig::DriveSounds sounds) noexcept { sounds_ = sounds; }
+
     [[nodiscard]] bool cd_hardware() const noexcept { return cd_hardware_; }
 
-    [[nodiscard]] Ex<void> apply_drives(DriveCount drives, MinimigConfig& cfg, IoFrameSink& frames);
+    [[nodiscard]] Ex<void> apply_drives(
+        DriveCount drives,
+        MinimigConfig& cfg,
+        const FrameLane& frames
+    );
 
     [[nodiscard]] std::optional<MinimigConfig::Drive> cd_switch(
         proto::OptionRowIndex row
@@ -126,6 +136,8 @@ private:
 
     [[nodiscard]] bool dimmed_(MinimigOption o, const MinimigConfig& cfg) const noexcept;
 
+    [[nodiscard]] static bool snac_(const MinimigConfig& cfg) noexcept;
+
     [[nodiscard]] std::string_view shown_(
         MinimigOption o,
         const OptionRow::CycleArm& cycle,
@@ -136,7 +148,7 @@ private:
         MinimigOption o,
         proto::FieldValue choice,
         MinimigConfig& cfg,
-        IoFrameSink& frames
+        const FrameLane& frames
     );
     [[nodiscard]] Ex<void> apply_preset_(MinimigOption o, MinimigConfig& cfg);
 
@@ -148,18 +160,19 @@ private:
         const OptionRow::CycleArm& cycle,
         proto::FieldValue choice,
         MinimigConfig& cfg,
-        IoFrameSink& frames
+        const FrameLane& frames
     );
 
-    [[nodiscard]] Ex<void> pulse_mt32_notes_(MinimigConfig& cfg, IoFrameSink& frames);
+    [[nodiscard]] Ex<void> pulse_mt32_notes_(MinimigConfig& cfg, const FrameLane& frames);
 
     [[nodiscard]] OptionRowView image_view_(MinimigOption o, const MinimigConfig& cfg) noexcept;
-    [[nodiscard]] Ex<void> send_(IoFrameSink& frames, FrameOp op, hal::LinkWord parm);
-    [[nodiscard]] Ex<void> set_ext_(ExtCfgWord next, MinimigConfig& cfg, IoFrameSink& frames);
-    [[nodiscard]] Ex<void> send_ext_(const MinimigConfig& cfg, IoFrameSink& frames);
+    [[nodiscard]] Ex<void> send_(const FrameLane& frames, FrameOp op, hal::LinkWord parm);
+    [[nodiscard]] Ex<void> set_ext_(ExtCfgWord next, MinimigConfig& cfg, const FrameLane& frames);
+    [[nodiscard]] Ex<void> send_ext_(const MinimigConfig& cfg, const FrameLane& frames);
 
     std::span<const OptionRow> rows_;
     bool cd_hardware_ = false;
+    cores::minimig::DriveSounds sounds_ = cores::minimig::DriveSounds::Absent;
     FixedStr<kOptionTextChars + 1, StrFit::Clip> text_{};
 };
 

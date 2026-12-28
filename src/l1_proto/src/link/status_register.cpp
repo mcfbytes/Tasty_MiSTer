@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "infra/prelude.h"
+#include "proto/link/wire.h"
 #include "proto/link/status_register.h"
 #include "proto/uio_opcodes.h"
 
@@ -24,10 +25,9 @@ StatusWord StatusRegister::value() const noexcept {
     return shadow_;
 }
 
-Ex<void> StatusRegister::flush(ILinkFrame& frame) {
+Ex<void> StatusRegister::flush(Wire& wire, ILinkFrame& frame) {
     const StatusWord next = value();
-    if (fence_)
-        fence_->before_status(sent_, next);
+    wire.before_status(sent_, next);
     if (auto r = frame.begin(UioOp::SetStatus2); !r)
         return r;
     for (unsigned i = 0; i < kWords; ++i) {

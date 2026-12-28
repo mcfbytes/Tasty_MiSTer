@@ -31,7 +31,7 @@ public:
 
     PcmMain(
         PcmRingFeeder& feeder,
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Pcm> fds,
         PcmRingFeeder::Commands& commands,
         xthread::PauseLatch& pause,
         std::optional<Mailbox> mailbox = std::nullopt
@@ -42,8 +42,6 @@ public:
     PcmMain& operator=(PcmMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
     [[nodiscard]] bool idle() const noexcept;
@@ -82,7 +80,7 @@ private:
 
     std::optional<Mailbox> mailbox_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     PcmRingFeeder::Commands& cmds_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};

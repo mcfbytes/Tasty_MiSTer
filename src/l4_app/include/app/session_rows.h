@@ -12,6 +12,7 @@
 #include "app/core_block_row.h"
 #include "app/rows_ctx.h"
 #include "app/input/rumble_players_cell.h"
+#include "app/input/wheel_players_cell.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -40,7 +41,6 @@ class Core;
 
 namespace mister::hal {
 class ICoreSignals;
-class ISpiTransport;
 }
 
 namespace mister::proto {
@@ -69,7 +69,6 @@ public:
     };
 
     struct Wiring {
-        hal::ISpiTransport& link;
         hal::ICoreSignals& signals;
         proto::ILinkRouter& router;
         const proto::ISessionLive& live;
@@ -83,6 +82,8 @@ public:
         proto::StatusCell& status_cell;
 
         infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots{};
+
+        infra::OptRef<const input::WheelPlayersCell> wheel_players{};
     };
 
     explicit SessionRows(const Wiring& w) noexcept;
@@ -162,6 +163,10 @@ public:
         return rumble_poll_;
     }
 
+    [[nodiscard]] const proto::link::PollReader& wheel_force_poll() const noexcept {
+        return wheel_force_poll_;
+    }
+
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
@@ -200,6 +205,11 @@ private:
     input::RumblePlayersCell::Reader rumble_pads_reader_{};
     svc::PlayerMask rumble_pads_{};
     proto::link::DecoderRow<proto::link::PollReader> rumble_row_{rumble_poll_};
+    infra::OptRef<const input::WheelPlayersCell> wheel_players_;
+    proto::link::PollReader wheel_force_poll_;
+    input::WheelPlayersCell::Reader wheel_players_reader_{};
+    svc::PlayerMask wheels_{};
+    proto::link::DecoderRow<proto::link::PollReader> wheel_force_row_{wheel_force_poll_};
 
     struct DeclaredPoll {
         TASTY_SEAT_RESIDENT(RT);
@@ -209,7 +219,7 @@ private:
             proto::user_io::IPollParams& params,
             proto::user_io::PollShape shape
         ) noexcept
-            : reader(w.link, w.router, w.live, params, shape) {}
+            : reader(w.router, w.live, params, shape) {}
 
         DeclaredPoll(const DeclaredPoll&) = delete;
         DeclaredPoll& operator=(const DeclaredPoll&) = delete;

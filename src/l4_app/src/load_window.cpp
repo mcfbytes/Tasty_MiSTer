@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/load_window.h"
 
-#include <cstring>
 #include <utility>
 
 #include "hal/fabric_region.h"
+#include "infra/byte_offset.h"
 #include "infra/prelude.h"
 
 namespace mister::app {
@@ -41,24 +41,7 @@ Ex<std::size_t> LoadWindow<Owner>::write_lanes(
     requires std::same_as<Owner, seat_owner::Main>
 {
     TASTY_SEAT_BODY(SeatOwner);
-    constexpr std::size_t kUnit = 2;
-    const std::size_t units = src.size() / kUnit;
-    if (stride == 0)
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    if (units == 0)
-        return std::size_t{0};
-    const std::size_t len = kUnit * stride * (units - 1) + kUnit;
-    const std::size_t size = mem_.region().len;
-    if (off > size || len > size - off) {
-        return std::unexpected(
-            Error{Errc::slot_range, ERR_SITE(), static_cast<std::uint32_t>(off)}
-        );
-    }
-    const std::span<std::byte> dst = mem_.view(off, len);
-    for (std::size_t i = 0; i < units; ++i)
-        std::memcpy(dst.data() + i * kUnit * stride, src.data() + i * kUnit, kUnit);
-    mem_.publish();
-    return units * kUnit;
+    return mem_.write_lanes(infra::ByteOffset{off}, src, stride);
 }
 
 template <class Owner>

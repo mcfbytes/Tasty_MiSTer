@@ -85,6 +85,8 @@ public:
 
             infra::OptRef<xthread::ICoworker> terminal{};
             infra::OptRef<xthread::ICoworker> api_desk{};
+            infra::OptRef<xthread::ICoworker> mt32{};
+            infra::OptRef<xthread::ICoworker> cd_notices{};
             infra::OptRef<app::IUiRoundPort> ui_round{};
             infra::OptRef<app::SaveStateAttach> save_states{};
 

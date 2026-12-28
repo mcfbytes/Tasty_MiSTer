@@ -15,7 +15,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
-#include "os/child_process.h"
+#include "os/child_process_exit.h"
 
 namespace mister::app {
 

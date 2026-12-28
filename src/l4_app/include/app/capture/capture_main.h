@@ -17,10 +17,10 @@ class CaptureMain final : public xthread::SeatMain<CaptureMain> {
     TASTY_SEAT_RESIDENT(Capture);
 
 public:
-    CaptureMain(FrameCopier& copier, xthread::ParkFds fds) noexcept
+    CaptureMain(FrameCopier& copier, xthread::SeatParkFds<SeatTag::Capture> fds) noexcept
         : copier_(copier),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_) {}
 
     CaptureMain(const CaptureMain&) = delete;
@@ -29,8 +29,6 @@ public:
     CaptureMain& operator=(CaptureMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -51,7 +49,7 @@ public:
 private:
     FrameCopier& copier_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

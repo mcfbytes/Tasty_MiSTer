@@ -2,8 +2,13 @@
 #include "cores/minimig/a2065_nic.h"
 
 #include "cores/minimig/a2065_mac.h"
+#include "cores/minimig/lance_bits.h"
 
 namespace mister::cores::minimig {
+
+namespace {
+using Csr0 = LanceBits::Csr0;
+}
 
 A2065Nic::A2065Nic(const svc::NicGrant& grant) noexcept
     : window_(grant.window),
@@ -20,7 +25,7 @@ Ex<void> A2065Nic::start() {
     const svc::NicLinkPlan& plan = *plan_;
     commands_.resync();
     window_.store_shadow({});
-    window_.store_interrupt(false);
+    window_.store_interrupt({});
     regs_.reset();
 
     std::optional<svc::MacAddress> carried;
@@ -54,7 +59,7 @@ void A2065Nic::reset() noexcept {
     TASTY_SEAT_BODY(A2065Nic);
     commands_.resync();
     window_.store_shadow({});
-    window_.store_interrupt(false);
+    window_.store_interrupt({});
     regs_.reset();
     push_shadow_();
 }
@@ -68,23 +73,34 @@ svc::NicPoll A2065Nic::poll() noexcept {
         pass.overruns.add();
     if (owed.entries != A2065CommandCount{}) {
         for (A2065CommandCount n{}; n < owed.entries; n += A2065CommandCount{1}) {
+            const A2065CommandSeq at = commands_.read_index();
             const A2065Command c = commands_.take();
             regs_.select(c.rap());
-            regs_.write(c.data());
+            regs_.write(c.data(), at);
         }
         pass.commands.add(owed.entries.tally());
         push_shadow_();
         follow_promiscuous_();
     }
+    raise_late_receive_();
     pass.frames_in.add(drain_rx_());
+
+    if (regs_.initialised() && rings_.tx_ready())
+        transmit_demand();
     pass.frames_out = sent_this_pass_;
     return pass;
 }
 
 void A2065Nic::stop() noexcept {
     TASTY_SEAT_BODY(A2065Nic);
-    window_.store_interrupt(false);
+    window_.store_interrupt({});
     port_.close();
+}
+
+void A2065Nic::rest() noexcept {
+    TASTY_SEAT_BODY(A2065Nic);
+    window_.store_shadow({});
+    window_.store_interrupt({});
 }
 
 void A2065Nic::follow_promiscuous_() noexcept {
@@ -96,6 +112,15 @@ void A2065Nic::follow_promiscuous_() noexcept {
 
     port_.filter(want ? std::nullopt : std::optional<svc::MacAddress>{munge_.wire()});
     prom_active_ = want;
+}
+
+void A2065Nic::raise_late_receive_() noexcept {
+    const LanceWord held = regs_.csr0().masked(Csr0::kRxon.with(Csr0::kRint));
+    if (held != Csr0::kRxon || !rings_.rx_unserviced())
+        return;
+    regs_.raise(Csr0::kRint);
+    regs_.rethink();
+    push_shadow_();
 }
 
 infra::Tally A2065Nic::drain_rx_() noexcept {
@@ -122,7 +147,7 @@ infra::Tally A2065Nic::drain_rx_() noexcept {
 
 void A2065Nic::push_shadow_() noexcept {
     window_.store_shadow(regs_.shadow());
-    window_.store_interrupt(regs_.interrupt_line());
+    window_.store_interrupt({.raised = regs_.interrupt_line(), .consumed = commands_.read_index()});
 }
 
 void A2065Nic::initialised(const svc::MacAddress& station) noexcept {
@@ -133,8 +158,13 @@ void A2065Nic::initialised(const svc::MacAddress& station) noexcept {
 
 void A2065Nic::transmit_demand() noexcept {
     TASTY_SEAT_BODY(A2065Nic);
-    if (rings_.transmit())
-        sent_this_pass_.add();
+    for (infra::Tally walks{}; walks != kTxBatch; walks.add()) {
+        const LanceRings::Walk did = rings_.transmit();
+        if (did == LanceRings::Walk::Idle)
+            break;
+        if (did == LanceRings::Walk::Sent)
+            sent_this_pass_.add();
+    }
     push_shadow_();
 }
 

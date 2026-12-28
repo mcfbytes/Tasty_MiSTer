@@ -13,7 +13,7 @@ namespace mister::cores::n64 {
 Ex<std::unique_ptr<DiskPass>> DiskPass::open(
     const svc::Vfs& vfs,
     const LoadAsk& ask,
-    std::string_view core_dir
+    const CoreFolders& folders
 ) {
     auto file = vfs.open(ask.path, svc::OpenMode::Read);
     if (!file)
@@ -29,8 +29,14 @@ Ex<std::unique_ptr<DiskPass>> DiskPass::open(
     if (!d->path_.assign(ask.path))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 1});
 
-    if (const auto ram_path = n64dd::ram_save_path(ask.path, core_dir))
-        d->ram_path_ = *ram_path;
+    if (const auto ram = n64dd::ram_save_path(ask.path, folders.save.view()))
+        d->ram_path_ = *ram;
+
+    if (!folders.former.empty() && !vfs.probe().file_exists(d->ram_path_.view())) {
+        const auto was = n64dd::ram_save_path(ask.path, folders.former.view());
+        if (was && vfs.probe().file_exists(was->view()))
+            d->ram_path_ = *was;
+    }
     d->load_addr_ = ask.load_addr;
     return d;
 }

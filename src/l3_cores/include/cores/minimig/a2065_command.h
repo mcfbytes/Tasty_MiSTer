@@ -38,6 +38,12 @@ struct A2065CommandSeq {
         return infra::ByteCount{(v % ring.v) * stride.v};
     }
 
+    [[nodiscard]] constexpr bool written_before(A2065CommandSeq event) const noexcept {
+        constexpr A2065CommandCount kStale{4096};
+        const A2065CommandCount ahead = event - *this;
+        return ahead != A2065CommandCount{} && ahead < kStale;
+    }
+
     friend constexpr bool operator==(A2065CommandSeq, A2065CommandSeq) = default;
 };
 
@@ -46,6 +52,12 @@ struct A2065Command {
 
     [[nodiscard]] static constexpr A2065Command of(svc::NicSlotWord entry) noexcept {
         return A2065Command{entry.v};
+    }
+
+    [[nodiscard]] constexpr bool well_formed() const noexcept {
+        constexpr std::uint64_t kValid = 1;
+        constexpr unsigned kUnusedShift = 24;
+        return (v & kValid) != 0 && (v >> kUnusedShift) == 0;
     }
 
     [[nodiscard]] constexpr LanceWord rap() const noexcept {

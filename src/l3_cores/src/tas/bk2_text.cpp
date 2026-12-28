@@ -2,7 +2,7 @@
 #include "cores/tas/bk2_text.h"
 
 #include "cores/tas/i_movie_format.h"
-#include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_line_max.h"
 #include "cores/tas/movie_refusal.h"
 #include "infra/ascii.h"
 #include "infra/prelude.h"

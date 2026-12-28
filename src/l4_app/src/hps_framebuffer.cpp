@@ -5,12 +5,12 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
 
 #include "hal/fb_layout.h"
+#include "infra/stock_scan.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
 #include "os/screen_types.h"
@@ -57,7 +57,8 @@ Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {
     const PictureSize out = output_size_();
     if (fb_.len == 0 || out.width.empty() || out.rows.empty())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
-    const PictureSize picture_size = shrink_.of(out);
+    const bool crt = crt_console_ && who == FbTenant::Terminal;
+    const PictureSize picture_size = crt ? crt_console_->size() : shrink_.of(out);
 
     const std::optional<os::LineBytes> grid = scanout_.caps().stride_grid;
     const RowBytes packed = picture_size.stride_bytes(PixelBytes::of(kBytes8888));
@@ -130,7 +131,7 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
 
     constexpr int kMinDivisor = 1, kMaxDivisor = 4, kMinSide = 120;
 
-    constexpr int kDivisorFields = 3, kGeometryFields = 4;
+    constexpr std::size_t kDivisorFields = 3, kGeometryFields = 4;
 
     constexpr std::size_t kCmdDigitAt = 6;
     constexpr char kCmd2 = '2';
@@ -141,7 +142,18 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
         return true;
     }
     const PictureSize out = output_size_();
-    const std::string text(line);
+
+    const auto after = [line](std::string_view name) -> std::optional<std::string_view> {
+        if (!line.starts_with(name))
+            return std::nullopt;
+        return line.substr(name.size());
+    };
+    std::optional<std::string_view> divided = after("fb_cmd0");
+    if (!divided)
+        divided = after("fb_cmd2");
+    const std::optional<std::string_view> sized = after("fb_cmd1");
+    std::array<std::int32_t, kDivisorFields> by{};
+    std::array<std::int32_t, kGeometryFields> geometry{};
     int fmt = 0;
     int rb = 0;
     int div = -1;
@@ -151,19 +163,27 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     bool accept = false;
     bool centred = false;
     bool write_param = true;
-    if (std::sscanf(text.c_str(), "fb_cmd0 %d %d %d", &fmt, &rb, &div) == kDivisorFields
-        || std::sscanf(text.c_str(), "fb_cmd2 %d %d %d", &fmt, &rb, &div) == kDivisorFields) {
+    if (divided && infra::stock_scan::scan_i32s(*divided, ' ', by) == by.size()) {
+        fmt = by[0];
+        rb = by[1];
+        div = by[2];
         if (div >= kMinDivisor && div <= kMaxDivisor) {
             size = PictureSize{out.pixels().divided_by(div), out.lines().divided_by(div)};
             accept = true;
-            write_param = text.size() > kCmdDigitAt && text[kCmdDigitAt] != kCmd2;
+            write_param = line.size() > kCmdDigitAt && line[kCmdDigitAt] != kCmd2;
         }
-    } else if (
-        std::sscanf(text.c_str(), "fb_cmd1 %d %d %d %d", &fmt, &rb, &w, &h) == kGeometryFields
-    ) {
+    } else if (sized && infra::stock_scan::scan_i32s(*sized, ' ', geometry) == geometry.size()) {
+        fmt = geometry[0];
+        rb = geometry[1];
+        w = geometry[2];
+        h = geometry[3];
 
-        w = out.pixels().clamp_side(w, kMinSide);
-        h = out.lines().clamp_side(h, kMinSide);
+        const auto clamp_side = [](int requested, auto axis) noexcept {
+            const int side = axis.template count<int>();
+            return requested < kMinSide || requested > side ? side : requested;
+        };
+        w = clamp_side(w, out.pixels());
+        h = clamp_side(h, out.lines());
         const PictureSize wanted{PicturePixels::of(w), PictureRows::of(h)};
         size = out.clamped_multiple_of(wanted, PicturePixels::of(kMinSide));
         accept = true;

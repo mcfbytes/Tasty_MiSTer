@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <dirent.h>
 #include <sys/stat.h>
 
 #include <array>
@@ -33,6 +32,7 @@
 #include "os/connect/wpa_network_list.h"
 #include "os/connect/wpa_scan_table.h"
 #include "os/connect/wpa_status.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "svc/connect/connect_fd_delta.h"
 #include "svc/connect/connect_request.h"
@@ -307,11 +307,11 @@ private:
 
     [[nodiscard]] Interfaces probe_interfaces() const noexcept {
         Interfaces out;
-        ::DIR* dir = ::opendir(net_class_root_.c_str());
-        if (dir == nullptr)
+        auto walk = os::DirWalk::open(net_class_root_.c_str());
+        if (!walk)
             return out;
-        while (const ::dirent* entry = ::readdir(dir)) {
-            const std::string_view name{entry->d_name};
+        for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+            const std::string_view name = (*entry)->name;
             if (name.empty() || name.front() == '.')
                 continue;
             const auto ifname = os::connect::IfName::parse(name);
@@ -325,7 +325,6 @@ private:
             infra::at_index(out.names, out.count) = *ifname;
             out.count = out.count.next();
         }
-        (void)::closedir(dir);
         for (InterfaceSlots i{1}; i.within(out.count); i = i.next()) {
             const os::connect::IfName key = infra::at_index(out.names, i);
             InterfaceSlots j = i;

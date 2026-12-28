@@ -13,6 +13,8 @@
 #include "proto/link/pad_relay.h"
 #include "proto/link/relay_pad_encoder.h"
 #include "proto/link_frame.h"
+#include "proto/paddle_pos.h"
+#include "proto/spinner_delta.h"
 #include "svc/types.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -64,7 +66,20 @@ public:
         proto::StickPos pos
     );
 
+    [[nodiscard]] Ex<void> push_paddle(
+        proto::ILinkFrame& frame,
+        PlayerIndex player,
+        proto::PaddlePos pos
+    );
+    [[nodiscard]] Ex<void> push_spinner(
+        proto::ILinkFrame& frame,
+        PlayerIndex player,
+        proto::SpinnerDelta step
+    );
+
 private:
+    friend struct InputEmitterTestAccess;
+
     [[nodiscard]] proto::ILinkPadEncoder& route() noexcept {
         if (relay_)
             return *relay_;

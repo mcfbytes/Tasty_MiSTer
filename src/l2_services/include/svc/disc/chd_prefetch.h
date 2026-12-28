@@ -12,6 +12,7 @@
 #include "infra/error.h"
 #include "infra/park_timeout.h"
 #include "infra/xthread/polled.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/pool_slot.h"
 #include "infra/niche.h"
 #include "infra/xthread/release_latch.h"
@@ -144,7 +145,7 @@ class ChdPrefetch {
 public:
     ChdPrefetch() = default;
 
-    explicit ChdPrefetch(xthread::WakeFlag& wake) noexcept : wake_(&wake) {}
+    explicit ChdPrefetch(xthread::WakeRef<SeatTag::Prefetch> wake) noexcept : wake_(&wake.flag()) {}
 
     ~ChdPrefetch() = default;
 
@@ -157,7 +158,7 @@ public:
 
     [[nodiscard]] bool opened() const noexcept { return wake_->fd() >= 0; }
 
-    [[nodiscard]] xthread::WakeFlag& wake() noexcept { return *wake_; }
+    [[nodiscard]] xthread::WakeRef<SeatTag::Prefetch> wake() noexcept { return *wake_; }
 
     void serve() noexcept;
 

@@ -3,19 +3,25 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string_view>
 
 #include "cores/core_window.h"
 #include "cores/load_ask.h"
 #include "cores/load_choice.h"
+#include "cores/load_notice.h"
 #include "cores/load_plan.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "proto/status_word.h"
 #include "svc/file.h"
+#include "svc/types.h"
 
 namespace mister::cores {
+
+enum class PlanRefusal : std::uint8_t { Plain, UnsupportedCartridge };
 
 class ILoader {
 public:
@@ -46,7 +52,15 @@ public:
 
     [[nodiscard]] virtual std::span<const std::uint8_t> facts() const noexcept = 0;
 
+    [[nodiscard]] virtual std::string_view facts_save() const noexcept { return {}; }
+
     [[nodiscard]] virtual LoadChoiceList choices() const noexcept { return {}; }
+
+    [[nodiscard]] virtual PlanRefusal refusal() const noexcept { return PlanRefusal::Plain; }
+
+    [[nodiscard]] virtual LoadNotice notice() const noexcept { return {}; }
+
+    [[nodiscard]] virtual std::optional<svc::Crc32> content_key() const noexcept { return {}; }
 
 protected:
     ILoader() = default;

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/video/gamma_curve.h"
 
-#include <cstdio>
-#include <iterator>
+#include <cstddef>
+#include <optional>
+#include <string_view>
 
+#include "infra/stock_scan.h"
 #include "svc/text_lines.h"
 
 namespace mister::svc::video {
@@ -37,19 +39,17 @@ std::optional<GammaCfg> decode_gamma_cfg(std::span<const std::byte> blob) noexce
     return cfg;
 }
 
-GammaCurve parse_gamma_curve(std::span<char> text) {
+GammaCurve parse_gamma_curve(std::string_view text) {
     GammaCurve curve{};
-    if (text.empty())
-        return curve;
-    TextLines cursor{text.data(), text.data() + text.size() - 1};
-    while (const char* line = cursor.next()) {
+    TextLines cursor{text};
+    while (const std::optional<std::string_view> line = cursor.next()) {
         GammaEntryLevels levels{};
         auto& [red, green, blue] = levels;
-        const int n = std::sscanf(line, "%d,%d,%d", &red, &green, &blue);
+        const std::size_t n = infra::stock_scan::scan_i32s(*line, ',', levels);
         if (n == 1) {
             green = red;
             blue = red;
-        } else if (n != std::ssize(levels)) {
+        } else if (n != levels.size()) {
             continue;
         }
         for (const int level : levels)

@@ -10,10 +10,11 @@
 #include "infra/seat.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/xthread/pause_latch.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "main_cx.h"
 #include "nic_wires.h"
 #include "open_verdict.h"
+#include "seat_stops.h"
 #include "svc/nic_bridge.h"
 #include "svc/nic_control.h"
 #include "svc/nic_host_port.h"
@@ -29,7 +30,8 @@ class NicBlock {
 public:
     NicBlock(
         std::span<const hal::RegionDecl> regions,
-        xthread::WakeFlag& wake,
+        xthread::WakeRef<SeatTag::Nic> wake,
+        SeatStops& stops,
         xthread::PauseLatch& pause,
         NicWires& wires,
         OpenVerdict& verdict
@@ -47,7 +49,7 @@ public:
     xthread::PauseLatch& pause_;
     svc::NicHostPort port_{};
     std::optional<svc::NicMappedWindow> window_;
-    std::optional<xthread::ParkFds> fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Nic>> fds_;
     std::optional<svc::NicBridge> bridge_;
 };
 

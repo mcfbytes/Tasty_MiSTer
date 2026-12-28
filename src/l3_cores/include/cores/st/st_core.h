@@ -74,11 +74,15 @@ public:
     static constexpr std::size_t kPathBytes = st_cfg::kPathBytes;
     static constexpr std::size_t kAcsiTargets = StConfig::kAcsiTargets;
 
-    void service_kick() noexcept override;
+    void service_kick(proto::link::Wire& wire) noexcept override;
 
-    [[nodiscard]] MountState mount_slot(proto::SlotIndex slot, std::string_view path) override;
+    [[nodiscard]] MountState mount_slot(
+        proto::link::Wire& wire,
+        proto::SlotIndex slot,
+        std::string_view path
+    ) override;
 
-    [[nodiscard]] Ex<void> apply(ConfigBlob value) override;
+    [[nodiscard]] Ex<void> apply(proto::link::Wire& wire, ConfigBlob value) override;
     [[nodiscard]] std::span<const std::byte> value(
         std::span<std::byte> dst
     ) const noexcept override;
@@ -89,12 +93,16 @@ public:
     }
 
     [[nodiscard]] OptionRowView option_view(proto::OptionRowIndex row) noexcept override;
-    [[nodiscard]] Ex<void> set_option(proto::OptionRowIndex row, proto::FieldValue choice) override;
+    [[nodiscard]] Ex<void> set_option(
+        proto::link::Wire& wire,
+        proto::OptionRowIndex row,
+        proto::FieldValue choice
+    ) override;
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
-    [[nodiscard]] Ex<void> set_ext_ctrl(st_ctrl::ExtWord ext);
+    [[nodiscard]] Ex<void> set_ext_ctrl(proto::link::Wire& wire, st_ctrl::ExtWord ext);
 
     [[nodiscard]] st_ctrl::CtrlWord system_ctrl() const noexcept { return cfg_.system_ctrl; }
 
@@ -108,20 +116,23 @@ public:
 
     [[nodiscard]] infra::Tally no_tos_refusals() const noexcept { return no_tos_refusals_; }
 
-    [[nodiscard]] bool acsi_bound(AcsiTarget target) const noexcept;
-
     [[nodiscard]] std::string_view tos_path() const noexcept { return cfg_.tos_img.view(); }
 
     [[nodiscard]] std::string_view cart_path() const noexcept { return cart_img_.view(); }
 
-    [[nodiscard]] std::string_view acsi_path(AcsiTarget target) const noexcept;
-
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
-    [[nodiscard]] Ex<void> on_mount(IoIndex slot, const MountedPath& p) override;
+    friend struct StCoreTestAccess;
+
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> on_mount(
+        proto::link::Wire& wire,
+        IoIndex slot,
+        const MountedPath& p
+    ) override;
     [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> facts,
-        std::string_view
+        const FactFiles& files
     ) override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
@@ -150,20 +161,28 @@ private:
 
     [[nodiscard]] infra::OptRef<IDiskPort> acsi_port_() const noexcept;
 
-    [[nodiscard]] Ex<void> push_control_();
-    [[nodiscard]] Ex<void> update_sysctrl_(st_ctrl::CtrlWord ctrl);
+    [[nodiscard]] Ex<void> push_control_(proto::link::Wire& wire);
+    [[nodiscard]] Ex<void> update_sysctrl_(proto::link::Wire& wire, st_ctrl::CtrlWord ctrl);
 
     void store_sysctrl_(st_ctrl::CtrlWord ctrl) noexcept;
 
-    [[nodiscard]] Ex<void> insert_disk_(st_ctrl::StSlot slot, std::string_view path);
+    [[nodiscard]] Ex<void> insert_disk_(
+        proto::link::Wire& wire,
+        st_ctrl::StSlot slot,
+        std::string_view path
+    );
 
-    [[nodiscard]] Ex<void> eject_hdd_(AcsiTarget target);
-    [[nodiscard]] Ex<void> eject_all_();
+    [[nodiscard]] Ex<void> eject_hdd_(proto::link::Wire& wire, AcsiTarget target);
+    [[nodiscard]] Ex<void> eject_all_(proto::link::Wire& wire);
     [[nodiscard]] proto::StatusWord word_(WordId w) const noexcept;
-    [[nodiscard]] Ex<void> push_word_(WordId w, const proto::StatusWord& v);
+    [[nodiscard]] Ex<void> push_word_(
+        proto::link::Wire& wire,
+        WordId w,
+        const proto::StatusWord& v
+    );
 
     [[nodiscard]] StOptionRow::Facts facts_() const noexcept;
-    [[nodiscard]] Ex<void> apply_write_(const StOptionRow::Write& w);
+    [[nodiscard]] Ex<void> apply_write_(proto::link::Wire& wire, const StOptionRow::Write& w);
 
     StConfig cfg_{};
 

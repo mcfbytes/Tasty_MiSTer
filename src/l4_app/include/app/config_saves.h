@@ -17,7 +17,6 @@
 #include "app/negotiated_core.h"
 #include "app/owner_tally.h"
 #include "app/ui_request.h"
-#include "infra/xthread/counter.h"
 #include "cores/config_codec.h"
 #include "cores/mra/switch_table.h"
 #include "cores/types.h"
@@ -52,6 +51,7 @@ public:
         const proto::StatusCell& status_cell;
         const NegotiatedCore& negotiated;
         infra::OptRef<ISleeper> sleeper;
+        ConfigSlotCell& config_slot;
     };
 
     explicit ConfigSaves(const Wiring& w) noexcept;
@@ -80,14 +80,6 @@ public:
         CorrelationTag tag,
         bool gating = false
     ) noexcept;
-
-    [[nodiscard]] const ConfigSlotCell& config_slot_cell() const noexcept {
-        return config_slot_cell_;
-    }
-
-    [[nodiscard]] const xthread::Counter& save_write_failures_cell() const noexcept {
-        return tally_.save_write_failures;
-    }
 
 private:
     struct DipDefaults {
@@ -118,7 +110,7 @@ private:
     infra::OptRef<ISleeper> sleeper_;
     cores::ConfigSlot slot_save_slot_{};
     ConfigSlotTable preview_scratch_{};
-    ConfigSlotCell config_slot_cell_{};
+    ConfigSlotCell& config_slot_cell_;
 };
 
 }

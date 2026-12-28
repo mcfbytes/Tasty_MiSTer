@@ -97,6 +97,8 @@ public:
 
     void set_log_file_entry(bool on) noexcept { log_file_entry_ = on; }
 
+    void set_screenshot_info(bool on) noexcept { screenshot_info_ = on; }
+
     void on_visible(bool on) override;
 
 private:
@@ -110,6 +112,7 @@ private:
     infra::Tally corename_writes_{};
     infra::Tally corename_failures_{};
     bool log_file_entry_ = false;
+    bool screenshot_info_ = true;
     infra::Tally osd_visible_failures_{};
     infra::Tally event_misrouted_{};
 };

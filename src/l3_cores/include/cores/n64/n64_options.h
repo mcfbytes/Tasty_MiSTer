@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -46,6 +47,8 @@ inline constexpr std::array<proto::BitField, 4> kControllers{
 };
 
 }
+
+inline constexpr std::chrono::milliseconds kReloadPulse{100};
 
 [[nodiscard]] constexpr proto::BitField field_of(PadPort p) noexcept {
     return opt::kControllers[port_index(p)];

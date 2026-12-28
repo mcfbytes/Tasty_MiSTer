@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 
+#include "hal/pixel_pll.h"
 #include "svc/video/cvt.h"
 
 namespace mister::svc::video {
@@ -158,6 +159,29 @@ std::optional<double> estimate_fpix(const Modeline& m, FabricTicks vtime, Refres
     if (!band.contains(hz))
         return std::nullopt;
     return fpix;
+}
+
+std::optional<TrimmedTiming> pad_for_trim(
+    const Modeline& m,
+    FabricTicks vtime,
+    const hal::IPixelPll& pll
+) {
+    constexpr std::uint32_t kMaxLines = 8;
+    for (std::uint32_t lines = 1; lines <= kMaxLines; ++lines) {
+        Modeline padded = m;
+        padded.v.front_porch += lines;
+        if (padded.v.total() > kScanlockVtotalMax)
+            return std::nullopt;
+
+        const auto fpix = estimate_fpix(padded, vtime, RefreshBand{});
+        if (!fpix)
+            return std::nullopt;
+        const auto clock = hal::PixelClockMhz::of(*fpix);
+        if (clock && pll.trim_room(*clock) == hal::TrimRoom::Trims) {
+            return TrimmedTiming{.mode = padded, .clock = *clock};
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<ScanrateLock> lock_scanrate(const Modeline& m, FabricTicks vtime) noexcept {

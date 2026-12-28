@@ -3,19 +3,16 @@
 
 #include <fcntl.h>
 #include <linux/limits.h>
-#include <signal.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
-#include <utility>
 
 #include "infra/persist.h"
 #include "infra/prelude.h"
+#include "os/detached_exec.h"
 #include "tasty_cli_refusal.h"
-#include "tasty_owner_lock.h"
-#include "tasty_return_home.h"
 #include "tasty_stock_control.h"
 
 namespace mister::fw {
@@ -120,22 +117,6 @@ void HomeLane::launch_and_exit(RunExit status) noexcept {
     ::_exit(process_status(status));
 }
 
-ReturnHome::ReturnHome(const HomeLane::Bind& bind) noexcept {
-    HomeLane::bind(bind);
-}
-
-const TastyOwnerLock& ReturnHome::adopt(TastyOwnerLock lock) noexcept {
-    lock_ = std::move(lock);
-    return *lock_;
-}
-
-ReturnHome::~ReturnHome() noexcept {
-    if (lock_)
-        lock_->release();
-    HomeLane::launch();
-    HomeLane::unbind();
-}
-
 void HomeLane::spawn_() noexcept {
     const pid_t child = ::fork();
     if (child > 0)
@@ -157,15 +138,7 @@ void HomeLane::spawn_() noexcept {
             ::close(n);
     }
 
-    struct sigaction dfl{};
-    dfl.sa_handler = SIG_DFL;
-    ::sigemptyset(&dfl.sa_mask);
-    const int owned[] = {SIGHUP, SIGPIPE, SIGINT, SIGTERM, SIGQUIT, SIGSEGV, SIGABRT, SIGBUS};
-    for (const int sig : owned)
-        (void)::sigaction(sig, &dfl, nullptr);
-    sigset_t empty;
-    ::sigemptyset(&empty);
-    (void)::sigprocmask(SIG_SETMASK, &empty, nullptr);
+    os::restore_signals_for_exec();
     char* av[] = {g_home_exe, g_home_menu, nullptr};
     char* env[] = {g_home_env, nullptr};
     ::execve(g_home_exe, av, env);

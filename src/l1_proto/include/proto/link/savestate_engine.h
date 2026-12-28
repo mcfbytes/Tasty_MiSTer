@@ -128,8 +128,6 @@ public:
 
     const SaveStateDecl& window() const noexcept { return window_; }
 
-    std::uint32_t shadow_counter(StateSlot slot) const;
-
     infra::Tally saves_written() const noexcept { return saves_written_; }
 
     infra::Tally write_failures() const noexcept { return write_failures_; }
@@ -139,6 +137,8 @@ public:
     hal::FpgaAperture aperture() const noexcept { return aperture_; }
 
 private:
+    friend struct SaveStateEngineTestAccess;
+
     [[nodiscard]] Ex<void> map_slots(const SaveStateDecl& ss, bool remap);
     [[nodiscard]] Ex<void> scan_slots();
     void drop_slots() noexcept;

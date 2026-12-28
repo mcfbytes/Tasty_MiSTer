@@ -7,12 +7,23 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "os/stop_set.h"
 
 namespace mister::os::detail {
+
+[[nodiscard]] inline std::vector<char*> terminated(std::span<const char* const> strings) {
+    std::vector<char*> out;
+    out.reserve(strings.size() + 1);
+    for (const char* s : strings)
+        out.push_back(const_cast<char*>(s));
+    out.push_back(nullptr);
+    return out;
+}
 
 enum class ChildSignalReset : std::uint8_t { stop_set, every_signal };
 

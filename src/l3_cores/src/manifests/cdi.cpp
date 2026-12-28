@@ -85,7 +85,7 @@ consteval bool cdi_start_chain_is_stock() {
         return false;
     for (std::size_t i = 0; i < kNames.size(); ++i) {
         const BootAsset& r = kCdi.start_assets[i];
-        if (r.name != kNames[i] || r.dest != kDest[i] || r.subdir != kCdi.name)
+        if (r.name != kNames[i] || r.dest != kDest[i] || !r.subdir.empty())
             return false;
     }
     return true;

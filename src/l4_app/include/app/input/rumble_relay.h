@@ -40,6 +40,7 @@ public:
     void on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept;
 
     [[nodiscard]] hal::LinkWord last_applied(proto::PlayerIndex player) const noexcept {
+        TASTY_SEAT_BODY(RumbleRelay);
         if (const infra::OptRef<const Seen> held = seen_.find(player))
             return held->word;
         return hal::LinkWord{};

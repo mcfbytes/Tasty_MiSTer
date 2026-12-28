@@ -15,7 +15,7 @@
 
 namespace mister::ui {
 
-class MenuModel;
+class OsdStylePreference;
 class Page;
 
 class HdKeyRemap final {
@@ -39,14 +39,14 @@ public:
         MenuMask run{};
     };
 
-    [[nodiscard]] Axis axis(const MenuModel& model, UiButtonMask buttons);
+    [[nodiscard]] Axis axis(const Page& top, const OsdStylePreference& style, UiButtonMask buttons);
     [[nodiscard]] Axis axis_of(const Page& top, app::hd::TierSet across, UiButtonMask buttons);
 
     bool apply(const Axis& a, Navigator& nav) noexcept;
 
     void pin_across(app::hd::TierSet across) noexcept { pinned_across_ = across; }
 
-    [[nodiscard]] Refresh refresh(const MenuModel& model, const UiEvent& ev);
+    [[nodiscard]] Refresh refresh(const Page& top, const UiEvent& ev);
     [[nodiscard]] static Settled settle(const Transition& answer, std::size_t depth) noexcept;
 
     infra::Tally steps_rewritten() const noexcept { return steps_; }
@@ -56,7 +56,7 @@ public:
     infra::Tally axis_moves() const noexcept { return axes_; }
 
 private:
-    [[nodiscard]] bool selected_row_steps(const MenuModel& model) const;
+    [[nodiscard]] bool selected_row_steps(const Page& top) const;
 
     infra::Tally steps_{};
     infra::Tally backs_{};

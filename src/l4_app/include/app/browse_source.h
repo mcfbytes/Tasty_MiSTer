@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "proto/types.h"
 #include "svc/dir_entry.h"
 #include "svc/scan_filter.h"
 #include "svc/search_policy.h"
@@ -29,6 +31,15 @@ public:
     virtual bool file_exists(std::string_view path) const = 0;
 
     virtual std::string_view root_path() const = 0;
+
+    [[nodiscard]] virtual std::optional<std::string> read_text(
+        std::string_view rel,
+        proto::FileSize cap
+    ) const {
+        (void)rel;
+        (void)cap;
+        return std::nullopt;
+    }
 
 protected:
     IBrowseSource() = default;

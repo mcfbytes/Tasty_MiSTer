@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "infra/seat.h"
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
 #include "proto/status_word.h"
 #include "proto/types.h"
 

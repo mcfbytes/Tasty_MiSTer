@@ -106,4 +106,18 @@ CartMatches match_carts(
     return by_size(table, bytes, size);
 }
 
+[[nodiscard]] Ex<CartMatches> match_file(
+    svc::IFile& file,
+    proto::FileSize size,
+    const CartTable& table,
+    CartForm form
+) {
+    std::vector<std::uint8_t> head = (form == CartForm::Car ? kCarHeadBytes : kRawHeadBytes)
+                                         .min(size)
+                                         .zeroed<std::vector<std::uint8_t>>();
+    if (auto r = file.read_exact_at(proto::kFileStart, std::as_writable_bytes(std::span(head))); !r)
+        return std::unexpected(r.error());
+    return match_carts(table, form, head, size);
+}
+
 }

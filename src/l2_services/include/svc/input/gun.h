@@ -57,4 +57,6 @@ private:
     bool notice_owed_ = false;
 };
 
+[[nodiscard]] InputNotice gun_mode_notice(bool on) noexcept;
+
 }

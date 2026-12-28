@@ -5,9 +5,9 @@
 #include <string>
 #include <string_view>
 
-#include "app/core_name.h"
 #include "app/mount_queue.h"
 #include "cores/control_slot.h"
+#include "cores/core_folders.h"
 #include "cores/core_profile.h"
 #include "cores/mount_reads.h"
 #include "cores/mount_serial.h"
@@ -39,7 +39,7 @@ public:
 
     struct Facts {
         const cores::CoreProfile& profile;
-        CoreName core;
+        cores::CoreFolders folders;
         std::string_view shared_folder;
     };
 

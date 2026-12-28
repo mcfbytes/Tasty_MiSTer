@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/content_pick.h"
 
+#include <type_traits>
+
+#include <linux/input-event-codes.h>
+
 #include "app/mount_queue.h"
 #include "app/owner_push.h"
 #include "app/negotiated_core.h"
@@ -28,7 +32,18 @@ ContentPick::ContentPick(const Wiring& w) noexcept
       status_cell_(w.status_cell),
       aperture_(w.aperture),
       windows_(w.windows),
-      lane_(w.lane) {}
+      notices_(w.notices),
+      lane_(w.lane),
+      held_keys_(w.held_keys) {}
+
+bool ContentPick::shift_held_() const {
+    if (!held_keys_)
+        return false;
+    const auto sample = held_keys_->sample();
+    return sample
+        && (sample.value.contains(svc::EvdevCode{KEY_LEFTSHIFT})
+            || sample.value.contains(svc::EvdevCode{KEY_RIGHTSHIFT}));
+}
 
 Ex<proto::ConfStrFileRow> ContentPick::resolve_load_(const UiRequest::LoadFile& r) const {
     if (!negotiated_.conf_str())
@@ -53,7 +68,7 @@ Ex<proto::ConfStrFileRow> ContentPick::resolve_load_(const UiRequest::LoadFileBy
         return std::unexpected(r.digit.slot().refusal(Errc::slot_range, ERR_SITE()));
 
     if (hit.how == proto::FileSlotMatch::RowZero)
-        owner_tally_.mgl_row0.add();
+        owner_tally_.crossed.mgl_row0.add();
     return hit.entry->wire_row();
 }
 
@@ -98,6 +113,8 @@ ContentPick::Out ContentPick::load_file(
         return Out{.busy = true};
     cr->asked = asked;
     cr->tag = tag;
+    if constexpr (std::is_same_v<R, UiRequest::LoadFile>)
+        cr->notice = RefusalNotice::Browser;
     if constexpr (requires { req.choice; })
         cr->choice = req.choice;
     UiRequest::SaveChoice choice = UiRequest::SaveChoice::User;
@@ -242,7 +259,7 @@ ContentPick::After ContentPick::perform_content(
     CoreLoading::Phase loading
 ) {
     TASTY_SEAT_BODY(ContentPick);
-    content_owed_ = Owed{req.asked, req.tag};
+    content_owed_ = ContentOwed{req.asked, req.tag};
     if (req.path.empty())
         return fail_content_(req, Errc::bad_format);
     const std::string_view path = req.path.view();
@@ -254,11 +271,13 @@ ContentPick::After ContentPick::perform_content(
 
     const auto row = negotiated_.load_row();
     const bool derived = row && row->derives_content;
+    std::optional<svc::Crc32> derived_key{};
     if (derived) {
         auto made = derive_(req, std::move(*f), *sz);
         if (!made)
             return fail_content_(req, made.error().code);
-        f = std::move(*made);
+        derived_key = made->key;
+        f = std::move(made->file);
         auto made_size = (*f)->size();
         if (!made_size)
             return fail_content_(req, made_size.error().code);
@@ -279,7 +298,8 @@ ContentPick::After ContentPick::perform_content(
             FileTxStamp{
                 .save = req.save,
                 .edge = req.edge,
-                .companion = req.load_addr == hal::FabricAddr{}
+                .companion = req.load_addr == hal::FabricAddr{},
+                .key = derived_key
             }
         );
         if (!p)
@@ -307,13 +327,14 @@ ContentPick::After ContentPick::perform_content(
     const std::uint64_t payload_bytes = buf->size();
     LoadKey key(buf->size());
     key.feed(*buf);
+    const svc::Crc32 file_key = derived_key.value_or(key.value());
     const auto id = inbox_.intern_file_with_save(
         FileIntern{
             .bytes = std::move(*buf),
             .ext = ext,
             .path = path,
             .load_addr = req.load_addr,
-            .crc = key.value(),
+            .crc = file_key,
             .edge = req.edge
         },
         req.save
@@ -324,7 +345,7 @@ ContentPick::After ContentPick::perform_content(
     ContentWatch watch{
         .file = std::move(*f),
         .total = payload_bytes,
-        .crc = key.value(),
+        .crc = file_key,
         .wire_index = req.slot,
         .edge = req.edge,
         .cut_on_hold = req.save.any()
@@ -349,11 +370,12 @@ cores::LoaderContext ContentPick::loader_context_() {
         turbo,
         loader_memo_,
         aperture_,
-        infra::OptRef<const proto::StatusCell>{status_cell_}
+        infra::OptRef<const proto::StatusCell>{status_cell_},
+        negotiated_.folders()
     };
 }
 
-Ex<std::unique_ptr<svc::IFile>> ContentPick::derive_(
+Ex<ContentPick::Derived> ContentPick::derive_(
     const ContentRequest& req,
     std::unique_ptr<svc::IFile> raw,
     proto::FileSize size
@@ -365,7 +387,13 @@ Ex<std::unique_ptr<svc::IFile>> ContentPick::derive_(
     auto loader = row->make_loader(loader_context_());
     const cores::LoadAsk
         ask{.index = req.slot, .path = req.path.view(), .size = size, .load_addr = req.load_addr};
-    return loader->source(ask, std::move(raw));
+    auto made = loader->source(ask, std::move(raw));
+    if (!made) {
+        if (const auto told = CoreNotice::of(loader->notice(), negotiated_.conf_scope().gen))
+            notices_.publish(*told);
+        return std::unexpected(made.error());
+    }
+    return Derived{.file = std::move(*made), .key = loader->content_key()};
 }
 
 bool ContentPick::order_empty_bracket_(const ContentRequest& req, std::string_view path) {
@@ -398,6 +426,7 @@ bool ContentPick::order_content_tx(
     };
     if (!inbox_.push(op))
         return false;
+    last_served_ = false;
     watch_.emplace(std::move(watch));
     return true;
 }
@@ -412,6 +441,7 @@ bool ContentPick::watch_answered() const noexcept {
 
 void ContentPick::forget_watch() noexcept {
     TASTY_SEAT_BODY(ContentPick);
+    last_served_ = false;
     if (!watch_)
         return;
     watch_.reset();
@@ -427,6 +457,8 @@ BeltOrders ContentPick::step_watch() {
         return {};
     const FileTxLevel& l = s.value;
     if (l.held_act != watch_->act) {
+
+        last_served_ = l.stream_act != watch_->act || l.stream_served;
         watch_.reset();
         return {};
     }
@@ -480,6 +512,7 @@ void ContentPick::watch_last_piece(FileTxPieces& pieces) {
     };
     if (!w.path.assign(pieces.path()))
         w.file.reset();
+    last_served_ = false;
     watch_.emplace(std::move(w));
 }
 
@@ -502,7 +535,7 @@ ContentPick::Armed ContentPick::arm_loader(
         return Armed{.taken = true, .busy = true};
     if (!own && belt_.any_live(kLoaderBusy))
         return fail_arm_(req, Errc::would_block);
-    content_owed_ = Owed{req.asked, req.tag};
+    content_owed_ = ContentOwed{req.asked, req.tag};
     if (own && cores::walks_romset(row->profile.slots, req.slot.io())) {
         return arm_walk_(req, *row);
     }
@@ -519,26 +552,32 @@ ContentPick::Armed ContentPick::arm_loader(
         .path = path,
         .size = *sz,
         .load_addr = req.load_addr,
-        .choice = req.choice
+        .choice = req.choice,
+        .picked_only = shift_held_()
     };
-    const auto plan = loader->plan(ask, status_cell_.sample().value);
+    auto plan = loader->plan(ask, status_cell_.sample().value);
 
     if (!plan && plan.error().code == Errc::choice_needed) {
         choice_refusal_ = std::move(loader);
         return Armed{.taken = true};
     }
-    if (!plan)
+    if (!plan) {
+        inform_refusal_(req, loader->refusal());
         return fail_arm_(req, plan.error().code);
+    }
     if (plan->count == 0)
         return fail_arm_(req, Errc::bad_format);
 
     if (plan->count > 1) {
-        auto w = LoadWalk::start(std::move(loader), *plan, profile.windows);
+        auto w = LoadWalk::start(std::move(loader), std::move(*plan), profile.windows, req.edge);
         if (!w)
             return fail_arm_(req, w.error().code);
         forget_watch();
         return Armed{.taken = true, .orders = {.walk = std::move(*w)}};
     }
+
+    if (plan->swap)
+        return arm_swap_(req, std::move(*f), *sz, std::move(*plan->swap));
     const cores::TransferRow& r = plan->rows[0];
     const bool plain = !r.shaped && !r.placed && !r.derived;
     if (plain && r.dest != cores::RowDest::Window)
@@ -561,9 +600,41 @@ ContentPick::Armed ContentPick::arm_loader(
         if (plain)
             return {};
     }
-    auto p = FileTxPieces::start(std::move(*f), *sz, req.slot, path, {}, std::move(loader), r);
+    auto p = FileTxPieces::start(
+        std::move(*f),
+        *sz,
+        req.slot,
+        path,
+        {.edge = req.edge},
+        std::move(loader),
+        r
+    );
     if (!p)
         return fail_arm_(req, p.error().code);
+    forget_watch();
+    return Armed{.taken = true, .orders = {.pieces = std::move(*p)}};
+}
+
+ContentPick::Armed ContentPick::arm_swap_(
+    const ContentRequest& req,
+    std::unique_ptr<svc::IFile> file,
+    svc::FileSize size,
+    cores::SaveSwap swap
+) {
+    auto p = FileTxPieces::start(
+        std::move(file),
+        size,
+        req.slot,
+        req.path.view(),
+        FileTxStamp{
+            .save = req.save,
+            .edge = req.edge,
+            .companion = req.load_addr == hal::FabricAddr{}
+        }
+    );
+    if (!p)
+        return fail_arm_(req, p.error().code);
+    p->arm_swap(std::move(swap));
     forget_watch();
     return Armed{.taken = true, .orders = {.pieces = std::move(*p)}};
 }
@@ -616,6 +687,7 @@ std::optional<ContentPick::Armed> ContentPick::arm_window_row_(
         .act = act_keys_.next(),
         .row = row,
         .mirror = std::move(mirror),
+        .edge = req.edge,
         .save_bytes = save_bytes
     };
     if (!job.save.assign(save))
@@ -638,9 +710,10 @@ ContentPick::Armed ContentPick::arm_walk_(
         .load_addr = req.load_addr,
         .choice = req.choice
     };
-    const auto plan = loader->plan(ask, status_cell_.sample().value);
-    auto w = plan ? LoadWalk::start(std::move(loader), *plan, row.profile.windows)
-                  : Ex<LoadWalk>{std::unexpected(plan.error())};
+    auto plan = loader->plan(ask, status_cell_.sample().value);
+    auto w = plan
+        ? LoadWalk::start(std::move(loader), std::move(*plan), row.profile.windows, req.edge)
+        : Ex<LoadWalk>{std::unexpected(plan.error())};
     if (!w)
         return fail_arm_(req, w.error().code);
     forget_watch();
@@ -703,6 +776,22 @@ void ContentPick::publish_refusal_(const ContentRequest& req, Errc why) noexcept
         return;
     owner_events_.push(
         Event::RequestRefused{.which = req.asked, .why = why},
+        Event::Head{ERR_SITE(), {}, req.tag}
+    );
+}
+
+void ContentPick::inform_refusal_(const ContentRequest& req, cores::PlanRefusal refusal) noexcept {
+    switch (refusal) {
+        case cores::PlanRefusal::Plain:
+            return;
+        case cores::PlanRefusal::UnsupportedCartridge:
+            break;
+    }
+
+    if (req.notice != RefusalNotice::Browser || req.tag == kUncaused)
+        return;
+    owner_events_.push(
+        Event::InfoRequest{.id = InfoId::UnsupportedCartridge},
         Event::Head{ERR_SITE(), {}, req.tag}
     );
 }

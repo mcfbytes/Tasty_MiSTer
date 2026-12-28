@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "hal/sdram_cfg.h"
 #include "proto/types.h"
 
 namespace mister::app {
@@ -11,9 +12,8 @@ inline constexpr proto::OsdMask kSdramCookieMeasured = proto::kSdramPresent;
 
 enum class SdramSizeCode : std::uint8_t { Unwired, Mb32, Mb64, Mb128 };
 
-[[nodiscard]] constexpr std::uint16_t sdram_word(SdramSizeCode code, bool measured) noexcept {
-    const proto::OsdMask size{static_cast<std::uint16_t>(code)};
-    return (measured ? kSdramCookieMeasured.with(size) : size).v;
+[[nodiscard]] constexpr hal::SdramCfg sdram_cfg_of(SdramSizeCode code) noexcept {
+    return hal::SdramCfg{static_cast<std::uint16_t>(code)};
 }
 
 [[nodiscard]] constexpr SdramSizeCode sdram_size_code(proto::OsdMask osd_mask) noexcept {
@@ -38,11 +38,26 @@ static_assert(
     && sdram_size_code(proto::OsdMask{6}) == SdramSizeCode::Unwired
 );
 static_assert(
-    sdram_word(SdramSizeCode::Mb128, false) == 3
-    && sdram_word(SdramSizeCode::Mb64, false) == 2
-    && sdram_word(SdramSizeCode::Mb32, false) == 1
-    && proto::OsdMask{sdram_word(SdramSizeCode::Unwired, true)} == kSdramCookieMeasured
+    sdram_cfg_of(SdramSizeCode::Mb128) == hal::SdramCfg{3}
+    && sdram_cfg_of(SdramSizeCode::Mb64) == hal::SdramCfg{2}
+    && sdram_cfg_of(SdramSizeCode::Mb32) == hal::SdramCfg{1}
+    && proto::OsdMask{sdram_cfg_of(SdramSizeCode::Unwired).cookie()} == kSdramCookieMeasured
 );
 static_assert(!kSdramCookieMeasured.intersects(proto::kSdramSizeBits));
+
+[[nodiscard]] constexpr hal::SdramCfg next_sdram_phase(proto::MemSizeCookie held) noexcept {
+    constexpr std::uint16_t kPhaseTrial = 0x4000;
+    constexpr std::uint16_t kCell = 0x7FFF;
+    if ((held.v & kPhaseTrial) == 0)
+        return hal::SdramCfg{kPhaseTrial};
+    return hal::SdramCfg{static_cast<std::uint16_t>((held.v + 1u) & kCell)};
+}
+
+static_assert(
+    next_sdram_phase(proto::MemSizeCookie{0x8003}) == hal::SdramCfg{0x4000}
+    && next_sdram_phase(proto::MemSizeCookie{}) == hal::SdramCfg{0x4000}
+    && next_sdram_phase(proto::MemSizeCookie{0xC000}) == hal::SdramCfg{0x4001}
+    && next_sdram_phase(proto::MemSizeCookie{0xC0FF}) == hal::SdramCfg{0x4100}
+);
 
 }

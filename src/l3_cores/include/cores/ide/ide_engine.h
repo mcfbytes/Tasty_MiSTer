@@ -15,6 +15,7 @@
 #include "cores/ide/atapi_drive.h"
 #include "cores/ide/atapi_identify.h"
 #include "cores/ide/atapi_packet.h"
+#include "cores/ide/ide_block.h"
 #include "cores/ide/ide_command.h"
 #include "cores/ide/ide_drive_pair.h"
 #include "cores/ide/ide_identify.h"
@@ -33,7 +34,7 @@
 
 namespace mister::cores::ide {
 
-class IdeEngine {
+class IdeEngine final : public IIdeBlocks {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
@@ -61,6 +62,8 @@ public:
 
     void forget() noexcept;
 
+    void restore_volumes() noexcept;
+
     void idle(IIdeTransport& wire) noexcept;
 
     void command(const IdeTaskFile& presented, IIdeTransport& wire) noexcept;
@@ -73,17 +76,22 @@ public:
 
     void received(IIdeTransport& wire, infra::OptRef<IRemountAsk> ask = {}) noexcept;
 
+    [[nodiscard]] std::span<const std::byte> bytes_of(
+        const IdeSendBlock& block
+    ) const noexcept override;
+    [[nodiscard]] std::span<std::byte> bytes_into(const IdeReceiveBlock& block) noexcept override;
+
     [[nodiscard]] bool present(IdeDriveSelect drive) const noexcept;
-    [[nodiscard]] svc::DiskGeometry geometry(IdeDriveSelect drive) const noexcept;
 
     [[nodiscard]] infra::OptRef<AtapiDrive> playing_drive() noexcept;
-    [[nodiscard]] bool transfer_open() const noexcept;
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
     [[nodiscard]] infra::Tally io_faults() const noexcept { return io_faults_; }
 
 private:
+    friend struct IdeEngineTestAccess;
+
     enum class Phase : std::uint8_t {
         Idle,
         ReadyOwed,
@@ -109,7 +117,6 @@ private:
 
     struct PacketDrive {
         AtapiDrive drive{};
-        std::unique_ptr<AtapiDisc> disc{};
         std::array<std::byte, kAtapiIdentifyBytes.size()> identify{};
     };
 
@@ -163,19 +170,25 @@ private:
         return {};
     }
 
-    [[nodiscard]] DiskDrive& selected_disk_() noexcept {
-        DiskDrive* disk = std::get_if<DiskDrive>(&selected_());
+    [[nodiscard]] DiskDrive& selected_disk_() noexcept { return as_disk_(selected_()); }
+
+    [[nodiscard]] PacketDrive& selected_packet_() noexcept { return as_packet_(selected_()); }
+
+    [[nodiscard]] static DiskDrive& as_disk_(Drive& unit) noexcept {
+        DiskDrive* disk = std::get_if<DiskDrive>(&unit);
         if (disk == nullptr)
             fatal(Error{Errc::contract, ERR_SITE(), 0}, "IdeEngine: no disk");
         return *disk;
     }
 
-    [[nodiscard]] PacketDrive& selected_packet_() noexcept {
-        PacketDrive* packet = std::get_if<PacketDrive>(&selected_());
+    [[nodiscard]] static PacketDrive& as_packet_(Drive& unit) noexcept {
+        PacketDrive* packet = std::get_if<PacketDrive>(&unit);
         if (packet == nullptr)
             fatal(Error{Errc::contract, ERR_SITE(), 0}, "IdeEngine: no packet drive");
         return *packet;
     }
+
+    [[nodiscard]] bool plays_(IdeDriveSelect which) const noexcept;
 
     void take_(const IdeTaskFile& presented) noexcept;
 
@@ -203,8 +216,6 @@ private:
     [[nodiscard]] proto::BlockCount next_burst_() noexcept;
 
     [[nodiscard]] proto::BlockCount drive_burst_() noexcept { return selected_disk_().burst; }
-
-    [[nodiscard]] std::span<std::byte> burst_bytes_() noexcept;
 
     DrivePair<Drive> drives_{};
     IdeTaskFile regs_{};

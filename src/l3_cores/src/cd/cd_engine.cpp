@@ -6,8 +6,8 @@
 #include <span>
 
 #include "cores/cd/cd_command_words.h"
-#include "cores/cd/cd_dialect_facts.h"
 #include "cores/cd/cd_dialect_ports.h"
+#include "cores/cd/lent_disc.h"
 #include "cores/cd/pce_scsi_engine.h"
 #include "cores/cd/saturn_cdd_engine.h"
 #include "cores/cd/sega_cdd_engine.h"
@@ -38,23 +38,21 @@ DescriptorIo descriptor_io(const CdProfile& profile) {
 
 std::unique_ptr<CdEngine> make_cd_engine(
     const CdProfile& profile,
-    svc::disc::DiscReadService& disc,
     const os::IClock& clock,
     infra::OptRef<ICoreWindow> window
 ) {
-    const CdDialectFacts facts{profile, disc};
 
     switch (profile.row.index()) {
         case 0:
             return std::make_unique<SegaCddEngine>(
-                facts,
+                profile,
                 std::get<CdProfile::SegaCddFacts>(profile.row),
                 clock,
                 sector_io(profile)
             );
         case 1:
             return std::make_unique<PceScsiEngine>(
-                facts,
+                profile,
                 std::get<CdProfile::PceScsiFacts>(profile.row),
                 clock,
                 sector_io(profile)
@@ -65,7 +63,7 @@ std::unique_ptr<CdEngine> make_cd_engine(
 
     if (const auto* row = std::get_if<CdProfile::SaturnFacts>(&profile.row)) {
         return std::make_unique<SaturnCddEngine>(
-            facts,
+            profile,
             *row,
             clock,
             window,
@@ -73,7 +71,7 @@ std::unique_ptr<CdEngine> make_cd_engine(
         );
     }
     if (const auto* row = std::get_if<CdProfile::ThreeDoFacts>(&profile.row)) {
-        return std::make_unique<ThreeDoCddEngine>(facts, *row, clock);
+        return std::make_unique<ThreeDoCddEngine>(profile, *row, clock);
     }
 
     fatal(
@@ -109,7 +107,7 @@ Ex<void> CdEngine::accept_command(const CdCommandWords& cmd, CdDialectPorts& p) 
 
 Ex<void> CdEngine::on_tick(CdDialectPorts& p) {
 
-    const bool active = streaming(p.geom);
+    const bool active = streaming(p.disc.geom);
 
     if (!cadence_.admit(active, do_speed_index()))
         return {};
@@ -129,8 +127,8 @@ bool CdEngine::apply_pending_reset() noexcept {
     return true;
 }
 
-void CdEngine::notify_disc(bool loaded, const svc::disc::DiscGeometry& geom) noexcept {
-    do_notify_disc(loaded, geom);
+void CdEngine::notify_disc(bool loaded, LentDisc& disc) noexcept {
+    do_notify_disc(loaded, disc);
 }
 
 }

@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -13,8 +12,6 @@
 #include "svc/disk_image.h"
 
 namespace mister::svc {
-
-enum class PayloadReach : std::uint8_t { Declared, ToFileEnd };
 
 class PayloadWindowImage final : public IDiskImage {
     TASTY_SEAT_RESIDENT(Io);

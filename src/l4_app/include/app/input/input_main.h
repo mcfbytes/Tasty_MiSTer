@@ -27,13 +27,13 @@ public:
     InputMain(
         InputDecode& decode,
         LinkRxChannel<SeatTag::Input>& link_rx,
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Input> fds,
         xthread::PauseLatch& pause
     ) noexcept
         : decode_(decode),
           link_rx_(link_rx),
           pause_wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           pause_(pause),
           park_(decode, pause_wake_) {}
 
@@ -43,8 +43,6 @@ public:
     InputMain& operator=(InputMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -63,7 +61,10 @@ public:
 
     [[nodiscard]] bool pause_pending() const noexcept { return pause_.pending(); }
 
-    void settle() noexcept { decode_.stop_pads(); }
+    void settle() noexcept {
+        decode_.stop_pads();
+        decode_.stop_motors();
+    }
 
     void on_pause() noexcept;
 
@@ -83,7 +84,7 @@ private:
     InputDecode& decode_;
     LinkRxChannel<SeatTag::Input>& link_rx_;
     xthread::WakeFlag& pause_wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     infra::Tally paused_link_drops_{};

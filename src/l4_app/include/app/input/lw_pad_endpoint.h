@@ -14,7 +14,8 @@
 #include "hal/pad_block.h"
 #include "hal/pad_ident.h"
 #include "hal/reg_port.h"
-#include "hal/window_port.h"
+#include "hal/window_reader.h"
+#include "hal/window_writer.h"
 #include "infra/fixed_ring.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
@@ -26,8 +27,11 @@
 #include "proto/link/lw_pad_encoder.h"
 #include "proto/link/pad_event.h"
 #include "proto/link/pad_levels.h"
+#include "proto/link/pad_ports.h"
 #include "proto/pad_masks.h"
+#include "proto/paddle_pos.h"
 #include "proto/ps2_frame.h"
+#include "proto/spinner_delta.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -41,7 +45,7 @@ class LwPadEndpoint final : public GrantEndpoint<PadGrant, PadRoute, seat_owner:
     );
 
 public:
-    using Port = hal::IRegPort<hal::PadBlock>;
+    using Port = hal::IRegWriter<hal::PadBlock>;
 
     struct Wiring {
         const PadGrantCell& grant;
@@ -64,6 +68,10 @@ public:
         proto::StickPos pos
     ) noexcept override;
 
+    [[nodiscard]] bool paddle(svc::PlayerIndex player, proto::PaddlePos pos) noexcept override;
+
+    [[nodiscard]] bool spinner(svc::PlayerIndex player, proto::SpinnerDelta step) noexcept override;
+
     static constexpr infra::ParkTimeout kEventRetry{1};
 
     [[nodiscard]] bool keys_bound() const noexcept { return bound() && grant_.body.keys; }
@@ -72,7 +80,7 @@ public:
 
     [[nodiscard]] bool takes_event() const noexcept;
 
-    [[nodiscard]] bool events_pending() const noexcept { return !events_.empty(); }
+    [[nodiscard]] bool events_pending() const noexcept { return !events_.empty() || spins_owed_(); }
 
     void store_events() noexcept;
 
@@ -107,6 +115,11 @@ private:
     void store_stick_(svc::PlayerIndex port, proto::StickSide side, proto::StickPos pos) noexcept;
     [[nodiscard]] Port& port_() noexcept;
 
+    [[nodiscard]] bool drop_gated_() noexcept;
+
+    void store_spins_() noexcept;
+    [[nodiscard]] bool spins_owed_() const noexcept;
+
     void drain_events_() noexcept;
 
     void drop_oldest_mouse_() noexcept;
@@ -115,13 +128,17 @@ private:
     static constexpr unsigned kStatReads = 4;
 
     Wiring w_;
-    std::optional<hal::WindowPort<hal::PadBlock, seat_owner::Input>> block_{};
+    std::optional<hal::WindowWriter<hal::PadBlock, seat_owner::Input>> block_{};
 
-    std::optional<hal::WindowPort<hal::PadIdent, seat_owner::Input>> stat_{};
+    std::optional<hal::WindowReader<hal::PadIdent, seat_owner::Input>> stat_{};
     infra::FixedRing<proto::link::PadEvent, kPendingEvents> events_{};
     std::size_t queued_mice_ = 0;
     std::size_t held_ = 0;
     std::optional<proto::link::LwPadEncoder> pads_{};
+
+    infra::
+        IndexedArray<std::optional<proto::SpinnerDelta>, proto::link::kPadPorts, svc::PlayerIndex>
+            spins_{};
 
     infra::IndexedArray<infra::Tally, proto::link::PadLevels::kCount, proto::link::PadLevels::Slot>
         seen_{};

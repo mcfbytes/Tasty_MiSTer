@@ -768,7 +768,7 @@ Ex<void> PreludeComposer::stage_(
 void PreludeComposer::publish_stats_() noexcept {
     stats_.step = step_;
     stats_.parked.set(held_count_().stats_word());
-    stats_cell_.publish(stats_);
+    w_.stats_cell.publish(stats_);
 }
 
 }

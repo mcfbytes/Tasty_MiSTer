@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -21,6 +22,8 @@ public:
     static constexpr HeaderLen kChecksum{0x1e};
     static constexpr HeaderLen kResetVector{0x3c};
 
+    static constexpr std::size_t kWindowBytes = 64;
+
     static constexpr std::uint8_t kFastRomBit = 0x10;
     static constexpr std::uint8_t kMapperClassMask = 0xef;
 
@@ -37,6 +40,8 @@ public:
     [[nodiscard]] bool checksum_valid() const noexcept;
 
     [[nodiscard]] std::uint8_t mapper_class() const noexcept;
+
+    [[nodiscard]] bool superfx_without_battery() const noexcept;
 
     [[nodiscard]] bool extended_company() const noexcept;
 

@@ -262,21 +262,4 @@ std::unique_ptr<SystemPage> make_system_page(
     infra::OptRef<OsdStylePreference> style = {}
 );
 
-OsdRow system_item_row(SystemItem it) noexcept;
-
-enum class SystemRow : std::uint8_t {
-    Title,
-    Core,
-    Remap,
-    Joystick,
-    Scripts,
-    Help,
-    About,
-    Save,
-    Reboot,
-    UseHd,
-    Exit,
-};
-const char* system_row_text(SystemRow r) noexcept;
-
 }

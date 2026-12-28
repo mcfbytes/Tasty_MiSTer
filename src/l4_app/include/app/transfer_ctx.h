@@ -12,14 +12,14 @@ class SlotBindings;
 }
 
 namespace mister::proto::link {
-class CoreSession;
 class FrameRoute;
+class Wire;
 }
 
 namespace mister::app {
 
 struct TransferCtx {
-    const proto::link::CoreSession& session;
+    proto::link::Wire& wire;
     LinkBinder& binder;
     const SessionBindings& bindings;
     SlotBindings& slot_bindings;

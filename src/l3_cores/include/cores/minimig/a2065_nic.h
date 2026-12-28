@@ -28,6 +28,8 @@ class A2065Nic final : public svc::INicPersonality, private ILanceEvents {
 public:
     static constexpr infra::Tally kRxBatch{64};
 
+    static constexpr infra::Tally kTxBatch{64};
+
     explicit A2065Nic(const svc::NicGrant& grant) noexcept;
     A2065Nic(const A2065Nic&) = delete;
     A2065Nic& operator=(const A2065Nic&) = delete;
@@ -36,6 +38,7 @@ public:
     void reset() noexcept override;
     [[nodiscard]] svc::NicPoll poll() noexcept override;
     void stop() noexcept override;
+    void rest() noexcept override;
 
     [[nodiscard]] const LanceRegisters& registers() const noexcept { return regs_; }
 
@@ -51,6 +54,8 @@ private:
     void interrupt() noexcept override;
 
     void push_shadow_() noexcept;
+
+    void raise_late_receive_() noexcept;
 
     void follow_promiscuous_() noexcept;
     [[nodiscard]] infra::Tally drain_rx_() noexcept;

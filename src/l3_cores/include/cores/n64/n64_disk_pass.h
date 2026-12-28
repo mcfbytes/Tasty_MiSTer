@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 
+#include "cores/core_folders.h"
 #include "cores/core_window.h"
 #include "cores/load_ask.h"
 #include "cores/n64/n64_load_facts.h"
@@ -41,7 +42,7 @@ public:
     [[nodiscard]] static Ex<std::unique_ptr<DiskPass>> open(
         const svc::Vfs& vfs,
         const LoadAsk& ask,
-        std::string_view core_dir
+        const CoreFolders& folders
     );
 
     [[nodiscard]] const n64dd::SystemArea& area() const noexcept { return area_; }

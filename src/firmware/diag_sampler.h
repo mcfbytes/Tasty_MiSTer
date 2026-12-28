@@ -71,6 +71,7 @@ class VideoWire;
 
 namespace input {
 class InputBuild;
+class PadLights;
 struct InputSample;
 }
 }
@@ -163,6 +164,7 @@ public:
         infra::OptRef<app::capture::IFrameSource> frame_source{};
         infra::OptRef<const app::input::InputSample> input_sample{};
         infra::OptRef<app::input::InputBuild> input_build{};
+        infra::OptRef<app::input::PadLights> pad_lights{};
         infra::OptRef<const svc::disc::ChdPrefetch> prefetch{};
     };
 
@@ -284,6 +286,7 @@ private:
     const app::VideoWire& video_wire_;
     const xthread::Telemetry<app::PreludeStats, SeatTag::Ui>& prelude_stats_;
     infra::OptRef<app::input::InputBuild> input_build_{};
+    infra::OptRef<app::input::PadLights> pad_lights_{};
     infra::OptRef<const app::input::InputSample> input_{};
 
     app::input::InputGatesCell::Reader gates_reader_{};

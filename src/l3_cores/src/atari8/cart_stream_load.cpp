@@ -23,9 +23,9 @@ Ex<proto::SessionParams> CartStreamLoad::stream_opening(const StreamAsk& ask) {
     return params;
 }
 
-void CartStreamLoad::stream_closed(const StreamLoadEnd& end) noexcept {
+void CartStreamLoad::stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(CartStreamLoad);
-    host_.stream_closed(end);
+    host_.stream_closed(wire, end);
 }
 
 }

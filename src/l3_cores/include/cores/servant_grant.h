@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cores/remount_asked.h"
+#include "cores/servant_posts.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/xthread/wake_flag.h"
@@ -20,6 +21,7 @@ struct ServantGrant {
     infra::OptRef<const os::IClock> clock{};
     infra::OptRef<RemountCell> remount{};
     infra::OptRef<proto::link::IReplySource> replies{};
+    ServantPosts posts{};
 };
 
 }

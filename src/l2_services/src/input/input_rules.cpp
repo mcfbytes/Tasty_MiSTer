@@ -16,7 +16,9 @@
 #include <charconv>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace mister::svc::input {
 
@@ -88,6 +90,7 @@ constexpr auto kIdstrUniqRules = std::to_array<IdstrUniqRule>({
     {.ids = {.vid = Vid{0x16D0}, .pid = Pid{0x127E}}, .teensy = false},
     {.ids = {.vid = Vid{0x16D0}, .pid = Pid{0x1460}}, .teensy = false},
     {.ids = {.vid = Vid{0x1209}, .pid = Pid{0x595A}}, .teensy = false},
+    {.ids = {.vid = Vid{0x303A}, .pid = Pid{0x83F7}}, .teensy = false},
 });
 
 constexpr Vid kControllaVid{0x1209};
@@ -270,7 +273,8 @@ bool bt_eligible(const DeviceFacts& slot) noexcept {
 }
 
 void make_unique(FactsSpan slots, const DeviceMatch& match) {
-    unsigned cnt = 0;
+
+    std::vector<std::string> numbered;
     std::optional<unsigned> last;
     while (true) {
         std::size_t idx = slots.size();
@@ -289,10 +293,12 @@ void make_unique(FactsSpan slots, const DeviceMatch& match) {
         if (idx == slots.size())
             break;
         last = next;
-        slots[idx]->id.merge_id.push_back('/');
-        slots[idx]->id.merge_id += dec(cnt);
-        slots[idx]->id.port_suffix = static_cast<std::uint8_t>(cnt);
-        ++cnt;
+        DeviceIdentity& id = slots[idx]->id;
+        const auto port = static_cast<std::uint8_t>(std::ranges::count(numbered, id.merge_id));
+        numbered.push_back(id.merge_id);
+        id.merge_id.push_back('/');
+        id.merge_id += dec(port);
+        id.port_suffix = port;
     }
 }
 

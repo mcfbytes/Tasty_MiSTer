@@ -12,6 +12,7 @@
 #include "app/core_input_facts.h"
 #include "app/input/device_input_state.h"
 #include "app/input/device_table_loans.h"
+#include "app/input/dial_emitter.h"
 #include "app/input/input_decode_tally.h"
 #include "app/input/autofire.h"
 #include "app/input/capture_arm.h"
@@ -26,6 +27,7 @@
 #include "app/input/input_gates_cell.h"
 #include "app/input/input_notice.h"
 #include "app/input/kbd_emu_cycle.h"
+#include "app/input/kbd_lights.h"
 #include "app/input/input_key_counts.h"
 #include "app/input/joy_level_emitter.h"
 #include "app/input/stick_level_emitter.h"
@@ -37,6 +39,8 @@
 #include "app/input/key_router.h"
 #include "app/input/ps2_egress.h"
 #include "app/input/rumble_players_cell.h"
+#include "app/input/joycon_ask_cell.h"
+#include "app/input/joycon_gesture.h"
 #include "app/input/launcher_key_bridge.h"
 #include "app/launcher_state.h"
 #include "app/option_cell.h"
@@ -47,7 +51,10 @@
 #include "app/input/raw_key_edge.h"
 #include "app/input/reset_combo_watch.h"
 #include "app/input/rumble_relay.h"
-#include "app/input/spinner_feed.h"
+#include "app/input/rumble_test.h"
+#include "app/input/touchpad_toggle.h"
+#include "app/input/wheel_force_relay.h"
+#include "app/input/wheel_players_cell.h"
 #include "app/rumble_levels.h"
 #include "cores/input_sink.h"
 #include "cores/input_sink_id.h"
@@ -107,6 +114,8 @@ struct InputDecodeCounts {
     InputKeyCounts keys{};
 
     svc::input::InputServiceCounts service{};
+
+    svc::input::DialGate::Counts dials{};
 };
 
 class InputDecode {
@@ -161,6 +170,7 @@ public:
         const CaptureArmCell& capture_arm;
         CaptureHitCell& capture_hit;
         RumblePlayersCell& rumble_players;
+        CountsCell& counts;
 
         infra::OptRef<LwPadEndpoint> pads{};
 
@@ -179,6 +189,10 @@ public:
 
         infra::OptRef<HeldKeysCell> held_keys{};
 
+        infra::OptRef<JoyConAskCell> joycon_ask{};
+
+        infra::OptRef<WheelPlayersCell> wheel_players{};
+
         infra::OptRef<const OptionCell> options{};
     };
 
@@ -186,7 +200,7 @@ public:
         Fds fds,
         svc::input::InputService& svc,
         DeviceTableLoans& tables,
-        os::IClock& clock,
+        const os::IClock& clock,
         Wiring w
     ) noexcept;
     InputDecode(const InputDecode&) = delete;
@@ -194,15 +208,17 @@ public:
 
     void on(const proto::LinkEvent::Ps2Control& c);
     void on(const proto::LinkEvent::Ps2ControlEnded&) noexcept;
+    void on(const proto::LinkEvent::KeyboardLeds& w) noexcept;
 
     void on(const proto::LinkEvent::PolledWord& w) noexcept;
+    void on(const proto::LinkEvent::PolledFrame& w) noexcept;
 
     void end_ps2_control() noexcept;
     void misrouted(const proto::LinkEvent& m) noexcept;
 
     infra::Tally link_event_misrouted() const noexcept { return link_event_misrouted_; }
 
-    [[nodiscard]] Ex<void> watch(const xthread::ParkFds& fds) noexcept;
+    [[nodiscard]] Ex<void> watch(const xthread::SeatParkFds<SeatTag::Input>& fds) noexcept;
 
     void latch_rules() noexcept;
 
@@ -213,6 +229,8 @@ public:
     [[nodiscard]] bool parked() const noexcept;
 
     void stop_pads() noexcept;
+
+    void stop_motors() noexcept;
 
     [[nodiscard]] bool muted() const noexcept { return muted_; }
 
@@ -226,8 +244,6 @@ public:
     infra::Tally decode_batch();
 
     Counts counts() const noexcept;
-
-    const CountsCell& counts_cell() const noexcept { return counts_cell_; }
 
     int epoll_fd() const noexcept { return epoll_.fd(); }
 
@@ -263,6 +279,14 @@ private:
     void rebuild_registrations(Reseat bridge);
 
     [[nodiscard]] EngineRoute route_engines_(svc::input::InputDevice& d) noexcept;
+
+    [[nodiscard]] ModeKeyGate mode_key_gate_() const noexcept;
+
+    void apply_kbd_emu_() noexcept;
+
+    void show_mode_on_board_() noexcept;
+
+    void serve_lights_() noexcept;
 
     void serve_engines_() noexcept;
     void publish_from(
@@ -326,11 +350,15 @@ private:
     InputDecodeTally tally_{};
     MenuClaim menu_claim_;
     RumbleRelay rumble_;
+    RumbleTest rumble_test_{};
+    WheelForceRelay wheel_forces_;
+    TouchpadToggle touchpad_toggle_{};
+    JoyConGesture joycon_gesture_;
     infra::OptRef<const RumbleLevelsCell> rumble_levels_;
     RumbleLevelsCell::Reader rumble_levels_reader_{};
     RumbleLevels rumble_levels_scratch_{};
 
-    os::IClock& clock_;
+    const os::IClock& clock_;
     const CoreInputCell& core_facts_;
     CoreInputCell::Reader core_facts_reader_{};
     CoreInputFacts core_facts_scratch_{};
@@ -359,9 +387,11 @@ private:
     PadEgress pad_egress_;
 
     Autofire autofire_;
-    SpinnerFeed spinner_;
+    DialEmitter dials_;
     MouseEmu mouse_emu_{};
     KbdEmuCycle kbd_emu_{};
+    KbdLights lights_{};
+    svc::input::LockLeds shown_lights_{};
     ResetComboWatch reset_watch_{};
     infra::OptRef<InputNoticeCell> notice_cell_;
     infra::Tally notice_seq_{};
@@ -406,7 +436,7 @@ private:
     Ex<os::EpollSet::Ready> ready_{os::EpollSet::Ready{}};
     bool rebuilt_ = false;
 
-    CountsCell counts_cell_{};
+    CountsCell& counts_cell_;
 };
 
 static_assert(

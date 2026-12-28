@@ -41,15 +41,6 @@ constexpr std::string_view kSaveHeading = "Core settings";
 constexpr std::string_view kActionAsk = "Run this now?";
 constexpr std::array<std::string_view, 1> kActionBody{kActionAsk};
 
-const app::OptionTable::Row& row_at(
-    const app::OptionTable& table,
-    proto::OptionRowIndex index
-) noexcept {
-    return infra::IndexedSpan<const app::OptionTable::Row, proto::OptionRowIndex>{
-        table.rows
-    }[index];
-}
-
 bool counted_drive(const app::OptionTable::Row& row) noexcept {
     const cores::OptionRow::FileArm* file = row.decl->file_arm();
     return file != nullptr && file->counted;
@@ -236,23 +227,39 @@ Transition HdTableRows::EjectRow::select(const RowCx&) {
     return Transition{};
 }
 
-Row HdTableRows::HostRow::describe(const RowCx&) const {
-    TASTY_SEAT_BODY(HostRow);
-    const cores::OptionRow& d = *row_at(*owner_.table_, index_).decl;
-    Row r{};
-    r.kind = RowKind::Value;
-    (void)r.label.assign(plain_label(d.label));
-    const cores::OptionRow::HostArm* host = d.host_arm();
+Row HdTableRows::JoySwapRow::describe(const RowCx&) const {
+    TASTY_SEAT_BODY(JoySwapRow);
+    const app::OptionTable::Row& r = row_at(*owner_.table_, index_);
+    Row out{};
+    out.kind = RowKind::Value;
+    (void)out.label.assign(plain_label(r.decl->label));
 
-    if (host != nullptr && !host->values.empty())
-        (void)r.value.assign(host->values.front());
-    r.enabled = false;
-    return r;
+    const cores::OptionRow::HostArm* host = r.decl->host_arm();
+    if (host != nullptr && r.current < host->values.size())
+        (void)out.value.assign(host->values[r.current]);
+    out.steps = true;
+    out.enabled = !r.dimmed;
+    return out;
 }
 
-Transition HdTableRows::HostRow::select(const RowCx&) {
-    TASTY_SEAT_BODY(HostRow);
-    owner_.refusals_.add();
+void HdTableRows::JoySwapRow::flip_() {
+    const app::OptionTable::Row& r = row_at(*owner_.table_, index_);
+    if (r.dimmed) {
+        owner_.refusals_.add();
+        return;
+    }
+    (void)owner_.set_option_(index_, proto::FieldValue::flag(r.current == 0));
+}
+
+Transition HdTableRows::JoySwapRow::select(const RowCx&) {
+    TASTY_SEAT_BODY(JoySwapRow);
+    flip_();
+    return Transition{};
+}
+
+Transition HdTableRows::JoySwapRow::step(CycleDir, const RowCx&) {
+    TASTY_SEAT_BODY(JoySwapRow);
+    flip_();
     return Transition{};
 }
 
@@ -412,9 +419,18 @@ std::unique_ptr<IRow> HdTableRows::link_row_(const cores::OptionRow& d) const {
 
 std::unique_ptr<IRow> HdTableRows::host_row_(proto::OptionRowIndex index) {
     const cores::OptionRow::HostArm* host = row_at(*table_, index).decl->host_arm();
-    if (host != nullptr && host->host == cores::OptionRow::Host::PicturePlace)
-        return std::make_unique<PicturePlaceRow>(*this, index);
-    return std::make_unique<HostRow>(*this, index);
+    if (host == nullptr)
+        return nullptr;
+    switch (host->host) {
+        case cores::OptionRow::Host::JoySwap:
+            return std::make_unique<JoySwapRow>(*this, index);
+        case cores::OptionRow::Host::PicturePlace:
+            return std::make_unique<PicturePlaceRow>(*this, index);
+        case cores::OptionRow::Host::None:
+        case cores::OptionRow::Host::kCount:
+            break;
+    }
+    return nullptr;
 }
 
 void HdTableRows::build_() {
@@ -448,7 +464,8 @@ void HdTableRows::build_() {
                 owned_.push_back(std::make_unique<ActionRow>(*this, proto::OptionRowIndex{i}));
                 break;
             case cores::OptionRow::Kind::Host:
-                owned_.push_back(host_row_(proto::OptionRowIndex{i}));
+                if (std::unique_ptr<IRow> host = host_row_(proto::OptionRowIndex{i}))
+                    owned_.push_back(std::move(host));
                 break;
             case cores::OptionRow::Kind::Link:
                 if (std::unique_ptr<IRow> link = link_row_(d))

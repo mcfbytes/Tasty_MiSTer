@@ -33,10 +33,11 @@ Ex<void> CheatFeed::open(hal::ISpiTransport& link, std::span<const std::uint8_t>
     auto ds = DownloadSession::begin(link, kCheatIndex);
     if (!ds)
         return std::unexpected(ds.error());
-
-    const auto taken = ds->write_taken(payload);
-    if (!taken)
+    const auto taken = ds->write_taken(link, payload);
+    if (!taken) {
+        (void)ds->end(link);
         return std::unexpected(taken.error());
+    }
     if (link.posted()) {
         const auto left = payload.subspan(*taken);
         for (std::size_t i = 0; i < left.size(); ++i)
@@ -46,30 +47,31 @@ Ex<void> CheatFeed::open(hal::ISpiTransport& link, std::span<const std::uint8_t>
         return {};
     }
 
-    if (auto end = ds->end_or_post(); !end)
+    if (auto end = ds->end_or_post(link); !end)
         return std::unexpected(end.error());
     return {};
 }
 
-Ex<bool> CheatFeed::resume() {
+Ex<bool> CheatFeed::resume(hal::ISpiTransport& link) {
     if (!ds_)
         return true;
-    if (ds_->link_posted())
+    if (link.posted())
         return false;
     if (!rest_.empty()) {
-        const auto taken = ds_->write_taken(rest_);
+        const auto taken = ds_->write_taken(link, rest_);
         if (!taken) {
+            (void)ds_->end(link);
             ds_.reset();
             rest_ = {};
             return std::unexpected(taken.error());
         }
-        if (ds_->link_posted()) {
+        if (link.posted()) {
 
             rest_ = rest_.subspan(*taken);
             return false;
         }
     }
-    const auto end = ds_->end_or_post();
+    const auto end = ds_->end_or_post(link);
     ds_.reset();
     rest_ = {};
     if (!end)
@@ -77,9 +79,9 @@ Ex<bool> CheatFeed::resume() {
     return true;
 }
 
-void CheatFeed::abandon() noexcept {
+void CheatFeed::abandon(hal::ISpiTransport& link) noexcept {
     if (ds_)
-        ds_->abandon();
+        ds_->abandon(link);
     ds_.reset();
     rest_ = {};
 }

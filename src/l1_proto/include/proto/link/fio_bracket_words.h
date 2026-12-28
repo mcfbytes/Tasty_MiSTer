@@ -21,7 +21,6 @@ public:
     static constexpr hal::LinkWord kModeUpload{0x00AA};
     static constexpr hal::LinkWord kModeEnd{0x0000};
 
-    [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, FioIndexByte index);
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, WideIoIndex index);
     [[nodiscard]] static Ex<void> send_file_info(ILinkFrame& frame, std::string_view ext);
 

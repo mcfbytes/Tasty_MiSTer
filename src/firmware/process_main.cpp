@@ -15,14 +15,14 @@ namespace mister::fw {
 ProcessMain::ProcessMain(
     app::SessionOwner& owner,
     const SeatOutcomes& outcomes,
-    xthread::ParkFds fds,
+    xthread::SeatParkFds<SeatTag::Main> fds,
     infra::OptRef<const os::EpollSet> doorbells,
     infra::OptRef<ZoneFollow> zone
 ) noexcept
     : owner_(owner),
       outcomes_(outcomes),
       zone_(zone),
-      stop_(fds.stop_wire()),
+      stop_(fds.stop()),
       park_(fds.wake(), stop_, doorbells ? doorbells->fd() : -1) {}
 
 void ProcessMain::start() noexcept {

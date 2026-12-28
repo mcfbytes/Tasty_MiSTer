@@ -114,6 +114,15 @@ bool Evdev::has_ff(unsigned code) const noexcept {
     return (ff[code / 8u] & (1u << (code % 8u))) != 0u;
 }
 
+bool Evdev::has_led(unsigned code) const noexcept {
+    return code < LED_CNT && advertised<EV_LED, LED_CNT>(fd_).test(code);
+}
+
+bool Evdev::has_prop(unsigned prop) const noexcept {
+    constexpr auto kRequest = EVIOCGPROP(sizeof(CodeBytes<INPUT_PROP_CNT>));
+    return prop < INPUT_PROP_CNT && code_bits<INPUT_PROP_CNT, kRequest>(fd_).test(prop);
+}
+
 std::bitset<KEY_CNT> Evdev::key_codes() const noexcept {
     return advertised<EV_KEY, KEY_CNT>(fd_);
 }
@@ -156,9 +165,28 @@ Ex<void> Evdev::play(FfEffectId id) const noexcept {
     return {};
 }
 
+Ex<void> Evdev::stop(FfEffectId id) const noexcept {
+    const input_event halt = id.stop_event();
+    if (::write(fd_.get(), &halt, sizeof halt) < 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return {};
+}
+
 Ex<void> Evdev::set_autocentre(FfLevel level) const noexcept {
     const input_event centre = level.autocentre_event();
     if (::write(fd_.get(), &centre, sizeof centre) < 0) {
+        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    }
+    return {};
+}
+
+Ex<void> Evdev::set_led(unsigned code, bool on) const noexcept {
+    input_event led{};
+    led.type = EV_LED;
+    led.code = static_cast<std::uint16_t>(code);
+    led.value = on ? 1 : 0;
+    if (::write(fd_.get(), &led, sizeof led) < 0) {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     }
     return {};

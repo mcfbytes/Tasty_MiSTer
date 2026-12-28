@@ -13,6 +13,7 @@
 #include "app/diag_counters.h"
 #include "app/file_tx_level.h"
 #include "app/identity_record.h"
+#include "app/link_session_cells.h"
 #include "app/mount_status_cell.h"
 #include "app/option_cell.h"
 #include "app/save_extent_cell.h"
@@ -20,6 +21,7 @@
 #include "app/session_level.h"
 #include "app/ini_parse.h"
 #include "app/input/rumble_players_cell.h"
+#include "app/input/wheel_players_cell.h"
 #include "app/uart_mode.h"
 #include "cores/mount_reads.h"
 #include "cores/remount_asked.h"
@@ -27,13 +29,14 @@
 #include "app/log_lane.h"
 #include "infra/opt_ref.h"
 #include "infra/xthread/telemetry.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/doorbell_policy.h"
 #include "infra/prelude.h"
+#include "infra/seat.h"
 #include "hal/aperture_node_decl.h"
 #include "hal/board_link.h"
 #include "hal/fpga_aperture.h"
-#include "hal/ocram_run.h"
 #include "hal/pin_levels.h"
 #include "hal/reg_port.h"
 #include "hal/sys_directory.h"
@@ -136,6 +139,7 @@ struct LinkSessionParts {
     SaveLoadCell& save_load_cell;
     FileTxLevelCell& file_tx_level_cell;
     SessionLevelCell& session_level_cell;
+    LinkSessionCells& cells;
     LinkTxChannel<SeatTag::Ui>& ui_inbox;
 
     LinkTxChannel<SeatTag::Input>& input_inbox;
@@ -144,7 +148,7 @@ struct LinkSessionParts {
     infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask{};
 
     hal::PinLevelCell& pin_levels;
-    xthread::WakeFlag& main_wake;
+    xthread::WakeRef<SeatTag::Main> main_wake;
     reactor::Executive& exec;
     reactor::CoreState& core_state;
     const os::IClock& clock;
@@ -162,8 +166,6 @@ struct LinkSessionParts {
     infra::OptRef<UartModeController::Handoffs> uart_handoffs{};
 
     hal::DoorbellPolicy doorbells{};
-
-    infra::OptRef<hal::IOcramRun> ocram_run{};
 
     infra::OptRef<hal::IBoardLink> board_link{};
     hal::FpgaAperture fpga_mem{};
@@ -191,6 +193,8 @@ struct LinkSessionParts {
     Services services;
 
     infra::OptRef<OsdMaskCell> osd_mask_cell{};
+
+    infra::OptRef<const input::WheelPlayersCell> wheel_players{};
 };
 
 struct SessionSeats {
@@ -215,6 +219,7 @@ struct SessionSeats {
     SaveLoadCell& save_load_cell;
     FileTxLevelCell& file_tx_level_cell;
     SessionLevelCell& session_level_cell;
+    LinkSessionCells& cells;
 
     LinkTxChannel<SeatTag::Ui>& ui_inbox;
     LinkTxChannel<SeatTag::Input>& input_inbox;
@@ -223,7 +228,7 @@ struct SessionSeats {
     infra::OptRef<const xthread::Telemetry<std::uint32_t, SeatTag::Diag>> diag_ask{};
     hal::PinLevelCell& pin_levels;
 
-    xthread::WakeFlag& main_wake;
+    xthread::WakeRef<SeatTag::Main> main_wake;
     reactor::Executive& exec;
     reactor::CoreState& core_state;
     const os::IClock& clock;
@@ -240,7 +245,6 @@ struct SessionSeats {
     infra::OptRef<UartModeController::Handoffs> uart_handoffs{};
 
     hal::DoorbellPolicy doorbells{};
-    infra::OptRef<hal::IOcramRun> ocram_run{};
     infra::OptRef<hal::IBoardLink> board_link{};
     hal::FpgaAperture fpga_mem{};
     hal::ApertureNodeDecl aperture_node{};
@@ -260,6 +264,8 @@ struct SessionSeats {
 
     LinkSessionParts::Services services;
     infra::OptRef<OsdMaskCell> osd_mask_cell{};
+
+    infra::OptRef<const input::WheelPlayersCell> wheel_players{};
 
     [[nodiscard]] LinkSessionParts parts() const noexcept {
         return LinkSessionParts{
@@ -281,6 +287,7 @@ struct SessionSeats {
             .save_load_cell = save_load_cell,
             .file_tx_level_cell = file_tx_level_cell,
             .session_level_cell = session_level_cell,
+            .cells = cells,
             .ui_inbox = ui_inbox,
             .input_inbox = input_inbox,
             .router = router,
@@ -298,7 +305,6 @@ struct SessionSeats {
             .vfs = vfs,
             .uart_handoffs = uart_handoffs,
             .doorbells = doorbells,
-            .ocram_run = ocram_run,
             .board_link = board_link,
             .fpga_mem = fpga_mem,
             .aperture_node = aperture_node,
@@ -317,6 +323,7 @@ struct SessionSeats {
             .save_copy = save_copy,
             .services = services,
             .osd_mask_cell = osd_mask_cell,
+            .wheel_players = wheel_players,
         };
     }
 };

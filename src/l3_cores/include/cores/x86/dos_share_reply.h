@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <span>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 #include "cores/x86/dos_attr.h"
 #include "cores/x86/dos_cursor.h"
@@ -31,8 +32,11 @@ enum class DosError : std::int16_t {
     FileNotFound = 2,
     PathNotFound = 3,
     AccessDenied = 5,
+    InvalidHandle = 6,
     NoMoreFiles = 0x12,
     WriteFault = 29,
+    FileExists = 0x50,
+    DiskFull = 0x70,
 };
 
 struct DosAx {
@@ -259,14 +263,23 @@ struct DosShareReply {
         constexpr void store(std::span<std::byte>) const noexcept {}
     };
 
+    struct Long {
+        std::vector<std::byte> bytes{};
+
+        [[nodiscard]] infra::ByteCount length() const noexcept {
+            return infra::ByteCount{bytes.size()};
+        }
+
+        void store(std::span<std::byte> payload) const noexcept {
+            std::ranges::copy(bytes, payload.begin());
+        }
+    };
+
     using Body = std::
-        variant<Nothing, Written, Space, Attribute, Opened, Found, Position, Data, Stale>;
+        variant<Nothing, Written, Space, Attribute, Opened, Found, Position, Data, Stale, Long>;
 
     DosResult result{};
     Body body{};
-    std::optional<infra::ByteOffset> terminator{};
-
-    std::optional<infra::ByteOffset> split{};
 };
 
 static_assert(
@@ -284,6 +297,7 @@ enum class DosBodyKind : std::uint8_t {
     Position,
     Data,
     Stale,
+    Long,
     kCount
 };
 inline constexpr std::size_t kDosBodyArms = static_cast<std::size_t>(DosBodyKind::kCount);
@@ -304,6 +318,7 @@ static_assert(
     && kArmIs<DosBodyKind::Position, DosShareReply::Position>
     && kArmIs<DosBodyKind::Data, DosShareReply::Data>
     && kArmIs<DosBodyKind::Stale, DosShareReply::Stale>
+    && kArmIs<DosBodyKind::Long, DosShareReply::Long>
 );
 
 [[nodiscard]] constexpr DosBodyKind dos_body_kind(const DosShareReply::Body& body) noexcept {

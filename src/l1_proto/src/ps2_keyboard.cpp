@@ -134,6 +134,7 @@ void Ps2Keyboard::accept_control(Ps2ControlWord word0) {
 void Ps2Keyboard::end_control() noexcept {
     ps2_control_ = false;
     scan_set_ = ScanSet::kSet2;
+    caps_led_ = false;
     port_.end();
 }
 
@@ -141,6 +142,8 @@ void Ps2Keyboard::decode_control(std::uint8_t kbd_ctl) {
 
     constexpr std::uint8_t kScanCodeGet = 0;
     constexpr auto kMaxScanSetByte = static_cast<std::uint8_t>(ScanSet::kSet3);
+
+    constexpr std::uint8_t kLedCaps = 0x04;
     if (!port_.awaiting_param()) {
         switch (port_.command()) {
             case Ps2Command::kReset:
@@ -189,7 +192,7 @@ void Ps2Keyboard::decode_control(std::uint8_t kbd_ctl) {
     } else {
         switch (port_.command()) {
             case Ps2Command::kSetLeds:
-
+                caps_led_ = (kbd_ctl & kLedCaps) != 0;
                 port_.reply(Ps2Reply::kAck);
                 port_.param_done();
                 return;

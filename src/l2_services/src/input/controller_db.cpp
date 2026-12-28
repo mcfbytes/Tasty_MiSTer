@@ -14,7 +14,7 @@
 #include "infra/span_cut.h"
 #include "proto/types.h"
 #include "svc/card_dirs.h"
-#include "svc/input/button_map.h"
+#include "svc/input/packed_keys.h"
 #include "svc/input/input_device.h"
 #include "svc/input/sys_button.h"
 #include "svc/text_lines.h"
@@ -36,8 +36,6 @@ constexpr std::array<Rung, 2> kRungs{{
     {"gamecontrollerdb_user.txt", MapOrigin::UserDatabase},
     {"gamecontrollerdb.txt", MapOrigin::Database},
 }};
-
-constexpr EvdevCode kAnalogHalf = packed_keys_of(0x00020000u).hi;
 
 enum class Half : std::uint8_t { Low, High };
 
@@ -193,7 +191,7 @@ void bind_field(SysWords& w, const SdlTarget& t, EvdevCode code) noexcept {
         word.lo = word.lo.or_bits(code);
     }
     if (t.word >= kSysBtnAxis1X)
-        word = PackedKeys{code, kAnalogHalf};
+        word = PackedKeys::axis(code);
 }
 
 struct DpadStick {
@@ -211,7 +209,7 @@ void stick_from_dpad(SysWords& w, DpadStick pair) noexcept {
     if (!(edge > kKeyEmuBase))
         return;
     if (const std::optional<EvdevCode> axis = axis_of_edge(edge))
-        w[pair.stick] = PackedKeys{*axis, kAnalogHalf};
+        w[pair.stick] = PackedKeys::axis(*axis);
 }
 
 void fix_up(SysWords& w) noexcept {
@@ -260,17 +258,36 @@ std::optional<SysWords> decode_fields(
 
 constexpr std::string_view kPlatformKey = "platform:";
 
+[[nodiscard]] bool takes_core(std::string_view fields, CoreNames names) noexcept {
+    constexpr std::string_view kKey = "mistercore:";
+    bool scoped = false;
+    while (const std::optional<infra::ByteOffset> at = infra::ifind(fields, kKey)) {
+        scoped = true;
+        fields = at->tail_of(fields).substr(kKey.size());
+        const std::size_t comma = fields.find(',');
+        if (comma == std::string_view::npos)
+            break;
+        const std::string_view entry = fields.substr(0, std::min(comma, fields.find('*')));
+        if (infra::istarts_with(names.core, entry) || infra::istarts_with(names.conf, entry))
+            return true;
+    }
+    return !scoped;
+}
+
 struct DbLine {
     std::string_view guid;
     std::string_view fields;
 
-    [[nodiscard]] bool for_this_platform(std::string_view platform) const noexcept {
+    [[nodiscard]] bool for_this_platform(
+        std::string_view platform,
+        CoreNames names
+    ) const noexcept {
         if (infra::istarts_with(platform, "Linux"))
             return true;
-        return infra::istarts_with(platform, "MiSTer") && !infra::icontains(fields, "mistercore:");
+        return infra::istarts_with(platform, "MiSTer") && takes_core(fields, names);
     }
 
-    [[nodiscard]] static std::optional<DbLine> of(std::string_view line) noexcept {
+    [[nodiscard]] static std::optional<DbLine> of(std::string_view line, CoreNames names) noexcept {
         const std::size_t guid_end = line.find(',');
         if (guid_end == std::string_view::npos)
             return std::nullopt;
@@ -283,7 +300,7 @@ struct DbLine {
         if (!platform)
             return std::nullopt;
         const DbLine out{line.substr(0, guid_end), platform->head_of(rest)};
-        if (!out.for_this_platform(platform->tail_of(rest).substr(kPlatformKey.size())))
+        if (!out.for_this_platform(platform->tail_of(rest).substr(kPlatformKey.size()), names))
             return std::nullopt;
         return out;
     }
@@ -310,20 +327,17 @@ std::string read_text(const Vfs& vfs, std::string_view rel) {
 std::optional<std::string> last_line_for(
     const Vfs& vfs,
     std::string_view rel,
-    const ControllerGuid& guid
+    const ControllerGuid& guid,
+    CoreNames names
 ) {
-    std::string text = read_text(vfs, rel);
-    if (text.empty())
-        return std::nullopt;
-    text.push_back('\0');
-    TextLines cursor{text.data(), text.data() + text.size() - 1};
+    const std::string text = read_text(vfs, rel);
+    TextLines cursor{text};
     std::optional<std::string> last{};
-    while (const char* raw = cursor.next()) {
-        const std::string_view line{raw};
-        const std::optional<DbLine> parsed = DbLine::of(line);
+    while (const std::optional<std::string_view> line = cursor.next()) {
+        const std::optional<DbLine> parsed = DbLine::of(*line, names);
         if (!parsed || !infra::ieq(parsed->guid, guid.view()))
             continue;
-        last = std::string{line};
+        last = std::string{*line};
     }
     return last;
 }
@@ -409,47 +423,60 @@ ControllerGuid ControllerDb::guid_of(const InputDevice& d) noexcept {
 
 std::optional<SysWords> ControllerDb::decode(
     std::string_view line,
-    const DeviceIndexMaps& numbering
+    const DeviceIndexMaps& numbering,
+    CoreNames names
 ) {
-    const std::optional<DbLine> parsed = DbLine::of(line);
+    const std::optional<DbLine> parsed = DbLine::of(line, names);
     if (!parsed)
         return std::nullopt;
     return decode_fields(parsed->fields, numbering);
 }
 
-auto ControllerDb::first_binding_(const Cached& c, const DeviceIndexMaps& numbering)
-    -> std::optional<Match> {
+auto ControllerDb::first_binding_(
+    const Cached& c,
+    const DeviceIndexMaps& numbering,
+    CoreNames names
+) -> std::optional<Match> {
     for (const RungLine& rung : c.lines)
-        if (std::optional<SysWords> map = decode(rung.line, numbering))
+        if (std::optional<SysWords> map = decode(rung.line, numbering, names))
             return Match{*map, rung};
     return std::nullopt;
 }
 
-auto ControllerDb::match_(const InputDevice& d) -> std::optional<Match> {
+void ControllerDb::keep_for_(CoreNames names) noexcept {
+    if (cached_core_.view() == names.core && cached_conf_.view() == names.conf)
+        return;
+    cache_.fill(std::nullopt);
+    (void)cached_core_.assign(names.core);
+    (void)cached_conf_.assign(names.conf);
+}
+
+auto ControllerDb::match_(const InputDevice& d, CoreNames names) -> std::optional<Match> {
 
     if (!vfs_ || d.key_bits().none())
         return std::nullopt;
+    keep_for_(names);
     const ControllerGuid guid = guid_of(d);
     const DeviceIndexMaps numbering = DeviceIndexMaps::of(d.key_bits(), d.abs_bits());
     for (const std::optional<Cached>& c : cache_)
         if (c && c->guid == guid)
-            return first_binding_(*c, numbering);
+            return first_binding_(*c, numbering, names);
     Cached found{guid, {}};
     for (const Rung& rung : kRungs)
         if (std::optional<std::string>
-                line = last_line_for(*vfs_, card_rel({kLinuxDir, kDbDir, rung.file}), guid))
+                line = last_line_for(*vfs_, card_rel({kLinuxDir, kDbDir, rung.file}), guid, names))
             found.lines.push_back(RungLine{rung.origin, std::move(*line)});
-    if (!first_binding_(found, numbering))
+    if (!first_binding_(found, numbering, names))
         return std::nullopt;
 
     (void)std::shift_right(cache_.begin(), cache_.end(), 1);
     std::optional<Cached>& slot = cache_.front();
     slot = std::move(found);
-    return first_binding_(*slot, numbering);
+    return first_binding_(*slot, numbering, names);
 }
 
-std::optional<DbMap> ControllerDb::lookup(const InputDevice& d) {
-    const std::optional<Match> m = match_(d);
+std::optional<DbMap> ControllerDb::lookup(const InputDevice& d, CoreNames names) {
+    const std::optional<Match> m = match_(d, names);
     if (!m)
         return std::nullopt;
     return DbMap{m->map, m->from.origin};

@@ -260,11 +260,6 @@ RowIndex ClassicOptionsView::selection() const {
     return sel_;
 }
 
-RowIndex ClassicOptionsView::first_row() const noexcept {
-    TASTY_SEAT_BODY(ClassicOptionsView);
-    return first_row_;
-}
-
 bool ClassicOptionsView::empty() const {
     TASTY_SEAT_BODY(ClassicOptionsView);
     return model_.empty_page();

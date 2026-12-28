@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/neogeo/romset_plan.h"
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 #include "cores/neogeo/neogeo_file_index.h"
 #include "cores/romset_alias.h"
 #include "cores/neogeo/romset_file.h"
 #include "cores/neogeo/romset_index.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"
-#include "svc/xml_scan.h"
 #include "svc/xml_scanner.h"
 
 namespace mister::cores::neogeo {
@@ -19,8 +18,8 @@ using infra::ieq;
 
 namespace {
 
-using stock_scan::Radix;
-using stock_scan::scan_atoi;
+using infra::stock_scan::Radix;
+using infra::stock_scan::scan_atoi;
 
 [[nodiscard]] std::string capped(std::string_view v, std::size_t n) {
     return std::string(v.substr(0, n));
@@ -174,9 +173,9 @@ void on_romset_start(LoadWalk& w, std::string_view romset, const xml::Tag& tag) 
             w.cfg.use_pcm = static_cast<std::uint32_t>(scan_atoi(av));
             w.force_pcm = true;
         } else if (ieq(an, "vromb_offset")) {
-            w.vromb_offset = stock_scan::scan_ul(av, Radix::Auto).value;
+            w.vromb_offset = infra::stock_scan::scan_ul(av, Radix::Auto).value;
         } else if (ieq(an, "vrom_mirror")) {
-            w.vrom_mirror = stock_scan::scan_ul(av, Radix::Auto).value != 0;
+            w.vrom_mirror = infra::stock_scan::scan_ul(av, Radix::Auto).value != 0;
         } else if (ieq(an, "rom_wait")) {
             w.cfg.rom_wait = static_cast<std::uint32_t>(scan_atoi(av));
         } else if (ieq(an, "p_wait")) {
@@ -232,9 +231,9 @@ void on_file_start(LoadWalk& w, const xml::Tag& tag) {
             w.file_index = type_from_letter(av[0]);
         }
         if (ieq(an, "offset"))
-            w.file_offset = stock_scan::scan_l(av, Radix::Auto).value;
+            w.file_offset = infra::stock_scan::scan_l(av, Radix::Auto).value;
         if (ieq(an, "size"))
-            w.file_size = stock_scan::scan_l(av, Radix::Auto).value;
+            w.file_size = infra::stock_scan::scan_l(av, Radix::Auto).value;
     }
     w.in_file = true;
 }

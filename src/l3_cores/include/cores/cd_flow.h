@@ -31,7 +31,6 @@ struct CdFlow {
     bool drive_is_data = true;
 
     infra::Tally busy_ticks{};
-    infra::Tally egress_abandons{};
 };
 
 }

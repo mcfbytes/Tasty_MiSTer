@@ -3,6 +3,8 @@
 The release binary, `tasty`, is linked statically. Everything below is inside it; this repository's
 own code is GPL-3.0-or-later (`LICENSE`).
 
+Parts of that code derive from Main_MiSTer; `AUTHORS` has the notices and credits of the files concerned.
+
 | component | version | licence | where |
 |---|---|---|---|
 | Slint (C++ runtime, software renderer) | 1.19.1, patched | GPL-3.0-only (one of Slint's three licences) | see "Slint" below |

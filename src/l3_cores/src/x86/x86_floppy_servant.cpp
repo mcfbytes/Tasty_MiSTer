@@ -52,9 +52,7 @@ MountState FloppyServant::bind(proto::DiskUnit unit, std::string_view path) noex
         return MountState::Done;
     if (!vfs_ || !card_)
         return MountState::Failed;
-    auto img = svc::open_disk_image(*card_, path, formats_);
-    if (!img)
-        img = svc::open_disk_image(*vfs_, path, formats_, svc::OpenMode::Read);
+    auto img = svc::open_disk_image_as_permitted(*vfs_, *card_, path, formats_);
     if (!img)
         return MountState::Failed;
     *slot = std::move(*img);

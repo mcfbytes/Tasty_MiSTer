@@ -4,14 +4,16 @@ add_library(mister_os STATIC
   src/bt_probe.cpp
   src/child_process.cpp
   src/clock.cpp
-  src/deadline.cpp
+  src/detached_exec.cpp
   src/dir_watch.cpp
+  src/dir_walk.cpp
   src/epoll_floor.cpp
   src/epoll_set.cpp
   src/evdev.cpp
   src/linux_fbdev_probe.cpp
   src/file_create.cpp
   src/file_lock.cpp
+  src/frame_socket.cpp
   src/framebuffer.cpp
   src/i2c_device.cpp
   src/kernel_rt_probe.cpp
@@ -19,6 +21,7 @@ add_library(mister_os STATIC
   src/mmio_region.cpp
   src/monotonic_clock.cpp
   src/nanosleep_delay.cpp
+  src/net_interface.cpp
   src/host_probe.cpp
   src/positioned_io.cpp
   src/process_id.cpp
@@ -39,7 +42,10 @@ add_library(mister_os STATIC
   src/uio_line_ref.cpp
   src/vm_compaction.cpp
   src/vm_status.cpp
-  src/vt_console.cpp
+  src/linux_vt_console.cpp
+  src/ui_vt_console.cpp
+  src/ui_vt_switch.cpp
+  src/vt_ops.cpp
   src/write_all.cpp
 )
 target_include_directories(mister_os PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -86,7 +92,9 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/block_device.h
   os/bt_probe.h
   os/child_process.h
+  os/detached_exec.h
   os/dir_watch.h
+  os/dir_walk.h
   os/epoll_floor.h
   os/epoll_set.h
   os/evdev.h
@@ -95,8 +103,10 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/file_create.h
   os/file_lock.h
   os/file_time.h
+  os/frame_socket.h
   os/framebuffer.h
   os/i2c_device.h
+  os/kernel_layout.h
   os/kernel_rt_probe.h
   os/kernel_tid.h
   os/linux_vt_console.h
@@ -105,6 +115,7 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/mmio_region.h
   os/monotonic_clock.h
   os/nanosleep_delay.h
+  os/net_interface.h
   os/card_facts.h
   os/cpu_ticks.h
   os/disk_space.h
@@ -128,7 +139,6 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
   os/uio_line_ref.h
   os/uinput_keyboard.h
   os/uinput_remote.h
-  os/vt_console.h
   os/vm_compaction.h
   os/vm_status.h
   os/write_all.h
@@ -137,9 +147,11 @@ tasty_add_header_checks(tasty_os_header_checks LIB mister_os HEADERS
 )
 
 tasty_add_header_checks(tasty_os_types_header_checks LIB mister_os_types HEADERS
+  os/child_process_exit.h
   os/clock.h
   os/deadline.h
   os/delay.h
+  os/ff_strength.h
   os/kernel_rt.h
   os/key_injector.h
   os/local_time.h
@@ -153,11 +165,13 @@ tasty_add_header_checks(tasty_os_types_header_checks LIB mister_os_types HEADERS
   os/path_buf.h
   os/raw_monotonic_clock.h
   os/screen_types.h
+  os/signal_number.h
   os/smart_battery.h
   os/stack_touch.h
   os/timespec.h
   os/types.h
   os/uio_line_space.h
+  os/vt_console.h
 )
 tasty_add_header_checks(tasty_os_connect_header_checks LIB mister_os_connect HEADERS
   os/connect/hex_digit.h

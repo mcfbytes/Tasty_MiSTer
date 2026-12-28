@@ -33,7 +33,7 @@ public:
     static constexpr std::uint32_t kMaxCoworkersDetail = kMaxCoworkers;
 
     IoMain(
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Io> fds,
         xthread::PauseLatch& pause,
         const os::EpollSet& doorbells,
         infra::OptRef<IoPassCell> pass = {}
@@ -53,8 +53,6 @@ public:
     [[nodiscard]] const xthread::Counter& bulk_deferred() const noexcept { return bulk_deferred_; }
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
     [[nodiscard]] bool idle() const noexcept;
@@ -91,7 +89,7 @@ private:
     xthread::WakeFlag& wake_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     Lane lanes_[kMaxCoworkers]{};
     std::uint8_t n_coworkers_ = 0;
     xthread::Counter bulk_deferred_;

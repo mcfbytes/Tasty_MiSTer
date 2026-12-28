@@ -11,14 +11,14 @@
 #include "app/launcher_state.h"
 #include "app/launcher/scanout_channel.h"
 #include "app/launcher/scanout_relay.h"
-#include "boot_parts.h"
 #include "device_block.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
 #include "main_cx.h"
+#include "seat_stops.h"
 #include "os/epoll_set.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "os/linux_vt_console.h"
 #include "os/uinput_keyboard.h"
@@ -38,18 +38,21 @@ class LauncherBlock {
 
 public:
     LauncherBlock(
-        const BootParts& plat,
         LauncherBlockWires& wires,
-        xthread::WakeFlag& launcher_wake
+        xthread::WakeRef<SeatTag::Launcher> launcher_wake,
+        SeatStops& stops
     )
         : wires_(wires),
           launcher_wake_(launcher_wake),
-          scanout_relay_{plat.link, mint_worker_()} {}
+          stops_(stops),
+          scanout_relay_{mint_worker_()} {}
 
     LauncherBlock(const LauncherBlock&) = delete;
     LauncherBlock& operator=(const LauncherBlock&) = delete;
 
-    [[nodiscard]] xthread::WakeFlag& wake() noexcept { return launcher_wake_; }
+    [[nodiscard]] xthread::WakeRef<SeatTag::Launcher> wake() const noexcept {
+        return launcher_wake_;
+    }
 
     [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept;
 
@@ -61,12 +64,13 @@ public:
     LauncherBlockWires& wires_;
     os::UinputKeyboard uinput_{};
     app::input::LauncherKeyBridge launcher_keys_{uinput_};
-    xthread::WakeFlag& launcher_wake_;
+    xthread::WakeRef<SeatTag::Launcher> launcher_wake_;
+    SeatStops& stops_;
     app::launcher::ScanoutChannel scanout_channel_{launcher_wake_};
     app::launcher::ScanoutRelay scanout_relay_;
     os::LinuxVtConsole vt_console_{};
     std::optional<os::EpollSet> host_epoll_;
-    std::optional<xthread::ParkFds> launcher_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Launcher>> launcher_fds_;
     std::optional<app::launcher::LauncherHost> launcher_host_;
 
 private:

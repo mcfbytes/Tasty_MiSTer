@@ -1,36 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <vector>
 
 namespace mister::cores::x86 {
 
 struct DosPath {
-    static constexpr std::string_view kRoot = ".";
-
     DosPath() = default;
 
     [[nodiscard]] static DosPath of(std::string_view guest_name);
 
-    [[nodiscard]] std::string_view view() const noexcept { return text_; }
+    [[nodiscard]] std::span<const std::string> parts() const noexcept { return parts_; }
 
-    [[nodiscard]] bool is_root() const noexcept { return text_ == kRoot; }
+    [[nodiscard]] bool leaves_share() const noexcept { return leaves_share_; }
 
-    [[nodiscard]] std::string_view parent() const noexcept;
-
-    [[nodiscard]] std::string_view leaf() const noexcept;
-
-    [[nodiscard]] std::string under(std::string_view name) const;
+    [[nodiscard]] std::string_view leaf() const noexcept {
+        return parts_.empty() ? std::string_view{} : std::string_view{parts_.back()};
+    }
 
     friend bool operator==(const DosPath&, const DosPath&) = default;
 
 private:
-    explicit DosPath(std::string text) noexcept : text_(std::move(text)) {}
-
-    std::string text_{kRoot};
+    std::vector<std::string> parts_{};
+    bool leaves_share_ = false;
 };
 
 }

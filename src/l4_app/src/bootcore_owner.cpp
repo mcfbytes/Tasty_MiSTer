@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/bootcore_owner.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "infra/path_text.h"
 #include "proto/types.h"
 #include "svc/card_dirs.h"
@@ -20,6 +22,7 @@ namespace mister::app {
 namespace {
 
 constexpr proto::FileSize kLastcoreCap{infra::kPathMax};
+constexpr proto::FileSize kLoadedCoreCap{2 * (infra::kPathMax + 1)};
 
 constexpr char kCoreFolderMark = '_';
 
@@ -64,6 +67,26 @@ void BootcoreOwner::on_hosted_front_end_loaded(
     if (started_)
         on_core_loaded(in_force, path);
     started_ = true;
+}
+
+void BootcoreOwner::keep_loaded_core(std::string_view path) {
+    TASTY_SEAT_BODY(BootcoreOwner);
+    if (path.empty())
+        return;
+    std::string text;
+    if (!path.starts_with('/')) {
+        text = w_.vfs.root_path();
+        text += '/';
+    }
+    text += path;
+    text += "\n\n";
+    const std::string rel = svc::card_rel({svc::kConfigDir, svc::kLoadedCoreFile});
+    const Ex<std::vector<std::byte>> held = svc::read_bounded(w_.vfs, rel, kLoadedCoreCap);
+    const std::span<const std::byte> wanted = std::as_bytes(std::span<const char>{text});
+    if (held && std::ranges::equal(*held, wanted))
+        return;
+
+    (void)card_.replace_file(rel, wanted);
 }
 
 void BootcoreOwner::on_core_loaded(const svc::ConfigSnapshot& in_force, std::string_view path) {

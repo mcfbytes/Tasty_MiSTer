@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +14,7 @@
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
 #include "svc/scan_filter.h"
+#include "svc/search_policy.h"
 #include "ui/browse_source.h"
 #include "ui/browser_entry.h"
 #include "ui/browser_host.h"
@@ -263,12 +265,14 @@ std::string BrowserSession::resolve_content_home() const {
     std::string dir = req_.games_dir;
     if (req_.policy.saves_home)
         return svc::card_rel({svc::kSavesDir, dir});
-    const svc::SearchPolicy prefixed{svc::search::kPrefixed, true};
-    if (auto p = src_->resolve(dir, prefixed))
-        return *p;
     std::string games = svc::card_rel({svc::kGamesDir, dir});
-    if (auto p = src_->resolve(games, prefixed))
-        return *p;
+    for (const svc::SearchDir& root : svc::search::kPrefixed) {
+        const svc::SearchPolicy one{std::span<const svc::SearchDir>(&root, 1), true};
+        for (const std::string_view rel : {std::string_view(dir), std::string_view(games)}) {
+            if (auto hit = src_->resolve(rel, one))
+                return *hit;
+        }
+    }
     return games;
 }
 

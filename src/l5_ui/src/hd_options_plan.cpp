@@ -89,7 +89,7 @@ public:
     mutable std::optional<CorePage> asked{};
 };
 
-infra::OptRef<ConfirmLaunch> confirm_of(const HdOptionsView::Session& s) noexcept {
+infra::OptRef<ConfirmLaunch> confirm_of(const HdOptionsSession& s) noexcept {
     return s.ctx ? s.ctx->launches.confirm : infra::OptRef<ConfirmLaunch>{};
 }
 
@@ -101,8 +101,8 @@ bool blank(std::string_view s) noexcept {
 
 HdOptionsPlan::HdOptionsPlan(
     IOptionsSurface& surface,
-    const HdOptionsView::Spec& spec,
-    const HdOptionsView::Session& session,
+    const HdOptionsSpec& spec,
+    const HdOptionsSession& session,
     IValueSheet& sheet
 )
     : surface_(surface),
@@ -319,7 +319,7 @@ void HdOptionsPlan::note_help_(const IRow& row, const OptionItem& it) {
         helps_.push_back(RowHelp{.row = row, .text = *help});
 }
 
-void HdOptionsPlan::pushes_(const HdOptionsView::Spec& spec) {
+void HdOptionsPlan::pushes_(const HdOptionsSpec& spec) {
     if (dip_) {
         refs_.emplace_back(own_(
             std::make_unique<LabelledRow>(

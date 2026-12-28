@@ -5,7 +5,7 @@
 #include <memory>
 
 #include "app/cmd_verb_sink.h"
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/recents/recent_games.h"
 #include "app/session_identity.h"
 #include "app/ui_request.h"

@@ -33,6 +33,10 @@ namespace mister::hal {
 class DiskLamp;
 }
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::app {
 
 class LinkSession;
@@ -167,8 +171,7 @@ public:
         const std::optional<hal::LinkTimingValues>& timing,
         Wiring wiring
     ) noexcept
-        : exec_(exec),
-          session_(wiring.session),
+        : session_(wiring.session),
           input_(wiring.input),
           osd_(wiring.osd),
           timer_(wiring.timer),
@@ -189,9 +192,7 @@ public:
 
     void start() noexcept;
 
-    void stop() noexcept;
-
-    void round(bool tick);
+    void round(bool tick, infra::OptRef<proto::link::Wire> lent = {});
 
     void drain_ops() noexcept;
 
@@ -201,7 +202,7 @@ public:
 
     [[nodiscard]] Ex<void> result() const noexcept;
 
-    void serve() noexcept;
+    void serve(infra::OptRef<proto::link::Wire> lent = {}) noexcept;
 
     [[nodiscard]] bool idle() const noexcept { return true; }
 
@@ -235,7 +236,7 @@ private:
 
     struct RoundPass;
 
-    bool step_(RoundStep what, RoundPass& pass);
+    bool step_(RoundStep what, RoundPass& pass, infra::OptRef<proto::link::Wire> lent);
     template <SeatTag Producer>
     void drain_(
         LinkTxChannel<Producer>& inbox,
@@ -247,17 +248,25 @@ private:
 
     FioStep drain_fio_(RoundBudget& budget) noexcept;
 
-    void replay_step_() noexcept;
+    void replay_step_(infra::OptRef<proto::link::Wire> lent) noexcept;
 
-    void frames_step_() noexcept;
+    void input_step_(bool tick, infra::OptRef<proto::link::Wire> lent);
 
-    void scanout_step_() noexcept;
+    void frames_step_(infra::OptRef<proto::link::Wire> lent) noexcept;
+
+    void scanout_step_(infra::OptRef<proto::link::Wire> lent) noexcept;
     [[nodiscard]] bool replay_ready_() const noexcept;
     [[nodiscard]] bool switch_window_() const noexcept;
     void note_switch_() const noexcept;
     [[nodiscard]] CoreEdgeSeq core_edge_seq_() const noexcept;
     [[nodiscard]] bool session_live_() const noexcept;
+
+    [[nodiscard]] bool front_end_() const noexcept;
     [[nodiscard]] bool wire_held_() const noexcept;
+
+    [[nodiscard]] infra::OptRef<proto::link::Wire> lent_wire_(
+        infra::OptRef<proto::link::Wire> lent
+    ) noexcept;
 
     [[nodiscard]] bool off_link_sole_hold_() const noexcept;
 
@@ -267,7 +276,8 @@ private:
 
     [[nodiscard]] bool transfer_holds_() const noexcept;
 
-    reactor::Executive& exec_;
+    [[nodiscard]] reactor::Executive& exec_() noexcept { return park_.exec(); }
+
     infra::OptRef<LinkSession> session_{};
 
     infra::OptRef<input::InputEmit> input_{};

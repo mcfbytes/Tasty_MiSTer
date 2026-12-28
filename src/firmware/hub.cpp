@@ -24,7 +24,7 @@ Ex<std::unique_ptr<Hub>> Hub::create(
 }
 
 Hub::Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode)
-    : ground_{},
+    : ground_{plat.rt_wake},
       wires_{plat, ground_, mode.wires(plat, ground_)},
       residents_{plat, ground_, wires_, stop, mode},
       threads_{
@@ -33,7 +33,8 @@ Hub::Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode)
           ground_.wakes.main_wake,
           wires_.outcomes,
           ground_.wakes.quiescing,
-          wires_.device.diag_log_
+          wires_.device.diag_log_,
+          ground_.stops
       } {
     residents_.open(plat);
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "boards/agilex5/agilex5_entered_marker.h"
 
-#include <dirent.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -13,6 +12,7 @@
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
 #include "infra/rename_files.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "os/replace_file.h"
 #include "os/small_file.h"
@@ -211,20 +211,18 @@ MarkerScan scan_markers(const hal::LoaderDecl& loader) noexcept {
     infra::PathText dir;
     if (!dir.assign(loader.stage_dir))
         return scan;
-    DIR* const d = ::opendir(dir.c_str());
-    if (d == nullptr)
+    auto walk = os::DirWalk::open(dir.c_str());
+    if (!walk)
         return scan;
     bool overflow = false;
     bool read_whole = true;
     for (;;) {
-
-        errno = 0;
-        const dirent* const e = ::readdir(d);
-        if (e == nullptr) {
-            read_whole = errno == 0;
+        const auto entry = walk->next();
+        if (!entry || !*entry) {
+            read_whole = entry.has_value();
             break;
         }
-        const std::string_view leaf{e->d_name};
+        const std::string_view leaf = (*entry)->name;
         const auto full = listed_path(dir, leaf);
         if (!full) {
             overflow = true;
@@ -248,7 +246,6 @@ MarkerScan scan_markers(const hal::LoaderDecl& loader) noexcept {
         if (got && got->size() < buf.size())
             f.marker = EnteredMarker::parse(std::string_view(got->data(), got->size()));
     }
-    (void)::closedir(d);
     scan.scanned = read_whole && !overflow;
     return scan;
 }

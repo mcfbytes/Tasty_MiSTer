@@ -30,6 +30,12 @@ public:
 
     bool front_end() const noexcept { return front_end_; }
 
+    void depart() noexcept { departed_ = true; }
+
+    void arrive() noexcept { departed_ = false; }
+
+    [[nodiscard]] bool departed() const noexcept { return departed_; }
+
     void latch_home(const app::IdentityLatch& identity) noexcept;
 
     [[nodiscard]] std::string_view browse_home(std::string_view core_name) const noexcept;
@@ -42,6 +48,7 @@ public:
 private:
     proto::CoreType core_type_ = proto::CoreType::Unknown;
     bool front_end_ = false;
+    bool departed_ = false;
     cores::PauseOnOsd pause_rule_ = cores::PauseOnOsd::Option;
     app::CoreName browse_home_{};
     app::CoreName shown_name_{};

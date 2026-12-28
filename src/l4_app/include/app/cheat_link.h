@@ -23,16 +23,23 @@ public:
     CheatLink(const CheatLink&) = delete;
     CheatLink& operator=(const CheatLink&) = delete;
 
-    void content_loaded(cores::Core& core, const TxDigest& loaded) noexcept override;
-    [[nodiscard]] bool apply_cheats_counted(const CheatCall& call) noexcept override;
+    void content_loaded(
+        proto::link::Wire& wire,
+        cores::Core& core,
+        const TxDigest& loaded
+    ) noexcept override;
+    [[nodiscard]] bool apply_cheats_counted(
+        proto::link::Wire& wire,
+        const CheatCall& call
+    ) noexcept override;
 
-    [[nodiscard]] bool feed_held() const noexcept override {
+    [[nodiscard]] bool feed_held() const noexcept {
         TASTY_SEAT_BODY(CheatLink);
         return feed_.held();
     }
 
-    void resume_feed() noexcept override;
-    void abandon_feed() noexcept override;
+    void resume_feed(proto::link::Wire& wire) noexcept override;
+    void abandon_feed(proto::link::Wire& wire) noexcept override;
 
     [[nodiscard]] const TxDigestCell& tx_digest_cell() const noexcept { return digest_cell_; }
 

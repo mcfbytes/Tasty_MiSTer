@@ -25,7 +25,7 @@ struct RomFacts {
 
     std::array<std::uint8_t, kControllerCount> controllers{};
 
-    std::array<std::uint64_t, 2> bootcode{};
+    std::array<svc::Crc32, 2> bootcode{};
     DetectFlags detected{};
     bool homebrew = false;
 };

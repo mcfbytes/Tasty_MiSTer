@@ -90,6 +90,20 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "rom_load_failed";
         case InfoId::SavingState:
             return "saving_state";
+        case InfoId::UnsupportedCartridge:
+            return "unsupported_cartridge";
+        case InfoId::MglOptionRefused:
+            return "mgl_option_refused";
+        case InfoId::CdSaveWritten:
+            return "cd_save_written";
+        case InfoId::CdSaveLoadFailed:
+            return "cd_save_load_failed";
+        case InfoId::CdSaveBlocked:
+            return "cd_save_blocked";
+        case InfoId::CdSaveEraseRefused:
+            return "cd_save_erase_refused";
+        case InfoId::CdSaveFailed:
+            return "cd_save_failed";
     }
     return std::nullopt;
 }

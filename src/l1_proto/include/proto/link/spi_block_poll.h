@@ -30,7 +30,6 @@ class SpiBlockPoll {
 
 public:
     struct Wiring {
-        hal::ISpiTransport& link;
         infra::OptRef<const FileSize> slot0_file_bytes{};
     };
 
@@ -45,6 +44,7 @@ public:
     };
 
     [[nodiscard]] Ex<Decode> poll(
+        hal::ISpiTransport& link,
         IBlockRoles& roles,
         const SlotServers& servers,
         std::optional<SdStatusWord> known = std::nullopt
@@ -52,7 +52,7 @@ public:
 
     const DecodeCounters& diagnostics() const noexcept { return diag_; }
 
-    [[nodiscard]] Ex<void> send_config();
+    [[nodiscard]] Ex<void> send_config(hal::ISpiTransport& link);
 
 private:
     Wiring wiring_;

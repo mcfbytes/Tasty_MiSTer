@@ -35,8 +35,6 @@ public:
         AuxValue address
     );
 
-    ~DownloadSession();
-
     DownloadSession(DownloadSession&& o) noexcept
         : bracket_(std::move(o.bracket_)),
           posted_(std::exchange(o.posted_, false)),
@@ -45,34 +43,36 @@ public:
 
     DownloadSession& operator=(DownloadSession&&) = delete;
 
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> data);
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> data, hal::Width w);
+    [[nodiscard]] Ex<void> write(hal::ISpiTransport& link, std::span<const std::uint8_t> data);
+    [[nodiscard]] Ex<void> write(
+        hal::ISpiTransport& link,
+        std::span<const std::uint8_t> data,
+        hal::Width w
+    );
 
-    [[nodiscard]] Ex<std::size_t> write_taken(std::span<const std::uint8_t> data);
+    [[nodiscard]] Ex<std::size_t> write_taken(
+        hal::ISpiTransport& link,
+        std::span<const std::uint8_t> data
+    );
 
-    [[nodiscard]] Ex<void> end();
+    [[nodiscard]] Ex<void> end(hal::ISpiTransport& link);
 
-    [[nodiscard]] Ex<bool> end_or_post();
+    [[nodiscard]] Ex<bool> end_or_post(hal::ISpiTransport& link);
 
-    [[nodiscard]] Ex<void> post(std::span<const hal::LinkWord> words);
+    [[nodiscard]] Ex<void> post(hal::ISpiTransport& link, std::span<const hal::LinkWord> words);
 
-    [[nodiscard]] Ex<bool> settle(std::span<const hal::LinkWord> tail);
+    [[nodiscard]] Ex<bool> settle(hal::ISpiTransport& link, std::span<const hal::LinkWord> tail);
 
-    void abandon() noexcept;
+    void abandon(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] bool posted() const noexcept { return posted_; }
 
-    [[nodiscard]] bool link_posted() const noexcept {
-        return bracket_.link() != nullptr && bracket_.link()->posted();
-    }
-
-    [[nodiscard]] Ex<void> open_dat(hal::Width w);
-    [[nodiscard]] Ex<void> feed(std::span<const std::uint8_t> data);
-    void release_dat() noexcept;
+    [[nodiscard]] Ex<void> open_dat(hal::ISpiTransport& link, hal::Width w);
+    [[nodiscard]] Ex<void> feed(hal::ISpiTransport& link, std::span<const std::uint8_t> data);
+    void release_dat(hal::ISpiTransport& link) noexcept;
 
     [[nodiscard]] bool dat_held() const noexcept { return dat_held_; }
 
-    [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, FioIndexByte index);
     [[nodiscard]] static Ex<void> set_index(ILinkFrame& frame, WideIoIndex index);
 
     bool active() const noexcept { return bracket_.active(); }

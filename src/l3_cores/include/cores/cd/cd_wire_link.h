@@ -10,6 +10,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/image_sink.h"
+#include "proto/link/wire.h"
 
 namespace mister::cores::cd {
 
@@ -17,7 +18,10 @@ class CdWireLink final : public ICdLink {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    CdWireLink(CdWirePort& wire, proto::IImageSink& sink) noexcept : wire_(wire), sink_(sink) {}
+    CdWireLink(CdWirePort& port, proto::link::Wire& wire, proto::IImageSink& sink) noexcept
+        : port_(port),
+          wire_(wire),
+          sink_(sink) {}
 
     ~CdWireLink() override = default;
     CdWireLink(const CdWireLink&) = delete;
@@ -28,17 +32,17 @@ public:
         std::span<const std::byte> payload
     ) override {
         TASTY_SEAT_BODY(CdWireLink);
-        return wire_.send_data(io_index, payload, sink_);
+        return port_.send_data(wire_, io_index, payload, sink_);
     }
 
     [[nodiscard]] Ex<void> send_status(std::span<const hal::LinkWord> words) override {
         TASTY_SEAT_BODY(CdWireLink);
-        return wire_.send_status(words);
+        return port_.send_status(wire_, words);
     }
 
     bool can_send_data(cdwire::Selector selector) override {
         TASTY_SEAT_BODY(CdWireLink);
-        return wire_.can_send_data(selector);
+        return port_.can_send_data(wire_.port(), selector);
     }
 
     [[nodiscard]] bool egress_bound() const noexcept override {
@@ -48,16 +52,17 @@ public:
 
     [[nodiscard]] bool egress_idle() const noexcept override {
         TASTY_SEAT_BODY(CdWireLink);
-        return wire_.egress_idle();
+        return port_.egress_idle(wire_);
     }
 
     [[nodiscard]] Ex<void> submit_sector(const CdSectorAct& act) override {
         TASTY_SEAT_BODY(CdWireLink);
-        return wire_.submit_sector(act);
+        return port_.submit_sector(wire_, act);
     }
 
 private:
-    CdWirePort& wire_;
+    CdWirePort& port_;
+    proto::link::Wire& wire_;
     proto::IImageSink& sink_;
 };
 

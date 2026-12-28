@@ -223,7 +223,7 @@ VrrCaps vrr_caps(std::span<const std::byte> edid) noexcept {
 }
 
 VrrPlan plan_vrr(const VrrKnobs& k, const VrrCaps& caps, const VrrSituation& at) noexcept {
-    if (at.front_end || at.direct_video)
+    if (at.direct_video)
         return {};
     VrrKind kind = VrrKind::None;
     switch (k.mode) {

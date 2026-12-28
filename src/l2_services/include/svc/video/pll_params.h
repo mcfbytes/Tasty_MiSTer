@@ -15,6 +15,8 @@ using hal::PllReg;
 using hal::kPllZeroFraction;
 
 inline constexpr double kFvcoFloorMhz = 400.0;
+inline constexpr double kFvcoStepMhz = 50.0;
+inline constexpr double kFvcoMaxMhz = 1500.0;
 inline constexpr double kFractionScale = 4294967296.0;
 
 struct PllParams {

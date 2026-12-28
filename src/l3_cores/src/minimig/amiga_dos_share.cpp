@@ -608,10 +608,7 @@ infra::ByteCount AmigaDosShare::encode(const ShareReply& r, std::span<std::byte>
             ShareWord::of_blocks(v->used).store(out, kVolumeUsedAt);
         }
     } else if (const auto* e = std::get_if<ShareReply::Examined>(&r.body)) {
-        const infra::ByteOffset name_end = kExamineNameAt
-            + infra::ByteCount{1}
-            + infra::ByteCount{e->name.size()}
-            + infra::ByteCount{1};
+        const infra::ByteOffset name_end = r.end();
         if (infra::affine::fits(
                 infra::ByteOffset{},
                 name_end - infra::ByteOffset{},

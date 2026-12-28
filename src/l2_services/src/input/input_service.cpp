@@ -16,6 +16,14 @@ namespace {
 
 constexpr std::uint32_t kPadBoundaryByte = 0xFFu;
 
+[[nodiscard]] bool overlays(const InputDevice& d) noexcept {
+    return quirk_traits(d.quirk()).pdsp;
+}
+
+[[nodiscard]] bool feeds_players(const InputDevice& d) noexcept {
+    return !d.is_mouse() || overlays(d);
+}
+
 }
 
 PadSignature PadSignature::folded(std::string_view next_key) const noexcept {
@@ -40,6 +48,7 @@ void InputService::refresh_slot_census() noexcept {
     for (const PlayerIndex player : kPlayers) {
         const KeyHash h = players_.hash_at(player);
         counters_.set_slot_hash(player, h);
+        counters_.set_dial_hash(player, dial_players_.hash_at(player));
         if (h.is_bound() && !live.contains(player))
             ++ghosts;
     }
@@ -70,6 +79,7 @@ void InputService::install(DeviceTable& incoming) noexcept {
     counters_.set_mapped(table_.mapped);
     refresh_slot_census();
     for (InputDevice& d : table_.devices) {
+        brief_dials_(d);
         if (d.drain())
             note_report(d);
     }
@@ -77,14 +87,43 @@ void InputService::install(DeviceTable& incoming) noexcept {
 
 void InputService::resume_held_(DeviceTable& outgoing) noexcept {
     for (InputDevice& before : outgoing.devices) {
-        if (before.is_mouse())
+        if (!feeds_players(before))
             continue;
         const auto now = std::ranges::find_if(table_.devices, [&before](const InputDevice& d) {
             return d.facts().same_node_as(before.facts());
         });
-        if (now != table_.devices.end() && before.drain())
-            now->resume_from(before);
+
+        if (now == table_.devices.end() || !feeds_players(*now))
+            continue;
+        brief_dials_(before);
+        if (!before.drain())
+            continue;
+        fold_dials(before);
+        now->resume_from(before);
     }
+}
+
+void InputService::brief_dials_(InputDevice& dev) const noexcept {
+    dev.engines().spinner.set_rules(pointer_rules_);
+    dev.engines().madcatz.note_osd(osd_up_);
+    if (dev.of_touchpad_pad())
+        dev.brief_touchpad(
+            {.on = touchpad_guns_.holds(PlayerSlots::hash_of(dev.identity())), .osd_up = osd_up_}
+        );
+}
+
+bool InputService::touchpad_touched(const InputDevice& node) const noexcept {
+    if (!node.of_touchpad_pad())
+        return false;
+    const KeyHash pad = PlayerSlots::hash_of(node.identity());
+    return std::ranges::any_of(table_.devices, [pad](const InputDevice& d) {
+        return d.touchpad_touched() && PlayerSlots::hash_of(d.identity()) == pad;
+    });
+}
+
+bool InputService::toggle_touchpad_gun(const InputDevice& node) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    return touchpad_guns_.toggle(PlayerSlots::hash_of(node.identity()));
 }
 
 void InputService::claim_held() noexcept {
@@ -101,8 +140,12 @@ bool InputService::withhold_claimed() noexcept {
     return moved;
 }
 
-void InputService::apply_deadzone_rules(std::span<const DeadzoneRule> rows) noexcept {
+void InputService::apply_deadzone_rules(
+    std::span<const DeadzoneRule> rows,
+    DpadThreshold edge
+) noexcept {
     for (InputDevice& d : table_.devices) {
+        d.set_dpad_threshold(edge);
         d.set_deadzone(rules::deadzone_for(d.facts(), rows));
     }
 }
@@ -141,6 +184,7 @@ Ex<infra::Tally> InputService::on_fd_ready(int fd) {
     for (InputDevice& d : table_.devices) {
         if (d.fd() != fd)
             continue;
+        brief_dials_(d);
         auto n = d.drain();
         if (!n)
             return std::unexpected(n.error());
@@ -161,13 +205,32 @@ void InputService::note_report(InputDevice& dev) {
         recompute_joy_masks();
     if (r.stick_changed[kLeftStick] || r.stick_changed[kRightStick])
         fold_sticks(dev);
+    if (!r.dials.empty())
+        fold_dials(dev);
+}
+
+std::optional<PlayerIndex> InputService::player_of(const InputDevice& dev) const {
+    return (overlays(dev) ? dial_players_ : players_).slot_of(dev.identity());
+}
+
+void InputService::fold_dials(const InputDevice& dev) {
+    if (!feeds_players(dev) || held_out_(dev))
+        return;
+    if (const auto player = player_of(dev))
+        dials_[*player] = dials_[*player].folded(dev.report().dials);
+}
+
+DialReport InputService::take_dials(PlayerIndex player) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    const auto owed = dials_.find(player);
+    return owed ? std::exchange(*owed, DialReport{}) : DialReport{};
 }
 
 void InputService::fold_sticks(const InputDevice& dev) {
 
-    if (dev.is_mouse() || held_out_(dev))
+    if (dev.is_mouse() || overlays(dev) || held_out_(dev))
         return;
-    const auto slot = players_.slot_of(dev.identity());
+    const auto slot = player_of(dev);
     if (!slot)
         return;
     const DeviceReport& r = dev.report();
@@ -186,14 +249,16 @@ AnalogXy InputService::stick(PlayerIndex player, StickIndex which) const noexcep
 
 void InputService::maybe_assign_slot(InputDevice& dev) {
 
-    if (dev.is_mouse() || held_out_(dev))
+    if (!feeds_players(dev) || held_out_(dev))
         return;
-    if (players_.slot_of(dev.identity()))
+    if (player_of(dev))
         return;
     if (JammaPanel::of(dev.engines().role))
         return;
     const DeviceReport& r = dev.report();
-    bool claim = false;
+
+    const bool overlay = overlays(dev);
+    bool claim = overlay && (!r.keys.empty() || !r.dials.travel.none());
 
     const bool keys_claim = dev.engines().role.kind == RoleKind::KeyboardJoystick;
     for (std::size_t i = 0; i < r.keys.count() && !claim; ++i) {
@@ -204,20 +269,23 @@ void InputService::maybe_assign_slot(InputDevice& dev) {
     }
     if (!claim)
         return;
+    PlayerSlots& slots = overlay ? dial_players_ : players_;
 
     auto slot = locked_player(dev);
     if (!slot) {
 
         PlayerMask live{};
         for (const InputDevice& d : table_.devices) {
-            if (const auto s = players_.slot_of(d.identity()))
+            if (overlays(d) != overlay)
+                continue;
+            if (const auto s = player_of(d))
                 live = live.with(*s);
         }
-        slot = players_.first_free(live);
+        slot = slots.first_free(live);
     }
     if (!slot)
         return;
-    if (!players_.assign(dev.identity(), *slot))
+    if (!slots.assign(dev.identity(), *slot))
         return;
     refresh_slot_census();
 }
@@ -228,11 +296,11 @@ void InputService::recompute_joy_masks() {
         m = JoyMask{};
     for (const InputDevice& d : table_.devices) {
 
-        if (d.is_mouse() || held_out_(d))
+        if (!feeds_players(d) || held_out_(d))
             continue;
         if (fold_roles(d, kbd_emu_, joy_mask_))
             continue;
-        const auto slot = players_.slot_of(d.identity());
+        const auto slot = player_of(d);
         if (!slot)
             continue;
         joy_mask_[*slot] = joy_mask_[*slot].with(d.report().buttons);
@@ -259,7 +327,8 @@ RumblePadSet InputService::rumble_pads() const noexcept {
 
 RumbleApply InputService::rumble(PlayerIndex player, proto::user_io::RumbleMotors motors) noexcept {
     TASTY_SEAT_BODY(InputService);
-    if (!cfg_rumble_)
+
+    if (!cfg_rumble_ && motors != proto::user_io::RumbleMotors{})
         return RumbleApply::NoDevice;
     RumbleApply out = RumbleApply::NoDevice;
     for (InputDevice& d : table_.devices) {
@@ -277,31 +346,55 @@ RumbleApply InputService::rumble(PlayerIndex player, proto::user_io::RumbleMotor
     return out;
 }
 
+PlayerMask InputService::wheel_players() const noexcept {
+    TASTY_SEAT_BODY(InputService);
+    PlayerMask out{};
+    if (!cfg_rumble_)
+        return out;
+    for (const InputDevice& d : table_.devices) {
+        if (!d.has_wheel_force())
+            continue;
+        if (const auto s = players_.slot_of(d.identity()))
+            out = out.with(*s);
+    }
+    return out;
+}
+
+void InputService::drive_wheels(
+    PlayerIndex player,
+    const proto::user_io::WheelForces& forces,
+    WheelForce strength
+) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    if (!cfg_rumble_)
+        return;
+    for (InputDevice& d : table_.devices)
+        if (d.has_wheel_force() && players_.slot_of(d.identity()) == player)
+            d.drive_wheel(forces, strength);
+}
+
+void InputService::release_wheels(PlayerMask but, WheelForce strength) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    for (InputDevice& d : table_.devices) {
+        if (!d.has_wheel_force())
+            continue;
+        const auto s = players_.slot_of(d.identity());
+        if (!s || !but.contains(*s))
+            d.release_wheel(strength);
+    }
+}
+
+void InputService::show_lights(LockLeds level) noexcept {
+    TASTY_SEAT_BODY(InputService);
+    for (InputDevice& d : table_.devices)
+        d.show_lights(level);
+}
+
 JoyMask InputService::joy_mask(PlayerIndex player) const {
     const auto mask = joy_mask_.find(player);
     if (!mask)
         return JoyMask{};
     return !wanted_maps_ || table_.basis == *wanted_maps_ ? *mask : mask->only(proto::kJoyMove);
-}
-
-Ex<void> InputService::set_grabbed(bool on) {
-    grabbed_ = on;
-    Ex<void> first{};
-    for (InputDevice& d : table_.devices) {
-
-        if (auto r = d.set_grabbed(grabbed_); !r && first) {
-            first = std::unexpected(r.error());
-        }
-    }
-    return first;
-}
-
-Ex<void> InputService::adopt(InputDevice&& dev) {
-    dev.seed_held_keys();
-    if (auto r = table_.add(std::move(dev)); !r)
-        return r;
-    devices_gen_ = devices_gen_.next();
-    return {};
 }
 
 std::optional<PlayerIndex> InputService::locked_player(const InputDevice& dev) const noexcept {
@@ -351,8 +444,11 @@ bool InputService::hold_out(std::optional<KeyHash> key) noexcept {
 
 void InputService::reset_players() noexcept {
     players_.reset();
+    dial_players_.reset();
     for (PlayerSticks& s : sticks_)
         s = PlayerSticks{};
+    for (DialReport& d : dials_)
+        d = DialReport{};
     recompute_joy_masks();
     refresh_slot_census();
 }

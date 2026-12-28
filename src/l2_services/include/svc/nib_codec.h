@@ -23,6 +23,7 @@ class NibCodec final : public IDiskImage {
 public:
     [[nodiscard]] static Ex<std::unique_ptr<IDiskImage>> open(
         std::unique_ptr<IFile> file,
+        FileSectorOrder order,
         bool writable
     );
 
@@ -40,15 +41,19 @@ public:
 
 private:
     struct Pending {
-        std::optional<proto::FileOffset> track_start{};
-        proto::FileSize filled{};
-        std::array<std::byte, kNibTrackBytes.file_word<std::size_t>()> bytes{};
+        std::optional<NibTrack> track{};
+        TrackBlocks blocks{};
     };
 
-    NibCodec(std::unique_ptr<IFile> file, bool writable) noexcept;
+    NibCodec(std::unique_ptr<IFile> file, FileSectorOrder order, bool writable) noexcept;
+
+    [[nodiscard]] Ex<void> encode_track_(NibTrack track);
     [[nodiscard]] Ex<void> write_act_(proto::FileOffset at, std::span<const std::byte> act);
 
+    [[nodiscard]] Ex<void> store_track_(NibTrack track);
+
     std::unique_ptr<IFile> file_;
+    FileSectorOrder order_;
     bool writable_;
     std::array<std::byte, kNibImageBytes.file_word<std::size_t>()> image_{};
     Pending pending_{};

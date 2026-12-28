@@ -14,6 +14,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
+#include "svc/file.h"
 
 namespace mister::cores::atari8 {
 
@@ -49,6 +50,13 @@ inline constexpr CartMode kSdxU1mbMode{0x4D};
     CartForm form,
     std::span<const std::uint8_t> head,
     proto::FileSize size
+);
+
+[[nodiscard]] Ex<CartMatches> match_file(
+    svc::IFile& file,
+    proto::FileSize size,
+    const CartTable& table,
+    CartForm form
 );
 
 }

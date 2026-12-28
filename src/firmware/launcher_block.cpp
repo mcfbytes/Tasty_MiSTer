@@ -13,7 +13,7 @@ namespace mister::fw {
 DeviceBlock::Parts::Frontend LauncherBlock::device_front() noexcept {
     return DeviceBlock::Parts::Frontend{
         .launcher_demand = infra::OptRef{wires_.launcher_demand_},
-        .launcher_wake = infra::OptRef<xthread::WakeFlag>{launcher_wake_},
+        .launcher_wake = launcher_wake_,
         .launcher_state = infra::OptRef<const app::LauncherStateCell>{wires_.launcher_state_},
         .launcher_keys = infra::OptRef<app::input::LauncherKeyBridge>{launcher_keys_},
         .grants_uart = true,
@@ -30,7 +30,7 @@ app::launcher::ScanoutChannel::Worker LauncherBlock::mint_worker_() noexcept {
 void LauncherBlock::open_fds(OpenVerdict& verdict) noexcept {
     if (auto host = os::EpollSet::create(); !host) {
         verdict.refuse("T-LAUNCHER: EpollSet::create", host.error());
-    } else if (auto fds = xthread::ParkFds::create(launcher_wake_); !fds) {
+    } else if (auto fds = stops_.open(launcher_wake_); !fds) {
         verdict.refuse("T-LAUNCHER: ParkFds::create", fds.error());
     } else {
         host_epoll_.emplace(std::move(*host));

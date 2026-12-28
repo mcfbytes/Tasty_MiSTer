@@ -5,6 +5,7 @@ add_library(mister_cores_base STATIC
   src/core_profile.cpp
   src/core.cpp
   src/fio_cheat_sink.cpp
+  src/former_save.cpp
   src/held_image_file.cpp
   src/mailbox_carriage.cpp
   src/mailbox_window.cpp
@@ -24,7 +25,7 @@ target_link_libraries(mister_cores_base
 
 add_library(mister_cores_base_types INTERFACE)
 target_include_directories(mister_cores_base_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(mister_cores_base_types INTERFACE mister_hal_types mister_infra mister_os_types mister_proto_types)
+target_link_libraries(mister_cores_base_types INTERFACE mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto_types)
 target_link_libraries(mister_cores_base PUBLIC mister_cores_base_types mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_reactor)
 
 add_library(mister_cores_cd STATIC
@@ -45,8 +46,10 @@ add_library(mister_cores_cd STATIC
   src/cd/pce_subq_reply.cpp
   src/cd/pcecd_ladder.cpp
   src/cd/saturn_cdd_engine.cpp
+  src/cd/saturn_disc_rules.cpp
   src/cd/saturn_ladder.cpp
   src/cd/saturn_stock_toc.cpp
+  src/cd/saturn_ramcart.cpp
   src/cd/sega_cdd_engine.cpp
   src/cd/threedo_cdd_engine.cpp
   src/cd/threedo_ladder.cpp
@@ -148,6 +151,7 @@ tasty_add_header_checks(tasty_l3_ide_header_checks LIB mister_cores_ide HEADERS
   cores/ide/atapi_volume.h
   cores/ide/cdda_egress.h
   cores/ide/ide_act_wire.h
+  cores/ide/ide_block.h
   cores/ide/ide_bus.h
   cores/ide/ide_channel.h
   cores/ide/ide_channel_index.h
@@ -185,7 +189,7 @@ add_library(mister_cores_neogeo STATIC
 target_link_libraries(mister_cores_neogeo
   PUBLIC mister_cores_cd
   PRIVATE tasty_options)
-target_link_libraries(mister_cores_neogeo PUBLIC mister_cores_base mister_infra mister_proto_types mister_svc)
+target_link_libraries(mister_cores_neogeo PUBLIC mister_cores_base mister_infra mister_os_types mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_neogeo_header_checks LIB mister_cores_neogeo HEADERS
   cores/neogeo/fix_shape.h
   cores/neogeo/i_rom_shape.h
@@ -217,10 +221,11 @@ add_library(mister_cores_psx STATIC
 target_link_libraries(mister_cores_psx
   PUBLIC mister_cores_cd
   PRIVATE tasty_options)
-target_link_libraries(mister_cores_psx PUBLIC mister_cores_base mister_hal_types mister_infra mister_os_types mister_proto_types mister_svc mister_svc_disc)
+target_link_libraries(mister_cores_psx PUBLIC mister_cores_base mister_hal_types mister_infra mister_os_types mister_proto_link mister_proto_types mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_psx_header_checks LIB mister_cores_psx HEADERS
   cores/psx/psx_core.h
   cores/psx/psx_disc_rules.h
+  cores/psx/psx_game_id.h
   cores/psx/psx_ladder.h
   cores/psx/psx_sector_map.h
   cores/psx/psx_sector_program.h
@@ -282,7 +287,7 @@ add_library(mister_cores_megadrive STATIC
   src/megadrive/wav_data.cpp
 )
 target_link_libraries(mister_cores_megadrive PUBLIC mister_cores_base PRIVATE tasty_options)
-target_link_libraries(mister_cores_megadrive PUBLIC mister_hal_types mister_infra mister_proto_types mister_svc mister_svc_disc)
+target_link_libraries(mister_cores_megadrive PUBLIC mister_hal_types mister_infra mister_proto_link mister_proto_types mister_svc mister_svc_disc)
 tasty_add_header_checks(tasty_l3_megadrive_header_checks LIB mister_cores_megadrive HEADERS
   cores/megadrive/megadrive_core.h
   cores/megadrive/megadrive_windows.h
@@ -306,6 +311,19 @@ tasty_add_header_checks(tasty_l3_electron_header_checks LIB mister_cores_electro
   cores/electron/uef.h
   cores/electron/uef_loader.h
   cores/electron/uef_tape_file.h
+)
+
+add_library(mister_cores_msx STATIC
+  src/msx/msx_save_names.cpp
+  src/msx/msx_save_servant.cpp
+)
+target_link_libraries(mister_cores_msx PUBLIC mister_cores_base PRIVATE tasty_options)
+target_link_libraries(mister_cores_msx PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto_types mister_svc)
+tasty_add_header_checks(tasty_l3_msx_header_checks LIB mister_cores_msx HEADERS
+  cores/msx/msx_core.h
+  cores/msx/msx_save_frame.h
+  cores/msx/msx_save_names.h
+  cores/msx/msx_save_servant.h
 )
 
 add_library(mister_cores_zx81 STATIC
@@ -349,12 +367,13 @@ add_library(mister_cores_minimig STATIC
   src/minimig/cd_servant.cpp
   src/minimig/cd_saves.cpp
   src/minimig/cr511_drive.cpp
+  src/minimig/drive_sounds.cpp
   src/minimig/floppy_servant.cpp
   src/minimig/floppy_write_capture.cpp
   src/minimig/lance_registers.cpp
   src/minimig/lance_rings.cpp
   src/minimig/minimig_options.cpp
-  src/minimig/share_host.cpp
+  src/minimig/amiga_share_host.cpp
 )
 target_link_libraries(mister_cores_minimig PUBLIC mister_cores_base mister_cores_ide PRIVATE tasty_options)
 target_link_libraries(mister_cores_minimig PUBLIC mister_hal_types mister_infra mister_infra_xthread mister_os mister_proto mister_proto_link mister_svc mister_svc_disc)
@@ -366,6 +385,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/minimig_cd_units.h
   cores/minimig/start_game.h
   cores/minimig/drive_count.h
+  cores/minimig/drive_sounds.h
   cores/minimig/minimig_config.h
   cores/minimig/minimig_config_codec.h
   cores/minimig/minimig_config_layout.h
@@ -379,6 +399,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/minimig_ladder_screen.h
   cores/minimig/a2065_command.h
   cores/minimig/a2065_command_ring.h
+  cores/minimig/a2065_interrupt_slot.h
   cores/minimig/a2065_mac.h
   cores/minimig/a2065_mac_munge.h
   cores/minimig/a2065_nic.h
@@ -418,6 +439,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/lance_addr.h
   cores/minimig/lance_bits.h
   cores/minimig/lance_csr.h
+  cores/minimig/lance_event_marks.h
   cores/minimig/lance_events.h
   cores/minimig/lance_filter.h
   cores/minimig/lance_registers.h
@@ -431,7 +453,7 @@ tasty_add_header_checks(tasty_l3_minimig_header_checks LIB mister_cores_minimig 
   cores/minimig/minimig_option_rows.h
   cores/minimig/minimig_options.h
   cores/minimig/share_cursor.h
-  cores/minimig/share_host.h
+  cores/minimig/amiga_share_host.h
   cores/minimig/share_key.h
   cores/minimig/share_packet.h
   cores/minimig/share_reply.h
@@ -490,12 +512,24 @@ tasty_add_header_checks(tasty_l3_archie_header_checks LIB mister_cores_archie HE
 
 add_library(mister_cores_x86 STATIC
   src/x86/bus_servant.cpp
+  src/x86/remount_desk.cpp
   src/x86/x86_floppy_servant.cpp
   src/x86/x86_boot_loader.cpp
   src/x86/x86_core.cpp
   src/x86/x86_ladder.cpp
   src/x86/x86_sys_config.cpp
+  src/x86/dos_folder_names.cpp
+  src/x86/dos_name83.cpp
+  src/x86/dos_open_files.cpp
+  src/x86/dos_path.cpp
+  src/x86/dos_pattern.cpp
   src/x86/dos_share.cpp
+  src/x86/dos_stamp.cpp
+  src/x86/long_path.cpp
+  src/x86/long_pattern.cpp
+  src/x86/long_share.cpp
+  src/x86/long_share_reply.cpp
+  src/x86/long_share_request.cpp
   src/x86/x86_share_host.cpp
 )
 target_link_libraries(mister_cores_x86
@@ -515,6 +549,7 @@ tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/x86_floppy_servant.h
   cores/x86/hdd_table.h
   cores/x86/hdd_table_rule.h
+  cores/x86/remount_desk.h
   cores/x86/uma_row.h
   cores/x86/x86_boot_loader.h
   cores/x86/x86_bus_poll.h
@@ -528,10 +563,14 @@ tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/x86_sys_config_codec.h
   cores/x86/dos_attr.h
   cores/x86/dos_cursor.h
+  cores/x86/dos_entry.h
+  cores/x86/dos_folder_names.h
   cores/x86/dos_long.h
   cores/x86/dos_name83.h
+  cores/x86/dos_open_files.h
   cores/x86/dos_open_mode.h
   cores/x86/dos_path.h
+  cores/x86/dos_pattern.h
   cores/x86/dos_share.h
   cores/x86/dos_share_op.h
   cores/x86/dos_share_reply.h
@@ -540,6 +579,13 @@ tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/dos_stamp.h
   cores/x86/dos_token.h
   cores/x86/dos_word.h
+  cores/x86/long_path.h
+  cores/x86/long_pattern.h
+  cores/x86/long_share.h
+  cores/x86/long_share_op.h
+  cores/x86/long_share_reply.h
+  cores/x86/long_share_request.h
+  cores/x86/share_path.h
   cores/x86/x86_share_host.h
   cores/x86/x86_share_key.h
 )
@@ -639,6 +685,7 @@ tasty_add_header_checks(tasty_l3_c64_header_checks LIB mister_cores_c64 HEADERS
 )
 
 add_library(mister_cores STATIC
+  src/cart_save_reader.cpp
   src/generic_core.cpp
   src/registry.cpp
   src/servant_factories.cpp
@@ -659,11 +706,13 @@ add_library(mister_cores STATIC
   src/manifests/mac.cpp
   src/manifests/atari8.cpp
   src/manifests/minimig.cpp
+  src/manifests/c128.cpp
   src/manifests/c64.cpp
   src/manifests/zx81.cpp
+  src/manifests/msx.cpp
 )
 target_link_libraries(mister_cores
-  PUBLIC mister_cores_base mister_cores_cd mister_cores_neogeo mister_cores_psx mister_cores_cdi mister_cores_n64dd mister_cores_n64 mister_cores_mra mister_cores_st mister_cores_snes mister_cores_megadrive mister_cores_electron mister_cores_minimig mister_cores_archie mister_cores_mac mister_cores_atari8 mister_cores_c64 mister_cores_zx81 mister_cores_x86
+  PUBLIC mister_cores_base mister_cores_cd mister_cores_neogeo mister_cores_psx mister_cores_cdi mister_cores_n64dd mister_cores_n64 mister_cores_mra mister_cores_st mister_cores_snes mister_cores_megadrive mister_cores_electron mister_cores_minimig mister_cores_archie mister_cores_mac mister_cores_atari8 mister_cores_c64 mister_cores_zx81 mister_cores_msx mister_cores_x86
          mister_svc mister_svc_input mister_svc_disc mister_svc_video mister_proto_link
   PRIVATE tasty_options)
 target_link_libraries(mister_cores PUBLIC mister_cores_ide mister_hal mister_infra mister_os_types mister_proto_types mister_reactor_types)
@@ -673,11 +722,15 @@ add_library(mister_cores_tas STATIC
   src/tas/json_flatten.cpp
   src/tas/bk2_log.cpp
   src/tas/bk2_text.cpp
-  src/tas/movie_codec.cpp
+  src/tas/i_movie_format.cpp
+  src/tas/i_replay_core.cpp
+  src/tas/movie_codec_table.cpp
   src/tas/movie_lines.cpp
+  src/tas/movie_rerecord_count.cpp
   src/tas/movie_rom_match.cpp
   src/tas/movie_system.cpp
   src/tas/nes_movie_codec.cpp
+  src/tas/nes_fm2_codec.cpp
   src/tas/nes_bk2_codec.cpp
   src/tas/rom_digest.cpp
   src/tas/ram_image.cpp
@@ -685,7 +738,10 @@ add_library(mister_cores_tas STATIC
   src/tas/snes_lsmv_codec.cpp
   src/tas/snes_bk2_codec.cpp
   src/tas/megadrive_movie_codec.cpp
+  src/tas/megadrive_bk2_format.cpp
+  src/tas/megadrive_gmv_format.cpp
   src/tas/psx_movie_codec.cpp
+  src/tas/psx_bk2_format.cpp
   src/tas/psx_disc_key.cpp
 )
 target_link_libraries(mister_cores_tas
@@ -747,7 +803,6 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/window_spot.h
   cores/cheat_unit.h
   cores/cheat_geometry.h
-  cores/cheat_lookup.h
   cores/cheat_records.h
   cores/cheat_sink.h
   cores/config_blob.h
@@ -762,6 +817,8 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/host_file_server.h
   cores/host_file_sandbox.h
   cores/share_host.h
+  cores/share_page.h
+  cores/paged_share_host.h
   cores/share_root.h
   cores/share_row.h
   cores/window_shape.h
@@ -777,6 +834,8 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/repulse_rule.h
   cores/mount_reads.h
   cores/remount_asked.h
+  cores/save_owners.h
+  cores/servant_posts.h
   cores/dip_row_view.h
   cores/dip_switches.h
   cores/file_slot.h
@@ -784,7 +843,6 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/fio_cheat_sink.h
   cores/grant_set.h
   cores/init_step.h
-  cores/stock_scan.h
   cores/mailbox_req_id.h
   cores/host_services.h
   cores/core_grant.h
@@ -802,11 +860,11 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/cheat_engine_row.h
   cores/save_row_count.h
   cores/save_probe_rows.h
+  cores/cart_save.h
   cores/ines_header.h
   cores/loader_memo.h
   cores/window_job.h
   cores/window_job_order.h
-  cores/job_arena.h
   cores/nvram_store.h
   cores/scsi_sense.h
   cores/pcm_census_rows.h
@@ -861,11 +919,13 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/config_slot_count.h
   cores/config_slot_rules.h
   cores/config_stem.h
+  cores/core_folders.h
   cores/core_adopt.h
   cores/core_window_decl.h
   cores/core_window_grant.h
   cores/dip_setting.h
   cores/file_tx.h
+  cores/former_save.h
   cores/host_bit_row.h
   cores/host_policy.h
   cores/key_policy.h
@@ -902,8 +962,12 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
 )
 
 tasty_add_header_checks(tasty_l3_base_types_header_checks LIB mister_cores_base_types HEADERS
+  cores/cheat_lookup.h
   cores/drive_act.h
+  cores/fact_files.h
   cores/load_choice.h
+  cores/load_notice.h
+  cores/servant_settled.h
   cores/progress.h
   cores/types.h
 )
@@ -970,7 +1034,6 @@ tasty_add_header_checks(tasty_l3_cd_header_checks LIB mister_cores_cd HEADERS
   cores/cd/cd_command_round.h
   cores/cd/cd_command_words.h
   cores/cd/cd_core.h
-  cores/cd/cd_dialect_facts.h
   cores/cd/cd_dialect_ports.h
   cores/cd/cd_cadence_gate.h
   cores/cd/cd_disc_slot.h
@@ -986,6 +1049,7 @@ tasty_add_header_checks(tasty_l3_cd_header_checks LIB mister_cores_cd HEADERS
   cores/cd/cd_tick_periods.h
   cores/cd/cd_wire_link.h
   cores/cd/cd_wire_port.h
+  cores/cd/lent_disc.h
   cores/cd/mount_answer.h
   cores/cd/megacd_ladder.h
   cores/cd/pcecd_ladder.h
@@ -1004,6 +1068,9 @@ tasty_add_header_checks(tasty_l3_cd_header_checks LIB mister_cores_cd HEADERS
   cores/cd/saturn_pending.h
   cores/cd/saturn_cue.h
   cores/cd/saturn_cdd_engine.h
+  cores/cd/saturn_disc_rules.h
+  cores/cd/saturn_game_id.h
+  cores/cd/saturn_ramcart.h
   cores/cd/cd_quirk_row.h
   cores/cd/saturn_ring.h
   cores/cd/saturn_seek.h
@@ -1019,6 +1086,7 @@ tasty_add_header_checks(tasty_l3_cd_header_checks LIB mister_cores_cd HEADERS
 )
 tasty_add_header_checks(tasty_l3_header_checks LIB mister_cores HEADERS
   cores/manifests/atari8.h
+  cores/cart_save_reader.h
   cores/generic_profile.h
   cores/servant_factories.h
   cores/generic_core.h
@@ -1045,6 +1113,7 @@ tasty_add_header_checks(tasty_l3_header_checks LIB mister_cores HEADERS
   cores/manifests/minimig.h
   cores/manifests/c64.h
   cores/manifests/zx81.h
+  cores/manifests/msx.h
   cores/manifests/amstrad.h
   cores/manifests/c128.h
 )
@@ -1103,7 +1172,10 @@ tasty_add_header_checks(tasty_cores_tas_header_checks LIB mister_cores_tas HEADE
   cores/tas/bk2_log.h
   cores/tas/bk2_text.h
   cores/tas/movie_archive.h
+  cores/tas/copier_header.h
   cores/tas/movie_codec.h
+  cores/tas/movie_codec_table.h
+  cores/tas/movie_line_max.h
   cores/tas/i_movie_format.h
   cores/tas/i_replay_core.h
   cores/tas/movie_command_mask.h

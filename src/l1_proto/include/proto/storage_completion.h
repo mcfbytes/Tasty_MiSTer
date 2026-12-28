@@ -10,6 +10,7 @@
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/media_access.h"
 #include "proto/track_shape.h"
 #include "proto/types.h"
 
@@ -37,7 +38,7 @@ struct StorageCompletion {
         Detach,
         kCount
     };
-    static constexpr std::size_t kStore = 16;
+    static constexpr std::size_t kStore = 24;
 
     enum : std::size_t { kStoreAlign = 8 };
 
@@ -78,6 +79,8 @@ struct StorageCompletion {
         static constexpr Kind kKind = Kind::Attach;
         FileSize size{};
         TrackShape track{};
+        MediaAccess access = MediaAccess::ReadWrite;
+        std::uint8_t pad_[7]{};
     };
 
     struct Detach {
@@ -95,11 +98,11 @@ struct StorageCompletion {
 static_assert(
     infra::MessageSum<StorageCompletion> && infra::alternatives_are_total<StorageCompletion>()
 );
-static_assert(sizeof(StorageCompletion) == 40 && alignof(StorageCompletion) == 8);
+static_assert(sizeof(StorageCompletion) == 48 && alignof(StorageCompletion) == 8);
 static_assert(
     sizeof(StorageCompletion::Attach) == StorageCompletion::kStore
         && alignof(StorageCompletion::Attach) == 8,
-    "an Attach's extent is one 64-bit FileSize, its track shape the other half"
+    "an Attach's extent is one 64-bit FileSize, then its track shape and its access"
 );
 
 }

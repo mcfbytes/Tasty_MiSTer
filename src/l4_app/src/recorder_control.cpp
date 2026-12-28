@@ -3,6 +3,7 @@
 
 #include <climits>
 #include <cstdlib>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "app/session_identity.h"
 #include "infra/xthread/diag_log.h"
 #include "os/file_create.h"
+#include "os/local_time.h"
 
 namespace mister::app {
 
@@ -36,11 +38,11 @@ capture::RecPath RecorderControl::resolve(
     std::string file;
     if (a.back() == '/' || is_dir(a)) {
         dir = a;
-        std::tm tm{};
-        (void)::localtime_r(&now, &tm);
-        char stamp[32];
-        (void)std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-        file = std::string(name.empty() ? "rec" : name) + "_" + stamp;
+        const os::ClockText stamp = os::clock_text(
+            os::local_at(now).value_or(std::tm{}),
+            os::ClockForm::DateDashTime
+        );
+        file = std::string(name.empty() ? "rec" : name) + "_" + stamp.c_str();
         file += capture::RecordingName::kSidecarSuffix;
     } else {
         const auto slash = a.rfind('/');

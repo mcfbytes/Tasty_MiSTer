@@ -12,7 +12,6 @@
 #include "infra/seat.h"
 #include "proto/types.h"
 #include "svc/disk_image.h"
-#include "svc/payload_window_image.h"
 
 namespace mister::svc {
 
@@ -31,10 +30,7 @@ public:
 
     static constexpr proto::FileOffset kPayload = proto::kFileStart + proto::FileSize{84};
 
-    [[nodiscard]] static Ex<std::unique_ptr<IDiskImage>> open(
-        std::unique_ptr<IDiskImage> file,
-        PayloadReach reach
-    );
+    [[nodiscard]] static Ex<std::unique_ptr<IDiskImage>> open(std::unique_ptr<IDiskImage> file);
 };
 
 }

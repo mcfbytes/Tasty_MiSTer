@@ -88,10 +88,10 @@ private:
     infra::Tally cleared_{};
     bool wrote_ = false;
     bool matched_ = false;
-    std::optional<Work> work_{};
+    std::unique_ptr<Work> work_{};
 };
 
-[[nodiscard]] IWindowJob* build_ram_save_job(JobArena& arena, const WindowJobOrder& order) noexcept;
+[[nodiscard]] std::unique_ptr<IWindowJob> build_ram_save_job(const WindowJobOrder& order) noexcept;
 
 extern const WindowJobBuild kRamSaveKind;
 

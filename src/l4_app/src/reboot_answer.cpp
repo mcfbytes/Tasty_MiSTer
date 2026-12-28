@@ -38,7 +38,7 @@ void RebootAnswer::answer_reboot(Host& host, const RebootCtx& cx) noexcept {
 void RebootAnswer::hold_reset_once_saved_(const RebootCtx& cx) {
     if (quiesce_.phase != RebootPhase::Quiescing || !cx.nvram.saves_drained())
         return;
-    cx.signals.set_core_reset(true);
+    cx.signals.set_core_reset(cx.wire, true);
     quiesce_.phase = RebootPhase::ResetHeld;
 }
 

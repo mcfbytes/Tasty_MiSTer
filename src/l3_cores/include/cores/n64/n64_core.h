@@ -39,7 +39,7 @@ class N64Core final : public Core,
 public:
     N64Core(const CoreProfile& p, const HostServices& h);
 
-    void service_cheat_tick() noexcept override;
+    void service_cheat_tick(proto::link::Wire& wire) noexcept override;
 
     static constexpr IoIndex kPifIndex = n64::kPifIndex;
     static constexpr IoIndex kRomIndex = n64::kRomIndex;
@@ -83,7 +83,7 @@ public:
     ) noexcept override;
 
 private:
-    [[nodiscard]] Ex<void> do_adopt(const CoreAdopt& a) override;
+    [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
     [[nodiscard]] Ex<void> do_reset() override;
 
     [[nodiscard]] ICheatSink& on_cheat_sink() noexcept override { return cheats_; }
@@ -99,11 +99,12 @@ private:
     }
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> facts,
-        std::string_view image
+        const FactFiles& files
     ) override;
 
     [[nodiscard]] infra::OptRef<ISaveChannel> on_save_channel() noexcept override {
@@ -124,13 +125,14 @@ private:
 
     [[nodiscard]] n64::Options options_() const noexcept;
 
-    void disable_cheats_() noexcept;
+    void disable_cheats_(proto::link::Wire& wire) noexcept;
 
     infra::OptRef<proto::link::CoreSession> session_{};
     bool turbo_core_ = false;
     FixedStr<8, StrFit::Clip> ext_{};
 
     n64dd::CoreDir core_dir_{};
+    FolderName former_dir_{};
     svc::Crc32 crc32_{};
     proto::FileSize bytes_sent_{};
     infra::Tally transfers_{};

@@ -7,12 +7,16 @@
 #include "svc/video/filter_set.h"
 
 #include <algorithm>
-#include <cstdio>
+#include <array>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "infra/ascii.h"
 #include "infra/byte_view.h"
+#include "infra/stock_scan.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
 #include "proto/link/link.h"
@@ -80,21 +84,18 @@ FilterParse parse_video_filter(std::string_view text) {
     bool is_adaptive = false;
     int scale = 2;
 
-    std::string buf(text);
-    buf.push_back('\0');
-    TextLines cursor{buf.data(), buf.data() + buf.size() - 1};
-    while (const char* line = cursor.next()) {
-        if (count == 0 && infra::ieq(line, "adaptive")) {
+    TextLines cursor{text};
+    while (const std::optional<std::string_view> line = cursor.next()) {
+        if (count == 0 && infra::ieq(*line, "adaptive")) {
             is_adaptive = true;
             continue;
         }
-        if (count == 0 && infra::ieq(line, "10bit")) {
+        if (count == 0 && infra::ieq(*line, "10bit")) {
             scale = 1;
             continue;
         }
-        int phase[4];
-        const int n = std::sscanf(line, "%d,%d,%d,%d", &phase[0], &phase[1], &phase[2], &phase[3]);
-        if (n == 4) {
+        std::array<std::int32_t, 4> phase{};
+        if (infra::stock_scan::scan_i32s(*line, ',', phase) == phase.size()) {
 
             if (count
                 >= (is_adaptive ? static_cast<int>(kFilterPhases) * 2
@@ -103,8 +104,9 @@ FilterParse parse_video_filter(std::string_view text) {
                 return parsed;
             }
             for (std::size_t k = 0; k < 4; ++k) {
+
                 phases[static_cast<std::size_t>(count)].t[k] = static_cast<std::int16_t>(
-                    phase[k] * scale
+                    std::int64_t{phase[k]} * scale
                 );
             }
             ++count;

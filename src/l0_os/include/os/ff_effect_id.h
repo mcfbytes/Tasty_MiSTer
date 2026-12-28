@@ -27,6 +27,12 @@ public:
         return e;
     }
 
+    [[nodiscard]] constexpr input_event stop_event() const noexcept {
+        input_event e = play_event();
+        e.value = 0;
+        return e;
+    }
+
     friend constexpr bool operator==(FfEffectId, FfEffectId) = default;
 
 private:

@@ -23,6 +23,9 @@ namespace mister::ui {
         case app::input::KeyIntent::KeepPicture:
         case app::input::KeyIntent::CancelPicture:
         case app::input::KeyIntent::HotkeyRepeat:
+        case app::input::KeyIntent::CoreF11:
+        case app::input::KeyIntent::MenuWithAlt:
+        case app::input::KeyIntent::MenuWithWin:
             break;
     }
     return std::nullopt;

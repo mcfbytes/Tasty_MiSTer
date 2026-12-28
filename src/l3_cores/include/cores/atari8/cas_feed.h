@@ -47,6 +47,14 @@ public:
 
         [[nodiscard]] std::vector<Pulse> take() noexcept;
 
+        [[nodiscard]] proto::FileOffset offset() const noexcept { return offset_; }
+
+        [[nodiscard]] proto::FileSize size() const noexcept {
+            return proto::FileSize::of(std::span(file_));
+        }
+
+        [[nodiscard]] bool turbo() const noexcept { return mode_ == TapeMode::Turbo; }
+
     private:
         enum class Chunk : std::uint8_t { Fuji, Baud, Data, Fsk, Pwms, Pwmc, Pwmd, Pwml, Other };
 
@@ -101,6 +109,11 @@ public:
         BitOrder pwm_bit_order_ = BitOrder::LsbFirst;
     };
 
+    struct Position {
+        proto::FileOffset at{};
+        proto::FileSize size{};
+    };
+
     enum class Step : std::uint8_t { Idle, Reset, Pulses, Keys, Motor, Drain, Pause };
 
     void begin_core() noexcept;
@@ -108,6 +121,12 @@ public:
     void mount(std::unique_ptr<svc::IFile> file, bool boot) noexcept;
 
     void unmount() noexcept;
+
+    [[nodiscard]] bool take_boot() noexcept;
+
+    [[nodiscard]] std::optional<Position> position() const noexcept;
+
+    [[nodiscard]] bool busy() const noexcept;
 
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes, NotBefore now) noexcept;
     void settled(const proto::MailboxResult& result, ActBytes bytes, NotBefore now) noexcept;
@@ -119,7 +138,7 @@ public:
     static constexpr std::chrono::milliseconds kFullRetry{1};
     static constexpr std::chrono::milliseconds kMotorPoll{5};
 
-    static constexpr std::chrono::microseconds kSlowPause{400'000};
+    static constexpr std::chrono::microseconds kSlowPause{1'750'000};
     static constexpr std::chrono::microseconds kPause{10'000};
 
     static constexpr proto::FileSize kMaxTapeBytes{std::uint64_t{8} << 20};
@@ -133,11 +152,12 @@ private:
     std::unique_ptr<svc::IFile> file_{};
     Step step_ = Step::Idle;
     bool boot_ = false;
+    bool boot_owed_ = false;
     bool open_ = false;
     After after_ = After::More;
     std::deque<Pulse> pending_{};
     NotBefore at_{};
-    std::chrono::microseconds pause_ = kPause;
+    bool slow_tape_ = false;
 };
 
 }

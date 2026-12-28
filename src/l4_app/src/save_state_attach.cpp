@@ -81,7 +81,7 @@ void SaveStateAttach::take_ask_(const Ask& ask) noexcept {
     ui_.held = ask.act;
     ui_.facts.live = false;
     const proto::SaveTarget target{
-        ask.core_name.view(),
+        ask.folder.view(),
         ask.rom_path.view(),
         ask.load_hint == cores::LoadHint::XmlManifest
     };
@@ -97,7 +97,8 @@ void SaveStateAttach::take_ask_(const Ask& ask) noexcept {
         return;
     }
     loan->decl = ask.decl;
-    loan->core_name = ask.core_name;
+    loan->folder = ask.folder;
+    loan->former = ask.former;
     loan->rom_path = ask.rom_path;
     loan->load_hint = ask.load_hint;
     loan->ok = false;
@@ -220,9 +221,10 @@ void SaveStateAttach::serve() noexcept {
             return;
         const PrimeOrder& order = *io_.job;
         const proto::SaveTarget target{
-            order.core_name.view(),
+            order.folder.view(),
             order.rom_path.view(),
-            order.load_hint == cores::LoadHint::XmlManifest
+            order.load_hint == cores::LoadHint::XmlManifest,
+            order.former.view()
         };
         if (auto begun = io_.primer.begin(env, target, order.decl, aperture_); !begun)
             finish_(false, begun.error());

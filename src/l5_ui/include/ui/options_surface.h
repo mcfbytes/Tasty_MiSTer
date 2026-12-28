@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
 #include "ui/option_host.h"
 #include "ui/status_view.h"
 #include "ui/transition.h"

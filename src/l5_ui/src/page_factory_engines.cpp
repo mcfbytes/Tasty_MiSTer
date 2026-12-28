@@ -41,8 +41,8 @@ constexpr HdEnginePickPlan::Spec kRulesPick{
     .none = "No controllers"
 };
 
-MapSources map_sources(const PageContext& ctx) {
-    return MapSources{.files = infra::OptRef<const svc::Vfs>{ctx.files}, .writes = ctx.writes};
+app::MapSources map_sources(const PageContext& ctx) {
+    return app::MapSources{.files = infra::OptRef<const svc::Vfs>{ctx.files}, .writes = ctx.writes};
 }
 
 }

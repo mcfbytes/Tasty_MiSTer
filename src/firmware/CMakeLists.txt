@@ -5,6 +5,7 @@ add_library(mister_fw_assembly STATIC
   board_parts.cpp
   board_reset.cpp
   boot_run.cpp
+  build_stamp.cpp
   capture_block.cpp
   census.cpp
   device_block.cpp
@@ -53,7 +54,23 @@ target_include_directories(mister_fw_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mister_fw_assembly
   PUBLIC mister_app mister_app_hd mister_app_recents mister_app_connect mister_app_api mister_cores_tas mister_cores mister_boards Threads::Threads
   PRIVATE tasty_options)
-target_link_libraries(mister_fw_assembly PUBLIC mister_app_base mister_app_capture mister_app_channels mister_app_display mister_app_input mister_app_launcher mister_app_pcm mister_app_replay mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_proto_link mister_reactor mister_svc mister_svc_connect mister_svc_disc mister_svc_input mister_svc_video)
+target_link_libraries(mister_fw_assembly PUBLIC mister_app_base mister_app_capture mister_app_carrier mister_app_channels mister_app_corebuild mister_app_display mister_app_input mister_app_launcher mister_app_pcm mister_app_replay mister_cores_base mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_proto_link mister_reactor mister_svc mister_svc_connect mister_svc_disc mister_svc_input mister_svc_video)
+
+set(_commit_h "${CMAKE_CURRENT_BINARY_DIR}/build_commit.h")
+set(_commit_cmd "${CMAKE_COMMAND}" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}" "-DOUT=${_commit_h}"
+    -P "${CMAKE_SOURCE_DIR}/cmake/build_commit.cmake")
+execute_process(COMMAND ${_commit_cmd})
+add_custom_target(tasty_build_commit COMMAND ${_commit_cmd} BYPRODUCTS "${_commit_h}" VERBATIM)
+add_dependencies(mister_fw_assembly tasty_build_commit)
+target_include_directories(mister_fw_assembly PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+set(_tasty_profile "host")
+if(CMAKE_CROSSCOMPILING)
+  set(_tasty_profile "cross")
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  string(APPEND _tasty_profile "-debug")
+endif()
+target_compile_definitions(mister_fw_assembly PRIVATE TASTY_BUILD_PROFILE="${_tasty_profile}")
 
 add_library(mister_fw_menu STATIC
   api_block.cpp
@@ -73,7 +90,7 @@ target_include_directories(mister_fw_menu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_menu
   PUBLIC mister_fw_assembly mister_ui
   PRIVATE tasty_options)
-target_link_libraries(mister_fw_menu PUBLIC mister_app mister_app_base mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_input mister_app_launcher mister_app_recents mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto_types mister_reactor mister_svc mister_svc_connect mister_svc_input)
+target_link_libraries(mister_fw_menu PUBLIC mister_app mister_app_base mister_app_carrier mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_input mister_app_launcher mister_app_recents mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto_types mister_reactor mister_svc mister_svc_connect mister_svc_input)
 target_compile_definitions(mister_fw_menu PRIVATE TASTY_VDATE="${TASTY_VDATE}")
 
 add_library(mister_fw_tasty STATIC
@@ -90,6 +107,7 @@ add_library(mister_fw_tasty STATIC
   tasty_record.cpp
   replay_mode.cpp
   tasty_registry.cpp
+  tasty_return_home.cpp
   tasty_say.cpp
   tasty_sentences.cpp
   tasty_session.cpp
@@ -97,13 +115,14 @@ add_library(mister_fw_tasty STATIC
   tasty_splash.cpp
   tasty_status_file.cpp
   tasty_stock_control.cpp
+  tasty_usage.cpp
   tasty_writeback.cpp
 )
 target_include_directories(mister_fw_tasty PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mister_fw_tasty
   PUBLIC mister_fw_assembly
   PRIVATE tasty_options)
-target_link_libraries(mister_fw_tasty PUBLIC mister_app mister_app_base mister_app_capture mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_launcher mister_app_recents mister_app_replay mister_cores mister_cores_tas mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_reactor mister_svc mister_svc_connect mister_svc_input mister_svc_video)
+target_link_libraries(mister_fw_tasty PUBLIC mister_app mister_app_base mister_app_capture mister_app_carrier mister_app_channels mister_app_connect mister_app_api mister_app_display mister_app_hd mister_app_launcher mister_app_recents mister_app_replay mister_cores mister_cores_base mister_cores_tas mister_hal mister_infra mister_infra_xthread mister_os mister_os_connect mister_proto mister_reactor mister_svc mister_svc_connect mister_svc_input mister_svc_video)
 target_compile_definitions(mister_fw_tasty PRIVATE TASTY_VDATE="${TASTY_VDATE}")
 
 if(NOT TASTY_SPLASH_PNG)

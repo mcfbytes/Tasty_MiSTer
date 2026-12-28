@@ -8,7 +8,6 @@
 #include <string>
 
 #include "app/slot_occupancy.h"
-#include "proto/conf_str.h"
 #include "proto/item_table.h"
 #include "ui/core_port.h"
 #include "ui/hd_list_page.h"

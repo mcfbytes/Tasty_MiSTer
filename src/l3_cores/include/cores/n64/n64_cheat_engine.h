@@ -52,6 +52,7 @@ public:
     static constexpr std::chrono::milliseconds kMaxLag{100};
 
     [[nodiscard]] Ex<void> apply(
+        proto::link::Wire&,
         std::span<const std::uint8_t> table,
         CheatUnit unit,
         proto::link::CheatFeed& feed
@@ -61,15 +62,9 @@ public:
 
     void rearm_boot_codes() noexcept;
 
-    [[nodiscard]] std::uint32_t count() const noexcept;
-    [[nodiscard]] infra::Tally applies() const noexcept;
-    [[nodiscard]] infra::Tally passes() const noexcept;
-    [[nodiscard]] infra::Tally code_writes() const noexcept;
-    [[nodiscard]] infra::Tally invalids() const noexcept;
-    [[nodiscard]] infra::Tally window_refusals() const noexcept;
-    [[nodiscard]] infra::Tally dropped_records() const noexcept;
-
 private:
+    friend struct CheatEngineTestAccess;
+
     enum class CodeOutcome : std::uint8_t { Done, Unfulfilled, Invalid };
 
     [[nodiscard]] CodeOutcome execute_(CheatCode& c, bool gs_pressed) noexcept;

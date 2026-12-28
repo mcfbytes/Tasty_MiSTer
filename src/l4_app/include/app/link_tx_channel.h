@@ -16,6 +16,7 @@
 #include "app/link_bytes.h"
 #include "app/link_tx_reader.h"
 #include "app/save_ref.h"
+#include "cores/fact_files.h"
 #include "infra/prelude.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
@@ -80,25 +81,35 @@ public:
 
     [[nodiscard]] Ex<void> push_load_facts(
         std::span<const std::uint8_t> facts,
-        std::string_view image
+        const cores::FactFiles& files,
+        proto::LinkOp::LoadFacts::Mount mount = proto::LinkOp::LoadFacts::Mount::AtClose
     ) {
         seat_assert<Producer>(ERR_SITE(), "LinkTxChannel::push_load_facts off the producer seat");
         if (tx_.size() >= proto::kLinkTxCapacity) {
             return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
         }
-        proto::FileId path{};
-        if (!image.empty()) {
-            auto id = intern_file_path(image, proto::FileSize{});
-            if (!id)
-                return std::unexpected(id.error());
-            path = *id;
+        const Ex<proto::FileId> path = stage_path_(files.image);
+        if (!path)
+            return std::unexpected(path.error());
+        const Ex<proto::FileId> second = stage_path_(files.save);
+        if (!second) {
+            unstage_(*path);
+            return std::unexpected(second.error());
         }
         const auto slab = bytes_.intern(facts);
         if (!slab) {
-            unstage_(path);
+            unstage_(*path);
+            unstage_(*second);
             return std::unexpected(slab.error());
         }
-        const bool pushed = push(proto::LinkOp::LoadFacts{.facts = *slab, .image = path});
+        const bool pushed = push(
+            proto::LinkOp::LoadFacts{
+                .facts = *slab,
+                .image = *path,
+                .save = *second,
+                .mount = mount
+            }
+        );
         if (!pushed)
             return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
         return {};
@@ -176,6 +187,12 @@ private:
             unstage_(save);
         file.save = proto::FileId{};
         return id;
+    }
+
+    [[nodiscard]] Ex<proto::FileId> stage_path_(std::string_view path) {
+        if (path.empty())
+            return proto::FileId{};
+        return intern_file_path(path, proto::FileSize{});
     }
 
     void unstage_(proto::FileId file) noexcept { files_.unstage_path(file); }

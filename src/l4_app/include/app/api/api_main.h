@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <utility>
-
 #include "app/api/api_host.h"
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
@@ -18,10 +16,10 @@ class ApiMain final : public xthread::SeatMain<ApiMain> {
     TASTY_SEAT_RESIDENT(Api);
 
 public:
-    ApiMain(ApiHost& host, xthread::ParkFds fds) noexcept
+    ApiMain(ApiHost& host, xthread::SeatParkFds<SeatTag::Api> fds) noexcept
         : host_(host),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_, host_.epoll().fd()) {}
 
     ApiMain(const ApiMain&) = delete;
@@ -30,8 +28,6 @@ public:
     ApiMain& operator=(ApiMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept { host_.serve(); }
 
@@ -52,7 +48,7 @@ public:
 private:
     ApiHost& host_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

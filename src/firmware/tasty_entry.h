@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 
+#include "argv_area.h"
 #include "tasty_runtime.h"
 
 namespace mister::fw {
@@ -11,12 +12,6 @@ namespace mister::fw {
 [[nodiscard]] std::optional<std::span<const char* const>> tasty_invocation(
     std::span<const char* const> argv
 ) noexcept;
-
-struct ArgvArea {
-    int argc;
-    char** argv;
-    char** env;
-};
 
 [[nodiscard]] int run_tasty(
     std::span<const char* const> argv,

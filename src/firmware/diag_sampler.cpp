@@ -25,6 +25,7 @@
 #include "infra/narrow_duration.h"
 #include "app/capture/frame_source.h"
 #include "app/input/input_pipeline.h"
+#include "app/input/pad_lights.h"
 #include "infra/prelude.h"
 #include "svc/disc/chd_prefetch.h"
 #include "svc/input/input_service_counts.h"
@@ -96,6 +97,7 @@ DiagSampler::DiagSampler(
       video_wire_(sources.video_wire),
       prelude_stats_(sources.prelude_stats),
       input_build_(services.input_build),
+      pad_lights_(services.pad_lights),
       input_(services.input_sample),
       prefetch_(services.prefetch),
       frames_(sources.device.frames),
@@ -248,6 +250,8 @@ void DiagSampler::sample(bool stopping) noexcept {
 
     if (input_build_)
         (void)input_build_->rebind_round();
+    if (pad_lights_)
+        pad_lights_->serve();
 
     shots_.drain();
 }
@@ -278,6 +282,8 @@ void DiagSampler::answer() noexcept {
     }
     if (input_build_)
         (void)input_build_->rebind_on_core();
+    if (pad_lights_)
+        pad_lights_->serve();
     shots_.drain();
 }
 
@@ -471,9 +477,7 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         | (g.keys_lost ? kLost : 0u);
     static_assert(svc::kMaxPlayers == 6);
     const svc::input::InputServiceCounts& isc = ips.service;
-    const auto [hash0, hash1, hash2, hash3, hash4, hash5] = svc::input::printed_hashes(
-        isc.slot_hash
-    );
+    const auto [hash0, hash1, hash2, hash3, hash4, hash5] = svc::input::printed_hashes(isc.hashes);
     const app::MglPumpStats ms = (mgl_stats_) ? mgl_stats_->sample().value : app::MglPumpStats{};
     const std::uint32_t mgl_row0 = mgl_row0_.get();
 

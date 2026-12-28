@@ -46,8 +46,7 @@ public:
         const IdeChannelRow& row,
         infra::OptRef<const svc::Vfs> vfs,
         std::span<const svc::DiskFormatRow> formats,
-        const IGeometryRule& geometry,
-        infra::OptRef<proto::link::IReplySource> replies = {}
+        const IGeometryRule& geometry
     ) noexcept;
 
     void configure(IdeDriveSelect drive, std::string_view path) noexcept;
@@ -58,17 +57,19 @@ public:
 
     [[nodiscard]] proto::DiskAct start(
         const proto::user_io::PollFrame& block,
-        std::span<std::byte, proto::kDiskActBytes> bytes
+        std::span<std::byte, proto::kDiskActBytes> bytes,
+        infra::OptRef<proto::link::IReplySource> replies = {}
     ) noexcept;
 
     [[nodiscard]] proto::DiskAct resume(
         std::span<std::byte, proto::kDiskActBytes> bytes,
-        infra::OptRef<IRemountAsk> ask = {}
+        infra::OptRef<IRemountAsk> ask = {},
+        infra::OptRef<proto::link::IReplySource> replies = {}
     ) noexcept;
 
     void release() noexcept;
 
-    [[nodiscard]] bool present(IdeDriveSelect drive) const noexcept;
+    void restore_volumes() noexcept;
 
     [[nodiscard]] infra::OptRef<AtapiDrive> playing_drive() noexcept;
 
@@ -83,6 +84,8 @@ public:
     [[nodiscard]] infra::Tally io_faults() const noexcept { return io_faults_; }
 
 private:
+    friend struct IdeChannelTestAccess;
+
     static constexpr proto::FileSize kSidecarBytes{4096};
 
     struct UnitState {

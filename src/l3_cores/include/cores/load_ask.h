@@ -21,6 +21,7 @@ struct LoadAsk {
     bool dongle = false;
 
     LoadChoice choice{};
+    bool picked_only = false;
 };
 
 }

@@ -57,11 +57,11 @@ public:
     bool holds_live_script() const override;
     bool bt_pairing_active() const override;
 
-    [[nodiscard]] RowCount rows_dropped() const noexcept;
-
     static constexpr RowCount kMaxRows = menu_mask_rows();
 
 private:
+    friend struct HdListPageTestAccess;
+
     struct PageRows {
         RowCount body{};
         RowCount pinned{};

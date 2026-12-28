@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/cores_entry.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 
@@ -8,6 +10,8 @@
 #include "app/ui_request_ring.h"
 #include "infra/opt_ref.h"
 #include "infra/path_parts.h"
+#include "infra/path_text.h"
+#include "svc/card_dirs.h"
 #include "ui/browse_source.h"
 #include "ui/browser_host.h"
 #include "ui/browser_launch.h"
@@ -24,6 +28,25 @@ std::string_view under_root(std::string_view path, std::string_view root) noexce
     if (path.size() > root.size() && path.starts_with(root) && path[root.size()] == '/')
         return path.substr(root.size() + 1);
     return infra::basename(path);
+}
+
+[[nodiscard]] std::string remembered_core(const IBrowseSource& storage) {
+    const std::optional<std::string> text = storage.read_text(
+        svc::card_rel({svc::kConfigDir, svc::kLoadedCoreFile}),
+        proto::FileSize{2 * (infra::kPathMax + 1)}
+    );
+    if (!text)
+        return {};
+    std::string_view rest{*text};
+    const auto line = [&rest] {
+        const std::size_t end = std::min(rest.find('\n'), rest.size());
+        const std::string_view head = rest.substr(0, end);
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+        return head;
+    };
+    const std::string_view rbf = line();
+    const std::string_view mra = line();
+    return std::string{mra.empty() ? rbf : mra};
 }
 
 }
@@ -45,10 +68,11 @@ Transition CoresEntry::open(PageContext& ctx, bool recents_first) {
         return Transition{};
     }
     BrowserSession::Request r;
-    if (ctx.ui_requests)
-        r.start_path = std::string{
-            under_root(ctx.ui_requests->last_core_path(), storage_->root_path())
-        };
+
+    std::string last{ctx.ui_requests ? ctx.ui_requests->last_core_path() : std::string_view{}};
+    if (last.empty() && ctx.menu.remember_last_core)
+        last = remembered_core(*storage_);
+    r.start_path = std::string{under_root(last, storage_->root_path())};
     r.extensions = "RBFMRAMGL";
     r.scan.cores_only = true;
     const app::recents::RecentsStore::ListId

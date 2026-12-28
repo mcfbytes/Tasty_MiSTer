@@ -91,6 +91,13 @@ void AkikoDrive::guest_reset_() noexcept {
     flush_owed_ = true;
 }
 
+void AkikoDrive::reload_after_a_reset_() noexcept {
+    if (save_load_ != SaveLoad::Unproven)
+        return;
+    save_load_ = SaveLoad::Owed;
+    reloading_ = true;
+}
+
 void AkikoDrive::init() noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
     guest_reset_();
@@ -102,8 +109,7 @@ void AkikoDrive::init() noexcept {
     pickup_ = {};
     prefetch_.invalidate();
 
-    if (save_load_ == SaveLoad::Unproven)
-        save_load_ = SaveLoad::Owed;
+    reload_after_a_reset_();
 }
 
 void AkikoDrive::forget() noexcept {
@@ -142,6 +148,9 @@ void AkikoDrive::bind(std::optional<CdDisc> disc, std::string_view path) noexcep
     const SavePath next = cd_save_path(CdSave::Cd32Nvram, path);
     if (next == save_path_)
         return;
+    if (unsaved_ && save_load_failed())
+        tally_.saves_blocked.add();
+    reloading_ = false;
 
     if (!store_to_ && !save_path_.empty())
         store_to_ = save_load_ == SaveLoad::Settled ? save_path_ : SavePath{};
@@ -174,8 +183,7 @@ void AkikoDrive::on_status(CdStatus status) noexcept {
     guest_reset_();
     read_again_at_ = {};
 
-    if (save_load_ == SaveLoad::Unproven)
-        save_load_ = SaveLoad::Owed;
+    reload_after_a_reset_();
 }
 
 void AkikoDrive::on_command(std::span<const std::byte> bytes) noexcept {
@@ -202,8 +210,12 @@ void AkikoDrive::on_sector_counter(akiko::SectorCounter counter) noexcept {
 void AkikoDrive::on_osd(bool shown) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
 
-    if (shown && !osd_was_shown_ && unsaved_ && !store_to_ && save_load_ == SaveLoad::Settled)
-        store_to_ = save_file_();
+    if (shown && !osd_was_shown_ && unsaved_ && !store_to_) {
+        if (save_load_ == SaveLoad::Settled)
+            store_to_ = save_file_();
+        else if (save_load_failed())
+            tally_.saves_blocked.add();
+    }
     osd_was_shown_ = shown;
 }
 
@@ -770,8 +782,10 @@ proto::DiskAct AkikoDrive::load_nvram_(
     const std::optional<std::vector<std::byte>> image = read_exact(vfs_, path, kNvramBytes);
     if (!image) {
 
-        if (!svc::read_bounded(vfs_, path, kNvramBytes + 1))
+        if (!svc::read_bounded(vfs_, path, kNvramBytes + 1)) {
             save_load_ = SaveLoad::Unproven;
+            tally_.save_load_failures.add();
+        }
         return {};
     }
     save_load_ = SaveLoad::Unproven;
@@ -797,8 +811,13 @@ void AkikoDrive::dumped_(std::span<const std::byte> image) noexcept {
                 verify_path_.view(),
                 kNvramBytes
             );
-            if (!expected || !std::ranges::equal(*expected, image))
+            if (!expected || !std::ranges::equal(*expected, image)) {
+
+                if (reloading_ || !counts_resets_)
+                    tally_.save_load_failures.add();
                 return;
+            }
+            reloading_ = false;
             save_load_ = SaveLoad::Settled;
             unsaved_ = false;
             return;
@@ -869,10 +888,14 @@ bool AkikoDrive::save_(std::string_view path, std::span<const std::byte> image) 
                 return x != std::byte{};
             });
         };
-        if (entries(image) == 0 && entries(*disk) > 0)
+        if (entries(image) == 0 && entries(*disk) > 0) {
+            tally_.save_erases_refused.add();
             return false;
+        }
     }
-    return writer_.replace_file(path, image).has_value();
+    const bool written = writer_.replace_file(path, image).has_value();
+    (written ? tally_.saves_written : tally_.save_failures).add();
+    return written;
 }
 
 }

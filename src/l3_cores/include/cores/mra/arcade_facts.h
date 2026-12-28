@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,8 +16,6 @@
 #include "svc/vfs.h"
 
 namespace mister::cores::mra {
-
-inline constexpr std::uint64_t kNvramCap = 1024u * 1024u;
 
 inline constexpr proto::WideIoIndex kDipIndex{254};
 

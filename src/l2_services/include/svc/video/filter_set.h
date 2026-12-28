@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "svc/video/filter_bank.h"
-#include "svc/video/filter_store.h"
+#include "svc/video/scaler_slot_mode.h"
 #include "svc/video/video_timing.h"
 
 namespace mister::svc::video {

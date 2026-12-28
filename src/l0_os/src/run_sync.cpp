@@ -72,15 +72,6 @@ struct ReapOutcome {
     }
 }
 
-std::vector<char*> to_argv(std::span<const char* const> argv) {
-    std::vector<char*> args;
-    args.reserve(argv.size() + 1);
-    for (const char* a : argv)
-        args.push_back(const_cast<char*>(a));
-    args.push_back(nullptr);
-    return args;
-}
-
 constexpr const char* kShell = "/bin/sh";
 
 bool never_started(const Error& e) noexcept {
@@ -162,7 +153,7 @@ SpawnOutcome spawn_child(const std::vector<char*>& args) {
     if (argv.empty())
         return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
 
-    std::vector<char*> args = to_argv(argv);
+    std::vector<char*> args = detail::terminated(argv);
 
     const SpawnOutcome sp = spawn_child(args);
     if (sp.state == SpawnOutcome::State::refused) {

@@ -9,6 +9,7 @@ add_library(mister_proto STATIC
   src/ps2_mouse.cpp
   src/ps2_wire.cpp
   src/rtc_image.cpp
+  src/rtc_image_at.cpp
   src/save_state_name.cpp
   src/stage_table.cpp
   src/types.cpp
@@ -55,6 +56,7 @@ add_library(mister_proto_link STATIC
   src/link/spi_block_poll.cpp
   src/link/spi_conf_str_decoder.cpp
   src/link/spi_fio_queue.cpp
+  src/link/wire.cpp
   src/link/spi_frame.cpp
   src/link/frame_route.cpp
   src/link/spi_identify_decoder.cpp
@@ -82,7 +84,6 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/late_answers.h
   proto/no_block_roles.h
   proto/conf_str.h
-  proto/file_slots.h
   proto/dir_entry_kind.h
   proto/op_bitmap.h
   proto/block_line.h
@@ -95,9 +96,6 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/conf_str_caps.h
   proto/frame_count.h
   proto/image_space.h
-  proto/item_rule.h
-  proto/item_table.h
-  proto/link_op.h
   proto/link_port.h
   proto/session_live.h
   proto/link_pad_encoder.h
@@ -113,10 +111,7 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/resident_window.h
   proto/fio_window.h
   proto/osd_focus.h
-  proto/save_trigger.h
   proto/session_terms.h
-  proto/standard_item.h
-  proto/stick_side.h
   proto/storage_channel.h
   proto/storage_completion.h
   proto/storage_completion_dispatch.h
@@ -125,8 +120,7 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/wire_word.h
   proto/fio_opcodes.h
   proto/osd_opcodes.h
-  proto/reset_fence.h
-  proto/rtc_image.h
+  proto/rtc_image_at.h
   proto/user_io/poll_params.h
   proto/pad_word.h
   proto/save_slot_rule.h
@@ -151,14 +145,25 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/image_bracket.h
   proto/image_sink.h
   proto/image_source.h
+  proto/media_access.h
   proto/track_shape.h
   proto/irq_binding.h
   proto/item.h
   proto/item_probe.h
+  proto/item_rule.h
+  proto/item_table.h
+  proto/mgl_option.h
+  proto/file_slots.h
+  proto/save_trigger.h
+  proto/standard_item.h
   proto/text_span.h
   proto/link_event.h
+  proto/link_op.h
   proto/link_router.h
+  proto/rtc_image.h
+  proto/stick_side.h
   proto/save_kind.h
+  proto/ram_cart.h
   proto/joy_bits.h
   proto/info_window.h
   proto/osd_target.h
@@ -202,6 +207,7 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/save_stage_types.h
   proto/stage_key.h
   proto/standard_item_row.h
+  proto/standard_place.h
   proto/state_slot.h
   proto/status_bit.h
   proto/status_edit.h
@@ -228,11 +234,13 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/user_io/head_lengths.h
   proto/user_io/poll_shape.h
   proto/user_io/rumble_motors.h
+  proto/user_io/wheel_forces.h
   proto/frame_drops.h
   proto/mailbox_words.h
   proto/osd_rotation.h
   proto/save_target.h
   proto/user_io/declared_select.h
+  proto/pad_directive.h
   proto/pad_masks.h
 )
 tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEADERS
@@ -292,6 +300,8 @@ tasty_add_header_checks(tasty_proto_link_header_checks LIB mister_proto_link HEA
   proto/link/fio_open.h
   proto/link/fio_bracket_words.h
   proto/link/spi_image_sink.h
+  proto/link/link_line.h
+  proto/link/wire.h
   proto/link/spi_identify_decoder.h
   proto/link/spi_osd_mask_decoder.h
   proto/link/spi_ps2_decoder.h

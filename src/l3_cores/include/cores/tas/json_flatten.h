@@ -18,6 +18,8 @@ struct JsonCap {
     }
 };
 
+inline constexpr std::size_t kJsonDepth = 8;
+
 [[nodiscard]] Ex<std::string> flatten_json(
     std::string_view json,
     std::string_view prefix,

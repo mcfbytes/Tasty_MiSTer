@@ -150,6 +150,7 @@ protected:
     [[nodiscard]] proto::ActKey next_gen() noexcept { return host_.next_act(); }
 
     const CoreProfile& profile_;
+    const CoreFolders folders_;
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
     ILadderHost& host_;
@@ -181,7 +182,10 @@ private:
     os::Deadline mount_due_{os::Deadline::immediate()};
     bool bit0_asserted_ = false;
 
-    [[nodiscard]] Ex<std::string> save_root_();
+    [[nodiscard]] Ex<std::string> save_in_folder_(
+        std::string_view leaf,
+        std::span<const std::string_view> disc_words
+    );
 
     [[nodiscard]] bool finish_acts_();
 

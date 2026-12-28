@@ -36,32 +36,32 @@ Ex<LoadPlan> Atari8Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
     planned_.reset();
     first_cart_.reset();
     choices_.clear();
+    refusal_ = PlanRefusal::Plain;
     LoadPlan plan{};
     plan.count = 1;
     const std::optional<CartSlot> slot = cart_slot_of(machine_, ask.index.io());
     if (!slot)
         return plan;
+    refusal_ = PlanRefusal::UnsupportedCartridge;
     if (*slot == CartSlot::Second && memo_.first_cart > kStackableFirstCart)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     form_ = cart_form_of(ask.index);
-    std::vector<std::uint8_t> head = (form_ == CartForm::Car ? kCarHeadBytes : kRawHeadBytes)
-                                         .min(ask.size)
-                                         .zeroed<std::vector<std::uint8_t>>();
     auto file = vfs_.open(ask.path, svc::OpenMode::Read);
     if (!file)
         return std::unexpected(file.error());
-    if (auto r = (*file)->read_exact_at(proto::kFileStart, std::as_writable_bytes(std::span(head)));
-        !r)
-        return std::unexpected(r.error());
-    const CartMatches matches = match_carts(cart_table(machine_), form_, head, ask.size);
-    const auto match = matches.pick(ask.choice);
+    const Ex<CartMatches> matches = match_file(**file, ask.size, cart_table(machine_), form_);
+    if (!matches)
+        return std::unexpected(matches.error());
+    const auto match = matches->pick(ask.choice);
     if (!match) {
         if (match.error().code == Errc::choice_needed) {
-            for (const CartMatch& m : matches.all())
+            refusal_ = PlanRefusal::Plain;
+            for (const CartMatch& m : matches->all())
                 choices_.push_back(m.label);
         }
         return std::unexpected(match.error());
     }
+    refusal_ = PlanRefusal::Plain;
     planned_ = *match;
     if (*slot == CartSlot::First && machine_ == Atari8Machine::Computer)
         first_cart_ = image_bytes(*match, form_, ask.size);
@@ -96,6 +96,11 @@ LoadChoiceList Atari8Loader::choices() const noexcept {
     if (choices_.empty())
         return {};
     return LoadChoiceList{.title = kChoiceTitle, .labels = choices_};
+}
+
+PlanRefusal Atari8Loader::refusal() const noexcept {
+    TASTY_SEAT_BODY(Atari8Loader);
+    return refusal_;
 }
 
 std::span<const std::uint8_t> Atari8Loader::facts() const noexcept {

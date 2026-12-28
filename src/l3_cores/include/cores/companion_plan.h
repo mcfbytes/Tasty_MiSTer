@@ -2,7 +2,7 @@
 #pragma once
 
 #include <optional>
-#include <string_view>
+#include <string>
 
 #include "cores/transfer_row.h"
 #include "proto/mailbox_act.h"
@@ -18,7 +18,7 @@ struct CompanionPlan {
         TransferRow row{};
     };
 
-    std::string_view stem{};
+    std::string stem{};
     bool present = false;
     std::optional<Load> load{};
     proto::MailboxWords after{};

@@ -7,7 +7,7 @@
 #include "ui/advanced_doc.h"
 #include "ui/gun_cal_doc.h"
 #include "ui/kbd_remap_doc.h"
-#include "ui/map_sources.h"
+#include "app/map_sources.h"
 
 namespace mister::app::input {
 struct CaptureHit;

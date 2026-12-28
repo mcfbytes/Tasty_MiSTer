@@ -19,8 +19,7 @@ constexpr std::array<IdeDriveSelect, 2> kDrives{IdeDriveSelect::Master, IdeDrive
 IdeChannelPair::IdeChannelPair(
     const std::optional<IdeBus>& bus,
     infra::OptRef<const svc::Vfs> vfs,
-    std::span<const svc::DiskFormatRow> formats,
-    infra::OptRef<proto::link::IReplySource> replies
+    std::span<const svc::DiskFormatRow> formats
 ) noexcept {
     if (!bus)
         return;
@@ -29,7 +28,7 @@ IdeChannelPair::IdeChannelPair(
         const infra::OptRef<const IdeChannelRow> row = at.row_in(bus->channels);
         if (!row)
             break;
-        channels_[at].emplace(*row, vfs, formats, bus->geometry, replies);
+        channels_[at].emplace(*row, vfs, formats, bus->geometry);
     }
 }
 
@@ -61,6 +60,13 @@ void IdeChannelPair::release() noexcept {
     for (std::optional<IdeChannel>& channel : channels_)
         if (channel)
             channel->release();
+}
+
+void IdeChannelPair::restore_volumes() noexcept {
+    TASTY_SEAT_BODY(IdeChannelPair);
+    for (std::optional<IdeChannel>& channel : channels_)
+        if (channel)
+            channel->restore_volumes();
 }
 
 }

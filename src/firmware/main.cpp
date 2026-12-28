@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <span>
 
+#include "build_stamp.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "instance_lock.h"
@@ -20,6 +21,7 @@ int main(int argc, char* argv[]) {
     const auto lock = mister::fw::InstanceLock::claim(mister::fw::InstanceLock::kPath);
     if (!lock)
         return 1;
+    mister::fw::print_build_line();
     mister::fw::MenuMode mode{argc, argv};
     mister::fw::ProcessStandup standup{mode};
     return standup.run();

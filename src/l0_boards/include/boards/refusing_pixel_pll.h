@@ -20,6 +20,7 @@ public:
     [[nodiscard]] hal::PixelClockMhz held_scanrate_clock(
         const hal::ScanrateClocks& clocks
     ) const noexcept override;
+    [[nodiscard]] hal::TrimRoom trim_room(hal::PixelClockMhz target) const noexcept override;
 };
 
 }

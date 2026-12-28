@@ -5,6 +5,7 @@
 #include <array>
 #include <ranges>
 
+#include "cores/minimig/drive_count.h"
 #include "cores/minimig/floppy_poll.h"
 #include "infra/endian.h"
 #include "infra/prelude.h"
@@ -74,6 +75,9 @@ struct FloppyRequest {
         } else {
             return std::nullopt;
         }
+
+        if (DriveCount::of_request(head) == DriveCount{})
+            return std::nullopt;
         r.drive = proto::DiskUnit{
             std::to_integer<std::uint8_t>((std::byte{head.high_byte()} >> kDriveShift) & kDriveMask)
         };
@@ -129,9 +133,7 @@ MountState FloppyServant::bind(proto::DiskUnit unit, std::string_view path) noex
         return MountState::Done;
     if (!vfs_ || !card_)
         return MountState::Failed;
-    auto img = svc::open_disk_image(*card_, path, formats_);
-    if (!img)
-        img = svc::open_disk_image(*vfs_, path, formats_, svc::OpenMode::Read);
+    auto img = svc::open_disk_image_as_permitted(*vfs_, *card_, path, formats_);
     if (!img)
         return MountState::Failed;
     drive.image = std::move(*img);
@@ -143,6 +145,14 @@ bool FloppyServant::read_only(proto::DiskUnit unit) const noexcept {
     TASTY_SEAT_BODY(FloppyServant);
     const auto drive = drives_.find(unit);
     return drive && drive->image && !drive->image->writable();
+}
+
+ServantNotice FloppyServant::take_notice() noexcept {
+    TASTY_SEAT_BODY(FloppyServant);
+    if (capture_.errors() == errors_told_)
+        return ServantNotice::None;
+    errors_told_ = capture_.errors();
+    return ServantNotice::WriteError;
 }
 
 void FloppyServant::release() noexcept {

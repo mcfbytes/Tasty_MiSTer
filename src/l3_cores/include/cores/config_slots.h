@@ -11,13 +11,17 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::cores {
 
 class IConfigSlots {
 public:
     virtual ~IConfigSlots() = default;
 
-    [[nodiscard]] virtual Ex<void> apply(ConfigBlob value) = 0;
+    [[nodiscard]] virtual Ex<void> apply(proto::link::Wire& wire, ConfigBlob value) = 0;
 
     [[nodiscard]] virtual std::span<const std::byte> value(
         std::span<std::byte> dst

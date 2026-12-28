@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "cores/core_folders.h"
 #include "infra/prelude.h"
 
 namespace mister::cores {
@@ -31,6 +32,14 @@ namespace mister::cores {
         }
     }
     return {};
+}
+
+CoreFolders CoreFolders::of_row(const CoreProfile& profile) noexcept {
+    return of({.own = profile.name}, profile.home_dir);
+}
+
+CoreFolders CoreFolders::or_of(const CoreProfile& profile) const noexcept {
+    return save.empty() ? of_row(profile) : *this;
 }
 
 }

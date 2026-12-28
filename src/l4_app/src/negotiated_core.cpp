@@ -7,11 +7,12 @@
 #include "app/cheat_catalog_pack.h"
 #include "app/config_rel.h"
 #include "app/stream_io.h"
+#include "cores/cart_save_reader.h"
 #include "cores/cheat_records.h"
 #include "cores/core_profile.h"
-#include "cores/ines_header.h"
 #include "cores/manifest_doc_role.h"
 #include "cores/registry.h"
+#include "proto/mgl_option.h"
 #include "infra/byte_view.h"
 
 namespace mister::app {
@@ -25,10 +26,23 @@ proto::TxSlabId NegotiatedCore::key_names(
 
     remembered_stem_ = RememberedStem::of(name, pending_facts_);
     elect_defmra_(cs.default_manifest(), pending);
-    const proto::TxSlabId cfg = intern_saved_cfg_(effective_name(name, pending_facts_));
+    const proto::TxSlabId cfg = intern_saved_cfg_(
+        effective_name(name, pending_facts_),
+        cs,
+        pending
+    );
 
     (void)saved_cfg_stem_.assign(effective_name(name, pending_facts_));
+    name_folders_(
+        {.own = name,
+         .moved = pending_facts_.setname_same_dir ? std::string_view{}
+                                                  : pending_facts_.setname.view()}
+    );
     return cfg;
+}
+
+void NegotiatedCore::name_folders_(const cores::CoreFolders::Names& names) noexcept {
+    folders_ = cores::CoreFolders::of(names, cores::profile_for(names.own).home_dir);
 }
 
 void NegotiatedCore::latch_mra_facts(const UiRequest::LoadCore& pending) {
@@ -57,7 +71,7 @@ void NegotiatedCore::forget() noexcept {
 
     conf_str_.reset();
     save_probe_.reset();
-    battery_cart_ = false;
+    cart_save_ = cores::CartSave::Unsaid;
     pending_ram_image_ = {};
     core_live_ = false;
 }
@@ -67,23 +81,25 @@ bool NegotiatedCore::save_probe_usable(proto::OsdMask m) const noexcept {
     if (!save_probe_)
         return false;
     const cores::SaveProbeRow& row = save_probe_->row;
-    if (row.self_gated || conf_str_->save_trigger_usable(save_probe_->trigger, m))
+    if (row.self_gated)
+        return true;
+    if (cart_save_ == cores::CartSave::WorkRam)
+        return false;
+    if (conf_str_->save_trigger_usable(save_probe_->trigger, m))
         return true;
 
-    if (row.ines_cart && !battery_cart_)
+    if (!row.hidden_usable(cart_save_))
         return false;
     return conf_str_->save_trigger_usable(save_probe_->trigger, m.without(row.own_autosave));
 }
 
 void NegotiatedCore::note_saved_content(std::string_view path) {
     TASTY_SEAT_BODY(NegotiatedCore);
-    if (!save_probe_ || !save_probe_->row.ines_cart)
+    if (!save_probe_ || save_probe_->row.cart == cores::CartHeader::None)
         return;
-    cores::InesHeader head{};
     const auto file = vfs_.open(path, svc::OpenMode::Read);
-    battery_cart_ = file
-        && (*file)->read_exact_at(proto::FileOffset{}, std::as_writable_bytes(std::span{&head, 1}))
-        && head.battery_cart();
+    cart_save_ = file ? cores::read_cart_save(save_probe_->row.cart, **file)
+                      : cores::CartSave::Unsaid;
 }
 
 void NegotiatedCore::note_build(std::string_view built_from) {
@@ -178,19 +194,52 @@ void NegotiatedCore::elect_defmra_(std::string_view text, const UiRequest::LoadC
     intern_manifest_(rel);
 }
 
-proto::TxSlabId NegotiatedCore::intern_saved_cfg_(std::string_view core_name) {
+proto::TxSlabId NegotiatedCore::intern_saved_cfg_(
+    std::string_view core_name,
+    const proto::ConfStr& cs,
+    const UiRequest::LoadCore& pending
+) {
     saved_status_ = {};
     const auto rel = core_cfg_rel(core_name);
     if (!rel)
         return {};
-    const auto image = read_exact<sizeof(proto::StatusWord::Bytes)>(vfs_, rel->view());
-    if (!image)
+    auto image = read_exact<sizeof(proto::StatusWord::Bytes)>(vfs_, rel->view());
+    const bool found = image.has_value();
+    if (!found)
+        image.emplace();
+    const bool edited = apply_mgl_options_(cs, pending, found, *image);
+    if (!found && !edited)
         return {};
     const auto id = inbox_.intern(std::span<const std::uint8_t>(*image));
     if (!id)
         return {};
     saved_status_ = proto::StatusWord::from_bytes(*image);
     return *id;
+}
+
+bool NegotiatedCore::apply_mgl_options_(
+    const proto::ConfStr& cs,
+    const UiRequest::LoadCore& pending,
+    bool found,
+    proto::StatusWord::Bytes& image
+) const {
+    if (pending.options.none() || pending.options != mgl_options_.id)
+        return false;
+    const proto::ItemTable table = cs.item_table();
+    proto::StatusWord word = proto::StatusWord::from_bytes(image);
+    bool edited = false;
+    mgl_options_.list.for_each([&](const proto::MglOptionText& option) {
+        if (option.only_default && found)
+            return;
+        const auto edit = proto::place_mgl_option(table, option);
+        if (!edit)
+            return;
+        word = edit->over(word);
+        edited = true;
+    });
+    if (edited)
+        image = word.to_le_bytes();
+    return edited;
 }
 
 }

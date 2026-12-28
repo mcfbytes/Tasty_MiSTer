@@ -7,7 +7,6 @@
 #include <string_view>
 
 #include "svc/xml_attr.h"
-#include "svc/xml_scan.h"
 #include "svc/xml_tag.h"
 #include "svc/xml_token.h"
 

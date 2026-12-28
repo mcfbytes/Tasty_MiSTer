@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -13,9 +12,11 @@
 #include <vector>
 
 #include "infra/byte_count.h"
+#include "infra/index_set.h"
 #include "infra/indexed_array.h"
 #include "infra/span_cut.h"
 #include "svc/six_and_two.h"
+#include "svc/woz_bits.h"
 #include "svc/woz_format.h"
 
 namespace mister::svc {
@@ -58,7 +59,7 @@ struct Sector35 {
 
     [[nodiscard]] static constexpr std::optional<Sector35> of_six(std::byte disk) noexcept {
         const std::optional<std::byte> six = six_of_disk_byte(disk);
-        if (!six)
+        if (!six || std::to_integer<std::size_t>(*six) >= kMaxSectors)
             return std::nullopt;
         return Sector35{std::to_integer<std::uint8_t>(*six)};
     }
@@ -189,8 +190,11 @@ constexpr std::size_t kFieldBytes = 699;
 struct DataField35 {
 
     static constexpr std::size_t kChecksumSixes = 4;
+    static constexpr std::size_t kDiskBytes = kFieldBytes + kChecksumSixes;
 
-    std::array<std::byte, kFieldBytes + kChecksumSixes> v{};
+    std::array<std::byte, kDiskBytes> v{};
+
+    [[nodiscard]] Bytes disk_bytes() const noexcept { return v; }
 
     [[nodiscard]] static DataField35 encode(std::span<const std::byte> block) noexcept {
         constexpr std::size_t kThird = 2;
@@ -219,7 +223,7 @@ struct DataField35 {
     }
 
     [[nodiscard]] static std::optional<std::array<std::byte, 512>> decode(
-        std::span<const std::byte, kFieldBytes> gcr
+        std::span<const std::byte, kDiskBytes> gcr
     ) noexcept {
         constexpr std::size_t kThird = 2;
         Checksum35 checksum{};
@@ -254,6 +258,10 @@ struct DataField35 {
                 break;
             data[di++] = group[kThird];
         }
+        const std::array<std::byte, kChecksumSixes> closing = checksum.sixes();
+        for (std::size_t i = 0; i < closing.size(); ++i)
+            if (gcr[kFieldBytes + i] != disk_byte_of_six(closing[i]))
+                return std::nullopt;
         std::array<std::byte, 512> out{};
         for (std::size_t i = 0; i < out.size(); ++i)
             out[i] = std::byte{data[kTagBytes + i]};
@@ -407,76 +415,9 @@ private:
     };
 };
 
-struct SyncRun {
-    std::uint16_t v = 0;
-
-    [[nodiscard]] static constexpr SyncRun filling(infra::ByteCount gap) noexcept {
-        constexpr std::size_t kByteBits = CHAR_BIT;
-        constexpr std::size_t kSyncBits = 10;
-        return SyncRun{static_cast<std::uint16_t>(gap * kByteBits / infra::ByteCount{kSyncBits})};
-    }
-
-    [[nodiscard]] constexpr SyncRun next() const noexcept {
-        return SyncRun{static_cast<std::uint16_t>(v + 1u)};
-    }
-
-    friend constexpr bool operator==(SyncRun, SyncRun) = default;
-    friend constexpr auto operator<=>(SyncRun, SyncRun) = default;
-};
-
-inline constexpr SyncRun kGap1 = SyncRun::filling(infra::ByteCount{500});
-inline constexpr SyncRun kGap3 = SyncRun::filling(infra::ByteCount{53});
-inline constexpr SyncRun kAddress{4};
-
-inline constexpr std::byte kSyncByte{0xFF};
-
-class BitWriter {
-public:
-    explicit BitWriter(Out buf) noexcept : buf_(buf) {}
-
-    void put(std::byte byte) noexcept {
-        for (unsigned i = CHAR_BIT; i-- > 0;)
-            bit_((std::to_integer<unsigned>(byte) >> i & 1u) != 0u);
-    }
-
-    void put(Bytes bytes) noexcept {
-        for (const std::byte byte : bytes)
-            put(byte);
-    }
-
-    void put(const DataField35& field) noexcept {
-        for (const std::byte byte : field.v)
-            put(byte);
-    }
-
-    void put_six(std::byte six) noexcept { put(disk_byte_of_six(six)); }
-
-    void sync(SyncRun run) noexcept {
-        for (SyncRun i{}; i < run; i = i.next()) {
-            bit_(false);
-            bit_(false);
-            put(kSyncByte);
-        }
-    }
-
-    [[nodiscard]] woz::BitCount count() const noexcept { return cursor_; }
-
-private:
-    void bit_(bool set) noexcept {
-        const infra::ByteOffset at = cursor_.byte_at();
-        if (infra::affine::in_bounds(infra::ByteCount{buf_.size()}, at)) {
-            if (set) {
-                infra::at_index(buf_, at) |= cursor_.mask();
-            } else {
-                infra::at_index(buf_, at) &= ~cursor_.mask();
-            }
-        }
-        cursor_ = cursor_ + woz::BitCount{1};
-    }
-
-    Out buf_;
-    woz::BitCount cursor_{};
-};
+constexpr woz::SyncRun kGap1 = woz::SyncRun::filling(infra::ByteCount{500});
+constexpr woz::SyncRun kGap3 = woz::SyncRun::filling(infra::ByteCount{53});
+constexpr woz::SyncRun kAddress{4};
 
 constexpr std::array<std::byte, 3> kAddressMark{std::byte{0xD5}, std::byte{0xAA}, std::byte{0x96}};
 constexpr std::array<std::byte, 3> kDataMark{std::byte{0xD5}, std::byte{0xAA}, std::byte{0xAD}};
@@ -484,15 +425,15 @@ constexpr std::array<std::byte, 2> kFieldEnd{std::byte{0xDE}, std::byte{0xAA}};
 
 constexpr std::byte kFormat{0x22};
 
-void encode_track(BitWriter& w, Track35 nt, Bytes disk) noexcept {
+void encode_track(woz::BitWriter& w, Track35 nt, Bytes disk) noexcept {
     const std::span<const Sector35> order = nt.sector_order();
     const std::byte track_six = nt.track_six();
     const std::byte side_six = nt.side_six();
     const proto::Lba base = nt.first_block();
-    w.put(kSyncByte);
+    w.put(woz::kSyncByte);
     w.sync(kGap1);
     for (const Sector35 lsec : order) {
-        w.put(kSyncByte);
+        w.put(woz::kSyncByte);
         w.put(kAddressMark);
         w.put_six(track_six);
         w.put_six(lsec.six());
@@ -500,118 +441,73 @@ void encode_track(BitWriter& w, Track35 nt, Bytes disk) noexcept {
         w.put_six(kFormat);
         w.put_six(track_six ^ lsec.six() ^ side_six ^ kFormat);
         w.put(kFieldEnd);
-        w.put(kSyncByte);
+        w.put(woz::kSyncByte);
         w.sync(kAddress);
-        w.put(kSyncByte);
+        w.put(woz::kSyncByte);
         w.put(kDataMark);
         w.put_six(lsec.six());
-        w.put(DataField35::encode(block_in(disk, base + lsec.before())));
+        const DataField35 field = DataField35::encode(block_in(disk, base + lsec.before()));
+        w.put(field.disk_bytes());
         w.put(kFieldEnd);
         if (lsec != order.back()) {
-            w.put(kSyncByte);
-            w.put(kSyncByte);
-            w.put(kSyncByte);
+            w.put(woz::kSyncByte);
+            w.put(woz::kSyncByte);
+            w.put(woz::kSyncByte);
             w.sync(kGap3);
         }
     }
 }
 
-struct ReadLatch {
-    std::uint8_t v = 0;
+using BlockSet = infra::IndexSet<Sector35, kMaxSectors, std::uint16_t>;
 
-    [[nodiscard]] constexpr ReadLatch shifted_in(bool bit) const noexcept {
-        return ReadLatch{static_cast<std::uint8_t>((v << 1) | (bit ? 1u : 0u))};
-    }
-
-    [[nodiscard]] constexpr bool full() const noexcept {
-        constexpr std::uint8_t kLatched = 0x80;
-        return (v & kLatched) != 0;
-    }
-
-    [[nodiscard]] constexpr std::byte byte() const noexcept { return std::byte{v}; }
-};
-
-[[nodiscard]] infra::ByteCount frame_track(Bytes bits, woz::BitCount bit_count, Out out) noexcept {
-    std::size_t n = 0;
-    ReadLatch latch{};
-    for (woz::BitCount i{}; i < bit_count; i = i + woz::BitCount{1}) {
-        if (!infra::affine::in_bounds(infra::ByteCount{bits.size()}, i.byte_at()))
+[[nodiscard]] BlockSet lay_blocks(Bytes framed, Track35 track, Out blocks) noexcept {
+    BlockSet kept{};
+    const auto past_mark = [](Bytes window) {
+        const auto mark = std::ranges::search(window, kDataMark);
+        return Bytes{mark.end(), window.end()};
+    };
+    for (Bytes rest = past_mark(framed); !rest.empty(); rest = past_mark(rest)) {
+        const std::optional<Sector35> sector = Sector35::of_six(rest.front());
+        const Bytes field = rest.subspan(1);
+        if (field.size() < DataField35::kDiskBytes)
             break;
-        latch = latch.shifted_in(i.bit_in(bits));
-        if (latch.full()) {
-            if (n < out.size())
-                out[n++] = latch.byte();
-            latch = ReadLatch{};
-        }
-    }
-    return infra::ByteCount{n};
-}
-
-struct DecodedTrack {
-    proto::Lba base{};
-    proto::BlockCount blocks{};
-    proto::BlockCount got{};
-};
-
-[[nodiscard]] std::optional<DecodedTrack> decode_track(Bytes woz, Track35 nt, Out disk) noexcept {
-    const std::optional<Bytes> trks = woz::find_chunk(woz, woz::kTrks);
-    if (!trks)
-        return std::nullopt;
-    const std::optional<woz::TrackEntry> e = woz::track_entry(*trks, nt.slot());
-    if (!e || e->blocks == proto::BlockCount{} || e->bits.empty())
-        return std::nullopt;
-    const proto::FileOffset start = woz::kBlock.position_of(e->start);
-    if (start + woz::kBlock.bytes_of(e->blocks) > proto::kFileStart + proto::FileSize::of(woz))
-        return std::nullopt;
-    constexpr std::size_t kFramed = 20 * 1024;
-    std::array<std::byte, kFramed> bytes{};
-    const infra::ByteCount framed = frame_track(
-        from(woz, start - proto::kFileStart),
-        e->bits,
-        bytes
-    );
-    const Bytes framed_bytes = first(Bytes{bytes}, framed);
-    DecodedTrack d{.base = nt.first_block(), .blocks = nt.sectors()};
-    for (std::size_t i = 0; i + kDataMark.size() < framed_bytes.size() && d.got < d.blocks;) {
-        if (!std::ranges::equal(framed_bytes.subspan(i, kDataMark.size()), kDataMark)) {
-            ++i;
+        if (!sector || sector->before() >= track.sectors())
             continue;
-        }
-        const std::size_t field = i + kDataMark.size() + 1;
-        if (field + kFieldBytes > framed_bytes.size())
-            break;
-        const std::optional<Sector35> lsec = Sector35::of_six(framed_bytes[i + kDataMark.size()]);
-        if (lsec && lsec->before() < d.blocks) {
-            if (const auto block = DataField35::decode(
-                    framed_bytes.subspan(field).first<kFieldBytes>()
-                )) {
-                const proto::Lba at = d.base + lsec->before();
-                std::ranges::copy(
-                    *block,
-                    from(disk, woz::kBlock.position_of(at) - proto::kFileStart).begin()
-                );
-                d.got += proto::BlockCount{1};
-            }
-        }
-        i = field + kFieldBytes;
+        const std::optional<std::array<std::byte, 512>> block = DataField35::decode(
+            field.first<DataField35::kDiskBytes>()
+        );
+
+        if (!block)
+            continue;
+        rest = field.subspan(DataField35::kDiskBytes);
+        if (kept.contains(*sector))
+            continue;
+        std::ranges::copy(*block, from(blocks, woz::kBlock.bytes_of(sector->before())).begin());
+        kept = kept.with(*sector);
     }
-    return d;
+    return kept;
 }
 
-constexpr woz::InfoFields kInfoFields{
-    .type = woz::DiskType::Inch35,
-    .creator = "MiSTer IIgs easy-WOZ 3.5",
-    .sides = std::byte{2},
-    .bit_timing = std::byte{16}
-};
+[[nodiscard]] constexpr woz::InfoFields info_fields(bool writes_back) noexcept {
+    return {
+        .type = woz::DiskType::Inch35,
+        .creator = "MiSTer IIgs easy-WOZ 3.5",
+        .sides = std::byte{2},
+        .bit_timing = std::byte{16},
+        .write_protected = !writes_back
+    };
+}
 
-[[nodiscard]] std::optional<std::vector<std::byte>> build_woz(Bytes disk) {
-    constexpr std::size_t kTrackRoom = 16 * 1024;
+constexpr std::size_t kTrackRoom = 16 * 1024;
+constexpr std::size_t kFramedBytes = kTrackRoom
+    + woz::kWrapBits.bytes_covering().file_word<std::size_t>();
+
+[[nodiscard]] std::optional<std::vector<std::byte>> build_woz(Bytes disk, bool writes_back) {
     const auto end_of = [](proto::Lba block) {
         return (woz::kBlock.position_of(block) - proto::kFileStart).file_word<std::size_t>();
     };
     std::vector<std::byte> woz(end_of(woz::kFirstBitsBlock));
-    woz::put_header(woz, kInfoFields);
+    woz::put_header(woz, info_fields(writes_back));
     const Out tmap = woz::tmap_of(woz);
     for (std::uint8_t i = 0; i < tmap.size(); ++i)
         tmap[i] = std::byte{i};
@@ -621,7 +517,7 @@ constexpr woz::InfoFields kInfoFields{
     std::array<std::byte, kTrackRoom> room{};
     for (Track35 nt; nt < Track35::kEnd; nt = nt.next()) {
         std::ranges::fill(room, std::byte{});
-        BitWriter w{room};
+        woz::BitWriter w{room};
         encode_track(w, nt, disk);
         const woz::BitCount bits = w.count();
         const proto::FileSize bytes = bits.bytes_covering();
@@ -656,8 +552,7 @@ Woz35Codec::Woz35Codec(
 )
     : source_(std::move(source)),
       writes_back_(writes_back),
-      woz_(std::move(woz)),
-      blocks_(kDiskBytes.zeroed<std::vector<std::byte>>()) {}
+      woz_(std::move(woz)) {}
 
 Ex<std::unique_ptr<IDiskImage>> Woz35Codec::open(
     std::unique_ptr<IDiskImage> source,
@@ -670,7 +565,7 @@ Ex<std::unique_ptr<IDiskImage>> Woz35Codec::open(
 
     if (proto::FileSize::of(std::span{*disk}) != kDiskBytes)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    std::optional<std::vector<std::byte>> woz = build_woz(*disk);
+    std::optional<std::vector<std::byte>> woz = build_woz(*disk, writes_back);
     if (!woz)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     return std::unique_ptr<IDiskImage>{
@@ -717,25 +612,25 @@ Ex<void> Woz35Codec::write_act_(proto::FileOffset at, std::span<const std::byte>
     if (!writes_back_)
         return {};
     const proto::Lba lba = proto::Lba{} + woz::kBlock.blocks_in(at - proto::kFileStart);
-    const std::optional<woz::TrackSlot> slot = woz::track_holding(woz_, lba);
+    const std::optional<woz::TrackSlot> slot = woz::track_closed_by(woz_, lba);
     if (!slot)
         return {};
 
     const std::optional<Track35> track = Track35::of(*slot);
-    if (!track)
+    const std::optional<woz::TrackBits> bits = woz::TrackBits::of(woz_, *slot);
+    if (!track || !bits)
         return {};
-    const std::optional<DecodedTrack> d = decode_track(woz_, *track, blocks_);
-    if (!d || d->got == proto::BlockCount{})
+    std::array<std::byte, kFramedBytes> framed{};
+    const infra::ByteCount latched = bits->frame(framed);
+
+    std::array<std::byte, kMaxSectors * kBlockBytes.file_word<std::size_t>()> room{};
+    const Out blocks = first(Out{room}, woz::kBlock.bytes_of(track->sectors()));
+    const proto::FileOffset home = woz::kBlock.position_of(track->first_block());
+    if (auto r = read_exact(*source_, home, blocks); !r)
+        return r;
+    if (lay_blocks(first(Bytes{framed}, latched), *track, blocks).empty())
         return {};
-    const proto::FileOffset from_at = woz::kBlock.position_of(d->base);
-    const Bytes span = first(
-        from(Bytes{blocks_}, from_at - proto::kFileStart),
-        woz::kBlock.bytes_of(d->blocks)
-    );
-    auto w = source_->write_at(from_at, span);
-    if (!w)
-        return std::unexpected(w.error());
-    return {};
+    return write_all(*source_, home, blocks);
 }
 
 }

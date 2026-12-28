@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 
 namespace mister::cores::zx81 {
 
@@ -22,7 +22,7 @@ struct PixelLine {
         std::string_view decimal
     ) noexcept {
         constexpr int kLast = 7;
-        const int index = stock_scan::scan_atoi(decimal);
+        const int index = infra::stock_scan::scan_atoi(decimal);
         if (index < 0 || index > kLast)
             return std::nullopt;
         return PixelLine{static_cast<std::uint8_t>(index)};

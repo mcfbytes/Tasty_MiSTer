@@ -4,7 +4,6 @@
 #include <string>
 #include <string_view>
 
-#include "proto/conf_str.h"
 #include "proto/item_table.h"
 #include "ui/about_logo.h"
 #include "ui/centre_in.h"

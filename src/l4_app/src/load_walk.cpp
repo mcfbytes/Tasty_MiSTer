@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "app/load_window.h"
-#include "infra/byte_count.h"
 #include "infra/endian.h"
 #include "cores/transfer_row.h"
 #include "infra/prelude.h"
@@ -16,7 +15,7 @@ namespace mister::app {
 
 Ex<LoadWalk> LoadWalk::start(
     std::unique_ptr<cores::ILoader> loader,
-    const cores::LoadPlan& plan,
+    cores::LoadPlan plan,
     std::span<const cores::CoreWindowDecl> windows,
     ContentEdge edge
 ) {
@@ -31,7 +30,7 @@ Ex<LoadWalk> LoadWalk::start(
                 Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(i)}
             );
     }
-    return LoadWalk(std::move(loader), plan, windows, edge);
+    return LoadWalk(std::move(loader), std::move(plan), windows, edge);
 }
 
 bool LoadWalk::wants_pass(
@@ -46,6 +45,7 @@ bool LoadWalk::wants_pass(
             return ladder_ && ladder_->wants_pass(inbox, level);
         case Pc::Echo:
             return echo_wait_.ready(level);
+        case Pc::States:
         case Pc::SaveWait:
             return false;
         case Pc::Pieces:
@@ -68,6 +68,8 @@ LoadWalk::Pass LoadWalk::step(Host& h) {
             return hold_(h);
         case Pc::Row:
             return row_step_(h);
+        case Pc::States:
+            return states_(h);
         case Pc::Rung:
             return rung_(h);
         case Pc::Pieces:
@@ -107,6 +109,7 @@ LoadWalk::Pass LoadWalk::hold_(Host& h) {
 void LoadWalk::next_row_() noexcept {
     ++row_;
     pc_ = Pc::Row;
+    states_done_ = false;
 }
 
 LoadWalk::Pass LoadWalk::row_step_(Host& h) {
@@ -123,6 +126,15 @@ LoadWalk::Pass LoadWalk::row_step_(Host& h) {
     const cores::TransferRow& r = plan_.rows[row_];
     switch (r.dest) {
         case cores::RowDest::Window:
+            if (r.savestates && !states_done_) {
+                states_gen_ = h.owner.next_act();
+                if (h.owner.order_savestates(r.source, states_gen_)) {
+                    states_due_ = os::Deadline::at_point(h.now + cores::kSaveStateHoldBound);
+                    pc_ = Pc::States;
+                    return Pass::Stepped;
+                }
+                states_done_ = true;
+            }
             return window_(h, r);
         case cores::RowDest::Payload:
             return payload_(h, r);
@@ -132,6 +144,15 @@ LoadWalk::Pass LoadWalk::row_step_(Host& h) {
             break;
     }
     return fail_(h);
+}
+
+LoadWalk::Pass LoadWalk::states_(Host& h) {
+    if (!h.owner.savestates_answered().at_or_past(states_gen_)
+        && (!states_due_ || !states_due_->expired_at(h.now)))
+        return Pass::Waiting;
+    states_done_ = true;
+    pc_ = Pc::Row;
+    return Pass::Stepped;
 }
 
 LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
@@ -175,7 +196,7 @@ LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
             .total = r.file_len.file_word<std::size_t>(),
             .wire_index = r.index,
             .act = act,
-            .row = quiet,
+            .row = std::move(quiet),
             .mirror = std::move(mirror),
             .edge = edge_
         },
@@ -213,13 +234,8 @@ LoadWalk::Pass LoadWalk::payload_(Host& h, const cores::TransferRow& r) {
     if (!file)
         return skip_(r);
     std::vector<std::uint8_t> raw = r.file_len.zeroed<std::vector<std::uint8_t>>();
-    const std::size_t got = (*file)
-                                ->read_prefix_at(
-                                    r.file_offset,
-                                    std::as_writable_bytes(std::span(raw))
-                                )
-                                .value_or(infra::ByteCount{})
-                                .size();
+    const std::size_t
+        got = (*file)->read_prefix_at(r.file_offset, std::as_writable_bytes(std::span(raw))).size();
     raw.resize(std::max<std::size_t>(got, r.extent.file_word<std::size_t>()), std::uint8_t{0});
     cores::WireChunk window = kStockFileTxChunk;
     if (r.byte_words) {

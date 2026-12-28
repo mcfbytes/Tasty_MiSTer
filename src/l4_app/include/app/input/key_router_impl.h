@@ -16,12 +16,13 @@ namespace detail {
 
 inline constexpr svc::EvdevCode kKeepPictureKey{28};
 inline constexpr svc::EvdevCode kCancelPictureKey{1};
+inline constexpr svc::EvdevCode kKeyTapeWindow{87};
 inline constexpr svc::EvdevCode kKeyLeftMeta{125};
 inline constexpr svc::EvdevCode kKeyRightMeta{126};
+inline constexpr svc::EvdevCode kKeyLeftAlt{56};
+inline constexpr svc::EvdevCode kKeyRightAlt{100};
 
 inline bool is_pass_through_modifier(svc::EvdevCode code) noexcept {
-    constexpr svc::EvdevCode kKeyLeftAlt{56};
-    constexpr svc::EvdevCode kKeyRightAlt{100};
     return code == kKeyLeftAlt
         || code == kKeyRightAlt
         || code == kKeyLeftMeta
@@ -40,26 +41,35 @@ inline bool gui_held(const DeviceInputStates& devices) noexcept {
     return held_anywhere(devices, kKeyLeftMeta) || held_anywhere(devices, kKeyRightMeta);
 }
 
-enum class HotkeyGate : std::uint8_t { Always, GuiHeld };
+inline bool alt_held(const DeviceInputStates& devices) noexcept {
+    return held_anywhere(devices, kKeyLeftAlt) || held_anywhere(devices, kKeyRightAlt);
+}
 
 struct HotkeyRule {
     svc::EvdevCode code;
     HotkeyGate gate;
+    svc::EvdevCode crosses_as;
     std::optional<svc::EvdevCode> shifted_as;
     bool repeats = false;
+
+    [[nodiscard]] constexpr svc::EvdevCode crossing(bool shifted) const noexcept {
+        return shifted ? shifted_as.value_or(crosses_as) : crosses_as;
+    }
 };
 
 inline constexpr svc::EvdevCode kKeyLeftShift{42};
+inline constexpr svc::EvdevCode kKeyScrollLock{70};
 inline constexpr svc::EvdevCode kKeySysRq{99};
 inline constexpr svc::EvdevCode kKeyMute{113};
 inline constexpr svc::EvdevCode kKeyVolumeDown{114};
 inline constexpr svc::EvdevCode kKeyVolumeUp{115};
 inline constexpr svc::EvdevCode kKeyPrint{210};
-inline constexpr std::array<HotkeyRule, 4> kHotkeyRules{{
-    {kKeySysRq, HotkeyGate::GuiHeld, kKeyPrint},
-    {kKeyMute, HotkeyGate::Always, std::nullopt},
-    {kKeyVolumeDown, HotkeyGate::Always, std::nullopt, true},
-    {kKeyVolumeUp, HotkeyGate::Always, std::nullopt, true},
+inline constexpr std::array<HotkeyRule, 5> kHotkeyRules{{
+    {kKeySysRq, HotkeyGate::GuiHeld, kKeySysRq, kKeyPrint},
+    {kKeyScrollLock, HotkeyGate::AltOrGuiUnlessCoreKeyboard, kKeySysRq, kKeyPrint},
+    {kKeyMute, HotkeyGate::Always, kKeyMute, std::nullopt},
+    {kKeyVolumeDown, HotkeyGate::Always, kKeyVolumeDown, std::nullopt, true},
+    {kKeyVolumeUp, HotkeyGate::Always, kKeyVolumeUp, std::nullopt, true},
 }};
 
 inline bool hotkey_repeats(svc::EvdevCode code) noexcept {
@@ -102,6 +112,30 @@ inline bool KeyRouter::is_osd_toggle_(
     return detail::gui_held(devices);
 }
 
+inline KeyIntent KeyRouter::menu_intent_(const DeviceInputStates& devices) const noexcept {
+    if (detail::alt_held(devices))
+        return KeyIntent::MenuWithAlt;
+    if (f12_mod_needed_ || forces_gui_f12_)
+        return KeyIntent::Key;
+    return detail::gui_held(devices) ? KeyIntent::MenuWithWin : KeyIntent::Key;
+}
+
+inline bool KeyRouter::gate_open_(
+    detail::HotkeyGate gate,
+    const DeviceInputStates& devices
+) const noexcept {
+    switch (gate) {
+        case detail::HotkeyGate::Always:
+            break;
+        case detail::HotkeyGate::GuiHeld:
+            return detail::gui_held(devices);
+        case detail::HotkeyGate::AltOrGuiUnlessCoreKeyboard:
+            return !kbd_.control_owned()
+                && (detail::alt_held(devices) || detail::gui_held(devices));
+    }
+    return true;
+}
+
 inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
     svc::EvdevCode code,
     bool pressed,
@@ -118,15 +152,15 @@ inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
             return std::nullopt;
         hotkeys_down_ = hotkeys_down_.without(code);
         shifted_down_ = shifted_down_.without(code);
-        return shifted ? rule->shifted_as.value_or(code) : code;
+        return rule->crossing(shifted);
     }
     if (latched)
-        return shifted ? rule->shifted_as.value_or(code) : code;
-    if (rule->gate == HotkeyGate::GuiHeld && !gui_held(devices))
+        return rule->crossing(shifted);
+    if (!gate_open_(rule->gate, devices))
         return std::nullopt;
     hotkeys_down_ = hotkeys_down_.with(code);
     if (!rule->shifted_as || !held_anywhere(devices, kKeyLeftShift))
-        return code;
+        return rule->crosses_as;
     shifted_down_ = shifted_down_.with(code);
     return rule->shifted_as;
 }
@@ -183,7 +217,7 @@ void KeyRouter::route(
         }
         if (is_osd_toggle_(code, devices)) {
 
-            const RawKeyEdge tog{menu_code(code), ke.pressed, ke.intent};
+            const RawKeyEdge tog{menu_code(code), ke.pressed, menu_intent_(devices)};
             if (!ui_repeat && !menu.push_ui_edge(tog))
                 break;
             continue;
@@ -198,6 +232,9 @@ void KeyRouter::route(
             launcher_keys_->key(code, ke.pressed != 0);
             continue;
         }
+
+        if (code == kKeyTapeWindow && ke.pressed && !ui_repeat)
+            (void)menu.push_ui_edge(RawKeyEdge{code, true, KeyIntent::CoreF11});
 
         if (sink_) {
             if (moves_picture(focus)) {

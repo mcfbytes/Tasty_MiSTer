@@ -11,4 +11,9 @@ enum class StartRule : std::uint8_t {
     None,
 };
 
+enum class StartPace : std::uint8_t {
+    Burst,
+    Answered,
+};
+
 }

@@ -18,6 +18,7 @@ namespace mister::cores::x86 {
 namespace {
 
 constexpr ConfigSlotCount kSlots{1};
+constexpr std::string_view kSysCfgTail = "sys.cfg";
 constexpr std::string_view kEmptySlot = "< empty slot >";
 
 inline constexpr auto kPathFieldAt = [] {
@@ -55,20 +56,28 @@ X86SysConfig X86SysConfig::decode(ConstImage img) noexcept {
     return c;
 }
 
+FixedStr<kConfigNameChars, StrFit::Clip> sys_cfg_name(ConfigStem core) noexcept {
+    FixedStr<kConfigNameChars, StrFit::Clip> name{};
+    if (core.empty())
+        return name;
+    (void)name.assign(core.view());
+    (void)name.append(kSysCfgTail);
+    return name;
+}
+
 ConfigSlotCount X86SysConfigCodec::slot_count() const noexcept {
     TASTY_SEAT_BODY(X86SysConfigCodec);
     return kSlots;
 }
 
 FixedStr<kConfigNameChars, StrFit::Clip> X86SysConfigCodec::file_name(
-    ConfigStem,
+    ConfigStem core,
     ConfigSlot slot
 ) const noexcept {
     TASTY_SEAT_BODY(X86SysConfigCodec);
-    FixedStr<kConfigNameChars, StrFit::Clip> name{};
-    if (slot == kStartupSlot)
-        (void)name.assign(file_name_);
-    return name;
+    if (slot != kStartupSlot)
+        return {};
+    return sys_cfg_name(core);
 }
 
 ConfigFit X86SysConfigCodec::fit() const noexcept {

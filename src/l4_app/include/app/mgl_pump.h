@@ -9,7 +9,9 @@
 
 #include "app/conf_str_cell.h"
 #include "app/event.h"
+#include "app/manifest_cell.h"
 #include "app/mgl.h"
+#include "app/mgl_options.h"
 #include "app/mgl_outcome.h"
 #include "app/mgl_player.h"
 #include "app/mra_facts.h"
@@ -38,6 +40,7 @@ struct MglPumpWiring {
     UiRequestRing& asks;
     const IdentityLatch& identity;
     const ConfStrCell& conf;
+    const ManifestCell& manifest;
     NameConfig& names;
     xthread::DiagLog& diag;
     infra::OptRef<InfoSink> info{};
@@ -146,6 +149,8 @@ public:
 
     static constexpr std::chrono::milliseconds kAnswerTailMs{500};
 
+    static constexpr std::chrono::milliseconds kOptionNoticeMs{5000};
+
     [[nodiscard]] std::string_view rbf_request() const noexcept { return want_.view(); }
 
 private:
@@ -166,6 +171,12 @@ private:
 
     void bind_homes();
 
+    void bind_games_paths_();
+
+    void mount_manifest_(bool mgl_capable);
+
+    void check_options_(CoreScope scope);
+
     void replay_busy_(CorrelationTag tag);
 
     [[nodiscard]] CoreScope sample_scope();
@@ -178,6 +189,7 @@ private:
     const svc::Vfs& vfs_;
     const IdentityLatch& identity_;
     const ConfStrCell& conf_cell_;
+    const ManifestCell& manifest_;
     NameConfig& names_;
     MglRemember remember_ = MglRemember::AsStock;
 
@@ -189,6 +201,7 @@ private:
 
     MglPlayer player_;
     State state_ = State::Idle;
+    bool playing_manifest_ = false;
     Stats stats_{};
 
     MglPumpCell cell_{};
@@ -213,6 +226,12 @@ private:
 
     FixedStr<kPathMax, StrFit::Clip> want_{};
     FixedStr<kPathMax, StrFit::Clip> rbf_{};
+
+    MglOptionList options_{};
+    MglOptionsId options_id_{};
+    MglOptionsId last_options_id_{};
+    bool options_dropped_ = false;
+    std::optional<os::Deadline> option_notice_{};
 
     infra::ByteCount doc_len_{};
     char doc_[kMglDocMax]{};

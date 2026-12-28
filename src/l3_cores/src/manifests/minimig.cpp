@@ -14,7 +14,7 @@
 #include "cores/minimig/floppy_poll.h"
 #include "cores/minimig/floppy_servant.h"
 #include "cores/minimig/minimig_ladder.h"
-#include "cores/minimig/share_host.h"
+#include "cores/minimig/amiga_share_host.h"
 #include "proto/disk_protocol_row.h"
 #include "proto/link/spi_fio_queue.h"
 #include "svc/adf_codec.h"
@@ -141,6 +141,14 @@ static_assert(
     kMinimig.host.mgl_drives.drive_of(*proto::FileSlotDigit::from(3)) == IoIndex{3}
         && !kMinimig.host.mgl_drives.drive_of(*proto::FileSlotDigit::from(4)),
     "menu.cpp:5943-5950: an MGL item's index below 4 opens df<index>, whatever its type"
+);
+static_assert(
+    kMinimig.host.mgl_drives.start_of(*proto::FileSlotDigit::from(4)) == minimig::kStartCd32Slot
+        && kMinimig.host.mgl_drives.start_of(*proto::FileSlotDigit::from(5))
+            == minimig::kStartCdtvSlot
+        && !kMinimig.host.mgl_drives.start_of(*proto::FileSlotDigit::from(6))
+        && !kMinimig.host.mgl_drives.start_of(*proto::FileSlotDigit::from(0)),
+    "menu.cpp:6114-6123: items 4 and 5 are Start CD32 and Start CDTV, 6 names nothing"
 );
 static_assert(
     kMinimigSlots[0].writable && kMinimigSlots[3].writable,

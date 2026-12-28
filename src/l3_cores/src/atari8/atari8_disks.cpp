@@ -37,26 +37,33 @@ void Atari8Disks::on_rx(SioRxStatus status) noexcept {
     sio_.on_rx(status);
 }
 
-void Atari8Disks::mount(SioSlot slot, std::string_view path, Atari8Status status) {
+bool Atari8Disks::mount(SioSlot slot, std::string_view path, Atari8Status status) {
     TASTY_SEAT_BODY(Atari8Disks);
     const std::optional<SioUnit> unit = SioDrives::unit_of(slot);
     if (unit) {
         drives_.mount(*unit, vfs_, path, status);
-        if (slot == SioSlot::BootD1 && !path.empty())
+        const bool boots = slot == SioSlot::BootD1 && !path.empty();
+        if (boots)
             sio_.order_boot();
-        return;
+        return boots;
     }
 
     if (path.empty()) {
         xex_.close();
-        return;
+        return false;
     }
     auto file = vfs_.open(path, svc::OpenMode::Read);
     if (!file) {
         xex_.close();
-        return;
+        return false;
     }
     xex_.open(std::move(*file));
+    return true;
+}
+
+bool Atari8Disks::booting() const noexcept {
+    TASTY_SEAT_BODY(Atari8Disks);
+    return xex_.wants_boot() || xex_.rebooting() || xex_.arming() || sio_.booting();
 }
 
 std::optional<Atari8Disks::ColdBoot> Atari8Disks::take_cold_boot() noexcept {

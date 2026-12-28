@@ -332,6 +332,7 @@ BrowserSession::Request FileItem::on_shape_browse(
     BrowserSession::Request req,
     const BrowseFacts& f
 ) const {
+    TASTY_SEAT_BODY(FileItem);
     for (const cores::FileSlot& s : f.slots) {
         if (s.index != ioctl_index)
             continue;
@@ -346,6 +347,8 @@ BrowserSession::Request FileItem::on_shape_browse(
         break;
     }
     req.policy.clear_on_backspace = store_name;
+
+    req.policy.eject_on_backspace = f.unloads;
     return req;
 }
 
@@ -370,23 +373,28 @@ BrowserSession::Request ImageItem::on_shape_browse(
 }
 
 OptionItem::Carry FileItem::on_build(const Source& in, const BuildEnv&) {
+    TASTY_SEAT_BODY(FileItem);
     return build_slot(*this, in, io_index_after(in.taken));
 }
 
 std::string FileItem::on_compose(const Look& look) const {
+    TASTY_SEAT_BODY(FileItem);
     return look.held.empty() ? compose_slot(*this, " Load *.") : held_slot(*this, look.held);
 }
 
 std::optional<app::hd::PageDescription::Row> FileItem::on_describe(const Look&) const {
+    TASTY_SEAT_BODY(FileItem);
     const std::string text = compose_slot(*this, " Load *.");
     return described(app::hd::PageDescription::RowKind::Action, std::string_view{text}.substr(1));
 }
 
 Transition FileItem::on_select(IOptionHost& host) const {
+    TASTY_SEAT_BODY(FileItem);
     return host.open_browser(*this);
 }
 
 Transition FileItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+    TASTY_SEAT_BODY(FileItem);
     return refused(host);
 }
 

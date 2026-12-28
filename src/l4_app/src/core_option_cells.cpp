@@ -3,13 +3,36 @@
 
 #include "app/interned_file.h"
 #include "infra/indexed_array.h"
+#include "infra/indexed_span.h"
 #include "infra/prelude.h"
 
 namespace mister::app {
 
-CoreOptionCells::CoreOptionCells(OptionCell& option, ConfigValueCell& config_value) noexcept
-    : option_cell_(option),
-      config_value_cell_(config_value) {}
+namespace {
+
+[[nodiscard]] infra::OptRef<const cores::OptionRow::HostArm> joyswap_arm(
+    const cores::OptionRow& row
+) noexcept {
+    const cores::OptionRow::HostArm* host = row.host_arm();
+    if (host == nullptr || host->host != cores::OptionRow::Host::JoySwap)
+        return {};
+    return infra::OptRef<const cores::OptionRow::HostArm>{*host};
+}
+
+}
+
+CoreOptionCells::CoreOptionCells(
+    OptionCell& option,
+    ConfigValueCell& config_value,
+    DipLabelsCell& dip_labels,
+    DipChoicesCell& dip_choices,
+    svc::input::InputEmitter& pads
+) noexcept
+    : dip_labels_cell_(dip_labels),
+      dip_choices_cell_(dip_choices),
+      option_cell_(option),
+      config_value_cell_(config_value),
+      pads_(pads) {}
 
 void CoreOptionCells::answer_no_bytes_(
     Host& host,
@@ -96,7 +119,7 @@ void CoreOptionCells::answer_save_ask_(
 ILinkEncoder::Outcome CoreOptionCells::on(
     const proto::LinkOp::BindSlotConfig& a,
     const LinkOpCtx& ctx,
-    Host&
+    const Ctx& cx
 ) noexcept {
     TASTY_SEAT_BODY(CoreOptionCells);
     infra::OptRef<cores::IConfigSlots> cs{};
@@ -113,7 +136,7 @@ ILinkEncoder::Outcome CoreOptionCells::on(
         }
         value = std::as_bytes(std::span<const std::uint8_t>(file->bytes));
     }
-    if (auto r = cs->apply(cores::ConfigBlob{value}); !r) {
+    if (auto r = cs->apply(cx.wire, cores::ConfigBlob{value}); !r) {
         return ILinkEncoder::Outcome::Dropped;
     }
     tally_.config_loads.add();
@@ -124,17 +147,17 @@ ILinkEncoder::Outcome CoreOptionCells::on(
 ILinkEncoder::Outcome CoreOptionCells::on(
     const proto::LinkOp::SaveAsk& a,
     const LinkOpCtx& ctx,
-    Host& host
+    const Ctx& cx
 ) noexcept {
     TASTY_SEAT_BODY(CoreOptionCells);
-    answer_save_ask_(a, ctx.core, host);
+    answer_save_ask_(a, ctx.core, cx.host);
     return ILinkEncoder::Outcome::Encoded;
 }
 
 ILinkEncoder::Outcome CoreOptionCells::misrouted(
     const proto::LinkOp&,
     const LinkOpCtx&,
-    Host&
+    const Ctx&
 ) noexcept {
     TASTY_SEAT_BODY(CoreOptionCells);
     tally_.link_op_misrouted.add();
@@ -173,9 +196,9 @@ void CoreOptionCells::publish_option_table(infra::OptRef<cores::Core> core) noex
         const std::size_t n = decls.size() < cap ? decls.size() : cap;
         option_scratch_.count = static_cast<std::uint8_t>(n);
         for (std::size_t i = 0; i < n; ++i) {
-            const cores::OptionRowView v = rows->option_view(
-                proto::OptionRowIndex{static_cast<std::uint8_t>(i)}
-            );
+            const cores::OptionRowView v = joyswap_arm(decls[i])
+                ? joyswap_view_()
+                : rows->option_view(proto::OptionRowIndex{static_cast<std::uint8_t>(i)});
             OptionTable::Row& row = option_scratch_.rows[i];
             row.decl = infra::OptRef<const cores::OptionRow>{decls[i]};
             row.current = v.current;
@@ -254,6 +277,7 @@ void CoreOptionCells::publish_dip_choices(infra::OptRef<cores::Core> core) noexc
 }
 
 Ex<void> CoreOptionCells::set_dip_counted(
+    proto::link::Wire& wire,
     infra::OptRef<cores::Core> core,
     proto::DipRowIndex row,
     proto::DipChoice choice
@@ -264,14 +288,34 @@ Ex<void> CoreOptionCells::set_dip_counted(
         sw = core->dip_switches();
     if (!sw)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    if (auto r = sw->set_dip(row, choice); !r)
+    if (auto r = sw->set_dip(wire, row, choice); !r)
         return r;
     tally_.dip_sets.add();
     publish_dip_choices(core);
     return {};
 }
 
+cores::OptionRowView CoreOptionCells::joyswap_view_() const noexcept {
+    const proto::FieldValue on = proto::FieldValue::flag(pads_.joysticks().wire().joyswap);
+    cores::OptionRowView v = cores::OptionRowView::cycle(on, {});
+    v.dimmed = pads_.pads_relayed();
+    return v;
+}
+
+Ex<void> CoreOptionCells::swap_joysticks_(
+    const cores::OptionRow::HostArm& host,
+    proto::FieldValue choice
+) noexcept {
+    if (pads_.pads_relayed())
+        return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
+    if (!choice.within(proto::FieldCount::saturating(host.values.size())))
+        return std::unexpected(Error{Errc::slot_range, ERR_SITE(), 0});
+    pads_.joysticks().set_joyswap(choice != proto::FieldValue{});
+    return {};
+}
+
 Ex<void> CoreOptionCells::set_option_counted(
+    proto::link::Wire& wire,
     infra::OptRef<cores::Core> core,
     proto::OptionRowIndex row,
     proto::FieldValue choice
@@ -282,7 +326,12 @@ Ex<void> CoreOptionCells::set_option_counted(
         rows = core->options();
     if (!rows)
         return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-    if (auto r = rows->set_option(row, choice); !r)
+    const infra::IndexedSpan<const cores::OptionRow, proto::OptionRowIndex> decls{
+        rows->option_rows()
+    };
+    const infra::OptRef<const cores::OptionRow> decl = decls.find(row);
+    const auto swap = decl ? joyswap_arm(*decl) : infra::OptRef<const cores::OptionRow::HostArm>{};
+    if (auto r = swap ? swap_joysticks_(*swap, choice) : rows->set_option(wire, row, choice); !r)
         return r;
     tally_.option_sets.add();
     publish_option_table(core);

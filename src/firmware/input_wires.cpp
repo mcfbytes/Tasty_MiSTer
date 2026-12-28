@@ -3,6 +3,6 @@
 
 namespace mister::fw {
 
-InputWires::InputWires(const BootParts& plat) noexcept : rt_input_kick_(plat.exec.kicker()) {}
+InputWires::InputWires(const BootParts& plat) noexcept : rt_input_kick_(plat.rt_wake.kicker()) {}
 
 }

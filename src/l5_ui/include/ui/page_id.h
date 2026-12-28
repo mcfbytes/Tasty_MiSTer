@@ -114,6 +114,12 @@ enum class PageId : std::uint8_t {
 
     UsbWait,
 
+    ChoiceList,
+
+    IniList,
+
+    Mt32Usb,
+
     kCount,
 };
 
@@ -138,8 +144,8 @@ template <class E>
 static_assert(label_of(PageId::None) == app::PageLabel{}, "the closed OSD is the default label");
 
 static_assert(
-    static_cast<unsigned>(PageId::kCount) == 80,
-    "32 stock pages, forty-seven with no stock state, and the closed sentinel. "
+    static_cast<unsigned>(PageId::kCount) == 83,
+    "33 stock pages, forty-nine with no stock state, and the closed sentinel. "
     "This pins the CARDINALITY only; the map itself — every ordinal, "
     "every New home — is joined by a check."
 );

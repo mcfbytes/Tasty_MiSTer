@@ -81,17 +81,17 @@ public:
     infra::Tally refusals() const noexcept override;
 
     [[nodiscard]] std::string line_text(RowIndex line) const;
-    [[nodiscard]] bool line_stippled(RowIndex line) const;
 
     [[nodiscard]] RowIndex first_row() const noexcept { return first_row_; }
 
-    [[nodiscard]] RowCount item_count() const;
     [[nodiscard]] app::hd::PageDescription::Row hd_row(RowIndex at) const;
 
     [[nodiscard]] std::optional<RowIndex> ordinal_of(Item item) const;
     [[nodiscard]] Item selected_item() const;
 
 private:
+    friend struct VideoProcPageTestAccess;
+
     struct Order {
         std::array<Item, infra::ordinal(Item::kCount)> items{};
         RowCount count{};
@@ -105,6 +105,8 @@ private:
     [[nodiscard]] infra::OptRef<app::VideoFilterDesk> desk_() const noexcept;
 
     [[nodiscard]] bool horz_on_() const noexcept;
+
+    [[nodiscard]] static std::optional<Item> item_at_line_(RowIndex line) noexcept;
     [[nodiscard]] std::string item_text_(Item item) const;
     [[nodiscard]] bool item_stippled_(Item item) const;
     [[nodiscard]] Transition select_(Item item);

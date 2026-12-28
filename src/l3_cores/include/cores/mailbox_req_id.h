@@ -13,6 +13,8 @@ public:
 
     explicit constexpr MailboxReqId(std::uint16_t wire) noexcept : wire_(wire) {}
 
+    [[nodiscard]] constexpr std::uint16_t wire() const noexcept { return wire_; }
+
     [[nodiscard]] constexpr MailboxReqId next() const noexcept {
         return MailboxReqId{static_cast<std::uint16_t>((wire_ + 1u) % kNone)};
     }

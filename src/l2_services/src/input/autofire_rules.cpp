@@ -4,13 +4,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <optional>
 #include <string_view>
 
 #include "infra/ascii.h"
 #include "infra/indexed_array.h"
+#include "infra/stock_scan.h"
 #include "svc/config_snapshot.h"
 
 namespace mister::svc::input {
@@ -86,14 +85,12 @@ std::optional<AutofireRate> rate_of_literal(std::string_view token) noexcept {
 }
 
 std::optional<AutofireRate> rate_of_number(std::string_view token) noexcept {
-    std::array<char, kReadChars + 1> text{};
-    const std::size_t n = token.size() < kReadChars ? token.size() : kReadChars;
-    std::memcpy(text.data(), token.data(), n);
-    char* end = nullptr;
-    const float hz = std::strtof(text.data(), &end);
-    if (end == text.data() || *end != '\0' || !(hz > 0.0F && hz <= kMaxHz))
+    const std::string_view read = token.substr(0, kReadChars);
+    const std::string_view text = read.substr(0, read.find('\0'));
+    const infra::stock_scan::FloatScan hz = infra::stock_scan::scan_f32(text);
+    if (hz.used == 0 || hz.used != text.size() || !(hz.value > 0.0F && hz.value <= kMaxHz))
         return std::nullopt;
-    return rate_of_hz(hz);
+    return rate_of_hz(hz.value);
 }
 
 std::optional<AutofireRate> rate_of_token(std::string_view token) noexcept {

@@ -90,6 +90,7 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
           std::move(wiring.pads),
           std::move(wiring.stages)
       ),
+      counts_cell_(wiring.counts_cell),
       enable_(counts_, counts_cell_, terms_.clock),
       ocram_(
           counts_,
@@ -211,10 +212,8 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
 
     const cores::GrantSet grants = profile.grants;
     const cores::HostServices services{
-        .link = terms_.link,
         .clock = terms_.clock,
         .bulk = terms_.bulk,
-        .fio_queue = terms_.fio_queue,
         .prefetch = infra::OptRef{terms_.prefetch},
         .windows = adopt_windows(slot, grant_windows(profile)),
         .discs = grants.has(cores::Grant::Discs) ? infra::OptRef{terms_.discs}
@@ -228,7 +227,8 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         .lamp = grants.has(cores::Grant::Lamp) ? terms_.lamp : infra::OptRef<hal::DiskLamp>{},
         .disk_activity = terms_.disk_activity,
         .save_store = infra::opt_ref_of(slot.save_store.get()),
-        .slot_servants = lent
+        .slot_servants = lent,
+        .name_row = infra::OptRef{cores::profile_for(ask.name)}
     };
     const cores::CoreGrant grant{*terms_.vfs, services, ask.manifest};
     slot.core = row ? row->make(profile, grant) : cores::make_generic(profile, grant);
@@ -252,7 +252,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
         drop_unbuilt_sector_();
 
     grant_ocram_sector_(ask.irqs, profile, ask.fabric_gen, gen_, ask.conf_gen);
-    grant_pad_(ask.lw, profile, ask.terms, ask.fabric_gen, gen_, ask.lw_presence);
+    grant_pad_(ask, profile, gen_);
 
     if (ocram_.has_osd()) {
         grant_ocram_osd_(ask.fabric_gen, gen_);
@@ -636,16 +636,13 @@ Ex<LwStage> CoreBuilder::grant_stage(const StageWords& words) noexcept {
 }
 
 void CoreBuilder::grant_pad_(
-    std::span<const proto::AxiLwDecl> lw,
+    const Ask& ask,
     const cores::CoreProfile& profile,
-    const proto::SessionTerms& terms,
-    FabricGeneration fabric_gen,
-    proto::BuildGeneration gen,
-    hal::LwPresence lw_presence
+    proto::BuildGeneration gen
 ) noexcept {
     if (!pad().wired())
         return;
-    if (!std::ranges::any_of(lw, may_carry_pads))
+    if (!std::ranges::any_of(ask.lw, may_carry_pads))
         return;
 
     if (!pad().retire()) {
@@ -659,8 +656,8 @@ void CoreBuilder::grant_pad_(
     }
     bool arm_absent = false;
     std::optional<Error> refusal{};
-    for (auto hit = next_directory_(lw, lw_presence); hit;
-         hit = next_directory_(hit->rest, lw_presence)) {
+    for (auto hit = next_directory_(ask.lw, ask.lw_presence); hit;
+         hit = next_directory_(hit->rest, ask.lw_presence)) {
         auto got = grant_pads(hit->dir, hit->decl);
         if (!got) {
             if (got.error().code != Errc::not_found || !refusal)
@@ -670,12 +667,13 @@ void CoreBuilder::grant_pad_(
             continue;
         }
 
-        got->wire.analog_capable = terms.analog_capable;
+        got->wire.analog_capable = ask.terms.analog_capable;
         got->wire.suppress_analog_followup = profile.host.suppress_analog_followup;
+        got->wire.translation = ask.translation;
         if (profile.pad_images)
             got->images = &*profile.pad_images;
         say_pad_granted(*got);
-        pad().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, fabric_gen));
+        pad().install(LwLendKey{}, std::move(*got), LwGrantStamp::built_as(gen, ask.fabric_gen));
         counts_.pad_grants.add();
         attach_enable_header_(hit->dir);
         return;
@@ -1573,12 +1571,6 @@ cores::CoreWindowGrant CoreBuilder::adopt_windows(
     }
     slot.fed_ring = std::move(windows.fed_ring);
     return grant;
-}
-
-std::uint32_t CoreBuilder::leased() const noexcept {
-    return static_cast<std::uint32_t>(
-        std::ranges::count_if(held_, [](const CoreBay::Lease& l) noexcept { return l != nullptr; })
-    );
 }
 
 void CoreBuilder::empty_slot_(BuiltCore& slot) noexcept {

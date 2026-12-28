@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "cores/tas/i_movie_format.h"
+#include "cores/tas/movie_refusal.h"
 #include "cores/tas/rom_digest.h"
 #include "infra/prelude.h"
 #include "svc/file.h"

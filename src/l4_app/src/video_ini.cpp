@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/video_ini.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdio>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <tuple>
+
+#include "infra/stock_scan.h"
 
 namespace mister::app {
 
@@ -40,14 +41,13 @@ svc::video::adv7513::HdrMode hdr_mode_of(const svc::ConfigSnapshot& snap) noexce
 }
 
 [[nodiscard]] AspectRatio aspect_ratio_of(std::string_view text) noexcept {
-    std::array<char, svc::ConfigSnapshot::kAspectTextBytes> z{};
-    std::copy_n(text.begin(), std::min(text.size(), z.size() - 1), z.begin());
-    unsigned num = 0;
-    unsigned den = 0;
-    if (z[0] == '\0' || std::sscanf(z.data(), "%u:%u", &num, &den) != 2)
+
+    const std::string_view read = text.substr(0, svc::ConfigSnapshot::kAspectTextBytes - 1);
+    std::array<std::uint32_t, 2> terms{};
+    if (infra::stock_scan::scan_u32s(read, ':', terms) != terms.size())
         return AspectRatio{};
-    const auto numerator = AspectTerm::of(num);
-    const auto denominator = AspectTerm::of(den);
+    const auto numerator = AspectTerm::of(terms[0]);
+    const auto denominator = AspectTerm::of(terms[1]);
     if (!numerator || !denominator)
         return AspectRatio{};
     return AspectRatio{*numerator, *denominator};
@@ -139,7 +139,9 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
 
     ini.direct_video_ini = svc::wire_of(svc::direct_video_resolved(snap));
 
-    const bool dv_on = ini.direct_video_ini != 0 && !(force.replay && !force.strict_direct_video);
+    const bool asked = ini.direct_video_ini != 0 && !(force.replay && !force.strict_direct_video);
+    const bool dv_on = asked && !force.core_framebuffer;
+    ini.direct_video_asked = asked;
     ini.wire.direct_video = dv_on;
     ini.spd_quirk = svc::video::spd_quirk_of(svc::video::SpdQuirkIni{snap.spd_quirk_ini()});
 
@@ -162,9 +164,9 @@ VideoIni parse_video_ini(const svc::ConfigSnapshot& snap, const VideoIni::Force&
     ini.direct_video = dv_on;
     ini.vsync_adjust = vsync_adjust_of(snap);
 
-    if (ini.direct_video)
+    if (asked)
         ini.vsync_adjust = VsyncAdjust::Off;
-    if (force.vsync && !ini.direct_video) {
+    if (force.vsync && !asked) {
         ini.vsync_adjust = *force.vsync;
         ini.wire.vsync_align = false;
     } else {
@@ -207,6 +209,7 @@ bool VideoIni::same_output(const VideoIni& o) const noexcept {
         && refresh_min == o.refresh_min
         && refresh_max == o.refresh_max
         && direct_video == o.direct_video
+        && direct_video_asked == o.direct_video_asked
         && direct_video_ini == o.direct_video_ini
         && menu_pal == o.menu_pal
         && forced_scandoubler == o.forced_scandoubler

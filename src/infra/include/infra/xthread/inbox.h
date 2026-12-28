@@ -2,11 +2,13 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 
 #include "infra/opt_ref.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/xthread/polled.h"
 #include "infra/seat.h"
 #include "infra/xthread/spsc_ring.h"
@@ -31,6 +33,10 @@ class Inbox {
 
 public:
     explicit Inbox(BasicWakeFlag<Kick>& wake) noexcept : wake_(wake) {}
+
+    explicit Inbox(WakeRef<ConsumerSeat> wake) noexcept
+        requires(std::same_as<Kick, EventFdKick> && ConsumerSeat != SeatTag::Unbound)
+        : wake_(wake.flag()) {}
 
     explicit Inbox(Polled) noexcept {}
 

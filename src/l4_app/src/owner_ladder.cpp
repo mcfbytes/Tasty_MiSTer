@@ -56,7 +56,8 @@ void OwnerLadder::restore_noreset(bool carried) noexcept {
 bool OwnerLadder::arm(
     const MountAsk& ask,
     const cores::CoreFactory& row,
-    cores::ILadderHost& host
+    cores::ILadderHost& host,
+    const cores::CoreFolders& folders
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     const cores::LadderContext ctx{
@@ -66,7 +67,10 @@ bool OwnerLadder::arm(
         .last_dir = last_dir_,
         .noreset = noreset_,
         .slot_paths = slot_paths_,
-        .arm = cores::LadderContext::MountArm{ask.index, ask.path.view()}
+        .games = games_,
+        .drive_sounds = drive_sounds_,
+        .arm = cores::LadderContext::MountArm{ask.index, ask.path.view()},
+        .folders = folders
     };
     ladder_ = row.has_ladder() ? row.make_ladder(row.profile, ctx) : nullptr;
     if (ladder_ == nullptr)
@@ -75,7 +79,7 @@ bool OwnerLadder::arm(
     last_dir_.assign(ladder_->carry().last_dir);
     kind_ = LadderKind::Mount;
     moved_ = true;
-    owed_ = Owed{ask.which, ask.tag};
+    owed_ = ContentOwed{ask.which, ask.tag};
     index_ = ask.index;
     tally_.ladders_run.add();
     publish_(true);
@@ -140,6 +144,8 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
     const cores::LadderCarry carry = ladder_->carry();
     last_dir_.assign(carry.last_dir);
     noreset_ = carry.noreset;
+    games_ = carry.games;
+    drive_sounds_ = carry.drive_sounds;
     for (std::size_t i = 0; i < carry.slot_paths.size() && i < slot_paths_.size(); ++i)
         slot_paths_[i] = carry.slot_paths[i];
     const cores::BootLadder::Report rep = ladder_->report();
@@ -158,7 +164,7 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
         .ok = ok,
         .touched = touched,
         .index = index_,
-        .owed = std::exchange(owed_, Owed{})
+        .owed = std::exchange(owed_, ContentOwed{})
     };
 }
 
@@ -182,14 +188,17 @@ void OwnerLadder::drop() {
     kind_ = LadderKind::None;
     last_dir_.clear();
     noreset_ = false;
+    games_ = {};
+    drive_sounds_ = false;
     for (std::string& p : slot_paths_)
         p.clear();
 }
 
 bool OwnerLadder::arm_start(
     const CoreName& core_name,
-    bool index0_taken,
-    cores::ILadderHost& host
+    cores::LadderContext::CoreStartArm start,
+    cores::ILadderHost& host,
+    const cores::CoreFolders& folders
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     if (core_name.empty() || ladder_ != nullptr)
@@ -208,13 +217,14 @@ bool OwnerLadder::arm_start(
         .clock = clock_,
         .last_dir = {},
         .noreset = false,
-        .arm = cores::LadderContext::CoreStartArm{index0_taken}
+        .arm = start,
+        .folders = folders
     };
     ladder_ = row->make_ladder(row->profile, ctx);
     if (ladder_ == nullptr)
         return false;
     kind_ = LadderKind::Start;
-    owed_ = Owed{};
+    owed_ = ContentOwed{};
     index_ = sp.save ? sp.save->slot : proto::IoIndex{};
     last_dir_.assign(ladder_->carry().last_dir);
     moved_ = true;
@@ -228,7 +238,8 @@ bool OwnerLadder::arm_core(
     std::string_view config,
     const cores::CoreFactory& row,
     cores::ILadderHost& host,
-    Owed owed
+    ContentOwed owed,
+    const cores::CoreFolders& folders
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     if (ladder_ != nullptr || !row.has_ladder())
@@ -239,7 +250,10 @@ bool OwnerLadder::arm_core(
         .clock = clock_,
         .last_dir = last_dir_,
         .noreset = noreset_,
-        .slot_paths = slot_paths_
+        .slot_paths = slot_paths_,
+        .games = games_,
+        .drive_sounds = drive_sounds_,
+        .folders = folders
     };
     if (reset) {
         ctx.arm = cores::LadderContext::ResetArm{*reset};

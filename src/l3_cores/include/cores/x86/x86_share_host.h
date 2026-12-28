@@ -1,52 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <span>
-#include <string_view>
 
 #include "cores/host_file_server.h"
-#include "cores/mailbox_req_id.h"
-#include "cores/share_host.h"
+#include "cores/paged_share_host.h"
+#include "cores/share_page.h"
 #include "cores/x86/dos_share.h"
 #include "cores/x86/dos_share_word.h"
-#include "infra/error.h"
-#include "infra/prelude.h"
-#include "infra/seat.h"
-#include "infra/tally.h"
-#include "svc/vfs.h"
+#include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 
 namespace mister::cores::x86 {
 
-class ShareHost : public cores::IShareHost {
-    TASTY_SEAT_RESIDENT(Io);
+struct DosSharePage {
+    using Word = DosShareWord;
 
-public:
-    struct Tally {
-        infra::Tally served{};
-        infra::Tally partial{};
-        infra::Tally refused{};
+    static constexpr infra::ByteCount kPageBytes{DosShare::kPageLength};
+
+    static constexpr SharePageRun kPacket{
+        .start = DosShare::kRequestAt,
+        .len = infra::affine::end_of<infra::ByteOffset>(kPageBytes) - DosShare::kRequestAt
+    };
+    static constexpr SharePageRun kHead{
+        .start = DosShare::kRequestAt,
+        .len = DosShare::kHeaderSize
     };
 
-    ShareHost(const svc::Vfs& vfs, std::string_view share_root) : server_(vfs, share_root) {}
+    static constexpr bool kRootAtBind = true;
 
-    [[nodiscard]] Ex<void> bind(std::span<std::byte> page) override;
+    [[nodiscard]] static SharePageRun rest_of(std::span<const std::byte> packet) noexcept;
 
-    void unbind() noexcept override;
-
-    void reset() noexcept override;
-
-    void serve() noexcept override;
-
-    [[nodiscard]] bool bound() const noexcept { return !page_.empty(); }
-
-    [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
-
-private:
-    HostFileServer<DosShare> server_;
-    std::span<std::byte> page_{};
-    MailboxReqId seen_{};
-    Tally tally_{};
+    [[nodiscard]] static std::array<SharePageRun, 1> answer_of(
+        const HostFileServer<DosShare>::Answer& answer
+    ) noexcept;
 };
+
+using ShareHost = PagedShareHost<DosShare, DosSharePage>;
 
 }

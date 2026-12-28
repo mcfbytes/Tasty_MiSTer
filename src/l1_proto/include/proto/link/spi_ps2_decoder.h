@@ -7,6 +7,7 @@
 #include "infra/seat.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
+#include "hal/types.h"
 #include "proto/link_event.h"
 #include "proto/link_port.h"
 #include "proto/link_router.h"
@@ -17,15 +18,16 @@ class SpiPs2Decoder {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    using Port = LinkPort<LinkEvent::Ps2Control, LinkEvent::Ps2ControlEnded>;
+    using Port = LinkPort<
+        LinkEvent::Ps2Control,
+        LinkEvent::Ps2ControlEnded,
+        LinkEvent::KeyboardLeds>;
 
-    SpiPs2Decoder(hal::ISpiTransport& link, ILinkRouter& router) noexcept
-        : link_(link),
-          out_{router} {}
+    explicit SpiPs2Decoder(ILinkRouter& router) noexcept : out_{router} {}
 
-    void probe() noexcept;
+    void probe(hal::ISpiTransport& link) noexcept;
 
-    void service() noexcept;
+    void service(hal::ISpiTransport& link) noexcept;
 
     void forget() noexcept;
 
@@ -38,11 +40,11 @@ public:
 private:
     void count_error_() noexcept { errors_.add(1); }
 
-    hal::ISpiTransport& link_;
     Port out_;
     bool ps2_control_ = false;
     static constexpr std::uint16_t kLedPollTicks = 100;
     std::uint16_t led_poll_div_ = 0;
+    hal::LinkWord led_seen_{};
     xthread::Counter errors_{};
 };
 

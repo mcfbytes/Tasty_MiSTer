@@ -12,7 +12,9 @@ struct FbScanoutTestAccess {
         hal::BlockView<Layout> block,
         os::IDelay& delay
     ) noexcept {
-        return FbScanout::attach(block, delay);
+        FbScanout s(delay);
+        s.attached_.emplace(block);
+        return s;
     }
 };
 

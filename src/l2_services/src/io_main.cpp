@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <utility>
 
 #include "infra/prelude.h"
 #include "os/raw_monotonic_clock.h"
@@ -11,14 +10,14 @@
 namespace mister::svc {
 
 IoMain::IoMain(
-    xthread::ParkFds fds,
+    xthread::SeatParkFds<SeatTag::Io> fds,
     xthread::PauseLatch& pause,
     const os::EpollSet& doorbells,
     infra::OptRef<IoPassCell> pass
 ) noexcept
     : wake_(fds.wake()),
       pause_(pause),
-      stop_(std::move(fds).take_stop()),
+      stop_(fds.stop()),
       pass_cell_(pass),
       park_(wake_, stop_, doorbells.fd()) {}
 

@@ -22,6 +22,7 @@
 #include "infra/seat.h"
 #include "proto/image_sink.h"
 #include "svc/disc/disc_read_service.h"
+#include "svc/disc/disc_rules.h"
 
 namespace mister::cores {
 struct CdFlow;
@@ -39,13 +40,19 @@ public:
     CdDrive(const CdDrive&) = delete;
     CdDrive& operator=(const CdDrive&) = delete;
 
-    [[nodiscard]] Ex<void> adopt();
+    [[nodiscard]] Ex<void> adopt(
+        proto::link::Wire& wire,
+        infra::OptRef<svc::disc::DiscReadService> granted
+    );
 
-    void retire() noexcept;
+    void retire(proto::link::Wire& wire) noexcept;
 
     [[nodiscard]] Ex<void> reset();
 
-    [[nodiscard]] Ex<void> arm_disc(const MountedPath& p);
+    [[nodiscard]] Ex<void> arm_disc(
+        const MountedPath& p,
+        infra::OptRef<const svc::disc::IDiscRules> rules = {}
+    );
 
     [[nodiscard]] Ex<void> eject_for_cart();
 
@@ -55,27 +62,24 @@ public:
 
     [[nodiscard]] const CdEngine* engine() const noexcept { return engine_.get(); }
 
-    [[nodiscard]] infra::OptRef<svc::disc::DiscReadService> discs() const noexcept {
-        return slot_.discs();
-    }
-
     [[nodiscard]] const svc::disc::DiscGeometry& geometry() const noexcept {
         return slot_.geometry();
     }
 
-    infra::Tally wire_faults() const noexcept { return wire_.wire_faults(); }
+    infra::Tally wire_faults() const noexcept { return port_.wire_faults(); }
 
-    [[nodiscard]] bool cdda_capture_armed() const noexcept { return wire_.cdda_capture_armed(); }
+    [[nodiscard]] bool cdda_capture_armed() const noexcept { return port_.cdda_capture_armed(); }
 
-    void service_command_edge(proto::IImageSink& sink) noexcept;
-    void service_tick(proto::IImageSink& sink) noexcept;
+    void service_command_edge(proto::link::Wire& wire, proto::IImageSink& sink) noexcept;
+    void service_tick(proto::link::Wire& wire, proto::IImageSink& sink) noexcept;
 
     [[nodiscard]] std::optional<svc::disc::DiscCounters> disc_counters() const noexcept override;
     [[nodiscard]] std::optional<CdFlow> cd_flow() const noexcept override;
 
-    [[nodiscard]] MountState disc_mount_state();
+    [[nodiscard]] Ex<MountState> disc_mount_state();
     [[nodiscard]] Ex<void> stage_disc_payload(
-        const proto::LinkOp::StageDiscPayload&,
+        proto::link::Wire& wire,
+        const proto::LinkOp::StageDiscPayload& facts,
         proto::IImageSink& sink
     );
     void set_region(proto::RegionCode region);
@@ -86,10 +90,11 @@ private:
         return engine_ ? infra::OptRef<CdEngine>{*engine_} : infra::OptRef<CdEngine>{};
     }
 
+    void tell_ejected_() noexcept;
+
     const CdProfile& cd_;
-    infra::OptRef<svc::disc::DiscReadService> granted_discs_{};
     infra::OptRef<hal::DiskLamp> lamp_{};
-    CdWirePort wire_;
+    CdWirePort port_;
     CdDiscSlot slot_;
     std::unique_ptr<CdEngine> engine_;
 };

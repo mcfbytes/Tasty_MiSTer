@@ -21,11 +21,15 @@
 #include "proto/mailbox_poll.h"
 #include "proto/osd_rotation.h"
 #include "proto/osd_target.h"
+#include "proto/pad_directive.h"
+#include "proto/paddle_pos.h"
 #include "proto/ps2_frame.h"
+#include "proto/ram_cart.h"
 #include "proto/reset_edge.h"
 #include "proto/rotation_dir.h"
 #include "proto/rtc_image.h"
 #include "proto/save_kind.h"
+#include "proto/spinner_delta.h"
 #include "proto/stick_pos.h"
 #include "proto/stick_side.h"
 #include "proto/types.h"
@@ -89,6 +93,11 @@ struct LinkOp {
         SetKeyMap,
         EndLoading,
         ApplyUart,
+        JoyPaddle,
+        JoySpinner,
+        SessionUpHeld,
+        ResetCheats,
+        SetBoardLeds,
         kCount,
     };
     static constexpr std::size_t kStore = 12;
@@ -165,10 +174,9 @@ struct LinkOp {
         SlotIndex slot{};
         SlotBind bind{};
         bool bracketed = false;
-        bool manual = false;
-        FileId path{};
         bool sends_index = false;
-        FioIndexByte index_word{};
+        FileId path{};
+        WideIoIndex index_word{};
         ActKey act_gen{};
     };
 
@@ -205,8 +213,7 @@ struct LinkOp {
         static constexpr Kind kKind = Kind::BindConfig;
         bool savestate_dir_ready = false;
         bool waitmount_exhausted = false;
-        std::uint8_t pad_[1]{};
-        OsdRotation osd_rotation{};
+        OsdRotations osd_rotations{};
         TxSlabId cfg{};
         ConfSwitches conf{};
     };
@@ -264,7 +271,7 @@ struct LinkOp {
         static constexpr Kind kKind = Kind::BindJoy;
         bool joyswap = false;
         bool suppress_analog_followup = false;
-        std::uint8_t joy_transl = 0;
+        JoyTranslation translation = JoyTranslation::None;
         std::uint8_t pad_{};
     };
 
@@ -349,8 +356,10 @@ struct LinkOp {
     struct StageDiscPayload {
         static constexpr Kind kKind = Kind::StageDiscPayload;
         bool reset = false;
-        std::uint8_t pad_{};
+        bool facts_only = false;
         std::uint16_t libcrypt_mask = 0;
+        RamCart ram_cart = RamCart::None;
+        std::array<std::uint8_t, 3> pad_{};
     };
 
     struct StageCheats {
@@ -419,8 +428,13 @@ struct LinkOp {
 
     struct LoadFacts {
         static constexpr Kind kKind = Kind::LoadFacts;
+
+        enum class Mount : std::uint8_t { AtClose, Now };
         TxSlabId facts{};
         FileId image{};
+        FileId save{};
+        Mount mount = Mount::AtClose;
+        std::uint8_t pad_{};
     };
 
     struct AttachSave {
@@ -440,7 +454,9 @@ struct LinkOp {
 
     struct MailboxWrite {
         static constexpr Kind kKind = Kind::MailboxWrite;
-        UioOp opcode{};
+
+        static constexpr UioOp kNoCommand = UioOp::Status;
+        UioOp opcode = kNoCommand;
         MailboxPoll poll = MailboxPoll::Keep;
         std::byte pad_{};
         CompanionBindGen gen{};
@@ -486,6 +502,32 @@ struct LinkOp {
     struct ApplyUart {
         static constexpr Kind kKind = Kind::ApplyUart;
         bool teardown = false;
+    };
+
+    struct JoyPaddle {
+        static constexpr Kind kKind = Kind::JoyPaddle;
+        PlayerIndex player{};
+        PaddlePos pos{};
+    };
+
+    struct JoySpinner {
+        static constexpr Kind kKind = Kind::JoySpinner;
+        PlayerIndex player{};
+        SpinnerDelta step{};
+    };
+
+    struct SessionUpHeld {
+        static constexpr Kind kKind = Kind::SessionUpHeld;
+        RtcImage rtc{};
+    };
+
+    struct ResetCheats {
+        static constexpr Kind kKind = Kind::ResetCheats;
+    };
+
+    struct SetBoardLeds {
+        static constexpr Kind kKind = Kind::SetBoardLeds;
+        hal::LinkWord word{};
     };
 
     using Alternatives = std::tuple<
@@ -541,7 +583,12 @@ struct LinkOp {
         RearmLink,
         SetKeyMap,
         EndLoading,
-        ApplyUart>;
+        ApplyUart,
+        JoyPaddle,
+        JoySpinner,
+        SessionUpHeld,
+        ResetCheats,
+        SetBoardLeds>;
     Kind kind = Kind::HoldReset;
     std::uint8_t pad_[3]{};
     alignas(std::uint32_t) std::array<std::byte, kStore> store{};
@@ -549,7 +596,7 @@ struct LinkOp {
 
 static_assert(infra::MessageSum<LinkOp> && infra::alternatives_are_total<LinkOp>());
 static_assert(sizeof(LinkOp) == 16 && alignof(LinkOp) == alignof(std::uint32_t));
-static_assert(infra::ordinal(LinkOp::Kind::kCount) == 53);
+static_assert(infra::ordinal(LinkOp::Kind::kCount) == 58);
 
 [[nodiscard]] constexpr bool sets_region(const LinkOp::StagePayload& a) noexcept {
     return a.region != RegionCode::kNone;

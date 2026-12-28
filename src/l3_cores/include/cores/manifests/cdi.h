@@ -29,7 +29,7 @@ inline constexpr auto kCdiSlots = std::to_array<FileSlot>({
      .role = SlotRole::Disc},
 });
 
-inline constexpr auto kCdiStartAssets = stock_start_chain("CD-i");
+inline constexpr auto kCdiStartAssets = kCoreHomeChain;
 
 inline constexpr StagingPolicy kCdiStaging{
     .staged = true,

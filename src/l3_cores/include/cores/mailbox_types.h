@@ -13,6 +13,10 @@ namespace mister::cores {
 
 struct MailboxLen;
 
+struct MailboxWord {
+    std::uint32_t v = 0;
+};
+
 struct MailboxOffset {
     std::uint32_t v = 0;
     using affine_count = MailboxLen;

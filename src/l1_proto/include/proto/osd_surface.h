@@ -27,6 +27,8 @@ public:
         std::uint8_t b[kRowBytes];
     };
 
+    using InfoWindowCell = xthread::Telemetry<InfoWindow, SeatTag::Ui>;
+
     std::span<std::uint8_t> row(OsdRow r);
     std::span<const std::uint8_t> row(OsdRow r) const;
 
@@ -38,9 +40,7 @@ public:
 
     void publish_info_window(const InfoWindow& w) noexcept;
 
-    [[nodiscard]] const xthread::Telemetry<InfoWindow>& info_window_cell() const noexcept {
-        return info_window_;
-    }
+    [[nodiscard]] const InfoWindowCell& info_window_cell() const noexcept { return info_window_; }
 
     void clear() noexcept;
 
@@ -58,10 +58,10 @@ private:
         InfoWindow last_info_window{};
     };
 
-    xthread::Telemetry<VisibleRows> visible_rows_{};
-    xthread::Telemetry<InfoWindow> info_window_{};
+    xthread::Telemetry<VisibleRows, SeatTag::Ui> visible_rows_{};
+    InfoWindowCell info_window_{};
     Ui ui_{};
-    OsdRowCells<xthread::Telemetry<Row>, kMaxRows.size()> published_{};
+    OsdRowCells<xthread::Telemetry<Row, SeatTag::Ui>, kMaxRows.size()> published_{};
 
     static_assert(
         std::atomic<std::uint32_t>::is_always_lock_free,

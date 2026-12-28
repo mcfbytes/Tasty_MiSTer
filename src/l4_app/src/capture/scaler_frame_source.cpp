@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/capture/scaler_frame_source.h"
 
-#include <cstring>
+#include <algorithm>
+#include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "hal/axi.h"
 #include "hal/scaler_header.h"
@@ -74,27 +77,35 @@ Ex<IFrameSource::Frame> ScalerFrameSource::capture(bool scaled) {
             return refuse(Refusal::Oversize, ERR_SITE());
     }
 
-    const std::span<std::byte> image = window_.view(off, bytes);
     Frame frame;
     frame.width = out_w;
     frame.height = out_h;
     frame.rgb.resize(static_cast<std::size_t>(out_w) * out_h * 3u);
+    const std::span<std::byte> rgb = std::as_writable_bytes(std::span(frame.rgb));
+    const std::size_t rgb_line = static_cast<std::size_t>(w) * 3u;
 
     if (!scaled) {
-        for (std::uint32_t y = 0; y < h; ++y)
-            std::memcpy(
-                frame.rgb.data() + static_cast<std::size_t>(y) * w * 3u,
-                image.data() + static_cast<std::size_t>(y) * line,
-                static_cast<std::size_t>(w) * 3u
-            );
+        for (std::size_t y = 0; y < h; ++y)
+            if (auto r = window_.read_at(off + y * line, rgb.subspan(y * rgb_line, rgb_line)); !r)
+                return refuse(Refusal::Aperture, ERR_SITE());
     } else {
+
+        std::vector<std::byte> row(rgb_line);
+        std::optional<std::size_t> held;
         for (std::uint32_t dy = 0; dy < out_h; ++dy) {
             const std::size_t sy = static_cast<std::size_t>(dy) * h / out_h;
-            const std::byte* src = image.data() + sy * line;
-            std::uint8_t* dst = frame.rgb.data() + static_cast<std::size_t>(dy) * out_w * 3u;
+            if (held != sy) {
+                if (auto r = window_.read_at(off + sy * line, std::span(row)); !r)
+                    return refuse(Refusal::Aperture, ERR_SITE());
+                held = sy;
+            }
+            const std::span<std::byte> dst = rgb.subspan(static_cast<std::size_t>(dy) * out_w * 3u);
             for (std::uint32_t dx = 0; dx < out_w; ++dx) {
                 const std::size_t sx = static_cast<std::size_t>(dx) * w / out_w;
-                std::memcpy(dst + static_cast<std::size_t>(dx) * 3u, src + sx * 3u, 3u);
+                std::ranges::copy(
+                    std::span(row).subspan(sx * 3u, 3u),
+                    dst.subspan(static_cast<std::size_t>(dx) * 3u).begin()
+                );
             }
         }
     }

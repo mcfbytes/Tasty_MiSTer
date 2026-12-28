@@ -150,7 +150,7 @@ private:
 
     [[nodiscard]] std::vector<std::byte> read_cfg_(Cfg c) const;
 
-    [[nodiscard]] std::optional<std::vector<char>> read_text_(std::string_view rel) const;
+    [[nodiscard]] std::optional<std::string> read_text_(std::string_view rel) const;
     void save_(Cfg c) noexcept;
     void arm_(std::string_view rel, std::span<const std::byte> bytes) noexcept;
 

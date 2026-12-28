@@ -12,6 +12,7 @@
 #include "cores/mac/mac_windows.h"
 #include "cores/repulse_rule.h"
 #include "cores/slot_servant_row.h"
+#include "svc/gcr_format_rows.h"
 #include "svc/storage_backend.h"
 
 namespace mister::cores::manifests {
@@ -43,6 +44,33 @@ inline constexpr CoreProfile kMacLc{
     .control_slots = kMacLcControlSlots,
     .repulse =
         {.slot = mac::kCdSlot, .after = std::chrono::seconds{60}, .unread_reads = ReadCount{1}},
+    .rtc_zone = os::ZoneReading::InForce,
+};
+
+inline constexpr CoreProfile kMacPlus{
+    .kind = CoreKind::MacPlus,
+    .name = "MACPLUS",
+    .rbf = "",
+    .services = {},
+    .slots = {},
+    .boot_assets = {},
+    .signatures = {},
+    .disk_formats = svc::kGcrFormatRows,
+    .undeclared_role = SlotRole::Save,
+    .rtc_zone = os::ZoneReading::InForce,
+};
+
+inline constexpr CoreProfile kMacQuadra800{
+    .kind = CoreKind::MacQuadra800,
+    .name = "MacQuadra800",
+    .rbf = "",
+    .services = {},
+    .slots = {},
+    .boot_assets = {},
+    .signatures = {},
+    .disk_formats = svc::kGcrFormatRows,
+    .undeclared_role = SlotRole::Save,
+    .rtc_zone = os::ZoneReading::InForce,
 };
 
 std::unique_ptr<Core> make_maclc(const CoreProfile& p, const CoreGrant& g);

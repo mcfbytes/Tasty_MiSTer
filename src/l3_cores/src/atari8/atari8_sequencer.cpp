@@ -43,6 +43,13 @@ void Atari8Sequencer::order_cold_boot(bool hold) noexcept {
     begin_(Boot::Cold, Half::Whole);
 }
 
+void Atari8Sequencer::order_select(CartMode mode, AfterSelect after) noexcept {
+    TASTY_SEAT_BODY(Atari8Sequencer);
+    select_ = mode;
+    after_select_ = after;
+    phase_ = RebootPhase::Select;
+}
+
 void Atari8Sequencer::release_hold() noexcept {
     TASTY_SEAT_BODY(Atari8Sequencer);
     hold_ = false;
@@ -73,6 +80,8 @@ proto::MailboxAct Atari8Sequencer::next(ActBytes bytes) noexcept {
     switch (phase_) {
         case RebootPhase::Rest:
             return {};
+        case RebootPhase::Select:
+            return select_act_(bytes);
         case RebootPhase::Mirror: {
             proto::MailboxRun run{bytes};
             add_pause_(run, status_ ? status_->pause_mirror() : Pause::Run);
@@ -146,6 +155,11 @@ void Atari8Sequencer::advance_(const proto::MailboxResult& result) noexcept {
     switch (phase_) {
         case RebootPhase::Rest:
             return;
+        case RebootPhase::Select:
+            phase_ = RebootPhase::Rest;
+            if (after_select_ == AfterSelect::ColdBoot)
+                order_cold_boot(false);
+            return;
         case RebootPhase::Mirror:
         case RebootPhase::Line:
             phase_ = RebootPhase::Rest;
@@ -208,6 +222,12 @@ void Atari8Sequencer::advance_(const proto::MailboxResult& result) noexcept {
 void Atari8Sequencer::add_pause_(proto::MailboxRun& run, Pause level) noexcept {
     add_(run, wire::pause(level));
     pause_ = level;
+}
+
+proto::MailboxAct Atari8Sequencer::select_act_(ActBytes bytes) const noexcept {
+    proto::MailboxRun run{bytes};
+    add_(run, wire::set_cart(WriteRegister::Cart1Select, select_));
+    return wire::run_act(run);
 }
 
 proto::MailboxAct Atari8Sequencer::reset_head_(ActBytes bytes) noexcept {

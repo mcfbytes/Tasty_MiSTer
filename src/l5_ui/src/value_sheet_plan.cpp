@@ -90,7 +90,7 @@ const SettingChoice& ValueSheetPlan::choice_(RowIndex at) const {
 Transition ValueSheetPlan::apply_(const svc::SettingEdit& edit) {
     TASTY_SEAT_BODY(ValueSheetPlan);
     if (svc::runs_trial(id_))
-        return open_trial(access_, id_, edit);
+        return access_.open_trial(id_, edit);
     if (edit.kind() == svc::SettingEdit::Kind::Remove)
         return access_.reset(id_);
     const std::optional<svc::SettingValue> value = edit.value();

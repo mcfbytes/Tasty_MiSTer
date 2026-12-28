@@ -2,7 +2,7 @@
 #include "app/video_filter_desk.h"
 
 #include <algorithm>
-#include <cstring>
+#include <string>
 #include <utility>
 
 #include "app/prelude_composer.h"
@@ -10,6 +10,7 @@
 #include "app/staged_frame.h"
 #include "app/video_wire.h"
 #include "infra/ascii.h"
+#include "infra/byte_view.h"
 #include "infra/message_sum.h"
 #include "svc/card_dirs.h"
 #include "svc/read_bounded.h"
@@ -153,13 +154,10 @@ void VideoFilterDesk::step_mask_file(svc::FileStep step) {
 void VideoFilterDesk::load_preset(std::string_view path) {
     TASTY_SEAT_BODY(VideoFilterDesk);
     (void)last_preset_.assign(path);
-    std::optional<std::vector<char>> text = read_text_(path);
+    const std::optional<std::string> text = read_text_(path);
     if (!text)
         return;
-    const svc::video::PresetResult r = svc::video::apply_video_preset(
-        std::span<char>(*text),
-        model_
-    );
+    const svc::video::PresetResult r = svc::video::apply_video_preset(*text, model_);
     model_ = r.model;
     if (r.touched.scaler) {
         save_(Cfg::Scaler);
@@ -224,8 +222,8 @@ svc::video::BuiltFilterSet VideoFilterDesk::compose_(CfgSource source) {
     svc::video::VideoFilterModel m{};
 
     if (!in_.preset_default.empty()) {
-        if (std::optional<std::vector<char>> text = read_text_(preset_path(in_.preset_default)))
-            m = svc::video::apply_video_preset(std::span<char>(*text), m).model;
+        if (const std::optional<std::string> text = read_text_(preset_path(in_.preset_default)))
+            m = svc::video::apply_video_preset(*text, m).model;
     }
 
     if (card) {
@@ -299,12 +297,12 @@ void VideoFilterDesk::service_gamma_() noexcept {
     last_gamma_ = model_.gamma;
     if (model_.gamma.curve.empty())
         return;
-    std::optional<std::vector<char>> text = read_text_(
+    const std::optional<std::string> text = read_text_(
         svc::card_rel({svc::kGammaDir, model_.gamma.curve.view()})
     );
     if (!text)
         return;
-    const svc::video::GammaCurve curve = svc::video::parse_gamma_curve(std::span<char>(*text));
+    const svc::video::GammaCurve curve = svc::video::parse_gamma_curve(*text);
     queue_(svc::video::TableOp::GammaCurve, curve.words());
     const std::array<hal::LinkWord, 1> enable{
         model_.gamma.enabled ? hal::LinkWord{1} : hal::LinkWord{0}
@@ -321,11 +319,11 @@ void VideoFilterDesk::service_mask_() noexcept {
     };
     const svc::video::ShadowMaskMode mode = model_.mask.mode;
     if (mode != svc::video::ShadowMaskMode::None && !model_.mask.file.empty()) {
-        std::optional<std::vector<char>> text = read_text_(
+        const std::optional<std::string> text = read_text_(
             svc::card_rel({svc::kShadowMaskDir, model_.mask.file.view()})
         );
         if (text) {
-            if (const auto image = svc::video::parse_shadow_mask(std::span<char>(*text), height_)) {
+            if (const auto image = svc::video::parse_shadow_mask(*text, height_)) {
                 const std::span<const hal::LinkWord> lut = image->words();
                 words.insert(words.end(), lut.begin(), lut.end());
                 words.push_back(svc::video::shadow_mask_flag(mode));
@@ -417,13 +415,11 @@ std::vector<std::byte> VideoFilterDesk::read_cfg_(Cfg c) const {
     return std::move(*bytes);
 }
 
-std::optional<std::vector<char>> VideoFilterDesk::read_text_(std::string_view rel) const {
+std::optional<std::string> VideoFilterDesk::read_text_(std::string_view rel) const {
     auto bytes = svc::read_bounded(w_.vfs, rel, kTextCap);
     if (!bytes || bytes->empty())
         return std::nullopt;
-    std::vector<char> text(bytes->size() + 1, '\0');
-    std::memcpy(text.data(), bytes->data(), bytes->size());
-    return text;
+    return std::string{infra::as_text(std::span<const std::byte>(*bytes))};
 }
 
 void VideoFilterDesk::save_(Cfg c) noexcept {

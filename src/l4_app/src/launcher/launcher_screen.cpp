@@ -70,7 +70,7 @@ void LauncherScreen::serve() noexcept {
         return;
     ack_owed_ = false;
     w_.fb_ack.publish(LauncherFbAck{acked_gen_, last_.scanout_owned});
-    w_.launcher_wake.kick_if_armed();
+    w_.launcher_wake.flag().kick_if_armed();
 }
 
 }

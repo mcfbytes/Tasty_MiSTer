@@ -13,6 +13,7 @@
 #include "infra/seat.h"
 #include "proto/block_geometry.h"
 #include "proto/image_source.h"
+#include "proto/media_access.h"
 #include "svc/slot_path.h"
 
 namespace mister::app {
@@ -46,9 +47,14 @@ public:
 
     proto::SlotAttributes attributes(proto::SlotIndex slot) const override;
 
-    bool fill_blank(proto::SlotIndex slot, proto::Lba lba, std::span<std::uint8_t> window) override;
+    bool fill_blank(
+        proto::SlotIndex slot,
+        proto::Lba lba,
+        std::span<std::uint8_t> window
+    ) const override;
 
     void note_track_shape(proto::SlotIndex slot, proto::TrackShape shape) noexcept override;
+    void note_media_access(proto::SlotIndex slot, proto::MediaAccess access) noexcept override;
     void note_attached(proto::SlotIndex slot, bool exists, proto::FileSize size) noexcept override;
     void note_detached(proto::SlotIndex slot) noexcept override;
 
@@ -68,6 +74,7 @@ private:
         bool exists = false;
         proto::FileSize size{};
         proto::TrackShape track{};
+        proto::MediaAccess access = proto::MediaAccess::ReadWrite;
         Attach attach = Attach::Detached;
         bool manual = false;
         bool close_owed = false;

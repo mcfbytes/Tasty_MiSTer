@@ -7,12 +7,12 @@
 
 namespace mister::cores {
 
-Ex<void> GenericCore::do_adopt(const CoreAdopt&) {
+Ex<void> GenericCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
 
     return {};
 }
 
-Ex<void> GenericCore::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> GenericCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
 
     return stream_.mount(slot, p);
 }

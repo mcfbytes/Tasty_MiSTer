@@ -16,6 +16,14 @@ struct PackedKeys {
         return PackedKeys{code, EvdevCode{}};
     }
 
+    static constexpr EvdevCode kAnalogHalf{2};
+
+    [[nodiscard]] static constexpr PackedKeys axis(EvdevCode code) noexcept {
+        return PackedKeys{code, kAnalogHalf};
+    }
+
+    [[nodiscard]] constexpr bool is_axis() const noexcept { return hi == kAnalogHalf; }
+
     friend constexpr bool operator==(PackedKeys, PackedKeys) = default;
 };
 

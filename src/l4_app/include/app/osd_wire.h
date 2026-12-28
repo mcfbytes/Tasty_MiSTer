@@ -23,19 +23,18 @@ class OsdWire {
     TASTY_SEAT_MEDIATOR(Ui, RT);
 
 public:
-    OsdWire(proto::OsdSurface& surface, hal::ISpiTransport& link) noexcept
+    explicit OsdWire(proto::OsdSurface& surface) noexcept
         : surface_(&surface),
-          link_(&link),
-          link_rows_(surface, link, tally_),
-          status_rows_(surface, link, tally_) {}
+          link_rows_(surface, tally_),
+          status_rows_(surface, tally_) {}
 
     OsdWire(const OsdWire&) = delete;
     OsdWire& operator=(const OsdWire&) = delete;
 
-    bool flush_one() noexcept {
-        if (emit_info_window_())
+    bool flush_one(hal::ISpiTransport& link) noexcept {
+        if (emit_info_window_(link))
             return true;
-        return link_carries(route_) ? link_rows_.flush_one() : status_rows_.flush_one();
+        return link_carries(route_) ? link_rows_.flush_one(link) : status_rows_.flush_one(link);
     }
 
     void bind_rows(Carrier r) noexcept { route_ = r; }
@@ -44,35 +43,44 @@ public:
 
     void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept { frames_ = frames; }
 
-    void bind_rotation(proto::OsdRotation rotation) noexcept { rotation_ = rotation; }
+    void bind_rotations(proto::OsdRotations rotations) noexcept { rotations_ = rotations; }
 
-    [[nodiscard]] Ex<void> send_rotation() noexcept;
+    [[nodiscard]] Ex<void> send_rotation(hal::ISpiTransport& link) noexcept;
 
     enum class ShowOwner : std::uint8_t { Policy, Bar };
 
-    [[nodiscard]] Ex<void> set_show(proto::LinkOp::OsdShow s) noexcept {
-        return set_show(s, target_);
+    [[nodiscard]] Ex<void> set_show(hal::ISpiTransport& link, proto::LinkOp::OsdShow s) noexcept {
+        return set_show(link, s, target_);
     }
 
-    [[nodiscard]] Ex<void> set_show(proto::LinkOp::OsdShow s, proto::OsdTarget t) noexcept {
-        return show_as(s, ShowOwner::Policy, t);
-    }
-
-    [[nodiscard]] Ex<void> show_as(proto::LinkOp::OsdShow s, ShowOwner owner) noexcept {
-        return show_as(s, owner, target_);
+    [[nodiscard]] Ex<void> set_show(
+        hal::ISpiTransport& link,
+        proto::LinkOp::OsdShow s,
+        proto::OsdTarget t
+    ) noexcept {
+        return show_as(link, s, ShowOwner::Policy, t);
     }
 
     [[nodiscard]] Ex<void> show_as(
+        hal::ISpiTransport& link,
+        proto::LinkOp::OsdShow s,
+        ShowOwner owner
+    ) noexcept {
+        return show_as(link, s, owner, target_);
+    }
+
+    [[nodiscard]] Ex<void> show_as(
+        hal::ISpiTransport& link,
         proto::LinkOp::OsdShow s,
         ShowOwner owner,
         proto::OsdTarget t
     ) noexcept;
 
-    [[nodiscard]] Ex<void> release(ShowOwner owner) noexcept;
+    [[nodiscard]] Ex<void> release(hal::ISpiTransport& link, ShowOwner owner) noexcept;
 
     [[nodiscard]] bool opened_by(ShowOwner owner) const noexcept { return opener_ == owner; }
 
-    [[nodiscard]] Ex<void> reassert_show() noexcept;
+    [[nodiscard]] Ex<void> reassert_show(hal::ISpiTransport& link) noexcept;
 
     void on_fabric_reprogrammed() noexcept {
         show_ = proto::LinkOp::OsdShow::Off;
@@ -81,11 +89,11 @@ public:
         asleep_ = false;
     }
 
-    [[nodiscard]] Ex<void> set_visible(bool on) noexcept {
-        return set_show(on ? proto::LinkOp::OsdShow::Menu : proto::LinkOp::OsdShow::Off);
+    [[nodiscard]] Ex<void> set_visible(hal::ISpiTransport& link, bool on) noexcept {
+        return set_show(link, on ? proto::LinkOp::OsdShow::Menu : proto::LinkOp::OsdShow::Off);
     }
 
-    [[nodiscard]] Ex<void> menu_ctl(bool enable) noexcept;
+    [[nodiscard]] Ex<void> menu_ctl(hal::ISpiTransport& link, bool enable) noexcept;
 
     infra::Tally rows_flushed() const noexcept { return tally_.rows_flushed; }
 
@@ -130,10 +138,16 @@ public:
     proto::OsdSurface& surface() noexcept { return *surface_; }
 
 private:
-    bool emit_info_window_() noexcept;
+    bool emit_info_window_(hal::ISpiTransport& link) noexcept;
 
-    [[nodiscard]] proto::ILinkFrame& control_frame_(proto::link::SpiFrame& link) noexcept {
-        return frames_ && frames_->off_link() ? frames_->frame() : link;
+    [[nodiscard]] Ex<void> rotate_(
+        hal::ISpiTransport& link,
+        proto::OsdTarget target,
+        proto::OsdRotation rotation
+    ) noexcept;
+
+    [[nodiscard]] proto::ILinkFrame& control_frame_(proto::ILinkFrame& own) noexcept {
+        return frames_ ? frames_->frame(own) : own;
     }
 
     void latch_lit(proto::LinkOp::OsdShow s, ShowOwner owner, proto::OsdTarget t) noexcept {
@@ -148,14 +162,13 @@ private:
     }
 
     proto::OsdSurface* surface_;
-    hal::ISpiTransport* link_;
     OsdRowTally tally_{};
     SpiOsdRows<proto::OsdRow{}> link_rows_;
     SpiOsdRows<proto::OsdSurface::kStatusRow> status_rows_;
     Carrier route_ = Carrier::Spi;
     infra::OptRef<proto::link::FrameRoute> frames_{};
     proto::link::OsdTransport osd_{};
-    xthread::Telemetry<proto::InfoWindow>::Reader info_seen_{};
+    proto::OsdSurface::InfoWindowCell::Reader info_seen_{};
     infra::Tally vis_writes_{};
     infra::Tally info_writes_{};
     infra::Tally info_failures_{};
@@ -167,7 +180,7 @@ private:
     bool asleep_ = false;
     proto::OsdTarget target_ = proto::OsdTarget::All;
 
-    proto::OsdRotation rotation_ = proto::OsdRotation::None;
+    proto::OsdRotations rotations_{};
 };
 
 }

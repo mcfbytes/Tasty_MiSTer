@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/manifests/mac.h"
 
+#include "cores/generic_profile.h"
 #include "cores/mac/blue_scsi_changer.h"
 #include "cores/mac/blue_scsi_toolbox.h"
 #include "cores/mac/mac_cd_image.h"
@@ -34,6 +35,27 @@ static_assert(kMacLc.repulse.slot == mac::kCdSlot);
 
 static_assert(kMacLcControlSlots[0].slot != kMacLcControlSlots[1].slot);
 static_assert(kMacLc.undeclared_role == SlotRole::Save);
+
+consteval bool mounts_as_a_rowless_core(const CoreProfile& p) {
+    return p.start == kGenericProfile.start
+        && p.undeclared_role == kGenericProfile.undeclared_role
+        && p.undeclared_start_mount == kGenericProfile.undeclared_start_mount
+        && p.disk_formats.data() == kGenericProfile.disk_formats.data()
+        && p.slots.empty()
+        && p.boot_assets.empty()
+        && p.start_assets.empty()
+        && p.services.empty()
+        && p.grants.none()
+        && p.lba_windows.empty();
+}
+
+static_assert(mounts_as_a_rowless_core(kMacPlus) && mounts_as_a_rowless_core(kMacQuadra800));
+
+static_assert(
+    kMacLc.rtc_zone == os::ZoneReading::InForce
+    && kMacPlus.rtc_zone == os::ZoneReading::InForce
+    && kMacQuadra800.rtc_zone == os::ZoneReading::InForce
+);
 
 std::unique_ptr<Core> make_maclc(const CoreProfile& p, const CoreGrant& g) {
     return std::make_unique<mac::MacCore>(p, g);

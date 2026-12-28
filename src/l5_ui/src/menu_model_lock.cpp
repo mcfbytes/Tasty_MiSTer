@@ -63,6 +63,59 @@ void MenuModel::raise_volume_window_(PageContext& ctx) {
     raise_overlay(make_text_info_page(volume_window_text(*ctx.audio), kVolumeWindowShown), ctx);
 }
 
+void MenuModel::post_notice(
+    std::string_view text,
+    cores::NoticeHold hold,
+    proto::BindGeneration gen
+) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (text.empty())
+        return;
+    notice_ = HeldNotice{.text = std::string{text}, .hold = hold, .gen = gen};
+}
+
+void MenuModel::raise_core_notice_(PageContext& ctx) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (!notice_owed() || !ctx.clock)
+        return;
+    if (notice_->gen.ahead_of(conf_gen()))
+        return;
+    if (notice_->gen != conf_gen()) {
+        notice_.reset();
+        return;
+    }
+    const auto top = stack_.top();
+    if (top && top->facts().loading_bar)
+        return;
+    std::chrono::milliseconds shown = InfoWindows::kNoticeShown;
+    switch (notice_->hold) {
+        case cores::NoticeHold::Info:
+            break;
+        case cores::NoticeHold::Error:
+            shown = kErrorNoticeShown;
+            break;
+        case cores::NoticeHold::Summary:
+            shown = info_windows_.knobs().controller;
+            break;
+    }
+    std::unique_ptr<Page> page = make_text_info_page(notice_->text, shown);
+    if (!page || menu_has_focus() || hd_open_owed_ || stack_.key_owner() == PageKeys::Terminal) {
+        notice_.reset();
+        return;
+    }
+    raise_overlay(std::move(page), ctx);
+    notice_->raised = true;
+    notice_->until = ctx.clock->now() + shown;
+}
+
+void MenuModel::rearm_notice_(const PageContext& ctx) noexcept {
+    TASTY_SEAT_BODY(MenuModel);
+    if (!notice_ || !notice_->raised || !ctx.clock)
+        return;
+    if (notice_->gen == conf_gen() && ctx.clock->now() < notice_->until)
+        notice_->raised = false;
+}
+
 void MenuModel::repeat_hotkey(proto::KeyCode code, PageContext& ctx) {
     TASTY_SEAT_BODY(MenuModel);
     if (keys_captured())

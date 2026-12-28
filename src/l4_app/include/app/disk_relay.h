@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "app/core_notice.h"
 #include "app/disk_attach_seq.h"
 #include "app/disk_slot.h"
 #include "app/disk_turns.h"
@@ -26,7 +27,7 @@
 #include "infra/xthread/loan_channel.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/telemetry.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
@@ -80,7 +81,7 @@ public:
           chan_(xthread::Polled{}) {}
 
     DiskRelay(
-        xthread::WakeFlag& io_wake,
+        xthread::WakeRef<SeatTag::Io> io_wake,
         const proto::DiskProtocolRow& row,
         DiskTurns& turns,
         const os::IClock& clock
@@ -212,6 +213,8 @@ public:
     [[nodiscard]] const CaptureTallyCell& capture_tally_cell() const noexcept {
         return capture_tally_;
     }
+
+    [[nodiscard]] const DiskNoticeCell& notice_cell() const noexcept { return notices_; }
 
     [[nodiscard]] Chan::Census census() const noexcept { return chan_.census(); }
 
@@ -367,6 +370,8 @@ private:
     Io io_{};
     DriveTallyCell drive_tally_{};
     CaptureTallyCell capture_tally_{};
+    DiskNoticeCell notices_{};
+    ServantNoticeRecord notice_record_{};
     Chan chan_;
 
     std::optional<Chan::Loan> held_{};

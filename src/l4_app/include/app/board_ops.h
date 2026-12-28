@@ -4,23 +4,13 @@
 #include <chrono>
 #include <cstdint>
 
+#include "app/board_reset.h"
 #include "infra/opt_ref.h"
 #include "os/delay.h"
 
 namespace mister::app {
 
 enum class ExitReboot : std::uint8_t { None, Cold };
-
-class IBoardReset {
-public:
-    virtual ~IBoardReset() = default;
-    virtual void board_reset() = 0;
-
-protected:
-    IBoardReset() = default;
-    IBoardReset(const IBoardReset&) = default;
-    IBoardReset& operator=(const IBoardReset&) = default;
-};
 
 using ISleeper = os::IDelay;
 

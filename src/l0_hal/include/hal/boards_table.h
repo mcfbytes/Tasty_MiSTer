@@ -13,11 +13,14 @@
 #include "hal/axi.h"
 #include "hal/board_apertures.h"
 #include "hal/board_profile.h"
+#include "hal/compatible_blob.h"
 #include "hal/fact.h"
 #include "hal/irq_pin.h"
 #include "hal/thread_map.h"
 #include "hal/window_decl.h"
+#include "infra/error.h"
 #include "infra/ordinal_rows.h"
+#include "infra/prelude.h"
 
 namespace mister::hal {
 
@@ -378,6 +381,8 @@ inline constexpr std::array<const BoardProfile*, kBoardCount> kBoardTable{
 [[nodiscard]] constexpr const BoardProfile& board_by_id(BoardId id) noexcept {
     return *kBoardTable[static_cast<std::size_t>(id)];
 }
+
+[[nodiscard]] Ex<const BoardProfile*> select_board(const CompatibleBlob& blob);
 
 consteval bool boards_claim_disjoint_compatible_strings() {
     for (std::size_t i = 0; i < kBoardTable.size(); ++i) {

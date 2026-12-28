@@ -17,6 +17,21 @@ using infra::iends_with;
 using infra::ieq;
 using infra::istarts_with;
 
+namespace {
+
+[[nodiscard]] bool offered_as_trd(std::string_view name, const ScanFilter& f) {
+    constexpr std::string_view kContainers = "SCLFDIUDI";
+    constexpr std::size_t kField = 3;
+    if (!asset_name::extension_matches(name, kContainers))
+        return false;
+    for (std::size_t at = 0; at + kField <= f.extensions.size(); at += kField)
+        if (istarts_with(f.extensions.substr(at, kField), "TRD"))
+            return true;
+    return false;
+}
+
+}
+
 Admit admit_entry(std::string_view name, EntryKind kind, BrowseDepth depth, const ScanFilter& f) {
     if (f.archive_browse) {
 
@@ -71,7 +86,7 @@ Admit admit_entry(std::string_view name, EntryKind kind, BrowseDepth depth, cons
         if (f.zip_as_directory && f.directories && iends_with(name, ".zip")) {
             return Admit::KeepDir;
         }
-        if (!asset_name::extension_matches(name, f.extensions))
+        if (!asset_name::extension_matches(name, f.extensions) && !offered_as_trd(name, f))
             return Admit::Reject;
     }
     return f.files ? Admit::KeepFile : Admit::Reject;

@@ -100,14 +100,6 @@ infra::ParkTimeout ApiHost::park_ms() const noexcept {
     return ticks || accept_rest_ ? kTick : infra::kForever;
 }
 
-infra::Tally ApiHost::clients() const noexcept {
-    infra::Tally open{};
-    for (const std::unique_ptr<ApiClient>& c : clients_)
-        if (c)
-            open.add();
-    return open;
-}
-
 infra::OptRef<ApiClient> ApiHost::client_of_(ClientKey key) noexcept {
     for (const std::unique_ptr<ApiClient>& c : clients_)
         if (c && c->key() == key)

@@ -2,11 +2,13 @@
 #include "app/pcm/pcm_ring_feeder.h"
 #include "infra/span_cut.h"
 
-#include <cstring>
+#include <cstddef>
 #include <limits>
 #include <utility>
 
 #include "cores/servant_grant.h"
+#include "infra/byte_count.h"
+#include "infra/byte_offset.h"
 #include "infra/prelude.h"
 
 namespace mister::app::pcm {
@@ -324,15 +326,6 @@ std::optional<PcmMedia> PcmRingFeeder::take_media_(xthread::PoolSlot announced) 
     return media;
 }
 
-bool PcmRingFeeder::returned_media_hold_no_ring_for_test() noexcept {
-    bool empty = true;
-    while (Media::Loan back = media_.reap()) {
-        if (back->ring.has_value())
-            empty = false;
-    }
-    return empty;
-}
-
 void PcmRingFeeder::misrouted(const PcmCommand&) noexcept {
     misrouted_.add();
 }
@@ -406,8 +399,7 @@ void PcmRingFeeder::apply_play_(svc::TrackNumber track, [[maybe_unused]] bool lo
         if (ex) {
             extent_ = *ex;
 
-            const std::span<std::byte> all = ring_->view(0, ring_geom_.bytes());
-            std::memset(all.data(), 0, all.size());
+            ring_->fill(infra::ByteOffset{0}, infra::ByteCount{ring_geom_.bytes()}, std::byte{0});
             ring_->publish();
 
             const std::uint32_t target = prefill_target_();

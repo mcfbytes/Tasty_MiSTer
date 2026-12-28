@@ -56,15 +56,7 @@ Ex<std::vector<std::byte>> read_bounded(
 }
 
 std::span<std::byte> read_bounded_partial(IFile& file, std::span<std::byte> dst) {
-    proto::FileOffset at = proto::kFileStart;
-    const proto::FileSize room = proto::FileSize::of(dst);
-    while (room.holds(at)) {
-        auto n = file.read_at(at, infra::affine::from(dst, at));
-        if (!n || n->empty())
-            break;
-        at += proto::FileSize::of(*n);
-    }
-    return infra::affine::first(dst, at - proto::kFileStart);
+    return file.read_prefix_at(proto::kFileStart, dst).first_in(dst);
 }
 
 }

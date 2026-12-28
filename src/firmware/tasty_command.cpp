@@ -10,6 +10,7 @@
 
 #include "app/capture/rec_options.h"
 #include "hal/board_profile.h"
+#include "hal/boards_table.h"
 #include "hal/thread_map.h"
 #include "infra/prelude.h"
 #include "process_standup.h"
@@ -19,6 +20,7 @@
 #include "tasty_movie.h"
 #include "tasty_record.h"
 #include "tasty_session.h"
+#include "tasty_usage.h"
 #include "tasty_writeback.h"
 
 namespace mister::fw {

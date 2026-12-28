@@ -4,32 +4,9 @@
 #include <memory>
 #include <optional>
 
-#include "ui/option_host.h"
 #include "ui/option_item.h"
 
 namespace mister::ui {
-namespace {
-
-class PulseRecorder final : public IOptionHost {
-public:
-    void refuse() override {}
-
-    proto::FieldValue field(proto::BitField) const override { return {}; }
-
-    void write_status(proto::BitField, proto::FieldValue) override {}
-
-    void toggle(proto::BitField bits, bool ex) override {
-        edge = proto::ResetEdge::osd_toggle(bits.start, ex);
-    }
-
-    Transition open_browser(const OptionItem&) override { return Transition{}; }
-
-    PageId core_page(CorePage) const override { return PageId::None; }
-
-    std::optional<proto::ResetEdge> edge{};
-};
-
-}
 
 BuildEnv HdPage0Walk::page0_of(const BuildEnv& env) noexcept {
     BuildEnv page0 = env;
@@ -90,13 +67,6 @@ infra::OptRef<const OptionItem> HdPage0Walk::option_on(proto::BitField field) co
     return {};
 }
 
-std::optional<proto::ResetEdge> HdPage0Walk::pulse_of(const OptionItem& item) {
-    TASTY_SEAT_BODY(HdPage0Walk);
-    PulseRecorder recorder;
-    (void)item.select(recorder);
-    return recorder.edge;
-}
-
 std::optional<proto::ResetEdge> HdPage0Walk::trigger_edge(
     const std::optional<proto::BitField>& declared,
     Placement placed_as
@@ -105,7 +75,7 @@ std::optional<proto::ResetEdge> HdPage0Walk::trigger_edge(
     if (!declared)
         return std::nullopt;
     if (const infra::OptRef<const OptionItem> row = placed(placed_as)) {
-        if (const std::optional<proto::ResetEdge> edge = pulse_of(*row))
+        if (const std::optional<proto::ResetEdge> edge = Placer::pulse_of(*row))
             return edge;
     }
     return proto::ResetEdge::osd_toggle(declared->start, false);

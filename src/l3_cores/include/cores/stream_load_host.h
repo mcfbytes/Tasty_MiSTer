@@ -27,7 +27,7 @@ public:
     static constexpr proto::BlockSize kChunk{kChunkBytes};
 
     [[nodiscard]] Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) override;
-    void stream_closed(const StreamLoadEnd& end) noexcept override;
+    void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept override;
 
     [[nodiscard]] Ex<void> mount(IoIndex slot, const MountedPath& p);
 

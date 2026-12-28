@@ -515,7 +515,10 @@ DiskRelay::Written DiskRelay::write_lane_(
     std::span<const std::byte> bytes
 ) noexcept {
     const proto::DiskLaneAct& lane = *row_.lane;
-    proto::ILinkFrame& frame = rt_.frames->frame();
+    const infra::OptRef<proto::ILinkFrame> lent = rt_.frames->lane();
+    if (!lent)
+        return Written::Faulted;
+    proto::ILinkFrame& frame = *lent;
     switch (form) {
         case LaneForm::Piece: {
             const infra::OptRef<RtWord> request = word_(proto::WordUse::DiskRequest);
@@ -674,8 +677,12 @@ bool DiskRelay::send_order_(proto::DiskUnit unit) noexcept {
 bool DiskRelay::poll_(proto::link::Link& link, const proto::DiskPollProgram& poll) noexcept {
     using Outcome = proto::link::PollFrameRead::Outcome;
     const std::span<const proto::DiskPollStep> steps = form_(poll);
-    const proto::user_io::PollFrameShape& head = steps.front().frame;
-    const proto::link::PollFrameRead first = read_step_(link, steps.front(), rt_.last_seen);
+    const proto::DiskPollStep& asking = steps.front();
+    const proto::user_io::PollFrameShape& head = asking.frame;
+    proto::link::PollFrameRead first = read_step_(link, asking, rt_.last_seen);
+
+    if (asking.reads_twice && first.outcome == Outcome::Taken)
+        first = read_step_(link, asking, rt_.last_seen);
     if (first.outcome == Outcome::Faulted) {
         rt_.wire_faults.add();
         return false;
@@ -844,6 +851,12 @@ void DiskRelay::serve() noexcept {
         drive_tally_.publish(*did);
     if (const infra::OptRef<const proto::link::CaptureTally> came = io_.servant->capture_tally())
         capture_tally_.publish(*came);
+    const cores::ServantNotice notice = io_.servant->take_notice();
+    if (notice == cores::ServantNotice::None)
+        return;
+    notice_record_.notice = notice;
+    notice_record_.count.add();
+    notices_.publish(notice_record_);
 }
 
 bool DiskRelay::serves_(const RelayStamp& h) const noexcept {

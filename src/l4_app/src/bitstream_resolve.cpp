@@ -7,12 +7,12 @@
 #include <span>
 #include <string>
 
+#include "app/front_end_image.h"
 #include "app/rbf_resolve.h"
 #include "cores/registry.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
-#include "svc/card_dirs.h"
 #include "svc/vfs.h"
 #include "svc/xml_scan.h"
 
@@ -73,20 +73,12 @@ void fill_facts(MraFacts& facts, std::string_view doc) {
 
 }
 
+[[nodiscard]] Ex<std::string> manifest_doc_at(const svc::Vfs& vfs, std::string_view rel) {
+    return read_manifest_at(vfs, rel, svc::OpenMode::ReadWhole);
+}
+
 bool same_image_name(std::string_view rel, std::string_view image) noexcept {
     return !rel.empty() && infra::ieq(infra::basename(rel), infra::basename(image));
-}
-
-bool names_front_end_image(std::string_view rel, XmlKind kind) noexcept {
-    return kind == XmlKind::Rbf && infra::ieq(infra::basename(rel), kFrontEndImage);
-}
-
-bool names_sd_root_front_end(std::string_view resolved) noexcept {
-    if (!infra::ieq(infra::basename(resolved), kFrontEndImage))
-        return false;
-
-    const std::optional<std::string_view> dir = infra::dirname(resolved);
-    return !dir || *dir == svc::kSdRoot;
 }
 
 [[nodiscard]] Ex<std::string> resolve_bitstream(

@@ -11,18 +11,17 @@
 
 #include "app/mgl_item_dispatch.h"
 #include "cores/boot_asset.h"
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 #include "infra/ascii.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
-#include "svc/xml_scan.h"
 #include "svc/xml_scanner.h"
 
 namespace mister::app {
 
 namespace xml = svc::xml;
-using cores::stock_scan::Radix;
-using cores::stock_scan::scan_ul;
+using infra::stock_scan::Radix;
+using infra::stock_scan::scan_ul;
 using infra::ieq;
 
 static_assert(
@@ -42,6 +41,7 @@ struct RawItem {
     proto::FileSlotDigit index{};
     ResetHold hold{};
     DelaySeconds delay_s{};
+    bool from_games = false;
     FixedStr<MglItem::kPathMax, StrFit::Clip> path{};
 };
 
@@ -73,8 +73,14 @@ bool parse_reset_item(std::span<const xml::Attr> attrs, RawItem& it);
 
 bool parse_file_item(std::span<const xml::Attr> attrs, RawItem& it) {
     ElementAttrs valid;
+    it.from_games = false;
+    bool other_root = false;
     for (const xml::Attr& a : attrs) {
-        if (ieq(a.name, "delay")) {
+        if (ieq(a.name, "root")) {
+
+            it.from_games = ieq(a.value, "games");
+            other_root = !it.from_games;
+        } else if (ieq(a.name, "delay")) {
 
             it.delay_s = DelaySeconds::of(scan_ul(a.value, Radix::Auto).value);
             valid.with(kHasDelay);
@@ -100,7 +106,7 @@ bool parse_file_item(std::span<const xml::Attr> attrs, RawItem& it) {
             valid.with(kHasPath);
         }
     }
-    return valid.all();
+    return valid.all() && !other_root;
 }
 
 bool parse_reset_item(std::span<const xml::Attr> attrs, RawItem& it) {
@@ -145,8 +151,17 @@ void MglPlayer::parse(std::string_view doc, bool core_supports_mgl) {
 
     if (!core_supports_mgl)
         return;
+    parse_items_(doc, Grammar::Mgl);
+}
 
-    bool inside_mgl = false;
+void MglPlayer::parse_mounts(std::string_view mra) {
+    reset();
+    parse_items_(mra, Grammar::Mra);
+}
+
+void MglPlayer::parse_items_(std::string_view doc, Grammar grammar) {
+
+    bool inside_mgl = grammar == Grammar::Mra;
     xml::XmlScanner scan{doc};
 
     std::array<RawItem, kMaxItems> raw{};
@@ -165,12 +180,22 @@ void MglPlayer::parse(std::string_view doc, bool core_supports_mgl) {
         RawItem& it = raw[count_];
         const MglItemNo no = MglItemNo::of(count_);
         if (ieq(tag->name, "file") && parse_file_item(tag->attrs, it)) {
+
+            if (grammar == Grammar::Mra && it.slot != proto::FileRowKind::Mount)
+                continue;
             entries_[no].item = infra::make<MglItem>(
-                MglItem::Load{.slot = it.slot, .index = it.index, .path = it.path},
+                MglItem::Load{
+                    .slot = it.slot,
+                    .index = it.index,
+                    .from_games = it.from_games,
+                    .path = it.path
+                },
                 MglItem::Head{.delay_s = it.delay_s}
             );
             ++count_;
-        } else if (ieq(tag->name, "reset") && parse_reset_item(tag->attrs, it)) {
+        } else if (
+            grammar == Grammar::Mgl && ieq(tag->name, "reset") && parse_reset_item(tag->attrs, it)
+        ) {
             entries_[no].item = infra::make<MglItem>(
                 MglItem::Reset{.hold_s = it.hold},
                 MglItem::Head{.delay_s = it.delay_s}
@@ -180,6 +205,35 @@ void MglPlayer::parse(std::string_view doc, bool core_supports_mgl) {
     }
 
     state_ = (count_ == 0) ? MglState::Done : MglState::Armed;
+}
+
+bool MglPlayer::parse_options(std::string_view doc, MglOptionList& out) {
+    bool inside_mgl = false;
+    bool all_held = true;
+    xml::XmlScanner scan{doc};
+    while (const auto tag = scan.next_tag()) {
+        if (ieq(tag->name, "mistergamedescription")) {
+            inside_mgl = !tag->closing;
+            continue;
+        }
+        if (tag->closing || !inside_mgl || !ieq(tag->name, "option"))
+            continue;
+        proto::MglOptionText option{};
+        for (const xml::Attr& a : tag->attrs) {
+            if (ieq(a.name, "name"))
+                option.name = a.value;
+            else if (ieq(a.name, "value"))
+                option.value = a.value;
+            else if (ieq(a.name, "page"))
+                option.page = a.value;
+            else if (ieq(a.name, "default"))
+                option.only_default = a.value == "1";
+        }
+        if (option.name.empty() || option.value.empty())
+            continue;
+        all_held = out.add(option) && all_held;
+    }
+    return all_held;
 }
 
 void MglPlayer::adopt(const MglItem& item, PathBase base, bool core_supports_mgl) {
@@ -218,8 +272,8 @@ MglPlayer::Result MglPlayer::on(
 ) noexcept {
     TASTY_SEAT_BODY(MglPlayer);
 
-    if (drives_.declared() && !drives_.drive_of(load.index)) {
-        state_ = MglState::Done;
+    if (drives_.declared() && !drives_.drive_of(load.index) && !drives_.start_of(load.index)) {
+        state_ = MglState::Advancing;
         return {};
     }
     auto r = publish_load_(load);
@@ -283,9 +337,12 @@ Ex<void> MglPlayer::publish_load_(const MglItem::Load& load) {
     const PathText& path = *joined;
     CorrelationTag tag{};
     std::optional<proto::FileRowId> row;
-    if (const std::optional<proto::IoIndex> drive = drives_.drive_of(load.index)) {
-        row = proto::FileRowId::mount(*drive);
-        tag = asks_.push(UiRequest::MountImage{.index = *drive, .scope = scope_, .path = path});
+    std::optional<proto::IoIndex> unit = drives_.drive_of(load.index);
+    if (!unit)
+        unit = drives_.start_of(load.index);
+    if (unit) {
+        row = proto::FileRowId::mount(*unit);
+        tag = asks_.push(UiRequest::MountImage{.index = *unit, .scope = scope_, .path = path});
     } else if (load.slot == proto::FileRowKind::File) {
         row = proto::FileRowId::file(load.index.io_index());
         tag = asks_.push(
@@ -327,6 +384,19 @@ std::optional<PathText> MglPlayer::joined_path_(const MglItem::Load& load) const
     if (!fits)
         return std::nullopt;
     return path;
+}
+
+void MglPlayer::set_games_path(MglItemNo i, std::string_view path) noexcept {
+    if (!i.below(count_))
+        return;
+    const MglItem& item = entries_[i].item;
+    std::optional<MglItem::Load> load = load_of(item);
+    if (!load)
+        return;
+    load->from_games = false;
+    (void)load->path.assign(path);
+    const MglItem::Head head = infra::head_of(item);
+    entries_[i].item = infra::make<MglItem>(*load, head);
 }
 
 void MglPlayer::remember(MglItemNo i, const RememberedStem& stem, proto::FileRowId row) noexcept {

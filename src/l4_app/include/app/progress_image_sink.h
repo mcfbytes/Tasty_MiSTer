@@ -22,56 +22,63 @@ public:
     explicit ProgressImageSink(proto::link::SpiImageSink& inner) noexcept : inner_(inner) {}
 
     [[nodiscard]] Ex<void> begin(
+        proto::link::Wire& wire,
         proto::WideIoIndex index,
         const proto::SessionParams& params
     ) override {
         TASTY_SEAT_BODY(ProgressImageSink);
-        return inner_.begin(index, params);
+        return inner_.begin(wire, index, params);
     }
 
-    [[nodiscard]] Ex<void> write(std::span<const std::uint8_t> data) override {
+    [[nodiscard]] Ex<void> write(
+        proto::link::Wire& wire,
+        std::span<const std::uint8_t> data
+    ) override {
         TASTY_SEAT_BODY(ProgressImageSink);
-        auto r = inner_.write(data);
+        auto r = inner_.write(wire, data);
         if (r)
-            count(data.size());
+            count(wire, data.size());
         return r;
     }
 
-    [[nodiscard]] Ex<std::size_t> write_taken(std::span<const std::uint8_t> data) override {
+    [[nodiscard]] Ex<std::size_t> write_taken(
+        proto::link::Wire& wire,
+        std::span<const std::uint8_t> data
+    ) override {
         TASTY_SEAT_BODY(ProgressImageSink);
-        auto r = inner_.write_taken(data);
+        auto r = inner_.write_taken(wire, data);
         if (r)
-            count(*r);
+            count(wire, *r);
         return r;
     }
 
-    [[nodiscard]] Ex<void> end() override {
+    [[nodiscard]] Ex<void> end(proto::link::Wire& wire) override {
         TASTY_SEAT_BODY(ProgressImageSink);
-        return inner_.end();
+        return inner_.end(wire);
     }
 
-    void arm(cores::ILoadProgress& sink, std::uint64_t total) noexcept {
+    void arm(proto::link::Wire& wire, cores::ILoadProgress& sink, std::uint64_t total) noexcept {
         TASTY_SEAT_BODY(ProgressImageSink);
         sent_ = 0;
         armed_ = true;
         tick_.bind(infra::OptRef<cores::ILoadProgress>{sink});
-        tick_.begin(proto::FileSize{total});
+        tick_.begin(wire, proto::FileSize{total});
     }
 
-    void count(std::uint64_t n) noexcept {
+    void count(proto::link::Wire& wire, std::uint64_t n) noexcept {
         TASTY_SEAT_BODY(ProgressImageSink);
         if (!armed_)
             return;
         sent_ += n;
-        tick_.advance(proto::FileSize{sent_});
+        tick_.advance(wire, proto::FileSize{sent_});
     }
 
-    void disarm() noexcept {
+    void disarm(proto::link::Wire& wire) noexcept {
         TASTY_SEAT_BODY(ProgressImageSink);
         if (!armed_)
             return;
         armed_ = false;
-        tick_.finish();
+        tick_.finish(wire);
         tick_.bind({});
     }
 

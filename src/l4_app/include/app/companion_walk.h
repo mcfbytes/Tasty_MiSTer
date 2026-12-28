@@ -37,7 +37,7 @@ public:
     };
 
     [[nodiscard]] static Ex<CompanionWalk> start(
-        const cores::CompanionPlan& plan,
+        cores::CompanionPlan plan,
         proto::CompanionBindGen gen,
         std::unique_ptr<cores::ILoader> loader,
         std::span<const cores::CoreWindowDecl> windows,
@@ -61,13 +61,13 @@ public:
 
 private:
     CompanionWalk(
-        const cores::CompanionPlan& plan,
+        cores::CompanionPlan plan,
         proto::CompanionBindGen gen,
         std::unique_ptr<cores::ILoader> loader,
         std::span<const cores::CoreWindowDecl> windows,
         infra::OptRef<pcm::CompanionHost::Binds> binds
     ) noexcept
-        : plan_(plan),
+        : plan_(std::move(plan)),
           loader_(std::move(loader)),
           windows_(windows),
           binds_(binds),
@@ -84,7 +84,6 @@ private:
 
     cores::CompanionPlan plan_;
     PathText stem_{};
-    PathText source_{};
     std::unique_ptr<cores::ILoader> loader_;
     std::span<const cores::CoreWindowDecl> windows_;
     infra::OptRef<pcm::CompanionHost::Binds> binds_;

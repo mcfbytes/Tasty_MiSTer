@@ -3,16 +3,19 @@
 
 namespace mister::app {
 class CoreOptionCells;
-class LinkBinder;
 class SessionBindings;
 class SessionMachine;
 struct SessionTally;
 }
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::app {
 
 struct MountCtx {
-    LinkBinder& binder;
+    proto::link::Wire& wire;
     const SessionBindings& bindings;
     SessionMachine& machine;
     SessionTally& tally;

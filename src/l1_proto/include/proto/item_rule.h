@@ -7,7 +7,7 @@
 #include <string_view>
 
 #include "proto/bit_field.h"
-#include "proto/item_table.h"
+#include "proto/item.h"
 
 namespace mister::proto {
 
@@ -199,7 +199,7 @@ inline constexpr std::array<ItemRule, kItemRuleCount> kItemRules{{
      Selectable::Never,
      MatchPhase::AfterPrefixes,
      BootEffect::Fires,
-     "input.cpp:6484 get_btn(0); user_io.cpp:877-889 sets joy_transl/joy_force"},
+     "input.cpp:6484 get_btn(0); user_io.cpp:877-889 ConfStr::pad_directive"},
     {"",
      'I',
      HeadMatch::Letter,

@@ -23,7 +23,6 @@ class CoreFrameCounter {
 
 public:
     struct Wiring {
-        hal::ISpiTransport& link;
         const os::IClock& clock;
         infra::OptRef<const FrameDemandCell> demand{};
         infra::OptRef<CoreFrameCell> out{};
@@ -38,9 +37,14 @@ public:
     CoreFrameCounter(const CoreFrameCounter&) = delete;
     CoreFrameCounter& operator=(const CoreFrameCounter&) = delete;
 
-    [[nodiscard]] Ex<proto::FrameCount> read() noexcept;
+    [[nodiscard]] Ex<proto::FrameCount> read(hal::ISpiTransport& link) noexcept;
 
-    void settle(bool ready, CoreEdgeSeq core_seq, MoviePosition movie_frame) noexcept;
+    void settle(
+        hal::ISpiTransport& link,
+        bool ready,
+        CoreEdgeSeq core_seq,
+        MoviePosition movie_frame
+    ) noexcept;
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept { return round_words_.take(); }
 

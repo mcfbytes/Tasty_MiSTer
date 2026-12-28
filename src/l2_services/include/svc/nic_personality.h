@@ -22,6 +22,8 @@ public:
 
     virtual void stop() noexcept = 0;
 
+    virtual void rest() noexcept = 0;
+
 protected:
     INicPersonality() = default;
     INicPersonality(const INicPersonality&) = default;

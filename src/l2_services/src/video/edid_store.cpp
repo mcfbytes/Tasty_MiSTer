@@ -2,6 +2,7 @@
 #include "svc/video/edid_store.h"
 #include "svc/video/adv7513_reg_map.h"
 #include "svc/video/adv7513_bus.h"
+#include "svc/video/adv7513_int_bits.h"
 #include "svc/video/adv7513_reg_write.h"
 #include "infra/span_cut.h"
 

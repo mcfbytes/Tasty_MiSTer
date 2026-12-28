@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "app/core_notice.h"
 #include "app/pcm/companion_host.h"
 #include "app/pcm/mailbox_slot.h"
 #include "app/round_words.h"
@@ -15,8 +16,9 @@
 #include "infra/xthread/loan_channel.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "proto/link/link.h"
+#include "proto/link/wire.h"
 #include "proto/disk_address.h"
 #include "proto/mailbox_act.h"
 #include "proto/mailbox_bus.h"
@@ -40,14 +42,14 @@ public:
     static constexpr proto::FioWordCount kMaxRoundWords = proto::kMailboxPollWords
         + proto::kMailboxDirectWords;
 
-    explicit MailboxRelay(xthread::WakeFlag& servant_wake) noexcept : chan_(servant_wake) {}
+    explicit MailboxRelay(xthread::WakeRef<SeatTag::Pcm> servant_wake) noexcept
+        : chan_(servant_wake) {}
 
     MailboxRelay(const MailboxRelay&) = delete;
     MailboxRelay& operator=(const MailboxRelay&) = delete;
 
     void service_rt(
-        proto::link::Link& link,
-        proto::link::SpiFioQueue& queue,
+        proto::link::Wire& wire,
         const proto::MailboxProgramme& programme,
         const os::IClock& clock
     ) noexcept override;
@@ -63,6 +65,10 @@ public:
     void park_now() noexcept;
 
     [[nodiscard]] bool worker_idle() const noexcept { return chan_.outbound() == 0 && !held_; }
+
+    [[nodiscard]] const CartNoticeCell& notice_cell() const noexcept { return notices_; }
+
+    [[nodiscard]] const TapeCell& tape_cell() const noexcept { return tape_cell_; }
 
     [[nodiscard]] bool polling() const noexcept { return polling_; }
 
@@ -97,8 +103,7 @@ private:
     };
 
     [[nodiscard]] RoundActs write_acts_(
-        proto::link::Link& link,
-        proto::link::SpiFioQueue& queue,
+        proto::link::Wire& wire,
         const proto::MailboxProgramme& programme,
         const os::IClock& clock
     ) noexcept;
@@ -119,10 +124,18 @@ private:
         MailboxSlot& slot
     ) noexcept;
 
+    void tell_(cores::IMailboxServant& servant) noexcept;
+    void publish_tape_(const std::optional<cores::TapeProgress>& tape) noexcept;
+
     Chan chan_;
 
     std::optional<Chan::Job> held_{};
     bool held_awaited_ = false;
+
+    CartNoticeCell notices_{};
+    TapeCell tape_cell_{};
+    ServantNoticeRecord notice_record_{};
+    std::optional<cores::TapeProgress> tape_{};
 
     Mirrors mirrors_{};
 

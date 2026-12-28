@@ -270,6 +270,7 @@ enum class Eotf : std::uint8_t { St2084 = 0x02, Hlg = 0x03 };
 }
 
 constexpr std::array<std::uint8_t, 17> kHdrStaticBlock{
+    0x00,
     0x48,
     0x8a,
     0x08,
@@ -286,7 +287,6 @@ constexpr std::array<std::uint8_t, 17> kHdrStaticBlock{
     0x3d,
     0x42,
     0x40,
-    0x00,
 };
 
 constexpr std::array<std::uint8_t, 2> kHdrMinLuminance{0x01, 0x00};

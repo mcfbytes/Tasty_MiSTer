@@ -2,7 +2,6 @@
 #include "os/connect/net_detail.h"
 
 #include <arpa/inet.h>
-#include <dirent.h>
 #include <ifaddrs.h>
 #include <net/if_arp.h>
 #include <netinet/in.h>
@@ -36,6 +35,7 @@
 #include "os/connect/ipv6_addr.h"
 #include "os/connect/mac_addr.h"
 #include "os/connect/prefix_len.h"
+#include "os/dir_walk.h"
 #include "os/file_time.h"
 #include "os/small_file.h"
 
@@ -144,12 +144,12 @@ struct LeaseFile {
     const std::optional<NodePath> dir_path = node_path({lease_dir});
     if (!dir_path)
         return std::nullopt;
-    ::DIR* dir = ::opendir(dir_path->c_str());
-    if (dir == nullptr)
+    auto walk = DirWalk::open(dir_path->c_str());
+    if (!walk)
         return std::nullopt;
     std::optional<LeaseFile> best{};
-    while (const ::dirent* entry = ::readdir(dir)) {
-        const std::string_view name{entry->d_name};
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+        const std::string_view name = (*entry)->name;
         if (!names_lease_of(name, ifname))
             continue;
         const std::optional<NodePath> path = node_path({lease_dir, name});
@@ -162,7 +162,6 @@ struct LeaseFile {
         if (!best || candidate.written > best->written)
             best = candidate;
     }
-    ::closedir(dir);
     return best;
 }
 
@@ -532,15 +531,15 @@ std::optional<DhcpLease> parse_dhcp_lease(std::span<const std::byte> file) noexc
     const std::optional<NodePath> class_path = node_path({paths.net_class});
     if (!class_path)
         return std::unexpected(infra::refused(Errc::bad_format));
-    ::DIR* dir = ::opendir(class_path->c_str());
-    if (dir == nullptr)
-        return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
+    auto walk = DirWalk::open(class_path->c_str());
+    if (!walk)
+        return std::unexpected(walk.error());
     std::array<NetIfFacts, kScanLimit> found{};
     std::size_t count = 0;
-    while (const ::dirent* entry = ::readdir(dir)) {
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
         if (count == found.size())
             break;
-        const std::string_view name{entry->d_name};
+        const std::string_view name = (*entry)->name;
         if (name.starts_with('.'))
             continue;
         const auto ifname = IfName::parse(name);
@@ -549,7 +548,6 @@ std::optional<DhcpLease> parse_dhcp_lease(std::span<const std::byte> file) noexc
         if (const auto facts = sysfs_facts(paths.net_class, *ifname))
             found[count++] = *facts;
     }
-    ::closedir(dir);
     const std::span<NetIfFacts> listed{found.data(), count};
 
     ::ifaddrs* list = nullptr;

@@ -6,6 +6,7 @@
 
 #include "infra/xthread/inbox.h"
 #include "infra/prelude.h"
+#include "infra/seat.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -17,7 +18,10 @@ enum class KeyIntent : std::uint8_t {
     ColdResetCombo,
     KeepPicture,
     CancelPicture,
-    HotkeyRepeat
+    HotkeyRepeat,
+    CoreF11,
+    MenuWithAlt,
+    MenuWithWin
 };
 
 struct RawKeyEdge {
@@ -30,7 +34,8 @@ static_assert(sizeof(RawKeyEdge) == 4, "the ring's slot size is load-bearing");
 
 enum MenuKeyRing : std::size_t { kMenuKeySlots = 256 };
 
-using MenuKeyInbox = xthread::Inbox<RawKeyEdge, kMenuKeySlots>;
+using MenuKeyInbox = xthread::
+    Inbox<RawKeyEdge, kMenuKeySlots, xthread::EventFdKick, SeatTag::Input, SeatTag::Ui>;
 
 using KeyDownSet = svc::KeyDownSet<4>;
 

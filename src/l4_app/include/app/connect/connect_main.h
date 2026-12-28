@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <utility>
-
 #include "app/connect/connect_host.h"
 #include "infra/error.h"
 #include "infra/xthread/park_fds.h"
@@ -35,10 +33,10 @@ class ConnectMain final : public xthread::SeatMain<ConnectMain> {
     TASTY_SEAT_RESIDENT(Connect);
 
 public:
-    ConnectMain(ConnectHost& host, xthread::ParkFds fds) noexcept
+    ConnectMain(ConnectHost& host, xthread::SeatParkFds<SeatTag::Connect> fds) noexcept
         : host_(host),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_, host_.epoll().fd()) {}
 
     ConnectMain(const ConnectMain&) = delete;
@@ -47,8 +45,6 @@ public:
     ConnectMain& operator=(ConnectMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept { host_.serve(); }
 
@@ -69,7 +65,7 @@ public:
 private:
     ConnectHost& host_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

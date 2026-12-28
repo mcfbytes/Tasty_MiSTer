@@ -11,7 +11,7 @@
 
 namespace mister::cores::n64 {
 
-enum class CreateImage : std::uint8_t { Never, Blank, ControllerPak };
+enum class CreateImage : std::uint8_t { Never, Blank, ControllerPak, SharedCartSave };
 
 struct SaveOrder {
 
@@ -26,6 +26,8 @@ struct SaveOrder {
                 return !length.empty();
             case CreateImage::ControllerPak:
                 return length == proto::FileSize{cpak::kImageBytes};
+            case CreateImage::SharedCartSave:
+                return !length.empty();
         }
         return false;
     }

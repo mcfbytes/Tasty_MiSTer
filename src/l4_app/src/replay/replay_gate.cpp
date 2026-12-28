@@ -5,10 +5,11 @@
 #include <utility>
 
 #include "infra/message_sum.h"
-#include "app/link_op_dispatch.h"
+#include "app/link_op_pad.h"
 #include "app/log_clock.h"
 #include "infra/prelude.h"
 #include "proto/link/spi_fio_queue.h"
+#include "proto/link/spi_frame.h"
 #include "svc/input/input_emitter.h"
 
 namespace mister::app::replay {
@@ -30,9 +31,9 @@ std::chrono::nanoseconds ReplayGate::since_offset_() const noexcept {
     return into_frame_() - facts_.offset;
 }
 
-Ex<proto::FrameCount> ReplayGate::read_counter_() noexcept {
+Ex<proto::FrameCount> ReplayGate::read_counter_(hal::ISpiTransport& link) noexcept {
     round_words_.charge(proto::link::FrameCounterRead::kReadWords);
-    return w_.frames.read();
+    return w_.frames.read(link);
 }
 
 Wrapping ReplayGate::wrap_(proto::FrameCount c) noexcept {
@@ -47,6 +48,7 @@ void ReplayGate::sample_control_() noexcept {
 }
 
 void ReplayGate::tick(
+    hal::ISpiTransport& link,
     bool ready,
     CoreEdgeSeq core_edge_seq,
     proto::LateAnswers late,
@@ -67,7 +69,7 @@ void ReplayGate::tick(
 
     if (!release_ports_.empty() && (core_edge_seq != edge_seq_ || ready)) {
         if (core_edge_seq == edge_seq_)
-            force_release_(release_ports_);
+            force_release_(link, release_ports_);
         release_ports_ = {};
         dirty_ = true;
     }
@@ -78,11 +80,11 @@ void ReplayGate::tick(
     ready_ = ready;
 
     if (core_edge_seq != edge_seq_)
-        return disarm_(ReplayEnd::CoreSwitch, false);
+        return disarm_(link, ReplayEnd::CoreSwitch, false);
     if (ctrl_.gen != gen_)
-        return disarm_(ReplayEnd::Superseded, true);
+        return disarm_(link, ReplayEnd::Superseded, true);
     if (ctrl_.op != ReplayOp::Play)
-        return disarm_(ReplayEnd::Stopped, true);
+        return disarm_(link, ReplayEnd::Stopped, true);
     now_ = w_.clock.now();
     note_relay_();
 
@@ -97,11 +99,11 @@ void ReplayGate::tick(
     run_.gap = run_.tick ? now_ - *run_.tick : std::chrono::nanoseconds{};
     run_.tick = now_;
     note_gap_();
-    if (!sample_ref_())
+    if (!sample_ref_(link))
         return;
     if (!run_.epoch) {
         if (facts_.epoch.by_silence() && now_ - run_.began > kSilenceWindowNs)
-            disarm_(ReplayEnd::EpochAmbiguous, true);
+            disarm_(link, ReplayEnd::EpochAmbiguous, true);
         return;
     }
     run_.mf = WideMovieFrame{}
@@ -112,19 +114,19 @@ void ReplayGate::tick(
     if (run_.held && due_(*run_.held)) {
         const ReplayMsg::Input r = *run_.held;
         run_.held.reset();
-        apply_(r);
+        apply_(link, r);
     }
 }
 
-bool ReplayGate::sample_ref_() noexcept {
+bool ReplayGate::sample_ref_(hal::ISpiTransport& link) noexcept {
 
     if (run_.ref.lost(now_, facts_.alias)) {
-        disarm_(ReplayEnd::RefLost, true);
+        disarm_(link, ReplayEnd::RefLost, true);
         return false;
     }
     FrameReference::Step step{};
     if (status_.ref == ReplayRef::Counter) {
-        const auto r = read_counter_();
+        const auto r = read_counter_(link);
         if (!r || !r->supported) {
             status_.link_errors.add();
             return false;
@@ -143,9 +145,9 @@ bool ReplayGate::sample_ref_() noexcept {
         status_.skipped_edges += step.skipped();
     if (!run_.epoch) {
         if (facts_.epoch.by_silence()) {
-            decide_silence_(step);
+            decide_silence_(link, step);
         } else {
-            decide_epoch_(step);
+            decide_epoch_(link, step);
         }
     }
     return level_ == ReplayLevel::Running;
@@ -156,7 +158,7 @@ infra::OptRef<const FrameReference::Dating> ReplayGate::dating_() const noexcept
                       : infra::OptRef<const FrameReference::Dating>{};
 }
 
-void ReplayGate::decide_epoch_(FrameReference::Step step) noexcept {
+void ReplayGate::decide_epoch_(hal::ISpiTransport& link, FrameReference::Step step) noexcept {
     const std::chrono::nanoseconds d = end_to_edge_();
     status_.epoch_delay_us = us_of(d);
     const CountParity first = run_.ref.parity();
@@ -172,20 +174,20 @@ void ReplayGate::decide_epoch_(FrameReference::Step step) noexcept {
             : untimed                       ? EpochFail::Untimed
             : p.j < CoreFrameGap{}          ? EpochFail::Before
                                             : EpochFail::Retry;
-        return disarm_(ReplayEnd::EpochAmbiguous, true);
+        return disarm_(link, ReplayEnd::EpochAmbiguous, true);
     }
 
     run_.epoch = slip ? *slip : (CoreFrameGap{1} + p.j).core_frames();
     status_.epoch_edge = *run_.epoch;
 }
 
-void ReplayGate::decide_silence_(FrameReference::Step step) noexcept {
+void ReplayGate::decide_silence_(hal::ISpiTransport& link, FrameReference::Step step) noexcept {
     const std::chrono::nanoseconds gap = run_.ref.lapse_since_look();
     if (gap <= facts_.epoch.period + kSilenceSlackNs)
         return;
 
     if (!step.single())
-        return disarm_(ReplayEnd::EpochAmbiguous, true);
+        return disarm_(link, ReplayEnd::EpochAmbiguous, true);
     status_.epoch_delay_us = us_of(end_to_edge_());
     run_.epoch = run_.ref.frames();
     status_.epoch_edge = *run_.epoch;
@@ -236,13 +238,13 @@ void ReplayGate::note_depth_() noexcept {
     }
 }
 
-void ReplayGate::apply_(const ReplayMsg::Input& r) noexcept {
+void ReplayGate::apply_(hal::ISpiTransport& link, const ReplayMsg::Input& r) noexcept {
     const WideMovieFrame first = wide_frame(r.first);
     const WideMovieFrame last = wide_frame(r.last);
     run_.covered = std::max(run_.covered, last);
     if (pre_epoch_(r.first)) {
         status_.pre_epoch.add();
-        write_(r);
+        write_(link, r);
         return;
     }
 
@@ -265,18 +267,20 @@ void ReplayGate::apply_(const ReplayMsg::Input& r) noexcept {
         status_.apply_max_us = std::max(status_.apply_max_us, us);
         status_.on_time.add();
     }
-    write_(r);
+    write_(link, r);
 }
 
-void ReplayGate::write_(const ReplayMsg::Input& r) noexcept {
-    write_masks_(r.mask, facts_.ports);
+void ReplayGate::write_(hal::ISpiTransport& link, const ReplayMsg::Input& r) noexcept {
+    write_masks_(link, r.mask, facts_.ports);
     status_.applied_frame = std::min(run_.mf, wide_frame(r.last)).narrowed();
 }
 
 void ReplayGate::write_masks_(
+    hal::ISpiTransport& link,
     const std::array<proto::JoyMask, kReplayPorts>& mask,
     svc::PlayerMask ports
 ) noexcept {
+    proto::link::SpiFrame frame{link};
     proto::link::JoystickPort& joy = w_.emitter.joysticks();
     for (std::uint8_t p = 0; p < kReplayPorts; ++p) {
         const proto::PlayerIndex slot{p};
@@ -285,14 +289,15 @@ void ReplayGate::write_masks_(
         const proto::PlayerIndex port = joy.wire_port(slot);
         const std::uint32_t words = w_.emitter.link_words_bound(port);
         const std::uint32_t held = w_.emitter.pad_facts_held();
-        const auto out = w_.emitter.submit(frame_, port, proto::PadMasks{mask[p], {}});
+        const auto out = w_.emitter.submit(frame, port, proto::PadMasks{mask[p], {}});
         if (!out || *out)
             round_words_.charge(proto::FioWordCount{words});
         count_write_(out, held);
     }
 }
 
-void ReplayGate::force_release_(svc::PlayerMask ports) noexcept {
+void ReplayGate::force_release_(hal::ISpiTransport& link, svc::PlayerMask ports) noexcept {
+    proto::link::SpiFrame frame{link};
     proto::link::JoystickPort& joy = w_.emitter.joysticks();
     for (std::uint8_t p = 0; p < kReplayPorts; ++p) {
         const proto::PlayerIndex slot{p};
@@ -301,9 +306,9 @@ void ReplayGate::force_release_(svc::PlayerMask ports) noexcept {
         const proto::PlayerIndex port = joy.wire_port(slot);
         const std::uint32_t words = w_.emitter.link_words_bound(port);
         const std::uint32_t held = w_.emitter.pad_facts_held();
-        auto out = w_.emitter.submit(frame_, port, proto::PadMasks{});
+        auto out = w_.emitter.submit(frame, port, proto::PadMasks{});
         if (out && !*out)
-            out = w_.emitter.release(frame_, port, proto::JoyMask{~0u});
+            out = w_.emitter.release(frame, port, proto::JoyMask{~0u});
         if (!out || *out)
             round_words_.charge(proto::FioWordCount{words});
         count_write_(out, held);
@@ -348,7 +353,11 @@ bool ReplayGate::wants_record() const noexcept {
     return !run_.held && !run_.end;
 }
 
-void ReplayGate::on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h) noexcept {
+void ReplayGate::on(
+    const ReplayMsg::Arm& a,
+    const ReplayMsg::Head& h,
+    hal::ISpiTransport&
+) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
 
     sample_control_();
@@ -381,7 +390,11 @@ void ReplayGate::on(const ReplayMsg::Arm& a, const ReplayMsg::Head& h) noexcept 
     dirty_ = true;
 }
 
-void ReplayGate::on(const ReplayMsg::Input& r, const ReplayMsg::Head& h) noexcept {
+void ReplayGate::on(
+    const ReplayMsg::Input& r,
+    const ReplayMsg::Head& h,
+    hal::ISpiTransport& link
+) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ == ReplayLevel::Idle || h.gen != gen_ || r.last < r.first) {
         status_.stale.add();
@@ -389,11 +402,15 @@ void ReplayGate::on(const ReplayMsg::Input& r, const ReplayMsg::Head& h) noexcep
         return;
     }
     if (due_(r))
-        return apply_(r);
+        return apply_(link, r);
     run_.held = r;
 }
 
-void ReplayGate::on(const ReplayMsg::End& e, const ReplayMsg::Head& h) noexcept {
+void ReplayGate::on(
+    const ReplayMsg::End& e,
+    const ReplayMsg::Head& h,
+    hal::ISpiTransport&
+) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ == ReplayLevel::Idle || h.gen != gen_) {
         status_.stale.add();
@@ -403,18 +420,18 @@ void ReplayGate::on(const ReplayMsg::End& e, const ReplayMsg::Head& h) noexcept 
     run_.end = e.frame;
 }
 
-void ReplayGate::misrouted(const ReplayMsg&) noexcept {
+void ReplayGate::misrouted(const ReplayMsg&, hal::ISpiTransport&) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     status_.stale.add();
     dirty_ = true;
 }
 
-void ReplayGate::settle() noexcept {
+void ReplayGate::settle(hal::ISpiTransport& link) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ == ReplayLevel::Running && live_() && run_.mf >= WideMovieFrame{}) {
         if (run_.end && !run_.held && run_.mf >= wide_frame(*run_.end)) {
             if (run_.mf > wide_frame(*run_.end) || since_offset_() >= std::chrono::nanoseconds{0})
-                disarm_(ReplayEnd::Finished, true);
+                disarm_(link, ReplayEnd::Finished, true);
         } else if (!run_.held && run_.mf > run_.covered && run_.mf != run_.underrun_at) {
 
             const WideMovieFrame at = run_.mf;
@@ -437,25 +454,28 @@ void ReplayGate::settle() noexcept {
     dirty_ = false;
 }
 
-void ReplayGate::note_download_end(proto::FioIndexByte wire_index) noexcept {
+void ReplayGate::note_download_end(
+    hal::ISpiTransport& link,
+    proto::FioIndexByte wire_index
+) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ != ReplayLevel::AwaitPowerOn || facts_.event != ReplayMsg::PowerOnEvent::LoadEnd)
         return;
     if (!facts_.admits(wire_index))
         return;
-    begin_run_();
+    begin_run_(link);
 }
 
-void ReplayGate::note_core_reset() noexcept {
+void ReplayGate::note_core_reset(hal::ISpiTransport& link) noexcept {
     TASTY_SEAT_BODY(ReplayGate);
     if (level_ != ReplayLevel::AwaitPowerOn || facts_.event != ReplayMsg::PowerOnEvent::ResetPulse)
         return;
-    begin_run_();
+    begin_run_(link);
 }
 
-void ReplayGate::begin_run_() noexcept {
+void ReplayGate::begin_run_(hal::ISpiTransport& link) noexcept {
     now_ = w_.clock.now();
-    const auto c = read_counter_();
+    const auto c = read_counter_(link);
     if (c && c->supported) {
         status_.ref = ReplayRef::Counter;
         run_.ref = FrameReference::at(wrap_(*c), now_);
@@ -466,7 +486,7 @@ void ReplayGate::begin_run_() noexcept {
             || facts_.epoch.needs_counter()
             || !w_.vsync
             || w_.vsync->sample_into(rec) == 0) {
-            return disarm_(ReplayEnd::NoReference, false);
+            return disarm_(link, ReplayEnd::NoReference, false);
         }
         status_.ref = ReplayRef::Vsync;
         run_.ref = FrameReference::at(Wrapping::of(rec.seq), now_);
@@ -522,11 +542,11 @@ bool ReplayGate::suppresses(const proto::LinkOp& op) noexcept {
     return drop;
 }
 
-void ReplayGate::disarm_(ReplayEnd why, bool release) noexcept {
+void ReplayGate::disarm_(hal::ISpiTransport& link, ReplayEnd why, bool release) noexcept {
 
     if (release && level_ == ReplayLevel::Running) {
         if (ready_) {
-            write_masks_({}, facts_.ports);
+            write_masks_(link, {}, facts_.ports);
         } else {
             release_ports_ = release_ports_.with(facts_.ports);
         }

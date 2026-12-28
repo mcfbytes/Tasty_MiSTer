@@ -137,8 +137,11 @@ infra::OptRef<const RosterEntry> HdEnginePlan::entry_of_(svc::KeyHash key) const
     return roster->find(key);
 }
 
-MapSources HdEnginePlan::sources_() const {
-    return MapSources{.files = infra::OptRef<const svc::Vfs>{ctx_.files}, .writes = ctx_.writes};
+app::MapSources HdEnginePlan::sources_() const {
+    return app::MapSources{
+        .files = infra::OptRef<const svc::Vfs>{ctx_.files},
+        .writes = ctx_.writes
+    };
 }
 
 infra::Tally HdEnginePlan::writes_seen_() const {
@@ -339,7 +342,7 @@ Transition HdAdvancedListPlan::row_select(RowIndex at) {
             refuse_();
             return Transition{};
         }
-        doc_.emplace(AdvancedDoc::load(*entry_, core_.core, MapSources{}));
+        doc_.emplace(AdvancedDoc::load(*entry_, core_.core, app::MapSources{}));
         return Transition{};
     }
     const std::optional<svc::AdvancedSlot> slot = rule_at_(at);

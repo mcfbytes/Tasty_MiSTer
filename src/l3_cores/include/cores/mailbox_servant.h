@@ -3,13 +3,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
+#include "cores/load_choice.h"
+#include "cores/load_notice.h"
 #include "proto/mailbox_act.h"
 #include "proto/mailbox_bus.h"
 #include "proto/mailbox_result.h"
 #include "proto/mailbox_select.h"
+#include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
 
 namespace mister::cores {
@@ -43,6 +47,22 @@ public:
     [[nodiscard]] virtual bool rest() const noexcept = 0;
 
     virtual void release() noexcept = 0;
+
+    virtual void opening(proto::WideIoIndex) {}
+
+    virtual void withdrawn(proto::WideIoIndex) {}
+
+    virtual void loaded(proto::WideIoIndex, LoadChoice, std::string_view) {}
+
+    virtual void unloaded(proto::WideIoIndex) {}
+
+    virtual void mounted(proto::IoIndex, std::string_view) {}
+
+    [[nodiscard]] virtual bool settled_down() const noexcept { return true; }
+
+    [[nodiscard]] virtual ServantNotice take_notice() noexcept { return ServantNotice::None; }
+
+    [[nodiscard]] virtual std::optional<TapeProgress> tape_progress() const noexcept { return {}; }
 
 protected:
     IMailboxServant() = default;

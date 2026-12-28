@@ -24,13 +24,13 @@ public:
         SidecarWriter& writer,
         AviWriter& avi,
         SidecarRing& sidecar,
-        xthread::ParkFds fds
+        xthread::SeatParkFds<SeatTag::RecWrite> fds
     ) noexcept
         : writer_(writer),
           avi_(avi),
           sidecar_(sidecar),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_) {}
 
     RecWriteMain(const RecWriteMain&) = delete;
@@ -39,8 +39,6 @@ public:
     RecWriteMain& operator=(RecWriteMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -66,7 +64,7 @@ private:
     AviWriter& avi_;
     SidecarRing& sidecar_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
 };
 

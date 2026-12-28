@@ -20,6 +20,7 @@ struct SaveStageRow {
     StageKey key{};
     StageState state = StageState::Free;
     bool present = false;
+    bool blank = false;
     StageRevision rev{};
     StageRevision saved{};
     os::RawMonotonicClock::time_point last_write{};

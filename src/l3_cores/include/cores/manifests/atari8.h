@@ -5,10 +5,12 @@
 #include <memory>
 
 #include "cores/atari8/atari8_decl.h"
+#include "cores/atari8/cart_slot.h"
 #include "cores/boot_asset.h"
 #include "cores/core_grant.h"
 #include "cores/core_profile.h"
 #include "cores/core.h"
+#include "cores/file_slot.h"
 #include "cores/host_bit_row.h"
 #include "cores/loader.h"
 #include "cores/loader_context.h"
@@ -49,37 +51,27 @@ inline constexpr auto kAtari800HostBits = std::to_array<HostBitRow>({
      .dir = HostBitRow::Dir::Read},
 });
 
+inline constexpr auto kAtari800Bays = std::to_array<IoIndex>(
+    {atari8::kComputerCart, atari8::kComputerSecondCart}
+);
+inline constexpr auto kAtari5200Bays = std::to_array<IoIndex>({atari8::kConsoleCart});
+
 inline constexpr auto kAtari800StartAssets = std::to_array<BootAsset>({
     {.name = "boot0.rom",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI800",
      .dest = WideIoIndex::of(IoIndex{}, 0),
      .unless = HostFact::StartRomInhibit},
     {.name = "boot1.rom",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI800",
      .dest = WideIoIndex::of(IoIndex{}, 1),
      .unless = HostFact::StartRomInhibit},
     {.name = "boot2.rom",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI800",
      .dest = WideIoIndex::of(IoIndex{}, 2),
      .unless = HostFact::StartRomInhibit},
-    {.name = "boot3.rom",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI800",
-     .dest = WideIoIndex::of(IoIndex{}, 3)},
-    {.name = "sid_data.bin",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI800",
-     .dest = WideIoIndex::of(IoIndex{7}, 0)},
+    {.name = "boot3.rom", .dest = WideIoIndex::of(IoIndex{}, 3)},
+    {.name = "sid_data.bin", .dest = WideIoIndex::of(IoIndex{7}, 0)},
 });
 
 inline constexpr auto kAtari5200StartAssets = std::to_array<BootAsset>({
-    {.name = "boot0.rom",
-     .where = kCoreHomeDir,
-     .subdir = "ATARI5200",
-     .dest = WideIoIndex::of(IoIndex{}, 0)},
+    {.name = "boot0.rom", .dest = WideIoIndex::of(IoIndex{}, 0)},
 });
 
 inline constexpr CoreProfile kAtari800{
@@ -91,9 +83,13 @@ inline constexpr CoreProfile kAtari800{
     .boot_assets = {},
     .start_assets = kAtari800StartAssets,
     .start = StartRule::Assets,
+
+    .start_pace = StartPace::Answered,
     .signatures = {},
     .host_bits = kAtari800HostBits,
     .undeclared_start_mount = StartMount::Unmodelled,
+    .undeclared_role = SlotRole::Servant,
+    .host = {.unload_rows = kAtari800Bays},
 
     .grants = {Grant::Mailbox},
 };
@@ -109,6 +105,7 @@ inline constexpr CoreProfile kAtari5200{
     .start = StartRule::Assets,
     .signatures = {},
     .undeclared_start_mount = StartMount::Unmodelled,
+    .host = {.unload_rows = kAtari5200Bays},
     .grants = {Grant::Mailbox},
 };
 
@@ -121,11 +118,13 @@ std::unique_ptr<ILoader> make_atari5200_loader(const LoaderContext& ctx);
 
 inline constexpr MailboxServantRow kAtari800Servant{
     .id = ServantId::Atari8Computer,
-    .make = &make_atari800_servant
+    .make = &make_atari800_servant,
+    .tie = ServantTie::Machine
 };
 inline constexpr MailboxServantRow kAtari5200Servant{
     .id = ServantId::Atari8Console,
-    .make = &make_atari5200_servant
+    .make = &make_atari5200_servant,
+    .tie = ServantTie::Machine
 };
 
 }

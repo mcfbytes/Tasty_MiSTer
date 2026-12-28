@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include "hal/pixel_clock_mhz.h"
 #include "infra/indexed_array.h"
 #include "svc/types.h"
 #include "svc/video/fabric_ticks.h"
@@ -15,6 +16,10 @@
 #include "svc/video/parsed_mode.h"
 #include "svc/video/stored_mode.h"
 #include "svc/video/video_sample.h"
+
+namespace mister::hal {
+class IPixelPll;
+}
 
 namespace mister::svc::video {
 
@@ -110,6 +115,17 @@ struct RefreshBand {
 };
 
 std::optional<double> estimate_fpix(const Modeline& m, FabricTicks vtime, RefreshBand band);
+
+struct TrimmedTiming {
+    Modeline mode;
+    hal::PixelClockMhz clock;
+};
+
+[[nodiscard]] std::optional<TrimmedTiming> pad_for_trim(
+    const Modeline& m,
+    FabricTicks vtime,
+    const hal::IPixelPll& pll
+);
 
 struct ScanrateLock {
     std::uint32_t vfp = 0;

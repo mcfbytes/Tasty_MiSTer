@@ -31,6 +31,18 @@ inline constexpr auto kSlowRamNames = std::to_array<std::string_view>(
     {"none", "512K", "1M", "1.5M"}
 );
 inline constexpr auto kEnabledNames = std::to_array<std::string_view>({"Disabled", "Enabled"});
+inline constexpr auto kCartridgeNames = std::to_array<std::string_view>(
+    {"Off", "HRTmon", "Action Replay"}
+);
+inline constexpr auto kUserPortNames = std::to_array<std::string_view>(
+    {"      MT32-Pi", "MiSTer Floppy", "   SNAC Joy 1", "   SNAC Joy 2"}
+);
+inline constexpr auto kDriveSoundNames = std::to_array<std::string_view>(
+    {"Off", "Quiet", "Normal", "Loud"}
+);
+inline constexpr auto kSnacAutofireNames = std::to_array<std::string_view>(
+    {"          Off", "         Slow", "         Fast"}
+);
 inline constexpr auto kJoyModeNames = std::to_array<std::string_view>(
     {"Digital", "Analog", "CD32"}
 );

@@ -18,7 +18,7 @@ namespace mister::cores {
 
 class IRomsetAliasSource;
 
-enum class SlotRole : std::uint8_t { Image, Disc, Save, Ladder, Drive };
+enum class SlotRole : std::uint8_t { Image, Disc, Save, Ladder, Drive, Servant };
 
 [[nodiscard]] constexpr bool slot_service_serves(SlotRole role) {
     return role == SlotRole::Save || role == SlotRole::Drive;

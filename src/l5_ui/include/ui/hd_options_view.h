@@ -3,24 +3,20 @@
 
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "infra/opt_ref.h"
-#include "infra/path_text.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "proto/types.h"
+#include "ui/hd_options_session.h"
+#include "ui/hd_options_spec.h"
 #include "ui/options_view.h"
 #include "ui/placer.h"
 #include "ui/value_sheet.h"
 #include "svc/types.h"
-
-namespace mister::cores {
-struct FileSlot;
-}
 
 namespace mister::proto {
 class ItemTable;
@@ -28,48 +24,22 @@ class ItemTable;
 
 namespace mister::ui {
 
-class CoreCellMirror;
-class HdFocusMemory;
 class HdListPage;
 class IOptionsSurface;
 class OptionItem;
-class SavedBaseline;
-struct CoreVerbs;
 struct PageContext;
 
 class HdOptionsView final : public IOptionsView, private IValueSheet {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Spec {
-        std::span<const cores::FileSlot> slots;
-        const CoreVerbs& verbs;
-        PlaceFacts facts;
-        HdFocusMemory& memory;
-
-        const SavedBaseline& baseline;
-
-        bool offers_overrides = false;
-
-        infra::OptRef<const CoreCellMirror> mirror{};
-
-        infra::PathText manual{};
-    };
-
     struct Entry {
         PageContext& ctx;
         std::string_view core;
         proto::BindGeneration conf_gen{};
     };
 
-    struct Session {
-        infra::OptRef<const proto::ItemTable> table{};
-        infra::OptRef<PageContext> ctx{};
-        std::string core;
-        proto::BindGeneration conf_gen{};
-    };
-
-    HdOptionsView(IOptionsSurface& surface, const Spec& spec) noexcept;
+    HdOptionsView(IOptionsSurface& surface, const HdOptionsSpec& spec) noexcept;
     ~HdOptionsView() override;
     HdOptionsView(const HdOptionsView&) = delete;
     HdOptionsView& operator=(const HdOptionsView&) = delete;
@@ -110,8 +80,8 @@ private:
     void settle_();
 
     IOptionsSurface& surface_;
-    Spec spec_;
-    Session session_;
+    HdOptionsSpec spec_;
+    HdOptionsSession session_;
     std::unique_ptr<HdListPage> list_;
 
     std::unique_ptr<HdListPage> parked_;

@@ -10,6 +10,10 @@
 #include "infra/prelude.h"
 #include "proto/session_params.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::cores {
 
 enum class StreamLoadKind : std::uint8_t { Stream, Window };
@@ -18,7 +22,7 @@ class IStreamLoad {
 public:
     [[nodiscard]] virtual Ex<proto::SessionParams> stream_opening(const StreamAsk& ask) = 0;
 
-    virtual void stream_closed(const StreamLoadEnd& end) noexcept = 0;
+    virtual void stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept = 0;
 
 protected:
     IStreamLoad() = default;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -10,7 +11,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/unique_fd.h"
+#include "os/frame_socket.h"
 #include "svc/nic_host_seed.h"
 #include "svc/nic_link.h"
 #include "svc/nic_link_plan.h"
@@ -42,13 +43,15 @@ private:
     enum class Probe : std::uint8_t { Unknown, Absent, Present };
 
     [[nodiscard]] Ex<void> open_tap_(std::string_view iface);
-    [[nodiscard]] Ex<void> open_packet_(std::string_view iface, bool promiscuous);
+    [[nodiscard]] Ex<void> open_packet_(
+        std::string_view iface,
+        os::FrameSocket::Listening listening
+    );
     void dhcpcd_deny_(std::string_view iface);
 
     [[nodiscard]] bool macvlan_create_(const NicLinkPlan& plan, const MacAddress& mac);
 
-    infra::UniqueFd fd_{};
-    bool tap_ = false;
+    std::optional<os::FrameSocket> socket_{};
     MacAddress host_mac_{};
     std::string created_macvlan_{};
     Probe tap_probe_ = Probe::Unknown;

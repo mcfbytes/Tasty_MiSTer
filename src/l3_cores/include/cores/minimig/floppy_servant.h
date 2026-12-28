@@ -54,6 +54,8 @@ public:
     ) noexcept override;
     void release() noexcept override;
 
+    [[nodiscard]] ServantNotice take_notice() noexcept override;
+
     [[nodiscard]] proto::DiskAct standing() const noexcept override;
 
     [[nodiscard]] infra::Tally commands() const noexcept { return commands_; }
@@ -108,6 +110,7 @@ private:
 
     infra::Tally commands_{};
     infra::Tally io_faults_{};
+    infra::Tally errors_told_{};
 };
 
 }

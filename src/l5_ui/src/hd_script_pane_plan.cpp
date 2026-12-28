@@ -9,7 +9,7 @@
 
 #include "app/ui_request.h"
 #include "infra/path_parts.h"
-#include "os/child_process.h"
+#include "os/child_process_exit.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_ask.h"
 #include "ui/page_context.h"

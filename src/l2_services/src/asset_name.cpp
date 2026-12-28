@@ -6,7 +6,7 @@
 
 #include "infra/ascii.h"
 #include "infra/span_cut.h"
-#include "vfs_detail.h"
+#include "scan_hex8.h"
 
 namespace mister::svc::asset_name {
 

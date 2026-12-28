@@ -3,8 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 
+#include "cores/core_folders.h"
 #include "hal/spi_transport.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -13,6 +13,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "proto/link/wire.h"
 
 namespace mister::svc {
 class Vfs;
@@ -40,37 +41,35 @@ public:
     struct SaveCtx {
         infra::OptRef<cores::Core> core{};
         bool fenced = false;
+        cores::FolderName folder{};
     };
 
     NvramUpload(
-        hal::ISpiTransport& link,
         infra::OptRef<const svc::Vfs> vfs,
         SaveUploadRelay& saves,
         LogLane& log_lane
     ) noexcept
-        : link_(link),
-          vfs_(vfs),
+        : vfs_(vfs),
           saves_(saves),
           log_lane_(log_lane.producer()) {}
 
-    [[nodiscard]] Ex<std::size_t> flush_save_upload(const SaveCtx& ctx);
+    [[nodiscard]] Ex<std::size_t> flush_save_upload(hal::ISpiTransport& link, const SaveCtx& ctx);
 
     [[nodiscard]] Ex<std::size_t> save_upload_now(const SaveCtx& ctx);
 
     [[nodiscard]] bool save_upload_counted(const SaveCtx& ctx) noexcept;
 
-    [[nodiscard]] bool settle_step(bool fio_free);
+    [[nodiscard]] bool settle_step(proto::link::Wire& wire, bool fio_free);
 
     [[nodiscard]] bool saves_drained() const noexcept;
-
-    [[nodiscard]] Tally tally() const noexcept;
 
     void count_error() noexcept { tally_.save_upload_errors.add(); }
 
 private:
-    [[nodiscard]] Ex<std::size_t> write_save_upload_(cores::ISaveUpload& up, std::string_view core);
+    friend struct NvramUploadTestAccess;
 
-    hal::ISpiTransport& link_;
+    [[nodiscard]] Ex<std::size_t> write_save_upload_(cores::ISaveUpload& up, const SaveCtx& ctx);
+
     infra::OptRef<const svc::Vfs> vfs_{};
     SaveUploadRelay& saves_;
     LogLane::Producer log_lane_;

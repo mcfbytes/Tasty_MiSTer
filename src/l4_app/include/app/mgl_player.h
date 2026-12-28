@@ -12,6 +12,7 @@
 #include <tuple>
 
 #include "app/link_tx_channel.h"
+#include "app/mgl_options.h"
 #include "app/path_text.h"
 #include "app/remembered_path.h"
 #include "app/ui_request_ring.h"
@@ -58,7 +59,11 @@ public:
 
     void reset() noexcept;
 
+    [[nodiscard]] static bool parse_options(std::string_view xml, MglOptionList& out);
+
     void parse(std::string_view xml, bool core_supports_mgl);
+
+    void parse_mounts(std::string_view mra);
 
     enum class PathBase : std::uint8_t { Home, Card };
 
@@ -102,6 +107,8 @@ public:
 
     [[nodiscard]] const MglItem& item(MglItemNo i) const noexcept { return entries_[i].item; }
 
+    void set_games_path(MglItemNo i, std::string_view path) noexcept;
+
     using Result = Ex<void>;
     [[nodiscard]] Result on(
         const MglItem::Load& load,
@@ -117,6 +124,9 @@ public:
     [[nodiscard]] Result misrouted(const MglItem&, const os::IClock&) noexcept;
 
 private:
+    enum class Grammar : std::uint8_t { Mgl, Mra };
+    void parse_items_(std::string_view doc, Grammar grammar);
+
     [[nodiscard]] Ex<void> dispatch_current(const os::IClock& clock);
 
     [[nodiscard]] Ex<void> publish_load_(const MglItem::Load& load);

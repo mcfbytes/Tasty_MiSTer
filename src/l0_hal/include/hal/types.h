@@ -465,6 +465,28 @@ struct WordOffset {
     friend constexpr auto operator<=>(WordOffset, WordOffset) = default;
 };
 
+struct HalfwordOffset {
+    static constexpr std::size_t kHalfwordBytes = 2;
+
+    std::size_t v = 0;
+
+    [[nodiscard]] constexpr bool fits_in(std::size_t region_bytes) const noexcept {
+        return region_bytes >= kHalfwordBytes
+            && v <= (region_bytes - kHalfwordBytes) / kHalfwordBytes;
+    }
+
+    [[nodiscard]] constexpr os::MapLength byte_offset() const noexcept {
+        return os::MapLength{v * kHalfwordBytes};
+    }
+
+    [[nodiscard]] constexpr Error refusal(Errc code, infra::ErrorSite at) const noexcept {
+        return Error{code, at, static_cast<std::uint32_t>(v)};
+    }
+
+    friend constexpr bool operator==(HalfwordOffset, HalfwordOffset) = default;
+    friend constexpr auto operator<=>(HalfwordOffset, HalfwordOffset) = default;
+};
+
 struct IoVersion {
     std::uint8_t v = 0;
     friend constexpr bool operator==(IoVersion, IoVersion) = default;

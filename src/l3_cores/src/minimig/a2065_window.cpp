@@ -15,7 +15,6 @@ constexpr LanceSpan kNextByte{1};
 constexpr LanceSpan kNextWord{sizeof(LanceWord)};
 
 constexpr std::byte kValid{0x01};
-constexpr svc::NicSlotWord kLineRaised{1};
 }
 
 LanceWord A2065Window::ram_word(LanceAddr a) const noexcept {
@@ -66,8 +65,8 @@ void A2065Window::store_shadow(const Shadow& csrs) noexcept {
     page_.store_slot(kCsrShadow, svc::NicSlotWord::load(b));
 }
 
-void A2065Window::store_interrupt(bool raised) noexcept {
-    page_.store_slot(kInterrupt, raised ? kLineRaised : svc::NicSlotWord{});
+void A2065Window::store_interrupt(const A2065InterruptSlot& slot) noexcept {
+    page_.store_slot(kInterrupt, slot.word());
 }
 
 void A2065Window::store_station(const svc::MacAddress& m) noexcept {

@@ -223,7 +223,8 @@ void SioDrives::mount(
     }
     const std::string_view ext = infra::extension_bare(path);
     const bool boot = infra::ieq(ext, "xex");
-    const bool locked = boot || status.drives_read_only();
+
+    const bool locked = boot || status.drives_read_only() || vfs.probe().write_protected(path);
 
     std::unique_ptr<svc::ISectorImage> image;
     bool read_only = locked;

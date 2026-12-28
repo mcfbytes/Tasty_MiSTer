@@ -31,6 +31,8 @@
 #include "app/xml_kind.h"
 #include "app/ui_request_ring.h"
 #include "infra/ascii.h"
+#include "proto/item.h"
+#include "proto/item_probe.h"
 #include "proto/standard_item.h"
 #include "proto/status_word.h"
 #include "ui/bootcore_page.h"
@@ -412,13 +414,14 @@ bool MenuModel::hd_open_ends_(app::hd::HdPresence presence) const noexcept {
 }
 
 void MenuModel::open_choice_list_(PageContext& ctx) {
-    if (binding_.front_end() || !hd_presence_.is_present())
+    const bool hd = hd_presence_.is_present();
+    if (binding_.front_end() || (!hd && !hd_presence_.is_absent()))
         return;
     if (stack_.empty())
         open_root(ctx);
-    if (stack_.empty() || !hd_tree())
+    if (stack_.empty() || hd_tree() != hd)
         return;
-    apply(Transition::push(PageId::HdChoiceList), ctx);
+    apply(Transition::push(hd ? PageId::HdChoiceList : PageId::ChoiceList), ctx);
     if (const app::LoadChoiceAsk* asked = ctx.core.choice())
         ctx.core.opened(asked->asked);
 }
@@ -774,7 +777,8 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
     if (routed)
         top = std::nullopt;
 
-    const HdKeyRemap::Axis axis = top ? remap_.axis(*this, buttons) : HdKeyRemap::Axis{};
+    const HdKeyRemap::Axis axis = top && hd_tree() ? remap_.axis(*top, style_, buttons)
+                                                   : HdKeyRemap::Axis{};
     const bool across = axis.move != HdKeyRemap::Axis::Move::None;
     if (top) {
         bool moved = false;
@@ -796,7 +800,8 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         constexpr std::uint16_t kSides = UiEvent::Left | UiEvent::Right;
         forwarded.buttons = across ? buttons.without({kSides}) : buttons;
 
-        const HdKeyRemap::Refresh rw = remap_.refresh(*this, forwarded);
+        const HdKeyRemap::Refresh rw = hd_tree() ? remap_.refresh(*top, forwarded)
+                                                 : HdKeyRemap::Refresh{forwarded, false};
         Transition t = top->handle(rw.ev);
         follow_mask_(*top);
 
@@ -914,6 +919,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     raise_bootcore_(ctx);
     raise_info_windows_(ctx);
     raise_volume_window_(ctx);
+    raise_core_notice_(ctx);
 
     const KeyPhase key = pump_key_(ctx);
     did = did || key.did;
@@ -978,10 +984,12 @@ void MenuModel::on_core_loaded(proto::CoreType type, bool front_end, PageContext
     set_core_type(type);
 
     set_front_end(front_end);
+    binding_.arrive();
     latch_browse_home();
     stamp_session(ctx);
 
     stack_.clear();
+    rearm_notice_(ctx);
     resume_.forget();
     bootcore_.on_core_loaded(front_end);
     drop_owed_hd_();
@@ -1065,10 +1073,17 @@ void MenuModel::latch_browse_home() noexcept {
 }
 
 app::hd::HdOsdStatus::Badge MenuModel::pause_badge() const noexcept {
+    std::optional<proto::ItemProbe> probe;
+    proto::Visibility row{};
+    if (pause_row_) {
+        probe = pause_row_->probe;
+        row = pause_row_->visibility(items_, hd_mask_);
+    }
     return app::hd::pause_badge(
-        pause_probe_,
+        probe,
         binding_.pause_rule(),
         mirror_.status_words().status,
+        row,
         osd_show() == proto::LinkOp::OsdShow::Menu
     );
 }
@@ -1214,24 +1229,15 @@ void MenuModel::set_item_table(proto::ItemTable t) {
     items_ = std::move(t);
 
     hd_mask_ = proto::OsdMask{};
-    pause_probe_ = proto::find_standard_item(items_, proto::StandardItem::PauseOnOsd);
+    pause_row_ = proto::place_standard_item(items_, proto::StandardItem::PauseOnOsd);
     verbs_ = declared_core_verbs(items_.core_name());
     drop_pages_();
     resume_.forget();
     invalidate_surface();
 }
 
-void MenuModel::set_status_words(StatusView s) noexcept {
-    if (mirror_.set_status_words(s))
-        repaint_ = true;
-}
-
 BuildEnv MenuModel::build_env(proto::SubmenuNo page) const noexcept {
     return factory_.build_env(page);
-}
-
-bool MenuModel::core_options_available() const {
-    return factory_.core_options_available();
 }
 
 PageId MenuModel::core_root_() const {

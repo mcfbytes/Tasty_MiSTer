@@ -11,7 +11,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "svc/connect/connect_request.h"
 
 namespace mister::app::connect {
@@ -31,7 +31,12 @@ class ConnectChannel {
 
 public:
     static constexpr std::size_t kRequestDepth = 8;
-    using Requests = xthread::Inbox<svc::connect::ConnectRequest, kRequestDepth>;
+    using Requests = xthread::Inbox<
+        svc::connect::ConnectRequest,
+        kRequestDepth,
+        xthread::EventFdKick,
+        SeatTag::Ui,
+        SeatTag::Connect>;
 
     class Sender {
         TASTY_SEAT_RESIDENT(Ui);
@@ -175,7 +180,8 @@ public:
         infra::OptRef<Cells> cells_{};
     };
 
-    explicit ConnectChannel(xthread::WakeFlag& connect_wake) noexcept : requests_(connect_wake) {}
+    explicit ConnectChannel(xthread::WakeRef<SeatTag::Connect> connect_wake) noexcept
+        : requests_(connect_wake) {}
 
     ConnectChannel(const ConnectChannel&) = delete;
     ConnectChannel& operator=(const ConnectChannel&) = delete;

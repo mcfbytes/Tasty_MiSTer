@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
+#include <string>
 #include <type_traits>
 #include <variant>
 
@@ -55,7 +55,7 @@ struct TransferRow {
     std::uint8_t lane = 0;
     std::byte fill = std::byte{0};
 
-    std::string_view source{};
+    std::string source{};
     proto::FileOffset file_offset{};
     proto::FileSize file_len{};
     proto::FileSize extent{};
@@ -63,6 +63,7 @@ struct TransferRow {
     bool placed = false;
     std::optional<hal::FabricAddr> mirror{};
     PostNotify notify{};
+    bool savestates = false;
 
     [[nodiscard]] constexpr proto::FileSize spread_bytes(
         proto::FileSize file_bytes

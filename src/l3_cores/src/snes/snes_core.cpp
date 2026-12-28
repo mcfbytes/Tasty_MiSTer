@@ -11,12 +11,12 @@ SnesCore::SnesCore(const CoreProfile& p, const HostServices& h)
     : Core(p, h),
       mailbox_(MailboxCarriage::granted(h, kSnesMailbox)) {}
 
-Ex<void> SnesCore::do_adopt(const CoreAdopt&) {
+Ex<void> SnesCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
 
     return {};
 }
 
-Ex<void> SnesCore::on_mount(IoIndex slot, const MountedPath&) {
+Ex<void> SnesCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath&) {
 
     return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
 }

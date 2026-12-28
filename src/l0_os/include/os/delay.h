@@ -16,9 +16,9 @@ class IDelay {
 public:
     virtual ~IDelay() = default;
 
-    virtual void sleep_for(std::chrono::microseconds d) = 0;
+    virtual void sleep_for(std::chrono::microseconds d) const = 0;
 
-    virtual void sleep_until(RawMonotonicClock::time_point at) = 0;
+    virtual void sleep_until(RawMonotonicClock::time_point at) const = 0;
 
 protected:
     IDelay() = default;

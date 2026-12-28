@@ -36,7 +36,7 @@
 #include "replay_port.h"
 #include "run_exit.h"
 #include "svc/card_writer.h"
-#include "tasty_cli.h"
+#include "tasty_args.h"
 #include "tasty_refusal.h"
 #include "tasty_splash.h"
 

@@ -7,7 +7,9 @@
 
 #include "infra/byte_count.h"
 #include "infra/error.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "proto/media_access.h"
 #include "proto/track_shape.h"
 #include "proto/types.h"
 #include "svc/block_ctl.h"
@@ -16,6 +18,7 @@ namespace mister::svc {
 
 class ITrackBackend;
 class ISaveBackend;
+struct BlankSaveSpec;
 
 class IStorageBackend {
 public:
@@ -41,6 +44,10 @@ public:
     [[nodiscard]] virtual ITrackBackend* track_capability() noexcept { return nullptr; }
 
     [[nodiscard]] virtual ISaveBackend* save_capability() noexcept { return nullptr; }
+
+    [[nodiscard]] virtual proto::MediaAccess media_access() const noexcept {
+        return proto::MediaAccess::ReadWrite;
+    }
 
     virtual void note_tag(proto::ImageTag) noexcept {}
 
@@ -78,7 +85,8 @@ public:
 
     [[nodiscard]] virtual Ex<proto::FileSize> open_save_extent(
         proto::SlotIndex slot,
-        const BlockCtl::StorageOrder& order
+        const BlockCtl::StorageOrder& order,
+        infra::OptRef<const BlankSaveSpec> blank
     ) = 0;
 
     [[nodiscard]] virtual Ex<proto::FileSize> create(std::span<const std::byte> first) = 0;

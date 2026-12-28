@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <span>
 
 #include "cores/mailbox_req_id.h"
+#include "cores/mailbox_types.h"
 #include "hal/reg_field.h"
-#include "infra/endian.h"
 
 namespace mister::cores::x86 {
 
@@ -23,16 +21,12 @@ struct DosShareWord {
 
     std::uint32_t v = 0;
 
-    [[nodiscard]] static constexpr DosShareWord load(std::span<const std::byte, 4> bytes) noexcept {
-        return DosShareWord{infra::load_le<std::uint32_t>(bytes)};
+    [[nodiscard]] static constexpr DosShareWord of(MailboxWord first) noexcept {
+        return DosShareWord{first.v};
     }
 
     [[nodiscard]] constexpr MailboxReqId req_id() const noexcept {
         return MailboxReqId{static_cast<std::uint16_t>(kId.get(v))};
-    }
-
-    constexpr void store_ack(std::span<std::byte, 2> dst) const noexcept {
-        infra::store_le<std::uint16_t>(dst, static_cast<std::uint16_t>(kId.get(v)));
     }
 
     [[nodiscard]] constexpr bool whole() const noexcept {

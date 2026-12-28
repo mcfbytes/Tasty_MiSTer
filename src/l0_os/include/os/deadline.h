@@ -3,7 +3,6 @@
 
 #include <chrono>
 
-#include "infra/error.h"
 #include "infra/niche.h"
 #include "infra/prelude.h"
 #include "os/clock.h"
@@ -47,8 +46,6 @@ public:
     ) const noexcept {
         return at_ - now;
     }
-
-    [[nodiscard]] Ex<void> sleep_until() const;
 
 private:
     explicit constexpr Deadline(RawMonotonicClock::time_point at) noexcept : at_(at) {}

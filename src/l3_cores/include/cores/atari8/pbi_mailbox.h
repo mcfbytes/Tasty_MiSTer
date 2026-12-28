@@ -55,11 +55,11 @@ public:
 
     void settled(const proto::MailboxResult& result, ActBytes bytes, const SioTerms& t);
 
-    [[nodiscard]] Step step() const noexcept;
-
     static constexpr infra::ByteCount kHostPrefetch{0x60};
 
 private:
+    friend struct PbiMailboxTestAccess;
+
     void request_read_(const SioTerms& t);
     void begin_verb_(const SioTerms& t);
     void run_verb_(const SioTerms& t);

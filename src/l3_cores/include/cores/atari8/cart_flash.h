@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "cores/atari8/cart_slot.h"
 #include "hal/types.h"
 
 namespace mister::cores::atari8 {
@@ -10,7 +11,13 @@ struct CartFlash {
 
     [[nodiscard]] constexpr bool written() const noexcept { return v.intersects(kWritten); }
 
-    [[nodiscard]] constexpr bool second() const noexcept { return v.intersects(kSecond); }
+    [[nodiscard]] constexpr CartSlot wrote() const noexcept {
+        return v.intersects(kSecond) ? CartSlot::Second : CartSlot::First;
+    }
+
+    [[nodiscard]] constexpr CartFlash without_write_of(CartSlot slot) const noexcept {
+        return wrote() == slot ? CartFlash{v.without(kWritten)} : *this;
+    }
 
     [[nodiscard]] constexpr bool autosave() const noexcept { return v.intersects(kAutosave); }
 

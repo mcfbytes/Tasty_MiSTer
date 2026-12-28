@@ -18,13 +18,13 @@ namespace {
 constexpr hal::LinkWord kTextByte{std::numeric_limits<std::uint8_t>::max()};
 }
 
-Ex<std::size_t> SpiConfStrDecoder::read_() noexcept {
+Ex<std::size_t> SpiConfStrDecoder::read_(hal::ISpiTransport& link) noexcept {
     std::size_t n = 0;
-    hal::Selected cs(link_, hal::ChipSelect::Io);
-    if (auto r = link_.transfer(word(UioOp::GetString)); !r)
+    hal::Selected cs(link, hal::ChipSelect::Io);
+    if (auto r = link.transfer(word(UioOp::GetString)); !r)
         return std::unexpected(r.error());
     while (n < buf_.size()) {
-        auto r = link_.transfer(hal::LinkWord{0});
+        auto r = link.transfer(hal::LinkWord{0});
         if (!r)
             return std::unexpected(r.error());
         if (!r->intersects(kTextByte))
@@ -35,7 +35,7 @@ Ex<std::size_t> SpiConfStrDecoder::read_() noexcept {
     return n;
 }
 
-void SpiConfStrDecoder::service() noexcept {
+void SpiConfStrDecoder::service(Wire& wire) noexcept {
 
     if (!active()) {
         if (pending_) {
@@ -50,9 +50,9 @@ void SpiConfStrDecoder::service() noexcept {
         lost_.add();
     }
     if (!pending_) {
-        const auto n = read_();
+        const auto n = read_(wire.port());
         if (!n) {
-            (void)session_.accept_conf_str(std::unexpected(n.error()));
+            (void)session_.accept_conf_str(wire, std::unexpected(n.error()));
             refuse_(n.error().code);
             return;
         }
@@ -61,7 +61,7 @@ void SpiConfStrDecoder::service() noexcept {
         pending_gen_ = gen_;
         pending_ = true;
     }
-    deliver_();
+    deliver_(wire);
 }
 
 void SpiConfStrDecoder::refuse_(Errc code) noexcept {
@@ -75,7 +75,7 @@ void SpiConfStrDecoder::refuse_(Errc code) noexcept {
         lost_.add();
 }
 
-void SpiConfStrDecoder::deliver_() noexcept {
+void SpiConfStrDecoder::deliver_(Wire& wire) noexcept {
     constexpr std::size_t kChunk = ILinkRouter::kChunkBytes;
     const std::size_t n = pending_len_;
     const std::uint16_t chunks = n == 0 ? 0 : (n <= kChunk ? 1 : 2);
@@ -119,7 +119,7 @@ void SpiConfStrDecoder::deliver_() noexcept {
     }
 
     pending_ = false;
-    if (const auto a = session_.accept_conf_str(body.first(n)); !a)
+    if (const auto a = session_.accept_conf_str(wire, body.first(n)); !a)
         accept_refusals_.add();
 }
 

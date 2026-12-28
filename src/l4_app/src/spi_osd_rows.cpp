@@ -20,7 +20,7 @@ proto::OsdRowCount SpiOsdRows<First>::backlog() const noexcept {
 }
 
 template <proto::OsdRow First>
-bool SpiOsdRows<First>::flush_one() noexcept {
+bool SpiOsdRows<First>::flush_one(hal::ISpiTransport& link) noexcept {
     TASTY_SEAT_BODY(SpiOsdRows);
     unsigned pending = 0;
     proto::OsdRow target{};
@@ -51,7 +51,7 @@ bool SpiOsdRows<First>::flush_one() noexcept {
         return false;
     }
     next_ = row + proto::kOneOsdRow;
-    proto::link::SpiFrame frame{*link_};
+    proto::link::SpiFrame frame{link};
     const auto flushed = rows_.flush_row(
         frame,
         row,

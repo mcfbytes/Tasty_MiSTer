@@ -32,19 +32,18 @@
 #include "process_main.h"
 #include "report.h"
 #include "app/board_ops.h"
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/board_reboot.h"
 #include "app/boot_handoff.h"
-#include "app/deadline_miss_log.h"
 #include "app/host_settings_writer.h"
 #include "app/load_request.h"
-#include "app/log_lane.h"
 #include "infra/error.h"
 #include "infra/heartbeat.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/persist.h"
 #include "infra/xthread/rt_stats.h"
+#include "infra/xthread/wake_flag.h"
 #include "infra/seat.h"
 #include "infra/seat_set.h"
 #include "hal/board_profile.h"
@@ -81,7 +80,11 @@ void say_write_combine(const hal::BoardProfile& board) noexcept {
 std::atomic<int> g_stop_requested TASTY_PERSIST(proc, main_stop_requested){0};
 static_assert(std::atomic<int>::is_always_lock_free, "[support.signal]: a handler stores it");
 
-std::atomic<fw::ProcessMain*> g_process_main TASTY_PERSIST(proc, main_process_main){nullptr};
+std::atomic<xthread::WakeFlag*> g_main_stop TASTY_PERSIST(proc, main_stop_wire){nullptr};
+static_assert(
+    std::atomic<xthread::WakeFlag*>::is_always_lock_free,
+    "[support.signal]: a handler loads it"
+);
 
 extern "C" void on_stop_signal(int) {
     (void)fw::ProcessStandup::latch_stop();
@@ -97,11 +100,6 @@ static_assert(
 );
 
 constinit xthread::RtStats stats TASTY_PERSIST(proc, main_rt_stats){};
-
-constinit reactor::RoundTimer round_timer TASTY_PERSIST(proc, main_round_timer){};
-constinit app::LogLane rt_lane TASTY_PERSIST(proc, main_rt_lane){};
-
-constinit app::DeadlineMissLog miss_log TASTY_PERSIST(proc, main_rt_miss_log){rt_lane.producer()};
 
 bool restart_wanted(const app::BoardReboot& reboot) noexcept {
     return reboot.restart_due()
@@ -187,6 +185,8 @@ void reset_for_owed_restart(app::BoardReboot& reboot) {
 
 namespace mister::fw {
 
+static_assert(sizeof(ProcessStandup) <= 64 * 1024);
+
 ProcessStandup::StopSignals::StopSignals(StopSet set) noexcept : set_(set) {
     struct sigaction sa{};
     sa.sa_handler = &on_stop_signal;
@@ -220,8 +220,8 @@ void ProcessStandup::StopSignals::disarm() noexcept {
 
 bool ProcessStandup::latch_stop() noexcept {
     const int prev = g_stop_requested.exchange(1, std::memory_order_seq_cst);
-    if (fw::ProcessMain* m = g_process_main.load(std::memory_order_seq_cst)) {
-        m->stop();
+    if (xthread::WakeFlag* stop = g_main_stop.load(std::memory_order_seq_cst)) {
+        stop->request();
     }
     return prev == 0;
 }
@@ -462,8 +462,9 @@ ProcessStandup::Exit ProcessStandup::open_platform() {
 
     auto exec = reactor::Executive::create(
         stats,
-        {.round_timer = infra::OptRef<reactor::RoundTimer>{round_timer},
-         .miss_log = infra::OptRef<reactor::IDeadlineMissSink>{miss_log}}
+        rt_wake_,
+        {.round_timer = infra::OptRef<reactor::RoundTimer>{round_timer_},
+         .miss_log = infra::OptRef<reactor::IDeadlineMissSink>{miss_log_}}
     );
     if (!exec) {
         report("Executive::create", exec.error());
@@ -563,7 +564,6 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .lw_window = hal::lw_region(board),
             .ocram_window = hal::ocram_node(board),
             .ocram_platform = parts_->ocram_platform(),
-            .ocram_run = parts_->ocram_run(),
             .link_lender = parts_->link_lender(),
             .lw_reach = parts_->lw_reach(),
             .scanout_ask = parts_->scanout_ask(),
@@ -578,9 +578,10 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .disk_lamp = parts_->disk_lamp(),
             .threads = board.threads,
             .exec = *exec_,
+            .rt_wake = rt_wake_,
             .stats = stats,
-            .round_timer = round_timer,
-            .rt_lane = rt_lane,
+            .round_timer = round_timer_,
+            .rt_lane = rt_lane_,
             .vfs = *vfs_,
             .rt_evidence = ev_,
             .kernel_rt = ev_.kernel,
@@ -663,10 +664,11 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
 Ex<void> ProcessStandup::supervise() {
     fw::ThreadAssembly& assembly = hub_->threads();
     fw::ProcessMain& process_main = hub_->process_main();
+    xthread::WakeFlag& main_stop = hub_->main_stop();
 
-    g_process_main.store(&process_main, std::memory_order_seq_cst);
+    g_main_stop.store(&main_stop, std::memory_order_seq_cst);
     if (g_stop_requested.load(std::memory_order_seq_cst) != 0)
-        process_main.stop();
+        main_stop.request();
 
     process_main.start();
     if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j) {
@@ -681,7 +683,7 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
 
     if (signals_)
         signals_->disarm();
-    g_process_main.store(nullptr, std::memory_order_release);
+    g_main_stop.store(nullptr, std::memory_order_release);
 
     app::ExitReboot exit_owed = app::ExitReboot::None;
     {

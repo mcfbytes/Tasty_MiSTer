@@ -8,8 +8,10 @@
 #include "app/core_name.h"
 #include "app/game_id.h"
 #include "app/remembered_path.h"
+#include "cores/core_folders.h"
 #include "cores/file_slot.h"
 #include "cores/host_policy.h"
+#include "infra/ascii.h"
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -30,6 +32,7 @@ struct SessionIdentity {
 
     bool setname_same_dir = false;
     svc::input::JoyPlan joy{};
+    bool keyboard_first = false;
 
     static constexpr std::size_t kJNamesCap = 1024;
     FixedStr<kJNamesCap, StrFit::Clip> j_names{};
@@ -47,9 +50,20 @@ struct SessionIdentity {
     }
 };
 
+[[nodiscard]] inline cores::CoreFolders folders_of(const SessionIdentity& id) noexcept {
+    return cores::CoreFolders::of(
+        {.own = id.conf_name.view(),
+         .moved = id.setname_same_dir ? std::string_view{} : id.core.view()},
+        id.home_dir
+    );
+}
+
 [[nodiscard]] inline std::string_view home_name(const SessionIdentity& id) noexcept {
-    const std::string_view name = id.setname_same_dir ? id.conf_name.view() : id.core.view();
-    return !id.home_dir.empty() && name == id.conf_name.view() ? id.home_dir : name;
+    const std::string_view own = id.conf_name.view();
+    const std::string_view name = id.setname_same_dir || id.core.empty() ? own : id.core.view();
+    const std::string_view home = !id.home_dir.empty() && infra::ieq(name, own) ? id.home_dir
+                                                                                : name;
+    return home.substr(0, cores::FolderName::kCapacity);
 }
 
 }

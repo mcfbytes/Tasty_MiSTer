@@ -47,8 +47,6 @@ public:
 
     [[nodiscard]] static Ex<Window> map(const OcramNode& node) noexcept;
 
-    [[nodiscard]] static Window over(std::span<std::uint32_t> words) noexcept;
-
     [[nodiscard]] bool mapped() const noexcept { return base_ != nullptr; }
 
     [[nodiscard]] ControlPage page() const noexcept { return ControlPage{base_}; }
@@ -60,6 +58,8 @@ public:
     }
 
 private:
+    friend struct WindowTestAccess;
+
     Window(os::MmioRegion pages, std::size_t lead, infra::ByteOffset region_end) noexcept
         : pages_(std::move(pages)),
           base_(static_cast<volatile std::byte*>(detail::regs_advance(pages_->base(), lead))),

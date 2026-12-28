@@ -38,11 +38,11 @@ void sleep_until(MonoInstant at) noexcept {
     (void)sleep_until_point(at);
 }
 
-void NanosleepDelay::sleep_for(std::chrono::microseconds d) {
+void NanosleepDelay::sleep_for(std::chrono::microseconds d) const {
     mister::os::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(d));
 }
 
-void NanosleepDelay::sleep_until(RawMonotonicClock::time_point at) {
+void NanosleepDelay::sleep_until(RawMonotonicClock::time_point at) const {
     (void)detail::sleep_until_raw(at);
 }
 

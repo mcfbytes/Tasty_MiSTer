@@ -22,16 +22,16 @@ ArcadeCore::ArcadeCore(const CoreProfile& profile, const HostServices& host, Arc
       dip_saved_(facts.dip_cur),
       nvram_(std::move(facts.nvram)) {}
 
-Ex<void> ArcadeCore::send_dips_() {
+Ex<void> ArcadeCore::send_dips_(proto::link::Wire& wire) {
     if (switches_.rows.empty())
         return {};
-    auto session = proto::ImageBracket::open(image_sink(), kDipIndex);
-    if (!session)
-        return std::unexpected(session.error());
     const mra::DipWord::Bytes pack = dip_bytes();
-    if (auto r = session->write(std::span<const std::uint8_t>(pack)); !r)
-        return r;
-    return session->end();
+    return proto::ImageBracket::send(
+        wire,
+        image_sink(),
+        kDipIndex,
+        std::span<const std::uint8_t>(pack)
+    );
 }
 
 std::optional<mra::NvramSave> ArcadeCore::save_image() const noexcept {
@@ -91,7 +91,11 @@ std::string_view ArcadeCore::dip_choice(
     return choice.pick(d.choices).id;
 }
 
-Ex<void> ArcadeCore::set_dip(proto::DipRowIndex row, proto::DipChoice choice) {
+Ex<void> ArcadeCore::set_dip(
+    proto::link::Wire& wire,
+    proto::DipRowIndex row,
+    proto::DipChoice choice
+) {
     TASTY_SEAT_BODY(ArcadeCore);
     if (!rows_of(switches_).holds(row)) {
         return std::unexpected(row.refusal(Errc::slot_range, ERR_SITE()));
@@ -101,7 +105,7 @@ Ex<void> ArcadeCore::set_dip(proto::DipRowIndex row, proto::DipChoice choice) {
         return std::unexpected(choice.refusal(Errc::slot_range, ERR_SITE()));
     }
     dip_cur_ = dip_cur_.with(d.field.setting(choice.pick(d.choices).val));
-    return send_dips_();
+    return send_dips_(wire);
 }
 
 std::array<std::uint8_t, 8> ArcadeCore::dip_bytes() const noexcept {
@@ -114,7 +118,7 @@ bool ArcadeCore::dips_dirty() const noexcept {
     return !switches_.rows.empty() && dip_saved_ != dip_cur_;
 }
 
-Ex<void> ArcadeCore::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> ArcadeCore::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
     return stream_.mount(slot, p);
 }
 

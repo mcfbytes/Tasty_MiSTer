@@ -24,6 +24,11 @@
 
 namespace mister::app::input {
 
+namespace detail {
+
+enum class HotkeyGate : std::uint8_t { Always, GuiHeld, AltOrGuiUnlessCoreKeyboard };
+}
+
 class KeyRouter {
     TASTY_SEAT_RESIDENT(Input);
 
@@ -31,7 +36,7 @@ public:
     struct Wiring {
         svc::input::InputService& svc;
         proto::Ps2Keyboard& kbd;
-        os::IClock& clock;
+        const os::IClock& clock;
         InputDecodeTally& tally;
         infra::OptRef<LauncherKeyBridge> launcher_keys{};
     };
@@ -74,6 +79,12 @@ private:
         const DeviceInputStates& devices
     ) const noexcept;
 
+    [[nodiscard]] KeyIntent menu_intent_(const DeviceInputStates& devices) const noexcept;
+    [[nodiscard]] bool gate_open_(
+        detail::HotkeyGate gate,
+        const DeviceInputStates& devices
+    ) const noexcept;
+
     [[nodiscard]] std::optional<svc::EvdevCode> hotkey_of_(
         svc::EvdevCode code,
         bool pressed,
@@ -82,7 +93,7 @@ private:
 
     svc::input::InputService& svc_;
     proto::Ps2Keyboard& kbd_;
-    os::IClock& clock_;
+    const os::IClock& clock_;
     InputDecodeTally& tally_;
     infra::OptRef<LauncherKeyBridge> launcher_keys_;
 

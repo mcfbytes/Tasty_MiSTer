@@ -2,7 +2,6 @@ add_library(mister_reactor STATIC
   src/executive.cpp
   src/frame_clock.cpp
   src/frame_main.cpp
-  src/notifier.cpp
   src/round_recorder.cpp
   src/round_timer.cpp
 )
@@ -23,7 +22,6 @@ tasty_add_header_checks(tasty_reactor_header_checks LIB mister_reactor HEADERS
   reactor/frame_clock.h
   reactor/frame_record.h
   reactor/frame_main.h
-  reactor/notifier.h
   reactor/round_recorder.h
   reactor/round_timer.h
   reactor/round_timing.h
@@ -43,5 +41,6 @@ tasty_add_header_checks(tasty_reactor_types_header_checks LIB mister_reactor_typ
   reactor/service_slot.h
   reactor/tick.h
   reactor/types.h
+  reactor/wire_token.h
 )
 

@@ -3,10 +3,14 @@
 
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <string_view>
 #include <utility>
 
+#include "app/crt_console.h"
+#include "app/fb_terminal_host.h"
 #include "app/hd/page_description.h"
+#include "app/terminal_script.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
@@ -20,11 +24,13 @@ namespace mister::ui {
 
 namespace {
 
+using app::FbTerminalHost;
+using app::TerminalPhase;
+using app::TerminalScript;
+
 constexpr std::string_view kNagTitle{"Information"};
 
 constexpr std::string_view kNagLines[] = {
-    "",
-    "",
     "",
     "",
     "  If you see this, then you",
@@ -33,26 +39,34 @@ constexpr std::string_view kNagLines[] = {
     " Either disable framebuffer:",
     "       fb_terminal=0",
     "",
-    "  or enable scaler on VGA:",
-    "       vga_scaler=1",
+    "   or size it for CRT/VGA:",
+    "       fb_terminal=2",
     "",
+    "   or enable scaler on VGA:",
+    "       vga_scaler=1",
     "",
     "",
     "",
 };
 
+std::optional<app::CrtConsole> crt_console_of(const infra::OptRef<FbTerminalHost>& host) {
+    return host ? host->crt_console() : std::nullopt;
+}
+
 }
 
 FbTerminalPage::FbTerminalPage(ScriptRequest script, infra::OptRef<FbTerminalHost> host) noexcept
     : ring_script_(static_cast<ScriptRequest&&>(script)),
-      wrapper_(TerminalScript::for_user_script(ring_script_->argv0())),
+      wrapper_(TerminalScript::for_user_script(ring_script_->argv0(), crt_console_of(host))),
+      on_analog_(crt_console_of(host).has_value()),
       host_(host) {}
 
 FbTerminalPage::FbTerminalPage(
     const DocumentRequest& document,
     infra::OptRef<FbTerminalHost> host
 ) noexcept
-    : wrapper_(TerminalScript::for_document(document.path())),
+    : wrapper_(TerminalScript::for_document(document.path(), crt_console_of(host))),
+      on_analog_(crt_console_of(host).has_value()),
       host_(host) {}
 
 FbTerminalPage::~FbTerminalPage() {
@@ -158,6 +172,7 @@ PageFacts FbTerminalPage::facts() const {
     f.keys = phase_ == TerminalPhase::Running ? PageKeys::Terminal : PageKeys::Menu;
     f.allows_global_hotkeys = false;
     f.wake_every_round = phase_ != TerminalPhase::Ended;
+    f.osd_dark = on_analog_;
     return f;
 }
 

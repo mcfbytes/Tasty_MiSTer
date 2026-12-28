@@ -11,6 +11,10 @@
 #include "infra/prelude.h"
 #include "proto/types.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::cores {
 
 class IDipSwitches {
@@ -24,7 +28,11 @@ public:
         proto::DipChoice choice
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual Ex<void> set_dip(proto::DipRowIndex row, proto::DipChoice choice) = 0;
+    [[nodiscard]] virtual Ex<void> set_dip(
+        proto::link::Wire& wire,
+        proto::DipRowIndex row,
+        proto::DipChoice choice
+    ) = 0;
 
     [[nodiscard]] virtual std::string_view dip_file_name() const noexcept = 0;
     [[nodiscard]] virtual std::array<std::uint8_t, 8> dip_bytes() const noexcept = 0;

@@ -13,7 +13,7 @@
 #include "infra/message_sum.h"
 #include "infra/path_parts.h"
 #include "infra/wired_end.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "proto/file_slots.h"
 #include "proto/reset_edge.h"
 #include "svc/asset_name.h"
@@ -56,7 +56,7 @@ template <class Alternative>
 ApiDesk::ApiDesk(const Wiring& w) noexcept
     : jobs_(infra::wired_end(w.channel.worker(), "ApiChannel worker minted twice")),
       notices_(w.notices.producer()),
-      api_wake_(w.api_wake),
+      api_wake_(w.api_wake.flag()),
       session_cell_(w.session),
       identity_(w.identity),
       conf_cell_(w.conf_str),

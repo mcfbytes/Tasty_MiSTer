@@ -6,9 +6,33 @@
 #include "app/load_request.h"
 #include "infra/seat.h"
 #include "proto/link_op.h"
+#include "proto/rtc_image.h"
 #include "proto/types.h"
 
 namespace mister::app {
+
+class SessionUpOrder {
+public:
+    TASTY_SEAT_EXEMPT(const_shared);
+
+    enum class Reset : std::uint8_t { Release, Hold };
+
+    constexpr explicit SessionUpOrder(const proto::LinkOp::SessionUp& op) noexcept
+        : rtc_(op.rtc),
+          reset_(Reset::Release) {}
+
+    constexpr explicit SessionUpOrder(const proto::LinkOp::SessionUpHeld& op) noexcept
+        : rtc_(op.rtc),
+          reset_(Reset::Hold) {}
+
+    [[nodiscard]] constexpr const proto::RtcImage& rtc() const noexcept { return rtc_; }
+
+    [[nodiscard]] constexpr bool holds_reset() const noexcept { return reset_ == Reset::Hold; }
+
+private:
+    proto::RtcImage rtc_;
+    Reset reset_;
+};
 
 class CoreLoading {
 public:
@@ -21,7 +45,7 @@ public:
     [[nodiscard]] static constexpr bool loading(Phase p) noexcept { return p != Phase::Off; }
 
     [[nodiscard]] static constexpr CoreLoading fed(
-        const proto::LinkOp::SessionUp&,
+        const SessionUpOrder&,
         proto::BindGeneration gen
     ) noexcept {
         CoreLoading c;
@@ -40,7 +64,7 @@ public:
         phase_ = Phase::Starting;
     }
 
-    constexpr void feed(const proto::LinkOp::SessionUp&) noexcept {
+    constexpr void feed(const SessionUpOrder&) noexcept {
         if (phase_ != Phase::Off)
             phase_ = Phase::Feeding;
     }

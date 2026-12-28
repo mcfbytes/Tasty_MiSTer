@@ -25,7 +25,6 @@
 #include "app/core_terms.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/board_link.h"
-#include "hal/ocram_run.h"
 #include "hal/pin_levels.h"
 #include "proto/link_event.h"
 #include "proto/link_op.h"
@@ -91,6 +90,8 @@
 #include "hal/spi_transport.h"
 #include "proto/link/core_session.h"
 #include "proto/link/frame_route.h"
+#include "proto/link/link_line.h"
+#include "proto/link/wire.h"
 #include "proto/types.h"
 #include "svc/input/joy_plan.h"
 
@@ -164,9 +165,13 @@ public:
         return held_;
     }
 
+    [[nodiscard]] const proto::link::LinkLine& line() const noexcept { return wire_.line(); }
+
+    [[nodiscard]] proto::link::Wire& wire() noexcept { return wire_; }
+
     void release_window() noexcept {
         TASTY_SEAT_BODY(LinkSession);
-        held_.release_window();
+        held_.release_window(wire_);
     }
 
     [[nodiscard]] const CoreOptionCells& option_cells() const noexcept { return options_; }
@@ -208,9 +213,9 @@ public:
     enum class WireHold : std::uint8_t { None, Session, Transfer, Frames };
 
     [[nodiscard]] WireHold wire_hold() const noexcept {
-        if (session_.configure_posted())
+        if (wire_.line().word() == proto::link::LinkLine::Word::MemorySize)
             return WireHold::Session;
-        if (held_.wire_held())
+        if (wire_.line().busy())
             return WireHold::Transfer;
         return frames_.busy() ? WireHold::Frames : WireHold::None;
     }
@@ -237,17 +242,18 @@ public:
     Result on(const proto::LinkOp::DropCore& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::AdoptCore& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SessionUp& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::SessionUpHeld& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::CoreReset& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::LoadFacts& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::ResetCheats& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::MailboxWrite& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::OcramRun& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SetKeyMap& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::EndLoading& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::ApplyUart& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::SaveUpload& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
-
-    [[nodiscard]] bool declares_turbo() const noexcept;
 
     [[nodiscard]] const MraFacts& mra_facts() const noexcept { return bindings_.facts(); }
 
@@ -268,11 +274,11 @@ public:
 
     [[nodiscard]] SaveUploadRelay& saves() noexcept { return saves_; }
 
+    [[nodiscard]] bool save_window_due() const noexcept;
+
     [[nodiscard]] pcm::MailboxRelay& mailbox() noexcept { return mailbox_; }
 
     void settle_boot_slot_mount() noexcept;
-
-    [[nodiscard]] NvramUpload::Tally nvram_tally() const noexcept { return nvram_.tally(); }
 
     using Identity = SessionIdentity;
 
@@ -281,8 +287,6 @@ public:
     }
 
     [[nodiscard]] const IdentityLatch& identity() const noexcept { return identity_; }
-
-    [[nodiscard]] DiagCounters diag_counters() const noexcept;
 
     [[nodiscard]] const DipLabelsCell& dip_labels_cell() const noexcept {
         return options_.dip_labels_cell();
@@ -317,7 +321,7 @@ public:
     void poll_osd_mask();
 
     [[nodiscard]] Ex<std::size_t> flush_save_upload() {
-        return nvram_.flush_save_upload(save_ctx_());
+        return nvram_.flush_save_upload(wire_.port(), save_ctx_());
     }
 
     [[nodiscard]] Ex<std::size_t> save_upload_now() { return nvram_.save_upload_now(save_ctx_()); }
@@ -383,7 +387,7 @@ private:
 
     void release_pads_() noexcept;
 
-    [[nodiscard]] Ex<void> raise_session_(const proto::RtcImage& rtc);
+    [[nodiscard]] Ex<void> raise_session_(const SessionUpOrder& up);
 
     void arm_request();
 
@@ -393,7 +397,7 @@ private:
 
     void adopt_programmed_core_();
 
-    [[nodiscard]] Ex<void> perform_session_up_(const proto::LinkOp::SessionUp& op);
+    [[nodiscard]] Ex<void> perform_session_up_(const SessionUpOrder& up);
 
     void refuse_start_(const Error& e) noexcept;
 
@@ -407,10 +411,12 @@ private:
 
     [[nodiscard]] NvramUpload::SaveCtx save_ctx_() noexcept;
 
-    [[nodiscard]] RebootCtx reboot_ctx() noexcept { return RebootCtx{fenced_signals_, nvram_}; }
+    [[nodiscard]] RebootCtx reboot_ctx() noexcept {
+        return RebootCtx{wire_, fenced_signals_, nvram_};
+    }
 
     [[nodiscard]] WireCtx wire_ctx() noexcept {
-        return WireCtx{fenced_signals_, session_, slot_bindings_.slots(), tally_};
+        return WireCtx{wire_, fenced_signals_, session_, slot_bindings_.slots(), tally_};
     }
 
     [[nodiscard]] RowsCtx rows_ctx() noexcept { return RowsCtx{session_, bindings_, binder_}; }
@@ -420,12 +426,12 @@ private:
     }
 
     [[nodiscard]] MountCtx mount_ctx() noexcept {
-        return MountCtx{binder_, bindings_, machine_, tally_, options_};
+        return MountCtx{wire_, bindings_, machine_, tally_, options_};
     }
 
     [[nodiscard]] TransferCtx transfer_ctx() noexcept {
         return TransferCtx{
-            session_,
+            wire_,
             binder_,
             bindings_,
             slot_bindings_,
@@ -451,15 +457,15 @@ private:
     template <class A>
     void log_edge(const A& alt) noexcept;
 
-    hal::ISpiTransport& link_;
-
     const hal::LinkStanding standing_;
 
-    infra::OptRef<hal::IOcramRun> ocram_run_;
     infra::OptRef<hal::IBoardLink> board_link_;
+
+    proto::link::Wire wire_;
 
     LinkBinder binder_;
 
+    hal::ICoreSignals& signals_;
     FencedCoreSignals fenced_signals_;
 
     OcramFrameLane frame_lane_;
@@ -494,6 +500,8 @@ private:
 
     cores::CdFlow cd_flow_{};
 
+    infra::Tally cd_egress_abandons_{};
+
     VideoWire& video_;
     const input::RumblePlayersCell& rumble_players_;
     OsdWire& osd_;
@@ -502,7 +510,7 @@ private:
 
     infra::OptRef<OsdMaskCell> osd_mask_cell_;
 
-    IdentityLatch identity_;
+    IdentityLatch& identity_;
 
     void publish_identity();
 

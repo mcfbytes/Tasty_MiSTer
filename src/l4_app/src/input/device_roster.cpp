@@ -18,13 +18,18 @@ infra::OptRef<const RosterEntry> DeviceRoster::find(svc::KeyHash key) const noex
 }
 
 infra::OptRef<const RosterEntry> DeviceRoster::holding(svc::PlayerIndex player) const noexcept {
+    infra::OptRef<const RosterEntry> beside{};
     for (const std::optional<RosterEntry>& e : entries) {
         if (!e)
             break;
-        if (e->player == player)
+        if (e->player != player)
+            continue;
+        if (e->kind != DeviceKind::Spinner)
             return infra::OptRef<const RosterEntry>{*e};
+        if (!beside)
+            beside = infra::OptRef<const RosterEntry>{*e};
     }
-    return {};
+    return beside;
 }
 
 std::span<const std::optional<RosterEntry>> DeviceRoster::listed() const noexcept {

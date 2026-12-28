@@ -12,6 +12,7 @@
 #include "infra/message_sum.h"
 #include "proto/link/poll_frame_read.h"
 #include "proto/link/spi_fio_queue.h"
+#include "proto/link/wire.h"
 #include "proto/uio_opcodes.h"
 
 namespace mister::app::pcm {
@@ -34,25 +35,25 @@ void MailboxRelay::forget() noexcept {
 }
 
 void MailboxRelay::service_rt(
-    proto::link::Link& link,
-    proto::link::SpiFioQueue& queue,
+    proto::link::Wire& wire,
     const proto::MailboxProgramme& programme,
     const os::IClock& clock
 ) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(MailboxRelay, A);
     ++round_;
-    const RoundActs acted = write_acts_(link, queue, programme, clock);
-    if (polling_)
-        run_programme_(link, programme, acted);
+    const RoundActs acted = write_acts_(wire, programme, clock);
+    if (!polling_)
+        return;
+    proto::link::Link link{wire.port()};
+    run_programme_(link, programme, acted);
 }
 
 MailboxRelay::RoundActs MailboxRelay::write_acts_(
-    proto::link::Link& link,
-    proto::link::SpiFioQueue& queue,
+    proto::link::Wire& wire,
     const proto::MailboxProgramme& programme,
     const os::IClock& clock
 ) noexcept {
-    const std::size_t widest = queue.bracket_windows(proto::kMailboxActBytes);
+    const std::size_t widest = wire.bracket_windows(proto::kMailboxActBytes);
     const proto::link::SpiFioQueue::ActShape ask{
         .windows = proto::WindowCount{widest},
         .bytes = proto::FileSize{proto::kMailboxActBytes},
@@ -61,7 +62,7 @@ MailboxRelay::RoundActs MailboxRelay::write_acts_(
     RoundActs acted{};
     bool bus_spent = false;
     for (unsigned i = 0; i < kReapPerRound; ++i) {
-        if (!queue.fits(ask))
+        if (!wire.fits(ask))
             break;
         Chan::Loan done;
         if (held_act_) {
@@ -80,8 +81,7 @@ MailboxRelay::RoundActs MailboxRelay::write_acts_(
             continue;
         }
         detail::ActWriter w{
-            link,
-            queue,
+            wire,
             programme,
             clock,
             *done,
@@ -222,24 +222,43 @@ void MailboxRelay::serve_worker(CompanionHost& host) noexcept {
             held_awaited_ = false;
         }
 
-        auto s = host.servant((**held_).gen);
-        if (!s) {
-            host.apply_pending();
-            s = host.servant((**held_).gen);
-        }
+        host.apply_pending();
+        const auto s = host.servant((**held_).gen);
         if (!s && host.awaits_bind((**held_).gen) && !held_awaited_) {
             held_awaited_ = true;
             return;
         }
         (**held_).act = s ? answer_(*s, **held_) : proto::MailboxAct{};
+        if (s)
+            tell_(*s);
         held_->complete();
         held_.reset();
         held_awaited_ = false;
     }
 }
 
+void MailboxRelay::tell_(cores::IMailboxServant& servant) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(MailboxRelay, B);
+    const cores::ServantNotice notice = servant.take_notice();
+    if (notice != cores::ServantNotice::None) {
+        notice_record_.notice = notice;
+        notice_record_.count.add();
+        notices_.publish(notice_record_);
+    }
+    publish_tape_(servant.tape_progress());
+}
+
+void MailboxRelay::publish_tape_(const std::optional<cores::TapeProgress>& tape) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(MailboxRelay, B);
+    if (tape == tape_)
+        return;
+    tape_ = tape;
+    tape_cell_.publish(tape_);
+}
+
 void MailboxRelay::park_now() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(MailboxRelay, B);
+    publish_tape_(std::nullopt);
     if (held_) {
         (**held_).act = {};
         held_->complete();

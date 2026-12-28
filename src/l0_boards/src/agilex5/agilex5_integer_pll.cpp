@@ -123,4 +123,9 @@ hal::PixelClockMhz IntegerPll::held_scanrate_clock(
     return clocks.table;
 }
 
+hal::TrimRoom IntegerPll::trim_room(hal::PixelClockMhz) const noexcept {
+    TASTY_SEAT_BODY(IntegerPll);
+    return hal::TrimRoom::Trims;
+}
+
 }

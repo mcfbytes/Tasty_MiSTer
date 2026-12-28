@@ -16,6 +16,7 @@
 #include "app/ui_request_ring.h"
 #include "cores/drive_act.h"
 #include "proto/reset_edge.h"
+#include "proto/types.h"
 #include "infra/prelude.h"
 #include "ui/held_media.h"
 #include "infra/opt_ref.h"
@@ -24,6 +25,7 @@
 #include "ui/browser_host.h"
 #include "ui/browser_session.h"
 #include "ui/core_place.h"
+#include "ui/options_keys.h"
 #include "ui/page.h"
 #include "svc/types.h"
 
@@ -36,7 +38,10 @@ namespace mister::ui {
 struct BrowserLaunch;
 class SlotStarts;
 
-class CoreSettingsPage final : public Page, public IBrowserHost, public ICorePage {
+class CoreSettingsPage final : public Page,
+                               public IBrowserHost,
+                               public ICorePage,
+                               public IMaskRebuild {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -46,9 +51,7 @@ public:
         proto::SubmenuNo page{};
         std::string title{};
 
-        bool mt32_available = false;
-
-        bool joyswap = false;
+        proto::OsdMask osd_mask{};
 
         std::string_view custom_aspect_ratio[2]{};
 
@@ -66,7 +69,17 @@ public:
         return PageId::CoreSettings;
     }
 
-    proto::SubmenuNo page() const noexcept { return page_; }
+    proto::SubmenuNo page() const noexcept override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        return page_;
+    }
+
+    infra::OptRef<IMaskRebuild> mask_rebuild() override {
+        TASTY_SEAT_BODY(CoreSettingsPage);
+        return infra::OptRef<IMaskRebuild>{*this};
+    }
+
+    void rebuild(const proto::ItemTable& table, const BuildEnv& env) override;
 
     [[nodiscard]] bool empty() const override {
         TASTY_SEAT_BODY(CoreSettingsPage);
@@ -142,11 +155,13 @@ public:
 private:
     struct Line {
         RowIndex ordinal{};
-        std::uint8_t index = 0;
+        proto::OptionRowIndex index{};
         bool selectable = false;
     };
 
-    void rebuild();
+    void walk_rows_();
+
+    [[nodiscard]] RowIndex ordinal_from_(proto::OptionRowIndex index) const noexcept;
     void ask_mount(proto::IoIndex slot, std::string_view path);
 
     void ask_reset(proto::ResetEdge edge);
@@ -169,7 +184,8 @@ private:
 
     [[nodiscard]] std::string compose(const Line& l) const;
 
-    [[nodiscard]] bool host_on(const cores::OptionRow::HostArm& host) const noexcept;
+    [[nodiscard]] bool host_on(const app::OptionTable::Row& r) const noexcept;
+    Transition act_on_host(const Line& l, const OptionsKeys& keys);
 
     [[nodiscard]] app::hd::PageDescription::Row hd_row(
         infra::OptRef<const Line> line,
@@ -200,8 +216,7 @@ private:
     const app::OptionTable& table_;
     proto::SubmenuNo page_;
     std::string title_;
-    bool mt32_available_;
-    bool joyswap_;
+    proto::OsdMask osd_mask_;
     std::string_view arc_[2]{};
     bool menu_returns_ = false;
 

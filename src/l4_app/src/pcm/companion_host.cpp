@@ -25,6 +25,7 @@ void CompanionHost::on(const CompanionBind::Attach& a) noexcept {
     if (held_)
         held_->begin_core();
     bound_gen_ = proto::CompanionBindGen::none();
+    told_ = noted_;
     attaches_.add();
 }
 
@@ -37,6 +38,54 @@ void CompanionHost::on(const CompanionBind::Bind& b) noexcept {
     held_->rebind(b.stem.view(), b.present);
     bound_gen_ = b.gen;
     applied_.add();
+}
+
+infra::OptRef<cores::IMailboxServant> CompanionHost::noted_by_(proto::ActKey key) noexcept {
+    if (!held_) {
+        unheld_.add();
+        return {};
+    }
+    noted_ = key;
+    return held_;
+}
+
+void CompanionHost::on(const CompanionBind::Opening& n) noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (const auto servant = noted_by_(n.key))
+        servant->opening(n.index);
+}
+
+void CompanionHost::on(const CompanionBind::Withdrawn& n) noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (const auto servant = noted_by_(n.key))
+        servant->withdrawn(n.index);
+}
+
+void CompanionHost::on(const CompanionBind::Loaded& n) noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (const auto servant = noted_by_(n.key))
+        servant->loaded(n.index, n.choice, n.path.view());
+}
+
+void CompanionHost::on(const CompanionBind::Unloaded& n) noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (const auto servant = noted_by_(n.key))
+        servant->unloaded(n.index);
+}
+
+void CompanionHost::on(const CompanionBind::Mounted& n) noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (const auto servant = noted_by_(n.key))
+        servant->mounted(n.index, n.path.view());
+}
+
+void CompanionHost::publish_settled() noexcept {
+    TASTY_SEAT_BODY(CompanionHost);
+    if (!held_ || noted_ == told_ || !held_->settled_down())
+        return;
+    told_ = noted_;
+    settled_.publish({.key = noted_});
+    main_wake_.flag().kick_if_armed();
 }
 
 void CompanionHost::misrouted(const CompanionBind&) noexcept {

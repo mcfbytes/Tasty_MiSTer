@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 
 namespace mister::cores::zx81 {
 
@@ -22,7 +22,7 @@ struct ColourCode {
         std::string_view decimal
     ) noexcept {
         constexpr int kLast = 127;
-        const int code = stock_scan::scan_atoi(decimal);
+        const int code = infra::stock_scan::scan_atoi(decimal);
         if (code < 0 || code > kLast)
             return std::nullopt;
         return ColourCode{static_cast<std::uint8_t>(code)};

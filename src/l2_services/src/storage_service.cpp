@@ -369,7 +369,7 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
         Ex<proto::FileSize> e = std::unexpected(infra::refused(Errc::unimplemented));
         if (a.mount == proto::MountClass::Save) {
             if (ISaveBackend* const saves = w.backend->save_capability())
-                e = saves->open_save_extent(h.slot, w.hand->order);
+                e = saves->open_save_extent(h.slot, w.hand->order, w.blank);
             else
                 e = w.backend->open_extent(h.slot, w.hand->order);
         } else {
@@ -377,6 +377,7 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
         }
         if (e) {
             c.size = *e;
+            c.access = w.backend->media_access();
             if (ITrackBackend* const tracks = w.backend->track_capability())
                 c.track = tracks->track_shape();
         } else {
@@ -445,8 +446,9 @@ void StorageService::serve() noexcept {
         return;
     }
     if (Data::Job j = data_.take()) {
+        const Req ask = j->ask;
         Work w{infra::OptRef<SlotArena>{*j}, j->answer, j->backend, j->gen};
-        perform_(j->ask, w);
+        perform_(ask, w);
         if (w.performed) {
             j->answer = w.answer;
             j.complete();
@@ -722,17 +724,6 @@ ISaveFilesOnIo::Save StorageService::save_on_io(proto::SlotIndex slot) const noe
     if (!served)
         return {};
     return served->save();
-}
-
-StorageCounters StorageService::counters() const noexcept {
-    StorageCounters c{};
-    c.submits = infra::Tally{submits_.get()};
-    c.completions = infra::Tally{completions_.get()};
-    c.errors = infra::Tally{errors_.get()};
-    c.refusals = infra::Tally{refusals_.get()};
-    c.depth_max.set(infra::Tally{depth_max_.get()});
-    c.misrouted = infra::Tally{request_misrouted_.get()};
-    return c;
 }
 
 }

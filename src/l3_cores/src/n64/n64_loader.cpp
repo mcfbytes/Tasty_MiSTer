@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/n64/n64_loader.h"
 
+#include <algorithm>
 #include <limits>
+#include <optional>
+#include <string>
 
-#include "cores/boot_asset.h"
 #include "cores/n64/n64_file_route.h"
 #include "cores/n64/n64_load_map.h"
 #include "cores/n64/n64_path.h"
@@ -13,10 +15,15 @@
 #include "infra/byte_view.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "svc/card_dirs.h"
+#include "svc/games_home.h"
 
 namespace mister::cores::n64 {
 
 namespace {
+
+constexpr std::string_view kDefaultPakFolder = "GAMEBOY";
+constexpr std::string_view kPakSaveSuffix = ".sav";
 
 [[nodiscard]] bool rom_size_ok(proto::FileSize size) noexcept {
     return size.within(
@@ -29,6 +36,7 @@ namespace {
 
 Ex<LoadPlan> N64Loader::plan(const LoadAsk& ask, const proto::StatusWord& status) {
     TASTY_SEAT_BODY(N64Loader);
+    facts_save_.clear();
     const n64::FileRoute r = n64::file_route(ask.index.io());
     if (ask.size != proto::FileSize{} && r == n64::FileRoute::DiskImage)
         return plan_disk_(ask, status);
@@ -46,14 +54,76 @@ Ex<LoadPlan> N64Loader::plan(const LoadAsk& ask, const proto::StatusWord& status
         return p;
     }
 
-    if (r == n64::FileRoute::Pif
-        || (ask.size != proto::FileSize{} && r == n64::FileRoute::GameBoy)) {
+    if (r == n64::FileRoute::Pif) {
         LoadPlan p{};
         p.count = 1;
         p.rows[0].index = ask.index;
         return p;
     }
+    if (ask.size != proto::FileSize{} && r == n64::FileRoute::GameBoy)
+        return plan_pak_(ask, status);
     return plan_rom_(ask, status);
+}
+
+LoadPlan N64Loader::plan_pak_(const LoadAsk& ask, const proto::StatusWord& status) {
+    const std::string_view image = svc::from_root(ask.path, vfs_);
+    const bool changed = memo_.pak_image.empty() || memo_.pak_image.view() != image;
+    if (changed && !memo_.pak_image.assign(image))
+        memo_.pak_image.clear();
+
+    const n64::Options opts{status};
+    const bool mount = !memo_.last_boot.empty() && opts.tpak();
+    n64::LoadFacts slab{};
+    slab.kind = n64::FactsKind::SaveSwap;
+    SaveSwap swap{};
+    if (mount) {
+        slab.saves = n64::plan_saves(opts.cart_save_type(), true, opts.cpak());
+        swap.image = memo_.last_boot.view();
+        swap.save = pak_save_().view();
+
+        if (changed) {
+            swap.reload = n64::opt::kReloadSave;
+            swap.pulse = n64::kReloadPulse;
+        }
+    }
+    const std::span<const std::uint8_t> bytes = infra::byte_cast<const std::uint8_t>(
+        infra::bytes_of(slab)
+    );
+    swap.facts.assign(bytes.begin(), bytes.end());
+
+    LoadPlan p{};
+    p.count = 1;
+    p.rows[0].index = ask.index;
+    p.swap = std::move(swap);
+    return p;
+}
+
+SavePath N64Loader::pak_save_() {
+    SavePath out{};
+    const std::string_view image = memo_.pak_image.view();
+    if (image.empty())
+        return out;
+    std::string_view rest = image;
+    if (rest.starts_with(svc::kGamesDir))
+        rest.remove_prefix(svc::kGamesDir.size());
+    if (rest != image && rest.starts_with('/')) {
+        rest.remove_prefix(1);
+        if (const auto cut = rest.find('/'); cut != std::string_view::npos) {
+            const std::string_view dir = rest.substr(0, cut);
+            if (!folders_.save.view().starts_with(dir) && dir.size() <= FolderName::kCapacity)
+                memo_.pak_folder.assign(dir);
+        }
+    }
+    const std::string_view folder = memo_.pak_folder.empty() ? kDefaultPakFolder
+                                                             : memo_.pak_folder.view();
+    const bool ok = out.assign(svc::kSavesPrefix)
+        && out.append(folder)
+        && out.append("/")
+        && out.append(infra::stem(image))
+        && out.append(kPakSaveSuffix);
+    if (!ok)
+        out.clear();
+    return out;
 }
 
 Ex<LoadPlan> N64Loader::plan_rom_(const LoadAsk& ask, const proto::StatusWord& status) {
@@ -82,7 +152,7 @@ Ex<LoadPlan> N64Loader::plan_disk_(const LoadAsk& ask, const proto::StatusWord& 
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     slab_ = n64::LoadFacts{};
     slab_.edit = proto::StatusEdit::seeded(status);
-    auto d = n64::DiskPass::open(vfs_, ask, core_dir_);
+    auto d = n64::DiskPass::open(vfs_, ask, folders_);
     if (!d)
         return std::unexpected(d.error());
     disk_ = std::move(*d);
@@ -105,22 +175,21 @@ Ex<LoadPlan> N64Loader::plan_disk_(const LoadAsk& ask, const proto::StatusWord& 
 void N64Loader::plan_autoload_(LoadPlan& p) {
     const std::string_view disk = disk_->path();
 
-    cart_path_.clear();
-    const bool cart = cart_path_.assign(
+    Path cart_path{};
+    const bool cart = cart_path.assign(
                           disk.substr(0, disk.size() - infra::extension_any_sep(disk).size())
                       )
-        && cart_path_.append(".rom")
-        && vfs_.probe().file_exists(cart_path_.view());
+        && cart_path.append(".rom")
+        && vfs_.probe().file_exists(cart_path.view());
 
     Path ipl_path{};
     bool ok = ipl_path.assign(infra::dir_prefix_any_sep(disk));
     ok = ok && ipl_path.append("dd_bios.rom");
     if (!ok || !vfs_.probe().file_exists(ipl_path.view())) {
-        const auto rel = n64::core_relative(core_dir_, n64dd::root_ipl_name(disk_->area().region));
-        if (!rel)
-            return;
-        const svc::SearchPolicy policy{kCoreHomeDir, true};
-        auto resolved = vfs_.resolve(rel->view(), policy);
+        const auto resolved = vfs_.find_in(
+            {.dir = svc::find_games_dir(folders_.home.view(), vfs_),
+             .name = n64dd::root_ipl_name(disk_->area().region)}
+        );
 
         if (!resolved || n64::same_file(memo_.last_boot.view(), *resolved)) {
             ipl_path.clear();
@@ -139,7 +208,7 @@ void N64Loader::plan_autoload_(LoadPlan& p) {
     }
     if (!cart)
         return;
-    auto f = vfs_.open(cart_path_.view(), svc::OpenMode::Read);
+    auto f = vfs_.open(cart_path.view(), svc::OpenMode::Read);
     const auto size = f ? (*f)->size() : Ex<svc::FileSize>{std::unexpected(f.error())};
     if (!size || !rom_size_ok(*size))
         return;
@@ -150,8 +219,9 @@ void N64Loader::plan_autoload_(LoadPlan& p) {
     row.shape = n64::shape_key_of(n64::PassKind::Rom);
     row.index = proto::WideIoIndex::of(n64::kRomIndex, 0);
     row.place = n64::kRomLoadAddr;
-    row.source = cart_path_.view();
+    row.source = cart_path.view();
     row.file_len = *size;
+    row.savestates = true;
 }
 
 n64::IRowPass* N64Loader::pass_(n64::PassKind kind) noexcept {
@@ -223,6 +293,14 @@ Ex<void> N64Loader::finish(infra::OptRef<ICoreWindow> window) {
     if (!done)
         return std::unexpected(done.error());
     concluded_ = *done;
+
+    const bool pak = concluded_
+        && slab_.kind == n64::FactsKind::Rom
+        && std::ranges::contains(
+                         std::span(slab_.saves.kinds).first(slab_.saves.count.size()),
+                         n64::SaveRowKind::Tpak
+        );
+    facts_save_ = pak ? pak_save_() : SavePath{};
     return {};
 }
 

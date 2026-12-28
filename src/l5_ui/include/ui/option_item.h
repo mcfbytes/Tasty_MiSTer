@@ -14,7 +14,9 @@
 #include "app/hd/page_description.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "proto/conf_str.h"
+#include "proto/bit_field.h"
+#include "proto/item.h"
+#include "proto/item_table.h"
 #include "proto/types.h"
 #include "ui/browser_session.h"
 #include "ui/build_env.h"
@@ -82,6 +84,7 @@ public:
         std::span<const cores::FileSlot> slots{};
         bool image_no_zip = false;
         infra::OptRef<app::RomsetAliasReader> romsets{};
+        bool unloads = false;
     };
 
     virtual ~OptionItem() = default;

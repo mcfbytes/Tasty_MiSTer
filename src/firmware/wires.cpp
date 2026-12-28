@@ -25,11 +25,11 @@ Wires::Wires(const BootParts& plat, Ground& ground, std::unique_ptr<ModeWires> m
       disc{ground},
       nic{ground},
       capture{},
-      surface{plat.link},
+      surface{},
       pcm{plat, ground},
       replay{},
       rec{ground},
-      zone_kick{ground.wakes.main_wake.kicker()},
+      zone_kick{ground.wakes.main_wake.flag().kicker()},
       mode{std::move(mode_slice)} {}
 
 }

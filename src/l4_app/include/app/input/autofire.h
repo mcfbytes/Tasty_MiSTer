@@ -83,7 +83,7 @@ class Autofire {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    Autofire(os::IClock& clock, infra::OptRef<const CoreFrameCell> frames) noexcept;
+    Autofire(const os::IClock& clock, infra::OptRef<const CoreFrameCell> frames) noexcept;
     Autofire(const Autofire&) = delete;
     Autofire& operator=(const Autofire&) = delete;
 
@@ -131,7 +131,7 @@ private:
         os::RawMonotonicClock::time_point at
     ) noexcept;
 
-    os::IClock& clock_;
+    const os::IClock& clock_;
     infra::OptRef<const CoreFrameCell> frames_;
     CoreFrameCell::Reader frames_reader_{};
     CoreFrameRecord frame_scratch_{};

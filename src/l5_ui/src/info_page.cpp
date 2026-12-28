@@ -25,8 +25,10 @@ struct InfoFact {
 
 inline constexpr std::chrono::milliseconds kSavingTimeout{500};
 inline constexpr std::chrono::milliseconds kDefaultTimeout{2000};
+inline constexpr std::chrono::milliseconds kCdSavedTimeout{1500};
+inline constexpr std::chrono::milliseconds kCdSaveProblemTimeout{5000};
 
-inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::SettingsUnsent) + 1;
+inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::CdSaveFailed) + 1;
 
 inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
     {app::InfoId::None, "", kDefaultTimeout},
@@ -44,7 +46,18 @@ inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
     {app::InfoId::CdBiosMissing, "   CD BIOS not found!", kDefaultTimeout},
     {app::InfoId::RomLoadFailed, "    ROM Load Failed", kDefaultTimeout},
     {app::InfoId::SavingState, "    Saving the state", kSavingTimeout},
+    {app::InfoId::UnsupportedCartridge, "Unsupported cartridge type!", kDefaultTimeout},
     {app::InfoId::SettingsUnsent, "  Settings saving: retry", kDefaultTimeout},
+    {app::InfoId::MglOptionRefused, " MGL option not applied", kDefaultTimeout},
+    {app::InfoId::CdSaveWritten, "NVRAM saved", kCdSavedTimeout},
+    {app::InfoId::CdSaveLoadFailed, "NVRAM load failed\nSaving is disabled", kCdSaveProblemTimeout},
+    {app::InfoId::CdSaveBlocked,
+     "NVRAM not saved\nLoading the save file failed",
+     kCdSaveProblemTimeout},
+    {app::InfoId::CdSaveEraseRefused,
+     "NVRAM not saved\nIt would erase the saved game",
+     kCdSaveProblemTimeout},
+    {app::InfoId::CdSaveFailed, "NVRAM save failed\nCheck the SD card", kCdSaveProblemTimeout},
 }};
 
 consteval bool info_facts_ascend() {
@@ -58,7 +71,7 @@ consteval bool info_facts_ascend() {
 static_assert(info_facts_ascend(), "kInfoFacts is ordered by InfoId");
 static_assert(kInfoFacts.front().id == app::InfoId::None, "kInfoFacts starts at InfoId::None");
 static_assert(
-    kInfoFacts.back().id == app::InfoId::SettingsUnsent,
+    kInfoFacts.back().id == app::InfoId::CdSaveFailed,
     "kInfoFacts ends at InfoId's last kind"
 );
 

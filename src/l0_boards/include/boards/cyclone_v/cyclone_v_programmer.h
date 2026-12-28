@@ -15,11 +15,9 @@
 #include "hal/boot_handoff.h"
 #include "hal/fpga_memory.h"
 #include "hal/fpga_programmer.h"
-#include "os/mmio_region.h"
 #include "hal/phys_region.h"
 #include "hal/reg_access.h"
 #include "hal/reg_field.h"
-#include "hal/register_window.h"
 #include "infra/prelude.h"
 #include "hal/taken_window.h"
 #include "os/types.h"
@@ -155,6 +153,7 @@ public:
 
     Programmer(Programmer&& o) noexcept;
     Programmer& operator=(Programmer&&) = delete;
+    ~Programmer() override;
 
     [[nodiscard]] Ex<bool> program_begin() override;
     [[nodiscard]] Ex<void> program_chunk(std::span<const std::byte> chunk) override;
@@ -175,14 +174,6 @@ private:
     Programmer(
         hal::TakenWindow<FpgaMgr> mgr,
         hal::TakenWindow<FpgaMgrData> data,
-        std::optional<hal::FpgaMemory> handoff
-    );
-
-    [[nodiscard]] static Ex<Programmer> open_at(const char* manager_dir);
-
-    static Programmer over(
-        hal::RegisterWindow<FpgaMgr> mgr,
-        hal::RegisterWindow<FpgaMgrData> data,
         hal::FpgaMemory handoff
     );
 
@@ -195,34 +186,33 @@ private:
         DclkExitWait,
         UserWait
     };
-    void program_write(std::span<const std::byte> image);
-    [[nodiscard]] Ex<void> poll_config_done();
+
+    void open_stream_() noexcept;
+    void close_stream_() noexcept;
+    void program_write(std::span<const std::byte> image) const;
+    [[nodiscard]] Ex<void> poll_config_done() const;
 
     struct Awaited {
         bool hit;
         std::uint32_t left;
     };
 
-    [[nodiscard]] Awaited await_(std::uint32_t polls);
+    [[nodiscard]] Awaited await_(std::uint32_t polls) const;
 
-    [[nodiscard]] bool rung_done_();
-    [[nodiscard]] bool dclk_done_();
-    void dclk_arm_(std::uint32_t count);
-    void set_cd_ratio(CdRatio ratio);
-    void ctrl_update(FpgaCtrl clear, FpgaCtrl set);
+    [[nodiscard]] bool rung_done_() const;
+    [[nodiscard]] bool dclk_done_() const;
+    void dclk_arm_(std::uint32_t count) const;
+    void set_cd_ratio(CdRatio ratio) const;
+    void ctrl_update(FpgaCtrl clear, FpgaCtrl set) const;
     FpgaMgrMode mode() const;
 
-    hal::RegWord ext_porta();
-
-    std::optional<os::MmioRegion> mgr_pages_;
-    std::optional<os::MmioRegion> data_pages_;
-    std::optional<os::MmioRegion> handoff_pages_;
+    hal::RegWord ext_porta() const;
 
     hal::TakenWindow<FpgaMgr> mgr_;
     hal::TakenWindow<FpgaMgrData> data_;
     UbootHandoffPage page_;
 
-    std::optional<hal::RegisterWindow<FpgaMgrData>::Transaction> data_txn_;
+    bool stream_open_ = false;
     bool tail_seen_ = false;
     StepPc step_ = StepPc::Idle;
 };

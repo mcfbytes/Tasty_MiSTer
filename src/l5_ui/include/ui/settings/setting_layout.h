@@ -233,6 +233,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_group({.parent = G::Controllers, .child = G::ControllersMore}),
 
     R::of_key(G::ControllersDevices, K::Deadzone),
+    R::of_key(G::ControllersDevices, K::DpadThreshold),
     R::of_key(G::ControllersDevices, K::NoMergeVidpid),
     R::of_key(G::ControllersDevices, K::NoMergeVid),
     R::of_key(G::ControllersDevices, K::ControllerUniqueMapping),
@@ -279,6 +280,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::Storage, K::Recents),
     R::of_key(G::Storage, K::AutosaveInfo),
     R::of_key(G::Storage, K::ScreenshotImageFormat),
+    R::of_key(G::Storage, K::ScreenshotInfo),
     R::of_key(G::Storage, K::SharedFolder),
     R::of_key(G::Storage, K::Waitmount),
 
@@ -316,6 +318,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
     R::of_key(G::MenuMore, K::MenuPal),
     R::of_key(G::MenuMore, K::Bootscreen),
     R::of_key(G::MenuMore, K::Lookahead),
+    R::of_key(G::MenuMore, K::RememberLastCore),
 
     R::of_key(G::MenuAnalog, K::OsdRotate),
     R::of_key(G::MenuAnalog, K::Font),

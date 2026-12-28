@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "cores/stock_scan.h"
+#include "infra/stock_scan.h"
 
 namespace mister::cores::zx81 {
 
@@ -25,7 +25,7 @@ struct GlyphSlot {
         constexpr int kInverseFirst = 128;
         constexpr int kInverseLast = 191;
         constexpr int kInverseDrop = 64;
-        const int code = stock_scan::scan_atoi(decimal);
+        const int code = infra::stock_scan::scan_atoi(decimal);
         if (code >= 0 && code <= kNormalLast)
             return GlyphSlot{static_cast<std::uint8_t>(code)};
         if (code >= kInverseFirst && code <= kInverseLast)

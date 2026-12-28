@@ -3,7 +3,7 @@
 #include "cores/core_adopt.h"
 #include "infra/prelude.h"
 #include "proto/link/core_session.h"
-#include "proto/link/spi_fio_queue.h"
+#include "proto/link/wire.h"
 #include "proto/reset_terms.h"
 #include "proto/status_bit.h"
 
@@ -11,25 +11,25 @@
 
 namespace mister::cores {
 
-Ex<void> Core::adopt(const CoreAdopt& a) {
+Ex<void> Core::adopt(proto::link::Wire& wire, const CoreAdopt& a) {
     if (adopted_) {
         fatal(Error{Errc::core_load, ERR_SITE(), 0}, "Core::adopt twice");
     }
     if (auto r = pre_adopt_(a.session); !r)
         return r;
-    if (auto r = do_adopt(a); !r)
+    if (auto r = do_adopt(wire, a); !r)
         return r;
     adopted_ = true;
     return {};
 }
 
-void Core::retire() noexcept {
-    do_retire();
-    declare_resets(proto::ResetTerms::framework());
+void Core::retire(proto::link::Wire& wire) noexcept {
+    do_retire(wire);
+    declare_resets(wire, proto::ResetTerms::framework());
 }
 
-void Core::declare_resets(const proto::ResetTerms& terms) noexcept {
-    host_.fio_queue.declare_resets(terms);
+void Core::declare_resets(proto::link::Wire& wire, const proto::ResetTerms& terms) noexcept {
+    wire.declare_resets(terms);
 }
 
 Ex<std::optional<proto::StatusBit>> Core::reset(const proto::ResetEdge& edge) {
@@ -58,7 +58,7 @@ Ex<void> Core::flush_dirty_state_() {
     return {};
 }
 
-Ex<void> Core::mount(IoIndex slot, const MountedPath& p) {
+Ex<void> Core::mount(proto::link::Wire& wire, IoIndex slot, const MountedPath& p) {
     const bool declared = std::any_of(
         profile_->slots.begin(),
         profile_->slots.end(),
@@ -67,15 +67,15 @@ Ex<void> Core::mount(IoIndex slot, const MountedPath& p) {
     if (!declared && !profile_->slots.empty()) {
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
     }
-    return on_mount(slot, p);
+    return on_mount(wire, slot, p);
 }
 
 Ex<void> Core::osd_closed() {
     return on_osd_closed();
 }
 
-Ex<RowsMoved> Core::osd_opened() {
-    return on_osd_opened();
+Ex<RowsMoved> Core::osd_opened(proto::link::Wire& wire) {
+    return on_osd_opened(wire);
 }
 
 }

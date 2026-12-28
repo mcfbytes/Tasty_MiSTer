@@ -2,6 +2,8 @@
 #include "app/screenshot_pump.h"
 
 #include "app/event.h"
+#include "app/identity_latch.h"
+#include "app/session_identity.h"
 #include "infra/error.h"
 
 namespace mister::app {
@@ -10,6 +12,13 @@ void ScreenshotPump::follow_format_() noexcept {
     if (!config_ || !config_reader_.take_if_changed(*config_, config_body_))
         return;
     format_ = ScreenshotQueue::format_of(config_body_.screenshot_image_format());
+}
+
+cores::FolderName ScreenshotPump::folder_() const noexcept {
+    if (!identity_)
+        return {};
+    const auto id = identity_->copy();
+    return id ? folders_of(*id).save : cores::FolderName{};
 }
 
 bool ScreenshotPump::take(std::string_view path, bool scaled) noexcept {
@@ -42,6 +51,7 @@ bool ScreenshotPump::submit_(std::string_view path, bool scaled, ShotTicket tick
     if (!shot)
         return false;
     (void)shot->path.assign(path);
+    shot->folder = folder_();
     shot->scaled = scaled;
     shot->format = format_;
     shot->ok = false;

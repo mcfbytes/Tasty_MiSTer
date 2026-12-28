@@ -48,14 +48,15 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "proto/block_roles.h"
-#include "proto/link/core_session.h"
 #include "proto/link/download_session.h"
 #include "proto/link/frame_route.h"
+#include "proto/link/link_line.h"
 #include "proto/image_bracket.h"
 #include "proto/link_op.h"
 #include "proto/no_block_roles.h"
 #include "proto/osd_surface.h"
 #include "proto/link/spi_fio_queue.h"
+#include "proto/link/wire.h"
 #include "proto/types.h"
 
 namespace mister::svc {
@@ -105,7 +106,6 @@ public:
     };
 
     struct Wiring {
-        hal::ISpiTransport& link;
         SessionMachine& machine;
         infra::ErrorSite advise_site;
         ICheatApply& cheats;
@@ -172,33 +172,14 @@ public:
 
     [[nodiscard]] bool hold_wire(bool park_asked, const TransferCtx& tx) noexcept;
 
-    [[nodiscard]] bool wire_held() const noexcept {
-        TASTY_SEAT_BODY(HeldTransfer);
-        return copy_ds_.has_value()
-            || dat_window_held()
-            || off_link_holds_
-            || link_.posted()
-            || cheats_.feed_held();
-    }
-
-    [[nodiscard]] bool off_link_sole_hold() const noexcept {
-        TASTY_SEAT_BODY(HeldTransfer);
-        return off_link_holds_ && !copy_ds_.has_value() && !link_.posted() && !cheats_.feed_held();
-    }
-
     void bind_downloads(Carrier route) noexcept {
         TASTY_SEAT_BODY(HeldTransfer);
         downloads_ = route;
     }
 
-    [[nodiscard]] bool dat_window_held() const noexcept {
-        TASTY_SEAT_BODY(HeldTransfer);
-        return plain_ds_ && plain_ds_->dat_held();
-    }
-
     [[nodiscard]] bool keeps_window(const proto::LinkOp::PlainDownload& a) const noexcept;
 
-    void release_window() noexcept;
+    void release_window(proto::link::Wire& wire) noexcept;
 
     void cut_all(const TransferCtx& tx) noexcept;
 
@@ -220,21 +201,14 @@ public:
         const TransferCtx& tx
     );
 
-    [[nodiscard]] bool save_pull_fenced(infra::OptRef<cores::Core> current) noexcept;
+    [[nodiscard]] bool save_pull_fenced(
+        infra::OptRef<cores::Core> current,
+        const proto::link::LinkLine& line
+    ) noexcept;
 
     [[nodiscard]] bool file_tx_held() const noexcept { return ftx_open_.has_value(); }
 
     [[nodiscard]] bool stage_held() const noexcept { return stage_open_.has_value(); }
-
-    [[nodiscard]] bool fio_held() const noexcept {
-        return ftx_open_.has_value()
-            || stage_open_.has_value()
-            || plain_ds_.has_value()
-            || off_link_open_()
-            || cheats_.feed_held();
-    }
-
-    [[nodiscard]] bool copy_posted() const noexcept { return copy_ds_.has_value(); }
 
     [[nodiscard]] std::optional<proto::FioIndexByte> last_download() const noexcept {
         return last_download_;
@@ -251,7 +225,7 @@ public:
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
-    void on_load_progress(cores::Progress progress) noexcept override;
+    void on_load_progress(proto::link::Wire& wire, cores::Progress progress) noexcept override;
 
     void before_close(bool remounts_saves, const TransferCtx& tx) noexcept;
 
@@ -280,6 +254,10 @@ private:
 
     void refuse_open_(bool window, proto::ActKey act, const TransferCtx& tx) noexcept;
 
+    void cover_file_(const TransferCtx& tx) noexcept;
+
+    [[nodiscard]] proto::IImageSink& sink_of_(const TransferCtx& tx) const noexcept;
+
     void cut_file_tx_(infra::OptRef<cores::Core> current, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] infra::OptRef<cores::IStreamLoad> live_load_(
@@ -294,7 +272,7 @@ private:
     ) noexcept;
     void end_copy_(bool ok, const TransferCtx& tx) noexcept;
 
-    [[nodiscard]] bool hold_cheat_feed_(bool park_asked) noexcept;
+    [[nodiscard]] bool hold_cheat_feed_(bool park_asked, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome stage_length_(
         const proto::LinkOp::StagePayload& a,
@@ -313,18 +291,23 @@ private:
     void echo_payload_act_(const proto::LinkOp::StagePayload& a, bool encoded) noexcept;
 
     [[nodiscard]] bool drain_payload_(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> bytes,
         std::uint16_t chunk,
         const InternedFile& from
     ) noexcept;
-    [[nodiscard]] ILinkEncoder::Outcome drop_stage_() noexcept;
-    [[nodiscard]] bool stage_fits_round_(std::size_t bytes) const noexcept;
+    [[nodiscard]] ILinkEncoder::Outcome drop_stage_(const TransferCtx& tx) noexcept;
+    [[nodiscard]] static bool stage_fits_round_(hal::Width width, std::size_t bytes) noexcept;
 
-    [[nodiscard]] bool admit_whole_(const InternedFile& file, const LinkOpCtx& ctx) noexcept;
+    [[nodiscard]] bool admit_whole_(
+        const InternedFile& file,
+        const LinkOpCtx& ctx,
+        hal::Width width
+    ) noexcept;
 
     [[nodiscard]] ILinkEncoder::Outcome drop_plain_(const TransferCtx& tx) noexcept;
     void end_plain_(const TransferCtx& tx) noexcept;
-    void cut_stage_() noexcept;
+    void cut_stage_(const TransferCtx& tx) noexcept;
     void arm_open_save_(
         infra::OptRef<const InternedFile> file,
         const ILinkTxReader& inbox
@@ -372,11 +355,6 @@ private:
 
     void hold_off_link_(const TransferCtx& tx) noexcept;
 
-    [[nodiscard]] bool owns_post_(const TransferCtx& tx) const noexcept {
-        return link_.posted() && !tx.session.configure_posted();
-    }
-
-    hal::ISpiTransport& link_;
     SessionMachine& machine_;
     const infra::ErrorSite advise_site_;
     ICheatApply& cheats_;
@@ -414,7 +392,6 @@ private:
     Carrier downloads_ = Carrier::Spi;
     std::optional<cores::OffLinkWindow> off_link_{};
     std::optional<proto::WideIoIndex> off_link_stage_{};
-    bool off_link_holds_ = false;
 };
 
 static_assert(LinkOpTransferSink<HeldTransfer>);

@@ -10,6 +10,7 @@
 
 #include "hal/aperture_node_decl.h"
 #include "hal/aperture_region.h"
+#include "hal/aperture_span.h"
 #include "hal/fpga_aperture.h"
 #include "hal/fpga_memory.h"
 #include "hal/node_region.h"
@@ -61,7 +62,7 @@ public:
 
     [[nodiscard]] Ex<ScalerHeader> header(std::size_t off) const;
 
-    [[nodiscard]] Ex<void> copy(std::size_t off, std::span<std::byte> dst);
+    [[nodiscard]] Ex<void> copy(std::size_t off, std::span<std::byte> dst) const;
 
     [[nodiscard]] std::size_t len() const noexcept { return mem_.region().len; }
 
@@ -72,10 +73,10 @@ private:
 
     explicit ScalerBuffers(FpgaMemory m) noexcept : mem_(std::move(m)) {}
 
-    [[nodiscard]] static ScalerBuffers borrow(std::span<std::byte> backing);
     FpgaMemory mem_;
 };
 
-void copy_wide(std::span<std::byte> dst, std::span<const std::byte> src) noexcept;
+void copy_wide(std::span<std::byte> dst, ApertureSpan src) noexcept;
+void copy_wide(ApertureSpan dst, std::span<const std::byte> src) noexcept;
 
 }

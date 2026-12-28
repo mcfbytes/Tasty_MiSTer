@@ -6,18 +6,19 @@
 
 #include "cores/c64/easyflash_save_name.h"
 #include "cores/core_adopt.h"
+#include "cores/fact_files.h"
 #include "cores/mounted_path.h"
 #include "infra/ascii.h"
 #include "infra/static_bytes.h"
 
 namespace mister::cores::c64 {
 
-Ex<void> C64Core::do_adopt(const CoreAdopt&) {
-    declare_resets(kResetTerms);
+Ex<void> C64Core::do_adopt(proto::link::Wire& wire, const CoreAdopt&) {
+    declare_resets(wire, resets_);
     return {};
 }
 
-Ex<void> C64Core::on_mount(IoIndex slot, const MountedPath& p) {
+Ex<void> C64Core::on_mount(proto::link::Wire&, IoIndex slot, const MountedPath& p) {
     return stream_.mount(slot, p);
 }
 
@@ -54,16 +55,17 @@ Ex<proto::SessionParams> C64Core::stream_opening(const StreamAsk& ask) {
     return stream_.stream_opening(ask);
 }
 
-void C64Core::stream_closed(const StreamLoadEnd& end) noexcept {
+void C64Core::stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(C64Core);
-    stream_.stream_closed(end);
+    stream_.stream_closed(wire, end);
 }
 
 Ex<RowsMoved> C64Core::on_apply_load_facts(
+    proto::link::Wire&,
     std::span<const std::uint8_t> facts,
-    std::string_view image
+    const FactFiles& files
 ) {
-    const std::optional<infra::PathText> name = save_name_of(image);
+    const std::optional<infra::PathText> name = save_name_of(files.image);
     if (proto::FileSize::of(facts) != kCrtHeaderBytes || !name) {
         facts_refusals_.add();
         return std::unexpected(proto::FileSize::of(facts).refusal(Errc::bad_format, ERR_SITE()));

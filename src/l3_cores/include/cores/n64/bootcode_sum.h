@@ -6,8 +6,9 @@
 #include <cstdint>
 #include <span>
 
-#include "infra/endian.h"
+#include "infra/crc32.h"
 #include "infra/seat.h"
+#include "svc/types.h"
 
 namespace mister::cores::n64 {
 
@@ -19,22 +20,19 @@ class BootcodeSum final {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    [[nodiscard]] constexpr std::array<std::uint64_t, 2> sums(
+    [[nodiscard]] constexpr std::array<svc::Crc32, 2> sums(
         std::span<const std::uint8_t> chunk
     ) const noexcept {
-        std::array<std::uint64_t, 2> out{};
         if (chunk.size() < kBootcodeEnd)
-            return out;
-
-        std::uint64_t sum = 0;
-        std::size_t i = kBootcodeBegin;
-        for (; i < kBootcodeAleckEnd; i += 4)
-            sum += infra::load_le<std::uint32_t>(chunk.subspan(i).first<4>());
-        out[1] = sum;
-        for (; i < kBootcodeEnd; i += 4)
-            sum += infra::load_le<std::uint32_t>(chunk.subspan(i).first<4>());
-        out[0] = sum;
-        return out;
+            return {};
+        const std::uint32_t aleck = infra::crc32_of(
+            chunk.subspan(kBootcodeBegin, kBootcodeAleckEnd - kBootcodeBegin)
+        );
+        const std::uint32_t full = infra::crc32_update(
+            aleck,
+            chunk.subspan(kBootcodeAleckEnd, kBootcodeEnd - kBootcodeAleckEnd)
+        );
+        return {svc::Crc32{full}, svc::Crc32{aleck}};
     }
 };
 

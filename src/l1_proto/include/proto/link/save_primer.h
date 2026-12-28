@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "hal/fpga_memory.h"
 #include "infra/error.h"
@@ -49,15 +51,20 @@ public:
 private:
     [[nodiscard]] bool load_step_(const Env& env, hal::FpgaMemory& mem);
 
+    [[nodiscard]] Ex<std::size_t> first_chunk_(
+        const Env& env,
+        StateSlot slot,
+        std::span<std::byte> dst
+    );
+
     SaveStateDecl window_{};
     infra::IndexedArray<std::optional<hal::FpgaMemory>, SaveStateEngine::kSlots, StateSlot>
         regions_{};
-    SaveStateName base_{};
+    std::vector<SaveStateName> names_{};
 
     std::optional<StateSlot> slot_;
     bool loading_ = false;
-
-    std::optional<StateSlot> file_slot_;
+    std::string path_{};
     std::size_t off_ = 0;
     infra::Tally load_failures_{};
 };

@@ -66,6 +66,8 @@ struct MglItem {
         static constexpr Kind kKind = Kind::Load;
         proto::FileRowKind slot = proto::FileRowKind::File;
         proto::FileSlotDigit index{};
+        bool from_games = false;
+        std::uint8_t pad_ = 0;
 
         FixedStr<kPathMax, StrFit::Clip> path{};
     };

@@ -19,17 +19,20 @@
 #include "hal/spi_transport.h"
 #include "proto/conf_switches.h"
 #include "proto/link/download_session.h"
+#include "proto/link/link_line.h"
 #include "proto/aux_value.h"
 #include "proto/fio_tenant.h"
 #include "proto/fio_window.h"
-#include "proto/reset_fence.h"
 #include "proto/reset_terms.h"
+#include "proto/status_word.h"
 #include "proto/types.h"
 #include "reactor/tick.h"
 
 namespace mister::proto::link {
 
-class SpiFioQueue final : public IResetFence {
+class Wire;
+
+class SpiFioQueue final {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
@@ -73,7 +76,6 @@ public:
     };
 
     explicit SpiFioQueue(
-        hal::ISpiTransport& link,
         std::uint32_t piece_words = kPieceWords,
         infra::OptRef<IFioTenant> tenant = {}
     ) noexcept;
@@ -89,44 +91,38 @@ public:
 
     [[nodiscard]] bool fits(ActShape act) const noexcept;
 
-    [[nodiscard]] std::size_t bracket_windows(std::size_t bytes) const noexcept;
+    [[nodiscard]] std::size_t bracket_windows(hal::Width width, std::size_t bytes) const noexcept;
 
-    [[nodiscard]] Ex<void> submit(std::span<const Bracket> act);
+    [[nodiscard]] Ex<void> submit(hal::Width width, std::span<const Bracket> act);
 
-    [[nodiscard]] Ex<void> append(std::span<const Bracket> act);
+    [[nodiscard]] Ex<void> append(hal::Width width, std::span<const Bracket> act);
 
     [[nodiscard]] Ex<void> append_command(std::span<const hal::LinkWord> words);
 
     [[nodiscard]] Ex<FioWordCount> upload(
+        Wire& wire,
         WideIoIndex index,
         AuxValue address,
         std::span<std::uint8_t> into
     ) noexcept;
 
-    [[nodiscard]] FioWordCount upload_words(FileSize bytes) const noexcept;
+    [[nodiscard]] FioWordCount upload_words(hal::Width width, FileSize bytes) const noexcept;
 
-    [[nodiscard]] FioWordCount drain(FioWordCount budget_words) noexcept;
+    [[nodiscard]] FioWordCount drain(Wire& wire, FioWordCount budget_words) noexcept;
 
-    [[nodiscard]] FioWordCount flush() noexcept;
+    [[nodiscard]] FioWordCount flush(Wire& wire) noexcept;
 
-    void abandon() noexcept;
+    void abandon(Wire& wire) noexcept;
 
-    void hold() noexcept { held_ = true; }
+    void drop_queued(Wire& wire) noexcept;
 
-    void release() noexcept { held_ = false; }
-
-    [[nodiscard]] bool held() const noexcept { return held_; }
-
-    [[nodiscard]] bool tenant_holds_fio() const noexcept {
-        TASTY_SEAT_BODY(SpiFioQueue);
-        return tenant_ && tenant_->holds_fio();
-    }
+    [[nodiscard]] bool take_window(Wire& wire, LinkLine::Window w) noexcept;
 
     void declare_resets(const ResetTerms& terms) noexcept;
 
-    void before_status(const StatusWord& sent, const StatusWord& next) noexcept override;
-    void before_buttons(ConfSwitches sent, ConfSwitches next) noexcept override;
-    void before_reset_line() noexcept override;
+    void before_status(Wire& wire, const StatusWord& sent, const StatusWord& next) noexcept;
+    void before_buttons(Wire& wire, ConfSwitches sent, ConfSwitches next) noexcept;
+    void before_reset_line(Wire& wire) noexcept;
 
     [[nodiscard]] bool idle() const noexcept {
         TASTY_SEAT_BODY(SpiFioQueue);
@@ -144,16 +140,15 @@ private:
     struct Emitter {
         TASTY_SEAT_RESIDENT(RT);
         using Result = Ex<void>;
-        hal::ISpiTransport& link;
         std::span<const std::uint8_t, kSlabBytes> slab;
         WideIoIndex latched{};
         std::optional<DownloadSession> open{};
-        [[nodiscard]] Ex<void> on(const FioWindow::Index& i) noexcept;
-        [[nodiscard]] Ex<void> on(const FioWindow::Open&) noexcept;
-        [[nodiscard]] Ex<void> on(const FioWindow::Data& d) noexcept;
-        [[nodiscard]] Ex<void> on(const FioWindow::Close&) noexcept;
-        [[nodiscard]] Ex<void> on(const FioWindow::IoCommand& c) noexcept;
-        [[nodiscard]] Ex<void> misrouted(const FioWindow&) noexcept;
+        [[nodiscard]] Ex<void> on(const FioWindow::Index& i, hal::ISpiTransport& link) noexcept;
+        [[nodiscard]] Ex<void> on(const FioWindow::Open& o, hal::ISpiTransport& link) noexcept;
+        [[nodiscard]] Ex<void> on(const FioWindow::Data& d, hal::ISpiTransport& link) noexcept;
+        [[nodiscard]] Ex<void> on(const FioWindow::Close&, hal::ISpiTransport& link) noexcept;
+        [[nodiscard]] Ex<void> on(const FioWindow::IoCommand& c, hal::ISpiTransport& link) noexcept;
+        [[nodiscard]] Ex<void> misrouted(const FioWindow&, hal::ISpiTransport& link) noexcept;
     };
 
     struct Cost {
@@ -182,27 +177,27 @@ private:
         }
     };
 
-    [[nodiscard]] std::uint32_t cost_(const FioWindow& w) const noexcept;
-    void abandon_() noexcept;
-    void reset_abandon_() noexcept;
+    [[nodiscard]] static std::uint32_t cost_(hal::Width width, const FioWindow& w) noexcept;
+    void abandon_(Wire& wire) noexcept;
 
-    [[nodiscard]] ActShape shape_of(std::span<const Bracket> act) const noexcept;
+    void note_act_(LinkLine& line) noexcept;
+    void reset_abandon_(Wire& wire) noexcept;
 
-    [[nodiscard]] std::size_t piece_bytes() const noexcept;
-    [[nodiscard]] Ex<void> place_(std::span<const Bracket> act);
+    [[nodiscard]] ActShape shape_of(hal::Width width, std::span<const Bracket> act) const noexcept;
+
+    [[nodiscard]] std::size_t piece_bytes(hal::Width width) const noexcept;
+    [[nodiscard]] Ex<void> place_(hal::Width width, std::span<const Bracket> act);
     void restart_if_idle_() noexcept;
 
-    hal::ISpiTransport& link_;
     std::uint32_t piece_words_;
     std::array<std::uint8_t, kSlabBytes> slab_{};
     std::array<FioWindow, kWindows> q_{};
     std::size_t head_ = 0;
     std::size_t size_ = 0;
     std::size_t slab_used_ = 0;
-    Emitter wire_{link_, std::span<const std::uint8_t, kSlabBytes>(slab_)};
+    Emitter emit_{std::span<const std::uint8_t, kSlabBytes>(slab_)};
     Stats stats_{};
     ResetTerms terms_ = ResetTerms::framework();
-    bool held_ = false;
     infra::OptRef<IFioTenant> tenant_{};
 };
 

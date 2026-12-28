@@ -178,12 +178,17 @@ void SaveStageDirector::close_window_(TimePoint now) noexcept {
 }
 
 void SaveStageDirector::passes_outside_() noexcept {
-    if (!last_close_)
-        return;
     for (Stage& st : stages_) {
-        if (st.watch.held && st.row.last_write > *last_close_)
-            st.watch.held.reset();
+        if (last_close_ && st.row.last_write <= *last_close_)
+            continue;
+        st.watch.held.reset();
+        if (st.row.blank)
+            st.watch.file_wanted = true;
     }
+}
+
+bool SaveStageDirector::owed_(const Stage& st) noexcept {
+    return unsaved(st.row) || (st.row.blank && st.watch.file_wanted);
 }
 
 void SaveStageDirector::stamp_unsaved_(TimePoint now) noexcept {
@@ -197,7 +202,7 @@ void SaveStageDirector::order_unsaved_(TimePoint now, const Facts& facts) noexce
     for (Stage& st : stages_) {
         const SaveStageRow& row = st.row;
         StageWatch& w = st.watch;
-        if (!unsaved(row) || w.ordered || (w.retry_at && now < *w.retry_at))
+        if (!owed_(st) || w.ordered || (w.retry_at && now < *w.retry_at))
             continue;
         if (row.state == StageState::Retiring) {
             order_(w, row, Cause::Forced, facts);
@@ -234,8 +239,9 @@ void SaveStageDirector::order_(
         tally_.orders_refused.add();
         return;
     }
+
     w.ordered = Ordered{
-        .rev = row.rev,
+        .rev = row.blank ? row.rev.next() : row.rev,
         .cause = cause,
         .commits = row.commits,
         .faults = row.faults,
@@ -370,7 +376,7 @@ std::optional<infra::ParkTimeout> SaveStageDirector::next_due() const noexcept {
     for (const Stage& st : stages_) {
         const StageWatch& w = st.watch;
         const bool backing_off = !w.ordered && w.retry_at && clock_.now() < *w.retry_at;
-        if ((w.ordered || unsaved(st.row)) && !w.held && !backing_off)
+        if ((w.ordered || owed_(st)) && !w.held && !backing_off)
             return join(kUserPassWake);
     }
     if (window_opened_)

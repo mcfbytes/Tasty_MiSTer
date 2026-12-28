@@ -43,7 +43,7 @@ public:
           sleeper_(sleeper) {}
 
     [[nodiscard]] bool identity(const proto::ConfStr& conf);
-    void joy(std::string_view core_name) noexcept;
+    void joy(const proto::ConfStr& conf) noexcept;
     void facts(const MraFacts& facts) noexcept;
 
     struct UartCaps {
@@ -57,7 +57,8 @@ public:
     UartBinding uart(std::string_view core_name, const proto::ConfStr* conf);
 
     [[nodiscard]] bool rebind_uart(const UartBinding& binding, UiRequest::UartApply apply);
-    [[nodiscard]] bool reset_level(bool asserted);
+
+    [[nodiscard]] bool release_start_hold();
 
     [[nodiscard]] bool front_end_pal(bool pal);
 

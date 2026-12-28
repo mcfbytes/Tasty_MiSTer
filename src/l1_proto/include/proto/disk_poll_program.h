@@ -46,8 +46,16 @@ public:
         const user_io::PollFrameShape& head = steps.front().frame;
         if (head.unguarded() || steps.front().gate.any())
             return false;
+
+        if (steps.front().reads_twice
+            && (steps.front().word
+                || steps.front().pops
+                || head.row().guard.condition != user_io::Condition::NonZero))
+            return false;
         for (DiskStepIndex i = kHeadStep.next(); i < end_of_(steps); i = i.next()) {
             const DiskPollStep& step = infra::at_index(steps, i);
+            if (step.reads_twice)
+                return false;
             if (!step.frame.unguarded() || !step.gate.any())
                 return false;
             if (step.alternate && !shares_with_prior(steps, i))
@@ -162,6 +170,9 @@ private:
         for (DiskStepIndex i = kHeadStep; i < end_of_(s); i = i.next()) {
             const DiskPollStep& step = infra::at_index(s, i);
             words += link_words_of_(step);
+
+            if (step.reads_twice)
+                words += link_words_of_(step);
 
             const ReplyCount again = windows_after_first(s, i);
             for (ReplyCount n{}; n < again; n += ReplyCount{1})

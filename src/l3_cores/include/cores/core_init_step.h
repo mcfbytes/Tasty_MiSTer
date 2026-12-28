@@ -8,6 +8,10 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 
+namespace mister::proto::link {
+class Wire;
+}
+
 namespace mister::cores {
 
 struct CoreInitContext;
@@ -93,7 +97,7 @@ struct CoreInitStep {
     InitPhase phase = InitPhase::Never;
     CoreTypeMask applies_to = kAnyDialect;
 
-    Ex<void> (*fn)(CoreInitContext&) = nullptr;
+    Ex<void> (*fn)(proto::link::Wire&, CoreInitContext&) = nullptr;
     OnError on_error = OnError::Ignore;
 
     std::string_view site;

@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "app/audio_pump.h"
-#include "app/bitstream_resolve.h"
+#include "app/front_end_image.h"
 #include "app/cmd_verb_sink.h"
 #include "app/hd/row_marks.h"
 #include "app/identity_latch.h"
@@ -28,6 +28,7 @@
 #include "svc/config/ini_scope.h"
 #include "svc/config/setting_edit.h"
 #include "svc/config/setting_traits.h"
+#include "svc/config/unwired_value.h"
 #include "ui/confirm_launch.h"
 #include "ui/free_space.h"
 #include "ui/hd_plan_inputs.h"
@@ -275,8 +276,19 @@ std::vector<svc::SettingId> settings_differing(const SettingAccess& access) {
     return keys;
 }
 
+namespace {
+
+constexpr bool kAnythingUnwired = !svc::kUnwiredValues.empty()
+    || std::ranges::any_of(svc::kSettingTraits, [](const svc::SettingTraits& t) {
+           return t.wired == svc::Wired::No;
+       });
+
+}
+
 bool SettingGroupRow::shown() const {
     TASTY_SEAT_BODY(SettingGroupRow);
+    if (group_ == SettingGroup::SystemUnwired && !kAnythingUnwired)
+        return false;
     return group_info(group_).drawn != SettingGroupInfo::Drawn::Unbuilt;
 }
 

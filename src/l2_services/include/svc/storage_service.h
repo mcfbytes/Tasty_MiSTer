@@ -11,12 +11,12 @@
 #include "infra/error.h"
 #include "infra/indexed_array.h"
 #include "infra/xthread/loan_channel.h"
+#include "infra/xthread/park_wake.h"
 #include "infra/opt_ref.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/pool_slot.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/tally.h"
 #include "proto/block_geometry.h"
 #include "proto/slot_attributes.h"
 #include "proto/storage_channel.h"
@@ -28,15 +28,6 @@
 #include "svc/storage_lifecycle.h"
 
 namespace mister::svc {
-
-struct StorageCounters {
-    infra::Tally submits{};
-    infra::Tally completions{};
-    infra::Tally errors{};
-    infra::Tally refusals{};
-    infra::Tally depth_max{};
-    infra::Tally misrouted{};
-};
 
 class StorageService final : public proto::IStorageChannel,
                              public IStorageLifecycle,
@@ -53,7 +44,9 @@ public:
 
     StorageService() noexcept : data_(xthread::Polled{}), ctl_(xthread::Polled{}) {}
 
-    explicit StorageService(xthread::WakeFlag& io_wake) noexcept : data_(io_wake), ctl_(io_wake) {}
+    explicit StorageService(xthread::WakeRef<SeatTag::Io> io_wake) noexcept
+        : data_(io_wake),
+          ctl_(io_wake) {}
 
     ~StorageService() override;
 
@@ -116,8 +109,6 @@ public:
 
     [[nodiscard]] ISaveFilesOnIo::Save save_on_io(proto::SlotIndex slot) const noexcept override;
 
-    [[nodiscard]] StorageCounters counters() const noexcept;
-
     [[nodiscard]] std::uint32_t abandoned() const noexcept { return abandoned_.get(); }
 
     [[nodiscard]] Data& data_channel_for_test() noexcept { return data_; }
@@ -147,6 +138,8 @@ public:
     [[nodiscard]] bool quiesced() const noexcept override;
 
 private:
+    friend struct StorageServiceTestAccess;
+
     void own_all_() noexcept;
 
     struct StageRiders {

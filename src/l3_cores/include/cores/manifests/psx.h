@@ -93,18 +93,16 @@ inline constexpr svc::disc::CuePolicy kPsxCuePolicy{
     .program = svc::disc::CuePolicy::Program::IndexTriple,
 };
 
-inline constexpr auto kPsxStartAssets = stock_start_chain("PSX");
+inline constexpr auto kPsxStartAssets = kCoreHomeChain;
 
 inline constexpr auto kPsxBootAssets = std::to_array<BootAsset>({
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageDir,
      .dest = WideIoIndex{0xC0},
      .group = BootGroup::Second,
      .exact_size = proto::FileSize{512 * 1024}},
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageParentDir,
      .dest = WideIoIndex{0xC0},
@@ -154,7 +152,7 @@ inline constexpr CoreProfile kPsx{
          .suppress_stick_dpad = true,
          .image_rows_no_zip = true,
 
-         .cheats = {.reset_on_remount = true}},
+         .cheats = {.reset_on_remount = true, .by_disc_serial = true}},
     .sector_program = infra::OptRef<const svc::disc::ISectorProgram>{psx::kPsxSectorProgram},
     .disc_rules = infra::OptRef<const svc::disc::IDiscRules>{psx::kPsxDiscRules},
 

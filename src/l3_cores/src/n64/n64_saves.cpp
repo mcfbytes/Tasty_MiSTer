@@ -18,9 +18,16 @@ Ex<void> SaveChannel::plan(
     const ILayoutKeySource& live,
     std::string_view image_path,
     std::string_view core_dir,
-    const SaveRows& rows
+    const SaveRows& rows,
+    const FolderName& former,
+    std::string_view pak_save
 ) {
     clear();
+
+    if (!pak_save_.assign(pak_save)) {
+        name_refusals_.add();
+        pak_save_.clear();
+    }
 
     const SaveRowCount n = rows.count.fits() ? rows.count : SaveRowCount::truncating(kMaxSaveRows);
     infra::IndexedArray<SavePartition, kMaxSaveRows, SaveRow> declared{};
@@ -57,6 +64,7 @@ Ex<void> SaveChannel::plan(
     ok = ok && stock.append(".sav");
     if (!ok)
         stock.clear();
+    plan_.former = former;
 
     mount_plan_.emplace();
     const SaveRowCount mounted = SaveRowCount::truncating(
@@ -73,6 +81,7 @@ void SaveChannel::clear() noexcept {
     for (SaveOrder& o : orders_)
         o = SaveOrder{};
     plan_ = SavePlan{};
+    pak_save_.clear();
     outbox_ = SaveAttach::Planned{};
     store_.reset();
     layout_key_ = SaveLayoutKey{};
@@ -111,8 +120,14 @@ Ex<ISaveChannel::Mount> SaveChannel::mount_at(SaveRow row) {
     }
     SaveOrder& o = *order;
     o.path = *path;
-    const CreateImage image = p.suffix == save_suffix(MemoryType::Cpak) ? CreateImage::ControllerPak
-                                                                        : CreateImage::Blank;
+    CreateImage image = p.suffix == save_suffix(MemoryType::Cpak) ? CreateImage::ControllerPak
+                                                                  : CreateImage::Blank;
+
+    if (!pak_save_.empty() && p.name == save_row_name(SaveRowKind::Tpak)) {
+        plan_.pak_plain = *path;
+        o.path = pak_save_;
+        image = CreateImage::SharedCartSave;
+    }
 
     if (p.length > create_cap(row) || !SaveOrder::create_fits(image, proto::FileSize{p.length})) {
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), p.length});

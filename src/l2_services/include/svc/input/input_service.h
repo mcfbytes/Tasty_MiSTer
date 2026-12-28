@@ -16,6 +16,7 @@
 #include "proto/link/joystick_port.h"
 #include "proto/user_io/rumble_motors.h"
 #include "svc/input/device_match.h"
+#include "svc/input/dial_report.h"
 #include "svc/input/input_device.h"
 #include "svc/input/deadzone_rule.h"
 #include "svc/input/device_table.h"
@@ -25,15 +26,18 @@
 #include "svc/input/input_rules_cell.h"
 #include "svc/input/map_basis.h"
 #include "svc/input/player_slots.h"
+#include "svc/input/pointer_rules.h"
 #include "svc/input/role_fold.h"
 #include "svc/input/rumble_out.h"
+#include "svc/input/touchpad_gun.h"
+#include "svc/input/wheel_force_out.h"
 #include "svc/types.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 
 namespace mister::svc::input {
 
-class InputService final : public IRumbleOut {
+class InputService final : public IRumbleOut, public IWheelForceOut {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
@@ -43,7 +47,7 @@ public:
 
     void install(DeviceTable& incoming) noexcept;
 
-    void apply_deadzone_rules(std::span<const DeadzoneRule> rows) noexcept;
+    void apply_deadzone_rules(std::span<const DeadzoneRule> rows, DpadThreshold edge) noexcept;
 
     HotplugWatch& hotplug() noexcept { return hotplug_; }
 
@@ -57,7 +61,11 @@ public:
 
     [[nodiscard]] AnalogXy stick(PlayerIndex player, StickIndex which) const noexcept;
 
+    [[nodiscard]] DialReport take_dials(PlayerIndex player) noexcept;
+
     PlayerSlots& players() noexcept { return players_; }
+
+    [[nodiscard]] std::optional<PlayerIndex> player_of(const InputDevice& dev) const;
 
     [[nodiscard]] Ex<infra::Tally> on_fd_ready(int fd);
 
@@ -75,13 +83,15 @@ public:
 
     void forget_held(int fd) noexcept;
 
-    [[nodiscard]] Ex<void> set_grabbed(bool on);
-
     bool grabbed() const noexcept { return grabbed_; }
 
-    [[nodiscard]] Ex<void> adopt(InputDevice&& dev);
+    void set_pointer_rules(PointerRules rules) noexcept { pointer_rules_ = rules; }
+
+    void note_osd(bool up) noexcept { osd_up_ = up; }
 
     void set_cfg_rumble(bool on) noexcept { cfg_rumble_ = on; }
+
+    void show_lights(LockLeds level) noexcept;
 
     void set_player_locks(PlayerLocks locks) noexcept;
 
@@ -101,15 +111,33 @@ public:
         proto::user_io::RumbleMotors motors
     ) noexcept override;
 
+    [[nodiscard]] PlayerMask wheel_players() const noexcept override;
+    void drive_wheels(
+        PlayerIndex player,
+        const proto::user_io::WheelForces& forces,
+        WheelForce strength
+    ) noexcept override;
+    void release_wheels(PlayerMask but, WheelForce strength) noexcept override;
+
+    [[nodiscard]] bool touchpad_touched(const InputDevice& node) const noexcept;
+
+    [[nodiscard]] bool toggle_touchpad_gun(const InputDevice& node) noexcept;
+
     const InputCounters& counters() const noexcept { return counters_; }
 
 private:
+    friend struct InputServiceTestAccess;
+
     explicit InputService(HotplugWatch watch) noexcept : hotplug_(std::move(watch)) {}
 
     void note_report(InputDevice& dev);
     void recompute_joy_masks();
 
     void fold_sticks(const InputDevice& dev);
+
+    void fold_dials(const InputDevice& dev);
+
+    void brief_dials_(InputDevice& dev) const noexcept;
 
     void maybe_assign_slot(InputDevice& dev);
 
@@ -125,6 +153,7 @@ private:
 
     std::optional<MapBasis> wanted_maps_{};
     PlayerSlots players_;
+    PlayerSlots dial_players_;
     HotplugWatch hotplug_;
 
     bool grabbed_ = kBornGrabbed;
@@ -141,6 +170,10 @@ private:
     };
 
     infra::IndexedArray<PlayerSticks, kMaxPlayers, PlayerIndex> sticks_{};
+    infra::IndexedArray<DialReport, kMaxPlayers, PlayerIndex> dials_{};
+    PointerRules pointer_rules_{};
+    TouchpadGuns touchpad_guns_{};
+    bool osd_up_ = false;
     InputCounters counters_{};
 };
 

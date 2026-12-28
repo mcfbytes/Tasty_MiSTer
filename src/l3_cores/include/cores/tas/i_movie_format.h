@@ -129,4 +129,11 @@ protected:
     IMovieFormat& operator=(const IMovieFormat&) = default;
 };
 
+[[nodiscard]] constexpr IMovieFormat::DigestSpan span_past(
+    proto::FileSize size,
+    proto::FileOffset from
+) noexcept {
+    return IMovieFormat::DigestSpan{.offset = from, .length = from.remaining_in(size)};
+}
+
 }

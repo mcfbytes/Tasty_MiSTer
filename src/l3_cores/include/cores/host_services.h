@@ -18,20 +18,12 @@ class ChdPrefetch;
 class DiscReadService;
 }
 
-namespace mister::hal {
-class ISpiTransport;
-}
-
 namespace mister::os {
 class IClock;
 }
 
 namespace mister::proto {
 class IImageSink;
-}
-
-namespace mister::proto::link {
-class SpiFioQueue;
 }
 
 namespace mister::hal {
@@ -41,15 +33,13 @@ class DiskLamp;
 namespace mister::cores {
 
 class IMailboxPort;
+struct CoreProfile;
 
 struct HostServices {
-    hal::ISpiTransport& link;
 
     const os::IClock& clock;
 
     proto::IImageSink& bulk;
-
-    proto::link::SpiFioQueue& fio_queue;
     infra::OptRef<svc::disc::ChdPrefetch> prefetch{};
 
     CoreWindowGrant windows{};
@@ -68,6 +58,8 @@ struct HostServices {
     infra::OptRef<svc::IStorageBackend> save_store{};
 
     SlotServantGrant slot_servants{};
+
+    infra::OptRef<const CoreProfile> name_row{};
 };
 
 }

@@ -14,6 +14,7 @@
 #include "infra/byte_count.h"
 #include "infra/error.h"
 #include "infra/indexed_array.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
@@ -30,6 +31,7 @@
 namespace mister::svc {
 
 class Vfs;
+struct BlankSaveSpec;
 
 class SaveStageKeeper final : public IIoCoworker {
     TASTY_SEAT_RESIDENT(Io);
@@ -55,7 +57,10 @@ public:
     SaveStageKeeper& operator=(SaveStageKeeper&&) = delete;
     ~SaveStageKeeper() override = default;
 
-    [[nodiscard]] Ex<std::optional<Grant>> adopt(std::string_view path);
+    [[nodiscard]] Ex<std::optional<Grant>> adopt(
+        std::string_view path,
+        infra::OptRef<const BlankSaveSpec> blank = {}
+    );
     [[nodiscard]] Ex<infra::ByteCount> read(
         proto::StageKey key,
         proto::FileOffset at,

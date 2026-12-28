@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include "infra/decimal_text.h"
 
@@ -14,5 +16,10 @@ struct MovieRerecordCount {
 
     friend constexpr bool operator==(MovieRerecordCount, MovieRerecordCount) = default;
 };
+
+[[nodiscard]] std::optional<MovieRerecordCount> rerecord_count(
+    std::string_view key,
+    std::string_view val
+) noexcept;
 
 }

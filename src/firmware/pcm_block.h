@@ -50,12 +50,12 @@ public:
     [[nodiscard]] std::optional<app::pcm::PcmMain> make_main(const MainCx& cx) noexcept;
 
 private:
-    [[nodiscard]] std::optional<xthread::ParkFds> open_fds_() noexcept;
+    [[nodiscard]] std::optional<xthread::SeatParkFds<SeatTag::Pcm>> open_fds_() noexcept;
 
     PcmWires& wires_;
     Ground& ground_;
     app::pcm::CompanionHost companion_host_;
-    std::optional<xthread::ParkFds> pcm_fds_;
+    std::optional<xthread::SeatParkFds<SeatTag::Pcm>> pcm_fds_;
 
     const svc::Vfs& vfs_;
 };

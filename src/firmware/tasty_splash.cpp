@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "infra/endian.h"
 #include "os/mmio_region.h"
@@ -86,15 +87,6 @@ Ex<void> TastySplash::map(
     return {};
 }
 
-Ex<void> TastySplash::adopt(const hal::ApertureRegion& fb, hal::FpgaMemory mem) noexcept {
-    TASTY_SEAT_BODY(TastySplash);
-    if (fb_)
-        return {};
-    fb_region_ = fb;
-    fb_.emplace(std::move(mem));
-    return {};
-}
-
 bool TastySplash::blit(app::OutputSize out) noexcept {
     TASTY_SEAT_BODY(TastySplash);
     const app::PictureSize size = app::PictureSize::of(out);
@@ -105,18 +97,16 @@ bool TastySplash::blit(app::OutputSize out) noexcept {
     const std::size_t need = app::kFramebufferPageBytes + app::rows_span(stride, size.rows);
     if (!fb_region_ || need > fb_region_->region().len)
         return false;
-    const std::span<std::byte> px = fb_->view(
-        app::kFramebufferPageBytes,
-        need - app::kFramebufferPageBytes
-    );
-    const auto put =
-        [px, stride, pixel_bytes](app::PictureRows y, app::PicturePixels x, std::uint32_t c) {
-            const std::span<std::byte> line = px.subspan(app::rows_span(stride, y));
-            infra::store_le<std::uint32_t>(
-                x.pixel_at(line, pixel_bytes).first<sizeof(std::uint32_t)>(),
-                c
-            );
-        };
+
+    std::vector<std::byte> line(app::rows_span(stride, app::PictureRows{1}));
+    const auto put = [&line, pixel_bytes](app::PicturePixels x, std::uint32_t c) {
+        const std::span<std::byte> at = x.pixel_at(std::span<std::byte>{line}, pixel_bytes);
+        infra::store_le<std::uint32_t>(at.first<sizeof(std::uint32_t)>(), c);
+    };
+    const auto write_row = [this, &line, stride](app::PictureRows y) {
+        return fb_->write_at(app::kFramebufferPageBytes + app::rows_span(stride, y), line)
+            .has_value();
+    };
     auto* raw = static_cast<unsigned char*>(std::malloc(kSplashEmbedRaw));
     if (raw == nullptr)
         return false;
@@ -153,16 +143,20 @@ bool TastySplash::blit(app::OutputSize out) noexcept {
                     app::PicturePixels::of(x - box.x),
                     drawn.width
                 );
-                const std::span<const std::byte> line = rgba.subspan(
+                const std::span<const std::byte> from = rgba.subspan(
                     app::rows_span(src_stride, sy)
                 );
-                const std::span<const std::byte> at = sx.pixel_at(line, pixel_bytes);
+                const std::span<const std::byte> at = sx.pixel_at(from, pixel_bytes);
                 c = 0xFF000000u
                     | (std::to_integer<std::uint32_t>(at[0]) << 16)
                     | (std::to_integer<std::uint32_t>(at[1]) << 8)
                     | std::to_integer<std::uint32_t>(at[2]);
             }
-            put(app::PictureRows::of(y), app::PicturePixels::of(x), c);
+            put(app::PicturePixels::of(x), c);
+        }
+        if (!write_row(app::PictureRows::of(y))) {
+            std::free(raw);
+            return false;
         }
     }
     std::free(raw);

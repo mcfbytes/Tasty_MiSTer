@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,8 +57,6 @@ public:
     [[nodiscard]] std::span<const WpaConfFileNetwork> networks() const noexcept {
         return networks_;
     }
-
-    [[nodiscard]] std::optional<os::connect::CountryCode> country() const noexcept;
 
 private:
     struct Place {

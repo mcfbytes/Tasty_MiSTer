@@ -17,6 +17,7 @@
 #include "infra/endian.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "svc/ini_file_name.h"
 #include "svc/asset_name.h"
 #include "svc/entropy.h"
 #include "svc/read_bounded.h"
@@ -46,7 +47,6 @@ namespace svc = ::mister::svc;
 constexpr std::string_view kMenuPng = "menu.png";
 constexpr std::string_view kMenuJpg = "menu.jpg";
 
-constexpr std::string_view kIniStem = "MiSTer";
 constexpr std::string_view kWallpapersDir = "wallpapers";
 
 constexpr std::string_view kWallpaperExtensions = "PNGJPG";
@@ -96,13 +96,10 @@ std::optional<Decoded> decode_wallpaper(std::span<const std::byte> bytes) {
 
 std::string wallpapers_dir(const svc::Vfs& vfs, std::string_view ini_name) {
     std::string plain{kWallpapersDir};
-    if (ini_name.size() <= kIniStem.size())
+    const std::string_view name = svc::ini_short_name(ini_name);
+    if (name.empty())
         return plain;
-    std::string_view suffix = ini_name.substr(kIniStem.size());
-    suffix = suffix.substr(0, suffix.rfind('.'));
-    if (suffix.empty())
-        return plain;
-    std::string alt = plain + std::string{suffix};
+    std::string alt = plain + (name.starts_with('_') ? "" : "_") + std::string{name};
     return vfs.probe().dir_exists(alt) ? alt : plain;
 }
 

@@ -28,6 +28,7 @@ target_compile_options(tasty_options INTERFACE
   -fno-exceptions
   -fno-rtti
   -ftrivial-auto-var-init=zero
+  -ffp-contract=off
 )
 
 add_library(tasty_test_options INTERFACE)
@@ -44,6 +45,7 @@ target_compile_options(tasty_test_options INTERFACE
   -Wnon-virtual-dtor
   -Wsuggest-override
   -Wextra-semi
+  -ffp-contract=off
 )
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")

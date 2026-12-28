@@ -100,6 +100,9 @@ namespace mister::ui {
         case PageId::HdTableSettings:
         case PageId::HdStateSlots:
         case PageId::HdChoiceList:
+        case PageId::ChoiceList:
+        case PageId::IniList:
+        case PageId::Mt32Usb:
         case PageId::HdReader:
         case PageId::kCount:
             break;

@@ -18,9 +18,10 @@
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/wake_flag.h"
+#include "infra/xthread/park_wake.h"
 #include "main_cx.h"
 #include "open_verdict.h"
+#include "seat_stops.h"
 #include "os/clock.h"
 #include "os/ui_vt_console.h"
 #include "svc/config_snapshot.h"
@@ -32,7 +33,7 @@ namespace mister::fw {
 struct HdOsdBlockWires {
     TASTY_SEAT_EXEMPT(boot);
 
-    explicit HdOsdBlockWires(xthread::WakeFlag& hd_wake) noexcept
+    explicit HdOsdBlockWires(xthread::WakeRef<SeatTag::HdOsd> hd_wake) noexcept
         : hd_flips_(xthread::Polled{}, hd_wake) {}
 
     app::hd::HdOsdAskCell hd_ask_{};
@@ -51,7 +52,8 @@ public:
         const app::IOutputGeometry& output,
         const app::VideoStatsCell& stats,
         HdOsdBlockWires& wires,
-        xthread::WakeFlag& hd_wake,
+        xthread::WakeRef<SeatTag::HdOsd> hd_wake,
+        SeatStops& stops,
         OpenVerdict& verdict
     );
     HdOsdBlock(const HdOsdBlock&) = delete;
@@ -67,7 +69,7 @@ public:
     }
 
     HdOsdBlockWires& wires_;
-    std::optional<xthread::ParkFds> hd_fds_{};
+    std::optional<xthread::SeatParkFds<SeatTag::HdOsd>> hd_fds_{};
 
     bool hd_raster_ = false;
     app::hd::HdRenderer hd_renderer_;

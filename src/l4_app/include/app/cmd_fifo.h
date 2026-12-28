@@ -39,13 +39,10 @@ public:
 
     ~CmdFifo();
     CmdFifo(CmdFifo&&) noexcept;
-    CmdFifo& operator=(CmdFifo&&) noexcept;
     CmdFifo(const CmdFifo&) = delete;
     CmdFifo& operator=(const CmdFifo&) = delete;
 
     int fd() const noexcept { return fd_.get(); }
-
-    std::string_view path() const noexcept;
 
     [[nodiscard]] Ex<unsigned> service();
 
@@ -57,15 +54,12 @@ public:
 
     [[nodiscard]] const CmdFifoCell& stats_cell() const noexcept { return cell_; }
 
-    std::string_view last_unrecognised() const noexcept;
-
 private:
     CmdFifo(UniqueFd fd, std::string_view path, ICmdVerbSink& route) noexcept;
 
     UniqueFd fd_;
 
     FixedStr<kPathMax, StrFit::Reject> path_{};
-    FixedStr<kCmdLineMax, StrFit::Clip> last_bad_{};
     Stats stats_{};
 
     CmdFifoCell cell_{};

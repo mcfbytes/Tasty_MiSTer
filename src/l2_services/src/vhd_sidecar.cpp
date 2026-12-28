@@ -60,11 +60,12 @@ constexpr Within<Cylinders> kCylindersRange{Cylinders{0}, Cylinders{65535}};
 [[nodiscard]] Line kept(std::string_view raw) noexcept {
     Line line{};
     bool leading = true;
-    for (const char& c : raw) {
-        if (!infra::ascii_space(c))
+    for (const char written : raw) {
+        if (!infra::ascii_space(written))
             leading = false;
         if (leading)
             continue;
+        const char c = written == '=' ? ' ' : written;
         if (infra::ascii_space(c) || infra::ascii_alnum(c))
             (void)line.append({&c, 1});
     }

@@ -4,7 +4,9 @@
 #include <cstdint>
 
 #include "infra/seat.h"
+#include "proto/link/wire.h"
 #include "reactor/link_decoder.h"
+#include "reactor/wire_token.h"
 
 namespace mister::proto::link {
 
@@ -15,9 +17,9 @@ class DecoderRow final : public reactor::ILinkDecoder {
 public:
     explicit constexpr DecoderRow(D& d) noexcept : d_(&d) {}
 
-    void service(reactor::CoreState&) const override {
+    void service(reactor::CoreState&, reactor::IWireToken& wire) const override {
         TASTY_SEAT_BODY(DecoderRow);
-        d_->service();
+        d_->service(wire_of(wire));
     }
 
     constexpr bool active() const override {

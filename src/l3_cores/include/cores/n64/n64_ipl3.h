@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <span>
 
 #include "cores/n64/bootcode_sum.h"
 #include "cores/n64/n64_ipl3_row.h"
 #include "cores/n64/n64_system_type.h"
+#include "svc/types.h"
 
 namespace mister::cores::n64 {
 
@@ -38,7 +38,7 @@ struct Ipl3Detect {
 
 [[nodiscard]] constexpr Ipl3Detect detect_from_bootcode(
     char region_code,
-    std::span<const std::uint64_t> sums
+    std::span<const svc::Crc32> sums
 ) noexcept {
     Ipl3Detect out;
     out.system = region_system(region_code);
@@ -46,8 +46,8 @@ struct Ipl3Detect {
         return out;
 
     const Ipl3Row* row = nullptr;
-    for (std::uint64_t sum : sums) {
-        row = find_ipl3(sum);
+    for (const svc::Crc32 crc : sums) {
+        row = find_ipl3(crc);
         if (row != nullptr)
             break;
     }

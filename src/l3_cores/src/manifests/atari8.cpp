@@ -55,14 +55,21 @@ std::unique_ptr<ILoader> make_atari5200_loader(const LoaderContext& ctx) {
 std::unique_ptr<IMailboxServant> make_atari800_servant(const ServantGrant& g) {
     if (!g.clock)
         return nullptr;
-    return std::make_unique<atari8::Atari8Servant>(
-        atari8::Atari8Disks::Wiring{.vfs = g.vfs, .clock = *g.clock}
-    );
+    return std::make_unique<atari8::Atari8Servant>(atari8::Atari8Servant::Wiring{
+        .machine = Atari8Machine::Computer,
+        .vfs = g.vfs,
+        .clock = *g.clock
+    });
 }
 
 std::unique_ptr<IMailboxServant> make_atari5200_servant(const ServantGrant& g) {
-    (void)g;
-    return std::make_unique<atari8::Atari8Servant>();
+    if (!g.clock)
+        return nullptr;
+    return std::make_unique<atari8::Atari8Servant>(atari8::Atari8Servant::Wiring{
+        .machine = Atari8Machine::Console,
+        .vfs = g.vfs,
+        .clock = *g.clock
+    });
 }
 
 namespace wire = atari8::wire;
@@ -184,9 +191,10 @@ static_assert(
     "the computer lends its status at a bind; the receive watch lends while it holds"
 );
 static_assert(
-    atari8::kComputerStatusMask == proto::ReplyMask{0x87C7},
+    atari8::kComputerStatusMask == proto::ReplyMask{0x87EF},
     "atari800.cpp:1016 ATX1050 0x8000, :1489 RDONLY 0x40, :2555 MODEPBI 0x80, "
-    "Atari800.sv status1[10:8] the HSIO index"
+    "Atari800.sv:829 status1[10:8] the HSIO index; atari8bit_defs.h:4-6 MODE800 0x08 and "
+    "OS16K 0x20, which atari800_open_bios_file reads"
 );
 static_assert(
     atari8::SioEngine::kPreAck.count() == 100

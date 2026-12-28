@@ -103,6 +103,7 @@ private:
         std::optional<proto::StageRevision> at_open{};
         std::optional<proto::StageRevision> held{};
         bool was_held = false;
+        bool file_wanted = false;
         std::optional<TimePoint> unsaved_since{};
         std::optional<TimePoint> retry_at{};
         std::optional<Ordered> ordered{};
@@ -122,6 +123,8 @@ private:
     void close_window_(TimePoint now) noexcept;
     void passes_outside_() noexcept;
     void stamp_unsaved_(TimePoint now) noexcept;
+
+    [[nodiscard]] static bool owed_(const Stage& st) noexcept;
     void order_unsaved_(TimePoint now, const Facts& facts) noexcept;
     void order_(
         StageWatch& w,

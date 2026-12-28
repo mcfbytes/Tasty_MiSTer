@@ -24,6 +24,8 @@
 #include "cores/config_slots.h"
 #include "cores/core.h"
 #include "cores/dip_switches.h"
+#include "cores/option_row.h"
+#include "cores/option_row_view.h"
 #include "cores/option_rows.h"
 #include "infra/byte_view.h"
 #include "infra/error.h"
@@ -36,6 +38,7 @@
 #include "proto/link_op.h"
 #include "proto/save_kind.h"
 #include "proto/types.h"
+#include "svc/input/input_emitter.h"
 
 namespace mister::app {
 
@@ -86,19 +89,32 @@ public:
         Host& operator=(const Host&) = default;
     };
 
-    CoreOptionCells(OptionCell& option, ConfigValueCell& config_value) noexcept;
+    struct Ctx {
+        Host& host;
+        proto::link::Wire& wire;
+    };
+
+    CoreOptionCells(
+        OptionCell& option,
+        ConfigValueCell& config_value,
+        DipLabelsCell& dip_labels,
+        DipChoicesCell& dip_choices,
+        svc::input::InputEmitter& pads
+    ) noexcept;
 
     using Result = ILinkEncoder::Outcome;
-    Result on(const proto::LinkOp::BindSlotConfig& a, const LinkOpCtx& ctx, Host& host) noexcept;
-    Result on(const proto::LinkOp::SaveAsk& a, const LinkOpCtx& ctx, Host& host) noexcept;
-    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, Host& host) noexcept;
+    Result on(const proto::LinkOp::BindSlotConfig& a, const LinkOpCtx& ctx, const Ctx& cx) noexcept;
+    Result on(const proto::LinkOp::SaveAsk& a, const LinkOpCtx& ctx, const Ctx& cx) noexcept;
+    Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx, const Ctx& cx) noexcept;
 
     [[nodiscard]] Ex<void> set_dip_counted(
+        proto::link::Wire& wire,
         infra::OptRef<cores::Core> core,
         proto::DipRowIndex row,
         proto::DipChoice choice
     ) noexcept override;
     [[nodiscard]] Ex<void> set_option_counted(
+        proto::link::Wire& wire,
         infra::OptRef<cores::Core> core,
         proto::OptionRowIndex row,
         proto::FieldValue choice
@@ -129,6 +145,11 @@ private:
         "the save-ask pack holds any core's decoded value"
     );
 
+    [[nodiscard]] cores::OptionRowView joyswap_view_() const noexcept;
+    [[nodiscard]] Ex<void> swap_joysticks_(
+        const cores::OptionRow::HostArm& host,
+        proto::FieldValue choice
+    ) noexcept;
     void answer_save_ask_(
         const proto::LinkOp::SaveAsk& ask,
         infra::OptRef<cores::Core> core,
@@ -144,9 +165,9 @@ private:
 
     proto::BindGeneration dip_bind_gen_{};
     DipLabels dip_labels_scratch_{};
-    DipLabelsCell dip_labels_cell_{};
+    DipLabelsCell& dip_labels_cell_;
     DipChoices dip_choices_scratch_{};
-    DipChoicesCell dip_choices_cell_{};
+    DipChoicesCell& dip_choices_cell_;
     OptionTable option_scratch_{};
     OptionCell& option_cell_;
 
@@ -154,6 +175,7 @@ private:
     ConfigValueImage config_value_scratch_{};
     ConfigValueCell& config_value_cell_;
     bool config_value_live_ = false;
+    svc::input::InputEmitter& pads_;
     Tally tally_{};
 };
 

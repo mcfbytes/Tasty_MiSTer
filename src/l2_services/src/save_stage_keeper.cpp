@@ -2,8 +2,11 @@
 #include "svc/save_stage_keeper.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "infra/errno.h"
@@ -11,6 +14,8 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
+#include "svc/blank_save.h"
+#include "svc/file.h"
 #include "svc/vfs.h"
 
 namespace mister::svc {
@@ -51,6 +56,14 @@ std::optional<SlotPathText> temp_beside(std::string_view path) noexcept {
 bool committable(std::string_view path) noexcept {
     SlotPathText own{};
     return own.assign(path) && temp_beside(path).has_value();
+}
+
+[[nodiscard]] bool lacks_volume(IFile& file, FileSize size, const BlankSaveSpec& spec) {
+    if (!label_applies(spec, size))
+        return false;
+    std::array<std::byte, kMaxSaveLabel.size()> opening{};
+    const std::span<std::byte> head = infra::affine::first(std::span(opening), spec.label);
+    return file.read_exact_at(proto::kFileStart, head).has_value() && !opens_with_label(spec, head);
 }
 
 }
@@ -113,7 +126,10 @@ bool SaveStageKeeper::busy_() const noexcept {
     return job_.has_value() || !orders_.empty() || loading_();
 }
 
-Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(std::string_view path) {
+Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(
+    std::string_view path,
+    infra::OptRef<const BlankSaveSpec> blank
+) {
     TASTY_SEAT_BODY(SaveStageKeeper);
     for (const SaveStageSlot s : kSlots) {
         StagedSave& st = pool_[s];
@@ -138,7 +154,7 @@ Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(std::string_vie
             return std::unexpected(f.error());
         if (vfs_.probe().name_kind(path) != StorageProbe::NameKind::Absent)
             return decline_();
-        st.take_absent(key, path);
+        st.take_absent(key, path, blank);
         publish_();
         return Grant{key, std::nullopt};
     }
@@ -149,6 +165,11 @@ Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(std::string_vie
         return std::unexpected(size.error());
     if (*size > proto::kStagedSaveMaxBytes)
         return decline_();
+    if (blank && lacks_volume(**f, *size, *blank)) {
+        st.take_reformatted(key, path, *blank);
+        publish_();
+        return Grant{key, st.announced()};
+    }
     st.take_loading(key, path, std::move(*f), *size);
     publish_();
     return Grant{key, *size};
@@ -232,6 +253,7 @@ Ex<void> SaveStageKeeper::demote(proto::StageKey key) {
                                                      : std::nullopt;
     finish_inline_();
     st->finish_load();
+    st->want_file();
     if (st->resident() && st->unsaved()) {
         start_(key.slot, SaveBackup::None);
         finish_inline_();
@@ -336,6 +358,7 @@ void SaveStageKeeper::on(const proto::SaveStageOrder::Commit& c) noexcept {
         st->note_decline();
         return;
     }
+    st->want_file();
     if (st->unsaved())
         start_(c.key.slot, c.backup);
 }

@@ -18,12 +18,22 @@ std::string savestate_stem(std::string_view rom_path) {
     return std::string(infra::stem(rom_path));
 }
 
+std::string_view savestate_folder(const SaveTarget& target) noexcept {
+    return target.arcade ? kSaveStateArcadeSubdir : target.core_name;
+}
+
 std::optional<SaveStateName> SaveStateName::of(const SaveTarget& target) {
-    const std::string_view dir = target.arcade ? kSaveStateArcadeSubdir : target.core_name;
+    const std::string_view dir = savestate_folder(target);
     std::string basename = savestate_stem(target.rom_path);
     if (dir.empty() || basename.empty())
         return std::nullopt;
     return SaveStateName{std::string(dir), std::move(basename)};
+}
+
+std::optional<SaveStateName> SaveStateName::former_of(const SaveTarget& target) {
+    if (target.arcade || target.former_name.empty())
+        return std::nullopt;
+    return of({target.former_name, target.rom_path});
 }
 
 std::string SaveStateName::path(StateSlot slot) const {

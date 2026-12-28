@@ -2,7 +2,6 @@
 #pragma once
 
 #include "app/osd_wire.h"
-#include "hal/board_link.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/osd_surface.h"
@@ -12,7 +11,7 @@ namespace mister::fw {
 struct SurfaceWires {
     TASTY_SEAT_EXEMPT(boot);
 
-    explicit SurfaceWires(hal::ISpiTransport& link) noexcept;
+    SurfaceWires() noexcept;
     SurfaceWires(const SurfaceWires&) = delete;
     SurfaceWires& operator=(const SurfaceWires&) = delete;
 

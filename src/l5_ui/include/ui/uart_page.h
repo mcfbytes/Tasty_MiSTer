@@ -14,8 +14,12 @@
 #include "ui/serial_desk.h"
 #include "ui/types.h"
 
-namespace mister::app::recents {
+namespace mister::app {
+class Mt32UsbDesk;
+
+namespace recents {
 class UiWriteLane;
+}
 }
 
 namespace mister::ui {
@@ -74,6 +78,7 @@ private:
     SerialDesk desk_{};
     infra::OptRef<BrowserLaunch> browser_{};
     infra::OptRef<app::recents::UiWriteLane> writes_{};
+    infra::OptRef<app::Mt32UsbDesk> mt32_{};
     Item sel_ = Item::Connection;
 };
 

@@ -15,16 +15,10 @@
 namespace mister::svc {
 namespace {
 
-[[nodiscard]] constexpr detail::RowId row_of(SettingId id) noexcept {
-    const std::size_t i = infra::ordinal(id);
-    return i < kNumIniOptions ? detail::RowId::classic(i)
-                              : detail::RowId::extension(i - kNumIniOptions);
-}
-
 consteval bool trait_names_match_the_schema() {
     for (std::size_t i = 0; i < kSettingCount; ++i) {
         const SettingTraits& t = kSettingTraits[i];
-        if (!infra::ieq(t.ini_key, detail::option_at(row_of(t.id)).name))
+        if (!infra::ieq(t.ini_key, detail::option_at(detail::row_of(t.id)).name))
             return false;
     }
     return true;
@@ -37,7 +31,7 @@ static_assert(
 
 consteval bool sentinel_defaults_agree() {
     for (const SettingTraits& t : kSettingTraits) {
-        const bool sentinel = detail::option_at(row_of(t.id)).sentinel_default;
+        const bool sentinel = detail::option_at(detail::row_of(t.id)).sentinel_default;
         if (sentinel != (t.default_kind == DefaultKind::Sentinel))
             return false;
     }
@@ -76,7 +70,7 @@ static_assert(
 
 consteval bool shapes_agree_with_the_schema() {
     for (const SettingTraits& t : kSettingTraits)
-        if (t.shape != shape_of(detail::option_at(row_of(t.id)).type))
+        if (t.shape != shape_of(detail::option_at(detail::row_of(t.id)).type))
             return false;
     return true;
 }
@@ -86,7 +80,7 @@ static_assert(shapes_agree_with_the_schema(), "SettingTraits::shape restates the
 }
 
 const Option& option_of(SettingId id) noexcept {
-    return detail::option_at(row_of(id));
+    return detail::option_at(detail::row_of(id));
 }
 
 std::optional<SettingId> setting_named(std::string_view ini_key) noexcept {

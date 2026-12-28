@@ -8,6 +8,7 @@
 
 #include "hal/core_signals.h"
 #include "hal/link_standing.h"
+#include "hal/ocram_run_edge.h"
 #include "hal/reach_lend.h"
 #include "hal/pin_sample_source.h"
 #include "hal/spi_transport.h"
@@ -28,6 +29,8 @@ public:
     virtual void quiesce() noexcept = 0;
 
     [[nodiscard]] virtual Ex<void> rearm(ReachLend lend) = 0;
+
+    virtual void ocram_run(OcramRunEdge edge) = 0;
 
 protected:
     IBoardLink(IBoardLink&&) = default;

@@ -15,6 +15,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/media_access.h"
 #include "proto/types.h"
 #include "svc/disc/disc_holder.h"
 #include "svc/disc/toc.h"
@@ -61,6 +62,8 @@ public:
     ) override;
     void release(proto::SlotIndex slot) noexcept override;
 
+    [[nodiscard]] proto::MediaAccess media_access() const noexcept override;
+
 private:
     struct Layout {
         proto::BlockSize sector{};
@@ -92,6 +95,7 @@ private:
     MountReads reads_{};
 
     Served served_ = Served::Nothing;
+    proto::MediaAccess flat_access_ = proto::MediaAccess::ReadWrite;
     std::unique_ptr<svc::IFile> file_;
     Layout layout_{};
 

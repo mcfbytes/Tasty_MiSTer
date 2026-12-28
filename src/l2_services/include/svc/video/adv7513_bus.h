@@ -12,6 +12,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/types.h"
+#include "svc/video/adv7513_int_bits.h"
 #include "svc/video/adv7513_probe_report.h"
 #include "svc/core_slug.h"
 #include "svc/video/adv7513_reg_write.h"
@@ -50,29 +51,6 @@ struct LinkStatus {
     [[nodiscard]] constexpr bool sink_present() const noexcept { return hpd() && monitor_sense(); }
 
     friend constexpr bool operator==(LinkStatus, LinkStatus) = default;
-};
-
-inline constexpr std::uint8_t kHotplugBits = 0xC0;
-inline constexpr std::uint8_t kEdidReadyBit = 0x04;
-
-struct IntBits {
-    std::uint8_t v = 0;
-
-    [[nodiscard]] static constexpr IntBits hotplug() noexcept { return IntBits{kHotplugBits}; }
-
-    [[nodiscard]] constexpr IntBits pending_hotplug() const noexcept {
-        return IntBits{static_cast<std::uint8_t>(v & kHotplugBits)};
-    }
-
-    [[nodiscard]] constexpr bool edid_ready() const noexcept { return (v & kEdidReadyBit) != 0; }
-
-    [[nodiscard]] constexpr bool none() const noexcept { return v == 0; }
-
-    [[nodiscard]] constexpr RegWrite write_row(os::I2cReg reg) const noexcept {
-        return RegWrite{reg, v};
-    }
-
-    friend constexpr bool operator==(IntBits, IntBits) = default;
 };
 
 class Adv7513Bus {

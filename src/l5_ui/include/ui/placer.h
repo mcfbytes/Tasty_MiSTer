@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "infra/seat.h"
+#include "proto/reset_edge.h"
 #include "ui/core_verbs.h"
 #include "ui/game_slot.h"
 #include "ui/place_facts.h"
@@ -35,6 +37,8 @@ public:
     const GameSlot& game() const noexcept { return game_; }
 
     std::span<const OptionItem* const> slots() const noexcept { return slots_; }
+
+    [[nodiscard]] static std::optional<proto::ResetEdge> pulse_of(const OptionItem& item);
 
 private:
     struct Placed {

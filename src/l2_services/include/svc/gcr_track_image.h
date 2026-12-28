@@ -55,8 +55,6 @@ public:
         std::span<const std::byte> src
     ) override;
 
-    [[nodiscard]] GcrCaps caps() const noexcept;
-
 private:
     struct Buffers {
         std::array<std::byte, gcr::kWorkBufferBytes> work{};
@@ -92,7 +90,6 @@ private:
     class ILayout {
     public:
         virtual ~ILayout() = default;
-        [[nodiscard]] virtual GcrCaps caps() const noexcept = 0;
         [[nodiscard]] virtual Ex<gcr::TrackLength> read(
             gcr::TrackWord word,
             infra::ByteCount room,
@@ -118,7 +115,6 @@ private:
     public:
         Sectors(gcr::SectorMap map, gcr::DiskId id) noexcept : map_(map), id_(id) {}
 
-        [[nodiscard]] GcrCaps caps() const noexcept override;
         [[nodiscard]] Ex<gcr::TrackLength> read(
             gcr::TrackWord word,
             infra::ByteCount room,
@@ -144,7 +140,6 @@ private:
 
     public:
         [[nodiscard]] static Ex<std::unique_ptr<Tracks>> open(IDiskImage& image);
-        [[nodiscard]] GcrCaps caps() const noexcept override;
         [[nodiscard]] Ex<gcr::TrackLength> read(
             gcr::TrackWord word,
             infra::ByteCount room,

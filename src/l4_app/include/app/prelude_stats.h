@@ -4,7 +4,10 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "infra/prelude.h"
+#include "infra/seat.h"
 #include "infra/tally.h"
+#include "infra/xthread/telemetry.h"
 #include "proto/types.h"
 #include "proto/window_fails.h"
 
@@ -36,5 +39,7 @@ struct PreludeStats {
 };
 
 static_assert(std::is_trivially_copyable_v<PreludeStats>);
+
+using PreludeStatsCell = xthread::Telemetry<PreludeStats, SeatTag::Ui>;
 
 }

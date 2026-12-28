@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app/remembered_path.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/types.h"
@@ -23,7 +24,11 @@ class HeldMedia {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    void follow(infra::OptRef<const cores::HostPolicy> host, proto::BindGeneration gen) noexcept;
+    void follow(
+        infra::OptRef<const cores::HostPolicy> host,
+        proto::BindGeneration gen,
+        const app::RememberedStem& stem
+    ) noexcept;
 
     void enter(PageContext& ctx);
 
@@ -34,6 +39,7 @@ public:
 private:
     infra::OptRef<const cores::HostPolicy> host_{};
     proto::BindGeneration gen_{};
+    app::RememberedStem stem_{};
     infra::OptRef<const CorePort> core_{};
     infra::OptRef<const SlotStarts> starts_{};
     std::vector<std::byte> saved_{};

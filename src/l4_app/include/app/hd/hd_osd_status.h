@@ -9,7 +9,6 @@
 #include "app/lat_stat.h"
 #include "app/log_clock.h"
 #include "app/picture_row.h"
-#include "hal/fpga_memory.h"
 #include "infra/json_out.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -25,6 +24,7 @@ struct HdOsdStatus {
     enum class State : std::uint8_t { Off, Ready, Showing, Failed };
     enum class Fail : std::uint8_t { None, NoSlotWindow, RasterInit, PortStuck, Deadline };
     enum class Badge : std::uint8_t { Unknown, Running, Paused };
+    enum class SlotsMapping : std::uint8_t { DevMem, Uio, Fbdev };
 
     State state = State::Off;
     Fail fail = Fail::None;
@@ -41,7 +41,7 @@ struct HdOsdStatus {
     std::uint16_t stride_mib = 0;
     bool lowlat = false;
 
-    hal::FpgaMemory::Mapping slots_map = hal::FpgaMemory::Mapping::DevMem;
+    SlotsMapping slots_map = SlotsMapping::DevMem;
 
     bool scaler_uio = false;
 
@@ -80,8 +80,8 @@ constexpr void to_json(infra::JsonOut& o, const HdOsdStatus& s) noexcept {
     o.field("bh", s.backdrop_h);
     o.field("stride_mib", s.stride_mib);
     o.field("lowlat", s.lowlat);
-    const bool slots_uio = s.slots_map == hal::FpgaMemory::Mapping::Uio;
-    const bool slots_wc = s.slots_map == hal::FpgaMemory::Mapping::Fbdev;
+    const bool slots_uio = s.slots_map == HdOsdStatus::SlotsMapping::Uio;
+    const bool slots_wc = s.slots_map == HdOsdStatus::SlotsMapping::Fbdev;
     o.field(
         "uio",
         (slots_uio ? kSlotsMapped : 0u)

@@ -47,22 +47,20 @@ Ex<UploadSession> UploadSession::begin(
     return UploadSession{std::move(*b)};
 }
 
-Ex<void> UploadSession::read(std::span<std::uint8_t> data) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr)
+Ex<void> UploadSession::read(hal::ISpiTransport& link, std::span<std::uint8_t> data) {
+    if (!active())
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
-    return read(data, link->width());
+    return read(link, data, link.width());
 }
 
-Ex<void> UploadSession::read(std::span<std::uint8_t> data, hal::Width w) {
-    hal::ISpiTransport* link = bracket_.link();
-    if (link == nullptr) {
+Ex<void> UploadSession::read(hal::ISpiTransport& link, std::span<std::uint8_t> data, hal::Width w) {
+    if (!active()) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
-    hal::Selected cs(*link, hal::ChipSelect::Fpga);
-    if (auto r = link->transfer(word(FioOp::FileTxDat)); !r)
+    hal::Selected cs(link, hal::ChipSelect::Fpga);
+    if (auto r = link.transfer(word(FioOp::FileTxDat)); !r)
         return std::unexpected(r.error());
-    return absorb_payload(*link, data, w);
+    return absorb_payload(link, data, w);
 }
 
 }

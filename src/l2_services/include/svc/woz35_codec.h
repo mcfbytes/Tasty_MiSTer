@@ -42,7 +42,6 @@ private:
     std::unique_ptr<IDiskImage> source_;
     bool writes_back_;
     std::vector<std::byte> woz_;
-    std::vector<std::byte> blocks_;
 };
 
 }

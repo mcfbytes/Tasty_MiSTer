@@ -34,6 +34,7 @@ IdentityRecord build_identity_record(
         (void)id.j_names.assign(fixed.empty() ? lists.j : fixed);
     }
     id.joy.stick_dpad = !p.host.suppress_stick_dpad;
+    id.keyboard_first = in.identity_bound && in.keyboard_first;
     (void)id.core.assign(eff);
     (void)id.conf_name.assign(name);
     id.stem = RememberedStem::of(name, facts);

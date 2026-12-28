@@ -25,15 +25,7 @@ public:
 
     [[nodiscard]] bool holds(OpenFileId id) const noexcept { return file_count_.contains(id); }
 
-    [[nodiscard]] Ex<OpenFileId> push(std::unique_ptr<IFile> f) noexcept {
-        constexpr OpenFileCount capacity{kMaxTracks};
-        const OpenFileId slot = file_count_.next_index();
-        if (!capacity.contains(slot))
-            return std::unexpected(capacity.refusal(Errc::bad_format, ERR_SITE()));
-        files_[slot] = std::move(f);
-        file_count_ += OpenFileCount{1};
-        return slot;
-    }
+    [[nodiscard]] Ex<OpenFileId> push(std::unique_ptr<IFile> f) noexcept;
 
     void hold_single(std::unique_ptr<IFile> f) noexcept {
         files_[OpenFileId{0}] = std::move(f);

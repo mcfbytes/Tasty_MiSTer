@@ -22,11 +22,26 @@ enum class RoundClass : std::uint8_t { Steady, Lifecycle, kCount };
 
 enum class RefusedAnswer : std::uint8_t { None, FtxLevel, PayloadEcho, kCount };
 
-enum class Pad : std::uint8_t { None, Emit, Release, Stick, kCount };
+enum class Pad : std::uint8_t { None, Emit, Release, Stick, Paddle, Spinner, kCount };
 
 enum class DatHold : std::uint8_t { Release, Arm, kCount };
 
 using FrIds = std::array<std::string_view, 2>;
+
+inline constexpr std::string_view kOwedOsdFlush = "no producer: OsdWire flushes the live row in "
+                                                  "place; the arm is kept and tested";
+inline constexpr std::string_view kOwedBlockAnswer =
+    "no producer: the block answer is a wire reply the storage seat issues; the arm is tested";
+
+struct UnproducedOp {
+    proto::LinkOp::Kind kind;
+    std::string_view why;
+};
+
+inline constexpr auto kUnproducedOps = std::to_array<UnproducedOp>({
+    {proto::LinkOp::Kind::OsdFlush, kOwedOsdFlush},
+    {proto::LinkOp::Kind::BlockAnswer, kOwedBlockAnswer},
+});
 
 struct LinkOpFacts {
     proto::LinkOp::Kind kind;
@@ -87,7 +102,7 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      RoundClass::Steady,
      RefusedAnswer::None,
      Pad::Release},
-    {proto::LinkOp::Kind::SaveUpload, OpTarget::Wire, Window::None, {}},
+    {proto::LinkOp::Kind::SaveUpload, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::SaveAsk, OpTarget::Options, Window::None, {}},
     {proto::LinkOp::Kind::Ps2Frame, OpTarget::Wire, Window::Framed, {}},
     {proto::LinkOp::Kind::DropCore,
@@ -160,6 +175,30 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
     {proto::LinkOp::Kind::SetKeyMap, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::EndLoading, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::ApplyUart, OpTarget::Session, Window::FramedLive, {"req", ""}},
+    {proto::LinkOp::Kind::JoyPaddle,
+     OpTarget::Wire,
+     Window::Framed,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::Paddle},
+    {proto::LinkOp::Kind::JoySpinner,
+     OpTarget::Wire,
+     Window::Framed,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::Spinner},
+    {proto::LinkOp::Kind::SessionUpHeld,
+     OpTarget::Session,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Lifecycle},
+    {proto::LinkOp::Kind::ResetCheats, OpTarget::Session, Window::Framed, {}},
+    {proto::LinkOp::Kind::SetBoardLeds, OpTarget::Wire, Window::Framed, {}},
 });
 static_assert(
     infra::rows_are_ordinal(kLinkOpFacts),
@@ -188,7 +227,7 @@ static_assert(
 
 static_assert(
     []() consteval {
-        constexpr std::array<proto::LinkOp::Kind, 8> kLifecycle{
+        constexpr std::array<proto::LinkOp::Kind, 9> kLifecycle{
             proto::LinkOp::Kind::DropCore,
             proto::LinkOp::Kind::LoadFacts,
             proto::LinkOp::Kind::SessionUp,
@@ -196,7 +235,8 @@ static_assert(
             proto::LinkOp::Kind::StagePayload,
             proto::LinkOp::Kind::StageDiscPayload,
             proto::LinkOp::Kind::BindMount,
-            proto::LinkOp::Kind::PlainDownload
+            proto::LinkOp::Kind::PlainDownload,
+            proto::LinkOp::Kind::SessionUpHeld
         };
         for (const LinkOpFacts& row : kLinkOpFacts) {
             const bool want = std::ranges::contains(kLifecycle, row.kind);
@@ -205,8 +245,8 @@ static_assert(
         }
         return round_class_for(proto::LinkOp::Kind::kCount) == RoundClass::Steady;
     }(),
-    "exactly DropCore, LoadFacts, SessionUp, FileTx, StagePayload, StageDiscPayload, BindMount "
-    "and PlainDownload are RoundClass::Lifecycle"
+    "exactly DropCore, LoadFacts, SessionUp, SessionUpHeld, FileTx, StagePayload, "
+    "StageDiscPayload, BindMount and PlainDownload are RoundClass::Lifecycle"
 );
 
 [[nodiscard]] constexpr RefusedAnswer answer_for(proto::LinkOp::Kind k) noexcept {

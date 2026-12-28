@@ -1,60 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/x86/x86_share_host.h"
 
+#include <algorithm>
 #include <cstdint>
 
-#include "infra/span_cut.h"
+#include "infra/affine.h"
 
 namespace mister::cores::x86 {
 
 namespace {
 
-constexpr infra::ByteOffset kAckAt{2};
+constexpr infra::ByteCount kWord{sizeof(std::uint32_t)};
+constexpr infra::ByteCount kMostPayload{DosShare::kDataLength};
+static_assert(
+    kWord.divides(DosShare::kDataLength) && kWord.divides(DosShare::kDataOffset),
+    "a whole-word copy of any payload ends inside the page"
+);
 
 }
 
-Ex<void> ShareHost::bind(std::span<std::byte> page) {
-    TASTY_SEAT_BODY(ShareHost);
-    page_ = {};
-    if (auto bound = server_.bind_page(page); !bound)
-        return bound;
-    page_ = page;
-
-    (void)server_.sandbox().make_root();
-    seen_ = DosShareWord::load(page_.first<sizeof(std::uint32_t)>()).req_id();
-    return {};
+SharePageRun DosSharePage::rest_of(std::span<const std::byte> packet) noexcept {
+    const infra::ByteCount asked = std::min(DosShare::declared_length(packet), kMostPayload);
+    return SharePageRun{.start = kHead.end(), .len = infra::affine::rounded_up_to(asked, kWord)};
 }
 
-void ShareHost::unbind() noexcept {
-    TASTY_SEAT_BODY(ShareHost);
-    server_.unbind();
-    page_ = {};
-}
-
-void ShareHost::reset() noexcept {
-    TASTY_SEAT_BODY(ShareHost);
-    server_.protocol().reset();
-}
-
-void ShareHost::serve() noexcept {
-    TASTY_SEAT_BODY(ShareHost);
-    if (page_.empty())
-        return;
-    const DosShareWord word = DosShareWord::load(page_.first<sizeof(std::uint32_t)>());
-    if (word.req_id() == seen_)
-        return;
-    seen_ = word.req_id();
-    if (!word.whole()) {
-        tally_.partial.add();
-        return;
-    }
-    const std::span<std::byte> packet = infra::affine::from(page_, DosShare::kRequestAt);
-    if (!server_.serve_request(packet, packet)) {
-        tally_.refused.add();
-        return;
-    }
-    tally_.served.add();
-    word.store_ack(infra::affine::from(page_, kAckAt).first<2>());
+std::array<SharePageRun, 1> DosSharePage::answer_of(
+    const HostFileServer<DosShare>::Answer& answer
+) noexcept {
+    const infra::ByteCount bytes = DosShare::kHeaderSize + answer.length;
+    return std::array{
+        SharePageRun{.start = kHead.start, .len = infra::affine::rounded_up_to(bytes, kWord)}
+    };
 }
 
 }

@@ -12,6 +12,8 @@ struct SaveTarget {
     std::string_view core_name;
     std::string_view rom_path;
     bool arcade = false;
+
+    std::string_view former_name{};
 };
 
 }

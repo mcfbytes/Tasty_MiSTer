@@ -6,6 +6,7 @@
 
 #include "app/play_refusal.h"
 #include "cores/tas/movie_codec.h"
+#include "cores/tas/movie_refusal.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "tasty_refusal.h"

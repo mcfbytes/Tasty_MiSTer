@@ -49,6 +49,8 @@ public:
 
     void set_knobs(InfoWindowKnobs k) noexcept { knobs_ = k; }
 
+    [[nodiscard]] InfoWindowKnobs knobs() const noexcept { return knobs_; }
+
     [[nodiscard]] std::unique_ptr<Page> due(PageContext& ctx, bool menu_open);
 
     [[nodiscard]] std::unique_ptr<Page> due(const Sources& seen, bool menu_open);

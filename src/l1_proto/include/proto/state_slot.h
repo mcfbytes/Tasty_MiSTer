@@ -7,23 +7,12 @@
 
 namespace mister::proto {
 
-namespace link {
-class SaveStateEngine;
-class SavePrimer;
-}
-struct SaveStateName;
-
 struct StateSlot {
     std::uint8_t v = 0;
     friend constexpr bool operator==(StateSlot, StateSlot) = default;
 
     [[nodiscard]] constexpr bool valid() const noexcept;
     [[nodiscard]] constexpr std::optional<StateSlot> next() const noexcept;
-
-private:
-    friend class link::SaveStateEngine;
-    friend class link::SavePrimer;
-    friend struct SaveStateName;
 
     [[nodiscard]] constexpr std::uint32_t offset(std::uint32_t size) const noexcept {
         return std::uint32_t{v} * size;

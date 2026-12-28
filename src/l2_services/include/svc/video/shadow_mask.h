@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "hal/types.h"
@@ -32,7 +33,7 @@ struct ShadowMaskImage {
 };
 
 [[nodiscard]] std::optional<ShadowMaskImage> parse_shadow_mask(
-    std::span<char> text,
+    std::string_view text,
     OutputLines height
 );
 

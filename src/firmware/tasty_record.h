@@ -6,8 +6,7 @@
 #include "app/path_text.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
-#include "tasty_cli.h"
-#include "tasty_writeback.h"
+#include "tasty_args.h"
 
 namespace mister::fw {
 

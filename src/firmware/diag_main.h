@@ -32,14 +32,14 @@ public:
     DiagMain(
         DiagSampler& sampler,
         HostVitalsProbe& vitals,
-        xthread::ParkFds fds,
+        xthread::SeatParkFds<SeatTag::Diag> fds,
         infra::OptRef<ZoneWatch> zone = {}
     ) noexcept
         : sampler_(sampler),
           vitals_(vitals),
           zone_(zone),
           wake_(fds.wake()),
-          stop_(std::move(fds).take_stop()),
+          stop_(fds.stop()),
           park_(wake_, stop_, zone ? zone->fd() : -1) {}
 
     DiagMain(const DiagMain&) = delete;
@@ -48,8 +48,6 @@ public:
     DiagMain& operator=(DiagMain&&) = delete;
 
     void start() noexcept;
-
-    void stop() noexcept { stop_.request(); }
 
     void serve() noexcept;
 
@@ -72,7 +70,7 @@ private:
     HostVitalsProbe& vitals_;
     infra::OptRef<ZoneWatch> zone_;
     xthread::WakeFlag& wake_;
-    xthread::WakeFlag stop_;
+    const xthread::WakeFlag& stop_;
     xthread::SeatPark park_;
     std::uint32_t slice_ = 0;
     infra::ParkTimeout rest_ms_{};

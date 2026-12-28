@@ -10,6 +10,7 @@
 
 namespace mister::proto::link {
 class CheatFeed;
+class Wire;
 }
 
 namespace mister::cores {
@@ -19,6 +20,7 @@ public:
     virtual ~ICheatSink() = default;
 
     [[nodiscard]] virtual Ex<void> apply(
+        proto::link::Wire& wire,
         std::span<const std::uint8_t> table,
         CheatUnit unit,
         proto::link::CheatFeed& feed

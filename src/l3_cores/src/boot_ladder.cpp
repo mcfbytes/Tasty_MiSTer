@@ -9,11 +9,13 @@
 #include <variant>
 
 #include "cores/file_tx.h"
+#include "cores/former_save.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
 #include "svc/file.h"
+#include "svc/games_home.h"
 
 namespace mister::cores {
 namespace {
@@ -70,6 +72,7 @@ std::string strip_disc_word(std::string path, std::span<const std::string_view> 
 
 BootLadder::BootLadder(const CoreProfile& profile, const LadderContext& ctx)
     : profile_(profile),
+      folders_(ctx.folders.or_of(profile)),
       vfs_(ctx.vfs),
       card_(ctx.vfs),
       host_(ctx.host),
@@ -167,18 +170,9 @@ os::RawMonotonicClock::time_point BootLadder::now() const {
 std::optional<std::string> BootLadder::resolve_row(const BootAsset& row) const {
     std::string cand;
     switch (row.anchor) {
-        case AssetAnchor::Search: {
-            std::string rel;
-            if (!row.subdir.empty()) {
-                rel.assign(row.subdir);
-                rel += '/';
-            }
-            rel.append(row.name);
-            const svc::SearchPolicy policy{row.where, true};
-            auto r = vfs_.resolve(rel, policy);
-            if (!r)
-                return std::nullopt;
-            return *r;
+        case AssetAnchor::CoreHome: {
+            const std::string_view home = row.subdir.empty() ? folders_.home.view() : row.subdir;
+            return vfs_.find_in({.dir = svc::find_games_dir(home, vfs_), .name = row.name});
         }
         case AssetAnchor::ImageDir:
 
@@ -198,8 +192,6 @@ std::optional<std::string> BootLadder::resolve_row(const BootAsset& row) const {
             cand += '/';
             cand.append(row.name);
             return cand;
-        case AssetAnchor::CoreHome:
-            return std::nullopt;
     }
     return std::nullopt;
 }
@@ -267,37 +259,32 @@ bool BootLadder::group_gates(BootGroup group) const {
     return false;
 }
 
-Ex<std::string> BootLadder::save_root_() {
-    std::string root = svc::card_rel({svc::kSavesDir, profile_.name});
-    if (auto r = card_.ensure_dir(root); !r)
+Ex<std::string> BootLadder::save_in_folder_(
+    std::string_view leaf,
+    std::span<const std::string_view> disc_words
+) {
+    const std::string_view folder = folders_.save.view();
+    if (auto r = card_.ensure_dir(svc::card_rel({svc::kSavesDir, folder})); !r)
         return std::unexpected(r.error());
-    return root;
+    const auto spelt = [&](std::string_view in) {
+        return strip_disc_word(svc::card_rel({svc::kSavesDir, in, leaf}), disc_words);
+    };
+    SavePlaces at{.stock = spelt(folder), .former = {}};
+    if (!folders_.former.empty())
+        at.former = spelt(folders_.former.view());
+    return save_to_mount(std::move(at), vfs_, card_);
 }
 
 Ex<std::string> BootLadder::save_path_for(std::string_view image) {
-    auto root = save_root_();
-    if (!root)
-        return std::unexpected(root.error());
-    std::string path = *root;
-    path += '/';
-    path.append(infra::stem(image));
-    path += ".sav";
     const std::optional<SaveMountPolicy>& save = profile_.staging.save;
-    return strip_disc_word(
-        std::move(path),
+    return save_in_folder_(
+        std::string(infra::stem(image)) + ".sav",
         save ? save->disc_words : std::span<const std::string_view>{}
     );
 }
 
 Ex<std::string> BootLadder::dir_save_path_for(std::string_view dir) {
-    auto root = save_root_();
-    if (!root)
-        return std::unexpected(root.error());
-    std::string path = *root;
-    path += '/';
-    path.append(infra::basename(dir));
-    path += ".sav";
-    return path;
+    return save_in_folder_(std::string(infra::basename(dir)) + ".sav", {});
 }
 
 Ex<void> BootLadder::resolve_save_() {

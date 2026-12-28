@@ -29,7 +29,7 @@ bool InputEpoll::evict(int fd) noexcept {
     return true;
 }
 
-Ex<void> InputEpoll::watch(const xthread::ParkFds& fds) noexcept {
+Ex<void> InputEpoll::watch(const xthread::SeatParkFds<SeatTag::Input>& fds) noexcept {
     const int fd[2] = {fds.stop_fd(), fds.wake().fd()};
     for (const int f : fd) {
         if (f < 0)

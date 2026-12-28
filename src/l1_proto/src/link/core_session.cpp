@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "infra/prelude.h"
 #include "proto/link/core_session.h"
+#include "proto/link/link_line.h"
 #include "proto/link/spi_frame.h"
+#include "proto/link/wire.h"
 #include "proto/uio_opcodes.h"
 
 #include <array>
@@ -77,22 +79,31 @@ Ex<void> CoreSession::gate_(CoreSession::SessionStep step) {
     return refused_();
 }
 
-Ex<void> CoreSession::fail(Error e) {
-    abandon_configure();
+Ex<void> CoreSession::fail(Wire& wire, Error e) {
+    abandon_configure(wire);
     (void)advance(SessionStep::Fatal);
     return std::unexpected(e);
 }
 
-Ex<CoreType> CoreSession::accept_identity(const Ex<hal::CoreTypeByte>& id) {
+void CoreSession::memsz_at_(Wire& wire, MemSizePost at) noexcept {
+    memsz_post_ = at;
+    if (at == MemSizePost::None) {
+        wire.line().settled(LinkLine::Word::MemorySize);
+    } else {
+        wire.line().hold(LinkLine::Word::MemorySize);
+    }
+}
+
+Ex<CoreType> CoreSession::accept_identity(Wire& wire, const Ex<hal::CoreTypeByte>& id) {
 
     if (const auto g = gate_(SessionStep::Identity); !g) {
         const Error e = g.error();
-        (void)fail(e);
+        (void)fail(wire, e);
         return std::unexpected(e);
     }
 
     if (!id) {
-        (void)fail(id.error());
+        (void)fail(wire, id.error());
         return std::unexpected(id.error());
     }
 
@@ -111,59 +122,59 @@ Ex<CoreType> CoreSession::accept_identity(const Ex<hal::CoreTypeByte>& id) {
     return type_;
 }
 
-Ex<void> CoreSession::set_memory_size(MemSizeCookie cookie) {
+Ex<void> CoreSession::set_memory_size(Wire& wire, MemSizeCookie cookie) {
     if (memsz_post_ != MemSizePost::None)
-        return fail(Error{Errc::would_block, ERR_SITE(), 0});
+        return fail(wire, Error{Errc::would_block, ERR_SITE(), 0});
     if (const auto g = gate_(SessionStep::MemorySize); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
 
     if (type_ != CoreType::EightBit) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 1});
+        return fail(wire, Error{Errc::negotiation, ERR_SITE(), 1});
     }
 
-    link_->select(hal::ChipSelect::Io);
-    auto op = link_->transfer_or_post(word(UioOp::SetMemSz));
+    wire.port().select(hal::ChipSelect::Io);
+    auto op = wire.port().transfer_or_post(word(UioOp::SetMemSz));
     if (!op) {
-        link_->deselect();
-        return fail(op.error());
+        wire.port().deselect();
+        return fail(wire, op.error());
     }
     if (!*op) {
-        memsz_post_ = MemSizePost::Opcode;
+        memsz_at_(wire, MemSizePost::Opcode);
         return {};
     }
 
-    auto data = link_->transfer_or_post(cookie.word());
+    auto data = wire.port().transfer_or_post(cookie.word());
     if (!data) {
-        link_->deselect();
-        return fail(data.error());
+        wire.port().deselect();
+        return fail(wire, data.error());
     }
     if (!*data) {
-        memsz_post_ = MemSizePost::Cookie;
+        memsz_at_(wire, MemSizePost::Cookie);
         return {};
     }
-    link_->deselect();
+    wire.port().deselect();
     if (const auto a = advance(SessionStep::MemorySize); !a)
-        return fail(a.error());
+        return fail(wire, a.error());
     return {};
 }
 
-void CoreSession::abandon_configure() noexcept {
+void CoreSession::abandon_configure(Wire& wire) noexcept {
     if (memsz_post_ == MemSizePost::None)
         return;
-    memsz_post_ = MemSizePost::None;
-    link_->abandon_post();
-    link_->deselect();
+    memsz_at_(wire, MemSizePost::None);
+    wire.port().abandon_post();
+    wire.port().deselect();
 }
 
-Ex<bool> CoreSession::settle_configure() {
+Ex<bool> CoreSession::settle_configure(Wire& wire) {
     if (memsz_post_ == MemSizePost::None) {
         const Error e{Errc::negotiation, ERR_SITE(), 0};
-        (void)fail(e);
+        (void)fail(wire, e);
         return std::unexpected(e);
     }
-    auto done = link_->posted_done();
+    auto done = wire.port().posted_done();
     if (!done) {
-        (void)fail(done.error());
+        (void)fail(wire, done.error());
         return std::unexpected(done.error());
     }
 
@@ -171,79 +182,77 @@ Ex<bool> CoreSession::settle_configure() {
         return false;
 
     if (memsz_post_ == MemSizePost::Opcode) {
-        memsz_post_ = MemSizePost::None;
-        auto data = link_->transfer_or_post(cookie_.word());
+        memsz_at_(wire, MemSizePost::None);
+        auto data = wire.port().transfer_or_post(cookie_.word());
         if (!data) {
-            link_->deselect();
-            (void)fail(data.error());
+            wire.port().deselect();
+            (void)fail(wire, data.error());
             return std::unexpected(data.error());
         }
         if (!*data) {
-            memsz_post_ = MemSizePost::Cookie;
+            memsz_at_(wire, MemSizePost::Cookie);
             return false;
         }
     }
-    memsz_post_ = MemSizePost::None;
-    link_->deselect();
+    memsz_at_(wire, MemSizePost::None);
+    wire.port().deselect();
     if (const auto a = advance(SessionStep::MemorySize); !a) {
-        (void)fail(a.error());
+        (void)fail(wire, a.error());
         return std::unexpected(a.error());
     }
-    if (auto r = assert_reset(); !r)
+    if (auto r = assert_reset(wire); !r)
         return std::unexpected(r.error());
     return true;
 }
 
-Ex<void> CoreSession::flush_status() {
+Ex<void> CoreSession::flush_status(Wire& wire) {
     if (suppress_status_wire_)
         return {};
-    if (frames_ && frames_->off_link())
-        return status_.flush(frames_->frame());
-    SpiFrame frame{*link_};
-    return status_.flush(frame);
+    SpiFrame own{wire.port()};
+    return status_.flush(wire, frames_ ? frames_->frame(own) : own);
 }
 
 void CoreSession::stage(const StatusEdit& edit) noexcept {
     status_.write(edit);
 }
 
-Ex<void> CoreSession::apply(const StatusEdit& edit) {
+Ex<void> CoreSession::apply(Wire& wire, const StatusEdit& edit) {
     status_.write(edit);
-    return flush_status();
+    return flush_status(wire);
 }
 
-void CoreSession::post(const StatusEdit& edit) noexcept {
-    if (!apply(edit))
+void CoreSession::post(Wire& wire, const StatusEdit& edit) noexcept {
+    if (!apply(wire, edit))
         deferred_bursts_.add();
 }
 
-Ex<void> CoreSession::pulse(StatusBit bit) {
-    if (auto r = apply(StatusEdit::bit(bit, true)); !r)
+Ex<void> CoreSession::pulse(Wire& wire, StatusBit bit) {
+    if (auto r = apply(wire, StatusEdit::bit(bit, true)); !r)
         return r;
-    return apply(StatusEdit::bit(bit, false));
+    return apply(wire, StatusEdit::bit(bit, false));
 }
 
-Ex<void> CoreSession::adopt_from_core(const StatusWord& core) {
+Ex<void> CoreSession::adopt_from_core(Wire& wire, const StatusWord& core) {
 
     const StatusWord echo = StatusEdit::bit(kResetBit, false).over(core);
     status_.adopt(echo);
-    return flush_status();
+    return flush_status(wire);
 }
 
-Ex<void> CoreSession::flush_owed() {
+Ex<void> CoreSession::flush_owed(Wire& wire) {
     if (!status_.dirty())
         return {};
-    return flush_status();
+    return flush_status(wire);
 }
 
-Ex<void> CoreSession::assert_reset() {
+Ex<void> CoreSession::assert_reset(Wire& wire) {
 
     if (const auto g = gate_(SessionStep::ResetAssert); !g)
-        return fail(g.error());
-    if (auto r = apply(StatusEdit::bit(kResetBit, true)); !r)
-        return fail(r.error());
+        return fail(wire, g.error());
+    if (auto r = apply(wire, StatusEdit::bit(kResetBit, true)); !r)
+        return fail(wire, r.error());
     if (const auto a = advance(SessionStep::ResetAssert); !a)
-        return fail(a.error());
+        return fail(wire, a.error());
     return {};
 }
 
@@ -253,99 +262,108 @@ bool CoreSession::conf_str_window_open() const noexcept {
     return can_advance_(SessionStep::ConfStrWindow);
 }
 
-Ex<void> CoreSession::accept_conf_str(const Ex<std::span<const std::uint8_t>>& body) {
+Ex<void> CoreSession::accept_conf_str(Wire& wire, const Ex<std::span<const std::uint8_t>>& body) {
 
     if (const auto g = gate_(SessionStep::ConfStr); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
     if (!body)
-        return fail(body.error());
+        return fail(wire, body.error());
     if (const auto a = advance(SessionStep::ConfStr); !a)
-        return fail(a.error());
+        return fail(wire, a.error());
     return {};
 }
 
-Ex<void> CoreSession::load_saved_config() {
+Ex<void> CoreSession::load_saved_config(Wire& wire) {
 
     if (const auto g = gate_(SessionStep::SavedConfig); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
 
     if (type_ != CoreType::EightBit) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 1});
+        return fail(wire, Error{Errc::negotiation, ERR_SITE(), 1});
     }
 
-    if (auto r = apply(StatusEdit::bit(kResetBit, true)); !r)
-        return fail(r.error());
+    if (auto r = apply(wire, StatusEdit::bit(kResetBit, true)); !r)
+        return fail(wire, r.error());
     return {};
 }
 
-Ex<void> CoreSession::send_rtc_image(const RtcImage& image) {
+Ex<void> CoreSession::send_rtc_image(Wire& wire, const RtcImage& image) {
 
     if (const auto g = gate_(SessionStep::RtcImage); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
     if (type_ != CoreType::EightBit) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 1});
+        return fail(wire, Error{Errc::negotiation, ERR_SITE(), 1});
     }
 
-    if (frames_ && frames_->off_link())
-        return send_rtc_frames_(frames_->frame(), image);
-    SpiFrame frame{*link_};
-    return send_rtc_frames_(frame, image);
+    SpiFrame own{wire.port()};
+    return send_rtc_frames_(wire, frames_ ? frames_->frame(own) : own, image);
 }
 
-Ex<void> CoreSession::send_rtc_frames_(ILinkFrame& frame, const RtcImage& image) {
+Ex<void> CoreSession::send_rtc_frames_(Wire& wire, ILinkFrame& frame, const RtcImage& image) {
     if (auto r = frame.begin(UioOp::Rtc); !r)
-        return fail(r.error());
+        return fail(wire, r.error());
     for (const hal::LinkWord w : image.rtc_words()) {
         if (auto r = frame.word(w); !r)
-            return fail(r.error());
+            return fail(wire, r.error());
     }
     if (auto r = frame.end(); !r)
-        return fail(r.error());
+        return fail(wire, r.error());
 
     if (auto r = frame.begin(UioOp::Timestamp); !r)
-        return fail(r.error());
+        return fail(wire, r.error());
     for (const hal::LinkWord w : image.stamp_words()) {
         if (auto r = frame.word(w); !r)
-            return fail(r.error());
+            return fail(wire, r.error());
     }
     if (auto r = frame.end(); !r)
-        return fail(r.error());
+        return fail(wire, r.error());
     return {};
 }
 
-Ex<void> CoreSession::release_reset() {
+Ex<void> CoreSession::release_reset(Wire& wire) {
     if (const auto g = gate_(SessionStep::ReleaseReset); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
 
     if (type_ == CoreType::Unknown) {
-        return fail(Error{Errc::negotiation, ERR_SITE(), 1});
+        return fail(wire, Error{Errc::negotiation, ERR_SITE(), 1});
     }
     stage(StatusEdit::bit(kResetBit, false));
 
     if (type_ == CoreType::EightBit) {
-        if (auto r = flush_status(); !r) {
+        if (auto r = flush_status(wire); !r) {
 
             stage(StatusEdit::bit(kResetBit, true));
-            return fail(r.error());
+            return fail(wire, r.error());
         }
     }
     if (const auto a = advance(SessionStep::ReleaseReset); !a)
-        return fail(a.error());
+        return fail(wire, a.error());
     return {};
 }
 
-Ex<void> CoreSession::configure_after_identity() {
+Ex<void> CoreSession::run_held(Wire& wire) {
+    if (const auto g = gate_(SessionStep::ReleaseReset); !g)
+        return fail(wire, g.error());
+
+    if (type_ != CoreType::EightBit)
+        return fail(wire, Error{Errc::negotiation, ERR_SITE(), 1});
+    if (const auto a = advance(SessionStep::ReleaseReset); !a)
+        return fail(wire, a.error());
+    return {};
+}
+
+Ex<void> CoreSession::configure_after_identity(Wire& wire) {
     if (const auto g = gate_(SessionStep::MemorySize); !g)
-        return fail(g.error());
+        return fail(wire, g.error());
 
     if (type_ != CoreType::EightBit)
         return {};
-    if (auto r = set_memory_size(cookie_); !r)
+    if (auto r = set_memory_size(wire, cookie_); !r)
         return r;
 
     if (memsz_post_ != MemSizePost::None)
         return {};
-    return assert_reset();
+    return assert_reset(wire);
 }
 
 bool CoreSession::negotiating() const noexcept {

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/mount_queue.h"
 
+#include <algorithm>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "app/negotiated_core.h"
 #include "app/owner_ladder.h"
@@ -9,8 +13,11 @@
 #include "app/save_ref.h"
 #include "cores/core_profile.h"
 #include "infra/message_sum.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/conf_str.h"
+#include "svc/gcr_caps.h"
+#include "svc/mounted_caps.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
@@ -75,6 +82,10 @@ void MountQueue::arm_mount(Host& host, const MountAsk& ask) {
         arm_ladder_(host, ask, *row);
         return;
     }
+    if (role == cores::SlotRole::Servant) {
+        arm_servant_mount_(host, ask);
+        return;
+    }
     const cores::CoreProfile& p = negotiated_.loaded_profile();
     const bool serviced = cores::mounts_via_slot_service(p.slots, ask.index);
     if (cores::slot_service_serves(cores::role_of(p, ask.index)) || serviced) {
@@ -83,7 +94,8 @@ void MountQueue::arm_mount(Host& host, const MountAsk& ask) {
         const bool framed = sp.save && sp.save->bracket && sp.save->slot == ask.index;
         MountAsk routed = ask;
         if (!framed && !routed.index_word && ask.servant == MountAsk::Servant::None)
-            routed.index_word = pick_index_word_(ask.index, ask.path.view());
+            routed.index_word = ask.shown_word ? ask.shown_word
+                                               : pick_index_word_(ask.index, ask.path.view());
         save_mount_.emplace(
             SaveMount{
                 .ask = routed,
@@ -109,12 +121,12 @@ std::optional<proto::FioIndexByte> MountQueue::pick_index_word_(
             row = &e;
     if (row == nullptr)
         return std::nullopt;
-    const proto::IoIndex entry{static_cast<std::uint8_t>(row->selentry + 1)};
-    return proto::WideIoIndex::of(entry, proto::ext_subindex(path, row->ext)).fio_byte();
+    const MenuEntry entry{static_cast<std::uint8_t>(row->selentry + 1)};
+    return entry.word(proto::ext_subindex(path, row->ext));
 }
 
 void MountQueue::arm_ladder_(Host& host, const MountAsk& ask, const cores::CoreFactory& row) {
-    if (!ladder_.arm(ask, row, host.ladder_host())) {
+    if (!ladder_.arm(ask, row, host.ladder_host(), negotiated_.folders())) {
         publish_refusal_(ask.which, Errc::core_load, ask.tag);
         tally_.mounts_refused.add();
         return;
@@ -122,6 +134,17 @@ void MountQueue::arm_ladder_(Host& host, const MountAsk& ask, const cores::CoreF
     tally_.mounts_armed.add();
     if (ask.servant == MountAsk::Servant::None)
         host.mount_settled(ask, !ask.path.empty());
+}
+
+void MountQueue::arm_servant_mount_(Host& host, const MountAsk& ask) {
+    if (!host.mount_on_servant(ask)) {
+        tally_.mounts_refused.add();
+        publish_refusal_(ask.which, Errc::core_load, ask.tag);
+        return;
+    }
+    tally_.mounts_armed.add();
+    publish_done_(ask.which, ask.tag);
+    host.mount_settled(ask, !ask.path.empty());
 }
 
 void MountQueue::arm_plain_mount_(Host& host, const MountAsk& ask) {
@@ -168,7 +191,8 @@ void MountQueue::step_save_mount(Host& host) {
         return;
     SaveMount& m = *save_mount_;
 
-    if (m.step != SaveMount::Step::Mirror && m.due.expired(clock_)) {
+    const bool bounded = m.step != SaveMount::Step::Mirror && m.step != SaveMount::Step::SaveStates;
+    if (bounded && m.due.expired(clock_)) {
         on_timeout_(host, slot);
         return;
     }
@@ -187,6 +211,8 @@ void MountQueue::step_save_mount(Host& host) {
             return;
         case SaveMount::Step::Mirror:
             advance_mirror_();
+            return;
+        case SaveMount::Step::SaveStates:
             return;
         case SaveMount::Step::Announce:
         case SaveMount::Step::ClassHalf:
@@ -213,8 +239,17 @@ bool MountQueue::on_known_(Host& host, proto::SlotIndex slot) {
         if (m.ask.path.view().empty()) {
             m.step = SaveMount::Step::ClassHalf;
         } else {
-            begin_mirror_(m);
+            m.caps_word = caps_word_(m);
+
+            if (!order_savestates_(host, m))
+                begin_mirror_(m);
         }
+    }
+    if (m.step == SaveMount::Step::SaveStates) {
+        if (!savestates_home_(host, m))
+            return false;
+        m.due = os::Deadline::in(clock_, kSaveMountBound);
+        begin_mirror_(m);
     }
     if (m.step == SaveMount::Step::Announce) {
         if (m.then_load)
@@ -266,14 +301,15 @@ bool MountQueue::announce_(Host& host, proto::SlotIndex slot) {
     const auto id = host.ladder_host().intern_path(m.ask.path.view(), m.bytes);
     if (!id)
         return false;
+    const std::optional<proto::WideIoIndex> word = m.index_word();
     return host.ladder_host().order(
         proto::LinkOp::BindSlot{
             .slot = slot,
             .bind = proto::LinkOp::SlotBind::Mount,
             .bracketed = m.bracketed,
+            .sends_index = word.has_value(),
             .path = *id,
-            .sends_index = m.ask.index_word.has_value(),
-            .index_word = m.ask.index_word.value_or(proto::FioIndexByte{})
+            .index_word = word.value_or(proto::WideIoIndex{})
         }
     );
 }
@@ -319,13 +355,14 @@ void MountQueue::advance_unmount_(Host& host, proto::SlotIndex slot) {
     if (!save_mount_)
         return;
     SaveMount& m = *save_mount_;
+    const std::optional<proto::WideIoIndex> word = m.index_word();
     if (!host.ladder_host().order(
             proto::LinkOp::BindSlot{
                 .slot = slot,
                 .bind = proto::LinkOp::SlotBind::Unmount,
                 .bracketed = m.bracketed,
-                .sends_index = m.ask.index_word.has_value(),
-                .index_word = m.ask.index_word.value_or(proto::FioIndexByte{})
+                .sends_index = word.has_value(),
+                .index_word = word.value_or(proto::WideIoIndex{})
             }
         ))
         return;
@@ -354,16 +391,66 @@ void MountQueue::advance_attach_(Host& host, proto::SlotIndex slot) {
 
     (void)refusal_reader_.take_if_changed(refusals_);
 
+    const bool creates = m.bracketed || m.then_load || m.ask.servant == MountAsk::Servant::Save;
     if (!host.ladder_host().order(
-            proto::LinkOp::AttachSave{
-                .slot = slot,
-                .manual = !m.bracketed && !m.then_load,
-                .path = *id,
-                .act = g
-            }
+            proto::LinkOp::AttachSave{.slot = slot, .manual = !creates, .path = *id, .act = g}
         ))
         return;
     m.gen = g;
+}
+
+std::optional<proto::WideIoIndex> MountQueue::caps_word_(const SaveMount& m) {
+    const cores::CoreProfile& named = negotiated_.named_profile();
+    const proto::IoIndex index = m.ask.index;
+    if (m.bytes.empty()
+        || cores::mount_index_form_of(named.slots, index) != cores::MountIndexForm::ImageCaps)
+        return std::nullopt;
+    const Ex<svc::GcrCaps> caps = svc::mounted_caps(
+        vfs_,
+        m.ask.path.view(),
+        cores::disk_formats_of(named, index)
+    );
+    if (!caps) {
+        tally_.caps_unread.add();
+        return std::nullopt;
+    }
+    return caps->mount_word(index);
+}
+
+bool MountQueue::order_savestates_(Host& host, SaveMount& m) {
+    const std::span<const proto::IoIndex> media = negotiated_.loaded_profile().savestate_media;
+    if (m.bytes.empty() || m.then_load || !std::ranges::contains(media, m.ask.index))
+        return false;
+    const proto::ActKey gen = host.ladder_host().next_act();
+    if (!host.ladder_host().order_savestates(savestate_name_(m), gen))
+        return false;
+    m.savestate_gen = gen;
+    m.due = os::Deadline::in(clock_, cores::kSaveStateHoldBound);
+    m.step = SaveMount::Step::SaveStates;
+    return true;
+}
+
+std::string_view MountQueue::savestate_name_(const SaveMount& m) const {
+    for (const proto::IoIndex index : negotiated_.loaded_profile().savestate_media) {
+        std::string_view path;
+        if (index == m.ask.index) {
+            path = m.ask.path.view();
+        } else if (const auto held = mounted_.find(index.block_slot()); held && held->opened) {
+            path = held->path.view();
+        }
+        if (!infra::extension(path).empty())
+            return path;
+    }
+    return negotiated_.core_name().view();
+}
+
+bool MountQueue::savestates_home_(Host& host, const SaveMount& m) {
+    if (host.ladder_host().savestates_answered().at_or_past(m.savestate_gen))
+        return true;
+    if (!m.due.expired(clock_))
+        return false;
+    owner_tally_.savestate_hold_expiries.add();
+    return true;
 }
 
 void MountQueue::begin_mirror_(SaveMount& m) {
@@ -427,7 +514,9 @@ void MountQueue::finish_save_mount_(Host& host, bool ok, bool quiet) {
         if (ok)
             announced_ = announced_.with(slot);
     } else if (const auto held = mounted_.find(slot)) {
-        *held = ok && !refused ? save_mount_->ask.path : PathText{};
+        *held = ok && !refused
+            ? SlotImage{.path = save_mount_->ask.path, .opened = !save_mount_->bytes.empty()}
+            : SlotImage{};
     }
 
     const std::optional<MountAsk> settled = servant || save_mount_->then_load
@@ -511,6 +600,9 @@ void MountQueue::arm_start_mount_(Host& host, const MountAsk& ask) {
     }
     switch (cores::role_of(profile, ask.index)) {
         case cores::SlotRole::Disc:
+            tally_.remembered_mounts_skipped.add();
+            return;
+        case cores::SlotRole::Servant:
             tally_.remembered_mounts_skipped.add();
             return;
         case cores::SlotRole::Save:
@@ -623,6 +715,7 @@ void MountQueue::arm_boot_image_(const MountAsk& ask) {
         case cores::SlotRole::Disc:
         case cores::SlotRole::Image:
         case cores::SlotRole::Ladder:
+        case cores::SlotRole::Servant:
             tally_.boot_images_skipped.add();
             return;
     }

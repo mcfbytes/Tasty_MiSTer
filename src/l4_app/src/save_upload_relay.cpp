@@ -8,6 +8,7 @@
 
 #include "infra/message_sum.h"
 #include "infra/span_cut.h"
+#include "proto/link/wire.h"
 
 namespace mister::app {
 
@@ -36,10 +37,16 @@ bool SaveUploadRelay::order(
     if (!shape.lead.empty())
         std::memcpy(rt_.order.lead.data(), shape.lead.data(), shape.lead.size());
     rt_.order.owed = true;
+    if (!rt_.pull_out)
+        rt_.unopened = {};
     return true;
 }
 
-void SaveUploadRelay::service_rt(proto::FioWordCount budget_words, bool fio_free) noexcept {
+void SaveUploadRelay::service_rt(
+    proto::link::Wire& wire,
+    proto::FioWordCount budget_words,
+    bool fio_free
+) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
 
     const proto::FioWordCount left = infra::affine::saturating_sub(
@@ -49,14 +56,24 @@ void SaveUploadRelay::service_rt(proto::FioWordCount budget_words, bool fio_free
     const bool may_act = left >= kMaxRoundWords && (rt_.open.has_value() || fio_free);
     if (rt_.pull_out && may_act) {
         if (Loan l = chan_.reap()) {
-            rt_.unanswered = 0;
-            land_(std::move(l));
-        } else if (rt_.open && ++rt_.unanswered >= kActLivenessRounds) {
+            rt_.unanswered = {};
+            rt_.unopened = {};
+            land_(wire, std::move(l));
+        } else if (rt_.open) {
+            rt_.unanswered.add();
+            if (rt_.unanswered.reached(kActLivenessRounds)) {
 
-            rt_.liveness_drops.add();
-            rt_.order.owed = false;
-            cut_();
+                rt_.liveness_drops.add();
+                rt_.order.owed = false;
+                cut_(wire);
+            }
         }
+    }
+
+    if (may_act && !rt_.open && window_owed()) {
+        rt_.unopened.add();
+        if (rt_.unopened.reached(kOpenBoundRounds))
+            rt_.liveness_drops.add();
     }
     if (rt_.pull_out)
         return;
@@ -64,13 +81,13 @@ void SaveUploadRelay::service_rt(proto::FioWordCount budget_words, bool fio_free
     while (Loan l = chan_.reap())
         rt_.stale.add();
     if (rt_.order.owed)
-        start_();
+        start_(wire.port().width());
 }
 
-void SaveUploadRelay::forget() noexcept {
+void SaveUploadRelay::forget(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
     rt_.stamp = rt_.stamp.next_core();
-    cut_();
+    cut_(wire);
     rt_.order.owed = false;
 
     while (Loan l = chan_.reap())
@@ -91,41 +108,44 @@ proto::FioWordCount SaveUploadRelay::take_round_words() noexcept {
     return rt_.round_words.take();
 }
 
-void SaveUploadRelay::yield_to_reset() noexcept {
+void SaveUploadRelay::yield_to_reset(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
     rt_.order.owed = false;
     if (!rt_.pull_out)
         return;
-    cut_();
+    cut_(wire);
 }
 
-void SaveUploadRelay::cut_() noexcept {
-    rt_.unanswered = 0;
-    if (rt_.open) {
-        rt_.open.reset();
-        rt_.round_words.charge(kCutWords);
-    }
+void SaveUploadRelay::cut_(proto::link::Wire& wire) noexcept {
+    rt_.unanswered = {};
+    close_window_(wire);
     if (!rt_.pull_out)
         return;
     rt_.pull_out = false;
     rt_.stamp = rt_.stamp.next_epoch();
 }
 
-void SaveUploadRelay::end_pull_() noexcept {
-    rt_.unanswered = 0;
-    if (rt_.open) {
-        rt_.open.reset();
-        rt_.round_words.charge(kCutWords);
-    }
+void SaveUploadRelay::end_pull_(proto::link::Wire& wire) noexcept {
+    rt_.unanswered = {};
+    close_window_(wire);
     rt_.pull_out = false;
 }
 
-void SaveUploadRelay::start_() noexcept {
+void SaveUploadRelay::close_window_(proto::link::Wire& wire) noexcept {
+    if (!rt_.open)
+        return;
+    (void)rt_.open->end(wire.port());
+    rt_.open.reset();
+    wire.line().release(proto::link::LinkLine::Window::Upload);
+    rt_.round_words.charge(kCutWords);
+}
+
+void SaveUploadRelay::start_(hal::Width width) noexcept {
     Loan l = chan_.acquire();
     if (!l)
         return;
     rt_.stamp = rt_.stamp.next_epoch();
-    rt_.width = link_.width();
+    rt_.width = width;
     const Ask::Start s = Ask::Start::of(rt_.order.image, rt_.width);
     l->ask = infra::make<Ask>(s, head_());
     l->act = {};
@@ -139,11 +159,13 @@ void SaveUploadRelay::start_() noexcept {
         std::memcpy(l->bytes.data(), lead.data(), lead.size());
     rt_.order.owed = false;
     rt_.pull_out = true;
+    rt_.closed = false;
+    rt_.unopened = {};
     rt_.started.add();
     chan_.send(std::move(l));
 }
 
-void SaveUploadRelay::land_(Loan&& l) noexcept {
+void SaveUploadRelay::land_(proto::link::Wire& wire, Loan&& l) noexcept {
     const RelayStamp h = l->ask.head;
     if (!h.matches(rt_.stamp)) {
         rt_.stale.add();
@@ -151,15 +173,15 @@ void SaveUploadRelay::land_(Loan&& l) noexcept {
     }
     if (!l.completed()) {
         rt_.stale.add();
-        cut_();
+        cut_(wire);
         return;
     }
-    infra::dispatch<infra::AllRouted>(l->act, *this, l);
+    infra::dispatch<infra::AllRouted>(l->act, *this, l, wire);
 }
 
-void SaveUploadRelay::on(const proto::SaveAct::Done& d, Loan&) noexcept {
+void SaveUploadRelay::on(const proto::SaveAct::Done& d, Loan&, proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
-    end_pull_();
+    end_pull_(wire);
     if (d.ok) {
         rt_.saved.add();
     } else {
@@ -167,58 +189,66 @@ void SaveUploadRelay::on(const proto::SaveAct::Done& d, Loan&) noexcept {
     }
 }
 
-void SaveUploadRelay::on(const proto::SaveAct::Open& o, Loan& l) noexcept {
+void SaveUploadRelay::on(const proto::SaveAct::Open& o, Loan& l, proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
-    if (rt_.open) {
-        refuse_();
+
+    if (rt_.open || !wire.line().claim(proto::link::LinkLine::Window::Upload)) {
+        refuse_(wire);
         return;
     }
-    auto s = proto::link::UploadSession::begin(link_, o.index);
+    auto s = proto::link::UploadSession::begin(wire.port(), o.index);
     rt_.round_words.charge(proto::save_act_words(o));
     if (!s) {
-        fault_();
+        wire.line().release(proto::link::LinkLine::Window::Upload);
+        fault_(wire);
         return;
     }
     rt_.open.emplace(std::move(*s));
     resume_(l);
 }
 
-void SaveUploadRelay::on(const proto::SaveAct::Read& r, Loan& l) noexcept {
+void SaveUploadRelay::on(const proto::SaveAct::Read& r, Loan& l, proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
     const proto::FioWordCount words = proto::save_act_words(r, rt_.width);
 
     if (!rt_.open || r.len == 0 || r.len > l->bytes.size() || words > kMaxRoundWords) {
-        refuse_();
+        refuse_(wire);
         return;
     }
-    const auto got = rt_.open->read(std::span<std::uint8_t>(l->bytes.data(), r.len));
+    const auto got = rt_.open->read(wire.port(), std::span<std::uint8_t>(l->bytes.data(), r.len));
     rt_.round_words.charge(words);
     if (!got) {
-        fault_();
+        fault_(wire);
         return;
     }
     resume_(l);
 }
 
-void SaveUploadRelay::on(const proto::SaveAct::Close& c, Loan& l) noexcept {
+void SaveUploadRelay::on(
+    const proto::SaveAct::Close& c,
+    Loan& l,
+    proto::link::Wire& wire
+) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
     if (!rt_.open) {
-        refuse_();
+        refuse_(wire);
         return;
     }
-    const auto ended = rt_.open->end();
+    const auto ended = rt_.open->end(wire.port());
     rt_.open.reset();
+    wire.line().release(proto::link::LinkLine::Window::Upload);
     rt_.round_words.charge(proto::save_act_words(c));
     if (!ended) {
-        fault_();
+        fault_(wire);
         return;
     }
+    rt_.closed = true;
     resume_(l);
 }
 
-void SaveUploadRelay::misrouted(const proto::SaveAct&, Loan&) noexcept {
+void SaveUploadRelay::misrouted(const proto::SaveAct&, Loan&, proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
-    refuse_();
+    refuse_(wire);
 }
 
 void SaveUploadRelay::resume_(Loan& l) noexcept {
@@ -227,14 +257,14 @@ void SaveUploadRelay::resume_(Loan& l) noexcept {
     chan_.send(std::move(l));
 }
 
-void SaveUploadRelay::refuse_() noexcept {
+void SaveUploadRelay::refuse_(proto::link::Wire& wire) noexcept {
     rt_.refused.add();
-    cut_();
+    cut_(wire);
 }
 
-void SaveUploadRelay::fault_() noexcept {
+void SaveUploadRelay::fault_(proto::link::Wire& wire) noexcept {
     rt_.wire_faults.add();
-    cut_();
+    cut_(wire);
 }
 
 void SaveUploadRelay::serve() noexcept {

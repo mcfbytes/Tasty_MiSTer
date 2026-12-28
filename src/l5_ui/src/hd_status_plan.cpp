@@ -13,7 +13,7 @@
 #include "infra/opt_ref.h"
 #include "os/mount_row.h"
 #include "os/time_facts.h"
-#include "proto/conf_str.h"
+#include "proto/item_table.h"
 #include "ui/connect_port.h"
 #include "ui/controller_port.h"
 #include "ui/connect_text.h"

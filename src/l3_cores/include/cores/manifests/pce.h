@@ -109,18 +109,15 @@ inline constexpr auto kPceCdSignatures = std::to_array<SignatureRow>({
 inline constexpr auto kPceCdBootAssets = std::to_array<BootAsset>({
 
     {.name = "cd_bios.rom",
-     .where = {},
      .optional = true,
      .anchor = AssetAnchor::ImageDir,
-     .subdir = {},
      .dest = WideIoIndex{0},
      .group = BootGroup::First,
      .group_required = false},
 
     {.name = "cd_bios.rom",
-     .where = kCoreHomeDir,
      .optional = true,
-     .anchor = AssetAnchor::Search,
+     .anchor = AssetAnchor::CoreHome,
      .subdir = "TGFX16-CD",
      .dest = WideIoIndex{0},
      .group = BootGroup::First,
@@ -148,10 +145,12 @@ inline constexpr StagingPolicy kPceCdStaging{
     .staged = true,
     .reset_pulse_us = 100'000,
     .disc_slot = disc_slot_of(kPceCdSlots),
-    .save = SaveMountPolicy{
-        .slot = IoIndex{0},
+    .save =
+        SaveMountPolicy{
+            .slot = IoIndex{0},
 
-    },
+        },
+    .rows_open_save = true,
 };
 
 inline constexpr CoreProfile kPceCd{

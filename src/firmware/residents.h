@@ -50,15 +50,15 @@ struct Residents {
 
     [[nodiscard]] std::optional<ProcessMain> make_process_main(
         const MainCx& cx,
-        xthread::ParkFds fds
+        xthread::SeatParkFds<SeatTag::Main> fds
     ) noexcept;
     [[nodiscard]] std::optional<DiagMain> make_diag_main(
         const MainCx& cx,
-        xthread::ParkFds fds
+        xthread::SeatParkFds<SeatTag::Diag> fds
     ) noexcept;
     [[nodiscard]] std::optional<UiMain> make_ui_main(
         const MainCx& cx,
-        xthread::ParkFds fds
+        xthread::SeatParkFds<SeatTag::Ui> fds
     ) noexcept;
 
     std::unique_ptr<SessionMode::Front> front;

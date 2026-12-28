@@ -16,12 +16,15 @@
 #include "app/addon_send.h"
 #include "app/boot_restore.h"
 #include "app/companion_walk.h"
+#include "app/content_owed.h"
 #include "app/content_request.h"
 #include "app/core_loading.h"
+#include "app/core_notice.h"
 #include "app/core_scope.h"
 #include "app/event.h"
 #include "app/file_tx_level.h"
 #include "app/file_tx_pieces.h"
+#include "app/input/held_keys_cell.h"
 #include "app/interned_file.h"
 #include "app/link_tx_channel.h"
 #include "app/ocram_lane_writer.h"
@@ -40,6 +43,8 @@
 #include "app/window_tally.h"
 #include "cores/core_window_decl.h"
 #include "cores/file_slot.h"
+#include "cores/load_plan.h"
+#include "cores/loader.h"
 #include "cores/loader_context.h"
 #include "cores/loader_memo.h"
 #include "cores/tas/ram_image_recipe.h"
@@ -90,11 +95,6 @@ public:
         proto::FileOffset from{};
         ContentEdge edge = ContentEdge::Content;
         bool cut_on_hold = false;
-    };
-
-    struct Owed {
-        UiRequest::Kind which{};
-        CorrelationTag tag{};
     };
 
     struct Out {
@@ -154,8 +154,11 @@ public:
         const proto::StatusCell& status_cell;
         hal::FpgaAperture aperture;
         WindowTally& windows;
+        CoreNoticeCell& notices;
 
         infra::OptRef<const OcramLaneWriter> lane{};
+
+        infra::OptRef<const input::HeldKeysCell> held_keys{};
     };
 
     explicit ContentPick(const Wiring& w) noexcept;
@@ -199,7 +202,12 @@ public:
 
     [[nodiscard]] cores::LoaderContext loader_context_();
 
-    [[nodiscard]] Ex<std::unique_ptr<svc::IFile>> derive_(
+    struct Derived {
+        std::unique_ptr<svc::IFile> file;
+        std::optional<svc::Crc32> key{};
+    };
+
+    [[nodiscard]] Ex<Derived> derive_(
         const ContentRequest& req,
         std::unique_ptr<svc::IFile> raw,
         proto::FileSize size
@@ -234,13 +242,16 @@ public:
     void drop_watch() noexcept {
         TASTY_SEAT_BODY(ContentPick);
         watch_.reset();
+        last_served_ = false;
     }
+
+    [[nodiscard]] bool last_served() const noexcept { return last_served_; }
 
     [[nodiscard]] bool content_watched() const noexcept { return watch_.has_value(); }
 
-    [[nodiscard]] Owed& content_owed() noexcept { return content_owed_; }
+    [[nodiscard]] ContentOwed& content_owed() noexcept { return content_owed_; }
 
-    [[nodiscard]] const Owed& content_owed() const noexcept { return content_owed_; }
+    [[nodiscard]] const ContentOwed& content_owed() const noexcept { return content_owed_; }
 
     [[nodiscard]] std::optional<PickedLoad>& picked_load() noexcept { return picked_load_; }
 
@@ -272,6 +283,13 @@ private:
 
     [[nodiscard]] Armed arm_walk_(const ContentRequest& req, const cores::CoreFactory& row);
 
+    [[nodiscard]] Armed arm_swap_(
+        const ContentRequest& req,
+        std::unique_ptr<svc::IFile> file,
+        svc::FileSize size,
+        cores::SaveSwap swap
+    );
+
     [[nodiscard]] std::optional<Armed> arm_window_row_(
         const cores::TransferRow& row,
         std::unique_ptr<svc::IFile>& file,
@@ -291,6 +309,8 @@ private:
 
     [[nodiscard]] bool streams_files_() const;
 
+    [[nodiscard]] bool shift_held_() const;
+
     [[nodiscard]] bool no_mount_in_flight_() const noexcept;
     void publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept;
 
@@ -298,6 +318,8 @@ private:
     [[nodiscard]] After drop_content_(const ContentRequest& req) noexcept;
     [[nodiscard]] Armed fail_arm_(const ContentRequest& req, Errc why) noexcept;
     void publish_refusal_(const ContentRequest& req, Errc why) noexcept;
+
+    void inform_refusal_(const ContentRequest& req, cores::PlanRefusal refusal) noexcept;
 
     void forecast_(proto::FileSize size, CorrelationTag tag) noexcept;
 
@@ -316,10 +338,13 @@ private:
     const proto::StatusCell& status_cell_;
     const hal::FpgaAperture aperture_;
     WindowTally& windows_;
+    CoreNoticeCell& notices_;
     infra::OptRef<const OcramLaneWriter> lane_{};
-    Owed content_owed_{};
+    infra::OptRef<const input::HeldKeysCell> held_keys_{};
+    ContentOwed content_owed_{};
     std::optional<PickedLoad> picked_load_{};
     std::optional<ContentWatch> watch_{};
+    bool last_served_ = false;
 
     cores::LoaderMemo loader_memo_{};
 

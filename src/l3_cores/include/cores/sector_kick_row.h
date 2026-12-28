@@ -14,9 +14,9 @@ namespace detail {
 struct SectorKickRole {
     TASTY_SEAT_RESIDENT(RT);
 
-    void service(Core& c) const noexcept {
+    void service(Core& c, proto::link::Wire& wire) const noexcept {
         if (const auto r = c.sector_kick())
-            r->service_kick();
+            r->service_kick(wire);
     }
 };
 

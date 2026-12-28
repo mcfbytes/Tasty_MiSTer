@@ -7,7 +7,7 @@
 #include "infra/byte_view.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
-#include "movie_codec_detail.h"
+#include "movie_codec_rows.h"
 #include "svc/file.h"
 #include "svc/vfs.h"
 

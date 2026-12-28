@@ -32,8 +32,6 @@ public:
         const hal::ApertureNodeDecl& node,
         const char* fb_node
     ) noexcept;
-
-    [[nodiscard]] Ex<void> adopt(const hal::ApertureRegion& fb, hal::FpgaMemory mem) noexcept;
     [[nodiscard]] bool blit(app::OutputSize out) noexcept;
 
     [[nodiscard]] Ex<void> show(hal::IFbScanout& scanout, app::OutputSize out) noexcept;
@@ -44,6 +42,8 @@ public:
     [[nodiscard]] static std::uint32_t pixel(std::uint32_t x, std::uint32_t y) noexcept;
 
 private:
+    friend struct TastySplashTestAccess;
+
     std::optional<hal::FpgaMemory> fb_{};
     std::optional<hal::ApertureRegion> fb_region_{};
 };

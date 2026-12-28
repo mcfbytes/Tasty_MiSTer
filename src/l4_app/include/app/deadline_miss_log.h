@@ -30,7 +30,7 @@ private:
 
 static_assert(
     std::is_trivially_destructible_v<DeadlineMissLog>,
-    "a process static: no destructor runs at exit"
+    "it owns nothing: the lane it pushes to outlives it"
 );
 
 }

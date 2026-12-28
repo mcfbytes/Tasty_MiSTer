@@ -18,6 +18,8 @@ struct DosAttr {
 
     [[nodiscard]] constexpr bool has(DosAttr flag) const noexcept { return (v & flag.v) != 0; }
 
+    [[nodiscard]] constexpr bool within(DosAttr all) const noexcept { return (v & ~all.v) == 0; }
+
     constexpr void store(std::span<std::byte, 1> out) const noexcept { out[0] = std::byte{v}; }
 
     friend constexpr bool operator==(DosAttr, DosAttr) = default;

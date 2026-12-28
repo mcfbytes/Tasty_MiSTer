@@ -5,8 +5,6 @@
 #include <ctime>
 #include <variant>
 
-#include "cores/config_codec.h"
-#include "cores/config_stem.h"
 #include "cores/host_bit_row.h"
 #include "cores/x86/x86_bus_poll.h"
 #include "cores/x86/x86_sys_config.h"
@@ -14,7 +12,6 @@
 #include "os/local_time.h"
 #include "proto/link_op.h"
 #include "proto/uio_opcodes.h"
-#include "svc/card_dirs.h"
 #include "svc/file.h"
 #include "svc/read_bounded.h"
 #include "svc/vfs.h"
@@ -38,7 +35,7 @@ X86Ladder::X86Ladder(const CoreProfile& profile, const LadderContext& ctx, const
     switch (ctx.kind()) {
         case LadderContext::ArmKind::CoreStart:
 
-            reads_config_ = true;
+            config_.assign(std::get<LadderContext::CoreStartArm>(ctx.arm).config);
             whole_init_ = true;
             rung_ = Rung::Paths;
             break;
@@ -127,15 +124,10 @@ Ex<bool> X86Ladder::on_step() {
 }
 
 void X86Ladder::read_paths_() {
-    if (!reads_config_ || !profile_.config_codec)
+    if (config_.empty())
         return;
-    const IConfigCodec& codec = *profile_.config_codec;
-    const auto name = codec.file_name(ConfigStem{profile_.name}, kStartupSlot);
-    if (name.view().empty())
-        return;
-    const std::string rel = svc::card_rel({svc::kConfigDir, name.view()});
     std::array<std::byte, X86SysConfig::kBytes> img{};
-    if (auto f = vfs_.open(rel, svc::OpenMode::ReadWhole)) {
+    if (auto f = vfs_.open(config_, svc::OpenMode::ReadWhole)) {
         const auto read = svc::read_bounded(**f, img.size());
         if (read)
             std::copy_n(read->begin(), std::min(read->size(), img.size()), img.begin());
@@ -193,7 +185,9 @@ FloppyMedia X86Ladder::probe_(proto::DiskUnit drive, bool opened) {
     const proto::BlockCount blocks = size ? kFloppySector.blocks_in(*size) : proto::BlockCount{};
     FloppyMedia m = FloppyMedia::of(true, blocks);
 
-    m.writable = m.present && card_.open(path, svc::OpenMode::ReadWrite).has_value();
+    m.writable = m.present
+        && !vfs_.probe().write_protected(path)
+        && card_.open(path, svc::OpenMode::ReadWrite).has_value();
     return m;
 }
 

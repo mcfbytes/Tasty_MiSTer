@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -11,6 +12,7 @@
 #include "cores/ide/atapi_sense.h"
 #include "cores/ide/atapi_step.h"
 #include "cores/ide/atapi_volume.h"
+#include "cores/ide/ide_task_file.h"
 #include "infra/byte_count.h"
 #include "infra/run.h"
 #include "infra/seat.h"
@@ -35,8 +37,8 @@ public:
     static constexpr proto::Lba kCurrentPosition{0xFFFF'FFFF};
 
     struct Disc {
-        const svc::disc::Toc& toc;
-        svc::disc::IDiscReader& reader;
+        svc::disc::Toc toc{};
+        std::unique_ptr<svc::disc::IDiscReader> reader{};
     };
 
     struct Volumes {
@@ -54,6 +56,8 @@ public:
 
     void bus_reset() noexcept;
 
+    void restore_volume() noexcept;
+
     void begin_packet(infra::ByteCount limit) noexcept;
     [[nodiscard]] AtapiStep packet(const AtapiPacket& cmd) noexcept;
 
@@ -61,9 +65,7 @@ public:
 
     [[nodiscard]] AtapiStep data_out(std::span<const std::byte> parameters) noexcept;
 
-    [[nodiscard]] std::span<const std::byte> reply() const noexcept;
-
-    [[nodiscard]] std::span<const std::byte> reply_words() const noexcept;
+    [[nodiscard]] std::span<const std::byte> reply_words(PacketWords words) const noexcept;
 
     [[nodiscard]] bool playing() const noexcept { return play_.state == PlayState::Playing; }
 
@@ -72,6 +74,8 @@ public:
     [[nodiscard]] Volumes volumes() const noexcept { return volumes_; }
 
 private:
+    friend struct AtapiDriveTestAccess;
+
     enum class Load : std::uint8_t { Ready, Settling, SpinningUp, NoDisc };
 
     enum class PlayState : std::uint8_t { Stopped, Playing, Paused, Parked };

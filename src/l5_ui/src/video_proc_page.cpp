@@ -102,14 +102,14 @@ static_assert(one_source_each(kItems), "one source per item; Back alone carries 
     return kItems[infra::ordinal(item)];
 }
 
-[[nodiscard]] std::optional<Item> item_at_line(RowIndex line) noexcept {
+}
+
+std::optional<VideoProcPage::Item> VideoProcPage::item_at_line_(RowIndex line) noexcept {
     for (const ItemRow& r : kItems) {
         if (r.line == line)
             return r.kind;
     }
     return std::nullopt;
-}
-
 }
 
 void VideoProcPage::on_enter(PageContext& ctx) {
@@ -148,11 +148,6 @@ VideoProcPage::Order VideoProcPage::order_() const {
         o.count += kOneRow;
     }
     return o;
-}
-
-RowCount VideoProcPage::item_count() const {
-    TASTY_SEAT_BODY(VideoProcPage);
-    return order_().count;
 }
 
 std::optional<RowIndex> VideoProcPage::ordinal_of(Item item) const {
@@ -222,14 +217,8 @@ bool VideoProcPage::item_stippled_(Item item) const {
 
 std::string VideoProcPage::line_text(RowIndex line) const {
     TASTY_SEAT_BODY(VideoProcPage);
-    const std::optional<Item> item = item_at_line(line);
+    const std::optional<Item> item = item_at_line_(line);
     return item ? item_text_(*item) : std::string{};
-}
-
-bool VideoProcPage::line_stippled(RowIndex line) const {
-    TASTY_SEAT_BODY(VideoProcPage);
-    const std::optional<Item> item = item_at_line(line);
-    return item && item_stippled_(*item);
 }
 
 HdRow VideoProcPage::hd_row(RowIndex at) const {
@@ -310,7 +299,7 @@ bool VideoProcPage::walk(PageWalk& out) const {
         return osd_row_at(*line - first_row_);
     };
     const auto classic = [&](proto::OsdRow row, RowIndex line) {
-        const std::optional<Item> item = item_at_line(line);
+        const std::optional<Item> item = item_at_line_(line);
         return classic_row(
             row,
             line_text(line),
@@ -336,7 +325,7 @@ bool VideoProcPage::walk(PageWalk& out) const {
 
     for (const RowIndex at : ui::rows(rows)) {
         const RowIndex line = first_row_ + at.before();
-        const std::optional<Item> item = item_at_line(line);
+        const std::optional<Item> item = item_at_line_(line);
         if (item) {
             const std::optional<RowIndex> ordinal = ordinal_of(*item);
             if (ordinal && window.contains(*ordinal))

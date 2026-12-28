@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "infra/seat.h"
 #include "svc/dir_entry.h"
 #include "svc/file.h"
+#include "svc/file_facts.h"
 #include "svc/vfs.h"
 
 namespace mister::cores {
@@ -40,6 +42,12 @@ public:
     enum class Kind : std::uint8_t { Absent, File, Dir };
 
     [[nodiscard]] Kind kind(std::string_view guest_path) const;
+
+    [[nodiscard]] Ex<svc::FileFacts> facts(std::string_view guest_path) const;
+
+    [[nodiscard]] std::optional<svc::FileFacts> found(std::string_view guest_path) const;
+
+    [[nodiscard]] Ex<std::vector<std::string>> names(std::string_view guest_dir) const;
     [[nodiscard]] Ex<std::vector<svc::DirEntry>> list(std::string_view guest_dir) const;
     [[nodiscard]] Ex<std::chrono::sys_seconds> modified(std::string_view guest_path) const;
 
