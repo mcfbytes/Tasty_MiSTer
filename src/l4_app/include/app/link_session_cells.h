@@ -4,6 +4,7 @@
 #include "app/dip_choices.h"
 #include "app/dip_labels.h"
 #include "app/identity_latch.h"
+#include "app/tx_digest_cell.h"
 #include "infra/prelude.h"
 #include "infra/seat_role.h"
 
@@ -18,6 +19,7 @@ struct LinkSessionCells {
     IdentityLatch identity;
     DipLabelsCell dip_labels{};
     DipChoicesCell dip_choices{};
+    TxDigestCell tx_digest{};
 };
 
 }

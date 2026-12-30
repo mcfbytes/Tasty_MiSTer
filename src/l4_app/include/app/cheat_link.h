@@ -18,7 +18,9 @@ class CheatLink final : public ICheatApply {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    explicit CheatLink(const CheatBlobCell& blob) noexcept : blob_(blob) {}
+    CheatLink(const CheatBlobCell& blob, TxDigestCell& digest) noexcept
+        : blob_(blob),
+          digest_cell_(digest) {}
 
     CheatLink(const CheatLink&) = delete;
     CheatLink& operator=(const CheatLink&) = delete;
@@ -41,8 +43,6 @@ public:
     void resume_feed(proto::link::Wire& wire) noexcept override;
     void abandon_feed(proto::link::Wire& wire) noexcept override;
 
-    [[nodiscard]] const TxDigestCell& tx_digest_cell() const noexcept { return digest_cell_; }
-
     [[nodiscard]] infra::Tally applies() const noexcept { return applies_; }
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
@@ -51,9 +51,9 @@ public:
 
 private:
     const xthread::Telemetry<CheatBlob, SeatTag::Ui>& blob_;
+    TxDigestCell& digest_cell_;
 
     TxDigest digest_scratch_{};
-    TxDigestCell digest_cell_{};
     CheatBlobCell::Reader blob_reader_{};
     CheatBlob blob_scratch_{};
 

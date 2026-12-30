@@ -6,7 +6,7 @@
 #include <span>
 
 #include "infra/error.h"
-#include "proto/block_geometry.h"
+#include "proto/block_rule.h"
 #include "proto/image_source.h"
 #include "proto/types.h"
 
@@ -14,9 +14,7 @@ namespace mister::proto {
 
 class IBlockServer : public IImageSource {
 public:
-    [[nodiscard]] virtual BlockGeometry geometry_for(SlotIndex, Lba, BlockGeometry wire) const {
-        return wire;
-    }
+    [[nodiscard]] virtual BlockRule block_rule(SlotIndex) const noexcept { return {}; }
 
 protected:
     IBlockServer() = default;

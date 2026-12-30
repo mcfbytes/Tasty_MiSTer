@@ -10,6 +10,7 @@
 #include "app/input/device_roster.h"
 #include "app/input/held_keys_cell.h"
 #include "app/input/input_decode.h"
+#include "app/input/input_emit.h"
 #include "app/input/joycon_ask_cell.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/key_focus.h"
@@ -51,6 +52,8 @@ struct InputWires {
     app::input::HeldKeysCell held_keys_{};
 
     app::input::InputDecode::CountsCell decode_counts_{};
+
+    app::input::InputEmitCells emit_cells_{};
 
     app::input::JoyConAskCell joycon_ask_{};
 

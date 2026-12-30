@@ -10,6 +10,7 @@
 #include <span>
 #include <type_traits>
 
+#include "app/card_check.h"
 #include "app/types.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
@@ -33,6 +34,8 @@ struct ScriptOutput {
     CorrelationTag run{};
 
     CorrelationTag refused{};
+
+    std::optional<CardCheckStep> card{};
 
     infra::Tally total{};
 

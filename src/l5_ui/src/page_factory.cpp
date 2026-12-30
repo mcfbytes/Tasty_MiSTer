@@ -102,6 +102,7 @@
 #include "ui/script_run_page.h"
 #include "ui/select_ini_page.h"
 #include "ui/status_view.h"
+#include "ui/storage_check_page.h"
 #include "ui/system_page.h"
 #include "ui/system_facts.h"
 #include "ui/text_entry_page.h"
@@ -189,6 +190,14 @@ std::unique_ptr<Page> PageFactory::build_select_ini_(
 
 std::unique_ptr<Page> PageFactory::build_mt32_usb_(const PageArg&, PageCall&, const Parts&) const {
     return std::make_unique<Mt32UsbPage>();
+}
+
+std::unique_ptr<Page> PageFactory::build_storage_check_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
+    return make_storage_check_page(app::checker_of(at.ctx.sys.tools));
 }
 
 std::unique_ptr<Page> PageFactory::build_ini_list_(const PageArg&, PageCall&, const Parts&) const {

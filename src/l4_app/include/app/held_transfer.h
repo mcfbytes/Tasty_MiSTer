@@ -211,6 +211,10 @@ public:
 
     [[nodiscard]] bool file_tx_held() const noexcept { return ftx_open_.has_value(); }
 
+    [[nodiscard]] bool load_open() const noexcept {
+        return ftx_open_.has_value() || off_link_open_();
+    }
+
     [[nodiscard]] bool stage_held() const noexcept { return stage_open_.has_value(); }
 
     [[nodiscard]] std::optional<proto::FioIndexByte> last_download() const noexcept {

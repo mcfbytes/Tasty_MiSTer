@@ -115,6 +115,7 @@ BoardParts::BoardParts(
     std::unique_ptr<boards::agilex5::FbScanout> scanout,
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
     std::unique_ptr<hal::PixelClockReachCell> clock_reach,
+    std::unique_ptr<hal::RateFactsCell> rate_facts,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
     hal::ILinkLender* lender,
@@ -127,6 +128,7 @@ BoardParts::BoardParts(
       scanout_(std::move(scanout)),
       scanout_ask_(std::move(scanout_ask)),
       clock_reach_(std::move(clock_reach)),
+      rate_facts_(std::move(rate_facts)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
       lender_(infra::opt_ref_of(lender)),
@@ -228,6 +230,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             auto ask = std::make_unique<hal::ScanoutAskCell>();
 
             auto clock_reach = std::make_unique<hal::PixelClockReachCell>();
+            auto rate_facts = std::make_unique<hal::RateFactsCell>();
             auto brg = std::make_unique<boards::agilex5::Bridges>(
                 profile,
                 *prog,
@@ -235,6 +238,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 infra::OptRef<boards::agilex5::FbScanout>{*scanout},
                 infra::OptRef<const hal::ScanoutAskCell>{*ask},
                 infra::OptRef<hal::PixelClockReachCell>{*clock_reach},
+                infra::OptRef<hal::RateFactsCell>{*rate_facts},
                 seams.fbdev,
                 seams.clock,
                 seams.delay,
@@ -257,6 +261,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     std::move(scanout),
                     std::move(ask),
                     std::move(clock_reach),
+                    std::move(rate_facts),
                     std::move(brg),
                     nullptr,
                     nullptr,
@@ -275,6 +280,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                 std::move(scanout),
                 std::move(ask),
                 std::move(clock_reach),
+                std::move(rate_facts),
                 std::move(brg),
                 std::move(ocram),
                 lender,

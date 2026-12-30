@@ -25,6 +25,7 @@ enum class SettingVerb : std::uint8_t {
     HelpDocs,
     SystemReport,
     LinuxConsole,
+    CheckStorage,
     kCount,
 };
 
@@ -150,6 +151,7 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
 
     R::of_key(G::Picture, K::VideoMode),
     R::of_key(G::Picture, K::VsyncAdjust),
+    R::of_key(G::Picture, K::VsyncAdjustMethod),
     R::of_key(G::Picture, K::VrrMode),
     R::of_key(G::Picture, K::VscaleMode),
     R::of_key(G::Picture, K::Hdr),
@@ -276,8 +278,10 @@ inline constexpr auto kSettingLayout = std::to_array<SettingLayoutRow>({
 
     R::of_view(G::Storage, StatusPane::Drives, "Drives"),
     R::of_verb(G::Storage, SettingVerb::StorageDevice, "Storage device"),
+    R::of_verb(G::Storage, SettingVerb::CheckStorage, "Check storage"),
     R::of_key(G::Storage, K::Autosave),
     R::of_key(G::Storage, K::Recents),
+    R::of_key(G::Storage, K::AutosaveBackups),
     R::of_key(G::Storage, K::AutosaveInfo),
     R::of_key(G::Storage, K::ScreenshotImageFormat),
     R::of_key(G::Storage, K::ScreenshotInfo),

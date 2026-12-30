@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
 #include "hal/after_black.h"
 #include "hal/entry_verdict.h"
+#include "hal/rate_method.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
+#include "os/deadline.h"
 
 namespace mister::hal {
 
@@ -28,6 +32,14 @@ public:
     virtual void blank_scanout() noexcept {}
 
     virtual void restore_scanout(AfterBlack) noexcept {}
+
+    virtual void serve_rate(RateMethod) noexcept {}
+
+    [[nodiscard]] virtual std::optional<os::Deadline> rate_due() const noexcept {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] virtual bool rate_offered() const noexcept { return false; }
 
 protected:
     IBridgeSequencer() = default;

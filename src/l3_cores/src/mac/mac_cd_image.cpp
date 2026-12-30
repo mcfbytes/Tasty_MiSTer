@@ -72,6 +72,7 @@ void MacCdImage::close_() noexcept {
     if (const auto engine = disc_.engine(); engine && engine->mounted())
         engine->unmount();
     served_ = Served::Nothing;
+    tracks_.reset();
     data_track_.reset();
     sectors_ = {};
     toc_block_.fill(std::byte{0});
@@ -122,7 +123,8 @@ Ex<proto::FileSize> MacCdImage::open_extent(
 
 proto::FileSize MacCdImage::settle_(const svc::disc::Toc& toc) {
     const std::optional<svc::TrackIndex> data = first_data_track(toc);
-    toc_block_ = mcda_toc(toc, data);
+    toc_block_ = mcda_toc(toc, data, block_);
+    tracks_ = MacCdToc::of(toc);
     if (data) {
         data_track_ = toc.tracks[*data];
         sectors_ = track_data_end(toc, *data) - data_track_->start;
@@ -200,11 +202,12 @@ Ex<proto::FileSize> MacCdImage::open_raw_(std::string_view path) {
     flat_access_ = facts && facts->owner_may_write ? proto::MediaAccess::ReadWrite
                                                    : proto::MediaAccess::ReadOnly;
     file_ = std::move(*file);
-    if (!found || found->sector == kSector) {
+    const bool flat = !found || found->sector == kSector;
+    if (flat && block_ == McdaVersion::V1) {
         served_ = Served::Flat;
         return *size;
     }
-    layout_ = *found;
+    layout_ = found.value_or(Layout{.sector = kSector});
     served_ = Served::Raw;
     svc::disc::Toc toc{};
     svc::disc::Track& t = toc.tracks[svc::TrackIndex{}];
@@ -282,6 +285,12 @@ void MacCdImage::read_audio_(proto::Lba frame, std::span<std::byte> dst) {
         if (!engine.read_raw_frame(frame, out))
             std::memset(out.data(), 0, out.size());
     }
+}
+
+void MacCdImage::read_frame(proto::Lba frame, std::span<std::byte, svc::disc::kRawFrameBytes> dst) {
+    TASTY_SEAT_BODY(MacCdImage);
+    std::memset(dst.data(), 0, dst.size());
+    read_audio_(frame, dst);
 }
 
 Ex<infra::ByteCount> MacCdImage::read_at(proto::FileOffset at, std::span<std::byte> dst) {

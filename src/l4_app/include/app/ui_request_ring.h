@@ -92,6 +92,8 @@ public:
     [[nodiscard]] infra::OptRef<const Pending> pending(CorrelationTag tag) const noexcept;
     void forget(CorrelationTag tag) noexcept;
 
+    void forget_through(CorrelationTag tag) noexcept;
+
     [[nodiscard]] infra::Tally pending_evicted() const noexcept { return ui_.pending_evicted; }
 
     [[nodiscard]] std::string_view last_load_path() const noexcept { return ui_.last_load.view(); }
@@ -207,6 +209,14 @@ inline void UiRequestRing::forget(CorrelationTag tag) noexcept {
         return;
     for (Pending& p : ui_.pending)
         if (p.tag == tag)
+            p.tag = kUncaused;
+}
+
+inline void UiRequestRing::forget_through(CorrelationTag tag) noexcept {
+    if (tag == kUncaused)
+        return;
+    for (Pending& p : ui_.pending)
+        if (p.tag != kUncaused && (p.tag == tag || p.tag.minted_before(tag)))
             p.tag = kUncaused;
 }
 

@@ -81,6 +81,16 @@ private:
         Phrase{Errc::would_block, "the system was too busy"},
         Phrase{Errc::core_load, "the core did not load"},
         Phrase{Errc::fpga_not_ready, "the FPGA is not ready"},
+        Phrase{Errc::manifest_missing, "its .json file is missing"},
+        Phrase{Errc::manifest_unusable, "its .json file is not usable"},
+        Phrase{Errc::manifest_mismatch, "it does not match its .json"},
+        Phrase{Errc::manifest_unknown_map, "it needs a newer MiSTer"},
+        Phrase{Errc::base_mismatch, "its base image does not match"},
+        Phrase{Errc::link_blocks_removed, "it cannot read its disks"},
+        Phrase{Errc::link_osd_removed, "it cannot show the menu"},
+        Phrase{Errc::link_events_removed, "it cannot report its status"},
+        Phrase{Errc::link_pads_removed, "it cannot read controllers"},
+        Phrase{Errc::inherited_run, "it was left running earlier"},
     };
     static_assert(std::ranges::all_of(kPhrases, [](const Phrase& p) {
         return p.text.size() <= kLineCols;

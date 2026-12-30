@@ -12,6 +12,8 @@
 
 namespace mister::svc {
 
+enum class ConvertedImage : std::uint8_t { WritesBack, ReadOnly };
+
 struct DiskFormatRow {
 
     std::string_view ext{};
@@ -20,6 +22,7 @@ struct DiskFormatRow {
     std::span<const std::byte> magic{};
     DiskCodec codec = DiskCodec::Raw;
     std::string_view why{};
+    ConvertedImage converted = ConvertedImage::WritesBack;
 };
 
 inline constexpr std::size_t kDiskMagicProbeBytes = 64;

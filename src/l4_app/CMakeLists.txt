@@ -37,6 +37,8 @@ target_link_libraries(mister_app_display
 target_link_libraries(mister_app_display PUBLIC mister_hal mister_infra mister_infra_xthread mister_os mister_proto_types mister_svc_types mister_svc_video)
 
 add_library(mister_app_channels STATIC
+  src/card_check.cpp
+  src/image_tools.cpp
   src/core_frame_counter.cpp
   src/core_input_binding.cpp
   src/file_bytes.cpp
@@ -52,7 +54,7 @@ target_include_directories(mister_app_channels PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(mister_app_channels
   PUBLIC mister_app_base mister_cores_tas
   PRIVATE tasty_options)
-target_link_libraries(mister_app_channels PUBLIC mister_cores_base mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto mister_proto_link mister_svc mister_svc_input)
+target_link_libraries(mister_app_channels PUBLIC mister_cores_base mister_hal_types mister_infra mister_infra_xthread mister_os mister_os_types mister_proto mister_proto_link mister_svc mister_svc_input)
 
 add_library(mister_app_hd STATIC
   src/hd/backdrop_sampler.cpp
@@ -211,6 +213,8 @@ target_link_libraries(mister_app_pcm PUBLIC mister_cores mister_cores_base miste
 add_library(mister_app_carrier STATIC
   src/block_line.cpp
   src/disc_frame_source.cpp
+  src/disk_lane.cpp
+  src/evt_pump.cpp
   src/load_window.cpp
   src/lw_host_enable.cpp
   src/lw_osd_endpoint.cpp
@@ -329,6 +333,7 @@ add_library(mister_app STATIC
   src/slot_shelf.cpp
   src/name_config.cpp
   src/negotiated_core.cpp
+  src/nic_setup_watch.cpp
   src/frame_stall.cpp
   src/window_stall.cpp
   src/owner_ladder.cpp
@@ -535,6 +540,8 @@ tasty_add_header_checks(tasty_app_display_header_checks LIB mister_app_display H
   app/fixed_output_geometry.h
 )
 tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels HEADERS
+  app/card_check.h
+  app/image_tools.h
   app/baud_menu.h
   app/baud_table.h
   app/baud_token.h
@@ -585,6 +592,7 @@ tasty_add_header_checks(tasty_app_channels_header_checks LIB mister_app_channels
   app/link_event_dispatch.h
   app/link_event_facts.h
   app/link_op_facts.h
+  app/slot_moves.h
   app/link_op_pad.h
   app/link_router.h
   app/link_rx_channel.h
@@ -834,6 +842,7 @@ tasty_add_header_checks(tasty_app_input_header_checks LIB mister_app_input HEADE
 tasty_add_header_checks(tasty_app_pcm_header_checks LIB mister_app_pcm HEADERS
   app/pcm/companion_bind.h
   app/pcm/companion_host.h
+  app/pcm/companion_wires.h
   app/pcm/mailbox_act_writer.h
   app/pcm/mailbox_relay.h
   app/pcm/mailbox_slot.h
@@ -846,6 +855,7 @@ tasty_add_header_checks(tasty_app_pcm_header_checks LIB mister_app_pcm HEADERS
   app/pcm/pcm_ring_worker.h
 )
 tasty_add_header_checks(tasty_app_carrier_header_checks LIB mister_app_carrier HEADERS
+  app/load_window_counts.h
   app/board_reset.h
   app/program_guard.h
   app/carrier.h
@@ -857,6 +867,7 @@ tasty_add_header_checks(tasty_app_carrier_header_checks LIB mister_app_carrier H
   app/core_option_acts.h
   app/encoder_roles.h
   app/fenced_core_signals.h
+  app/lane_window_figures.h
   app/echo_rate.h
   app/load_window.h
   app/load_window_map.h
@@ -873,11 +884,21 @@ tasty_add_header_checks(tasty_app_carrier_header_checks LIB mister_app_carrier H
   app/lw_sys_endpoint.h
   app/lw_word.h
   app/lw_words.h
+  app/disk_lane.h
+  app/disk_lane_grant.h
+  app/disk_lane_route.h
+  app/disk_pages.h
+  app/evt_grant.h
+  app/evt_pump.h
+  app/evt_route.h
+  app/evt_taker.h
   app/ocram_event_relay.h
+  app/ocram_evt.h
   app/ocram_frame_grant.h
   app/ocram_frame_lane.h
   app/ocram_host_enable.h
   app/ocram_lane_writer.h
+  app/ocram_disk.h
   app/ocram_osd.h
   app/ocram_osd_endpoint.h
   app/ocram_reply_reader.h
@@ -955,6 +976,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/config_slot_cell.h
   app/ladder_cell.h
   app/mount_status_cell.h
+  app/nic_setup_watch.h
   app/save_director_status.h
   app/autosave_cells.h
   app/save_extent_cell.h
@@ -986,6 +1008,7 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/mgl_outcome.h
   app/mgl_ticket.h
   app/mgl_pump.h
+  app/mgl_pump_stats.h
   app/card_desk.h
   app/cd_save_notices.h
   app/mlink_mt32_link.h
@@ -1065,7 +1088,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/session_level.h
   app/load_ladder.h
   app/manifest_ladder.h
-  app/load_window_counts.h
   app/cheat_link.h
   app/mount_ctx.h
   app/transfer_ctx.h

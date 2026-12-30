@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -9,6 +10,7 @@
 #include "boards/agilex5/agilex5_entered_marker.h"
 #include "boards/agilex5/agilex5_fabric_reach.h"
 #include "boards/agilex5/agilex5_fb_scanout.h"
+#include "boards/agilex5/agilex5_pclk_page.h"
 #include "boards/agilex5/agilex5_programmer.h"
 #include "boards/agilex5/agilex5_shell.h"
 #include "hal/bridge_sequencer.h"
@@ -22,6 +24,7 @@
 #include "hal/pixel_clock_reach.h"
 #include "hal/posted_pair.h"
 #include "hal/proven_lw.h"
+#include "hal/rate_method.h"
 #include "hal/reach_lend.h"
 #include "hal/scanout_ask.h"
 #include "infra/error.h"
@@ -57,6 +60,7 @@ public:
         infra::OptRef<FbScanout> scanout,
         infra::OptRef<const hal::ScanoutAskCell> asks,
         infra::OptRef<hal::PixelClockReachCell> clock_reach,
+        infra::OptRef<hal::RateFactsCell> rate_facts,
         const os::IFbdevProbe& probe,
         const os::IClock& clock,
         os::IDelay& delay,
@@ -84,6 +88,12 @@ public:
     void blank_scanout() noexcept override;
 
     void restore_scanout(hal::AfterBlack after) noexcept override;
+
+    void serve_rate(hal::RateMethod method) noexcept override;
+    [[nodiscard]] std::optional<os::Deadline> rate_due() const noexcept override;
+    [[nodiscard]] bool rate_offered() const noexcept override;
+
+    static constexpr std::chrono::milliseconds kRateReadPeriod{1000};
 
     [[nodiscard]] Ex<hal::ReachLend> lend() override;
 
@@ -121,6 +131,16 @@ private:
         const hal::FabricReachable& proof,
         hal::ProvenLw::Span span
     ) const;
+
+    [[nodiscard]] Ex<hal::ProvenLw> map_page_(
+        const hal::FabricReachable& proof,
+        hal::LwOffset at,
+        hal::LwExtent len,
+        hal::ProvenLw::Span span
+    ) const;
+    void enter_rate_() noexcept;
+    void drop_rate_() noexcept;
+    void tell_rate_(const hal::RateFacts& facts) noexcept;
     void enter_(const hal::EntryVerdict::Enter& e);
 
     [[nodiscard]] bool advance_memory_() noexcept;
@@ -158,6 +178,7 @@ private:
     infra::OptRef<FbScanout> scanout_;
     infra::OptRef<const hal::ScanoutAskCell> asks_;
     infra::OptRef<hal::PixelClockReachCell> clock_reach_;
+    infra::OptRef<hal::RateFactsCell> rate_cell_;
     const os::IFbdevProbe& probe_;
     const os::IClock& clock_;
     os::IDelay& delay_;
@@ -168,6 +189,9 @@ private:
     std::optional<hal::FabricReachable> proof_;
     std::optional<hal::ProvenLw> shell_lw_;
     std::optional<ShellPort> shell_;
+    std::optional<PclkPage> pclk_;
+    os::Deadline rate_read_ = os::Deadline::immediate();
+    hal::RateFacts told_rate_{};
     std::optional<EnteredCore> entered_;
     Run run_ = Run::Low;
     FabricMemory memory_ = FabricMemory::Absent;

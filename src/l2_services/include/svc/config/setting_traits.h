@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -1256,6 +1257,23 @@ inline constexpr std::array<SettingTraits, kSettingCount> kSettingTraits{{
      .scopes = S::AnySection,
      .default_kind = D::InRange,
      .ladder = whole({5, 95})},
+    {.id = I::AutosaveBackups,
+     .ini_key = "AUTOSAVE_BACKUPS",
+     .shape = V::Integer,
+     .wired = W::Yes,
+     .apply = A::Live,
+     .risk = R::Safe,
+     .scopes = S::GlobalOnly,
+     .default_kind = D::InRange,
+     .ladder = whole({0, 9}, {1, 3})},
+    {.id = I::VsyncAdjustMethod,
+     .ini_key = "VSYNC_ADJUST_METHOD",
+     .shape = V::Text,
+     .wired = W::Yes,
+     .apply = A::Live,
+     .risk = R::Picture,
+     .scopes = S::AnySection,
+     .default_kind = D::InRange},
 }};
 }
 
@@ -1267,6 +1285,16 @@ using traits_rows::kSettingTraits;
 
 [[nodiscard]] constexpr bool is_wired(SettingId id) noexcept {
     return traits_of(id).wired == Wired::Yes;
+}
+
+inline constexpr std::chrono::seconds kGenlockLockTime{15};
+
+[[nodiscard]] constexpr bool sets_refresh_match(SettingId id) noexcept {
+    return id == SettingId::VsyncAdjust || id == SettingId::VsyncAdjustMethod;
+}
+
+[[nodiscard]] constexpr std::chrono::seconds lock_wait_of(SettingId id, bool genlock) noexcept {
+    return genlock && sets_refresh_match(id) ? kGenlockLockTime : std::chrono::seconds{};
 }
 
 [[nodiscard]] constexpr bool runs_trial(SettingId id) noexcept {

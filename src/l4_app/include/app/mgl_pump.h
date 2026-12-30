@@ -14,6 +14,7 @@
 #include "app/mgl_options.h"
 #include "app/mgl_outcome.h"
 #include "app/mgl_player.h"
+#include "app/mgl_pump_stats.h"
 #include "app/mra_facts.h"
 #include "app/name_config.h"
 #include "app/path_text.h"
@@ -26,7 +27,6 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "infra/xthread/telemetry.h"
 #include "os/clock.h"
 #include "svc/vfs.h"
 
@@ -43,38 +43,13 @@ struct MglPumpWiring {
     const ManifestCell& manifest;
     NameConfig& names;
     xthread::DiagLog& diag;
+    MglPumpCell& stats;
     infra::OptRef<InfoSink> info{};
 };
 
 enum class MglRemember : std::uint8_t { AsStock, Never };
 
 inline constexpr std::size_t kMglDocMax = 64u * 1024u;
-
-struct MglPumpStats {
-    infra::Tally routed{};
-    infra::Tally superseded{};
-    infra::Tally read_failures{};
-    infra::Tally no_rbf{};
-    infra::Tally loads{};
-    infra::Tally load_retries{};
-    infra::Tally armed{};
-    infra::Tally abandoned{};
-    infra::Tally arm_timeouts{};
-
-    infra::Tally file_items{};
-    infra::Tally publishes{};
-
-    infra::Tally item_drops{};
-
-    infra::Tally homes_unbound{};
-
-    infra::Tally busy_replays{};
-
-    infra::Tally paths_remembered{};
-    infra::Tally remember_failures{};
-};
-
-using MglPumpCell = xthread::Telemetry<MglPumpStats, SeatTag::Ui>;
 
 class MglPump : public xthread::ICoworker {
     TASTY_SEAT_RESIDENT(Ui);
@@ -121,8 +96,6 @@ public:
     using Stats = MglPumpStats;
 
     [[nodiscard]] Stats stats() const noexcept { return cell_.sample().value; }
-
-    [[nodiscard]] const MglPumpCell& stats_cell() const noexcept { return cell_; }
 
     [[nodiscard]] State state() const noexcept { return state_; }
 
@@ -208,7 +181,7 @@ private:
     bool playing_manifest_ = false;
     Stats stats_{};
 
-    MglPumpCell cell_{};
+    MglPumpCell& cell_;
 
     struct PublishOnExit {
         MglPump* self;

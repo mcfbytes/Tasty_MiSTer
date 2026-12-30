@@ -121,6 +121,16 @@ template <class ReadHash>
     return std::unexpected(Error{Errc::base_mismatch, ERR_SITE(), 0});
 }
 
+[[nodiscard]] std::unexpected<Error> refuse_core(
+    Errc code,
+    infra::ErrorSite site,
+    const char* why,
+    std::uint32_t detail = 0
+) noexcept {
+    std::fprintf(stderr, "agilex5: core refused: %s\n", why);
+    return std::unexpected(Error{code, site, detail});
+}
+
 }
 
 Error load_error(infra::Errno e) noexcept {
@@ -342,45 +352,63 @@ Ex<hal::EntryVerdict> Programmer::admit(hal::ISourceImage& source) {
     TASTY_SEAT_BODY(Programmer);
     if (auto paired = refuse_unpaired_base_(); !paired)
         return std::unexpected(paired.error());
+    bool hash_read = false;
     const auto matched = judge_base(
         loader_.generations,
         "core",
-        [&source](const hal::BaseGeneration& g) -> Ex<std::optional<hal::HpsIoHash>> {
+        [&source, &hash_read](const hal::BaseGeneration& g) -> Ex<std::optional<hal::HpsIoHash>> {
             std::array<std::byte, hal::HpsIoHash::kBytes> raw{};
             const auto got = source.read_at(g.hash_at, raw);
             if (!got)
                 return std::unexpected(got.error());
             if (got->size() < raw.size())
                 return std::nullopt;
+            hash_read = true;
             return hal::HpsIoHash::of(raw);
         }
     );
-    if (!matched)
-        return std::unexpected(matched.error());
-    const auto dark = [](hal::DarkWhy why) -> Ex<hal::EntryVerdict> {
-        return hal::EntryVerdict::dark(why);
-    };
+    if (!matched) {
+        if (hash_read)
+            return std::unexpected(matched.error());
+
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), matched.error().detail});
+    }
+
     std::array<std::byte, CoreManifest::kMaxBytes + 1> buf{};
     const auto bytes = source.read_manifest(buf);
+    if (!bytes && bytes.error().code == Errc::not_found)
+        return refuse_core(Errc::manifest_missing, ERR_SITE(), "no manifest");
     if (!bytes)
-        return dark(
-            bytes.error().code == Errc::not_found ? hal::DarkWhy::NoManifest
-                                                  : hal::DarkWhy::Unparsable
+        return refuse_core(
+            Errc::manifest_unusable,
+            ERR_SITE(),
+            "the manifest could not be read",
+            bytes.error().detail
         );
     const auto m = CoreManifest::parse(infra::as_text(*bytes));
     if (!m)
-        return dark(hal::DarkWhy::Unparsable);
-    const auto digest = source.digest();
-    if (!digest || !(*digest == m->rbf))
-        return dark(hal::DarkWhy::ShaDiffers);
+        return refuse_core(Errc::manifest_unusable, ERR_SITE(), "the manifest is unparsable");
     if (!(m->hps_io == (*matched)->hps_io) || !(m->hash_at == (*matched)->hash_at))
-        return dark(hal::DarkWhy::BaseNotTheFiles);
+        return refuse_core(
+            Errc::base_mismatch,
+            ERR_SITE(),
+            "base_generation is not the file's own"
+        );
     if (!map_of(kShellMaps, m->map)
         || !(m->shell == ManifestMap::kShell)
         || !(m->pair == ManifestMap::kPair)
         || !(m->window == ManifestMap::kWindow)
         || !(m->window_size == ManifestMap::kWindowSize))
-        return dark(hal::DarkWhy::UnknownMap);
+        return refuse_core(
+            Errc::manifest_unknown_map,
+            ERR_SITE(),
+            "an LW map generation this host does not know"
+        );
+    const auto digest = source.digest();
+    if (!digest)
+        return std::unexpected(digest.error());
+    if (!(*digest == m->rbf))
+        return refuse_core(Errc::manifest_mismatch, ERR_SITE(), "rbf_sha256 is not the file's");
     return hal::EntryVerdict::enter(
         {.base = **matched, .map = m->map, .refclk = m->refclk, .rbf = m->rbf, .core = m->core}
     );

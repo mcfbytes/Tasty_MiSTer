@@ -27,7 +27,10 @@ template <
     class Position = std::uint32_t>
 class RingSlab {
     TASTY_SEAT_MEDIATOR(Any, Any);
-    static_assert(std::is_trivially_copyable_v<Body>, "a slot is recycled in place");
+    static_assert(
+        std::is_trivially_copyable_v<Body> || ResetsOnReap<Body>,
+        "a slot is recycled in place, or resets on the producer seat"
+    );
     static_assert(
         (ProducerSeat == SeatTag::RT) != (ConsumerSeat == SeatTag::RT),
         "exactly one side is T-RT: both ends poll, and only a T-RT pair may build Polled"
@@ -40,6 +43,8 @@ class RingSlab {
 public:
     struct Cell {
         TASTY_SEAT_MEDIATOR(Any, Any);
+
+        static constexpr bool kResetOnReap = ResetsOnReap<Body>;
         Body body{};
         Position at = 0;
     };

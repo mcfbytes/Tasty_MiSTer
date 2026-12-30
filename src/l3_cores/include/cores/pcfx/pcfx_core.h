@@ -44,11 +44,7 @@ public:
     }
 
     proto::SlotAttributes attributes(proto::SlotIndex slot) const override;
-    proto::BlockGeometry geometry_for(
-        proto::SlotIndex slot,
-        proto::Lba lba,
-        proto::BlockGeometry wire
-    ) const override;
+    proto::BlockRule block_rule(proto::SlotIndex slot) const noexcept override;
 
 private:
     [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;

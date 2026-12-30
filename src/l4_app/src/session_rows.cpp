@@ -15,10 +15,10 @@ SessionRows::SessionRows(const Wiring& w) noexcept
     : osd_(w.osd),
       rumble_players_(w.rumble_players),
       status_cell_(w.status_cell),
-      identify_decoder_(w.signals, w.session, w.router, w.bindings.generation()),
+      identify_decoder_(w.signals, w.session, w.router, proto::BindGeneration{}),
       status_decoder_(w.session, status_cell_, w.live, spi_status_source_),
       status_snapshots_(w.status_snapshots),
-      conf_str_decoder_(w.session, w.router, w.bindings.generation()),
+      conf_str_decoder_(w.session, w.router, proto::BindGeneration{}),
       block_decoder_(w.router, w.live),
       block_row_(block_decoder_, w.slot_bindings),
       info_poll_(

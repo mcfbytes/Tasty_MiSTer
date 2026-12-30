@@ -5,6 +5,7 @@
 
 #include "proto/media_access.h"
 #include "proto/track_shape.h"
+#include "proto/types.h"
 
 namespace mister::proto {
 
@@ -16,7 +17,7 @@ struct SlotAttributes {
     bool deferred_create = false;
     MountClass mount = MountClass::Image;
 
-    std::uint64_t channel_bytes = 0;
+    FileSize channel_bytes{};
 
     TrackShape track{};
 
@@ -34,6 +35,8 @@ struct SlotAttributes {
             .mount = mount
         };
     }
+
+    friend constexpr bool operator==(const SlotAttributes&, const SlotAttributes&) = default;
 };
 
 }

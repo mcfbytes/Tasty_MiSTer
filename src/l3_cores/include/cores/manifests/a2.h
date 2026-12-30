@@ -308,6 +308,31 @@ inline constexpr auto kAppleIIgsSlots = std::to_array<FileSlot>({
      .writable = true,
      .role = SlotRole::Drive,
      .disk_formats = kFluxDrive525Formats},
+
+    {.index = IoIndex{5},
+     .extensions = "WOZPO 2MG",
+     .label = "WOZ 3.5",
+     .writable = true,
+     .role = SlotRole::Drive,
+     .disk_formats = kFluxDrive35Formats},
+    {.index = IoIndex{6},
+     .extensions = "WOZDSKDO PO NIB2MG",
+     .label = "WOZ 5.25",
+     .writable = true,
+     .role = SlotRole::Drive,
+     .disk_formats = kFluxDrive525Formats},
+    {.index = IoIndex{7},
+     .extensions = "HDVPO 2MG",
+     .label = "",
+     .writable = true,
+     .role = SlotRole::Drive,
+     .disk_formats = kBlockSlotFormats},
+    {.index = IoIndex{8},
+     .extensions = "HDVPO 2MG",
+     .label = "",
+     .writable = true,
+     .role = SlotRole::Drive,
+     .disk_formats = kBlockSlotFormats},
 });
 
 inline constexpr std::array kAppleIISaveStateMedia{IoIndex{0}, IoIndex{2}, IoIndex{1}};
@@ -354,11 +379,15 @@ static_assert(
     kAppleIIgs.slots[0].disk_formats.data() == kBlockSlotFormats.data()
         && kAppleIIgs.slots[1].disk_formats.data() == kBlockSlotFormats.data()
         && kAppleIIgs.slots[2].disk_formats.data() == kFluxDrive35Formats.data()
-        && kAppleIIgs.slots[3].disk_formats.data() == kFluxDrive525Formats.data(),
-    "iigs_disk.cpp:30-36 slot_kind: 0 and 1 hard disks, 2 the 3.5-inch, 3 the 5.25-inch"
+        && kAppleIIgs.slots[3].disk_formats.data() == kFluxDrive525Formats.data()
+        && kAppleIIgs.slots[4].disk_formats.data() == kFluxDrive35Formats.data()
+        && kAppleIIgs.slots[5].disk_formats.data() == kFluxDrive525Formats.data()
+        && kAppleIIgs.slots[6].disk_formats.data() == kBlockSlotFormats.data()
+        && kAppleIIgs.slots[7].disk_formats.data() == kBlockSlotFormats.data(),
+    "iigs_disk.cpp slot_kind: 0, 1, 7, 8 hard disks, 2, 5 the 3.5-inch, 3, 6 5.25-inch"
 );
 static_assert(
-    kAppleIIgs.slots.size() == 4
+    kAppleIIgs.slots.size() == 8
         && kAppleII.slots.size() == 2
         && kAppleII.slots[0].index == IoIndex{0}
         && kAppleII.slots[1].index == IoIndex{2},

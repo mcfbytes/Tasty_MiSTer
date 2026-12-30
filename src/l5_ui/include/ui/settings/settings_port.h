@@ -12,6 +12,7 @@
 #include "app/ini_parse.h"
 #include "app/settings_view.h"
 #include "app/ui_request_ring.h"
+#include "hal/rate_method.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -40,6 +41,8 @@ public:
         const app::ConfigCell& config;
         const app::SettingsViewCell& view;
         infra::OptRef<app::UiRequestRing> asks;
+
+        infra::OptRef<const hal::RateFactsCell> rate{};
     };
 
     struct Moved {
@@ -90,6 +93,10 @@ public:
 
     [[nodiscard]] const app::SettingsView& view() const noexcept { return *view_; }
 
+    [[nodiscard]] const hal::RateFacts& rate() const noexcept { return rate_; }
+
+    [[nodiscard]] bool rate_board() const noexcept { return rate_cell_.has_value(); }
+
     [[nodiscard]] std::optional<svc::SettingValue> pending_value(svc::SettingId id) const noexcept;
 
     [[nodiscard]] svc::SettingValue in_force(svc::SettingId id) const;
@@ -128,6 +135,9 @@ private:
     const app::ConfigCell& config_cell_;
     const app::SettingsViewCell& view_cell_;
     infra::OptRef<app::UiRequestRing> asks_;
+    infra::OptRef<const hal::RateFactsCell> rate_cell_;
+    hal::RateFactsCell::Reader rate_reader_{};
+    hal::RateFacts rate_{};
     TrialSession trial_;
     RescueSession rescue_;
 

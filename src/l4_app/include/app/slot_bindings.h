@@ -57,6 +57,7 @@
 #include "proto/image_source.h"
 #include "proto/link_op.h"
 #include "proto/slot_attributes.h"
+#include "proto/slot_desk.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link/wire.h"
 #include "proto/storage_channel.h"
@@ -104,6 +105,8 @@ public:
         svc::disc::PrefetchParkAsker& prefetch;
 
         infra::OptRef<proto::IStorageChannel> storage_channel{};
+
+        infra::OptRef<proto::SlotDesk> slot_desk{};
 
         infra::OptRef<xthread::WakeFlag> disk_activity{};
 
@@ -180,6 +183,8 @@ public:
     void install_completions(infra::OptRef<cores::Core> core) noexcept;
 
     void settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
+
+    void show_doors(infra::OptRef<cores::Core> core) noexcept;
 
     void settle_slot_mount(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
@@ -290,10 +295,12 @@ private:
         infra::OptRef<cores::Core> core
     ) noexcept;
 
-    void settle_save_binds_() noexcept;
+    void settle_save_binds_(infra::OptRef<cores::Core> core) noexcept;
 
     void tell_save_refusals_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
     void settle_save_load_() noexcept;
+
+    [[nodiscard]] proto::BlockSlotMask moving_(infra::OptRef<cores::Core> core) const noexcept;
     void settle_stage_mount_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
     [[nodiscard]] cores::MountState present_mount_(
@@ -311,6 +318,10 @@ private:
 
     [[nodiscard]] infra::OptRef<svc::IStorageBackend> save_backend_(proto::SlotIndex si) noexcept;
     void bind_window_slots_(infra::OptRef<cores::Core> core) noexcept;
+
+    void rest_servant_(proto::SlotIndex si, infra::OptRef<cores::Core> core) noexcept;
+
+    void empty_servant_(proto::SlotIndex si, infra::OptRef<cores::Core> core) noexcept;
 
     [[nodiscard]] infra::OptRef<svc::IStorageBackend> servant_of_(
         infra::OptRef<cores::Core> core,
@@ -348,6 +359,8 @@ private:
     proto::BlockSlotMask channel_slots_{};
 
     proto::BlockSlotMask channel_borrows_{};
+
+    proto::BlockSlotMask resident_{};
     infra::Tally told_open_failures_{};
     Tally tally_{};
     svc::Generation save_bracket_gen_{};

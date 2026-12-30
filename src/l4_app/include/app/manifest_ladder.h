@@ -37,7 +37,7 @@ public:
     struct Host {
         IRungHost& owner;
         const FileTxLevelCell& level;
-        ILoadWindowMap<seat_owner::Main>& map;
+        const ILoadWindowMap<seat_owner::Main>& map;
         hal::FpgaAperture aperture;
         os::RawMonotonicClock::time_point now{};
     };

@@ -24,6 +24,7 @@
 #include "svc/card_writer.h"
 #include "svc/file.h"
 #include "svc/io_coworker.h"
+#include "svc/save_backup_job.h"
 #include "svc/save_stage_crossings.h"
 #include "svc/slot_path.h"
 #include "svc/staged_save.h"
@@ -94,6 +95,8 @@ public:
 
     void on(const proto::SaveStageOrder::Commit& c) noexcept;
     void on(const proto::SaveStageOrder::CommitAll& a) noexcept;
+    void on(const proto::SaveStageOrder::Doubt& d) noexcept;
+    void on(const proto::SaveStageOrder::KeepCopies& k) noexcept;
     void misrouted(const proto::SaveStageOrder& o) noexcept;
 
     [[nodiscard]] proto::SaveStageReport report() const noexcept;
@@ -102,21 +105,20 @@ public:
 
     static constexpr std::string_view kTempName = ".tasty-save.tmp";
 
-    static constexpr std::string_view kBackupSuffix = ".bak";
-
 private:
     enum class Step : std::uint8_t { Compare, Backup, Write, WriteInPlace, Replace };
 
     struct Job {
         proto::SaveStageSlot slot{};
         proto::StageRevision rev{};
-        proto::SaveBackup backup = proto::SaveBackup::None;
+        proto::SaveCopyCount keep{};
         Step step = Step::Write;
         proto::FileSize size{};
         proto::FileSize card{};
         proto::FileOffset at{};
         std::unique_ptr<IFile> src{};
         std::unique_ptr<IFile> dst{};
+        std::optional<SaveBackupJob> copies{};
         SlotPathText temp{};
     };
 
@@ -130,20 +132,17 @@ private:
     [[nodiscard]] bool busy_() const noexcept;
     void step_one_load_() noexcept;
     void take_order_(const proto::SaveStageOrder& o) noexcept;
-    void start_(
-        proto::SaveStageSlot slot,
-        proto::SaveBackup backup,
-        proto::ErasedImage erased
-    ) noexcept;
+    void start_(proto::SaveStageSlot slot, proto::SaveBackup backup, proto::SavePass pass) noexcept;
+
+    [[nodiscard]] bool keeps_its_file_(StagedSave& st) noexcept;
     void step_job_() noexcept;
     void step_compare_(Job& j, StagedSave& st) noexcept;
-    void step_backup_(Job& j, StagedSave& st) noexcept;
+    void step_backup_(Job& j, const StagedSave& st) noexcept;
     void step_write_(Job& j, StagedSave& st) noexcept;
     void step_in_place_(Job& j, StagedSave& st) noexcept;
     void step_replace_(Job& j, StagedSave& st) noexcept;
     static void after_compare_(Job& j) noexcept;
     static void to_write_(Job& j) noexcept;
-    void skip_backup_(Job& j) noexcept;
     void write_refused_(Job& j, StagedSave& st, const Error& e) noexcept;
     [[nodiscard]] std::optional<Grant> decline_() noexcept;
     void land_(StagedSave& st) noexcept;
@@ -164,6 +163,7 @@ private:
     std::vector<std::byte> commit_buf_;
     std::vector<std::byte> chunk_buf_;
     std::optional<Job> job_{};
+    proto::SaveCopyCount copies_ = proto::kSaveCopiesDefault;
     std::optional<proto::CommitAllSeq> sweep_{};
     std::optional<StagedSave::TimePoint> paused_at_{};
     proto::SaveStageReport::Summary summary_{};

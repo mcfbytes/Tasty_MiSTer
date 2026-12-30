@@ -82,6 +82,8 @@ inline constexpr auto kUiAdmission = [] {
 
         {.kind = K::SetUart, .gate_switch = true, .gate_load = true, .scoped = kSession},
         {.kind = K::MglOptions},
+
+        {.kind = K::CheckStorage, .gate_switch = true, .gate_load = true, .target = kScripts},
     });
 }();
 static_assert(
@@ -153,13 +155,14 @@ static_assert(
     "the host desk takes the three host edits and the re-read"
 );
 static_assert(
-    std::ranges::count(kUiAdmission, UiTarget::Scripts, &UiAdmission::target) == 2,
-    "exactly two kinds are the script runner's"
+    std::ranges::count(kUiAdmission, UiTarget::Scripts, &UiAdmission::target) == 3,
+    "exactly three kinds are the script runner's"
 );
 static_assert(
     targets(UiRequest::Kind::RunScript, UiTarget::Scripts)
-        && targets(UiRequest::Kind::StopScript, UiTarget::Scripts),
-    "the script runner takes the run and the stop"
+        && targets(UiRequest::Kind::StopScript, UiTarget::Scripts)
+        && targets(UiRequest::Kind::CheckStorage, UiTarget::Scripts),
+    "the script runner takes the run, the stop and the card check"
 );
 static_assert(
     std::ranges::count(kUiAdmission, UiTarget::Live, &UiAdmission::target) == 2,

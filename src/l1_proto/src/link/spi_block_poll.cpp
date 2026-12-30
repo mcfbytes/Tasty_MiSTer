@@ -2,8 +2,8 @@
 #include "proto/link/spi_block_poll.h"
 #include "hal/selected.h"
 #include "infra/prelude.h"
+#include "proto/staged_request.h"
 #include "hal/link_halves.h"
-#include "proto/block_server.h"
 #include "proto/uio_opcodes.h"
 #include "proto/wire_word.h"
 
@@ -97,8 +97,7 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
 
 [[nodiscard]] Ex<SpiBlockPoll::Decode> SpiBlockPoll::poll(
     hal::ISpiTransport& link,
-    IBlockRoles& roles,
-    const SlotServers& servers,
+    const SlotServings& servings,
     FileSize slot0_file,
     std::optional<SdStatusWord> known
 ) {
@@ -197,34 +196,14 @@ inline constexpr std::array<StockDiskRow, 4> kStockDisks{{
     if (!d.decoded)
         return d;
 
-    BlockGeometry geo{.block_size = d.block_size};
-    if (!stock) {
-        const BlockBacking backing = roles.resolve(slot_server_of(servers, d.req.slot));
-        if (const auto server = backing.server()) {
-            geo = server->geometry_for(d.req.slot, d.req.lba, geo);
-        } else if (const auto window = backing.window()) {
-            geo = window->geometry_for(d.req.slot, d.req.lba, geo);
-        }
-    }
-    BlockSize size = geo.block_size;
-    if (size.empty())
-        size = d.block_size;
-    if (size > BlockSize{kBlockStagingBytes}) {
-        diag_.oversize_requests.add();
-        size = BlockSize{kBlockStagingBytes};
-    }
+    const BlockGeometry geo = stock
+        ? BlockGeometry{.block_size = d.block_size}
+        : block_rule_of(servings, d.req.slot).at(d.req.slot, d.req.lba, d.block_size);
 
-    BlockCount blks = d.req.block_count;
-    const BlockCount staging_blocks = size.blocks_in(FileSize{kBlockStagingBytes});
-    if (!size.empty() && blks > staging_blocks) {
-        diag_.oversize_requests.add();
-        blks = staging_blocks;
-        if (blks == BlockCount{})
-            blks = BlockCount{1};
-        d.req.block_count = blks;
-    }
-
-    d.block_size = size;
+    const StagedRequest staged = StagedRequest::of(geo.block_size, d.req.block_count);
+    diag_.oversize_requests.add(staged.clamps);
+    d.req.block_count = staged.count;
+    d.block_size = staged.block_size;
     d.policy = geo.policy;
     return d;
 }

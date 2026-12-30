@@ -11,7 +11,7 @@
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
 #include "svc/disc/track.h"
-#include "proto/block_geometry.h"
+#include "proto/block_rule.h"
 #include "proto/link/wire.h"
 
 namespace mister::cores::cdi {
@@ -162,17 +162,13 @@ proto::SlotAttributes CdiCore::attributes(proto::SlotIndex) const {
     return proto::SlotAttributes{};
 }
 
-proto::BlockGeometry CdiCore::geometry_for(
-    proto::SlotIndex slot,
-    proto::Lba,
-    proto::BlockGeometry wire
-) const {
+proto::BlockRule CdiCore::block_rule(proto::SlotIndex slot) const noexcept {
     TASTY_SEAT_BODY(CdiCore);
 
     if (slot != profile().staging.disc_slot.block_slot())
-        return wire;
+        return {};
 
-    return proto::BlockGeometry{.block_size = cdi::rules_after(disc_type_).block_size()};
+    return proto::BlockRule::fixed(cdi::rules_after(disc_type_).block_size());
 }
 
 }

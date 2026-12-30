@@ -208,6 +208,11 @@ inline constexpr std::array<PageHome, static_cast<std::size_t>(PageId::kCount)> 
     {PageId::ChoiceList, PageBuilder::MakePage, "ChoiceListPage"},
     {PageId::IniList, PageBuilder::MakePage, "IniListPage"},
     {PageId::Mt32Usb, PageBuilder::MakePage, "Mt32UsbPage"},
+    {PageId::StorageCheck,
+     PageBuilder::MakePage,
+     "StorageCheckPage",
+     PageArg::Kind::None,
+     OsdTree::Shared},
 }};
 
 [[nodiscard]] constexpr PageArg::Kind page_takes(PageId id) noexcept {

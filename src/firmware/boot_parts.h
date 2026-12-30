@@ -27,6 +27,7 @@
 #include "hal/scanout_ask.h"
 #include "hal/phys_region.h"
 #include "hal/pixel_pll.h"
+#include "hal/rate_method.h"
 #include "hal/program_geometry.h"
 #include "hal/thread_map.h"
 #include "hal/video_out_decl.h"
@@ -74,6 +75,8 @@ struct BootParts {
     infra::OptRef<hal::ScanoutAskCell> scanout_ask{};
 
     infra::OptRef<const hal::PixelClockReachCell> pixel_clock_reach{};
+
+    infra::OptRef<const hal::RateFactsCell> rate_facts{};
 
     std::span<const hal::RegionDecl> regions;
     hal::DoorbellPolicy doorbells;

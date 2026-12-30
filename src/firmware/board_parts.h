@@ -13,6 +13,7 @@
 #include "app/proven_lw_reach.h"
 #include "hal/link_lender.h"
 #include "hal/pixel_clock_reach.h"
+#include "hal/rate_method.h"
 #include "hal/pixel_pll.h"
 #include "hal/ocram_platform.h"
 #include "hal/scanout_ask.h"
@@ -97,6 +98,11 @@ public:
         return infra::opt_ref_of(cell);
     }
 
+    [[nodiscard]] infra::OptRef<const hal::RateFactsCell> rate_facts() const noexcept {
+        const hal::RateFactsCell* cell = rate_facts_.get();
+        return infra::opt_ref_of(cell);
+    }
+
 private:
     BoardParts(
         std::unique_ptr<hal::IBoardLink> link,
@@ -115,6 +121,7 @@ private:
         std::unique_ptr<boards::agilex5::FbScanout> scanout,
         std::unique_ptr<hal::ScanoutAskCell> scanout_ask,
         std::unique_ptr<hal::PixelClockReachCell> clock_reach,
+        std::unique_ptr<hal::RateFactsCell> rate_facts,
         std::unique_ptr<hal::IBridgeSequencer> bridges,
         std::unique_ptr<hal::IOcramPlatform> ocram,
         hal::ILinkLender* lender,
@@ -129,6 +136,7 @@ private:
     std::unique_ptr<boards::agilex5::FbScanout> scanout_;
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask_;
     std::unique_ptr<hal::PixelClockReachCell> clock_reach_;
+    std::unique_ptr<hal::RateFactsCell> rate_facts_;
     std::unique_ptr<hal::IBridgeSequencer> bridges_;
     std::unique_ptr<hal::IOcramPlatform> ocram_;
     infra::OptRef<hal::ILinkLender> lender_;

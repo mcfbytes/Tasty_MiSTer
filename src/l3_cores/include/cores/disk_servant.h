@@ -63,6 +63,10 @@ public:
 
     [[nodiscard]] virtual bool owes_leaving() const noexcept { return false; }
 
+    [[nodiscard]] virtual std::optional<proto::DiskAct::NotBefore> next_turn() const noexcept {
+        return std::nullopt;
+    }
+
     virtual void set_speed(proto::DriveSpeed) noexcept {}
 
     virtual void set_trays(proto::DiskUnits) noexcept {}

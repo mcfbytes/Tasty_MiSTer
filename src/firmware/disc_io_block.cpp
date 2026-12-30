@@ -19,13 +19,13 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
     : wires_(w.wires),
       prefetch_fds_(open_prefetch_fds_(w.stops, verdict)),
       io_fds_(open_io_fds_(w.io_wake, w.stops, verdict)),
-      save_stage_keeper_(w.plat.vfs, w.clock, wires_.save_stage_orders_, wires_.save_stage_cell_),
+      save_stage_keeper_(w.plat.vfs, w.clock, w.wires.save_stage_orders_, w.wires.save_stage_cell_),
       save_backends_{
-          svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, wires_.mount_refusal_cell_)
+          svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, w.wires.mount_refusal_cell_)
       },
       save_relay_{w.io_wake, std::make_unique<app::FlatSaveServant>(save_stage_keeper_)},
-      chd_prefetch_{wires_.prefetch_},
-      prefetch_park_{wires_.prefetch_},
+      chd_prefetch_{w.wires.prefetch_},
+      prefetch_park_{w.wires.prefetch_},
       disc_store_{w.plat.vfs, w.geometry, w.counters, infra::OptRef{chd_prefetch_}},
       discs_(
           w.io_wake,
@@ -51,14 +51,32 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .input_wake = w.input_ctrl.kicker()
           }
       ),
+      evt_pump_(
+          app::EvtPump::Wiring{
+              .grant = w.evt_grant,
+              .route = w.evt_route,
+              .lease = w.evt_lease,
+              .doorbells = w.io_doorbells
+          }
+      ),
       ocram_sector_(
           app::OcramSectorEndpoint::Wiring{
               .grant = w.sector_grant,
               .route = w.sector_route,
               .lease = w.sector_lease,
               .geometry = w.geometry,
-              .doorbells = w.io_doorbells,
+              .pump = evt_pump_,
               .events = infra::OptRef<app::OcramEventRelay>{ocram_events_}
+          }
+      ),
+      disk_lane_(
+          app::DiskLane::Wiring{
+              .grant = w.disk_grant,
+              .route = w.disk_route,
+              .lease = w.disk_lease,
+              .pump = evt_pump_,
+              .floors = wires_.slot_doors_.floors(),
+              .clock = w.clock
           }
       ),
       lw_sys_(
@@ -70,13 +88,12 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .doorbells = w.io_doorbells
           }
       ),
-      io_window_map_{w.plat.aperture_node},
-      window_jobs_(w.plat.vfs, io_window_map_, w.plat.fpga_mem, w.io_wake),
+      window_jobs_(w.plat.vfs, w.io_windows, w.plat.fpga_mem, w.io_wake),
       share_lane_(
           app::ShareLane::Wiring{
               .grant = w.share_grant,
               .vfs = w.plat.vfs,
-              .map = io_window_map_,
+              .map = w.io_windows,
               .aperture = w.plat.fpga_mem
           }
       ) {}
@@ -84,17 +101,11 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
 DiscIoBlock::Parts DiscIoBlock::parts() noexcept {
     return Parts{
         .discs = discs_,
-        .storage = wires_.storage_,
         .window_jobs = window_jobs_,
-        .io_windows = io_window_map_,
         .lw_sector = lw_sector_,
+        .evt_pump = evt_pump_,
         .ocram_sector = ocram_sector_,
         .lw_sys = lw_sys_,
-        .save_orders = wires_.save_stage_orders_,
-        .save_cell = wires_.save_stage_cell_,
-        .remount = wires_.remount_cell_,
-        .mount_reads = wires_.mount_reads_cell_,
-        .mount_refusals = wires_.mount_refusal_cell_,
         .save_keeper = save_stage_keeper_,
         .io_pass = wires_.io_pass_,
     };
@@ -172,7 +183,9 @@ std::optional<svc::IoMain> DiscIoBlock::make_io_main(
     auto lanes = std::make_unique<IoLanes>(IoLaneSet{
         .discs = discs_,
         .lw_sector = lw_sector_,
+        .evt_pump = evt_pump_,
         .ocram_sector = ocram_sector_,
+        .disk_lane = disk_lane_,
         .lw_sys = lw_sys_,
         .window_jobs = window_jobs_,
         .disk_relays = riders.disk_relays,

@@ -56,6 +56,7 @@ bool LadderHostAdapter::off_link() const noexcept {
 Ex<proto::FileSize> LadderHostAdapter::send_off_link(const OffLinkSend& send) {
     TASTY_SEAT_BODY(LadderHostAdapter);
     if (!off_link() || lent_.io.lane.lost()) {
+        lent_.io.lane.wait(OcramLaneWriter::Wait::None);
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 0});
     }
     OcramLaneWriter& lane = lent_.io.lane;
@@ -89,7 +90,7 @@ void LadderHostAdapter::progress_(bool edge) noexcept {
         now = cores::Progress::of_bytes(
             {.done = lent_.kept.window_sent, .total = lent_.kept.window_total}
         );
-        if (now.done == lent_.kept.bar.done)
+        if (now.same_notch(lent_.kept.bar))
             return;
     }
     lent_.kept.bar = now;
@@ -108,6 +109,8 @@ void LadderHostAdapter::close_bar_() noexcept {
 void LadderHostAdapter::drop_window() noexcept {
     TASTY_SEAT_BODY(LadderHostAdapter);
     close_bar_();
+
+    lent_.io.lane.wait(OcramLaneWriter::Wait::None);
     lent_.kept.stall.moved();
 }
 

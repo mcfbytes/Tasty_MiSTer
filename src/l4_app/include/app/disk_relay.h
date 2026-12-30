@@ -121,6 +121,8 @@ public:
 
     [[nodiscard]] bool order_leaving() noexcept;
 
+    [[nodiscard]] bool order_restarting() noexcept;
+
     [[nodiscard]] bool leaving_owed() const noexcept {
         return rt_.leaving == Leaving::Asked || (rt_.leaving == Leaving::Answered && rt_.owes);
     }
@@ -264,6 +266,7 @@ private:
         DiskAttachSeq ordered{};
         DiskAttachSeq sent{};
         DiskAttachSeq home{};
+        bool serves = false;
         bool owed = false;
         bool lent = false;
     };
@@ -280,7 +283,7 @@ private:
         }
 
         void on(const DiskSlot::Ask::Attach& a, const RelayStamp&) noexcept {
-            relay.owe_attach_again_(a.order);
+            relay.owe_attach_again_(a);
         }
 
         void misrouted(const DiskSlot::Ask&) noexcept {}
@@ -299,6 +302,8 @@ private:
         Chan::Loan slot;
         infra::ByteCount moved{};
     };
+
+    [[nodiscard]] bool order_keep_(proto::DiskNotice which, bool keeps) noexcept;
 
     enum class Leaving : std::uint8_t { No, Asked, Answered };
 
@@ -328,6 +333,8 @@ private:
     void write_standing_(proto::link::Link& link) noexcept;
 
     [[nodiscard]] bool due_(proto::DiskAct::NotBefore at) const noexcept;
+
+    [[nodiscard]] bool turn_due_() const noexcept { return rt_.turn_at && due_(*rt_.turn_at); }
 
     [[nodiscard]] bool framing_fits_(const proto::DiskAct& a) const noexcept;
 
@@ -368,7 +375,8 @@ private:
     void act_(const RelayStamp& h, Loan& l, proto::link::Link* link) noexcept;
     void close_command_() noexcept;
     void close_stale_command_(const RelayStamp& h) noexcept;
-    void owe_attach_again_(DiskAttachSeq order) noexcept;
+
+    void owe_attach_again_(const DiskSlot::Ask::Attach& a) noexcept;
 
     [[nodiscard]] infra::OptRef<Order> order_of_(proto::DiskUnit unit) noexcept;
 
@@ -389,6 +397,7 @@ private:
         std::optional<proto::DiskUnits> trays{};
         Leaving leaving = Leaving::No;
         bool owes = false;
+        std::optional<proto::DiskAct::NotBefore> turn_at{};
         infra::IndexedArray<Order, proto::DiskUnits::kSize, proto::DiskUnit> orders{};
 
         RoundWords round_words{};

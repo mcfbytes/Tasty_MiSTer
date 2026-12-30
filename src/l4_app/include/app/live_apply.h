@@ -37,6 +37,8 @@ public:
         CoreIni& ini;
         SettingsWriter& writer;
         OwnerIo& io;
+        bool genlock = false;
+        bool front_end = false;
     };
 
     explicit LiveApply(const Wiring& w) noexcept;

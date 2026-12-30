@@ -226,6 +226,13 @@ public:
     [[nodiscard]] Ex<hal::RbfDigest> pending_image_digest();
     [[nodiscard]] StepArg step_arg(Programmed p) const noexcept;
 
+    [[nodiscard]] Errc refused_why() const noexcept {
+        TASTY_SEAT_BODY(CoreSwitch);
+        return refused_why_;
+    }
+
+    [[nodiscard]] std::optional<Errc> file_fault() const noexcept;
+
     [[nodiscard]] bool program_owed(bool recovering) const noexcept;
 
     [[nodiscard]] proto::BindGeneration bind_generation() const noexcept {
@@ -326,6 +333,8 @@ private:
     UiRequest::LoadCore pending_{};
     CorrelationTag pending_tag_{};
     hal::EntryVerdict pending_verdict_{};
+    Errc refused_why_ = Errc::core_load;
+    std::optional<Errc> program_error_{};
     bool switch_standing_ = false;
     bool switch_programmed_ = false;
     std::optional<HeldLoad> held_load_{};
@@ -359,12 +368,14 @@ inline CoreSwitch::Asked CoreSwitch::ask(
 
     if (!validate(req)) {
 
-        advise_switch_failed_(Errc::not_found, io);
+        refused_why_ = Errc::not_found;
+        advise_switch_failed_(refused_why_, io);
         return Asked::Invalid;
     }
 
     if (req.path.empty() && gate.fabric_unconfigured) {
-        advise_switch_failed_(Errc::fpga_not_ready, io);
+        refused_why_ = Errc::fpga_not_ready;
+        advise_switch_failed_(refused_why_, io);
         return Asked::Invalid;
     }
 
@@ -375,7 +386,8 @@ inline CoreSwitch::Asked CoreSwitch::ask(
 
     const auto verdict = admit_(req);
     if (!verdict) {
-        advise_switch_failed_(verdict.error().code, io);
+        refused_why_ = verdict.error().code;
+        advise_switch_failed_(refused_why_, io);
         return Asked::Refused;
     }
 
@@ -387,6 +399,7 @@ inline CoreSwitch::Asked CoreSwitch::ask(
     park_.ask(next.pause_gen());
     gen_ = next;
     pending_verdict_ = *verdict;
+    program_error_.reset();
     return Asked::Yes;
 }
 

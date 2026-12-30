@@ -4,7 +4,13 @@
 #include <optional>
 
 #include "app/aperture_window_map.h"
+#include "app/disk_lane.h"
+#include "app/disk_lane_grant.h"
+#include "app/disk_lane_route.h"
 #include "app/disk_relays.h"
+#include "app/evt_grant.h"
+#include "app/evt_pump.h"
+#include "app/evt_route.h"
 #include "app/info_notice.h"
 #include "app/link_session_parts.h"
 #include "app/recents/ui_write_lane.h"
@@ -24,8 +30,6 @@
 #include "app/window_job_service.h"
 #include "boot_parts.h"
 #include "disc_wires.h"
-#include "cores/mount_reads.h"
-#include "cores/remount_asked.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -52,7 +56,6 @@
 #include "svc/file_slot_backend.h"
 #include "svc/io_main.h"
 #include "svc/io_pass.h"
-#include "svc/mount_refusal.h"
 #include "svc/save_stage_crossings.h"
 #include "svc/save_stage_keeper.h"
 #include "svc/storage_service.h"
@@ -87,6 +90,12 @@ struct DiscIoWiring {
     app::SectorGrantCell& sector_grant;
     app::SectorRouteCell& sector_route;
     app::SectorLeaseCell& sector_lease;
+    app::EvtGrantCell& evt_grant;
+    app::EvtRouteCell& evt_route;
+    app::EvtLeaseCell& evt_lease;
+    app::DiskLaneGrantCell& disk_grant;
+    app::DiskLaneRouteCell& disk_route;
+    app::DiskLaneLeaseCell& disk_lease;
     app::SysGrantCell& sys_grant;
     app::SysRouteCell& sys_route;
     app::SysLeaseCell& sys_lease;
@@ -94,6 +103,7 @@ struct DiscIoWiring {
     proto::link::StatusSnapshotCell& status;
     app::InfoNoticeCell& info;
     app::RumbleLevelsCell& rumble;
+    const app::ApertureWindowMap<seat_owner::Io>& io_windows;
 };
 
 class DiscIoBlock {
@@ -102,17 +112,11 @@ class DiscIoBlock {
 public:
     struct Parts {
         svc::disc::DiscReadService& discs;
-        svc::StorageService& storage;
         app::WindowJobService& window_jobs;
-        app::ApertureWindowMap<seat_owner::Io>& io_windows;
         app::LwSectorEndpoint& lw_sector;
+        app::EvtPump& evt_pump;
         app::OcramSectorEndpoint& ocram_sector;
         app::LwSysEndpoint& lw_sys;
-        svc::SaveStageOrders& save_orders;
-        const svc::SaveStageCell& save_cell;
-        cores::RemountCell& remount;
-        cores::MountReadsCell& mount_reads;
-        svc::MountRefusalCell& mount_refusals;
         svc::SaveStageKeeper& save_keeper;
         const svc::IoPassCell& io_pass;
     };
@@ -170,10 +174,10 @@ private:
     svc::disc::DiscReadService discs_;
     app::LwSectorEndpoint lw_sector_;
     app::OcramEventRelay ocram_events_;
+    app::EvtPump evt_pump_;
     app::OcramSectorEndpoint ocram_sector_;
+    app::DiskLane disk_lane_;
     app::LwSysEndpoint lw_sys_;
-    app::ApertureWindowMap<seat_owner::Io> io_window_map_;
-
     app::WindowJobService window_jobs_;
     app::ShareLane share_lane_;
 };

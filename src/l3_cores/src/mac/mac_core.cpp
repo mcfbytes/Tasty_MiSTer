@@ -5,7 +5,6 @@ namespace mister::cores::mac {
 
 MacCore::MacCore(const CoreProfile& p, const CoreGrant& g)
     : Core(p, g.services),
-      geometry_(p.lba_windows),
       servants_(g.services.slot_servants) {}
 
 Ex<void> MacCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {

@@ -70,6 +70,8 @@ public:
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
 
     [[nodiscard]] bool order_leaving() noexcept;
+
+    [[nodiscard]] bool order_restarting() noexcept;
     [[nodiscard]] bool leaving_owed() const noexcept;
 
     [[nodiscard]] bool image_waits() const noexcept;

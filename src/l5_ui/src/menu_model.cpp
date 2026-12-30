@@ -3,6 +3,7 @@
 
 #include "ui/connect_port.h"
 #include "ui/controller_port.h"
+#include "ui/missing_tool.h"
 #include "ui/settings/settings_port.h"
 #include "ui/core_port.h"
 #include "ui/status_port.h"
@@ -610,7 +611,12 @@ void MenuModel::on_core_load_done(
         }
     }
     if (asks)
-        asks->forget(tag);
+        asks->forget_through(tag);
+}
+
+void MenuModel::on_core_load_failed(proto::CorrelationTag tag, PageContext& ctx) {
+    if (ctx.ui_requests)
+        ctx.ui_requests->forget_through(tag);
 }
 
 void MenuModel::forget_hd_window_(StackDepth level) noexcept {
@@ -1497,6 +1503,16 @@ bool MenuModel::open_linux_console(PageContext& ctx) {
         return false;
     if (stack_.top_id() == PageId::FbTerminal)
         return false;
+    if (!ctx.sys.tools.has(app::ImageTool::Agetty)) {
+        if (stack_.top_id() == PageId::Confirm)
+            return false;
+        PageCall at = lend_(ctx);
+        const std::optional<Transition> said = open_missing_tool_notice(at, app::ImageTool::Agetty);
+        if (!said)
+            return false;
+        apply(*said, ctx);
+        return stack_.top_id() == PageId::Confirm;
+    }
     apply(
         ctx.launches.script->open(PageId::FbTerminal, ScriptRequest::linux_console(), calibrating),
         ctx

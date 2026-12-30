@@ -18,6 +18,8 @@ enum class X86BootRoms : std::uint8_t { None, DdrShadow };
 
 enum class X86Memory : std::uint8_t { StatusRamSize, Fixed16Mb };
 
+enum class X86Cmos : std::uint8_t { Composed, Kept };
+
 using X86IdeBus = ide::IdeBus;
 
 struct X86Family {
@@ -30,6 +32,7 @@ struct X86Family {
     std::optional<X86IdeBus> ide{};
     X86BootRoms roms = X86BootRoms::None;
     X86Memory memory = X86Memory::Fixed16Mb;
+    X86Cmos cmos = X86Cmos::Composed;
 
     [[nodiscard]] constexpr bool declares(X86Slot slot) const noexcept {
         const std::optional<IdeUnit> unit = slot.ide();

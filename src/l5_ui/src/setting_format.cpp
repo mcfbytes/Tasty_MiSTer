@@ -55,6 +55,7 @@ constexpr std::string_view kUnavailableWhy = "Settings unavailable.";
 constexpr std::string_view
     kUnwiredWhy = "Not implemented in this firmware yet. The value in MiSTer.ini is kept.";
 constexpr std::string_view kBlockedWhy = "Blocked by ";
+constexpr std::string_view kNoGenlockWhy = "Needs a board and core with genlock.";
 constexpr std::string_view kNoEditorWhy = "No editor in this menu yet. Change it in MiSTer.ini.";
 constexpr std::array<std::string_view, 2> kStartBody{
     "This changes how MiSTer starts.",
@@ -101,6 +102,10 @@ SettingValueLabel number_label(SettingId id, SettingNumber n) noexcept {
     }
     (void)out.assign(n.decimal_text().view());
     return out;
+}
+
+bool lacks_genlock(SettingId id, const SettingsPort& port) noexcept {
+    return id == SettingId::VsyncAdjustMethod && !port.rate().offered;
 }
 
 bool has_editor(SettingId id) noexcept {
@@ -335,7 +340,7 @@ SettingValue SettingAccess::current(SettingId id, const PageView& at) const {
 
 bool SettingAccess::writable_(SettingId id, const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!present(at) || !svc::is_wired(id))
+    if (!present(at) || !svc::is_wired(id) || lacks_genlock(id, *at.ctx.settings))
         return false;
     return at.ctx.settings->view().of(id).rule.kind != svc::SettingRuleState::Kind::BlockedBy;
 }
@@ -387,6 +392,9 @@ ISettingHost::Shown SettingAccess::shown(SettingId id, const PageView& at) const
     } else if (!wired) {
         out.enabled = false;
         (void)out.why.assign(kUnwiredWhy);
+    } else if (lacks_genlock(id, *at.ctx.settings)) {
+        out.enabled = false;
+        (void)out.why.assign(kNoGenlockWhy);
     } else if (blocked) {
         out.enabled = false;
         (void)out.why.assign(kBlockedWhy);

@@ -19,8 +19,14 @@ namespace mister::app {
 
 static_assert(kCmdLineMax <= app::kPathMax, "a FIFO read's operand always fits PathText");
 
-CmdFifo::CmdFifo(UniqueFd fd, std::string_view path, ICmdVerbSink& route) noexcept
+CmdFifo::CmdFifo(
+    UniqueFd fd,
+    std::string_view path,
+    ICmdVerbSink& route,
+    CmdFifoCell& cell
+) noexcept
     : fd_(static_cast<UniqueFd&&>(fd)),
+      cell_(cell),
       route_(route) {
 
     (void)path_.assign(path);
@@ -30,6 +36,7 @@ CmdFifo::CmdFifo(CmdFifo&& o) noexcept
     : fd_(static_cast<UniqueFd&&>(o.fd_)),
       path_(o.path_),
       stats_(o.stats_),
+      cell_(o.cell_),
       route_(o.route_),
       routed_(o.routed_) {
 
@@ -42,7 +49,7 @@ CmdFifo::~CmdFifo() {
         (void)os::remove_file(path_.c_str());
 }
 
-Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route) {
+Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route, CmdFifoCell& cell) {
     constexpr infra::FileMode kFifoMode{0666};
     if (path == nullptr) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
@@ -69,7 +76,7 @@ Ex<CmdFifo> CmdFifo::open(const char* path, ICmdVerbSink& route) {
         (void)os::remove_file(path);
         return std::unexpected(fd.error().refusal(Errc::os, ERR_SITE()));
     }
-    return CmdFifo{std::move(*fd), p, route};
+    return CmdFifo{std::move(*fd), p, route, cell};
 }
 
 Ex<unsigned> CmdFifo::service() {

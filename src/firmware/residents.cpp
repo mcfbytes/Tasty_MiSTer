@@ -66,17 +66,17 @@ Residents::Residents(
               .diag = device.diag_log(),
               .rt_lane = plat.rt_lane
           },
-          sources_(plat),
+          sources_(plat, w),
           device.diag_services()
       } {}
 
-DiagSampler::Sources Residents::sources_(const BootParts& plat) noexcept {
+DiagSampler::Sources Residents::sources_(const BootParts& plat, const Wires& w) noexcept {
     const DiagSampler::DeviceCells d = device.diag_sources(plat);
     const DeviceBlock::Parts p = device.parts();
     const SessionMode::Face::Parts& f = face_parts;
     return DiagSampler::Sources{
-        .fifo = infra::opt_ref_of(fifo ? &fifo->stats_cell() : nullptr),
-        .mgl = infra::opt_ref_of(face_parts.mgl ? &face_parts.mgl->stats_cell() : nullptr),
+        .fifo = infra::OptRef<const app::CmdFifoCell>{w.device.cmd_fifo_cell_},
+        .mgl = f.mgl_stats,
         .device = d,
         .video_stats = p.cells.video.stats,
         .video_geometry = p.cells.video.geometry,

@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <string_view>
-#include <vector>
 
 #include "svc/types.h"
 #include "app/file_intern.h"
@@ -16,7 +14,9 @@
 #include "app/interned_file.h"
 #include "app/types.h"
 #include "infra/prelude.h"
+#include "infra/byte_count.h"
 #include "infra/error.h"
+#include "infra/indexed_array.h"
 #include "infra/xthread/ring_slab.h"
 #include "infra/seat.h"
 #include "proto/types.h"
@@ -76,7 +76,7 @@ private:
 
     Slab slab_;
 
-    std::array<std::vector<std::uint8_t>, kPool> heap_{};
+    infra::IndexedArray<infra::ByteCount, kPool, proto::SlotIndex> kept_{};
 };
 
 extern template class FileBytes<SeatTag::Main>;

@@ -21,22 +21,24 @@ class FrameClock {
 public:
     struct Wiring {
         const os::IClock& clock;
+        FrameCell& cell;
         std::optional<xthread::WakeFlag::Kicker> round_wake{};
     };
 
     static Ex<std::unique_ptr<FrameClock>> open(const char* fbdev_path, const Wiring& wiring);
 
-    [[nodiscard]] const FrameCell& frame_cell() const noexcept { return cell_; }
-
     void wait_vsync() noexcept;
 
 private:
-    explicit FrameClock(const Wiring& w) noexcept : clock_(w.clock), round_wake_(w.round_wake) {}
+    explicit FrameClock(const Wiring& w) noexcept
+        : clock_(w.clock),
+          cell_(w.cell),
+          round_wake_(w.round_wake) {}
 
     const os::IClock& clock_;
 
     FrameSeq seq_{};
-    FrameCell cell_{};
+    FrameCell& cell_;
     os::Framebuffer fb_;
     std::optional<xthread::WakeFlag::Kicker> round_wake_{};
 };

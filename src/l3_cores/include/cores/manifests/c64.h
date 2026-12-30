@@ -23,6 +23,8 @@ inline constexpr auto kC64HostBits = std::to_array<HostBitRow>({
      .bits = {proto::StatusBit{61}, 1},
      .dir = HostBitRow::Dir::Pulse},
 });
+inline constexpr proto::StatusBit kC64SaveRow{61};
+static_assert(host_pulses(kC64HostBits, HostFact::SaveUploadTrigger, kC64SaveRow));
 
 inline constexpr proto::FileSize kC64DriveHalf{0x0020'0000};
 
@@ -65,6 +67,7 @@ inline constexpr CoreProfile kC64{
     .windows = kC64Windows,
     .host_bits = kC64HostBits,
     .undeclared_role = SlotRole::Save,
+    .host = {.save_row = kC64SaveRow},
     .largest_save = c64::kEasyFlashImageBytes,
 };
 

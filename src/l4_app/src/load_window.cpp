@@ -11,7 +11,7 @@ namespace mister::app {
 
 template <class Owner>
 Ex<LoadWindow<Owner>> LoadWindow<Owner>::open(
-    ILoadWindowMap<Owner>& map,
+    const ILoadWindowMap<Owner>& map,
     const hal::FpgaAperture& aperture,
     os::PhysAddr addr,
     std::uint64_t len

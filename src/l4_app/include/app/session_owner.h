@@ -17,6 +17,7 @@
 #include "app/board_reboot.h"
 #include "app/boot_restore.h"
 #include "app/boot_start.h"
+#include "app/card_check.h"
 #include "app/card_desk.h"
 #include "app/cheat_catalog_cell.h"
 #include "app/companion_slot.h"
@@ -49,8 +50,10 @@
 #include "app/mount_ask.h"
 #include "app/mount_queue.h"
 #include "app/mount_status_cell.h"
+#include "app/nic_setup_watch.h"
 #include "app/option_cell.h"
 #include "app/config_value_cell.h"
+#include "svc/nic_card_setup.h"
 #include "svc/nic_control.h"
 #include "app/rtc_cadence.h"
 #include "app/negotiated_core.h"
@@ -181,7 +184,7 @@ public:
 
     struct StorageGrants {
         const svc::Vfs& vfs;
-        ILoadWindowMap<seat_owner::Main>& window_map;
+        const ILoadWindowMap<seat_owner::Main>& window_map;
 
         const proto::StatusCell& status_cell;
         const MountStatusCell& mount_status_cell;
@@ -230,6 +233,8 @@ public:
         ShareGrantCell& share_grant;
 
         infra::OptRef<svc::NicControlInbox> nic{};
+
+        infra::OptRef<svc::NicCardSetupCell> nic_setup{};
         MainLogLane& log_lane;
 
         pcm::CompanionHost::Binds& companion_binds;
@@ -241,6 +246,8 @@ public:
         ServicesViewCell& services_view;
 
         HostSettingsPaths host_paths{};
+
+        CardCheckPaths card_check{};
 
         SlotOccupancyCell& slot_occupancy;
 
@@ -263,9 +270,12 @@ public:
         infra::OptRef<hal::IDoorbellSource> doorbell_source{};
 
         CoreBuilder::SectorCells sectors;
+
+        std::optional<CoreBuilder::EvtCells> evts{};
         CoreBuilder::OsdCells osds;
         CoreBuilder::SysCells sys;
         CoreBuilder::PadCells pads;
+        std::optional<CoreBuilder::DiskCells> disks{};
     };
 
     struct Link {
@@ -495,6 +505,8 @@ private:
 
     [[nodiscard]] bool load_core_(const UiRequest::LoadCore& req, CorrelationTag tag);
 
+    void tell_refused_ask_(const UiRequest::LoadCore& req, CoreSwitch::Asked asked) noexcept;
+
     [[nodiscard]] bool retry_held_load_();
     void switch_minted_(const UiRequest::LoadCore& req) noexcept;
     void drop_core_acts_();
@@ -575,8 +587,16 @@ private:
 
     void upkeep_();
 
+    void watch_nic_();
+
     [[nodiscard]] LiveApply::With live_with_() noexcept {
-        return {.ini = ini_, .writer = settings_, .io = io_};
+        return {
+            .ini = ini_,
+            .writer = settings_,
+            .io = io_,
+            .genlock = programmer_.rate_offered(),
+            .front_end = negotiated_.core_live() && negotiated_.loaded_profile().host.front_end
+        };
     }
 
     void reload_if_owed_();
@@ -710,6 +730,9 @@ private:
     void turned_away_(const A&, const UiRequest::Head&) noexcept {}
 
     void turned_away_(const UiRequest::RunScript& req, const UiRequest::Head& head) noexcept;
+    void turned_away_(const UiRequest::CheckStorage& req, const UiRequest::Head& head) noexcept;
+
+    [[nodiscard]] bool card_check_allowed_() const noexcept;
     void step_savestate_hold_();
     [[nodiscard]] bool content_ordered_() const noexcept;
 
@@ -756,7 +779,6 @@ private:
     ) noexcept;
     [[nodiscard]] std::chrono::nanoseconds log_now_() const noexcept;
 
-    SwitchPark& park_;
     xthread::PauseLatches& pauses_;
     LinkRxChannel<SeatTag::Main>& rx_;
     OwnerCells& cells_;
@@ -771,8 +793,6 @@ private:
     CoreIni ini_;
     CheatCatalogCell& cheat_catalog_cell_;
     const proto::StatusCell& status_cell_;
-    const MountStatusCell& mount_status_cell_;
-    const SaveExtentCell& save_extent_cell_;
     const os::IClock& clock_;
 
     StdoutRouter stdout_router_{};
@@ -797,6 +817,7 @@ private:
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
     CardDesk card_desk_;
+    NicSetupWatch nic_watch_{};
     OwnerLadder ladder_;
     RtcCadence rtc_{clock_};
     NegotiatedCore negotiated_;
@@ -824,7 +845,7 @@ private:
 
     HostSettingsDesk host_desk_;
 
-    ScriptRunner scripts_{cells_.script_output};
+    ScriptRunner scripts_;
 
     infra::OptRef<hal::IBootHandoff> handoff_;
 
@@ -853,8 +874,6 @@ private:
     CompanionSlot companion_;
     MachineServant machine_;
     SidecarSlot sidecars_;
-    ILoadWindowMap<seat_owner::Main>& window_map_;
-    const FileTxLevelCell& ftx_level_cell_;
 
     const SessionLevelCell& session_level_cell_;
     SessionLevelCell::Reader fate_reader_{};
@@ -913,7 +932,7 @@ struct OwnerBorrows {
     infra::OptRef<ILwReach> lw_reach{};
 
     const svc::Vfs& vfs;
-    ILoadWindowMap<seat_owner::Main>& window_map;
+    const ILoadWindowMap<seat_owner::Main>& window_map;
     const proto::StatusCell& status_cell;
     const MountStatusCell& mount_status_cell;
     const SaveExtentCell& save_extent_cell;
@@ -947,12 +966,14 @@ struct OwnerBorrows {
     const ConfigValueCell& config_value_cell;
     ShareGrantCell& share_grant;
     infra::OptRef<svc::NicControlInbox> nic{};
+    infra::OptRef<svc::NicCardSetupCell> nic_setup{};
     MainLogLane& log_lane;
     pcm::CompanionHost::Binds& companion_binds;
     const cores::ServantSettledCell& servant_settled;
     const cores::SaveOwnersCell& save_owners;
     ServicesViewCell& services_view;
     HostSettingsPaths host_paths{};
+    CardCheckPaths card_check{};
     SlotOccupancyCell& slot_occupancy;
     BootcoreCell& bootcore;
     const DisplayIdCell& display_id;
@@ -967,9 +988,11 @@ struct OwnerBorrows {
     const CoreTerms& core_terms;
     infra::OptRef<hal::IDoorbellSource> doorbell_source{};
     CoreBuilder::SectorCells sectors;
+    std::optional<CoreBuilder::EvtCells> evts{};
     CoreBuilder::OsdCells osds;
     CoreBuilder::SysCells sys;
     CoreBuilder::PadCells pads;
+    std::optional<CoreBuilder::DiskCells> disks{};
 
     [[nodiscard]] SessionOwner::Link link() const noexcept;
 };

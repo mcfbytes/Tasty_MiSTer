@@ -60,9 +60,15 @@ void LiveApply::on(
         case CoreIni::TrialEffect::NoChange:
             return answer_(edit.id, TrialAnswer::NoEffect, head.tag, with.io);
         case CoreIni::TrialEffect::Changes:
+
+            if (with.front_end && svc::sets_refresh_match(edit.id))
+                return answer_(edit.id, TrialAnswer::NeedsGame, head.tag, with.io);
             break;
     }
-    const os::Deadline backstop = os::Deadline::in(clock_, TrialOverlay::kBackstop);
+    const os::Deadline backstop = os::Deadline::in(
+        clock_,
+        TrialOverlay::kBackstop + svc::lock_wait_of(edit.id, with.genlock)
+    );
     if (!with.ini.overlay().begin_trial(edit, backstop))
         return answer_(edit.id, TrialAnswer::Refused, head.tag, with.io);
     trial_id_ = edit.id;

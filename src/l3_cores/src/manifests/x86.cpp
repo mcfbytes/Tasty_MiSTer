@@ -3,15 +3,21 @@
 
 #include <ctime>
 #include <memory>
+#include <span>
+#include <string>
+#include <utility>
 
 #include "cores/core_grant.h"
 #include "cores/ladder_context.h"
 #include "cores/loader_context.h"
+#include "cores/remount_asked.h"
 #include "cores/servant_grant.h"
 #include "cores/x86/bus_servant.h"
+#include "cores/x86/cmos_file.h"
 #include "cores/x86/x86_floppy_servant.h"
 #include "cores/x86/x86_boot_loader.h"
 #include "cores/x86/x86_cmos.h"
+#include "cores/x86/x86_cmos_keep.h"
 #include "cores/x86/x86_core.h"
 #include "cores/x86/x86_ladder.h"
 #include "cores/x86/x86_share_host.h"
@@ -34,6 +40,11 @@ static_assert(
     "hps_ext.v: PCjr ties mgmt_req[5:0] to zero, no IDE channel"
 );
 static_assert(
+    kPcat286Family.poll.kept() == proto::ReplyCount{15}
+        && x86::fdc_params_at(kPcat286Family.poll) == proto::ReplyIndex{13},
+    "PCAT-286 is polled as ao486 is: x86.cpp x86_ide_poll serves both channels"
+);
+static_assert(
     x86::fdc_params_at(kAo486Family.poll) == proto::ReplyIndex{13}
     && x86::fdc_params_at(kPcxtFamily.poll) == proto::ReplyIndex{7}
     && x86::fdc_params_at(kPcjrFamily.poll) == proto::ReplyIndex{1}
@@ -52,8 +63,10 @@ static_assert(
         && kAo486Family.ide->channels.size() == 2
         && kPcxtFamily.ide
         && kPcxtFamily.ide->channels.size() == 1
-        && !kPcjrFamily.ide,
-    "ao486 decodes two IDE channels, the PCXT family one, PCjr none"
+        && !kPcjrFamily.ide
+        && kPcat286Family.ide
+        && kPcat286Family.ide->channels.size() == 2,
+    "ao486 and PCAT-286 are served two IDE channels, the PCXT family one, PCjr none"
 );
 static_assert(
     kAo486Family.ide->channels.size() <= x86::BusServant::kChannels,
@@ -68,7 +81,8 @@ static_assert(
 );
 
 consteval bool ide_families_run_a_rung_before_their_binds() {
-    for (const x86::X86Family* family : {&kAo486Family, &kPcxtFamily, &kPcjrFamily})
+    for (const x86::X86Family* family :
+         {&kAo486Family, &kPcxtFamily, &kPcjrFamily, &kPcat286Family})
         if (family->ide && family->roms != x86::X86BootRoms::DdrShadow && family->drives.empty())
             return false;
     return true;
@@ -78,6 +92,41 @@ static_assert(
     ide_families_run_a_rung_before_their_binds(),
     "an IDE family runs a rung between Hold and IdeBinds, so its binds follow the "
     "hold's first Reset presentation"
+);
+
+static_assert(
+    kPcat286Family.cmos == x86::X86Cmos::Kept
+        && !kPcat286Family.drives.empty()
+        && kAo486Family.cmos == x86::X86Cmos::Composed
+        && kPcxtFamily.cmos == x86::X86Cmos::Composed
+        && kPcjrFamily.cmos == x86::X86Cmos::Composed,
+    "x86.cpp x86_cmos_nvram_supported: PCAT-286 alone keeps its CMOS in a file"
+);
+
+consteval bool every_channel_posts(
+    std::span<const ide::IdeChannelRow> channels,
+    ide::ResetDiagnostic diagnostic
+) {
+    for (const ide::IdeChannelRow& row : channels)
+        if (row.reset_diagnostic != diagnostic)
+            return false;
+    return true;
+}
+
+static_assert(
+    every_channel_posts(kPcat286Channels, ide::ResetDiagnostic::EveryUnit)
+        && every_channel_posts(kAo486Channels, ide::ResetDiagnostic::PacketUnits)
+        && every_channel_posts(kPcxtChannels, ide::ResetDiagnostic::PacketUnits),
+    "ide.cpp's reset: error 01h for a CD, and for every unit of a PCAT-286"
+);
+static_assert(
+    kPcat286.reset.reinits
+        && kPcat286.host.forces_gui_f12
+        && !kPcat286.host.keys.gui_chords_own
+        && !kPcat286.host.image_starts_held
+        && !kPcat286.host.serial_restart_option,
+    "menu.cpp's is_pcat286() rows: the init on a reset and the GUI F12; no chords or "
+    "UART row, and its CHD arm copies the last pick back over the held image"
 );
 
 static_assert(x86::kRtcBase == proto::DiskAddress{0xF400}, "x86.cpp:45 RTC_BASE");
@@ -132,6 +181,10 @@ constexpr x86::X86CmosInputs kEmptyMachine = [] {
     return in;
 }();
 constexpr x86::X86CmosImage kEmptyCmos = x86::compose_x86_cmos(kEmptyMachine);
+static_assert(
+    !x86::plausible_cmos(kEmptyCmos),
+    "an image the init composed is not a setup of the machine's own: never stored"
+);
 static_assert(kEmptyCmos[x86::cmos::kFloppyTypes] == std::byte{0x44});
 static_assert(kEmptyCmos[x86::cmos::kYear] == std::byte{0x17});
 static_assert(
@@ -154,6 +207,10 @@ std::unique_ptr<Core> make_pcjr(const CoreProfile& p, const CoreGrant& g) {
     return std::make_unique<x86::X86Core>(p, g.services, kPcjrFamily);
 }
 
+std::unique_ptr<Core> make_pcat286(const CoreProfile& p, const CoreGrant& g) {
+    return std::make_unique<x86::X86Core>(p, g.services, kPcat286Family);
+}
+
 namespace {
 
 std::unique_ptr<IDiskServant> make_fdc(
@@ -173,26 +230,35 @@ std::unique_ptr<IDiskServant> make_fdc(
 std::unique_ptr<IDiskServant> make_bus(
     const CoreProfile& p,
     const ServantGrant& g,
-    const x86::X86Family& family
+    const x86::X86Family& family,
+    infra::OptRef<RemountCell> remount
 ) {
+    std::string cmos_path = family.cmos == x86::X86Cmos::Kept ? x86::cmos_file_path(g.home, g.vfs)
+                                                              : std::string{};
     return std::make_unique<x86::BusServant>(
         infra::OptRef<const svc::Vfs>{g.vfs},
         p.disk_formats,
         family,
         x86::fdc_params_at(family.poll),
         g.activity,
-        g.remount
+        remount,
+        g.clock,
+        std::move(cmos_path)
     );
 }
 
 }
 
 std::unique_ptr<IDiskServant> make_ao486_bus(const CoreProfile& p, const ServantGrant& g) {
-    return make_bus(p, g, kAo486Family);
+    return make_bus(p, g, kAo486Family, g.remount);
 }
 
 std::unique_ptr<IDiskServant> make_pcxt_bus(const CoreProfile& p, const ServantGrant& g) {
-    return make_bus(p, g, kPcxtFamily);
+    return make_bus(p, g, kPcxtFamily, g.remount);
+}
+
+std::unique_ptr<IDiskServant> make_pcat286_bus(const CoreProfile& p, const ServantGrant& g) {
+    return make_bus(p, g, kPcat286Family, {});
 }
 
 std::unique_ptr<IDiskServant> make_pcjr_fdc(const CoreProfile& p, const ServantGrant& g) {
@@ -213,6 +279,10 @@ std::unique_ptr<BootLadder> make_pcxt_ladder(const CoreProfile& p, const LadderC
 
 std::unique_ptr<BootLadder> make_pcjr_ladder(const CoreProfile& p, const LadderContext& ctx) {
     return std::make_unique<x86::X86Ladder>(p, ctx, kPcjrFamily);
+}
+
+std::unique_ptr<BootLadder> make_pcat286_ladder(const CoreProfile& p, const LadderContext& ctx) {
+    return std::make_unique<x86::X86Ladder>(p, ctx, kPcat286Family);
 }
 
 std::unique_ptr<ILoader> make_ao486_loader(const LoaderContext& ctx) {

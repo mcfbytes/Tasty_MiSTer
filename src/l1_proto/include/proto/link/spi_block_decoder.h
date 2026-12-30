@@ -57,7 +57,7 @@ public:
 
     void bind_route(BlockPollRoute route) noexcept {
         route_ = route;
-        life_ = PollLife::Polling;
+        life_ = route == BlockPollRoute::Never ? PollLife::Retired : PollLife::Polling;
     }
 
     void bind_budget(unsigned budget) noexcept { budget_ = budget; }

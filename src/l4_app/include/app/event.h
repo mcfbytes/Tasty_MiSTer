@@ -61,12 +61,17 @@ enum class InfoId : std::uint8_t {
     SavingCartridge,
     CartSaveStalled,
     CartSaveUnwritten,
+    SaveNotRead,
     CheatCodeInvalid,
     CheatEngineFailed,
 
     NicUnproven,
     NicLinkRefused,
     NicStartFailed,
+
+    NicRomMissing,
+    NicRomBad,
+    NicChanged,
 };
 
 struct Event {

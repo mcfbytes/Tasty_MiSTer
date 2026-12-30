@@ -62,6 +62,7 @@ inline constexpr CoreProfile kC128{
     .windows = kC128Windows,
     .host_bits = kC64HostBits,
     .undeclared_role = SlotRole::Save,
+    .host = {.save_row = kC64SaveRow},
     .largest_save = c64::kEasyFlashImageBytes,
 };
 

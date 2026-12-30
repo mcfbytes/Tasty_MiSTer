@@ -15,6 +15,7 @@ struct HdPlanInputs;
 enum class VidItem : std::uint8_t {
     Core,
     Output,
+    RateMatch,
     Display,
     Vrr,
     Hdr,

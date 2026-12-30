@@ -10,6 +10,7 @@
 #include "app/window_tally.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "os/clock.h"
 #include "os/epoll_set.h"
 
 namespace mister::app {
@@ -23,6 +24,7 @@ struct OwnerIo {
         OwnerCrossings& counts;
         WindowTally::Cell& windows;
         infra::OptRef<const os::EpollSet> doorbells{};
+        infra::OptRef<const os::IClock> clock{};
     };
 
     explicit OwnerIo(const Ends& ends) noexcept
@@ -33,7 +35,8 @@ struct OwnerIo {
           lane(
               OcramLaneWriter::Wiring{
                   .doorbells = ends.doorbells,
-                  .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{ends.inbox}
+                  .inbox = infra::OptRef<const LinkTxChannel<SeatTag::Main>>{ends.inbox},
+                  .clock = ends.clock
               }
           ) {}
 

@@ -55,6 +55,15 @@ enum class Errc : std::uint16_t {
     dev_mem_renounced,
     base_mismatch,
     fabric_memory,
+    manifest_missing,
+    manifest_unusable,
+    manifest_mismatch,
+    manifest_unknown_map,
+    link_blocks_removed,
+    link_osd_removed,
+    link_events_removed,
+    link_pads_removed,
+    inherited_run,
 };
 
 namespace detail {
@@ -79,6 +88,15 @@ static_assert(
     && detail::errc_code(Errc::dev_mem_renounced) == 30
     && detail::errc_code(Errc::base_mismatch) == 31
     && detail::errc_code(Errc::fabric_memory) == 32
+    && detail::errc_code(Errc::manifest_missing) == 33
+    && detail::errc_code(Errc::manifest_unusable) == 34
+    && detail::errc_code(Errc::manifest_mismatch) == 35
+    && detail::errc_code(Errc::manifest_unknown_map) == 36
+    && detail::errc_code(Errc::link_blocks_removed) == 37
+    && detail::errc_code(Errc::link_osd_removed) == 38
+    && detail::errc_code(Errc::link_events_removed) == 39
+    && detail::errc_code(Errc::link_pads_removed) == 40
+    && detail::errc_code(Errc::inherited_run) == 41
 );
 
 enum class ErrorSite : std::uint16_t {};
@@ -161,10 +179,19 @@ inline constexpr auto kErrcNames = std::to_array<std::pair<Errc, std::string_vie
     {Errc::dev_mem_renounced, "dev_mem_renounced"},
     {Errc::base_mismatch, "base_mismatch"},
     {Errc::fabric_memory, "fabric_memory"},
+    {Errc::manifest_missing, "manifest_missing"},
+    {Errc::manifest_unusable, "manifest_unusable"},
+    {Errc::manifest_mismatch, "manifest_mismatch"},
+    {Errc::manifest_unknown_map, "manifest_unknown_map"},
+    {Errc::link_blocks_removed, "link_blocks_removed"},
+    {Errc::link_osd_removed, "link_osd_removed"},
+    {Errc::link_events_removed, "link_events_removed"},
+    {Errc::link_pads_removed, "link_pads_removed"},
+    {Errc::inherited_run, "inherited_run"},
 });
 
 [[nodiscard]] consteval bool errc_names_are_ordinal() {
-    if (kErrcNames.size() != std::size_t{errc_code(Errc::fabric_memory)} + 1)
+    if (kErrcNames.size() != std::size_t{errc_code(Errc::inherited_run)} + 1)
         return false;
     for (std::size_t i = 0; i < kErrcNames.size(); ++i) {
         if (std::size_t{errc_code(kErrcNames[i].first)} != i || kErrcNames[i].second.empty())

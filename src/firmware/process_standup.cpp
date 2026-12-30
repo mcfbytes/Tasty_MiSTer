@@ -581,6 +581,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .lw_reach = parts_->lw_reach(),
             .scanout_ask = parts_->scanout_ask(),
             .pixel_clock_reach = parts_->pixel_clock_reach(),
+            .rate_facts = parts_->rate_facts(),
             .regions = board.regions,
             .doorbells = board.doorbells,
             .doorbell_nodes = hal::doorbell_nodes(board),

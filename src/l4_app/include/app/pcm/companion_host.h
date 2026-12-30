@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "app/pcm/companion_bind.h"
+#include "app/pcm/companion_wires.h"
 #include "cores/save_owners.h"
 #include "cores/servant_id.h"
 #include "cores/servant_posts.h"
 #include "cores/servant_settled.h"
 #include "infra/xthread/counter.h"
-#include "infra/xthread/inbox.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -22,15 +23,11 @@ class CompanionHost {
     TASTY_SEAT_RESIDENT(Pcm);
 
 public:
-    static constexpr std::size_t kBindDepth = 4;
-    using Binds = xthread::
-        Inbox<CompanionBind, kBindDepth, xthread::EventFdKick, SeatTag::Main, SeatTag::Pcm>;
+    static constexpr std::size_t kBindDepth = CompanionWires::kBindDepth;
+    using Binds = CompanionWires::Binds;
 
-    CompanionHost(
-        xthread::WakeRef<SeatTag::Pcm> servant_wake,
-        xthread::WakeRef<SeatTag::Main> main_wake
-    ) noexcept
-        : binds_(servant_wake),
+    CompanionHost(CompanionWires& wires, xthread::WakeRef<SeatTag::Main> main_wake) noexcept
+        : wires_(wires),
           main_wake_(main_wake) {}
 
     CompanionHost(const CompanionHost&) = delete;
@@ -38,18 +35,12 @@ public:
 
     void install(cores::ServantSet set) noexcept;
 
-    [[nodiscard]] Binds& binds() noexcept { return binds_; }
-
-    [[nodiscard]] const cores::ServantSettledCell& settled() const noexcept { return settled_; }
-
     [[nodiscard]] cores::ServantPosts posts() noexcept {
         return {
-            .save_owners = infra::OptRef<cores::SaveOwnersCell>{save_owners_},
+            .save_owners = infra::OptRef<cores::SaveOwnersCell>{wires_.save_owners},
             .main_wake = infra::OptRef<xthread::WakeFlag>{main_wake_.flag()}
         };
     }
-
-    [[nodiscard]] const cores::SaveOwnersCell& save_owners() const noexcept { return save_owners_; }
 
     void apply_pending() noexcept;
 
@@ -85,16 +76,14 @@ private:
 
     void publish_(const cores::ServantSettled& next) noexcept;
 
-    Binds binds_;
+    CompanionWires& wires_;
     xthread::WakeRef<SeatTag::Main> main_wake_;
-    cores::SaveOwnersCell save_owners_{};
     cores::ServantSet servants_{};
     infra::OptRef<cores::IMailboxServant> held_{};
     proto::CompanionBindGen bound_gen_{};
     proto::ActKey noted_{};
     proto::ActKey told_{};
     cores::ServantSettled published_{};
-    cores::ServantSettledCell settled_{};
     xthread::Counter attaches_, applied_, unheld_;
 };
 

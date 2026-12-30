@@ -19,18 +19,18 @@ namespace mister::proto {
 
 enum class SaveBackup : std::uint64_t { None, SessionStart };
 
-enum class ErasedImage : std::uint64_t { Replaces, KeepsFile };
+enum class SavePass : std::uint64_t { User, Unasked };
 
 struct SaveStageOrder {
     TASTY_SEAT_EXEMPT(component);
-    enum class Kind : std::uint64_t { Commit, CommitAll, kCount };
+    enum class Kind : std::uint64_t { Commit, CommitAll, Doubt, KeepCopies, kCount };
 
     struct Commit {
         static constexpr Kind kKind = Kind::Commit;
         StageKey key{};
         StageRevision rev{};
         SaveBackup backup = SaveBackup::None;
-        ErasedImage erased = ErasedImage::Replaces;
+        SavePass pass = SavePass::User;
     };
 
     struct CommitAll {
@@ -38,10 +38,25 @@ struct SaveStageOrder {
         CommitAllSeq seq{};
     };
 
-    static constexpr std::size_t kStore = sizeof(Commit);
-    static_assert(sizeof(Commit) >= sizeof(CommitAll), "the store holds every alternative");
+    struct Doubt {
+        static constexpr Kind kKind = Kind::Doubt;
+        StageKey key{};
+    };
 
-    using Alternatives = std::tuple<Commit, CommitAll>;
+    struct KeepCopies {
+        static constexpr Kind kKind = Kind::KeepCopies;
+        SaveCopyCount count{};
+    };
+
+    static constexpr std::size_t kStore = sizeof(Commit);
+    static_assert(
+        sizeof(Commit) >= sizeof(CommitAll)
+            && sizeof(Commit) >= sizeof(Doubt)
+            && sizeof(Commit) >= sizeof(KeepCopies),
+        "the store holds every alternative"
+    );
+
+    using Alternatives = std::tuple<Commit, CommitAll, Doubt, KeepCopies>;
 
     Kind kind = Kind::Commit;
     alignas(alignof(Commit)) std::array<std::byte, kStore> store{};

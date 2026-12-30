@@ -23,6 +23,8 @@ public:
         proto::MountClass mount = proto::MountClass::Image;
         SaveServeGen gen{};
 
+        proto::StorageSeq attach{};
+
         infra::OptRef<const BlankSaveSpec> blank{};
     };
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/core_option_cells.h"
 
+#include <span>
+
 #include "app/interned_file.h"
 #include "infra/indexed_array.h"
 #include "infra/indexed_span.h"

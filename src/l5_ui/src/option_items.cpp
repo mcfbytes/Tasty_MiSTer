@@ -10,6 +10,7 @@
 #include "app/hd/page_description.h"
 #include "app/romset_alias_reader.h"
 #include "app/session_identity.h"
+#include "cores/host_policy.h"
 #include "infra/ascii.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
@@ -517,7 +518,8 @@ Transition ToggleItem::on_step(CycleDir, proto::FieldValue, IOptionHost&, PageCa
     return Transition{};
 }
 
-OptionItem::Carry ToggleCloseItem::on_build(const Source& in, const BuildEnv&) {
+OptionItem::Carry ToggleCloseItem::on_build(const Source& in, const BuildEnv& env) {
+    answers_later = env.host && env.host->save_row == bits.start;
     return plain_label(*this, in);
 }
 

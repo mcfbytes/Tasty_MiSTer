@@ -5,6 +5,8 @@
 #include <optional>
 
 #include "app/bay_counts.h"
+#include "app/lane_window_figures.h"
+#include "app/load_window_counts.h"
 #include "app/osd_route.h"
 #include "app/pad_route.h"
 #include "app/sector_grant.h"
@@ -16,6 +18,7 @@
 #include "infra/json_out.h"
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
+#include "infra/xthread/telemetry.h"
 #include "record_ctx.h"
 #include "svc/io_pass.h"
 
@@ -68,6 +71,7 @@ struct BayView {
     infra::Tally lane_grants{};
     infra::Tally lane_refusals{};
     infra::Tally lane_busy{};
+    app::LaneWindowFigures lane_window{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const BayView& v) noexcept {
@@ -165,6 +169,9 @@ constexpr void to_json(infra::JsonOut& o, const BayView& v) noexcept {
     o.field("lnok", v.lane_grants);
     o.field("lnref", v.lane_refusals);
     o.field("lnbusy", v.lane_busy);
+    o.field("lnwby", v.lane_window.sent.file_word<std::uint64_t>());
+    o.field("lnwwt", v.lane_window.room_waits);
+    o.field("lnwus", v.lane_window.waited.count());
 }
 
 struct BayRecord {
@@ -180,6 +187,7 @@ struct BayRecord {
     infra::OptRef<const svc::IoPassCell> io_pass{};
     infra::OptRef<const app::PadRouteCell> pad_route{};
     infra::OptRef<const app::PadLeaseCell> pad_lease{};
+    infra::OptRef<const xthread::Telemetry<app::LoadWindowCounts, SeatTag::Main>> windows{};
 
     [[nodiscard]] std::optional<View> sample(const RecordCtx& ctx) const noexcept {
         const app::BayCounts c = counts.sample().value;
@@ -196,6 +204,8 @@ struct BayRecord {
         const app::PadRoute pad = pad_route ? pad_route->sample().value : app::PadRoute{};
         const infra::CellGen pad_lease_gen = pad_lease ? pad_lease->sample().value
                                                        : infra::CellGen{};
+        const app::LoadWindowCounts loads = windows ? windows->sample().value
+                                                    : app::LoadWindowCounts{};
         return View{
             .builds = c.builds,
             .bay_full = c.bay_full,
@@ -242,7 +252,8 @@ struct BayRecord {
             .io_pass_bulk_run_max = io_pass_seen.bulk_run_max,
             .lane_grants = c.lane_grants,
             .lane_refusals = c.lane_refusals,
-            .lane_busy = c.lane_busy
+            .lane_busy = c.lane_busy,
+            .lane_window = loads.lane
         };
     }
 };

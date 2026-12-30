@@ -20,7 +20,7 @@ struct RungEdges {
     TASTY_SEAT_RESIDENT(Main);
 
     const FileTxLevelCell& level;
-    ILoadWindowMap<seat_owner::Main>& window_map;
+    const ILoadWindowMap<seat_owner::Main>& window_map;
     hal::FpgaAperture aperture;
     const svc::Vfs& vfs;
     const os::IClock& clock;

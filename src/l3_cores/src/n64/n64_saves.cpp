@@ -175,7 +175,7 @@ proto::SlotAttributes SaveChannel::attributes(proto::SlotIndex) const {
     proto::SlotAttributes a{};
     a.writable = true;
 
-    a.channel_bytes = channel_bytes();
+    a.channel_bytes = proto::FileSize{channel_bytes()};
     return a;
 }
 

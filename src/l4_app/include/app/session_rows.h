@@ -54,9 +54,7 @@ class CoreSession;
 
 namespace mister::app {
 
-class LinkBinder;
 class OsdWire;
-class SessionBindings;
 class SlotBindings;
 
 class SessionRows final : private proto::user_io::IPollParams {
@@ -73,8 +71,6 @@ public:
         proto::ILinkRouter& router;
         const proto::ISessionLive& live;
         proto::link::CoreSession& session;
-        SessionBindings& bindings;
-        LinkBinder& binder;
         SlotBindings& slot_bindings;
         OsdWire& osd;
         const input::RumblePlayersCell& rumble_players;

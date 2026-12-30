@@ -47,6 +47,12 @@ struct MacAddress {
 
     [[nodiscard]] constexpr bool is_broadcast() const noexcept { return *this == broadcast(); }
 
+    [[nodiscard]] constexpr Oui oui() const noexcept {
+        Oui out{};
+        std::copy_n(bytes.begin(), kOuiBytes, out.begin());
+        return out;
+    }
+
     [[nodiscard]] constexpr MacAddress under(const Oui& oui) const noexcept {
         MacAddress m = *this;
         std::copy(oui.begin(), oui.end(), m.bytes.begin());

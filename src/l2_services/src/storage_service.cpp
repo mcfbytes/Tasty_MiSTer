@@ -57,6 +57,15 @@ proto::StorageStatus status_of(Errc e) noexcept {
         case Errc::dev_mem_renounced:
         case Errc::base_mismatch:
         case Errc::fabric_memory:
+        case Errc::manifest_missing:
+        case Errc::manifest_unusable:
+        case Errc::manifest_mismatch:
+        case Errc::manifest_unknown_map:
+        case Errc::link_blocks_removed:
+        case Errc::link_osd_removed:
+        case Errc::link_events_removed:
+        case Errc::link_pads_removed:
+        case Errc::inherited_run:
             return proto::StorageStatus::Refused;
     }
 
@@ -146,7 +155,7 @@ infra::OptRef<IStorageBackend> StorageService::live_(
     const auto served = io_.slots.find(slot);
     if (!served || !served->serves(w.gen))
         return {};
-    return w.backend;
+    return served->save().file;
 }
 
 void StorageService::on(const Req::Fetch& a, const Req::Head& h, Work& w) noexcept {
@@ -361,29 +370,31 @@ void StorageService::on(const Req::Attach& a, const Req::Head& h, Work& w) noexc
     Cmp::Attach c{};
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
-    if (!served || !w.backend) {
+    const infra::OptRef<IStorageBackend> file = w.hand ? w.hand->backend
+                                                       : infra::OptRef<IStorageBackend>{};
+    if (!served || !file) {
         o = from(infra::refused(Errc::contract));
     } else {
         served->serve(w.gen);
 
         Ex<proto::FileSize> e = std::unexpected(infra::refused(Errc::unimplemented));
         if (a.mount == proto::MountClass::Save) {
-            if (ISaveBackend* const saves = w.backend->save_capability())
+            if (ISaveBackend* const saves = file->save_capability())
                 e = saves->open_save_extent(h.slot, w.hand->order, w.blank);
             else
-                e = w.backend->open_extent(h.slot, w.hand->order);
+                e = file->open_extent(h.slot, w.hand->order);
         } else {
-            e = w.backend->open_extent(h.slot, w.hand->order);
+            e = file->open_extent(h.slot, w.hand->order);
         }
         if (e) {
             c.size = *e;
-            c.access = w.backend->media_access();
-            if (ITrackBackend* const tracks = w.backend->track_capability())
+            c.access = file->media_access();
+            if (ITrackBackend* const tracks = file->track_capability())
                 c.track = tracks->track_shape();
         } else {
             o = from(e.error());
         }
-        served->attached(w.backend, e ? std::optional{*e} : std::nullopt, a.mount, w.blank);
+        served->attached(file, e ? std::optional{*e} : std::nullopt, a.mount, w.blank, h.seq);
     }
     finish_(o, w, infra::make<Cmp>(c, answer_head(h, o)));
 }
@@ -392,20 +403,24 @@ void StorageService::on(const Req::Detach&, const Req::Head& h, Work& w) noexcep
     TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
     Outcome o{};
     const auto served = io_.slots.find(h.slot);
-    if (!served) {
+    if (!served || !w.hand) {
         o = from(infra::refused(Errc::contract));
     } else {
 
+        const infra::OptRef<IStorageBackend> file = served->serves(w.hand->ends)
+            ? served->save().file
+            : infra::OptRef<IStorageBackend>{};
+
         served->serve(w.gen);
 
-        if (w.backend) {
-            if (ISaveBackend* const saves = w.backend->save_capability())
+        if (file) {
+            if (ISaveBackend* const saves = file->save_capability())
                 if (auto e = saves->flush(); !e)
                     o = from(e.error());
         }
 
-        if (w.backend)
-            w.backend->release(h.slot);
+        if (file)
+            file->release(h.slot);
         served->detached();
     }
     finish_(o, w, infra::make<Cmp>(Cmp::Detach{}, answer_head(h, o)));
@@ -427,13 +442,28 @@ void StorageService::perform_(const Req& ask, Work& w) noexcept {
     infra::dispatch<proto::StorageRequestRoutes>(ask, *this, w);
 }
 
+bool StorageService::held_() const noexcept {
+    return ctl_.outbound() != 0 && floors_ && floors_->write_open();
+}
+
 void StorageService::serve() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
+    if (!held_())
+        serve_one_();
+}
+
+void StorageService::on_stop() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(StorageService, A);
+
+    for (std::size_t n = Ctl::capacity() + Data::capacity(); n != 0 && !quiescent(); --n)
+        serve_one_();
+}
+
+void StorageService::serve_one_() noexcept {
     if (Ctl::Job j = ctl_.take()) {
         Work w{
             infra::OptRef<SlotArena>{},
             j->answer,
-            j->backend,
             j->gen,
             infra::OptRef<const BlockCtl>{*j},
             j->blank
@@ -447,7 +477,7 @@ void StorageService::serve() noexcept {
     }
     if (Data::Job j = data_.take()) {
         const Req ask = j->ask;
-        Work w{infra::OptRef<SlotArena>{*j}, j->answer, j->backend, j->gen};
+        Work w{infra::OptRef<SlotArena>{*j}, j->answer, j->gen};
         perform_(ask, w);
         if (w.performed) {
             j->answer = w.answer;
@@ -457,6 +487,10 @@ void StorageService::serve() noexcept {
 }
 
 bool StorageService::idle() const noexcept {
+    return held_() || quiescent();
+}
+
+bool StorageService::quiescent() const noexcept {
     return data_.outbound() == 0 && ctl_.outbound() == 0;
 }
 
@@ -513,7 +547,6 @@ std::optional<proto::StorageSeq> StorageService::submit(const proto::StorageRequ
             return std::nullopt;
         }
         l->ask = req;
-        l->backend = bind.bound();
         l->gen = bind.gen();
 
         l->window = proto::ResidentWindow{};
@@ -528,22 +561,21 @@ std::optional<proto::StorageSeq> StorageService::submit(const proto::StorageRequ
         switch (a.stamp) {
             case Stamp::Staged:
 
-                l->backend = l->stage;
-                if (l->stage) {
-                    bind.bind(l->stage);
-                    l->stage.reset();
+                l->backend = bind.stage();
+                if (bind.stage()) {
+                    bind.stage().reset();
+                    bind.next_bind();
                 }
                 break;
             case Stamp::Unbind:
 
-                l->backend = bind.bound();
-                l->stage.reset();
+                l->ends = bind.gen();
+                bind.stage().reset();
                 l->order.clear();
                 l->blank.reset();
-                bind.unbind();
+                bind.next_bind();
                 break;
             case Stamp::Bound:
-                l->backend = bind.bound();
                 break;
         }
         l->gen = bind.gen();
@@ -576,7 +608,6 @@ std::optional<proto::StorageCompletion> StorageService::reap() noexcept {
             completed = d.completed();
             if (completed)
                 c = d->answer;
-            d->backend.reset();
             rt_.slots[slot].hand() = std::move(d);
         } else {
             return std::nullopt;
@@ -670,8 +701,9 @@ bool StorageService::stage_(
         return false;
     }
     own_all_();
-    BlockCtl& hand = *rt_.slots[slot].ctl();
-    infra::OptRef<IStorageBackend>& staged = hand.stage;
+    Rt::Slot& bind = rt_.slots[slot];
+    BlockCtl& hand = *bind.ctl();
+    infra::OptRef<IStorageBackend>& staged = bind.stage();
 
     if (staged && &*staged == &backend) {
         set_order_(hand, order, riders);
@@ -704,11 +736,11 @@ bool StorageService::release_slot(proto::SlotIndex slot) noexcept {
     }
     Rt::Slot& bind = rt_.slots[slot];
     if (rt_.owned) {
-        bind.ctl()->stage.reset();
         bind.ctl()->order.clear();
         bind.ctl()->blank.reset();
     }
-    bind.forget();
+    bind.stage().reset();
+    bind.next_bind();
     return true;
 }
 

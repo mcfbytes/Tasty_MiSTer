@@ -27,6 +27,8 @@ public:
         app::hd::IconId icon = app::hd::IconId::None;
 
         std::optional<RowKey> key{};
+
+        bool enabled = true;
     };
 
     explicit HdPushRow(const Spec& spec) noexcept : spec_(spec) {}

@@ -30,6 +30,7 @@
 #include "ui/options_surface.h"
 #include "ui/page_arg.h"
 #include "ui/page_ask.h"
+#include "ui/missing_tool.h"
 #include "ui/page_context.h"
 #include "ui/placement.h"
 #include "ui/reader_launch.h"
@@ -52,7 +53,7 @@ constexpr std::array<std::string_view, 2> kResetBody{
     "Reset this core's settings",
     "to their defaults?"
 };
-constexpr std::array<std::string_view, 1> kAckBody{"Done."};
+constexpr std::array<std::string_view, 1> kAckBody{"Sent to the core."};
 constexpr std::array<std::string_view, 1> kAckChoices{"OK"};
 
 constexpr std::array<proto::StandardItem, 3> kQuickItems{
@@ -164,7 +165,9 @@ void HdOptionsPlan::add_option_(RowIndex at_item, const OptionItem& it, PageCall
         if (state_.entered_) {
             if (proto::FieldCount::saturating(it.values.size()).holds(kFirstSheetValue))
                 return std::make_unique<HdOptionsState::SheetRow>(at_item, key);
-            if (at.ctx.launches.confirm && probe_(it, at).t.kind() == Transition::Kind::CloseAll)
+            if (at.ctx.launches.confirm
+                && !it.answers_later
+                && probe_(it, at).t.kind() == Transition::Kind::CloseAll)
                 return std::make_unique<HdOptionsState::AckRow>(at_item, key, hd_label(it.label));
         }
         return std::make_unique<HdOptionsState::ItemRow>(at_item, key);
@@ -301,8 +304,14 @@ void HdOptionsPlan::pushes_(const Build& build, const HdOptionsSpec& spec, PageC
              }},
              .key = push_row_key(PageId::HdSettingsGroup, SettingGroup::Sound)}
         );
-    if (entered && at.ctx.core.uart() && at.ctx.core.uart()->binding.capable())
-        push({.label = "Serial & MIDI", .page = PageId::Uart});
+    if (entered && at.ctx.core.uart() && at.ctx.core.uart()->binding.capable()) {
+        const bool tool = at.ctx.sys.tools.has(app::ImageTool::Uartmode);
+        HdRowList<HdOptionsState>::Entry& serial = push(
+            {.label = "Serial & MIDI", .page = PageId::Uart, .enabled = tool}
+        );
+        if (!tool)
+            serial.help = missing_tool_help(app::ImageTool::Uartmode);
+    }
 
     const auto& slots = at.menu.config_slots;
     if (slots.count != decltype(slots.count){}) {

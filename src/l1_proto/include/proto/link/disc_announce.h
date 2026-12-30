@@ -33,7 +33,7 @@ struct DiscAnnounce {
             return r;
         if (auto r = frame.end(); !r)
             return r;
-        if (slot > kLastAnnounceableSlot) {
+        if (!slot.in_block_slots()) {
             return std::unexpected(slot.refusal(Errc::negotiation, ERR_SITE()));
         }
 
@@ -68,11 +68,7 @@ struct DiscAnnounce {
     ) const {
         if (auto r = slots.install_disc(slot, size_bytes, attr); !r)
             return r;
-        auto r = two_word_form(frame, slot, size_bytes);
-        if (!r && r.error().code == Errc::negotiation && slot > kLastAnnounceableSlot) {
-            slots.count_unencodable_announce();
-        }
-        return r;
+        return two_word_form(frame, slot, size_bytes);
     }
 };
 

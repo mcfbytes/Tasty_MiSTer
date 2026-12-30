@@ -104,7 +104,10 @@ public:
         lent_ = held_->stamp.gen();
     }
 
-    [[nodiscard]] bool retire() noexcept { return retire_(); }
+    [[nodiscard]] bool retire() noexcept {
+        TASTY_SEAT_BODY(LwBlockLend);
+        return retire_();
+    }
 
     void abandon() noexcept {
         if (!held_)
@@ -124,6 +127,16 @@ public:
             return std::optional<Route>{};
         judged_ = lent_;
         return std::optional<Route>{s.value};
+    }
+
+    [[nodiscard]] auto route() const noexcept
+        requires LwRoutedCells<Cells>
+    {
+        using Route = std::remove_cvref_t<decltype(cells_->route.sample().value)>;
+        if (!cells_)
+            return std::optional<Route>{};
+        const auto s = cells_->route.sample();
+        return s ? std::optional<Route>{s.value} : std::optional<Route>{};
     }
 
 private:

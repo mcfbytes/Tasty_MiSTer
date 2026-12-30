@@ -45,7 +45,9 @@ Row row_of(
 
 Row HdPushRow::describe(const RowView&) const {
     TASTY_SEAT_BODY(HdPushRow);
-    return row_of(RowKind::Submenu, spec_.label, spec_.tier, spec_.icon);
+    Row r = row_of(RowKind::Submenu, spec_.label, spec_.tier, spec_.icon);
+    r.enabled = spec_.enabled;
+    return r;
 }
 
 std::optional<RowKey> HdPushRow::key() const {
@@ -55,6 +57,8 @@ std::optional<RowKey> HdPushRow::key() const {
 
 Transition HdPushRow::select(const RowCx&) {
     TASTY_SEAT_BODY(HdPushRow);
+    if (!spec_.enabled)
+        return Transition{};
     return Transition::push(spec_.page, spec_.arg);
 }
 

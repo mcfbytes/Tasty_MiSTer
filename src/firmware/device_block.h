@@ -221,12 +221,11 @@ public:
             app::ConfStrCell& conf_str;
             app::CheatBlobCell& cheat_blob;
             app::CheatCatalogCell& cheat_catalog;
-            app::CheatLink& cheat_link;
             app::SaveStateAttach::AskInbox& states_asks;
             app::SaveStateFactsCell& states_facts;
             cores::SaveCopyCell& save_copy;
-            app::ApertureWindowMap<seat_owner::Io>& io_windows;
-            app::ApertureWindowMap<seat_owner::Ui>& ui_windows;
+            const app::ApertureWindowMap<seat_owner::Io>& io_windows;
+            const app::ApertureWindowMap<seat_owner::Ui>& ui_windows;
             app::FrameDemandCell& frame_demand;
             app::CoreFrameCell& core_frames;
 
@@ -403,8 +402,11 @@ private:
     static std::unique_ptr<reactor::FrameClock> open_frame_clock(
         const char* vsync_device,
         const os::IClock& clock,
+        reactor::FrameCell& cell,
         OpenVerdict& verdict
     );
+
+    [[nodiscard]] infra::OptRef<const reactor::FrameCell> vsync_cell_() noexcept;
     [[nodiscard]] infra::OptRef<const os::EpollSet> io_doorbell_set_() noexcept;
     [[nodiscard]] infra::OptRef<const os::EpollSet> main_doorbell_set_() noexcept;
 
@@ -434,12 +436,6 @@ private:
 
     app::LinkSession session_;
     app::BitstreamProgrammer bitstream_;
-    app::ApertureWindowMap<seat_owner::Main> window_map_;
-    app::ApertureWindowMap<seat_owner::Ui> ui_window_map_;
-    static_assert(
-        !std::is_same_v<decltype(window_map_), decltype(ui_window_map_)>,
-        "one window map per mapping seat; no instance is shared between two"
-    );
     NicBlock nic_;
     app::SessionOwner owner_;
 

@@ -44,7 +44,7 @@ public:
 
     ReadinessWatch(
         const hal::PinLevelCell& levels,
-        BitstreamProgrammer& programmer,
+        const BitstreamProgrammer& programmer,
         xthread::Counter& recover_polls
     ) noexcept
         : levels_(levels),
@@ -83,7 +83,7 @@ private:
     [[nodiscard]] std::optional<Next> probe_for_recovery_(SwitchView sw);
 
     const hal::PinLevelCell& levels_;
-    BitstreamProgrammer& programmer_;
+    const BitstreamProgrammer& programmer_;
     xthread::Counter& recover_polls_;
 
     bool ready_watch_armed_ = false;

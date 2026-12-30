@@ -392,6 +392,8 @@ void RtMain::drain_(
             continue;
 
         if (pieces && session_->keeps_first(*op)) {
+            if (dat_held)
+                session_->release_window();
             kept_op_ = *op;
             break;
         }

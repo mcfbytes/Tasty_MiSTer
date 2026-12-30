@@ -109,7 +109,7 @@ IdleKnobs idle_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
 }
 
 AutosaveKnobs autosave_knobs_of(const svc::ConfigSnapshot& cfg) noexcept {
-    AutosaveKnobs k{.enabled = cfg.autosave()};
+    AutosaveKnobs k{.enabled = cfg.autosave(), .copies = cfg.autosave_backups()};
     if (cfg.autosave_info() != std::chrono::seconds::zero())
         k.saved_toast = cfg.autosave_info();
     return k;

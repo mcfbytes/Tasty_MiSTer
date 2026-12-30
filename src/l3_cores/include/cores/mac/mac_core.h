@@ -5,7 +5,6 @@
 
 #include "cores/core_grant.h"
 #include "cores/core.h"
-#include "cores/lba_window_geometry.h"
 #include "cores/slot_servant_grant.h"
 #include "cores/slot_servants.h"
 #include "cores/stream_load_host.h"
@@ -30,11 +29,6 @@ public:
         return servants_.servant(slot);
     }
 
-    [[nodiscard]] const proto::IWindowGeometry& window_geometry() const noexcept override {
-        TASTY_SEAT_BODY(MacCore);
-        return geometry_;
-    }
-
 private:
     [[nodiscard]] Ex<void> do_adopt(proto::link::Wire& wire, const CoreAdopt& a) override;
 
@@ -57,7 +51,6 @@ private:
     }
 
     StreamLoadHost stream_;
-    LbaWindowGeometry geometry_;
 
     SlotServantGrant servants_;
 };

@@ -13,10 +13,7 @@ class IStorageBackend;
 namespace mister::cores {
 
 struct SlotServantGrant {
-    infra::IndexedArray<
-        infra::OptRef<svc::IStorageBackend>,
-        proto::kAnnounceableSlots,
-        proto::SlotIndex>
+    infra::IndexedArray<infra::OptRef<svc::IStorageBackend>, proto::kBlockSlots, proto::SlotIndex>
         by_slot{};
 
     [[nodiscard]] infra::OptRef<svc::IStorageBackend> servant(

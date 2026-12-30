@@ -5,15 +5,19 @@
 #include <optional>
 #include <type_traits>
 
+#include "app/aperture_window_map.h"
 #include "app/autosave_cells.h"
 #include "app/bay_releases.h"
 #include "app/built_core.h"
 #include "app/cheat_blob_cell.h"
 #include "app/cheat_catalog_cell.h"
+#include "app/cmd_fifo.h"
 #include "app/conf_str_cell.h"
 #include "app/config_value_cell.h"
 #include "app/core_frame_record.h"
 #include "app/diag_counters.h"
+#include "app/disk_lane_grant.h"
+#include "app/disk_lane_route.h"
 #include "app/disk_relays.h"
 #include "app/event.h"
 #include "app/fabric_state.h"
@@ -45,6 +49,8 @@
 #include "app/pad_grant.h"
 #include "app/pad_route.h"
 #include "app/doc_read_lane.h"
+#include "app/evt_grant.h"
+#include "app/evt_route.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/rumble_levels.h"
 #include "app/save_extent_cell.h"
@@ -80,6 +86,7 @@
 #include "proto/link/status_snapshot.h"
 #include "proto/status_cell.h"
 #include "reactor/core_state.h"
+#include "reactor/frame_record.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/input/input_rules_cell.h"
 
@@ -99,6 +106,14 @@ struct DeviceWires {
     app::SectorGrantCell sector_grant_{};
     app::SectorRouteCell sector_route_{};
     app::SectorLeaseCell sector_lease_{};
+
+    app::EvtGrantCell evt_grant_{};
+    app::EvtRouteCell evt_route_{};
+    app::EvtLeaseCell evt_lease_{};
+
+    app::DiskLaneGrantCell disk_grant_{};
+    app::DiskLaneRouteCell disk_route_{};
+    app::DiskLaneLeaseCell disk_lease_{};
     app::ShareGrantCell share_grant_{};
     app::OsdGrantCell osd_grant_{};
     app::OsdRouteCell osd_route_{};
@@ -174,6 +189,10 @@ struct DeviceWires {
     app::FrameDemandCell frame_demand_{};
     app::CoreFrameCell core_frames_{};
 
+    app::CmdFifoCell cmd_fifo_cell_{};
+
+    reactor::FrameCell frame_cell_{};
+
     app::DiagCountersCell diag_counters;
     proto::StatusCell status;
     app::OptionCell option;
@@ -192,6 +211,16 @@ struct DeviceWires {
     app::LoadChoiceCell load_choice{};
     app::UartViewCell uart_view{};
     app::ManifestCell manifest{};
+
+    app::ApertureWindowMap<seat_owner::Main> window_map_;
+    app::ApertureWindowMap<seat_owner::Io> io_window_map_;
+    app::ApertureWindowMap<seat_owner::Ui> ui_window_map_;
+    static_assert(
+        !std::is_same_v<decltype(window_map_), decltype(io_window_map_)>
+            && !std::is_same_v<decltype(window_map_), decltype(ui_window_map_)>
+            && !std::is_same_v<decltype(io_window_map_), decltype(ui_window_map_)>,
+        "one window map per mapping seat; no instance is shared between two"
+    );
 
 private:
     static std::optional<os::EpollSet> open_io_doorbells_(OpenVerdict& verdict) noexcept;

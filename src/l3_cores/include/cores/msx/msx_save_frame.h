@@ -73,7 +73,7 @@ inline constexpr proto::MailboxBusLen kOwnersLen = proto::MailboxBusLen::packed(
         .kind = owner_kind_of(head.low_byte()),
         .crc = svc::Crc32{infra::load_le<std::uint32_t>(b.subspan<4, 4>())}
     };
-    if (slot.below<proto::kAnnounceableSlots>())
+    if (slot.below<proto::kBlockSlots>())
         owner.slot = slot;
     owner.id.assign(infra::text_until_nul(b.last<SaveOwner::kIdChars>()));
     return owner;

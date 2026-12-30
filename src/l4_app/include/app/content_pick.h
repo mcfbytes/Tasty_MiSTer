@@ -130,7 +130,7 @@ public:
     struct Wiring {
         const FileTxLevelCell& ftx_level_cell;
         const svc::Vfs& vfs;
-        ILoadWindowMap<seat_owner::Main>& window_map;
+        const ILoadWindowMap<seat_owner::Main>& window_map;
         const proto::StatusCell& status_cell;
         hal::FpgaAperture aperture;
         CoreNoticeCell& notices;
@@ -349,7 +349,7 @@ private:
     CorrelationTag forecast_tag_{};
     const FileTxLevelCell& ftx_level_cell_;
     const svc::Vfs& vfs_;
-    ILoadWindowMap<seat_owner::Main>& window_map_;
+    const ILoadWindowMap<seat_owner::Main>& window_map_;
     const proto::StatusCell& status_cell_;
     const hal::FpgaAperture aperture_;
     CoreNoticeCell& notices_;

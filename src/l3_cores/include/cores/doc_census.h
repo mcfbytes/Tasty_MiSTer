@@ -209,6 +209,7 @@ inline constexpr auto kDocCensus = std::to_array<DocCensus>({
     {CoreKind::PcxtEga, kX86DocRows},
     {CoreKind::Tandy1000, kX86DocRows},
     {CoreKind::Pcjr, kX86DocRows},
+    {CoreKind::Pcat286, kX86DocRows},
     {CoreKind::Minimig, kMinimigDocRows},
     {CoreKind::Archie, kArchieDocRows},
     {CoreKind::Msx, kMsxDocRows},

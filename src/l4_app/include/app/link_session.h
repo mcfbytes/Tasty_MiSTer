@@ -11,7 +11,6 @@
 #include <string>
 
 #include "app/autosave_cells.h"
-#include "app/input/rumble_players_cell.h"
 #include "app/types.h"
 #include "app/delivered.h"
 #include "app/link_encoder.h"
@@ -397,7 +396,15 @@ private:
 
     [[nodiscard]] bool begin_leaving_() noexcept;
 
+    [[nodiscard]] bool begin_restart_() noexcept;
+
     void settle_leaving_() noexcept;
+
+    [[nodiscard]] bool has_save_channel_() noexcept;
+
+    void settle_doors_() noexcept;
+    void log_doors_() noexcept;
+    [[nodiscard]] bool doors_owe_() noexcept;
 
     [[nodiscard]] bool service_image_() noexcept;
 
@@ -501,7 +508,6 @@ private:
     LinkTxChannel<SeatTag::Ui>& ui_inbox_;
     LinkTxChannel<SeatTag::Input>& input_inbox_;
     LinkRxChannel<SeatTag::Main>& link_rx_;
-    LinkRouter& router_;
     Port out_;
     proto::link::PinSampler sampler_;
 
@@ -519,7 +525,6 @@ private:
     infra::Tally cd_egress_abandons_{};
 
     VideoWire& video_;
-    const input::RumblePlayersCell& rumble_players_;
     OsdWire& osd_;
 
     proto::link::SpiOsdMaskDecoder osd_mask_decoder_;
@@ -583,6 +588,9 @@ private:
     TeardownWitness witness_{};
 
     LeavingHold leaving_{};
+
+    infra::Tally door_expiries_{};
+    infra::Tally open_door_moves_{};
 
     void take_park_ask_() noexcept;
 

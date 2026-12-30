@@ -7,7 +7,7 @@
 namespace mister::app {
 
 template <class Owner>
-Ex<hal::FpgaMemory> ApertureWindowMap<Owner>::map(const hal::ApertureRegion& r) {
+Ex<hal::FpgaMemory> ApertureWindowMap<Owner>::map(const hal::ApertureRegion& r) const {
     TASTY_SEAT_BODY(SeatOwner);
     return hal::FpgaMemory::map_window(node_, r);
 }

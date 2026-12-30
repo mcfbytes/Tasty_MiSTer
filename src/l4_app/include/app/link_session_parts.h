@@ -62,6 +62,7 @@ class IClock;
 
 namespace mister::proto {
 class IStorageChannel;
+class SlotDesk;
 }
 
 namespace mister::svc {
@@ -179,6 +180,8 @@ struct LinkSessionParts {
 
     infra::OptRef<proto::IStorageChannel> storage_channel{};
 
+    infra::OptRef<proto::SlotDesk> slot_desk{};
+
     infra::OptRef<xthread::WakeFlag> disk_activity{};
 
     infra::OptRef<cores::RemountCell> remount{};
@@ -255,6 +258,7 @@ struct SessionSeats {
     os::CpuMask doorbell_cpus{};
     infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots{};
     infra::OptRef<proto::IStorageChannel> storage_channel{};
+    infra::OptRef<proto::SlotDesk> slot_desk{};
     infra::OptRef<xthread::WakeFlag> disk_activity{};
     infra::OptRef<cores::RemountCell> remount{};
     infra::OptRef<cores::MountReadsCell> mount_reads{};
@@ -316,6 +320,7 @@ struct SessionSeats {
             .doorbell_cpus = doorbell_cpus,
             .status_snapshots = status_snapshots,
             .storage_channel = storage_channel,
+            .slot_desk = slot_desk,
             .disk_activity = disk_activity,
             .remount = remount,
             .mount_reads = mount_reads,

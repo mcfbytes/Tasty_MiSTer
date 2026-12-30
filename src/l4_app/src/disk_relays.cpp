@@ -83,6 +83,14 @@ bool DiskRelays::order_leaving() noexcept {
     return asked;
 }
 
+bool DiskRelays::order_restarting() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    bool asked = false;
+    for (DiskRelay& relay : relays_)
+        asked = relay.order_restarting() || asked;
+    return asked;
+}
+
 bool DiskRelays::leaving_owed() const noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
     for (const DiskRelay& relay : relays_) {

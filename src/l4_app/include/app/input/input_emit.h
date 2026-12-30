@@ -35,6 +35,16 @@ struct InputEmitCounts {
     infra::Tally edge_resets{};
 };
 
+struct alignas(64) InputEmitCells {
+    TASTY_SEAT_EXEMPT(boot);
+    InputEmitCells() = default;
+    InputEmitCells(const InputEmitCells&) = delete;
+    InputEmitCells& operator=(const InputEmitCells&) = delete;
+
+    xthread::Telemetry<InputEmitCounts, SeatTag::RT> counts{};
+    PadRelayCell relay{};
+};
+
 struct PadRelayEnds {
     infra::OptRef<LinkRxChannel<SeatTag::Input>> input_rx{};
     infra::OptRef<const PadRouteCell> route{};
@@ -54,10 +64,12 @@ public:
         const xthread::WakeFlag& edge_reset,
         proto::ILinkRouter& router,
         const os::IClock& clock,
+        InputEmitCells& cells,
         PadRelayEnds relay = {}
     ) noexcept
         : edge_reset_(edge_reset),
           clock_(clock),
+          cells_(cells),
           ps2_(router),
           relay_ends_(relay) {}
 
@@ -82,10 +94,6 @@ public:
 
     Counts counts() const noexcept;
 
-    const CountsCell& counts_cell() const noexcept { return counts_cell_; }
-
-    [[nodiscard]] const PadRelayCell& relay_cell() const noexcept { return relay_cell_; }
-
     [[nodiscard]] const PadRelayTally& relay_tally() const noexcept { return relay_tally_; }
 
 private:
@@ -97,13 +105,14 @@ private:
 
     const os::IClock& clock_;
 
+    InputEmitCells& cells_;
+
     proto::link::SpiPs2Decoder ps2_;
 
     xthread::WakeFlag::Cursor reset_seen_{};
 
     CoreEdgeSeq wm_core_edge_seq_{};
 
-    PadRelayCell relay_cell_{};
     PadRelayEnds relay_ends_;
 
     struct RelayOwed {
@@ -115,7 +124,6 @@ private:
     std::optional<RelayOwed> relay_owed_{};
     PadRelayTally relay_tally_{};
 
-    CountsCell counts_cell_{};
     xthread::Counter n_rt_rounds_{};
     xthread::Counter n_edge_reset_{};
 };

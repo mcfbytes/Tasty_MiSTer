@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 
@@ -102,6 +103,7 @@ struct DiskSlot {
     cores::MountState bound = cores::MountState::Pending;
     bool read_only = false;
     bool owes = false;
+    std::optional<proto::DiskAct::NotBefore> turn_at{};
     std::array<std::byte, proto::kDiskSlotBytes> bytes{};
 };
 

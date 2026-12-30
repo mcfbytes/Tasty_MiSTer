@@ -57,10 +57,7 @@ struct BuiltCore {
 
     cores::PcmSourceRow pcm_source{};
 
-    infra::IndexedArray<
-        std::unique_ptr<svc::IStorageBackend>,
-        proto::kAnnounceableSlots,
-        proto::SlotIndex>
+    infra::IndexedArray<std::unique_ptr<svc::IStorageBackend>, proto::kBlockSlots, proto::SlotIndex>
         slot_servants{};
     CorePtr core;
     std::array<std::optional<CoreWindow>, cores::kMaxCoreWindows> windows{};

@@ -27,7 +27,7 @@ public:
     struct Wiring {
         const ShareGrantCell& grant;
         const svc::Vfs& vfs;
-        ILoadWindowMap<seat_owner::Io>& map;
+        const ILoadWindowMap<seat_owner::Io>& map;
         hal::FpgaAperture aperture{};
     };
 

@@ -83,8 +83,9 @@ bool ConfirmPage::walk(PageWalk& out, const PageView&) const {
 
 Transition ConfirmPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(ConfirmPage);
+
     if (!spec_.ask && spec_.unasked == Unasked::AnyKeyPops)
-        return Transition::pop();
+        return ev.buttons != UiButtonMask{} ? Transition::pop() : Transition{};
     const bool cancel = ev.buttons.intersects({UiEvent::Menu});
     if (cancel || ev.buttons.intersects({UiEvent::Select})) {
         if (spec_.ask) {

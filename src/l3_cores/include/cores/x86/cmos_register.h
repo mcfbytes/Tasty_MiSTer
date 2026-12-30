@@ -59,12 +59,14 @@ inline constexpr CmosRegister kHddTypes{0x12};
 inline constexpr CmosRegister kEquipment{0x14};
 inline constexpr CmosRegister kBaseMemLow{0x15};
 inline constexpr CmosRegister kBaseMemHigh{0x16};
+inline constexpr CmosRegister kExtMemLow{0x17};
 inline constexpr CmosRegister kExtMemHigh{0x18};
 inline constexpr CmosRegister kHdd0Ext{0x19};
 inline constexpr CmosRegister kHdd1Ext{0x1A};
 inline constexpr CmosRegister kBootSequence{0x2D};
 inline constexpr CmosRegister kChecksumHigh{0x2E};
 inline constexpr CmosRegister kChecksumLow{0x2F};
+inline constexpr CmosRegister kExtMemLow2{0x30};
 inline constexpr CmosRegister kExtMemHigh2{0x31};
 inline constexpr CmosRegister kCentury{0x32};
 inline constexpr CmosRegister kHighMemLow{0x34};
@@ -72,6 +74,8 @@ inline constexpr CmosRegister kHighMemHigh{0x35};
 inline constexpr CmosRegister kPs2Century{0x37};
 inline constexpr CmosRegister kAtaTranslation{0x39};
 inline constexpr CmosRegister kElToritoBoot{0x3D};
+
+inline constexpr CmosRegister kConfigFirst{0x10};
 
 inline constexpr CmosRegister kSumFirst{0x10};
 inline constexpr CmosRegister kSumLast{0x2D};

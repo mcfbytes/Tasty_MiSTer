@@ -81,9 +81,23 @@ namespace {
         case DiskCodec::Adf:
             return AdfCodec::open(std::move(*file), size, writable);
         case DiskCodec::Woz525:
-            return open_flux_image(FluxSide::Inch525, std::move(*file), path, size, writable);
+            return open_flux_image(
+                FluxSide::Inch525,
+                std::move(*file),
+                path,
+                size,
+                writable,
+                pick->row.converted
+            );
         case DiskCodec::Woz35:
-            return open_flux_image(FluxSide::Inch35, std::move(*file), path, size, writable);
+            return open_flux_image(
+                FluxSide::Inch35,
+                std::move(*file),
+                path,
+                size,
+                writable,
+                pick->row.converted
+            );
         case DiskCodec::ProDosBlocks:
             return open_block_image(std::move(*file), path, size, writable);
         case DiskCodec::TrdScl:

@@ -20,7 +20,11 @@ struct SessionRoutes {
 
     proto::BlockSlotMask declared_slots{};
 
+    bool lane_blocks = false;
+
     [[nodiscard]] constexpr proto::link::BlockPollRoute block_poll() const noexcept {
+        if (lane_blocks)
+            return proto::link::BlockPollRoute::Never;
         return !off_link_slots.empty() && declared_slots.minus(off_link_slots).empty()
             ? proto::link::BlockPollRoute::UntilIdle
             : proto::link::BlockPollRoute::Spi;

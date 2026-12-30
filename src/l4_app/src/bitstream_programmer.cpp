@@ -218,18 +218,19 @@ Ex<void> BitstreamProgrammer::run_(
         }
         pos += proto::FileSize::of(chunk);
     }
-    hal::EntryVerdict verdict = admitted;
     if (enter) {
         const cores::tas::DigestValue v = sha.finish();
         if (!(hal::RbfDigest::of(std::span<const std::uint8_t, hal::RbfDigest::kBytes>(v.bytes))
-              == enter->rbf))
-            verdict = hal::EntryVerdict::dark(hal::DarkWhy::ShaDiffers);
+              == enter->rbf)) {
+            programmer_->program_abort();
+            return std::unexpected(Error{Errc::manifest_mismatch, ERR_SITE(), 0});
+        }
     }
 
     if (auto r = programmer_->drive_to_rest(programmer_->program_end()); !r) {
         return std::unexpected(r.error());
     }
-    if (auto r = bridges_->post_program(verdict); !r)
+    if (auto r = bridges_->post_program(admitted); !r)
         return std::unexpected(r.error());
     bridges_down_ = false;
     return {};
@@ -253,6 +254,21 @@ void BitstreamProgrammer::blank_scanout() noexcept {
 void BitstreamProgrammer::restore_scanout(hal::AfterBlack after) noexcept {
     TASTY_SEAT_BODY(BitstreamProgrammer);
     bridges_->restore_scanout(after);
+}
+
+void BitstreamProgrammer::serve_rate(hal::RateMethod method) noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    bridges_->serve_rate(method);
+}
+
+std::optional<os::Deadline> BitstreamProgrammer::rate_due() const noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    return bridges_->rate_due();
+}
+
+bool BitstreamProgrammer::rate_offered() const noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    return bridges_->rate_offered();
 }
 
 }

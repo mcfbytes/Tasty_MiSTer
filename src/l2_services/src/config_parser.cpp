@@ -82,15 +82,16 @@ static_assert(
     "an ext row's OptionShape arm does not match its OptionType"
 );
 
-consteval bool ext_rows_are_scalar() {
+consteval bool ext_rows_append_nothing() {
     for (const Option& o : kExtSchema) {
-        if (codec_for(o.type).width == 0)
+        const FieldShape shape = codec_for(o.type).shape;
+        if (shape != FieldShape::Scalar && shape != FieldShape::String)
             return false;
     }
     return true;
 }
 
-static_assert(ext_rows_are_scalar(), "an ext row must be a fixed-width scalar type");
+static_assert(ext_rows_append_nothing(), "an ext row must be a scalar or one text, never an array");
 
 [[nodiscard]] constexpr infra::ByteCount field_width(const FieldView& field) noexcept {
     if (std::holds_alternative<const std::uint8_t*>(field))

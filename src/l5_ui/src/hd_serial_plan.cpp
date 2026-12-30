@@ -13,6 +13,7 @@
 #include "infra/message_sum.h"
 #include "ui/core_port.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/missing_tool.h"
 #include "ui/page_context.h"
 #include "ui/serial_save.h"
 #include "ui/uart_steps.h"
@@ -162,7 +163,7 @@ infra::Tally HdSerialPlan::refusals() const noexcept {
     return state_.refusals_;
 }
 
-Footnote HdSerialPlan::row_footnote(RowIndex i, const PageView&) const {
+Footnote HdSerialPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdSerialPlan);
     const bool acts_now = RowCount{infra::ordinal(HdSerialState::Field::Count)}.contains(i)
         && HdSerialState::mt32_item_(i.enumerator<HdSerialState::Field>()).has_value();
@@ -171,6 +172,8 @@ Footnote HdSerialPlan::row_footnote(RowIndex i, const PageView&) const {
         acts_now ? "Applies now. Save keeps it for this core."
                  : "Changes take effect when the core next loads."
     );
+    if (acts_now && !at.ctx.sys.tools.has(app::ImageTool::MlinkUtil))
+        (void)note.help.assign(missing_tool_help(app::ImageTool::MlinkUtil));
     if (state_.save_state_ == HdSerialState::SaveState::Refused)
         (void)note.banner.assign("Not saved: the card write was refused.");
     return note;
@@ -437,8 +440,11 @@ Row HdSerialState::mt32_describe_(Mt32Item item, const PageView& at) const {
 Row HdSerialState::describe_(Field f, const PageView& at) const {
     if (f == Field::Save)
         return save_row_(at);
-    if (const std::optional<Mt32Item> item = mt32_item_(f))
-        return mt32_describe_(*item, at);
+    if (const std::optional<Mt32Item> item = mt32_item_(f)) {
+        Row control = mt32_describe_(*item, at);
+        control.enabled = at.ctx.sys.tools.has(app::ImageTool::MlinkUtil);
+        return control;
+    }
     Row r{};
     r.kind = RowKind::Value;
     r.steps = true;
@@ -517,6 +523,11 @@ void HdSerialState::step_(Field f, CycleDir dir, PageCall& at) {
         return;
     save_state_ = SaveState::Idle;
     if (const std::optional<Mt32Item> item = mt32_item_(f)) {
+
+        if (!at.ctx.sys.tools.has(app::ImageTool::MlinkUtil)) {
+            refusals_.add();
+            return;
+        }
         Mt32UsbRows{at.ctx.mt32}.act(
             *item,
             dir == CycleDir::Back ? app::Mt32Step::Back : app::Mt32Step::Next

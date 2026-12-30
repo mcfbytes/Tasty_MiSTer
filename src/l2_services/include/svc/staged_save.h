@@ -67,6 +67,8 @@ public:
 
     void keep_file(proto::StageRevision rev) noexcept;
 
+    void withhold(proto::StageRevision rev) noexcept;
+
     void note_fault(const Error& e) noexcept {
         faults_.add();
         last_fault_ = e;
@@ -85,6 +87,10 @@ public:
     );
 
     [[nodiscard]] Ex<proto::FileSize> create(std::span<const std::byte> first, TimePoint now);
+
+    void doubt() noexcept;
+
+    void file_torn() noexcept;
 
     void want_file() noexcept;
 
@@ -109,6 +115,12 @@ public:
 
     [[nodiscard]] bool blank() const noexcept { return blank_ && !image_.empty(); }
 
+    [[nodiscard]] proto::LoadProof proof() const noexcept { return proof_; }
+
+    [[nodiscard]] bool withheld() const noexcept { return withheld_; }
+
+    [[nodiscard]] bool torn() const noexcept { return torn_; }
+
     [[nodiscard]] bool holds(proto::StageKey key) const noexcept;
 
     [[nodiscard]] bool resident() const noexcept;
@@ -129,6 +141,10 @@ private:
         std::span<const std::byte> src
     ) const noexcept;
 
+    void note_served_(infra::ByteCount n) noexcept;
+
+    void note_echo_(proto::FileOffset at, proto::FileSize end) noexcept;
+
     std::vector<std::byte> image_{};
     proto::StageState state_ = proto::StageState::Free;
     proto::StageKey key_{};
@@ -137,6 +153,11 @@ private:
     bool present_ = false;
     bool blank_ = false;
     infra::OptRef<const BlankSaveSpec> declared_blank_{};
+    proto::LoadProof proof_ = proto::LoadProof::Proven;
+    bool guarded_ = false;
+    bool withheld_ = false;
+    bool torn_ = false;
+    proto::FileSize echoed_{};
     TimePoint last_write_{};
     TimePoint last_read_{};
     infra::Tally commits_{};
@@ -144,6 +165,7 @@ private:
     infra::Tally faults_{};
     std::optional<Error> last_fault_{};
     infra::Tally declines_{};
+    infra::Tally withholds_{};
     SlotPathText path_{};
     std::unique_ptr<IFile> load_{};
     proto::FileOffset loaded_{};

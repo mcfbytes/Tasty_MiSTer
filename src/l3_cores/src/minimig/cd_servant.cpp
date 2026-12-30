@@ -72,6 +72,8 @@ void CdServant::notice(proto::DiskNotice which) noexcept {
         case proto::DiskNotice::Leaving:
             drives_.leaving();
             return;
+        case proto::DiskNotice::Restarting:
+        case proto::DiskNotice::Started:
         case proto::DiskNotice::kCount:
             return;
     }

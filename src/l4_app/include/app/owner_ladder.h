@@ -41,6 +41,7 @@ public:
         bool acted = false;
 
         bool disc_unrestarted = false;
+        bool save_unread = false;
         proto::IoIndex index{};
         ContentOwed owed{};
     };

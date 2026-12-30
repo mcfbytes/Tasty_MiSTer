@@ -11,6 +11,7 @@ add_library(mister_proto STATIC
   src/rtc_image.cpp
   src/rtc_image_at.cpp
   src/save_state_name.cpp
+  src/slot_doors.cpp
   src/stage_table.cpp
   src/types.cpp
 )
@@ -79,6 +80,7 @@ target_link_libraries(mister_proto_link PUBLIC mister_infra mister_infra_xthread
 
 tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/block_backing.h
+  proto/slot_serving.h
   proto/block_roles.h
   proto/late_answers.h
   proto/conf_str.h
@@ -128,13 +130,20 @@ tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/stage_table.h
   proto/stage_write.h
   proto/sd_stat.h
+  proto/slot_desk.h
+  proto/slot_door_cell.h
+  proto/slot_doors.h
+  proto/slot_floors.h
 )
 
 tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types HEADERS
   proto/bit_field.h
   proto/block_geometry.h
+  proto/staged_request.h
+  proto/block_rule.h
   proto/block_server.h
-  proto/window_geometry.h
+  proto/lba_window_row.h
+  proto/window_shape.h
   proto/build_generation.h
   proto/conf_str_entry.h
   proto/conf_str_file_row.h
@@ -197,6 +206,9 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/sector_floor.h
   proto/session_params.h
   proto/slot_attributes.h
+  proto/door_gen.h
+  proto/run_gen.h
+  proto/slot_door.h
   proto/autosave_policy.h
   proto/in_place_opens.h
   proto/save_stage.h

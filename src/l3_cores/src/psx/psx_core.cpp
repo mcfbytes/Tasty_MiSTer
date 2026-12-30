@@ -167,15 +167,11 @@ proto::SlotAttributes PsxCore::attributes(proto::SlotIndex) const {
     return proto::SlotAttributes{};
 }
 
-proto::BlockGeometry PsxCore::geometry_for(
-    proto::SlotIndex slot,
-    proto::Lba,
-    proto::BlockGeometry wire
-) const {
+proto::BlockRule PsxCore::block_rule(proto::SlotIndex slot) const noexcept {
     TASTY_SEAT_BODY(PsxCore);
     if (profile().staging.disc_slot.block_slot() != slot)
-        return wire;
-    return proto::BlockGeometry{.block_size = kPsxDiscRules.block_size()};
+        return {};
+    return proto::BlockRule::fixed(kPsxDiscRules.block_size());
 }
 
 }

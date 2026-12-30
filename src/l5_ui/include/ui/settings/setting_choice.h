@@ -181,6 +181,9 @@ inline constexpr auto kSettingChoices = std::to_array<SettingChoice>({
     {.id = K::ScreenshotInfo, .number = N{1}, .label = "On"},
     {.id = K::RememberLastCore, .number = N{0}, .label = "Off"},
     {.id = K::RememberLastCore, .number = N{1}, .label = "On"},
+    {.id = K::VsyncAdjustMethod, .text = "auto", .label = "Auto"},
+    {.id = K::VsyncAdjustMethod, .text = "clock", .label = "Clock chip"},
+    {.id = K::VsyncAdjustMethod, .text = "genlock", .label = "Genlock"},
 });
 }
 

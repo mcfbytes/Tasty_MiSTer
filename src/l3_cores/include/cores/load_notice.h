@@ -18,7 +18,7 @@ struct LoadNotice {
     NoticeHold hold = NoticeHold::Info;
 };
 
-enum class ServantNotice : std::uint8_t { None, WriteError, CartSaved };
+enum class ServantNotice : std::uint8_t { None, WriteError, CartSaved, CartSaveAnswered };
 
 struct TapeProgress {
     FixedStr<28, StrFit::Clip> name{};

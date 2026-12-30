@@ -5,13 +5,11 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/block_geometry.h"
 #include "proto/resident_window.h"
 #include "proto/storage_completion.h"
 #include "proto/storage_request.h"
-#include "svc/storage_backend.h"
 #include "svc/types.h"
 
 namespace mister::svc {
@@ -22,7 +20,6 @@ struct SlotArena {
     proto::StorageRequest ask{};
     proto::StorageCompletion answer{};
     SlotBindGen gen{};
-    infra::OptRef<IStorageBackend> backend{};
     proto::ResidentWindow window{};
     alignas(64) std::array<std::uint8_t, proto::kBlockStagingBytes> bytes{};
 };

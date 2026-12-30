@@ -8,8 +8,9 @@
 #include <span>
 #include <type_traits>
 
-#include "app/block_line.h"
 #include "app/disc_frame_source.h"
+#include "app/evt_pump.h"
+#include "app/evt_taker.h"
 #include "app/grant_endpoint.h"
 #include "app/mount_slot.h"
 #include "app/ocram_event_relay.h"
@@ -23,14 +24,14 @@
 #include "infra/seat.h"
 #include "infra/seat_owner_io.h"
 #include "infra/tally.h"
-#include "os/epoll_set.h"
 #include "proto/types.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/save_files_on_io.h"
 
 namespace mister::app {
 
-class OcramSectorEndpoint final : public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io> {
+class OcramSectorEndpoint final : public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io>,
+                                  private IEvtTaker {
     TASTY_SEAT_RESIDENT(Io);
     static_assert(
         seat_owner::Io::kSeatDecl == kSeatDecl,
@@ -47,7 +48,7 @@ public:
         SectorRouteCell& route;
         SectorLeaseCell& lease;
         const svc::disc::DiscReadService::GeomCell& geometry;
-        infra::OptRef<const os::EpollSet> doorbells{};
+        EvtPump& pump;
 
         infra::OptRef<OcramEventRelay> events{};
     };
@@ -76,7 +77,6 @@ public:
 private:
     using Base = GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io>;
     using Writer = hal::ocram::RingWriter<seat_owner::Io>;
-    using Reader = hal::ocram::RingReader<seat_owner::Io>;
     static_assert(
         std::is_same_v<SectorLeaseCell, Base::LeaseCell>,
         "the route's lease cell is the base's lease cell"
@@ -126,8 +126,11 @@ private:
 
     [[nodiscard]] hal::ocram::SectorAsk wanted_ask_() const noexcept;
 
-    [[nodiscard]] Drained drain_evt_(bool rang) noexcept;
-    void take_record_(const Reader::Record& rec, Drained& d) noexcept;
+    [[nodiscard]] std::optional<Drained> drain_evt_(bool rang) noexcept;
+    [[nodiscard]] EvtTake take_record(
+        const EvtRecord& rec,
+        const EvtReader& ring
+    ) noexcept override;
 
     void judge_(Drained& d, hal::ocram::SlotBinds binds) noexcept;
 
@@ -157,8 +160,7 @@ private:
     SaveSlotBlocks blocks_;
     std::optional<Writer> sector_{};
     std::optional<Writer> mount_ring_{};
-    std::optional<Reader> evt_{};
-    BlockLine<seat_owner::Io> line_{};
+    Drained drained_{};
     std::array<Mount, SectorGrantBody::kCards> mounts_{};
     hal::ocram::Words frame_{};
     hal::ocram::Words ring_words_{};

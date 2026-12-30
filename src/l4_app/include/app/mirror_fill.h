@@ -35,7 +35,7 @@ public:
         const cores::DiskMirror& mirror,
         std::span<const cores::CoreWindowDecl> windows,
         const hal::FpgaAperture& aperture,
-        ILoadWindowMap<seat_owner::Main>& map
+        const ILoadWindowMap<seat_owner::Main>& map
     );
 
     [[nodiscard]] Ex<bool> step();

@@ -22,7 +22,7 @@ Ex<MirrorFill> MirrorFill::open(
     const cores::DiskMirror& mirror,
     std::span<const cores::CoreWindowDecl> windows,
     const hal::FpgaAperture& aperture,
-    ILoadWindowMap<seat_owner::Main>& map
+    const ILoadWindowMap<seat_owner::Main>& map
 ) {
     TASTY_SEAT_BODY(MirrorFill);
     if (!mirror.fits(windows))

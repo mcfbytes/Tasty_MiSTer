@@ -11,6 +11,7 @@
 #include "ui/confirm_launch.h"
 #include "ui/confirm_page.h"
 #include "ui/document_launch.h"
+#include "ui/missing_tool.h"
 #include "ui/page_context.h"
 #include "ui/page_launches.h"
 #include "ui/settings/help_docs_row.h"
@@ -84,6 +85,15 @@ Transition DocsEntry::show(std::string_view path, PageCall& at) {
     const PageLaunches& launches = at.ctx.launches;
     if (!at.ctx.session.console_view)
         return needs_console_(at);
+
+    if (!at.ctx.sys.tools.has(app::ImageTool::Agetty)) {
+        if (const std::optional<Transition> said = open_missing_tool_notice(
+                at,
+                app::ImageTool::Agetty
+            ))
+            return *said;
+        return refuse_();
+    }
     if (!launches.document)
         return refuse_();
 

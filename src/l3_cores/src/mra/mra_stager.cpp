@@ -14,7 +14,9 @@
 #include "cores/mra_types.h"
 #include "hal/types.h"
 #include "infra/byte_view.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "proto/info_window.h"
 #include "svc/card_dirs.h"
 #include "svc/read_bounded.h"
 
@@ -134,8 +136,9 @@ MraStager::MraStager(
     if (!parsed) {
 
         const bool missing = parsed.error().code == Errc::not_found;
-        error_.assign(manifest_rel);
-        error_.append(missing ? "\nmanifest not found" : "\nmanifest unreadable");
+        std::string told{infra::basename(manifest_rel)};
+        told.append(missing ? "\nmanifest not found" : "\nmanifest unreadable");
+        error_ = proto::wrapped_for_info(told);
         leg_ = Leg::Done;
     }
     ArcadeDocument d = parsed ? std::move(*parsed) : ArcadeDocument{};

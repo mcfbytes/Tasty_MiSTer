@@ -6,6 +6,7 @@
 #include "ground.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/slot_doors.h"
 #include "svc/disc/prefetch_wires.h"
 #include "svc/io_pass.h"
 #include "svc/mount_refusal.h"
@@ -28,6 +29,8 @@ struct DiscWires {
     cores::RemountCell remount_cell_{};
     cores::MountReadsCell mount_reads_cell_{};
     svc::MountRefusalCell mount_refusal_cell_{};
+
+    proto::SlotDoors slot_doors_;
 
     svc::StorageService storage_;
 };

@@ -34,7 +34,7 @@ public:
         TASTY_SEAT_EXEMPT(component);
 
     public:
-        static constexpr std::size_t kMaxMounts = proto::kAnnounceableSlots;
+        static constexpr std::size_t kMaxMounts = proto::kBlockSlots;
 
         void add(Ex<Mount> m) noexcept {
             if (count_ >= kMaxMounts)

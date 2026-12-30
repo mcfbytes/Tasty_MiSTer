@@ -89,12 +89,15 @@ private:
 
     [[nodiscard]] bool held_in_reset_() const noexcept;
 
+    void note_release_(IDiskPort& port) noexcept;
+
     const X86Family& family_;
     infra::OptRef<proto::link::CoreSession> session_{};
     X86SysConfig cfg_{};
     StreamLoadHost stream_;
 
     infra::IndexedArray<bool, X86Slot::kFloppies, proto::DiskUnit> bind_out_{};
+    bool was_held_ = false;
 };
 
 }

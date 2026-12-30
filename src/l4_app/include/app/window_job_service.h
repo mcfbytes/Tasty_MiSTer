@@ -43,7 +43,7 @@ public:
 
     WindowJobService(
         const svc::Vfs& vfs,
-        ILoadWindowMap<seat_owner::Io>& map,
+        const ILoadWindowMap<seat_owner::Io>& map,
         hal::FpgaAperture aperture
     ) noexcept
         : vfs_(&vfs),
@@ -53,7 +53,7 @@ public:
 
     WindowJobService(
         const svc::Vfs& vfs,
-        ILoadWindowMap<seat_owner::Io>& map,
+        const ILoadWindowMap<seat_owner::Io>& map,
         hal::FpgaAperture aperture,
         xthread::WakeRef<SeatTag::Io> io_wake
     ) noexcept
@@ -117,7 +117,7 @@ private:
     };
 
     const svc::Vfs* vfs_;
-    ILoadWindowMap<seat_owner::Io>* map_;
+    const ILoadWindowMap<seat_owner::Io>* map_;
     hal::FpgaAperture aperture_;
     Rt rt_{};
     Chan chan_;

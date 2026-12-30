@@ -86,14 +86,17 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
       board_reach_(terms_),
       reach_(wiring.lw_reach ? *wiring.lw_reach : static_cast<ILwReach&>(board_reach_)),
       seam_(seam),
+      evt_pump_(wiring.evts ? wiring.evts->pump : infra::OptRef<EvtPump>{}),
       lends_(
           wiring.sectors,
           wiring.sectors,
+          wiring.evts,
           wiring.osds,
           wiring.osds,
           std::move(wiring.sys),
           std::move(wiring.pads),
-          std::move(wiring.stages)
+          std::move(wiring.stages),
+          std::move(wiring.disks)
       ),
       counts_cell_(wiring.counts_cell),
       enable_(counts_, counts_cell_, terms_.clock),
@@ -131,12 +134,28 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
 
     reap(writer);
     const bool claimed = std::exchange(claimed_, false);
+    pad_arm_absent_ = false;
+
+    struct UnbindUnlessKept {
+        OcramHostEnable& ocram;
+        bool keep = false;
+
+        ~UnbindUnlessKept() {
+            if (!keep)
+                (void)ocram.unbind_disk_lane();
+        }
+    } disk_bind{ocram_};
 
     enable_.clear_masks();
 
     if (!claimed) {
         enable_.drop();
         enable_header_.reset();
+    }
+
+    if (ocram_.inherited_lane_run()) {
+        drop_unbuilt_sector_();
+        return {.outcome = Built::Refused, .err = Errc::inherited_run};
     }
     if (ask.name.empty()) {
         drop_unbuilt_sector_();
@@ -186,8 +205,10 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
             const cores::ServantGrant serving{
                 .vfs = *terms_.vfs,
                 .activity = terms_.disk_activity,
+                .clock = infra::OptRef<const os::IClock>{terms_.clock},
                 .remount = terms_.remount,
-                .replies = infra::opt_ref_of(captures ? slot.replies.get() : nullptr)
+                .replies = infra::opt_ref_of(captures ? slot.replies.get() : nullptr),
+                .home = ask.home
             };
             std::unique_ptr<cores::IDiskServant>& servant = slot.disk_servants[declared.protocol];
             servant = declared.make(profile, serving);
@@ -260,6 +281,9 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
         drop_unbuilt_sector_();
 
     grant_ocram_sector_(ask.irqs, profile, ask.fabric_gen, gen_, ask.conf_gen);
+    grant_ocram_disk_(ask.irqs, ask.fabric_gen, gen_);
+    if (slot.frame_lane.captures)
+        grant_reply_ring_(ask.fabric_gen, gen_);
     grant_pad_(ask, profile, gen_);
 
     if (ocram_.has_osd()) {
@@ -297,10 +321,37 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
     slot.routes.frames = slot.frame_lane.granted() ? Carrier::Ocram : Carrier::Spi;
 
     slot.routes.declared_slots = ask.mount_slots.united(profile_slot_mask(profile));
-    if (slot.routes.block_poll() == proto::link::BlockPollRoute::UntilIdle)
+
+    slot.routes.lane_blocks = ocram_disk().built_as(gen_);
+
+    const auto refuse_built = [&](Errc why) -> proto::LinkOp::AdoptCore {
+        drop_ocram_lane_(writer);
+        (void)ocram_disk().retire();
+        (void)evt().retire();
+        lane_.reset();
+        held_[at] = std::move(lease);
+        free_(at, writer);
+        return {.outcome = Built::Refused, .err = why};
+    };
+
+    if (!slot.routes.lane_blocks && !ocram_.unbind_disk_lane())
+        return refuse_built(Errc::bridge_state);
+    if (const std::optional<Errc> why = missing_part_(slot.routes)) {
+        const std::string_view named = infra::errc_name(*why).value_or("?");
+        std::fprintf(
+            stderr,
+            "mister: the core left out a link part that nothing else carries (%.*s): "
+            "refused\n",
+            static_cast<int>(named.size()),
+            named.data()
+        );
+        return refuse_built(*why);
+    }
+    if (slot.routes.block_poll() != proto::link::BlockPollRoute::Spi)
         ++counts_.poll_retirements;
     derive_enable_served_();
     publish_counts_(writer);
+    disk_bind.keep = slot.routes.lane_blocks;
     held_[at] = std::move(lease);
     return {.slot = at, .outcome = Built::Core, .gen = gen_};
 }
@@ -312,8 +363,14 @@ void CoreBuilder::forget(const proto::LinkOp::AdoptCore& op, Lane writer) noexce
     if (!held_[at] || held_[at]->gen != op.gen)
         return;
 
-    if (held_[at]->routes.block_poll() == proto::link::BlockPollRoute::UntilIdle)
+    if (held_[at]->routes.block_poll() != proto::link::BlockPollRoute::Spi)
         --counts_.poll_retirements;
+
+    if (ocram_disk().built_as(op.gen)) {
+        (void)ocram_.unbind_disk_lane();
+        (void)ocram_disk().retire();
+        (void)evt().retire();
+    }
     free_(at, writer);
 }
 
@@ -691,11 +748,12 @@ void CoreBuilder::grant_pad_(
     counts_.pad_refusals.add();
 
     if (arm_absent) {
+        pad_arm_absent_ = true;
         counts_.pad_no_arm.add();
         std::fprintf(
             stderr,
             "mister: LW PAD grant refused on a core built without the link's pad arm "
-            "(PAD K9 bit 0): no pad input this session\n"
+            "(PAD K9 bit 0): the core is refused\n"
         );
         return;
     }
@@ -794,6 +852,11 @@ void CoreBuilder::grant_sector_(
     const infra::OptRef<const svc::disc::ISectorProgram> program = profile.sector_program;
     if (!program || !sector().wired())
         return;
+
+    if (ocram_.disk_lane_bound()) {
+        (void)sector().retire();
+        return;
+    }
 
     if (sector_on_mailbox_(profile)) {
         (void)sector().retire();
@@ -954,9 +1017,11 @@ bool CoreBuilder::bridge_refused(Lane writer) noexcept {
             || !held->mount_slot_mask().minus(a->cards_on_lw).empty()
             || (held->events && !a->notices);
     }
+    refused = disk_lane_refused_() || refused;
 
     if ((ocram_osd().built_as(gen_)
          || ocram_sector().built_as(gen_)
+         || ocram_disk().built_as(gen_)
          || (writer && writer->granted())
          || captures_built_())
         && ocram_.session_lost())
@@ -965,6 +1030,18 @@ bool CoreBuilder::bridge_refused(Lane writer) noexcept {
         return false;
     counts_.bridge_refusals.add();
     publish_counts_(writer);
+    return true;
+}
+
+bool CoreBuilder::disk_lane_refused_() noexcept {
+    if (const auto a = ocram_disk().answered(); a && !a->bound)
+        return true;
+    if (!ocram_disk().built_as(gen_))
+        return false;
+    const auto lane = ocram_disk().route();
+    if (!lane || lane->gone != gen_)
+        return false;
+    std::fprintf(stderr, "mister: OCRAM: the disk lane's transfer never ended: session lost\n");
     return true;
 }
 
@@ -1008,6 +1085,61 @@ void CoreBuilder::grant_ocram_osd_(
         "mister: OCRAM: OSD ring granted, %s image rows from the hello\n",
         rows->text().c_str()
     );
+}
+
+void CoreBuilder::grant_ocram_disk_(
+    std::span<const proto::IrqBinding> irqs,
+    FabricGeneration fabric_gen,
+    proto::BuildGeneration gen
+) noexcept {
+    if (!ocram_disk().wired() || !evt().wired())
+        return;
+    const auto none = [](const char* why) {
+        std::fprintf(stderr, "mister: OCRAM: no disk lane: %s\n", why);
+    };
+
+    if (!ocram_disk().retire())
+        return none("the last build's lease is still out");
+    const std::optional<OcramHostEnable::DiskLends> lends = ocram_.lend_disk_lane();
+    if (!lends)
+        return;
+    const std::optional<os::UioLine> line = lends->evt.desc().line();
+    if (!line || !terms_.doorbells.line_in_pool(*line))
+        return none("its EVT line is not in the board's pool");
+    if (std::ranges::any_of(irqs, [&line](const proto::IrqBinding& b) { return b.line == *line; }))
+        return none("an IRQ row claims its EVT line");
+    if (!evt().retire())
+        return none("the last build's EVT lease is still out");
+    auto opened = source_().open_line(*line);
+    if (!opened)
+        return none("its EVT line does not open");
+    evt().install(
+        LwLendKey{},
+        OcramEvt{.ring = lends->evt, .line = std::move(*opened)},
+        LwGrantStamp::built_as(gen, fabric_gen)
+    );
+    ocram_disk().install(
+        LwLendKey{},
+        OcramDisk{.ring = lends->ring},
+        LwGrantStamp::built_as(gen, fabric_gen)
+    );
+    std::fprintf(stderr, "mister: OCRAM: disk lane granted\n");
+}
+
+std::optional<Errc> CoreBuilder::missing_part_(const SessionRoutes& routes) const noexcept {
+    const hal::ocram::OcramCaps caps = ocram_.link_caps();
+    if (caps.spi_blk_removed()
+        && !routes.declared_slots.empty()
+        && routes.block_poll() == proto::link::BlockPollRoute::Spi)
+        return Errc::link_blocks_removed;
+    if (caps.spi_osd_removed() && routes.osd == Carrier::Spi)
+        return Errc::link_osd_removed;
+
+    if (caps.spi_evt_removed() && routes.events == Carrier::Spi)
+        return Errc::link_events_removed;
+    if (pad_arm_absent_ && routes.pads == Carrier::Spi)
+        return Errc::link_pads_removed;
+    return std::nullopt;
 }
 
 void CoreBuilder::grant_ocram_lane_(
@@ -1064,13 +1196,27 @@ OcramFrameGrant CoreBuilder::grant_frame_lane_(const proto::SelectUses& selects)
 }
 
 void CoreBuilder::grant_replies_(BuiltCore& slot) const noexcept {
-    if (!slot.frame_lane.granted())
+    if (!slot.frame_lane.granted() || !evt_pump_ || !evt().wired())
         return;
     const std::optional<hal::ocram::RingLend> lend = ocram_.lend_replies();
     if (!lend || !lend->lent())
         return;
-    slot.replies = std::make_unique<OcramReplyReader>(*lend);
+    slot.replies = std::make_unique<OcramReplyReader>(*evt_pump_, *lend);
     slot.frame_lane.captures = true;
+}
+
+void CoreBuilder::grant_reply_ring_(
+    FabricGeneration fabric_gen,
+    proto::BuildGeneration gen
+) noexcept {
+    if (evt().built_as(gen))
+        return;
+    if (!evt().retire())
+        return;
+    const std::optional<hal::ocram::RingLend> lend = ocram_.lend_replies();
+    if (!lend)
+        return;
+    evt().install(LwLendKey{}, OcramEvt{.ring = *lend}, LwGrantStamp::built_as(gen, fabric_gen));
 }
 
 bool CoreBuilder::captures_built_() const noexcept {
@@ -1088,6 +1234,7 @@ void CoreBuilder::drop_ocram_lane_(Lane writer) noexcept {
 bool CoreBuilder::sector_on_mailbox_(const cores::CoreProfile& profile) const noexcept {
     return profile.sector_program.has_value()
         && ocram_sector().wired()
+        && evt().wired()
         && ocram_.sector_rings().has_value();
 }
 
@@ -1121,7 +1268,8 @@ void CoreBuilder::grant_ocram_sector_(
         && std::ranges::none_of(irqs, [&line](const proto::IrqBinding& b) {
                                return b.line == *line;
                            });
-    if (!fits || !free_line) {
+
+    if (!fits || !free_line || !evt().retire()) {
         counts_.sector_refusals.add();
         return;
     }
@@ -1136,12 +1284,15 @@ void CoreBuilder::grant_ocram_sector_(
         ? grant_mounts_(*rings->mounts, profile)
         : std::array<MountSlot, SectorGrantBody::kCards>{};
     const bool any_mount = std::ranges::any_of(mounts, &MountSlot::granted);
+    evt().install(
+        LwLendKey{},
+        OcramEvt{.ring = lends->evt, .line = std::move(*opened)},
+        LwGrantStamp::built_as(gen, fabric_gen)
+    );
     ocram_sector().install(
         LwLendKey{},
         OcramSector{
             .ring = lends->ring,
-            .evt = lends->evt,
-            .line = std::move(*opened),
             .program = profile.sector_program,
             .frame = rings->shape.frame(),
             .mount = any_mount ? lends->mount : hal::ocram::RingLend{},

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <optional>
 
+#include "app/lane_window_figures.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -17,6 +17,7 @@ struct LoadWindowCounts {
     infra::Tally refusals{};
     std::optional<Errc> refusal{};
     infra::Tally cancelled{};
+    LaneWindowFigures lane{};
 };
 
 }

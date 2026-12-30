@@ -12,6 +12,7 @@
 #include "app/video_pump_stats.h"
 #include "ui/audio_filter_rows.h"
 #include "ui/page_context.h"
+#include "ui/settings/settings_port.h"
 #include "ui/status_pane.h"
 #include "ui/status_panes/pane_unit.h"
 #include "ui/status_panes/status_pane_parts.h"
@@ -44,6 +45,32 @@ std::string_view transmitter_word(const app::VideoPumpStats& stats) {
     return StatusWait::kUnavailable;
 }
 
+std::string_view rate_word(const hal::RateFacts& rate) {
+    if (!rate.asked)
+        return "Off";
+    if (rate.way == hal::RateWay::Clock)
+        return rate.locked ? "Clock chip, locked" : "Clock chip, locking";
+    if (rate.way == hal::RateWay::Genlock)
+        return rate.locked ? "Genlock, locked" : "Genlock, locking";
+    switch (rate.why) {
+        case hal::RateRefusal::VrrOn:
+            return "No: VRR is on";
+        case hal::RateRefusal::Mode:
+            return "No: this video mode";
+        case hal::RateRefusal::FrontPorch:
+            return "No: no room in mode";
+        case hal::RateRefusal::CoreRate:
+            return "No: core rate too far";
+        case hal::RateRefusal::NoClockChip:
+            return "No: no clock chip";
+        case hal::RateRefusal::Unknown:
+            return "No: unknown reason";
+        case hal::RateRefusal::None:
+            break;
+    }
+    return "Starting";
+}
+
 }
 
 VideoOutputPane::VideoOutputPane(const HdPlanInputs& in)
@@ -60,6 +87,7 @@ auto VideoOutputPane::layout_() -> Layout {
     for (const VidItem item :
          {VidItem::Core,
           VidItem::Output,
+          VidItem::RateMatch,
           VidItem::Display,
           VidItem::Vrr,
           VidItem::Hdr,
@@ -71,8 +99,16 @@ auto VideoOutputPane::layout_() -> Layout {
     return out;
 }
 
-bool VideoOutputPane::do_shown(const StatusPaneParts&, VidItem, PaneUnit, const PageView&) const {
-    return true;
+bool VideoOutputPane::do_shown(
+    const StatusPaneParts&,
+    VidItem item,
+    PaneUnit,
+    const PageView& at
+) const {
+
+    if (item != VidItem::RateMatch)
+        return true;
+    return at.ctx.settings && at.ctx.settings->rate().offered;
 }
 
 auto VideoOutputPane::do_line(
@@ -104,6 +140,12 @@ auto VideoOutputPane::do_line(
                 value += ", " + digits(stats->last_fpix_khz) + " kHz";
             return Line{.label = "Output mode", .value = std::move(value)};
         }
+        case VidItem::RateMatch:
+            return Line{
+                .label = "Refresh match",
+                .value = at.ctx.settings ? std::string{rate_word(at.ctx.settings->rate())}
+                                         : unavailable
+            };
         case VidItem::Display:
             return Line{.label = "Display", .value = unavailable};
         case VidItem::Vrr:

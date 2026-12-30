@@ -130,6 +130,10 @@ public:
 
     [[nodiscard]] proto::ConfSwitches in_force_switches() const noexcept { return in_force_conf_; }
 
+    [[nodiscard]] hal::RateMethod rate_method() const noexcept {
+        return in_force_.cfg.vsync_adjust_method();
+    }
+
     [[nodiscard]] bool take_core_mode(const svc::IniScope::VideoMode& mode);
 
     [[nodiscard]] bool take_display_id(const svc::video::DisplayId& id);

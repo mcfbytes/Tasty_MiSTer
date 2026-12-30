@@ -10,35 +10,53 @@
 
 namespace mister::app {
 
-svc::ISaveFilesOnIo::Save SaveSlotBlocks::save_of_(
-    const svc::ISaveFilesOnIo& saves,
-    proto::SlotIndex slot
-) noexcept {
-    const svc::ISaveFilesOnIo::Save f = saves.save_on_io(slot);
-    SaveState& s = rules_[slot];
-    if (s.gen != f.gen) {
-        s.gen = f.gen;
-        const bool exists = f.extent.has_value();
-        s.rule = proto::SaveSlotRule::at_mount(
-            exists,
-            f.extent.value_or(proto::FileSize{}),
-            f.mount
-        );
-    }
-    return f;
+SaveSlotBlocks::Facts SaveSlotBlocks::card_facts_(const svc::ISaveFilesOnIo::Save& f) noexcept {
+    const bool exists = f.extent.has_value();
+    const proto::SaveSlotRule r = proto::SaveSlotRule::at_mount(
+        exists,
+        f.extent.value_or(proto::FileSize{}),
+        f.mount
+    );
+    return Facts{
+        .writable = true,
+        .growable = r.growable,
+        .deferred_create = r.deferred_create,
+        .channel_size = r.size
+    };
 }
 
-SaveSlotBlocks::Read SaveSlotBlocks::read_block(
+proto::SaveSlotRule& SaveSlotBlocks::rule_of_(
+    proto::SlotIndex slot,
+    svc::SaveServeGen gen,
+    const Facts& facts
+) noexcept {
+    SaveState& s = rules_[slot];
+    const bool attached = s.gen != gen;
+    const bool created = facts.deferred_create && !s.rule.deferred_create;
+    if (attached || (s.run != facts.run && !created)) {
+        s.gen = gen;
+        s.rule = proto::SaveSlotRule{
+            .size = facts.deferred_create ? proto::FileSize{} : facts.channel_size,
+            .growable = facts.growable,
+            .deferred_create = facts.deferred_create
+        };
+    }
+    s.run = facts.run;
+    return s.rule;
+}
+
+SaveSlotBlocks::Read SaveSlotBlocks::read(
     const svc::ISaveFilesOnIo& saves,
     proto::SlotIndex slot,
+    const Facts& facts,
     proto::BlockSize bytes,
     proto::Lba lba,
     std::span<std::byte> out
 ) noexcept {
     const std::span<std::uint8_t> block = infra::byte_cast<std::uint8_t>(out);
-    const svc::ISaveFilesOnIo::Save f = save_of_(saves, slot);
-    const proto::SaveSlotRule& rule = rules_[slot].rule;
-    if (f.file && !rule.deferred_create) {
+    const svc::ISaveFilesOnIo::Save f = saves.save_on_io(slot);
+    const proto::SaveSlotRule& rule = rule_of_(slot, f.gen, facts);
+    if (f.file && !rule.deferred_create && !rule.size.empty()) {
         const auto n = f.file->read_at(bytes.position_of(lba), out);
         if (n && !n->empty()) {
             n->zero_past_in(block);
@@ -53,19 +71,26 @@ SaveSlotBlocks::Read SaveSlotBlocks::read_block(
     return Read::Blank;
 }
 
-SaveSlotBlocks::Write SaveSlotBlocks::write_block(
+SaveSlotBlocks::Write SaveSlotBlocks::write(
     const svc::ISaveFilesOnIo& saves,
     proto::SlotIndex slot,
+    const Facts& facts,
     proto::BlockSize bytes,
     proto::Lba lba,
-    std::span<const std::byte> block
+    std::span<const std::byte> data
 ) noexcept {
-    const svc::ISaveFilesOnIo::Save f = save_of_(saves, slot);
-    proto::SaveSlotRule& rule = rules_[slot].rule;
-    const std::span<const std::uint8_t> src = infra::byte_cast<const std::uint8_t>(block);
-    const proto::SaveSlotRule::Plan plan = rule.plan_write(lba, bytes, proto::BlockCount{1});
+    const svc::ISaveFilesOnIo::Save f = saves.save_on_io(slot);
+    proto::SaveSlotRule& rule = rule_of_(slot, f.gen, facts);
+    const std::span<const std::uint8_t> src = infra::byte_cast<const std::uint8_t>(data);
+    const proto::SaveSlotRule::Plan plan = rule.plan_write(
+        lba,
+        bytes,
+        bytes.blocks_in(proto::FileSize::of(data))
+    );
     if (!f.file)
         return Write::NoFile;
+    if (!facts.writable)
+        return Write::Discarded;
 
     switch (plan.act()) {
         case proto::SaveSlotRule::Act::Discard:
@@ -96,6 +121,26 @@ SaveSlotBlocks::Write SaveSlotBlocks::write_block(
             break;
     }
     return Write::Failed;
+}
+
+SaveSlotBlocks::Read SaveSlotBlocks::read_block(
+    const svc::ISaveFilesOnIo& saves,
+    proto::SlotIndex slot,
+    proto::BlockSize bytes,
+    proto::Lba lba,
+    std::span<std::byte> out
+) noexcept {
+    return read(saves, slot, card_facts_(saves.save_on_io(slot)), bytes, lba, out);
+}
+
+SaveSlotBlocks::Write SaveSlotBlocks::write_block(
+    const svc::ISaveFilesOnIo& saves,
+    proto::SlotIndex slot,
+    proto::BlockSize bytes,
+    proto::Lba lba,
+    std::span<const std::byte> block
+) noexcept {
+    return write(saves, slot, card_facts_(saves.save_on_io(slot)), bytes, lba, block);
 }
 
 }

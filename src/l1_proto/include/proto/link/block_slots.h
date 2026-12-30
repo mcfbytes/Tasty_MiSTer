@@ -20,11 +20,16 @@
 #include "proto/block_backing.h"
 #include "proto/block_geometry.h"
 #include "proto/block_roles.h"
+#include "proto/block_rule.h"
 #include "proto/block_server.h"
+#include "proto/build_generation.h"
 #include "proto/image_source.h"
 #include "proto/save_slot_rule.h"
 #include "proto/late_answers.h"
 #include "proto/slot_attributes.h"
+#include "proto/slot_door.h"
+#include "proto/slot_desk.h"
+#include "proto/slot_serving.h"
 #include "proto/link/slot_record.h"
 #include "proto/link/spi_block_poll.h"
 #include "proto/storage_channel.h"
@@ -44,6 +49,8 @@ public:
         infra::OptRef<IStorageChannel> channel{};
 
         infra::OptRef<xthread::WakeFlag> activity{};
+
+        infra::OptRef<SlotDesk> doors{};
     };
 
     explicit BlockSlots(Wiring w) noexcept;
@@ -79,15 +86,19 @@ public:
 
     enum class Pass : std::uint8_t { Answered, Deferred };
 
-    void bind_server(SlotIndex slot, SlotServer server) noexcept {
+    void bind_server(SlotIndex slot, SlotServer server, BlockRule rule = {}) noexcept {
         if (!slot.below<kBlockSlots>())
             return;
         end_window_(slot);
-        server_[slot] = server;
+        serving_[slot] = SlotServing{.server = server, .rule = rule};
     }
 
     [[nodiscard]] SlotServer server(SlotIndex slot) const noexcept {
-        return slot_server_of(server_, slot);
+        return slot_server_of(serving_, slot);
+    }
+
+    [[nodiscard]] BlockRule block_rule(SlotIndex slot) const noexcept {
+        return block_rule_of(serving_, slot);
     }
 
     [[nodiscard]] Ex<void> mount(
@@ -105,8 +116,6 @@ public:
 
     void change_disc(SlotIndex slot) noexcept;
 
-    void count_unencodable_announce() noexcept { diag_.unencodable_announce.add(); }
-
     [[nodiscard]] Ex<bool> answer_read(
         hal::ISpiTransport& link,
         SlotIndex slot,
@@ -123,7 +132,6 @@ public:
 
     [[nodiscard]] Ex<SpiBlockPoll::Decode> poll_block(
         hal::ISpiTransport& link,
-        IBlockRoles& roles,
         std::optional<SdStatusWord> known = std::nullopt
     );
 
@@ -134,6 +142,24 @@ public:
     [[nodiscard]] bool slot_busy(SlotIndex slot) const noexcept;
 
     const Slot& slot(SlotIndex i) const;
+
+    void bind_doors(BuildGeneration session) noexcept;
+
+    [[nodiscard]] bool doors_bound() const noexcept { return doors_ && doors_->bound(); }
+
+    [[nodiscard]] bool quiet(BlockSlotMask slots) noexcept;
+
+    void show_doors(IBlockRoles& roles, BlockSlotMask moving) noexcept;
+
+    [[nodiscard]] FileSize read_run(SlotIndex slot) noexcept;
+
+    [[nodiscard]] infra::Tally door_expiries() const noexcept {
+        return doors_ ? doors_->expiries() : infra::Tally{};
+    }
+
+    [[nodiscard]] infra::Tally open_door_moves() const noexcept {
+        return doors_ ? doors_->open_moves() : infra::Tally{};
+    }
 
     void reset_all() noexcept;
 
@@ -199,6 +225,8 @@ private:
 
     void drop_(SlotIndex slot) noexcept;
 
+    [[nodiscard]] SlotDoor door_of_(SlotIndex slot, IBlockRoles& roles) const noexcept;
+
     void end_window_(SlotIndex slot) noexcept;
 
     enum class BlankPage : std::uint8_t { None, Zeros, Ones, Rendered };
@@ -218,6 +246,7 @@ private:
     struct MountSizes {
         FileSize file_bytes{};
         FileSize size_bytes{};
+        FileSize announced{};
     };
 
     void mount_row_(
@@ -226,6 +255,8 @@ private:
         MountSizes sizes,
         PathId path_id
     ) noexcept;
+
+    void empty_row_(SlotIndex slot) noexcept;
 
     [[nodiscard]] Ex<Pass> serve_read(
         hal::ISpiTransport& link,
@@ -316,7 +347,8 @@ private:
     [[nodiscard]] bool submit_write(
         SlotIndex slot,
         const SaveSlotRule::Write& w,
-        const BlockBacking& backing
+        const BlockBacking& backing,
+        WindowPolicy policy
     ) noexcept;
     [[nodiscard]] bool submit_track_fetch_(
         SlotIndex slot,
@@ -329,10 +361,17 @@ private:
         const BlockBacking& backing
     ) noexcept;
 
-    void credit_data_(SlotIndex slot, StorageRequest::Kind kind) noexcept;
+    void credit_data_(
+        SlotIndex slot,
+        StorageRequest::Kind kind,
+        WindowPolicy policy = WindowPolicy::Image
+    ) noexcept;
 
     void note_read_(const SdRequest& req, BlockSize block_size) noexcept;
-    [[nodiscard]] Ex<void> submit_lifecycle_(SlotIndex slot, const StorageRequest& r) noexcept;
+    [[nodiscard]] Ex<StorageSeq> submit_lifecycle_(
+        SlotIndex slot,
+        const StorageRequest& r
+    ) noexcept;
     [[nodiscard]] StorageRequest::Head request_head_(SlotIndex slot, ImageTag tag) const noexcept;
 
     [[nodiscard]] static ImageTag tag_of_(SlotIndex slot, const BlockBacking& backing) noexcept;
@@ -343,12 +382,12 @@ private:
     [[nodiscard]] BlockBacking backing_(IBlockRoles& roles, SlotIndex slot) const noexcept {
         if (!slot.below<kBlockSlots>())
             return {};
-        return roles.resolve(slot_server_of(server_, slot));
+        return roles.resolve(slot_server_of(serving_, slot));
     }
 
     infra::IndexedArray<SlotRecord, kBlockSlots, SlotIndex> records_{};
 
-    SlotServers server_{};
+    SlotServings serving_{};
     std::uint32_t late_max_us_ = 0;
     void note_answer_wait_(std::chrono::nanoseconds waited) noexcept;
 
@@ -362,6 +401,7 @@ private:
     SpiBlockPoll block_poll_{};
     Diagnostics diag_{};
     infra::OptRef<xthread::WakeFlag> activity_{};
+    infra::OptRef<SlotDesk> doors_{};
 };
 
 }

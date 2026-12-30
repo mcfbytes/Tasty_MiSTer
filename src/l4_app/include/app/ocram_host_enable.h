@@ -33,6 +33,10 @@ public:
     static constexpr std::chrono::microseconds kStopBound{1'000};
     static constexpr std::chrono::microseconds kPollGap{100};
 
+    static constexpr std::chrono::microseconds kDiskBindBound{10'000};
+    static constexpr std::chrono::microseconds kDiskUnbindGap{1'000};
+    static constexpr std::chrono::microseconds kDiskUnbindBound{100'000};
+
     struct Wiring {
         hal::OcramNode window{};
         infra::OptRef<hal::IOcramPlatform> platform{};
@@ -57,6 +61,11 @@ public:
         bool events = false;
     };
 
+    struct DiskRings {
+        hal::ocram::RingDesc ring{};
+        hal::ocram::RingDesc evt{};
+    };
+
     struct Session {
         std::optional<hal::ocram::RingDesc> ring{};
         hal::ocram::Nonce nonce{};
@@ -68,6 +77,8 @@ public:
         std::optional<hal::ocram::LaneShape> lane_shape{};
 
         std::optional<hal::ocram::RingDesc> replies{};
+
+        std::optional<DiskRings> disk{};
     };
 
     OcramHostEnable(
@@ -124,6 +135,23 @@ public:
 
     [[nodiscard]] std::optional<hal::ocram::RingLend> lend_replies() const noexcept;
 
+    struct DiskLends {
+        hal::ocram::RingLend ring{};
+        hal::ocram::RingLend evt{};
+    };
+
+    [[nodiscard]] std::optional<DiskLends> lend_disk_lane() const noexcept;
+
+    [[nodiscard]] bool disk_lane_bound() const noexcept {
+        return session_ && session_->disk.has_value();
+    }
+
+    [[nodiscard]] bool unbind_disk_lane() noexcept;
+
+    [[nodiscard]] hal::ocram::OcramCaps link_caps() const noexcept { return link_caps_; }
+
+    [[nodiscard]] bool inherited_lane_run() const noexcept { return inherited_lane_; }
+
     [[nodiscard]] bool session_lost() noexcept;
 
     [[nodiscard]] Ex<void> proof() override;
@@ -152,6 +180,15 @@ private:
         const hal::ocram::ControlPage& page,
         Session& got
     ) noexcept;
+
+    [[nodiscard]] static const char* disk_rings_(
+        const hal::ocram::ControlPage& page,
+        std::optional<DiskRings>& rings
+    ) noexcept;
+
+    [[nodiscard]] bool bind_disk_lane_(Session& got) noexcept;
+    [[nodiscard]] bool withdraw_disk_ask_() noexcept;
+    [[nodiscard]] bool poll_disk_bind_(bool held, std::chrono::microseconds bound) noexcept;
 
     [[nodiscard]] static const char* mount_rings_(
         const hal::ocram::ControlPage& page,
@@ -189,6 +226,9 @@ private:
     bool lost_ = false;
 
     bool inherited_owed_ = false;
+    bool raised_ = false;
+    bool inherited_lane_ = false;
+    hal::ocram::OcramCaps link_caps_{};
 };
 
 }

@@ -51,7 +51,7 @@ public:
 
     void settle() noexcept { bridge_.stop_card(); }
 
-    void on_pause() noexcept { bridge_.stop_card(); }
+    void on_pause() noexcept { bridge_.abandon(); }
 
     void on_resume() noexcept {}
 

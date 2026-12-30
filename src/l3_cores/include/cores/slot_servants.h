@@ -3,7 +3,6 @@
 
 #include "infra/opt_ref.h"
 #include "proto/types.h"
-#include "proto/window_geometry.h"
 #include "svc/storage_backend.h"
 
 namespace mister::cores {
@@ -15,8 +14,6 @@ public:
     [[nodiscard]] virtual infra::OptRef<svc::IStorageBackend> servant(
         proto::SlotIndex slot
     ) noexcept = 0;
-
-    [[nodiscard]] virtual const proto::IWindowGeometry& window_geometry() const noexcept = 0;
 
 protected:
     ISlotServants() = default;

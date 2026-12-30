@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <ctime>
+#include <string>
 #include <variant>
 
 #include "cores/host_bit_row.h"
+#include "cores/x86/cmos_file.h"
 #include "cores/x86/x86_bus_poll.h"
+#include "cores/x86/x86_cmos_keep.h"
 #include "cores/x86/x86_sys_config.h"
 #include "infra/prelude.h"
 #include "os/local_time.h"
@@ -241,6 +244,12 @@ X86CmosInputs X86Ladder::cmos_inputs_(ILadderHost& host) const {
 Ex<bool> X86Ladder::cmos_rung_(ILadderHost& host) {
     if (!cmos_) {
         cmos_ = compose_x86_cmos(cmos_inputs_(host));
+
+        if (family_.cmos == X86Cmos::Kept) {
+            const std::string file = cmos_file_path(folders_.home.view(), vfs_);
+            if (const auto kept = read_cmos_file(vfs_, file))
+                cmos_ = restored_cmos(*cmos_, *kept);
+        }
         cmos_at_ = {};
     }
     while (infra::affine::in_bounds(kCmosRegisters, cmos_at_)) {

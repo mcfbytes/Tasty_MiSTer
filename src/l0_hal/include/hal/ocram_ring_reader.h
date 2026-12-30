@@ -101,6 +101,11 @@ public:
         return rec;
     }
 
+    void put_back(const Record& rec) noexcept {
+        TASTY_SEAT_BODY(SeatOwner);
+        tail_ = rec.at;
+    }
+
     [[nodiscard]] std::span<std::uint32_t> read_payload(
         const Record& rec,
         std::span<std::uint32_t> out

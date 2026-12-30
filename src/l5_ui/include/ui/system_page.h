@@ -50,23 +50,24 @@ enum class SystemItem : std::uint8_t {
     Core = 0,
     LockOsd = 1,
     SwitchStorage = 2,
-    RemapKeyboard = 3,
-    DefineJoystick = 4,
-    ButtonRemap = 5,
-    ResetPlayers = 6,
-    Uart = 7,
-    VideoProc = 8,
-    AudioEnable = 9,
-    AudioFile = 10,
-    Scripts = 11,
-    Help = 12,
-    About = 13,
-    ResetSettings = 14,
-    SaveSettings = 15,
-    Reboot = 16,
-    Autosave = 17,
-    UseHd = 18,
-    Exit = 19,
+    CheckStorage = 3,
+    RemapKeyboard = 4,
+    DefineJoystick = 5,
+    ButtonRemap = 6,
+    ResetPlayers = 7,
+    Uart = 8,
+    VideoProc = 9,
+    AudioEnable = 10,
+    AudioFile = 11,
+    Scripts = 12,
+    Help = 13,
+    About = 14,
+    ResetSettings = 15,
+    SaveSettings = 16,
+    Reboot = 17,
+    Autosave = 18,
+    UseHd = 19,
+    Exit = 20,
 
     kCount,
 };
@@ -74,16 +75,13 @@ enum class SystemItem : std::uint8_t {
 inline constexpr std::size_t kSystemItemTotal = std::to_underlying(SystemItem::kCount);
 inline constexpr infra::IndexedArray<SystemItem, kSystemItemTotal, RowIndex> kSystemItems = [] {
     constexpr std::array<SystemItem, kSystemItemTotal> order{
-        SystemItem::Core,           SystemItem::LockOsd,
-        SystemItem::SwitchStorage,  SystemItem::RemapKeyboard,
-        SystemItem::DefineJoystick, SystemItem::ButtonRemap,
-        SystemItem::ResetPlayers,   SystemItem::Uart,
-        SystemItem::VideoProc,      SystemItem::AudioEnable,
-        SystemItem::AudioFile,      SystemItem::Scripts,
-        SystemItem::Help,           SystemItem::About,
-        SystemItem::ResetSettings,  SystemItem::SaveSettings,
-        SystemItem::Reboot,         SystemItem::Autosave,
-        SystemItem::UseHd,          SystemItem::Exit
+        SystemItem::Core,          SystemItem::LockOsd,       SystemItem::SwitchStorage,
+        SystemItem::CheckStorage,  SystemItem::RemapKeyboard, SystemItem::DefineJoystick,
+        SystemItem::ButtonRemap,   SystemItem::ResetPlayers,  SystemItem::Uart,
+        SystemItem::VideoProc,     SystemItem::AudioEnable,   SystemItem::AudioFile,
+        SystemItem::Scripts,       SystemItem::Help,          SystemItem::About,
+        SystemItem::ResetSettings, SystemItem::SaveSettings,  SystemItem::Reboot,
+        SystemItem::Autosave,      SystemItem::UseHd,         SystemItem::Exit
     };
     infra::IndexedArray<SystemItem, kSystemItemTotal, RowIndex> t;
     for (std::size_t i = 0; i < kSystemItemTotal; ++i)
@@ -214,6 +212,8 @@ private:
     Transition reboot_release(const UiEvent& ev, PageCall& at);
     Transition use_hd_(PageCall& at);
     Transition lock_osd_(PageCall& at);
+
+    Transition open_uart_(PageCall& at);
     Transition reset_players_(PageCall& at);
     Transition reset_settings_(PageCall& at);
     Transition select_filter_row_(SystemItem it, PageCall& at);

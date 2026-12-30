@@ -53,6 +53,9 @@ public:
     };
 
     IdeEngine() noexcept = default;
+
+    explicit IdeEngine(ResetDiagnostic diagnostic) noexcept : reset_diagnostic_(diagnostic) {}
+
     IdeEngine(const IdeEngine&) = delete;
     IdeEngine& operator=(const IdeEngine&) = delete;
 
@@ -219,6 +222,7 @@ private:
 
     DrivePair<Drive> drives_{};
     IdeTaskFile regs_{};
+    const ResetDiagnostic reset_diagnostic_ = ResetDiagnostic::PacketUnits;
     Phase phase_ = Phase::Idle;
     Transfer transfer_{};
     Buffer buffer_{};

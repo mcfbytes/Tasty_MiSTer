@@ -38,6 +38,7 @@ bool OcramLaneWriter::servable(ocram::RingDesc ring) noexcept {
 bool OcramLaneWriter::bind(ocram::RingLend lend, std::optional<os::UioLineRef> line) noexcept {
     TASTY_SEAT_BODY(OcramLaneWriter);
     unbind();
+    largest_ = {};
     if (!lend.lent()
         || lend.desc().kind() != ocram::RingDesc::Kind::Lane
         || !servable(lend.desc())) {
@@ -51,14 +52,10 @@ bool OcramLaneWriter::bind(ocram::RingLend lend, std::optional<os::UioLineRef> l
 
 void OcramLaneWriter::unbind() noexcept {
     TASTY_SEAT_BODY(OcramLaneWriter);
-    if (ring_)
-        ring_->disarm_mark();
+    close_window();
     line_.close();
     line_open_ = false;
-    ring_.reset();
     lend_ = ocram::RingLend{};
-    waiting_ = Wait::None;
-    pushed_at_.reset();
 }
 
 bool OcramLaneWriter::granted() const noexcept {
@@ -79,6 +76,7 @@ bool OcramLaneWriter::open(const proto::link::FioOpen& open) noexcept {
     if (!ring_) {
         ring_.emplace(ocram::RingWriter<seat_owner::Main>::redeem(lend_));
         ring_->disarm_mark();
+        window_ = {};
     }
     if (ring_->room() < kOpenRingWords)
         return false;
@@ -101,6 +99,7 @@ proto::FileSize OcramLaneWriter::data(std::span<const std::uint8_t> bytes, hal::
         taken = taken + proto::FileSize::of(burst);
         rest = cap.past_in(rest);
     }
+    window_.sent = window_.sent + taken;
     return taken;
 }
 
@@ -123,6 +122,8 @@ bool OcramLaneWriter::played() noexcept {
         counts_.busy.add();
     }
     pushed_at_.reset();
+    if (waiting_ == Wait::Played)
+        waiting_ = Wait::None;
     return true;
 }
 
@@ -143,6 +144,10 @@ void OcramLaneWriter::wait(Wait on) noexcept {
     if (!ring_) {
         waiting_ = Wait::None;
         return;
+    }
+    if (on == Wait::Room && !room_since_ && wiring_.clock) {
+        window_.room_waits.add();
+        room_since_ = wiring_.clock->now();
     }
     if (on == Wait::None || !line_open_) {
         waiting_ = on;
@@ -166,11 +171,26 @@ void OcramLaneWriter::serve_line() noexcept {
 
 void OcramLaneWriter::close_window() noexcept {
     TASTY_SEAT_BODY(OcramLaneWriter);
-    if (ring_)
+    if (ring_) {
         ring_->disarm_mark();
+        end_room_wait_();
+        if (window_.sent >= largest_.sent)
+            largest_ = window_;
+    }
     ring_.reset();
     waiting_ = Wait::None;
     pushed_at_.reset();
+}
+
+void OcramLaneWriter::end_room_wait_() noexcept {
+    if (!room_since_)
+        return;
+    if (wiring_.clock) {
+        window_.waited += std::chrono::duration_cast<std::chrono::microseconds>(
+            wiring_.clock->now() - *room_since_
+        );
+    }
+    room_since_.reset();
 }
 
 bool OcramLaneWriter::publish_(std::span<const hal::LinkWord> words) noexcept {
@@ -185,6 +205,9 @@ bool OcramLaneWriter::publish_(std::span<const hal::LinkWord> words) noexcept {
     if (!pushed_at_ && wiring_.inbox)
         pushed_at_ = wiring_.inbox->pushes();
     counts_.frames.add();
+
+    waiting_ = Wait::None;
+    end_room_wait_();
     return true;
 }
 

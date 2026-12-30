@@ -45,6 +45,8 @@ public:
         std::optional<ProbeFacts> probe{};
 
         bool channel_saves = false;
+
+        proto::SaveCopyCount copies = proto::kSaveCopiesDefault;
     };
 
     enum class Cause : std::uint8_t { Confirmed, Direct, Deferred, Forced };
@@ -77,6 +79,10 @@ public:
 
     void restart_clock() noexcept;
 
+    void doubt_saves() noexcept;
+
+    [[nodiscard]] bool take_unread_notice() noexcept;
+
     void release_holds() noexcept;
 
     enum class LastCapture : std::uint8_t { Over, Press, Wait };
@@ -108,6 +114,7 @@ private:
         infra::Tally commits{};
         infra::Tally faults{};
         infra::Tally declines{};
+        infra::Tally withholds{};
     };
 
     struct StageWatch {
@@ -122,6 +129,7 @@ private:
         std::optional<TimePoint> retry_at{};
         std::optional<Ordered> ordered{};
         bool in_episode = false;
+        bool told = false;
     };
 
     struct Stage {
@@ -133,6 +141,10 @@ private:
 
     [[nodiscard]] bool read_() noexcept;
     void rows_() noexcept;
+
+    void order_doubts_() noexcept;
+
+    void order_copies_(const Facts& facts) noexcept;
     void results_(TimePoint now) noexcept;
     void close_window_(TimePoint now) noexcept;
     void passes_outside_() noexcept;
@@ -147,7 +159,7 @@ private:
         const Facts& facts
     ) noexcept;
 
-    [[nodiscard]] proto::ErasedImage erased_for_(
+    [[nodiscard]] proto::SavePass pass_of_(
         const StageWatch& w,
         const proto::SaveStageRow& row
     ) const noexcept;
@@ -190,6 +202,9 @@ private:
     std::optional<Leaving> leaving_{};
     std::optional<TimePoint> mask_asked_{};
     bool mask_due_ = false;
+    proto::SaveCopyCount copies_told_ = proto::kSaveCopiesDefault;
+    bool doubt_due_ = false;
+    bool unread_notice_due_ = false;
     bool enabled_ = false;
 };
 

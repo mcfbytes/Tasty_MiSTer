@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "app/lane_window_figures.h"
 #include "app/load_window_counts.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -27,6 +28,13 @@ public:
     void opened() noexcept { counts_.windows.add(); }
 
     void cancelled() noexcept { counts_.cancelled.add(); }
+
+    void lane(const LaneWindowFigures& largest) noexcept {
+        if (largest == counts_.lane)
+            return;
+        counts_.lane = largest;
+        publish();
+    }
 
     void publish() noexcept { cell_.publish(counts_); }
 

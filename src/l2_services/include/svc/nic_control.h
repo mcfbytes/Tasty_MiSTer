@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <tuple>
 
+#include "hal/fabric_region.h"
 #include "infra/message_sum.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/xthread/inbox.h"
 #include "svc/nic_link.h"
@@ -16,7 +18,7 @@ namespace mister::svc {
 
 struct NicControl {
     enum class Kind : std::uint8_t { Start, Stop, kCount };
-    static constexpr std::size_t kStore = 2 * sizeof(MakeNic);
+    static constexpr std::size_t kStore = 3 * sizeof(MakeNic);
 
     struct Start {
         static constexpr Kind kKind = Kind::Start;
@@ -24,6 +26,8 @@ struct NicControl {
         NicLink link = NicLink::Off;
         bool picked = false;
         std::array<std::uint8_t, sizeof(MakeNic) - 2> pad_{};
+
+        infra::OptRef<const hal::FabricRegion> window{};
     };
 
     struct Stop {

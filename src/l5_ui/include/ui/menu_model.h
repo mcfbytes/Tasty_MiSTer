@@ -97,6 +97,8 @@ public:
         cores::NoticeOver over = cores::NoticeOver::Core
     );
 
+    void post_result(std::string_view text, proto::BindGeneration gen);
+
     [[nodiscard]] bool notice_owed() const noexcept { return notice_ && !notice_->raised; }
 
     void on_mount_refused(svc::MountRefusal reason, PageContext& ctx);
@@ -137,6 +139,8 @@ public:
         std::chrono::sys_seconds at,
         PageContext& ctx
     );
+
+    void on_core_load_failed(proto::CorrelationTag tag, PageContext& ctx);
 
     const NowPlaying& now_playing() const noexcept { return now_playing_; }
 
@@ -466,7 +470,7 @@ private:
         const PageContext& ctx
     );
 
-    static constexpr std::chrono::seconds kErrorNoticeShown{5};
+    static constexpr std::chrono::seconds kErrorNoticeShown{8};
 
     struct HeldNotice {
         std::string text{};
@@ -477,6 +481,7 @@ private:
         app::InfoId id = app::InfoId::None;
         bool early = false;
         cores::NoticeOver over = cores::NoticeOver::Core;
+        bool result = false;
     };
 
     void raise_usb_wait_(PageContext& ctx);

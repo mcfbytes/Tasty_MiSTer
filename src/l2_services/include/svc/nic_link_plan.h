@@ -23,6 +23,8 @@ struct NicLinkPlan {
     std::string_view parent{};
     Delivery delivery = Delivery::Shared;
 
+    bool under_too = false;
+
     [[nodiscard]] static constexpr std::optional<NicLinkPlan> of(NicLink link) noexcept {
         switch (link) {
             case NicLink::Eth0:

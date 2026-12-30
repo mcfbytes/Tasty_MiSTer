@@ -10,8 +10,10 @@
 #include <string>
 #include <utility>
 
+#include "infra/ascii.h"
 #include "infra/hex_text.h"
 #include "os/delay.h"
+#include "os/dir_walk.h"
 #include "os/file_create.h"
 #include "os/net_interface.h"
 #include "os/run_sync.h"
@@ -45,6 +47,24 @@ void offload(std::string_view iface, bool on) {
     }
     cmd += " 2>/dev/null";
     (void)run_cmd(cmd);
+}
+
+void offload_lowers(std::string_view iface, int depth) {
+    constexpr int kLowerDepth = 2;
+    if (depth >= kLowerDepth)
+        return;
+    std::string dir{"/sys/class/net/"};
+    dir += iface;
+    auto walk = os::DirWalk::open(dir.c_str());
+    if (!walk)
+        return;
+    for (auto entry = walk->next(); entry && *entry; entry = walk->next()) {
+        const auto lower = infra::strip_prefix((*entry)->name, infra::Prefix{"lower_"});
+        if (!lower)
+            continue;
+        offload(*lower, false);
+        offload_lowers(*lower, depth + 1);
+    }
 }
 
 void set_iface_mac(std::string_view iface, const MacAddress& mac) {
@@ -134,6 +154,8 @@ void NicHostPort::prepare(const NicLinkPlan& plan, std::optional<MacAddress> car
             return;
         case NicLinkPlan::Delivery::Shared:
             offload(plan.parent, false);
+            if (plan.under_too)
+                offload_lowers(plan.parent, 0);
             return;
         case NicLinkPlan::Delivery::Macvlan:
             offload(plan.parent, false);

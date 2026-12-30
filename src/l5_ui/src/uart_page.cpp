@@ -9,10 +9,12 @@
 #include "app/mt32_usb_desk.h"
 #include "app/process_integration.h"
 #include "app/uart_binding.h"
+#include "app/uart_mode_facts.h"
 #include "infra/message_sum.h"
 #include "ui/browser_launch.h"
 #include "ui/browser_session.h"
 #include "ui/draw_classic.h"
+#include "ui/missing_tool.h"
 #include "ui/options_keys.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
@@ -94,6 +96,14 @@ static_assert(kItems.size() == infra::ordinal(Item::kCount), "every item is list
 
 constexpr RowIndex row_of(Item item) noexcept {
     return RowIndex::truncating(infra::ordinal(item));
+}
+
+bool needs_mlinkutil(Item item, const app::UartPersist& now) noexcept {
+    if (item == Item::Soundfont)
+        return true;
+    if (item == Item::Synth)
+        return now.midilink == MidiLinkMode::UsbMidi;
+    return item == Item::Baud && app::uart_mode_facts(now.mode).space != app::BaudSpace::Uart;
 }
 
 }
@@ -220,11 +230,10 @@ bool UartPage::walk(PageWalk& out, const PageView& at) const {
     const auto item = [&](Item it) {
         if (!shown_(it, at))
             return;
-        line(
-            text_(it, at),
-            {.inverted = it == sel_,
-             .stippled = it == Item::Soundfont && now.midilink != MidiLinkMode::FSynth}
-        );
+        const bool other_synth = it == Item::Soundfont && now.midilink != MidiLinkMode::FSynth;
+        const bool no_tool = needs_mlinkutil(it, now)
+            && !at.ctx.sys.tools.has(app::ImageTool::MlinkUtil);
+        line(text_(it, at), {.inverted = it == sel_, .stippled = other_synth || no_tool});
     };
 
     blank();
@@ -261,6 +270,15 @@ Transition UartPage::handle(const UiEvent& ev, PageCall& at) {
 
 Transition UartPage::act_(Item item, CycleDir dir, bool select, PageCall& at) {
     const app::UartPersist now = desk_.live(at.view());
+    if (needs_mlinkutil(item, now) && !at.ctx.sys.tools.has(app::ImageTool::MlinkUtil)) {
+        if (const std::optional<Transition> said = open_missing_tool_notice(
+                at,
+                app::ImageTool::MlinkUtil
+            ))
+            return *said;
+        desk_.refuse();
+        return Transition{};
+    }
     switch (item) {
         case Item::Connection:
             return Transition::push(PageId::UartMode);

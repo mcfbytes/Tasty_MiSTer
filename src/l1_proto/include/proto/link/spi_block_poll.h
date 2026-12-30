@@ -10,10 +10,9 @@
 #include "infra/tally.h"
 #include "infra/prelude.h"
 #include "hal/spi_transport.h"
-#include "proto/block_backing.h"
 #include "proto/block_geometry.h"
-#include "proto/block_roles.h"
 #include "proto/sd_request.h"
+#include "proto/slot_serving.h"
 #include "proto/types.h"
 
 namespace mister::proto::link {
@@ -38,8 +37,7 @@ public:
 
     [[nodiscard]] Ex<Decode> poll(
         hal::ISpiTransport& link,
-        IBlockRoles& roles,
-        const SlotServers& servers,
+        const SlotServings& servings,
         FileSize slot0_file,
         std::optional<SdStatusWord> known = std::nullopt
     );

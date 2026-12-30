@@ -62,7 +62,7 @@ void IoMain::settle() noexcept {
 }
 
 bool IoMain::idle() const noexcept {
-    return body_->idle();
+    return body_->idle() && (!stopping() || body_->may_stop());
 }
 
 bool IoMain::quiescent() const noexcept {

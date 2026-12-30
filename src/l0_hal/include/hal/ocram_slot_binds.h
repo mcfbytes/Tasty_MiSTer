@@ -26,6 +26,16 @@ public:
         return SlotBinds{v & ~bit_(k)};
     }
 
+    [[nodiscard]] constexpr bool disk_lane() const noexcept { return (v & kDiskLaneBit) != 0u; }
+
+    [[nodiscard]] constexpr SlotBinds with_disk_lane() const noexcept {
+        return SlotBinds{v | kDiskLaneBit};
+    }
+
+    [[nodiscard]] constexpr SlotBinds without_disk_lane() const noexcept {
+        return SlotBinds{v & ~kDiskLaneBit};
+    }
+
     [[nodiscard]] constexpr bool empty() const noexcept { return v == 0u; }
 
     [[nodiscard]] constexpr SlotBinds common(SlotBinds o) const noexcept {
@@ -40,6 +50,7 @@ private:
     friend class SectorAsk;
 
     static constexpr RegField<std::uint32_t> kByte{0, 0xFF};
+    static constexpr std::uint32_t kDiskLaneBit = 1u << 3;
 
     constexpr explicit SlotBinds(std::uint32_t byte) noexcept : v(kByte.get(byte)) {}
 

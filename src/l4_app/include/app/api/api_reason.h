@@ -75,11 +75,20 @@ static_assert(infra::rows_are_ordinal(kApiReasons, &ApiReasonRow::reason));
         case Errc::mount_failed:
         case Errc::choice_needed:
         case Errc::base_mismatch:
+        case Errc::manifest_missing:
+        case Errc::manifest_unusable:
+        case Errc::manifest_mismatch:
+        case Errc::manifest_unknown_map:
             return ApiReason::BadFormat;
         case Errc::negotiation:
         case Errc::would_block:
             return ApiReason::Switching;
         case Errc::core_load:
+        case Errc::link_blocks_removed:
+        case Errc::link_osd_removed:
+        case Errc::link_events_removed:
+        case Errc::link_pads_removed:
+        case Errc::inherited_run:
             return ApiReason::CoreFailed;
         case Errc::timeout:
             return ApiReason::Timeout;

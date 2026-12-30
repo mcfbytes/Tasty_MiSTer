@@ -25,6 +25,12 @@
 #include "cores/mra/arcade_manifest_role.h"
 #include "cores/manifests/cdi.h"
 #include "cores/manifests/mac.h"
+#include "cores/mac/lc_ether_card.h"
+#include "cores/mac/lc_ether_setup.h"
+#include "cores/mac/quadra_ether_card.h"
+#include "cores/mac/quadra_ether_setup.h"
+#include "cores/mac/ring_ether_card.h"
+#include "cores/mac/ring_ether_setup.h"
 #include "cores/manifests/electron.h"
 #include "cores/manifests/megacd.h"
 #include "cores/manifests/n64.h"
@@ -52,7 +58,9 @@
 #include "hal/board_apertures.h"
 #include "infra/ascii.h"
 #include "proto/autosave_policy.h"
+#include "proto/block_geometry.h"
 #include "proto/disk_protocol_row.h"
+#include "proto/lba_window_row.h"
 #include "infra/indexed_array.h"
 
 namespace mister::cores {
@@ -127,6 +135,10 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
      .make = &manifests::make_pcxt,
      .make_ladder = &manifests::make_pcxt_ladder,
      .disk_servants = manifests::kPcxtDiskServants},
+    {.profile = manifests::kPcat286,
+     .make = &manifests::make_pcat286,
+     .make_ladder = &manifests::make_pcat286_ladder,
+     .disk_servants = manifests::kPcat286DiskServants},
     {.profile = manifests::kUneon, .make = &make_generic},
     {.profile = manifests::kSaturn,
      .make = &manifests::make_saturn,
@@ -144,10 +156,23 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
     {.profile = manifests::kTk2000, .make = &make_generic},
     {.profile = manifests::kOric, .make = &make_generic},
     {.profile = manifests::kMacLc,
-     .make = &manifests::make_maclc,
-     .slot_servants = manifests::kMacLcSlotServants},
-    {.profile = manifests::kMacPlus, .make = &make_generic},
-    {.profile = manifests::kMacQuadra800, .make = &make_generic},
+     .make = &manifests::make_mac,
+     .slot_servants = manifests::kMacSlotServants,
+     .make_nic = &mac::make_lc_ether_card,
+     .nic_setup = infra::OptRef<const INicSetup>{mac::kLcEtherSetup}},
+    {.profile = manifests::kMacPlus,
+     .make = &manifests::make_mac,
+     .slot_servants = manifests::kMacCdSlotServants},
+    {.profile = manifests::kMacQuadra800,
+     .make = &manifests::make_mac,
+     .slot_servants = manifests::kMacCommandSlotServants,
+     .make_nic = &mac::make_quadra_ether_card,
+     .nic_setup = infra::OptRef<const INicSetup>{mac::kQuadraEtherSetup}},
+    {.profile = manifests::kMacPpc7300,
+     .make = &manifests::make_mac,
+     .slot_servants = manifests::kMacCommandSlotServants,
+     .make_nic = &mac::make_ring_ether_card,
+     .nic_setup = infra::OptRef<const INicSetup>{mac::kRingEtherSetup}},
     {.profile = manifests::kLbMacTwo, .make = &make_generic},
     {.profile = manifests::kZx81,
      .make = &make_generic,
@@ -248,14 +273,20 @@ consteval bool no_row_owns_uio() {
 
 static_assert(no_row_owns_uio(), "selects.io is never CoreOwned: UIO carries status and RTC words");
 
-consteval bool nic_rows_have_a_ladder() {
-    for (const CoreFactory& f : kCoreTable)
-        if (f.has_nic() && !f.has_ladder())
+consteval bool nic_rows_have_a_starter() {
+    for (const CoreFactory& f : kCoreTable) {
+        if (f.has_nic() && !f.has_ladder() && !f.nic_setup)
             return false;
+        if (f.nic_setup && !f.has_nic())
+            return false;
+    }
     return true;
 }
 
-static_assert(nic_rows_have_a_ladder(), "a make_nic row needs make_ladder: the ladder posts Start");
+static_assert(
+    nic_rows_have_a_starter(),
+    "a make_nic row needs a ladder or a nic_setup to post Start, and only it names one"
+);
 
 consteval bool disk_rows_name_their_servants() {
     for (const CoreFactory& f : kCoreTable) {
@@ -288,10 +319,10 @@ static_assert(
 consteval bool window_rows_are_joined() {
     for (const CoreFactory& f : kCoreTable) {
         const CoreProfile& p = f.profile;
-        if (!lba_windows_joined(p.lba_windows))
+        if (!proto::lba_windows_joined(p.lba_windows))
             return false;
-        const auto shaped = [&p](proto::SlotIndex slot, WindowShape shape) {
-            for (const LbaWindowRow& w : p.lba_windows)
+        const auto shaped = [&p](proto::SlotIndex slot, proto::WindowShape shape) {
+            for (const proto::LbaWindowRow& w : p.lba_windows)
                 if (w.slot == slot && w.shape == shape)
                     return true;
             return false;
@@ -303,27 +334,27 @@ consteval bool window_rows_are_joined() {
                     ++rows;
             return rows;
         };
-        for (const LbaWindowRow& w : p.lba_windows)
+        for (const proto::LbaWindowRow& w : p.lba_windows)
             if (served(w.slot) != 1)
                 return false;
         for (const SlotServantRow& s : f.slot_servants) {
-            if (s.make == nullptr || s.slot > proto::kLastAnnounceableSlot)
+            if (s.make == nullptr || !s.slot.in_block_slots())
                 return false;
             bool windowed = false;
-            for (const LbaWindowRow& w : p.lba_windows)
+            for (const proto::LbaWindowRow& w : p.lba_windows)
                 windowed = windowed || w.slot == s.slot;
             if (!windowed)
                 return false;
         }
         for (std::size_t i = 0; i < p.control_slots.size(); ++i) {
             const ControlSlot& c = p.control_slots[i];
-            if (c.subdir.empty() || !shaped(c.slot, WindowShape::Rpc))
+            if (c.subdir.empty() || !shaped(c.slot, proto::WindowShape::Rpc))
                 return false;
             for (std::size_t j = i + 1; j < p.control_slots.size(); ++j)
                 if (p.control_slots[j].slot == c.slot)
                     return false;
         }
-        if (p.repulse.declared() && !shaped(p.repulse.slot, WindowShape::Data))
+        if (p.repulse.declared() && !shaped(p.repulse.slot, proto::WindowShape::Data))
             return false;
         if (f.serves_slots() != p.grants.has(Grant::Servants))
             return false;
@@ -735,6 +766,7 @@ static_assert(
     && owns_its_block_service(manifests::kTandy1000)
     && owns_its_block_service(manifests::kPcjr)
     && owns_its_block_service(manifests::kPcxtEga)
+    && owns_its_block_service(manifests::kPcat286)
 );
 
 static_assert(
@@ -759,6 +791,7 @@ static_assert(
     && starts_on_its_own_arm(manifests::kTandy1000)
     && starts_on_its_own_arm(manifests::kPcjr)
     && starts_on_its_own_arm(manifests::kPcxtEga)
+    && starts_on_its_own_arm(manifests::kPcat286)
 );
 static_assert(manifests::kUneon.start == StartRule::Chain);
 static_assert(manifests::kCdi.block_drain_budget == 1);

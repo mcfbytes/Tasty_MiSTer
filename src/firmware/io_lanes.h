@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/disk_lane.h"
 #include "app/disk_relays.h"
 #include "app/doc_read_lane.h"
+#include "app/evt_pump.h"
 #include "app/lw_sector_endpoint.h"
 #include "app/lw_sys_endpoint.h"
 #include "app/ocram_sector_endpoint.h"
@@ -32,7 +34,9 @@ namespace mister::fw {
 struct IoLaneSet {
     svc::disc::DiscReadService& discs;
     app::LwSectorEndpoint& lw_sector;
+    app::EvtPump& evt_pump;
     app::OcramSectorEndpoint& ocram_sector;
+    app::DiskLane& disk_lane;
     app::LwSysEndpoint& lw_sys;
     app::WindowJobService& window_jobs;
     app::DiskRelays& disk_relays;
@@ -85,6 +89,11 @@ public:
         return quiet;
     }
 
+    [[nodiscard]] bool may_stop() const noexcept override {
+        TASTY_SEAT_BODY(IoLanesOf);
+        return lanes_.disk_lane.may_stop();
+    }
+
     [[nodiscard]] infra::ParkTimeout poll_period() const noexcept override {
         TASTY_SEAT_BODY(IoLanesOf);
         infra::ParkTimeout period = infra::kForever;
@@ -113,7 +122,9 @@ private:
     void serve_deadline_() noexcept {
         lanes_.discs.serve();
         lanes_.lw_sector.serve(lanes_.discs, saves_of(lanes_.storage));
+        lanes_.evt_pump.serve();
         lanes_.ocram_sector.serve(lanes_.discs, saves_of(lanes_.storage));
+        lanes_.disk_lane.serve(saves_of(lanes_.storage));
         lanes_.lw_sys.serve();
         lanes_.disk_relays.serve();
         lanes_.share.serve();
@@ -134,7 +145,9 @@ private:
     void each_deadline_(F&& f) const noexcept {
         f(lanes_.discs);
         f(lanes_.lw_sector);
+        f(lanes_.evt_pump);
         f(lanes_.ocram_sector);
+        f(lanes_.disk_lane);
         f(lanes_.lw_sys);
         f(lanes_.disk_relays);
         f(lanes_.share);
@@ -145,7 +158,9 @@ private:
     void each_(F&& f) const noexcept {
         f(lanes_.discs);
         f(lanes_.lw_sector);
+        f(lanes_.evt_pump);
         f(lanes_.ocram_sector);
+        f(lanes_.disk_lane);
         f(lanes_.lw_sys);
         f(lanes_.window_jobs);
         f(lanes_.disk_relays);

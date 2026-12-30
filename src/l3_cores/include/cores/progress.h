@@ -11,6 +11,9 @@ namespace mister::cores {
 
 inline constexpr std::uint16_t kProgressSteps = 168;
 
+inline constexpr std::uint16_t kStepsPerNotch = 7;
+static_assert(kProgressSteps % kStepsPerNotch == 0, "the last notch is the full bar");
+
 struct Progress {
     std::uint16_t done = 0;
     std::uint16_t total = 0;
@@ -36,6 +39,10 @@ struct Progress {
             )),
             .total = kProgressSteps
         };
+    }
+
+    [[nodiscard]] constexpr bool same_notch(Progress other) const noexcept {
+        return done / kStepsPerNotch == other.done / kStepsPerNotch;
     }
 
     [[nodiscard]] constexpr std::uint32_t scaled(std::uint32_t steps) const noexcept {

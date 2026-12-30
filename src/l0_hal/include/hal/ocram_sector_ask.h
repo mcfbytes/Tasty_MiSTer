@@ -11,6 +11,7 @@ namespace mister::hal::ocram {
 
 template <class Owner>
 class RingWriter;
+class ControlPage;
 
 class SectorAsk {
 public:
@@ -34,6 +35,18 @@ public:
         return SectorAsk{v & ~SlotBinds::bit_(k)};
     }
 
+    [[nodiscard]] constexpr bool asks_disk_lane() const noexcept {
+        return SlotBinds{v}.disk_lane();
+    }
+
+    [[nodiscard]] constexpr SectorAsk with_disk_lane() const noexcept {
+        return SectorAsk{v | SlotBinds::kDiskLaneBit};
+    }
+
+    [[nodiscard]] constexpr SectorAsk without_disk_lane() const noexcept {
+        return SectorAsk{v & ~SlotBinds::kDiskLaneBit};
+    }
+
     [[nodiscard]] constexpr SlotBinds slots() const noexcept { return SlotBinds{v}; }
 
     friend constexpr bool operator==(SectorAsk, SectorAsk) = default;
@@ -41,6 +54,7 @@ public:
 private:
     template <class Owner>
     friend class RingWriter;
+    friend class ControlPage;
 
     constexpr explicit SectorAsk(std::uint32_t word) noexcept : v(word) {}
 
@@ -51,6 +65,11 @@ private:
     std::uint32_t v = 0;
 };
 
+static_assert(
+    SectorAsk{}.with_disk_lane().slots() == SlotBinds{}.with_disk_lane()
+        && !SectorAsk{}.with_disk_lane().asks(),
+    "the disk lane's ask is its own bit, no mailbox slot's"
+);
 static_assert(
     SectorAsk::asking(true).asks(MailboxSlot::Sector)
         && !SectorAsk::asking(true).asks(MailboxSlot::Mount0),

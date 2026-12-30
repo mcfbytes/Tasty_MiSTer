@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/pcm/companion_wires.h"
 #include "app/pcm/mailbox_relay.h"
 #include "app/pcm/pcm_feed_wires.h"
 #include "ground.h"
@@ -19,6 +20,7 @@ struct PcmWires {
     app::pcm::PcmCommands commands_;
     app::pcm::PcmFeedWires feed_;
     app::pcm::MailboxRelay mailbox_;
+    app::pcm::CompanionWires companion_;
 };
 
 }

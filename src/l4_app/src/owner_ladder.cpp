@@ -181,6 +181,7 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok, OwnerTally& tall
         .touched = touched,
         .acted = acted_,
         .disc_unrestarted = unrestarted,
+        .save_unread = rep.save_load_expired,
         .index = index_,
         .owed = std::exchange(owed_, ContentOwed{})
     };

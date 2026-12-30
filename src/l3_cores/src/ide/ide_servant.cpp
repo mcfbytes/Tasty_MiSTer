@@ -96,6 +96,8 @@ void IdeServant::notice(proto::DiskNotice which) noexcept {
             break;
         case proto::DiskNotice::OsdShown:
         case proto::DiskNotice::Leaving:
+        case proto::DiskNotice::Restarting:
+        case proto::DiskNotice::Started:
         case proto::DiskNotice::kCount:
             break;
     }

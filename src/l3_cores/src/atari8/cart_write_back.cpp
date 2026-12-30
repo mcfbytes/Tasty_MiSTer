@@ -279,8 +279,8 @@ void CartWriteBack::settled(
                 if (Bay& bay = bay_(save_->slot); bay.held)
                     bay.retry = true;
                 fail_save_();
-            } else if (save_->announce && owed_ == ServantNotice::None) {
-                owed_ = ServantNotice::CartSaved;
+            } else if (owed_ == ServantNotice::None) {
+                owed_ = save_->asked ? ServantNotice::CartSaveAnswered : ServantNotice::CartSaved;
             }
             end_save_();
             return;
@@ -355,7 +355,7 @@ void CartWriteBack::start_save_(bool asked) noexcept {
         second_.written = false;
         save_ = save_of_(*slot);
         if (save_) {
-            save_->announce = !asked;
+            save_->asked = asked;
             phase_ = Phase::Save;
         } else if (wanted) {
             fail_save_();

@@ -491,10 +491,31 @@ add_library(mister_cores_mac STATIC
   src/mac/blue_scsi_changer.cpp
   src/mac/mcda_toc.cpp
   src/mac/mac_cd_image.cpp
+  src/mac/mac_cd_transport.cpp
+  src/mac/mac_cd_replies.cpp
+  src/mac/mac_cd_drive.cpp
   src/mac/mac_core.cpp
+  src/mac/decl_rom.cpp
+  src/mac/sonic_chip.cpp
+  src/mac/sonic_receive.cpp
+  src/mac/sonic_transmit.cpp
+  src/mac/sonic_card.cpp
+  src/mac/sonic_mailbox.cpp
+  src/mac/sonic_ring.cpp
+  src/mac/lc_ether_card.cpp
+  src/mac/lc_ether_dma.cpp
+  src/mac/lc_ether_front.cpp
+  src/mac/lc_ether_setup.cpp
+  src/mac/quadra_ether_card.cpp
+  src/mac/quadra_ether_dma.cpp
+  src/mac/quadra_ether_front.cpp
+  src/mac/quadra_ether_raise.cpp
+  src/mac/quadra_ether_setup.cpp
+  src/mac/ring_ether_card.cpp
+  src/mac/ring_ether_setup.cpp
 )
 target_link_libraries(mister_cores_mac PUBLIC mister_cores_base mister_svc_disc PRIVATE tasty_options)
-target_link_libraries(mister_cores_mac PUBLIC mister_infra mister_proto_types mister_svc)
+target_link_libraries(mister_cores_mac PUBLIC mister_infra mister_os mister_proto_types mister_svc)
 tasty_add_header_checks(tasty_l3_mac_header_checks LIB mister_cores_mac HEADERS
   cores/mac/blue_scsi_wire.h
   cores/mac/image_ext.h
@@ -503,10 +524,51 @@ tasty_add_header_checks(tasty_l3_mac_header_checks LIB mister_cores_mac HEADERS
   cores/mac/blue_scsi_reply.h
   cores/mac/blue_scsi_toolbox.h
   cores/mac/blue_scsi_changer.h
+  cores/mac/decl_rom.h
+  cores/mac/lc_ether_card.h
+  cores/mac/lc_ether_dma.h
+  cores/mac/lc_ether_front.h
+  cores/mac/lc_ether_setup.h
+  cores/mac/lc_ether_window.h
+  cores/mac/quadra_ether_card.h
+  cores/mac/quadra_ether_dma.h
+  cores/mac/quadra_ether_front.h
+  cores/mac/quadra_ether_raise.h
+  cores/mac/quadra_ether_setup.h
+  cores/mac/quadra_ether_window.h
+  cores/mac/ring_ether_card.h
+  cores/mac/ring_ether_setup.h
+  cores/mac/guest_address.h
+  cores/mac/ring_ether_count.h
+  cores/mac/ring_ether_window.h
+  cores/mac/sonic_bus.h
+  cores/mac/sonic_card.h
+  cores/mac/sonic_cam_slot.h
+  cores/mac/sonic_chip.h
+  cores/mac/sonic_command.h
+  cores/mac/sonic_dma_seq.h
+  cores/mac/sonic_mailbox.h
+  cores/mac/sonic_pair.h
+  cores/mac/sonic_quad.h
+  cores/mac/sonic_registers.h
+  cores/mac/sonic_ring.h
+  cores/mac/sonic_word.h
   cores/mac/toolbox_slot.h
   cores/mac/mcda_toc.h
   cores/mac/mac_windows.h
+  cores/mac/mac_cd_address.h
+  cores/mac/mac_cd_toc.h
+  cores/mac/cd_sample.h
+  cores/mac/mac_cd_gain.h
+  cores/mac/cd_flush.h
+  cores/mac/mac_cd_ports.h
+  cores/mac/mac_cd_state.h
+  cores/mac/mac_cd_ask.h
+  cores/mac/mac_cd_cdb.h
+  cores/mac/mac_cd_transport.h
+  cores/mac/mac_cd_replies.h
   cores/mac/mac_cd_image.h
+  cores/mac/mac_cd_drive.h
   cores/mac/mac_core.h
 )
 
@@ -534,6 +596,8 @@ tasty_add_header_checks(tasty_l3_archie_header_checks LIB mister_cores_archie HE
 
 add_library(mister_cores_x86 STATIC
   src/x86/bus_servant.cpp
+  src/x86/cmos_file.cpp
+  src/x86/cmos_store.cpp
   src/x86/remount_desk.cpp
   src/x86/x86_floppy_servant.cpp
   src/x86/x86_boot_loader.cpp
@@ -563,7 +627,9 @@ tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/bus_servant.h
   cores/x86/cmos_checksum.h
   cores/x86/cmos_drive_type.h
+  cores/x86/cmos_file.h
   cores/x86/cmos_register.h
+  cores/x86/cmos_store.h
   cores/x86/fdc_request.h
   cores/x86/fdc_sector_word.h
   cores/x86/floppy_format.h
@@ -577,6 +643,7 @@ tasty_add_header_checks(tasty_l3_x86_header_checks LIB mister_cores_x86 HEADERS
   cores/x86/x86_bus_poll.h
   cores/x86/x86_cmos.h
   cores/x86/x86_cmos_inputs.h
+  cores/x86/x86_cmos_keep.h
   cores/x86/x86_core.h
   cores/x86/x86_family.h
   cores/x86/x86_ladder.h
@@ -780,9 +847,11 @@ if(TASTY_CDDA_DUMP)
 endif()
 
 tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADERS
+  cores/nic_setup.h
   cores/scsi_cdb.h
   cores/scsi_status.h
   cores/key_row.h
+  cores/nic_choice.h
   cores/fnv1a64.h
   cores/addressed_load.h
   cores/disk_port.h
@@ -846,9 +915,6 @@ tasty_add_header_checks(tasty_l3_base_header_checks LIB mister_cores_base HEADER
   cores/paged_share_host.h
   cores/share_root.h
   cores/share_row.h
-  cores/window_shape.h
-  cores/lba_window_row.h
-  cores/lba_window_geometry.h
   cores/slot_servants.h
   cores/slot_servant_terms.h
   cores/slot_servant_row.h

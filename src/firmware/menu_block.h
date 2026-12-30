@@ -36,7 +36,6 @@
 #include "ui/core_port.h"
 #include "ui/status_port.h"
 #include "ui/ui_round.h"
-#include "ui/vfs_browse_source.h"
 #include "ui_config_latch.h"
 #include "ui_sink.h"
 
@@ -78,7 +77,6 @@ private:
     app::HpsFramebuffer hps_fb_;
     os::UiVtSwitch ui_vt_switch_;
     app::FbTerminalHost fb_terminal_host_;
-    ui::VfsBrowseSource browse_source_;
     app::MlinkMt32Link mt32_link_;
     app::Mt32UsbDesk mt32_;
     ui::ConnectPort connect_port_;
@@ -109,6 +107,7 @@ private:
 
     const app::hd::HdFatalCell& hd_fatal_;
     const app::UiPageCell& ui_pages_;
+    const app::MglPumpCell& mgl_stats_;
 
     ui::StatusPort status_;
 

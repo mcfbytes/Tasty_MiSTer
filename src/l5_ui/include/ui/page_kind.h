@@ -17,6 +17,7 @@ namespace mister::ui {
             return K::Main;
         case PageId::System:
         case PageId::Misc:
+        case PageId::StorageCheck:
             return K::System;
         case PageId::CoreSettings:
         case PageId::HdCoreSettings:

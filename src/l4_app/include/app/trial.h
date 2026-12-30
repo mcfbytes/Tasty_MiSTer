@@ -16,6 +16,7 @@ enum class TrialAnswer : std::uint8_t {
     BackstopReverted,
     Kept,
     KeepFailed,
+    NeedsGame,
     kCount,
 };
 

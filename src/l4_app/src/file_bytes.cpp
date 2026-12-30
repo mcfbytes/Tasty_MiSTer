@@ -2,7 +2,6 @@
 #include "app/file_bytes.h"
 
 #include "cores/file_tx.h"
-#include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 
@@ -18,15 +17,15 @@ void FileBytes<P>::reap_all_() noexcept {
         const auto i = slab_.producer().reap();
         if (!i)
             return;
-        std::vector<std::uint8_t>{}.swap(infra::at_index(heap_, *i));
+        kept_[*i] = {};
     }
 }
 
 template <SeatTag P>
 std::uint16_t FileBytes<P>::live_files_() const noexcept {
     std::uint16_t n = 0;
-    for (const auto& h : heap_) {
-        if (!h.empty())
+    for (const infra::ByteCount kept : kept_) {
+        if (!kept.empty())
             ++n;
     }
     return n;
@@ -34,10 +33,10 @@ std::uint16_t FileBytes<P>::live_files_() const noexcept {
 
 template <SeatTag P>
 std::size_t FileBytes<P>::retained_bytes() const noexcept {
-    std::size_t n = 0;
-    for (const auto& h : heap_)
-        n += h.capacity();
-    return n;
+    infra::ByteCount n{};
+    for (const infra::ByteCount kept : kept_)
+        n += kept;
+    return n.size();
 }
 
 template <SeatTag P>
@@ -96,8 +95,11 @@ std::expected<proto::FileId, RefusedFile> FileBytes<P>::offer(FileIntern file) {
         slab_.producer().unstage(*i);
         return refuse(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    infra::at_index(heap_, *i) = std::move(file.bytes);
-    s.bytes = infra::at_index(heap_, *i);
+
+    if (!file.bytes.empty()) {
+        kept_[*i] = infra::ByteCount{file.bytes.capacity()};
+        s.bytes = std::move(file.bytes);
+    }
     s.load_addr = file.load_addr;
     s.size_bytes = file.piece.whole.empty() ? proto::FileSize{s.bytes.size()} : file.piece.whole;
     s.offset = file.piece.offset;

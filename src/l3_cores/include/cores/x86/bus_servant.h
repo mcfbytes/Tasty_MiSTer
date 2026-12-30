@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "cores/disk_servant.h"
@@ -14,7 +15,9 @@
 #include "cores/ide/ide_channel.h"
 #include "cores/ide/ide_channel_pair.h"
 #include "cores/ide/ide_channel_row.h"
+#include "cores/load_notice.h"
 #include "cores/remount_asked.h"
+#include "cores/x86/cmos_store.h"
 #include "cores/x86/remount_desk.h"
 #include "cores/x86/x86_bus_poll.h"
 #include "cores/x86/x86_family.h"
@@ -25,6 +28,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/wake_flag.h"
+#include "os/clock.h"
 #include "proto/disk_act.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
@@ -36,7 +40,7 @@ class Vfs;
 
 namespace mister::cores::x86 {
 
-enum class BusDevice : std::uint8_t { Fdc, Ide0, Ide1, Cdda };
+enum class BusDevice : std::uint8_t { Fdc, Ide0, Ide1, Cdda, Cmos };
 
 class BusServant final : public IDiskServant {
     TASTY_SEAT_RESIDENT(Io);
@@ -50,7 +54,9 @@ public:
         const X86Family& family,
         proto::ReplyIndex params_at,
         infra::OptRef<xthread::WakeFlag> activity = {},
-        infra::OptRef<RemountCell> remount = {}
+        infra::OptRef<RemountCell> remount = {},
+        infra::OptRef<const os::IClock> clock = {},
+        std::string cmos_path = {}
     ) noexcept;
 
     BusServant(const BusServant&) = delete;
@@ -68,6 +74,9 @@ public:
     ) noexcept override;
     void release() noexcept override;
     void notice(proto::DiskNotice which) noexcept override;
+    [[nodiscard]] bool owes_leaving() const noexcept override;
+    [[nodiscard]] std::optional<proto::DiskAct::NotBefore> next_turn() const noexcept override;
+    [[nodiscard]] ServantNotice take_notice() noexcept override;
 
     [[nodiscard]] const FloppyServant& floppy() const noexcept { return floppy_; }
 
@@ -100,6 +109,7 @@ private:
     ide::IdeChannelPair channels_;
     ide::CddaEgress egress_{};
     RemountDesk desk_;
+    std::optional<CmosStore> cmos_{};
     std::optional<BusDevice> last_{};
     std::optional<BusDevice> open_{};
 };

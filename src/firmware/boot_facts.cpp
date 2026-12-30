@@ -34,6 +34,7 @@ BootFacts read_boot_facts(const BootParts& plat) noexcept {
     (void)out.board.assign(plat.board_model);
     out.storage_usb = plat.vfs.root().on_usb();
     out.storage_sd_fallback = plat.storage_sd_fallback;
+    out.tools = app::probe_image_tools();
     return out;
 }
 

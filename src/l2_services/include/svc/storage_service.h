@@ -19,6 +19,7 @@
 #include "infra/seat.h"
 #include "proto/block_geometry.h"
 #include "proto/slot_attributes.h"
+#include "proto/slot_floors.h"
 #include "proto/storage_channel.h"
 #include "svc/block_ctl.h"
 #include "svc/io_coworker.h"
@@ -44,16 +45,24 @@ public:
 
     StorageService() noexcept : data_(xthread::Polled{}), ctl_(xthread::Polled{}) {}
 
-    explicit StorageService(xthread::WakeRef<SeatTag::Io> io_wake) noexcept
+    explicit StorageService(infra::OptRef<const proto::SlotFloors> floors) noexcept
+        : data_(xthread::Polled{}),
+          ctl_(xthread::Polled{}),
+          floors_(floors) {}
+
+    explicit StorageService(
+        xthread::WakeRef<SeatTag::Io> io_wake,
+        infra::OptRef<const proto::SlotFloors> floors = {}
+    ) noexcept
         : data_(io_wake),
-          ctl_(io_wake) {}
+          ctl_(io_wake),
+          floors_(floors) {}
 
     ~StorageService() override;
 
     struct Work {
         infra::OptRef<SlotArena> arena{};
         proto::StorageCompletion answer{};
-        infra::OptRef<IStorageBackend> backend{};
         SlotBindGen gen{};
 
         infra::OptRef<const BlockCtl> hand{};
@@ -105,7 +114,12 @@ public:
     void misrouted(const proto::StorageRequest& r, Work& w) noexcept;
 
     void serve() noexcept override;
+
     [[nodiscard]] bool idle() const noexcept override;
+
+    [[nodiscard]] bool quiescent() const noexcept override;
+
+    void on_stop() noexcept override;
 
     [[nodiscard]] ISaveFilesOnIo::Save save_on_io(proto::SlotIndex slot) const noexcept override;
 
@@ -162,6 +176,10 @@ private:
 
     [[nodiscard]] bool home_(proto::SlotIndex slot) const noexcept;
 
+    [[nodiscard]] bool held_() const noexcept;
+
+    void serve_one_() noexcept;
+
     void perform_(const proto::StorageRequest& ask, Work& w) noexcept;
 
     [[nodiscard]] infra::OptRef<IStorageBackend> live_(
@@ -184,6 +202,7 @@ private:
     void finish_(const Outcome& o, Work& w, const proto::StorageCompletion& c) noexcept;
     Data data_;
     Ctl ctl_;
+    infra::OptRef<const proto::SlotFloors> floors_{};
 
     struct Rt {
 
@@ -206,26 +225,16 @@ private:
                 ctl_hand_ = Ctl::Loan{};
             }
 
-            [[nodiscard]] infra::OptRef<IStorageBackend> bound() const noexcept { return bound_; }
+            [[nodiscard]] infra::OptRef<IStorageBackend>& stage() noexcept { return stage_; }
 
             [[nodiscard]] SlotBindGen gen() const noexcept { return gen_; }
 
-            void bind(infra::OptRef<IStorageBackend> stage) noexcept {
-                bound_ = stage;
-                gen_ = gen_.next();
-            }
-
-            void unbind() noexcept {
-                bound_.reset();
-                gen_ = gen_.next();
-            }
-
-            void forget() noexcept { bound_.reset(); }
+            void next_bind() noexcept { gen_ = gen_.next(); }
 
         private:
             Data::Loan data_hand_{};
             Ctl::Loan ctl_hand_{};
-            infra::OptRef<IStorageBackend> bound_{};
+            infra::OptRef<IStorageBackend> stage_{};
             SlotBindGen gen_{};
         };
 
@@ -248,7 +257,8 @@ private:
                 infra::OptRef<IStorageBackend> file,
                 std::optional<proto::FileSize> extent,
                 proto::MountClass mount,
-                infra::OptRef<const BlankSaveSpec> blank
+                infra::OptRef<const BlankSaveSpec> blank,
+                proto::StorageSeq attach
             ) noexcept {
                 save_ = ISaveFilesOnIo::Save{
                     .file = file,
@@ -256,6 +266,7 @@ private:
                     .growable = mount == proto::MountClass::Save,
                     .mount = mount,
                     .gen = save_.gen.next(),
+                    .attach = attach,
                     .blank = blank
                 };
             }

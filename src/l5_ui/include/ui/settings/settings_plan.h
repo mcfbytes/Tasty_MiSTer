@@ -167,6 +167,23 @@ struct SettingsState final : public ISettingHost {
         std::string_view label_;
     };
 
+    class StorageCheckRow final : public IStateRow<SettingsState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        explicit StorageCheckRow(std::string_view label) noexcept : label_(label) {}
+
+        bool shown(const SettingsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
+
+    private:
+        std::string_view label_;
+    };
+
     class OverrideRemoveRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 

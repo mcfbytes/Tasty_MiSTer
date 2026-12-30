@@ -30,8 +30,6 @@
 #include "infra/seat.h"
 #include "infra/xthread/wake_flag.h"
 #include "main_cx.h"
-#include "os/nanosleep_delay.h"
-#include "os/thread_cpu_clock.h"
 
 namespace mister::fw {
 
@@ -79,9 +77,6 @@ private:
 
 public:
     RecorderWires& wires_;
-    os::ThreadCpuClock encode_cpu_{};
-    os::NanosleepDelay encode_delay_{};
-    os::NanosleepDelay capture_delay_{};
     app::capture::FrameCopier copier_;
     app::capture::AviEncoder avi_encoder_;
     app::capture::FrameHasher hasher_;

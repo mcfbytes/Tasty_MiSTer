@@ -29,6 +29,10 @@ constexpr infra::ParkTimeout kUserPassWake{proto::kUserPassPoll};
     return r.rev != r.saved;
 }
 
+[[nodiscard]] bool off_card(const SaveStageRow& r) noexcept {
+    return r.blank || r.withheld;
+}
+
 [[nodiscard]] bool resident(const SaveStageRow& r) noexcept {
     return r.state == StageState::Live || r.state == StageState::Retiring;
 }
@@ -62,6 +66,8 @@ std::optional<proto::ResetEdge> SaveStageDirector::step(const Facts& facts) noex
         return std::nullopt;
     const TimePoint now = clock_.now();
     rows_();
+    order_copies_(facts_);
+    order_doubts_();
     results_(now);
     if (window_opened_)
         close_window_(now);
@@ -208,6 +214,45 @@ void SaveStageDirector::rows_() noexcept {
     }
 }
 
+void SaveStageDirector::doubt_saves() noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    doubt_due_ = true;
+}
+
+void SaveStageDirector::order_copies_(const Facts& facts) noexcept {
+    if (facts.copies == copies_told_)
+        return;
+    const proto::SaveStageOrder::KeepCopies k{.count = facts.copies};
+    if (!orders_.push(infra::make<proto::SaveStageOrder>(k))) {
+        tally_.orders_refused.add();
+        return;
+    }
+    copies_told_ = facts.copies;
+}
+
+void SaveStageDirector::order_doubts_() noexcept {
+    if (!doubt_due_)
+        return;
+    for (const Stage& st : stages_) {
+        const SaveStageRow& row = st.row;
+        const bool mounted = row.state == StageState::Live || row.state == StageState::Loading;
+        if (!mounted || !row.present)
+            continue;
+        if (!orders_.push(
+                infra::make<proto::SaveStageOrder>(proto::SaveStageOrder::Doubt{.key = row.key})
+            )) {
+            tally_.orders_refused.add();
+            return;
+        }
+    }
+    doubt_due_ = false;
+}
+
+bool SaveStageDirector::take_unread_notice() noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    return std::exchange(unread_notice_due_, false);
+}
+
 void SaveStageDirector::results_(TimePoint now) noexcept {
     for (Stage& st : stages_) {
         const SaveStageRow& row = st.row;
@@ -216,7 +261,10 @@ void SaveStageDirector::results_(TimePoint now) noexcept {
             continue;
         const Ordered o = *w.ordered;
         if (row.saved >= o.rev) {
-            if (row.commits == o.commits) {
+            if (row.withholds != o.withholds) {
+                if (!std::exchange(w.told, true))
+                    unread_notice_due_ = true;
+            } else if (row.commits == o.commits) {
                 tally_.identical.add();
             } else {
                 count_(o.cause);
@@ -282,13 +330,13 @@ void SaveStageDirector::passes_outside_() noexcept {
             continue;
         st.watch.held.reset();
         st.watch.by_user = true;
-        if (st.row.blank)
+        if (off_card(st.row))
             st.watch.file_wanted = true;
     }
 }
 
 bool SaveStageDirector::owed_(const Stage& st) noexcept {
-    return unsaved(st.row) || (st.row.blank && st.watch.file_wanted);
+    return unsaved(st.row) || (off_card(st.row) && st.watch.file_wanted);
 }
 
 void SaveStageDirector::stamp_unsaved_(TimePoint now) noexcept {
@@ -334,7 +382,7 @@ void SaveStageDirector::order_(
         .key = row.key,
         .rev = row.rev,
         .backup = backup_for_(w, row, facts),
-        .erased = erased_for_(w, row)
+        .pass = pass_of_(w, row)
     };
     if (!orders_.push(infra::make<proto::SaveStageOrder>(c))) {
         tally_.orders_refused.add();
@@ -343,11 +391,12 @@ void SaveStageDirector::order_(
     w.file_wanted = false;
 
     w.ordered = Ordered{
-        .rev = row.blank ? row.rev.next() : row.rev,
+        .rev = off_card(row) ? row.rev.next() : row.rev,
         .cause = cause,
         .commits = row.commits,
         .faults = row.faults,
-        .declines = row.declines
+        .declines = row.declines,
+        .withholds = row.withholds
     };
 }
 
@@ -430,12 +479,12 @@ proto::SaveBackup SaveStageDirector::backup_for_(
                                                  : proto::SaveBackup::None;
 }
 
-proto::ErasedImage SaveStageDirector::erased_for_(
+proto::SavePass SaveStageDirector::pass_of_(
     const StageWatch& w,
     const SaveStageRow& row
 ) const noexcept {
     const bool pressed = window_opened_ && w.at_open && row.rev != *w.at_open;
-    return w.by_user && !pressed ? proto::ErasedImage::Replaces : proto::ErasedImage::KeepsFile;
+    return w.by_user && !pressed ? proto::SavePass::User : proto::SavePass::Unasked;
 }
 
 bool SaveStageDirector::order_first_commits() noexcept {
@@ -443,13 +492,18 @@ bool SaveStageDirector::order_first_commits() noexcept {
     if (!read_())
         return false;
     rows_();
+    order_copies_(facts_);
+    order_doubts_();
     results_(clock_.now());
     for (Stage& st : stages_) {
         const SaveStageRow& row = st.row;
         StageWatch& w = st.watch;
-        if (!resident(row) || !unsaved(row) || w.ordered)
+        if (!resident(row) || !owed_(st) || w.ordered)
             continue;
-        if (backup_for_(w, row, facts_) == proto::SaveBackup::None)
+
+        const bool plain = backup_for_(w, row, facts_) == proto::SaveBackup::None
+            && row.proof == proto::LoadProof::Proven;
+        if (plain)
             continue;
         order_(w, row, Cause::Forced, facts_);
     }

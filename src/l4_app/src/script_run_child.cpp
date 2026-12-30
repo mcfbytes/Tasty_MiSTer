@@ -11,12 +11,17 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "infra/opt_ref.h"
 #include "infra/path_text.h"
+#include "os/file_create.h"
+#include "os/small_file.h"
 #include "os/write_all.h"
+
+#include "core_ini_mounts.h"
 
 namespace mister::app {
 namespace {
@@ -36,10 +41,58 @@ constexpr std::byte kDelete{0x7f};
 constexpr std::byte kCsiFinalFirst{0x40};
 constexpr std::byte kCsiFinalLast{0x7e};
 
+constexpr char kFsckReadOnly[] = "-n";
+
+const char* helper_option(CardCheckStep step) noexcept {
+    switch (step) {
+        case CardCheckStep::Status:
+            return "--status";
+        case CardCheckStep::Check:
+            return "--check-only";
+        case CardCheckStep::Schedule:
+            return "--schedule";
+        case CardCheckStep::Cancel:
+            return "--cancel";
+    }
+    return nullptr;
+}
+
+std::optional<infra::PathText> card_node(const CardCheckPaths& paths) noexcept {
+    std::vector<char> text(detail::kProcMountsTextMax);
+    const auto read = os::read_small_file(paths.mounts, std::span<char>{text});
+    if (!read)
+        return std::nullopt;
+    std::optional<infra::PathText> node = card_device(
+        std::string_view{read->data(), read->size()},
+        paths.mount_point
+    );
+    if (!node)
+        return std::nullopt;
+
+    if (node->view() != "/dev/root" && os::path_kind(node->c_str()) != os::PathKind::Absent)
+        return node;
+    if (os::path_kind(paths.fallback_device) == os::PathKind::Absent
+        || !node->assign(paths.fallback_device))
+        return std::nullopt;
+    return node;
+}
+
 }
 
 Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
     TASTY_SEAT_BODY(ScriptRunner);
+    if (Ex<void> claimed = claim_(run); !claimed)
+        return claimed;
+    infra::PathText script;
+    if (path.empty() || path.front() != '/' || !script.assign(path)) {
+        fail_();
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    }
+    const std::array<const char*, 2> argv{kShell, script.c_str()};
+    return spawn_(argv);
+}
+
+Ex<void> ScriptRunner::claim_(CorrelationTag run) {
     if (child_) {
 
         out_.refused = run;
@@ -51,11 +104,10 @@ Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
     partial_.clear();
     escape_ = Escape::None;
     pipe_.reset();
-    infra::PathText script;
-    if (path.empty() || path.front() != '/' || !script.assign(path)) {
-        fail_();
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-    }
+    return {};
+}
+
+Ex<void> ScriptRunner::spawn_(std::span<const char* const> argv) {
     std::array<int, 2> fds{-1, -1};
     if (::pipe2(fds.data(), O_CLOEXEC) != 0) {
         const Error refused = infra::errno_error(Errc::os, ERR_SITE(), errno);
@@ -71,7 +123,6 @@ Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
         fail_();
         return std::unexpected(refused);
     }
-    const std::array<const char*, 2> argv{kShell, script.c_str()};
     const std::vector<const char*> envp = os::inherited_env();
     Ex<os::ChildProcess> child = os::ChildProcess::spawn(
         {.argv = argv, .envp = envp},
@@ -86,6 +137,32 @@ Ex<void> ScriptRunner::start(std::string_view path, CorrelationTag run) {
     out_.state = ScriptOutput::State::Running;
     cell_.publish(out_);
     return {};
+}
+
+Ex<void> ScriptRunner::spawn_check_(const UiRequest::CheckStorage& req) {
+    switch (req.checker) {
+        case CardChecker::Helper: {
+            const char* const option = helper_option(req.step);
+            if (option == nullptr)
+                break;
+            const std::array<const char*, 2> argv{card_.helper, option};
+            return spawn_(argv);
+        }
+        case CardChecker::Plain: {
+
+            if (req.step != CardCheckStep::Check)
+                break;
+            const std::optional<infra::PathText> node = card_node(card_);
+            if (!node)
+                break;
+            const std::array<const char*, 3> argv{card_.fsck, kFsckReadOnly, node->c_str()};
+            return spawn_(argv);
+        }
+        case CardChecker::None:
+            break;
+    }
+    fail_();
+    return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
 }
 
 void ScriptRunner::refuse(CorrelationTag run) noexcept {
@@ -120,6 +197,26 @@ std::optional<Errc> ScriptRunner::on(const UiRequest::RunScript& req, const UiRe
         !started && started.error().code == Errc::busy)
         return Errc::busy;
     return std::nullopt;
+}
+
+std::optional<Errc> ScriptRunner::on(
+    const UiRequest::CheckStorage& req,
+    const UiRequest::Head& head
+) {
+    TASTY_SEAT_BODY(ScriptRunner);
+    if (const Ex<void> claimed = claim_(head.tag); !claimed)
+        return claimed.error().code;
+    out_.card = req.step;
+    (void)spawn_check_(req);
+    return std::nullopt;
+}
+
+void ScriptRunner::end_check() noexcept {
+    TASTY_SEAT_BODY(ScriptRunner);
+
+    if (!checking() || out_.state == ScriptOutput::State::Stopping)
+        return;
+    (void)stop(out_.run);
 }
 
 std::optional<Errc> ScriptRunner::on(const UiRequest::StopScript& req, const UiRequest::Head&) {

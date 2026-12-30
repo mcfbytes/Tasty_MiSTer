@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
+#include "app/card_check.h"
 #include "app/script_output.h"
 #include "app/types.h"
 #include "app/ui_request.h"
@@ -27,7 +29,9 @@ public:
 
     static constexpr infra::ByteCount kPumpBytes{16 * 1024};
 
-    explicit ScriptRunner(ScriptOutputCell& cell) noexcept : cell_(cell) {}
+    explicit ScriptRunner(ScriptOutputCell& cell, const CardCheckPaths& card = {}) noexcept
+        : cell_(cell),
+          card_(card) {}
 
     ScriptRunner(const ScriptRunner&) = delete;
     ScriptRunner& operator=(const ScriptRunner&) = delete;
@@ -46,12 +50,28 @@ public:
         const UiRequest::StopScript& req,
         const UiRequest::Head& head
     );
+    [[nodiscard]] std::optional<Errc> on(
+        const UiRequest::CheckStorage& req,
+        const UiRequest::Head& head
+    );
+
+    void end_check() noexcept;
+
+    [[nodiscard]] bool checking() const noexcept {
+        return child_.has_value() && out_.card == CardCheckStep::Check;
+    }
 
     void pump() noexcept;
 
     [[nodiscard]] bool running() const noexcept { return child_.has_value(); }
 
 private:
+    [[nodiscard]] Ex<void> claim_(CorrelationTag run);
+
+    [[nodiscard]] Ex<void> spawn_(std::span<const char* const> argv);
+
+    [[nodiscard]] Ex<void> spawn_check_(const UiRequest::CheckStorage& req);
+
     void drain_(infra::ByteCount budget) noexcept;
 
     void take_(std::string_view bytes) noexcept;
@@ -72,6 +92,7 @@ private:
     enum class Escape : std::uint8_t { None, Started, Csi };
     Escape escape_ = Escape::None;
     ScriptOutputCell& cell_;
+    const CardCheckPaths card_;
 };
 
 }

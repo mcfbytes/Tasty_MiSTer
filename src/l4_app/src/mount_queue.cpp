@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "app/event.h"
 #include "app/machine_servant.h"
@@ -21,15 +24,26 @@
 #include "cores/core_profile.h"
 #include "cores/host_policy.h"
 #include "cores/loader_memo.h"
+#include "infra/ascii.h"
 #include "infra/message_sum.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "proto/conf_str.h"
+#include "svc/card_dirs.h"
+#include "svc/games_home.h"
 #include "svc/gcr_caps.h"
 #include "svc/mounted_caps.h"
+#include "svc/read_bounded.h"
 #include "svc/vfs.h"
 
 namespace mister::app {
+
+namespace {
+
+constexpr std::size_t kExtChars = 3;
+constexpr proto::FileSize kDefaultImageMax{64u * 1024u};
+
+}
 
 MountQueue::MountQueue(const Wiring& w) noexcept
     : vfs_(w.vfs),
@@ -709,11 +723,13 @@ bool MountQueue::read_remembered_mounts(RememberedFiles files, const NegotiatedC
         if (it.kind != proto::ItemKind::MountSlot || !it.store_name || !it.digit)
             continue;
         const proto::FileSlotDigit digit = *it.digit;
-        const std::string path = read_remembered_path(
+        std::string path = read_remembered_path(
             vfs_,
             core.remembered_stem(),
             proto::FileRowId::mount(digit.io_index())
         );
+        if (path.empty())
+            path = default_image_(core, items.subfield(it, 1));
         if (path.empty())
             continue;
 
@@ -741,6 +757,63 @@ bool MountQueue::read_remembered_mounts(RememberedFiles files, const NegotiatedC
         start_mounts_.push_back(ask);
     }
     return slot0_held;
+}
+
+std::string MountQueue::default_image_(const NegotiatedCore& core, std::string_view exts) {
+    const std::string_view ext = core.named_profile().default_image_ext;
+    bool listed = false;
+    for (std::size_t i = 0; !listed && !ext.empty() && i + kExtChars <= exts.size(); i += kExtChars)
+        listed = infra::ieq(exts.substr(i, kExtChars), ext);
+    const std::string_view name = core.remembered_stem().view();
+    if (!listed || name.empty())
+        return {};
+    const std::string file = std::string(name).append(".").append(ext);
+    const std::string dest = svc::card_rel({svc::kSavesDir, core.folders().save.view(), file});
+
+    const Ex<svc::StorageProbe::Presence> there = vfs_.probe().presence(dest);
+    if (!there) {
+        std::fprintf(
+            stderr,
+            "mister: cannot look at %s; the slot starts with no image\n",
+            dest.c_str()
+        );
+        return {};
+    }
+    if (*there == svc::StorageProbe::Presence::Present)
+        return dest;
+
+    const std::string home = svc::games_dir(core.folders().home.view(), vfs_);
+    std::optional<std::string> ref = vfs_.find_in({.dir = home, .name = file});
+    const std::string_view own = core.conf_str()->name();
+    if (!ref && !infra::ieq(own, name)) {
+        const std::string own_home = svc::games_dir(own, vfs_);
+        const std::string own_file = std::string(own).append(".").append(ext);
+        ref = vfs_.find_in({.dir = own_home, .name = own_file});
+    }
+    if (!ref)
+        return {};
+    const auto bytes = svc::read_bounded(vfs_, *ref, kDefaultImageMax.advance(proto::FileSize{1}));
+    if (bytes
+        && !proto::FileSize::of(std::span<const std::byte>(*bytes))
+                .within(proto::FileSize{1}, kDefaultImageMax)) {
+        std::fprintf(
+            stderr,
+            "mister: %s is empty or over 64 KiB; the slot starts with no image\n",
+            ref->c_str()
+        );
+        return {};
+    }
+
+    if (!bytes || !card_.replace_file(dest, *bytes)) {
+        std::fprintf(
+            stderr,
+            "mister: could not make %s from %s; the slot starts with no image\n",
+            dest.c_str(),
+            ref->c_str()
+        );
+        return {};
+    }
+    return dest;
 }
 
 void MountQueue::queue_boot_images(const StartChain& chain) {

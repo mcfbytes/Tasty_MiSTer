@@ -8,7 +8,7 @@ namespace mister::proto::link {
 void SpiBlockDecoder::service(hal::ISpiTransport& link, BlockSlots& slots, IBlockRoles& roles) {
     counters_.passes.add();
     for (unsigned i = 0; i < budget_; ++i) {
-        auto d = slots.poll_block(link, roles, std::nullopt);
+        auto d = slots.poll_block(link);
         if (!d) {
             counters_.errors.add();
             counters_.err_code = errc_code(d.error().code);
@@ -39,8 +39,11 @@ void SpiBlockDecoder::service(hal::ISpiTransport& link, BlockSlots& slots, IBloc
             LinkEvent::BlockRequest{.slot = d->req.slot, .lba = d->req.lba, .bytes = bytes}
         );
         counters_.served.add();
-        if (floor_.is_sector(bytes))
+
+        if (floor_.is_sector(bytes)) {
             counters_.sectors.add();
+            break;
+        }
     }
 }
 

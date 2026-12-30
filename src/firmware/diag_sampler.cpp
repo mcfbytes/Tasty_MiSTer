@@ -53,7 +53,8 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
             d.sys_lease,
             d.io_pass,
             d.pad_route,
-            d.pad_lease
+            d.pad_lease,
+            infra::OptRef{d.window_counts}
         },
         RndRecord{d.round_timing},
         TasRecord{sources.replay},
@@ -62,7 +63,8 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
         HdFatalRecord{sources.hd_fatal},
         RgRecord{sources.ui_pages},
         CarRecord{d.carriers},
-        CdRecord{d.cd_drives}
+        CdRecord{d.cd_drives},
+        DlaneRecord{d.disk_route}
     };
 }
 

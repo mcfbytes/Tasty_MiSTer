@@ -233,10 +233,19 @@ void DiskRelay::order_trays(proto::DiskUnits removable) noexcept {
 
 bool DiskRelay::order_leaving() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
-    if (!row_.keeps || !rt_.attach.servant || !rt_.attach.lent)
+    return order_keep_(proto::DiskNotice::Leaving, row_.keeps || rt_.turn_at.has_value());
+}
+
+bool DiskRelay::order_restarting() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
+    return order_keep_(proto::DiskNotice::Restarting, rt_.turn_at.has_value());
+}
+
+bool DiskRelay::order_keep_(proto::DiskNotice which, bool keeps) noexcept {
+    if (!keeps || !rt_.attach.serves || !rt_.attach.lent)
         return false;
     rt_.leaving = Leaving::Asked;
-    order_notice(proto::DiskNotice::Leaving);
+    order_notice(which);
     return true;
 }
 
@@ -258,12 +267,14 @@ void DiskRelay::attach(
     rt_.trays.reset();
     rt_.leaving = Leaving::No;
     rt_.owes = false;
+    rt_.turn_at.reset();
     rt_.last_seen.reset();
     rt_.standing = proto::DiskAct::none();
     while (Chan::Loan l = chan_.reap())
         land_(std::move(l), nullptr);
     Attachment& at = rt_.attach;
     at.servant = servant;
+    at.serves = servant.has_value();
     at.ordered = order;
     at.owed = true;
 
@@ -307,9 +318,12 @@ void DiskRelay::close_stale_command_(const RelayStamp& h) noexcept {
     rt_.last_seen.reset();
 }
 
-void DiskRelay::owe_attach_again_(DiskAttachSeq order) noexcept {
-    if (order == rt_.attach.ordered)
-        rt_.attach.owed = true;
+void DiskRelay::owe_attach_again_(const Ask::Attach& a) noexcept {
+    Attachment& at = rt_.attach;
+    if (a.order != at.ordered)
+        return;
+    at.servant = a.servant;
+    at.owed = true;
 }
 
 void DiskRelay::land_(Chan::Loan&& l, proto::link::Link* link) noexcept {
@@ -320,8 +334,10 @@ void DiskRelay::land_(Chan::Loan&& l, proto::link::Link* link) noexcept {
         return;
     }
 
-    if (l->ask.head.same_core(rt_.stamp))
+    if (l->ask.head.same_core(rt_.stamp)) {
         rt_.owes = l->owes;
+        rt_.turn_at = l->turn_at;
+    }
     infra::dispatch<infra::AllRouted>(l->ask, *this, l, link);
 }
 
@@ -390,7 +406,9 @@ void DiskRelay::on(
     proto::link::Link*
 ) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelay, A);
-    if (a.which == proto::DiskNotice::Leaving && h.same_core(rt_.stamp))
+    const bool waited_for = a.which == proto::DiskNotice::Leaving
+        || a.which == proto::DiskNotice::Restarting;
+    if (waited_for && h.same_core(rt_.stamp))
         rt_.leaving = Leaving::Answered;
 }
 
@@ -710,12 +728,15 @@ bool DiskRelay::send_attach_() noexcept {
     Chan::Loan l = chan_.acquire();
     if (!l)
         return false;
-    l->ask = ask_of(Ask::Attach{.servant = at.servant, .order = at.ordered}, rt_.stamp);
+    l->ask = ask_of(
+        Ask::Attach{.servant = std::exchange(at.servant, {}), .order = at.ordered},
+        rt_.stamp
+    );
     l->act = {};
     chan_.send(std::move(l));
     at.owed = false;
     at.sent = at.ordered;
-    if (at.servant)
+    if (at.serves)
         at.lent = true;
     return true;
 }
@@ -803,7 +824,8 @@ bool DiskRelay::poll_(proto::link::Link& link, const proto::DiskPollProgram& pol
         return false;
     }
     rt_.polls.add();
-    if (first.outcome == Outcome::Held)
+
+    if (first.outcome == Outcome::Held && !turn_due_())
         return true;
     Ask::Command c{.block = first.frame};
     const proto::ReplyWord asked = head.guard_word(first.frame);
@@ -959,6 +981,7 @@ void DiskRelay::serve() noexcept {
     while (Job job = chan_.take()) {
         infra::dispatch<infra::AllRouted>(job->ask, *this, job);
         job->owes = io_.servant.has_value() && io_.servant->owes_leaving();
+        job->turn_at = io_.servant ? io_.servant->next_turn() : std::nullopt;
         job.complete();
     }
     if (!io_.servant)

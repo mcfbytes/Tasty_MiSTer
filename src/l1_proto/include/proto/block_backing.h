@@ -7,16 +7,11 @@
 #include <type_traits>
 #include <variant>
 
-#include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
-#include "proto/block_geometry.h"
 #include "proto/block_server.h"
-#include "proto/window_geometry.h"
-#include "proto/types.h"
+#include "proto/slot_serving.h"
 
 namespace mister::proto {
-
-enum class SlotServer : std::uint8_t { Session, CoreBlock, CoreDescriptor, CoreWindow, kCount };
 
 class BlockBacking {
 public:
@@ -32,12 +27,7 @@ public:
         infra::OptRef<IImageSource> descriptor;
     };
 
-    struct CoreWindow {
-        infra::OptRef<const IWindowGeometry> geometry;
-        infra::OptRef<IImageSource> source;
-    };
-
-    using Served = std::variant<Session, CoreBlock, CoreDescriptor, CoreWindow>;
+    using Served = std::variant<Session, CoreBlock, CoreDescriptor>;
 
     static_assert(
         std::variant_size_v<Served> == static_cast<std::size_t>(SlotServer::kCount),
@@ -50,7 +40,6 @@ public:
         kArmIs<SlotServer::Session, Session>
         && kArmIs<SlotServer::CoreBlock, CoreBlock>
         && kArmIs<SlotServer::CoreDescriptor, CoreDescriptor>
-        && kArmIs<SlotServer::CoreWindow, CoreWindow>
     );
 
     constexpr BlockBacking() noexcept = default;
@@ -73,13 +62,6 @@ public:
         return BlockBacking{CoreDescriptor{descriptor}};
     }
 
-    [[nodiscard]] static constexpr BlockBacking core_window(
-        infra::OptRef<const IWindowGeometry> geometry,
-        infra::OptRef<IImageSource> session_source
-    ) noexcept {
-        return BlockBacking{CoreWindow{geometry, session_source}};
-    }
-
     [[nodiscard]] constexpr SlotServer kind() const noexcept {
         return static_cast<SlotServer>(served_.index());
     }
@@ -90,22 +72,8 @@ public:
                              : infra::OptRef<IImageSource>{};
         if (const auto* d = std::get_if<CoreDescriptor>(&served_))
             return d->descriptor;
-        if (const auto* w = std::get_if<CoreWindow>(&served_))
-            return w->source;
         if (const auto* s = std::get_if<Session>(&served_))
             return s->source;
-        return {};
-    }
-
-    [[nodiscard]] constexpr infra::OptRef<IBlockServer> server() const noexcept {
-        if (const auto* b = std::get_if<CoreBlock>(&served_))
-            return b->server;
-        return {};
-    }
-
-    [[nodiscard]] constexpr infra::OptRef<const IWindowGeometry> window() const noexcept {
-        if (const auto* w = std::get_if<CoreWindow>(&served_))
-            return w->geometry;
         return {};
     }
 
@@ -114,14 +82,5 @@ private:
 
     Served served_{Session{}};
 };
-
-using SlotServers = infra::IndexedArray<SlotServer, kBlockSlots, SlotIndex>;
-
-[[nodiscard]] inline SlotServer slot_server_of(
-    const SlotServers& servers,
-    SlotIndex slot
-) noexcept {
-    return slot.v < kBlockSlots ? servers[slot] : SlotServer::Session;
-}
 
 }

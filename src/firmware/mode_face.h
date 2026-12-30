@@ -4,6 +4,7 @@
 #include "app/event_sink.h"
 #include "app/hd/hd_osd_status.h"
 #include "app/hd/hd_renderer_fault.h"
+#include "app/mgl_pump_stats.h"
 #include "app/osd_close.h"
 #include "app/recents/verdict_sinks.h"
 #include "app/ui_page_record.h"
@@ -50,6 +51,7 @@ public:
         infra::OptRef<const app::UiPageCell> ui_pages{};
         infra::OptRef<const app::hd::HdOsdStatusCell> hd{};
         infra::OptRef<const app::hd::HdFatalCell> hd_fatal{};
+        infra::OptRef<const app::MglPumpCell> mgl_stats{};
     };
 
     virtual ~ModeFace() = default;

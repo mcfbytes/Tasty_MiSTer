@@ -136,7 +136,7 @@ private:
     std::optional<IdeRequest> last_{};
     bool presented_ = false;
     IdeDriveSelect selected_ = IdeDriveSelect::Master;
-    IdeEngine engine_{};
+    IdeEngine engine_;
     IdeActWire wire_;
     bool open_ = false;
     infra::Tally unknown_{};

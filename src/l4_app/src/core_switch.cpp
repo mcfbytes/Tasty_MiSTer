@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/core_switch.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 
@@ -47,8 +49,12 @@ bool CoreSwitch::settle_ask(
 ) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
 
-    if (asked == Asked::Invalid || asked == Asked::Refused)
+    if (asked == Asked::Invalid || asked == Asked::Refused) {
+
+        if (tag != kUncaused)
+            publish_refusal_(UiRequest::Kind::LoadCore, refused_why_, tag, io);
         return false;
+    }
     if (const std::optional<HeldLoad> prior = std::exchange(held_load_, std::nullopt)) {
         tally_.loads_cancelled.add();
         publish_refusal_(UiRequest::Kind::LoadCore, Errc::cancelled, prior->tag, io);
@@ -230,6 +236,8 @@ std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(
     (void)os::remove_file("/tmp/CONFSTR");
     const Ran ran = program_(r, std::move(*home), builder);
     pending_step_arg_ = step_arg(ran.program);
+    if (ran.program == Programmed::Failed)
+        program_error_ = tally_.last_program_error.code;
 
     if (ran.program == Programmed::Ok)
         switch_programmed_ = true;
@@ -327,6 +335,7 @@ CoreSwitch::BootProgram CoreSwitch::program_at_boot(CoreBuilder& builder) {
     auto verdict = admit_(pending_);
     if (!verdict) {
         tally_.last_program_error = verdict.error();
+        program_error_ = verdict.error().code;
         tally_.programs_failed.add();
         return {.program = Programmed::Failed, .refused = true};
     }
@@ -352,6 +361,7 @@ CoreSwitch::BootProgram CoreSwitch::program_at_boot(CoreBuilder& builder) {
     );
     if (!took) {
         tally_.last_program_error = took.error();
+        program_error_ = took.error().code;
         tally_.programs_failed.add();
     }
     return {.program = took ? Programmed::Ok : Programmed::Failed, .driven = true};
@@ -363,6 +373,20 @@ CoreSwitch::StepArg CoreSwitch::step_arg(Programmed p) const noexcept {
     if (p == Programmed::NotNeeded)
         return StepArg{.loaded = true};
     return StepArg{.loaded = p == Programmed::Ok};
+}
+
+std::optional<Errc> CoreSwitch::file_fault() const noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+    static constexpr std::array kFileFaults{
+        Errc::base_mismatch,
+        Errc::manifest_missing,
+        Errc::manifest_unusable,
+        Errc::manifest_mismatch,
+        Errc::manifest_unknown_map
+    };
+    if (!program_error_ || !std::ranges::contains(kFileFaults, *program_error_))
+        return std::nullopt;
+    return program_error_;
 }
 
 bool CoreSwitch::refuse_in_switch(

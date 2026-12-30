@@ -12,8 +12,8 @@ using namespace mister;
 PcmBlock::PcmBlock(const BootParts& plat, Ground& ground, PcmWires& wires) noexcept
     : wires_(wires),
       ground_(ground),
-      feeder_{wires_.feed_, wires_.commands_},
-      companion_host_{ground.wakes.pcm_wake, ground.wakes.main_wake},
+      feeder_{wires.feed_, wires.commands_},
+      companion_host_{wires.companion_, ground.wakes.main_wake},
       pcm_fds_(open_fds_()),
       vfs_(plat.vfs) {}
 
@@ -21,7 +21,6 @@ PcmBlock::Parts PcmBlock::parts() noexcept {
     return Parts{
         .feeder = feeder_,
         .mailbox = wires_.mailbox_,
-        .host = companion_host_,
     };
 }
 

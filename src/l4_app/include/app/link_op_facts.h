@@ -26,6 +26,8 @@ enum class Pad : std::uint8_t { None, Emit, Release, Stick, Paddle, Spinner, kCo
 
 enum class DatHold : std::uint8_t { Release, Arm, kCount };
 
+enum class SlotMoves : std::uint8_t { None, Named, Load, Presented, Every };
+
 using FrIds = std::array<std::string_view, 2>;
 
 inline constexpr std::string_view kOwedOsdFlush = "no producer: OsdWire flushes the live row in "
@@ -53,6 +55,7 @@ struct LinkOpFacts {
     RefusedAnswer answer = RefusedAnswer::None;
     Pad pad = Pad::None;
     DatHold dat_hold = DatHold::Release;
+    SlotMoves slots = SlotMoves::None;
 };
 
 inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
@@ -71,14 +74,26 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
     {proto::LinkOp::Kind::SendRtc, OpTarget::Wire, Window::Framed, {}},
     {proto::LinkOp::Kind::BlockAnswer, OpTarget::Wire, Window::Framed, {}},
     {proto::LinkOp::Kind::BindDecoders, OpTarget::Session, Window::None, {}},
-    {proto::LinkOp::Kind::BindSlot, OpTarget::Mount, Window::None, {}},
+    {proto::LinkOp::Kind::BindSlot,
+     OpTarget::Mount,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Named},
     {proto::LinkOp::Kind::FileTx,
      OpTarget::Transfer,
      Window::Framed,
      {},
      RoundCost::Payload,
      RoundClass::Lifecycle,
-     RefusedAnswer::FtxLevel},
+     RefusedAnswer::FtxLevel,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Load},
     {proto::LinkOp::Kind::BindFacts, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::BindConfig, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::BindUart, OpTarget::Session, Window::None, {}},
@@ -88,8 +103,21 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      Window::Framed,
      {},
      RoundCost::Free,
-     RoundClass::Lifecycle},
-    {proto::LinkOp::Kind::RebootNow, OpTarget::Session, Window::None, {}},
+     RoundClass::Lifecycle,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Named},
+    {proto::LinkOp::Kind::RebootNow,
+     OpTarget::Session,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Every},
     {proto::LinkOp::Kind::ApplyCore, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::AbortSwitch, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::BindIdentity, OpTarget::Session, Window::None, {}},
@@ -110,7 +138,11 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      Window::None,
      {},
      RoundCost::Free,
-     RoundClass::Lifecycle},
+     RoundClass::Lifecycle,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Every},
     {proto::LinkOp::Kind::AdoptCore, OpTarget::Session, Window::None, {}},
     {proto::LinkOp::Kind::SessionUp,
      OpTarget::Session,
@@ -118,14 +150,26 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      {},
      RoundCost::Free,
      RoundClass::Lifecycle},
-    {proto::LinkOp::Kind::StageMount, OpTarget::Mount, Window::None, {}},
+    {proto::LinkOp::Kind::StageMount,
+     OpTarget::Mount,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Presented},
     {proto::LinkOp::Kind::StagePayload,
      OpTarget::Transfer,
      Window::Framed,
      {},
      RoundCost::Payload,
      RoundClass::Lifecycle,
-     RefusedAnswer::PayloadEcho},
+     RefusedAnswer::PayloadEcho,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Load},
     {proto::LinkOp::Kind::StageReset, OpTarget::Transfer, Window::None, {}},
     {proto::LinkOp::Kind::StageDiscPayload,
      OpTarget::Transfer,
@@ -140,7 +184,16 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
     {proto::LinkOp::Kind::ApplyCheats, OpTarget::Wire, Window::Framed, {}},
     {proto::LinkOp::Kind::SetDip, OpTarget::Wire, Window::Framed, {}},
     {proto::LinkOp::Kind::SetCoreOption, OpTarget::Wire, Window::FramedLive, {}},
-    {proto::LinkOp::Kind::AnnounceMount, OpTarget::Mount, Window::None, {}},
+    {proto::LinkOp::Kind::AnnounceMount,
+     OpTarget::Mount,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Named},
     {proto::LinkOp::Kind::SetWideIndex, OpTarget::Transfer, Window::Framed, {}},
     {proto::LinkOp::Kind::CoreReset, OpTarget::Session, Window::FramedLive, {}},
     {proto::LinkOp::Kind::LoadFacts,
@@ -148,10 +201,32 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      Window::Framed,
      {},
      RoundCost::Free,
-     RoundClass::Lifecycle},
+     RoundClass::Lifecycle,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Load},
     {proto::LinkOp::Kind::MailboxWrite, OpTarget::Session, Window::Framed, {"req", ""}},
-    {proto::LinkOp::Kind::AttachSave, OpTarget::Mount, Window::None, {}},
-    {proto::LinkOp::Kind::DetachSave, OpTarget::Mount, Window::None, {}},
+    {proto::LinkOp::Kind::AttachSave,
+     OpTarget::Mount,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Named},
+    {proto::LinkOp::Kind::DetachSave,
+     OpTarget::Mount,
+     Window::None,
+     {},
+     RoundCost::Free,
+     RoundClass::Steady,
+     RefusedAnswer::None,
+     Pad::None,
+     DatHold::Release,
+     SlotMoves::Named},
     {proto::LinkOp::Kind::MenuCtl, OpTarget::Wire, Window::Framed, {"req", "req"}},
     {proto::LinkOp::Kind::PlainDownload,
      OpTarget::Transfer,
@@ -161,7 +236,8 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      RoundClass::Lifecycle,
      RefusedAnswer::None,
      Pad::None,
-     DatHold::Arm},
+     DatHold::Arm,
+     SlotMoves::Load},
     {proto::LinkOp::Kind::JoyStick,
      OpTarget::Wire,
      Window::Framed,
@@ -276,6 +352,43 @@ static_assert(
         return dat_hold_for(proto::LinkOp::Kind::kCount) == DatHold::Release;
     }(),
     "exactly PlainDownload is DatHold::Arm"
+);
+
+[[nodiscard]] constexpr SlotMoves slot_moves_for(proto::LinkOp::Kind k) noexcept {
+    const std::size_t i = infra::ordinal(k);
+    return i < kLinkOpFacts.size() ? kLinkOpFacts[i].slots : SlotMoves::None;
+}
+
+static_assert(
+    []() consteval {
+        using Kind = proto::LinkOp::Kind;
+        constexpr std::array kNamed{
+            Kind::BindSlot,
+            Kind::BindMount,
+            Kind::AttachSave,
+            Kind::DetachSave,
+            Kind::AnnounceMount
+        };
+        constexpr std::array
+            kLoad{Kind::LoadFacts, Kind::FileTx, Kind::PlainDownload, Kind::StagePayload};
+        constexpr std::array kEvery{Kind::DropCore, Kind::RebootNow};
+        constexpr std::array kPresented{Kind::StageMount};
+        for (const LinkOpFacts& row : kLinkOpFacts) {
+            SlotMoves want = SlotMoves::None;
+            if (std::ranges::contains(kNamed, row.kind))
+                want = SlotMoves::Named;
+            if (std::ranges::contains(kLoad, row.kind))
+                want = SlotMoves::Load;
+            if (std::ranges::contains(kEvery, row.kind))
+                want = SlotMoves::Every;
+            if (std::ranges::contains(kPresented, row.kind))
+                want = SlotMoves::Presented;
+            if (want != row.slots)
+                return false;
+        }
+        return slot_moves_for(Kind::kCount) == SlotMoves::None;
+    }(),
+    "the slots column names exactly the kinds whose arms reach the block-slot table"
 );
 
 }

@@ -13,7 +13,7 @@ void CompanionHost::install(cores::ServantSet set) noexcept {
 
 void CompanionHost::apply_pending() noexcept {
     TASTY_SEAT_BODY(CompanionHost);
-    while (const std::optional<CompanionBind> m = binds_.pop())
+    while (const std::optional<CompanionBind> m = wires_.binds.pop())
         infra::dispatch<infra::AllRouted>(*m, *this);
 }
 
@@ -99,7 +99,7 @@ void CompanionHost::publish_(const cores::ServantSettled& next) noexcept {
         || next.failed != published_.failed
         || (published_.saving && !next.saving);
     published_ = next;
-    settled_.publish(published_);
+    wires_.settled.publish(published_);
     if (wakes)
         main_wake_.flag().kick_if_armed();
 }
@@ -129,7 +129,7 @@ void CompanionHost::refill_one() noexcept {
 }
 
 bool CompanionHost::rest() const noexcept {
-    return binds_.empty() && (!held_ || held_->rest());
+    return wires_.binds.empty() && (!held_ || held_->rest());
 }
 
 void CompanionHost::release() noexcept {

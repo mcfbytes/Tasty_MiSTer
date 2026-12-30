@@ -6,7 +6,7 @@
 #include "cores/mounted_path.h"
 #include "cores/pcfx/pcfx_block.h"
 #include "infra/prelude.h"
-#include "proto/block_geometry.h"
+#include "proto/block_rule.h"
 #include "proto/link/wire.h"
 #include "svc/disc/track.h"
 #include "svc/types.h"
@@ -101,15 +101,11 @@ proto::SlotAttributes PcfxCore::attributes(proto::SlotIndex) const {
     return proto::SlotAttributes{};
 }
 
-proto::BlockGeometry PcfxCore::geometry_for(
-    proto::SlotIndex slot,
-    proto::Lba,
-    proto::BlockGeometry wire
-) const {
+proto::BlockRule PcfxCore::block_rule(proto::SlotIndex slot) const noexcept {
     TASTY_SEAT_BODY(PcfxCore);
     if (slot != profile().staging.disc_slot.block_slot())
-        return wire;
-    return proto::BlockGeometry{.block_size = kBlockSize};
+        return {};
+    return proto::BlockRule::fixed(kBlockSize);
 }
 
 }

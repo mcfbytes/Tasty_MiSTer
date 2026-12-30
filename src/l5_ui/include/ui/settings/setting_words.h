@@ -545,6 +545,14 @@ inline constexpr std::array<SettingWords, svc::kSettingCount> kSettingWords{{
      .label = "D-pad threshold",
      .help = "How far a stick moves before it counts as a direction, in percent.",
      .synonyms = "stick analog digital sensitivity"},
+    {.id = K::AutosaveBackups,
+     .label = "Save backups",
+     .help = "Older copies kept of each save; 3 or more is safest. Lowering deletes no files.",
+     .synonyms = "autosave backup bak copies restore old"},
+    {.id = K::VsyncAdjustMethod,
+     .label = "Refresh method",
+     .help = "Low latency by clock chip or genlock. Only the DE25 with genlock uses it.",
+     .synonyms = "vsync genlock clock chip latency lag"},
 }};
 }
 

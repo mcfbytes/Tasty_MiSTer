@@ -1288,6 +1288,10 @@ struct BlockSlotMask {
 
     static constexpr std::size_t kBits = 16;
 
+    [[nodiscard]] static constexpr BlockSlotMask every() noexcept {
+        return BlockSlotMask{std::numeric_limits<std::uint16_t>::max()};
+    }
+
     [[nodiscard]] constexpr bool contains(SlotIndex slot) const noexcept {
         return bits().contains(slot);
     }

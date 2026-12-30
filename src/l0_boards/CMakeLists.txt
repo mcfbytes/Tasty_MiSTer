@@ -8,6 +8,7 @@ add_library(mister_boards STATIC
   src/agilex5/agilex5_load_token.cpp
   src/agilex5/agilex5_manifest.cpp
   src/agilex5/agilex5_ocram_platform.cpp
+  src/agilex5/agilex5_pclk_page.cpp
   src/agilex5/agilex5_programmer.cpp
   src/agilex5/agilex5_shell.cpp
   src/cyclone_v/cyclone_v_bridges.cpp
@@ -37,6 +38,7 @@ tasty_add_header_checks(tasty_boards_header_checks LIB mister_boards HEADERS
   boards/agilex5/agilex5_manifest.h
   boards/agilex5/agilex5_ocram_platform.h
   boards/agilex5/agilex5_pair_stat.h
+  boards/agilex5/agilex5_pclk_page.h
   boards/agilex5/agilex5_programmer.h
   boards/agilex5/agilex5_shell.h
   boards/agilex5/agilex5_shell_map.h

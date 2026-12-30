@@ -9,7 +9,6 @@
 #include "hal/ocram.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "os/uio_handle.h"
 #include "proto/types.h"
 #include "svc/disc/sector_program.h"
 
@@ -19,8 +18,6 @@ struct OcramSector {
     TASTY_SEAT_EXEMPT(component);
     using Grant = SectorGrant;
     hal::ocram::RingLend ring{};
-    hal::ocram::RingLend evt{};
-    os::UioHandle line{};
     infra::OptRef<const svc::disc::ISectorProgram> program{};
     hal::ocram::Words frame{};
     hal::ocram::RingLend mount{};
@@ -50,11 +47,9 @@ struct OcramSector {
             {.block = {},
              .gen = stamp.gen(),
              .body = {
-                 .line = line.borrow(),
                  .program = program,
                  .frame_words = frame,
                  .ring = ring,
-                 .evt = evt,
                  .mount = mount,
                  .mounts = mounts,
                  .bind_records = bind_records,

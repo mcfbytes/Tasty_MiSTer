@@ -23,7 +23,7 @@ void InputEmit::on_rt_round(hal::ISpiTransport& link, Round round, CoreEdgeSeq c
             ps2_.probe(link);
         ps2_.service(link);
     }
-    counts_cell_.publish(counts());
+    cells_.counts.publish(counts());
 }
 
 void InputEmit::apply_edge_reset() {
@@ -31,7 +31,7 @@ void InputEmit::apply_edge_reset() {
     if (reset_seen_.take(edge_reset_)) {
         em_.joysticks().reset_edges();
         n_edge_reset_.add(1);
-        counts_cell_.publish(counts());
+        cells_.counts.publish(counts());
     }
 }
 
@@ -46,7 +46,7 @@ void InputEmit::relay(bool gated) noexcept {
     const os::MonoInstant at{
         std::chrono::duration_cast<os::MonoInstant::duration>(clock_.now().time_since_epoch())
     };
-    relay_cell_.publish(*moved);
+    cells_.relay.publish(*moved);
     relay_tally_.publishes.add();
     if (relay_owed_)
         relay_tally_.superseded.add();

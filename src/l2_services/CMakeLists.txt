@@ -68,6 +68,7 @@ add_library(mister_svc STATIC
   src/rdb_virtual_image.cpp
   src/read_bounded.cpp
   src/save_frame_layer.cpp
+  src/save_backup_job.cpp
   src/save_stage_keeper.cpp
   src/staged_save.cpp
   src/storage_service.cpp
@@ -86,7 +87,7 @@ target_link_libraries(mister_svc
 
 add_library(mister_svc_types INTERFACE)
 target_include_directories(mister_svc_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(mister_svc_types INTERFACE mister_hal_types mister_infra mister_infra_xthread mister_proto_types)
+target_link_libraries(mister_svc_types INTERFACE mister_hal_types mister_infra mister_infra_xthread mister_os_types mister_proto_types)
 target_link_libraries(mister_svc PUBLIC mister_svc_types mister_hal mister_infra mister_infra_xthread mister_os)
 
 add_library(mister_svc_connect STATIC
@@ -251,6 +252,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/card_writer.h
   svc/slot_arena.h
   svc/confine_under.h
+  svc/copy_overlap.h
   svc/crc32_accumulator.h
   svc/disc_file_access.h
   svc/file_facts.h
@@ -326,6 +328,7 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/io_pass.h
   svc/file_slot_backend.h
   svc/blank_bank_filter.h
+  svc/save_backup_job.h
   svc/save_banks.h
   svc/save_frame_layer.h
   svc/save_stage_keeper.h
@@ -399,6 +402,7 @@ tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADE
   svc/mount_refusal.h
   svc/move_names.h
   svc/nic_control.h
+  svc/nic_card_setup.h
   svc/nic_grant.h
   svc/nic_host_seed.h
   svc/nic_link.h
@@ -413,6 +417,7 @@ tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADE
   svc/parse_error.h
   svc/rename_files.h
   svc/resolution.h
+  svc/save_copy_no.h
   svc/save_stage_crossings.h
   svc/scan_filter.h
   svc/search_policy.h

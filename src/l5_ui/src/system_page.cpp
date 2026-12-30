@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "app/card_check.h"
 #include "app/cmd_verb_sink.h"
 #include "app/hd/page_description.h"
 #include "app/front_end_image.h"
@@ -24,6 +25,7 @@
 #include "ui/draw_classic.h"
 #include "ui/free_space.h"
 #include "ui/menu_lock.h"
+#include "ui/missing_tool.h"
 #include "ui/osd_renderer.h"
 #include "ui/osd_style_preference.h"
 #include "ui/osd_tree.h"
@@ -120,6 +122,12 @@ constexpr std::array<SystemRowFact, kSystemItemTotal> kSystemRows{{
      {},
      {},
      app::hd::PageDescription::RowKind::Action},
+    {SystemItem::CheckStorage,
+     proto::OsdRow{6},
+     " Check storage             \x16",
+     {},
+     {},
+     app::hd::PageDescription::RowKind::Submenu},
     {SystemItem::RemapKeyboard,
      proto::OsdRow{7},
      kRowRemap,
@@ -314,6 +322,8 @@ bool SystemPage::shown_(SystemItem it, const PageView& at) const noexcept {
             return session_.core_loaded && core_ && core_->acts != app::SettingsActs::Neither;
         case SystemItem::LockOsd:
             return session_.core_loaded && at.menu.lock.locks_only_by_hand();
+        case SystemItem::CheckStorage:
+            return session_.front_end_live() && !session_.core_loaded;
         case SystemItem::RemapKeyboard:
             return !session_.core_loaded;
         case SystemItem::ButtonRemap:
@@ -412,9 +422,8 @@ constexpr proto::OsdRow kLineVersion{1};
 constexpr proto::OsdRow kLineKernel{2};
 constexpr proto::OsdRow kLineStorage{3};
 constexpr proto::OsdRow kLineSpace{4};
-constexpr proto::OsdRow kLineGapMid{6};
-constexpr std::array<proto::OsdRow, 5>
-    kTextOnlyLines{kLineVersion, kLineKernel, kLineStorage, kLineSpace, kLineGapMid};
+constexpr std::array<proto::OsdRow, 4>
+    kTextOnlyLines{kLineVersion, kLineKernel, kLineStorage, kLineSpace};
 
 consteval RowCount fixed_rows() {
     RowCount n{};
@@ -507,7 +516,15 @@ void SystemPage::for_each_row(Visit&& visit, const PageView& at) const {
     visit(line_at_(kLineSpace, at), std::nullopt, space, false);
     draw_item(SystemItem::SwitchStorage, switch_to, storage_.blocked(facts_, at));
 
-    visit(line_at_(kLineGapMid, at), std::nullopt, std::string_view{}, false);
+    if (shown_(SystemItem::CheckStorage, at)) {
+        draw_item(
+            SystemItem::CheckStorage,
+            system_row_label(SystemItem::CheckStorage),
+            app::checker_of(facts_.tools) == app::CardChecker::None
+        );
+    } else {
+        visit(line_of_(SystemItem::CheckStorage, at), std::nullopt, std::string_view{}, false);
+    }
 
     if (shown_(SystemItem::RemapKeyboard, at))
         draw_label(SystemItem::RemapKeyboard);
@@ -517,7 +534,7 @@ void SystemPage::for_each_row(Visit&& visit, const PageView& at) const {
     if (shown_(SystemItem::ResetPlayers, at))
         draw_label(SystemItem::ResetPlayers);
     if (shown_(SystemItem::Uart, at))
-        draw_item(SystemItem::Uart, uart_row_(at), false);
+        draw_item(SystemItem::Uart, uart_row_(at), !facts_.tools.has(app::ImageTool::Uartmode));
 
     if (shown_(SystemItem::VideoProc, at))
         draw_label(SystemItem::VideoProc);
@@ -776,11 +793,7 @@ Transition SystemPage::handle(const UiEvent& ev, PageCall& at) {
 
             return Transition::push(PageId::JoyMap);
         case SystemItem::Uart:
-
-            if (shown_(SystemItem::Uart, at.view()))
-                return Transition::push(PageId::Uart);
-            refusals_.add();
-            return Transition{};
+            return open_uart_(at);
         case SystemItem::About:
 
             if (!shown_(*item, at.view()))
@@ -802,6 +815,11 @@ Transition SystemPage::handle(const UiEvent& ev, PageCall& at) {
             if (!shown_(*item, at.view()))
                 break;
             return Transition::push(PageId::KbdMap, PageArg{svc::KeyHash{}});
+        case SystemItem::CheckStorage:
+
+            if (!shown_(*item, at.view()))
+                break;
+            return Transition::push(PageId::StorageCheck);
         case SystemItem::ButtonRemap:
 
             if (!shown_(*item, at.view()))
@@ -814,6 +832,20 @@ Transition SystemPage::handle(const UiEvent& ev, PageCall& at) {
             break;
     }
 
+    refusals_.add();
+    return Transition{};
+}
+
+Transition SystemPage::open_uart_(PageCall& at) {
+    if (shown_(SystemItem::Uart, at.view())) {
+        if (facts_.tools.has(app::ImageTool::Uartmode))
+            return Transition::push(PageId::Uart);
+        if (const std::optional<Transition> said = open_missing_tool_notice(
+                at,
+                app::ImageTool::Uartmode
+            ))
+            return *said;
+    }
     refusals_.add();
     return Transition{};
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <string_view>
+
 #include "cores/remount_asked.h"
 #include "cores/servant_posts.h"
 #include "infra/opt_ref.h"
@@ -22,6 +24,7 @@ struct ServantGrant {
     infra::OptRef<RemountCell> remount{};
     infra::OptRef<proto::link::IReplySource> replies{};
     ServantPosts posts{};
+    std::string_view home{};
 };
 
 }

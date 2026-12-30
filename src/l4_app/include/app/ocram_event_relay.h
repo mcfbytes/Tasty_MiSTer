@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
+#include "app/evt_taker.h"
 #include "app/info_notice.h"
 #include "app/rumble_levels.h"
 #include "hal/ocram_info_arg.h"
+#include "hal/ocram_record.h"
 #include "hal/ocram_rumble_arg.h"
 #include "hal/ocram_upload_arg.h"
 #include "hal/sys_block.h"
@@ -21,7 +24,7 @@
 
 namespace mister::app {
 
-class OcramEventRelay {
+class OcramEventRelay final : public IEvtTaker {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
@@ -51,6 +54,11 @@ public:
 
     [[nodiscard]] bool bound() const noexcept { return gen_.built(); }
 
+    [[nodiscard]] EvtTake take_record(
+        const EvtRecord& rec,
+        const EvtReader& ring
+    ) noexcept override;
+
     void status(std::span<const std::uint32_t> words) noexcept;
     void info(hal::ocram::InfoArg arg) noexcept;
     void upload(hal::ocram::UploadArg arg) noexcept;
@@ -68,6 +76,8 @@ private:
     InfoNotice info_{};
     RumbleLevels rumble_{};
     Tallies tally_{};
+
+    std::array<std::uint32_t, hal::ocram::RecordHeader::kStatusWords.size() + 1u> payload_{};
 };
 
 }

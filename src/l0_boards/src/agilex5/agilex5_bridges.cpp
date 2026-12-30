@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -32,6 +33,7 @@ Bridges::Bridges(
     infra::OptRef<FbScanout> scanout,
     infra::OptRef<const hal::ScanoutAskCell> asks,
     infra::OptRef<hal::PixelClockReachCell> clock_reach,
+    infra::OptRef<hal::RateFactsCell> rate_facts,
     const os::IFbdevProbe& probe,
     const os::IClock& clock,
     os::IDelay& delay,
@@ -44,6 +46,7 @@ Bridges::Bridges(
       scanout_(scanout),
       asks_(asks),
       clock_reach_(clock_reach),
+      rate_cell_(rate_facts),
       probe_(probe),
       clock_(clock),
       delay_(delay),
@@ -171,14 +174,7 @@ Ex<void> Bridges::post_program(const hal::EntryVerdict& verdict) {
     if (adopted_)
         custody_ = Custody::Unknown;
     tell_clock_reach_(hal::PixelClockReach::FixedAtRow);
-    const auto dark = verdict.as_dark();
-    const std::string_view why = dark ? hal::name(dark->why) : std::string_view("no entry verdict");
-    std::fprintf(
-        stderr,
-        "agilex5: the core stays dark: %.*s\n",
-        static_cast<int>(why.size()),
-        why.data()
-    );
+    std::fprintf(stderr, "agilex5: the core stays dark: no entry verdict\n");
     return {};
 }
 
@@ -212,6 +208,81 @@ void Bridges::enter_(const hal::EntryVerdict::Enter& e) {
     last_core_ = e.core;
     if (shell_->caps().intersects(ShellWords::kCapHdmi))
         enter_scanout_(e.core);
+    if (shell_->caps().intersects(ShellWords::kCapPclk))
+        enter_rate_();
+}
+
+void Bridges::enter_rate_() noexcept {
+    auto lw = map_page_(
+        *proof_,
+        kPclkBase,
+        hal::LwExtent::of_layout<PclkLayout>(),
+        hal::ProvenLw::Span::ThroughBlock
+    );
+    if (!lw) {
+        std::fprintf(
+            stderr,
+            "agilex5: the pixel-clock page was not mapped (code %s): "
+            "vsync_adjust_method is not applied\n",
+            code_of(lw.error()).c_str()
+        );
+        return;
+    }
+    pclk_ = PclkPage::over(std::move(*lw));
+    rate_read_ = os::Deadline::immediate();
+}
+
+void Bridges::drop_rate_() noexcept {
+    pclk_.reset();
+    tell_rate_(hal::RateFacts{});
+}
+
+void Bridges::tell_rate_(const hal::RateFacts& facts) noexcept {
+    if (facts == told_rate_)
+        return;
+    told_rate_ = facts;
+    if (rate_cell_)
+        rate_cell_->publish(facts);
+    if (!pclk_)
+        return;
+    std::fprintf(
+        stderr,
+        "agilex5: rate match: asked %d way %u locked %d why %u (STATUS %08x GEN_COUNT "
+        "%08x)\n",
+        facts.asked ? 1 : 0,
+        static_cast<unsigned>(facts.way),
+        facts.locked ? 1 : 0,
+        static_cast<unsigned>(facts.why),
+        pclk_->status().bits(),
+        pclk_->gen_count().bits()
+    );
+}
+
+void Bridges::serve_rate(hal::RateMethod method) noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    if (!pclk_ || custody_ != Custody::Entered)
+        return;
+    const bool store = pclk_->owes(method);
+    if (!store && !rate_read_.expired(clock_))
+        return;
+    if (!still_ours_())
+        end_on_foreign_fabric_();
+    if (store)
+        pclk_->choose(method);
+    rate_read_ = os::Deadline::in(clock_, kRateReadPeriod);
+    tell_rate_(PclkLayout::facts(pclk_->status()));
+}
+
+std::optional<os::Deadline> Bridges::rate_due() const noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    if (!pclk_ || custody_ != Custody::Entered)
+        return std::nullopt;
+    return rate_read_;
+}
+
+bool Bridges::rate_offered() const noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    return pclk_.has_value();
 }
 
 bool Bridges::advance_memory_() noexcept {
@@ -473,6 +544,7 @@ void Bridges::forget_entry_() noexcept {
     lending_ = false;
     if (scanout_)
         scanout_->leave();
+    drop_rate_();
     shell_.reset();
     entered_.reset();
     run_ = Run::Low;
@@ -490,6 +562,7 @@ void Bridges::unmap_all_() noexcept {
     blanked_ = false;
     if (scanout_)
         scanout_->leave();
+    drop_rate_();
     shell_.reset();
     shell_lw_.reset();
     proof_.reset();
@@ -633,13 +706,21 @@ Ex<hal::ProvenLw> Bridges::map_shell_(
     const hal::FabricReachable& proof,
     hal::ProvenLw::Span span
 ) const {
-    const auto len = hal::LwExtent::of_layout<ShellPage>();
+    return map_page_(proof, kShellBase, hal::LwExtent::of_layout<ShellPage>(), span);
+}
+
+Ex<hal::ProvenLw> Bridges::map_page_(
+    const hal::FabricReachable& proof,
+    hal::LwOffset at,
+    hal::LwExtent len,
+    hal::ProvenLw::Span span
+) const {
     if (!lw_node_)
-        return hal::map_proven_lw(row_, proof, kShellBase, len, span);
+        return hal::map_proven_lw(row_, proof, at, len, span);
     const auto lw = std::ranges::find(row_.windows, row_.lw_window, &hal::WindowDecl::id);
     if (lw == row_.windows.end())
         return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
-    return hal::ProvenLw::over_fd(proof, lw_node_->get(), lw->region, kShellBase, len, span);
+    return hal::ProvenLw::over_fd(proof, lw_node_->get(), lw->region, at, len, span);
 }
 
 Ex<void> Bridges::stop_inherited_() noexcept {

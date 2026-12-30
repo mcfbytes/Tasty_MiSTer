@@ -2,6 +2,7 @@
 #include "app/ocram_sector_endpoint.h"
 
 #include <span>
+#include <utility>
 
 #include "infra/endian.h"
 #include "infra/prelude.h"
@@ -28,6 +29,9 @@ OcramSectorEndpoint::OcramSectorEndpoint(const Wiring& w) noexcept
       source_({.geometry = w.geometry}) {
     for (std::size_t i = 0; i < mounts_.size(); ++i)
         mounts_[i].k = ocram::kMountSlots[i];
+    w.pump.take_slots(*this);
+    if (w.events)
+        w.pump.take_notices(*w.events);
 }
 
 void OcramSectorEndpoint::serve(
@@ -82,7 +86,7 @@ bool OcramSectorEndpoint::accepts_hook_(const SectorGrant& g) const noexcept {
 void OcramSectorEndpoint::prepare_hook_(const SectorGrant& g) noexcept {
     source_.bind(g.body);
     sector_.emplace(ocram::RingWriter<seat_owner::Io>::redeem(g.body.ring));
-    evt_.emplace(ocram::RingReader<seat_owner::Io>::redeem(g.body.evt));
+    drained_ = Drained{};
     frame_ = g.body.frame_words;
     ring_words_ = g.body.ring.desc().words();
     bind_records_ = g.body.bind_records;
@@ -101,13 +105,13 @@ void OcramSectorEndpoint::prepare_hook_(const SectorGrant& g) noexcept {
 }
 
 bool OcramSectorEndpoint::arm_hook_(const SectorGrant& g) noexcept {
-    return line_.open(g.body.line, w_.doorbells);
+    return w_.pump.adopt(g.body.ring.nonce()) && w_.pump.open_line(g.body.ring.nonce());
 }
 
 void OcramSectorEndpoint::bind_hook_(const SectorGrant& g) noexcept {
     if (events_)
         w_.events->bind(g.gen, g.body.conf_gen);
-    evt_->enable_line(true);
+    w_.pump.enable_line(g.body.ring.nonce(), true);
     drop_ask_();
     seen_ = ocram::SlotBinds{};
     risen_ = ocram::SlotBinds{};
@@ -116,7 +120,7 @@ void OcramSectorEndpoint::bind_hook_(const SectorGrant& g) noexcept {
 
 void OcramSectorEndpoint::bound_hook_() noexcept {
 
-    if (events_ && !evt_->notices_bound()) {
+    if (events_ && !w_.pump.notices_bound()) {
         w_.events->unbind();
         events_ = false;
     }
@@ -139,12 +143,10 @@ void OcramSectorEndpoint::unbind_hook_() noexcept {
         w_.events->unbind();
     events_ = false;
     drop_ask_();
-    if (evt_)
-        evt_->enable_line(false);
-    line_.close();
+    w_.pump.enable_line(grant_.body.ring.nonce(), false);
     sector_.reset();
     mount_ring_.reset();
-    evt_.reset();
+    drained_ = Drained{};
     source_.unbind();
     for (Mount& m : mounts_) {
         m.grant = MountSlot{};
@@ -196,7 +198,7 @@ void OcramSectorEndpoint::serve_with_(
     svc::disc::DiscReadService& discs,
     infra::OptRef<const svc::ISaveFilesOnIo> saves
 ) noexcept {
-    if (!sector_ || !evt_ || !sector_->lent())
+    if (!sector_ || !sector_->lent())
         return;
     if (!lease_())
         return;
@@ -215,7 +217,7 @@ void OcramSectorEndpoint::serve_with_(
         tally_.ring_faults.add();
         return lose_();
     }
-    const bool rang = line_.rang();
+    const bool rang = w_.pump.rang();
     const ocram::SectorAsk want = wanted_ask_();
 
     const auto falls_in = [this, want](ocram::SlotBinds binds) noexcept {
@@ -237,7 +239,13 @@ void OcramSectorEndpoint::serve_with_(
     }
     if (drained) {
         recheck_ = false;
-        d = drain_evt_(rang);
+        const std::optional<Drained> got = drain_evt_(rang);
+        if (!got) {
+            recheck_ = true;
+            release_();
+            return;
+        }
+        d = *got;
     }
     if (bind_records_ && seed_ && !d.write_lba) {
         seen_ = sector_->slot_binds();
@@ -329,50 +337,43 @@ void OcramSectorEndpoint::serve_with_(
     release_();
 }
 
-OcramSectorEndpoint::Drained OcramSectorEndpoint::drain_evt_(bool rang) noexcept {
-    Drained d{};
-
-    line_.consume_ring(rang);
-    if (evt_->pending()) {
-        while (const std::optional<Reader::Record> rec = evt_->next()) {
-            take_record_(*rec, d);
-            if (d.write_lba)
-                break;
-        }
-    }
-    evt_->ack();
-    line_.rearm_ring(rang);
+std::optional<OcramSectorEndpoint::Drained> OcramSectorEndpoint::drain_evt_(bool rang) noexcept {
+    if (!w_.pump.drain(grant_.body.ring.nonce(), {.rang = rang}))
+        return std::nullopt;
+    const Drained d = std::exchange(drained_, Drained{});
     if (d.write_lba)
         recheck_ = true;
     return d;
 }
 
-void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) noexcept {
+EvtTake OcramSectorEndpoint::take_record(const EvtRecord& rec, const EvtReader& ring) noexcept {
+    TASTY_SEAT_BODY(OcramSectorEndpoint);
     if (!rec.header)
-        return;
+        return EvtTake::Stray;
+    Drained& d = drained_;
     const ocram::RecordHeader h = *rec.header;
     const std::optional<ocram::MailboxSlot> k = h.slot_arg().slot();
     switch (h.kind()) {
         case ocram::RecordHeader::Kind::Request: {
             if (!k)
-                return;
+                return EvtTake::Taken;
             if (*k == ocram::MailboxSlot::Sector) {
                 if (h.slot_arg() != ocram::SlotArg::primary())
-                    return;
+                    return EvtTake::Taken;
             } else if (!h.slot_arg().one_block()) {
                 tally_.card_misses.add();
-                return;
+                return EvtTake::Taken;
             }
             if (bind_records_ && !seed_ && !seen_.has(*k)) {
                 d.voided.add();
-                return;
+                return EvtTake::Taken;
             }
             const infra::OptRef<Mount> m = *k == ocram::MailboxSlot::Sector ? infra::OptRef<Mount>{}
                                                                             : mount_of_(*k);
             Asks& a = m ? m->taken : d.sector;
             a.latest = proto::Lba::of(rec.lead);
             a.count.add();
-            return;
+            return EvtTake::Taken;
         }
         case ocram::RecordHeader::Kind::Write: {
             const infra::OptRef<Mount> m = k ? mount_of_(*k) : infra::OptRef<Mount>{};
@@ -381,9 +382,9 @@ void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) no
                 || !h.slot_arg().one_block()
                 || h.len() != ocram::RecordHeader::kLbaWords + m->grant.frame) {
                 tally_.card_misses.add();
-                return;
+                return EvtTake::Taken;
             }
-            const std::span<const std::uint32_t> words = evt_->read_payload(rec, payload_);
+            const std::span<const std::uint32_t> words = ring.read_payload(rec, payload_);
             const proto::BlockSize bytes = m->grant.block_size();
             infra::store_le_run<std::uint32_t>(
                 ocram::RecordHeader::kLbaWords.past_in(words),
@@ -391,7 +392,7 @@ void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) no
             );
             d.write_lba = proto::Lba::of(rec.lead);
             d.write_k = *k;
-            return;
+            return EvtTake::Last;
         }
         case ocram::RecordHeader::Kind::Bind: {
 
@@ -407,32 +408,25 @@ void OcramSectorEndpoint::take_record_(const Reader::Record& rec, Drained& d) no
                 m.taken = Asks{};
             }
             seen_ = now;
-            return;
+            return EvtTake::Taken;
         }
 
         case ocram::RecordHeader::Kind::Status:
-            if (events_)
-                w_.events->status(evt_->read_payload(rec, payload_));
-            return;
         case ocram::RecordHeader::Kind::Info:
-            if (const auto a = h.info_arg(); events_ && a)
-                w_.events->info(*a);
-            return;
         case ocram::RecordHeader::Kind::Upload:
-            if (const auto a = h.upload_arg(); events_ && a)
-                w_.events->upload(*a);
-            return;
         case ocram::RecordHeader::Kind::Rumble:
-            if (const auto a = h.rumble_arg(); events_ && a)
-                w_.events->rumble(*a, evt_->read_payload(rec, payload_));
-            return;
         case ocram::RecordHeader::Kind::Reply:
-            return;
+        case ocram::RecordHeader::Kind::Dreq:
+        case ocram::RecordHeader::Kind::Dwseg:
         case ocram::RecordHeader::Kind::Row:
         case ocram::RecordHeader::Kind::Frame:
         case ocram::RecordHeader::Kind::LFrame:
-            return;
+        case ocram::RecordHeader::Kind::Dseg:
+        case ocram::RecordHeader::Kind::Dskip:
+        case ocram::RecordHeader::Kind::Dtake:
+            break;
     }
+    return EvtTake::Stray;
 }
 
 void OcramSectorEndpoint::judge_(Drained& d, ocram::SlotBinds binds) noexcept {

@@ -35,7 +35,7 @@ class CmdFifo {
 public:
     static constexpr std::size_t kPathMax = 108;
 
-    [[nodiscard]] static Ex<CmdFifo> open(const char* path, ICmdVerbSink& route);
+    [[nodiscard]] static Ex<CmdFifo> open(const char* path, ICmdVerbSink& route, CmdFifoCell& cell);
 
     ~CmdFifo();
     CmdFifo(CmdFifo&&) noexcept;
@@ -52,17 +52,14 @@ public:
 
     [[nodiscard]] Stats stats() const noexcept { return cell_.sample().value; }
 
-    [[nodiscard]] const CmdFifoCell& stats_cell() const noexcept { return cell_; }
-
 private:
-    CmdFifo(UniqueFd fd, std::string_view path, ICmdVerbSink& route) noexcept;
+    CmdFifo(UniqueFd fd, std::string_view path, ICmdVerbSink& route, CmdFifoCell& cell) noexcept;
 
     UniqueFd fd_;
 
     FixedStr<kPathMax, StrFit::Reject> path_{};
     Stats stats_{};
-
-    CmdFifoCell cell_{};
+    CmdFifoCell& cell_;
     std::reference_wrapper<ICmdVerbSink> route_;
     infra::Tally routed_{};
 };

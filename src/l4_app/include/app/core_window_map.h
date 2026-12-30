@@ -18,12 +18,12 @@ class CoreWindowMap final {
 public:
     CoreWindowMap(
         const hal::FpgaAperture& aperture,
-        ILoadWindowMap<seat_owner::Main>& maps
+        const ILoadWindowMap<seat_owner::Main>& maps
     ) noexcept
         : aperture_(aperture),
           maps_(maps) {}
 
-    [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::FabricRegion& row) {
+    [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::FabricRegion& row) const {
         const auto region = aperture_.region_of(row);
         if (!region)
             return std::unexpected(region.error());
@@ -32,7 +32,7 @@ public:
 
 private:
     const hal::FpgaAperture& aperture_;
-    ILoadWindowMap<seat_owner::Main>& maps_;
+    const ILoadWindowMap<seat_owner::Main>& maps_;
 };
 
 }

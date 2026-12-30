@@ -46,6 +46,7 @@ extern const CoreProfile kPcxt;
 extern const CoreProfile kPcxtEga;
 extern const CoreProfile kTandy1000;
 extern const CoreProfile kPcjr;
+extern const CoreProfile kPcat286;
 
 inline constexpr auto kAo486Services = std::to_array<LinkDecoderDecl>({
     {"x86.bus_poll",
@@ -79,6 +80,13 @@ inline constexpr auto kPcjrServices = std::to_array<LinkDecoderDecl>({
     {"x86.bus_poll",
      reactor::Cause::Tick,
      &kSectorKick<kPcjr>,
+     std::chrono::milliseconds{1},
+     RoundClaim::Always},
+});
+inline constexpr auto kPcat286Services = std::to_array<LinkDecoderDecl>({
+    {"x86.bus_poll",
+     reactor::Cause::Tick,
+     &kSectorKick<kPcat286>,
      std::chrono::milliseconds{1},
      RoundClaim::Always},
 });
@@ -145,6 +153,11 @@ consteval ide::IdeChannelRow ao486_ide1_channel() {
     return row;
 }
 
+consteval ide::IdeChannelRow diagnosed_at_reset(ide::IdeChannelRow row) {
+    row.reset_diagnostic = ide::ResetDiagnostic::EveryUnit;
+    return row;
+}
+
 inline constexpr auto kAo486Channels = std::to_array<ide::IdeChannelRow>(
     {x86::kIde0Channel, ao486_ide1_channel()}
 );
@@ -163,6 +176,9 @@ static_assert(
     "ao486 IDE 0 declares no hot-swap bit"
 );
 inline constexpr auto kPcxtChannels = std::to_array<ide::IdeChannelRow>({x86::kIde0Channel});
+inline constexpr auto kPcat286Channels = std::to_array<ide::IdeChannelRow>(
+    {diagnosed_at_reset(x86::kIde0Channel), diagnosed_at_reset(ao486_ide1_channel())}
+);
 inline constexpr x86::X86Family kAo486Family{
     .poll = x86::kTwoChannelBusPoll,
     .drives = proto::DiskUnits{}.with(proto::DiskUnit{0}).with(proto::DiskUnit{1}),
@@ -178,6 +194,12 @@ inline constexpr x86::X86Family kPcxtFamily{
 inline constexpr x86::X86Family kPcjrFamily{
     .poll = x86::kNoChannelBusPoll,
     .drives = proto::DiskUnits{}.with(proto::DiskUnit{0})
+};
+inline constexpr x86::X86Family kPcat286Family{
+    .poll = x86::kTwoChannelBusPoll,
+    .drives = proto::DiskUnits{}.with(proto::DiskUnit{0}).with(proto::DiskUnit{1}),
+    .ide = x86::X86IdeBus{.channels = kPcat286Channels, .geometry = x86::kHddTableRule},
+    .cmos = x86::X86Cmos::Kept
 };
 
 inline constexpr x86::X86SysConfigCodec kX86SysConfig{};
@@ -263,9 +285,12 @@ inline constexpr CoreProfile kZ386 = x86_generic_profile(CoreKind::Z386, "Z386")
 std::unique_ptr<Core> make_ao486(const CoreProfile& p, const CoreGrant& g);
 std::unique_ptr<Core> make_pcxt(const CoreProfile& p, const CoreGrant& g);
 std::unique_ptr<Core> make_pcjr(const CoreProfile& p, const CoreGrant& g);
+std::unique_ptr<Core> make_pcat286(const CoreProfile& p, const CoreGrant& g);
 
 std::unique_ptr<IDiskServant> make_ao486_bus(const CoreProfile& p, const ServantGrant& g);
 std::unique_ptr<IDiskServant> make_pcxt_bus(const CoreProfile& p, const ServantGrant& g);
+
+std::unique_ptr<IDiskServant> make_pcat286_bus(const CoreProfile& p, const ServantGrant& g);
 
 std::unique_ptr<IDiskServant> make_pcjr_fdc(const CoreProfile& p, const ServantGrant& g);
 
@@ -274,6 +299,7 @@ std::unique_ptr<IShareHost> make_ao486_share_host(const svc::Vfs& vfs, std::stri
 std::unique_ptr<BootLadder> make_ao486_ladder(const CoreProfile& p, const LadderContext& ctx);
 std::unique_ptr<BootLadder> make_pcxt_ladder(const CoreProfile& p, const LadderContext& ctx);
 std::unique_ptr<BootLadder> make_pcjr_ladder(const CoreProfile& p, const LadderContext& ctx);
+std::unique_ptr<BootLadder> make_pcat286_ladder(const CoreProfile& p, const LadderContext& ctx);
 
 std::unique_ptr<ILoader> make_ao486_loader(const LoaderContext& ctx);
 
@@ -285,6 +311,9 @@ inline constexpr auto kPcxtDiskServants = std::to_array<DiskServantRow>({
 });
 inline constexpr auto kPcjrDiskServants = std::to_array<DiskServantRow>({
     {.protocol = proto::DiskProtocol::IsaBus, .make = &make_pcjr_fdc},
+});
+inline constexpr auto kPcat286DiskServants = std::to_array<DiskServantRow>({
+    {.protocol = proto::DiskProtocol::IsaBus, .make = &make_pcat286_bus},
 });
 
 inline constexpr CoreProfile kAo486 = x86_profile(
@@ -322,5 +351,17 @@ inline constexpr CoreProfile kTandy1000 = x86_profile(
 );
 inline constexpr CoreProfile
     kPcjr = x86_profile(CoreKind::Pcjr, "PCjr", kPcjrServices, kPcjrSlots, {}, {}, pcxt_host());
+
+inline constexpr CoreProfile kPcat286 = x86_profile(
+    CoreKind::Pcat286,
+    "PCAT-286",
+    kPcat286Services,
+    kAo486Slots,
+    {},
+    {},
+    {.image_rows_no_zip = true,
+     .held_names = HeldNames::ImagesAndLoads,
+     .saved_media = infra::OptRef<const ISavedMedia>{kX86SavedMedia}}
+);
 
 }

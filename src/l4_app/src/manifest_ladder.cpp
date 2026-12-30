@@ -134,12 +134,13 @@ ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
 }
 
 Ex<void> ManifestLadder::open_run_(Host& h) {
+    auto* const image = std::get_if<cores::BracketImage>(&bracket_->source);
     const cores::PayloadPieces::Frame frame{
         .dest = bracket_->index,
         .chunk = kStockFileTxChunk,
+        .progress = image != nullptr,
         .act = echo_wait_.mint(h.owner)
     };
-    auto* const image = std::get_if<cores::BracketImage>(&bracket_->source);
     auto run = image ? cores::PayloadPieces::of_file(std::move(image->file), image->size, {}, frame)
                      : cores::PayloadPieces::of_bytes(
                            std::move(std::get<std::vector<std::uint8_t>>(bracket_->source)),

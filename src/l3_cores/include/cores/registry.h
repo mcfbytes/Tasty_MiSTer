@@ -3,6 +3,7 @@
 
 #include "cores/addressed_load.h"
 #include "cores/manifest_doc_role.h"
+#include "cores/nic_setup.h"
 #include "cores/core_grant.h"
 #include "cores/companion_load.h"
 #include "cores/ladder_context.h"
@@ -71,6 +72,8 @@ struct CoreFactory {
     bool own_row_under_manifest = false;
 
     svc::MakeNic make_nic = nullptr;
+
+    infra::OptRef<const INicSetup> nic_setup{};
 
     MakeShareHost make_share_host = nullptr;
 

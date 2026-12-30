@@ -66,6 +66,10 @@ struct Words {
         return of((n + kWordHalves - 1u) / kWordHalves);
     }
 
+    [[nodiscard]] static constexpr Words carrying_bytes(infra::ByteCount n) noexcept {
+        return of((n.size() + kWordBytes - 1u) / kWordBytes);
+    }
+
     template <class Halves>
         requires requires(const Halves& h) { h.size(); }
     [[nodiscard]] static constexpr Words carrying(const Halves& run) noexcept {
@@ -229,6 +233,8 @@ struct OcramCaps {
 
     [[nodiscard]] constexpr bool captures() const noexcept { return kCaptures.test(v); }
 
+    [[nodiscard]] constexpr bool disk_lane() const noexcept { return kDiskLane.test(v); }
+
     [[nodiscard]] constexpr bool spi_blk_removed() const noexcept { return kSpiBlkOff.test(v); }
 
     [[nodiscard]] constexpr bool spi_osd_removed() const noexcept { return kSpiOsdOff.test(v); }
@@ -242,6 +248,7 @@ struct OcramCaps {
     static constexpr RegField<std::uint32_t> kBindRecord{10, 1};
     static constexpr RegField<std::uint32_t> kEvents{11, 1};
     static constexpr RegField<std::uint32_t> kCaptures{12, 1};
+    static constexpr RegField<std::uint32_t> kDiskLane{13, 1};
     static constexpr RegField<std::uint32_t> kSpiBlkOff{16, 1};
     static constexpr RegField<std::uint32_t> kSpiOsdOff{17, 1};
     static constexpr RegField<std::uint32_t> kSpiEvtOff{18, 1};
@@ -296,6 +303,8 @@ struct BindSet {
     [[nodiscard]] constexpr bool sector_mux() const noexcept { return (v & kSectorMux) != 0u; }
 
     [[nodiscard]] constexpr SlotBinds slots() const noexcept { return SlotBinds{v}; }
+
+    [[nodiscard]] constexpr bool disk_lane() const noexcept { return slots().disk_lane(); }
 
     friend constexpr bool operator==(BindSet, BindSet) = default;
 
@@ -395,6 +404,7 @@ inline constexpr infra::ByteOffset kWireEnd{0x1'0000};
 inline constexpr infra::ByteOffset kRingFirst{0x0100};
 
 static_assert(sizeof(Words) == 2 && sizeof(RingIndex) == 2);
+static_assert(Words::carrying_bytes(infra::ByteCount{7'811}) == Words{1'953});
 static_assert(infra::affine::Position<RingIndex> && infra::affine::Index<RingIndex>);
 static_assert(infra::affine::Count<Words>);
 

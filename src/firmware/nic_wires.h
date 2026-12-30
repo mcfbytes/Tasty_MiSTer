@@ -4,6 +4,7 @@
 #include "ground.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "svc/nic_card_setup.h"
 #include "svc/nic_control.h"
 #include "svc/nic_status.h"
 
@@ -18,6 +19,7 @@ struct NicWires {
 
     svc::NicControlInbox inbox_;
     svc::NicStatusCell status_{};
+    svc::NicCardSetupCell setup_{};
 };
 
 }

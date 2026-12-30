@@ -16,7 +16,10 @@ DeviceWires::DeviceWires(const BootParts& plat, Ground& g) noexcept
       menu_keys_{g.wakes.ui_wake},
       uart_handoffs_{g.wakes.ui_wake},
       ui_writes_{plat.vfs, g.wakes.io_wake},
-      doc_reads_{plat.vfs, g.wakes.io_wake} {}
+      doc_reads_{plat.vfs, g.wakes.io_wake},
+      window_map_{plat.aperture_node},
+      io_window_map_{plat.aperture_node},
+      ui_window_map_{plat.aperture_node} {}
 
 std::optional<os::EpollSet> DeviceWires::open_io_doorbells_(OpenVerdict& verdict) noexcept {
     auto s = os::EpollSet::create();

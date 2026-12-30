@@ -49,6 +49,7 @@ IdeChannel::IdeChannel(
       vfs_(vfs),
       formats_(formats),
       geometry_(geometry),
+      engine_(row.reset_diagnostic),
       wire_(row) {
     if (vfs_)
         card_.emplace(*vfs_);

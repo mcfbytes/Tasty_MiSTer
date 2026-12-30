@@ -74,6 +74,7 @@ ui::HostSample HostFacts::snapshot() {
     sys.storage_usb = boot_.storage_usb;
     sys.storage_sd_fallback = boot_.storage_sd_fallback;
     (void)sys.board.assign(boot_.board.view());
+    sys.tools = boot_.tools;
 
     if (const std::optional<app::HostVitals>& vitals = status_.vitals()) {
         for (const std::optional<app::VitalsMount>& mount : vitals->mounts) {

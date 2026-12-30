@@ -6,6 +6,7 @@
 
 #include "cores/ide/ide_drive_pair.h"
 #include "cores/ide/ide_hot_swap.h"
+#include "cores/ide/ide_types.h"
 #include "infra/seat.h"
 #include "proto/disk_address.h"
 #include "proto/types.h"
@@ -31,6 +32,7 @@ struct IdeChannelRow {
     MountRule mounts = MountRule::DiskOnly;
     ArmRule arms = ArmRule::HoldOnly;
     HotSwapRow hot_swap{};
+    ResetDiagnostic reset_diagnostic = ResetDiagnostic::PacketUnits;
 };
 
 }

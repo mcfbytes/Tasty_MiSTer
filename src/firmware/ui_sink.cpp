@@ -160,7 +160,7 @@ void UiSink::session_over_(const app::Event::Head& h) {
 void UiSink::on(const app::Event::SessionFailed& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     session_over_(h);
-    w_.menu.on_request_refused(h.tag, w_.ctx);
+    w_.menu.on_core_load_failed(h.tag, w_.ctx);
 }
 
 void UiSink::on(const app::Event::SessionEnded& a, const app::Event::Head& h) {

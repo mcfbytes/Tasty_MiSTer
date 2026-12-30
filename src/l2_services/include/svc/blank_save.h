@@ -80,6 +80,11 @@ inline void fill_absent(
     std::ranges::fill(infra::byte_cast<std::byte>(out), BlankSaveSpec::kErased);
 }
 
+[[nodiscard]] constexpr bool is_erased_value(std::byte b) noexcept {
+    constexpr std::byte kClearedRam{0x00};
+    return b == kClearedRam || b == BlankSaveSpec::kErased;
+}
+
 [[nodiscard]] inline bool is_declared_blank(
     const BlankSaveSpec& spec,
     proto::FileOffset base,

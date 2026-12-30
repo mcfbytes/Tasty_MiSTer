@@ -304,6 +304,11 @@ private:
         PageCall& at,
         const Parts& parts
     ) const;
+    std::unique_ptr<Page> build_storage_check_(
+        const PageArg& arg,
+        PageCall& at,
+        const Parts& parts
+    ) const;
     std::unique_ptr<Page> build_mt32pi_(const PageArg& arg, PageCall& at, const Parts& parts) const;
     std::unique_ptr<Page> build_hd_cheats_(
         const PageArg& arg,
@@ -502,6 +507,7 @@ private:
         {PageId::ChoiceList, &PageFactory::build_choice_list_},
         {PageId::IniList, &PageFactory::build_ini_list_},
         {PageId::Mt32Usb, &PageFactory::build_mt32_usb_},
+        {PageId::StorageCheck, &PageFactory::build_storage_check_},
     }};
 
 public:

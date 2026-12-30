@@ -29,9 +29,13 @@ constexpr std::string_view kDoneLabel = "OK";
 constexpr std::string_view kUnavailableHelp = "Settings are unavailable; nothing was tried.";
 constexpr std::string_view kTryingHelp = "Trying the new picture...";
 constexpr std::string_view kOnTrialHelp = "Keep saves this picture. Back or waiting goes back.";
+constexpr std::string_view
+    kOnTrialLockHelp = "Locking takes up to 15 s. Keep saves; Back or waiting goes back.";
 constexpr std::string_view kEndingHelp = "One moment...";
 constexpr std::string_view
     kNoEffectHelp = "Saved. It does not change the picture now; if it is wrong, Rescue undoes it.";
+constexpr std::string_view kNeedsGameHelp = "Saved. It works in games: try it there, where a "
+                                            "question goes back by itself.";
 constexpr std::string_view kBusyHelp = "Rescue holds the picture, so nothing was tried.";
 constexpr std::string_view kRefusedHelp = "This value cannot be tried here; nothing changed.";
 constexpr std::string_view kKeepFailedHelp = "Not saved; the previous picture is back.";
@@ -104,13 +108,15 @@ Footnote HdTrialPlan::row_footnote(RowIndex, const PageView& at) const {
             (void)note.help.assign(kTryingHelp);
             break;
         case Phase::OnTrial:
-            (void)note.help.assign(kOnTrialHelp);
+            (void)note.help.assign(trial.waits_for_lock() ? kOnTrialLockHelp : kOnTrialHelp);
             break;
         case Phase::Ending:
             (void)note.help.assign(kEndingHelp);
             break;
         case Phase::NoEffect:
-            (void)note.help.assign(kNoEffectHelp);
+            (void)note.help.assign(
+                trial.last_answer() == app::TrialAnswer::NeedsGame ? kNeedsGameHelp : kNoEffectHelp
+            );
             break;
         case Phase::Refused:
             (void)note.help.assign(refused_help(trial.last_answer()));

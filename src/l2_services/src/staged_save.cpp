@@ -17,16 +17,6 @@ namespace mister::svc {
 using proto::FileSize;
 using proto::StageState;
 
-namespace {
-
-constexpr std::byte kClearedRam{0x00};
-
-constexpr bool erased(std::byte b) noexcept {
-    return b == kClearedRam || b == BlankSaveSpec::kErased;
-}
-
-}
-
 Error StagedSave::too_large(infra::ErrorSite at) noexcept {
     return infra::Errno{EFBIG}.refusal(Errc::os, at);
 }
@@ -42,6 +32,11 @@ void StagedSave::take_(proto::StageKey key, std::string_view path) {
     saved_ = proto::StageRevision{};
     blank_ = false;
     declared_blank_.reset();
+    proof_ = proto::LoadProof::Proven;
+    guarded_ = false;
+    withheld_ = false;
+    torn_ = false;
+    echoed_ = FileSize{};
     loaded_ = proto::kFileStart;
     broken_.reset();
     load_.reset();
@@ -76,6 +71,9 @@ void StagedSave::take_loading(
     present_ = true;
     if (blank && blank->declared())
         declared_blank_ = blank;
+    guarded_ = !size.empty();
+    if (guarded_)
+        proof_ = proto::LoadProof::Owed;
     size.resize_in(image_);
     load_ = std::move(file);
     state_ = StageState::Loading;
@@ -152,6 +150,10 @@ void StagedSave::release() noexcept {
     path_.clear();
     blank_ = false;
     declared_blank_.reset();
+    proof_ = proto::LoadProof::Proven;
+    guarded_ = false;
+    withheld_ = false;
+    torn_ = false;
     state_ = StageState::Free;
 }
 
@@ -159,13 +161,23 @@ void StagedSave::saved_as(proto::StageRevision rev) noexcept {
     TASTY_SEAT_BODY(StagedSave);
     saved_ = rev;
     present_ = true;
+    guarded_ = true;
+    proof_ = proto::LoadProof::Proven;
+    torn_ = false;
     commits_.add();
 }
 
 void StagedSave::found_identical(proto::StageRevision rev) noexcept {
     TASTY_SEAT_BODY(StagedSave);
     saved_ = rev;
+    proof_ = proto::LoadProof::Proven;
+    torn_ = false;
     skipped_identical_.add();
+}
+
+void StagedSave::file_torn() noexcept {
+    TASTY_SEAT_BODY(StagedSave);
+    torn_ = true;
 }
 
 void StagedSave::keep_file(proto::StageRevision rev) noexcept {
@@ -174,13 +186,29 @@ void StagedSave::keep_file(proto::StageRevision rev) noexcept {
     blank_ = true;
 }
 
+void StagedSave::withhold(proto::StageRevision rev) noexcept {
+    TASTY_SEAT_BODY(StagedSave);
+    saved_ = rev;
+    withheld_ = true;
+    withholds_.add();
+}
+
+void StagedSave::doubt() noexcept {
+    TASTY_SEAT_BODY(StagedSave);
+    if (!guarded_)
+        return;
+    proof_ = proto::LoadProof::Doubted;
+    echoed_ = FileSize{};
+}
+
 bool StagedSave::holds_no_data() const noexcept {
     if (image_.empty())
         return true;
     if (declared_blank_ && is_declared_blank(*declared_blank_, proto::kFileStart, image()))
         return true;
     const std::byte fill = image_.front();
-    return erased(fill) && std::ranges::all_of(image_, [fill](std::byte b) { return b == fill; });
+    return is_erased_value(fill)
+        && std::ranges::all_of(image_, [fill](std::byte b) { return b == fill; });
 }
 
 bool StagedSave::holds(proto::StageKey key) const noexcept {
@@ -209,6 +237,7 @@ Ex<infra::ByteCount> StagedSave::read(proto::FileOffset at, std::span<std::byte>
         auto n = load_->read_at(at, dst);
         if (!n)
             return std::unexpected(n.error());
+        note_served_(infra::ByteCount{*n});
         return infra::ByteCount{*n};
     }
     if (!announced())
@@ -218,7 +247,24 @@ Ex<infra::ByteCount> StagedSave::read(proto::FileOffset at, std::span<std::byte>
     const std::span<const std::byte> from = infra::affine::from(image(), at);
     const std::size_t n = std::min(from.size(), dst.size());
     std::copy_n(from.begin(), n, dst.begin());
+    note_served_(infra::ByteCount{n});
     return infra::ByteCount{n};
+}
+
+void StagedSave::note_served_(infra::ByteCount n) noexcept {
+    if (proof_ == proto::LoadProof::Owed && !n.empty())
+        proof_ = proto::LoadProof::Proven;
+}
+
+void StagedSave::note_echo_(proto::FileOffset at, FileSize end) noexcept {
+    if (proof_ == proto::LoadProof::Proven || rev_ != proto::StageRevision{})
+        return;
+    if (at - proto::kFileStart > echoed_)
+        return;
+    if (end > echoed_)
+        echoed_ = end;
+    if (echoed_ >= extent())
+        proof_ = proto::LoadProof::Proven;
 }
 
 bool StagedSave::stays_blank_(proto::FileOffset at, std::span<const std::byte> src) const noexcept {
@@ -229,7 +275,8 @@ bool StagedSave::stays_blank_(proto::FileOffset at, std::span<const std::byte> s
     if (declared_blank_)
         return is_declared_blank(*declared_blank_, at, src);
     const std::byte fill = image_.empty() ? src.front() : image_.front();
-    return erased(fill) && std::ranges::all_of(src, [fill](std::byte b) { return b == fill; });
+    return is_erased_value(fill)
+        && std::ranges::all_of(src, [fill](std::byte b) { return b == fill; });
 }
 
 Ex<infra::ByteCount> StagedSave::write(
@@ -248,8 +295,10 @@ Ex<infra::ByteCount> StagedSave::write(
     if (end <= extent()) {
         const std::span<std::byte> dst = infra::affine::from(std::span(image_), at)
                                              .first(src.size());
-        if (std::ranges::equal(dst, src))
+        if (std::ranges::equal(dst, src)) {
+            note_echo_(at, end);
             return infra::ByteCount{src.size()};
+        }
         std::ranges::copy(src, dst.begin());
     } else {
         end.resize_in(image_);
@@ -258,6 +307,7 @@ Ex<infra::ByteCount> StagedSave::write(
     if (still_blank)
         return infra::ByteCount{src.size()};
     blank_ = false;
+    withheld_ = false;
     rev_ = rev_.next();
     return infra::ByteCount{src.size()};
 }
@@ -277,9 +327,10 @@ Ex<FileSize> StagedSave::create(std::span<const std::byte> first, TimePoint now)
 
 void StagedSave::want_file() noexcept {
     TASTY_SEAT_BODY(StagedSave);
-    if (!blank())
+    if (!blank() && !withheld_)
         return;
     blank_ = false;
+    withheld_ = false;
     rev_ = rev_.next();
 }
 
@@ -298,6 +349,9 @@ proto::SaveStageRow StagedSave::row() const noexcept {
     r.faults = faults_;
     r.last_fault = last_fault_;
     r.declines = declines_;
+    r.proof = proof_;
+    r.withheld = withheld_;
+    r.withholds = withholds_;
     return r;
 }
 

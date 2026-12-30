@@ -43,12 +43,7 @@ SaveSlotBackends make_save_slot_backends(
     SaveStageKeeper& keeper,
     MountRefusalCell& refusals
 ) noexcept {
-    return make_backends(
-        std::make_index_sequence<proto::kAnnounceableSlots>{},
-        vfs,
-        keeper,
-        refusals
-    );
+    return make_backends(std::make_index_sequence<proto::kBlockSlots>{}, vfs, keeper, refusals);
 }
 
 FileSlotBackend::FileSlotBackend(

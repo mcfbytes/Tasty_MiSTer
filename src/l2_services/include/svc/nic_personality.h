@@ -16,6 +16,8 @@ public:
 
     [[nodiscard]] virtual Ex<void> start() = 0;
 
+    [[nodiscard]] virtual bool waiting_for_link() const noexcept { return false; }
+
     virtual void reset() noexcept = 0;
 
     [[nodiscard]] virtual NicPoll poll() noexcept = 0;

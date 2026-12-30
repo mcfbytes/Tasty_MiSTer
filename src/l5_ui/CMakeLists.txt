@@ -46,6 +46,8 @@ add_library(mister_ui STATIC
   src/menu_lock.cpp
   src/unlock_page.cpp
   src/usb_wait_page.cpp
+  src/storage_check_page.cpp
+  src/missing_tool.cpp
   src/bootcore_page.cpp
   src/joymap_page.cpp
   src/key_decoder.cpp
@@ -121,7 +123,7 @@ target_include_directories(mister_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mister_ui
   PUBLIC mister_app mister_app_hd mister_app_recents mister_app_connect
   PRIVATE tasty_options)
-target_link_libraries(mister_ui PUBLIC mister_app_base mister_app_carrier mister_app_channels mister_app_display mister_app_input mister_cores_base mister_infra mister_infra_xthread mister_os_connect mister_os_types mister_proto mister_svc mister_svc_connect mister_svc_input)
+target_link_libraries(mister_ui PUBLIC mister_app_base mister_app_carrier mister_app_channels mister_app_display mister_app_input mister_cores_base mister_hal_types mister_infra mister_infra_xthread mister_os_connect mister_os_types mister_proto mister_svc mister_svc_connect mister_svc_input)
 
 tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/focus_key.h
@@ -224,6 +226,8 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/menu_lock.h
   ui/unlock_page.h
   ui/usb_wait_page.h
+  ui/storage_check_page.h
+  ui/missing_tool.h
   ui/bootcore_page.h
   ui/ini_list_page.h
   ui/mt32_usb_page.h

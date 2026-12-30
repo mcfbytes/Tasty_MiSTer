@@ -130,7 +130,7 @@ private:
         std::unique_ptr<svc::IFile> file{};
         proto::FileOffset at{};
         bool car = false;
-        bool announce = false;
+        bool asked = false;
         Stretch image{};
     };
 

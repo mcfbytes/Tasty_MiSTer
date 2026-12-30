@@ -2,6 +2,7 @@
 #include "cores/x86/x86_core.h"
 
 #include <cstring>
+#include <utility>
 
 #include "cores/core_adopt.h"
 #include "infra/byte_view.h"
@@ -35,9 +36,18 @@ infra::OptRef<IDiskPort> X86Core::bus_port_() noexcept {
     return host().disk[proto::DiskProtocol::IsaBus];
 }
 
+void X86Core::note_release_(IDiskPort& port) noexcept {
+    if (family_.cmos != X86Cmos::Kept)
+        return;
+    const bool held = held_in_reset_();
+    if (std::exchange(was_held_, held) && !held)
+        port.order_notice(proto::DiskNotice::Started);
+}
+
 void X86Core::service_kick(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY(X86Core);
     if (const auto port = bus_port_()) {
+        note_release_(*port);
         proto::link::Link link{wire.port()};
         port->service_rt(link, family_.poll);
     }

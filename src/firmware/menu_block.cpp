@@ -60,7 +60,8 @@ MenuBlock::MenuBlock(
               .conf = parts.cells.conf_str,
               .manifest = parts.wires.manifest,
               .names = stores_.names_,
-              .diag = parts.wires.diag
+              .diag = parts.wires.diag,
+              .stats = wires.mgl_stats
           }
       },
       hps_fb_{parts.wires.scanout, parts.wires.output, framebuffer_region(plat.regions)},
@@ -72,10 +73,9 @@ MenuBlock::MenuBlock(
           .clock = parts.wires.clock,
           .recipe = app::TerminalRecipe::stock()
       }},
-      browse_source_{plat.vfs},
       mt32_{app::Mt32UsbDesk::Wiring{
           .uart = parts.wires.uart_view,
-          .storage = browse_source_,
+          .storage = wires.browse,
           .writes = parts.wires.ui_writes,
           .link = mt32_link_,
           .clock = parts.wires.clock
@@ -85,7 +85,8 @@ MenuBlock::MenuBlock(
       settings_{ui::SettingsPort::Wiring{
           .config = parts.cells.config,
           .view = parts.cells.owner.ini.settings_view,
-          .asks = infra::OptRef<app::UiRequestRing>{parts.wires.ui_requests}
+          .asks = infra::OptRef<app::UiRequestRing>{parts.wires.ui_requests},
+          .rate = plat.rate_facts
       }},
       controllers_{ui::ControllerPort::Wiring{
           .roster = infra::OptRef<const app::input::DeviceRosterCell>{parts.wires.device_roster},
@@ -102,7 +103,7 @@ MenuBlock::MenuBlock(
                .dip_choices = parts.cells.link.dip_choices,
                .option = parts.wires.option,
                .config_slot = parts.cells.owner.config_slot,
-               .tx_digest = parts.cells.cheat_link.tx_digest_cell(),
+               .tx_digest = parts.cells.link.tx_digest,
                .cheat_catalog = parts.cells.cheat_catalog,
                .cheats = stores_.cheats_,
                .identity = parts.cells.link.identity,
@@ -192,6 +193,7 @@ MenuBlock::MenuBlock(
       hd_status_{wires.hd.hd_status_},
       hd_fatal_{wires.hd_fatal},
       ui_pages_{wires.ui_pages},
+      mgl_stats_{wires.mgl_stats},
 
       status_{ui::StatusPort::Wiring{
           .vitals = parts.wires.host_vitals.viewer(),
@@ -214,7 +216,7 @@ MenuBlock::MenuBlock(
           ui_model_,
           ui_context_,
           ui::UiRound::Wiring{
-              .browse = browse_source_,
+              .browse = wires.browse,
               .link_tx = parts.wires.ui_inbox,
               .sampler = host_facts_,
               .osd_file = ui_sink_,
@@ -306,6 +308,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
         .ui_pages = infra::OptRef<const app::UiPageCell>{ui_pages_},
         .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_status_},
         .hd_fatal = infra::OptRef<const app::hd::HdFatalCell>{hd_fatal_},
+        .mgl_stats = infra::OptRef<const app::MglPumpCell>{mgl_stats_},
     };
 }
 

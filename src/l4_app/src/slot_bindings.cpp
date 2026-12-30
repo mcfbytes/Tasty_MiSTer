@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/slot_bindings.h"
 
+#include "cores/core_profile.h"
 #include "cores/slot_servants.h"
 
 #include "infra/prelude.h"
+#include "proto/lba_window_row.h"
 #include "proto/link/spi_block_decoder.h"
 
 namespace mister::app {
@@ -30,7 +32,8 @@ SlotBindings::SlotBindings(const Wiring& g) noexcept
           proto::link::BlockSlots::Wiring{
               .clock = infra::OptRef<const os::IClock>{clock_},
               .channel = g.storage_channel,
-              .activity = g.disk_activity
+              .activity = g.disk_activity,
+              .doors = g.slot_desk
           }
       ) {}
 
@@ -225,10 +228,32 @@ ILinkEncoder::Outcome SlotBindings::misrouted(
 
 void SlotBindings::settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept {
     TASTY_SEAT_BODY(SlotBindings);
-    settle_save_binds_();
+    settle_save_binds_(core);
     tell_save_refusals_(core, mx);
     settle_save_load_();
     settle_stage_mount_(core, mx);
+}
+
+void SlotBindings::show_doors(infra::OptRef<cores::Core> core) noexcept {
+    TASTY_SEAT_BODY(SlotBindings);
+    if (!slots_.doors_bound())
+        return;
+    CoreBlockRoles roles = block_roles(core);
+    slots_.show_doors(roles, moving_(core));
+}
+
+proto::BlockSlotMask SlotBindings::moving_(infra::OptRef<cores::Core> core) const noexcept {
+    proto::BlockSlotMask out{};
+    if (owed_mount_.owed() && core.has_value() && core->block_server())
+        out = out.with(core->profile().staging.disc_slot.block_slot());
+    if (save_src_ == nullptr)
+        return out;
+    for (unsigned i = 0; i < SaveImageSource::kSlots; ++i) {
+        const proto::SlotIndex si = proto::SlotIndex::truncating(i);
+        if (save_src_->attach_state(si) == SaveImageSource::Attach::Attaching)
+            out = out.with(si);
+    }
+    return out;
 }
 
 void SlotBindings::settle_slot_mount(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept {
@@ -246,6 +271,7 @@ void SlotBindings::drop_bindings() noexcept {
     owed_load_.strand();
 
     channel_slots_ = {};
+    resident_ = {};
     slots_.reset_all();
 
     release_save_slots_();
@@ -310,17 +336,70 @@ proto::SlotAttributes SlotBindings::attributes_of_(
     return by ? by->attributes(slot) : proto::SlotAttributes{};
 }
 
+namespace {
+
+[[nodiscard]] bool has_live_window(const cores::CoreProfile& p, proto::SlotIndex slot) noexcept {
+    for (const proto::LbaWindowRow& row : p.lba_windows)
+        if (row.slot == slot && row.policy == proto::WindowPolicy::Live)
+            return true;
+    return false;
+}
+
+}
+
 void SlotBindings::bind_window_slots_(infra::OptRef<cores::Core> core) noexcept {
-    for (std::uint8_t i = 0; i < proto::kAnnounceableSlots; ++i) {
+    resident_ = {};
+    for (std::uint8_t i = 0; i < proto::kBlockSlots; ++i) {
         const proto::SlotIndex si{i};
-        const bool windowed = servant_of_(core, si).has_value();
-        const proto::SlotServer now = slots_.server(si);
-        if (windowed && now == proto::SlotServer::Session) {
-            slots_.bind_server(si, proto::SlotServer::CoreWindow);
-        } else if (!windowed && now == proto::SlotServer::CoreWindow) {
-            slots_.bind_server(si, proto::SlotServer::Session);
-        }
+        if (slots_.server(si) != proto::SlotServer::Session)
+            continue;
+        const bool served = servant_of_(core, si).has_value();
+        const proto::BlockRule rule = served
+            ? proto::BlockRule::windows(core->profile().lba_windows)
+            : proto::BlockRule{};
+        if (slots_.block_rule(si) != rule)
+            slots_.bind_server(si, proto::SlotServer::Session, rule);
+        if (served && has_live_window(core->profile(), si))
+            resident_ = resident_.with(si);
     }
+}
+
+void SlotBindings::rest_servant_(proto::SlotIndex si, infra::OptRef<cores::Core> core) noexcept {
+    using Attach = SaveImageSource::Attach;
+    if (save_src_ == nullptr || !resident_.contains(si))
+        return;
+    if (save_src_->attach_state(si) != Attach::Detached)
+        return;
+    const auto servant = servant_of_(core, si);
+
+    if (!servant
+        || !slots_.quiet(proto::BlockSlotMask{}.with(si))
+        || !storage_life_.stage_backend(si, *servant, {}, {}))
+        return;
+    save_src_->note_detached(si);
+    channel_borrows_ = channel_borrows_.with(si);
+    slots_.change_disc(si);
+    if (!slots_.submit_attach(si, proto::MountClass::Image, save_src_->request_tag(si))) {
+        ++tally_.stage_refusals;
+        (void)storage_life_.release_slot(si);
+        return;
+    }
+    save_src_->mark(si, Attach::Attaching);
+}
+
+void SlotBindings::empty_servant_(proto::SlotIndex si, infra::OptRef<cores::Core> core) noexcept {
+    using Attach = SaveImageSource::Attach;
+    if (save_src_ == nullptr || save_src_->path_of(si).empty())
+        return;
+
+    if (save_src_->attach_state(si) != Attach::Attached || save_src_->close_owed(si)) {
+        begin_detach_(si);
+        return;
+    }
+    if (slots_.slot_busy(si))
+        return;
+    save_src_->note_detached(si);
+    rest_servant_(si, core);
 }
 
 void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
@@ -328,13 +407,15 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
     bind_window_slots_(core);
     if (!core.has_value())
         return;
+    for (std::uint8_t i = 0; i < proto::kBlockSlots; ++i)
+        rest_servant_(proto::SlotIndex{i}, core);
     const proto::SlotIndex slot = core->profile().staging.disc_slot.block_slot();
 
     if (slots_.server(slot) == proto::SlotServer::CoreDescriptor)
         return;
-    if (core->block_server()) {
+    if (const auto served = core->block_server()) {
 
-        slots_.bind_server(slot, proto::SlotServer::CoreBlock);
+        slots_.bind_server(slot, proto::SlotServer::CoreBlock, served->block_rule(slot));
     } else if (slots_.server(slot) == proto::SlotServer::CoreBlock) {
 
         slots_.bind_server(slot, proto::SlotServer::Session);
@@ -369,6 +450,13 @@ void SlotBindings::bind_core_roles(infra::OptRef<cores::Core> core) noexcept {
                 && save_src_->manual(si) == manual
                 && !save_src_->close_owed(si))
                 return SaveBind::Ready;
+
+            if (resident_.contains(si) && !save_src_->close_owed(si)) {
+                if (slots_.slot_busy(si))
+                    return SaveBind::Declined;
+                save_src_->note_detached(si);
+                break;
+            }
             begin_detach_(si);
             return SaveBind::Declined;
         case Attach::Attaching:
@@ -528,10 +616,15 @@ ILinkEncoder::Outcome SlotBindings::owed_save_bind_(
 
     owed.arm(act, save_body_(proto::FileSize{}));
     if (!attach) {
-        begin_detach_(slot);
+        const bool resident = resident_.contains(slot);
+        if (resident)
+            empty_servant_(slot, core);
+        else
+            begin_detach_(slot);
 
         const bool refused = save_src_ != nullptr
-            && save_src_->attach_state(slot) == SaveImageSource::Attach::Attached;
+            && save_src_->attach_state(slot) == SaveImageSource::Attach::Attached
+            && !(resident && save_src_->path_of(slot).empty());
         owed.answer(
             refused ? cores::SaveVerdict::Declined : cores::SaveVerdict::Known,
             save_body_(proto::FileSize{})
@@ -564,7 +657,7 @@ ILinkEncoder::Outcome SlotBindings::owed_save_bind_(
     return ILinkEncoder::Outcome::Encoded;
 }
 
-void SlotBindings::settle_save_binds_() noexcept {
+void SlotBindings::settle_save_binds_(infra::OptRef<cores::Core> core) noexcept {
     if (save_src_ == nullptr)
         return;
     using Attach = SaveImageSource::Attach;
@@ -573,20 +666,22 @@ void SlotBindings::settle_save_binds_() noexcept {
 
         if (save_src_->close_owed(si) && save_src_->attach_state(si) == Attach::Attached)
             begin_detach_(si);
-        if (!owed_save_[i].owed())
-            continue;
         const Attach state = save_src_->attach_state(si);
         if (state == Attach::Attaching)
             continue;
+        if (owed_save_[i].owed()) {
 
-        const bool known = state == Attach::Attached;
-        owed_save_[i].answer(
-            known ? cores::SaveVerdict::Known : cores::SaveVerdict::Declined,
-            save_body_(
-                known ? save_extent_of_(si) : proto::FileSize{},
-                known && save_src_->exists(si)
-            )
-        );
+            const bool known = state == Attach::Attached;
+            owed_save_[i].answer(
+                known ? cores::SaveVerdict::Known : cores::SaveVerdict::Declined,
+                save_body_(
+                    known ? save_extent_of_(si) : proto::FileSize{},
+                    known && save_src_->exists(si)
+                )
+            );
+        }
+
+        rest_servant_(si, core);
     }
 }
 
@@ -613,7 +708,7 @@ void SlotBindings::tell_save_refusals_(
 
 void SlotBindings::settle_save_load_() noexcept {
     if (owed_load_.owed())
-        owed_load_.note_read(slots_.slot(owed_load_.slot()).read_run);
+        owed_load_.note_read(slots_.read_run(owed_load_.slot()));
 }
 
 void SlotBindings::settle_stage_mount_(
@@ -687,6 +782,9 @@ cores::MountState SlotBindings::present_mount_(
 
     if (core->block_server()) {
         const proto::SlotIndex disc = core->profile().staging.disc_slot.block_slot();
+
+        if (!slots_.quiet(proto::BlockSlotMask{}.with(disc)))
+            return cores::MountState::Pending;
         slots_.change_disc(disc);
         const cores::MountState ready = disc_backend_ready_(core, disc, mx);
         if (ready != cores::MountState::Done)

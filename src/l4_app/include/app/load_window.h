@@ -27,7 +27,7 @@ class LoadWindow final : public cores::ICoreWindow {
 
 public:
     [[nodiscard]] static Ex<LoadWindow> open(
-        ILoadWindowMap<Owner>& map,
+        const ILoadWindowMap<Owner>& map,
         const hal::FpgaAperture& aperture,
         os::PhysAddr addr,
         std::uint64_t len

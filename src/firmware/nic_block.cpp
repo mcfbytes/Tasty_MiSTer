@@ -11,21 +11,25 @@ namespace mister::fw {
 
 NicBlock::NicBlock(
     std::span<const hal::RegionDecl> regions,
+    const hal::FpgaAperture& aperture,
+    const hal::ApertureNodeDecl& node,
     xthread::WakeRef<SeatTag::Nic> wake,
     SeatStops& stops,
     xthread::PauseLatch& pause,
     NicWires& wires,
+    const os::IClock& clock,
     OpenVerdict& verdict
 ) noexcept
     : wires_{wires},
-      pause_{pause} {
+      pause_{pause},
+      clock_{clock} {
     const auto page = hal::BoardRegions::hps_region(regions, hal::RegionId::NicMailbox);
     if (!page)
         return;
     if (auto fds = stops.open(wake); !fds) {
         verdict.refuse("T-NIC: ParkFds::create", fds.error());
     } else {
-        window_.emplace(*page);
+        window_.emplace(*page, aperture, node);
         fds_.emplace(std::move(*fds));
     }
 }
@@ -43,9 +47,16 @@ void NicBlock::build_bridge() noexcept {
             .inbox = wires_.inbox_,
             .window = *window_,
             .port = port_,
-            .status = wires_.status_
+            .status = wires_.status_,
+            .setup = wires_.setup_,
+            .clock = clock_
         }
     );
+}
+
+infra::OptRef<svc::NicCardSetupCell> NicBlock::setup_cell() noexcept {
+    return window_ ? infra::OptRef<svc::NicCardSetupCell>{wires_.setup_}
+                   : infra::OptRef<svc::NicCardSetupCell>{};
 }
 
 std::optional<svc::NicMain> NicBlock::make_nic_main(const MainCx&) noexcept {

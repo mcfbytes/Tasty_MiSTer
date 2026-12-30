@@ -15,6 +15,10 @@ enum class DiskNotice : std::uint8_t {
     OsdShown,
 
     Leaving,
+
+    Restarting,
+
+    Started,
     kCount,
 };
 

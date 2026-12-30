@@ -6,6 +6,8 @@
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/clock.h"
+#include "svc/nic_card_setup.h"
 #include "svc/nic_control.h"
 #include "svc/nic_personality.h"
 #include "svc/nic_port.h"
@@ -24,6 +26,8 @@ public:
         INicWindowSource& window;
         INicPort& port;
         NicStatusCell& status;
+        const NicCardSetupCell& setup;
+        const os::IClock& clock;
         NicWindowRow row = kNicWindow;
     };
 
@@ -44,6 +48,8 @@ public:
 
     void stop_card() noexcept;
 
+    void abandon() noexcept;
+
     void on(const NicControl::Start& s) noexcept;
     void on(const NicControl::Stop& s) noexcept;
     void misrouted(const NicControl& m) noexcept;
@@ -59,6 +65,10 @@ private:
     INicWindowSource& window_;
     INicPort& port_;
     NicStatusCell& cell_;
+    const NicCardSetupCell& setup_cell_;
+    NicCardSetupCell::Reader setup_reader_{};
+    NicCardSetup setup_{};
+    const os::IClock& clock_;
     NicWindowRow row_;
     std::unique_ptr<INicPersonality> card_;
     NicStatus status_{};

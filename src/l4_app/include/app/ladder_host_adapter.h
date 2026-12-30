@@ -110,7 +110,7 @@ public:
         infra::OptRef<const svc::Vfs> vfs{};
         hal::FpgaAperture aperture{};
 
-        infra::OptRef<ILoadWindowMap<seat_owner::Main>> windows{};
+        infra::OptRef<const ILoadWindowMap<seat_owner::Main>> windows{};
 
         infra::OptRef<const svc::SaveStageCell> save_stages{};
 

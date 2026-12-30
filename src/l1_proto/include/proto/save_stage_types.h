@@ -43,6 +43,17 @@ struct StageRevision {
     friend constexpr auto operator<=>(StageRevision, StageRevision) = default;
 };
 
+enum class LoadProof : std::uint8_t { Proven, Owed, Doubted };
+
+struct SaveCopyCount {
+    std::uint32_t v = 0;
+
+    [[nodiscard]] constexpr bool none() const noexcept { return v == 0; }
+
+    friend constexpr bool operator==(SaveCopyCount, SaveCopyCount) = default;
+    friend constexpr auto operator<=>(SaveCopyCount, SaveCopyCount) = default;
+};
+
 struct CommitAllSeq {
     std::uint32_t v = 0;
     using serial_rule = infra::serial::ThroughZero<std::uint32_t>;

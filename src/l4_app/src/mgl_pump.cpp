@@ -83,7 +83,8 @@ MglPump::MglPump(const svc::Vfs& vfs, const os::IClock& clock, Wiring wiring) no
       diag_(wiring.diag),
       player_(
           MglPlayer::Wiring{.link_tx = wiring.link_tx, .asks = wiring.asks, .names = wiring.names}
-      ) {}
+      ),
+      cell_(wiring.stats) {}
 
 void MglPump::bind_games_paths_() {
     for (MglItemNo i{}; i.below(player_.count()); i = i.next()) {
@@ -358,6 +359,11 @@ void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
 
     if (why == Errc::cancelled || overtaken_) {
         abandon(InfoId::None, Errc::cancelled);
+        return;
+    }
+
+    if (why != Errc::negotiation && why != Errc::would_block) {
+        abandon(InfoId::None, why);
         return;
     }
     stats_.load_retries.add();

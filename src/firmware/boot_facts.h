@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/image_tools.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -20,6 +21,7 @@ struct BootFacts {
     FixedStr<24, StrFit::Clip> board{};
     bool storage_usb = false;
     bool storage_sd_fallback = false;
+    app::ImageTools tools{};
 };
 
 [[nodiscard]] BootFacts read_boot_facts(const BootParts& plat) noexcept;

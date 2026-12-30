@@ -13,6 +13,8 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/polled.h"
+#include "os/nanosleep_delay.h"
+#include "os/thread_cpu_clock.h"
 
 namespace mister::fw {
 
@@ -23,6 +25,8 @@ struct RecorderWires {
     RecorderWires(const RecorderWires&) = delete;
     RecorderWires& operator=(const RecorderWires&) = delete;
 
+    os::ThreadCpuClock encode_cpu_{};
+    os::NanosleepDelay delay_{};
     app::capture::RecControlChannel rec_control_;
     app::capture::RecorderStatusCell rec_status_{};
     app::capture::EncodeStatusCell encode_status_{};

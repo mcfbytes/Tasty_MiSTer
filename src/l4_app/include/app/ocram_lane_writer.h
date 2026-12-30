@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -8,6 +9,7 @@
 
 #include "app/block_line.h"
 #include "app/link_tx_channel.h"
+#include "app/lane_window_figures.h"
 #include "hal/ocram.h"
 #include "hal/types.h"
 #include "infra/byte_count.h"
@@ -17,6 +19,7 @@
 #include "infra/seat.h"
 #include "infra/seat_owner_main.h"
 #include "infra/tally.h"
+#include "os/clock.h"
 #include "os/epoll_set.h"
 #include "proto/link/fio_open.h"
 #include "proto/link_frame.h"
@@ -32,6 +35,7 @@ public:
         infra::OptRef<const os::EpollSet> doorbells{};
 
         infra::OptRef<const LinkTxChannel<SeatTag::Main>> inbox{};
+        infra::OptRef<const os::IClock> clock{};
     };
 
     enum class Wait : std::uint8_t { None, Room, Played };
@@ -70,6 +74,8 @@ public:
 
     void wait(Wait on) noexcept;
 
+    [[nodiscard]] bool waiting() const noexcept { return waiting_ != Wait::None; }
+
     [[nodiscard]] bool parked() const noexcept { return waiting_ != Wait::None && line_open_; }
 
     [[nodiscard]] bool polls() const noexcept { return waiting_ != Wait::None && !line_open_; }
@@ -79,6 +85,8 @@ public:
     void close_window() noexcept;
 
     [[nodiscard]] const Counts& counts() const noexcept { return counts_; }
+
+    [[nodiscard]] const LaneWindowFigures& largest_window() const noexcept { return largest_; }
 
 private:
     class Frame final : public proto::ILinkFrame {
@@ -105,6 +113,7 @@ private:
 
     [[nodiscard]] static infra::ByteCount cap_bytes_(hal::ocram::Words ring, hal::Width w) noexcept;
     [[nodiscard]] bool publish_(std::span<const hal::LinkWord> words) noexcept;
+    void end_room_wait_() noexcept;
 
     Wiring wiring_;
     hal::ocram::RingLend lend_{};
@@ -115,6 +124,9 @@ private:
 
     std::optional<infra::Tally> pushed_at_{};
     Counts counts_{};
+    LaneWindowFigures window_{};
+    LaneWindowFigures largest_{};
+    std::optional<os::RawMonotonicClock::time_point> room_since_{};
 };
 
 }

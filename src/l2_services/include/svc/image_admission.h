@@ -9,6 +9,7 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/types.h"
+#include "svc/disk_format_row.h"
 #include "svc/disk_image.h"
 #include "svc/file.h"
 #include "svc/image_facts.h"
@@ -35,7 +36,8 @@ enum class BlockAdmission : std::uint8_t { Passthrough, TwoMgPayload, Dc42Payloa
     std::unique_ptr<IFile> file,
     std::string_view path,
     proto::FileSize size,
-    bool writable
+    bool writable,
+    ConvertedImage converted
 );
 [[nodiscard]] Ex<std::unique_ptr<IDiskImage>> open_block_image(
     std::unique_ptr<IFile> file,

@@ -59,14 +59,13 @@ struct BlockCtl {
     proto::StorageRequest ask{};
     proto::StorageCompletion answer{};
     SlotBindGen gen{};
+    SlotBindGen ends{};
 
     infra::OptRef<IStorageBackend> backend{};
 
     StorageOrder order{};
 
     infra::OptRef<const BlankSaveSpec> blank{};
-
-    infra::OptRef<IStorageBackend> stage{};
 };
 
 static_assert(

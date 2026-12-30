@@ -80,7 +80,7 @@ struct Residents {
     DiagSampler diag_sampler;
 
 private:
-    [[nodiscard]] DiagSampler::Sources sources_(const BootParts& plat) noexcept;
+    [[nodiscard]] DiagSampler::Sources sources_(const BootParts& plat, const Wires& w) noexcept;
 };
 
 }

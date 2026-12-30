@@ -3,8 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <type_traits>
+#include <vector>
 
 #include "app/path_text.h"
 #include "app/types.h"
@@ -19,6 +19,14 @@ namespace mister::app {
 
 struct InternedFile {
     TASTY_SEAT_MEDIATOR(Any, Any);
+    static constexpr bool kResetOnReap = true;
+
+    InternedFile() = default;
+    explicit InternedFile(const InternedFile&) = default;
+    InternedFile& operator=(const InternedFile&) = delete;
+    InternedFile(InternedFile&&) = default;
+    InternedFile& operator=(InternedFile&&) = default;
+    ~InternedFile() = default;
 
     static constexpr std::uint16_t kRecycleSlots = 15;
     static constexpr std::uint16_t kNone = 0;
@@ -29,7 +37,7 @@ struct InternedFile {
 
     static constexpr std::size_t kPieceBytes = 1024u * 1024u;
 
-    std::span<const std::uint8_t> bytes{};
+    std::vector<std::uint8_t> bytes{};
     FixedStr<8, StrFit::Reject> ext{};
     PathText path{};
     hal::FabricAddr load_addr{};
@@ -43,6 +51,10 @@ struct InternedFile {
     bool remounts_saves = false;
 };
 
-static_assert(std::is_trivially_copyable_v<InternedFile>, "a pooled slot is recycled in place");
+static_assert(
+    !std::is_convertible_v<const InternedFile&, InternedFile>,
+    "a copy allocates: it is spelled out, never made by a pass or an assignment"
+);
+static_assert(std::is_nothrow_move_assignable_v<InternedFile>, "a slot is reset in place");
 
 }

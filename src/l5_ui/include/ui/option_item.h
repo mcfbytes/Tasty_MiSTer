@@ -132,6 +132,7 @@ public:
     bool disabled = false;
     bool store_name = false;
     bool ext_word = false;
+    bool answers_later = false;
     proto::SubmenuNo page{};
     proto::SubmenuNo target_page{};
     proto::IoIndex ioctl_index{};

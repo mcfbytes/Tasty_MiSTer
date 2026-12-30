@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/image_tools.h"
 #include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "os/kernel_release.h"
@@ -25,6 +26,8 @@ struct SystemFacts {
     os::KernelRelease kernel_release{};
 
     FixedStr<24, StrFit::Clip> board{};
+
+    app::ImageTools tools{};
 };
 
 }

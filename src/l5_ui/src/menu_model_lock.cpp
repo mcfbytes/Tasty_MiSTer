@@ -74,7 +74,20 @@ void MenuModel::post_notice(
     TASTY_SEAT_BODY(MenuModel);
     if (text.empty())
         return;
+
+    if (notice_owed() && notice_->result && !gen.ahead_of(notice_->gen))
+        return;
     notice_ = HeldNotice{.text = std::string{text}, .hold = hold, .gen = gen, .over = over};
+}
+
+void MenuModel::post_result(std::string_view text, proto::BindGeneration gen) {
+    TASTY_SEAT_BODY(MenuModel);
+    notice_ = HeldNotice{
+        .text = std::string{text},
+        .gen = gen,
+        .over = cores::NoticeOver::Menu,
+        .result = true
+    };
 }
 
 bool MenuModel::keep_for_core_(

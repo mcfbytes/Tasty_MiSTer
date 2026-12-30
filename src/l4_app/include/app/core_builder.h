@@ -23,11 +23,16 @@
 #include "app/lw_lend_set.h"
 #include "app/lw_osd.h"
 #include "app/disk_words.h"
+#include "app/disk_lane_grant.h"
+#include "app/disk_lane_route.h"
+#include "app/ocram_disk.h"
 #include "app/lw_words.h"
 #include "app/stage_words.h"
 #include "app/ocram_host_enable.h"
 #include "app/ocram_lane_writer.h"
 #include "app/ocram_osd.h"
+#include "app/evt_pump.h"
+#include "app/ocram_evt.h"
 #include "app/ocram_sector.h"
 #include "app/lw_pad.h"
 #include "app/board_lw_reach.h"
@@ -43,6 +48,7 @@
 #include "app/park_receipt.h"
 #include "app/sector_grant.h"
 #include "app/sector_route.h"
+#include "app/session_routes.h"
 #include "app/stage_grant.h"
 #include "app/stage_route.h"
 #include "app/sys_grant.h"
@@ -60,6 +66,7 @@
 #include "hal/sys_directory.h"
 #include "hal/board_doorbell_source.h"
 #include "os/delay.h"
+#include "infra/error.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -107,6 +114,7 @@ public:
         proto::JoyTranslation translation = proto::JoyTranslation::None;
 
         proto::BindGeneration conf_gen{};
+        std::string_view home{};
     };
 
     struct SectorCells {
@@ -114,6 +122,13 @@ public:
         const SectorRouteCell& route;
         const SectorLeaseCell& lease;
         std::optional<xthread::WakeRef<SeatTag::Io>> wake{};
+    };
+
+    struct EvtCells {
+        EvtGrantCell& grant;
+        const EvtLeaseCell& lease;
+        std::optional<xthread::WakeRef<SeatTag::Io>> wake{};
+        infra::OptRef<EvtPump> pump{};
     };
 
     struct OsdCells {
@@ -139,16 +154,33 @@ public:
         const StageLeaseCell& lease;
     };
 
+    struct DiskCells {
+        DiskLaneGrantCell& grant;
+        const DiskLaneRouteCell& route;
+        const DiskLaneLeaseCell& lease;
+        std::optional<xthread::WakeRef<SeatTag::Io>> wake{};
+    };
+
     using SectorLend = LwBlockLend<LwSector, SectorCells>;
     using OsdLend = LwBlockLend<LwOsd, OsdCells>;
     using OcramOsdLend = LwBlockLend<OcramOsd, OsdCells>;
     using OcramSectorLend = LwBlockLend<OcramSector, SectorCells>;
+    using EvtLend = LwBlockLend<OcramEvt, EvtCells>;
     using SysLend = LwBlockLend<LwSys, SysCells>;
     using PadLend = LwBlockLend<LwPad, PadCells>;
     using StageLend = LwBlockLend<LwStage, StageCells>;
+    using OcramDiskLend = LwBlockLend<OcramDisk, DiskCells>;
 
-    using LwLends =
-        LwLendSet<SectorLend, OcramSectorLend, OsdLend, OcramOsdLend, SysLend, PadLend, StageLend>;
+    using LwLends = LwLendSet<
+        SectorLend,
+        OcramSectorLend,
+        EvtLend,
+        OsdLend,
+        OcramOsdLend,
+        SysLend,
+        PadLend,
+        StageLend,
+        OcramDiskLend>;
 
     struct Wiring {
         CoreBay& bay;
@@ -162,10 +194,12 @@ public:
         infra::OptRef<os::IDelay> ocram_delay{};
         infra::OptRef<IBoardReset> ocram_reset{};
         std::optional<SectorCells> sectors{};
+        std::optional<EvtCells> evts{};
         std::optional<OsdCells> osds{};
         std::optional<SysCells> sys{};
         std::optional<PadCells> pads{};
         std::optional<StageCells> stages{};
+        std::optional<DiskCells> disks{};
 
         infra::OptRef<ILwReach> lw_reach{};
     };
@@ -302,6 +336,16 @@ public:
 
     [[nodiscard]] const OcramSectorLend& ocram_sector() const noexcept {
         return lends_.get<OcramSectorLend>();
+    }
+
+    [[nodiscard]] EvtLend& evt() noexcept { return lends_.get<EvtLend>(); }
+
+    [[nodiscard]] const EvtLend& evt() const noexcept { return lends_.get<EvtLend>(); }
+
+    [[nodiscard]] OcramDiskLend& ocram_disk() noexcept { return lends_.get<OcramDiskLend>(); }
+
+    [[nodiscard]] const OcramDiskLend& ocram_disk() const noexcept {
+        return lends_.get<OcramDiskLend>();
     }
 
     [[nodiscard]] OcramHostEnable& ocram() noexcept { return ocram_; }
@@ -442,6 +486,16 @@ private:
 
     void grant_ocram_osd_(FabricGeneration fabric_gen, proto::BuildGeneration gen) noexcept;
 
+    void grant_ocram_disk_(
+        std::span<const proto::IrqBinding> irqs,
+        FabricGeneration fabric_gen,
+        proto::BuildGeneration gen
+    ) noexcept;
+
+    [[nodiscard]] bool disk_lane_refused_() noexcept;
+
+    [[nodiscard]] std::optional<Errc> missing_part_(const SessionRoutes& routes) const noexcept;
+
     void grant_ocram_lane_(
         std::span<const proto::IrqBinding> irqs,
         const proto::SelectUses& selects,
@@ -456,6 +510,8 @@ private:
 
     static void empty_slot_(BuiltCore& slot) noexcept;
     [[nodiscard]] bool captures_built_() const noexcept;
+
+    void grant_reply_ring_(FabricGeneration fabric_gen, proto::BuildGeneration gen) noexcept;
 
     void grant_ocram_sector_(
         std::span<const proto::IrqBinding> irqs,
@@ -494,6 +550,7 @@ private:
     std::array<std::optional<proto::DirEntryKind>, proto::kDirEntryKinds.size()> told_unserved_{};
 
     infra::OptRef<hal::IDoorbellSource> seam_{};
+    infra::OptRef<EvtPump> evt_pump_{};
 
     hal::BoardDoorbellSource uio_doorbells_{};
     BayReleasesCell::Reader released_{};
@@ -501,6 +558,7 @@ private:
     infra::IndexedArray<CoreBay::Lease, kCoreBaySlots, proto::CoreBaySlot> held_{};
     proto::BuildGeneration gen_{};
     bool claimed_ = false;
+    bool pad_arm_absent_ = false;
 
     LwLends lends_;
 

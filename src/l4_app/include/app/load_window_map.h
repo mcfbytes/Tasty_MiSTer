@@ -12,7 +12,7 @@ template <class Owner>
 class ILoadWindowMap {
 public:
     virtual ~ILoadWindowMap() = default;
-    [[nodiscard]] virtual Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) = 0;
+    [[nodiscard]] virtual Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) const = 0;
 
 protected:
     ILoadWindowMap() = default;

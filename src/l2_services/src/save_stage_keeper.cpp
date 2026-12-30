@@ -17,12 +17,14 @@
 #include "svc/blank_save.h"
 #include "svc/file.h"
 #include "svc/vfs.h"
+#include "no_space.h"
 
 namespace mister::svc {
 
-using proto::ErasedImage;
 using proto::FileSize;
+using proto::LoadProof;
 using proto::SaveBackup;
+using proto::SavePass;
 using proto::SaveStageSlot;
 using proto::StageState;
 
@@ -34,14 +36,6 @@ consteval std::array<SaveStageSlot, sizeof...(I)> slots_of(std::index_sequence<I
 }
 
 constexpr auto kSlots = slots_of(std::make_index_sequence<proto::kMaxStagedSaves.size()>{});
-
-bool errno_is(const Error& e, infra::Errno want) noexcept {
-    return e.code == Errc::os && e.os_errno() == want;
-}
-
-bool no_space(const Error& e) noexcept {
-    return errno_is(e, infra::Errno{ENOSPC}) || errno_is(e, infra::Errno{EDQUOT});
-}
 
 std::unexpected<Error> stale_key(infra::ErrorSite at) noexcept {
     return std::unexpected(Error{Errc::stale, at, 0});
@@ -259,11 +253,12 @@ Ex<void> SaveStageKeeper::demote(proto::StageKey key) {
                                                      : std::nullopt;
     finish_inline_();
     st->finish_load();
-    if (!st->present())
+
+    if (!st->present() || st->withheld())
         st->want_file();
     if (st->resident() && st->unsaved()) {
-
-        start_(key.slot, SaveBackup::None, ErasedImage::Replaces);
+        const bool proven = st->proof() == LoadProof::Proven;
+        start_(key.slot, proven ? SaveBackup::None : SaveBackup::SessionStart, SavePass::User);
         finish_inline_();
     }
     const bool landed = !st->unsaved();
@@ -372,20 +367,35 @@ void SaveStageKeeper::on(const proto::SaveStageOrder::Commit& c) noexcept {
         st->note_decline();
         return;
     }
+
     st->want_file();
     if (st->unsaved())
-        start_(c.key.slot, c.backup, c.erased);
+        start_(c.key.slot, c.backup, c.pass);
 }
 
 void SaveStageKeeper::on(const proto::SaveStageOrder::CommitAll& a) noexcept {
     TASTY_SEAT_BODY(SaveStageKeeper);
     sweep_ = a.seq;
     if (const auto first = next_unsaved_(std::nullopt)) {
-        start_(*first, SaveBackup::None, ErasedImage::KeepsFile);
+        start_(*first, SaveBackup::None, SavePass::Unasked);
         return;
     }
     summary_.commit_all_served = a.seq;
     sweep_.reset();
+}
+
+void SaveStageKeeper::on(const proto::SaveStageOrder::Doubt& d) noexcept {
+    TASTY_SEAT_BODY(SaveStageKeeper);
+    if (auto st = staged_(d.key)) {
+        st->doubt();
+        return;
+    }
+    summary_.orders_stale.add();
+}
+
+void SaveStageKeeper::on(const proto::SaveStageOrder::KeepCopies& k) noexcept {
+    TASTY_SEAT_BODY(SaveStageKeeper);
+    copies_ = std::min(k.count, proto::kSaveCopiesMax);
 }
 
 void SaveStageKeeper::misrouted(const proto::SaveStageOrder&) noexcept {
@@ -393,21 +403,34 @@ void SaveStageKeeper::misrouted(const proto::SaveStageOrder&) noexcept {
     summary_.orders_stale.add();
 }
 
-void SaveStageKeeper::start_(SaveStageSlot slot, SaveBackup backup, ErasedImage erased) noexcept {
+bool SaveStageKeeper::keeps_its_file_(StagedSave& st) noexcept {
+    if (!st.present())
+        return false;
+    if (st.holds_no_data()) {
+        summary_.erased_kept.add();
+        st.keep_file(job_->rev);
+    } else if (st.proof() != LoadProof::Proven) {
+        st.withhold(job_->rev);
+    } else {
+        return false;
+    }
+    end_job_();
+    return true;
+}
+
+void SaveStageKeeper::start_(SaveStageSlot slot, SaveBackup backup, SavePass pass) noexcept {
     StagedSave& st = pool_[slot];
     Job j{};
     j.slot = slot;
     j.rev = st.rev();
-    j.backup = backup;
+
+    if (backup == SaveBackup::SessionStart && !st.torn())
+        j.keep = copies_;
     j.size = st.extent();
     std::ranges::copy(st.image(), commit_buf_.begin());
     job_ = std::move(j);
-    if (erased == ErasedImage::KeepsFile && st.present() && st.holds_no_data()) {
-        summary_.erased_kept.add();
-        st.keep_file(job_->rev);
-        end_job_();
+    if (pass == SavePass::Unasked && keeps_its_file_(st))
         return;
-    }
     const std::optional<SlotPathText> temp = temp_beside(st.path());
     if (!temp) {
         fail_(st, Error{Errc::bad_format, ERR_SITE(), 0});
@@ -455,13 +478,11 @@ void SaveStageKeeper::step_job_() noexcept {
 }
 
 void SaveStageKeeper::after_compare_(Job& j) noexcept {
-    j.at = proto::kFileStart;
-    if (j.backup == SaveBackup::SessionStart && j.src) {
-        j.step = Step::Backup;
+    to_write_(j);
+    if (j.keep.none())
         return;
-    }
-    j.src.reset();
-    j.step = Step::Write;
+    j.copies.emplace(j.keep);
+    j.step = Step::Backup;
 }
 
 void SaveStageKeeper::step_compare_(Job& j, StagedSave& st) noexcept {
@@ -487,46 +508,32 @@ void SaveStageKeeper::step_compare_(Job& j, StagedSave& st) noexcept {
     }
 }
 
-void SaveStageKeeper::step_backup_(Job& j, StagedSave& st) noexcept {
-    if (!j.dst) {
-        SlotPathText bak{};
-        if (!bak.assign(st.path()) || !bak.append(kBackupSuffix))
-            return skip_backup_(j);
-        auto f = card_.open(bak.view(), OpenMode::Truncate);
-        if (!f)
-            return skip_backup_(j);
-        j.dst = std::move(*f);
-        j.at = proto::kFileStart;
-    }
-    const FileSize n = ((proto::kFileStart + j.card) - j.at).min(proto::kCommitChunkBytes);
-    if (!n.empty()) {
-        const std::span<std::byte> chunk = infra::affine::first(std::span(chunk_buf_), n);
-        if (!j.src->read_exact_at(j.at, chunk))
-            return skip_backup_(j);
-        if (!j.dst->write_all_at(j.at, chunk))
-            return skip_backup_(j);
-        if (!j.dst->flush())
-            return skip_backup_(j);
-        j.at += n;
-    }
-    if (j.at == proto::kFileStart + j.card)
-        to_write_(j);
-}
-
-void SaveStageKeeper::skip_backup_(Job& j) noexcept {
-    summary_.backups_skipped.add();
+void SaveStageKeeper::step_backup_(Job& j, const StagedSave& st) noexcept {
+    const SaveBackupJob::Desk desk{
+        .card = vfs_,
+        .save = st.path(),
+        .temp = j.temp.view(),
+        .chunk = std::span(chunk_buf_)
+    };
+    const SaveBackupJob::Outcome out = j.copies->step(desk, card_);
+    if (out == SaveBackupJob::Outcome::Working)
+        return;
+    if (out == SaveBackupJob::Outcome::Skipped)
+        summary_.backups_skipped.add();
     to_write_(j);
 }
 
 void SaveStageKeeper::to_write_(Job& j) noexcept {
     j.dst.reset();
     j.src.reset();
+    j.copies.reset();
     j.at = proto::kFileStart;
     j.step = Step::Write;
 }
 
 void SaveStageKeeper::write_refused_(Job& j, StagedSave& st, const Error& e) noexcept {
-    if (no_space(e) && st.present()) {
+
+    if (detail::no_space(e) && st.present()) {
         summary_.in_place_fallbacks.add();
         j.dst.reset();
         (void)card_.open(j.temp.view(), OpenMode::Truncate);
@@ -578,10 +585,13 @@ void SaveStageKeeper::step_in_place_(Job& j, StagedSave& st) noexcept {
             infra::affine::from(std::span<const std::byte>(commit_buf_), j.at),
             n
         );
-        if (auto w = j.dst->write_all_at(j.at, chunk); !w)
-            return fail_(st, w.error());
-        if (auto s = j.dst->flush(); !s)
-            return fail_(st, s.error());
+        auto done = j.dst->write_all_at(j.at, chunk);
+        if (done)
+            done = j.dst->flush();
+        if (!done) {
+            st.file_torn();
+            return fail_(st, done.error());
+        }
         j.at += n;
     }
     if (j.at == proto::kFileStart + j.size)
@@ -616,7 +626,7 @@ void SaveStageKeeper::end_job_() noexcept {
 
 void SaveStageKeeper::sweep_from_(std::optional<SaveStageSlot> after) noexcept {
     if (const auto next = next_unsaved_(after)) {
-        start_(*next, SaveBackup::None, ErasedImage::KeepsFile);
+        start_(*next, SaveBackup::None, SavePass::Unasked);
         return;
     }
     summary_.commit_all_served = *sweep_;
@@ -630,7 +640,7 @@ void SaveStageKeeper::finish_inline_() noexcept {
 
 void SaveStageKeeper::sweep_inline_() noexcept {
     for (auto s = next_unsaved_(std::nullopt); s; s = next_unsaved_(s)) {
-        start_(*s, SaveBackup::None, ErasedImage::KeepsFile);
+        start_(*s, SaveBackup::None, SavePass::Unasked);
         finish_inline_();
     }
 }

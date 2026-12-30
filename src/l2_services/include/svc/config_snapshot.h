@@ -13,10 +13,14 @@
 #include <type_traits>
 #include <utility>
 
+#include "hal/rate_method.h"
+#include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/percent.h"
 #include "infra/seat.h"
+#include "proto/autosave_policy.h"
 #include "proto/osd_rotation.h"
+#include "proto/save_stage_types.h"
 #include "svc/bootcore_delay.h"
 #include "svc/config/menu_confirm.h"
 #include "svc/config/setting_number.h"
@@ -25,6 +29,12 @@
 namespace mister::svc {
 
 inline constexpr std::uint8_t kAutosaveInfoDefaultSeconds = 3;
+
+inline constexpr std::uint8_t kAutosaveBackupsDefault = 3;
+static_assert(
+    proto::SaveCopyCount{kAutosaveBackupsDefault} == proto::kSaveCopiesDefault,
+    "the keeper starts from the same count as the INI"
+);
 
 struct ConfigValues {
     std::uint32_t keyrah_mode = 0;
@@ -154,6 +164,8 @@ struct ConfigValues {
     bool screenshot_info = true;
     bool remember_last_core = false;
     std::uint8_t dpad_threshold = 50;
+    std::uint8_t autosave_backups = kAutosaveBackupsDefault;
+    char vsync_adjust_method[16] = "auto";
 
     std::uint8_t alt_ini = 0;
     bool second_pass_ran = false;
@@ -648,6 +660,19 @@ public:
 
     [[nodiscard]] constexpr std::chrono::seconds autosave_info() const noexcept {
         return std::chrono::seconds{values_.autosave_info};
+    }
+
+    [[nodiscard]] hal::RateMethod vsync_adjust_method() const noexcept {
+        const std::string_view word = infra::text_until_nul(std::span{values_.vsync_adjust_method});
+        if (infra::ieq(word, "clock"))
+            return hal::RateMethod::Clock;
+        if (infra::ieq(word, "genlock"))
+            return hal::RateMethod::Genlock;
+        return hal::RateMethod::Auto;
+    }
+
+    [[nodiscard]] constexpr proto::SaveCopyCount autosave_backups() const noexcept {
+        return proto::SaveCopyCount{values_.autosave_backups};
     }
 
     [[nodiscard]] constexpr MenuConfirm menu_confirm() const noexcept {

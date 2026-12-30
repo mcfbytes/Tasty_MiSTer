@@ -17,6 +17,7 @@ struct BracketImage {
 };
 
 using BracketSource = std::variant<std::vector<std::uint8_t>, BracketImage>;
+static_assert(std::variant_size_v<BracketSource> == 2);
 
 struct SendBracket {
     proto::WideIoIndex index{};

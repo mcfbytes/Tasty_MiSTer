@@ -7,8 +7,10 @@
 #include <span>
 
 #include "hal/link_halves.h"
+#include "hal/ocram_disk_arg.h"
 #include "hal/ocram_info_arg.h"
 #include "hal/ocram_lane_arg.h"
+#include "hal/ocram_lane_tag.h"
 #include "hal/ocram_row_arg.h"
 #include "hal/ocram_rumble_arg.h"
 #include "hal/ocram_slot_arg.h"
@@ -28,6 +30,9 @@ public:
     enum class Kind : std::uint8_t {
         Row = 0x01,
         Frame = 0x10,
+        Dseg = 0x12,
+        Dskip = 0x13,
+        Dtake = 0x14,
         Status = 0x20,
         Request = 0x21,
         Reply = 0x22,
@@ -36,6 +41,8 @@ public:
         Info = 0x28,
         Upload = 0x29,
         Rumble = 0x2A,
+        Dreq = 0x2B,
+        Dwseg = 0x2C,
         LFrame = 0x30
     };
 
@@ -45,6 +52,8 @@ public:
 
     static constexpr Words kStatusWords{4};
     static constexpr Words kRumbleWords{1};
+
+    static constexpr Words kDreqWords{2};
 
     static constexpr Words kMostCaptured{1020};
 
@@ -129,6 +138,31 @@ public:
         return RecordHeader{Kind::Rumble, kArgField.set(0u, arg.field()), kRumbleWords};
     }
 
+    [[nodiscard]] static constexpr std::optional<RecordHeader> dseg(
+        DiskArg arg,
+        Words words
+    ) noexcept {
+        if (words == Words{})
+            return std::nullopt;
+        return RecordHeader{Kind::Dseg, kArgField.set(0u, arg.field()), words};
+    }
+
+    [[nodiscard]] static constexpr RecordHeader dskip(LaneTag tag) noexcept {
+        return RecordHeader{Kind::Dskip, kArgField.set(0u, DiskArg::of(tag).field()), Words{}};
+    }
+
+    [[nodiscard]] static constexpr RecordHeader dtake(LaneTag tag) noexcept {
+        return RecordHeader{Kind::Dtake, kArgField.set(0u, DiskArg::of(tag).field()), Words{}};
+    }
+
+    [[nodiscard]] static constexpr RecordHeader dreq(LaneTag tag) noexcept {
+        return RecordHeader{Kind::Dreq, kArgField.set(0u, DiskArg::of(tag).field()), kDreqWords};
+    }
+
+    [[nodiscard]] static constexpr RecordHeader dwseg(DiskArg arg, Words words) noexcept {
+        return RecordHeader{Kind::Dwseg, kArgField.set(0u, arg.field()), words};
+    }
+
     [[nodiscard]] static constexpr RecordHeader reply_to(RecordHeader asked) noexcept {
         return RecordHeader{Kind::Reply, asked.arg_, asked.len_};
     }
@@ -165,6 +199,36 @@ public:
         return RumbleArg::of_field(kArgField.get(arg_));
     }
 
+    [[nodiscard]] constexpr std::optional<LaneArg> reply_arg() const noexcept {
+        if (kind_ != Kind::Reply)
+            return std::nullopt;
+        return LaneArg::of_field(kArgField.get(arg_));
+    }
+
+    [[nodiscard]] constexpr std::optional<DiskArg> disk_arg() const noexcept {
+        switch (kind_) {
+            case Kind::Dseg:
+            case Kind::Dskip:
+            case Kind::Dtake:
+            case Kind::Dreq:
+            case Kind::Dwseg:
+                return DiskArg::of_field(kArgField.get(arg_));
+            case Kind::Row:
+            case Kind::Frame:
+            case Kind::Status:
+            case Kind::Request:
+            case Kind::Reply:
+            case Kind::Write:
+            case Kind::Bind:
+            case Kind::Info:
+            case Kind::Upload:
+            case Kind::Rumble:
+            case Kind::LFrame:
+                break;
+        }
+        return std::nullopt;
+    }
+
     [[nodiscard]] constexpr std::uint32_t word() const noexcept {
         return len_.under((static_cast<std::uint32_t>(kind_) << kKindShift) | arg_);
     }
@@ -188,7 +252,9 @@ private:
         Kind::Bind,
         Kind::Info,
         Kind::Upload,
-        Kind::Rumble
+        Kind::Rumble,
+        Kind::Dreq,
+        Kind::Dwseg
     };
 
     [[nodiscard]] static constexpr Words span_of(std::uint32_t word) noexcept {
@@ -201,6 +267,10 @@ private:
             if (static_cast<std::uint32_t>(k) == kind) {
                 if (k == Kind::Rumble && !RumbleArg::of_field(kArgField.get(word)))
                     break;
+                if ((k == Kind::Dreq || k == Kind::Dwseg)
+                    && !DiskArg::of_field(kArgField.get(word))) {
+                    break;
+                }
                 return RecordHeader{k, word & kArgField.word_mask(), span_of(word)};
             }
         }
@@ -269,8 +339,41 @@ static_assert(
     "a REPLY's header is {kind 0x22, the capture's {odd, tag 5, capture, sel 0}, its len}"
 );
 static_assert(
+    RecordHeader::reply_to(
+        RecordHeader::lframe(
+            LaneArg::of(LaneArg::Sel::Uio, true).capturing(LaneArg::Tag::of(5).value()),
+            Words{130}
+        )
+    )
+            .reply_arg()
+            .value()
+            .tag()
+        == LaneArg::Tag::of(5),
+    "a REPLY's argument is its capture's"
+);
+static_assert(
     RecordHeader::rumble(RumbleArg::of(5).value()).word() == 0x2A05'0001u,
     "RUMBLE's header is {kind 0x2A, pad, 1 word}"
+);
+static_assert(
+    RecordHeader::dreq(LaneTag::of(3).value()).word() == 0x2B03'0002u,
+    "DREQ's header is {kind 0x2B, tag, 2 words}"
+);
+static_assert(
+    RecordHeader::dwseg(DiskArg::of(LaneTag::of(3).value()).as_last(), Words{32}).word()
+        == 0x2C83'0020u,
+    "a final DWSEG's header is {kind 0x2C, {last, tag}, its words}"
+);
+static_assert(
+    RecordHeader::dseg(DiskArg::of(LaneTag::of(15).value()), Words{128}).value().word()
+        == 0x120F'0080u,
+    "DSEG's header is {kind 0x12, {last, tag}, its words}"
+);
+static_assert(!RecordHeader::dseg(DiskArg{}, Words{}).has_value(), "no empty DSEG");
+static_assert(
+    RecordHeader::dskip(LaneTag::of(3).value()).word() == 0x1303'0000u
+        && RecordHeader::dtake(LaneTag::of(3).value()).word() == 0x1403'0000u,
+    "DSKIP's and DTAKE's headers are {kind 0x13 or 0x14, tag, 0 words}"
 );
 
 }

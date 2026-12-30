@@ -223,7 +223,8 @@ Ex<std::unique_ptr<IDiskImage>> open_flux_image(
     std::unique_ptr<IFile> file,
     std::string_view path,
     proto::FileSize size,
-    bool writable
+    bool writable,
+    ConvertedImage converted
 ) {
     auto facts = ImageFacts::read(*file, path, size);
     if (!facts)
@@ -242,7 +243,12 @@ Ex<std::unique_ptr<IDiskImage>> open_flux_image(
             return copy;
         }
         case FluxAdmission::Convert:
-            return convert(drive, *facts, std::move(file), writable);
+            return convert(
+                drive,
+                *facts,
+                std::move(file),
+                writable && converted == ConvertedImage::WritesBack
+            );
     }
     return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
 }

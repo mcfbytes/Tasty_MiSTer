@@ -39,6 +39,8 @@ public:
     [[nodiscard]] virtual bool idle() const noexcept = 0;
     [[nodiscard]] virtual bool quiescent() const noexcept = 0;
 
+    [[nodiscard]] virtual bool may_stop() const noexcept = 0;
+
     [[nodiscard]] virtual infra::ParkTimeout poll_period() const noexcept = 0;
     virtual void on_pause() noexcept = 0;
     virtual void on_resume() noexcept = 0;

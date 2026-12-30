@@ -49,6 +49,8 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
     session_.reset();
     bound_seen_ = false;
     lost_ = false;
+    link_caps_ = {};
+    inherited_lane_ = false;
     if (!presence.present()) {
         say("GPI[26] reads 0: no OCRAM master in this bitstream (normal), no hello");
         return std::nullopt;
@@ -106,6 +108,17 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
         }
     }
 
+    if (!raised_
+        && fabric == FabricGeneration{}
+        && mapped_->page().c_hello().kind() != ocram::HelloState::Kind::Unknown
+        && mapped_->page().c_caps().disk_lane()) {
+        inherited_lane_ = true;
+        say("an earlier process's run of a disk lane core: not served, a core load ends it");
+        counts_.ocram_refusals.add();
+        publish_();
+        return std::nullopt;
+    }
+
     if (run_edge_ && !stop_proof_(kStopBound)) {
         say("the previous run's stop proof missed, no hello; latched");
         publish_();
@@ -123,6 +136,7 @@ std::optional<ocram::Nonce> OcramHostEnable::prepare(
 void OcramHostEnable::raised() noexcept {
     TASTY_SEAT_BODY(OcramHostEnable);
     run_edge_ = true;
+    raised_ = true;
     counts_.ocram_hellos.add();
     publish_();
 }
@@ -164,6 +178,7 @@ std::optional<OcramHostEnable::Session> OcramHostEnable::read_session() noexcept
     };
     if (!page.c_version().layout_1())
         return no_ring("C_VERSION is not layout 1.0");
+    link_caps_ = page.c_caps();
     Session got{.nonce = nonce_};
     const char* osd_why = osd_rings_(page, got);
     const char* sector_why = sector_rings_(page, got);
@@ -185,8 +200,15 @@ std::optional<OcramHostEnable::Session> OcramHostEnable::read_session() noexcept
                 why
             );
     }
-    if (!got.ring && !got.sector && !got.lane)
-        return no_ring("no OSD, SECTOR or download tier");
+
+    if (link_caps_.disk_lane() && !bind_disk_lane_(got)) {
+        counts_.ocram_refusals.add();
+        publish_();
+        return std::nullopt;
+    }
+    if (!got.ring && !got.sector && !got.lane && !got.disk) {
+        return no_ring("no OSD, SECTOR, download or disk tier");
+    }
     session_ = got;
     say("session up: the build carries the declared rings");
     counts_.ocram_sessions.add();
@@ -219,6 +241,8 @@ const char* OcramHostEnable::sector_rings_(const ocram::ControlPage& page, Sessi
         return "C_CAPS declares no SECTOR and EVT pair";
     }
     const std::optional<ocram::RingDesc> ring = page.c_ring(ocram::Ring::Sector);
+    if (ring && ring->kind() == ocram::RingDesc::Kind::Disk)
+        return "C_RING[4] is the disk lane's";
     if (!ring || ring->kind() != ocram::RingDesc::Kind::Sector)
         return "C_RING[4] malformed";
     const std::optional<ocram::RingDesc> evt = page.c_ring(ocram::Ring::Evt);
@@ -299,6 +323,100 @@ const char* OcramHostEnable::reply_ring_(const ocram::ControlPage& page, Session
         return "C_STATE faulted";
     got.replies = ring;
     return nullptr;
+}
+
+const char* OcramHostEnable::disk_rings_(
+    const ocram::ControlPage& page,
+    std::optional<DiskRings>& rings
+) noexcept {
+    const ocram::OcramCaps caps = page.c_caps();
+    if (!caps.ring(ocram::Ring::Sector) || !caps.ring(ocram::Ring::Evt)) {
+        return "C_CAPS declares no ring 4 and EVT pair";
+    }
+    const std::optional<ocram::RingDesc> disk = page.c_ring(ocram::Ring::Sector);
+    if (!disk || disk->kind() != ocram::RingDesc::Kind::Disk)
+        return "C_RING[4] is not the lane's";
+    const std::optional<ocram::RingDesc> evt = page.c_ring(ocram::Ring::Evt);
+    if (!evt || evt->kind() != ocram::RingDesc::Kind::Evt || !evt->line()) {
+        return "C_RING[3] is no EVT ring with a line";
+    }
+    if (page.faulted(ocram::Ring::Sector) || page.faulted(ocram::Ring::Evt)) {
+        return "C_STATE faulted";
+    }
+    rings = DiskRings{.ring = *disk, .evt = *evt};
+    return nullptr;
+}
+
+bool OcramHostEnable::bind_disk_lane_(Session& got) noexcept {
+    const ocram::ControlPage page = mapped_->page();
+    const auto none = [](const char* why) {
+        std::fprintf(stderr, "mister: OCRAM: no disk lane (%s)\n", why);
+    };
+    std::optional<DiskRings> rings{};
+    if (const char* why = disk_rings_(page, rings); why != nullptr) {
+        none(why);
+        return true;
+    }
+
+    if (page.c_bind().disk_lane()) {
+        none("C_BIND shows another run's bind");
+        return true;
+    }
+    page.store_h_sector(ocram::SectorAsk{}.with_disk_lane());
+    if (poll_disk_bind_(true, kDiskBindBound)) {
+        got.disk = rings;
+        say("disk lane bound");
+        return true;
+    }
+    none("no bind within kDiskBindBound");
+    return withdraw_disk_ask_();
+}
+
+bool OcramHostEnable::withdraw_disk_ask_() noexcept {
+    mapped_->page().store_h_sector(ocram::SectorAsk{});
+    delay_ref_().sleep_for(kDiskUnbindGap);
+    if (poll_disk_bind_(false, kDiskUnbindBound))
+        return true;
+    say("the disk lane kept its bind past kDiskUnbindBound");
+    return false;
+}
+
+bool OcramHostEnable::poll_disk_bind_(bool held, std::chrono::microseconds bound) noexcept {
+    const auto start = clock_.now();
+    for (;;) {
+        if (mapped_->page().c_bind().disk_lane() == held)
+            return true;
+        if (since_(start) >= bound)
+            return false;
+        delay_ref_().sleep_for(kPollGap);
+    }
+}
+
+bool OcramHostEnable::unbind_disk_lane() noexcept {
+    TASTY_SEAT_BODY(OcramHostEnable);
+    if (!disk_lane_bound())
+        return true;
+    const bool unbound = withdraw_disk_ask_();
+    session_->disk.reset();
+
+    if (!unbound) {
+        lost_ = true;
+        counts_.ocram_lost.add();
+    }
+    publish_();
+    return unbound;
+}
+
+std::optional<OcramHostEnable::DiskLends> OcramHostEnable::lend_disk_lane() const noexcept {
+    if (!mapped_ || !session_ || !session_->disk)
+        return std::nullopt;
+    const DiskLends lends{
+        .ring = mapped_->lend_ring(session_->disk->ring, session_->nonce),
+        .evt = mapped_->lend_ring(session_->disk->evt, session_->nonce)
+    };
+    if (!lends.ring.lent() || !lends.evt.lent())
+        return std::nullopt;
+    return lends;
 }
 
 bool OcramHostEnable::stop_after_drop() noexcept {
@@ -394,7 +512,11 @@ bool OcramHostEnable::session_lost() noexcept {
     const bool lane_stopped = session_->lane && page.faulted(ocram::Ring::Lane);
 
     const bool replies_stopped = session_->replies && page.faulted(ocram::Ring::Evt);
-    const bool stopped = lane_stopped || replies_stopped;
+
+    const bool disk_stopped = session_->disk
+        && (page.faulted(ocram::Ring::Evt) || page.faulted(ocram::Ring::Sector));
+    const bool disk_unbound = session_->disk && !page.c_bind().disk_lane();
+    const bool stopped = lane_stopped || replies_stopped || disk_stopped || disk_unbound;
 
     if (echo && !stopped && (bind || !bound_seen_))
         return false;
@@ -402,6 +524,8 @@ bool OcramHostEnable::session_lost() noexcept {
         say(!echo                 ? "the echo went away: session lost"
                 : lane_stopped    ? "ring 1 stopped on a fault: session lost"
                 : replies_stopped ? "the EVT ring stopped on a fault: session lost"
+                : disk_stopped    ? "a disk lane ring stopped on a fault: session lost"
+                : disk_unbound    ? "the disk lane's bind went away: session lost"
                                   : "the OSD ring's bind went away: session lost");
         lost_ = true;
         counts_.ocram_lost.add();
@@ -494,6 +618,8 @@ void OcramHostEnable::drop() noexcept {
     session_.reset();
     bound_seen_ = false;
     lost_ = false;
+    link_caps_ = {};
+    inherited_lane_ = false;
 }
 
 bool OcramHostEnable::stop_proof_(std::chrono::microseconds bound) noexcept {

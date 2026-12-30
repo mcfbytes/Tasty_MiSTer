@@ -7,9 +7,10 @@
 #include <optional>
 #include <span>
 
+#include "app/evt_pump.h"
+#include "app/evt_taker.h"
 #include "hal/ocram.h"
 #include "infra/seat.h"
-#include "infra/seat_owner_io.h"
 #include "proto/capture_tag.h"
 #include "proto/disk_act.h"
 #include "proto/link/capture_frame.h"
@@ -18,11 +19,13 @@
 
 namespace mister::app {
 
-class OcramReplyReader final : public proto::link::IReplySource {
+class OcramReplyReader final : public proto::link::IReplySource, private IEvtTaker {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    explicit OcramReplyReader(const hal::ocram::RingLend& evt) noexcept : lend_(evt) {}
+    OcramReplyReader(EvtPump& pump, const hal::ocram::RingLend& evt) noexcept
+        : pump_(pump),
+          lend_(evt) {}
 
     OcramReplyReader(const OcramReplyReader&) = delete;
     OcramReplyReader& operator=(const OcramReplyReader&) = delete;
@@ -39,21 +42,32 @@ public:
     }
 
 private:
-    using Reader = hal::ocram::RingReader<seat_owner::Io>;
-
     static constexpr hal::ocram::Words kMostReply = hal::ocram::Words::carrying(
         proto::DiskAct::max_capture_words()
     );
     static_assert(kMostReply <= hal::ocram::RecordHeader::kMostCaptured);
 
+    struct Wanted {
+        proto::link::CaptureFrame asked;
+        std::span<std::byte> into;
+    };
+
+    [[nodiscard]] EvtTake take_record(
+        const EvtRecord& rec,
+        const EvtReader& ring
+    ) noexcept override;
+
     [[nodiscard]] bool keep_(
-        const Reader::Record& rec,
-        const proto::link::CaptureFrame& asked,
-        std::span<std::byte> into
+        const EvtRecord& rec,
+        const EvtReader& ring,
+        const Wanted& wanted
     ) noexcept;
 
+    EvtPump& pump_;
     hal::ocram::RingLend lend_;
-    std::optional<Reader> evt_{};
+    std::optional<Wanted> wanted_{};
+    bool matched_ = false;
+    bool whole_ = false;
     proto::CaptureTag last_{};
     proto::link::CaptureTally tally_{};
     std::array<std::uint32_t, kMostReply.size()> reply_{};

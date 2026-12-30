@@ -31,6 +31,7 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
           w.edge_reset,
           w.router,
           w.clock,
+          w.wires.emit_cells_,
           app::input::PadRelayEnds{
               .input_rx = infra::OptRef<app::LinkRxChannel<SeatTag::Input>>{w.input_rx},
               .route = infra::OptRef<const app::PadRouteCell>{w.pad_route}
@@ -39,7 +40,8 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
       input_sample_{
           .decode = infra::OptRef<const app::input::InputDecode::CountsCell>{w.wires
                                                                                  .decode_counts_},
-          .emit = infra::OptRef<const app::input::InputEmit::CountsCell>{input_emit_.counts_cell()},
+          .emit = infra::OptRef<const app::input::InputEmit::CountsCell>{w.wires.emit_cells_
+                                                                             .counts},
           .gates = infra::OptRef<const app::input::InputGatesCell>{w.wires.gates_cell_}
       },
       lw_pad_(
@@ -47,7 +49,7 @@ InputBlock::InputBlock(const InputWiring& w) noexcept
               .grant = w.pad_grant,
               .route = w.pad_route,
               .lease = w.pad_lease,
-              .relay = input_emit_.relay_cell()
+              .relay = w.wires.emit_cells_.relay
           }
       ),
       input_build_{

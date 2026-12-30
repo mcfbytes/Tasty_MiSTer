@@ -32,7 +32,7 @@ inline constexpr std::chrono::milliseconds kProblemTimeout{5000};
 inline constexpr std::chrono::milliseconds kCheatTimeout{1500};
 inline constexpr std::chrono::milliseconds kCardTimeout{3000};
 
-inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::NicStartFailed) + 1;
+inline constexpr std::size_t kInfoCount = static_cast<std::size_t>(app::InfoId::NicChanged) + 1;
 
 inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
     {app::InfoId::None, "", kDefaultTimeout},
@@ -83,6 +83,9 @@ inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
      .text = "Cartridge not saved\nCheck the SD card",
      .timeout = kProblemTimeout,
      .outranks_load = true},
+    {app::InfoId::SaveNotRead,
+     "Your save did not load\nAuto-save is off: load again",
+     kProblemTimeout},
     {app::InfoId::CheatCodeInvalid, "Invalid cheat code!\nDisabling cheats.", kCheatTimeout},
     {app::InfoId::CheatEngineFailed, "Failed to initialize\ncheat engine!", kDefaultTimeout},
     {app::InfoId::NicUnproven,
@@ -93,6 +96,15 @@ inline constexpr std::array<InfoFact, kInfoCount> kInfoFacts{{
      kProblemTimeout},
     {app::InfoId::NicStartFailed,
      "Network card not started\nThe card could not be opened",
+     kProblemTimeout},
+    {app::InfoId::NicRomMissing,
+     "Network card not started\nAdd ethernet.rom to the\ncore's games folder",
+     kProblemTimeout},
+    {app::InfoId::NicRomBad,
+     "Network card not started\nethernet.rom is not valid",
+     kProblemTimeout},
+    {app::InfoId::NicChanged,
+     "Network setting changed\nReset the computer to apply",
      kProblemTimeout},
 }};
 
@@ -107,7 +119,7 @@ consteval bool info_facts_ascend() {
 static_assert(info_facts_ascend(), "kInfoFacts is ordered by InfoId");
 static_assert(kInfoFacts.front().id == app::InfoId::None, "kInfoFacts starts at InfoId::None");
 static_assert(
-    kInfoFacts.back().id == app::InfoId::NicStartFailed,
+    kInfoFacts.back().id == app::InfoId::NicChanged,
     "kInfoFacts ends at InfoId's last kind"
 );
 

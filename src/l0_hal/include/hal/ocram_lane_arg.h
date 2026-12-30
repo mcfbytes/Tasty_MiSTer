@@ -105,6 +105,10 @@ private:
         return RegField<std::uint32_t>::Value{v};
     }
 
+    [[nodiscard]] static constexpr LaneArg of_field(std::uint32_t field) noexcept {
+        return LaneArg{static_cast<std::uint8_t>(field)};
+    }
+
     std::uint8_t v = kSel.set(0, Field::Value{kFpgaSel});
 };
 

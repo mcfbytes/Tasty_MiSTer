@@ -3,13 +3,14 @@
 
 #include <cstdint>
 
-namespace mister::cores {
+namespace mister::proto {
 
 enum class WindowShape : std::uint8_t {
     Data,
     Frame,
     Blob,
     Rpc,
+    Command,
 };
 
 }

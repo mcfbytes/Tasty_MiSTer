@@ -181,7 +181,8 @@ inline constexpr SeatPolicyTable kSeatPolicyTable{{
      .policy = SchedPolicy::Other,
      .prio = 0,
      .stack_bytes = kNicStackBytes,
-     .spawn = SpawnKind::Create},
+     .spawn = SpawnKind::Create,
+     .ddr = DdrMapping::Owner},
     {.seat = SeatTag::Api,
      .policy = SchedPolicy::Other,
      .prio = 0,
@@ -366,7 +367,7 @@ constexpr bool rt_cpu_reserved(
     return true;
 }
 
-inline constexpr std::array kDdrMappingOwners{SeatTag::Pcm, SeatTag::Ui, SeatTag::Io};
+inline constexpr std::array kDdrMappingOwners{SeatTag::Pcm, SeatTag::Ui, SeatTag::Io, SeatTag::Nic};
 
 constexpr bool ddr_owners_are(
     const SeatPolicyTable& m,

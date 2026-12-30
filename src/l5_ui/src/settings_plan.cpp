@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app/audio_pump.h"
+#include "app/card_check.h"
 #include "app/front_end_image.h"
 #include "app/cmd_verb_sink.h"
 #include "app/hd/row_marks.h"
@@ -44,6 +45,7 @@
 #include "ui/script_launch.h"
 #include "ui/script_request.h"
 #include "ui/menu_lock.h"
+#include "ui/missing_tool.h"
 #include "ui/page_context.h"
 #include "ui/row_cx.h"
 #include "ui/settings/help_docs_row.h"
@@ -94,6 +96,8 @@ constexpr std::string_view kBootSwitchesHelp = "Set by files on the card. Read-o
 constexpr std::string_view kLockNowHelp = "Locks the menu until the unlock sequence is entered.";
 constexpr std::string_view
     kLinuxConsoleHelp = "A shell on the Linux console. Needs the console view (fb_terminal) on.";
+constexpr std::string_view kCheckStorageHelp = "Check the SD card for errors.";
+constexpr std::string_view kNoCheckTool = "No check tool";
 constexpr std::string_view kSdWord = "SD card";
 constexpr std::string_view kUsbWord = "USB drive";
 constexpr std::string_view kMoreLabel = "More settings";
@@ -429,6 +433,12 @@ void SettingsPlan::build_group_(const SettingQuery::ByGroup& q, PageCall& at) {
                 add_laid_(r, std::move(row));
             continue;
         }
+
+        if (r.kind == SettingLayoutRow::Kind::Key
+            && r.key == svc::SettingId::VsyncAdjustMethod
+            && at.ctx.settings
+            && !at.ctx.settings->rate_board())
+            continue;
         if (r.kind == SettingLayoutRow::Kind::Key
             && placement_of(r.key).tier != SettingTier::Everyday
             && placement_of(r.key).widget != SettingWidget::NoRow
@@ -476,6 +486,14 @@ void SettingsPlan::add_verb_(const SettingLayoutRow& r, PageCall& at) {
         case SettingVerb::StorageDevice:
             state_.asks_ = true;
             list_.add(std::make_unique<State::StorageDeviceRow>(r.label)).help = kStorageHelp;
+            break;
+        case SettingVerb::CheckStorage:
+            list_.add(std::make_unique<State::StorageCheckRow>(r.label)).help = app::checker_of(
+                                                                                    at.ctx.sys.tools
+                                                                                )
+                    == app::CardChecker::None
+                ? missing_tool_help(app::ImageTool::ExfatFsck)
+                : kCheckStorageHelp;
             break;
         case SettingVerb::ReloadCore:
             state_.asks_ = true;
@@ -529,7 +547,11 @@ void SettingsPlan::add_verb_(const SettingLayoutRow& r, PageCall& at) {
             list_.add(std::make_unique<SystemReportRow>(r.label));
             break;
         case SettingVerb::LinuxConsole:
-            list_.add(std::make_unique<State::NoteRow>(r)).help = kLinuxConsoleHelp;
+            list_.add(std::make_unique<State::NoteRow>(r)).help = at.ctx.sys.tools.has(
+                                                                      app::ImageTool::Agetty
+                                                                  )
+                ? kLinuxConsoleHelp
+                : missing_tool_help(app::ImageTool::Agetty);
             break;
         case SettingVerb::kCount:
             break;
@@ -1280,6 +1302,7 @@ Row SettingsState::NoteRow::describe(const SettingsState& s, const RowView& cx) 
         case SettingVerb::Scripts:
         case SettingVerb::Reboot:
         case SettingVerb::StorageDevice:
+        case SettingVerb::CheckStorage:
         case SettingVerb::ReloadCore:
         case SettingVerb::ReturnToMenu:
         case SettingVerb::HelpDocs:
@@ -1313,7 +1336,9 @@ bool SettingsState::can_lock_now_(const PageView& at) const noexcept {
 
 bool SettingsState::can_open_console_(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(SettingsState);
-    return at.ctx.session.console_view && at.ctx.launches.script.has_value();
+    return at.ctx.session.console_view
+        && at.ctx.launches.script.has_value()
+        && at.ctx.sys.tools.has(app::ImageTool::Agetty);
 }
 
 std::optional<app::StorageDevice> SettingsState::storage_next_(const PageView& at) const {
@@ -1333,6 +1358,29 @@ std::optional<app::StorageDevice> SettingsState::storage_other_(const PageView& 
     if (!at.ctx.sys.usb_mounted)
         return std::nullopt;
     return app::StorageDevice::Usb;
+}
+
+bool SettingsState::StorageCheckRow::shown(const SettingsState&, const RowView& cx) const {
+    TASTY_SEAT_BODY(StorageCheckRow);
+    return cx.at.ctx.session.front_end_live();
+}
+
+Row SettingsState::StorageCheckRow::describe(const SettingsState&, const RowView& cx) const {
+    TASTY_SEAT_BODY(StorageCheckRow);
+    Row r{};
+    r.kind = RowKind::Submenu;
+    (void)r.label.assign(label_);
+    r.enabled = app::checker_of(cx.at.ctx.sys.tools) != app::CardChecker::None;
+    if (!r.enabled)
+        (void)r.value.assign(kNoCheckTool);
+    return r;
+}
+
+Transition SettingsState::StorageCheckRow::select(SettingsState&, const RowCx& cx) {
+    TASTY_SEAT_BODY(StorageCheckRow);
+    if (app::checker_of(cx.at.ctx.sys.tools) == app::CardChecker::None)
+        return Transition{};
+    return Transition::push(PageId::StorageCheck);
 }
 
 bool SettingsState::StorageDeviceRow::shown(const SettingsState&, const RowView& cx) const {

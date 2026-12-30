@@ -233,7 +233,7 @@ private:
     Serves serves_ = Serves::InPlace;
 };
 
-using SaveSlotBackends = std::array<FileSlotBackend, proto::kAnnounceableSlots>;
+using SaveSlotBackends = std::array<FileSlotBackend, proto::kBlockSlots>;
 [[nodiscard]] SaveSlotBackends make_save_slot_backends(
     const Vfs& vfs,
     SaveStageKeeper& keeper,

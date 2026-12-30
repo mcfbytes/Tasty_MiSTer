@@ -28,11 +28,13 @@
 #include "app/cheat_apply.h"
 #include "app/encoder_roles.h"
 #include "app/tx_digest_cell.h"
+#include "proto/bit_field.h"
 #include "proto/image_bracket.h"
 #include "proto/osd_surface.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -42,6 +44,7 @@
 #include <vector>
 
 #include "app/link_session_parts.h"
+#include "app/slot_moves.h"
 #include "app/video_wire.h"
 #include "cores/cheat_engine.h"
 #include "cores/cd_diagnostics.h"
@@ -79,20 +82,31 @@ LinkBinder::Wiring binder_wiring(const LinkSessionParts& parts) noexcept {
     };
 }
 
-struct CoreEndRoutes {
+enum class KeptFor : std::uint8_t { Nothing, End, Restart };
+
+struct KeptOpRoutes {
     template <class A>
     static constexpr bool routed = std::is_same_v<A, proto::LinkOp::DropCore>
-        || std::is_same_v<A, proto::LinkOp::RebootNow>;
+        || std::is_same_v<A, proto::LinkOp::RebootNow>
+        || std::is_same_v<A, proto::LinkOp::WriteStatus>;
 };
 
-struct CoreEnd {
-    using Result = bool;
+struct KeptOp {
+    using Result = KeptFor;
 
-    bool on(const proto::LinkOp::DropCore&) const noexcept { return true; }
+    KeptFor on(const proto::LinkOp::DropCore&) const noexcept { return KeptFor::End; }
 
-    bool on(const proto::LinkOp::RebootNow& a) const noexcept { return a.quiesce; }
+    KeptFor on(const proto::LinkOp::RebootNow& a) const noexcept {
+        return a.quiesce ? KeptFor::End : KeptFor::Nothing;
+    }
 
-    bool misrouted(const proto::LinkOp&) const noexcept { return false; }
+    KeptFor on(const proto::LinkOp::WriteStatus& a) const noexcept {
+        const bool raises = a.field == proto::kResetField
+            && a.value == proto::FieldValue::flag(true);
+        return raises ? KeptFor::Restart : KeptFor::Nothing;
+    }
+
+    KeptFor misrouted(const proto::LinkOp&) const noexcept { return KeptFor::Nothing; }
 };
 
 }
@@ -119,21 +133,24 @@ LinkSession::LinkSession(
       mailbox_(parts.services.mailbox),
       disks_(parts.services.disks),
       saves_(parts.services.saves),
-      nvram_(parts.vfs, saves_, parts.log_lane),
+      nvram_(parts.vfs, parts.services.saves, parts.log_lane),
       window_jobs_(parts.services.window_jobs),
       link_inbox_(parts.link_inbox),
       ui_inbox_(parts.ui_inbox),
       input_inbox_(parts.input_inbox),
       link_rx_(parts.link_rx),
-      router_(parts.router),
-      out_{router_},
-      sampler_(samples, router_, static_cast<const proto::ISessionLive&>(*this), parts.pin_levels),
+      out_{parts.router},
+      sampler_(
+          samples,
+          parts.router,
+          static_cast<const proto::ISessionLive&>(*this),
+          parts.pin_levels
+      ),
       identity_record_cell_(parts.identity_record_cell),
       boot_(machine_, fenced_signals_),
       video_(parts.video),
-      rumble_players_(parts.rumble_players),
       osd_(parts.osd),
-      osd_mask_decoder_(router_, static_cast<const proto::IOsdFocus&>(*this)),
+      osd_mask_decoder_(parts.router, static_cast<const proto::IOsdFocus&>(*this)),
       osd_mask_cell_(parts.osd_mask_cell),
       identity_(parts.cells.identity),
       ops_(parts.board_ops),
@@ -147,7 +164,7 @@ LinkSession::LinkSession(
       fabric_cell_(parts.fabric_cell),
       switch_park_(parts.switch_park),
       session_level_(parts.session_level_cell),
-      session_(proto::link::CoreSession::detached(signals_, infra::OptRef{frames_})),
+      session_(proto::link::CoreSession::detached(signals, infra::OptRef{frames_})),
       uart_(parts.uart_handoffs),
       log_lane_(parts.log_lane.producer()),
       diag_(parts.diag_cell),
@@ -187,9 +204,9 @@ LinkSession::LinkSession(
       },
       slot_bindings_(
           SlotBindings::Wiring{
-              .clock = clock_,
-              .cheats = cheats_,
-              .link_rx = link_rx_,
+              .clock = parts.clock,
+              .cheats = parts.cheats,
+              .link_rx = parts.link_rx,
               .advise_site = kAdviseSite,
               .log_lane = parts.log_lane,
               .save_backends = parts.services.save_backends,
@@ -198,6 +215,7 @@ LinkSession::LinkSession(
               .disc_backend = parts.services.disc_backend,
               .prefetch = parts.services.prefetch,
               .storage_channel = parts.storage_channel,
+              .slot_desk = parts.slot_desk,
               .disk_activity = parts.disk_activity,
               .mount_status_cell = parts.mount_status_cell,
               .save_extent_cell = parts.save_extent_cell,
@@ -206,22 +224,20 @@ LinkSession::LinkSession(
       ),
       rows_(
           SessionRows::Wiring{
-              .signals = signals_,
-              .router = router_,
+              .signals = signals,
+              .router = parts.router,
               .live = static_cast<const proto::ISessionLive&>(*this),
               .session = session_,
-              .bindings = bindings_,
-              .binder = binder_,
               .slot_bindings = slot_bindings_,
-              .osd = osd_,
-              .rumble_players = rumble_players_,
+              .osd = parts.osd,
+              .rumble_players = parts.rumble_players,
               .status_cell = parts.status_cell,
               .status_snapshots = parts.status_snapshots,
               .wheel_players = parts.wheel_players
           }
       ),
       f12_mod_poll_(
-          router_,
+          parts.router,
           static_cast<const proto::ISessionLive&>(*this),
           rows_.poll_params(),
           proto::user_io::PollShape::F12ModPoll
@@ -231,7 +247,7 @@ LinkSession::LinkSession(
               .bay = parts.bay,
               .releases = parts.bay_releases,
               .advise_site = kAdviseSite,
-              .clock = clock_,
+              .clock = parts.clock,
               .log_lane = parts.log_lane,
               .storage_life = parts.services.storage_life,
               .mailbox = parts.services.mailbox,
@@ -239,13 +255,13 @@ LinkSession::LinkSession(
               .discs = parts.services.discs
           }
       ),
-      encoder_(osd_, parts.input_emitter),
+      encoder_(parts.osd, parts.input_emitter),
       held_(
           HeldTransfer::Wiring{
               .machine = machine_,
               .advise_site = kAdviseSite,
-              .cheats = cheats_,
-              .osd = osd_,
+              .cheats = parts.cheats,
+              .osd = parts.osd,
               .window_jobs = parts.services.window_jobs,
               .file_tx_level_cell = parts.file_tx_level_cell
           }
@@ -535,6 +551,9 @@ Delivered LinkSession::deliver(
                 core->status_changed();
         }
     }
+
+    if (slot_moves_for(kind) != SlotMoves::None)
+        settle_doors_();
     return Delivered{r, spent, edge};
 }
 
@@ -785,6 +804,10 @@ void LinkSession::bind_routes_(
     rows_.bind_block_poll(made && routes ? routes->block_poll() : proto::link::BlockPollRoute::Spi);
 
     held_.bind_downloads(made && routes ? routes->downloads : Carrier::Spi);
+
+    slot_bindings_.slots().bind_doors(
+        made && routes && routes->lane_blocks ? gen : proto::BuildGeneration{}
+    );
 }
 
 ILinkEncoder::Outcome LinkSession::on(
@@ -1232,6 +1255,7 @@ void LinkSession::drop_routes_() noexcept {
     rows_.bind_events_route(Carrier::Spi);
     rows_.bind_block_poll(proto::link::BlockPollRoute::Spi);
     held_.bind_downloads(Carrier::Spi);
+    slot_bindings_.slots().bind_doors(proto::BuildGeneration{});
 }
 
 void LinkSession::release_pads_() noexcept {
@@ -1282,6 +1306,7 @@ void LinkSession::reap_storage() noexcept {
     slot_bindings_.install_completions(tenancy_.core());
     tenancy_.settle_retire(CoreTenancy::RetireEnd::Round, tenancy_ctx());
     slot_bindings_.settle(tenancy_.core(), mount_ctx());
+    settle_doors_();
 }
 
 bool LinkSession::save_window_due() const noexcept {
@@ -1292,8 +1317,46 @@ bool LinkSession::save_window_due() const noexcept {
 
 bool LinkSession::keeps_first(const proto::LinkOp& op) noexcept {
     TASTY_SEAT_BODY(LinkSession);
-    CoreEnd end;
-    return infra::dispatch<CoreEndRoutes>(op, end) && begin_leaving_();
+    KeptOp kept;
+    bool held = false;
+    switch (infra::dispatch<KeptOpRoutes>(op, kept)) {
+        case KeptFor::End:
+            held = begin_leaving_();
+            break;
+        case KeptFor::Restart:
+            held = begin_restart_();
+            break;
+        case KeptFor::Nothing:
+            break;
+    }
+    if (held)
+        return true;
+    proto::link::BlockSlots& slots = slot_bindings_.slots();
+    return slots.doors_bound() && !slots.quiet(moved_slots(op, has_save_channel_()));
+}
+
+bool LinkSession::has_save_channel_() noexcept {
+    const infra::OptRef<cores::Core> current = tenancy_.core();
+    return current.has_value() && current->save_channel().has_value();
+}
+
+void LinkSession::settle_doors_() noexcept {
+    log_doors_();
+    if (reboot_.rebooting() || (held_.load_open() && has_save_channel_()))
+        return;
+    slot_bindings_.show_doors(tenancy_.core());
+}
+
+void LinkSession::log_doors_() noexcept {
+    const proto::link::BlockSlots& slots = slot_bindings_.slots();
+    if (const infra::Tally now = slots.door_expiries(); now != door_expiries_) {
+        door_expiries_ = now;
+        log_edge(LogRec::Refusal{Errc::timeout, ERR_SITE()});
+    }
+    if (const infra::Tally now = slots.open_door_moves(); now != open_door_moves_) {
+        open_door_moves_ = now;
+        log_edge(LogRec::Refusal{Errc::contract, ERR_SITE()});
+    }
 }
 
 bool LinkSession::begin_leaving_() noexcept {
@@ -1306,6 +1369,21 @@ bool LinkSession::begin_leaving_() noexcept {
     session_.abandon_configure(wire_);
     held_.cut_all(transfer_ctx());
     wire_.abandon();
+    leaving_.begin(clock());
+    return true;
+}
+
+bool LinkSession::begin_restart_() noexcept {
+    if (leaving_.done()) {
+        leaving_.clear();
+        return false;
+    }
+    if (!core_ready_ || loading_.starting())
+        return false;
+    if (leaving_.holding())
+        return true;
+    if (!disks_.order_restarting())
+        return false;
     leaving_.begin(clock());
     return true;
 }
@@ -1346,13 +1424,19 @@ void LinkSession::drop_image_window() noexcept {
     wire_.line().release(proto::link::LinkLine::Window::DiskImage);
 }
 
+bool LinkSession::doors_owe_() noexcept {
+    const bool owed = !slot_bindings_.slots().quiet(proto::BlockSlotMask::every());
+    log_doors_();
+    return owed;
+}
+
 bool LinkSession::settle_leaving_step() {
     TASTY_SEAT_BODY(LinkSession);
     if (!begin_leaving_())
-        return false;
+        return doors_owe_();
     settle_leaving_();
     if (!leaving_.holding())
-        return false;
+        return doors_owe_();
     settle_frames();
     if (service_image_())
         return true;

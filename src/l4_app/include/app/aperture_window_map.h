@@ -18,7 +18,7 @@ class ApertureWindowMap final : public ILoadWindowMap<Owner> {
 public:
     explicit ApertureWindowMap(const hal::ApertureNodeDecl& node) noexcept : node_(node) {}
 
-    [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) override;
+    [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) const override;
 
 private:
     hal::ApertureNodeDecl node_;

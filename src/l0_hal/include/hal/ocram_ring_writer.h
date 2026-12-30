@@ -60,7 +60,9 @@ public:
     [[nodiscard]] bool bound() const noexcept {
         if (!lend_.lent())
             return false;
-        return BindSet::of(read(control::kCBind)).ring(lend_.desc().ring());
+        const BindSet binds = BindSet::of(read(control::kCBind));
+        return lend_.desc().kind() == RingDesc::Kind::Disk ? binds.disk_lane()
+                                                           : binds.ring(lend_.desc().ring());
     }
 
     [[nodiscard]] bool live() const noexcept { return echoed() && bound(); }
@@ -134,6 +136,7 @@ public:
             at += Words{1};
         }
         head_ = at;
+        detail::regs_fence();
         write(index_word_(control::kHIdx), head_.register_word());
         return true;
     }
@@ -154,7 +157,9 @@ private:
     }
 
     [[nodiscard]] bool holds_sector_() const noexcept {
-        return lend_.lent() && lend_.desc().ring() == Ring::Sector;
+        return lend_.lent()
+            && lend_.desc().ring() == Ring::Sector
+            && lend_.desc().kind() == RingDesc::Kind::Sector;
     }
 
     [[nodiscard]] infra::ByteOffset index_word_(infra::ByteOffset base) const noexcept {

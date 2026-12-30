@@ -31,6 +31,7 @@ SettingsPort::SettingsPort(const Wiring& w)
     : config_cell_(w.config),
       view_cell_(w.view),
       asks_(w.asks),
+      rate_cell_(w.rate),
       trial_(w.asks),
       rescue_(w.asks),
       config_(std::make_unique<svc::ConfigSnapshot>()),
@@ -48,6 +49,10 @@ SettingsPort::Moved SettingsPort::pump(Time now) noexcept {
     }
     if (view_reader_.take_if_changed(view_cell_, *view_scratch_)) {
         *view_ = *view_scratch_;
+        moved.any = true;
+    }
+    if (rate_cell_ && rate_reader_.take_if_changed(*rate_cell_, rate_)) {
+        trial_.genlock_offered(rate_.offered);
         moved.any = true;
     }
 
@@ -88,6 +93,8 @@ bool SettingsPort::take_unsent_notice() noexcept {
 bool SettingsPort::pending(Time now) const noexcept {
     TASTY_SEAT_BODY(SettingsPort);
     if (config_reader_.unread(config_cell_) || view_reader_.unread(view_cell_))
+        return true;
+    if (rate_cell_ && rate_reader_.unread(*rate_cell_))
         return true;
     if (trial_.due(now))
         return true;

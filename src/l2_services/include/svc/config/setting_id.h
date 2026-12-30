@@ -142,6 +142,8 @@ enum class SettingId : std::uint8_t {
     ScreenshotInfo,
     RememberLastCore,
     DpadThreshold,
+    AutosaveBackups,
+    VsyncAdjustMethod,
     kCount,
 };
 

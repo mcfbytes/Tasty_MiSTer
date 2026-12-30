@@ -41,7 +41,7 @@ public:
         const StageGrantCell& grant;
         StageRouteCell& route;
         StageLeaseCell& lease;
-        ILoadWindowMap<seat_owner::Main>& map;
+        const ILoadWindowMap<seat_owner::Main>& map;
         hal::FpgaAperture aperture;
         infra::OptRef<Port> doorbell{};
         infra::OptRef<Port> done{};

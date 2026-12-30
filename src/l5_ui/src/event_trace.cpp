@@ -56,6 +56,7 @@ constexpr auto kRequestNames = std::to_array<RequestName>({
     {app::UiRequest::Kind::SetNicLink, "SetNicLink"},
     {app::UiRequest::Kind::SetUart, "SetUart"},
     {app::UiRequest::Kind::MglOptions, "MglOptions"},
+    {app::UiRequest::Kind::CheckStorage, "CheckStorage"},
 });
 static_assert(
     infra::rows_are_ordinal(kRequestNames),

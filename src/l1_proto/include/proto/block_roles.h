@@ -2,6 +2,7 @@
 #pragma once
 
 #include "proto/block_backing.h"
+#include "proto/slot_serving.h"
 
 namespace mister::proto {
 

@@ -83,8 +83,8 @@ public:
         SaveStateFactsCell& facts;
         cores::SaveCopyCell& copy;
         const svc::Vfs& vfs;
-        ILoadWindowMap<seat_owner::Io>& map;
-        ILoadWindowMap<seat_owner::Ui>& ui_map;
+        const ILoadWindowMap<seat_owner::Io>& map;
+        const ILoadWindowMap<seat_owner::Ui>& ui_map;
         hal::FpgaAperture aperture;
         const os::IClock& clock;
         xthread::WakeRef<SeatTag::Io> io_wake;
@@ -134,7 +134,7 @@ private:
         TASTY_SEAT_RESIDENT(Io);
 
     public:
-        explicit IoSlotMap(ILoadWindowMap<seat_owner::Io>& map) noexcept : map_(map) {}
+        explicit IoSlotMap(const ILoadWindowMap<seat_owner::Io>& map) noexcept : map_(map) {}
 
         [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) override {
             TASTY_SEAT_BODY(IoSlotMap);
@@ -142,14 +142,14 @@ private:
         }
 
     private:
-        ILoadWindowMap<seat_owner::Io>& map_;
+        const ILoadWindowMap<seat_owner::Io>& map_;
     };
 
     class UiSlotMap final : public proto::link::SaveStateEngine::ISlotMap {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit UiSlotMap(ILoadWindowMap<seat_owner::Ui>& map) noexcept : map_(map) {}
+        explicit UiSlotMap(const ILoadWindowMap<seat_owner::Ui>& map) noexcept : map_(map) {}
 
         [[nodiscard]] Ex<hal::FpgaMemory> map(const hal::ApertureRegion& r) override {
             TASTY_SEAT_BODY(UiSlotMap);
@@ -157,7 +157,7 @@ private:
         }
 
     private:
-        ILoadWindowMap<seat_owner::Ui>& map_;
+        const ILoadWindowMap<seat_owner::Ui>& map_;
     };
 
     class CopyNotice final : public proto::link::SaveStateEngine::ISaveToast {

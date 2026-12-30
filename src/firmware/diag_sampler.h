@@ -24,6 +24,7 @@
 #include "app/doorbell_cell.h"
 #include "app/event.h"
 #include "app/diag_counters.h"
+#include "app/disk_lane_route.h"
 #include "app/ladder_cell.h"
 #include "app/fallback_counts.h"
 #include "app/core_builder.h"
@@ -140,6 +141,7 @@ public:
         infra::OptRef<app::MainLogLane> main_log{};
         CarSources carriers{};
         CdSources cd_drives{};
+        infra::OptRef<const app::DiskLaneRouteCell> disk_route{};
     };
 
     struct Sources {

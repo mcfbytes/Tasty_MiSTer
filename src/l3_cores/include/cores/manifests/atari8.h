@@ -94,7 +94,10 @@ inline constexpr CoreProfile kAtari800{
     .host_bits = kAtari800HostBits,
     .undeclared_start_mount = StartMount::Unmodelled,
     .undeclared_role = SlotRole::Servant,
-    .host = {.unload_rows = kAtari800Bays, .boot_image_rows = kAtari800BootImages},
+    .host =
+        {.unload_rows = kAtari800Bays,
+         .boot_image_rows = kAtari800BootImages,
+         .save_row = proto::StatusBit{70}},
 
     .grants = {Grant::Mailbox},
 };

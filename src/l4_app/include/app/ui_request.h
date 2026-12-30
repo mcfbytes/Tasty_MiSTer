@@ -7,6 +7,7 @@
 #include <tuple>
 #include <type_traits>
 
+#include "app/card_check.h"
 #include "app/core_scope.h"
 #include "app/core_name.h"
 #include "app/mgl_options.h"
@@ -83,6 +84,7 @@ struct UiRequest {
         SetNicLink,
         SetUart,
         MglOptions,
+        CheckStorage,
         kCount,
     };
 
@@ -277,6 +279,13 @@ struct UiRequest {
         MglFolder folder{};
     };
 
+    struct CheckStorage {
+        static constexpr Kind kKind = Kind::CheckStorage;
+        CardCheckStep step = CardCheckStep::Status;
+        CardChecker checker = CardChecker::None;
+        std::byte pad_[2]{};
+    };
+
     using Alternatives = std::tuple<
         LoadCore,
         SaveConfig,
@@ -305,7 +314,8 @@ struct UiRequest {
         StopScript,
         SetNicLink,
         SetUart,
-        MglOptions>;
+        MglOptions,
+        CheckStorage>;
 
     Kind kind = Kind::LoadCore;
     std::byte pad_[3]{};

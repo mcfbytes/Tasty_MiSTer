@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "app/content_request.h"
@@ -99,7 +100,7 @@ public:
         const svc::Vfs& vfs;
         const svc::MountRefusalCell& refusals;
         const os::IClock& clock;
-        ILoadWindowMap<seat_owner::Main>& window_map;
+        const ILoadWindowMap<seat_owner::Main>& window_map;
         hal::FpgaAperture aperture;
     };
 
@@ -180,6 +181,8 @@ private:
         std::string_view path
     );
     void arm_boot_image_(const NegotiatedCore& core, const MountAsk& ask);
+
+    [[nodiscard]] std::string default_image_(const NegotiatedCore& core, std::string_view exts);
     [[nodiscard]] bool start_mounts_live_() const noexcept;
     void finish_save_mount_(const Lends& to, bool ok, bool quiet = false);
 
@@ -243,7 +246,7 @@ private:
     const svc::MountRefusalCell& refusals_;
     svc::MountRefusalCell::Reader refusal_reader_{};
     const os::IClock& clock_;
-    ILoadWindowMap<seat_owner::Main>& window_map_;
+    const ILoadWindowMap<seat_owner::Main>& window_map_;
     hal::FpgaAperture aperture_{};
     Tally tally_{};
 
@@ -310,7 +313,7 @@ private:
         bool opened = false;
     };
 
-    infra::IndexedArray<SlotImage, proto::kAnnounceableSlots, proto::SlotIndex> mounted_{};
+    infra::IndexedArray<SlotImage, proto::kBlockSlots, proto::SlotIndex> mounted_{};
 
     proto::BlockSlotMask announced_{};
 

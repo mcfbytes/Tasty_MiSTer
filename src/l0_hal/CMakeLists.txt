@@ -67,9 +67,11 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
   hal/scanout_ask.h
   hal/scanout_mode.h
   hal/ocram_control_page.h
+  hal/ocram_disk_arg.h
   hal/ocram_hello_state.h
   hal/ocram_lane_arg.h
   hal/ocram_lane_shape.h
+  hal/ocram_lane_tag.h
   hal/ocram_lframe_stage.h
   hal/ocram_nonce.h
   hal/ocram_platform.h
@@ -179,6 +181,7 @@ tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADE
   hal/pixel_clock_reach.h
   hal/pixel_pll.h
   hal/pixel_pll_plan.h
+  hal/rate_method.h
   hal/scanrate_clocks.h
   hal/pll_block.h
   hal/pll_payload.h

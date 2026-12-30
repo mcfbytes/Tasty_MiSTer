@@ -41,6 +41,10 @@ public:
     TrialSession(const TrialSession&) = delete;
     TrialSession& operator=(const TrialSession&) = delete;
 
+    void genlock_offered(bool offered) noexcept { genlock_ = offered; }
+
+    [[nodiscard]] bool waits_for_lock() const noexcept { return countdown_ > kCountdown; }
+
     [[nodiscard]] bool begin(const svc::IniEdit& edit, Time now) noexcept;
 
     [[nodiscard]] bool keep() noexcept;
@@ -74,6 +78,8 @@ private:
 
     infra::OptRef<app::UiRequestRing> asks_;
     svc::IniEdit edit_{};
+    bool genlock_ = false;
+    std::chrono::seconds countdown_ = kCountdown;
     Phase phase_ = Phase::Idle;
     proto::CorrelationTag asked_{};
     proto::CorrelationTag ended_{};

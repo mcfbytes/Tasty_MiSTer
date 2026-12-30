@@ -30,7 +30,7 @@ inline constexpr PhysRegion kVideoFb{os::PhysAddr{0x2200'0000u}, 0x0080'0000u, "
 
 inline constexpr PhysRegion kScalerOut{os::PhysAddr{0x2000'0000u}, 0x0060'0000u, "scaler-out"};
 
-inline constexpr PhysRegion kNicMailbox{os::PhysAddr{0x1FF0'0000u}, 0x0001'0000u, "nic-mailbox"};
+inline constexpr PhysRegion kNicMailbox{os::PhysAddr{0x1FF0'0000u}, 0x0002'1000u, "nic-mailbox"};
 
 struct CatalogRow {
     RegionId id;

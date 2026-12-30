@@ -82,6 +82,8 @@ struct VfsTestAccess {
         refuse_io(overlay_(v), composed_(v, path), verb, err, grace);
     }
 
+    static void lift_refusals(Vfs& v) { overlay_(v).refusals_.clear(); }
+
     static void open_as_root(Vfs& v) { overlay_(v).as_root_ = true; }
 
     [[nodiscard]] static DurabilityLog durability_log(const Vfs& v) noexcept {

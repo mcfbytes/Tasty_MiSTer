@@ -187,6 +187,8 @@ inline constexpr std::array<SettingPlacement, svc::kSettingCount> kSettingPlacem
     {.id = K::ScreenshotInfo, .tier = T::More, .widget = Wd::Toggle},
     {.id = K::RememberLastCore, .tier = T::More, .widget = Wd::Toggle},
     {.id = K::DpadThreshold, .tier = T::More, .widget = Wd::Stepper},
+    {.id = K::AutosaveBackups, .tier = T::More, .widget = Wd::Stepper},
+    {.id = K::VsyncAdjustMethod, .tier = T::Everyday, .widget = Wd::Choice},
 }};
 }
 

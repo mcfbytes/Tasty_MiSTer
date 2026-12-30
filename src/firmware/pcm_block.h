@@ -33,7 +33,6 @@ public:
     struct Parts {
         app::pcm::PcmRingFeeder& feeder;
         app::pcm::MailboxRelay& mailbox;
-        app::pcm::CompanionHost& host;
     };
 
     PcmBlock(const BootParts& plat, Ground& ground, PcmWires& wires) noexcept;

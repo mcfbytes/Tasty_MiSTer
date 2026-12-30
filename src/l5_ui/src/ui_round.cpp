@@ -221,19 +221,21 @@ bool UiRound::post_servant_(const app::ServantNoticeRecord& record, infra::Tally
     if (record.count == told)
         return false;
     told = record.count;
-    std::string_view text{};
+    constexpr std::string_view kCartSaved = "Cart image saved.";
     switch (record.notice) {
         case cores::ServantNotice::None:
-            return false;
+            break;
         case cores::ServantNotice::WriteError:
-            text = "Write error";
-            break;
+            model_.post_result("Write error", model_.conf_gen());
+            return true;
         case cores::ServantNotice::CartSaved:
-            text = "Cart image saved.";
-            break;
+            model_.post_notice(kCartSaved, cores::NoticeHold::Info, model_.conf_gen());
+            return true;
+        case cores::ServantNotice::CartSaveAnswered:
+            model_.post_result(kCartSaved, model_.conf_gen());
+            return true;
     }
-    model_.post_notice(text, cores::NoticeHold::Info, model_.conf_gen());
-    return true;
+    return false;
 }
 
 void UiRound::list_nic_refusal_() {

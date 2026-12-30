@@ -360,7 +360,7 @@ void FileTxPieces::off_link_progress_(OwnerIo& io) noexcept {
     const cores::Progress now = cores::Progress::of_bytes(
         {.done = sent_ - proto::kFileStart, .total = total_}
     );
-    if (now.done == bar_.done)
+    if (now.same_notch(bar_))
         return;
     bar_ = now;
     io.events.push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});

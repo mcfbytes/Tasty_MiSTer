@@ -183,6 +183,8 @@ inline constexpr Option kExtSchema[] = {
     {"SCREENSHOT_INFO", OptionType::U8, OptionShape::Int{0, 1, 1}, 0, false},
     {"REMEMBER_LAST_CORE", OptionType::U8, OptionShape::Int{0, 1, 0}, 0, false},
     {"DPAD_THRESHOLD", OptionType::U8, OptionShape::Int{5, 95, 50}, 0, false},
+    {"AUTOSAVE_BACKUPS", OptionType::U8, OptionShape::Int{0, 9, 3}, 0, false},
+    {"VSYNC_ADJUST_METHOD", OptionType::Str, OptionShape::Str{15}, 16, false},
 };
 
 [[nodiscard]] constexpr const Option& option_at(RowId id) noexcept {
@@ -471,6 +473,10 @@ template <class Values>
             return Ref{&v.remember_last_core};
         case SettingId::DpadThreshold:
             return Ref{&v.dpad_threshold};
+        case SettingId::AutosaveBackups:
+            return Ref{&v.autosave_backups};
+        case SettingId::VsyncAdjustMethod:
+            return Ref{Text{v.vsync_adjust_method}};
         case SettingId::kCount:
             break;
     }

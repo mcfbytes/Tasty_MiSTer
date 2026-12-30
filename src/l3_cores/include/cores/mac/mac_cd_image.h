@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "cores/mac/mac_cd_toc.h"
 #include "cores/mac/mcda_toc.h"
 #include "cores/mount_reads.h"
 #include "infra/error.h"
@@ -30,9 +31,14 @@ class MacCdImage final : public svc::IStorageBackend {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    MacCdImage(const svc::Vfs& vfs, infra::OptRef<MountReadsCell> reads) noexcept
+    MacCdImage(
+        const svc::Vfs& vfs,
+        infra::OptRef<MountReadsCell> reads,
+        McdaVersion block = McdaVersion::V1
+    ) noexcept
         : vfs_(vfs),
-          reads_cell_(reads) {}
+          reads_cell_(reads),
+          block_(block) {}
 
     MacCdImage(const MacCdImage&) = delete;
     MacCdImage& operator=(const MacCdImage&) = delete;
@@ -61,6 +67,14 @@ public:
         const svc::BlockCtl::StorageOrder& order
     ) override;
     void release(proto::SlotIndex slot) noexcept override;
+
+    [[nodiscard]] infra::OptRef<const MacCdToc> tracks() const noexcept {
+        return tracks_ ? infra::OptRef<const MacCdToc>{*tracks_} : infra::OptRef<const MacCdToc>{};
+    }
+
+    [[nodiscard]] proto::BlockCount sectors() const noexcept { return sectors_; }
+
+    void read_frame(proto::Lba frame, std::span<std::byte, svc::disc::kRawFrameBytes> dst);
 
     [[nodiscard]] proto::MediaAccess media_access() const noexcept override;
 
@@ -93,6 +107,7 @@ private:
     const svc::Vfs& vfs_;
     infra::OptRef<MountReadsCell> reads_cell_;
     MountReads reads_{};
+    const McdaVersion block_;
 
     Served served_ = Served::Nothing;
     proto::MediaAccess flat_access_ = proto::MediaAccess::ReadWrite;
@@ -102,6 +117,7 @@ private:
     svc::disc::DiscHolder disc_;
 
     std::array<std::byte, kMcdaTocBytes> toc_block_{};
+    std::optional<MacCdToc> tracks_;
     std::optional<svc::disc::Track> data_track_;
     proto::BlockCount sectors_{};
     std::array<std::byte, svc::disc::kRawFrameBytes> scratch_{};

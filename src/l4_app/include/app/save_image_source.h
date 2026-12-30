@@ -22,7 +22,7 @@ class SaveImageSource final : public proto::IImageSource {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    static constexpr unsigned kSlots = proto::kAnnounceableSlots;
+    static constexpr unsigned kSlots = proto::kBlockSlots;
 
     [[nodiscard]] static constexpr bool holds(proto::SlotIndex slot) noexcept {
         return slot.below<kSlots>();

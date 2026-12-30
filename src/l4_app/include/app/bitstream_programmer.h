@@ -105,6 +105,10 @@ public:
     void blank_scanout() noexcept;
     void restore_scanout(hal::AfterBlack after) noexcept;
 
+    void serve_rate(hal::RateMethod method) noexcept;
+    [[nodiscard]] std::optional<os::Deadline> rate_due() const noexcept;
+    [[nodiscard]] bool rate_offered() const noexcept;
+
     [[nodiscard]] bool programmed() const;
 
 private:

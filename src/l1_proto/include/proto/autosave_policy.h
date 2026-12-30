@@ -3,7 +3,6 @@
 
 #include <chrono>
 
-#include "proto/block_geometry.h"
 #include "proto/save_stage_types.h"
 #include "proto/types.h"
 
@@ -30,6 +29,11 @@ inline constexpr FileSize kStagedSaveMaxBytes{1024 * 1024};
 inline constexpr FileSize kStageFirstReserve{64 * 1024};
 inline constexpr SaveStageSlotCount kMaxStagedSaves{14};
 inline constexpr FileSize kCommitChunkBytes{64 * 1024};
+
+inline constexpr FileSize kWeighChunkBytes{32 * 1024};
+
+inline constexpr SaveCopyCount kSaveCopiesDefault{3};
+inline constexpr SaveCopyCount kSaveCopiesMax{9};
 inline constexpr std::chrono::milliseconds kSavePauseDrain{500};
 inline constexpr std::chrono::seconds kSaveFailedToast{4};
 
@@ -45,7 +49,8 @@ static_assert(kProbeAnswerWindow + kSavePassQuiet + kSaveSettlePeriod < kProbeWi
 static_assert(kProbeWindowMax <= kAutosaveProbePeriod);
 static_assert(kChannelPassMax > kProbeWindowMax);
 static_assert(kAutosaveMaxDeferral >= 2 * kAutosaveProbePeriod);
-static_assert(kMaxStagedSaves == SaveStageSlotCount{2 * kAnnounceableSlots});
+static_assert(kWeighChunkBytes + kWeighChunkBytes <= kCommitChunkBytes);
+static_assert(kSaveCopiesDefault <= kSaveCopiesMax);
 static_assert(kStageFirstReserve.within(kCommitChunkBytes, kStagedSaveMaxBytes));
 
 }

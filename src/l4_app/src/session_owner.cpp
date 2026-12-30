@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -109,10 +110,12 @@ namespace {
         .ocram_delay = link.board.ocram_delay,
         .ocram_reset = link.board.ops.reset,
         .sectors = link.factory.sectors,
+        .evts = link.factory.evts,
         .osds = link.factory.osds,
         .sys = link.factory.sys,
         .pads = link.factory.pads,
         .stages = stages,
+        .disks = link.factory.disks,
         .lw_reach = link.board.lw_reach
     };
     return link.factory.doorbell_source
@@ -185,12 +188,14 @@ SessionOwner::Link OwnerBorrows::link() const noexcept {
              .config_value_cell = config_value_cell,
              .share_grant = share_grant,
              .nic = nic,
+             .nic_setup = nic_setup,
              .log_lane = log_lane,
              .companion_binds = companion_binds,
              .servant_settled = servant_settled,
              .save_owners = save_owners,
              .services_view = services_view,
              .host_paths = host_paths,
+             .card_check = card_check,
              .slot_occupancy = slot_occupancy,
              .bootcore = bootcore,
              .display_id = display_id,
@@ -205,9 +210,11 @@ SessionOwner::Link OwnerBorrows::link() const noexcept {
             .core_terms = core_terms,
             .doorbell_source = doorbell_source,
             .sectors = sectors,
+            .evts = evts,
             .osds = osds,
             .sys = sys,
-            .pads = pads
+            .pads = pads,
+            .disks = disks
         }
     };
 }
@@ -228,16 +235,16 @@ static_assert(
 );
 
 SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
-    : park_(park),
-      pauses_(link.crossings.pauses),
+    : pauses_(link.crossings.pauses),
       rx_(link.crossings.rx),
       cells_(link.crossings.cells),
       io_(OwnerIo::Ends{
           .inbox = link.crossings.inbox,
           .events = link.crossings.owner_events,
-          .counts = cells_.counts,
-          .windows = cells_.windows,
-          .doorbells = link.crossings.main_doorbells
+          .counts = link.crossings.cells.counts,
+          .windows = link.crossings.cells.windows,
+          .doorbells = link.crossings.main_doorbells,
+          .clock = infra::OptRef{link.board.clock}
       }),
       link_standing_(link.board.link_standing),
       teardown_picture_(link.board.teardown_picture),
@@ -249,7 +256,7 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
           CoreIni::Outputs{
               .video_ini = link.services.video_ini_cell,
               .problems = link.services.ini_problems_cell,
-              .cells = cells_.ini,
+              .cells = link.crossings.cells.ini,
               .input_rules = infra::OptRef{link.services.input_rules}
           },
           link.storage.vfs,
@@ -257,117 +264,129 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
       ),
       cheat_catalog_cell_(link.services.cheat_catalog_cell),
       status_cell_(link.storage.status_cell),
-      mount_status_cell_(link.storage.mount_status_cell),
-      save_extent_cell_(link.storage.save_extent_cell),
       clock_(link.board.clock),
       programmer_(link.board.programmer),
-      readiness_(link.board.pin_levels, programmer_, cells_.counts.recover_polls),
+      readiness_(
+          link.board.pin_levels,
+          link.board.programmer,
+          link.crossings.cells.counts.recover_polls
+      ),
       vfs_(link.storage.vfs),
       card_(link.storage.vfs),
-      card_desk_(vfs_),
-      ladder_(link.services.ladder_cell, vfs_, clock_),
-      negotiated_(rx_, link.services.conf_str_cell, vfs_),
+      card_desk_(link.storage.vfs),
+      ladder_(link.services.ladder_cell, link.storage.vfs, link.board.clock),
+      negotiated_(link.crossings.rx, link.services.conf_str_cell, link.storage.vfs),
       mounts_(
           MountQueue::Wiring{
-              .vfs = vfs_,
+              .vfs = link.storage.vfs,
               .refusals = link.storage.mount_refusal_cell,
-              .clock = clock_,
+              .clock = link.board.clock,
               .window_map = link.storage.window_map,
               .aperture = link.board.aperture
           }
       ),
       servants_(
           ServantMounts::Wiring{
-              .vfs = vfs_,
-              .clock = clock_,
+              .vfs = link.storage.vfs,
+              .clock = link.board.clock,
               .remount = link.storage.remount_cell,
               .reads = link.storage.mount_reads_cell
           }
       ),
-      save_owners_(SaveOwnerMounts::Wiring{.vfs = vfs_, .owners = link.services.save_owners}),
-      launcher_(vfs_),
+      save_owners_(
+          SaveOwnerMounts::Wiring{.vfs = link.storage.vfs, .owners = link.services.save_owners}
+      ),
+      launcher_(link.storage.vfs),
       cell_(link.board.fabric_cell),
       aperture_(link.board.aperture),
       ops_(link.board.ops),
-      bind_(vfs_, ops_.sleeper),
+      bind_(link.storage.vfs, ops_.sleeper),
       saves_(
           ConfigSaves::Wiring{
-              .rx = rx_,
-              .vfs = vfs_,
-              .status_cell = status_cell_,
+              .rx = link.crossings.rx,
+              .vfs = link.storage.vfs,
+              .status_cell = link.storage.status_cell,
               .sleeper = ops_.sleeper,
-              .config_slot = cells_.config_slot
+              .config_slot = link.crossings.cells.config_slot
           }
       ),
-      settings_(SettingsWriter::Wiring{.vfs = vfs_, .ini = link.services.ini_cell}),
+      settings_(SettingsWriter::Wiring{.vfs = link.storage.vfs, .ini = link.services.ini_cell}),
       live_(
           LiveApply::Wiring{
               .core_mode = link.services.core_mode_cell,
-              .clock = clock_,
+              .clock = link.board.clock,
               .display_id = infra::OptRef{link.services.display_id}
           }
       ),
-      bootcore_(BootcoreOwner::Wiring{.vfs = vfs_, .offer = infra::OptRef{link.services.bootcore}}),
-      slots_(vfs_, link.services.slot_occupancy),
+      bootcore_(
+          BootcoreOwner::Wiring{
+              .vfs = link.storage.vfs,
+              .offer = infra::OptRef{link.services.bootcore}
+          }
+      ),
+      slots_(link.storage.vfs, link.services.slot_occupancy),
       load_choice_(link.services.load_choice),
       uart_view_(link.services.uart_view),
       manifest_(link.services.manifest),
       host_desk_(link.services.host_paths, link.services.services_view),
+      scripts_(link.crossings.cells.script_output, link.services.card_check),
       handoff_(link.board.boot_handoff),
-      companion_(vfs_, aperture_.fabric_base, infra::OptRef{link.services.companion_binds}),
+      companion_(
+          link.storage.vfs,
+          aperture_.fabric_base,
+          infra::OptRef{link.services.companion_binds}
+      ),
       machine_(
           MachineServant::Wiring{
               .settled = link.services.servant_settled,
               .binds = infra::OptRef{link.services.companion_binds}
           }
       ),
-      window_map_(link.storage.window_map),
-      ftx_level_cell_(link.storage.file_tx_level_cell),
       session_level_cell_(link.storage.session_level_cell),
       stage_(
           LwStageEndpoint::Wiring{
-              .grant = cells_.stage_grant,
-              .route = cells_.stage_route,
-              .lease = cells_.stage_lease,
-              .map = window_map_,
+              .grant = link.crossings.cells.stage_grant,
+              .route = link.crossings.cells.stage_route,
+              .lease = link.crossings.cells.stage_lease,
+              .map = link.storage.window_map,
               .aperture = aperture_
           }
       ),
       belt_(
           RungEdges{
-              .level = ftx_level_cell_,
-              .window_map = window_map_,
+              .level = link.storage.file_tx_level_cell,
+              .window_map = link.storage.window_map,
               .aperture = aperture_,
-              .vfs = vfs_,
-              .clock = clock_,
-              .notices = cells_.core_notice
+              .vfs = link.storage.vfs,
+              .clock = link.board.clock,
+              .notices = link.crossings.cells.core_notice
           }
       ),
       content_(
           ContentPick::Wiring{
-              .ftx_level_cell = ftx_level_cell_,
-              .vfs = vfs_,
-              .window_map = window_map_,
-              .status_cell = status_cell_,
+              .ftx_level_cell = link.storage.file_tx_level_cell,
+              .vfs = link.storage.vfs,
+              .window_map = link.storage.window_map,
+              .status_cell = link.storage.status_cell,
               .aperture = aperture_,
-              .notices = cells_.core_notice,
+              .notices = link.crossings.cells.core_notice,
               .mount_refusals = link.storage.mount_refusal_cell,
               .held_keys = link.services.held_keys
           }
       ),
       save_state_facts_(link.storage.save_state_facts),
       ladder_edges_{
-          .ftx_level_cell = ftx_level_cell_,
-          .status_cell = status_cell_,
-          .mount_status_cell = mount_status_cell_,
-          .save_extent_cell = save_extent_cell_,
+          .ftx_level_cell = link.storage.file_tx_level_cell,
+          .status_cell = link.storage.status_cell,
+          .mount_status_cell = link.storage.mount_status_cell,
+          .save_extent_cell = link.storage.save_extent_cell,
           .save_load_cell = link.storage.save_load_cell,
           .option_cell = link.services.option_cell,
           .save_state_asks = infra::OptRef{link.storage.save_state_asks},
-          .save_state_facts = infra::OptRef{save_state_facts_},
+          .save_state_facts = infra::OptRef{link.storage.save_state_facts},
           .config_cell = link.services.config_cell,
-          .game_id_cell = cells_.game_id,
-          .clock = clock_,
+          .game_id_cell = link.crossings.cells.game_id,
+          .clock = link.board.clock,
           .config_value_cell = infra::OptRef{link.services.config_value_cell},
           .held_keys = link.services.held_keys,
           .nic = link.services.nic,
@@ -375,29 +394,43 @@ SessionOwner::SessionOwner(SwitchPark& park, const Link& link) noexcept
           .io_wake = link.crossings.io_wake,
           .vfs = infra::OptRef<const svc::Vfs>{link.storage.vfs},
           .aperture = link.board.aperture,
-          .windows = infra::OptRef{window_map_},
+          .windows = infra::OptRef{link.storage.window_map},
           .save_stages = infra::OptRef<const svc::SaveStageCell>{link.storage.save_stages.report},
           .disc_geometry = link.storage.disc_geometry
       },
       builder_(builder_over(
           link,
-          CoreBuilder::StageCells{.grant = cells_.stage_grant, .lease = cells_.stage_lease}
+          CoreBuilder::StageCells{
+              .grant = link.crossings.cells.stage_grant,
+              .lease = link.crossings.cells.stage_lease
+          }
       )),
       osd_mask_cell_(link.services.osd_mask_cell),
       menu_focus_cell_(link.services.menu_focus_cell),
-      director_(link.storage.save_stages, link.board.clock, cells_.save_director),
-      save_hold_(clock_, link.services.servant_settled),
-      reboot_(clock_, link.storage.ui_write_marks, link.board.ops.reset, link.board.ops.sleeper),
+      director_(link.storage.save_stages, link.board.clock, link.crossings.cells.save_director),
+      save_hold_(link.board.clock, link.services.servant_settled),
+      reboot_(
+          link.board.clock,
+          link.storage.ui_write_marks,
+          link.board.ops.reset,
+          link.board.ops.sleeper
+      ),
       switch_(
-          CoreSwitch::Wiring{.park = park_, .clock = clock_, .programmer = programmer_, .vfs = vfs_}
+          CoreSwitch::Wiring{
+              .park = park,
+              .clock = link.board.clock,
+              .programmer = link.board.programmer,
+              .vfs = link.storage.vfs
+          }
       ),
       log_(link.services.log_lane.producer()),
       pin_levels_(link.board.pin_levels),
-      cmos_(clock_) {
+      cmos_(link.board.clock) {
     (void)front_end_image_.assign(kFrontEndImage);
     if (link.services.stdout_routing)
         enable_stdout_routing();
     launcher_.bind(link.services.launcher_demand, link.services.launcher_wake);
+    nic_watch_.bind(link.services.nic, link.services.nic_setup);
     publish_fabric_();
     host_desk_.publish();
 }
@@ -495,6 +528,7 @@ unsigned SessionOwner::tick() {
             break;
         acks += *took;
     }
+    io_.windows.lane(io_.lane.largest_window());
     return acks;
 }
 
@@ -506,6 +540,9 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
             stage_.serve();
             return 0u;
         case S::Scripts:
+
+            if (scripts_.checking() && !card_check_allowed_())
+                scripts_.end_check();
             scripts_.pump();
             return 0u;
         case S::Reboot:
@@ -536,6 +573,12 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
         case S::SaveStages:
             if (const auto edge = director_.step(save_facts_()))
                 (void)order_probe_(*edge);
+
+            if (director_.take_unread_notice())
+                io_.events.push(
+                    Event::InfoRequest{.id = InfoId::SaveNotRead},
+                    Event::Head{ERR_SITE(), {}, kUncaused}
+                );
             order_mask_ask_();
             return 0u;
         case S::ParkAcks:
@@ -545,6 +588,7 @@ std::optional<unsigned> SessionOwner::run_(MainPassStep::Step step) {
             return 0u;
         case S::Scanout:
             programmer_.serve_scanout();
+            programmer_.serve_rate(ini_.rate_method());
             return 0u;
         case S::StartBound:
             watch_start_();
@@ -676,8 +720,11 @@ void SessionOwner::swap_launcher_() {
         return;
     if (rebooting_()) {
         refuse_rebooting_(phase::Stimulus::LoadCore);
-    } else if (ask_switch_(*req, kUncaused) == CoreSwitch::Asked::Yes) {
-        minted_(phase::Stimulus::LoadCore);
+    } else {
+        const CoreSwitch::Asked asked = ask_switch_(*req, kUncaused);
+        if (asked == CoreSwitch::Asked::Yes)
+            minted_(phase::Stimulus::LoadCore);
+        tell_refused_ask_(*req, asked);
     }
 }
 
@@ -774,11 +821,36 @@ void SessionOwner::hand_to_sink_(const A& req, const UiRequest::Head& head) {
 
 template <RoutedTo<UiTarget::Scripts> A>
 void SessionOwner::hand_to_sink_(const A& req, const UiRequest::Head& head) {
+    if constexpr (std::is_same_v<A, UiRequest::CheckStorage>) {
+        if (needs_the_menu(req.step) && !card_check_allowed_()) {
+            turned_away_(req, head);
+            publish_refusal(A::kKind, Errc::busy, head.tag);
+            return;
+        }
+    }
     if (const std::optional<Errc> refused = scripts_.on(req, head))
         publish_refusal(A::kKind, *refused, head.tag);
 }
 
+bool SessionOwner::card_check_allowed_() const noexcept {
+    return negotiated_.core_live()
+        && negotiated_.loaded_profile().host.front_end
+        && !switch_.switch_standing()
+        && !switch_.load_held()
+        && !reboot_.owed()
+        && !held_ask_
+        && !director_.leaving()
+        && !save_hold_.would_wait();
+}
+
 void SessionOwner::turned_away_(const UiRequest::RunScript&, const UiRequest::Head& head) noexcept {
+    scripts_.refuse(head.tag);
+}
+
+void SessionOwner::turned_away_(
+    const UiRequest::CheckStorage&,
+    const UiRequest::Head& head
+) noexcept {
     scripts_.refuse(head.tag);
 }
 
@@ -801,6 +873,7 @@ template void SessionOwner::on(const UiRequest::TrialSetting&, const UiRequest::
 template void SessionOwner::on(const UiRequest::TrialEnd&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::RunScript&, const UiRequest::Head&);
 template void SessionOwner::on(const UiRequest::StopScript&, const UiRequest::Head&);
+template void SessionOwner::on(const UiRequest::CheckStorage&, const UiRequest::Head&);
 
 void SessionOwner::on(const UiRequest::LoadCoreConfig& req, const UiRequest::Head& head) {
     if (!admit_(req, head.tag))
@@ -1038,11 +1111,13 @@ SaveStageDirector::Facts SessionOwner::save_facts_() const noexcept {
             .menu_focus = menu_focus
         };
     }
+    const AutosaveKnobs knobs = cells_.ini.autosave.sample().value;
     return SaveStageDirector::Facts{
-        .enabled = cells_.ini.autosave.sample().value.enabled,
+        .enabled = knobs.enabled,
         .declared = declared,
         .probe = probe,
-        .channel_saves = channel_saves_()
+        .channel_saves = channel_saves_(),
+        .copies = knobs.copies
     };
 }
 
@@ -1845,7 +1920,7 @@ bool SessionOwner::prime_replay_save_(std::string_view path, bool seeded) {
 }
 
 bool SessionOwner::rung_pending() const noexcept {
-    return rung_wait_() == Wait::Now;
+    return rung_wait_() == Wait::Now && !io_.lane.waiting();
 }
 
 bool SessionOwner::scanout_unread() const noexcept {
@@ -2382,6 +2457,8 @@ void SessionOwner::step_ladder_() {
 void SessionOwner::finish_ladder_(const OwnerLadder::Ended& end) {
     const std::optional<SlotHolding> before = mounts_.ladder_ended();
     director_.restart_clock();
+    if (end.save_unread)
+        director_.doubt_saves();
     const Event::Head head{ERR_SITE(), {}, kUncaused};
     if (end.ok) {
         if (end.touched) {
@@ -2500,7 +2577,8 @@ void SessionOwner::order_make_core_(const MakeCoreFacts& facts, const svc::Confi
             .mount_slots = conf ? conf->mount_slot_mask() : proto::BlockSlotMask{},
             .terms = negotiated_.terms(),
             .translation = conf ? conf->pad_directive().translation : proto::JoyTranslation::None,
-            .conf_gen = negotiated_.conf_scope().gen
+            .conf_gen = negotiated_.conf_scope().gen,
+            .home = negotiated_.folders().home.view()
         },
         infra::OptRef{io_.lane}
     );
@@ -2607,8 +2685,13 @@ void SessionOwner::refuse_started_switch_(Errc why, phase::Stimulus on) noexcept
 
     phase::Facts f = facts_of(switch_, negotiated_, reboot_, why);
     f.front_end = owe_front_end_(switch_.pending());
+
     if (f.front_end)
-        fallback_.remember(switch_.pending().path.view(), why, GivenUp::AtStart);
+        fallback_.remember(
+            switch_.pending().path.view(),
+            switch_.file_fault().value_or(why),
+            GivenUp::AtStart
+        );
     judge_(phase_.take(on, f), on);
 }
 
@@ -2694,6 +2777,7 @@ void SessionOwner::on(const proto::LinkEvent::PolledWord& w) noexcept {
 void SessionOwner::upkeep_() {
     if (switch_.switch_standing() || ladder_.live() || !negotiated_.core_live())
         return;
+    watch_nic_();
     const std::chrono::milliseconds hold = negotiated_.loaded_profile().reset.reload_hold;
     if (hold > std::chrono::milliseconds::zero()) {
         hal::PinLevels levels{};
@@ -2720,6 +2804,32 @@ void SessionOwner::upkeep_() {
     }
     LadderHostAdapter acts = ladder_acts_();
     cmos_.tick(acts);
+}
+
+void SessionOwner::watch_nic_() {
+    if (!phase_.is(phase::PhaseKind::Up))
+        return;
+    const infra::OptRef<const cores::CoreFactory> row = negotiated_.load_row();
+    if (!row || !row->nic_setup || !row->has_nic())
+        return;
+    const auto status = status_cell_.sample();
+    if (!status)
+        return;
+    const std::optional<InfoId> told = nic_watch_.look(
+        NicSetupWatch::Look{
+            .gen = negotiated_.conf_scope().gen,
+            .make = row->make_nic,
+            .role = *row->nic_setup,
+            .status = status.value,
+            .vfs = vfs_,
+            .home = negotiated_.folders().home.view()
+        }
+    );
+    if (told)
+        io_.events.push(
+            Event::InfoRequest{.id = *told, .gen = negotiated_.conf_scope().gen},
+            Event::Head{ERR_SITE(), {}, kUncaused}
+        );
 }
 
 void SessionOwner::misrouted(const proto::LinkEvent&) noexcept {
@@ -2911,9 +3021,13 @@ void SessionOwner::order_session_up_() noexcept {
     phase_edge_(phase::Stimulus::SessionUp);
     rtc_.arm(started ? started->profile.rtc_refresh : std::chrono::seconds{}, zone);
 
+    builder_.evt().raise(builder_.generation());
+
     builder_.sector().raise(builder_.generation());
     if (builder_.ocram_sector().built_as(builder_.generation()))
         builder_.ocram_sector().raise(builder_.generation());
+    if (builder_.ocram_disk().built_as(builder_.generation()))
+        builder_.ocram_disk().raise(builder_.generation());
 
     builder_.sys().raise(builder_.generation());
 
@@ -3457,6 +3571,7 @@ bool SessionOwner::load_core_(const UiRequest::LoadCore& req, CorrelationTag tag
 
     const bool wait = switch_.validate(req) && hold_for_last_save_();
     const CoreSwitch::Asked asked = wait ? CoreSwitch::Asked::NoRoom : ask_switch_(req, tag);
+    tell_refused_ask_(req, asked);
     return switch_.settle_ask(req, tag, asked, io_);
 }
 
@@ -3464,9 +3579,23 @@ bool SessionOwner::retry_held_load_() {
     if (!switch_.held_ready(read_switch_gate_(), io_.inbox) || hold_for_last_save_())
         return false;
     const std::optional<CoreSwitch::HeldLoad> held = switch_.take_held();
-    return held
-        && switch_.belt_open(held->req, held->tag, read_switch_gate_(), io_)
-        && switch_.settle_ask(held->req, held->tag, ask_switch_(held->req, held->tag), io_);
+    if (!held || !switch_.belt_open(held->req, held->tag, read_switch_gate_(), io_))
+        return false;
+    const CoreSwitch::Asked asked = ask_switch_(held->req, held->tag);
+    tell_refused_ask_(held->req, asked);
+    return switch_.settle_ask(held->req, held->tag, asked, io_);
+}
+
+void SessionOwner::tell_refused_ask_(
+    const UiRequest::LoadCore& req,
+    CoreSwitch::Asked asked
+) noexcept {
+    if (asked != CoreSwitch::Asked::Invalid && asked != CoreSwitch::Asked::Refused)
+        return;
+    FallbackReason told;
+    told.remember(req.path.view(), switch_.refused_why(), GivenUp::AtStart);
+    if (const auto notice = told.take(negotiated_.conf_scope().gen))
+        cells_.core_notice.publish(*notice);
 }
 
 void SessionOwner::switch_minted_(const UiRequest::LoadCore& req) noexcept {
@@ -3658,6 +3787,9 @@ infra::ParkTimeout SessionOwner::wake_hint_ms(infra::ParkTimeout floor_ms) const
     if (scripts_.running())
         floor_ms = infra::sooner_of(floor_ms, ScriptRunner::kPumpPeriod);
 
+    if (const auto due = programmer_.rate_due())
+        floor_ms = until(*due, floor_ms);
+
     if (const auto due = live_.next_due(ini_))
         floor_ms = until(*due, floor_ms);
 
@@ -3682,14 +3814,13 @@ infra::ParkTimeout SessionOwner::wake_hint_ms(infra::ParkTimeout floor_ms) const
     if (save_owners_.owes() && mounts_.idle(ladder_))
         floor_ms = std::min(floor_ms, kLastOrderRetryMs);
 
-    const bool lane_parked = io_.lane.parked();
-
     if (stage_.awaiting())
         floor_ms = std::min(floor_ms, kStagePollMs);
-    if (rung_wait_() != Wait::None && !lane_parked) {
+
+    if (rung_wait_() != Wait::None) {
         floor_ms = std::min(floor_ms, io_.lane.granted() ? kLastOrderRetryMs : kPieceRetryMs);
     }
-    if (io_.lane.polls() && floor_ms > kLastOrderRetryMs)
+    if (io_.lane.waiting() && floor_ms > kLastOrderRetryMs)
         floor_ms = kLastOrderRetryMs;
     if (const auto due = phase_.bound(); due && start_bound_ != std::chrono::milliseconds::zero())
         floor_ms = until(*due, floor_ms);

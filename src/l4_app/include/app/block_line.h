@@ -20,7 +20,7 @@ namespace mister::app {
 
 class LwSectorEndpoint;
 class LwSysEndpoint;
-class OcramSectorEndpoint;
+class EvtPump;
 class OcramLaneWriter;
 
 template <class Owner>
@@ -38,7 +38,7 @@ public:
 private:
     friend class LwSectorEndpoint;
     friend class LwSysEndpoint;
-    friend class OcramSectorEndpoint;
+    friend class EvtPump;
     friend class OcramLaneWriter;
 
     [[nodiscard]] bool open(
@@ -47,6 +47,8 @@ private:
     ) noexcept;
 
     void close() noexcept;
+
+    [[nodiscard]] bool held() const noexcept { return line_.fd() >= 0; }
 
     [[nodiscard]] bool rang() const noexcept;
 

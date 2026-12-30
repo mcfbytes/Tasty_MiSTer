@@ -2,6 +2,7 @@
 #include "ui/settings/trial_session.h"
 
 #include "app/ui_request.h"
+#include "svc/config/setting_traits.h"
 
 namespace mister::ui {
 
@@ -22,6 +23,7 @@ bool TrialSession::begin(const svc::IniEdit& edit, Time now) noexcept {
         return false;
     }
     edit_ = edit;
+    countdown_ = kCountdown + svc::lock_wait_of(edit.id, genlock_);
     answer_.reset();
 
     const proto::CorrelationTag tag = asks_->push(app::UiRequest::TrialSetting{.edit = edit});
@@ -71,7 +73,7 @@ bool TrialSession::pump(Time now) noexcept {
         case Phase::OnTrial:
 
             if (!ends_at_) {
-                ends_at_ = now + kCountdown;
+                ends_at_ = now + countdown_;
             } else if (now >= *ends_at_) {
                 (void)revert();
             }
@@ -124,6 +126,7 @@ void TrialSession::on(const app::Event::TrialAnswered& ans, proto::CorrelationTa
             }
             break;
         case app::TrialAnswer::NoEffect:
+        case app::TrialAnswer::NeedsGame:
             if (phase_ == Phase::Asked)
                 settle_(Phase::NoEffect);
             break;
@@ -156,7 +159,7 @@ std::optional<std::chrono::seconds> TrialSession::left(Time now) const noexcept 
     if (phase_ != Phase::OnTrial)
         return std::nullopt;
     if (!ends_at_)
-        return kCountdown;
+        return countdown_;
     if (now >= *ends_at_)
         return std::chrono::seconds{};
     return std::chrono::ceil<std::chrono::seconds>(*ends_at_ - now);

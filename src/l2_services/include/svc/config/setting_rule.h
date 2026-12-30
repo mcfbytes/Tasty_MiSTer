@@ -53,6 +53,7 @@ inline constexpr SettingNumber kVgaSubcarrier{4};
 inline constexpr SettingNumber kDirectOn{1};
 inline constexpr SettingNumber kDirectAuto{2};
 inline constexpr SettingNumber kOn{1};
+inline constexpr SettingNumber kLowLatency{2};
 inline constexpr SettingNumber kZero{0};
 
 [[nodiscard]] constexpr T equals(SettingNumber n) noexcept {
@@ -84,6 +85,11 @@ inline constexpr auto kSettingRules = std::to_array<SettingRule>({
      .kind = K::ForcedBy,
      .other = I::DirectVideo,
      .when = equals(kDirectOn)},
+
+    {.subject = I::VsyncAdjustMethod,
+     .kind = K::Requires,
+     .other = I::VsyncAdjust,
+     .when = equals(kLowLatency)},
 
     {.subject = I::VfilterDefault,
      .kind = K::Requires,

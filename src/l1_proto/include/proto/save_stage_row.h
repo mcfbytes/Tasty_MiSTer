@@ -22,6 +22,9 @@ struct SaveStageRow {
     bool present = false;
 
     bool blank = false;
+    LoadProof proof = LoadProof::Proven;
+
+    bool withheld = false;
     StageRevision rev{};
     StageRevision saved{};
     os::RawMonotonicClock::time_point last_write{};
@@ -31,6 +34,7 @@ struct SaveStageRow {
     infra::Tally faults{};
     std::optional<Error> last_fault{};
     infra::Tally declines{};
+    infra::Tally withholds{};
 };
 
 static_assert(std::is_trivially_copyable_v<SaveStageRow>);

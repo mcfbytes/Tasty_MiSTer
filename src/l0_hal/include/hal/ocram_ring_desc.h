@@ -15,7 +15,7 @@ namespace mister::hal::ocram {
 
 class RingDesc {
 public:
-    enum class Kind : std::uint8_t { Pad = 1, Sector = 2, Osd = 3, Evt = 4, Lane = 5 };
+    enum class Kind : std::uint8_t { Pad = 1, Sector = 2, Osd = 3, Evt = 4, Lane = 5, Disk = 7 };
 
     RingDesc() = default;
 
@@ -27,8 +27,9 @@ public:
 
     [[nodiscard]] static constexpr std::optional<RingDesc> of(std::uint32_t word) noexcept {
         const std::uint32_t kind_bits = kKind.get(word);
-        if (kind_bits == 0u || kind_bits > kLaneKind)
+        if (kind_bits == 0u || (kind_bits > kLaneKind && kind_bits != kDiskKind)) {
             return std::nullopt;
+        }
 
         if (kReserved.test(word))
             return std::nullopt;
@@ -82,6 +83,7 @@ public:
 private:
     static constexpr RegField<std::uint32_t> kKind{27, 0x1F};
     static constexpr std::uint32_t kLaneKind = 5u;
+    static constexpr std::uint32_t kDiskKind = 7u;
     static constexpr RegField<std::uint32_t> kLine{22, 0x1F};
     static constexpr std::uint32_t kLinePoolFirst = 1u;
     static constexpr RegField<std::uint32_t> kLog2{18, 0xF};
@@ -100,6 +102,8 @@ private:
                 return Ring::Evt;
             case Kind::Lane:
                 return Ring::Lane;
+            case Kind::Disk:
+                return Ring::Sector;
         }
         return Ring::Osd;
     }
@@ -125,6 +129,15 @@ private:
 };
 
 static_assert(sizeof(RingDesc) <= 8);
+static_assert(
+    RingDesc::of(0x3834'1C00u)->kind() == RingDesc::Kind::Disk
+        && RingDesc::of(0x3834'1C00u)->ring() == Ring::Sector
+        && RingDesc::of(0x3834'1C00u)->words() == Words{8'192}
+        && RingDesc::of(0x3834'1C00u)->byte_offset() == infra::ByteOffset{0x7000}
+        && !RingDesc::of(0x3834'1C00u)->line().has_value(),
+    "the disk lane's C_RING[4] word: {DISK, no line, 8,192 words at 0x7000}"
+);
+static_assert(!RingDesc::of((6u << 27) | (11u << 18) | 0x800u).has_value(), "kind 6 names no ring");
 static_assert(!RingDesc::of(0u).has_value(), "an absent ring decodes as none");
 static_assert(!RingDesc::of(0xFFFFFFFFu).has_value(), "no ring escapes the map");
 static_assert(

@@ -35,7 +35,6 @@ struct SectorGrantBody {
     hal::ocram::Words frame_words{};
     std::array<SectorCard, kCards> cards{};
     hal::ocram::RingLend ring{};
-    hal::ocram::RingLend evt{};
 
     hal::ocram::RingLend mount{};
     std::array<MountSlot, kCards> mounts{};
@@ -45,7 +44,7 @@ struct SectorGrantBody {
 
     [[nodiscard]] bool live() const noexcept { return program.has_value(); }
 
-    [[nodiscard]] bool on_mailbox() const noexcept { return ring.lent() && evt.lent(); }
+    [[nodiscard]] bool on_mailbox() const noexcept { return ring.lent(); }
 };
 
 static_assert(

@@ -15,7 +15,9 @@
 #include "cores/mra/rom_node.h"
 #include "cores/mra_types.h"
 #include "infra/ascii.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "proto/info_window.h"
 
 namespace mister::cores::mra {
 RomSetAssembler::RomSetAssembler(const svc::Vfs& vfs, std::string_view mame_root)
@@ -123,12 +125,13 @@ void RomSetAssembler::part_node(const Rom& rom, const TextPart& t) {
 bool RomSetAssembler::file_part(const Rom& rom, const FilePart& p) {
     const std::string& zlist = p.zips.empty() ? rom.zips : p.zips;
     bool result = false;
-    std::string fname;
+    std::string_view tried;
     std::string_view rest = zlist;
     while (true) {
         const std::size_t bar = rest.find('|');
         const std::string_view zip = (bar == std::string_view::npos) ? rest : rest.substr(0, bar);
-        fname = part_path(zip, p.name);
+        tried = zip;
+        const std::string fname = part_path(zip, p.name);
         for (RepeatCount i{}; i < p.common.repeat; i = i + RepeatCount{1}) {
             result = stream_file(fname, p.crc, p.offset, p.length, p.common.map);
             if (!result)
@@ -141,10 +144,13 @@ bool RomSetAssembler::file_part(const Rom& rom, const FilePart& p) {
         rest.remove_prefix(bar + 1);
     }
     if (!result && !sized_out_) {
-        std::string msg = fname;
-        msg.push_back('\n');
-        msg.append(p.name);
+
+        std::string msg{infra::basename(tried)};
+        if (!msg.empty())
+            msg.push_back('\n');
+        msg.append(infra::basename(p.name));
         msg.append(" not found");
+        msg = proto::wrapped_for_info(msg);
         if (msg.size() > kErrorCap)
             msg.resize(kErrorCap);
         clear_error();

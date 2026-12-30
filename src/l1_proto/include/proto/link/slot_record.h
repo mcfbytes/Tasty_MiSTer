@@ -32,6 +32,8 @@ struct SlotRecord {
         FileSize size_bytes{};
 
         FileSize file_bytes{};
+        FileSize announced{};
+        FileSize channel_bytes{};
         PathId path_id{};
 
         bool writable = false;
@@ -48,6 +50,7 @@ struct SlotRecord {
         MountEpoch epoch{};
         infra::Niche<os::Deadline> due{};
         Phase phase = Phase::Live;
+        WindowPolicy policy = WindowPolicy::Image;
 
         [[nodiscard]] bool overdue(os::RawMonotonicClock::time_point now) const noexcept {
             return !due.has_value() || now >= due->at();
@@ -60,6 +63,8 @@ struct SlotRecord {
 
     Slot slot{};
     MountEpoch epoch{};
+
+    StorageSeq attach{};
     Credit data{}, ctl{};
 
     infra::Niche<os::Deadline> change_due{};

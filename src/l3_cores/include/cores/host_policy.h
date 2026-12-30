@@ -113,6 +113,8 @@ struct HostPolicy {
     std::optional<proto::IoIndex> game_file_row{};
 
     std::optional<DiscFolderRule> disc_folder{};
+
+    std::optional<proto::StatusBit> save_row{};
 };
 
 [[nodiscard]] constexpr bool unloads(const HostPolicy& policy, proto::IoIndex index) noexcept {

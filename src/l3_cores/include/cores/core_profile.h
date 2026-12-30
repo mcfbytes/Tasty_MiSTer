@@ -38,6 +38,10 @@
 #include "infra/seat.h"
 #include "os/local_time.h"
 
+namespace mister::proto {
+struct LbaWindowRow;
+}
+
 namespace mister::svc::disc {
 class ISectorProgram;
 class IDiscRules;
@@ -54,7 +58,6 @@ enum class PollShape : std::uint8_t;
 namespace mister::cores {
 
 struct ControlSlot;
-struct LbaWindowRow;
 struct CmosLayout;
 
 using reactor::RoundClaim;
@@ -104,6 +107,8 @@ enum class CoreKind : std::uint8_t {
     MacQuadra800,
     Pcfx,
     MacLbTwo,
+    Pcat286,
+    MacPpc7300,
     Count,
 };
 
@@ -206,7 +211,7 @@ struct CoreProfile {
 
     infra::OptRef<const CmosLayout> cmos{};
 
-    std::span<const LbaWindowRow> lba_windows{};
+    std::span<const proto::LbaWindowRow> lba_windows{};
 
     std::span<const ControlSlot> control_slots{};
 
@@ -225,6 +230,8 @@ struct CoreProfile {
     std::span<const IoIndex> savestate_media{};
 
     std::span<const CardRow> card_rows{};
+
+    std::string_view default_image_ext{};
 };
 
 [[nodiscard]] constexpr StartMount start_mount_of(const CoreProfile& p, IoIndex index) {

@@ -73,6 +73,8 @@ inline constexpr IdeRegister IdeRegister::kData{255};
 
 enum class IdeDriveSelect : std::uint8_t { Master, Slave };
 
+enum class ResetDiagnostic : std::uint8_t { PacketUnits, EveryUnit };
+
 enum class RemountTarget : std::uint8_t { FloppyA, FloppyB, ThisDrive };
 
 [[nodiscard]] constexpr hal::LinkWord presence_word(IdeDriveSelect drive, bool present) noexcept {

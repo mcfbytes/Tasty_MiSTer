@@ -120,6 +120,8 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "cart_save_stalled";
         case InfoId::CartSaveUnwritten:
             return "cart_save_unwritten";
+        case InfoId::SaveNotRead:
+            return "save_not_read";
         case InfoId::CheatCodeInvalid:
             return "cheat_code_invalid";
         case InfoId::CheatEngineFailed:
@@ -130,6 +132,12 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "nic_link_refused";
         case InfoId::NicStartFailed:
             return "nic_start_failed";
+        case InfoId::NicRomMissing:
+            return "nic_rom_missing";
+        case InfoId::NicRomBad:
+            return "nic_rom_bad";
+        case InfoId::NicChanged:
+            return "nic_changed";
     }
     return std::nullopt;
 }

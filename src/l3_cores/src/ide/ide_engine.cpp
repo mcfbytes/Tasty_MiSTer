@@ -241,6 +241,9 @@ void IdeEngine::reset(const IdeTaskFile& presented, IIdeTransport& wire) noexcep
     for (const IdeDriveSelect which : kDrives)
         if (auto* packet = std::get_if<PacketDrive>(&drive_(which)))
             packet->drive.bus_reset();
+
+    if (reset_diagnostic_ == ResetDiagnostic::EveryUnit)
+        regs_.fault = Fault::DiagnosticPassed;
     switch (selected_kind_()) {
         case DriveKind::Packet:
             regs_.address = IdeAddress::packet_signature();

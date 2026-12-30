@@ -10,6 +10,7 @@
 #include "hal/ocram_lane_shape.h"
 #include "hal/ocram_mailbox_slot.h"
 #include "hal/ocram_ring_desc.h"
+#include "hal/ocram_sector_ask.h"
 #include "hal/ocram_sector_shape.h"
 #include "hal/ocram_types.h"
 #include "hal/reg_word.h"
@@ -52,6 +53,10 @@ public:
     }
 
     [[nodiscard]] BindSet c_bind() const noexcept { return BindSet::of(read(control::kCBind)); }
+
+    void store_h_sector(SectorAsk ask) const noexcept {
+        write(control::kHSector, ask.register_word());
+    }
 
     [[nodiscard]] OcramCaps c_caps() const noexcept { return OcramCaps::of(read(control::kCCaps)); }
 
