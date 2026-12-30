@@ -47,7 +47,7 @@
 #include "reactor/frame_main.h"
 #include "rt_evidence.h"
 #include "rt_setup.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_wires.h"
 #include "svc/io_main.h"
 #include "svc/disc/prefetch_main.h"
 
@@ -331,6 +331,7 @@ Ex<void> ThreadAssembly::spawn(RtMode mode, const SeatMains& mains) {
                 return std::unexpected(spawned.handle.error());
             seats_[i].handle = *spawned.handle;
             seats_[i].live = true;
+            ev_.seats[i].spawned = true;
         }
     }
 
@@ -373,6 +374,7 @@ RtSpawn ThreadAssembly::spawn_rt(RtMode mode, app::RtMain& rt) {
     }
     seats_[i].handle = *spawned.handle;
     seats_[i].live = true;
+    ev_.seats[i].spawned = true;
 
     if (auto p = await_published([this] { return tid(SeatTag::RT).has_value(); }, rt_publish_);
         !p) {

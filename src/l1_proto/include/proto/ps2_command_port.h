@@ -57,14 +57,11 @@ class Ps2CommandPort {
 public:
     static constexpr std::size_t kReplyCap = 16;
 
-    template <class Decode>
-    void accept(Ps2ControlWord word, Decode&& decode) {
+    [[nodiscard]] std::optional<std::uint8_t> accept(Ps2ControlWord word) noexcept {
         const std::optional<std::uint8_t> byte = word.byte();
-        if (!byte)
-            return;
-        if (!awaiting_param_)
+        if (byte && !awaiting_param_)
             cmd_ = command_of(*byte);
-        decode(*byte);
+        return byte;
     }
 
     void end() noexcept {

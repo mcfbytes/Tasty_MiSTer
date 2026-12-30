@@ -54,23 +54,23 @@ struct Lines {
 
 }
 
-void MountRefusalPage::render(OsdRenderer& out) const {
+void MountRefusalPage::render(OsdRenderer& out, const PageView&) const {
     TASTY_SEAT_BODY(MountRefusalPage);
     out.set_title(svc::kMountRefusalTitle);
     const Lines l = lines_of(svc::mount_refusal_text(reason_));
-    RowIndex at{};
+    RowIndex index{};
     for (RowCount r{}; r < kRefusalOsdRows; r += kOneRow) {
         const OsdRow row = osd_row_at(r);
-        if (row == OsdRow{} || !l.count.contains(at)) {
+        if (row == OsdRow{} || !l.count.contains(index)) {
             out.text(row, std::string_view{});
             continue;
         }
-        out.text(row, l.rows[at]);
-        at = at.next();
+        out.text(row, l.rows[index]);
+        index = index.next();
     }
 }
 
-bool MountRefusalPage::describe(app::hd::PageDescription& out) const {
+bool MountRefusalPage::describe(app::hd::PageDescription& out, const PageView&) const {
     TASTY_SEAT_BODY(MountRefusalPage);
     out = {};
     (void)out.title.assign(svc::kMountRefusalTitle);
@@ -85,7 +85,7 @@ bool MountRefusalPage::describe(app::hd::PageDescription& out) const {
     return true;
 }
 
-Transition MountRefusalPage::handle(const UiEvent& ev) {
+Transition MountRefusalPage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(MountRefusalPage);
 
     if (ev.buttons.without({UiEvent::Find}) != UiButtonMask{})

@@ -42,6 +42,11 @@ public:
 
     [[nodiscard]] std::span<const std::uint8_t> facts() const noexcept override;
 
+    [[nodiscard]] GameMark game_mark() const noexcept override {
+        TASTY_SEAT_BODY(C64Loader);
+        return {.records = !framed_};
+    }
+
     [[nodiscard]] bool from_save() const noexcept { return from_save_; }
 
     [[nodiscard]] infra::Tally packets_skipped() const noexcept { return packets_skipped_; }
@@ -49,7 +54,7 @@ public:
 private:
     const svc::Vfs& vfs_;
 
-    [[nodiscard]] std::optional<std::string> saved_(std::string_view name) const;
+    [[nodiscard]] Ex<std::optional<std::string>> saved_(std::string_view name) const;
 
     const CoreFolders folders_;
     CrtHeader header_{};

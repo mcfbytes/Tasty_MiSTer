@@ -11,7 +11,6 @@
 
 #include "app/capture/avi_write_status.h"
 #include "app/core_frame_record.h"
-#include "app/capture/frame_arena.h"
 #include "app/frame_demand.h"
 #include "app/capture/frame_numbering.h"
 #include "app/capture/frame_stamp.h"
@@ -52,6 +51,7 @@ public:
         const VideoGeometryCell& video;
 
         RawFrameChannel& channel;
+        RawFrameSlab& slab;
     };
 
     static constexpr infra::ParkTimeout kPollMs{4};
@@ -161,7 +161,6 @@ private:
     RecorderStatus st_{};
     bool dirty_ = false;
     bool demand_on_ = false;
-    FrameArena arena_{};
 
     struct RecGeneration {
         RecPath path{};

@@ -4,11 +4,9 @@
 #include "cores/cd/cd_link.h"
 #include "cores/cd/lent_disc.h"
 #include "infra/opt_ref.h"
+#include "infra/prelude.h"
 #include "infra/seat.h"
-
-namespace mister::hal {
-class DiskLamp;
-}
+#include "infra/xthread/wake_flag.h"
 
 namespace mister::cores::cd {
 
@@ -17,7 +15,7 @@ struct CdDialectPorts {
 
     LentDisc disc;
     ICdLink& link;
-    infra::OptRef<hal::DiskLamp> lamp{};
+    infra::OptRef<xthread::WakeFlag> activity{};
 
     [[nodiscard]] bool egress_busy() const noexcept {
         return link.egress_bound() && !link.egress_idle();

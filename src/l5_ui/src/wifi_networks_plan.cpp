@@ -40,8 +40,7 @@ infra::OptRef<const svc::connect::WifiScanViewRow> network_at(
 
 }
 
-WifiNetworksPlan::WifiNetworksPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, kNetworks.total()) {
+WifiNetworksPlan::WifiNetworksPlan(const HdPlanInputs&) : ConnectSlotPlan(kNetworks.total()) {
     TASTY_SEAT_BODY(WifiNetworksPlan);
 }
 
@@ -65,40 +64,43 @@ ConnectDemand WifiNetworksPlan::connect_demand() const {
     return ConnectDemand::wifi_page();
 }
 
-bool WifiNetworksPlan::slot_shown(SlotId slot) const {
+bool WifiNetworksPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(WifiNetworksPlan);
     if (slot.is(Slot::Status))
         return true;
-    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(), slot);
+    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(at), slot);
     return row.has_value() && row->security != os::connect::WifiSecurity::Unsupported;
 }
 
-app::hd::PageDescription::Row WifiNetworksPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row WifiNetworksPlan::slot_describe(
+    SlotId slot,
+    const PageView& at
+) const {
     TASTY_SEAT_BODY(WifiNetworksPlan);
     if (slot.is(Slot::Status))
         return connect_row(
             RowKind::Value,
             "Wi-Fi",
-            wifi_cell(views().wifi, privacy_mask_of(ctx_)).view()
+            wifi_cell(views(at).wifi, privacy_mask_of(at.ctx)).view()
         );
-    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(), slot);
+    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(at), slot);
     if (!row)
         return connect_row(RowKind::Action, kHidden);
     const os::connect::Ssid::Display name = row->ssid.display();
     if (name.view().empty())
         return connect_row(RowKind::Value, kHidden, scan_cell(*row).view());
-    const std::string shown = privacy_mask_of(ctx_)
+    const std::string shown = privacy_mask_of(at.ctx)
                                   .shown(PrivateKind::WifiName, name.view(), false);
     return connect_row(RowKind::Value, shown, scan_cell(*row).view());
 }
 
-Transition WifiNetworksPlan::slot_select(SlotId slot) {
+Transition WifiNetworksPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(WifiNetworksPlan);
     if (slot.is(Slot::Status)) {
-        (void)send(infra::make<Request>(Request::WifiScan{}));
+        (void)send(infra::make<Request>(Request::WifiScan{}), at);
         return Transition{};
     }
-    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(), slot);
+    infra::OptRef<const svc::connect::WifiScanViewRow> row = network_at(views(at.view()), slot);
     if (!row)
         return Transition{};
     asked_ssid_ = row->ssid;
@@ -107,14 +109,18 @@ Transition WifiNetworksPlan::slot_select(SlotId slot) {
         Request::WifiJoin join{};
         join.security = os::connect::WifiSecurity::Open;
         join.ssid = row->ssid;
-        (void)send(infra::make<Request>(join));
+        (void)send(infra::make<Request>(join), at);
         return Transition{};
     }
     scratch_.assign(row->ssid.display().view());
-    return request_text(slot, TextEntryKind::Passphrase, scratch_, false);
+    return request_text(slot, TextEntryKind::Passphrase, scratch_, false, at);
 }
 
-Transition WifiNetworksPlan::slot_entered(SlotId slot, const TextEntryResult& result) {
+Transition WifiNetworksPlan::slot_entered(
+    SlotId slot,
+    const TextEntryResult& result,
+    PageCall& at
+) {
     TASTY_SEAT_BODY(WifiNetworksPlan);
     (void)slot;
     auto pass = infra::as<TextEntryResult::Passphrase>(result);
@@ -125,7 +131,7 @@ Transition WifiNetworksPlan::slot_entered(SlotId slot, const TextEntryResult& re
     join.ssid = asked_ssid_;
     join.pass = pass->value;
     Request request = infra::make<Request>(join);
-    const bool sent = send(request);
+    const bool sent = send(request, at);
     explicit_bzero(&request, sizeof(request));
     join.pass.scrub();
     pass->value.scrub();

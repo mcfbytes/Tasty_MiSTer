@@ -7,6 +7,7 @@
 #include "hal/link_halves.h"
 #include "hal/types.h"
 #include "infra/error.h"
+#include "infra/wrapping.h"
 #include "os/screen_types.h"
 
 namespace mister::hal {
@@ -48,7 +49,7 @@ struct RegWord {
     void store_to(volatile std::uint32_t* at) const noexcept { *at = v; }
 
     [[nodiscard]] constexpr TickSpan ticks_since(RegWord earlier) const noexcept {
-        return TickSpan{v - earlier.v};
+        return TickSpan{infra::wrapping_sub(v, earlier.v)};
     }
 
     [[nodiscard]] constexpr LinkHalves halves() const noexcept { return LinkHalves::of(v); }

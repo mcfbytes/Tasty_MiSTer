@@ -4,6 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
+#include <variant>
 
 #include "rt_setup.h"
 #include "infra/prelude.h"
@@ -18,6 +21,7 @@ struct SeatEvidence {
     RtSetup sched{};
     RtSetup affinity{};
     RtSetup name{};
+    bool spawned = false;
 };
 
 struct RtEvidence {
@@ -47,47 +51,117 @@ struct RtEvidence {
     os::VmCompaction vm_compaction;
 };
 
-struct RtEvidenceRow {
-    RtSetup RtEvidence::* field = nullptr;
-    RtSetup SeatEvidence::* per_seat = nullptr;
-    SeatTag seat{};
-
-    constexpr const RtSetup& of(const RtEvidence& ev) const noexcept {
-        return per_seat != nullptr ? (ev.seats[hal::row_index(seat)].*per_seat) : ev.*field;
-    }
-
-    constexpr RtSetup& of(RtEvidence& ev) const noexcept {
-        return per_seat != nullptr ? (ev.seats[hal::row_index(seat)].*per_seat) : ev.*field;
-    }
-
-    constexpr bool named() const noexcept { return (field != nullptr) != (per_seat != nullptr); }
-
-    friend constexpr bool operator==(const RtEvidenceRow& a, const RtEvidenceRow& b) noexcept {
-        if (a.field != b.field || a.per_seat != b.per_seat)
-            return false;
-        return a.per_seat == nullptr || a.seat == b.seat;
-    }
+enum class ProcessFact : std::uint8_t {
+    MemLock,
+    TrimPin,
+    MmapPin,
+    CpuTopology,
+    MainAffinity,
+    KernelRt,
+    MainStackPrefault,
+    IrqAffinity,
 };
 
-constexpr RtEvidenceRow process_row(RtSetup RtEvidence::* f) noexcept {
-    return {f, nullptr, {}};
+enum class SeatFact : std::uint8_t { Sched, Affinity };
+
+class RtEvidenceRow {
+public:
+    struct OfSeat {
+        SeatFact fact;
+        SeatTag seat;
+        friend constexpr bool operator==(const OfSeat&, const OfSeat&) noexcept = default;
+    };
+
+    constexpr explicit RtEvidenceRow(ProcessFact f) noexcept : row_(f) {}
+
+    constexpr RtEvidenceRow(SeatFact f, SeatTag s) noexcept : row_(OfSeat{f, s}) {}
+
+    [[nodiscard]] constexpr const RtSetup& of(const RtEvidence& ev) const noexcept {
+        if (const OfSeat* s = std::get_if<OfSeat>(&row_))
+            return of_seat_(ev, *s);
+        if (const ProcessFact* f = std::get_if<ProcessFact>(&row_))
+            return of_process_(ev, *f);
+        std::unreachable();
+    }
+
+    [[nodiscard]] constexpr bool expected(const RtEvidence& ev) const noexcept {
+        const OfSeat* s = std::get_if<OfSeat>(&row_);
+        return !s || ev.seats[hal::row_index(s->seat)].spawned;
+    }
+
+    [[nodiscard]] constexpr std::optional<OfSeat> seat_row() const noexcept {
+        if (const OfSeat* s = std::get_if<OfSeat>(&row_))
+            return *s;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] constexpr std::optional<ProcessFact> process_fact() const noexcept {
+        if (const ProcessFact* f = std::get_if<ProcessFact>(&row_))
+            return *f;
+        return std::nullopt;
+    }
+
+    friend constexpr bool operator==(const RtEvidenceRow&, const RtEvidenceRow&) noexcept = default;
+
+private:
+    using Row = std::variant<ProcessFact, OfSeat>;
+    static_assert(std::variant_size_v<Row> == 2, "a row is a process fact or a seat fact");
+
+    static constexpr const RtSetup& of_seat_(const RtEvidence& ev, const OfSeat& s) noexcept {
+        const SeatEvidence& seat = ev.seats[hal::row_index(s.seat)];
+        switch (s.fact) {
+            case SeatFact::Sched:
+                return seat.sched;
+            case SeatFact::Affinity:
+                return seat.affinity;
+        }
+        std::unreachable();
+    }
+
+    static constexpr const RtSetup& of_process_(const RtEvidence& ev, ProcessFact f) noexcept {
+        switch (f) {
+            case ProcessFact::MemLock:
+                return ev.mem_lock;
+            case ProcessFact::TrimPin:
+                return ev.trim_pin;
+            case ProcessFact::MmapPin:
+                return ev.mmap_pin;
+            case ProcessFact::CpuTopology:
+                return ev.cpu_topology;
+            case ProcessFact::MainAffinity:
+                return ev.main_affinity;
+            case ProcessFact::KernelRt:
+                return ev.kernel_rt;
+            case ProcessFact::MainStackPrefault:
+                return ev.main_stack_prefault;
+            case ProcessFact::IrqAffinity:
+                return ev.irq_affinity;
+        }
+        std::unreachable();
+    }
+
+    Row row_;
+};
+
+constexpr RtEvidenceRow process_row(ProcessFact f) noexcept {
+    return RtEvidenceRow{f};
 }
 
 constexpr RtEvidenceRow sched_row(SeatTag s) noexcept {
-    return {nullptr, &SeatEvidence::sched, s};
+    return {SeatFact::Sched, s};
 }
 
 constexpr RtEvidenceRow affinity_row(SeatTag s) noexcept {
-    return {nullptr, &SeatEvidence::affinity, s};
+    return {SeatFact::Affinity, s};
 }
 
 inline constexpr std::size_t kRtEvidenceRows = 30;
 inline constexpr std::array<RtEvidenceRow, kRtEvidenceRows> kRtEvidenceRowTable{
-    process_row(&RtEvidence::mem_lock),
-    process_row(&RtEvidence::trim_pin),
-    process_row(&RtEvidence::mmap_pin),
-    process_row(&RtEvidence::cpu_topology),
-    process_row(&RtEvidence::main_affinity),
+    process_row(ProcessFact::MemLock),
+    process_row(ProcessFact::TrimPin),
+    process_row(ProcessFact::MmapPin),
+    process_row(ProcessFact::CpuTopology),
+    process_row(ProcessFact::MainAffinity),
     affinity_row(SeatTag::Diag),
     affinity_row(SeatTag::Ui),
     sched_row(SeatTag::Diag),
@@ -100,9 +174,9 @@ inline constexpr std::array<RtEvidenceRow, kRtEvidenceRows> kRtEvidenceRowTable{
     affinity_row(SeatTag::Prefetch),
     sched_row(SeatTag::RT),
     affinity_row(SeatTag::RT),
-    process_row(&RtEvidence::kernel_rt),
-    process_row(&RtEvidence::main_stack_prefault),
-    process_row(&RtEvidence::irq_affinity),
+    process_row(ProcessFact::KernelRt),
+    process_row(ProcessFact::MainStackPrefault),
+    process_row(ProcessFact::IrqAffinity),
     sched_row(SeatTag::Pcm),
     affinity_row(SeatTag::Pcm),
     sched_row(SeatTag::Io),
@@ -125,8 +199,6 @@ inline constexpr std::array kRtOkOptionalSeats{
 
 consteval bool rt_evidence_rows_named_once() {
     for (std::size_t i = 0; i < kRtEvidenceRows; ++i) {
-        if (!kRtEvidenceRowTable[i].named())
-            return false;
         for (std::size_t j = i + 1; j < kRtEvidenceRows; ++j) {
             if (kRtEvidenceRowTable[i] == kRtEvidenceRowTable[j])
                 return false;
@@ -137,8 +209,7 @@ consteval bool rt_evidence_rows_named_once() {
 
 static_assert(
     rt_evidence_rows_named_once(),
-    "every rt.ok row must name a distinct RtEvidence member — a null slot was "
-    "once dereferenced as UB, a duplicate would render one row twice"
+    "every rt.ok row must name a distinct fact: a duplicate would render one row twice"
 );
 
 consteval bool rt_evidence_seats_covered() {
@@ -165,9 +236,9 @@ static_assert(
 
 static_assert(kRtEvidenceRowTable[15] == sched_row(SeatTag::RT));
 static_assert(kRtEvidenceRowTable[16] == affinity_row(SeatTag::RT));
-static_assert(kRtEvidenceRowTable[17] == process_row(&RtEvidence::kernel_rt));
-static_assert(kRtEvidenceRowTable[18] == process_row(&RtEvidence::main_stack_prefault));
-static_assert(kRtEvidenceRowTable[19] == process_row(&RtEvidence::irq_affinity));
+static_assert(kRtEvidenceRowTable[17] == process_row(ProcessFact::KernelRt));
+static_assert(kRtEvidenceRowTable[18] == process_row(ProcessFact::MainStackPrefault));
+static_assert(kRtEvidenceRowTable[19] == process_row(ProcessFact::IrqAffinity));
 static_assert(kRtEvidenceRowTable[20] == sched_row(SeatTag::Pcm));
 static_assert(kRtEvidenceRowTable[21] == affinity_row(SeatTag::Pcm));
 static_assert(kRtEvidenceRowTable[22] == sched_row(SeatTag::Io));
@@ -184,6 +255,15 @@ constexpr std::uint64_t rt_evidence_mask(const RtEvidence& ev) noexcept {
     std::uint64_t m = 0;
     for (std::size_t i = 0; i < kRtEvidenceRows; ++i) {
         if (kRtEvidenceRowTable[i].of(ev).applied)
+            m |= (std::uint64_t{1} << i);
+    }
+    return m;
+}
+
+constexpr std::uint64_t rt_evidence_expected(const RtEvidence& ev) noexcept {
+    std::uint64_t m = 0;
+    for (std::size_t i = 0; i < kRtEvidenceRows; ++i) {
+        if (kRtEvidenceRowTable[i].expected(ev))
             m |= (std::uint64_t{1} << i);
     }
     return m;

@@ -6,10 +6,8 @@
 #include <span>
 
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/prelude.h"
-#include "hal/boot_handoff.h"
 #include "hal/entry_verdict.h"
 #include "hal/source_image.h"
 
@@ -40,8 +38,6 @@ public:
     [[nodiscard]] Ex<void> drive_to_rest(Ex<bool> started) { return to_rest_(started); }
 
     virtual bool programmed() const = 0;
-
-    virtual infra::OptRef<IBootHandoff> boot_handoff() noexcept { return {}; }
 
 protected:
     [[nodiscard]] Ex<void> to_rest_(Ex<bool> started) {

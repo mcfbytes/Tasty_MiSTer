@@ -11,6 +11,7 @@
 #include "app/capture/avi_format.h"
 #include "app/log_clock.h"
 #include "app/rgb_rows.h"
+#include "infra/byte_count.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 
@@ -18,7 +19,6 @@ namespace mister::app::capture {
 
 namespace {
 
-constexpr std::size_t kDescBytes = ChunkSlot::kMaxChunks * sizeof(std::uint32_t);
 constexpr std::int64_t kMsNs = 1'000'000;
 
 constexpr std::size_t kMinChunkDepth = 4;
@@ -43,7 +43,6 @@ RecPath AviEncoder::segment_path(const RecPath& sidecar, SegmentIndex index) noe
 }
 
 bool AviEncoder::open(const RawFrameSlot::Open& s, ControlGeneration gen) noexcept {
-    constexpr std::size_t kBytesPerKib = 1024;
     TASTY_SEAT_BODY(AviEncoder);
     flush_();
     place_ = ChunkPlace::none();
@@ -53,7 +52,6 @@ bool AviEncoder::open(const RawFrameSlot::Open& s, ControlGeneration gen) noexce
     gen_ = gen;
     sidecar_ = s.path;
     opt_ = s.opt;
-    codec_ = &codec_for_(opt_.codec);
     gov_.restart(opt_.scale);
     frame_mul_ = opt_.every;
     seg_limit_ = opt_.segment_bytes.empty() ? proto::FileSize{lim_.segment_bytes}
@@ -68,17 +66,16 @@ bool AviEncoder::open(const RawFrameSlot::Open& s, ControlGeneration gen) noexce
     cand_run_ = 0;
     need_key_ = true;
     since_key_ = 0;
-    cscd_.end();
-    zmbv_.end();
+    codecs_.end();
     st_ = EncodeStatus::Video{};
     st_.scale = gov_.scale();
 
-    if (chunks_.bytes() == 0) {
+    if (w_.slab->mapped_bytes().empty()) {
         if (const auto got = reserve_chunks_(0); !got) {
             if (got.error() == Shortfall::Busy)
                 return false;
             broken_ = true;
-            data_cap_ = 0;
+            data_cap_ = {};
             dirty_ = true;
             if (!refuse_marker_())
                 return false;
@@ -86,8 +83,8 @@ bool AviEncoder::open(const RawFrameSlot::Open& s, ControlGeneration gen) noexce
             return true;
         }
     }
-    st_.arena_kib = static_cast<std::uint32_t>(chunks_.bytes() / kBytesPerKib);
-    last_search_ = codec_->restart(opt_);
+    st_.arena_kib = w_.slab->mapped_bytes().whole_kib();
+    last_search_ = codecs_.of(opt_.codec).restart(opt_);
     st_.me_rad = last_search_.radius;
     st_.me_cut.set(infra::Tally{last_search_.cut});
     dirty_ = true;
@@ -103,8 +100,7 @@ bool AviEncoder::close(const RawFrameSlot::Close&, ControlGeneration gen) noexce
         return false;
     active_ = false;
     seg_open_ = false;
-    cscd_.end();
-    zmbv_.end();
+    codecs_.end();
     half_.release();
     place_ = ChunkPlace::none();
     dirty_ = true;
@@ -132,31 +128,32 @@ bool AviEncoder::kept_(WideCoreFrame core, MoviePosition movie) const noexcept {
     return core.on_every(every);
 }
 
-IFrameCodec& AviEncoder::codec_for_(RecCodec c) noexcept {
+IFrameCodec& AviEncoder::Codecs::of(RecCodec c) noexcept {
     switch (c) {
         case RecCodec::Cscd:
-            return cscd_;
+            return cscd;
         case RecCodec::Zmbv:
-            return zmbv_;
+            return zmbv;
         case RecCodec::kCount:
             break;
     }
-    return cscd_;
+    return cscd;
 }
 
 PictureSize AviEncoder::picture_size_(const RawFrameSlot::Frame& s) const noexcept {
-    const PictureSize full{s.width, s.rgb.rows};
+    const PictureSize full{s.width, s.picture.rows};
     return full.halved_if(gov_.scale() == PictureScale::Half);
 }
 
 bool AviEncoder::chunk_one_(
-    IFrameCodec& codec,
     const RawFrameSlot::Frame& s,
+    const RgbRows& rgb,
     bool real,
     FrameTicks cand,
     std::uint32_t run,
     bool stable
 ) noexcept {
+    IFrameCodec& codec = codecs_.of(opt_.codec);
     const PictureSize want = picture_size_(s);
     if (want.empty()) {
         st_.errors.add();
@@ -188,17 +185,19 @@ bool AviEncoder::chunk_one_(
     if (!seg_open_ && !open_segment_(roll_rate_.known() ? roll_rate_ : seg_rate_))
         return false;
     roll_rate_ = FrameTicks{};
-    const auto dst = reserve_(pmax);
-    if (!dst)
-        return dst.error() == Shortfall::NoMemory;
-    const std::span<std::byte> out = *dst;
+    if (const auto room = reserve_(pmax); !room)
+        return room.error() == Shortfall::NoMemory;
+
+    const std::span<std::byte> out = ChunkSlot::body_of(w_.slab->bytes(loan_))
+                                         .subspan(cur_.used + avi::kChunkHead, pmax);
     std::span<const std::byte> payload;
     bool key = false;
     bool lost = false;
     if (real) {
         key = need_key_ || since_key_ >= lim_.key_interval;
         const os::RawMonotonicClock::time_point c0 = cpu_now_();
-        const RgbRows picture = gov_.scale() == PictureScale::Half ? half_.picture(s) : s.rgb;
+        const RgbRows picture = gov_.scale() == PictureScale::Half ? half_.picture(s.width, rgb)
+                                                                   : rgb;
         const FrameBudget budget = FrameBudget::of(w_.clock, s.rate, gov_.budget_pct());
         if (!picture.bytes.empty()) {
             const IFrameCodec::Encoded enc = codec.encode(picture, key, out, budget);
@@ -225,7 +224,7 @@ bool AviEncoder::chunk_one_(
             const auto d = codec.dup();
             if (d.empty() || d.size() > pmax)
                 return true;
-            std::memcpy(dst->data(), d.data(), d.size());
+            std::memcpy(out.data(), d.data(), d.size());
             payload = out.first(d.size());
             key = false;
         }
@@ -272,6 +271,7 @@ bool AviEncoder::chunk_one_(
 
 bool AviEncoder::chunk(
     const RawFrameSlot::Frame& s,
+    const RgbRows& rgb,
     ControlGeneration gen,
     bool real,
     WideCoreFrame core,
@@ -299,7 +299,7 @@ bool AviEncoder::chunk(
         }
         return true;
     }
-    const bool ok = chunk_one_(*codec_, s, real, cand, run, stable);
+    const bool ok = chunk_one_(s, rgb, real, cand, run, stable);
     st_.me_rad = last_search_.radius;
     st_.me_cut.set(infra::Tally{last_search_.cut});
     return ok;
@@ -307,6 +307,7 @@ bool AviEncoder::chunk(
 
 bool AviEncoder::chunk(
     const RawFrameSlot::Close& s,
+    const RgbRows& rgb,
     ControlGeneration gen,
     bool real,
     WideCoreFrame core,
@@ -314,8 +315,8 @@ bool AviEncoder::chunk(
 ) noexcept {
     RawFrameSlot::Frame view{};
     view.width = s.width;
-    view.rgb = s.rgb;
-    return chunk(view, gen, real, core, movie);
+    view.picture = s.picture;
+    return chunk(view, rgb, gen, real, core, movie);
 }
 
 void AviEncoder::note_governor_(const ScaleGovernor::Change& ch) noexcept {
@@ -376,7 +377,7 @@ bool AviEncoder::open_marker_(FrameTicks rate) noexcept {
     return lend_(
         ChunkSlot::Open{
             .rate = rate,
-            .size = codec_->size(),
+            .size = codecs_.of(opt_.codec).size(),
             .segment = seg_next_,
             .frame_mul = frame_mul_,
             .scale = gov_.scale(),
@@ -395,31 +396,29 @@ bool AviEncoder::refuse_marker_() noexcept {
 }
 
 std::expected<void, AviEncoder::Shortfall> AviEncoder::reserve_chunks_(std::size_t need) noexcept {
-    constexpr std::size_t kBytesPerKib = 1024;
-    const std::size_t stripe = kDescBytes + kMinSlotBytes + need;
-    constexpr std::size_t kBudget = kChunkSlots * (kDescBytes + kMinSlotBytes);
+    const std::size_t stripe = ChunkSlot::kTableBytes + kMinSlotBytes + need;
+    constexpr std::size_t kBudget = kChunkSlots * (ChunkSlot::kTableBytes + kMinSlotBytes);
     const std::size_t depth = std::clamp(kBudget / stripe, kMinChunkDepth, kChunkSlots);
 
     if (const auto live = w_.out->set_live(static_cast<std::uint8_t>(depth)); !live)
         return std::unexpected(
             live.error().code == Errc::busy ? Shortfall::Busy : Shortfall::NoMemory
         );
-    if (auto r = chunks_.reserve(depth, stripe); !r)
+    if (auto r = w_.slab->reserve(depth, infra::ByteCount{stripe}); !r)
         return std::unexpected(Shortfall::NoMemory);
-    data_cap_ = chunks_.slot_bytes() - kDescBytes;
-    st_.arena_kib = static_cast<std::uint32_t>(chunks_.bytes() / kBytesPerKib);
+    data_cap_ = w_.slab->stripe_bytes() - infra::ByteCount{ChunkSlot::kTableBytes};
+    st_.arena_kib = w_.slab->mapped_bytes().whole_kib();
     dirty_ = true;
     return {};
 }
 
-std::expected<std::span<std::byte>, AviEncoder::Shortfall> AviEncoder::reserve_(
-    std::size_t payload_max
-) noexcept {
+std::expected<void, AviEncoder::Shortfall> AviEncoder::reserve_(std::size_t payload_max) noexcept {
     const std::size_t need = avi::chunk_bytes(payload_max);
-    if (loan_ && (cur_.used + need > data_cap_ || cur_.chunks >= ChunkSlot::kMaxChunks))
+    if (loan_
+        && (infra::ByteCount{cur_.used + need} > data_cap_ || cur_.chunks >= ChunkSlot::kMaxChunks))
         flush_();
     if (!loan_) {
-        if (need > data_cap_) {
+        if (infra::ByteCount{need} > data_cap_) {
 
             if (!all_home_()) {
                 st_.chunk_full.add();
@@ -430,7 +429,7 @@ std::expected<std::span<std::byte>, AviEncoder::Shortfall> AviEncoder::reserve_(
             if (!reserve_chunks_(need)) {
 
                 st_.errors.add();
-                data_cap_ = 0;
+                data_cap_ = {};
                 broken_ = true;
                 dirty_ = true;
                 return std::unexpected(Shortfall::NoMemory);
@@ -443,22 +442,20 @@ std::expected<std::span<std::byte>, AviEncoder::Shortfall> AviEncoder::reserve_(
             dirty_ = true;
             return std::unexpected(Shortfall::Busy);
         }
-        const std::span<std::byte> stripe = chunks_.stripe(*w_.out->index_of(loan_));
-        desc_ = stripe.first(kDescBytes);
-        data_ = stripe.subspan(kDescBytes);
-        cur_ = ChunkSlot::Data{.bytes = data_, .desc = desc_};
+        cur_ = ChunkSlot::Data{};
         loan_at_ = now_();
     }
-    return data_.subspan(cur_.used + avi::kChunkHead, payload_max);
+    return {};
 }
 
 void AviEncoder::commit_(std::size_t payload, bool key) noexcept {
-    std::byte* const at = data_.data() + cur_.used;
+    const std::span<std::byte> stripe = w_.slab->bytes(loan_);
+    const std::span<std::byte> at = ChunkSlot::body_of(stripe).subspan(cur_.used);
     const auto len = static_cast<std::uint32_t>(payload);
-    avi::chunk_head(len, std::span<std::byte, avi::kChunkHead>(at, avi::kChunkHead));
+    avi::chunk_head(len, at.first<avi::kChunkHead>());
     if ((payload & 1u) != 0)
         at[avi::kChunkHead + payload] = std::byte{0};
-    ChunkSlot::set_desc_word(desc_, cur_.chunks++, ChunkDesc::of(len, key));
+    ChunkSlot::set_desc_word(ChunkSlot::table_of(stripe), cur_.chunks++, ChunkDesc::of(len, key));
     const std::size_t bytes = avi::chunk_bytes(payload);
     cur_.used += static_cast<std::uint32_t>(bytes);
     seg_bytes_ += bytes;
@@ -475,8 +472,6 @@ void AviEncoder::flush_() noexcept {
     }
     loan_ = ChunkChannel::Loan{};
     cur_ = ChunkSlot::Data{};
-    data_ = {};
-    desc_ = {};
 }
 
 bool AviEncoder::all_home_() const noexcept {
@@ -496,16 +491,16 @@ void AviEncoder::tend() noexcept {
     if (loan_ && now_() - loan_at_ >= kFlushNs)
         flush_();
 
-    if (!active_ && !loan_ && chunks_.bytes() != 0 && all_home_()) {
-        chunks_.release();
-        data_cap_ = 0;
+    if (!active_ && !loan_ && !w_.slab->mapped_bytes().empty() && all_home_()) {
+        w_.slab->release();
+        data_cap_ = {};
         st_.arena_kib = 0;
         dirty_ = true;
     }
 }
 
 infra::ParkTimeout AviEncoder::park_ms() const noexcept {
-    return loan_ || (!active_ && chunks_.bytes() != 0)
+    return loan_ || (!active_ && w_.slab && !w_.slab->mapped_bytes().empty())
         ? std::chrono::duration_cast<infra::ParkTimeout>(kFlushNs)
         : infra::kForever;
 }

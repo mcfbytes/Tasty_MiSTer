@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +21,7 @@
 #include "app/intern_exact.h"
 #include "app/link_rx_channel.h"
 #include "app/link_tx_channel.h"
+#include "app/mgl_options.h"
 #include "app/mra_facts.h"
 #include "app/path_text.h"
 #include "app/bitstream_resolve.h"
@@ -72,13 +75,11 @@ public:
     NegotiatedCore(
         const LinkRxChannel<SeatTag::Main>& rx,
         ConfStrCell& conf_str_cell,
-        const svc::Vfs& vfs,
-        LinkTxChannel<SeatTag::Main>& inbox
+        const svc::Vfs& vfs
     ) noexcept
         : rx_(rx),
           conf_str_cell_(conf_str_cell),
-          vfs_(vfs),
-          inbox_(inbox) {}
+          vfs_(vfs) {}
 
     NegotiatedCore(const NegotiatedCore&) = delete;
     NegotiatedCore& operator=(const NegotiatedCore&) = delete;
@@ -130,7 +131,8 @@ public:
 
     [[nodiscard]] proto::TxSlabId key_names(
         const proto::ConfStr& cs,
-        const UiRequest::LoadCore& pending
+        const UiRequest::LoadCore& pending,
+        LinkTxChannel<SeatTag::Main>& inbox
     );
 
     void latch_mra_facts(const UiRequest::LoadCore& pending);
@@ -147,10 +149,28 @@ public:
         return std::exchange(pending_ram_image_, {});
     }
 
-    void hold_mgl_options(const UiRequest::MglOptions& options) noexcept {
+    struct LiveOptionLists {
+        MglOptionsId standing{};
+        MglOptionsId held{};
+    };
+
+    void hold_mgl_options(
+        const UiRequest::MglOptions& options,
+        const LiveOptionLists& live
+    ) noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
-        mgl_options_ = options;
+        auto slot = std::ranges::find(mgl_options_, options.id, &UiRequest::MglOptions::id);
+        if (slot == mgl_options_.end()) {
+            slot = std::ranges::find_if(mgl_options_, [&live](const UiRequest::MglOptions& s) {
+                return s.id.none() || (s.id != live.standing && s.id != live.held);
+            });
+        }
+
+        if (slot != mgl_options_.end())
+            *slot = options;
     }
+
+    [[nodiscard]] MglFolder mgl_folder(MglOptionsId id) const noexcept;
 
     void clear_core_name() noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
@@ -190,6 +210,11 @@ public:
         ocram_presence_ = ocram;
     }
 
+    void note_sdram_limit(std::optional<proto::FileSize> limit) noexcept {
+        TASTY_SEAT_BODY(NegotiatedCore);
+        sdram_limit_ = limit;
+    }
+
     void facts_sent() noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
         facts_pending_ = false;
@@ -206,6 +231,11 @@ public:
     }
 
     [[nodiscard]] bool save_probe_usable(proto::OsdMask m) const noexcept;
+
+    [[nodiscard]] bool save_port_is_work_ram() const noexcept {
+        TASTY_SEAT_BODY(NegotiatedCore);
+        return cart_save_ == cores::CartSave::WorkRam;
+    }
 
     void note_saved_content(std::string_view path);
 
@@ -284,6 +314,11 @@ public:
         return ocram_presence_;
     }
 
+    [[nodiscard]] std::optional<proto::FileSize> sdram_limit() const noexcept {
+        TASTY_SEAT_BODY(NegotiatedCore);
+        return sdram_limit_;
+    }
+
     [[nodiscard]] bool core_live() const noexcept {
         TASTY_SEAT_BODY(NegotiatedCore);
         return core_live_;
@@ -327,7 +362,8 @@ private:
     [[nodiscard]] proto::TxSlabId intern_saved_cfg_(
         std::string_view core_name,
         const proto::ConfStr& cs,
-        const UiRequest::LoadCore& pending
+        const UiRequest::LoadCore& pending,
+        LinkTxChannel<SeatTag::Main>& inbox
     );
 
     [[nodiscard]] bool apply_mgl_options_(
@@ -340,7 +376,6 @@ private:
     const LinkRxChannel<SeatTag::Main>& rx_;
     ConfStrCell& conf_str_cell_;
     const svc::Vfs& vfs_;
-    LinkTxChannel<SeatTag::Main>& inbox_;
     CheatCatalog cheats_{};
 
     CoreName core_name_{};
@@ -365,8 +400,9 @@ private:
     hal::Width link_width_ = hal::Width::Byte;
     hal::LwPresence lw_presence_{};
     hal::OcramPresence ocram_presence_{};
+    std::optional<proto::FileSize> sdram_limit_{};
 
-    UiRequest::MglOptions mgl_options_{};
+    std::array<UiRequest::MglOptions, 3> mgl_options_{};
 
     cores::tas::RamImageRecipe pending_ram_image_{};
     bool made_with_manifest_ = false;

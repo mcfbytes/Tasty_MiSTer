@@ -22,7 +22,8 @@ struct NicControl {
         static constexpr Kind kKind = Kind::Start;
         MakeNic make = nullptr;
         NicLink link = NicLink::Off;
-        std::array<std::uint8_t, sizeof(MakeNic) - 1> pad_{};
+        bool picked = false;
+        std::array<std::uint8_t, sizeof(MakeNic) - 2> pad_{};
     };
 
     struct Stop {

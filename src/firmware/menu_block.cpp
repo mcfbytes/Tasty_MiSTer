@@ -2,7 +2,6 @@
 #include "menu_block.h"
 
 #include "app/audio_pump.h"
-#include "app/hd/hd_look_ini.h"
 #include "app/info_notice.h"
 #include "app/video_filter_desk.h"
 #include "hal/axi.h"
@@ -12,7 +11,6 @@
 #include "infra/prelude.h"
 #include "infra/xthread/wake_flag.h"
 #include "menu_wires.h"
-#include "os/process_title.h"
 #include "proto/osd_rotation.h"
 #include "report.h"
 #include "ui_main.h"
@@ -44,13 +42,11 @@ static_assert(
 MenuBlock::MenuBlock(
     const BootParts& plat,
     const DeviceBlock::Parts& parts,
-    OpenVerdict& verdict,
-    LauncherBlock& launcher,
     MenuWires& wires,
+    HdSeat hd,
     infra::OptRef<os::ProcessTitle> title
 )
-    : clock_{parts.wires.clock},
-      diag_path_{plat.diag_path},
+    : diag_path_{plat.diag_path},
       trace_{parts.wires.events, parts.wires.owner_events},
       stores_{plat, parts.cells.cheat_blob, parts.wires.ui_writes},
       map_saves_{parts.wires.joymap},
@@ -84,20 +80,12 @@ MenuBlock::MenuBlock(
           .link = mt32_link_,
           .clock = parts.wires.clock
       }},
-      connect_{
-          plat.connect,
-          wires.connect,
-          parts.ground.wakes.connect_wake,
-          parts.ground.stops,
-          parts.wires.bt_idle,
-          verdict
-      },
+      connect_port_{wires.connect.channel_.sender(), wires.connect.channel_.viewer()},
       config_latch_{},
       settings_{ui::SettingsPort::Wiring{
           .config = parts.cells.config,
           .view = parts.cells.owner.ini.settings_view,
-          .asks = infra::OptRef<app::UiRequestRing>{parts.wires.ui_requests},
-          .follower = infra::OptRef<ui::IConfigFollower>{config_latch_}
+          .asks = infra::OptRef<app::UiRequestRing>{parts.wires.ui_requests}
       }},
       controllers_{ui::ControllerPort::Wiring{
           .roster = infra::OptRef<const app::input::DeviceRosterCell>{parts.wires.device_roster},
@@ -132,11 +120,10 @@ MenuBlock::MenuBlock(
       ui_context_{
           .played = stores_.played_,
           .cheats = stores_.cheats_,
-          .connect = connect_.port(),
+          .connect = connect_port_,
           .core = core_,
           .files = plat.vfs,
           .identity = parts.cells.link.identity,
-          .menu_lock = ui_model_.lock(),
           .bootcore = parts.wires.bootcore,
           .video_geometry = parts.cells.video.geometry,
           .doc_reads = parts.wires.doc_reads,
@@ -150,11 +137,12 @@ MenuBlock::MenuBlock(
           .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
           .terminal = infra::OptRef<app::FbTerminalHost>{fb_terminal_host_},
           .filters = infra::OptRef<app::VideoFilterDesk>{parts.wires.video.filters()},
-          .audio = infra::OptRef<app::AudioPump>{parts.wires.video.audio()},
+          .audio = parts.wires.video.audio_lend(),
           .video = infra::OptRef<app::VideoPump>{parts.wires.video},
           .picture = infra::OptRef<app::PicturePlaceDesk>{parts.wires.video.picture_place()},
           .mt32 = infra::OptRef<app::Mt32UsbDesk>{mt32_}
       },
+      menu_close_{ui_model_, ui_context_},
       api_desk_{ApiDesk::Wiring{
           .channel = wires.api.channel_,
           .notices = wires.api.notices_,
@@ -164,7 +152,7 @@ MenuBlock::MenuBlock(
           .conf_str = parts.cells.conf_str,
           .asks = parts.wires.ui_requests,
           .mgl = mgl_pump_,
-          .audio = parts.wires.video.audio(),
+          .audio = parts.wires.video.audio_lend(),
           .menu = ui_model_,
           .ctx = ui_context_,
           .clock = parts.wires.clock
@@ -186,27 +174,35 @@ MenuBlock::MenuBlock(
           .title = title,
           .api = infra::OptRef<ApiDesk>{api_desk_}
       }},
-      hd_{plat,
-          parts.wires.clock,
-          hps_fb_,
-          parts.wires.output,
-          parts.cells.video.stats,
-          wires.hd,
-          parts.ground.wakes.hd_wake,
-          parts.ground.stops,
-          verdict},
+      hd_seat_{hd},
+      hd_vt_console_{},
+      hd_screen_{app::hd::HdOsdScreen::Wiring{
+          .ask = wires.hd.hd_ask_,
+          .status = wires.hd.hd_status_,
+          .flips = wires.hd.hd_flips_,
+          .wake = parts.ground.wakes.hd_wake,
+          .fb = hps_fb_,
+          .output = parts.wires.output,
+          .stats = parts.cells.video.stats,
+          .clock = parts.wires.clock,
+          .vt = infra::OptRef<os::IVtMode>{hd_vt_console_},
+          .cursor = plat.video.scanout.block() ? app::hd::ConsoleCursor::KeptHidden
+                                               : app::hd::ConsoleCursor::Restored
+      }},
+      hd_status_{wires.hd.hd_status_},
       hd_fatal_{wires.hd_fatal},
+      ui_pages_{wires.ui_pages},
 
       status_{ui::StatusPort::Wiring{
           .vitals = parts.wires.host_vitals.viewer(),
           .services = infra::OptRef<const app::ServicesViewCell>{parts.wires.services_view},
           .link_counters = infra::OptRef<const app::DiagCountersCell>{parts.wires.diag_counters},
           .video = infra::OptRef<const app::VideoStatsCell>{parts.cells.video.stats},
-          .osd_status = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
+          .osd_status = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_status_},
           .ini_problems = infra::OptRef<const app::IniProblemsCell>{parts.cells.ini_problems}
       }},
 
-      host_facts_{read_boot_facts(plat), connect_.port(), status_, ui_model_},
+      host_facts_{read_boot_facts(plat), connect_port_, status_, ui_model_},
       ui_round_{
           parts.wires.osd,
           ui::UiRound::InputEnds{
@@ -225,7 +221,8 @@ MenuBlock::MenuBlock(
               .conf_str = parts.cells.conf_str,
               .idle = parts.cells.owner.ini.idle,
               .ini = parts.cells.ini,
-              .hd = hd_.screen(),
+              .page_cell = wires.ui_pages,
+              .hd = hd_screen_lent_(),
               .writes = infra::OptRef<app::recents::UiWriteLane>{parts.wires.ui_writes},
               .video = infra::OptRef<const app::VideoPump>{parts.wires.video},
               .fb = infra::OptRef<const app::HpsFramebuffer>{hps_fb_},
@@ -238,6 +235,7 @@ MenuBlock::MenuBlock(
               .disk_notices = parts.cells.disk_notices,
               .cart_notices = infra::opt_ref_of(&parts.cells.cart_notices),
               .tape = infra::opt_ref_of(&parts.cells.tape),
+              .nic = infra::opt_ref_of(&parts.cells.nic_status),
               .fatal = infra::OptRef<app::hd::HdFatalCell>{wires.hd_fatal},
               .main_stop = infra::OptRef<xthread::WakeFlag>{parts.wires.main_stop},
           }
@@ -257,27 +255,16 @@ MenuBlock::MenuBlock(
       launcher_screen_{app::launcher::LauncherScreen::Wiring{
           .state = wires.launcher.launcher_state_,
           .fb_ack = wires.launcher.launcher_fb_ack_,
-          .launcher_wake = launcher.wake(),
+          .launcher_wake = parts.ground.wakes.launcher_wake,
           .fb = hps_fb_,
           .video_stats = parts.cells.video.stats,
-          .osd = ui_model_
-      }},
-      api_{ApiBlock::Wiring{
-          .paths = plat.api,
-          .wires = wires.api,
-          .api_wake = parts.ground.wakes.api_wake,
-          .stops = parts.ground.stops,
-          .vfs = plat.vfs,
-          .slots = parts.wires.slot_occupancy,
-          .menu = ui_round_.page_cell(),
-          .timing = plat.round_timer.cell(),
-          .stats = plat.stats,
-          .clock = parts.wires.clock,
-          .verdict = verdict
+          .osd = menu_close_
       }} {
 
     mgl_pump_.set_info(infra::OptRef<app::InfoSink>{info_sink_});
     ui_context_.info = infra::OptRef<app::InfoSink>{info_sink_};
+    ui_context_.notices = infra::OptRef<app::NoticeList>{info_sink_.list()};
+    ui_context_.notice_echo = infra::OptRef<app::INoticeEcho>{api_desk_};
     ui_context_.status_port = infra::OptRef<ui::StatusPort>{status_};
     ui_context_.controllers = infra::OptRef<ui::ControllerPort>{controllers_};
 
@@ -289,14 +276,15 @@ MenuBlock::MenuBlock(
             .recents = stores_.recents_,
             .renderer = infra::OptRef<ui::OsdRenderer>{ui_round_.renderer()},
             .fb = infra::OptRef<app::HpsFramebuffer>{hps_fb_},
-            .hd = hd_.screen()
+            .hd = hd_screen_lent_(),
+            .desk = infra::OptRef<ApiDesk>{api_desk_}
         }
     );
 }
 
 SessionMode::Face::Parts MenuBlock::parts() noexcept {
     return Parts{
-        .osd_close = ui_model_,
+        .osd_close = menu_close_,
         .ui_sink = ui_sink_,
         .shot_sink = infra::OptRef<app::IEventSink>{ui_sink_},
         .mgl = infra::OptRef<app::MglPump>{mgl_pump_},
@@ -307,6 +295,7 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
         .mt32 = infra::OptRef<xthread::ICoworker>{mt32_},
         .cd_notices = infra::OptRef<xthread::ICoworker>{cd_notices_},
         .ui_round = infra::OptRef<app::IUiRoundPort>{ui_round_},
+        .config_follower = infra::OptRef<app::IConfigFollower>{config_latch_},
         .save_states = infra::OptRef<app::SaveStateAttach>{save_states_},
         .verdicts =
             app::recents::VerdictSinks{
@@ -314,13 +303,13 @@ SessionMode::Face::Parts MenuBlock::parts() noexcept {
                 .recents = infra::OptRef<app::recents::IWriteVerdict>{stores_.recents_},
                 .maps = infra::OptRef<app::recents::IWriteVerdict>{map_saves_}
             },
-        .ui_pages = infra::OptRef{ui_round_.page_cell()},
-        .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_.status()},
+        .ui_pages = infra::OptRef<const app::UiPageCell>{ui_pages_},
+        .hd = infra::OptRef<const app::hd::HdOsdStatusCell>{hd_status_},
         .hd_fatal = infra::OptRef<const app::hd::HdFatalCell>{hd_fatal_},
     };
 }
 
-void MenuBlock::on_open() noexcept {
+void MenuBlock::open() noexcept {
     const Ex<void> opened = trace_.open(diag_path_);
     if (opened)
         return;
@@ -331,56 +320,10 @@ void MenuBlock::on_open() noexcept {
     report(what.c_str(), opened.error());
 }
 
-void MenuBlock::on_route_pages(app::ICmdVerbSink& route) noexcept {
-    ui_context_.route = infra::OptRef<app::ICmdVerbSink>{route};
-}
-
-void MenuBlock::on_latch(const svc::ConfigSnapshot& c) noexcept {
-    ui_context_.bt_reset_before_pair = c.bt_reset_before_pair();
-    ui_context_.osd_rotate = c.osd_rotate();
-    ui_context_.menu = ui::menu_knobs_of(c);
-    {
-
-        const mister::SeatScope seeds_as_ui{mister::SeatTag::Ui};
-        ui_model_.set_menu_knobs(ui_context_.menu);
-    }
-    config_latch_.latch_font(c.font());
-    hps_fb_.set_shrink(app::FbShrink::of_ini(c.fb_size_ini()));
-    hps_fb_.set_crt_console(app::CrtConsole::of(c));
-    ui_sink_.set_log_file_entry(c.log_file_entry());
-    ui_sink_.set_screenshot_info(c.screenshot_info());
-    stores_.latch(c);
-
-    ui_model_.set_osd_style(c.hd_style());
-    ui_model_.set_hd_look(app::hd::hd_look_from_ini(c));
-    hd_.latch(c);
-    connect_.latch(clock_);
-    if (c.api())
-        api_.open();
-    api_desk_.set_enabled(api_.is_open());
-
-    config_latch_.seed(c);
-}
-
-std::optional<app::hd::HdOsdMain> MenuBlock::on_make_hd_main(const MainCx& cx) noexcept {
-    return hd_.make_main(cx);
-}
-
-std::optional<app::connect::ConnectMain> MenuBlock::on_make_connect_main(
-    const MainCx& cx
-) noexcept {
-    return connect_.make_main(cx);
-}
-
-std::optional<app::api::ApiMain> MenuBlock::on_make_api_main(const MainCx& cx) noexcept {
-    return api_.make_main(cx);
-}
-
-void MenuBlock::on_lend_to_api(
-    app::ScreenshotPump& shots,
-    const app::ReplayStatusCell& replay
-) noexcept {
-    api_desk_.lend(shots, replay);
+infra::OptRef<app::hd::HdOsdScreen> MenuBlock::hd_screen_lent_() noexcept {
+    if (hd_seat_ != HdSeat::Bound)
+        return {};
+    return infra::OptRef<app::hd::HdOsdScreen>{hd_screen_};
 }
 
 }

@@ -55,57 +55,53 @@ std::string ServantMounts::directory_of(const cores::ControlSlot& row, const Fac
     return dir;
 }
 
-void ServantMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::Host& host) {
+std::optional<MountAsk> ServantMounts::step(const Facts& facts, const MountQueue& mounts) {
     TASTY_SEAT_BODY(ServantMounts);
     if (facts.folders.save.empty())
-        return;
+        return std::nullopt;
 
     if (const auto asked = remount_reader_.take_if_changed(remount_))
         remount_owed_ = *asked;
-    if (facts.profile.grants.has(cores::Grant::Servants)) {
-        if (facts.profile.repulse.declared())
-            step_repulse_(facts.profile.repulse, mounts, host);
-        if (!mounts.idle())
-            return;
-        if (step_remount_(facts, mounts, host))
-            return;
-        (void)step_control_(facts, mounts, host);
-        return;
-    }
 
-    if (!mounts.idle())
-        return;
-    (void)step_remount_(facts, mounts, host);
+    if (!facts.profile.grants.has(cores::Grant::Servants))
+        return facts.idle ? step_remount_(facts) : std::nullopt;
+
+    if (facts.profile.repulse.declared())
+        if (const std::optional<MountAsk> ask = step_repulse_(facts, mounts))
+            return ask;
+    if (!facts.idle)
+        return std::nullopt;
+    if (const std::optional<MountAsk> ask = step_remount_(facts))
+        return ask;
+    return step_control_(facts, mounts);
 }
 
-bool ServantMounts::step_remount_(const Facts& facts, MountQueue& mounts, MountQueue::Host& host) {
+std::optional<MountAsk> ServantMounts::step_remount_(const Facts& facts) {
     if (!remount_owed_)
-        return false;
+        return std::nullopt;
     const cores::RemountAsked owed = *remount_owed_;
     remount_owed_.reset();
     if (owed.path.empty())
-        return false;
+        return std::nullopt;
     if (facts.profile.grants.has(cores::Grant::Servants)) {
         const MountAsk ask = servant_ask(owed.slot, owed.path.view(), MountAsk::Servant::Image);
         if (ask.path.empty())
-            return false;
-        mounts.on_mount_image(host, ask);
-        return true;
+            return std::nullopt;
+        return ask;
     }
     const std::string home = svc::find_games_dir(facts.folders.home.view(), vfs_);
     const Ex<std::string> path = svc::ConfineRoot{home}.confine(vfs_, owed.path.view());
     MountAsk ask{.index = owed.slot.io_index(), .tag = proto::kUncaused};
     if (!path || !ask.path.assign(*path)) {
         refused_names_.add();
-        return false;
+        return std::nullopt;
     }
-    mounts.on_mount_image(host, ask);
-    return true;
+    return ask;
 }
 
-bool ServantMounts::step_control_(const Facts& facts, MountQueue& mounts, MountQueue::Host& host) {
+std::optional<MountAsk> ServantMounts::step_control_(const Facts& facts, const MountQueue& mounts) {
     if (!control_due_.expired(clock_))
-        return false;
+        return std::nullopt;
     control_due_ = os::Deadline::in(clock_, kControlPeriod);
     for (const cores::ControlSlot& row : facts.profile.control_slots) {
 
@@ -118,19 +114,15 @@ bool ServantMounts::step_control_(const Facts& facts, MountQueue& mounts, MountQ
         const MountAsk ask = servant_ask(row.slot, dir, MountAsk::Servant::Control);
         if (ask.path.empty())
             continue;
-        mounts.on_mount_image(host, ask);
 
         control_due_ = os::Deadline::immediate();
-        return true;
+        return ask;
     }
-    return false;
+    return std::nullopt;
 }
 
-void ServantMounts::step_repulse_(
-    const cores::RepulseRule& rule,
-    MountQueue& mounts,
-    MountQueue::Host& host
-) {
+std::optional<MountAsk> ServantMounts::step_repulse_(const Facts& facts, const MountQueue& mounts) {
+    const cores::RepulseRule& rule = facts.profile.repulse;
     if (const auto now = reads_reader_.take_if_changed(reads_)) {
         if (now->mount != seen_.mount) {
             const bool own = own_mount_ == now->mount;
@@ -142,22 +134,22 @@ void ServantMounts::step_repulse_(
         seen_ = *now;
     }
 
-    if (own_mount_ && mounts.idle())
+    if (own_mount_ && facts.idle)
         own_mount_.reset();
-    if (!repulse_due_ || !repulse_due_->expired(clock_) || !mounts.idle())
-        return;
+    if (!repulse_due_ || !repulse_due_->expired(clock_) || !facts.idle)
+        return std::nullopt;
     repulse_due_.reset();
     if (!seen_.translated || seen_.data_reads > rule.unread_reads)
-        return;
+        return std::nullopt;
     const MountAsk ask = servant_ask(
         rule.slot,
         mounts.mounted_path(rule.slot),
         MountAsk::Servant::Image
     );
     if (ask.path.empty())
-        return;
+        return std::nullopt;
     own_mount_ = seen_.mount.next();
-    mounts.on_mount_image(host, ask);
+    return ask;
 }
 
 }

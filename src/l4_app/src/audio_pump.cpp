@@ -12,7 +12,7 @@
 
 #include "app/stream_io.h"
 #include "app/recents/ui_write_lane.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "infra/byte_view.h"
 #include "infra/message_sum.h"
 #include "svc/card_dirs.h"
@@ -63,39 +63,39 @@ void AudioPump::write_(std::string_view rel, std::span<const std::byte> bytes) n
         (void)writes_->arm(rel, bytes);
 }
 
-void AudioPump::set_mute(bool on) noexcept {
+void AudioPump::set_mute(bool on, VideoStager& wire) noexcept {
     model_.set_mute(on);
-    finish_master_act_();
+    finish_master_act_(wire);
 }
 
-void AudioPump::set_attenuation(proto::Attenuation a) noexcept {
+void AudioPump::set_attenuation(proto::Attenuation a, VideoStager& wire) noexcept {
     model_.set_attenuation(a);
-    finish_master_act_();
+    finish_master_act_(wire);
 }
 
-void AudioPump::nudge(proto::VolumeStep step) noexcept {
+void AudioPump::nudge(proto::VolumeStep step, VideoStager& wire) noexcept {
     model_.nudge(step);
-    finish_master_act_();
+    finish_master_act_(wire);
 }
 
-void AudioPump::toggle_mute() noexcept {
+void AudioPump::toggle_mute(VideoStager& wire) noexcept {
     model_.toggle_mute();
-    finish_master_act_();
+    finish_master_act_(wire);
 }
 
-void AudioPump::finish_master_act_() noexcept {
+void AudioPump::finish_master_act_(VideoStager& wire) noexcept {
     note_change_();
     master_acted_ = true;
-    stage_volume_();
+    stage_volume_(wire);
 }
 
-void AudioPump::stage_volume_() noexcept {
+void AudioPump::stage_volume_(VideoStager& wire) noexcept {
 
     const StagedFrame::AudVol frame{model_.send_volume()};
-    const auto bound = wire_.bound_core();
+    const auto bound = wire.bound_core();
     if (!bound)
         return;
-    (void)wire_.stage(infra::make<StagedFrame>(frame), bound->gen);
+    (void)wire.stage(infra::make<StagedFrame>(frame), bound->gen);
 }
 
 void AudioPump::load_for_core(
@@ -168,23 +168,23 @@ void AudioPump::reload_filter_file_(bool enabled) noexcept {
     }
 }
 
-void AudioPump::set_filter_enabled(bool on) noexcept {
+void AudioPump::set_filter_enabled(bool on, VideoStager& wire) noexcept {
     model_.set_filter_enabled(on);
     reload_filter_file_(on);
     save_filter_cfg_();
-    stage_filter_push_();
+    stage_filter_push_(wire);
 }
 
-void AudioPump::set_filter(std::string_view name) noexcept {
+void AudioPump::set_filter(std::string_view name, VideoStager& wire) noexcept {
     filter_name_.assign(name);
     reload_filter_file_(model_.filter_enable() == svc::AfilterEnable::On);
     save_filter_cfg_();
-    stage_filter_push_();
+    stage_filter_push_(wire);
 }
 
-void AudioPump::step_filter(svc::FileStep step) {
+void AudioPump::step_filter(svc::FileStep step, VideoStager& wire) {
     const std::string next = svc::FilterFiles{svc::kAudioFilterDir}.step(vfs_, filter_name(), step);
-    set_filter(next);
+    set_filter(next, wire);
 }
 
 std::string AudioPump::filter_picker_start() const {
@@ -195,13 +195,13 @@ bool AudioPump::filter_dir_present() const {
     return vfs_.probe().dir_exists(svc::kAudioFilterDir);
 }
 
-void AudioPump::step_core_volume(proto::VolumeStep step) noexcept {
+void AudioPump::step_core_volume(proto::VolumeStep step, VideoStager& wire) noexcept {
     model_.step_core_volume(step);
     note_change_();
     if (model_.has_boost() || model_.has_filter()) {
-        stage_filter_push_();
+        stage_filter_push_(wire);
     } else {
-        stage_volume_();
+        stage_volume_(wire);
     }
 }
 
@@ -220,7 +220,7 @@ void AudioPump::save_filter_cfg_() noexcept {
     write_(config_rel(core_, "_afilter.cfg"), cfg);
 }
 
-void AudioPump::stage_filter_push_() noexcept {
+void AudioPump::stage_filter_push_(VideoStager& wire) noexcept {
     StagedFrame::AfilterPush frame{};
     frame.push = push_;
     frame.lead.if_set = model_.lead_with_boost();
@@ -229,12 +229,12 @@ void AudioPump::stage_filter_push_() noexcept {
     frame.count = words_.count;
     for (std::size_t i = 0; i < words.size(); ++i)
         frame.words[i] = words[i];
-    const auto bound = wire_.bound_core();
+    const auto bound = wire.bound_core();
     if (!bound)
         return;
-    if (!wire_.stage(infra::make<StagedFrame>(frame), bound->gen))
+    if (!wire.stage(infra::make<StagedFrame>(frame), bound->gen))
         return;
-    const proto::StageGen gen = wire_.staged_generation();
+    const proto::StageGen gen = wire.staged_generation();
     std::size_t free_slot = runtime_gens_.size();
     for (std::size_t i = 0; i < runtime_gens_.size(); ++i) {
         if (!runtime_gens_[i].is_set()) {

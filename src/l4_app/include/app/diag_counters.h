@@ -124,6 +124,8 @@ struct DiagCounters {
     infra::Tally whole_refusals{};
     infra::Tally whole_load_rounds{};
     infra::Tally whole_load_contended{};
+
+    infra::Tally late_closes{};
 };
 
 using DiagCountersCell = xthread::Telemetry<DiagCounters, SeatTag::RT>;

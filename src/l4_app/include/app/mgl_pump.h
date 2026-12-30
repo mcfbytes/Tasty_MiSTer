@@ -110,6 +110,8 @@ public:
     void on_request_done(CorrelationTag tag) noexcept;
     void on_item_failed(CorrelationTag tag, Errc why) noexcept;
 
+    void on_load_waits() noexcept;
+
     [[nodiscard]] MglTicket ticket() const noexcept { return outcomes_.newest(); }
 
     [[nodiscard]] MglOutcome outcome(MglTicket ticket) const noexcept {
@@ -161,6 +163,8 @@ private:
 
     [[nodiscard]] bool resolve_and_load(std::string_view want);
     void pump_advance();
+
+    [[nodiscard]] bool reset_waits_() noexcept;
     void abandon(InfoId id, Errc code);
 
     void fail_read_(Errc code) noexcept;
@@ -215,6 +219,7 @@ private:
     MglOutcomes outcomes_{};
     os::Deadline answer_due_ = os::Deadline::immediate();
     CorrelationTag last_answered_{};
+    std::optional<os::Deadline> reset_bound_{};
     std::optional<Errc> item_error_{};
     InfoId last_info_ = InfoId::None;
 
@@ -228,6 +233,7 @@ private:
     FixedStr<kPathMax, StrFit::Clip> rbf_{};
 
     MglOptionList options_{};
+    MglFolder folder_{};
     MglOptionsId options_id_{};
     MglOptionsId last_options_id_{};
     bool options_dropped_ = false;

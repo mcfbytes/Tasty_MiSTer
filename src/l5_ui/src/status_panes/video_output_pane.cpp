@@ -71,22 +71,30 @@ auto VideoOutputPane::layout_() -> Layout {
     return out;
 }
 
-bool VideoOutputPane::do_shown(const StatusPaneParts&, VidItem, PaneUnit) const {
+bool VideoOutputPane::do_shown(const StatusPaneParts&, VidItem, PaneUnit, const PageView&) const {
     return true;
 }
 
-auto VideoOutputPane::do_line(const StatusPaneParts& parts, VidItem item, PaneUnit) const -> Line {
+auto VideoOutputPane::do_line(
+    const StatusPaneParts& parts,
+    VidItem item,
+    PaneUnit,
+    const PageView& at
+) const -> Line {
     const std::optional<app::VideoPumpStats> none{};
-    const std::optional<app::VideoPumpStats>& stats = parts.ctx().status_port
-        ? parts.ctx().status_port->video()
+    const std::optional<app::VideoPumpStats>& stats = at.ctx.status_port
+        ? at.ctx.status_port->video()
         : none;
-    const std::string unavailable = parts.unanswered(false);
+    const std::string unavailable = parts.unanswered(false, at);
     switch (item) {
         case VidItem::Core:
             return Line{.label = "Core mode", .value = unavailable};
         case VidItem::Output: {
             if (!stats)
-                return Line{.label = "Output mode", .value = parts.unanswered(parts.port_wired())};
+                return Line{
+                    .label = "Output mode",
+                    .value = parts.unanswered(parts.port_wired(at), at)
+                };
             std::string value = "Preset";
             if (stats->last_mode_index == app::kVideoModeIndexNever)
                 value = "Not set";
@@ -107,16 +115,15 @@ auto VideoOutputPane::do_line(const StatusPaneParts& parts, VidItem item, PaneUn
         case VidItem::Direct:
             return Line{
                 .label = "Direct video",
-                .value = parts.ctx().filters
-                    ? std::string{parts.ctx().filters->direct_video() ? kOn : kOff}
-                    : unavailable
+                .value = at.ctx.filters ? std::string{at.ctx.filters->direct_video() ? kOn : kOff}
+                                        : unavailable
             };
         case VidItem::Filter: {
             using VFilter = app::VideoFilterDesk::VFilter;
             return Line{
                 .label = "Filter",
-                .value = parts.ctx().filters && parts.ctx().filters->available()
-                    ? std::string{filter_file_value(parts.ctx().filters->slot_file(VFilter::Horz))}
+                .value = at.ctx.filters && at.ctx.filters->available()
+                    ? std::string{filter_file_value(at.ctx.filters->slot_file(VFilter::Horz))}
                     : unavailable
             };
         }
@@ -124,7 +131,7 @@ auto VideoOutputPane::do_line(const StatusPaneParts& parts, VidItem item, PaneUn
             return Line{
                 .label = "HDMI transmitter",
                 .value = stats ? std::string{transmitter_word(*stats)}
-                               : parts.unanswered(parts.port_wired())
+                               : parts.unanswered(parts.port_wired(at), at)
             };
     }
     return Line{};

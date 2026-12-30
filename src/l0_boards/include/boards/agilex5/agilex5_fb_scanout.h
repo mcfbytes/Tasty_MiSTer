@@ -66,6 +66,10 @@ struct Layout {
     static constexpr std::chrono::milliseconds kIdleBound{34};
     static constexpr std::chrono::milliseconds kIdlePoll{1};
 
+    static constexpr hal::RegWord kNoWidth{0u};
+
+    static constexpr std::chrono::milliseconds kBlankBound{34};
+
     [[nodiscard]] static constexpr bool version_supported(hal::RegWord version) noexcept {
         constexpr std::uint32_t kMinVersion = 3u;
         return version.decoded([](std::uint32_t bits) { return bits >= kMinVersion; });
@@ -246,6 +250,10 @@ public:
     [[nodiscard]] bool pending() const noexcept { return pending_.has_value(); }
 
     [[nodiscard]] Ex<void> idle();
+
+    [[nodiscard]] Ex<void> blank();
+
+    [[nodiscard]] Ex<void> wait_idle();
 
     void leave() noexcept;
 

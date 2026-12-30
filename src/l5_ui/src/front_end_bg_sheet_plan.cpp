@@ -8,12 +8,10 @@
 
 namespace mister::ui {
 
-FrontEndBgSheetPlan::FrontEndBgSheetPlan(const HdPlanInputs& in) : door_(in.ctx) {
+FrontEndBgSheetPlan::FrontEndBgSheetPlan(const HdPlanInputs&) {
     TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    for (const app::hd::FrontEndBg mode : app::hd::kFrontEndBgs) {
-        owned_.push_back(std::make_unique<ModeRow>(*this, mode));
-        refs_.emplace_back(*owned_.back());
-    }
+    for (const app::hd::FrontEndBg mode : app::hd::kFrontEndBgs)
+        list_.add(std::make_unique<FrontEndBgSheetState::ModeRow>(mode));
 }
 
 PageId FrontEndBgSheetPlan::id() const {
@@ -26,57 +24,55 @@ std::string_view FrontEndBgSheetPlan::title() const {
     return kFrontEndBgTitle;
 }
 
-std::span<const std::reference_wrapper<IRow>> FrontEndBgSheetPlan::rows() const {
+Footnote FrontEndBgSheetPlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    return refs_;
+    return state_.door_.footnote(at);
 }
 
-Footnote FrontEndBgSheetPlan::footnote(const IRow&) const {
+std::optional<RowKey> FrontEndBgSheetPlan::preferred_focus(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    return door_.footnote();
-}
-
-std::optional<RowKey> FrontEndBgSheetPlan::preferred_focus() const noexcept {
-    TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    if (!offered_())
+    if (!state_.offered_(at))
         return std::nullopt;
-    return key_of_(door_.chosen());
+    return FrontEndBgSheetState::key_of_(state_.door_.chosen(at));
 }
 
 infra::Tally FrontEndBgSheetPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-RowKey FrontEndBgSheetPlan::key_of_(app::hd::FrontEndBg mode) noexcept {
+RowKey FrontEndBgSheetState::key_of_(app::hd::FrontEndBg mode) noexcept {
     return RowKey::in_space(RowKeySpace::Slot, RowKey::Ordinal::of_enum(mode));
 }
 
-bool FrontEndBgSheetPlan::offered_() const noexcept {
-    TASTY_SEAT_BODY(FrontEndBgSheetPlan);
-    return door_.why().empty();
+bool FrontEndBgSheetState::offered_(const PageView& at) const noexcept {
+    TASTY_SEAT_BODY(FrontEndBgSheetState);
+    return door_.why(at).empty();
 }
 
-std::optional<RowKey> FrontEndBgSheetPlan::ModeRow::key() const {
+std::optional<RowKey> FrontEndBgSheetState::ModeRow::key() const {
     TASTY_SEAT_BODY(ModeRow);
     return key_of_(mode_);
 }
 
-app::hd::PageDescription::Row FrontEndBgSheetPlan::ModeRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row FrontEndBgSheetState::ModeRow::describe(
+    const FrontEndBgSheetState& s,
+    const RowView& cx
+) const {
     TASTY_SEAT_BODY(ModeRow);
     app::hd::PageDescription::Row row{};
     row.kind = app::hd::PageDescription::RowKind::Value;
     (void)row.label.assign(front_end_bg_label(mode_));
-    row.enabled = plan_.offered_();
-    if (row.enabled && plan_.door_.chosen() == mode_)
+    row.enabled = s.offered_(cx.at);
+    if (row.enabled && s.door_.chosen(cx.at) == mode_)
         (void)row.value.assign(app::hd::PageDescription::Row::kInForce);
     return row;
 }
 
-Transition FrontEndBgSheetPlan::ModeRow::select(const RowCx&) {
+Transition FrontEndBgSheetState::ModeRow::select(FrontEndBgSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ModeRow);
-    if (!plan_.door_.choose(mode_)) {
-        plan_.refusals_.add();
+    if (!s.door_.choose(mode_, cx.at)) {
+        s.refusals_.add();
         return Transition{};
     }
     return Transition::pop();

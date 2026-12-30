@@ -55,6 +55,7 @@ struct ReplayPlay {
     static constexpr std::chrono::nanoseconds kAnswerNs{2'000'000'000};
     static constexpr std::chrono::nanoseconds kPowerOnNs{20'000'000'000};
     static constexpr std::chrono::nanoseconds kDiscSettleNs{2'000'000'000};
+    static constexpr std::chrono::nanoseconds kAskAgainNs{100'000'000};
 
     struct Request {
         infra::OptRef<const cores::tas::MovieCodec> codec{};
@@ -93,10 +94,25 @@ struct ReplayPlay {
         std::size_t next_check = 0;
     };
 
+    struct PowerOnAsk {
+        struct Part {
+            CorrelationTag tag = kUncaused;
+            std::optional<Errc> refused{};
+        };
+
+        Part image{};
+        Part event{};
+
+        void note(CorrelationTag tag, Errc why) noexcept;
+
+        [[nodiscard]] bool any_refused() const noexcept { return image.refused || event.refused; }
+    };
+
     struct Run {
         ControlGeneration gen{};
         MovieFrameCount pushed{};
         unsigned tries = 0;
+        PowerOnAsk power_on{};
     };
 
     struct Report {

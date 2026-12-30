@@ -25,7 +25,7 @@ constexpr bool in_force(app::HostEditVerdict verdict) noexcept {
 
 }
 
-HdTimeZonePlan::HdTimeZonePlan(const HdPlanInputs& in) : ConnectSlotPlan(in, kZoneSlots.total()) {
+HdTimeZonePlan::HdTimeZonePlan(const HdPlanInputs&) : ConnectSlotPlan(kZoneSlots.total()) {
     TASTY_SEAT_BODY(HdTimeZonePlan);
 }
 
@@ -39,7 +39,7 @@ std::string_view HdTimeZonePlan::title() const {
     return "Time zone";
 }
 
-void HdTimeZonePlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdTimeZonePlan::refresh(PageCall&) {
     TASTY_SEAT_BODY(HdTimeZonePlan);
 }
 
@@ -53,61 +53,61 @@ infra::Tally HdTimeZonePlan::refusals() const noexcept {
     return host_refusals_.sum(ConnectSlotPlan::refusals());
 }
 
-std::optional<app::HostEditVerdict> HdTimeZonePlan::verdict_() const {
-    if (!chosen_ || !ctx_.status_port)
+std::optional<app::HostEditVerdict> HdTimeZonePlan::verdict_(const PageView& at) const {
+    if (!chosen_ || !at.ctx.status_port)
         return std::nullopt;
-    const std::optional<app::Event::HostEdited> edit = ctx_.status_port->answer_to(asked_);
+    const std::optional<app::Event::HostEdited> edit = at.ctx.status_port->answer_to(asked_);
     if (!edit || edit->edit != app::HostEdit::TimeZone)
         return std::nullopt;
     return edit->verdict;
 }
 
-Footnote HdTimeZonePlan::footnote(const IRow&) const {
+Footnote HdTimeZonePlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(HdTimeZonePlan);
     Footnote note{};
-    const std::optional<app::HostEditVerdict> verdict = verdict_();
+    const std::optional<app::HostEditVerdict> verdict = verdict_(at);
     if (verdict && !in_force(*verdict))
         (void)note.banner.assign(host_edit_words(app::HostEdit::TimeZone, *verdict));
     return note;
 }
 
-bool HdTimeZonePlan::slot_shown(SlotId slot) const {
+bool HdTimeZonePlan::slot_shown(SlotId slot, const PageView&) const {
     TASTY_SEAT_BODY(HdTimeZonePlan);
     return kZoneSlots.contains(slot);
 }
 
-app::hd::PageDescription::Row HdTimeZonePlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row HdTimeZonePlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(HdTimeZonePlan);
-    const std::optional<std::size_t> at = kZoneSlots.subscript_of(slot);
-    if (!at)
+    const std::optional<std::size_t> index = kZoneSlots.subscript_of(slot);
+    if (!index)
         return connect_row(RowKind::Action, {});
     std::string_view mark;
     if (chosen_ == slot) {
-        const std::optional<app::HostEditVerdict> verdict = verdict_();
+        const std::optional<app::HostEditVerdict> verdict = verdict_(at);
         if (!verdict) {
             mark = "Saving...";
         } else {
             mark = in_force(*verdict) ? "Set" : "Not saved";
         }
     }
-    return connect_row(RowKind::Action, kTimeZones[*at], mark);
+    return connect_row(RowKind::Action, kTimeZones[*index], mark);
 }
 
-Transition HdTimeZonePlan::slot_select(SlotId slot) {
+Transition HdTimeZonePlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(HdTimeZonePlan);
-    const std::optional<std::size_t> at = kZoneSlots.subscript_of(slot);
-    if (!at)
+    const std::optional<std::size_t> index = kZoneSlots.subscript_of(slot);
+    if (!index)
         return Transition{};
-    const std::optional<app::HostEditVerdict> settled = verdict_();
+    const std::optional<app::HostEditVerdict> settled = verdict_(at.view());
     if (settled && in_force(*settled))
         return Transition::pop();
-    const auto zone = os::TzName::parse(kTimeZones[*at]);
+    const auto zone = os::TzName::parse(kTimeZones[*index]);
     if (!zone) {
         host_refusals_.add();
         return Transition{};
     }
     const proto::CorrelationTag tag = push_tagged_ask(
-        ctx_.ui_requests,
+        at.ctx.ui_requests,
         app::UiRequest::SetTimeZone{.zone = *zone}
     );
     if (!tag) {
@@ -119,9 +119,9 @@ Transition HdTimeZonePlan::slot_select(SlotId slot) {
     return Transition{};
 }
 
-Transition HdTimeZonePlan::on_tick() {
+Transition HdTimeZonePlan::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdTimeZonePlan);
-    const std::optional<app::HostEditVerdict> settled = verdict_();
+    const std::optional<app::HostEditVerdict> settled = verdict_(at.view());
     return settled && in_force(*settled) ? Transition::pop() : Transition{};
 }
 

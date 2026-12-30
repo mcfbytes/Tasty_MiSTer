@@ -29,6 +29,7 @@ public:
     struct Wiring {
 
         ChunkChannel& in;
+        const ChunkSlab& slab;
         AviWriteStatusCell& status;
     };
 
@@ -54,12 +55,28 @@ public:
 
     [[nodiscard]] const AviWriteStatus& status() const noexcept { return st_; }
 
-    void on(const ChunkSlot::Open& s, ControlGeneration gen) noexcept;
-    void on(const ChunkSlot::Data& s, ControlGeneration gen) noexcept;
-    void on(const ChunkSlot::Close& s, ControlGeneration gen) noexcept;
+    void on(
+        const ChunkSlot::Open& s,
+        ControlGeneration gen,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    void on(
+        const ChunkSlot::Data& s,
+        ControlGeneration gen,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    void on(
+        const ChunkSlot::Close& s,
+        ControlGeneration gen,
+        std::span<const std::byte> stripe
+    ) noexcept;
 
-    void on(const ChunkSlot::Refuse& s, ControlGeneration gen) noexcept;
-    void misrouted(const ChunkSlot& m) noexcept;
+    void on(
+        const ChunkSlot::Refuse& s,
+        ControlGeneration gen,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    void misrouted(const ChunkSlot& m, std::span<const std::byte> stripe) noexcept;
 
 private:
     void adopt_(ControlGeneration gen) noexcept;

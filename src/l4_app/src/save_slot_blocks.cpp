@@ -10,8 +10,11 @@
 
 namespace mister::app {
 
-svc::ISaveFilesOnIo::Save SaveSlotBlocks::save_of_(proto::SlotIndex slot) noexcept {
-    const svc::ISaveFilesOnIo::Save f = saves_->save_on_io(slot);
+svc::ISaveFilesOnIo::Save SaveSlotBlocks::save_of_(
+    const svc::ISaveFilesOnIo& saves,
+    proto::SlotIndex slot
+) noexcept {
+    const svc::ISaveFilesOnIo::Save f = saves.save_on_io(slot);
     SaveState& s = rules_[slot];
     if (s.gen != f.gen) {
         s.gen = f.gen;
@@ -26,13 +29,14 @@ svc::ISaveFilesOnIo::Save SaveSlotBlocks::save_of_(proto::SlotIndex slot) noexce
 }
 
 SaveSlotBlocks::Read SaveSlotBlocks::read_block(
+    const svc::ISaveFilesOnIo& saves,
     proto::SlotIndex slot,
     proto::BlockSize bytes,
     proto::Lba lba,
     std::span<std::byte> out
 ) noexcept {
     const std::span<std::uint8_t> block = infra::byte_cast<std::uint8_t>(out);
-    const svc::ISaveFilesOnIo::Save f = save_of_(slot);
+    const svc::ISaveFilesOnIo::Save f = save_of_(saves, slot);
     const proto::SaveSlotRule& rule = rules_[slot].rule;
     if (f.file && !rule.deferred_create) {
         const auto n = f.file->read_at(bytes.position_of(lba), out);
@@ -50,12 +54,13 @@ SaveSlotBlocks::Read SaveSlotBlocks::read_block(
 }
 
 SaveSlotBlocks::Write SaveSlotBlocks::write_block(
+    const svc::ISaveFilesOnIo& saves,
     proto::SlotIndex slot,
     proto::BlockSize bytes,
     proto::Lba lba,
     std::span<const std::byte> block
 ) noexcept {
-    const svc::ISaveFilesOnIo::Save f = save_of_(slot);
+    const svc::ISaveFilesOnIo::Save f = save_of_(saves, slot);
     proto::SaveSlotRule& rule = rules_[slot].rule;
     const std::span<const std::uint8_t> src = infra::byte_cast<const std::uint8_t>(block);
     const proto::SaveSlotRule::Plan plan = rule.plan_write(lba, bytes, proto::BlockCount{1});

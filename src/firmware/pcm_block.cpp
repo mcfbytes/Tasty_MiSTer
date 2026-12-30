@@ -12,13 +12,14 @@ using namespace mister;
 PcmBlock::PcmBlock(const BootParts& plat, Ground& ground, PcmWires& wires) noexcept
     : wires_(wires),
       ground_(ground),
+      feeder_{wires_.feed_, wires_.commands_},
       companion_host_{ground.wakes.pcm_wake, ground.wakes.main_wake},
       pcm_fds_(open_fds_()),
       vfs_(plat.vfs) {}
 
 PcmBlock::Parts PcmBlock::parts() noexcept {
     return Parts{
-        .feeder = wires_.feeder_,
+        .feeder = feeder_,
         .mailbox = wires_.mailbox_,
         .host = companion_host_,
     };
@@ -33,11 +34,15 @@ std::optional<app::pcm::PcmMain> PcmBlock::make_main(const MainCx& cx) noexcept 
         return std::nullopt;
     return std::optional<app::pcm::PcmMain>{
         std::in_place,
-        wires_.feeder_,
-        std::move(*pcm_fds_),
-        wires_.commands_,
-        cx.wires.pauses.pcm(),
-        app::pcm::PcmMain::Mailbox{wires_.mailbox_, companion_host_}
+        app::pcm::PcmMain::Wiring{
+            .feed = wires_.feed_,
+            .commands = wires_.commands_,
+            .pause = cx.wires.pauses.pcm(),
+            .clock = ground_.clock,
+            .vfs = infra::OptRef<const svc::Vfs>{vfs_},
+            .mailbox = app::pcm::PcmMain::Mailbox{wires_.mailbox_, companion_host_}
+        },
+        std::move(*pcm_fds_)
     };
 }
 

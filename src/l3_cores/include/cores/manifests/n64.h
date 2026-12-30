@@ -14,7 +14,13 @@
 #include "cores/n64/n64_analog.h"
 #include "cores/n64/n64_core.h"
 #include "cores/n64/n64_load_map.h"
+#include "cores/n64/n64_stick_swap.h"
 #include "infra/prelude.h"
+#include "svc/mount_refusal.h"
+
+namespace mister::svc {
+class SaveStageKeeper;
+}
 
 namespace mister::cores::manifests {
 
@@ -69,7 +75,9 @@ inline constexpr CoreProfile kN64{
     .host = {
         .pause = PauseOnOsd::Always,
 
-        .analog_reshape = infra::OptRef<const svc::input::IAnalogReshape>{n64::kJoyEmu}
+        .analog_reshape = infra::OptRef<const svc::input::IAnalogReshape>{n64::kJoyEmu},
+
+        .stick_routing = infra::OptRef<const svc::input::IStickRouting>{n64::kStickSwap}
     },
 };
 
@@ -79,7 +87,9 @@ std::unique_ptr<ILoader> make_n64_loader(const LoaderContext& ctx);
 
 std::unique_ptr<svc::IStorageBackend> make_n64_save_store(
     const svc::Vfs& vfs,
-    infra::OptRef<xthread::WakeFlag> activity
+    infra::OptRef<xthread::WakeFlag> activity,
+    infra::OptRef<svc::MountRefusalCell> refusals,
+    infra::OptRef<svc::SaveStageKeeper> keeper
 );
 
 }

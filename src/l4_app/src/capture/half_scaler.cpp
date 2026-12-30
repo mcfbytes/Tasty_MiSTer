@@ -7,12 +7,12 @@
 
 namespace mister::app::capture {
 
-RgbRows HalfScaler::picture(const RawFrameSlot::Frame& s) noexcept {
+RgbRows HalfScaler::picture(PicturePixels width, const RgbRows& rgb) noexcept {
     TASTY_SEAT_BODY(HalfScaler);
     constexpr unsigned kBoxPixels = 4;
     constexpr unsigned kBoxShift = 2;
     constexpr unsigned kBoxRound = kBoxPixels / 2;
-    const PictureSize out = PictureSize{s.width, s.rgb.rows}.halved();
+    const PictureSize out = PictureSize{width, rgb.rows}.halved();
     if (out.empty())
         return {};
     const RowBytes row = rgb_row_of(out.width);
@@ -20,17 +20,17 @@ RgbRows HalfScaler::picture(const RawFrameSlot::Frame& s) noexcept {
     if (arena_.slot_bytes() < bytes && !arena_.reserve(1, bytes))
         return {};
     const std::span<std::byte> dst = arena_.stripe(0).first(bytes);
-    const RowBytes src_row = rgb_row_of(s.width);
+    const RowBytes src_row = rgb_row_of(width);
     constexpr RowBytes kPixel{kRgbPixelBytes};
     auto* const out_bytes = infra::byte_cast<std::uint8_t>(dst).data();
     for_each_row(out.rows, [&](PictureRow y) {
         const auto* a = infra::byte_cast<const std::uint8_t>(
-                            infra::affine::first(s.rgb.from_row(y.doubled()), src_row)
+                            infra::affine::first(rgb.from_row(y.doubled()), src_row)
         )
                             .data();
         const auto* b = infra::byte_cast<const std::uint8_t>(
                             infra::affine::first(
-                                s.rgb.from_row(y.doubled() + PictureRows{1}),
+                                rgb.from_row(y.doubled() + PictureRows{1}),
                                 src_row
                             )
         )

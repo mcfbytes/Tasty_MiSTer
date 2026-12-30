@@ -22,6 +22,8 @@ namespace mister::ui {
 
 struct HdPlanInputs;
 struct PageContext;
+struct PageCall;
+struct PageView;
 
 class StatusPaneParts final {
     TASTY_SEAT_RESIDENT(Ui);
@@ -45,28 +47,25 @@ public:
     StatusPaneParts(const StatusPaneParts&) = delete;
     StatusPaneParts& operator=(const StatusPaneParts&) = delete;
 
-    [[nodiscard]] const PageContext& ctx() const noexcept {
-        TASTY_SEAT_BODY(StatusPaneParts);
-        return ctx_;
-    }
+    [[nodiscard]] infra::OptRef<const app::HostVitals> vitals(const PageView& at) const;
+    [[nodiscard]] bool port_wired(const PageView& at) const;
 
-    [[nodiscard]] infra::OptRef<const app::HostVitals> vitals() const;
-    [[nodiscard]] bool port_wired() const;
-
-    [[nodiscard]] std::string unanswered(bool may_arrive) const;
+    [[nodiscard]] std::string unanswered(bool may_arrive, const PageView& at) const;
 
     [[nodiscard]] const Brief& brief() const noexcept { return brief_; }
 
-    [[nodiscard]] app::hd::PageDescription::Row describe(const Line& line, RowIndex at) const;
+    [[nodiscard]] app::hd::PageDescription::Row describe(
+        const Line& line,
+        RowIndex index,
+        const PageView& at
+    ) const;
 
-    void toggle_reveal(const Line& line, RowIndex at);
+    void toggle_reveal(const Line& line, RowIndex row, PageCall& at);
 
-    [[nodiscard]] Footnote footnote(const Line& line, RowIndex at) const;
+    [[nodiscard]] Footnote footnote(const Line& line, RowIndex row, const PageView& at) const;
 
 private:
     using Revealed = infra::IndexSet<RowIndex, MenuMask::kBits>;
-
-    const PageContext& ctx_;
     Brief brief_;
     StatusWait wait_;
     Revealed revealed_{};

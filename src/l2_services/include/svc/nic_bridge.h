@@ -53,6 +53,8 @@ public:
 private:
     void publish_() noexcept;
 
+    void tell_(const NicControl::Start& s, NicRefusal why) noexcept;
+
     NicControlInbox& inbox_;
     INicWindowSource& window_;
     INicPort& port_;

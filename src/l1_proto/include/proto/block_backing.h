@@ -20,7 +20,9 @@ enum class SlotServer : std::uint8_t { Session, CoreBlock, CoreDescriptor, CoreW
 
 class BlockBacking {
 public:
-    struct Session {};
+    struct Session {
+        infra::OptRef<IImageSource> source;
+    };
 
     struct CoreBlock {
         infra::OptRef<IBlockServer> server;
@@ -32,6 +34,7 @@ public:
 
     struct CoreWindow {
         infra::OptRef<const IWindowGeometry> geometry;
+        infra::OptRef<IImageSource> source;
     };
 
     using Served = std::variant<Session, CoreBlock, CoreDescriptor, CoreWindow>;
@@ -52,7 +55,11 @@ public:
 
     constexpr BlockBacking() noexcept = default;
 
-    [[nodiscard]] static constexpr BlockBacking session() noexcept { return BlockBacking{}; }
+    [[nodiscard]] static constexpr BlockBacking session(
+        infra::OptRef<IImageSource> session_source
+    ) noexcept {
+        return BlockBacking{Session{session_source}};
+    }
 
     [[nodiscard]] static constexpr BlockBacking core_block(
         infra::OptRef<IBlockServer> bytes
@@ -67,9 +74,10 @@ public:
     }
 
     [[nodiscard]] static constexpr BlockBacking core_window(
-        infra::OptRef<const IWindowGeometry> geometry
+        infra::OptRef<const IWindowGeometry> geometry,
+        infra::OptRef<IImageSource> session_source
     ) noexcept {
-        return BlockBacking{CoreWindow{geometry}};
+        return BlockBacking{CoreWindow{geometry, session_source}};
     }
 
     [[nodiscard]] constexpr SlotServer kind() const noexcept {
@@ -82,6 +90,10 @@ public:
                              : infra::OptRef<IImageSource>{};
         if (const auto* d = std::get_if<CoreDescriptor>(&served_))
             return d->descriptor;
+        if (const auto* w = std::get_if<CoreWindow>(&served_))
+            return w->source;
+        if (const auto* s = std::get_if<Session>(&served_))
+            return s->source;
         return {};
     }
 

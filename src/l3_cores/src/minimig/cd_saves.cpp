@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <utility>
 
 #include "cores/fnv1a64.h"
@@ -86,6 +87,10 @@ SavePath cd32_shared_save_path() noexcept {
            && out.append(".")
            && out.append(p.extension));
     return out;
+}
+
+bool one_value(std::span<const std::byte> image) noexcept {
+    return std::ranges::adjacent_find(image, std::not_equal_to{}) == image.end();
 }
 
 }

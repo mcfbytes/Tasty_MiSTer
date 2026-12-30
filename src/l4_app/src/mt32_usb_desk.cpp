@@ -152,16 +152,19 @@ void Mt32UsbDesk::reboot() {
         send_(Mt32SysEx::reboot());
 }
 
-void Mt32UsbDesk::save() {
+bool Mt32UsbDesk::save() {
     TASTY_SEAT_BODY(Mt32UsbDesk);
     if (!usb_midi())
-        return;
+        return true;
     const std::array<std::uint8_t, kProfileBytes> bytes{
         static_cast<std::uint8_t>(synth_),
         static_cast<std::uint8_t>(enabled_)
     };
-    if (!w_.writes.arm(profile_rel_(), std::as_bytes(std::span<const std::uint8_t>{bytes})))
+    if (!w_.writes.arm(profile_rel_(), std::as_bytes(std::span<const std::uint8_t>{bytes}))) {
         refusals_.add();
+        return false;
+    }
+    return true;
 }
 
 }

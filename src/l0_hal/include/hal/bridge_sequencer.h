@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "hal/after_black.h"
 #include "hal/entry_verdict.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -23,6 +24,10 @@ public:
     virtual void serve_scanout() noexcept {}
 
     [[nodiscard]] virtual bool scanout_unread() const noexcept { return false; }
+
+    virtual void blank_scanout() noexcept {}
+
+    virtual void restore_scanout(AfterBlack) noexcept {}
 
 protected:
     IBridgeSequencer() = default;

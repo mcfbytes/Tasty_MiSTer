@@ -10,6 +10,8 @@
 
 namespace mister::ui {
 
+struct HdPlanInputs;
+
 class WifiNetworksPlan final : public ConnectSlotPlan {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -21,10 +23,10 @@ public:
     bool remembers_focus() const noexcept override;
     ConnectDemand connect_demand() const override;
 
-    bool slot_shown(SlotId slot) const override;
-    app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
-    Transition slot_entered(SlotId slot, const TextEntryResult& result) override;
+    bool slot_shown(SlotId slot, const PageView& at) const override;
+    app::hd::PageDescription::Row slot_describe(SlotId slot, const PageView& at) const override;
+    Transition slot_select(SlotId slot, PageCall& at) override;
+    Transition slot_entered(SlotId slot, const TextEntryResult& result, PageCall& at) override;
 
 private:
     os::connect::Ssid asked_ssid_{};

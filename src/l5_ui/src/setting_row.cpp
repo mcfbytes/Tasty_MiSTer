@@ -51,7 +51,7 @@ std::optional<RowKey> SettingRow::key() const {
     return setting_row_key(id_);
 }
 
-Row SettingRow::describe(const RowCx& cx) const {
+Row SettingRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(SettingRow);
     const SettingPlacement& place = placement_of(id_);
     Row row{};
@@ -61,7 +61,7 @@ Row SettingRow::describe(const RowCx& cx) const {
     row.enabled = false;
     if (!cx.settings)
         return row;
-    const ISettingHost::Shown shown = cx.settings->shown(id_);
+    const ISettingHost::Shown shown = cx.settings->shown(id_, cx.at);
     row.value = shown.value;
     row.value_icon = shown.value_icon;
     row.marks = shown.marks;
@@ -75,14 +75,14 @@ Row SettingRow::describe(const RowCx& cx) const {
 Transition SettingRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(SettingRow);
     if (cx.settings)
-        return cx.settings->open(id_);
+        return cx.settings->open(id_, cx.at);
     return Transition{};
 }
 
 Transition SettingRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(SettingRow);
     if (cx.settings)
-        cx.settings->step(id_, dir);
+        cx.settings->step(id_, dir, cx.at);
     return Transition{};
 }
 

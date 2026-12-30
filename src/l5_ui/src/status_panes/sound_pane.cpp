@@ -16,7 +16,6 @@
 #include "svc/types.h"
 #include "ui/confirm_launch.h"
 #include "ui/page_context.h"
-#include "ui/settings/setting_format.h"
 #include "ui/settings/settings_port.h"
 #include "ui/status_panes/pane_unit.h"
 #include "ui/status_panes/status_pane_parts.h"
@@ -54,22 +53,22 @@ auto SoundPane::layout_() -> Layout {
     return out;
 }
 
-bool SoundPane::do_shown(const StatusPaneParts&, SndItem, PaneUnit) const {
+bool SoundPane::do_shown(const StatusPaneParts&, SndItem, PaneUnit, const PageView&) const {
     return true;
 }
 
-auto SoundPane::do_line(const StatusPaneParts& parts, SndItem item, PaneUnit) const -> Line {
-    const std::string unavailable = parts.unanswered(false);
+auto SoundPane::do_line(
+    const StatusPaneParts& parts,
+    SndItem item,
+    PaneUnit,
+    const PageView& at
+) const -> Line {
+    const std::string unavailable = parts.unanswered(false, at);
     if (item == SndItem::Rate) {
-        const SettingAccess access{
-            parts.ctx().settings,
-            parts.ctx().clock,
-            infra::OptRef<ConfirmLaunch>{}
-        };
         std::string value = unavailable;
-        if (access.port()) {
+        if (at.ctx.settings) {
             const std::optional<svc::SettingNumber>
-                rate = access.current(svc::SettingId::HdmiAudio96k).as_number();
+                rate = at.ctx.settings->in_force(svc::SettingId::HdmiAudio96k).as_number();
             if (rate == kAudio96k)
                 value = "96 kHz";
             if (rate == kAudio48k)
@@ -77,14 +76,14 @@ auto SoundPane::do_line(const StatusPaneParts& parts, SndItem item, PaneUnit) co
         }
         return Line{.label = "Output rate", .value = std::move(value)};
     }
-    if (!parts.ctx().audio) {
+    if (!at.ctx.audio) {
         const std::string_view label = item == SndItem::Volume ? "Volume"
             : item == SndItem::Core                            ? "Core volume"
             : item == SndItem::Mute                            ? "Mute"
                                                                : "Audio filter";
         return Line{.label = std::string{label}, .value = unavailable};
     }
-    auto& model = parts.ctx().audio->model();
+    const auto& model = at.ctx.audio->pump.model();
     switch (item) {
         case SndItem::Volume:
             return Line{
@@ -100,7 +99,7 @@ auto SoundPane::do_line(const StatusPaneParts& parts, SndItem item, PaneUnit) co
             return Line{.label = "Mute", .value = std::string{model.muted() ? kOn : kOff}};
         case SndItem::Filter: {
             std::string value = unavailable;
-            if (parts.ctx().audio->filter_answered())
+            if (at.ctx.audio->pump.filter_answered())
                 value = model.filter_enable() == svc::AfilterEnable::On ? "Custom" : "Internal";
             return Line{.label = "Audio filter", .value = std::move(value)};
         }

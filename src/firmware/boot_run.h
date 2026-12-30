@@ -26,7 +26,7 @@ class BootRun {
 
 public:
     struct Wiring {
-        SessionMode& mode;
+        const SessionMode& mode;
         app::LinkSession& session;
         app::SessionOwner& owner;
         app::RtMain& rt;

@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -215,6 +214,11 @@ private:
         std::optional<proto::StageKey> key_{};
     };
 
+    enum class Serves : std::uint8_t { InPlace, Coded, Staged };
+
+    [[nodiscard]] ISlotFile& serving_() noexcept;
+    [[nodiscard]] const ISlotFile& serving_() const noexcept;
+
     void close_() noexcept;
     [[nodiscard]] Ex<infra::ByteCount> demote_(
         proto::FileOffset at,
@@ -226,7 +230,7 @@ private:
     InPlace in_place_;
     Coded coded_;
     Staged staged_;
-    std::reference_wrapper<ISlotFile> file_;
+    Serves serves_ = Serves::InPlace;
 };
 
 using SaveSlotBackends = std::array<FileSlotBackend, proto::kAnnounceableSlots>;

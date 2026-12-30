@@ -80,9 +80,7 @@ target_link_libraries(mister_proto_link PUBLIC mister_infra mister_infra_xthread
 tasty_add_header_checks(tasty_proto_header_checks LIB mister_proto HEADERS
   proto/block_backing.h
   proto/block_roles.h
-  proto/fixed_block_roles.h
   proto/late_answers.h
-  proto/no_block_roles.h
   proto/conf_str.h
   proto/dir_entry_kind.h
   proto/op_bitmap.h

@@ -24,20 +24,20 @@ public:
 
     PageFacts facts() const override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(MountRefusalPage);
         return MenuMask{};
     }
 
-    bool walk(PageWalk&) const override {
+    bool walk(PageWalk&, const PageView&) const override {
         TASTY_SEAT_BODY(MountRefusalPage);
         return false;
     }
 
-    void render(OsdRenderer& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
+    void render(OsdRenderer& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
 
-    Transition handle(const UiEvent& ev) override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
 private:
     svc::MountRefusal reason_;

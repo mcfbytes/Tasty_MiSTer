@@ -30,29 +30,14 @@ class ScriptPickHost final : public IBrowserHost {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Borrows {
-        infra::OptRef<PageLaunches> launches{};
-        infra::OptRef<const IBrowseSource> storage{};
-
-        infra::OptRef<const SessionFacts> session{};
-
-        infra::OptRef<const app::ScriptOutputCell> script_output{};
-
-        infra::OptRef<SlotStarts> starts{};
-        infra::OptRef<const CorePort> core{};
-    };
-
-    void bind(Borrows b) noexcept;
-
-    Transition on_picked(const BrowserEntry& e, std::string_view path) override;
-    Transition on_cancel() override;
+    Transition on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) override;
+    Transition on_cancel(PageCall& at) override;
 
     infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
-    [[nodiscard]] PageId page_() const noexcept;
+    [[nodiscard]] PageId page_(const PageView& at) const noexcept;
 
-    Borrows b_{};
     infra::Tally refusals_{};
 };
 

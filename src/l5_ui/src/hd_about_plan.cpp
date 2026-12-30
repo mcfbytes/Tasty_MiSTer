@@ -33,7 +33,7 @@ constexpr std::string_view kUnknown = "Unknown";
 constexpr std::string_view kSoftwareHelp = "Opens Scripts, where the update scripts are.";
 constexpr std::string_view kLicenceHelp = "Opens the licences and credits in full.";
 
-constexpr std::array<HdAboutPlan::Credit, 2> kCredits{{
+constexpr std::array<HdAboutState::Credit, 2> kCredits{{
     {.label = "Firmware", .value = "GPL v3"},
     {.label = "Icon set", .value = "In-house, Lucide (ISC)"},
 }};
@@ -84,12 +84,12 @@ std::string_view real_time_word(KernelRt kernel) noexcept {
 
 }
 
-auto HdAboutPlan::about_of(const SystemFacts& facts) const -> AboutFacts {
+auto HdAboutPlan::about_of(const SystemFacts& facts, const PageView& at) const -> AboutFacts {
     TASTY_SEAT_BODY(HdAboutPlan);
 
     std::string storage = facts.storage_usb ? "USB"
                                             : (facts.storage_sd_fallback ? "SD (fallback)" : "SD");
-    if (const std::optional<proto::FileSize> free = games_free_space(ctx_)) {
+    if (const std::optional<proto::FileSize> free = games_free_space(at.ctx)) {
         storage += ", ";
         storage += format_free_space(*free, FreeSpaceStyle::Hd);
     }
@@ -103,39 +103,32 @@ auto HdAboutPlan::about_of(const SystemFacts& facts) const -> AboutFacts {
     };
 }
 
-HdAboutPlan::HdAboutPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      scripts_entry_(in.ctx.session),
-      shown_(about_of(in.ctx.sys)) {
+HdAboutState::HdAboutState(const SessionFacts& session) : scripts_entry_(session) {
+    TASTY_SEAT_BODY(HdAboutState);
+}
+
+HdAboutPlan::HdAboutPlan(const HdPlanInputs& in) : HdRowPlan<HdAboutState>(in.at.ctx.session) {
     TASTY_SEAT_BODY(HdAboutPlan);
-    scripts_entry_.bind(ctx_);
+    state_.shown_ = about_of(in.at.ctx.sys, in.at.view());
     build_();
 }
 
 void HdAboutPlan::build_() {
     TASTY_SEAT_BODY(HdAboutPlan);
-    rows_.clear();
-    refs_.clear();
     const auto value_row = [this](std::string_view label, std::string_view text) {
         HdValueRow::Value v{};
         (void)v.assign(text);
-        rows_.push_back(std::make_unique<HdValueRow>(HdValueRow::Spec{.label = label, .value = v}));
+        list_.add(std::make_unique<HdValueRow>(HdValueRow::Spec{.label = label, .value = v}));
     };
-    value_row(kVersionLabel, shown_.version);
-    value_row(kLinuxLabel, shown_.os_version);
-    value_row(kKernelLabel, shown_.kernel);
-    value_row(kRealTimeLabel, shown_.real_time);
-    value_row(kStorageLabel, shown_.storage);
-    rows_.push_back(std::make_unique<SoftwareRow>(*this));
-    software_ = infra::OptRef<const IRow>{*rows_.back()};
-    rows_.push_back(std::make_unique<HdHeaderRow>(kLicencesLabel));
-    credits_.clear();
-    for (const Credit& credit : kCredits) {
-        rows_.push_back(std::make_unique<LicenceRow>(*this, credit));
-        credits_.push_back(rows_.back().get());
-    }
-    for (const std::unique_ptr<IRow>& row : rows_)
-        refs_.emplace_back(*row);
+    value_row(kVersionLabel, state_.shown_.version);
+    value_row(kLinuxLabel, state_.shown_.os_version);
+    value_row(kKernelLabel, state_.shown_.kernel);
+    value_row(kRealTimeLabel, state_.shown_.real_time);
+    value_row(kStorageLabel, state_.shown_.storage);
+    list_.add(std::make_unique<HdAboutState::SoftwareRow>()).help = kSoftwareHelp;
+    list_.add(std::make_unique<HdHeaderRow>(kLicencesLabel));
+    for (const HdAboutState::Credit& credit : kCredits)
+        list_.add(std::make_unique<HdAboutState::LicenceRow>(credit)).help = kLicenceHelp;
 }
 
 PageId HdAboutPlan::id() const {
@@ -148,45 +141,29 @@ std::string_view HdAboutPlan::title() const {
     return "About";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdAboutPlan::rows() const {
+void HdAboutPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdAboutPlan);
-    return refs_;
-}
-
-void HdAboutPlan::refresh(const SystemFacts& facts, const SessionFacts& session) {
-    TASTY_SEAT_BODY(HdAboutPlan);
-    scripts_entry_.on_facts(session);
-    AboutFacts next = about_of(facts);
-    if (next == shown_)
+    state_.scripts_entry_.on_facts(at.ctx.session);
+    AboutFacts next = about_of(at.ctx.sys, at.view());
+    if (next == state_.shown_)
         return;
-    shown_ = std::move(next);
+    state_.shown_ = std::move(next);
+    list_.clear();
     build_();
-}
-
-Footnote HdAboutPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(HdAboutPlan);
-    Footnote note{};
-    if (software_ && &*software_ == &focused)
-        (void)note.help.assign(kSoftwareHelp);
-    for (const IRow* credit : credits_) {
-        if (&focused == credit)
-            (void)note.help.assign(kLicenceHelp);
-    }
-    return note;
 }
 
 infra::Tally HdAboutPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdAboutPlan);
-    return refusals_.sum(scripts_entry_.refusals());
+    return state_.refusals_.sum(state_.scripts_entry_.refusals());
 }
 
-Transition HdAboutPlan::open_licences_() {
-    TASTY_SEAT_BODY(HdAboutPlan);
-    if (!ctx_.launches.reader) {
+Transition HdAboutState::open_licences_(PageCall& at) {
+    TASTY_SEAT_BODY(HdAboutState);
+    if (!at.ctx.launches.reader) {
         refusals_.add();
         return Transition{};
     }
-    return ctx_.launches.reader->open(
+    return at.ctx.launches.reader->open(
         PageId::HdReader,
         ReaderRequest::built_in(kLicenceText, std::string{kLicencesLabel})
     );
@@ -197,7 +174,7 @@ app::StatusDemand HdAboutPlan::status_demand() const {
     return app::StatusDemand::vitals();
 }
 
-Row HdAboutPlan::LicenceRow::describe(const RowCx&) const {
+Row HdAboutState::LicenceRow::describe(const HdAboutState&, const RowView&) const {
     TASTY_SEAT_BODY(LicenceRow);
     Row r{};
     r.kind = RowKind::Value;
@@ -206,12 +183,12 @@ Row HdAboutPlan::LicenceRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition HdAboutPlan::LicenceRow::select(const RowCx&) {
+Transition HdAboutState::LicenceRow::select(HdAboutState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(LicenceRow);
-    return plan_.open_licences_();
+    return s.open_licences_(cx.at);
 }
 
-Row HdAboutPlan::SoftwareRow::describe(const RowCx&) const {
+Row HdAboutState::SoftwareRow::describe(const HdAboutState&, const RowView&) const {
     TASTY_SEAT_BODY(SoftwareRow);
     Row r{};
     r.kind = RowKind::Submenu;
@@ -219,9 +196,14 @@ Row HdAboutPlan::SoftwareRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition HdAboutPlan::SoftwareRow::select(const RowCx&) {
+Transition HdAboutState::SoftwareRow::select(HdAboutState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(SoftwareRow);
-    return plan_.scripts_entry_.open(plan_.ctx_);
+    return s.scripts_entry_.open(cx.at);
+}
+
+std::optional<Transition> HdAboutPlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdAboutPlan);
+    return state_.scripts_entry_.answer(answer, at);
 }
 
 }

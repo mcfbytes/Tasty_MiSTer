@@ -15,7 +15,7 @@ namespace mister::cores::n64 {
 SaveChannel::SaveChannel(infra::OptRef<svc::IStorageBackend> store) noexcept : store_port_(store) {}
 
 Ex<void> SaveChannel::plan(
-    const ILayoutKeySource& live,
+    SaveLayoutBits live,
     std::string_view image_path,
     std::string_view core_dir,
     const SaveRows& rows,
@@ -37,7 +37,7 @@ Ex<void> SaveChannel::plan(
     FixedStr<kPathChars + 1, StrFit::Clip> path{};
     (void)path.assign(image_path);
 
-    layout_key_ = live.layout_key(n);
+    layout_key_ = live.with_rows(n);
     layout_set_ = true;
 
     if (n.none()) {
@@ -49,8 +49,10 @@ Ex<void> SaveChannel::plan(
     policy.naming = SaveNaming::PerImagePartition;
     policy.directory = core_dir;
     auto loaded = NvramStore::load(policy, path.view(), declared.prefix(n));
-    if (!loaded)
+    if (!loaded) {
+        mount_plan_.emplace();
         return std::unexpected(loaded.error());
+    }
     store_.emplace(std::move(*loaded));
     for (const SavePartition& p : store_->partitions()) {
         total_ += p.length;
@@ -139,7 +141,8 @@ Ex<ISaveChannel::Mount> SaveChannel::mount_at(SaveRow row) {
     o.row = row;
     plan_.rows[row] = SavePlan::Row{
         .length = proto::FileSize{p.length},
-        .byteswap = needs_byteswap(p.suffix)
+        .byteswap = needs_byteswap(p.suffix),
+        .port1_pak = p.name == save_row_name(SaveRowKind::Pak1)
     };
 
     Mount m{};
@@ -193,11 +196,11 @@ proto::ImageTag SaveChannel::request_tag(proto::SlotIndex) const noexcept {
     return layout_key_.to_tag();
 }
 
-void SaveChannel::note_layout(const ILayoutKeySource& live) noexcept {
+void SaveChannel::note_layout(SaveLayoutBits live) noexcept {
     TASTY_SEAT_BODY(SaveChannel);
     if (!store_.has_value())
         return;
-    layout_key_ = live.layout_key(SaveRowCount::truncating(store_->partitions().size()));
+    layout_key_ = live.with_rows(SaveRowCount::truncating(store_->partitions().size()));
     layout_set_ = true;
 }
 

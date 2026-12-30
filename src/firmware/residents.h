@@ -17,13 +17,14 @@
 #include "host_vitals_probe.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/park_fds.h"
+#include "latched_seats.h"
 #include "main_cx.h"
 #include "process_main.h"
 #include "recorder_block.h"
 #include "replay_block.h"
 #include "session_mode.h"
-#include "svc/config_snapshot.h"
 #include "ui_main.h"
 #include "wires.h"
 #include "zone_follow.h"
@@ -46,8 +47,6 @@ struct Residents {
 
     void seat(const BootParts& plat) noexcept;
 
-    void latch(const svc::ConfigSnapshot& boot) noexcept;
-
     [[nodiscard]] std::optional<ProcessMain> make_process_main(
         const MainCx& cx,
         xthread::SeatParkFds<SeatTag::Main> fds
@@ -63,6 +62,8 @@ struct Residents {
 
     std::unique_ptr<SessionMode::Front> front;
     DeviceBlock device;
+
+    std::unique_ptr<LatchedSeats> latched_seats;
     std::unique_ptr<SessionMode::Face> face;
     const SessionMode::Face::Parts face_parts;
     app::ScreenshotPump shots;

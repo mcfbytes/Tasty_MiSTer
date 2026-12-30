@@ -382,6 +382,10 @@ Ex<std::unique_ptr<IFile>> Vfs::open(std::string_view path, OpenMode mode) const
     return f;
 }
 
+Ex<std::unique_ptr<IFile>> Vfs::open_read(std::string_view path) const {
+    return open(path, OpenMode::Read);
+}
+
 Ex<std::unique_ptr<IFile>> Vfs::open_write_(std::string_view path, OpenMode mode) const {
     return open_backend_(path, mode);
 }
@@ -429,6 +433,21 @@ bool StorageProbe::dir_exists(std::string_view path) const noexcept {
 
 bool StorageProbe::file_exists(std::string_view path) const noexcept {
     return path_is_regular(compose(card_.root_path(), path));
+}
+
+Ex<StorageProbe::Presence> StorageProbe::presence(std::string_view path) const {
+    const std::string full = compose(card_.root_path(), path);
+    struct ::stat st{};
+    if (::stat(full.c_str(), &st) == 0)
+        return S_ISREG(st.st_mode) ? Presence::Present : Presence::Absent;
+    const infra::Errno why{errno};
+
+    if (why == infra::Errno{ENOTDIR} || why == infra::Errno{ENAMETOOLONG})
+        return Presence::Absent;
+
+    if (why == infra::Errno{ENOENT} && ::lstat(full.c_str(), &st) != 0)
+        return Presence::Absent;
+    return std::unexpected(why.refusal(Errc::os, ERR_SITE()));
 }
 
 bool StorageProbe::content_dir_exists(std::string_view path) const noexcept {

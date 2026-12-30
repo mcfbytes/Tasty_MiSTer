@@ -42,6 +42,7 @@ public:
         PiecePlace at
     ) override;
     [[nodiscard]] Ex<bool> finish(LoadFacts& slab, infra::OptRef<ICoreWindow> window) override;
+    void landed() noexcept override;
 
 private:
     friend class mister::cores::n64::N64Loader;
@@ -49,7 +50,6 @@ private:
     void shape_ipl_(LoadFacts& slab, std::span<std::uint8_t> piece, PiecePlace at);
     [[nodiscard]] infra::OptRef<const IWordOrder> word_order_for_(ByteOrder order) noexcept;
     void normalize_(std::span<std::uint8_t> data, infra::OptRef<const IWordOrder> rule) noexcept;
-    void remember_boot_(std::string_view path) noexcept;
 
     const svc::Vfs& vfs_;
     LoaderMemo& memo_;

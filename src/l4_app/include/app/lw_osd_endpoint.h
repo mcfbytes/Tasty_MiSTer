@@ -41,7 +41,7 @@ public:
     };
 
     explicit LwOsdEndpoint(const Wiring& w) noexcept
-        : GrantEndpoint<OsdGrant, OsdRoute, seat_owner::Ui>(w.grant, w.lease),
+        : GrantEndpoint<OsdGrant, OsdRoute, seat_owner::Ui>(w.grant, w.lease, w.route),
           w_(w) {}
 
     [[nodiscard]] const OsdRoute& route() const noexcept { return tally_; }
@@ -66,7 +66,6 @@ private:
     );
 
     [[nodiscard]] bool accepts_hook_(const OsdGrant& g) const noexcept override;
-    void publish_hook_(const OsdRoute& r) noexcept override;
     void prepare_hook_(const OsdGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const OsdGrant& g) noexcept override;
     void bind_hook_(const OsdGrant& g) noexcept override;

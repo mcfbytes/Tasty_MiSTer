@@ -17,6 +17,7 @@ namespace mister::ui {
 
 class OsdStylePreference;
 class Page;
+struct PageView;
 
 class HdKeyRemap final {
     TASTY_SEAT_RESIDENT(Ui);
@@ -39,14 +40,24 @@ public:
         MenuMask run{};
     };
 
-    [[nodiscard]] Axis axis(const Page& top, const OsdStylePreference& style, UiButtonMask buttons);
-    [[nodiscard]] Axis axis_of(const Page& top, app::hd::TierSet across, UiButtonMask buttons);
+    [[nodiscard]] Axis axis(
+        const Page& top,
+        const OsdStylePreference& style,
+        UiButtonMask buttons,
+        const PageView& at
+    );
+    [[nodiscard]] Axis axis_of(
+        const Page& top,
+        app::hd::TierSet across,
+        UiButtonMask buttons,
+        const PageView& at
+    );
 
     bool apply(const Axis& a, Navigator& nav) noexcept;
 
     void pin_across(app::hd::TierSet across) noexcept { pinned_across_ = across; }
 
-    [[nodiscard]] Refresh refresh(const Page& top, const UiEvent& ev);
+    [[nodiscard]] Refresh refresh(const Page& top, const UiEvent& ev, const PageView& at);
     [[nodiscard]] static Settled settle(const Transition& answer, std::size_t depth) noexcept;
 
     infra::Tally steps_rewritten() const noexcept { return steps_; }
@@ -56,7 +67,7 @@ public:
     infra::Tally axis_moves() const noexcept { return axes_; }
 
 private:
-    [[nodiscard]] bool selected_row_steps(const Page& top) const;
+    [[nodiscard]] bool selected_row_steps(const Page& top, const PageView& at) const;
 
     infra::Tally steps_{};
     infra::Tally backs_{};

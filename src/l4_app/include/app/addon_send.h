@@ -95,7 +95,7 @@ public:
         const LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level
     ) const noexcept override;
-    [[nodiscard]] Rung::Pass step(const RungEdges& edges, cores::ILadderHost& owner) override;
+    [[nodiscard]] Rung::Pass step(const RungEdges& edges, IRungHost& owner) override;
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
 

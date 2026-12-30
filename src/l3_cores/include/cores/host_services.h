@@ -14,7 +14,6 @@ class IStorageBackend;
 }
 
 namespace mister::svc::disc {
-class ChdPrefetch;
 class DiscReadService;
 }
 
@@ -24,10 +23,6 @@ class IClock;
 
 namespace mister::proto {
 class IImageSink;
-}
-
-namespace mister::hal {
-class DiskLamp;
 }
 
 namespace mister::cores {
@@ -40,7 +35,6 @@ struct HostServices {
     const os::IClock& clock;
 
     proto::IImageSink& bulk;
-    infra::OptRef<svc::disc::ChdPrefetch> prefetch{};
 
     CoreWindowGrant windows{};
 
@@ -52,7 +46,6 @@ struct HostServices {
 
     DiskPorts disk{};
 
-    infra::OptRef<hal::DiskLamp> lamp{};
     infra::OptRef<xthread::WakeFlag> disk_activity{};
 
     infra::OptRef<svc::IStorageBackend> save_store{};

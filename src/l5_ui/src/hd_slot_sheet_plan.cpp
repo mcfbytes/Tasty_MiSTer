@@ -34,28 +34,33 @@ app::hd::PageDescription::Row row_of(
 
 }
 
-HdSlotSheetPlan::HdSlotSheetPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      now_playing_(in.now_playing),
-      verbs_(in.verbs),
-      front_end_(in.front_end),
+HdSlotSheetState::HdSlotSheetState(const HdPlanInputs& in)
+    : front_end_(in.front_end),
       focus_(in.arg.slot()),
       env_(in.env) {
-    TASTY_SEAT_BODY(HdSlotSheetPlan);
-    walk_(in.items, in.env);
+    TASTY_SEAT_BODY(HdSlotSheetState);
+}
 
-    if (slot_) {
-        if (!ctx_.launches.browser)
-            refusals_.add();
-        if (!ctx_.recents)
-            refusals_.add();
-        if (focus_->kind == proto::FileRowKind::Mount && !ctx_.ui_requests)
-            refusals_.add();
+HdSlotSheetPlan::HdSlotSheetPlan(const HdPlanInputs& in) : HdRowPlan<HdSlotSheetState>(in) {
+    TASTY_SEAT_BODY(HdSlotSheetPlan);
+    list_.add(std::make_unique<HdSlotSheetState::HeldRow>());
+    list_.add(std::make_unique<HdSlotSheetState::ChooseRow>());
+    list_.add(std::make_unique<HdSlotSheetState::RecentFilesRow>());
+    list_.add(std::make_unique<HdSlotSheetState::EjectRow>());
+    list_.add(std::make_unique<HdSlotSheetState::ForgetRow>());
+    state_.walk_(in.at.menu.items, in.env, in.at);
+    if (state_.slot_) {
+        if (!in.at.ctx.launches.browser)
+            state_.refusals_.add();
+        if (!in.at.ctx.recents)
+            state_.refusals_.add();
+        if (state_.focus_->kind == proto::FileRowKind::Mount && !in.at.ctx.ui_requests)
+            state_.refusals_.add();
     }
 }
 
-void HdSlotSheetPlan::walk_(const proto::ItemTable& table, const BuildEnv& env) {
-    page0_.run(table, env, focus_ && !front_end_, verbs_);
+void HdSlotSheetState::walk_(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) {
+    page0_.run(table, env, focus_ && !front_end_, PlaceFacts{}, at);
     env_ = SlotPickHost::Env{HdPage0Walk::page0_of(env)};
     slot_ = focus_ ? page0_.slot_row(*focus_) : infra::OptRef<const OptionItem>{};
     title_.clear();
@@ -63,44 +68,35 @@ void HdSlotSheetPlan::walk_(const proto::ItemTable& table, const BuildEnv& env) 
     if (!slot_)
         return;
     title_ = hd_label(slot_->label);
-    if (!picks_) {
-        picks_.emplace(
-            env_,
-            SlotPickHost::Borrows{
-                .asks = ctx_.ui_requests,
-                .browser = ctx_.launches.browser,
-                .recents = ctx_.recents,
-                .names = ctx_.names,
-                .info = ctx_.info,
-                .files = infra::OptRef<const svc::Vfs>{ctx_.files},
-                .starts = ctx_.slot_starts
-            }
-        );
+    if (picks_) {
+        picks_->follow(env_);
+    } else {
+        picks_.emplace(env_, at.ctx.files);
     }
-    has_recent_ = picks_->has_recents(*slot_);
+    has_recent_ = picks_->has_recents(*slot_, at.view());
 }
 
-bool HdSlotSheetPlan::ejectable_() const {
+bool HdSlotSheetState::ejectable_(const PageView& at) const {
     if (!slot_ || !focus_ || !env_.ejects(*focus_))
         return false;
-    const std::optional<app::SlotHolding> held = held_();
+    const std::optional<app::SlotHolding> held = held_(at);
     return (held && held->source != app::SlotSource::Empty)
-        || !now_playing_.path_of(*focus_).empty();
+        || !at.menu.now_playing.path_of(*focus_).empty();
 }
 
-std::optional<app::SlotHolding> HdSlotSheetPlan::held_() const {
+std::optional<app::SlotHolding> HdSlotSheetState::held_(const PageView& at) const {
     if (!focus_)
         return std::nullopt;
-    return ctx_.core.holding(*focus_, env_.conf_gen);
+    return at.ctx.core.holding(*focus_, env_.conf_gen);
 }
 
-Transition HdSlotSheetPlan::forget_() {
-    if (!focus_ || !ctx_.names || !ctx_.names->save_path(env_.file_stem, *focus_, kForgotten)) {
+Transition HdSlotSheetState::forget_(PageCall& at) {
+    if (!focus_ || !at.ctx.names || !at.ctx.names->save_path(env_.file_stem, *focus_, kForgotten)) {
         refusals_.add();
         return Transition{};
     }
-    if (ctx_.info)
-        ctx_.info->info(app::InfoId::OptionCleared);
+    if (at.ctx.info)
+        at.ctx.info->info(app::InfoId::OptionCleared);
     return Transition::pop();
 }
 
@@ -111,12 +107,7 @@ PageId HdSlotSheetPlan::id() const {
 
 std::string_view HdSlotSheetPlan::title() const {
     TASTY_SEAT_BODY(HdSlotSheetPlan);
-    return title_;
-}
-
-std::span<const std::reference_wrapper<IRow>> HdSlotSheetPlan::rows() const {
-    TASTY_SEAT_BODY(HdSlotSheetPlan);
-    return refs_;
+    return state_.title_;
 }
 
 infra::OptRef<IHdRewalk> HdSlotSheetPlan::rewalker() {
@@ -124,25 +115,28 @@ infra::OptRef<IHdRewalk> HdSlotSheetPlan::rewalker() {
     return infra::OptRef<IHdRewalk>{static_cast<IHdRewalk&>(*this)};
 }
 
-void HdSlotSheetPlan::rewalk(const proto::ItemTable& table, const BuildEnv& env) {
+void HdSlotSheetPlan::rewalk(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) {
     TASTY_SEAT_BODY(HdSlotSheetPlan);
-    walk_(table, env);
+    state_.walk_(table, env, at);
 }
 
 infra::Tally HdSlotSheetPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdSlotSheetPlan);
-    return refusals_.sum(picks_ ? picks_->refusals() : infra::Tally{});
+    return state_.refusals_.sum(state_.picks_ ? state_.picks_->refusals() : infra::Tally{});
 }
 
-bool HdSlotSheetPlan::HeldRow::shown() const {
+bool HdSlotSheetState::HeldRow::shown(const HdSlotSheetState& s, const RowView&) const {
     TASTY_SEAT_BODY(HeldRow);
-    return plan_.slot_.has_value();
+    return s.slot_.has_value();
 }
 
-app::hd::PageDescription::Row HdSlotSheetPlan::HeldRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSlotSheetState::HeldRow::describe(
+    const HdSlotSheetState& s,
+    const RowView& cx
+) const {
     TASTY_SEAT_BODY(HeldRow);
-    const std::optional<app::SlotHolding> held = plan_.held_();
-    const bool mount = plan_.focus_ && plan_.focus_->kind == proto::FileRowKind::Mount;
+    const std::optional<app::SlotHolding> held = s.held_(cx.at);
+    const bool mount = s.focus_ && s.focus_->kind == proto::FileRowKind::Mount;
     const bool boot = held && held->source == app::SlotSource::Start;
     app::hd::PageDescription::Row r = row_of(
         boot ? kBootFile : (mount ? kMounted : kLoaded),
@@ -152,84 +146,101 @@ app::hd::PageDescription::Row HdSlotSheetPlan::HeldRow::describe(const RowCx&) c
         (void)r.value.assign(held->name.view());
         return r;
     }
-    const std::string_view path = plan_.focus_ ? plan_.now_playing_.path_of(*plan_.focus_)
-                                               : std::string_view{};
+    const std::string_view path = s.focus_ ? cx.at.menu.now_playing.path_of(*s.focus_)
+                                           : std::string_view{};
     (void)r.value.assign(path.empty() ? kNothing : infra::basename(path));
     return r;
 }
 
-Transition HdSlotSheetPlan::HeldRow::select(const RowCx&) {
+Transition HdSlotSheetState::HeldRow::select(HdSlotSheetState&, const RowCx&) {
     TASTY_SEAT_BODY(HeldRow);
     return Transition{};
 }
 
-bool HdSlotSheetPlan::ChooseRow::shown() const {
+bool HdSlotSheetState::ChooseRow::shown(const HdSlotSheetState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(ChooseRow);
-    return plan_.has_slot_() && plan_.ctx_.launches.browser.has_value();
+    return s.has_slot_() && cx.at.ctx.launches.browser.has_value();
 }
 
-app::hd::PageDescription::Row HdSlotSheetPlan::ChooseRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSlotSheetState::ChooseRow::describe(
+    const HdSlotSheetState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(ChooseRow);
     return row_of("Choose file", app::hd::PageDescription::RowKind::Submenu);
 }
 
-Transition HdSlotSheetPlan::ChooseRow::select(const RowCx&) {
+Transition HdSlotSheetState::ChooseRow::select(HdSlotSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ChooseRow);
-    if (!shown())
+    if (!shown(s, cx.view()))
         return Transition{};
-    return plan_.picks_->open(*plan_.slot_, true);
+    return s.picks_->open(*s.slot_, SlotPickHost::Browse{.offer_recent = true}, cx.at);
 }
 
-bool HdSlotSheetPlan::RecentFilesRow::shown() const {
+bool HdSlotSheetState::RecentFilesRow::shown(const HdSlotSheetState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(RecentFilesRow);
-    return plan_.has_slot_() && plan_.ctx_.recents.has_value() && plan_.has_recent_;
+    return s.has_slot_() && cx.at.ctx.recents.has_value() && s.has_recent_;
 }
 
-app::hd::PageDescription::Row HdSlotSheetPlan::RecentFilesRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSlotSheetState::RecentFilesRow::describe(
+    const HdSlotSheetState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(RecentFilesRow);
     return row_of("Recent files", app::hd::PageDescription::RowKind::Submenu);
 }
 
-Transition HdSlotSheetPlan::RecentFilesRow::select(const RowCx&) {
+Transition HdSlotSheetState::RecentFilesRow::select(HdSlotSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(RecentFilesRow);
-    if (!shown())
+    if (!shown(s, cx.view()))
         return Transition{};
-    return plan_.picks_->open_recents(*plan_.slot_);
+    return s.picks_->open_recents(*s.slot_, {}, cx.at);
 }
 
-bool HdSlotSheetPlan::EjectRow::shown() const {
+bool HdSlotSheetState::EjectRow::shown(const HdSlotSheetState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(EjectRow);
-    return plan_.has_slot_() && plan_.ctx_.ui_requests.has_value() && plan_.ejectable_();
+    return s.has_slot_() && cx.at.ctx.ui_requests.has_value() && s.ejectable_(cx.at);
 }
 
-app::hd::PageDescription::Row HdSlotSheetPlan::EjectRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSlotSheetState::EjectRow::describe(
+    const HdSlotSheetState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(EjectRow);
     return row_of("Eject", app::hd::PageDescription::RowKind::Action);
 }
 
-Transition HdSlotSheetPlan::EjectRow::select(const RowCx&) {
+Transition HdSlotSheetState::EjectRow::select(HdSlotSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(EjectRow);
-    if (!shown())
+    if (!shown(s, cx.view()))
         return Transition{};
-    return plan_.picks_->eject(*plan_.slot_);
+    return s.picks_->eject(*s.slot_, cx.at);
 }
 
-bool HdSlotSheetPlan::ForgetRow::shown() const {
+bool HdSlotSheetState::ForgetRow::shown(const HdSlotSheetState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(ForgetRow);
-    const std::optional<app::SlotHolding> held = plan_.held_();
-    return plan_.slot_.has_value() && held && held->remembered && plan_.ctx_.names.has_value();
+    const std::optional<app::SlotHolding> held = s.held_(cx.at);
+    return s.slot_.has_value() && held && held->remembered && cx.at.ctx.names.has_value();
 }
 
-app::hd::PageDescription::Row HdSlotSheetPlan::ForgetRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSlotSheetState::ForgetRow::describe(
+    const HdSlotSheetState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(ForgetRow);
     return row_of("Forget remembered file", app::hd::PageDescription::RowKind::Action);
 }
 
-Transition HdSlotSheetPlan::ForgetRow::select(const RowCx&) {
+Transition HdSlotSheetState::ForgetRow::select(HdSlotSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ForgetRow);
-    if (!shown())
+    if (!shown(s, cx.view()))
         return Transition{};
-    return plan_.forget_();
+    return s.forget_(cx.at);
+}
+
+std::optional<Transition> HdSlotSheetPlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdSlotSheetPlan);
+    return state_.picks_ ? state_.picks_->answer(answer, at) : std::nullopt;
 }
 
 }

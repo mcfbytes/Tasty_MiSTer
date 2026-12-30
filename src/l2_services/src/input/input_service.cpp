@@ -4,17 +4,17 @@
 #include <algorithm>
 #include <utility>
 
+#include "infra/fnv1a_32.h"
 #include "infra/prelude.h"
 #include "input_rules.h"
 #include "proto/joy_bits.h"
-#include "svc/input/fnv1a_32.h"
 #include "svc/input/jamma_panel.h"
 
 namespace mister::svc::input {
 
 namespace {
 
-constexpr std::uint32_t kPadBoundaryByte = 0xFFu;
+constexpr std::uint8_t kPadBoundaryByte = 0xFFu;
 
 [[nodiscard]] bool overlays(const InputDevice& d) noexcept {
     return quirk_traits(d.quirk()).pdsp;
@@ -27,9 +27,11 @@ constexpr std::uint32_t kPadBoundaryByte = 0xFFu;
 }
 
 PadSignature PadSignature::folded(std::string_view next_key) const noexcept {
-    const std::uint32_t seed = is_bound() ? v : kFnvOffsetBasis;
-    const std::uint32_t boundary_fold = fnv1a_32(next_key, seed) ^ kPadBoundaryByte;
-    const std::uint32_t signature = boundary_fold * kFnvPrime;
+    const std::uint32_t seed = is_bound() ? v : infra::kFnvOffsetBasis;
+    const std::uint32_t signature = infra::fnv1a_32_step(
+        infra::fnv1a_32(next_key, seed),
+        kPadBoundaryByte
+    );
     return PadSignature{signature != 0u ? signature : 1u};
 }
 

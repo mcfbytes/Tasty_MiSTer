@@ -17,10 +17,10 @@ void VideoPump::send_picture() {
 
 void VideoPump::compose_yc() noexcept {
     TASTY_SEAT_BODY(VideoPump);
-    if (!scaling_.compose_yc(video_->info(), ini_.yc_output, ini_.ntsc_mode))
+    if (!scaling_.compose_yc(video_.info(), ini_.yc_output, ini_.ntsc_mode))
         return;
     publish_scaling_policy();
-    video_->request_force_sample();
+    video_stager_.request_force();
 }
 
 }

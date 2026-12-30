@@ -18,6 +18,7 @@
 #include "app/uart_binding.h"
 #include "app/uart_persist.h"
 #include "cores/tas/ram_image_recipe.h"
+#include "cores/disc_restart.h"
 #include "cores/load_choice.h"
 #include "cores/types.h"
 #include "infra/fixed_str.h"
@@ -140,6 +141,9 @@ struct UiRequest {
         proto::IoIndex index{};
 
         infra::Niche<ShownPickWord> shown_word{};
+
+        cores::DiscRestart restart = cores::DiscRestart::ByFolder;
+        std::byte pad_{};
         CoreScope scope{};
         PathText path{};
     };
@@ -270,6 +274,7 @@ struct UiRequest {
         MglOptionsId id{};
         std::byte pad_{};
         MglOptionList list{};
+        MglFolder folder{};
     };
 
     using Alternatives = std::tuple<

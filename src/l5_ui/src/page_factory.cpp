@@ -86,7 +86,6 @@
 #include "ui/hd_time_zone_plan.h"
 #include "ui/joymap_page.h"
 #include "ui/menu_core_binding.h"
-#include "ui/menu_diagnostics.h"
 #include "ui/ini_list_page.h"
 #include "ui/misc_page.h"
 #include "ui/mt32_usb_page.h"
@@ -94,8 +93,8 @@
 #include "ui/now_playing.h"
 #include "ui/options_model.h"
 #include "ui/osd_style_preference.h"
+#include "ui/page_call.h"
 #include "ui/page_context.h"
-#include "ui/page_stack.h"
 #include "ui/saved_baseline.h"
 #include "ui/document_launch.h"
 #include "ui/reader_launch.h"
@@ -132,12 +131,15 @@ std::optional<std::string_view> declared_title(
 
 }
 
-std::optional<std::string> PageFactory::running_manual_(const PageContext& ctx) const {
-    const NowPlaying& now = w_.now_playing;
-    const CoreCellMirror& mirror = w_.mirror;
-    if (!ctx.storage || !now.game_loaded())
+std::optional<std::string> PageFactory::running_manual_(
+    const PageView& at,
+    const Parts& parts
+) const {
+    const NowPlaying& now = at.menu.now_playing;
+    const CoreCellMirror& mirror = parts.mirror;
+    if (!at.ctx.storage || !now.game_loaded())
         return std::nullopt;
-    const std::optional<app::SessionIdentity> cid = w_.identity.copy();
+    const std::optional<app::SessionIdentity> cid = parts.identity.copy();
     if (!cid)
         return std::nullopt;
     const cores::CoreFolders folders = app::folders_of(*cid);
@@ -151,8 +153,8 @@ std::optional<std::string> PageFactory::running_manual_(const PageContext& ctx) 
     }
     const std::string serial = look.by_disc_serial ? mirror.disc_serial(path) : std::string{};
     return app::game_manual_of(
-        *ctx.storage,
-        ctx.files,
+        *at.ctx.storage,
+        at.ctx.files,
         {.core = folders.save.view(),
          .path = path,
          .crc = mirror.content_crc(path),
@@ -161,289 +163,399 @@ std::optional<std::string> PageFactory::running_manual_(const PageContext& ctx) 
     );
 }
 
-std::unique_ptr<Page> PageFactory::make_page(PageId id, const PageArg& arg, PageContext& ctx) {
-    settings_ = ctx.settings;
+std::unique_ptr<Page> PageFactory::make_page(
+    PageId id,
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::size_t slot = infra::ordinal(id);
 
-    if (slot >= kPageHome.size() || kPageHome[slot].builder != PageBuilder::MakePage) {
-        w_.diagnostics.refuse_root_arm();
+    if (slot >= kPageHome.size() || kPageHome[slot].builder != PageBuilder::MakePage)
         return nullptr;
-    }
-    if (!arg.fits(page_takes(id))) {
-        w_.diagnostics.refuse_root_arm();
+    if (!arg.fits(page_takes(id)))
         return nullptr;
-    }
-    std::unique_ptr<Page> p = (this->*kBuilders[slot].build)(arg, ctx);
 
-    if (p == nullptr)
-        w_.diagnostics.refuse_root_arm();
-    return p;
+    return (this->*kBuilders[slot].build)(arg, at, parts);
 }
 
-std::unique_ptr<Page> PageFactory::build_select_ini_(const PageArg&, PageContext& ctx) {
-    return std::make_unique<SelectIniPage>(ctx.ini);
+std::unique_ptr<Page> PageFactory::build_select_ini_(
+    const PageArg&,
+    PageCall&,
+    const Parts&
+) const {
+    return std::make_unique<SelectIniPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_mt32_usb_(const PageArg&, PageContext&) {
+std::unique_ptr<Page> PageFactory::build_mt32_usb_(const PageArg&, PageCall&, const Parts&) const {
     return std::make_unique<Mt32UsbPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_ini_list_(const PageArg&, PageContext& ctx) {
-    return std::make_unique<IniListPage>(ctx.ini);
+std::unique_ptr<Page> PageFactory::build_ini_list_(const PageArg&, PageCall&, const Parts&) const {
+    return std::make_unique<IniListPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_misc_(const PageArg&, PageContext& ctx) {
-    return std::make_unique<MiscPage>(ctx.ini);
+std::unique_ptr<Page> PageFactory::build_misc_(const PageArg&, PageCall&, const Parts&) const {
+    return std::make_unique<MiscPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_about_(const PageArg&, PageContext& ctx) {
-    return std::make_unique<AboutPage>(ctx.sys, w_.items);
+std::unique_ptr<Page> PageFactory::build_about_(const PageArg&, PageCall& at, const Parts&) const {
+    return std::make_unique<AboutPage>(at.ctx.sys, at.menu.items);
 }
 
-std::unique_ptr<Page> PageFactory::build_video_proc_(const PageArg&, PageContext&) {
-    return std::make_unique<VideoProcPage>(hd_tree() ? OsdTree::Hd : OsdTree::Classic);
+std::unique_ptr<Page> PageFactory::build_video_proc_(
+    const PageArg&,
+    PageCall&,
+    const Parts& parts
+) const {
+    return std::make_unique<VideoProcPage>(parts.tree);
 }
 
-std::unique_ptr<Page> PageFactory::build_system_(const PageArg&, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_system_(
+    const PageArg&,
+    PageCall& at,
+    const Parts& parts
+) const {
 
-    SessionFacts session = ctx.session;
-    session.tree = hd_tree() ? OsdTree::Hd : OsdTree::Classic;
-    return make_system_page(ctx.sys, session, infra::OptRef<OsdStylePreference>{w_.style});
+    SessionFacts session = at.ctx.session;
+    session.tree = parts.tree;
+    return make_system_page(at.ctx.sys, session);
 }
 
-std::unique_ptr<Page> PageFactory::build_browser_(const PageArg&, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_browser_(
+    const PageArg&,
+    PageCall& at,
+    const Parts& parts
+) const {
 
-    if (!ctx.launches.browser || !ctx.storage)
+    if (!at.ctx.launches.browser || !at.ctx.storage)
         return nullptr;
-    std::optional<BrowserSession::Request> req = ctx.launches.browser->take();
+    std::optional<BrowserSession::Request> req = at.ctx.launches.browser->take();
     if (!req)
         return nullptr;
-    const auto parent = w_.stack.top();
-    const RowCount h = parent ? parent->osd_height() : kFullOsdRows;
     return std::make_unique<BrowserPage>(
-        *ctx.storage,
         static_cast<BrowserSession::Request&&>(*req),
-        h,
-        ctx.clock
+        parts.opener_rows
     );
 }
 
-std::unique_ptr<Page> PageFactory::build_script_run_(const PageArg&, PageContext& ctx) {
-    if (!ctx.launches.script)
+std::unique_ptr<Page> PageFactory::build_script_run_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
+    if (!at.ctx.launches.script)
         return nullptr;
-    std::optional<ScriptLaunch::Request> armed = ctx.launches.script->take();
+    std::optional<ScriptLaunch::Request> armed = at.ctx.launches.script->take();
     if (!armed)
         return nullptr;
     return std::make_unique<ScriptRunPage>(static_cast<ScriptLaunch::Request&&>(*armed));
 }
 
-std::unique_ptr<Page> PageFactory::build_fb_terminal_(const PageArg&, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_fb_terminal_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
 
-    if (ctx.launches.document)
-        if (const std::optional<DocumentLaunch::Request> document = ctx.launches.document->take())
-            return std::make_unique<FbTerminalPage>(*document, ctx.terminal);
+    if (at.ctx.launches.document)
+        if (const std::optional<DocumentLaunch::Request> document = at.ctx.launches.document
+                                                                        ->take())
+            return std::make_unique<FbTerminalPage>(*document, at.ctx.terminal);
 
-    if (!ctx.launches.script)
+    if (!at.ctx.launches.script)
         return nullptr;
-    std::optional<ScriptLaunch::Request> armed = ctx.launches.script->take();
+    std::optional<ScriptLaunch::Request> armed = at.ctx.launches.script->take();
     if (!armed)
         return nullptr;
     return std::make_unique<FbTerminalPage>(
         static_cast<ScriptLaunch::Request&&>(*armed),
-        ctx.terminal
+        at.ctx.terminal
     );
 }
 
-std::unique_ptr<Page> PageFactory::build_cheats_(const PageArg&, PageContext&) {
+std::unique_ptr<Page> PageFactory::build_cheats_(
+    const PageArg&,
+    PageCall&,
+    const Parts& parts
+) const {
 
-    if (w_.cheats.count() == 0)
+    if (parts.cheats.count() == 0)
         return nullptr;
-    return std::make_unique<CheatsPage>(w_.cheats, cheat_cursor_);
+    return std::make_unique<CheatsPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_core_options_(const PageArg& arg, PageContext& ctx) {
-    return make_core_options_page_(*arg.submenu_or_root(), ctx);
+std::unique_ptr<Page> PageFactory::build_core_options_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_core_options_page_(*arg.submenu_or_root(), at, parts);
 }
 
-std::unique_ptr<Page> PageFactory::build_core_settings_(const PageArg& arg, PageContext&) {
-    return make_core_settings_page_(*arg.submenu_or_root());
+std::unique_ptr<Page> PageFactory::build_core_settings_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_core_settings_page_(*arg.submenu_or_root(), at, parts);
 }
 
-std::unique_ptr<Page> PageFactory::build_config_slots_(const PageArg& arg, PageContext&) {
-    if (w_.mirror.config_slot_table().count == cores::ConfigSlotCount{})
+std::unique_ptr<Page> PageFactory::build_config_slots_(
+    const PageArg& arg,
+    PageCall&,
+    const Parts& parts
+) const {
+    if (parts.mirror.config_slot_table().count == cores::ConfigSlotCount{})
         return nullptr;
-    return std::make_unique<ConfigSlotsPage>(
-        w_.mirror.config_slot_table(),
-        *arg.slots_mode(),
-        w_.mirror.conf_gen()
-    );
+    return std::make_unique<ConfigSlotsPage>(*arg.slots_mode(), parts.mirror.conf_gen());
 }
 
-std::unique_ptr<Page> PageFactory::build_arcade_dip_(const PageArg&, PageContext&) {
+std::unique_ptr<Page> PageFactory::build_arcade_dip_(
+    const PageArg&,
+    PageCall&,
+    const Parts& parts
+) const {
 
-    if (w_.mirror.dip_table().labels.count.empty())
+    if (parts.mirror.dip_table().labels.count.empty())
         return nullptr;
-    return std::make_unique<DipsPage>(w_.mirror.dip_table());
+    return std::make_unique<DipsPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_joy_map_(const PageArg&, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_joy_map_(
+    const PageArg&,
+    PageCall& at,
+    const Parts& parts
+) const {
 
-    if (!ctx.joymap || !ctx.writes)
+    if (!at.ctx.joymap || !at.ctx.writes)
         return nullptr;
     JoyMapPage::Spec spec{};
-    spec.ends = ctx.joymap;
-    spec.writes = ctx.writes;
-    spec.front_end = w_.binding.front_end();
-    if (const std::optional<app::SessionIdentity> cid = ctx.identity.copy()) {
+    spec.front_end = parts.binding.front_end();
+    if (const std::optional<app::SessionIdentity> cid = at.ctx.identity.copy()) {
         spec.front_end = cid->policy().front_end;
         spec.core = std::string(cid->core.view());
         spec.j_names = std::string(cid->j_names.view());
     }
-    return std::make_unique<JoyMapPage>(static_cast<JoyMapPage::Spec&&>(spec));
+    return std::make_unique<JoyMapPage>(static_cast<JoyMapPage::Spec&&>(spec), at);
 }
 
-std::unique_ptr<Page> PageFactory::build_confirm_(const PageArg&, PageContext& ctx) {
-    if (!ctx.launches.confirm)
+std::unique_ptr<Page> PageFactory::build_confirm_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
+    if (!at.ctx.launches.confirm)
         return nullptr;
-    std::optional<ConfirmPage::Spec> spec = ctx.launches.confirm->take();
+    std::optional<ConfirmPage::Spec> spec = at.ctx.launches.confirm->take();
     if (!spec)
         return nullptr;
-    return std::make_unique<ConfirmPage>(*spec);
+    return std::make_unique<ConfirmPage>(std::move(*spec));
 }
 
-std::unique_ptr<Page> PageFactory::build_text_entry_(const PageArg&, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_text_entry_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
     std::optional<TextEntryRequest> request;
-    if (ctx.launches.entry)
-        request = ctx.launches.entry->take();
+    if (at.ctx.launches.entry)
+        request = at.ctx.launches.entry->take();
     if (!request)
         return nullptr;
     return std::make_unique<TextEntryPage>(*request);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_menu_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_hd_menu_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
 
-    if (w_.binding.front_end())
-        return make_hd_list_(std::make_unique<HdHomePlan>(plan_inputs_(ctx, arg)), arg);
-    return make_hd_list_(std::make_unique<HdRootPlan>(plan_inputs_(ctx, arg)), arg);
+    if (parts.binding.front_end())
+        return make_hd_list_(std::make_unique<HdHomePlan>(plan_inputs_(arg, at, parts)), arg, at);
+    return make_hd_list_(std::make_unique<HdRootPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_core_settings_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_hd_core_settings_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const proto::SubmenuNo page = *arg.submenu_or_root();
     std::string title{"Core settings"};
     if (page != proto::kRootSubmenu) {
-        const std::optional<std::string_view> declared = declared_title(w_.items, page);
+        const std::optional<std::string_view> declared = declared_title(at.menu.items, page);
         title = declared ? hd_label(*declared) : std::string{};
     }
-    BuildEnv env = build_env(page);
+    BuildEnv env = build_env(page, at.view(), parts);
 
-    const std::optional<std::string> manual = running_manual_(ctx);
+    const std::optional<std::string> manual = running_manual_(at.view(), parts);
     if (manual && env.manual.assign(*manual))
         env.manual_available = true;
 
-    w_.baseline.take(w_.items, w_.mirror.status_words());
+    at.menu.baseline.take(at.menu.items, parts.mirror.status_words());
     const HdOptionsSpec hd{
         .slots = env.slots,
-        .verbs = w_.verbs,
-        .facts = place_facts_(ctx),
-        .memory = w_.hd_focus,
-        .baseline = w_.baseline,
-        .offers_overrides = !w_.binding.front_end(),
-        .mirror = infra::OptRef<const CoreCellMirror>{w_.mirror},
+        .facts = place_facts_(at.view(), parts),
+        .offers_overrides = !parts.binding.front_end(),
         .manual = env.manual,
     };
-    auto p = std::make_unique<CoreOptionsPage>(
-        w_.items,
-        env,
-        title,
-        infra::OptRef<const StatusView>{w_.mirror.status_words()},
-        hd
-    );
-    if (p->model().empty_page() || p->empty())
+    auto p = std::make_unique<CoreOptionsPage>(at.menu.items, env, title, hd, at);
+    if (p->model().empty_page() || p->empty(at.view()))
         return nullptr;
     return p;
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_core_about_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdCoreAboutPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_core_about_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdCoreAboutPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_settings_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdSettingsPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_settings_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdSettingsPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_controllers_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdControllersPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_controllers_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(
+        std::make_unique<HdControllersPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_display_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdDisplayPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_display_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdDisplayPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_about_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdAboutPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_about_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdAboutPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_media_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdMediaPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_media_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdMediaPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_slot_sheet_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdSlotSheetPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_slot_sheet_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdSlotSheetPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_recent_games_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdRecentGamesPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_recent_games_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(
+        std::make_unique<HdRecentGamesPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_network_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<NetworkPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_network_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<NetworkPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_wifi_networks_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<WifiNetworksPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_wifi_networks_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<WifiNetworksPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_wifi_saved_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<WifiSavedPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_wifi_saved_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<WifiSavedPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_wifi_advanced_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<WifiAdvancedPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_wifi_advanced_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<WifiAdvancedPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_country_pick_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<CountryPickPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_country_pick_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<CountryPickPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_bluetooth_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<BluetoothPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_bluetooth_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<BluetoothPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_bt_pair_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<BtPairPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_bt_pair_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<BtPairPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_bt_devices_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<BtDevicesPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_bt_devices_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<BtDevicesPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
 std::unique_ptr<Page> PageFactory::make_core_options_page_(
     proto::SubmenuNo page,
-    PageContext& ctx
-) {
-    std::string_view title = w_.binding.shown_name(w_.items.core_name());
+    PageCall& at,
+    const Parts& parts
+) const {
+    std::string_view title = parts.binding.shown_name(at.menu.items.core_name());
     if (page != proto::kRootSubmenu)
-        title = declared_title(w_.items, page).value_or(title);
-    BuildEnv env = build_env(page);
+        title = declared_title(at.menu.items, page).value_or(title);
+    BuildEnv env = build_env(page, at.view(), parts);
 
-    std::optional<std::string> manual = running_manual_(ctx);
+    std::optional<std::string> manual = running_manual_(at.view(), parts);
     env.manual_available = manual.has_value();
-    auto p = std::make_unique<CoreOptionsPage>(
-        w_.items,
-        env,
-        title,
-        infra::OptRef<const StatusView>{w_.mirror.status_words()}
-    );
+    auto p = std::make_unique<CoreOptionsPage>(at.menu.items, env, title, at);
     if (manual)
         p->offer_manual(std::move(*manual));
 
@@ -452,169 +564,277 @@ std::unique_ptr<Page> PageFactory::make_core_options_page_(
     return p;
 }
 
-std::unique_ptr<Page> PageFactory::make_core_settings_page_(proto::SubmenuNo page) {
-    if (w_.mirror.option_table().count == 0 || !w_.mirror.option_table().holds_page(page))
+std::unique_ptr<Page> PageFactory::make_core_settings_page_(
+    proto::SubmenuNo page,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (parts.mirror.option_table().count == 0 || !parts.mirror.option_table().holds_page(page))
         return nullptr;
-    CoreSettingsPage::Spec spec{w_.mirror.option_table()};
+    CoreSettingsPage::Spec spec{};
     spec.page = page;
 
-    const std::optional<std::string_view> declared = w_.mirror.option_table().title(page);
+    const std::optional<std::string_view> declared = parts.mirror.option_table().title(page);
     spec.title = declared
         ? std::string(*declared)
-        : (page == proto::kRootSubmenu ? std::string(w_.items.core_name()) : std::string{});
+        : (page == proto::kRootSubmenu ? std::string(at.menu.items.core_name()) : std::string{});
 
-    const BuildEnv env = build_env(page);
+    const BuildEnv env = build_env(page, at.view(), parts);
     spec.osd_mask = env.hdmask;
     spec.custom_aspect_ratio[0] = env.custom_aspect_ratio[0];
     spec.custom_aspect_ratio[1] = env.custom_aspect_ratio[1];
     spec.conf_gen = env.conf_gen;
     spec.file_stem = env.file_stem;
     spec.host = env.host;
-    auto p = std::make_unique<CoreSettingsPage>(static_cast<CoreSettingsPage::Spec&&>(spec));
-    if (p->empty())
+    auto p = std::make_unique<CoreSettingsPage>(static_cast<CoreSettingsPage::Spec&&>(spec), at);
+    if (p->empty(at.view()))
         return nullptr;
     return p;
 }
 
-std::unique_ptr<Page> PageFactory::build_settings_group_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_settings_group_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<SettingQuery> query = arg.settings_query();
     if (!query)
         return nullptr;
-    return make_hd_list_(std::make_unique<SettingsPlan>(plan_inputs_(ctx, arg), *query), arg);
+    return make_hd_list_(
+        std::make_unique<SettingsPlan>(plan_inputs_(arg, at, parts), *query),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_value_sheet_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_value_sheet_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<svc::SettingId> id = arg.setting();
     if (!id)
         return nullptr;
-    return make_hd_list_(std::make_unique<ValueSheetPlan>(plan_inputs_(ctx, arg), *id), arg);
+    return make_hd_list_(
+        std::make_unique<ValueSheetPlan>(plan_inputs_(arg, at, parts), *id),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_structured_value_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_structured_value_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<svc::SettingId> id = arg.setting();
     if (!id)
         return nullptr;
-    return make_hd_list_(std::make_unique<StructuredValuePlan>(plan_inputs_(ctx, arg), *id), arg);
+    return make_hd_list_(
+        std::make_unique<StructuredValuePlan>(plan_inputs_(arg, at, parts), *id),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_background_sheet_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<FrontEndBgSheetPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_background_sheet_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(
+        std::make_unique<FrontEndBgSheetPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_status_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdStatusPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_status_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdStatusPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_status_pane_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_status_pane_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<StatusPane> pane = arg.pane();
     if (!pane)
         return nullptr;
-    std::unique_ptr<IHdPlan> plan = make_status_pane(plan_inputs_(ctx, arg), *pane);
+    std::unique_ptr<IHdPlan> plan = make_status_pane(plan_inputs_(arg, at, parts), *pane);
     if (!plan)
         return nullptr;
-    return make_hd_list_(std::move(plan), arg);
+    return make_hd_list_(std::move(plan), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_date_time_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdDateTimePlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_date_time_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdDateTimePlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_time_zone_pick_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdTimeZonePlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_time_zone_pick_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdTimeZonePlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_services_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdServicesPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_services_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdServicesPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_trial_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_trial_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<svc::SettingId> id = arg.setting();
     if (!id)
         return nullptr;
-    return make_hd_list_(std::make_unique<HdTrialPlan>(plan_inputs_(ctx, arg), *id), arg);
+    return make_hd_list_(std::make_unique<HdTrialPlan>(plan_inputs_(arg, at, parts), *id), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_settings_profile_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdSettingsProfilePlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_settings_profile_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(
+        std::make_unique<HdSettingsProfilePlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_serial_(const PageArg& arg, PageContext& ctx) {
-    if (!hd_tree())
+std::unique_ptr<Page> PageFactory::build_serial_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (parts.tree != OsdTree::Hd)
         return std::make_unique<UartPage>();
-    return make_hd_list_(std::make_unique<HdSerialPlan>(plan_inputs_(ctx, arg)), arg);
+    return make_hd_list_(std::make_unique<HdSerialPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_uart_mode_(const PageArg&, PageContext&) {
+std::unique_ptr<Page> PageFactory::build_uart_mode_(const PageArg&, PageCall&, const Parts&) const {
     return std::make_unique<UartModePage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_uart_baud_(const PageArg&, PageContext&) {
+std::unique_ptr<Page> PageFactory::build_uart_baud_(const PageArg&, PageCall&, const Parts&) const {
     return std::make_unique<UartBaudPage>();
 }
 
-std::unique_ptr<Page> PageFactory::build_choice_list_(const PageArg&, PageContext& ctx) {
-    auto page = std::make_unique<ChoiceListPage>(ctx);
+std::unique_ptr<Page> PageFactory::build_choice_list_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
+    auto page = std::make_unique<ChoiceListPage>(at);
     if (page->empty())
         return nullptr;
     return page;
 }
 
-std::unique_ptr<Page> PageFactory::build_mt32pi_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdMt32PiPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_mt32pi_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdMt32PiPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_cheats_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdCheatsPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_cheats_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdCheatsPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_dips_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdDipsPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_dips_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdDipsPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_video_proc_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdVideoProcPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_video_proc_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdVideoProcPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_table_settings_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdTableOptionsPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_table_settings_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(
+        std::make_unique<HdTableOptionsPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_choice_list_(const PageArg& arg, PageContext& ctx) {
-    return make_hd_list_(std::make_unique<HdChoiceListPlan>(plan_inputs_(ctx, arg)), arg);
+std::unique_ptr<Page> PageFactory::build_hd_choice_list_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdChoiceListPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
 std::unique_ptr<Page> PageFactory::build_hd_controller_devices_(
     const PageArg& arg,
-    PageContext& ctx
-) {
-    return make_hd_list_(std::make_unique<HdDevicesPlan>(plan_inputs_(ctx, arg)), arg);
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdDevicesPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
 std::unique_ptr<Page> PageFactory::build_hd_controller_device_(
     const PageArg& arg,
-    PageContext& ctx
-) {
-    return make_hd_list_(std::make_unique<HdDevicePlan>(plan_inputs_(ctx, arg)), arg);
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdDevicePlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
 std::unique_ptr<Page> PageFactory::build_hd_controller_players_(
     const PageArg& arg,
-    PageContext& ctx
-) {
-    return make_hd_list_(std::make_unique<HdPlayersPlan>(plan_inputs_(ctx, arg)), arg);
+    PageCall& at,
+    const Parts& parts
+) const {
+    return make_hd_list_(std::make_unique<HdPlayersPlan>(plan_inputs_(arg, at, parts)), arg, at);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_input_tester_(const PageArg& arg, PageContext& ctx) {
-    HdInputTesterPage::Spec spec{
-        .port = ctx.controllers,
-        .device = arg.device().value_or(svc::KeyHash{})
-    };
-    const app::input::DeviceRoster* roster = controller_roster(ctx);
+std::unique_ptr<Page> PageFactory::build_hd_input_tester_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts&
+) const {
+    HdInputTesterPage::Spec spec{.device = arg.device().value_or(svc::KeyHash{})};
+    const app::input::DeviceRoster* roster = controller_roster(at.ctx);
     const infra::OptRef<const app::input::RosterEntry> entry = roster
         ? roster->find(spec.device)
         : infra::OptRef<const app::input::RosterEntry>{};
-    if (entry && ctx.settings) {
-        const std::optional<svc::SettingNumber> radius = device_deadzone(*ctx.settings, *entry);
+    if (entry && at.ctx.settings) {
+        const std::optional<svc::SettingNumber> radius = device_deadzone(*at.ctx.settings, *entry);
         const std::optional<std::uint8_t> byte = radius ? radius->byte() : std::nullopt;
         if (const std::optional<svc::Deadzone> dz = byte ? svc::Deadzone::of(*byte) : std::nullopt)
             spec.deadzone = *dz;
@@ -622,15 +842,16 @@ std::unique_ptr<Page> PageFactory::build_hd_input_tester_(const PageArg& arg, Pa
     return std::make_unique<HdInputTesterPage>(spec);
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_define_wizard_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers)
+std::unique_ptr<Page> PageFactory::build_hd_define_wizard_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers)
         return nullptr;
     HdDefineWizardPage::Spec spec{};
-    spec.port = ctx.controllers;
-    spec.writes = ctx.writes;
-    spec.settings = ctx.settings;
-    bool front_end = w_.binding.front_end();
-    if (const std::optional<app::SessionIdentity> cid = ctx.identity.copy()) {
+    bool front_end = parts.binding.front_end();
+    if (const std::optional<app::SessionIdentity> cid = at.ctx.identity.copy()) {
         front_end = cid->policy().front_end;
         spec.core = std::string(cid->core.view());
         spec.j_names = std::string(cid->j_names.view());
@@ -642,92 +863,121 @@ std::unique_ptr<Page> PageFactory::build_hd_define_wizard_(const PageArg& arg, P
     return std::make_unique<HdDefineWizardPage>(std::move(spec));
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_reader_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.launches.reader)
+std::unique_ptr<Page> PageFactory::build_hd_reader_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.launches.reader)
         return nullptr;
-    std::optional<ReaderLaunch::Request> armed = ctx.launches.reader->take();
+    std::optional<ReaderLaunch::Request> armed = at.ctx.launches.reader->take();
     if (!armed)
         return nullptr;
     return make_hd_list_(
-        std::make_unique<HdReaderPlan>(plan_inputs_(ctx, arg), std::move(*armed)),
-        arg
+        std::make_unique<HdReaderPlan>(plan_inputs_(arg, at, parts), std::move(*armed)),
+        arg,
+        at
     );
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_script_pane_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.launches.script)
+std::unique_ptr<Page> PageFactory::build_hd_script_pane_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.launches.script)
         return nullptr;
-    std::optional<ScriptLaunch::Request> armed = ctx.launches.script->take();
+    std::optional<ScriptLaunch::Request> armed = at.ctx.launches.script->take();
     if (!armed)
         return nullptr;
     return make_hd_list_(
-        std::make_unique<HdScriptPanePlan>(plan_inputs_(ctx, arg), std::move(*armed)),
-        arg
+        std::make_unique<HdScriptPanePlan>(plan_inputs_(arg, at, parts), std::move(*armed)),
+        arg,
+        at
     );
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_config_slots_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_hd_config_slots_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<ConfigSlotsMode> mode = arg.slots_mode();
     if (!mode)
         return nullptr;
-    return make_hd_list_(std::make_unique<HdConfigSlotsPlan>(plan_inputs_(ctx, arg), *mode), arg);
+    return make_hd_list_(
+        std::make_unique<HdConfigSlotsPlan>(plan_inputs_(arg, at, parts), *mode),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_hd_state_slots_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_hd_state_slots_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
     const std::optional<ConfigSlotsMode> mode = arg.slots_mode();
     if (!mode)
         return nullptr;
-    return make_hd_list_(std::make_unique<HdStateSlotsPlan>(plan_inputs_(ctx, arg), *mode), arg);
+    return make_hd_list_(
+        std::make_unique<HdStateSlotsPlan>(plan_inputs_(arg, at, parts), *mode),
+        arg,
+        at
+    );
 }
 
-HdPlanInputs PageFactory::plan_inputs_(PageContext& ctx, const PageArg& arg) {
+HdPlanInputs PageFactory::plan_inputs_(const PageArg& arg, PageCall& at, const Parts& parts) const {
     return HdPlanInputs{
-        .ctx = ctx,
-        .style = w_.style,
-        .items = w_.items,
-        .status = w_.mirror.status_words(),
-        .verbs = w_.verbs,
-        .now_playing = w_.now_playing,
-        .recent_games = w_.recent_games,
-        .env = build_env(proto::kRootSubmenu),
+        .at = at,
+        .env = build_env(proto::kRootSubmenu, at.view(), parts),
         .arg = arg,
-        .classic = w_.hd_classic,
-        .front_end = w_.binding.front_end(),
-        .mirror = infra::OptRef<const CoreCellMirror>{w_.mirror},
-        .facts = place_facts_(ctx),
+        .classic = parts.hd_classic,
+        .front_end = parts.binding.front_end(),
+        .mirror = infra::OptRef<const CoreCellMirror>{parts.mirror},
+        .facts = place_facts_(at.view(), parts),
     };
 }
 
-PlaceFacts PageFactory::place_facts_(const PageContext& ctx) const noexcept {
+PlaceFacts PageFactory::place_facts_(const PageView& at, const Parts& parts) const noexcept {
     return PlaceFacts{
-        .savestate_declared = w_.mirror.savestate_declared(),
-        .savestate_live = ctx.core.savestate_live()
+        .savestate_declared = parts.mirror.savestate_declared(),
+        .savestate_live = at.ctx.core.savestate_live()
     };
 }
 
 std::unique_ptr<Page> PageFactory::make_hd_list_(
     std::unique_ptr<IHdPlan> plan,
-    const PageArg& arg
-) {
-    auto p = std::make_unique<HdListPage>(std::move(plan), arg, w_.hd_focus);
+    const PageArg& arg,
+    PageCall& at
+) const {
+    auto p = std::make_unique<HdListPage>(std::move(plan), arg, at.view());
 
-    if (p->empty())
+    if (p->empty(at.view())) {
+        p->on_exit(at);
         return nullptr;
+    }
     return p;
 }
 
-BuildEnv PageFactory::build_env(proto::SubmenuNo page) const noexcept {
+BuildEnv PageFactory::build_env(
+    proto::SubmenuNo page,
+    const PageView& at,
+    const Parts& parts
+) const noexcept {
     BuildEnv env;
 
-    env.hdmask = w_.hd_mask;
+    env.hdmask = parts.hd_mask;
     env.page = page;
-    env.flat = w_.flat;
+    env.flat = parts.flat;
 
-    env.core_dir = w_.binding.front_end() ? std::string_view{} : browse_home();
-    env.file_stem = w_.binding.front_end() ? app::RememberedStem{} : file_stem();
+    env.core_dir = parts.binding.front_end() ? std::string_view{}
+                                             : parts.binding.browse_home(at.menu.items.core_name());
+    env.file_stem = parts.binding.front_end() ? app::RememberedStem{}
+                                              : parts.binding.file_stem(at.menu.items.core_name());
 
     {
-        const std::optional<app::SessionIdentity> cid = w_.identity.copy();
+        const std::optional<app::SessionIdentity> cid = parts.identity.copy();
         if (cid) {
             if (!cid->policy().cue_browse_dir.empty())
                 env.cue_dir = cid->policy().cue_browse_dir;
@@ -739,55 +989,40 @@ BuildEnv PageFactory::build_env(proto::SubmenuNo page) const noexcept {
         }
     }
 
-    env.cheats_available = w_.cheats.count() != 0;
+    env.cheats_available = parts.cheats.count() != 0;
     env.manual_available = false;
-    env.dip_count = w_.mirror.dip_table().labels.count;
-    env.conf_gen = w_.mirror.conf_gen();
+    env.dip_count = parts.mirror.dip_table().labels.count;
+    env.conf_gen = parts.mirror.conf_gen();
 
-    if (settings_) {
-        const auto pairs = settings_->config().custom_aspect_ratios();
+    if (at.ctx.settings) {
+        const auto pairs = at.ctx.settings->config().custom_aspect_ratios();
         for (std::size_t i = 0; i < std::size(env.custom_aspect_ratio); ++i)
             env.custom_aspect_ratio[i] = pairs[i];
     }
     return env;
 }
 
-bool PageFactory::core_options_available() const {
+bool PageFactory::core_options_available(const PageView& at, const Parts& parts) const {
     OptionsModel probe;
-    probe.build(w_.items, build_env(proto::kRootSubmenu));
+    probe.build(at.menu.items, build_env(proto::kRootSubmenu, at, parts));
     return !probe.selectable_count().empty() && !probe.empty_page();
 }
 
-bool PageFactory::root_arm_holds(RootArm arm) const {
+bool PageFactory::root_arm_holds(RootArm arm, const PageView& at, const Parts& parts) const {
     switch (arm) {
         case RootArm::HdMenu:
-            return w_.hd_presence.is_present();
+            return parts.hd_presence.is_present();
         case RootArm::CoreSettings:
-            return !w_.binding.front_end() && w_.mirror.option_table().count != 0;
+            return !parts.binding.front_end() && parts.mirror.option_table().count != 0;
         case RootArm::CoreOptions:
 
-            return !w_.binding.front_end() && core_options_available();
+            return !parts.binding.front_end() && core_options_available(at, parts);
         case RootArm::System:
             return true;
         case RootArm::kCount:
             return false;
     }
     return false;
-}
-
-bool PageFactory::hd_tree() const noexcept {
-    if (tree_of(w_.stack.bottom_id()) == OsdTree::Hd)
-        return true;
-    const auto top = w_.stack.top();
-    return w_.hd_presence.is_present() && w_.stack.depth() == 1 && top && top->facts().loading_bar;
-}
-
-std::string_view PageFactory::browse_home() const noexcept {
-    return w_.binding.browse_home(w_.items.core_name());
-}
-
-app::RememberedStem PageFactory::file_stem() const noexcept {
-    return w_.binding.file_stem(w_.items.core_name());
 }
 
 }

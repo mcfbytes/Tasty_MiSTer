@@ -45,7 +45,8 @@
     "\"pfx\":%s,\"stg\":%s,\"stale\":%s}," \
     "\"db\":{\"dec\":%s,\"bnd\":%s,\"ref\":%s,\"fb\":%s," \
     "\"ret\":%s,\"drf\":%s}," \
-    "\"rt\":{\"cpu\":%u,\"cov\":%u,\"ok\":%llu,\"nm\":%u,\"err\":%u}," \
+    "\"rt\":{\"cpu\":%u,\"cov\":%u,\"ok\":%llu,\"exp\":%llu," \
+    "\"nm\":%u,\"err\":%u}," \
     "\"rnd\":{\"ep\":%u,\"ems\":%u," \
     "\"sn\":%u,\"smn\":%u,\"smx\":%u,\"sp\":%u,\"so\":%u," \
     "\"sc\":%u,\"si\":%u," \
@@ -152,6 +153,7 @@ inline constexpr const char* kTallyWorstCase = "4294967295";
         ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
         ::mister::fw::kTallyWorstCase, ::mister::fw::kTallyWorstCase, \
         ::mister::fw::kTallyWorstCase, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_BOOL_MAX, \
+        static_cast<unsigned long long>(::mister::fw::kRtEvidenceAllApplied), \
         static_cast<unsigned long long>(::mister::fw::kRtEvidenceAllApplied), \
         (1u << ::mister::hal::kThreadSeats) - 1u, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \
         TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, TASTY_RTSTATS_U32_MAX, \

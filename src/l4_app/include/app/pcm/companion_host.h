@@ -83,6 +83,8 @@ public:
 private:
     [[nodiscard]] infra::OptRef<cores::IMailboxServant> noted_by_(proto::ActKey key) noexcept;
 
+    void publish_(const cores::ServantSettled& next) noexcept;
+
     Binds binds_;
     xthread::WakeRef<SeatTag::Main> main_wake_;
     cores::SaveOwnersCell save_owners_{};
@@ -91,6 +93,7 @@ private:
     proto::CompanionBindGen bound_gen_{};
     proto::ActKey noted_{};
     proto::ActKey told_{};
+    cores::ServantSettled published_{};
     cores::ServantSettledCell settled_{};
     xthread::Counter attaches_, applied_, unheld_;
 };

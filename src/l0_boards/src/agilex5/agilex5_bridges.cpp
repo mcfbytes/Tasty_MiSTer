@@ -314,7 +314,7 @@ void Bridges::serve_scanout() noexcept {
         );
     }
 
-    if (custody_ != Custody::Entered || !scanout_ || !scanout_->entered())
+    if (blanked_ || custody_ != Custody::Entered || !scanout_ || !scanout_->entered())
         return;
     if (!still_ours_())
         end_on_foreign_fabric_();
@@ -338,6 +338,57 @@ bool Bridges::scanout_unread() const noexcept {
     return asks_ && ask_reader_.unread(*asks_);
 }
 
+void Bridges::blank_scanout() noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    if (blanked_ || custody_ != Custody::Entered || !scanout_ || !scanout_->entered())
+        return;
+    if (!still_ours_())
+        end_on_foreign_fabric_();
+    blanked_ = true;
+    if (scanout_->blank()) {
+        std::fprintf(stderr, "agilex5: the scan-out block is black for the load\n");
+        return;
+    }
+    std::fprintf(
+        stderr,
+        "agilex5: no frame boundary within %s ms of the black; the load goes on\n",
+        infra::DecimalText{Layout::kBlankBound.count()}.c_str()
+    );
+}
+
+void Bridges::restore_scanout(hal::AfterBlack after) noexcept {
+    TASTY_SEAT_BODY(Bridges);
+    if (!blanked_)
+        return;
+    const bool shows = custody_ == Custody::Entered && scanout_ && scanout_->entered();
+
+    const bool asked = shows && wanted_->under == entered_->core;
+
+    if (shows && !(asked && wanted_->ask) && after == hal::AfterBlack::LoadFollows)
+        return;
+    blanked_ = false;
+    if (!shows)
+        return;
+    if (!still_ours_())
+        end_on_foreign_fabric_();
+    if (asked)
+        return apply_scanout_();
+    if (auto off = scanout_->idle(); !off)
+        refuse_scanout_("off", off.error());
+}
+
+Ex<void> Bridges::idle_scanout_(OnStuck on_stuck) noexcept {
+    if (blanked_ && on_stuck == OnStuck::Refuse) {
+        if (scanout_->wait_idle())
+            return {};
+        std::fprintf(
+            stderr,
+            "agilex5: the black scan-out block raised no idle; CTRL 0 is stored\n"
+        );
+    }
+    return scanout_->idle();
+}
+
 Ex<void> Bridges::request_board_reset() {
     TASTY_SEAT_BODY(Bridges);
     if (custody_ == Custody::Entered && !still_ours_())
@@ -359,7 +410,7 @@ void Bridges::leave_for_handoff() noexcept {
 Ex<void> Bridges::leave_(const char* going_on, OnStuck on_stuck, AfterLeave after) noexcept {
     lending_ = false;
     if (scanout_ && scanout_->entered()) {
-        if (auto idle = scanout_->idle(); !idle) {
+        if (auto idle = idle_scanout_(on_stuck); !idle) {
             if (on_stuck == OnStuck::Refuse) {
 
                 std::fprintf(
@@ -375,7 +426,6 @@ Ex<void> Bridges::leave_(const char* going_on, OnStuck on_stuck, AfterLeave afte
                 going_on
             );
         }
-        scanout_->leave();
     }
     if (auto idle = shell_->stop_ddr(delay_); !idle) {
         run_ = Run::Stuck;
@@ -419,6 +469,7 @@ void Bridges::forget_entry_() noexcept {
     entered_.reset();
     run_ = Run::Low;
     memory_ = FabricMemory::Absent;
+    blanked_ = false;
     custody_ = Custody::Unknown;
 }
 
@@ -428,6 +479,7 @@ void Bridges::unmap_all_() noexcept {
     lending_ = false;
     run_ = Run::Low;
     memory_ = FabricMemory::Absent;
+    blanked_ = false;
     if (scanout_)
         scanout_->leave();
     shell_.reset();

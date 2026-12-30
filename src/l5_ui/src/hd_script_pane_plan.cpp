@@ -69,18 +69,21 @@ void say_ended(const Exit& exit, Footnote& note) {
 
 }
 
+HdScriptPaneState::HdScriptPaneState(ScriptRequest script) : script_(std::move(script)) {
+    TASTY_SEAT_BODY(HdScriptPaneState);
+}
+
 HdScriptPanePlan::HdScriptPanePlan(const HdPlanInputs& in, ScriptRequest script)
-    : ctx_(in.ctx),
-      script_(std::move(script)) {
+    : HdRowPlan<HdScriptPaneState>(std::move(script)) {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    if (ctx_.ui_requests) {
+    if (in.at.ctx.ui_requests) {
         app::UiRequest::RunScript ask{};
-        if (ask.path.assign(script_.argv0()))
-            run_ = push_tagged_ask(ctx_.ui_requests, ask);
+        if (ask.path.assign(state_.script_.argv0()))
+            state_.run_ = push_tagged_ask(in.at.ctx.ui_requests, ask);
     }
-    broken_ = run_ == proto::kUncaused;
-    if (broken_)
-        refusals_.add();
+    state_.broken_ = state_.run_ == proto::kUncaused;
+    if (state_.broken_)
+        state_.refusals_.add();
     build_();
 }
 
@@ -93,39 +96,34 @@ PageId HdScriptPanePlan::id() const {
 
 std::string_view HdScriptPanePlan::title() const {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    const std::string_view name = infra::basename(script_.argv0());
-    return name.empty() || adopted_ ? kTitle : name;
-}
-
-std::span<const std::reference_wrapper<IRow>> HdScriptPanePlan::rows() const {
-    TASTY_SEAT_BODY(HdScriptPanePlan);
-    return refs_;
+    const std::string_view name = infra::basename(state_.script_.argv0());
+    return name.empty() || state_.adopted_ ? kTitle : name;
 }
 
 RowCount HdScriptPanePlan::pinned() const noexcept {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    return broken_ ? RowCount{} : kOneRow;
+    return state_.broken_ ? RowCount{} : kOneRow;
 }
 
-Footnote HdScriptPanePlan::footnote(const IRow&) const {
+Footnote HdScriptPanePlan::row_footnote(RowIndex, const PageView&) const {
     TASTY_SEAT_BODY(HdScriptPanePlan);
     Footnote note{};
-    if (broken_) {
+    if (state_.broken_) {
         (void)note.help.assign(kUnavailableHelp);
         return note;
     }
-    switch (shown_.state) {
+    switch (state_.shown_.state) {
         case State::Idle:
             (void)note.help.assign(kStarting);
             break;
         case State::Running:
-            (void)note.help.assign(adopted_ ? kOtherRunning : kRunning);
+            (void)note.help.assign(state_.adopted_ ? kOtherRunning : kRunning);
             break;
         case State::Stopping:
             (void)note.help.assign(kStopping);
             break;
         case State::Ended:
-            say_ended(shown_.exit, note);
+            say_ended(state_.shown_.exit, note);
             break;
         case State::Failed:
             (void)note.help.assign(kNoStart);
@@ -134,69 +132,66 @@ Footnote HdScriptPanePlan::footnote(const IRow&) const {
     return note;
 }
 
-Transition HdScriptPanePlan::on_tick() {
+Transition HdScriptPanePlan::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    if (broken_)
+    if (state_.broken_)
         return Transition{};
-    if (!reader_.take_if_changed(ctx_.script_output, sample_))
+    if (!state_.reader_.take_if_changed(at.ctx.script_output, state_.sample_))
         return Transition{};
-    if (sample_.refused == run_ && sample_.run != run_) {
-        run_ = sample_.run;
-        adopted_ = true;
+    if (state_.sample_.refused == state_.run_ && state_.sample_.run != state_.run_) {
+        state_.run_ = state_.sample_.run;
+        state_.adopted_ = true;
     }
-    if (sample_.run == run_)
-        shown_ = sample_;
+    if (state_.sample_.run == state_.run_)
+        state_.shown_ = state_.sample_;
     return Transition{};
 }
 
-RowCount HdScriptPanePlan::window_() const noexcept {
+RowCount HdScriptPaneState::window_() const noexcept {
     return std::min(RowCount::truncating(shown_.held().size()), kWindowLines);
 }
 
-Transition HdScriptPanePlan::stop_() {
-    if (!push_ask(ctx_.ui_requests, app::UiRequest::StopScript{.run = run_}))
+Transition HdScriptPaneState::stop_(PageCall& at) {
+    if (!push_ask(at.ctx.ui_requests, app::UiRequest::StopScript{.run = run_}))
         refusals_.add();
     return Transition{};
 }
 
 void HdScriptPanePlan::build_() {
     TASTY_SEAT_BODY(HdScriptPanePlan);
-    rows_.clear();
-    refs_.clear();
-    if (broken_) {
-        rows_.push_back(std::make_unique<ErrorRow>());
+    list_.clear();
+    if (state_.broken_) {
+        list_.add(std::make_unique<ErrorRow>());
     } else {
-        for (const RowIndex slot : ui::rows(kWindowLines))
-            rows_.push_back(std::make_unique<LineRow>(*this, slot));
-        rows_.push_back(std::make_unique<ActionRow>(*this));
+        for (const RowIndex slot : ui::rows(HdScriptPaneState::kWindowLines))
+            list_.add(std::make_unique<HdScriptPaneState::LineRow>(slot));
+        list_.add(std::make_unique<HdScriptPaneState::ActionRow>());
     }
-    for (const std::unique_ptr<IRow>& row : rows_)
-        refs_.emplace_back(*row);
 }
 
-bool HdScriptPanePlan::LineRow::shown() const {
+bool HdScriptPaneState::LineRow::shown(const HdScriptPaneState& s, const RowView&) const {
     TASTY_SEAT_BODY(LineRow);
-    return plan_.window_().contains(slot_);
+    return s.window_().contains(slot_);
 }
 
-Row HdScriptPanePlan::LineRow::describe(const RowCx&) const {
+Row HdScriptPaneState::LineRow::describe(const HdScriptPaneState& s, const RowView&) const {
     TASTY_SEAT_BODY(LineRow);
-    const RowCount window = plan_.window_();
+    const RowCount window = s.window_();
     if (!window.contains(slot_))
         return row_of(RowKind::Text, {});
 
-    const RowSpan<const std::optional<app::ScriptOutput::Line>> held{plan_.shown_.held()};
+    const RowSpan<const std::optional<app::ScriptOutput::Line>> held{s.shown_.held()};
     return row_of(RowKind::Text, held[row_after(held.size() - window) + slot_.before()]->view());
 }
 
-Transition HdScriptPanePlan::LineRow::select(const RowCx&) {
+Transition HdScriptPaneState::LineRow::select(HdScriptPaneState&, const RowCx&) {
     TASTY_SEAT_BODY(LineRow);
     return Transition{};
 }
 
-Row HdScriptPanePlan::ActionRow::describe(const RowCx&) const {
+Row HdScriptPaneState::ActionRow::describe(const HdScriptPaneState& s, const RowView&) const {
     TASTY_SEAT_BODY(ActionRow);
-    switch (plan_.shown_.state) {
+    switch (s.shown_.state) {
         case State::Running:
             return row_of(RowKind::Action, kStop);
         case State::Stopping:
@@ -209,14 +204,14 @@ Row HdScriptPanePlan::ActionRow::describe(const RowCx&) const {
     return row_of(RowKind::Action, kClose);
 }
 
-Transition HdScriptPanePlan::ActionRow::select(const RowCx&) {
+Transition HdScriptPaneState::ActionRow::select(HdScriptPaneState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ActionRow);
-    if (plan_.shown_.live())
-        return plan_.stop_();
+    if (s.shown_.live())
+        return s.stop_(cx.at);
     return Transition::pop();
 }
 
-Row HdScriptPanePlan::ErrorRow::describe(const RowCx&) const {
+Row HdScriptPanePlan::ErrorRow::describe(const RowView&) const {
     TASTY_SEAT_BODY(ErrorRow);
     return row_of(RowKind::Text, kUnavailable);
 }

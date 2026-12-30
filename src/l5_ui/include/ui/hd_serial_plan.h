@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -13,7 +12,10 @@
 #include "infra/message_sum.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
+#include "ui/mt32_usb_rows.h"
 #include "ui/speed_list.h"
 
 namespace mister::ui {
@@ -21,22 +23,13 @@ namespace mister::ui {
 struct HdPlanInputs;
 struct PageContext;
 
-class HdSerialPlan final : public IHdPlan {
+struct HdSerialState final : public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdSerialPlan(const HdPlanInputs& in);
-    HdSerialPlan(const HdSerialPlan&) = delete;
-    HdSerialPlan& operator=(const HdSerialPlan&) = delete;
+    HdSerialState() = default;
+    HdSerialState(const HdSerialState&) = delete;
+    HdSerialState& operator=(const HdSerialState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-    Transition on_tick() override;
-
-private:
     using SpeedPick = SpeedList::Pick;
 
     enum class Field : std::uint8_t {
@@ -44,6 +37,12 @@ private:
         Link,
         MidiLink,
         Synth,
+        Mt32Control,
+        Mt32Synth,
+        Mt32Rom,
+        Mt32Font,
+        Mt32Stereo,
+        Mt32Reboot,
         UartSpeed,
         MidiSpeed,
         LinkSpeed,
@@ -51,20 +50,24 @@ private:
         Count,
     };
 
-    class FieldRow final : public IRow {
+    class FieldRow final : public IStateRow<HdSerialState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        FieldRow(HdSerialPlan& plan, Field field) noexcept : plan_(plan), field_(field) {}
+        explicit FieldRow(Field field) noexcept : field_(field) {}
 
-        bool shown() const override;
+        bool shown(const HdSerialState&, const RowView& cx) const override;
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-        Transition step(CycleDir dir, const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const HdSerialState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSerialState&, const RowCx& cx) override;
+        Transition step(HdSerialState&, CycleDir dir, const RowCx& cx) override;
+
+        [[nodiscard]] Field field() const noexcept { return field_; }
 
     private:
-        HdSerialPlan& plan_;
         Field field_;
     };
 
@@ -83,19 +86,23 @@ private:
 
     [[nodiscard]] bool capable_() const noexcept { return seen_ && seen_->capable(); }
 
-    void adopt_();
-    [[nodiscard]] bool shown_(Field f) const noexcept;
-    [[nodiscard]] app::hd::PageDescription::Row describe_(Field f) const;
-    void step_(Field f, CycleDir dir);
-    Transition save_();
+    void adopt_(PageCall& at);
+    [[nodiscard]] bool shown_(Field f, const PageView& at) const noexcept;
+    [[nodiscard]] app::hd::PageDescription::Row describe_(Field f, const PageView& at) const;
+
+    [[nodiscard]] static std::optional<Mt32UsbRows::Item> mt32_item_(Field f) noexcept;
+    [[nodiscard]] app::hd::PageDescription::Row mt32_describe_(
+        Mt32UsbRows::Item item,
+        const PageView& at
+    ) const;
+    void step_(Field f, CycleDir dir, PageCall& at);
+    Transition save_(PageCall& at);
 
     [[nodiscard]] SpeedList speeds_(Field f) const noexcept;
     [[nodiscard]] SpeedPick& pick_(Field f) noexcept;
     [[nodiscard]] bool mode_allowed_(app::UartMode m) const noexcept;
     [[nodiscard]] bool differs_(Field f) const noexcept;
-    [[nodiscard]] app::hd::PageDescription::Row save_row_() const;
-
-    PageContext& ctx_;
+    [[nodiscard]] app::hd::PageDescription::Row save_row_(const PageView& at) const;
     std::optional<app::UartView> seen_{};
     Edit bound_{};
     Edit edit_{};
@@ -103,8 +110,20 @@ private:
     SaveState save_state_ = SaveState::Idle;
     infra::Tally armed_failures_{};
     infra::Tally refusals_{};
-    std::vector<FieldRow> rows_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+};
+
+class HdSerialPlan final : public HdRowPlan<HdSerialState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit HdSerialPlan(const HdPlanInputs& in);
+    HdSerialPlan(const HdSerialPlan&) = delete;
+    HdSerialPlan& operator=(const HdSerialPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    infra::Tally refusals() const noexcept override;
+    Transition on_tick(PageCall& at) override;
 };
 
 }

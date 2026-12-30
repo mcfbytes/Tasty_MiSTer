@@ -2,8 +2,8 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -11,7 +11,8 @@
 #include "app/hd_look.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
 #include "ui/settings/setting_format.h"
@@ -24,55 +25,48 @@ class OsdStylePreference;
 struct HdPlanInputs;
 struct PageContext;
 
-class HdDisplayPlan final : public IHdPlan, public ISettingHost {
+struct HdDisplayState final : public ISettingHost, public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdDisplayPlan(const HdPlanInputs& in);
-    HdDisplayPlan(const HdDisplayPlan&) = delete;
-    HdDisplayPlan& operator=(const HdDisplayPlan&) = delete;
+    explicit HdDisplayState(const HdPlanInputs& in);
+    HdDisplayState(const HdDisplayState&) = delete;
+    HdDisplayState& operator=(const HdDisplayState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
+    Shown shown(svc::SettingId id, const PageView& at) const override;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+    Transition open(svc::SettingId id, PageCall& at) override;
+    using HdPlanState::open;
     void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
+    void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
 
-private:
-    [[nodiscard]] app::HdLook effective_look_() const;
+    [[nodiscard]] app::HdLook effective_look_(const PageView& at) const;
 
-    void follow_settings_();
+    void follow_settings_(PageCall& at);
 
-    class HdMenuOffAction final : public IHdAction {
+    class HdMenuOffAction final : public IHdActionOf<HdDisplayState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit HdMenuOffAction(HdDisplayPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        HdDisplayPlan& plan_;
+        Transition on_yes(HdDisplayState& s, PageCall& at) override;
     };
 
-    PageContext& ctx_;
-    OsdStylePreference& style_;
     SettingAccess access_;
     infra::Tally refusals_{};
-    HdMenuOffAction menu_off_{*this};
-    HdAskRow style_row_;
+};
 
-    ISettingHost& host_{*this};
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+class HdDisplayPlan final : public HdRowPlan<HdDisplayState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit HdDisplayPlan(const HdPlanInputs& in);
+    HdDisplayPlan(const HdDisplayPlan&) = delete;
+    HdDisplayPlan& operator=(const HdDisplayPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    void refresh(PageCall& at) override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 };
 
 }

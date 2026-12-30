@@ -7,12 +7,12 @@
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "proto/build_generation.h"
-#include "proto/link/frame_pad_encoder.h"
 #include "proto/link/held_pad_encoder.h"
 #include "proto/link/joystick_port.h"
 #include "proto/link/pad_relay.h"
 #include "proto/link/relay_pad_encoder.h"
 #include "proto/link_frame.h"
+#include "proto/link_pad_encoder.h"
 #include "proto/paddle_pos.h"
 #include "proto/spinner_delta.h"
 #include "svc/types.h"
@@ -78,29 +78,15 @@ public:
     );
 
 private:
-    friend struct InputEmitterTestAccess;
-
-    [[nodiscard]] proto::ILinkPadEncoder& route() noexcept {
+    [[nodiscard]] proto::ILinkPadEncoder& route_(proto::ILinkPadEncoder& link) noexcept {
         if (relay_)
             return *relay_;
         if (held_)
             return *held_;
-        return framed_;
+        return link;
     }
-
-    [[nodiscard]] const proto::ILinkPadEncoder& route() const noexcept {
-        if (relay_)
-            return *relay_;
-        if (held_)
-            return *held_;
-        return framed_;
-    }
-
-    void release_held_(proto::ILinkPadEncoder& to, proto::ILinkFrame& frame) noexcept;
 
     proto::link::JoystickPort joy_{};
-
-    proto::link::FramePadEncoder framed_{joy_};
     std::optional<proto::link::HeldPadEncoder> held_{};
 
     std::optional<proto::link::RelayPadEncoder> relay_{};

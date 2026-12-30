@@ -68,11 +68,14 @@ void StagedSave::take_loading(
     proto::StageKey key,
     std::string_view path,
     std::unique_ptr<IFile> file,
-    FileSize size
+    FileSize size,
+    infra::OptRef<const BlankSaveSpec> blank
 ) {
     TASTY_SEAT_BODY(StagedSave);
     take_(key, path);
     present_ = true;
+    if (blank && blank->declared())
+        declared_blank_ = blank;
     size.resize_in(image_);
     load_ = std::move(file);
     state_ = StageState::Loading;
@@ -163,6 +166,21 @@ void StagedSave::found_identical(proto::StageRevision rev) noexcept {
     TASTY_SEAT_BODY(StagedSave);
     saved_ = rev;
     skipped_identical_.add();
+}
+
+void StagedSave::keep_file(proto::StageRevision rev) noexcept {
+    TASTY_SEAT_BODY(StagedSave);
+    saved_ = rev;
+    blank_ = true;
+}
+
+bool StagedSave::holds_no_data() const noexcept {
+    if (image_.empty())
+        return true;
+    if (declared_blank_ && is_declared_blank(*declared_blank_, proto::kFileStart, image()))
+        return true;
+    const std::byte fill = image_.front();
+    return erased(fill) && std::ranges::all_of(image_, [fill](std::byte b) { return b == fill; });
 }
 
 bool StagedSave::holds(proto::StageKey key) const noexcept {
@@ -274,6 +292,7 @@ proto::SaveStageRow StagedSave::row() const noexcept {
     r.rev = rev_;
     r.saved = saved_;
     r.last_write = last_write_;
+    r.last_read = last_read_;
     r.commits = commits_;
     r.skipped_identical = skipped_identical_;
     r.faults = faults_;

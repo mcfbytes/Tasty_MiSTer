@@ -14,6 +14,9 @@ namespace mister::ui {
 
 struct PageContext;
 
-[[nodiscard]] std::unique_ptr<IRow> status_setting_row(StatusSetting setting, PageContext& ctx);
+[[nodiscard]] std::unique_ptr<IRow> status_setting_row(
+    StatusSetting setting,
+    const PageContext& ctx
+);
 
 }

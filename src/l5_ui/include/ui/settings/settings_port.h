@@ -20,7 +20,6 @@
 #include "svc/config/setting_traits.h"
 #include "svc/config/setting_value.h"
 #include "svc/config_snapshot.h"
-#include "ui/settings/config_follower.h"
 #include "ui/settings/recent_edits.h"
 #include "ui/settings/rescue_session.h"
 #include "ui/settings/trial_session.h"
@@ -41,15 +40,18 @@ public:
         const app::ConfigCell& config;
         const app::SettingsViewCell& view;
         infra::OptRef<app::UiRequestRing> asks;
+    };
 
-        infra::OptRef<IConfigFollower> follower{};
+    struct Moved {
+        bool any = false;
+        bool config = false;
     };
 
     explicit SettingsPort(const Wiring& w);
     SettingsPort(const SettingsPort&) = delete;
     SettingsPort& operator=(const SettingsPort&) = delete;
 
-    bool pump(Time now) noexcept;
+    Moved pump(Time now) noexcept;
 
     [[nodiscard]] bool flush() noexcept;
 
@@ -90,6 +92,8 @@ public:
 
     [[nodiscard]] std::optional<svc::SettingValue> pending_value(svc::SettingId id) const noexcept;
 
+    [[nodiscard]] svc::SettingValue in_force(svc::SettingId id) const;
+
     [[nodiscard]] svc::SettingVerdict last_verdict(svc::SettingId id) const noexcept;
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
@@ -124,7 +128,6 @@ private:
     const app::ConfigCell& config_cell_;
     const app::SettingsViewCell& view_cell_;
     infra::OptRef<app::UiRequestRing> asks_;
-    infra::OptRef<IConfigFollower> follower_;
     TrialSession trial_;
     RescueSession rescue_;
 

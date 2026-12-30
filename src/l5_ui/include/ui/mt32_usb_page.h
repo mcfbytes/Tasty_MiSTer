@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <string>
 
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "infra/tally.h"
+#include "ui/mt32_usb_rows.h"
 #include "ui/page.h"
 #include "ui/types.h"
-
-namespace mister::app {
-class Mt32UsbDesk;
-}
 
 namespace mister::ui {
 
@@ -20,7 +14,7 @@ class Mt32UsbPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    enum class Item : std::uint8_t { Enable, Synth, Rom, Soundfont, Stereo, Reboot, Back, kCount };
+    using Item = Mt32UsbRows::Item;
 
     Mt32UsbPage() = default;
     Mt32UsbPage(const Mt32UsbPage&) = delete;
@@ -31,20 +25,17 @@ public:
         return PageId::Mt32Usb;
     }
 
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    MenuMask mask() const override;
-    void set_selection(RowIndex i) override;
+    MenuMask mask(const PageView& at) const override;
+    void set_selection(RowIndex i, PageCall& at) override;
     RowIndex selection() const override;
-    infra::Tally refusals() const noexcept override;
 
 private:
-    [[nodiscard]] bool selectable_(Item item) const noexcept;
-    [[nodiscard]] std::string text_(Item item) const;
-
-    infra::OptRef<app::Mt32UsbDesk> desk_{};
+    [[nodiscard]] bool selectable_(Item item, const PageView& at) const noexcept;
+    [[nodiscard]] std::string text_(Item item, const PageView& at) const;
     Item sel_ = Item::Enable;
 };
 

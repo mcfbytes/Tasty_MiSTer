@@ -42,6 +42,7 @@ struct SessView {
     infra::Tally whole_refusals{};
     infra::Tally whole_load_rounds{};
     infra::Tally whole_load_contended{};
+    infra::Tally late_closes{};
 };
 
 constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
@@ -77,6 +78,7 @@ constexpr void to_json(infra::JsonOut& o, const SessView& v) noexcept {
     o.field("whref", v.whole_refusals);
     o.field("whlr", v.whole_load_rounds);
     o.field("whlc", v.whole_load_contended);
+    o.field("lcl", v.late_closes);
 }
 
 }

@@ -439,76 +439,79 @@ void SegaCddEngine::command_exec_(const Comm& frame, LentDisc& disc) {
         case SegaCddCommand::Toc: {
             if (m.status == SegaCddStatus::Stop)
                 m.status = SegaCddStatus::Toc;
-            switch (frame.toc_submode()) {
-                case TocSubmode::Position:
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x0);
-                    write_msf(m.lba + kPregapSectors);
-                    m.stat.set_type_byte(static_cast<std::uint8_t>(cur_type_nib() << 2));
-                    break;
-                case TocSubmode::TrackRelative: {
-                    const HeadLba base = toc.last.contains(m.track)
-                        ? head_of(toc.tracks[m.track].start)
-                        : HeadLba{};
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x1);
-                    write_msf(HeadLba{} + (m.lba - base).magnitude());
-                    m.stat.set_type_byte(static_cast<std::uint8_t>(cur_type_nib() << 2));
-                    break;
-                }
-                case TocSubmode::TrackNumber:
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x2);
-                    write_track();
-                    m.stat.clear_from(Field::Bcd1Tens);
-                    break;
-                case TocSubmode::LeadOut:
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x3);
-                    write_msf(head_of(toc.end) + kPregapSectors);
-                    m.stat.set_type_byte(0);
-                    break;
-                case TocSubmode::FirstLast:
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x4);
-                    m.stat.set(Field::Bcd0Tens, 0);
-                    m.stat.set(Field::Bcd0Ones, 1);
-                    m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd1, toc.last);
-                    m.stat.clear_from(Field::Bcd2Tens);
-                    break;
-                case TocSubmode::TrackInfo: {
 
-                    const svc::TrackNumber track = toc.last.clamped_number(
-                        svc::CueField{frame.digits(SegaCddStat::BcdSlot::Bcd1)}
-                    );
-                    const svc::disc::Track& tk = toc.tracks[track.index()];
-                    const Msf msf = msf_of(head_of(tk.start) + kPregapSectors);
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x5);
-                    m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd0, msf.m);
-                    m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd1, msf.s);
-                    const std::uint8_t f_packed = cdwire::bcd(msf.f);
-                    m.stat.set(
-                        Field::Bcd2Tens,
-                        static_cast<std::uint8_t>(
-                            (f_packed >> 4) | (static_cast<std::uint8_t>(tk.type) << 3)
-                        )
-                    );
-                    m.stat.set(
-                        Field::Bcd2Ones,
-                        static_cast<std::uint8_t>(f_packed & SegaCddStat::kNibbleMask)
-                    );
-                    m.stat.set(
-                        Field::Type,
-                        static_cast<std::uint8_t>(cdwire::bcd(track) & SegaCddStat::kNibbleMask)
-                    );
-                    break;
+            if (const std::optional<TocSubmode> sub = frame.toc_submode()) {
+                switch (*sub) {
+                    case TocSubmode::Position:
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x0);
+                        write_msf(m.lba + kPregapSectors);
+                        m.stat.set_type_byte(static_cast<std::uint8_t>(cur_type_nib() << 2));
+                        break;
+                    case TocSubmode::TrackRelative: {
+                        const HeadLba base = toc.last.contains(m.track)
+                            ? head_of(toc.tracks[m.track].start)
+                            : HeadLba{};
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x1);
+                        write_msf(HeadLba{} + (m.lba - base).magnitude());
+                        m.stat.set_type_byte(static_cast<std::uint8_t>(cur_type_nib() << 2));
+                        break;
+                    }
+                    case TocSubmode::TrackNumber:
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x2);
+                        write_track();
+                        m.stat.clear_from(Field::Bcd1Tens);
+                        break;
+                    case TocSubmode::LeadOut:
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x3);
+                        write_msf(head_of(toc.end) + kPregapSectors);
+                        m.stat.set_type_byte(0);
+                        break;
+                    case TocSubmode::FirstLast:
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x4);
+                        m.stat.set(Field::Bcd0Tens, 0);
+                        m.stat.set(Field::Bcd0Ones, 1);
+                        m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd1, toc.last);
+                        m.stat.clear_from(Field::Bcd2Tens);
+                        break;
+                    case TocSubmode::TrackInfo: {
+
+                        const svc::TrackNumber track = toc.last.clamped_number(
+                            svc::CueField{frame.digits(SegaCddStat::BcdSlot::Bcd1)}
+                        );
+                        const svc::disc::Track& tk = toc.tracks[track.index()];
+                        const Msf msf = msf_of(head_of(tk.start) + kPregapSectors);
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x5);
+                        m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd0, msf.m);
+                        m.stat.set_bcd(SegaCddStat::BcdSlot::Bcd1, msf.s);
+                        const std::uint8_t f_packed = cdwire::bcd(msf.f);
+                        m.stat.set(
+                            Field::Bcd2Tens,
+                            static_cast<std::uint8_t>(
+                                (f_packed >> 4) | (static_cast<std::uint8_t>(tk.type) << 3)
+                            )
+                        );
+                        m.stat.set(
+                            Field::Bcd2Ones,
+                            static_cast<std::uint8_t>(f_packed & SegaCddStat::kNibbleMask)
+                        );
+                        m.stat.set(
+                            Field::Type,
+                            static_cast<std::uint8_t>(cdwire::bcd(track) & SegaCddStat::kNibbleMask)
+                        );
+                        break;
+                    }
+                    case TocSubmode::SubQ:
+                        m.stat.set_status(m.status);
+                        m.stat.set_subcommand(0x6);
+                        m.stat.clear_from(Field::Bcd0Tens);
+                        break;
                 }
-                case TocSubmode::SubQ:
-                    m.stat.set_status(m.status);
-                    m.stat.set_subcommand(0x6);
-                    m.stat.clear_from(Field::Bcd0Tens);
-                    break;
             }
             break;
         }

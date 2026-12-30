@@ -114,7 +114,11 @@ private:
     void read_sources_(const svc::Vfs& files, RecentsStore& recents);
 
     void reread_source_(const svc::Vfs& files, RecentsStore& recents, const Played& session);
-    void assemble_(const Played& session, std::span<const PlayedHistory::Record> played);
+    void assemble_(
+        const svc::Vfs& files,
+        const Played& session,
+        std::span<const PlayedHistory::Record> played
+    );
     void sort_sources_();
     [[nodiscard]] const CoreName* core_named_(std::string_view stem) const noexcept;
 

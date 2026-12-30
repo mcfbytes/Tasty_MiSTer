@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "cores/minimig/minimig_config.h"
+#include "infra/ascii.h"
 #include "proto/types.h"
 
 namespace mister::cores::minimig {
@@ -15,7 +16,7 @@ inline constexpr proto::IoIndex kHdfSlot1{7};
 inline constexpr proto::IoIndex kHdfSlot2{8};
 inline constexpr proto::IoIndex kHdfSlot3{9};
 
-inline constexpr std::string_view kHardFileExtensions = "HDFVHDIMGDSK";
+inline constexpr std::string_view kHardFileExtensions = "HDFVHDIMGDSKISO";
 
 struct HardDisk {
     MinimigConfig::Drive drive;
@@ -29,6 +30,10 @@ inline constexpr auto kHardDisks = std::to_array<HardDisk>({
     {.drive = MinimigConfig::Drive::Ide2, .slot = kHdfSlot2, .unit = proto::DiskUnit{2}},
     {.drive = MinimigConfig::Drive::Ide3, .slot = kHdfSlot3, .unit = proto::DiskUnit{3}},
 });
+
+[[nodiscard]] constexpr bool hard_disk_name(std::string_view path) noexcept {
+    return infra::iends_with(path, ".hdf") || infra::iends_with(path, ".vhd");
+}
 
 [[nodiscard]] constexpr std::optional<HardDisk> hard_disk_on(proto::IoIndex slot) noexcept {
     for (const HardDisk& disk : kHardDisks)

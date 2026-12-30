@@ -31,7 +31,7 @@ bool X86Core::held_in_reset_() const noexcept {
         && proto::kResetField.read(session_->status().value()) == proto::FieldValue::flag(true);
 }
 
-infra::OptRef<IDiskPort> X86Core::bus_port_() const noexcept {
+infra::OptRef<IDiskPort> X86Core::bus_port_() noexcept {
     return host().disk[proto::DiskProtocol::IsaBus];
 }
 

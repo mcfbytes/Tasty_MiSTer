@@ -13,7 +13,7 @@
 #include "app/audio_pump.h"
 #include "app/prelude_stats.h"
 #include "app/staged_frame.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "hal/output_decl.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -29,17 +29,15 @@
 #include "svc/filter_send_plan.h"
 #include "svc/types.h"
 #include "svc/video/filter_set.h"
-#include "svc/video/video_service.h"
+#include "svc/video/video_sample.h"
 
 namespace mister::app {
 
-class PreludeComposer : public svc::video::VideoService::IVideoWireSink {
+class PreludeComposer {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
     struct Wiring {
-        VideoWire& wire;
-        AudioPump& audio;
         const os::IClock& clock;
         PreludeStatsCell& stats_cell;
 
@@ -70,19 +68,27 @@ public:
     PreludeComposer(const PreludeComposer&) = delete;
     PreludeComposer& operator=(const PreludeComposer&) = delete;
 
-    void arm(bool front_end) noexcept;
+    void arm(bool front_end, VideoStager& wire) noexcept;
 
-    void begin(const Inputs& in) noexcept;
+    void begin(const Inputs& in, AudioPump& audio) noexcept;
 
     void take_filters(std::unique_ptr<svc::video::FilterSet> set) noexcept;
 
-    [[nodiscard]] Ex<void> publish(proto::UioOp op, std::span<const hal::LinkWord> w) override;
+    [[nodiscard]] Ex<void> publish(
+        proto::UioOp op,
+        std::span<const hal::LinkWord> w,
+        VideoStager& wire
+    );
 
-    void on_reply(const proto::LinkEvent::FrameReply& r) noexcept;
+    void on_reply(
+        const proto::LinkEvent::FrameReply& r,
+        VideoStager& wire,
+        AudioPump& audio
+    ) noexcept;
 
     [[nodiscard]] bool owns(proto::StageGen gen) const noexcept;
 
-    void service() noexcept;
+    void service(VideoStager& wire, AudioPump& audio) noexcept;
 
     void abandon() noexcept;
 
@@ -102,7 +108,10 @@ public:
 
     [[nodiscard]] proto::ReplyWord shadow_cap() const noexcept { return shadow_cap_; }
 
-    [[nodiscard]] bool restream(std::unique_ptr<svc::video::FilterSet> set) noexcept;
+    [[nodiscard]] bool restream(
+        std::unique_ptr<svc::video::FilterSet> set,
+        VideoStager& wire
+    ) noexcept;
 
     [[nodiscard]] const PreludeStatsCell& stats_cell() const noexcept { return w_.stats_cell; }
 
@@ -111,7 +120,7 @@ private:
         std::span<const hal::LinkWord> v{};
 
         [[nodiscard]] bool fits_block() const noexcept {
-            return !v.empty() && v.size() <= VideoWire::kWords;
+            return !v.empty() && v.size() <= VideoStager::kWords;
         }
 
         [[nodiscard]] FrameWordCount count() const noexcept {
@@ -204,7 +213,7 @@ private:
     struct Held {
         proto::UioOp op{};
         FrameWordCount n{};
-        std::array<hal::LinkWord, VideoWire::kWords> w{};
+        std::array<hal::LinkWord, VideoStager::kWords> w{};
         bool live = false;
 
         [[nodiscard]] std::span<const hal::LinkWord> words() const noexcept {
@@ -224,7 +233,8 @@ private:
     [[nodiscard]] Ex<void> stage_(
         const StagedFrame& f,
         StagedFrame::Kind kind,
-        RepliesOwed replies
+        RepliesOwed replies,
+        VideoStager& wire
     ) noexcept;
     [[nodiscard]] InFlight* find_flight_(proto::StageGen gen) noexcept;
     [[nodiscard]] Held* find_held_(proto::UioOp op) noexcept;
@@ -232,16 +242,22 @@ private:
     [[nodiscard]] HeldCount held_count_() const noexcept;
     void hold_(proto::UioOp op, Publish words) noexcept;
 
-    void note_mode_staged_() noexcept;
+    void release_held_(proto::UioOp op) noexcept;
+
+    void note_mode_staged_(const VideoStager& wire) noexcept;
     void publish_stats_() noexcept;
-    void release_step_() noexcept;
-    void begin_release_() noexcept;
-    void finish_block_() noexcept;
-    void service_stream_() noexcept;
-    void service_wheel_() noexcept;
+    void release_step_(VideoStager& wire, const AudioPump& audio) noexcept;
+    void begin_release_(VideoStager& wire, const AudioPump& audio) noexcept;
+    void finish_block_(VideoStager& wire, const AudioPump& audio) noexcept;
+    void service_stream_(VideoStager& wire, const AudioPump& audio) noexcept;
+    void service_wheel_(VideoStager& wire) noexcept;
 
     void open_composition_(const svc::video::VideoSample& s) noexcept;
-    void on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept;
+    void on_fltnum_(
+        const proto::LinkEvent::FrameReply& r,
+        VideoStager& wire,
+        const AudioPump& audio
+    ) noexcept;
     void on_restream_reply_(const proto::LinkEvent::FrameReply& r) noexcept;
 
     void expire_restream_() noexcept;
@@ -282,7 +298,7 @@ private:
     proto::ReplyWord shadow_cap_{};
 
     std::array<Held, 8> held_{};
-    std::array<InFlight, VideoWire::kFramesInFlight> flight_{};
+    std::array<InFlight, VideoStager::kFramesInFlight> flight_{};
 
     Release release_ = Release::None;
 

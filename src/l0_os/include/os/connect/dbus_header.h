@@ -4,12 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
 
 #include "infra/error.h"
 #include "infra/index_range.h"
+#include "infra/listed_enum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/connect/dbus_serial.h"
@@ -47,30 +49,23 @@ struct DbusHeaderField {
         return length.text_of(std::span<const char>{text});
     }
 
-    [[nodiscard]] static constexpr Code field_code(WireU8 byte) noexcept {
-        return static_cast<Code>(byte.v);
+    [[nodiscard]] static constexpr std::optional<Code> field_code(WireU8 byte) noexcept {
+        constexpr std::array kAll{
+            Code::Path,
+            Code::Interface,
+            Code::Member,
+            Code::ErrorName,
+            Code::ReplySerial,
+            Code::Destination,
+            Code::Sender,
+            Code::Signature
+        };
+        return infra::listed_enum_of(kAll, byte.v);
     }
 };
 
 [[nodiscard]] constexpr WireU8 wire_code(DbusHeaderField::Code code) noexcept {
     return WireU8{static_cast<std::uint8_t>(code)};
-}
-
-[[nodiscard]] constexpr bool field_code_known(WireU8 code) noexcept {
-    switch (DbusHeaderField::field_code(code)) {
-        case DbusHeaderField::Code::Path:
-        case DbusHeaderField::Code::Interface:
-        case DbusHeaderField::Code::Member:
-        case DbusHeaderField::Code::ErrorName:
-        case DbusHeaderField::Code::ReplySerial:
-        case DbusHeaderField::Code::Destination:
-        case DbusHeaderField::Code::Sender:
-        case DbusHeaderField::Code::Signature:
-            return true;
-        case DbusHeaderField::Code::kCount:
-            return false;
-    }
-    return false;
 }
 
 static_assert(std::is_trivially_copyable_v<DbusHeaderField>);
@@ -166,8 +161,9 @@ struct DbusHeader {
     [[nodiscard]] Ex<WireBytes> encode(std::span<std::byte> out) const noexcept;
     [[nodiscard]] static Ex<DbusHeader> decode(std::span<const std::byte> bytes) noexcept;
 
-    [[nodiscard]] static constexpr Type header_type(WireU8 byte) noexcept {
-        return static_cast<Type>(byte.v);
+    [[nodiscard]] static constexpr std::optional<Type> header_type(WireU8 byte) noexcept {
+        constexpr std::array kAll{Type::MethodCall, Type::MethodReturn, Type::Error, Type::Signal};
+        return infra::listed_enum_of(kAll, byte.v);
     }
 
 private:

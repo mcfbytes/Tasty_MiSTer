@@ -12,6 +12,7 @@
 #include "os/clock.h"
 #include "ui/controller_port.h"
 #include "ui/device_faces.h"
+#include "ui/engine_core.h"
 #include "ui/input_code_names.h"
 #include "ui/key_decoder.h"
 #include "ui/page_context.h"
@@ -33,8 +34,9 @@ std::string label_of(svc::EvdevCode code) {
 
 HdKbdRemapPage::HdKbdRemapPage(Spec spec) : spec_(std::move(spec)) {}
 
-HdKbdRemapPage::~HdKbdRemapPage() {
-    disarm_();
+void HdKbdRemapPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdKbdRemapPage);
+    disarm_(at);
 }
 
 PageId HdKbdRemapPage::id() const {
@@ -42,52 +44,52 @@ PageId HdKbdRemapPage::id() const {
     return PageId::KbdMap;
 }
 
-void HdKbdRemapPage::on_enter(PageContext& ctx) {
+void HdKbdRemapPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(HdKbdRemapPage);
-    const app::input::DeviceRoster* roster = spec_.port ? spec_.port->roster() : nullptr;
+    const app::input::DeviceRoster* roster = at.ctx.controllers ? at.ctx.controllers->roster()
+                                                                : nullptr;
     const infra::OptRef<const app::input::RosterEntry> e = roster
         ? roster->find(spec_.device)
         : infra::OptRef<const app::input::RosterEntry>{};
-    if (!e || !spec_.writes || !ctx.clock) {
+    if (!e || !at.ctx.writes || !at.ctx.clock) {
         refuse_();
         phase_ = Phase::Done;
         return;
     }
     entry_ = *e;
-    device_ = device_name_shown(ctx, *e);
-    doc_.emplace(
-        KbdRemapDoc::load(*entry_, app::MapSources{.files = spec_.files, .writes = spec_.writes})
-    );
-    arm_();
+    device_ = device_name_shown(at.ctx, *e);
+    doc_.emplace(KbdRemapDoc::load(*entry_, map_sources(at.ctx)));
+    arm_(at);
 }
 
-void HdKbdRemapPage::arm_() {
-    token_ = spec_.port->arm_one(app::input::CaptureMode::OneKey);
+void HdKbdRemapPage::arm_(PageCall& at) {
+    token_ = at.ctx.controllers->arm_one(app::input::CaptureMode::OneKey);
     if (!token_) {
         refuse_();
         phase_ = Phase::Done;
     }
 }
 
-void HdKbdRemapPage::disarm_() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void HdKbdRemapPage::disarm_(PageCall& at) {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
 }
 
 void HdKbdRemapPage::take_(
     const app::input::CaptureHit& hit,
-    os::RawMonotonicClock::time_point now
+    os::RawMonotonicClock::time_point now,
+    PageCall& at
 ) {
 
     if (hit.key != spec_.device || hit.typed == kClearKey) {
-        arm_();
+        arm_(at);
         return;
     }
     if (phase_ == Phase::Source) {
         from_ = hit.code;
         phase_ = Phase::Target;
-        arm_();
+        arm_(at);
         return;
     }
 
@@ -106,47 +108,47 @@ void HdKbdRemapPage::take_(
     token_.reset();
 }
 
-bool HdKbdRemapPage::flush_() {
+bool HdKbdRemapPage::flush_(PageCall& at) {
     if (!dirty_)
         return true;
     dirty_ = false;
-    if (spec_.writes && doc_ && doc_->save(*spec_.writes))
+    if (at.ctx.writes && doc_ && doc_->save(*at.ctx.writes))
         return true;
     refuse_();
     return false;
 }
 
-Transition HdKbdRemapPage::on_tick(PageContext& ctx) {
+Transition HdKbdRemapPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdKbdRemapPage);
     if (phase_ == Phase::Done)
         return Transition::pop();
-    if (!ctx.clock || !spec_.port)
+    if (!at.ctx.clock || !at.ctx.controllers)
         return Transition{};
-    const os::RawMonotonicClock::time_point now = ctx.clock->now();
+    const os::RawMonotonicClock::time_point now = at.ctx.clock->now();
     if (phase_ == Phase::Finishing) {
         if (finish_at_ && now >= *finish_at_) {
-            (void)flush_();
+            (void)flush_(at);
             phase_ = Phase::Source;
-            arm_();
+            arm_(at);
         }
         return Transition{};
     }
-    if (const std::optional<app::input::CaptureHit> hit = spec_.port->hit()) {
+    if (const std::optional<app::input::CaptureHit> hit = at.ctx.controllers->hit()) {
         if (token_ && hit->token == *token_)
-            take_(*hit, now);
+            take_(*hit, now, at);
     }
     return Transition{};
 }
 
-Transition HdKbdRemapPage::leave_() {
-    (void)flush_();
-    disarm_();
+Transition HdKbdRemapPage::leave_(PageCall& at) {
+    (void)flush_(at);
+    disarm_(at);
     phase_ = Phase::Done;
     return Transition::pop();
 }
 
-Transition HdKbdRemapPage::clear_() {
-    if (!entry_ || !spec_.writes || !KbdRemapDoc::forget(*entry_, *spec_.writes)) {
+Transition HdKbdRemapPage::clear_(PageCall& at) {
+    if (!entry_ || !at.ctx.writes || !KbdRemapDoc::forget(*entry_, *at.ctx.writes)) {
         refuse_();
         return Transition{};
     }
@@ -154,22 +156,22 @@ Transition HdKbdRemapPage::clear_() {
     dirty_ = false;
     last_ = "All keys back to their own codes";
     phase_ = Phase::Source;
-    arm_();
+    arm_(at);
     return Transition{};
 }
 
-Transition HdKbdRemapPage::handle(const UiEvent& ev) {
+Transition HdKbdRemapPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(HdKbdRemapPage);
     if (phase_ == Phase::Done)
         return Transition::pop();
     if (KeyDecoder::is_make(ev.raw, kClearKey))
-        return clear_();
+        return clear_(at);
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Back}))
-        return leave_();
+        return leave_(at);
     return Transition{};
 }
 
-HdPromptPage::Face HdKbdRemapPage::face() const {
+HdPromptPage::Face HdKbdRemapPage::face(const PageView& at) const {
     TASTY_SEAT_BODY(HdKbdRemapPage);
     Face f{};
     f.title = kTitle;
@@ -178,7 +180,7 @@ HdPromptPage::Face HdKbdRemapPage::face() const {
     (void)f.canvas.device.assign(device_);
     switch (phase_) {
         case Phase::Source:
-            f.prompt = spec_.port && entry_ ? "Press the key to change" : "Not available";
+            f.prompt = at.ctx.controllers && entry_ ? "Press the key to change" : "Not available";
             break;
         case Phase::Target:
             f.prompt = "Press the new key for " + label_of(from_);

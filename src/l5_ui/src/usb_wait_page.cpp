@@ -65,12 +65,12 @@ PageFacts UsbWaitPage::facts() const {
     return f;
 }
 
-MenuMask UsbWaitPage::mask() const {
+MenuMask UsbWaitPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(UsbWaitPage);
     return MenuMask{};
 }
 
-bool UsbWaitPage::walk(PageWalk&) const {
+bool UsbWaitPage::walk(PageWalk&, const PageView&) const {
     TASTY_SEAT_BODY(UsbWaitPage);
     return false;
 }
@@ -85,10 +85,10 @@ infra::Tally UsbWaitPage::refusals() const noexcept {
     return refusals_;
 }
 
-void UsbWaitPage::on_enter(PageContext& ctx) {
+void UsbWaitPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(UsbWaitPage);
-    if (ctx.clock)
-        say_(Shows::Count, kCountFrom + kLastNumber, *ctx.clock);
+    if (at.ctx.clock)
+        say_(Shows::Count, kCountFrom + kLastNumber, *at.ctx.clock);
 }
 
 void UsbWaitPage::say_(
@@ -115,27 +115,27 @@ Transition UsbWaitPage::press_ask_(Ask& ask, PageContext& ctx, const os::IClock&
     return Transition{};
 }
 
-Transition UsbWaitPage::on_tick(PageContext& ctx) {
+Transition UsbWaitPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(UsbWaitPage);
-    if (!ctx.clock)
+    if (!at.ctx.clock)
         return Transition::pop();
-    const os::IClock& clock = *ctx.clock;
+    const os::IClock& clock = *at.ctx.clock;
     const bool pressed = std::exchange(cancel_, false);
 
-    if (ctx.status_port && ctx.status_port->restart_owed())
+    if (at.ctx.status_port && at.ctx.status_port->restart_owed())
         return Transition{};
 
     const bool usb_owed = ask_ && ask_->drive == app::StorageDevice::Usb;
-    if (usb_owed && !ctx.sys.usb_mounted)
+    if (usb_owed && !at.ctx.sys.usb_mounted)
         ask_.reset();
     if (ask_)
-        return press_ask_(*ask_, ctx, clock);
+        return press_ask_(*ask_, at.ctx, clock);
     if (shows_ != Shows::Count) {
         if (due_.expired(clock))
             owe_(app::StorageDevice::SdCard, clock);
     } else if (pressed) {
         say_(Shows::Canceled, kCanceledShows, clock);
-    } else if (ctx.sys.usb_mounted) {
+    } else if (at.ctx.sys.usb_mounted) {
         owe_(app::StorageDevice::Usb, clock);
     } else if (due_.expired(clock)) {
         say_(Shows::NotFound, kNotFoundShows, clock);
@@ -143,17 +143,17 @@ Transition UsbWaitPage::on_tick(PageContext& ctx) {
 
         left_ = std::chrono::ceil<std::chrono::seconds>(due_.remaining(clock.now())) - kLastNumber;
     }
-    return ask_ ? press_ask_(*ask_, ctx, clock) : Transition{};
+    return ask_ ? press_ask_(*ask_, at.ctx, clock) : Transition{};
 }
 
-Transition UsbWaitPage::handle(const UiEvent& ev) {
+Transition UsbWaitPage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(UsbWaitPage);
     if (!ev.raw.is_release() || ev.buttons != UiButtonMask{})
         cancel_ = true;
     return Transition{};
 }
 
-bool UsbWaitPage::take_user_hold(UserHold hold) {
+bool UsbWaitPage::take_user_hold(UserHold hold, PageCall&) {
     TASTY_SEAT_BODY(UsbWaitPage);
     if (hold != UserHold::Began)
         return false;
@@ -161,7 +161,7 @@ bool UsbWaitPage::take_user_hold(UserHold hold) {
     return true;
 }
 
-void UsbWaitPage::render(OsdRenderer& out) const {
+void UsbWaitPage::render(OsdRenderer& out, const PageView&) const {
     TASTY_SEAT_BODY(UsbWaitPage);
     out.set_title(kTitle);
     Line seconds{};
@@ -194,7 +194,7 @@ void UsbWaitPage::render(OsdRenderer& out) const {
     }
 }
 
-bool UsbWaitPage::describe(app::hd::PageDescription& out) const {
+bool UsbWaitPage::describe(app::hd::PageDescription& out, const PageView&) const {
     TASTY_SEAT_BODY(UsbWaitPage);
     out = {};
     (void)out.title.assign(kHdTitle);

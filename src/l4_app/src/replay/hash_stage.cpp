@@ -46,11 +46,11 @@ IReplayStage::Step HashStage::enter(Ctx ctx) noexcept {
                 src.error().detail
             );
         }
-        return Step::refuse(Refusal::RomIo, static_cast<std::uint32_t>(src.error().code));
+        return Step::refuse(Refusal::RomIo, src.error().code);
     }
     auto rom = ctx.w.vfs->open(src->file, svc::OpenMode::Read);
     if (!rom)
-        return Step::refuse(Refusal::RomIo, static_cast<std::uint32_t>(rom.error().code));
+        return Step::refuse(Refusal::RomIo, rom.error().code);
 
     const std::optional<cores::tas::DigestValue>& header_digest = scan.facts.digest;
     const cores::tas::IMovieFormat::DigestSpan span{

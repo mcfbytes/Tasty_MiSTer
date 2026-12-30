@@ -63,12 +63,16 @@ tasty::Exit tasty_check_movie(const svc::Vfs& vfs, TastyFiles files) {
         return tasty::Exit::Code::Ok;
     }
     if (!vfs.probe().file_exists(files.rom)) {
-        std::fprintf(
-            stderr,
-            "tasty: missing rom %.*s\n",
-            static_cast<int>(files.rom.size()),
-            files.rom.data()
-        );
+
+        if (vfs.probe().content_file_exists(files.rom))
+            say_rom_zipped(files.rom);
+        else
+            std::fprintf(
+                stderr,
+                "tasty: missing rom %.*s\n",
+                static_cast<int>(files.rom.size()),
+                files.rom.data()
+            );
         return tasty::Exit::Code::Refused;
     }
     auto src = sys->codec->format().digest_source(vfs, files.rom);

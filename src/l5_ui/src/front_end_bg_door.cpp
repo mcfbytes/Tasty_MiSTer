@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/settings/front_end_bg_door.h"
 
+#include "ui/page_call.h"
 #include "ui/page_context.h"
 
 namespace mister::ui {
@@ -17,16 +18,16 @@ constexpr std::string_view kUnbound = "Not available in this menu";
 
 }
 
-std::optional<FrontEndBgOffer> FrontEndBgDoor::offer() const noexcept {
+std::optional<FrontEndBgOffer> FrontEndBgDoor::offer(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(FrontEndBgDoor);
-    if (!ctx_.front_end_bg || !ctx_.link_tx)
+    if (!at.ctx.front_end_bg || !at.ctx.link_tx)
         return std::nullopt;
-    return ctx_.front_end_bg->offer(ctx_.session.front_end);
+    return at.ctx.front_end_bg->offer(at.ctx.session.front_end_live());
 }
 
-std::string_view FrontEndBgDoor::why() const noexcept {
+std::string_view FrontEndBgDoor::why(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(FrontEndBgDoor);
-    const std::optional<FrontEndBgOffer> now = offer();
+    const std::optional<FrontEndBgOffer> now = offer(at);
     if (!now)
         return kUnbound;
     switch (*now) {
@@ -40,25 +41,25 @@ std::string_view FrontEndBgDoor::why() const noexcept {
     return kUnbound;
 }
 
-FrontEndBg FrontEndBgDoor::chosen() const noexcept {
+FrontEndBg FrontEndBgDoor::chosen(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(FrontEndBgDoor);
-    return ctx_.front_end_bg ? ctx_.front_end_bg->chosen() : FrontEndBg::None;
+    return at.ctx.front_end_bg ? at.ctx.front_end_bg->chosen() : FrontEndBg::None;
 }
 
-Footnote FrontEndBgDoor::footnote() const {
+Footnote FrontEndBgDoor::footnote(const PageView& at) const {
     TASTY_SEAT_BODY(FrontEndBgDoor);
     Footnote note{};
-    const std::string_view reason = why();
+    const std::string_view reason = why(at);
     (void)note.help.assign(reason.empty() ? kHelp : reason);
     (void)note.key_line.assign(kKeyLine);
     return note;
 }
 
-bool FrontEndBgDoor::choose(FrontEndBg mode) noexcept {
+bool FrontEndBgDoor::choose(FrontEndBg mode, PageCall& at) noexcept {
     TASTY_SEAT_BODY(FrontEndBgDoor);
-    if (!ctx_.front_end_bg || !ctx_.link_tx)
+    if (!at.ctx.front_end_bg || !at.ctx.link_tx)
         return false;
-    return ctx_.front_end_bg->choose(mode, ctx_.session.front_end, *ctx_.link_tx);
+    return at.ctx.front_end_bg->choose(mode, at.ctx.session.front_end_live(), *at.ctx.link_tx);
 }
 
 }

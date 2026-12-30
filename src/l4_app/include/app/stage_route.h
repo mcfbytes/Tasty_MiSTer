@@ -13,6 +13,8 @@
 namespace mister::app {
 
 struct StageRoute {
+
+    static constexpr bool kCountsBindRefusals = true;
     bool bound = false;
     proto::BuildGeneration bind_gen{};
     infra::Tally posts{};

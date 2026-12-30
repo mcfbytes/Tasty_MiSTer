@@ -106,18 +106,18 @@ bool restart_wanted(const app::BoardReboot& reboot) noexcept {
         && fw::ProcessStandup::stop_latch().load(std::memory_order_seq_cst) == 0;
 }
 
-void reset_for_owed_restart(app::BoardReboot& reboot) {
+void reset_for_owed_restart(app::SessionOwner& owner) {
     const mister::SeatScope main_as_main{mister::SeatTag::Main};
-    if (!restart_wanted(reboot))
+    if (!restart_wanted(owner.board_reboot()))
         return;
-    if (auto r = reboot.reboot(true); !r)
+    if (auto r = owner.reset_board(true); !r)
         report("BoardReboot::reboot", r.error());
 }
 
 [[noreturn]] void exit_poisoned(
     const fw::ThreadAssembly& assembly,
     const fw::SessionMode& mode,
-    app::BoardReboot& reboot
+    app::SessionOwner& owner
 ) {
     const infra::SeatSet poisoned = assembly.poisoned();
     for (const SeatTag s : fw::kJoinOrder) {
@@ -127,7 +127,7 @@ void reset_for_owed_restart(app::BoardReboot& reboot) {
         to_json(out, fw::WedgeRecord{.seat = s, .tid = assembly.tid(s), .at = fw::WedgeAt::Io});
         mode.voice().wedged(out.take_line());
     }
-    reset_for_owed_restart(reboot);
+    reset_for_owed_restart(owner);
     ::_exit(fw::kRtWedgeExitStatus);
 }
 
@@ -136,7 +136,7 @@ void reset_for_owed_restart(app::BoardReboot& reboot) {
     const xthread::RtStats& rt_stats,
     const Error& why,
     const fw::SessionMode& mode,
-    app::BoardReboot& reboot
+    app::SessionOwner& owner
 ) {
     const std::optional<os::KernelTid> rt_tid = assembly.tid(SeatTag::RT);
     std::optional<os::TaskSched> sched{};
@@ -177,7 +177,7 @@ void reset_for_owed_restart(app::BoardReboot& reboot) {
     );
     if (n > 0)
         mode.voice().wedged(std::string_view(line, static_cast<std::size_t>(n)));
-    reset_for_owed_restart(reboot);
+    reset_for_owed_restart(owner);
     ::_exit(fw::kRtWedgeExitStatus);
 }
 
@@ -237,6 +237,7 @@ ExitCode ProcessStandup::ExitPath::fail() const {
         app::LinkSession& sup = session_->sup_;
         app::ExitReboot owed = app::ExitReboot::None;
         session_->settle_save_lane();
+        session_->settle_leaving();
         {
             const mister::SeatScope stands_in_for_rt{mister::SeatTag::RT};
             if (auto sd = sup.shutdown(); !sd) {
@@ -272,12 +273,23 @@ void ProcessStandup::ExitPath::SessionStage::settle_save_lane() const {
     bool fio_free = false;
     {
         const mister::SeatScope stands_in_for_rt{mister::SeatTag::RT};
+
+        sup.drop_image_window();
         fio_free = sup.save_lane_fio_free();
     }
     const mister::SeatScope main_as_main{mister::SeatTag::Main};
     handoff_.get().settle_save_lane([&sup, fio_free] {
         const mister::SeatScope step_stands_in_for_rt{mister::SeatTag::RT};
         return sup.settle_save_step(fio_free);
+    });
+}
+
+void ProcessStandup::ExitPath::SessionStage::settle_leaving() const {
+    app::LinkSession& sup = sup_.get();
+    const mister::SeatScope main_as_main{mister::SeatTag::Main};
+    handoff_.get().settle_save_lane([&sup] {
+        const mister::SeatScope step_stands_in_for_rt{mister::SeatTag::RT};
+        return sup.settle_leaving_step();
     });
 }
 
@@ -295,7 +307,7 @@ void ProcessStandup::ExitPath::SessionStage::reboot_at_exit(ColdRebootCause why)
                 "make this board bootable — rebooting now (cold)\n"
             );
         }
-        if (auto r = reboot_.get().reboot(true); !r)
+        if (auto r = owner_.get().reset_board(true); !r)
             report("BoardReboot::reboot", r.error());
     }
     const mister::SeatScope stands_in_for_rt{mister::SeatTag::RT};
@@ -560,6 +572,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
             .link = link,
             .bridges = parts_->bridges(),
             .programmer = parts_->programmer(),
+            .boot_page = parts_->boot_page(),
             .fpga_mem = board.fpga_mem,
             .lw_window = hal::lw_region(board),
             .ocram_window = hal::ocram_node(board),
@@ -603,7 +616,7 @@ ProcessStandup::Exit ProcessStandup::assemble_hub() {
     app::SessionOwner& owner = hub_->owner();
 
     handoff_.emplace(owner.sleeper());
-    exit_ = ExitPath{link, session, owner.board_reboot(), *handoff_, mode_};
+    exit_ = ExitPath{link, session, owner, *handoff_, mode_};
     mode_.voice().kernel(ev_.kernel);
     return {};
 }
@@ -635,7 +648,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
         if (auto j = assembly.join(); !j)
             report("ThreadAssembly::join", j.error());
         if (!assembly.poisoned().is_empty())
-            exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
+            exit_poisoned(assembly, mode_, hub_->owner());
         return exit_.fail();
     }
 
@@ -649,7 +662,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
     assembly.mark_quiescing();
     if (rt_up.join_owed()) {
         if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j)
-            exit_wedged(assembly, stats, j.error(), mode_, hub_->owner().board_reboot());
+            exit_wedged(assembly, stats, j.error(), mode_, hub_->owner());
     }
 
     const Exit stopping = exit_.fail();
@@ -657,7 +670,7 @@ ProcessStandup::Exit ProcessStandup::spawn_seats() {
     if (auto j = assembly.join(); !j)
         report("ThreadAssembly::join", j.error());
     if (!assembly.poisoned().is_empty())
-        exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
+        exit_poisoned(assembly, mode_, hub_->owner());
     return stopping;
 }
 
@@ -672,7 +685,7 @@ Ex<void> ProcessStandup::supervise() {
 
     process_main.start();
     if (auto j = assembly.stop_and_join_rt(fw::kRtStopDeadlineNs); !j) {
-        exit_wedged(assembly, stats, j.error(), mode_, hub_->owner().board_reboot());
+        exit_wedged(assembly, stats, j.error(), mode_, hub_->owner());
     }
     return assembly.rt_result();
 }
@@ -693,6 +706,7 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
         assembly.mark_quiescing();
 
         exit_.session().settle_save_lane();
+        exit_.session().settle_leaving();
 
         if (auto sd = session.shutdown(); !sd) {
             report("LinkSession::shutdown", sd.error());
@@ -713,8 +727,11 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
     if (auto j = assembly.join(); !j) {
         report("ThreadAssembly::join", j.error());
     }
+
+    if (!assembly.live(SeatTag::Io))
+        hub_->land_ui_writes();
     if (!assembly.poisoned().is_empty())
-        exit_poisoned(assembly, mode_, hub_->owner().board_reboot());
+        exit_poisoned(assembly, mode_, hub_->owner());
     if (!ran)
         report("RtMain::start", ran.error());
     {
@@ -723,7 +740,7 @@ int ProcessStandup::shut_down(const Ex<void>& ran) {
             restart_program();
     }
 
-    return process_status(mode_.exit_status(ran));
+    return process_status(mode_.exit_status(ran, hub_->fatal_path()));
 }
 
 app::LoadRequest ProcessStandup::command_line_of(Successor next) noexcept {
@@ -736,10 +753,9 @@ app::LoadRequest ProcessStandup::command_line_of(Successor next) noexcept {
 
 void ProcessStandup::restart_program() {
     const mister::SeatScope main_as_main{mister::SeatTag::Main};
-    app::SessionOwner& owner = hub_->owner();
     app::LinkSession& session = hub_->link_session();
 
-    owner.retire_lw_at_exit();
+    hub_->process_main().retire_lw_at_exit();
     const Successor next = successor_of(power_on_waits_, app::HostSettingsWriter{}.next_storage());
     const Ex<void> failed = handoff_->re_exec(
         command_line_of(next),

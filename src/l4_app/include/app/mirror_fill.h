@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -38,7 +40,9 @@ public:
 
     [[nodiscard]] Ex<bool> step();
 
-    [[nodiscard]] bool finished() const noexcept { return handed_; }
+    void seal() noexcept;
+
+    [[nodiscard]] bool finished() const noexcept { return spent_; }
 
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
@@ -50,9 +54,13 @@ private:
 
     [[nodiscard]] Ex<bool> copy_piece_();
 
+    [[nodiscard]] Ex<void> clear_table_();
+
     std::unique_ptr<svc::IMirrorSource> source_;
     LoadWindow<seat_owner::Main> window_;
-    bool handed_ = false;
+
+    std::array<std::byte, svc::kMirrorTableBytes.file_word<std::size_t>()> table_{};
+    bool spent_ = false;
     Tally tally_{};
 };
 

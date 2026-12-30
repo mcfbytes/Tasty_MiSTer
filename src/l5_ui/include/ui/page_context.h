@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
+#include "app/audio_pump.h"
+#include "app/audio_lend.h"
 #include "app/bootcore_offer.h"
 #include "app/ini_cell.h"
 #include "app/link_tx_channel.h"
@@ -17,13 +21,14 @@
 #include "ui/system_facts.h"
 
 namespace mister::app {
-class AudioPump;
 class DocReadLane;
 class FbTerminalHost;
 class IBrowseSource;
 class ICmdVerbSink;
 class IdentityLatch;
 class InfoSink;
+class INoticeEcho;
+class NoticeList;
 class CheatStore;
 class NameConfig;
 class Mt32UsbDesk;
@@ -65,7 +70,7 @@ class FirstBootNotice;
 class FrontEndBackground;
 class SlotStarts;
 class KeyDecoder;
-class MenuLock;
+class IndicatorBoard;
 
 struct PageContext {
     TASTY_SEAT_RESIDENT(Ui);
@@ -81,8 +86,6 @@ struct PageContext {
     const svc::Vfs& files;
 
     const app::IdentityLatch& identity;
-
-    MenuLock& menu_lock;
 
     const app::BootcoreCell& bootcore;
 
@@ -109,7 +112,7 @@ struct PageContext {
     infra::OptRef<app::FbTerminalHost> terminal{};
 
     infra::OptRef<app::VideoFilterDesk> filters{};
-    infra::OptRef<app::AudioPump> audio{};
+    std::optional<app::AudioLend> audio{};
 
     infra::OptRef<app::VideoPump> video{};
 
@@ -118,6 +121,9 @@ struct PageContext {
     infra::OptRef<app::Mt32UsbDesk> mt32{};
 
     infra::OptRef<app::InfoSink> info{};
+
+    infra::OptRef<app::NoticeList> notices{};
+    infra::OptRef<app::INoticeEcho> notice_echo{};
 
     infra::OptRef<app::ICmdVerbSink> route{};
 
@@ -138,6 +144,8 @@ struct PageContext {
     infra::OptRef<FindEntry> find{};
 
     infra::OptRef<SlotStarts> slot_starts{};
+
+    infra::OptRef<const IndicatorBoard> indicators{};
 
     PageLaunches launches{};
 

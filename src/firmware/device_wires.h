@@ -24,6 +24,7 @@
 #include "app/ini_problems.h"
 #include "app/video_ini_cell.h"
 #include "app/video_pump_cells.h"
+#include "app/video_wire_cells.h"
 #include "app/core_mode_cell.h"
 #include "app/bootcore_offer.h"
 #include "app/display_id.h"
@@ -134,6 +135,8 @@ struct DeviceWires {
     app::BootcoreCell bootcore_cell_{};
 
     app::VideoPumpCells video_cells_{};
+
+    app::VideoWireCells video_wire_cells_{};
     app::LinkRxChannel<SeatTag::Input> input_rx_;
 
     app::LinkTxChannel<SeatTag::Main> main_inbox_;

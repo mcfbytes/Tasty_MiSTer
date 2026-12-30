@@ -18,6 +18,8 @@
 #include "svc/config/unwired_value.h"
 #include "ui/confirm_launch.h"
 #include "ui/page_arg.h"
+#include "ui/page_context.h"
+#include "ui/page_launches.h"
 #include "ui/row.h"
 #include "ui/settings/setting_layout.h"
 #include "ui/settings/setting_placement.h"
@@ -310,54 +312,53 @@ std::optional<SettingGroup> setting_group_of(SettingId id) noexcept {
     return std::nullopt;
 }
 
-bool SettingAccess::present() const noexcept {
+bool SettingAccess::present(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(SettingAccess);
-    return port_ && clock_;
+    return at.ctx.settings && at.ctx.clock;
 }
 
-std::optional<os::RawMonotonicClock::time_point> SettingAccess::now() const {
+std::optional<os::RawMonotonicClock::time_point> SettingAccess::now(const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!clock_)
+    if (!at.ctx.clock)
         return std::nullopt;
-    return clock_->now();
+    return at.ctx.clock->now();
 }
 
-SettingValue SettingAccess::current(SettingId id) const {
+SettingValue SettingAccess::current(SettingId id, const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!port_)
+    if (!at.ctx.settings)
         return SettingValue{};
     if (const std::optional<SettingValue> held = untried(id))
         return *held;
-    const std::optional<SettingValue> pending = port_->pending_value(id);
-    return pending ? *pending : svc::setting_value_in(port_->config(), id);
+    return at.ctx.settings->in_force(id);
 }
 
-bool SettingAccess::writable_(SettingId id) const {
+bool SettingAccess::writable_(SettingId id, const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!present() || !svc::is_wired(id))
+    if (!present(at) || !svc::is_wired(id))
         return false;
-    return port_->view().of(id).rule.kind != svc::SettingRuleState::Kind::BlockedBy;
+    return at.ctx.settings->view().of(id).rule.kind != svc::SettingRuleState::Kind::BlockedBy;
 }
 
-ISettingHost::Shown SettingAccess::shown(SettingId id) const {
+ISettingHost::Shown SettingAccess::shown(SettingId id, const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
     using Mark = app::hd::RowMarks::Mark;
     ISettingHost::Shown out{};
-    if (!port_) {
+    if (!at.ctx.settings) {
         out.enabled = false;
         (void)out.why.assign(kUnavailableWhy);
         return out;
     }
     const std::optional<SettingValue> untried_value = untried(id);
     const std::optional<SettingValue> pending = untried_value ? untried_value
-                                                              : port_->pending_value(id);
-    const SettingValue held = svc::setting_value_in(port_->config(), id);
+                                                              : at.ctx.settings->pending_value(id);
+    const SettingValue held = svc::setting_value_in(at.ctx.settings->config(), id);
     const SettingValue& value = pending ? *pending : held;
     out.value = setting_value_label(id, value);
     out.on = placement_of(id).widget == SettingWidget::Toggle
         && value.as_number() == std::optional{kOn};
 
-    const app::SettingsViewEntry& entry = port_->view().of(id);
+    const app::SettingsViewEntry& entry = at.ctx.settings->view().of(id);
     const svc::SettingTraits& traits = svc::traits_of(id);
     if (value != built_in(id))
         out.marks = out.marks.with(Mark::Changed);
@@ -366,7 +367,8 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
     if (entry.rule.kind == svc::SettingRuleState::Kind::OverriddenBy)
         out.marks = out.marks.with(Mark::Overridden);
 
-    const svc::ApplyClass waits = pending && !untried_value ? traits.apply : port_->awaiting(id);
+    const svc::ApplyClass waits = pending && !untried_value ? traits.apply
+                                                            : at.ctx.settings->awaiting(id);
     if (waits == svc::ApplyClass::NextCore)
         out.marks = out.marks.with(Mark::NextCore);
     if (waits == svc::ApplyClass::Reboot)
@@ -375,11 +377,11 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
     const bool wired = svc::is_wired(id);
     if (!wired || unwired_value)
         out.marks = out.marks.with(Mark::NotImplemented);
-    if (verdict_failed(port_->last_verdict(id)))
+    if (verdict_failed(at.ctx.settings->last_verdict(id)))
         out.marks = out.marks.with(Mark::NotSaved);
 
     const bool blocked = entry.rule.kind == svc::SettingRuleState::Kind::BlockedBy;
-    if (!present()) {
+    if (!present(at)) {
         out.enabled = false;
         (void)out.why.assign(kUnavailableWhy);
     } else if (!wired) {
@@ -422,9 +424,9 @@ ISettingHost::Shown SettingAccess::shown(SettingId id) const {
     return out;
 }
 
-void SettingAccess::step(SettingId id, CycleDir dir) {
+void SettingAccess::step(SettingId id, CycleDir dir, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!writable_(id)) {
+    if (!writable_(id, at.view())) {
         refusals_.add();
         return;
     }
@@ -432,12 +434,12 @@ void SettingAccess::step(SettingId id, CycleDir dir) {
         refusals_.add();
         return;
     }
-    const std::optional<SettingValue> next = setting_stepped(id, current(id), dir);
+    const std::optional<SettingValue> next = setting_stepped(id, current(id, at.view()), dir);
     if (!next)
         return;
     if (svc::runs_trial(id))
-        return hold_untried(id, *next);
-    (void)write(id, svc::SettingEdit::assign(*next));
+        return hold_untried(id, *next, at);
+    (void)write(id, svc::SettingEdit::assign(*next), at);
 }
 
 std::optional<SettingValue> SettingAccess::untried(SettingId id) const {
@@ -447,30 +449,30 @@ std::optional<SettingValue> SettingAccess::untried(SettingId id) const {
     return untried_->value;
 }
 
-void SettingAccess::hold_untried(SettingId id, const SettingValue& value) {
+void SettingAccess::hold_untried(SettingId id, const SettingValue& value, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
 
     untried_.reset();
-    if (value != current(id))
+    if (value != current(id, at.view()))
         untried_ = Untried{.id = id, .value = value};
 }
 
-Transition SettingAccess::try_value(SettingId id, const svc::IniScope& scope) {
+Transition SettingAccess::try_value(SettingId id, const svc::IniScope& scope, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
     std::optional<SettingValue> value = untried(id);
     untried_.reset();
     if (!value)
-        value = setting_stepped(id, current(id), CycleDir::Next);
+        value = setting_stepped(id, current(id, at.view()), CycleDir::Next);
     if (!value) {
         refusals_.add();
         return Transition{};
     }
-    return open_trial(id, svc::SettingEdit::assign(*value), scope);
+    return open_trial(id, svc::SettingEdit::assign(*value), scope, at);
 }
 
-Transition SettingAccess::open(SettingId id) {
+Transition SettingAccess::open(SettingId id, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!shown(id).enabled) {
+    if (!shown(id, at.view()).enabled) {
         refusals_.add();
         return Transition{};
     }
@@ -480,17 +482,17 @@ Transition SettingAccess::open(SettingId id) {
         case SettingWidget::Stepper:
         case SettingWidget::DecimalStepper: {
             if (tried)
-                return try_value(id, svc::IniScope::global());
+                return try_value(id, svc::IniScope::global(), at);
             const std::optional<SettingValue> next = setting_stepped(
                 id,
-                current(id),
+                current(id, at.view()),
                 CycleDir::Next
             );
-            return next ? apply_(id, svc::SettingEdit::assign(*next), false) : Transition{};
+            return next ? apply_(id, svc::SettingEdit::assign(*next), false, at) : Transition{};
         }
         case SettingWidget::Choice:
             if (tried && untried(id))
-                return try_value(id, svc::IniScope::global());
+                return try_value(id, svc::IniScope::global(), at);
             return Transition::push(PageId::HdValueSheet, PageArg{id});
         case SettingWidget::Pair:
         case SettingWidget::ListEditor:
@@ -511,14 +513,14 @@ Transition SettingAccess::open(SettingId id) {
     return Transition{};
 }
 
-Transition SettingAccess::choose(SettingId id, const SettingValue& value) {
+Transition SettingAccess::choose(SettingId id, const SettingValue& value, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
-    return apply_(id, svc::SettingEdit::assign(value), true);
+    return apply_(id, svc::SettingEdit::assign(value), true, at);
 }
 
-Transition SettingAccess::reset(SettingId id) {
+Transition SettingAccess::reset(SettingId id, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
-    return apply_(id, svc::SettingEdit::remove(), true);
+    return apply_(id, svc::SettingEdit::remove(), true, at);
 }
 
 SettingValue SettingAccess::built_in(SettingId id) const {
@@ -526,10 +528,15 @@ SettingValue SettingAccess::built_in(SettingId id) const {
     return svc::setting_built_in(id);
 }
 
-Transition SettingAccess::apply_(SettingId id, const svc::SettingEdit& edit, bool pop_after) {
+Transition SettingAccess::apply_(
+    SettingId id,
+    const svc::SettingEdit& edit,
+    bool pop_after,
+    PageCall& at
+) {
     TASTY_SEAT_BODY(SettingAccess);
     if (svc::traits_of(id).risk == svc::Risk::StartTime) {
-        if (!writable_(id) || !confirm_) {
+        if (!writable_(id, at.view()) || !at.ctx.launches.confirm) {
             refusals_.add();
             return Transition{};
         }
@@ -538,65 +545,73 @@ Transition SettingAccess::apply_(SettingId id, const svc::SettingEdit& edit, boo
         ask.title = words_of(id).label;
         ask.body = kStartBody;
         ask.choices = kYesNo;
-        ask.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
+        ticket_ = at.ctx.launches.confirm->mint();
+        ask.ask = ticket_;
         ask.initial = kNoChoice;
-        return confirm_->open(PageId::Confirm, ask);
+        return at.ctx.launches.confirm->open(PageId::Confirm, ask);
     }
-    if (!write(id, edit))
+    if (!write(id, edit, at))
         return Transition{};
     return pop_after ? Transition::pop() : Transition{};
 }
 
-Transition SettingAccess::on_confirm(RowIndex choice) {
+std::optional<Transition> SettingAccess::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(SettingAccess);
+    const auto confirmed = answer.answering<ConfirmAnswer>(ticket_);
+    if (!confirmed)
+        return std::nullopt;
+    return deliver(*confirmed, *this, at);
+}
+
+Transition SettingAccess::on_confirm(RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
     if (choice == RowIndex{} && asked_)
-        (void)write(asked_->id, asked_->edit);
+        (void)write(asked_->id, asked_->edit, at);
     asked_.reset();
     return Transition::pop();
 }
 
-bool SettingAccess::write(SettingId id, const svc::SettingEdit& edit) {
+bool SettingAccess::write(SettingId id, const svc::SettingEdit& edit, PageCall& at) {
     TASTY_SEAT_BODY(SettingAccess);
-    if (!writable_(id)) {
+    if (!writable_(id, at.view())) {
         refusals_.add();
         return false;
     }
     const svc::IniEdit ask{.id = id, .scope = svc::IniScope::global(), .edit = edit};
-    if (!port_->set(ask, clock_->now())) {
+    if (!at.ctx.settings->set(ask, at.ctx.clock->now())) {
         refusals_.add();
         return false;
     }
     return true;
 }
 
-Footnote SettingAccess::footnote(const IRow& focused) const {
+Footnote SettingAccess::footnote(std::optional<RowKey> key, const PageView& at) const {
     TASTY_SEAT_BODY(SettingAccess);
     Footnote note{};
-    if (!port_) {
+    if (!at.ctx.settings) {
         (void)note.banner.assign(kUnavailableBanner);
-    } else if (port_->awaiting_any() == svc::ApplyClass::Reboot) {
+    } else if (at.ctx.settings->awaiting_any() == svc::ApplyClass::Reboot) {
         (void)note.banner.assign(kRebootBanner);
-    } else if (port_->awaiting_any() == svc::ApplyClass::NextCore) {
+    } else if (at.ctx.settings->awaiting_any() == svc::ApplyClass::NextCore) {
         (void)note.banner.assign(kReloadBanner);
     }
-    const std::optional<RowKey> key = focused.key();
     const std::optional<SettingId> id = key ? setting_of_row_key(*key) : std::nullopt;
     if (!id)
         return note;
-    const ISettingHost::Shown row = shown(*id);
+    const ISettingHost::Shown row = shown(*id, at);
     (void)note.help.assign(row.enabled || row.why.empty() ? words_of(*id).help : row.why.view());
     if (row.enabled && untried(*id))
         (void)note.help.assign(kUntriedHelp);
     (void)note.key_line.assign(svc::traits_of(*id).ini_key);
-    if (!port_)
+    if (!at.ctx.settings)
         return note;
     (void)note.key_line.append(kKeyLineJoin);
-    const svc::SettingSource source = port_->view().of(*id).source;
+    const svc::SettingSource source = at.ctx.settings->view().of(*id).source;
     if (source.kind == svc::SettingSource::Kind::Default) {
         (void)note.key_line.append(kDefaultSection);
         return note;
     }
-    std::string_view name = port_->view().section_name(source);
+    std::string_view name = at.ctx.settings->view().section_name(source);
     if (name.empty() && source.kind == svc::SettingSource::Kind::Global)
         name = kGlobalSection;
     const bool bracketed = !name.empty() && name.front() == '[';
@@ -611,16 +626,17 @@ Footnote SettingAccess::footnote(const IRow& focused) const {
 Transition SettingAccess::open_trial(
     svc::SettingId id,
     const svc::SettingEdit& edit,
-    const svc::IniScope& scope
+    const svc::IniScope& scope,
+    PageCall& at
 ) {
     TASTY_SEAT_BODY(SettingAccess);
-    const std::optional<os::RawMonotonicClock::time_point> instant = now();
-    if (!shown(id).enabled || !port_ || !instant) {
+    const std::optional<os::RawMonotonicClock::time_point> instant = now(at.view());
+    if (!shown(id, at.view()).enabled || !at.ctx.settings || !instant) {
         count_refusal();
         return Transition{};
     }
     const svc::IniEdit ask{.id = id, .scope = scope, .edit = edit};
-    if (!port_->trial().begin(ask, *instant))
+    if (!at.ctx.settings->trial().begin(ask, *instant))
         return Transition{};
     return Transition::push(PageId::HdTrial, PageArg{id});
 }

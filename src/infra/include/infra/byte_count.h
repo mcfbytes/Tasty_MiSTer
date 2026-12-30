@@ -22,6 +22,11 @@ struct ByteCount {
         return ByteCount{static_cast<std::size_t>(bytes)};
     }
 
+    [[nodiscard]] constexpr std::uint32_t whole_kib() const noexcept {
+        constexpr std::size_t kKib = 1024;
+        return static_cast<std::uint32_t>(v / kKib);
+    }
+
     [[nodiscard]] constexpr std::size_t size() const noexcept { return v; }
 
     template <class Buf>

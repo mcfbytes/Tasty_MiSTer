@@ -54,15 +54,20 @@ template <class Row, std::size_t N>
     return {table.begin(), std::ranges::find_if_not(table, &Row::listed)};
 }
 
-struct PlayerAutofire {
+struct PlayerHand {
+    std::uint8_t v = 0;
+    friend constexpr bool operator==(PlayerHand, PlayerHand) = default;
+};
+
+inline constexpr PlayerHand kPadHand{0};
+inline constexpr PlayerHand kDialHand{1};
+
+struct HandAutofire {
     TASTY_SEAT_RESIDENT(Input);
     static constexpr std::size_t kRows = 32;
     std::array<RatedButtons, kRows> rows{};
     std::array<HeldFireSince, svc::AdvancedSlot::kCount> fires{};
     svc::JoyMask seen{};
-    svc::JoyMask last{};
-    svc::input::AutofireFrame last_since{};
-    bool toggle_taken = false;
 
     [[nodiscard]] std::span<const RatedButtons> rated() const noexcept {
         return listed_slots(rows);
@@ -75,8 +80,15 @@ struct PlayerAutofire {
     [[nodiscard]] std::span<const HeldFireSince> held() const noexcept {
         return listed_slots(fires);
     }
+};
 
-    friend constexpr bool operator==(const PlayerAutofire&, const PlayerAutofire&) = default;
+struct PlayerAutofire {
+    TASTY_SEAT_RESIDENT(Input);
+    infra::IndexedArray<HandAutofire, 2, PlayerHand> hands{};
+    svc::JoyMask last{};
+    PlayerHand last_hand{};
+    svc::input::AutofireFrame last_since{};
+    bool toggle_taken = false;
 };
 
 class Autofire {
@@ -95,6 +107,8 @@ public:
         svc::InputGates gates
     ) noexcept;
 
+    void on_gone(const svc::input::InputDevice& d, std::optional<svc::PlayerIndex> player) noexcept;
+
     void tick() noexcept;
 
     [[nodiscard]] bool owes_publish() const noexcept { return owed_; }
@@ -112,17 +126,19 @@ private:
         svc::JoyMask pressed{};
     };
 
-    [[nodiscard]] Phase phase_(
-        const PlayerAutofire& p,
-        svc::input::AutofireFrame at
-    ) const noexcept;
+    [[nodiscard]] static PlayerHand hand_of_(const svc::input::InputDevice& d) noexcept;
+    [[nodiscard]] Phase phase_(const HandAutofire& h, svc::input::AutofireFrame at) const noexcept;
     [[nodiscard]] bool pulse_moved_(svc::input::AutofireFrame before) const noexcept;
     [[nodiscard]] bool pulsing_() const noexcept;
     void take_core_(const CoreFrameRecord& r) noexcept;
-    void note_fires_(PlayerAutofire& p, const svc::input::HeldFires& fires) const noexcept;
-    void note_presses_(PlayerAutofire& p, svc::JoyMask pressed) const noexcept;
+    void note_fires_(HandAutofire& h, const svc::input::HeldFires& fires) const noexcept;
+    void note_presses_(HandAutofire& h, svc::JoyMask pressed) const noexcept;
     [[nodiscard]] bool step_(PlayerAutofire& p, svc::InputGates gates) noexcept;
-    [[nodiscard]] svc::input::AutofireRateIndex step_row_(PlayerAutofire& p) const noexcept;
+    [[nodiscard]] svc::input::AutofireRateIndex step_row_(
+        HandAutofire& h,
+        svc::JoyMask bits,
+        svc::input::AutofireFrame since
+    ) const noexcept;
     [[nodiscard]] svc::input::InputNotice notice_of_(
         svc::JoyMask bits,
         svc::input::AutofireRateIndex rate

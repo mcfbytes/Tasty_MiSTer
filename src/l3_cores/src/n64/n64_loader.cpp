@@ -5,11 +5,16 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 
+#include "cores/held_saves.h"
 #include "cores/n64/n64_file_route.h"
 #include "cores/n64/n64_load_map.h"
 #include "cores/n64/n64_path.h"
 #include "cores/n64/n64_rom.h"
+#include "cores/n64/n64_save_layout_key.h"
+#include "cores/n64/save_rows.h"
+#include "cores/save_row_count.h"
 #include "cores/n64dd/n64dd_geometry.h"
 #include "cores/n64dd/n64dd_system_area.h"
 #include "infra/byte_view.h"
@@ -30,6 +35,35 @@ constexpr std::string_view kPakSaveSuffix = ".sav";
         proto::FileSize{n64::kMinRomBytes},
         proto::FileSize{std::numeric_limits<std::uint32_t>::max()}
     );
+}
+
+[[nodiscard]] bool has_pak_row(const n64::SaveRows& saves) noexcept {
+    return std::ranges::contains(
+        std::span(saves.kinds).first(saves.count.size()),
+        n64::SaveRowKind::Tpak
+    );
+}
+
+[[nodiscard]] proto::ImageTag rows_tag(const n64::SaveRows& saves) noexcept {
+    return n64::SaveLayoutKey{.cart = saves.cart, .tpak = has_pak_row(saves), .rows = saves.count}
+        .to_tag();
+}
+
+[[nodiscard]] bool held_covers(
+    const std::optional<HeldSaves>& held,
+    const HeldSaves& want
+) noexcept {
+    const n64::SaveLayoutKey key = n64::layout_key_from_tag(want.rows);
+    if (key.rows.none())
+        return true;
+    if (!held)
+        return false;
+    if (*held == want)
+        return true;
+    const bool cart_alone = key.cart != n64::MemoryType::None
+        && !key.tpak
+        && key.rows == n64::kOneSaveRow;
+    return cart_alone && n64::layout_key_from_tag(held->rows).cart == key.cart;
 }
 
 }
@@ -71,29 +105,44 @@ LoadPlan N64Loader::plan_pak_(const LoadAsk& ask, const proto::StatusWord& statu
     if (changed && !memo_.pak_image.assign(image))
         memo_.pak_image.clear();
 
+    LoadPlan p{};
+    p.count = 1;
+    p.rows[0].index = ask.index;
+
     const n64::Options opts{status};
-    const bool mount = !memo_.last_boot.empty() && opts.tpak();
+    const bool cart = !memo_.last_boot.empty();
+    const bool pak = cart && opts.tpak();
+    const bool pak_mounted = !memo_.held_saves
+        || n64::layout_key_from_tag(memo_.held_saves->rows).tpak;
+
+    if (!pak && !pak_mounted)
+        return p;
+
     n64::LoadFacts slab{};
     slab.kind = n64::FactsKind::SaveSwap;
-    SaveSwap swap{};
-    if (mount) {
-        slab.saves = n64::plan_saves(opts.cart_save_type(), true, opts.cpak());
-        swap.image = memo_.last_boot.view();
-        swap.save = pak_save_().view();
+    if (cart)
+        slab.saves = n64::plan_saves(opts.cart_save_type(), pak, opts.cpak());
+    HeldSaves want{.rows = rows_tag(slab.saves)};
+    if (pak)
+        want.pak = pak_save_();
 
-        if (changed) {
-            swap.reload = n64::opt::kReloadSave;
-            swap.pulse = n64::kReloadPulse;
-        }
+    SaveSwap swap{};
+    if (cart)
+        swap.image = memo_.last_boot.view();
+    swap.refused = opts.tpak() && !cart;
+    swap.save = want.pak.view();
+    swap.held = want;
+
+    if ((pak && changed) || !held_covers(memo_.held_saves, want)) {
+        swap.reload = n64::opt::kReloadSave;
+        swap.pulse = n64::kReloadPulse;
     }
+    if (memo_.held_saves != want)
+        memo_.held_saves.reset();
     const std::span<const std::uint8_t> bytes = infra::byte_cast<const std::uint8_t>(
         infra::bytes_of(slab)
     );
     swap.facts.assign(bytes.begin(), bytes.end());
-
-    LoadPlan p{};
-    p.count = 1;
-    p.rows[0].index = ask.index;
     p.swap = std::move(swap);
     return p;
 }
@@ -248,9 +297,14 @@ void N64Loader::shape(const TransferRow& row, std::span<std::uint8_t> piece, pro
                                                            : n64::PiecePlace::Later;
     bad_row_ = false;
     current_ = kind;
-    if (placed == n64::PiecePlace::First)
-        concluded_ = false;
     pass->shape(row, slab_, piece, placed);
+    if (placed != n64::PiecePlace::First)
+        return;
+    concluded_ = false;
+    landing_.reset();
+
+    if (*kind == n64::PassKind::Rom || slab_.kind == n64::FactsKind::IplBoot)
+        memo_.forget_boot();
 }
 
 Ex<void> N64Loader::place(
@@ -293,15 +347,36 @@ Ex<void> N64Loader::finish(infra::OptRef<ICoreWindow> window) {
     if (!done)
         return std::unexpected(done.error());
     concluded_ = *done;
+    const bool cart = concluded_ && slab_.kind == n64::FactsKind::Rom;
 
-    const bool pak = concluded_
-        && slab_.kind == n64::FactsKind::Rom
-        && std::ranges::contains(
-                         std::span(slab_.saves.kinds).first(slab_.saves.count.size()),
-                         n64::SaveRowKind::Tpak
-        );
-    facts_save_ = pak ? pak_save_() : SavePath{};
+    facts_save_ = cart && has_pak_row(slab_.saves) ? pak_save_() : SavePath{};
+
+    landing_.reset();
+    if (cart)
+        landing_ = HeldSaves{.rows = rows_tag(slab_.saves), .pak = facts_save_};
+    if (concluded_ && slab_.kind == n64::FactsKind::IplBoot)
+        landing_ = HeldSaves{};
     return {};
+}
+
+GameMark N64Loader::game_mark() const noexcept {
+    TASTY_SEAT_BODY(N64Loader);
+    const RomFacts& rom = rom_.facts_;
+    if (disk_ || rom.cart_id.empty())
+        return {.records = false};
+    GameMark mark{.crc = rom.crc32};
+    mark.serial.assign(rom.cart_id.view());
+    return mark;
+}
+
+void N64Loader::landed() noexcept {
+    TASTY_SEAT_BODY(N64Loader);
+    const std::optional<HeldSaves> now = std::exchange(landing_, std::nullopt);
+    if (!now || !current_)
+        return;
+    if (n64::IRowPass* const pass = pass_(*current_))
+        pass->landed();
+    memo_.hold(*now);
 }
 
 std::span<const std::uint8_t> N64Loader::facts() const noexcept {

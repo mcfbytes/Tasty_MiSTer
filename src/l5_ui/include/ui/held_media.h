@@ -19,6 +19,8 @@ namespace mister::ui {
 class CorePort;
 class SlotStarts;
 struct PageContext;
+struct PageCall;
+struct PageView;
 
 class HeldMedia {
     TASTY_SEAT_RESIDENT(Ui);
@@ -30,18 +32,16 @@ public:
         const app::RememberedStem& stem
     ) noexcept;
 
-    void enter(PageContext& ctx);
+    void enter(PageCall& at);
 
-    [[nodiscard]] std::string path(proto::IoIndex drive) const;
+    [[nodiscard]] std::string path(proto::IoIndex drive, const PageView& at) const;
 
-    [[nodiscard]] std::string name(proto::IoIndex drive) const;
+    [[nodiscard]] std::string name(proto::IoIndex drive, const PageView& at) const;
 
 private:
     infra::OptRef<const cores::HostPolicy> host_{};
     proto::BindGeneration gen_{};
     app::RememberedStem stem_{};
-    infra::OptRef<const CorePort> core_{};
-    infra::OptRef<const SlotStarts> starts_{};
     std::vector<std::byte> saved_{};
 };
 

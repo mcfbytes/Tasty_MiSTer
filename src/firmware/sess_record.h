@@ -52,7 +52,8 @@ struct SessRecord {
             .core_refused_steps = dc.core_refused_steps,
             .whole_refusals = dc.whole_refusals,
             .whole_load_rounds = dc.whole_load_rounds,
-            .whole_load_contended = dc.whole_load_contended
+            .whole_load_contended = dc.whole_load_contended,
+            .late_closes = dc.late_closes
         };
     }
 };

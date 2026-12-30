@@ -18,6 +18,9 @@
 #include "cores/disk_port.h"
 #include "cores/disk_servant.h"
 #include "cores/drive_tally.h"
+#include "hal/spi_transport.h"
+#include "infra/affine.h"
+#include "infra/byte_count.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -29,6 +32,7 @@
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/park_wake.h"
 #include "os/clock.h"
+#include "proto/disk_address.h"
 #include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
 #include "proto/disk_protocol_row.h"
@@ -61,6 +65,11 @@ public:
     static_assert(kMaxRoundWords <= proto::link::tightest_round_budget_words());
 
     static constexpr proto::FioWordCount kMaxFrameWords = proto::DiskAct::max_wide_words();
+
+    static constexpr proto::FioWordCount kImagePieceWords = infra::affine::saturating_sub(
+        proto::link::tightest_round_budget_words(),
+        proto::FioWordCount{1} + proto::DiskAddress::kWords
+    );
 
     static constexpr proto::FioWordCount kIdlePassWords = proto::DiskPollProgram::kMaxWords
         + proto::DiskAct::max_signal_words();
@@ -108,6 +117,19 @@ public:
 
     void order_notice(proto::DiskNotice kind) noexcept override;
     void order_speed(proto::DriveSpeed speed) noexcept override;
+    void order_trays(proto::DiskUnits removable) noexcept override;
+
+    [[nodiscard]] bool order_leaving() noexcept;
+
+    [[nodiscard]] bool leaving_owed() const noexcept {
+        return rt_.leaving == Leaving::Asked || (rt_.leaving == Leaving::Answered && rt_.owes);
+    }
+
+    [[nodiscard]] bool image_waits() const noexcept { return image_.has_value(); }
+
+    void play_image(hal::ISpiTransport& port) noexcept;
+
+    void restart_image() noexcept;
 
     void attach(
         DiskAttachSeq order,
@@ -160,6 +182,12 @@ public:
         Loan& l,
         proto::link::Link* link
     ) noexcept;
+    void on(
+        const DiskSlot::Ask::Trays& a,
+        const RelayStamp& h,
+        Loan& l,
+        proto::link::Link* link
+    ) noexcept;
     void misrouted(const DiskSlot::Ask& m, Loan& l, proto::link::Link* link) noexcept;
 
     void on(const DiskSlot::Ask::Bind& a, const RelayStamp& h, Job& job) noexcept;
@@ -168,6 +196,7 @@ public:
     void on(const DiskSlot::Ask::Attach& a, const RelayStamp& h, Job& job) noexcept;
     void on(const DiskSlot::Ask::Notice& a, const RelayStamp& h, Job& job) noexcept;
     void on(const DiskSlot::Ask::Speed& a, const RelayStamp& h, Job& job) noexcept;
+    void on(const DiskSlot::Ask::Trays& a, const RelayStamp& h, Job& job) noexcept;
     void misrouted(const DiskSlot::Ask& m, Job& job) noexcept;
 
     [[nodiscard]] bool command_open() const noexcept { return rt_.command_open; }
@@ -266,6 +295,14 @@ private:
         proto::link::FrameTicket frame{};
     };
 
+    struct HeldImage {
+        Chan::Loan slot;
+        infra::ByteCount moved{};
+    };
+
+    enum class Leaving : std::uint8_t { No, Asked, Answered };
+
+    [[nodiscard]] bool play_piece_(hal::ISpiTransport& port, HeldImage& image) const noexcept;
     void return_played_() noexcept;
 
     void resume_(Chan::Loan&& l) noexcept;
@@ -301,6 +338,7 @@ private:
 
     [[nodiscard]] bool send_notices_() noexcept;
     [[nodiscard]] bool send_speed_() noexcept;
+    [[nodiscard]] bool send_trays_() noexcept;
 
     [[nodiscard]] static bool runs_(
         std::span<const proto::DiskPollStep> steps,
@@ -348,6 +386,9 @@ private:
 
         proto::DiskNotices notices{};
         std::optional<proto::DriveSpeed> speed{};
+        std::optional<proto::DiskUnits> trays{};
+        Leaving leaving = Leaving::No;
+        bool owes = false;
         infra::IndexedArray<Order, proto::DiskUnits::kSize, proto::DiskUnit> orders{};
 
         RoundWords round_words{};
@@ -376,6 +417,7 @@ private:
 
     std::optional<Chan::Loan> held_{};
     std::optional<Unplayed> unplayed_{};
+    std::optional<HeldImage> image_{};
 };
 
 }

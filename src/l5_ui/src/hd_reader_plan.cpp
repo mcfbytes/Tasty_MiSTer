@@ -30,29 +30,36 @@ constexpr std::string_view kPageWord = "Page ";
 
 }
 
-HdReaderPlan::HdReaderPlan(const HdPlanInputs& in, ReaderRequest doc)
-    : ctx_(in.ctx),
-      doc_(std::move(doc)),
+HdReaderState::HdReaderState(ReaderRequest doc)
+    : doc_(std::move(doc)),
       format_(doc_.is_built_in() ? DocText::Format::Markdown : DocText::format_of(doc_.rel())) {
+    TASTY_SEAT_BODY(HdReaderState);
+}
+
+HdReaderPlan::HdReaderPlan(const HdPlanInputs& in, ReaderRequest doc)
+    : HdRowPlan<HdReaderState>(std::move(doc)) {
     TASTY_SEAT_BODY(HdReaderPlan);
-    paging_.at = doc_.from();
-    paging_.back.assign(doc_.back().begin(), doc_.back().end());
-    if (doc_.is_built_in()) {
+    state_.paging_.at = state_.doc_.from();
+    state_.paging_.back.assign(state_.doc_.back().begin(), state_.doc_.back().end());
+    if (state_.doc_.is_built_in()) {
         show_(
-            infra::affine::from_clamped(doc_.built_in_text(), paging_.at - proto::kFileStart),
+            infra::affine::from_clamped(
+                state_.doc_.built_in_text(),
+                state_.paging_.at - proto::kFileStart
+            ),
             true
         );
         return;
     }
-    page_.resize(app::DocReadLane::kPageBytes);
-    ask_(paging_.at);
+    state_.page_.resize(app::DocReadLane::kPageBytes);
+    ask_(state_.paging_.at, in.at);
     build_();
 }
 
-HdReaderPlan::~HdReaderPlan() {
+void HdReaderPlan::on_exit(PageCall& at) noexcept {
     TASTY_SEAT_BODY(HdReaderPlan);
-    if (out_.issued())
-        ctx_.doc_reads.forget(out_);
+    if (state_.out_.issued())
+        at.ctx.doc_reads.forget(state_.out_);
 }
 
 PageId HdReaderPlan::id() const {
@@ -62,117 +69,110 @@ PageId HdReaderPlan::id() const {
 
 std::string_view HdReaderPlan::title() const {
     TASTY_SEAT_BODY(HdReaderPlan);
-    return doc_.title();
+    return state_.doc_.title();
 }
 
-std::span<const std::reference_wrapper<IRow>> HdReaderPlan::rows() const {
-    TASTY_SEAT_BODY(HdReaderPlan);
-    return refs_;
-}
-
-Footnote HdReaderPlan::footnote(const IRow&) const {
+Footnote HdReaderPlan::row_footnote(RowIndex, const PageView&) const {
     TASTY_SEAT_BODY(HdReaderPlan);
     Footnote note{};
-    if (doc_.is_built_in() || showing_ != Showing::Lines)
+    if (state_.doc_.is_built_in() || state_.showing_ != Showing::Lines)
         return note;
-    const std::string page = std::string{kPageWord} + std::to_string(paging_.back.size() + 1);
+    const std::string page = std::string{kPageWord}
+        + std::to_string(state_.paging_.back.size() + 1);
     (void)note.help.assign(page);
     return note;
 }
 
-Transition HdReaderPlan::on_tick() {
+Transition HdReaderPlan::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdReaderPlan);
-    if (ask_owed_) {
-        ask_(paging_.at);
-        if (!ask_owed_)
+    if (state_.ask_owed_) {
+        ask_(state_.paging_.at, at);
+        if (!state_.ask_owed_)
             build_();
         return Transition{};
     }
-    if (!out_.issued())
+    if (!state_.out_.issued())
         return Transition{};
-    const std::optional<app::DocReadLane::Answer> answer = ctx_.doc_reads.take(
-        out_,
-        std::as_writable_bytes(std::span{page_})
+    const std::optional<app::DocReadLane::Answer> answer = at.ctx.doc_reads.take(
+        state_.out_,
+        std::as_writable_bytes(std::span{state_.page_})
     );
     if (!answer)
         return Transition{};
-    out_ = app::DocReadLane::Ticket{};
+    state_.out_ = app::DocReadLane::Ticket{};
     if (answer->fault) {
         fail_(answer->fault->code == Errc::not_found ? kNotOnCard : kUnreadable);
         return Transition{};
     }
-    show_(infra::affine::first(std::string_view{page_}, answer->length), answer->ends);
+    show_(infra::affine::first(std::string_view{state_.page_}, answer->length), answer->ends);
     return Transition{};
 }
 
-void HdReaderPlan::ask_(proto::FileOffset from) {
+void HdReaderPlan::ask_(proto::FileOffset from, PageCall& at) {
     TASTY_SEAT_BODY(HdReaderPlan);
-    showing_ = Showing::Loading;
-    const Ex<app::DocReadLane::Ticket> ticket = ctx_.doc_reads.ask(doc_.rel(), from);
+    state_.showing_ = Showing::Loading;
+    const Ex<app::DocReadLane::Ticket> ticket = at.ctx.doc_reads.ask(state_.doc_.rel(), from);
     if (ticket) {
-        out_ = *ticket;
-        ask_owed_ = false;
+        state_.out_ = *ticket;
+        state_.ask_owed_ = false;
         return;
     }
-    ask_owed_ = ticket.error().code == Errc::would_block;
-    if (!ask_owed_) {
-        refusals_.add();
+    state_.ask_owed_ = ticket.error().code == Errc::would_block;
+    if (!state_.ask_owed_) {
+        state_.refusals_.add();
         fail_(kUnreadable);
     }
 }
 
 void HdReaderPlan::fail_(std::string_view why) {
     TASTY_SEAT_BODY(HdReaderPlan);
-    showing_ = Showing::Fault;
-    fault_ = why;
-    lines_.clear();
+    state_.showing_ = Showing::Fault;
+    state_.fault_ = why;
+    state_.lines_.clear();
     build_();
 }
 
 void HdReaderPlan::show_(std::string_view bytes, bool ends) {
     TASTY_SEAT_BODY(HdReaderPlan);
-    DocText::Page page = DocText::lay_out_page(bytes, format_, ends, kLinesPerPage);
-    paging_.ends = (ends && page.taken.size() == bytes.size()) || page.taken.empty();
-    next_ = paging_.at + proto::FileSize::of(std::span{page.taken});
-    lines_ = std::move(page.lines);
-    showing_ = Showing::Lines;
+    DocText::Page page = DocText::lay_out_page(bytes, state_.format_, ends, kLinesPerPage);
+    state_.paging_.ends = (ends && page.taken.size() == bytes.size()) || page.taken.empty();
+    state_.next_ = state_.paging_.at + proto::FileSize::of(std::span{page.taken});
+    state_.lines_ = std::move(page.lines);
+    state_.showing_ = Showing::Lines;
     build_();
 }
 
 void HdReaderPlan::build_() {
     TASTY_SEAT_BODY(HdReaderPlan);
-    rows_.clear();
-    refs_.clear();
-    if (!paging_.back.empty() && showing_ != Showing::Loading)
-        rows_.push_back(std::make_unique<TurnRow>(*this, Turn::Previous));
-    switch (showing_) {
+    list_.clear();
+    if (!state_.paging_.back.empty() && state_.showing_ != Showing::Loading)
+        list_.add(std::make_unique<HdReaderState::TurnRow>(HdReaderState::Turn::Previous));
+    switch (state_.showing_) {
         case Showing::Loading:
-            rows_.push_back(std::make_unique<LineRow>(kLoading));
+            list_.add(std::make_unique<LineRow>(kLoading));
             break;
         case Showing::Fault:
-            rows_.push_back(std::make_unique<LineRow>(fault_));
+            list_.add(std::make_unique<LineRow>(state_.fault_));
             break;
         case Showing::Lines:
-            if (lines_.empty())
-                rows_.push_back(std::make_unique<LineRow>(kEmpty));
-            for (const DocText::Line& line : lines_) {
+            if (state_.lines_.empty())
+                list_.add(std::make_unique<LineRow>(kEmpty));
+            for (const DocText::Line& line : state_.lines_) {
                 if (line.kind == DocText::LineKind::Heading) {
-                    rows_.push_back(std::make_unique<HdHeaderRow>(line.text));
+                    list_.add(std::make_unique<HdHeaderRow>(line.text));
                 } else {
-                    rows_.push_back(std::make_unique<LineRow>(line.text));
+                    list_.add(std::make_unique<LineRow>(line.text));
                 }
             }
-            if (!paging_.ends)
-                rows_.push_back(std::make_unique<TurnRow>(*this, Turn::Next));
+            if (!state_.paging_.ends)
+                list_.add(std::make_unique<HdReaderState::TurnRow>(HdReaderState::Turn::Next));
             break;
     }
-    for (const std::unique_ptr<IRow>& row : rows_)
-        refs_.emplace_back(*row);
 }
 
-Transition HdReaderPlan::turn_(Turn turn) {
-    TASTY_SEAT_BODY(HdReaderPlan);
-    if (!ctx_.launches.reader) {
+Transition HdReaderState::turn_(Turn turn, PageCall& at) {
+    TASTY_SEAT_BODY(HdReaderState);
+    if (!at.ctx.launches.reader) {
         refusals_.add();
         return Transition{};
     }
@@ -191,10 +191,10 @@ Transition HdReaderPlan::turn_(Turn turn) {
             back.push_back(paging_.at);
             break;
     }
-    return ctx_.launches.reader->open(PageId::HdReader, doc_.at(to, std::move(back)), true);
+    return at.ctx.launches.reader->open(PageId::HdReader, doc_.at(to, std::move(back)), true);
 }
 
-Row HdReaderPlan::LineRow::describe(const RowCx&) const {
+Row HdReaderPlan::LineRow::describe(const RowView&) const {
     TASTY_SEAT_BODY(LineRow);
     Row r{};
     r.kind = RowKind::Text;
@@ -207,7 +207,7 @@ Transition HdReaderPlan::LineRow::select(const RowCx&) {
     return Transition{};
 }
 
-Row HdReaderPlan::TurnRow::describe(const RowCx&) const {
+Row HdReaderState::TurnRow::describe(const HdReaderState&, const RowView&) const {
     TASTY_SEAT_BODY(TurnRow);
     Row r{};
     r.kind = RowKind::Action;
@@ -215,9 +215,9 @@ Row HdReaderPlan::TurnRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition HdReaderPlan::TurnRow::select(const RowCx&) {
+Transition HdReaderState::TurnRow::select(HdReaderState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(TurnRow);
-    return plan_.turn_(turn_);
+    return s.turn_(turn_, cx.at);
 }
 
 }

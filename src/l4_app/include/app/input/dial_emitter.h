@@ -19,21 +19,19 @@ class DialEmitter {
 public:
     static constexpr infra::ParkTimeout kSpinRetry{1};
 
-    DialEmitter(
-        const xthread::WakeFlag& edge_reset,
-        xthread::Counter& activity,
-        svc::input::InputService& svc,
-        PadEgress& pads
-    ) noexcept
+    DialEmitter(const xthread::WakeFlag& edge_reset, xthread::Counter& activity) noexcept
         : edge_reset_(edge_reset),
-          activity_(activity),
-          svc_(svc),
-          pads_(pads) {}
+          activity_(activity) {}
 
     DialEmitter(const DialEmitter&) = delete;
     DialEmitter& operator=(const DialEmitter&) = delete;
 
-    void publish(bool muted, svc::InputGates gates) noexcept;
+    void publish(
+        bool muted,
+        svc::InputGates gates,
+        svc::input::InputService& svc,
+        PadEgress& pads
+    ) noexcept;
 
     [[nodiscard]] bool spin_owed() const noexcept { return gate_.spin_owed(); }
 
@@ -44,8 +42,6 @@ public:
 private:
     const xthread::WakeFlag& edge_reset_;
     xthread::Counter& activity_;
-    svc::input::InputService& svc_;
-    PadEgress& pads_;
     svc::input::DialGate gate_{};
     xthread::WakeFlag::Cursor reset_seen_{};
     infra::Tally binds_seen_{};

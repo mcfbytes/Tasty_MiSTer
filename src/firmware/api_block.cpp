@@ -55,7 +55,7 @@ constexpr infra::FileMode kSocketDirMode{0700};
 
 }
 
-void ApiBlock::open() noexcept {
+void ApiBlock::open(OpenVerdict& verdict) noexcept {
     if (no_place_for(w_.paths.socket)) {
         return report(
             "control API: no /run on this system (the session continues without it): open",
@@ -64,18 +64,18 @@ void ApiBlock::open() noexcept {
     }
     auto epoll = os::EpollSet::create();
     if (!epoll)
-        return w_.verdict.refuse("T-API: EpollSet::create", epoll.error());
+        return verdict.refuse("T-API: EpollSet::create", epoll.error());
     auto fds = w_.stops.open(w_.api_wake);
     if (!fds)
-        return w_.verdict.refuse("T-API: ParkFds::create", fds.error());
+        return verdict.refuse("T-API: ParkFds::create", fds.error());
     const auto boot_id = draw_boot_id();
     if (!boot_id)
-        return w_.verdict.refuse("T-API: read_entropy", boot_id.error());
+        return verdict.refuse("T-API: read_entropy", boot_id.error());
     auto listener = listen_at(w_.paths.socket);
     if (!listener)
-        return w_.verdict.refuse("T-API: UnixStreamListener::open", listener.error());
+        return verdict.refuse("T-API: UnixStreamListener::open", listener.error());
     if (auto added = epoll->add(listener->fd().get()); !added)
-        return w_.verdict.refuse("T-API: EpollSet::add", added.error());
+        return verdict.refuse("T-API: EpollSet::add", added.error());
     fds_.emplace(std::move(*fds));
     host_.emplace(
         std::move(*epoll),

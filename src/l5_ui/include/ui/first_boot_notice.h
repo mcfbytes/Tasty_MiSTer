@@ -27,7 +27,7 @@ public:
     void dismiss(app::recents::UiWriteLane& writes) noexcept;
 
     [[nodiscard]] static bool pending_in(const PageContext& ctx) noexcept;
-    static void dismiss_in(const PageContext& ctx) noexcept;
+    static void dismiss_in(PageContext& ctx) noexcept;
 
 private:
     std::optional<bool> seen_{};

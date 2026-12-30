@@ -70,6 +70,12 @@ public:
     static_assert(kCmos.well_formed());
     static constexpr std::string_view kCmosFile = "cmos.dat";
 
+    enum class Fact : std::uint8_t { CmosUnread };
+
+    [[nodiscard]] static constexpr std::uint8_t fact_byte(Fact f) noexcept {
+        return static_cast<std::uint8_t>(f);
+    }
+
     void service_kick(proto::link::Wire& wire) noexcept override;
 
     [[nodiscard]] std::span<const OptionRow> option_rows() const noexcept override {
@@ -110,6 +116,11 @@ private:
         IoIndex slot,
         const MountedPath& p
     ) override;
+    [[nodiscard]] Ex<RowsMoved> on_apply_load_facts(
+        proto::link::Wire& wire,
+        std::span<const std::uint8_t> facts,
+        const FactFiles& files
+    ) override;
 
     [[nodiscard]] infra::OptRef<ISectorKick> on_sector_kick() noexcept override {
         return infra::OptRef<ISectorKick>{*this};
@@ -127,7 +138,7 @@ private:
         return infra::OptRef<ISaveUpload>{*this};
     }
 
-    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() noexcept;
 
     void answer_hard_disks_(IDiskPort& port) noexcept;
 
@@ -142,6 +153,7 @@ private:
     std::array<ArchieConfig::Path, kFloppies> floppy_img_{};
 
     proto::FieldValue button_swap_{};
+    bool cmos_unread_ = false;
 };
 
 }

@@ -24,12 +24,14 @@ public:
         hal::ICoreSignals& signals,
         CoreSession& session,
         ILinkRouter& router,
-        const BindGeneration& gen
+        BindGeneration gen
     ) noexcept
         : signals_(signals),
           session_(session),
           gen_(gen),
           out_(router) {}
+
+    void bind_generation(BindGeneration gen) noexcept { gen_ = gen; }
 
     void service(Wire& wire) noexcept;
 
@@ -42,7 +44,7 @@ private:
 
     hal::ICoreSignals& signals_;
     CoreSession& session_;
-    const BindGeneration& gen_;
+    BindGeneration gen_;
     Port out_;
 };
 

@@ -67,17 +67,22 @@ auto LinkHealthPane::layout_() -> Layout {
     return out;
 }
 
-bool LinkHealthPane::do_shown(const StatusPaneParts&, LnkItem, PaneUnit) const {
+bool LinkHealthPane::do_shown(const StatusPaneParts&, LnkItem, PaneUnit, const PageView&) const {
     return true;
 }
 
-auto LinkHealthPane::do_line(const StatusPaneParts& parts, LnkItem item, PaneUnit) const -> Line {
+auto LinkHealthPane::do_line(
+    const StatusPaneParts& parts,
+    LnkItem item,
+    PaneUnit,
+    const PageView& at
+) const -> Line {
     const std::optional<app::DiagCounters> none{};
-    const std::optional<app::DiagCounters>& held = parts.ctx().status_port
-        ? parts.ctx().status_port->link_counters()
+    const std::optional<app::DiagCounters>& held = at.ctx.status_port
+        ? at.ctx.status_port->link_counters()
         : none;
-    const std::string waiting = parts.unanswered(parts.port_wired());
-    const std::string unavailable = parts.unanswered(false);
+    const std::string waiting = parts.unanswered(parts.port_wired(at), at);
+    const std::string unavailable = parts.unanswered(false, at);
     const auto counted = [&](std::string_view label, auto&& say) {
         return Line{.label = std::string{label}, .value = held ? say(*held) : waiting};
     };

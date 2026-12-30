@@ -53,33 +53,26 @@ static_assert(kStatusWordFields.size() * proto::BitField::kWordBits == proto::St
 }
 
 ConfigSaves::ConfigSaves(const Wiring& w) noexcept
-    : inbox_(w.inbox),
-      rx_(w.rx),
-      tally_(w.tally),
-      owner_events_(w.owner_events.producer()),
+    : rx_(w.rx),
       vfs_(w.vfs),
       card_(w.vfs),
       status_cell_(w.status_cell),
-      negotiated_(w.negotiated),
       sleeper_(w.sleeper),
       config_slot_cell_(w.config_slot) {}
 
-infra::OptRef<const cores::IConfigCodec> ConfigSaves::codec_() const noexcept {
-    const auto row = cores::find_core(negotiated_.core_name().view());
+infra::OptRef<const cores::IConfigCodec> ConfigSaves::codec_(const NegotiatedCore& core) noexcept {
+    const auto row = cores::find_core(core.core_name().view());
     if (!row)
         return {};
     return row->profile.config_codec;
 }
 
-std::string ConfigSaves::slot_rel(cores::ConfigSlot slot) const {
-    const auto codec = codec_();
+std::string ConfigSaves::slot_rel(cores::ConfigSlot slot, const NegotiatedCore& core) const {
+    const auto codec = codec_(core);
     std::string rel;
     if (!codec)
         return rel;
-    const auto name = codec->file_name(
-        cores::ConfigStem{negotiated_.saved_cfg_stem().view()},
-        slot
-    );
+    const auto name = codec->file_name(cores::ConfigStem{core.saved_cfg_stem().view()}, slot);
     if (name.view().empty())
         return {};
     rel = svc::card_rel({svc::kConfigDir, name.view()});
@@ -96,44 +89,59 @@ std::vector<std::uint8_t> ConfigSaves::read_slot_(std::string_view rel) const {
     return std::move(*bytes);
 }
 
-Ex<proto::FileId> ConfigSaves::intern_value_(std::span<const std::byte> value) {
+Ex<proto::FileId> ConfigSaves::intern_value_(std::span<const std::byte> value, OwnerIo& io) {
     if (value.empty())
         return proto::FileId{};
     std::vector<std::uint8_t> buf(value.size());
     std::memcpy(buf.data(), value.data(), value.size());
-    return inbox_.intern_file(FileIntern{.bytes = std::move(buf)});
+    return io.inbox.intern_file(FileIntern{.bytes = std::move(buf)});
 }
 
-void ConfigSaves::on(const UiRequest::SaveDips&, const UiRequest::Head& head) noexcept {
+void ConfigSaves::on(
+    const UiRequest::SaveDips&,
+    const UiRequest::Head& head,
+    const NegotiatedCore&,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(ConfigSaves);
     const CorrelationTag tag = head.tag;
-    if (!order_save_ask(proto::SaveKind::Dips, tag)) {
-        publish_save_verdict_(false, tag);
+    if (!order_save_ask(proto::SaveKind::Dips, tag, io)) {
+        publish_save_verdict_(false, tag, io);
     }
 }
 
-void ConfigSaves::on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head& head) noexcept {
+void ConfigSaves::on(
+    const UiRequest::SaveCoreConfig& req,
+    const UiRequest::Head& head,
+    const NegotiatedCore&,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(ConfigSaves);
     const CorrelationTag tag = head.tag;
     slot_save_slot_ = req.slot;
-    if (!order_save_ask(proto::SaveKind::Slot, tag)) {
-        publish_save_verdict_(false, tag);
+    if (!order_save_ask(proto::SaveKind::Slot, tag, io)) {
+        publish_save_verdict_(false, tag, io);
     }
 }
 
-void ConfigSaves::on(const UiRequest::ResetCoreDefaults&, const UiRequest::Head& head) {
+void ConfigSaves::on(
+    const UiRequest::ResetCoreDefaults&,
+    const UiRequest::Head& head,
+    const NegotiatedCore& core,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(ConfigSaves);
     const CorrelationTag tag = head.tag;
-    const auto row = cores::find_core(negotiated_.core_name().view());
+    const auto row = cores::find_core(core.core_name().view());
 
     if (row && settings_acts(row->profile) != SettingsActs::SaveAndReset) {
-        publish_save_verdict_(false, tag);
+        publish_save_verdict_(false, tag, io);
         return;
     }
-    const auto rel = core_cfg_rel(negotiated_.saved_cfg_stem().view());
-    const Ex<std::optional<DipDefaults>> dips = dip_defaults_();
+    const auto rel = core_cfg_rel(core.saved_cfg_stem().view());
+    const Ex<std::optional<DipDefaults>> dips = dip_defaults_(core);
     if (!rel || !dips) {
-        publish_save_verdict_(false, tag);
+        publish_save_verdict_(false, tag, io);
         return;
     }
     bool ok = true;
@@ -141,25 +149,27 @@ void ConfigSaves::on(const UiRequest::ResetCoreDefaults&, const UiRequest::Head&
         const proto::LinkOp op = infra::make<proto::LinkOp>(
             proto::LinkOp::WriteStatus{.field = field, .value = proto::FieldValue{}}
         );
-        ok = push_gating(inbox_, tally_, sleeper_, op) && ok;
+        ok = push_gating(io, sleeper_, op) && ok;
     }
     if (*dips)
-        ok = push_dip_defaults_((*dips)->table) && ok;
+        ok = push_dip_defaults_((*dips)->table, io) && ok;
     const proto::StatusWord::Bytes zero = proto::StatusWord{}.to_le_bytes();
-    ok = write_durably_(rel->view(), std::as_bytes(std::span{zero})) && ok;
+    ok = write_durably_(rel->view(), std::as_bytes(std::span{zero}), io) && ok;
     if (*dips) {
         const cores::mra::DipWord::Bytes pack = (*dips)->table.dip_def.le_bytes();
-        ok = write_durably_((*dips)->rel, std::as_bytes(std::span{pack})) && ok;
+        ok = write_durably_((*dips)->rel, std::as_bytes(std::span{pack}), io) && ok;
     }
-    publish_save_verdict_(ok, tag);
+    publish_save_verdict_(ok, tag, io);
 }
 
-Ex<std::optional<ConfigSaves::DipDefaults>> ConfigSaves::dip_defaults_() const {
-    if (!negotiated_.made_with_manifest())
+Ex<std::optional<ConfigSaves::DipDefaults>> ConfigSaves::dip_defaults_(
+    const NegotiatedCore& core
+) const {
+    if (!core.made_with_manifest())
         return std::optional<DipDefaults>{};
     const cores::CoreManifest manifest{
-        .path = negotiated_.manifest_rel().view(),
-        .text = negotiated_.manifest_text()
+        .path = core.manifest_rel().view(),
+        .text = core.manifest_text()
     };
     Ex<std::optional<cores::mra::ManifestDips>> dips = cores::mra::read_manifest_dips(
         manifest,
@@ -176,7 +186,7 @@ Ex<std::optional<ConfigSaves::DipDefaults>> ConfigSaves::dip_defaults_() const {
     }};
 }
 
-bool ConfigSaves::push_dip_defaults_(const cores::mra::SwitchTable& table) noexcept {
+bool ConfigSaves::push_dip_defaults_(const cores::mra::SwitchTable& table, OwnerIo& io) noexcept {
     bool ok = true;
     for (std::size_t i = 0; i < table.rows.size(); ++i) {
         const cores::mra::DipRow& d = table.rows[i];
@@ -188,7 +198,7 @@ bool ConfigSaves::push_dip_defaults_(const cores::mra::SwitchTable& table) noexc
             const proto::LinkOp op = infra::make<proto::LinkOp>(
                 proto::LinkOp::SetDip{.row = proto::DipRowIndex::truncating(i), .choice = n}
             );
-            ok = push_gating(inbox_, tally_, sleeper_, op) && ok;
+            ok = push_gating(io, sleeper_, op) && ok;
             break;
         }
     }
@@ -196,13 +206,13 @@ bool ConfigSaves::push_dip_defaults_(const cores::mra::SwitchTable& table) noexc
     const proto::LinkOp pulse = infra::make<proto::LinkOp>(
         proto::LinkOp::PulseOption{.bit = proto::kResetBit}
     );
-    return push_gating(inbox_, tally_, sleeper_, pulse) && ok;
+    return push_gating(io, sleeper_, pulse) && ok;
 }
 
-void ConfigSaves::publish_slot_previews() {
+void ConfigSaves::publish_slot_previews(const NegotiatedCore& core) {
     TASTY_SEAT_BODY(ConfigSaves);
     preview_scratch_ = ConfigSlotTable{};
-    const auto codec = codec_();
+    const auto codec = codec_(core);
     if (codec) {
         const cores::ConfigSlotCount count = std::min(
             codec->slot_count(),
@@ -211,7 +221,7 @@ void ConfigSaves::publish_slot_previews() {
         preview_scratch_.count = count;
         preview_scratch_.rules = codec->rules();
         count.for_each_slot([&](cores::ConfigSlot slot) {
-            const std::vector<std::uint8_t> bytes = read_slot_(slot_rel(slot));
+            const std::vector<std::uint8_t> bytes = read_slot_(slot_rel(slot, core));
             if (!bytes.empty())
                 preview_scratch_.exists = preview_scratch_.exists.with(slot);
             const auto blob = cores::ConfigBlob{
@@ -223,9 +233,9 @@ void ConfigSaves::publish_slot_previews() {
     config_slot_cell_.publish(preview_scratch_);
 }
 
-bool ConfigSaves::bind_slot_value(std::string_view rel) {
+bool ConfigSaves::order_slot_bind_(std::string_view rel, const NegotiatedCore& core, OwnerIo& io) {
     TASTY_SEAT_BODY(ConfigSaves);
-    const auto codec = codec_();
+    const auto codec = codec_(core);
     if (!codec)
         return false;
     std::array<std::byte, cores::kMaxConfigValueBytes> value{};
@@ -239,129 +249,156 @@ bool ConfigSaves::bind_slot_value(std::string_view rel) {
         )) {
         return false;
     }
-    const auto id = intern_value_(value_span);
+    const auto id = intern_value_(value_span, io);
     if (!id)
         return false;
     proto::LinkOp::BindSlotConfig op{};
     op.file = *id;
-    return push_dropping(inbox_, tally_, op);
+    return push_dropping(io, op);
 }
 
-SlotLoad ConfigSaves::load_slot(cores::ConfigSlot slot, CorrelationTag tag) {
+SlotLoad ConfigSaves::load_slot(
+    cores::ConfigSlot slot,
+    CorrelationTag tag,
+    const NegotiatedCore& core,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(ConfigSaves);
-    const std::string rel = slot_rel(slot);
+    const std::string rel = slot_rel(slot, core);
     if (rel.empty())
         return SlotLoad::NoRole;
-    if (!bind_slot_value(rel)) {
-        publish_save_verdict_(false, tag);
+    if (!order_slot_bind_(rel, core, io)) {
+        publish_save_verdict_(false, tag, io);
         return SlotLoad::Refused;
     }
     return SlotLoad::Bound;
 }
 
-void ConfigSaves::publish_save_verdict_(bool ok, CorrelationTag tag) noexcept {
-    owner_events_.push(
+void ConfigSaves::publish_save_verdict_(bool ok, CorrelationTag tag, OwnerIo& io) noexcept {
+    io.events.push(
         Event::InfoRequest{.id = ok ? InfoId::SaveWritten : InfoId::SaveFailed},
         Event::Head{ERR_SITE(), {}, tag}
     );
 }
 
-void ConfigSaves::order_save_upload_() noexcept {
-    (void)push_dropping(inbox_, tally_, proto::LinkOp::SaveUpload{});
+void ConfigSaves::order_save_upload_(OwnerIo& io) noexcept {
+    (void)push_dropping(io, proto::LinkOp::SaveUpload{});
 }
 
-bool ConfigSaves::order_save_ask(proto::SaveKind kind, CorrelationTag tag, bool gating) noexcept {
+bool ConfigSaves::order_save_ask(
+    proto::SaveKind kind,
+    CorrelationTag tag,
+    OwnerIo& io,
+    bool gating
+) noexcept {
     TASTY_SEAT_BODY(ConfigSaves);
     const proto::LinkOp op = infra::make<proto::LinkOp>(
         proto::LinkOp::SaveAsk{.which = kind, .tag = tag}
     );
     if (gating)
-        return push_gating(inbox_, tally_, sleeper_, op);
-    return push_dropping(inbox_, tally_, op);
+        return push_gating(io, sleeper_, op);
+    return push_dropping(io, op);
 }
 
-bool ConfigSaves::write_durably_(std::string_view rel, std::span<const std::byte> bytes) {
+bool ConfigSaves::write_durably_(
+    std::string_view rel,
+    std::span<const std::byte> bytes,
+    OwnerIo& io
+) {
     if (card_.replace_file(rel, bytes).has_value())
         return true;
-    tally_.crossed.save_write_failures.add();
+    io.tally.crossed.save_write_failures.add();
     return false;
 }
 
-void ConfigSaves::on(const UiRequest::SaveConfig&, const UiRequest::Head& head) {
+void ConfigSaves::on(
+    const UiRequest::SaveConfig&,
+    const UiRequest::Head& head,
+    const NegotiatedCore& core,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(ConfigSaves);
     const CorrelationTag tag = head.tag;
-    const auto row = cores::find_core(negotiated_.core_name().view());
+    const auto row = cores::find_core(core.core_name().view());
 
     if (row && row->profile.config_codec && row->profile.settings_in_startup_slot) {
         slot_save_slot_ = cores::kStartupSlot;
-        if (!order_save_ask(proto::SaveKind::Slot, tag))
-            publish_save_verdict_(false, tag);
+        if (!order_save_ask(proto::SaveKind::Slot, tag, io))
+            publish_save_verdict_(false, tag, io);
         return;
     }
 
     if (row && row->profile.suppress_reset_status_write) {
-        publish_save_verdict_(false, tag);
+        publish_save_verdict_(false, tag, io);
         return;
     }
-    const auto rel = core_cfg_rel(negotiated_.saved_cfg_stem().view());
+    const auto rel = core_cfg_rel(core.saved_cfg_stem().view());
     if (!rel) {
-        publish_save_verdict_(false, tag);
+        publish_save_verdict_(false, tag, io);
         return;
     }
     const auto sample = status_cell_.sample();
     if (!sample.generation.held()) {
 
-        publish_save_verdict_(false, tag);
+        publish_save_verdict_(false, tag, io);
         return;
     }
 
     const proto::StatusWord::Bytes bytes = sample.value.to_le_bytes();
-    bool ok = write_durably_(rel->view(), std::as_bytes(std::span{bytes}));
+    bool ok = write_durably_(rel->view(), std::as_bytes(std::span{bytes}), io);
 
     if (row && row->profile.config_codec) {
 
         slot_save_slot_ = cores::kStartupSlot;
-        ok = negotiated_.core_live() && order_save_ask(proto::SaveKind::Slot, tag) && ok;
+        ok = core.core_live() && order_save_ask(proto::SaveKind::Slot, tag, io) && ok;
     }
-    order_save_upload_();
-    publish_save_verdict_(ok, tag);
+    order_save_upload_(io);
+    publish_save_verdict_(ok, tag, io);
 }
 
-void ConfigSaves::on_save_bytes(const proto::LinkEvent::SaveBytes& e) {
+void ConfigSaves::on_save_bytes(
+    const proto::LinkEvent::SaveBytes& e,
+    const NegotiatedCore& core,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(ConfigSaves);
     if (e.status != proto::SaveStatus::Bytes) {
 
         if (e.tag)
-            publish_save_verdict_(false, e.tag);
+            publish_save_verdict_(false, e.tag, io);
         return;
     }
     if (e.which == proto::SaveKind::Slot) {
-        on_slot_value(e);
+        on_slot_value(e, core, io);
         return;
     }
     const auto path = rx_.bytes(e.rel_path);
     const auto payload = rx_.bytes(e.payload);
-    const bool ok = write_durably_(infra::as_text(path), std::as_bytes(payload));
+    const bool ok = write_durably_(infra::as_text(path), std::as_bytes(payload), io);
 
     if (e.tag && !ok)
-        publish_save_verdict_(false, e.tag);
+        publish_save_verdict_(false, e.tag, io);
 }
 
-void ConfigSaves::on_slot_value(const proto::LinkEvent::SaveBytes& e) {
+void ConfigSaves::on_slot_value(
+    const proto::LinkEvent::SaveBytes& e,
+    const NegotiatedCore& core,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(ConfigSaves);
-    const auto codec = codec_();
-    const std::string rel = codec ? slot_rel(slot_save_slot_) : std::string{};
+    const auto codec = codec_(core);
+    const std::string rel = codec ? slot_rel(slot_save_slot_, core) : std::string{};
     const auto payload = rx_.bytes(e.payload);
     std::array<std::byte, cores::kMaxConfigValueBytes> file{};
     const auto encoded = codec ? codec->encode(infra::byte_cast<const std::byte>(payload), file)
                                : std::span<const std::byte>{};
-    const bool ok = !rel.empty() && !encoded.empty() && write_durably_(rel, encoded);
+    const bool ok = !rel.empty() && !encoded.empty() && write_durably_(rel, encoded, io);
     if (e.tag && !ok)
-        publish_save_verdict_(false, e.tag);
+        publish_save_verdict_(false, e.tag, io);
     if (e.tag && ok) {
-        tally_.config_saves.add();
+        io.tally.config_saves.add();
 
-        publish_slot_previews();
+        publish_slot_previews(core);
     }
 }
 

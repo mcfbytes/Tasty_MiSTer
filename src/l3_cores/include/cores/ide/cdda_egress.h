@@ -12,6 +12,7 @@
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 #include "proto/disk_act.h"
+#include "proto/disk_address.h"
 #include "svc/disc/track.h"
 
 namespace mister::cores::ide {
@@ -43,6 +44,11 @@ public:
     [[nodiscard]] bool stage(AtapiDrive& drive) noexcept;
 
     [[nodiscard]] std::optional<Piece> next() noexcept;
+
+    [[nodiscard]] proto::DiskAct next_act(
+        proto::DiskAddress fifo,
+        std::span<std::byte, proto::kDiskActBytes> bytes
+    ) noexcept;
 
     [[nodiscard]] bool pending() const noexcept { return sent_ != kSpent; }
 

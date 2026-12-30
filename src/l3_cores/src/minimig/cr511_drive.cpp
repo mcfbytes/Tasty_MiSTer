@@ -27,7 +27,7 @@ constexpr infra::ByteCount kBlankShort{4};
 
 static_assert(
     Cr511Drive::kSectorPieceBytes
-    <= infra::ByteCount{proto::kDiskSlotBytes / proto::DiskAct::kWordBytes}
+    <= infra::ByteCount{proto::kDiskFrameBytes / proto::DiskAct::kWordBytes}
 );
 
 bool is_none(const proto::DiskAct& act) noexcept {
@@ -60,6 +60,8 @@ void Cr511Drive::init(Instant now) noexcept {
     }
     swap_pending_ = false;
     swap_ready_.reset();
+    nvram_.reset();
+    card_.reset();
 }
 
 void Cr511Drive::forget(Instant now) noexcept {
@@ -67,8 +69,9 @@ void Cr511Drive::forget(Instant now) noexcept {
     active_ = false;
     disc_.reset();
     path_.clear();
-    nvram_path_ = {};
-    card_path_ = {};
+    nvram_.forget();
+    card_.forget();
+    leaving_ = false;
     stch_retries_ = StchBudget::none();
     stch_wait_ack_ = false;
     stch_playstart_ = false;
@@ -81,8 +84,8 @@ void Cr511Drive::bind(std::optional<CdDisc> disc, std::string_view path, Instant
     disc_ = std::move(disc);
     if (!disc_)
         path = {};
-    card_path_ = cd_save_path(CdSave::CdtvCard, path);
-    nvram_path_ = cd_save_path(CdSave::CdtvNvram, path);
+    nvram_.follow(cd_save_path(CdSave::CdtvNvram, path));
+    card_.follow(cd_save_path(CdSave::CdtvCard, path));
     const bool has_path = !path.empty();
     const bool swap = media_ && has_path && std::string_view{path_} != path;
     path_.assign(path);
@@ -110,6 +113,33 @@ void Cr511Drive::bind(std::optional<CdDisc> disc, std::string_view path, Instant
 void Cr511Drive::on_status(CdStatus status) noexcept {
     TASTY_SEAT_BODY(Cr511Drive);
     status_ = status;
+    nvram_.on_status(status);
+    card_.on_status(status);
+}
+
+void Cr511Drive::osd_opened() noexcept {
+    TASTY_SEAT_BODY(Cr511Drive);
+    nvram_.osd_opened();
+    card_.osd_opened();
+}
+
+void Cr511Drive::leaving() noexcept {
+    TASTY_SEAT_BODY(Cr511Drive);
+    leaving_ = true;
+    nvram_.leaving();
+    card_.leaving();
+}
+
+void Cr511Drive::lost() noexcept {
+    TASTY_SEAT_BODY(Cr511Drive);
+    pending_ = Pending::None;
+    nvram_.lost();
+    card_.lost();
+}
+
+void Cr511Drive::add_saves_to(DriveTally& all) const noexcept {
+    nvram_.add_to(all);
+    card_.add_to(all);
 }
 
 void Cr511Drive::on_byte(std::byte byte) noexcept {
@@ -128,6 +158,12 @@ void Cr511Drive::settled(std::span<const std::byte> bulk) noexcept {
                 stch_wait_ack_ = false;
                 stch_retries_ = StchBudget::none();
             }
+            return;
+        case Pending::Nvram:
+            nvram_.settled(bulk);
+            return;
+        case Pending::Card:
+            card_.settled(bulk);
             return;
         case Pending::None:
         case Pending::Write:
@@ -173,6 +209,9 @@ proto::DiskAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
 
     if (read_ && read_->mid_sector())
         return read_data_(now, bulk);
+
+    if (proto::DiskAct a = images_(now, bulk); !is_none(a) || leaving_)
+        return a;
     if (swap_pending_ && swap_ready_ && now >= *swap_ready_) {
         swap_pending_ = false;
         media_ = true;
@@ -203,6 +242,17 @@ proto::DiskAct Cr511Drive::next(Instant now, BulkBytes bulk) noexcept {
     return {};
 }
 
+proto::DiskAct Cr511Drive::images_(Instant now, BulkBytes bulk) noexcept {
+    if (proto::DiskAct a = nvram_.next(now, bulk); !is_none(a)) {
+        pending_ = Pending::Nvram;
+        return a;
+    }
+    const proto::DiskAct a = card_.next(now, bulk);
+    if (!is_none(a))
+        pending_ = Pending::Card;
+    return a;
+}
+
 std::optional<Cr511Drive::Instant> Cr511Drive::deadline(Instant now) const noexcept {
     if (!active_)
         return std::nullopt;
@@ -210,6 +260,12 @@ std::optional<Cr511Drive::Instant> Cr511Drive::deadline(Instant now) const noexc
     const auto sooner = [&at](Instant t) {
         at = at ? std::min(*at, t) : t;
     };
+    if (const std::optional<Instant> t = nvram_.deadline())
+        sooner(*t);
+    if (const std::optional<Instant> t = card_.deadline())
+        sooner(*t);
+    if (leaving_)
+        return at;
     if (swap_pending_ && swap_ready_)
         sooner(*swap_ready_);
     if (stch_retries_.pending() && stch_next_)

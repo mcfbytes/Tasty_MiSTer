@@ -11,6 +11,7 @@
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "infra/tally.h"
 #include "proto/block_geometry.h"
 #include "proto/image_source.h"
 #include "proto/types.h"
@@ -69,6 +70,8 @@ public:
     ) noexcept = 0;
 
     [[nodiscard]] virtual proto::IImageSource& descriptor() noexcept = 0;
+
+    [[nodiscard]] virtual infra::Tally open_failures() const noexcept { return {}; }
 
 protected:
     ISaveChannel() = default;

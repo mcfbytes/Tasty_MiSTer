@@ -74,17 +74,18 @@ private:
         Done = LadderPc::kDone,
     };
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
     void restore_();
-    [[nodiscard]] Ex<bool> bind_rom_();
+    [[nodiscard]] Ex<bool> bind_rom_(ILadderHost& host);
 
-    [[nodiscard]] Ex<bool> bind_disk_(IoIndex slot, Rung next);
-    [[nodiscard]] Ex<bool> rom_rung_();
-    [[nodiscard]] Ex<bool> cmos_rung_();
+    [[nodiscard]] Ex<bool> bind_disk_(ILadderHost& host, IoIndex slot, Rung next);
+    [[nodiscard]] Ex<bool> rom_rung_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> cmos_rung_(ILadderHost& host);
 
-    [[nodiscard]] std::string cmos_path_() const;
-    [[nodiscard]] std::vector<std::uint8_t> read_cmos_() const;
+    [[nodiscard]] std::string cmos_path_();
+
+    [[nodiscard]] std::vector<std::uint8_t> read_cmos_();
 
     [[nodiscard]] std::string& rom_path_() noexcept { return slot_path_(ArchieCore::kRomSlot); }
 
@@ -98,6 +99,8 @@ private:
     std::string config_;
     std::optional<PayloadPieces> cmos_{};
     bool cmos_read_ = false;
+    bool cmos_unread_ = false;
+    bool cmos_told_ = false;
 
     std::array<std::string, kLadderCarrySlots> paths_{};
 };

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 #include "hal/board_profile.h"
@@ -17,13 +18,24 @@ consteval bool every_measured_timing(Pred pred) {
     });
 }
 
-template <class Field>
-consteval std::optional<Field> min_measured_timing(Field LinkTimingValues::* field) {
-    std::optional<Field> least;
+consteval std::optional<std::uint32_t> min_measured_round_budget_words() {
+    std::optional<std::uint32_t> least;
     for (const BoardProfile* p : board_table()) {
         if (!all_measured(p->timing))
             continue;
-        const Field value = LinkTimingValues::measured(p->timing).*field;
+        const std::uint32_t value = LinkTimingValues::measured(p->timing).round_budget_words;
+        if (!least || value < *least)
+            least = value;
+    }
+    return least;
+}
+
+consteval std::optional<std::uint32_t> min_measured_load_budget_words() {
+    std::optional<std::uint32_t> least;
+    for (const BoardProfile* p : board_table()) {
+        if (!all_measured(p->timing))
+            continue;
+        const std::uint32_t value = LinkTimingValues::measured(p->timing).load_budget_words;
         if (!least || value < *least)
             least = value;
     }

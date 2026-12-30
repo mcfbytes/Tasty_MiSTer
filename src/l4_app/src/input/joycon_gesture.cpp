@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/input/joycon_gesture.h"
 
-#include <span>
+#include <optional>
 
 #include "infra/opt_ref.h"
 #include "svc/input/input_device.h"
-#include "svc/input/input_service.h"
 #include "svc/input/joycon_half.h"
 #include "svc/input/player_slots.h"
 
@@ -22,15 +21,12 @@ namespace {
     return d.engines().joycon && d.engines().joycon->asks();
 }
 
-}
-
-std::optional<JoyConAsk> JoyConGesture::asked_now_() const noexcept {
+[[nodiscard]] std::optional<JoyConAsk> asked_now(std::span<const InputDevice> devices) noexcept {
     const auto hash = [](const InputDevice& d) {
         return svc::input::PlayerSlots::hash_of(d.identity());
     };
     infra::OptRef<const InputDevice> left{};
     infra::OptRef<const InputDevice> right{};
-    const std::span<const InputDevice> devices = svc_.devices();
     for (const InputDevice& d : devices) {
         if (!asks(d))
             continue;
@@ -49,11 +45,13 @@ std::optional<JoyConAsk> JoyConGesture::asked_now_() const noexcept {
     return JoyConAsk{hash(*left), hash(*right), JoyConHold::Joined};
 }
 
-void JoyConGesture::on_report(const InputDevice& d) noexcept {
+}
+
+void JoyConGesture::on_report(const InputDevice& d, std::span<const InputDevice> devices) noexcept {
     TASTY_SEAT_BODY(JoyConGesture);
     if (!cell_ || !d.engines().joycon)
         return;
-    const std::optional<JoyConAsk> ask = asked_now_();
+    const std::optional<JoyConAsk> ask = asked_now(devices);
     if (ask && !asked_) {
         cell_->publish(*ask);
         rebuild_.request();

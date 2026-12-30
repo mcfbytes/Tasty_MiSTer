@@ -26,7 +26,7 @@ Wires::Wires(const BootParts& plat, Ground& ground, std::unique_ptr<ModeWires> m
       nic{ground},
       capture{},
       surface{},
-      pcm{plat, ground},
+      pcm{ground},
       replay{},
       rec{ground},
       zone_kick{ground.wakes.main_wake.flag().kicker()},

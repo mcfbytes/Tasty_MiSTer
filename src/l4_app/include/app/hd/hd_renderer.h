@@ -46,10 +46,12 @@ class HdRenderer {
     TASTY_SEAT_RESIDENT(HdOsd);
 
 public:
-    static constexpr std::chrono::nanoseconds kDeadlineNs{1'000'000'000};
+    static constexpr std::chrono::nanoseconds kDeadlineNs{10'000'000'000};
     static constexpr std::size_t kMaxFrameBytes = 4u * 1024u * 1024u;
 
     static constexpr std::chrono::nanoseconds kSliceNs{2'000'000};
+
+    static constexpr std::chrono::nanoseconds kPictureHold{120'000'000};
 
     struct Wiring {
         const os::IClock& clock;
@@ -116,6 +118,10 @@ private:
     [[nodiscard]] std::optional<FlipBuffer> flip_target_(HdFlipHolds::Instant now) const noexcept;
     [[nodiscard]] bool flip_wanted_() const noexcept;
     [[nodiscard]] bool can_progress_(os::RawMonotonicClock::time_point now) const noexcept;
+
+    [[nodiscard]] bool awaits_picture_(os::RawMonotonicClock::time_point now) const noexcept;
+
+    [[nodiscard]] bool tick_due_(os::RawMonotonicClock::time_point now) const noexcept;
     [[nodiscard]] std::optional<HdFlipHolds::Span> wait_ns_(
         HdFlipHolds::Instant now
     ) const noexcept;
@@ -123,6 +129,7 @@ private:
 
     void refuse_surface_() noexcept;
     void close_job_() noexcept;
+    [[nodiscard]] std::unique_ptr<HdRaster>& raster_of_(HdTemplateId tmpl) noexcept;
     [[nodiscard]] std::unique_ptr<HdRaster>& raster_() noexcept;
     [[nodiscard]] bool retheme_(HdLook look) noexcept;
 
@@ -144,6 +151,8 @@ private:
 
     Wiring w_;
     HdTickPacer pacer_;
+
+    os::Deadline picture_due_{os::Deadline::immediate()};
 
     os::Deadline motion_due_{os::Deadline::immediate()};
     HdMotion motion_{};

@@ -32,7 +32,7 @@ void AviWriter::serve() noexcept {
         auto job = w_.in.take();
         if (!job)
             break;
-        infra::dispatch<ChunkRoutes>(*job, *this);
+        infra::dispatch<ChunkRoutes>(*job, *this, w_.slab.bytes(job));
         job.complete();
     }
     if (dirty_)
@@ -51,7 +51,11 @@ void AviWriter::release() noexcept {
     w_.status.publish(st_);
 }
 
-void AviWriter::on(const ChunkSlot::Open& s, ControlGeneration gen) noexcept {
+void AviWriter::on(
+    const ChunkSlot::Open& s,
+    ControlGeneration gen,
+    std::span<const std::byte>
+) noexcept {
     if (gen != st_.gen) {
         adopt_(gen);
     } else if (st_.state == RecWriteState::Failed) {
@@ -93,26 +97,35 @@ void AviWriter::on(const ChunkSlot::Open& s, ControlGeneration gen) noexcept {
     st_.state = RecWriteState::Open;
 }
 
-void AviWriter::on(const ChunkSlot::Refuse&, ControlGeneration gen) noexcept {
+void AviWriter::on(
+    const ChunkSlot::Refuse&,
+    ControlGeneration gen,
+    std::span<const std::byte>
+) noexcept {
     if (gen != st_.gen)
         adopt_(gen);
     fail_(infra::Errno{ENOMEM});
 }
 
-void AviWriter::on(const ChunkSlot::Data& s, ControlGeneration gen) noexcept {
+void AviWriter::on(
+    const ChunkSlot::Data& s,
+    ControlGeneration gen,
+    std::span<const std::byte> stripe
+) noexcept {
     if (gen != st_.gen || st_.state != RecWriteState::Open || !fd_.valid()) {
         st_.dropped.add(infra::Tally{s.chunks});
         dirty_ = true;
         return;
     }
-    if (!write_all_(s.bytes.first(s.used))) {
+    if (!write_all_(ChunkSlot::body_of(stripe).first(s.used))) {
         st_.dropped.add(infra::Tally{s.chunks});
         return;
     }
+    const std::span<const std::byte> table = ChunkSlot::table_of(stripe);
     std::byte* const idx = index_.stripe(0).data();
     proto::FileOffset at = pos_;
     for (std::uint32_t i = 0; i < s.chunks; ++i) {
-        const ChunkDesc desc = ChunkSlot::desc_word(s.desc, i);
+        const ChunkDesc desc = ChunkSlot::desc_word(table, i);
         const std::uint32_t len = desc.payload();
         if (entries_ < kMaxEntries) {
             avi::index_entry(
@@ -140,7 +153,11 @@ void AviWriter::on(const ChunkSlot::Data& s, ControlGeneration gen) noexcept {
     dirty_ = true;
 }
 
-void AviWriter::on(const ChunkSlot::Close&, ControlGeneration gen) noexcept {
+void AviWriter::on(
+    const ChunkSlot::Close&,
+    ControlGeneration gen,
+    std::span<const std::byte>
+) noexcept {
     if (gen == st_.gen && fd_.valid())
         finalize_();
     if (gen == st_.gen)
@@ -152,7 +169,7 @@ void AviWriter::on(const ChunkSlot::Close&, ControlGeneration gen) noexcept {
     dirty_ = true;
 }
 
-void AviWriter::misrouted(const ChunkSlot&) noexcept {
+void AviWriter::misrouted(const ChunkSlot&, std::span<const std::byte>) noexcept {
     TASTY_SEAT_BODY(AviWriter);
 }
 

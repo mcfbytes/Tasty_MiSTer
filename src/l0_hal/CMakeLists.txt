@@ -125,6 +125,7 @@ tasty_add_header_checks(tasty_hal_header_checks LIB mister_hal HEADERS
 )
 
 tasty_add_header_checks(tasty_hal_types_header_checks LIB mister_hal_types HEADERS
+  hal/after_black.h
   hal/load_refusal.h
   hal/aperture_region.h
   hal/boot_handoff.h

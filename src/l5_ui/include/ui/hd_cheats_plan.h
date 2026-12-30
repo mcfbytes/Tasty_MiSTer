@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,8 +14,8 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "svc/types.h"
-#include "ui/hd_plan.h"
-#include "ui/hd_rows/hd_gated_row.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/hd_rows/hd_value_row.h"
 #include "ui/text_entry_host.h"
 
@@ -28,135 +28,106 @@ namespace mister::ui {
 struct HdPlanInputs;
 struct PageContext;
 
-class HdCheatsPlan final : public IHdPlan {
+struct HdCheatsState final {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
+    HdCheatsState() = default;
+    HdCheatsState(const HdCheatsState&) = delete;
+    HdCheatsState& operator=(const HdCheatsState&) = delete;
+
     static constexpr RowCount kCodesPerPage{48};
 
-    explicit HdCheatsPlan(const HdPlanInputs& in);
-    HdCheatsPlan(const HdCheatsPlan&) = delete;
-    HdCheatsPlan& operator=(const HdCheatsPlan&) = delete;
-
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCount pinned() const noexcept override;
-    Footnote footnote(const IRow& focused) const override;
-    Transition on_tick() override;
-    infra::Tally refusals() const noexcept override;
-
-private:
-    class CountRow final : public IRow {
+    class CountRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit CountRow(const HdCheatsPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        const HdCheatsPlan& plan_;
+        bool shown(const HdCheatsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
     };
 
-    class CodeRow final : public IRow {
+    class CodeRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        CodeRow(HdCheatsPlan& plan, RowIndex at) noexcept : plan_(plan), at_(at) {}
+        explicit CodeRow(RowIndex at) noexcept : at_(at) {}
 
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-        Transition step(CycleDir dir, const RowCx& cx) override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
+        Transition step(HdCheatsState&, CycleDir dir, const RowCx& cx) override;
 
     private:
-        HdCheatsPlan& plan_;
         RowIndex at_;
     };
 
-    class FindRow final : public IRow {
+    class FindRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit FindRow(HdCheatsPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdCheatsPlan& plan_;
+        bool shown(const HdCheatsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
     };
 
-    class ClearFindRow final : public IRow {
+    class ClearFindRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ClearFindRow(HdCheatsPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdCheatsPlan& plan_;
+        bool shown(const HdCheatsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
     };
 
-    class FindHost final : public ITextEntryHost {
+    class TurnRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit FindHost(HdCheatsPlan& plan) noexcept : plan_(plan) {}
+        explicit TurnRow(bool forward) noexcept : forward_(forward) {}
 
-        Transition on_entered(const TextEntryResult& result) override;
-
-    private:
-        HdCheatsPlan& plan_;
-    };
-
-    class TurnRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        TurnRow(HdCheatsPlan& plan, bool forward) noexcept : plan_(plan), forward_(forward) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        bool shown(const HdCheatsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
 
     private:
-        HdCheatsPlan& plan_;
         bool forward_;
     };
 
-    class AllOffRow final : public IRow {
+    class AllOffRow final : public IStateRow<HdCheatsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit AllOffRow(HdCheatsPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdCheatsPlan& plan_;
+        bool shown(const HdCheatsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdCheatsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdCheatsState&, const RowCx& cx) override;
     };
 
-    void rebuild_();
-    void toggle_(RowIndex at);
-    void all_off_();
+    [[nodiscard]] bool drawn_(const PageCall& at) const noexcept;
+    void toggle_(RowIndex index, PageCall& at);
+    void all_off_(PageCall& at);
     void turn_(bool forward);
-    void publish_apply_();
+    void publish_apply_(PageCall& at);
     void recount_();
 
     void apply_find_(std::string_view text);
     [[nodiscard]] bool more_() const noexcept;
-
-    PageContext& ctx_;
-    app::CheatStore& store_;
     std::string title_;
     std::string count_text_;
     RowCount enabled_{};
@@ -164,26 +135,46 @@ private:
     RowCount shown_{};
     std::vector<RowIndex> matches_;
     infra::FixedStr<32, infra::StrFit::Clip> filter_{};
+    AskId find_ticket_{};
     bool filter_moved_ = false;
     bool no_match_ = false;
     RowIndex first_{};
 
     svc::Generation opens_seen_{};
+    bool undrawn_ = false;
     bool none_ = true;
     infra::Tally refusals_{};
-    CountRow count_row_{*this};
-    HdValueRow empty_row_{HdValueRow::Spec{.label = "No cheats loaded", .value = {}}};
-    HdGatedRow empty_gate_{empty_row_, none_};
-    HdValueRow no_match_row_{HdValueRow::Spec{.label = "No code matches", .value = {}}};
-    HdGatedRow no_match_gate_{no_match_row_, no_match_};
-    FindHost find_host_{*this};
-    FindRow find_row_{*this};
-    ClearFindRow clear_row_{*this};
-    TurnRow prev_row_{*this, false};
-    TurnRow more_row_{*this, true};
-    AllOffRow all_off_row_{*this};
-    std::vector<CodeRow> codes_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+    enum class Gate : std::uint8_t { Empty, NoMatch };
+
+    [[nodiscard]] bool open(Gate gate) const noexcept {
+        return gate == Gate::Empty ? none_ : no_match_;
+    }
+
+    bool relist_ = false;
+};
+
+class HdCheatsPlan final : public HdRowPlan<HdCheatsState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    static constexpr RowCount kCodesPerPage = HdCheatsState::kCodesPerPage;
+    explicit HdCheatsPlan(const HdPlanInputs& in);
+    HdCheatsPlan(const HdCheatsPlan&) = delete;
+    HdCheatsPlan& operator=(const HdCheatsPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    RowCount pinned() const noexcept override;
+    void refresh(PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
+
+private:
+    void after_row(PageCall& at) override;
+
+    void rebuild_(PageCall& at);
+    void list_from_first_(PageCall& at);
 };
 
 }

@@ -13,6 +13,7 @@
 #include "hal/scaler_buffers.h"
 #include "proto/osd_rotation.h"
 #include "proto/rotation_dir.h"
+#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/prelude.h"
 #include "app/hd/slint_raster.h"
@@ -90,9 +91,6 @@ std::optional<app::hd::HdRenderer::Frame> HdOsdBlock::map_frame_(
 HdOsdBlock::HdOsdBlock(
     const BootParts& plat,
     const os::IClock& clock,
-    app::HpsFramebuffer& fb,
-    const app::IOutputGeometry& output,
-    const app::VideoStatsCell& stats,
     HdOsdBlockWires& wires,
     xthread::WakeRef<SeatTag::HdOsd> hd_wake,
     SeatStops& stops,
@@ -107,20 +105,7 @@ HdOsdBlock::HdOsdBlock(
               .vfs = infra::OptRef<const svc::Vfs>{plat.vfs}
           },
           map_frame_(plat, verdict)
-      },
-      hd_screen_{app::hd::HdOsdScreen::Wiring{
-          .ask = wires_.hd_ask_,
-          .status = wires_.hd_status_,
-          .flips = wires_.hd_flips_,
-          .wake = hd_wake,
-          .fb = fb,
-          .output = output,
-          .stats = stats,
-          .clock = clock,
-          .vt = infra::OptRef<os::IVtMode>{hd_vt_console_},
-          .cursor = plat.video.scanout.block() ? app::hd::ConsoleCursor::KeptHidden
-                                               : app::hd::ConsoleCursor::Restored
-      }} {
+      } {
 
     if (!hd_raster_)
         return;
@@ -153,12 +138,6 @@ std::optional<app::hd::HdOsdMain> HdOsdBlock::make_main(const MainCx&) noexcept 
         hd_renderer_,
         std::move(seated(hd_fds_, "T-HDOSD bound past a refused open"))
     };
-}
-
-infra::OptRef<app::hd::HdOsdScreen> HdOsdBlock::screen() noexcept {
-    if (!hd_raster_ || !hd_fds_)
-        return infra::OptRef<app::hd::HdOsdScreen>{};
-    return infra::OptRef<app::hd::HdOsdScreen>{hd_screen_};
 }
 
 }

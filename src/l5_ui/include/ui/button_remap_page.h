@@ -28,8 +28,6 @@ class ButtonRemapPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        app::MapSources maps{};
         std::string core;
     };
 
@@ -44,11 +42,12 @@ public:
     ButtonRemapPage& operator=(const ButtonRemapPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    bool take_user_hold(UserHold hold) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    bool take_user_hold(UserHold hold, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
     infra::Tally refusals() const noexcept override;
 
@@ -63,19 +62,18 @@ private:
         return phase_ == Phase::Finishing || phase_ == Phase::Clearing;
     }
 
-    void arm_();
+    void arm_(PageCall& at);
 
-    void name_device_(svc::KeyHash device);
+    void name_device_(svc::KeyHash device, PageCall& at);
 
-    void forget_();
-    [[nodiscard]] Transition source_(os::RawMonotonicClock::time_point now);
-    void target_();
-    [[nodiscard]] Transition open_list_();
-    void leave_(Ending how);
+    void forget_(PageCall& at);
+    [[nodiscard]] Transition source_(os::RawMonotonicClock::time_point now, PageCall& at);
+    void target_(PageCall& at);
+    [[nodiscard]] Transition open_list_(PageCall& at);
+    void leave_(Ending how, PageCall& at);
 
     Spec spec_;
-    infra::OptRef<const os::IClock> clock_{};
-    ChordRun run_;
+    ChordRun run_{};
     Phase phase_ = Phase::Source;
     Reset reset_ = Reset::None;
     std::optional<app::input::RosterEntry> entry_{};

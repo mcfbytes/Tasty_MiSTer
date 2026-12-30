@@ -39,6 +39,10 @@ public:
         return OptRef<T>{s_[static_cast<std::size_t>(i.v)]};
     }
 
+    [[nodiscard]] constexpr std::span<T> before(Index i) const noexcept {
+        return s_.first(static_cast<std::size_t>(i.v));
+    }
+
     constexpr auto begin() const noexcept { return s_.begin(); }
 
     constexpr auto end() const noexcept { return s_.end(); }

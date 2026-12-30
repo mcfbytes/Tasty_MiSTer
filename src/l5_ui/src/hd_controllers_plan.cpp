@@ -21,7 +21,7 @@ namespace mister::ui {
 namespace {
 
 std::string core_name_of(const HdPlanInputs& in) {
-    const std::optional<app::SessionIdentity> id = in.ctx.identity.copy();
+    const std::optional<app::SessionIdentity> id = in.at.ctx.identity.copy();
     if (!id)
         return {};
     return std::string(id->core.view());
@@ -43,23 +43,23 @@ HdPushRow::Spec define_row_of(const SettingLayoutRow& r, std::string_view label)
 
 }
 
-HdControllersPlan::HdControllersPlan(const HdPlanInputs& in)
-    : access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm),
-      define_label_(define_label_of(in)) {
+HdControllersState::HdControllersState(const HdPlanInputs& in)
+    : define_label_(define_label_of(in)) {
+    TASTY_SEAT_BODY(HdControllersState);
+}
+
+HdControllersPlan::HdControllersPlan(const HdPlanInputs& in) : HdRowPlan<HdControllersState>(in) {
     TASTY_SEAT_BODY(HdControllersPlan);
     for (const SettingLayoutRow& r : kSettingLayout) {
         if (r.group != SettingGroup::Controllers)
             continue;
         if (r.kind == SettingLayoutRow::Kind::Page && r.page == PageId::JoyMap) {
-
-            if (in.ctx.controllers)
-                owned_.push_back(std::make_unique<HdPushRow>(define_row_of(r, define_label_)));
+            if (in.at.ctx.controllers)
+                list_.add(std::make_unique<HdPushRow>(define_row_of(r, state_.define_label_)));
         } else if (std::unique_ptr<IRow> row = settings_row_for(r)) {
-            owned_.push_back(std::move(row));
+            list_.add(std::move(row));
         }
     }
-    for (const std::unique_ptr<IRow>& row : owned_)
-        refs_.emplace_back(*row);
 }
 
 PageId HdControllersPlan::id() const {
@@ -72,49 +72,44 @@ std::string_view HdControllersPlan::title() const {
     return group_info(SettingGroup::Controllers).title;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdControllersPlan::rows() const {
+Footnote HdControllersPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdControllersPlan);
-    return refs_;
-}
-
-RowCx HdControllersPlan::row_cx() const {
-    TASTY_SEAT_BODY(HdControllersPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-Footnote HdControllersPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(HdControllersPlan);
-    return access_.footnote(focused);
+    return state_.access_.footnote(row_key(i), at);
 }
 
 infra::Tally HdControllersPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdControllersPlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-ISettingHost::Shown HdControllersPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(HdControllersPlan);
-    return access_.shown(id);
+ISettingHost::Shown HdControllersState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(HdControllersState);
+    return access_.shown(id, at);
 }
 
-void HdControllersPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(HdControllersPlan);
-    access_.step(id, dir);
+void HdControllersState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdControllersState);
+    access_.step(id, dir, at);
 }
 
-Transition HdControllersPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(HdControllersPlan);
-    return access_.open(id);
+Transition HdControllersState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(HdControllersState);
+    return access_.open(id, at);
 }
 
-void HdControllersPlan::refuse() {
-    TASTY_SEAT_BODY(HdControllersPlan);
+void HdControllersState::refuse() {
+    TASTY_SEAT_BODY(HdControllersState);
     refusals_.add();
 }
 
-void HdControllersPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+void HdControllersState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdControllersState);
+    (void)access_.write(id, edit, at);
+}
+
+std::optional<Transition> HdControllersPlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(HdControllersPlan);
-    (void)access_.write(id, edit);
+    return state_.access_.answer(answer, at);
 }
 
 }

@@ -11,6 +11,7 @@
 #include "infra/path_parts.h"
 #include "svc/card_dirs.h"
 #include "ui/core_port.h"
+#include "ui/page_call.h"
 #include "ui/page_context.h"
 #include "ui/slot_starts.h"
 
@@ -27,11 +28,8 @@ void HeldMedia::follow(
     stem_ = stem;
 }
 
-void HeldMedia::enter(PageContext& ctx) {
+void HeldMedia::enter(PageCall& at) {
     TASTY_SEAT_BODY(HeldMedia);
-    core_ = infra::OptRef<const CorePort>{ctx.core};
-    starts_ = ctx.slot_starts ? infra::OptRef<const SlotStarts>{*ctx.slot_starts}
-                              : infra::OptRef<const SlotStarts>{};
     saved_.clear();
     if (!host_ || !host_->saved_media)
         return;
@@ -43,17 +41,17 @@ void HeldMedia::enter(PageContext& ctx) {
     const std::string rel = svc::card_rel({svc::kConfigDir, file->name.view()});
     file->bytes.resize_in(saved_);
 
-    if (app::read_card_file(ctx.files, rel, saved_).empty())
+    if (app::read_card_file(at.ctx.files, rel, saved_).empty())
         saved_.clear();
 }
 
-std::string HeldMedia::path(proto::IoIndex drive) const {
+std::string HeldMedia::path(proto::IoIndex drive, const PageView& at) const {
     TASTY_SEAT_BODY(HeldMedia);
     const bool configured = host_ && host_->saved_media;
     if (configured && !host_->saved_media->file(cores::ConfigStem{stem_.view()}))
-        return core_ ? host_->saved_media->media_path(core_->config_value(), drive) : std::string{};
-    if (starts_) {
-        const auto last = starts_->touched(gen_, proto::FileRowId::mount(drive));
+        return host_->saved_media->media_path(at.ctx.core.config_value(), drive);
+    if (at.ctx.slot_starts) {
+        const auto last = at.ctx.slot_starts->touched(gen_, proto::FileRowId::mount(drive));
         if (last)
             return std::string{*last};
     }
@@ -62,14 +60,12 @@ std::string HeldMedia::path(proto::IoIndex drive) const {
     return host_->saved_media->media_path(saved_, drive);
 }
 
-std::string HeldMedia::name(proto::IoIndex drive) const {
+std::string HeldMedia::name(proto::IoIndex drive, const PageView& at) const {
     TASTY_SEAT_BODY(HeldMedia);
-    if (core_) {
-        const auto held = core_->holding(proto::FileRowId::mount(drive), gen_);
-        if (held && held->source != app::SlotSource::Empty)
-            return std::string{held->name.view()};
-    }
-    const std::string held = path(drive);
+    const auto mounted = at.ctx.core.holding(proto::FileRowId::mount(drive), gen_);
+    if (mounted && mounted->source != app::SlotSource::Empty)
+        return std::string{mounted->name.view()};
+    const std::string held = path(drive, at);
     return std::string{infra::basename(held)};
 }
 

@@ -47,6 +47,7 @@ void NicBridge::on(const NicControl::Start& s) noexcept {
     if (!row_.owner) {
         if (wanted)
             status_.refused_unproven.add();
+        tell_(s, NicRefusal::Unproven);
         return;
     }
     const bool carried = wanted && port_.supports(s.link);
@@ -54,6 +55,7 @@ void NicBridge::on(const NicControl::Start& s) noexcept {
         status_.refused_link.add();
     if (auto opened = window_.open(); !opened) {
         status_.start_failures.add();
+        tell_(s, carried ? NicRefusal::Start : NicRefusal::Link);
         return;
     }
     card_ = s.make(
@@ -64,6 +66,7 @@ void NicBridge::on(const NicControl::Start& s) noexcept {
         card_->rest();
         card_.reset();
         window_.close();
+        tell_(s, NicRefusal::Link);
         return;
     }
     if (!card_ || !card_->start()) {
@@ -72,6 +75,7 @@ void NicBridge::on(const NicControl::Start& s) noexcept {
         card_.reset();
         window_.close();
         status_.start_failures.add();
+        tell_(s, carried ? NicRefusal::Start : NicRefusal::Link);
         return;
     }
     status_.link = s.link;
@@ -98,6 +102,14 @@ void NicBridge::stop_card() noexcept {
     status_.link = NicLink::Off;
     status_.up = false;
     publish_();
+}
+
+void NicBridge::tell_(const NicControl::Start& s, NicRefusal why) noexcept {
+    TASTY_SEAT_BODY(NicBridge);
+    if (!s.picked || s.link == NicLink::Off)
+        return;
+    status_.refusal = why;
+    status_.picks_refused.add();
 }
 
 void NicBridge::publish_() noexcept {

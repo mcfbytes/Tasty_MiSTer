@@ -96,6 +96,7 @@ bool parse_file_item(std::span<const xml::Attr> attrs, RawItem& it) {
         } else if (ieq(a.name, "index")) {
 
             const std::uint32_t n = scan_ul(a.value, Radix::Auto).value;
+            it.hold = ResetHold::of(n);
             const std::optional<proto::FileSlotDigit> digit = proto::FileSlotDigit::from(n);
             if (!digit)
                 continue;

@@ -9,19 +9,14 @@
 
 namespace mister::app {
 
-bool push_gating(
-    LinkTxChannel<SeatTag::Main>& inbox,
-    OwnerTally& tally,
-    infra::OptRef<ISleeper> sleeper,
-    const proto::LinkOp& op
-) {
+bool push_gating(OwnerIo& io, infra::OptRef<ISleeper> sleeper, const proto::LinkOp& op) {
     for (unsigned t = 0; t < kPushRetries; ++t) {
-        if (inbox.push(op))
+        if (io.inbox.push(op))
             return true;
 
         sleep_ms(sleeper, std::chrono::milliseconds{1});
     }
-    tally.op_drops.add();
+    io.tally.op_drops.add();
     return false;
 }
 

@@ -26,13 +26,11 @@
 #include "os/epoll_set.h"
 #include "proto/types.h"
 #include "svc/disc/disc_read_service.h"
-#include "svc/io_coworker.h"
 #include "svc/save_files_on_io.h"
 
 namespace mister::app {
 
-class OcramSectorEndpoint final : public svc::IIoCoworker,
-                                  public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io> {
+class OcramSectorEndpoint final : public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io> {
     TASTY_SEAT_RESIDENT(Io);
     static_assert(
         seat_owner::Io::kSeatDecl == kSeatDecl,
@@ -49,23 +47,29 @@ public:
         SectorRouteCell& route;
         SectorLeaseCell& lease;
         const svc::disc::DiscReadService::GeomCell& geometry;
-        svc::disc::DiscReadService& discs;
         infra::OptRef<const os::EpollSet> doorbells{};
-
-        infra::OptRef<const svc::ISaveFilesOnIo> saves{};
 
         infra::OptRef<OcramEventRelay> events{};
     };
 
     explicit OcramSectorEndpoint(const Wiring& w) noexcept;
 
-    void serve() noexcept override;
-    [[nodiscard]] bool idle() const noexcept override;
+    void serve(
+        svc::disc::DiscReadService& discs,
+        infra::OptRef<const svc::ISaveFilesOnIo> saves
+    ) noexcept;
 
-    [[nodiscard]] infra::ParkTimeout poll_period() const noexcept override;
-    void on_pause() noexcept override;
-    void on_resume() noexcept override;
-    void on_stop() noexcept override;
+    [[nodiscard]] bool idle() const noexcept;
+
+    [[nodiscard]] bool quiescent() const noexcept {
+        TASTY_SEAT_BODY(OcramSectorEndpoint);
+        return idle();
+    }
+
+    [[nodiscard]] infra::ParkTimeout poll_period() const noexcept;
+    void on_pause() noexcept;
+    void on_resume() noexcept;
+    void on_stop() noexcept;
 
     [[nodiscard]] const SectorRoute& route() const noexcept { return tally_; }
 
@@ -81,14 +85,15 @@ private:
     enum class Phase : std::uint8_t { Asking, Draining };
 
     [[nodiscard]] bool accepts_hook_(const SectorGrant& g) const noexcept override;
-    void publish_hook_(const SectorRoute& r) noexcept override;
     void prepare_hook_(const SectorGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const SectorGrant& g) noexcept override;
     void bind_hook_(const SectorGrant& g) noexcept override;
     void bound_hook_() noexcept override;
     void answer_hook_(proto::BuildGeneration gen) noexcept override;
     void unbind_hook_() noexcept override;
-    void serve_bound_() noexcept override;
+
+    void serve_bound_() noexcept override {}
+
     [[nodiscard]] bool idle_bound_hook_() const noexcept override;
 
     struct Asks {
@@ -112,6 +117,10 @@ private:
         [[nodiscard]] bool is_bound() const noexcept { return grant.granted(); }
     };
 
+    void serve_with_(
+        svc::disc::DiscReadService& discs,
+        infra::OptRef<const svc::ISaveFilesOnIo> saves
+    ) noexcept;
     void drop_ask_() noexcept;
     void store_ask_(hal::ocram::SectorAsk ask) noexcept;
 
@@ -123,14 +132,14 @@ private:
     void judge_(Drained& d, hal::ocram::SlotBinds binds) noexcept;
 
     [[nodiscard]] hal::ocram::SlotBinds binds_view_() noexcept;
-    void persist_write_(const Drained& d) noexcept;
+    void persist_write_(const svc::ISaveFilesOnIo& saves, const Drained& d) noexcept;
     [[nodiscard]] infra::OptRef<Mount> mount_of_(hal::ocram::MailboxSlot k) noexcept;
 
     enum class Sent : std::uint8_t { Stored, Full, Skipped, Gone };
 
-    [[nodiscard]] Sent publish_frame_(proto::Lba lba) noexcept;
+    [[nodiscard]] Sent publish_frame_(svc::disc::DiscReadService& discs, proto::Lba lba) noexcept;
 
-    [[nodiscard]] Sent publish_mount_(Mount& m) noexcept;
+    [[nodiscard]] Sent publish_mount_(const svc::ISaveFilesOnIo& saves, Mount& m) noexcept;
 
     [[nodiscard]] bool retake_() noexcept;
 
@@ -140,7 +149,8 @@ private:
         hal::ocram::Words words
     ) noexcept;
     [[nodiscard]] proto::BlockCount frames_waiting_() const noexcept;
-    void lose_(infra::Tally& count) noexcept;
+
+    void lose_() noexcept;
 
     Wiring w_;
     DiscFrameSource source_;
@@ -156,6 +166,7 @@ private:
     bool recheck_ = false;
     bool bind_records_ = false;
     bool events_ = false;
+    bool saves_lent_ = false;
     bool seed_ = false;
     hal::ocram::SectorAsk ask_{};
     hal::ocram::SlotBinds seen_{};

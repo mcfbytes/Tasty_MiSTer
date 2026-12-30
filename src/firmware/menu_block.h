@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "api_block.h"
 #include "api_desk.h"
 #include "app/fb_terminal_host.h"
+#include "app/hd/hd_osd_screen.h"
+#include "app/hd/hd_osd_status.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
 #include "app/launcher/launcher_screen.h"
@@ -13,23 +14,24 @@
 #include "app/mlink_mt32_link.h"
 #include "app/mt32_usb_desk.h"
 #include "app/save_state_attach.h"
+#include "app/ui_page_record.h"
 #include "boot_facts.h"
 #include "boot_parts.h"
-#include "connect_block.h"
 #include "device_block.h"
-#include "hd_osd_block.h"
 #include "host_facts.h"
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "launcher_block.h"
+#include "latched_seats.h"
+#include "menu_close.h"
 #include "menu_info_sink.h"
+#include "os/ui_vt_console.h"
 #include "os/ui_vt_switch.h"
 #include "session_mode.h"
 #include "stores_block.h"
-#include "svc/config_snapshot.h"
 #include "ui/event_trace.h"
 #include "ui/menu_model.h"
 #include "ui/settings/settings_port.h"
+#include "ui/connect_port.h"
 #include "ui/controller_port.h"
 #include "ui/core_port.h"
 #include "ui/status_port.h"
@@ -39,7 +41,6 @@
 #include "ui_sink.h"
 
 namespace mister::os {
-class IClock;
 class ProcessTitle;
 }
 
@@ -54,9 +55,8 @@ public:
     MenuBlock(
         const BootParts& plat,
         const DeviceBlock::Parts& parts,
-        OpenVerdict& verdict,
-        LauncherBlock& launcher,
         MenuWires& wires,
+        HdSeat hd,
         infra::OptRef<os::ProcessTitle> title
     );
     MenuBlock(const MenuBlock&) = delete;
@@ -64,25 +64,11 @@ public:
 
     [[nodiscard]] Parts parts() noexcept override;
 
-private:
-    void on_open() noexcept override;
-    void on_route_pages(app::ICmdVerbSink& route) noexcept override;
-    void on_latch(const svc::ConfigSnapshot& c) noexcept override;
-    [[nodiscard]] std::optional<app::hd::HdOsdMain> on_make_hd_main(
-        const MainCx& cx
-    ) noexcept override;
-    [[nodiscard]] std::optional<app::connect::ConnectMain> on_make_connect_main(
-        const MainCx& cx
-    ) noexcept override;
-    [[nodiscard]] std::optional<app::api::ApiMain> on_make_api_main(
-        const MainCx& cx
-    ) noexcept override;
-    void on_lend_to_api(
-        app::ScreenshotPump& shots,
-        const app::ReplayStatusCell& replay
-    ) noexcept override;
+    void open() noexcept override;
 
-    const os::IClock& clock_;
+private:
+    [[nodiscard]] infra::OptRef<app::hd::HdOsdScreen> hd_screen_lent_() noexcept;
+
     const char* diag_path_;
     ui::EventTrace trace_;
     StoresBlock stores_;
@@ -95,8 +81,7 @@ private:
     ui::VfsBrowseSource browse_source_;
     app::MlinkMt32Link mt32_link_;
     app::Mt32UsbDesk mt32_;
-
-    ConnectBlock connect_;
+    ui::ConnectPort connect_port_;
 
     UiConfigLatch config_latch_;
 
@@ -109,15 +94,21 @@ private:
     ui::CorePort core_;
     ui::PageContext ui_context_;
 
+    MenuClose menu_close_;
+
     ApiDesk api_desk_;
 
-    MenuInfoSink info_sink_{ui_model_, ui_context_, api_desk_};
+    MenuInfoSink info_sink_{};
     app::CdSaveNotices cd_notices_;
     UiSink ui_sink_;
 
-    HdOsdBlock hd_;
+    const HdSeat hd_seat_;
+    os::UiVtConsole hd_vt_console_{};
+    app::hd::HdOsdScreen hd_screen_;
+    const app::hd::HdOsdStatusCell& hd_status_;
 
     const app::hd::HdFatalCell& hd_fatal_;
+    const app::UiPageCell& ui_pages_;
 
     ui::StatusPort status_;
 
@@ -126,7 +117,6 @@ private:
 
     app::SaveStateAttach save_states_;
     app::launcher::LauncherScreen launcher_screen_;
-    ApiBlock api_;
 };
 
 }

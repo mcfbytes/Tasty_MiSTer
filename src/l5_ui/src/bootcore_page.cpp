@@ -47,14 +47,12 @@ using Message = FixedStr<256, StrFit::Clip>;
 
 }
 
-BootcorePage::BootcorePage(const BootcoreCountdown& countdown) noexcept
-    : countdown_(countdown),
-      name_(svc::bootcore_shown_name(countdown.offer().path.view())),
-      left_(countdown.offer().delay.length()) {
+BootcorePage::BootcorePage(const PageView& at) noexcept
+    : left_(at.menu.bootcore.offer().delay.length()) {
     (void)kind_line_.assign(kKindPrefix);
-    (void)kind_line_.append(svc::bootcore_kind_word(countdown.offer().target));
+    (void)kind_line_.append(svc::bootcore_kind_word(at.menu.bootcore.offer().target));
     (void)name_line_.assign(kNamePrefix);
-    (void)name_line_.append(name_.substr(0, kNameChars));
+    (void)name_line_.append(name_(at).substr(0, kNameChars));
     Message m{};
     (void)m.assign(kind_line_.view());
     for (const std::string_view line : {name_line_.view(), std::string_view{}, kCancelLine}) {
@@ -79,42 +77,46 @@ PageFacts BootcorePage::facts() const {
     return f;
 }
 
-MenuMask BootcorePage::mask() const {
+MenuMask BootcorePage::mask(const PageView&) const {
     TASTY_SEAT_BODY(BootcorePage);
     return MenuMask{};
 }
 
-bool BootcorePage::walk(PageWalk&) const {
+bool BootcorePage::walk(PageWalk&, const PageView&) const {
     TASTY_SEAT_BODY(BootcorePage);
     return false;
 }
 
-std::optional<proto::InfoWindow> BootcorePage::info_window() const {
+std::optional<proto::InfoWindow> BootcorePage::info_window(const PageView&) const {
     TASTY_SEAT_BODY(BootcorePage);
     return window_;
 }
 
-Transition BootcorePage::on_tick(PageContext& ctx) {
+Transition BootcorePage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(BootcorePage);
-    if (!countdown_.armed() && !countdown_.loading())
+    if (!at.menu.bootcore.armed() && !at.menu.bootcore.loading())
         return Transition::pop();
-    read_time_left_(ctx);
+    read_time_left_(at);
     return Transition{};
 }
 
-void BootcorePage::on_enter(PageContext& ctx) {
+void BootcorePage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(BootcorePage);
-    read_time_left_(ctx);
+    read_time_left_(at);
 }
 
-void BootcorePage::read_time_left_(const PageContext& ctx) noexcept {
-    if (ctx.clock)
-        left_ = countdown_.remaining(ctx.clock->now()).value_or(left_.zero());
+void BootcorePage::read_time_left_(PageCall& at) noexcept {
+    if (at.ctx.clock)
+        left_ = at.menu.bootcore.remaining(at.ctx.clock->now()).value_or(left_.zero());
 }
 
-void BootcorePage::render(OsdRenderer& out) const {
+std::string_view BootcorePage::name_(const PageView& at) const noexcept {
+    return svc::bootcore_shown_name(at.menu.bootcore.offer().path.view());
+}
+
+void BootcorePage::render(OsdRenderer& out, const PageView& at) const {
     TASTY_SEAT_BODY(BootcorePage);
-    const bool loading = countdown_.loading();
+    const bool loading = at.menu.bootcore.loading();
     for (OsdRow row{}; window_.height.covers(row); row += proto::kOneOsdRow) {
         if (row == kKindRow) {
             out.text(row, loading ? std::string_view{} : kind_line_.view());
@@ -128,51 +130,51 @@ void BootcorePage::render(OsdRenderer& out) const {
     }
     if (!loading) {
 
-        out.bar(kBarRow, kBarColumn, left_share_().part_of(kBarCells), kBarCells, kBarCells);
+        out.bar(kBarRow, kBarColumn, left_share_(at).part_of(kBarCells), kBarCells, kBarCells);
     }
 }
 
-bool BootcorePage::describe(app::hd::PageDescription& out) const {
+bool BootcorePage::describe(app::hd::PageDescription& out, const PageView& at) const {
     TASTY_SEAT_BODY(BootcorePage);
     out = {};
     (void)out.title.assign(kHdTitle);
     app::hd::PageDescription::Row& banner = out.rows[0];
     banner.kind = app::hd::PageDescription::RowKind::Text;
-    if (countdown_.loading()) {
+    if (at.menu.bootcore.loading()) {
         (void)banner.label.assign(kLoading);
-        (void)banner.label.append(name_);
+        (void)banner.label.append(name_(at));
     } else {
         (void)banner.label.assign(kStarting);
-        (void)banner.label.append(name_);
+        (void)banner.label.append(name_(at));
         (void)banner.label.append(kIn);
         (void)banner.label.append(infra::DecimalText{left_.count()}.view());
         (void)banner.label.append(kSecondsCancel);
     }
     app::hd::PageDescription::Row& bar = out.rows[1];
     bar.kind = app::hd::PageDescription::RowKind::Bar;
-    if (!countdown_.loading())
-        bar.fill = left_share_();
+    if (!at.menu.bootcore.loading())
+        bar.fill = left_share_(at);
     constexpr std::uint8_t kDescribedRows = 2;
     out.row_count = RowCount::truncating(kDescribedRows);
     out.total = RowCount::truncating(kDescribedRows);
     return true;
 }
 
-Transition BootcorePage::handle(const UiEvent& ev) {
+Transition BootcorePage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(BootcorePage);
     if (ev.buttons.without({UiEvent::Find}) != UiButtonMask{})
         return Transition::pop();
     return Transition{};
 }
 
-infra::Percent BootcorePage::left_share_() const noexcept {
+infra::Percent BootcorePage::left_share_(const PageView& at) const noexcept {
     return infra::Percent::share(
-        infra::Percent::Spans{.part = left_, .whole = countdown_.offer().delay.length()}
+        infra::Percent::Spans{.part = left_, .whole = at.menu.bootcore.offer().delay.length()}
     );
 }
 
-std::unique_ptr<Page> make_bootcore_page(const BootcoreCountdown& countdown) {
-    return std::make_unique<BootcorePage>(countdown);
+std::unique_ptr<Page> make_bootcore_page(const PageView& at) {
+    return std::make_unique<BootcorePage>(at);
 }
 
 }

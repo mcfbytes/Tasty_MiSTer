@@ -98,17 +98,13 @@ constexpr RowIndex row_of(Item item) noexcept {
 
 }
 
-void UartPage::on_enter(PageContext& ctx) {
+void UartPage::on_enter(PageCall&) {
     TASTY_SEAT_BODY(UartPage);
-    desk_.bind(ctx);
-    browser_ = ctx.launches.browser;
-    writes_ = ctx.writes;
-    mt32_ = ctx.mt32;
     sel_ = Item::Connection;
 }
 
-bool UartPage::shown_(Item item) const noexcept {
-    const app::UartPersist now = desk_.live();
+bool UartPage::shown_(Item item, const PageView& at) const noexcept {
+    const app::UartPersist now = desk_.live(at);
     switch (item) {
         case Item::Connection:
         case Item::Save:
@@ -132,16 +128,16 @@ bool UartPage::shown_(Item item) const noexcept {
     return false;
 }
 
-MenuMask UartPage::mask() const {
+MenuMask UartPage::mask(const PageView& at) const {
     TASTY_SEAT_BODY(UartPage);
     MenuMask m{};
     for (const Item item : kItems)
-        if (shown_(item))
+        if (shown_(item, at))
             m = m.with(row_of(item));
     return m;
 }
 
-void UartPage::set_selection(RowIndex i) {
+void UartPage::set_selection(RowIndex i, PageCall&) {
     TASTY_SEAT_BODY(UartPage);
     for (const Item item : kItems)
         if (row_of(item) == i)
@@ -153,11 +149,11 @@ RowIndex UartPage::selection() const {
     return row_of(sel_);
 }
 
-void UartPage::on_facts(const SystemFacts&, const SessionFacts&) {
+void UartPage::on_facts(PageCall& at) {
     TASTY_SEAT_BODY(UartPage);
-    if (shown_(sel_))
+    if (shown_(sel_, at.view()))
         return;
-    set_selection(mask().next_after(selection()).value_or(row_of(Item::Exit)));
+    set_selection(mask(at.view()).next_after(selection()).value_or(row_of(Item::Exit)), at);
 }
 
 infra::Tally UartPage::refusals() const noexcept {
@@ -165,8 +161,8 @@ infra::Tally UartPage::refusals() const noexcept {
     return desk_.refusals();
 }
 
-std::string UartPage::text_(Item item) const {
-    const app::UartPersist now = desk_.live();
+std::string UartPage::text_(Item item, const PageView& at) const {
+    const app::UartPersist now = desk_.live(at);
     switch (item) {
         case Item::Connection:
             return connection_text(now.mode);
@@ -187,8 +183,9 @@ std::string UartPage::text_(Item item) const {
         case Item::Soundfont:
             return " Change Soundfont          \x16";
         case Item::Baud: {
-            const std::string
-                label = std::string{"("}.append(desk_.speeds().label_at(desk_.pick())).append(")");
+            const std::string label = std::string{"("}
+                                          .append(desk_.speeds(at).label_at(desk_.pick(at)))
+                                          .append(")");
             return std::string{kBaudRow}.replace(kBaudLabelAt, label.size(), label);
         }
         case Item::Reset:
@@ -203,28 +200,28 @@ std::string UartPage::text_(Item item) const {
     return {};
 }
 
-bool UartPage::walk(PageWalk& out) const {
+bool UartPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(UartPage);
     (void)out.page.title.assign("UART Mode");
     out.title_arrow = OsdRenderer::kArrowNone;
-    const app::UartPersist now = desk_.live();
+    const app::UartPersist now = desk_.live(at);
     const proto::OsdRow last = last_osd_row(osd_height());
 
-    proto::OsdRow at{};
+    proto::OsdRow osd_row{};
     const auto line = [&](std::string_view text, ClassicMarks marks) {
         PageRow row;
-        row.classic = classic_row(at, text, marks);
+        row.classic = classic_row(osd_row, text, marks);
         (void)out.push(row);
-        at = at + proto::kOneOsdRow;
+        osd_row = osd_row + proto::kOneOsdRow;
     };
     const auto blank = [&] {
         line({}, {});
     };
     const auto item = [&](Item it) {
-        if (!shown_(it))
+        if (!shown_(it, at))
             return;
         line(
-            text_(it),
+            text_(it, at),
             {.inverted = it == sel_,
              .stippled = it == Item::Soundfont && now.midilink != MidiLinkMode::FSynth}
         );
@@ -236,61 +233,61 @@ bool UartPage::walk(PageWalk& out) const {
     item(Item::Link);
     item(Item::MidiLink);
     item(Item::Synth);
-    if (shown_(Item::Soundfont))
+    if (shown_(Item::Soundfont, at))
         blank();
     item(Item::Soundfont);
-    if (shown_(Item::MidiLink))
+    if (shown_(Item::MidiLink, at))
         blank();
     item(Item::Baud);
-    if (shown_(Item::Reset))
+    if (shown_(Item::Reset, at))
         blank();
     item(Item::Reset);
     item(Item::Save);
-    while (at < last)
+    while (osd_row < last)
         blank();
     item(Item::Exit);
     return true;
 }
 
-Transition UartPage::handle(const UiEvent& ev) {
+Transition UartPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(UartPage);
     const OptionsKeys k = OptionsKeys::of(ev);
     if (k.menu || k.left)
         return Transition::pop();
-    if (!(k.select || k.plus || k.minus) || !shown_(sel_))
+    if (!(k.select || k.plus || k.minus) || !shown_(sel_, at.view()))
         return Transition{};
-    return act_(sel_, k.minus ? CycleDir::Back : CycleDir::Next, k.select);
+    return act_(sel_, k.minus ? CycleDir::Back : CycleDir::Next, k.select, at);
 }
 
-Transition UartPage::act_(Item item, CycleDir dir, bool select) {
-    const app::UartPersist now = desk_.live();
+Transition UartPage::act_(Item item, CycleDir dir, bool select, PageCall& at) {
+    const app::UartPersist now = desk_.live(at.view());
     switch (item) {
         case Item::Connection:
             return Transition::push(PageId::UartMode);
         case Item::Link:
-            route_(stepped_modem_link(now.midilink, dir));
+            route_(stepped_modem_link(now.midilink, dir), at);
             return Transition{};
         case Item::MidiLink:
-            route_(stepped_midi_route(now.midilink, dir, app::proc::usb_midi_present()));
+            route_(stepped_midi_route(now.midilink, dir, app::proc::usb_midi_present()), at);
             return Transition{};
         case Item::Synth:
             if (now.midilink == MidiLinkMode::UsbMidi)
                 return Transition::push(PageId::Mt32Usb);
-            route_(toggled_synth(now.midilink));
+            route_(toggled_synth(now.midilink), at);
             return Transition{};
         case Item::Soundfont:
             if (!select || now.midilink != MidiLinkMode::FSynth)
                 return Transition{};
-            return open_soundfonts_();
+            return open_soundfonts_(at);
         case Item::Baud:
             return select ? Transition::push(PageId::UartBaud) : Transition{};
         case Item::Reset:
             if (!select)
                 return Transition{};
-            desk_.restart();
+            desk_.restart(at);
             return Transition::pop();
         case Item::Save:
-            return select ? save_() : Transition{};
+            return select ? save_(at) : Transition{};
         case Item::Exit:
         case Item::kCount:
             break;
@@ -298,12 +295,12 @@ Transition UartPage::act_(Item item, CycleDir dir, bool select) {
     return Transition::leave();
 }
 
-void UartPage::route_(MidiLinkMode to) {
-    (void)desk_.enter({desk_.live().mode, to}, SerialDesk::Apply::Restart);
+void UartPage::route_(MidiLinkMode to, PageCall& at) {
+    (void)desk_.enter({desk_.live(at.view()).mode, to}, SerialDesk::Apply::Restart, at);
 }
 
-Transition UartPage::open_soundfonts_() {
-    if (!browser_) {
+Transition UartPage::open_soundfonts_(PageCall& at) {
+    if (!at.ctx.launches.browser) {
         desk_.refuse();
         return Transition{};
     }
@@ -312,31 +309,32 @@ Transition UartPage::open_soundfonts_() {
     req.extensions = "SF2";
     req.scan.include_dirs = true;
     req.policy.text_defaults = true;
-    req.host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
-    return browser_->open(PageId::Browser, std::move(req));
+    browsing_ = at.ctx.launches.browser->mint();
+    req.ask = browsing_;
+    return at.ctx.launches.browser->open(PageId::Browser, std::move(req));
 }
 
-Transition UartPage::on_picked(const BrowserEntry&, std::string_view path) {
+Transition UartPage::on_picked(const BrowserEntry&, std::string_view path, PageCall&) {
     TASTY_SEAT_BODY(UartPage);
     if (!app::proc::mlinkutil_soundfont(path))
         desk_.refuse();
     return Transition::pop();
 }
 
-Transition UartPage::on_cancel() {
+Transition UartPage::on_cancel(PageCall&) {
     TASTY_SEAT_BODY(UartPage);
     return Transition::pop();
 }
 
-Transition UartPage::save_() {
-    const infra::OptRef<const app::UartView> view = desk_.view();
+Transition UartPage::save_(PageCall& at) {
+    const infra::OptRef<const app::UartView> view = desk_.view(at.view());
     const auto latched = [&view](app::BaudSpace space) {
         const SpeedList list{view->menu(space)};
         return list.at(list.place_of(view->binding.picks().in(space)));
     };
     const bool armed = view
-        && writes_
-        && arm_serial_save(*writes_,
+        && at.ctx.writes
+        && arm_serial_save(*at.ctx.writes,
                            view->core.view(),
                            view->binding.live(),
                            {latched(app::BaudSpace::Uart),
@@ -346,9 +344,18 @@ Transition UartPage::save_() {
         desk_.refuse();
         return Transition{};
     }
-    if (mt32_)
-        mt32_->save();
+
+    if (at.ctx.mt32 && !at.ctx.mt32->save())
+        return Transition{};
     return Transition::pop();
+}
+
+std::optional<Transition> UartPage::on_answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(UartPage);
+    const auto browsed = answer.answering<BrowseAnswer>(browsing_);
+    if (!browsed)
+        return std::nullopt;
+    return deliver(*browsed, *this, at);
 }
 
 }

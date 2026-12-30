@@ -38,18 +38,17 @@ IReplayStage::Step ScanStage::enter(Ctx ctx) noexcept {
 
         if (req.codec->format().archive().has_value() && f.error().code == Errc::bad_format)
             return Step::refuse(Refusal::Movie, f.error().detail);
-        return Step::refuse(Refusal::MovieIo, static_cast<std::uint32_t>(f.error().code));
+        return Step::refuse(Refusal::MovieIo, f.error().code);
     }
     const auto size = (*f)->size();
     if (!size)
-        return Step::refuse(Refusal::MovieIo, static_cast<std::uint32_t>(size.error().code));
+        return Step::refuse(Refusal::MovieIo, size.error().code);
     file_ = std::move(*f);
     file_size_ = *size;
     scan = {};
     off_ = proto::kFileStart;
     lines_.reset();
-    in_log_ = false;
-    log_done_ = false;
+    log_.reset();
     scan.vsync_ok = ctx.w.output_lock == OutputLock::Locked;
     return Step::stay();
 }
@@ -65,10 +64,12 @@ IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
     while (spent < ReplayPlay::kTickBudget) {
         if (!file_size_.holds(off_)) {
             std::optional<PlayRefusal> refused;
-            const bool go = lines_.finish([&](const cores::tas::MovieLines::Line& l) {
-                refused = on_line_(ctx, l);
-                return !refused;
-            });
+            const bool go = lines_.finish(
+                [ctx, &log = log_, &refused](const cores::tas::MovieLines::Line& l) {
+                    refused = log.on_line(ctx, l);
+                    return !refused;
+                }
+            );
             if (!go)
                 return Step::refuse(refused->why, refused->detail);
             return finish_scan_(ctx);
@@ -89,8 +90,8 @@ IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
         std::optional<PlayRefusal> refused;
         const bool go = lines_.feed(
             got->first_in(std::span<const std::byte>(buf)),
-            [&](const cores::tas::MovieLines::Line& l) {
-                refused = on_line_(ctx, l);
+            [ctx, &log = log_, &refused](const cores::tas::MovieLines::Line& l) {
+                refused = log.on_line(ctx, l);
                 return !refused;
             }
         );
@@ -101,27 +102,28 @@ IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
     return Step::stay();
 }
 
-std::optional<PlayRefusal> ScanStage::on_line_(
+std::optional<PlayRefusal> ScanStage::Log::on_line(
     Ctx ctx,
     const cores::tas::MovieLines::Line& line
 ) noexcept {
+    TASTY_SEAT_BODY(Log);
     if (line.text.empty() && !line.clipped)
         return std::nullopt;
-    if (in_log_ && (log_done_ || ctx.request.codec->format().ends_log(line.text))) {
-        log_done_ = true;
+    if (begun_ && (done_ || ctx.request.codec->format().ends_log(line.text))) {
+        done_ = true;
         return std::nullopt;
     }
     return scan_line_(ctx, line);
 }
 
-std::optional<PlayRefusal> ScanStage::scan_line_(
+std::optional<PlayRefusal> ScanStage::Log::scan_line_(
     Ctx ctx,
     const cores::tas::MovieLines::Line& line
 ) noexcept {
     using CR = cores::tas::MovieRefusal;
     const ReplayPlay::Request& req = ctx.request;
     ReplayPlay::ScannedMovie& scan = ctx.scan;
-    if (!in_log_) {
+    if (!begun_) {
         if (!req.codec->format().starts_log(line.text)) {
             const auto f = req.codec->format().header_line(line.text, scan.facts);
             if (!f)
@@ -131,7 +133,7 @@ std::optional<PlayRefusal> ScanStage::scan_line_(
         }
         if (const auto e = req.codec->format().finish_header(scan.facts); !e)
             return PlayRefusal{Refusal::Movie, e.error().detail};
-        in_log_ = true;
+        begun_ = true;
     }
     if (line.clipped)
         return PlayRefusal{Refusal::Movie, static_cast<std::uint32_t>(CR::BadLine)};
@@ -149,7 +151,7 @@ std::optional<PlayRefusal> ScanStage::scan_line_(
     return std::nullopt;
 }
 
-void ScanStage::note_frame_(
+void ScanStage::Log::note_frame_(
     ReplayPlay::ScannedMovie& scan,
     std::uint32_t f,
     const cores::tas::MovieFrame& fr
@@ -176,7 +178,7 @@ void ScanStage::note_frame_(
 IReplayStage::Step ScanStage::finish_scan_(Ctx ctx) noexcept {
     const ReplayPlay::Request& req = ctx.request;
     ReplayPlay::ScannedMovie& scan = ctx.scan;
-    if (!in_log_ || scan.scanned == 0) {
+    if (!log_.begun() || scan.scanned == 0) {
         return Step::refuse(
             Refusal::Movie,
             static_cast<std::uint32_t>(cores::tas::MovieRefusal::NotAMovie)

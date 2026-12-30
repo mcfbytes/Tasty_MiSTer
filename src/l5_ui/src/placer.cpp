@@ -60,15 +60,15 @@ class PulseRecorder final : public IOptionHost {
 public:
     void refuse() override {}
 
-    proto::FieldValue field(proto::BitField) const override { return {}; }
+    proto::FieldValue field(proto::BitField, const PageView&) const override { return {}; }
 
-    void write_status(proto::BitField, proto::FieldValue) override {}
+    void write_status(proto::BitField, proto::FieldValue, PageCall&) override {}
 
-    void toggle(proto::BitField bits, bool ex) override {
+    void toggle(proto::BitField bits, bool ex, PageCall&) override {
         edge = proto::ResetEdge::osd_toggle(bits.start, ex);
     }
 
-    Transition open_browser(const OptionItem&) override { return Transition{}; }
+    Transition open_browser(const OptionItem&, PageCall&) override { return Transition{}; }
 
     PageId core_page(CorePage) const override { return PageId::None; }
 
@@ -81,14 +81,15 @@ Placer::Placer(
     const OptionsModel& walk,
     std::span<const cores::FileSlot> slots,
     const CoreVerbs& verbs,
-    PlaceFacts facts
+    PlaceFacts facts,
+    PageCall& at
 )
     : game_(walk, slots) {
     TASTY_SEAT_BODY(Placer);
     placed_.reserve(walk.items().size());
     bool reset_taken = false;
     for (const std::unique_ptr<OptionItem>& it : walk.items()) {
-        Placement p = classify_(*it, verbs, facts);
+        Placement p = classify_(*it, verbs, facts, at);
 
         if (p == Placement::ResetGame) {
             if (reset_taken)
@@ -110,21 +111,26 @@ Placement Placer::of(const OptionItem& item) const {
     return Placement::Hidden;
 }
 
-std::optional<proto::ResetEdge> Placer::pulse_of(const OptionItem& item) {
+std::optional<proto::ResetEdge> Placer::pulse_of(const OptionItem& item, PageCall& at) {
     TASTY_SEAT_BODY(Placer);
     PulseRecorder recorder;
-    (void)item.select(recorder);
+    (void)item.select(recorder, at);
     return recorder.edge;
 }
 
-bool Placer::resets_the_game_(const OptionItem& it) const {
+bool Placer::resets_the_game_(const OptionItem& it, PageCall& at) const {
     if (it.page != proto::kRootSubmenu || !it.drawn_row || !it.selectable_index || it.disabled)
         return false;
-    const std::optional<proto::ResetEdge> edge = pulse_of(it);
+    const std::optional<proto::ResetEdge> edge = pulse_of(it, at);
     return edge && !edge->ex && edge->toggles_reset_bit();
 }
 
-Placement Placer::classify_(const OptionItem& it, const CoreVerbs& verbs, PlaceFacts facts) const {
+Placement Placer::classify_(
+    const OptionItem& it,
+    const CoreVerbs& verbs,
+    PlaceFacts facts,
+    PageCall& at
+) const {
     const KindPlace& row = kKindPlaces[static_cast<std::size_t>(it.kind)];
     if (row.slot) {
         return it.page == proto::kRootSubmenu && it.drawn_row ? Placement::Slot
@@ -138,7 +144,7 @@ Placement Placer::classify_(const OptionItem& it, const CoreVerbs& verbs, PlaceF
         if (verbs.restore && it.bits == *verbs.restore)
             return Placement::LoadState;
     }
-    return resets_the_game_(it) ? Placement::ResetGame : Placement::CoreSettings;
+    return resets_the_game_(it, at) ? Placement::ResetGame : Placement::CoreSettings;
 }
 
 }

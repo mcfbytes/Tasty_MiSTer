@@ -1,71 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/recent_row.h"
 
+#include <cstdint>
+#include <string>
+
+#include "infra/fnv1a_32.h"
 #include "ui/game_title.h"
 
 namespace mister::ui {
 
-RecentRow::RecentRow(
-    RecentLaunch& launch,
-    app::recents::RecentGames::Record record,
-    app::hd::RowTier tier
-)
-    : launch_(launch),
-      record_(static_cast<app::recents::RecentGames::Record&&>(record)),
-      tier_(tier) {
-    TASTY_SEAT_BODY(RecentRow);
+std::string recent_row_title(const app::recents::RecentGames::Record& record) {
 
-    title_ = record_.title.empty() ? game_title(record_.path) : record_.title;
-    ask_text_[0] = "Switch to ";
-    ask_text_[0].append(record_.core);
-    ask_text_[1] = "and load ";
-    ask_text_[1].append(title_);
-    ask_text_[1].push_back('?');
-    ask_body_[0] = ask_text_[0];
-    ask_body_[1] = ask_text_[1];
+    return record.title.empty() ? game_title(record.path) : record.title;
 }
 
-bool RecentRow::shown() const {
-    TASTY_SEAT_BODY(RecentRow);
-    return !title_.empty();
-}
-
-std::optional<RowKey> RecentRow::key() const {
-    TASTY_SEAT_BODY(RecentRow);
-
-    constexpr std::uint32_t kFnvBasis = 2166136261u;
-    constexpr std::uint32_t kFnvPrime = 16777619u;
-    std::uint32_t h = kFnvBasis;
-    for (const char c : record_.core)
-        h = (h ^ static_cast<std::uint8_t>(c)) * kFnvPrime;
-    for (const char c : record_.path)
-        h = (h ^ static_cast<std::uint8_t>(c)) * kFnvPrime;
+RowKey recent_row_key(const app::recents::RecentGames::Record& record) noexcept {
+    const std::uint32_t h = infra::fnv1a_32(record.path, infra::fnv1a_32(record.core));
     return RowKey::hashed(RowKeySpace::Recent, RowDigest{h});
-}
-
-app::hd::PageDescription::Row RecentRow::describe(const RowCx&) const {
-    TASTY_SEAT_BODY(RecentRow);
-    app::hd::PageDescription::Row out{};
-    out.kind = app::hd::PageDescription::RowKind::Action;
-    out.tier = tier_;
-    (void)out.label.assign(title_);
-    (void)out.value.assign(record_.core);
-    return out;
-}
-
-Transition RecentRow::select(const RowCx&) {
-    TASTY_SEAT_BODY(RecentRow);
-    if (!launch_.asks_first(record_))
-        return launch_.launch(record_);
-    return launch_.ask(*this, title_, ask_body_);
-}
-
-Transition RecentRow::on_confirm(RowIndex choice) {
-    TASTY_SEAT_BODY(RecentRow);
-
-    if (choice != RecentLaunch::row_of(RecentLaunch::YesNo::Yes))
-        return Transition::pop();
-    return launch_.launch(record_);
 }
 
 }

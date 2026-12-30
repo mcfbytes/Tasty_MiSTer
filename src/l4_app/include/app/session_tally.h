@@ -36,6 +36,8 @@ struct SessionTally {
     infra::Tally off_link_op_refusals{};
     infra::Tally off_link_op_overflows{};
 
+    infra::Tally leaving_expiries{};
+
     Error last_error{};
 };
 

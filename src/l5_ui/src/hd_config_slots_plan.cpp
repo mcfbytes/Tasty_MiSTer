@@ -16,40 +16,32 @@ using RowKind = app::hd::PageDescription::RowKind;
 
 constexpr std::string_view kEmptySlot = "(empty)";
 
-infra::OptRef<const app::ConfigSlotTable> slot_table_of(const HdPlanInputs& in) noexcept {
-    if (!in.mirror)
-        return {};
-    return infra::OptRef<const app::ConfigSlotTable>{in.mirror->config_slot_table()};
 }
 
-}
-
-HdConfigSlotsPlan::SlotRow::SlotRow(HdConfigSlotsPlan& plan, cores::ConfigSlot slot)
-    : plan_(plan),
-      slot_(slot),
-      label_("Slot ") {
+HdConfigSlotsState::SlotRow::SlotRow(cores::ConfigSlot slot) : slot_(slot), label_("Slot ") {
     label_.push_back(slot.digit());
 }
 
 HdConfigSlotsPlan::HdConfigSlotsPlan(const HdPlanInputs& in, ConfigSlotsMode mode)
-    : ctx_(in.ctx),
-      table_(slot_table_of(in)),
-      mode_(mode),
-      conf_gen_(in.mirror ? in.mirror->conf_gen() : proto::BindGeneration{}) {
+    : HdRowPlan<HdConfigSlotsState>(
+          mode,
+          in.mirror ? in.mirror->conf_gen() : proto::BindGeneration{}
+      ) {
     TASTY_SEAT_BODY(HdConfigSlotsPlan);
-    if (!table_)
-        return;
-    for (const RowIndex i : ui::rows(RowCount::of(table_->count)))
-        slots_.emplace_back(*this, config_slot_of(i));
-
-    for (SlotRow& s : slots_) {
-        if (refs_.empty()) {
-            refs_.emplace_back(startup_header_);
-        } else if (&s == &slots_[1]) {
-            refs_.emplace_back(other_header_);
+    for (const RowIndex i : ui::rows(RowCount::of(in.at.menu.config_slots.count))) {
+        if (i == RowIndex{}) {
+            list_.add(std::make_unique<HdHeaderRow>("Startup configuration"));
+        } else if (i == RowIndex{1}) {
+            list_.add(std::make_unique<HdHeaderRow>("Other configurations"));
         }
-        refs_.emplace_back(s);
+        list_.add(std::make_unique<HdConfigSlotsState::SlotRow>(config_slot_of(i)));
     }
+}
+
+HdConfigSlotsState::HdConfigSlotsState(ConfigSlotsMode mode, proto::BindGeneration conf_gen)
+    : mode_(mode),
+      conf_gen_(conf_gen) {
+    TASTY_SEAT_BODY(HdConfigSlotsState);
 }
 
 PageId HdConfigSlotsPlan::id() const {
@@ -59,34 +51,32 @@ PageId HdConfigSlotsPlan::id() const {
 
 std::string_view HdConfigSlotsPlan::title() const {
     TASTY_SEAT_BODY(HdConfigSlotsPlan);
-    return mode_ == ConfigSlotsMode::Load ? "Load configuration" : "Save configuration";
-}
-
-std::span<const std::reference_wrapper<IRow>> HdConfigSlotsPlan::rows() const {
-    TASTY_SEAT_BODY(HdConfigSlotsPlan);
-    return refs_;
+    return state_.mode_ == ConfigSlotsMode::Load ? "Load configuration" : "Save configuration";
 }
 
 infra::Tally HdConfigSlotsPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdConfigSlotsPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-bool HdConfigSlotsPlan::selectable_(cores::ConfigSlot slot) const noexcept {
+bool HdConfigSlotsState::selectable_(cores::ConfigSlot slot, const PageView& at) const noexcept {
     if (mode_ == ConfigSlotsMode::Save || slot == cores::kStartupSlot)
         return true;
-    return table_ && table_->exists.contains(slot);
+    return at.menu.config_slots.exists.contains(slot);
 }
 
-Transition HdConfigSlotsPlan::pick_(cores::ConfigSlot slot) {
-    if (!selectable_(slot)) {
+Transition HdConfigSlotsState::pick_(cores::ConfigSlot slot, PageCall& at) {
+    if (!selectable_(slot, at.view())) {
         refusals_.add();
         return Transition{};
     }
     const app::CoreScope scope{conf_gen_};
     const bool landed = mode_ == ConfigSlotsMode::Load
-        ? push_ask(ctx_.ui_requests, app::UiRequest::LoadCoreConfig{.slot = slot, .scope = scope})
-        : push_ask(ctx_.ui_requests, app::UiRequest::SaveCoreConfig{.slot = slot, .scope = scope});
+        ? push_ask(at.ctx.ui_requests, app::UiRequest::LoadCoreConfig{.slot = slot, .scope = scope})
+        : push_ask(
+              at.ctx.ui_requests,
+              app::UiRequest::SaveCoreConfig{.slot = slot, .scope = scope}
+          );
     if (!landed) {
         refusals_.add();
         return Transition{};
@@ -94,20 +84,20 @@ Transition HdConfigSlotsPlan::pick_(cores::ConfigSlot slot) {
     return Transition::pop();
 }
 
-Row HdConfigSlotsPlan::SlotRow::describe(const RowCx&) const {
+Row HdConfigSlotsState::SlotRow::describe(const HdConfigSlotsState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(SlotRow);
     Row r{};
     r.kind = RowKind::Action;
     (void)r.label.assign(label_);
-    const std::string_view preview = plan_.table_->preview[slot_].view();
+    const std::string_view preview = cx.at.menu.config_slots.preview[slot_].view();
     (void)r.value.assign(preview.empty() ? kEmptySlot : preview);
-    r.enabled = plan_.selectable_(slot_);
+    r.enabled = s.selectable_(slot_, cx.at);
     return r;
 }
 
-Transition HdConfigSlotsPlan::SlotRow::select(const RowCx&) {
+Transition HdConfigSlotsState::SlotRow::select(HdConfigSlotsState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(SlotRow);
-    return plan_.pick_(slot_);
+    return s.pick_(slot_, cx.at);
 }
 
 }

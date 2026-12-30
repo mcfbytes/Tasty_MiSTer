@@ -6,6 +6,7 @@
 
 #include "cores/atari8/atari8_decl.h"
 #include "cores/atari8/cart_slot.h"
+#include "cores/atari8/sio_slot.h"
 #include "cores/boot_asset.h"
 #include "cores/core_grant.h"
 #include "cores/core_profile.h"
@@ -56,6 +57,10 @@ inline constexpr auto kAtari800Bays = std::to_array<IoIndex>(
 );
 inline constexpr auto kAtari5200Bays = std::to_array<IoIndex>({atari8::kConsoleCart});
 
+inline constexpr auto kAtari800BootImages = std::to_array<IoIndex>(
+    {atari8::kXexSlot, atari8::kBootDiskSlot, atari8::kBootTapeSlot}
+);
+
 inline constexpr auto kAtari800StartAssets = std::to_array<BootAsset>({
     {.name = "boot0.rom",
      .dest = WideIoIndex::of(IoIndex{}, 0),
@@ -89,7 +94,7 @@ inline constexpr CoreProfile kAtari800{
     .host_bits = kAtari800HostBits,
     .undeclared_start_mount = StartMount::Unmodelled,
     .undeclared_role = SlotRole::Servant,
-    .host = {.unload_rows = kAtari800Bays},
+    .host = {.unload_rows = kAtari800Bays, .boot_image_rows = kAtari800BootImages},
 
     .grants = {Grant::Mailbox},
 };

@@ -22,7 +22,6 @@
 #include "infra/opt_ref.h"
 #include "infra/utf8.h"
 #include "ui/browse_source.h"
-#include "ui/browser_host.h"
 #include "ui/centre_in.h"
 #include "ui/draw_classic.h"
 #include "ui/page_row.h"
@@ -306,37 +305,33 @@ void BrowserPage::load_names_(const PageContext& ctx) {
     names_ = app::load_core_names(ctx.files);
 }
 
-Transition BrowserPage::on_tick(PageContext& ctx) {
+Transition BrowserPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(BrowserPage);
-    follow_menu_(ctx);
-    if (!clear_.leaves_now())
+    follow_menu_(at.ctx);
+    if (!clear_.leaves_now(at))
         return Transition{};
-    redrawn_ = now();
+    redrawn_ = now(at.view());
     key_held_ = false;
-    return leave_recents_();
+    return leave_recents_(at);
 }
 
-void BrowserPage::on_enter(PageContext& ctx) {
+void BrowserPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(BrowserPage);
-    clock_ = ctx.clock;
-    recents_ = ctx.recents;
-    launches_ = infra::OptRef<const PageLaunches>{ctx.launches};
-    tree_ = ctx.session.tree;
-    front_end_ = ctx.session.front_end;
-    knobs_ = infra::OptRef<const MenuKnobs>{ctx.menu};
-    redrawn_ = now();
-    follow_menu_(ctx);
+    tree_ = at.ctx.session.tree;
+    front_end_ = at.ctx.session.front_end;
+    redrawn_ = now(at.view());
+    follow_menu_(at.ctx);
     if (req_.scan.cores_only)
-        load_names_(ctx);
+        load_names_(at.ctx);
 
-    (void)session_.open(src_, static_cast<BrowserSession::Request&&>(req_));
+    (void)session_.open(*at.ctx.storage, static_cast<BrowserSession::Request&&>(req_));
 
     if (session_.request().recents_first)
-        (void)open_recents_list();
+        (void)open_recents_list(at);
     make_room_();
 }
 
-bool BrowserPage::walk(PageWalk& out) const {
+bool BrowserPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(BrowserPage);
     const bool cores = session_.request().scan.cores_only;
     const bool recents = session_.recents_active();
@@ -410,11 +405,11 @@ bool BrowserPage::walk(PageWalk& out) const {
 
     if (selected < end && selected >= first && selected - first < height) {
         if (const auto line = scroll_line_())
-            out.scrolled = scrolled_name(*line, osd_row_at(selected - first), now() - redrawn_);
+            out.scrolled = scrolled_name(*line, osd_row_at(selected - first), now(at) - redrawn_);
     }
 
-    for (const RowIndex at : hd_rows) {
-        const BrowserEntry& e = entries[at];
+    for (const RowIndex row : hd_rows) {
+        const BrowserEntry& e = entries[row];
         PageRow r;
         r.has_hd = true;
         (void)r.hd.label.assign(
@@ -424,11 +419,11 @@ bool BrowserPage::walk(PageWalk& out) const {
                                : app::hd::PageDescription::RowKind::Action;
         r.hd.icon = icon_of(e);
         r.hd.enabled = !e.stippled;
-        r.hd.selected = at == selected;
+        r.hd.selected = row == selected;
 
         if (!e.is_dir() && !e.datecode.empty() && !look.hide_datecode)
             (void)r.hd.value.assign(hd_date_value(e.datecode));
-        if (const auto i = line_of(at))
+        if (const auto i = line_of(row))
             r.classic = classic_at(*i);
         if (!out.push(r))
             break;
@@ -499,8 +494,8 @@ std::string_view BrowserPage::second_line_() const {
     return second_line_of(*e, session_.request().scan.cores_only, look_());
 }
 
-void BrowserPage::reprint_(const UiEvent& ev) noexcept {
-    redrawn_ = now();
+void BrowserPage::reprint_(const UiEvent& ev, PageCall& at) noexcept {
+    redrawn_ = now(at.view());
     key_held_ = ev.repeat_depth > 1;
 }
 
@@ -536,7 +531,7 @@ bool BrowserPage::has_pickable_() const noexcept {
     return false;
 }
 
-bool BrowserPage::back_is_idle() const {
+bool BrowserPage::back_is_idle(const PageView&) const {
     TASTY_SEAT_BODY(BrowserPage);
     const BrowserPolicy& policy = session_.request().policy;
     return !session_.recents_active()
@@ -545,60 +540,57 @@ bool BrowserPage::back_is_idle() const {
         && !policy.clear_on_backspace;
 }
 
-Transition BrowserPage::handle(const UiEvent& ev) {
+std::optional<Transition> BrowserPage::on_answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(BrowserPage);
+    return clear_.answer(answer, at);
+}
+
+Transition BrowserPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(BrowserPage);
 
-    if (tree_ == OsdTree::Classic
-        && knobs_
-        && svc::EvdevCode::of(ev.raw) == svc::EvdevCode{KEY_F2}) {
-        redrawn_ = now();
+    if (tree_ == OsdTree::Classic && svc::EvdevCode::of(ev.raw) == svc::EvdevCode{KEY_F2}) {
+        redrawn_ = now(at.view());
         key_held_ = true;
-        hide_datecode_ = knobs_->hide_datecode;
+        hide_datecode_ = at.ctx.menu.hide_datecode;
         return Transition{};
     }
 
     if (ev.raw.is_release() && !session_.recents_active())
-        reprint_(ev);
-    const Transition t = on_key_(ev);
+        reprint_(ev, at);
+    const Transition t = on_key_(ev, at);
     make_room_();
     return t;
 }
 
-Transition BrowserPage::on_key_(const UiEvent& ev) {
+Transition BrowserPage::on_key_(const UiEvent& ev, PageCall& at) {
     if (session_.recents_active())
-        return handle_recents(ev);
-    const infra::OptRef<IBrowserHost> host = session_.request().host;
+        return handle_recents(ev, at);
 
     if (ev.buttons.intersects({UiEvent::Menu})) {
-        return host ? host->on_cancel() : Transition::pop();
+        return asked_() ? tell_(BrowseAnswer::Verb::Cancel) : Transition::pop();
     }
 
     if (ev.buttons.intersects({UiEvent::Back})) {
         const BrowserPolicy& policy = session_.request().policy;
         if (session_.filter().empty() && (policy.eject_on_backspace || policy.clear_on_backspace)) {
-            if (policy.eject_on_backspace && host)
-                return host->on_eject();
-            if (policy.clear_on_backspace && host) {
-
-                const Transition t = host->on_clear();
-                if (t.kind() == Transition::Kind::Stay)
-                    refusals_.add();
-                return t;
-            }
+            if (policy.eject_on_backspace && asked_())
+                return tell_(BrowseAnswer::Verb::Eject);
+            if (policy.clear_on_backspace && asked_())
+                return tell_(BrowseAnswer::Verb::Clear);
             refusals_.add();
             return Transition{};
         }
-        reprint_(ev);
+        reprint_(ev, at);
         session_.clear_filter();
         session_.note_navigation();
-        (void)session_.rescan();
+        (void)session_.rescan(*at.ctx.storage);
         return Transition{};
     }
 
     if (ev.buttons.intersects({UiEvent::Recent})) {
-        const Transition t = open_recents_list();
+        const Transition t = open_recents_list(at);
         if (session_.recents_active())
-            reprint_(ev);
+            reprint_(ev, at);
         return t;
     }
 
@@ -608,62 +600,62 @@ Transition BrowserPage::on_key_(const UiEvent& ev) {
         return Transition{};
 
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_HOME})) {
-        reprint_(ev);
+        reprint_(ev, at);
         session_.note_navigation();
-        (void)session_.rescan();
+        (void)session_.rescan(*at.ctx.storage);
         return Transition{};
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_TAB})) {
 
-        reprint_(ev);
+        reprint_(ev, at);
         session_.note_navigation();
-        (void)session_.rescan();
+        (void)session_.rescan(*at.ctx.storage);
         const auto e = session_.view().selected();
 
         if (e && e->is_recent() && session_.entries().size() > 1 && session_.entries()[1].is_up()) {
             session_.view().select(RowIndex{} + kOneRow);
-            return select_current();
+            return select_current(at);
         }
         if (e && e->is_up())
-            return select_current();
+            return select_current(at);
         return Transition{};
     }
     if (navigate_(ev)) {
-        reprint_(ev);
+        reprint_(ev, at);
         session_.note_navigation();
         return Transition{};
     }
 
     if (ev.buttons.intersects({UiEvent::Plus})) {
-        reprint_(ev);
+        reprint_(ev, at);
         session_.next_group();
         return Transition{};
     }
     if (ev.buttons.intersects({UiEvent::Minus})) {
-        reprint_(ev);
+        reprint_(ev, at);
         session_.prev_group();
         return Transition{};
     }
 
     if (ev.buttons.intersects({UiEvent::Select})) {
-        reprint_(ev);
-        return select_current();
+        reprint_(ev, at);
+        return select_current(at);
     }
 
     if (const char c = browser_ascii_key(ev.raw); c != 0) {
-        reprint_(ev);
-        session_.type_ahead(c, now());
+        reprint_(ev, at);
+        session_.type_ahead(c, now(at.view()), *at.ctx.storage);
     }
     return Transition{};
 }
 
-Transition BrowserPage::open_recents_list() {
+Transition BrowserPage::open_recents_list(PageCall& at) {
     const BrowserSession::Request& req = session_.request();
-    if (!recents_ || !req.recents.has_value()) {
+    if (!at.ctx.recents || !req.recents.has_value()) {
         refusals_.add();
         return Transition{};
     }
-    auto rows = recents_->shown(req.recents_core, *req.recents);
+    auto rows = at.ctx.recents->shown(req.recents_core, *req.recents);
     if (rows.empty())
         return Transition{};
     std::vector<BrowserEntry> mapped;
@@ -673,7 +665,7 @@ Transition BrowserPage::open_recents_list() {
 
         const bool folder = !shown.exists
             && req.scan.archive_browse
-            && src_.dir_exists(app::recents::RecentsStore::join(r.dir, r.name));
+            && at.ctx.storage->dir_exists(app::recents::RecentsStore::join(r.dir, r.name));
         BrowserEntry e;
         e.dir = static_cast<std::string&&>(r.dir);
         e.name = static_cast<std::string&&>(r.name);
@@ -686,56 +678,52 @@ Transition BrowserPage::open_recents_list() {
     return Transition{};
 }
 
-Transition BrowserPage::leave_recents_() {
+Transition BrowserPage::leave_recents_(PageCall& at) {
     const bool closes = tree_ == OsdTree::Classic && !front_end_;
     if (closes || session_.request().recents_first) {
-        const infra::OptRef<IBrowserHost> host = session_.request().host;
-        return host ? host->on_cancel() : Transition::pop();
+        return asked_() ? tell_(BrowseAnswer::Verb::Cancel) : Transition::pop();
     }
-    (void)session_.exit_recents();
+    (void)session_.exit_recents(*at.ctx.storage);
     return Transition{};
 }
 
-Transition BrowserPage::handle_recents(const UiEvent& ev) {
+Transition BrowserPage::handle_recents(const UiEvent& ev, PageCall& at) {
     if (clear_.answered())
         return Transition{};
     const BrowserSession::Request& req = session_.request();
-    const infra::OptRef<IBrowserHost> host = req.host;
 
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Recent})) {
-        reprint_(ev);
-        return leave_recents_();
+        reprint_(ev, at);
+        return leave_recents_(at);
     }
     if (ev.buttons.intersects({UiEvent::Back})) {
         return clear_.ask(
-            {.store = recents_,
-             .core = req.recents_core,
+            {.core = req.recents_core,
              .id = req.recents.value_or(app::recents::RecentsStore::ListId::cores()),
              .title = recents_title_()},
-            {.confirm = launches_ ? launches_->confirm : infra::OptRef<ConfirmLaunch>{},
-             .clock = clock_,
-             .tree = tree_}
+            tree_,
+            at
         );
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_HOME})) {
-        reprint_(ev);
+        reprint_(ev, at);
         session_.view().select(RowIndex{});
         return Transition{};
     }
     if (navigate_(ev)) {
-        reprint_(ev);
+        reprint_(ev, at);
         return Transition{};
     }
     if (ev.buttons.intersects({UiEvent::Select})) {
-        reprint_(ev);
+        reprint_(ev, at);
         const auto e = session_.view().selected();
 
         if (!e || e->stippled) {
             refusals_.add();
             return Transition{};
         }
-        const std::string full = session_.selected_full_path();
-        return host ? host->on_picked(*e, full) : Transition::pop();
+        std::string full = session_.selected_full_path();
+        return asked_() ? tell_picked_(*e, std::move(full)) : Transition::pop();
     }
     return Transition{};
 }
@@ -790,8 +778,7 @@ void BrowserPage::page_(PageDir dir) {
     view.next_page(step);
 }
 
-Transition BrowserPage::select_current() {
-    const infra::OptRef<IBrowserHost> host = session_.request().host;
+Transition BrowserPage::select_current(PageCall& at) {
     const auto e = session_.view().selected();
     if (!e) {
         refusals_.add();
@@ -799,7 +786,7 @@ Transition BrowserPage::select_current() {
     }
 
     if (e->is_recent())
-        return open_recents_list();
+        return open_recents_list(at);
 
     if (e->is_dir()) {
 
@@ -808,22 +795,54 @@ Transition BrowserPage::select_current() {
             if (!child.empty())
                 child.push_back('/');
             child.append(e->name);
-            if (std::optional<std::string> lone = session_.lone_file_in(child)) {
+            if (std::optional<std::string> lone = session_.lone_file_in(child, *at.ctx.storage)) {
                 BrowserEntry picked;
                 picked.name = std::move(*lone);
                 picked.altname = picked.name;
                 picked.kind = EntryKind::File;
                 child.push_back('/');
                 child.append(picked.name);
-                return host ? host->on_picked(picked, child) : Transition::pop();
+                return asked_() ? tell_picked_(std::move(picked), std::move(child))
+                                : Transition::pop();
             }
         }
-        (void)session_.change_dir(e->name);
+        (void)session_.change_dir(e->name, *at.ctx.storage);
         return Transition{};
     }
 
-    const std::string full = session_.selected_full_path();
-    return host ? host->on_picked(picked_(*e), full) : Transition::pop();
+    std::string full = session_.selected_full_path();
+    return asked_() ? tell_picked_(picked_(*e), std::move(full)) : Transition::pop();
+}
+
+bool BrowserPage::asked_() const noexcept {
+    return static_cast<bool>(session_.request().ask);
+}
+
+Transition BrowserPage::tell_(BrowseAnswer::Verb verb) {
+    told_clear_ = verb == BrowseAnswer::Verb::Clear;
+    answer_ = BrowseAnswer{.ask = session_.request().ask, .verb = verb};
+    return Transition{};
+}
+
+Transition BrowserPage::tell_picked_(BrowserEntry entry, std::string path) {
+    (void)tell_(BrowseAnswer::Verb::Picked);
+    answer_->entry = std::move(entry);
+    answer_->path = std::move(path);
+    return Transition{};
+}
+
+std::optional<PopupAnswer> BrowserPage::take_answer() {
+    TASTY_SEAT_BODY(BrowserPage);
+    if (!answer_)
+        return std::nullopt;
+    return PopupAnswer{.arm = *std::exchange(answer_, std::nullopt)};
+}
+
+void BrowserPage::on_answered(const Transition& said) {
+    TASTY_SEAT_BODY(BrowserPage);
+    if (told_clear_ && said.kind() == Transition::Kind::Stay)
+        refusals_.add();
+    told_clear_ = false;
 }
 
 BrowserEntry BrowserPage::picked_(const BrowserEntry& e) const {
@@ -837,6 +856,10 @@ BrowserEntry BrowserPage::picked_(const BrowserEntry& e) const {
     label.resize(std::min(label.size(), label.find("_20")));
     out.altname = static_cast<std::string&&>(label);
     return out;
+}
+
+os::RawMonotonicClock::time_point BrowserPage::now(const PageView& at) const noexcept {
+    return at.ctx.clock ? at.ctx.clock->now() : os::RawMonotonicClock::time_point{};
 }
 
 }

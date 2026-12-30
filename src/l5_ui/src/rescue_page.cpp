@@ -92,16 +92,14 @@ constexpr RowCount kFirstActRow{5};
 
 }
 
-void RescuePage::on_enter(PageContext& ctx) {
+void RescuePage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
-    asks_ = ctx.ui_requests;
-    clock_ = ctx.clock;
-    restore_shown_ = settings_ && settings_->rescue().kept();
+    restore_shown_ = at.ctx.settings && at.ctx.settings->rescue().kept();
 }
 
-void RescuePage::on_facts(const SystemFacts&, const SessionFacts&) {
+void RescuePage::on_facts(PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
-    restore_shown_ = settings_ && settings_->rescue().kept();
+    restore_shown_ = at.ctx.settings && at.ctx.settings->rescue().kept();
     if (!shown_(focus_))
         focus_ = Row::Keep;
 }
@@ -115,7 +113,7 @@ PageFacts RescuePage::facts() const {
     return f;
 }
 
-MenuMask RescuePage::mask() const {
+MenuMask RescuePage::mask(const PageView&) const {
     TASTY_SEAT_BODY(RescuePage);
     MenuMask m{};
     for (const RowSpec& spec : kRows) {
@@ -125,13 +123,13 @@ MenuMask RescuePage::mask() const {
     return m;
 }
 
-std::string_view RescuePage::verdict_line() const noexcept {
+std::string_view RescuePage::verdict_line(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(RescuePage);
     if (unsent_)
         return " Not sent: try again";
-    if (!settings_)
+    if (!at.ctx.settings)
         return " No settings port";
-    const RescueSession& rs = settings_->rescue();
+    const RescueSession& rs = at.ctx.settings->rescue();
     if (rs.awaiting())
         return " Waiting for the answer";
     if (const std::optional<app::RescueVerdict> v = rs.last_verdict())
@@ -139,67 +137,67 @@ std::string_view RescuePage::verdict_line() const noexcept {
     return rs.active() ? " Safe picture asked" : " Safe picture not sent";
 }
 
-bool RescuePage::walk(PageWalk& out) const {
+bool RescuePage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(RescuePage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
-    const bool hint = settings_ && settings_->rescue().active();
+    const bool hint = at.ctx.settings && at.ctx.settings->rescue().active();
     for (const RowIndex r : rows(osd_height())) {
-        const proto::OsdRow at = osd_row_at(r.before());
+        const proto::OsdRow line = osd_row_at(r.before());
         PageRow row;
         std::string_view text{};
         bool focused = false;
-        if (at == kVerdictRow) {
-            text = verdict_line();
-        } else if (at == kHintRow && hint) {
+        if (line == kVerdictRow) {
+            text = verdict_line(at);
+        } else if (line == kHintRow && hint) {
             text = kHint;
         } else {
             for (const RowSpec& spec : kRows) {
-                if (osd_row_of_(spec.row) != std::optional{at})
+                if (osd_row_of_(spec.row) != std::optional{line})
                     continue;
                 text = spec.label;
                 focused = spec.row == focus_;
                 break;
             }
         }
-        row.classic = classic_row(at, text, ClassicMarks{.inverted = focused});
+        row.classic = classic_row(line, text, ClassicMarks{.inverted = focused});
         if (!out.push(row))
             break;
     }
     return true;
 }
 
-void RescuePage::render(OsdRenderer& out) const {
+void RescuePage::render(OsdRenderer& out, const PageView& at) const {
     TASTY_SEAT_BODY(RescuePage);
-    Page::render(out);
+    Page::render(out, at);
 }
 
-bool RescuePage::describe(app::hd::PageDescription&) const {
+bool RescuePage::describe(app::hd::PageDescription&, const PageView&) const {
     TASTY_SEAT_BODY(RescuePage);
     return false;
 }
 
-Transition RescuePage::handle(const UiEvent& ev) {
+Transition RescuePage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
 
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Back})) {
-        if (settings_ && settings_->rescue().awaiting())
+        if (at.ctx.settings && at.ctx.settings->rescue().awaiting())
             return Transition{};
         return Transition::pop();
     }
     if (!ev.buttons.intersects({UiEvent::Select}))
         return Transition{};
-    return act_(focus_);
+    return act_(focus_, at);
 }
 
-Transition RescuePage::on_tick(PageContext&) {
+Transition RescuePage::on_tick(PageCall&) {
     TASTY_SEAT_BODY(RescuePage);
     return Transition{};
 }
 
-void RescuePage::set_selection(RowIndex at) {
+void RescuePage::set_selection(RowIndex index, PageCall&) {
     TASTY_SEAT_BODY(RescuePage);
-    const infra::OptRef<const RowSpec> spec = RowSpan<const RowSpec>{kRows}.find(at);
+    const infra::OptRef<const RowSpec> spec = RowSpan<const RowSpec>{kRows}.find(index);
     if (spec && shown_(spec->row))
         focus_ = spec->row;
 }
@@ -230,27 +228,27 @@ std::optional<proto::OsdRow> RescuePage::osd_row_of_(Row row) const noexcept {
     return std::nullopt;
 }
 
-Transition RescuePage::act_(Row row) {
+Transition RescuePage::act_(Row row, PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
     switch (row) {
         case Row::Keep:
 
-            (void)ask_(app::RescueAct::Keep);
+            (void)ask_(app::RescueAct::Keep, at);
             return Transition{};
         case Row::RestorePrevious:
-            (void)ask_(app::RescueAct::RestoreBackup);
+            (void)ask_(app::RescueAct::RestoreBackup, at);
             return Transition{};
         case Row::GoBack:
-            return ask_(app::RescueAct::GoBack) ? Transition::pop() : Transition{};
+            return ask_(app::RescueAct::GoBack, at) ? Transition::pop() : Transition{};
         case Row::SettingsProfile:
             return Transition::push(PageId::SelectIni);
         case Row::PairBluetooth:
             return Transition::push(PageId::BtPair, PageArg{PairStart::AutoFirst});
         case Row::HdMenuOff:
-            turn_hd_off_();
+            turn_hd_off_(at);
             return Transition{};
         case Row::Reboot:
-            ask_reboot_();
+            ask_reboot_(at);
             return Transition{};
         case Row::kCount:
             break;
@@ -259,15 +257,15 @@ Transition RescuePage::act_(Row row) {
     return Transition{};
 }
 
-bool RescuePage::ask_(app::RescueAct act) noexcept {
+bool RescuePage::ask_(app::RescueAct act, PageCall& at) noexcept {
     TASTY_SEAT_BODY(RescuePage);
-    unsent_ = !settings_ || !settings_->rescue().ask(act);
+    unsent_ = !at.ctx.settings || !at.ctx.settings->rescue().ask(act);
     if (unsent_)
         refusals_.add();
     return !unsent_;
 }
 
-void RescuePage::turn_hd_off_() {
+void RescuePage::turn_hd_off_(PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
     const svc::IniEdit edit{
         .id = svc::SettingId::OsdStyle,
@@ -276,21 +274,24 @@ void RescuePage::turn_hd_off_() {
             svc::SettingValue::number(svc::SettingNumber::of_enum(app::OsdStyle::Classic))
         )
     };
-    unsent_ = !settings_ || !clock_ || !settings_->set(edit, clock_->now()) || !settings_->flush();
+    unsent_ = !at.ctx.settings
+        || !at.ctx.clock
+        || !at.ctx.settings->set(edit, at.ctx.clock->now())
+        || !at.ctx.settings->flush();
     if (unsent_)
         refusals_.add();
 }
 
-void RescuePage::ask_reboot_() {
+void RescuePage::ask_reboot_(PageCall& at) {
     TASTY_SEAT_BODY(RescuePage);
-    unsent_ = (settings_ && !settings_->edits_sent_first())
-        || !push_ask(asks_, app::UiRequest::Reboot{});
+    unsent_ = (at.ctx.settings && !at.ctx.settings->edits_sent_first())
+        || !push_ask(at.ctx.ui_requests, app::UiRequest::Reboot{});
     if (unsent_)
         refusals_.add();
 }
 
-std::unique_ptr<Page> make_rescue_page(infra::OptRef<SettingsPort> settings) {
-    return std::make_unique<RescuePage>(settings);
+std::unique_ptr<Page> make_rescue_page() {
+    return std::make_unique<RescuePage>();
 }
 
 }

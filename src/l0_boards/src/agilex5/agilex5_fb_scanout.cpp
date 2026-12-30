@@ -176,10 +176,37 @@ Ex<void> FbScanout::idle() {
     shown_.reset();
     pending_.reset();
     view_.store(Reg::Ctrl, Layout::kCtrlOff);
+    return wait_idle();
+}
+
+Ex<void> FbScanout::wait_idle() {
+    TASTY_SEAT_BODY(FbScanout);
+    if (!view_.bound())
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
         if (view_.word(Reg::Status).intersects(Layout::kStatusIdle))
             return {};
         if (waited >= Layout::kIdleBound)
+            break;
+        delay_.sleep_for(Layout::kIdlePoll);
+    }
+    return std::unexpected(Error{Errc::timeout, ERR_SITE(), 0});
+}
+
+Ex<void> FbScanout::blank() {
+    TASTY_SEAT_BODY(FbScanout);
+    if (!view_.bound())
+        return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
+    shown_.reset();
+    pending_.reset();
+
+    view_.store(Reg::Width, Layout::kNoWidth);
+    view_.store(Reg::Ctrl, Layout::kCtrlEnable);
+    const Layout::ScanFrames stored_at = Layout::ScanFrames::of(view_.word(Reg::Status));
+    for (std::chrono::milliseconds waited{};; waited += Layout::kIdlePoll) {
+        if (!(Layout::ScanFrames::of(view_.word(Reg::Status)) == stored_at))
+            return {};
+        if (waited >= Layout::kBlankBound)
             break;
         delay_.sleep_for(Layout::kIdlePoll);
     }

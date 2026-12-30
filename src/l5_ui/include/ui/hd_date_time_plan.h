@@ -23,14 +23,14 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    void refresh(PageCall& at) override;
     [[nodiscard]] app::StatusDemand status_demand() const override;
-    Footnote footnote(const IRow& focused) const override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
     infra::Tally refusals() const noexcept override;
 
-    bool slot_shown(SlotId slot) const override;
-    app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
+    bool slot_shown(SlotId slot, const PageView& at) const override;
+    app::hd::PageDescription::Row slot_describe(SlotId slot, const PageView& at) const override;
+    Transition slot_select(SlotId slot, PageCall& at) override;
 
 private:
     infra::Tally host_refusals_{};

@@ -102,7 +102,8 @@ std::optional<Ps2Frame> Ps2Mouse::next_frame() noexcept {
 }
 
 void Ps2Mouse::accept_control(Ps2ControlWord word1) {
-    port_.accept(word1, [this](std::uint8_t byte) { decode_control(byte); });
+    if (const auto byte = port_.accept(word1))
+        decode_control(*byte);
 }
 
 void Ps2Mouse::end_control() noexcept {

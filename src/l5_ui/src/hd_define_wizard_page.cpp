@@ -12,6 +12,7 @@
 #include "app/input/capture_arm.h"
 #include "app/input/device_roster.h"
 #include "app/input/joymap_ends.h"
+#include "app/map_sources.h"
 #include "os/clock.h"
 #include "svc/config/ini_edit.h"
 #include "svc/config/menu_confirm.h"
@@ -24,6 +25,7 @@
 #include "ui/device_faces.h"
 #include "ui/joymap_page.h"
 #include "ui/key_decoder.h"
+#include "ui/engine_core.h"
 #include "ui/page_context.h"
 #include "ui/page_walk.h"
 #include "ui/settings/settings_port.h"
@@ -106,8 +108,9 @@ std::string_view help_of(Phase phase) noexcept {
 
 HdDefineWizardPage::HdDefineWizardPage(Spec spec) : spec_(std::move(spec)) {}
 
-HdDefineWizardPage::~HdDefineWizardPage() {
-    disarm_();
+void HdDefineWizardPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdDefineWizardPage);
+    disarm_(at);
 }
 
 PageId HdDefineWizardPage::id() const {
@@ -115,26 +118,26 @@ PageId HdDefineWizardPage::id() const {
     return PageId::HdDefineWizard;
 }
 
-void HdDefineWizardPage::on_enter(PageContext& ctx) {
+void HdDefineWizardPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(HdDefineWizardPage);
 
     const bool core_pass = spec_.first != DefineSession::Pass::System;
-    if (!spec_.port || !ctx.joymap || !ctx.clock || (core_pass && spec_.core.empty())) {
+    if (!at.ctx.controllers
+        || !at.ctx.joymap
+        || !at.ctx.clock
+        || (core_pass && spec_.core.empty())) {
         refusals_.add();
         done_ = true;
         return;
     }
-    ends_ = ctx.joymap;
-    files_ = infra::OptRef<const svc::Vfs>{ctx.files};
-    clock_ = ctx.clock;
     session_.emplace(
         spec_.first,
         define_prompts(spec_.first, spec_.j_names),
         spec_.only,
         JoyMapBlob{},
-        clock_->now()
+        at.ctx.clock->now()
     );
-    arm_pick_();
+    arm_pick_(at);
 }
 
 std::string_view HdDefineWizardPage::scope_core_() const noexcept {
@@ -142,88 +145,88 @@ std::string_view HdDefineWizardPage::scope_core_() const noexcept {
                                                       : std::string_view{spec_.core};
 }
 
-void HdDefineWizardPage::arm_pick_() {
-    const app::CaptureToken last = ends_->arm.sample().value.token;
+void HdDefineWizardPage::arm_pick_(PageCall& at) {
+    const app::CaptureToken last = at.ctx.joymap->arm.sample().value.token;
     pick_token_ = last.next();
-    ends_->arm.publish(
+    at.ctx.joymap->arm.publish(
         app::input::CaptureArm{
             .token = *pick_token_,
             .armed = true,
             .mode = app::input::CaptureMode::OneHit
         }
     );
-    ends_->input_ctrl.kick();
+    at.ctx.joymap->input_ctrl.kick();
 }
 
-bool HdDefineWizardPage::arm_stream_() {
+bool HdDefineWizardPage::arm_stream_(PageCall& at) {
     pick_token_.reset();
-    token_ = spec_.port->stream(session_->lock()->key);
+    token_ = at.ctx.controllers->stream(session_->lock()->key);
     return token_.has_value();
 }
 
-void HdDefineWizardPage::disarm_() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void HdDefineWizardPage::disarm_(PageCall& at) {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
-    if (pick_token_ && ends_) {
-        ends_->arm.publish(app::input::CaptureArm{.token = *pick_token_, .armed = false});
-        ends_->input_ctrl.kick();
+    if (pick_token_ && at.ctx.joymap) {
+        at.ctx.joymap->arm.publish(app::input::CaptureArm{.token = *pick_token_, .armed = false});
+        at.ctx.joymap->input_ctrl.kick();
     }
     pick_token_.reset();
 }
 
-Transition HdDefineWizardPage::apply_(Act act) {
+Transition HdDefineWizardPage::apply_(Act act, PageCall& at) {
     switch (act) {
         case Act::None:
         case Act::Redescribe:
             return Transition{};
         case Act::Rearm:
             if (session_->phase() == Phase::Pick) {
-                arm_pick_();
+                arm_pick_(at);
                 return Transition{};
             }
-            if (arm_stream_())
+            if (arm_stream_(at))
                 return Transition{};
             refusals_.add();
-            return leave_(false);
+            return leave_(false, at);
         case Act::Store:
-            if (store_())
+            if (store_(at))
                 return Transition{};
             refusals_.add();
-            return leave_(false);
+            return leave_(false, at);
         case Act::Save:
-            return leave_(true);
+            return leave_(true, at);
         case Act::Leave:
-            return leave_(false);
+            return leave_(false, at);
     }
     return Transition{};
 }
 
-bool HdDefineWizardPage::store_() {
-    if (!session_ || !session_->lock() || !spec_.writes)
+bool HdDefineWizardPage::store_(PageCall& at) {
+    if (!session_ || !session_->lock() || !at.ctx.writes)
         return false;
-    if (!persist_joymap(*session_->lock(), scope_core_(), session_->blob().words(), *spec_.writes))
+    if (!persist_joymap(*session_->lock(), scope_core_(), session_->blob().words(), *at.ctx.writes))
         return false;
     saved_ = true;
     return true;
 }
 
-Transition HdDefineWizardPage::leave_(bool save) {
-    disarm_();
+Transition HdDefineWizardPage::leave_(bool save, PageCall& at) {
+    disarm_(at);
     done_ = true;
     if (!save || !session_ || !session_->lock())
         return Transition::pop();
-    if (!store_())
+    if (!store_(at))
         refusals_.add();
     if (const std::optional<svc::MenuConfirm> face = session_->swap_answer()) {
-        if (!persist_swap_(*face))
+        if (!persist_swap_(*face, at))
             refusals_.add();
     }
     return Transition::pop();
 }
 
-bool HdDefineWizardPage::persist_swap_(svc::MenuConfirm confirm) {
-    if (!spec_.settings || !clock_)
+bool HdDefineWizardPage::persist_swap_(svc::MenuConfirm confirm, PageCall& at) {
+    if (!at.ctx.settings || !at.ctx.clock)
         return false;
     const svc::SettingNumber value = svc::SettingNumber::of_enum(confirm);
     const svc::IniEdit edit{
@@ -231,40 +234,41 @@ bool HdDefineWizardPage::persist_swap_(svc::MenuConfirm confirm) {
         .scope = svc::IniScope::global(),
         .edit = svc::SettingEdit::assign(svc::SettingValue::number(value))
     };
-    return spec_.settings->set(edit, clock_->now());
+    return at.ctx.settings->set(edit, at.ctx.clock->now());
 }
 
-Transition HdDefineWizardPage::on_tick(PageContext& ctx) {
+Transition HdDefineWizardPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdDefineWizardPage);
     if (done_)
         return Transition::pop();
     if (!session_)
         return Transition{};
-    const DefineSession::Clock::time_point now = clock_->now();
+    const DefineSession::Clock::time_point now = at.ctx.clock->now();
     Act act = Act::None;
-    const app::input::DeviceRoster* roster = spec_.port->roster();
+    const app::input::DeviceRoster* roster = at.ctx.controllers->roster();
     if (roster != nullptr && session_->lock()) {
         if (const auto entry = roster->find(session_->lock()->key))
-            device_ = device_name_shown(ctx, *entry);
+            device_ = device_name_shown(at.ctx, *entry);
     }
-    const std::optional<app::input::CaptureFrame>& frame = spec_.port->frame();
+    const std::optional<app::input::CaptureFrame>& frame = at.ctx.controllers->frame();
     const bool ours = frame && token_ && frame->token == *token_;
     switch (session_->phase()) {
         case Phase::Pick: {
             app::input::CaptureHit hit{};
-            if (!pick_token_ || !hit_reader_.take_if_changed(ends_->hit, hit))
+            if (!pick_token_ || !hit_reader_.take_if_changed(at.ctx.joymap->hit, hit))
                 break;
             if (hit.token != *pick_token_)
                 break;
             act = session_->on_hit(hit, now);
 
-            if (session_->phase() == Phase::Prompt && files_) {
+            if (session_->phase() == Phase::Prompt) {
                 const app::input::CaptureHit& lock = *session_->lock();
-                const std::optional<JoyMapBlob> base = load_joymap(lock, scope_core_(), *files_);
+                const app::MapSources from = map_sources(at.ctx);
+                const std::optional<JoyMapBlob> base = load_joymap(lock, scope_core_(), from);
                 if (base)
                     session_->rebase(*base);
                 if (spec_.first != DefineSession::Pass::System) {
-                    if (const std::optional<JoyMapBlob> sys = load_joymap(lock, {}, *files_))
+                    if (const std::optional<JoyMapBlob> sys = load_joymap(lock, {}, from))
                         session_->menu_from(*sys);
                 }
             }
@@ -296,31 +300,31 @@ Transition HdDefineWizardPage::on_tick(PageContext& ctx) {
     }
     if (act == Act::None)
         act = session_->tick(now);
-    return apply_(act);
+    return apply_(act, at);
 }
 
-Transition HdDefineWizardPage::handle(const UiEvent& ev) {
+Transition HdDefineWizardPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(HdDefineWizardPage);
     if (done_ || !session_) {
         if (ev.buttons.intersects({UiEvent::Select | UiEvent::Menu | UiEvent::Back}))
             return Transition::pop();
         return Transition{};
     }
-    const DefineSession::Clock::time_point now = clock_->now();
+    const DefineSession::Clock::time_point now = at.ctx.clock->now();
 
     if (pressed(ev, kUserTap) || pressed(ev, kSkipKey))
-        return apply_(session_->skip(now));
+        return apply_(session_->skip(now), at);
     if (pressed(ev, kUndefineKey))
-        return apply_(session_->undefine(now));
+        return apply_(session_->undefine(now), at);
     if (pressed(ev, kClearAllKey))
-        return apply_(session_->clear_all(now));
+        return apply_(session_->clear_all(now), at);
     if (pressed(ev, kResetKey))
-        return apply_(session_->reset_to_default(now));
+        return apply_(session_->reset_to_default(now), at);
     if (pressed(ev, kFinishKey) || pressed(ev, kFinishPadKey))
-        return apply_(session_->finish(now));
+        return apply_(session_->finish(now), at);
 
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Back}))
-        return apply_(session_->cancel());
+        return apply_(session_->cancel(), at);
     return Transition{};
 }
 
@@ -338,7 +342,7 @@ infra::Tally HdDefineWizardPage::refusals() const noexcept {
     return refusals_;
 }
 
-bool HdDefineWizardPage::describe(app::hd::PageDescription& out) const {
+bool HdDefineWizardPage::describe(app::hd::PageDescription& out, const PageView&) const {
     TASTY_SEAT_BODY(HdDefineWizardPage);
     app::hd::PageDescription desc{};
     (void)desc.title.assign(title_of(session_ ? session_->pass() : spec_.first));
@@ -358,7 +362,7 @@ bool HdDefineWizardPage::describe(app::hd::PageDescription& out) const {
     return true;
 }
 
-bool HdDefineWizardPage::walk(PageWalk& out) const {
+bool HdDefineWizardPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(HdDefineWizardPage);
     (void)out.page.title.assign(title_of(session_ ? session_->pass() : spec_.first));
     out.title_arrow = OsdRenderer::kArrowNone;

@@ -16,6 +16,7 @@
 #include "infra/seat.h"
 #include "os/deadline.h"
 #include "infra/tally.h"
+#include "ui/ask_id.h"
 #include "ui/browser_entry.h"
 #include "ui/list_view.h"
 #include "svc/types.h"
@@ -28,8 +29,6 @@ class IRomsetAliases;
 namespace mister::ui {
 
 using IBrowseSource = app::IBrowseSource;
-
-class IBrowserHost;
 
 struct ScanOptions {
     bool include_dirs = false;
@@ -71,7 +70,7 @@ public:
         bool recents_first = false;
 
         bool recent_entry = false;
-        infra::OptRef<IBrowserHost> host{};
+        AskId ask{};
 
         infra::OptRef<app::IRomsetAliases> aliases{};
     };
@@ -85,10 +84,10 @@ public:
 
     [[nodiscard]] Ex<void> open(const IBrowseSource& src, Request req);
 
-    [[nodiscard]] Ex<void> rescan();
-    [[nodiscard]] Ex<void> change_dir(std::string_view name);
+    [[nodiscard]] Ex<void> rescan(const IBrowseSource& src);
+    [[nodiscard]] Ex<void> change_dir(std::string_view name, const IBrowseSource& src);
 
-    void type_ahead(char c, os::RawMonotonicClock::time_point now);
+    void type_ahead(char c, os::RawMonotonicClock::time_point now, const IBrowseSource& src);
 
     void note_navigation() noexcept { filter_deadline_.reset(); }
 
@@ -102,7 +101,7 @@ public:
     [[nodiscard]] char selected_group() const noexcept;
 
     void enter_recents(std::vector<BrowserEntry> rows);
-    [[nodiscard]] Ex<void> exit_recents();
+    [[nodiscard]] Ex<void> exit_recents(const IBrowseSource& src);
 
     bool recents_active() const noexcept { return recents_mode_; }
 
@@ -122,7 +121,10 @@ public:
 
     std::string selected_full_path() const;
 
-    [[nodiscard]] std::optional<std::string> lone_file_in(std::string_view folder) const;
+    [[nodiscard]] std::optional<std::string> lone_file_in(
+        std::string_view folder,
+        const IBrowseSource& src
+    ) const;
 
     infra::Tally scans() const noexcept { return scans_; }
 
@@ -131,7 +133,7 @@ public:
     infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
-    [[nodiscard]] Ex<void> scan_list(std::string_view type_filter);
+    [[nodiscard]] Ex<void> scan_list(std::string_view type_filter, const IBrowseSource& src);
 
     enum class NameField : std::uint8_t { Name, Altname };
 
@@ -146,10 +148,9 @@ private:
     void assign_display(BrowserEntry& e) const;
 
     [[nodiscard]] bool assign_romset_display(BrowserEntry& e) const;
-    std::string resolve_content_home() const;
-    void step_out_of_lone_folder_();
+    std::string resolve_content_home(const IBrowseSource& src) const;
+    void step_out_of_lone_folder_(const IBrowseSource& src);
 
-    infra::OptRef<const IBrowseSource> src_{};
     Request req_{};
     std::string ext_;
     std::vector<BrowserEntry> entries_;

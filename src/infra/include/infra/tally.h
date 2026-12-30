@@ -7,6 +7,7 @@
 #include "infra/json_out.h"
 #include "infra/saturating.h"
 #include "infra/seat.h"
+#include "infra/wrapping.h"
 
 namespace mister::infra {
 
@@ -20,14 +21,16 @@ struct Tally {
         return Tally{static_cast<std::uint32_t>(held.size())};
     }
 
-    constexpr void add(Tally by = Tally{1}) noexcept { v += by.v; }
+    constexpr void add(Tally by = Tally{1}) noexcept { v = wrapping_add(v, by.v); }
 
     constexpr void set(Tally n) noexcept { v = n.v; }
 
-    [[nodiscard]] constexpr Tally sum(Tally by) const noexcept { return Tally{v + by.v}; }
+    [[nodiscard]] constexpr Tally sum(Tally by) const noexcept {
+        return Tally{wrapping_add(v, by.v)};
+    }
 
     [[nodiscard]] constexpr Tally since(Tally earlier) const noexcept {
-        return Tally{v - earlier.v};
+        return Tally{wrapping_sub(v, earlier.v)};
     }
 
     [[nodiscard]] constexpr Tally pinned_sum(Tally by) const noexcept {

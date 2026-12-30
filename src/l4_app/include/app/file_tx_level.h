@@ -5,6 +5,7 @@
 
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "proto/link/fio_open.h"
 #include "proto/types.h"
@@ -23,6 +24,8 @@ struct FileTxLevel {
     std::uint32_t held_bytes = 0;
 
     proto::link::FioOpen params{};
+
+    infra::Tally saves_refused{};
 
     [[nodiscard]] constexpr bool answers(proto::ActKey key) const noexcept {
         if (held_act == key)

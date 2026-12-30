@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "infra/prelude.h"
 #include "svc/disc_file_access.h"
-#include "svc/vfs_image_opener.h"
 
 #include <algorithm>
 
 namespace mister::svc {
-
-DiscFileAccess::DiscFileAccess(const Vfs& vfs)
-    : owned_opener_(std::make_unique<VfsImageOpener>(vfs)),
-      opener_(*owned_opener_) {}
 
 Ex<std::unique_ptr<IFile>> DiscFileAccess::open_file(std::string_view path) const {
     Ex<std::unique_ptr<IFile>> f = opener_.open_read(path);

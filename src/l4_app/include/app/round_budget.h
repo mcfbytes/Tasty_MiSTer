@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
-#include <utility>
 
 #include "app/core_frame_counter.h"
 #include "app/disk_relays.h"
@@ -14,6 +13,7 @@
 #include "app/save_upload_relay.h"
 #include "app/launcher/scanout_relay.h"
 #include "infra/error.h"
+#include "infra/index_set.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -98,49 +98,41 @@ namespace detail {
     return true;
 }
 
-template <std::size_t Mask>
-[[nodiscard]] consteval bool excluded() noexcept {
+using ActSet = infra::IndexSet<RoundAct, infra::ordinal(RoundAct::kCount)>;
+
+[[nodiscard]] consteval bool excluded(ActSet acts) noexcept {
     for (const RoundActExclusion& x : kRoundActExclusions) {
-        bool a = false;
-        bool b = false;
-        for (std::size_t i = 0; i < kRoundActs.size(); ++i) {
-            if ((Mask & (std::size_t{1} << i)) == 0)
-                continue;
-            a = a || kRoundActs[i].act == x.a;
-            b = b || kRoundActs[i].act == x.b;
-        }
-        if (a && b)
+        if (acts.contains(x.a) && acts.contains(x.b))
             return true;
     }
     return false;
 }
 
-template <std::size_t Mask>
-[[nodiscard]] consteval proto::FioWordCount subset_words() noexcept {
+[[nodiscard]] consteval proto::FioWordCount fixed_words(ActSet acts) noexcept {
     proto::FioWordCount sum{};
-    for (std::size_t i = 0; i < kRoundActs.size(); ++i) {
-        if ((Mask & (std::size_t{1} << i)) != 0)
-            sum += kRoundActs[i].fixed;
+    for (const RoundActRow& row : kRoundActs) {
+        if (acts.contains(row.act))
+            sum += row.fixed;
     }
     return sum;
 }
 
-template <std::size_t Mask>
-[[nodiscard]] consteval proto::FioWordCount allowed_words() noexcept {
-    return excluded<Mask>() ? proto::FioWordCount{} : subset_words<Mask>();
-}
-
-template <std::size_t... Masks>
-[[nodiscard]] consteval proto::FioWordCount heaviest(std::index_sequence<Masks...>) noexcept {
-    proto::FioWordCount worst{};
-    ((worst = allowed_words<Masks>() > worst ? allowed_words<Masks>() : worst), ...);
-    return worst;
+[[nodiscard]] consteval proto::FioWordCount allowed_words(ActSet acts) noexcept {
+    return excluded(acts) ? proto::FioWordCount{} : fixed_words(acts);
 }
 
 }
 
 [[nodiscard]] consteval proto::FioWordCount worst_round_words() noexcept {
-    return detail::heaviest(std::make_index_sequence<(1u << kRoundActs.size())>{});
+    proto::FioWordCount worst{};
+    using detail::ActSet;
+
+    for (ActSet::word_type word = 0; word <= ActSet::all().v; ++word) {
+        const proto::FioWordCount words = detail::allowed_words(ActSet{.v = word});
+        if (words > worst)
+            worst = words;
+    }
+    return worst;
 }
 
 [[nodiscard]] consteval proto::FioWordCount widest_frame_words() noexcept {

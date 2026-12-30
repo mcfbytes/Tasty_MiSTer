@@ -11,9 +11,9 @@ static_assert(
     "the rumble row issues one parameter per player"
 );
 
-void RumbleRelay::refresh() noexcept {
+void RumbleRelay::refresh(svc::input::IRumbleOut& out) noexcept {
     TASTY_SEAT_BODY(RumbleRelay);
-    const svc::input::RumblePadSet now = out_.rumble_pads();
+    const svc::input::RumblePadSet now = out.rumble_pads();
     const bool players_moved = now.players != seen_players_;
     for (const svc::PlayerIndex p : svc::kPlayers) {
         if (now.pads[p] == seen_[p].pad)
@@ -26,10 +26,10 @@ void RumbleRelay::refresh() noexcept {
             continue;
         if (now.players.contains(p)) {
             reapplied_.add();
-            apply_(p, held);
+            apply_(p, held, out);
         } else {
 
-            (void)out_.rumble(p, proto::user_io::RumbleMotors{});
+            (void)out.rumble(p, proto::user_io::RumbleMotors{});
         }
     }
     if (!players_moved)
@@ -38,12 +38,16 @@ void RumbleRelay::refresh() noexcept {
     pads_.publish(now.players);
 }
 
-void RumbleRelay::on(const proto::LinkEvent::PolledWord& w) noexcept {
+void RumbleRelay::on(const proto::LinkEvent::PolledWord& w, svc::input::IRumbleOut& out) noexcept {
     TASTY_SEAT_BODY(RumbleRelay);
-    on_level(w.param.player(), w.word);
+    on_level(w.param.player(), w.word, out);
 }
 
-void RumbleRelay::on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept {
+void RumbleRelay::on_level(
+    svc::PlayerIndex player,
+    hal::LinkWord word,
+    svc::input::IRumbleOut& out
+) noexcept {
     TASTY_SEAT_BODY(RumbleRelay);
     const auto held = seen_.find(player);
     if (!held) {
@@ -54,12 +58,16 @@ void RumbleRelay::on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept
         repeats_.add();
         return;
     }
-    apply_(player, word);
+    apply_(player, word, out);
 }
 
-void RumbleRelay::apply_(svc::PlayerIndex player, hal::LinkWord word) noexcept {
+void RumbleRelay::apply_(
+    svc::PlayerIndex player,
+    hal::LinkWord word,
+    svc::input::IRumbleOut& out
+) noexcept {
     const proto::user_io::RumbleMotors m = proto::user_io::rumble_motors(word);
-    switch (out_.rumble(player, m)) {
+    switch (out.rumble(player, m)) {
         case svc::input::RumbleApply::NoDevice:
             no_device_.add();
             return;

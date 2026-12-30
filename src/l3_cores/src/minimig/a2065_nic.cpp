@@ -15,8 +15,8 @@ A2065Nic::A2065Nic(const svc::NicGrant& grant) noexcept
       port_(grant.port),
       plan_(svc::NicLinkPlan::of(grant.link)),
       commands_(window_),
-      regs_(window_, *this),
-      rings_(regs_, window_, munge_, port_) {}
+      regs_(window_),
+      rings_(window_, port_) {}
 
 Ex<void> A2065Nic::start() {
     TASTY_SEAT_BODY(A2065Nic);
@@ -24,9 +24,7 @@ Ex<void> A2065Nic::start() {
         return std::unexpected(Error{Errc::contract, ERR_SITE(), 0});
     const svc::NicLinkPlan& plan = *plan_;
     commands_.resync();
-    window_.store_shadow({});
-    window_.store_interrupt({});
-    regs_.reset();
+    power_on_();
 
     std::optional<svc::MacAddress> carried;
     if (plan.delivery == svc::NicLinkPlan::Delivery::Direct) {
@@ -58,9 +56,7 @@ Ex<void> A2065Nic::start() {
 void A2065Nic::reset() noexcept {
     TASTY_SEAT_BODY(A2065Nic);
     commands_.resync();
-    window_.store_shadow({});
-    window_.store_interrupt({});
-    regs_.reset();
+    power_on_();
     push_shadow_();
 }
 
@@ -71,12 +67,17 @@ svc::NicPoll A2065Nic::poll() noexcept {
     const A2065CommandRing::Pending owed = commands_.pending();
     if (owed.overran)
         pass.overruns.add();
+    if (owed.restarted) {
+        pass.restarts.add();
+        power_on_();
+        push_shadow_();
+    }
     if (owed.entries != A2065CommandCount{}) {
         for (A2065CommandCount n{}; n < owed.entries; n += A2065CommandCount{1}) {
             const A2065CommandSeq at = commands_.read_index();
             const A2065Command c = commands_.take();
             regs_.select(c.rap());
-            regs_.write(c.data(), at);
+            follow_(regs_.write(c.data(), at));
         }
         pass.commands.add(owed.entries.tally());
         push_shadow_();
@@ -85,8 +86,8 @@ svc::NicPoll A2065Nic::poll() noexcept {
     raise_late_receive_();
     pass.frames_in.add(drain_rx_());
 
-    if (regs_.initialised() && rings_.tx_ready())
-        transmit_demand();
+    if (regs_.initialised() && rings_.tx_ready(regs_))
+        transmit_queued_();
     pass.frames_out = sent_this_pass_;
     return pass;
 }
@@ -103,6 +104,12 @@ void A2065Nic::rest() noexcept {
     window_.store_interrupt({});
 }
 
+void A2065Nic::power_on_() noexcept {
+    window_.store_shadow({});
+    window_.store_interrupt({});
+    regs_.reset();
+}
+
 void A2065Nic::follow_promiscuous_() noexcept {
     if (!plan_ || !plan_->shared())
         return;
@@ -116,63 +123,66 @@ void A2065Nic::follow_promiscuous_() noexcept {
 
 void A2065Nic::raise_late_receive_() noexcept {
     const LanceWord held = regs_.csr0().masked(Csr0::kRxon.with(Csr0::kRint));
-    if (held != Csr0::kRxon || !rings_.rx_unserviced())
+    if (held != Csr0::kRxon || !rings_.rx_unserviced(regs_))
         return;
     regs_.raise(Csr0::kRint);
-    regs_.rethink();
+    (void)regs_.rethink();
     push_shadow_();
 }
 
 infra::Tally A2065Nic::drain_rx_() noexcept {
-    if (!rings_.rx_has_space())
+    if (!rings_.rx_has_space(regs_))
         return infra::Tally{};
 
     const bool loop = regs_.loopback();
     infra::Tally taken{};
-    batching_ = true;
-    while (taken != kRxBatch && (loop || rings_.rx_has_space())) {
+    A2065Line line = line_(A2065Line::Post::Held);
+    while (taken != kRxBatch && (loop || rings_.rx_has_space(regs_))) {
         const std::span<std::byte> got = port_.receive(frame_.receive_area());
         if (got.empty())
             break;
         frame_.received(infra::ByteCount{got.size()});
         if (!loop)
-            rings_.receive(frame_.view());
+            rings_.receive(regs_, munge_, frame_.view(), line);
         taken.add();
     }
-    batching_ = false;
     if (taken != infra::Tally{})
         push_shadow_();
     return taken;
 }
 
+A2065Line A2065Nic::line_(A2065Line::Post post) const noexcept {
+    return A2065Line{window_, commands_.read_index(), post};
+}
+
 void A2065Nic::push_shadow_() noexcept {
-    window_.store_shadow(regs_.shadow());
-    window_.store_interrupt({.raised = regs_.interrupt_line(), .consumed = commands_.read_index()});
+    line_().push(regs_);
 }
 
-void A2065Nic::initialised(const svc::MacAddress& station) noexcept {
-    TASTY_SEAT_BODY(A2065Nic);
-    rings_.reset_loopback_count();
-    munge_.set_station(station);
+void A2065Nic::follow_(const LanceRegisters::Edges& asked) noexcept {
+    if (asked.initialised) {
+        rings_.reset_loopback_count();
+        munge_.set_station(regs_.station());
+    }
+    bool raised = asked.line;
+    if (asked.demand) {
+        transmit_queued_();
+        raised = regs_.finish_demand();
+    }
+    if (raised)
+        push_shadow_();
 }
 
-void A2065Nic::transmit_demand() noexcept {
-    TASTY_SEAT_BODY(A2065Nic);
+void A2065Nic::transmit_queued_() noexcept {
+    A2065Line line = line_();
     for (infra::Tally walks{}; walks != kTxBatch; walks.add()) {
-        const LanceRings::Walk did = rings_.transmit();
+        const LanceRings::Walk did = rings_.transmit(regs_, munge_, line);
         if (did == LanceRings::Walk::Idle)
             break;
         if (did == LanceRings::Walk::Sent)
             sent_this_pass_.add();
     }
-    push_shadow_();
-}
-
-void A2065Nic::interrupt() noexcept {
-    TASTY_SEAT_BODY(A2065Nic);
-    if (batching_)
-        return;
-    push_shadow_();
+    line.push(regs_);
 }
 
 std::unique_ptr<svc::INicPersonality> make_a2065_nic(const svc::NicGrant& grant) {

@@ -6,7 +6,6 @@
 #include "cores/minimig/lance_bits.h"
 #include "cores/minimig/lance_csr.h"
 #include "cores/minimig/lance_event_marks.h"
-#include "cores/minimig/lance_events.h"
 #include "cores/minimig/lance_filter.h"
 #include "cores/minimig/lance_ring.h"
 #include "cores/minimig/lance_word.h"
@@ -20,9 +19,13 @@ class LanceRegisters {
     TASTY_SEAT_RESIDENT(Nic);
 
 public:
-    LanceRegisters(A2065Window& ram, ILanceEvents& events) noexcept : ram_(ram), events_(events) {
-        reset();
-    }
+    struct Edges {
+        bool initialised = false;
+        bool demand = false;
+        bool line = false;
+    };
+
+    explicit LanceRegisters(A2065Window ram) noexcept : ram_(ram) { reset(); }
 
     LanceRegisters(const LanceRegisters&) = delete;
     LanceRegisters& operator=(const LanceRegisters&) = delete;
@@ -31,9 +34,11 @@ public:
 
     void select(LanceWord rap) noexcept { rap_ = LanceCsr::selected(rap); }
 
-    void write(LanceWord v, A2065CommandSeq at) noexcept;
+    [[nodiscard]] Edges write(LanceWord v, A2065CommandSeq at) noexcept;
 
-    void rethink() noexcept;
+    [[nodiscard]] bool finish_demand() noexcept;
+
+    [[nodiscard]] bool rethink() noexcept;
 
     [[nodiscard]] LanceWord csr(LanceCsr n) const noexcept { return csr_[n]; }
 
@@ -72,7 +77,7 @@ public:
     void set_station(svc::MacAddress station) noexcept { station_ = station; }
 
 private:
-    void write_status_(LanceWord v, A2065CommandSeq at) noexcept;
+    [[nodiscard]] Edges write_status_(LanceWord v, A2065CommandSeq at) noexcept;
 
     void raise_idon_(A2065CommandSeq at) noexcept;
 
@@ -82,8 +87,7 @@ private:
 
     void start_units_() noexcept;
 
-    A2065Window& ram_;
-    ILanceEvents& events_;
+    A2065Window ram_;
     infra::IndexedArray<LanceWord, LanceCsr::kCount, LanceCsr> csr_{};
     LanceCsr rap_{};
     bool initialised_ = false;

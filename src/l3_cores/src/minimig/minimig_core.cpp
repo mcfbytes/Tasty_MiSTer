@@ -51,15 +51,15 @@ bool MinimigCore::probe_cd_hardware_(hal::ISpiTransport& port) const noexcept {
     return reply && *reply == hal::LinkWord{1};
 }
 
-infra::OptRef<IDiskPort> MinimigCore::floppy_port_() const noexcept {
+infra::OptRef<IDiskPort> MinimigCore::floppy_port_() noexcept {
     return host().disk[proto::DiskProtocol::AmigaFloppy];
 }
 
-infra::OptRef<IDiskPort> MinimigCore::ide_port_() const noexcept {
+infra::OptRef<IDiskPort> MinimigCore::ide_port_() noexcept {
     return host().disk[proto::DiskProtocol::Ide];
 }
 
-infra::OptRef<IDiskPort> MinimigCore::cd_port_() const noexcept {
+infra::OptRef<IDiskPort> MinimigCore::cd_port_() noexcept {
     return host().disk[proto::DiskProtocol::AmigaCd];
 }
 
@@ -69,7 +69,7 @@ void MinimigCore::service_kick(proto::link::Wire& wire) noexcept {
     if (const auto port = floppy_port_())
         port->service_rt(link, kFloppyPoll);
     if (const auto port = ide_port_())
-        port->service_rt(link, ide::kTwoChannelIdePoll);
+        port->service_rt(link, ide_music_ ? ide::kTwoChannelIdeCddaPoll : ide::kTwoChannelIdePoll);
     if (const auto port = cd_port_())
         port->service_rt(link, cd_decl::kCdPoll);
 }
@@ -293,7 +293,26 @@ void MinimigCore::bind_hard_disks_() noexcept {
     const infra::OptRef<IDiskPort> port = ide_port_();
     if (!port)
         return;
+    trays_ = {};
+    ide_music_ = false;
+    for (const HardDisk& disk : kHardDisks) {
+        if (!cfg_.unit_enabled(disk.drive))
+            continue;
+        const std::string_view image = cfg_.drive_image(disk.drive);
+        const bool tray = cfg_.unit_mode(disk.drive) == MinimigConfig::UnitMode::Removable;
+        if (tray)
+            trays_ = trays_.with(disk.unit);
+        if (tray || (!image.empty() && !hard_disk_name(image)))
+            ide_music_ = true;
+    }
+    port->order_trays(trays_);
+    port->order_notice(proto::DiskNotice::Reset);
     for (const HardDisk& disk : kHardDisks)
+        bind_hard_disk_(disk);
+}
+
+void MinimigCore::bind_hard_disk_(const HardDisk& disk) noexcept {
+    if (const infra::OptRef<IDiskPort> port = ide_port_())
         port->order_bind(
             disk.unit,
             cfg_.unit_enabled(disk.drive) ? cfg_.drive_image(disk.drive) : std::string_view{}
@@ -369,6 +388,8 @@ Ex<void> MinimigCore::on_mount(proto::link::Wire&, proto::IoIndex slot, const Mo
     } else if (const std::optional<HardDisk> disk = hard_disk_on(slot)) {
 
         cfg_.set_drive_image(disk->drive, image.path);
+        if (trays_.contains(disk->unit))
+            bind_hard_disk_(*disk);
     } else if (const std::optional<CdDriveRow> cd = cd_drive_on(slot)) {
 
         cfg_.set_drive_image(cd->drive, image.path);

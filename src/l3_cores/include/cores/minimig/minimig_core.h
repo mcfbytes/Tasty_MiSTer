@@ -19,6 +19,7 @@
 #include "cores/minimig/io_frame_sink.h"
 #include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_config.h"
+#include "cores/minimig/minimig_hard_disks.h"
 #include "cores/minimig/minimig_options.h"
 #include "cores/option_rows.h"
 #include "infra/error.h"
@@ -27,6 +28,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/drive_speed.h"
 #include "proto/image_sink.h"
 #include "proto/link/wire.h"
@@ -124,9 +126,9 @@ private:
         const FactFiles& files
     ) override;
 
-    [[nodiscard]] infra::OptRef<IDiskPort> floppy_port_() const noexcept;
-    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() const noexcept;
-    [[nodiscard]] infra::OptRef<IDiskPort> cd_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> floppy_port_() noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> ide_port_() noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> cd_port_() noexcept;
 
     [[nodiscard]] static std::optional<proto::DiskUnit> floppy_of_(proto::SlotIndex slot) noexcept;
     void detach_floppies_() noexcept;
@@ -143,6 +145,7 @@ private:
 
     [[nodiscard]] RowsMoved read_running_drives_(hal::ISpiTransport& port) noexcept;
     void bind_hard_disks_() noexcept;
+    void bind_hard_disk_(const HardDisk& disk) noexcept;
     void bind_cd_drives_() noexcept;
 
     void order_cd_speed_() noexcept;
@@ -156,6 +159,9 @@ private:
     IoFrameSink frames_;
     MinimigOptions options_;
     infra::IndexedArray<FloppyBind, kFloppyDrives, proto::DiskUnit> floppies_{};
+    proto::DiskUnits trays_{};
+
+    bool ide_music_ = false;
     DriveCount running_{1};
     ZeroDrives takes_none_ = ZeroDrives::Unsupported;
     FixedStr<kOptionTextChars + 1, StrFit::Clip> floppy_text_{};

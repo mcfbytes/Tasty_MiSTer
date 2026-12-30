@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "app/config_follower.h"
+#include "app/ui_boot_lends.h"
 #include "app/crt_console.h"
 #include "app/hd/hd_osd_ask.h"
 #include "app/hd_look.h"
@@ -14,7 +16,6 @@
 #include "proto/osd_rotation.h"
 #include "svc/config_snapshot.h"
 #include "ui/menu_knobs.h"
-#include "ui/settings/config_follower.h"
 
 namespace mister::ui {
 class MenuModel;
@@ -32,9 +33,10 @@ class HdOsdScreen;
 
 namespace mister::fw {
 
+class ApiDesk;
 class UiSink;
 
-class UiConfigLatch final : public ui::IConfigFollower {
+class UiConfigLatch final : public app::IConfigFollower {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -46,6 +48,7 @@ public:
         infra::OptRef<ui::OsdRenderer> renderer{};
         infra::OptRef<app::HpsFramebuffer> fb{};
         infra::OptRef<app::hd::HdOsdScreen> hd{};
+        infra::OptRef<ApiDesk> desk{};
     };
 
     UiConfigLatch() noexcept = default;
@@ -54,13 +57,16 @@ public:
 
     void bind(const Targets& to) noexcept { to_.emplace(to); }
 
-    void seed(const svc::ConfigSnapshot& boot);
+    void latch(const svc::ConfigSnapshot& boot, const app::UiBootLends& lends) override;
+    void api_opened() noexcept override;
 
     void latch_font(std::string_view name);
 
     void follow(const svc::ConfigSnapshot& cfg) override;
 
 private:
+    void seed_(const svc::ConfigSnapshot& boot);
+
     struct Followed {
         bool bt_reset_before_pair = false;
         proto::OsdRotate osd_rotate = proto::OsdRotate::None;

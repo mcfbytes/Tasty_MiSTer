@@ -234,10 +234,6 @@ public:
 
         [[nodiscard]] bool has_free() const noexcept { return ch_->has_free(); }
 
-        [[nodiscard]] std::size_t reclaim_all_parked() noexcept {
-            return ch_->reclaim_all_parked();
-        }
-
         [[nodiscard]] Ex<void> set_live(std::uint8_t n) noexcept { return ch_->set_live(n); }
 
         [[nodiscard]] Census census() const noexcept { return ch_->census(); }
@@ -440,29 +436,6 @@ public:
     {
         if (owner_wake_)
             owner_wake_->disarm();
-    }
-
-    [[nodiscard]] std::size_t reclaim_all_parked() noexcept {
-        seat_assert<OwnerSeat>(ERR_SITE(), "LoanChannel::reclaim_all_parked off the owner seat");
-        for (auto& r : reserved_)
-            r.reset();
-        for (std::size_t i = 0; i < N; ++i) {
-            const auto h = back_.pop();
-            if (!h)
-                break;
-            reset_(pool_.at(h->slot));
-            (void)Lease{&pool_.at(h->slot), typename Pool::Return{&pool_}};
-        }
-        for (std::size_t i = 0; i < N; ++i) {
-            const auto h = out_.pop();
-            if (!h)
-                break;
-            reset_(pool_.at(h->slot));
-            (void)Lease{&pool_.at(h->slot), typename Pool::Return{&pool_}};
-        }
-        jobs_.store(0, std::memory_order_relaxed);
-        live_ = N;
-        return pool_.available();
     }
 
     [[nodiscard]] Ex<void> set_live(std::uint8_t n) noexcept {

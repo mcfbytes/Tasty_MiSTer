@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/opt_ref.h"
 #include "ui/hd_video_proc_plan.h"
 
 #include <array>
@@ -27,45 +28,46 @@ constexpr std::array<std::string_view, 2> kResetBody{
 
 }
 
-bool HdVideoProcPlan::DeskRow::shown() const {
+bool HdVideoProcState::DeskRow::shown(const HdVideoProcState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(DeskRow);
-    if (id_ == FilterRow::Id::Reset && !plan_.reset_ask_.shown())
+    if (id_ == FilterRow::Id::Reset && !s.reset_ask_.shown(cx))
         return false;
-    return plan_.desk_().has_value();
+    return s.desk_(cx.at).has_value();
 }
 
-Row HdVideoProcPlan::DeskRow::describe(const RowCx&) const {
+Row HdVideoProcState::DeskRow::describe(const HdVideoProcState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(DeskRow);
-    return FilterRow::of(id_).describe(FilterRow::reading(plan_.desk_()));
+    return FilterRow::of(id_).describe(FilterRow::reading(s.desk_(cx.at)));
 }
 
-Transition HdVideoProcPlan::DeskRow::select(const RowCx& cx) {
+Transition HdVideoProcState::DeskRow::select(HdVideoProcState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(DeskRow);
-    return plan_.select_(id_, cx);
+    return s.select_(id_, cx, cx.at);
 }
 
-Transition HdVideoProcPlan::DeskRow::step(CycleDir dir, const RowCx&) {
+Transition HdVideoProcState::DeskRow::step(HdVideoProcState& s, CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(DeskRow);
-    plan_.step_(id_, dir);
+    s.step_(id_, dir, cx.at);
     return Transition{};
 }
 
-HdVideoProcPlan::HdVideoProcPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      desk_ref_(in.ctx.filters),
-      reset_ask_(
+HdVideoProcState::HdVideoProcState(const HdPlanInputs& in)
+    : reset_ask_(
           HdAskRow::Spec{
               .label = FilterRow::of(FilterRow::Id::Reset).label(),
               .body = kResetBody,
-              .action = reset_action_,
-              .confirm = in.ctx.launches.confirm
+              .offered = in.at.ctx.launches.confirm.has_value()
           }
       ) {
+    TASTY_SEAT_BODY(HdVideoProcState);
+}
+
+HdVideoProcPlan::HdVideoProcPlan(const HdPlanInputs& in) : HdRowPlan<HdVideoProcState>(in) {
     TASTY_SEAT_BODY(HdVideoProcPlan);
-    (void)title_.assign(kTitle);
-    if (const std::string_view core = in.items.core_name(); !core.empty()) {
-        (void)title_.append(kCoreSeparator);
-        (void)title_.append(core);
+    (void)state_.title_.assign(kTitle);
+    if (const std::string_view core = in.at.menu.items.core_name(); !core.empty()) {
+        (void)state_.title_.append(kCoreSeparator);
+        (void)state_.title_.append(core);
     }
     constexpr std::array<FilterRow::Id, 14> kIds{
         FilterRow::Id::Preset,
@@ -83,11 +85,8 @@ HdVideoProcPlan::HdVideoProcPlan(const HdPlanInputs& in)
         FilterRow::Id::MaskFile,
         FilterRow::Id::Reset,
     };
-    deskrows_.reserve(kIds.size());
     for (const FilterRow::Id id : kIds)
-        deskrows_.emplace_back(*this, id);
-    for (DeskRow& r : deskrows_)
-        refs_.emplace_back(r);
+        list_.add(std::make_unique<HdVideoProcState::DeskRow>(id));
 }
 
 HdVideoProcPlan::~HdVideoProcPlan() = default;
@@ -99,27 +98,22 @@ PageId HdVideoProcPlan::id() const {
 
 std::string_view HdVideoProcPlan::title() const {
     TASTY_SEAT_BODY(HdVideoProcPlan);
-    return title_.view();
-}
-
-std::span<const std::reference_wrapper<IRow>> HdVideoProcPlan::rows() const {
-    TASTY_SEAT_BODY(HdVideoProcPlan);
-    return refs_;
+    return state_.title_.view();
 }
 
 infra::Tally HdVideoProcPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdVideoProcPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-infra::OptRef<app::VideoFilterDesk> HdVideoProcPlan::desk_() const noexcept {
-    if (!desk_ref_ || !desk_ref_->available())
+infra::OptRef<app::VideoFilterDesk> HdVideoProcState::desk_(const PageView& at) const noexcept {
+    if (!at.ctx.filters || !at.ctx.filters->available())
         return {};
-    return desk_ref_;
+    return at.ctx.filters;
 }
 
-void HdVideoProcPlan::step_(FilterRow::Id id, CycleDir dir) {
-    const infra::OptRef<Desk> d = desk_();
+void HdVideoProcState::step_(FilterRow::Id id, CycleDir dir, PageCall& at) {
+    const infra::OptRef<Desk> d = desk_(at.view());
     const FilterRow& row = FilterRow::of(id);
     if (!d || row.greyed(FilterRow::reading(d))) {
         refusals_.add();
@@ -128,8 +122,8 @@ void HdVideoProcPlan::step_(FilterRow::Id id, CycleDir dir) {
     row.step(*d, dir);
 }
 
-Transition HdVideoProcPlan::select_(FilterRow::Id id, const RowCx& cx) {
-    const infra::OptRef<Desk> d = desk_();
+Transition HdVideoProcState::select_(FilterRow::Id id, const RowCx& cx, PageCall& at) {
+    const infra::OptRef<Desk> d = desk_(at.view());
     if (!d)
         return Transition{};
     if (id == FilterRow::Id::Reset)
@@ -142,18 +136,19 @@ Transition HdVideoProcPlan::select_(FilterRow::Id id, const RowCx& cx) {
     std::optional<BrowserSession::Request> req = row.select(*d);
     if (!req)
         return Transition{};
-    if (!ctx_.launches.browser) {
+    if (!at.ctx.launches.browser) {
         refusals_.add();
         return Transition{};
     }
-    req->host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
+    browsing_ = at.ctx.launches.browser->mint();
+    req->ask = browsing_;
     picking_ = id;
-    return ctx_.launches.browser->open(PageId::Browser, std::move(*req));
+    return at.ctx.launches.browser->open(PageId::Browser, std::move(*req));
 }
 
-Transition HdVideoProcPlan::on_picked(const BrowserEntry&, std::string_view path) {
-    TASTY_SEAT_BODY(HdVideoProcPlan);
-    const infra::OptRef<Desk> d = desk_();
+Transition HdVideoProcState::on_picked(const BrowserEntry&, std::string_view path, PageCall& at) {
+    TASTY_SEAT_BODY(HdVideoProcState);
+    const infra::OptRef<Desk> d = desk_(at.view());
     if (!d) {
         refusals_.add();
         return Transition::pop();
@@ -163,19 +158,29 @@ Transition HdVideoProcPlan::on_picked(const BrowserEntry&, std::string_view path
     return Transition::pop();
 }
 
-Transition HdVideoProcPlan::ResetAction::on_yes() {
-    TASTY_SEAT_BODY(ResetAction);
-    const infra::OptRef<Desk> d = plan_.desk_();
-    if (!d) {
-        plan_.refusals_.add();
-    } else {
-        (void)FilterRow::of(FilterRow::Id::Reset).select(*d);
-    }
+Transition HdVideoProcState::on_cancel(PageCall&) {
+    TASTY_SEAT_BODY(HdVideoProcState);
     return Transition::pop();
 }
 
-Transition HdVideoProcPlan::on_cancel() {
+std::optional<Transition> HdVideoProcPlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(HdVideoProcPlan);
+    if (const auto browsed = answer.answering<BrowseAnswer>(state_.browsing_))
+        return deliver(*browsed, state_, at);
+    const std::optional<bool> said = state_.reset_ask_.said(answer);
+    if (!said)
+        return std::nullopt;
+    return *said ? state_.reset_yes_(at) : Transition::pop();
+}
+
+Transition HdVideoProcState::reset_yes_(PageCall& at) {
+    TASTY_SEAT_BODY(HdVideoProcState);
+    const infra::OptRef<Desk> d = desk_(at.view());
+    if (!d) {
+        refusals_.add();
+    } else {
+        (void)FilterRow::of(FilterRow::Id::Reset).select(*d);
+    }
     return Transition::pop();
 }
 

@@ -29,6 +29,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/serial.h"
+#include "infra/wrapping.h"
 #include "proto/mouse_delta.h"
 #include "proto/types.h"
 
@@ -678,7 +679,9 @@ inline constexpr Pid kAnyPid{0};
 struct Generation {
     std::uint32_t v = 0;
 
-    [[nodiscard]] constexpr Generation next() const noexcept { return Generation{v + 1}; }
+    [[nodiscard]] constexpr Generation next() const noexcept {
+        return Generation{infra::wrapping_add(v, 1u)};
+    }
 
     friend constexpr bool operator==(Generation, Generation) = default;
 };

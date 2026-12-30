@@ -11,12 +11,6 @@ namespace mister::svc {
 
 enum class LaneClass : std::uint8_t { Deadline, Bulk };
 
-template <class L>
-inline constexpr LaneClass lane_class_of = LaneClass::Deadline;
-template <class L>
-    requires requires { L::kLaneClass; }
-inline constexpr LaneClass lane_class_of<L> = L::kLaneClass;
-
 class IIoCoworker : public xthread::ICoworker {
 public:
     [[nodiscard]] virtual bool idle() const noexcept = 0;
@@ -29,6 +23,29 @@ public:
 
 protected:
     IIoCoworker() = default;
+};
+
+class IIoBody {
+public:
+    virtual ~IIoBody() = default;
+    IIoBody(const IIoBody&) = delete;
+    IIoBody& operator=(const IIoBody&) = delete;
+    IIoBody(IIoBody&&) = delete;
+    IIoBody& operator=(IIoBody&&) = delete;
+
+    virtual void serve(LaneClass cls) noexcept = 0;
+
+    [[nodiscard]] virtual bool deadline_idle() const noexcept = 0;
+    [[nodiscard]] virtual bool idle() const noexcept = 0;
+    [[nodiscard]] virtual bool quiescent() const noexcept = 0;
+
+    [[nodiscard]] virtual infra::ParkTimeout poll_period() const noexcept = 0;
+    virtual void on_pause() noexcept = 0;
+    virtual void on_resume() noexcept = 0;
+    virtual void on_stop() noexcept = 0;
+
+protected:
+    IIoBody() = default;
 };
 
 }

@@ -77,8 +77,7 @@ public:
         IniCell& ini_cell,
         Outputs out,
         const svc::Vfs& vfs,
-        infra::OptRef<ISleeper> sleeper,
-        infra::OptRef<hal::IBootHandoff> handoff
+        infra::OptRef<ISleeper> sleeper
     ) noexcept
         : cell_(cell),
           ini_cell_(ini_cell),
@@ -87,17 +86,20 @@ public:
           cells_(out.cells),
           input_rules_cell_(out.input_rules),
           vfs_(vfs),
-          sleeper_(sleeper),
-          handoff_(handoff) {}
+          sleeper_(sleeper) {}
 
     CoreIni(const CoreIni&) = delete;
     CoreIni& operator=(const CoreIni&) = delete;
 
     void arm_replay(bool strict) noexcept;
 
-    [[nodiscard]] Resolved resolve(std::string_view conf_name, const MraFacts& facts);
+    [[nodiscard]] Resolved resolve(
+        std::string_view conf_name,
+        const MraFacts& facts,
+        infra::OptRef<hal::IBootHandoff> page
+    );
 
-    void publish(const svc::ConfigSnapshot& cfg);
+    void adopt(const svc::ConfigSnapshot& cfg);
 
     [[nodiscard]] ConfigCell& cell() noexcept { return cell_; }
 
@@ -153,6 +155,8 @@ private:
 
     void publish_beside_();
 
+    void publish_saved_();
+
     ConfigCell& cell_;
     IniCell& ini_cell_;
     VideoIniCell& video_ini_cell_;
@@ -161,7 +165,6 @@ private:
     infra::OptRef<svc::input::InputRulesCell> input_rules_cell_;
     const svc::Vfs& vfs_;
     infra::OptRef<ISleeper> sleeper_;
-    infra::OptRef<hal::IBootHandoff> handoff_;
     bool replay_ = false;
     bool strict_ = false;
     TrialOverlay overlay_{};

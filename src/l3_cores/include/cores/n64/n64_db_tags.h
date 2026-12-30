@@ -8,7 +8,9 @@
 #include <string_view>
 
 #include "infra/ascii.h"
+#include "infra/index_set.h"
 #include "infra/seat.h"
+#include "infra/wrapping.h"
 
 #include "cores/n64/n64_memory_type.h"
 #include "cores/n64/n64_options.h"
@@ -150,9 +152,9 @@ inline constexpr std::array<FeatureRow, 5> kFeatureRows{{
 }};
 
 [[nodiscard]] constexpr const FeatureRow* feature_row(Tag t) noexcept {
-    for (std::size_t i = 0; i < kFeatureRows.size(); ++i)
-        if (kFeatureRows[i].tag == t)
-            return &kFeatureRows[i];
+    for (const FeatureRow& row : kFeatureRows)
+        if (row.tag == t)
+            return &row;
     return nullptr;
 }
 
@@ -181,16 +183,13 @@ static_assert(
 
 struct FeatureSet {
     TASTY_SEAT_EXEMPT(component);
-    std::array<bool, kFeatureRows.size()> named{};
+    infra::IndexSet<Tag, kTagCount, std::uint32_t> named{};
 
-    [[nodiscard]] constexpr bool has(Tag t) const noexcept {
-        const FeatureRow* row = feature_row(t);
-        return row && named[static_cast<std::size_t>(row - kFeatureRows.data())];
-    }
+    [[nodiscard]] constexpr bool has(Tag t) const noexcept { return named.contains(t); }
 
     constexpr void add(Tag t) noexcept {
-        if (const FeatureRow* row = feature_row(t))
-            named[static_cast<std::size_t>(row - kFeatureRows.data())] = true;
+        if (feature_row(t))
+            named = named.with(t);
     }
 
     friend constexpr bool operator==(const FeatureSet&, const FeatureSet&) = default;
@@ -379,7 +378,7 @@ constexpr void apply_tag(DbTags& out, Tag t) noexcept {
         }
         if (digits == 0)
             return std::nullopt;
-        return negate ? static_cast<std::uint32_t>(0u - v) : v;
+        return negate ? infra::wrapping_neg(v) : v;
     };
 
     while (i < n && (tag[i] == 'P' || tag[i] == 'p'))

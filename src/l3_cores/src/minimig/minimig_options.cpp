@@ -8,6 +8,7 @@
 #include <span>
 #include <utility>
 
+#include "cores/minimig/minimig_cd_units.h"
 #include "cores/minimig/minimig_config_layout.h"
 #include "cores/minimig/minimig_option_names.h"
 #include "hal/link_halves.h"
@@ -448,10 +449,13 @@ OptionRowView MinimigOptions::image_view_(MinimigOption o, const MinimigConfig& 
         return {};
     const std::string_view path = cfg.drive_image(*unit);
     (void)text_.assign(path.empty() ? kNotSelected : shown_path(path, kImageNameChars));
+
+    const bool tray = *unit <= D::Ide3 && cfg.unit_mode(*unit) == C::UnitMode::Removable;
     return OptionRowView{
         .current = path.empty() ? std::uint8_t{0} : std::uint8_t{1},
         .dimmed = dimmed_(o, cfg),
-        .text = text_.view()
+        .text = text_.view(),
+        .extensions = tray ? kDiscExtensions : std::string_view{}
     };
 }
 

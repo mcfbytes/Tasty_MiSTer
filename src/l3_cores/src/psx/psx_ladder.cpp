@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "cores/cd_msf.h"
+#include "cores/disc_folder_rule.h"
 #include "cores/file_slot.h"
 #include "infra/ascii.h"
 #include "infra/byte_view.h"
@@ -50,22 +51,20 @@ std::uint8_t bcd_to_dec(std::uint8_t bcd) {
 void PsxLadder::decide_stage_edge_() {
     stage_save_ = false;
     stage_assets_ = false;
-    facts_.reset = false;
+    facts_.reset = disc_restart() == DiscRestart::Yes;
     if (!mount_answer().plan.data_first_track)
         return;
-
-    const std::string_view cur_dir = infra::dir_or_empty(image_path());
-    if (!last_dir_.empty() && cur_dir == last_dir_)
+    if (DiscFolderRule::same_folder(vfs_, last_dir_, image_path())) {
+        report_.restart_withheld = !noreset_ && withheld_by_folder_();
         return;
-
-    if (!noreset_ && !last_dir_.empty()) {
-        std::string probe = last_dir_;
-        probe += "/noreset.txt";
-        noreset_ = vfs_.open(probe, svc::OpenMode::Read).has_value();
     }
-    facts_.reset = !noreset_;
-    last_dir_.assign(cur_dir);
-    stage_assets_ = facts_.reset;
+
+    if (!noreset_ && !last_dir_.empty())
+        noreset_ = DiscFolderRule::declined(vfs_, last_dir_);
+    stage_assets_ = !noreset_ && disc_restart() != DiscRestart::No;
+    facts_.reset = facts_.reset || stage_assets_;
+
+    last_dir_.assign(infra::dir_or_empty(image_path()));
     stage_save_ = true;
 }
 
@@ -136,18 +135,18 @@ WideIoIndex PsxLadder::menu_file_index() const {
     return WideIoIndex::of(kCapturedMenuRow, ext_idx);
 }
 
-Ex<bool> PsxLadder::on_step() {
+Ex<bool> PsxLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(PsxLadder);
     switch (rung_) {
         case Rung::MountDisc: {
 
             if (image_path().empty()) {
-                if (mount_bounded(std::string_view{}) == MountState::Pending)
+                if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                     return false;
                 rung_ = Rung::Eject;
                 return false;
             }
-            const MountState ms = mount_bounded(image_path());
+            const MountState ms = mount_bounded(host, image_path());
             if (ms == MountState::Pending)
                 return false;
             if (ms == MountState::Failed) {
@@ -172,7 +171,7 @@ Ex<bool> PsxLadder::on_step() {
             }
             if (const auto at = row_.current()) {
                 const BootAsset& row = *at;
-                auto hit = load_row(row);
+                auto hit = load_row(host, row);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -191,7 +190,7 @@ Ex<bool> PsxLadder::on_step() {
         case Rung::MemCard: {
 
             const bool automount_off = host_value(
-                                           host_.status_word(),
+                                           host.status_word(),
                                            profile_.host_bits,
                                            HostFact::SaveAutomountInhibit
                                        )
@@ -200,16 +199,16 @@ Ex<bool> PsxLadder::on_step() {
 
                 if (auto r = resolve_dir_save_(image_dir()); !r)
                     return std::unexpected(r.error());
-                if (!prepare_save(save_name()))
+                if (!prepare_save(host, save_name()))
                     return false;
 
                 if (half_ == Half::Fresh) {
                     if (!profile_.staging.save
-                        || !order_set_index(WideIoIndex::of(profile_.staging.save->slot)))
+                        || !order_set_index(host, WideIoIndex::of(profile_.staging.save->slot)))
                         return false;
                     half_ = Half::FirstOrdered;
                 }
-                if (!order_mount_save(save_name(), false))
+                if (!order_mount_save(host, save_name(), false))
                     return false;
                 report_.save_mounted = true;
                 half_ = Half::Fresh;
@@ -221,13 +220,13 @@ Ex<bool> PsxLadder::on_step() {
         case Rung::DiscPayload:
 
             if (half_ == Half::Fresh) {
-                ss_gen_ = next_gen();
+                ss_gen_ = host.next_act();
                 ss_due_ = os::Deadline::at_point(now() + kSaveStateHoldBound);
-                half_ = host_.order_savestates(image_path(), ss_gen_) ? Half::FirstOrdered
-                                                                      : Half::Settled;
+                half_ = host.order_savestates(image_path(), ss_gen_) ? Half::FirstOrdered
+                                                                     : Half::Settled;
             }
             if (half_ == Half::FirstOrdered) {
-                if (!host_.savestates_answered().at_or_past(ss_gen_)) {
+                if (!host.savestates_answered().at_or_past(ss_gen_)) {
                     if (!ss_due_.expired_at(now()))
                         return false;
                     report_.savestate_hold_expired = true;
@@ -235,7 +234,7 @@ Ex<bool> PsxLadder::on_step() {
                 half_ = Half::Settled;
             }
 
-            if (!order_disc_payload(facts_))
+            if (!order_disc_payload(host, facts_))
                 return false;
             half_ = Half::Fresh;
             rung_ = Rung::Announce;
@@ -244,11 +243,11 @@ Ex<bool> PsxLadder::on_step() {
         case Rung::Announce: {
 
             if (half_ == Half::Fresh) {
-                if (!order_set_index(menu_file_index()))
+                if (!order_set_index(host, menu_file_index()))
                     return false;
                 half_ = Half::FirstOrdered;
             }
-            if (!order_announce_disc(mount_answer().plan.disc_size_bytes))
+            if (!order_announce_disc(host, mount_answer().plan.disc_size_bytes))
                 return false;
             half_ = Half::Fresh;
             rung_ = Rung::Done;
@@ -257,7 +256,7 @@ Ex<bool> PsxLadder::on_step() {
 
         case Rung::Eject:
 
-            if (!order_announce_disc(proto::FileSize{}))
+            if (!order_announce_disc(host, proto::FileSize{}))
                 return false;
             rung_ = Rung::Done;
             return true;

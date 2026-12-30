@@ -11,6 +11,7 @@
 #include "os/clock.h"
 #include "ui/controller_port.h"
 #include "ui/draw_classic.h"
+#include "ui/engine_core.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
 #include "ui/page_row.h"
@@ -74,8 +75,9 @@ std::string keyboard_line(const app::input::CaptureHit& keyboard) {
 
 }
 
-KbdRemapPage::~KbdRemapPage() {
-    disarm_();
+void KbdRemapPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(KbdRemapPage);
+    disarm_(at);
 }
 
 PageId KbdRemapPage::id() const {
@@ -97,76 +99,78 @@ infra::Tally KbdRemapPage::refusals() const noexcept {
     return refusals_;
 }
 
-void KbdRemapPage::on_enter(PageContext& ctx) {
+void KbdRemapPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(KbdRemapPage);
-    clock_ = ctx.clock;
-    if (spec_.port && spec_.maps.writes)
+    if (at.ctx.controllers && map_sources(at.ctx).writes)
         return;
     refusals_.add();
     phase_ = Phase::Finishing;
 }
 
-void KbdRemapPage::arm_() {
-    token_ = spec_.port->arm_one(app::input::CaptureMode::OneKey);
+void KbdRemapPage::arm_(PageCall& at) {
+    token_ = at.ctx.controllers->arm_one(app::input::CaptureMode::OneKey);
     if (token_)
         return;
     refusals_.add();
     phase_ = Phase::Finishing;
 }
 
-os::Deadline KbdRemapPage::in_(std::chrono::nanoseconds span) const {
-    return clock_ ? os::Deadline::in(*clock_, span) : os::Deadline::immediate();
+os::Deadline KbdRemapPage::in_(std::chrono::nanoseconds span, const PageView& at) const {
+    return at.ctx.clock ? os::Deadline::in(*at.ctx.clock, span) : os::Deadline::immediate();
 }
 
-bool KbdRemapPage::is_repeat_(svc::EvdevCode code) const {
-    return caught_ && caught_->code == code && clock_ && !caught_->repeats_end.expired(*clock_);
+bool KbdRemapPage::is_repeat_(svc::EvdevCode code, const PageView& at) const {
+    return caught_
+        && caught_->code == code
+        && at.ctx.clock
+        && !caught_->repeats_end.expired(*at.ctx.clock);
 }
 
-void KbdRemapPage::rearm_() {
-    if (token_ || !caught_ || !clock_)
+void KbdRemapPage::rearm_(PageCall& at) {
+    if (token_ || !caught_ || !at.ctx.clock)
         return;
     if (!caught_->arm_at) {
-        caught_->arm_at = in_(kMakeWait);
-    } else if (caught_->arm_at->expired(*clock_)) {
-        arm_();
+        caught_->arm_at = in_(kMakeWait, at.view());
+    } else if (caught_->arm_at->expired(*at.ctx.clock)) {
+        arm_(at);
     }
 }
 
-void KbdRemapPage::disarm_() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void KbdRemapPage::disarm_(PageCall& at) {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
 }
 
-void KbdRemapPage::poll_() {
-    if (!token_ || !spec_.port)
+void KbdRemapPage::poll_(PageCall& at) {
+    if (!token_ || !at.ctx.controllers)
         return;
-    const std::optional<app::input::CaptureHit> hit = spec_.port->hit();
+    const std::optional<app::input::CaptureHit> hit = at.ctx.controllers->hit();
     if (!hit || hit->token != *token_)
         return;
 
     if (hit->as_joystick)
-        return arm_();
+        return arm_(at);
     token_.reset();
-    const bool repeat = is_repeat_(hit->code);
-    caught_.emplace(Caught{.code = hit->code, .repeats_end = in_(kRepeatSpan)});
+    const bool repeat = is_repeat_(hit->code, at.view());
+    caught_.emplace(Caught{.code = hit->code, .repeats_end = in_(kRepeatSpan, at.view())});
     if (repeat)
         return;
     if (phase_ == Phase::Source) {
-        take_source_(*hit);
+        take_source_(*hit, at);
     } else {
         take_target_(hit->code);
     }
 }
 
-void KbdRemapPage::take_source_(const app::input::CaptureHit& hit) {
+void KbdRemapPage::take_source_(const app::input::CaptureHit& hit, PageCall& at) {
     if (hit.code == kFinishKey)
-        return leave_(Ending::Finish);
+        return leave_(Ending::Finish, at);
     if (hit.code == kClearKey)
-        return leave_(Ending::Clear);
+        return leave_(Ending::Clear, at);
     if (!keyboard_) {
         keyboard_ = hit;
-        doc_.emplace(KbdRemapDoc::load(hit, spec_.maps));
+        doc_.emplace(KbdRemapDoc::load(hit, map_sources(at.ctx)));
     }
     from_ = hit.code;
     phase_ = Phase::Target;
@@ -183,52 +187,52 @@ void KbdRemapPage::take_target_(svc::EvdevCode code) {
     phase_ = Phase::Source;
 }
 
-void KbdRemapPage::leave_(Ending how) {
-    disarm_();
+void KbdRemapPage::leave_(Ending how, PageCall& at) {
+    disarm_(at);
     const bool clear = how == Ending::Clear && keyboard_.has_value();
     if (clear) {
-        if (!KbdRemapDoc::forget(*keyboard_, *spec_.maps.writes))
+        if (!KbdRemapDoc::forget(*keyboard_, *map_sources(at.ctx).writes))
             refusals_.add();
-    } else if (dirty_ && !doc_->save(*spec_.maps.writes)) {
+    } else if (dirty_ && !doc_->save(*map_sources(at.ctx).writes)) {
         refusals_.add();
     }
     phase_ = clear ? Phase::Clearing : Phase::Finishing;
-    leave_at_ = in_(kLeaveHold);
+    leave_at_ = in_(kLeaveHold, at.view());
 }
 
-Transition KbdRemapPage::on_tick(PageContext&) {
+Transition KbdRemapPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(KbdRemapPage);
     if (leaving()) {
-        if (clock_ && !leave_at_.expired(*clock_))
+        if (at.ctx.clock && !leave_at_.expired(*at.ctx.clock))
             return Transition{};
         return Transition::pop();
     }
-    rearm_();
-    poll_();
+    rearm_(at);
+    poll_(at);
     return Transition{};
 }
 
-Transition KbdRemapPage::handle(const UiEvent& ev) {
+Transition KbdRemapPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(KbdRemapPage);
-    poll_();
+    poll_(at);
     if (leaving())
         return Transition{};
     if (!token_) {
         caught_.reset();
         if (ev.raw.is_release())
-            arm_();
+            arm_(at);
         return Transition{};
     }
 
     if (ev.buttons.intersects({UiEvent::PadBack | UiEvent::Select})) {
-        leave_(Ending::Finish);
+        leave_(Ending::Finish, at);
     } else if (ev.buttons.intersects({UiEvent::Menu})) {
-        leave_(Ending::Clear);
+        leave_(Ending::Clear, at);
     }
     return Transition{};
 }
 
-bool KbdRemapPage::walk(PageWalk& out) const {
+bool KbdRemapPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(KbdRemapPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -267,8 +271,8 @@ bool KbdRemapPage::walk(PageWalk& out) const {
                 return r.text;
         return {};
     };
-    for (const RowIndex at : rows(kFullOsdRows)) {
-        const proto::OsdRow row = osd_row_at(at.before());
+    for (const RowIndex index : rows(kFullOsdRows)) {
+        const proto::OsdRow row = osd_row_at(index.before());
         const std::string_view text = text_of(row);
         PageRow r;
         r.classic = classic_row(

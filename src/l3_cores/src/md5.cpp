@@ -7,6 +7,7 @@
 #include <span>
 
 #include "infra/endian.h"
+#include "infra/wrapping.h"
 
 namespace mister::cores {
 namespace {
@@ -86,13 +87,16 @@ void Md5::block(const std::uint8_t* p) noexcept {
         const std::uint32_t tmp = d;
         d = c;
         c = b;
-        b = b + rotl(a + f + kMdK[i] + m[g], kMdS[i]);
+        const std::uint32_t sum = infra::wrapping_add(
+            infra::wrapping_add(infra::wrapping_add(a, f), kMdK[i]),
+            m[g]
+        );
+        b = infra::wrapping_add(b, rotl(sum, kMdS[i]));
         a = tmp;
     }
-    h_[0] += a;
-    h_[1] += b;
-    h_[2] += c;
-    h_[3] += d;
+    const std::array<std::uint32_t, 4> chained{a, b, c, d};
+    for (std::size_t i = 0; i < chained.size(); ++i)
+        h_[i] = infra::wrapping_add(h_[i], chained[i]);
 }
 
 void Md5::update(std::span<const std::uint8_t> data) noexcept {

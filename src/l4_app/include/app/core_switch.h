@@ -10,18 +10,16 @@
 
 #include "app/all_leases_home.h"
 #include "app/bitstream_programmer.h"
-#include "app/board_reboot.h"
 #include "app/core_builder.h"
 #include "app/event.h"
 #include "app/link_tx_channel.h"
-#include "app/owner_push.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/park_receipt.h"
 #include "app/bitstream_resolve.h"
 #include "app/switch_park.h"
-#include "app/readiness_watch.h"
 #include "app/types.h"
 #include "app/ui_request.h"
+#include "hal/after_black.h"
 #include "hal/entry_verdict.h"
 #include "hal/rbf_digest.h"
 #include "hal/thread_map.h"
@@ -51,31 +49,20 @@ class CoreSwitch {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    class Host {
-    public:
-        virtual void switch_minted(const UiRequest::LoadCore& req) noexcept = 0;
-        virtual void drop_core_acts() = 0;
+    struct Gate {
+        bool recovering = false;
+        bool fabric_unconfigured = false;
+        bool reboot_owed = false;
+        bool reboot_failed = false;
+        bool lane_drops = false;
 
-        [[nodiscard]] virtual bool drop_pushes_op() const noexcept { return false; }
-
-        virtual void forget_core() noexcept = 0;
-
-        virtual void programmed(bool ok) = 0;
-
-        virtual void pause_wedged() noexcept = 0;
-
-        virtual void admission_refused() noexcept {}
-
-    protected:
-        Host() = default;
-        Host(const Host&) = default;
-        Host& operator=(const Host&) = default;
-        virtual ~Host() = default;
+        proto::LinkOp::TeardownPicture picture = proto::LinkOp::TeardownPicture::Leave;
     };
 
     struct Tally {
 
         infra::Tally orders_superseded{};
+
         infra::Tally loads_held{};
         infra::Tally loads_cancelled{};
 
@@ -91,15 +78,24 @@ public:
         Error last_program_error{};
     };
 
-    enum class Asked : std::uint8_t { Yes, Invalid, NoRoom };
+    enum class Asked : std::uint8_t { Yes, Invalid, NoRoom, Refused };
+
+    enum class Screen : std::uint8_t { Black, AsIs };
 
     enum class Programmed : std::uint8_t { NotNeeded, Ok, Failed };
 
     struct Barrier {
 
-        enum class Opened : std::uint8_t { Acked, Expired };
+        enum class Opened : std::uint8_t { Acked, Expired, Wedged };
         Opened opened;
         Programmed program;
+        bool driven = false;
+    };
+
+    struct BootProgram {
+        Programmed program = Programmed::NotNeeded;
+        bool driven = false;
+        bool refused = false;
     };
 
     struct StepArg {
@@ -109,32 +105,23 @@ public:
     static constexpr std::size_t kTeardownOps = 3;
     static_assert(proto::kLinkTxCapacity >= kTeardownOps);
 
-    [[nodiscard]] bool teardown_fits(const Host& host) const noexcept;
+    [[nodiscard]] bool teardown_fits(
+        bool lane_drops,
+        const LinkTxChannel<SeatTag::Main>& inbox
+    ) const noexcept;
 
     struct Wiring {
         SwitchPark& park;
-        LinkTxChannel<SeatTag::Main>& inbox;
         const os::IClock& clock;
         BitstreamProgrammer& programmer;
         const svc::Vfs& vfs;
-        CoreBuilder& builder;
-        ReadinessWatch& readiness;
-        const BoardReboot& reboot;
-        EventQueue<SeatTag::Main>& events;
-        OwnerTally& owner_tally;
     };
 
     explicit CoreSwitch(const Wiring& w) noexcept
         : park_(w.park),
-          inbox_(w.inbox),
           clock_(w.clock),
           programmer_(w.programmer),
-          vfs_(w.vfs),
-          builder_(w.builder),
-          readiness_(w.readiness),
-          reboot_(w.reboot),
-          owner_events_(w.events.producer()),
-          owner_tally_(w.owner_tally) {}
+          vfs_(w.vfs) {}
 
     CoreSwitch(const CoreSwitch&) = delete;
     CoreSwitch& operator=(const CoreSwitch&) = delete;
@@ -158,35 +145,88 @@ public:
         return live;
     }
 
-    [[nodiscard]] bool on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host);
+    struct HeldLoad {
+        UiRequest::LoadCore req{};
+        CorrelationTag tag{};
+    };
 
-    [[nodiscard]] bool retry_held_load(Host& host);
-    Asked ask(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host);
+    [[nodiscard]] bool belt_open(
+        const UiRequest::LoadCore& req,
+        CorrelationTag tag,
+        const Gate& gate,
+        OwnerIo& io
+    ) noexcept;
+
+    [[nodiscard]] bool settle_ask(
+        const UiRequest::LoadCore& req,
+        CorrelationTag tag,
+        Asked asked,
+        OwnerIo& io
+    ) noexcept;
+
+    [[nodiscard]] bool held_ready(
+        const Gate& gate,
+        const LinkTxChannel<SeatTag::Main>& inbox
+    ) const noexcept;
+
+    [[nodiscard]] std::optional<HeldLoad> take_held() noexcept {
+        TASTY_SEAT_BODY(CoreSwitch);
+        return std::exchange(held_load_, std::nullopt);
+    }
 
     [[nodiscard]] bool validate(const UiRequest::LoadCore& req);
 
-    Asked ask_or_refuse(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host);
+    [[nodiscard]] Asked ask(
+        const UiRequest::LoadCore& req,
+        const Gate& gate,
+        OwnerIo& io,
+        Screen screen = Screen::Black
+    );
+
+    void pause_for_teardown() noexcept;
+
+    void tear_down(
+        const UiRequest::LoadCore& req,
+        CorrelationTag tag,
+        const Gate& gate,
+        OwnerIo& io
+    ) noexcept;
+
+    void publish_no_room(CorrelationTag tag, OwnerIo& io) noexcept;
 
     template <class A>
-    void end(A alt) noexcept;
+    void end(A alt, OwnerIo& io) noexcept;
 
-    bool push_last_order() noexcept;
+    bool push_last_order(OwnerIo& io) noexcept;
+
+    [[nodiscard]] bool storage_paused() const noexcept;
+
+    void resume_storage() noexcept;
 
     unsigned take_park_acks();
 
     [[nodiscard]] bool receipt_owed() const noexcept;
 
-    [[nodiscard]] std::optional<Barrier> try_program(Host& host);
+    [[nodiscard]] std::optional<Barrier> try_program(
+        CoreBuilder& builder,
+        bool recovering,
+        OwnerIo& io
+    );
 
-    [[nodiscard]] bool refuse_in_switch(UiRequest::Kind kind, CorrelationTag tag) noexcept;
+    [[nodiscard]] bool refuse_in_switch(
+        UiRequest::Kind kind,
+        CorrelationTag tag,
+        bool reboot_owed,
+        OwnerIo& io
+    ) noexcept;
 
-    void order_teardown() noexcept;
-    Programmed program_at_boot(Host& host);
+    void order_teardown(proto::LinkOp::TeardownPicture picture, OwnerIo& io) noexcept;
+    [[nodiscard]] BootProgram program_at_boot(CoreBuilder& builder);
 
     [[nodiscard]] Ex<hal::RbfDigest> pending_image_digest();
     [[nodiscard]] StepArg step_arg(Programmed p) const noexcept;
 
-    [[nodiscard]] bool program_owed() const noexcept;
+    [[nodiscard]] bool program_owed(bool recovering) const noexcept;
 
     [[nodiscard]] proto::BindGeneration bind_generation() const noexcept {
         TASTY_SEAT_BODY(CoreSwitch);
@@ -218,6 +258,10 @@ public:
 
     [[nodiscard]] bool load_held() const noexcept { return held_load_.has_value(); }
 
+    [[nodiscard]] MglOptionsId held_options() const noexcept {
+        return held_load_ ? held_load_->req.options : MglOptionsId{};
+    }
+
     [[nodiscard]] bool receipt_held() const noexcept { return receipt_.has_value(); }
 
     [[nodiscard]] const os::Deadline& pause_due() const noexcept { return pause_due_; }
@@ -232,11 +276,6 @@ public:
     [[nodiscard]] bool lease_holding() const noexcept { return lease_hold_.has_value(); }
 
 private:
-    struct HeldLoad {
-        UiRequest::LoadCore req{};
-        CorrelationTag tag{};
-    };
-
     static constexpr std::chrono::nanoseconds kPauseDeadlineNs{1'000'000'000};
 
     static_assert(2 * proto::kSavePauseDrain <= kPauseDeadlineNs);
@@ -249,33 +288,38 @@ private:
     };
 
     void pause_seats_(proto::BindGeneration gen, hal::PauseEdge edge) noexcept;
-    [[nodiscard]] bool hold_on_lease_() noexcept;
+    [[nodiscard]] bool hold_on_lease_(CoreBuilder& builder, OwnerIo& io) noexcept;
+    [[nodiscard]] hal::AfterBlack after_black_() const noexcept;
     void resume_seats_() noexcept;
     [[nodiscard]] bool seats_paused_(proto::BindGeneration gen) const noexcept;
     [[nodiscard]] bool mapping_owner_late_(proto::BindGeneration gen) const noexcept;
 
     [[nodiscard]] Ex<hal::EntryVerdict> admit_(const UiRequest::LoadCore& req);
 
-    Programmed program_(const ParkReceipt& receipt, AllLeasesHome home, Host& host);
-    void publish_refusal_(UiRequest::Kind which, Errc code, CorrelationTag tag) noexcept;
-    void advise_switch_failed_(Errc code) noexcept;
+    struct Ran {
+        Programmed program = Programmed::NotNeeded;
+        bool driven = false;
+    };
 
-    void advise_switch_held_() noexcept;
-    template <class A>
-    void order_(const A& alt) noexcept;
-    template <class A>
-    [[nodiscard]] bool order_refusable_(const A& alt) noexcept;
+    [[nodiscard]] Ran program_(
+        const ParkReceipt& receipt,
+        AllLeasesHome home,
+        CoreBuilder& builder
+    );
+    static void publish_refusal_(
+        UiRequest::Kind which,
+        Errc code,
+        CorrelationTag tag,
+        OwnerIo& io
+    ) noexcept;
+    static void advise_switch_failed_(Errc code, OwnerIo& io) noexcept;
+
+    static void advise_switch_held_(OwnerIo& io) noexcept;
 
     SwitchPark& park_;
-    LinkTxChannel<SeatTag::Main>& inbox_;
     const os::IClock& clock_;
     BitstreamProgrammer& programmer_;
     const svc::Vfs& vfs_;
-    CoreBuilder& builder_;
-    ReadinessWatch& readiness_;
-    const BoardReboot& reboot_;
-    EventQueue<SeatTag::Main>::Producer owner_events_;
-    OwnerTally& owner_tally_;
     Tally tally_{};
     StepArg pending_step_arg_{};
     proto::BindGeneration gen_{};
@@ -307,81 +351,54 @@ private:
 
 inline CoreSwitch::Asked CoreSwitch::ask(
     const UiRequest::LoadCore& req,
-    CorrelationTag tag,
-    Host& host
+    const Gate& gate,
+    OwnerIo& io,
+    Screen screen
 ) {
     TASTY_SEAT_BODY(CoreSwitch);
 
     if (!validate(req)) {
 
-        advise_switch_failed_(Errc::not_found);
+        advise_switch_failed_(Errc::not_found, io);
         return Asked::Invalid;
     }
 
-    if (req.path.empty() && readiness_.fabric_unconfigured()) {
-        advise_switch_failed_(Errc::fpga_not_ready);
+    if (req.path.empty() && gate.fabric_unconfigured) {
+        advise_switch_failed_(Errc::fpga_not_ready, io);
         return Asked::Invalid;
     }
 
-    if (!teardown_fits(host)) {
-        owner_tally_.order_refusals.add();
+    if (!teardown_fits(gate.lane_drops, io.inbox)) {
+        io.tally.order_refusals.add();
         return Asked::NoRoom;
     }
 
-    auto verdict = admit_(req);
+    const auto verdict = admit_(req);
     if (!verdict) {
-        advise_switch_failed_(verdict.error().code);
-        host.admission_refused();
-        return Asked::Invalid;
+        advise_switch_failed_(verdict.error().code, io);
+        return Asked::Refused;
     }
+
+    if (screen == Screen::Black && !req.path.empty())
+        programmer_.blank_scanout();
 
     const proto::BindGeneration next = gen_.next();
     tally_.switches_asked.add();
     park_.ask(next.pause_gen());
     gen_ = next;
-
-    host.switch_minted(req);
-    switch_programmed_ = false;
-
-    if (last_order_ && !switch_standing_) {
-        last_order_.reset();
-        tally_.orders_superseded.add();
-    }
-
-    pause_seats_(gen_, hal::PauseEdge::Ask);
-    receipt_.reset();
-    minted_ = proto::BindGeneration{};
-    lease_hold_.reset();
-    host.drop_core_acts();
-    pending_ = req;
-    pending_tag_ = tag;
     pending_verdict_ = *verdict;
-
-    host.forget_core();
-    order_teardown();
-    switch_standing_ = true;
     return Asked::Yes;
 }
 
 template <class A>
-inline void CoreSwitch::end(A alt) noexcept {
+inline void CoreSwitch::end(A alt, OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
     alt.tag = pending_tag_;
     lease_hold_.reset();
     last_order_ = infra::make<proto::LinkOp>(alt);
 
-    if (!push_last_order())
-        owner_tally_.order_refusals.add();
-}
-
-template <class A>
-inline void CoreSwitch::order_(const A& alt) noexcept {
-    (void)push_dropping(inbox_, owner_tally_, alt);
-}
-
-template <class A>
-inline bool CoreSwitch::order_refusable_(const A& alt) noexcept {
-    return push_refusing(inbox_, owner_tally_, alt);
+    if (!push_last_order(io))
+        io.tally.order_refusals.add();
 }
 
 }

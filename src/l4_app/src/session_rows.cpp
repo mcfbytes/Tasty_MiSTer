@@ -19,7 +19,8 @@ SessionRows::SessionRows(const Wiring& w) noexcept
       status_decoder_(w.session, status_cell_, w.live, spi_status_source_),
       status_snapshots_(w.status_snapshots),
       conf_str_decoder_(w.session, w.router, w.bindings.generation()),
-      block_decoder_(w.router, w.slots, w.live),
+      block_decoder_(w.router, w.live),
+      block_row_(block_decoder_, w.slot_bindings),
       info_poll_(
           w.router,
           w.live,
@@ -60,6 +61,8 @@ SessionRows::SessionRows(const Wiring& w) noexcept
 ) {
     TASTY_SEAT_BODY(SessionRows);
     cx.bindings.bind_generation(gen);
+    identify_decoder_.bind_generation(gen);
+    conf_str_decoder_.bind_generation(gen);
     const std::array<reactor::LinkDecoderDecl, 2> rows{
         {{"link.identify",
           reactor::Cause::Tick,

@@ -3,8 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
+#include "app/event.h"
 #include "cores/core_folders.h"
+#include "cores/save_home.h"
 #include "hal/spi_transport.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -63,6 +66,8 @@ public:
 
     [[nodiscard]] bool saves_drained() const noexcept;
 
+    [[nodiscard]] std::optional<InfoId> take_lost_notice() noexcept;
+
     void count_error() noexcept { tally_.save_upload_errors.add(); }
 
 private:
@@ -74,6 +79,9 @@ private:
     SaveUploadRelay& saves_;
     LogLane::Producer log_lane_;
     Tally tally_{};
+    cores::SaveHome home_ = cores::SaveHome::ConfigNvram;
+    infra::Tally lost_told_{};
+    bool ask_refused_ = false;
 };
 
 }

@@ -22,6 +22,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/error.h
   infra/errno.h
   infra/file_mode.h
+  infra/fnv1a_32.h
   infra/fixed_ring.h
   infra/fixed_str.h
   infra/heartbeat.h
@@ -77,6 +78,7 @@ tasty_add_header_checks(tasty_infra_header_checks LIB mister_infra HEADERS
   infra/static_bytes.h
   infra/niche.h
   infra/tally.h
+  infra/wrapping.h
   infra/unique_fd.h
   infra/utf16.h
   infra/utf8.h
@@ -99,10 +101,12 @@ tasty_add_header_checks(tasty_infra_xthread_header_checks LIB mister_infra_xthre
   infra/xthread/demand_status.h
   infra/xthread/diag_log.h
   infra/xthread/diag_log_trim.h
+  infra/xthread/done_marks.h
   infra/xthread/grant_lease.h
   infra/xthread/inbox.h
   infra/xthread/kick_policy.h
   infra/xthread/loan_channel.h
+  infra/xthread/loan_slab.h
   infra/xthread/never_park.h
   infra/xthread/observed.h
   infra/xthread/park_fds.h

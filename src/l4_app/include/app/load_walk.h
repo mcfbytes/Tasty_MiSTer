@@ -14,8 +14,8 @@
 #include "app/load_window_map.h"
 #include "app/types.h"
 #include "app/rung.h"
+#include "app/rung_host.h"
 #include "cores/core_window_decl.h"
-#include "cores/ladder_host.h"
 #include "cores/payload_pieces.h"
 #include "cores/load_plan.h"
 #include "cores/loader.h"
@@ -52,8 +52,8 @@ public:
     static constexpr EchoRate kEcho{std::chrono::seconds{2}, std::chrono::milliseconds{250}};
 
     struct Host {
-        LoadLadder::Host rung;
-        cores::ILadderHost& owner;
+        IRungHost& owner;
+        const FileTxLevelCell& level;
         ILoadWindowMap<seat_owner::Main>& map;
         hal::FpgaAperture aperture;
         const svc::Vfs& vfs;
@@ -73,7 +73,7 @@ public:
         const LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level
     ) const noexcept override;
-    [[nodiscard]] Rung::Pass step(const RungEdges& edges, cores::ILadderHost& owner) override;
+    [[nodiscard]] Rung::Pass step(const RungEdges& edges, IRungHost& owner) override;
 
     [[nodiscard]] Pc pc() const noexcept { return pc_; }
 

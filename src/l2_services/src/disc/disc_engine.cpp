@@ -11,8 +11,10 @@
 #include "svc/disc/sector_descrambler.h"
 #include "svc/disc/sentinel_cue_program.h"
 #include "svc/disc/subcode_interleaver.h"
+#include "svc/disc/symbol_interleaver.h"
 
 #include "infra/ascii.h"
+#include "infra/byte_count.h"
 #include "infra/byte_view.h"
 #include "infra/endian.h"
 
@@ -46,7 +48,7 @@ constexpr std::string_view kHighSierraMagic = "CDROM";
 
 }
 
-DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_io)
+DiscEngine::DiscEngine(CuePolicy p, infra::OptRef<ChdPrefetch> prefetch, DiscFileAccess files_io)
     : policy_(p),
       files_io_(std::move(files_io)),
       chd_(prefetch) {
@@ -66,6 +68,8 @@ DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_
         case CuePolicy::SubcodeShaping::Interleave:
             block_shaper_.emplace();
             break;
+        case CuePolicy::SubcodeShaping::Symbols:
+            break;
     }
     switch (p.program) {
         case CuePolicy::Program::SentinelExclusive:
@@ -79,19 +83,15 @@ DiscEngine::DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_
             cue_ = std::make_unique<IndexPairCueProgram>();
             break;
         case CuePolicy::Program::FileChain:
-            cue_ = std::make_unique<FileChainCueProgram>();
+            cue_ = std::make_unique<FileChainCueProgram>(p);
             break;
     }
-}
-
-Ex<DiscEngine> DiscEngine::create(const Vfs& vfs, CuePolicy policy, ChdPrefetch& prefetch) {
-    return DiscEngine(policy, prefetch, DiscFileAccess{vfs});
 }
 
 Ex<DiscEngine> DiscEngine::create(
     const IImageOpener& opener,
     CuePolicy policy,
-    ChdPrefetch& prefetch
+    infra::OptRef<ChdPrefetch> prefetch
 ) {
     return DiscEngine(policy, prefetch, DiscFileAccess{opener});
 }
@@ -135,6 +135,8 @@ Ex<void> DiscEngine::mount(std::string_view image_path) {
         && infra::iends_with(image_path, ".cue")) {
         open_sub_or_cdg_(image_path);
     }
+    if (policy_.sub_naming == CuePolicy::SubNaming::ImageOrFirstFile && subcode_.attached())
+        sub_shaper_ = make_sub_shaper_();
     if (image_named_sub
         && policy_.sub_naming == CuePolicy::SubNaming::ImageFilename
         && image_path.size() > kExtSub.size()) {
@@ -183,6 +185,10 @@ Ex<void> DiscEngine::mount_iso(std::string_view iso_path) {
 
     if (policy_.iso_sizing == CuePolicy::IsoSizing::Declared2048) {
         return declare_iso_2048(std::move(*f), *sz);
+    }
+
+    if (policy_.iso_sizing == CuePolicy::IsoSizing::BySize) {
+        return size_iso_(std::move(*f), *sz, iso_path);
     }
 
     struct Probe {
@@ -262,6 +268,24 @@ Ex<void> DiscEngine::declare_iso_2048(std::unique_ptr<IFile> f, FileSize sz) {
     return {};
 }
 
+Ex<void> DiscEngine::size_iso_(std::unique_ptr<IFile> f, FileSize sz, std::string_view iso_path) {
+    if (sz.empty())
+        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+    const bool raw = !sz.misaligned_to(infra::ByteCount{kRawFrameBytes});
+    const proto::BlockSize sector = raw ? proto::BlockSize{kRawFrameBytes}
+                                        : proto::BlockSize{kUserDataBytes};
+    hold_single_track_(TrackType::Mode1, sector, sz, std::move(f));
+    if (policy_.sub_naming == CuePolicy::SubNaming::ImageOrFirstFile)
+        toc_.has_subcode = subcode_.open_beside(iso_path, files_io_);
+    return {};
+}
+
+std::unique_ptr<IFrameShaper> DiscEngine::make_sub_shaper_() const {
+    if (policy_.subcode_shaping == CuePolicy::SubcodeShaping::Symbols)
+        return std::make_unique<SymbolInterleaver>();
+    return std::make_unique<RwInterleaver>();
+}
+
 Ex<void> DiscEngine::mount_chd(
     std::unique_ptr<IChdSource> source,
     std::unique_ptr<IChdSource> prefetch_source
@@ -304,6 +328,7 @@ Ex<void> DiscEngine::mount_chd(
         }
 
         t.pregap = pregap;
+        t.pregap_in_file = m.pregap_held ? pregap : BlockCount{};
         t.index_num = Track::kIndexes;
         if (!m.pregap_held)
             pregap = BlockCount{0};
@@ -313,7 +338,7 @@ Ex<void> DiscEngine::mount_chd(
         if (m.subcode != ChdSubcode::None) {
 
             if (!toc_.has_subcode && m.subcode == ChdSubcode::Rw) {
-                sub_shaper_ = std::make_unique<RwInterleaver>();
+                sub_shaper_ = make_sub_shaper_();
             }
             toc_.has_subcode = true;
         }
@@ -483,7 +508,7 @@ void DiscEngine::normalize_cdda_(
         return;
     if (t.type != TrackType::Cdda)
         return;
-    if (cdda_order_ == kWireCddaOrder)
+    if ((t.big_endian ? CddaOrder::BigEndian : cdda_order_) == kWireCddaOrder)
         return;
     constexpr std::size_t kCddaSampleBytes = 2;
     for (std::size_t i = 0; i + kCddaSampleBytes <= frame.size(); i += kCddaSampleBytes) {
@@ -510,7 +535,9 @@ Ex<std::span<std::byte>> DiscEngine::read_subcode(Lba lba, std::span<std::byte> 
 
     Ex<std::span<std::byte>> got = std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
     if (subcode_.attached()) {
-        got = subcode_.read(lba, dst);
+
+        const bool by_file = policy_.sub_naming == CuePolicy::SubNaming::ImageOrFirstFile;
+        got = subcode_.read(by_file ? toc_.stored_place(lba) : lba, dst);
     } else if (chd_.attached()) {
         if (!toc_.has_subcode)
             return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
@@ -559,7 +586,7 @@ void DiscEngine::open_sub_or_cdg_(std::string_view cue_path) {
         return;
     toc_.has_subcode = true;
     if (found == SubcodeSidecar::Found::Sub)
-        sub_shaper_ = std::make_unique<RwInterleaver>();
+        sub_shaper_ = make_sub_shaper_();
 }
 
 void DiscEngine::advise_ahead(Lba lba) noexcept {

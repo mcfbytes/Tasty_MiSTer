@@ -71,45 +71,52 @@ auto SystemPane::layout_() -> Layout {
     return out;
 }
 
-bool SystemPane::do_shown(const StatusPaneParts& parts, SysItem item, PaneUnit unit) const {
+bool SystemPane::do_shown(
+    const StatusPaneParts& parts,
+    SysItem item,
+    PaneUnit unit,
+    const PageView& at
+) const {
     if (item != SysItem::CpuLoad || unit == PaneUnit{})
         return true;
-    const infra::OptRef<const app::HostVitals> held = parts.vitals();
+    const infra::OptRef<const app::HostVitals> held = parts.vitals(at);
     return held && infra::at_index(held->cpu_load, unit).has_value();
 }
 
-auto SystemPane::do_line(const StatusPaneParts& parts, SysItem item, PaneUnit unit) const -> Line {
-    const infra::OptRef<const app::HostVitals> held = parts.vitals();
-    const std::string waiting = parts.unanswered(parts.port_wired());
+auto SystemPane::do_line(
+    const StatusPaneParts& parts,
+    SysItem item,
+    PaneUnit unit,
+    const PageView& at
+) const -> Line {
+    const infra::OptRef<const app::HostVitals> held = parts.vitals(at);
+    const std::string waiting = parts.unanswered(parts.port_wired(at), at);
     switch (item) {
         case SysItem::Firmware:
-            return Line{.label = "Firmware", .value = std::string{parts.ctx().sys.version.view()}};
+            return Line{.label = "Firmware", .value = std::string{at.ctx.sys.version.view()}};
         case SysItem::Board:
             return Line{
                 .label = "Board",
-                .value = parts.ctx().sys.board.empty() ? std::string{kUnknown}
-                                                       : std::string{parts.ctx().sys.board.view()}
+                .value = at.ctx.sys.board.empty() ? std::string{kUnknown}
+                                                  : std::string{at.ctx.sys.board.view()}
             };
         case SysItem::Linux:
-            return Line{
-                .label = "Linux image",
-                .value = std::string{parts.ctx().sys.os_version.view()}
-            };
+            return Line{.label = "Linux image", .value = std::string{at.ctx.sys.os_version.view()}};
         case SysItem::Kernel:
             return Line{
                 .label = "Kernel",
-                .value = parts.ctx().sys.kernel_release.empty()
+                .value = at.ctx.sys.kernel_release.empty()
                     ? std::string{kUnknown}
-                    : std::string{parts.ctx().sys.kernel_release.view()}
+                    : std::string{at.ctx.sys.kernel_release.view()}
             };
         case SysItem::RealTime: {
             std::string_view word = kUnknown;
-            if (parts.ctx().sys.kernel == KernelRt::PreemptRt)
+            if (at.ctx.sys.kernel == KernelRt::PreemptRt)
                 word = kYes;
-            if (parts.ctx().sys.kernel == KernelRt::NotRt)
+            if (at.ctx.sys.kernel == KernelRt::NotRt)
                 word = kNo;
 
-            const bool rt = parts.ctx().sys.kernel == KernelRt::PreemptRt;
+            const bool rt = at.ctx.sys.kernel == KernelRt::PreemptRt;
             return Line{
                 .label = "Real-time kernel",
                 .value = std::string{word},
@@ -117,7 +124,7 @@ auto SystemPane::do_line(const StatusPaneParts& parts, SysItem item, PaneUnit un
             };
         }
         case SysItem::Sdram: {
-            const proto::OsdMask cfg = parts.ctx().session.sdram_cfg;
+            const proto::OsdMask cfg = at.ctx.session.sdram_cfg;
             const bool fitted = cfg.intersects(proto::kSdramPresent);
             return Line{
                 .label = "SDRAM module",
@@ -160,10 +167,10 @@ auto SystemPane::do_line(const StatusPaneParts& parts, SysItem item, PaneUnit un
         }
         case SysItem::FirmwareMemory: {
             std::string value = waiting;
-            if (parts.ctx().status_port && parts.ctx().status_port->rss()) {
-                value = format_free_space(*parts.ctx().status_port->rss(), FreeSpaceStyle::Hd);
-                if (const std::optional<proto::FileSize> ceiling = parts.ctx()
-                                                                       .status_port->rss_ceiling())
+            if (at.ctx.status_port && at.ctx.status_port->rss()) {
+                value = format_free_space(*at.ctx.status_port->rss(), FreeSpaceStyle::Hd);
+                if (const std::optional<proto::FileSize> ceiling = at.ctx.status_port
+                                                                       ->rss_ceiling())
                     value += std::string{kOf} + format_free_space(*ceiling, FreeSpaceStyle::Hd);
             }
             return Line{.label = "Firmware memory", .value = std::move(value)};

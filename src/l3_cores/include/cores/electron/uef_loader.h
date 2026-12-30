@@ -35,8 +35,16 @@ public:
         return {};
     }
 
+    [[nodiscard]] GameMark game_mark() const noexcept override {
+        TASTY_SEAT_BODY(UefLoader);
+        if (!tape_)
+            return {};
+        return {.crc = svc::Crc32{}};
+    }
+
 private:
     svc::GzipInflater inflater_{};
+    bool tape_ = false;
 };
 
 }

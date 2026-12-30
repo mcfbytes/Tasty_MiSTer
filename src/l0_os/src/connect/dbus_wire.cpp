@@ -891,15 +891,11 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
     if (!order)
         return std::unexpected(infra::refused(Errc::bad_format));
     const bool big = *order == std::endian::big;
-    const Type message_type = DbusHeader::header_type(
+    const std::optional<Type> message_type = DbusHeader::header_type(
         WireU8::of_le(infra::affine::from(bytes, WireU8::kWidth))
     );
-    if (message_type != Type::MethodCall
-        && message_type != Type::MethodReturn
-        && message_type != Type::Error
-        && message_type != Type::Signal) {
+    if (!message_type)
         return std::unexpected(infra::refused(Errc::bad_format));
-    }
     if (WireU8::of_le(kVersionAt.at(bytes)) != kProtocolVersion) {
         return std::unexpected(infra::refused(Errc::bad_format));
     }
@@ -912,7 +908,7 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
         return std::unexpected(short_read_error());
     }
     DbusHeader header{};
-    header.type = message_type;
+    header.type = *message_type;
     header.flags = WireU8::of_le(kFlagsAt.at(bytes));
     header.serial = as_serial(load_u32(bytes, kSerialAt, big));
     if (header.serial.value() == 0)
@@ -938,13 +934,14 @@ Ex<DbusHeader> DbusHeader::decode(std::span<const std::byte> bytes) noexcept {
         auto sig = reader.signature();
         if (!sig)
             return std::unexpected(sig.error());
-        if (!field_code_known(*code_value)) {
+        const std::optional<DbusHeaderField::Code> named = DbusHeaderField::field_code(*code_value);
+        if (!named) {
             auto ignored = reader.skip_value(*sig);
             if (!ignored)
                 return std::unexpected(ignored.error());
             continue;
         }
-        const DbusHeaderField::Code code = DbusHeaderField::field_code(*code_value);
+        const DbusHeaderField::Code code = *named;
         if (sig->size() != 1 || sig->front() != field_signature(code)) {
             return std::unexpected(infra::refused(Errc::bad_format));
         }

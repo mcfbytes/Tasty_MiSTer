@@ -8,7 +8,6 @@
 
 #include "app/hd/hd_window.h"
 #include "infra/message_sum.h"
-#include "infra/opt_ref.h"
 #include "infra/tally.h"
 #include "os/connect/passkey.h"
 #include "os/connect/passphrase.h"
@@ -19,7 +18,6 @@
 #include "ui/keyboard_text.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_walk.h"
-#include "ui/text_entry_host.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -43,10 +41,6 @@ Row field_row(std::string_view heading, std::string_view text, bool masked) {
     (void)r.label.assign(heading);
     (void)r.value.assign(std::string_view{shown.data(), n});
     return r;
-}
-
-void scrub_result(TextEntryResult& result) noexcept {
-    explicit_bzero(&result, sizeof(result));
 }
 
 }
@@ -134,7 +128,7 @@ TextEntryPage::Line TextEntryPage::line_at_(RowIndex i) const noexcept {
     return at ? *at : Line::kCount;
 }
 
-MenuMask TextEntryPage::mask() const {
+MenuMask TextEntryPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(TextEntryPage);
     MenuMask m{};
     for (std::size_t i = 0; i < kLines.size(); ++i) {
@@ -144,7 +138,7 @@ MenuMask TextEntryPage::mask() const {
     return m;
 }
 
-void TextEntryPage::set_selection(RowIndex i) {
+void TextEntryPage::set_selection(RowIndex i, PageCall&) {
     TASTY_SEAT_BODY(TextEntryPage);
     sel_ = i;
     typing_ = false;
@@ -155,7 +149,7 @@ RowIndex TextEntryPage::selection() const {
     return sel_;
 }
 
-bool TextEntryPage::walk(PageWalk& out) const {
+bool TextEntryPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(TextEntryPage);
     (void)out.page.title.assign(
         request_.title.empty() ? text_entry_heading(request_.kind) : request_.title
@@ -237,9 +231,10 @@ bool TextEntryPage::walk(PageWalk& out) const {
 
 Transition TextEntryPage::cancel_() {
     text_.scrub();
-    if (!request_.host)
+    if (!request_.ask)
         return Transition::pop();
-    return request_.host->on_cancel();
+    answer_.emplace(request_.ask);
+    return Transition{};
 }
 
 Transition TextEntryPage::finish_() {
@@ -277,11 +272,13 @@ Transition TextEntryPage::finish_() {
         }
     }
     text_.scrub();
-    Transition next = Transition::pop();
-    if (request_.host)
-        next = request_.host->on_entered(result);
-    scrub_result(result);
-    return next;
+    const bool asked = static_cast<bool>(request_.ask);
+    if (asked) {
+        answer_.emplace(request_.ask);
+        answer_->entered = result;
+    }
+    scrub(result);
+    return asked ? Transition{} : Transition::pop();
 }
 
 Transition TextEntryPage::act_(Line line) {
@@ -320,7 +317,16 @@ Transition TextEntryPage::act_(Line line) {
     return Transition{};
 }
 
-Transition TextEntryPage::handle(const UiEvent& ev) {
+std::optional<PopupAnswer> TextEntryPage::take_answer() {
+    TASTY_SEAT_BODY(TextEntryPage);
+    if (!answer_)
+        return std::nullopt;
+    std::optional<PopupAnswer> out{PopupAnswer{.arm = std::move(*answer_)}};
+    answer_.reset();
+    return out;
+}
+
+Transition TextEntryPage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(TextEntryPage);
     shift_ = KeyboardText::shift_after(ev.raw, shift_);
     const svc::EvdevCode key = svc::EvdevCode::of(ev.raw);

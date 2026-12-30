@@ -26,7 +26,8 @@ Ex<std::unique_ptr<svc::IFile>> UefLoader::source(
     if (ask.size.empty() || raw == nullptr)
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
 
-    if (!infra::ieq(infra::extension(ask.path), ".UEF"))
+    tape_ = infra::ieq(infra::extension(ask.path), ".UEF");
+    if (!tape_)
         return raw;
 
     if (ask.size < uef::kMinImageBytes)

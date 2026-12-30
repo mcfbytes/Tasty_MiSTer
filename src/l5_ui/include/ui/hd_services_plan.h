@@ -37,22 +37,22 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    void refresh(PageCall& at) override;
     [[nodiscard]] app::StatusDemand status_demand() const override;
-    Footnote footnote(const IRow& focused) const override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
     infra::Tally refusals() const noexcept override;
 
-    bool slot_shown(SlotId slot) const override;
-    app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
-    Transition slot_confirmed(SlotId slot, RowIndex choice) override;
+    bool slot_shown(SlotId slot, const PageView& at) const override;
+    app::hd::PageDescription::Row slot_describe(SlotId slot, const PageView& at) const override;
+    Transition slot_select(SlotId slot, PageCall& at) override;
+    Transition slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) override;
 
 private:
     [[nodiscard]] std::optional<app::ServiceSwitch> switch_of(SlotId slot) const noexcept;
 
-    bool write_(app::ServiceSwitch which, app::SwitchValue value);
+    bool write_(app::ServiceSwitch which, app::SwitchValue value, PageCall& at);
 
-    void read_();
+    void read_(PageCall& at);
 
     infra::Tally host_refusals_{};
 

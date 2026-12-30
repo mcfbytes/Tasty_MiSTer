@@ -69,6 +69,9 @@ void CdServant::notice(proto::DiskNotice which) noexcept {
         case proto::DiskNotice::OsdShown:
             drives_.osd_opened();
             return;
+        case proto::DiskNotice::Leaving:
+            drives_.leaving();
+            return;
         case proto::DiskNotice::kCount:
             return;
     }

@@ -6,6 +6,7 @@
 #include <span>
 
 #include "app/encoder_roles.h"
+#include "app/fbuf_words.h"
 #include "app/fenced_core_signals.h"
 #include "app/link_op_wire.h"
 #include "app/link_tx_channel.h"
@@ -13,9 +14,13 @@
 #include "app/session_tally.h"
 #include "app/cheat_apply.h"
 #include "app/core_option_acts.h"
+#include "hal/fb_layout.h"
+#include "hal/fb_picture.h"
+#include "hal/fb_scan_box.h"
 #include "hal/spi_transport.h"
 #include "hal/types.h"
 #include "infra/prelude.h"
+#include "os/screen_types.h"
 #include "proto/link/block_slots.h"
 #include "proto/link/core_session.h"
 #include "proto/link/joystick_port.h"
@@ -24,6 +29,7 @@
 #include "proto/osd_surface.h"
 #include "proto/ps2_frame.h"
 #include "proto/ps2_wire.h"
+#include "proto/uio_opcodes.h"
 #include "proto/link/osd_transport.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link/status_register.h"
@@ -37,9 +43,37 @@ namespace {
 constexpr proto::OsdRow kOsdRowLimit = proto::OsdSurface::kMaxRows.end();
 constexpr proto::PlayerIndex kPlayerLimit{proto::link::JoystickPort::kMaxPorts};
 constexpr proto::SlotIndex kBlockSlotLimit{proto::kBlockSlots};
+
+constexpr hal::FbScanBox kNowhere = hal::FbScanBox::at(
+    hal::FbScanBox::kPastColumn,
+    hal::FbScanBox::kPastLine,
+    os::ScreenColumns{2048},
+    os::ScreenLines{2048}
+);
+
+constexpr hal::FbPicture kUnseen{
+    .width = os::ScreenColumns{16},
+    .height = os::ScreenLines{16},
+    .layout = hal::FbLayout::of(hal::FbFormat::Rgb565, hal::ChannelOrder::Rgb),
+    .window = kNowhere
+};
+constexpr std::array<hal::LinkWord, 10> kEmptyWindow = fbuf_words(kUnseen, hal::FabricAddr{});
 }
 
 SpiEncoder::SpiEncoder(OsdWire& osd, svc::input::InputEmitter& em) noexcept : osd_(osd), em_(em) {}
+
+void SpiEncoder::blank_scaler_(proto::link::Wire& wire) const noexcept {
+    if (wire.line().busy())
+        return;
+    proto::link::SpiFrame frame{wire.port()};
+    const auto takes = frame.open(proto::LinkSel::Io, proto::word(proto::UioOp::SetFbuf));
+    if (!takes || *takes == hal::LinkWord{})
+        return;
+    for (const hal::LinkWord w : kEmptyWindow) {
+        if (!frame.word(w))
+            return;
+    }
+}
 
 ILinkEncoder::Outcome SpiEncoder::encode(
     const proto::LinkOp& op,
@@ -51,11 +85,14 @@ ILinkEncoder::Outcome SpiEncoder::encode(
 }
 
 ILinkEncoder::Outcome SpiEncoder::on(
-    const proto::LinkOp::HoldReset&,
-    const LinkOpCtx&,
+    const proto::LinkOp::HoldReset& a,
+    const LinkOpCtx& ctx,
     const WireCtx& wx
 ) noexcept {
     TASTY_SEAT_BODY(SpiEncoder);
+
+    if (a.picture == proto::LinkOp::TeardownPicture::Blank && ctx.core_ready)
+        blank_scaler_(wx.wire);
     wx.signals.set_core_reset(wx.wire, true);
     holds_.add();
     return ILinkEncoder::Outcome::Encoded;

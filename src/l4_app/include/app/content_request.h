@@ -9,6 +9,7 @@
 #include "app/types.h"
 #include "hal/types.h"
 #include "app/ui_request.h"
+#include "cores/game_mark.h"
 #include "cores/load_choice.h"
 #include "infra/fixed_str.h"
 #include "infra/seat.h"
@@ -31,6 +32,7 @@ struct ContentRequest {
     CorrelationTag tag{};
     RefusalNotice notice = RefusalNotice::Silent;
     cores::LoadChoice choice{};
+    cores::GameMark mark{};
 };
 
 static_assert(

@@ -46,11 +46,27 @@ enum class InfoId : std::uint8_t {
     SettingsUnsent,
     MglOptionRefused,
 
+    DiscNoRestart,
+    DiscNoRestartReload,
+
     CdSaveWritten,
     CdSaveLoadFailed,
     CdSaveBlocked,
     CdSaveEraseRefused,
     CdSaveFailed,
+    CardCreated,
+    CardCreateFailed,
+    CartSaveFailed,
+
+    SavingCartridge,
+    CartSaveStalled,
+    CartSaveUnwritten,
+    CheatCodeInvalid,
+    CheatEngineFailed,
+
+    NicUnproven,
+    NicLinkRefused,
+    NicStartFailed,
 };
 
 struct Event {
@@ -108,6 +124,7 @@ struct Event {
         InfoId id = InfoId::None;
 
         bool api_only = false;
+        proto::BindGeneration gen{};
     };
 
     struct ProgressUpdate {

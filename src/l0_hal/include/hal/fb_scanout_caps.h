@@ -19,6 +19,8 @@ enum class CoreScale : std::uint8_t { Native, Halved };
 
 enum class FbFit : std::uint8_t { OneToOne, FillsOutput };
 
+enum class GeometryLatch : std::uint8_t { AtFrame, Live };
+
 struct FbScanoutCaps {
     TASTY_SEAT_EXEMPT(const_shared);
 
@@ -39,6 +41,7 @@ struct FbScanoutCaps {
 
     CoreScale core_scale = CoreScale::Native;
     FbFit fit = FbFit::OneToOne;
+    GeometryLatch geometry = GeometryLatch::AtFrame;
 
     [[nodiscard]] static constexpr FbScanoutCaps reading(std::span<const FbLayout> l) noexcept {
         return FbScanoutCaps{
@@ -46,7 +49,8 @@ struct FbScanoutCaps {
             .max_width = std::nullopt,
             .max_height = std::nullopt,
             .stride_grid = std::nullopt,
-            .base_align = std::nullopt
+            .base_align = std::nullopt,
+            .geometry = GeometryLatch::Live
         };
     }
 

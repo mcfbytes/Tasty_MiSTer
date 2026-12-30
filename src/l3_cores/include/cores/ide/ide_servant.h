@@ -6,7 +6,9 @@
 #include <string_view>
 
 #include "cores/disk_servant.h"
+#include "cores/ide/cdda_egress.h"
 #include "cores/ide/ide_bus.h"
+#include "cores/ide/cdda_port.h"
 #include "cores/ide/ide_channel.h"
 #include "cores/ide/ide_channel_index.h"
 #include "cores/ide/ide_channel_pair.h"
@@ -14,6 +16,8 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "proto/disk_act.h"
+#include "proto/disk_notice.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/link/capture_tally.h"
 #include "proto/link/reply_source.h"
 #include "proto/types.h"
@@ -50,6 +54,9 @@ public:
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept override;
     void release() noexcept override;
+
+    void notice(proto::DiskNotice which) noexcept override;
+    void set_trays(proto::DiskUnits removable) noexcept override;
     [[nodiscard]] infra::OptRef<const proto::link::CaptureTally>
     capture_tally() const noexcept override;
 
@@ -61,6 +68,9 @@ private:
     infra::OptRef<proto::link::IReplySource> replies_;
     infra::OptRef<const svc::Vfs> vfs_;
     IdeChannelPair channels_;
+    std::optional<CddaPort> cdda_;
+    CddaEgress egress_{};
+    bool music_open_ = false;
 
     std::optional<IdeChannelIndex> last_{};
     std::optional<IdeChannelIndex> open_{};

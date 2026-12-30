@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "app/addon_send.h"
 #include "app/answered.h"
@@ -11,15 +12,18 @@
 #include "app/companion_walk.h"
 #include "app/file_tx_pieces.h"
 #include "app/load_ladder.h"
+#include "app/link_tx_channel.h"
 #include "app/load_walk.h"
 #include "app/manifest_ladder.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
+#include "app/path_text.h"
 #include "app/picked_load.h"
 #include "app/rung.h"
+#include "app/rung_host.h"
 #include "app/rung_edges.h"
 #include "app/rung_mask.h"
 #include "app/rung_rows.h"
-#include "cores/ladder_host.h"
+#include "cores/game_mark.h"
 #include "cores/load_notice.h"
 #include "cores/mount_status.h"
 #include "infra/opt_ref.h"
@@ -27,6 +31,7 @@
 #include "infra/prelude.h"
 #include "infra/error.h"
 #include "os/deadline.h"
+#include "svc/types.h"
 
 namespace mister::app {
 
@@ -97,39 +102,35 @@ public:
 
     static constexpr std::chrono::seconds kServantSettleBound{5};
 
-    class Host {
-    public:
-        virtual void step_held(RungSlot slot) = 0;
-        [[nodiscard]] virtual Wait held_wait(RungSlot slot) const noexcept = 0;
-
-        virtual void content_loaded() = 0;
-
-        virtual void content_failed(Errc why) = 0;
-
-        virtual void rest_ended() = 0;
-
-        virtual void addons_closed() = 0;
-
-        virtual void last_piece_sent(FileTxPieces& pieces) = 0;
-
-        virtual void manifest_failed(Errc why) = 0;
-        virtual void manifest_done() = 0;
-
-        [[nodiscard]] virtual proto::BindGeneration conf_gen() const noexcept = 0;
-
-    protected:
-        Host() = default;
-        Host(const Host&) = default;
-        Host& operator=(const Host&) = default;
-        virtual ~Host() = default;
+    struct Landed {
+        PathText path{};
+        svc::Crc32 key{};
+        cores::GameMark mark{};
     };
 
-    LoadBelt(const RungEdges& edges, OwnerTally& tally) noexcept : edges_(edges), tally_(tally) {}
+    struct Closed {
+        enum class Edge : std::uint8_t {
+            None,
+            ContentLoaded,
+            ContentFailed,
+            RestEnded,
+            AddonsClosed,
+            PiecesSent,
+            ManifestFailed,
+            ManifestDone
+        };
+        Edge edge = Edge::None;
+        Errc why = Errc::io;
+        std::optional<FileTxPieces> run{};
+        std::optional<Landed> landed{};
+    };
+
+    explicit LoadBelt(const RungEdges& edges) noexcept : edges_(edges) {}
 
     LoadBelt(const LoadBelt&) = delete;
     LoadBelt& operator=(const LoadBelt&) = delete;
 
-    [[nodiscard]] bool offer(BeltOrders&& orders);
+    [[nodiscard]] bool offer(BeltOrders&& orders, OwnerIo& io);
     void offer(ManifestLadder&& m);
     void offer(CompanionWalk&& c);
 
@@ -140,18 +141,23 @@ public:
 
     void refuse_walk(proto::ActKey gen) noexcept;
 
-    void step(Host& host, cores::ILadderHost& ladder);
+    [[nodiscard]] Closed step_role(RungSlot slot, IRungHost& host, proto::BindGeneration conf_gen);
 
-    void step_companion(Host& host, cores::ILadderHost& ladder);
+    void step_companion(IRungHost& host);
 
-    [[nodiscard]] Wait wait(const Host& host) const noexcept;
+    [[nodiscard]] Wait role_wait(
+        RungSlot slot,
+        const LinkTxChannel<SeatTag::Main>& inbox
+    ) const noexcept;
+
+    [[nodiscard]] bool tell(cores::LoadNotice notice, proto::BindGeneration conf_gen) noexcept;
 
     [[nodiscard]] infra::OptRef<const SaveStateHold> savestate_hold() const noexcept;
     [[nodiscard]] std::optional<SaveStateHold> take_savestate_hold() noexcept;
     [[nodiscard]] infra::OptRef<const PiecesGate> pieces_gate() const noexcept;
     void open_gate() noexcept;
 
-    void refuse_gated(Host& host);
+    [[nodiscard]] bool refuse_gated(OwnerIo& io);
     [[nodiscard]] bool addons_after_owed() const noexcept;
     void promote_addons_after() noexcept;
 
@@ -161,7 +167,7 @@ public:
 
     [[nodiscard]] std::optional<Answered<cores::MountStatus>> take_walk_answer() noexcept;
 
-    void cancel() noexcept;
+    void cancel(OwnerIo& io) noexcept;
     void drop_manifest() noexcept;
     void drop_companion() noexcept;
 
@@ -187,17 +193,23 @@ private:
     [[nodiscard]] infra::OptRef<Rung> rung_(RungSlot slot) noexcept;
     [[nodiscard]] infra::OptRef<const Rung> rung_(RungSlot slot) const noexcept;
 
-    void settle_(RungSlot slot, Rung::Pass pass, Host& host);
-    void close_addons_(Rung::Pass pass, Host& host);
-
-    [[nodiscard]] bool tell_(cores::LoadNotice notice, const Host& host) noexcept;
-    void close_pieces_(Rung::Pass pass, Host& host);
-    void close_load_(Rung::Pass pass, Host& host);
-    void close_manifest_(Rung::Pass pass, Host& host);
-    void close_walk_(Rung::Pass pass, Host& host);
+    [[nodiscard]] Closed settle_(
+        RungSlot slot,
+        Rung::Pass pass,
+        OwnerIo& io,
+        proto::BindGeneration conf_gen
+    );
+    [[nodiscard]] Closed close_addons_(Rung::Pass pass, OwnerIo& io);
+    [[nodiscard]] Closed close_pieces_(Rung::Pass pass, OwnerIo& io);
+    [[nodiscard]] Closed close_load_(Rung::Pass pass, OwnerIo& io, proto::BindGeneration conf_gen);
+    [[nodiscard]] Closed close_manifest_(
+        Rung::Pass pass,
+        OwnerIo& io,
+        proto::BindGeneration conf_gen
+    );
+    [[nodiscard]] Closed close_walk_(Rung::Pass pass, OwnerIo& io, proto::BindGeneration conf_gen);
 
     const RungEdges edges_;
-    OwnerTally& tally_;
     std::optional<AddonSend> addons_{};
     std::optional<AddonSend> addons_after_{};
     std::optional<SaveStateHold> ss_hold_{};

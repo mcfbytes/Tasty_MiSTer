@@ -6,8 +6,8 @@
 #include "app/file_tx_level.h"
 #include "app/link_tx_channel.h"
 #include "app/rung_edges.h"
+#include "app/rung_host.h"
 #include "cores/file_tx.h"
-#include "cores/ladder_host.h"
 #include "cores/wire_chunk.h"
 #include "infra/prelude.h"
 
@@ -28,7 +28,7 @@ public:
         const FileTxLevelCell& level
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual Pass step(const RungEdges& edges, cores::ILadderHost& owner) = 0;
+    [[nodiscard]] virtual Pass step(const RungEdges& edges, IRungHost& owner) = 0;
 
 protected:
     Rung() = default;

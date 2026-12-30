@@ -82,7 +82,6 @@ inline bool is_ini_direction(svc::JoyMask mask) noexcept {
 template <class MenuSink>
 void JoyMenuChords::publish_joy_menu(
     const svc::input::DeviceReport& r,
-    svc::DeviceSlot slot,
     KeyFocus focus,
     bool suppressed,
     svc::JoyMask& prev_menu,
@@ -95,8 +94,6 @@ void JoyMenuChords::publish_joy_menu(
     const svc::JoyMask now = swapped ? confirm_swapped(r.menu_buttons) : r.menu_buttons;
     const svc::JoyMask prev = swapped ? confirm_swapped(prev_menu) : prev_menu;
     prev_menu = r.menu_buttons;
-    if (launcher_keys_)
-        launcher_keys_->pad(slot, r.menu_buttons);
 
     if (suppressed || !osd_visible) {
         osdbtn_ = {};

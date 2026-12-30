@@ -8,7 +8,7 @@ void VideoPump::service_cec() {
 
     if (ini_.cec.enabled && !load_.pending)
         ensure_edid_read();
-    const svc::video::HdmiLink& link = video_->hdmi();
+    const svc::video::HdmiLink& link = video_.hdmi();
     CecPump::Inputs in{.knobs = ini_.cec};
     if (seat_.attached())
         in.io = seat_.io();
@@ -19,7 +19,7 @@ void VideoPump::service_cec() {
     in.menu_present = menu_present_;
     in.blanked = idle_.blanked();
     in.hdmi_off_enabled = idle_.enabled();
-    cec_.serve(in);
+    cec_.serve(in, cec_remote_);
 }
 
 }

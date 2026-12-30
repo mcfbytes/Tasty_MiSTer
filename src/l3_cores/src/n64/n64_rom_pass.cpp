@@ -116,9 +116,13 @@ Ex<bool> RomPass::finish(LoadFacts& slab, infra::OptRef<ICoreWindow> window) {
             fresh = sample.value;
     }
     slab.saves = slab.save_plan(fresh);
+    return true;
+}
+
+void RomPass::landed() noexcept {
+    TASTY_SEAT_BODY(RomPass);
     if (!rom_path_.empty())
         (void)memo_.last_boot.assign(rom_path_.view());
-    return true;
 }
 
 void RomPass::apply_patches_(const LoadFacts& slab, infra::OptRef<ICoreWindow> window) noexcept {

@@ -11,6 +11,7 @@
 #include "svc/blank_save.h"
 #include "cores/repulse_rule.h"
 #include "cores/boot_asset.h"
+#include "cores/card_row.h"
 #include "cores/config_codec.h"
 #include "cores/core_init_step.h"
 #include "cores/core_window_decl.h"
@@ -101,6 +102,8 @@ enum class CoreKind : std::uint8_t {
     Msx,
     MacPlus,
     MacQuadra800,
+    Pcfx,
+    MacLbTwo,
     Count,
 };
 
@@ -132,6 +135,7 @@ struct CoreProfile {
     TASTY_SEAT_EXEMPT(const_shared);
     CoreKind kind;
     std::string_view name;
+    std::string_view alias{};
     std::string_view rbf;
 
     std::span<const LinkDecoderDecl> services;
@@ -219,6 +223,8 @@ struct CoreProfile {
     std::optional<ShareRow> share{};
 
     std::span<const IoIndex> savestate_media{};
+
+    std::span<const CardRow> card_rows{};
 };
 
 [[nodiscard]] constexpr StartMount start_mount_of(const CoreProfile& p, IoIndex index) {

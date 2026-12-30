@@ -31,7 +31,7 @@ class UiWriteLane;
 
 namespace mister::app {
 
-class VideoWire;
+class VideoStager;
 
 class AudioPump {
     TASTY_SEAT_RESIDENT(Ui);
@@ -40,25 +40,20 @@ public:
     using CoreVolume = svc::CoreVolume;
     using FilterEnable = svc::AfilterEnable;
 
-    AudioPump(
-        const svc::Vfs& vfs,
-        VideoWire& wire,
-        infra::OptRef<app::recents::UiWriteLane> writes
-    ) noexcept
+    AudioPump(const svc::Vfs& vfs, infra::OptRef<app::recents::UiWriteLane> writes) noexcept
         : vfs_(vfs),
-          wire_(wire),
           writes_(writes) {}
 
-    void set_mute(bool on) noexcept;
-    void set_attenuation(proto::Attenuation a) noexcept;
-    void nudge(proto::VolumeStep step) noexcept;
-    void toggle_mute() noexcept;
+    void set_mute(bool on, VideoStager& wire) noexcept;
+    void set_attenuation(proto::Attenuation a, VideoStager& wire) noexcept;
+    void nudge(proto::VolumeStep step, VideoStager& wire) noexcept;
+    void toggle_mute(VideoStager& wire) noexcept;
 
     [[nodiscard]] bool master_acted() const noexcept { return master_acted_; }
 
     [[nodiscard]] bool take_master_act() noexcept { return std::exchange(master_acted_, false); }
 
-    void step_core_volume(proto::VolumeStep step) noexcept;
+    void step_core_volume(proto::VolumeStep step, VideoStager& wire) noexcept;
 
     [[nodiscard]] svc::AfilterEnable filter_enable() const noexcept {
         return model_.filter_enable();
@@ -70,10 +65,10 @@ public:
 
     [[nodiscard]] std::string_view filter_name() const noexcept { return filter_name_; }
 
-    void set_filter_enabled(bool on) noexcept;
-    void set_filter(std::string_view name) noexcept;
+    void set_filter_enabled(bool on, VideoStager& wire) noexcept;
+    void set_filter(std::string_view name, VideoStager& wire) noexcept;
 
-    void step_filter(svc::FileStep step);
+    void step_filter(svc::FileStep step, VideoStager& wire);
 
     [[nodiscard]] std::string filter_picker_start() const;
 
@@ -91,16 +86,18 @@ public:
 
     void tick(os::RawMonotonicClock::time_point now) noexcept;
 
+    [[nodiscard]] const svc::AudioService& model() const noexcept { return model_; }
+
     [[nodiscard]] svc::AudioService& model() noexcept { return model_; }
 
 private:
     void note_change_() noexcept { save_owed_ = true; }
 
-    void finish_master_act_() noexcept;
+    void finish_master_act_(VideoStager& wire) noexcept;
 
-    void stage_volume_() noexcept;
+    void stage_volume_(VideoStager& wire) noexcept;
 
-    void stage_filter_push_() noexcept;
+    void stage_filter_push_(VideoStager& wire) noexcept;
 
     void reload_filter_file_(bool enabled) noexcept;
 
@@ -114,7 +111,6 @@ private:
     ) const;
 
     const svc::Vfs& vfs_;
-    VideoWire& wire_;
     infra::OptRef<app::recents::UiWriteLane> writes_;
     svc::AfilterParser parser_{};
     svc::AudioService model_{svc::AudioService::create()};

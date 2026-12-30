@@ -56,7 +56,7 @@ public:
     };
 
     explicit LwPadEndpoint(const Wiring& w) noexcept
-        : GrantEndpoint<PadGrant, PadRoute, seat_owner::Input>(w.grant, w.lease),
+        : GrantEndpoint<PadGrant, PadRoute, seat_owner::Input>(w.grant, w.lease, w.route),
           w_(w) {}
 
     [[nodiscard]] bool emit(svc::PlayerIndex player, proto::PadMasks masks) noexcept override;
@@ -96,7 +96,6 @@ private:
         std::is_same_v<PadLeaseCell, Base::LeaseCell>,
         "the route's lease cell is the base's lease cell"
     );
-    void publish_hook_(const PadRoute& r) noexcept override;
     void prepare_hook_(const PadGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const PadGrant& g) noexcept override;
     void bind_hook_(const PadGrant& g) noexcept override;
@@ -110,7 +109,7 @@ private:
 
     void store_() noexcept;
 
-    void set_level_(svc::PlayerIndex player, svc::JoyMask composed) noexcept;
+    void set_level_(svc::PlayerIndex player, svc::JoyMask composed, bool new_dir) noexcept;
 
     void store_stick_(svc::PlayerIndex port, proto::StickSide side, proto::StickPos pos) noexcept;
     [[nodiscard]] Port& port_() noexcept;
@@ -139,6 +138,8 @@ private:
     infra::
         IndexedArray<std::optional<proto::SpinnerDelta>, proto::link::kPadPorts, svc::PlayerIndex>
             spins_{};
+
+    infra::IndexedArray<svc::JoyMask, proto::link::kPadPorts, svc::PlayerIndex> live_{};
 
     infra::IndexedArray<infra::Tally, proto::link::PadLevels::kCount, proto::link::PadLevels::Slot>
         seen_{};

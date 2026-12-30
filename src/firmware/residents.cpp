@@ -11,8 +11,6 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "os/host_probe.h"
-#include "svc/config.h"
-#include "svc/config_snapshot.h"
 
 namespace mister::fw {
 
@@ -25,9 +23,10 @@ Residents::Residents(
     app::IStopSignal& stop,
     SessionMode& mode
 ) noexcept
-    : front{mode.front(plat, g)},
+    : front{mode.front(plat, g, infra::opt_ref_of(w.mode.get()))},
       device{plat, stop, front->device_front(), g, w},
-      face{front->face(plat, device)},
+      latched_seats{front->seats(plat, device)},
+      face{front->face(plat, device, latched_seats ? latched_seats->hd_seat() : HdSeat::Absent)},
       face_parts{face->parts()},
       shots{app::ScreenshotPump::Wiring{
           .queue = device.shots(),
@@ -81,7 +80,7 @@ DiagSampler::Sources Residents::sources_(const BootParts& plat) noexcept {
         .device = d,
         .video_stats = p.cells.video.stats,
         .video_geometry = p.cells.video.geometry,
-        .video_wire = p.wires.video.wire(),
+        .video_wire = p.cells.video_wire,
         .prelude_stats = p.cells.video.prelude,
         .ui_pages = f.ui_pages,
         .hd = f.hd,
@@ -98,23 +97,14 @@ void Residents::open(const BootParts& plat) noexcept {
 
     face->open();
     device.open_wires(plat);
-    face->route_pages_to(router);
-    face->lend_to_api(shots, replay.status());
-    front->open_seat_fds(device);
+    if (latched_seats)
+        latched_seats->open(device.verdict());
 }
 
 void Residents::seat(const BootParts& plat) noexcept {
     diag_sampler.set_screenshot_dir(std::string{plat.vfs.root_path()} + "/screenshots");
     device.nic().build_bridge();
     device.seat_boot_cookie(plat);
-}
-
-void Residents::latch(const svc::ConfigSnapshot& boot) noexcept {
-
-    device.latch_input();
-
-    front->latch(device);
-    face->latch(boot);
 }
 
 std::optional<ProcessMain> Residents::make_process_main(
@@ -170,6 +160,7 @@ std::optional<UiMain> Residents::make_ui_main(
             .mt32 = face_parts.mt32,
             .cd_notices = face_parts.cd_notices,
             .ui_round = face_parts.ui_round,
+            .config_follower = face_parts.config_follower,
             .menu_keys = infra::OptRef<app::input::MenuKeyInbox>{device.menu_keys()},
             .link_rx = device.ui_rx(),
             .save_states = face_parts.save_states,

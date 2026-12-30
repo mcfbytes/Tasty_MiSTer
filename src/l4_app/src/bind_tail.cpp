@@ -55,7 +55,7 @@ std::array<std::string_view, SessionBindings::kIdentityFields> bind_identity_fie
     return f;
 }
 
-bool BindTail::identity(const proto::ConfStr& conf) {
+bool BindTail::identity(const proto::ConfStr& conf, OwnerIo& io) {
     TASTY_SEAT_BODY(BindTail);
     const std::array<std::string_view, SessionBindings::kIdentityFields> f = bind_identity_fields(
         conf
@@ -66,14 +66,13 @@ bool BindTail::identity(const proto::ConfStr& conf) {
         if (i + 1 != f.size())
             blob.push_back('\0');
     }
-    const auto id = inbox_.intern(infra::text_bytes<const std::uint8_t>(blob));
+    const auto id = io.inbox.intern(infra::text_bytes<const std::uint8_t>(blob));
     if (!id) {
-        tally_.identity_intern_refusals.add();
+        io.tally.identity_intern_refusals.add();
         return false;
     }
     return push_gating(
-        inbox_,
-        tally_,
+        io,
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::BindIdentity{
             .blob = *id,
@@ -84,12 +83,11 @@ bool BindTail::identity(const proto::ConfStr& conf) {
     );
 }
 
-void BindTail::joy(const proto::ConfStr& conf) noexcept {
+void BindTail::joy(const proto::ConfStr& conf, OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(BindTail);
 
     (void)push_gating(
-        inbox_,
-        tally_,
+        io,
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::BindJoy{
             .suppress_analog_followup = cores::profile_for(conf.name())
@@ -99,7 +97,7 @@ void BindTail::joy(const proto::ConfStr& conf) noexcept {
     );
 }
 
-void BindTail::facts(const MraFacts& facts) noexcept {
+void BindTail::facts(const MraFacts& facts, OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(BindTail);
     proto::LinkOp::BindFacts op{
         .is_arcade = facts.is_arcade,
@@ -109,12 +107,12 @@ void BindTail::facts(const MraFacts& facts) noexcept {
     };
     if (!facts.setname.empty()) {
         const auto setname = infra::text_bytes<const std::uint8_t>(facts.setname.view());
-        const auto id = inbox_.intern(setname);
+        const auto id = io.inbox.intern(setname);
         if (id)
             op.setname = *id;
     }
 
-    (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
+    (void)push_gating(io, sleeper_, infra::make<proto::LinkOp>(op));
 }
 
 bool BindTail::usb_serial_present() noexcept {
@@ -136,7 +134,7 @@ BindTail::UartCaps BindTail::UartCaps::of(const proto::ConfStr* conf) noexcept {
     return out;
 }
 
-UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* conf) {
+UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* conf, OwnerIo& io) {
     TASTY_SEAT_BODY(BindTail);
     UartBinding::Inputs in{};
     in.usb_ser = usb_serial_present();
@@ -160,27 +158,26 @@ UartBinding BindTail::uart(std::string_view core_name, const proto::ConfStr* con
     const UartBinding binding = UartBinding::decode(in);
     proto::LinkOp::BindUart op{};
     if (!binding.is_inert()) {
-        if (const auto id = inbox_.intern(binding.image())) {
+        if (const auto id = io.inbox.intern(binding.image())) {
             op.binding = *id;
         } else {
-            tally_.uart_intern_refusals.add();
+            io.tally.uart_intern_refusals.add();
         }
     }
 
-    (void)push_gating(inbox_, tally_, sleeper_, infra::make<proto::LinkOp>(op));
+    (void)push_gating(io, sleeper_, infra::make<proto::LinkOp>(op));
     return binding;
 }
 
-bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply apply) {
+bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply apply, OwnerIo& io) {
     TASTY_SEAT_BODY(BindTail);
-    const auto id = inbox_.intern(binding.image());
+    const auto id = io.inbox.intern(binding.image());
     if (!id) {
-        tally_.uart_intern_refusals.add();
+        io.tally.uart_intern_refusals.add();
         return false;
     }
     if (!push_gating(
-            inbox_,
-            tally_,
+            io,
             sleeper_,
             infra::make<proto::LinkOp>(proto::LinkOp::BindUart{.binding = *id})
         ))
@@ -188,8 +185,7 @@ bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply appl
     if (apply == UiRequest::UartApply::PicksOnly)
         return true;
     return push_gating(
-        inbox_,
-        tally_,
+        io,
         sleeper_,
         infra::make<proto::LinkOp>(
             proto::LinkOp::ApplyUart{.teardown = apply == UiRequest::UartApply::Restart}
@@ -197,11 +193,10 @@ bool BindTail::rebind_uart(const UartBinding& binding, UiRequest::UartApply appl
     );
 }
 
-bool BindTail::release_start_hold() {
+bool BindTail::release_start_hold(OwnerIo& io) {
     TASTY_SEAT_BODY(BindTail);
     return push_gating(
-        inbox_,
-        tally_,
+        io,
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::WriteStatus{
             .field = proto::kResetField,
@@ -210,11 +205,10 @@ bool BindTail::release_start_hold() {
     );
 }
 
-bool BindTail::front_end_pal(bool pal) {
+bool BindTail::front_end_pal(bool pal, OwnerIo& io) {
     TASTY_SEAT_BODY(BindTail);
     return push_gating(
-        inbox_,
-        tally_,
+        io,
         sleeper_,
         infra::make<proto::LinkOp>(proto::LinkOp::WriteStatus{
             .field = kFrontEndPalField,

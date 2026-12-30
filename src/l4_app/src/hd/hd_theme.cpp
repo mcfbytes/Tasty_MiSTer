@@ -12,7 +12,9 @@
 #include <limits>
 #include <span>
 
+#include "infra/fnv1a_32.h"
 #include "infra/percent.h"
+#include "infra/wrapping.h"
 
 namespace mister::app::hd {
 namespace {
@@ -641,20 +643,16 @@ HdTint hd_core_tint(const HdTheme& theme, std::string_view core) noexcept {
     constexpr double kHueStep = kHueStepDegrees * kPi / kHalfTurnDegrees;
     constexpr double kDarker = 0.08;
 
-    constexpr std::uint32_t kFnvBasis = 2166136261u;
-    constexpr std::uint32_t kFnvPrime = 16777619u;
     constexpr std::uint32_t kMixMulA = 0x85ebca6bu;
     constexpr std::uint32_t kMixMulB = 0xc2b2ae35u;
     constexpr unsigned kMixShiftA = 16;
     constexpr unsigned kMixShiftB = 13;
     constexpr unsigned kSlotShift = 8;
-    std::uint32_t h = kFnvBasis;
-    for (const char c : core)
-        h = (h ^ static_cast<std::uint8_t>(c)) * kFnvPrime;
+    std::uint32_t h = infra::fnv1a_32(core);
     h ^= h >> kMixShiftA;
-    h *= kMixMulA;
+    h = infra::wrapping_mul(h, kMixMulA);
     h ^= h >> kMixShiftB;
-    h *= kMixMulB;
+    h = infra::wrapping_mul(h, kMixMulB);
     h ^= h >> kMixShiftA;
     const std::uint32_t slot = (h >> kSlotShift) % (2 * kHues);
     const Lch a = to_lch(theme.accent);

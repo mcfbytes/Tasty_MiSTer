@@ -63,7 +63,8 @@ void ApiHost::serve() noexcept {
     for (std::unique_ptr<ApiClient>& slot : clients_) {
         if (!slot)
             continue;
-        ApiClient& client = *slot;
+        std::unique_ptr<ApiClient> held = std::move(slot);
+        ApiClient& client = *held;
 
         client.dirty = client.dirty.united(changed.intersection(client.topics));
         run_lines_(client, now);
@@ -73,11 +74,13 @@ void ApiHost::serve() noexcept {
         client.flush(now);
         if (client.finished()) {
             epoll_.remove(client.fd().get());
-            slot.reset();
-        } else if (const auto want = client.new_interest()) {
+            continue;
+        }
+        if (const auto want = client.new_interest()) {
             if (!epoll_.set_interest(client.fd().get(), *want))
                 client.hang_up();
         }
+        slot = std::move(held);
     }
 }
 
@@ -100,18 +103,18 @@ infra::ParkTimeout ApiHost::park_ms() const noexcept {
     return ticks || accept_rest_ ? kTick : infra::kForever;
 }
 
-infra::OptRef<ApiClient> ApiHost::client_of_(ClientKey key) noexcept {
-    for (const std::unique_ptr<ApiClient>& c : clients_)
-        if (c && c->key() == key)
-            return infra::OptRef<ApiClient>{*c};
-    return std::nullopt;
+infra::OptRef<ApiHost::Place> ApiHost::place_of_(ClientKey key) noexcept {
+    for (Place& place : clients_)
+        if (place && place->key() == key)
+            return infra::OptRef<Place>{place};
+    return {};
 }
 
-infra::OptRef<ApiClient> ApiHost::client_of_(const os::EpollSet::Event& ready) noexcept {
-    for (const std::unique_ptr<ApiClient>& c : clients_)
-        if (c && c->fd().get() == ready.fd())
-            return infra::OptRef<ApiClient>{*c};
-    return std::nullopt;
+infra::OptRef<ApiHost::Place> ApiHost::place_of_(const os::EpollSet::Event& ready) noexcept {
+    for (Place& place : clients_)
+        if (place && place->fd().get() == ready.fd())
+            return infra::OptRef<Place>{place};
+    return {};
 }
 
 void ApiHost::take_ready_(Instant now) noexcept {
@@ -123,16 +126,18 @@ void ApiHost::take_ready_(Instant now) noexcept {
             accept_(now);
             continue;
         }
-        const infra::OptRef<ApiClient> client = client_of_(ev);
-        if (!client)
+        const infra::OptRef<Place> place = place_of_(ev);
+        if (!place)
             continue;
+        std::unique_ptr<ApiClient> client = std::move(*place);
 
         if (ev.readable() && client->reading())
             client->read();
-        if (!ev.failed())
-            continue;
-        run_lines_(*client, now);
-        client->hang_up();
+        if (ev.failed()) {
+            run_lines_(*client, now);
+            client->hang_up();
+        }
+        *place = std::move(client);
     }
 }
 
@@ -171,15 +176,17 @@ void ApiHost::accept_(Instant now) noexcept {
 
 void ApiHost::reap_acts_() noexcept {
     while (ApiChannel::Loan act = acts_.reap()) {
-        const infra::OptRef<ApiClient> client = client_of_(act->client);
-        if (!client)
+        const infra::OptRef<Place> place = place_of_(act->client);
+        if (!place)
             continue;
+        std::unique_ptr<ApiClient> client = std::move(*place);
         client->act_ended();
         answer_(
             *client,
             act->id,
             act.completed() ? act->answer : ApiAnswer::refused(Errc::seat_absent)
         );
+        *place = std::move(client);
     }
 }
 

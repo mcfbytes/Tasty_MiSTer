@@ -167,7 +167,8 @@ inline constexpr CoreProfile kPceCd{
     .host =
         {.cue_browse_dir = "TGFX16-CD",
          .image_rows_no_zip = true,
-         .cheats = {.cd_dir_suffix = "CD", .cd_asset_layout = true, .reset_on_remount = true}},
+         .cheats = {.cd_dir_suffix = "CD", .cd_asset_layout = true, .reset_on_remount = true},
+         .game_file_row = IoIndex{0}},
 
     .grants = {Grant::Lamp, Grant::Discs},
 };

@@ -12,13 +12,10 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "launcher_block.h"
 #include "os/process_title.h"
 #include "session_mode.h"
 
 namespace mister::fw {
-
-struct MenuWires;
 
 class MenuMode final : public SessionMode {
     TASTY_SEAT_EXEMPT(boot);
@@ -29,7 +26,11 @@ public:
     MenuMode& operator=(const MenuMode&) = delete;
 
     [[nodiscard]] std::unique_ptr<Wires> wires(const BootParts& plat, Ground& ground) override;
-    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat, Ground& ground) override;
+    [[nodiscard]] std::unique_ptr<Front> front(
+        const BootParts& plat,
+        Ground& ground,
+        infra::OptRef<Wires> slice
+    ) override;
     [[nodiscard]] std::unique_ptr<Tail> tail(
         const BootParts& plat,
         DeviceBlock& device,
@@ -53,51 +54,21 @@ public:
 
     [[nodiscard]] Exit prepare() override { return {}; }
 
-    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) override;
+    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) const override;
 
     [[nodiscard]] StopSet stop_signals() const noexcept override;
-    void storage_ready(svc::Vfs& vfs) override;
-    [[nodiscard]] Ex<void> before_boot(app::SessionOwner& owner) override;
+    void storage_ready(svc::Vfs& vfs) const override;
+    [[nodiscard]] Ex<void> before_boot(app::SessionOwner& owner) const override;
     [[nodiscard]] infra::OptRef<const std::string> boot_handoff(
         const app::SessionOwner& owner
     ) const noexcept override;
 
-    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override;
+    [[nodiscard]] ExitCode exit_status(
+        const Ex<void>& ran,
+        FatalPath fatal
+    ) const noexcept override;
 
 private:
-    class Launcher final : public Front {
-        TASTY_SEAT_EXEMPT(boot);
-
-    public:
-        Launcher(
-            const BootParts& plat,
-            infra::OptRef<os::ProcessTitle> title,
-            Ground& ground,
-            MenuWires& wires
-        );
-
-        [[nodiscard]] DeviceBlock::Parts::Frontend device_front() noexcept override;
-        [[nodiscard]] infra::OptRef<app::launcher::ScanoutRelay> scanout() noexcept override;
-        [[nodiscard]] std::unique_ptr<Face> face(
-            const BootParts& plat,
-            DeviceBlock& device
-        ) override;
-
-    private:
-        void on_open_seat_fds(DeviceBlock& device) noexcept override;
-        void on_latch(DeviceBlock& device) noexcept override;
-        [[nodiscard]] std::optional<app::launcher::LauncherMain> on_make_launcher_main(
-            const MainCx& cx
-        ) noexcept override;
-
-        LauncherBlock launcher_;
-        infra::OptRef<os::ProcessTitle> title_;
-        bool composed_;
-        MenuWires& wires_;
-
-        bool launcher_latched_ = false;
-    };
-
     class StderrVoice final : public Voice {
         TASTY_SEAT_EXEMPT(boot);
 
@@ -123,9 +94,8 @@ private:
     };
 
     StderrVoice voice_{};
-    Ex<os::ProcessTitle> title_;
 
-    infra::OptRef<MenuWires> mode_wires_{};
+    std::optional<os::ProcessTitle> title_;
 
     app::BootArgs boot_args_{};
 };

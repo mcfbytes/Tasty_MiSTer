@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstdio>
 
+#include "app/front_end_image.h"
+#include "app/owner_push.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
 
@@ -14,34 +16,42 @@ bool CoreSwitch::validate(const UiRequest::LoadCore& req) {
     return validate_load(vfs_, req);
 }
 
-bool CoreSwitch::on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag, Host& host) {
+bool CoreSwitch::belt_open(
+    const UiRequest::LoadCore& req,
+    CorrelationTag tag,
+    const Gate& gate,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
     const auto refuse = [&](Errc code) {
         tally_.load_core_refusals.add();
-        publish_refusal_(UiRequest::Kind::LoadCore, code, tag);
+        publish_refusal_(UiRequest::Kind::LoadCore, code, tag, io);
     };
 
     if (req.xml >= XmlKind::Mgl) {
         refuse(Errc::bad_format);
         return false;
     }
-    if (switch_standing_
-        || readiness_.recovering()
-        || reboot_.failed()
-        || reboot_.owed().has_value()) {
+    if (switch_standing_ || gate.recovering || gate.reboot_failed || gate.reboot_owed) {
         refuse(Errc::negotiation);
         return false;
     }
+    return true;
+}
 
-    const std::optional<HeldLoad> prior = std::exchange(held_load_, std::nullopt);
-    const Asked asked = ask(req, tag, host);
-    if (asked == Asked::Invalid) {
-        held_load_ = prior;
+bool CoreSwitch::settle_ask(
+    const UiRequest::LoadCore& req,
+    CorrelationTag tag,
+    Asked asked,
+    OwnerIo& io
+) noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+
+    if (asked == Asked::Invalid || asked == Asked::Refused)
         return false;
-    }
-    if (prior) {
+    if (const std::optional<HeldLoad> prior = std::exchange(held_load_, std::nullopt)) {
         tally_.loads_cancelled.add();
-        publish_refusal_(UiRequest::Kind::LoadCore, Errc::cancelled, prior->tag);
+        publish_refusal_(UiRequest::Kind::LoadCore, Errc::cancelled, prior->tag, io);
     }
 
     if (asked == Asked::NoRoom) {
@@ -52,40 +62,64 @@ bool CoreSwitch::on_load_core(const UiRequest::LoadCore& req, CorrelationTag tag
     return true;
 }
 
-bool CoreSwitch::teardown_fits(const Host& host) const noexcept {
+bool CoreSwitch::teardown_fits(
+    bool lane_drops,
+    const LinkTxChannel<SeatTag::Main>& inbox
+) const noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    return proto::kLinkTxCapacity - inbox_.ring().size()
-        >= kTeardownOps + (host.drop_pushes_op() ? 1u : 0u);
+    return proto::kLinkTxCapacity - inbox.ring().size() >= kTeardownOps + (lane_drops ? 1u : 0u);
 }
 
-bool CoreSwitch::retry_held_load(Host& host) {
+bool CoreSwitch::held_ready(
+    const Gate& gate,
+    const LinkTxChannel<SeatTag::Main>& inbox
+) const noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    if (!held_load_ || switch_standing_ || readiness_.recovering())
-        return false;
-    if (!teardown_fits(host))
-        return false;
-    const HeldLoad h = *held_load_;
-    held_load_.reset();
-    return on_load_core(h.req, h.tag, host);
+    return held_load_
+        && !switch_standing_
+        && !gate.recovering
+        && teardown_fits(gate.lane_drops, inbox);
 }
 
-CoreSwitch::Asked CoreSwitch::ask_or_refuse(
+void CoreSwitch::publish_no_room(CorrelationTag tag, OwnerIo& io) noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+    publish_refusal_(UiRequest::Kind::LoadCore, Errc::would_block, tag, io);
+}
+
+void CoreSwitch::pause_for_teardown() noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+    switch_programmed_ = false;
+
+    if (last_order_ && !switch_standing_) {
+        last_order_.reset();
+        tally_.orders_superseded.add();
+    }
+    pause_seats_(gen_, hal::PauseEdge::Ask);
+    receipt_.reset();
+    minted_ = proto::BindGeneration{};
+    lease_hold_.reset();
+}
+
+void CoreSwitch::tear_down(
     const UiRequest::LoadCore& req,
     CorrelationTag tag,
-    Host& host
-) {
+    const Gate& gate,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    const Asked asked = ask(req, tag, host);
-    if (asked == Asked::NoRoom)
-        publish_refusal_(UiRequest::Kind::LoadCore, Errc::would_block, tag);
-    return asked;
+    pending_ = req;
+    pending_tag_ = tag;
+
+    const bool replaces = !req.path.empty() && !gate.fabric_unconfigured;
+    order_teardown(replaces ? gate.picture : proto::LinkOp::TeardownPicture::Leave, io);
+    switch_standing_ = true;
 }
 
-bool CoreSwitch::push_last_order() noexcept {
+bool CoreSwitch::push_last_order(OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
     if (!last_order_)
         return true;
-    if (!inbox_.push(*last_order_))
+    if (!io.inbox.push(*last_order_))
         return false;
     last_order_.reset();
     switch_standing_ = false;
@@ -106,6 +140,21 @@ void CoreSwitch::resume_seats_() noexcept {
             s.latch->resume();
 }
 
+bool CoreSwitch::storage_paused() const noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+    for (const GrantedSeat& s : seats_)
+        if (s.granted() && s.pause_at == hal::PauseEdge::Receipt && !s.latch->asked().is_none())
+            return true;
+    return false;
+}
+
+void CoreSwitch::resume_storage() noexcept {
+    TASTY_SEAT_BODY(CoreSwitch);
+    for (const GrantedSeat& s : seats_)
+        if (s.granted() && s.pause_at == hal::PauseEdge::Receipt)
+            s.latch->resume();
+}
+
 bool CoreSwitch::seats_paused_(proto::BindGeneration gen) const noexcept {
     for (const GrantedSeat& s : seats_)
         if (s.granted() && !s.latch->paused_at(gen.pause_gen()))
@@ -120,9 +169,9 @@ bool CoreSwitch::mapping_owner_late_(proto::BindGeneration gen) const noexcept {
     return false;
 }
 
-bool CoreSwitch::program_owed() const noexcept {
+bool CoreSwitch::program_owed(bool recovering) const noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    return receipt_.has_value() && !readiness_.recovering() && seats_paused_(gen_);
+    return receipt_.has_value() && !recovering && seats_paused_(gen_);
 }
 
 bool CoreSwitch::receipt_owed() const noexcept {
@@ -146,70 +195,79 @@ unsigned CoreSwitch::take_park_acks() {
     return 1;
 }
 
-std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(Host& host) {
+std::optional<CoreSwitch::Barrier> CoreSwitch::try_program(
+    CoreBuilder& builder,
+    bool recovering,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(CoreSwitch);
-    if (!receipt_ || readiness_.recovering())
+    if (!receipt_ || recovering)
         return std::nullopt;
     const bool all = seats_paused_(gen_);
     if (!all && !pause_due_.expired(clock_))
         return std::nullopt;
 
     if (!all && mapping_owner_late_(gen_)) {
-        owner_tally_.crossed.pause_expiries.add();
+        io.tally.crossed.pause_expiries.add();
         receipt_.reset();
-        host.pause_wedged();
-        return std::nullopt;
+        return Barrier{.opened = Barrier::Opened::Wedged, .program = Programmed::NotNeeded};
     }
 
-    if (hold_on_lease_())
+    if (hold_on_lease_(builder, io))
         return std::nullopt;
 
-    std::optional<AllLeasesHome> home = builder_.leases_home(*receipt_);
+    std::optional<AllLeasesHome> home = builder.leases_home(*receipt_, infra::OptRef{io.lane});
     if (!home)
         return std::nullopt;
 
     if (!all)
-        owner_tally_.crossed.pause_expiries.add();
+        io.tally.crossed.pause_expiries.add();
     const Barrier::Opened opened = all ? Barrier::Opened::Acked : Barrier::Opened::Expired;
     const ParkReceipt r = std::move(*receipt_);
     receipt_.reset();
     (void)os::remove_file("/tmp/GAMEID");
 
     (void)os::remove_file("/tmp/CONFSTR");
-    const Programmed p = program_(r, std::move(*home), host);
-    pending_step_arg_ = step_arg(p);
+    const Ran ran = program_(r, std::move(*home), builder);
+    pending_step_arg_ = step_arg(ran.program);
 
-    if (p == Programmed::Ok) {
+    if (ran.program == Programmed::Ok)
         switch_programmed_ = true;
-        readiness_.clear_owed();
-    }
 
-    if (p == Programmed::Failed)
-        end(proto::LinkOp::ApplyCore{.loaded = pending_step_arg_.loaded, .gen = gen_});
-    return Barrier{.opened = opened, .program = p};
+    if (ran.program != Programmed::Ok)
+        programmer_.restore_scanout(after_black_());
+    if (ran.program == Programmed::Failed)
+        end(proto::LinkOp::ApplyCore{.loaded = pending_step_arg_.loaded, .gen = gen_}, io);
+    return Barrier{.opened = opened, .program = ran.program, .driven = ran.driven};
 }
 
-bool CoreSwitch::hold_on_lease_() noexcept {
+hal::AfterBlack CoreSwitch::after_black_() const noexcept {
+    const bool owed = !pending_.path.empty()
+        && !names_front_end_image(pending_.path.view(), pending_.xml);
+    return owed ? hal::AfterBlack::LoadFollows : hal::AfterBlack::Rest;
+}
 
-    if (builder_.lends().retire_all()) {
+bool CoreSwitch::hold_on_lease_(CoreBuilder& builder, OwnerIo& io) noexcept {
+
+    if (builder.lends().retire_all()) {
         lease_hold_.reset();
         return false;
     }
     if (!lease_hold_) {
         lease_hold_ = LeaseHold{.since = os::Deadline::in(clock_, kLeaseHoldWarnNs)};
-        builder_.count_lease_hold(false);
+        builder.count_lease_hold(false, infra::OptRef{io.lane});
         return true;
     }
     if (!lease_hold_->warned && lease_hold_->since.expired(clock_)) {
         lease_hold_->warned = true;
-        builder_.count_lease_hold(true);
+        builder.count_lease_hold(true, infra::OptRef{io.lane});
         std::fprintf(
             stderr,
             "mister: core switch %s held: an LW lease (T-IO's sector or SYS, T-UI's OSD, "
             "T-INPUT's pad) is still out; the FPGA is not programmed while it is\n",
             gen_.text().c_str()
         );
-        advise_switch_held_();
+        advise_switch_held_(io);
     }
     return true;
 }
@@ -223,35 +281,34 @@ Ex<hal::EntryVerdict> CoreSwitch::admit_(const UiRequest::LoadCore& req) {
     return programmer_.admit(*rel);
 }
 
-CoreSwitch::Programmed CoreSwitch::program_(
+CoreSwitch::Ran CoreSwitch::program_(
     const ParkReceipt& receipt,
     AllLeasesHome home,
-    Host& host
+    CoreBuilder& builder
 ) {
 
     if (pending_.path.empty())
-        return Programmed::NotNeeded;
+        return {.program = Programmed::NotNeeded};
 
     auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
     if (!rel) {
         tally_.last_program_error = rel.error();
         tally_.programs_failed.add();
-        return Programmed::Failed;
+        return {.program = Programmed::Failed};
     }
     tally_.programs_run.add();
     const Ex<void> took = programmer_.program(
         receipt,
         std::move(home),
         *rel,
-        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())},
+        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder.ocram())},
         pending_verdict_
     );
     if (!took) {
         tally_.last_program_error = took.error();
         tally_.programs_failed.add();
     }
-    host.programmed(took.has_value());
-    return took ? Programmed::Ok : Programmed::Failed;
+    return {.program = took ? Programmed::Ok : Programmed::Failed, .driven = true};
 }
 
 Ex<hal::RbfDigest> CoreSwitch::pending_image_digest() {
@@ -262,44 +319,42 @@ Ex<hal::RbfDigest> CoreSwitch::pending_image_digest() {
     return programmer_.image_digest(*rel);
 }
 
-CoreSwitch::Programmed CoreSwitch::program_at_boot(Host& host) {
+CoreSwitch::BootProgram CoreSwitch::program_at_boot(CoreBuilder& builder) {
     TASTY_SEAT_BODY(CoreSwitch);
     if (pending_.path.empty())
-        return Programmed::NotNeeded;
+        return {.program = Programmed::NotNeeded};
 
     auto verdict = admit_(pending_);
     if (!verdict) {
         tally_.last_program_error = verdict.error();
         tally_.programs_failed.add();
-        host.admission_refused();
-        return Programmed::Failed;
+        return {.program = Programmed::Failed, .refused = true};
     }
     pending_verdict_ = *verdict;
     auto rel = resolve_bitstream(vfs_, pending_.path.view(), pending_.xml);
     if (!rel) {
         tally_.last_program_error = rel.error();
         tally_.programs_failed.add();
-        return Programmed::Failed;
+        return {.program = Programmed::Failed};
     }
 
-    std::optional<AllLeasesHome> home = builder_.nothing_lent();
+    std::optional<AllLeasesHome> home = builder.nothing_lent();
     if (!home) {
         tally_.programs_failed.add();
-        return Programmed::Failed;
+        return {.program = Programmed::Failed};
     }
     tally_.programs_run.add();
     const Ex<void> took = programmer_.program_at_boot(
         std::move(*home),
         *rel,
-        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder_.ocram())},
+        infra::OptRef<IProgramGuard>{static_cast<IProgramGuard&>(builder.ocram())},
         pending_verdict_
     );
     if (!took) {
         tally_.last_program_error = took.error();
         tally_.programs_failed.add();
     }
-    host.programmed(took.has_value());
-    return took ? Programmed::Ok : Programmed::Failed;
+    return {.program = took ? Programmed::Ok : Programmed::Failed, .driven = true};
 }
 
 CoreSwitch::StepArg CoreSwitch::step_arg(Programmed p) const noexcept {
@@ -310,47 +365,58 @@ CoreSwitch::StepArg CoreSwitch::step_arg(Programmed p) const noexcept {
     return StepArg{.loaded = p == Programmed::Ok};
 }
 
-bool CoreSwitch::refuse_in_switch(UiRequest::Kind kind, CorrelationTag tag) noexcept {
+bool CoreSwitch::refuse_in_switch(
+    UiRequest::Kind kind,
+    CorrelationTag tag,
+    bool reboot_owed,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    if (reboot_.owed().has_value()) {
+    if (reboot_owed) {
 
-        owner_tally_.reboot_refusals.add();
-        publish_refusal_(kind, Errc::negotiation, tag);
+        io.tally.reboot_refusals.add();
+        publish_refusal_(kind, Errc::negotiation, tag, io);
         return true;
     }
     if (!switch_standing_)
         return false;
     tally_.switch_belt_refusals.add();
-    publish_refusal_(kind, Errc::negotiation, tag);
+    publish_refusal_(kind, Errc::negotiation, tag, io);
     return true;
 }
 
-void CoreSwitch::order_teardown() noexcept {
+void CoreSwitch::order_teardown(proto::LinkOp::TeardownPicture picture, OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
-    order_(proto::LinkOp::DropCore{});
-    (void)order_refusable_(
+    (void)push_dropping(io, proto::LinkOp::DropCore{});
+    (void)push_refusing(
+        io,
         proto::LinkOp::BindDecoders{.table = proto::LinkOp::DecoderTable::Census, .gen = gen_}
     );
-    order_(proto::LinkOp::HoldReset{});
+    (void)push_dropping(io, proto::LinkOp::HoldReset{.picture = picture});
 }
 
-void CoreSwitch::publish_refusal_(UiRequest::Kind which, Errc code, CorrelationTag tag) noexcept {
-    owner_events_.push(
+void CoreSwitch::publish_refusal_(
+    UiRequest::Kind which,
+    Errc code,
+    CorrelationTag tag,
+    OwnerIo& io
+) noexcept {
+    io.events.push(
         Event::RequestRefused{.which = which, .why = code},
         Event::Head{ERR_SITE(), {}, tag}
     );
 }
 
-void CoreSwitch::advise_switch_held_() noexcept {
-    owner_events_.push(
+void CoreSwitch::advise_switch_held_(OwnerIo& io) noexcept {
+    io.events.push(
         Event::SessionAdvisory{.why = Errc::busy},
         Event::Head{ERR_SITE(), {}, kUncaused}
     );
 }
 
-void CoreSwitch::advise_switch_failed_(Errc code) noexcept {
+void CoreSwitch::advise_switch_failed_(Errc code, OwnerIo& io) noexcept {
 
-    owner_events_.push(Event::SessionAdvisory{.why = code}, Event::Head{ERR_SITE(), {}, kUncaused});
+    io.events.push(Event::SessionAdvisory{.why = code}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
 }

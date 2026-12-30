@@ -100,22 +100,32 @@ auto MenuRendererPane::layout_() -> Layout {
     return out;
 }
 
-bool MenuRendererPane::do_shown(const StatusPaneParts& parts, RenItem item, PaneUnit) const {
+bool MenuRendererPane::do_shown(
+    const StatusPaneParts&,
+    RenItem item,
+    PaneUnit,
+    const PageView& at
+) const {
     if (item != RenItem::Failure)
         return true;
     const std::optional<app::hd::HdOsdStatus> none{};
-    const std::optional<app::hd::HdOsdStatus>& osd = parts.ctx().status_port
-        ? parts.ctx().status_port->osd_status()
+    const std::optional<app::hd::HdOsdStatus>& osd = at.ctx.status_port
+        ? at.ctx.status_port->osd_status()
         : none;
     return osd && osd->fail != app::hd::HdOsdStatus::Fail::None;
 }
 
-auto MenuRendererPane::do_line(const StatusPaneParts& parts, RenItem item, PaneUnit) const -> Line {
+auto MenuRendererPane::do_line(
+    const StatusPaneParts& parts,
+    RenItem item,
+    PaneUnit,
+    const PageView& at
+) const -> Line {
     const std::optional<app::hd::HdOsdStatus> none{};
-    const std::optional<app::hd::HdOsdStatus>& held = parts.ctx().status_port
-        ? parts.ctx().status_port->osd_status()
+    const std::optional<app::hd::HdOsdStatus>& held = at.ctx.status_port
+        ? at.ctx.status_port->osd_status()
         : none;
-    const std::string waiting = parts.unanswered(parts.port_wired());
+    const std::string waiting = parts.unanswered(parts.port_wired(at), at);
     const auto reported = [&](std::string_view label, auto&& say) {
         return Line{.label = std::string{label}, .value = held ? say(*held) : waiting};
     };

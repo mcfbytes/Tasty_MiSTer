@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <string_view>
 
 #include "cores/load_choice.h"
@@ -22,6 +23,8 @@ struct LoadAsk {
 
     LoadChoice choice{};
     bool picked_only = false;
+
+    std::optional<proto::FileSize> sdram_limit{};
 };
 
 }

@@ -9,7 +9,7 @@ DeviceWires::DeviceWires(const BootParts& plat, Ground& g) noexcept
     : io_doorbells_(open_io_doorbells_(g.verdict)),
       main_doorbells_(open_main_doorbells_(g.verdict)),
       disk_relays_{g.wakes.io_wake, g.clock},
-      input_rx_{g.wakes.input_ctrl},
+      input_rx_{g.wakes.input_wake},
       switch_park_{g.wakes.main_wake},
       main_rx_{g.wakes.main_wake},
       owner_cells_{g.wakes.main_wake},

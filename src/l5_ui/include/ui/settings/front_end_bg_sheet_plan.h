@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -11,7 +10,9 @@
 #include "app/hd/hd_osd_ask.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/settings/front_end_bg_door.h"
 #include "ui/types.h"
 
@@ -19,46 +20,48 @@ namespace mister::ui {
 
 struct HdPlanInputs;
 
-class FrontEndBgSheetPlan final : public IHdPlan {
+struct FrontEndBgSheetState final : public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit FrontEndBgSheetPlan(const HdPlanInputs& in);
-    FrontEndBgSheetPlan(const FrontEndBgSheetPlan&) = delete;
-    FrontEndBgSheetPlan& operator=(const FrontEndBgSheetPlan&) = delete;
+    FrontEndBgSheetState() = default;
+    FrontEndBgSheetState(const FrontEndBgSheetState&) = delete;
+    FrontEndBgSheetState& operator=(const FrontEndBgSheetState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    Footnote footnote(const IRow& focused) const override;
-    std::optional<RowKey> preferred_focus() const noexcept override;
-    infra::Tally refusals() const noexcept override;
-
-private:
-    class ModeRow final : public IRow {
+    class ModeRow final : public IStateRow<FrontEndBgSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        ModeRow(FrontEndBgSheetPlan& plan, app::hd::FrontEndBg mode) noexcept
-            : plan_(plan),
-              mode_(mode) {}
+        explicit ModeRow(app::hd::FrontEndBg mode) noexcept : mode_(mode) {}
 
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const FrontEndBgSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(FrontEndBgSheetState&, const RowCx& cx) override;
 
     private:
-        FrontEndBgSheetPlan& plan_;
         app::hd::FrontEndBg mode_;
     };
 
     [[nodiscard]] static RowKey key_of_(app::hd::FrontEndBg mode) noexcept;
-    [[nodiscard]] bool offered_() const noexcept;
-
-    FrontEndBgDoor door_;
+    [[nodiscard]] bool offered_(const PageView& at) const noexcept;
+    FrontEndBgDoor door_{};
     infra::Tally refusals_{};
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+};
+
+class FrontEndBgSheetPlan final : public HdRowPlan<FrontEndBgSheetState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit FrontEndBgSheetPlan(const HdPlanInputs& in);
+    FrontEndBgSheetPlan(const FrontEndBgSheetPlan&) = delete;
+    FrontEndBgSheetPlan& operator=(const FrontEndBgSheetPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    std::optional<RowKey> preferred_focus(const PageView& at) const noexcept override;
+    infra::Tally refusals() const noexcept override;
 };
 
 }

@@ -27,6 +27,7 @@
 #include "os/process_title.h"
 #include "process_standup.h"
 #include "report.h"
+#include "svc/asset_name.h"
 #include "svc/vfs.h"
 #include "tasty_owner_lock.h"
 #include "tasty_paths.h"
@@ -34,6 +35,7 @@
 #include "tasty_preflight.h"
 #include "tasty_record.h"
 #include "tasty_say.h"
+#include "tasty_sentences.h"
 #include "tasty_writeback.h"
 
 namespace mister::fw {
@@ -182,10 +184,16 @@ ReplayMode::Exit ReplayMode::prepare() {
             return as_exit(mister::fw::refused());
         }
         if (args_.rom.empty() || !os::path_readable(args_.rom.c_str())) {
-            char buf[app::kPathMax + 32];
-            tasty_say(
-                tasty_render(buf, "tasty: missing rom {}", std::string_view{args_.rom.c_str()})
-            );
+            const std::string_view rom{args_.rom.c_str()};
+
+            if (svc::asset_name::zip_split(rom).zipped
+                && vfs
+                && vfs->probe().content_file_exists(rom)) {
+                say_rom_zipped(rom);
+            } else {
+                char buf[app::kPathMax + 32];
+                tasty_say(tasty_render(buf, "tasty: missing rom {}", rom));
+            }
             return as_exit(mister::fw::refused());
         }
     }
@@ -216,7 +224,7 @@ ReplayMode::Exit ReplayMode::prepare() {
     return {};
 }
 
-ExitCode ReplayMode::refused(const Error& e, Refusal r) {
+ExitCode ReplayMode::refused(const Error& e, Refusal r) const {
     report(r.what, e);
     return ExitCode::Refused;
 }
@@ -267,7 +275,7 @@ void ReplayMode::QuietVoice::wedged(std::string_view line) const noexcept {
     HomeLane::launch();
 }
 
-ExitCode ReplayMode::exit_status(const Ex<void>& ran) const noexcept {
+ExitCode ReplayMode::exit_status(const Ex<void>& ran, FatalPath) const noexcept {
 
     const RunExit recorded = run_exit_.sample().value;
     if (failed(recorded))
@@ -275,13 +283,18 @@ ExitCode ReplayMode::exit_status(const Ex<void>& ran) const noexcept {
     return ran ? ExitCode::Done : ExitCode::Refused;
 }
 
-std::unique_ptr<SessionMode::Front> ReplayMode::front(const BootParts&, Ground&) {
+std::unique_ptr<SessionMode::Front> ReplayMode::front(
+    const BootParts&,
+    Ground&,
+    infra::OptRef<Wires>
+) {
     return std::make_unique<NoFront>(replay_policy(args_));
 }
 
 std::unique_ptr<SessionMode::Face> ReplayMode::NoFront::face(
     const BootParts&,
-    DeviceBlock& device
+    DeviceBlock& device,
+    HdSeat
 ) {
     return std::make_unique<Sink>(device);
 }
@@ -292,7 +305,7 @@ std::unique_ptr<SessionMode::Tail> ReplayMode::tail(
     ReplayBlock& replay,
     RecorderBlock& rec
 ) {
-    return std::make_unique<Owner>(plat, device, replay, rec, run_exit_, args_, run_, status_);
+    return std::make_unique<Owner>(plat, device, replay, rec, run_exit_, args_, run_, rt_.paths);
 }
 
 ReplayMode::Owner::Owner(
@@ -303,9 +316,10 @@ ReplayMode::Owner::Owner(
     RunExitCell& run_exit,
     const TastyArgs& args,
     const TastySession::Run& run,
-    TastyStatusFile& status
+    const TastyPaths& paths
 )
     : feeder_{replay.replay_feeder_},
+      status_{paths},
       session_{
           {.video = infra::OptRef{device.video_pump()},
            .output = infra::OptRef<const app::IOutputGeometry>{device.output_geometry()},
@@ -321,7 +335,7 @@ ReplayMode::Owner::Owner(
            .vfs = plat.vfs,
            .stop = ProcessStandup::stop_latch(),
            .run_exit = run_exit,
-           .status = status,
+           .status = status_,
            .video_fb = framebuffer_region(plat.regions),
            .aperture_node = plat.aperture_node,
            .fb_node = plat.video.fb_device,

@@ -57,6 +57,7 @@ Ex<void> UiWriteLane::arm(
     sh.sink = sink;
     sh.live = true;
 
+    marks_.sent();
     chan_.send(std::move(loan));
     return {};
 }
@@ -163,39 +164,45 @@ Ex<void> UiWriteLane::arm_remove(Target target, VerdictSink sink) noexcept {
     sh.sink = sink;
     sh.live = true;
 
+    marks_.sent();
     chan_.send(std::move(loan));
     return {};
+}
+
+std::optional<Error> UiWriteLane::perform_(const Slot& job) noexcept {
+    if (job.remove) {
+        if (const auto gone = card_.remove(job.rel.view()); !gone)
+            return gone.error();
+    }
+
+    if (!job.retire.empty()) {
+        if (const auto gone = card_.remove(job.retire.view()); !gone)
+            return gone.error();
+    }
+    if (job.remove)
+        return std::nullopt;
+    const auto put = card_.replace_file(
+        job.rel.view(),
+        std::span<const std::byte>{job.data, job.len}
+    );
+    if (!put)
+        return put.error();
+    return std::nullopt;
 }
 
 void UiWriteLane::serve() noexcept {
     auto job = chan_.take();
     if (!job)
         return;
-    if (job->remove) {
-        if (const auto gone = card_.remove(job->rel.view()); !gone)
-            job->fault = gone.error();
-        if (!job->fault && !job->retire.empty()) {
-            if (const auto gone = card_.remove(job->retire.view()); !gone)
-                job->fault = gone.error();
-        }
-        job.complete();
-        return;
-    }
-
-    if (!job->retire.empty()) {
-        if (const auto gone = card_.remove(job->retire.view()); !gone) {
-            job->fault = gone.error();
-            job.complete();
-            return;
-        }
-    }
-    const auto r = card_.replace_file(
-        job->rel.view(),
-        std::span<const std::byte>{job->data, job->len}
-    );
-    if (!r)
-        job->fault = r.error();
+    job->fault = perform_(*job);
     job.complete();
+    marks_.done();
+}
+
+void UiWriteLane::drain_on_caller() noexcept {
+    seat_assert<SeatTag::Io>(ERR_SITE(), "UiWriteLane::drain_on_caller off T-IO's stand-in");
+    for (std::size_t n = 0; n < kDepth && !idle(); ++n)
+        serve();
 }
 
 bool UiWriteLane::idle() const noexcept {

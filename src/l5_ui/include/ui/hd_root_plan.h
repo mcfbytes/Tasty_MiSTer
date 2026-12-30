@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -17,7 +16,8 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/hd_rewalk.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
@@ -45,31 +45,18 @@ struct CoreVerbs;
 struct HdPlanInputs;
 struct PageContext;
 
-class HdRootPlan final : public IHdPlan, public IHdRewalk {
+struct HdRootState final {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdRootPlan(const HdPlanInputs& in);
-    HdRootPlan(const HdRootPlan&) = delete;
-    HdRootPlan& operator=(const HdRootPlan&) = delete;
-
-    PageId id() const override;
-
-    PageFacts facts() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCount pinned() const noexcept override;
-    bool remembers_focus() const noexcept override;
-    bool hub() const noexcept override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
-    infra::OptRef<IHdRewalk> rewalker() override;
-    void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
-    infra::Tally refusals() const noexcept override;
+    explicit HdRootState(const HdPlanInputs& in);
+    HdRootState(const HdRootState&) = delete;
+    HdRootState& operator=(const HdRootState&) = delete;
 
     enum class RootRow : std::uint8_t {
         Resume,
         SaveState,
         LoadState,
+        GameFile,
         Load,
         Media,
         Recent,
@@ -92,6 +79,7 @@ public:
         {RootRow::Resume, false, false, app::hd::IconId::Play},
         {RootRow::SaveState, false, true, app::hd::IconId::SaveState},
         {RootRow::LoadState, false, true, app::hd::IconId::LoadState},
+        {RootRow::GameFile, false, false, app::hd::IconId::Folder},
         {RootRow::Load, false, false, app::hd::IconId::Folder},
         {RootRow::Media, false, false, app::hd::IconId::Media},
         {RootRow::Recent, false, false, app::hd::IconId::Recent},
@@ -112,7 +100,9 @@ public:
         return n;
     }();
     static constexpr std::size_t kRows = std::size(kRootRows) - kReserved;
-    static_assert(kRows + kReserved <= app::hd::PageDescription::kMaxRows);
+    static_assert(kRows <= app::hd::PageDescription::kMaxRows);
+
+    static_assert(kRows - 1 + kReserved <= app::hd::PageDescription::kMaxRows);
 
     static constexpr std::uint8_t kPinned = [] consteval {
         std::uint8_t pinned = 0;
@@ -158,106 +148,88 @@ public:
 
     static constexpr app::hd::RowTier kTier = app::hd::RowTier::Verb;
 
-private:
-    class Iconed final : public IRow {
+    struct Pick {
+        infra::OptRef<const OptionItem> item{};
+        std::string label;
+    };
+    enum class PickSlot : std::uint8_t { Primary, GameFile };
+
+    [[nodiscard]] const Pick& pick_of_(PickSlot slot) const noexcept {
+        return slot == PickSlot::Primary ? primary_ : game_file_;
+    }
+
+    class LoadRow final : public IStateRow<HdRootState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        Iconed(IRow& row, const bool& when, app::hd::IconId icon) noexcept
-            : row_(row),
-              when_(when),
-              icon_(icon) {}
+        LoadRow(PickSlot slot, app::hd::IconId file_icon) noexcept
+            : slot_(slot),
+              file_icon_(file_icon) {}
 
-        bool shown() const override;
-        std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx& cx) const override;
-        Transition select(const RowCx& cx) override;
-        Transition step(CycleDir dir, const RowCx& cx) override;
+        bool shown(const HdRootState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdRootState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdRootState&, const RowCx& cx) override;
 
     private:
-        IRow& row_;
-        const bool& when_;
-        app::hd::IconId icon_;
+        PickSlot slot_;
+        app::hd::IconId file_icon_;
     };
 
-    class LoadRow final : public IRow {
+    class StateRow final : public IStateRow<HdRootState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit LoadRow(HdRootPlan& plan) noexcept : plan_(plan) {}
+        explicit StateRow(ConfigSlotsMode mode) noexcept : mode_(mode) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdRootPlan& plan_;
-    };
-
-    class StateRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        StateRow(HdRootPlan& plan, ConfigSlotsMode mode) noexcept : plan_(plan), mode_(mode) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        bool shown(const HdRootState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdRootState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdRootState&, const RowCx& cx) override;
 
     private:
-        HdRootPlan& plan_;
         ConfigSlotsMode mode_;
     };
 
-    class ResetAction final : public IHdAction {
+    class ResetAction final : public IHdActionOf<HdRootState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ResetAction(HdRootPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        HdRootPlan& plan_;
+        Transition on_yes(HdRootState& s, PageCall& at) override;
     };
 
-    class MainMenuAction final : public IHdAction {
+    class MainMenuAction final : public IHdActionOf<HdRootState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit MainMenuAction(HdRootPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        HdRootPlan& plan_;
+        Transition on_yes(HdRootState& s, PageCall& at) override;
     };
 
-    void walk_(const proto::ItemTable& table, const BuildEnv& env);
+    void walk_(const proto::ItemTable& table, const BuildEnv& env, PageCall& at);
 
-    [[nodiscard]] IRow& row_for_(RootRow row) noexcept;
+    [[nodiscard]] bool fits_game_row_(const PageView& at) const noexcept;
 
-    void gate_() noexcept;
+    void gate_(PageCall& at) noexcept;
 
     [[nodiscard]] const std::optional<proto::BitField>& trigger_(
-        ConfigSlotsMode mode
+        ConfigSlotsMode mode,
+        const PageView& at
     ) const noexcept;
-    [[nodiscard]] bool state_shown_(ConfigSlotsMode mode) const noexcept;
-    Transition state_select_(ConfigSlotsMode mode);
-    Transition reset_yes_();
-    Transition main_menu_yes_();
-
-    PageContext& ctx_;
-    const NowPlaying& now_playing_;
-    const app::recents::RecentGames& recent_games_;
-    const CoreVerbs& verbs_;
+    [[nodiscard]] bool state_shown_(ConfigSlotsMode mode, const PageView& at) const noexcept;
+    Transition state_select_(ConfigSlotsMode mode, PageCall& at);
+    Transition reset_yes_(PageCall& at);
+    Transition main_menu_yes_(PageCall& at);
     const bool table_settings_;
     PlaceFacts facts_;
     SlotPickHost::Env env_;
     HdPage0Walk page0_;
     std::optional<SlotPickHost> picks_;
-    infra::OptRef<const OptionItem> primary_{};
-    std::string load_label_;
+    Pick primary_{};
+    Pick game_file_{};
 
     bool has_reset_ = false;
     bool has_cheats_ = false;
@@ -273,36 +245,46 @@ private:
     bool reset_ = false;
     bool core_settings_ = false;
     bool main_menu_ = false;
-    const bool always_ = true;
     infra::Tally refusals_{};
+    enum class Gate : std::uint8_t {
+        Resume,
+        Media,
+        Recent,
+        Cheats,
+        Reset,
+        MainMenu,
+        CoreSettings,
+        Volume,
+    };
+    [[nodiscard]] bool open(Gate gate) const noexcept;
 
-    ResetAction reset_action_{*this};
-    MainMenuAction main_menu_action_{*this};
-    HdCloseRow resume_inner_;
-    Iconed resume_row_{resume_inner_, resume_, icon_of(RootRow::Resume)};
-    StateRow save_state_{*this, ConfigSlotsMode::Save};
-    StateRow load_state_{*this, ConfigSlotsMode::Load};
-    LoadRow load_row_{*this};
-    HdPushRow media_inner_;
-    HdPushRow recent_inner_;
-    HdPushRow cheats_inner_;
-    HdAskRow reset_inner_;
-    HdAskRow main_menu_inner_;
-    HdPushRow settings_inner_;
-    HdPushRow core_settings_inner_;
-    HdSeparatorRow no_volume_;
+    bool has_volume_ = false;
+};
 
-    std::unique_ptr<IRow> volume_inner_;
-    const bool has_volume_;
-    Iconed media_row_;
-    Iconed recent_row_;
-    Iconed cheats_row_;
-    Iconed reset_row_;
-    Iconed main_menu_row_;
-    Iconed settings_row_;
-    Iconed core_settings_row_;
-    Iconed volume_row_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+class HdRootPlan final : public HdRowPlan<HdRootState>, public IHdRewalk {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    explicit HdRootPlan(const HdPlanInputs& in);
+    HdRootPlan(const HdRootPlan&) = delete;
+    HdRootPlan& operator=(const HdRootPlan&) = delete;
+    PageId id() const override;
+
+    PageFacts facts() const override;
+    std::string_view title() const override;
+    RowCount pinned() const noexcept override;
+    bool remembers_focus() const noexcept override;
+    bool hub() const noexcept override;
+    void refresh(PageCall& at) override;
+    infra::OptRef<IHdRewalk> rewalker() override;
+    void rewalk(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
+    using RootRow = HdRootState::RootRow;
+    static constexpr app::hd::RowTier kTier = HdRootState::kTier;
+
+private:
+    void add_root_row_(RootRow row, const HdPlanInputs& in, std::unique_ptr<IRow>& volume);
 };
 
 }

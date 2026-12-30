@@ -11,11 +11,14 @@
 #include "app/file_tx_level.h"
 #include "app/link_tx_channel.h"
 #include "app/ocram_lane_writer.h"
+#include "app/owner_io.h"
 #include "app/load_key.h"
 #include "app/path_text.h"
 #include "app/rung.h"
 #include "app/save_ref.h"
 #include "cores/file_tx.h"
+#include "cores/game_mark.h"
+#include "cores/held_saves.h"
 #include "cores/load_plan.h"
 #include "cores/loader.h"
 #include "cores/payload_pieces.h"
@@ -39,6 +42,7 @@ struct FileTxStamp {
     bool companion = false;
 
     std::optional<svc::Crc32> key{};
+    cores::GameMark mark{};
 
     [[nodiscard]] bool any() const noexcept { return save.any() || edge != ContentEdge::Content; }
 };
@@ -85,6 +89,10 @@ public:
 
     void arm_swap(cores::SaveSwap swap) { swap_.emplace(std::move(swap)); }
 
+    [[nodiscard]] std::optional<cores::HeldSaves> swapped_saves() const noexcept {
+        return swapped_;
+    }
+
     [[nodiscard]] Pass step(
         LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level,
@@ -101,7 +109,7 @@ public:
         const LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level
     ) const noexcept override;
-    [[nodiscard]] Rung::Pass step(const RungEdges& edges, cores::ILadderHost& owner) override;
+    [[nodiscard]] Rung::Pass step(const RungEdges& edges, IRungHost& owner) override;
 
     [[nodiscard]] proto::FileOffset sent() const noexcept { return sent_; }
 
@@ -115,6 +123,11 @@ public:
 
     [[nodiscard]] bool companion_follows() const noexcept { return stamp_.companion; }
 
+    [[nodiscard]] cores::GameMark game_mark() const noexcept {
+        TASTY_SEAT_BODY(FileTxPieces);
+        return loader_ ? loader_->game_mark() : stamp_.mark;
+    }
+
     [[nodiscard]] cores::LoadNotice notice() const noexcept {
         TASTY_SEAT_BODY(FileTxPieces);
         return loader_ ? loader_->notice() : cores::LoadNotice{};
@@ -122,7 +135,7 @@ public:
 
     [[nodiscard]] std::unique_ptr<svc::IFile> take_file() noexcept { return std::move(file_); }
 
-    void abandon(const RungEdges& edges) noexcept;
+    void abandon(OwnerIo& io) noexcept;
 
     [[nodiscard]] infra::Tally rewinds() const noexcept { return rewinds_; }
 
@@ -163,22 +176,26 @@ private:
     [[nodiscard]] Pass fail_(LinkTxChannel<SeatTag::Main>& inbox);
     [[nodiscard]] Pass cut_(LinkTxChannel<SeatTag::Main>& inbox);
 
-    [[nodiscard]] Pass step_off_link_(const RungEdges& edges, cores::ILadderHost& owner);
-    [[nodiscard]] Pass off_link_data_(const RungEdges& edges, OcramLaneWriter& lane);
-    [[nodiscard]] Pass off_link_close_acts_(const RungEdges& edges, cores::ILadderHost& owner);
-    [[nodiscard]] Pass off_link_cut_(const RungEdges& edges, OcramLaneWriter& lane);
+    [[nodiscard]] Pass step_off_link_(const RungEdges& edges, IRungHost& owner);
+    [[nodiscard]] Pass off_link_data_(const RungEdges& edges, IRungHost& owner);
+    [[nodiscard]] Pass off_link_close_acts_(const RungEdges& edges, IRungHost& owner);
+    [[nodiscard]] Pass off_link_cut_(IRungHost& owner);
 
-    [[nodiscard]] Rung::Pass step_swap_(const RungEdges& edges);
+    [[nodiscard]] Pass off_link_refused_(const Error& why, IRungHost& owner);
 
-    [[nodiscard]] Rung::Pass stream_(const RungEdges& edges, cores::ILadderHost& owner);
+    [[nodiscard]] Pass park_(OcramLaneWriter& lane, OcramLaneWriter::Wait on) noexcept;
+
+    [[nodiscard]] Rung::Pass step_swap_(const RungEdges& edges, IRungHost& owner);
+
+    [[nodiscard]] Rung::Pass stream_(const RungEdges& edges, IRungHost& owner);
 
     [[nodiscard]] Rung::Pass release_(LinkTxChannel<SeatTag::Main>& inbox, Rung::Pass end);
 
     [[nodiscard]] std::optional<bool> off_link_answer_(const FileTxLevelCell& level) const noexcept;
 
-    void off_link_progress_(const RungEdges& edges) noexcept;
+    void off_link_progress_(OwnerIo& io) noexcept;
 
-    void off_link_dismiss_(const RungEdges& edges) noexcept;
+    void off_link_dismiss_(OwnerIo& io) noexcept;
 
     std::unique_ptr<svc::IFile> file_;
     std::unique_ptr<cores::ILoader> loader_;
@@ -223,6 +240,7 @@ private:
 
     enum class SwapStep : std::uint8_t { Facts, PulseOn, PulseOff, Hold };
     std::optional<cores::SaveSwap> swap_{};
+    std::optional<cores::HeldSaves> swapped_{};
     SwapStep swap_step_ = SwapStep::Facts;
     os::Deadline pulse_due_ = os::Deadline::immediate();
     bool held_ = false;

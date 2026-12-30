@@ -654,10 +654,8 @@ static_assert(
     "a Proven row sources no region below its aperture"
 );
 
-consteval bool core_names_region(const BoardProfile& p, const RegionDecl& row) {
-    return !p.video.scanout.block()
-        || (&row != &row_of(p.regions, RegionId::VideoFb)
-            && &row != &row_of(p.regions, RegionId::ScalerOut));
+consteval bool core_names_region(const BoardProfile& p, RegionId id) {
+    return !p.video.scanout.block() || (id != RegionId::VideoFb && id != RegionId::ScalerOut);
 }
 
 consteval bool regions_where_cores_name_them(const BoardProfile& p) {
@@ -668,7 +666,7 @@ consteval bool regions_where_cores_name_them(const BoardProfile& p) {
         const PhysRegion& r = row.region;
         if (r.len == regions::kLenUnsourced)
             continue;
-        if (!core_names_region(p, row))
+        if (!core_names_region(p, c.id))
             continue;
         const std::optional<FabricAddr> have = p.fpga_mem.declared_core_name(r.phys);
         const std::optional<FabricAddr> want = kDe10Profile.fpga_mem.declared_core_name(

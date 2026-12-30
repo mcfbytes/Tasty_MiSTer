@@ -179,9 +179,10 @@ FileTxPieces::Pass FileTxPieces::step(
     if (last)
         staged_->edge = stamp_.edge;
 
-    auto id = inbox.intern_file_with_save(std::move(*staged_), last ? stamp_.save : kNoSave);
+    auto id = inbox.offer_file(std::move(*staged_), last ? stamp_.save : kNoSave);
     if (!id) {
-        if (id.error().code == Errc::would_block) {
+        staged_->bytes = std::move(id.error().file.bytes);
+        if (id.error().why.code == Errc::would_block) {
             slab_full_at_ = inbox.ring().popped();
             return Pass::Waiting;
         }
@@ -202,6 +203,8 @@ FileTxPieces::Pass FileTxPieces::step(
     slab_full_at_.reset();
 
     if (last) {
+        if (loader_ != nullptr)
+            loader_->landed();
         last_ = LastOp{
             .act = act,
             .from = sent_,
@@ -254,27 +257,28 @@ bool FileTxPieces::wants_pass(
     return ready(inbox, level);
 }
 
-Rung::Pass FileTxPieces::step(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass FileTxPieces::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(FileTxPieces);
     if (owed_end_)
-        return release_(edges.inbox, *owed_end_);
+        return release_(owner.io().inbox, *owed_end_);
     if (swap_)
-        return step_swap_(edges);
+        return step_swap_(edges, owner);
     const Pass pass = stream_(edges, owner);
     if (held_ && (pass == Pass::Done || pass == Pass::Failed))
-        return release_(edges.inbox, pass);
+        return release_(owner.io().inbox, pass);
     return pass;
 }
 
-Rung::Pass FileTxPieces::step_swap_(const RungEdges& edges) {
-    const auto write = [&edges](proto::BitField field, bool on) {
-        return edges.inbox.push(
+Rung::Pass FileTxPieces::step_swap_(const RungEdges& edges, IRungHost& owner) {
+    OwnerIo& io = owner.io();
+    const auto write = [&io](proto::BitField field, bool on) {
+        return io.inbox.push(
             proto::LinkOp::WriteStatus{.field = field, .value = proto::FieldValue::flag(on)}
         );
     };
     switch (swap_step_) {
         case SwapStep::Facts: {
-            const auto sent = edges.inbox.push_load_facts(
+            const auto sent = io.inbox.push_load_facts(
                 swap_->facts,
                 {.image = swap_->image, .save = swap_->save},
                 proto::LinkOp::LoadFacts::Mount::Now
@@ -284,6 +288,7 @@ Rung::Pass FileTxPieces::step_swap_(const RungEdges& edges) {
             if (swap_->reload) {
                 swap_step_ = SwapStep::PulseOn;
             } else {
+                swapped_ = swap_->held;
                 swap_.reset();
             }
             return Pass::Stepped;
@@ -303,6 +308,7 @@ Rung::Pass FileTxPieces::step_swap_(const RungEdges& edges) {
             if (!write(proto::kResetField, true))
                 return Pass::Waiting;
             held_ = true;
+            swapped_ = swap_->held;
             swap_.reset();
             return Pass::Stepped;
     }
@@ -324,19 +330,22 @@ Rung::Pass FileTxPieces::release_(LinkTxChannel<SeatTag::Main>& inbox, Rung::Pas
     return end;
 }
 
-Rung::Pass FileTxPieces::stream_(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass FileTxPieces::stream_(const RungEdges& edges, IRungHost& owner) {
 
-    if (!off_link_)
-        off_link_ = !resumed() && edges.lane && edges.lane->granted();
+    if (!off_link_) {
+        off_link_ = !resumed() && owner.io().lane.granted();
+    }
     if (!*off_link_) {
-        return ready(edges.inbox, edges.level)
-            ? step(edges.inbox, edges.level, owner.next_act(), owner.link_width())
-            : Pass::Waiting;
+        if (!ready(owner.io().inbox, edges.level))
+            return Pass::Waiting;
+        const proto::ActKey act = owner.next_act();
+        const hal::Width width = owner.link_width();
+        return step(owner.io().inbox, edges.level, act, width);
     }
 
     const Pass pass = step_off_link_(edges, owner);
     if (pass == Pass::Done || pass == Pass::Failed)
-        off_link_dismiss_(edges);
+        off_link_dismiss_(owner.io());
     return pass;
 }
 
@@ -347,56 +356,55 @@ std::optional<bool> FileTxPieces::off_link_answer_(const FileTxLevelCell& level)
     return s.value.stream_served;
 }
 
-void FileTxPieces::off_link_progress_(const RungEdges& edges) noexcept {
+void FileTxPieces::off_link_progress_(OwnerIo& io) noexcept {
     const cores::Progress now = cores::Progress::of_bytes(
         {.done = sent_ - proto::kFileStart, .total = total_}
     );
     if (now.done == bar_.done)
         return;
     bar_ = now;
-    EventQueue<SeatTag::Main>::Producer events = edges.events;
-    events.push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
+    io.events.push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
-void FileTxPieces::abandon(const RungEdges& edges) noexcept {
+void FileTxPieces::abandon(OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(FileTxPieces);
-    off_link_dismiss_(edges);
+    off_link_dismiss_(io);
 }
 
-void FileTxPieces::off_link_dismiss_(const RungEdges& edges) noexcept {
+void FileTxPieces::off_link_dismiss_(OwnerIo& io) noexcept {
     if (bar_.dismisses())
         return;
     bar_ = cores::Progress{};
-    EventQueue<SeatTag::Main>::Producer events = edges.events;
-    events.push(Event::ProgressUpdate{.progress = bar_}, Event::Head{ERR_SITE(), {}, kUncaused});
+    io.events.push(Event::ProgressUpdate{.progress = bar_}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
-FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::ILadderHost& owner) {
+FileTxPieces::Pass FileTxPieces::park_(OcramLaneWriter& lane, OcramLaneWriter::Wait on) noexcept {
+    lane.wait(on);
+    lane_waiting_ = true;
+    return Pass::Waiting;
+}
+
+FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, IRungHost& owner) {
     using Phase = proto::LinkOp::FileTxPhase;
     lane_waiting_ = false;
-    OcramLaneWriter& lane = *edges.lane;
-    const auto park = [this, &lane](OcramLaneWriter::Wait on) {
-        lane.wait(on);
-        lane_waiting_ = true;
-        return Pass::Waiting;
-    };
     const bool open = off_step_ != OffLink::Open && off_step_ != OffLink::Opening;
 
-    if (open && lane.lost()) {
+    if (open && owner.io().lane.lost()) {
         cut_ended_ = true;
         off_step_ = OffLink::Cut;
     }
     switch (off_step_) {
         case OffLink::Open: {
-            if (edges.inbox.ring().size() + 1 >= proto::kLinkTxCapacity)
+            OwnerIo& io = owner.io();
+            if (io.inbox.ring().size() + 1 >= proto::kLinkTxCapacity)
                 return Pass::Waiting;
-            auto id = edges.inbox.intern_file_path(path_.view(), total_);
+            auto id = io.inbox.intern_file_path(path_.view(), total_);
             if (!id)
                 return id.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
             if (!width_)
                 width_ = owner.link_width();
             off_act_ = owner.next_act();
-            (void)edges.inbox.push(
+            (void)owner.io().inbox.push(
                 proto::LinkOp::FileTx{
                     .wire_index = wire_index_.fio_byte(),
                     .phase = Phase::Open,
@@ -416,30 +424,34 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 return Pass::Failed;
             pieces_.add();
             off_step_ = OffLink::Data;
-            return off_link_data_(edges, lane);
+            return off_link_data_(edges, owner);
         }
         case OffLink::Data:
-            return off_link_data_(edges, lane);
+            return off_link_data_(edges, owner);
         case OffLink::Acts:
         case OffLink::Before:
         case OffLink::Answering:
             return off_link_close_acts_(edges, owner);
-        case OffLink::End:
+        case OffLink::End: {
+            OcramLaneWriter& lane = owner.io().lane;
             if (!lane.end())
-                return park(OcramLaneWriter::Wait::Room);
+                return park_(lane, OcramLaneWriter::Wait::Room);
             off_step_ = OffLink::Close;
             return Pass::Stepped;
+        }
         case OffLink::Close: {
-            if (!lane.played())
-                return park(OcramLaneWriter::Wait::Played);
+            OwnerIo& io = owner.io();
+            if (!io.lane.played())
+                return park_(io.lane, OcramLaneWriter::Wait::Played);
 
-            lane.close_window();
+            io.lane.close_window();
             const svc::Crc32 crc = file_key_();
-            auto id = edges.inbox.intern_file_path(path_.view(), total_, crc, 0, stamp_.edge);
+            auto id = io.inbox.intern_file_path(path_.view(), total_, crc, 0, stamp_.edge);
+            cut_ended_ = true;
             if (!id)
-                return id.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
+                return off_link_refused_(id.error(), owner);
             const proto::ActKey act = owner.next_act();
-            if (!edges.inbox.push(
+            if (!owner.io().inbox.push(
                     proto::LinkOp::FileTx{
                         .wire_index = wire_index_.fio_byte(),
                         .phase = Phase::Close,
@@ -450,6 +462,8 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
                 )) {
                 return Pass::Waiting;
             }
+            if (loader_ != nullptr)
+                loader_->landed();
             last_ = LastOp{
                 .act = act,
                 .from = sent_,
@@ -462,19 +476,18 @@ FileTxPieces::Pass FileTxPieces::step_off_link_(const RungEdges& edges, cores::I
             return Pass::Done;
         }
         case OffLink::Cut:
-            return off_link_cut_(edges, lane);
+            return off_link_cut_(owner);
     }
     return Pass::Failed;
 }
 
-FileTxPieces::Pass FileTxPieces::off_link_data_(const RungEdges& edges, OcramLaneWriter& lane) {
+FileTxPieces::Pass FileTxPieces::off_link_data_(const RungEdges& edges, IRungHost& owner) {
+    OwnerIo& io = owner.io();
+    OcramLaneWriter& lane = io.lane;
 
     if (!framed_) {
-        if (!lane.open(edges.level.sample().value.params)) {
-            lane.wait(OcramLaneWriter::Wait::Room);
-            lane_waiting_ = true;
-            return Pass::Waiting;
-        }
+        if (!lane.open(edges.level.sample().value.params))
+            return park_(lane, OcramLaneWriter::Wait::Room);
         framed_ = true;
     }
     if (!staged_ && sent_ == proto::kFileStart + total_) {
@@ -484,63 +497,55 @@ FileTxPieces::Pass FileTxPieces::off_link_data_(const RungEdges& edges, OcramLan
     if (!staged_) {
         if (!stage_(piece_bytes(*width_))) {
             off_step_ = OffLink::Cut;
-            return off_link_cut_(edges, lane);
+            return off_link_cut_(owner);
         }
         staged_at_ = proto::kFileStart;
     }
     const std::span<const std::uint8_t> piece(staged_->bytes);
     const proto::FileSize taken = lane.data(infra::affine::from(piece, staged_at_), *width_);
-    if (taken.empty()) {
-        lane.wait(OcramLaneWriter::Wait::Room);
-        lane_waiting_ = true;
-        return Pass::Waiting;
-    }
+    if (taken.empty())
+        return park_(lane, OcramLaneWriter::Wait::Room);
     staged_at_ += taken;
     if (staged_at_ == proto::kFileStart + proto::FileSize::of(piece)) {
         sent_ += proto::FileSize::of(piece);
         staged_.reset();
-        off_link_progress_(edges);
+        off_link_progress_(owner.io());
     }
     return Pass::Stepped;
 }
 
-FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
-    const RungEdges& edges,
-    cores::ILadderHost& owner
-) {
+FileTxPieces::Pass FileTxPieces::off_link_close_acts_(const RungEdges& edges, IRungHost& owner) {
     using Phase = proto::LinkOp::FileTxPhase;
-    OcramLaneWriter& lane = *edges.lane;
     if (off_step_ == OffLink::Acts) {
-        if (!lane.played()) {
-            lane.wait(OcramLaneWriter::Wait::Played);
-            lane_waiting_ = true;
-            return Pass::Waiting;
-        }
+        OwnerIo& io = owner.io();
+        if (!io.lane.played())
+            return park_(io.lane, OcramLaneWriter::Wait::Played);
         if (!facts_sent_ && loader_ != nullptr && !loader_->facts().empty()) {
-            const auto sent = edges.inbox.push_load_facts(
+            const auto sent = io.inbox.push_load_facts(
                 loader_->facts(),
                 {.image = path_.view(), .save = loader_->facts_save()}
             );
             if (!sent)
-                return sent.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
+                return off_link_refused_(sent.error(), owner);
             facts_sent_ = true;
         }
         off_step_ = stamp_.any() || facts_sent_ ? OffLink::Before : OffLink::End;
         return Pass::Stepped;
     }
     if (off_step_ == OffLink::Before) {
-        if (edges.inbox.ring().size() + 1 >= proto::kLinkTxCapacity)
+        OwnerIo& io = owner.io();
+        if (io.inbox.ring().size() + 1 >= proto::kLinkTxCapacity)
             return Pass::Waiting;
-        auto id = edges.inbox.intern_empty_file_with_save(
+        auto id = io.inbox.intern_empty_file_with_save(
             FileIntern{.path = path_.view(), .edge = stamp_.edge},
             stamp_.save
         );
         if (!id)
-            return id.error().code == Errc::would_block ? Pass::Waiting : Pass::Failed;
+            return off_link_refused_(id.error(), owner);
         if (facts_sent_)
-            (void)edges.inbox.stamp_remount(*id);
+            (void)io.inbox.stamp_remount(*id);
         off_act_ = owner.next_act();
-        (void)edges.inbox.push(
+        (void)owner.io().inbox.push(
             proto::LinkOp::FileTx{
                 .wire_index = wire_index_.fio_byte(),
                 .phase = Phase::BeforeClose,
@@ -560,24 +565,27 @@ FileTxPieces::Pass FileTxPieces::off_link_close_acts_(
     return Pass::Stepped;
 }
 
-FileTxPieces::Pass FileTxPieces::off_link_cut_(const RungEdges& edges, OcramLaneWriter& lane) {
+FileTxPieces::Pass FileTxPieces::off_link_refused_(const Error& why, IRungHost& owner) {
+    if (why.code == Errc::would_block)
+        return Pass::Waiting;
+    off_step_ = OffLink::Cut;
+    return off_link_cut_(owner);
+}
+
+FileTxPieces::Pass FileTxPieces::off_link_cut_(IRungHost& owner) {
     if (pieces_ == infra::Tally{})
         return Pass::Failed;
+    OwnerIo& io = owner.io();
+    OcramLaneWriter& lane = io.lane;
     if (!cut_ended_) {
-        if (framed_ && !lane.end()) {
-            lane.wait(OcramLaneWriter::Wait::Room);
-            lane_waiting_ = true;
-            return Pass::Waiting;
-        }
+        if (framed_ && !lane.end())
+            return park_(lane, OcramLaneWriter::Wait::Room);
         cut_ended_ = true;
     }
-    if (!lane.lost() && !lane.played()) {
-        lane.wait(OcramLaneWriter::Wait::Played);
-        lane_waiting_ = true;
-        return Pass::Waiting;
-    }
+    if (!lane.lost() && !lane.played())
+        return park_(lane, OcramLaneWriter::Wait::Played);
     lane.close_window();
-    return cut_(edges.inbox);
+    return cut_(io.inbox);
 }
 
 }

@@ -27,7 +27,7 @@ hal::FbScanBox FbScanWindow::scan_box() const noexcept {
     return hal::FbScanBox::at(box.left(), box.top(), box.columns(), box.lines());
 }
 
-Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) noexcept {
+Ex<void> HpsFramebuffer::publish_(const FbView& picture, const hal::FbScanBox& window) noexcept {
     return scanout_.show(
         hal::FbPicture{
             .first_pixel = fb_.phys.advanced(picture.offset),
@@ -35,7 +35,7 @@ Ex<void> HpsFramebuffer::publish_(const FbView& picture, FbScanWindow window) no
             .height = picture.size.lines().screen_lines(),
             .stride = picture.stride.line_bytes(),
             .layout = picture.layout,
-            .window = window.scan_box()
+            .window = window
         }
     );
 }
@@ -76,7 +76,7 @@ Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {
     write_mode_param_(picture_);
     if (tenancy_.held())
         return *lease;
-    const auto published = publish_(picture_, FbScanWindow::whole(out));
+    const auto published = publish_(picture_, FbScanWindow::whole(out).scan_box());
     if (!published) {
         tenancy_ = before;
         return std::unexpected(published.error());
@@ -84,7 +84,7 @@ Ex<FbLease> HpsFramebuffer::raise(FbTenant who) noexcept {
     return *lease;
 }
 
-Ex<FbLease> HpsFramebuffer::raise_view(FbTenant who, const FbView& view) noexcept {
+Ex<FbLease> HpsFramebuffer::raise_view(FbTenant who, const FbView& view, FbReveal when) noexcept {
     TASTY_SEAT_BODY(HpsFramebuffer);
     const PictureSize out = output_size_();
     if (fb_.len == 0 || out.width.empty() || out.rows.empty())
@@ -103,12 +103,24 @@ Ex<FbLease> HpsFramebuffer::raise_view(FbTenant who, const FbView& view) noexcep
     picture_ = picture;
     if (tenancy_.held())
         return *lease;
-    const auto published = publish_(picture_, FbScanWindow::whole(out));
+    const hal::FbScanBox window = when == FbReveal::Held
+        ? hal::FbScanBox::past_columns(out.pixels().screen_columns(), out.lines().screen_lines())
+        : FbScanWindow::whole(out).scan_box();
+    const auto published = publish_(picture_, window);
     if (!published) {
         tenancy_ = before;
         return std::unexpected(published.error());
     }
     return *lease;
+}
+
+Ex<void> HpsFramebuffer::reveal(const FbLease& lease) noexcept {
+    TASTY_SEAT_BODY(HpsFramebuffer);
+    if (!tenancy_.holds(lease))
+        return std::unexpected(Error{Errc::busy, ERR_SITE(), 0});
+    if (tenancy_.held())
+        return {};
+    return publish_(picture_, FbScanWindow::whole(output_size_()).scan_box());
 }
 
 Ex<void> HpsFramebuffer::drop(const FbLease& lease) noexcept {
@@ -234,7 +246,7 @@ bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     picture_ = picture;
     const FbScanWindow window = centred ? FbScanWindow::centred(picture, out)
                                         : FbScanWindow::whole(out);
-    if (!publish_(picture, window))
+    if (!publish_(picture, window.scan_box()))
         refused_.add();
     if (write_param)
         write_mode_param_(picture);

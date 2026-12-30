@@ -58,7 +58,21 @@ constexpr auto position_bytes = [](Lba pos, proto::BlockSize unit) noexcept {
 struct WaveSamples {
     FileSize header{};
     FileSize end{};
+    bool cd_audio = false;
 };
+
+[[nodiscard]] bool names_cd_audio(std::span<const std::byte, 16> fmt) {
+    constexpr std::uint16_t kPcm = 1;
+    constexpr std::uint16_t kExtensible = 0xFFFE;
+    constexpr std::uint16_t kStereo = 2;
+    constexpr std::uint32_t kCdRate = 44'100;
+    constexpr std::uint16_t kSampleBits = 16;
+    const auto format = infra::load_le<std::uint16_t>(fmt.subspan<0, 2>());
+    return (format == kPcm || format == kExtensible)
+        && infra::load_le<std::uint16_t>(fmt.subspan<2, 2>()) == kStereo
+        && infra::load_le<std::uint32_t>(fmt.subspan<4, 4>()) == kCdRate
+        && infra::load_le<std::uint16_t>(fmt.subspan<14, 2>()) == kSampleBits;
+}
 
 std::optional<WaveSamples> find_wave_samples(IFile& file, FileSize size) {
     constexpr std::size_t kTagBytes = 4;
@@ -76,6 +90,8 @@ std::optional<WaveSamples> find_wave_samples(IFile& file, FileSize size) {
     proto::FileOffset at = proto::kFileStart + FileSize{riff.size()};
     constexpr int kMostChunks = 16;
     constexpr infra::ByteCount kChunkAlign{2};
+    std::array<std::byte, 4 * kTagBytes> fmt{};
+    bool cd_audio = false;
     for (int i = 0; i < kMostChunks; ++i) {
         std::array<std::byte, 2 * kTagBytes> raw{};
         if (!file.read_exact_at(at, raw))
@@ -85,13 +101,63 @@ std::optional<WaveSamples> find_wave_samples(IFile& file, FileSize size) {
         const FileSize body{infra::load_le<std::uint32_t>(chunk.last<kTagBytes>())};
         if (is(chunk.first<kTagBytes>(), "data")) {
             const FileSize header = at - proto::kFileStart;
-            return WaveSamples{.header = header, .end = header.advance(body).min(size)};
+            return WaveSamples{
+                .header = header,
+                .end = header.advance(body).min(size),
+                .cd_audio = cd_audio
+            };
+        }
+        if (is(chunk.first<kTagBytes>(), "fmt ")) {
+            cd_audio = body >= FileSize{fmt.size()}
+                && file.read_exact_at(at, fmt).has_value()
+                && names_cd_audio(fmt);
         }
         at += body;
         if (body.misaligned_to(kChunkAlign))
             at += FileSize{1};
     }
     return std::nullopt;
+}
+
+struct ChainFile {
+    enum class Samples : std::uint8_t { LittleEndian, BigEndian, Wave };
+    std::string_view name;
+    Samples samples = Samples::LittleEndian;
+};
+
+[[nodiscard]] std::optional<ChainFile> binary_file_of(std::string_view line) {
+    const std::size_t opening = line.find('"');
+    const std::size_t closing = opening == std::string_view::npos ? opening
+                                                                  : line.find('"', opening + 1);
+    if (closing == std::string_view::npos
+        || closing == opening + 1
+        || !infra::icontains(line.substr(closing + 1), "BINARY")) {
+        return std::nullopt;
+    }
+    return ChainFile{.name = line.substr(opening + 1, closing - opening - 1)};
+}
+
+[[nodiscard]] std::optional<ChainFile> audio_file_of(std::string_view line) {
+    constexpr auto kCompressed = std::to_array<std::string_view>(
+        {"MP3", "AIFF", "FLAC", "OGG", "OPUS", "APE", "WV"}
+    );
+    const CueFileDecl decl = take_cue_file(lstrip(past(line, kKwFile)));
+    if (decl.name.empty())
+        return std::nullopt;
+    const std::string_view format = infra::trim_start_matches(decl.format, "\" \t");
+    const std::string_view ext = infra::extension_any_sep(decl.name);
+    for (const std::string_view kind : kCompressed) {
+        if (infra::istarts_with(format, kind))
+            return std::nullopt;
+        if (!ext.empty() && infra::ieq(ext.substr(1), kind))
+            return std::nullopt;
+    }
+    ChainFile file{.name = decl.name};
+    if (infra::istarts_with(format, "MOTOROLA"))
+        file.samples = ChainFile::Samples::BigEndian;
+    if (infra::istarts_with(format, "WAVE"))
+        file.samples = ChainFile::Samples::Wave;
+    return file;
 }
 
 }
@@ -528,6 +594,10 @@ Ex<void> IndexTripleCueProgram::parse(std::string_view cue_path, const CueMount&
 
                     m.toc.tracks[last.last_index()].end = start;
                     if (pregap != BlockCount{}) {
+
+                        if (!t.pregap_declared && pregap > *frames) {
+                            return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+                        }
                         t.pregap = start - pregap - Lba{0};
                         if (!t.pregap_declared) {
                             file_base -= position_bytes(Lba{0} + t.pregap, kRawSector);
@@ -575,6 +645,8 @@ Ex<void> IndexTripleCueProgram::parse(std::string_view cue_path, const CueMount&
     return {};
 }
 
+constexpr std::int64_t kPregapShift{kRedBookPregap.v};
+
 void IndexTripleCueProgram::shift_chd_toc_(Toc& toc, TrackCount count) const {
     count.for_each_index([&](TrackIndex i) {
         Track& t = toc.tracks[i];
@@ -589,7 +661,7 @@ void IndexTripleCueProgram::shift_chd_toc_(Toc& toc, TrackCount count) const {
             t.start = toc.tracks[i - TrackCount{1}].end;
             t.end = t.start + frame_cnt;
         }
-        t.offset -= std::int64_t{kRedBookPregap.v};
+        t.offset -= kPregapShift;
     });
 
     toc.end = toc.tracks[count.last_index()].end;
@@ -689,6 +761,9 @@ Ex<void> IndexPairCueProgram::parse(std::string_view cue_path, const CueMount& m
                     index0 = index1;
             }
 
+            if (index0 > index1) {
+                return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+            }
             const BlockCount pregap = index1 - index0;
             Lba start{};
             std::int64_t file_offset = 0;
@@ -736,7 +811,7 @@ void IndexPairCueProgram::shift_chd_toc_(Toc& toc, TrackCount count) const {
         Track& t = toc.tracks[i];
         t.start += kRedBookPregap;
         t.end += kRedBookPregap;
-        t.offset -= std::int64_t{kRedBookPregap.v};
+        t.offset -= kPregapShift;
     });
     toc.end += kRedBookPregap;
 }
@@ -761,8 +836,11 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
     std::optional<ChainTrackType> type;
     std::optional<BlockCount> index0;
     std::string fname;
+    std::string first_fname;
+    ChainFile::Samples samples = ChainFile::Samples::LittleEndian;
     std::optional<OpenFileId> backing;
     FileSize fsize{};
+    FileSize header{};
 
     std::optional<BlockCount> open_index1;
 
@@ -786,17 +864,15 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
                 close_open(file_frames());
                 file_base = m.toc.tracks[last.last_index()].end - synth;
             }
-            const std::size_t opening = sv.find('"');
-            const std::size_t closing = opening == std::string_view::npos
-                ? opening
-                : sv.find('"', opening + 1);
-            if (closing == std::string_view::npos
-                || closing == opening + 1
-                || !infra::icontains(sv.substr(closing + 1), "BINARY")) {
+            const std::optional<ChainFile> file = policy_.chain_audio_files ? audio_file_of(sv)
+                                                                            : binary_file_of(sv);
+            if (!file)
                 return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
-            }
             fname.assign(base_dir);
-            fname.append(sv.substr(opening + 1, closing - opening - 1));
+            fname.append(file->name);
+            samples = file->samples;
+            if (first_fname.empty())
+                first_fname = fname;
             backing.reset();
             open_index1.reset();
             continue;
@@ -806,6 +882,12 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
             if (last == kMaxCueTracks)
                 break;
             index0.reset();
+            if (policy_.chain_audio_files) {
+                std::string_view rest = past(sv, kKwTrack);
+                const auto number = take_uint(rest);
+                if (!number || !last.next_index().number().matches(CueField{*number}))
+                    return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+            }
             const auto found = std::ranges::find_if(kChainTrackTypes, [&](const ChainTrackType& t) {
                 return infra::icontains(sv, t.token);
             });
@@ -846,11 +928,19 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
                 auto sz = (*f)->size();
                 if (!sz)
                     return std::unexpected(sz.error());
+                header = FileSize{};
+                fsize = *sz;
+                if (samples == ChainFile::Samples::Wave) {
+                    const std::optional<WaveSamples> pass = find_wave_samples(**f, *sz);
+                    if (!pass || !pass->cd_audio)
+                        return std::unexpected(last.refusal(Errc::bad_format, ERR_SITE()));
+                    header = pass->header;
+                    fsize = pass->end.after_header(pass->header);
+                }
                 const auto pushed = m.table.push(std::move(*f));
                 if (!pushed)
                     return std::unexpected(pushed.error());
                 backing = *pushed;
-                fsize = *sz;
             }
 
             if (open_index1)
@@ -864,8 +954,12 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
             t.sector_size = type->sector_size;
             t.backing = *backing;
             t.start = base + frames;
-            t.offset = position_bytes(base, proto::BlockSize{t.sector_size});
-            t.pregap = infra::affine::saturating_sub(frames, index0.value_or(frames)) + pending;
+
+            t.offset = position_bytes(base, proto::BlockSize{t.sector_size})
+                - (proto::kFileStart + header).seek_offset();
+            t.big_endian = samples == ChainFile::Samples::BigEndian;
+            t.pregap_in_file = infra::affine::saturating_sub(frames, index0.value_or(frames));
+            t.pregap = t.pregap_in_file + pending;
             pending = BlockCount{};
             open_index1 = frames;
             last += TrackCount{1};
@@ -880,7 +974,16 @@ Ex<void> FileChainCueProgram::parse(std::string_view cue_path, const CueMount& m
     m.toc.end = m.toc.tracks[last.last_index()].end;
     m.toc.sector_size = m.toc.tracks[TrackIndex{}].sector_size;
     m.toc.close(last);
+
+    if (policy_.sub_naming == CuePolicy::SubNaming::ImageOrFirstFile) {
+        m.toc.has_subcode = m.subcode.open_beside(cue_path, m.io)
+            || m.subcode.open_beside(first_fname, m.io);
+    }
     return {};
+}
+
+bool FileChainCueProgram::pregap_in_own_file_() const {
+    return policy_.chain_audio_files;
 }
 
 }

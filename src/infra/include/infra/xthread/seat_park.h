@@ -41,6 +41,8 @@ public:
 
     void mute_extra(bool on) noexcept { extra_muted_ = on; }
 
+    void mute_stop(bool on) noexcept { stop_muted_ = on; }
+
     void disarm() noexcept { wake_.disarm(); }
 
     void wait(infra::ParkTimeout timeout) noexcept {
@@ -48,8 +50,9 @@ public:
         waits_.add();
         extra_ready_ = false;
         const short extra_events = extra_muted_ ? short{0} : short{POLLIN};
+        const short stop_events = stop_muted_ ? short{0} : short{POLLIN};
         pollfd fds[3] =
-            {{wake_.fd(), POLLIN, 0}, {stop_.fd(), POLLIN, 0}, {extra_, extra_events, 0}};
+            {{wake_.fd(), POLLIN, 0}, {stop_.fd(), stop_events, 0}, {extra_, extra_events, 0}};
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
         int left = ms;
         int n = 0;
@@ -103,6 +106,7 @@ private:
     infra::Tally timeouts_{};
     bool extra_ready_ = false;
     bool extra_muted_ = false;
+    bool stop_muted_ = false;
 };
 
 static_assert(ParkLike<SeatPark>);

@@ -14,6 +14,8 @@
 namespace mister::app {
 
 struct SysRoute {
+
+    static constexpr bool kCountsBindRefusals = true;
     bool bound = false;
     infra::Tally drains{};
     infra::Tally snapshots{};

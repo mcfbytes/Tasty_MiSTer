@@ -30,64 +30,60 @@ constexpr bool wants_map(app::input::DeviceKind kind) noexcept {
 
 }
 
-HdHomePlan::HdHomePlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      launch_(in),
-      pair_(
-          HdPushRow::Spec{
-              .label = "Pair Bluetooth controller",
-              .page = PageId::BtPair,
-              .arg = PageArg{PairStart::AutoFirst},
-              .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::IconId::Bluetooth
-          }
-      ),
-      all_row_(
-          HdPushRow::Spec{
-              .label = "All recent games",
-              .page = PageId::HdRecentGames,
-              .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::IconId::Recent
-          }
-      ),
-      settings_(
-          HdPushRow::Spec{
-              .label = "Settings",
-              .page = PageId::HdSettings,
-              .tier = app::hd::RowTier::Verb,
-              .icon = app::hd::IconId::Settings
-          }
-      ) {
-    TASTY_SEAT_BODY(HdHomePlan);
-    cores_.bind(ctx_);
-    const std::span<const app::recents::RecentGames::Record> records = in.recent_games.records();
-    has_any_ = !records.empty();
+HdHomeState::HdHomeState(const HdPlanInputs& in) : launch_(in) {
+    TASTY_SEAT_BODY(HdHomeState);
+}
 
+HdHomePlan::HdHomePlan(const HdPlanInputs& in) : HdRowPlan<HdHomeState>(in) {
+    TASTY_SEAT_BODY(HdHomePlan);
+    const std::span<const app::recents::RecentGames::Record> records = in.at.menu.recent_games
+                                                                           .records();
+    state_.has_any_ = !records.empty();
     constexpr std::size_t kInlineRecent = 5;
     const std::size_t shown = std::min(kInlineRecent, records.size());
-    played_.reserve(shown);
-    constexpr std::size_t kFixedRows = 6;
-    std::vector<std::reference_wrapper<IRow>> raw;
-    raw.reserve(shown + kFixedRows);
-    for (std::size_t i = 0; i < shown; ++i) {
-        played_.emplace_back(launch_, records[i], app::hd::RowTier::Shelf);
-        raw.emplace_back(played_.back());
+
+    for (std::size_t i = 0; i < shown; ++i)
+        list_.add(std::make_unique<RecentRow<HdHomeState>>(records[i], app::hd::RowTier::Shelf))
+            .notice = true;
+    list_.add(std::make_unique<HdHomeState::SetupRow>()).notice = true;
+    {
+        HdRowList<HdHomeState>::Entry& all = list_.add(
+            std::make_unique<HdPushRow>(HdPushRow::Spec{
+                .label = "All recent games",
+                .page = PageId::HdRecentGames,
+                .tier = app::hd::RowTier::Verb,
+                .icon = app::hd::IconId::Recent
+            })
+        );
+        all.gate = HdHomeState::Gate::HasAny;
+        all.notice = true;
     }
-    raw.emplace_back(setup_);
-    raw.emplace_back(all_gate_);
-    raw.emplace_back(browse_);
-    raw.emplace_back(pair_);
-    raw.emplace_back(separator_);
-    raw.emplace_back(settings_);
-    keyed_.reserve(raw.size());
-    refs_.reserve(raw.size());
-    for (const std::reference_wrapper<IRow>& row : raw) {
-        keyed_.emplace_back(ctx_, row.get());
-        refs_.emplace_back(keyed_.back());
-    }
-    scan_roster_();
-    if (!ctx_.launches.script)
-        refusals_.add();
+    list_.add(std::make_unique<HdHomeState::BrowseRow>()).notice = true;
+    list_
+        .add(
+            std::make_unique<HdPushRow>(HdPushRow::Spec{
+                .label = "Pair Bluetooth controller",
+                .page = PageId::BtPair,
+                .arg = PageArg{PairStart::AutoFirst},
+                .tier = app::hd::RowTier::Verb,
+                .icon = app::hd::IconId::Bluetooth
+            })
+        )
+        .notice = true;
+    list_.add(std::make_unique<HdSeparatorRow>()).notice = true;
+    list_
+        .add(
+            std::make_unique<HdPushRow>(HdPushRow::Spec{
+                .label = "Settings",
+                .page = PageId::HdSettings,
+                .tier = app::hd::RowTier::Verb,
+                .icon = app::hd::IconId::Settings
+            })
+        )
+        .notice = true;
+    state_.scan_roster_(in.at);
+    if (!in.at.ctx.launches.script)
+        state_.refusals_.add();
 }
 
 PageId HdHomePlan::id() const {
@@ -108,11 +104,6 @@ std::string_view HdHomePlan::title() const {
     return "Home";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdHomePlan::rows() const {
-    TASTY_SEAT_BODY(HdHomePlan);
-    return refs_;
-}
-
 RowCount HdHomePlan::pinned() const noexcept {
     TASTY_SEAT_BODY(HdHomePlan);
     return RowCount{1};
@@ -125,12 +116,12 @@ bool HdHomePlan::remembers_focus() const noexcept {
 
 infra::Tally HdHomePlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdHomePlan);
-    return refusals_.sum(cores_.refusals()).sum(launch_.refusals());
+    return state_.refusals_.sum(state_.cores_.refusals()).sum(state_.launch_.refusals());
 }
 
-void HdHomePlan::scan_roster_() {
-    TASTY_SEAT_BODY(HdHomePlan);
-    const app::input::DeviceRoster* roster = controller_roster(ctx_);
+void HdHomeState::scan_roster_(PageCall& at) {
+    TASTY_SEAT_BODY(HdHomeState);
+    const app::input::DeviceRoster* roster = controller_roster(at.ctx);
     if (!roster) {
         fresh_.reset();
         return;
@@ -146,46 +137,49 @@ void HdHomePlan::scan_roster_() {
             break;
         if (e->map != svc::MapOrigin::Default || !wants_map(e->kind))
             continue;
-        fresh_ = NewController{e->key, device_name_shown(ctx_, *e)};
+        fresh_ = NewController{e->key, device_name_shown(at.ctx, *e)};
         return;
     }
 }
 
-Footnote HdHomePlan::footnote(const IRow&) const {
+Footnote HdHomePlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(HdHomePlan);
     Footnote note{};
-    if (FirstBootNotice::pending_in(ctx_)) {
+    if (FirstBootNotice::pending_in(at.ctx)) {
         (void)note.banner.assign(FirstBootNotice::kText);
-    } else if (fresh_) {
+    } else if (state_.fresh_) {
 
         constexpr std::size_t kNameRoom = decltype(note.banner)::kCapacity
             - kNewController.size()
             - kBannerJoin.size()
             - kSetUp.size();
         (void)note.banner.assign(kNewController);
-        (void)note.banner.append(std::string_view{fresh_->name}.substr(0, kNameRoom));
+        (void)note.banner.append(std::string_view{state_.fresh_->name}.substr(0, kNameRoom));
         (void)note.banner.append(kBannerJoin);
         (void)note.banner.append(kSetUp);
     }
     return note;
 }
 
-void HdHomePlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdHomePlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdHomePlan);
-    scan_roster_();
+    state_.scan_roster_(at);
 }
 
-void HdHomePlan::on_focus_moved() {
+void HdHomePlan::on_focus_moved(PageCall& at) {
     TASTY_SEAT_BODY(HdHomePlan);
-    FirstBootNotice::dismiss_in(ctx_);
+    FirstBootNotice::dismiss_in(at.ctx);
 }
 
-bool HdHomePlan::SetupRow::shown() const {
+bool HdHomeState::SetupRow::shown(const HdHomeState& s, const RowView&) const {
     TASTY_SEAT_BODY(SetupRow);
-    return plan_.fresh_.has_value();
+    return s.fresh_.has_value();
 }
 
-app::hd::PageDescription::Row HdHomePlan::SetupRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdHomeState::SetupRow::describe(
+    const HdHomeState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(SetupRow);
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Action;
@@ -195,14 +189,17 @@ app::hd::PageDescription::Row HdHomePlan::SetupRow::describe(const RowCx&) const
     return r;
 }
 
-Transition HdHomePlan::SetupRow::select(const RowCx&) {
+Transition HdHomeState::SetupRow::select(HdHomeState& s, const RowCx&) {
     TASTY_SEAT_BODY(SetupRow);
-    if (!plan_.fresh_)
+    if (!s.fresh_)
         return Transition{};
-    return Transition::push(PageId::HdDefineWizard, PageArg{plan_.fresh_->key});
+    return Transition::push(PageId::HdDefineWizard, PageArg{s.fresh_->key});
 }
 
-app::hd::PageDescription::Row HdHomePlan::BrowseRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdHomeState::BrowseRow::describe(
+    const HdHomeState&,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(BrowseRow);
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Submenu;
@@ -212,9 +209,14 @@ app::hd::PageDescription::Row HdHomePlan::BrowseRow::describe(const RowCx&) cons
     return r;
 }
 
-Transition HdHomePlan::BrowseRow::select(const RowCx&) {
+Transition HdHomeState::BrowseRow::select(HdHomeState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(BrowseRow);
-    return plan_.cores_.open(plan_.ctx_, false);
+    return s.cores_.open(false, cx.at);
+}
+
+std::optional<Transition> HdHomePlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdHomePlan);
+    return state_.cores_.answer(answer, at);
 }
 
 }

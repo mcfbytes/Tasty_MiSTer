@@ -6,12 +6,14 @@
 #include <optional>
 #include <string_view>
 
+#include "cores/drive_tally.h"
 #include "cores/minimig/akiko_drive.h"
 #include "cores/minimig/cd_bus.h"
 #include "cores/minimig/cd_disc.h"
 #include "cores/minimig/cd_slot.h"
 #include "cores/minimig/cd_status.h"
 #include "cores/minimig/cr511_drive.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
@@ -33,9 +35,12 @@ public:
 
     static constexpr std::chrono::milliseconds kTickFloor{1};
 
-    explicit CdDrives(const svc::Vfs& vfs) : clock_(own_clock_), akiko_(vfs) {}
+    explicit CdDrives(const svc::Vfs& vfs) : akiko_(vfs), cdtv_(vfs) {}
 
-    CdDrives(const svc::Vfs& vfs, const os::IClock& clock) : clock_(clock), akiko_(vfs) {}
+    CdDrives(const svc::Vfs& vfs, const os::IClock& clock)
+        : clock_(clock),
+          akiko_(vfs),
+          cdtv_(vfs) {}
 
     void set_active(CdSlot slot, bool on) noexcept;
 
@@ -47,6 +52,12 @@ public:
 
     void osd_opened() noexcept;
 
+    void leaving() noexcept;
+
+    [[nodiscard]] bool owes_leaving() const noexcept {
+        return akiko_.owes_leaving() || cdtv_.owes_leaving();
+    }
+
     void begin_core() noexcept;
 
     [[nodiscard]] proto::DiskAct serve(
@@ -55,6 +66,8 @@ public:
     ) noexcept;
 
     [[nodiscard]] proto::DiskAct settle(BulkBytes bulk) noexcept;
+
+    [[nodiscard]] DriveTally tally() const noexcept;
 
     [[nodiscard]] const AkikoDrive& akiko() const noexcept { return akiko_; }
 
@@ -73,8 +86,12 @@ private:
 
     [[nodiscard]] proto::DiskAct tick_(Instant now) noexcept;
 
+    [[nodiscard]] const os::IClock& clock_ref_() const noexcept {
+        return clock_ ? *clock_ : own_clock_;
+    }
+
     os::MonotonicClock own_clock_{};
-    const os::IClock& clock_;
+    infra::OptRef<const os::IClock> clock_{};
     AkikoDrive akiko_;
     Cr511Drive cdtv_;
     Out out_ = Out::None;

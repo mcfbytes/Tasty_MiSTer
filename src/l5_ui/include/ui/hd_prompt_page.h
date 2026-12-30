@@ -24,8 +24,8 @@ public:
         app::hd::CanvasModel canvas{};
     };
 
-    bool walk(PageWalk& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
 
     PageFacts facts() const override;
 
@@ -39,7 +39,7 @@ protected:
     HdPromptPage(const HdPromptPage&) = delete;
     HdPromptPage& operator=(const HdPromptPage&) = delete;
 
-    [[nodiscard]] virtual Face face() const = 0;
+    [[nodiscard]] virtual Face face(const PageView& at) const = 0;
 
     [[nodiscard]] virtual bool finished() const noexcept = 0;
 

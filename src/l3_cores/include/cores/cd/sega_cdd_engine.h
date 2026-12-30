@@ -17,6 +17,7 @@
 #include "cores/cd/sega_cdd_stat.h"
 #include "cores/cd/sega_frame_word.h"
 #include "cores/types.h"
+#include "infra/listed_enum.h"
 #include "infra/prelude.h"
 #include "svc/types.h"
 
@@ -73,8 +74,17 @@ namespace detail {
     return std::nullopt;
 }
 
-[[nodiscard]] constexpr TocSubmode toc_submode_of(std::uint8_t raw) noexcept {
-    return static_cast<TocSubmode>(raw);
+[[nodiscard]] constexpr std::optional<TocSubmode> toc_submode_of(std::uint8_t raw) noexcept {
+    constexpr std::array kAll{
+        TocSubmode::Position,
+        TocSubmode::TrackRelative,
+        TocSubmode::TrackNumber,
+        TocSubmode::LeadOut,
+        TocSubmode::FirstLast,
+        TocSubmode::TrackInfo,
+        TocSubmode::SubQ
+    };
+    return infra::listed_enum_of(kAll, raw);
 }
 
 }
@@ -125,7 +135,9 @@ private:
 
         [[nodiscard]] std::optional<SegaCddCommand> opcode() const noexcept { return opcode_; }
 
-        [[nodiscard]] TocSubmode toc_submode() const noexcept { return toc_submode_; }
+        [[nodiscard]] std::optional<TocSubmode> toc_submode() const noexcept {
+            return toc_submode_;
+        }
 
         [[nodiscard]] std::uint8_t digits(SegaCddStat::BcdSlot slot) const noexcept {
             return digits_[SegaCddStat::bcd_slot_index(slot)];
@@ -141,7 +153,7 @@ private:
 
     private:
         std::optional<SegaCddCommand> opcode_{};
-        TocSubmode toc_submode_ = TocSubmode::Position;
+        std::optional<TocSubmode> toc_submode_ = TocSubmode::Position;
         std::array<std::uint8_t, 3> digits_{};
     };
 

@@ -30,8 +30,10 @@ constexpr std::string_view kDeviceHelp = "Select opens the device: test it, defi
 
 }
 
-infra::OptRef<const app::input::RosterEntry> HdDevicesPlan::DeviceRow::entry_() const noexcept {
-    const app::input::DeviceRoster* roster = controller_roster(plan_.ctx_);
+infra::OptRef<const app::input::RosterEntry> HdDevicesPlan::DeviceRow::entry_(
+    const PageView& at
+) const noexcept {
+    const app::input::DeviceRoster* roster = controller_roster(at.ctx);
     if (!roster)
         return {};
     const RowSpan<const std::optional<app::input::RosterEntry>> table{std::span{roster->entries}};
@@ -41,61 +43,62 @@ infra::OptRef<const app::input::RosterEntry> HdDevicesPlan::DeviceRow::entry_() 
     return infra::OptRef<const app::input::RosterEntry>{**entry};
 }
 
-bool HdDevicesPlan::DeviceRow::shown() const {
+bool HdDevicesPlan::DeviceRow::shown(const RowView& cx) const {
     TASTY_SEAT_BODY(DeviceRow);
-    return entry_().has_value();
+    return entry_(cx.at).has_value();
 }
 
-Row HdDevicesPlan::DeviceRow::describe(const RowCx&) const {
+Row HdDevicesPlan::DeviceRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(DeviceRow);
     Row r{};
     r.kind = RowKind::Submenu;
-    const infra::OptRef<const app::input::RosterEntry> e = entry_();
+    const infra::OptRef<const app::input::RosterEntry> e = entry_(cx.at);
     if (!e)
         return r;
-    (void)r.label.assign(device_name_shown(plan_.ctx_, *e));
+    (void)r.label.assign(device_name_shown(cx.at.ctx, *e));
     r.icon = device_kind_icon(e->kind);
     if (e->player)
         (void)r.value.assign(player_word(*e->player));
-    const std::optional<infra::Percent> battery = device_battery(plan_.ctx_, *e);
+    const std::optional<infra::Percent> battery = device_battery(cx.at.ctx, *e);
     r.value_icon = battery ? battery_icon(battery) : device_bus_icon(e->bus);
     return r;
 }
 
-Transition HdDevicesPlan::DeviceRow::select(const RowCx&) {
+Transition HdDevicesPlan::DeviceRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(DeviceRow);
-    const infra::OptRef<const app::input::RosterEntry> e = entry_();
+    const infra::OptRef<const app::input::RosterEntry> e = entry_(cx.at.view());
     if (!e)
         return Transition{};
     return Transition::push(PageId::HdControllerDevice, PageArg{e->key});
 }
 
-HdDevicesPlan::HdDevicesPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm) {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    settle_();
-    const auto add = [this](std::unique_ptr<IRow> row) {
-        refs_.emplace_back(*row);
-        owned_.push_back(std::move(row));
-    };
-    refs_.emplace_back(absent_gate_);
-    refs_.emplace_back(none_gate_);
-    for (const RowIndex at : ui::rows(RowCount::truncating(app::input::DeviceRoster::kMaxEntries)))
-        add(std::make_unique<DeviceRow>(*this, at));
+HdDevicesState::HdDevicesState(const HdPlanInputs& in) {
+    TASTY_SEAT_BODY(HdDevicesState);
+    settle_(in.at);
+}
 
-    add(std::make_unique<HdHeaderRow>(kDevicesHeading));
+HdDevicesPlan::HdDevicesPlan(const HdPlanInputs& in) : HdRowPlan<HdDevicesState>(in) {
+    TASTY_SEAT_BODY(HdDevicesPlan);
+    list_.add(
+             std::make_unique<HdValueRow>(HdValueRow::Spec{.label = "Not available", .value = {}})
+    ).gate = HdDevicesState::Gate::Absent;
+    list_
+        .add(std::make_unique<HdValueRow>(HdValueRow::Spec{.label = "No controllers", .value = {}}))
+        .gate = HdDevicesState::Gate::NoneFound;
+    for (const RowIndex at : ui::rows(RowCount::truncating(app::input::DeviceRoster::kMaxEntries)))
+        list_.add(std::make_unique<DeviceRow>(at));
+    list_.add(std::make_unique<HdHeaderRow>(kDevicesHeading));
     for (const SettingLayoutRow& r : kSettingLayout) {
         if (r.group != SettingGroup::ControllersDevices)
             continue;
         if (std::unique_ptr<IRow> row = settings_row_for(r))
-            add(std::move(row));
+            list_.add(std::move(row));
     }
 }
 
-void HdDevicesPlan::settle_() noexcept {
-    absent_ = !ctx_.controllers;
-    const app::input::DeviceRoster* roster = controller_roster(ctx_);
+void HdDevicesState::settle_(PageCall& at) noexcept {
+    absent_ = !at.ctx.controllers;
+    const app::input::DeviceRoster* roster = controller_roster(at.ctx);
     none_ = !absent_ && (!roster || roster->listed().empty());
 }
 
@@ -109,32 +112,23 @@ std::string_view HdDevicesPlan::title() const {
     return group_info(SettingGroup::ControllersDevices).title;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdDevicesPlan::rows() const {
+Footnote HdDevicesPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdDevicesPlan);
-    return refs_;
-}
-
-RowCx HdDevicesPlan::row_cx() const {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-Footnote HdDevicesPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    Footnote note = access_.footnote(focused);
-    if (note.help.empty() && !focused.key() && !absent_ && !none_)
+    const std::optional<RowKey> key = row_key(i);
+    Footnote note = state_.access_.footnote(key, at);
+    if (note.help.empty() && !key && !state_.absent_ && !state_.none_)
         (void)note.help.assign(kDeviceHelp);
     return note;
 }
 
 infra::Tally HdDevicesPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdDevicesPlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-void HdDevicesPlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdDevicesPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdDevicesPlan);
-    settle_();
+    state_.settle_(at);
 }
 
 ConnectDemand HdDevicesPlan::connect_demand() const {
@@ -142,29 +136,34 @@ ConnectDemand HdDevicesPlan::connect_demand() const {
     return ConnectDemand::bluetooth(svc::connect::BtPageMode::Paired, PairStart::Pick);
 }
 
-ISettingHost::Shown HdDevicesPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    return access_.shown(id);
+ISettingHost::Shown HdDevicesState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(HdDevicesState);
+    return access_.shown(id, at);
 }
 
-void HdDevicesPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    access_.step(id, dir);
+void HdDevicesState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdDevicesState);
+    access_.step(id, dir, at);
 }
 
-Transition HdDevicesPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(HdDevicesPlan);
-    return access_.open(id);
+Transition HdDevicesState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(HdDevicesState);
+    return access_.open(id, at);
 }
 
-void HdDevicesPlan::refuse() {
-    TASTY_SEAT_BODY(HdDevicesPlan);
+void HdDevicesState::refuse() {
+    TASTY_SEAT_BODY(HdDevicesState);
     refusals_.add();
 }
 
-void HdDevicesPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+void HdDevicesState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdDevicesState);
+    (void)access_.write(id, edit, at);
+}
+
+std::optional<Transition> HdDevicesPlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(HdDevicesPlan);
-    (void)access_.write(id, edit);
+    return state_.access_.answer(answer, at);
 }
 
 }

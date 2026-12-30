@@ -26,15 +26,17 @@ private:
     [[nodiscard]] bool do_shown(
         const StatusPaneParts& parts,
         IniItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
     [[nodiscard]] Line do_line(
         const StatusPaneParts& parts,
         IniItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
 
-    [[nodiscard]] const app::IniProblems* ini_problems_(const StatusPaneParts& parts) const;
+    [[nodiscard]] const app::IniProblems* ini_problems_(const PageView& at) const;
 };
 
 }

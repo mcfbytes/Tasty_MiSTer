@@ -211,10 +211,9 @@ std::optional<app::SwitchValue> switch_value(const PageContext& ctx, app::Servic
     return view->of(which).value;
 }
 
-HdServicesPlan::HdServicesPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, kBackgroundSlots.total()) {
+HdServicesPlan::HdServicesPlan(const HdPlanInputs& in) : ConnectSlotPlan(kBackgroundSlots.total()) {
     TASTY_SEAT_BODY(HdServicesPlan);
-    read_();
+    read_(in.at);
 }
 
 PageId HdServicesPlan::id() const {
@@ -227,7 +226,7 @@ std::string_view HdServicesPlan::title() const {
     return "Services";
 }
 
-void HdServicesPlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdServicesPlan::refresh(PageCall&) {
     TASTY_SEAT_BODY(HdServicesPlan);
 }
 
@@ -241,12 +240,12 @@ infra::Tally HdServicesPlan::refusals() const noexcept {
     return host_refusals_.sum(ConnectSlotPlan::refusals());
 }
 
-Footnote HdServicesPlan::footnote(const IRow&) const {
+Footnote HdServicesPlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(HdServicesPlan);
     Footnote note{};
-    if (!ctx_.status_port)
+    if (!at.ctx.status_port)
         return note;
-    const std::optional<app::Event::HostEdited> edit = ctx_.status_port->answer_to(sent_);
+    const std::optional<app::Event::HostEdited> edit = at.ctx.status_port->answer_to(sent_);
     if (!edit || edit->edit != app::HostEdit::Switch)
         return note;
     if (edit->verdict == app::HostEditVerdict::Written
@@ -268,39 +267,43 @@ std::optional<app::ServiceSwitch> HdServicesPlan::switch_of(SlotId slot) const n
     return kNetworkSwitches[*at].which;
 }
 
-bool HdServicesPlan::slot_shown(SlotId slot) const {
+bool HdServicesPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(HdServicesPlan);
     if (const std::optional<ServiceSwitch> which = switch_of(slot))
-        return switch_value(ctx_, *which).has_value();
+        return switch_value(at.ctx, *which).has_value();
     if (!kNoteSlot.contains(slot))
         return true;
     for (const NetworkSwitch& entry : kNetworkSwitches) {
-        if (switch_value(ctx_, entry.which))
+        if (switch_value(at.ctx, entry.which))
             return false;
     }
     return true;
 }
 
-app::hd::PageDescription::Row HdServicesPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row HdServicesPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(HdServicesPlan);
     if (kBackgroundHeader.contains(slot))
         return connect_row(RowKind::Header, "Background services");
-    if (const std::optional<std::size_t> at = kBackgroundSlots.subscript_of(slot)) {
-        const BackgroundRow& entry = kBackground[*at];
-        return connect_row(RowKind::Value, entry.label, daemon_words(ctx_, views(), entry.daemon));
+    if (const std::optional<std::size_t> index = kBackgroundSlots.subscript_of(slot)) {
+        const BackgroundRow& entry = kBackground[*index];
+        return connect_row(
+            RowKind::Value,
+            entry.label,
+            daemon_words(at.ctx, views(at), entry.daemon)
+        );
     }
     const std::optional<ServiceSwitch> which = switch_of(slot);
     if (!which) {
         std::string_view note = "None on this image";
-        if (!ctx_.status_port) {
+        if (!at.ctx.status_port) {
             note = "Not available";
-        } else if (!ctx_.status_port->services()) {
+        } else if (!at.ctx.status_port->services()) {
             note = "Checking...";
         }
         return connect_row(RowKind::Value, "Services", note);
     }
     const NetworkSwitch& entry = *entry_of(*which);
-    const std::optional<SwitchValue> value = switch_value(ctx_, *which);
+    const std::optional<SwitchValue> value = switch_value(at.ctx, *which);
     const bool two_state = app::switch_info(*which).allowed == kOffOn;
     app::hd::PageDescription::Row row = connect_row(
         two_state ? RowKind::Toggle : RowKind::Value,
@@ -313,12 +316,12 @@ app::hd::PageDescription::Row HdServicesPlan::slot_describe(SlotId slot) const {
     return row;
 }
 
-Transition HdServicesPlan::slot_select(SlotId slot) {
+Transition HdServicesPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(HdServicesPlan);
     const std::optional<ServiceSwitch> which = switch_of(slot);
     if (!which)
         return Transition{};
-    const std::optional<SwitchValue> current = switch_value(ctx_, *which);
+    const std::optional<SwitchValue> current = switch_value(at.ctx, *which);
     if (!current)
         return Transition{};
     const std::optional<SwitchValue> next = next_value(*which, *current);
@@ -328,24 +331,24 @@ Transition HdServicesPlan::slot_select(SlotId slot) {
     if (*next == SwitchValue::Off && !entry.guard_title.empty()) {
         asked_which_ = *which;
         asked_value_ = *next;
-        return ask(slot, entry.guard_title, entry.guard_body, kYesNo, kOnNo, false);
+        return ask(slot, entry.guard_title, entry.guard_body, kYesNo, kOnNo, false, at);
     }
-    (void)write_(*which, *next);
+    (void)write_(*which, *next, at);
     return Transition{};
 }
 
-Transition HdServicesPlan::slot_confirmed(SlotId slot, RowIndex choice) {
+Transition HdServicesPlan::slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(HdServicesPlan);
     (void)slot;
     if (choice == kYes && asked_which_ != ServiceSwitch::kCount)
-        (void)write_(asked_which_, asked_value_);
+        (void)write_(asked_which_, asked_value_, at);
     asked_which_ = ServiceSwitch::kCount;
     return Transition::pop();
 }
 
-bool HdServicesPlan::write_(ServiceSwitch which, SwitchValue value) {
+bool HdServicesPlan::write_(ServiceSwitch which, SwitchValue value, PageCall& at) {
     const app::UiRequest::SetServiceSwitch request{.which = which, .value = value};
-    const proto::CorrelationTag tag = push_tagged_ask(ctx_.ui_requests, request);
+    const proto::CorrelationTag tag = push_tagged_ask(at.ctx.ui_requests, request);
     if (!tag) {
         host_refusals_.add();
         return false;
@@ -354,8 +357,8 @@ bool HdServicesPlan::write_(ServiceSwitch which, SwitchValue value) {
     return true;
 }
 
-void HdServicesPlan::read_() {
-    if (!push_ask(ctx_.ui_requests, app::UiRequest::ReadServices{}))
+void HdServicesPlan::read_(PageCall& at) {
+    if (!push_ask(at.ctx.ui_requests, app::UiRequest::ReadServices{}))
         host_refusals_.add();
 }
 

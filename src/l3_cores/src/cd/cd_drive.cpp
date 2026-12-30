@@ -45,7 +45,7 @@ void CdDrive::service_tick(proto::link::Wire& wire, proto::IImageSink& sink) noe
     if (!disc)
         return;
     CdWireLink link{port_, wire, sink};
-    CdDialectPorts p{*disc, link, lamp_};
+    CdDialectPorts p{*disc, link, activity_};
     if (auto r = engine_->on_tick(p); !r)
         port_.count_fault();
 }
@@ -136,7 +136,7 @@ std::optional<CdFlow> CdDrive::cd_flow() const noexcept {
 
 CdDrive::CdDrive(const CdProfile& cd, const HostServices& host, infra::OptRef<ICoreWindow> window)
     : cd_(cd),
-      lamp_(host.lamp),
+      activity_(host.disk_activity),
       port_(cd) {
 
     if (!host.discs)

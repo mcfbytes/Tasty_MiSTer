@@ -67,72 +67,77 @@ A2065Window::Shadow LanceRegisters::shadow() const noexcept {
     };
 }
 
-void LanceRegisters::rethink() noexcept {
+bool LanceRegisters::rethink() noexcept {
     lower(Csr0::kIntr);
     if (csr0().intersects(Csr0::kCauses))
         raise(Csr0::kIntr);
-    if (interrupt_line())
-        events_.interrupt();
+    return interrupt_line();
 }
 
-void LanceRegisters::write(LanceWord v, A2065CommandSeq at) noexcept {
+bool LanceRegisters::finish_demand() noexcept {
+    lower(Csr0::kTdmd);
+    return rethink();
+}
+
+LanceRegisters::Edges LanceRegisters::write(LanceWord v, A2065CommandSeq at) noexcept {
     using Rule = LanceCsr::Rule;
     LanceWord& reg = csr_[rap_];
     const bool stopped = csr0().intersects(Csr0::kStop);
     switch (rap_.rule()) {
         case Rule::Status:
-            write_status_(v, at);
-            return;
+            return write_status_(v, at);
         case Rule::InitLow:
             if (stopped)
                 reg = v.masked(kInitLowKeep);
-            return;
+            return {};
         case Rule::InitHigh:
             if (stopped)
                 reg = v.masked(kInitHighKeep);
-            return;
+            return {};
         case Rule::Bus:
             if (stopped)
                 reg = v.masked(kBusKeep);
-            return;
+            return {};
         case Rule::Filter:
             filter_ = filter_.with_register(rap_, v);
-            return;
+            return {};
         case Rule::Station:
             v.store_le(rap_.station_bytes(station_));
-            return;
+            return {};
         case Rule::Mode:
             mode_ = v;
-            return;
+            return {};
         case Rule::RxBaseLow:
             rx_.base = rx_.base.with_low(v);
             mask_rings_();
-            return;
+            return {};
         case Rule::RxBaseHigh:
             rx_.base = rx_.base.with_high(v);
             mask_rings_();
-            return;
+            return {};
         case Rule::TxBaseLow:
             tx_.base = tx_.base.with_low(v);
             mask_rings_();
-            return;
+            return {};
         case Rule::TxBaseHigh:
             tx_.base = tx_.base.with_high(v);
             mask_rings_();
-            return;
+            return {};
         case Rule::RxLength:
             rx_.length = LanceRingLength::of_negated(v);
-            return;
+            return {};
         case Rule::TxLength:
             tx_.length = LanceRingLength::of_negated(v);
-            return;
+            return {};
         case Rule::Plain:
             reg = v;
-            return;
+            return {};
     }
+    return {};
 }
 
-void LanceRegisters::write_status_(LanceWord v, A2065CommandSeq at) noexcept {
+LanceRegisters::Edges LanceRegisters::write_status_(LanceWord v, A2065CommandSeq at) noexcept {
+    Edges edges{};
     const LanceWord before = csr0();
     LanceWord& c0 = csr_[LanceCsr::kStatus];
     c0 = c0.without(Csr0::kInea).with(v.masked(Csr0::kInea));
@@ -154,12 +159,14 @@ void LanceRegisters::write_status_(LanceWord v, A2065CommandSeq at) noexcept {
             init_();
             raise_idon_(at);
             initialised_ = true;
+            edges.initialised = true;
         }
     } else if (rose(Csr0::kInit) && before.intersects(Csr0::kStop)) {
         init_();
         raise_idon_(at);
         lower(Csr0::kRxon.with(Csr0::kTxon).with(Csr0::kStop));
         initialised_ = true;
+        edges.initialised = true;
         csr_[LanceCsr::kBus] = LanceWord{};
     }
 
@@ -169,11 +176,13 @@ void LanceRegisters::write_status_(LanceWord v, A2065CommandSeq at) noexcept {
                 lower(Csr0::kStop);
                 start_units_();
             }
-            events_.transmit_demand();
+            edges.demand = true;
+            return edges;
         }
         lower(Csr0::kTdmd);
     }
-    rethink();
+    edges.line = rethink();
+    return edges;
 }
 
 void LanceRegisters::start_units_() noexcept {
@@ -207,7 +216,6 @@ void LanceRegisters::init_() noexcept {
         ram_.ram_word(block + kInitStation + kWord * pair)
             .store_le(station.subspan(pair * sizeof(LanceWord)).first<sizeof(LanceWord)>());
     }
-    events_.initialised(station_);
     mask_rings_();
 }
 

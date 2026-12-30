@@ -13,9 +13,8 @@
 #include "app/config_slot_cell.h"
 #include "app/event.h"
 #include "app/link_rx_channel.h"
-#include "app/link_tx_channel.h"
 #include "app/negotiated_core.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/ui_request.h"
 #include "cores/config_codec.h"
 #include "cores/mra/switch_table.h"
@@ -43,13 +42,9 @@ class ConfigSaves {
 
 public:
     struct Wiring {
-        LinkTxChannel<SeatTag::Main>& inbox;
         const LinkRxChannel<SeatTag::Main>& rx;
-        OwnerTally& tally;
-        EventQueue<SeatTag::Main>& owner_events;
         const svc::Vfs& vfs;
         const proto::StatusCell& status_cell;
-        const NegotiatedCore& negotiated;
         infra::OptRef<ISleeper> sleeper;
         ConfigSlotCell& config_slot;
     };
@@ -58,26 +53,60 @@ public:
     ConfigSaves(const ConfigSaves&) = delete;
     ConfigSaves& operator=(const ConfigSaves&) = delete;
 
-    void on(const UiRequest::SaveConfig& req, const UiRequest::Head& head);
-    void on(const UiRequest::SaveDips& req, const UiRequest::Head& head) noexcept;
-    void on(const UiRequest::SaveCoreConfig& req, const UiRequest::Head& head) noexcept;
+    void on(
+        const UiRequest::SaveConfig& req,
+        const UiRequest::Head& head,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
+    void on(
+        const UiRequest::SaveDips& req,
+        const UiRequest::Head& head,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    ) noexcept;
+    void on(
+        const UiRequest::SaveCoreConfig& req,
+        const UiRequest::Head& head,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    ) noexcept;
 
-    void on(const UiRequest::ResetCoreDefaults& req, const UiRequest::Head& head);
+    void on(
+        const UiRequest::ResetCoreDefaults& req,
+        const UiRequest::Head& head,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
-    [[nodiscard]] SlotLoad load_slot(cores::ConfigSlot slot, CorrelationTag tag);
+    [[nodiscard]] SlotLoad load_slot(
+        cores::ConfigSlot slot,
+        CorrelationTag tag,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
-    void on_save_bytes(const proto::LinkEvent::SaveBytes& e);
+    void on_save_bytes(
+        const proto::LinkEvent::SaveBytes& e,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
-    void on_slot_value(const proto::LinkEvent::SaveBytes& e);
+    void on_slot_value(
+        const proto::LinkEvent::SaveBytes& e,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
-    void publish_slot_previews();
+    void publish_slot_previews(const NegotiatedCore& core);
 
-    [[nodiscard]] std::string slot_rel(cores::ConfigSlot slot) const;
+    [[nodiscard]] std::string slot_rel(cores::ConfigSlot slot, const NegotiatedCore& core) const;
 
-    void order_save_upload_() noexcept;
+    void order_save_upload_(OwnerIo& io) noexcept;
     [[nodiscard]] bool order_save_ask(
         proto::SaveKind kind,
         CorrelationTag tag,
+        OwnerIo& io,
         bool gating = false
     ) noexcept;
 
@@ -87,26 +116,38 @@ private:
         std::string rel{};
     };
 
-    [[nodiscard]] Ex<std::optional<DipDefaults>> dip_defaults_() const;
+    [[nodiscard]] Ex<std::optional<DipDefaults>> dip_defaults_(const NegotiatedCore& core) const;
 
-    [[nodiscard]] bool push_dip_defaults_(const cores::mra::SwitchTable& table) noexcept;
-    void publish_save_verdict_(bool ok, CorrelationTag tag) noexcept;
-    [[nodiscard]] bool write_durably_(std::string_view rel, std::span<const std::byte> bytes);
+    [[nodiscard]] bool push_dip_defaults_(
+        const cores::mra::SwitchTable& table,
+        OwnerIo& io
+    ) noexcept;
+    static void publish_save_verdict_(bool ok, CorrelationTag tag, OwnerIo& io) noexcept;
+    [[nodiscard]] bool write_durably_(
+        std::string_view rel,
+        std::span<const std::byte> bytes,
+        OwnerIo& io
+    );
 
     [[nodiscard]] std::vector<std::uint8_t> read_slot_(std::string_view rel) const;
-    [[nodiscard]] bool bind_slot_value(std::string_view rel);
+    [[nodiscard]] bool order_slot_bind_(
+        std::string_view rel,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
-    [[nodiscard]] Ex<proto::FileId> intern_value_(std::span<const std::byte> value);
-    [[nodiscard]] infra::OptRef<const cores::IConfigCodec> codec_() const noexcept;
+    [[nodiscard]] static Ex<proto::FileId> intern_value_(
+        std::span<const std::byte> value,
+        OwnerIo& io
+    );
+    [[nodiscard]] static infra::OptRef<const cores::IConfigCodec> codec_(
+        const NegotiatedCore& core
+    ) noexcept;
 
-    LinkTxChannel<SeatTag::Main>& inbox_;
     const LinkRxChannel<SeatTag::Main>& rx_;
-    OwnerTally& tally_;
-    EventQueue<SeatTag::Main>::Producer owner_events_;
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
     const proto::StatusCell& status_cell_;
-    const NegotiatedCore& negotiated_;
     infra::OptRef<ISleeper> sleeper_;
     cores::ConfigSlot slot_save_slot_{};
     ConfigSlotTable preview_scratch_{};

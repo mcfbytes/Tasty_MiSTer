@@ -37,6 +37,8 @@ struct DiskProtocolRow {
 
     bool wide = false;
 
+    bool keeps = false;
+
     [[nodiscard]] constexpr bool captures() const noexcept { return lane && lane->captures; }
 };
 
@@ -61,7 +63,8 @@ inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
     {.protocol = DiskProtocol::AmigaCd,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}),
      .lane = DiskLaneAct{.needs = LaneNeed::LongFrame},
-     .wide = true},
+     .wide = true,
+     .keeps = true},
 });
 
 consteval bool disk_protocol_rows_name_each_label_once() {

@@ -47,7 +47,8 @@ public:
         proto::StageKey key,
         std::string_view path,
         std::unique_ptr<IFile> file,
-        proto::FileSize size
+        proto::FileSize size,
+        infra::OptRef<const BlankSaveSpec> blank = {}
     );
 
     void take_reformatted(proto::StageKey key, std::string_view path, const BlankSaveSpec& blank);
@@ -64,12 +65,16 @@ public:
 
     void found_identical(proto::StageRevision rev) noexcept;
 
+    void keep_file(proto::StageRevision rev) noexcept;
+
     void note_fault(const Error& e) noexcept {
         faults_.add();
         last_fault_ = e;
     }
 
     void note_decline() noexcept { declines_.add(); }
+
+    void note_read(TimePoint now) noexcept { last_read_ = now; }
 
     [[nodiscard]] Ex<infra::ByteCount> read(proto::FileOffset at, std::span<std::byte> dst);
 
@@ -99,6 +104,8 @@ public:
     [[nodiscard]] bool unsaved() const noexcept { return rev_ != saved_; }
 
     [[nodiscard]] bool present() const noexcept { return present_; }
+
+    [[nodiscard]] bool holds_no_data() const noexcept;
 
     [[nodiscard]] bool blank() const noexcept { return blank_ && !image_.empty(); }
 
@@ -131,6 +138,7 @@ private:
     bool blank_ = false;
     infra::OptRef<const BlankSaveSpec> declared_blank_{};
     TimePoint last_write_{};
+    TimePoint last_read_{};
     infra::Tally commits_{};
     infra::Tally skipped_identical_{};
     infra::Tally faults_{};

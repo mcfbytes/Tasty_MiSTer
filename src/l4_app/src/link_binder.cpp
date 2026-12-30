@@ -77,7 +77,7 @@ Ex<void> LinkBinder::bind_session(
     return {};
 }
 
-bool LinkBinder::bridge_windows_live() const noexcept {
+bool LinkBinder::bridge_windows_live() noexcept {
 
     if (feeder_.attached())
         return true;

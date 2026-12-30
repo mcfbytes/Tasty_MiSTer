@@ -12,7 +12,6 @@
 
 #include "app/carrier.h"
 #include "app/cheat_apply.h"
-#include "app/core_block_roles.h"
 #include "app/core_tenancy.h"
 #include "app/delivered.h"
 #include "app/event.h"
@@ -47,13 +46,11 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "proto/block_roles.h"
 #include "proto/link/download_session.h"
 #include "proto/link/frame_route.h"
 #include "proto/link/link_line.h"
 #include "proto/image_bracket.h"
 #include "proto/link_op.h"
-#include "proto/no_block_roles.h"
 #include "proto/osd_surface.h"
 #include "proto/link/spi_fio_queue.h"
 #include "proto/link/wire.h"
@@ -103,6 +100,7 @@ public:
 
         infra::Tally cheat_held_rounds{};
         infra::Tally cheat_hold_abandons{};
+        infra::Tally late_closes{};
     };
 
     struct Wiring {
@@ -206,6 +204,11 @@ public:
         const proto::link::LinkLine& line
     ) noexcept;
 
+    void note_facts_refused() noexcept {
+        TASTY_SEAT_BODY(HeldTransfer);
+        facts_refused_ = true;
+    }
+
     [[nodiscard]] bool file_tx_held() const noexcept { return ftx_open_.has_value(); }
 
     [[nodiscard]] bool stage_held() const noexcept { return stage_open_.has_value(); }
@@ -229,7 +232,7 @@ private:
 
     void before_close(bool remounts_saves, const TransferCtx& tx) noexcept;
 
-    void announce_open_save(proto::IBlockRoles& roles, const TransferCtx& tx) noexcept;
+    void announce_open_save(infra::OptRef<cores::Core> core, const TransferCtx& tx) noexcept;
 
     [[nodiscard]] std::optional<Delivered::Edge> stream_file_tx_(
         const proto::LinkOp::FileTx& a,
@@ -259,6 +262,12 @@ private:
     [[nodiscard]] proto::IImageSink& sink_of_(const TransferCtx& tx) const noexcept;
 
     void cut_file_tx_(infra::OptRef<cores::Core> current, const TransferCtx& tx) noexcept;
+
+    void cut_load_(infra::OptRef<cores::Core> current, const TransferCtx& tx) noexcept;
+
+    void settle_saves_(cores::Core& core, bool landed, const TransferCtx& tx) noexcept;
+
+    void tell_saves_refused_() noexcept;
 
     [[nodiscard]] infra::OptRef<cores::IStreamLoad> live_load_(
         cores::Core& core,
@@ -371,6 +380,7 @@ private:
     };
 
     std::optional<OpenSave> open_save_;
+    bool facts_refused_ = false;
     FileTxLevel ftx_level_scratch_{};
     FileTxLevelCell& ftx_level_cell_;
 

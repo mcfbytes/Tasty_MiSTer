@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -14,7 +13,9 @@
 #include "svc/config/ini_stamp.h"
 #include "svc/config/setting_edit.h"
 #include "svc/config/setting_id.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/setting_host.h"
 #include "ui/settings/settings_port.h"
@@ -24,85 +25,78 @@ namespace mister::ui {
 
 struct HdPlanInputs;
 
-class StructuredValuePlan final : public IHdPlan, public ISettingHost {
+struct StructuredValueState final : public ISettingHost, public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    StructuredValuePlan(const HdPlanInputs& in, svc::SettingId id);
-    StructuredValuePlan(const StructuredValuePlan&) = delete;
-    StructuredValuePlan& operator=(const StructuredValuePlan&) = delete;
+    StructuredValueState(const HdPlanInputs& in, svc::SettingId id);
+    StructuredValueState(const StructuredValueState&) = delete;
+    StructuredValueState& operator=(const StructuredValueState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
+    Shown shown(svc::SettingId id, const PageView& at) const override;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+    Transition open(svc::SettingId id, PageCall& at) override;
+    using HdPlanState::open;
     void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
-
-private:
+    void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
     using EntryIndex = svc::SettingEdit::EntryIndex;
 
-    class FieldRow final : public IRow {
+    class FieldRow final : public IStateRow<StructuredValueState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        FieldRow(StructuredValuePlan& plan, RowIndex at) noexcept : plan_(plan), at_(at) {}
+        explicit FieldRow(RowIndex at) noexcept : at_(at) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-        Transition step(CycleDir dir, const RowCx&) override;
+        bool shown(const StructuredValueState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const StructuredValueState&,
+            const RowView& cx
+        ) const override;
+        Transition select(StructuredValueState&, const RowCx& cx) override;
+        Transition step(StructuredValueState&, CycleDir dir, const RowCx& cx) override;
 
     private:
-        StructuredValuePlan& plan_;
         RowIndex at_;
     };
 
-    class EntryRow final : public IRow {
+    class EntryRow final : public IStateRow<StructuredValueState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        EntryRow(StructuredValuePlan& plan, EntryIndex at) noexcept : plan_(plan), at_(at) {}
+        explicit EntryRow(EntryIndex at) noexcept : at_(at) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        bool shown(const StructuredValueState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const StructuredValueState&,
+            const RowView& cx
+        ) const override;
+        Transition select(StructuredValueState&, const RowCx& cx) override;
 
     private:
-        StructuredValuePlan& plan_;
         EntryIndex at_;
     };
 
-    class ActionRow final : public IRow {
+    class ActionRow final : public IStateRow<StructuredValueState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ActionRow(StructuredValuePlan& plan) noexcept : plan_(plan) {}
-
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        StructuredValuePlan& plan_;
+        app::hd::PageDescription::Row describe(
+            const StructuredValueState&,
+            const RowView& cx
+        ) const override;
+        Transition select(StructuredValueState&, const RowCx& cx) override;
     };
 
-    [[nodiscard]] bool editable_() const;
+    [[nodiscard]] bool editable_(const PageView& at) const;
     [[nodiscard]] bool listing_() const noexcept;
 
-    [[nodiscard]] bool has_entry_(EntryIndex at) const;
-    void step_field_(RowIndex at, CycleDir dir);
-    Transition save_();
-    Transition add_entry_();
-    Transition remove_entry_(EntryIndex at);
+    [[nodiscard]] bool has_entry_(EntryIndex pos, const PageView& at) const;
+    void step_field_(RowIndex row, CycleDir dir, PageCall& at);
+    Transition save_(PageCall& at);
+    Transition add_entry_(PageCall& at);
+    Transition remove_entry_(EntryIndex pos, PageCall& at);
 
-    [[nodiscard]] bool list_busy_();
-    void list_sent_();
+    [[nodiscard]] bool list_busy_(PageCall& at);
+    void list_sent_(PageCall& at);
 
     struct ListSent {
         svc::IniStamp stamp{};
@@ -114,8 +108,20 @@ private:
     std::unique_ptr<IStructuredForm> form_;
     infra::Tally refusals_{};
     std::optional<ListSent> sent_{};
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+};
+
+class StructuredValuePlan final : public HdRowPlan<StructuredValueState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    StructuredValuePlan(const HdPlanInputs& in, svc::SettingId id);
+    StructuredValuePlan(const StructuredValuePlan&) = delete;
+    StructuredValuePlan& operator=(const StructuredValuePlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 };
 
 }

@@ -52,10 +52,11 @@ bool SidecarSlot::wants_pass(const LinkTxChannel<SeatTag::Main>& inbox) const no
     return send_.has_value() && inbox.ring().size() < cores::PayloadPieces::kAhead;
 }
 
-void SidecarSlot::step(cores::ILadderHost& host, OwnerTally& tally) {
+void SidecarSlot::step(IRungHost& host) {
     TASTY_SEAT_BODY(SidecarSlot);
     if (!send_ || send_->step(host) == cores::SidecarSend::Pass::Waiting)
         return;
+    OwnerTally& tally = host.io().tally;
     tally.sidecars_sent.add(send_->sent());
     tally.sidecar_failures.add(send_->failures());
     send_.reset();

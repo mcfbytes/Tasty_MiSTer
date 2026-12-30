@@ -245,4 +245,14 @@ bool BitstreamProgrammer::scanout_unread() const noexcept {
     return bridges_->scanout_unread();
 }
 
+void BitstreamProgrammer::blank_scanout() noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    bridges_->blank_scanout();
+}
+
+void BitstreamProgrammer::restore_scanout(hal::AfterBlack after) noexcept {
+    TASTY_SEAT_BODY(BitstreamProgrammer);
+    bridges_->restore_scanout(after);
+}
+
 }

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -65,6 +66,7 @@ void SaveUploadRelay::service_rt(
 
                 rt_.liveness_drops.add();
                 rt_.order.owed = false;
+                count_loss_();
                 cut_(wire);
             }
         }
@@ -79,19 +81,22 @@ void SaveUploadRelay::service_rt(
         return;
 
     while (Loan l = chan_.reap())
-        rt_.stale.add();
+        stale_(l);
     if (rt_.order.owed)
         start_(wire.port().width());
 }
 
 void SaveUploadRelay::forget(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    if (unwritten_())
+        rt_.lost.add();
+    leave_();
     rt_.stamp = rt_.stamp.next_core();
     cut_(wire);
     rt_.order.owed = false;
 
     while (Loan l = chan_.reap())
-        rt_.stale.add();
+        stale_(l);
 }
 
 bool SaveUploadRelay::settled() const noexcept {
@@ -110,10 +115,41 @@ proto::FioWordCount SaveUploadRelay::take_round_words() noexcept {
 
 void SaveUploadRelay::yield_to_reset(proto::link::Wire& wire) noexcept {
     TASTY_SEAT_BODY_MEDIATOR(SaveUploadRelay, A);
+    if (unwritten_())
+        rt_.lost.add();
+    leave_();
     rt_.order.owed = false;
     if (!rt_.pull_out)
         return;
     cut_(wire);
+}
+
+void SaveUploadRelay::count_loss_() noexcept {
+    if (!rt_.order.owed)
+        rt_.lost.add();
+}
+
+void SaveUploadRelay::leave_() noexcept {
+    if (rt_.pull_out && rt_.closed)
+        rt_.left = rt_.stamp;
+}
+
+void SaveUploadRelay::stale_(const Loan& l) noexcept {
+    if (!rt_.left || !l->ask.head.matches(*rt_.left)) {
+        rt_.stale.add();
+        return;
+    }
+    rt_.left.reset();
+    const std::optional<proto::SaveAct::Done> verdict = l.completed()
+        ? infra::as<proto::SaveAct::Done>(l->act)
+        : std::nullopt;
+    if (verdict && verdict->ok) {
+        rt_.saved.add();
+        return;
+    }
+
+    rt_.failed.add();
+    rt_.lost.add();
 }
 
 void SaveUploadRelay::cut_(proto::link::Wire& wire) noexcept {
@@ -168,11 +204,12 @@ void SaveUploadRelay::start_(hal::Width width) noexcept {
 void SaveUploadRelay::land_(proto::link::Wire& wire, Loan&& l) noexcept {
     const RelayStamp h = l->ask.head;
     if (!h.matches(rt_.stamp)) {
-        rt_.stale.add();
+        stale_(l);
         return;
     }
     if (!l.completed()) {
         rt_.stale.add();
+        count_loss_();
         cut_(wire);
         return;
     }
@@ -186,6 +223,7 @@ void SaveUploadRelay::on(const proto::SaveAct::Done& d, Loan&, proto::link::Wire
         rt_.saved.add();
     } else {
         rt_.failed.add();
+        count_loss_();
     }
 }
 
@@ -259,11 +297,13 @@ void SaveUploadRelay::resume_(Loan& l) noexcept {
 
 void SaveUploadRelay::refuse_(proto::link::Wire& wire) noexcept {
     rt_.refused.add();
+    count_loss_();
     cut_(wire);
 }
 
 void SaveUploadRelay::fault_(proto::link::Wire& wire) noexcept {
     rt_.wire_faults.add();
+    count_loss_();
     cut_(wire);
 }
 

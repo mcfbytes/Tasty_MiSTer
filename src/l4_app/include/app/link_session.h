@@ -41,6 +41,7 @@
 #include "app/session_rows.h"
 #include "app/held_transfer.h"
 #include "app/frame_stall.h"
+#include "app/leaving_hold.h"
 #include "app/ocram_frame_lane.h"
 #include "app/ladder_cell.h"
 #include "app/session_tally.h"
@@ -251,6 +252,7 @@ public:
     Result on(const proto::LinkOp::RearmLink& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SetKeyMap& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::EndLoading& a, const LinkOpCtx& ctx) noexcept;
+    Result on(const proto::LinkOp::ReadOsdMask& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::ApplyUart& a, const LinkOpCtx& ctx) noexcept;
     Result on(const proto::LinkOp::SaveUpload& a, const LinkOpCtx& ctx) noexcept;
     Result misrouted(const proto::LinkOp& op, const LinkOpCtx& ctx) noexcept;
@@ -275,6 +277,8 @@ public:
     [[nodiscard]] SaveUploadRelay& saves() noexcept { return saves_; }
 
     [[nodiscard]] bool save_window_due() const noexcept;
+
+    [[nodiscard]] bool keeps_first(const proto::LinkOp& op) noexcept;
 
     [[nodiscard]] pcm::MailboxRelay& mailbox() noexcept { return mailbox_; }
 
@@ -335,6 +339,10 @@ public:
     [[nodiscard]] bool save_lane_fio_free() noexcept;
     [[nodiscard]] bool settle_save_step(bool fio_free);
 
+    void drop_image_window() noexcept;
+
+    [[nodiscard]] bool settle_leaving_step();
+
     [[nodiscard]] const BoardOps& board_ops() const noexcept { return ops_; }
 
     [[nodiscard]] const os::IClock& clock() const noexcept { return clock_; }
@@ -386,6 +394,12 @@ private:
     void drop_routes_() noexcept;
 
     void release_pads_() noexcept;
+
+    [[nodiscard]] bool begin_leaving_() noexcept;
+
+    void settle_leaving_() noexcept;
+
+    [[nodiscard]] bool service_image_() noexcept;
 
     [[nodiscard]] Ex<void> raise_session_(const SessionUpOrder& up);
 
@@ -449,6 +463,8 @@ private:
     [[nodiscard]] bool fio_free_() noexcept;
 
     void push(const Event::SessionAdvisory& a);
+
+    void tell_user_() noexcept;
 
     [[nodiscard]] std::string_view conf_str_name() const noexcept;
 
@@ -565,6 +581,8 @@ private:
     };
 
     TeardownWitness witness_{};
+
+    LeavingHold leaving_{};
 
     void take_park_ask_() noexcept;
 

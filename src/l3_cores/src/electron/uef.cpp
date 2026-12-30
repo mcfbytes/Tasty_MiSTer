@@ -24,7 +24,9 @@ struct TapeImage {
 
     [[nodiscard]] std::size_t size() const noexcept { return v.size(); }
 
-    [[nodiscard]] ChunkId id_at(std::size_t at) const noexcept { return chunk_id(u16_at(at)); }
+    [[nodiscard]] std::optional<ChunkId> id_at(std::size_t at) const noexcept {
+        return chunk_id(u16_at(at));
+    }
 
     [[nodiscard]] std::uint16_t ms_at(std::size_t at) const noexcept { return u16_at(at); }
 
@@ -68,7 +70,7 @@ struct Walk {
     for (;;) {
         if (pos + kChunkHeaderBytes > image.size())
             break;
-        const ChunkId id = image.id_at(pos);
+        const std::optional<ChunkId> id = image.id_at(pos);
 
         if (id == ChunkId::ShortRead)
             break;

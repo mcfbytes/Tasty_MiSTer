@@ -11,7 +11,7 @@ void PrefetchMain::start() noexcept {
 void PrefetchMain::serve() noexcept {
     if (stopping())
         return;
-    prefetch_.serve();
+    worker_.serve();
 }
 
 }

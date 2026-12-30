@@ -80,8 +80,7 @@ public:
     void forget(proto::link::Wire& wire) noexcept;
 
     [[nodiscard]] bool window_owed() const noexcept {
-        return !rt_.unopened.reached(kOpenBoundRounds)
-            && (rt_.order.owed || (rt_.pull_out && !rt_.closed));
+        return !rt_.unopened.reached(kOpenBoundRounds) && unwritten_();
     }
 
     [[nodiscard]] bool settled() const noexcept;
@@ -91,8 +90,6 @@ public:
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
 
     void yield_to_reset(proto::link::Wire& wire) noexcept override;
-
-    static constexpr svc::LaneClass kLaneClass = svc::LaneClass::Bulk;
 
     void serve() noexcept override;
 
@@ -124,9 +121,13 @@ public:
 
     [[nodiscard]] std::uint32_t liveness_drops() const noexcept { return rt_.liveness_drops.get(); }
 
+    [[nodiscard]] infra::Tally lost() const noexcept { return infra::Tally{rt_.lost.get()}; }
+
     [[nodiscard]] Chan::Census census() const noexcept { return chan_.census(); }
 
 private:
+    friend struct SaveUploadRelayTestAccess;
+
     struct Order {
         cores::mra::NvramSave image{};
         FixedStr<kConfigRelCap, StrFit::Reject> rel{};
@@ -144,6 +145,16 @@ private:
     void fault_(proto::link::Wire& wire) noexcept;
     void start_(hal::Width width) noexcept;
 
+    [[nodiscard]] bool unwritten_() const noexcept {
+        return rt_.order.owed || (rt_.pull_out && !rt_.closed);
+    }
+
+    void count_loss_() noexcept;
+
+    void leave_() noexcept;
+
+    void stale_(const Loan& l) noexcept;
+
     void cut_(proto::link::Wire& wire) noexcept;
     void end_pull_(proto::link::Wire& wire) noexcept;
     void close_window_(proto::link::Wire& wire) noexcept;
@@ -160,8 +171,9 @@ private:
         infra::Tally unanswered{};
         infra::Tally unopened{};
         bool closed = false;
+        std::optional<RelayStamp> left{};
         xthread::Counter started{}, acts{}, saved{}, failed{}, refused{}, stale{}, wire_faults{},
-            liveness_drops{};
+            liveness_drops{}, lost{};
     };
 
     struct Io {

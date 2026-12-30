@@ -26,14 +26,14 @@ std::string volume_bar(VolumeCuts cuts) {
     return bar;
 }
 
-std::string master_volume_bar(app::AudioPump& audio) {
+std::string master_volume_bar(const app::AudioPump& audio) {
     const auto& model = audio.model();
     const proto::Attenuation core = audio.filter_answered() ? proto::Attenuation{}
                                                             : model.lead_with_boost().attenuation();
     return volume_bar({.core = core, .own = model.attenuation()});
 }
 
-std::string volume_window_text(app::AudioPump& audio) {
+std::string volume_window_text(const app::AudioPump& audio) {
     std::string text{glyph_char(Glyph::Speaker)};
     text.push_back(' ');
     return text.append(audio.model().muted() ? "Mute" : master_volume_bar(audio));

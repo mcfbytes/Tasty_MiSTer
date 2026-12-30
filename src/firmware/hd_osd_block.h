@@ -6,24 +6,20 @@
 #include "app/hd/hd_flip_slot.h"
 #include "app/hd/hd_osd_ask.h"
 #include "app/hd/hd_osd_main.h"
-#include "app/hd/hd_osd_screen.h"
 #include "app/hd/hd_osd_status.h"
-#include "app/hps_framebuffer.h"
-#include "app/output_geometry.h"
-#include "app/video_pump_stats.h"
+#include "app/hd/hd_renderer.h"
 #include "boot_parts.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/xthread/polled.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/xthread/park_wake.h"
+#include "latched_seats.h"
 #include "main_cx.h"
 #include "open_verdict.h"
 #include "seat_stops.h"
 #include "os/clock.h"
-#include "os/ui_vt_console.h"
 #include "svc/config_snapshot.h"
 
 namespace mister::fw {
@@ -48,9 +44,6 @@ public:
     HdOsdBlock(
         const BootParts& plat,
         const os::IClock& clock,
-        app::HpsFramebuffer& fb,
-        const app::IOutputGeometry& output,
-        const app::VideoStatsCell& stats,
         HdOsdBlockWires& wires,
         xthread::WakeRef<SeatTag::HdOsd> hd_wake,
         SeatStops& stops,
@@ -62,10 +55,8 @@ public:
     void latch(const svc::ConfigSnapshot& c) noexcept;
     [[nodiscard]] std::optional<app::hd::HdOsdMain> make_main(const MainCx& cx) noexcept;
 
-    [[nodiscard]] infra::OptRef<app::hd::HdOsdScreen> screen() noexcept;
-
-    [[nodiscard]] const app::hd::HdOsdStatusCell& status() const noexcept {
-        return wires_.hd_status_;
+    [[nodiscard]] HdSeat seat() const noexcept {
+        return hd_raster_ && hd_fds_ ? HdSeat::Bound : HdSeat::Absent;
     }
 
     HdOsdBlockWires& wires_;
@@ -73,9 +64,6 @@ public:
 
     bool hd_raster_ = false;
     app::hd::HdRenderer hd_renderer_;
-
-    os::UiVtConsole hd_vt_console_{};
-    app::hd::HdOsdScreen hd_screen_;
 
 private:
     std::optional<app::hd::HdRenderer::Frame> map_frame_(

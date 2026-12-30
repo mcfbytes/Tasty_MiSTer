@@ -29,7 +29,6 @@ public:
 
     struct Wiring {
         const svc::disc::DiscReadService::GeomCell& geometry;
-        svc::disc::DiscReadService& discs;
     };
 
     explicit DiscFrameSource(const Wiring& w) noexcept : w_(w) {}
@@ -42,10 +41,13 @@ public:
 
     [[nodiscard]] bool mount_changed() noexcept;
 
-    [[nodiscard]] std::span<const std::byte> frame_for(proto::Lba lba) noexcept;
+    [[nodiscard]] std::span<const std::byte> frame_for(
+        svc::disc::DiscReadService& discs,
+        proto::Lba lba
+    ) noexcept;
 
     void read_ahead_from(proto::Lba served) noexcept;
-    [[nodiscard]] bool read_ahead_one() noexcept;
+    [[nodiscard]] bool read_ahead_one(svc::disc::DiscReadService& discs) noexcept;
 
     [[nodiscard]] bool ahead_idle() const noexcept { return ahead_done_ >= kReadAhead; }
 
@@ -56,8 +58,12 @@ private:
     };
 
     void drop_ahead_() noexcept;
-    void fill_frame_(proto::Lba lba) noexcept;
-    void read_engine_(svc::disc::DiscReadSlot& s, proto::Lba lba) noexcept;
+    void fill_frame_(svc::disc::DiscReadService& discs, proto::Lba lba) noexcept;
+    void read_engine_(
+        svc::disc::DiscReadService& discs,
+        svc::disc::DiscReadSlot& s,
+        proto::Lba lba
+    ) noexcept;
     [[nodiscard]] bool take_ahead_(proto::Lba lba) noexcept;
 
     [[nodiscard]] std::span<std::byte> frame_view_() noexcept;

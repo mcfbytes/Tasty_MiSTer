@@ -12,6 +12,7 @@
 #include "infra/endian.h"
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
+#include "svc/games_home.h"
 #include "svc/vfs.h"
 
 namespace mister::app::recents {
@@ -147,11 +148,11 @@ Ex<void> PlayedHistory::record(const Record& r) {
         if (auto l = load(); !l)
             return l;
     }
-    const auto at = std::find_if(records_.begin(), records_.end(), [&r](const Record& have) {
-        return have.core_image == r.core_image && have.path == r.path;
+
+    const std::string file = svc::one_spelling(r.path, vfs_);
+    std::erase_if(records_, [&](const Record& have) {
+        return have.core_image == r.core_image && svc::one_spelling(have.path, vfs_) == file;
     });
-    if (at != records_.end())
-        records_.erase(at);
     records_.insert(records_.begin(), r);
     while (records_.size() > kMax)
         records_.pop_back();

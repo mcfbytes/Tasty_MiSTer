@@ -6,8 +6,8 @@
 #include <optional>
 
 #include "app/board_ops.h"
-#include "app/link_tx_channel.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
+#include "app/recents/ui_write_marks.h"
 #include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -36,22 +36,16 @@ public:
 
     BoardReboot(
         const os::IClock& clock,
-        LinkTxChannel<SeatTag::Main>& inbox,
-        OwnerTally& owner_tally,
-        SaveStageDirector& director,
-        infra::OptRef<hal::IBootHandoff> handoff,
+        const recents::UiWriteMarks& ui_writes,
         infra::OptRef<IBoardReset> reset,
         infra::OptRef<ISleeper> sleeper
     ) noexcept
         : clock_(clock),
-          inbox_(inbox),
-          owner_tally_(owner_tally),
-          director_(director),
-          handoff_(handoff),
+          ui_writes_(ui_writes),
           reset_(reset),
           sleeper_(sleeper) {}
 
-    [[nodiscard]] Ex<void> reboot(bool cold);
+    [[nodiscard]] Ex<void> reboot(bool cold, infra::OptRef<hal::IBootHandoff> page);
 
     [[nodiscard]] infra::Tally reboots() const noexcept { return reboots_; }
 
@@ -68,7 +62,10 @@ public:
         bool ordered = false;
         proto::RebootSeq seq{};
         std::optional<CommitAllOrder> commit{};
+        bool capturing = false;
     };
+
+    enum class First : std::uint8_t { Nothing, LastSave };
 
     struct Tally {
         infra::Tally reboots_settled{};
@@ -79,17 +76,25 @@ public:
     static constexpr std::chrono::nanoseconds kDrainBoundNs{5'000'000'000};
     static_assert(proto::kRebootCommitBound == kDrainBoundNs);
 
-    void settle(bool cold);
+    void settle(bool cold, OwnerIo& io, First first = First::Nothing);
 
-    void settle_restart();
+    void settle_restart(OwnerIo& io, First first = First::Nothing);
+
+    void captured(OwnerIo& io);
+
+    [[nodiscard]] bool capturing() const noexcept { return owed_ && owed_->capturing; }
 
     [[nodiscard]] bool restart_due() const noexcept { return restart_due_; }
 
-    void quiesced();
+    void quiesced(SaveStageDirector& director);
 
-    [[nodiscard]] bool watch();
+    [[nodiscard]] bool watch(
+        SaveStageDirector& director,
+        infra::OptRef<hal::IBootHandoff> page,
+        OwnerIo& io
+    );
 
-    void finish();
+    void finish(infra::OptRef<hal::IBootHandoff> page, OwnerIo& io);
 
     [[nodiscard]] const std::optional<OwedReboot>& owed() const noexcept { return owed_; }
 
@@ -104,16 +109,12 @@ public:
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
-    bool order_refusable_(const proto::LinkOp::RebootNow& op) noexcept;
-    bool repush_(const proto::LinkOp::RebootNow& op) noexcept;
-    void settle_(bool cold, Tail tail);
-    void commit_();
+    void settle_(bool cold, Tail tail, OwnerIo& io, First first);
+    void order_quiesce_(OwnerIo& io);
+    void commit_(SaveStageDirector& director);
 
     const os::IClock& clock_;
-    LinkTxChannel<SeatTag::Main>& inbox_;
-    OwnerTally& owner_tally_;
-    SaveStageDirector& director_;
-    infra::OptRef<hal::IBootHandoff> handoff_{};
+    const recents::UiWriteMarks& ui_writes_;
     infra::OptRef<IBoardReset> reset_{};
     infra::OptRef<ISleeper> sleeper_{};
     infra::Tally reboots_{};

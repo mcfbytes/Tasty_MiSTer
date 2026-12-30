@@ -61,17 +61,16 @@ AboutPage::AboutPage(const SystemFacts& facts, const proto::ItemTable& items)
     TASTY_SEAT_BODY(AboutPage);
 }
 
-void AboutPage::on_enter(PageContext& ctx) {
+void AboutPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(AboutPage);
-    clock_ = ctx.clock;
-    opened_ = now_();
+    opened_ = now_(at.view());
     stars_.open(opened_);
     compose_backdrop_();
 }
 
-Transition AboutPage::on_tick(PageContext&) {
+Transition AboutPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(AboutPage);
-    if (stars_.tick(now_()))
+    if (stars_.tick(now_(at.view())))
         compose_backdrop_();
     return Transition{};
 }
@@ -96,31 +95,40 @@ std::string AboutPage::row_text_(proto::OsdRow row) const {
     return {};
 }
 
-bool AboutPage::walk(PageWalk& out) const {
+void AboutPage::on_facts(PageCall& at) {
+    TASTY_SEAT_BODY(AboutPage);
+    version_ = at.ctx.sys.version;
+}
+
+bool AboutPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(AboutPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
     out.scrolled = scrolled_name(
         ScrollLine{.head = {}, .name = kCredits},
         kCreditsRow,
-        now_() - opened_
+        now_(at) - opened_
     );
     out.backdrop = infra::OptRef<const OsdBackdrop>{backdrop_};
     for (const RowIndex r : rows(osd_height())) {
-        const OsdRow at = osd_row_at(r.before());
+        const OsdRow line = osd_row_at(r.before());
         PageRow row;
-        row.classic = classic_row(at, row_text_(at));
+        row.classic = classic_row(line, row_text_(line));
         if (!out.push(row))
             break;
     }
     return true;
 }
 
-Transition AboutPage::handle(const UiEvent& ev) {
+Transition AboutPage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(AboutPage);
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Select | UiEvent::Left}))
         return Transition::pop();
     return Transition{};
+}
+
+os::RawMonotonicClock::time_point AboutPage::now_(const PageView& at) const noexcept {
+    return at.ctx.clock ? at.ctx.clock->now() : os::RawMonotonicClock::time_point{};
 }
 
 }

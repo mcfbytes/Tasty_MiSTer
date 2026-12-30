@@ -19,6 +19,7 @@
 #include "hal/thread_map.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
+#include "proto/link_op.h"
 #include "seat_set.h"
 
 namespace mister::fw {
@@ -165,19 +166,17 @@ DiagSampler::Services DeviceBlock::diag_services() noexcept {
     const InputBlock::Parts in = input_.parts();
     const CaptureBlock::Parts cap = capture_.parts();
 
-    const bool input_opened = in.pipeline.has_value();
+    const bool input_opened = in.sample.has_value();
     return DiagSampler::Services{
         .frame_source = cap.source,
-        .input_sample = input_opened
-            ? infra::OptRef<const app::input::InputSample>{in.pipeline->sample()}
-            : infra::OptRef<const app::input::InputSample>{},
+        .input_sample = in.sample,
         .input_build = input_opened ? infra::OptRef<app::input::InputBuild>{in.build}
                                     : infra::OptRef<app::input::InputBuild>{},
         .pad_lights = input_opened ? infra::OptRef<app::input::PadLights>{in.pad_lights}
                                    : infra::OptRef<app::input::PadLights>{},
         .prefetch = disc_io_.prefetch_open()
-            ? infra::OptRef<const svc::disc::ChdPrefetch>{disc_io_.prefetch()}
-            : infra::OptRef<const svc::disc::ChdPrefetch>{},
+            ? infra::OptRef<const svc::disc::PrefetchWires>{disc_io_.prefetch()}
+            : infra::OptRef<const svc::disc::PrefetchWires>{},
     };
 }
 
@@ -216,10 +215,6 @@ static_assert(
     "every PauseEdge::Receipt seat has a row in PauseLatches"
 );
 
-void DeviceBlock::serve_pauses(infra::SeatSet live) noexcept {
-    owner_.serve_pauses(live);
-}
-
 DeviceBlock::DeviceBlock(
     const BootParts& plat,
     app::IStopSignal& stop,
@@ -256,6 +251,7 @@ DeviceBlock::DeviceBlock(
           .input_rules = wires_.device.input_rules_,
           .core_frames = wires_.device.core_frames_,
           .options = wires_.device.option,
+          .status = wires_.device.status,
           .clock = ground_.clock,
           .verdict = ground_.verdict,
           .launcher_state = front.launcher_state,
@@ -271,10 +267,10 @@ DeviceBlock::DeviceBlock(
               .activity = input_.parts().activity,
               .gates = input_.parts().gates,
               .link_tx = wires_.device.ui_inbox_,
-              .replies = link_router_,
               .video_ini = wires_.device.video_ini_cell_,
               .core_mode = wires_.device.core_mode_cell_,
               .cells = wires_.device.video_cells_,
+              .wire_cells = wires_.device.video_wire_cells_,
               .pixel_pll = plat.pixel_pll,
               .pixel_clock = plat.pixel_clock_reach,
               .writes = infra::OptRef<app::recents::UiWriteLane>{wires_.device.ui_writes_},
@@ -325,6 +321,9 @@ DeviceBlock::DeviceBlock(
           wires_.device.osd_lease_,
           wires_.surface
       },
+      video_wire_{
+          app::VideoWire::Wiring{.cells = wires_.device.video_wire_cells_, .replies = link_router_}
+      },
 
       session_{
           plat.link,
@@ -333,7 +332,7 @@ DeviceBlock::DeviceBlock(
           plat.link_standing,
           wires_.device.events_,
           app::SessionSeats{
-              .video = video_pump_.wire(),
+              .video = video_wire_,
               .rumble_players = input_.parts().rumble_players,
               .osd = surface_.wire(),
               .link_inbox = wires_.device.main_inbox_,
@@ -382,10 +381,12 @@ DeviceBlock::DeviceBlock(
                   const proto::link::StatusSnapshotCell>{wires_.device.status_snapshots_},
 
               .storage_channel = infra::OptRef<proto::IStorageChannel>{disc_io_.parts().storage},
-              .lamp = plat.disk_lamp,
               .disk_activity = infra::OptRef<xthread::WakeFlag>{ground_.wakes.disk_activity},
               .remount = infra::OptRef<cores::RemountCell>{disc_io_.parts().remount},
               .mount_reads = infra::OptRef<cores::MountReadsCell>{disc_io_.parts().mount_reads},
+              .mount_refusals = infra::OptRef<svc::MountRefusalCell>{disc_io_.parts()
+                                                                         .mount_refusals},
+              .save_keeper = infra::OptRef<svc::SaveStageKeeper>{disc_io_.parts().save_keeper},
 
               .board_ops = {.stop = infra::OptRef<app::IStopSignal>{stop}},
               .save_copy = infra::OptRef<const cores::SaveCopyCell>{wires_.device.save_copy_},
@@ -420,7 +421,7 @@ DeviceBlock::DeviceBlock(
               .cells = wires_.device.owner_cells_,
 
               .ops = {.reset = infra::OptRef<app::IBoardReset>{board_reset_}},
-              .boot_handoff = plat.programmer.boot_handoff(),
+              .boot_handoff = plat.boot_page,
               .programmer = bitstream_,
               .fabric_cell = wires_.device.fabric_cell_,
               .aperture = plat.fpga_mem,
@@ -429,6 +430,10 @@ DeviceBlock::DeviceBlock(
               .pin_levels = wires_.device.pin_levels_,
               .clock = ground_.clock,
               .link_standing = plat.link_standing,
+
+              .teardown_picture = plat.video.scanout.block()
+                  ? proto::LinkOp::TeardownPicture::Leave
+                  : proto::LinkOp::TeardownPicture::Blank,
               .link_lender = plat.link_lender,
               .lw_reach = plat.lw_reach,
               .vfs = plat.vfs,
@@ -449,6 +454,9 @@ DeviceBlock::DeviceBlock(
                       .orders = disc_io_.parts().save_orders,
                       .report = disc_io_.parts().save_cell
                   },
+              .ui_write_marks = wires_.device.ui_writes_.marks(),
+              .disc_geometry = infra::OptRef<
+                  const svc::disc::DiscReadService::GeomCell>{wires_.device.disc_geometry_},
               .config_cell = wires_.device.config_cell_,
               .ini_cell = wires_.device.ini_cell_,
               .video_ini_cell = wires_.device.video_ini_cell_,
@@ -566,6 +574,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .diag_counters = wires_.device.diag_counters},
         .cells =
             {.video = wires_.device.video_cells_,
+             .video_wire = wires_.device.video_wire_cells_,
              .link = wires_.device.link_cells_,
              .owner = wires_.device.owner_cells_,
              .config = wires_.device.config_cell_,
@@ -588,6 +597,7 @@ DeviceBlock::Parts DeviceBlock::parts() noexcept {
              .disk_notices = notices_of(wires_.device.disk_relays_, kFloppyBays),
              .cart_notices = pcm_.parts().mailbox.notice_cell(),
              .tape = pcm_.parts().mailbox.tape_cell(),
+             .nic_status = wires_.nic.status_,
              .cd_tally = cd_sources_of(wires_.device.disk_relays_, kDiscDrives).drive},
         .session = {.owner = owner_},
     };
@@ -637,26 +647,21 @@ std::optional<svc::disc::PrefetchMain> DeviceBlock::make_prefetch_main(const Mai
     return disc_io_.make_prefetch_main(cx);
 }
 
-std::optional<svc::IoMain> DeviceBlock::make_io_main(const MainCx& cx) noexcept {
-    return disc_io_.make_io_main(cx);
+std::optional<svc::IoMain> DeviceBlock::make_io_main(
+    const MainCx& cx,
+    const IoRiders& riders
+) noexcept {
+    return disc_io_.make_io_main(cx, riders);
 }
 
 std::optional<svc::NicMain> DeviceBlock::make_nic_main(const MainCx& cx) noexcept {
     return nic_.make_nic_main(cx);
 }
 
-void DeviceBlock::ride_io(svc::IoMain& io, const IoRiders& riders) noexcept {
-    disc_io_.ride_io(io, riders, ground_.verdict);
-}
-
 void DeviceBlock::seat_boot_cookie(const BootParts& plat) noexcept {
-    if (const auto page = plat.programmer.boot_handoff()) {
+    if (const auto page = plat.boot_page) {
         owner_.set_boot_cookie(proto::MemSizeCookie::of(page->boot_cookie()));
     }
-}
-
-void DeviceBlock::latch_input() noexcept {
-    input_.latch_cfg();
 }
 
 }

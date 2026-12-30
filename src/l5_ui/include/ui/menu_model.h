@@ -14,7 +14,6 @@
 #include "app/cheat_catalog_cell.h"
 #include "app/config_slot_cell.h"
 #include "app/option_cell.h"
-#include "app/osd_close.h"
 #include "app/cheat_store.h"
 #include "app/dip_cell.h"
 #include "app/launcher_state.h"
@@ -33,6 +32,7 @@
 #include "proto/save_trigger.h"
 #include "proto/standard_place.h"
 #include "ui/bootcore_countdown.h"
+#include "ui/cheats_page.h"
 #include "ui/core_cell_mirror.h"
 #include "ui/core_resume.h"
 #include "ui/core_verbs.h"
@@ -48,8 +48,10 @@
 #include "ui/navigator.h"
 #include "ui/now_playing.h"
 #include "ui/page_arg.h"
+#include "ui/page_call.h"
 #include "ui/page_factory.h"
 #include "ui/saved_baseline.h"
+#include "ui/session_facts.h"
 #include "ui/osd_style_preference.h"
 #include "svc/mount_refusal.h"
 #include "ui/page.h"
@@ -67,20 +69,16 @@
 
 namespace mister::app {
 class IdentityLatch;
-class UiRequestRing;
 struct Event;
 }
 
 namespace mister::ui {
 
-class IHdPlan;
-class IndicatorBoard;
 class OsdRenderer;
 struct BuildEnv;
-struct HdPlanInputs;
 struct PageContext;
 
-class MenuModel : public app::IOsdClose {
+class MenuModel {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -88,8 +86,9 @@ public:
 
     void on_core_loaded(proto::CoreType type, bool front_end, PageContext& ctx);
 
-    void on_hd_mask(proto::OsdMask m, bool front_end, infra::OptRef<app::UiRequestRing> asks);
-    void on_info(app::InfoId id, PageContext& ctx);
+    void on_hd_mask(proto::OsdMask m, bool front_end, PageContext& ctx);
+
+    void on_info(app::InfoId id, PageContext& ctx, proto::BindGeneration about = {});
 
     void post_notice(std::string_view text, cores::NoticeHold hold, proto::BindGeneration gen);
 
@@ -97,6 +96,8 @@ public:
 
     void on_mount_refused(svc::MountRefusal reason, PageContext& ctx);
     void on_progress(cores::Progress progress, PageContext& ctx);
+
+    bool drain_notices(PageContext& ctx);
     void on_forecast(app::LoadEstimate estimate, proto::CorrelationTag tag) noexcept;
 
     void on_setting_written(
@@ -134,7 +135,7 @@ public:
 
     const NowPlaying& now_playing() const noexcept { return now_playing_; }
 
-    void close_osd() noexcept override;
+    void close_osd(PageContext& ctx) noexcept;
 
     void close_for_fatal(PageContext& ctx) noexcept;
 
@@ -154,11 +155,17 @@ public:
 
     void open_root(PageContext& ctx);
 
+    void open_menu(PageContext& ctx);
+
+    [[nodiscard]] bool menu_up() const noexcept {
+        return menu_has_focus() || stack_.key_owner() == PageKeys::Terminal;
+    }
+
     void open_bt_pairing(PageContext& ctx);
 
     bool open_define_buttons(PageContext& ctx);
 
-    bool offer_user_hold(UserHold hold);
+    bool offer_user_hold(UserHold hold, PageContext& ctx);
 
     bool open_gun_calibration(PageContext& ctx);
 
@@ -176,7 +183,7 @@ public:
 
     bool bt_pairing_active() const noexcept { return stack_.any_bt_pairing(); }
 
-    void set_item_table(proto::ItemTable t);
+    void set_item_table(proto::ItemTable t, PageContext& ctx);
 
     const proto::ItemTable& item_table() const noexcept { return items_; }
 
@@ -192,32 +199,12 @@ public:
           identity_(w.cells.identity),
           diagnostics_(
               MenuDiagnostics::Wiring{stack_, deadlines_, mirror_, show_latch_, sdram_latch_}
-          ),
-          factory_(
-              PageFactory::Wiring{
-                  items_,
-                  mirror_,
-                  cheats_,
-                  stack_,
-                  binding_,
-                  style_,
-                  verbs_,
-                  now_playing_,
-                  recent_games_,
-                  hd_focus_,
-                  baseline_,
-                  hd_classic_,
-                  hd_mask_,
-                  hd_presence_,
-                  flat_,
-                  identity_,
-                  diagnostics_
-              }
           ) {}
 
-    void forget_cells() noexcept {
+    void forget_cells(SessionFacts& session) noexcept {
         mirror_.forget();
         binding_.depart();
+        session.departed = true;
     }
 
     const app::DipTable& dip_table() const noexcept { return mirror_.dip_table(); }
@@ -249,9 +236,7 @@ public:
 
     bool flat() const noexcept { return flat_; }
 
-    BuildEnv build_env(proto::SubmenuNo page) const noexcept;
-
-    [[nodiscard]] bool open_indicators(PageContext& ctx, const IndicatorBoard& board);
+    [[nodiscard]] bool open_indicators(PageContext& ctx);
     bool close_indicators(PageContext& ctx);
 
     bool menu_present() const noexcept;
@@ -327,7 +312,7 @@ public:
 
     static constexpr std::size_t kHdWindowDepths = 16;
 
-    bool describe_top(app::hd::PageDescription& out);
+    bool describe_top(app::hd::PageDescription& out, PageContext& ctx);
 
     void request_repaint() noexcept { repaint_ = true; }
 
@@ -365,6 +350,15 @@ public:
 private:
     friend struct MenuModelTestAccess;
 
+    [[nodiscard]] MenuParts parts_() noexcept;
+
+    [[nodiscard]] PageCall lend_(PageContext& ctx) noexcept { return PageCall{ctx, parts_()}; }
+
+    [[nodiscard]] PageFactory::Parts build_parts_() const noexcept;
+    void rebuild_masked_(Page& page, const PageFactory::Parts& parts, PageCall& at);
+
+    [[nodiscard]] BuildEnv build_env_(proto::SubmenuNo page, PageContext& ctx) noexcept;
+
     void apply(const Transition& t, PageContext& ctx);
 
     void note_core_page_();
@@ -372,9 +366,17 @@ private:
     void reopen_core_page_(PageContext& ctx);
 
     void leave_empty_core_page_(PageContext& ctx);
-    [[nodiscard]] bool empty_core_page_on_top_();
+    [[nodiscard]] bool empty_core_page_on_top_(PageContext& ctx);
 
-    void refuse_core_sub_page_(const Transition::Push& refused);
+    void refuse_core_sub_page_(const Transition::Push& refused, PageContext& ctx);
+
+    void enter_top_(PageContext& ctx);
+    void select_top_(RowIndex row, PageContext& ctx);
+    void retire_(std::unique_ptr<Page> page, PageContext& ctx) noexcept;
+
+    void close_pages_(PageContext& ctx) noexcept;
+
+    void swap_top_(std::unique_ptr<Page> next, PageContext& ctx);
 
     void pop_top_(PageContext& ctx);
 
@@ -400,16 +402,16 @@ private:
 
     void forget_hd_window_(StackDepth level) noexcept;
 
-    void sync_cells();
+    void sync_cells(PageContext& ctx);
 
     void stamp_session(PageContext& ctx) const noexcept;
-    void seed_navigator() noexcept;
+    void seed_navigator(PageContext& ctx) noexcept;
 
-    void follow_mask_(const Page& top) noexcept;
+    void follow_mask_(MenuMask mask, RowIndex selection) noexcept;
 
-    [[nodiscard]] PageId core_root_() const;
+    [[nodiscard]] PageId core_root_(PageContext& ctx);
 
-    void drop_pages_() noexcept;
+    void drop_pages_(PageContext& ctx) noexcept;
 
     void disarm_launches_(PageContext& ctx) noexcept;
 
@@ -422,7 +424,7 @@ private:
     bool push_info(PageContext& ctx, app::InfoId id);
 
     void raise_overlay(std::unique_ptr<Page> p, PageContext& ctx);
-    void place_overlay(std::unique_ptr<Page> p);
+    void place_overlay(std::unique_ptr<Page> p, PageContext& ctx);
 
     struct KeyPhase {
         bool did = false;
@@ -432,6 +434,8 @@ private:
     KeyPhase pump_key_(PageContext& ctx);
 
     bool tick_top_(PageContext& ctx);
+
+    [[nodiscard]] Transition route_answer_(Transition own, PageContext& ctx);
 
     bool open_find_(PageContext& ctx, const UiEvent& ev);
 
@@ -451,14 +455,22 @@ private:
 
     void rearm_notice_(const PageContext& ctx) noexcept;
 
+    [[nodiscard]] bool keep_for_core_(
+        app::InfoId id,
+        proto::BindGeneration about,
+        const PageContext& ctx
+    );
+
     static constexpr std::chrono::seconds kErrorNoticeShown{5};
 
     struct HeldNotice {
-        std::string text;
+        std::string text{};
         cores::NoticeHold hold = cores::NoticeHold::Info;
         proto::BindGeneration gen{};
         bool raised = false;
         os::RawMonotonicClock::time_point until{};
+        app::InfoId id = app::InfoId::None;
+        bool early = false;
     };
 
     void raise_usb_wait_(PageContext& ctx);
@@ -486,6 +498,7 @@ private:
     Navigator nav_;
     HdKeyRemap remap_;
     HdFocusMemory hd_focus_;
+    CheatCursor cheat_cursor_{};
 
     CoreVerbs verbs_{};
     OsdStylePreference style_{true};
@@ -537,7 +550,7 @@ private:
 
     MenuDiagnostics diagnostics_;
 
-    PageFactory factory_;
+    PageFactory factory_{};
 };
 
 }

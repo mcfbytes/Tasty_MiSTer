@@ -60,12 +60,35 @@ FileSlotBackend::FileSlotBackend(
       refusals_(refusals),
       in_place_(vfs),
       coded_(vfs),
-      staged_(keeper),
-      file_(in_place_) {}
+      staged_(keeper) {}
+
+FileSlotBackend::ISlotFile& FileSlotBackend::serving_() noexcept {
+    switch (serves_) {
+        case Serves::InPlace:
+            return in_place_;
+        case Serves::Coded:
+            return coded_;
+        case Serves::Staged:
+            return staged_;
+    }
+    return in_place_;
+}
+
+const FileSlotBackend::ISlotFile& FileSlotBackend::serving_() const noexcept {
+    switch (serves_) {
+        case Serves::InPlace:
+            return in_place_;
+        case Serves::Coded:
+            return coded_;
+        case Serves::Staged:
+            return staged_;
+    }
+    return in_place_;
+}
 
 void FileSlotBackend::close_() noexcept {
-    file_.get().close();
-    file_ = in_place_;
+    serving_().close();
+    serves_ = Serves::InPlace;
 }
 
 Ex<proto::FileSize> FileSlotBackend::open_extent(
@@ -82,7 +105,7 @@ Ex<proto::FileSize> FileSlotBackend::open_extent(
         return in_place_.open_file();
     auto extent = coded_.open(in_place_.path(), order.formats());
     if (extent) {
-        file_ = coded_;
+        serves_ = Serves::Coded;
     } else if (const std::optional<MountRefusal> why = refusal_in(extent.error())) {
 
         refusals_.publish(MountRefusalNote{.slot = slot, .reason = *why});
@@ -108,7 +131,7 @@ Ex<proto::FileSize> FileSlotBackend::open_save_extent(
         return in_place_.open_file();
     }
     staged_.hold((*grant)->key);
-    file_ = staged_;
+    serves_ = Serves::Staged;
     if (!(*grant)->extent)
         return absent(ERR_SITE());
     return *(*grant)->extent;
@@ -116,7 +139,7 @@ Ex<proto::FileSize> FileSlotBackend::open_save_extent(
 
 Ex<infra::ByteCount> FileSlotBackend::read_at(proto::FileOffset at, std::span<std::byte> dst) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    return file_.get().read_at(at, dst);
+    return serving_().read_at(at, dst);
 }
 
 Ex<infra::ByteCount> FileSlotBackend::write_at(
@@ -124,7 +147,13 @@ Ex<infra::ByteCount> FileSlotBackend::write_at(
     std::span<const std::byte> src
 ) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    auto n = file_.get().write_at(at, src);
+
+    const bool drive = serves_ == Serves::Coded;
+    if (drive)
+        keeper_.note_image_write();
+    auto n = serving_().write_at(at, src);
+    if (drive)
+        keeper_.note_image_write();
     if (!n && staged_.outgrown(n.error()))
         return demote_(at, src);
     return n;
@@ -136,7 +165,7 @@ Ex<infra::ByteCount> FileSlotBackend::demote_(
 ) {
     if (auto d = staged_.demote(); !d)
         return std::unexpected(d.error());
-    file_ = in_place_;
+    serves_ = Serves::InPlace;
     in_place_.counted_by(keeper_);
 
     if (auto e = in_place_.open_file(); !e && e.error().code != Errc::not_found)
@@ -146,17 +175,17 @@ Ex<infra::ByteCount> FileSlotBackend::demote_(
 
 Ex<proto::FileSize> FileSlotBackend::create(std::span<const std::byte> first) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    return file_.get().create(first);
+    return serving_().create(first);
 }
 
 Ex<void> FileSlotBackend::flush() {
     TASTY_SEAT_BODY(FileSlotBackend);
-    return file_.get().flush();
+    return serving_().flush();
 }
 
 proto::TrackShape FileSlotBackend::track_shape() const noexcept {
     TASTY_SEAT_BODY(FileSlotBackend);
-    if (auto track = file_.get().track_image())
+    if (auto track = serving_().track_image())
         return track->track_shape();
     return {};
 }
@@ -166,7 +195,7 @@ Ex<infra::ByteCount> FileSlotBackend::read_track(
     std::span<std::byte> dst
 ) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    auto track = file_.get().track_image();
+    auto track = serving_().track_image();
     if (!track)
         return std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
     return track->read_track(ask, dst);
@@ -177,10 +206,13 @@ Ex<void> FileSlotBackend::write_track(
     std::span<const std::byte> src
 ) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    auto track = file_.get().track_image();
+    auto track = serving_().track_image();
     if (!track)
         return std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
-    return track->write_track(ask, src);
+    keeper_.note_image_write();
+    const Ex<void> wrote = track->write_track(ask, src);
+    keeper_.note_image_write();
+    return wrote;
 }
 
 void FileSlotBackend::release(proto::SlotIndex) noexcept {
@@ -190,7 +222,7 @@ void FileSlotBackend::release(proto::SlotIndex) noexcept {
 
 proto::MediaAccess FileSlotBackend::media_access() const noexcept {
     TASTY_SEAT_BODY(FileSlotBackend);
-    return file_.get().access();
+    return serving_().access();
 }
 
 bool FileSlotBackend::InPlace::take_path(const BlockCtl::StorageOrder& order) noexcept {

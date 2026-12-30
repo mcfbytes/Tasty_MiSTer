@@ -2,6 +2,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 
 #include "app/input/capture_arm.h"
 #include "app/input/capture_frame.h"
@@ -23,13 +24,15 @@ class InputCapture {
 
 public:
     InputCapture(
-        svc::input::InputService& svc,
         const CaptureArmCell& arm,
         CaptureHitCell& hit,
         infra::OptRef<CaptureFrameCell> frame
-    ) noexcept;
+    ) noexcept
+        : arm_cell_(arm),
+          hit_cell_(hit),
+          frame_cell_(frame) {}
 
-    [[nodiscard]] bool begin_batch() noexcept;
+    [[nodiscard]] bool begin_batch(svc::input::InputService& svc) noexcept;
 
     [[nodiscard]] bool one_hit() const noexcept {
         return arm_.armed && (arm_.mode == CaptureMode::OneHit || latches_());
@@ -40,7 +43,7 @@ public:
 
     [[nodiscard]] ChordCapture& chord() noexcept { return chord_; }
 
-    void publish_frame() noexcept;
+    void publish_frame(std::span<const svc::input::InputDevice> devices) noexcept;
 
     [[nodiscard]] bool answer(const svc::input::InputDevice& d, svc::DeviceSlot slot);
 
@@ -63,7 +66,6 @@ private:
 
     void publish_chord_() noexcept;
 
-    svc::input::InputService& svc_;
     const CaptureArmCell& arm_cell_;
     CaptureHitCell& hit_cell_;
     infra::OptRef<CaptureFrameCell> frame_cell_;

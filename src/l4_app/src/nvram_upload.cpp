@@ -2,6 +2,7 @@
 #include "app/nvram_upload.h"
 
 #include <string_view>
+#include <utility>
 
 #include "app/config_rel.h"
 #include "app/log_clock.h"
@@ -56,6 +57,9 @@ namespace {
 }
 
 Ex<std::size_t> NvramUpload::write_save_upload_(cores::ISaveUpload& up, const SaveCtx& ctx) {
+
+    if (saves_.lost() == lost_told_)
+        home_ = up.save_home();
     const auto rel = save_rel(
         up,
         ctx.folder.empty() ? ctx.core->profile().name : ctx.folder.view()
@@ -94,7 +98,27 @@ Ex<std::size_t> NvramUpload::flush_save_upload(hal::ISpiTransport& link, const S
         return std::unexpected(req.error());
     if (!req->requested())
         return std::size_t{0};
-    return write_save_upload_(*up, ctx);
+
+    auto ordered = write_save_upload_(*up, ctx);
+    if (!ordered)
+        ask_refused_ = true;
+    return ordered;
+}
+
+std::optional<InfoId> NvramUpload::take_lost_notice() noexcept {
+    TASTY_SEAT_BODY(NvramUpload);
+    const bool refused = std::exchange(ask_refused_, false);
+    const infra::Tally lost = saves_.lost();
+    if (lost == lost_told_ && !refused)
+        return std::nullopt;
+    lost_told_ = lost;
+    switch (home_) {
+        case cores::SaveHome::CoreSaves:
+            return InfoId::CartSaveFailed;
+        case cores::SaveHome::ConfigNvram:
+            return InfoId::SaveFailed;
+    }
+    return std::nullopt;
 }
 
 bool NvramUpload::save_upload_counted(const SaveCtx& ctx) noexcept {
@@ -123,7 +147,11 @@ Ex<std::size_t> NvramUpload::save_upload_now(const SaveCtx& ctx) {
     if (up->save_file_name().empty()) {
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
-    return write_save_upload_(*up, ctx);
+
+    auto ordered = write_save_upload_(*up, ctx);
+    if (!ordered)
+        ask_refused_ = true;
+    return ordered;
 }
 
 }

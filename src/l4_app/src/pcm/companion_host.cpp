@@ -81,11 +81,27 @@ void CompanionHost::on(const CompanionBind::Mounted& n) noexcept {
 
 void CompanionHost::publish_settled() noexcept {
     TASTY_SEAT_BODY(CompanionHost);
-    if (!held_ || noted_ == told_ || !held_->settled_down())
+    cores::ServantSettled next = published_;
+    next.saving = held_ ? held_->save_in_hand() : std::nullopt;
+    if (held_)
+        next.failed = held_->saves_failed();
+    if (held_ && noted_ != told_ && held_->settled_down()) {
+        told_ = noted_;
+        next.key = noted_;
+    }
+    publish_(next);
+}
+
+void CompanionHost::publish_(const cores::ServantSettled& next) noexcept {
+    if (next == published_)
         return;
-    told_ = noted_;
-    settled_.publish({.key = noted_});
-    main_wake_.flag().kick_if_armed();
+    const bool wakes = next.key != published_.key
+        || next.failed != published_.failed
+        || (published_.saving && !next.saving);
+    published_ = next;
+    settled_.publish(published_);
+    if (wakes)
+        main_wake_.flag().kick_if_armed();
 }
 
 void CompanionHost::misrouted(const CompanionBind&) noexcept {
@@ -118,8 +134,13 @@ bool CompanionHost::rest() const noexcept {
 
 void CompanionHost::release() noexcept {
     TASTY_SEAT_BODY(CompanionHost);
-    if (held_)
-        held_->release();
+    if (!held_)
+        return;
+    held_->release();
+
+    cores::ServantSettled next = published_;
+    next.saving.reset();
+    publish_(next);
 }
 
 }

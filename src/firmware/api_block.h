@@ -52,7 +52,6 @@ public:
         const reactor::RoundTimingCell& timing;
         const xthread::RtStats& stats;
         const os::IClock& clock;
-        OpenVerdict& verdict;
     };
 
     explicit ApiBlock(const Wiring& w) noexcept : w_(w) {}
@@ -60,9 +59,7 @@ public:
     ApiBlock(const ApiBlock&) = delete;
     ApiBlock& operator=(const ApiBlock&) = delete;
 
-    void open() noexcept;
-
-    [[nodiscard]] bool is_open() const noexcept { return host_.has_value(); }
+    void open(OpenVerdict& verdict) noexcept;
 
     [[nodiscard]] std::optional<app::api::ApiMain> make_main(const MainCx& cx) noexcept;
 

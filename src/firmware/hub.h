@@ -14,6 +14,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "mains.h"
+#include "mode_wires.h"
 #include "open_verdict.h"
 #include "residents.h"
 #include "seat_set.h"
@@ -43,6 +44,8 @@ public:
 
     app::SessionOwner& owner() noexcept { return residents_.device.owner(); }
 
+    void land_ui_writes() noexcept;
+
     xthread::WakeFlag& main_stop() noexcept { return ground_.wakes.main_stop; }
 
     [[nodiscard]] Ex<void> latch_boot_config() noexcept;
@@ -57,6 +60,10 @@ public:
 
     ProcessMain& process_main() noexcept {
         return seated(mains_->main, "MAIN's main read past a refused open");
+    }
+
+    [[nodiscard]] FatalPath fatal_path() const noexcept {
+        return wires_.mode ? wires_.mode->fatal_path() : FatalPath::Clear;
     }
 
     MainSlots seat_mains() noexcept { return mains_->slots(); }

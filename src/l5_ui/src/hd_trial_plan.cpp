@@ -24,6 +24,7 @@ using Phase = TrialSession::Phase;
 
 constexpr std::string_view kKeepLabel = "Keep";
 constexpr std::string_view kGoBackLabel = "Go back";
+constexpr RowIndex kGoBackRow{2};
 constexpr std::string_view kDoneLabel = "OK";
 constexpr std::string_view kUnavailableHelp = "Settings are unavailable; nothing was tried.";
 constexpr std::string_view kTryingHelp = "Trying the new picture...";
@@ -50,18 +51,24 @@ svc::SettingValue tried_value(svc::SettingId id, const svc::IniEdit& edit) {
 
 }
 
-HdTrialPlan::HdTrialPlan(const HdPlanInputs& in, svc::SettingId id)
-    : id_(id),
-      port_(in.ctx.settings),
-      clock_(in.ctx.clock) {
-    TASTY_SEAT_BODY(HdTrialPlan);
-    offered_ = port_ && port_->trial().holds(id_);
+HdTrialState::HdTrialState(const HdPlanInputs& in, svc::SettingId id) : id_(id) {
+    TASTY_SEAT_BODY(HdTrialState);
+    offered_ = in.at.ctx.settings && in.at.ctx.settings->trial().holds(id_);
 }
 
-HdTrialPlan::~HdTrialPlan() {
+HdTrialPlan::HdTrialPlan(const HdPlanInputs& in, svc::SettingId id)
+    : HdRowPlan<HdTrialState>(in, id) {
+    TASTY_SEAT_BODY(HdTrialPlan);
+    list_.add(std::make_unique<HdTrialState::TrialRow>(HdTrialState::TrialRow::Kind::Value));
+    list_.add(std::make_unique<HdTrialState::TrialRow>(HdTrialState::TrialRow::Kind::Keep));
+    list_.add(std::make_unique<HdTrialState::TrialRow>(HdTrialState::TrialRow::Kind::GoBack));
+}
 
-    if (port_ && offered_)
-        port_->trial().abandon();
+void HdTrialPlan::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdTrialPlan);
+
+    if (at.ctx.settings && state_.offered_)
+        at.ctx.settings->trial().abandon();
 }
 
 PageId HdTrialPlan::id() const {
@@ -83,20 +90,15 @@ std::string_view HdTrialPlan::title() const {
     return "Keep this picture?";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdTrialPlan::rows() const {
-    TASTY_SEAT_BODY(HdTrialPlan);
-    return rows_;
-}
-
-Footnote HdTrialPlan::footnote(const IRow&) const {
+Footnote HdTrialPlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(HdTrialPlan);
     Footnote note{};
-    (void)note.key_line.assign(svc::traits_of(id_).ini_key);
-    if (!port_ || !offered_) {
+    (void)note.key_line.assign(svc::traits_of(state_.id_).ini_key);
+    if (!at.ctx.settings || !state_.offered_) {
         (void)note.help.assign(kUnavailableHelp);
         return note;
     }
-    const TrialSession& trial = port_->trial();
+    const TrialSession& trial = at.ctx.settings->trial();
     switch (trial.phase()) {
         case Phase::Asked:
             (void)note.help.assign(kTryingHelp);
@@ -120,16 +122,16 @@ Footnote HdTrialPlan::footnote(const IRow&) const {
     return note;
 }
 
-std::optional<RowKey> HdTrialPlan::preferred_focus() const noexcept {
+std::optional<RowKey> HdTrialPlan::preferred_focus(const PageView&) const noexcept {
     TASTY_SEAT_BODY(HdTrialPlan);
-    return back_row_.key();
+    return row_key(kGoBackRow);
 }
 
-Transition HdTrialPlan::on_tick() {
+Transition HdTrialPlan::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdTrialPlan);
-    if (!port_ || !offered_)
+    if (!at.ctx.settings || !state_.offered_)
         return Transition::pop();
-    const TrialSession& trial = port_->trial();
+    const TrialSession& trial = at.ctx.settings->trial();
     switch (trial.phase()) {
         case Phase::Idle:
             return Transition::pop();
@@ -142,83 +144,82 @@ Transition HdTrialPlan::on_tick() {
         case Phase::Refused:
             break;
     }
-    const std::optional<Time> now = now_();
+    const std::optional<Time> now = state_.now_(at.view());
     if (!now) {
         if (trial.phase() == Phase::NoEffect)
-            refusals_.add();
+            state_.refusals_.add();
         return Transition::pop();
     }
-    if (!settled_at_) {
-        settled_at_ = *now;
+    if (!state_.settled_at_) {
+        state_.settled_at_ = *now;
 
-        if (trial.phase() == Phase::NoEffect && !port_->set(trial.edit(), *now))
-            refusals_.add();
+        if (trial.phase() == Phase::NoEffect && !at.ctx.settings->set(trial.edit(), *now))
+            state_.refusals_.add();
         return Transition{};
     }
-    return *now >= *settled_at_ + kNoteShown ? Transition::pop() : Transition{};
+    return *now >= *state_.settled_at_ + kNoteShown ? Transition::pop() : Transition{};
 }
 
 infra::Tally HdTrialPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdTrialPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-bool HdTrialPlan::trying_() const noexcept {
-    TASTY_SEAT_BODY(HdTrialPlan);
-    return offered_ && port_ && port_->trial().live();
+bool HdTrialState::trying_(const PageView& at) const noexcept {
+    TASTY_SEAT_BODY(HdTrialState);
+    return offered_ && at.ctx.settings && at.ctx.settings->trial().live();
 }
 
-bool HdTrialPlan::settled_() const noexcept {
-    TASTY_SEAT_BODY(HdTrialPlan);
-    if (!offered_ || !port_)
+bool HdTrialState::settled_(const PageView& at) const noexcept {
+    TASTY_SEAT_BODY(HdTrialState);
+    if (!offered_ || !at.ctx.settings)
         return false;
-    const Phase phase = port_->trial().phase();
+    const Phase phase = at.ctx.settings->trial().phase();
     return phase == Phase::NoEffect || phase == Phase::Refused;
 }
 
-std::optional<HdTrialPlan::Time> HdTrialPlan::now_() const {
-    TASTY_SEAT_BODY(HdTrialPlan);
-    if (!clock_)
+std::optional<HdTrialState::Time> HdTrialState::now_(const PageView& at) const {
+    TASTY_SEAT_BODY(HdTrialState);
+    if (!at.ctx.clock)
         return std::nullopt;
-    return clock_->now();
+    return at.ctx.clock->now();
 }
 
-std::optional<RowKey> HdTrialPlan::TrialRow::key() const {
+std::optional<RowKey> HdTrialState::TrialRow::key() const {
     TASTY_SEAT_BODY(TrialRow);
     return RowKey::in_space(RowKeySpace::Slot, RowKey::Ordinal::of_enum(kind_));
 }
 
-Row HdTrialPlan::TrialRow::describe(const RowCx&) const {
+Row HdTrialState::TrialRow::describe(const HdTrialState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(TrialRow);
     Row r{};
-    const infra::OptRef<SettingsPort> port = plan_.port_;
+    const infra::OptRef<SettingsPort> port = cx.at.ctx.settings;
     const std::optional<Phase> phase = port ? std::optional<Phase>{port->trial().phase()}
                                             : std::nullopt;
     switch (kind_) {
         case Kind::Value:
             r.kind = RowKind::ReadOut;
-            (void)r.label.assign(words_of(plan_.id_).label);
-            if (port && plan_.offered_)
+            (void)r.label.assign(words_of(s.id_).label);
+            if (port && s.offered_)
                 (void)r.value.assign(
-                    setting_value_label(plan_.id_, tried_value(plan_.id_, port->trial().edit()))
-                        .view()
+                    setting_value_label(s.id_, tried_value(s.id_, port->trial().edit())).view()
                 );
             break;
         case Kind::Keep:
             r.kind = RowKind::Action;
             (void)r.label.assign(kKeepLabel);
-            r.enabled = plan_.trying_() && phase == Phase::OnTrial;
+            r.enabled = s.trying_(cx.at) && phase == Phase::OnTrial;
             break;
         case Kind::GoBack: {
             r.kind = RowKind::Action;
-            const bool settled = plan_.settled_();
+            const bool settled = s.settled_(cx.at);
             (void)r.label.assign(settled ? kDoneLabel : kGoBackLabel);
             r.enabled = settled
-                || (plan_.trying_() && (phase == Phase::Asked || phase == Phase::OnTrial));
-            const std::optional<Time> now = plan_.now_();
+                || (s.trying_(cx.at) && (phase == Phase::Asked || phase == Phase::OnTrial));
+            const std::optional<Time> now = s.now_(cx.at);
             const std::optional<std::chrono::seconds> left = port && now ? port->trial().left(*now)
                                                                          : std::nullopt;
-            if (left && plan_.offered_) {
+            if (left && s.offered_) {
                 (void)r.value.assign(infra::DecimalText{left->count()}.view());
             }
             break;
@@ -227,19 +228,19 @@ Row HdTrialPlan::TrialRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition HdTrialPlan::TrialRow::select(const RowCx&) {
+Transition HdTrialState::TrialRow::select(HdTrialState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(TrialRow);
-    const infra::OptRef<SettingsPort> port = plan_.port_;
+    const infra::OptRef<SettingsPort> port = cx.at.ctx.settings;
     switch (kind_) {
         case Kind::Value:
             return Transition{};
         case Kind::Keep:
 
-            if (port && plan_.offered_)
+            if (port && s.offered_)
                 (void)port->trial().keep();
             return Transition{};
         case Kind::GoBack:
-            if (plan_.settled_() || !port || !plan_.offered_)
+            if (s.settled_(cx.at.view()) || !port || !s.offered_)
                 return Transition::pop();
             (void)port->trial().revert();
             return Transition{};

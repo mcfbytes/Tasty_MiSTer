@@ -75,6 +75,46 @@ proto::FioWordCount DiskRelays::take_round_words() noexcept {
     return wrote;
 }
 
+bool DiskRelays::order_leaving() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    bool asked = false;
+    for (DiskRelay& relay : relays_)
+        asked = relay.order_leaving() || asked;
+    return asked;
+}
+
+bool DiskRelays::leaving_owed() const noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (const DiskRelay& relay : relays_) {
+        if (relay.leaving_owed())
+            return true;
+    }
+    return false;
+}
+
+bool DiskRelays::image_waits() const noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (const DiskRelay& relay : relays_) {
+        if (relay.image_waits())
+            return true;
+    }
+    return false;
+}
+
+void DiskRelays::play_image(hal::ISpiTransport& port) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (DiskRelay& relay : relays_) {
+        if (relay.image_waits())
+            return relay.play_image(port);
+    }
+}
+
+void DiskRelays::restart_image() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (DiskRelay& relay : relays_)
+        relay.restart_image();
+}
+
 void DiskRelays::serve() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelays, B);
     for (DiskRelay& relay : relays_)

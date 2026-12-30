@@ -20,12 +20,10 @@ public:
 
     explicit DiskLamp(GpoGpiPort& bus) noexcept : bus_(bus) {}
 
-    void note() noexcept { left_ = kHold; }
-
-    void on_round(bool tick, const xthread::WakeFlag& off_seat) noexcept {
+    void on_round(bool tick, const xthread::WakeFlag& requests) noexcept {
         TASTY_SEAT_BODY(DiskLamp);
-        if (seen_.take(off_seat))
-            note();
+        if (seen_.take(requests))
+            left_ = kHold;
         if (tick && left_ > decltype(left_)::zero())
             left_ -= kTick;
         const bool lit = left_ > decltype(left_)::zero();

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/adv7513_seat.h"
 
+#include <chrono>
 #include <utility>
 
-#include "app/video_wire.h"
 #include "infra/prelude.h"
+#include "os/raw_monotonic_clock.h"
+#include "svc/core_slug.h"
 #include "svc/video/hdmi_link.h"
 #include "svc/video/video_sample.h"
 #include "infra/tally.h"
@@ -78,7 +80,7 @@ Adv7513Seat::Out Adv7513Seat::hotplug(Host h, const svc::video::adv7513::InitOpt
         return out;
     next_hpd_ = now + std::chrono::milliseconds{100};
     const infra::Tally failed_before = breaker_.failures();
-    if (auto r = h.hdmi.poll_hotplug(*adv_); !r)
+    if (auto r = h.hdmi.poll_hotplug(io(), *adv_); !r)
         out.error = r.error();
     bus_.poll_errors.add(breaker_.failures().since(failed_before));
 

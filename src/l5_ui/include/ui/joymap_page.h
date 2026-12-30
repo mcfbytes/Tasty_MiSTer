@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/input/joymap_ends.h"
+#include "app/map_sources.h"
 #include "infra/fixed_str.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
@@ -25,10 +26,6 @@ namespace mister::app::recents {
 class UiWriteLane;
 }
 
-namespace mister::svc {
-class Vfs;
-}
-
 namespace mister::ui {
 
 [[nodiscard]] bool persist_joymap(
@@ -41,7 +38,7 @@ namespace mister::ui {
 [[nodiscard]] std::optional<JoyMapBlob> load_joymap(
     const app::input::CaptureHit& lock,
     std::string_view core,
-    const svc::Vfs& files
+    const app::MapSources& from
 );
 
 class JoyMapPage final : public Page {
@@ -49,17 +46,12 @@ class JoyMapPage final : public Page {
 
 public:
     struct Spec {
-
-        infra::OptRef<const app::input::JoyMapEnds> ends{};
-        infra::OptRef<app::recents::UiWriteLane> writes{};
         bool front_end = false;
         std::string core;
         std::string j_names;
     };
 
-    explicit JoyMapPage(Spec spec);
-
-    ~JoyMapPage() override;
+    JoyMapPage(Spec spec, PageCall& at);
     JoyMapPage(const JoyMapPage&) = delete;
     JoyMapPage& operator=(const JoyMapPage&) = delete;
 
@@ -68,13 +60,15 @@ public:
         return PageId::JoyMap;
     }
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_exit(PageCall& at) noexcept override;
 
-    MenuMask mask() const override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
 
-    void set_selection(RowIndex i) override {
+    MenuMask mask(const PageView& at) const override;
+
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(JoyMapPage);
         if (alt_answer_)
             alt_answer_ = i;
@@ -85,7 +79,7 @@ public:
         return alt_answer_.value_or(RowIndex{});
     }
 
-    bool take_user_hold(UserHold hold) override;
+    bool take_user_hold(UserHold hold, PageCall& at) override;
 
     PageFacts facts() const override {
         TASTY_SEAT_BODY(JoyMapPage);
@@ -127,25 +121,25 @@ private:
 
     [[nodiscard]] bool testing_() const noexcept;
 
-    [[nodiscard]] bool lock_to_(const app::input::CaptureHit& hit, const PageContext& ctx);
-    Transition go_to_(std::size_t next);
-    Transition skip_();
+    [[nodiscard]] bool lock_to_(const app::input::CaptureHit& hit, PageCall& at);
+    Transition go_to_(std::size_t next, PageCall& at);
+    Transition skip_(PageCall& at);
 
-    Transition end_pass_();
-    Transition answer_alt_(const UiEvent& ev);
-    void clear_all_();
-    Transition test_(const app::input::CaptureHit& hit, const PageContext& ctx);
-    Transition axis_(const app::input::CaptureHit& hit, const PageContext& ctx);
-    Transition on_menu_(const app::input::CaptureHit& hit, const PageContext& ctx);
+    Transition end_pass_(PageCall& at);
+    Transition answer_alt_(const UiEvent& ev, PageCall& at);
+    void clear_all_(PageCall& at);
+    Transition test_(const app::input::CaptureHit& hit, PageCall& at);
+    Transition axis_(const app::input::CaptureHit& hit, PageCall& at);
+    Transition on_menu_(const app::input::CaptureHit& hit, PageCall& at);
     [[nodiscard]] bool test_axis_found_(svc::EvdevCode axis) const noexcept;
 
-    void arm_next();
-    void disarm();
+    void arm_next(PageCall& at);
+    void disarm(PageCall& at);
     void record(const JoyMapPrompt& p, const app::input::CaptureHit& hit);
 
     [[nodiscard]] bool taken_(const JoyMapPrompt& p, svc::EvdevCode code) const;
-    void store_();
-    Transition finish(bool save);
+    void store_(PageCall& at);
+    Transition finish(bool save, PageCall& at);
 
     Spec spec_;
     MapScope scope_ = MapScope::Core;

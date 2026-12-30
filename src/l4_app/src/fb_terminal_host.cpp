@@ -141,7 +141,10 @@ void FbTerminalHost::serve() noexcept {
         if (settle_by_.expired(w_.clock)) {
             drop_lease_();
             phase_ = TerminalPhase::Failed;
+            return;
         }
+
+        (void)w_.vt.activate(kTerminalVt);
         return;
     }
     if (lease_ && !w_.fb.holds(*lease_)) {

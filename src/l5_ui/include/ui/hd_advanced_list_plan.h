@@ -32,7 +32,7 @@ public:
         return PageId::AdvancedMapList;
     }
 
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    void refresh(PageCall& at) override;
 
     static constexpr RowIndex kCountRow{};
     static constexpr RowIndex kFirstRule = kCountRow.next();
@@ -47,13 +47,13 @@ public:
     );
 
 protected:
-    bool row_shown(RowIndex at) const override;
-    app::hd::PageDescription::Row row_describe(RowIndex at) const override;
-    Transition row_select(RowIndex at) override;
+    bool row_shown(RowIndex row, const PageView& at) const override;
+    app::hd::PageDescription::Row row_describe(RowIndex row, const PageView& at) const override;
+    Transition row_select(RowIndex row, PageCall& at) override;
     std::string_view row_help(RowIndex at) const override;
 
 private:
-    void reload_();
+    void reload_(PageCall& at);
 
     [[nodiscard]] static std::optional<svc::AdvancedSlot> rule_at_(RowIndex at) noexcept;
 

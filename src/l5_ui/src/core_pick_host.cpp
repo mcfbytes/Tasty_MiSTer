@@ -6,49 +6,46 @@
 #include "app/path_text.h"
 #include "app/recents/recents_store.h"
 #include "ui/browser_entry.h"
+#include "ui/page_context.h"
 #include "ui/settings/settings_port.h"
 
 namespace mister::ui {
 
-void CorePickHost::bind(Borrows b) noexcept {
-    TASTY_SEAT_BODY(CorePickHost);
-    b_ = b;
-}
-
-Transition CorePickHost::on_cancel() {
+Transition CorePickHost::on_cancel(PageCall&) {
     TASTY_SEAT_BODY(CorePickHost);
     return Transition::pop();
 }
 
-bool CorePickHost::deliver_pick_(std::string_view path) {
-    if (!b_.route)
+bool CorePickHost::deliver_pick_(std::string_view path, PageCall& at) {
+    if (!at.ctx.route)
         return false;
     switch (app::xml_kind_of(path)) {
         case app::XmlKind::Mgl:
-            return b_.route->on(app::CmdVerb::Playlist{path});
+            return at.ctx.route->on(app::CmdVerb::Playlist{path});
         case app::XmlKind::Mra:
-            return b_.route->on(app::CmdVerb::LoadCore{path, app::CmdVerb::RbfOrMra::Mra});
+            return at.ctx.route->on(app::CmdVerb::LoadCore{path, app::CmdVerb::RbfOrMra::Mra});
         case app::XmlKind::Rbf:
-            return b_.route->on(app::CmdVerb::LoadCore{path, app::CmdVerb::RbfOrMra::Rbf});
+            return at.ctx.route->on(app::CmdVerb::LoadCore{path, app::CmdVerb::RbfOrMra::Rbf});
     }
     return false;
 }
 
-Transition CorePickHost::on_picked(const BrowserEntry& e, std::string_view path) {
+Transition CorePickHost::on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) {
     TASTY_SEAT_BODY(CorePickHost);
     if (path.empty()) {
         refusals_.add();
         return Transition::close_all();
     }
 
-    if (b_.settings && !b_.settings->edits_sent_first()) {
+    if (at.ctx.settings && !at.ctx.settings->edits_sent_first()) {
         refusals_.add();
         return Transition{};
     }
     const app::recents::RecentsStore::ListId
         cores_list = app::recents::RecentsStore::ListId::cores();
-    if (b_.recents
-        && !b_.recents->update(app::recents::RecentsStore::kNoCore, cores_list, path, e.altname)) {
+    if (at.ctx.recents
+        && !at.ctx.recents
+                ->update(app::recents::RecentsStore::kNoCore, cores_list, path, e.altname)) {
         refusals_.add();
     }
 
@@ -56,7 +53,7 @@ Transition CorePickHost::on_picked(const BrowserEntry& e, std::string_view path)
         refusals_.add();
         return Transition::close_all();
     }
-    if (!deliver_pick_(path))
+    if (!deliver_pick_(path, at))
         refusals_.add();
     return Transition::close_all();
 }

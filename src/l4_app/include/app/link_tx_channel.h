@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "svc/types.h"
 #include "app/file_bytes.h"
 #include "app/file_intern.h"
+#include "app/refused_file.h"
 #include "app/interned_file.h"
 #include "app/link_bytes.h"
 #include "app/link_tx_reader.h"
@@ -115,7 +117,23 @@ public:
         return {};
     }
 
-    [[nodiscard]] Ex<proto::FileId> intern_file(FileIntern&& file) {
+    [[nodiscard]] std::expected<proto::FileId, RefusedFile> offer_file(
+        FileIntern file,
+        const SaveRef& save = {}
+    ) {
+        const Ex<proto::FileId> s = stage_save_(save);
+        if (!s)
+            return std::unexpected(RefusedFile{.why = s.error(), .file = std::move(file)});
+        file.save = *s;
+        auto id = files_.offer(std::move(file));
+        if (!id) {
+            unstage_(*s);
+            id.error().file.save = proto::FileId{};
+        }
+        return id;
+    }
+
+    [[nodiscard]] Ex<proto::FileId> intern_file(FileIntern file) {
         return files_.intern(std::move(file));
     }
 
@@ -137,12 +155,11 @@ public:
         return files_.intern_empty(std::move(file));
     }
 
-    [[nodiscard]] Ex<proto::FileId> intern_file_with_save(FileIntern&& file, const SaveRef& save) {
-        const Ex<proto::FileId> s = stage_save_(save);
-        if (!s)
-            return std::unexpected(s.error());
-        file.save = *s;
-        return settle_save_(intern_file(std::move(file)), file, *s);
+    [[nodiscard]] Ex<proto::FileId> intern_file_with_save(FileIntern file, const SaveRef& save) {
+        auto id = offer_file(std::move(file), save);
+        if (!id)
+            return std::unexpected(id.error().why);
+        return *id;
     }
 
     [[nodiscard]] Ex<proto::FileId> intern_empty_file_with_save(
@@ -153,7 +170,10 @@ public:
         if (!s)
             return std::unexpected(s.error());
         file.save = *s;
-        return settle_save_(intern_empty_file(std::move(file)), file, *s);
+        const Ex<proto::FileId> id = intern_empty_file(std::move(file));
+        if (!id)
+            unstage_(*s);
+        return id;
     }
 
     [[nodiscard]] std::size_t retained_file_bytes() const noexcept {
@@ -174,19 +194,6 @@ private:
         if (!save.any())
             return proto::FileId{};
         return intern_file_path(save.path.view(), save.bytes);
-    }
-
-    [[nodiscard]] Ex<proto::FileId> settle_save_(
-        Ex<proto::FileId> id,
-        FileIntern& file,
-        proto::FileId save
-    ) noexcept {
-        if (id)
-            return id;
-        if (save != proto::FileId{})
-            unstage_(save);
-        file.save = proto::FileId{};
-        return id;
     }
 
     [[nodiscard]] Ex<proto::FileId> stage_path_(std::string_view path) {

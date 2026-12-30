@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "infra/fixed_str.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/mgl_option.h"
@@ -23,6 +24,8 @@ struct MglOptionsId {
 
     friend constexpr bool operator==(MglOptionsId, MglOptionsId) = default;
 };
+
+using MglFolder = infra::FixedStr<164, infra::StrFit::Reject>;
 
 class MglOptionList {
     TASTY_SEAT_EXEMPT(component);

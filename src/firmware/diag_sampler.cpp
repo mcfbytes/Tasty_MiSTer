@@ -21,13 +21,14 @@
 
 #include "app/event.h"
 #include "app/log_clock.h"
+#include "app/video_wire_cells.h"
 #include "infra/message_sum.h"
 #include "infra/narrow_duration.h"
 #include "app/capture/frame_source.h"
-#include "app/input/input_pipeline.h"
+#include "app/input/input_stats.h"
 #include "app/input/pad_lights.h"
 #include "infra/prelude.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_wires.h"
 #include "svc/input/input_service_counts.h"
 
 namespace mister::fw {
@@ -142,6 +143,11 @@ void DiagSampler::observe_rss(RssSample reading) noexcept {
             reading.ceiling_bytes.text().c_str()
         );
     }
+}
+
+void DiagSampler::latch_input() noexcept {
+    if (input_build_)
+        input_build_->latch_rules();
 }
 
 void DiagSampler::sample(bool stopping) noexcept {
@@ -401,8 +407,8 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
 
     const app::VideoPumpStats vs = video_stats_.sample().value;
     const app::VideoGeometryRecord gr = video_geo_.sample().value;
-    const app::VideoWire::Stats ws = video_wire_.stats();
-    const app::VideoWire::GeoStats gs = video_wire_.geo_stats();
+    const app::VideoWireCells::Stats ws = video_wire_.stats();
+    const app::VideoWireCells::GeoStats gs = video_wire_.geo_stats();
     const app::PreludeStats ps = prelude_stats_.sample().value;
 
     constexpr unsigned kRfSolve = 1u << 0;
@@ -647,6 +653,7 @@ void DiagSampler::render_rtstats(RecordReason reason, const app::DiagCounters& d
         static_cast<unsigned>(ev_.online_cpus < 0 ? 0 : ev_.online_cpus),
         static_cast<unsigned>(ev_.cpu_coverage.applied),
         static_cast<unsigned long long>(rt_evidence_mask()),
+        static_cast<unsigned long long>(fw::rt_evidence_expected(ev_)),
         rt_name_mask(),
         rt_first_errno(),
 

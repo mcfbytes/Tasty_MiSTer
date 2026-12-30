@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/opt_ref.h"
+#include "ui/hd_rows/hd_ask_of.h"
 #include "ui/hd_display_plan.h"
 
 #include <array>
@@ -31,12 +33,11 @@ constexpr std::array<std::string_view, 4> kHdMenuOffBody{
     "or hold the menu button 6 s for Rescue.",
 };
 
-HdAskRow::Spec style_spec(IHdAction& action, infra::OptRef<ConfirmLaunch> confirm) {
+HdAskRow::Spec style_spec(bool offered) {
     HdAskRow::Spec s{
         .label = words_of(svc::SettingId::OsdStyle).label,
         .body = kHdMenuOffBody,
-        .action = action,
-        .confirm = confirm
+        .offered = offered
     };
     (void)s.value.assign("On");
     return s;
@@ -61,29 +62,31 @@ std::optional<app::HdLookField> look_field_of(svc::SettingId id) noexcept {
 
 }
 
-HdDisplayPlan::HdDisplayPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      style_(in.style),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm),
-      style_row_(style_spec(menu_off_, in.ctx.launches.confirm)) {
+HdDisplayState::HdDisplayState(const HdPlanInputs&) {
+    TASTY_SEAT_BODY(HdDisplayState);
+}
+
+HdDisplayPlan::HdDisplayPlan(const HdPlanInputs& in) : HdRowPlan<HdDisplayState>(in) {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    refs_.emplace_back(style_row_);
+    list_.add(
+        std::make_unique<HdAskOf<HdDisplayState, HdDisplayState::HdMenuOffAction>>(
+            style_spec(in.at.ctx.launches.confirm.has_value())
+        )
+    );
     for (const SettingLayoutRow& r : kSettingLayout) {
         if (r.group != SettingGroup::MenuLook)
             continue;
         if (r.kind == SettingLayoutRow::Kind::Key && r.key == svc::SettingId::OsdStyle)
             continue;
         std::unique_ptr<IRow> row = r.kind == SettingLayoutRow::Kind::Status
-            ? status_setting_row(r.status, in.ctx)
+            ? status_setting_row(r.status, in.at.ctx)
             : settings_row_for(r);
-        if (row) {
-            refs_.emplace_back(*row);
-            owned_.push_back(std::move(row));
-        }
+        if (row)
+            list_.add(std::move(row));
     }
-    if (!in.ctx.launches.confirm)
-        refusals_.add();
-    follow_settings_();
+    if (!in.at.ctx.launches.confirm)
+        state_.refusals_.add();
+    state_.follow_settings_(in.at);
 }
 
 PageId HdDisplayPlan::id() const {
@@ -96,40 +99,32 @@ std::string_view HdDisplayPlan::title() const {
     return group_info(SettingGroup::MenuLook).title;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdDisplayPlan::rows() const {
+void HdDisplayPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    return refs_;
+    state_.follow_settings_(at);
 }
 
-RowCx HdDisplayPlan::row_cx() const {
+Footnote HdDisplayPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-void HdDisplayPlan::refresh(const SystemFacts&, const SessionFacts&) {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    follow_settings_();
-}
-
-Footnote HdDisplayPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    if (focused.key() == front_end_bg_row_key())
-        return FrontEndBgDoor{ctx_}.footnote();
-    return access_.footnote(focused);
+    const std::optional<RowKey> key = row_key(i);
+    if (key == front_end_bg_row_key())
+        return FrontEndBgDoor{}.footnote(at);
+    return state_.access_.footnote(key, at);
 }
 
 infra::Tally HdDisplayPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdDisplayPlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-app::HdLook HdDisplayPlan::effective_look_() const {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    app::HdLook look = style_.look();
-    if (!access_.present())
+app::HdLook HdDisplayState::effective_look_(const PageView& at) const {
+    TASTY_SEAT_BODY(HdDisplayState);
+    app::HdLook look = at.menu.style.look();
+    if (!access_.present(at))
         return look;
     for (const app::HdLookField f : kLookFields) {
-        const std::optional<svc::SettingNumber> n = access_.current(app::setting_of(f)).as_number();
+        const std::optional<svc::SettingNumber> n = access_.current(app::setting_of(f), at)
+                                                        .as_number();
         const std::optional<std::uint8_t> byte = n ? n->byte() : std::nullopt;
         if (!byte || *n == kUnsetLook)
             continue;
@@ -138,71 +133,77 @@ app::HdLook HdDisplayPlan::effective_look_() const {
     return look;
 }
 
-void HdDisplayPlan::follow_settings_() {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    const app::HdLook want = effective_look_();
+void HdDisplayState::follow_settings_(PageCall& at) {
+    TASTY_SEAT_BODY(HdDisplayState);
+    const app::HdLook want = effective_look_(at.view());
     for (const app::HdLookField f : kLookFields) {
         const std::uint8_t byte = app::hd_look_get(want, f);
-        if (byte != app::hd_look_get(style_.look(), f))
-            style_.choose_look(f, byte);
+        if (byte != app::hd_look_get(at.menu.style.look(), f))
+            at.menu.style.choose_look(f, byte);
     }
 }
 
-ISettingHost::Shown HdDisplayPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    Shown out = access_.shown(id);
+ISettingHost::Shown HdDisplayState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(HdDisplayState);
+    Shown out = access_.shown(id, at);
     const std::optional<app::HdLookField> field = look_field_of(id);
     if (!field)
         return out;
-    (void)out.value.assign(app::hd::hd_look_choice_name(*field, effective_look_()));
+    (void)out.value.assign(app::hd::hd_look_choice_name(*field, effective_look_(at)));
     out.steps = out.enabled;
     return out;
 }
 
-void HdDisplayPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(HdDisplayPlan);
+void HdDisplayState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdDisplayState);
     const std::optional<app::HdLookField> field = look_field_of(id);
     if (!field) {
-        access_.step(id, dir);
+        access_.step(id, dir, at);
         return;
     }
-    const app::HdLook look = effective_look_();
+    const app::HdLook look = effective_look_(at.view());
     const std::uint8_t next = app::hd::hd_look_step(*field, look, dir);
     if (next == app::hd_look_get(look, *field))
         return;
     (void)access_.write(
         id,
-        svc::SettingEdit::assign(svc::SettingValue::number(svc::SettingNumber{next}))
+        svc::SettingEdit::assign(svc::SettingValue::number(svc::SettingNumber{next})),
+        at
     );
-    follow_settings_();
+    follow_settings_(at);
 }
 
-Transition HdDisplayPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(HdDisplayPlan);
+Transition HdDisplayState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(HdDisplayState);
     if (!look_field_of(id))
-        return access_.open(id);
-    step(id, CycleDir::Next);
+        return access_.open(id, at);
+    step(id, CycleDir::Next, at);
     return Transition{};
 }
 
-void HdDisplayPlan::refuse() {
-    TASTY_SEAT_BODY(HdDisplayPlan);
+void HdDisplayState::refuse() {
+    TASTY_SEAT_BODY(HdDisplayState);
     refusals_.add();
 }
 
-void HdDisplayPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
-    TASTY_SEAT_BODY(HdDisplayPlan);
-    (void)access_.write(id, edit);
+void HdDisplayState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdDisplayState);
+    (void)access_.write(id, edit, at);
 }
 
-Transition HdDisplayPlan::HdMenuOffAction::on_yes() {
+Transition HdDisplayState::HdMenuOffAction::on_yes(HdDisplayState& s, PageCall& at) {
     TASTY_SEAT_BODY(HdMenuOffAction);
     const svc::SettingValue classic = svc::SettingValue::number(
         svc::SettingNumber::of_enum(app::OsdStyle::Classic)
     );
-    (void)plan_.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic));
-    plan_.style_.choose_classic();
+    (void)s.access_.write(svc::SettingId::OsdStyle, svc::SettingEdit::assign(classic), at);
+    at.menu.style.choose_classic();
     return Transition::close_all();
+}
+
+std::optional<Transition> HdDisplayPlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdDisplayPlan);
+    return state_.access_.answer(answer, at);
 }
 
 }

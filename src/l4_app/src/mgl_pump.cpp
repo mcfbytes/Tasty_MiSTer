@@ -19,7 +19,6 @@
 #include "infra/prelude.h"
 #include "proto/conf_str.h"
 #include "proto/mgl_option.h"
-#include "svc/card_dirs.h"
 #include "svc/games_home.h"
 #include "svc/xml_scan.h"
 
@@ -46,13 +45,6 @@ struct RbfName {
 
 [[nodiscard]] RbfName split_rbf(std::string_view want) {
     return RbfName{.dir = infra::dir_or_empty(want), .stem = infra::basename(want)};
-}
-
-std::string games_home(const svc::Vfs& vfs, std::string_view dir) {
-    std::string home = svc::find_games_dir(dir, vfs);
-    if (home.empty())
-        home.append(svc::kGamesPrefix).append(dir);
-    return home;
 }
 
 [[nodiscard]] FixedStr<64, StrFit::Clip> record_safe(std::string_view label) {
@@ -101,7 +93,7 @@ void MglPump::bind_games_paths_() {
 
         const std::string_view rel = infra::trim_start_matches(load->path.view(), "/");
         const std::size_t cut = std::min(rel.find('/'), rel.size());
-        std::string home = games_home(vfs_, rel.substr(0, cut));
+        std::string home = svc::games_dir(rel.substr(0, cut), vfs_);
         if (!home.starts_with('/'))
             home = std::string{vfs_.root_path()} + "/" + home;
         home.append(rel.substr(cut));
@@ -115,9 +107,9 @@ void MglPump::bind_homes() {
     bool bound = id.has_value();
     if (id) {
 
-        const std::string file_home = games_home(vfs_, home_name(*id));
+        const std::string file_home = svc::games_dir(home_name(*id), vfs_);
         const std::string image_home = !id->policy().cue_browse_dir.empty()
-            ? games_home(vfs_, id->policy().cue_browse_dir)
+            ? svc::games_dir(id->policy().cue_browse_dir, vfs_)
             : file_home;
         bound = player_.set_homes(file_home, image_home);
         player_.set_drives(id->policy().mgl_drives);
@@ -340,6 +332,11 @@ void MglPump::on_session_over(CorrelationTag tag) {
     }
 }
 
+void MglPump::on_load_waits() noexcept {
+    if (state_ == State::AwaitingCore)
+        arm_deadline_ = os::Deadline::in(clock_, kArmTimeoutMs);
+}
+
 void MglPump::on_request_refused(CorrelationTag tag, Errc why) {
     const PublishOnExit publish_on_exit{this};
     check_invariant();
@@ -520,6 +517,7 @@ void MglPump::begin_read() {
     want_.clear();
     mgl_facts_.reset();
     options_ = {};
+    folder_ = {};
     options_id_ = {};
     options_dropped_ = false;
     option_notice_.reset();
@@ -561,7 +559,11 @@ void MglPump::begin_read() {
     const std::string_view doc = infra::as_text(doc_len_.first_in(std::span<const char>(doc_)));
     mgl_facts_ = mgl_facts_of(doc);
     options_dropped_ = !MglPlayer::parse_options(doc, options_);
-    if (!options_.empty())
+
+    const std::string_view beside = infra::dir_prefix(svc::from_root(path, vfs_));
+    if (!beside.starts_with('/'))
+        (void)folder_.assign(beside);
+    if (!options_.empty() || !folder_.empty())
         options_id_ = last_options_id_ = last_options_id_.next();
     (void)resolve_and_load(xml::rbf_text(doc));
 }
@@ -612,7 +614,9 @@ bool MglPump::publish_load() {
     }
 
     if (!options_id_.none()) {
-        if (!asks_.push(UiRequest::MglOptions{.id = options_id_, .list = options_})) {
+        if (!asks_.push(
+                UiRequest::MglOptions{.id = options_id_, .list = options_, .folder = folder_}
+            )) {
             stats_.load_retries.add();
             return false;
         }
@@ -633,9 +637,25 @@ bool MglPump::publish_load() {
     return true;
 }
 
+bool MglPump::reset_waits_() noexcept {
+    const CorrelationTag last = player_.last_tag();
+    if (!last
+        || last_answered_ == last
+        || player_.state() != MglState::Dispatching
+        || !reset_of(player_.item(player_.current()))) {
+        reset_bound_.reset();
+        return false;
+    }
+    if (!reset_bound_)
+        reset_bound_ = os::Deadline::in(clock_, kAnswerBoundMs);
+    return !reset_bound_->expired(clock_);
+}
+
 void MglPump::pump_advance() {
 
     for (unsigned i = 0; i < kAdvanceCap; ++i) {
+        if (reset_waits_())
+            return;
         const MglState before = player_.state();
         const MglItemNo before_item = player_.current();
         const infra::Tally before_pub = player_.publishes();

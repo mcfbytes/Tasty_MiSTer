@@ -28,6 +28,8 @@ public:
 
     [[nodiscard]] Found open_sub_or_cdg(std::string_view cue_path, const DiscFileAccess& io);
 
+    [[nodiscard]] bool open_beside(std::string_view path, const DiscFileAccess& io);
+
     [[nodiscard]] Ex<std::span<std::byte>> read(proto::Lba lba, std::span<std::byte> dst);
 
     void reset() noexcept {

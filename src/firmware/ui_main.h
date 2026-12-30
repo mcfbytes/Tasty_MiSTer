@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,10 +13,10 @@
 #include "app/save_state_ui_ticker.h"
 #include "app/ui_write_ticker.h"
 #include "app/recents/verdict_sinks.h"
+#include "app/replay_status.h"
 #include "ui_link_fan.h"
 #include "infra/xthread/coworker.h"
 #include "infra/error.h"
-#include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/xthread/park_fds.h"
 #include "infra/park_timeout.h"
@@ -29,9 +28,12 @@
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/thread_map.h"
+#include "svc/config_snapshot.h"
 
 namespace mister::app {
 class CmdFifo;
+class ICmdVerbSink;
+class IConfigFollower;
 class IEventSink;
 class IUiRoundPort;
 
@@ -83,41 +85,24 @@ public:
         infra::OptRef<app::UartModeController::Handoffs> uart_handoffs;
     };
 
-    class Roster {
+    struct Roster {
         TASTY_SEAT_RESIDENT(Ui);
 
-    public:
-        enum class Slot : std::uint8_t {
-            mgl,
-            video,
-            launcher,
-            terminal,
-            shots,
-            replay,
-            recorder,
-            save_state,
-            card_writes,
-            game_id,
-            mt32,
-            cd_notices,
-            api,
-            owner,
-            kCount,
-        };
-        using Slots = std::array<infra::OptRef<xthread::ICoworker>, infra::ordinal(Slot::kCount)>;
+        infra::OptRef<app::MglPump> mgl{};
+        app::VideoPump& video;
+        infra::OptRef<app::launcher::LauncherScreen> launcher{};
+        infra::OptRef<xthread::ICoworker> terminal{};
+        app::ScreenshotPump& shots;
+        app::replay::ReplayFeeder& replay;
+        app::RecorderControl& recorder;
 
-        constexpr Roster() noexcept = default;
-
-        explicit constexpr Roster(const Slots& slots) noexcept : slots_(slots) {}
-
-        void serve() noexcept;
-
-        void on_pause() noexcept;
-        void on_resume() noexcept;
-        void on_stop() noexcept;
-
-    private:
-        Slots slots_{};
+        std::optional<app::SaveStateUiTicker> save_state{};
+        std::optional<app::UiWriteTicker> card_writes{};
+        infra::OptRef<app::GameIdPump> game_id{};
+        infra::OptRef<xthread::ICoworker> mt32{};
+        infra::OptRef<xthread::ICoworker> cd_notices{};
+        infra::OptRef<xthread::ICoworker> api{};
+        infra::OptRef<xthread::ICoworker> owner{};
     };
 
     struct Wiring {
@@ -139,6 +124,8 @@ public:
 
         infra::OptRef<xthread::ICoworker> cd_notices{};
         infra::OptRef<app::IUiRoundPort> ui_round{};
+
+        infra::OptRef<app::IConfigFollower> config_follower{};
 
         infra::OptRef<app::input::MenuKeyInbox> menu_keys{};
         app::LinkRxChannel<SeatTag::Ui>& link_rx;
@@ -167,6 +154,15 @@ public:
     UiMain& operator=(const UiMain&) = delete;
     UiMain(UiMain&&) = delete;
     UiMain& operator=(UiMain&&) = delete;
+
+    struct BootLends {
+        app::ICmdVerbSink& route;
+        const app::ReplayStatusCell& replay;
+    };
+
+    void latch(const svc::ConfigSnapshot& boot, const BootLends& lends);
+
+    void api_opened() noexcept;
 
     void start() noexcept;
 
@@ -205,19 +201,15 @@ private:
     app::EventQueue<SeatTag::RT>::Consumer events_;
     app::EventQueue<SeatTag::Main>::Consumer owner_events_;
     const infra::OptRef<app::CmdFifo> fifo_;
-    const infra::OptRef<app::MglPump> mgl_;
-    app::VideoPump& video_;
     app::UartPerformer uart_performer_{};
     app::IEventSink& ui_sink_;
     const infra::OptRef<app::IUiRoundPort> ui_round_;
+    const infra::OptRef<app::IConfigFollower> config_follower_;
     const infra::OptRef<app::input::MenuKeyInbox> menu_keys_;
-    UiLinkFan fan_;
+    UiLinkFan fan_{};
     const app::OsdEndpoints osd_endpoints_;
     app::LinkRxChannel<SeatTag::Ui>& ui_rx_;
-
-    std::optional<app::SaveStateUiTicker> save_state_ticker_{};
-    std::optional<app::UiWriteTicker> ui_write_ticker_{};
-    Roster coworkers_{};
+    Roster coworkers_;
     xthread::WakeFlag& wake_;
     const xthread::WakeFlag& stop_;
     xthread::PauseLatch& pause_;

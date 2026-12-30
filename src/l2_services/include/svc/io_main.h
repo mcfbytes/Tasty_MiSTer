@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <memory>
 
 #include "infra/xthread/counter.h"
-#include "infra/error.h"
 #include "infra/opt_ref.h"
 #include "os/epoll_set.h"
 #include "infra/xthread/park_fds.h"
@@ -28,25 +26,17 @@ class IoMain final : public xthread::SeatMain<IoMain> {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    static constexpr std::size_t kMaxCoworkers = 13;
-
-    static constexpr std::uint32_t kMaxCoworkersDetail = kMaxCoworkers;
-
     IoMain(
         xthread::SeatParkFds<SeatTag::Io> fds,
         xthread::PauseLatch& pause,
         const os::EpollSet& doorbells,
+        std::unique_ptr<IIoBody> body,
         infra::OptRef<IoPassCell> pass = {}
     ) noexcept;
     IoMain(const IoMain&) = delete;
     IoMain& operator=(const IoMain&) = delete;
     IoMain(IoMain&&) = delete;
     IoMain& operator=(IoMain&&) = delete;
-
-    [[nodiscard]] Ex<void> add_coworker(
-        IIoCoworker& c,
-        LaneClass cls = LaneClass::Deadline
-    ) noexcept;
 
     [[nodiscard]] xthread::WakeFlag& wake() noexcept { return wake_; }
 
@@ -60,10 +50,7 @@ public:
     [[nodiscard]] bool stopping() const noexcept { return stop_.ever_requested(); }
 
     [[nodiscard]] infra::ParkTimeout park_ms() const noexcept {
-        infra::ParkTimeout period = kIoBlockForever;
-        for (std::uint8_t i = 0; i < n_coworkers_; ++i)
-            period = infra::sooner_of(period, lanes_[i].lane->poll_period());
-        return period;
+        return infra::sooner_of(kIoBlockForever, body_->poll_period());
     }
 
     [[nodiscard]] xthread::SeatPark& park() noexcept { return park_; }
@@ -81,17 +68,11 @@ public:
     [[nodiscard]] xthread::PauseLatch& pause_latch() noexcept { return pause_; }
 
 private:
-    struct Lane {
-        IIoCoworker* lane;
-        LaneClass cls = LaneClass::Deadline;
-    };
-
     xthread::WakeFlag& wake_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     const xthread::WakeFlag& stop_;
-    Lane lanes_[kMaxCoworkers]{};
-    std::uint8_t n_coworkers_ = 0;
+    const std::unique_ptr<IIoBody> body_;
     xthread::Counter bulk_deferred_;
     infra::OptRef<IoPassCell> pass_cell_;
     IoPass pass_acc_{};

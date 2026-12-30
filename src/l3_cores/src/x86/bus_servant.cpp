@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/x86/bus_servant.h"
 
-#include <algorithm>
 #include <array>
 
-#include "proto/uio_opcodes.h"
 #include "svc/vfs.h"
 
 namespace mister::cores::x86 {
@@ -16,7 +14,6 @@ constexpr BusDevice kFirstLook = BusDevice::Cdda;
 constexpr std::array<BusDevice, 3> kServiceOrder{BusDevice::Ide0, BusDevice::Ide1, BusDevice::Fdc};
 constexpr IdeUnit::Channel kFirstChannel{0};
 constexpr IdeUnit::Channel kSecondChannel{1};
-constexpr hal::LinkWord kCddaOut = proto::word(proto::UioOp::DmaWrite);
 
 [[nodiscard]] constexpr bool cdda_only(proto::ReplyWord head) noexcept {
     return head.intersects(kCddaRequest) && !head.intersects(kBusRequests);
@@ -89,6 +86,7 @@ void BusServant::notice(proto::DiskNotice which) noexcept {
             channels_.restore_volumes();
             break;
         case proto::DiskNotice::OsdShown:
+        case proto::DiskNotice::Leaving:
         case proto::DiskNotice::kCount:
             break;
     }
@@ -119,7 +117,7 @@ proto::DiskAct BusServant::resume_device_(
 ) noexcept {
     switch (device) {
         case BusDevice::Cdda:
-            return cdda_act_(bytes);
+            return egress_.next_act(kCddaPort, bytes);
         case BusDevice::Fdc:
             return floppy_.resume(bytes);
         case BusDevice::Ide0:
@@ -141,28 +139,16 @@ proto::DiskAct BusServant::resume_device_(
     return proto::DiskAct::none();
 }
 
-proto::DiskAct BusServant::cdda_act_(std::span<std::byte, proto::kDiskActBytes> bytes) noexcept {
-    const std::optional<ide::CddaEgress::Piece> piece = egress_.next();
-    if (!piece)
-        return proto::DiskAct::none();
-    std::ranges::copy(piece->bytes, bytes.begin());
-    return proto::DiskAct::out(kCddaOut, infra::ByteCount{piece->bytes.size()}).at(kCddaPort);
-}
-
 proto::DiskAct BusServant::start_cdda_(
     const proto::user_io::PollFrame& block,
     std::span<std::byte, proto::kDiskActBytes> bytes
 ) noexcept {
     if (!block.reply(proto::ReplyIndex{}).intersects(kCddaRequest))
         return proto::DiskAct::none();
-    for (std::optional<ide::IdeChannel>& held : channels_) {
-        if (!held)
-            continue;
-        const infra::OptRef<ide::AtapiDrive> drive = held->playing_drive();
-        if (drive && egress_.stage(*drive))
-            return cdda_act_(bytes);
-    }
-    return proto::DiskAct::none();
+    const infra::OptRef<ide::AtapiDrive> drive = channels_.playing_drive();
+    if (!drive || !egress_.stage(*drive))
+        return proto::DiskAct::none();
+    return egress_.next_act(kCddaPort, bytes);
 }
 
 proto::DiskAct BusServant::start(

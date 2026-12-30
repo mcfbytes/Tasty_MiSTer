@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/opt_ref.h"
+#include "ui/hd_rows/hd_ask_of.h"
 #include "ui/hd_players_plan.h"
 
 #include <array>
@@ -29,13 +31,13 @@ constexpr std::string_view kHolderHelp = "The device holding this player now; Se
 
 }
 
-Row HdPlayersPlan::HolderRow::describe(const RowCx&) const {
+Row HdPlayersPlan::HolderRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(HolderRow);
     Row r{};
     r.kind = RowKind::ReadOut;
     (void)r.label.assign(player_word(player_));
     r.icon = app::hd::IconId::PlayerChip;
-    const app::input::DeviceRoster* roster = controller_roster(plan_.ctx_);
+    const app::input::DeviceRoster* roster = controller_roster(cx.at.ctx);
     const infra::OptRef<const app::input::RosterEntry> e = roster
         ? roster->holding(player_)
         : infra::OptRef<const app::input::RosterEntry>{};
@@ -44,14 +46,14 @@ Row HdPlayersPlan::HolderRow::describe(const RowCx&) const {
         return r;
     }
     r.kind = RowKind::Submenu;
-    (void)r.value.assign(device_name_shown(plan_.ctx_, *e));
+    (void)r.value.assign(device_name_shown(cx.at.ctx, *e));
     r.value_icon = device_kind_icon(e->kind);
     return r;
 }
 
-Transition HdPlayersPlan::HolderRow::select(const RowCx&) {
+Transition HdPlayersPlan::HolderRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(HolderRow);
-    const app::input::DeviceRoster* roster = controller_roster(plan_.ctx_);
+    const app::input::DeviceRoster* roster = controller_roster(cx.at.ctx);
     if (!roster)
         return Transition{};
     const infra::OptRef<const app::input::RosterEntry> e = roster->holding(player_);
@@ -60,37 +62,37 @@ Transition HdPlayersPlan::HolderRow::select(const RowCx&) {
     return Transition::push(PageId::HdControllerDevice, PageArg{e->key});
 }
 
-Transition HdPlayersPlan::ResetAction::on_yes() {
+Transition HdPlayersState::ResetAction::on_yes(HdPlayersState& s, PageCall& at) {
     TASTY_SEAT_BODY(ResetAction);
-    if (!plan_.ctx_.controllers) {
-        plan_.refusals_.add();
+    if (!at.ctx.controllers) {
+        s.refusals_.add();
         return Transition::pop();
     }
-    plan_.ctx_.controllers->reset_players();
+    at.ctx.controllers->reset_players();
     return Transition::pop();
 }
 
-HdPlayersPlan::HdPlayersPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm),
-      absent_(!in.ctx.controllers) {
+HdPlayersState::HdPlayersState(const HdPlanInputs& in) : absent_(!in.at.ctx.controllers) {
+    TASTY_SEAT_BODY(HdPlayersState);
+}
+
+HdPlayersPlan::HdPlayersPlan(const HdPlanInputs& in) : HdRowPlan<HdPlayersState>(in) {
     TASTY_SEAT_BODY(HdPlayersPlan);
-    const auto add = [this](std::unique_ptr<IRow> row) {
-        refs_.emplace_back(*row);
-        owned_.push_back(std::move(row));
-    };
-    refs_.emplace_back(absent_gate_);
+    list_.add(
+             std::make_unique<HdValueRow>(HdValueRow::Spec{.label = "Not available", .value = {}})
+    ).gate = HdPlayersState::Gate::Absent;
     for (const svc::PlayerIndex p : svc::kPlayers) {
-        add(std::make_unique<HolderRow>(*this, p));
-        add(std::make_unique<SettingRow>(player_lock_key(p)));
+        list_.add(std::make_unique<HolderRow>(p));
+        list_.add(std::make_unique<SettingRow>(player_lock_key(p)));
     }
-    if (ctx_.controllers) {
-        add(std::make_unique<HdAskRow>(HdAskRow::Spec{
-            .label = kResetLabel,
-            .body = kResetBody,
-            .action = reset_action_,
-            .confirm = ctx_.launches.confirm
-        }));
+    if (in.at.ctx.controllers) {
+        list_.add(
+            std::make_unique<HdAskOf<HdPlayersState, HdPlayersState::ResetAction>>(HdAskRow::Spec{
+                .label = kResetLabel,
+                .body = kResetBody,
+                .offered = in.at.ctx.launches.confirm.has_value()
+            })
+        );
     }
 }
 
@@ -104,57 +106,53 @@ std::string_view HdPlayersPlan::title() const {
     return group_info(SettingGroup::ControllersPlayers).title;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdPlayersPlan::rows() const {
+Footnote HdPlayersPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdPlayersPlan);
-    return refs_;
-}
-
-RowCx HdPlayersPlan::row_cx() const {
-    TASTY_SEAT_BODY(HdPlayersPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-Footnote HdPlayersPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(HdPlayersPlan);
-    Footnote note = access_.footnote(focused);
-    if (note.help.empty() && !focused.key())
+    const std::optional<RowKey> key = row_key(i);
+    Footnote note = state_.access_.footnote(key, at);
+    if (note.help.empty() && !key)
         (void)note.help.assign(kHolderHelp);
     return note;
 }
 
 infra::Tally HdPlayersPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdPlayersPlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-void HdPlayersPlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdPlayersPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdPlayersPlan);
-    absent_ = !ctx_.controllers;
+    state_.absent_ = !at.ctx.controllers;
 }
 
-ISettingHost::Shown HdPlayersPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(HdPlayersPlan);
-    return access_.shown(id);
+ISettingHost::Shown HdPlayersState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(HdPlayersState);
+    return access_.shown(id, at);
 }
 
-void HdPlayersPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(HdPlayersPlan);
-    access_.step(id, dir);
+void HdPlayersState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdPlayersState);
+    access_.step(id, dir, at);
 }
 
-Transition HdPlayersPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(HdPlayersPlan);
-    return access_.open(id);
+Transition HdPlayersState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(HdPlayersState);
+    return access_.open(id, at);
 }
 
-void HdPlayersPlan::refuse() {
-    TASTY_SEAT_BODY(HdPlayersPlan);
+void HdPlayersState::refuse() {
+    TASTY_SEAT_BODY(HdPlayersState);
     refusals_.add();
 }
 
-void HdPlayersPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+void HdPlayersState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdPlayersState);
+    (void)access_.write(id, edit, at);
+}
+
+std::optional<Transition> HdPlayersPlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(HdPlayersPlan);
-    (void)access_.write(id, edit);
+    return state_.access_.answer(answer, at);
 }
 
 }

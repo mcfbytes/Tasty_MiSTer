@@ -295,6 +295,8 @@ private:
     Ex<void> result_{};
     proto::FioWordCount round_budget_words_;
 
+    std::optional<proto::LinkOp> kept_op_{};
+
     infra::FixedRing<proto::LinkOp, proto::kLinkTxCapacity> off_link_held_{};
 };
 

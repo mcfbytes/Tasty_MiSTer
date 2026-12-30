@@ -42,11 +42,13 @@ public:
     InputMain(InputMain&&) = delete;
     InputMain& operator=(InputMain&&) = delete;
 
+    void latch() noexcept { decode_.latch_rules(); }
+
     void start() noexcept;
 
     void serve() noexcept;
 
-    [[nodiscard]] bool idle() const noexcept { return true; }
+    [[nodiscard]] bool idle() const noexcept { return link_rx_.size() == 0; }
 
     [[nodiscard]] bool stopping() const noexcept { return stop_.ever_requested(); }
 

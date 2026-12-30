@@ -12,6 +12,7 @@
 
 #include "cores/boot_asset.h"
 #include "cores/core_profile.h"
+#include "cores/disc_restart.h"
 #include "cores/ladder_carry.h"
 #include "cores/ladder_context.h"
 #include "cores/ladder_host.h"
@@ -40,6 +41,7 @@ public:
         bool same_game = false;
         bool bios_found = false;
         bool disc_mounted = false;
+        bool restart_withheld = false;
         bool save_mounted = false;
         bool save_detached = false;
         bool region_written = false;
@@ -59,7 +61,7 @@ public:
     BootLadder(const BootLadder&) = delete;
     BootLadder& operator=(const BootLadder&) = delete;
 
-    [[nodiscard]] Ex<bool> step();
+    [[nodiscard]] Ex<bool> step(ILadderHost& host);
 
     [[nodiscard]] LadderPc pc() const noexcept { return do_pc(); }
 
@@ -80,7 +82,7 @@ private:
         return LadderCarry{.last_dir = image_dir_};
     }
 
-    [[nodiscard]] virtual Ex<bool> on_step() = 0;
+    [[nodiscard]] virtual Ex<bool> on_step(ILadderHost& host) = 0;
 
     [[nodiscard]] virtual bool steps_at_core_start() const noexcept { return false; }
 
@@ -91,9 +93,9 @@ protected:
 
     [[nodiscard]] std::optional<std::string> resolve_row(const BootAsset& row) const;
 
-    [[nodiscard]] Ex<AssetWait> load_row(const BootAsset& row);
+    [[nodiscard]] Ex<AssetWait> load_row(ILadderHost& host, const BootAsset& row);
 
-    [[nodiscard]] Ex<AssetWait> step_pieces_();
+    [[nodiscard]] Ex<AssetWait> step_pieces_(ILadderHost& host);
 
     [[nodiscard]] bool group_gates(BootGroup group) const;
 
@@ -101,15 +103,19 @@ protected:
 
     [[nodiscard]] Ex<std::string> dir_save_path_for(std::string_view dir);
 
-    [[nodiscard]] MountState mount_bounded(std::string_view path);
+    [[nodiscard]] MountState mount_bounded(ILadderHost& host, std::string_view path);
 
-    [[nodiscard]] MountState mount_slot_bounded(proto::SlotIndex slot, std::string_view path);
+    [[nodiscard]] MountState mount_slot_bounded(
+        ILadderHost& host,
+        proto::SlotIndex slot,
+        std::string_view path
+    );
 
     [[nodiscard]] bool mount_outstanding() const noexcept { return static_cast<bool>(mount_gen_); }
 
     [[nodiscard]] const MountStatus& mount_answer() const noexcept { return mount_answer_; }
 
-    [[nodiscard]] bool prepare_save(std::string_view path);
+    [[nodiscard]] bool prepare_save(ILadderHost& host, std::string_view path);
 
     [[nodiscard]] proto::FileSize save_size() const noexcept { return save_size_; }
 
@@ -119,46 +125,58 @@ protected:
 
     [[nodiscard]] Ex<void> resolve_dir_save_(std::string_view dir);
 
-    [[nodiscard]] Ex<bool> prepare_save_once_();
+    [[nodiscard]] Ex<bool> prepare_save_once_(ILadderHost& host);
 
-    [[nodiscard]] Ex<bool> mount_save_rung_();
+    [[nodiscard]] Ex<bool> mount_save_rung_(ILadderHost& host);
 
-    [[nodiscard]] bool save_loaded_();
+    [[nodiscard]] bool save_loaded_(ILadderHost& host);
 
-    [[nodiscard]] bool hold_reset_();
+    [[nodiscard]] bool hold_reset_(ILadderHost& host);
 
-    [[nodiscard]] bool release_reset_();
+    [[nodiscard]] bool release_reset_(ILadderHost& host);
 
-    [[nodiscard]] bool pulse_reset_(std::chrono::microseconds pulse);
+    [[nodiscard]] bool pulse_reset_(ILadderHost& host, std::chrono::microseconds pulse);
 
     [[nodiscard]] bool reset_held_() const noexcept { return bit0_asserted_; }
 
-    [[nodiscard]] bool order_mount_save(std::string_view path, bool bracketed);
-    [[nodiscard]] bool order_announce_disc(proto::FileSize size_bytes);
-    [[nodiscard]] bool order_notify_mount(bool loaded);
-    [[nodiscard]] bool order_status_bit0(bool asserted);
-    [[nodiscard]] bool order_reset();
-    [[nodiscard]] bool order_disc_payload(const proto::LinkOp::StageDiscPayload& facts = {});
+    [[nodiscard]] bool order_mount_save(ILadderHost& host, std::string_view path, bool bracketed);
+    [[nodiscard]] bool order_announce_disc(ILadderHost& host, proto::FileSize size_bytes);
+    [[nodiscard]] bool order_notify_mount(ILadderHost& host, bool loaded);
+    [[nodiscard]] bool order_status_bit0(ILadderHost& host, bool asserted);
+    [[nodiscard]] bool order_reset(ILadderHost& host);
+    [[nodiscard]] bool order_disc_payload(
+        ILadderHost& host,
+        const proto::LinkOp::StageDiscPayload& facts = {}
+    );
 
-    [[nodiscard]] bool order_set_index(WideIoIndex dest);
+    [[nodiscard]] bool order_set_index(ILadderHost& host, WideIoIndex dest);
 
-    [[nodiscard]] bool order_register_write(proto::UioOp opcode, const proto::MailboxWords& words);
+    [[nodiscard]] bool order_register_write(
+        ILadderHost& host,
+        proto::UioOp opcode,
+        const proto::MailboxWords& words
+    );
 
-    [[nodiscard]] Ex<bool> order_bind_mount(proto::IoIndex slot, std::string_view image);
+    [[nodiscard]] Ex<bool> order_bind_mount(
+        ILadderHost& host,
+        proto::IoIndex slot,
+        std::string_view image
+    );
     [[nodiscard]] os::RawMonotonicClock::time_point now() const;
-
-    [[nodiscard]] proto::ActKey next_gen() noexcept { return host_.next_act(); }
 
     const CoreProfile& profile_;
     const CoreFolders folders_;
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
-    ILadderHost& host_;
     const os::IClock& clock_;
 
     [[nodiscard]] std::string_view image_path() const noexcept { return image_; }
 
     [[nodiscard]] std::string_view image_dir() const noexcept { return image_dir_; }
+
+    [[nodiscard]] DiscRestart disc_restart() const noexcept { return restart_; }
+
+    [[nodiscard]] bool withheld_by_folder_() const;
 
     FixedStr<1024, StrFit::Clip> load_path_{};
     FixedStr<1024, StrFit::Clip> refused_path_{};
@@ -176,6 +194,7 @@ protected:
 private:
     std::string image_;
     std::string image_dir_;
+    DiscRestart restart_ = DiscRestart::ByFolder;
     std::string save_path_;
     bool save_ready_ = false;
     os::RawMonotonicClock::time_point reset_hold_{};
@@ -187,9 +206,9 @@ private:
         std::span<const std::string_view> disc_words
     );
 
-    [[nodiscard]] bool finish_acts_();
+    [[nodiscard]] bool finish_acts_(ILadderHost& host);
 
-    [[nodiscard]] Ex<bool> step_start_row_();
+    [[nodiscard]] Ex<bool> step_start_row_(ILadderHost& host);
 
     std::span<const BootAsset> start_rows_{};
     std::size_t start_row_ = 0;

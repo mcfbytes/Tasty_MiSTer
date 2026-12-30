@@ -2,41 +2,49 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
+#include "ui/ask_id.h"
+#include "ui/confirm_body.h"
+#include "ui/confirm_lines.h"
 #include "ui/page.h"
 
 namespace mister::ui {
-
-class IConfirmHost;
 
 class ConfirmPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
+    enum class Unasked : std::uint8_t { AnyKeyPops, CloseAll, Leave };
+
     struct Spec {
-        std::string_view title;
-        std::span<const std::string_view> body;
+        std::string title{};
+        ConfirmLines body{};
         std::span<const std::string_view> choices;
-        infra::OptRef<IConfirmHost> host{};
+        AskId ask{};
+        Unasked unasked = Unasked::AnyKeyPops;
 
         RowIndex initial{};
     };
 
-    explicit ConfirmPage(Spec spec) noexcept : spec_(spec), sel_{spec_.initial} {}
+    explicit ConfirmPage(Spec spec) noexcept : spec_(std::move(spec)), sel_{spec_.initial} {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(ConfirmPage);
         return PageId::Confirm;
     }
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
 
-    MenuMask mask() const override {
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    std::optional<PopupAnswer> take_answer() override;
+
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(ConfirmPage);
         const RowCount n = RowCount::truncating(spec_.choices.size());
         if (n >= menu_mask_rows())
@@ -44,7 +52,7 @@ public:
         return dense_mask(n);
     }
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(ConfirmPage);
         sel_ = i;
     }
@@ -57,6 +65,7 @@ public:
 private:
     Spec spec_;
     RowIndex sel_{};
+    std::optional<ConfirmAnswer> answer_{};
 };
 
 }

@@ -14,6 +14,8 @@ namespace mister::app {
 
 struct PadRoute {
 
+    static constexpr bool kCountsBindRefusals = false;
+
     struct Stamp {
         os::MonoInstant at{};
 

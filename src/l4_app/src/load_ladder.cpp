@@ -314,6 +314,7 @@ LoadLadder::Pass LoadLadder::close_(Host& h) {
     };
     if (!h.inbox.push(op))
         return Pass::Waiting;
+    job_.loader->landed();
     pc_ = Pc::Over;
     progress_(h, true);
     return Pass::Done;
@@ -458,9 +459,9 @@ void LoadLadder::progress_(Host& h, bool edge) noexcept {
     h.events.push(Event::ProgressUpdate{.progress = now}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
-Rung::Pass LoadLadder::step(const RungEdges& edges, cores::ILadderHost&) {
+Rung::Pass LoadLadder::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(LoadLadder);
-    Host h{edges.inbox, edges.level, edges.events, edges.lane};
+    Host h = Host::over(owner, edges.level);
     return step(h);
 }
 

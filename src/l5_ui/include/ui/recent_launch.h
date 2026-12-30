@@ -11,7 +11,10 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/confirm_host.h"
+#include "ui/ask_id.h"
+#include "ui/confirm_body.h"
+#include "ui/confirm_lines.h"
+#include "ui/transition.h"
 #include "ui/hd_page0_walk.h"
 #include "ui/slot_pick_host.h"
 #include "svc/types.h"
@@ -44,13 +47,13 @@ public:
 
     [[nodiscard]] bool asks_first(const app::recents::RecentGames::Record& r) const;
 
-    Transition launch(const app::recents::RecentGames::Record& r);
+    Transition launch(const app::recents::RecentGames::Record& r, PageCall& at);
 
-    [[nodiscard]] Transition ask(
-        IConfirmHost& host,
-        std::string_view title,
-        std::span<const std::string_view> body
-    );
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
+
+    [[nodiscard]] AskId mint(PageCall& at) noexcept;
+
+    [[nodiscard]] Transition ask(AskId id, std::string_view title, ConfirmLines body, PageCall& at);
 
     [[nodiscard]] infra::Tally refusals() const noexcept;
 
@@ -58,8 +61,6 @@ private:
     [[nodiscard]] infra::OptRef<const OptionItem> slot_for_(
         const app::recents::RecentGames::Record& r
     ) const;
-
-    PageContext& ctx_;
     std::string running_core_;
     SlotPickHost::Env env_;
     HdPage0Walk page0_;

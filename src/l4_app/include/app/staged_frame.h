@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <tuple>
 #include <type_traits>
 
@@ -11,6 +12,7 @@
 #include "app/types.h"
 #include "hal/types.h"
 #include "infra/message_sum.h"
+#include "infra/span_cut.h"
 #include "proto/uio_opcodes.h"
 #include "proto/user_io/declared_select.h"
 #include "svc/video/scaler_slot_mode.h"
@@ -157,6 +159,12 @@ struct StagedFrame {
 static_assert(infra::MessageSum<StagedFrame> && infra::alternatives_are_total<StagedFrame>());
 static_assert(sizeof(StagedFrame) == 136 && alignof(StagedFrame) == alignof(std::uint32_t));
 static_assert(std::is_trivially_copyable_v<StagedFrame>);
+
+[[nodiscard]] inline std::span<const hal::LinkWord> live_words(
+    const StagedFrame::TableChunk& chunk
+) noexcept {
+    return infra::affine::first_clamped(std::span<const hal::LinkWord>(chunk.w), chunk.count);
+}
 
 struct StagedFrameFacts {
     StagedFrame::Kind kind;

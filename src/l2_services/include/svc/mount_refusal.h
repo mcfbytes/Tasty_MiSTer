@@ -27,6 +27,8 @@ enum class MountRefusal : std::uint8_t {
     NotA140KImage,
     SourceUnreadable,
     ConversionFailed,
+    SaveNotOpened,
+    SaveNotBackedUp,
     kCount,
 };
 
@@ -57,10 +59,18 @@ inline constexpr std::chrono::milliseconds kMountRefusalShows{5000};
             return "Could not read the disk image.";
         case MountRefusal::ConversionFailed:
             return "Could not convert this disk to WOZ.";
+        case MountRefusal::SaveNotOpened:
+            return "Could not open the save file.";
+        case MountRefusal::SaveNotBackedUp:
+            return "Could not back up the save; its copy is used.";
         case MountRefusal::kCount:
             break;
     }
     return {};
+}
+
+[[nodiscard]] constexpr bool is_save_row(MountRefusal r) noexcept {
+    return r == MountRefusal::SaveNotOpened || r == MountRefusal::SaveNotBackedUp;
 }
 
 [[nodiscard]] constexpr Error refusal_error(MountRefusal r, infra::ErrorSite at) noexcept {

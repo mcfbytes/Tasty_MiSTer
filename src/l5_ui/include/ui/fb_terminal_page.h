@@ -24,32 +24,32 @@ public:
         infra::OptRef<app::FbTerminalHost> host
     ) noexcept;
 
-    ~FbTerminalPage() override;
-
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
-    MenuMask mask() const override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
+    MenuMask mask(const PageView& at) const override;
     PageFacts facts() const override;
     bool holds_live_script() const override;
     bool runs_a_process() const override;
     infra::Tally refusals() const noexcept override;
 
 private:
-    Transition finish_();
+    Transition finish_(PageCall& at);
 
     Transition fall_back_(PageContext& ctx);
 
     app::TerminalPhase phase_ = app::TerminalPhase::Idle;
 
+    bool pressed_since_end_ = false;
+
     std::optional<ScriptRequest> ring_script_{};
     app::TerminalScript wrapper_;
 
     const bool on_analog_;
-    infra::OptRef<app::FbTerminalHost> host_{};
     infra::Tally refusals_{};
 };
 

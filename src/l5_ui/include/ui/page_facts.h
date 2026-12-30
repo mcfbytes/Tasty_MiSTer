@@ -47,6 +47,10 @@ struct PageFacts {
 
     bool outlives_root = false;
 
+    bool holds_core_notice = false;
+
+    bool outranks_load = false;
+
     friend constexpr bool operator==(const PageFacts&, const PageFacts&) = default;
 };
 

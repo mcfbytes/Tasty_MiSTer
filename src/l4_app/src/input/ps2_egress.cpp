@@ -13,29 +13,32 @@ namespace mister::app::input {
 Ps2Egress::Flushed Ps2Egress::flush_ps2_frames_(
     bool muted,
     const svc::InputGates& gates,
-    InputKeyCounts& keys
+    InputKeyCounts& keys,
+    proto::Ps2Keyboard& kbd,
+    proto::Ps2Mouse& mouse,
+    Carrier to
 ) {
     Flushed out{false, gates};
     if (muted) {
 
-        while (kbd_.next_frame()) {
+        while (kbd.next_frame()) {
         }
-        while (mouse_.next_frame()) {
+        while (mouse.next_frame()) {
         }
         return out;
     }
 
-    const bool lw = lw_ && lw_->keys_bound();
-    while (has_room_(lw)) {
-        const auto frame = kbd_.next_frame();
+    const bool lw = to.lw && to.lw->keys_bound();
+    while (has_room_(lw, to)) {
+        const auto frame = kbd.next_frame();
         if (!frame)
             break;
-        if (lw && lw_->offer(*frame)) {
+        if (lw && to.lw->offer(*frame)) {
             out.framed = true;
             activity_.add();
             continue;
         }
-        if (!inbox_.push(proto::LinkOp::Ps2Frame{*frame})) {
+        if (!to.inbox.push(proto::LinkOp::Ps2Frame{*frame})) {
             keys.keys_dropped.add();
             out.gates.keys_lost = true;
             return out;
@@ -43,53 +46,54 @@ Ps2Egress::Flushed Ps2Egress::flush_ps2_frames_(
         out.framed = true;
         activity_.add();
     }
-    while (has_room_(lw)) {
-        const auto frame = mouse_.next_frame();
+    while (has_room_(lw, to)) {
+        const auto frame = mouse.next_frame();
         if (!frame)
             break;
-        if (lw && lw_->offer(*frame)) {
+        if (lw && to.lw->offer(*frame)) {
             out.framed = true;
             continue;
         }
-        if (!inbox_.push(proto::LinkOp::Ps2Frame{*frame}))
+        if (!to.inbox.push(proto::LinkOp::Ps2Frame{*frame}))
             break;
         out.framed = true;
     }
     if (lw)
-        lw_->store_events();
+        to.lw->store_events();
     return out;
 }
 
-bool Ps2Egress::has_room_(bool lw) const noexcept {
-    return inbox_.ring().size() < proto::kLinkTxCapacity && (!lw || lw_->takes_event());
+bool Ps2Egress::has_room_(bool lw, const Carrier& to) noexcept {
+    return to.inbox.ring().size() < proto::kLinkTxCapacity && (!lw || to.lw->takes_event());
 }
 
-bool Ps2Egress::flush_sink_frames(cores::IInputSink& sink) noexcept {
+bool Ps2Egress::flush_sink_frames(cores::IInputSink& sink, Carrier to) noexcept {
     bool framed = false;
-    const bool lw = lw_ && lw_->keys_bound();
-    while (has_room_(lw)) {
+    const bool lw = to.lw && to.lw->keys_bound();
+    while (has_room_(lw, to)) {
         const auto frame = sink.next_frame();
         if (!frame)
             break;
-        if (lw && lw_->offer(*frame)) {
+        if (lw && to.lw->offer(*frame)) {
             framed = true;
             continue;
         }
-        if (!inbox_.push(proto::LinkOp::Ps2Frame{*frame}))
+        if (!to.inbox.push(proto::LinkOp::Ps2Frame{*frame}))
             break;
         framed = true;
     }
     if (lw)
-        lw_->store_events();
+        to.lw->store_events();
     return framed;
 }
 
 svc::InputGates Ps2Egress::sweep_dropped_keys_(
     const svc::InputGates& gates,
-    InputKeyCounts& keys
+    InputKeyCounts& keys,
+    proto::Ps2Keyboard& kbd
 ) noexcept {
     svc::InputGates out = gates;
-    if (const proto::FrameDrops drops = kbd_.overflow_drops(); drops != wm_frame_drops_) {
+    if (const proto::FrameDrops drops = kbd.overflow_drops(); drops != wm_frame_drops_) {
         keys.keys_dropped.add(drops.since(wm_frame_drops_));
         out.keys_lost = true;
         wm_frame_drops_ = drops;
@@ -102,19 +106,19 @@ svc::InputGates Ps2Egress::sweep_dropped_keys_(
         );
     }
 
-    if (!sweep_owed_ || kbd_.queued() >= proto::Ps2Keyboard::capacity())
+    if (!sweep_owed_ || kbd.queued() >= proto::Ps2Keyboard::capacity())
         return out;
     sweep_owed_ = false;
-    const unsigned released = kbd_.release_all();
+    const unsigned released = kbd.release_all();
 
-    wm_frame_drops_ = kbd_.overflow_drops();
+    wm_frame_drops_ = kbd.overflow_drops();
     keys.key_sweeps.add();
     keys.keys_released.add(infra::Tally{released});
     return out;
 }
 
-void Ps2Egress::note_dropped_mouse_() noexcept {
-    const proto::FrameDrops drops = mouse_.overflow_drops();
+void Ps2Egress::note_dropped_mouse_(const proto::Ps2Mouse& mouse) noexcept {
+    const proto::FrameDrops drops = mouse.overflow_drops();
     if (drops == wm_mouse_drops_)
         return;
     wm_mouse_drops_ = drops;

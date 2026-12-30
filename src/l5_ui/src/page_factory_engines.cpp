@@ -12,9 +12,10 @@
 #include "ui/hd_plan_inputs.h"
 #include "ui/kbd_remap_page.h"
 #include "ui/page_arg.h"
+#include "ui/page.h"
+#include "ui/page_call.h"
 #include "ui/page_context.h"
 #include "ui/page_factory.h"
-#include "ui/page_stack.h"
 #include "ui/rule_edit_page.h"
 #include "ui/rule_list_page.h"
 
@@ -41,136 +42,145 @@ constexpr HdEnginePickPlan::Spec kRulesPick{
     .none = "No controllers"
 };
 
-app::MapSources map_sources(const PageContext& ctx) {
-    return app::MapSources{.files = infra::OptRef<const svc::Vfs>{ctx.files}, .writes = ctx.writes};
 }
 
-}
-
-std::unique_ptr<Page> PageFactory::build_kbd_remap_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers)
+std::unique_ptr<Page> PageFactory::build_kbd_remap_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers)
         return nullptr;
 
-    if (!hd_tree()) {
-        return std::make_unique<KbdRemapPage>(KbdRemapPage::Spec{
-            .port = ctx.controllers,
-            .maps = {.files = infra::OptRef<const svc::Vfs>{ctx.files}, .writes = ctx.writes}
-        });
+    if (parts.tree != OsdTree::Hd) {
+        return std::make_unique<KbdRemapPage>();
     }
     const svc::KeyHash device = arg.device().value_or(svc::KeyHash{});
     if (!device.is_bound()) {
-        return make_hd_list_(
-            std::make_unique<HdEnginePickPlan>(plan_inputs_(ctx, arg), kKbdPick),
-            arg
-        );
+        return make_hd_list_(std::make_unique<HdEnginePickPlan>(kKbdPick), arg, at);
     }
-    return std::make_unique<HdKbdRemapPage>(HdKbdRemapPage::Spec{
-        .port = ctx.controllers,
-        .writes = ctx.writes,
-        .files = infra::OptRef<const svc::Vfs>{ctx.files},
-        .device = device
-    });
+    return std::make_unique<HdKbdRemapPage>(HdKbdRemapPage::Spec{.device = device});
 }
 
-std::unique_ptr<Page> PageFactory::build_button_remap_(const PageArg&, PageContext& ctx) {
-    if (!ctx.controllers)
+std::unique_ptr<Page> PageFactory::build_button_remap_(
+    const PageArg&,
+    PageCall& at,
+    const Parts&
+) const {
+    if (!at.ctx.controllers)
         return nullptr;
-    return std::make_unique<ButtonRemapPage>(ButtonRemapPage::Spec{
-        .port = ctx.controllers,
-        .maps = map_sources(ctx),
-        .core = engine_core_of(ctx).core
-    });
+    return std::make_unique<ButtonRemapPage>(
+        ButtonRemapPage::Spec{.core = engine_core_of(at.ctx).core}
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_gun_cal_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers)
+std::unique_ptr<Page> PageFactory::build_gun_cal_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers)
         return nullptr;
 
-    if (!hd_tree()) {
-        const infra::OptRef<const Page> opener = w_.stack.focus_top();
+    if (parts.tree != OsdTree::Hd) {
         return std::make_unique<GunCalPage>(GunCalPage::Spec{
-            .port = ctx.controllers,
-            .writes = ctx.writes,
-            .core = engine_core_of(ctx).core,
-            .opener = opener ? opener->mask() : MenuMask{}
+            .core = engine_core_of(at.ctx).core,
+            .opener = parts.focused ? parts.focused->mask(at.view()) : MenuMask{}
         });
     }
     const svc::KeyHash device = arg.device().value_or(svc::KeyHash{});
     if (!device.is_bound()) {
-        return make_hd_list_(
-            std::make_unique<HdEnginePickPlan>(plan_inputs_(ctx, arg), kGunPick),
-            arg
-        );
+        return make_hd_list_(std::make_unique<HdEnginePickPlan>(kGunPick), arg, at);
     }
-    return std::make_unique<HdGunCalPage>(HdGunCalPage::Spec{
-        .port = ctx.controllers,
-        .writes = ctx.writes,
-        .device = device,
-        .core = engine_core_of(ctx).core
-    });
+    return std::make_unique<HdGunCalPage>(
+        HdGunCalPage::Spec{.device = device, .core = engine_core_of(at.ctx).core}
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_advanced_list_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers)
+std::unique_ptr<Page> PageFactory::build_advanced_list_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers)
         return nullptr;
     const svc::KeyHash device = arg.device().value_or(svc::KeyHash{});
-    if (!hd_tree()) {
+    if (parts.tree != OsdTree::Hd) {
 
         if (!device.is_bound())
             return nullptr;
-        EngineCore core = engine_core_of(ctx);
-        return std::make_unique<RuleListPage>(RuleListPage::Spec{
-            .port = infra::OptRef<const ControllerPort>{*ctx.controllers},
-            .maps = map_sources(ctx),
-            .device = device,
-            .core = std::move(core.core),
-            .j_names = std::move(core.j_names)
-        });
-    }
-    if (!device.is_bound()) {
-        return make_hd_list_(
-            std::make_unique<HdEnginePickPlan>(plan_inputs_(ctx, arg), kRulesPick),
-            arg
+        EngineCore core = engine_core_of(at.ctx);
+        return std::make_unique<RuleListPage>(
+            RuleListPage::Spec{
+                .device = device,
+                .core = std::move(core.core),
+                .j_names = std::move(core.j_names)
+            },
+            at
         );
     }
-    return make_hd_list_(std::make_unique<HdAdvancedListPlan>(plan_inputs_(ctx, arg)), arg);
-}
-
-std::unique_ptr<Page> PageFactory::build_advanced_edit_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers || !arg.rule())
-        return nullptr;
-    if (!hd_tree()) {
-        EngineCore core = engine_core_of(ctx);
-        return std::make_unique<RuleEditPage>(RuleEditPage::Spec{
-            .port = ctx.controllers,
-            .maps = map_sources(ctx),
-            .rates = autofire_rates_of(ctx),
-            .device = arg.rule()->device,
-            .slot = arg.rule()->slot,
-            .core = std::move(core.core),
-            .j_names = std::move(core.j_names)
-        });
+    if (!device.is_bound()) {
+        return make_hd_list_(std::make_unique<HdEnginePickPlan>(kRulesPick), arg, at);
     }
-    return make_hd_list_(std::make_unique<HdAdvancedEditPlan>(plan_inputs_(ctx, arg)), arg);
+    return make_hd_list_(
+        std::make_unique<HdAdvancedListPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_advanced_buttons_(const PageArg& arg, PageContext& ctx) {
-    if (!ctx.controllers || !arg.rule())
+std::unique_ptr<Page> PageFactory::build_advanced_edit_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers || !arg.rule())
         return nullptr;
-    return make_hd_list_(std::make_unique<HdAdvancedButtonsPlan>(plan_inputs_(ctx, arg)), arg);
+    if (parts.tree != OsdTree::Hd) {
+        EngineCore core = engine_core_of(at.ctx);
+        return std::make_unique<RuleEditPage>(
+            RuleEditPage::Spec{
+                .device = arg.rule()->device,
+                .slot = arg.rule()->slot,
+                .core = std::move(core.core),
+                .j_names = std::move(core.j_names)
+            },
+            at
+        );
+    }
+    return make_hd_list_(
+        std::make_unique<HdAdvancedEditPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
 }
 
-std::unique_ptr<Page> PageFactory::build_advanced_capture_(const PageArg& arg, PageContext& ctx) {
+std::unique_ptr<Page> PageFactory::build_advanced_buttons_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts& parts
+) const {
+    if (!at.ctx.controllers || !arg.rule())
+        return nullptr;
+    return make_hd_list_(
+        std::make_unique<HdAdvancedButtonsPlan>(plan_inputs_(arg, at, parts)),
+        arg,
+        at
+    );
+}
+
+std::unique_ptr<Page> PageFactory::build_advanced_capture_(
+    const PageArg& arg,
+    PageCall& at,
+    const Parts&
+) const {
     const std::optional<PageArg::Rule> rule = arg.rule();
-    if (!ctx.controllers || !rule)
+    if (!at.ctx.controllers || !rule)
         return nullptr;
     return std::make_unique<HdAdvancedCapturePage>(HdAdvancedCapturePage::Spec{
-        .port = ctx.controllers,
-        .writes = ctx.writes,
-        .files = infra::OptRef<const svc::Vfs>{ctx.files},
         .device = rule->device,
         .slot = rule->slot,
-        .core = engine_core_of(ctx).core
+        .core = engine_core_of(at.ctx).core
     });
 }
 

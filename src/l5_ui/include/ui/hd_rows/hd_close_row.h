@@ -21,8 +21,8 @@ public:
 
     explicit HdCloseRow(const Spec& spec) noexcept : spec_(spec) {}
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
 
 private:
     Spec spec_;

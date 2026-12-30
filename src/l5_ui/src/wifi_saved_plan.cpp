@@ -43,7 +43,7 @@ infra::OptRef<const svc::connect::WifiSavedViewRow> saved_at(
 
 }
 
-WifiSavedPlan::WifiSavedPlan(const HdPlanInputs& in) : ConnectSlotPlan(in, kSaved.total()) {
+WifiSavedPlan::WifiSavedPlan(const HdPlanInputs&) : ConnectSlotPlan(kSaved.total()) {
     TASTY_SEAT_BODY(WifiSavedPlan);
 }
 
@@ -67,42 +67,42 @@ ConnectDemand WifiSavedPlan::connect_demand() const {
     return ConnectDemand::wifi_page();
 }
 
-bool WifiSavedPlan::slot_shown(SlotId slot) const {
+bool WifiSavedPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(WifiSavedPlan);
-    return saved_at(views(), slot).has_value();
+    return saved_at(views(at), slot).has_value();
 }
 
-app::hd::PageDescription::Row WifiSavedPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row WifiSavedPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(WifiSavedPlan);
-    infra::OptRef<const svc::connect::WifiSavedViewRow> row = saved_at(views(), slot);
+    infra::OptRef<const svc::connect::WifiSavedViewRow> row = saved_at(views(at), slot);
     if (!row)
         return connect_row(RowKind::Action, kHidden);
     const os::connect::Ssid::Display name = row->ssid.display();
     const std::string_view mark = row->current ? "connected" : (row->disabled ? "disabled" : "");
     if (name.view().empty())
         return connect_row(RowKind::Value, kHidden, mark);
-    const std::string shown = privacy_mask_of(ctx_)
+    const std::string shown = privacy_mask_of(at.ctx)
                                   .shown(PrivateKind::WifiName, name.view(), false);
     return connect_row(RowKind::Value, shown, mark);
 }
 
-Transition WifiSavedPlan::slot_select(SlotId slot) {
+Transition WifiSavedPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(WifiSavedPlan);
-    infra::OptRef<const svc::connect::WifiSavedViewRow> row = saved_at(views(), slot);
+    infra::OptRef<const svc::connect::WifiSavedViewRow> row = saved_at(views(at.view()), slot);
     if (!row)
         return Transition{};
     asked_ = row->ssid;
-    const std::string shown = privacy_mask_of(ctx_)
+    const std::string shown = privacy_mask_of(at.ctx)
                                   .shown(PrivateKind::WifiName, row->ssid.display().view(), false);
     scratch_.assign("Forget ").append(shown).append("?");
-    return ask(slot, scratch_, kBody, kYesNo, kOnNo, false);
+    return ask(slot, scratch_, kBody, kYesNo, kOnNo, false, at);
 }
 
-Transition WifiSavedPlan::slot_confirmed(SlotId slot, RowIndex choice) {
+Transition WifiSavedPlan::slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(WifiSavedPlan);
     (void)slot;
     if (choice == kYes)
-        (void)send(infra::make<Request>(Request::WifiForget{asked_}));
+        (void)send(infra::make<Request>(Request::WifiForget{asked_}), at);
     return Transition::pop();
 }
 

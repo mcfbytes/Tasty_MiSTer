@@ -29,35 +29,30 @@ class CompanionSlot {
 public:
     CompanionSlot(
         const svc::Vfs& vfs,
-        const NegotiatedCore& negotiated,
-        OwnerTally& tally,
         hal::FabricAddr fabric_base,
-        ServantGens& gens,
         infra::OptRef<pcm::CompanionHost::Binds> binds
     ) noexcept
         : vfs_(vfs),
-          negotiated_(negotiated),
-          tally_(tally),
           fabric_base_(fabric_base),
-          gens_(gens),
           binds_(binds) {}
 
     CompanionSlot(const CompanionSlot&) = delete;
     CompanionSlot& operator=(const CompanionSlot&) = delete;
 
-    void make();
-    void withdraw() noexcept;
+    void make(const NegotiatedCore& negotiated, OwnerTally& tally);
+    void withdraw(OwnerTally& tally) noexcept;
 
     [[nodiscard]] bool present() const noexcept { return companion_ != nullptr; }
 
-    [[nodiscard]] Ex<CompanionWalk> plan(std::string_view path);
+    [[nodiscard]] Ex<CompanionWalk> plan(
+        std::string_view path,
+        const NegotiatedCore& negotiated,
+        ServantGens& gens
+    );
 
 private:
     const svc::Vfs& vfs_;
-    const NegotiatedCore& negotiated_;
-    OwnerTally& tally_;
     hal::FabricAddr fabric_base_;
-    ServantGens& gens_;
     infra::OptRef<pcm::CompanionHost::Binds> binds_;
     std::unique_ptr<cores::ICompanion> companion_{};
     bool attached_ = false;

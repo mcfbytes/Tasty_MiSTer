@@ -165,12 +165,12 @@ std::string held_slot(const OptionItem& it, std::string_view held) {
     return " " + it.label + " " + std::string{held};
 }
 
-bool pulse_one_bit(const OptionItem& it, IOptionHost& host) {
+bool pulse_one_bit(const OptionItem& it, IOptionHost& host, PageCall& at) {
     if (it.bits.width != 1) {
         host.refuse();
         return false;
     }
-    host.toggle(it.bits, it.ext_word);
+    host.toggle(it.bits, it.ext_word, at);
     return true;
 }
 
@@ -241,14 +241,19 @@ std::optional<app::hd::PageDescription::Row> OptionItem::describe(const Look& lo
     return row;
 }
 
-Transition OptionItem::select(IOptionHost& host) const {
+Transition OptionItem::select(IOptionHost& host, PageCall& at) const {
     TASTY_SEAT_BODY(OptionItem);
-    return on_select(host);
+    return on_select(host, at);
 }
 
-Transition OptionItem::step(CycleDir dir, proto::FieldValue value, IOptionHost& host) const {
+Transition OptionItem::step(
+    CycleDir dir,
+    proto::FieldValue value,
+    IOptionHost& host,
+    PageCall& at
+) const {
     TASTY_SEAT_BODY(OptionItem);
-    return on_step(dir, value, host);
+    return on_step(dir, value, host, at);
 }
 
 std::optional<RowKey> OptionItem::key() const {
@@ -256,11 +261,11 @@ std::optional<RowKey> OptionItem::key() const {
     return RowKey::ordinal(item);
 }
 
-app::hd::PageDescription::Row OptionItem::describe(const RowCx& cx) const {
+app::hd::PageDescription::Row OptionItem::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(OptionItem);
     const Look look{
         .flat = false,
-        .value = cx.host.has_value() ? cx.host->field(bits) : proto::FieldValue{}
+        .value = cx.host.has_value() ? cx.host->field(bits, cx.at) : proto::FieldValue{}
     };
     const std::optional<app::hd::PageDescription::Row> described = describe(look);
 
@@ -277,7 +282,7 @@ Transition OptionItem::select(const RowCx& cx) {
         return Transition{};
     if (disabled)
         return refused(*cx.host);
-    return select(*cx.host);
+    return select(*cx.host, cx.at);
 }
 
 Transition OptionItem::step(CycleDir dir, const RowCx& cx) {
@@ -286,7 +291,7 @@ Transition OptionItem::step(CycleDir dir, const RowCx& cx) {
         return Transition{};
     if (disabled)
         return refused(*cx.host);
-    return step(dir, cx.host->field(bits), *cx.host);
+    return step(dir, cx.host->field(bits, cx.at.view()), *cx.host, cx.at);
 }
 
 OptionItem::Carry PageItem::on_build(const Source& in, const BuildEnv&) {
@@ -317,14 +322,14 @@ std::optional<app::hd::PageDescription::Row> PageItem::on_describe(const Look&) 
     return described(app::hd::PageDescription::RowKind::Submenu, label);
 }
 
-Transition PageItem::on_select(IOptionHost& host) const {
+Transition PageItem::on_select(IOptionHost& host, PageCall&) const {
     if (target_page == proto::kRootSubmenu)
         return refused(host);
 
     return Transition::push(host.core_page(CorePage::SubPage), PageArg{target_page});
 }
 
-Transition PageItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
+Transition PageItem::on_step(CycleDir, proto::FieldValue, IOptionHost&, PageCall&) const {
     return Transition{};
 }
 
@@ -357,17 +362,20 @@ BrowserSession::Request ImageItem::on_shape_browse(
     const BrowseFacts& f
 ) const {
     const cores::SlotRole role = cores::role_of(f.slots, ioctl_index);
+    const bool disc_row = role == cores::SlotRole::Disc;
     req.policy.saves_home = role == cores::SlotRole::Save;
-    if (role == cores::SlotRole::Disc)
+    if (disc_row)
         req.extensions = with_chd(std::move(req.extensions));
-    req.cd_descend = role == cores::SlotRole::Disc;
+    req.cd_descend = disc_row;
     bool opens_zip = false;
     for (const cores::FileSlot& s : f.slots)
         if (s.index == ioctl_index)
             opens_zip = s.opens_zip;
-    req.scan.no_zip = f.image_no_zip && !opens_zip;
 
-    req.lone_start_opens_parent = f.image_no_zip && !req.policy.saves_home;
+    const bool no_zip = f.image_no_zip || disc_row;
+    req.scan.no_zip = no_zip && !opens_zip;
+
+    req.lone_start_opens_parent = no_zip && !req.policy.saves_home;
     req.policy.eject_on_backspace = true;
     return req;
 }
@@ -388,12 +396,12 @@ std::optional<app::hd::PageDescription::Row> FileItem::on_describe(const Look&) 
     return described(app::hd::PageDescription::RowKind::Action, std::string_view{text}.substr(1));
 }
 
-Transition FileItem::on_select(IOptionHost& host) const {
+Transition FileItem::on_select(IOptionHost& host, PageCall& at) const {
     TASTY_SEAT_BODY(FileItem);
-    return host.open_browser(*this);
+    return host.open_browser(*this, at);
 }
 
-Transition FileItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition FileItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     TASTY_SEAT_BODY(FileItem);
     return refused(host);
 }
@@ -411,11 +419,11 @@ std::optional<app::hd::PageDescription::Row> ImageItem::on_describe(const Look&)
     return described(app::hd::PageDescription::RowKind::Action, std::string_view{text}.substr(1));
 }
 
-Transition ImageItem::on_select(IOptionHost& host) const {
-    return host.open_browser(*this);
+Transition ImageItem::on_select(IOptionHost& host, PageCall& at) const {
+    return host.open_browser(*this, at);
 }
 
-Transition ImageItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition ImageItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -432,11 +440,11 @@ std::optional<app::hd::PageDescription::Row> CheatsItem::on_describe(const Look&
     return described(app::hd::PageDescription::RowKind::Submenu, label);
 }
 
-Transition CheatsItem::on_select(IOptionHost& host) const {
+Transition CheatsItem::on_select(IOptionHost& host, PageCall&) const {
     return Transition::push(host.core_page(CorePage::Cheats));
 }
 
-Transition CheatsItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition CheatsItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -457,12 +465,12 @@ std::optional<app::hd::PageDescription::Row> ManualItem::on_describe(const Look&
     return described(app::hd::PageDescription::RowKind::Action, label);
 }
 
-Transition ManualItem::on_select(IOptionHost& host) const {
+Transition ManualItem::on_select(IOptionHost& host, PageCall& at) const {
     TASTY_SEAT_BODY(ManualItem);
-    return host.open_manual(rel_);
+    return host.open_manual(rel_, at);
 }
 
-Transition ManualItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition ManualItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     TASTY_SEAT_BODY(ManualItem);
     return refused(host);
 }
@@ -480,11 +488,11 @@ std::optional<app::hd::PageDescription::Row> DipItem::on_describe(const Look&) c
     return described(app::hd::PageDescription::RowKind::Submenu, label);
 }
 
-Transition DipItem::on_select(IOptionHost& host) const {
+Transition DipItem::on_select(IOptionHost& host, PageCall&) const {
     return Transition::push(host.core_page(CorePage::Dips));
 }
 
-Transition DipItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition DipItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -500,12 +508,12 @@ std::optional<app::hd::PageDescription::Row> ToggleItem::on_describe(const Look&
     return described(app::hd::PageDescription::RowKind::Action, label);
 }
 
-Transition ToggleItem::on_select(IOptionHost& host) const {
-    (void)pulse_one_bit(*this, host);
+Transition ToggleItem::on_select(IOptionHost& host, PageCall& at) const {
+    (void)pulse_one_bit(*this, host, at);
     return Transition{};
 }
 
-Transition ToggleItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
+Transition ToggleItem::on_step(CycleDir, proto::FieldValue, IOptionHost&, PageCall&) const {
     return Transition{};
 }
 
@@ -521,13 +529,13 @@ std::optional<app::hd::PageDescription::Row> ToggleCloseItem::on_describe(const 
     return described(app::hd::PageDescription::RowKind::Action, label);
 }
 
-Transition ToggleCloseItem::on_select(IOptionHost& host) const {
-    if (!pulse_one_bit(*this, host))
+Transition ToggleCloseItem::on_select(IOptionHost& host, PageCall& at) const {
+    if (!pulse_one_bit(*this, host, at))
         return Transition{};
     return Transition::close_all();
 }
 
-Transition ToggleCloseItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
+Transition ToggleCloseItem::on_step(CycleDir, proto::FieldValue, IOptionHost&, PageCall&) const {
     return Transition{};
 }
 
@@ -556,19 +564,24 @@ std::optional<app::hd::PageDescription::Row> CycleItem::on_describe(const Look& 
     return row;
 }
 
-Transition CycleItem::on_select(IOptionHost& host) const {
+Transition CycleItem::on_select(IOptionHost& host, PageCall& at) const {
 
-    return on_step(CycleDir::Next, host.field(bits), host);
+    return on_step(CycleDir::Next, host.field(bits, at.view()), host, at);
 }
 
-Transition CycleItem::on_step(CycleDir dir, proto::FieldValue value, IOptionHost& host) const {
+Transition CycleItem::on_step(
+    CycleDir dir,
+    proto::FieldValue value,
+    IOptionHost& host,
+    PageCall& at
+) const {
     if (!bits.valid())
         return refused(host);
     const SlotLabels labels{values};
     const proto::FieldValue
         next = cycle_value(bits, value, dir, infra::OptRef<const ISlotLabels>{labels});
 
-    host.write_status(bits, next);
+    host.write_status(bits, next, at);
     return Transition{};
 }
 
@@ -588,11 +601,11 @@ std::optional<app::hd::PageDescription::Row> SeparatorItem::on_describe(const Lo
     return described(app::hd::PageDescription::RowKind::Separator, {});
 }
 
-Transition SeparatorItem::on_select(IOptionHost& host) const {
+Transition SeparatorItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition SeparatorItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition SeparatorItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -614,11 +627,11 @@ std::optional<app::hd::PageDescription::Row> AddonItem::on_describe(const Look&)
     return std::nullopt;
 }
 
-Transition AddonItem::on_select(IOptionHost& host) const {
+Transition AddonItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition AddonItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition AddonItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -634,11 +647,11 @@ std::optional<app::hd::PageDescription::Row> DefMraItem::on_describe(const Look&
     return std::nullopt;
 }
 
-Transition DefMraItem::on_select(IOptionHost& host) const {
+Transition DefMraItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition DefMraItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition DefMraItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -654,11 +667,11 @@ std::optional<app::hd::PageDescription::Row> JoyNamesItem::on_describe(const Loo
     return std::nullopt;
 }
 
-Transition JoyNamesItem::on_select(IOptionHost& host) const {
+Transition JoyNamesItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition JoyNamesItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition JoyNamesItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -674,11 +687,11 @@ std::optional<app::hd::PageDescription::Row> InfoItem::on_describe(const Look&) 
     return std::nullopt;
 }
 
-Transition InfoItem::on_select(IOptionHost& host) const {
+Transition InfoItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition InfoItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition InfoItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -694,11 +707,11 @@ std::optional<app::hd::PageDescription::Row> VersionItem::on_describe(const Look
     return std::nullopt;
 }
 
-Transition VersionItem::on_select(IOptionHost& host) const {
+Transition VersionItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition VersionItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition VersionItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -714,11 +727,11 @@ std::optional<app::hd::PageDescription::Row> CfgVerItem::on_describe(const Look&
     return std::nullopt;
 }
 
-Transition CfgVerItem::on_select(IOptionHost& host) const {
+Transition CfgVerItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition CfgVerItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition CfgVerItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -734,11 +747,11 @@ std::optional<app::hd::PageDescription::Row> NoOsdItem::on_describe(const Look&)
     return std::nullopt;
 }
 
-Transition NoOsdItem::on_select(IOptionHost& host) const {
+Transition NoOsdItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition NoOsdItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition NoOsdItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -754,11 +767,11 @@ std::optional<app::hd::PageDescription::Row> UnknownItem::on_describe(const Look
     return std::nullopt;
 }
 
-Transition UnknownItem::on_select(IOptionHost& host) const {
+Transition UnknownItem::on_select(IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
-Transition UnknownItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host) const {
+Transition UnknownItem::on_step(CycleDir, proto::FieldValue, IOptionHost& host, PageCall&) const {
     return refused(host);
 }
 
@@ -779,11 +792,11 @@ std::optional<app::hd::PageDescription::Row> ExitItem::on_describe(const Look&) 
     );
 }
 
-Transition ExitItem::on_select(IOptionHost&) const {
+Transition ExitItem::on_select(IOptionHost&, PageCall&) const {
     return page == proto::kRootSubmenu ? Transition::leave() : Transition::pop();
 }
 
-Transition ExitItem::on_step(CycleDir, proto::FieldValue, IOptionHost&) const {
+Transition ExitItem::on_step(CycleDir, proto::FieldValue, IOptionHost&, PageCall&) const {
     return Transition{};
 }
 

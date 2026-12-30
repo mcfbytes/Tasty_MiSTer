@@ -17,6 +17,7 @@
 #include "infra/seat.h"
 #include "proto/disk_act.h"
 #include "proto/disk_notice.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/drive_speed.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
@@ -30,7 +31,16 @@ struct DiskSlot {
 
     struct Ask {
         TASTY_SEAT_EXEMPT(component);
-        enum class Kind : std::uint8_t { Bind, Command, Resume, Attach, Notice, Speed, kCount };
+        enum class Kind : std::uint8_t {
+            Bind,
+            Command,
+            Resume,
+            Attach,
+            Notice,
+            Speed,
+            Trays,
+            kCount
+        };
 
         using Head = RelayStamp;
 
@@ -68,11 +78,16 @@ struct DiskSlot {
             proto::DriveSpeed speed{};
         };
 
+        struct Trays {
+            static constexpr Kind kKind = Kind::Trays;
+            proto::DiskUnits removable{};
+        };
+
         static constexpr std::size_t kStore = (sizeof(Bind) + alignof(Attach) - 1)
             / alignof(Attach)
             * alignof(Attach);
 
-        using Alternatives = std::tuple<Bind, Command, Resume, Attach, Notice, Speed>;
+        using Alternatives = std::tuple<Bind, Command, Resume, Attach, Notice, Speed, Trays>;
 
         Kind kind = Kind::Attach;
         std::uint8_t pad_{};
@@ -86,6 +101,7 @@ struct DiskSlot {
     proto::DiskAct act{};
     cores::MountState bound = cores::MountState::Pending;
     bool read_only = false;
+    bool owes = false;
     std::array<std::byte, proto::kDiskSlotBytes> bytes{};
 };
 

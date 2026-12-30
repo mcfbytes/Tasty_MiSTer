@@ -9,16 +9,16 @@ namespace mister::app {
 namespace video = svc::video;
 namespace frames = svc::video::cec_frames;
 
-void CecPump::serve(const Inputs& in) {
+void CecPump::serve(const Inputs& in, os::IKeyInjector& remote) {
     TASTY_SEAT_BODY(CecPump);
     const Instant now = clock_.now();
 
     if (held_key_ && now >= release_at_)
-        release();
+        release(remote);
 
     if (!in.knobs.enabled) {
         if (enabled_seen_)
-            shut_down(in);
+            shut_down(in, remote);
         enabled_seen_ = false;
         return;
     }
@@ -34,12 +34,12 @@ void CecPump::serve(const Inputs& in) {
     }
     if (apply_seen_) {
         apply_seen_ = false;
-        drop();
+        drop(remote);
     }
 
     if (in.knobs.clock != clock_seen_) {
         clock_seen_ = in.knobs.clock;
-        drop();
+        drop(remote);
     }
     if (!in.io || !in.hdmi_capable)
         return;
@@ -47,19 +47,19 @@ void CecPump::serve(const Inputs& in) {
 
     if (in.edid_gen != edid_gen_seen_) {
         edid_gen_seen_ = in.edid_gen;
-        drop();
+        drop(remote);
     }
     if (!up_) {
         if (gave_up_ || now < retry_at_)
             return;
-        bring_up(in, io, now);
+        bring_up(in, io, now, remote);
         if (!up_)
             return;
     }
-    run(in, io, now);
+    run(in, io, now, remote);
 }
 
-void CecPump::bring_up(const Inputs& in, const Io& io, Instant now) {
+void CecPump::bring_up(const Inputs& in, const Io& io, Instant now, os::IKeyInjector& remote) {
     physical_ = video::cec_physical_address(in.edid);
     fallback_ = !physical_.valid();
 
@@ -70,7 +70,7 @@ void CecPump::bring_up(const Inputs& in, const Io& io, Instant now) {
     const video::CecLogicalAddress la = fallback_ ? video::CecLogicalAddress::playback1()
                                                   : video::cec_logical_address(physical_);
     if (auto r = sm_.bring_up(io, in.knobs.clock.khz(), la); !r)
-        return fail(r.error(), now);
+        return fail(r.error(), now, remote);
     if (sm_.clock_absent()) {
         gave_up_ = true;
         return;
@@ -93,7 +93,7 @@ void CecPump::bring_up(const Inputs& in, const Io& io, Instant now) {
     claim_at_ = now;
     blanked_seen_ = in.blanked;
     if (in.knobs.remote_keys && !remote_open_) {
-        if (auto r = remote_.open(); r) {
+        if (auto r = remote.open(); r) {
             remote_open_ = true;
         } else {
             last_error_ = r.error();
@@ -101,22 +101,22 @@ void CecPump::bring_up(const Inputs& in, const Io& io, Instant now) {
     }
 }
 
-void CecPump::run(const Inputs& in, const Io& io, Instant now) {
+void CecPump::run(const Inputs& in, const Io& io, Instant now, os::IKeyInjector& remote) {
     auto tx = sm_.poll_tx(io, now);
     if (!tx)
-        return fail(tx.error(), now);
-    advertise(io, now);
+        return fail(tx.error(), now, remote);
+    advertise(io, now, remote);
     if (idle()) {
         if (auto r = sm_.poll_deadline(io); !r)
-            return fail(r.error(), now);
+            return fail(r.error(), now, remote);
         if (const auto& m = sm_.last_message())
-            handle(in, io, *m, now);
+            handle(in, io, *m, now, remote);
     }
-    claim(io, now);
-    sleep_and_wake(in, io, now);
+    claim(io, now, remote);
+    sleep_and_wake(in, io, now, remote);
 }
 
-void CecPump::advertise(const Io& io, Instant now) {
+void CecPump::advertise(const Io& io, Instant now, os::IKeyInjector& remote) {
     if (!idle() || announce_ == Announce::Done || now < advertise_at_)
         return;
     const video::CecRoute everyone = route_to(video::CecLogicalAddress::broadcast());
@@ -128,16 +128,23 @@ void CecPump::advertise(const Io& io, Instant now) {
                 io,
                 frames::report_physical_address(everyone, physical_),
                 video::CecRetry::Once,
-                now
+                now,
+                remote
             );
             break;
         case Announce::Name:
             announce_ = Announce::Source;
-            send(io, frames::set_osd_name(tv, frames::kOsdName), video::CecRetry::Once, now);
+            send(
+                io,
+                frames::set_osd_name(tv, frames::kOsdName),
+                video::CecRetry::Once,
+                now,
+                remote
+            );
             break;
         case Announce::Source:
             announce_ = Announce::Done;
-            send(io, frames::request_active_source(everyone), video::CecRetry::Once, now);
+            send(io, frames::request_active_source(everyone), video::CecRetry::Once, now, remote);
             break;
         case Announce::Done:
             break;
@@ -145,7 +152,7 @@ void CecPump::advertise(const Io& io, Instant now) {
     advertise_at_ = now + kAdvertiseStep;
 }
 
-void CecPump::claim(const Io& io, Instant now) {
+void CecPump::claim(const Io& io, Instant now, os::IKeyInjector& remote) {
     if (!idle() || claim_ == Claim::Done || now < claim_at_)
         return;
     const video::CecRoute everyone = route_to(video::CecLogicalAddress::broadcast());
@@ -153,7 +160,7 @@ void CecPump::claim(const Io& io, Instant now) {
         case Claim::RequestBefore:
             claim_ = Claim::WaitBefore;
             claim_at_ = now + kClaimQueryWait;
-            send(io, frames::request_active_source(everyone), video::CecRetry::Once, now);
+            send(io, frames::request_active_source(everyone), video::CecRetry::Once, now, remote);
             break;
         case Claim::WaitBefore:
 
@@ -168,7 +175,8 @@ void CecPump::claim(const Io& io, Instant now) {
                 io,
                 frames::image_view_on(route_to(video::CecLogicalAddress::tv())),
                 video::CecRetry::Once,
-                now
+                now,
+                remote
             );
             break;
         case Claim::Active:
@@ -176,7 +184,13 @@ void CecPump::claim(const Io& io, Instant now) {
 
             if (!fallback_) {
                 claimed_ = true;
-                send(io, frames::active_source(everyone, physical_), video::CecRetry::Once, now);
+                send(
+                    io,
+                    frames::active_source(everyone, physical_),
+                    video::CecRetry::Once,
+                    now,
+                    remote
+                );
             }
             break;
         case Claim::Done:
@@ -184,7 +198,12 @@ void CecPump::claim(const Io& io, Instant now) {
     }
 }
 
-void CecPump::sleep_and_wake(const Inputs& in, const Io& io, Instant now) {
+void CecPump::sleep_and_wake(
+    const Inputs& in,
+    const Io& io,
+    Instant now,
+    os::IKeyInjector& remote
+) {
     if (!idle() || in.blanked == blanked_seen_)
         return;
     blanked_seen_ = in.blanked;
@@ -198,7 +217,8 @@ void CecPump::sleep_and_wake(const Inputs& in, const Io& io, Instant now) {
             io,
             frames::standby(route_to(video::CecLogicalAddress::broadcast())),
             video::CecRetry::Retry,
-            now
+            now,
+            remote
         );
     } else if (!in.blanked && in.knobs.wake_on_input) {
         claim_ = Claim::Image;
@@ -206,7 +226,13 @@ void CecPump::sleep_and_wake(const Inputs& in, const Io& io, Instant now) {
     }
 }
 
-void CecPump::handle(const Inputs& in, const Io& io, const video::CecMessage& m, Instant now) {
+void CecPump::handle(
+    const Inputs& in,
+    const Io& io,
+    const video::CecMessage& m,
+    Instant now,
+    os::IKeyInjector& remote
+) {
     if (!m.length.has_opcode())
         return;
     const video::CecRoute route = m.route;
@@ -217,7 +243,13 @@ void CecPump::handle(const Inputs& in, const Io& io, const video::CecMessage& m,
     const video::CecRoute everyone = route_to(video::CecLogicalAddress::broadcast());
     const auto announce_if_active = [&] {
         if (active_source(true)) {
-            send(io, frames::active_source(everyone, physical_), video::CecRetry::Retry, now);
+            send(
+                io,
+                frames::active_source(everyone, physical_),
+                video::CecRetry::Retry,
+                now,
+                remote
+            );
         }
     };
     switch (video::cec_opcode_of(m)) {
@@ -226,23 +258,30 @@ void CecPump::handle(const Inputs& in, const Io& io, const video::CecMessage& m,
                 io,
                 frames::report_physical_address(everyone, physical_),
                 video::CecRetry::Retry,
-                now
+                now,
+                remote
             );
             break;
         case video::CecOpcode::GiveOsdName:
-            send(io, frames::set_osd_name(reply, frames::kOsdName), video::CecRetry::Retry, now);
+            send(
+                io,
+                frames::set_osd_name(reply, frames::kOsdName),
+                video::CecRetry::Retry,
+                now,
+                remote
+            );
             break;
         case video::CecOpcode::GiveDeviceVendorId:
-            send(io, frames::device_vendor_id(everyone), video::CecRetry::Retry, now);
+            send(io, frames::device_vendor_id(everyone), video::CecRetry::Retry, now, remote);
             break;
         case video::CecOpcode::GetCecVersion:
-            send(io, frames::cec_version(reply), video::CecRetry::Retry, now);
+            send(io, frames::cec_version(reply), video::CecRetry::Retry, now, remote);
             break;
         case video::CecOpcode::GiveDevicePowerStatus:
-            send(io, frames::report_power_status(reply), video::CecRetry::Retry, now);
+            send(io, frames::report_power_status(reply), video::CecRetry::Retry, now, remote);
             break;
         case video::CecOpcode::MenuRequest:
-            send(io, frames::menu_status(reply), video::CecRetry::Retry, now);
+            send(io, frames::menu_status(reply), video::CecRetry::Retry, now, remote);
             break;
         case video::CecOpcode::RequestActiveSource:
             announce_if_active();
@@ -272,11 +311,11 @@ void CecPump::handle(const Inputs& in, const Io& io, const video::CecMessage& m,
             if (data.empty())
                 break;
             if (const auto choice = video::cec_key_of(video::cec_user_control_of(data[0])))
-                press(in, *choice, now);
+                press(in, *choice, now, remote);
             break;
         case video::CecOpcode::UserControlReleased:
             if (in.knobs.remote_keys)
-                release();
+                release(remote);
             break;
 
         case video::CecOpcode::ImageViewOn:
@@ -291,57 +330,68 @@ void CecPump::handle(const Inputs& in, const Io& io, const video::CecMessage& m,
     }
 }
 
-void CecPump::press(const Inputs& in, const video::CecKeyChoice& choice, Instant now) {
+void CecPump::press(
+    const Inputs& in,
+    const video::CecKeyChoice& choice,
+    Instant now,
+    os::IKeyInjector& remote
+) {
     if (!in.knobs.remote_keys)
         return;
     const std::optional<svc::EvdevCode> key = choice.pick(in.menu_present);
     if (!key)
         return;
     if (!remote_open_) {
-        if (auto r = remote_.open(); !r) {
+        if (auto r = remote.open(); !r) {
             last_error_ = r.error();
             return;
         }
         remote_open_ = true;
     }
     if (held_key_ && *held_key_ != *key)
-        release();
+        release(remote);
     if (!held_key_) {
-        key->inject_into(remote_, true);
+        key->inject_into(remote, true);
         held_key_ = key;
     }
     release_at_ = now + kKeyHold;
 }
 
-void CecPump::release() noexcept {
+void CecPump::release(os::IKeyInjector& remote) noexcept {
     if (!held_key_)
         return;
-    held_key_->inject_into(remote_, false);
+    held_key_->inject_into(remote, false);
     held_key_.reset();
 }
 
-void CecPump::shut_down(const Inputs& in) noexcept {
-    release();
+void CecPump::shut_down(const Inputs& in, os::IKeyInjector& remote) noexcept {
+    release(remote);
     if (up_ && in.io) {
         if (auto r = sm_.shut_down(*in.io); !r)
             last_error_ = r.error();
     }
-    drop();
+    drop(remote);
 }
 
-void CecPump::send(const Io& io, const video::CecMessage& m, video::CecRetry retry, Instant now) {
+void CecPump::send(
+    const Io& io,
+    const video::CecMessage& m,
+    video::CecRetry retry,
+    Instant now,
+    os::IKeyInjector& remote
+) {
     if (auto r = sm_.transmit(io, m, retry, now); !r)
-        fail(r.error(), now);
+        fail(r.error(), now, remote);
 }
 
-void CecPump::fail(const Error& e, Instant now) noexcept {
+void CecPump::fail(const Error& e, Instant now, os::IKeyInjector& remote) noexcept {
     last_error_ = e;
-    drop();
+    drop(remote);
     retry_at_ = now + kRetry;
 }
 
-void CecPump::drop() noexcept {
-    release();
+void CecPump::drop(os::IKeyInjector& remote) noexcept {
+    release(remote);
     up_ = false;
     announce_ = Announce::Done;
     claim_ = Claim::Done;

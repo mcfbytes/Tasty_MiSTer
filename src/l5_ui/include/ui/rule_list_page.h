@@ -26,8 +26,6 @@ class RuleListPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<const ControllerPort> port{};
-        app::MapSources maps{};
         svc::KeyHash device{};
         std::string core;
         std::string j_names;
@@ -35,20 +33,20 @@ public:
 
     static constexpr RowIndex kNewRow{};
 
-    explicit RuleListPage(Spec spec);
+    RuleListPage(Spec spec, PageCall& at);
 
     PageId id() const override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    void on_facts(const SystemFacts& sys, const SessionFacts& session) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    void on_facts(PageCall& at) override;
     PageFacts facts() const override;
-    MenuMask mask() const override;
-    void set_selection(RowIndex at) override;
+    MenuMask mask(const PageView& at) const override;
+    void set_selection(RowIndex row, PageCall& at) override;
     RowIndex selection() const override;
     infra::Tally refusals() const noexcept override;
 
 private:
-    void reload_();
+    void reload_(PageCall& at);
 
     [[nodiscard]] bool full_() const noexcept;
     [[nodiscard]] RowCount lines_() const noexcept;

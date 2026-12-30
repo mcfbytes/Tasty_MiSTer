@@ -15,6 +15,13 @@ static_assert(kHandoffRebootOffset % hal::WordOffset::kWordBytes == 0u);
 
 }
 
+Ex<UbootHandoffPage> UbootHandoffPage::open() {
+    auto page = hal::FpgaMemory::map(kHandoffPage);
+    if (!page)
+        return std::unexpected(page.error());
+    return UbootHandoffPage{std::move(*page)};
+}
+
 Ex<UbootHandoffPage::CellBytes> UbootHandoffPage::read_cell_(const HandoffCell& cell) const {
     CellBytes raw{};
     if (const auto r = page_.read_at(cell.at, std::as_writable_bytes(std::span(raw))); !r)

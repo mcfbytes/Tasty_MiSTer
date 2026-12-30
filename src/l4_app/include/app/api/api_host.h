@@ -15,7 +15,6 @@
 #include "app/api/path_gate.h"
 #include "infra/fixed_str.h"
 #include "infra/json_line_out.h"
-#include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -98,8 +97,9 @@ private:
     void begin_(const std::optional<RequestId>& id) noexcept;
     void send_(ApiClient& client) noexcept;
 
-    [[nodiscard]] infra::OptRef<ApiClient> client_of_(ClientKey key) noexcept;
-    [[nodiscard]] infra::OptRef<ApiClient> client_of_(const os::EpollSet::Event& ready) noexcept;
+    using Place = std::unique_ptr<ApiClient>;
+    [[nodiscard]] infra::OptRef<Place> place_of_(ClientKey key) noexcept;
+    [[nodiscard]] infra::OptRef<Place> place_of_(const os::EpollSet::Event& ready) noexcept;
 
     os::EpollSet epoll_;
     std::optional<os::connect::UnixStreamListener> listener_;

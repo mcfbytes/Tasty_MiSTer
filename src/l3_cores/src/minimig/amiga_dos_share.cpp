@@ -127,7 +127,7 @@ Ex<ShareRequest> AmigaDosShare::decode(std::span<const std::byte> packet) const 
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     ShareRequest r;
-    r.action = ShareWord::load(packet, kTypeAt).action();
+    r.action = ShareWord::load(packet, kTypeAt).action().value_or(ShareAction::Nil);
 
     std::vector<std::byte> own(packet.begin(), packet.end());
     if (const std::optional<infra::ByteOffset> term = ShareWord::load(packet, kSizeAt)
@@ -184,7 +184,7 @@ Ex<ShareRequest> AmigaDosShare::decode(std::span<const std::byte> packet) const 
         case ShareAction::Seek:
             r.file = ShareWord::load(p, kKeyAt).file_key();
             r.seek = ShareWord::load(p, kSecondAt).seek_to();
-            r.seek_from = ShareWord::load(p, kThirdAt).seek_from();
+            r.seek_from = ShareWord::load(p, kThirdAt).seek_from().value_or(ShareSeek::Beginning);
             break;
         case ShareAction::Nil:
         case ShareAction::FreeLock:

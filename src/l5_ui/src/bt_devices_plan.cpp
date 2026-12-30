@@ -51,7 +51,7 @@ infra::OptRef<const svc::connect::BtDeviceViewRow> paired_at(
 
 }
 
-BtDevicesPlan::BtDevicesPlan(const HdPlanInputs& in) : ConnectSlotPlan(in, kPaired.total()) {
+BtDevicesPlan::BtDevicesPlan(const HdPlanInputs&) : ConnectSlotPlan(kPaired.total()) {
     TASTY_SEAT_BODY(BtDevicesPlan);
 }
 
@@ -75,46 +75,50 @@ ConnectDemand BtDevicesPlan::connect_demand() const {
     return ConnectDemand::bluetooth(svc::connect::BtPageMode::Paired, PairStart::Pick);
 }
 
-bool BtDevicesPlan::slot_shown(SlotId slot) const {
+bool BtDevicesPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BtDevicesPlan);
-    return paired_at(views(), slot).has_value();
+    return paired_at(views(at), slot).has_value();
 }
 
-app::hd::PageDescription::Row BtDevicesPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row BtDevicesPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BtDevicesPlan);
-    const infra::OptRef<const svc::connect::BtDeviceViewRow> row = paired_at(views(), slot);
+    const infra::OptRef<const svc::connect::BtDeviceViewRow> row = paired_at(views(at), slot);
     if (!row)
         return connect_row(RowKind::Action, {});
     return connect_row(
         RowKind::Value,
-        bt_row_name(*row, privacy_mask_of(ctx_)),
+        bt_row_name(*row, privacy_mask_of(at.ctx)),
         row->connected ? "connected" : ""
     );
 }
 
-Transition BtDevicesPlan::slot_select(SlotId slot) {
+Transition BtDevicesPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(BtDevicesPlan);
-    const infra::OptRef<const svc::connect::BtDeviceViewRow> row = paired_at(views(), slot);
+    const infra::OptRef<const svc::connect::BtDeviceViewRow> row = paired_at(
+        views(at.view()),
+        slot
+    );
     if (!row)
         return Transition{};
     asked_ = row->addr;
     asked_connected_ = row->connected;
     removing_ = false;
-    scratch_.assign(bt_row_name(*row, privacy_mask_of(ctx_)));
-    return ask(slot, scratch_, {}, asked_connected_ ? kWhenConnected : kWhenIdle, kAct, false);
+    scratch_.assign(bt_row_name(*row, privacy_mask_of(at.ctx)));
+    return ask(slot, scratch_, {}, asked_connected_ ? kWhenConnected : kWhenIdle, kAct, false, at);
 }
 
-Transition BtDevicesPlan::slot_confirmed(SlotId slot, RowIndex choice) {
+Transition BtDevicesPlan::slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(BtDevicesPlan);
     if (removing_) {
         if (choice == kYes)
-            (void)send(infra::make<Request>(Request::BtRemove{asked_}));
+            (void)send(infra::make<Request>(Request::BtRemove{asked_}), at);
         return Transition::pop();
     }
     if (choice == kAct) {
         (void)send(
             asked_connected_ ? infra::make<Request>(Request::BtDisconnect{asked_})
-                             : infra::make<Request>(Request::BtConnect{asked_})
+                             : infra::make<Request>(Request::BtConnect{asked_}),
+            at
         );
         return Transition::pop();
     }
@@ -123,7 +127,7 @@ Transition BtDevicesPlan::slot_confirmed(SlotId slot, RowIndex choice) {
         std::string title{"Remove "};
         title.append(scratch_).append("?");
         scratch_ = title;
-        return ask(slot, scratch_, {}, kYesNo, kOnNo, true);
+        return ask(slot, scratch_, {}, kYesNo, kOnNo, true, at);
     }
     return Transition::pop();
 }

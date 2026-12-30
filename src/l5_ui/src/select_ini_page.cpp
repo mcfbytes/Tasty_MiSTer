@@ -33,14 +33,13 @@ constexpr proto::OsdRow kAlt2Row{11};
 
 }
 
-void SelectIniPage::on_enter(PageContext& ctx) {
+void SelectIniPage::on_enter(PageCall&) {
     TASTY_SEAT_BODY(SelectIniPage);
-    asks_ = ctx.ui_requests;
 }
 
-bool SelectIniPage::offers(svc::IniChoice c) const noexcept {
+bool SelectIniPage::offers(svc::IniChoice c, const PageView& at) const noexcept {
     TASTY_SEAT_BODY(SelectIniPage);
-    return ini_.sample().value.has(c);
+    return at.ctx.ini.sample().value.has(c);
 }
 
 PageFacts SelectIniPage::facts() const {
@@ -51,9 +50,9 @@ PageFacts SelectIniPage::facts() const {
     return f;
 }
 
-std::string SelectIniPage::row_text(proto::OsdRow row) const {
+std::string SelectIniPage::row_text(proto::OsdRow row, const PageView& at) const {
     TASTY_SEAT_BODY(SelectIniPage);
-    const app::IniCell::Sample s = ini_.sample();
+    const app::IniCell::Sample s = at.ctx.ini.sample();
     const svc::IniCatalog& cat = s.value;
     const auto label = [&cat](svc::IniChoice c) {
         return cat.index.label_for(c);
@@ -90,55 +89,55 @@ std::string SelectIniPage::row_text(proto::OsdRow row) const {
     return {};
 }
 
-bool SelectIniPage::walk(PageWalk& out) const {
+bool SelectIniPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(SelectIniPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
     const RowCount height = osd_height();
     for (const RowIndex r : rows(height)) {
-        const OsdRow at = osd_row_at(r.before());
+        const OsdRow line = osd_row_at(r.before());
         PageRow row;
-        row.classic = classic_row(at, row_text(at), {});
+        row.classic = classic_row(line, row_text(line, at), {});
         if (!out.push(row))
             break;
     }
     return true;
 }
 
-Transition SelectIniPage::handle(const UiEvent& ev) {
+Transition SelectIniPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(SelectIniPage);
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Up}))
-        return leave_();
+        return leave_(at);
 
     if (ev.buttons.intersects({UiEvent::Left})) {
-        switch_to_(svc::IniChoice::Alt1);
+        switch_to_(svc::IniChoice::Alt1, at);
     } else if (ev.buttons.intersects({UiEvent::Down})) {
-        switch_to_(svc::IniChoice::Alt2);
+        switch_to_(svc::IniChoice::Alt2, at);
     } else if (ev.buttons.intersects({UiEvent::Right})) {
-        switch_to_(svc::IniChoice::Alt3);
+        switch_to_(svc::IniChoice::Alt3, at);
     }
     return Transition{};
 }
 
-Transition SelectIniPage::leave_() {
+Transition SelectIniPage::leave_(PageCall& at) {
     TASTY_SEAT_BODY(SelectIniPage);
-    const app::IniCell::Sample s = ini_.sample();
+    const app::IniCell::Sample s = at.ctx.ini.sample();
     if (s && s.value.active != svc::IniChoice::Main) {
-        (void)push_ask(asks_, app::UiRequest::SwitchIni{.ini = svc::IniChoice::Main});
+        (void)push_ask(at.ctx.ui_requests, app::UiRequest::SwitchIni{.ini = svc::IniChoice::Main});
     }
     return Transition::leave();
 }
 
-void SelectIniPage::switch_to_(svc::IniChoice c) {
+void SelectIniPage::switch_to_(svc::IniChoice c, PageCall& at) {
     TASTY_SEAT_BODY(SelectIniPage);
-    if (!offers(c))
+    if (!offers(c, at.view()))
         return;
-    (void)push_ask(asks_, app::UiRequest::SwitchIni{.ini = c});
+    (void)push_ask(at.ctx.ui_requests, app::UiRequest::SwitchIni{.ini = c});
 }
 
-Transition SelectIniPage::on_tick(PageContext& ctx) {
+Transition SelectIniPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(SelectIniPage);
-    ctx.disk_activity.request();
+    at.ctx.disk_activity.request();
     return Transition{};
 }
 

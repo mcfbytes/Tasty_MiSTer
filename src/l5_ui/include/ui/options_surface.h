@@ -14,19 +14,23 @@ namespace mister::ui {
 
 class OptionItem;
 class OptionsModel;
+struct PageCall;
+struct PageView;
 
 class IOptionsSurface : public IOptionHost {
 public:
     [[nodiscard]] virtual const OptionsModel& model() const = 0;
     [[nodiscard]] virtual std::string_view heading() const = 0;
 
-    [[nodiscard]] virtual StatusView live_words() const = 0;
+    [[nodiscard]] virtual bool unsaved(const PageView& at) const = 0;
 
-    virtual Transition open_recents(const OptionItem& row) = 0;
+    virtual Transition open_recents(const OptionItem& row, PageCall& at) = 0;
 
-    virtual void save_config() = 0;
+    virtual void save_config(PageCall& at) = 0;
 
-    [[nodiscard]] virtual std::string held_name(const OptionItem&) const { return {}; }
+    [[nodiscard]] virtual std::string held_name(const OptionItem&, const PageView&) const {
+        return {};
+    }
 
 protected:
     IOptionsSurface() = default;

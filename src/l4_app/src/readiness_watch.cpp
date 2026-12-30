@@ -3,7 +3,7 @@
 
 namespace mister::app {
 
-std::optional<ReadinessWatch::End> ReadinessWatch::watch_readiness(SwitchView sw, Host& host) {
+std::optional<ReadinessWatch::Next> ReadinessWatch::watch_readiness(SwitchView sw) {
     TASTY_SEAT_BODY(ReadinessWatch);
 
     if (!recovering_ && fabric_unconfigured()) {
@@ -12,11 +12,11 @@ std::optional<ReadinessWatch::End> ReadinessWatch::watch_readiness(SwitchView sw
     }
     if (recover_owed_) {
         if (!sw.standing)
-            return recover_session_(sw, host);
+            return recover_session_(sw);
         return std::nullopt;
     }
     if (recovering_)
-        return probe_for_recovery_(sw, host);
+        return probe_for_recovery_(sw);
     hal::PinLevels lv{};
 
     if (levels_.sample_into(lv) == 0u)
@@ -28,7 +28,7 @@ std::optional<ReadinessWatch::End> ReadinessWatch::watch_readiness(SwitchView sw
     if (!ready_watch_armed_)
         return std::nullopt;
     ready_watch_armed_ = false;
-    return recover_session_(sw, host);
+    return recover_session_(sw);
 }
 
 bool ReadinessWatch::fabric_configured() const noexcept {
@@ -39,32 +39,30 @@ bool ReadinessWatch::fabric_unconfigured() const noexcept {
     return programmer_.bridges_down() && !load_ok_;
 }
 
-std::optional<ReadinessWatch::End> ReadinessWatch::recover_session_(SwitchView sw, Host& host) {
-
-    host.fabric_suspect();
+ReadinessWatch::Lost ReadinessWatch::recover_session_(SwitchView sw) {
 
     if (sw.standing) {
         recover_owed_ = !sw.programmed;
-        return std::nullopt;
+        return Lost{};
     }
     recover_owed_ = false;
     tally_.recoveries.add();
-
-    sw.standing = host.ask_recovery_switch();
-    if (!sw.standing)
-        host.parkless_teardown();
-    recovering_ = true;
-    recover_tries_ = 0;
-    return probe_for_recovery_(sw, host);
+    return Lost{.recover = true};
 }
 
-std::optional<ReadinessWatch::End> ReadinessWatch::probe_for_recovery_(SwitchView sw, Host& host) {
+std::optional<ReadinessWatch::Next> ReadinessWatch::begin_recovery(bool standing) {
+    TASTY_SEAT_BODY(ReadinessWatch);
+    recovering_ = true;
+    recover_tries_ = 0;
+
+    return probe_for_recovery_({.standing = standing});
+}
+
+std::optional<ReadinessWatch::Next> ReadinessWatch::probe_for_recovery_(SwitchView sw) {
     if (fabric_configured()) {
 
         recovering_ = false;
-        if (!sw.standing)
-            (void)host.ask_recovery_switch();
-        return Recovered{};
+        return Recovered{.re_ask = !sw.standing};
     }
     recover_polls_.add();
     ++recover_tries_;

@@ -5,6 +5,7 @@
 
 #include "infra/indexed_array.h"
 #include "infra/tally.h"
+#include "os/raw_monotonic_clock.h"
 #include "proto/autosave_policy.h"
 #include "proto/in_place_opens.h"
 #include "proto/save_stage_row.h"
@@ -15,6 +16,8 @@ namespace mister::proto {
 struct SaveStageReport {
 
     struct Summary {
+        static constexpr os::RawMonotonicClock::time_point kNoWrite{};
+
         InPlaceOpens in_place{};
         infra::Tally in_place_unmatched{};
         infra::Tally unstaged_adopts{};
@@ -23,7 +26,10 @@ struct SaveStageReport {
         infra::Tally demotions{};
         infra::Tally in_place_fallbacks{};
         infra::Tally backups_skipped{};
+        infra::Tally erased_kept{};
         CommitAllSeq commit_all_served{};
+
+        os::RawMonotonicClock::time_point last_image_write = kNoWrite;
 
         [[nodiscard]] constexpr bool none_in_place() const noexcept {
             return in_place.none() && in_place_unmatched == infra::Tally{};

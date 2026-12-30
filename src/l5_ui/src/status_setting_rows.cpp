@@ -111,38 +111,39 @@ proto::VolumeStep volume_step_of(CycleDir dir) noexcept {
 
 }
 
-Row VolumeRow::describe(const RowCx&) const {
+Row VolumeRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(VolumeRow);
     Row row{};
     (void)row.label.assign(kVolumeLabel);
-    row.icon = audio_.model().muted() ? app::hd::IconId::SoundMuted : app::hd::IconId::Sound;
-    draw_rung(row, volume_rung(audio_.model().attenuation()));
+    row.icon = cx.at.ctx.audio->pump.model().muted() ? app::hd::IconId::SoundMuted
+                                                     : app::hd::IconId::Sound;
+    draw_rung(row, volume_rung(cx.at.ctx.audio->pump.model().attenuation()));
     return row;
 }
 
-std::string VolumeRow::classic_text() const {
+std::string VolumeRow::classic_text(const PageView& at) const {
     TASTY_SEAT_BODY(VolumeRow);
     std::string text{"   Global Volume: "};
-    if (audio_.model().muted())
+    if (at.ctx.audio->pump.model().muted())
         return text.append("< Mute >");
-    return text.append(master_volume_bar(audio_));
+    return text.append(master_volume_bar(at.ctx.audio->pump));
 }
 
-Transition VolumeRow::select(const RowCx&) {
+Transition VolumeRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(VolumeRow);
-    audio_.toggle_mute();
+    cx.at.ctx.audio->pump.toggle_mute(cx.at.ctx.audio->wire);
     return Transition{};
 }
 
-Transition VolumeRow::step(CycleDir dir, const RowCx&) {
+Transition VolumeRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(VolumeRow);
-    audio_.nudge(volume_step_of(dir));
+    cx.at.ctx.audio->pump.nudge(volume_step_of(dir), cx.at.ctx.audio->wire);
     return Transition{};
 }
 
-Row MuteRow::describe(const RowCx&) const {
+Row MuteRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(MuteRow);
-    const bool muted = audio_.model().muted();
+    const bool muted = cx.at.ctx.audio->pump.model().muted();
     Row row{};
     row.kind = RowKind::Toggle;
     row.steps = true;
@@ -152,37 +153,37 @@ Row MuteRow::describe(const RowCx&) const {
     return row;
 }
 
-Transition MuteRow::select(const RowCx&) {
+Transition MuteRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(MuteRow);
-    audio_.toggle_mute();
+    cx.at.ctx.audio->pump.toggle_mute(cx.at.ctx.audio->wire);
     return Transition{};
 }
 
-Transition MuteRow::step(CycleDir, const RowCx&) {
+Transition MuteRow::step(CycleDir, const RowCx& cx) {
     TASTY_SEAT_BODY(MuteRow);
-    audio_.toggle_mute();
+    cx.at.ctx.audio->pump.toggle_mute(cx.at.ctx.audio->wire);
     return Transition{};
 }
 
-Row CoreVolumeRow::describe(const RowCx&) const {
+Row CoreVolumeRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(CoreVolumeRow);
-    const auto& model = audio_.model();
+    const auto& model = cx.at.ctx.audio->pump.model();
     Row row{};
     (void)row.label.assign(kCoreVolumeLabel);
     draw_rung(row, core_rung(model.lead_with_boost(), model.has_boost()));
     return row;
 }
 
-std::string CoreVolumeRow::classic_text() const {
+std::string CoreVolumeRow::classic_text(const PageView& at) const {
     TASTY_SEAT_BODY(CoreVolumeRow);
-    const CoreVolume at = audio_.model().lead_with_boost();
+    const CoreVolume own = at.ctx.audio->pump.model().lead_with_boost();
 
     std::string text{"    "};
-    text.push_back(audio_.filter_answered() ? glyph_char(Glyph::CheatOff) : ' ');
-    text.append("Core Volume: ").append(volume_bar({.own = at.attenuation()}));
-    if (at.boosted())
+    text.push_back(at.ctx.audio->pump.filter_answered() ? glyph_char(Glyph::CheatOff) : ' ');
+    text.append("Core Volume: ").append(volume_bar({.own = own.attenuation()}));
+    if (own.boosted())
         text.push_back('+');
-    if (at.boosted_most())
+    if (own.boosted_most())
         text.push_back('+');
     return text;
 }
@@ -192,26 +193,21 @@ Transition CoreVolumeRow::select(const RowCx&) {
     return Transition{};
 }
 
-Transition CoreVolumeRow::step(CycleDir dir, const RowCx&) {
+Transition CoreVolumeRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(CoreVolumeRow);
-    audio_.step_core_volume(volume_step_of(dir));
+    cx.at.ctx.audio->pump.step_core_volume(volume_step_of(dir), cx.at.ctx.audio->wire);
     return Transition{};
 }
 
-CoreAudioFilterRow::CoreAudioFilterRow(app::AudioPump& audio, PageContext& ctx) noexcept
-    : audio_(audio) {
-    filter_.bind(ctx);
+bool CoreAudioFilterRow::shown(const RowView& cx) const {
+    TASTY_SEAT_BODY(CoreAudioFilterRow);
+    return cx.at.ctx.audio->pump.filter_answered();
 }
 
-bool CoreAudioFilterRow::shown() const {
+Row CoreAudioFilterRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(CoreAudioFilterRow);
-    return audio_.filter_answered();
-}
-
-Row CoreAudioFilterRow::describe(const RowCx&) const {
-    TASTY_SEAT_BODY(CoreAudioFilterRow);
-    const bool custom = audio_.filter_enable() == FilterEnable::On;
-    const std::string_view file = filter_file_base(audio_.filter_name());
+    const bool custom = cx.at.ctx.audio->pump.filter_enable() == FilterEnable::On;
+    const std::string_view file = filter_file_base(cx.at.ctx.audio->pump.filter_name());
     Row row{};
     row.kind = RowKind::Value;
     row.steps = true;
@@ -220,37 +216,40 @@ Row CoreAudioFilterRow::describe(const RowCx&) const {
     return row;
 }
 
-Transition CoreAudioFilterRow::select(const RowCx&) {
+Transition CoreAudioFilterRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(CoreAudioFilterRow);
-    const bool custom = audio_.filter_enable() == FilterEnable::On;
-    return filter_.select(custom ? AudioFilterRows::Row::File : AudioFilterRows::Row::Enable);
+    const bool custom = cx.at.ctx.audio->pump.filter_enable() == FilterEnable::On;
+    return filter_.select(
+        custom ? AudioFilterRows::Row::File : AudioFilterRows::Row::Enable,
+        cx.at
+    );
 }
 
-Transition CoreAudioFilterRow::step(CycleDir dir, const RowCx&) {
+Transition CoreAudioFilterRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(CoreAudioFilterRow);
-    filter_.step(AudioFilterRows::Row::Enable, dir, OsdTree::Hd);
+    filter_.step(AudioFilterRows::Row::Enable, dir, OsdTree::Hd, cx.at);
     return Transition{};
 }
 
-std::unique_ptr<IRow> status_setting_row(StatusSetting setting, PageContext& ctx) {
+std::unique_ptr<IRow> status_setting_row(StatusSetting setting, const PageContext& ctx) {
     switch (setting) {
         case StatusSetting::FrontEndBackground:
-            return std::make_unique<FrontEndBgRow>(ctx);
+            return std::make_unique<FrontEndBgRow>();
         case StatusSetting::Volume:
             if (ctx.audio)
-                return std::make_unique<VolumeRow>(*ctx.audio);
+                return std::make_unique<VolumeRow>();
             break;
         case StatusSetting::Mute:
             if (ctx.audio)
-                return std::make_unique<MuteRow>(*ctx.audio);
+                return std::make_unique<MuteRow>();
             break;
         case StatusSetting::CoreVolume:
             if (ctx.audio)
-                return std::make_unique<CoreVolumeRow>(*ctx.audio);
+                return std::make_unique<CoreVolumeRow>();
             break;
         case StatusSetting::CoreAudioFilter:
             if (ctx.audio)
-                return std::make_unique<CoreAudioFilterRow>(*ctx.audio, ctx);
+                return std::make_unique<CoreAudioFilterRow>();
             break;
         case StatusSetting::kCount:
             break;

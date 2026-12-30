@@ -43,6 +43,8 @@ public:
         bool declared = false;
 
         std::optional<ProbeFacts> probe{};
+
+        bool channel_saves = false;
     };
 
     enum class Cause : std::uint8_t { Confirmed, Direct, Deferred, Forced };
@@ -68,12 +70,23 @@ public:
 
     [[nodiscard]] std::optional<proto::ResetEdge> step(const Facts& facts) noexcept;
 
+    [[nodiscard]] bool take_mask_ask() noexcept;
+
     [[nodiscard]] bool open_window() noexcept;
     void cancel_window() noexcept;
 
     void restart_clock() noexcept;
 
     void release_holds() noexcept;
+
+    enum class LastCapture : std::uint8_t { Over, Press, Wait };
+
+    enum class Leave : std::uint8_t { Core, Game };
+    [[nodiscard]] LastCapture last_capture(const Facts& facts, Leave leave) noexcept;
+
+    void drop_last_capture() noexcept;
+
+    [[nodiscard]] bool leaving() const noexcept { return leaving_.has_value(); }
 
     [[nodiscard]] bool order_commit_all(proto::CommitAllSeq seq) noexcept;
 
@@ -104,6 +117,7 @@ private:
         std::optional<proto::StageRevision> held{};
         bool was_held = false;
         bool file_wanted = false;
+        bool by_user = false;
         std::optional<TimePoint> unsaved_since{};
         std::optional<TimePoint> retry_at{};
         std::optional<Ordered> ordered{};
@@ -132,6 +146,11 @@ private:
         Cause cause,
         const Facts& facts
     ) noexcept;
+
+    [[nodiscard]] proto::ErasedImage erased_for_(
+        const StageWatch& w,
+        const proto::SaveStageRow& row
+    ) const noexcept;
     [[nodiscard]] static proto::SaveBackup backup_for_(
         const StageWatch& w,
         const proto::SaveStageRow& row,
@@ -143,6 +162,15 @@ private:
         const Facts& facts
     ) noexcept;
     void count_(Cause cause) noexcept;
+
+    [[nodiscard]] LastCapture channel_capture_(TimePoint now) noexcept;
+
+    [[nodiscard]] bool pass_over_(TimePoint now) const noexcept;
+
+    struct Leaving {
+        TimePoint since{};
+        bool pressed = false;
+    };
 
     svc::SaveStageOrders& orders_;
     const svc::SaveStageCell& report_cell_;
@@ -157,7 +185,11 @@ private:
     std::optional<SaveDirectorStatus> published_{};
     Tally tally_{};
     std::optional<TimePoint> due_{};
+    std::optional<TimePoint> started_{};
     proto::BindGeneration seen_gen_{};
+    std::optional<Leaving> leaving_{};
+    std::optional<TimePoint> mask_asked_{};
+    bool mask_due_ = false;
     bool enabled_ = false;
 };
 

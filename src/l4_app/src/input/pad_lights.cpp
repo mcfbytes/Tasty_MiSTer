@@ -6,8 +6,8 @@
 #include <span>
 
 #include "infra/fixed_str.h"
+#include "infra/fnv1a_32.h"
 #include "os/dir_walk.h"
-#include "svc/input/fnv1a_32.h"
 #include "svc/input/led_path.h"
 #include "svc/input/vid_pid_key.h"
 
@@ -210,7 +210,7 @@ void PadLights::serve() noexcept {
     std::size_t at = 0;
     for (const std::optional<RosterEntry>& e : scratch_.listed()) {
         const Shown show{
-            .path_hash = svc::KeyHash{svc::input::fnv1a_32(e->sysfs.view())},
+            .path_hash = svc::KeyHash{infra::fnv1a_32(e->sysfs.view())},
             .player = e->player
         };
         now[at++] = show;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -20,6 +21,7 @@
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
 #include "infra/endian.h"
+#include "infra/listed_enum.h"
 #include "infra/span_cut.h"
 #include "proto/types.h"
 
@@ -101,8 +103,18 @@ struct ShareWord {
         return static_cast<std::byte>(name.size() & kLowByte);
     }
 
-    [[nodiscard]] constexpr ShareAction action() const noexcept {
-        return static_cast<ShareAction>(static_cast<std::int32_t>(v));
+    [[nodiscard]] constexpr std::optional<ShareAction> action() const noexcept {
+        constexpr std::array kAll{
+            ShareAction::Nil,          ShareAction::LocateObject, ShareAction::FreeLock,
+            ShareAction::DeleteObject, ShareAction::RenameObject, ShareAction::CopyLock,
+            ShareAction::SetProtect,   ShareAction::CreateDir,    ShareAction::ExamineObject,
+            ShareAction::ExamineNext,  ShareAction::DiskInfo,     ShareAction::Info,
+            ShareAction::SetComment,   ShareAction::Parent,       ShareAction::SameLock,
+            ShareAction::Read,         ShareAction::Write,        ShareAction::FindUpdate,
+            ShareAction::FindInput,    ShareAction::FindOutput,   ShareAction::End,
+            ShareAction::Seek,         ShareAction::ExamineFh
+        };
+        return infra::listed_enum_of(kAll, static_cast<std::int32_t>(v));
     }
 
     [[nodiscard]] constexpr ShareLockKey lock_key() const noexcept { return ShareLockKey{v}; }
@@ -119,8 +131,9 @@ struct ShareWord {
         return ShareSeekTo{static_cast<std::int32_t>(v)};
     }
 
-    [[nodiscard]] constexpr ShareSeek seek_from() const noexcept {
-        return static_cast<ShareSeek>(static_cast<std::int32_t>(v));
+    [[nodiscard]] constexpr std::optional<ShareSeek> seek_from() const noexcept {
+        constexpr std::array kAll{ShareSeek::Beginning, ShareSeek::Current, ShareSeek::End};
+        return infra::listed_enum_of(kAll, static_cast<std::int32_t>(v));
     }
 
     [[nodiscard]] constexpr std::optional<infra::ByteOffset> terminator_in(

@@ -20,6 +20,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "latched_seats.h"
 #include "recorder_block.h"
 #include "replay_block.h"
 #include "replay_port.h"
@@ -28,6 +29,7 @@
 #include "tasty_args.h"
 #include "tasty_home_lane.h"
 #include "tasty_osd.h"
+#include "tasty_paths.h"
 #include "tasty_refusal.h"
 #include "tasty_return_home.h"
 #include "tasty_runtime.h"
@@ -50,7 +52,6 @@ public:
     ) noexcept
         : rt_(rt),
           stock_(rt_.stock),
-          status_(rt_.paths),
           args_(args),
           run_(run),
           area_(area) {}
@@ -60,7 +61,11 @@ public:
 
     [[nodiscard]] std::unique_ptr<Wires> wires(const BootParts&, Ground&) override { return {}; }
 
-    [[nodiscard]] std::unique_ptr<Front> front(const BootParts& plat, Ground& ground) override;
+    [[nodiscard]] std::unique_ptr<Front> front(
+        const BootParts& plat,
+        Ground& ground,
+        infra::OptRef<Wires> slice
+    ) override;
     [[nodiscard]] std::unique_ptr<Tail> tail(
         const BootParts& plat,
         DeviceBlock& device,
@@ -83,13 +88,13 @@ public:
 
     void title_process() noexcept override;
     [[nodiscard]] Exit prepare() override;
-    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) override;
+    [[nodiscard]] ExitCode refused(const Error& e, Refusal r) const override;
 
     [[nodiscard]] StopSet stop_signals() const noexcept override;
 
-    void storage_ready(svc::Vfs&) override {}
+    void storage_ready(svc::Vfs&) const override {}
 
-    [[nodiscard]] Ex<void> before_boot(app::SessionOwner&) override { return {}; }
+    [[nodiscard]] Ex<void> before_boot(app::SessionOwner&) const override { return {}; }
 
     [[nodiscard]] infra::OptRef<const std::string> boot_handoff(
         const app::SessionOwner&
@@ -97,7 +102,10 @@ public:
         return {};
     }
 
-    [[nodiscard]] ExitCode exit_status(const Ex<void>& ran) const noexcept override;
+    [[nodiscard]] ExitCode exit_status(
+        const Ex<void>& ran,
+        FatalPath fatal
+    ) const noexcept override;
 
 private:
     class QuietVoice final : public Voice {
@@ -153,14 +161,17 @@ private:
             return {};
         }
 
+        [[nodiscard]] std::unique_ptr<LatchedSeats> seats(const BootParts&, DeviceBlock&) override {
+            return {};
+        }
+
         [[nodiscard]] std::unique_ptr<Face> face(
             const BootParts& plat,
-            DeviceBlock& device
+            DeviceBlock& device,
+            HdSeat hd
         ) override;
 
     private:
-        void on_latch(DeviceBlock&) noexcept override {}
-
         app::RunPolicy policy_;
     };
 
@@ -175,13 +186,9 @@ private:
             return Parts{.osd_close = null_osd_, .ui_sink = tasty_sink_};
         }
 
+        void open() noexcept override {}
+
     private:
-        void on_open() noexcept override {}
-
-        void on_route_pages(app::ICmdVerbSink&) noexcept override {}
-
-        void on_latch(const svc::ConfigSnapshot&) noexcept override {}
-
         NullOsdClose null_osd_;
         TastySink tasty_sink_;
     };
@@ -198,7 +205,7 @@ private:
             RunExitCell& run_exit,
             const TastyArgs& args,
             const TastySession::Run& run,
-            TastyStatusFile& status
+            const TastyPaths& paths
         );
 
         [[nodiscard]] infra::OptRef<xthread::ICoworker> owner_tick() noexcept override {
@@ -207,12 +214,12 @@ private:
 
     private:
         FeederReplay feeder_;
+        TastyStatusFile status_;
         TastySession session_;
     };
 
     TastyRuntime rt_;
     StockControl stock_;
-    TastyStatusFile status_;
     TastyArgs args_;
     const TastySession::Run& run_;
     QuietVoice voice_{args_};

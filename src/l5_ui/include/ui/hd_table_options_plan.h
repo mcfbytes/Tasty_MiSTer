@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <cstdint>
-#include <functional>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -17,9 +15,7 @@
 #include "ui/browser_host.h"
 #include "ui/hd_core_save_surface.h"
 #include "ui/hd_plan.h"
-#include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
-#include "ui/hd_rows/hd_gated_row.h"
 #include "ui/hd_rows/hd_save_row.h"
 #include "ui/hd_rows/hd_separator_row.h"
 #include "ui/hd_table_rows.h"
@@ -51,20 +47,33 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
+    [[nodiscard]] RowCount row_count() const override;
+    [[nodiscard]] bool row_shown(RowIndex i, const PageView& at) const override;
+    [[nodiscard]] std::optional<RowKey> row_key(RowIndex i) const override;
+    [[nodiscard]] app::hd::PageDescription::Row row_describe(
+        RowIndex i,
+        const PageView& at
+    ) const override;
+    Transition row_select(RowIndex i, PageCall& at) override;
+    Transition row_step(RowIndex i, CycleDir dir, PageCall& at) override;
+    [[nodiscard]] std::optional<Transition> row_answer(
+        const PopupAnswer& answer,
+        PageCall& at
+    ) override;
     RowCount pinned() const noexcept override;
     infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 
 private:
+    enum class Tail : std::uint8_t { Gap, Save };
+    [[nodiscard]] std::optional<Tail> tail_(RowIndex i) const noexcept;
+
     std::string title_;
     HdTableRows table_;
     HdCoreSaveSurface save_host_;
-    HdSaveRow save_row_;
-    HdSeparatorRow gap_;
+    HdSaveRow save_row_{};
+    HdSeparatorRow gap_{};
     bool any_ = false;
-    HdGatedRow gap_gate_{gap_, any_};
-    HdGatedRow save_gate_{save_row_, any_};
-    std::vector<std::reference_wrapper<IRow>> refs_;
 };
 
 }

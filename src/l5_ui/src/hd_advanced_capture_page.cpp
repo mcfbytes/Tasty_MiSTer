@@ -11,6 +11,7 @@
 #include "os/clock.h"
 #include "ui/controller_port.h"
 #include "ui/device_faces.h"
+#include "ui/engine_core.h"
 #include "ui/input_code_names.h"
 #include "ui/key_decoder.h"
 #include "ui/page_context.h"
@@ -37,8 +38,9 @@ constexpr UiButtonMask kLeaveKeys{UiEvent::Menu | UiEvent::Back};
 
 HdAdvancedCapturePage::HdAdvancedCapturePage(Spec spec) : spec_(std::move(spec)) {}
 
-HdAdvancedCapturePage::~HdAdvancedCapturePage() {
-    disarm_();
+void HdAdvancedCapturePage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdAdvancedCapturePage);
+    disarm_(at);
 }
 
 PageId HdAdvancedCapturePage::id() const {
@@ -46,31 +48,26 @@ PageId HdAdvancedCapturePage::id() const {
     return PageId::AdvancedMapCapture;
 }
 
-void HdAdvancedCapturePage::on_enter(PageContext& ctx) {
+void HdAdvancedCapturePage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(HdAdvancedCapturePage);
-    const app::input::DeviceRoster* roster = spec_.port ? spec_.port->roster() : nullptr;
+    const app::input::DeviceRoster* roster = at.ctx.controllers ? at.ctx.controllers->roster()
+                                                                : nullptr;
     const infra::OptRef<const app::input::RosterEntry> e = roster
         ? roster->find(spec_.device)
         : infra::OptRef<const app::input::RosterEntry>{};
-    if (!e || !spec_.writes || !ctx.clock) {
+    if (!e || !at.ctx.writes || !at.ctx.clock) {
         refuse_();
         phase_ = Phase::Done;
         return;
     }
     entry_ = *e;
-    device_ = device_name_shown(ctx, *e);
-    doc_.emplace(
-        AdvancedDoc::load(
-            *entry_,
-            spec_.core,
-            app::MapSources{.files = spec_.files, .writes = spec_.writes}
-        )
-    );
-    arm_();
+    device_ = device_name_shown(at.ctx, *e);
+    doc_.emplace(AdvancedDoc::load(*entry_, spec_.core, map_sources(at.ctx)));
+    arm_(at);
 }
 
-void HdAdvancedCapturePage::arm_() {
-    token_ = spec_.port->arm_one(
+void HdAdvancedCapturePage::arm_(PageCall& at) {
+    token_ = at.ctx.controllers->arm_one(
         phase_ == Phase::Chord ? app::input::CaptureMode::OneHit : app::input::CaptureMode::OneKey
     );
     if (!token_) {
@@ -79,15 +76,16 @@ void HdAdvancedCapturePage::arm_() {
     }
 }
 
-void HdAdvancedCapturePage::disarm_() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void HdAdvancedCapturePage::disarm_(PageCall& at) {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
 }
 
 void HdAdvancedCapturePage::take_(
     const app::input::CaptureHit& hit,
-    os::RawMonotonicClock::time_point now
+    os::RawMonotonicClock::time_point now,
+    PageCall& at
 ) {
     const bool foreign = phase_ == Phase::Chord && hit.key != spec_.device;
     const bool seen = std::ranges::find(codes_, hit.code) != codes_.end();
@@ -97,50 +95,50 @@ void HdAdvancedCapturePage::take_(
         last_code_ = now;
     }
     if (AdvancedDoc::side_full(codes_)) {
-        close_phase_();
+        close_phase_(at);
         return;
     }
-    arm_();
+    arm_(at);
 }
 
-void HdAdvancedCapturePage::close_phase_() {
-    disarm_();
+void HdAdvancedCapturePage::close_phase_(PageCall& at) {
+    disarm_(at);
     if (phase_ == Phase::Chord) {
         chord_ = std::exchange(codes_, {});
         last_code_.reset();
         phase_ = Phase::Keys;
-        arm_();
+        arm_(at);
         return;
     }
 
-    if (!doc_->record(spec_.slot, {.chord = chord_, .keys = codes_}) || !doc_->save(*spec_.writes))
+    if (!doc_->record(spec_.slot, {.chord = chord_, .keys = codes_}) || !doc_->save(*at.ctx.writes))
         refuse_();
     phase_ = Phase::Done;
 }
 
-Transition HdAdvancedCapturePage::on_tick(PageContext& ctx) {
+Transition HdAdvancedCapturePage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdAdvancedCapturePage);
     if (phase_ == Phase::Done)
         return Transition::pop();
-    if (!ctx.clock || !spec_.port)
+    if (!at.ctx.clock || !at.ctx.controllers)
         return Transition{};
-    const os::RawMonotonicClock::time_point now = ctx.clock->now();
-    if (const std::optional<app::input::CaptureHit> hit = spec_.port->hit()) {
+    const os::RawMonotonicClock::time_point now = at.ctx.clock->now();
+    if (const std::optional<app::input::CaptureHit> hit = at.ctx.controllers->hit()) {
         if (token_ && hit->token == *token_)
-            take_(*hit, now);
+            take_(*hit, now, at);
     }
     if (phase_ != Phase::Done && last_code_ && now - *last_code_ >= kIdleFinish)
-        close_phase_();
+        close_phase_(at);
     return phase_ == Phase::Done ? Transition::pop() : Transition{};
 }
 
-Transition HdAdvancedCapturePage::leave_() {
-    disarm_();
+Transition HdAdvancedCapturePage::leave_(PageCall& at) {
+    disarm_(at);
     phase_ = Phase::Done;
     return Transition::pop();
 }
 
-Transition HdAdvancedCapturePage::handle(const UiEvent& ev) {
+Transition HdAdvancedCapturePage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(HdAdvancedCapturePage);
     if (phase_ == Phase::Done)
         return Transition::pop();
@@ -148,11 +146,11 @@ Transition HdAdvancedCapturePage::handle(const UiEvent& ev) {
         return Transition{};
 
     if (phase_ == Phase::Keys)
-        close_phase_();
-    return leave_();
+        close_phase_(at);
+    return leave_(at);
 }
 
-HdPromptPage::Face HdAdvancedCapturePage::face() const {
+HdPromptPage::Face HdAdvancedCapturePage::face(const PageView&) const {
     TASTY_SEAT_BODY(HdAdvancedCapturePage);
     Face f{};
     f.title = kTitle;

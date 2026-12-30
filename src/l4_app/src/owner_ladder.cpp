@@ -5,21 +5,19 @@
 #include <cstdio>
 #include <utility>
 
+#include "cores/disc_folder_rule.h"
 #include "cores/ladder_context.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
 
 namespace mister::app {
 
 OwnerLadder::OwnerLadder(
-    const LinkTxChannel<SeatTag::Main>& inbox,
     LadderStateCell& cell,
-    OwnerTally& tally,
     const svc::Vfs& vfs,
     const os::IClock& clock
 ) noexcept
-    : inbox_(inbox),
-      cell_(cell),
-      tally_(tally),
+    : cell_(cell),
       vfs_(vfs),
       clock_(clock) {}
 
@@ -53,66 +51,75 @@ void OwnerLadder::restore_noreset(bool carried) noexcept {
     noreset_ = carried;
 }
 
+std::string OwnerLadder::game_name() const {
+    TASTY_SEAT_BODY(OwnerLadder);
+    return std::string{infra::basename(last_dir_)};
+}
+
 bool OwnerLadder::arm(
     const MountAsk& ask,
     const cores::CoreFactory& row,
-    cores::ILadderHost& host,
-    const cores::CoreFolders& folders
+    const cores::CoreFolders& folders,
+    OwnerTally& tally
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     const cores::LadderContext ctx{
         .vfs = vfs_,
-        .host = host,
         .clock = clock_,
         .last_dir = last_dir_,
         .noreset = noreset_,
         .slot_paths = slot_paths_,
         .games = games_,
         .drive_sounds = drive_sounds_,
-        .arm = cores::LadderContext::MountArm{ask.index, ask.path.view()},
+        .arm = cores::LadderContext::MountArm{ask.index, ask.path.view(), ask.restart},
         .folders = folders
     };
     ladder_ = row.has_ladder() ? row.make_ladder(row.profile, ctx) : nullptr;
     if (ladder_ == nullptr)
         return false;
+    const cores::BootLadder& l = *ladder_;
 
-    last_dir_.assign(ladder_->carry().last_dir);
+    last_dir_.assign(l.carry().last_dir);
+    mounting_.assign(ask.path.view());
     kind_ = LadderKind::Mount;
     moved_ = true;
+    acted_ = false;
     owed_ = ContentOwed{ask.which, ask.tag};
     index_ = ask.index;
-    tally_.ladders_run.add();
+    tally.ladders_run.add();
     publish_(true);
     return true;
 }
 
-OwnerLadder::Step OwnerLadder::step() {
+OwnerLadder::Step OwnerLadder::step(IRungHost& host) {
     TASTY_SEAT_BODY(OwnerLadder);
     if (ladder_ == nullptr)
         return {};
-    const std::uint32_t before = inbox_.ring().pushed();
-    const infra::Tally loaded = ladder_->report().assets_loaded;
-    const infra::Tally missing = ladder_->report().bios_missing;
-    const infra::Tally refused = ladder_->report().asset_refusals;
-    auto r = ladder_->step();
-    if (ladder_->report().asset_refusals != refused)
-        report_refusal_();
-    moved_ = inbox_.ring().pushed() != before;
-    tally_.files_loaded.add(ladder_->report().assets_loaded.since(loaded));
-    const bool bios_missing = ladder_->report().bios_missing != missing;
+    cores::BootLadder& l = *ladder_;
+    const std::uint32_t before = host.io().inbox.ring().pushed();
+    const infra::Tally loaded = l.report().assets_loaded;
+    const infra::Tally missing = l.report().bios_missing;
+    const infra::Tally refused = l.report().asset_refusals;
+    auto r = l.step(host);
+    if (l.report().asset_refusals != refused)
+        report_refusal_(l);
+    moved_ = host.io().inbox.ring().pushed() != before;
+    acted_ = acted_ || moved_;
+    host.io().tally.files_loaded.add(l.report().assets_loaded.since(loaded));
+    const bool bios_missing = l.report().bios_missing != missing;
     if (!r) {
-        return {finish_(false), bios_missing};
+        return {finish_(false, host.io().tally), bios_missing};
     }
     if (*r) {
-        return {finish_(true), bios_missing};
+        return {finish_(true, host.io().tally), bios_missing};
     }
     publish_(true);
     return {std::nullopt, bios_missing};
 }
 
-void OwnerLadder::report_refusal_() const noexcept {
-    const std::string_view path = ladder_->refused_path();
-    const Error e = ladder_->last_refusal();
+void OwnerLadder::report_refusal_(const cores::BootLadder& l) noexcept {
+    const std::string_view path = l.refused_path();
+    const Error e = l.last_refusal();
     std::fprintf(
         stderr,
         "mister: ladder: %.*s was refused by its transfer route before a byte went (code %u "
@@ -124,7 +131,7 @@ void OwnerLadder::report_refusal_() const noexcept {
     );
 }
 
-void OwnerLadder::report_unread_save_() const noexcept {
+void OwnerLadder::report_unread_save_() noexcept {
     const auto bound = std::chrono::duration_cast<std::chrono::milliseconds>(cores::kSaveLoadBound);
     std::fprintf(
         stderr,
@@ -134,35 +141,46 @@ void OwnerLadder::report_unread_save_() const noexcept {
     );
 }
 
-std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
+std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok, OwnerTally& tally) {
     if (ladder_ == nullptr)
         return std::nullopt;
+    const cores::BootLadder& l = *ladder_;
     if (!ok)
-        tally_.ladder_failures.add();
+        tally.ladder_failures.add();
     publish_(false);
 
-    const cores::LadderCarry carry = ladder_->carry();
+    const cores::LadderCarry carry = l.carry();
     last_dir_.assign(carry.last_dir);
     noreset_ = carry.noreset;
     games_ = carry.games;
     drive_sounds_ = carry.drive_sounds;
     for (std::size_t i = 0; i < carry.slot_paths.size() && i < slot_paths_.size(); ++i)
         slot_paths_[i] = carry.slot_paths[i];
-    const cores::BootLadder::Report rep = ladder_->report();
+    const cores::BootLadder::Report rep = l.report();
     if (rep.savestate_hold_expired)
-        tally_.savestate_hold_expiries.add();
+        tally.savestate_hold_expiries.add();
     if (rep.save_load_expired) {
-        tally_.save_load_expiries.add();
+        tally.save_load_expiries.add();
         report_unread_save_();
     }
 
     const bool touched = kind_ == LadderKind::Mount || rep.save_mounted || rep.save_detached;
+    const bool disc_in = kind_ == LadderKind::Mount && rep.disc_mounted;
+    const bool unrestarted = ok
+        && disc_in
+        && rep.restart_withheld
+        && !disc_in_.empty()
+        && !cores::DiscFolderRule::one_game(vfs_, disc_in_, mounting_);
+    if (disc_in)
+        disc_in_ = mounting_;
     ladder_.reset();
     moved_ = false;
     kind_ = LadderKind::None;
     return Ended{
         .ok = ok,
         .touched = touched,
+        .acted = acted_,
+        .disc_unrestarted = unrestarted,
         .index = index_,
         .owed = std::exchange(owed_, ContentOwed{})
     };
@@ -171,8 +189,9 @@ std::optional<OwnerLadder::Ended> OwnerLadder::finish_(bool ok) {
 void OwnerLadder::publish_(bool live) {
     LadderCell rec{};
     if (ladder_ != nullptr) {
-        rec.report = ladder_->report();
-        rec.pc = ladder_->pc();
+        const cores::BootLadder& l = *ladder_;
+        rec.report = l.report();
+        rec.pc = l.pc();
     }
     rec.live = live;
     cell_.publish(rec);
@@ -187,6 +206,8 @@ void OwnerLadder::drop() {
     moved_ = false;
     kind_ = LadderKind::None;
     last_dir_.clear();
+    mounting_.clear();
+    disc_in_.clear();
     noreset_ = false;
     games_ = {};
     drive_sounds_ = false;
@@ -197,8 +218,8 @@ void OwnerLadder::drop() {
 bool OwnerLadder::arm_start(
     const CoreName& core_name,
     cores::LadderContext::CoreStartArm start,
-    cores::ILadderHost& host,
-    const cores::CoreFolders& folders
+    const cores::CoreFolders& folders,
+    OwnerTally& tally
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     if (core_name.empty() || ladder_ != nullptr)
@@ -213,7 +234,6 @@ bool OwnerLadder::arm_start(
         return false;
     const cores::LadderContext ctx{
         .vfs = vfs_,
-        .host = host,
         .clock = clock_,
         .last_dir = {},
         .noreset = false,
@@ -223,12 +243,14 @@ bool OwnerLadder::arm_start(
     ladder_ = row->make_ladder(row->profile, ctx);
     if (ladder_ == nullptr)
         return false;
+    const cores::BootLadder& l = *ladder_;
     kind_ = LadderKind::Start;
     owed_ = ContentOwed{};
     index_ = sp.save ? sp.save->slot : proto::IoIndex{};
-    last_dir_.assign(ladder_->carry().last_dir);
+    last_dir_.assign(l.carry().last_dir);
     moved_ = true;
-    tally_.ladders_run.add();
+    acted_ = false;
+    tally.ladders_run.add();
     publish_(true);
     return true;
 }
@@ -237,16 +259,15 @@ bool OwnerLadder::arm_core(
     std::optional<proto::ResetEdge> reset,
     std::string_view config,
     const cores::CoreFactory& row,
-    cores::ILadderHost& host,
     ContentOwed owed,
-    const cores::CoreFolders& folders
+    const cores::CoreFolders& folders,
+    OwnerTally& tally
 ) {
     TASTY_SEAT_BODY(OwnerLadder);
     if (ladder_ != nullptr || !row.has_ladder())
         return false;
     cores::LadderContext ctx{
         .vfs = vfs_,
-        .host = host,
         .clock = clock_,
         .last_dir = last_dir_,
         .noreset = noreset_,
@@ -267,7 +288,8 @@ bool OwnerLadder::arm_core(
     owed_ = owed;
     index_ = {};
     moved_ = true;
-    tally_.ladders_run.add();
+    acted_ = false;
+    tally.ladders_run.add();
     publish_(true);
     return true;
 }

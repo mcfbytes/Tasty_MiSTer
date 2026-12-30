@@ -9,13 +9,11 @@
 
 #include "app/echo_rate.h"
 #include "app/echo_wait.h"
-#include "app/file_intern.h"
 #include "app/load_ladder.h"
 #include "app/load_window_map.h"
 #include "app/path_text.h"
 #include "app/rung.h"
-#include "app/window_tally.h"
-#include "cores/ladder_host.h"
+#include "app/rung_host.h"
 #include "cores/manifest_stager.h"
 #include "hal/fpga_aperture.h"
 #include "infra/error.h"
@@ -34,11 +32,10 @@ public:
     static constexpr EchoRate kEcho{std::chrono::seconds{2}, std::chrono::seconds{2}};
 
     struct Host {
-        LoadLadder::Host rung;
-        cores::ILadderHost& owner;
+        IRungHost& owner;
+        const FileTxLevelCell& level;
         ILoadWindowMap<seat_owner::Main>& map;
         hal::FpgaAperture aperture;
-        WindowTally& windows;
         os::RawMonotonicClock::time_point now{};
     };
 
@@ -52,7 +49,7 @@ public:
         const LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level
     ) const noexcept override;
-    [[nodiscard]] Rung::Pass step(const RungEdges& edges, cores::ILadderHost& owner) override;
+    [[nodiscard]] Rung::Pass step(const RungEdges& edges, IRungHost& owner) override;
 
     [[nodiscard]] Pc pc() const noexcept { return pc_; }
 
@@ -76,8 +73,6 @@ private:
     Pc pc_ = Pc::Next;
     std::optional<LoadLadder> load_{};
     std::optional<cores::SendBracket> bracket_{};
-
-    std::optional<FileIntern> send_file_{};
 
     EchoWait echo_wait_{};
     Errc failure_ = Errc::io;

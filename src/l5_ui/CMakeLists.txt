@@ -8,6 +8,7 @@ add_library(mister_ui STATIC
   src/cheats_page.cpp
   src/config_slots_page.cpp
   src/confirm_body.cpp
+  src/confirm_lines.cpp
   src/confirm_page.cpp
   src/connect_port.cpp
   src/entry_buffer.cpp
@@ -16,6 +17,7 @@ add_library(mister_ui STATIC
   src/text_entry_page.cpp
   src/core_cell_mirror.cpp
   src/core_options_page.cpp
+  src/options_desk.cpp
   src/core_pick_host.cpp
   src/core_resume.cpp
   src/core_settings_page.cpp
@@ -56,6 +58,7 @@ add_library(mister_ui STATIC
   src/menu_model_lock.cpp
   src/ini_list_page.cpp
   src/mt32_usb_page.cpp
+  src/mt32_usb_rows.cpp
   src/misc_page.cpp
   src/navigator.cpp
   src/option_items.cpp
@@ -152,15 +155,19 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/build_env.h
   ui/config_slots_mode.h
   ui/config_slots_page.h
+  ui/ask_id.h
   ui/confirm_host.h
+  ui/popup_answer.h
   ui/confirm_launch.h
   ui/confirm_body.h
+  ui/confirm_lines.h
   ui/confirm_page.h
   ui/core_cell_mirror.h
   ui/core_pick_host.h
   ui/core_place.h
   ui/core_resume.h
   ui/core_options_page.h
+  ui/options_desk.h
   ui/core_settings_page.h
   ui/cores_entry.h
   ui/cycle_value.h
@@ -206,6 +213,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/menu_core_binding.h
   ui/menu_diagnostics.h
   ui/menu_model.h
+  ui/menu_parts.h
   ui/bootcore_countdown.h
   ui/glyph_font.h
   ui/hotkey_verbs.h
@@ -219,6 +227,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/bootcore_page.h
   ui/ini_list_page.h
   ui/mt32_usb_page.h
+  ui/mt32_usb_rows.h
   ui/misc_page.h
   ui/navigator.h
   ui/option_host.h
@@ -254,6 +263,9 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/page.h
   ui/page_arg.h
   ui/page_ask.h
+  ui/options_lend.h
+  ui/sheet_move.h
+  ui/page_call.h
   ui/page_context.h
   ui/page_deadlines.h
   ui/page_factory.h
@@ -412,7 +424,6 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
   ui/hd_slots.h
   ui/slot_id.h
   ui/slot_range.h
-  ui/hd_rows/hd_slot_row.h
   ui/network_plan.h
   ui/wifi_advanced_plan.h
   ui/wifi_networks_plan.h
@@ -422,6 +433,11 @@ tasty_add_header_checks(tasty_ui_hd_list_header_checks LIB mister_ui HEADERS
   ui/row.h
   ui/row_cx.h
   ui/hd_rows/hd_action.h
+  ui/hd_rows/hd_ask_of.h
+  ui/hd_rows/hd_plan_state.h
+  ui/hd_rows/hd_row_list.h
+  ui/hd_rows/hd_row_plan.h
+  ui/hd_rows/state_row.h
   ui/hd_rows/hd_ask_row.h
   ui/hd_rows/hd_close_row.h
   ui/hd_rows/hd_header_row.h
@@ -498,7 +514,6 @@ tasty_add_header_checks(tasty_ui_options_view_header_checks LIB mister_ui HEADER
   ui/hd_options_spec.h
   ui/hd_options_view.h
   ui/hd_value_sheet_plan.h
-  ui/value_sheet.h
   ui/hd_rows/hd_save_row.h
   ui/options_surface.h
   ui/place_facts.h
@@ -527,8 +542,6 @@ tasty_add_header_checks(tasty_ui_hd_root_header_checks LIB mister_ui HEADERS
   ui/hd_home_plan.h
   ui/hd_rewalk.h
   ui/hd_root_plan.h
-  ui/hd_rows/hd_gated_row.h
-  ui/hd_rows/hd_notice_key_row.h
   ui/saved_baseline.h
 )
 
@@ -583,7 +596,6 @@ tasty_add_header_checks(tasty_ui_settings_header_checks LIB mister_ui HEADERS
   ui/settings/mute_row.h
   ui/settings/core_volume_row.h
   ui/settings/core_audio_filter_row.h
-  ui/settings/config_follower.h
   ui/settings/hd_settings_profile_plan.h
   ui/settings/hd_trial_plan.h
   ui/settings/rescue_session.h

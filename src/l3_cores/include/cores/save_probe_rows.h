@@ -38,10 +38,10 @@ struct SaveProbeRow {
 
 inline constexpr auto kSaveProbeRows = std::to_array<SaveProbeRow>({
     {.core = "3DO", .bit = proto::StatusBit{13}, .ex = false},
-    {.core = "GBA", .bit = proto::StatusBit{13}, .ex = false},
+    {.core = "GBA", .bit = proto::StatusBit{13}, .ex = false, .self_gated = true},
     {.core = "GAMEBOY", .bit = proto::StatusBit{10}, .ex = false},
     {.core = "Jaguar", .bit = proto::StatusBit{11}, .ex = false},
-    {.core = "Loopy", .bit = proto::StatusBit{16}, .ex = false},
+    {.core = "Loopy", .bit = proto::StatusBit{16}, .ex = false, .self_gated = true},
     {.core = "MegaCD", .bit = proto::StatusBit{17}, .ex = false},
     {.core = "MegaDrive",
      .bit = proto::StatusBit{17},

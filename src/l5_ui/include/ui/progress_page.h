@@ -48,7 +48,7 @@ public:
         return f;
     }
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(ProgressPage);
         return MenuMask{};
     }
@@ -60,16 +60,16 @@ public:
 
     void set_progress(cores::Progress progress) noexcept override;
 
-    bool walk(PageWalk&) const override {
+    bool walk(PageWalk&, const PageView&) const override {
         TASTY_SEAT_BODY(ProgressPage);
         return false;
     }
 
-    void render(OsdRenderer& out) const override;
+    void render(OsdRenderer& out, const PageView& at) const override;
 
-    bool describe(app::hd::PageDescription& out) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
 
-    Transition handle(const UiEvent&) override {
+    Transition handle(const UiEvent&, PageCall&) override {
         TASTY_SEAT_BODY(ProgressPage);
         return Transition{};
     }

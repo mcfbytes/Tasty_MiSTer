@@ -22,8 +22,18 @@ public:
 
 private:
     [[nodiscard]] static Layout layout_();
-    [[nodiscard]] bool do_shown(const StatusPaneParts&, SndItem, PaneUnit) const override;
-    [[nodiscard]] Line do_line(const StatusPaneParts& parts, SndItem item, PaneUnit) const override;
+    [[nodiscard]] bool do_shown(
+        const StatusPaneParts&,
+        SndItem,
+        PaneUnit,
+        const PageView& at
+    ) const override;
+    [[nodiscard]] Line do_line(
+        const StatusPaneParts& parts,
+        SndItem item,
+        PaneUnit,
+        const PageView& at
+    ) const override;
 };
 
 }

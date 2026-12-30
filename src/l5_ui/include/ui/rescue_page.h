@@ -43,26 +43,26 @@ public:
         kCount,
     };
 
-    explicit RescuePage(infra::OptRef<SettingsPort> settings) noexcept : settings_(settings) {}
+    RescuePage() = default;
 
     PageId id() const override {
         TASTY_SEAT_BODY(RescuePage);
         return PageId::Rescue;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    void on_facts(const SystemFacts& sys, const SessionFacts& session) override;
+    void on_facts(PageCall& at) override;
 
     PageFacts facts() const override;
-    MenuMask mask() const override;
-    bool walk(PageWalk& out) const override;
-    void render(OsdRenderer& out) const override;
+    MenuMask mask(const PageView& at) const override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    void render(OsdRenderer& out, const PageView& at) const override;
 
-    bool describe(app::hd::PageDescription& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
-    void set_selection(RowIndex at) override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
+    void set_selection(RowIndex index, PageCall& at) override;
     RowIndex selection() const override;
 
     infra::Tally refusals() const noexcept override {
@@ -70,27 +70,23 @@ public:
         return refusals_;
     }
 
-    [[nodiscard]] std::string_view verdict_line() const noexcept;
+    [[nodiscard]] std::string_view verdict_line(const PageView& at) const noexcept;
 
 private:
     [[nodiscard]] bool shown_(Row row) const noexcept;
 
     [[nodiscard]] std::optional<proto::OsdRow> osd_row_of_(Row row) const noexcept;
-    [[nodiscard]] Transition act_(Row row);
+    [[nodiscard]] Transition act_(Row row, PageCall& at);
 
-    [[nodiscard]] bool ask_(app::RescueAct act) noexcept;
-    void turn_hd_off_();
-    void ask_reboot_();
-
-    infra::OptRef<SettingsPort> settings_;
-    infra::OptRef<app::UiRequestRing> asks_{};
-    infra::OptRef<const os::IClock> clock_{};
+    [[nodiscard]] bool ask_(app::RescueAct act, PageCall& at) noexcept;
+    void turn_hd_off_(PageCall& at);
+    void ask_reboot_(PageCall& at);
     Row focus_ = Row::Keep;
     bool restore_shown_ = false;
     bool unsent_ = false;
     infra::Tally refusals_{};
 };
 
-std::unique_ptr<Page> make_rescue_page(infra::OptRef<SettingsPort> settings);
+std::unique_ptr<Page> make_rescue_page();
 
 }

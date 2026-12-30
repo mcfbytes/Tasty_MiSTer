@@ -31,15 +31,18 @@ Ex<LoadPlan> C64Loader::plan(const LoadAsk& ask, const proto::StatusWord&) {
     return plan;
 }
 
-std::optional<std::string> C64Loader::saved_(std::string_view name) const {
+Ex<std::optional<std::string>> C64Loader::saved_(std::string_view name) const {
     for (const FolderName& folder : {folders_.save, folders_.former}) {
         if (folder.empty())
             continue;
         std::string save = svc::card_rel({svc::kSavesDir, folder.view(), name});
-        if (vfs_.probe().file_exists(save))
+        const auto there = vfs_.probe().presence(save);
+        if (!there)
+            return std::unexpected(there.error());
+        if (*there == svc::StorageProbe::Presence::Present)
             return save;
     }
-    return std::nullopt;
+    return std::optional<std::string>{};
 }
 
 Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
@@ -54,8 +57,11 @@ Ex<std::unique_ptr<svc::IFile>> C64Loader::source(
 
     if (!ask.picked_only) {
         if (const std::optional<infra::PathText> name = save_name_of(ask.path)) {
-            if (const std::optional<std::string> save = saved_(name->view())) {
-                auto opened = vfs_.open(*save, svc::OpenMode::ReadWhole);
+            const auto save = saved_(name->view());
+            if (!save)
+                return std::unexpected(save.error());
+            if (*save) {
+                auto opened = vfs_.open(**save, svc::OpenMode::ReadWhole);
                 if (!opened)
                     return std::unexpected(opened.error());
                 file = std::move(*opened);

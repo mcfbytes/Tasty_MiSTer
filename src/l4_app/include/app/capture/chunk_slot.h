@@ -11,12 +11,14 @@
 #include "app/frame_ticks.h"
 #include "app/picture_size.h"
 #include "app/rec_every.h"
+#include "app/capture/frame_arena.h"
 #include "app/capture/rec_options.h"
 #include "app/capture/recording_name.h"
 #include "app/capture/segment_index.h"
 #include "app/types.h"
 #include "infra/endian.h"
 #include "infra/xthread/loan_channel.h"
+#include "infra/xthread/loan_slab.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -58,6 +60,18 @@ struct ChunkSlot {
     using Head = ControlGeneration;
     static constexpr std::size_t kMaxChunks = 4096;
 
+    static constexpr std::size_t kTableBytes = kMaxChunks * sizeof(std::uint32_t);
+
+    template <class B>
+    [[nodiscard]] static constexpr std::span<B> table_of(std::span<B> stripe) noexcept {
+        return stripe.first(kTableBytes);
+    }
+
+    template <class B>
+    [[nodiscard]] static constexpr std::span<B> body_of(std::span<B> stripe) noexcept {
+        return stripe.subspan(kTableBytes);
+    }
+
     [[nodiscard]] static ChunkDesc desc_word(
         std::span<const std::byte> table,
         std::size_t i
@@ -88,14 +102,9 @@ struct ChunkSlot {
     struct Data {
         TASTY_SEAT_EXEMPT(component);
         static constexpr Kind kKind = Kind::Data;
-        std::span<const std::byte> bytes{};
-        std::span<const std::byte> desc{};
         FrameTicks rate{};
         std::uint32_t used = 0;
         std::uint32_t chunks = 0;
-#if __SIZEOF_POINTER__ == 8
-        std::array<std::byte, 4> pad_lp64_{};
-#endif
     };
 
     struct Close {
@@ -132,5 +141,8 @@ inline constexpr std::size_t kChunkSlots = 32;
 inline constexpr std::uint32_t kChunksPerSegment = 65536;
 using ChunkChannel = xthread::
     LoanChannel<ChunkSlot, kChunkSlots, SeatTag::Encode, SeatTag::RecWrite>;
+
+using ChunkSlab = xthread::
+    LoanSlab<ChunkSlot, kChunkSlots, SeatTag::Encode, SeatTag::RecWrite, FrameArena>;
 
 }

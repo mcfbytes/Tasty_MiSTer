@@ -173,7 +173,8 @@ std::optional<std::string> StartChain::named_(
         return path;
     };
 
-    if (const std::string_view beside = infra::dir_prefix_any_sep(f.rbf); !beside.empty()) {
+    const std::string_view beside = f.mgl_dir ? *f.mgl_dir : infra::dir_prefix_any_sep(f.rbf);
+    if (!beside.empty()) {
         if (auto found = at(beside))
             return found;
     }

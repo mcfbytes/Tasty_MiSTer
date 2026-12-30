@@ -18,13 +18,13 @@
 #include "proto/types.h"
 #include "infra/prelude.h"
 #include "hal/board_fleet.h"
+#include "hal/bridge_sequencer.h"
 #include "hal/entry_verdict.h"
 #include "hal/rbf_digest.h"
 #include "hal/source_image.h"
 #include "hal/program_geometry.h"
 
 namespace mister::hal {
-class IBridgeSequencer;
 class IFpgaProgrammer;
 }
 
@@ -101,6 +101,9 @@ public:
 
     void serve_scanout() noexcept;
     [[nodiscard]] bool scanout_unread() const noexcept;
+
+    void blank_scanout() noexcept;
+    void restore_scanout(hal::AfterBlack after) noexcept;
 
     [[nodiscard]] bool programmed() const;
 

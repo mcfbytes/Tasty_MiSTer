@@ -7,8 +7,7 @@
 
 #include "app/link_tx_channel.h"
 #include "app/negotiated_core.h"
-#include "app/owner_tally.h"
-#include "cores/ladder_host.h"
+#include "app/rung_host.h"
 #include "cores/sidecar_builder.h"
 #include "cores/sidecar_send.h"
 #include "infra/seat.h"
@@ -42,7 +41,7 @@ public:
 
     [[nodiscard]] bool wants_pass(const LinkTxChannel<SeatTag::Main>& inbox) const noexcept;
 
-    void step(cores::ILadderHost& host, OwnerTally& tally);
+    void step(IRungHost& host);
 
 private:
     std::unique_ptr<cores::ISidecarBuilder> builder_{};

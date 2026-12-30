@@ -8,6 +8,7 @@
 #include "cores/mount_state.h"
 #include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/drive_speed.h"
 #include "proto/types.h"
 
@@ -39,6 +40,8 @@ public:
     virtual void order_notice(proto::DiskNotice) noexcept {}
 
     virtual void order_speed(proto::DriveSpeed) noexcept {}
+
+    virtual void order_trays(proto::DiskUnits) noexcept {}
 
 protected:
     IDiskPort() = default;

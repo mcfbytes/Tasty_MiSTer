@@ -3,10 +3,9 @@
 
 #include <cstdint>
 
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "proto/link/joystick_port.h"
+#include "proto/joy_bits.h"
 #include "proto/link_frame.h"
 #include "proto/link_pad_encoder.h"
 
@@ -16,23 +15,17 @@ class FramePadEncoder final : public ILinkPadEncoder {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    FramePadEncoder(ILinkFrame& frame, const JoystickPort& port) noexcept
+    FramePadEncoder(ILinkFrame& frame, const JoystickWire& wire) noexcept
         : frame_(frame),
-          port_(port) {}
-
-    explicit FramePadEncoder(const JoystickPort& port) noexcept : port_(port) {}
-
-    void over(ILinkFrame& frame) noexcept { frame_ = infra::OptRef<ILinkFrame>{frame}; }
-
-    void clear_frame() noexcept { frame_.reset(); }
+          analog_word_(wire.analog_word) {}
 
     [[nodiscard]] Ex<void> digital(UioOp opcode, JoyMask map) override;
     [[nodiscard]] Ex<void> stick(UioOp opcode, AnalogIndex index, StickPos pos) override;
     [[nodiscard]] std::uint32_t link_words(UioOp opcode, bool follow_up) const noexcept override;
 
 private:
-    infra::OptRef<ILinkFrame> frame_{};
-    const JoystickPort& port_;
+    ILinkFrame& frame_;
+    bool analog_word_;
 };
 
 }

@@ -24,7 +24,7 @@ public:
     explicit SettingJumpRow(StatusSetting status);
 
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
 
 private:

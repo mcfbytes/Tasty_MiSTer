@@ -47,6 +47,8 @@ public:
     DiagMain(DiagMain&&) = delete;
     DiagMain& operator=(DiagMain&&) = delete;
 
+    void latch() noexcept { sampler_.latch_input(); }
+
     void start() noexcept;
 
     void serve() noexcept;

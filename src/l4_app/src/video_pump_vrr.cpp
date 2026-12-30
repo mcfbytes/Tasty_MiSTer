@@ -6,12 +6,12 @@
 namespace mister::app {
 
 svc::video::VrrSituation VideoPump::vrr_situation() noexcept {
-    const svc::video::VideoSample& s = video_->info();
+    const svc::video::VideoSample& s = video_.info();
     const auto caps = composer_.scaler_caps();
     return svc::video::VrrSituation{
         .front_end = load_.front_end,
         .direct_video = ini_.direct_video_asked,
-        .edid_valid = video_->hdmi().edid().current().has_value(),
+        .edid_valid = video_.hdmi().edid().current().has_value(),
         .vsync_adjust = ini_.vsync_adjust != VsyncAdjust::Off,
         .core_supports_vrr = caps.has_value() && svc::video::core_signals_vrr(*caps),
         .measured_rate = svc::video::VrrHz::of_frame(s.vtimeh),
@@ -24,7 +24,7 @@ bool VideoPump::plan_vrr_for_apply() {
     if (ini_.vrr.mode != svc::video::VrrMode::Off && !ini_.direct_video_asked)
         ensure_edid_read();
     const svc::video::VrrSituation at = vrr_situation();
-    return load_.vrr.plan(ini_.vrr, svc::video::vrr_caps(video_->hdmi().edid().full()), at);
+    return load_.vrr.plan(ini_.vrr, svc::video::vrr_caps(video_.hdmi().edid().full()), at);
 }
 
 void VideoPump::send_vrr(const svc::video::Modeline& applied) {
@@ -46,7 +46,7 @@ void VideoPump::service_fabric_vrr(const ModeResolver::Families& fams) {
         last_error_ = r.error();
         return;
     }
-    video_->request_force_sample();
+    video_stager_.request_force();
 }
 
 }

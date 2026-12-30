@@ -30,10 +30,15 @@
 #include "proto/types.h"
 #include "svc/card_writer.h"
 #include "svc/file.h"
+#include "svc/mount_refusal.h"
 #include "svc/move_names.h"
 #include "svc/slot_path.h"
 #include "svc/storage_backend.h"
 #include "svc/vfs.h"
+
+namespace mister::svc {
+class SaveStageKeeper;
+}
 
 namespace mister::cores::n64 {
 
@@ -47,7 +52,9 @@ public:
 
     explicit SaveChannelStore(
         const svc::Vfs& vfs,
-        infra::OptRef<xthread::WakeFlag> activity = {}
+        infra::OptRef<xthread::WakeFlag> activity = {},
+        infra::OptRef<svc::MountRefusalCell> refusals = {},
+        infra::OptRef<svc::SaveStageKeeper> keeper = {}
     ) noexcept;
     SaveChannelStore(const SaveChannelStore&) = delete;
     SaveChannelStore& operator=(const SaveChannelStore&) = delete;
@@ -75,6 +82,8 @@ public:
     [[nodiscard]] infra::Tally stray_requests() const noexcept { return stray_; }
 
     [[nodiscard]] infra::Tally clamped_writes() const noexcept { return clamped_; }
+
+    [[nodiscard]] infra::Tally lent_paks() const noexcept { return lent_paks_; }
 
     [[nodiscard]] infra::Tally layout_errors() const noexcept { return layout_errors_; }
 
@@ -124,17 +133,32 @@ private:
         proto::FileSize on_disk_{};
     };
 
+    [[nodiscard]] Ex<infra::ByteCount> write_rows_(
+        proto::FileOffset at,
+        std::span<const std::byte> src
+    );
+
+    [[nodiscard]] Ex<proto::FileSize> open_row_(
+        proto::SlotIndex slot,
+        const svc::BlockCtl::StorageOrder& order
+    );
+
+    void note_refusal_(proto::SlotIndex slot, svc::MountRefusal why) noexcept;
+
     void adopt_(const SavePlan& plan) noexcept;
 
+    void close_lent_pak_() noexcept;
+
     [[nodiscard]] Ex<std::size_t> render_(const SaveOrder& o);
-    [[nodiscard]] bool migrate_(const SaveOrder& o);
+
+    [[nodiscard]] Ex<bool> migrate_(const SaveOrder& o);
 
     [[nodiscard]] Ex<bool> take_former_(const SaveOrder& o);
     [[nodiscard]] Ex<void> create_(const SaveOrder& o, std::size_t bytes);
 
     [[nodiscard]] Ex<SavePath> seat_pak_(const SaveOrder& o);
 
-    [[nodiscard]] bool keep_backup_(std::string_view save);
+    [[nodiscard]] Ex<bool> keep_backup_(std::string_view save);
 
     [[nodiscard]] Ex<void> copy_pak_(const svc::MoveNames& names, proto::FileSize bytes);
 
@@ -143,6 +167,8 @@ private:
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
     infra::OptRef<xthread::WakeFlag> activity_{};
+    infra::OptRef<svc::MountRefusalCell> refusals_{};
+    infra::OptRef<svc::SaveStageKeeper> keeper_{};
 
     SavePlan plan_{};
     SaveLayout layout_{};
@@ -152,6 +178,7 @@ private:
     infra::Tally unchanged_{};
     infra::Tally stray_{};
     infra::Tally clamped_{};
+    infra::Tally lent_paks_{};
     infra::Tally layout_errors_{};
     infra::Tally creates_{};
     infra::Tally migrated_{};

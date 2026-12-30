@@ -89,6 +89,7 @@ public:
         LoadPlan plan;
         WalkTally tally;
         std::string missing{};
+        proto::FileSize sprites_end{};
     };
 
     [[nodiscard]] Result take() noexcept { return std::move(result_); }
@@ -111,6 +112,9 @@ private:
     [[nodiscard]] Ex<std::uint32_t> add_entry(const RomsetFile& e);
 
     [[nodiscard]] Ex<void> flush_crom();
+
+    void note_extent_(FileIndex index, proto::FileSize told) noexcept;
+    [[nodiscard]] proto::FileSize sprites_end_() const noexcept;
     [[nodiscard]] Ex<RowIx> add_row(std::string_view path, RowDest dest);
     [[nodiscard]] Ex<std::uint32_t> add_crom(const RomsetFile& e);
     [[nodiscard]] Ex<std::uint32_t> add_rom(
@@ -132,6 +136,8 @@ private:
     const CoreProfile* profile_;
     const CoreFolders* folders_;
     std::uint32_t crom_sz_ = 0;
+    proto::FileSize sprite_run_{};
+    proto::FileOffset sprites_at_{};
     std::optional<RowIx> last_crom_;
 };
 
@@ -179,6 +185,7 @@ Ex<void> PlanWalk::cart(std::string_view pick, const proto::StatusWord& status) 
         return std::unexpected(r.error());
     if (auto r = add_lo_rom(home); !r)
         return std::unexpected(r.error());
+    result_.sprites_end = sprites_end_();
 
     result_.tally.config = applied.value_or(0u);
     if (auto r = add_notify(neogeo::make_conf_notify(result_.tally.config)); !r)
@@ -222,6 +229,7 @@ Ex<void> PlanWalk::cd(std::string_view pick, const proto::StatusWord& status) {
         if (auto r = add_lo_rom(home_dir({})); !r)
             return std::unexpected(r.error());
     }
+    result_.sprites_end = sprites_end_();
     result_.tally.config = neogeo::kCdEnBit;
     if (auto r = add_notify(neogeo::make_conf_notify(result_.tally.config)); !r)
         return std::unexpected(r.error());
@@ -239,10 +247,12 @@ Ex<void> PlanWalk::frame_save(std::string_view pick) {
     svc::CardWriter card{*vfs_};
 
     (void)card.ensure_dir(svc::card_rel({svc::kSavesDir, folder}));
-    std::string save = save_to_mount(std::move(at), *vfs_, card);
-    if (!fits_path(save))
+    auto save = save_to_mount(std::move(at), *vfs_, card);
+    if (!save)
+        return std::unexpected(save.error());
+    if (!fits_path(*save))
         return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 2});
-    result_.plan.frame.save = std::move(save);
+    result_.plan.frame.save = std::move(*save);
     result_.plan.frame.release_reset = true;
     return {};
 }
@@ -440,13 +450,30 @@ Ex<std::uint32_t> PlanWalk::add_entry(const neogeo::RomsetFile& e) {
         sz += *second;
     }
     result_.plan[RowIx{result_.plan.count - 1}].notify = neogeo::make_notify(e.index, sz);
+    note_extent_(e.index, proto::FileSize{neogeo::notify_size(e.index, sz)});
     return sz;
+}
+
+void PlanWalk::note_extent_(FileIndex index, proto::FileSize told) noexcept {
+    if (index == FileIndex::Sprite)
+        sprite_run_ = std::max(sprite_run_, told);
+    if (const auto at = index.sprites_after(told))
+        sprites_at_ = *at;
+}
+
+proto::FileSize PlanWalk::sprites_end_() const noexcept {
+    constexpr proto::FileOffset kSpritesFloor{0x30'0000};
+    return std::max(sprites_at_, kSpritesFloor) + sprite_run_ - proto::FileOffset{};
 }
 
 Ex<void> PlanWalk::flush_crom() {
     if (crom_sz_ == 0)
         return {};
     const PostNotify n = neogeo::make_notify(neogeo::FileIndex::Sprite, crom_sz_);
+    note_extent_(
+        FileIndex::Sprite,
+        proto::FileSize{neogeo::notify_size(FileIndex::Sprite, crom_sz_)}
+    );
     crom_sz_ = 0;
     if (last_crom_) {
         result_.plan[*last_crom_].notify = n;
@@ -547,7 +574,7 @@ Ex<bool> PlanWalk::add_lo_rom(std::string_view home) {
 
 Ex<LoadPlan> NeoGeoLoader::plan(const LoadAsk& ask, const proto::StatusWord& status) {
     TASTY_SEAT_BODY(NeoGeoLoader);
-    missing_.clear();
+    message_.clear();
     if (!ask.disc && !walks_romset(profile_.slots, ask.index.io())) {
         LoadPlan p{};
         p.count = 1;
@@ -558,9 +585,12 @@ Ex<LoadPlan> NeoGeoLoader::plan(const LoadAsk& ask, const proto::StatusWord& sta
     const Ex<void> r = ask.disc ? walk.cd(ask.path, status) : walk.cart(ask.path, status);
     neogeo::PlanWalk::Result took = walk.take();
     walked_ = took.tally;
-    missing_ = std::move(took.missing);
+    message_ = std::move(took.missing);
     if (!r)
         return std::unexpected(r.error());
+
+    if (!took.plan.frame.refused && ask.sdram_limit && took.sprites_end > *ask.sdram_limit)
+        message_ = "Not enough memory!\nGraphics will be corrupted";
     return std::move(took.plan);
 }
 

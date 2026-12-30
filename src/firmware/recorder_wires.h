@@ -28,9 +28,11 @@ struct RecorderWires {
     app::capture::EncodeStatusCell encode_status_{};
     app::capture::RecWriteStatusCell rec_write_status_{};
     app::capture::RawFrameChannel raw_frames_;
+    app::capture::RawFrameSlab raw_slab_{};
     app::capture::SidecarRing sidecar_ring_;
     app::capture::AviWriteStatusCell avi_write_status_{};
     app::capture::ChunkChannel chunks_;
+    app::capture::ChunkSlab chunk_slab_{};
 };
 
 }

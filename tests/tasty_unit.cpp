@@ -4,6 +4,7 @@
 #include "support/tasty_paths_in.h"
 #include "support/tasty_splash_access.h"
 #include "support/temp_root.h"
+#include "support/fake_link_router.h"
 #include "support/prelude_stand.h"
 #include "support/ui_ask.h"
 #include "support/unlinked_plat.h"
@@ -28,6 +29,7 @@
 #include "app/run_policy.h"
 #include "app/ui_request_ring.h"
 #include "app/video_pump.h"
+#include "app/video_wire.h"
 #include "cores/md5.h"
 #include "cores/tas/movie_codec.h"
 #include "cores/tas/movie_system.h"
@@ -398,6 +400,7 @@ struct PumpRig {
     mister::testing::QuietVideoEnv quiet{};
     app::LinkTxChannel<mister::SeatTag::Ui> tx{};
     mister::testing::FakeLinkRouter replies{};
+    app::VideoWire wire{{.cells = quiet.wire_cells, .replies = replies}};
     mister::testing::StandVideoIni video_ini{};
     std::optional<app::VideoPump> pump{};
     VresLink link{};
@@ -413,19 +416,12 @@ struct PumpRig {
                 hal::board_by_id(hal::BoardId::De10Nano).video,
                 infra::OptRef<svc::video::adv7513::II2cAdapter>{},
                 quiet.hdmi,
-                mister::testing::video_wiring(
-                    quiet.activity,
-                    quiet.gates,
-                    quiet.cells,
-                    tx,
-                    replies,
-                    video_ini.cell()
-                )
+                mister::testing::video_wiring(quiet, tx, video_ini.cell())
             );
 
         if (pump) {
             const SeatScope ui{SeatTag::Ui};
-            pump->wire().publish_prelude_level(app::PreludeLevel{.core = {}, .settled = true});
+            pump->stager().publish_prelude_level(app::PreludeLevel{.core = {}, .settled = true});
         }
     }
 
@@ -435,16 +431,16 @@ struct PumpRig {
         {
             const SeatScope rt{SeatTag::RT};
             link.vtime = vtime;
-            pump->wire().bind_core(app::CoreEdgeSeq{seq}, gen, now);
-            pump->wire().reset_geometry(app::CoreEdgeSeq{seq});
+            wire.bind_core(app::CoreEdgeSeq{seq}, gen, now);
+            wire.reset_geometry(app::CoreEdgeSeq{seq});
         }
         {
             const SeatScope ui{SeatTag::Ui};
-            pump->wire().publish_prelude_level(app::PreludeLevel{.core = gen, .settled = true});
+            pump->stager().publish_prelude_level(app::PreludeLevel{.core = gen, .settled = true});
         }
         const SeatScope rt{SeatTag::RT};
         for (int i = 0; i < 3; ++i) {
-            pump->wire().on_rt_round(link.view, t);
+            wire.on_rt_round(link.view, t);
             t += 600'000'000;
         }
     }
@@ -2525,6 +2521,8 @@ void test_status_scale_return_is_said() {
     }
 }
 
+bool write_bk2_text(const std::string& path, const std::string& header, const std::string& log);
+
 void test_check_exits() {
     Tmp t("/tasty_tasty_ck_");
     CHECK(!t.root.empty());
@@ -2591,6 +2589,36 @@ void test_check_exits() {
         CHECK(err == "tasty: cannot hash rom r.chd\n");
     }
     (void)::unlink(t.p("r.chd").c_str());
+
+    CHECK(t.put("r.zip", "x"));
+    {
+        std::string err;
+        fw::tasty::Exit rc;
+        {
+            StderrTo cap;
+            rc = fw::tasty_check_movie(*vfs, fw::TastyFiles{.movie = "good.fm2", .rom = "r.zip"});
+            err = cap.text();
+        }
+        CHECK(rc == fw::tasty::Exit::Code::Refused);
+        CHECK(err == "tasty: unzip the rom first: r.zip\n");
+    }
+    CHECK(write_bk2_text(t.p("m.zip"), "h", "l"));
+    {
+        std::string err;
+        fw::tasty::Exit rc;
+        {
+            StderrTo cap;
+            rc = fw::tasty_check_movie(
+                *vfs,
+                fw::TastyFiles{.movie = "good.fm2", .rom = "m.zip/Header.txt"}
+            );
+            err = cap.text();
+        }
+        CHECK(rc == fw::tasty::Exit::Code::Refused);
+        CHECK(err == "tasty: unzip the rom first: m.zip/Header.txt\n");
+    }
+    (void)::unlink(t.p("m.zip").c_str());
+    (void)::unlink(t.p("r.zip").c_str());
     (void)::unlink(t.p("none.gmv").c_str());
     (void)::unlink(t.p("good.fm2").c_str());
     (void)::unlink(t.p("bad.nes").c_str());
@@ -2954,7 +2982,7 @@ void test_front_policy_reaches_the_device_block() {
     xthread::WakeFlag rt_wake;
     fw::Ground ground{rt_wake};
     fw::Wires wires{unlinked.plat(), ground, mode.wires(unlinked.plat(), ground)};
-    auto front = mode.front(unlinked.plat(), ground);
+    auto front = mode.front(unlinked.plat(), ground, infra::opt_ref_of(wires.mode.get()));
     CHECK(front != nullptr);
     if (!front)
         return;
@@ -3204,7 +3232,7 @@ void test_recorded_replay_rereads_the_geometry() {
     const auto passes = [&r](int n) {
         const SeatScope rt{SeatTag::RT};
         for (int i = 0; i < n; ++i) {
-            r.pump->wire().on_rt_round(r.link.view, r.t);
+            r.wire.on_rt_round(r.link.view, r.t);
             r.t += 600'000'000;
         }
     };
@@ -3247,7 +3275,7 @@ void test_unrecorded_replay_leaves_the_geometry() {
     const auto passes = [&r](int n) {
         const SeatScope rt{SeatTag::RT};
         for (int i = 0; i < n; ++i) {
-            r.pump->wire().on_rt_round(r.link.view, r.t);
+            r.wire.on_rt_round(r.link.view, r.t);
             r.t += 600'000'000;
         }
     };

@@ -5,12 +5,14 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 #include "svc/types.h"
 #include "app/file_intern.h"
+#include "app/refused_file.h"
 #include "app/interned_file.h"
 #include "app/types.h"
 #include "infra/prelude.h"
@@ -33,7 +35,9 @@ public:
     FileBytes(const FileBytes&) = delete;
     FileBytes& operator=(const FileBytes&) = delete;
 
-    [[nodiscard]] Ex<proto::FileId> intern(FileIntern&& file);
+    [[nodiscard]] std::expected<proto::FileId, RefusedFile> offer(FileIntern file);
+
+    [[nodiscard]] Ex<proto::FileId> intern(FileIntern file);
 
     [[nodiscard]] bool stamp_remount(proto::FileId file) noexcept;
 

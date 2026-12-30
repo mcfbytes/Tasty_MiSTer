@@ -36,9 +36,15 @@ Row plain_row(RowKind kind, std::string_view label) {
 
 }
 
-HdCheatsPlan::HdCheatsPlan(const HdPlanInputs& in) : ctx_(in.ctx), store_(in.ctx.cheats) {
+HdCheatsPlan::HdCheatsPlan(const HdPlanInputs& in) {
     TASTY_SEAT_BODY(HdCheatsPlan);
-    rebuild_();
+    rebuild_(in.at);
+}
+
+void HdCheatsPlan::after_row(PageCall& at) {
+    TASTY_SEAT_BODY(HdCheatsPlan);
+    if (state_.relist_)
+        rebuild_(at);
 }
 
 PageId HdCheatsPlan::id() const {
@@ -48,12 +54,7 @@ PageId HdCheatsPlan::id() const {
 
 std::string_view HdCheatsPlan::title() const {
     TASTY_SEAT_BODY(HdCheatsPlan);
-    return title_;
-}
-
-std::span<const std::reference_wrapper<IRow>> HdCheatsPlan::rows() const {
-    TASTY_SEAT_BODY(HdCheatsPlan);
-    return refs_;
+    return state_.title_;
 }
 
 RowCount HdCheatsPlan::pinned() const noexcept {
@@ -61,90 +62,106 @@ RowCount HdCheatsPlan::pinned() const noexcept {
     return kOneRow;
 }
 
-Footnote HdCheatsPlan::footnote(const IRow&) const {
+Footnote HdCheatsPlan::row_footnote(RowIndex, const PageView&) const {
     TASTY_SEAT_BODY(HdCheatsPlan);
     Footnote f{};
-    if (!none_)
+    if (!state_.none_)
         (void)f.help.assign("Left, Right or Select turns a code on or off.");
     return f;
 }
 
 infra::Tally HdCheatsPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdCheatsPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-Transition HdCheatsPlan::on_tick() {
+void HdCheatsPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdCheatsPlan);
-    const bool store_moved = store_.opens() != opens_seen_
-        || RowCount::truncating(store_.count()) != total_;
-    if (store_moved || filter_moved_) {
-        first_ = RowIndex{};
-        rebuild_();
-    }
+    state_.undrawn_ = at.ctx.cheats.opens() != state_.opens_seen_;
+    if (state_.undrawn_)
+        list_from_first_(at);
+}
+
+Transition HdCheatsPlan::on_tick(PageCall& at) {
+    TASTY_SEAT_BODY(HdCheatsPlan);
+    if (state_.filter_moved_)
+        list_from_first_(at);
     return Transition{};
 }
 
-void HdCheatsPlan::rebuild_() {
-    codes_.clear();
-    refs_.clear();
-    matches_.clear();
-    filter_moved_ = false;
-    total_ = RowCount::truncating(store_.count());
-    none_ = total_.empty();
-    opens_seen_ = store_.opens();
-
-    enabled_ = RowCount{};
-    for (const RowIndex i : ui::rows(total_)) {
-        const app::CheatRow code = store_.row(i);
-        if (code.enabled)
-            enabled_ += kOneRow;
-        if (filter_.empty() || infra::icontains(code_name(code.name), filter_.view()))
-            matches_.push_back(i);
-    }
-    shown_ = RowCount::truncating(matches_.size());
-    no_match_ = !none_ && shown_.empty();
-    if (first_.before() >= shown_)
-        first_ = RowIndex{};
-    recount_();
-    title_.assign(kTitle);
-    if (!store_.archive().empty()) {
-        title_.append(": ").append(infra::basename(store_.archive()));
-    }
-
-    const RowCount len = std::min(kCodesPerPage, shown_ - first_.before());
-    const RowSpan<const RowIndex> kept{std::span<const RowIndex>{matches_}};
-    for (const RowIndex i : ui::rows(first_, len))
-        codes_.emplace_back(*this, kept[i]);
-
-    refs_.emplace_back(count_row_);
-    refs_.emplace_back(find_row_);
-    refs_.emplace_back(clear_row_);
-    refs_.emplace_back(empty_gate_);
-    refs_.emplace_back(no_match_gate_);
-    refs_.emplace_back(prev_row_);
-    for (CodeRow& c : codes_)
-        refs_.emplace_back(c);
-    refs_.emplace_back(more_row_);
-    refs_.emplace_back(all_off_row_);
+void HdCheatsPlan::list_from_first_(PageCall& at) {
+    state_.first_ = RowIndex{};
+    rebuild_(at);
 }
 
-void HdCheatsPlan::recount_() {
+void HdCheatsPlan::rebuild_(PageCall& at) {
+    list_.clear();
+    state_.relist_ = false;
+    state_.matches_.clear();
+    state_.filter_moved_ = false;
+    state_.total_ = RowCount::truncating(at.ctx.cheats.count());
+    state_.none_ = state_.total_.empty();
+    state_.opens_seen_ = at.ctx.cheats.opens();
+
+    state_.enabled_ = RowCount{};
+    for (const RowIndex i : ui::rows(state_.total_)) {
+        const app::CheatRow code = at.ctx.cheats.row(i);
+        if (code.enabled)
+            state_.enabled_ += kOneRow;
+        if (state_.filter_.empty() || infra::icontains(code_name(code.name), state_.filter_.view()))
+            state_.matches_.push_back(i);
+    }
+    state_.shown_ = RowCount::truncating(state_.matches_.size());
+    state_.no_match_ = !state_.none_ && state_.shown_.empty();
+    if (state_.first_.before() >= state_.shown_)
+        state_.first_ = RowIndex{};
+    state_.recount_();
+    state_.title_.assign(kTitle);
+    if (!at.ctx.cheats.archive().empty()) {
+        state_.title_.append(": ").append(infra::basename(at.ctx.cheats.archive()));
+    }
+
+    const RowCount len = std::min(
+        HdCheatsState::kCodesPerPage,
+        state_.shown_ - state_.first_.before()
+    );
+    const RowSpan<const RowIndex> kept{std::span<const RowIndex>{state_.matches_}};
+    list_.add(std::make_unique<HdCheatsState::CountRow>());
+    list_.add(std::make_unique<HdCheatsState::FindRow>());
+    list_.add(std::make_unique<HdCheatsState::ClearFindRow>());
+    list_
+        .add(
+            std::make_unique<HdValueRow>(HdValueRow::Spec{.label = "No cheats loaded", .value = {}})
+        )
+        .gate = HdCheatsState::Gate::Empty;
+    list_
+        .add(
+            std::make_unique<HdValueRow>(HdValueRow::Spec{.label = "No code matches", .value = {}})
+        )
+        .gate = HdCheatsState::Gate::NoMatch;
+    list_.add(std::make_unique<HdCheatsState::TurnRow>(false));
+    for (const RowIndex i : ui::rows(state_.first_, len))
+        list_.add(std::make_unique<HdCheatsState::CodeRow>(kept[i]));
+    list_.add(std::make_unique<HdCheatsState::TurnRow>(true));
+    list_.add(std::make_unique<HdCheatsState::AllOffRow>());
+}
+
+void HdCheatsState::recount_() {
     count_text_ = std::format("{} of {} on", enabled_.text().view(), total_.text().view());
     if (!filter_.empty())
         count_text_ += std::format(", {} shown", shown_.text().view());
 }
 
-void HdCheatsPlan::apply_find_(std::string_view text) {
+void HdCheatsState::apply_find_(std::string_view text) {
     (void)filter_.assign(text);
     filter_moved_ = true;
 }
 
-bool HdCheatsPlan::more_() const noexcept {
+bool HdCheatsState::more_() const noexcept {
     return first_.before() + kCodesPerPage < shown_;
 }
 
-void HdCheatsPlan::turn_(bool forward) {
+void HdCheatsState::turn_(bool forward) {
     if (forward) {
         if (!more_())
             return;
@@ -152,32 +169,40 @@ void HdCheatsPlan::turn_(bool forward) {
     } else {
         first_ = first_.before() > kCodesPerPage ? first_ - kCodesPerPage : RowIndex{};
     }
-    rebuild_();
+    relist_ = true;
 }
 
-void HdCheatsPlan::publish_apply_() {
-    if (!ctx_.link_tx || !ctx_.link_tx->push(proto::LinkOp::ApplyCheats{}))
+void HdCheatsState::publish_apply_(PageCall& at) {
+    if (!at.ctx.link_tx || !at.ctx.link_tx->push(proto::LinkOp::ApplyCheats{}))
         refusals_.add();
 }
 
-void HdCheatsPlan::toggle_(RowIndex at) {
-    const auto changed = store_.toggle(at);
+bool HdCheatsState::drawn_(const PageCall& at) const noexcept {
+    return !undrawn_ && at.ctx.cheats.opens() == opens_seen_;
+}
+
+void HdCheatsState::toggle_(RowIndex index, PageCall& at) {
+    if (!drawn_(at))
+        return;
+    const auto changed = at.ctx.cheats.toggle(index);
     if (!changed || !*changed) {
         refusals_.add();
         return;
     }
-    publish_apply_();
-    const bool on = store_.row(at).enabled;
+    publish_apply_(at);
+    const bool on = at.ctx.cheats.row(index).enabled;
     enabled_ = on ? enabled_ + kOneRow : enabled_ - kOneRow;
     recount_();
 }
 
-void HdCheatsPlan::all_off_() {
+void HdCheatsState::all_off_(PageCall& at) {
+    if (!drawn_(at))
+        return;
     bool any = false;
     for (const RowIndex i : ui::rows(total_)) {
-        if (!store_.row(i).enabled)
+        if (!at.ctx.cheats.row(i).enabled)
             continue;
-        const auto changed = store_.toggle(i);
+        const auto changed = at.ctx.cheats.toggle(i);
         if (changed && *changed) {
             any = true;
         } else {
@@ -185,132 +210,137 @@ void HdCheatsPlan::all_off_() {
         }
     }
     if (any)
-        publish_apply_();
-    rebuild_();
+        publish_apply_(at);
+    relist_ = true;
 }
 
-bool HdCheatsPlan::CountRow::shown() const {
+bool HdCheatsState::CountRow::shown(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(CountRow);
-    return !plan_.none_;
+    return !s.none_;
 }
 
-Row HdCheatsPlan::CountRow::describe(const RowCx&) const {
+Row HdCheatsState::CountRow::describe(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(CountRow);
-    return plain_row(RowKind::Header, plan_.count_text_);
+    return plain_row(RowKind::Header, s.count_text_);
 }
 
-Transition HdCheatsPlan::CountRow::select(const RowCx&) {
+Transition HdCheatsState::CountRow::select(HdCheatsState&, const RowCx&) {
     TASTY_SEAT_BODY(CountRow);
     return Transition{};
 }
 
-Row HdCheatsPlan::CodeRow::describe(const RowCx&) const {
+Row HdCheatsState::CodeRow::describe(const HdCheatsState&, const RowView& cx) const {
     TASTY_SEAT_BODY(CodeRow);
-    const app::CheatRow code = plan_.store_.row(at_);
+    const app::CheatRow code = cx.at.ctx.cheats.row(at_);
     Row r = plain_row(RowKind::Value, code_name(code.name));
     (void)r.value.assign(code.enabled ? "On" : "Off");
     r.steps = true;
     return r;
 }
 
-Transition HdCheatsPlan::CodeRow::select(const RowCx&) {
+Transition HdCheatsState::CodeRow::select(HdCheatsState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(CodeRow);
-    plan_.toggle_(at_);
+    s.toggle_(at_, cx.at);
     return Transition{};
 }
 
-Transition HdCheatsPlan::CodeRow::step(CycleDir, const RowCx& cx) {
+Transition HdCheatsState::CodeRow::step(HdCheatsState& s, CycleDir, const RowCx& cx) {
     TASTY_SEAT_BODY(CodeRow);
-    return select(cx);
+    return select(s, cx);
 }
 
-bool HdCheatsPlan::FindRow::shown() const {
+bool HdCheatsState::FindRow::shown(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(FindRow);
-    return !plan_.none_;
+    return !s.none_;
 }
 
-Row HdCheatsPlan::FindRow::describe(const RowCx&) const {
+Row HdCheatsState::FindRow::describe(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(FindRow);
     Row r = plain_row(RowKind::Action, "Find a code");
     r.icon = app::hd::IconId::Search;
-    (void)r.value.assign(plan_.filter_.view());
+    (void)r.value.assign(s.filter_.view());
     return r;
 }
 
-Transition HdCheatsPlan::FindRow::select(const RowCx&) {
+Transition HdCheatsState::FindRow::select(HdCheatsState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(FindRow);
-    if (!plan_.ctx_.launches.entry) {
-        plan_.refusals_.add();
+    if (!cx.at.ctx.launches.entry) {
+        s.refusals_.add();
         return Transition{};
     }
+    s.find_ticket_ = cx.at.ctx.launches.entry->mint();
     const TextEntryRequest ask{
         .kind = TextEntryKind::Search,
-        .title = kFindTitle,
-        .initial = plan_.filter_.view(),
-        .host = infra::OptRef<ITextEntryHost>{plan_.find_host_}
+        .title = std::string{kFindTitle},
+        .initial = std::string{s.filter_.view()},
+        .ask = s.find_ticket_
     };
-    return plan_.ctx_.launches.entry->open(PageId::TextEntry, ask);
+    return cx.at.ctx.launches.entry->open(PageId::TextEntry, ask);
 }
 
-bool HdCheatsPlan::ClearFindRow::shown() const {
+bool HdCheatsState::ClearFindRow::shown(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(ClearFindRow);
-    return !plan_.filter_.empty();
+    return !s.filter_.empty();
 }
 
-Row HdCheatsPlan::ClearFindRow::describe(const RowCx&) const {
+Row HdCheatsState::ClearFindRow::describe(const HdCheatsState&, const RowView&) const {
     TASTY_SEAT_BODY(ClearFindRow);
     return plain_row(RowKind::Action, "Show every code");
 }
 
-Transition HdCheatsPlan::ClearFindRow::select(const RowCx&) {
+Transition HdCheatsState::ClearFindRow::select(HdCheatsState& s, const RowCx&) {
     TASTY_SEAT_BODY(ClearFindRow);
-    plan_.apply_find_({});
-    plan_.first_ = RowIndex{};
-    plan_.rebuild_();
+    s.apply_find_({});
+    s.first_ = RowIndex{};
+    s.relist_ = true;
     return Transition{};
 }
 
-Transition HdCheatsPlan::FindHost::on_entered(const TextEntryResult& result) {
-    TASTY_SEAT_BODY(FindHost);
-    if (const auto typed = infra::as<TextEntryResult::Search>(result)) {
-        plan_.apply_find_(typed->text.view());
-    }
-    return Transition::pop();
-}
-
-bool HdCheatsPlan::TurnRow::shown() const {
+bool HdCheatsState::TurnRow::shown(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(TurnRow);
-    return forward_ ? plan_.more_() : plan_.first_ != RowIndex{};
+    return forward_ ? s.more_() : s.first_ != RowIndex{};
 }
 
-Row HdCheatsPlan::TurnRow::describe(const RowCx&) const {
+Row HdCheatsState::TurnRow::describe(const HdCheatsState&, const RowView&) const {
     TASTY_SEAT_BODY(TurnRow);
     return plain_row(RowKind::Action, forward_ ? "More codes" : "Previous codes");
 }
 
-Transition HdCheatsPlan::TurnRow::select(const RowCx&) {
+Transition HdCheatsState::TurnRow::select(HdCheatsState& s, const RowCx&) {
     TASTY_SEAT_BODY(TurnRow);
-    plan_.turn_(forward_);
+    s.turn_(forward_);
     return Transition{};
 }
 
-bool HdCheatsPlan::AllOffRow::shown() const {
+bool HdCheatsState::AllOffRow::shown(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(AllOffRow);
-    return !plan_.none_;
+    return !s.none_;
 }
 
-Row HdCheatsPlan::AllOffRow::describe(const RowCx&) const {
+Row HdCheatsState::AllOffRow::describe(const HdCheatsState& s, const RowView&) const {
     TASTY_SEAT_BODY(AllOffRow);
     Row r = plain_row(RowKind::Action, "All off");
-    r.enabled = !plan_.enabled_.empty();
+    r.enabled = !s.enabled_.empty();
     return r;
 }
 
-Transition HdCheatsPlan::AllOffRow::select(const RowCx&) {
+Transition HdCheatsState::AllOffRow::select(HdCheatsState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(AllOffRow);
-    if (!plan_.enabled_.empty())
-        plan_.all_off_();
+    if (!s.enabled_.empty())
+        s.all_off_(cx.at);
     return Transition{};
+}
+
+std::optional<Transition> HdCheatsPlan::answer(const PopupAnswer& answer, PageCall&) {
+    TASTY_SEAT_BODY(HdCheatsPlan);
+    const auto typed = answer.answering<TextAnswer>(state_.find_ticket_);
+    if (!typed)
+        return std::nullopt;
+    if (typed->entered) {
+        if (const auto text = infra::as<TextEntryResult::Search>(*typed->entered))
+            state_.apply_find_(text->text.view());
+    }
+    return Transition::pop();
 }
 
 }

@@ -2,6 +2,7 @@
 #include "cores/tas/rom_digest.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include "infra/endian.h"
 #include "infra/parse_int.h"
 #include "infra/prelude.h"
+#include "infra/wrapping.h"
 
 namespace mister::cores::tas {
 namespace {
@@ -127,18 +129,17 @@ void RomDigest::sha1_block_(const std::uint8_t* p) noexcept {
             f = b ^ c ^ d;
             k = kSha1K3;
         }
-        const std::uint32_t t = std::rotl(a, kSha1StepRot) + f + e + k + w[i];
+        std::uint32_t t = infra::wrapping_add(std::rotl(a, kSha1StepRot), f);
+        t = infra::wrapping_add(infra::wrapping_add(infra::wrapping_add(t, e), k), w[i]);
         e = d;
         d = c;
         c = std::rotl(b, kSha1BRot);
         b = a;
         a = t;
     }
-    h_[0] += a;
-    h_[1] += b;
-    h_[2] += c;
-    h_[3] += d;
-    h_[4] += e;
+    const std::array<std::uint32_t, 5> chained{a, b, c, d, e};
+    for (std::size_t i = 0; i < chained.size(); ++i)
+        h_[i] = infra::wrapping_add(h_[i], chained[i]);
 }
 
 void RomDigest::sha256_block_(const std::uint8_t* p) noexcept {
@@ -181,7 +182,10 @@ void RomDigest::sha256_block_(const std::uint8_t* p) noexcept {
         const std::uint32_t s1 = std::rotr(y, kSigma1Rot1)
             ^ std::rotr(y, kSigma1Rot2)
             ^ (y >> kSigma1Shift);
-        w[i] = w[i - kSha256Back16] + s0 + w[i - kSha256Back7] + s1;
+        w[i] = infra::wrapping_add(
+            infra::wrapping_add(infra::wrapping_add(w[i - kSha256Back16], s0), w[i - kSha256Back7]),
+            s1
+        );
     }
     std::array<std::uint32_t, kSha256Words> v = h_;
     for (std::size_t i = 0; i < kSha256Rounds; ++i) {
@@ -191,17 +195,18 @@ void RomDigest::sha256_block_(const std::uint8_t* p) noexcept {
             ^ std::rotr(e, kBigSigma1Rot2)
             ^ std::rotr(e, kBigSigma1Rot3);
         const std::uint32_t ch = (e & v[kVf]) ^ (~e & v[kVg]);
-        const std::uint32_t t1 = v[kVh] + s1 + ch + kSha256K[i] + w[i];
+        std::uint32_t t1 = infra::wrapping_add(infra::wrapping_add(v[kVh], s1), ch);
+        t1 = infra::wrapping_add(infra::wrapping_add(t1, kSha256K[i]), w[i]);
         const std::uint32_t s0 = std::rotr(a, kBigSigma0Rot1)
             ^ std::rotr(a, kBigSigma0Rot2)
             ^ std::rotr(a, kBigSigma0Rot3);
         const std::uint32_t mj = (a & v[kVb]) ^ (a & v[kVc]) ^ (v[kVb] & v[kVc]);
         std::copy_backward(v.begin(), v.end() - 1, v.end());
-        v[kVe] += t1;
-        v[kVa] = t1 + s0 + mj;
+        v[kVe] = infra::wrapping_add(v[kVe], t1);
+        v[kVa] = infra::wrapping_add(infra::wrapping_add(t1, s0), mj);
     }
     for (std::size_t i = 0; i < kSha256Words; ++i)
-        h_[i] += v[i];
+        h_[i] = infra::wrapping_add(h_[i], v[i]);
 }
 
 void RomDigest::block_(const std::uint8_t* p) noexcept {

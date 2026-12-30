@@ -5,13 +5,13 @@
 #include <cstdint>
 #include <span>
 
-#include "app/capture/frame_arena.h"
 #include "app/capture/frame_codec.h"
 #include "app/picture_size.h"
 #include "app/capture/rec_options.h"
 #include "app/row_bytes.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/anon_mapping.h"
 
 namespace mister::app::capture {
 
@@ -52,8 +52,6 @@ public:
     CscdCodec(const CscdCodec&) = delete;
     CscdCodec& operator=(const CscdCodec&) = delete;
 
-    [[nodiscard]] std::size_t mapped_bytes() const noexcept { return arena_.bytes(); }
-
     [[nodiscard]] Search restart(const RecOptions&) noexcept override {
         TASTY_SEAT_BODY(CscdCodec);
         return {};
@@ -85,17 +83,10 @@ public:
 private:
     [[nodiscard]] Ex<void> begin_(PictureSize size) noexcept override;
 
-    [[nodiscard]] std::span<const std::byte> pack_(
-        std::span<const std::byte> src,
-        bool key,
-        std::span<std::byte> out
-    ) noexcept;
-
-    FrameArena arena_{};
-    std::span<std::byte> prev_{};
-    std::span<std::byte> delta_{};
-    std::span<std::byte> work_{};
-    std::span<std::byte> dup_{};
+    os::AnonMapping prev_{};
+    os::AnonMapping delta_{};
+    os::AnonMapping work_{};
+    os::AnonMapping dup_{};
     std::size_t dup_len_ = 0;
     PictureSize size_{};
 };

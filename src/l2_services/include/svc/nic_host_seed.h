@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "infra/endian.h"
+#include "infra/fnv1a_32.h"
 
 namespace mister::svc {
 
@@ -13,12 +14,7 @@ struct NicHostSeed {
     std::uint32_t v = 0;
 
     [[nodiscard]] static constexpr NicHostSeed of_name(std::string_view host) noexcept {
-        constexpr std::uint32_t kFnvBasis = 2166136261u;
-        constexpr std::uint32_t kFnvPrime = 16777619u;
-        std::uint32_t h = kFnvBasis;
-        for (const char c : host)
-            h = (h ^ static_cast<unsigned char>(c)) * kFnvPrime;
-        return NicHostSeed{h};
+        return NicHostSeed{infra::fnv1a_32(host)};
     }
 
     [[nodiscard]] constexpr NicHostSeed folded(NicHostSeed other) const noexcept {
@@ -31,5 +27,7 @@ struct NicHostSeed {
 
     friend constexpr bool operator==(NicHostSeed, NicHostSeed) = default;
 };
+
+static_assert(NicHostSeed::of_name("a") == NicHostSeed{0xe40c292cu});
 
 }

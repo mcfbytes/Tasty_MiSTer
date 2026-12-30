@@ -28,11 +28,10 @@ void MenuModel::open_unlock_(PageContext& ctx) {
         open_root(ctx);
         return;
     }
-    stack_.push(make_unlock_page(lock_));
+    stack_.push(make_unlock_page());
     forget_hd_window_(stack_.top_level());
-    if (auto top = stack_.top())
-        top->on_enter(ctx);
-    seed_navigator();
+    enter_top_(ctx);
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     repaint_ = true;
 }
@@ -47,12 +46,12 @@ void MenuModel::raise_info_windows_(PageContext& ctx) {
 }
 
 bool MenuModel::volume_pending(const PageContext& ctx) const noexcept {
-    return binding_.ui_capable() && ctx.audio && ctx.audio->master_acted();
+    return binding_.ui_capable() && ctx.audio && ctx.audio->pump.master_acted();
 }
 
 void MenuModel::raise_volume_window_(PageContext& ctx) {
     TASTY_SEAT_BODY(MenuModel);
-    if (!ctx.audio || !ctx.audio->take_master_act())
+    if (!ctx.audio || !ctx.audio->pump.take_master_act())
         return;
     const auto top = stack_.top();
     if (menu_has_focus()
@@ -60,7 +59,10 @@ void MenuModel::raise_volume_window_(PageContext& ctx) {
         || stack_.key_owner() == PageKeys::Terminal
         || (top && top->facts().loading_bar))
         return;
-    raise_overlay(make_text_info_page(volume_window_text(*ctx.audio), kVolumeWindowShown), ctx);
+    raise_overlay(
+        make_text_info_page(volume_window_text(ctx.audio->pump), kVolumeWindowShown),
+        ctx
+    );
 }
 
 void MenuModel::post_notice(
@@ -74,6 +76,31 @@ void MenuModel::post_notice(
     notice_ = HeldNotice{.text = std::string{text}, .hold = hold, .gen = gen};
 }
 
+bool MenuModel::keep_for_core_(
+    app::InfoId id,
+    proto::BindGeneration about,
+    const PageContext& ctx
+) {
+    TASTY_SEAT_BODY(MenuModel);
+    if (conf_gen().ahead_of(about))
+        return false;
+    const bool shown = binding_.ui_capable() && about == conf_gen();
+
+    const bool slot_free = !notice_owed() || about.ahead_of(notice_->gen);
+    if (slot_free && ctx.clock) {
+        notice_ = HeldNotice{
+            .gen = about,
+            .raised = shown,
+            .until = ctx.clock->now() + InfoWindows::kNoticeShown,
+            .id = id,
+            .early = binding_.departed()
+        };
+    } else if (!shown) {
+        diagnostics_.refuse_info();
+    }
+    return shown;
+}
+
 void MenuModel::raise_core_notice_(PageContext& ctx) {
     TASTY_SEAT_BODY(MenuModel);
     if (!notice_owed() || !ctx.clock)
@@ -85,7 +112,7 @@ void MenuModel::raise_core_notice_(PageContext& ctx) {
         return;
     }
     const auto top = stack_.top();
-    if (top && top->facts().loading_bar)
+    if (top && (top->facts().loading_bar || top->facts().holds_core_notice))
         return;
     std::chrono::milliseconds shown = InfoWindows::kNoticeShown;
     switch (notice_->hold) {
@@ -98,13 +125,16 @@ void MenuModel::raise_core_notice_(PageContext& ctx) {
             shown = info_windows_.knobs().controller;
             break;
     }
-    std::unique_ptr<Page> page = make_text_info_page(notice_->text, shown);
+    std::unique_ptr<Page> page = notice_->id != app::InfoId::None
+        ? make_info_page(notice_->id)
+        : make_text_info_page(notice_->text, shown);
     if (!page || menu_has_focus() || hd_open_owed_ || stack_.key_owner() == PageKeys::Terminal) {
         notice_.reset();
         return;
     }
     raise_overlay(std::move(page), ctx);
     notice_->raised = true;
+    notice_->early = binding_.departed();
     notice_->until = ctx.clock->now() + shown;
 }
 
@@ -112,7 +142,8 @@ void MenuModel::rearm_notice_(const PageContext& ctx) noexcept {
     TASTY_SEAT_BODY(MenuModel);
     if (!notice_ || !notice_->raised || !ctx.clock)
         return;
-    if (notice_->gen == conf_gen() && ctx.clock->now() < notice_->until)
+
+    if (notice_->gen == conf_gen() && (notice_->early || ctx.clock->now() < notice_->until))
         notice_->raised = false;
 }
 

@@ -20,9 +20,9 @@ public:
         (void)value_.assign(value);
     }
 
-    bool shown() const override;
+    bool shown(const RowView& cx) const override;
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
 
 private:

@@ -147,7 +147,7 @@ std::optional<ApiDesk::Answer> ApiDesk::ended_(const Act& act) noexcept {
             break;
         }
         case Wait::Kind::Menu:
-            if (menu_.osd_open())
+            if (menu_.menu_up())
                 return infra::make<Answer>(Answer::Menu{.depth = menu_.stack().open_pages()});
             break;
         case Wait::Kind::kCount:
@@ -245,12 +245,11 @@ std::optional<ApiReason> ApiDesk::slot_refusal_(
 }
 
 template <class Request>
-ApiDesk::Taken ApiDesk::asked_(const Request& request) noexcept {
+ApiDesk::Taken ApiDesk::asked_(const Request& request, bool on_core) noexcept {
     const proto::CorrelationTag tag = asks_.push(request);
     if (!tag)
         return refused(ApiReason::Switching);
-    constexpr bool kOnCore = requires { request.scope; };
-    return waiting(Wait::OnEvent{.tag = tag, .on_core = kOnCore});
+    return waiting(Wait::OnEvent{.tag = tag, .on_core = on_core});
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::LoadCore& a) noexcept {
@@ -262,7 +261,7 @@ ApiDesk::Taken ApiDesk::on(const Ask::LoadCore& a) noexcept {
             return refused(ApiReason::BadFormat);
         return waiting(Wait::OnPlaylist{mgl_.ticket()});
     }
-    const Taken asked = asked_(app::UiRequest::LoadCore{.path = a.path, .xml = kind});
+    const Taken asked = asked_(app::UiRequest::LoadCore{.path = a.path, .xml = kind}, false);
 
     if (!asked.answer)
         mgl_.withdraw();
@@ -302,7 +301,8 @@ ApiDesk::Taken ApiDesk::on(const Ask::LoadFile& a) noexcept {
     if (const auto why = slot_refusal_(proto::FileRowKind::File, a.index.io_index(), a.path.view()))
         return refused(*why);
     return asked_(
-        app::UiRequest::LoadFileByDigit{.digit = a.index, .scope = {a.gen}, .path = a.path}
+        app::UiRequest::LoadFileByDigit{.digit = a.index, .scope = {a.gen}, .path = a.path},
+        true
     );
 }
 
@@ -311,7 +311,10 @@ ApiDesk::Taken ApiDesk::on(const Ask::Mount& a) noexcept {
         return refused(*why);
     if (const auto why = slot_refusal_(proto::FileRowKind::Mount, a.index, a.path.view()))
         return refused(*why);
-    return asked_(app::UiRequest::MountImage{.index = a.index, .scope = {a.gen}, .path = a.path});
+    return asked_(
+        app::UiRequest::MountImage{.index = a.index, .scope = {a.gen}, .path = a.path},
+        true
+    );
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::Unmount& a) noexcept {
@@ -319,20 +322,20 @@ ApiDesk::Taken ApiDesk::on(const Ask::Unmount& a) noexcept {
         return refused(*why);
     if (const auto why = slot_refusal_(proto::FileRowKind::Mount, a.index, std::nullopt))
         return refused(*why);
-    return asked_(app::UiRequest::UnmountImage{.index = a.index, .scope = {a.gen}});
+    return asked_(app::UiRequest::UnmountImage{.index = a.index, .scope = {a.gen}}, true);
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::OpenMenu&) noexcept {
     if (session_.phase == ApiPhase::Loading)
         return refused(ApiReason::Switching);
-    menu_.open_root(ctx_);
-    if (menu_.osd_open())
+    menu_.open_menu(ctx_);
+    if (menu_.menu_up())
         return answered(Answer::Menu{.depth = menu_.stack().open_pages()});
     return waiting(Wait::OnMenu{});
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::CloseMenu&) noexcept {
-    menu_.close_osd();
+    menu_.close_osd(ctx_);
 
     if (menu_.osd_open())
         return refused(ApiReason::ConsoleOpen);
@@ -349,18 +352,21 @@ ApiDesk::Taken ApiDesk::on(const Ask::Screenshot& a) noexcept {
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::SetVolume& a) noexcept {
-    audio_.set_attenuation(a.attenuation);
+    audio_.pump.set_attenuation(a.attenuation, audio_.wire);
     return volume_();
 }
 
 ApiDesk::Taken ApiDesk::on(const Ask::MuteAudio& a) noexcept {
-    audio_.set_mute(a.on);
+    audio_.pump.set_mute(a.on, audio_.wire);
     return volume_();
 }
 
 ApiDesk::Taken ApiDesk::volume_() const noexcept {
     return answered(
-        Answer::Volume{.attenuation = audio_.model().attenuation(), .muted = audio_.model().muted()}
+        Answer::Volume{
+            .attenuation = audio_.pump.model().attenuation(),
+            .muted = audio_.pump.model().muted()
+        }
     );
 }
 

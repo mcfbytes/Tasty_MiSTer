@@ -6,14 +6,14 @@
 
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 #include "app/link_session.h"
 #include "app/session_owner.h"
-#include "hal/board_regions.h"
 #include "hal/boards_table.h"
 #include "infra/prelude.h"
-#include "menu_block.h"
 #include "menu_wires.h"
 #include "report.h"
 #include "svc/card_dirs.h"
@@ -30,6 +30,7 @@ constexpr StopSignalRow kMenuStopSignals[] = {
     {SIGTERM, StopAct::LatchAndWakeMain},
     {SIGHUP, StopAct::LatchAndWakeMain},
     {SIGQUIT, StopAct::LatchAndWakeMain},
+    {SIGPIPE, StopAct::AsStarted},
 };
 
 const char* irq_pin_verdict(hal::IrqPinOutcome o) {
@@ -93,36 +94,32 @@ void announce_irq_pin(const hal::IrqPinResult& r) {
     std::fputs("; boot continues\n", stderr);
 }
 
-bool composes_launcher(const BootParts& plat) noexcept {
-    return hal::BoardRegions::aperture_region(plat.regions, hal::RegionId::ScalerOut)
-        || hal::BoardRegions::hps_region(plat.regions, hal::RegionId::ScalerOut);
+std::optional<os::ProcessTitle> process_title_of(int argc, char** argv) noexcept {
+    Ex<os::ProcessTitle> title = os::ProcessTitle::create(argc, argv, environ);
+    if (title)
+        return std::optional<os::ProcessTitle>{std::move(*title)};
+    report("ProcessTitle::create", title.error());
+    return std::nullopt;
 }
 
 }
 
 MenuMode::MenuMode(int argc, char** argv) noexcept
-    : title_(os::ProcessTitle::create(argc, argv, environ)),
-      boot_args_(app::BootArgs::from_argv(argc, argv)) {
-
-    if (!title_)
-        report("ProcessTitle::create", title_.error());
-}
+    : title_(process_title_of(argc, argv)),
+      boot_args_(app::BootArgs::from_argv(argc, argv)) {}
 
 std::unique_ptr<SessionMode::Wires> MenuMode::wires(const BootParts& plat, Ground& ground) {
-    auto slice = std::make_unique<MenuWires>(plat, ground);
-    mode_wires_ = infra::opt_ref_of(slice.get());
-    return slice;
+    return std::make_unique<MenuWires>(plat, ground);
 }
 
-std::unique_ptr<SessionMode::Front> MenuMode::front(const BootParts& plat, Ground& ground) {
-    if (!mode_wires_)
-        fatal(Error{Errc::contract, ERR_SITE(), 0}, "MenuMode::front before wires");
-    return std::make_unique<Launcher>(
-        plat,
-        title_ ? infra::OptRef<os::ProcessTitle>{*title_} : infra::OptRef<os::ProcessTitle>{},
-        ground,
-        *mode_wires_
-    );
+std::unique_ptr<SessionMode::Front> MenuMode::front(
+    const BootParts& plat,
+    Ground& ground,
+    infra::OptRef<Wires> slice
+) {
+    if (!slice)
+        fatal(Error{Errc::contract, ERR_SITE(), 0}, "MenuMode::front without its wires");
+    return slice->front(plat, ground, std::exchange(title_, std::nullopt));
 }
 
 std::unique_ptr<SessionMode::Tail> MenuMode::tail(
@@ -134,66 +131,7 @@ std::unique_ptr<SessionMode::Tail> MenuMode::tail(
     return std::make_unique<NoTail>();
 }
 
-std::unique_ptr<SessionMode::Face> MenuMode::Launcher::face(
-    const BootParts& plat,
-    DeviceBlock& device
-) {
-    const DeviceBlock::Parts parts = device.parts();
-    return std::make_unique<MenuBlock>(plat, parts, device.verdict(), launcher_, wires_, title_);
-}
-
-MenuMode::Launcher::Launcher(
-    const BootParts& plat,
-    infra::OptRef<os::ProcessTitle> title,
-    Ground& ground,
-    MenuWires& wires
-)
-    : launcher_{wires.launcher, ground.wakes.launcher_wake, ground.stops},
-      title_{title},
-      composed_{composes_launcher(plat)},
-      wires_{wires} {}
-
-DeviceBlock::Parts::Frontend MenuMode::Launcher::device_front() noexcept {
-    if (composed_)
-        return launcher_.device_front();
-    return DeviceBlock::Parts::Frontend{.grants_uart = true};
-}
-
-infra::OptRef<app::launcher::ScanoutRelay> MenuMode::Launcher::scanout() noexcept {
-    if (!composed_)
-        return {};
-    return infra::OptRef<app::launcher::ScanoutRelay>{launcher_.scanout_relay_};
-}
-
-void MenuMode::Launcher::on_open_seat_fds(DeviceBlock& device) noexcept {
-    if (composed_)
-        launcher_.open_fds(device.verdict());
-}
-
-void MenuMode::Launcher::on_latch(DeviceBlock& device) noexcept {
-    if (!device.owner().launcher())
-        return;
-    if (!composed_) {
-        std::fprintf(
-            stderr,
-            "mister: main= names a launcher, but this board's scaler-out is not "
-            "one a launcher composes: no T-LAUNCHER\n"
-        );
-        return;
-    }
-    launcher_latched_ = true;
-    launcher_.latch(device);
-}
-
-std::optional<app::launcher::LauncherMain> MenuMode::Launcher::on_make_launcher_main(
-    const MainCx& cx
-) noexcept {
-    if (!launcher_latched_)
-        return std::nullopt;
-    return launcher_.make_main(cx);
-}
-
-ExitCode MenuMode::refused(const Error& e, Refusal r) {
+ExitCode MenuMode::refused(const Error& e, Refusal r) const {
     char what[256];
     (void)std::snprintf(what, sizeof what, "%s%s", r.what, r.cite);
     fatal(e, what);
@@ -203,8 +141,8 @@ StopSet MenuMode::stop_signals() const noexcept {
     return kMenuStopSignals;
 }
 
-ExitCode MenuMode::exit_status(const Ex<void>& ran) const noexcept {
-    if (mode_wires_ && mode_wires_->hd_fatal.generation().held())
+ExitCode MenuMode::exit_status(const Ex<void>& ran, FatalPath fatal) const noexcept {
+    if (fatal == FatalPath::Held)
         return ExitCode::Refused;
     return ran ? ExitCode::Done : ExitCode::Refused;
 }
@@ -317,7 +255,7 @@ void MenuMode::StderrVoice::link_stands_by(const hal::BoardProfile& board) const
     );
 }
 
-void MenuMode::storage_ready(svc::Vfs& vfs) {
+void MenuMode::storage_ready(svc::Vfs& vfs) const {
 
     svc::CardWriter card{vfs};
     if (auto d = card.ensure_dir(svc::kConfigDir); !d) {
@@ -329,7 +267,7 @@ void MenuMode::StderrVoice::kernel(os::KernelRt kernel) const {
     std::fprintf(stderr, "mister: kernel: %s\n", kernel_label(kernel));
 }
 
-Ex<void> MenuMode::before_boot(app::SessionOwner& owner) {
+Ex<void> MenuMode::before_boot(app::SessionOwner& owner) const {
     return owner.silence_stdout_for_boot();
 }
 

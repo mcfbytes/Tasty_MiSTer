@@ -26,13 +26,13 @@ constexpr std::string_view kRunningFooter = "           Cancel";
 ScriptRunPage::ScriptRunPage(ScriptRequest request) noexcept
     : request_(static_cast<ScriptRequest&&>(request)) {}
 
-void ScriptRunPage::on_enter(PageContext&) {
+void ScriptRunPage::on_enter(PageCall&) {
     TASTY_SEAT_BODY(ScriptRunPage);
     if (!runner_.start(request_))
         refusals_.add();
 }
 
-bool ScriptRunPage::walk(PageWalk& out) const {
+bool ScriptRunPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(ScriptRunPage);
     (void)out.page.title.assign(runner_.title());
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -98,7 +98,7 @@ bool ScriptRunPage::walk(PageWalk& out) const {
     return true;
 }
 
-Transition ScriptRunPage::handle(const UiEvent& ev) {
+Transition ScriptRunPage::handle(const UiEvent& ev, PageCall&) {
     TASTY_SEAT_BODY(ScriptRunPage);
     if (!ev.buttons.intersects({UiEvent::Select | UiEvent::Menu | UiEvent::Back})) {
         return Transition{};
@@ -110,7 +110,7 @@ Transition ScriptRunPage::handle(const UiEvent& ev) {
     return exit_transition();
 }
 
-Transition ScriptRunPage::on_tick(PageContext&) {
+Transition ScriptRunPage::on_tick(PageCall&) {
     TASTY_SEAT_BODY(ScriptRunPage);
     if (runner_.finished())
         return Transition{};

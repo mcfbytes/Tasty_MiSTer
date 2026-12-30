@@ -9,11 +9,14 @@
 #include <string>
 #include <string_view>
 
+#include "app/event.h"
 #include "app/play_refusal.h"
 #include "app/replay/replay_play.h"
 #include "app/replay/replay_stage.h"
 #include "app/replay/replay_wiring.h"
+#include "app/types.h"
 #include "cores/tas/movie_codec.h"
+#include "infra/error.h"
 #include "infra/tally.h"
 #include "infra/xthread/coworker.h"
 #include "infra/prelude.h"
@@ -64,6 +67,10 @@ public:
     bool take_play(const Play& p) noexcept;
     bool take_stop() noexcept;
 
+    void on(const Event::RequestRefused& a, const Event::Head& h) noexcept;
+
+    void misrouted(const Event&) noexcept { TASTY_SEAT_BODY(ReplayFeeder); }
+
     void serve() noexcept override;
 
     [[nodiscard]] Stage stage() const noexcept { return stage_; }
@@ -99,6 +106,7 @@ public:
     }
 
 private:
+    friend struct ReplayFeederTestAccess;
     [[nodiscard]] static std::unique_ptr<IReplayStage> make_stage_(IReplayStage::Step::Next next);
 
     [[nodiscard]] IReplayStage::Ctx ctx_() noexcept {

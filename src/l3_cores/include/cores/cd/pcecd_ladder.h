@@ -49,10 +49,10 @@ private:
         return sgx_seen_ ? kSgxDest : row.dest;
     }
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
-    [[nodiscard]] Ex<AssetWait> load_pce_bios(const BootAsset& row);
-    [[nodiscard]] Ex<AssetWait> finish_pce_bios_();
+    [[nodiscard]] Ex<AssetWait> load_pce_bios(ILadderHost& host, const BootAsset& row);
+    [[nodiscard]] Ex<AssetWait> finish_pce_bios_(ILadderHost& host);
 
     RowCursor row_;
     Rung rung_ = Rung::MountDisc;

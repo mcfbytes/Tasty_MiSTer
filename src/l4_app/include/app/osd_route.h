@@ -13,6 +13,8 @@
 namespace mister::app {
 
 struct OsdRoute {
+
+    static constexpr bool kCountsBindRefusals = false;
     bool bound = false;
     bool on_ocram = false;
     infra::Tally ring_lost = {};

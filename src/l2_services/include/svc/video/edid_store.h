@@ -10,6 +10,7 @@
 
 #include "hal/reg_field.h"
 #include "infra/error.h"
+#include "infra/listed_enum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -25,9 +26,12 @@ inline constexpr std::size_t kExtensionCountAt = 126;
 
 enum class ExtensionTag : std::uint8_t { Cta = 0x02 };
 
-[[nodiscard]] constexpr ExtensionTag extension_tag_of(std::byte b) noexcept {
-    return static_cast<ExtensionTag>(std::to_integer<std::uint8_t>(b));
+[[nodiscard]] constexpr std::optional<ExtensionTag> extension_tag_of(std::byte b) noexcept {
+    constexpr std::array kAll{ExtensionTag::Cta};
+    return infra::listed_enum_of(kAll, std::to_integer<std::uint8_t>(b));
 }
+
+static_assert(!extension_tag_of(std::byte{0x70}));
 
 inline constexpr std::size_t kCtaDtdOffsetAt = 2;
 inline constexpr std::size_t kCtaFirstDataBlock = 4;
@@ -43,8 +47,9 @@ struct DataBlockHeader {
         return DataBlockHeader{std::to_integer<std::uint8_t>(b)};
     }
 
-    [[nodiscard]] constexpr DataBlockTag tag() const noexcept {
-        return static_cast<DataBlockTag>(kTag.get(v));
+    [[nodiscard]] constexpr std::optional<DataBlockTag> tag() const noexcept {
+        constexpr std::array kAll{DataBlockTag::VendorSpecific, DataBlockTag::Extended};
+        return infra::listed_enum_of(kAll, kTag.get(v));
     }
 
     [[nodiscard]] constexpr std::optional<std::span<const std::byte>> payload_in(
@@ -57,6 +62,8 @@ struct DataBlockHeader {
 
     friend constexpr bool operator==(DataBlockHeader, DataBlockHeader) = default;
 };
+
+static_assert(!DataBlockHeader::of(std::byte{0x20}).tag());
 
 inline constexpr std::size_t kOuiBytes = 3;
 

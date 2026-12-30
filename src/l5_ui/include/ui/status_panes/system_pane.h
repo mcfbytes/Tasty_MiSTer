@@ -37,12 +37,14 @@ private:
     [[nodiscard]] bool do_shown(
         const StatusPaneParts& parts,
         SysItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
     [[nodiscard]] Line do_line(
         const StatusPaneParts& parts,
         SysItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
 };
 

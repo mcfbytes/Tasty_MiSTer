@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "hal/link_halves.h"
+#include "infra/wrapping.h"
 #include "svc/video/modeline_item.h"
 
 namespace mister::svc::video {
@@ -52,10 +53,16 @@ Modeline Modeline::direct_video_fix() const {
     Modeline f = *this;
     f.h.front_porch = kFbDvRbrd;
     f.h.back_porch = kFbDvLbrd;
-    f.h.active = h.active + (h.front_porch - f.h.front_porch) + (h.back_porch - f.h.back_porch);
+    f.h.active = infra::wrapping_sub(
+        h.active + h.front_porch + h.back_porch,
+        f.h.front_porch + f.h.back_porch
+    );
     f.v.front_porch = kFbDvBbrd;
     f.v.back_porch = kFbDvUbrd;
-    f.v.active = v.active + (v.front_porch - f.v.front_porch) + (v.back_porch - f.v.back_porch);
+    f.v.active = infra::wrapping_sub(
+        v.active + v.front_porch + v.back_porch,
+        f.v.front_porch + f.v.back_porch
+    );
     return f;
 }
 

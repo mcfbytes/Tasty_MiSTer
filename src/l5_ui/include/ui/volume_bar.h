@@ -21,8 +21,8 @@ struct VolumeCuts {
 
 [[nodiscard]] std::string volume_bar(VolumeCuts cuts);
 
-[[nodiscard]] std::string master_volume_bar(app::AudioPump& audio);
+[[nodiscard]] std::string master_volume_bar(const app::AudioPump& audio);
 
-[[nodiscard]] std::string volume_window_text(app::AudioPump& audio);
+[[nodiscard]] std::string volume_window_text(const app::AudioPump& audio);
 
 }

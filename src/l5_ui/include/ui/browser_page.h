@@ -48,30 +48,29 @@ class BrowserPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    BrowserPage(
-        const IBrowseSource& src,
-        BrowserSession::Request req,
-        RowCount height,
-        infra::OptRef<const os::IClock> clock
-    ) noexcept
-        : src_(src),
-          req_(static_cast<BrowserSession::Request&&>(req)),
-          height_(height),
-          clock_(clock) {}
+    BrowserPage(BrowserSession::Request req, RowCount height) noexcept
+        : req_(static_cast<BrowserSession::Request&&>(req)),
+          height_(height) {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(BrowserPage);
         return PageId::Browser;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    Transition on_tick(PageContext& ctx) override;
+    Transition on_tick(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
 
-    MenuMask mask() const override {
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    std::optional<PopupAnswer> take_answer() override;
+
+    void on_answered(const Transition& said) override;
+
+    std::optional<Transition> on_answer(const PopupAnswer& answer, PageCall& at) override;
+
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(BrowserPage);
         return MenuMask{};
     }
@@ -81,7 +80,7 @@ public:
         return session_.view().viewport().selected;
     }
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(BrowserPage);
         session_.view().select(i);
     }
@@ -102,7 +101,7 @@ public:
         return f;
     }
 
-    bool back_is_idle() const override;
+    bool back_is_idle(const PageView& at) const override;
 
     BrowserSession& session() noexcept { return session_; }
 
@@ -122,44 +121,43 @@ private:
     bool has_pickable_() const noexcept;
 
     BrowserEntry picked_(const BrowserEntry& e) const;
-    Transition select_current();
+    Transition select_current(PageCall& at);
+    [[nodiscard]] bool asked_() const noexcept;
+
+    Transition tell_(BrowseAnswer::Verb verb);
+    Transition tell_picked_(BrowserEntry entry, std::string path);
 
     bool navigate_(const UiEvent& ev);
     enum class PageDir : std::uint8_t { Forward, Back };
 
     void page_(PageDir dir);
-    Transition on_key_(const UiEvent& ev);
+    Transition on_key_(const UiEvent& ev, PageCall& at);
 
-    void reprint_(const UiEvent& ev) noexcept;
+    void reprint_(const UiEvent& ev, PageCall& at) noexcept;
 
     [[nodiscard]] std::string_view second_line_() const;
 
     void make_room_();
 
-    Transition handle_recents(const UiEvent& ev);
+    Transition handle_recents(const UiEvent& ev, PageCall& at);
 
-    Transition leave_recents_();
+    Transition leave_recents_(PageCall& at);
 
     void walk_clearing_(PageWalk& out) const;
     [[nodiscard]] std::string_view recents_title_() const noexcept;
 
-    Transition open_recents_list();
+    Transition open_recents_list(PageCall& at);
 
     [[nodiscard]] std::optional<ScrollLine> scroll_line_() const;
 
-    os::RawMonotonicClock::time_point now() const noexcept {
-        return clock_ ? clock_->now() : os::RawMonotonicClock::time_point{};
-    }
+    os::RawMonotonicClock::time_point now(const PageView& at) const noexcept;
 
     BrowserSession session_{};
-    const IBrowseSource& src_;
     BrowserSession::Request req_{};
     RowCount height_{kFullOsdRows};
-    infra::OptRef<const os::IClock> clock_;
-
-    infra::OptRef<app::recents::RecentsStore> recents_{};
-    infra::OptRef<const PageLaunches> launches_{};
     RecentsClear clear_{};
+    std::optional<BrowseAnswer> answer_{};
+    bool told_clear_ = false;
     infra::Tally refusals_{};
     OsdTree tree_ = OsdTree::Classic;
     os::RawMonotonicClock::time_point redrawn_{};
@@ -167,8 +165,6 @@ private:
     bool key_held_ = false;
     bool front_end_ = false;
     bool hide_datecode_ = false;
-
-    infra::OptRef<const MenuKnobs> knobs_{};
     std::optional<svc::CoreNames> names_{};
 };
 

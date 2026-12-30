@@ -14,8 +14,6 @@
 
 namespace mister::ui {
 
-struct PageContext;
-
 inline constexpr std::string_view kFrontEndBgTitle = "Background";
 
 [[nodiscard]] std::string_view front_end_bg_label(app::hd::FrontEndBg bg) noexcept;
@@ -28,15 +26,15 @@ class FrontEndBgRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit FrontEndBgRow(PageContext& ctx) noexcept : door_(ctx) {}
+    FrontEndBgRow() = default;
 
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
-    Transition step(CycleDir dir, const RowCx&) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
+    Transition step(CycleDir dir, const RowCx& cx) override;
 
 private:
-    FrontEndBgDoor door_;
+    FrontEndBgDoor door_{};
 };
 
 }

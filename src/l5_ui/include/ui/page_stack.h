@@ -56,9 +56,10 @@ public:
     }
 
     void push(std::unique_ptr<Page> p);
-    void pop();
-    void replace(std::unique_ptr<Page> p);
-    void clear() noexcept;
+
+    [[nodiscard]] std::unique_ptr<Page> pop();
+
+    [[nodiscard]] std::vector<std::unique_ptr<Page>> clear() noexcept;
 
     [[nodiscard]] std::unique_ptr<Page> take_top() noexcept;
 

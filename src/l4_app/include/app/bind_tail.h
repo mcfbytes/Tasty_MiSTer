@@ -6,9 +6,8 @@
 #include <string_view>
 
 #include "app/board_ops.h"
-#include "app/link_tx_channel.h"
 #include "app/mra_facts.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/session_bindings.h"
 #include "app/uart_binding.h"
 #include "app/ui_request.h"
@@ -31,20 +30,13 @@ class BindTail {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    BindTail(
-        LinkTxChannel<SeatTag::Main>& inbox,
-        OwnerTally& tally,
-        const svc::Vfs& vfs,
-        infra::OptRef<ISleeper> sleeper
-    ) noexcept
-        : inbox_(inbox),
-          tally_(tally),
-          vfs_(vfs),
+    BindTail(const svc::Vfs& vfs, infra::OptRef<ISleeper> sleeper) noexcept
+        : vfs_(vfs),
           sleeper_(sleeper) {}
 
-    [[nodiscard]] bool identity(const proto::ConfStr& conf);
-    void joy(const proto::ConfStr& conf) noexcept;
-    void facts(const MraFacts& facts) noexcept;
+    [[nodiscard]] bool identity(const proto::ConfStr& conf, OwnerIo& io);
+    void joy(const proto::ConfStr& conf, OwnerIo& io) noexcept;
+    void facts(const MraFacts& facts, OwnerIo& io) noexcept;
 
     struct UartCaps {
         bool capable = false;
@@ -54,17 +46,19 @@ public:
 
     [[nodiscard]] static bool usb_serial_present() noexcept;
 
-    UartBinding uart(std::string_view core_name, const proto::ConfStr* conf);
+    UartBinding uart(std::string_view core_name, const proto::ConfStr* conf, OwnerIo& io);
 
-    [[nodiscard]] bool rebind_uart(const UartBinding& binding, UiRequest::UartApply apply);
+    [[nodiscard]] bool rebind_uart(
+        const UartBinding& binding,
+        UiRequest::UartApply apply,
+        OwnerIo& io
+    );
 
-    [[nodiscard]] bool release_start_hold();
+    [[nodiscard]] bool release_start_hold(OwnerIo& io);
 
-    [[nodiscard]] bool front_end_pal(bool pal);
+    [[nodiscard]] bool front_end_pal(bool pal, OwnerIo& io);
 
 private:
-    LinkTxChannel<SeatTag::Main>& inbox_;
-    OwnerTally& tally_;
     const svc::Vfs& vfs_;
     infra::OptRef<ISleeper> sleeper_;
 };

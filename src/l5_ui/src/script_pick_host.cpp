@@ -5,6 +5,7 @@
 
 #include "ui/browse_source.h"
 #include "ui/browser_entry.h"
+#include "ui/page_context.h"
 #include "ui/page_launches.h"
 #include "ui/script_launch.h"
 #include "ui/core_port.h"
@@ -13,40 +14,32 @@
 
 namespace mister::ui {
 
-void ScriptPickHost::bind(Borrows b) noexcept {
-    TASTY_SEAT_BODY(ScriptPickHost);
-    b_ = b;
-}
-
-Transition ScriptPickHost::on_cancel() {
+Transition ScriptPickHost::on_cancel(PageCall&) {
     TASTY_SEAT_BODY(ScriptPickHost);
     return Transition::pop();
 }
 
-Transition ScriptPickHost::on_picked(const BrowserEntry&, std::string_view path) {
+Transition ScriptPickHost::on_picked(const BrowserEntry&, std::string_view path, PageCall& at) {
     TASTY_SEAT_BODY(ScriptPickHost);
 
-    const infra::OptRef<ScriptLaunch> script = b_.launches ? b_.launches->script
-                                                           : infra::OptRef<ScriptLaunch>{};
-    if (!script || !b_.storage || path.empty()) {
+    const infra::OptRef<ScriptLaunch> script = at.ctx.launches.script;
+    if (!script || !at.ctx.storage || path.empty()) {
         refusals_.add();
         return Transition::pop();
     }
 
-    if (b_.starts && b_.session && b_.session->fb_terminal) {
-        const proto::BindGeneration gen = b_.core ? b_.core->conf_gen() : proto::BindGeneration{};
-        b_.starts->set(gen, proto::FileRowId::file(proto::IoIndex{}), path);
+    if (at.ctx.slot_starts && at.ctx.session.fb_terminal) {
+        const proto::BindGeneration gen = at.ctx.core.conf_gen();
+        at.ctx.slot_starts->set(gen, proto::FileRowId::file(proto::IoIndex{}), path);
     }
-    const std::string argv0 = std::string(b_.storage->root_path()) + "/" + std::string(path);
-    return script->open(page_(), ScriptLaunch::Request::script(argv0), true);
+    const std::string argv0 = std::string(at.ctx.storage->root_path()) + "/" + std::string(path);
+    return script->open(page_(at.view()), ScriptLaunch::Request::script(argv0), true);
 }
 
-PageId ScriptPickHost::page_() const noexcept {
-    if (!b_.session)
-        return PageId::ScriptRun;
-    if (b_.session->console_view)
+PageId ScriptPickHost::page_(const PageView& at) const noexcept {
+    if (at.ctx.session.console_view)
         return PageId::FbTerminal;
-    if (b_.session->tree == OsdTree::Hd && b_.script_output)
+    if (at.ctx.session.tree == OsdTree::Hd)
         return PageId::HdScriptPane;
     return PageId::ScriptRun;
 }

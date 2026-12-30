@@ -16,24 +16,22 @@ class WheelForceRelay {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    WheelForceRelay(
-        svc::input::IWheelForceOut& out,
-        infra::OptRef<WheelPlayersCell> players
-    ) noexcept
-        : out_(out),
-          cell_(players) {}
+    explicit WheelForceRelay(infra::OptRef<WheelPlayersCell> players) noexcept : cell_(players) {}
 
     WheelForceRelay(const WheelForceRelay&) = delete;
     WheelForceRelay& operator=(const WheelForceRelay&) = delete;
 
-    void refresh(svc::input::WheelForce strength) noexcept;
+    void refresh(svc::input::WheelForce strength, svc::input::IWheelForceOut& out) noexcept;
 
-    void on(const proto::LinkEvent::PolledFrame& w, svc::input::WheelForce strength) noexcept;
+    void on(
+        const proto::LinkEvent::PolledFrame& w,
+        svc::input::WheelForce strength,
+        svc::input::IWheelForceOut& out
+    ) noexcept;
 
-    void on_core_gone(svc::input::WheelForce strength) noexcept;
+    void on_core_gone(svc::input::WheelForce strength, svc::input::IWheelForceOut& out) noexcept;
 
 private:
-    svc::input::IWheelForceOut& out_;
     infra::OptRef<WheelPlayersCell> cell_;
     svc::PlayerMask players_{};
 };

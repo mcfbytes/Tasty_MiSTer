@@ -5,6 +5,7 @@
 #include <span>
 
 #include "ui/osd_renderer.h"
+#include "ui/page_context.h"
 
 namespace mister::ui {
 
@@ -23,11 +24,11 @@ PageFacts IndicatorPage::facts() const {
     return f;
 }
 
-IndicatorBadge IndicatorPage::badge_() const noexcept {
+IndicatorBadge IndicatorPage::badge_(const PageView& at) const noexcept {
     IndicatorBadge::Lines lines{};
     std::size_t n = 0;
     for (proto::OsdRow row{}; n < lines.size(); row += proto::kOneOsdRow) {
-        const infra::OptRef<const IndicatorCanvas> line = board_.line(row);
+        const infra::OptRef<const IndicatorCanvas> line = at.ctx.indicators->line(row);
         if (!line)
             break;
         lines[n++] = *line;
@@ -35,9 +36,9 @@ IndicatorBadge IndicatorPage::badge_() const noexcept {
     return IndicatorBadge{std::span<const IndicatorCanvas>{lines}.first(n)};
 }
 
-std::optional<proto::InfoWindow> IndicatorPage::info_window() const {
+std::optional<proto::InfoWindow> IndicatorPage::info_window(const PageView& at) const {
     TASTY_SEAT_BODY(IndicatorPage);
-    const IndicatorBadge badge = badge_();
+    const IndicatorBadge badge = badge_(at);
     if (badge.height() == proto::OsdRowCount{})
         return std::nullopt;
     return proto::InfoWindow{
@@ -48,16 +49,21 @@ std::optional<proto::InfoWindow> IndicatorPage::info_window() const {
     };
 }
 
-void IndicatorPage::render(OsdRenderer& out) const {
+app::InfoAnchor IndicatorPage::info_anchor(const PageView& at) const {
     TASTY_SEAT_BODY(IndicatorPage);
-    const IndicatorBadge badge = badge_();
+    return at.ctx.indicators->anchor();
+}
+
+void IndicatorPage::render(OsdRenderer& out, const PageView& at) const {
+    TASTY_SEAT_BODY(IndicatorPage);
+    const IndicatorBadge badge = badge_(at);
     for (proto::OsdRow row{}; badge.height().covers(row); row += proto::kOneOsdRow) {
         out.columns(row, badge.row(row));
     }
 }
 
-std::unique_ptr<Page> make_indicator_page(const IndicatorBoard& board) {
-    return std::make_unique<IndicatorPage>(board);
+std::unique_ptr<Page> make_indicator_page() {
+    return std::make_unique<IndicatorPage>();
 }
 
 }

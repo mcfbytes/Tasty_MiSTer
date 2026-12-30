@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,54 +13,55 @@
 #include "cores/load_choice.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 
 namespace mister::ui {
 
 struct HdPlanInputs;
 struct PageContext;
 
-class HdChoiceListPlan final : public IHdPlan {
+struct HdChoiceListState final : public HdPlanState {
+    TASTY_SEAT_RESIDENT(Ui);
+
+    HdChoiceListState();
+    HdChoiceListState(const HdChoiceListState&) = delete;
+    HdChoiceListState& operator=(const HdChoiceListState&) = delete;
+
+    class ChoiceRow final : public IStateRow<HdChoiceListState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        explicit ChoiceRow(cores::LoadChoice choice) noexcept : choice_(choice) {}
+
+        app::hd::PageDescription::Row describe(
+            const HdChoiceListState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdChoiceListState&, const RowCx& cx) override;
+
+    private:
+        cores::LoadChoice choice_;
+    };
+
+    Transition pick_(cores::LoadChoice choice, PageCall& at);
+
+    app::LoadChoiceAsk ask_{};
+    std::string title_;
+    infra::Tally refusals_{};
+};
+
+class HdChoiceListPlan final : public HdRowPlan<HdChoiceListState> {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
     explicit HdChoiceListPlan(const HdPlanInputs& in);
     HdChoiceListPlan(const HdChoiceListPlan&) = delete;
     HdChoiceListPlan& operator=(const HdChoiceListPlan&) = delete;
-
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
     infra::Tally refusals() const noexcept override;
-
-private:
-    class ChoiceRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        ChoiceRow(HdChoiceListPlan& plan, cores::LoadChoice choice, std::string_view label) noexcept
-            : plan_(plan),
-              choice_(choice),
-              label_(label) {}
-
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdChoiceListPlan& plan_;
-        cores::LoadChoice choice_;
-        std::string_view label_;
-    };
-
-    Transition pick_(cores::LoadChoice choice);
-
-    PageContext& ctx_;
-
-    app::LoadChoiceAsk ask_{};
-    std::string title_;
-    std::vector<ChoiceRow> rows_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
-    infra::Tally refusals_{};
 };
 
 }

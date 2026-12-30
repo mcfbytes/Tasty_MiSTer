@@ -33,8 +33,8 @@ private:
         Done = LadderPc::kDone,
     };
 
-    [[nodiscard]] Ex<bool> on_step() override;
-    [[nodiscard]] bool walk_answered_();
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
+    [[nodiscard]] bool walk_answered_(ILadderHost& host);
 
     Rung rung_ = Rung::Unload;
     proto::ActKey walk_gen_{};

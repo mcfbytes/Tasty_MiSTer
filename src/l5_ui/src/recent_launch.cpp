@@ -47,28 +47,17 @@ std::optional<app::Mgl> document_of(const app::recents::RecentGames::Record& r) 
 }
 
 RecentLaunch::RecentLaunch(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      running_core_(app::recents::recent_core_name(in.now_playing.core_image())),
+    : running_core_(app::recents::recent_core_name(in.at.menu.now_playing.core_image())),
       env_(HdPage0Walk::page0_of(in.env)),
       front_end_(in.front_end) {
     TASTY_SEAT_BODY(RecentLaunch);
     if (front_end_)
         return;
-    if (!page0_.run(in.items, in.env, true, in.verbs)) {
+    if (!page0_.run(in.at.menu.items, in.env, true, PlaceFacts{}, in.at)) {
         refusals_.add();
         return;
     }
-    picks_.emplace(
-        env_,
-        SlotPickHost::Borrows{
-            .asks = ctx_.ui_requests,
-            .browser = ctx_.launches.browser,
-            .recents = ctx_.recents,
-            .names = ctx_.names,
-            .info = ctx_.info,
-            .files = infra::OptRef<const svc::Vfs>{ctx_.files}
-        }
-    );
+    picks_.emplace(env_, in.at.ctx.files);
 }
 
 bool RecentLaunch::asks_first(const app::recents::RecentGames::Record& r) const {
@@ -88,16 +77,18 @@ infra::OptRef<const OptionItem> RecentLaunch::slot_for_(
     return page0_.slot_row(r.row);
 }
 
-Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
+Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r, PageCall& at) {
     TASTY_SEAT_BODY(RecentLaunch);
 
     if (r.load == app::XmlKind::Mra) {
-        if (ctx_.settings && !ctx_.settings->edits_sent_first()) {
+        if (at.ctx.settings && !at.ctx.settings->edits_sent_first()) {
             refusals_.add();
             return Transition{};
         }
-        if (!ctx_.route
-            || !ctx_.route->on(app::CmdVerb::LoadCore{r.core_image, app::CmdVerb::RbfOrMra::Mra})) {
+        if (!at.ctx.route
+            || !at.ctx.route->on(
+                app::CmdVerb::LoadCore{r.core_image, app::CmdVerb::RbfOrMra::Mra}
+            )) {
             refusals_.add();
             return Transition{};
         }
@@ -105,40 +96,46 @@ Transition RecentLaunch::launch(const app::recents::RecentGames::Record& r) {
     }
 
     if (const infra::OptRef<const OptionItem> slot = slot_for_(r); slot && picks_) {
-        return picks_->pick(*slot, r.path);
+        return picks_->pick(*slot, r.path, at);
     }
 
     const std::optional<app::Mgl> doc = document_of(r);
     if (!doc)
         return Transition::close_all();
-    if (ctx_.settings && !ctx_.settings->edits_sent_first()) {
+    if (at.ctx.settings && !at.ctx.settings->edits_sent_first()) {
         refusals_.add();
         return Transition{};
     }
-    if (!ctx_.route || !ctx_.route->on(*doc)) {
+    if (!at.ctx.route || !at.ctx.route->on(*doc)) {
         refusals_.add();
         return Transition{};
     }
     return Transition::close_all();
 }
 
-Transition RecentLaunch::ask(
-    IConfirmHost& host,
-    std::string_view title,
-    std::span<const std::string_view> body
-) {
+std::optional<Transition> RecentLaunch::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(RecentLaunch);
-    if (!ctx_.launches.confirm) {
+    return picks_ ? picks_->answer(answer, at) : std::nullopt;
+}
+
+AskId RecentLaunch::mint(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(RecentLaunch);
+    return at.ctx.launches.confirm ? at.ctx.launches.confirm->mint() : AskId{};
+}
+
+Transition RecentLaunch::ask(AskId id, std::string_view title, ConfirmLines body, PageCall& at) {
+    TASTY_SEAT_BODY(RecentLaunch);
+    if (!at.ctx.launches.confirm) {
         refusals_.add();
         return Transition{};
     }
     ConfirmPage::Spec spec{};
     spec.title = title;
-    spec.body = body;
+    spec.body = std::move(body);
     spec.choices = kYesNo;
-    spec.host = infra::OptRef<IConfirmHost>{host};
+    spec.ask = id;
     spec.initial = row_of(YesNo::No);
-    return ctx_.launches.confirm->open(PageId::Confirm, spec);
+    return at.ctx.launches.confirm->open(PageId::Confirm, spec);
 }
 
 infra::Tally RecentLaunch::refusals() const noexcept {

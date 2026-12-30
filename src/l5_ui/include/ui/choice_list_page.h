@@ -15,7 +15,7 @@ class ChoiceListPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit ChoiceListPage(PageContext& ctx);
+    explicit ChoiceListPage(PageCall& at);
     ChoiceListPage(const ChoiceListPage&) = delete;
     ChoiceListPage& operator=(const ChoiceListPage&) = delete;
 
@@ -26,12 +26,12 @@ public:
         return PageId::ChoiceList;
     }
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    MenuMask mask() const override;
+    MenuMask mask(const PageView& at) const override;
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(ChoiceListPage);
         sel_ = i;
     }
@@ -50,9 +50,7 @@ private:
     [[nodiscard]] RowCount choices_() const noexcept;
     [[nodiscard]] RowIndex cancel_row_() const noexcept;
 
-    void pick_(RowIndex row);
-
-    PageContext& ctx_;
+    void pick_(RowIndex row, PageCall& at);
     app::LoadChoiceAsk ask_{};
     RowIndex sel_{};
     infra::Tally refusals_{};

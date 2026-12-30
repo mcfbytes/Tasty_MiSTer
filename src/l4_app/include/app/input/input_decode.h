@@ -36,6 +36,7 @@
 #include "app/input/joy_menu_chords.h"
 #include "app/input/key_focus.h"
 #include "app/input/menu_claim.h"
+#include "app/input/menu_edges.h"
 #include "app/input/key_router.h"
 #include "app/input/ps2_egress.h"
 #include "app/input/rumble_players_cell.h"
@@ -74,6 +75,8 @@
 #include "proto/link_event.h"
 #include "proto/ps2_keyboard.h"
 #include "proto/ps2_mouse.h"
+#include "proto/status_cell.h"
+#include "proto/status_word.h"
 #include "infra/xthread/wake_flag.h"
 #include "hal/thread_map.h"
 #include "hal/types.h"
@@ -152,12 +155,16 @@ public:
         infra::OptRef<HostLedWatch> led_;
     };
 
+    struct Launcher {
+        const LauncherStateCell& cell;
+        LauncherKeyBridge& keys;
+    };
+
     struct Wiring {
         xthread::DiagLog& diag;
         LinkTxChannel<SeatTag::Input>& inbox;
         xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>& rt_kick;
-        infra::OptRef<const LauncherStateCell> cell{};
-        infra::OptRef<LauncherKeyBridge> keys{};
+        std::optional<Launcher> launcher{};
         MenuKeyInbox& menu_keys;
 
         xthread::WakeFlag& ctrl;
@@ -194,11 +201,13 @@ public:
         infra::OptRef<WheelPlayersCell> wheel_players{};
 
         infra::OptRef<const OptionCell> options{};
+
+        infra::OptRef<const proto::StatusCell> status{};
     };
 
     InputDecode(
         Fds fds,
-        svc::input::InputService& svc,
+        svc::input::InputService svc,
         DeviceTableLoans& tables,
         const os::IClock& clock,
         Wiring w
@@ -247,7 +256,7 @@ public:
 
     int epoll_fd() const noexcept { return epoll_.fd(); }
 
-    infra::Tally joy_ui_keys() const noexcept { return joy_ui_keys_; }
+    infra::Tally joy_ui_keys() const noexcept { return menu_edges_.joy_edges(); }
 
     proto::Ps2Keyboard& keyboard() noexcept { return kbd_; }
 
@@ -259,9 +268,9 @@ public:
 
     [[nodiscard]] bool sink_bound() const noexcept { return sink_.has_value(); }
 
-    bool push_joy_menu_edge(const RawKeyEdge& e);
-
 private:
+    friend struct InputDecodeTestAccess;
+
     enum class Reseat : std::uint8_t { Skip, Bridge };
 
     struct ReadyFd {
@@ -278,7 +287,9 @@ private:
 
     void rebuild_registrations(Reseat bridge);
 
-    [[nodiscard]] EngineRoute route_engines_(svc::input::InputDevice& d) noexcept;
+    [[nodiscard]] std::optional<svc::DeviceSlot> slot_on_(int fd) const noexcept;
+
+    [[nodiscard]] EngineRoute route_engines_(svc::DeviceSlot slot) noexcept;
 
     [[nodiscard]] ModeKeyGate mode_key_gate_() const noexcept;
 
@@ -299,7 +310,8 @@ private:
     ReadyFd drain_ready_fd(os::EpollSet::Event e);
 
     ReadyFd evict_(os::EpollSet::Event e) noexcept;
-    bool push_ui_edge(const RawKeyEdge& e);
+
+    bool publish_pads_(bool reported);
     void flush_mouse_();
 
     void bind_core_facts_() noexcept;
@@ -325,8 +337,6 @@ private:
     void take_rules_() noexcept;
     void take_players_reset_() noexcept;
 
-    friend class KeyRouter;
-
     xthread::WakeFlag& ctrl_;
     InputGatesCell& gates_cell_;
     const KeyFocusCell& key_focus_;
@@ -335,9 +345,8 @@ private:
     xthread::Counter& activity_;
     RumblePlayersCell& rumble_players_;
     KeyFocusCell::Reader focus_reader_{};
-    svc::input::InputService& svc_;
+    svc::input::InputService svc_;
     DeviceTableLoans::Worker tables_rx_;
-    xthread::DiagLog& diag_;
     LinkTxChannel<SeatTag::Input>& inbox_;
 
     xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>& rt_kick_;
@@ -348,7 +357,7 @@ private:
 
     KeyFocus focus_ = KeyFocus::Core;
     InputDecodeTally tally_{};
-    MenuClaim menu_claim_;
+    MenuClaim menu_claim_{};
     RumbleRelay rumble_;
     RumbleTest rumble_test_{};
     WheelForceRelay wheel_forces_;
@@ -368,15 +377,14 @@ private:
     std::array<std::unique_ptr<cores::IInputSink>, infra::ordinal(cores::InputSinkId::kCount)>
         sinks_{};
     infra::OptRef<cores::IInputSink> sink_{};
-    infra::OptRef<const LauncherStateCell> launcher_cell_;
-    infra::OptRef<LauncherKeyBridge> launcher_keys_;
-    JoyMenuChords chords_;
+    std::optional<Launcher> launcher_;
+    JoyMenuChords chords_{};
 
     proto::Ps2Keyboard kbd_{};
 
     KeyRouter key_router_;
 
-    MenuKeyInbox& menu_keys_;
+    MenuEdges menu_edges_;
 
     infra::OptRef<HostLedWatch> led_;
     bool bridging_ = false;
@@ -384,7 +392,6 @@ private:
 
     MouseDivider mouse_divider_;
     infra::OptRef<LwPadEndpoint> pads_;
-    PadEgress pad_egress_;
 
     Autofire autofire_;
     DialEmitter dials_;
@@ -404,7 +411,6 @@ private:
     Ps2Egress egress_;
 
     DeviceInputStates devices_{};
-    infra::Tally joy_ui_keys_{};
     infra::Tally link_event_misrouted_{};
 
     InputEpoll epoll_;
@@ -430,6 +436,11 @@ private:
     infra::OptRef<const OptionCell> option_cell_;
     OptionCell::Reader option_reader_{};
     OptionTable option_scratch_{};
+
+    infra::OptRef<const svc::input::IStickRouting> stick_routing_{};
+    infra::OptRef<const proto::StatusCell> status_cell_;
+    proto::StatusCell::Reader status_reader_{};
+    proto::StatusWord status_{};
 
     bool muted_ = false;
 

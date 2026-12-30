@@ -23,6 +23,7 @@
 #include "svc/durable_write.h"
 #include "svc/file.h"
 #include "svc/file_facts.h"
+#include "svc/image_opener.h"
 #include "svc/move_names.h"
 #include "svc/rename_files.h"
 #include "svc/scan_filter.h"
@@ -63,6 +64,9 @@ public:
 
     bool dir_exists(std::string_view path) const noexcept;
     bool file_exists(std::string_view path) const noexcept;
+
+    enum class Presence : std::uint8_t { Absent, Present };
+    [[nodiscard]] Ex<Presence> presence(std::string_view path) const;
 
     bool content_dir_exists(std::string_view path) const noexcept;
     bool content_file_exists(std::string_view path) const noexcept;
@@ -112,11 +116,11 @@ private:
     const Vfs& card_;
 };
 
-class Vfs {
+class Vfs : public IImageOpener {
     TASTY_SEAT_EXEMPT(const_shared);
 
 public:
-    ~Vfs();
+    ~Vfs() override;
     Vfs(Vfs&&) noexcept;
     Vfs& operator=(Vfs&&) = delete;
     Vfs(const Vfs&) = delete;
@@ -144,6 +148,8 @@ public:
     [[nodiscard]] std::optional<std::string> find_in(const Leaf& leaf) const;
 
     Ex<std::unique_ptr<IFile>> open(std::string_view path, OpenMode mode) const;
+
+    [[nodiscard]] Ex<std::unique_ptr<IFile>> open_read(std::string_view path) const override;
 
     Ex<std::vector<DirEntry>> scan(std::string_view dir, const ScanFilter& f) const;
 

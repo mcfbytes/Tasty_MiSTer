@@ -91,7 +91,7 @@ LoadWalk::Pass LoadWalk::step(Host& h) {
 }
 
 bool LoadWalk::status_bit0_(Host& h, bool asserted) {
-    return h.rung.inbox.push(
+    return h.owner.io().inbox.push(
         proto::LinkOp::WriteStatus{
             .field = proto::kResetField,
             .value = proto::FieldValue::flag(asserted)
@@ -211,7 +211,8 @@ LoadWalk::Pass LoadWalk::window_(Host& h, const cores::TransferRow& r) {
 }
 
 LoadWalk::Pass LoadWalk::rung_(Host& h) {
-    const LoadLadder::Pass pass = ladder_->step(h.rung);
+    LoadLadder::Host rung = LoadLadder::Host::over(h.owner, h.level);
+    const LoadLadder::Pass pass = ladder_->step(rung);
     if (pass == LoadLadder::Pass::Stepped || pass == LoadLadder::Pass::Waiting) {
         return pass;
     }
@@ -250,7 +251,7 @@ LoadWalk::Pass LoadWalk::payload_(Host& h, const cores::TransferRow& r) {
     auto p = cores::PayloadPieces::of_bytes(
         std::move(raw),
         {},
-        {.dest = r.index, .chunk = window, .act = echo_wait_.mint(h.owner)}
+        {.dest = r.index, .chunk = window, .progress = true, .act = echo_wait_.mint(h.owner)}
     );
     if (!p)
         return fail_(h);
@@ -284,13 +285,13 @@ LoadWalk::Pass LoadWalk::send_(
     std::span<const std::uint8_t> bytes,
     const cores::PostNotify& notify
 ) {
-    if (h.rung.inbox.ring().size() >= proto::kLinkTxCapacity)
+    if (h.owner.io().inbox.ring().size() >= proto::kLinkTxCapacity)
         return Pass::Waiting;
     auto id = h.owner.intern_bytes(bytes, {}, hal::FabricAddr{});
     if (!id)
         return id.error().code == Errc::would_block ? Pass::Waiting : fail_(h);
     const proto::ActKey16 act = echo_wait_.mint(h.owner);
-    if (!h.rung.inbox.push(
+    if (!h.owner.io().inbox.push(
             proto::LinkOp::StagePayload{
                 .payload = *id,
                 .dest = proto::WideIoIndex{cores::PostNotify::kIndex},
@@ -316,7 +317,7 @@ LoadWalk::Pass LoadWalk::skip_(const cores::TransferRow& r) {
 }
 
 LoadWalk::Pass LoadWalk::echo_(Host& h) {
-    switch (echo_wait_.poll(h.rung.level, h.now)) {
+    switch (echo_wait_.poll(h.level, h.now)) {
         case EchoWait::Answer::Waiting:
             return Pass::Waiting;
         case EchoWait::Answer::Answered:
@@ -342,7 +343,7 @@ LoadWalk::Pass LoadWalk::save_(Host& h) {
     if (!id)
         return Pass::Waiting;
     const proto::ActKey g = h.owner.next_act();
-    if (!h.rung.inbox.push(
+    if (!h.owner.io().inbox.push(
             proto::LinkOp::AttachSave{.slot = proto::SlotIndex{0}, .path = *id, .act = g}
         )) {
         return Pass::Waiting;
@@ -358,7 +359,7 @@ LoadWalk::Pass LoadWalk::save_wait_(Host& h) {
         auto id = h.owner.intern_path(plan_.frame.save, e.size_bytes);
         if (!id)
             return Pass::Waiting;
-        if (!h.rung.inbox.push(
+        if (!h.owner.io().inbox.push(
                 proto::LinkOp::BindSlot{
                     .slot = proto::SlotIndex{0},
                     .bind = proto::LinkOp::SlotBind::Mount,
@@ -394,7 +395,7 @@ LoadWalk::Pass LoadWalk::fail_(Host& h) {
     failed_ = true;
     ladder_.reset();
     pieces_.reset();
-    if (plan_.frame.hold_reset) {
+    if (plan_.frame.hold_reset && !plan_.frame.refused) {
         pc_ = Pc::Release;
         return release_(h);
     }
@@ -402,11 +403,11 @@ LoadWalk::Pass LoadWalk::fail_(Host& h) {
     return Pass::Failed;
 }
 
-Rung::Pass LoadWalk::step(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass LoadWalk::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(LoadWalk);
     Host h{
-        .rung = LoadLadder::Host{edges.inbox, edges.level, edges.events, edges.lane},
         .owner = owner,
+        .level = edges.level,
         .map = edges.window_map,
         .aperture = edges.aperture,
         .vfs = edges.vfs,

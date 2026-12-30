@@ -48,7 +48,7 @@ public:
     };
 
     explicit LwStageEndpoint(const Wiring& w) noexcept
-        : GrantEndpoint<StageGrant, StageRoute, seat_owner::Main>(w.grant, w.lease),
+        : GrantEndpoint<StageGrant, StageRoute, seat_owner::Main>(w.grant, w.lease, w.route),
           w_(w) {}
 
     [[nodiscard]] Ex<void> post(
@@ -65,7 +65,6 @@ public:
 
 private:
     using Base = GrantEndpoint<StageGrant, StageRoute, seat_owner::Main>;
-    void publish_hook_(const StageRoute& r) noexcept override;
     void prepare_hook_(const StageGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const StageGrant& g) noexcept override;
 

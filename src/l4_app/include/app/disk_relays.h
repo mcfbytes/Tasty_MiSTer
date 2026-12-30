@@ -13,6 +13,7 @@
 #include "app/disk_words.h"
 #include "cores/disk_port.h"
 #include "cores/disk_servant.h"
+#include "hal/spi_transport.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -67,6 +68,13 @@ public:
     [[nodiscard]] bool settle_attach(DiskAttachSeq order) noexcept;
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
+
+    [[nodiscard]] bool order_leaving() noexcept;
+    [[nodiscard]] bool leaving_owed() const noexcept;
+
+    [[nodiscard]] bool image_waits() const noexcept;
+    void play_image(hal::ISpiTransport& port) noexcept;
+    void restart_image() noexcept;
 
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;

@@ -31,6 +31,7 @@
 #include "infra/json_out.h"
 #include "hal/ocram_row_arg.h"
 #include "hal/types.h"
+#include "infra/wrapping.h"
 #include "infra/xthread/pause_gen.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
@@ -570,6 +571,11 @@ struct MemSizeCookie {
         return (v & hal::SdramCfg::kCookiePresent) != 0;
     }
 
+    [[nodiscard]] constexpr hal::SdramCfg size_code() const noexcept {
+        constexpr std::uint16_t kSizeCode = 0x3;
+        return hal::SdramCfg{static_cast<std::uint16_t>(v & kSizeCode)};
+    }
+
     friend constexpr bool operator==(MemSizeCookie, MemSizeCookie) = default;
 };
 
@@ -851,7 +857,9 @@ struct JoyMask {
         return JoyMask{v ^ other.v};
     }
 
-    [[nodiscard]] constexpr JoyMask lowest() const noexcept { return JoyMask{v & (~v + 1u)}; }
+    [[nodiscard]] constexpr JoyMask lowest() const noexcept {
+        return JoyMask{v & infra::wrapping_neg(v)};
+    }
 
     [[nodiscard]] constexpr hal::LinkHalves halves() const noexcept {
         return hal::LinkHalves::of(v);

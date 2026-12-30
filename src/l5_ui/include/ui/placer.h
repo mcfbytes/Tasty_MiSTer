@@ -20,6 +20,7 @@ namespace mister::ui {
 
 class OptionItem;
 class OptionsModel;
+struct PageCall;
 
 class Placer final {
     TASTY_SEAT_RESIDENT(Ui);
@@ -29,7 +30,8 @@ public:
         const OptionsModel& walk,
         std::span<const cores::FileSlot> slots,
         const CoreVerbs& verbs,
-        PlaceFacts facts
+        PlaceFacts facts,
+        PageCall& at
     );
 
     [[nodiscard]] Placement of(const OptionItem& item) const;
@@ -38,7 +40,10 @@ public:
 
     std::span<const OptionItem* const> slots() const noexcept { return slots_; }
 
-    [[nodiscard]] static std::optional<proto::ResetEdge> pulse_of(const OptionItem& item);
+    [[nodiscard]] static std::optional<proto::ResetEdge> pulse_of(
+        const OptionItem& item,
+        PageCall& at
+    );
 
 private:
     struct Placed {
@@ -49,10 +54,11 @@ private:
     [[nodiscard]] Placement classify_(
         const OptionItem& item,
         const CoreVerbs& verbs,
-        PlaceFacts facts
+        PlaceFacts facts,
+        PageCall& at
     ) const;
 
-    [[nodiscard]] bool resets_the_game_(const OptionItem& item) const;
+    [[nodiscard]] bool resets_the_game_(const OptionItem& item, PageCall& at) const;
 
     GameSlot game_;
     std::vector<Placed> placed_;

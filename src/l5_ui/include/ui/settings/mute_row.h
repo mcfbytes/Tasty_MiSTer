@@ -6,24 +6,17 @@
 #include "ui/row.h"
 #include "ui/types.h"
 
-namespace mister::app {
-class AudioPump;
-}
-
 namespace mister::ui {
 
 class MuteRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit MuteRow(app::AudioPump& audio) noexcept : audio_(audio) {}
+    MuteRow() = default;
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
-    Transition step(CycleDir dir, const RowCx&) override;
-
-private:
-    app::AudioPump& audio_;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
+    Transition step(CycleDir dir, const RowCx& cx) override;
 };
 
 }

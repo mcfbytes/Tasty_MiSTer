@@ -3,34 +3,32 @@
 
 #include "app/input/capture_frame.h"
 #include "ui/controller_port.h"
+#include "ui/page_call.h"
+#include "ui/page_context.h"
 
 namespace mister::ui {
 
 using app::input::ChordHold;
 
-ChordRun::~ChordRun() {
-    disarm();
-}
-
-bool ChordRun::arm() noexcept {
+bool ChordRun::arm(PageCall& at) noexcept {
     side_ = app::input::CapturedChord{};
     device_ = svc::KeyHash{};
     touched_ = svc::KeyHash{};
     since_.reset();
-    token_ = port_ ? port_->record_chord() : std::nullopt;
+    token_ = at.ctx.controllers ? at.ctx.controllers->record_chord() : std::nullopt;
     return token_.has_value();
 }
 
-void ChordRun::disarm() noexcept {
-    if (token_ && port_)
-        port_->disarm();
+void ChordRun::disarm(PageCall& at) noexcept {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
 }
 
-void ChordRun::poll(os::RawMonotonicClock::time_point now) noexcept {
-    if (!token_ || !port_)
+void ChordRun::poll(os::RawMonotonicClock::time_point now, PageCall& at) noexcept {
+    if (!token_ || !at.ctx.controllers)
         return;
-    const std::optional<app::input::CaptureFrame>& f = port_->frame();
+    const std::optional<app::input::CaptureFrame>& f = at.ctx.controllers->frame();
     if (!f || f->token != *token_ || !f->chord)
         return;
     side_ = *f->chord;

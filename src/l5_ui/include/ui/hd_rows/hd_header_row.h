@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "app/hd/page_description.h"
@@ -15,11 +16,11 @@ class HdHeaderRow final : public IRow {
 public:
     explicit HdHeaderRow(std::string_view label) noexcept : label_(label) {}
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
 
 private:
-    std::string_view label_;
+    std::string label_;
 };
 
 }

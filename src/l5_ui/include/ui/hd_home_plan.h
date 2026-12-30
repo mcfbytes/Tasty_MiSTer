@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,10 +13,9 @@
 #include "infra/tally.h"
 #include "ui/cores_entry.h"
 #include "ui/footnote.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/recent_row.h"
-#include "ui/hd_rows/hd_gated_row.h"
-#include "ui/hd_rows/hd_notice_key_row.h"
 #include "ui/hd_rows/hd_push_row.h"
 #include "ui/hd_rows/hd_separator_row.h"
 #include "svc/types.h"
@@ -27,19 +25,65 @@ namespace mister::ui {
 struct HdPlanInputs;
 struct PageContext;
 
-class HdHomePlan final : public IHdPlan {
+struct HdHomeState final {
+    TASTY_SEAT_RESIDENT(Ui);
+
+    explicit HdHomeState(const HdPlanInputs& in);
+    HdHomeState(const HdHomeState&) = delete;
+    HdHomeState& operator=(const HdHomeState&) = delete;
+
+    class BrowseRow final : public IStateRow<HdHomeState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        app::hd::PageDescription::Row describe(
+            const HdHomeState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdHomeState&, const RowCx& cx) override;
+    };
+
+    class SetupRow final : public IStateRow<HdHomeState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        bool shown(const HdHomeState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdHomeState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdHomeState&, const RowCx& cx) override;
+    };
+
+    struct NewController {
+        svc::KeyHash key{};
+        std::string name;
+    };
+
+    void scan_roster_(PageCall& at);
+    CoresEntry cores_;
+    std::optional<NewController> fresh_{};
+    infra::Tally refusals_{};
+
+    RecentLaunch launch_;
+    bool has_any_ = false;
+    enum class Gate : std::uint8_t { HasAny };
+
+    [[nodiscard]] bool open(Gate) const noexcept { return has_any_; }
+};
+
+class HdHomePlan final : public HdRowPlan<HdHomeState> {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
     explicit HdHomePlan(const HdPlanInputs& in);
     HdHomePlan(const HdHomePlan&) = delete;
     HdHomePlan& operator=(const HdHomePlan&) = delete;
-
     PageId id() const override;
 
     PageFacts facts() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
     RowCount pinned() const noexcept override;
     bool remembers_focus() const noexcept override;
 
@@ -49,64 +93,10 @@ public:
     }
 
     infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 
-    Footnote footnote(const IRow& focused) const override;
-
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
-    void on_focus_moved() override;
-
-private:
-    class BrowseRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        explicit BrowseRow(HdHomePlan& plan) noexcept : plan_(plan) {}
-
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdHomePlan& plan_;
-    };
-
-    class SetupRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        explicit SetupRow(HdHomePlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdHomePlan& plan_;
-    };
-
-    struct NewController {
-        svc::KeyHash key{};
-        std::string name;
-    };
-
-    void scan_roster_();
-
-    PageContext& ctx_;
-    CoresEntry cores_;
-    std::optional<NewController> fresh_{};
-    infra::Tally refusals_{};
-
-    RecentLaunch launch_;
-    std::vector<RecentRow> played_;
-    bool has_any_ = false;
-    BrowseRow browse_{*this};
-    HdPushRow pair_;
-    HdPushRow all_row_;
-    HdGatedRow all_gate_{all_row_, has_any_};
-    HdSeparatorRow separator_;
-    HdPushRow settings_;
-    SetupRow setup_{*this};
-    std::vector<HdNoticeKeyRow> keyed_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+    void refresh(PageCall& at) override;
+    void on_focus_moved(PageCall& at) override;
 };
 
 }

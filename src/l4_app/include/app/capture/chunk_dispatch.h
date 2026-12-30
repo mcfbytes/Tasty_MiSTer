@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
+#include <span>
 #include <utility>
 
 #include "app/capture/chunk_slot.h"
@@ -9,12 +11,12 @@
 namespace mister::app::capture {
 
 template <class S>
-concept ChunkSink = requires(S& s, const ChunkSlot& m) {
-    s.on(std::declval<const ChunkSlot::Open&>(), m.head);
-    s.on(std::declval<const ChunkSlot::Data&>(), m.head);
-    s.on(std::declval<const ChunkSlot::Close&>(), m.head);
-    s.on(std::declval<const ChunkSlot::Refuse&>(), m.head);
-    s.misrouted(m);
+concept ChunkSink = requires(S& s, const ChunkSlot& m, std::span<const std::byte> stripe) {
+    s.on(std::declval<const ChunkSlot::Open&>(), m.head, stripe);
+    s.on(std::declval<const ChunkSlot::Data&>(), m.head, stripe);
+    s.on(std::declval<const ChunkSlot::Close&>(), m.head, stripe);
+    s.on(std::declval<const ChunkSlot::Refuse&>(), m.head, stripe);
+    s.misrouted(m, stripe);
 };
 
 using ChunkRoutes = infra::AllRouted;

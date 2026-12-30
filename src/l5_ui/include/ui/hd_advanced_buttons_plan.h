@@ -31,17 +31,17 @@ public:
         return PageId::AdvancedMapButtons;
     }
 
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    void refresh(PageCall& at) override;
 
 protected:
-    bool row_shown(RowIndex at) const override;
-    app::hd::PageDescription::Row row_describe(RowIndex at) const override;
-    Transition row_select(RowIndex at) override;
-    Transition row_step(RowIndex at, CycleDir dir) override;
+    bool row_shown(RowIndex row, const PageView& at) const override;
+    app::hd::PageDescription::Row row_describe(RowIndex row, const PageView& at) const override;
+    Transition row_select(RowIndex row, PageCall& at) override;
+    Transition row_step(RowIndex row, CycleDir dir, PageCall& at) override;
     std::string_view row_help(RowIndex at) const override;
 
 private:
-    void reload_();
+    void reload_(PageCall& at);
 
     [[nodiscard]] infra::OptRef<const JoyMapPrompt> prompt_(RowIndex at) const noexcept;
     [[nodiscard]] bool pressed_(RowIndex at) const;

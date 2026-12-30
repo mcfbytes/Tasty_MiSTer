@@ -63,8 +63,8 @@ constexpr std::int32_t AbsValue::recentred_in(
     const AxisCal& cal,
     std::int32_t reach
 ) const noexcept {
-    constexpr std::int32_t kHalves = 2;
-    const std::int32_t half = (cal.max.v - cal.min.v) / kHalves;
+    constexpr std::int64_t kHalves = 2;
+    const std::int64_t half = (std::int64_t{cal.max.v} - cal.min.v) / kHalves;
     if (half == 0)
         return 0;
     std::int32_t at = v;
@@ -72,7 +72,8 @@ constexpr std::int32_t AbsValue::recentred_in(
         at = cal.min.v;
     else if (at > cal.max.v)
         at = cal.max.v;
-    return (at - (cal.min.v + cal.max.v) / kHalves) * reach / half;
+    const std::int64_t mid = (std::int64_t{cal.min.v} + cal.max.v) / kHalves;
+    return static_cast<std::int32_t>((std::int64_t{at} - mid) * reach / half);
 }
 
 }

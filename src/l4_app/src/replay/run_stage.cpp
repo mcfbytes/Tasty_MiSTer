@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <string_view>
+#include <utility>
 
 #include "app/core_input_binding.h"
 #include "app/osd_close.h"
@@ -56,6 +57,10 @@ IReplayStage::Step RunStage::arm_(Ctx ctx) noexcept {
     next_run_ = 0;
     end_pushed_ = false;
     ctx.run.pushed = MovieFrameCount{};
+    ctx.run.power_on = {};
+    first_ask_.reset();
+    refused_at_.reset();
+    osd_closed_ = false;
 
     publish_(ctx, ReplayOp::Play);
     const cores::tas::IReplayCore::Raster r = req.codec->core().raster(scan.facts);
@@ -123,12 +128,59 @@ IReplayStage::Step RunStage::tick(Ctx ctx) noexcept {
     return Step::stay();
 }
 
+std::optional<IReplayStage::Step> RunStage::refused_(Ctx ctx, bool running) noexcept {
+    ReplayPlay::PowerOnAsk& asked = ctx.run.power_on;
+    if (!asked.any_refused())
+        return std::nullopt;
+    const auto end = [&](Errc why) {
+        publish_(ctx, ReplayOp::Stop);
+        ctx.w.input.reset_joy_edges();
+        return Step::refuse(Refusal::PowerOn, why);
+    };
+    for (const std::optional<Errc>& why : {asked.image.refused, asked.event.refused})
+        if (why && *why != Errc::would_block)
+            return end(*why);
+    if (running)
+        return end(Errc::would_block);
+    const os::RawMonotonicClock::time_point now = ctx.w.clock.now();
+    if (!refused_at_)
+        refused_at_ = now;
+
+    if (now - *refused_at_ < ReplayPlay::kAskAgainNs)
+        return Step::stay();
+
+    if (!asked.event.refused)
+        return end(Errc::would_block);
+    if (first_ask_ && now - *first_ask_ > ReplayPlay::kPowerOnNs)
+        return no_power_on_(ctx);
+    asked = {};
+    refused_at_.reset();
+    if (level_ == Stage::Arming)
+        disc_.reset();
+    level_ = Stage::Arming;
+    since_ = now;
+    return std::nullopt;
+}
+
+IReplayStage::Step RunStage::no_power_on_(Ctx ctx) noexcept {
+    ctx.w.diag.appendf("{\"t\":\"tas\",\"k\":\"no_power_on\",\"disc\":%u}", disc_ ? 1u : 0u);
+    publish_(ctx, ReplayOp::Stop);
+    level_ = Stage::Stopping;
+    since_ = ctx.w.clock.now();
+    return Step::stay();
+}
+
 IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool fresh) noexcept {
     const ReplayPlay::Request& req = ctx.request;
     const ReplayPlay::ScannedMovie& scan = ctx.scan;
     const ReplayPlay::ArmPlan& arm = ctx.arm;
+    ReplayPlay::PowerOnAsk& power_on = ctx.run.power_on;
+    if (const auto answer = refused_(ctx, fresh && s.level == ReplayLevel::Running))
+        return *answer;
     if (level_ == Stage::Arming) {
         if (fresh && s.level == ReplayLevel::AwaitPowerOn) {
+            if (!first_ask_)
+                first_ask_ = ctx.w.clock.now();
 
             CoreScope scope{};
             if (ctx.w.conf.sample_into(conf_) != 0)
@@ -139,7 +191,9 @@ IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool f
                 && !disc_) {
                 const proto::FileSlotDigit digit = req.codec->core().rom_slot_digit();
                 UiRequest::MountImage mount{.index = digit.io_index(), .scope = scope};
-                if (mount.path.assign(req.rom.view()) && ctx.w.asks.push(mount) != kUncaused) {
+                if (mount.path.assign(req.rom.view()))
+                    power_on.event = {.tag = ctx.w.asks.push(mount)};
+                if (power_on.event.tag != kUncaused) {
                     disc_ = ctx.w.clock.now();
                     return Step::stay();
                 }
@@ -151,15 +205,22 @@ IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool f
                     .edge = proto::ResetEdge::osd_toggle(proto::kResetBit, false),
                     .scope = scope
                 };
-                asked = ctx.w.asks.push(ask) != kUncaused;
+                power_on.event = {.tag = ctx.w.asks.push(ask)};
+                asked = power_on.event.tag != kUncaused;
             } else {
 
                 const cores::tas::RamImageRecipe ram = req.codec->core().power_on_ram(scan.facts);
                 const std::size_t need = ram.size() == 0 ? 1 : 2;
-                const bool image_asked = UiRequestRing::kSlots - ctx.w.asks.size() >= need
-                    && (ram.size() == 0
-                        || ctx.w.asks.push(UiRequest::LoadRamImage{.scope = scope, .recipe = ram})
-                            != kUncaused);
+                const bool room = UiRequestRing::kSlots - ctx.w.asks.size() >= need;
+                if (room && ram.size() != 0) {
+                    power_on.image = {
+                        .tag = ctx.w.asks.push(
+                            UiRequest::LoadRamImage{.scope = scope, .recipe = ram}
+                        )
+                    };
+                }
+                const bool image_asked = room
+                    && (ram.size() == 0 || power_on.image.tag != kUncaused);
                 const proto::FileSlotDigit digit = req.codec->core().rom_slot_digit();
                 UiRequest::LoadFileByDigit ask{};
                 ask.digit = digit;
@@ -167,7 +228,9 @@ IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool f
                                            : UiRequest::SaveChoice::ReplayFresh;
                 ask.scope = scope;
                 (void)ask.path.assign(req.rom.view());
-                asked = image_asked && ctx.w.asks.push(ask) != kUncaused;
+                if (image_asked)
+                    power_on.event = {.tag = ctx.w.asks.push(ask)};
+                asked = power_on.event.tag != kUncaused;
             }
             if (!asked) {
                 publish_(ctx, ReplayOp::Stop);
@@ -177,7 +240,8 @@ IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool f
             }
             level_ = Stage::Loading;
             since_ = ctx.w.clock.now();
-            ctx.w.osd.close_osd();
+            if (!std::exchange(osd_closed_, true))
+                ctx.w.osd.close_osd();
         } else if (ctx.w.clock.now() - since_ > ReplayPlay::kAnswerNs) {
             publish_(ctx, ReplayOp::Stop);
             return finish_(ctx, ReplayStatus{.gen = ctx.run.gen, .end = ReplayEnd::Refused});
@@ -187,10 +251,7 @@ IReplayStage::Step RunStage::tick_arming_(Ctx ctx, const ReplayStatus& s, bool f
     if (fresh && s.level == ReplayLevel::Running) {
         level_ = Stage::Streaming;
     } else if (ctx.w.clock.now() - since_ > ReplayPlay::kPowerOnNs) {
-        ctx.w.diag.appendf("{\"t\":\"tas\",\"k\":\"no_power_on\",\"disc\":%u}", disc_ ? 1u : 0u);
-        publish_(ctx, ReplayOp::Stop);
-        level_ = Stage::Stopping;
-        since_ = ctx.w.clock.now();
+        return no_power_on_(ctx);
     }
     return Step::stay();
 }

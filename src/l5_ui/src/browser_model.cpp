@@ -72,7 +72,6 @@ BrowserEntry recent_entry_row() {
 }
 
 Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
-    src_ = infra::OptRef<const IBrowseSource>{src};
     req_ = static_cast<Request&&>(req);
     filter_.clear();
     filter_deadline_.reset();
@@ -90,7 +89,7 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
 
     if (req_.scan.cores_only) {
 
-        while (!path_.empty() && !src_->file_exists(path_) && !src_->dir_exists(path_)) {
+        while (!path_.empty() && !src.file_exists(path_) && !src.dir_exists(path_)) {
             const std::size_t slash = path_.rfind('/');
             if (slash == std::string::npos) {
                 path_.clear();
@@ -103,13 +102,13 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
         if (ext_.empty())
             ext_ = "TXT";
     } else {
-        home_ = resolve_content_home();
+        home_ = resolve_content_home(src);
         if (req_.lone_start_opens_parent)
-            step_out_of_lone_folder_();
+            step_out_of_lone_folder_(src);
 
         const bool under_home = infra::istarts_with(path_, home_);
         const bool is_home = infra::ieq(home_, path_);
-        const bool exists = src_->file_exists(path_) || src_->dir_exists(path_);
+        const bool exists = src.file_exists(path_) || src.dir_exists(path_);
         if (!under_home || is_home || !exists) {
             req_.scan.no_enter = false;
             path_ = home_;
@@ -117,7 +116,7 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
     }
 
     std::string position;
-    if (req_.scan.no_enter || src_->file_exists(path_)) {
+    if (req_.scan.no_enter || src.file_exists(path_)) {
         const std::size_t slash = path_.rfind('/');
         if (slash == std::string::npos) {
             position = path_;
@@ -128,7 +127,7 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
         }
     }
 
-    auto r = scan_list({});
+    auto r = scan_list({}, src);
     if (!position.empty())
         position_on(position);
 
@@ -136,35 +135,36 @@ Ex<void> BrowserSession::open(const IBrowseSource& src, Request req) {
     return r;
 }
 
-std::optional<std::string> BrowserSession::lone_file_in(std::string_view folder) const {
-    if (!src_)
-        return std::nullopt;
+std::optional<std::string> BrowserSession::lone_file_in(
+    std::string_view folder,
+    const IBrowseSource& src
+) const {
     svc::ScanFilter f{};
     f.extensions = ext_;
     f.directories = false;
     f.files = true;
     f.zip_as_directory = false;
-    auto listing = src_->scan(folder, f);
+    auto listing = src.scan(folder, f);
     if (!listing || listing->size() != 1)
         return std::nullopt;
     return std::move(listing->front().name);
 }
 
-void BrowserSession::step_out_of_lone_folder_() {
+void BrowserSession::step_out_of_lone_folder_(const IBrowseSource& src) {
     const std::size_t slash = path_.rfind('/');
-    if (slash == std::string::npos || !src_->file_exists(path_))
+    if (slash == std::string::npos || !src.file_exists(path_))
         return;
-    if (!lone_file_in(std::string_view{path_}.substr(0, slash)))
+    if (!lone_file_in(std::string_view{path_}.substr(0, slash), src))
         return;
     path_.resize(slash);
     req_.scan.no_enter = true;
 }
 
-Ex<void> BrowserSession::rescan() {
-    return scan_list({});
+Ex<void> BrowserSession::rescan(const IBrowseSource& src) {
+    return scan_list({}, src);
 }
 
-Ex<void> BrowserSession::change_dir(std::string_view name) {
+Ex<void> BrowserSession::change_dir(std::string_view name, const IBrowseSource& src) {
     if (name.empty() || name == "..") {
         if (path_.empty())
             return {};
@@ -180,7 +180,7 @@ Ex<void> BrowserSession::change_dir(std::string_view name) {
         }
         if (remembered.size() > kRememberMax)
             remembered.resize(kRememberMax);
-        auto r = scan_list({});
+        auto r = scan_list({}, src);
         if (!remembered.empty())
             select_dir_named(remembered);
         return r;
@@ -193,7 +193,7 @@ Ex<void> BrowserSession::change_dir(std::string_view name) {
     if (!path_.empty())
         path_.push_back('/');
     path_.append(name);
-    return scan_list({});
+    return scan_list({}, src);
 }
 
 void BrowserSession::enter_recents(std::vector<BrowserEntry> rows) {
@@ -216,9 +216,9 @@ void BrowserSession::enter_recents(std::vector<BrowserEntry> rows) {
     recents_mode_ = true;
 }
 
-Ex<void> BrowserSession::exit_recents() {
+Ex<void> BrowserSession::exit_recents(const IBrowseSource& src) {
     if (!under_)
-        return scan_list({});
+        return scan_list({}, src);
 
     entries_ = static_cast<std::vector<BrowserEntry>&&>(under_->entries);
     filter_ = static_cast<std::string&&>(under_->filter);
@@ -230,16 +230,20 @@ Ex<void> BrowserSession::exit_recents() {
     return {};
 }
 
-void BrowserSession::type_ahead(char c, os::RawMonotonicClock::time_point now) {
+void BrowserSession::type_ahead(
+    char c,
+    os::RawMonotonicClock::time_point now,
+    const IBrowseSource& src
+) {
     if (recents_mode_)
         return;
     if (!filter_deadline_ || filter_deadline_->expired_at(now)) {
         filter_.assign(1, c);
-        (void)scan_list({});
+        (void)scan_list({}, src);
         seek_letter(c);
     } else if (filter_.size() < kFilterMax) {
         filter_.push_back(c);
-        (void)scan_list(filter_);
+        (void)scan_list(filter_, src);
     }
     filter_deadline_ = os::Deadline::at_point(now + kFilterTimeout);
 }
@@ -259,7 +263,7 @@ std::string BrowserSession::selected_full_path() const {
     return p;
 }
 
-std::string BrowserSession::resolve_content_home() const {
+std::string BrowserSession::resolve_content_home(const IBrowseSource& src) const {
     if (req_.games_dir.empty())
         return req_.home_path;
     std::string dir = req_.games_dir;
@@ -269,23 +273,20 @@ std::string BrowserSession::resolve_content_home() const {
     for (const svc::SearchDir& root : svc::search::kPrefixed) {
         const svc::SearchPolicy one{std::span<const svc::SearchDir>(&root, 1), true};
         for (const std::string_view rel : {std::string_view(dir), std::string_view(games)}) {
-            if (auto hit = src_->resolve(rel, one))
+
+            if (auto hit = src.resolve(rel, one); hit && src.dir_exists(*hit))
                 return *hit;
         }
     }
     return games;
 }
 
-Ex<void> BrowserSession::scan_list(std::string_view type_filter) {
+Ex<void> BrowserSession::scan_list(std::string_view type_filter, const IBrowseSource& src) {
     recents_mode_ = false;
     under_.reset();
     entries_.clear();
     view_.set_items({});
     view_.select(RowIndex{0});
-    if (!src_) {
-        refusals_.add();
-        return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
-    }
 
     svc::ScanFilter f{};
     f.extensions = ext_;
@@ -295,8 +296,8 @@ Ex<void> BrowserSession::scan_list(std::string_view type_filter) {
     f.archive_browse = req_.scan.archive_browse;
 
     scans_.add();
-    auto listing = src_->scan(path_, f);
-    if (!listing && req_.policy.missing_lists_empty && !path_.empty() && !src_->dir_exists(path_))
+    auto listing = src.scan(path_, f);
+    if (!listing && req_.policy.missing_lists_empty && !path_.empty() && !src.dir_exists(path_))
         listing = std::vector<svc::DirEntry>{svc::DirEntry{.name = "..", .is_dir = true}};
     folder_missing_ = !listing.has_value();
     if (!listing)

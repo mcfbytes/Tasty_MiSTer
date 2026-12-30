@@ -18,7 +18,6 @@
 #include "svc/disc/disc_engine.h"
 #include "svc/disc/sector_header.h"
 #include "svc/image_opener.h"
-#include "svc/vfs.h"
 
 namespace mister::svc::disc {
 
@@ -26,13 +25,11 @@ class DiscHolder final {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    DiscHolder() : prefetch_(own_.emplace()) {}
+    DiscHolder() noexcept = default;
 
-    explicit DiscHolder(std::span<const DiscForm> refused)
-        : prefetch_(own_.emplace()),
-          refused_(refused) {}
+    explicit DiscHolder(std::span<const DiscForm> refused) noexcept : refused_(refused) {}
 
-    explicit DiscHolder(ChdPrefetch& prefetch) noexcept : prefetch_(prefetch) {}
+    explicit DiscHolder(infra::OptRef<ChdPrefetch> prefetch) noexcept : prefetch_(prefetch) {}
 
     DiscHolder(const DiscHolder&) = delete;
     DiscHolder& operator=(const DiscHolder&) = delete;
@@ -42,11 +39,6 @@ public:
     [[nodiscard]] Ex<void> create(const IImageOpener& opener, CuePolicy policy) {
         engine_.reset();
         return adopt_(DiscEngine::create(opener, policy, prefetch_));
-    }
-
-    [[nodiscard]] Ex<void> create(const Vfs& vfs, CuePolicy policy) {
-        engine_.reset();
-        return adopt_(DiscEngine::create(vfs, policy, prefetch_));
     }
 
     void reset() noexcept { engine_.reset(); }
@@ -94,8 +86,7 @@ private:
         return {};
     }
 
-    std::optional<ChdPrefetch> own_;
-    ChdPrefetch& prefetch_;
+    infra::OptRef<ChdPrefetch> prefetch_{};
     std::span<const DiscForm> refused_{};
     std::optional<DiscEngine> engine_;
 };

@@ -35,8 +35,8 @@
 #include "svc/vfs.h"
 
 namespace mister::app {
-class BoardReboot;
 class LinkSession;
+class SessionOwner;
 }
 
 namespace mister::fw {
@@ -101,16 +101,18 @@ public:
         public:
             SessionStage(
                 app::LinkSession& sup,
-                app::BoardReboot& reboot,
+                app::SessionOwner& owner,
                 app::BootHandoff& handoff,
                 const SessionMode& mode
             ) noexcept
                 : sup_(sup),
-                  reboot_(reboot),
+                  owner_(owner),
                   handoff_(handoff),
                   mode_(mode) {}
 
             void settle_save_lane() const;
+
+            void settle_leaving() const;
 
             void reboot_at_exit(ColdRebootCause why) const;
 
@@ -119,7 +121,7 @@ public:
         private:
             friend class ExitPath;
             std::reference_wrapper<app::LinkSession> sup_;
-            std::reference_wrapper<app::BoardReboot> reboot_;
+            std::reference_wrapper<app::SessionOwner> owner_;
             std::reference_wrapper<app::BootHandoff> handoff_;
             std::reference_wrapper<const SessionMode> mode_;
         };
@@ -131,12 +133,12 @@ public:
         ExitPath(
             hal::IBoardLink& link,
             app::LinkSession& sup,
-            app::BoardReboot& reboot,
+            app::SessionOwner& owner,
             app::BootHandoff& handoff,
             const SessionMode& mode
         ) noexcept
             : link_(link),
-              session_(std::in_place, sup, reboot, handoff, mode) {}
+              session_(std::in_place, sup, owner, handoff, mode) {}
 
         [[nodiscard]] ExitCode fail() const;
 

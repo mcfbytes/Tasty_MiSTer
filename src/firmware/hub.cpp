@@ -4,6 +4,8 @@
 #include <memory>
 #include <utility>
 
+#include "app/recents/ui_write_lane.h"
+#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "svc/config.h"
 #include "svc/config_snapshot.h"
@@ -45,35 +47,46 @@ Hub::Hub(const BootParts& plat, app::IStopSignal& stop, SessionMode& mode)
     residents_.seat(plat);
     mains_.emplace(plat, MainCx{ground_, wires_}, residents_, std::move(park));
 
-    residents_.device.serve_pauses(mains_->pause_seats());
+    process_main().serve_pauses(mains_->pause_seats());
 }
 
 Hub::~Hub() {
     threads_.stop_join_or_exit();
 
     const SeatScope main_as_main{SeatTag::Main};
-    const DeviceBlock::Parts p = residents_.device.parts();
-    p.session.owner.retire_lw_at_exit();
+    if (mains_)
+        process_main().retire_lw_at_exit();
+}
+
+void Hub::land_ui_writes() noexcept {
+    const SeatScope stands_in_for_io{SeatTag::Io};
+    residents_.device.ui_writes().drain_on_caller();
 }
 
 Ex<void> Hub::latch_boot_config() noexcept {
-    const DeviceBlock::Parts p = residents_.device.parts();
 
     auto c = std::make_unique<svc::ConfigSnapshot>();
-    if (p.cells.config.sample_into(*c) == 0)
+    if (wires_.device.config_cell_.sample_into(*c) == 0)
         c = std::make_unique<svc::ConfigSnapshot>();
     return latch_config(*c);
 }
 
 Ex<void> Hub::latch_config(const svc::ConfigSnapshot& c) noexcept {
+    const infra::OptRef<LatchedSeats> seats = infra::opt_ref_of(residents_.latched_seats.get());
+    mains_->latch(
+        c,
+        Mains::LatchTerms{
+            .seats = seats,
+            .ui = {.route = residents_.router, .replay = residents_.replay.status()},
+            .verdict = ground_.verdict
+        }
+    );
 
-    residents_.latch(c);
     if (auto opened = ground_.verdict.result(); !opened)
         return opened;
-    const MainCx cx{ground_, wires_};
-    mains_->latch(cx, residents_);
+    mains_->seat_latched(MainCx{ground_, wires_}, seats);
 
-    residents_.device.serve_pauses(mains_->pause_seats());
+    process_main().serve_pauses(mains_->pause_seats());
     return {};
 }
 

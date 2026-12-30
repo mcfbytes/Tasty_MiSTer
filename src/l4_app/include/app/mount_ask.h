@@ -8,6 +8,7 @@
 #include "app/slot_holding.h"
 #include "app/types.h"
 #include "app/ui_request.h"
+#include "cores/disc_restart.h"
 #include "proto/types.h"
 
 namespace mister::app {
@@ -25,6 +26,7 @@ struct MountAsk {
     SlotSource source = SlotSource::User;
 
     std::optional<proto::FioIndexByte> shown_word{};
+    cores::DiscRestart restart = cores::DiscRestart::ByFolder;
 };
 
 }

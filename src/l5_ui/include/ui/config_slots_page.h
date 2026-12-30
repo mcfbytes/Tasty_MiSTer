@@ -32,14 +32,7 @@ class ConfigSlotsPage final : public Page {
 public:
     using Mode = ConfigSlotsMode;
 
-    ConfigSlotsPage(
-        const app::ConfigSlotTable& table,
-        Mode mode,
-        proto::BindGeneration drawn
-    ) noexcept
-        : table_(&table),
-          mode_(mode),
-          drawn_(drawn) {}
+    ConfigSlotsPage(Mode mode, proto::BindGeneration drawn) noexcept : mode_(mode), drawn_(drawn) {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(ConfigSlotsPage);
@@ -48,20 +41,20 @@ public:
 
     Mode mode() const noexcept { return mode_; }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    [[nodiscard]] std::string row_text(proto::OsdRow row) const;
-    [[nodiscard]] bool row_stippled(proto::OsdRow row) const noexcept;
+    [[nodiscard]] std::string row_text(proto::OsdRow row, const PageView& at) const;
+    [[nodiscard]] bool row_stippled(proto::OsdRow row, const PageView& at) const noexcept;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(ConfigSlotsPage);
         return mask_;
     }
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(ConfigSlotsPage);
         sel_ = i;
     }
@@ -77,18 +70,18 @@ public:
     }
 
 private:
-    void ask_slot(cores::ConfigSlot slot);
-    [[nodiscard]] RowCount slot_count() const noexcept;
-    [[nodiscard]] bool selectable(cores::ConfigSlot slot) const noexcept;
+    void ask_slot(cores::ConfigSlot slot, PageCall& at);
+    [[nodiscard]] RowCount slot_count(const PageView& at) const noexcept;
+    [[nodiscard]] bool selectable(cores::ConfigSlot slot, const PageView& at) const noexcept;
 
-    [[nodiscard]] std::optional<cores::ConfigSlot> slot_at(proto::OsdRow row) const noexcept;
+    [[nodiscard]] std::optional<cores::ConfigSlot> slot_at(
+        proto::OsdRow row,
+        const PageView& at
+    ) const noexcept;
 
-    [[nodiscard]] SlotChoice choice_of(RowIndex at) const noexcept;
-
-    const app::ConfigSlotTable* table_;
+    [[nodiscard]] SlotChoice choice_of(RowIndex row, const PageView& at) const noexcept;
     Mode mode_;
     proto::BindGeneration drawn_;
-    infra::OptRef<app::UiRequestRing> asks_{};
     MenuMask mask_{};
     RowIndex sel_{};
     infra::Tally refusals_{};

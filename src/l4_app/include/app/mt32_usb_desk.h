@@ -60,7 +60,7 @@ public:
     void toggle_stereo();
     void reboot();
 
-    void save();
+    [[nodiscard]] bool save();
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 

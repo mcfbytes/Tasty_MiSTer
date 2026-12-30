@@ -22,7 +22,9 @@ namespace mister::proto {
 
 inline constexpr std::size_t kDiskActBytes = 512;
 
-inline constexpr std::size_t kDiskSlotBytes = 2352;
+inline constexpr std::size_t kDiskFrameBytes = 2352;
+
+inline constexpr std::size_t kDiskSlotBytes = 16384;
 
 inline constexpr infra::ByteCount kDiskCaptureBytes{4 * kDiskActBytes};
 
@@ -30,7 +32,7 @@ struct DiskAct {
 
     enum class Kind : std::uint8_t { None, Out, In, Signal, Hold };
 
-    enum class Carriage : std::uint8_t { Any, LinkOnly, Captured };
+    enum class Carriage : std::uint8_t { Any, LinkOnly, Captured, Held };
 
     using NotBefore = os::RawMonotonicClock::time_point;
 
@@ -111,7 +113,7 @@ struct DiskAct {
     }
 
     [[nodiscard]] static constexpr FioWordCount max_wide_words() noexcept {
-        return FioWordCount{1u + kDiskSlotBytes / kWordBytes} + DiskAddress::kWords;
+        return FioWordCount{1u + kDiskFrameBytes / kWordBytes} + DiskAddress::kWords;
     }
 
     [[nodiscard]] constexpr FioWordCount data_words() const noexcept {
@@ -215,6 +217,18 @@ struct DiskAct {
         return act;
     }
 
+    [[nodiscard]] constexpr DiskAct held() const noexcept {
+        const bool block = kind_ == Kind::Out || kind_ == Kind::In;
+        if (!block || !addressed_ || tagged_ || carriage_ != Carriage::Any) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::held: not an addressed block");
+        }
+        DiskAct act = *this;
+        act.carriage_ = Carriage::Held;
+        return act;
+    }
+
+    [[nodiscard]] constexpr bool is_held() const noexcept { return carriage_ == Carriage::Held; }
+
     [[nodiscard]] constexpr Carriage carriage() const noexcept { return carriage_; }
 
     [[nodiscard]] constexpr DiskAct ending() const noexcept {
@@ -312,6 +326,11 @@ static_assert(
 static_assert(
     DiskAct::in(hal::LinkWord{1}, 512).at(DiskAddress{2}).captured(CaptureTag{3}).confirms()
 );
+static_assert(DiskAct::in(hal::LinkWord{1}, infra::ByteCount{kDiskSlotBytes})
+                  .widened()
+                  .at(DiskAddress{2})
+                  .held()
+                  .is_held());
 static_assert(DiskAct::out(hal::LinkWord{1}, 512).words() == FioWordCount{257});
 static_assert(DiskAct::out(hal::LinkWord{1}, 1176).widened().words() == FioWordCount{1177});
 static_assert(

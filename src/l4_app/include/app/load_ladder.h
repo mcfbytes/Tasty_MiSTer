@@ -55,6 +55,16 @@ public:
         EventQueue<SeatTag::Main>::Producer events;
 
         infra::OptRef<OcramLaneWriter> lane{};
+
+        [[nodiscard]] static Host over(IRungHost& owner, const FileTxLevelCell& level) noexcept {
+            OwnerIo& io = owner.io();
+            return Host{
+                .inbox = io.inbox,
+                .level = level,
+                .events = io.events,
+                .lane = infra::OptRef{io.lane}
+            };
+        }
     };
 
     struct Job {
@@ -86,13 +96,22 @@ public:
         const LinkTxChannel<SeatTag::Main>& inbox,
         const FileTxLevelCell& level
     ) const noexcept override;
-    [[nodiscard]] Rung::Pass step(const RungEdges& edges, cores::ILadderHost& owner) override;
+    [[nodiscard]] Rung::Pass step(const RungEdges& edges, IRungHost& owner) override;
 
     [[nodiscard]] Pc pc() const noexcept { return pc_; }
 
     [[nodiscard]] proto::FileSize written() const noexcept { return off_; }
 
     [[nodiscard]] const cores::ILoader& loader() const noexcept { return *job_.loader; }
+
+    [[nodiscard]] std::string_view path() const noexcept { return path_.view(); }
+
+    [[nodiscard]] svc::Crc32 key() const noexcept { return key_.value(); }
+
+    [[nodiscard]] cores::GameMark game_mark() const noexcept {
+        TASTY_SEAT_BODY(LoadLadder);
+        return job_.loader ? job_.loader->game_mark() : cores::GameMark{.records = false};
+    }
 
     [[nodiscard]] cores::LoadNotice notice() const noexcept {
         TASTY_SEAT_BODY(LoadLadder);

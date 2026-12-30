@@ -66,6 +66,11 @@ CoreBuilder CoreBuilder::over_source(Wiring wiring, hal::IDoorbellSource& src) n
     return CoreBuilder(wiring, infra::OptRef<hal::IDoorbellSource>{src});
 }
 
+infra::OptRef<xthread::WakeFlag> CoreBuilder::lamp_grant_(cores::GrantSet grants) const noexcept {
+    return grants.has(cores::Grant::Lamp) ? terms_.disk_activity
+                                          : infra::OptRef<xthread::WakeFlag>{};
+}
+
 hal::IDoorbellSource& CoreBuilder::source_() noexcept {
     if (seam_)
         return *seam_;
@@ -103,8 +108,7 @@ CoreBuilder::CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam
               .delay = wiring.ocram_delay,
               .reset = wiring.ocram_reset
           }
-      ),
-      download_lane_(wiring.download_lane) {}
+      ) {}
 
 CoreBuilder::~CoreBuilder() {
 
@@ -112,7 +116,7 @@ CoreBuilder::~CoreBuilder() {
         (void)lease.release();
 }
 
-proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
+proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
     using Built = proto::LinkOp::Built;
 
     struct ClearReads {
@@ -125,7 +129,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     if (!claimed_)
         told_unserved_ = {};
 
-    reap();
+    reap(writer);
     const bool claimed = std::exchange(claimed_, false);
 
     enable_.clear_masks();
@@ -150,15 +154,21 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     if (!lease) {
         drop_unbuilt_sector_();
         counts_.bay_full.add();
-        publish_counts_();
+        publish_counts_(writer);
         return {.outcome = Built::Refused, .err = Errc::would_block};
     }
     BuiltCore& slot = *lease;
 
     const cores::CoreProfile& profile = cores::profile_for(ask.name, hint);
     const bool channel_saves = row && row->saves_by_channel();
-    if (channel_saves)
-        slot.save_store = row->make_save_store(*terms_.vfs, terms_.disk_activity);
+    if (channel_saves) {
+        slot.save_store = row->make_save_store(
+            *terms_.vfs,
+            terms_.disk_activity,
+            terms_.mount_refusals,
+            terms_.save_keeper
+        );
+    }
 
     if (channel_saves && slot.save_store == nullptr) {
         drop_unbuilt_sector_();
@@ -214,7 +224,6 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     const cores::HostServices services{
         .clock = terms_.clock,
         .bulk = terms_.bulk,
-        .prefetch = infra::OptRef{terms_.prefetch},
         .windows = adopt_windows(slot, grant_windows(profile)),
         .discs = grants.has(cores::Grant::Discs) ? infra::OptRef{terms_.discs}
                                                  : infra::OptRef<svc::disc::DiscReadService>{},
@@ -224,8 +233,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
             ? terms_.save_copy
             : infra::OptRef<const cores::SaveCopyCell>{},
         .disk = disk_ports,
-        .lamp = grants.has(cores::Grant::Lamp) ? terms_.lamp : infra::OptRef<hal::DiskLamp>{},
-        .disk_activity = terms_.disk_activity,
+        .disk_activity = lamp_grant_(grants),
         .save_store = infra::opt_ref_of(slot.save_store.get()),
         .slot_servants = lent,
         .name_row = infra::OptRef{cores::profile_for(ask.name)}
@@ -236,7 +244,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     if (slot.core == nullptr) {
         drop_unbuilt_sector_();
         empty_slot_(slot);
-        publish_counts_();
+        publish_counts_(writer);
         return {.outcome = Built::Refused, .err = Errc::contract};
     }
     const proto::CoreBaySlot at = xthread::index_as<proto::CoreBaySlot>(*bay_.index_of(&slot));
@@ -264,7 +272,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     grant_stage_(ask.fabric_gen, gen_);
     carve_disks_(slot);
 
-    grant_ocram_lane_(ask.irqs, profile.selects);
+    grant_ocram_lane_(ask.irqs, profile.selects, writer);
     lane_ = find_lane_(ask.lw, ask.lw_presence);
 
     slot.routes.osd = ocram_osd().built_as(gen_)
@@ -284,8 +292,7 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     slot.routes.status = sys().built_as(gen_) ? Carrier::Lw
                                               : (events ? Carrier::Ocram : Carrier::Spi);
 
-    slot.routes.downloads = download_lane_ && download_lane_->granted() ? Carrier::Ocram
-                                                                        : Carrier::Spi;
+    slot.routes.downloads = writer && writer->granted() ? Carrier::Ocram : Carrier::Spi;
 
     slot.routes.frames = slot.frame_lane.granted() ? Carrier::Ocram : Carrier::Spi;
 
@@ -293,12 +300,12 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask) {
     if (slot.routes.block_poll() == proto::link::BlockPollRoute::UntilIdle)
         ++counts_.poll_retirements;
     derive_enable_served_();
-    publish_counts_();
+    publish_counts_(writer);
     held_[at] = std::move(lease);
     return {.slot = at, .outcome = Built::Core, .gen = gen_};
 }
 
-void CoreBuilder::forget(const proto::LinkOp::AdoptCore& op) noexcept {
+void CoreBuilder::forget(const proto::LinkOp::AdoptCore& op, Lane writer) noexcept {
     const proto::CoreBaySlot at = op.slot;
     if (op.outcome != proto::LinkOp::Built::Core || !in_bay(at))
         return;
@@ -307,21 +314,24 @@ void CoreBuilder::forget(const proto::LinkOp::AdoptCore& op) noexcept {
 
     if (held_[at]->routes.block_poll() == proto::link::BlockPollRoute::UntilIdle)
         --counts_.poll_retirements;
-    free_(at);
+    free_(at, writer);
 }
 
-void CoreBuilder::reap() noexcept {
+void CoreBuilder::reap(Lane writer) noexcept {
     BayReleases levels{};
     if (!released_.take_if_changed(releases_, levels))
         return;
     levels_ = levels;
     for (const proto::CoreBaySlot s : kAllBaySlots) {
         if (held_[s] && held_[s]->gen == infra::at_index(levels.released_gen, s))
-            free_(s);
+            free_(s, writer);
     }
 }
 
-std::optional<AllLeasesHome> CoreBuilder::leases_home(const ParkReceipt& receipt) noexcept {
+std::optional<AllLeasesHome> CoreBuilder::leases_home(
+    const ParkReceipt& receipt,
+    Lane writer
+) noexcept {
 
     if (lends_.any_mapped())
         return std::nullopt;
@@ -332,7 +342,7 @@ std::optional<AllLeasesHome> CoreBuilder::leases_home(const ParkReceipt& receipt
             home_disks_(*l);
     if (words_ && words_->carved())
         return std::nullopt;
-    drop_windows(receipt);
+    drop_windows(receipt, writer);
     return AllLeasesHome{};
 }
 
@@ -342,7 +352,7 @@ std::optional<AllLeasesHome> CoreBuilder::nothing_lent() const noexcept {
     return AllLeasesHome{};
 }
 
-void CoreBuilder::drop_windows(const ParkReceipt&) noexcept {
+void CoreBuilder::drop_windows(const ParkReceipt&, Lane writer) noexcept {
 
     enable_.drop();
     ocram_.drop();
@@ -358,7 +368,7 @@ void CoreBuilder::drop_windows(const ParkReceipt&) noexcept {
     lane_.reset();
     stage_.reset();
     words_.reset();
-    drop_ocram_lane_();
+    drop_ocram_lane_(writer);
 }
 
 Ex<CoreBuilder::Directory> CoreBuilder::directory_(
@@ -745,7 +755,7 @@ bool CoreBuilder::fabric_owned(
     });
 }
 
-std::optional<hal::LwOffset> CoreBuilder::claim_sector(const Claim& c) noexcept {
+std::optional<hal::LwOffset> CoreBuilder::claim_sector(const Claim& c, Lane writer) noexcept {
     dir_reads_ = {};
     told_unserved_ = {};
 
@@ -758,7 +768,7 @@ std::optional<hal::LwOffset> CoreBuilder::claim_sector(const Claim& c) noexcept 
     drop_unbuilt_sector_();
     grant_sector_(c.irqs, c.lw, profile, c.fabric_gen, c.lw_presence);
     claimed_ = true;
-    publish_counts_();
+    publish_counts_(writer);
     return unbuilt_cause_();
 }
 
@@ -922,7 +932,7 @@ Ex<LwSector> CoreBuilder::grant_sector(
     };
 }
 
-bool CoreBuilder::bridge_refused() noexcept {
+bool CoreBuilder::bridge_refused(Lane writer) noexcept {
     bool refused = false;
 
     if (const auto a = sector().answered()) {
@@ -947,14 +957,14 @@ bool CoreBuilder::bridge_refused() noexcept {
 
     if ((ocram_osd().built_as(gen_)
          || ocram_sector().built_as(gen_)
-         || (download_lane_ && download_lane_->granted())
+         || (writer && writer->granted())
          || captures_built_())
         && ocram_.session_lost())
         refused = true;
     if (!refused)
         return false;
     counts_.bridge_refusals.add();
-    publish_counts_();
+    publish_counts_(writer);
     return true;
 }
 
@@ -1002,10 +1012,11 @@ void CoreBuilder::grant_ocram_osd_(
 
 void CoreBuilder::grant_ocram_lane_(
     std::span<const proto::IrqBinding> irqs,
-    const proto::SelectUses& selects
+    const proto::SelectUses& selects,
+    Lane writer
 ) noexcept {
-    drop_ocram_lane_();
-    if (!download_lane_)
+    drop_ocram_lane_(writer);
+    if (!writer)
         return;
 
     if (!selects.lane_may_play(proto::LinkSel::Fpga))
@@ -1031,7 +1042,7 @@ void CoreBuilder::grant_ocram_lane_(
             line = download_line_->borrow();
         }
     }
-    if (!download_lane_->bind(*lend, line)) {
+    if (!writer->bind(*lend, line)) {
         download_line_.reset();
         counts_.lane_refusals.add();
         return;
@@ -1068,9 +1079,9 @@ bool CoreBuilder::captures_built_() const noexcept {
     });
 }
 
-void CoreBuilder::drop_ocram_lane_() noexcept {
-    if (download_lane_)
-        download_lane_->unbind();
+void CoreBuilder::drop_ocram_lane_(Lane writer) noexcept {
+    if (writer)
+        writer->unbind();
     download_line_.reset();
 }
 
@@ -1512,13 +1523,13 @@ void CoreBuilder::pin_sys_line_(os::UioLine line) noexcept {
     }
 }
 
-void CoreBuilder::count_lease_hold(bool long_hold) noexcept {
+void CoreBuilder::count_lease_hold(bool long_hold, Lane writer) noexcept {
     if (long_hold) {
         counts_.lease_long_holds.add();
     } else {
         counts_.lease_holds.add();
     }
-    publish_counts_();
+    publish_counts_(writer);
 }
 
 CoreBuilder::GrantedWindows CoreBuilder::grant_windows(const cores::CoreProfile& profile) noexcept {
@@ -1588,19 +1599,19 @@ void CoreBuilder::empty_slot_(BuiltCore& slot) noexcept {
     slot.gen = {};
 }
 
-void CoreBuilder::free_(proto::CoreBaySlot slot) noexcept {
+void CoreBuilder::free_(proto::CoreBaySlot slot, Lane writer) noexcept {
     BuiltCore& b = *held_[slot];
 
     home_disks_(b);
     empty_slot_(b);
     held_[slot].reset();
     counts_.frees.add();
-    publish_counts_();
+    publish_counts_(writer);
 }
 
-void CoreBuilder::publish_counts_() noexcept {
-    if (download_lane_)
-        counts_.lane_busy = download_lane_->counts().busy;
+void CoreBuilder::publish_counts_(Lane writer) noexcept {
+    if (writer)
+        counts_.lane_busy = writer->counts().busy;
     counts_cell_.publish(counts_);
 }
 

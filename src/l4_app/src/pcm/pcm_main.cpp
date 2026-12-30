@@ -7,25 +7,20 @@
 namespace mister::app::pcm {
 
 infra::Tally PcmMain::drain_() noexcept {
-    DrainSink sink{.feeder = feeder_};
+    DrainSink sink{.worker = worker_};
     while (const auto c = cmds_.pop())
         infra::dispatch<pcm::PcmCommandRoutes>(*c, sink);
     return sink.discarded;
 }
 
-PcmMain::PcmMain(
-    PcmRingFeeder& feeder,
-    xthread::SeatParkFds<SeatTag::Pcm> fds,
-    PcmRingFeeder::Commands& commands,
-    xthread::PauseLatch& pause,
-    std::optional<Mailbox> mailbox
-) noexcept
-    : feeder_(feeder),
-      mailbox_(std::move(mailbox)),
+PcmMain::PcmMain(const Wiring& w, xthread::SeatParkFds<SeatTag::Pcm> fds) noexcept
+    : worker_(w.feed, w.clock, w.vfs),
+      feed_(w.feed),
+      mailbox_(w.mailbox),
       wake_(fds.wake()),
       stop_(fds.stop()),
-      cmds_(commands),
-      pause_(pause),
+      cmds_(w.commands),
+      pause_(w.pause),
       park_(wake_, stop_) {}
 
 void PcmMain::start() noexcept {
@@ -37,16 +32,16 @@ void PcmMain::serve() noexcept {
     if (stopping())
         return;
     serve_mailbox_();
-    if (feeder_.take_park_ask()) {
+    if (worker_.take_park_ask()) {
         (void)drain_();
-        feeder_.finish_park();
+        worker_.finish_park();
     }
 
     while (const auto c = cmds_.pop())
-        infra::dispatch<pcm::PcmCommandRoutes>(*c, feeder_);
-    if (feeder_.parked())
+        infra::dispatch<pcm::PcmCommandRoutes>(*c, worker_);
+    if (feed_.worker_parked())
         return;
-    feeder_.fill_pass();
+    worker_.fill_pass();
 }
 
 void PcmMain::serve_mailbox_() noexcept {
@@ -64,9 +59,9 @@ bool PcmMain::mailbox_rest_() const noexcept {
 
 void PcmMain::on_pause() noexcept {
 
-    (void)feeder_.take_park_ask();
+    (void)worker_.take_park_ask();
     paused_cmd_drops_.add(drain_());
-    feeder_.park_now();
+    worker_.park_now();
     if (mailbox_) {
         mailbox_->relay.park_now();
         mailbox_->host.release();
@@ -75,9 +70,9 @@ void PcmMain::on_pause() noexcept {
 
 void PcmMain::settle() noexcept {
 
-    (void)feeder_.take_park_ask();
+    (void)worker_.take_park_ask();
     (void)drain_();
-    feeder_.release();
+    worker_.release();
     if (mailbox_)
         mailbox_->host.release();
 }
@@ -87,7 +82,7 @@ bool PcmMain::idle() const noexcept {
         return true;
     if (!mailbox_rest_())
         return false;
-    if (!feeder_.rest())
+    if (!worker_.rest())
         return false;
     return inboxes_empty_();
 }

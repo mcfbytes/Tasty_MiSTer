@@ -20,25 +20,22 @@ class UnlockPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit UnlockPage(MenuLock& lock) noexcept : lock_(lock) {}
+    UnlockPage() = default;
 
     PageId id() const override;
 
     PageFacts facts() const override;
-    MenuMask mask() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    MenuMask mask(const PageView& at) const override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
 
 private:
-    [[nodiscard]] os::RawMonotonicClock::time_point now() const noexcept;
-
-    MenuLock& lock_;
-    infra::OptRef<const os::IClock> clock_{};
+    [[nodiscard]] os::RawMonotonicClock::time_point now(const PageView& at) const noexcept;
     bool done_ = false;
 };
 
-std::unique_ptr<Page> make_unlock_page(MenuLock& lock);
+std::unique_ptr<Page> make_unlock_page();
 
 }

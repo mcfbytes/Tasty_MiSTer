@@ -11,13 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include "app/act_keys.h"
 #include "app/autosave_cells.h"
 #include "app/bind_tail.h"
 #include "app/board_ops.h"
 #include "app/board_reboot.h"
 #include "app/boot_restore.h"
 #include "app/boot_start.h"
+#include "app/card_desk.h"
 #include "app/cheat_catalog_cell.h"
 #include "app/companion_slot.h"
 #include "app/lw_reach.h"
@@ -54,6 +54,7 @@
 #include "app/rtc_cadence.h"
 #include "app/negotiated_core.h"
 #include "app/owner_cells.h"
+#include "app/owner_io.h"
 #include "app/owner_ladder.h"
 #include "app/owner_tally.h"
 #include "app/readiness_watch.h"
@@ -64,9 +65,11 @@
 #include "app/save_load_cell.h"
 #include "app/save_owner_mounts.h"
 #include "app/servant_mounts.h"
+#include "app/servant_save_hold.h"
 #include "app/session_level.h"
 #include "app/services_view.h"
 #include "app/slot_occupancy.h"
+#include "app/slot_shelf.h"
 #include "app/bootcore_owner.h"
 #include "app/display_id.h"
 #include "app/load_choice_ask.h"
@@ -77,6 +80,7 @@
 #include "app/live_apply.h"
 #include "app/save_state_attach.h"
 #include "app/save_state_facts.h"
+#include "app/recents/ui_write_marks.h"
 #include "app/save_stage_director.h"
 #include "app/script_runner.h"
 #include "app/stdout_router.h"
@@ -87,9 +91,10 @@
 #include "app/sector_route.h"
 #include "app/switch_phase.h"
 #include "app/ui_request_ring.h"
-#include "app/window_tally.h"
 #include "cores/boot_ladder.h"
+#include "cores/card_row.h"
 #include "cores/companion_load.h"
+#include "cores/game_mark.h"
 #include "cores/host_policy.h"
 #include "cores/save_owners.h"
 #include "cores/servant_settled.h"
@@ -114,21 +119,19 @@
 #include "os/clock.h"
 #include "os/deadline.h"
 #include "os/delay.h"
+#include "proto/link_op.h"
 #include "proto/reset_edge.h"
 #include "proto/status_cell.h"
 #include "proto/status_word.h"
 #include "svc/card_writer.h"
+#include "svc/disc/disc_read_service.h"
 #include "svc/mount_refusal.h"
 
 namespace mister::app {
 
 struct RunPolicy;
 
-class SessionOwner : private LoadBelt::Host,
-                     private MountQueue::Host,
-                     private ContentPick::Host,
-                     private CoreSwitch::Host,
-                     private ReadinessWatch::Host {
+class SessionOwner {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
@@ -168,6 +171,8 @@ public:
 
         hal::LinkStanding link_standing = hal::LinkStanding::Live;
 
+        proto::LinkOp::TeardownPicture teardown_picture = proto::LinkOp::TeardownPicture::Leave;
+
         infra::OptRef<hal::ILinkLender> link_lender{};
 
         infra::OptRef<ILwReach> lw_reach{};
@@ -191,6 +196,9 @@ public:
         SaveStateAttach::AskInbox& save_state_asks;
         const SaveStateFactsCell& save_state_facts;
         SaveStageDirector::Ends save_stages;
+        const recents::UiWriteMarks& ui_write_marks;
+
+        infra::OptRef<const svc::disc::DiscReadService::GeomCell> disc_geometry{};
     };
 
     struct ServiceGrants {
@@ -281,9 +289,9 @@ public:
 
     [[nodiscard]] const ContentPick& content() const noexcept { return content_; }
 
-    [[nodiscard]] BoardReboot& board_reboot() noexcept { return reboot_; }
-
     [[nodiscard]] const BoardReboot& board_reboot() const noexcept { return reboot_; }
+
+    [[nodiscard]] Ex<void> reset_board(bool cold);
 
     [[nodiscard]] infra::OptRef<ISleeper> sleeper() const noexcept { return ops_.sleeper; }
 
@@ -382,13 +390,18 @@ public:
 
     [[nodiscard]] const LadderStateCell& ladder_cell() const noexcept { return ladder_.cell(); }
 
-    [[nodiscard]] const OwnerTally& tally() const noexcept { return tally_; }
+    [[nodiscard]] const OwnerTally& tally() const noexcept { return io_.tally; }
 
     void order_exit_commits() noexcept;
+
+    [[nodiscard]] bool exit_waits_for_save();
 
     [[nodiscard]] bool reboot_owed() const noexcept;
 
     [[nodiscard]] bool restart_due() const noexcept;
+
+    [[nodiscard]] bool exit_waits() const noexcept;
+    [[nodiscard]] bool hold_exit() noexcept;
 
     [[nodiscard]] const phase::SwitchPhase& switch_phase() const noexcept { return phase_; }
 
@@ -399,38 +412,53 @@ private:
 
     void plan_walk_(const LadderHostAdapter::WalkAsk& ask);
 
-    [[nodiscard]] cores::ILadderHost& ladder_host() noexcept override;
+    [[nodiscard]] LadderHostAdapter ladder_acts_(
+        const LadderHostAdapter::BeltFacts& belt = {}
+    ) noexcept;
 
-    void step_held(RungSlot slot) override;
-    [[nodiscard]] Wait held_wait(RungSlot slot) const noexcept override;
+    void step_belt_();
+    void step_held_(RungSlot slot);
+    [[nodiscard]] Wait held_wait_(RungSlot slot) const noexcept;
     [[nodiscard]] Wait rung_wait_() const noexcept;
-    void content_loaded() override;
-    void content_failed(Errc why) override;
-    void rest_ended() override;
-    void addons_closed() override;
-    void last_piece_sent(FileTxPieces& pieces) override;
-    void manifest_failed(Errc why) override;
-    void manifest_done() override;
-    [[nodiscard]] proto::BindGeneration conf_gen() const noexcept override;
+    [[nodiscard]] LoadBelt::Closed step_role_(RungSlot slot);
+
+    void apply_closed_(LoadBelt::Closed closed);
+    void content_loaded_();
+    void window_landed_(const LoadBelt::Landed& file);
+    void content_failed_(Errc why);
+    void rest_ended_();
+    void addons_closed_();
+    void last_piece_sent_(FileTxPieces& pieces);
+    void manifest_failed_(Errc why);
+    void manifest_done_();
 
     void offer_(BeltOrders&& orders);
 
-    [[nodiscard]] bool arm_loader(
-        const ContentRequest& req,
-        std::string_view save,
-        proto::FileSize save_bytes
-    ) override;
-    void perform_content(const ContentRequest& req) override;
-    void launch_content(const ContentRequest& cr) override;
-    void mount_settled(const MountAsk& ask, bool held) override;
-    [[nodiscard]] bool mount_on_servant(const MountAsk& ask) override;
-    [[nodiscard]] bool content_tx_live() const noexcept override;
-    void refuse_busy(UiRequest::Kind asked, CorrelationTag tag) noexcept override;
-    [[nodiscard]] bool arm_open_save(
+    [[nodiscard]] MountQueue::Lends mount_lends_(LadderHostAdapter& acts) noexcept;
+    void step_save_mount_();
+
+    void order_due_load_(const MountQueue::LoadDue& due);
+    [[nodiscard]] bool arm_loader_(const ContentRequest& req, const SaveRef& save);
+    void perform_content_(const ContentRequest& req);
+    void launch_content_(const ContentRequest& cr);
+
+    [[nodiscard]] bool content_tx_live_() const noexcept;
+
+    void refuse_busy_(UiRequest::Kind asked, CorrelationTag tag) noexcept;
+    [[nodiscard]] bool arm_open_save_(
         const ContentRequest& cr,
         UiRequest::SaveChoice choice,
         CorrelationTag tag
-    ) override;
+    );
+
+    [[nodiscard]] ContentPick::Around around_() const noexcept;
+    [[nodiscard]] ContentPick::After order_attached_(const PickedLoad& load);
+    [[nodiscard]] ContentPick::After order_row_content_(
+        const ContentRequest& cr,
+        bool opensave,
+        UiRequest::SaveChoice choice,
+        CorrelationTag tag
+    );
 
     void finish_pick_(UiRequest::Kind asked, CorrelationTag tag, ContentPick::Out&& out);
     void run_load_(const PickedLoad& load);
@@ -438,9 +466,9 @@ private:
     void run_attached_(const PickedLoad& load);
     void after_content_(ContentPick::After&& after);
 
-    void reset_occupancy_(const proto::ConfStr& cs);
+    void record_game_(std::string_view path, svc::Crc32 key, const cores::GameMark& mark);
+
     void hold_slot_(proto::FileRowId row, SlotSource source, std::string_view path);
-    void publish_occupancy_() noexcept;
     void stage_choice_(const UiRequest::LoadFile& req, CorrelationTag tag) noexcept;
 
     [[nodiscard]] bool answer_choice_(UiRequest::Kind asked, CorrelationTag tag) noexcept;
@@ -456,24 +484,34 @@ private:
 
     void follow_content_(std::string_view path, proto::WideIoIndex index);
 
-    void switch_minted(const UiRequest::LoadCore& req) noexcept override;
-    void drop_core_acts() override;
+    [[nodiscard]] CoreSwitch::Gate read_switch_gate_() const noexcept;
 
-    [[nodiscard]] bool drop_pushes_op() const noexcept override {
-        TASTY_SEAT_BODY(SessionOwner);
-        return download_lane_.granted();
-    }
+    [[nodiscard]] CoreSwitch::Asked ask_switch_(
+        const UiRequest::LoadCore& req,
+        CorrelationTag tag,
+        CoreSwitch::Screen screen = CoreSwitch::Screen::Black
+    );
 
-    void forget_core() noexcept override;
-    void programmed(bool ok) override;
-    void pause_wedged() noexcept override;
-    void admission_refused() noexcept override;
-    [[nodiscard]] bool ask_recovery_switch() override;
-    void parkless_teardown() override;
-    void fabric_suspect() noexcept override;
+    [[nodiscard]] bool load_core_(const UiRequest::LoadCore& req, CorrelationTag tag);
+
+    [[nodiscard]] bool retry_held_load_();
+    void switch_minted_(const UiRequest::LoadCore& req) noexcept;
+    void drop_core_acts_();
+    void forget_core_for_switch_() noexcept;
+
+    [[nodiscard]] proto::LinkOp::TeardownPicture picture_to_leave_() const noexcept;
+
+    void programmed_(bool ok, const UiRequest::LoadCore& up);
+    void pause_wedged_() noexcept;
+
+    [[nodiscard]] bool ask_recovery_switch_();
+
+    void parkless_teardown_();
 
     [[nodiscard]] bool launcher_swap_held_() const noexcept;
     [[nodiscard]] bool launcher_swap_room_() const noexcept;
+
+    void run_card_row_(const cores::CardRow& row);
     [[nodiscard]] bool order_reset_(
         const proto::LinkOp::CoreReset& op,
         CorrelationTag tag
@@ -496,6 +534,7 @@ private:
     [[nodiscard]] const cores::HostPolicy& host_policy_() const noexcept;
     void bios_missing_();
     void finish_ladder_(const OwnerLadder::Ended& end);
+    void arm_next_mount_();
     void drop_ladder_();
     void note_memsz_(const UiRequest::LoadCore& req) noexcept;
     [[nodiscard]] bool link_stands_by_() const noexcept;
@@ -535,6 +574,10 @@ private:
 
     void upkeep_();
 
+    [[nodiscard]] LiveApply::With live_with_() noexcept {
+        return {.ini = ini_, .writer = settings_, .io = io_};
+    }
+
     void reload_if_owed_();
 
     void route_stdout_(StdoutRouter::Sink sink);
@@ -551,10 +594,34 @@ private:
 
     [[nodiscard]] SaveStageDirector::Facts save_facts_() const noexcept;
 
-    void order_probe_(const proto::ResetEdge& edge);
+    [[nodiscard]] bool channel_saves_() const noexcept;
+
+    [[nodiscard]] bool order_probe_(const proto::ResetEdge& edge);
 
     enum class ResetBar : std::uint8_t { Switch, NoCore, Stale, Loading, Busy };
     [[nodiscard]] std::optional<ResetBar> reset_bar_(CoreScope scope) const noexcept;
+
+    [[nodiscard]] std::optional<ResetBar> core_bar_(CoreScope scope) const noexcept;
+
+    [[nodiscard]] bool await_last_save_(SaveStageDirector::Leave leave);
+
+    [[nodiscard]] bool hold_for_last_save_();
+
+    [[nodiscard]] bool core_taken_() const noexcept;
+
+    [[nodiscard]] BoardReboot::First last_save_first_();
+
+    void settle_reboot_(bool cold, BoardReboot::First first = BoardReboot::First::Nothing) noexcept;
+    void free_storage_() noexcept;
+
+    template <class A>
+    [[nodiscard]] bool hold_game_(const A& req, const UiRequest::Head& head);
+    void retry_held_ask_();
+    void drop_held_ask_() noexcept;
+
+    [[nodiscard]] bool save_awaited_() const noexcept;
+
+    void order_mask_ask_();
     void give_up_start_(Errc why, phase::Stimulus on) noexcept;
 
     [[nodiscard]] bool owe_front_end_(const UiRequest::LoadCore& pending) noexcept;
@@ -565,6 +632,7 @@ private:
     template <class A>
     [[nodiscard]] bool admit_(const A& req, CorrelationTag tag) noexcept;
     void step_companion_();
+    void step_sidecars_();
     [[nodiscard]] bool savestates_answered_(proto::ActKey gen) const noexcept;
     template <class A>
     void order_(const A& alt) noexcept;
@@ -587,6 +655,7 @@ private:
         bool remembered = false;
         proto::StatusWord status{};
         std::span<const std::string_view> remembered_exts{};
+        std::optional<std::string_view> mgl_dir{};
     };
 
     [[nodiscard]] StartChain::Facts start_facts_(
@@ -601,10 +670,14 @@ private:
         bool reset_rode = false;
     };
 
-    [[nodiscard]] std::span<const StartFile> order_start_chain_(
-        std::span<const StartFile> files,
-        bool tail
-    );
+    struct StartBurst {
+        StartChain::Place first;
+        StartChain::Place end;
+        bool whole = false;
+        bool tail = false;
+    };
+
+    [[nodiscard]] StartChain::Place order_start_chain_(const StartBurst& b);
 
     void step_start_chain_();
     [[nodiscard]] bool start_burst_due_() const noexcept;
@@ -658,9 +731,13 @@ private:
 
     void minted_(phase::Stimulus cause) noexcept;
 
+    void load_minted_(const UiRequest::LoadCore& req, CorrelationTag tag);
+
     [[nodiscard]] bool retry_sdram_(const proto::ResetEdge& edge, CorrelationTag tag);
 
-    void phase_after_watch_(const std::optional<ReadinessWatch::End>& end) noexcept;
+    void load_under_(UiRequest::Kind kind, CorrelationTag tag);
+
+    void phase_after_watch_(const ReadinessWatch::Next& end) noexcept;
 
     void judge_(const phase::SwitchPhase::Taken& t, phase::Stimulus on) noexcept;
 
@@ -680,17 +757,17 @@ private:
 
     SwitchPark& park_;
     xthread::PauseLatches& pauses_;
-    LinkTxChannel<SeatTag::Main>& inbox_;
     LinkRxChannel<SeatTag::Main>& rx_;
     OwnerCells& cells_;
+    OwnerIo io_;
 
     const hal::LinkStanding link_standing_;
+    const proto::LinkOp::TeardownPicture teardown_picture_;
     const infra::OptRef<hal::ILinkLender> link_lender_;
     std::optional<proto::BindGeneration> granted_;
     std::optional<LendWait> lend_wait_;
     IdentityRecordCell& identity_record_cell_;
     CoreIni ini_;
-    EventQueue<SeatTag::Main>::Producer owner_events_;
     CheatCatalogCell& cheat_catalog_cell_;
     const proto::StatusCell& status_cell_;
     const MountStatusCell& mount_status_cell_;
@@ -707,12 +784,8 @@ private:
     bool before_seats_ = false;
 
     bool front_end_armed_ = false;
-
-    OwnerTally tally_{cells_.counts};
     FixedStr<64, StrFit::Reject> replay_save_root_{};
     RememberedFiles remembered_files_ = RememberedFiles::AsStock;
-
-    ActKeys act_keys_{};
     ServantGens servant_gens_{};
 
     IdentityRecord::Stamp identity_stamp_{};
@@ -721,6 +794,7 @@ private:
     ReadinessWatch readiness_;
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
+    CardDesk card_desk_;
     OwnerLadder ladder_;
     RtcCadence rtc_{clock_};
     NegotiatedCore negotiated_;
@@ -739,18 +813,18 @@ private:
     LiveApply live_;
     BootcoreOwner bootcore_;
 
-    SlotOccupancyCell& slot_occupancy_;
+    SlotShelf slots_;
     LoadChoiceCell& load_choice_;
     UartViewCell& uart_view_;
     ManifestCell& manifest_;
 
-    SlotOccupancy occupancy_{};
     LoadChoiceAsk choice_ask_{};
 
     HostSettingsDesk host_desk_;
 
     ScriptRunner scripts_{cells_.script_output};
-    infra::OptRef<hal::IBootHandoff> handoff_{};
+
+    infra::OptRef<hal::IBootHandoff> handoff_;
 
     struct MadeFacts {
         bool restore_owed = false;
@@ -783,21 +857,23 @@ private:
     const SessionLevelCell& session_level_cell_;
     SessionLevelCell::Reader fate_reader_{};
     SessionLevel fate_{};
-    WindowTally windows_{cells_.windows};
-
-    OcramLaneWriter download_lane_;
     LwStageEndpoint stage_;
     LoadBelt belt_;
     ContentPick content_;
     const SaveStateFactsCell& save_state_facts_;
-    LadderHostAdapter ladder_host_;
+
+    const LadderHostAdapter::Edges ladder_edges_;
+    LadderHostAdapter::Kept ladder_kept_{};
     CoreBuilder builder_;
 
     const OsdMaskCell& osd_mask_cell_;
     const MenuFocusCell& menu_focus_cell_;
     SaveStageDirector director_;
+    ServantSaveHold save_hold_;
     BoardReboot reboot_;
     CoreSwitch switch_;
+    std::optional<UiRequest> held_ask_{};
+    bool replaying_ = false;
     PathText boot_companion_{};
     phase::SwitchPhase phase_{};
     MainLogLane::Producer log_;
@@ -830,6 +906,7 @@ struct OwnerBorrows {
     const hal::PinLevelCell& pin_levels;
     const os::IClock& clock;
     hal::LinkStanding link_standing{hal::LinkStanding::Live};
+    proto::LinkOp::TeardownPicture teardown_picture{proto::LinkOp::TeardownPicture::Leave};
     infra::OptRef<hal::ILinkLender> link_lender{};
     infra::OptRef<ILwReach> lw_reach{};
 
@@ -847,6 +924,8 @@ struct OwnerBorrows {
     SaveStateAttach::AskInbox& save_state_asks;
     const SaveStateFactsCell& save_state_facts;
     SaveStageDirector::Ends save_stages;
+    const recents::UiWriteMarks& ui_write_marks;
+    infra::OptRef<const svc::disc::DiscReadService::GeomCell> disc_geometry{};
 
     ConfigCell& config_cell;
     IniCell& ini_cell;

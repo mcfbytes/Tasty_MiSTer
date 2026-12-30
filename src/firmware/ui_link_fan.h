@@ -18,52 +18,81 @@ class UiLinkFan {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    UiLinkFan(app::VideoPump& video, infra::OptRef<app::IUiRoundPort> round) noexcept
-        : video_(video),
-          round_(round) {}
-
-    [[nodiscard]] bool take(const proto::LinkEvent& ev) noexcept {
+    [[nodiscard]] bool take(
+        const proto::LinkEvent& ev,
+        app::VideoPump& video,
+        infra::OptRef<app::IUiRoundPort> round
+    ) noexcept {
         TASTY_SEAT_BODY(UiLinkFan);
-        return infra::dispatch<app::LinkEventRoutes<app::EventSink::Ui>>(ev, *this, ev);
+        return infra::dispatch<app::LinkEventRoutes<app::EventSink::Ui>>(
+            ev,
+            *this,
+            ev,
+            video,
+            round
+        );
     }
 
     [[nodiscard]] infra::Tally roundless_drops() const noexcept { return roundless_drops_; }
 
     using Result = bool;
 
-    bool on(const proto::LinkEvent::FrameReply& r, const proto::LinkEvent&) noexcept {
-        video_.on_frame_reply(r);
+    bool on(
+        const proto::LinkEvent::FrameReply& r,
+        const proto::LinkEvent&,
+        app::VideoPump& video,
+        infra::OptRef<app::IUiRoundPort>
+    ) noexcept {
+        video.on_frame_reply(r);
         return false;
     }
 
-    bool on(const proto::LinkEvent::ButtonLevel&, const proto::LinkEvent& whole) noexcept {
-        return to_round_(whole);
+    bool on(
+        const proto::LinkEvent::ButtonLevel&,
+        const proto::LinkEvent& whole,
+        app::VideoPump&,
+        infra::OptRef<app::IUiRoundPort> round
+    ) noexcept {
+        return to_round_(whole, round);
     }
 
-    bool on(const proto::LinkEvent::OsdMask&, const proto::LinkEvent& whole) noexcept {
-        return to_round_(whole);
+    bool on(
+        const proto::LinkEvent::OsdMask&,
+        const proto::LinkEvent& whole,
+        app::VideoPump&,
+        infra::OptRef<app::IUiRoundPort> round
+    ) noexcept {
+        return to_round_(whole, round);
     }
 
-    bool on(const proto::LinkEvent::PolledWord&, const proto::LinkEvent& whole) noexcept {
-        return to_round_(whole);
+    bool on(
+        const proto::LinkEvent::PolledWord&,
+        const proto::LinkEvent& whole,
+        app::VideoPump&,
+        infra::OptRef<app::IUiRoundPort> round
+    ) noexcept {
+        return to_round_(whole, round);
     }
 
-    bool misrouted(const proto::LinkEvent&, const proto::LinkEvent&) noexcept {
+    bool misrouted(
+        const proto::LinkEvent&,
+        const proto::LinkEvent&,
+        app::VideoPump&,
+        infra::OptRef<app::IUiRoundPort>
+    ) noexcept {
         TASTY_SEAT_BODY(UiLinkFan);
         roundless_drops_.add();
         return false;
     }
 
 private:
-    bool to_round_(const proto::LinkEvent& whole) noexcept {
-        if (round_)
-            return round_->take_link(whole);
+    bool to_round_(const proto::LinkEvent& whole, infra::OptRef<app::IUiRoundPort> round) noexcept {
+        if (round)
+            return round->take_link(whole);
         roundless_drops_.add();
         return false;
     }
 
-    app::VideoPump& video_;
-    infra::OptRef<app::IUiRoundPort> round_;
     infra::Tally roundless_drops_{};
 };
 

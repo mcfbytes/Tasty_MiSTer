@@ -20,12 +20,12 @@ void SaturnLadder::enter_header_() {
     rung_ = Rung::BootHeader;
 }
 
-Ex<bool> SaturnLadder::on_step() {
+Ex<bool> SaturnLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(SaturnLadder);
     switch (rung_) {
         case Rung::Unload:
 
-            if (mount_bounded(std::string_view{}) == MountState::Pending)
+            if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                 return false;
             report_.same_game = false;
             report_.bios_found = false;
@@ -36,7 +36,7 @@ Ex<bool> SaturnLadder::on_step() {
 
             games_.mounted = {};
             if (!image_path().empty()) {
-                const MountState ms = mount_bounded(image_path());
+                const MountState ms = mount_bounded(host, image_path());
                 if (ms == MountState::Pending)
                     return false;
                 report_.disc_mounted = ms == MountState::Done;
@@ -44,7 +44,7 @@ Ex<bool> SaturnLadder::on_step() {
                     games_.mounted = mount_answer().plan.game_id;
             }
             report_.same_game = !games_.mounted.empty() && games_.mounted == games_.started;
-            const proto::StatusWord status = host_.status_word();
+            const proto::StatusWord status = host.status_word();
             stage_ = status.get_bit(proto::kResetBit)
                 || (!report_.same_game && !status.get_bit(kNoResetBit));
             if (!stage_) {
@@ -57,7 +57,7 @@ Ex<bool> SaturnLadder::on_step() {
 
         case Rung::Detach:
 
-            if (!order_mount_save(std::string_view{}, true))
+            if (!order_mount_save(host, std::string_view{}, true))
                 return false;
             report_.save_detached = true;
             rung_ = Rung::ResetHold;
@@ -65,7 +65,7 @@ Ex<bool> SaturnLadder::on_step() {
 
         case Rung::ResetHold:
 
-            if (!hold_reset_())
+            if (!hold_reset_(host))
                 return false;
             if (reset_arm_) {
                 enter_header_();
@@ -79,7 +79,7 @@ Ex<bool> SaturnLadder::on_step() {
 
             const auto at = row_.current();
             if (at) {
-                auto hit = load_row(*at);
+                auto hit = load_row(host, *at);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -101,7 +101,7 @@ Ex<bool> SaturnLadder::on_step() {
 
         case Rung::MountSave: {
 
-            auto m = mount_save_rung_();
+            auto m = mount_save_rung_(host);
             if (!m)
                 return std::unexpected(m.error());
             if (!*m)
@@ -113,6 +113,7 @@ Ex<bool> SaturnLadder::on_step() {
         case Rung::BootHeader:
 
             if (!order_disc_payload(
+                    host,
                     {.facts_only = reset_arm_ || !report_.disc_mounted, .ram_cart = cart_}
                 ))
                 return false;
@@ -123,14 +124,14 @@ Ex<bool> SaturnLadder::on_step() {
 
         case Rung::SaveLoad:
 
-            if (!save_loaded_())
+            if (!save_loaded_(host))
                 return false;
             rung_ = Rung::ResetRelease;
             return false;
 
         case Rung::ResetRelease:
 
-            if (!release_reset_())
+            if (!release_reset_(host))
                 return false;
             if (stage_)
                 games_.started = games_.mounted;

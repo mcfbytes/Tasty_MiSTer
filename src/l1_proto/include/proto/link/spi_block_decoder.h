@@ -45,12 +45,11 @@ public:
         std::uint16_t err_code = 0;
     };
 
-    SpiBlockDecoder(ILinkRouter& router, BlockSlots& slots, const ISessionLive& live) noexcept
-        : slots_(slots),
-          live_(live),
+    SpiBlockDecoder(ILinkRouter& router, const ISessionLive& live) noexcept
+        : live_(live),
           out_(router) {}
 
-    void service(hal::ISpiTransport& link, IBlockRoles& roles);
+    void service(hal::ISpiTransport& link, BlockSlots& slots, IBlockRoles& roles);
 
     [[nodiscard]] bool active() const noexcept {
         return live_.session_live() && life_ == PollLife::Polling;
@@ -72,7 +71,6 @@ public:
 private:
     enum class PollLife : std::uint8_t { Polling, Retired };
 
-    BlockSlots& slots_;
     const ISessionLive& live_;
     Port out_;
     unsigned budget_ = kDrainBudget;

@@ -48,6 +48,8 @@ public:
         app::LinkTxChannel<SeatTag::Ui>& tx
     ) noexcept;
 
+    void drop_pending() noexcept;
+
     [[nodiscard]] app::hd::FrontEndBg bg() const noexcept { return bg_; }
 
     [[nodiscard]] app::hd::FrontEndBg chosen() const noexcept {

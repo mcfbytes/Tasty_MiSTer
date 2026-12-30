@@ -3,6 +3,9 @@
 
 #include <string>
 
+#include "infra/error.h"
+#include "infra/prelude.h"
+
 namespace mister::svc {
 class CardWriter;
 class Vfs;
@@ -15,6 +18,10 @@ struct SavePlaces {
     std::string former;
 };
 
-[[nodiscard]] std::string save_to_mount(SavePlaces at, const svc::Vfs& vfs, svc::CardWriter& card);
+[[nodiscard]] Ex<std::string> save_to_mount(
+    SavePlaces at,
+    const svc::Vfs& vfs,
+    svc::CardWriter& card
+);
 
 }

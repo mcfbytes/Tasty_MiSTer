@@ -27,6 +27,7 @@
 #include "ui/navigator.h"
 #include "ui/osd_renderer.h"
 #include "ui/key_decoder.h"
+#include "ui/engine_core.h"
 #include "ui/page_context.h"
 #include "ui/ui_event.h"
 
@@ -243,35 +244,36 @@ std::vector<JoyMapPrompt> asked_core_prompts(std::string_view j_names) {
     return out;
 }
 
-JoyMapPage::JoyMapPage(Spec spec)
+JoyMapPage::JoyMapPage(Spec spec, PageCall& at)
     : spec_(static_cast<Spec&&>(spec)),
       scope_(spec_.front_end || spec_.core.empty() ? MapScope::System : MapScope::Core) {
     TASTY_SEAT_BODY(JoyMapPage);
     offers_alt_ = scope_ == MapScope::Core;
     prompts_ = scope_ == MapScope::System ? menu_core_prompts() : asked_core_prompts(spec_.j_names);
-    if (!spec_.ends || prompts_.empty()) {
+    if (!at.ctx.joymap || prompts_.empty()) {
         done_ = true;
         refusals_.add();
         return;
     }
 
-    token_ = spec_.ends->arm.sample().value.token;
-    arm_next();
+    token_ = at.ctx.joymap->arm.sample().value.token;
+    arm_next(at);
 }
 
-JoyMapPage::~JoyMapPage() {
-    disarm();
+void JoyMapPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(JoyMapPage);
+    disarm(at);
 }
 
-void JoyMapPage::arm_next() {
+void JoyMapPage::arm_next(PageCall& at) {
     menu_down_.reset();
     canceling_ = false;
     token_ = token_.next();
-    spec_.ends->arm.publish(
+    at.ctx.joymap->arm.publish(
         app::input::CaptureArm{.token = token_, .armed = true, .mode = arm_mode_()}
     );
     armed_ = true;
-    spec_.ends->input_ctrl.kick();
+    at.ctx.joymap->input_ctrl.kick();
 }
 
 app::input::CaptureMode JoyMapPage::arm_mode_() const noexcept {
@@ -281,12 +283,12 @@ app::input::CaptureMode JoyMapPage::arm_mode_() const noexcept {
                                       : app::input::CaptureMode::DefineCore;
 }
 
-void JoyMapPage::disarm() {
-    if (!spec_.ends || !armed_)
+void JoyMapPage::disarm(PageCall& at) {
+    if (!at.ctx.joymap || !armed_)
         return;
-    spec_.ends->arm.publish(app::input::CaptureArm{.token = token_, .armed = false});
+    at.ctx.joymap->arm.publish(app::input::CaptureArm{.token = token_, .armed = false});
     armed_ = false;
-    spec_.ends->input_ctrl.kick();
+    at.ctx.joymap->input_ctrl.kick();
 }
 
 void JoyMapBlob::store(BlobWord word, svc::EvdevCode code) noexcept {
@@ -479,41 +481,41 @@ bool JoyMapPage::testing_() const noexcept {
     return !done_ && cur_ < prompts_.size() && is_test(prompts_[cur_].kind);
 }
 
-bool JoyMapPage::lock_to_(const app::input::CaptureHit& hit, const PageContext& ctx) {
+bool JoyMapPage::lock_to_(const app::input::CaptureHit& hit, PageCall& at) {
     if (!lock_) {
         lock_ = hit;
 
         if (testing_()) {
-            blob_ = load_joymap(hit, {}, ctx.files).value_or(JoyMapBlob{});
+            blob_ = load_joymap(hit, {}, map_sources(at.ctx)).value_or(JoyMapBlob{});
             blob_.clear_test_axes();
         }
         return true;
     }
     if (hit.device_ordinal == lock_->device_ordinal && hit.id.view() == lock_->id.view())
         return true;
-    arm_next();
+    arm_next(at);
     return false;
 }
 
-Transition JoyMapPage::go_to_(std::size_t next) {
+Transition JoyMapPage::go_to_(std::size_t next, PageCall& at) {
     cur_ = next;
     if (cur_ >= prompts_.size())
-        return end_pass_();
-    arm_next();
+        return end_pass_(at);
+    arm_next(at);
     return Transition{};
 }
 
-Transition JoyMapPage::end_pass_() {
+Transition JoyMapPage::end_pass_(PageCall& at) {
     if (!offers_alt_)
-        return finish(true);
-    disarm();
+        return finish(true, at);
+    disarm(at);
     menu_down_.reset();
-    store_();
+    store_(at);
     alt_answer_ = kNo;
     return Transition{};
 }
 
-Transition JoyMapPage::answer_alt_(const UiEvent& ev) {
+Transition JoyMapPage::answer_alt_(const UiEvent& ev, PageCall& at) {
     const bool select = ev.buttons.intersects({UiEvent::Select});
     if (ev.buttons.intersects({UiEvent::Menu}) || (select && *alt_answer_ == kNo)) {
         alt_answer_.reset();
@@ -525,28 +527,28 @@ Transition JoyMapPage::answer_alt_(const UiEvent& ev) {
     alt_answer_.reset();
     offers_alt_ = false;
     half_ = WordHalf::Alternative;
-    return go_to_(0);
+    return go_to_(0, at);
 }
 
-void JoyMapPage::clear_all_() {
+void JoyMapPage::clear_all_(PageCall& at) {
     blob_ = JoyMapBlob{};
     offers_alt_ = true;
     clearing_ = true;
-    (void)go_to_(0);
+    (void)go_to_(0, at);
 }
 
-MenuMask JoyMapPage::mask() const {
+MenuMask JoyMapPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(JoyMapPage);
     return alt_answer_ ? dense_mask(kAnswers) : MenuMask{};
 }
 
-Transition JoyMapPage::skip_() {
+Transition JoyMapPage::skip_(PageCall& at) {
     if (scope_ == MapScope::Core && cur_ > 0)
         blob_.store_half(prompts_[cur_].word, half_, svc::EvdevCode{});
     std::size_t next = cur_ + 1;
     if (testing_() && next < kFirstButton && next % 2 != 0)
         ++next;
-    return go_to_(next);
+    return go_to_(next, at);
 }
 
 bool JoyMapPage::test_axis_found_(svc::EvdevCode axis) const noexcept {
@@ -556,7 +558,7 @@ bool JoyMapPage::test_axis_found_(svc::EvdevCode axis) const noexcept {
     return false;
 }
 
-Transition JoyMapPage::test_(const app::input::CaptureHit& hit, const PageContext& ctx) {
+Transition JoyMapPage::test_(const app::input::CaptureHit& hit, PageCall& at) {
     using Source = app::input::CaptureSource;
     const std::optional<svc::EvdevCode> axis = hit.code.emu_axis();
     const bool positive = axis && hit.code == axis->key_emu_max();
@@ -568,25 +570,25 @@ Transition JoyMapPage::test_(const app::input::CaptureHit& hit, const PageContex
         && axis
         && hit.source != Source::Paddle;
     if (!tilt && !digital_dpad && !(picks && !lock_)) {
-        arm_next();
+        arm_next(at);
         return Transition{};
     }
-    if (!lock_to_(hit, ctx))
+    if (!lock_to_(hit, at))
         return Transition{};
     if (digital_dpad)
-        return go_to_(kFirstStickTest);
+        return go_to_(kFirstStickTest, at);
     if (!tilt)
-        return go_to_(cur_);
+        return go_to_(cur_, at);
     blob_.store_axis(next_test_axis_, *axis);
     next_test_axis_ = next_test_axis_.next();
     if (cur_ == kDpadRightTest)
-        return go_to_(kDpadDownTest);
+        return go_to_(kDpadDownTest, at);
     if (cur_ == kDpadDownTest)
-        return go_to_(kFirstStickTest);
-    return go_to_(next_test_axis_ == JoyMapBlob::kStickX ? kFirstButton : cur_ + 1);
+        return go_to_(kFirstStickTest, at);
+    return go_to_(next_test_axis_ == JoyMapBlob::kStickX ? kFirstButton : cur_ + 1, at);
 }
 
-Transition JoyMapPage::axis_(const app::input::CaptureHit& hit, const PageContext& ctx) {
+Transition JoyMapPage::axis_(const app::input::CaptureHit& hit, PageCall& at) {
     const std::optional<svc::EvdevCode> axis = hit.code.emu_axis();
     const BlobWord word = prompts_[cur_].word;
     const bool tilt = hit.source == app::input::CaptureSource::Stick
@@ -594,32 +596,34 @@ Transition JoyMapPage::axis_(const app::input::CaptureHit& hit, const PageContex
         && hit.code == axis->key_emu_max()
         && (word == JoyMapBlob::kStickX || blob_.code(JoyMapBlob::kStickX) != *axis);
     if (!tilt) {
-        arm_next();
+        arm_next(at);
         return Transition{};
     }
-    if (!lock_to_(hit, ctx))
+    if (!lock_to_(hit, at))
         return Transition{};
     blob_.store_axis(word, *axis);
-    return go_to_(cur_ + 1);
+    return go_to_(cur_ + 1, at);
 }
 
-Transition JoyMapPage::on_menu_(const app::input::CaptureHit& hit, const PageContext& ctx) {
+Transition JoyMapPage::on_menu_(const app::input::CaptureHit& hit, PageCall& at) {
     if (hit.kind == app::input::CaptureKind::MenuDown) {
-        if (ctx.clock)
-            menu_down_ = ctx.clock->now();
+        if (at.ctx.clock)
+            menu_down_ = at.ctx.clock->now();
         return Transition{};
     }
-    const bool held = menu_down_ && ctx.clock && ctx.clock->now() - *menu_down_ >= kCancelHold;
+    const bool held = menu_down_
+        && at.ctx.clock
+        && at.ctx.clock->now() - *menu_down_ >= kCancelHold;
     menu_down_.reset();
     canceling_ = false;
-    return held ? finish(false) : skip_();
+    return held ? finish(false, at) : skip_(at);
 }
 
-Transition JoyMapPage::finish(bool save) {
-    disarm();
+Transition JoyMapPage::finish(bool save, PageCall& at) {
+    disarm(at);
     done_ = true;
     if (save)
-        store_();
+        store_(at);
     return Transition::pop();
 }
 
@@ -627,7 +631,7 @@ bool JoyMapPage::mapping_core_pad_() const noexcept {
     return scope_ == MapScope::Core && lock_ && !done_ && !alt_answer_;
 }
 
-bool JoyMapPage::take_user_hold(UserHold hold) {
+bool JoyMapPage::take_user_hold(UserHold hold, PageCall& at) {
     TASTY_SEAT_BODY(JoyMapPage);
     if (hold == UserHold::Began) {
         if (reset_ != Reset::None || !mapping_core_pad_())
@@ -637,26 +641,26 @@ bool JoyMapPage::take_user_hold(UserHold hold) {
     }
     if (reset_ != Reset::Held)
         return false;
-    disarm();
-    if (!spec_.writes || !forget_joymap(*lock_, spec_.core, *spec_.writes))
+    disarm(at);
+    if (!at.ctx.writes || !forget_joymap(*lock_, spec_.core, *at.ctx.writes))
         refusals_.add();
     reset_ = Reset::Done;
     return true;
 }
 
-void JoyMapPage::store_() {
+void JoyMapPage::store_(PageCall& at) {
     if (!lock_)
         return;
     const std::string_view core = scope_ == MapScope::System ? std::string_view{}
                                                              : std::string_view{spec_.core};
-    if (spec_.writes && persist_joymap(*lock_, core, blob_.words(), *spec_.writes)) {
+    if (at.ctx.writes && persist_joymap(*lock_, core, blob_.words(), *at.ctx.writes)) {
         saved_ = true;
     } else {
         refusals_.add();
     }
 }
 
-Transition JoyMapPage::handle(const UiEvent& ev) {
+Transition JoyMapPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(JoyMapPage);
     if (done_) {
         if (ev.buttons.intersects({UiEvent::Select | UiEvent::Menu})) {
@@ -667,20 +671,20 @@ Transition JoyMapPage::handle(const UiEvent& ev) {
     if (reset_ != Reset::None)
         return Transition{};
     if (alt_answer_)
-        return answer_alt_(ev);
+        return answer_alt_(ev, at);
 
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_SPACE})) {
-        return lock_ || testing_() ? skip_() : Transition{};
+        return lock_ || testing_() ? skip_(at) : Transition{};
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_ALTERASE})) {
-        return lock_ ? skip_() : Transition{};
+        return lock_ ? skip_(at) : Transition{};
     }
 
     if (is_clear_key(ev.raw)) {
         if (!ev.raw.is_release()) {
             clear_key_down_ = true;
             if (lock_ && scope_ == MapScope::Core)
-                clear_all_();
+                clear_all_(at);
             return Transition{};
         }
         if (std::exchange(clear_key_down_, false) && lock_) {
@@ -693,60 +697,60 @@ Transition JoyMapPage::handle(const UiEvent& ev) {
         || KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_KPENTER})) {
 
         if (offers_alt_ && lock_ && lock_->vid.is_odd() && lock_->pid.is_odd())
-            return end_pass_();
-        return finish(lock_.has_value());
+            return end_pass_(at);
+        return finish(lock_.has_value(), at);
     }
     if (ev.buttons.intersects({UiEvent::Menu}))
-        return finish(false);
+        return finish(false, at);
     return Transition{};
 }
 
-Transition JoyMapPage::on_tick(PageContext& ctx) {
+Transition JoyMapPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(JoyMapPage);
 
     if (reset_ != Reset::None)
         return reset_ == Reset::Done ? Transition::pop() : Transition{};
-    if (done_ || alt_answer_ || !spec_.ends)
+    if (done_ || alt_answer_ || !at.ctx.joymap)
         return Transition{};
-    if (menu_down_ && ctx.clock && ctx.clock->now() - *menu_down_ >= kCancelHold)
+    if (menu_down_ && at.ctx.clock && at.ctx.clock->now() - *menu_down_ >= kCancelHold)
         canceling_ = true;
     app::input::CaptureHit hit{};
-    if (!hit_reader_.take_if_changed(spec_.ends->hit, hit))
+    if (!hit_reader_.take_if_changed(at.ctx.joymap->hit, hit))
         return Transition{};
     if (hit.token != token_)
         return Transition{};
     clearing_ = false;
     if (hit.kind != app::input::CaptureKind::Press)
-        return on_menu_(hit, ctx);
+        return on_menu_(hit, at);
     switch (prompts_[cur_].kind) {
         case PromptKind::DpadTest:
         case PromptKind::StickTest:
-            return test_(hit, ctx);
+            return test_(hit, at);
         case PromptKind::Axis:
-            return axis_(hit, ctx);
+            return axis_(hit, at);
         case PromptKind::Menu:
-            if (!lock_to_(hit, ctx))
+            if (!lock_to_(hit, at))
                 return Transition{};
             blob_.store_menu({hit.code, hit.second});
-            return go_to_(cur_ + 1);
+            return go_to_(cur_ + 1, at);
         case PromptKind::Button:
         case PromptKind::Alt:
             break;
     }
-    if (!lock_to_(hit, ctx))
+    if (!lock_to_(hit, at))
         return Transition{};
     if (taken_(prompts_[cur_], hit.code)) {
-        arm_next();
+        arm_next(at);
         return Transition{};
     }
 
     if (hit.code.is_unset()) {
         refusals_.add();
-        arm_next();
+        arm_next(at);
         return Transition{};
     }
     record(prompts_[cur_], hit);
-    return go_to_(cur_ + 1);
+    return go_to_(cur_ + 1, at);
 }
 
 template <class Visit>
@@ -843,7 +847,7 @@ void JoyMapPage::for_each_row(Visit&& visit) const {
     }
 }
 
-bool JoyMapPage::walk(PageWalk& out) const {
+bool JoyMapPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(JoyMapPage);
     (void)out.page.title.assign("Define buttons");
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -967,7 +971,7 @@ bool persist_joymap(
 std::optional<JoyMapBlob> load_joymap(
     const app::input::CaptureHit& lock,
     std::string_view core,
-    const svc::Vfs& files
+    const app::MapSources& from
 ) {
     if (lock.id_clipped)
         return std::nullopt;
@@ -975,7 +979,7 @@ std::optional<JoyMapBlob> load_joymap(
         svc::input::MapKind::Joystick,
         core,
         lock.identity(),
-        app::MapSources{.files = infra::OptRef<const svc::Vfs>{files}},
+        from,
         lock.mod
     );
     if (!map)

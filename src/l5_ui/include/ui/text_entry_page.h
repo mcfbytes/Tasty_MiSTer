@@ -24,10 +24,12 @@ public:
     explicit TextEntryPage(const TextEntryRequest& request) noexcept;
 
     PageId id() const override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    MenuMask mask() const override;
-    void set_selection(RowIndex i) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    std::optional<PopupAnswer> take_answer() override;
+    MenuMask mask(const PageView& at) const override;
+    void set_selection(RowIndex i, PageCall& at) override;
     RowIndex selection() const override;
     infra::Tally refusals() const noexcept override;
 
@@ -71,6 +73,7 @@ private:
     Transition cancel_();
 
     TextEntryRequest request_;
+    std::optional<TextAnswer> answer_{};
     EntryBuffer text_{};
     KeyGrid grid_;
     ShiftState shift_ = ShiftState::Up;

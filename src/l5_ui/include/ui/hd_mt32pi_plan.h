@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <functional>
-#include <span>
+#include <optional>
 #include <string_view>
 
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "proto/types.h"
 #include "ui/hd_plan.h"
 #include "ui/hd_rewalk.h"
-#include "ui/row.h"
 #include "ui/hd_table_options_plan.h"
 
 namespace mister::ui {
@@ -27,29 +24,26 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
+    [[nodiscard]] RowCount row_count() const override;
+    [[nodiscard]] bool row_shown(RowIndex i, const PageView& at) const override;
+    [[nodiscard]] std::optional<RowKey> row_key(RowIndex i) const override;
+    [[nodiscard]] app::hd::PageDescription::Row row_describe(
+        RowIndex i,
+        const PageView& at
+    ) const override;
+    Transition row_select(RowIndex i, PageCall& at) override;
+    Transition row_step(RowIndex i, CycleDir dir, PageCall& at) override;
+    [[nodiscard]] std::optional<Transition> row_answer(
+        const PopupAnswer& answer,
+        PageCall& at
+    ) override;
     infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
     infra::OptRef<IHdRewalk> rewalker() override;
 
-    void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
+    void rewalk(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) override;
 
 private:
-    class CurrentRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
-
-    public:
-        explicit CurrentRow(proto::OsdMask mask) noexcept : mask_(mask) {}
-
-        void reports(proto::OsdMask mask) noexcept;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-
-        Transition select(const RowCx&) override;
-
-    private:
-        proto::OsdMask mask_;
-    };
-
-    CurrentRow current_;
     HdTableRows table_;
 };
 

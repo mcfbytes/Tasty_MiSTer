@@ -231,10 +231,14 @@ void UiSink::on(const app::Event::InfoRequest& a, const app::Event::Head& h) {
     w_.trace.record(a, h);
     if (a.id == app::InfoId::ImageMountFailed)
         w_.mgl.on_item_failed(h.tag, Errc::mount_failed);
+    if (a.id == app::InfoId::SavingCartridge
+        || a.id == app::InfoId::CartSaveStalled
+        || a.id == app::InfoId::CartSaveUnwritten)
+        w_.mgl.on_load_waits();
 
     const bool quiet = a.id == app::InfoId::ScreenshotWritten && !screenshot_info_;
     if (!quiet && !a.api_only)
-        w_.menu.on_info(a.id, w_.ctx);
+        w_.menu.on_info(a.id, w_.ctx, a.gen);
     if (w_.api)
         w_.api->on_info(h.tag, a.id);
 }

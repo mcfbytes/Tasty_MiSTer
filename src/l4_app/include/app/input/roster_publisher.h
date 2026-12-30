@@ -19,18 +19,17 @@ class RosterPublisher {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    RosterPublisher(svc::input::InputService& svc, infra::OptRef<DeviceRosterCell> cell) noexcept;
+    explicit RosterPublisher(infra::OptRef<DeviceRosterCell> cell) noexcept : cell_(cell) {}
 
     void owe() noexcept { owed_ = true; }
 
     void set_unique_rows(const svc::input::KeyList& rows) noexcept;
 
-    void refresh() noexcept;
+    void refresh(const svc::input::InputService& svc) noexcept;
 
 private:
-    void publish_() noexcept;
+    void publish_(const svc::input::InputService& svc) noexcept;
 
-    svc::input::InputService& svc_;
     infra::OptRef<DeviceRosterCell> cell_;
     svc::input::KeyList unique_rows_{};
     DeviceRoster image_{};

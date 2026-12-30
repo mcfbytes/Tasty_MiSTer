@@ -70,28 +70,31 @@ infra::OptRef<InternedFile> FileBytes<P>::staged_payload_(proto::FileId id) noex
 }
 
 template <SeatTag P>
-Ex<proto::FileId> FileBytes<P>::intern(FileIntern&& file) {
+std::expected<proto::FileId, RefusedFile> FileBytes<P>::offer(FileIntern file) {
+    const auto refuse = [&file](const Error& why) {
+        return std::unexpected(RefusedFile{.why = why, .file = std::move(file)});
+    };
 
     if (file.bytes.empty()
         && (file.piece.whole.empty() || file.piece.offset != proto::kFileStart + file.piece.whole))
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+        return refuse(Error{Errc::bad_format, ERR_SITE(), 0});
 
     if (file.bytes.empty() && file.save != proto::FileId{})
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+        return refuse(Error{Errc::bad_format, ERR_SITE(), 0});
     reap_all_();
     if (live_files_() >= InternedFile::kMaxLiveFiles) {
-        return std::unexpected(Error{Errc::would_block, ERR_SITE(), InternedFile::kMaxLiveFiles});
+        return refuse(Error{Errc::would_block, ERR_SITE(), InternedFile::kMaxLiveFiles});
     }
     const auto i = stage_(file.path);
     if (!i)
-        return std::unexpected(i.error());
+        return refuse(i.error());
     const infra::OptRef<InternedFile> staged = slab_.producer().staged(*i);
     if (!staged)
-        return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
+        return refuse(Error{Errc::would_block, ERR_SITE(), 0});
     InternedFile& s = *staged;
     if (!s.ext.assign(file.ext)) {
         slab_.producer().unstage(*i);
-        return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
+        return refuse(Error{Errc::bad_format, ERR_SITE(), 0});
     }
     infra::at_index(heap_, *i) = std::move(file.bytes);
     s.bytes = infra::at_index(heap_, *i);
@@ -102,6 +105,14 @@ Ex<proto::FileId> FileBytes<P>::intern(FileIntern&& file) {
     s.save = file.save;
     s.edge = file.edge;
     return proto::FileId::of_slot(*i);
+}
+
+template <SeatTag P>
+Ex<proto::FileId> FileBytes<P>::intern(FileIntern file) {
+    auto id = offer(std::move(file));
+    if (!id)
+        return std::unexpected(id.error().why);
+    return *id;
 }
 
 template <SeatTag P>

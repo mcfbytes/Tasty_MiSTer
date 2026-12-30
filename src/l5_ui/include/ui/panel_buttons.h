@@ -136,9 +136,9 @@ private:
         }
 
         void wait_out(os::RawMonotonicClock::time_point now) noexcept {
-            if (!last_)
-                pressed_at_ = now;
-            rescued_ = adopted_;
+            pressed_at_ = now;
+            rescued_ = rescued_ || adopted_;
+            waited_ = true;
             last_ = true;
             consumed_ = true;
             adopted_ = false;
@@ -158,11 +158,14 @@ private:
 
         [[nodiscard]] bool held() const noexcept { return last_; }
 
+        [[nodiscard]] bool waited() const noexcept { return waited_; }
+
         void end_sample(bool level) noexcept {
             if (!level) {
                 consumed_ = false;
                 adopted_ = false;
                 rescued_ = false;
+                waited_ = false;
             }
             last_ = level;
         }
@@ -172,6 +175,7 @@ private:
         bool consumed_ = false;
         bool adopted_ = false;
         bool rescued_ = false;
+        bool waited_ = false;
         os::RawMonotonicClock::time_point long_at_{};
 
         os::RawMonotonicClock::time_point pressed_at_{};

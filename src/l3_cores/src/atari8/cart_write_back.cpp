@@ -9,6 +9,7 @@
 #include "cores/atari8/cart_form.h"
 #include "cores/atari8/cart_kib.h"
 #include "cores/atari8/cart_layout.h"
+#include "cores/atari8/cart_match.h"
 #include "cores/atari8/sio_dma.h"
 #include "infra/message_sum.h"
 #include "infra/span_cut.h"
@@ -18,7 +19,7 @@ namespace mister::cores::atari8 {
 namespace {
 
 constexpr Atari8Address kCartMemory{0x0280'0000};
-constexpr proto::FileSize kSecondCart{0x10'0000};
+constexpr proto::FileSize kSecondCart = kStackableFirstCart;
 constexpr proto::FileSize kCorinaEeprom{0x10'0000};
 
 constexpr proto::FileSize kCorinaFrom{0x8'0000};
@@ -62,6 +63,13 @@ proto::FileSize CartWriteBack::Stretch::home() const noexcept {
     return proto::FileSize::of(std::span(bytes));
 }
 
+infra::Percent CartWriteBack::Stretch::share_home() const noexcept {
+    return infra::Percent::share(
+        home().file_word<std::uint64_t>(),
+        infra::Percent::Whole{want.file_word<std::uint64_t>()}
+    );
+}
+
 infra::ByteCount CartWriteBack::Stretch::next_length() const noexcept {
     return infra::ByteCount::of(
         (want - home()).min(proto::FileSize::of(kMostUpload)).file_word<std::uint64_t>()
@@ -80,7 +88,7 @@ void CartWriteBack::Stretch::take(std::span<const std::byte> act_bytes) {
 void CartWriteBack::begin_core() noexcept {
     TASTY_SEAT_BODY(CartWriteBack);
     save_.reset();
-    saved_owed_ = false;
+    owed_ = ServantNotice::None;
     reset();
 }
 
@@ -92,14 +100,31 @@ void CartWriteBack::reset() noexcept {
     next_poll_ = {};
     boot_asked_.reset();
     boot_owed_ = false;
+    landing_.reset();
+    save_asked_ = false;
     eeprom_ = {};
+}
+
+void CartWriteBack::landing(CartSlot slot) noexcept {
+    TASTY_SEAT_BODY(CartWriteBack);
+    drop(slot);
+    landing_ = slot;
+}
+
+void CartWriteBack::landing_refused(CartSlot slot) noexcept {
+    TASTY_SEAT_BODY(CartWriteBack);
+    if (landing_ == slot)
+        landing_.reset();
 }
 
 void CartWriteBack::hold(CartSlot slot, Held held) noexcept {
     TASTY_SEAT_BODY(CartWriteBack);
     const bool corina = held.match.layout == CartLayout::Corina;
+    const proto::FileSize reach = held.reach;
+    landing_refused(slot);
     drop(slot);
     bay_(slot) = Bay{.held = std::move(held), .selected = true};
+    overlay_(slot, reach);
     if (!corina)
         return;
     moving_ = slot;
@@ -112,6 +137,10 @@ void CartWriteBack::hold(CartSlot slot, Held held) noexcept {
 void CartWriteBack::drop(CartSlot slot) noexcept {
     TASTY_SEAT_BODY(CartWriteBack);
     bay_(slot) = {};
+    if (landing_ == slot) {
+        landing_.reset();
+        overlay_(slot, std::nullopt);
+    }
     if (save_ && save_->slot == slot) {
         save_.reset();
         phase_ = Phase::Idle;
@@ -146,9 +175,14 @@ bool CartWriteBack::take_boot() noexcept {
     return std::exchange(boot_owed_, false);
 }
 
-bool CartWriteBack::take_saved() noexcept {
+ServantNotice CartWriteBack::take_notice() noexcept {
     TASTY_SEAT_BODY(CartWriteBack);
-    return std::exchange(saved_owed_, false);
+    return std::exchange(owed_, ServantNotice::None);
+}
+
+infra::Tally CartWriteBack::saves_failed() const noexcept {
+    TASTY_SEAT_BODY(CartWriteBack);
+    return failed_;
 }
 
 bool CartWriteBack::busy() const noexcept {
@@ -159,6 +193,13 @@ bool CartWriteBack::busy() const noexcept {
 bool CartWriteBack::saving() const noexcept {
     TASTY_SEAT_BODY(CartWriteBack);
     return phase_ == Phase::Save;
+}
+
+std::optional<infra::Percent> CartWriteBack::save_in_hand() const noexcept {
+    TASTY_SEAT_BODY(CartWriteBack);
+    if (!save_)
+        return std::nullopt;
+    return save_->image.share_home();
 }
 
 proto::MailboxAct CartWriteBack::next(ActBytes bytes, NotBefore) noexcept {
@@ -234,8 +275,13 @@ void CartWriteBack::settled(
             save_->image.take(bytes);
             if (!save_->image.whole())
                 return;
-            if (write_save_() && save_->announce)
-                saved_owed_ = true;
+            if (!write_save_()) {
+                if (Bay& bay = bay_(save_->slot); bay.held)
+                    bay.retry = true;
+                fail_save_();
+            } else if (save_->announce && owed_ == ServantNotice::None) {
+                owed_ = ServantNotice::CartSaved;
+            }
             end_save_();
             return;
     }
@@ -274,18 +320,72 @@ void CartWriteBack::read_flash_(CartFlash flash, NotBefore now) noexcept {
         Bay& bay = bay_(flash.wrote());
         bay.written = bay.held.has_value();
     }
-    if (!first_.written && !second_.written)
+    save_asked_ = save_asked_ || flash.save_now();
+    if (landing_)
         return;
-    if (!flash.save_now() && !(flash.autosave() && quiet_at_ <= now))
+    const bool asked = std::exchange(save_asked_, false);
+    if (asked || (flash.autosave() && quiet_at_ <= now))
+        start_save_(asked);
+}
+
+std::optional<CartSlot> CartWriteBack::due_(bool asked) const noexcept {
+    if (second_.written)
+        return CartSlot::Second;
+    if (first_.written)
+        return CartSlot::First;
+    if (asked && second_.retry)
+        return CartSlot::Second;
+    if (asked && first_.retry)
+        return CartSlot::First;
+    return std::nullopt;
+}
+
+void CartWriteBack::start_save_(bool asked) noexcept {
+    while (const std::optional<CartSlot> slot = due_(asked)) {
+        Bay& bay = bay_(*slot);
+        const bool wanted = bay.held && bay.held->writable;
+        bay.retry = false;
+        if (bay.overlaid) {
+            bay.written = false;
+            if (wanted)
+                fail_save_();
+            continue;
+        }
+        first_.written = false;
+        second_.written = false;
+        save_ = save_of_(*slot);
+        if (save_) {
+            save_->announce = !asked;
+            phase_ = Phase::Save;
+        } else if (wanted) {
+            fail_save_();
+        }
         return;
-    const CartSlot slot = second_.written ? CartSlot::Second : CartSlot::First;
-    first_.written = false;
-    second_.written = false;
-    save_ = save_of_(slot);
-    if (!save_)
-        return;
-    save_->announce = !flash.save_now();
-    phase_ = Phase::Save;
+    }
+}
+
+void CartWriteBack::fail_save_() noexcept {
+    owed_ = ServantNotice::WriteError;
+    failed_.add();
+}
+
+void CartWriteBack::overlay_(CartSlot landed, std::optional<proto::FileSize> reach) noexcept {
+    const auto over = [](Bay& bay) {
+        if (!bay.held)
+            return;
+        bay.overlaid = true;
+        bay.held->file.reset();
+    };
+    switch (landed) {
+        case CartSlot::First:
+            if (!reach || *reach > kStackableFirstCart)
+                over(second_);
+            return;
+        case CartSlot::Second:
+            if (first_.held && first_.held->reach > kStackableFirstCart)
+                over(first_);
+            return;
+    }
 }
 
 std::optional<CartWriteBack::Save> CartWriteBack::save_of_(CartSlot slot) noexcept {
@@ -336,8 +436,10 @@ void CartWriteBack::end_save_() noexcept {
 }
 
 void CartWriteBack::refused_() noexcept {
-    if (save_)
+    if (save_) {
+        fail_save_();
         end_save_();
+    }
     if (phase_ == Phase::MoveRead) {
 
         if (std::optional<Held>& held = bay_(moving_).held)

@@ -12,7 +12,7 @@
 
 namespace mister::cores::ide {
 
-enum class MountRule : std::uint8_t { DiskOnly, DiscElseAbsent, EveryNameDisk };
+enum class MountRule : std::uint8_t { DiskOnly, DiscElseAbsent, EveryNameDisk, DiscElseDisk };
 
 enum class ArmRule : std::uint8_t { HoldOnly, NextReset };
 

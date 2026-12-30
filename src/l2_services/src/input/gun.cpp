@@ -152,14 +152,16 @@ constexpr bool holds(std::span<const Pid> pids, Pid pid) noexcept {
     return false;
 }
 
-constexpr bool names_match(const GunRow& row, std::string_view name) noexcept {
+constexpr bool names_match(const GunRow& row, const NodeFacts& node) noexcept {
+    const std::string_view name = node.name;
     switch (row.test) {
         case NameTest::Any:
             return true;
         case NameTest::LacksFolded:
             return !infra::icontains(name, row.needle);
         case NameTest::Contains:
-            return name.find(row.needle) != std::string_view::npos;
+            return name.find(row.needle) != std::string_view::npos
+                || node.uniq.find(row.needle) != std::string_view::npos;
         case NameTest::PadNodeOf:
             return name.find(row.needle) != std::string_view::npos
                 && !name.ends_with("Mouse")
@@ -220,6 +222,10 @@ constexpr bool is_ir_axis(const AxisCal& device_cal) noexcept {
     return device_cal.max == kWiimoteIrX || device_cal.max == kWiimoteIrY;
 }
 
+constexpr AbsValue read_x(const GunFamily& f, AbsValue value) noexcept {
+    return f.mirror_x ? value.mirrored_in(*f.mirror_x) : value;
+}
+
 constexpr AbsValue kModeSlot{3};
 
 constexpr AbsValue kNoAimX{0};
@@ -271,7 +277,7 @@ std::optional<GunCal> GunCal::defaults_for(QuirkId quirk, VidPidKey device) noex
 
 std::optional<QuirkId> classify_gun(const NodeFacts& node) noexcept {
     for (const GunRow& row : kGunRows) {
-        if (row.vid == node.vid && holds(row.pids, node.pid) && names_match(row, node.name))
+        if (row.vid == node.vid && holds(row.pids, node.pid) && names_match(row, node))
             return row.family;
     }
     return std::nullopt;
@@ -313,6 +319,8 @@ AxisCal GunState::cal_for(EvdevCode code, const AxisCal& device_cal) const noexc
     const std::optional<GunFamily> f = family_of(family_);
     if (!cal_ || !f || !aiming_)
         return device_cal;
+    if (f->ir_camera && !is_ir_axis(device_cal))
+        return device_cal;
     if (code == f->aim_x)
         return cal_->x.over(device_cal);
     if (code == f->aim_y)
@@ -334,13 +342,28 @@ void GunState::note_raw(EvdevCode code, AbsValue value, const AxisCal& device_ca
     if (f->ir_camera && !is_ir_axis(device_cal))
         return;
     if (code == f->aim_x) {
-        const AbsValue x = f->mirror_x ? value.mirrored_in(*f->mirror_x) : value;
+        const AbsValue x = read_x(*f, value);
         if (x != kNoAimX)
             aim_.x = x;
     } else if (code == f->aim_y) {
         if (value != kNoAimY)
             aim_.y = value;
     }
+}
+
+std::optional<CameraAxis> GunState::camera_axis(
+    EvdevCode code,
+    AbsValue value,
+    const AxisCal& device_cal
+) const noexcept {
+    const std::optional<GunFamily> f = family_of(family_);
+    if (!f || !f->ir_camera || !is_ir_axis(device_cal))
+        return std::nullopt;
+    if (code == f->aim_x)
+        return CameraAxis{AnalogXy::Axis::X, read_x(*f, value)};
+    if (code == f->aim_y)
+        return CameraAxis{AnalogXy::Axis::Y, value};
+    return CameraAxis{};
 }
 
 void GunState::note_key(EvdevCode code, bool pressed) noexcept {

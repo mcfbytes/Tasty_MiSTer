@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proto/link/block_slots.h"
 
-#include "hal/disk_lamp.h"
 #include "infra/message_sum.h"
 #include "infra/run.h"
 #include "infra/prelude.h"
@@ -75,8 +74,7 @@ static_assert(
 BlockSlots::BlockSlots(Wiring w) noexcept
     : chan_(w.channel),
       clock_(w.clock),
-      source_(w.source),
-      lamp_(w.lamp) {}
+      activity_(w.activity) {}
 
 Ex<void> BlockSlots::announce(
     hal::ISpiTransport& link,
@@ -84,7 +82,8 @@ Ex<void> BlockSlots::announce(
     FileSize size_bytes,
     bool writable
 ) {
-    if (auto r = block_poll_.send_config(link); !r)
+    const FileSize slot0_file = records_[SlotIndex{0}].slot.file_bytes;
+    if (auto r = block_poll_.send_config(link, slot0_file); !r)
         return r;
 
     SpiFrame frame{link};
@@ -151,14 +150,11 @@ Ex<void> BlockSlots::mount(
     SlotIndex slot,
     FileSize size_bytes,
     PathId path_id,
-    IBlockRoles& roles
+    SlotAttributes attr
 ) {
     if (!slot.below<kBlockSlots>()) {
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
     }
-
-    const infra::OptRef<IImageSource> src = source_of_(backing_(roles, slot));
-    const SlotAttributes attr = src ? src->attributes(slot) : SlotAttributes{};
 
     FileSize file_bytes = size_bytes;
     FileSize extent = size_bytes;
@@ -186,15 +182,13 @@ Ex<void> BlockSlots::unmount(hal::ISpiTransport& link, SlotIndex slot) {
     return announce(link, slot, FileSize{0}, false);
 }
 
-Ex<void> BlockSlots::install_disc(SlotIndex slot, FileSize size_bytes, IBlockRoles& roles) {
+Ex<void> BlockSlots::install_disc(SlotIndex slot, FileSize size_bytes, SlotAttributes attr) {
     if (!slot.below<kBlockSlots>()) {
         return std::unexpected(slot.refusal(Errc::slot_range, ERR_SITE()));
     }
     if (size_bytes.empty()) {
         records_[slot].slot = Slot{};
     } else {
-        const infra::OptRef<IImageSource> src = source_of_(backing_(roles, slot));
-        const SlotAttributes attr = src ? src->attributes(slot) : SlotAttributes{};
 
         const MountSizes sizes{.file_bytes = size_bytes, .size_bytes = size_bytes};
         mount_row_(slot, attr, sizes, PathId{});
@@ -257,36 +251,36 @@ BlockSlots::Gate BlockSlots::gate_(SlotIndex slot, os::RawMonotonicClock::time_p
     if (!chan_)
         return Gate::Open;
     const IStorageChannel::HandsOut out = chan_->hands_out();
-    SlotRecord& r = records_[slot];
     const bool clocked = clock_.has_value();
-    if (out.ctl.contains(slot) && r.ctl.phase == SlotRecord::Credit::Phase::Live) {
-        if (!clocked || !r.ctl.overdue(now))
+    if (out.ctl.contains(slot) && records_[slot].ctl.phase == SlotRecord::Credit::Phase::Live) {
+        if (!clocked || !records_[slot].ctl.overdue(now))
             return Gate::Defer;
-        expire_(r.ctl);
+        expire_(slot, Hand::Ctl);
     }
     if (out.data.contains(slot)) {
-        SlotRecord::Credit& c = r.data;
-        if (c.phase == SlotRecord::Credit::Phase::Live) {
-            if (!clocked || !c.overdue(now))
+        if (records_[slot].data.phase == SlotRecord::Credit::Phase::Live) {
+            if (!clocked || !records_[slot].data.overdue(now))
                 return Gate::Defer;
-            expire_(c);
+            expire_(slot, Hand::Data);
         }
 
-        if (!clocked || !c.due.has_value() || now >= c.due->at())
+        if (!clocked || records_[slot].data.overdue(now))
             return Gate::Substitute;
         return Gate::Defer;
     }
     return Gate::Open;
 }
 
-void BlockSlots::expire_(SlotRecord::Credit& c) noexcept {
+void BlockSlots::expire_(SlotIndex slot, Hand hand) noexcept {
+    SlotRecord& r = records_[slot];
+    SlotRecord::Credit& c = hand == Hand::Ctl ? r.ctl : r.data;
+    c.phase = SlotRecord::Credit::Phase::Expired;
     const CreditRow& row = kCreditRows[infra::ordinal(c.kind)];
     if (row.expiry != nullptr)
         (diag_.*(row.expiry)).add();
 
     if (row.owes_answer)
         note_answer_wait_(row.bound);
-    c.phase = SlotRecord::Credit::Phase::Expired;
 }
 
 bool BlockSlots::slot_busy(SlotIndex slot) const noexcept {
@@ -319,7 +313,7 @@ bool BlockSlots::submit_fetch(
 
     if (s.size_bytes.empty() && !s.deferred_create && policy != WindowPolicy::Extentless)
         return false;
-    if (!chan_ || !source_of_(backing))
+    if (!chan_ || !backing.source())
         return false;
 
     const StorageRequest::Kind kind = answer_owed ? StorageRequest::Kind::Fetch
@@ -328,13 +322,13 @@ bool BlockSlots::submit_fetch(
         ? submit_(
               infra::make<StorageRequest>(
                   StorageRequest::Fetch{.base = base, .block_size = block_size},
-                  request_head_(slot, backing)
+                  request_head_(slot, tag_of_(slot, backing))
               )
           )
         : submit_(
               infra::make<StorageRequest>(
                   StorageRequest::ReadAhead{.base = base, .block_size = block_size},
-                  request_head_(slot, backing)
+                  request_head_(slot, tag_of_(slot, backing))
               )
           );
     if (!seq)
@@ -343,14 +337,13 @@ bool BlockSlots::submit_fetch(
     return true;
 }
 
-StorageRequest::Head BlockSlots::request_head_(
-    SlotIndex slot,
-    const BlockBacking& backing
-) const noexcept {
-    StorageRequest::Head h{next_seq_, slot, ImageTag{}, {}};
-    if (const auto src = source_of_(backing))
-        h.tag = src->request_tag(slot);
-    return h;
+StorageRequest::Head BlockSlots::request_head_(SlotIndex slot, ImageTag tag) const noexcept {
+    return StorageRequest::Head{next_seq_, slot, tag, {}};
+}
+
+ImageTag BlockSlots::tag_of_(SlotIndex slot, const BlockBacking& backing) noexcept {
+    const infra::OptRef<IImageSource> src = backing.source();
+    return src ? src->request_tag(slot) : ImageTag{};
 }
 
 bool BlockSlots::submit_create(
@@ -363,7 +356,7 @@ bool BlockSlots::submit_create(
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
             StorageRequest::Create{.bytes = len},
-            request_head_(slot, backing)
+            request_head_(slot, tag_of_(slot, backing))
         )
     );
     if (!seq)
@@ -382,7 +375,7 @@ bool BlockSlots::submit_write(
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
             StorageRequest::Write{.offset = w.offset, .bytes = w.len},
-            request_head_(slot, backing)
+            request_head_(slot, tag_of_(slot, backing))
         )
     );
     if (!seq)
@@ -398,8 +391,8 @@ void BlockSlots::credit_data_(SlotIndex slot, StorageRequest::Kind kind) noexcep
         .due = due_after(now_at_(), bound_of(kind)),
         .phase = SlotRecord::Credit::Phase::Live
     };
-    if (lamp_)
-        lamp_->note();
+    if (activity_)
+        activity_->request();
 }
 
 bool BlockSlots::submit_track_fetch_(
@@ -410,7 +403,7 @@ bool BlockSlots::submit_track_fetch_(
     const Slot& s = records_[slot].slot;
     if (s.state != Slot::State::Mounted)
         return false;
-    if (!chan_ || !source_of_(backing))
+    if (!chan_ || !backing.source())
         return false;
     const std::optional<StorageSeq> seq = submit_(
         infra::make<StorageRequest>(
@@ -420,7 +413,7 @@ bool BlockSlots::submit_track_fetch_(
                 .units = ask.units,
                 .space = ImageSpace::Track
             },
-            request_head_(slot, backing)
+            request_head_(slot, tag_of_(slot, backing))
         )
     );
     if (!seq)
@@ -444,7 +437,7 @@ bool BlockSlots::submit_track_write_(
                 .bytes = shape.unit.window_bytes(ask.units),
                 .space = ImageSpace::Track
             },
-            request_head_(slot, backing)
+            request_head_(slot, tag_of_(slot, backing))
         )
     );
     if (!seq)
@@ -453,27 +446,23 @@ bool BlockSlots::submit_track_write_(
     return true;
 }
 
-Ex<void> BlockSlots::submit_attach(SlotIndex slot, IBlockRoles& roles) noexcept {
+Ex<void> BlockSlots::submit_attach(SlotIndex slot, MountClass mount, ImageTag tag) noexcept {
     if (!slot.below<kBlockSlots>())
         return std::unexpected(submit_refusal(Errc::slot_range, slot));
     if (!chan_)
         return std::unexpected(submit_refusal(Errc::seat_absent, slot));
     if (slot_busy(slot))
         return std::unexpected(submit_refusal(Errc::busy, slot));
-
-    const BlockBacking backing = backing_(roles, slot);
-    const infra::OptRef<IImageSource> src = source_of_(backing);
-    const SlotAttributes attr = src ? src->attributes(slot) : SlotAttributes{};
     return submit_lifecycle_(
         slot,
         infra::make<StorageRequest>(
-            StorageRequest::Attach{.mount = attr.mount},
-            request_head_(slot, backing)
+            StorageRequest::Attach{.mount = mount},
+            request_head_(slot, tag)
         )
     );
 }
 
-Ex<void> BlockSlots::submit_detach(SlotIndex slot, IBlockRoles& roles) noexcept {
+Ex<void> BlockSlots::submit_detach(SlotIndex slot, ImageTag tag) noexcept {
     if (!slot.below<kBlockSlots>())
         return std::unexpected(submit_refusal(Errc::slot_range, slot));
     if (!chan_)
@@ -482,10 +471,7 @@ Ex<void> BlockSlots::submit_detach(SlotIndex slot, IBlockRoles& roles) noexcept 
         return std::unexpected(submit_refusal(Errc::busy, slot));
     return submit_lifecycle_(
         slot,
-        infra::make<StorageRequest>(
-            StorageRequest::Detach{},
-            request_head_(slot, backing_(roles, slot))
-        )
+        infra::make<StorageRequest>(StorageRequest::Detach{}, request_head_(slot, tag))
     );
 }
 
@@ -625,7 +611,7 @@ void BlockSlots::on(
     if (!at)
         return;
     const SlotIndex slot = *at;
-    if (const auto src = source_of_(backing_(roles, slot))) {
+    if (const auto src = backing_(roles, slot).source()) {
         const bool ok = h.status == StorageStatus::Ok;
         src->note_track_shape(slot, ok ? a.track : TrackShape{});
         src->note_media_access(slot, ok ? a.access : MediaAccess::ReadWrite);
@@ -644,7 +630,7 @@ void BlockSlots::on(
     if (!at)
         return;
     const SlotIndex slot = *at;
-    if (const auto src = source_of_(backing_(roles, slot)))
+    if (const auto src = backing_(roles, slot).source())
         src->note_detached(slot);
     if (records_[slot].ctl.stale(records_[slot].epoch))
         diag_.stale_completions.add();
@@ -671,63 +657,67 @@ unsigned BlockSlots::install_completions(IBlockRoles& roles) noexcept {
     const IStorageChannel::HandsOut out = chan_->hands_out();
     for (std::uint8_t i = 0; i < kBlockSlots; ++i) {
         const SlotIndex slot{i};
-        SlotRecord& r = records_[slot];
         if (out.data.contains(slot)
-            && r.data.phase == SlotRecord::Credit::Phase::Live
-            && r.data.overdue(now)) {
-            expire_(r.data);
+            && records_[slot].data.phase == SlotRecord::Credit::Phase::Live
+            && records_[slot].data.overdue(now)) {
+            expire_(slot, Hand::Data);
         }
         if (out.ctl.contains(slot)
-            && r.ctl.phase == SlotRecord::Credit::Phase::Live
-            && r.ctl.overdue(now)) {
-            expire_(r.ctl);
+            && records_[slot].ctl.phase == SlotRecord::Credit::Phase::Live
+            && records_[slot].ctl.overdue(now)) {
+            expire_(slot, Hand::Ctl);
         }
     }
     return n;
 }
 
-std::span<const std::uint8_t> BlockSlots::substitute_(
+BlockSlots::BlankPage BlockSlots::substitute_(
     SlotIndex slot,
     Lba lba,
     const BlockBacking& backing
 ) {
     if (!chan_)
-        return {};
+        return BlankPage::None;
     if (!records_[slot].slot.deferred_create)
-        return kZeroPage;
-    const infra::OptRef<IImageSource> src = source_of_(backing);
+        return BlankPage::Zeros;
+    const infra::OptRef<IImageSource> src = backing.source();
     if (src && src->fill_blank(slot, lba, blank_page_))
-        return blank_page_;
-    return kFfPage;
+        return BlankPage::Rendered;
+    return BlankPage::Ones;
 }
 
-[[nodiscard]] Ex<void> BlockSlots::emit_read_data_phase_(
+std::span<const std::uint8_t> BlockSlots::blank_bytes_(BlankPage page) const noexcept {
+    switch (page) {
+        case BlankPage::None:
+            break;
+        case BlankPage::Zeros:
+            return kZeroPage;
+        case BlankPage::Ones:
+            return kFfPage;
+        case BlankPage::Rendered:
+            return blank_page_;
+    }
+    return {};
+}
+
+Ex<void> BlockSlots::emit_read_data_phase_(
     hal::ISpiTransport& link,
     SlotIndex slot,
-    std::span<const std::uint8_t> serve,
-    std::size_t offset,
+    std::span<const std::uint8_t> bytes,
     FileSize nbytes,
-    SectorAck ack,
-    BlockCount blks,
-    bool count_blocks
+    SectorAck ack
 ) {
     hal::Selected cs(link, hal::ChipSelect::Io);
 
     if (auto r = link.transfer(ack.with_opcode(UioOp::SectorRd)); !r) {
         return std::unexpected(r.error());
     }
-    if (FileSize::of(serve) < FileSize{offset}.advance(nbytes)) {
+    if (FileSize::of(bytes) < nbytes) {
         return std::unexpected(slot.refusal(Errc::io, ERR_SITE()));
     }
-    if (auto r = link.block_write(
-            infra::affine::first(infra::affine::from(serve, FileSize{offset}), nbytes)
-        );
-        !r) {
+    if (auto r = link.block_write(infra::affine::first(bytes, nbytes)); !r) {
         return std::unexpected(r.error());
     }
-
-    if (count_blocks)
-        diag_.blocks_served.add(blks.tally());
     return {};
 }
 
@@ -758,10 +748,10 @@ Ex<bool> BlockSlots::answer_read(
     );
     if (hit.is != ResidentWindow::Hit::Is::Image)
         return false;
-    if (auto r = emit_read_data_phase_(link, slot, hit.bytes, 0, FileSize{nbytes}, ack, blks, true);
-        !r) {
+    if (auto r = emit_read_data_phase_(link, slot, hit.bytes, FileSize{nbytes}, ack); !r) {
         return std::unexpected(r.error());
     }
+    diag_.blocks_served.add(blks.tally());
     return true;
 }
 
@@ -805,7 +795,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_read(
     const bool no_extent = s.size_bytes.empty()
         && !s.deferred_create
         && policy != WindowPolicy::Extentless;
-    if (s.state != Slot::State::Mounted || no_extent || !chan_ || !source_of_(backing)) {
+    if (s.state != Slot::State::Mounted || no_extent || !chan_ || !backing.source()) {
         return answer_read_substitute_(pass, false);
     }
     if (submit_fetch(slot, req.lba, block_size, true, backing, policy)) {
@@ -842,17 +832,7 @@ Ex<BlockSlots::Pass> BlockSlots::answer_read_image_(
 ) {
 
     const bool blank = records_[p.slot].slot.deferred_create;
-    if (auto r = emit_read_data_phase_(
-            p.link,
-            p.slot,
-            image.bytes,
-            0,
-            p.nbytes,
-            p.ack,
-            p.blks,
-            !blank
-        );
-        !r) {
+    if (auto r = emit_read_data_phase_(p.link, p.slot, image.bytes, p.nbytes, p.ack); !r) {
         return std::unexpected(r.error());
     }
     if (blank) {
@@ -860,6 +840,7 @@ Ex<BlockSlots::Pass> BlockSlots::answer_read_image_(
         chan_->install(p.slot, ResidentWindow{});
         return Pass::Answered;
     }
+    diag_.blocks_served.add(p.blks.tally());
     if (image.read_ahead)
         (void)submit_fetch(p.slot, *image.read_ahead, p.block_size, false, p.backing, p.policy);
     return Pass::Answered;
@@ -878,23 +859,14 @@ Ex<BlockSlots::Pass> BlockSlots::answer_read_overdue_(
 
 Ex<BlockSlots::Pass> BlockSlots::answer_read_substitute_(const ReadPass& p, bool rearmed) {
     (rearmed ? diag_.rearmed_substitutes : diag_.blank_filled).add();
-    if (auto r = emit_read_data_phase_(
-            p.link,
-            p.slot,
-            substitute_(p.slot, p.lba, p.backing),
-            0,
-            p.nbytes,
-            p.ack,
-            p.blks,
-            false
-        );
-        !r) {
+    const BlankPage page = substitute_(p.slot, p.lba, p.backing);
+    if (auto r = emit_read_data_phase_(p.link, p.slot, blank_bytes_(page), p.nbytes, p.ack); !r) {
         return std::unexpected(r.error());
     }
     return Pass::Answered;
 }
 
-Ex<std::span<std::uint8_t>> BlockSlots::drain_write_(
+Ex<void> BlockSlots::drain_write_(
     hal::ISpiTransport& link,
     SlotIndex slot,
     infra::ByteCount payload,
@@ -921,7 +893,7 @@ Ex<std::span<std::uint8_t>> BlockSlots::drain_write_(
     if (auto r = link.block_read(part); !r) {
         return std::unexpected(r.error());
     }
-    return part;
+    return {};
 }
 
 Ex<BlockSlots::Pass> BlockSlots::serve_write(
@@ -938,7 +910,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_write(
     }
 
     Slot& s = records_[req.slot].slot;
-    const infra::OptRef<IImageSource> src = source_of_(backing);
+    const infra::OptRef<IImageSource> src = backing.source();
     if (!src || s.state != Slot::State::Mounted) {
         diag_.write_failures.add();
         return Pass::Answered;
@@ -1008,19 +980,11 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_read_(
     const ResidentWindow::Hit hit = home ? home->window.track_hit(ask, home->bytes)
                                          : ResidentWindow::Hit{};
     if (hit.is == ResidentWindow::Hit::Is::Image) {
-        if (auto r = emit_read_data_phase_(
-                link,
-                slot,
-                hit.bytes,
-                0,
-                FileSize::of(hit.bytes),
-                ack,
-                ask.units,
-                true
-            );
+        if (auto r = emit_read_data_phase_(link, slot, hit.bytes, FileSize::of(hit.bytes), ack);
             !r) {
             return std::unexpected(r.error());
         }
+        diag_.blocks_served.add(ask.units.tally());
         chan_->install(slot, ResidentWindow{});
         return Pass::Answered;
     }
@@ -1050,7 +1014,7 @@ Ex<BlockSlots::Pass> BlockSlots::serve_track_write_(
         return std::unexpected(drained.error());
     }
 
-    if (!source_of_(backing)
+    if (!backing.source()
         || s.state != Slot::State::Mounted
         || !submit_track_write_(slot, ask, backing)) {
         diag_.write_failures.add();
@@ -1121,7 +1085,7 @@ Ex<SpiBlockPoll::Decode> BlockSlots::poll_block(
     IBlockRoles& roles,
     std::optional<SdStatusWord> known
 ) {
-    return block_poll_.poll(link, roles, server_, known);
+    return block_poll_.poll(link, roles, server_, records_[SlotIndex{0}].slot.file_bytes, known);
 }
 
 void BlockSlots::reset_all() noexcept {

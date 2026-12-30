@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "app/slot_occupancy.h"
 #include "proto/item_table.h"
@@ -63,41 +64,43 @@ const SourceLabel* source_label(app::SlotSource s) noexcept {
 
 HdCoreAboutPlan::HdCoreAboutPlan(const HdPlanInputs& in) {
     TASTY_SEAT_BODY(HdCoreAboutPlan);
-    for (const proto::Item& it : in.items.items()) {
+    std::vector<Line> lines;
+    for (const proto::Item& it : in.at.menu.items.items()) {
         const AboutKind* a = about_kind(it.kind);
         if (a == nullptr || proto::evaluate(it, in.env.hdmask).hidden)
             continue;
         if (!a->label.empty()) {
-            Line& l = lines_.emplace_back(Line{std::string(a->label), {}});
-            (void)l.value.assign(in.items.subfield(it, 1));
+            Line& l = lines.emplace_back(Line{std::string(a->label), {}});
+            (void)l.value.assign(in.at.menu.items.subfield(it, 1));
             continue;
         }
         for (unsigned n = 1; n < it.subfield_count; ++n) {
-            const std::string_view text = in.items.subfield(it, n);
+            const std::string_view text = in.at.menu.items.subfield(it, n);
             if (!text.empty())
-                lines_.push_back(Line{std::string(text), {}});
+                lines.push_back(Line{std::string(text), {}});
         }
     }
 
-    if (!lines_.empty()) {
-        Line& name = *lines_.emplace(lines_.begin(), Line{std::string(kCoreNameLabel), {}});
-        (void)name.value.assign(in.items.core_name());
-        add_files_(in);
+    if (!lines.empty()) {
+        Line& name = *lines.emplace(lines.begin(), Line{std::string(kCoreNameLabel), {}});
+        (void)name.value.assign(in.at.menu.items.core_name());
+        lines = with_files_(in, std::move(lines));
     }
-    HdListPage::kMaxRows.clip(lines_);
+    HdListPage::kMaxRows.clip(lines);
 
-    rows_.reserve(lines_.size());
-    for (const Line& l : lines_) {
-        refs_.emplace_back(
-            rows_.emplace_back(HdValueRow::Spec{.label = l.label, .value = l.value})
+    for (const Line& l : lines)
+        list_.add(
+            std::make_unique<HdValueRow>(HdValueRow::Spec{.label = l.label, .value = l.value})
         );
-    }
 }
 
-void HdCoreAboutPlan::add_files_(const HdPlanInputs& in) {
-    const app::SlotOccupancy* held = in.ctx.core.occupancy();
+std::vector<HdCoreAboutPlan::Line> HdCoreAboutPlan::with_files_(
+    const HdPlanInputs& in,
+    std::vector<Line> lines
+) {
+    const app::SlotOccupancy* held = in.at.ctx.core.occupancy();
     if (held == nullptr || held->conf_gen != in.env.conf_gen)
-        return;
+        return lines;
     for (const std::optional<app::SlotHolding>& place : held->slots) {
         if (!place)
             break;
@@ -106,9 +109,10 @@ void HdCoreAboutPlan::add_files_(const HdPlanInputs& in) {
         if (l == nullptr || slot.name.view().empty())
             continue;
         const bool image = slot.row.kind == proto::FileRowKind::Mount;
-        Line& line = lines_.emplace_back(Line{std::string(image ? l->image : l->file), {}});
+        Line& line = lines.emplace_back(Line{std::string(image ? l->image : l->file), {}});
         (void)line.value.assign(slot.name.view());
     }
+    return lines;
 }
 
 PageId HdCoreAboutPlan::id() const {
@@ -119,11 +123,6 @@ PageId HdCoreAboutPlan::id() const {
 std::string_view HdCoreAboutPlan::title() const {
     TASTY_SEAT_BODY(HdCoreAboutPlan);
     return "About this core";
-}
-
-std::span<const std::reference_wrapper<IRow>> HdCoreAboutPlan::rows() const {
-    TASTY_SEAT_BODY(HdCoreAboutPlan);
-    return refs_;
 }
 
 }

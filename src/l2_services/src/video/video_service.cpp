@@ -160,12 +160,6 @@ std::optional<ModeSpec> scan_mode(std::string_view spec) {
 
 }
 
-VideoService::VideoService(Wiring w, adv7513::Io io) noexcept
-    : hdmi_(io),
-      sink_(w.sink),
-      sampler_(w.sampler),
-      pll_(w.pll) {}
-
 Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) const {
 
     const auto scanned = scan_mode(spec);
@@ -259,37 +253,35 @@ Ex<video_timing::ParsedMode> VideoService::parse_mode(std::string_view spec) con
     return std::unexpected(Error{Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(cnt)});
 }
 
-Ex<void> VideoService::apply(const Modeline& m, PllBlock pll, Modeline::WireOptions opt) {
-
-    if (!sink_)
-        return err(Errc::negotiation, ERR_SITE());
+Ex<void> VideoService::apply(
+    IVideoWireSink& sink,
+    const hal::IPixelPll& pll,
+    const Modeline& m,
+    PllBlock block,
+    Modeline::WireOptions opt
+) {
 
     if (m.fpix_mhz > 0.0) {
-        if (!pll_)
-            return err(Errc::negotiation, ERR_SITE());
         const auto target = hal::PixelClockMhz::of(m.fpix_mhz);
-        const auto plan = target ? pll_->plan(*target) : std::nullopt;
+        const auto plan = target ? pll.plan(*target) : std::nullopt;
         if (!plan) {
             return err(Errc::bad_format, ERR_SITE(), static_cast<std::uint32_t>(m.fpix_mhz));
         }
-        pll = plan->block;
+        block = plan->block;
     }
 
     opt.vsync_align = opt.vsync_align && (m.fpix_mhz > 0.0);
 
-    const std::array<hal::LinkWord, 26> words = m.to_wire(pll, opt);
-    return sink_->publish(
+    const std::array<hal::LinkWord, 26> words = m.to_wire(block, opt);
+    return sink.publish(
         proto::UioOp::SetVideo,
         std::span<const hal::LinkWord>(words.data(), words.size())
     );
 }
 
-Ex<void> VideoService::poll_resolution() {
+Ex<void> VideoService::poll_resolution(IResolutionSampler& sampler) {
 
-    if (!sampler_)
-        return err(Errc::negotiation, ERR_SITE());
-
-    auto s = sampler_->sample();
+    auto s = sampler.sample();
     if (!s)
         return err(s.error().code, ERR_SITE(), s.error().detail);
 

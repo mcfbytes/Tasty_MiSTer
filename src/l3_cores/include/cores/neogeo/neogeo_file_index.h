@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "cores/post_notify.h"
 #include "proto/types.h"
@@ -78,6 +79,10 @@ struct FileIndex {
         return *this == Prom || *this == Prom2;
     }
 
+    [[nodiscard]] constexpr std::optional<proto::FileOffset> sprites_after(
+        proto::FileSize size
+    ) const noexcept;
+
     [[nodiscard]] constexpr bool in_pcm_range() const noexcept {
         return at_or_above(VromB) && below(CromFirst);
     }
@@ -108,5 +113,17 @@ inline constexpr FileIndex FileIndex::Fill{18};
 inline constexpr FileIndex FileIndex::VromB{48};
 inline constexpr FileIndex FileIndex::CromFirst{64};
 static_assert(sizeof(FileIndex) == 1);
+
+constexpr std::optional<proto::FileOffset> FileIndex::sprites_after(
+    proto::FileSize size
+) const noexcept {
+    if (*this == Prom)
+        return proto::FileOffset{0x20'0000} + size;
+    if (*this == FileIndex{5})
+        return proto::FileOffset{0x28'0000} + size;
+    if (*this == Prom2)
+        return proto::FileOffset{0x30'0000} + size;
+    return std::nullopt;
+}
 
 }

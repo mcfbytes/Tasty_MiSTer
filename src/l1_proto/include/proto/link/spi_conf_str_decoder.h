@@ -25,10 +25,12 @@ class SpiConfStrDecoder {
 public:
     using Port = LinkPort<LinkEvent::ConfStr>;
 
-    SpiConfStrDecoder(CoreSession& session, ILinkRouter& router, const BindGeneration& gen) noexcept
+    SpiConfStrDecoder(CoreSession& session, ILinkRouter& router, BindGeneration gen) noexcept
         : session_(session),
           gen_(gen),
           out_(router) {}
+
+    void bind_generation(BindGeneration gen) noexcept { gen_ = gen; }
 
     void service(Wire& wire) noexcept;
 
@@ -48,7 +50,7 @@ private:
     void refuse_(Errc code) noexcept;
 
     CoreSession& session_;
-    const BindGeneration& gen_;
+    BindGeneration gen_;
     Port out_;
 
     std::array<std::uint8_t, CoreSession::kConfStrCap - 1> buf_{};

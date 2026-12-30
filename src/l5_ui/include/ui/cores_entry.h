@@ -28,9 +28,9 @@ class CoresEntry final {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    void bind(PageContext& ctx);
+    Transition open(bool recents_first, PageCall& at);
 
-    Transition open(PageContext& ctx, bool recents_first);
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
 
     infra::Tally refusals() const noexcept {
         TASTY_SEAT_BODY(CoresEntry);
@@ -38,15 +38,9 @@ public:
     }
 
 private:
-    infra::OptRef<BrowserLaunch> browser_() const noexcept {
-        return launches_ ? launches_->browser : infra::OptRef<BrowserLaunch>{};
-    }
-
     infra::Tally refusals_{};
-    infra::OptRef<PageLaunches> launches_{};
-    infra::OptRef<const IBrowseSource> storage_{};
-    infra::OptRef<app::recents::RecentsStore> recents_{};
     CorePickHost core_pick_{};
+    AskId browsing_{};
 };
 
 }

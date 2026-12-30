@@ -21,6 +21,7 @@
 #include "infra/seat.h"
 #include "infra/xthread/park_wake.h"
 #include "os/clock.h"
+#include "os/deadline.h"
 #include "os/vt_console.h"
 
 namespace mister::app {
@@ -72,6 +73,8 @@ public:
 
     [[nodiscard]] HdPresence presence(const HdPresenceFacts& facts) const noexcept;
 
+    void on_core_switch() noexcept;
+
     void release_console() noexcept;
 
 private:
@@ -114,6 +117,9 @@ private:
     void take_jobs_() noexcept;
     void raise_job_(HdFlipChannel::Job job) noexcept;
     [[nodiscard]] bool reraise_() noexcept;
+
+    [[nodiscard]] bool raise_(const FbView& view) noexcept;
+    void serve_reveal_() noexcept;
     void sync_console_() noexcept;
     void capture_console_() noexcept;
     void release_console_() noexcept;
@@ -131,6 +137,8 @@ private:
     std::optional<HdFlipChannel::Job> owed_{};
     std::optional<FbLease> lease_{};
 
+    std::optional<os::Deadline> reveal_at_{};
+
     Standing standing_{};
     Standing standing_sent_{};
     Open open_{};
@@ -147,6 +155,7 @@ private:
     Phase phase_ = Phase::Closed;
     bool reraise_owed_ = false;
     bool drop_owed_ = false;
+    bool curtain_due_ = false;
 
     std::optional<SurfaceAsk> refusal_{};
 };

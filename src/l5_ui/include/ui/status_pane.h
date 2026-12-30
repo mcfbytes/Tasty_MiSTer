@@ -35,17 +35,18 @@ public:
     static constexpr std::string_view kUnavailable = "Not available";
 
     explicit StatusWait(infra::OptRef<const os::IClock> clock) noexcept
-        : clock_(clock),
-          opened_(clock.has_value() ? clock->now() : os::RawMonotonicClock::time_point{}) {}
+        : opened_(clock.has_value() ? clock->now() : os::RawMonotonicClock::time_point{}) {}
 
-    [[nodiscard]] std::string_view word(bool may_arrive) const noexcept {
-        if (may_arrive && clock_.has_value() && clock_->now() - opened_ < kGrace)
+    [[nodiscard]] std::string_view word(
+        bool may_arrive,
+        infra::OptRef<const os::IClock> clock
+    ) const noexcept {
+        if (may_arrive && clock.has_value() && clock->now() - opened_ < kGrace)
             return kChecking;
         return kUnavailable;
     }
 
 private:
-    infra::OptRef<const os::IClock> clock_{};
     os::RawMonotonicClock::time_point opened_{};
 };
 

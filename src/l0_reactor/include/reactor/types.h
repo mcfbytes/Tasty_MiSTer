@@ -9,6 +9,7 @@
 #include "infra/json_name.h"
 #include "infra/json_out.h"
 #include "infra/narrow_duration.h"
+#include "infra/wrapping.h"
 #include "os/clock.h"
 
 namespace mister::reactor {
@@ -30,7 +31,9 @@ using RoundSpan = infra::Nanos32;
 struct FrameSeq {
     std::uint32_t v = 0;
 
-    [[nodiscard]] constexpr FrameSeq next() const noexcept { return FrameSeq{v + 1u}; }
+    [[nodiscard]] constexpr FrameSeq next() const noexcept {
+        return FrameSeq{infra::wrapping_add(v, 1u)};
+    }
 
     [[nodiscard]] constexpr std::uint32_t word() const noexcept {
         const std::uint32_t w = v;
@@ -49,7 +52,9 @@ struct LeadUpSlot {
 struct RoundSeq {
     std::uint32_t v = 0;
 
-    [[nodiscard]] constexpr RoundSeq next() const noexcept { return RoundSeq{v + 1u}; }
+    [[nodiscard]] constexpr RoundSeq next() const noexcept {
+        return RoundSeq{infra::wrapping_add(v, 1u)};
+    }
 
     template <std::uint32_t N>
     [[nodiscard]] constexpr LeadUpSlot lead_slot() const noexcept {

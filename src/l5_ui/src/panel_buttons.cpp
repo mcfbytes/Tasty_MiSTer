@@ -65,7 +65,7 @@ PanelButtons::Acts PanelButtons::sample_osd(
     const bool but = osd_held_;
     ButtonMachine& m = osd_btn_;
 
-    if (playlist && but && (!m.held() || m.adopted()))
+    if (playlist && but && (!m.held() || m.waited() || m.adopted()))
         m.wait_out(now);
     if (m.press_edge(but, now, kOsdLongPress))
         button_edges_.add();

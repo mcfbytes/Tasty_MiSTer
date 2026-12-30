@@ -38,7 +38,7 @@ class MountQueue;
 class RtcCadence;
 class SaveOwnerMounts;
 class SessionOwner;
-class VideoWire;
+class VideoStager;
 
 namespace replay {
 class SettleStage;
@@ -66,15 +66,15 @@ class StMediaLadder;
 
 namespace mister::ui {
 class CheatsPage;
-class CoreOptionsPage;
 class CoreSettingsPage;
 class DipsPage;
 class FrontEndBackground;
 class FrontEndConsoleFlag;
-class HdCheatsPlan;
-class HdDipsPlan;
-class HdStateSlotsPlan;
-class HdTableRows;
+struct HdCheatsState;
+struct HdDipsState;
+struct HdStateSlotsState;
+struct HdTableState;
+class OptionsDesk;
 class UiRound;
 }
 
@@ -107,10 +107,10 @@ using LinkOpProducers = std::tuple<
         LoadWalk,
         replay::SettleStage,
         cores::BootLadder,
-        ui::CoreOptionsPage,
         ui::FrontEndBackground,
         ui::FrontEndConsoleFlag,
-        ui::HdStateSlotsPlan>,
+        ui::HdStateSlotsState,
+        ui::OptionsDesk>,
     OpUnproduced<proto::LinkOp::Kind::OsdFlush, kOwedOsdFlush>,
     OpProducer<proto::LinkOp::Kind::JoyEmit, input::LinkPadSink>,
     OpProducer<proto::LinkOp::Kind::SendRtc, RtcCadence>,
@@ -156,11 +156,11 @@ using LinkOpProducers = std::tuple<
         LinkSession,
         MglPlayer,
         ui::DipsPage,
-        ui::HdDipsPlan>,
-    OpProducer<proto::LinkOp::Kind::StagedFrame, VideoWire>,
-    OpProducer<proto::LinkOp::Kind::ApplyCheats, ui::CheatsPage, ui::HdCheatsPlan>,
-    OpProducer<proto::LinkOp::Kind::SetDip, ConfigSaves, ui::DipsPage, ui::HdDipsPlan>,
-    OpProducer<proto::LinkOp::Kind::SetCoreOption, ui::CoreSettingsPage, ui::HdTableRows>,
+        ui::HdDipsState>,
+    OpProducer<proto::LinkOp::Kind::StagedFrame, VideoStager>,
+    OpProducer<proto::LinkOp::Kind::ApplyCheats, ui::CheatsPage, ui::HdCheatsState>,
+    OpProducer<proto::LinkOp::Kind::SetDip, ConfigSaves, ui::DipsPage, ui::HdDipsState>,
+    OpProducer<proto::LinkOp::Kind::SetCoreOption, ui::CoreSettingsPage, ui::HdTableState>,
     OpProducer<proto::LinkOp::Kind::AnnounceMount, cores::BootLadder>,
     OpProducer<proto::LinkOp::Kind::SetWideIndex, cores::BootLadder>,
     OpProducer<proto::LinkOp::Kind::CoreReset, SessionOwner>,
@@ -185,7 +185,8 @@ using LinkOpProducers = std::tuple<
     OpProducer<proto::LinkOp::Kind::JoySpinner, input::LinkPadSink>,
     OpProducer<proto::LinkOp::Kind::SessionUpHeld, SessionOwner>,
     OpProducer<proto::LinkOp::Kind::ResetCheats, SessionOwner>,
-    OpProducer<proto::LinkOp::Kind::SetBoardLeds, input::InputDecode>>;
+    OpProducer<proto::LinkOp::Kind::SetBoardLeds, input::InputDecode>,
+    OpProducer<proto::LinkOp::Kind::ReadOsdMask, SessionOwner>>;
 
 namespace detail {
 template <class T>

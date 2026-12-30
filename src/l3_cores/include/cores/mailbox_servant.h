@@ -9,6 +9,8 @@
 
 #include "cores/load_choice.h"
 #include "cores/load_notice.h"
+#include "infra/percent.h"
+#include "infra/tally.h"
 #include "proto/mailbox_act.h"
 #include "proto/mailbox_bus.h"
 #include "proto/mailbox_result.h"
@@ -59,6 +61,10 @@ public:
     virtual void mounted(proto::IoIndex, std::string_view) {}
 
     [[nodiscard]] virtual bool settled_down() const noexcept { return true; }
+
+    [[nodiscard]] virtual std::optional<infra::Percent> save_in_hand() const noexcept { return {}; }
+
+    [[nodiscard]] virtual infra::Tally saves_failed() const noexcept { return {}; }
 
     [[nodiscard]] virtual ServantNotice take_notice() noexcept { return ServantNotice::None; }
 

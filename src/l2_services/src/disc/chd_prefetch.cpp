@@ -1,86 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/disc/chd_prefetch.h"
 
-#include <chrono>
-#include <new>
+#include <atomic>
+#include <cstdint>
+#include <optional>
+#include <utility>
 
 #include "infra/prelude.h"
-#include "os/timespec.h"
 
 namespace mister::svc::disc {
-
-namespace {
-
-constexpr infra::ParkTimeout kRunningPollMs{100};
-constexpr infra::ParkTimeout kParkedPollMs = infra::kForever;
-}
-
-Ex<void> ChdPrefetch::open() {
-    if (slab_ == nullptr) {
-
-        slab_.reset(new (std::nothrow) std::byte[kPrefetchBudgetBytes]);
-        if (slab_ == nullptr)
-            return std::unexpected(Error{Errc::os, ERR_SITE(), 0});
-    }
-    if (opened())
-        return {};
-    return wake_->open_fd();
-}
-
-void ChdPrefetch::rest_(infra::ParkTimeout ms, HunkIndex want, bool watch_free) noexcept {
-    rests_ = true;
-    rest_parked_ = false;
-    rest_ms_ = ms;
-    want_seen_ = want;
-    watch_free_ = watch_free;
-}
-
-bool ChdPrefetch::idle() const noexcept {
-    if (!rests_)
-        return false;
-
-    if (rest_parked_)
-        return parked() && media_.outbound() == 0 && !latch_.pending();
-    return !(
-        media_.outbound() != 0
-        || latch_.pending()
-        || want_hunk_.load(std::memory_order_acquire) != want_seen_
-        || (watch_free_ && chan_.outbound() != 0)
-    );
-}
-
-void ChdPrefetch::request_park() noexcept {
-    latch_.handed_over();
-    ticket_ = latch_.ask(PrefetchRelease::Source);
-}
-
-bool ChdPrefetch::park_acked() noexcept {
-    return !opened() || latch_.released(ticket_);
-}
 
 void ChdPrefetch::reset_consumer_() noexcept {
 
     for (std::size_t i = 0; i < resident_count_; ++i)
-        resident_[i] = Chan::Loan{};
+        resident_[i] = PrefetchWires::Hunks::Loan{};
     resident_count_ = 0;
-    (void)chan_.reclaim_all_parked();
+
+    while (const PrefetchWires::Hunks::Loan home = hunks_.reap()) {
+    }
     want_ = HunkIndex::none();
+}
+
+bool ChdPrefetch::all_home_() const noexcept {
+    const PrefetchWires::Hunks::Census c = hunks_.census();
+    return c.idle == c.live;
+}
+
+void ChdPrefetch::give_back_(PrefetchWires::Hunks::Loan hand) noexcept {
+    if (wires_.latch.asked() != lent_under_)
+        return;
+    if (wires_.parked.load(std::memory_order_acquire))
+        return;
+    hunks_.send(std::move(hand));
 }
 
 bool ChdPrefetch::owner_sees_parked_() noexcept {
     reap_handovers_();
-    return !handover_out_ && parked();
+    return !handover_out_ && wires_.parked.load(std::memory_order_acquire);
 }
 
 void ChdPrefetch::reap_handovers_() noexcept {
 
-    while (Media::Loan back = media_.reap())
+    while (PrefetchWires::Media::Loan back = media_.reap())
         handover_out_ = false;
 }
 
 bool ChdPrefetch::settle_park() noexcept {
 
-    if (!opened())
+    if (!wires_.opened())
         return true;
     if (!owner_sees_parked_()) {
 
@@ -88,13 +55,14 @@ bool ChdPrefetch::settle_park() noexcept {
         return false;
     }
     reset_consumer_();
-    poisoned_ = false;
-    return true;
+
+    poisoned_ = !all_home_();
+    return !poisoned_;
 }
 
 Ex<void> ChdPrefetch::attach(std::unique_ptr<IChdSource> src, ChdGeometry geo) noexcept {
 
-    if (!opened())
+    if (!wires_.opened())
         return std::unexpected(Error{Errc::io, ERR_SITE(), 0});
 
     if (!owner_sees_parked_())
@@ -112,19 +80,12 @@ Ex<void> ChdPrefetch::attach(std::unique_ptr<IChdSource> src, ChdGeometry geo) n
         return std::unexpected(geo.hunk_bytes.refusal(Errc::bad_format, ERR_SITE()));
     }
 
-    if (slab_ == nullptr) {
-        return std::unexpected(geo.hunk_bytes.refusal(Errc::os, ERR_SITE()));
-    }
     if (geo.extent_of(*depth) > kPrefetchBudgetBytes) {
         return std::unexpected(geo.hunk_bytes.refusal(Errc::bad_format, ERR_SITE()));
     }
 
-    for (std::size_t i = 0; i < resident_count_; ++i)
-        resident_[i] = Chan::Loan{};
-    resident_count_ = 0;
-    want_ = HunkIndex::none();
-    (void)chan_.reclaim_all_parked();
-    want_hunk_.store(HunkIndex::none(), std::memory_order_release);
+    reset_consumer_();
+    wires_.want_hunk.store(HunkIndex::none(), std::memory_order_release);
 
     hunk_extent_ = geo.hunk_extent();
     depth_ = *depth;
@@ -135,166 +96,39 @@ Ex<void> ChdPrefetch::attach(std::unique_ptr<IChdSource> src, ChdGeometry geo) n
     media.geo = geo;
     media.forward_span = avail < kPrefetchForwardSpan ? avail : kPrefetchForwardSpan;
 
-    media.stamp = latch_.asked();
+    lent_under_ = wires_.latch.asked();
+    media.stamp = lent_under_;
 
-    if (!chan_.set_live(static_cast<std::uint8_t>(depth_.v))) {
+    if (!hunks_.set_live(static_cast<std::uint8_t>(depth_.v))) {
         depth_ = HunkCount{};
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     }
-    for (HunkCount seeded{}; seeded < depth_; seeded += kOneHunk)
-        chan_.send(chan_.acquire());
 
     if (auto r = hand_over_(std::move(media)); !r) {
-        (void)chan_.reclaim_all_parked();
         depth_ = HunkCount{};
         return r;
     }
 
-    wake_->kick();
+    for (HunkCount seeded{}; seeded < depth_; seeded += kOneHunk)
+        hunks_.send(hunks_.acquire());
+
+    wires_.wake.flag().kick();
     return {};
 }
 
 Ex<void> ChdPrefetch::hand_over_(ChdMedia&& media) noexcept {
     reap_handovers_();
-    Media::Loan loan = media_.acquire();
+    PrefetchWires::Media::Loan loan = media_.acquire();
     if (!loan)
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     *loan = std::move(media);
-    const std::uint32_t refused = media_.breaches();
+    const std::uint32_t refused = wires_.media.breaches();
     media_.send(std::move(loan));
 
-    if (media_.breaches() != refused)
+    if (wires_.media.breaches() != refused)
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
     handover_out_ = true;
     return {};
-}
-
-void ChdPrefetch::take_attaches_() noexcept {
-    for (Media::Job job = media_.take(); job; job = media_.take()) {
-        held_ = Chan::Job{};
-        ChdMedia& m = *job;
-        src_ = std::move(m.src);
-        geo_ = m.geo;
-        forward_span_ = m.forward_span;
-        next_ = HunkIndex{};
-        tracking_ = HunkIndex::none();
-        disabled_ = false;
-
-        latch_.answer_through(m.stamp);
-
-        parked_.store(false, std::memory_order_release);
-        job.complete();
-    }
-}
-
-void ChdPrefetch::release_media_() noexcept {
-
-    take_attaches_();
-    held_ = Chan::Job{};
-    src_.reset();
-    tracking_ = HunkIndex::none();
-    next_ = HunkIndex{};
-    disabled_ = false;
-}
-
-void ChdPrefetch::serve() noexcept {
-
-    TASTY_SEAT_BODY_MEDIATOR(ChdPrefetch, A);
-    rests_ = false;
-    take_attaches_();
-    if (const auto taken = latch_.take()) {
-
-        release_media_();
-        parked_.store(true, std::memory_order_release);
-        latch_.done(*taken);
-    }
-    if (parked()) {
-        rests_ = true;
-        rest_parked_ = true;
-        rest_ms_ = kParkedPollMs;
-        return;
-    }
-
-    const HunkIndex want = want_hunk_.load(std::memory_order_acquire);
-    if (want != HunkIndex::none() && want != tracking_) {
-        if (tracking_ == HunkIndex::none()) {
-
-            tracking_ = want;
-            next_ = want;
-        } else if (want > next_ || (want < tracking_ && (tracking_ - want) > kPrefetchLookBehind)) {
-
-            tracking_ = want;
-            next_ = want;
-            seeks_.add();
-        } else {
-
-            tracking_ = want;
-        }
-    }
-
-    const HunkCount lead = next_ - tracking_;
-    const bool no_work = disabled_
-        || (src_ == nullptr)
-        || (want == HunkIndex::none())
-        || !geo_.hunk_count.contains(next_)
-        || (lead >= forward_span_);
-
-    Chan::Job job;
-    if (!no_work) {
-        if (held_) {
-            job = std::move(held_);
-        } else {
-            job = chan_.take();
-        }
-    }
-    if (no_work || !job) {
-        rest_(kRunningPollMs, want, !no_work);
-        return;
-    }
-
-    const HunkIndex h = next_;
-    const std::span<std::byte> dst = slot_bytes_(job.slot());
-
-    const std::chrono::steady_clock::time_point t0 = os::steady_now();
-    auto r = src_->read_hunk(h, dst);
-    const auto took = std::chrono::duration_cast<std::chrono::microseconds>(os::steady_now() - t0);
-    decode_us_.add(static_cast<std::uint32_t>(took.count()));
-    if (!r) {
-        errors_.add();
-
-        held_ = std::move(job);
-        disabled_ = true;
-        return;
-    }
-    decodes_.add();
-    job->hunk = h;
-    job.complete();
-    job = Chan::Job{};
-    next_ = next_ + kOneHunk;
-
-    if (!sprinting_())
-        rest_(kPrefetchTopUpMs, want, false);
-}
-
-void ChdPrefetch::release() noexcept {
-    const auto t = latch_.take();
-    release_media_();
-    parked_.store(true, std::memory_order_release);
-    if (t)
-        latch_.done(*t);
-}
-
-void ChdPrefetch::park_now() noexcept {
-    TASTY_SEAT_BODY_MEDIATOR(ChdPrefetch, A);
-    const auto t = latch_.take();
-    release_media_();
-    parked_.store(true, std::memory_order_release);
-    if (t)
-        latch_.done(*t);
-}
-
-void ChdPrefetch::kick_worker_() noexcept {
-    wake_->kick_if_armed();
 }
 
 std::size_t ChdPrefetch::evict_(HunkIndex current) noexcept {
@@ -308,7 +142,7 @@ std::size_t ChdPrefetch::evict_(HunkIndex current) noexcept {
         const HunkIndex h = resident_hunk_[i];
         const bool in_window = h >= lo && (h - lo) < depth_;
         if (!in_window) {
-            chan_.send(std::move(resident_[i]));
+            give_back_(std::move(resident_[i]));
             ++released;
             continue;
         }
@@ -317,15 +151,8 @@ std::size_t ChdPrefetch::evict_(HunkIndex current) noexcept {
     }
     resident_count_ = w;
     if (released != 0)
-        evictions_.add(static_cast<std::uint32_t>(released));
+        wires_.evictions.add(static_cast<std::uint32_t>(released));
     return released;
-}
-
-std::span<std::byte> ChdPrefetch::slot_bytes_(xthread::PoolSlot slot) const noexcept {
-    return slot.subspan_of(
-        std::span<std::byte>(slab_.get(), kPrefetchBudgetBytes),
-        xthread::SlotStride{hunk_extent_}
-    );
 }
 
 std::span<const std::byte> ChdPrefetch::take(HunkIndex hunk) noexcept {
@@ -335,18 +162,20 @@ std::span<const std::byte> ChdPrefetch::take(HunkIndex hunk) noexcept {
     bool kicked = false;
     if (hunk != want_) {
         want_ = hunk;
-        want_hunk_.store(hunk, std::memory_order_release);
-        kick_worker_();
+        wires_.want_hunk.store(hunk, std::memory_order_release);
+        wires_.wake.flag().kick_if_armed();
         kicked = true;
     }
 
     for (;;) {
-        auto l = chan_.reap();
+        auto l = hunks_.reap();
         if (!l)
             break;
 
-        if (!l.completed() || HunkCount::of_slots(resident_count_) >= depth_) {
-            chan_.send(std::move(l));
+        if (!l.completed())
+            continue;
+        if (HunkCount::of_slots(resident_count_) >= depth_) {
+            give_back_(std::move(l));
             continue;
         }
         resident_hunk_[resident_count_] = l->hunk.value_or(HunkIndex::none());
@@ -354,36 +183,15 @@ std::span<const std::byte> ChdPrefetch::take(HunkIndex hunk) noexcept {
     }
 
     if (evict_(hunk) != 0 && !kicked)
-        kick_worker_();
+        wires_.wake.flag().kick_if_armed();
 
     for (std::size_t i = 0; i < resident_count_; ++i) {
         if (resident_hunk_[i] == hunk) {
-            hits_.add();
-            return slot_bytes_(*chan_.index_of(resident_[i]));
+            wires_.hits.add();
+            return wires_.hunk_to_read(resident_[i], xthread::SlotStride{hunk_extent_});
         }
     }
     return {};
-}
-
-PrefetchState ChdPrefetch::state() const noexcept {
-    if (!opened())
-        return PrefetchState::Closed;
-    return parked() ? PrefetchState::Parked : PrefetchState::Running;
-}
-
-PrefetchCounters ChdPrefetch::counters() const noexcept {
-    PrefetchCounters c;
-    c.hits = infra::Tally{hits_.get()};
-    c.misses = infra::Tally{misses_.get()};
-    c.decodes = infra::Tally{decodes_.get()};
-    c.seeks = infra::Tally{seeks_.get()};
-
-    c.drops = infra::Tally{chan_.breaches()}.sum(infra::Tally{media_.breaches()});
-    c.errors = infra::Tally{errors_.get()};
-    c.state = state();
-    c.decode_us = decode_us_.get();
-    c.evictions = infra::Tally{evictions_.get()};
-    return c;
 }
 
 }

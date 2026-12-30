@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <optional>
+#include <utility>
 
 #include "proto/joy_bits.h"
 
@@ -122,12 +124,12 @@ void LauncherKeyBridge::reseat_pad(svc::DeviceSlot slot, svc::JoyMask level) noe
 }
 
 void LauncherKeyBridge::release_all_() noexcept {
-    sent_.drain([this](svc::EvdevCode code) {
-        held_ = held_.without(code);
-        inject_(code, false);
-        n_.releases.add();
-    });
+    KeyDownSet told = std::exchange(sent_, KeyDownSet{});
     held_ = {};
+    while (const std::optional<svc::EvdevCode> code = told.pop_lowest()) {
+        inject_(*code, false);
+        n_.releases.add();
+    }
 }
 
 }

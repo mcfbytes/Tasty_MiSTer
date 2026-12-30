@@ -6,7 +6,7 @@
 #include "ground.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_wires.h"
 #include "svc/io_pass.h"
 #include "svc/mount_refusal.h"
 #include "svc/save_stage_crossings.h"
@@ -21,7 +21,7 @@ struct DiscWires {
     DiscWires(const DiscWires&) = delete;
     DiscWires& operator=(const DiscWires&) = delete;
 
-    svc::disc::ChdPrefetch prefetch_;
+    svc::disc::PrefetchWires prefetch_;
     svc::IoPassCell io_pass_{};
     svc::SaveStageOrders save_stage_orders_;
     svc::SaveStageCell save_stage_cell_{};

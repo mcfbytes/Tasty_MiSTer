@@ -19,15 +19,15 @@ bool HdPage0Walk::run(
     const proto::ItemTable& table,
     const BuildEnv& env,
     bool attempt,
-    const CoreVerbs& verbs,
-    PlaceFacts facts
+    PlaceFacts facts,
+    PageCall& at
 ) {
     TASTY_SEAT_BODY(HdPage0Walk);
     const BuildEnv page0 = page0_of(env);
     placer_.reset();
     if (attempt) {
         model_.build(table, page0);
-        placer_.emplace(model_, page0.slots, verbs, facts);
+        placer_.emplace(model_, page0.slots, at.menu.verbs, facts, at);
     }
     return placer_.has_value();
 }
@@ -69,13 +69,14 @@ infra::OptRef<const OptionItem> HdPage0Walk::option_on(proto::BitField field) co
 
 std::optional<proto::ResetEdge> HdPage0Walk::trigger_edge(
     const std::optional<proto::BitField>& declared,
-    Placement placed_as
+    Placement placed_as,
+    PageCall& at
 ) const {
     TASTY_SEAT_BODY(HdPage0Walk);
     if (!declared)
         return std::nullopt;
     if (const infra::OptRef<const OptionItem> row = placed(placed_as)) {
-        if (const std::optional<proto::ResetEdge> edge = Placer::pulse_of(*row))
+        if (const std::optional<proto::ResetEdge> edge = Placer::pulse_of(*row, at))
             return edge;
     }
     return proto::ResetEdge::osd_toggle(declared->start, false);

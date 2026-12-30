@@ -166,7 +166,8 @@ inline constexpr CoreProfile kNeoGeo{
         {.cue_browse_dir = "NeoGeo-CD",
          .image_rows_no_zip = true,
 
-         .cheats = {.reset_on_mount = false}},
+         .cheats = {.reset_on_mount = false},
+         .game_file_row = IoIndex{1}},
 
     .grants = {Grant::Lamp, Grant::Discs},
     .rtc_refresh = std::chrono::seconds{60},

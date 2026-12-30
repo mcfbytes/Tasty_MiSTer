@@ -170,25 +170,23 @@ constexpr std::string_view kVideoHeader = "video=";
 
 }
 
-SettingsWriter::SettingsWriter(const Wiring& w) noexcept
-    : vfs_(w.vfs),
-      card_(w.vfs),
-      ini_(w.ini),
-      core_ini_(w.core_ini),
-      tally_(w.tally),
-      owner_events_(w.owner_events.producer()) {}
+SettingsWriter::SettingsWriter(const Wiring& w) noexcept : vfs_(w.vfs), card_(w.vfs), ini_(w.ini) {}
 
 svc::SettingVerdict SettingsWriter::on(
     const UiRequest::SetIniKey& req,
-    const UiRequest::Head& head
+    const UiRequest::Head& head,
+    CoreIni& core_ini,
+    OwnerIo& io
 ) {
     TASTY_SEAT_BODY(SettingsWriter);
-    const svc::SettingVerdict verdict = written_(req.edit);
-    answer_(req.edit.id, verdict, head.tag);
+    const svc::SettingVerdict verdict = written_(req.edit, core_ini);
+    answer_(req.edit.id, verdict, head.tag, io);
     return verdict;
 }
 
-std::expected<SettingsWriter::ActiveIni, svc::SettingVerdict> SettingsWriter::read_active_() {
+std::expected<SettingsWriter::ActiveIni, svc::SettingVerdict> SettingsWriter::read_active_(
+    CoreIni& core_ini
+) {
 
     const svc::IniCatalog cat = ini_.sample().value;
     const std::string_view name = cat.active_name();
@@ -208,8 +206,8 @@ std::expected<SettingsWriter::ActiveIni, svc::SettingVerdict> SettingsWriter::re
         .existed = existed
     };
 
-    if (!(active.doc.stamp() == core_ini_.parsed_stamp())) {
-        core_ini_.republish(active.doc);
+    if (!(active.doc.stamp() == core_ini.parsed_stamp())) {
+        core_ini.republish(active.doc);
         return std::unexpected(SettingVerdict::RefusedStale);
     }
     return active;
@@ -217,7 +215,8 @@ std::expected<SettingsWriter::ActiveIni, svc::SettingVerdict> SettingsWriter::re
 
 svc::SettingVerdict SettingsWriter::replace_(
     const ActiveIni& active,
-    const svc::IniDocument& after
+    const svc::IniDocument& after,
+    CoreIni& core_ini
 ) {
     const std::string_view name = active.name.view();
 
@@ -233,26 +232,26 @@ svc::SettingVerdict SettingsWriter::replace_(
     if (!card_.replace_file(name, bytes_of_text(after.text())))
         return SettingVerdict::WriteFailed;
 
-    core_ini_.republish(after);
+    core_ini.republish(after);
     return SettingVerdict::Written;
 }
 
-svc::SettingVerdict SettingsWriter::written_(const svc::IniEdit& edit) {
+svc::SettingVerdict SettingsWriter::written_(const svc::IniEdit& edit, CoreIni& core_ini) {
     if (infra::ordinal(edit.id) >= svc::kSettingCount)
         return SettingVerdict::RefusedRange;
-    const auto active = read_active_();
+    const auto active = read_active_(core_ini);
     if (!active)
         return active.error();
     if (unwired(edit))
         return SettingVerdict::RefusedUnwired;
 
-    const auto after = verified_(active->doc, edit);
+    const auto after = verified_(active->doc, edit, core_ini);
     if (!after)
         return after.error();
-    if (const SettingVerdict v = replace_(*active, *after); v != SettingVerdict::Written)
+    if (const SettingVerdict v = replace_(*active, *after, core_ini); v != SettingVerdict::Written)
         return v;
 
-    const svc::IniDocument::Source src = after->source_of(edit.id, core_ini_.pass_names());
+    const svc::IniDocument::Source src = after->source_of(edit.id, core_ini.pass_names());
     const bool target_holds = !after->entries(edit.id, edit.scope).empty();
     const bool shadowed = target_holds ? !from_target(src, edit.scope)
                                        : src.kind != svc::SettingSource::Kind::Default;
@@ -261,15 +260,16 @@ svc::SettingVerdict SettingsWriter::written_(const svc::IniEdit& edit) {
 
 std::expected<svc::IniDocument, svc::SettingVerdict> SettingsWriter::verified_(
     const svc::IniDocument& before,
-    const svc::IniEdit& edit
-) const {
+    const svc::IniEdit& edit,
+    const CoreIni& core_ini
+) {
     auto after = before.applied(edit);
     if (!after)
         return after;
     if (after->text() == before.text())
         return std::unexpected(SettingVerdict::Unchanged);
 
-    const svc::config_parser::PassNames names = core_ini_.pass_names();
+    const svc::config_parser::PassNames names = core_ini.pass_names();
     const svc::ConfigSnapshot was = raw_parse(before.text(), names);
     const svc::ConfigSnapshot now = raw_parse(after->text(), names);
 
@@ -299,32 +299,33 @@ std::expected<svc::IniDocument, svc::SettingVerdict> SettingsWriter::verified_(
 void SettingsWriter::answer_(
     svc::SettingId id,
     svc::SettingVerdict verdict,
-    CorrelationTag tag
+    CorrelationTag tag,
+    OwnerIo& io
 ) noexcept {
-    counter_for(tally_, verdict).add();
-    owner_events_.push(
+    counter_for(io.tally, verdict).add();
+    io.events.push(
         Event::SettingWritten{.id = id, .verdict = verdict},
         Event::Head{ERR_SITE(), {}, tag}
     );
 }
 
-svc::SettingVerdict SettingsWriter::rescue(const svc::IniRescueEdit& edit) {
+svc::SettingVerdict SettingsWriter::rescue(const svc::IniRescueEdit& edit, CoreIni& core_ini) {
     TASTY_SEAT_BODY(SettingsWriter);
-    const auto active = read_active_();
+    const auto active = read_active_(core_ini);
     if (!active)
         return active.error();
 
-    const auto after = svc::rescued(active->doc, edit, core_ini_.pass_names());
+    const auto after = svc::rescued(active->doc, edit, core_ini.pass_names());
     if (!after)
         return after.error();
     if (after->text() == active->doc.text())
         return SettingVerdict::Unchanged;
-    return replace_(*active, *after);
+    return replace_(*active, *after, core_ini);
 }
 
-svc::SettingVerdict SettingsWriter::restore_backup() {
+svc::SettingVerdict SettingsWriter::restore_backup(CoreIni& core_ini) {
     TASTY_SEAT_BODY(SettingsWriter);
-    const auto active = read_active_();
+    const auto active = read_active_(core_ini);
     if (!active)
         return active.error();
 
@@ -340,7 +341,7 @@ svc::SettingVerdict SettingsWriter::restore_backup() {
         return SettingVerdict::Unchanged;
     if (!card_.replace_file(active->name.view(), bytes_of_text(restored.text())))
         return SettingVerdict::WriteFailed;
-    core_ini_.republish(restored);
+    core_ini.republish(restored);
     return SettingVerdict::Written;
 }
 

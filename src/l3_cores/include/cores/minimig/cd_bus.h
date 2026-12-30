@@ -18,7 +18,7 @@ namespace mister::cores::minimig::cd_bus {
 using BulkBytes = std::span<std::byte, proto::kDiskSlotBytes>;
 using NotBefore = proto::DiskAct::NotBefore;
 
-static_assert(proto::kDiskSlotBytes == svc::disc::kRawFrameBytes);
+static_assert(proto::kDiskFrameBytes == svc::disc::kRawFrameBytes);
 
 [[nodiscard]] inline proto::DiskAct write_bytes(
     proto::DiskAddress at,

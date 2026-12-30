@@ -100,11 +100,16 @@ public:
 
     [[nodiscard]] std::optional<app::hd::PageDescription::Row> describe(const Look& look) const;
 
-    [[nodiscard]] Transition select(IOptionHost& host) const;
-    [[nodiscard]] Transition step(CycleDir dir, proto::FieldValue value, IOptionHost& host) const;
+    [[nodiscard]] Transition select(IOptionHost& host, PageCall& at) const;
+    [[nodiscard]] Transition step(
+        CycleDir dir,
+        proto::FieldValue value,
+        IOptionHost& host,
+        PageCall& at
+    ) const;
 
     [[nodiscard]] std::optional<RowKey> key() const override;
-    [[nodiscard]] app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    [[nodiscard]] app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
     Transition step(CycleDir dir, const RowCx& cx) override;
 
@@ -151,8 +156,13 @@ private:
     virtual std::string on_compose(const Look& look) const = 0;
 
     virtual std::optional<app::hd::PageDescription::Row> on_describe(const Look& look) const = 0;
-    virtual Transition on_select(IOptionHost& host) const = 0;
-    virtual Transition on_step(CycleDir dir, proto::FieldValue value, IOptionHost& host) const = 0;
+    virtual Transition on_select(IOptionHost& host, PageCall& at) const = 0;
+    virtual Transition on_step(
+        CycleDir dir,
+        proto::FieldValue value,
+        IOptionHost& host,
+        PageCall& at
+    ) const = 0;
 
     virtual BrowserSession::Request on_shape_browse(
         BrowserSession::Request req,

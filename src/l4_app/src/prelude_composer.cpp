@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "infra/prelude.h"
 #include "svc/video/scaling_words.h"
@@ -15,7 +16,7 @@ constexpr proto::WindowFails kFailsNone{};
 
 }
 
-void PreludeComposer::arm(bool front_end) noexcept {
+void PreludeComposer::arm(bool front_end, VideoStager& wire) noexcept {
     step_ = PreludeStep::Owed;
     bound_ok_ = false;
     began_ = false;
@@ -42,19 +43,19 @@ void PreludeComposer::arm(bool front_end) noexcept {
     shadow_cap_ = proto::ReplyWord{};
     answers_ = Answers{};
     stats_.arms.add();
-    if (const auto b = w_.wire.bound_core()) {
+    if (const auto b = wire.bound_core()) {
         bound_ = b->gen;
         bound_ok_ = true;
-        w_.wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = false});
+        wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = false});
     }
     publish_stats_();
 }
 
-void PreludeComposer::begin(const Inputs& in) noexcept {
+void PreludeComposer::begin(const Inputs& in, AudioPump& audio) noexcept {
     if (step_ != PreludeStep::Owed)
         return;
 
-    w_.audio.load_for_core(in.core, front_end_, in.afilter_default);
+    audio.load_for_core(in.core, front_end_, in.afilter_default);
     inputs_.ar_custom = in.ar_custom;
     inputs_.shadow = in.shadow;
     fbuf_owed_ = true;
@@ -67,19 +68,18 @@ void PreludeComposer::take_filters(std::unique_ptr<svc::video::FilterSet> set) n
     filter_owed_ = set_ != nullptr;
 }
 
-Ex<void> PreludeComposer::publish(proto::UioOp op, std::span<const hal::LinkWord> w) {
+Ex<void> PreludeComposer::publish(
+    proto::UioOp op,
+    std::span<const hal::LinkWord> w,
+    VideoStager& wire
+) {
     TASTY_SEAT_BODY(PreludeComposer);
     const Publish words{w};
     if (!words.fits_block()) {
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), words.detail()});
     }
 
-    if (step_ == PreludeStep::Idle || step_ == PreludeStep::Done) {
-        if (!w_.wire.may_stage()) {
-            hold_(op, words);
-            publish_stats_();
-            return {};
-        }
+    if (step_ == PreludeStep::Idle) {
         StagedFrame::Mode m{};
         m.m.opcode = op;
         m.m.count = words.count();
@@ -89,10 +89,11 @@ Ex<void> PreludeComposer::publish(proto::UioOp op, std::span<const hal::LinkWord
         auto r = stage_(
             infra::make<StagedFrame>(m),
             StagedFrame::Kind::Mode,
-            burst ? RepliesOwed{1} : RepliesOwed{}
+            burst ? RepliesOwed{1} : RepliesOwed{},
+            wire
         );
         if (r && burst)
-            note_mode_staged_();
+            note_mode_staged_(wire);
         return r;
     }
 
@@ -101,7 +102,11 @@ Ex<void> PreludeComposer::publish(proto::UioOp op, std::span<const hal::LinkWord
     return {};
 }
 
-void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
+void PreludeComposer::on_reply(
+    const proto::LinkEvent::FrameReply& r,
+    VideoStager& wire,
+    AudioPump& audio
+) noexcept {
     InFlight* f = find_flight_(r.gen);
     if (f == nullptr)
         return;
@@ -143,7 +148,7 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
             if (restream_await_ && r.gen == restream_gen_) {
                 on_restream_reply_(r);
             } else {
-                on_fltnum_(r);
+                on_fltnum_(r, wire, audio);
             }
             break;
         case StagedFrame::Kind::ShadowMask:
@@ -156,8 +161,8 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
                 stats_.tail_fail = r.fails;
                 if (!r.word.nonzero())
                     stats_.afilter_skips.add();
-                w_.audio.on_probe_reply(r.word, front_end_);
-                finish_block_();
+                audio.on_probe_reply(r.word, front_end_);
+                finish_block_(wire, audio);
             }
             break;
         case StagedFrame::Kind::Mode:
@@ -181,7 +186,11 @@ void PreludeComposer::on_reply(const proto::LinkEvent::FrameReply& r) noexcept {
     publish_stats_();
 }
 
-void PreludeComposer::on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept {
+void PreludeComposer::on_fltnum_(
+    const proto::LinkEvent::FrameReply& r,
+    VideoStager& wire,
+    const AudioPump& audio
+) noexcept {
     if (set_ == nullptr)
         return;
     if (r.fails == kFailsNone && r.word.nonzero()) {
@@ -218,7 +227,7 @@ void PreludeComposer::on_fltnum_(const proto::LinkEvent::FrameReply& r) noexcept
     stats_.coeff_skips.add();
     sent_h_ = svc::video::FilterBank{};
     sent_v_ = svc::video::FilterBank{};
-    begin_release_();
+    begin_release_(wire, audio);
 }
 
 void PreludeComposer::on_restream_reply_(const proto::LinkEvent::FrameReply& r) noexcept {
@@ -242,15 +251,18 @@ void PreludeComposer::expire_restream_() noexcept {
     stats_.barrier_timeouts.add();
 }
 
-bool PreludeComposer::restream(std::unique_ptr<svc::video::FilterSet> set) noexcept {
+bool PreludeComposer::restream(
+    std::unique_ptr<svc::video::FilterSet> set,
+    VideoStager& wire
+) noexcept {
     TASTY_SEAT_BODY(PreludeComposer);
-    if (set == nullptr || !idle() || !w_.wire.may_stage())
+    if (set == nullptr || !idle() || !wire.may_stage())
         return false;
     const StagedFrame::FilterMode m{.mode = set->filter_mode()};
-    if (!stage_(infra::make<StagedFrame>(m), StagedFrame::Kind::FilterMode, RepliesOwed{1}))
+    if (!stage_(infra::make<StagedFrame>(m), StagedFrame::Kind::FilterMode, RepliesOwed{1}, wire))
         return false;
     set_ = std::move(set);
-    restream_gen_ = w_.wire.staged_generation();
+    restream_gen_ = wire.staged_generation();
     restream_await_ = true;
     restream_deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
     stats_.steps.add();
@@ -292,17 +304,22 @@ void PreludeComposer::open_composition_(const svc::video::VideoSample& s) noexce
     bare_ = !plan_.covers(seg_);
 }
 
-void PreludeComposer::service_stream_() noexcept {
+void PreludeComposer::service_stream_(VideoStager& wire, const AudioPump& audio) noexcept {
     if (step_ != PreludeStep::Streaming || set_ == nullptr)
         return;
 
     if (release_ != Release::None)
         return;
     if (bare_) {
-        if (!w_.wire.may_stage())
+        if (!wire.may_stage())
             return;
         StagedFrame::CoeffChunk c{};
-        if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
+        if (!stage_(
+                infra::make<StagedFrame>(c),
+                StagedFrame::Kind::CoeffChunk,
+                RepliesOwed{},
+                wire
+            ))
             return;
         stats_.chunks.add();
         bare_ = false;
@@ -311,11 +328,11 @@ void PreludeComposer::service_stream_() noexcept {
             sent_v_ = set_->bank(vert_);
         }
         bare_no_digests_ = false;
-        begin_release_();
+        begin_release_(wire, audio);
         return;
     }
     const std::size_t total = svc::video::filter_bank_word_count(fmt_);
-    while (w_.wire.may_stage()) {
+    while (wire.may_stage()) {
         const svc::FilterSendPlan::Seg& seg = plan_.seg(seg_);
         const svc::video::FilterBank& b = svc::is_vert(seg.bank)
             ? set_->bank(vert_)
@@ -334,7 +351,12 @@ void PreludeComposer::service_stream_() noexcept {
                 word
             );
         });
-        if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
+        if (!stage_(
+                infra::make<StagedFrame>(c),
+                StagedFrame::Kind::CoeffChunk,
+                RepliesOwed{},
+                wire
+            ))
             return;
         stats_.chunks.add();
         stats_.coeff_words.add(words.stats_word());
@@ -349,19 +371,19 @@ void PreludeComposer::service_stream_() noexcept {
 
         sent_h_ = set_->bank(svc::video::VFilter::Horz);
         sent_v_ = set_->bank(vert_);
-        begin_release_();
+        begin_release_(wire, audio);
         return;
     }
 }
 
-void PreludeComposer::service_wheel_() noexcept {
+void PreludeComposer::service_wheel_(VideoStager& wire) noexcept {
 
     if (step_ != PreludeStep::Idle || !bound_ok_ || !w_.sends_filters)
         return;
     if (restream_await_ && restream_deadline_ && restream_deadline_->expired_at(now()))
         expire_restream_();
-    const auto core = w_.wire.bound_core();
-    const auto latch = w_.wire.geo_latch();
+    const auto core = wire.bound_core();
+    const auto latch = wire.geo_latch();
 
     const bool latch_ok = core && latch && latch->core_seq == core->core_seq;
 
@@ -378,10 +400,15 @@ void PreludeComposer::service_wheel_() noexcept {
         open_composition_(latch->sample);
     }
 
-    while (wheel_active_ && w_.wire.may_stage()) {
+    while (wheel_active_ && wire.may_stage()) {
         if (bare_) {
             StagedFrame::CoeffChunk c{};
-            if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
+            if (!stage_(
+                    infra::make<StagedFrame>(c),
+                    StagedFrame::Kind::CoeffChunk,
+                    RepliesOwed{},
+                    wire
+                ))
                 break;
             stats_.chunks.add();
             bare_ = false;
@@ -406,7 +433,12 @@ void PreludeComposer::service_wheel_() noexcept {
                 word
             );
         });
-        if (!stage_(infra::make<StagedFrame>(c), StagedFrame::Kind::CoeffChunk, RepliesOwed{}))
+        if (!stage_(
+                infra::make<StagedFrame>(c),
+                StagedFrame::Kind::CoeffChunk,
+                RepliesOwed{},
+                wire
+            ))
             break;
         stats_.chunks.add();
         stats_.coeff_words.add(words.stats_word());
@@ -425,35 +457,40 @@ void PreludeComposer::service_wheel_() noexcept {
 
     if (wheel_active_ || !latch_ok || w_.output == hal::OutputKind::Fixed)
         return;
-    if (const auto now_latch = w_.wire.geo_latch();
+    if (const auto now_latch = wire.geo_latch();
         now_latch && now_latch->scaling_seq != last_scaling_seq_) {
         pair_owed_ = true;
     }
     if (pair_owed_) {
-        if (!w_.wire.may_stage())
+        if (!wire.may_stage())
             return;
-        const auto at = w_.wire.geo_latch();
+        const auto at = wire.geo_latch();
         if (!at)
             return;
         const svc::video::ScalingWords words = svc::video::scaling_words(
             at->sample,
-            w_.wire.published_policy()
+            wire.published_policy()
         );
         const StagedFrame::ScalingPair p{.words = words};
-        if (!stage_(infra::make<StagedFrame>(p), StagedFrame::Kind::ScalingPair, RepliesOwed{}))
+        if (!stage_(
+                infra::make<StagedFrame>(p),
+                StagedFrame::Kind::ScalingPair,
+                RepliesOwed{},
+                wire
+            ))
             return;
         pair_owed_ = false;
         last_scaling_seq_ = at->scaling_seq;
     }
 }
 
-void PreludeComposer::service() noexcept {
+void PreludeComposer::service(VideoStager& wire, AudioPump& audio) noexcept {
 
     if (step_ == PreludeStep::Owed && !bound_ok_) {
-        if (const auto b = w_.wire.bound_core()) {
+        if (const auto b = wire.bound_core()) {
             bound_ = b->gen;
             bound_ok_ = true;
-            w_.wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = false});
+            wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = false});
         }
     }
 
@@ -462,11 +499,12 @@ void PreludeComposer::service() noexcept {
         && bound_ok_
         && !began_
         && fbuf_owed_
-        && w_.wire.may_stage()
+        && wire.may_stage()
         && stage_(
             infra::make<StagedFrame>(StagedFrame::FbufProbe{}),
             StagedFrame::Kind::FbufProbe,
-            kFbufProbeReplies
+            kFbufProbeReplies,
+            wire
         )) {
         fbuf_owed_ = false;
         began_ = true;
@@ -484,12 +522,13 @@ void PreludeComposer::service() noexcept {
         && bound_ok_
         && !began_
         && fbuf_owed_
-        && w_.wire.may_stage()) {
+        && wire.may_stage()) {
         const StagedFrame::FbufProbes p{.ar_custom = inputs_.ar_custom};
         if (stage_(
                 infra::make<StagedFrame>(p),
                 StagedFrame::Kind::FbufProbes,
-                kFbufProbesReplies
+                kFbufProbesReplies,
+                wire
             )) {
             fbuf_owed_ = false;
             began_ = true;
@@ -501,9 +540,14 @@ void PreludeComposer::service() noexcept {
         && began_
         && filter_owed_
         && set_ != nullptr
-        && w_.wire.may_stage()) {
+        && wire.may_stage()) {
         const StagedFrame::FilterMode m{.mode = set_->filter_mode()};
-        if (stage_(infra::make<StagedFrame>(m), StagedFrame::Kind::FilterMode, RepliesOwed{1})) {
+        if (stage_(
+                infra::make<StagedFrame>(m),
+                StagedFrame::Kind::FilterMode,
+                RepliesOwed{1},
+                wire
+            )) {
             filter_owed_ = false;
             step_ = PreludeStep::AwaitFltNum;
             deadline_ = os::Deadline::at_point(now() + kReplyDeadline);
@@ -523,16 +567,16 @@ void PreludeComposer::service() noexcept {
             step_ = PreludeStep::Streaming;
             stats_.steps.add();
         } else {
-            begin_release_();
+            begin_release_(wire, audio);
         }
     }
 
-    service_stream_();
+    service_stream_(wire, audio);
 
     if (release_ != Release::None)
-        release_step_();
+        release_step_(wire, audio);
 
-    service_wheel_();
+    service_wheel_(wire);
 
     if (step_ == PreludeStep::AwaitTail && deadline_ && deadline_->expired_at(now())) {
 
@@ -541,41 +585,41 @@ void PreludeComposer::service() noexcept {
         if (release_ == Release::AudioTail)
             return;
         if (step_ != PreludeStep::Done)
-            finish_block_();
+            finish_block_(wire, audio);
     }
 
     publish_stats_();
 }
 
-void PreludeComposer::begin_release_() noexcept {
+void PreludeComposer::begin_release_(VideoStager& wire, const AudioPump& audio) noexcept {
     release_ = Release::ModeInBlock;
     mode_in_block_done_ = shadow_done_ = tail_done_ = false;
 
     if (w_.output == hal::OutputKind::Fixed)
         mode_in_block_done_ = true;
-    release_step_();
+    release_step_(wire, audio);
 }
 
-void PreludeComposer::release_step_() noexcept {
+void PreludeComposer::release_step_(VideoStager& wire, const AudioPump& audio) noexcept {
     if (release_ == Release::ModeInBlock) {
         if (!mode_in_block_done_) {
-            if (Held* h = find_held_(proto::UioOp::SetVideo)) {
-                if (!w_.wire.may_stage())
+            if (const Held* held = std::as_const(*this).find_held_(proto::UioOp::SetVideo)) {
+                if (!wire.may_stage())
                     return;
                 StagedFrame::ModeInBlock m{};
-                m.m.opcode = h->op;
-                m.m.count = h->n;
-                const std::span<const hal::LinkWord> words = h->words();
+                m.m.opcode = held->op;
+                m.m.count = held->n;
+                const std::span<const hal::LinkWord> words = held->words();
                 std::memcpy(m.m.w.data(), words.data(), words.size() * sizeof(hal::LinkWord));
                 if (!stage_(
                         infra::make<StagedFrame>(m),
                         StagedFrame::Kind::ModeInBlock,
-                        RepliesOwed{1}
+                        RepliesOwed{1},
+                        wire
                     ))
                     return;
-                note_mode_staged_();
-                h->live = false;
-                h->n = FrameWordCount{};
+                note_mode_staged_(wire);
+                release_held_(proto::UioOp::SetVideo);
             }
             mode_in_block_done_ = true;
         }
@@ -583,10 +627,15 @@ void PreludeComposer::release_step_() noexcept {
     }
     if (release_ == Release::ShadowMask) {
         if (!shadow_done_) {
-            if (!w_.wire.may_stage())
+            if (!wire.may_stage())
                 return;
             const StagedFrame::ShadowMask s{.flag = inputs_.shadow};
-            if (!stage_(infra::make<StagedFrame>(s), StagedFrame::Kind::ShadowMask, RepliesOwed{1}))
+            if (!stage_(
+                    infra::make<StagedFrame>(s),
+                    StagedFrame::Kind::ShadowMask,
+                    RepliesOwed{1},
+                    wire
+                ))
                 return;
             shadow_done_ = true;
         }
@@ -594,10 +643,15 @@ void PreludeComposer::release_step_() noexcept {
     }
     if (release_ == Release::AudioTail) {
         if (!tail_done_) {
-            if (!w_.wire.may_stage())
+            if (!wire.may_stage())
                 return;
-            const StagedFrame::AudioTail t = w_.audio.tail(front_end_);
-            if (!stage_(infra::make<StagedFrame>(t), StagedFrame::Kind::AudioTail, RepliesOwed{1}))
+            const StagedFrame::AudioTail t = audio.tail(front_end_);
+            if (!stage_(
+                    infra::make<StagedFrame>(t),
+                    StagedFrame::Kind::AudioTail,
+                    RepliesOwed{1},
+                    wire
+                ))
                 return;
             tail_done_ = true;
             step_ = PreludeStep::AwaitTail;
@@ -608,36 +662,37 @@ void PreludeComposer::release_step_() noexcept {
     }
     if (release_ == Release::Modes) {
 
-        for (Held& h : held_) {
-            if (!h.live)
+        for (std::size_t i = 0; i < held_.size(); ++i) {
+            if (!held_[i].live)
                 continue;
-            if (!w_.wire.may_stage())
+            if (!wire.may_stage())
                 return;
             StagedFrame::Mode m{};
-            m.m.opcode = h.op;
-            m.m.count = h.n;
-            const std::span<const hal::LinkWord> words = h.words();
+            m.m.opcode = held_[i].op;
+            m.m.count = held_[i].n;
+            const std::span<const hal::LinkWord> words = std::as_const(held_)[i].words();
             std::memcpy(m.m.w.data(), words.data(), words.size() * sizeof(hal::LinkWord));
-            const bool burst = h.op == proto::UioOp::SetVideo;
+            const bool burst = m.m.opcode == proto::UioOp::SetVideo;
             if (!stage_(
                     infra::make<StagedFrame>(m),
                     StagedFrame::Kind::Mode,
-                    burst ? RepliesOwed{1} : RepliesOwed{}
+                    burst ? RepliesOwed{1} : RepliesOwed{},
+                    wire
                 ))
                 return;
             if (burst)
-                note_mode_staged_();
-            h.live = false;
-            h.n = FrameWordCount{};
+                note_mode_staged_(wire);
+            held_[i].live = false;
+            held_[i].n = FrameWordCount{};
         }
-        w_.wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = true});
+        wire.publish_prelude_level(PreludeLevel{.core = bound_, .settled = true});
         step_ = PreludeStep::Idle;
         release_ = Release::None;
         stats_.steps.add();
     }
 }
 
-void PreludeComposer::finish_block_() noexcept {
+void PreludeComposer::finish_block_(VideoStager& wire, const AudioPump& audio) noexcept {
     if (step_ == PreludeStep::Done)
         return;
     step_ = PreludeStep::Done;
@@ -646,7 +701,7 @@ void PreludeComposer::finish_block_() noexcept {
     answers_.completions = PreludeCompletions{stats_.completions};
     deadline_.reset();
     release_ = Release::Modes;
-    release_step_();
+    release_step_(wire, audio);
 }
 
 void PreludeComposer::abandon() noexcept {
@@ -702,8 +757,15 @@ const PreludeComposer::Held* PreludeComposer::find_held_(proto::UioOp op) const 
     return nullptr;
 }
 
-void PreludeComposer::note_mode_staged_() noexcept {
-    mode_gen_ = w_.wire.staged_generation();
+void PreludeComposer::release_held_(proto::UioOp op) noexcept {
+    if (Held* h = find_held_(op)) {
+        h->live = false;
+        h->n = FrameWordCount{};
+    }
+}
+
+void PreludeComposer::note_mode_staged_(const VideoStager& wire) noexcept {
+    mode_gen_ = wire.staged_generation();
     mode_edge_ = ModeEdge::None;
 }
 
@@ -745,18 +807,19 @@ bool PreludeComposer::owns(proto::StageGen gen) const noexcept {
 Ex<void> PreludeComposer::stage_(
     const StagedFrame& f,
     StagedFrame::Kind kind,
-    RepliesOwed replies
+    RepliesOwed replies,
+    VideoStager& wire
 ) noexcept {
-    if (!w_.wire.may_stage())
+    if (!wire.may_stage())
         return std::unexpected(Error{Errc::would_block, ERR_SITE(), 0});
-    auto r = w_.wire.stage(f, bound_);
+    auto r = wire.stage(f, bound_);
     if (!r)
         return r;
     if (replies.is_set()) {
         for (InFlight& slot : flight_) {
             if (slot.remaining.is_set())
                 continue;
-            slot.gen = w_.wire.staged_generation();
+            slot.gen = wire.staged_generation();
             slot.kind = kind;
             slot.remaining = replies;
             break;

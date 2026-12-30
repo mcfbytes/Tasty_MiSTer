@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,7 +13,9 @@
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/hd_rewalk.h"
 #include "ui/hd_page0_walk.h"
 #include "ui/options_model.h"
@@ -32,106 +33,83 @@ struct CoreVerbs;
 struct HdPlanInputs;
 struct PageContext;
 
-class HdSlotSheetPlan final : public IHdPlan, public IHdRewalk {
+struct HdSlotSheetState final : public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdSlotSheetPlan(const HdPlanInputs& in);
-    HdSlotSheetPlan(const HdSlotSheetPlan&) = delete;
-    HdSlotSheetPlan& operator=(const HdSlotSheetPlan&) = delete;
+    explicit HdSlotSheetState(const HdPlanInputs& in);
+    HdSlotSheetState(const HdSlotSheetState&) = delete;
+    HdSlotSheetState& operator=(const HdSlotSheetState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    infra::OptRef<IHdRewalk> rewalker() override;
-    void rewalk(const proto::ItemTable& table, const BuildEnv& env) override;
-    infra::Tally refusals() const noexcept override;
-
-private:
-    class HeldRow final : public IRow {
+    class HeldRow final : public IStateRow<HdSlotSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit HeldRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSlotSheetPlan& plan_;
+        bool shown(const HdSlotSheetState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSlotSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSlotSheetState&, const RowCx& cx) override;
     };
 
-    class ChooseRow final : public IRow {
+    class ChooseRow final : public IStateRow<HdSlotSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ChooseRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSlotSheetPlan& plan_;
+        bool shown(const HdSlotSheetState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSlotSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSlotSheetState&, const RowCx& cx) override;
     };
 
-    class RecentFilesRow final : public IRow {
+    class RecentFilesRow final : public IStateRow<HdSlotSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit RecentFilesRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSlotSheetPlan& plan_;
+        bool shown(const HdSlotSheetState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSlotSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSlotSheetState&, const RowCx& cx) override;
     };
 
-    class EjectRow final : public IRow {
+    class EjectRow final : public IStateRow<HdSlotSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit EjectRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSlotSheetPlan& plan_;
+        bool shown(const HdSlotSheetState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSlotSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSlotSheetState&, const RowCx& cx) override;
     };
 
-    class ForgetRow final : public IRow {
+    class ForgetRow final : public IStateRow<HdSlotSheetState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ForgetRow(HdSlotSheetPlan& plan) noexcept : plan_(plan) {}
-
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSlotSheetPlan& plan_;
+        bool shown(const HdSlotSheetState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSlotSheetState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSlotSheetState&, const RowCx& cx) override;
     };
 
-    void walk_(const proto::ItemTable& table, const BuildEnv& env);
+    void walk_(const proto::ItemTable& table, const BuildEnv& env, PageCall& at);
 
     [[nodiscard]] bool has_slot_() const noexcept {
         return slot_.has_value() && picks_.has_value();
     }
 
-    [[nodiscard]] bool ejectable_() const;
+    [[nodiscard]] bool ejectable_(const PageView& at) const;
 
-    [[nodiscard]] std::optional<app::SlotHolding> held_() const;
-    Transition forget_();
-
-    PageContext& ctx_;
-    const NowPlaying& now_playing_;
-    const CoreVerbs& verbs_;
+    [[nodiscard]] std::optional<app::SlotHolding> held_(const PageView& at) const;
+    Transition forget_(PageCall& at);
     const bool front_end_;
     const std::optional<proto::FileRowId> focus_;
     SlotPickHost::Env env_;
@@ -141,14 +119,21 @@ private:
     std::string title_;
     bool has_recent_ = false;
     infra::Tally refusals_{};
+};
 
-    HeldRow held_row_{*this};
-    ChooseRow choose_{*this};
-    RecentFilesRow recent_{*this};
-    EjectRow eject_{*this};
-    ForgetRow forget_row_{*this};
-    std::array<std::reference_wrapper<IRow>, 5>
-        refs_{held_row_, choose_, recent_, eject_, forget_row_};
+class HdSlotSheetPlan final : public HdRowPlan<HdSlotSheetState>, public IHdRewalk {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    explicit HdSlotSheetPlan(const HdPlanInputs& in);
+    HdSlotSheetPlan(const HdSlotSheetPlan&) = delete;
+    HdSlotSheetPlan& operator=(const HdSlotSheetPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    infra::OptRef<IHdRewalk> rewalker() override;
+    void rewalk(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 };
 
 }

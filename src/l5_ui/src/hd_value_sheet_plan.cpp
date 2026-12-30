@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/hd_value_sheet_plan.h"
 
+#include <memory>
 #include <string>
 
 #include "app/hd/page_description.h"
@@ -8,6 +9,8 @@
 #include "ui/hd_label.h"
 #include "ui/option_host.h"
 #include "ui/option_item.h"
+#include "ui/options_lend.h"
+#include "ui/options_model.h"
 #include "ui/options_surface.h"
 #include "ui/row_cx.h"
 #include "ui/transition.h"
@@ -20,43 +23,44 @@ using RowKind = app::hd::PageDescription::RowKind;
 
 }
 
-HdValueSheetPlan::HdValueSheetPlan(
-    IOptionsSurface& surface,
-    const OptionItem& item,
-    IValueSheet& sheet
-)
-    : surface_(surface),
-      item_(item),
-      sheet_(sheet),
-      title_(hd_label(item.label)) {
+HdValueSheetPlan::HdValueSheetPlan(RowIndex item, const PageView& at) {
     TASTY_SEAT_BODY(HdValueSheetPlan);
-    const proto::FieldCount fits = item_.bits.slots();
-    const proto::FieldCount listed = proto::FieldCount::saturating(item_.values.size());
-    values_.reserve(item_.values.size());
-    proto::FieldValue at{};
+    if (!at.desk)
+        return;
+    const auto found = RowSpan<const std::unique_ptr<OptionItem>>{at.desk->model().items()}.find(
+        item
+    );
+    if (!found)
+        return;
+    const OptionItem& option = **found;
+    state_.bits_ = option.bits;
+    state_.title_ = hd_label(option.label);
+    const proto::FieldCount fits = option.bits.slots();
+    const proto::FieldCount listed = proto::FieldCount::saturating(option.values.size());
+    proto::FieldValue value{};
     RowIndex row{};
-    for (const std::string& label : item_.values) {
-        if (!fits.holds(at))
+    for (const std::string& label : option.values) {
+        if (!fits.holds(value))
             break;
         if (!label.empty()) {
             const RowKey key = RowKey::in_space(RowKeySpace::Item, RowKey::Ordinal::of_row(row));
-            values_.emplace_back(*this, at, label, key);
+            state_.choices_.push_back(HdSheetState::Choice{.value = value, .key = key});
+            list_.add(std::make_unique<HdSheetState::ValueRow>(value, label, key));
             row += kOneRow;
         }
-        at = at.cycled_forward(listed);
+        value = value.cycled_forward(listed);
     }
-    refs_.reserve(values_.size());
-    for (ValueRow& r : values_)
-        refs_.emplace_back(r);
 }
 
-proto::FieldValue HdValueSheetPlan::current_() const {
-    return surface_.field(item_.bits);
+proto::FieldValue HdSheetState::current_(const PageView& at) const {
+    return at.desk ? at.desk->field(bits_, at) : proto::FieldValue{};
 }
 
-Transition HdValueSheetPlan::pick_(proto::FieldValue value) {
-    surface_.write_status(item_.bits, value);
-    sheet_.close_sheet();
+Transition HdSheetState::pick_(proto::FieldValue value, PageCall& at) {
+    if (!at.options)
+        return Transition{};
+    at.options->desk.write_status(bits_, value, at);
+    at.options->sheet.close = true;
     return Transition{};
 }
 
@@ -67,45 +71,35 @@ PageId HdValueSheetPlan::id() const {
 
 std::string_view HdValueSheetPlan::title() const {
     TASTY_SEAT_BODY(HdValueSheetPlan);
-    return title_;
+    return state_.title_;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdValueSheetPlan::rows() const {
+std::optional<RowKey> HdValueSheetPlan::preferred_focus(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(HdValueSheetPlan);
-    return refs_;
-}
-
-RowCx HdValueSheetPlan::row_cx() const {
-    TASTY_SEAT_BODY(HdValueSheetPlan);
-    return RowCx{.host = infra::OptRef<IOptionHost>{surface_}};
-}
-
-std::optional<RowKey> HdValueSheetPlan::preferred_focus() const noexcept {
-    TASTY_SEAT_BODY(HdValueSheetPlan);
-    const proto::FieldValue now = current_();
-    for (const ValueRow& r : values_) {
-        if (r.value() == now)
-            return r.key();
+    const proto::FieldValue now = state_.current_(at);
+    for (const HdSheetState::Choice& c : state_.choices_) {
+        if (c.value == now)
+            return c.key;
     }
     return std::nullopt;
 }
 
-std::optional<RowKey> HdValueSheetPlan::ValueRow::key() const {
+std::optional<RowKey> HdSheetState::ValueRow::key() const {
     TASTY_SEAT_BODY(ValueRow);
     return key_;
 }
 
-Row HdValueSheetPlan::ValueRow::describe(const RowCx&) const {
+Row HdSheetState::ValueRow::describe(const HdSheetState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(ValueRow);
     Row r = Row::of(RowKind::Value, label_);
-    if (plan_.current_() == value_)
+    if (s.current_(cx.at) == value_)
         (void)r.value.assign(Row::kInForce);
     return r;
 }
 
-Transition HdValueSheetPlan::ValueRow::select(const RowCx&) {
+Transition HdSheetState::ValueRow::select(HdSheetState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ValueRow);
-    return plan_.pick_(value_);
+    return s.pick_(value_, cx.at);
 }
 
 }

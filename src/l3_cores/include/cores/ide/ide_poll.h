@@ -100,6 +100,32 @@ inline constexpr proto::DiskPollProgram kTwoChannelIdePoll{
     kTwoChannelIdeSteps,
     proto::DiskPollProgram::WordsForm{kTwoChannelIdeWordsSteps}
 };
+
+inline constexpr proto::ReplyMask kIdeCddaRequest{0x0100};
+inline constexpr proto::ReplyMask kIdeAndCddaRequests{0x013F};
+static_assert(
+    kIdeRequests.within(kIdeAndCddaRequests)
+    && kIdeCddaRequest.within(kIdeAndCddaRequests)
+    && !kIdeCddaRequest.within(kIdeRequests)
+);
+inline constexpr auto kTwoChannelIdeCddaSteps = std::to_array<proto::DiskPollStep>({
+    {.frame = ide_request_read(kIdeAndCddaRequests)},
+    kIdeChannel0Step,
+    kIdeChannel1Step,
+});
+inline constexpr auto kTwoChannelIdeCddaWordsSteps = std::to_array<proto::DiskPollStep>({
+    ide_request_word(kIdeAndCddaRequests),
+    kIdeChannel0Step,
+    kIdeChannel1Step,
+});
+inline constexpr proto::DiskPollProgram kTwoChannelIdeCddaPoll{
+    kTwoChannelIdeCddaSteps,
+    proto::DiskPollProgram::WordsForm{kTwoChannelIdeCddaWordsSteps}
+};
+static_assert(
+    kTwoChannelIdeCddaPoll.max_words() == kTwoChannelIdePoll.max_words()
+    && kTwoChannelIdeCddaPoll.kept() == kTwoChannelIdePoll.kept()
+);
 inline constexpr proto::ReplyIndex kSecondChannelTaskFileAt = kOneChannelTaskFileAt
     + IdeTaskFile::kWords;
 

@@ -31,10 +31,6 @@ bool LwOsdEndpoint::accepts_hook_(const OsdGrant& g) const noexcept {
     return g.block.lent();
 }
 
-void LwOsdEndpoint::publish_hook_(const OsdRoute& r) noexcept {
-    w_.route.publish(r);
-}
-
 void LwOsdEndpoint::prepare_hook_(const OsdGrant& g) noexcept {
     if (!w_.port)
         block_.emplace(hal::reg::Block::redeem(g.block));

@@ -16,7 +16,6 @@
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
-#include "infra/tally.h"
 #include "infra/xthread/rt_stats.h"
 #include "infra/seat.h"
 
@@ -54,7 +53,7 @@ public:
         UiRequest::LoadCore req{};
         req.xml = v.kind == CmdVerb::RbfOrMra::Mra ? XmlKind::Mra : XmlKind::Rbf;
         if (!req.path.assign(v.path) || !ui_requests_.push(req)) {
-            load_core_drops_.add();
+            stats_.drops(xthread::RtStats::Ring::cmd).add();
         }
         return true;
     }
@@ -88,25 +87,25 @@ public:
 
     bool on(const CmdVerb::VolumeMute& v) noexcept override {
         TASTY_SEAT_BODY(CmdRouter);
-        video_.audio().set_mute(v.on);
+        video_.audio().set_mute(v.on, video_.stager());
         return true;
     }
 
     bool on(const CmdVerb::VolumeAttenuation& v) noexcept override {
         TASTY_SEAT_BODY(CmdRouter);
-        video_.audio().set_attenuation(v.attenuation);
+        video_.audio().set_attenuation(v.attenuation, video_.stager());
         return true;
     }
 
     bool on(const CmdVerb::VolumeNudge& v) noexcept override {
         TASTY_SEAT_BODY(CmdRouter);
-        video_.audio().nudge(v.step);
+        video_.audio().nudge(v.step, video_.stager());
         return true;
     }
 
     bool on(const CmdVerb::VolumeToggle&) noexcept override {
         TASTY_SEAT_BODY(CmdRouter);
-        video_.audio().toggle_mute();
+        video_.audio().toggle_mute(video_.stager());
         return true;
     }
 
@@ -148,8 +147,6 @@ public:
         return rec_.take_disarm();
     }
 
-    [[nodiscard]] infra::Tally load_core_drops() const noexcept { return load_core_drops_; }
-
 private:
     infra::OptRef<MglPump> mgl_{};
     VideoPump& video_;
@@ -159,7 +156,6 @@ private:
     RecorderControl& rec_;
     UiRequestRing& ui_requests_;
     xthread::RtStats& stats_;
-    infra::Tally load_core_drops_{};
 };
 
 }

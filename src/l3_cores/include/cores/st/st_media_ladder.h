@@ -64,32 +64,47 @@ private:
         Done = LadderPc::kDone,
     };
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
     void restore_();
-    [[nodiscard]] bool order_fact_(StMediaFact::Verb verb, Rung next);
-    [[nodiscard]] Ex<bool> order_mount_(st_ctrl::StSlot slot, std::string_view path, Rung next);
-    [[nodiscard]] Ex<bool> bind_acsi_(st_ctrl::StSlot slot, std::string_view path, Rung next);
+    [[nodiscard]] bool order_fact_(ILadderHost& host, StMediaFact::Verb verb, Rung next);
+    [[nodiscard]] Ex<bool> order_mount_(
+        ILadderHost& host,
+        st_ctrl::StSlot slot,
+        std::string_view path,
+        Rung next
+    );
+    [[nodiscard]] Ex<bool> bind_acsi_(
+        ILadderHost& host,
+        st_ctrl::StSlot slot,
+        std::string_view path,
+        Rung next
+    );
 
     [[nodiscard]] std::vector<std::uint8_t> read_tos_() const;
     [[nodiscard]] std::vector<std::uint8_t> read_cart_() const;
 
-    [[nodiscard]] bool dongle_now_();
+    [[nodiscard]] bool dongle_now_(ILadderHost& host);
 
-    [[nodiscard]] Ex<LoadPlan> plan_media_(st_ctrl::StSlot slot, proto::FileSize size);
+    [[nodiscard]] Ex<LoadPlan> plan_media_(
+        ILadderHost& host,
+        st_ctrl::StSlot slot,
+        proto::FileSize size
+    );
 
     [[nodiscard]] Ex<bool> start_run_(
+        ILadderHost& host,
         const TransferRow& row,
         std::span<const std::uint8_t> bytes,
         bool held
     );
-    [[nodiscard]] Ex<bool> step_run_(Rung next);
+    [[nodiscard]] Ex<bool> step_run_(ILadderHost& host, Rung next);
 
-    [[nodiscard]] Ex<bool> await_run_(Rung next);
-    [[nodiscard]] Ex<bool> tos_rung_();
-    [[nodiscard]] Ex<bool> cart_rung_();
+    [[nodiscard]] Ex<bool> await_run_(ILadderHost& host, Rung next);
+    [[nodiscard]] Ex<bool> tos_rung_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> cart_rung_(ILadderHost& host);
 
-    [[nodiscard]] Ex<bool> start_clear_();
+    [[nodiscard]] Ex<bool> start_clear_(ILadderHost& host);
 
     Rung rung_ = Rung::Done;
     bool cold_ = false;

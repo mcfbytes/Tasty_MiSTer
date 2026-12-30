@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "infra/tally.h"
 
@@ -14,25 +15,17 @@ void PageStack::push(std::unique_ptr<Page> p) {
     pages_.push_back(static_cast<std::unique_ptr<Page>&&>(p));
 }
 
-void PageStack::pop() {
-    if (pages_.empty())
-        return;
-    retired_refusals_.add(pages_.back()->refusals());
-    pages_.pop_back();
+std::unique_ptr<Page> PageStack::pop() {
+    std::unique_ptr<Page> top = take_top();
+    if (top)
+        retired_refusals_.add(top->refusals());
+    return top;
 }
 
-void PageStack::replace(std::unique_ptr<Page> p) {
-    if (!pages_.empty()) {
-        retired_refusals_.add(pages_.back()->refusals());
-        pages_.pop_back();
-    }
-    push(static_cast<std::unique_ptr<Page>&&>(p));
-}
-
-void PageStack::clear() noexcept {
+std::vector<std::unique_ptr<Page>> PageStack::clear() noexcept {
     for (const std::unique_ptr<Page>& p : pages_)
         retired_refusals_.add(p->refusals());
-    pages_.clear();
+    return std::exchange(pages_, {});
 }
 
 std::unique_ptr<Page> PageStack::take_top() noexcept {

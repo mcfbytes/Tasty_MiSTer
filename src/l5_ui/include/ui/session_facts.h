@@ -18,6 +18,8 @@ struct SessionFacts {
     bool core_loaded = false;
     bool front_end = false;
 
+    bool departed = false;
+
     app::CoreName core_dir{};
 
     bool hd_switchable = false;
@@ -37,6 +39,8 @@ struct SessionFacts {
     std::optional<app::InfoPlane> info_plane{};
 
     bool autosave = false;
+
+    [[nodiscard]] bool front_end_live() const noexcept { return front_end && !departed; }
 
     [[nodiscard]] bool shows_hd_switch() const noexcept {
         return hd_switchable && tree == OsdTree::Classic;

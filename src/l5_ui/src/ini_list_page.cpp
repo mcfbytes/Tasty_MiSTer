@@ -28,10 +28,9 @@ constexpr std::string_view kActive = "Active";
 
 }
 
-void IniListPage::on_enter(PageContext& ctx) {
+void IniListPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(IniListPage);
-    asks_ = ctx.ui_requests;
-    const app::IniCell::Sample s = ini_.sample();
+    const app::IniCell::Sample s = at.ctx.ini.sample();
     if (s)
         catalog_ = s.value;
 
@@ -57,7 +56,7 @@ PageFacts IniListPage::facts() const {
     return f;
 }
 
-bool IniListPage::walk(PageWalk& out) const {
+bool IniListPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(IniListPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -98,16 +97,16 @@ bool IniListPage::walk(PageWalk& out) const {
         );
     };
 
-    for (const RowIndex at : window) {
+    for (const RowIndex row_no : window) {
         PageRow row;
         row.has_hd = true;
-        (void)row.hd.label.assign(catalog_.index.display_name(listed[at]));
-        if (listed[at] == catalog_.active)
+        (void)row.hd.label.assign(catalog_.index.display_name(listed[row_no]));
+        if (listed[row_no] == catalog_.active)
             (void)row.hd.value.assign(kActive);
         row.hd.kind = app::hd::PageDescription::RowKind::Value;
-        row.hd.selected = at == sel;
-        if (viewport.contains(at))
-            row.classic = classic_at(at - first);
+        row.hd.selected = row_no == sel;
+        if (viewport.contains(row_no))
+            row.classic = classic_at(row_no - first);
         if (!out.push(row))
             break;
     }
@@ -146,14 +145,14 @@ bool IniListPage::navigate_(const UiEvent& ev) {
     return true;
 }
 
-void IniListPage::choose_() {
+void IniListPage::choose_(PageCall& at) {
     TASTY_SEAT_BODY(IniListPage);
     const infra::OptRef<const svc::IniChoice> chosen = view_.selected();
-    if (chosen && !push_ask(asks_, app::UiRequest::SwitchIni{.ini = *chosen}))
+    if (chosen && !push_ask(at.ctx.ui_requests, app::UiRequest::SwitchIni{.ini = *chosen}))
         refusals_.add();
 }
 
-Transition IniListPage::handle(const UiEvent& ev) {
+Transition IniListPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(IniListPage);
     if (ev.buttons.intersects({UiEvent::Menu}))
         return Transition::pop();
@@ -161,7 +160,7 @@ Transition IniListPage::handle(const UiEvent& ev) {
     if (navigate_(ev))
         return Transition{};
     if (ev.buttons.intersects({UiEvent::Select}))
-        choose_();
+        choose_(at);
     return Transition{};
 }
 

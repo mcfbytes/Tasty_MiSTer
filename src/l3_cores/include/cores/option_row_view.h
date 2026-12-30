@@ -16,6 +16,8 @@ struct OptionRowView {
     bool skipped = false;
     bool bare = false;
 
+    std::string_view extensions{};
+
     [[nodiscard]] static constexpr OptionRowView cycle(
         proto::FieldValue current,
         std::string_view text

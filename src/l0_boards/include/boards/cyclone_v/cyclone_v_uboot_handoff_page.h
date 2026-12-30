@@ -77,6 +77,8 @@ class UbootHandoffPage final : public hal::IBootHandoff {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
+    [[nodiscard]] static Ex<UbootHandoffPage> open();
+
     explicit UbootHandoffPage(hal::FpgaMemory page) noexcept : page_(std::move(page)) {}
 
     [[nodiscard]] Ex<hal::HandoffPage> handoff() override;

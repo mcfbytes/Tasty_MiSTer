@@ -9,6 +9,7 @@ namespace mister::fw {
 enum class StopAct : std::uint8_t {
     LatchAndWakeMain,
     OwnerDisposition,
+    AsStarted,
 };
 
 struct StopSignalRow {

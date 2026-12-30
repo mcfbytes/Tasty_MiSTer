@@ -63,6 +63,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/xthread/wake_flag.h"
+#include "svc/nic_status.h"
 
 namespace mister::app {
 class IOutputGeometry;
@@ -98,6 +99,8 @@ public:
 
         const app::IniCell& ini;
 
+        app::UiPageCell& page_cell;
+
         infra::OptRef<app::hd::HdOsdScreen> hd{};
 
         infra::OptRef<app::recents::UiWriteLane> writes{};
@@ -118,6 +121,8 @@ public:
         infra::OptRef<const app::DiskNoticeCell> disk_notices{};
         infra::OptRef<const app::CartNoticeCell> cart_notices{};
         infra::OptRef<const app::TapeCell> tape{};
+
+        infra::OptRef<const svc::NicStatusCell> nic{};
 
         infra::OptRef<app::hd::HdFatalCell> fatal{};
         infra::OptRef<xthread::WakeFlag> main_stop{};
@@ -157,9 +162,11 @@ public:
           disk_notices_(w.disk_notices),
           cart_notices_(w.cart_notices),
           tape_(w.tape),
+          nic_(w.nic),
           writes_(w.writes),
           idle_(w.idle),
           ini_(w.ini),
+          page_cell_(w.page_cell),
           front_end_(w.idle),
           autosave_(w.autosave),
           save_director_(w.save_director),
@@ -177,6 +184,7 @@ public:
         ctx_.first_boot = infra::OptRef<FirstBootNotice>{first_boot_};
         ctx_.find = infra::OptRef<FindEntry>{find_entry_};
         ctx_.slot_starts = infra::OptRef<SlotStarts>{slot_starts_};
+        ctx_.indicators = infra::OptRef<const IndicatorBoard>{board_};
         ctx_.joymap = ends.joymap;
         ctx_.storage = infra::OptRef<const IBrowseSource>{w.browse};
         ctx_.link_tx = infra::OptRef<app::LinkTxChannel<SeatTag::Ui>>{ui_tx_};
@@ -253,12 +261,7 @@ public:
     void boot_witness() override;
 
     void settle() noexcept override;
-
-    void forget_cells() noexcept override {
-        TASTY_SEAT_BODY(UiRound);
-        model_.forget_cells();
-    }
-
+    void forget_cells() noexcept override;
     bool take_link(const proto::LinkEvent& ev) noexcept override;
 
     infra::Tally ticks() const noexcept { return ticks_; }
@@ -270,8 +273,6 @@ public:
     infra::Tally tx_drops() const noexcept { return ui_tx_drops_; }
 
     infra::Tally visibility_publishes() const noexcept { return vis_pubs_; }
-
-    const app::UiPageCell& page_cell() const noexcept { return page_cell_; }
 
     const PanelButtons& buttons() const noexcept { return buttons_; }
 
@@ -307,10 +308,13 @@ private:
 
     [[nodiscard]] bool post_servant_(const app::ServantNoticeRecord& record, infra::Tally& told);
 
+    void list_nic_refusal_();
+
     void show_tape_();
     void fire_menu_hold_(Pass& pass);
     void spend_boot_hold_(Pass& pass);
     void wake_(Pass& pass);
+    void pump_settings_(const Pass& pass);
     void pump_(Pass& pass);
     void round_front_end_(Pass& pass);
     void follow_ini_();
@@ -414,6 +418,9 @@ private:
     app::CartNoticeCell::Reader cart_notice_reader_{};
     infra::Tally cart_told_{};
     infra::OptRef<const app::TapeCell> tape_;
+    infra::OptRef<const svc::NicStatusCell> nic_;
+    svc::NicStatusCell::Reader nic_reader_{};
+    infra::Tally nic_told_{};
     infra::OptRef<app::recents::UiWriteLane> writes_;
 
     const app::IdleKnobsCell& idle_;
@@ -436,7 +443,7 @@ private:
     infra::Tally pumps_{};
     infra::Tally keys_drained_{};
     infra::Tally vis_pubs_{};
-    app::UiPageCell page_cell_{};
+    app::UiPageCell& page_cell_;
 
     FrontEndBackground front_end_;
     FrontEndConsoleFlag console_flag_{};

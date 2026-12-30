@@ -10,7 +10,8 @@
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_wires.h"
+#include "svc/disc/prefetch_worker.h"
 
 namespace mister::svc::disc {
 
@@ -19,31 +20,29 @@ class PrefetchMain final : public xthread::SeatMain<PrefetchMain> {
 
 public:
     PrefetchMain(
-        ChdPrefetch& prefetch,
+        PrefetchWires& wires,
         xthread::SeatParkFds<SeatTag::Prefetch> fds,
         xthread::PauseLatch& pause
     ) noexcept
-        : prefetch_(prefetch),
+        : worker_(wires),
           pause_(pause),
           stop_(fds.stop()),
-          park_(prefetch_.wake().flag(), stop_) {}
+          park_(wires.wake.flag(), stop_) {}
 
     PrefetchMain(const PrefetchMain&) = delete;
     PrefetchMain& operator=(const PrefetchMain&) = delete;
     PrefetchMain(PrefetchMain&&) = delete;
     PrefetchMain& operator=(PrefetchMain&&) = delete;
 
-    [[nodiscard]] ChdPrefetch& prefetch() noexcept { return prefetch_; }
-
     void start() noexcept;
 
     void serve() noexcept;
 
-    [[nodiscard]] bool idle() const noexcept { return stopping() || prefetch_.idle(); }
+    [[nodiscard]] bool idle() const noexcept { return stopping() || worker_.idle(); }
 
     [[nodiscard]] bool stopping() const noexcept { return stop_.ever_requested(); }
 
-    [[nodiscard]] infra::ParkTimeout park_ms() const noexcept { return prefetch_.park_ms(); }
+    [[nodiscard]] infra::ParkTimeout park_ms() const noexcept { return worker_.park_ms(); }
 
     [[nodiscard]] xthread::SeatPark& park() noexcept { return park_; }
 
@@ -51,9 +50,9 @@ public:
 
     [[nodiscard]] bool pause_pending() const noexcept { return pause_.pending(); }
 
-    void settle() noexcept { prefetch_.release(); }
+    void settle() noexcept { worker_.release(); }
 
-    void on_pause() noexcept { prefetch_.park_now(); }
+    void on_pause() noexcept { worker_.park_now(); }
 
     void on_resume() noexcept {}
 
@@ -62,7 +61,7 @@ public:
     [[nodiscard]] xthread::PauseLatch& pause_latch() noexcept { return pause_; }
 
 private:
-    ChdPrefetch& prefetch_;
+    PrefetchWorker worker_;
     xthread::PauseLatch& pause_;
     xthread::PauseLatch::Observer pause_seen_{};
     const xthread::WakeFlag& stop_;

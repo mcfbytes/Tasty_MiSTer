@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui_config_latch.h"
 
+#include "api_desk.h"
+#include "app/cmd_verb_sink.h"
 #include "app/hd/hd_look_ini.h"
 #include "app/hd/hd_osd_screen.h"
 #include "app/recents/recents_store.h"
 #include "hd_osd_block.h"
+#include "infra/prelude.h"
+#include "infra/seat.h"
 #include "report.h"
 #include "svc/read_bounded.h"
 #include "ui/glyph_font.h"
@@ -36,9 +40,41 @@ UiConfigLatch::Followed UiConfigLatch::followed_(const svc::ConfigSnapshot& cfg)
     };
 }
 
-void UiConfigLatch::seed(const svc::ConfigSnapshot& boot) {
+void UiConfigLatch::seed_(const svc::ConfigSnapshot& boot) {
     seen_.knobs = hd_render_knobs_of(boot);
     seen_ = followed_(boot);
+}
+
+void UiConfigLatch::latch(const svc::ConfigSnapshot& boot, const app::UiBootLends& lends) {
+    TASTY_SEAT_BODY(UiConfigLatch);
+    if (!to_)
+        fatal(Error{Errc::contract, ERR_SITE(), 0}, "UiConfigLatch::latch before bind");
+    const Targets& to = *to_;
+    to.ctx.route = infra::OptRef<app::ICmdVerbSink>{lends.route};
+    if (to.desk)
+        to.desk->lend(lends.shots, lends.replay);
+    to.ctx.bt_reset_before_pair = boot.bt_reset_before_pair();
+    to.ctx.osd_rotate = boot.osd_rotate();
+    to.ctx.menu = ui::menu_knobs_of(boot);
+    to.model.set_menu_knobs(to.ctx.menu);
+    latch_font(boot.font());
+    if (to.fb) {
+        to.fb->set_shrink(app::FbShrink::of_ini(boot.fb_size_ini()));
+        to.fb->set_crt_console(app::CrtConsole::of(boot));
+    }
+    to.sink.set_log_file_entry(boot.log_file_entry());
+    to.sink.set_screenshot_info(boot.screenshot_info());
+    to.recents.set_enabled(boot.recents());
+
+    to.model.set_osd_style(boot.hd_style());
+    to.model.set_hd_look(app::hd::hd_look_from_ini(boot));
+    seed_(boot);
+}
+
+void UiConfigLatch::api_opened() noexcept {
+    TASTY_SEAT_BODY(UiConfigLatch);
+    if (to_ && to_->desk)
+        to_->desk->set_enabled(true);
 }
 
 void UiConfigLatch::follow(const svc::ConfigSnapshot& cfg) {

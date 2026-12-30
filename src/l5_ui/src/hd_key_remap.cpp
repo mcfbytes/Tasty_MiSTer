@@ -12,9 +12,9 @@
 
 namespace mister::ui {
 
-bool HdKeyRemap::selected_row_steps(const Page& top) const {
+bool HdKeyRemap::selected_row_steps(const Page& top, const PageView& at) const {
     app::hd::PageDescription d{};
-    if (!top.describe(d))
+    if (!top.describe(d, at))
         return false;
     for (const RowIndex r : rows(d.listed())) {
         const app::hd::PageDescription::Row& row = d.row(r);
@@ -27,13 +27,14 @@ bool HdKeyRemap::selected_row_steps(const Page& top) const {
 HdKeyRemap::Axis HdKeyRemap::axis_of(
     const Page& top,
     app::hd::TierSet across,
-    UiButtonMask buttons
+    UiButtonMask buttons,
+    const PageView& at
 ) {
     TASTY_SEAT_BODY(HdKeyRemap);
     constexpr std::uint16_t kDirs = UiEvent::Up | UiEvent::Down | UiEvent::Left | UiEvent::Right;
     if (across.is_empty() || !buttons.intersects({kDirs}))
         return Axis{};
-    const std::optional<Page::TierRun> run = top.tier_run(top.selection());
+    const std::optional<Page::TierRun> run = top.tier_run(top.selection(), at);
     if (!run || !across.contains(run->tier))
         return Axis{};
     using D = Navigator::Direction;
@@ -51,13 +52,14 @@ HdKeyRemap::Axis HdKeyRemap::axis_of(
 HdKeyRemap::Axis HdKeyRemap::axis(
     const Page& top,
     const OsdStylePreference& style,
-    UiButtonMask buttons
+    UiButtonMask buttons,
+    const PageView& at
 ) {
     TASTY_SEAT_BODY(HdKeyRemap);
     const app::hd::TierSet across = pinned_across_
         ? *pinned_across_
         : app::hd::hd_horizontal_tiers(style.look().layout);
-    return axis_of(top, across, buttons);
+    return axis_of(top, across, buttons, at);
 }
 
 bool HdKeyRemap::apply(const Axis& a, Navigator& nav) noexcept {
@@ -78,11 +80,11 @@ bool HdKeyRemap::apply(const Axis& a, Navigator& nav) noexcept {
     return moved;
 }
 
-HdKeyRemap::Refresh HdKeyRemap::refresh(const Page& top, const UiEvent& ev) {
+HdKeyRemap::Refresh HdKeyRemap::refresh(const Page& top, const UiEvent& ev, const PageView& at) {
     TASTY_SEAT_BODY(HdKeyRemap);
     Refresh out{ev, false};
 
-    if (ev.buttons.intersects({UiEvent::Back}) && top.back_is_idle())
+    if (ev.buttons.intersects({UiEvent::Back}) && top.back_is_idle(at))
         out.ev.buttons = ev.buttons.without({UiEvent::Back})
                              .with({UiEvent::Menu | UiEvent::PadBack});
     if (out.ev.buttons.intersects({UiEvent::PadBack})) {
@@ -91,7 +93,7 @@ HdKeyRemap::Refresh HdKeyRemap::refresh(const Page& top, const UiEvent& ev) {
         return out;
     }
     constexpr std::uint16_t kSides = UiEvent::Left | UiEvent::Right;
-    if (!ev.buttons.intersects({kSides}) || !selected_row_steps(top))
+    if (!ev.buttons.intersects({kSides}) || !selected_row_steps(top, at))
         return out;
     const UiButtonMask step{
         ev.buttons.intersects({UiEvent::Right}) ? UiEvent::Plus : UiEvent::Minus

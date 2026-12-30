@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "infra/seat.h"
+#include "ui/ask_id.h"
 #include "ui/page_id.h"
 #include "ui/transition.h"
 
@@ -30,11 +31,18 @@ struct LaunchSlot {
 
     [[nodiscard]] bool armed() const noexcept { return pending.has_value(); }
 
+    [[nodiscard]] AskId mint() noexcept {
+        last_ = last_.next();
+        return last_;
+    }
+
 private:
     Req& arm(Req req) noexcept {
         pending = std::move(req);
         return *pending;
     }
+
+    AskId last_{};
 };
 
 }

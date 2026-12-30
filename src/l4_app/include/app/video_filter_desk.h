@@ -17,6 +17,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "proto/types.h"
 #include "svc/filter_files.h"
 #include "svc/video/built_filter_set.h"
 #include "svc/video/filter_set.h"
@@ -39,7 +40,7 @@ class UiWriteLane;
 namespace mister::app {
 
 class PreludeComposer;
-class VideoWire;
+class VideoStager;
 
 class VideoFilterDesk {
     TASTY_SEAT_RESIDENT(Ui);
@@ -57,10 +58,13 @@ public:
         return svc::video::label(m);
     }
 
+    struct CoreCaps {
+        proto::ReplyWord gamma{};
+        proto::ReplyWord shadow{};
+    };
+
     struct Wiring {
         const svc::Vfs& vfs;
-        VideoWire& wire;
-        PreludeComposer& composer;
         infra::OptRef<recents::UiWriteLane> writes{};
     };
 
@@ -124,7 +128,9 @@ public:
 
     void reseed(const LoadInputs& in);
 
-    void service() noexcept;
+    void note_caps(const CoreCaps& caps) noexcept { caps_ = caps; }
+
+    void service(VideoStager& wire, PreludeComposer& composer) noexcept;
 
     void on_output_height(svc::video::OutputLines lines) noexcept;
 
@@ -159,7 +165,7 @@ private:
 
     void service_gamma_() noexcept;
     void service_mask_() noexcept;
-    void drain_tables_() noexcept;
+    void drain_tables_(VideoStager& wire) noexcept;
     [[nodiscard]] bool queued_(svc::video::TableOp op) const noexcept;
     void queue_(svc::video::TableOp op, std::span<const hal::LinkWord> words);
 
@@ -179,6 +185,7 @@ private:
     FixedStr<svc::video::kScalerNameCap, StrFit::Clip> last_preset_{};
     svc::video::OutputLines height_{};
     svc::video::GammaCfg last_gamma_{};
+    CoreCaps caps_{};
     bool scaler_owed_ = false;
     bool gamma_owed_ = false;
     bool mask_owed_ = false;

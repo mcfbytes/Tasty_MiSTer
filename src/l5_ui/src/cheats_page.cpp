@@ -59,28 +59,33 @@ std::string cheat_row_text(const app::CheatRow& row) {
     return s;
 }
 
-std::string CheatsPage::title_text() const {
+std::string CheatsPage::title_text(const PageView& at) const {
     TASTY_SEAT_BODY(CheatsPage);
-    return std::format("Cheats ({})", store_->loaded().text().c_str());
+    return std::format("Cheats ({})", at.ctx.cheats.loaded().text().c_str());
 }
 
-CheatsPage::CheatsPage(app::CheatStore& store, CheatCursor& cursor) noexcept
-    : store_(&store),
-      cursor_(cursor),
-      view_(rows_, ViewportPolicy{}) {}
+CheatsPage::CheatsPage() noexcept : view_(rows_, ViewportPolicy{}) {}
 
-std::optional<ScrollLine> CheatsPage::scroll_line_() const {
+bool CheatsPage::current_(const PageView& at) const noexcept {
+    return at.ctx.cheats.opens() == opens_seen_;
+}
+
+RowSpan<const app::CheatRow> CheatsPage::live_rows_(const PageView& at) const {
+    if (!current_(at))
+        return {};
+    return RowSpan<const app::CheatRow>{rows_};
+}
+
+std::optional<ScrollLine> CheatsPage::scroll_line_(const PageView& at) const {
 
     static constexpr std::array<char, 3> kOn{' ', glyph_char(Glyph::CheatOn), ' '};
     static constexpr std::array<char, 3> kOff{' ', glyph_char(Glyph::CheatOff), ' '};
     constexpr proto::OsdColCount kColumns{30};
     const RowIndex selected = view_.viewport().selected;
-
-    if (store_->opens() != opens_seen_
-        || !(selected < row_after(RowCount::truncating(rows_.size()))))
+    const infra::OptRef<const app::CheatRow> found = live_rows_(at).find(selected);
+    if (!found)
         return std::nullopt;
-    const RowSpan<const app::CheatRow> rows{rows_};
-    const app::CheatRow& row = rows[selected];
+    const app::CheatRow& row = *found;
     std::string_view name = row.name;
     if (ends_with_gg(name))
         name.remove_suffix(kGgSuffix.size());
@@ -92,56 +97,56 @@ std::optional<ScrollLine> CheatsPage::scroll_line_() const {
 PageFacts CheatsPage::facts() const {
     TASTY_SEAT_BODY(CheatsPage);
     PageFacts f = Page::facts();
-    f.wake_every_round = tree_ == OsdTree::Classic && scroll_line_().has_value();
+    f.wake_every_round = tree_ == OsdTree::Classic && name_moves_;
     return f;
 }
 
-void CheatsPage::refresh_() {
+void CheatsPage::refresh_(PageCall& at) {
     TASTY_SEAT_BODY(CheatsPage);
     rows_.clear();
-    const std::size_t n = store_->count();
+    const std::size_t n = at.ctx.cheats.count();
     rows_.reserve(n);
     for (std::size_t i = 0; i < n; ++i)
-        rows_.push_back(store_->row(RowIndex::truncating(i)));
+        rows_.push_back(at.ctx.cheats.row(RowIndex::truncating(i)));
     view_.set_items(rows_);
-    opens_seen_ = store_->opens();
+    opens_seen_ = at.ctx.cheats.opens();
 }
 
-void CheatsPage::on_enter(PageContext& ctx) {
+void CheatsPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(CheatsPage);
-    link_tx_ = ctx.link_tx;
-    clock_ = ctx.clock;
-    tree_ = ctx.session.tree;
-    redrawn_ = now_();
-    refresh_();
-    view_.set_policy(ctx.menu.viewport);
+    tree_ = at.ctx.session.tree;
+    redrawn_ = now_(at.view());
+    refresh_(at);
+    view_.set_policy(at.ctx.menu.viewport);
     view_.set_height(osd_height());
 
-    if (cursor_.opens != opens_seen_)
-        cursor_ = CheatCursor{.opens = opens_seen_};
-    view_.select(cursor_.row);
+    if (at.menu.cheat_cursor.opens != opens_seen_)
+        at.menu.cheat_cursor = CheatCursor{.opens = opens_seen_};
+    view_.select(at.menu.cheat_cursor.row);
+    name_moves_ = scroll_line_(at.view()).has_value();
 }
 
-Transition CheatsPage::on_tick(PageContext&) {
+void CheatsPage::on_facts(PageCall& at) {
     TASTY_SEAT_BODY(CheatsPage);
-    if (store_->opens() != opens_seen_ || rows_.size() != store_->count()) {
-        refresh_();
-        view_.home();
-        cursor_ = CheatCursor{.opens = opens_seen_};
-    }
-    return Transition{};
+    undrawn_ = !current_(at.view());
+    if (!undrawn_)
+        return;
+    refresh_(at);
+    view_.home();
+    at.menu.cheat_cursor = CheatCursor{.opens = opens_seen_};
+    name_moves_ = scroll_line_(at.view()).has_value();
 }
 
-bool CheatsPage::walk(PageWalk& out) const {
+bool CheatsPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(CheatsPage);
-    (void)out.page.title.assign(title_text());
+    (void)out.page.title.assign(title_text(at));
     out.title_arrow = OsdRenderer::kArrowNone;
 
     const RowCount height = osd_height();
     const RowIndex first = view_.viewport().first;
     const RowIndex sel = view_.viewport().selected;
-    const RowSpan<const app::CheatRow> cheat_rows{std::span<const app::CheatRow>{rows_}};
-    const RowCount count = RowCount::truncating(rows_.size());
+    const RowSpan<const app::CheatRow> cheat_rows = live_rows_(at);
+    const RowCount count = cheat_rows.size();
     const RowIndex end = row_after(count);
     const app::hd::HdWindow win = out.window(sel, count);
     const RowRange window = rows(win.start, win.len);
@@ -170,21 +175,21 @@ bool CheatsPage::walk(PageWalk& out) const {
     };
 
     if (sel < end && viewport.contains(sel)) {
-        if (const auto line = scroll_line_())
-            out.scrolled = scrolled_name(*line, osd_row_at(sel - first), now_() - redrawn_);
+        if (const auto line = scroll_line_(at))
+            out.scrolled = scrolled_name(*line, osd_row_at(sel - first), now_(at) - redrawn_);
     }
 
-    for (const RowIndex at : window) {
+    for (const RowIndex index : window) {
         PageRow r;
         r.has_hd = true;
-        (void)r.hd.label.assign(cheat_rows[at].name);
-        (void)r.hd.value.assign(cheat_rows[at].enabled ? "On" : "Off");
+        (void)r.hd.label.assign(cheat_rows[index].name);
+        (void)r.hd.value.assign(cheat_rows[index].enabled ? "On" : "Off");
         r.hd.kind = app::hd::PageDescription::RowKind::Value;
         r.hd.steps = false;
         r.hd.enabled = true;
-        r.hd.selected = at == sel;
-        if (viewport.contains(at))
-            r.classic = classic_at(at - first);
+        r.hd.selected = index == sel;
+        if (viewport.contains(index))
+            r.classic = classic_at(index - first);
         if (!out.push(r))
             break;
     }
@@ -200,10 +205,10 @@ bool CheatsPage::walk(PageWalk& out) const {
     return true;
 }
 
-void CheatsPage::publish_apply_() {
+void CheatsPage::publish_apply_(PageCall& at) {
     TASTY_SEAT_BODY(CheatsPage);
 
-    if (!link_tx_ || !link_tx_->push(proto::LinkOp::ApplyCheats{}))
+    if (!at.ctx.link_tx || !at.ctx.link_tx->push(proto::LinkOp::ApplyCheats{}))
         refusals_.add();
 }
 
@@ -230,36 +235,49 @@ bool CheatsPage::navigate_(const UiEvent& ev) {
     return true;
 }
 
-Transition CheatsPage::handle(const UiEvent& ev) {
+Transition CheatsPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(CheatsPage);
-    redrawn_ = now_();
+    const Transition next = take_key_(ev, at);
+    name_moves_ = scroll_line_(at.view()).has_value();
+    return next;
+}
+
+Transition CheatsPage::take_key_(const UiEvent& ev, PageCall& at) {
+    redrawn_ = now_(at.view());
     if (ev.buttons.intersects({UiEvent::Menu})) {
 
         return Transition::pop();
     }
+
+    if (undrawn_ || !current_(at.view()))
+        return Transition{};
     view_.set_height(osd_height());
 
     if (navigate_(ev)) {
-        cursor_.row = view_.viewport().selected;
+        at.menu.cheat_cursor.row = view_.viewport().selected;
         return Transition{};
     }
     if (ev.buttons.intersects({UiEvent::Select})) {
         const RowIndex i = view_.viewport().selected;
-        auto changed = store_->toggle(i);
+        auto changed = at.ctx.cheats.toggle(i);
         if (!changed) {
             refusals_.add();
             return Transition{};
         }
 
         if (*changed) {
-            publish_apply_();
+            publish_apply_(at);
         } else {
             refusals_.add();
         }
-        infra::at_index(rows_, i) = store_->row(i);
+        infra::at_index(rows_, i) = at.ctx.cheats.row(i);
         return Transition{};
     }
     return Transition{};
+}
+
+os::RawMonotonicClock::time_point CheatsPage::now_(const PageView& at) const noexcept {
+    return at.ctx.clock ? at.ctx.clock->now() : os::RawMonotonicClock::time_point{};
 }
 
 }

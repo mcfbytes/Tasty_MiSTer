@@ -20,6 +20,7 @@
 
 namespace mister::svc {
 
+using proto::ErasedImage;
 using proto::FileSize;
 using proto::SaveBackup;
 using proto::SaveStageSlot;
@@ -170,7 +171,7 @@ Ex<std::optional<SaveStageKeeper::Grant>> SaveStageKeeper::adopt(
         publish_();
         return Grant{key, st.announced()};
     }
-    st.take_loading(key, path, std::move(*f), *size);
+    st.take_loading(key, path, std::move(*f), *size, blank);
     publish_();
     return Grant{key, *size};
 }
@@ -190,6 +191,8 @@ Ex<infra::ByteCount> SaveStageKeeper::read(
     auto st = staged_(key);
     if (!st || st->state() == StageState::Retiring)
         return stale_key(ERR_SITE());
+    st->note_read(clock_.now());
+    publish_();
     return st->read(at, dst);
 }
 
@@ -227,6 +230,9 @@ Ex<FileSize> SaveStageKeeper::create(proto::StageKey key, std::span<const std::b
 
 Ex<void> SaveStageKeeper::commit_image(std::string_view path, std::span<const std::byte> image) {
     TASTY_SEAT_BODY(SaveStageKeeper);
+
+    if (const auto there = vfs_.probe().presence(path); !there)
+        return std::unexpected(there.error());
     return card_.replace_file(path, image);
 }
 
@@ -253,9 +259,11 @@ Ex<void> SaveStageKeeper::demote(proto::StageKey key) {
                                                      : std::nullopt;
     finish_inline_();
     st->finish_load();
-    st->want_file();
+    if (!st->present())
+        st->want_file();
     if (st->resident() && st->unsaved()) {
-        start_(key.slot, SaveBackup::None);
+
+        start_(key.slot, SaveBackup::None, ErasedImage::Replaces);
         finish_inline_();
     }
     const bool landed = !st->unsaved();
@@ -285,6 +293,12 @@ void SaveStageKeeper::note_in_place_closed() noexcept {
     publish_();
 }
 
+void SaveStageKeeper::note_image_write() noexcept {
+    TASTY_SEAT_BODY(SaveStageKeeper);
+    summary_.last_image_write = clock_.now();
+    publish_();
+}
+
 void SaveStageKeeper::serve() noexcept {
     TASTY_SEAT_BODY(SaveStageKeeper);
     if (loading_()) {
@@ -293,7 +307,7 @@ void SaveStageKeeper::serve() noexcept {
         step_job_();
     } else if (auto o = orders_.pop()) {
         take_order_(*o);
-    } else {
+    } else if (cell_.generation().held()) {
         return;
     }
     publish_();
@@ -360,14 +374,14 @@ void SaveStageKeeper::on(const proto::SaveStageOrder::Commit& c) noexcept {
     }
     st->want_file();
     if (st->unsaved())
-        start_(c.key.slot, c.backup);
+        start_(c.key.slot, c.backup, c.erased);
 }
 
 void SaveStageKeeper::on(const proto::SaveStageOrder::CommitAll& a) noexcept {
     TASTY_SEAT_BODY(SaveStageKeeper);
     sweep_ = a.seq;
     if (const auto first = next_unsaved_(std::nullopt)) {
-        start_(*first, SaveBackup::None);
+        start_(*first, SaveBackup::None, ErasedImage::KeepsFile);
         return;
     }
     summary_.commit_all_served = a.seq;
@@ -379,7 +393,7 @@ void SaveStageKeeper::misrouted(const proto::SaveStageOrder&) noexcept {
     summary_.orders_stale.add();
 }
 
-void SaveStageKeeper::start_(SaveStageSlot slot, SaveBackup backup) noexcept {
+void SaveStageKeeper::start_(SaveStageSlot slot, SaveBackup backup, ErasedImage erased) noexcept {
     StagedSave& st = pool_[slot];
     Job j{};
     j.slot = slot;
@@ -388,6 +402,12 @@ void SaveStageKeeper::start_(SaveStageSlot slot, SaveBackup backup) noexcept {
     j.size = st.extent();
     std::ranges::copy(st.image(), commit_buf_.begin());
     job_ = std::move(j);
+    if (erased == ErasedImage::KeepsFile && st.present() && st.holds_no_data()) {
+        summary_.erased_kept.add();
+        st.keep_file(job_->rev);
+        end_job_();
+        return;
+    }
     const std::optional<SlotPathText> temp = temp_beside(st.path());
     if (!temp) {
         fail_(st, Error{Errc::bad_format, ERR_SITE(), 0});
@@ -596,7 +616,7 @@ void SaveStageKeeper::end_job_() noexcept {
 
 void SaveStageKeeper::sweep_from_(std::optional<SaveStageSlot> after) noexcept {
     if (const auto next = next_unsaved_(after)) {
-        start_(*next, SaveBackup::None);
+        start_(*next, SaveBackup::None, ErasedImage::KeepsFile);
         return;
     }
     summary_.commit_all_served = *sweep_;
@@ -610,7 +630,7 @@ void SaveStageKeeper::finish_inline_() noexcept {
 
 void SaveStageKeeper::sweep_inline_() noexcept {
     for (auto s = next_unsaved_(std::nullopt); s; s = next_unsaved_(s)) {
-        start_(*s, SaveBackup::None);
+        start_(*s, SaveBackup::None, ErasedImage::KeepsFile);
         finish_inline_();
     }
 }

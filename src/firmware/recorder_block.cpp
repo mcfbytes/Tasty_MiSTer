@@ -46,27 +46,32 @@ RecorderBlock::RecorderBlock(
               .writer = wires_.rec_write_status_,
               .avi_writer = wires_.avi_write_status_,
               .video = parts.cells.video.geometry,
-              .channel = wires_.raw_frames_
+              .channel = wires_.raw_frames_,
+              .slab = wires_.raw_slab_
           },
           map_scaler_buffers(plat, verdict)
       },
       avi_encoder_{app::capture::AviEncoder::Wiring{
           .out = infra::OptRef<app::capture::ChunkChannel>{wires_.chunks_},
+          .slab = infra::OptRef<app::capture::ChunkSlab>{wires_.chunk_slab_},
           .raw = infra::OptRef<const app::capture::RawFrameChannel>{wires_.raw_frames_},
           .clock = infra::OptRef<const os::IClock>{parts.wires.clock},
           .cpu = infra::OptRef<const os::IClock>{encode_cpu_}
       }},
       hasher_{app::capture::FrameHasher::Wiring{
           .channel = wires_.raw_frames_,
+          .slab = wires_.raw_slab_,
           .out = wires_.sidecar_ring_,
           .status = wires_.encode_status_,
           .clock = parts.wires.clock,
           .video = avi_encoder_
       }},
       sidecar_writer_{app::capture::SidecarWriter::Wiring{.status = wires_.rec_write_status_}},
-      avi_writer_{
-          app::capture::AviWriter::Wiring{.in = wires_.chunks_, .status = wires_.avi_write_status_}
-      },
+      avi_writer_{app::capture::AviWriter::Wiring{
+          .in = wires_.chunks_,
+          .slab = wires_.chunk_slab_,
+          .status = wires_.avi_write_status_
+      }},
       recorder_{app::RecorderControl::Wiring{
           .control = infra::OptRef<app::capture::RecControlChannel>{wires_.rec_control_},
           .status = infra::OptRef<const app::capture::RecorderStatusCell>{wires_.rec_status_},

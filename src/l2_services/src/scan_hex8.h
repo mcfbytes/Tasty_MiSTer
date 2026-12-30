@@ -8,6 +8,7 @@
 
 #include "infra/ascii.h"
 #include "infra/parse_int.h"
+#include "infra/wrapping.h"
 
 namespace mister::svc::detail {
 
@@ -49,7 +50,7 @@ constexpr std::optional<std::uint32_t> scan_hex8(std::string_view f) noexcept {
     }
     if (digits == 0)
         return std::nullopt;
-    return negate ? static_cast<std::uint32_t>(0u - v) : v;
+    return negate ? infra::wrapping_neg(v) : v;
 }
 
 }

@@ -4,11 +4,10 @@
 #include <cstdint>
 
 #include "app/core_block_roles.h"
+#include "app/slot_bindings.h"
 #include "cores/core.h"
-#include "hal/spi_transport.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "proto/no_block_roles.h"
+#include "infra/tally.h"
 #include "proto/link/spi_block_decoder.h"
 #include "proto/link/wire.h"
 #include "reactor/link_decoder.h"
@@ -20,19 +19,14 @@ class CoreBlockRow final : public reactor::ILinkDecoder {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    explicit constexpr CoreBlockRow(proto::link::SpiBlockDecoder& decoder) noexcept
-        : d_(&decoder) {}
+    constexpr CoreBlockRow(proto::link::SpiBlockDecoder& decoder, SlotBindings& bindings) noexcept
+        : d_(&decoder),
+          bindings_(&bindings) {}
 
     void service(reactor::CoreState& st, reactor::IWireToken& wire) const override {
         TASTY_SEAT_BODY(CoreBlockRow);
-        hal::ISpiTransport& link = proto::link::wire_of(wire).port();
-        if (const infra::OptRef<cores::Core> core = cores::bound_core(st)) {
-            CoreBlockRoles roles{*core};
-            d_->service(link, roles);
-        } else {
-            proto::NoBlockRoles none;
-            d_->service(link, none);
-        }
+        CoreBlockRoles roles = bindings_->block_roles(cores::bound_core(st));
+        d_->service(proto::link::wire_of(wire).port(), bindings_->slots(), roles);
     }
 
     constexpr bool active() const override {
@@ -47,6 +41,7 @@ public:
 
 private:
     proto::link::SpiBlockDecoder* d_;
+    SlotBindings* bindings_;
 };
 
 }

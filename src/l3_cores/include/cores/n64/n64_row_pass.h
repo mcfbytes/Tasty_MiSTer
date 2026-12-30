@@ -33,6 +33,8 @@ public:
     [[nodiscard]] virtual Ex<bool> conclude(ICoreWindow&) { return false; }
 
     [[nodiscard]] virtual Ex<bool> finish(LoadFacts& slab, infra::OptRef<ICoreWindow> window) = 0;
+
+    virtual void landed() noexcept {}
 };
 
 }

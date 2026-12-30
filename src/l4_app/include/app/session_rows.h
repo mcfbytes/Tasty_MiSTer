@@ -49,7 +49,6 @@ class ISessionLive;
 }
 
 namespace mister::proto::link {
-class BlockSlots;
 class CoreSession;
 }
 
@@ -58,6 +57,7 @@ namespace mister::app {
 class LinkBinder;
 class OsdWire;
 class SessionBindings;
+class SlotBindings;
 
 class SessionRows final : private proto::user_io::IPollParams {
     TASTY_SEAT_RESIDENT(RT);
@@ -75,7 +75,7 @@ public:
         proto::link::CoreSession& session;
         SessionBindings& bindings;
         LinkBinder& binder;
-        proto::link::BlockSlots& slots;
+        SlotBindings& slot_bindings;
         OsdWire& osd;
         const input::RumblePlayersCell& rumble_players;
 
@@ -186,9 +186,10 @@ private:
 
     proto::link::SpiIdentifyDecoder identify_decoder_;
     proto::link::DecoderRow<proto::link::SpiIdentifyDecoder> identify_row_{identify_decoder_};
+
+    proto::link::SpiStatusSource spi_status_source_;
     proto::link::StatusDecoder status_decoder_;
     proto::link::DecoderRow<proto::link::StatusDecoder> status_row_{status_decoder_};
-    proto::link::SpiStatusSource spi_status_source_;
     proto::link::SnapshotStatusSource snapshot_status_source_;
     infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots_{};
     Carrier status_route_ = Carrier::Spi;
@@ -197,7 +198,7 @@ private:
     proto::link::DecoderRow<proto::link::SpiConfStrDecoder> conf_str_row_{conf_str_decoder_};
     proto::link::SpiBlockDecoder block_decoder_;
 
-    CoreBlockRow block_row_{block_decoder_};
+    CoreBlockRow block_row_;
     proto::link::PollReader info_poll_;
     proto::link::DecoderRow<proto::link::PollReader> info_row_{info_poll_};
     proto::link::PollReader rumble_poll_;

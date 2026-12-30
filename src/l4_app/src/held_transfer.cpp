@@ -122,7 +122,7 @@ Delivered HeldTransfer::on(
     }
     if (opens) {
         cut_stage_(tx);
-        cut_file_tx_(ctx.core, tx);
+        cut_load_(ctx.core, tx);
 
         if (!tx.wire.take_window(LineWindow::Plain)) {
             return Delivered{drop_plain_(tx), spends};
@@ -227,7 +227,7 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
     }
     if (opens) {
         cut_stage_(tx);
-        cut_file_tx_(ctx.core, tx);
+        cut_load_(ctx.core, tx);
         proto::SessionParams params{};
         if (file) {
             params.ext = file->ext.view();
@@ -343,7 +343,10 @@ void HeldTransfer::arm_open_save_(
     open_save_ = OpenSave{.path = file->save.path(), .size = proto::FileSize{save->size_bytes}};
 }
 
-void HeldTransfer::announce_open_save(proto::IBlockRoles& roles, const TransferCtx& tx) noexcept {
+void HeldTransfer::announce_open_save(
+    infra::OptRef<cores::Core> core,
+    const TransferCtx& tx
+) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
     if (!open_save_)
         return;
@@ -355,7 +358,7 @@ void HeldTransfer::announce_open_save(proto::IBlockRoles& roles, const TransferC
             proto::LinkOp::SlotBind::Mount,
             s.size,
             s.path,
-            roles
+            core
         )) {
         ++tally_.open_save_refusals;
         return;
@@ -365,15 +368,8 @@ void HeldTransfer::announce_open_save(proto::IBlockRoles& roles, const TransferC
 
 void HeldTransfer::before_close(bool remounts_saves, const TransferCtx& tx) noexcept {
     TASTY_SEAT_BODY(HeldTransfer);
-    proto::NoBlockRoles none;
     const infra::OptRef<cores::Core> core = tx.tenancy.core();
-    std::optional<CoreBlockRoles> core_roles;
-    if (core)
-        core_roles.emplace(*core);
-    proto::IBlockRoles& roles = core_roles.has_value()
-        ? static_cast<proto::IBlockRoles&>(*core_roles)
-        : none;
-    announce_open_save(roles, tx);
+    announce_open_save(core, tx);
     if (!remounts_saves || !core)
         return;
     if (const auto channel = core->save_channel())
@@ -407,8 +403,14 @@ std::optional<Delivered::Edge> HeldTransfer::stream_file_tx_(
         || a.phase == Phase::Empty;
 
     if (opens) {
-        if (!open_stream_bracket_(a, file, current, tx))
+        if (!open_stream_bracket_(a, file, current, tx)) {
+
+            if (file && file->remounts_saves && current.save_channel()) {
+                facts_refused_ = false;
+                tell_saves_refused_();
+            }
             return std::nullopt;
+        }
         if (window)
             return Delivered::Edge::None;
     } else if (!ftx_open_) {
@@ -417,20 +419,20 @@ std::optional<Delivered::Edge> HeldTransfer::stream_file_tx_(
     }
 
     if ((a.phase == Phase::Close || a.phase == Phase::WindowClose) && !file) {
-        cut_file_tx_(here, tx);
+        cut_load_(here, tx);
         return Delivered::Edge::None;
     }
     if (!window && a.phase != Phase::Empty) {
 
         if (!file) {
             ++tally_.file_tx_piece_drops;
-            cut_file_tx_(here, tx);
+            cut_load_(here, tx);
             return std::nullopt;
         }
         const auto taken = ftx_open_->write_taken(tx.wire, file->bytes);
         if (!taken) {
             ++tally_.file_tx_piece_drops;
-            cut_file_tx_(here, tx);
+            cut_load_(here, tx);
             return std::nullopt;
         }
 
@@ -455,7 +457,7 @@ bool HeldTransfer::open_stream_bracket_(
     using Phase = proto::LinkOp::FileTxPhase;
     const bool window = a.phase == Phase::WindowOpen || a.phase == Phase::WindowClose;
     if (ftx_open_)
-        cut_file_tx_(infra::OptRef<cores::Core>{current}, tx);
+        cut_load_(infra::OptRef<cores::Core>{current}, tx);
     if (!file || (!window && a.phase != Phase::Empty && file->bytes.empty())) {
         if (a.phase != Phase::Whole)
             ++tally_.file_tx_piece_drops;
@@ -519,6 +521,7 @@ std::optional<Delivered::Edge> HeldTransfer::close_stream_bracket_(
     tx.wire.line().release(LineWindow::File);
     if (const auto live = live_load_(current, kind))
         live->stream_closed(tx.wire, end);
+    settle_saves_(current, end.ok, tx);
     if (!window)
         tx.binder.file_progress().disarm(tx.wire);
     if (!end.ok)
@@ -650,6 +653,34 @@ void HeldTransfer::cut_file_tx_(
     tx.binder.file_progress().disarm(tx.wire);
 }
 
+void HeldTransfer::cut_load_(infra::OptRef<cores::Core> current, const TransferCtx& tx) noexcept {
+    if (!ftx_open_)
+        return;
+    cut_file_tx_(current, tx);
+    if (current)
+        settle_saves_(*current, false, tx);
+}
+
+void HeldTransfer::settle_saves_(cores::Core& core, bool landed, const TransferCtx& tx) noexcept {
+    const bool refused = std::exchange(facts_refused_, false);
+    if (landed && !refused)
+        return;
+    const auto channel = core.save_channel();
+    if (!channel)
+        return;
+    const auto plan = channel->mount_plan();
+    if (!plan || !plan->mounts().empty())
+        return;
+    tx.slot_bindings
+        .mount_save_channel(tx.wire.port(), *channel, tx.tenancy.poisoned_slots(), true, tx.tally);
+    tell_saves_refused_();
+}
+
+void HeldTransfer::tell_saves_refused_() noexcept {
+    ftx_level_scratch_.saves_refused.add();
+    ftx_level_cell_.publish(ftx_level_scratch_);
+}
+
 Delivered HeldTransfer::off_link_file_tx_(
     const proto::LinkOp::FileTx& a,
     const LinkOpCtx& ctx,
@@ -674,9 +705,12 @@ bool HeldTransfer::off_link_takes_queue_(
     const TransferCtx& tx
 ) noexcept {
     cut_stage_(tx);
-    cut_file_tx_(current, tx);
+    cut_load_(current, tx);
     end_plain_(tx);
+    const bool cuts = off_link_.has_value();
     end_off_link_(current, true, tx);
+    if (cuts && current)
+        settle_saves_(*current, false, tx);
     return tx.wire.take_window(LineWindow::OffLink);
 }
 
@@ -752,6 +786,7 @@ Delivered HeldTransfer::off_link_close_(
 
     if (!file) {
         end_off_link_(here, true, tx);
+        settle_saves_(current, false, tx);
         ++tally_.file_tx_cuts;
         if (!window)
             publish_stream(a.act, true);
@@ -764,6 +799,7 @@ Delivered HeldTransfer::off_link_close_(
         file->crc
     );
     end_off_link_(here, false, tx);
+    settle_saves_(current, true, tx);
 
     const Delivered::Edge edge = file->edge != ContentEdge::Companion
         ? after_file_tx(a.wire_index, file->path.view(), file->edge, current, tx)
@@ -951,6 +987,12 @@ bool HeldTransfer::hold_wire(bool park_asked, const TransferCtx& tx) noexcept {
             return true;
         }
         end_length_(done.has_value(), tx);
+
+        const auto closed = tx.wire.close_late();
+        if (!closed)
+            tx.tally.last_error = closed.error();
+        if (closed && *closed)
+            tally_.late_closes.add();
         return line.busy();
     }
     if (park_asked) {
@@ -1027,6 +1069,7 @@ void HeldTransfer::cut_all(const TransferCtx& tx) noexcept {
     end_length_(false, tx);
 
     cut_file_tx_(tx.tenancy.core(), tx);
+    facts_refused_ = false;
     cut_stage_(tx);
     end_plain_(tx);
     end_off_link_(tx.tenancy.core(), true, tx);

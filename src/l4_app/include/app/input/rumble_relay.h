@@ -21,23 +21,22 @@ class RumbleRelay {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    RumbleRelay(
-        svc::input::IRumbleOut& out,
-        RumblePlayersCell& pads,
-        xthread::DiagLog& diag
-    ) noexcept
-        : out_(out),
-          pads_(pads),
+    RumbleRelay(RumblePlayersCell& pads, xthread::DiagLog& diag) noexcept
+        : pads_(pads),
           diag_(diag) {}
 
     RumbleRelay(const RumbleRelay&) = delete;
     RumbleRelay& operator=(const RumbleRelay&) = delete;
 
-    void refresh() noexcept;
+    void refresh(svc::input::IRumbleOut& out) noexcept;
 
-    void on(const proto::LinkEvent::PolledWord& w) noexcept;
+    void on(const proto::LinkEvent::PolledWord& w, svc::input::IRumbleOut& out) noexcept;
 
-    void on_level(svc::PlayerIndex player, hal::LinkWord word) noexcept;
+    void on_level(
+        svc::PlayerIndex player,
+        hal::LinkWord word,
+        svc::input::IRumbleOut& out
+    ) noexcept;
 
     [[nodiscard]] hal::LinkWord last_applied(proto::PlayerIndex player) const noexcept {
         TASTY_SEAT_BODY(RumbleRelay);
@@ -59,9 +58,8 @@ public:
     [[nodiscard]] infra::Tally reapplied() const noexcept { return reapplied_; }
 
 private:
-    void apply_(svc::PlayerIndex player, hal::LinkWord word) noexcept;
+    void apply_(svc::PlayerIndex player, hal::LinkWord word, svc::input::IRumbleOut& out) noexcept;
 
-    svc::input::IRumbleOut& out_;
     RumblePlayersCell& pads_;
     xthread::DiagLog& diag_;
 

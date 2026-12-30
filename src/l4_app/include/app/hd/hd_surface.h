@@ -19,7 +19,7 @@ namespace mister::app::hd {
 
 inline constexpr hal::FbLayout kCanvasLayout = hal::FbLayout::of(
     hal::FbFormat::Rgb565,
-    hal::ChannelOrder::Rgb
+    hal::ChannelOrder::Bgr
 );
 
 struct HdSlots {

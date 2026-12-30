@@ -8,6 +8,7 @@
 #include "svc/card_dirs.h"
 #include "svc/search_policy.h"
 #include "svc/vfs.h"
+#include "vfs_detail.h"
 
 namespace mister::svc {
 
@@ -40,6 +41,17 @@ std::string_view from_root(std::string_view path, const Vfs& vfs) noexcept {
         return path;
     const std::string_view rest = path.substr(root.size());
     return rest.starts_with('/') ? rest.substr(1) : path;
+}
+
+std::string one_spelling(std::string_view path, const Vfs& vfs) {
+    if (path.empty())
+        return {};
+    const std::string full = detail::compose(vfs.root_path(), path);
+    std::string out;
+    out.reserve(full.size());
+    for (const std::string_view name : detail::folded(full).names)
+        out.append(1, '/').append(name);
+    return std::string(from_root(out, vfs));
 }
 
 }

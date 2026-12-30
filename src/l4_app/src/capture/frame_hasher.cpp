@@ -12,12 +12,12 @@
 
 namespace mister::app::capture {
 
-svc::Crc32 FrameHasher::hash_rows(const RawFrameSlot::Frame& s) noexcept {
+svc::Crc32 FrameHasher::hash_rows(PicturePixels width, const RgbRows& rgb) noexcept {
     svc::Crc32AccumulatorT<seat_owner::Encode> crc;
-    if (s.rgb.bytes.empty())
+    if (rgb.bytes.empty())
         return crc.value();
-    const RowBytes row = rgb_row_of(s.width);
-    s.rgb.each_row(row, [&](std::span<const std::byte> line) { crc.extend(line); });
+    const RowBytes row = rgb_row_of(width);
+    rgb.each_row(row, [&](std::span<const std::byte> line) { crc.extend(line); });
     return crc.value();
 }
 
@@ -59,6 +59,7 @@ bool FrameHasher::push_row_(const SidecarMsg::Row& row, ControlGeneration gen) n
 template <class A>
 bool FrameHasher::chunk_(
     const A& s,
+    const RgbRows& rgb,
     ControlGeneration gen,
     bool real,
     SidecarMsg::Row& row
@@ -66,6 +67,7 @@ bool FrameHasher::chunk_(
     if (!chunked_) {
         if (!w_.video.chunk(
                 s,
+                rgb,
                 gen,
                 real,
                 row.stamp.core_frame,
@@ -79,10 +81,10 @@ bool FrameHasher::chunk_(
 }
 
 template <class A>
-bool FrameHasher::emit_runs_(const A& s, ControlGeneration gen) noexcept {
+bool FrameHasher::emit_runs_(const A& s, const RgbRows& rgb, ControlGeneration gen) noexcept {
     SidecarMsg::Row row{};
     row.width = s.width;
-    row.height = s.rgb.rows;
+    row.height = s.picture.rows;
     std::uint32_t k = 0;
     for (std::uint8_t r = 0; r < s.runs; ++r) {
         const FrameStampRun& run = s.run[r];
@@ -96,7 +98,7 @@ bool FrameHasher::emit_runs_(const A& s, ControlGeneration gen) noexcept {
                     - (s.stamp.core_frame - row.stamp.core_frame).movie_span();
                 row.stamp.movie_frame = std::max(mf, kNoWideMovieFrame).narrowed();
             }
-            if (!chunk_(s, gen, false, row) || !push_row_(row, gen))
+            if (!chunk_(s, rgb, gen, false, row) || !push_row_(row, gen))
                 return false;
             ++next_;
             chunked_ = false;
@@ -105,23 +107,28 @@ bool FrameHasher::emit_runs_(const A& s, ControlGeneration gen) noexcept {
     return true;
 }
 
-bool FrameHasher::on(const RawFrameSlot::Frame& s, ControlGeneration head) noexcept {
-    if (!emit_runs_(s, head))
+bool FrameHasher::on(
+    const RawFrameSlot::Frame& s,
+    ControlGeneration head,
+    std::span<const std::byte> stripe
+) noexcept {
+    const RgbRows rgb = s.picture.in(stripe);
+    if (!emit_runs_(s, rgb, head))
         return false;
-    const bool real = s.stamp.dup == DupReason::None && !s.rgb.bytes.empty();
+    const bool real = s.stamp.dup == DupReason::None && !rgb.bytes.empty();
     if (real && !hashed_) {
         const auto t0 = w_.clock.now();
-        cur_hash_ = hash_rows(s);
+        cur_hash_ = hash_rows(s.width, rgb);
         hashed_ = true;
         st_.frames.add();
         st_.hash_us.note(us_of(w_.clock.now() - t0));
     }
     SidecarMsg::Row row{};
     row.width = s.width;
-    row.height = s.rgb.rows;
+    row.height = s.picture.rows;
     row.hash = real ? cur_hash_ : prev_hash_;
     row.stamp = s.stamp;
-    if (!chunk_(s, head, real, row) || !push_row_(row, head))
+    if (!chunk_(s, rgb, head, real, row) || !push_row_(row, head))
         return false;
 
     if (w_.video.place().shows_hash())
@@ -129,7 +136,11 @@ bool FrameHasher::on(const RawFrameSlot::Frame& s, ControlGeneration head) noexc
     return true;
 }
 
-bool FrameHasher::on(const RawFrameSlot::Open& s, ControlGeneration head) noexcept {
+bool FrameHasher::on(
+    const RawFrameSlot::Open& s,
+    ControlGeneration head,
+    std::span<const std::byte>
+) noexcept {
     if (!chunked_) {
         if (!w_.video.open(s, head))
             return false;
@@ -139,8 +150,12 @@ bool FrameHasher::on(const RawFrameSlot::Open& s, ControlGeneration head) noexce
     return push_(infra::make<SidecarMsg>(SidecarMsg::Open{.path = s.path}, SidecarMsg::Head{head}));
 }
 
-bool FrameHasher::on(const RawFrameSlot::Close& s, ControlGeneration head) noexcept {
-    if (!emit_runs_(s, head))
+bool FrameHasher::on(
+    const RawFrameSlot::Close& s,
+    ControlGeneration head,
+    std::span<const std::byte>
+) noexcept {
+    if (!emit_runs_(s, s.picture.in({}), head))
         return false;
     if (!chunked_) {
         if (!w_.video.close(s, head))
@@ -150,13 +165,13 @@ bool FrameHasher::on(const RawFrameSlot::Close& s, ControlGeneration head) noexc
     return push_(infra::make<SidecarMsg>(SidecarMsg::Close{}, SidecarMsg::Head{head}));
 }
 
-bool FrameHasher::misrouted(const RawFrameSlot&) noexcept {
+bool FrameHasher::misrouted(const RawFrameSlot&, std::span<const std::byte>) noexcept {
     TASTY_SEAT_BODY(FrameHasher);
     return true;
 }
 
-bool FrameHasher::emit_(const RawFrameSlot& s) noexcept {
-    return infra::dispatch<RawFrameRoutes>(s, *this);
+bool FrameHasher::emit_() noexcept {
+    return infra::dispatch<RawFrameRoutes>(*job_, *this, w_.slab.bytes(job_));
 }
 
 void FrameHasher::serve() noexcept {
@@ -171,7 +186,7 @@ void FrameHasher::serve() noexcept {
         }
         if (!job_)
             break;
-        const bool done = emit_(*job_);
+        const bool done = emit_();
         if (!done) {
             w_.video.note_held();
             break;

@@ -78,29 +78,126 @@ std::optional<proto::ResetEdge> SaveStageDirector::probe_due_(
     const Facts& facts
 ) noexcept {
     enabled_ = facts.enabled;
-    if (!facts.probe)
+    if (!facts.probe) {
+        if (!facts.channel_saves)
+            leaving_.reset();
         return std::nullopt;
+    }
     const Facts::ProbeFacts& p = *facts.probe;
     if (!(p.conf_gen == seen_gen_)) {
         seen_gen_ = p.conf_gen;
+        leaving_.reset();
+        mask_asked_.reset();
+        mask_due_ = false;
         due_.reset();
-        if (!(p.conf_gen == proto::BindGeneration{}))
+        started_.reset();
+        if (!(p.conf_gen == proto::BindGeneration{})) {
+            started_ = now;
             due_ = now + proto::kAutosaveProbePeriod;
+        }
     }
-    if (!due_ || now < *due_)
+    if (!due_ || now < *due_ || leaving_)
         return std::nullopt;
-    if (!facts.enabled || !status_.probing || !p.usable)
+    if (!facts.enabled || !status_.probing)
         return std::nullopt;
+    if (!p.usable) {
+
+        if (!p.menu_focus && (!mask_asked_ || now - *mask_asked_ >= proto::kAutosaveProbePeriod)) {
+            mask_asked_ = now;
+            mask_due_ = true;
+        }
+        return std::nullopt;
+    }
     if (p.menu_focus && !status_.holding)
         return std::nullopt;
     due_ = now + proto::kAutosaveProbePeriod;
     return p.edge;
 }
 
+bool SaveStageDirector::take_mask_ask() noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    return std::exchange(mask_due_, false);
+}
+
 void SaveStageDirector::restart_clock() noexcept {
     TASTY_SEAT_BODY(SaveStageDirector);
-    if (due_)
-        due_ = clock_.now() + proto::kAutosaveProbePeriod;
+    if (!due_)
+        return;
+    started_ = clock_.now();
+    due_ = *started_ + proto::kAutosaveProbePeriod;
+}
+
+SaveStageDirector::LastCapture SaveStageDirector::last_capture(
+    const Facts& facts,
+    Leave leave
+) noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    const TimePoint now = clock_.now();
+    if (facts.channel_saves)
+        return channel_capture_(now);
+    if (!facts.enabled || !facts.probe || !status_.probing) {
+        leaving_.reset();
+        return LastCapture::Over;
+    }
+    const Facts::ProbeFacts& p = *facts.probe;
+    if (!leaving_) {
+
+        if (leave == Leave::Game && started_ && now - *started_ < proto::kAutosaveProbePeriod)
+            return LastCapture::Over;
+        leaving_ = Leaving{.since = now};
+        if (!p.usable && !p.menu_focus) {
+            mask_asked_ = now;
+            mask_due_ = true;
+        }
+    }
+    if (now - leaving_->since >= proto::kProbeWindowMax) {
+        leaving_.reset();
+        return LastCapture::Over;
+    }
+
+    if (!read_() || !pass_over_(now))
+        return LastCapture::Wait;
+    if (!leaving_->pressed) {
+        if (p.usable)
+            return LastCapture::Press;
+        if (!p.menu_focus && now - leaving_->since < proto::kMaskAnswer)
+            return LastCapture::Wait;
+    }
+    leaving_.reset();
+    return LastCapture::Over;
+}
+
+SaveStageDirector::LastCapture SaveStageDirector::channel_capture_(TimePoint now) noexcept {
+    if (!leaving_)
+        leaving_ = Leaving{.since = now};
+
+    const bool reported = report_cell_.generation().held();
+    if (reported && now - leaving_->since < proto::kChannelPassMax) {
+        if (!read_())
+            return LastCapture::Wait;
+        const TimePoint last = summary_.last_image_write;
+        if (last != TimePoint{} && now - last < proto::kUserPassQuiet)
+            return LastCapture::Wait;
+    }
+    leaving_.reset();
+    return LastCapture::Over;
+}
+
+bool SaveStageDirector::pass_over_(TimePoint now) const noexcept {
+    bool answered = !window_opened_ || now - *window_opened_ >= proto::kLastCaptureAnswer;
+    for (const Stage& st : stages_) {
+        if (st.row.state != StageState::Live)
+            continue;
+        if (!quiet(st.row, now, proto::kUserPassQuiet))
+            return false;
+        answered = answered || st.row.last_write >= *window_opened_;
+    }
+    return answered;
+}
+
+void SaveStageDirector::drop_last_capture() noexcept {
+    TASTY_SEAT_BODY(SaveStageDirector);
+    leaving_.reset();
 }
 
 void SaveStageDirector::rows_() noexcept {
@@ -162,6 +259,8 @@ void SaveStageDirector::close_window_(TimePoint now) noexcept {
         const SaveStageRow& row = st.row;
         StageWatch& w = st.watch;
         const std::optional<proto::StageRevision> at_open = std::exchange(w.at_open, std::nullopt);
+        if (at_open && row.rev != *at_open)
+            w.by_user = false;
         if (row.state != StageState::Live || !at_open)
             continue;
         if (row.rev != *at_open) {
@@ -182,6 +281,7 @@ void SaveStageDirector::passes_outside_() noexcept {
         if (last_close_ && st.row.last_write <= *last_close_)
             continue;
         st.watch.held.reset();
+        st.watch.by_user = true;
         if (st.row.blank)
             st.watch.file_wanted = true;
     }
@@ -233,12 +333,14 @@ void SaveStageDirector::order_(
     const proto::SaveStageOrder::Commit c{
         .key = row.key,
         .rev = row.rev,
-        .backup = backup_for_(w, row, facts)
+        .backup = backup_for_(w, row, facts),
+        .erased = erased_for_(w, row)
     };
     if (!orders_.push(infra::make<proto::SaveStageOrder>(c))) {
         tally_.orders_refused.add();
         return;
     }
+    w.file_wanted = false;
 
     w.ordered = Ordered{
         .rev = row.blank ? row.rev.next() : row.rev,
@@ -299,6 +401,9 @@ bool SaveStageDirector::open_window() noexcept {
         w.at_open = row.state == StageState::Live ? std::optional{row.rev} : std::nullopt;
     }
     window_opened_ = clock_.now();
+
+    if (leaving_)
+        leaving_ = Leaving{.since = *window_opened_, .pressed = true};
     return true;
 }
 
@@ -323,6 +428,14 @@ proto::SaveBackup SaveStageDirector::backup_for_(
     const bool first = row.commits == w.commits_base;
     return facts.enabled && row.present && first ? proto::SaveBackup::SessionStart
                                                  : proto::SaveBackup::None;
+}
+
+proto::ErasedImage SaveStageDirector::erased_for_(
+    const StageWatch& w,
+    const SaveStageRow& row
+) const noexcept {
+    const bool pressed = window_opened_ && w.at_open && row.rev != *w.at_open;
+    return w.by_user && !pressed ? proto::ErasedImage::Replaces : proto::ErasedImage::KeepsFile;
 }
 
 bool SaveStageDirector::order_first_commits() noexcept {
@@ -362,6 +475,8 @@ bool SaveStageDirector::commit_all_served(proto::CommitAllSeq seq) const noexcep
 
 std::optional<infra::ParkTimeout> SaveStageDirector::next_due() const noexcept {
     TASTY_SEAT_BODY(SaveStageDirector);
+    if (leaving_)
+        return kUserPassWake;
 
     std::optional<infra::ParkTimeout> probe{};
     if (enabled_ && due_) {

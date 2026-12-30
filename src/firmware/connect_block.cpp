@@ -22,11 +22,12 @@ ConnectBlock::ConnectBlock(
     xthread::WakeRef<SeatTag::Connect> connect_wake,
     SeatStops& stops,
     const app::input::BtIdleCell& bt_idle,
+    const os::IClock& clock,
     OpenVerdict& verdict
 ) noexcept
     : wires_(wires),
       bt_idle_(bt_idle),
-      port_{wires_.channel_.sender(), wires_.channel_.viewer()},
+      clock_(clock),
       paths_(paths) {
     if (auto set = os::EpollSet::create(); !set) {
         verdict.refuse("T-CONNECT: EpollSet::create", set.error());
@@ -38,7 +39,7 @@ ConnectBlock::ConnectBlock(
     }
 }
 
-void ConnectBlock::latch(const os::IClock& clock) noexcept {
+void ConnectBlock::latch() noexcept {
     app::connect::ConnectChannel::Server server = wires_.channel_.server();
     if (!server)
         fatal(Error{Errc::busy, ERR_SITE(), 0}, "connect server minted twice");
@@ -59,7 +60,7 @@ void ConnectBlock::latch(const os::IClock& clock) noexcept {
         app::connect::BtService{std::string{paths_.bus_socket}},
         app::connect::ConnectHost::Wiring{
             .server = std::move(server),
-            .clock = clock,
+            .clock = clock_,
             .bt_idle = infra::OptRef<const app::input::BtIdleCell>{bt_idle_}
         },
         app::connect::NetService{svc::connect::NetProbe{.paths = net_paths}}

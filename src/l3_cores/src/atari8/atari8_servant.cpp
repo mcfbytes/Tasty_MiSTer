@@ -132,8 +132,11 @@ void Atari8Servant::withdrawn(proto::WideIoIndex index) {
     const auto waiting = std::erase_if(notes_, [index](const Note& note) {
         return note.kind == Note::Kind::Opening && note.index == index;
     });
-    if (waiting == 0)
-        unloaded(index);
+    if (waiting != 0)
+        return;
+    if (const auto cart = cart_slot_of(machine_, index.io()))
+        carts_.landing_refused(*cart);
+    unloaded(index);
 }
 
 void Atari8Servant::loaded(proto::WideIoIndex index, LoadChoice choice, std::string_view path) {
@@ -169,9 +172,19 @@ bool Atari8Servant::settled_down() const noexcept {
     return notes_.empty() && at_rest_() && !carts_.saving();
 }
 
+std::optional<infra::Percent> Atari8Servant::save_in_hand() const noexcept {
+    TASTY_SEAT_BODY(Atari8Servant);
+    return carts_.save_in_hand();
+}
+
 ServantNotice Atari8Servant::take_notice() noexcept {
     TASTY_SEAT_BODY(Atari8Servant);
-    return carts_.take_saved() ? ServantNotice::CartSaved : ServantNotice::None;
+    return carts_.take_notice();
+}
+
+infra::Tally Atari8Servant::saves_failed() const noexcept {
+    TASTY_SEAT_BODY(Atari8Servant);
+    return carts_.saves_failed();
 }
 
 std::optional<TapeProgress> Atari8Servant::tape_progress() const noexcept {
@@ -231,7 +244,7 @@ void Atari8Servant::carry_out_(const Note& note) {
 void Atari8Servant::cart_opening_(CartSlot slot) noexcept {
     switch (machine_) {
         case Atari8Machine::Computer:
-            carts_.drop(slot);
+            carts_.landing(slot);
             return;
         case Atari8Machine::Console:
             sequencer_.order_select(CartMode::kOff, Atari8Sequencer::AfterSelect::Rest);
@@ -321,6 +334,7 @@ std::optional<CartWriteBack::Held> Atari8Servant::held_of_(const Note& note) con
     if (!match)
         return std::nullopt;
     held.match = *match;
+    held.reach = image_bytes(*match, cart_form_of(note.index), *size);
     return held;
 }
 

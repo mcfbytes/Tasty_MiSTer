@@ -152,7 +152,10 @@ inline constexpr CoreProfile kPsx{
          .suppress_stick_dpad = true,
          .image_rows_no_zip = true,
 
-         .cheats = {.reset_on_remount = true, .by_disc_serial = true}},
+         .cheats = {.reset_on_remount = true, .by_disc_serial = true},
+
+         .disc_folder =
+             DiscFolderRule{.slot = kPsxStaging.disc_slot, .reach = DiscFolderRule::Reach::Folder}},
     .sector_program = infra::OptRef<const svc::disc::ISectorProgram>{psx::kPsxSectorProgram},
     .disc_rules = infra::OptRef<const svc::disc::IDiscRules>{psx::kPsxDiscRules},
 

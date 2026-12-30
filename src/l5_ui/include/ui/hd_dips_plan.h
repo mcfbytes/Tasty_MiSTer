@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -11,10 +10,10 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "proto/types.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/hd_rows/hd_action.h"
 #include "ui/hd_rows/hd_ask_row.h"
-#include "ui/hd_rows/hd_gated_row.h"
 #include "ui/hd_rows/hd_save_row.h"
 #include "ui/hd_table_options_plan.h"
 
@@ -27,60 +26,42 @@ namespace mister::ui {
 struct HdPlanInputs;
 struct PageContext;
 
-class HdDipsPlan final : public IHdPlan {
+struct HdDipsState final {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdDipsPlan(const HdPlanInputs& in);
-    HdDipsPlan(const HdDipsPlan&) = delete;
-    HdDipsPlan& operator=(const HdDipsPlan&) = delete;
+    explicit HdDipsState(proto::BindGeneration conf_gen);
+    HdDipsState(const HdDipsState&) = delete;
+    HdDipsState& operator=(const HdDipsState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCount pinned() const noexcept override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-
-private:
-    class SwitchRow final : public IRow {
+    class SwitchRow final : public IStateRow<HdDipsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        SwitchRow(HdDipsPlan& plan, proto::DipRowIndex at) noexcept : plan_(plan), at_(at) {}
+        explicit SwitchRow(proto::DipRowIndex at) noexcept : at_(at) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-        Transition step(CycleDir dir, const RowCx& cx) override;
+        app::hd::PageDescription::Row describe(
+            const HdDipsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdDipsState&, const RowCx& cx) override;
+        Transition step(HdDipsState&, CycleDir dir, const RowCx& cx) override;
 
     private:
-        HdDipsPlan& plan_;
         proto::DipRowIndex at_;
     };
 
-    class RestoreAction final : public IHdAction {
+    class RestoreAction final : public IHdActionOf<HdDipsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit RestoreAction(HdDipsPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        HdDipsPlan& plan_;
+        Transition on_yes(HdDipsState& s, PageCall& at) override;
     };
 
-    class ApplyAction final : public IHdAction {
+    class ApplyAction final : public IHdActionOf<HdDipsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit ApplyAction(HdDipsPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        HdDipsPlan& plan_;
+        Transition on_yes(HdDipsState& s, PageCall& at) override;
     };
 
     [[nodiscard]] static proto::DipChoice stepped_(
@@ -88,27 +69,35 @@ private:
         proto::DipChoiceCount choices,
         CycleDir dir
     );
-    void step_(proto::DipRowIndex at, CycleDir dir);
-    void save_dips_();
+    void step_(proto::DipRowIndex index, CycleDir dir, PageCall& at);
+    void save_dips_(PageCall& at);
     template <class A>
-    void push_op_(const A& op);
-
-    PageContext& ctx_;
-    infra::OptRef<const app::DipTable> table_;
+    void push_op_(const A& op, PageCall& at);
     proto::BindGeneration conf_gen_;
     infra::Tally refusals_{};
-    RestoreAction restore_action_{*this};
-    ApplyAction apply_action_{*this};
-    HdAskRow restore_row_;
-    HdAskRow apply_row_;
     HdCoreSaveSurface save_host_;
-    HdSaveRow save_row_;
     bool any_ = false;
-    HdGatedRow restore_gate_{restore_row_, any_};
-    HdGatedRow apply_gate_{apply_row_, any_};
-    HdGatedRow save_gate_{save_row_, any_};
-    std::vector<SwitchRow> switches_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+    enum class Gate : std::uint8_t { Any };
+
+    [[nodiscard]] bool open(Gate) const noexcept { return any_; }
+
+    [[nodiscard]] IOptionsSurface& desk() noexcept { return save_host_; }
+
+    [[nodiscard]] const IOptionsSurface& desk() const noexcept { return save_host_; }
+};
+
+class HdDipsPlan final : public HdRowPlan<HdDipsState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit HdDipsPlan(const HdPlanInputs& in);
+    HdDipsPlan(const HdDipsPlan&) = delete;
+    HdDipsPlan& operator=(const HdDipsPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    RowCount pinned() const noexcept override;
+    infra::Tally refusals() const noexcept override;
 };
 
 }

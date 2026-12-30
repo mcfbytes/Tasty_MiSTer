@@ -16,6 +16,7 @@
 #include "hal/fpga_aperture.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
+#include "infra/wrapping.h"
 #include "infra/xthread/inbox.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/opt_ref.h"
@@ -39,14 +40,14 @@ struct PrimeAbortLevel {
     std::uint32_t v = 0;
 
     [[nodiscard]] constexpr PrimeAbortLevel next() const noexcept {
-        return v + 1u == 0u ? PrimeAbortLevel{1u} : PrimeAbortLevel{v + 1u};
+        const std::uint32_t after = infra::wrapping_add(v, 1u);
+        return PrimeAbortLevel{after == 0u ? 1u : after};
     }
 
     friend constexpr bool operator==(PrimeAbortLevel, PrimeAbortLevel) = default;
 };
 
-class SaveStateAttach final : public svc::IIoCoworker,
-                              public proto::link::SaveStateEngine::ISaveToast {
+class SaveStateAttach final : public svc::IIoCoworker {
     TASTY_SEAT_MEDIATOR(Ui, Io);
 
 public:
@@ -99,13 +100,10 @@ public:
     void tick() noexcept;
 
     void on_ui_pause() noexcept;
-    void on_save(proto::StateSlot slot) override;
 
     [[nodiscard]] bool live() const noexcept { return ui_.facts.live; }
 
     [[nodiscard]] bool maps_slots() const noexcept { return ui_.engine.mapped(); }
-
-    static constexpr svc::LaneClass kLaneClass = svc::LaneClass::Bulk;
 
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;
@@ -162,6 +160,26 @@ private:
         ILoadWindowMap<seat_owner::Ui>& map_;
     };
 
+    class CopyNotice final : public proto::link::SaveStateEngine::ISaveToast {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        CopyNotice(cores::SaveCopyCell& copy, infra::OptRef<IEventSink> toast) noexcept
+            : copy_(copy),
+              toast_(toast) {}
+
+        void on_save(proto::StateSlot slot) override;
+
+        void settle() noexcept;
+
+        void invalidate() noexcept;
+
+    private:
+        cores::SaveCopyCell& copy_;
+        infra::OptRef<IEventSink> toast_;
+        bool raised_ = false;
+    };
+
     void take_ask_(const Ask& ask) noexcept;
     void reap_() noexcept;
     void scan_() noexcept;
@@ -170,9 +188,8 @@ private:
 
     AskInbox& asks_;
     SaveStateFactsCell& facts_cell_;
-    cores::SaveCopyCell& copy_;
+    CopyNotice notice_;
     hal::FpgaAperture aperture_;
-    infra::OptRef<IEventSink> toast_;
     Files files_;
     IoSlotMap io_map_;
     UiSlotMap ui_map_;
@@ -181,15 +198,11 @@ private:
     xthread::Telemetry<PrimeAbortLevel, SeatTag::Ui> abort_{};
 
     struct UiHalf {
-        UiHalf(
-            const hal::FpgaAperture& aperture,
-            const proto::link::SaveStateEngine::Environment& env
-        )
-            : engine(aperture, env) {}
+        UiHalf(const hal::FpgaAperture& aperture, const os::IClock& clock)
+            : engine(aperture, clock) {}
 
         proto::link::SaveStateEngine engine;
         bool out = false;
-        bool raised = false;
         proto::ActKey held{};
         PrimeAbortLevel abort_level{};
         SaveStateFacts facts{};

@@ -13,12 +13,11 @@ class ItemTable;
 
 namespace mister::ui {
 
-struct PageContext;
-
 struct HdOptionsSession {
     TASTY_SEAT_RESIDENT(Ui);
     infra::OptRef<const proto::ItemTable> table{};
-    infra::OptRef<PageContext> ctx{};
+
+    bool entered = false;
     std::string core;
     proto::BindGeneration conf_gen{};
 };

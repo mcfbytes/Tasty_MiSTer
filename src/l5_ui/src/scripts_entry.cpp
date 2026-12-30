@@ -60,38 +60,15 @@ constexpr RowIndex kConfirmRememberScripts{2};
 
 }
 
-void ScriptsEntry::bind(PageContext& ctx) {
+Transition ScriptsEntry::open(PageCall& at) {
     TASTY_SEAT_BODY(ScriptsEntry);
-    launches_ = infra::OptRef<PageLaunches>{ctx.launches};
-    storage_ = ctx.storage;
-    names_ = ctx.names;
-    starts_ = ctx.slot_starts;
-    core_ = infra::OptRef<const CorePort>{ctx.core};
-    script_pick_.bind(
-        {.launches = launches_,
-         .storage = ctx.storage,
-         .session = infra::OptRef<const SessionFacts>{session_},
-         .script_output = infra::OptRef<const app::ScriptOutputCell>{ctx.script_output},
-         .starts = ctx.slot_starts,
-         .core = core_}
-    );
-}
-
-Transition ScriptsEntry::open(PageContext& ctx) {
-    TASTY_SEAT_BODY(ScriptsEntry);
-    bind(ctx);
-    return open_scripts_confirm();
-}
-
-Transition ScriptsEntry::open_scripts_confirm() {
-    TASTY_SEAT_BODY(ScriptsEntry);
-    if (names_ && names_->scripts_confirm_skippable()) {
-        std::optional<BrowserSession::Request> spec = arm_scripts_browser_();
+    if (at.ctx.names && at.ctx.names->scripts_confirm_skippable()) {
+        std::optional<BrowserSession::Request> spec = arm_scripts_browser_(at);
         if (!spec)
             return Transition{};
-        return browser_()->open(PageId::Browser, std::move(*spec));
+        return at.ctx.launches.browser->open(PageId::Browser, std::move(*spec));
     }
-    if (!launches_ || !launches_->confirm) {
+    if (!at.ctx.launches.confirm) {
         refusals_.add();
         return Transition{};
     }
@@ -106,14 +83,24 @@ Transition ScriptsEntry::open_scripts_confirm() {
         spec.body = kScriptsWarningBody;
         spec.choices = kScriptsWarningChoices;
     }
-    spec.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
-    return launches_->confirm->open(PageId::Confirm, spec);
+    warned_ = at.ctx.launches.confirm->mint();
+    spec.ask = warned_;
+    return at.ctx.launches.confirm->open(PageId::Confirm, spec);
 }
 
-std::optional<BrowserSession::Request> ScriptsEntry::arm_scripts_browser_() {
+std::optional<Transition> ScriptsEntry::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(ScriptsEntry);
-    const infra::OptRef<BrowserLaunch> browser = browser_();
-    if (!browser || !storage_) {
+    if (const auto confirmed = answer.answering<ConfirmAnswer>(warned_))
+        return deliver(*confirmed, *this, at);
+    if (const auto browsed = answer.answering<BrowseAnswer>(browsing_))
+        return deliver(*browsed, script_pick_, at);
+    return std::nullopt;
+}
+
+std::optional<BrowserSession::Request> ScriptsEntry::arm_scripts_browser_(PageCall& at) {
+    TASTY_SEAT_BODY(ScriptsEntry);
+    const infra::OptRef<BrowserLaunch> browser = at.ctx.launches.browser;
+    if (!browser || !at.ctx.storage) {
         refusals_.add();
         return std::nullopt;
     }
@@ -123,29 +110,32 @@ std::optional<BrowserSession::Request> ScriptsEntry::arm_scripts_browser_() {
 
     r.home_path = "Scripts";
     r.games_dir.assign(session_.core_dir.view());
-    r.host = infra::opt_ref_of(static_cast<IBrowserHost*>(&script_pick_));
+    browsing_ = browser->mint();
+    r.ask = browsing_;
 
-    if (starts_) {
-        const proto::BindGeneration gen = core_ ? core_->conf_gen() : proto::BindGeneration{};
-        r.start_path = std::string{starts_->get(gen, proto::FileRowId::file(proto::IoIndex{}))};
+    if (at.ctx.slot_starts) {
+        const proto::BindGeneration gen = at.ctx.core.conf_gen();
+        r.start_path = std::string{
+            at.ctx.slot_starts->get(gen, proto::FileRowId::file(proto::IoIndex{}))
+        };
     }
 
     return r;
 }
 
-Transition ScriptsEntry::on_confirm(RowIndex choice) {
+Transition ScriptsEntry::on_confirm(RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(ScriptsEntry);
     if (choice == kConfirmCancel)
         return Transition::pop();
     if (choice == kConfirmRememberScripts) {
 
-        if (!names_ || !names_->remember_scripts_confirm())
+        if (!at.ctx.names || !at.ctx.names->remember_scripts_confirm())
             refusals_.add();
     }
-    std::optional<BrowserSession::Request> spec = arm_scripts_browser_();
+    std::optional<BrowserSession::Request> spec = arm_scripts_browser_(at);
     if (!spec)
         return Transition::pop();
-    return browser_()->open(PageId::Browser, std::move(*spec), true);
+    return at.ctx.launches.browser->open(PageId::Browser, std::move(*spec), true);
 }
 
 }

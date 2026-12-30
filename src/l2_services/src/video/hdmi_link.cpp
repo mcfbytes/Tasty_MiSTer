@@ -18,18 +18,16 @@ namespace {
 }
 }
 
-HdmiLink::HdmiLink(adv7513::Io io) noexcept : io_(io) {}
-
-Ex<void> HdmiLink::poll_hotplug(adv7513::Adv7513Bus& bus) {
+Ex<void> HdmiLink::poll_hotplug(const adv7513::Io& io, adv7513::Adv7513Bus& bus) {
 
     if (!hdmi_capable_)
         return {};
 
-    if (auto c = cec_.poll_deadline(io_); !c) {
+    if (auto c = cec_.poll_deadline(io); !c) {
         return err(c.error().code, ERR_SITE(), c.error().detail);
     }
 
-    if (!io_.hdmi->hdmi_int_asserted())
+    if (!io.hdmi->hdmi_int_asserted())
         return {};
 
     auto irq = bus.read_interrupts();

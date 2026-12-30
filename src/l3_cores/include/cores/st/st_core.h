@@ -159,7 +159,7 @@ private:
         return tx_bytes_of(stream_);
     }
 
-    [[nodiscard]] infra::OptRef<IDiskPort> acsi_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> acsi_port_() noexcept;
 
     [[nodiscard]] Ex<void> push_control_(proto::link::Wire& wire);
     [[nodiscard]] Ex<void> update_sysctrl_(proto::link::Wire& wire, st_ctrl::CtrlWord ctrl);

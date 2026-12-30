@@ -49,7 +49,11 @@ consteval bool mounts_as_a_rowless_core(const CoreProfile& p) {
         && p.lba_windows.empty();
 }
 
-static_assert(mounts_as_a_rowless_core(kMacPlus) && mounts_as_a_rowless_core(kMacQuadra800));
+static_assert(
+    mounts_as_a_rowless_core(kMacPlus)
+    && mounts_as_a_rowless_core(kMacQuadra800)
+    && mounts_as_a_rowless_core(kLbMacTwo)
+);
 
 static_assert(
     kMacLc.rtc_zone == os::ZoneReading::InForce

@@ -92,7 +92,7 @@ Ex<hal::ApertureRegion> SaveStateEngine::slot_region(
     return region;
 }
 
-Ex<void> SaveStateEngine::map_slots(const SaveStateDecl& ss, bool remap) {
+Ex<void> SaveStateEngine::map_slots(const SaveStateDecl& ss, const Environment& env, bool remap) {
     for (const StateSlot slot : kStateSlots) {
         if (remap)
             shadows_[slot].region.reset();
@@ -102,7 +102,7 @@ Ex<void> SaveStateEngine::map_slots(const SaveStateDecl& ss, bool remap) {
             shadows_[slot].drop();
             continue;
         }
-        auto m = env_.map.map(*region);
+        auto m = env.map.map(*region);
         if (!m) {
 
             drop_slots();
@@ -121,7 +121,7 @@ void SaveStateEngine::drop_slots() noexcept {
     window_ = SaveStateDecl{};
 }
 
-Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss) {
+Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss, const Environment& env) {
     if (!armed_) {
 
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 1});
@@ -137,7 +137,7 @@ Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss) {
     if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
         span_warnings_.add();
 
-    if (auto m = map_slots(ss, mapped_); !m)
+    if (auto m = map_slots(ss, env, mapped_); !m)
         return m;
     window_ = ss;
     mapped_ = true;
@@ -147,7 +147,7 @@ Ex<void> SaveStateEngine::attach(const SaveStateDecl& ss) {
     return {};
 }
 
-Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss) {
+Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss, const Environment& env) {
     if (!ever_attached_) {
         return std::unexpected(Error{Errc::negotiation, ERR_SITE(), 2});
     }
@@ -157,7 +157,7 @@ Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss) {
 
     if (exceeds_four_slot_span(ss, aperture_.fabric_span()))
         span_warnings_.add();
-    if (auto m = map_slots(ss, mapped_); !m)
+    if (auto m = map_slots(ss, env, mapped_); !m)
         return m;
     window_ = ss;
     mapped_ = true;
@@ -166,7 +166,7 @@ Ex<void> SaveStateEngine::rebind(const SaveStateDecl& ss) {
     return {};
 }
 
-Ex<void> SaveStateEngine::scan_slots() {
+Ex<void> SaveStateEngine::scan_slots(const Environment& env) {
     std::optional<Error> first_error;
 
     for (const StateSlot slot : kStateSlots) {
@@ -188,14 +188,14 @@ Ex<void> SaveStateEngine::scan_slots() {
         if (bytes > std::uint64_t{window_.size})
             continue;
 
-        if (env_.toast)
-            env_.toast->on_save(slot);
+        if (env.toast)
+            env.toast->on_save(slot);
 
         auto w = mem.file_out(
             infra::ByteOffset{0},
             infra::ByteCount::of(bytes),
             [&](std::span<const std::byte> payload) {
-                return env_.files.write_all_sync(path_for(slot), payload);
+                return env.files.write_all_sync(path_for(slot), payload);
             }
         );
         if (!w) {
@@ -213,23 +213,23 @@ Ex<void> SaveStateEngine::scan_slots() {
     return {};
 }
 
-Ex<void> SaveStateEngine::poll() {
+Ex<void> SaveStateEngine::poll(const Environment& env) {
     if (!mapped_ || !armed_)
         return {};
 
-    const os::RawMonotonicClock::time_point now = env_.clock.now();
+    const os::RawMonotonicClock::time_point now = clock_.now();
     if (next_scan_ && now < *next_scan_)
         return {};
     next_scan_ = now + kScanPeriod;
 
-    return scan_slots();
+    return scan_slots(env);
 }
 
-Ex<void> SaveStateEngine::detach() {
+Ex<void> SaveStateEngine::detach(const Environment& env) {
     Ex<void> result{};
 
     if (mapped_ && armed_)
-        result = scan_slots();
+        result = scan_slots(env);
 
     drop_slots();
     armed_ = false;

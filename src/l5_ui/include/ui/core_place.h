@@ -7,6 +7,9 @@
 
 namespace mister::ui {
 
+struct PageCall;
+struct PageView;
+
 struct CorePlace {
     PageId page = PageId::None;
     proto::SubmenuNo submenu{};
@@ -26,9 +29,9 @@ public:
     virtual ~ICorePage() = default;
     [[nodiscard]] virtual CorePlace place() const = 0;
 
-    virtual void take_up(const CorePlace& p) = 0;
+    virtual void take_up(const CorePlace& p, PageCall& at) = 0;
 
-    [[nodiscard]] virtual bool empty() const = 0;
+    [[nodiscard]] virtual bool empty(const PageView& at) const = 0;
 
 protected:
     ICorePage() = default;

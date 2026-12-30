@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "proto/types.h"
+#include "ui/ask_id.h"
 #include "ui/confirm_host.h"
 #include "ui/page.h"
 #include "ui/page_launches.h"
@@ -21,9 +24,9 @@ class ResetEntry final : private IConfirmHost {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    void bind(PageContext& ctx) noexcept;
+    Transition open(proto::BindGeneration asked_under, PageCall& at);
 
-    Transition open(proto::BindGeneration asked_under);
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
 
     infra::Tally refusals() const noexcept {
         TASTY_SEAT_BODY(ResetEntry);
@@ -31,12 +34,11 @@ public:
     }
 
 private:
-    Transition on_confirm(RowIndex choice) override;
+    Transition on_confirm(RowIndex choice, PageCall& at) override;
 
     proto::BindGeneration asked_under_{};
+    AskId asked_{};
     infra::Tally refusals_{};
-    infra::OptRef<PageLaunches> launches_{};
-    infra::OptRef<app::UiRequestRing> asks_{};
 };
 
 }

@@ -9,7 +9,6 @@
 #include "cores/n64/n64_load_facts.h"
 #include "cores/n64/n64_load_map.h"
 #include "cores/n64dd/n64dd_ram_save.h"
-#include "cores/save_row_count.h"
 #include "cores/n64/save_rows.h"
 #include "cores/stream_load_end.h"
 #include "infra/endian.h"
@@ -51,7 +50,7 @@ void N64Core::service_cheat_tick(proto::link::Wire& wire) noexcept {
     if (!session_)
         return;
 
-    saves_.note_layout(*this);
+    saves_.note_layout(live_layout_());
 
     const n64::Options opts = options_();
     const SystemType system = opts.system() == SystemType::Pal ? SystemType::Pal : SystemType::Ntsc;
@@ -65,7 +64,9 @@ void N64Core::service_cheat_tick(proto::link::Wire& wire) noexcept {
 
 void N64Core::on_status_changed() noexcept {
     TASTY_SEAT_BODY(N64Core);
-    saves_.note_layout(*this);
+    if (!session_)
+        return;
+    saves_.note_layout(live_layout_());
 }
 
 Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
@@ -92,15 +93,22 @@ Ex<proto::SessionParams> N64Core::stream_opening(const StreamAsk& ask) {
 void N64Core::stream_closed(proto::link::Wire& wire, const StreamLoadEnd& end) noexcept {
     TASTY_SEAT_BODY(N64Core);
     bytes_sent_ = end.bytes;
-    if (!end.ok)
-        return;
     const n64::FileRoute route = n64::stream_route(end.index.io());
+
+    const bool boots = route == n64::FileRoute::Rom || end.index.io() == n64::kDdIplIndex;
+    if (!end.ok) {
+
+        if (boots && session_) {
+            plan_no_saves_({});
+        } else {
+            saves_.forget_plan();
+        }
+        return;
+    }
     if (route != n64::FileRoute::Rom && route != n64::FileRoute::Ipl)
         return;
-
-    if (route == n64::FileRoute::Rom || end.index.io() == n64::kDdIplIndex) {
+    if (boots)
         loaded_ = true;
-    }
 
     if (route == n64::FileRoute::Ipl)
         session_->post(wire, proto::StatusEdit{});
@@ -135,7 +143,7 @@ Ex<RowsMoved> N64Core::on_apply_load_facts(
 
     if (f.kind == n64::FactsKind::SaveSwap) {
         if (auto r = saves_.plan(
-                *this,
+                live_layout_(),
                 files.image,
                 core_dir_.view(),
                 f.saves,
@@ -144,7 +152,6 @@ Ex<RowsMoved> N64Core::on_apply_load_facts(
             );
             !r) {
             save_plan_errors_.add();
-            saves_.clear();
         }
         return {};
     }
@@ -153,24 +160,33 @@ Ex<RowsMoved> N64Core::on_apply_load_facts(
     if (f.kind == n64::FactsKind::IplPreload)
         return {};
     if (f.kind == n64::FactsKind::IplBoot) {
-
-        if (auto r = saves_.plan(*this, files.image, core_dir_.view(), n64::SaveRows{}); !r) {
-            save_plan_errors_.add();
-            saves_.clear();
-        }
+        plan_no_saves_(files);
         return {};
     }
 
-    if (auto r = session_->flush_status(wire); !r)
-        return std::unexpected(r.error());
+    if (auto r = session_->flush_status(wire); !r) {
 
-    if (auto r = saves_
-                     .plan(*this, files.image, core_dir_.view(), f.saves, former_dir_, files.save);
+        plan_no_saves_(files);
+        return std::unexpected(r.error());
+    }
+
+    if (auto r = saves_.plan(
+            live_layout_(),
+            files.image,
+            core_dir_.view(),
+            f.saves,
+            former_dir_,
+            files.save
+        );
         !r) {
         save_plan_errors_.add();
-        saves_.clear();
     }
     return {};
+}
+
+void N64Core::plan_no_saves_(const FactFiles& files) {
+    if (auto r = saves_.plan(live_layout_(), files.image, core_dir_.view(), n64::SaveRows{}); !r)
+        save_plan_errors_.add();
 }
 
 n64::Options N64Core::options_() const noexcept {
@@ -182,10 +198,13 @@ void N64Core::disable_cheats_(proto::link::Wire& wire) noexcept {
     session_->post(wire, proto::StatusEdit::field(n64::opt::kCheats, proto::FieldValue{1}));
 }
 
-n64::SaveLayoutKey N64Core::layout_key(n64::SaveRowCount rows) const noexcept {
-    TASTY_SEAT_BODY(N64Core);
+n64::SaveLayoutBits N64Core::live_layout_() const noexcept {
     const n64::Options opts = options_();
-    return n64::SaveLayoutKey{opts.cart_save_type(), opts.tpak(), rows};
+    return n64::SaveLayoutBits{
+        .cart = opts.cart_save_type(),
+        .tpak = opts.tpak(),
+        .tpak_port = opts.controller(n64::PadPort::P1) == n64::PadType::PadWithTpak
+    };
 }
 
 WindowJobBuild N64Core::order_ram_save_(WindowJobOrder& order) noexcept {

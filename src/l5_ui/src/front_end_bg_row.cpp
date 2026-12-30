@@ -36,34 +36,34 @@ std::optional<RowKey> FrontEndBgRow::key() const {
     return front_end_bg_row_key();
 }
 
-app::hd::PageDescription::Row FrontEndBgRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row FrontEndBgRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(FrontEndBgRow);
     app::hd::PageDescription::Row row{};
     row.kind = app::hd::PageDescription::RowKind::Value;
     (void)row.label.assign(kFrontEndBgTitle);
-    row.enabled = door_.why().empty();
+    row.enabled = door_.why(cx.at).empty();
     row.steps = row.enabled;
     if (row.enabled)
-        (void)row.value.assign(front_end_bg_label(door_.chosen()));
+        (void)row.value.assign(front_end_bg_label(door_.chosen(cx.at)));
     return row;
 }
 
-Transition FrontEndBgRow::select(const RowCx&) {
+Transition FrontEndBgRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(FrontEndBgRow);
-    if (!door_.why().empty())
+    if (!door_.why(cx.at.view()).empty())
         return Transition{};
     return Transition::push(PageId::HdBackgroundSheet);
 }
 
-Transition FrontEndBgRow::step(CycleDir dir, const RowCx&) {
+Transition FrontEndBgRow::step(CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(FrontEndBgRow);
-    if (!door_.why().empty())
+    if (!door_.why(cx.at.view()).empty())
         return Transition{};
-    const proto::FieldValue now = app::hd::field_value_of(door_.chosen());
+    const proto::FieldValue now = app::hd::field_value_of(door_.chosen(cx.at.view()));
     const proto::FieldCount slots = app::kFrontEndBgField.slots();
     const proto::FieldValue next = dir == CycleDir::Next ? now.cycled_forward(slots)
                                                          : now.cycled_back(slots);
-    (void)door_.choose(app::hd::front_end_bg_of(next));
+    (void)door_.choose(app::hd::front_end_bg_of(next), cx.at);
     return Transition{};
 }
 

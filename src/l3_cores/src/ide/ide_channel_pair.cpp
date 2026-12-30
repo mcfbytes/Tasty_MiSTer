@@ -55,6 +55,29 @@ MountState IdeChannelPair::bind(proto::DiskUnit unit, std::string_view path) noe
     return MountState::Failed;
 }
 
+void IdeChannelPair::set_trays(proto::DiskUnits removable) noexcept {
+    TASTY_SEAT_BODY(IdeChannelPair);
+    for (std::optional<IdeChannel>& channel : channels_) {
+        if (!channel)
+            continue;
+        const DrivePair<proto::DiskUnit>& units = channel->row().units;
+        channel->set_trays(
+            {.master = removable.contains(units.master), .slave = removable.contains(units.slave)}
+        );
+    }
+}
+
+infra::OptRef<AtapiDrive> IdeChannelPair::playing_drive() noexcept {
+    TASTY_SEAT_BODY(IdeChannelPair);
+    for (std::optional<IdeChannel>& channel : channels_) {
+        if (!channel)
+            continue;
+        if (const infra::OptRef<AtapiDrive> drive = channel->playing_drive())
+            return drive;
+    }
+    return {};
+}
+
 void IdeChannelPair::release() noexcept {
     TASTY_SEAT_BODY(IdeChannelPair);
     for (std::optional<IdeChannel>& channel : channels_)

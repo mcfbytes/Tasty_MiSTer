@@ -9,10 +9,9 @@
 #include "app/save_upload_relay.h"
 #include "infra/byte_view.h"
 
-#include "app/core_block_roles.h"
 #include "app/core_init.h"
 
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_park.h"
 
 #include "app/input/rumble_players_cell.h"
 
@@ -30,7 +29,6 @@
 #include "app/encoder_roles.h"
 #include "app/tx_digest_cell.h"
 #include "proto/image_bracket.h"
-#include "proto/no_block_roles.h"
 #include "proto/osd_surface.h"
 
 #include <algorithm>
@@ -39,16 +37,19 @@
 #include <cstring>
 #include <ctime>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "app/link_session_parts.h"
 #include "app/video_wire.h"
+#include "cores/cheat_engine.h"
 #include "cores/cd_diagnostics.h"
 #include "cores/config_slots.h"
 #include "cores/dip_switches.h"
 #include "cores/option_rows.h"
 #include "cores/save_upload.h"
+#include "cores/sector_kick.h"
 #include "cores/staging_core.h"
 #include "cores/mounted_path.h"
 #include "cores/generic_core.h"
@@ -77,6 +78,22 @@ LinkBinder::Wiring binder_wiring(const LinkSessionParts& parts) noexcept {
         .feeder = parts.services.feeder,
     };
 }
+
+struct CoreEndRoutes {
+    template <class A>
+    static constexpr bool routed = std::is_same_v<A, proto::LinkOp::DropCore>
+        || std::is_same_v<A, proto::LinkOp::RebootNow>;
+};
+
+struct CoreEnd {
+    using Result = bool;
+
+    bool on(const proto::LinkOp::DropCore&) const noexcept { return true; }
+
+    bool on(const proto::LinkOp::RebootNow& a) const noexcept { return a.quiesce; }
+
+    bool misrouted(const proto::LinkOp&) const noexcept { return false; }
+};
 
 }
 
@@ -149,15 +166,15 @@ LinkSession::LinkSession(
           .clock = parts.clock,
           .bulk = binder_.grant_bulk(),
           .discs = parts.services.discs,
-          .prefetch = parts.services.prefetch,
           .mailbox = parts.services.mailbox,
           .feeder = parts.services.feeder,
           .vfs = parts.vfs,
           .disk = parts.services.disks.ports(),
-          .lamp = parts.lamp,
           .disk_activity = parts.disk_activity,
           .remount = parts.remount,
           .mount_reads = parts.mount_reads,
+          .mount_refusals = parts.mount_refusals,
+          .save_keeper = parts.save_keeper,
           .save_copy = parts.save_copy,
           .aperture = parts.fpga_mem,
           .aperture_node = parts.aperture_node,
@@ -181,7 +198,7 @@ LinkSession::LinkSession(
               .disc_backend = parts.services.disc_backend,
               .prefetch = parts.services.prefetch,
               .storage_channel = parts.storage_channel,
-              .lamp = parts.lamp,
+              .disk_activity = parts.disk_activity,
               .mount_status_cell = parts.mount_status_cell,
               .save_extent_cell = parts.save_extent_cell,
               .save_load_cell = parts.save_load_cell
@@ -195,7 +212,7 @@ LinkSession::LinkSession(
               .session = session_,
               .bindings = bindings_,
               .binder = binder_,
-              .slots = slot_bindings_.slots(),
+              .slot_bindings = slot_bindings_,
               .osd = osd_,
               .rumble_players = rumble_players_,
               .status_cell = parts.status_cell,
@@ -304,6 +321,14 @@ LinkSession::RoundEntry LinkSession::poll(bool tick) {
                 "the line and the port disagree on a posted word"
             );
     }
+    settle_leaving_();
+
+    if (service_image_()) {
+        if (tick)
+            publish_fabric_();
+        take_park_ask_();
+        return RoundEntry{.live = live_at_entry};
+    }
 
     if (wire_.line().busy()) {
         if (tick)
@@ -354,6 +379,7 @@ void LinkSession::tick(RoundEntry entry) {
         publish_diag();
         return;
     }
+    tell_user_();
     const bool live_at_entry = entry.live;
     {
         const infra::OptRef<cores::Core> current = tenancy_.core();
@@ -394,6 +420,27 @@ void LinkSession::tick(RoundEntry entry) {
     }
 
     publish_diag();
+}
+
+void LinkSession::tell_user_() noexcept {
+    if (!session_live_())
+        return;
+    if (const std::optional<InfoId> lost = nvram_.take_lost_notice())
+        machine_.advise(Event::InfoRequest{.id = *lost}, kAdviseSite);
+    const infra::OptRef<cores::Core> current = tenancy_.core();
+    const auto cheats = current ? current->cheat_engine() : infra::OptRef<cores::ICheatEngine>{};
+    if (!cheats)
+        return;
+    switch (cheats->take_notice()) {
+        case cores::CheatNotice::None:
+            return;
+        case cores::CheatNotice::BadCode:
+            machine_.advise(Event::InfoRequest{.id = InfoId::CheatCodeInvalid}, kAdviseSite);
+            return;
+        case cores::CheatNotice::NoEngine:
+            machine_.advise(Event::InfoRequest{.id = InfoId::CheatEngineFailed}, kAdviseSite);
+            return;
+    }
 }
 
 Delivered LinkSession::deliver(
@@ -528,6 +575,7 @@ ILinkEncoder::Outcome LinkSession::on(const proto::LinkOp::DropCore& a, const Li
 
         witness_.note_drop(park_.gen(), encoder_);
     }
+    leaving_.clear();
     core_edge_seq_ = core_edge_seq_.next();
     mailbox_.forget();
     saves_.forget(wire_);
@@ -560,6 +608,8 @@ ILinkEncoder::Outcome LinkSession::on(
     );
     if (!applied) {
         tally_.load_facts_refusals.add();
+        if (a.mount == proto::LinkOp::LoadFacts::Mount::AtClose)
+            held_.note_facts_refused();
         return ILinkEncoder::Outcome::Dropped;
     }
 
@@ -651,6 +701,7 @@ ILinkEncoder::Outcome LinkSession::on(
     const proto::LinkOp::AdoptCore& a,
     const LinkOpCtx&
 ) noexcept {
+    leaving_.clear();
     if (!bindings_.bind_record(identity_record_cell_, a))
         tally_.identity_record_refusals.add();
     const auto made = tenancy_.adopt(wire_, a, tenancy_ctx());
@@ -804,6 +855,16 @@ ILinkEncoder::Outcome LinkSession::on(
 ) noexcept {
     if (!loading_.end(a))
         tally_.stale_owner_steps.add();
+    return ILinkEncoder::Outcome::Encoded;
+}
+
+ILinkEncoder::Outcome LinkSession::on(
+    const proto::LinkOp::ReadOsdMask&,
+    const LinkOpCtx&
+) noexcept {
+    if (!tenancy_.core().has_value())
+        return ILinkEncoder::Outcome::Dropped;
+    osd_mask_decoder_.rearm();
     return ILinkEncoder::Outcome::Encoded;
 }
 
@@ -1180,6 +1241,7 @@ void LinkSession::release_pads_() noexcept {
 Ex<void> LinkSession::detach() {
 
     const LogInstant t0 = log_now();
+    drop_image_window();
 
     session_.abandon_configure(wire_);
 
@@ -1199,8 +1261,7 @@ Ex<void> LinkSession::detach() {
     tenancy_.drop(wire_, t0, slot_bindings_.channel_borrows(), tenancy_ctx());
     slot_bindings_.forget_channel_borrows();
 
-    proto::NoBlockRoles none;
-    (void)slot_bindings_.slots().install_completions(none);
+    slot_bindings_.install_completions({});
     tenancy_.settle_retire(CoreTenancy::RetireEnd::Poll, tenancy_ctx());
 
     session_ = proto::link::CoreSession::detached(signals_, infra::OptRef{frames_});
@@ -1218,20 +1279,91 @@ void LinkSession::settle_boot_slot_mount() noexcept {
 void LinkSession::reap_storage() noexcept {
     TASTY_SEAT_BODY(LinkSession);
 
-    const infra::OptRef<cores::Core> live = tenancy_.core();
-    if (live.has_value()) {
-        CoreBlockRoles roles{*live};
-        (void)slot_bindings_.slots().install_completions(roles);
-    } else {
-        proto::NoBlockRoles none;
-        (void)slot_bindings_.slots().install_completions(none);
-    }
+    slot_bindings_.install_completions(tenancy_.core());
     tenancy_.settle_retire(CoreTenancy::RetireEnd::Round, tenancy_ctx());
     slot_bindings_.settle(tenancy_.core(), mount_ctx());
 }
 
 bool LinkSession::save_window_due() const noexcept {
-    return wire_.line().uploading() || (saves_.window_owed() && !wire_.line().downloading());
+    return leaving_.holding()
+        || wire_.line().uploading()
+        || (saves_.window_owed() && !wire_.line().downloading());
+}
+
+bool LinkSession::keeps_first(const proto::LinkOp& op) noexcept {
+    TASTY_SEAT_BODY(LinkSession);
+    CoreEnd end;
+    return infra::dispatch<CoreEndRoutes>(op, end) && begin_leaving_();
+}
+
+bool LinkSession::begin_leaving_() noexcept {
+    if (!core_ready_ || loading_.starting() || leaving_.done())
+        return false;
+    if (leaving_.holding())
+        return true;
+    if (!disks_.order_leaving())
+        return false;
+    session_.abandon_configure(wire_);
+    held_.cut_all(transfer_ctx());
+    wire_.abandon();
+    leaving_.begin(clock());
+    return true;
+}
+
+void LinkSession::settle_leaving_() noexcept {
+    if (!leaving_.holding() || !leaving_.settle(disks_.leaving_owed(), clock()))
+        return;
+    tally_.leaving_expiries.add();
+    log_edge(LogRec::Refusal{Errc::timeout, ERR_SITE()});
+}
+
+bool LinkSession::service_image_() noexcept {
+    using LineWindow = proto::link::LinkLine::Window;
+    proto::link::LinkLine& line = wire_.line();
+    const bool has_wire = line.window() == LineWindow::DiskImage;
+    if (!disks_.image_waits()) {
+        if (has_wire)
+            drop_image_window();
+        return false;
+    }
+    if (!has_wire) {
+        if (line.busy()
+            || frames_.busy()
+            || !frames_.drained()
+            || !line.claim(LineWindow::DiskImage))
+            return false;
+    }
+    disks_.play_image(wire_.port());
+    return true;
+}
+
+void LinkSession::drop_image_window() noexcept {
+    TASTY_SEAT_BODY(LinkSession);
+    if (wire_.line().window() != proto::link::LinkLine::Window::DiskImage)
+        return;
+    wire_.port().deselect();
+    disks_.restart_image();
+    wire_.line().release(proto::link::LinkLine::Window::DiskImage);
+}
+
+bool LinkSession::settle_leaving_step() {
+    TASTY_SEAT_BODY(LinkSession);
+    if (!begin_leaving_())
+        return false;
+    settle_leaving_();
+    if (!leaving_.holding())
+        return false;
+    settle_frames();
+    if (service_image_())
+        return true;
+    if (!wire_.line().busy() && !frames_.busy()) {
+        if (const auto core = tenancy_.core())
+            if (const auto kick = core->sector_kick())
+                kick->service_kick(wire_);
+    }
+
+    (void)disks_.take_round_words();
+    return true;
 }
 
 void LinkSession::service_saves(proto::FioWordCount budget_words) noexcept {
@@ -1300,6 +1432,7 @@ void LinkSession::gather_diag(DiagCounters& out) const noexcept {
     out.whole_refusals = held_.tally().whole_refusals;
     out.whole_load_rounds = held_.tally().whole_load_rounds;
     out.whole_load_contended = held_.tally().whole_load_contended;
+    out.late_closes = held_.tally().late_closes;
     const proto::FioIndexByte download = held_.last_download().value_or(proto::FioIndexByte{});
     out.file_tx_bytes = held_.last_tx_bytes();
 

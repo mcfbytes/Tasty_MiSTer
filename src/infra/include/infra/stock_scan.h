@@ -11,6 +11,7 @@
 #include <system_error>
 
 #include "infra/ascii.h"
+#include "infra/wrapping.h"
 
 namespace mister::infra::stock_scan {
 
@@ -109,7 +110,7 @@ struct Parse {
     std::uint32_t v = p.over ? static_cast<std::uint32_t>(kUnsignedLongMax)
                              : static_cast<std::uint32_t>(p.mag);
     if (p.neg && !p.over)
-        v = 0u - v;
+        v = wrapping_neg(v);
     return Scan{v, p.used};
 }
 
@@ -119,8 +120,9 @@ struct Parse {
         return Scan{};
     std::uint32_t v = 0;
     if (p.neg) {
-        v = (p.over || p.mag >= kLongMinMagnitude) ? kLongMinMagnitude
-                                                   : 0u - static_cast<std::uint32_t>(p.mag);
+        v = (p.over || p.mag >= kLongMinMagnitude)
+            ? kLongMinMagnitude
+            : wrapping_neg(static_cast<std::uint32_t>(p.mag));
     } else {
         v = (p.over || p.mag > kLongMax) ? kLongMax : static_cast<std::uint32_t>(p.mag);
     }
@@ -143,84 +145,6 @@ struct Parse {
         ++i;
     }
     return static_cast<int>(neg ? -acc : acc);
-}
-
-struct WideScan {
-    std::uint64_t bits = 0;
-    std::size_t used = 0;
-};
-
-namespace detail {
-
-inline constexpr std::uint64_t kLongLongMinMagnitude = std::uint64_t{1} << 63U;
-
-struct WideParse {
-    bool neg = false;
-    std::uint64_t mag = 0;
-    bool over = false;
-    std::size_t used = 0;
-};
-
-[[nodiscard]] constexpr WideParse parse_wide(std::string_view s) noexcept {
-    WideParse p;
-    std::size_t i = 0;
-    while (i < s.size() && is_c_space(s[i]))
-        ++i;
-    if (i < s.size() && (s[i] == '+' || s[i] == '-')) {
-        p.neg = (s[i] == '-');
-        ++i;
-    }
-    unsigned base = 10;
-    if (i < s.size() && s[i] == '0') {
-        base = 8;
-        if (i + 2 < s.size()) {
-            const char mark = infra::ascii_lower(s[i + 1]);
-            const int next = digit_val(s[i + 2]);
-            if (mark == 'x' && next >= 0 && next < 16) {
-                base = 16;
-                i += 2;
-            } else if (mark == 'b' && (next == 0 || next == 1)) {
-                base = 2;
-                i += 2;
-            }
-        }
-    }
-    const std::size_t first = i;
-    for (; i < s.size(); ++i) {
-        const int d = digit_val(s[i]);
-        if (d < 0 || static_cast<unsigned>(d) >= base)
-            break;
-        const auto digit = static_cast<std::uint64_t>(d);
-        if (p.mag > (std::numeric_limits<std::uint64_t>::max() - digit) / base)
-            p.over = true;
-        if (!p.over)
-            p.mag = p.mag * base + digit;
-    }
-    if (i != first)
-        p.used = i;
-    return p;
-}
-
-}
-
-[[nodiscard]] constexpr WideScan scan_ull_auto(std::string_view s) noexcept {
-    const detail::WideParse p = detail::parse_wide(s);
-    if (p.used == 0)
-        return WideScan{};
-    if (p.over)
-        return WideScan{std::numeric_limits<std::uint64_t>::max(), p.used};
-    return WideScan{p.neg ? 0U - p.mag : p.mag, p.used};
-}
-
-[[nodiscard]] constexpr WideScan scan_ll_auto(std::string_view s) noexcept {
-    const detail::WideParse p = detail::parse_wide(s);
-    if (p.used == 0)
-        return WideScan{};
-    const bool past = p.over || p.mag >= detail::kLongLongMinMagnitude;
-    if (p.neg) {
-        return WideScan{past ? detail::kLongLongMinMagnitude : 0U - p.mag, p.used};
-    }
-    return WideScan{past ? detail::kLongLongMinMagnitude - 1U : p.mag, p.used};
 }
 
 namespace detail {

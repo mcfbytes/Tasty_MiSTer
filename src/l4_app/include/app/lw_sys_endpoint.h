@@ -62,7 +62,6 @@ private:
         std::is_same_v<SysLeaseCell, Base::LeaseCell>,
         "the route's lease cell is the base's lease cell"
     );
-    void publish_hook_(const SysRoute& r) noexcept override;
     void prepare_hook_(const SysGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const SysGrant& g) noexcept override;
     void bind_hook_(const SysGrant& g) noexcept override;

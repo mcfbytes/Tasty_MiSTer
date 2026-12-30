@@ -79,7 +79,7 @@ CompanionWalk::Pass CompanionWalk::write_(
 ) {
     const proto::LinkOp::MailboxWrite
         op{.opcode = plan_.opcode, .poll = poll, .gen = gen_, .words = words};
-    if (!h.load.rung.inbox.push(op))
+    if (!h.load.owner.io().inbox.push(op))
         return Pass::Waiting;
     pc_ = next;
     return next == Pc::Over ? Pass::Done : Pass::Stepped;
@@ -110,14 +110,13 @@ CompanionWalk::Pass CompanionWalk::load_(Host& h) {
     return Pass::Stepped;
 }
 
-Rung::Pass CompanionWalk::step(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass CompanionWalk::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(CompanionWalk);
-    const LoadLadder::Host rung{edges.inbox, edges.level, edges.events, edges.lane};
     Host h{
         .load =
             LoadWalk::Host{
-                .rung = rung,
                 .owner = owner,
+                .level = edges.level,
                 .map = edges.window_map,
                 .aperture = edges.aperture,
                 .vfs = edges.vfs,

@@ -23,15 +23,9 @@ constexpr RowIndex kNo{1};
 
 }
 
-void ResetEntry::bind(PageContext& ctx) noexcept {
+Transition ResetEntry::open(proto::BindGeneration asked_under, PageCall& at) {
     TASTY_SEAT_BODY(ResetEntry);
-    launches_ = infra::OptRef<PageLaunches>{ctx.launches};
-    asks_ = ctx.ui_requests;
-}
-
-Transition ResetEntry::open(proto::BindGeneration asked_under) {
-    TASTY_SEAT_BODY(ResetEntry);
-    if (!launches_ || !launches_->confirm) {
+    if (!at.ctx.launches.confirm) {
         refusals_.add();
         return Transition{};
     }
@@ -40,17 +34,26 @@ Transition ResetEntry::open(proto::BindGeneration asked_under) {
     ask.title = kTitle;
     ask.body = kBody;
     ask.choices = kChoices;
-    ask.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
+    asked_ = at.ctx.launches.confirm->mint();
+    ask.ask = asked_;
     ask.initial = kNo;
-    return launches_->confirm->open(PageId::Confirm, ask);
+    return at.ctx.launches.confirm->open(PageId::Confirm, ask);
 }
 
-Transition ResetEntry::on_confirm(RowIndex choice) {
+std::optional<Transition> ResetEntry::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(ResetEntry);
+    const auto confirmed = answer.answering<ConfirmAnswer>(asked_);
+    if (!confirmed)
+        return std::nullopt;
+    return deliver(*confirmed, *this, at);
+}
+
+Transition ResetEntry::on_confirm(RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(ResetEntry);
     if (choice != kYes)
         return Transition::pop();
     const app::UiRequest::ResetCoreDefaults ask{.scope = app::CoreScope{asked_under_}};
-    if (!push_ask(asks_, ask))
+    if (!push_ask(at.ctx.ui_requests, ask))
         refusals_.add();
     return Transition::close_all();
 }

@@ -635,6 +635,17 @@ void InputDevice::decode_abs(const input_event& ev) noexcept {
     engines_.gun.note_raw(code, value, declared);
     if (engines_.gun.aim() != before)
         report_.gun_aimed = true;
+
+    if (const auto camera = engines_.gun.camera_axis(code, value, declared)) {
+        if (camera->aims)
+            move_stick_(
+                StickAxis{kLeftStick, *camera->aims},
+                normalize_axis(camera->value, cal, reach_),
+                cal,
+                pos
+            );
+        return;
+    }
     if (quirk_traits(facts_.quirk).wheel) {
 
         if (declared.spans())

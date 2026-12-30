@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "cores/held_saves.h"
 #include "cores/transfer_row.h"
 #include "infra/seat.h"
 #include "proto/bit_field.h"
@@ -31,6 +32,9 @@ struct SaveSwap {
 
     std::optional<proto::BitField> reload{};
     std::chrono::milliseconds pulse{};
+
+    bool refused = false;
+    HeldSaves held{};
 };
 
 struct LoadPlan {

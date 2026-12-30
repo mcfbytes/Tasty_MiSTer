@@ -54,8 +54,7 @@ std::optional<os::connect::WifiSecurity> joined_security(const ConnectViews& vie
 
 }
 
-WifiAdvancedPlan::WifiAdvancedPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, named_rows<Slot>()) {
+WifiAdvancedPlan::WifiAdvancedPlan(const HdPlanInputs&) : ConnectSlotPlan(named_rows<Slot>()) {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
 }
 
@@ -74,22 +73,25 @@ ConnectDemand WifiAdvancedPlan::connect_demand() const {
     return ConnectDemand::wifi_page();
 }
 
-bool WifiAdvancedPlan::slot_shown(SlotId slot) const {
+bool WifiAdvancedPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
     if (slot.is(Slot::LastFailure)) {
-        return views().wifi && views().wifi->failure != svc::connect::WifiFailure::None;
+        return views(at).wifi && views(at).wifi->failure != svc::connect::WifiFailure::None;
     }
     return true;
 }
 
-app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(
+    SlotId slot,
+    const PageView& at
+) const {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
-    const std::optional<svc::connect::WifiView>& v = views().wifi;
+    const std::optional<svc::connect::WifiView>& v = views(at).wifi;
     switch (slot.named<Slot>()) {
         case Slot::Name: {
             if (!v || !v->ssid || v->ssid->empty())
                 return connect_row(RowKind::Value, "Network name", kNone);
-            const std::string text = privacy_mask_of(ctx_).shown(
+            const std::string text = privacy_mask_of(at.ctx).shown(
                 PrivateKind::WifiName,
                 v->ssid->display().view(),
                 name_revealed_
@@ -114,7 +116,7 @@ app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(SlotId slot) const
                 v && v->freq ? band_channel_cell(*v->freq).view() : kNone
             );
         case Slot::Security: {
-            const std::optional<os::connect::WifiSecurity> security = joined_security(views());
+            const std::optional<os::connect::WifiSecurity> security = joined_security(views(at));
             return connect_row(
                 RowKind::Value,
                 "Security",
@@ -124,7 +126,7 @@ app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(SlotId slot) const
         case Slot::Bssid: {
             if (!v || !v->bssid)
                 return connect_row(RowKind::Value, "BSSID", kNone);
-            const std::string text = privacy_mask_of(ctx_).shown(
+            const std::string text = privacy_mask_of(at.ctx).shown(
                 PrivateKind::Bssid,
                 v->bssid->format().view(),
                 bssid_revealed_
@@ -164,15 +166,15 @@ app::hd::PageDescription::Row WifiAdvancedPlan::slot_describe(SlotId slot) const
     return connect_row(RowKind::Action, "Forget all networks");
 }
 
-Transition WifiAdvancedPlan::slot_select(SlotId slot) {
+Transition WifiAdvancedPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
     switch (slot.named<Slot>()) {
         case Slot::Country:
             return Transition::push(PageId::CountryPick);
         case Slot::Hidden:
-            return request_text(slot, TextEntryKind::HiddenSsid, "Network name", false);
+            return request_text(slot, TextEntryKind::HiddenSsid, "Network name", false, at);
         case Slot::ForgetAll:
-            return ask(slot, "Forget all networks?", kForgetBody, kYesNo, kOnNo, false);
+            return ask(slot, "Forget all networks?", kForgetBody, kYesNo, kOnNo, false, at);
         case Slot::Name:
             name_revealed_ = true;
             break;
@@ -191,21 +193,31 @@ Transition WifiAdvancedPlan::slot_select(SlotId slot) {
     return Transition{};
 }
 
-Transition WifiAdvancedPlan::slot_confirmed(SlotId slot, RowIndex choice) {
+Transition WifiAdvancedPlan::slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
     (void)slot;
     if (choice == kYes)
-        (void)send(infra::make<Request>(Request::WifiForgetAll{}));
+        (void)send(infra::make<Request>(Request::WifiForgetAll{}), at);
     return Transition::pop();
 }
 
-Transition WifiAdvancedPlan::slot_entered(SlotId slot, const TextEntryResult& result) {
+Transition WifiAdvancedPlan::slot_entered(
+    SlotId slot,
+    const TextEntryResult& result,
+    PageCall& at
+) {
     TASTY_SEAT_BODY(WifiAdvancedPlan);
     (void)slot;
     if (const auto name = infra::as<TextEntryResult::Ssid>(result)) {
         hidden_ = name->value;
         scratch_.assign(name->value.display().view());
-        return request_text(SlotId::of(Slot::Hidden), TextEntryKind::Passphrase, scratch_, true);
+        return request_text(
+            SlotId::of(Slot::Hidden),
+            TextEntryKind::Passphrase,
+            scratch_,
+            true,
+            at
+        );
     }
     auto pass = infra::as<TextEntryResult::Passphrase>(result);
     if (!pass)
@@ -216,7 +228,7 @@ Transition WifiAdvancedPlan::slot_entered(SlotId slot, const TextEntryResult& re
     join.ssid = hidden_;
     join.pass = pass->value;
     Request request = infra::make<Request>(join);
-    const bool sent = send(request);
+    const bool sent = send(request, at);
     explicit_bzero(&request, sizeof(request));
     join.pass.scrub();
     pass->value.scrub();

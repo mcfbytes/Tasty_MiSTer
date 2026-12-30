@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "infra/error.h"
+#include "hal/boot_handoff.h"
 #include "hal/bridge_sequencer.h"
 #include "infra/opt_ref.h"
 #include "hal/fpga_programmer.h"
@@ -69,6 +70,10 @@ public:
 
     hal::IFpgaProgrammer& programmer() const noexcept { return *programmer_; }
 
+    [[nodiscard]] infra::OptRef<hal::IBootHandoff> boot_page() const noexcept {
+        return infra::opt_ref_of(page_.get());
+    }
+
     hal::IBridgeSequencer& bridges() const noexcept { return *bridges_; }
 
     const hal::IPixelPll& pixel_pll() const noexcept { return *pixel_pll_; }
@@ -96,6 +101,7 @@ private:
     BoardParts(
         std::unique_ptr<hal::IBoardLink> link,
         std::unique_ptr<hal::IFpgaProgrammer> programmer,
+        std::unique_ptr<hal::IBootHandoff> page,
         std::unique_ptr<hal::IBridgeSequencer> bridges,
         std::unique_ptr<hal::IOcramPlatform> ocram,
         std::unique_ptr<hal::DiskLamp> lamp,
@@ -118,6 +124,7 @@ private:
 
     std::unique_ptr<hal::IBoardLink> link_;
     std::unique_ptr<hal::IFpgaProgrammer> programmer_;
+    std::unique_ptr<hal::IBootHandoff> page_;
     std::unique_ptr<boards::agilex5::FabricReach> reach_;
     std::unique_ptr<boards::agilex5::FbScanout> scanout_;
     std::unique_ptr<hal::ScanoutAskCell> scanout_ask_;

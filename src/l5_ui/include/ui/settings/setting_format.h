@@ -28,8 +28,7 @@ class IClock;
 
 namespace mister::ui {
 
-class SettingsPort;
-struct ConfirmLaunch;
+struct PageContext;
 
 using SettingValueLabel = infra::FixedStr<24, infra::StrFit::Clip>;
 
@@ -60,52 +59,45 @@ class SettingAccess final : private IConfirmHost {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    SettingAccess(
-        infra::OptRef<SettingsPort> port,
-        infra::OptRef<const os::IClock> clock,
-        infra::OptRef<ConfirmLaunch> confirm
-    ) noexcept
-        : port_(port),
-          clock_(clock),
-          confirm_(confirm) {}
-
+    SettingAccess() = default;
     SettingAccess(const SettingAccess&) = delete;
     SettingAccess& operator=(const SettingAccess&) = delete;
 
-    [[nodiscard]] bool present() const noexcept;
+    [[nodiscard]] bool present(const PageView& at) const noexcept;
 
-    [[nodiscard]] infra::OptRef<SettingsPort> port() const noexcept { return port_; }
+    [[nodiscard]] std::optional<os::RawMonotonicClock::time_point> now(const PageView& at) const;
 
-    [[nodiscard]] std::optional<os::RawMonotonicClock::time_point> now() const;
+    [[nodiscard]] svc::SettingValue current(svc::SettingId id, const PageView& at) const;
+    [[nodiscard]] ISettingHost::Shown shown(svc::SettingId id, const PageView& at) const;
 
-    [[nodiscard]] svc::SettingValue current(svc::SettingId id) const;
-    [[nodiscard]] ISettingHost::Shown shown(svc::SettingId id) const;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at);
 
-    void step(svc::SettingId id, CycleDir dir);
-
-    Transition open(svc::SettingId id);
+    Transition open(svc::SettingId id, PageCall& at);
 
     [[nodiscard]] std::optional<svc::SettingValue> untried(svc::SettingId id) const;
 
-    void hold_untried(svc::SettingId id, const svc::SettingValue& value);
+    void hold_untried(svc::SettingId id, const svc::SettingValue& value, PageCall& at);
 
-    Transition try_value(svc::SettingId id, const svc::IniScope& scope);
+    Transition try_value(svc::SettingId id, const svc::IniScope& scope, PageCall& at);
 
     [[nodiscard]] Transition open_trial(
         svc::SettingId id,
         const svc::SettingEdit& edit,
-        const svc::IniScope& scope = svc::IniScope::global()
+        const svc::IniScope& scope,
+        PageCall& at
     );
 
-    Transition choose(svc::SettingId id, const svc::SettingValue& value);
+    Transition choose(svc::SettingId id, const svc::SettingValue& value, PageCall& at);
 
-    Transition reset(svc::SettingId id);
+    Transition reset(svc::SettingId id, PageCall& at);
 
     [[nodiscard]] svc::SettingValue built_in(svc::SettingId id) const;
 
-    bool write(svc::SettingId id, const svc::SettingEdit& edit);
+    bool write(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at);
 
-    [[nodiscard]] Footnote footnote(const IRow& focused) const;
+    [[nodiscard]] Footnote footnote(std::optional<RowKey> focused, const PageView& at) const;
+
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
 
     void count_refusal() noexcept { refusals_.add(); }
 
@@ -122,14 +114,16 @@ private:
         svc::SettingValue value{};
     };
 
-    [[nodiscard]] bool writable_(svc::SettingId id) const;
+    AskId ticket_{};
+    [[nodiscard]] bool writable_(svc::SettingId id, const PageView& at) const;
 
-    Transition apply_(svc::SettingId id, const svc::SettingEdit& edit, bool pop_after);
-    Transition on_confirm(RowIndex choice) override;
-
-    infra::OptRef<SettingsPort> port_;
-    infra::OptRef<const os::IClock> clock_;
-    infra::OptRef<ConfirmLaunch> confirm_;
+    Transition apply_(
+        svc::SettingId id,
+        const svc::SettingEdit& edit,
+        bool pop_after,
+        PageCall& at
+    );
+    Transition on_confirm(RowIndex choice, PageCall& at) override;
     infra::Tally refusals_{};
     std::optional<Asked> asked_{};
     std::optional<Untried> untried_{};

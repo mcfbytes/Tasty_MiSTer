@@ -32,8 +32,11 @@ struct ParseFindings {
 
 ParsedValue parse_unsigned_row(const Option& o, std::string_view text, bool invalid_format) {
 
-    const infra::stock_scan::WideScan raw = infra::stock_scan::scan_ull_auto(text);
-    const std::int64_t before = static_cast<std::int64_t>(static_cast<std::uint32_t>(raw.bits));
+    const infra::stock_scan::Scan raw = infra::stock_scan::scan_ul(
+        text,
+        infra::stock_scan::Radix::Auto
+    );
+    const std::int64_t before{raw.value};
     const std::int64_t after = clamp_to_row(o, before);
     return {
         static_cast<std::uint32_t>(after),
@@ -66,8 +69,11 @@ ParsedValue parse_hex(const Option& o, std::string_view text) {
 }
 
 ParsedValue parse_signed(const Option& o, std::string_view text) {
-    const infra::stock_scan::WideScan raw = infra::stock_scan::scan_ll_auto(text);
-    const std::int32_t i32 = static_cast<std::int32_t>(raw.bits);
+    const infra::stock_scan::Scan raw = infra::stock_scan::scan_l(
+        text,
+        infra::stock_scan::Radix::Auto
+    );
+    const std::int32_t i32 = static_cast<std::int32_t>(raw.value);
     const std::int64_t before = i32;
     const std::int64_t after = clamp_to_row(o, before);
     return {

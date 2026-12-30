@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/fnv1a_32.h"
 #include "infra/seat.h"
 #include "app/input/input_decode.h"
 
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "app/input/bt_idle_watch.h"
@@ -24,7 +26,6 @@
 #include "app/link_event_dispatch.h"
 #include "app/link_tx_channel.h"
 #include "cores/registry.h"
-#include "infra/xthread/diag_log.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 
@@ -55,9 +56,24 @@ Ex<InputDecode::Fds> InputDecode::Fds::create(
     return Fds{std::move(*epoll), led};
 }
 
+static_assert(
+    std::is_constructible_v<
+        InputDecode,
+        InputDecode::Fds,
+        svc::input::InputService,
+        DeviceTableLoans&,
+        const os::IClock&,
+        InputDecode::Wiring>,
+    "the intended constructor must still exist"
+);
+static_assert(
+    !std::is_default_constructible_v<InputDecode>,
+    "an unopened decode lane must have no representation"
+);
+
 InputDecode::InputDecode(
     Fds fds,
-    svc::input::InputService& svc,
+    svc::input::InputService svc,
     DeviceTableLoans& tables,
     const os::IClock& clock,
     Wiring w
@@ -69,49 +85,37 @@ InputDecode::InputDecode(
       joy_edge_reset_(w.joy_edge_reset),
       activity_(w.activity),
       rumble_players_(w.rumble_players),
-      svc_(svc),
+      svc_(std::move(svc)),
       tables_rx_(tables.worker()),
-      diag_(w.diag),
       inbox_(w.inbox),
       rt_kick_(w.rt_kick),
-      menu_claim_(svc),
-      rumble_(svc, w.rumble_players, w.diag),
-      wheel_forces_(svc, w.wheel_players),
-      joycon_gesture_(svc, w.joycon_ask, w.hotplug),
+      rumble_(w.rumble_players, w.diag),
+      wheel_forces_(w.wheel_players),
+      joycon_gesture_(w.joycon_ask, w.hotplug),
       rumble_levels_(w.rumble_levels),
       clock_(clock),
       core_facts_(w.core_facts),
-      launcher_cell_(w.cell),
-      launcher_keys_(w.cell ? w.keys : infra::OptRef<LauncherKeyBridge>{}),
-      chords_(launcher_keys_),
-      key_router_(
-          KeyRouter::Wiring{
-              .svc = svc,
-              .kbd = kbd_,
-              .clock = clock,
-              .tally = tally_,
-              .launcher_keys = launcher_keys_
-          }
-      ),
-      menu_keys_(w.menu_keys),
+      launcher_(w.launcher),
+      key_router_(clock),
+      menu_edges_(w.menu_keys, w.diag),
       led_(fds.led_),
       mouse_divider_(clock),
       pads_(w.pads),
-      pad_egress_(w.inbox, w.pads),
       autofire_(clock, w.core_frames),
-      dials_(w.joy_edge_reset, w.activity, svc, pad_egress_),
+      dials_(w.joy_edge_reset, w.activity),
       notice_cell_(w.notice),
-      joy_(w.joy_edge_reset, w.activity, svc, pad_egress_, autofire_, tally_),
-      sticks_(w.joy_edge_reset, w.activity, svc, pad_egress_),
-      egress_(kbd_, mouse_, w.inbox, w.activity, w.diag, w.pads),
+      joy_(w.joy_edge_reset, w.activity),
+      sticks_(w.joy_edge_reset, w.activity),
+      egress_(w.activity, w.diag),
       epoll_(std::move(fds.epoll_), w.hotplug),
       rules_cell_(w.rules),
       players_reset_(w.players_reset),
-      roster_publisher_(svc, w.roster),
-      capture_(svc, w.capture_arm, w.capture_hit, w.capture_frame),
-      bt_idle_(clock, svc, w.bt_idle),
+      roster_publisher_(w.roster),
+      capture_(w.capture_arm, w.capture_hit, w.capture_frame),
+      bt_idle_(clock, w.bt_idle),
       held_keys_cell_(w.held_keys),
       option_cell_(w.options),
+      status_cell_(w.status),
       counts_cell_(w.counts) {
 
     for (const cores::InputSinkId id : cores::kInputSinkIds)
@@ -128,7 +132,7 @@ InputDecode::InputDecode(
     {
 
         const SeatScope stands_in_for_input{kSeat};
-        roster_publisher_.refresh();
+        roster_publisher_.refresh(svc_);
     }
 }
 
@@ -139,21 +143,13 @@ Ex<void> InputDecode::watch(const xthread::SeatParkFds<SeatTag::Input>& fds) noe
 namespace {
 
 std::uint32_t device_key(const svc::input::InputDevice& d) noexcept {
-    constexpr std::uint32_t kFnvOffsetBasis = 2166136261u;
-    constexpr std::uint32_t kFnvPrime = 16777619u;
     const svc::input::DeviceIdentity& id = d.identity();
-    std::uint32_t h = kFnvOffsetBasis;
-    auto mix = [&h](std::uint8_t b) noexcept {
-        h ^= b;
-        h *= kFnvPrime;
-    };
     const std::string& s = !id.merge_id.empty() ? id.merge_id : id.id;
-    for (const char c : s)
-        mix(static_cast<std::uint8_t>(c));
+    std::uint32_t h = infra::fnv1a_32(s);
     for (const std::uint8_t b : id.vid.bytes_le())
-        mix(b);
+        h = infra::fnv1a_32_step(h, b);
     for (const std::uint8_t b : id.pid.bytes_le())
-        mix(b);
+        h = infra::fnv1a_32_step(h, b);
     return h != 0u ? h : 1u;
 }
 }
@@ -179,8 +175,8 @@ void InputDecode::rebuild_registrations(Reseat bridge) {
         if (state.key != key) {
             state.key = key;
             state.prev_menu = d.report().menu_buttons;
-            if (bridge == Reseat::Bridge && launcher_keys_)
-                launcher_keys_->reseat_pad(dev, state.prev_menu);
+            if (bridge == Reseat::Bridge && launcher_)
+                launcher_->keys.reseat_pad(dev, state.prev_menu);
             state.ui_down = KeyDownSet{};
 
             bt_idle_.rearm(dev, at);
@@ -194,8 +190,8 @@ void InputDecode::rebuild_registrations(Reseat bridge) {
         DeviceInputState& state = devices_[dev];
         state.key = 0;
         state.prev_menu = {};
-        if (bridge == Reseat::Bridge && launcher_keys_)
-            launcher_keys_->reseat_pad(dev, {});
+        if (bridge == Reseat::Bridge && launcher_)
+            launcher_->keys.reseat_pad(dev, {});
         state.ui_down = KeyDownSet{};
         bt_idle_.clear(dev);
     }
@@ -249,7 +245,7 @@ bool InputDecode::apply_requests() {
         rebuild_registrations(Reseat::Bridge);
         rebuilt = true;
     }
-    roster_publisher_.refresh();
+    roster_publisher_.refresh(svc_);
     return rebuilt;
 }
 
@@ -266,8 +262,8 @@ void InputDecode::begin_round() {
 
 void InputDecode::prepare_wait() {
     rebuilt_ = apply_requests();
-    rumble_.refresh();
-    wheel_forces_.refresh(rules_.roles.wheel_force);
+    rumble_.refresh(svc_);
+    wheel_forces_.refresh(rules_.roles.wheel_force, svc_);
     take_rumble_levels_();
 
     serve_sink_();
@@ -310,7 +306,6 @@ void InputDecode::bind_core_facts_() noexcept {
     }
     const auto& made = sinks_[infra::ordinal(policy.input_sink)];
     sink_ = made ? infra::OptRef<cores::IInputSink>{*made} : infra::OptRef<cores::IInputSink>{};
-    key_router_.set_sink(sink_);
     if (sink_)
         sink_->bind(clock_.now());
 }
@@ -319,6 +314,8 @@ void InputDecode::expect_maps_() noexcept {
     if (!maps_reader_.take_if_changed(core_facts_, maps_scratch_))
         return;
     svc_.expect_maps(maps_scratch_.map_basis());
+    stick_routing_ = maps_scratch_.loaded ? maps_scratch_.policy().stick_routing
+                                          : infra::OptRef<const svc::input::IStickRouting>{};
 }
 
 void InputDecode::take_options_() noexcept {
@@ -345,7 +342,7 @@ void InputDecode::serve_sink_() noexcept {
     if (!sink_)
         return;
     sink_->tick(clock_.now());
-    (void)egress_.flush_sink_frames(*sink_);
+    (void)egress_.flush_sink_frames(*sink_, {.inbox = inbox_, .lw = pads_});
 }
 
 void InputDecode::kick_for_landed_() noexcept {
@@ -365,14 +362,14 @@ bool InputDecode::begin_batch() {
         return false;
     }
 
-    if (capture_.begin_batch())
+    if (capture_.begin_batch(svc_))
         level_owed_ = true;
     bridging_ = false;
-    if (launcher_keys_) {
-        const bool wants = (launcher_cell_->sample().value.owns_screen || bridges_keys(focus_))
+    if (launcher_) {
+        const bool wants = (launcher_->cell.sample().value.owns_screen || bridges_keys(focus_))
             && !muted_
             && !gates_.osd_visible;
-        bridging_ = launcher_keys_->set_active(wants);
+        bridging_ = launcher_->keys.set_active(wants);
     }
     return true;
 }
@@ -382,9 +379,9 @@ void InputDecode::park() noexcept {
         pads_->on_pause();
 
     sink_ = std::nullopt;
-    key_router_.clear_sink();
-    menu_claim_.on_switch();
+    menu_claim_.on_switch(svc_);
     muted_ = true;
+    menu_edges_.park();
     end_ps2_control();
 
     stop_motors();
@@ -392,14 +389,15 @@ void InputDecode::park() noexcept {
 }
 
 void InputDecode::stop_motors() noexcept {
-    rumble_test_.stop(rumble_);
-    wheel_forces_.on_core_gone(rules_.roles.wheel_force);
+    rumble_test_.stop(rumble_, svc_);
+    wheel_forces_.on_core_gone(rules_.roles.wheel_force, svc_);
 }
 
 void InputDecode::unpark() noexcept {
     if (pads_)
         pads_->on_resume();
     muted_ = false;
+    menu_edges_.unpark();
 }
 
 bool InputDecode::parked() const noexcept {
@@ -419,7 +417,7 @@ infra::Tally InputDecode::decode_batch() {
     infra::Tally decoded{};
     bool published = false;
     bool lost = false;
-    if (!muted_ && menu_claim_.serve(gates_.osd_visible || bridging_))
+    if (!muted_ && menu_claim_.serve(gates_.osd_visible || bridging_, svc_))
         level_owed_ = true;
     for (const auto e : ready->events()) {
         const ReadyFd fd_ready = drain_ready_fd(e);
@@ -427,38 +425,34 @@ infra::Tally InputDecode::decode_batch() {
         published = published || fd_ready.published;
         lost = lost || fd_ready.lost;
     }
-    capture_.publish_frame();
+    capture_.publish_frame(svc_.devices());
     if (decoded != infra::Tally{} || rebuilt || lost)
         publish_held_keys_();
-    bt_idle_.serve();
-    roster_publisher_.refresh();
+    bt_idle_.serve(svc_.devices());
+    roster_publisher_.refresh(svc_);
     serve_engines_();
 
     expect_maps_();
 
     if (pads_)
         pads_->serve();
-
-    sticks_.publish(muted_, gates_);
-    dials_.publish(muted_, gates_);
-
-    const bool owed = std::exchange(level_owed_, false);
-    if (published || rebuilt || owed || joy_.owes_publish(gates_) || autofire_.owes_publish()) {
-        joy_.publish(muted_, gates_);
+    if (publish_pads_(published || rebuilt))
         tally_.events(decoded);
-    }
 
     if (pads_)
         pads_->serve();
 
     flush_mouse_();
-    const Ps2Egress::Flushed first = egress_.flush_ps2_frames_(muted_, gates_, keys_);
+    const Ps2Egress::Carrier to{.inbox = inbox_, .lw = pads_};
+    const Ps2Egress::Flushed
+        first = egress_.flush_ps2_frames_(muted_, gates_, keys_, kbd_, mouse_, to);
     gates_ = first.gates;
     publish_gates_();
-    gates_ = egress_.sweep_dropped_keys_(gates_, keys_);
+    gates_ = egress_.sweep_dropped_keys_(gates_, keys_, kbd_);
     publish_gates_();
-    egress_.note_dropped_mouse_();
-    const Ps2Egress::Flushed second = egress_.flush_ps2_frames_(muted_, gates_, keys_);
+    egress_.note_dropped_mouse_(mouse_);
+    const Ps2Egress::Flushed
+        second = egress_.flush_ps2_frames_(muted_, gates_, keys_, kbd_, mouse_, to);
     gates_ = second.gates;
     publish_gates_();
     serve_sink_();
@@ -469,11 +463,30 @@ infra::Tally InputDecode::decode_batch() {
     return decoded;
 }
 
+bool InputDecode::publish_pads_(bool reported) {
+    PadEgress pads{inbox_, pads_};
+    if (status_cell_)
+        if (const auto word = status_reader_.take_if_changed(*status_cell_))
+            status_ = *word;
+    sticks_.publish(muted_, gates_, svc_, stick_routing_, status_, pads);
+    dials_.publish(muted_, gates_, svc_, pads);
+
+    const bool owed = std::exchange(level_owed_, false);
+    if (!reported && !owed && !joy_.owes_publish(gates_, pads) && !autofire_.owes_publish())
+        return false;
+    joy_.publish(muted_, gates_, svc_, pads, autofire_, tally_);
+    return true;
+}
+
 InputDecode::ReadyFd InputDecode::evict_(os::EpollSet::Event e) noexcept {
     ReadyFd out{};
     if (epoll_.evict(e.fd()))
         tally_.eviction();
     svc_.forget_held(e.fd());
+    if (const std::optional<svc::DeviceSlot> slot = slot_on_(e.fd())) {
+        const svc::input::InputDevice& d = *slot->among(svc_.devices());
+        autofire_.on_gone(d, svc_.player_of(d));
+    }
     out.lost = true;
     return out;
 }
@@ -515,40 +528,51 @@ InputDecode::ReadyFd InputDecode::drain_ready_fd(os::EpollSet::Event e) {
         }
         return out;
     }
-    std::size_t pos = 0;
-    for (svc::input::InputDevice& d : svc_.devices()) {
-        if (d.fd() != fd) {
-            ++pos;
-            continue;
-        }
-        const svc::DeviceSlot slot = svc::DeviceSlot::at(pos).value_or(svc::DeviceSlot{});
-        if (!muted_)
-            menu_claim_.take(d);
-        bt_idle_.note_key(d);
-        if (capture_.streams(d)) {
+    const std::optional<svc::DeviceSlot> found = slot_on_(fd);
+    if (!found)
+        return out;
+    const svc::DeviceSlot slot = *found;
+    const infra::OptRef<svc::input::InputDevice> device = slot.among(svc_.devices());
+    if (!device)
+        return out;
+    svc::input::InputDevice& d = *device;
+    const bool is_mouse = d.is_mouse();
+    if (!muted_)
+        menu_claim_.take(d);
+    bt_idle_.note_key(d);
+    if (capture_.streams(d)) {
 
-            capture_.note_frame(d);
-            devices_[slot].prev_menu = d.report().menu_buttons;
-            break;
-        }
-        if (capture_.chord().takes(d)) {
-
-            publish_from(
-                capture_.chord().take(d, devices_[slot].prev_menu),
-                d.is_mouse(),
-                slot,
-                EngineRoute{}
-            );
-            out.published = true;
-            break;
-        }
-        if (capture_.answer(d, slot))
-            tally_.capture();
-        publish_from(d.report(), d.is_mouse(), slot, route_engines_(d));
-        out.published = true;
-        break;
+        capture_.note_frame(d);
+        devices_[slot].prev_menu = d.report().menu_buttons;
+        return out;
     }
+    out.published = true;
+    if (capture_.chord().takes(d)) {
+
+        const svc::input::DeviceReport left = capture_.chord().take(d, devices_[slot].prev_menu);
+        publish_from(left, is_mouse, slot, EngineRoute{});
+        return out;
+    }
+    if (capture_.answer(d, slot))
+        tally_.capture();
+    const EngineRoute route = route_engines_(slot);
+
+    const infra::OptRef<svc::input::InputDevice> after = slot.among(svc_.devices());
+    if (!after)
+        return out;
+    const svc::input::DeviceReport report = after->report();
+    publish_from(report, is_mouse, slot, route);
     return out;
+}
+
+std::optional<svc::DeviceSlot> InputDecode::slot_on_(int fd) const noexcept {
+    std::size_t place = 0;
+    for (const svc::input::InputDevice& d : svc_.devices()) {
+        if (d.fd() == fd)
+            return svc::DeviceSlot::at(place);
+        ++place;
+    }
+    return std::nullopt;
 }
 
 void InputDecode::on(const proto::LinkEvent::Ps2Control& c) {
@@ -569,7 +593,7 @@ void InputDecode::take_rumble_levels_() noexcept {
     for (const svc::PlayerIndex p : svc::kPlayers) {
         const hal::LinkWord level = rumble_levels_scratch_.levels[p];
         if (level != rumble_.last_applied(p))
-            rumble_.on_level(p, level);
+            rumble_.on_level(p, level, svc_);
     }
 }
 
@@ -580,13 +604,13 @@ void InputDecode::on(const proto::LinkEvent::Ps2ControlEnded&) noexcept {
 void InputDecode::on(const proto::LinkEvent::PolledFrame& w) noexcept {
     if (!core_facts_scratch_.loaded || core_facts_scratch_.policy().front_end)
         return;
-    wheel_forces_.on(w, rules_.roles.wheel_force);
+    wheel_forces_.on(w, rules_.roles.wheel_force, svc_);
 }
 
 void InputDecode::on(const proto::LinkEvent::PolledWord& w) noexcept {
     switch (w.shape) {
         case proto::user_io::PollShape::RumblePoll:
-            rumble_.on(w);
+            rumble_.on(w, svc_);
             return;
         case proto::user_io::PollShape::F12ModPoll:
             key_router_.note_f12_word(w.word);
@@ -637,33 +661,6 @@ void InputDecode::flush_mouse_() {
     }
 }
 
-bool InputDecode::push_ui_edge(const RawKeyEdge& e) {
-    if (muted_)
-        return true;
-    if (menu_keys_.push(e)) {
-
-        keys_.menu_keys.add();
-        return true;
-    }
-    keys_.menu_keys_dropped.add();
-    diag_.appendf(
-        "{\"t\":\"input_drop\",\"ring\":\"ui_keys\",\"cap\":%u,"
-        "\"dropped\":%s,\"code\":%s,\"pressed\":%u}",
-        static_cast<unsigned>(kMenuKeySlots),
-        keys_.menu_keys_dropped.text().c_str(),
-        e.code.decimal_text().c_str(),
-        static_cast<unsigned>(e.pressed)
-    );
-    return false;
-}
-
-bool InputDecode::push_joy_menu_edge(const RawKeyEdge& e) {
-    if (!push_ui_edge(e))
-        return false;
-    joy_ui_keys_.add();
-    return true;
-}
-
 void InputDecode::publish_from(
     const svc::input::DeviceReport& r,
     bool is_mouse,
@@ -676,23 +673,39 @@ void InputDecode::publish_from(
     const bool one_hit = capture_.one_hit();
     DeviceInputState& state = devices_[slot];
     if (route.keys_to_router)
-        key_router_.route(r, slot, focus, bridging_, devices_, *this);
+        key_router_.route(
+            r,
+            slot,
+            KeyRouter::Ends{
+                .grabbed = svc_.grabbed(),
+                .focus = focus,
+                .kbd = kbd_,
+                .tally = tally_,
+                .bridge = bridging_ && launcher_ ? infra::OptRef<LauncherKeyBridge>{launcher_->keys}
+                                                 : infra::OptRef<LauncherKeyBridge>{},
+                .sink = sink_
+            },
+            devices_,
+            menu_edges_
+        );
     else
         KeyRouter::note_withheld(r, state);
 
     if (!one_hit && route.osd_combo) {
         for (std::uint8_t i = 0; i < r.osd_makes; ++i) {
-            if (!push_joy_menu_edge(RawKeyEdge{kKeyF12, true, KeyIntent::Key}))
+            if (!menu_edges_.push_joy_menu_edge(RawKeyEdge{kKeyF12, true, KeyIntent::Key}))
                 break;
         }
         for (std::uint8_t i = 0; i < r.osd_breaks; ++i) {
-            if (!push_joy_menu_edge(RawKeyEdge{kKeyF12, false, KeyIntent::Key}))
+            if (!menu_edges_.push_joy_menu_edge(RawKeyEdge{kKeyF12, false, KeyIntent::Key}))
                 break;
         }
     }
 
     if (!is_mouse) {
-        chords_.publish_joy_menu(r, slot, focus, one_hit || bridging_, state.prev_menu, *this);
+        if (launcher_)
+            launcher_->keys.pad(slot, r.menu_buttons);
+        chords_.publish_joy_menu(r, focus, one_hit || bridging_, state.prev_menu, menu_edges_);
     }
 
     if (is_mouse) {
@@ -705,30 +718,34 @@ void InputDecode::publish_from(
     }
 }
 
-InputDecode::EngineRoute InputDecode::route_engines_(svc::input::InputDevice& d) noexcept {
+InputDecode::EngineRoute InputDecode::route_engines_(svc::DeviceSlot slot) noexcept {
     EngineRoute route{};
+    const svc::input::InputDevice& d = *slot.among(svc_.devices());
     const std::optional<svc::PlayerIndex> player = svc_.players().slot_of(d.identity());
-    if (autofire_.on_report(d, player, gates_)
+
+    if (autofire_.on_report(d, svc_.player_of(d), gates_)
         || touchpad_toggle_.on_report(d, gates_.osd_visible, svc_))
         route.osd_combo = false;
     if (std::optional<svc::input::InputNotice> n = touchpad_toggle_.take_notice())
         device_notice_ = n;
     if (d.quirk() == svc::input::QuirkId::Mssp)
         route.pointer = false;
-    joycon_gesture_.on_report(d);
+    joycon_gesture_.on_report(d, svc_.devices());
     if (player && core_facts_scratch_.loaded && core_facts_scratch_.policy().front_end)
-        rumble_test_.on_report(d, *player, rumble_);
+        rumble_test_.on_report(d, *player, rumble_, svc_);
     if (kbd_emu_.on_report(d, mode_key_gate_())) {
         apply_kbd_emu_();
         show_mode_on_board_();
     }
-    if (kbd_emu_.takes_keys(d, gates_.osd_visible))
+
+    svc::input::InputDevice& after = *slot.among(svc_.devices());
+    if (kbd_emu_.takes_keys(after, gates_.osd_visible))
         route.keys_to_router = false;
-    if (mouse_emu_.on_report(d, kbd_emu_.mode(), gates_.osd_visible))
+    if (mouse_emu_.on_report(after, kbd_emu_.mode(), gates_.osd_visible))
         route.keys_to_router = false;
-    if (const std::optional<RawKeyEdge> reset = reset_watch_.on_report(d))
-        (void)push_ui_edge(*reset);
-    if (std::optional<svc::input::InputNotice> n = d.engines().take_notice())
+    if (const std::optional<RawKeyEdge> reset = reset_watch_.on_report(after))
+        (void)menu_edges_.push_ui_edge(*reset);
+    if (std::optional<svc::input::InputNotice> n = after.engines().take_notice())
         device_notice_ = n;
     return route;
 }
@@ -829,6 +846,8 @@ InputDecode::Counts InputDecode::counts() const noexcept {
     c.joy_players = tally_.joy_players();
     c.captures = infra::Tally{tally_.captures()};
     c.keys = keys_;
+    c.keys.menu_keys = menu_edges_.pushed();
+    c.keys.menu_keys_dropped = menu_edges_.dropped();
     c.service = svc_.counters().record();
     c.dials = dials_.counts();
     return c;

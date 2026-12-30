@@ -34,9 +34,6 @@ public:
     X86Ladder(const CoreProfile& profile, const LadderContext& ctx, const X86Family& family);
 
 private:
-    X86Ladder(const X86Ladder&) = delete;
-    X86Ladder& operator=(const X86Ladder&) = delete;
-
     enum class Rung : std::uint8_t {
         Paths = 0,
         Hold = 1,
@@ -71,25 +68,25 @@ private:
         return true;
     }
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
     void read_paths_();
-    [[nodiscard]] Ex<bool> shadow_rung_();
-    [[nodiscard]] Ex<bool> shadow_wait_();
-    [[nodiscard]] Ex<bool> mount_rung_();
+    [[nodiscard]] Ex<bool> shadow_rung_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> shadow_wait_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> mount_rung_(ILadderHost& host);
     [[nodiscard]] Ex<bool> gap_rung_();
-    [[nodiscard]] Ex<bool> insert_rung_();
-    [[nodiscard]] Ex<bool> cmos_rung_();
-    [[nodiscard]] Ex<bool> bind_pick_();
+    [[nodiscard]] Ex<bool> insert_rung_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> cmos_rung_(ILadderHost& host);
+    [[nodiscard]] Ex<bool> bind_pick_(ILadderHost& host);
 
-    [[nodiscard]] Ex<bool> ide_binds_rung_();
+    [[nodiscard]] Ex<bool> ide_binds_rung_(ILadderHost& host);
 
     void next_drive_() noexcept;
 
     [[nodiscard]] FloppyMedia probe_(proto::DiskUnit drive, bool opened);
-    [[nodiscard]] X86CmosInputs cmos_inputs_() const;
+    [[nodiscard]] X86CmosInputs cmos_inputs_(ILadderHost& host) const;
 
-    [[nodiscard]] bool write_(const BusRegisterWrite& w);
+    [[nodiscard]] bool write_(ILadderHost& host, const BusRegisterWrite& w);
 
     [[nodiscard]] std::string& path_(X86Slot slot) noexcept {
         return infra::at_index(paths_, slot);
@@ -106,7 +103,7 @@ private:
     proto::ActKey walk_gen_{};
     infra::IndexedArray<FloppyMedia, X86Slot::kFloppies, proto::DiskUnit> media_{};
     FloppyMedia::Registers insert_{};
-    std::span<const BusRegisterWrite> insert_left_{};
+    std::size_t insert_at_ = 0;
     std::optional<X86CmosImage> cmos_{};
     CmosRegister cmos_at_{};
     os::Deadline gap_until_ = os::Deadline::immediate();

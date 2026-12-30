@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 
+#include "cores/disc_folder_rule.h"
 #include "cores/file_tx.h"
 #include "cores/former_save.h"
 #include "infra/ascii.h"
@@ -75,7 +76,6 @@ BootLadder::BootLadder(const CoreProfile& profile, const LadderContext& ctx)
       folders_(ctx.folders.or_of(profile)),
       vfs_(ctx.vfs),
       card_(ctx.vfs),
-      host_(ctx.host),
       clock_(ctx.clock) {
     switch (ctx.kind()) {
         case LadderContext::ArmKind::CoreStart: {
@@ -88,11 +88,10 @@ BootLadder::BootLadder(const CoreProfile& profile, const LadderContext& ctx)
         case LadderContext::ArmKind::Mount: {
             const auto& mount = std::get<LadderContext::MountArm>(ctx.arm);
             image_.assign(mount.image);
+            restart_ = mount.restart;
             image_dir_.assign(infra::dir_or_self(mount.image));
 
-            report_.same_game = !mount.image.empty()
-                && !ctx.last_dir.empty()
-                && mount.image.starts_with(ctx.last_dir);
+            report_.same_game = DiscFolderRule::in_tree(vfs_, ctx.last_dir, mount.image);
 
             report_.bios_found = report_.same_game;
             break;
@@ -105,32 +104,36 @@ BootLadder::BootLadder(const CoreProfile& profile, const LadderContext& ctx)
     }
 }
 
-Ex<bool> BootLadder::step() {
+bool BootLadder::withheld_by_folder_() const {
+    return restart_ == DiscRestart::ByFolder && !DiscFolderRule::declined(vfs_, image_dir_);
+}
+
+Ex<bool> BootLadder::step(ILadderHost& host) {
     if (done())
-        return finish_acts_();
+        return finish_acts_(host);
     report_.rungs.add();
 
     while (start_row_ < start_rows_.size()
            && !start_row_sends(start_rows_[start_row_], index0_taken_))
         ++start_row_;
     if (start_row_ < start_rows_.size())
-        return step_start_row_();
+        return step_start_row_(host);
     if (core_start_ && !steps_at_core_start())
-        return finish_acts_();
-    auto r = on_step();
+        return finish_acts_(host);
+    auto r = on_step(host);
     if (!r) {
 
         if (reset_held_())
-            (void)release_reset_();
+            (void)release_reset_(host);
         return r;
     }
     if (!*r)
         return r;
-    return finish_acts_();
+    return finish_acts_(host);
 }
 
-Ex<bool> BootLadder::step_start_row_() {
-    auto w = load_row(start_rows_[start_row_]);
+Ex<bool> BootLadder::step_start_row_(ILadderHost& host) {
+    auto w = load_row(host, start_rows_[start_row_]);
 
     if (!w && w.error().code == Errc::would_block)
         return false;
@@ -141,7 +144,7 @@ Ex<bool> BootLadder::step_start_row_() {
     return false;
 }
 
-bool BootLadder::finish_acts_() {
+bool BootLadder::finish_acts_(ILadderHost& host) {
     if (cheats_ordered_)
         return true;
     const CheatLookup& cl = profile_.host.cheats;
@@ -151,8 +154,8 @@ bool BootLadder::finish_acts_() {
         && (!report_.same_game || cl.reset_on_remount);
     if (owed) {
 
-        if (const auto id = host_.intern_path(image_, proto::FileSize{})) {
-            if (!host_.order(
+        if (const auto id = host.intern_path(image_, proto::FileSize{})) {
+            if (!host.order(
                     proto::LinkOp::StageCheats{.path = *id, .same_game = report_.same_game}
                 )) {
                 return false;
@@ -196,7 +199,7 @@ std::optional<std::string> BootLadder::resolve_row(const BootAsset& row) const {
     return std::nullopt;
 }
 
-Ex<AssetWait> BootLadder::load_row(const BootAsset& row) {
+Ex<AssetWait> BootLadder::load_row(ILadderHost& host, const BootAsset& row) {
     if (!pieces_) {
         if (load_path_.empty()) {
             auto p = resolve_row(row);
@@ -221,11 +224,11 @@ Ex<AssetWait> BootLadder::load_row(const BootAsset& row) {
             return std::unexpected(p.error());
         pieces_.emplace(std::move(*p));
     }
-    return step_pieces_();
+    return step_pieces_(host);
 }
 
-Ex<AssetWait> BootLadder::step_pieces_() {
-    auto pass = pieces_->step(host_);
+Ex<AssetWait> BootLadder::step_pieces_(ILadderHost& host) {
+    auto pass = pieces_->step(host);
     if (!pass) {
         const proto::FileSize sent = pieces_->sent();
         pieces_.reset();
@@ -307,44 +310,48 @@ Ex<void> BootLadder::resolve_dir_save_(std::string_view dir) {
     return {};
 }
 
-Ex<bool> BootLadder::prepare_save_once_() {
+Ex<bool> BootLadder::prepare_save_once_(ILadderHost& host) {
     if (save_ready_)
         return true;
     if (auto r = resolve_save_(); !r)
         return std::unexpected(r.error());
-    if (!prepare_save(save_path_))
+    if (!prepare_save(host, save_path_))
         return false;
     save_ready_ = true;
     return true;
 }
 
-Ex<bool> BootLadder::mount_save_rung_() {
+Ex<bool> BootLadder::mount_save_rung_(ILadderHost& host) {
     if (auto r = resolve_save_(); !r)
         return std::unexpected(r.error());
-    if (!prepare_save(save_path_))
+    if (!prepare_save(host, save_path_))
         return false;
-    if (!order_mount_save(save_path_, true))
+    if (!order_mount_save(host, save_path_, true))
         return false;
     report_.save_mounted = true;
     return true;
 }
 
-MountState BootLadder::mount_bounded(std::string_view path) {
-    return mount_slot_bounded(profile_.staging.disc_slot.block_slot(), path);
+MountState BootLadder::mount_bounded(ILadderHost& host, std::string_view path) {
+    return mount_slot_bounded(host, profile_.staging.disc_slot.block_slot(), path);
 }
 
-MountState BootLadder::mount_slot_bounded(proto::SlotIndex slot, std::string_view path) {
+MountState BootLadder::mount_slot_bounded(
+    ILadderHost& host,
+    proto::SlotIndex slot,
+    std::string_view path
+) {
     if (!mount_gen_) {
         proto::FileId id{};
         if (!path.empty()) {
-            auto r = host_.intern_path(path, proto::FileSize{});
+            auto r = host.intern_path(path, proto::FileSize{});
             if (!r)
                 return MountState::Failed;
             id = *r;
         }
-        const proto::ActKey g = next_gen();
+        const proto::ActKey g = host.next_act();
 
-        if (!host_.order(
+        if (!host.order(
                 proto::LinkOp::StageMount{
                     .slot = slot,
                     .same_game = report_.same_game,
@@ -358,13 +365,13 @@ MountState BootLadder::mount_slot_bounded(proto::SlotIndex slot, std::string_vie
         mount_due_ = os::Deadline::at_point(now() + kDiscMountBoundNs);
         return MountState::Pending;
     }
-    const MountStatus s = host_.mount_status();
+    const MountStatus s = host.mount_status();
     if (s.act == mount_gen_ && s.state != MountState::Pending) {
         mount_answer_ = s;
         mount_gen_ = {};
         mount_due_ = os::Deadline::immediate();
         if (s.state == MountState::Done && !s.plan.game_id.empty() && !path.empty())
-            host_.game_identified(path, s.plan.game_id);
+            host.game_identified(path, s.plan.game_id);
         return s.state;
     }
 
@@ -376,16 +383,16 @@ MountState BootLadder::mount_slot_bounded(proto::SlotIndex slot, std::string_vie
     return MountState::Pending;
 }
 
-bool BootLadder::prepare_save(std::string_view path) {
+bool BootLadder::prepare_save(ILadderHost& host, std::string_view path) {
     const std::optional<SaveMountPolicy>& save = profile_.staging.save;
     if (!save)
         return false;
     if (!save_gen_) {
-        auto id = host_.intern_path(path, proto::FileSize{});
+        auto id = host.intern_path(path, proto::FileSize{});
         if (!id)
             return false;
-        const proto::ActKey g = next_gen();
-        if (!host_.order(
+        const proto::ActKey g = host.next_act();
+        if (!host.order(
                 proto::LinkOp::AttachSave{.slot = save->slot.block_slot(), .path = *id, .act = g}
             )) {
             return false;
@@ -393,7 +400,7 @@ bool BootLadder::prepare_save(std::string_view path) {
         save_gen_ = g;
         return false;
     }
-    const SaveExtent e = host_.save_extent();
+    const SaveExtent e = host.save_extent();
     if (e.act != save_gen_)
         return false;
     if (!e.answer)
@@ -409,7 +416,7 @@ bool BootLadder::prepare_save(std::string_view path) {
     return true;
 }
 
-bool BootLadder::order_mount_save(std::string_view path, bool bracketed) {
+bool BootLadder::order_mount_save(ILadderHost& host, std::string_view path, bool bracketed) {
     const std::optional<SaveMountPolicy>& save = profile_.staging.save;
     if (!save)
         return false;
@@ -417,30 +424,30 @@ bool BootLadder::order_mount_save(std::string_view path, bool bracketed) {
     if (path.empty()) {
 
         op.bind = proto::LinkOp::SlotBind::Unmount;
-        return host_.order(op);
+        return host.order(op);
     }
 
     const bool pre = save_size_ == proto::FileSize{} && (!save_exists_ || save->pre_on_empty);
     const proto::FileSize size = pre ? save->pre_bytes : save_size_;
-    auto id = host_.intern_path(path, size);
+    auto id = host.intern_path(path, size);
     if (!id)
         return false;
     op.bind = proto::LinkOp::SlotBind::Mount;
     op.path = *id;
     if (save->load_bytes.empty())
-        return host_.order(op);
-    op.act_gen = next_gen();
-    if (!host_.order(op))
+        return host.order(op);
+    op.act_gen = host.next_act();
+    if (!host.order(op))
         return false;
     save_load_gen_ = op.act_gen;
     save_load_due_ = os::Deadline::at_point(now() + kSaveLoadBound);
     return true;
 }
 
-bool BootLadder::save_loaded_() {
+bool BootLadder::save_loaded_(ILadderHost& host) {
     if (!save_load_gen_)
         return true;
-    const SaveLoad load = host_.save_load();
+    const SaveLoad load = host.save_load();
     const bool answered = load.act == save_load_gen_ && load.answer;
     if (!answered) {
         if (!save_load_due_.expired_at(now()))
@@ -451,22 +458,22 @@ bool BootLadder::save_loaded_() {
     return true;
 }
 
-bool BootLadder::order_announce_disc(proto::FileSize size_bytes) {
+bool BootLadder::order_announce_disc(ILadderHost& host, proto::FileSize size_bytes) {
     proto::LinkOp::BindSlot op{
         .slot = profile_.staging.disc_slot.block_slot(),
         .bind = proto::LinkOp::SlotBind::MountCd
     };
     if (size_bytes != proto::FileSize{}) {
-        auto id = host_.intern_path(image_, size_bytes);
+        auto id = host.intern_path(image_, size_bytes);
         if (!id)
             return false;
         op.path = *id;
     }
-    return host_.order(op);
+    return host.order(op);
 }
 
-bool BootLadder::order_notify_mount(bool loaded) {
-    return host_.order(
+bool BootLadder::order_notify_mount(ILadderHost& host, bool loaded) {
+    return host.order(
         proto::LinkOp::AnnounceMount{
             .slot = profile_.staging.disc_slot.block_slot(),
             .loaded = loaded
@@ -474,8 +481,8 @@ bool BootLadder::order_notify_mount(bool loaded) {
     );
 }
 
-bool BootLadder::order_status_bit0(bool asserted) {
-    return host_.order(
+bool BootLadder::order_status_bit0(ILadderHost& host, bool asserted) {
+    return host.order(
         proto::LinkOp::WriteStatus{
             .field = proto::kResetField,
             .value = proto::FieldValue::flag(asserted)
@@ -483,45 +490,52 @@ bool BootLadder::order_status_bit0(bool asserted) {
     );
 }
 
-bool BootLadder::hold_reset_() {
+bool BootLadder::hold_reset_(ILadderHost& host) {
     if (bit0_asserted_)
         return true;
-    if (!order_status_bit0(true))
+    if (!order_status_bit0(host, true))
         return false;
     bit0_asserted_ = true;
     reset_hold_ = now();
     return true;
 }
 
-bool BootLadder::release_reset_() {
-    if (!order_status_bit0(false))
+bool BootLadder::release_reset_(ILadderHost& host) {
+    if (!order_status_bit0(host, false))
         return false;
     bit0_asserted_ = false;
     return true;
 }
 
-bool BootLadder::pulse_reset_(std::chrono::microseconds pulse) {
+bool BootLadder::pulse_reset_(ILadderHost& host, std::chrono::microseconds pulse) {
     if (!bit0_asserted_)
         return true;
     if (now() - reset_hold_ < pulse)
         return false;
-    return release_reset_();
+    return release_reset_(host);
 }
 
-bool BootLadder::order_reset() {
-    return host_.order(proto::LinkOp::StageReset{});
+bool BootLadder::order_reset(ILadderHost& host) {
+    return host.order(proto::LinkOp::StageReset{});
 }
 
-bool BootLadder::order_disc_payload(const proto::LinkOp::StageDiscPayload& facts) {
-    return host_.order(facts);
+bool BootLadder::order_disc_payload(
+    ILadderHost& host,
+    const proto::LinkOp::StageDiscPayload& facts
+) {
+    return host.order(facts);
 }
 
-bool BootLadder::order_set_index(WideIoIndex dest) {
-    return host_.order(proto::LinkOp::SetWideIndex{.dest = dest});
+bool BootLadder::order_set_index(ILadderHost& host, WideIoIndex dest) {
+    return host.order(proto::LinkOp::SetWideIndex{.dest = dest});
 }
 
-bool BootLadder::order_register_write(proto::UioOp opcode, const proto::MailboxWords& words) {
-    return host_.order(
+bool BootLadder::order_register_write(
+    ILadderHost& host,
+    proto::UioOp opcode,
+    const proto::MailboxWords& words
+) {
+    return host.order(
         proto::LinkOp::MailboxWrite{
             .opcode = opcode,
             .poll = proto::MailboxPoll::Keep,
@@ -530,7 +544,11 @@ bool BootLadder::order_register_write(proto::UioOp opcode, const proto::MailboxW
     );
 }
 
-Ex<bool> BootLadder::order_bind_mount(proto::IoIndex slot, std::string_view image) {
+Ex<bool> BootLadder::order_bind_mount(
+    ILadderHost& host,
+    proto::IoIndex slot,
+    std::string_view image
+) {
     proto::LinkOp::BindMount op{.index = slot, .perform = true};
     if (!image.empty()) {
         proto::FileSize size{};
@@ -538,7 +556,7 @@ Ex<bool> BootLadder::order_bind_mount(proto::IoIndex slot, std::string_view imag
             if (auto sz = (*f)->size())
                 size = *sz;
         }
-        auto id = host_.intern_path(image, size);
+        auto id = host.intern_path(image, size);
         if (!id) {
             if (id.error().code == Errc::would_block)
                 return false;
@@ -546,7 +564,7 @@ Ex<bool> BootLadder::order_bind_mount(proto::IoIndex slot, std::string_view imag
         }
         op.image = *id;
     }
-    return host_.order(op);
+    return host.order(op);
 }
 
 }

@@ -15,7 +15,7 @@ class IndicatorPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit IndicatorPage(const IndicatorBoard& board) noexcept : board_(board) {}
+    IndicatorPage() = default;
 
     PageId id() const override {
         TASTY_SEAT_BODY(IndicatorPage);
@@ -24,36 +24,29 @@ public:
 
     PageFacts facts() const override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(IndicatorPage);
         return MenuMask{};
     }
 
-    bool walk(PageWalk&) const override {
+    bool walk(PageWalk&, const PageView&) const override {
         TASTY_SEAT_BODY(IndicatorPage);
         return false;
     }
 
-    std::optional<proto::InfoWindow> info_window() const override;
+    std::optional<proto::InfoWindow> info_window(const PageView& at) const override;
+    app::InfoAnchor info_anchor(const PageView& at) const override;
+    void render(OsdRenderer& out, const PageView& at) const override;
 
-    app::InfoAnchor info_anchor() const override {
-        TASTY_SEAT_BODY(IndicatorPage);
-        return board_.anchor();
-    }
-
-    void render(OsdRenderer& out) const override;
-
-    Transition handle(const UiEvent&) override {
+    Transition handle(const UiEvent&, PageCall&) override {
         TASTY_SEAT_BODY(IndicatorPage);
         return Transition{};
     }
 
 private:
-    [[nodiscard]] IndicatorBadge badge_() const noexcept;
-
-    const IndicatorBoard& board_;
+    [[nodiscard]] IndicatorBadge badge_(const PageView& at) const noexcept;
 };
 
-[[nodiscard]] std::unique_ptr<Page> make_indicator_page(const IndicatorBoard& board);
+[[nodiscard]] std::unique_ptr<Page> make_indicator_page();
 
 }

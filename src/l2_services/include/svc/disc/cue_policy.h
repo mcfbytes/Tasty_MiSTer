@@ -39,6 +39,8 @@ struct CuePolicy {
         None,
 
         ImageSubOrCdg,
+
+        ImageOrFirstFile,
     };
 
     enum class IsoSizing : std::uint8_t {
@@ -46,6 +48,8 @@ struct CuePolicy {
         ProbeVolumeDescriptor,
 
         Declared2048,
+
+        BySize,
     };
 
     enum class FrameShaping : std::uint8_t { None, DescrambleByHeader, SealDataSector };
@@ -53,6 +57,7 @@ struct CuePolicy {
     enum class SubcodeShaping : std::uint8_t {
         None,
         Interleave,
+        Symbols,
     };
 
     TypeDetect type_detect = TypeDetect::Track0Only;
@@ -71,6 +76,8 @@ struct CuePolicy {
     SubcodeShaping subcode_shaping = SubcodeShaping::None;
 
     bool wave_data_chunk = false;
+
+    bool chain_audio_files = false;
 };
 
 }

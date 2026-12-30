@@ -241,6 +241,10 @@ FioWordCount SpiFioQueue::drain(Wire& wire, FioWordCount budget_words) noexcept 
             break;
         ++head_;
         const Ex<void> r = infra::dispatch<infra::AllRouted>(w, emit_, link);
+        if (link.posted()) {
+            (void)wire.line().claim(LinkLine::Window::Act);
+            wire.line().note(link, LinkLine::Word::Download);
+        }
         note_act_(wire.line());
         used += c;
         stats_.windows.add();
@@ -267,6 +271,9 @@ bool SpiFioQueue::take_window(Wire& wire, LinkLine::Window w) noexcept {
     if (wire.line().taken())
         return false;
     (void)flush(wire);
+
+    if (wire.line().core_holds())
+        return false;
     return wire.line().claim(w);
 }
 

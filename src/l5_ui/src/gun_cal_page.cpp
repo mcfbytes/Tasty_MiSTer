@@ -54,8 +54,9 @@ std::string_view prompt_of(proto::OsdRow row) noexcept {
 
 GunCalPage::GunCalPage(Spec spec) : spec_(std::move(spec)) {}
 
-GunCalPage::~GunCalPage() {
-    release_guns_();
+void GunCalPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(GunCalPage);
+    release_guns_(at);
 }
 
 PageId GunCalPage::id() const {
@@ -76,31 +77,31 @@ infra::Tally GunCalPage::refusals() const noexcept {
     return refusals_;
 }
 
-void GunCalPage::on_enter(PageContext& ctx) {
+void GunCalPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(GunCalPage);
-    if (spec_.port && spec_.writes)
-        token_ = spec_.port->stream_guns();
+    if (at.ctx.controllers && at.ctx.writes)
+        token_ = at.ctx.controllers->stream_guns();
     if (!token_)
         refusals_.add();
-    if (ctx.clock)
-        blink_at_ = os::Deadline::in(*ctx.clock, kBlink);
+    if (at.ctx.clock)
+        blink_at_ = os::Deadline::in(*at.ctx.clock, kBlink);
 }
 
-Transition GunCalPage::on_tick(PageContext& ctx) {
+Transition GunCalPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(GunCalPage);
     if (!token_)
         return Transition::pop();
-    if (ctx.clock && blink_at_.expired(*ctx.clock)) {
-        blink_at_ = os::Deadline::in(*ctx.clock, kBlink);
+    if (at.ctx.clock && blink_at_.expired(*at.ctx.clock)) {
+        blink_at_ = os::Deadline::in(*at.ctx.clock, kBlink);
         lit_ = !lit_;
     }
-    const std::optional<app::input::CaptureFrame>& frame = spec_.port->frame();
+    const std::optional<app::input::CaptureFrame>& frame = at.ctx.controllers->frame();
     if (!frame || frame->token != *token_)
         return Transition{};
-    return take_(*frame) ? Transition::close_all() : Transition{};
+    return take_(*frame, at) ? Transition::close_all() : Transition{};
 }
 
-bool GunCalPage::take_(const app::input::CaptureFrame& frame) {
+bool GunCalPage::take_(const app::input::CaptureFrame& frame, PageCall& at) {
     if (!frame.aim) {
         pulling_.reset();
         return false;
@@ -117,7 +118,7 @@ bool GunCalPage::take_(const app::input::CaptureFrame& frame) {
     if (pulling_ != frame.device)
         return false;
     pulling_.reset();
-    return asked_ == Edge::kCount && save_(frame.device);
+    return asked_ == Edge::kCount && save_(frame.device, at);
 }
 
 void GunCalPage::press_() {
@@ -143,11 +144,11 @@ void GunCalPage::press_() {
     }
 }
 
-bool GunCalPage::save_(svc::KeyHash gun) {
+bool GunCalPage::save_(svc::KeyHash gun, PageCall& at) {
     const auto taken = [this](Edge e) {
         return taken_[infra::ordinal(e)];
     };
-    const app::input::DeviceRoster* roster = spec_.port->roster();
+    const app::input::DeviceRoster* roster = at.ctx.controllers->roster();
     const infra::OptRef<const app::input::RosterEntry> entry = roster
         ? roster->find(gun)
         : infra::OptRef<const app::input::RosterEntry>{};
@@ -158,7 +159,7 @@ bool GunCalPage::save_(svc::KeyHash gun) {
             {.top_left = {.x = taken(Edge::Left), .y = taken(Edge::Top)},
              .bottom_right = {.x = taken(Edge::Right), .y = taken(Edge::Bottom)}}
         );
-        if (doc && doc->save(*spec_.writes))
+        if (doc && doc->save(*at.ctx.writes))
             return true;
     }
     refusals_.add();
@@ -171,22 +172,22 @@ void GunCalPage::start_over_() noexcept {
     taken_ = Edges{};
 }
 
-void GunCalPage::release_guns_() noexcept {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void GunCalPage::release_guns_(PageCall& at) noexcept {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
 }
 
-Transition GunCalPage::handle(const UiEvent& ev) {
+Transition GunCalPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(GunCalPage);
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_F10})) {
 
-        if (spec_.port && spec_.port->has_light_gun())
+        if (at.ctx.controllers && at.ctx.controllers->has_light_gun())
             start_over_();
         return Transition{};
     }
     if (KeyDecoder::is_make(ev.raw, svc::EvdevCode{KEY_F7})) {
-        release_guns_();
+        release_guns_(at);
         return Transition::replace(PageId::JoyMap);
     }
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Select}))
@@ -210,12 +211,12 @@ std::string GunCalPage::field_(Edge edge) const {
     return out;
 }
 
-bool GunCalPage::walk(PageWalk& out) const {
+bool GunCalPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(GunCalPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
-    for (const RowIndex at : rows(kFullOsdRows)) {
-        const proto::OsdRow row = osd_row_at(at.before());
+    for (const RowIndex index : rows(kFullOsdRows)) {
+        const proto::OsdRow row = osd_row_at(index.before());
         std::string text{prompt_of(row)};
         if (row == kTopRow)
             text = std::string{kCentred} + field_(Edge::Top);

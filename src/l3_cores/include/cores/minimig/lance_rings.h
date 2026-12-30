@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <span>
 
+#include "cores/minimig/a2065_line.h"
 #include "cores/minimig/a2065_mac_munge.h"
 #include "cores/minimig/a2065_window.h"
 #include "cores/minimig/lance_registers.h"
+#include "cores/minimig/lance_ring.h"
 #include "infra/byte_count.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -26,29 +28,29 @@ public:
 
     enum class Walk : std::uint8_t { Idle, Consumed, Sent };
 
-    LanceRings(
-        LanceRegisters& regs,
-        A2065Window& ram,
-        const A2065MacMunge& munge,
-        svc::INicPort& port
-    ) noexcept
-        : regs_(regs),
-          ram_(ram),
-          munge_(munge),
-          port_(port) {}
+    LanceRings(A2065Window ram, svc::INicPort& port) noexcept : ram_(ram), port_(port) {}
 
     LanceRings(const LanceRings&) = delete;
     LanceRings& operator=(const LanceRings&) = delete;
 
-    [[nodiscard]] Walk transmit() noexcept;
+    [[nodiscard]] Walk transmit(
+        LanceRegisters& regs,
+        const A2065MacMunge& munge,
+        A2065Line& line
+    ) noexcept;
 
-    [[nodiscard]] bool tx_ready() noexcept;
+    [[nodiscard]] bool tx_ready(LanceRegisters& regs) noexcept;
 
-    void receive(std::span<const std::byte> frame) noexcept;
+    void receive(
+        LanceRegisters& regs,
+        const A2065MacMunge& munge,
+        std::span<const std::byte> frame,
+        A2065Line& line
+    ) noexcept;
 
-    [[nodiscard]] bool rx_has_space() noexcept;
+    [[nodiscard]] bool rx_has_space(LanceRegisters& regs) const noexcept;
 
-    [[nodiscard]] bool rx_unserviced() noexcept;
+    [[nodiscard]] bool rx_unserviced(LanceRegisters& regs) const noexcept;
 
     void reset_loopback_count() noexcept { loopback_.set(infra::Tally{}); }
 
@@ -63,15 +65,16 @@ public:
     [[nodiscard]] infra::Tally loopback_frames() const noexcept { return loopback_; }
 
 private:
-    [[nodiscard]] bool find_start_() noexcept;
+    [[nodiscard]] bool find_start_(LanceRing& ring) const noexcept;
 
     [[nodiscard]] bool starts_frame_(const LanceRing& ring) const noexcept;
 
-    [[nodiscard]] bool accepted_(std::span<const std::byte> frame) const noexcept;
+    [[nodiscard]] bool accepted_(
+        const LanceRegisters& regs,
+        std::span<const std::byte> frame
+    ) const noexcept;
 
-    LanceRegisters& regs_;
-    A2065Window& ram_;
-    const A2065MacMunge& munge_;
+    A2065Window ram_;
     svc::INicPort& port_;
     svc::NicFrame tx_{};
     svc::NicFrame rx_{};

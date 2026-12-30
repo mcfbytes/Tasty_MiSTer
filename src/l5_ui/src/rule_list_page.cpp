@@ -6,8 +6,10 @@
 #include "ui/advanced_doc.h"
 #include "ui/controller_port.h"
 #include "ui/draw_classic.h"
+#include "ui/engine_core.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_arg.h"
+#include "ui/page_context.h"
 #include "ui/page_row.h"
 #include "ui/page_walk.h"
 #include "ui/ui_event.h"
@@ -22,9 +24,11 @@ constexpr std::size_t kRuleColumns = 27;
 
 }
 
-RuleListPage::RuleListPage(Spec spec) : spec_(std::move(spec)), buttons_(spec_.j_names) {
+RuleListPage::RuleListPage(Spec spec, PageCall& at)
+    : spec_(std::move(spec)),
+      buttons_(spec_.j_names) {
     TASTY_SEAT_BODY(RuleListPage);
-    reload_();
+    reload_(at);
 }
 
 PageId RuleListPage::id() const {
@@ -44,8 +48,9 @@ infra::Tally RuleListPage::refusals() const noexcept {
     return refusals_;
 }
 
-void RuleListPage::reload_() {
-    const app::input::DeviceRoster* roster = spec_.port ? spec_.port->roster() : nullptr;
+void RuleListPage::reload_(PageCall& at) {
+    const app::input::DeviceRoster* roster = at.ctx.controllers ? at.ctx.controllers->roster()
+                                                                : nullptr;
     const infra::OptRef<const app::input::RosterEntry> e = roster
         ? roster->find(spec_.device)
         : infra::OptRef<const app::input::RosterEntry>{};
@@ -53,7 +58,7 @@ void RuleListPage::reload_() {
     if (!e)
         return;
     numbering_ = svc::input::DeviceIndexMaps::of(e->key_bits, e->abs_bits);
-    const AdvancedDoc doc = AdvancedDoc::load(*e, spec_.core, spec_.maps);
+    const AdvancedDoc doc = AdvancedDoc::load(*e, spec_.core, map_sources(at.ctx));
     rules_.clear();
     for (std::size_t n = 0; const std::optional<svc::AdvancedSlot> slot = svc::AdvancedSlot::at(n);
          ++n) {
@@ -73,7 +78,7 @@ RowCount RuleListPage::lines_() const noexcept {
     return kOneRow + RowCount::truncating(rules_.size());
 }
 
-MenuMask RuleListPage::mask() const {
+MenuMask RuleListPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(RuleListPage);
     const MenuMask all = dense_mask(lines_());
     return full_() ? all.without(dense_mask(kOneRow)) : all;
@@ -84,27 +89,27 @@ RowIndex RuleListPage::selection() const {
     return sel_;
 }
 
-void RuleListPage::set_selection(RowIndex at) {
+void RuleListPage::set_selection(RowIndex row, PageCall&) {
     TASTY_SEAT_BODY(RuleListPage);
-    sel_ = at;
+    sel_ = row;
     const RowCount height = osd_height();
-    if (at <= kNewRow.next()) {
+    if (row <= kNewRow.next()) {
         first_line_ = RowIndex{};
-    } else if (at < first_line_) {
-        first_line_ = at;
-    } else if (at >= first_line_ + height) {
-        first_line_ = row_after(at.next().before() - height);
+    } else if (row < first_line_) {
+        first_line_ = row;
+    } else if (row >= first_line_ + height) {
+        first_line_ = row_after(row.next().before() - height);
     }
 }
 
-void RuleListPage::on_facts(const SystemFacts&, const SessionFacts&) {
+void RuleListPage::on_facts(PageCall& at) {
     TASTY_SEAT_BODY(RuleListPage);
     redraw_ = std::exchange(stale_, false);
     if (redraw_)
-        reload_();
+        reload_(at);
 }
 
-Transition RuleListPage::handle(const UiEvent& ev) {
+Transition RuleListPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(RuleListPage);
     if (ev.buttons.intersects({UiEvent::Left | UiEvent::Back | UiEvent::Menu}))
         return Transition::pop();
@@ -119,7 +124,7 @@ Transition RuleListPage::handle(const UiEvent& ev) {
     }
 
     stale_ = true;
-    set_selection(kNewRow);
+    set_selection(kNewRow, at);
     return Transition::push(PageId::AdvancedMapEdit, PageArg{spec_.device, *slot});
 }
 
@@ -139,15 +144,15 @@ std::string RuleListPage::text_at_(RowIndex line) const {
     return text += '\x16';
 }
 
-bool RuleListPage::walk(PageWalk& out) const {
+bool RuleListPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(RuleListPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
-    for (const RowIndex at : rows(kFullOsdRows)) {
-        const proto::OsdRow row = osd_row_at(at.before());
-        const RowIndex line = first_line_ + at.before();
+    for (const RowIndex index : rows(kFullOsdRows)) {
+        const proto::OsdRow row = osd_row_at(index.before());
+        const RowIndex line = first_line_ + index.before();
         std::optional<Glyph> side;
-        if (at == RowIndex{} && first_line_ != RowIndex{})
+        if (index == RowIndex{} && first_line_ != RowIndex{})
             side = Glyph::ArrowUp;
         if (row == last_osd_row(kFullOsdRows))
             side = Glyph::ArrowDown;

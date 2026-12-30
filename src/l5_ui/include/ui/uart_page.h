@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -52,34 +53,33 @@ public:
         return PageId::Uart;
     }
 
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    std::optional<Transition> on_answer(const PopupAnswer& answer, PageCall& at) override;
 
-    MenuMask mask() const override;
-    void set_selection(RowIndex i) override;
+    MenuMask mask(const PageView& at) const override;
+    void set_selection(RowIndex i, PageCall& at) override;
     RowIndex selection() const override;
 
-    void on_facts(const SystemFacts&, const SessionFacts&) override;
+    void on_facts(PageCall& at) override;
 
-    Transition on_picked(const BrowserEntry& e, std::string_view path) override;
-    Transition on_cancel() override;
+    Transition on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) override;
+    Transition on_cancel(PageCall& at) override;
 
     infra::Tally refusals() const noexcept override;
 
 private:
-    [[nodiscard]] bool shown_(Item item) const noexcept;
-    [[nodiscard]] std::string text_(Item item) const;
-    [[nodiscard]] Transition act_(Item item, CycleDir dir, bool select);
-    [[nodiscard]] Transition open_soundfonts_();
-    [[nodiscard]] Transition save_();
-    void route_(app::MidiLinkMode to);
+    [[nodiscard]] bool shown_(Item item, const PageView& at) const noexcept;
+    [[nodiscard]] std::string text_(Item item, const PageView& at) const;
+    [[nodiscard]] Transition act_(Item item, CycleDir dir, bool select, PageCall& at);
+    [[nodiscard]] Transition open_soundfonts_(PageCall& at);
+    [[nodiscard]] Transition save_(PageCall& at);
+    void route_(app::MidiLinkMode to, PageCall& at);
 
     SerialDesk desk_{};
-    infra::OptRef<BrowserLaunch> browser_{};
-    infra::OptRef<app::recents::UiWriteLane> writes_{};
-    infra::OptRef<app::Mt32UsbDesk> mt32_{};
     Item sel_ = Item::Connection;
+    AskId browsing_{};
 };
 
 }

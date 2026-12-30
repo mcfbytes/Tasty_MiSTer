@@ -6,6 +6,7 @@
 
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "infra/wrapping.h"
 
 namespace mister::infra::xthread {
 
@@ -32,7 +33,10 @@ public:
     ~Counter() = default;
 
     void add(std::uint32_t by = 1) noexcept {
-        v_.store(v_.load(std::memory_order_relaxed) + by, std::memory_order_relaxed);
+        v_.store(
+            infra::wrapping_add(v_.load(std::memory_order_relaxed), by),
+            std::memory_order_relaxed
+        );
     }
 
     void set(std::uint32_t n) noexcept { v_.store(n, std::memory_order_relaxed); }

@@ -291,30 +291,19 @@ app::hd::PageDescription::RowKind system_row_kind(std::optional<SystemItem> item
 
 }
 
-void SystemPage::on_enter(PageContext& ctx) {
+void SystemPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    ctx_ = infra::OptRef<PageContext>{ctx};
-    route_ = ctx.route;
-    ui_requests_ = ctx.ui_requests;
-    scripts_.bind(ctx);
-    cores_.bind(ctx);
-    storage_.bind(ctx);
-    docs_.bind(ctx);
-    reset_.bind(ctx);
     core_.reset();
-    if (const std::optional<app::SessionIdentity> id = ctx.identity.copy()) {
+    if (const std::optional<app::SessionIdentity> id = at.ctx.identity.copy()) {
         core_ = CoreFacts{
             .name = id->core,
             .acts = app::declared_settings_acts(id->conf_name.view())
         };
     }
-    filters_ = ctx.filters;
-    audio_rows_.bind(ctx);
-    serial_.bind(ctx);
-    first_line_ = viewport_();
+    first_line_ = viewport_(at.view());
 }
 
-bool SystemPage::shown_(SystemItem it) const noexcept {
+bool SystemPage::shown_(SystemItem it, const PageView& at) const noexcept {
     switch (it) {
         case SystemItem::About:
             return session_.core_loaded && session_.tree == OsdTree::Classic;
@@ -324,22 +313,22 @@ bool SystemPage::shown_(SystemItem it) const noexcept {
         case SystemItem::ResetSettings:
             return session_.core_loaded && core_ && core_->acts != app::SettingsActs::Neither;
         case SystemItem::LockOsd:
-            return session_.core_loaded && ctx_ && ctx_->menu_lock.locks_only_by_hand();
+            return session_.core_loaded && at.menu.lock.locks_only_by_hand();
         case SystemItem::RemapKeyboard:
             return !session_.core_loaded;
         case SystemItem::ButtonRemap:
             return session_.core_loaded;
         case SystemItem::ResetPlayers:
-            return session_.core_loaded && ctx_ && ctx_->controllers;
+            return session_.core_loaded && at.ctx.controllers;
         case SystemItem::UseHd:
             return session_.shows_hd_switch();
         case SystemItem::Uart:
-            return session_.core_loaded && serial_.view();
+            return session_.core_loaded && serial_.view(at);
         case SystemItem::VideoProc:
-            return session_.core_loaded && filters_ && filters_->available();
+            return session_.core_loaded && at.ctx.filters && at.ctx.filters->available();
         case SystemItem::AudioEnable:
         case SystemItem::AudioFile:
-            return session_.core_loaded && audio_rows_.shown();
+            return session_.core_loaded && audio_rows_.shown(at);
         case SystemItem::Core:
         case SystemItem::SwitchStorage:
         case SystemItem::DefineJoystick:
@@ -355,24 +344,24 @@ bool SystemPage::shown_(SystemItem it) const noexcept {
     return false;
 }
 
-MenuMask SystemPage::mask() const {
+MenuMask SystemPage::mask(const PageView& at) const {
     TASTY_SEAT_BODY(SystemPage);
     MenuMask m = dense_mask(kSystemItemCount);
     for (const SystemRowFact& r : kSystemRows)
-        if (!shown_(r.item))
+        if (!shown_(r.item, at))
             m = m.without(system_row_of(r.item));
     return m;
 }
 
-RowIndex SystemPage::line_at_(proto::OsdRow base) const noexcept {
+RowIndex SystemPage::line_at_(proto::OsdRow base, const PageView& at) const noexcept {
     RowIndex line = row_index_of(base);
     for (const SystemRowFact& r : kSystemRows)
         if (r.line <= base)
-            line = moved_by(r, shown_(r.item), line);
+            line = moved_by(r, shown_(r.item, at), line);
     return line;
 }
 
-RowIndex SystemPage::line_of_(SystemItem it) const noexcept {
+RowIndex SystemPage::line_of_(SystemItem it, const PageView& at) const noexcept {
     const SystemRowFact* const fact = find_system_row(it);
     if (fact == nullptr)
         return RowIndex{};
@@ -380,7 +369,7 @@ RowIndex SystemPage::line_of_(SystemItem it) const noexcept {
     for (const SystemRowFact& r : kSystemRows) {
         if (r.item == it)
             break;
-        line = moved_by(r, shown_(r.item), line);
+        line = moved_by(r, shown_(r.item, at), line);
     }
     return line;
 }
@@ -394,22 +383,22 @@ std::string SystemPage::define_row_() const {
     return row;
 }
 
-std::string SystemPage::uart_row_() const {
+std::string SystemPage::uart_row_(const PageView& at) const {
     constexpr std::size_t kArrowAt = 27;
-    std::string row = std::string{" UART mode ("}.append(uart_mode_name(serial_.live().mode));
+    std::string row = std::string{" UART mode ("}.append(uart_mode_name(serial_.live(at).mode));
     row.push_back(')');
     row.resize(kArrowAt, ' ');
     row.push_back(glyph_char(Glyph::SubmenuArrow));
     return row;
 }
 
-RowIndex SystemPage::viewport_() const noexcept {
-    const RowIndex last_first = line_of_(SystemItem::Exit) + kOneRow - kFullOsdRows;
+RowIndex SystemPage::viewport_(const PageView& at) const noexcept {
+    const RowIndex last_first = line_of_(SystemItem::Exit, at) + kOneRow - kFullOsdRows;
     RowIndex first = first_line_ < last_first ? first_line_ : last_first;
     const std::optional<SystemItem> it = system_item_of(sel_);
-    if (!it || !shown_(*it))
+    if (!it || !shown_(*it, at))
         return first;
-    const RowIndex line = line_of_(*it);
+    const RowIndex line = line_of_(*it, at);
     if (line < first)
         return line;
     if (line >= first + kFullOsdRows)
@@ -470,17 +459,17 @@ static_assert(rows_partition_the_classic_page(), "the item rows and text rows ti
 }
 
 template <class Visit>
-void SystemPage::for_each_row(Visit&& visit) const {
+void SystemPage::for_each_row(Visit&& visit, const PageView& at) const {
     std::array<char, kClassicRowCap> s{};
 
     const auto draw_item = [&](SystemItem it, std::string_view text, bool stippled) {
-        visit(line_of_(it), it, text, stippled);
+        visit(line_of_(it, at), it, text, stippled);
     };
     const auto draw_label = [&](SystemItem it) {
         draw_item(it, system_row_label(it), false);
     };
     draw_label(SystemItem::Core);
-    if (shown_(SystemItem::LockOsd))
+    if (shown_(SystemItem::LockOsd, at))
         draw_label(SystemItem::LockOsd);
 
     if (!facts_.os_version.empty()) {
@@ -494,8 +483,13 @@ void SystemPage::for_each_row(Visit&& visit) const {
     } else {
         std::snprintf(s.data(), s.size(), "       MiSTer v%s", facts_.version.c_str());
     }
-    visit(line_at_(kLineVersion), std::nullopt, std::string_view{s.data()}, false);
-    visit(line_at_(kLineKernel), std::nullopt, std::string_view{kernel_row(facts_.kernel)}, false);
+    visit(line_at_(kLineVersion, at), std::nullopt, std::string_view{s.data()}, false);
+    visit(
+        line_at_(kLineKernel, at),
+        std::nullopt,
+        std::string_view{kernel_row(facts_.kernel)},
+        false
+    );
 
     std::string_view storage = "      Storage: SD card";
     if (facts_.storage_usb) {
@@ -503,43 +497,43 @@ void SystemPage::for_each_row(Visit&& visit) const {
     } else if (facts_.storage_sd_fallback) {
         storage = " No USB found, using SD card";
     }
-    const std::string_view switch_to = storage_.target(facts_) == app::StorageDevice::Usb
+    const std::string_view switch_to = storage_.target(facts_, at) == app::StorageDevice::Usb
         ? "        Switch to USB"
         : "      Switch to SD card";
-    visit(line_at_(kLineStorage), std::nullopt, storage, false);
+    visit(line_at_(kLineStorage, at), std::nullopt, storage, false);
 
     const std::string space = "   Available space: "
         + format_free_space(facts_.avail, FreeSpaceStyle::Classic);
-    visit(line_at_(kLineSpace), std::nullopt, space, false);
-    draw_item(SystemItem::SwitchStorage, switch_to, storage_.blocked(facts_));
+    visit(line_at_(kLineSpace, at), std::nullopt, space, false);
+    draw_item(SystemItem::SwitchStorage, switch_to, storage_.blocked(facts_, at));
 
-    visit(line_at_(kLineGapMid), std::nullopt, std::string_view{}, false);
+    visit(line_at_(kLineGapMid, at), std::nullopt, std::string_view{}, false);
 
-    if (shown_(SystemItem::RemapKeyboard))
+    if (shown_(SystemItem::RemapKeyboard, at))
         draw_label(SystemItem::RemapKeyboard);
     draw_item(SystemItem::DefineJoystick, define_row_(), false);
-    if (shown_(SystemItem::ButtonRemap))
+    if (shown_(SystemItem::ButtonRemap, at))
         draw_label(SystemItem::ButtonRemap);
-    if (shown_(SystemItem::ResetPlayers))
+    if (shown_(SystemItem::ResetPlayers, at))
         draw_label(SystemItem::ResetPlayers);
-    if (shown_(SystemItem::Uart))
-        draw_item(SystemItem::Uart, uart_row_(), false);
+    if (shown_(SystemItem::Uart, at))
+        draw_item(SystemItem::Uart, uart_row_(at), false);
 
-    if (shown_(SystemItem::VideoProc))
+    if (shown_(SystemItem::VideoProc, at))
         draw_label(SystemItem::VideoProc);
     for (const SystemItem it : {SystemItem::AudioEnable, SystemItem::AudioFile}) {
-        if (!shown_(it))
+        if (!shown_(it, at))
             continue;
         const AudioFilterRows::Row a = *audio_row(it);
-        const std::string text = audio_rows_.classic_text(a);
-        draw_item(it, text, audio_rows_.stippled(a));
+        const std::string text = audio_rows_.classic_text(a, at);
+        draw_item(it, text, audio_rows_.stippled(a, at));
     }
     draw_label(SystemItem::Scripts);
     draw_label(SystemItem::Help);
-    if (shown_(SystemItem::About))
+    if (shown_(SystemItem::About, at))
         draw_label(SystemItem::About);
 
-    if (shown_(SystemItem::ResetSettings)) {
+    if (shown_(SystemItem::ResetSettings, at)) {
         draw_item(
             SystemItem::ResetSettings,
             system_row_label(SystemItem::ResetSettings),
@@ -549,8 +543,8 @@ void SystemPage::for_each_row(Visit&& visit) const {
 
     draw_item(
         SystemItem::SaveSettings,
-        shown_(SystemItem::SaveSettings) ? system_row_label(SystemItem::SaveSettings)
-                                         : std::string_view{},
+        shown_(SystemItem::SaveSettings, at) ? system_row_label(SystemItem::SaveSettings)
+                                             : std::string_view{},
         false
     );
 
@@ -567,30 +561,33 @@ void SystemPage::for_each_row(Visit&& visit) const {
     if (session_.shows_hd_switch()) {
         draw_label(SystemItem::UseHd);
     } else {
-        visit(line_of_(SystemItem::UseHd), std::nullopt, std::string_view{}, false);
+        visit(line_of_(SystemItem::UseHd, at), std::nullopt, std::string_view{}, false);
     }
     draw_label(SystemItem::Exit);
 }
 
-bool SystemPage::walk(PageWalk& out) const {
+bool SystemPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(SystemPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowLeft;
 
     RowCount total{};
     RowIndex selected{};
-    for_each_row([&](RowIndex, std::optional<SystemItem> item, std::string_view text, bool) {
-        if (text.empty())
-            return;
-        if (item.has_value() && item_selected(*item))
-            selected = row_after(total);
-        total += kOneRow;
-    });
+    for_each_row(
+        [&](RowIndex, std::optional<SystemItem> item, std::string_view text, bool) {
+            if (text.empty())
+                return;
+            if (item.has_value() && item_selected(*item))
+                selected = row_after(total);
+            total += kOneRow;
+        },
+        at
+    );
 
     const app::hd::HdWindow win = out.window(selected, total);
 
-    const RowIndex first = viewport_();
-    const RowIndex exit_line = line_of_(SystemItem::Exit);
+    const RowIndex first = viewport_(at);
+    const RowIndex exit_line = line_of_(SystemItem::Exit, at);
     const auto physical = [&](RowIndex line) -> std::optional<proto::OsdRow> {
         if (line < first || line - first >= kFullOsdRows)
             return std::nullopt;
@@ -621,13 +618,13 @@ bool SystemPage::walk(PageWalk& out) const {
     };
 
     const RowRange window = rows(win.start, win.len);
-    RowIndex at{};
+    RowIndex row_no{};
     for_each_row(
         [&](RowIndex line, std::optional<SystemItem> item, std::string_view text, bool stippled) {
             if (text.empty())
                 return;
-            const RowIndex index = at;
-            at += kOneRow;
+            const RowIndex index = row_no;
+            row_no += kOneRow;
             if (!window.contains(index))
                 return;
             PageRow r;
@@ -649,22 +646,23 @@ bool SystemPage::walk(PageWalk& out) const {
             if (const std::optional<AudioFilterRows::Row> a = item.has_value() ? audio_row(*item)
                                                                                : std::nullopt) {
                 (void)r.hd.label.assign(audio_rows_.hd_label(*a));
-                (void)r.hd.value.assign(audio_rows_.hd_value(*a));
+                (void)r.hd.value.assign(audio_rows_.hd_value(*a, at));
                 r.hd.steps = AudioFilterRows::hd_steps(*a);
             }
             r.hd.kind = system_row_kind(item);
             r.hd.enabled = !stippled;
             r.hd.selected = item.has_value() && item_selected(*item);
             (void)out.push(r);
-        }
+        },
+        at
     );
 
-    at = RowIndex{};
+    row_no = RowIndex{};
     for_each_row(
         [&](RowIndex line, std::optional<SystemItem> item, std::string_view text, bool stippled) {
             if (!text.empty()) {
-                const RowIndex index = at;
-                at += kOneRow;
+                const RowIndex index = row_no;
+                row_no += kOneRow;
                 if (window.contains(index))
                     return;
             }
@@ -675,22 +673,36 @@ bool SystemPage::walk(PageWalk& out) const {
             r.classic = classic(*row, line, item, text, stippled);
             r.has_hd = false;
             (void)out.push(r);
-        }
+        },
+        at
     );
     return true;
 }
 
-Transition SystemPage::handle(const UiEvent& ev) {
+std::optional<Transition> SystemPage::on_answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(SystemPage);
+    if (const std::optional<Transition> said = scripts_.answer(answer, at))
+        return said;
+    if (const std::optional<Transition> said = cores_.answer(answer, at))
+        return said;
+    if (const std::optional<Transition> said = docs_.answer(answer, at))
+        return said;
+    if (const std::optional<Transition> said = audio_rows_.answer(answer, at))
+        return said;
+    return reset_.answer(answer, at);
+}
+
+Transition SystemPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
 
     if (ev.buttons.intersects({UiEvent::Menu})) {
         if (session_.front_end && session_.tree == OsdTree::Classic)
-            return open_cores_(false);
+            return open_cores_(false, at);
         return Transition::close_all();
     }
 
     if (ev.buttons.intersects({UiEvent::Left})) {
-        (void)reboot_release(ev);
+        (void)reboot_release(ev, at);
 
         if (session_.front_end) {
             return session_.tree == OsdTree::Classic ? Transition::replace(PageId::Misc)
@@ -700,19 +712,21 @@ Transition SystemPage::handle(const UiEvent& ev) {
     }
 
     if (ev.buttons.intersects({UiEvent::Recent}) && item_selected(SystemItem::Core)) {
-        return open_cores_(true);
+        return open_cores_(true, at);
     }
 
     const std::optional<SystemItem> stepped = system_item_of(sel_);
-    if (ev.buttons.intersects({UiEvent::Plus | UiEvent::Minus}) && stepped && shown_(*stepped)) {
+    if (ev.buttons.intersects({UiEvent::Plus | UiEvent::Minus})
+        && stepped
+        && shown_(*stepped, at.view())) {
         if (const std::optional<AudioFilterRows::Row> a = audio_row(*stepped)) {
             const CycleDir dir = ev.buttons.intersects({UiEvent::Plus}) ? CycleDir::Next
                                                                         : CycleDir::Back;
-            audio_rows_.step(*a, dir, session_.tree);
+            audio_rows_.step(*a, dir, session_.tree, at);
         }
     }
     if (!ev.buttons.intersects({UiEvent::Select}))
-        return reboot_release(ev);
+        return reboot_release(ev, at);
 
     const auto item = system_item_of(sel_);
     if (!item) {
@@ -722,25 +736,25 @@ Transition SystemPage::handle(const UiEvent& ev) {
     switch (*item) {
         case SystemItem::Core:
 
-            return open_cores_(false);
+            return open_cores_(false, at);
         case SystemItem::Exit:
             return Transition::leave();
         case SystemItem::Scripts:
-            return open_scripts_();
+            return open_scripts_(at);
         case SystemItem::LockOsd:
-            return lock_osd_();
+            return lock_osd_(at);
         case SystemItem::ResetPlayers:
-            return reset_players_();
+            return reset_players_(at);
         case SystemItem::ResetSettings:
-            return reset_settings_();
+            return reset_settings_(at);
         case SystemItem::SaveSettings: {
 
-            if (!shown_(SystemItem::SaveSettings)) {
+            if (!shown_(SystemItem::SaveSettings, at.view())) {
                 refusals_.add();
                 return Transition{};
             }
 
-            if (!push_ask(ui_requests_, app::UiRequest::SaveConfig{})) {
+            if (!push_ask(at.ctx.ui_requests, app::UiRequest::SaveConfig{})) {
                 refusals_.add();
             } else {
                 published_.add();
@@ -750,51 +764,51 @@ Transition SystemPage::handle(const UiEvent& ev) {
         case SystemItem::Reboot: {
 
             const RebootHold::Step step = reboot_.hold({ev.repeat_depth});
-            if (step.ask_cold && ask_reboot_())
+            if (step.ask_cold && ask_reboot_(at))
                 reboot_.ask_landed();
             return Transition{};
         }
         case SystemItem::Autosave:
-            return toggle_autosave_();
+            return toggle_autosave_(at);
         case SystemItem::UseHd:
-            return use_hd_();
+            return use_hd_(at);
         case SystemItem::DefineJoystick:
 
             return Transition::push(PageId::JoyMap);
         case SystemItem::Uart:
 
-            if (shown_(SystemItem::Uart))
+            if (shown_(SystemItem::Uart, at.view()))
                 return Transition::push(PageId::Uart);
             refusals_.add();
             return Transition{};
         case SystemItem::About:
 
-            if (!shown_(*item))
+            if (!shown_(*item, at.view()))
                 break;
             return Transition::push(PageId::About);
         case SystemItem::VideoProc:
         case SystemItem::AudioEnable:
         case SystemItem::AudioFile:
-            return select_filter_row_(*item);
+            return select_filter_row_(*item, at);
         case SystemItem::SwitchStorage:
 
-            if (settings_sent_())
-                storage_.press(facts_);
+            if (settings_sent_(at))
+                storage_.press(facts_, at);
             else
                 refusals_.add();
             return Transition{};
         case SystemItem::RemapKeyboard:
 
-            if (!shown_(*item))
+            if (!shown_(*item, at.view()))
                 break;
             return Transition::push(PageId::KbdMap, PageArg{svc::KeyHash{}});
         case SystemItem::ButtonRemap:
 
-            if (!shown_(*item))
+            if (!shown_(*item, at.view()))
                 break;
             return Transition::push(PageId::ButtonRemap);
         case SystemItem::Help:
-            return docs_.open();
+            return docs_.open(at);
         case SystemItem::kCount:
 
             break;
@@ -822,25 +836,25 @@ bool RebootHold::release(RepeatDepth depth) noexcept {
     return true;
 }
 
-Transition SystemPage::select_filter_row_(SystemItem it) {
-    if (!shown_(it)) {
+Transition SystemPage::select_filter_row_(SystemItem it, PageCall& at) {
+    if (!shown_(it, at.view())) {
         refusals_.add();
         return Transition{};
     }
     if (const std::optional<AudioFilterRows::Row> a = audio_row(it))
-        return audio_rows_.select(*a);
+        return audio_rows_.select(*a, at);
     return Transition::push(PageId::VideoProc);
 }
 
-Transition SystemPage::reboot_release(const UiEvent& ev) {
+Transition SystemPage::reboot_release(const UiEvent& ev, PageCall& at) {
     if (!reboot_.release({ev.repeat_depth}))
         return Transition{};
-    if (!settings_sent_()) {
+    if (!settings_sent_(at)) {
         refusals_.add();
         return Transition{};
     }
     const app::CmdVerb::LoadCore menu{app::kFrontEndImage, app::CmdVerb::RbfOrMra::Rbf};
-    if (route_ && route_->on(menu)) {
+    if (at.ctx.route && at.ctx.route->on(menu)) {
         published_.add();
     } else {
         refusals_.add();
@@ -848,76 +862,78 @@ Transition SystemPage::reboot_release(const UiEvent& ev) {
     return Transition{};
 }
 
-Transition SystemPage::lock_osd_() {
+Transition SystemPage::lock_osd_(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!shown_(SystemItem::LockOsd)) {
+    if (!shown_(SystemItem::LockOsd, at.view())) {
         refusals_.add();
         return Transition{};
     }
-    ctx_->menu_lock.lock_now();
+    at.menu.lock.lock_now();
     return Transition::close_all();
 }
 
-Transition SystemPage::reset_players_() {
+Transition SystemPage::reset_players_(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!shown_(SystemItem::ResetPlayers)) {
+    if (!shown_(SystemItem::ResetPlayers, at.view())) {
         refusals_.add();
         return Transition{};
     }
-    ctx_->controllers->reset_players();
+    at.ctx.controllers->reset_players();
     published_.add();
     return Transition::close_all();
 }
 
-Transition SystemPage::reset_settings_() {
+Transition SystemPage::reset_settings_(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!shown_(SystemItem::ResetSettings) || core_->acts != app::SettingsActs::SaveAndReset) {
+    if (!shown_(SystemItem::ResetSettings, at.view())
+        || core_->acts != app::SettingsActs::SaveAndReset) {
         refusals_.add();
         return Transition{};
     }
-    return reset_.open(session_.conf_gen);
+    return reset_.open(session_.conf_gen, at);
 }
 
-Transition SystemPage::use_hd_() {
+Transition SystemPage::use_hd_(PageCall& at) {
     if (!session_.shows_hd_switch()) {
         refusals_.add();
         return Transition{};
     }
-    if (!write_setting_(svc::SettingId::OsdStyle, svc::SettingNumber::of_enum(app::OsdStyle::Hd)))
+    if (!write_setting_(
+            svc::SettingId::OsdStyle,
+            svc::SettingNumber::of_enum(app::OsdStyle::Hd),
+            at
+        ))
         refusals_.add();
-    if (style_)
-        style_->choose_hd();
+    at.menu.style.choose_hd();
     return Transition::close_all();
 }
 
-Transition SystemPage::toggle_autosave_() {
+Transition SystemPage::toggle_autosave_(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!write_setting_(svc::SettingId::Autosave, session_.autosave ? kOffValue : kOnValue))
+    if (!write_setting_(svc::SettingId::Autosave, session_.autosave ? kOffValue : kOnValue, at))
         refusals_.add();
     return Transition{};
 }
 
-bool SystemPage::write_setting_(svc::SettingId id, svc::SettingNumber value) {
+bool SystemPage::write_setting_(svc::SettingId id, svc::SettingNumber value, PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!ctx_)
-        return false;
-    SettingAccess access{ctx_->settings, ctx_->clock, infra::OptRef<ConfirmLaunch>{}};
-    if (!access.write(id, svc::SettingEdit::assign(svc::SettingValue::number(value))))
+    SettingAccess access{};
+    if (!access.write(id, svc::SettingEdit::assign(svc::SettingValue::number(value)), at))
         return false;
     published_.add();
     return true;
 }
 
-bool SystemPage::settings_sent_() {
-    return !ctx_ || !ctx_->settings || ctx_->settings->edits_sent_first();
+bool SystemPage::settings_sent_(PageCall& at) {
+    return !at.ctx.settings || at.ctx.settings->edits_sent_first();
 }
 
-bool SystemPage::ask_reboot_() {
-    if (!settings_sent_()) {
+bool SystemPage::ask_reboot_(PageCall& at) {
+    if (!settings_sent_(at)) {
         refusals_.add();
         return false;
     }
-    if (!push_ask(ui_requests_, app::UiRequest::Reboot{})) {
+    if (!push_ask(at.ctx.ui_requests, app::UiRequest::Reboot{})) {
         refusals_.add();
         return false;
     }
@@ -925,35 +941,26 @@ bool SystemPage::ask_reboot_() {
     return true;
 }
 
-Transition SystemPage::open_root_child(PageContext& ctx) {
+Transition SystemPage::open_root_child(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    return cores_.open(ctx, false);
+    return cores_.open(false, at);
 }
 
-Transition SystemPage::open_scripts_() {
+Transition SystemPage::open_scripts_(PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!ctx_) {
-        refusals_.add();
-        return Transition{};
-    }
-    return scripts_.open(*ctx_);
+    return scripts_.open(at);
 }
 
-Transition SystemPage::open_cores_(bool recents_first) {
+Transition SystemPage::open_cores_(bool recents_first, PageCall& at) {
     TASTY_SEAT_BODY(SystemPage);
-    if (!ctx_) {
-        refusals_.add();
-        return Transition{};
-    }
-    return cores_.open(*ctx_, recents_first);
+    return cores_.open(recents_first, at);
 }
 
 std::unique_ptr<SystemPage> make_system_page(
     const SystemFacts& facts,
-    const SessionFacts& session,
-    infra::OptRef<OsdStylePreference> style
+    const SessionFacts& session
 ) {
-    return std::make_unique<SystemPage>(facts, session, style);
+    return std::make_unique<SystemPage>(facts, session);
 }
 
 }

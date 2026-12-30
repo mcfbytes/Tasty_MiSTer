@@ -202,13 +202,11 @@ private:
 };
 
 consteval FioWordCount tightest_round_budget_words() {
-    return FioWordCount{hal::min_measured_timing(&hal::LinkTimingValues::round_budget_words)
-                            .value_or(SpiFioQueue::kUnbudgeted)};
+    return FioWordCount{hal::min_measured_round_budget_words().value_or(SpiFioQueue::kUnbudgeted)};
 }
 
 consteval std::uint32_t tightest_load_budget_words() {
-    return hal::min_measured_timing(&hal::LinkTimingValues::load_budget_words)
-        .value_or(SpiFioQueue::kUnbudgeted);
+    return hal::min_measured_load_budget_words().value_or(SpiFioQueue::kUnbudgeted);
 }
 
 consteval bool load_budget_fits_every_board() {

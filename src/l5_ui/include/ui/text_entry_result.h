@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <tuple>
 
 #include "infra/fixed_str.h"
@@ -80,5 +81,9 @@ struct TextEntryResult {
 static_assert(
     infra::MessageSum<TextEntryResult> && infra::alternatives_are_total<TextEntryResult>()
 );
+
+inline void scrub(TextEntryResult& result) noexcept {
+    explicit_bzero(&result, sizeof(result));
+}
 
 }

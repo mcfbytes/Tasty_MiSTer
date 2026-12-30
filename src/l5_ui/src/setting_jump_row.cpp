@@ -65,7 +65,7 @@ std::optional<RowKey> SettingJumpRow::key() const {
     return setting_row_key(id_);
 }
 
-app::hd::PageDescription::Row SettingJumpRow::describe(const RowCx& cx) const {
+app::hd::PageDescription::Row SettingJumpRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(SettingJumpRow);
     app::hd::PageDescription::Row row{};
     row.kind = app::hd::PageDescription::RowKind::Value;
@@ -81,7 +81,7 @@ app::hd::PageDescription::Row SettingJumpRow::describe(const RowCx& cx) const {
             row.value = path_;
         return row;
     }
-    const ISettingHost::Shown shown = cx.settings->shown(id_);
+    const ISettingHost::Shown shown = cx.settings->shown(id_, cx.at);
     row.marks = shown.marks;
     if (shows_ == Shows::Path) {
         row.value = path_;

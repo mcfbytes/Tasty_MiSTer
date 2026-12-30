@@ -8,7 +8,7 @@
 #include "app/prelude_composer.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/staged_frame.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "cores/share_root.h"
 #include "infra/message_sum.h"
 #include "proto/types.h"
@@ -48,7 +48,7 @@ void PicturePlaceDesk::keep() noexcept {
     keep_owed_ = true;
     ended_ = Ended::Kept;
 
-    if (const auto seen = reports_.take_if_changed(w_.wire.place_reports()))
+    if (const auto seen = reports_.take_if_changed(w_.reports))
         last_ = *seen;
 }
 
@@ -109,12 +109,12 @@ void PicturePlaceDesk::on_geometry_edge() noexcept {
     place_owed_ = true;
 }
 
-void PicturePlaceDesk::service() {
+void PicturePlaceDesk::service(VideoStager& wire, const PreludeComposer& composer) {
     TASTY_SEAT_BODY(PicturePlaceDesk);
     if (!available())
         return;
     take_report_();
-    place_();
+    place_(wire, composer);
 }
 
 void PicturePlaceDesk::abandon() {
@@ -127,7 +127,7 @@ void PicturePlaceDesk::abandon() {
 }
 
 void PicturePlaceDesk::take_report_() {
-    const auto report = reports_.take_if_changed(w_.wire.place_reports());
+    const auto report = reports_.take_if_changed(w_.reports);
     if (!report)
         return;
     if (std::exchange(keep_owed_, false))
@@ -153,12 +153,12 @@ void PicturePlaceDesk::save_(const svc::video::PlaceReport& report) {
     (void)w_.writes->arm(config_rel_, blob);
 }
 
-void PicturePlaceDesk::place_() {
+void PicturePlaceDesk::place_(VideoStager& wire, const PreludeComposer& composer) {
     if (!place_owed_ || adjusting_ || !last_ || !last_->measured())
         return;
-    if (!w_.composer.idle() || !w_.wire.may_stage())
+    if (!composer.idle() || !wire.may_stage())
         return;
-    const auto bound = w_.wire.bound_core();
+    const auto bound = wire.bound_core();
     if (!bound)
         return;
     read_table_();
@@ -168,7 +168,7 @@ void PicturePlaceDesk::place_() {
         t.op = svc::video::TableOp::PicturePlace;
         t.count = FrameWordCount::of_cut(words);
         std::ranges::copy(words, t.w.begin());
-        if (!w_.wire.stage(infra::make<StagedFrame>(t), bound->gen))
+        if (!wire.stage(infra::make<StagedFrame>(t), bound->gen))
             return;
     }
     placed_ = last_->status();

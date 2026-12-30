@@ -13,6 +13,8 @@ enum class DiskNotice : std::uint8_t {
     Reset,
 
     OsdShown,
+
+    Leaving,
     kCount,
 };
 

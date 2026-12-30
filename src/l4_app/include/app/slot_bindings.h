@@ -25,7 +25,6 @@
 #include "app/owed_mount.h"
 #include "app/owed_save_bind.h"
 #include "app/owed_save_load.h"
-#include "app/save_channel_roles.h"
 #include "app/save_extent_cell.h"
 #include "app/save_image_source.h"
 #include "app/save_load_cell.h"
@@ -46,28 +45,30 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
+#include "infra/xthread/wake_flag.h"
 #include "os/clock.h"
 #include "os/deadline.h"
 #include "proto/block_geometry.h"
 #include "proto/link/block_slots.h"
 #include "proto/link/disc_announce.h"
 #include "proto/link/download_session.h"
-#include "proto/fixed_block_roles.h"
 #include "proto/image_bracket.h"
+#include "proto/image_source.h"
 #include "proto/link_op.h"
-#include "proto/no_block_roles.h"
+#include "proto/slot_attributes.h"
 #include "proto/link/spi_frame.h"
 #include "proto/link/wire.h"
 #include "proto/storage_channel.h"
 #include "proto/types.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_park.h"
 #include "svc/file_slot_backend.h"
 #include "svc/storage_lifecycle.h"
 #include "svc/types.h"
 #include "svc/vfs.h"
 
-namespace mister::hal {
-class DiskLamp;
+namespace mister::proto::link {
+class SpiBlockDecoder;
 }
 
 namespace mister::app {
@@ -100,11 +101,11 @@ public:
         infra::OptRef<const svc::Vfs> vfs{};
         svc::IStorageLifecycle& storage_life;
         svc::IStorageBackend& disc_backend;
-        svc::disc::ChdPrefetch& prefetch;
+        svc::disc::PrefetchParkAsker& prefetch;
 
         infra::OptRef<proto::IStorageChannel> storage_channel{};
 
-        infra::OptRef<hal::DiskLamp> lamp{};
+        infra::OptRef<xthread::WakeFlag> disk_activity{};
 
         MountStatusCell& mount_status_cell;
         SaveExtentCell& save_extent_cell;
@@ -174,6 +175,10 @@ public:
         SessionTally& tally
     );
 
+    [[nodiscard]] CoreBlockRoles block_roles(infra::OptRef<cores::Core> core) noexcept;
+
+    void install_completions(infra::OptRef<cores::Core> core) noexcept;
+
     void settle(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
 
     void settle_slot_mount(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
@@ -192,21 +197,37 @@ public:
         proto::LinkOp::SlotBind kind,
         proto::FileSize size,
         proto::PathId path_id,
-        proto::IBlockRoles& roles
+        infra::OptRef<cores::Core> core
     );
 
 private:
+    friend struct SlotBindingsTestAccess;
+
     static constexpr std::chrono::milliseconds kQuiesceBudget{250};
 
     static constexpr unsigned kOffSlot = SaveImageSource::kSlots;
+
+    [[nodiscard]] OwedSaveBind& owed_of_(proto::SlotIndex slot) noexcept;
 
     enum class SaveBind : std::uint8_t { Ready, Waiting, Declined };
 
     [[nodiscard]] const os::IClock& clock() const noexcept { return clock_; }
 
+    [[nodiscard]] infra::OptRef<proto::IImageSource> session_source_() noexcept;
+
+    [[nodiscard]] infra::OptRef<proto::IImageSource> descriptor_of_(
+        proto::SlotIndex slot,
+        infra::OptRef<cores::Core> core
+    ) noexcept;
+    [[nodiscard]] proto::SlotAttributes attributes_of_(
+        proto::SlotIndex slot,
+        infra::OptRef<cores::Core> core
+    ) noexcept;
     void unmount_save_channel(hal::ISpiTransport& link);
 
     void release_channel_slots_(proto::BlockSlotMask mask, proto::BlockSlotMask kept) noexcept;
+
+    void release_channel_slot_(proto::SlotIndex si) noexcept;
 
     void begin_detach_(proto::SlotIndex slot) noexcept;
     void release_save_slots_() noexcept;
@@ -224,14 +245,14 @@ private:
         proto::LinkOp::SlotBind kind,
         proto::FileSize size,
         proto::PathId path_id,
-        proto::IBlockRoles& roles
+        proto::SlotAttributes attr
     );
 
     [[nodiscard]] Ex<void> announce_disc_(
         hal::ISpiTransport& link,
         proto::SlotIndex slot,
         proto::FileSize size,
-        proto::IBlockRoles& roles
+        proto::SlotAttributes attr
     );
 
     [[nodiscard]] cores::MountStatus mount_body_(infra::OptRef<cores::Core> core) noexcept;
@@ -260,7 +281,6 @@ private:
     );
 
     [[nodiscard]] ILinkEncoder::Outcome owed_save_bind_(
-        OwedSaveBind& owed,
         bool attach,
         proto::SlotIndex slot,
         proto::ActKey act,
@@ -271,12 +291,13 @@ private:
     ) noexcept;
 
     void settle_save_binds_() noexcept;
+
+    void tell_save_refusals_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
     void settle_save_load_() noexcept;
     void settle_stage_mount_(infra::OptRef<cores::Core> core, const MountCtx& mx) noexcept;
+
     [[nodiscard]] cores::MountState present_mount_(
         infra::OptRef<cores::Core> core,
-        proto::SlotIndex slot,
-        std::string_view path,
         const MountCtx& mx
     ) noexcept;
 
@@ -305,7 +326,7 @@ private:
     svc::IStorageLifecycle& storage_life_;
     svc::IStorageBackend& disc_backend_;
     svc::SaveSlotBackends& save_backends_;
-    svc::disc::ChdPrefetch& prefetch_;
+    svc::disc::PrefetchParkAsker& prefetch_;
     MountStatusCell& mount_status_cell_;
     SaveExtentCell& save_extent_cell_;
 
@@ -327,6 +348,7 @@ private:
     proto::BlockSlotMask channel_slots_{};
 
     proto::BlockSlotMask channel_borrows_{};
+    infra::Tally told_open_failures_{};
     Tally tally_{};
     svc::Generation save_bracket_gen_{};
 };

@@ -10,6 +10,7 @@
 #include "proto/block_geometry.h"
 #include "proto/link/block_slots.h"
 #include "proto/link_frame.h"
+#include "proto/slot_attributes.h"
 #include "proto/types.h"
 #include "proto/uio_opcodes.h"
 
@@ -63,9 +64,9 @@ struct DiscAnnounce {
         ILinkFrame& frame,
         SlotIndex slot,
         FileSize size_bytes,
-        IBlockRoles& roles
+        SlotAttributes attr
     ) const {
-        if (auto r = slots.install_disc(slot, size_bytes, roles); !r)
+        if (auto r = slots.install_disc(slot, size_bytes, attr); !r)
             return r;
         auto r = two_word_form(frame, slot, size_bytes);
         if (!r && r.error().code == Errc::negotiation && slot > kLastAnnounceableSlot) {

@@ -40,7 +40,8 @@ void SpiIdentifyDecoder::service(Wire& wire) noexcept {
             .bind_gen = gen_,
             .width = session_.capabilities().width,
             .lw = session_.capabilities().lw,
-            .ocram = session_.capabilities().ocram
+            .ocram = session_.capabilities().ocram,
+            .board_digital = session_.capabilities().board_digital
         }
     );
 }

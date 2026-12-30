@@ -20,17 +20,11 @@ constexpr std::string_view
 
 }
 
-NetworkPlan::NetworkPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, named_rows<Slot>()),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm) {
+NetworkPlan::NetworkPlan(const HdPlanInputs&)
+    : ConnectSlotPlan(named_rows<Slot>()),
+      privacy_(std::make_unique<SettingRow>(svc::SettingId::HdStreamPrivacy)) {
     TASTY_SEAT_BODY(NetworkPlan);
-    const RowSpan<const std::reference_wrapper<IRow>> slots{ConnectSlotPlan::rows()};
-    const RowCount head = slots.size() - pinned();
-    for (const RowIndex i : ui::rows(head))
-        refs_.push_back(slots[i]);
-    refs_.emplace_back(privacy_);
-    for (const RowIndex i : ui::rows(row_after(head), pinned()))
-        refs_.push_back(slots[i]);
+    insert_settings(SlotId::of(Slot::Advanced), kOneRow);
 }
 
 PageId NetworkPlan::id() const {
@@ -43,14 +37,19 @@ std::string_view NetworkPlan::title() const {
     return "Network";
 }
 
-std::span<const std::reference_wrapper<IRow>> NetworkPlan::rows() const {
+infra::OptRef<IRow> NetworkPlan::setting_row_(RowIndex) const {
     TASTY_SEAT_BODY(NetworkPlan);
-    return refs_;
+    return infra::OptRef<IRow>{*privacy_};
 }
 
-RowCx NetworkPlan::row_cx() const {
+RowView NetworkPlan::setting_view_(const PageView& at) const {
     TASTY_SEAT_BODY(NetworkPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
+    return RowView{.at = at, .settings = infra::OptRef<const ISettingHost>{host_}};
+}
+
+RowCx NetworkPlan::setting_cx_(PageCall& at) {
+    TASTY_SEAT_BODY(NetworkPlan);
+    return RowCx{.at = at, .settings = infra::OptRef<ISettingHost>{host_}};
 }
 
 RowCount NetworkPlan::pinned() const noexcept {
@@ -58,17 +57,18 @@ RowCount NetworkPlan::pinned() const noexcept {
     return kOneRow;
 }
 
-Footnote NetworkPlan::footnote(const IRow& focused) const {
+Footnote NetworkPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(NetworkPlan);
-    Footnote note = access_.footnote(focused);
-    if (focused.key() == setting_row_key(svc::SettingId::HdStreamPrivacy))
+    const std::optional<RowKey> key = row_key(i);
+    Footnote note = host_.access_.footnote(key, at);
+    if (key == setting_row_key(svc::SettingId::HdStreamPrivacy))
         (void)note.help.assign(kPrivacyHelp);
     return note;
 }
 
 infra::Tally NetworkPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(NetworkPlan);
-    return refusals_.sum(access_.refusals()).sum(ConnectSlotPlan::refusals());
+    return host_.refusals_.sum(host_.access_.refusals()).sum(ConnectSlotPlan::refusals());
 }
 
 ConnectDemand NetworkPlan::connect_demand() const {
@@ -76,30 +76,30 @@ ConnectDemand NetworkPlan::connect_demand() const {
     return ConnectDemand::wifi_page();
 }
 
-bool NetworkPlan::slot_shown(SlotId slot) const {
+bool NetworkPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(NetworkPlan);
     if (!slot.is(Slot::Saved))
         return true;
-    return views().saved && views().saved->rows[0].has_value();
+    return views(at).saved && views(at).saved->rows[0].has_value();
 }
 
-app::hd::PageDescription::Row NetworkPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row NetworkPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(NetworkPlan);
     switch (slot.named<Slot>()) {
         case Slot::Connection: {
             app::hd::PageDescription::Row row = connect_row(
                 RowKind::Value,
                 "Connection",
-                lan_cell(views().net).view()
+                lan_cell(views(at).net).view()
             );
-            row.value_icon = net_icon(views());
+            row.value_icon = net_icon(views(at));
             return row;
         }
         case Slot::Wifi:
             return connect_row(
                 RowKind::Value,
                 "Wi-Fi",
-                wifi_cell(views().wifi, privacy_mask_of(ctx_)).view()
+                wifi_cell(views(at).wifi, privacy_mask_of(at.ctx)).view()
             );
         case Slot::Saved:
             return connect_row(RowKind::Submenu, "Saved networks");
@@ -117,14 +117,15 @@ app::hd::PageDescription::Row NetworkPlan::slot_describe(SlotId slot) const {
     return connect_row(RowKind::Submenu, "Advanced");
 }
 
-Transition NetworkPlan::slot_select(SlotId slot) {
+Transition NetworkPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(NetworkPlan);
     switch (slot.named<Slot>()) {
         case Slot::Connection:
         case Slot::NetStatus:
             return Transition::push(PageId::HdStatusPane, PageArg{StatusPane::NetworkStatus});
         case Slot::Wifi:
-            if (!views().wifi || views().wifi->presence == svc::connect::WifiPresence::NoAdapter) {
+            if (!views(at.view()).wifi
+                || views(at.view()).wifi->presence == svc::connect::WifiPresence::NoAdapter) {
                 return Transition{};
             }
             return Transition::push(PageId::WifiNetworks);
@@ -139,29 +140,36 @@ Transition NetworkPlan::slot_select(SlotId slot) {
     return Transition::push(PageId::WifiAdvanced);
 }
 
-ISettingHost::Shown NetworkPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(NetworkPlan);
-    return access_.shown(id);
+ISettingHost::Shown NetworkPlan::SettingsHost::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(SettingsHost);
+    return access_.shown(id, at);
 }
 
-void NetworkPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(NetworkPlan);
-    access_.step(id, dir);
+void NetworkPlan::SettingsHost::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(SettingsHost);
+    access_.step(id, dir, at);
 }
 
-Transition NetworkPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(NetworkPlan);
-    return access_.open(id);
+Transition NetworkPlan::SettingsHost::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(SettingsHost);
+    return access_.open(id, at);
 }
 
-void NetworkPlan::refuse() {
-    TASTY_SEAT_BODY(NetworkPlan);
+void NetworkPlan::SettingsHost::refuse() {
+    TASTY_SEAT_BODY(SettingsHost);
     refusals_.add();
 }
 
-void NetworkPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+void NetworkPlan::SettingsHost::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(SettingsHost);
+    (void)access_.write(id, edit, at);
+}
+
+std::optional<Transition> NetworkPlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(NetworkPlan);
-    (void)access_.write(id, edit);
+    if (const std::optional<Transition> said = ConnectSlotPlan::answer(answer, at))
+        return said;
+    return host_.access_.answer(answer, at);
 }
 
 }

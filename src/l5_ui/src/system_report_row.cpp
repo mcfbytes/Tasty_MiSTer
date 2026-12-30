@@ -33,7 +33,7 @@ std::string stem_of(std::string_view rel) {
 
 }
 
-std::string SystemReportRow::value_() const {
+std::string SystemReportRow::value_(const PageView& at) const {
     TASTY_SEAT_BODY(SystemReportRow);
     switch (state_) {
         case State::Idle:
@@ -43,35 +43,35 @@ std::string SystemReportRow::value_() const {
         case State::Saving:
             break;
     }
-    if (!ctx_.writes)
+    if (!at.ctx.writes)
         return std::string{kRefused};
-    if (ctx_.writes->pending(rel_))
+    if (at.ctx.writes->pending(rel_))
         return std::string{kSaving};
-    if (ctx_.writes->failures() != armed_failures_)
+    if (at.ctx.writes->failures() != armed_failures_)
         return std::string{kRefused};
     return saved_;
 }
 
-app::hd::PageDescription::Row SystemReportRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row SystemReportRow::describe(const RowView& cx) const {
     TASTY_SEAT_BODY(SystemReportRow);
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Action;
     r.label = label_;
-    r.enabled = ctx_.writes.has_value();
-    (void)r.value.assign(value_());
+    r.enabled = cx.at.ctx.writes.has_value();
+    (void)r.value.assign(value_(cx.at));
     return r;
 }
 
-Transition SystemReportRow::select(const RowCx&) {
+Transition SystemReportRow::select(const RowCx& cx) {
     TASTY_SEAT_BODY(SystemReportRow);
-    if (!ctx_.writes)
+    if (!cx.at.ctx.writes)
         return Transition{};
-    if (state_ == State::Saving && ctx_.writes->pending(rel_))
+    if (state_ == State::Saving && cx.at.ctx.writes->pending(rel_))
         return Transition{};
-    const std::string text = SystemReport::compose(ctx_);
-    rel_ = SystemReport::file_rel(ctx_);
-    armed_failures_ = ctx_.writes->failures();
-    const bool armed = ctx_.writes->arm(rel_, std::as_bytes(std::span{text})).has_value();
+    const std::string text = SystemReport::compose(cx.at.ctx);
+    rel_ = SystemReport::file_rel(cx.at.ctx);
+    armed_failures_ = cx.at.ctx.writes->failures();
+    const bool armed = cx.at.ctx.writes->arm(rel_, std::as_bytes(std::span{text})).has_value();
     state_ = armed ? State::Saving : State::Refused;
     saved_ = std::string{kSavedWord}.append(stem_of(rel_));
     return Transition{};

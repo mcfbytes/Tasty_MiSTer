@@ -28,6 +28,16 @@ struct Toc {
         lead_out.start = end;
         lead_out.end = end;
     }
+
+    [[nodiscard]] constexpr Lba stored_place(Lba lba) const noexcept {
+        BlockCount unstored{};
+        for (TrackIndex i{}; last.contains(i); i = i + TrackCount{1}) {
+            const Track& t = tracks[i];
+            if (t.start <= lba)
+                unstored += t.pregap - t.pregap_in_file;
+        }
+        return lba - unstored;
+    }
 };
 
 }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
-
 #include "app/output_geometry.h"
 #include "hal/fb_scanout.h"
 #include "hal/scanout_ask.h"
@@ -43,7 +41,6 @@ private:
     hal::ScanoutAskCell& asks_;
     const IOutputGeometry& output_;
     xthread::WakeFlag& main_wake_;
-    std::array<hal::FbLayout, 1> layouts_;
     hal::FbScanoutCaps caps_;
 };
 

@@ -199,6 +199,7 @@ inline constexpr auto kLinkOpFacts = std::to_array<LinkOpFacts>({
      RoundClass::Lifecycle},
     {proto::LinkOp::Kind::ResetCheats, OpTarget::Session, Window::Framed, {}},
     {proto::LinkOp::Kind::SetBoardLeds, OpTarget::Wire, Window::Framed, {}},
+    {proto::LinkOp::Kind::ReadOsdMask, OpTarget::Session, Window::None, {}},
 });
 static_assert(
     infra::rows_are_ordinal(kLinkOpFacts),

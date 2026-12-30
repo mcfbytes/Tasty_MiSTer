@@ -8,26 +8,12 @@
 #include "app/pcm/mailbox_relay.h"
 #include "app/pcm/pcm_ring_feeder.h"
 #include "infra/prelude.h"
-#include "svc/io_coworker.h"
+#include "io_lanes.h"
 #include "wires.h"
 
 namespace mister::fw {
 
 using namespace mister;
-
-template <class Lane>
-bool DiscIoBlock::rides_io_(
-    svc::IoMain& io,
-    Lane& lane,
-    const char* what,
-    OpenVerdict& verdict
-) noexcept {
-    const Ex<void> added = io.add_coworker(lane, svc::lane_class_of<Lane>);
-    if (added)
-        return true;
-    verdict.refuse(what, added.error());
-    return false;
-}
 
 DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
     : wires_(w.wires),
@@ -38,7 +24,9 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
           svc::make_save_slot_backends(w.plat.vfs, save_stage_keeper_, wires_.mount_refusal_cell_)
       },
       save_relay_{w.io_wake, std::make_unique<app::FlatSaveServant>(save_stage_keeper_)},
-      disc_store_{w.plat.vfs, w.geometry, w.counters, wires_.prefetch_},
+      chd_prefetch_{wires_.prefetch_},
+      prefetch_park_{wires_.prefetch_},
+      disc_store_{w.plat.vfs, w.geometry, w.counters, infra::OptRef{chd_prefetch_}},
       discs_(
           w.io_wake,
           {.geometry = w.geometry,
@@ -52,9 +40,7 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .route = w.sector_route,
               .lease = w.sector_lease,
               .geometry = w.geometry,
-              .discs = discs_,
-              .doorbells = w.io_doorbells,
-              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{wires_.storage_}
+              .doorbells = w.io_doorbells
           }
       ),
       ocram_events_(
@@ -71,9 +57,7 @@ DiscIoBlock::DiscIoBlock(const DiscIoWiring& w, OpenVerdict& verdict) noexcept
               .route = w.sector_route,
               .lease = w.sector_lease,
               .geometry = w.geometry,
-              .discs = discs_,
               .doorbells = w.io_doorbells,
-              .saves = infra::OptRef<const svc::ISaveFilesOnIo>{wires_.storage_},
               .events = infra::OptRef<app::OcramEventRelay>{ocram_events_}
           }
       ),
@@ -111,6 +95,7 @@ DiscIoBlock::Parts DiscIoBlock::parts() noexcept {
         .remount = wires_.remount_cell_,
         .mount_reads = wires_.mount_reads_cell_,
         .mount_refusals = wires_.mount_refusal_cell_,
+        .save_keeper = save_stage_keeper_,
         .io_pass = wires_.io_pass_,
     };
 }
@@ -122,7 +107,7 @@ app::LinkSessionParts::Services DiscIoBlock::services(
 ) noexcept {
     return app::LinkSessionParts::Services{
         .feeder = feeder,
-        .prefetch = wires_.prefetch_,
+        .prefetch = prefetch_park_,
         .mailbox = mailbox,
         .disks = disks,
         .saves = save_relay_,
@@ -134,37 +119,15 @@ app::LinkSessionParts::Services DiscIoBlock::services(
     };
 }
 
-void DiscIoBlock::ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& verdict) noexcept {
-
-    (void)rides_io_(io, discs_, "T-IO: add_coworker(discs)", verdict);
-    (void)rides_io_(io, lw_sector_, "T-IO: add_coworker(lw_sector)", verdict);
-    (void)rides_io_(io, ocram_sector_, "T-IO: add_coworker(ocram_sector)", verdict);
-    (void)rides_io_(io, lw_sys_, "T-IO: add_coworker(lw_sys)", verdict);
-    (void)rides_io_(io, window_jobs_, "T-IO: add_coworker(window_jobs)", verdict);
-    (void)rides_io_(io, riders.disk_relays, "T-IO: add_coworker(disk_relays)", verdict);
-    (void)rides_io_(io, save_relay_, "T-IO: add_coworker(save_relay)", verdict);
-    if (riders.save_states
-        && rides_io_(io, *riders.save_states, "T-IO: add_coworker(save_states)", verdict)) {
-        const mister::SeatScope publishes_as_ui{mister::SeatTag::Ui};
-        riders.save_states->start();
-    }
-    (void)rides_io_(io, riders.ui_writes, "T-IO: add_coworker(ui_writes)", verdict);
-    (void)rides_io_(io, riders.doc_reads, "T-IO: add_coworker(doc_reads)", verdict);
-    (void)rides_io_(io, save_stage_keeper_, "T-IO: add_coworker(save_stage_keeper)", verdict);
-    (void)rides_io_(io, share_lane_, "T-IO: add_coworker(share_lane)", verdict);
-
-    (void)rides_io_(io, wires_.storage_, "T-IO: add_coworker(storage)", verdict);
-}
-
 std::optional<xthread::SeatParkFds<SeatTag::Prefetch>> DiscIoBlock::open_prefetch_fds_(
     SeatStops& stops,
     OpenVerdict& verdict
 ) {
     if (auto po = wires_.prefetch_.open(); !po) {
-        verdict.refuse("T-PREFETCH: ChdPrefetch::open", po.error());
+        verdict.refuse("T-PREFETCH: PrefetchWires::open", po.error());
         return std::nullopt;
     }
-    auto fds = stops.open(wires_.prefetch_.wake());
+    auto fds = stops.open(wires_.prefetch_.wake);
     if (!fds) {
         verdict.refuse("T-PREFETCH: ParkFds::create", fds.error());
         return std::nullopt;
@@ -196,17 +159,42 @@ std::optional<svc::disc::PrefetchMain> DiscIoBlock::make_prefetch_main(const Mai
     };
 }
 
-std::optional<svc::IoMain> DiscIoBlock::make_io_main(const MainCx& cx) noexcept {
+std::optional<svc::IoMain> DiscIoBlock::make_io_main(
+    const MainCx& cx,
+    const IoRiders& riders
+) noexcept {
     if (!io_fds_)
         return std::nullopt;
     const auto& doorbells = cx.wires.device.io_doorbells_;
     if (!doorbells)
         return std::nullopt;
+
+    auto lanes = std::make_unique<IoLanes>(IoLaneSet{
+        .discs = discs_,
+        .lw_sector = lw_sector_,
+        .ocram_sector = ocram_sector_,
+        .lw_sys = lw_sys_,
+        .window_jobs = window_jobs_,
+        .disk_relays = riders.disk_relays,
+        .save_relay = save_relay_,
+        .save_states = riders.save_states,
+        .ui_writes = riders.ui_writes,
+        .doc_reads = riders.doc_reads,
+        .keeper = save_stage_keeper_,
+        .share = share_lane_,
+        .storage = wires_.storage_
+    });
+
+    if (riders.save_states) {
+        const mister::SeatScope publishes_as_ui{mister::SeatTag::Ui};
+        riders.save_states->start();
+    }
     return std::optional<svc::IoMain>{
         std::in_place,
         std::move(*io_fds_),
         cx.wires.pauses.io(),
         *doorbells,
+        std::move(lanes),
         infra::OptRef{wires_.io_pass_}
     };
 }

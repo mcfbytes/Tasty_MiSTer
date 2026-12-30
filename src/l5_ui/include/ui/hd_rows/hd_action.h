@@ -5,16 +5,19 @@
 
 namespace mister::ui {
 
-class IHdAction {
-public:
-    virtual ~IHdAction() = default;
+struct PageCall;
 
-    virtual Transition on_yes() = 0;
+template <class State>
+class IHdActionOf {
+public:
+    virtual ~IHdActionOf() = default;
+
+    virtual Transition on_yes(State& s, PageCall& at) = 0;
 
 protected:
-    IHdAction() = default;
-    IHdAction(const IHdAction&) = default;
-    IHdAction& operator=(const IHdAction&) = default;
+    IHdActionOf() = default;
+    IHdActionOf(const IHdActionOf&) = default;
+    IHdActionOf& operator=(const IHdActionOf&) = default;
 };
 
 }

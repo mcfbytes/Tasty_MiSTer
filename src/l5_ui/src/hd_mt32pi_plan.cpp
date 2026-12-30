@@ -4,7 +4,6 @@
 #include "app/hd/page_description.h"
 #include "proto/types.h"
 #include "ui/build_env.h"
-#include "ui/core_cell_mirror.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/synth_reading.h"
 
@@ -15,45 +14,23 @@ proto::SubmenuNo mt32_page_of(const HdPlanInputs& in) noexcept {
     return in.arg.submenu_or_root().value_or(proto::kRootSubmenu);
 }
 
-infra::OptRef<const app::OptionTable> option_table_of(const HdPlanInputs& in) noexcept {
-    if (!in.mirror || mt32_page_of(in) == proto::kRootSubmenu)
-        return {};
-    return infra::OptRef<const app::OptionTable>{in.mirror->option_table()};
+std::optional<proto::SubmenuNo> drawn_page_of(const HdPlanInputs& in) noexcept {
+    const proto::SubmenuNo page = mt32_page_of(in);
+    return page == proto::kRootSubmenu ? std::nullopt : std::optional{page};
 }
 
-}
-
-void HdMt32PiPlan::CurrentRow::reports(proto::OsdMask mask) noexcept {
-    TASTY_SEAT_BODY(CurrentRow);
-    mask_ = mask;
-}
-
-app::hd::PageDescription::Row HdMt32PiPlan::CurrentRow::describe(const RowCx&) const {
-    TASTY_SEAT_BODY(CurrentRow);
-    app::hd::PageDescription::Row r = app::hd::PageDescription::Row::of(
-        app::hd::PageDescription::RowKind::Value,
-        "Current Config"
-    );
-    (void)r.value.assign(synth_reading(mask_));
-    return r;
-}
-
-Transition HdMt32PiPlan::CurrentRow::select(const RowCx&) {
-    TASTY_SEAT_BODY(CurrentRow);
-    return Transition{};
 }
 
 HdMt32PiPlan::HdMt32PiPlan(const HdPlanInputs& in)
-    : current_(in.env.hdmask),
-      table_(
+    : table_(
           HdTableRows::Spec{
-              .ctx = in.ctx,
-              .table = option_table_of(in),
-              .page = mt32_page_of(in),
+              .page = drawn_page_of(in),
               .env = in.env,
               .mt32_present = in.env.hdmask.intersects(kMt32Present),
-              .readout = infra::OptRef<IRow>{current_}
-          }
+              .readout = HdTableRows::
+                  Readout{.label = "Current Config", .value = synth_reading(in.env.hdmask)}
+          },
+          in.at
       ) {
     TASTY_SEAT_BODY(HdMt32PiPlan);
 }
@@ -68,9 +45,39 @@ std::string_view HdMt32PiPlan::title() const {
     return "MT32-pi";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdMt32PiPlan::rows() const {
+RowCount HdMt32PiPlan::row_count() const {
     TASTY_SEAT_BODY(HdMt32PiPlan);
-    return table_.rows();
+    return table_.row_count();
+}
+
+bool HdMt32PiPlan::row_shown(RowIndex i, const PageView& at) const {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_shown(i, at);
+}
+
+std::optional<RowKey> HdMt32PiPlan::row_key(RowIndex i) const {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_key(i);
+}
+
+app::hd::PageDescription::Row HdMt32PiPlan::row_describe(RowIndex i, const PageView& at) const {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_describe(i, at);
+}
+
+Transition HdMt32PiPlan::row_select(RowIndex i, PageCall& at) {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_select(i, at);
+}
+
+Transition HdMt32PiPlan::row_step(RowIndex i, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_step(i, dir, at);
+}
+
+std::optional<Transition> HdMt32PiPlan::row_answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.row_answer(answer, at);
 }
 
 infra::OptRef<IHdRewalk> HdMt32PiPlan::rewalker() {
@@ -78,14 +85,19 @@ infra::OptRef<IHdRewalk> HdMt32PiPlan::rewalker() {
     return infra::OptRef<IHdRewalk>{*this};
 }
 
-void HdMt32PiPlan::rewalk(const proto::ItemTable&, const BuildEnv& env) {
+void HdMt32PiPlan::rewalk(const proto::ItemTable&, const BuildEnv& env, PageCall&) {
     TASTY_SEAT_BODY(HdMt32PiPlan);
-    current_.reports(env.hdmask);
+    table_.set_readout(synth_reading(env.hdmask));
 }
 
 infra::Tally HdMt32PiPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdMt32PiPlan);
     return table_.refusals();
+}
+
+std::optional<Transition> HdMt32PiPlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdMt32PiPlan);
+    return table_.answer(answer, at);
 }
 
 }

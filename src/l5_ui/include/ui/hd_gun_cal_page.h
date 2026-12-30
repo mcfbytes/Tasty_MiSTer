@@ -29,8 +29,6 @@ class HdGunCalPage final : public HdPromptPage {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        infra::OptRef<app::recents::UiWriteLane> writes{};
         svc::KeyHash device{};
         std::string core;
     };
@@ -40,19 +38,19 @@ public:
     enum class Phase : std::uint8_t { TopLeft, BottomRight, Saved, Done };
 
     explicit HdGunCalPage(Spec spec);
-    ~HdGunCalPage() override;
     HdGunCalPage(const HdGunCalPage&) = delete;
     HdGunCalPage& operator=(const HdGunCalPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
 
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
 
 protected:
-    [[nodiscard]] Face face() const override;
+    [[nodiscard]] Face face(const PageView& at) const override;
 
     [[nodiscard]] bool finished() const noexcept override {
         TASTY_SEAT_BODY(HdGunCalPage);
@@ -61,9 +59,9 @@ protected:
 
 private:
     void widen_(svc::input::GunPoint aim) noexcept;
-    void corner_(svc::input::GunPoint aim, os::RawMonotonicClock::time_point now);
-    Transition leave_();
-    Transition reset_();
+    void corner_(svc::input::GunPoint aim, os::RawMonotonicClock::time_point now, PageCall& at);
+    Transition leave_(PageCall& at);
+    Transition reset_(PageCall& at);
 
     Spec spec_;
     std::optional<app::input::RosterEntry> entry_{};

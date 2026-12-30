@@ -44,6 +44,11 @@ struct A2065CommandSeq {
         return ahead != A2065CommandCount{} && ahead < kStale;
     }
 
+    [[nodiscard]] constexpr bool behind(A2065CommandSeq other) const noexcept {
+        constexpr A2065CommandCount kHalf{1u << 31};
+        return *this - other > kHalf;
+    }
+
     friend constexpr bool operator==(A2065CommandSeq, A2065CommandSeq) = default;
 };
 

@@ -17,9 +17,13 @@
 #include "app/api/api_session.h"
 #include "app/api/api_slot.h"
 #include "app/audio_pump.h"
+#include "app/audio_lend.h"
 #include "app/conf_str_cell.h"
 #include "app/event.h"
 #include "app/mgl_ticket.h"
+#include "app/notice_list.h"
+#include "app/notice.h"
+#include "app/notice_echo.h"
 #include "app/replay_status.h"
 #include "app/shot_ticket.h"
 #include "app/types.h"
@@ -52,7 +56,7 @@ struct PageContext;
 
 namespace mister::fw {
 
-class ApiDesk final : public xthread::ICoworker {
+class ApiDesk final : public xthread::ICoworker, public app::INoticeEcho {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -65,7 +69,7 @@ public:
         const app::ConfStrCell& conf_str;
         app::UiRequestRing& asks;
         app::MglPump& mgl;
-        app::AudioPump& audio;
+        app::AudioLend audio;
         ui::MenuModel& menu;
         ui::PageContext& ctx;
         const os::IClock& clock;
@@ -95,7 +99,7 @@ public:
     void on_advisory(Errc why) noexcept;
     void on_info(proto::CorrelationTag tag, app::InfoId id) noexcept;
 
-    void notice_info(app::InfoId id) noexcept;
+    void notice_info(app::InfoId id) noexcept override;
 
     using Ask = app::api::ApiAsk;
     using Answer = app::api::ApiAnswer;
@@ -232,7 +236,7 @@ private:
         std::optional<std::string_view> path
     ) noexcept;
     template <class Request>
-    [[nodiscard]] Taken asked_(const Request& request) noexcept;
+    [[nodiscard]] Taken asked_(const Request& request, bool on_core) noexcept;
     [[nodiscard]] Taken volume_() const noexcept;
 
     app::api::ApiChannel::Worker jobs_;
@@ -243,7 +247,7 @@ private:
     const app::ConfStrCell& conf_cell_;
     app::UiRequestRing& asks_;
     app::MglPump& mgl_;
-    app::AudioPump& audio_;
+    app::AudioLend audio_;
     ui::MenuModel& menu_;
     ui::PageContext& ctx_;
     const os::IClock& clock_;

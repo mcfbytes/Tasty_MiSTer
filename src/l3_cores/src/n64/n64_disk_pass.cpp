@@ -10,6 +10,10 @@
 
 namespace mister::cores::n64 {
 
+namespace {
+using Presence = svc::StorageProbe::Presence;
+}
+
 Ex<std::unique_ptr<DiskPass>> DiskPass::open(
     const svc::Vfs& vfs,
     const LoadAsk& ask,
@@ -32,10 +36,18 @@ Ex<std::unique_ptr<DiskPass>> DiskPass::open(
     if (const auto ram = n64dd::ram_save_path(ask.path, folders.save.view()))
         d->ram_path_ = *ram;
 
-    if (!folders.former.empty() && !vfs.probe().file_exists(d->ram_path_.view())) {
+    if (!folders.former.empty()) {
+        const auto there = vfs.probe().presence(d->ram_path_.view());
+        if (!there)
+            return std::unexpected(there.error());
         const auto was = n64dd::ram_save_path(ask.path, folders.former.view());
-        if (was && vfs.probe().file_exists(was->view()))
-            d->ram_path_ = *was;
+        if (*there == Presence::Absent && was) {
+            const auto older = vfs.probe().presence(was->view());
+            if (!older)
+                return std::unexpected(older.error());
+            if (*older == Presence::Present)
+                d->ram_path_ = *was;
+        }
     }
     d->load_addr_ = ask.load_addr;
     return d;
@@ -58,14 +70,22 @@ Ex<bool> DiskPass::load_ram_step_(ICoreWindow& window) {
     const proto::FileSize total = map_.ram_bytes();
     if (!ram_checked) {
         ram_checked = true;
-        if (total.empty() || ram_path_.empty() || !vfs_.probe().file_exists(ram_path_.view()))
+        if (total.empty() || ram_path_.empty())
+            return false;
+
+        const auto there = vfs_.probe().presence(ram_path_.view());
+        if (!there)
+            return std::unexpected(there.error());
+        if (*there == Presence::Absent)
             return false;
         auto f = vfs_.open(ram_path_.view(), svc::OpenMode::ReadWhole);
         if (!f)
-            return false;
+            return std::unexpected(f.error());
         auto size = (*f)->size();
+        if (!size)
+            return std::unexpected(size.error());
 
-        if (!size || *size != total)
+        if (*size != total)
             return false;
         ram_file_ = std::move(*f);
         ram_off = proto::kFileStart;
@@ -79,8 +99,7 @@ Ex<bool> DiskPass::load_ram_step_(ICoreWindow& window) {
         ram_off.remaining_in(total).min(staged)
     );
     if (auto r = ram_file_->read_exact_at(ram_off, std::as_writable_bytes(piece)); !r) {
-        ram_file_.reset();
-        return false;
+        return std::unexpected(r.error());
     }
     Ex<void> placed{};
     map_.for_each_ram_run(

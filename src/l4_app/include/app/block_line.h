@@ -62,14 +62,23 @@ private:
         return proto::CauseBits::of(w);
     }
 
-    template <class Drain>
-    void drain_ring(bool rang, Drain&& drain) noexcept {
+    void consume_ring(bool rang) noexcept {
         TASTY_SEAT_BODY(SeatOwner);
         if (rang)
             (void)line_.borrow().consume();
-        drain();
+    }
+
+    void rearm_ring(bool rang) noexcept {
+        TASTY_SEAT_BODY(SeatOwner);
         if (rang)
             (void)line_.borrow().rearm();
+    }
+
+    template <class Drain>
+    void drain_ring(bool rang, Drain&& drain) noexcept {
+        consume_ring(rang);
+        drain();
+        rearm_ring(rang);
     }
 
     os::UioHandle line_{};

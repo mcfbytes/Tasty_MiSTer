@@ -49,28 +49,27 @@ PageFacts UnlockPage::facts() const {
     return f;
 }
 
-MenuMask UnlockPage::mask() const {
+MenuMask UnlockPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(UnlockPage);
     return MenuMask{};
 }
 
-void UnlockPage::on_enter(PageContext& ctx) {
+void UnlockPage::on_enter(PageCall&) {
     TASTY_SEAT_BODY(UnlockPage);
-    clock_ = ctx.clock;
 }
 
-os::RawMonotonicClock::time_point UnlockPage::now() const noexcept {
-    return clock_ ? clock_->now() : os::RawMonotonicClock::time_point{};
+os::RawMonotonicClock::time_point UnlockPage::now(const PageView& at) const noexcept {
+    return at.ctx.clock ? at.ctx.clock->now() : os::RawMonotonicClock::time_point{};
 }
 
-bool UnlockPage::walk(PageWalk& out) const {
+bool UnlockPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(UnlockPage);
     (void)out.page.title.assign(kTitle);
     out.page.shape = app::hd::PageDescription::Shape::List;
     out.title_arrow = OsdRenderer::kArrowNone;
 
-    const LockStepCount total = lock_.length();
-    const LockStepCount taken = lock_.progress();
+    const LockStepCount total = at.menu.lock.length();
+    const LockStepCount taken = at.menu.lock.progress();
     FixedStr<kClassicRowCap, StrFit::Clip> dots{};
     FixedStr<kClassicRowCap, StrFit::Clip> hd_dots{};
     const proto::OsdColCount margin = CentreIn{kDotSpan}.before(total.cells());
@@ -83,30 +82,30 @@ bool UnlockPage::walk(PageWalk& out) const {
         (void)hd_dots.append(entered ? kHdFilled : kHdEmpty);
     }
 
-    for (const RowIndex at : rows(kUnlockOsdRows)) {
+    for (const RowIndex row : rows(kUnlockOsdRows)) {
         PageRow r;
         std::string_view text{};
-        if (at == kPromptRow) {
+        if (row == kPromptRow) {
             text = kPrompt;
             r.has_hd = true;
             r.hd.kind = app::hd::PageDescription::RowKind::Text;
             (void)r.hd.label.assign(kPrompt.substr(kPrompt.find_first_not_of(' ')));
-        } else if (at == kDotsRow) {
+        } else if (row == kDotsRow) {
             text = dots.view();
             r.has_hd = true;
             r.hd.kind = app::hd::PageDescription::RowKind::Text;
             (void)r.hd.label.assign(hd_dots.view());
         }
-        r.classic = classic_row(osd_row_at(at.before()), text, {.arrow = OsdRenderer::kArrowNone});
+        r.classic = classic_row(osd_row_at(row.before()), text, {.arrow = OsdRenderer::kArrowNone});
         if (!out.push(r))
             break;
     }
     return true;
 }
 
-Transition UnlockPage::handle(const UiEvent& ev) {
+Transition UnlockPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(UnlockPage);
-    if (lock_.feed(ev.buttons, now())) {
+    if (at.menu.lock.feed(ev.buttons, now(at.view()))) {
         done_ = true;
         return Transition{};
     }
@@ -116,17 +115,17 @@ Transition UnlockPage::handle(const UiEvent& ev) {
     return Transition{};
 }
 
-Transition UnlockPage::on_tick(PageContext& ctx) {
+Transition UnlockPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(UnlockPage);
     if (!done_)
         return Transition{};
-    if (ctx.keys)
-        ctx.keys->push_synth(proto::KeyCode{KEY_F12}.with_release());
+    if (at.ctx.keys)
+        at.ctx.keys->push_synth(proto::KeyCode{KEY_F12}.with_release());
     return Transition::pop();
 }
 
-std::unique_ptr<Page> make_unlock_page(MenuLock& lock) {
-    return std::make_unique<UnlockPage>(lock);
+std::unique_ptr<Page> make_unlock_page() {
+    return std::make_unique<UnlockPage>();
 }
 
 }

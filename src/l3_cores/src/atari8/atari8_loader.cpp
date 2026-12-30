@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "cores/atari8/cart_image.h"
-#include "cores/atari8/cart_layout.h"
+#include "cores/atari8/cart_match.h"
 #include "cores/atari8/cart_matches.h"
 #include "cores/atari8/cart_rows.h"
 #include "cores/atari8/cart_slot.h"
@@ -18,16 +18,7 @@ namespace mister::cores::atari8 {
 
 namespace {
 
-constexpr proto::FileSize kStackableFirstCart{0x10'0000};
-
-constexpr proto::FileSize kCorinaEepromSpace{0x8'0000};
-
 constexpr std::string_view kChoiceTitle = "Cartridge Type";
-
-[[nodiscard]] proto::FileSize image_bytes(const CartMatch& m, CartForm form, proto::FileSize size) {
-    const proto::FileSize body = form == CartForm::Car ? size.after_header(kCarHeaderBytes) : size;
-    return m.layout == CartLayout::Corina ? body + kCorinaEepromSpace : body;
-}
 
 }
 

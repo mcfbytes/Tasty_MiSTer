@@ -8,26 +8,19 @@
 #include "ui/row.h"
 #include "ui/types.h"
 
-namespace mister::app {
-class AudioPump;
-}
-
 namespace mister::ui {
 
 class VolumeRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit VolumeRow(app::AudioPump& audio) noexcept : audio_(audio) {}
+    VolumeRow() = default;
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
-    Transition step(CycleDir dir, const RowCx&) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
+    Transition step(CycleDir dir, const RowCx& cx) override;
 
-    [[nodiscard]] std::string classic_text() const;
-
-private:
-    app::AudioPump& audio_;
+    [[nodiscard]] std::string classic_text(const PageView& at) const;
 };
 
 }

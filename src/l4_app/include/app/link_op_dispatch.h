@@ -90,6 +90,9 @@ concept LinkOpSessionSink = std::same_as<typename S::Result, ILinkEncoder::Outco
                s.on(std::declval<const proto::LinkOp::EndLoading&>(), c)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {
+               s.on(std::declval<const proto::LinkOp::ReadOsdMask&>(), c)
+           } -> std::same_as<ILinkEncoder::Outcome>;
+           {
                s.on(std::declval<const proto::LinkOp::ApplyUart&>(), c)
            } -> std::same_as<ILinkEncoder::Outcome>;
            {

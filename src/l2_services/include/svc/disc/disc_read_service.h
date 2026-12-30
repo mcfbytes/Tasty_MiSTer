@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "infra/wrapping.h"
 #include "infra/xthread/counter.h"
 #include "infra/error.h"
 #include "infra/xthread/loan_channel.h"
@@ -137,10 +138,12 @@ private:
         TASTY_SEAT_RESIDENT(RT);
         std::uint32_t v = 0;
 
-        [[nodiscard]] constexpr Arrival next() const noexcept { return Arrival{v + 1}; }
+        [[nodiscard]] constexpr Arrival next() const noexcept {
+            return Arrival{infra::wrapping_add(v, 1u)};
+        }
 
         [[nodiscard]] constexpr bool before(Arrival other, Arrival now) const noexcept {
-            return (now.v - v) > (now.v - other.v);
+            return infra::wrapping_sub(now.v, v) > infra::wrapping_sub(now.v, other.v);
         }
     };
 

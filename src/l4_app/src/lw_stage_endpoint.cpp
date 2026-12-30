@@ -14,10 +14,6 @@
 
 namespace mister::app {
 
-void LwStageEndpoint::publish_hook_(const StageRoute& r) noexcept {
-    w_.route.publish(r);
-}
-
 void LwStageEndpoint::prepare_hook_(const StageGrant& g) noexcept {
 
     if (!w_.doorbell)

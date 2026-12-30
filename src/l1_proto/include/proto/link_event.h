@@ -109,7 +109,7 @@ struct LinkEvent {
         hal::Width width = hal::Width::Byte;
         hal::LwPresence lw{};
         hal::OcramPresence ocram{};
-        std::byte pad_{};
+        bool board_digital = false;
     };
 
     struct IdentityMismatch {
@@ -224,7 +224,7 @@ static_assert(
 );
 static_assert(
     sizeof(LinkEvent::IdentityMatched) == 8 && alignof(LinkEvent::IdentityMatched) == 2,
-    "IdentityMatched: dual@0 type@1 bind_gen@2 width@4 lw@5 ocram@6, one pad byte"
+    "IdentityMatched: dual@0 type@1 bind_gen@2 width@4 lw@5 ocram@6 board@7, no hole"
 );
 
 inline constexpr std::size_t kLinkRxCapacity = 64;

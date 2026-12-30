@@ -25,6 +25,7 @@
 #include "boards/cyclone_v/cyclone_v_bridges.h"
 #include "boards/cyclone_v/cyclone_v_ocram_platform.h"
 #include "boards/cyclone_v/cyclone_v_programmer.h"
+#include "boards/cyclone_v/cyclone_v_uboot_handoff_page.h"
 #include "boards/refusing_bridges.h"
 #include "boards/refusing_board_link.h"
 #include "infra/prelude.h"
@@ -93,6 +94,7 @@ BoardParts::BoardParts(BoardParts&&) noexcept = default;
 BoardParts::BoardParts(
     std::unique_ptr<hal::IBoardLink> link,
     std::unique_ptr<hal::IFpgaProgrammer> programmer,
+    std::unique_ptr<hal::IBootHandoff> page,
     std::unique_ptr<hal::IBridgeSequencer> bridges,
     std::unique_ptr<hal::IOcramPlatform> ocram,
     std::unique_ptr<hal::DiskLamp> lamp,
@@ -100,6 +102,7 @@ BoardParts::BoardParts(
 ) noexcept
     : link_(std::move(link)),
       programmer_(std::move(programmer)),
+      page_(std::move(page)),
       bridges_(std::move(bridges)),
       ocram_(std::move(ocram)),
       lamp_(std::move(lamp)),
@@ -164,6 +167,13 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
                     "BoardParts::make (cyclone_v::Programmer::open)",
                     prog.error()
                 );
+            auto page = boards::cyclone_v::UbootHandoffPage::open();
+            if (!page)
+                return refuse_after_link(
+                    *link,
+                    "BoardParts::make (cyclone_v::UbootHandoffPage::open)",
+                    page.error()
+                );
             auto brg = boards::cyclone_v::Bridges::open(windows, seams.delay);
             if (!brg)
                 return refuse_after_link(
@@ -186,6 +196,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             return BoardParts(
                 std::move(link),
                 std::make_unique<boards::cyclone_v::Programmer>(std::move(*prog)),
+                std::make_unique<boards::cyclone_v::UbootHandoffPage>(std::move(*page)),
                 std::make_unique<boards::cyclone_v::Bridges>(std::move(*brg)),
                 std::make_unique<boards::cyclone_v::OcramPlatform>(std::move(*ocram)),
                 std::move(lamp),
@@ -275,6 +286,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             return BoardParts(
                 std::make_unique<boards::RefusingBoardLink>(),
                 std::make_unique<boards::RefusingProgrammer>(),
+                nullptr,
                 std::make_unique<boards::RefusingBridges>(),
                 nullptr,
                 nullptr,
@@ -284,6 +296,7 @@ std::expected<BoardParts, BoardParts::Refusal> BoardParts::make(
             return BoardParts(
                 std::make_unique<boards::RefusingBoardLink>(),
                 std::make_unique<boards::RefusingProgrammer>(),
+                nullptr,
                 std::make_unique<boards::RefusingBridges>(),
                 nullptr,
                 nullptr,

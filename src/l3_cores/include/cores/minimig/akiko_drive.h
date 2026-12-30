@@ -125,6 +125,12 @@ public:
 
     void on_osd(bool shown) noexcept;
 
+    void leaving() noexcept;
+
+    [[nodiscard]] bool owes_leaving() const noexcept {
+        return leaving_ && store_to_ && !store_to_->empty();
+    }
+
     void settled(std::span<const std::byte> bulk) noexcept;
 
     [[nodiscard]] proto::DiskAct next(Instant now, BulkBytes bulk) noexcept;
@@ -237,8 +243,12 @@ private:
         Instant now,
         BulkBytes bulk
     ) noexcept;
+
+    void load_lost_() noexcept;
     [[nodiscard]] proto::DiskAct dump_(Dump why) noexcept;
     void dumped_(std::span<const std::byte> image) noexcept;
+
+    void owe_store_() noexcept;
 
     [[nodiscard]] proto::DiskAct store_(Instant now) noexcept;
 
@@ -299,6 +309,7 @@ private:
     SaveLoad save_load_ = SaveLoad::Settled;
     bool unsaved_ = false;
     bool osd_was_shown_ = false;
+    bool leaving_ = false;
     std::optional<Instant> verify_due_{};
     SavePath verify_path_{};
 

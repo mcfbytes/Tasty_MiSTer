@@ -10,6 +10,7 @@
 
 #include "infra/ascii.h"
 #include "infra/prelude.h"
+#include "infra/wrapping.h"
 
 namespace mister::proto {
 
@@ -56,7 +57,7 @@ constexpr std::size_t kFirstItemField = 2;
         acc = std::numeric_limits<std::uint32_t>::max();
     std::uint32_t v = static_cast<std::uint32_t>(acc);
     if (neg)
-        v = 0u - v;
+        v = infra::wrapping_neg(v);
     return Scan{v, p};
 }
 
@@ -309,16 +310,19 @@ Ex<ItemTable> ItemTable::parse(std::string_view raw) {
     const std::string_view all{t.text_};
 
     const auto fields = split(all, ';');
-    const auto span_of = [&](std::string_view v) {
-        return TextSpan{
-            static_cast<std::uint16_t>(v.data() - all.data()),
-            static_cast<std::uint16_t>(v.size())
-        };
+    const auto span_of = [](std::size_t off, std::string_view v) {
+        return TextSpan{static_cast<std::uint16_t>(off), static_cast<std::uint16_t>(v.size())};
     };
-    t.name_ = fields.empty() ? TextSpan{} : span_of(fields[0]);
+    t.name_ = fields.empty() ? TextSpan{} : span_of(0, fields[0]);
+
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < kFirstItemField && i < fields.size(); ++i)
+        next += fields[i].size() + 1;
 
     for (std::size_t i = kFirstItemField; i < fields.size(); ++i) {
         const std::string_view f = fields[i];
+        const std::size_t field_off = next;
+        next += f.size() + 1;
 
         if (f.empty()) {
             t.terminated_early_ = true;
@@ -326,7 +330,7 @@ Ex<ItemTable> ItemTable::parse(std::string_view raw) {
         }
 
         Item it;
-        it.raw = span_of(f);
+        it.raw = span_of(field_off, f);
         std::string_view p = f;
 
         if (const ItemRule* pre = match_rule(f, MatchPhase::BeforePrefixes)) {
@@ -341,7 +345,9 @@ Ex<ItemTable> ItemTable::parse(std::string_view raw) {
                 it.ex = r->ex;
             }
         }
-        it.body = span_of(p);
+
+        const std::size_t body_off = field_off + (f.size() - p.size());
+        it.body = span_of(body_off, p);
 
         const auto subs = split(p, ',');
 
@@ -350,8 +356,11 @@ Ex<ItemTable> ItemTable::parse(std::string_view raw) {
         }
         it.subfield_first = static_cast<std::uint16_t>(t.spans_.size());
         it.subfield_count = static_cast<std::uint8_t>(subs.size());
-        for (std::string_view s : subs)
-            t.spans_.push_back(span_of(s));
+        std::size_t sub_off = body_off;
+        for (std::string_view s : subs) {
+            t.spans_.push_back(span_of(sub_off, s));
+            sub_off += s.size() + 1;
+        }
 
         decode_tail(p, it);
         t.items_.push_back(it);

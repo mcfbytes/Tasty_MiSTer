@@ -82,6 +82,8 @@ public:
 
 private:
     class Frame final : public proto::ILinkFrame {
+        TASTY_SEAT_RESIDENT(Main);
+
     public:
         explicit Frame(OcramLaneWriter& owner) noexcept : owner_(owner) {}
 

@@ -1,34 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/confine_under.h"
 
-#include <optional>
-#include <vector>
+#include <string>
+#include <string_view>
 
 #include "infra/error.h"
 #include "svc/vfs.h"
+#include "vfs_detail.h"
 
 namespace mister::svc {
 
 namespace {
-
-[[nodiscard]] std::optional<std::vector<std::string_view>> folded(std::string_view path) {
-    std::vector<std::string_view> parts;
-    while (!path.empty()) {
-        const std::size_t cut = path.find('/');
-        const std::string_view part = path.substr(0, cut);
-        path = cut == std::string_view::npos ? std::string_view{} : path.substr(cut + 1);
-        if (part.empty() || part == ".")
-            continue;
-        if (part == "..") {
-            if (parts.empty())
-                return std::nullopt;
-            parts.pop_back();
-            continue;
-        }
-        parts.push_back(part);
-    }
-    return parts;
-}
 
 [[nodiscard]] bool inside(std::string_view root, std::string_view real) noexcept {
     if (real == root)
@@ -49,8 +31,8 @@ Ex<std::string> ConfineRoot::confine(const Vfs& vfs, std::string_view guest) con
         return std::unexpected(infra::refused(Errc::not_found));
     if (guest.find('\0') != std::string_view::npos)
         return std::unexpected(infra::refused(Errc::not_found));
-    const auto parts = folded(guest);
-    if (!parts)
+    const detail::FoldedPath parts = detail::folded(guest);
+    if (parts.climbs_out)
         return std::unexpected(infra::refused(Errc::not_found));
 
     const auto real_root = vfs.probe().canonical(root);
@@ -59,7 +41,7 @@ Ex<std::string> ConfineRoot::confine(const Vfs& vfs, std::string_view guest) con
 
     std::string host(root);
     std::string parent(root);
-    for (const std::string_view part : *parts) {
+    for (const std::string_view part : parts.names) {
         parent = host;
         if (host.empty() || host.back() != '/')
             host.push_back('/');

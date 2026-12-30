@@ -67,7 +67,7 @@
 
 namespace mister::app {
 class ScreenshotQueue;
-class VideoWire;
+struct VideoWireCells;
 
 namespace input {
 class InputBuild;
@@ -81,7 +81,7 @@ class IFrameSource;
 }
 
 namespace mister::svc::disc {
-class ChdPrefetch;
+struct PrefetchWires;
 }
 
 namespace mister::fw {
@@ -148,7 +148,7 @@ public:
         DeviceCells device;
         const app::VideoStatsCell& video_stats;
         const app::VideoGeometryCell& video_geometry;
-        const app::VideoWire& video_wire;
+        const app::VideoWireCells& video_wire;
         const xthread::Telemetry<app::PreludeStats, SeatTag::Ui>& prelude_stats;
         infra::OptRef<const app::UiPageCell> ui_pages{};
         infra::OptRef<const app::hd::HdOsdStatusCell> hd{};
@@ -165,7 +165,7 @@ public:
         infra::OptRef<const app::input::InputSample> input_sample{};
         infra::OptRef<app::input::InputBuild> input_build{};
         infra::OptRef<app::input::PadLights> pad_lights{};
-        infra::OptRef<const svc::disc::ChdPrefetch> prefetch{};
+        infra::OptRef<const svc::disc::PrefetchWires> prefetch{};
     };
 
     struct Wiring {
@@ -192,6 +192,8 @@ public:
 
     [[nodiscard]] infra::Tally log_misrouted() const noexcept { return logs_.misroutes(); }
 
+    void latch_input() noexcept;
+
     void set_screenshot_dir(std::string dir) noexcept { shots_.set_dir(std::move(dir)); }
 
     [[nodiscard]] ScreenshotDrain& screenshots() noexcept { return shots_; }
@@ -204,7 +206,7 @@ public:
 
     const DiagStats& stats() const noexcept { return diag_stats_; }
 
-    static constexpr std::size_t kRtstatsWorstCase = 4012;
+    static constexpr std::size_t kRtstatsWorstCase = 4029;
 
     static constexpr std::size_t kSessWorstCase = infra::json_record_worst(
         SessRecord::kKey,
@@ -283,7 +285,7 @@ private:
     RtEvidence ev_{};
     const xthread::WakeFlag& quiescing_;
 
-    const app::VideoWire& video_wire_;
+    const app::VideoWireCells& video_wire_;
     const xthread::Telemetry<app::PreludeStats, SeatTag::Ui>& prelude_stats_;
     infra::OptRef<app::input::InputBuild> input_build_{};
     infra::OptRef<app::input::PadLights> pad_lights_{};
@@ -291,7 +293,7 @@ private:
 
     app::input::InputGatesCell::Reader gates_reader_{};
     svc::InputGates gates_seen_{};
-    infra::OptRef<const svc::disc::ChdPrefetch> prefetch_{};
+    infra::OptRef<const svc::disc::PrefetchWires> prefetch_{};
 
     infra::OptRef<const reactor::FrameCell> frames_{};
     ScreenshotDrain shots_;

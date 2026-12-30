@@ -4,6 +4,7 @@
 #include <string>
 
 #include "disc_lex.h"
+#include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/disc/track.h"
 
@@ -91,6 +92,19 @@ SubcodeSidecar::Found SubcodeSidecar::open_sub_or_cdg(
     sub_cdg_ = cdg;
     sub_origin_ = Lba{0} + kRedBookPregap;
     return cdg ? Found::Cdg : Found::Sub;
+}
+
+bool SubcodeSidecar::open_beside(std::string_view path, const DiscFileAccess& io) {
+    const std::string_view ext = infra::extension(path);
+    if (ext.empty())
+        return false;
+    std::string name(path.substr(0, path.size() - ext.size()));
+    name.append(kExtSub);
+    auto s = io.open_file(name);
+    if (!s)
+        return false;
+    attach(std::move(*s));
+    return true;
 }
 
 }

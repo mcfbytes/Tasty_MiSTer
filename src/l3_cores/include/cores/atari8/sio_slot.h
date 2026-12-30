@@ -11,6 +11,9 @@ namespace mister::cores::atari8 {
 
 enum class SioSlot : std::uint8_t { D1, D2, D3, D4, HardDisk, Xex, BootD1 };
 
+inline constexpr proto::IoIndex kXexSlot{5};
+inline constexpr proto::IoIndex kBootDiskSlot{6};
+
 inline constexpr proto::IoIndex kTapeSlot{7};
 inline constexpr proto::IoIndex kBootTapeSlot{8};
 
@@ -26,8 +29,8 @@ inline constexpr proto::IoIndex kBootTapeSlot{8};
         {proto::IoIndex{2}, SioSlot::D3},
         {proto::IoIndex{3}, SioSlot::D4},
         {proto::IoIndex{4}, SioSlot::HardDisk},
-        {proto::IoIndex{5}, SioSlot::Xex},
-        {proto::IoIndex{6}, SioSlot::BootD1},
+        {kXexSlot, SioSlot::Xex},
+        {kBootDiskSlot, SioSlot::BootD1},
     });
     for (const Row& row : kRows)
         if (row.io == io)

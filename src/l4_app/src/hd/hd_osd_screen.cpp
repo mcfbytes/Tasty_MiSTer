@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/hd/hd_osd_screen.h"
 
+#include <chrono>
 #include <cstdio>
 
+#include "app/hd/hd_flip_holds.h"
 #include "app/hd/hd_renderer_fault.h"
 #include "app/hps_framebuffer.h"
+#include "hal/fb_scanout_caps.h"
 
 namespace mister::app::hd {
+namespace {
+
+constexpr std::chrono::nanoseconds kCurtain = HdFlipHolds::kLatch;
+
+}
 
 void HdOsdScreen::publish_ask_(bool is_open) noexcept {
     HdOsdAsk ask{};
@@ -54,6 +62,7 @@ void HdOsdScreen::close_() noexcept {
     if (phase_ != Phase::Closed)
         publish_ask_(false);
     phase_ = Phase::Closed;
+    reveal_at_.reset();
     open_.badge = HdOsdStatus::Badge::Unknown;
     open_.slots = {};
     reraise_owed_ = false;
@@ -148,12 +157,47 @@ bool HdOsdScreen::try_open_() noexcept {
     return true;
 }
 
+bool HdOsdScreen::raise_(const FbView& view) noexcept {
+
+    const bool fresh = !w_.fb.raised() || curtain_due_;
+    const bool first = fresh && w_.fb.scanout_caps().geometry == hal::GeometryLatch::Live;
+    const bool dark = first || reveal_at_.has_value();
+    const auto raised = w_.fb.raise_view(
+        FbTenant::HdOsd,
+        view,
+        dark ? FbReveal::Held : FbReveal::AtOnce
+    );
+    if (!raised)
+        return false;
+    lease_ = *raised;
+    curtain_due_ = false;
+    if (first)
+        reveal_at_ = os::Deadline::in(w_.clock, kCurtain);
+    return true;
+}
+
+void HdOsdScreen::on_core_switch() noexcept {
+    TASTY_SEAT_BODY(HdOsdScreen);
+    curtain_due_ = true;
+}
+
+void HdOsdScreen::serve_reveal_() noexcept {
+    if (!reveal_at_)
+        return;
+    if (!owns_()) {
+        reveal_at_.reset();
+        return;
+    }
+    if (!reveal_at_->expired(w_.clock))
+        return;
+    if (w_.fb.reveal(*lease_))
+        reveal_at_.reset();
+}
+
 bool HdOsdScreen::reraise_() noexcept {
     if (!shown_)
         return false;
-    const auto raised = w_.fb.raise_view(FbTenant::HdOsd, (*shown_)->view);
-    if (raised)
-        lease_ = *raised;
+    const bool raised = raise_((*shown_)->view);
     sync_console_();
     if (!raised)
         return false;
@@ -186,6 +230,7 @@ void HdOsdScreen::refit_() noexcept {
         return;
     }
     surface_ = *fit;
+    curtain_due_ = true;
     epoch_ = epoch_.next();
     shown_.reset();
     owed_.reset();
@@ -199,10 +244,7 @@ void HdOsdScreen::raise_job_(HdFlipChannel::Job job) noexcept {
         owed_ = std::move(job);
         return;
     }
-    const auto raised = w_.fb.raise_view(FbTenant::HdOsd, job->view);
-    if (raised)
-        lease_ = *raised;
-    if (!raised) {
+    if (!raise_(job->view)) {
         owed_ = std::move(job);
         sync_console_();
         return;
@@ -274,7 +316,8 @@ void HdOsdScreen::tick(
         .badge = badge,
         .slots = slots
     };
-    if (phase_ != Phase::Closed && w_.fb.held()) {
+
+    if (phase_ != Phase::Closed && (w_.fb.held() || w_.fb.shows_console())) {
         close_();
         return;
     }
@@ -301,8 +344,10 @@ void HdOsdScreen::tick(
     } else if (open_ != open_sent_ || standing_ != standing_sent_) {
         publish_ask_(true);
     }
-    if (phase_ != Phase::Closed)
+    if (phase_ != Phase::Closed) {
+        serve_reveal_();
         take_jobs_();
+    }
     if (reraise_owed_)
         reraise_owed_ = !reraise_();
 }

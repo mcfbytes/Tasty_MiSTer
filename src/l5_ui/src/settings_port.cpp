@@ -31,7 +31,6 @@ SettingsPort::SettingsPort(const Wiring& w)
     : config_cell_(w.config),
       view_cell_(w.view),
       asks_(w.asks),
-      follower_(w.follower),
       trial_(w.asks),
       rescue_(w.asks),
       config_(std::make_unique<svc::ConfigSnapshot>()),
@@ -40,18 +39,16 @@ SettingsPort::SettingsPort(const Wiring& w)
       view_scratch_(std::make_unique<app::SettingsView>()),
       recent_(std::make_unique<RecentEdits>()) {}
 
-bool SettingsPort::pump(Time now) noexcept {
+SettingsPort::Moved SettingsPort::pump(Time now) noexcept {
     TASTY_SEAT_BODY(SettingsPort);
-    bool moved = false;
+    Moved moved{};
     if (config_reader_.take_if_changed(config_cell_, *config_scratch_)) {
         *config_ = *config_scratch_;
-        if (follower_)
-            follower_->follow(*config_);
-        moved = true;
+        moved = {.any = true, .config = true};
     }
     if (view_reader_.take_if_changed(view_cell_, *view_scratch_)) {
         *view_ = *view_scratch_;
-        moved = true;
+        moved.any = true;
     }
 
     for (auto s = oldest_unsent_(); s && s->last_touch + kQuiet <= now; s = oldest_unsent_()) {
@@ -62,7 +59,7 @@ bool SettingsPort::pump(Time now) noexcept {
     if (rescue_.active() && trial_.phase() == TrialSession::Phase::OnTrial)
         trial_.abandon();
     if (trial_.pump(now))
-        moved = true;
+        moved.any = true;
     return moved;
 }
 
@@ -230,6 +227,12 @@ svc::ApplyClass SettingsPort::awaiting_any() const noexcept {
             widest = key.awaiting;
     }
     return widest;
+}
+
+svc::SettingValue SettingsPort::in_force(svc::SettingId id) const {
+    TASTY_SEAT_BODY(SettingsPort);
+    const std::optional<svc::SettingValue> pending = pending_value(id);
+    return pending ? *pending : svc::setting_value_in(config(), id);
 }
 
 std::optional<svc::SettingValue> SettingsPort::pending_value(svc::SettingId id) const noexcept {

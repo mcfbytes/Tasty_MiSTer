@@ -7,10 +7,10 @@
 #include <span>
 #include <string_view>
 
-#include "cores/n64/n64_layout_key_source.h"
 #include "cores/n64/n64_save_attach.h"
 #include "cores/n64/n64_save_layout.h"
 #include "cores/n64/n64_save_layout_key.h"
+#include "cores/n64/n64_save_layout_bits.h"
 #include "cores/n64/n64_save_order.h"
 #include "cores/n64/n64_save_plan.h"
 #include "cores/n64/save_rows.h"
@@ -47,7 +47,7 @@ public:
     SaveChannel& operator=(const SaveChannel&) = delete;
 
     [[nodiscard]] Ex<void> plan(
-        const ILayoutKeySource& live,
+        SaveLayoutBits live,
         std::string_view image_path,
         std::string_view core_dir,
         const SaveRows& rows,
@@ -57,7 +57,7 @@ public:
 
     void forget_plan() noexcept;
 
-    void note_layout(const ILayoutKeySource& live) noexcept;
+    void note_layout(SaveLayoutBits live) noexcept;
     void clear() noexcept;
 
     [[nodiscard]] std::uint64_t channel_bytes() const noexcept;
@@ -65,8 +65,6 @@ public:
     [[nodiscard]] infra::Tally name_refusals() const noexcept { return name_refusals_; }
 
     [[nodiscard]] infra::Tally opens() const noexcept { return opens_; }
-
-    [[nodiscard]] infra::Tally open_failures() const noexcept { return open_failures_; }
 
     [[nodiscard]] Ex<Mount> mount_at(SaveRow row);
 
@@ -81,6 +79,11 @@ public:
     [[nodiscard]] proto::IImageSource& descriptor() noexcept override {
         TASTY_SEAT_BODY(SaveChannel);
         return *this;
+    }
+
+    [[nodiscard]] infra::Tally open_failures() const noexcept override {
+        TASTY_SEAT_BODY(SaveChannel);
+        return open_failures_;
     }
 
     [[nodiscard]] proto::SlotAttributes attributes(proto::SlotIndex) const override;

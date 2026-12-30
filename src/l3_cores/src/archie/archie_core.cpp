@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "cores/fact_files.h"
 #include "cores/file_slot.h"
 #include "cores/ide/ide_poll.h"
 #include "infra/byte_view.h"
@@ -31,7 +32,7 @@ Ex<void> ArchieCore::do_adopt(proto::link::Wire&, const CoreAdopt& a) {
     return {};
 }
 
-infra::OptRef<IDiskPort> ArchieCore::ide_port_() const noexcept {
+infra::OptRef<IDiskPort> ArchieCore::ide_port_() noexcept {
     return host().disk[proto::DiskProtocol::Ide];
 }
 
@@ -218,8 +219,22 @@ std::span<const std::byte> ArchieCore::value(std::span<std::byte> dst) const noe
     return dst.first(sizeof v);
 }
 
+Ex<RowsMoved> ArchieCore::on_apply_load_facts(
+    proto::link::Wire&,
+    std::span<const std::uint8_t> facts,
+    const FactFiles&
+) {
+    if (facts.size() != 1 || facts.front() != fact_byte(Fact::CmosUnread)) {
+        return std::unexpected(proto::FileSize::of(facts).refusal(Errc::bad_format, ERR_SITE()));
+    }
+    cmos_unread_ = true;
+    return RowsMoved::No;
+}
+
 std::optional<mra::NvramSave> ArchieCore::save_image() const noexcept {
     TASTY_SEAT_BODY(ArchieCore);
+    if (cmos_unread_)
+        return std::nullopt;
     return mra::NvramSave{.index = kCmos.index, .size = proto::FileSize::of(kCmos.bytes)};
 }
 

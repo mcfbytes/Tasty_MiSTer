@@ -7,6 +7,7 @@
 #include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/seat_set.h"
 #include "infra/xthread/seat_main.h"
 #include "infra/xthread/seat_park.h"
 #include "infra/xthread/wake_flag.h"
@@ -39,6 +40,12 @@ public:
     ProcessMain& operator=(ProcessMain&&) = delete;
 
     static void pass(app::SessionOwner& owner) noexcept;
+
+    void serve_pauses(infra::SeatSet live) noexcept;
+
+    [[nodiscard]] bool launcher_chosen() const noexcept;
+
+    void retire_lw_at_exit() noexcept;
 
     void start() noexcept;
 

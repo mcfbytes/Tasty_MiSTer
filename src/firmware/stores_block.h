@@ -8,7 +8,6 @@
 #include "app/recents/ui_write_lane.h"
 #include "boot_parts.h"
 #include "infra/seat.h"
-#include "svc/config_snapshot.h"
 
 namespace mister::fw {
 
@@ -24,8 +23,6 @@ public:
 
     StoresBlock(const StoresBlock&) = delete;
     StoresBlock& operator=(const StoresBlock&) = delete;
-
-    void latch(const svc::ConfigSnapshot& c) noexcept { recents_.set_enabled(c.recents()); }
 
     app::recents::RecentsStore recents_;
     app::recents::PlayedHistory played_;

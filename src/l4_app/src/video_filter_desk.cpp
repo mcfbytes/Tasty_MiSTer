@@ -8,7 +8,7 @@
 #include "app/prelude_composer.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/staged_frame.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "infra/ascii.h"
 #include "infra/byte_view.h"
 #include "infra/message_sum.h"
@@ -60,13 +60,13 @@ std::string_view VideoFilterDesk::slot_file(svc::video::VFilter f) const noexcep
 }
 
 VideoFilterDesk::GammaState VideoFilterDesk::gamma_state() const noexcept {
-    if (!w_.composer.gamma_cap().nonzero())
+    if (!caps_.gamma.nonzero())
         return GammaState::Unsupported;
     return model_.gamma.enabled ? GammaState::On : GammaState::Off;
 }
 
 std::optional<svc::video::ShadowMaskMode> VideoFilterDesk::mask_mode() const noexcept {
-    if (!w_.composer.shadow_cap().nonzero())
+    if (!caps_.shadow.nonzero())
         return std::nullopt;
     return model_.mask.mode;
 }
@@ -270,20 +270,20 @@ void VideoFilterDesk::owe_all_() noexcept {
     mask_owed_ = true;
 }
 
-void VideoFilterDesk::service() noexcept {
+void VideoFilterDesk::service(VideoStager& wire, PreludeComposer& composer) noexcept {
     TASTY_SEAT_BODY(VideoFilterDesk);
-    if (!loaded_ || !w_.composer.idle() || !w_.wire.may_stage())
+    if (!loaded_ || !composer.idle() || !wire.may_stage())
         return;
     if (scaler_owed_) {
 
         svc::video::BuiltFilterSet built = svc::video::build_filter_set(w_.vfs, model_.scaler);
-        if (w_.composer.restream(std::move(built.set)))
+        if (composer.restream(std::move(built.set), wire))
             scaler_owed_ = false;
         return;
     }
     service_gamma_();
     service_mask_();
-    drain_tables_();
+    drain_tables_(wire);
 }
 
 void VideoFilterDesk::service_gamma_() noexcept {
@@ -333,18 +333,18 @@ void VideoFilterDesk::service_mask_() noexcept {
     queue_(svc::video::TableOp::ShadowMask, words);
 }
 
-void VideoFilterDesk::drain_tables_() noexcept {
-    const auto bound = w_.wire.bound_core();
+void VideoFilterDesk::drain_tables_(VideoStager& wire) noexcept {
+    const auto bound = wire.bound_core();
     if (!bound)
         return;
-    while (!tables_.empty() && w_.wire.may_stage()) {
+    while (!tables_.empty() && wire.may_stage()) {
         TableJob& job = tables_.front();
         const std::span<const hal::LinkWord> cut = table_limit(job.op).cut(job.words);
         StagedFrame::TableChunk t{};
         t.op = job.op;
         t.count = FrameWordCount::of_cut(cut);
         std::ranges::copy(cut, t.w.begin());
-        if (!w_.wire.stage(infra::make<StagedFrame>(t), bound->gen))
+        if (!wire.stage(infra::make<StagedFrame>(t), bound->gen))
             return;
         job.words.erase(job.words.begin(), job.words.begin() + std::ssize(cut));
         job.started = true;
@@ -374,6 +374,7 @@ void VideoFilterDesk::abandon() noexcept {
     scaler_owed_ = false;
     gamma_owed_ = false;
     mask_owed_ = false;
+    caps_ = CoreCaps{};
     tables_.clear();
 }
 

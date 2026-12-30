@@ -61,9 +61,7 @@ Pinned pinned_of(SlotId slot) {
 
 }
 
-BluetoothPlan::BluetoothPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, kPinned.total()),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm) {
+BluetoothPlan::BluetoothPlan(const HdPlanInputs&) : ConnectSlotPlan(kPinned.total()) {
     TASTY_SEAT_BODY(BluetoothPlan);
     for (const SettingLayoutRow& r : kSettingLayout) {
         if (r.group != SettingGroup::ControllersBluetooth)
@@ -71,9 +69,23 @@ BluetoothPlan::BluetoothPlan(const HdPlanInputs& in)
         if (std::unique_ptr<IRow> row = settings_row_for(r))
             settings_.push_back(std::move(row));
     }
-    for (const std::unique_ptr<IRow>& row : settings_)
-        setting_refs_.emplace_back(*row);
-    insert_before(kPinned.first(), setting_refs_);
+    insert_settings(kPinned.first(), RowCount::truncating(settings_.size()));
+}
+
+infra::OptRef<IRow> BluetoothPlan::setting_row_(RowIndex at) const {
+    TASTY_SEAT_BODY(BluetoothPlan);
+    const auto row = RowSpan<const std::unique_ptr<IRow>>{settings_}.find(at);
+    return row ? infra::OptRef<IRow>{**row} : infra::OptRef<IRow>{};
+}
+
+RowView BluetoothPlan::setting_view_(const PageView& at) const {
+    TASTY_SEAT_BODY(BluetoothPlan);
+    return RowView{.at = at, .settings = infra::OptRef<const ISettingHost>{host_}};
+}
+
+RowCx BluetoothPlan::setting_cx_(PageCall& at) {
+    TASTY_SEAT_BODY(BluetoothPlan);
+    return RowCx{.at = at, .settings = infra::OptRef<ISettingHost>{host_}};
 }
 
 PageId BluetoothPlan::id() const {
@@ -96,25 +108,25 @@ ConnectDemand BluetoothPlan::connect_demand() const {
     return ConnectDemand::bluetooth(svc::connect::BtPageMode::Paired, PairStart::Pick);
 }
 
-bool BluetoothPlan::slot_shown(SlotId slot) const {
+bool BluetoothPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BluetoothPlan);
     if (slot.is(Slot::Paired))
-        return has_paired(views());
+        return has_paired(views(at));
     if (kDevices.contains(slot))
-        return device_at(views(), kDevices, slot).has_value();
+        return device_at(views(at), kDevices, slot).has_value();
     return true;
 }
 
-app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BluetoothPlan);
-    const std::optional<svc::connect::BtView>& bt = views().bt;
-    if (const auto device = device_at(views(), kDevices, slot)) {
-        const std::size_t at = *kDevices.subscript_of(slot);
+    const std::optional<svc::connect::BtView>& bt = views(at).bt;
+    if (const auto device = device_at(views(at), kDevices, slot)) {
+        const std::size_t index = *kDevices.subscript_of(slot);
         const bool named = !device->name.empty();
-        const std::string shown = privacy_mask_of(ctx_).shown(
+        const std::string shown = privacy_mask_of(at.ctx).shown(
             named ? PrivateKind::BtName : PrivateKind::BtAddress,
             named ? device->name.view() : device->addr.format().view(),
-            device_revealed_[at]
+            device_revealed_[index]
         );
         ConnectCell value{};
         (void)value.assign(device->connected ? "Connected" : "Not connected");
@@ -137,7 +149,7 @@ app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
                 "Adapter state",
                 bt_cell(bt).view()
             );
-            row.value_icon = bt_icon(views());
+            row.value_icon = bt_icon(views(at));
             return row;
         }
         case Slot::Name:
@@ -146,7 +158,7 @@ app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
             return connect_row(
                 RowKind::Value,
                 "Adapter name",
-                privacy_mask_of(ctx_)
+                privacy_mask_of(at.ctx)
                     .shown(PrivateKind::BtName, bt->adapter_name->view(), name_revealed_)
             );
         case Slot::Address:
@@ -155,7 +167,7 @@ app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
             return connect_row(
                 RowKind::Value,
                 "Adapter address",
-                privacy_mask_of(ctx_).shown(
+                privacy_mask_of(at.ctx).shown(
                     PrivateKind::BtAddress,
                     bt->adapter_addr->format().view(),
                     address_revealed_
@@ -179,10 +191,10 @@ app::hd::PageDescription::Row BluetoothPlan::slot_describe(SlotId slot) const {
     return connect_row(RowKind::Action, "Remove all pairings");
 }
 
-Transition BluetoothPlan::slot_select(SlotId slot) {
+Transition BluetoothPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(BluetoothPlan);
-    if (const std::optional<std::size_t> at = kDevices.subscript_of(slot)) {
-        device_revealed_[*at] = true;
+    if (const std::optional<std::size_t> index = kDevices.subscript_of(slot)) {
+        device_revealed_[*index] = true;
         return Transition{};
     }
     switch (slot.named<Slot>()) {
@@ -204,62 +216,71 @@ Transition BluetoothPlan::slot_select(SlotId slot) {
     }
     switch (pinned_of(slot)) {
         case Pinned::Reset:
-            (void)send(infra::make<Request>(Request::BtResetAdapter{}));
+            (void)send(infra::make<Request>(Request::BtResetAdapter{}), at);
             return Transition{};
         case Pinned::RemoveAll:
-            return ask(slot, "Remove all pairings?", kRemoveBody, kYesNo, kOnNo, false);
+            return ask(slot, "Remove all pairings?", kRemoveBody, kYesNo, kOnNo, false, at);
         case Pinned::Count:
             break;
     }
     return Transition{};
 }
 
-RowCx BluetoothPlan::row_cx() const {
+Footnote BluetoothPlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(BluetoothPlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-Footnote BluetoothPlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    return access_.footnote(focused);
+    return host_.access_.footnote(row_key(i), at);
 }
 
 infra::Tally BluetoothPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(BluetoothPlan);
-    return ConnectSlotPlan::refusals().sum(setting_refusals_).sum(access_.refusals());
+    return ConnectSlotPlan::refusals().sum(host_.refusals_).sum(host_.access_.refusals());
 }
 
-ISettingHost::Shown BluetoothPlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    return access_.shown(id);
+ISettingHost::Shown BluetoothPlan::SettingsHost::shown(
+    svc::SettingId id,
+    const PageView& at
+) const {
+    TASTY_SEAT_BODY(SettingsHost);
+    return access_.shown(id, at);
 }
 
-void BluetoothPlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    access_.step(id, dir);
+void BluetoothPlan::SettingsHost::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(SettingsHost);
+    access_.step(id, dir, at);
 }
 
-Transition BluetoothPlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    return access_.open(id);
+Transition BluetoothPlan::SettingsHost::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(SettingsHost);
+    return access_.open(id, at);
 }
 
-void BluetoothPlan::refuse() {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    setting_refusals_.add();
+void BluetoothPlan::SettingsHost::refuse() {
+    TASTY_SEAT_BODY(SettingsHost);
+    refusals_.add();
 }
 
-void BluetoothPlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
-    TASTY_SEAT_BODY(BluetoothPlan);
-    (void)access_.write(id, edit);
+void BluetoothPlan::SettingsHost::set(
+    svc::SettingId id,
+    const svc::SettingEdit& edit,
+    PageCall& at
+) {
+    TASTY_SEAT_BODY(SettingsHost);
+    (void)access_.write(id, edit, at);
 }
 
-Transition BluetoothPlan::slot_confirmed(SlotId slot, RowIndex choice) {
+Transition BluetoothPlan::slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(BluetoothPlan);
     (void)slot;
     if (choice == kYes)
-        (void)send(infra::make<Request>(Request::BtRemoveAll{}));
+        (void)send(infra::make<Request>(Request::BtRemoveAll{}), at);
     return Transition::pop();
+}
+
+std::optional<Transition> BluetoothPlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(BluetoothPlan);
+    if (const std::optional<Transition> said = ConnectSlotPlan::answer(answer, at))
+        return said;
+    return host_.access_.answer(answer, at);
 }
 
 }

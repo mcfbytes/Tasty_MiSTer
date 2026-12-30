@@ -56,6 +56,8 @@ public:
     [[nodiscard]] FioWordCount drain(FioWordCount budget_words) noexcept;
     [[nodiscard]] FioWordCount flush() noexcept;
     [[nodiscard]] bool take_window(LinkLine::Window w) noexcept;
+
+    [[nodiscard]] Ex<bool> close_late();
     void abandon() noexcept;
     void drop_queued() noexcept;
     [[nodiscard]] bool queue_idle() const noexcept;

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "app/capture/frame_arena.h"
-#include "app/capture/raw_frame_slot.h"
+#include "app/picture_pixels.h"
 #include "app/rgb_rows.h"
 #include "infra/seat.h"
 
@@ -16,7 +16,7 @@ public:
     HalfScaler(const HalfScaler&) = delete;
     HalfScaler& operator=(const HalfScaler&) = delete;
 
-    [[nodiscard]] RgbRows picture(const RawFrameSlot::Frame& s) noexcept;
+    [[nodiscard]] RgbRows picture(PicturePixels width, const RgbRows& rgb) noexcept;
 
     void release() noexcept { arena_.release(); }
 

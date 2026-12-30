@@ -31,6 +31,7 @@ inline constexpr auto kMacLcControlSlots = std::to_array<ControlSlot>({
 inline constexpr CoreProfile kMacLc{
     .kind = CoreKind::MacLc,
     .name = "MACLC",
+    .alias = "maciivi",
     .rbf = "MacLC",
     .services = {},
     .slots = {},
@@ -71,6 +72,18 @@ inline constexpr CoreProfile kMacQuadra800{
     .disk_formats = svc::kGcrFormatRows,
     .undeclared_role = SlotRole::Save,
     .rtc_zone = os::ZoneReading::InForce,
+};
+
+inline constexpr CoreProfile kLbMacTwo{
+    .kind = CoreKind::MacLbTwo,
+    .name = "lbmactwo",
+    .rbf = "",
+    .services = {},
+    .slots = {},
+    .boot_assets = {},
+    .signatures = {},
+    .disk_formats = svc::kGcrFormatRows,
+    .undeclared_role = SlotRole::Save,
 };
 
 std::unique_ptr<Core> make_maclc(const CoreProfile& p, const CoreGrant& g);

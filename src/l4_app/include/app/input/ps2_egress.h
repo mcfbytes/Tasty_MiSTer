@@ -34,20 +34,14 @@ public:
         svc::InputGates gates{};
     };
 
-    Ps2Egress(
-        proto::Ps2Keyboard& kbd,
-        proto::Ps2Mouse& mouse,
-        LinkTxChannel<SeatTag::Input>& inbox,
-        xthread::Counter& activity,
-        xthread::DiagLog& diag,
-        infra::OptRef<LwPadEndpoint> lw = {}
-    ) noexcept
-        : kbd_(kbd),
-          mouse_(mouse),
-          inbox_(inbox),
-          activity_(activity),
-          diag_(diag),
-          lw_(lw) {}
+    struct Carrier {
+        LinkTxChannel<SeatTag::Input>& inbox;
+        infra::OptRef<LwPadEndpoint> lw{};
+    };
+
+    Ps2Egress(xthread::Counter& activity, xthread::DiagLog& diag) noexcept
+        : activity_(activity),
+          diag_(diag) {}
 
     Ps2Egress(const Ps2Egress&) = delete;
     Ps2Egress& operator=(const Ps2Egress&) = delete;
@@ -55,27 +49,27 @@ public:
     [[nodiscard]] Flushed flush_ps2_frames_(
         bool muted,
         const svc::InputGates& gates,
-        InputKeyCounts& keys
+        InputKeyCounts& keys,
+        proto::Ps2Keyboard& kbd,
+        proto::Ps2Mouse& mouse,
+        Carrier to
     );
 
-    [[nodiscard]] bool flush_sink_frames(cores::IInputSink& sink) noexcept;
+    [[nodiscard]] bool flush_sink_frames(cores::IInputSink& sink, Carrier to) noexcept;
 
     [[nodiscard]] svc::InputGates sweep_dropped_keys_(
         const svc::InputGates& gates,
-        InputKeyCounts& keys
+        InputKeyCounts& keys,
+        proto::Ps2Keyboard& kbd
     ) noexcept;
 
-    void note_dropped_mouse_() noexcept;
+    void note_dropped_mouse_(const proto::Ps2Mouse& mouse) noexcept;
 
 private:
-    [[nodiscard]] bool has_room_(bool lw) const noexcept;
+    [[nodiscard]] static bool has_room_(bool lw, const Carrier& to) noexcept;
 
-    proto::Ps2Keyboard& kbd_;
-    proto::Ps2Mouse& mouse_;
-    LinkTxChannel<SeatTag::Input>& inbox_;
     xthread::Counter& activity_;
     xthread::DiagLog& diag_;
-    infra::OptRef<LwPadEndpoint> lw_;
     proto::FrameDrops wm_frame_drops_{};
     proto::FrameDrops wm_mouse_drops_{};
     bool sweep_owed_ = false;

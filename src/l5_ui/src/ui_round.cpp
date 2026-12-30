@@ -10,12 +10,15 @@
 #include <string_view>
 #include <utility>
 
+#include "app/config_follower.h"
 #include "app/hd/hd_osd_screen.h"
 #include "app/hps_framebuffer.h"
 #include "app/info_origin.h"
 #include "app/info_plane.h"
 #include "app/hd/page_description.h"
 #include "app/link_event_dispatch.h"
+#include "app/notice_list.h"
+#include "app/mt32_usb_desk.h"
 #include "app/output_geometry.h"
 #include "app/picture_place_desk.h"
 #include "app/recents/recents_store.h"
@@ -26,6 +29,7 @@
 #include "proto/types.h"
 #include "svc/config/menu_confirm.h"
 #include "svc/ini_catalog.h"
+#include "svc/nic_status.h"
 #include "ui/connect_port.h"
 #include "ui/connect_text.h"
 #include "ui/controller_port.h"
@@ -35,7 +39,6 @@
 #include "ui/page_ask.h"
 #include "ui/page_id.h"
 #include "ui/page_kind.h"
-#include "ui/settings/setting_format.h"
 #include "ui/settings/settings_port.h"
 #include "ui/tape_window.h"
 #include "ui/types.h"
@@ -53,6 +56,20 @@ bool user_tap_skips(PageId top) noexcept {
     return top == PageId::HdDefineWizard || top == PageId::JoyMap || top == PageId::ButtonRemap;
 }
 
+std::optional<app::InfoId> info_of(svc::NicRefusal why) noexcept {
+    switch (why) {
+        case svc::NicRefusal::None:
+            return std::nullopt;
+        case svc::NicRefusal::Unproven:
+            return app::InfoId::NicUnproven;
+        case svc::NicRefusal::Link:
+            return app::InfoId::NicLinkRefused;
+        case svc::NicRefusal::Start:
+            return app::InfoId::NicStartFailed;
+    }
+    return std::nullopt;
+}
+
 UiButtonMask chord_of(app::input::KeyIntent intent) noexcept {
     if (intent == app::input::KeyIntent::MenuWithAlt)
         return UiButtonMask{UiEvent::Alt};
@@ -64,11 +81,10 @@ UiButtonMask chord_of(app::input::KeyIntent intent) noexcept {
 }
 
 svc::MenuConfirm UiRound::confirm_face(const PageContext& ctx) {
-    const SettingAccess access{ctx.settings, ctx.clock, infra::OptRef<ConfirmLaunch>{}};
-    if (!access.port())
+    if (!ctx.settings)
         return svc::MenuConfirm::East;
-    const std::optional<svc::SettingNumber> swap = access.current(svc::SettingId::MenuSwapConfirm)
-                                                       .as_number();
+    const std::optional<svc::SettingNumber>
+        swap = ctx.settings->in_force(svc::SettingId::MenuSwapConfirm).as_number();
     return swap ? svc::menu_confirm_of(*swap) : svc::MenuConfirm::East;
 }
 
@@ -150,14 +166,14 @@ void UiRound::on(const app::input::RawKeyEdge& edge) noexcept {
 
     if (!model_.hd_tree()
         && !model_.keys_captured()
-        && front_end_.on_key(edge, model_.status_words(), model_.front_end(), ui_tx_))
+        && front_end_.on_key(edge, model_.status_words(), model_.front_end_live(), ui_tx_))
         return;
     decoder_.push_raw(code, chord_of(edge.intent));
 }
 
 bool UiRound::on(const proto::LinkEvent::OsdMask& m) noexcept {
     TASTY_SEAT_BODY(UiRound);
-    model_.on_hd_mask(m.mask, m.front_end, ctx_.ui_requests);
+    model_.on_hd_mask(m.mask, m.front_end, ctx_);
     return false;
 }
 
@@ -217,6 +233,18 @@ bool UiRound::post_servant_(const app::ServantNoticeRecord& record, infra::Tally
     }
     model_.post_notice(text, cores::NoticeHold::Info, model_.conf_gen());
     return true;
+}
+
+void UiRound::list_nic_refusal_() {
+    TASTY_SEAT_BODY(UiRound);
+    svc::NicStatus now{};
+    if (!nic_ || !ctx_.notices || !nic_reader_.take_if_changed(*nic_, now))
+        return;
+    if (now.picks_refused == nic_told_)
+        return;
+    nic_told_ = now.picks_refused;
+    if (const std::optional<app::InfoId> id = info_of(now.refusal))
+        ctx_.notices->add({.id = *id});
 }
 
 void UiRound::show_tape_() {
@@ -302,14 +330,15 @@ bool UiRound::apply_act_(PanelButtons::Act act) {
             button_injects_.add();
             return true;
         case Act::UserHoldEnd:
-            return model_.offer_user_hold(UserHold::Ended);
+            return model_.offer_user_hold(UserHold::Ended, ctx_);
         case Act::UserLongPress:
 
-            return model_.offer_user_hold(UserHold::Began) || model_.open_define_buttons(ctx_);
+            return model_.offer_user_hold(UserHold::Began, ctx_)
+                || model_.open_define_buttons(ctx_);
         case Act::UserTap:
 
             if (model_.stack().focus_id() == PageId::UsbWait)
-                return model_.offer_user_hold(UserHold::Began);
+                return model_.offer_user_hold(UserHold::Began, ctx_);
             if (!user_tap_skips(model_.stack().top_id()))
                 return false;
             decoder_.push_synth(proto::KeyCode{KEY_ALTERASE});
@@ -398,6 +427,14 @@ void UiRound::boot_witness() {
     osd_file_.on_visible(last_show_ == proto::LinkOp::OsdShow::Menu);
 }
 
+void UiRound::forget_cells() noexcept {
+    TASTY_SEAT_BODY(UiRound);
+    model_.forget_cells(ctx_.session);
+    front_end_.drop_pending();
+    if (hd_)
+        hd_->on_core_switch();
+}
+
 void UiRound::publish_page_record() {
     const auto us_of = [](std::int64_t ns) noexcept {
         return static_cast<std::uint32_t>(std::clamp<std::int64_t>(ns / 1000, 0, UINT32_MAX));
@@ -411,6 +448,9 @@ void UiRound::publish_page_record() {
         counters.cell_refusals,
         counters.page_refusals
     };
+
+    if (ctx_.mt32)
+        rec.page_refusals = rec.page_refusals.sum(ctx_.mt32->refusals());
     rec.button_levels = buttons_.button_levels();
     rec.button_edges = buttons_.button_edges();
     rec.button_longs = buttons_.button_longpresses();
@@ -433,7 +473,7 @@ void UiRound::publish_page_record() {
 bool UiRound::host_board_(os::RawMonotonicClock::time_point now) {
     bool moved = false;
     if (!board_.active().is_empty() && model_.stack().empty()) {
-        moved = model_.open_indicators(ctx_, board_);
+        moved = model_.open_indicators(ctx_);
     }
     const auto up_page = model_.stack().top();
     const bool up = up_page && up_page->facts().indicator_board;
@@ -513,6 +553,11 @@ app::UiRoundEdge UiRound::compose_(app::UiPassWork work) {
 void UiRound::run_(UiPassStep::Step step, Pass& pass) {
     using S = UiPassStep::Step;
     switch (step) {
+        case S::Notices:
+            list_nic_refusal_();
+            if (model_.drain_notices(ctx_))
+                pass.drained = true;
+            return;
         case S::Buttons:
             if (poll_buttons(pass.work))
                 pass.drained = true;
@@ -541,6 +586,9 @@ void UiRound::run_(UiPassStep::Step step, Pass& pass) {
             return;
         case S::Wake:
             wake_(pass);
+            return;
+        case S::Settings:
+            pump_settings_(pass);
             return;
         case S::Pump:
             pump_(pass);
@@ -643,6 +691,16 @@ void UiRound::wake_(Pass& pass) {
         && !(ctx_.picture && ctx_.picture->ending_owed());
 }
 
+void UiRound::pump_settings_(const Pass& pass) {
+    if (pass.idle || !ctx_.settings)
+        return;
+    const SettingsPort::Moved moved = ctx_.settings->pump(clock_.now());
+    if (moved.config && pass.work.follower)
+        pass.work.follower->follow(ctx_.settings->config());
+    if (moved.any && model_.osd_open())
+        model_.request_repaint();
+}
+
 void UiRound::pump_(Pass& pass) {
 
     while (ctx_.ui_requests) {
@@ -742,15 +800,18 @@ void UiRound::tick_hd_() {
 
     const auto post_pump_top = model_.stack().top();
     const bool lone_bar = post_pump_top && post_pump_top->facts().loading_bar;
+
+    const bool outranked = post_pump_top && post_pump_top->facts().outranks_load;
     const bool load_owns = model_.style().hd()
         && (loads_.active() || lone_bar)
-        && !model_.menu_has_focus();
+        && !model_.menu_has_focus()
+        && !outranked;
     if (load_owns) {
         if (loads_.shown()) {
             loads_.describe(described);
             page = &described;
         }
-    } else if (model_.hd_tree() && model_.describe_top(described)) {
+    } else if (model_.hd_tree() && model_.describe_top(described, ctx_)) {
         page = &described;
     }
     if (page)

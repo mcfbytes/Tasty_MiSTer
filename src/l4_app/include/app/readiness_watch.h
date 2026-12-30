@@ -18,35 +18,25 @@ class ReadinessWatch {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    class Host {
-    public:
-        virtual ~Host() = default;
-
-        [[nodiscard]] virtual bool ask_recovery_switch() = 0;
-
-        virtual void parkless_teardown() = 0;
-
-        virtual void fabric_suspect() noexcept = 0;
-
-    protected:
-        Host() = default;
-        Host(const Host&) = default;
-        Host& operator=(const Host&) = default;
-    };
-
     struct SwitchView {
         bool standing = false;
         bool programmed = false;
+    };
+
+    struct Lost {
+        bool recover = false;
     };
 
     struct Reboot {
         bool cold = false;
     };
 
-    struct Recovered {};
+    struct Recovered {
+        bool re_ask = false;
+    };
 
-    using End = std::variant<Reboot, Recovered>;
-    static_assert(std::variant_size_v<End> == 2);
+    using Next = std::variant<Lost, Reboot, Recovered>;
+    static_assert(std::variant_size_v<Next> == 3);
 
     struct Tally {
         infra::Tally recoveries{};
@@ -64,7 +54,9 @@ public:
     ReadinessWatch(const ReadinessWatch&) = delete;
     ReadinessWatch& operator=(const ReadinessWatch&) = delete;
 
-    [[nodiscard]] std::optional<End> watch_readiness(SwitchView sw, Host& host);
+    [[nodiscard]] std::optional<Next> watch_readiness(SwitchView sw);
+
+    [[nodiscard]] std::optional<Next> begin_recovery(bool standing);
 
     void set_readiness_poll_budget(std::uint32_t n) noexcept { readiness_poll_budget_ = n; }
 
@@ -86,9 +78,9 @@ public:
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
-    [[nodiscard]] std::optional<End> recover_session_(SwitchView sw, Host& host);
+    [[nodiscard]] Lost recover_session_(SwitchView sw);
 
-    [[nodiscard]] std::optional<End> probe_for_recovery_(SwitchView sw, Host& host);
+    [[nodiscard]] std::optional<Next> probe_for_recovery_(SwitchView sw);
 
     const hal::PinLevelCell& levels_;
     BitstreamProgrammer& programmer_;

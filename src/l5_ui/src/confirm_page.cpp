@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/confirm_page.h"
 
+#include <utility>
+
 #include "app/hd/hd_panel_plan.h"
 #include "app/hd/hd_window.h"
 #include "app/hd/page_description.h"
-#include "ui/confirm_host.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_row.h"
@@ -13,60 +14,60 @@
 
 namespace mister::ui {
 
-bool ConfirmPage::walk(PageWalk& out) const {
+bool ConfirmPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(ConfirmPage);
     (void)out.page.title.assign(spec_.title);
     out.page.shape = app::hd::PageDescription::Shape::Choice;
     out.title_arrow = OsdRenderer::kArrowNone;
 
-    const RowSpan<const std::string_view> body{spec_.body};
+    const RowCount body = spec_.body.size();
     const RowSpan<const std::string_view> choices{spec_.choices};
-    const RowCount total = body.size() + choices.size();
-    const RowIndex selected = choices.empty() ? RowIndex{} : row_after(body.size()) + sel_.before();
+    const RowCount total = body + choices.size();
+    const RowIndex selected = choices.empty() ? RowIndex{} : row_after(body) + sel_.before();
 
     const app::hd::HdWindow win = out.window(selected, total);
 
-    const auto choice_of = [&](RowIndex at) {
-        return RowIndex{} + (at - row_after(body.size()));
+    const auto choice_of = [&](RowIndex row) {
+        return RowIndex{} + (row - row_after(body));
     };
 
-    const auto classic_at = [&](RowIndex at) {
-        if (at < row_after(body.size())) {
+    const auto classic_at = [&](RowIndex row) {
+        if (row < row_after(body)) {
             return classic_row(
-                osd_row_at(at.before()),
-                body[at],
+                osd_row_at(row.before()),
+                spec_.body[row],
                 {.arrow = OsdRenderer::kArrowNone}
             );
         }
-        const RowIndex i = choice_of(at);
+        const RowIndex i = choice_of(row);
         return classic_row(
-            osd_row_at(at.before()),
+            osd_row_at(row.before()),
             choices[i],
             {.inverted = sel_ == i, .arrow = OsdRenderer::kArrowNone}
         );
     };
 
     const RowRange window = rows(win.start, win.len);
-    for (const RowIndex at : window) {
+    for (const RowIndex row : window) {
         PageRow r;
         r.has_hd = true;
-        if (at < row_after(body.size())) {
+        if (row < row_after(body)) {
             r.hd.kind = app::hd::PageDescription::RowKind::Text;
-            (void)r.hd.label.assign(body[at]);
+            (void)r.hd.label.assign(spec_.body[row]);
         } else {
             r.hd.kind = app::hd::PageDescription::RowKind::Action;
-            (void)r.hd.label.assign(choices[choice_of(at)]);
-            r.hd.selected = !choices.empty() && at == selected;
+            (void)r.hd.label.assign(choices[choice_of(row)]);
+            r.hd.selected = !choices.empty() && row == selected;
         }
-        r.classic = classic_at(at);
+        r.classic = classic_at(row);
         if (!out.push(r))
             break;
     }
-    for (const RowIndex at : rows(total)) {
-        if (window.contains(at))
+    for (const RowIndex row : rows(total)) {
+        if (window.contains(row))
             continue;
         PageRow r;
-        r.classic = classic_at(at);
+        r.classic = classic_at(row);
         if (!out.push(r))
             break;
     }
@@ -80,28 +81,40 @@ bool ConfirmPage::walk(PageWalk& out) const {
     return true;
 }
 
-Transition ConfirmPage::handle(const UiEvent& ev) {
+Transition ConfirmPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(ConfirmPage);
-    if (!spec_.host)
+    if (!spec_.ask && spec_.unasked == Unasked::AnyKeyPops)
         return Transition::pop();
-    if (ev.buttons.intersects({UiEvent::Menu}))
-        return spec_.host->on_cancel();
-    if (ev.buttons.intersects({UiEvent::Select})) {
-        return spec_.host->on_confirm(sel_);
+    const bool cancel = ev.buttons.intersects({UiEvent::Menu});
+    if (cancel || ev.buttons.intersects({UiEvent::Select})) {
+        if (spec_.ask) {
+            answer_ = ConfirmAnswer{.ask = spec_.ask};
+            if (!cancel)
+                answer_->choice = sel_;
+            return Transition{};
+        }
+        return spec_.unasked == Unasked::CloseAll ? Transition::close_all() : Transition::leave();
     }
 
     const std::size_t n = spec_.choices.size();
     if (n != 0 && app::hd::choices_in_a_row(n)) {
         if (ev.buttons.intersects({UiEvent::Left}) && sel_ > RowIndex{}) {
-            set_selection(sel_ - kOneRow);
+            set_selection(sel_ - kOneRow, at);
         } else if (
             ev.buttons.intersects({UiEvent::Right})
             && sel_ + kOneRow < row_after(RowCount::truncating(n))
         ) {
-            set_selection(sel_ + kOneRow);
+            set_selection(sel_ + kOneRow, at);
         }
     }
     return Transition{};
+}
+
+std::optional<PopupAnswer> ConfirmPage::take_answer() {
+    TASTY_SEAT_BODY(ConfirmPage);
+    if (!answer_)
+        return std::nullopt;
+    return PopupAnswer{.arm = *std::exchange(answer_, std::nullopt)};
 }
 
 }

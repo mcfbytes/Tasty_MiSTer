@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/load_belt.h"
 
-#include <algorithm>
 #include <type_traits>
 #include <utility>
 
@@ -10,7 +9,7 @@
 
 namespace mister::app {
 
-bool LoadBelt::offer(BeltOrders&& orders) {
+bool LoadBelt::offer(BeltOrders&& orders, OwnerIo& io) {
     TASTY_SEAT_BODY(LoadBelt);
     if (orders.addons_after)
         addons_after_.emplace(std::move(*orders.addons_after));
@@ -18,8 +17,8 @@ bool LoadBelt::offer(BeltOrders&& orders) {
         addons_.emplace(std::move(*orders.addons));
     const bool steps = orders.pieces || orders.load || orders.walk;
     if (steps && any_live(kLoaderBusy)) {
-        tally_.belt_offers_refused.add();
-        tally_.files_failed.add();
+        io.tally.belt_offers_refused.add();
+        io.tally.files_failed.add();
         return false;
     }
     if (orders.pieces)
@@ -63,50 +62,37 @@ void LoadBelt::refuse_walk(proto::ActKey gen) noexcept {
     walk_status_ = cores::MountStatus{.act = gen, .state = cores::MountState::Failed};
 }
 
-void LoadBelt::step(Host& host, cores::ILadderHost& ladder) {
+LoadBelt::Closed LoadBelt::step_role(
+    RungSlot slot,
+    IRungHost& host,
+    proto::BindGeneration conf_gen
+) {
     TASTY_SEAT_BODY(LoadBelt);
-    for (const RungRow& row : kRungRows) {
-        switch (row.source) {
-            case RungSource::Held:
-                host.step_held(row.slot);
-                break;
-            case RungSource::Role: {
 
-                const infra::OptRef<Rung> live = rung_(row.slot);
-                if (!live)
-                    break;
-                settle_(row.slot, live->step(edges_, ladder), host);
-                break;
-            }
-        }
-    }
+    const infra::OptRef<Rung> live = rung_(slot);
+    if (!live)
+        return {};
+    const Rung::Pass pass = live->step(edges_, host);
+    return settle_(slot, pass, host.io(), conf_gen);
 }
 
-void LoadBelt::step_companion(Host& host, cores::ILadderHost& ladder) {
+void LoadBelt::step_companion(IRungHost& host) {
     TASTY_SEAT_BODY(LoadBelt);
     if (!companion_walk_)
         return;
-    settle_(RungSlot::Companion, companion_walk_->step(edges_, ladder), host);
+    if (companion_walk_->step(edges_, host) == Rung::Pass::Done)
+        companion_walk_.reset();
 }
 
-LoadBelt::Wait LoadBelt::wait(const Host& host) const noexcept {
+LoadBelt::Wait LoadBelt::role_wait(
+    RungSlot slot,
+    const LinkTxChannel<SeatTag::Main>& inbox
+) const noexcept {
     TASTY_SEAT_BODY(LoadBelt);
-    Wait soonest = Wait::None;
-    for (const RungRow& row : kRungRows) {
-        Wait w = Wait::None;
-        switch (row.source) {
-            case RungSource::Held:
-                w = host.held_wait(row.slot);
-                break;
-            case RungSource::Role:
-                if (const infra::OptRef<const Rung> live = rung_(row.slot)) {
-                    w = live->wants_pass(edges_.inbox, edges_.level) ? Wait::Now : Wait::Later;
-                }
-                break;
-        }
-        soonest = std::max(soonest, w);
-    }
-    return soonest;
+    const infra::OptRef<const Rung> live = rung_(slot);
+    if (!live)
+        return Wait::None;
+    return live->wants_pass(inbox, edges_.level) ? Wait::Now : Wait::Later;
 }
 
 infra::OptRef<const LoadBelt::SaveStateHold> LoadBelt::savestate_hold() const noexcept {
@@ -130,14 +116,14 @@ void LoadBelt::open_gate() noexcept {
     gate_.reset();
 }
 
-void LoadBelt::refuse_gated(Host& host) {
+bool LoadBelt::refuse_gated(OwnerIo& io) {
     TASTY_SEAT_BODY(LoadBelt);
     if (!gate_)
-        return;
+        return false;
     gate_.reset();
     pieces_.reset();
-    tally_.files_failed.add();
-    host.content_failed(Errc::would_block);
+    io.tally.files_failed.add();
+    return true;
 }
 
 bool LoadBelt::addons_after_owed() const noexcept {
@@ -158,10 +144,14 @@ std::optional<Answered<cores::MountStatus>> LoadBelt::take_walk_answer() noexcep
     return std::exchange(walk_answered_, std::nullopt);
 }
 
-void LoadBelt::cancel() noexcept {
+void LoadBelt::cancel(OwnerIo& io) noexcept {
     TASTY_SEAT_BODY(LoadBelt);
+
+    const bool bar_up = load_
+        || (manifest_ && manifest_->pc() == ManifestLadder::Pc::Window)
+        || (walk_ && walk_->pc() == LoadWalk::Pc::Rung);
     if (pieces_)
-        pieces_->abandon(edges_);
+        pieces_->abandon(io);
     pieces_.reset();
     gate_.reset();
     addons_.reset();
@@ -171,19 +161,19 @@ void LoadBelt::cancel() noexcept {
     manifest_.reset();
     if (load_) {
         load_.reset();
-        edges_.windows.cancelled();
-        edges_.windows.publish();
-        auto events = edges_.events;
-        events.push(Event::ProgressUpdate{}, Event::Head{ERR_SITE(), {}, kUncaused});
+        io.windows.cancelled();
+        io.windows.publish();
     }
     walk_gen_ = {};
     walk_answered_.reset();
     walk_status_ = cores::MountStatus{};
     if (walk_) {
         walk_.reset();
-        edges_.windows.cancelled();
-        edges_.windows.publish();
+        io.windows.cancelled();
+        io.windows.publish();
     }
+    if (bar_up)
+        io.events.push(Event::ProgressUpdate{}, Event::Head{ERR_SITE(), {}, kUncaused});
 }
 
 void LoadBelt::drop_manifest() noexcept {
@@ -259,22 +249,27 @@ infra::OptRef<const Rung> LoadBelt::rung_(RungSlot slot) const noexcept {
     return rung_in_(*this, slot);
 }
 
-void LoadBelt::settle_(RungSlot slot, Rung::Pass pass, Host& host) {
+LoadBelt::Closed LoadBelt::settle_(
+    RungSlot slot,
+    Rung::Pass pass,
+    OwnerIo& io,
+    proto::BindGeneration conf_gen
+) {
     switch (slot) {
         case RungSlot::Addons:
-            return close_addons_(pass, host);
+            return close_addons_(pass, io);
         case RungSlot::Pieces:
-            return close_pieces_(pass, host);
+            return close_pieces_(pass, io);
         case RungSlot::Load:
-            return close_load_(pass, host);
+            return close_load_(pass, io, conf_gen);
         case RungSlot::Manifest:
-            return close_manifest_(pass, host);
+            return close_manifest_(pass, io, conf_gen);
         case RungSlot::Walk:
-            return close_walk_(pass, host);
+            return close_walk_(pass, io, conf_gen);
         case RungSlot::Companion:
             if (pass == Rung::Pass::Done)
                 companion_walk_.reset();
-            return;
+            return {};
         case RungSlot::BootLadder:
         case RungSlot::SavestateHold:
         case RungSlot::SaveMount:
@@ -284,138 +279,143 @@ void LoadBelt::settle_(RungSlot slot, Rung::Pass pass, Host& host) {
         case RungSlot::Sidecars:
         case RungSlot::StartChain:
         case RungSlot::kCount:
-            return;
+            return {};
     }
+    return {};
 }
 
-void LoadBelt::close_addons_(Rung::Pass pass, Host& host) {
+LoadBelt::Closed LoadBelt::close_addons_(Rung::Pass pass, OwnerIo& io) {
     if (pass == Rung::Pass::Waiting)
-        return;
-    tally_.addons_sent.add(addons_->sent());
-    tally_.addons_missing.add(addons_->missing());
+        return {};
+    io.tally.addons_sent.add(addons_->sent());
+    io.tally.addons_missing.add(addons_->missing());
     if (addons_->image_sent())
-        tally_.ram_images_sent.add();
+        io.tally.ram_images_sent.add();
     if (addons_->image_failed()) {
-        tally_.ram_images_declined.add();
-        auto events = edges_.events;
-        events.push(
+        io.tally.ram_images_declined.add();
+        io.events.push(
             Event::RamImageDeclined{.why = Errc::io},
             Event::Head{ERR_SITE(), {}, kUncaused}
         );
     }
     addons_.reset();
-    host.addons_closed();
+    return {.edge = Closed::Edge::AddonsClosed};
 }
 
-bool LoadBelt::tell_(cores::LoadNotice notice, const Host& host) noexcept {
-    const std::optional<CoreNotice> told = CoreNotice::of(notice, host.conf_gen());
+bool LoadBelt::tell(cores::LoadNotice notice, proto::BindGeneration conf_gen) noexcept {
+    TASTY_SEAT_BODY(LoadBelt);
+    const std::optional<CoreNotice> told = CoreNotice::of(notice, conf_gen);
     if (told)
         edges_.notices.publish(*told);
     return told.has_value();
 }
 
-void LoadBelt::close_pieces_(Rung::Pass pass, Host& host) {
+LoadBelt::Closed LoadBelt::close_pieces_(Rung::Pass pass, OwnerIo& io) {
     if (pass == Rung::Pass::Done) {
-        if (pieces_->resumed()) {
-            host.rest_ended();
-        } else {
-            tally_.files_loaded.add();
-            host.content_loaded();
-        }
-        (void)tell_(pieces_->notice(), host);
+        if (!pieces_->resumed())
+            io.tally.files_loaded.add();
 
-        FileTxPieces done = std::move(*pieces_);
+        Closed sent{.edge = Closed::Edge::PiecesSent, .run = std::move(pieces_)};
         pieces_.reset();
-        host.last_piece_sent(done);
-        return;
+        return sent;
     }
     if (pass != Rung::Pass::Failed)
-        return;
-    tally_.files_failed.add();
+        return {};
+    io.tally.files_failed.add();
 
     const bool owes = !pieces_->resumed();
     pieces_.reset();
-    if (owes)
-        host.content_failed(Errc::io);
-    else
-        host.rest_ended();
+    return {.edge = owes ? Closed::Edge::ContentFailed : Closed::Edge::RestEnded};
 }
 
-void LoadBelt::close_load_(Rung::Pass pass, Host& host) {
+LoadBelt::Closed LoadBelt::close_load_(
+    Rung::Pass pass,
+    OwnerIo& io,
+    proto::BindGeneration conf_gen
+) {
     if (pass != Rung::Pass::Done && pass != Rung::Pass::Failed)
-        return;
-    if (pass == Rung::Pass::Done)
-        (void)tell_(load_->notice(), host);
-    load_.reset();
+        return {};
+    Closed closed{.edge = Closed::Edge::ContentFailed};
     if (pass == Rung::Pass::Done) {
-        tally_.files_loaded.add();
-        edges_.windows.opened();
-        host.content_loaded();
-    } else {
-        tally_.files_failed.add();
-        host.content_failed(Errc::io);
+        (void)tell(load_->notice(), conf_gen);
+        closed.edge = Closed::Edge::ContentLoaded;
+        closed.landed = Landed{.key = load_->key(), .mark = load_->game_mark()};
+        (void)closed.landed->path.assign(load_->path());
     }
-    edges_.windows.publish();
+    load_.reset();
+    if (closed.landed) {
+        io.tally.files_loaded.add();
+        io.windows.opened();
+    } else {
+        io.tally.files_failed.add();
+    }
+    io.windows.publish();
+    return closed;
 }
 
-void LoadBelt::close_manifest_(Rung::Pass pass, Host& host) {
-    edges_.windows.publish();
+LoadBelt::Closed LoadBelt::close_manifest_(
+    Rung::Pass pass,
+    OwnerIo& io,
+    proto::BindGeneration conf_gen
+) {
+    io.windows.publish();
     if (pass == Rung::Pass::Failed) {
         const Errc why = manifest_->failure();
         manifest_.reset();
-        host.manifest_failed(why);
-        return;
+        return {.edge = Closed::Edge::ManifestFailed, .why = why};
     }
     if (pass != Rung::Pass::Done)
-        return;
+        return {};
 
     if (!manifest_->error().empty()) {
-        tally_.manifest_errors.add();
-        const bool told = tell_(
+        io.tally.manifest_errors.add();
+        const bool told = tell(
             {.text = manifest_->error(), .hold = cores::NoticeHold::Error},
-            host
+            conf_gen
         );
-        auto events = edges_.events;
-        events.push(
-            Event::InfoRequest{.id = InfoId::RomLoadFailed, .api_only = told},
+        io.events.push(
+            Event::InfoRequest{.id = InfoId::RomLoadFailed, .api_only = told, .gen = conf_gen},
             Event::Head{ERR_SITE(), {}, kUncaused}
         );
     }
     manifest_.reset();
-    host.manifest_done();
+    return {.edge = Closed::Edge::ManifestDone};
 }
 
-void LoadBelt::close_walk_(Rung::Pass pass, Host& host) {
+LoadBelt::Closed LoadBelt::close_walk_(
+    Rung::Pass pass,
+    OwnerIo& io,
+    proto::BindGeneration conf_gen
+) {
     if (pass != Rung::Pass::Done && pass != Rung::Pass::Failed)
-        return;
+        return {};
+    const bool done = pass == Rung::Pass::Done;
 
     const cores::LoadNotice said = walk_->notice();
-    const bool told = (pass == Rung::Pass::Done || said.hold != cores::NoticeHold::Summary)
-        && tell_(said, host);
-    if (pass == Rung::Pass::Done) {
-        tally_.files_loaded.add();
-        host.content_loaded();
+    const bool told = (done || said.hold != cores::NoticeHold::Summary) && tell(said, conf_gen);
+
+    const Errc why = walk_->refused() ? Errc::bad_format : Errc::io;
+    if (done) {
+        io.tally.files_loaded.add();
     } else {
-        tally_.files_failed.add();
+        io.tally.files_failed.add();
         if (walk_->refused() || walk_->stalled()) {
-            auto events = edges_.events;
-            events.push(
-                Event::InfoRequest{.id = InfoId::RomLoadFailed, .api_only = told},
+            io.events.push(
+                Event::InfoRequest{.id = InfoId::RomLoadFailed, .api_only = told, .gen = conf_gen},
                 Event::Head{ERR_SITE(), {}, kUncaused}
             );
         }
-
-        host.content_failed(walk_->refused() ? Errc::bad_format : Errc::io);
     }
     if (walk_gen_) {
         walk_status_ = cores::MountStatus{
             .act = walk_gen_,
-            .state = pass == Rung::Pass::Done ? cores::MountState::Done : cores::MountState::Failed
+            .state = done ? cores::MountState::Done : cores::MountState::Failed
         };
         walk_answered_ = Answered<cores::MountStatus>{.gen = walk_gen_, .value = walk_status_};
         walk_gen_ = {};
     }
     walk_.reset();
+    return {.edge = done ? Closed::Edge::ContentLoaded : Closed::Edge::ContentFailed, .why = why};
 }
 
 }

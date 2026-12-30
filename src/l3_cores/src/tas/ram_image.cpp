@@ -5,6 +5,7 @@
 
 #include "infra/crc32.h"
 #include "infra/prelude.h"
+#include "infra/wrapping.h"
 
 namespace mister::cores::tas {
 namespace {
@@ -13,7 +14,7 @@ class Pcg32 {
 public:
     explicit Pcg32(std::uint32_t seed) noexcept {
         step_();
-        state_ += seed;
+        state_ = infra::wrapping_add(state_, std::uint64_t{seed});
         step_();
     }
 
@@ -33,10 +34,10 @@ private:
 
     std::uint32_t step_() noexcept {
         const std::uint64_t s = state_;
-        state_ = s * kMultiplier + kIncrement;
+        state_ = infra::wrapping_add(infra::wrapping_mul(s, kMultiplier), kIncrement);
         const auto xorshift = static_cast<std::uint32_t>((s >> kXsrHighShift ^ s) >> kXsrLowShift);
         const auto rotate = static_cast<std::uint32_t>(s >> kRotateShift);
-        return xorshift >> rotate | xorshift << (-rotate & kRotateMask);
+        return xorshift >> rotate | xorshift << (infra::wrapping_neg(rotate) & kRotateMask);
     }
 
     std::uint64_t state_ = 0;

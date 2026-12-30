@@ -3,9 +3,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "infra/opt_ref.h"
 #include "infra/seat.h"
@@ -15,7 +15,6 @@
 #include "ui/hd_options_spec.h"
 #include "ui/options_view.h"
 #include "ui/placer.h"
-#include "ui/value_sheet.h"
 #include "svc/types.h"
 
 namespace mister::proto {
@@ -26,69 +25,50 @@ namespace mister::ui {
 
 class HdListPage;
 class IOptionsSurface;
-class OptionItem;
-struct PageContext;
+struct PageCall;
+struct PageView;
+struct SheetMove;
 
-class HdOptionsView final : public IOptionsView, private IValueSheet {
+class HdOptionsView final : public IOptionsView {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Entry {
-        PageContext& ctx;
-        std::string_view core;
-        proto::BindGeneration conf_gen{};
-    };
-
-    HdOptionsView(IOptionsSurface& surface, const HdOptionsSpec& spec) noexcept;
+    HdOptionsView(const HdOptionsSpec& spec, IOptionsSurface& desk, PageCall& at);
     ~HdOptionsView() override;
     HdOptionsView(const HdOptionsView&) = delete;
     HdOptionsView& operator=(const HdOptionsView&) = delete;
 
     PageId id() const override;
-
     BuildEnv walk_env(const BuildEnv& env) const override;
-
-    void on_model_rebuilt() override;
-
-    void on_table(const proto::ItemTable& table) noexcept;
-
-    void on_enter(const Entry& entry);
-
-    bool walk(PageWalk& out) const override;
-
-    Transition handle(const UiEvent& ev) override;
-    MenuMask mask() const override;
-    void set_selection(RowIndex i) override;
+    void on_model_rebuilt(IOptionsSurface& desk, PageCall& at) override;
+    void on_table(const proto::ItemTable& table) noexcept override;
+    void on_enter(const Entry& entry, IOptionsSurface& desk, PageCall& at) override;
+    bool walk(PageWalk& out, const IOptionsSurface& desk, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, IOptionsSurface& desk, PageCall& at) override;
+    std::optional<Transition> answer(
+        const PopupAnswer& answer,
+        IOptionsSurface& desk,
+        PageCall& at
+    ) override;
+    MenuMask mask(const IOptionsSurface& desk, const PageView& at) const override;
+    void set_selection(RowIndex i, IOptionsSurface& desk, PageCall& at) override;
     RowIndex selection() const override;
-    bool empty() const override;
-
+    bool empty(const IOptionsSurface& desk, const PageView& at) const override;
     infra::Tally refusals() const noexcept override;
 
     [[nodiscard]] bool sheet_open() const noexcept { return parked_ != nullptr; }
 
 private:
-    void open_sheet(const OptionItem& item) override;
-    void close_sheet() override;
+    [[nodiscard]] std::unique_ptr<HdListPage> make_list_(IOptionsSurface& desk, PageCall& at);
+    void rebuild_(IOptionsSurface& desk, PageCall& at);
+    void drop_(std::unique_ptr<HdListPage>& list);
 
-    [[nodiscard]] std::unique_ptr<HdListPage> make_list_();
+    void settle_(const SheetMove& move, const IOptionsSurface& desk, PageCall& at);
 
-    void rebuild_();
-    void retire_(std::unique_ptr<HdListPage> list);
-
-    void bury_();
-
-    void settle_();
-
-    IOptionsSurface& surface_;
     HdOptionsSpec spec_;
     HdOptionsSession session_;
     std::unique_ptr<HdListPage> list_;
-
     std::unique_ptr<HdListPage> parked_;
-
-    std::vector<std::unique_ptr<HdListPage>> retired_;
-    infra::OptRef<const OptionItem> sheet_ask_{};
-    bool sheet_done_ = false;
     infra::Tally retired_refusals_{};
 };
 

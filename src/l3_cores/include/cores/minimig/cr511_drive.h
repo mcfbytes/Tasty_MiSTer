@@ -10,12 +10,13 @@
 #include <string>
 #include <string_view>
 
+#include "cores/minimig/battery_image.h"
 #include "cores/minimig/cd_bus.h"
 #include "cores/minimig/cd_disc.h"
 #include "cores/minimig/cd_status.h"
 #include "cores/minimig/cr511_address.h"
 #include "cores/minimig/cr511_wire.h"
-#include "cores/nvram_store.h"
+#include "cores/drive_tally.h"
 #include "hal/reg_field.h"
 #include "infra/byte_count.h"
 #include "infra/byte_offset.h"
@@ -30,6 +31,7 @@
 #include "svc/disc/track.h"
 #include "svc/sector_types.h"
 #include "svc/types.h"
+#include "svc/vfs.h"
 
 namespace mister::cores::minimig {
 
@@ -79,7 +81,11 @@ public:
 
     static constexpr infra::ByteCount kSectorPieceBytes{1176};
 
-    enum class Pending : std::uint8_t { None, Write, StchAck };
+    enum class Pending : std::uint8_t { None, Write, StchAck, Nvram, Card };
+
+    explicit Cr511Drive(const svc::Vfs& vfs)
+        : nvram_(vfs, BatteryImage::kCdtvNvram),
+          card_(vfs, BatteryImage::kCdtvCard) {}
 
     void init(Instant now) noexcept;
 
@@ -99,7 +105,16 @@ public:
     [[nodiscard]] proto::DiskAct next(Instant now, BulkBytes bulk) noexcept;
     [[nodiscard]] std::optional<Instant> deadline(Instant now) const noexcept;
 
-    void lost() noexcept { pending_ = Pending::None; }
+    void lost() noexcept;
+
+    void osd_opened() noexcept;
+    void leaving() noexcept;
+
+    [[nodiscard]] bool owes_leaving() const noexcept {
+        return nvram_.owes_leaving() || card_.owes_leaving();
+    }
+
+    void add_saves_to(DriveTally& all) const noexcept;
 
     [[nodiscard]] Pending pending() const noexcept { return pending_; }
 
@@ -109,9 +124,9 @@ public:
 
     [[nodiscard]] svc::SectorSize sector_size() const noexcept { return sector_size_; }
 
-    [[nodiscard]] std::string_view nvram_path() const noexcept { return nvram_path_.view(); }
+    [[nodiscard]] std::string_view nvram_path() const noexcept { return nvram_.path(); }
 
-    [[nodiscard]] std::string_view card_path() const noexcept { return card_path_.view(); }
+    [[nodiscard]] std::string_view card_path() const noexcept { return card_.path(); }
 
 private:
     struct DriveFlags {
@@ -362,6 +377,7 @@ private:
 
     static constexpr std::size_t kQueued = 32;
 
+    [[nodiscard]] proto::DiskAct images_(Instant now, BulkBytes bulk) noexcept;
     [[nodiscard]] proto::DiskAct stch_(Instant now, BulkBytes bulk) noexcept;
     [[nodiscard]] proto::DiskAct cdda_(Instant now, BulkBytes bulk) noexcept;
     [[nodiscard]] proto::DiskAct read_data_(Instant now, BulkBytes bulk) noexcept;
@@ -423,8 +439,9 @@ private:
     Pending pending_ = Pending::None;
     bool music_turn_ = false;
 
-    SavePath nvram_path_{};
-    SavePath card_path_{};
+    BatteryImage nvram_;
+    BatteryImage card_;
+    bool leaving_ = false;
 };
 
 inline constexpr Cr511Drive::DriveFlags Cr511Drive::DriveFlags::kNotReady{1u << 0};

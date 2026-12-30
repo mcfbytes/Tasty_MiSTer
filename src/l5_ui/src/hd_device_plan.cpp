@@ -20,7 +20,6 @@
 #include "ui/engine_map_docs.h"
 #include "ui/hd_advanced_plans.h"
 #include "ui/device_faces.h"
-#include "ui/hd_rows/hd_gated_row.h"
 #include "ui/hd_plan_inputs.h"
 #include "ui/page_arg.h"
 #include "ui/page_context.h"
@@ -218,32 +217,41 @@ std::optional<svc::SettingNumber> device_deadzone(const SettingsPort& port, cons
     return row->radius;
 }
 
-bool HdDevicePlan::FactRow::shown() const {
+bool HdDeviceState::FactRow::shown(const HdDeviceState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(FactRow);
-    return plan_.fact_shown_(fact_);
+    return s.fact_shown_(fact_, cx.at);
 }
 
-Row HdDevicePlan::FactRow::describe(const RowCx&) const {
+Row HdDeviceState::FactRow::describe(const HdDeviceState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(FactRow);
-    return plan_.fact_row_(fact_);
+    return s.fact_row_(fact_, cx.at);
 }
 
-Transition HdDevicePlan::FactRow::select(const RowCx&) {
+Transition HdDeviceState::FactRow::select(HdDeviceState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(FactRow);
-    return plan_.fact_select_(fact_);
+    return s.fact_select_(fact_, cx.at);
 }
 
-Transition HdDevicePlan::FactRow::step(CycleDir dir, const RowCx&) {
+Transition HdDeviceState::FactRow::step(HdDeviceState& s, CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(FactRow);
-    plan_.fact_step_(fact_, dir);
+    s.fact_step_(fact_, dir, cx.at);
     return Transition{};
 }
 
-HdDevicePlan::HdDevicePlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      device_(in.arg.device().value_or(svc::KeyHash{})),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm) {
+HdDeviceState::HdDeviceState(const HdPlanInputs& in)
+    : device_(in.arg.device().value_or(svc::KeyHash{})) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    if (const infra::OptRef<const RosterEntry> e = entry_(in.at.view())) {
+        lock_target_ = e->player.value_or(svc::kPlayers.front());
+        if (const infra::OptRef<SettingsPort> port = in.at.ctx.settings)
+            deadzone_ = device_deadzone(*port, *e).value_or(svc::SettingNumber{});
+    }
+    settle_(in.at);
+}
+
+HdDevicePlan::HdDevicePlan(const HdPlanInputs& in) : HdRowPlan<HdDeviceState>(in) {
     TASTY_SEAT_BODY(HdDevicePlan);
+    using Fact = HdDeviceState::Fact;
     static constexpr std::array kFacts{
         Fact::Kind,
         Fact::Connection,
@@ -271,8 +279,7 @@ HdDevicePlan::HdDevicePlan(const HdPlanInputs& in)
         "every fact once, in row order"
     );
     for (const Fact f : kFacts) {
-        owned_.push_back(std::make_unique<FactRow>(*this, f));
-        refs_.emplace_back(*owned_.back());
+        list_.add(std::make_unique<HdDeviceState::FactRow>(f));
     }
 
     for (const SettingLayoutRow& r : kSettingLayout) {
@@ -281,37 +288,28 @@ HdDevicePlan::HdDevicePlan(const HdPlanInputs& in)
         if (r.key != svc::SettingId::WheelForce && r.key != svc::SettingId::WheelRange)
             continue;
         std::unique_ptr<IRow> row = settings_row_for(r);
-        if (!row)
-            continue;
-        inner_.push_back(std::move(row));
-        owned_.push_back(std::make_unique<HdGatedRow>(*inner_.back(), wheel_));
-        refs_.emplace_back(*owned_.back());
+        if (row)
+            list_.add(std::move(row)).gate = HdDeviceState::Gate::Wheel;
     }
-    if (const infra::OptRef<const RosterEntry> e = entry_()) {
-        lock_target_ = e->player.value_or(svc::kPlayers.front());
-        if (const infra::OptRef<SettingsPort> port = access_.port())
-            deadzone_ = device_deadzone(*port, *e).value_or(svc::SettingNumber{});
-    }
-    settle_();
 }
 
-infra::OptRef<const RosterEntry> HdDevicePlan::entry_() const noexcept {
-    const app::input::DeviceRoster* roster = controller_roster(ctx_);
+infra::OptRef<const RosterEntry> HdDeviceState::entry_(const PageView& at) const noexcept {
+    const app::input::DeviceRoster* roster = controller_roster(at.ctx);
     if (!roster)
         return {};
     return roster->find(device_);
 }
 
-void HdDevicePlan::settle_() {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
-    title_ = e ? device_name_shown(ctx_, *e) : std::string(kTitle);
+void HdDeviceState::settle_(PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at.view());
+    title_ = e ? device_name_shown(at.ctx, *e) : std::string(kTitle);
     wheel_ = e && e->kind == app::input::DeviceKind::Wheel;
 }
 
-bool HdDevicePlan::fact_shown_(Fact f) const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
+bool HdDeviceState::fact_shown_(Fact f, const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at);
     switch (f) {
         case Fact::Battery:
             return e && e->addr.has_value();
@@ -342,12 +340,12 @@ bool HdDevicePlan::fact_shown_(Fact f) const {
     return true;
 }
 
-Row HdDevicePlan::fact_row_(Fact f) const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
-    const infra::OptRef<SettingsPort> port = access_.port();
-    const bool verbs = e && ctx_.controllers;
-    const bool edits = e && port && access_.present();
+Row HdDeviceState::fact_row_(Fact f, const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at);
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
+    const bool verbs = e && at.ctx.controllers;
+    const bool edits = e && port && access_.present(at);
     Row r{};
     switch (f) {
         case Fact::Kind:
@@ -388,7 +386,8 @@ Row HdDevicePlan::fact_row_(Fact f) const {
             r.icon = IconId::PlayerChip;
             return r;
         case Fact::Battery: {
-            const std::optional<infra::Percent> level = e ? device_battery(ctx_, *e) : std::nullopt;
+            const std::optional<infra::Percent> level = e ? device_battery(at.ctx, *e)
+                                                          : std::nullopt;
             std::string shown{"Unknown"};
             if (level) {
                 shown = level->text().view();
@@ -407,7 +406,7 @@ Row HdDevicePlan::fact_row_(Fact f) const {
             r.enabled = verbs;
             return r;
         case Fact::Lock: {
-            const std::optional<Lock> held = edits ? lock_() : std::nullopt;
+            const std::optional<Lock> held = edits ? lock_(at) : std::nullopt;
             if (held) {
                 r = fact(
                     RowKind::Value,
@@ -425,20 +424,20 @@ Row HdDevicePlan::fact_row_(Fact f) const {
             return r;
         }
         case Fact::Spinner:
-            r = toggle("Use as spinner", edits && spinner_on_());
+            r = toggle("Use as spinner", edits && spinner_on_(at));
             r.enabled = edits;
             return r;
         case Fact::Separate:
             r = toggle(
                 "Separate controllers",
-                edits && entry_at_(svc::SettingId::NoMergeVidpid, vid_pid_digits(*e))
+                edits && entry_at_(svc::SettingId::NoMergeVidpid, vid_pid_digits(*e), at)
             );
             r.enabled = edits;
             return r;
         case Fact::OwnMap:
             r = toggle(
                 "Own button map",
-                edits && entry_at_(svc::SettingId::ControllerUniqueMapping, vid_pid_digits(*e))
+                edits && entry_at_(svc::SettingId::ControllerUniqueMapping, vid_pid_digits(*e), at)
             );
             r.enabled = edits;
             return r;
@@ -452,7 +451,7 @@ Row HdDevicePlan::fact_row_(Fact f) const {
         case Fact::UseJoystick:
             r = toggle(
                 "Use as joystick",
-                edits && entry_at_(svc::SettingId::KeyboardAsJoystick, vid_pid_digits(*e))
+                edits && entry_at_(svc::SettingId::KeyboardAsJoystick, vid_pid_digits(*e), at)
             );
             r.enabled = edits;
             return r;
@@ -462,7 +461,7 @@ Row HdDevicePlan::fact_row_(Fact f) const {
                 RowKind::Action,
                 {.label = "Forget button maps", .value = asked ? "Select again" : ""}
             );
-            r.enabled = verbs && ctx_.writes;
+            r.enabled = verbs && at.ctx.writes;
             return r;
         }
         case Fact::Count:
@@ -471,10 +470,10 @@ Row HdDevicePlan::fact_row_(Fact f) const {
     return r;
 }
 
-Transition HdDevicePlan::fact_select_(Fact f) {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
-    const infra::OptRef<SettingsPort> port = access_.port();
+Transition HdDeviceState::fact_select_(Fact f, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at.view());
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
     if (!e) {
         refusals_.add();
         return Transition{};
@@ -482,7 +481,7 @@ Transition HdDevicePlan::fact_select_(Fact f) {
     switch (f) {
         case Fact::Test:
         case Fact::Define:
-            if (!ctx_.controllers)
+            if (!at.ctx.controllers)
                 break;
             return Transition::push(
                 f == Fact::Test ? PageId::HdInputTester : PageId::HdDefineWizard,
@@ -491,10 +490,11 @@ Transition HdDevicePlan::fact_select_(Fact f) {
         case Fact::Lock: {
             if (!port)
                 break;
-            if (const std::optional<Lock> held = lock_()) {
+            if (const std::optional<Lock> held = lock_(at.view())) {
                 (void)write_entry_(
                     player_lock_key(held->player),
-                    svc::SettingEdit::remove_entry(held->at)
+                    svc::SettingEdit::remove_entry(held->at),
+                    at
                 );
                 return Transition{};
             }
@@ -502,15 +502,15 @@ Transition HdDevicePlan::fact_select_(Fact f) {
             const std::optional<svc::SettingValue> v = svc::SettingValue::text(pattern);
             if (pattern.empty() || !v)
                 break;
-            (void)write_entry_(player_lock_key(lock_target_), svc::SettingEdit::add_entry(*v));
+            (void)write_entry_(player_lock_key(lock_target_), svc::SettingEdit::add_entry(*v), at);
             return Transition{};
         }
         case Fact::Spinner: {
             if (!port)
                 break;
-            if (spinner_on_()) {
-                (void)access_.write(svc::SettingId::SpinnerVid, svc::SettingEdit::remove());
-                (void)access_.write(svc::SettingId::SpinnerPid, svc::SettingEdit::remove());
+            if (spinner_on_(at.view())) {
+                (void)access_.write(svc::SettingId::SpinnerVid, svc::SettingEdit::remove(), at);
+                (void)access_.write(svc::SettingId::SpinnerPid, svc::SettingEdit::remove(), at);
                 return Transition{};
             }
             const std::optional<svc::SettingValue> vid = svc::SettingValue::text(
@@ -521,21 +521,20 @@ Transition HdDevicePlan::fact_select_(Fact f) {
             );
             if (!vid || !pid)
                 break;
-            (void)access_.write(svc::SettingId::SpinnerVid, svc::SettingEdit::assign(*vid));
-            (void)access_.write(svc::SettingId::SpinnerPid, svc::SettingEdit::assign(*pid));
+            (void)access_.write(svc::SettingId::SpinnerVid, svc::SettingEdit::assign(*vid), at);
+            (void)access_.write(svc::SettingId::SpinnerPid, svc::SettingEdit::assign(*pid), at);
             return Transition{};
         }
         case Fact::Separate: {
             if (!port)
                 break;
             const std::string digits = vid_pid_digits(*e);
-            if (const std::optional<EntryIndex> at = entry_at_(
-                    svc::SettingId::NoMergeVidpid,
-                    digits
-                )) {
+            if (const std::optional<EntryIndex>
+                    index = entry_at_(svc::SettingId::NoMergeVidpid, digits, at.view())) {
                 (void)write_entry_(
                     svc::SettingId::NoMergeVidpid,
-                    svc::SettingEdit::remove_entry(*at)
+                    svc::SettingEdit::remove_entry(*index),
+                    at
                 );
                 return Transition{};
             }
@@ -544,20 +543,19 @@ Transition HdDevicePlan::fact_select_(Fact f) {
             );
             if (!v)
                 break;
-            (void)write_entry_(svc::SettingId::NoMergeVidpid, svc::SettingEdit::add_entry(*v));
+            (void)write_entry_(svc::SettingId::NoMergeVidpid, svc::SettingEdit::add_entry(*v), at);
             return Transition{};
         }
         case Fact::OwnMap: {
             if (!port)
                 break;
             const std::string digits = vid_pid_digits(*e);
-            if (const std::optional<EntryIndex> at = entry_at_(
-                    svc::SettingId::ControllerUniqueMapping,
-                    digits
-                )) {
+            if (const std::optional<EntryIndex>
+                    index = entry_at_(svc::SettingId::ControllerUniqueMapping, digits, at.view())) {
                 (void)write_entry_(
                     svc::SettingId::ControllerUniqueMapping,
-                    svc::SettingEdit::remove_entry(*at)
+                    svc::SettingEdit::remove_entry(*index),
+                    at
                 );
                 return Transition{};
             }
@@ -568,7 +566,8 @@ Transition HdDevicePlan::fact_select_(Fact f) {
                 break;
             (void)write_entry_(
                 svc::SettingId::ControllerUniqueMapping,
-                svc::SettingEdit::add_entry(*v)
+                svc::SettingEdit::add_entry(*v),
+                at
             );
             return Transition{};
         }
@@ -577,27 +576,30 @@ Transition HdDevicePlan::fact_select_(Fact f) {
                 break;
             if (const std::optional<DeadzoneRow> old = deadzone_row(*port, *e)) {
 
-                if (write_entry_(svc::SettingId::Deadzone, svc::SettingEdit::remove_entry(old->at)))
+                if (write_entry_(
+                        svc::SettingId::Deadzone,
+                        svc::SettingEdit::remove_entry(old->at),
+                        at
+                    ))
                     deadzone_pending_ = deadzone_;
                 return Transition{};
             }
             const std::optional<svc::SettingValue> v = deadzone_text(*e, deadzone_);
             if (!v)
                 break;
-            (void)write_entry_(svc::SettingId::Deadzone, svc::SettingEdit::add_entry(*v));
+            (void)write_entry_(svc::SettingId::Deadzone, svc::SettingEdit::add_entry(*v), at);
             return Transition{};
         }
         case Fact::UseJoystick: {
             if (!port)
                 break;
             const std::string digits = vid_pid_digits(*e);
-            if (const std::optional<EntryIndex> at = entry_at_(
-                    svc::SettingId::KeyboardAsJoystick,
-                    digits
-                )) {
+            if (const std::optional<EntryIndex>
+                    index = entry_at_(svc::SettingId::KeyboardAsJoystick, digits, at.view())) {
                 (void)write_entry_(
                     svc::SettingId::KeyboardAsJoystick,
-                    svc::SettingEdit::remove_entry(*at)
+                    svc::SettingEdit::remove_entry(*index),
+                    at
                 );
                 return Transition{};
             }
@@ -606,13 +608,17 @@ Transition HdDevicePlan::fact_select_(Fact f) {
             );
             if (!v)
                 break;
-            (void)write_entry_(svc::SettingId::KeyboardAsJoystick, svc::SettingEdit::add_entry(*v));
+            (void)write_entry_(
+                svc::SettingId::KeyboardAsJoystick,
+                svc::SettingEdit::add_entry(*v),
+                at
+            );
             return Transition{};
         }
         case Fact::Forget: {
-            if (!ctx_.writes || !ctx_.controllers)
+            if (!at.ctx.writes || !at.ctx.controllers)
                 break;
-            const std::optional<os::RawMonotonicClock::time_point> now = access_.now();
+            const std::optional<os::RawMonotonicClock::time_point> now = access_.now(at.view());
             if (!now)
                 break;
 
@@ -621,7 +627,7 @@ Transition HdDevicePlan::fact_select_(Fact f) {
                 return Transition{};
             }
             forget_until_.reset();
-            if (!forget_joystick_maps(*e, engine_core_of(ctx_).core, *ctx_.writes))
+            if (!forget_joystick_maps(*e, engine_core_of(at.ctx).core, *at.ctx.writes))
                 break;
             return Transition{};
         }
@@ -639,11 +645,11 @@ Transition HdDevicePlan::fact_select_(Fact f) {
     return Transition{};
 }
 
-void HdDevicePlan::fact_step_(Fact f, CycleDir dir) {
-    TASTY_SEAT_BODY(HdDevicePlan);
+void HdDeviceState::fact_step_(Fact f, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
     switch (f) {
         case Fact::Lock:
-            if (lock_()) {
+            if (lock_(at.view())) {
                 refusals_.add();
                 return;
             }
@@ -660,7 +666,7 @@ void HdDevicePlan::fact_step_(Fact f, CycleDir dir) {
         case Fact::Separate:
         case Fact::OwnMap:
         case Fact::UseJoystick:
-            (void)fact_select_(f);
+            (void)fact_select_(f, at);
             return;
         case Fact::Kind:
         case Fact::Connection:
@@ -676,9 +682,13 @@ void HdDevicePlan::fact_step_(Fact f, CycleDir dir) {
     }
 }
 
-std::optional<EntryIndex> HdDevicePlan::entry_at_(svc::SettingId id, std::string_view text) const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<SettingsPort> port = access_.port();
+std::optional<EntryIndex> HdDeviceState::entry_at_(
+    svc::SettingId id,
+    std::string_view text,
+    const PageView& at
+) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
     if (!port)
         return std::nullopt;
     return find_entry(*port, id, [&](std::string_view entry) {
@@ -686,56 +696,56 @@ std::optional<EntryIndex> HdDevicePlan::entry_at_(svc::SettingId id, std::string
     });
 }
 
-std::optional<HdDevicePlan::Lock> HdDevicePlan::lock_() const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
-    const infra::OptRef<SettingsPort> port = access_.port();
+std::optional<HdDeviceState::Lock> HdDeviceState::lock_(const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at);
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
     if (!e || !port)
         return std::nullopt;
     const std::string pattern = lock_pattern(*e);
     if (pattern.empty())
         return std::nullopt;
     for (const svc::PlayerIndex p : svc::kPlayers) {
-        const std::optional<EntryIndex> at = find_entry(
+        const std::optional<EntryIndex> index = find_entry(
             *port,
             player_lock_key(p),
             [&](std::string_view entry) { return infra::ieq(entry, pattern); }
         );
-        if (at)
-            return Lock{.player = p, .at = *at};
+        if (index)
+            return Lock{.player = p, .at = *index};
     }
     return std::nullopt;
 }
 
-bool HdDevicePlan::spinner_on_() const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const infra::OptRef<const RosterEntry> e = entry_();
-    if (!e || !access_.port())
+bool HdDeviceState::spinner_on_(const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const infra::OptRef<const RosterEntry> e = entry_(at);
+    if (!e || !at.ctx.settings)
         return false;
-    const std::optional<svc::SettingNumber> vid = access_.current(svc::SettingId::SpinnerVid)
+    const std::optional<svc::SettingNumber> vid = access_.current(svc::SettingId::SpinnerVid, at)
                                                       .as_number();
-    const std::optional<svc::SettingNumber> pid = access_.current(svc::SettingId::SpinnerPid)
+    const std::optional<svc::SettingNumber> pid = access_.current(svc::SettingId::SpinnerPid, at)
                                                       .as_number();
     const std::optional<std::uint16_t> v = vid ? vid->id16() : std::nullopt;
     const std::optional<std::uint16_t> p = pid ? pid->id16() : std::nullopt;
     return v && p && svc::Vid{*v} == e->vid && svc::Pid{*p} == e->pid;
 }
 
-bool HdDevicePlan::list_busy_() const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    const std::optional<os::RawMonotonicClock::time_point> now = access_.now();
+bool HdDeviceState::list_busy_(const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    const std::optional<os::RawMonotonicClock::time_point> now = access_.now(at);
     return list_until_ && now && !list_until_->expired_at(*now);
 }
 
-bool HdDevicePlan::write_entry_(svc::SettingId id, const svc::SettingEdit& edit) {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    if (list_busy_()) {
+bool HdDeviceState::write_entry_(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    if (list_busy_(at.view())) {
         refusals_.add();
         return false;
     }
-    if (!access_.write(id, edit))
+    if (!access_.write(id, edit, at))
         return false;
-    if (const std::optional<os::RawMonotonicClock::time_point> now = access_.now())
+    if (const std::optional<os::RawMonotonicClock::time_point> now = access_.now(at.view()))
         list_until_ = os::Deadline::at_point(*now + kListWait);
     return true;
 }
@@ -747,75 +757,70 @@ PageId HdDevicePlan::id() const {
 
 std::string_view HdDevicePlan::title() const {
     TASTY_SEAT_BODY(HdDevicePlan);
-    return title_;
+    return state_.title_;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdDevicePlan::rows() const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    return refs_;
-}
-
-RowCx HdDevicePlan::row_cx() const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    return RowCx{.settings = infra::OptRef<ISettingHost>{host_}};
-}
-
-Footnote HdDevicePlan::footnote(const IRow& focused) const {
+Footnote HdDevicePlan::row_footnote(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdDevicePlan);
 
     struct FactWords {
-        Fact fact;
+        HdDeviceState::Fact fact;
         std::string_view help;
         svc::SettingId key = svc::SettingId::kCount;
     };
 
-    constexpr std::array<FactWords, infra::ordinal(Fact::Count)> kWords{{
-        {.fact = Fact::Kind, .help = "What kind of device this is."},
-        {.fact = Fact::Connection, .help = "How the device reaches MiSTer."},
-        {.fact = Fact::Ids, .help = "The vendor and product ids."},
-        {.fact = Fact::Map,
+    constexpr std::array<FactWords, infra::ordinal(HdDeviceState::Fact::Count)> kWords{{
+        {.fact = HdDeviceState::Fact::Kind, .help = "What kind of device this is."},
+        {.fact = HdDeviceState::Fact::Connection, .help = "How the device reaches MiSTer."},
+        {.fact = HdDeviceState::Fact::Ids, .help = "The vendor and product ids."},
+        {.fact = HdDeviceState::Fact::Map,
          .help = "Where the button map comes from: the default, its own file or a database."},
-        {.fact = Fact::Player, .help = "The player slot the device holds now."},
-        {.fact = Fact::Battery, .help = "The level the device reports over Bluetooth."},
-        {.fact = Fact::Test, .help = "Shows this device's buttons and sticks live."},
-        {.fact = Fact::Define, .help = "Define this device's buttons with the device alone."},
-        {.fact = Fact::Lock,
+        {.fact = HdDeviceState::Fact::Player, .help = "The player slot the device holds now."},
+        {.fact = HdDeviceState::Fact::Battery,
+         .help = "The level the device reports over Bluetooth."},
+        {.fact = HdDeviceState::Fact::Test, .help = "Shows this device's buttons and sticks live."},
+        {.fact = HdDeviceState::Fact::Define,
+         .help = "Define this device's buttons with the device alone."},
+        {.fact = HdDeviceState::Fact::Lock,
          .help = "Left/Right picks the player; Select locks or unlocks.",
          .key = svc::SettingId::Player1Controller},
-        {.fact = Fact::Spinner,
+        {.fact = HdDeviceState::Fact::Spinner,
          .help = "This mouse drives the core's spinner.",
          .key = svc::SettingId::SpinnerVid},
-        {.fact = Fact::Separate,
+        {.fact = HdDeviceState::Fact::Separate,
          .help = "Each node of this device becomes its own controller.",
          .key = svc::SettingId::NoMergeVidpid},
-        {.fact = Fact::OwnMap,
+        {.fact = HdDeviceState::Fact::OwnMap,
          .help = "This device keeps a button map apart from same-model devices.",
          .key = svc::SettingId::ControllerUniqueMapping},
-        {.fact = Fact::DeadZone,
+        {.fact = HdDeviceState::Fact::DeadZone,
          .help = "Left/Right sets the stick dead zone; Select saves it.",
          .key = svc::SettingId::Deadzone},
-        {.fact = Fact::UseJoystick,
+        {.fact = HdDeviceState::Fact::UseJoystick,
          .help = "This keyboard's keys play as a joystick.",
          .key = svc::SettingId::KeyboardAsJoystick},
-        {.fact = Fact::Forget, .help = "Select twice removes this device's own button map files."},
+        {.fact = HdDeviceState::Fact::Forget,
+         .help = "Select twice removes this device's own button map files."},
     }};
     static_assert(
-        infra::rows_are_ordinal<infra::ordinal(Fact::Count)>(kWords, &FactWords::fact),
+        infra::rows_are_ordinal<infra::ordinal(HdDeviceState::Fact::Count)>(
+            kWords,
+            &FactWords::fact
+        ),
         "kWords: one row per Fact, each naming its own Fact"
     );
-    Footnote note = access_.footnote(focused);
-    for (std::size_t i = 0; i < owned_.size() && i < kWords.size(); ++i) {
-        if (owned_[i].get() != &focused)
-            continue;
-        if (!entry_()) {
+    Footnote note = state_.access_.footnote(row_key(i), at);
+
+    if (const auto words = RowSpan<const FactWords>{kWords}.find(i)) {
+        if (!state_.entry_(at)) {
             (void)note.help.assign(kGoneHelp);
         } else {
-            (void)note.help.assign(kWords[i].help);
+            (void)note.help.assign(words->help);
         }
 
-        const svc::SettingId key = kWords[i].key == svc::SettingId::Player1Controller
-            ? player_lock_key(lock_target_)
-            : kWords[i].key;
+        const svc::SettingId key = words->key == svc::SettingId::Player1Controller
+            ? player_lock_key(state_.lock_target_)
+            : words->key;
         if (key != svc::SettingId::kCount)
             (void)note.key_line.assign(svc::traits_of(key).ini_key);
     }
@@ -824,29 +829,29 @@ Footnote HdDevicePlan::footnote(const IRow& focused) const {
 
 infra::Tally HdDevicePlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdDevicePlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-void HdDevicePlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdDevicePlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdDevicePlan);
-    settle_();
-    if (!deadzone_pending_ || list_busy_())
+    state_.settle_(at);
+    if (!state_.deadzone_pending_ || state_.list_busy_(at.view()))
         return;
-    const infra::OptRef<const RosterEntry> e = entry_();
-    const infra::OptRef<SettingsPort> port = access_.port();
-    const svc::SettingNumber radius = *deadzone_pending_;
-    deadzone_pending_.reset();
+    const infra::OptRef<const RosterEntry> e = state_.entry_(at.view());
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
+    const svc::SettingNumber radius = *state_.deadzone_pending_;
+    state_.deadzone_pending_.reset();
 
     if (!e || !port || deadzone_row(*port, *e)) {
-        refusals_.add();
+        state_.refusals_.add();
         return;
     }
     const std::optional<svc::SettingValue> v = deadzone_text(*e, radius);
     if (!v) {
-        refusals_.add();
+        state_.refusals_.add();
         return;
     }
-    (void)write_entry_(svc::SettingId::Deadzone, svc::SettingEdit::add_entry(*v));
+    (void)state_.write_entry_(svc::SettingId::Deadzone, svc::SettingEdit::add_entry(*v), at);
 }
 
 ConnectDemand HdDevicePlan::connect_demand() const {
@@ -854,29 +859,34 @@ ConnectDemand HdDevicePlan::connect_demand() const {
     return ConnectDemand::bluetooth(svc::connect::BtPageMode::Paired, PairStart::Pick);
 }
 
-ISettingHost::Shown HdDevicePlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    return access_.shown(id);
+ISettingHost::Shown HdDeviceState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(HdDeviceState);
+    return access_.shown(id, at);
 }
 
-void HdDevicePlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    access_.step(id, dir);
+void HdDeviceState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    access_.step(id, dir, at);
 }
 
-Transition HdDevicePlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(HdDevicePlan);
-    return access_.open(id);
+Transition HdDeviceState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    return access_.open(id, at);
 }
 
-void HdDevicePlan::refuse() {
-    TASTY_SEAT_BODY(HdDevicePlan);
+void HdDeviceState::refuse() {
+    TASTY_SEAT_BODY(HdDeviceState);
     refusals_.add();
 }
 
-void HdDevicePlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
+void HdDeviceState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(HdDeviceState);
+    (void)access_.write(id, edit, at);
+}
+
+std::optional<Transition> HdDevicePlan::answer(const PopupAnswer& answer, PageCall& at) {
     TASTY_SEAT_BODY(HdDevicePlan);
-    (void)access_.write(id, edit);
+    return state_.access_.answer(answer, at);
 }
 
 }

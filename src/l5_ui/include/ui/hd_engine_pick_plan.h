@@ -12,8 +12,6 @@
 
 namespace mister::ui {
 
-struct HdPlanInputs;
-
 enum class EnginePick : std::uint8_t { Keyboards, LightGuns, Any };
 
 class HdEnginePickPlan final : public HdEnginePlan {
@@ -27,7 +25,7 @@ public:
         std::string_view none;
     };
 
-    HdEnginePickPlan(const HdPlanInputs& in, const Spec& spec);
+    explicit HdEnginePickPlan(const Spec& spec);
 
     PageId id() const override {
         TASTY_SEAT_BODY(HdEnginePickPlan);
@@ -35,14 +33,17 @@ public:
     }
 
 protected:
-    bool row_shown(RowIndex at) const override;
-    app::hd::PageDescription::Row row_describe(RowIndex at) const override;
-    Transition row_select(RowIndex at) override;
+    bool row_shown(RowIndex row, const PageView& at) const override;
+    app::hd::PageDescription::Row row_describe(RowIndex row, const PageView& at) const override;
+    Transition row_select(RowIndex row, PageCall& at) override;
     std::string_view row_help(RowIndex at) const override;
 
 private:
-    [[nodiscard]] infra::OptRef<const app::input::RosterEntry> match_(RowIndex at) const;
-    [[nodiscard]] bool any_match_() const;
+    [[nodiscard]] infra::OptRef<const app::input::RosterEntry> match_(
+        RowIndex row,
+        const PageView& at
+    ) const;
+    [[nodiscard]] bool any_match_(const PageView& at) const;
 
     Spec spec_;
 };

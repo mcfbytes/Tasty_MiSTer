@@ -7,6 +7,7 @@
 
 #include "cores/tas/movie_refusal.h"
 #include "infra/prelude.h"
+#include "svc/asset_name.h"
 #include "tasty_cli_refusal.h"
 #include "tasty_say.h"
 
@@ -31,7 +32,9 @@ void report_unhashable(
     const int n = static_cast<int>(rom.size());
     const std::optional<CR> why = cores::tas::movie_refusal_of(e);
     const std::string_view images = codec.core().disc_images();
-    if (!why)
+    if (!why && svc::asset_name::zip_split(rom).zipped)
+        say_rom_zipped(rom);
+    else if (!why)
         std::fprintf(stderr, "tasty: cannot read rom %.*s\n", n, rom.data());
     else if (*why == CR::ChdUnsupported)
         std::fprintf(stderr, "tasty: %s: %.*s\n", kChdSentence, n, rom.data());
@@ -46,6 +49,10 @@ void report_unhashable(
         );
     else
         std::fprintf(stderr, "tasty: cannot hash rom %.*s\n", n, rom.data());
+}
+
+void say_rom_zipped(std::string_view rom) noexcept {
+    tasty_sayf("tasty: unzip the rom first: {}", rom);
 }
 
 const char* tasty_movie_refusal_sentence(cores::tas::MovieRefusal why) noexcept {

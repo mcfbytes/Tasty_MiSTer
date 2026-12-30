@@ -1,36 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "app/link_tx_channel.h"
-#include "app/ui_request_ring.h"
 #include "infra/opt_ref.h"
-#include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "proto/bit_field.h"
 #include "proto/item_table.h"
 #include "ui/build_env.h"
 #include "ui/classic_options_view.h"
-#include "ui/docs_entry.h"
 #include "ui/hd_options_spec.h"
 #include "ui/hd_options_view.h"
-#include "ui/options_surface.h"
 #include "ui/options_view.h"
+#include "ui/options_desk.h"
 #include "ui/options_model.h"
 #include "ui/option_item.h"
 #include "ui/page.h"
-#include "ui/held_media.h"
-#include "ui/serial_desk.h"
-#include "ui/slot_pick_host.h"
-#include "ui/status_view.h"
 #include "ui/types.h"
-#include "cores/host_policy.h"
 #include "svc/types.h"
 #include "ui/core_place.h"
 
@@ -40,10 +29,7 @@ class Vfs;
 
 namespace mister::ui {
 
-class CoreOptionsPage final : public Page,
-                              public IMaskRebuild,
-                              public ICorePage,
-                              private IOptionsSurface {
+class CoreOptionsPage final : public Page, public IMaskRebuild, public ICorePage {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -51,15 +37,15 @@ public:
         const proto::ItemTable& table,
         const BuildEnv& env,
         std::string_view title,
-        infra::OptRef<const StatusView> status = {}
+        PageCall& at
     );
 
     CoreOptionsPage(
         const proto::ItemTable& table,
         const BuildEnv& env,
         std::string_view title,
-        infra::OptRef<const StatusView> status,
-        const HdOptionsSpec& hd
+        const HdOptionsSpec& hd,
+        PageCall& at
     );
     ~CoreOptionsPage() override;
 
@@ -68,23 +54,24 @@ public:
         return view_->id();
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override {
+    bool walk(PageWalk& out, const PageView& at) const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return view_->walk(out);
+        return view_->walk(out, desk_, at);
     }
 
-    Transition handle(const UiEvent& ev) override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    std::optional<Transition> on_answer(const PopupAnswer& answer, PageCall& at) override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView& at) const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return view_->mask();
+        return view_->mask(desk_, at);
     }
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall& at) override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        view_->set_selection(i);
+        view_->set_selection(i, desk_, at);
     }
 
     RowIndex selection() const override {
@@ -99,7 +86,7 @@ public:
 
     proto::SubmenuNo page() const noexcept override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return model_.page();
+        return desk_.model().page();
     }
 
     infra::OptRef<ICorePage> core_page() override {
@@ -109,104 +96,50 @@ public:
 
     CorePlace place() const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return CorePlace{.page = id(), .submenu = model_.page(), .row = view_->selection()};
+        return CorePlace{.page = id(), .submenu = desk_.model().page(), .row = view_->selection()};
     }
 
-    void take_up(const CorePlace& p) override {
+    void take_up(const CorePlace& p, PageCall& at) override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        view_->set_selection(p.row);
+        view_->set_selection(p.row, desk_, at);
     }
 
     PageFacts facts() const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
         PageFacts f{};
-        f.allows_cfg_switch = model_.page() == proto::kRootSubmenu;
+        f.allows_cfg_switch = desk_.model().page() == proto::kRootSubmenu;
         return f;
     }
 
-    proto::FieldValue status_field(BitField b) const noexcept {
-        return status_ ? status_->field(b) : proto::FieldValue{};
-    }
-
-    const OptionsModel& model() const noexcept override {
+    const OptionsModel& model() const noexcept {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return model_;
+        return desk_.model();
     }
 
-    void rebuild(const proto::ItemTable& table, const BuildEnv& env) override;
+    void rebuild(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) override;
 
     void offer_manual(std::string rel) noexcept {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        manual_ = std::move(rel);
+        desk_.offer_manual(std::move(rel));
     }
 
-    [[nodiscard]] bool empty() const override {
+    [[nodiscard]] bool empty(const PageView& at) const override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return view_->empty();
+        return view_->empty(desk_, at);
     }
 
     infra::Tally refusals() const noexcept override {
         TASTY_SEAT_BODY(CoreOptionsPage);
-        return refusals_.sum(view_->refusals())
-            .sum(picks_ ? picks_->refusals() : infra::Tally{})
-            .sum(serial_.refusals())
-            .sum(manual_viewer_.refusals());
+        return desk_.refusals().sum(view_->refusals());
     }
 
 private:
     friend struct CoreOptionsPageTestAccess;
 
-    void first_walk_(const proto::ItemTable& table, const BuildEnv& env);
+    void first_walk_(const proto::ItemTable& table, const BuildEnv& env, PageCall& at);
 
-    void refuse() override;
-    void write_status(BitField bits, proto::FieldValue value) override;
-    void toggle(BitField bits, bool ex) override;
-
-    Transition open_browser(const OptionItem& it) override;
-
-    PageId core_page(CorePage which) const override;
-
-    Transition open_manual(std::string_view rel) override;
-
-    std::string_view heading() const override;
-    proto::FieldValue field(BitField bits) const override;
-    StatusView live_words() const override;
-    Transition open_recents(const OptionItem& it) override;
-    void save_config() override;
-    std::string held_name(const OptionItem& it) const override;
-
-    void follow_rows_(const BuildEnv& env);
-
-    template <class A>
-    bool push_op(const A& op);
-
-    OptionsModel model_;
-
-    std::string title_;
-
-    SlotPickHost::Env env_;
-
-    infra::OptRef<const cores::HostPolicy> host_{};
-    infra::OptRef<const svc::Vfs> files_{};
-    HeldMedia media_{};
-    infra::OptRef<const StatusView> status_;
-    infra::OptRef<app::UiRequestRing> asks_{};
-    infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
-
-    SerialDesk serial_{};
-    std::optional<proto::StatusBit> serial_restart_option_{};
-
-    std::string manual_{};
-    DocsEntry manual_viewer_{};
-
-    std::optional<SlotPickHost> picks_;
-    infra::Tally refusals_{};
-
+    OptionsDesk desk_;
     std::unique_ptr<IOptionsView> view_;
-
-    infra::OptRef<ClassicOptionsView> classic_;
-
-    infra::OptRef<HdOptionsView> hd_;
 };
 
 }

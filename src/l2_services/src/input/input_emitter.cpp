@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "infra/prelude.h"
+#include "proto/link/frame_pad_encoder.h"
 
 namespace mister::svc::input {
 
@@ -20,7 +21,9 @@ void InputEmitter::hold_pads() noexcept {
 void InputEmitter::bind_pads(proto::ILinkFrame& frame) noexcept {
     if (!held_)
         hold_pads();
-    release_held_(framed_, frame);
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    (void)held_->release(link, joy_.wire());
+    held_.reset();
 }
 
 void InputEmitter::bind_relay(proto::BuildGeneration gen) noexcept {
@@ -43,13 +46,6 @@ std::optional<proto::link::PadRelay> InputEmitter::take_relay() noexcept {
     return moved;
 }
 
-void InputEmitter::release_held_(proto::ILinkPadEncoder& to, proto::ILinkFrame& frame) noexcept {
-    framed_.over(frame);
-    (void)held_->release(to, joy_.wire());
-    framed_.clear_frame();
-    held_.reset();
-}
-
 std::uint32_t InputEmitter::pad_facts_held() const noexcept {
     return held_ ? held_->held() : 0u;
 }
@@ -57,24 +53,22 @@ std::uint32_t InputEmitter::pad_facts_held() const noexcept {
 std::uint32_t InputEmitter::link_words_bound(PlayerIndex player) const noexcept {
     const proto::JoystickWire& w = joy_.wire();
     const bool follow_up = w.analog_capable && w.translates();
-    return route().link_words(
-        proto::link::JoystickPort::digital_opcode(joy_.wire_port(player)),
-        follow_up
-    );
+    const proto::UioOp op = proto::link::JoystickPort::digital_opcode(joy_.wire_port(player));
+    if (relay_)
+        return relay_->link_words(op, follow_up);
+    if (held_)
+        return held_->link_words(op, follow_up);
+    return proto::link::JoystickPort::kMaxDigitalPushWords;
 }
 
 Ex<bool> InputEmitter::submit(proto::ILinkFrame& frame, PlayerIndex player, proto::PadMasks masks) {
-    framed_.over(frame);
-    Ex<bool> sent = joy_.submit(route(), player, masks);
-    framed_.clear_frame();
-    return sent;
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    return joy_.submit(route_(link), player, masks);
 }
 
 Ex<bool> InputEmitter::release(proto::ILinkFrame& frame, PlayerIndex player, JoyMask composed) {
-    framed_.over(frame);
-    Ex<bool> sent = joy_.release(route(), player, composed);
-    framed_.clear_frame();
-    return sent;
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    return joy_.release(route_(link), player, composed);
 }
 
 Ex<void> InputEmitter::push_stick(
@@ -83,10 +77,8 @@ Ex<void> InputEmitter::push_stick(
     proto::StickSide side,
     proto::StickPos pos
 ) {
-    framed_.over(frame);
-    Ex<void> sent = joy_.push_stick(route(), player, side, pos);
-    framed_.clear_frame();
-    return sent;
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    return joy_.push_stick(route_(link), player, side, pos);
 }
 
 Ex<void> InputEmitter::push_paddle(
@@ -94,10 +86,8 @@ Ex<void> InputEmitter::push_paddle(
     PlayerIndex player,
     proto::PaddlePos pos
 ) {
-    framed_.over(frame);
-    Ex<void> sent = joy_.push_paddle(route(), player, pos);
-    framed_.clear_frame();
-    return sent;
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    return joy_.push_paddle(route_(link), player, pos);
 }
 
 Ex<void> InputEmitter::push_spinner(
@@ -105,10 +95,8 @@ Ex<void> InputEmitter::push_spinner(
     PlayerIndex player,
     proto::SpinnerDelta step
 ) {
-    framed_.over(frame);
-    Ex<void> sent = joy_.push_spinner(route(), player, step);
-    framed_.clear_frame();
-    return sent;
+    proto::link::FramePadEncoder link{frame, joy_.wire()};
+    return joy_.push_spinner(route_(link), player, step);
 }
 
 }

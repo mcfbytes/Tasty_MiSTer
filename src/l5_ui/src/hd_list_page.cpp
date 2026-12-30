@@ -2,8 +2,6 @@
 #include "ui/hd_list_page.h"
 
 #include <algorithm>
-#include <functional>
-#include <span>
 #include <string>
 #include <utility>
 
@@ -23,16 +21,15 @@ namespace mister::ui {
 
 using RowKind = app::hd::PageDescription::RowKind;
 
-HdListPage::HdListPage(std::unique_ptr<IHdPlan> plan, PageArg push_arg, HdFocusMemory& memory)
+HdListPage::HdListPage(std::unique_ptr<IHdPlan> plan, PageArg push_arg, const PageView& at)
     : plan_(std::move(plan)),
-      push_arg_(push_arg),
-      memory_(memory) {
+      push_arg_(push_arg) {
     TASTY_SEAT_BODY(HdListPage);
-    std::optional<RowIndex> start = preferred_();
+    std::optional<RowIndex> start = preferred_(at);
     if (!start && plan_->remembers_focus())
-        start = recalled_();
+        start = recalled_(at);
     if (!start)
-        start = first_focusable_from_(RowIndex{});
+        start = first_focusable_from_(RowIndex{}, at);
     if (start)
         sel_ = *start;
 }
@@ -42,13 +39,18 @@ PageId HdListPage::id() const {
     return plan_->id();
 }
 
+void HdListPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdListPage);
+    plan_->on_exit(at);
+}
+
 PageFacts HdListPage::facts() const {
     TASTY_SEAT_BODY(HdListPage);
     return plan_->facts();
 }
 
 HdListPage::PageRows HdListPage::page_rows_() const {
-    const RowCount n = RowCount::truncating(plan_->rows().size());
+    const RowCount n = plan_->row_count();
     PageRows s{};
     s.pinned = std::min({plan_->pinned(), n, kMaxRows});
     const RowCount body = n - s.pinned;
@@ -57,55 +59,53 @@ HdListPage::PageRows HdListPage::page_rows_() const {
     return s;
 }
 
-IRow& HdListPage::row_(const PageRows& s, RowIndex page_row) const {
-    const RowSpan<const std::reference_wrapper<IRow>> plan_rows{plan_->rows()};
-    const RowIndex at = page_row < row_after(s.body)
+RowIndex HdListPage::plan_row_(const PageRows& s, RowIndex page_row) const {
+    return page_row < row_after(s.body)
         ? page_row
-        : row_after(plan_rows.size() - s.pinned) + (page_row - row_after(s.body));
-    return plan_rows[at].get();
+        : row_after(plan_->row_count() - s.pinned) + (page_row - row_after(s.body));
 }
 
-bool HdListPage::shown_(const PageRows& s, RowIndex page_row) const {
-    return page_row < s.end() && row_(s, page_row).shown();
+bool HdListPage::shown_(const PageRows& s, RowIndex page_row, const PageView& at) const {
+    return page_row < s.end() && plan_->row_shown(plan_row_(s, page_row), at);
 }
 
-bool HdListPage::focusable_(RowIndex page_row) const {
+bool HdListPage::focusable_(RowIndex page_row, const PageView& at) const {
     const PageRows s = page_rows_();
-    return shown_(s, page_row) && focusable(row_(s, page_row).describe(plan_->row_cx()));
+    return shown_(s, page_row, at) && focusable(plan_->row_describe(plan_row_(s, page_row), at));
 }
 
-std::optional<RowIndex> HdListPage::first_focusable_from_(RowIndex from) const {
+std::optional<RowIndex> HdListPage::first_focusable_from_(RowIndex from, const PageView& at) const {
     const PageRows s = page_rows_();
     const RowCount n = s.addressed();
     if (n.empty())
         return std::nullopt;
-    RowIndex at = from;
-    while (at >= s.end())
-        at -= n;
+    RowIndex row = from;
+    while (row >= s.end())
+        row -= n;
     for (RowCount left = n; !left.empty(); left -= kOneRow) {
-        if (focusable_(at))
-            return at;
-        at += kOneRow;
-        if (at >= s.end())
-            at = RowIndex{};
+        if (focusable_(row, at))
+            return row;
+        row += kOneRow;
+        if (row >= s.end())
+            row = RowIndex{};
     }
     return std::nullopt;
 }
 
-std::optional<RowIndex> HdListPage::preferred_() const {
-    const std::optional<RowKey> want = plan_->preferred_focus();
+std::optional<RowIndex> HdListPage::preferred_(const PageView& at) const {
+    const std::optional<RowKey> want = plan_->preferred_focus(at);
     if (!want)
         return std::nullopt;
     const PageRows s = page_rows_();
     for (const RowIndex i : rows(s.addressed())) {
-        if (focusable_(i) && row_(s, i).key() == want)
+        if (focusable_(i, at) && plan_->row_key(plan_row_(s, i)) == want)
             return i;
     }
     return std::nullopt;
 }
 
-std::optional<RowIndex> HdListPage::recalled_() const {
-    const std::optional<HdFocusMemory::Focus> f = memory_.recall(
+std::optional<RowIndex> HdListPage::recalled_(const PageView& at) const {
+    const std::optional<HdFocusMemory::Focus> f = at.menu.hd_focus.recall(
         FocusKey::of(plan_->id(), push_arg_)
     );
     if (!f)
@@ -114,28 +114,28 @@ std::optional<RowIndex> HdListPage::recalled_() const {
     const RowCount n = s.addressed();
     if (f->key) {
         for (const RowIndex i : rows(n)) {
-            if (focusable_(i) && row_(s, i).key() == f->key)
+            if (focusable_(i, at) && plan_->row_key(plan_row_(s, i)) == f->key)
                 return i;
         }
     }
-    const RowIndex at = f->row;
-    for (RowCount d{}; d <= std::max(at.before(), n); d += kOneRow) {
-        if (at.before() >= d && focusable_(at - d))
-            return at - d;
-        if (focusable_(at + d))
-            return at + d;
+    const RowIndex index = f->row;
+    for (RowCount d{}; d <= std::max(index.before(), n); d += kOneRow) {
+        if (index.before() >= d && focusable_(index - d, at))
+            return index - d;
+        if (focusable_(index + d, at))
+            return index + d;
     }
     return std::nullopt;
 }
 
-HdListPage::Window HdListPage::window_(RowIndex prev_first) const {
+HdListPage::Window HdListPage::window_(RowIndex prev_first, const PageView& at) const {
     const PageRows s = page_rows_();
     Window w{};
     RowSet<kMaxRows.size()> body{};
     RowIndex sel_at{};
     bool sel_in_body = false;
     for (const RowIndex i : rows(s.body)) {
-        if (!shown_(s, i))
+        if (!shown_(s, i, at))
             continue;
         if (i == sel_) {
             sel_at = row_after(body.n);
@@ -147,7 +147,7 @@ HdListPage::Window HdListPage::window_(RowIndex prev_first) const {
     for (const RowIndex i : rows(row_after(s.body), s.pinned)) {
         if (pinned.n >= RowCount::truncating(pinned.at.size()))
             break;
-        if (shown_(s, i))
+        if (shown_(s, i, at))
             pinned.add(i);
     }
     w.pinned = pinned.n;
@@ -168,31 +168,32 @@ HdListPage::Window HdListPage::window_(RowIndex prev_first) const {
     return w;
 }
 
-void HdListPage::focus_(RowIndex i) {
+void HdListPage::focus_(RowIndex i, PageCall& at) {
     sel_ = i;
     if (!plan_->remembers_focus())
         return;
     const PageRows s = page_rows_();
-    const std::optional<RowKey> key = i < s.end() ? row_(s, i).key() : std::optional<RowKey>{};
-    memory_.remember(FocusKey::of(plan_->id(), push_arg_), HdFocusMemory::Focus{i, key});
+    const std::optional<RowKey> key = i < s.end() ? plan_->row_key(plan_row_(s, i))
+                                                  : std::optional<RowKey>{};
+    at.menu.hd_focus.remember(FocusKey::of(plan_->id(), push_arg_), HdFocusMemory::Focus{i, key});
 }
 
-MenuMask HdListPage::mask() const {
+MenuMask HdListPage::mask(const PageView& at) const {
     TASTY_SEAT_BODY(HdListPage);
     MenuMask m{};
     const PageRows s = page_rows_();
     for (const RowIndex i : rows(s.addressed())) {
-        if (focusable_(i))
+        if (focusable_(i, at))
             m = m.with(i);
     }
     return m;
 }
 
-void HdListPage::set_selection(RowIndex i) {
+void HdListPage::set_selection(RowIndex i, PageCall& at) {
     TASTY_SEAT_BODY(HdListPage);
     if (i != sel_)
-        plan_->on_focus_moved();
-    focus_(i);
+        plan_->on_focus_moved(at);
+    focus_(i, at);
 }
 
 RowIndex HdListPage::selection() const {
@@ -200,36 +201,35 @@ RowIndex HdListPage::selection() const {
     return sel_;
 }
 
-std::optional<Page::TierRun> HdListPage::tier_run(RowIndex at) const {
+std::optional<Page::TierRun> HdListPage::tier_run(RowIndex row, const PageView& at) const {
     TASTY_SEAT_BODY(HdListPage);
-    const MenuMask m = mask();
-    if (!m.contains(at))
+    const MenuMask m = mask(at);
+    if (!m.contains(row))
         return std::nullopt;
     const PageRows s = page_rows_();
-    const RowCx cx = plan_->row_cx();
-    const app::hd::RowTier tier = row_(s, at).describe(cx).tier;
-    MenuMask run = row_bit(at);
-    for (RowIndex i = at + kOneRow; i < row_after(kMaxRows); i += kOneRow) {
+    const app::hd::RowTier tier = plan_->row_describe(plan_row_(s, row), at).tier;
+    MenuMask run = row_bit(row);
+    for (RowIndex i = row + kOneRow; i < row_after(kMaxRows); i += kOneRow) {
         if (!m.contains(i))
             continue;
-        if (row_(s, i).describe(cx).tier != tier)
+        if (plan_->row_describe(plan_row_(s, i), at).tier != tier)
             break;
         run = run.with(i);
     }
-    for (RowIndex i = at; i > RowIndex{};) {
+    for (RowIndex i = row; i > RowIndex{};) {
         i -= kOneRow;
         if (!m.contains(i))
             continue;
-        if (row_(s, i).describe(cx).tier != tier)
+        if (plan_->row_describe(plan_row_(s, i), at).tier != tier)
             break;
         run = run.with(i);
     }
     return TierRun{.tier = tier, .rows = run};
 }
 
-bool HdListPage::empty() const {
+bool HdListPage::empty(const PageView& at) const {
     TASTY_SEAT_BODY(HdListPage);
-    return !first_focusable_from_(RowIndex{}).has_value();
+    return !first_focusable_from_(RowIndex{}, at).has_value();
 }
 
 infra::Tally HdListPage::refusals() const noexcept {
@@ -247,9 +247,9 @@ app::StatusDemand HdListPage::status_demand() const {
     return plan_->status_demand();
 }
 
-Transition HdListPage::on_tick(PageContext&) {
+Transition HdListPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdListPage);
-    return plan_->on_tick();
+    return plan_->on_tick(at);
 }
 
 bool HdListPage::holds_live_script() const {
@@ -262,11 +262,10 @@ bool HdListPage::bt_pairing_active() const {
     return plan_->holds_pairing();
 }
 
-bool HdListPage::walk(PageWalk& out) const {
+bool HdListPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdListPage);
-    const Window w = window_(out.page.first);
+    const Window w = window_(out.page.first, at);
     const PageRows s = page_rows_();
-    const RowCx cx = plan_->row_cx();
     (void)out.page.title.assign(plan_->title());
     out.title_arrow = OsdRenderer::kArrowNone;
     out.page.first = w.first;
@@ -277,17 +276,17 @@ bool HdListPage::walk(PageWalk& out) const {
     for (const RowIndex k : rows(w.count)) {
         PageRow r;
         r.has_hd = true;
-        app::hd::PageDescription::Row d = row_(s, w.page_row[k]).describe(cx);
+        app::hd::PageDescription::Row d = plan_->row_describe(plan_row_(s, w.page_row[k]), at);
         d.selected = focusable(d) && w.page_row[k] == sel_;
         r.hd = d;
         if (!out.push(r))
             break;
     }
 
-    const Window c = window_(RowIndex{});
+    const Window c = window_(RowIndex{}, at);
     for (const RowIndex line : rows(c.count)) {
         const RowIndex page_row = c.page_row[line];
-        const app::hd::PageDescription::Row d = row_(s, page_row).describe(cx);
+        const app::hd::PageDescription::Row d = plan_->row_describe(plan_row_(s, page_row), at);
         std::string text(d.label.view());
         if (d.kind == RowKind::Value && !d.value.empty())
             text.append("  ").append(d.value.view());
@@ -304,9 +303,9 @@ bool HdListPage::walk(PageWalk& out) const {
             break;
     }
 
-    (void)describe_hub(out.page);
-    if (focusable_(sel_)) {
-        const Footnote note = plan_->footnote(row_(s, sel_));
+    (void)describe_hub(out.page, at);
+    if (focusable_(sel_, at)) {
+        const Footnote note = plan_->row_footnote(plan_row_(s, sel_), at);
         out.page.help = note.help;
         out.page.key_line = note.key_line;
         out.page.banner = note.banner;
@@ -314,19 +313,18 @@ bool HdListPage::walk(PageWalk& out) const {
     return true;
 }
 
-bool HdListPage::describe_hub(app::hd::PageDescription& out) const {
+bool HdListPage::describe_hub(app::hd::PageDescription& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdListPage);
     out.hub = {};
     if (!plan_->hub() && !plan_->rail())
         return false;
     const PageRows s = page_rows_();
-    const RowCx cx = plan_->row_cx();
     for (const RowIndex i : rows(s.addressed())) {
         if (out.hub.count.full_in(out.hub.items))
             break;
-        if (!focusable_(i))
+        if (!focusable_(i, at))
             continue;
-        const app::hd::PageDescription::Row d = row_(s, i).describe(cx);
+        const app::hd::PageDescription::Row d = plan_->row_describe(plan_row_(s, i), at);
         app::hd::PageDescription::Hub::Item& item = out.hub.count.slot_after(out.hub.items);
         (void)item.label.assign(d.label.view());
         item.icon = d.icon;
@@ -338,7 +336,24 @@ bool HdListPage::describe_hub(app::hd::PageDescription& out) const {
     return !out.hub.count.empty();
 }
 
-Transition HdListPage::handle(const UiEvent& ev) {
+std::optional<Transition> HdListPage::on_answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdListPage);
+    if (const std::optional<Transition> said = plan_->row_answer(answer, at))
+        return said;
+    return plan_->answer(answer, at);
+}
+
+AskId HdListPage::held_ask() const noexcept {
+    TASTY_SEAT_BODY(HdListPage);
+    return plan_->held_ask();
+}
+
+void HdListPage::hold_ask(AskId ask) noexcept {
+    TASTY_SEAT_BODY(HdListPage);
+    plan_->hold_ask(ask);
+}
+
+Transition HdListPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(HdListPage);
     if (ev.buttons.intersects({UiEvent::Menu}))
         return Transition::close_all();
@@ -348,32 +363,35 @@ Transition HdListPage::handle(const UiEvent& ev) {
     const bool step = ev.buttons.intersects({UiEvent::Plus | UiEvent::Minus});
     if (!select && !step)
         return Transition{};
-    if (!focusable_(sel_)) {
+    if (!focusable_(sel_, at.view())) {
         if (select)
             refusals_.add();
         return Transition{};
     }
-    const RowCx cx = plan_->row_cx();
-    IRow& row = row_(page_rows_(), sel_);
+    const RowIndex row = plan_row_(page_rows_(), sel_);
     if (select)
-        return row.select(cx);
-    if (!row.describe(cx).steps)
+        return plan_->row_select(row, at);
+    if (!plan_->row_describe(row, at.view()).steps)
         return Transition{};
-    return row.step(ev.buttons.intersects({UiEvent::Plus}) ? CycleDir::Next : CycleDir::Back, cx);
+    return plan_->row_step(
+        row,
+        ev.buttons.intersects({UiEvent::Plus}) ? CycleDir::Next : CycleDir::Back,
+        at
+    );
 }
 
-void HdListPage::refocus_() {
-    if (focusable_(sel_))
+void HdListPage::refocus_(PageCall& at) {
+    if (focusable_(sel_, at.view()))
         return;
-    if (const std::optional<RowIndex> next = first_focusable_from_(sel_ + kOneRow)) {
-        focus_(*next);
+    if (const std::optional<RowIndex> next = first_focusable_from_(sel_ + kOneRow, at.view())) {
+        focus_(*next, at);
     }
 }
 
-void HdListPage::on_facts(const SystemFacts& facts, const SessionFacts& session) {
+void HdListPage::on_facts(PageCall& at) {
     TASTY_SEAT_BODY(HdListPage);
-    plan_->refresh(facts, session);
-    refocus_();
+    plan_->refresh(at);
+    refocus_(at);
 }
 
 infra::OptRef<IMaskRebuild> HdListPage::mask_rebuild() {
@@ -383,11 +401,11 @@ infra::OptRef<IMaskRebuild> HdListPage::mask_rebuild() {
     return infra::OptRef<IMaskRebuild>{static_cast<IMaskRebuild&>(*this)};
 }
 
-void HdListPage::rebuild(const proto::ItemTable& table, const BuildEnv& env) {
+void HdListPage::rebuild(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) {
     TASTY_SEAT_BODY(HdListPage);
     if (const infra::OptRef<IHdRewalk> r = plan_->rewalker())
-        r->rewalk(table, env);
-    refocus_();
+        r->rewalk(table, env, at);
+    refocus_(at);
 }
 
 proto::SubmenuNo HdListPage::page() const noexcept {

@@ -26,23 +26,21 @@
 #include "app/file_tx_pieces.h"
 #include "app/input/held_keys_cell.h"
 #include "app/interned_file.h"
-#include "app/link_tx_channel.h"
-#include "app/ocram_lane_writer.h"
 #include "app/load_key.h"
 #include "app/load_ladder.h"
 #include "app/load_walk.h"
 #include "app/load_window.h"
 #include "app/load_window_map.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/path_text.h"
 #include "app/picked_load.h"
 #include "app/load_belt.h"
 #include "app/stream_io.h"
 #include "app/types.h"
 #include "app/ui_request.h"
-#include "app/window_tally.h"
 #include "cores/core_window_decl.h"
 #include "cores/file_slot.h"
+#include "cores/game_mark.h"
 #include "cores/load_plan.h"
 #include "cores/loader.h"
 #include "cores/loader_context.h"
@@ -63,6 +61,7 @@
 #include "proto/status_cell.h"
 #include "proto/types.h"
 #include "svc/file.h"
+#include "svc/mount_refusal.h"
 
 namespace mister::svc {
 class Vfs;
@@ -75,9 +74,7 @@ struct TransferRow;
 
 namespace mister::app {
 
-class MountQueue;
 class NegotiatedCore;
-class OwnerLadder;
 
 class ContentPick {
     TASTY_SEAT_RESIDENT(Main);
@@ -108,29 +105,20 @@ public:
         BeltOrders orders{};
         std::optional<PathText> companion{};
         proto::WideIoIndex slot{};
+        std::optional<LoadBelt::Landed> loaded{};
     };
 
     struct Armed {
         bool taken = false;
         BeltOrders orders{};
         bool busy = false;
+        cores::GameMark mark{};
     };
 
-    class Host {
-    public:
-        [[nodiscard]] virtual bool arm_open_save(
-            const ContentRequest& cr,
-            UiRequest::SaveChoice choice,
-            CorrelationTag tag
-        ) = 0;
-
-        virtual void refuse_busy(UiRequest::Kind asked, CorrelationTag tag) noexcept = 0;
-
-    protected:
-        Host() = default;
-        Host(const Host&) = default;
-        Host& operator=(const Host&) = default;
-        virtual ~Host() = default;
+    struct Around {
+        const NegotiatedCore& core;
+        RungMask belt{};
+        bool mount_in_flight = false;
     };
 
     struct Tally {
@@ -140,23 +128,13 @@ public:
     };
 
     struct Wiring {
-        LinkTxChannel<SeatTag::Main>& inbox;
         const FileTxLevelCell& ftx_level_cell;
-        EventQueue<SeatTag::Main>& events;
         const svc::Vfs& vfs;
         ILoadWindowMap<seat_owner::Main>& window_map;
-        const NegotiatedCore& negotiated;
-        const MountQueue& mounts;
-        const OwnerLadder& ladder;
-        const LoadBelt& belt;
-        OwnerTally& owner_tally;
-        ActKeys& act_keys;
         const proto::StatusCell& status_cell;
         hal::FpgaAperture aperture;
-        WindowTally& windows;
         CoreNoticeCell& notices;
-
-        infra::OptRef<const OcramLaneWriter> lane{};
+        const svc::MountRefusalCell& mount_refusals;
 
         infra::OptRef<const input::HeldKeysCell> held_keys{};
     };
@@ -166,6 +144,15 @@ public:
     ContentPick(const ContentPick&) = delete;
     ContentPick& operator=(const ContentPick&) = delete;
 
+    [[nodiscard]] static bool replaces_save(
+        const UiRequest::LoadFile& req,
+        const NegotiatedCore& core
+    );
+    [[nodiscard]] static bool replaces_save(
+        const UiRequest::LoadFileByDigit& req,
+        const NegotiatedCore& core
+    );
+
     template <class R>
     [[nodiscard]] Out load_file(
         UiRequest::Kind asked,
@@ -173,47 +160,52 @@ public:
         CorrelationTag tag,
         BootRestore restore,
         const cores::tas::RamImageRecipe& ram_image,
-        CoreLoading::Phase loading
-    );
-
-    [[nodiscard]] After run_attached_load(
-        const PickedLoad& load,
         CoreLoading::Phase loading,
-        Host& host
+        const Around& around,
+        OwnerIo& io
     );
 
-    [[nodiscard]] After order_row_content(
+    [[nodiscard]] After launch_content(
         const ContentRequest& cr,
-        bool opensave,
-        UiRequest::SaveChoice choice,
-        CorrelationTag tag,
         CoreLoading::Phase loading,
-        Host& host
+        const Around& around,
+        OwnerIo& io
     );
-
-    [[nodiscard]] After launch_content(const ContentRequest& cr, CoreLoading::Phase loading);
-    [[nodiscard]] After perform_content(const ContentRequest& req, CoreLoading::Phase loading);
+    [[nodiscard]] After perform_content(
+        const ContentRequest& req,
+        CoreLoading::Phase loading,
+        const Around& around,
+        OwnerIo& io
+    );
 
     [[nodiscard]] Armed arm_loader(
         const ContentRequest& req,
+        const Around& around,
+        OwnerIo& io,
         std::string_view save = {},
         proto::FileSize save_bytes = {}
     );
 
-    [[nodiscard]] cores::LoaderContext loader_context_();
+    [[nodiscard]] cores::LoaderContext loader_context_(const NegotiatedCore& core);
 
     struct Derived {
         std::unique_ptr<svc::IFile> file;
         std::optional<svc::Crc32> key{};
+        cores::GameMark mark{};
     };
 
     [[nodiscard]] Ex<Derived> derive_(
         const ContentRequest& req,
         std::unique_ptr<svc::IFile> raw,
-        proto::FileSize size
+        proto::FileSize size,
+        const NegotiatedCore& core
     );
 
-    [[nodiscard]] bool order_empty_bracket_(const ContentRequest& req, std::string_view path);
+    [[nodiscard]] bool order_empty_bracket_(
+        const ContentRequest& req,
+        std::string_view path,
+        OwnerIo& io
+    );
 
     [[nodiscard]] std::optional<ContentRequest> content_for(
         const proto::ConfStrFileRow& row,
@@ -229,10 +221,11 @@ public:
     [[nodiscard]] bool order_content_tx(
         proto::FileId file,
         ContentWatch watch,
+        OwnerIo& io,
         proto::LinkOp::FileTxPhase phase = proto::LinkOp::FileTxPhase::Whole
     );
 
-    [[nodiscard]] BeltOrders step_watch();
+    [[nodiscard]] BeltOrders step_watch(RungMask belt, proto::BindGeneration conf_gen, OwnerIo& io);
 
     void forget_watch() noexcept;
 
@@ -271,23 +264,39 @@ public:
     }
 
 private:
-    [[nodiscard]] Ex<proto::ConfStrFileRow> resolve_load_(const UiRequest::LoadFile& r) const;
-    [[nodiscard]] Ex<proto::ConfStrFileRow> resolve_load_(const UiRequest::LoadFileByDigit& r);
+    [[nodiscard]] static Ex<proto::ConfStrFileRow> resolve_load_(
+        const UiRequest::LoadFile& r,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
+    [[nodiscard]] static Ex<proto::ConfStrFileRow> resolve_load_(
+        const UiRequest::LoadFileByDigit& r,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
     [[nodiscard]] BeltOrders plan_addons_(
         const proto::ConfStrFileRow& row,
         std::string_view pick,
         const PickedLoad& load,
-        const cores::tas::RamImageRecipe& image
+        const cores::tas::RamImageRecipe& image,
+        OwnerIo& io
     );
 
-    [[nodiscard]] Armed arm_walk_(const ContentRequest& req, const cores::CoreFactory& row);
+    [[nodiscard]] Armed arm_walk_(
+        const ContentRequest& req,
+        const cores::CoreFactory& row,
+        const NegotiatedCore& core,
+        OwnerIo& io
+    );
 
     [[nodiscard]] Armed arm_swap_(
         const ContentRequest& req,
         std::unique_ptr<svc::IFile> file,
         svc::FileSize size,
-        cores::SaveSwap swap
+        cores::SaveSwap swap,
+        const cores::GameMark& mark,
+        OwnerIo& io
     );
 
     [[nodiscard]] std::optional<Armed> arm_window_row_(
@@ -297,7 +306,9 @@ private:
         svc::FileSize size,
         const ContentRequest& req,
         std::string_view save,
-        proto::FileSize save_bytes
+        proto::FileSize save_bytes,
+        const NegotiatedCore& core,
+        OwnerIo& io
     );
 
     [[nodiscard]] std::optional<PathText> zip_member_(
@@ -307,39 +318,44 @@ private:
 
     [[nodiscard]] static bool wants_zip_member(std::string_view path, std::string_view exts);
 
-    [[nodiscard]] bool streams_files_() const;
+    [[nodiscard]] static bool streams_files_(const NegotiatedCore& core);
 
     [[nodiscard]] bool shift_held_() const;
+    static void publish_done_(UiRequest::Kind which, CorrelationTag tag, OwnerIo& io) noexcept;
 
-    [[nodiscard]] bool no_mount_in_flight_() const noexcept;
-    void publish_done_(UiRequest::Kind which, CorrelationTag tag) noexcept;
+    [[nodiscard]] static After sent_(const ContentRequest& req, const LoadBelt::Landed& loaded);
 
-    [[nodiscard]] After fail_content_(const ContentRequest& req, Errc why) noexcept;
-    [[nodiscard]] After drop_content_(const ContentRequest& req) noexcept;
-    [[nodiscard]] Armed fail_arm_(const ContentRequest& req, Errc why) noexcept;
-    void publish_refusal_(const ContentRequest& req, Errc why) noexcept;
+    [[nodiscard]] static After fail_content_(
+        const ContentRequest& req,
+        Errc why,
+        OwnerIo& io
+    ) noexcept;
+    [[nodiscard]] static After drop_content_(const ContentRequest& req, OwnerIo& io) noexcept;
+    [[nodiscard]] static Armed fail_arm_(const ContentRequest& req, Errc why, OwnerIo& io) noexcept;
+    static void publish_refusal_(const ContentRequest& req, Errc why, OwnerIo& io) noexcept;
 
-    void inform_refusal_(const ContentRequest& req, cores::PlanRefusal refusal) noexcept;
+    static void inform_refusal_(
+        const ContentRequest& req,
+        cores::PlanRefusal refusal,
+        OwnerIo& io
+    ) noexcept;
 
-    void forecast_(proto::FileSize size, CorrelationTag tag) noexcept;
+    static void tell_unmounted_(proto::BindGeneration conf_gen, OwnerIo& io) noexcept;
+
+    void hear_saves_(proto::BindGeneration conf_gen, OwnerIo& io) noexcept;
+
+    void forecast_(proto::FileSize size, CorrelationTag tag, OwnerIo& io) noexcept;
 
     CorrelationTag forecast_tag_{};
-    LinkTxChannel<SeatTag::Main>& inbox_;
     const FileTxLevelCell& ftx_level_cell_;
-    EventQueue<SeatTag::Main>::Producer owner_events_;
     const svc::Vfs& vfs_;
     ILoadWindowMap<seat_owner::Main>& window_map_;
-    const NegotiatedCore& negotiated_;
-    const MountQueue& mounts_;
-    const OwnerLadder& ladder_;
-    const LoadBelt& belt_;
-    OwnerTally& owner_tally_;
-    ActKeys& act_keys_;
     const proto::StatusCell& status_cell_;
     const hal::FpgaAperture aperture_;
-    WindowTally& windows_;
     CoreNoticeCell& notices_;
-    infra::OptRef<const OcramLaneWriter> lane_{};
+    const svc::MountRefusalCell& mount_refusals_;
+    svc::MountRefusalCell::Reader mount_refusal_reader_{};
+    infra::Tally saves_refused_seen_{};
     infra::OptRef<const input::HeldKeysCell> held_keys_{};
     ContentOwed content_owed_{};
     std::optional<PickedLoad> picked_load_{};

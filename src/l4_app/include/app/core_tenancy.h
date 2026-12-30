@@ -35,7 +35,6 @@
 #include "proto/link/block_slots.h"
 #include "proto/link/core_session.h"
 #include "proto/link_op.h"
-#include "proto/no_block_roles.h"
 #include "proto/types.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/storage_lifecycle.h"

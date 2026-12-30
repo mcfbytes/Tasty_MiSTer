@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "svc/xml_scanner.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include "svc/xml_space.h"
@@ -12,6 +16,26 @@ namespace mister::svc::xml {
 namespace {
 constexpr std::string_view kCommentOpen = "!--";
 constexpr std::string_view kCommentClose = "-->";
+
+struct Entity {
+    char ch;
+    std::string_view spelling;
+};
+
+constexpr std::array<Entity, 5> kEntities{{
+    {'<', "&lt;"},
+    {'>', "&gt;"},
+    {'"', "&quot;"},
+    {'\'', "&apos;"},
+    {'&', "&amp;"},
+}};
+
+Entity entity_at(std::string_view rest) noexcept {
+    for (const Entity& e : kEntities)
+        if (rest.starts_with(e.spelling))
+            return e;
+    return Entity{rest.front(), rest.substr(0, 1)};
+}
 }
 
 bool XmlScanner::skip_markup() noexcept {
@@ -27,6 +51,28 @@ bool XmlScanner::skip_markup() noexcept {
         return false;
     pos_ = end + 1;
     return true;
+}
+
+void XmlScanner::decode_values_(std::span<Attr> attrs) noexcept {
+    std::size_t need = 0;
+    for (const Attr& a : attrs)
+        if (a.value.find('&') != std::string_view::npos)
+            need += a.value.size();
+    if (need == 0)
+        return;
+    decoded_.clear();
+    decoded_.reserve(need);
+    for (Attr& a : attrs) {
+        if (a.value.find('&') == std::string_view::npos)
+            continue;
+        const std::size_t at = decoded_.size();
+        for (std::string_view rest = a.value; !rest.empty();) {
+            const Entity e = entity_at(rest);
+            decoded_.push_back(e.ch);
+            rest.remove_prefix(e.spelling.size());
+        }
+        a.value = std::string_view{decoded_}.substr(at);
+    }
 }
 
 std::optional<Token> XmlScanner::next_token() noexcept {
@@ -125,6 +171,7 @@ std::optional<Token> XmlScanner::next_token() noexcept {
                 ++tag.attrs_dropped;
             }
         }
+        decode_values_(std::span<Attr>{attrs_.data(), filled});
         tag.attrs = std::span<const Attr>{attrs_.data(), filled};
         Token t;
         t.kind = tag.closing ? Token::Kind::End : Token::Kind::Start;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <span>
+
 #include "app/input/bt_idle_cell.h"
 #include "infra/indexed_array.h"
 #include "infra/opt_ref.h"
@@ -13,7 +15,6 @@
 
 namespace mister::svc::input {
 class InputDevice;
-class InputService;
 }
 
 namespace mister::app::input {
@@ -22,11 +23,9 @@ class BtIdleWatch {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    BtIdleWatch(
-        const os::IClock& clock,
-        svc::input::InputService& svc,
-        infra::OptRef<BtIdleCell> cell
-    ) noexcept;
+    BtIdleWatch(const os::IClock& clock, infra::OptRef<BtIdleCell> cell) noexcept
+        : clock_(clock),
+          cell_(cell) {}
 
     void set_after(svc::input::BtIdleMinutes after) noexcept;
 
@@ -35,7 +34,7 @@ public:
     void rearm(svc::DeviceSlot slot, os::RawMonotonicClock::time_point at) noexcept;
     void clear(svc::DeviceSlot slot) noexcept;
 
-    void serve() noexcept;
+    void serve(std::span<const svc::input::InputDevice> devices) noexcept;
 
 private:
     [[nodiscard]] bool live_() const noexcept;
@@ -47,7 +46,6 @@ private:
     };
 
     const os::IClock& clock_;
-    svc::input::InputService& svc_;
     infra::OptRef<BtIdleCell> cell_;
     svc::input::BtIdleMinutes after_{};
     infra::IndexedArray<Clock, svc::input::DeviceTable::kMaxDevices, svc::DeviceSlot> clocks_{};

@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -25,8 +24,6 @@
 #include "svc/disc/disc_reader.h"
 #include "svc/disc/sector_header.h"
 #include "svc/storage_backend.h"
-#include "svc/vfs.h"
-#include "svc/vfs_image_opener.h"
 
 namespace mister::svc::disc {
 
@@ -41,16 +38,9 @@ public:
         const IImageOpener& opener,
         GeomCell& geom,
         CountCell& counters,
-        ChdPrefetch& prefetch
+        infra::OptRef<ChdPrefetch> prefetch
     ) noexcept
         : opener_(opener),
-          geom_(geom),
-          counters_(counters),
-          holder_(prefetch) {}
-
-    DiscStore(const Vfs& vfs, GeomCell& geom, CountCell& counters, ChdPrefetch& prefetch)
-        : owned_opener_(std::make_unique<VfsImageOpener>(vfs)),
-          opener_(*owned_opener_),
           geom_(geom),
           counters_(counters),
           holder_(prefetch) {}
@@ -93,7 +83,6 @@ private:
 
     void publish_(infra::OptRef<const IDiscRules> rules = {}) noexcept;
 
-    std::unique_ptr<IImageOpener> owned_opener_;
     const IImageOpener& opener_;
     GeomCell& geom_;
     CountCell& counters_;

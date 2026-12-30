@@ -20,6 +20,7 @@
 #include "hal/sector_block.h"
 #include "hal/window_port.h"
 #include "infra/opt_ref.h"
+#include "infra/park_timeout.h"
 #include "infra/prelude.h"
 #include "os/epoll_set.h"
 #include "infra/seat.h"
@@ -29,13 +30,11 @@
 #include "svc/disc/disc_geometry.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/disc_read_slot.h"
-#include "svc/io_coworker.h"
 #include "svc/save_files_on_io.h"
 
 namespace mister::app {
 
-class LwSectorEndpoint final : public svc::IIoCoworker,
-                               public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io> {
+class LwSectorEndpoint final : public GrantEndpoint<SectorGrant, SectorRoute, seat_owner::Io> {
     TASTY_SEAT_RESIDENT(Io);
     static_assert(
         seat_owner::Io::kSeatDecl == kSeatDecl,
@@ -52,21 +51,33 @@ public:
         SectorRouteCell& route;
         SectorLeaseCell& lease;
         const svc::disc::DiscReadService::GeomCell& geometry;
-        svc::disc::DiscReadService& discs;
         infra::OptRef<const os::EpollSet> doorbells{};
         infra::OptRef<Port> port{};
-
-        infra::OptRef<const svc::ISaveFilesOnIo> saves{};
         std::span<std::byte> image_backing{};
     };
 
     explicit LwSectorEndpoint(const Wiring& w) noexcept;
 
-    void serve() noexcept override;
-    [[nodiscard]] bool idle() const noexcept override;
-    void on_pause() noexcept override;
-    void on_resume() noexcept override;
-    void on_stop() noexcept override;
+    void serve(
+        svc::disc::DiscReadService& discs,
+        infra::OptRef<const svc::ISaveFilesOnIo> saves
+    ) noexcept;
+
+    [[nodiscard]] bool idle() const noexcept;
+
+    [[nodiscard]] bool quiescent() const noexcept {
+        TASTY_SEAT_BODY(LwSectorEndpoint);
+        return idle();
+    }
+
+    [[nodiscard]] infra::ParkTimeout poll_period() const noexcept {
+        TASTY_SEAT_BODY(LwSectorEndpoint);
+        return infra::kForever;
+    }
+
+    void on_pause() noexcept;
+    void on_resume() noexcept;
+    void on_stop() noexcept;
 
     [[nodiscard]] const SectorRoute& route() const noexcept { return tally_; }
 
@@ -103,16 +114,21 @@ private:
         "the route's lease cell is the base's lease cell"
     );
     [[nodiscard]] bool accepts_hook_(const SectorGrant& g) const noexcept override;
-    void publish_hook_(const SectorRoute& r) noexcept override;
     void prepare_hook_(const SectorGrant& g) noexcept override;
     [[nodiscard]] bool arm_hook_(const SectorGrant& g) noexcept override;
     void bind_hook_(const SectorGrant& g) noexcept override;
     void bound_hook_() noexcept override;
     void answer_hook_(proto::BuildGeneration gen) noexcept override;
     void unbind_hook_() noexcept override;
-    void serve_bound_() noexcept override;
+
+    void serve_bound_() noexcept override {}
+
     [[nodiscard]] bool idle_bound_hook_() const noexcept override;
 
+    void serve_with_(
+        svc::disc::DiscReadService& discs,
+        infra::OptRef<const svc::ISaveFilesOnIo> saves
+    ) noexcept;
     void store_ctrl_(hal::RegWord v) noexcept;
     [[nodiscard]] Port& port_() noexcept;
     [[nodiscard]] std::optional<Request> read_request_() noexcept;
@@ -126,18 +142,19 @@ private:
     ) noexcept;
     void peek_more_() noexcept;
     void serve_card_(
+        const svc::ISaveFilesOnIo& saves,
         const Card& c,
         hal::SectorBlock::Slot slot,
         BlockDir dir,
         proto::Lba lba,
         os::RawMonotonicClock::time_point t0
     ) noexcept;
-    void fill_card_(const Card& c, proto::Lba lba) noexcept;
+    void fill_card_(const svc::ISaveFilesOnIo& saves, const Card& c, proto::Lba lba) noexcept;
     [[nodiscard]] bool copy_image_(const Card& c, proto::Lba lba) noexcept;
     [[nodiscard]] bool store_wack_(const Card& c, proto::Lba lba) noexcept;
-    void persist_card_(const Card& c, proto::Lba lba) noexcept;
+    void persist_card_(const svc::ISaveFilesOnIo& saves, const Card& c, proto::Lba lba) noexcept;
     void note_card_latency_(os::RawMonotonicClock::time_point t0) noexcept;
-    void read_ahead_one_() noexcept;
+    void read_ahead_one_(svc::disc::DiscReadService& discs) noexcept;
     static void write_lba_(Port& port, hal::SectorBlock::Reg reg, proto::Lba lba) noexcept;
 
     Wiring w_;
@@ -145,6 +162,7 @@ private:
     std::optional<hal::WindowPort<hal::SectorBlock, seat_owner::Io>> block_{};
     BlockLine<seat_owner::Io> line_{};
     bool recheck_ = false;
+    bool saves_lent_ = false;
     std::array<Card, SectorGrantBody::kCards> cards_{};
     SaveSlotBlocks blocks_;
     std::array<std::byte, hal::SectorBlock::kMaxFrameWords * 4u> card_buf_{};

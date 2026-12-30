@@ -4,10 +4,8 @@
 #include <deque>
 #include <optional>
 
-#include "app/act_keys.h"
-#include "app/link_tx_channel.h"
 #include "app/negotiated_core.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/path_text.h"
 #include "app/pcm/companion_bind.h"
 #include "app/pcm/companion_host.h"
@@ -30,10 +28,6 @@ class MachineServant {
 
 public:
     struct Wiring {
-        const NegotiatedCore& negotiated;
-        OwnerTally& tally;
-        ServantGens& gens;
-        ActKeys& keys;
         const cores::ServantSettledCell& settled;
         infra::OptRef<pcm::CompanionHost::Binds> binds;
     };
@@ -45,19 +39,13 @@ public:
         SlotSource source = SlotSource::User;
     };
 
-    explicit MachineServant(const Wiring& w) noexcept
-        : negotiated_(w.negotiated),
-          tally_(w.tally),
-          gens_(w.gens),
-          keys_(w.keys),
-          settled_(w.settled),
-          binds_(w.binds) {}
+    explicit MachineServant(const Wiring& w) noexcept : settled_(w.settled), binds_(w.binds) {}
 
     MachineServant(const MachineServant&) = delete;
     MachineServant& operator=(const MachineServant&) = delete;
 
-    void make();
-    void withdraw() noexcept;
+    void make(const NegotiatedCore& core, OwnerIo& io);
+    void withdraw(OwnerIo& io) noexcept;
 
     void drop() noexcept;
 
@@ -71,22 +59,22 @@ public:
 
     [[nodiscard]] proto::CompanionBindGen gen() const noexcept { return gen_; }
 
-    void order_reset();
+    void order_reset(ServantGens& gens);
 
-    [[nodiscard]] proto::ActKey opening(proto::WideIoIndex index);
-    void unloaded(proto::WideIoIndex index);
+    [[nodiscard]] proto::ActKey opening(proto::WideIoIndex index, OwnerIo& io);
+    void unloaded(proto::WideIoIndex index, OwnerIo& io);
 
-    void mounted(proto::IoIndex index, const PathText& path);
+    void mounted(proto::IoIndex index, const PathText& path, OwnerIo& io);
 
     void land_later(const Landing& landing);
 
-    void land(bool served);
+    void land(bool served, OwnerIo& io);
 
-    void refuse_landing();
+    void refuse_landing(OwnerIo& io);
 
     [[nodiscard]] const std::optional<Landing>& landing() const noexcept { return landing_; }
 
-    void step(LinkTxChannel<SeatTag::Main>& inbox);
+    void step(OwnerIo& io);
 
     [[nodiscard]] bool owes() const noexcept { return !owed_.empty(); }
 
@@ -101,10 +89,6 @@ private:
 
     void owe_(const pcm::CompanionBind& message, proto::MailboxPoll poll);
 
-    const NegotiatedCore& negotiated_;
-    OwnerTally& tally_;
-    ServantGens& gens_;
-    ActKeys& keys_;
     const cores::ServantSettledCell& settled_;
     infra::OptRef<pcm::CompanionHost::Binds> binds_;
     bool attached_ = false;

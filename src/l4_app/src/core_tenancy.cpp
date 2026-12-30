@@ -192,12 +192,11 @@ void CoreTenancy::release_(proto::CoreBaySlot slot, proto::BuildGeneration gen) 
 
 bool CoreTenancy::poll_retiree_(Retiree& r, proto::link::BlockSlots& slots) noexcept {
 
-    proto::NoBlockRoles none;
     for (std::uint8_t i = 0; i < proto::kBlockSlots; ++i) {
         const proto::SlotIndex si{i};
         if (!r.mask.contains(si))
             continue;
-        if (!r.sent.contains(si) && slots.submit_detach(si, none)) {
+        if (!r.sent.contains(si) && slots.submit_detach(si, proto::ImageTag{})) {
             r.sent = r.sent.with(si);
             continue;
         }

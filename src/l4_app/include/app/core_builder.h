@@ -49,6 +49,7 @@
 #include "app/sys_route.h"
 #include "cores/core_manifest.h"
 #include "cores/core_window_grant.h"
+#include "cores/grant_set.h"
 #include "hal/doorbell_policy.h"
 #include "hal/doorbell_source.h"
 #include "hal/lw_presence.h"
@@ -160,8 +161,6 @@ public:
         infra::OptRef<hal::ocram::Window> ocram_mapped{};
         infra::OptRef<os::IDelay> ocram_delay{};
         infra::OptRef<IBoardReset> ocram_reset{};
-
-        infra::OptRef<OcramLaneWriter> download_lane{};
         std::optional<SectorCells> sectors{};
         std::optional<OsdCells> osds{};
         std::optional<SysCells> sys{};
@@ -187,15 +186,20 @@ public:
         FabricGeneration fabric_gen{};
     };
 
-    [[nodiscard]] std::optional<hal::LwOffset> claim_sector(const Claim& c) noexcept;
+    using Lane = infra::OptRef<OcramLaneWriter>;
 
-    [[nodiscard]] proto::LinkOp::AdoptCore build(const Ask& ask);
+    [[nodiscard]] std::optional<hal::LwOffset> claim_sector(const Claim& c, Lane writer) noexcept;
 
-    void forget(const proto::LinkOp::AdoptCore& op) noexcept;
+    [[nodiscard]] proto::LinkOp::AdoptCore build(const Ask& ask, Lane writer);
 
-    void reap() noexcept;
+    void forget(const proto::LinkOp::AdoptCore& op, Lane writer) noexcept;
 
-    [[nodiscard]] std::optional<AllLeasesHome> leases_home(const ParkReceipt& receipt) noexcept;
+    void reap(Lane writer) noexcept;
+
+    [[nodiscard]] std::optional<AllLeasesHome> leases_home(
+        const ParkReceipt& receipt,
+        Lane writer
+    ) noexcept;
 
     [[nodiscard]] std::optional<AllLeasesHome> nothing_lent() const noexcept;
 
@@ -249,7 +253,7 @@ public:
         const proto::link::SectorBlockDecl::Card& card,
         proto::SlotIndex block_slot
     ) noexcept;
-    void count_lease_hold(bool long_hold) noexcept;
+    void count_lease_hold(bool long_hold, Lane writer) noexcept;
 
     [[nodiscard]] static bool fabric_owned(
         const proto::IrqBinding& b,
@@ -277,7 +281,7 @@ public:
 
     [[nodiscard]] proto::BuildGeneration generation() const noexcept { return gen_; }
 
-    [[nodiscard]] bool bridge_refused() noexcept;
+    [[nodiscard]] bool bridge_refused(Lane writer) noexcept;
 
     [[nodiscard]] static Ex<LwOsd> grant_osd(
         const Directory& dir,
@@ -349,13 +353,17 @@ public:
 private:
     friend struct CoreBuilderTestAccess;
 
+    [[nodiscard]] infra::OptRef<xthread::WakeFlag> lamp_grant_(
+        cores::GrantSet grants
+    ) const noexcept;
+
     CoreBuilder(Wiring wiring, infra::OptRef<hal::IDoorbellSource> seam) noexcept;
 
     [[nodiscard]] hal::IDoorbellSource& source_() noexcept;
 
-    void drop_windows(const ParkReceipt& receipt) noexcept;
-    void free_(proto::CoreBaySlot slot) noexcept;
-    void publish_counts_() noexcept;
+    void drop_windows(const ParkReceipt& receipt, Lane writer) noexcept;
+    void free_(proto::CoreBaySlot slot, Lane writer) noexcept;
+    void publish_counts_(Lane writer) noexcept;
     [[nodiscard]] Ex<Directory> directory_(
         const proto::AxiLwDecl& decl,
         hal::LwPresence lw_presence
@@ -436,9 +444,10 @@ private:
 
     void grant_ocram_lane_(
         std::span<const proto::IrqBinding> irqs,
-        const proto::SelectUses& selects
+        const proto::SelectUses& selects,
+        Lane writer
     ) noexcept;
-    void drop_ocram_lane_() noexcept;
+    void drop_ocram_lane_(Lane writer) noexcept;
     [[nodiscard]] OcramFrameGrant grant_frame_lane_(
         const proto::SelectUses& selects
     ) const noexcept;
@@ -519,7 +528,6 @@ private:
     LwHostEnable enable_;
     OcramHostEnable ocram_;
 
-    infra::OptRef<OcramLaneWriter> download_lane_{};
     std::optional<os::UioHandle> download_line_{};
 };
 

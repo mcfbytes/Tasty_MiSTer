@@ -21,29 +21,19 @@ class RecentsStore;
 namespace mister::ui {
 
 struct BrowserEntry;
-class SettingsPort;
 
 class CorePickHost final : public IBrowserHost {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Borrows {
-        infra::OptRef<app::ICmdVerbSink> route{};
-        infra::OptRef<app::recents::RecentsStore> recents{};
-        infra::OptRef<SettingsPort> settings{};
-    };
-
-    void bind(Borrows b) noexcept;
-
-    Transition on_picked(const BrowserEntry& e, std::string_view path) override;
-    Transition on_cancel() override;
+    Transition on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) override;
+    Transition on_cancel(PageCall& at) override;
 
     infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
-    [[nodiscard]] bool deliver_pick_(std::string_view path);
+    [[nodiscard]] bool deliver_pick_(std::string_view path, PageCall& at);
 
-    Borrows b_{};
     infra::Tally refusals_{};
 };
 

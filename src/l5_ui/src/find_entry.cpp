@@ -7,6 +7,7 @@
 #include "infra/message_sum.h"
 #include "infra/opt_ref.h"
 #include "ui/page_arg.h"
+#include "ui/page_call.h"
 #include "ui/page_context.h"
 #include "ui/page_id.h"
 #include "ui/text_entry_kind.h"
@@ -26,15 +27,24 @@ Transition FindEntry::open(PageContext& ctx, std::string_view initial) {
     if (!ctx.launches.entry)
         return Transition{};
     (void)initial_.assign(initial);
+    asked_ = ctx.launches.entry->mint();
     const TextEntryRequest request{
         .kind = TextEntryKind::Search,
-        .initial = initial_.view(),
-        .host = infra::OptRef<ITextEntryHost>{*this}
+        .initial = std::string{initial_.view()},
+        .ask = asked_
     };
     return ctx.launches.entry->open(PageId::TextEntry, request);
 }
 
-Transition FindEntry::on_entered(const TextEntryResult& result) {
+std::optional<Transition> FindEntry::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(FindEntry);
+    const auto typed = answer.answering<TextAnswer>(asked_);
+    if (!typed)
+        return std::nullopt;
+    return deliver(*typed, *this, at);
+}
+
+Transition FindEntry::on_entered(const TextEntryResult& result, PageCall&) {
     TASTY_SEAT_BODY(FindEntry);
     const std::optional<TextEntryResult::Search> typed = infra::as<TextEntryResult::Search>(result);
     if (!typed)

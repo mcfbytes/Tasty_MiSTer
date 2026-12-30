@@ -29,9 +29,11 @@ std::unique_ptr<ILoader> make_n64_loader(const LoaderContext& ctx) {
 
 std::unique_ptr<svc::IStorageBackend> make_n64_save_store(
     const svc::Vfs& vfs,
-    infra::OptRef<xthread::WakeFlag> activity
+    infra::OptRef<xthread::WakeFlag> activity,
+    infra::OptRef<svc::MountRefusalCell> refusals,
+    infra::OptRef<svc::SaveStageKeeper> keeper
 ) {
-    return std::make_unique<n64::SaveChannelStore>(vfs, activity);
+    return std::make_unique<n64::SaveChannelStore>(vfs, activity, refusals, keeper);
 }
 
 static_assert(kN64.kind == CoreKind::N64);
@@ -75,6 +77,10 @@ static_assert(
 static_assert(
     kN64.host.analog_reshape.has_value() && kN64.host.analog_reshape.operator->() == &n64::kJoyEmu,
     "the octagon is manifest data; L2 reaches it through this row alone"
+);
+static_assert(
+    kN64.host.stick_routing.has_value() && kN64.host.stick_routing.operator->() == &n64::kStickSwap,
+    "Dual Controller and Analog Stick Swap are manifest data; T-INPUT reads this row"
 );
 static_assert(kN64Slots.size() == 4, "the shipping CONF_STR publishes four F items");
 static_assert(

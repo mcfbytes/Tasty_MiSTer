@@ -33,11 +33,24 @@ constexpr proto::FileSize kCopyCap{16u * 1024u * 1024u};
 
 }
 
-std::string save_to_mount(SavePlaces at, const svc::Vfs& vfs, svc::CardWriter& card) {
-    const bool second_look = !at.former.empty()
-        && !vfs.probe().file_exists(at.stock)
-        && vfs.probe().file_exists(at.former);
-    if (second_look && !copied(at, vfs, card))
+[[nodiscard]] Ex<std::string> save_to_mount(
+    SavePlaces at,
+    const svc::Vfs& vfs,
+    svc::CardWriter& card
+) {
+    using Presence = svc::StorageProbe::Presence;
+
+    if (at.former.empty())
+        return std::move(at.stock);
+    const auto stock = vfs.probe().presence(at.stock);
+    if (!stock)
+        return std::unexpected(stock.error());
+    if (*stock == Presence::Present)
+        return std::move(at.stock);
+    const auto former = vfs.probe().presence(at.former);
+    if (!former)
+        return std::unexpected(former.error());
+    if (*former == Presence::Present && !copied(at, vfs, card))
         return std::move(at.former);
     return std::move(at.stock);
 }

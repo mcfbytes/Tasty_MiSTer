@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <span>
 
 #include "app/capture/avi_frame_count.h"
 #include "app/capture/avi_frame_index.h"
@@ -13,14 +12,15 @@
 #include "app/capture/chunk_slot.h"
 #include "app/capture/cscd_codec.h"
 #include "app/capture/encode_status.h"
-#include "app/capture/frame_arena.h"
 #include "app/frame_ticks.h"
 #include "app/capture/half_scaler.h"
 #include "app/picture_size.h"
+#include "app/rgb_rows.h"
 #include "app/capture/raw_frame_slot.h"
 #include "app/capture/rec_control.h"
 #include "app/capture/scale_governor.h"
 #include "app/capture/zmbv_codec.h"
+#include "infra/byte_count.h"
 #include "infra/opt_ref.h"
 #include "infra/park_timeout.h"
 #include "infra/percent.h"
@@ -37,6 +37,7 @@ public:
     struct Wiring {
 
         infra::OptRef<ChunkChannel> out{};
+        infra::OptRef<ChunkSlab> slab{};
 
         infra::OptRef<const RawFrameChannel> raw{};
         infra::OptRef<const os::IClock> clock{};
@@ -75,6 +76,7 @@ public:
 
     [[nodiscard]] bool chunk(
         const RawFrameSlot::Frame& s,
+        const RgbRows& rgb,
         ControlGeneration gen,
         bool real,
         WideCoreFrame core_frame,
@@ -83,6 +85,7 @@ public:
 
     [[nodiscard]] bool chunk(
         const RawFrameSlot::Close& s,
+        const RgbRows& rgb,
         ControlGeneration gen,
         bool real,
         WideCoreFrame core_frame,
@@ -114,9 +117,8 @@ private:
     [[nodiscard]] bool refuse_marker_() noexcept;
 
     enum class Shortfall : std::uint8_t { Busy, NoMemory };
-    [[nodiscard]] std::expected<std::span<std::byte>, Shortfall> reserve_(
-        std::size_t payload_max
-    ) noexcept;
+
+    [[nodiscard]] std::expected<void, Shortfall> reserve_(std::size_t payload_max) noexcept;
 
     [[nodiscard]] std::expected<void, Shortfall> reserve_chunks_(std::size_t need) noexcept;
     void commit_(std::size_t payload, bool key) noexcept;
@@ -128,10 +130,9 @@ private:
     [[nodiscard]] os::RawMonotonicClock::time_point now_() const noexcept;
     [[nodiscard]] os::RawMonotonicClock::time_point cpu_now_() const noexcept;
     [[nodiscard]] bool kept_(WideCoreFrame core, MoviePosition movie) const noexcept;
-    [[nodiscard]] IFrameCodec& codec_for_(RecCodec c) noexcept;
     [[nodiscard]] bool chunk_one_(
-        IFrameCodec& codec,
         const RawFrameSlot::Frame& s,
+        const RgbRows& rgb,
         bool real,
         FrameTicks cand,
         std::uint32_t run,
@@ -140,17 +141,26 @@ private:
 
     [[nodiscard]] PictureSize picture_size_(const RawFrameSlot::Frame& s) const noexcept;
 
+    struct Codecs {
+        TASTY_SEAT_EXEMPT(component);
+        CscdCodec cscd{};
+        ZmbvCodec zmbv{};
+        [[nodiscard]] IFrameCodec& of(RecCodec c) noexcept;
+
+        void end() noexcept {
+            cscd.end();
+            zmbv.end();
+        }
+    };
+
     Wiring w_;
     Limits lim_{};
-    CscdCodec cscd_{};
-    ZmbvCodec zmbv_{};
+    Codecs codecs_{};
     RecOptions opt_{};
     proto::FileSize seg_limit_{};
-    IFrameCodec* codec_ = &cscd_;
     RecEvery frame_mul_{};
     HalfScaler half_{};
-    FrameArena chunks_{};
-    std::size_t data_cap_ = 0;
+    infra::ByteCount data_cap_{};
     EncodeStatus::Video st_{};
     bool dirty_ = false;
 
@@ -173,8 +183,6 @@ private:
     std::uint32_t since_key_ = 0;
     ChunkChannel::Loan loan_{};
     ChunkSlot::Data cur_{};
-    std::span<std::byte> data_{};
-    std::span<std::byte> desc_{};
     os::RawMonotonicClock::time_point loan_at_{};
     ChunkPlace place_{};
     bool held_ = false;

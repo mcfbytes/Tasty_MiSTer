@@ -27,8 +27,7 @@ bool LanceRings::starts_frame_(const LanceRing& ring) const noexcept {
     return ram_.ram_word(ring.descriptor() + kFlags).contains(Tmd1::kOwn.with(Tmd1::kStp));
 }
 
-bool LanceRings::find_start_() noexcept {
-    LanceRing& ring = regs_.tx();
+bool LanceRings::find_start_(LanceRing& ring) const noexcept {
 
     ring.wrap();
     const LanceRingSlot from = ring.cursor;
@@ -41,14 +40,18 @@ bool LanceRings::find_start_() noexcept {
     return false;
 }
 
-bool LanceRings::tx_ready() noexcept {
-    return regs_.csr0().intersects(Csr0::kTxon) && regs_.tx().walkable() && find_start_();
+bool LanceRings::tx_ready(LanceRegisters& regs) noexcept {
+    return regs.csr0().intersects(Csr0::kTxon) && regs.tx().walkable() && find_start_(regs.tx());
 }
 
-LanceRings::Walk LanceRings::transmit() noexcept {
-    if (!tx_ready())
+LanceRings::Walk LanceRings::transmit(
+    LanceRegisters& regs,
+    const A2065MacMunge& munge,
+    A2065Line& line
+) noexcept {
+    if (!tx_ready(regs))
         return Walk::Idle;
-    LanceRing& ring = regs_.tx();
+    LanceRing& ring = regs.tx();
     LanceWord flags = ram_.ram_word(ring.descriptor() + kFlags);
     const bool add_fcs = flags.intersects(Tmd1::kAddFcs);
     tx_.clear();
@@ -65,7 +68,7 @@ LanceRings::Walk LanceRings::transmit() noexcept {
         if (!flags.intersects(Tmd1::kOwn)) {
             status = status.with(Tmd3::kBuff.with(Tmd3::kUflo));
             flags = flags.with(Tmd1::kErr);
-            regs_.lower(Csr0::kTxon);
+            regs.lower(Csr0::kTxon);
             underrun = true;
             ram_.put_ram_word(d + kFlags, flags);
             ram_.put_ram_word(d + kStatus, status);
@@ -86,7 +89,7 @@ LanceRings::Walk LanceRings::transmit() noexcept {
             infra::affine::first(tx_.room(), size)
         );
         tx_.grow(size);
-        if (flags.intersects(Tmd1::kEnp) && !regs_.loopback())
+        if (flags.intersects(Tmd1::kEnp) && !regs.loopback())
             tx_.pad_to(kMinFrame);
         ring.advance();
         if (flags.intersects(Tmd1::kEnp))
@@ -96,28 +99,30 @@ LanceRings::Walk LanceRings::transmit() noexcept {
     }
 
     if (underrun) {
-        regs_.raise(Csr0::kTint);
-        regs_.rethink();
+        regs.raise(Csr0::kTint);
+        if (regs.rethink())
+            line.raised(regs);
         return Walk::Consumed;
     }
-    if (tx_.size() < kMinFrame && !regs_.loopback()) {
+    if (tx_.size() < kMinFrame && !regs.loopback()) {
         status = status.with(Tmd3::kBuff.with(Tmd3::kUflo));
         flags = flags.with(Tmd1::kErr);
-        regs_.lower(Csr0::kTxon);
+        regs.lower(Csr0::kTxon);
         ram_.put_ram_word(d + kStatus, status);
         ram_.put_ram_word(d + kFlags, flags);
-        regs_.raise(Csr0::kTint);
-        regs_.rethink();
+        regs.raise(Csr0::kTint);
+        if (regs.rethink())
+            line.raised(regs);
         return Walk::Consumed;
     }
 
-    const LanceWord mode = regs_.mode();
+    const LanceWord mode = regs.mode();
     bool collided = mode.intersects(Mode::kColl);
 
-    if (!regs_.loopback()
+    if (!regs.loopback()
         && !collided
         && tx_.view().size() >= svc::MacAddress::kBytes
-        && regs_.station().matches(tx_.view())) {
+        && regs.station().matches(tx_.view())) {
         collided = true;
     }
     if (collided) {
@@ -128,50 +133,59 @@ LanceRings::Walk LanceRings::transmit() noexcept {
     ram_.put_ram_word(d + kStatus, status);
     bool sent = false;
     if (!collided) {
-        if (regs_.loopback()) {
-            receive(tx_.view());
+        if (regs.loopback()) {
+            receive(regs, munge, tx_.view(), line);
         } else {
             if (mode.intersects(Mode::kDtcr) && !add_fcs)
                 tx_.shrink(svc::NicFrame::kFcsBytes);
-            munge_.munge(tx_.data());
+            munge.munge(tx_.data());
             port_.send(tx_.view());
             sent_.add();
             sent = true;
         }
     }
-    regs_.raise(Csr0::kTint);
-    regs_.rethink();
+    regs.raise(Csr0::kTint);
+    if (regs.rethink())
+        line.raised(regs);
     return sent ? Walk::Sent : Walk::Consumed;
 }
 
-bool LanceRings::accepted_(std::span<const std::byte> frame) const noexcept {
+bool LanceRings::accepted_(
+    const LanceRegisters& regs,
+    std::span<const std::byte> frame
+) const noexcept {
     const svc::MacAddress dst = svc::MacAddress::at(frame);
-    if (regs_.promiscuous() || dst.is_broadcast())
+    if (regs.promiscuous() || dst.is_broadcast())
         return true;
     if (dst.is_group())
-        return regs_.filter().accepts(dst);
-    return dst == regs_.station();
+        return regs.filter().accepts(dst);
+    return dst == regs.station();
 }
 
-void LanceRings::receive(std::span<const std::byte> frame) noexcept {
-    if (!regs_.csr0().intersects(Csr0::kRxon)) {
+void LanceRings::receive(
+    LanceRegisters& regs,
+    const A2065MacMunge& munge,
+    std::span<const std::byte> frame,
+    A2065Line& line
+) noexcept {
+    if (!regs.csr0().intersects(Csr0::kRxon)) {
         rx_off_.add();
         return;
     }
     if (infra::ByteCount{frame.size()} < kMinReceive)
         return;
-    LanceRing& ring = regs_.rx();
+    LanceRing& ring = regs.rx();
     if (!ring.walkable())
         return;
 
-    const bool loop = regs_.loopback();
+    const bool loop = regs.loopback();
     rx_.assign(frame);
 
     if (!loop) {
-        munge_.munge(rx_.data());
-        if (!accepted_(rx_.view()))
+        munge.munge(rx_.data());
+        if (!accepted_(regs, rx_.view()))
             return;
-        const svc::MacAddress& me = regs_.station();
+        const svc::MacAddress& me = regs.station();
         const svc::MacAddress dst = svc::MacAddress::at(rx_.view());
 
         const bool from_me = me.matches(rx_.view().subspan(svc::MacAddress::kBytes));
@@ -194,16 +208,17 @@ void LanceRings::receive(std::span<const std::byte> frame) noexcept {
             ring_full_.add();
             if (!first) {
                 flags = flags.with(Rmd1::kBuff.with(Rmd1::kOflo));
-                regs_.lower(Csr0::kRxon);
+                regs.lower(Csr0::kRxon);
             } else {
-                regs_.raise(Csr0::kMiss);
+                regs.raise(Csr0::kMiss);
             }
             ram_.put_ram_word(d + kFlags, flags);
-            regs_.rethink();
+            if (regs.rethink())
+                line.raised(regs);
             return;
         }
         flags = flags.without(Rmd1::kOwn);
-        regs_.rx_handed() = regs_.rx_handed().with(ring.cursor);
+        regs.rx_handed() = regs.rx_handed().with(ring.cursor);
         ring.advance();
         if (first) {
             flags = flags.with(Rmd1::kStp);
@@ -225,26 +240,27 @@ void LanceRings::receive(std::span<const std::byte> frame) noexcept {
         if (filled >= len)
             break;
     }
-    regs_.raise(Csr0::kRint);
-    regs_.rethink();
+    regs.raise(Csr0::kRint);
+    if (regs.rethink())
+        line.raised(regs);
     delivered_.add();
     if (loop)
         loopback_.add();
 }
 
-bool LanceRings::rx_has_space() noexcept {
-    if (!regs_.csr0().intersects(Csr0::kRxon))
+bool LanceRings::rx_has_space(LanceRegisters& regs) const noexcept {
+    if (!regs.csr0().intersects(Csr0::kRxon))
         return false;
-    const LanceRing& ring = regs_.rx();
+    const LanceRing& ring = regs.rx();
 
     if (!ring.walkable())
         return true;
     return ram_.ram_word(ring.descriptor() + kFlags).intersects(Rmd1::kOwn);
 }
 
-bool LanceRings::rx_unserviced() noexcept {
-    LanceHandedSlots& handed = regs_.rx_handed();
-    const LanceRing& ring = regs_.rx();
+bool LanceRings::rx_unserviced(LanceRegisters& regs) const noexcept {
+    LanceHandedSlots& handed = regs.rx_handed();
+    const LanceRing& ring = regs.rx();
     if (handed.empty() || !ring.walkable())
         return false;
     bool waiting = false;

@@ -111,6 +111,8 @@ public:
     [[nodiscard]] infra::Tally link_op_misrouted() const noexcept { return link_op_misrouted_; }
 
 private:
+    void blank_scaler_(proto::link::Wire& wire) const noexcept;
+
     infra::Tally holds_{};
     OsdWire& osd_;
     svc::input::InputEmitter& em_;

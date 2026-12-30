@@ -10,7 +10,7 @@
 #include "svc/config/setting_value.h"
 #include "ui/confirm_launch.h"
 #include "ui/page_context.h"
-#include "ui/settings/setting_format.h"
+#include "ui/settings/settings_port.h"
 
 namespace mister::ui {
 namespace {
@@ -26,11 +26,10 @@ std::string PrivacyMask::shown(PrivateKind kind, std::string_view text, bool rev
 }
 
 PrivacyMask privacy_mask_of(const PageContext& ctx) {
-    const SettingAccess access{ctx.settings, ctx.clock, infra::OptRef<ConfirmLaunch>{}};
-    if (!access.port())
+    if (!ctx.settings)
         return PrivacyMask::of(true);
-    const std::optional<svc::SettingNumber> held = access.current(svc::SettingId::HdStreamPrivacy)
-                                                       .as_number();
+    const std::optional<svc::SettingNumber>
+        held = ctx.settings->in_force(svc::SettingId::HdStreamPrivacy).as_number();
     return PrivacyMask::of(!held || *held != kPrivacyOff);
 }
 

@@ -13,6 +13,7 @@
 
 #include "ui/controller_port.h"
 #include "ui/draw_classic.h"
+#include "ui/engine_core.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_arg.h"
 #include "ui/page_context.h"
@@ -68,7 +69,12 @@ std::string box_text(proto::OsdRow row) {
 
 }
 
-ButtonRemapPage::ButtonRemapPage(Spec spec) : spec_(std::move(spec)), run_(spec_.port) {}
+ButtonRemapPage::ButtonRemapPage(Spec spec) : spec_(std::move(spec)) {}
+
+void ButtonRemapPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(ButtonRemapPage);
+    run_.disarm(at);
+}
 
 PageId ButtonRemapPage::id() const {
     TASTY_SEAT_BODY(ButtonRemapPage);
@@ -88,28 +94,27 @@ infra::Tally ButtonRemapPage::refusals() const noexcept {
     return refusals_;
 }
 
-void ButtonRemapPage::on_enter(PageContext& ctx) {
+void ButtonRemapPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(ButtonRemapPage);
-    clock_ = ctx.clock;
-    if (!spec_.maps.writes) {
+    if (!map_sources(at.ctx).writes) {
         refusals_.add();
         phase_ = Phase::Finishing;
         return;
     }
-    arm_();
+    arm_(at);
 }
 
-void ButtonRemapPage::arm_() {
-    if (run_.arm())
+void ButtonRemapPage::arm_(PageCall& at) {
+    if (run_.arm(at))
         return;
     refusals_.add();
     phase_ = Phase::Finishing;
 }
 
-void ButtonRemapPage::name_device_(svc::KeyHash device) {
-    if (entry_ || !device.is_bound() || !spec_.port)
+void ButtonRemapPage::name_device_(svc::KeyHash device, PageCall& at) {
+    if (entry_ || !device.is_bound() || !at.ctx.controllers)
         return;
-    const app::input::DeviceRoster* roster = spec_.port->roster();
+    const app::input::DeviceRoster* roster = at.ctx.controllers->roster();
     if (roster == nullptr)
         return;
     const infra::OptRef<const app::input::RosterEntry> e = roster->find(device);
@@ -117,101 +122,103 @@ void ButtonRemapPage::name_device_(svc::KeyHash device) {
         return;
     entry_ = *e;
     numbering_ = svc::input::DeviceIndexMaps::of(e->key_bits, e->abs_bits);
-    doc_.emplace(AdvancedDoc::load(*e, spec_.core, spec_.maps));
+    doc_.emplace(AdvancedDoc::load(*e, spec_.core, map_sources(at.ctx)));
 }
 
-Transition ButtonRemapPage::on_tick(PageContext& ctx) {
+Transition ButtonRemapPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(ButtonRemapPage);
     if (leaving()) {
-        if (clock_ && !leave_at_.expired(*clock_))
+        if (at.ctx.clock && !leave_at_.expired(*at.ctx.clock))
             return Transition{};
         return menu_owed_ ? Transition::close_all() : Transition::pop();
     }
 
     if (reset_ != Reset::None)
         return reset_ == Reset::Done ? Transition::pop() : Transition{};
-    const os::RawMonotonicClock::time_point now = ctx.clock ? ctx.clock->now()
-                                                            : os::RawMonotonicClock::time_point{};
-    run_.poll(now);
-    name_device_(run_.device());
+    const os::RawMonotonicClock::time_point now = at.ctx.clock
+        ? at.ctx.clock->now()
+        : os::RawMonotonicClock::time_point{};
+    run_.poll(now, at);
+    name_device_(run_.device(), at);
     if (phase_ == Phase::Source)
-        return source_(now);
-    target_();
+        return source_(now, at);
+    target_(at);
     return Transition{};
 }
 
-Transition ButtonRemapPage::source_(os::RawMonotonicClock::time_point now) {
+Transition ButtonRemapPage::source_(os::RawMonotonicClock::time_point now, PageCall& at) {
 
     if (run_.is_only(kListKey))
-        return run_.side().closed ? Transition::pop() : open_list_();
+        return run_.side().closed ? Transition::pop() : open_list_(at);
     const std::span<const svc::EvdevCode> pressed = run_.side().pressed();
     for (const svc::EvdevCode key : pressed.first(std::min(pressed.size(), kFinishPresses))) {
         if (key != kFinishKey && key != kUserTapKey)
             continue;
-        leave_(Ending::Finish);
+        leave_(Ending::Finish, at);
         return Transition{};
     }
     const ChordHold held = run_.held_long(now);
     if (held == ChordHold::Ok)
-        return open_list_();
+        return open_list_(at);
     if (held == ChordHold::Menu) {
-        leave_(Ending::Clear);
+        leave_(Ending::Clear, at);
         return Transition{};
     }
     if (!run_.side().closed)
         return Transition{};
     if (run_.is_only(kClearKey)) {
-        leave_(Ending::Clear);
+        leave_(Ending::Clear, at);
     } else if (run_.side().hold == ChordHold::Menu) {
-        leave_(Ending::Finish);
+        leave_(Ending::Finish, at);
     } else {
         from_ = run_.side().codes;
         phase_ = Phase::Target;
-        arm_();
+        arm_(at);
     }
     return Transition{};
 }
 
-void ButtonRemapPage::target_() {
+void ButtonRemapPage::target_(PageCall& at) {
     if (!run_.side().closed)
         return;
     const svc::input::AdvancedRule rule{.outputs = run_.side().codes, .inputs = from_};
-    if (!doc_ || (doc_->store(std::nullopt, rule) && !doc_->save(*spec_.maps.writes)))
+    if (!doc_ || (doc_->store(std::nullopt, rule) && !doc_->save(*map_sources(at.ctx).writes)))
         refusals_.add();
     phase_ = Phase::Source;
-    arm_();
+    arm_(at);
 }
 
-Transition ButtonRemapPage::open_list_() {
+Transition ButtonRemapPage::open_list_(PageCall& at) {
     if (!entry_) {
         refusals_.add();
-        leave_(Ending::Finish);
+        leave_(Ending::Finish, at);
         return Transition{};
     }
-    run_.disarm();
+    run_.disarm(at);
     return Transition::replace(PageId::AdvancedMapList, PageArg{entry_->key});
 }
 
-void ButtonRemapPage::leave_(Ending how) {
-    run_.disarm();
+void ButtonRemapPage::leave_(Ending how, PageCall& at) {
+    run_.disarm(at);
     const bool clear = how == Ending::Clear;
     if (clear)
-        forget_();
+        forget_(at);
     phase_ = clear ? Phase::Clearing : Phase::Finishing;
-    leave_at_ = clock_ ? os::Deadline::in(*clock_, kLeaveHold) : os::Deadline::immediate();
+    leave_at_ = at.ctx.clock ? os::Deadline::in(*at.ctx.clock, kLeaveHold)
+                             : os::Deadline::immediate();
 }
 
-void ButtonRemapPage::forget_() {
-    if (!entry_ || !AdvancedDoc::forget(*entry_, spec_.core, *spec_.maps.writes))
+void ButtonRemapPage::forget_(PageCall& at) {
+    if (!entry_ || !AdvancedDoc::forget(*entry_, spec_.core, *map_sources(at.ctx).writes))
         refusals_.add();
 }
 
-bool ButtonRemapPage::take_user_hold(UserHold hold) {
+bool ButtonRemapPage::take_user_hold(UserHold hold, PageCall& at) {
     TASTY_SEAT_BODY(ButtonRemapPage);
     if (hold == UserHold::Began) {
         if (leaving() || reset_ != Reset::None)
             return false;
-        name_device_(run_.device().is_bound() ? run_.device() : run_.touched());
+        name_device_(run_.device().is_bound() ? run_.device() : run_.touched(), at);
         if (!entry_)
             return false;
         reset_ = Reset::Held;
@@ -219,13 +226,13 @@ bool ButtonRemapPage::take_user_hold(UserHold hold) {
     }
     if (reset_ != Reset::Held)
         return false;
-    run_.disarm();
-    forget_();
+    run_.disarm(at);
+    forget_(at);
     reset_ = Reset::Done;
     return true;
 }
 
-Transition ButtonRemapPage::handle(const UiEvent& ev) {
+Transition ButtonRemapPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(ButtonRemapPage);
     if (leaving())
         menu_owed_ = menu_owed_ || ev.buttons.intersects({UiEvent::Menu});
@@ -233,11 +240,11 @@ Transition ButtonRemapPage::handle(const UiEvent& ev) {
         && reset_ == Reset::None
         && !ev.raw.is_release()
         && svc::EvdevCode::of(ev.raw) == kUserTapKey)
-        leave_(Ending::Finish);
+        leave_(Ending::Finish, at);
     return Transition{};
 }
 
-bool ButtonRemapPage::walk(PageWalk& out) const {
+bool ButtonRemapPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(ButtonRemapPage);
     (void)out.page.title.assign(kTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -268,13 +275,13 @@ bool ButtonRemapPage::walk(PageWalk& out) const {
             break;
     }
     const RowSpan<const std::string> prompts{prompt};
-    for (const RowIndex at : rows(kFullOsdRows)) {
-        const proto::OsdRow row = osd_row_at(at.before());
+    for (const RowIndex index : rows(kFullOsdRows)) {
+        const proto::OsdRow row = osd_row_at(index.before());
         const bool last = row == last_osd_row(kFullOsdRows);
         std::string text = box_text(row);
 
-        if (at != RowIndex{} && at.before() <= prompts.size())
-            text = prompts[row_after(at.before() - kOneRow)];
+        if (index != RowIndex{} && index.before() <= prompts.size())
+            text = prompts[row_after(index.before() - kOneRow)];
         if (last && !leaving())
             text = " Esc \x16 Clear, Enter \x16 Finish";
 

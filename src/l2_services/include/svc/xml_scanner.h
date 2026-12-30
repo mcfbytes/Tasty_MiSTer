@@ -4,6 +4,8 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include "svc/xml_attr.h"
@@ -25,9 +27,12 @@ public:
 private:
     [[nodiscard]] bool skip_markup() noexcept;
 
+    void decode_values_(std::span<Attr> attrs) noexcept;
+
     std::string_view xml_;
     std::size_t pos_ = 0;
     std::array<Attr, kMaxAttrs> attrs_{};
+    std::string decoded_;
 };
 
 }

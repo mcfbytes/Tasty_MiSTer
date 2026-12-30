@@ -128,7 +128,8 @@ std::optional<Ps2Frame> Ps2Keyboard::next_frame() noexcept {
 
 void Ps2Keyboard::accept_control(Ps2ControlWord word0) {
     ps2_control_ = true;
-    port_.accept(word0, [this](std::uint8_t byte) { decode_control(byte); });
+    if (const auto byte = port_.accept(word0))
+        decode_control(*byte);
 }
 
 void Ps2Keyboard::end_control() noexcept {

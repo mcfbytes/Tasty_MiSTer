@@ -39,7 +39,7 @@
 #include "app/input/launcher_key_bridge.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/input_main.h"
-#include "app/input/input_pipeline.h"
+#include "app/input/input_sample.h"
 #include "app/input/host_led_watch.h"
 #include "app/identity_record.h"
 #include "app/ini_parse.h"
@@ -95,6 +95,8 @@
 #include "app/uart_mode.h"
 #include "app/fixed_output_geometry.h"
 #include "app/video_pump.h"
+#include "app/video_wire.h"
+#include "app/video_wire_cells.h"
 #include "hal/fb_scanout.h"
 #include "app/window_job_service.h"
 #include "boot_parts.h"
@@ -115,7 +117,6 @@
 #include "infra/xthread/polled.h"
 #include "infra/seat.h"
 #include "infra/prelude.h"
-#include "infra/seat_set.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/unique_fd.h"
 #include "infra/xthread/park_wake.h"
@@ -138,13 +139,14 @@
 #include "reactor/frame_clock.h"
 #include "reactor/frame_main.h"
 #include "pcm_block.h"
-#include "svc/disc/chd_prefetch.h"
+#include "svc/disc/prefetch_wires.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/disc_store.h"
 #include "svc/io_main.h"
 #include "svc/io_pass.h"
 #include "svc/disc/prefetch_main.h"
 #include "svc/file_slot_backend.h"
+#include "svc/nic_status.h"
 #include "svc/storage_service.h"
 #include "surface_block.h"
 
@@ -212,6 +214,7 @@ public:
 
         struct Cells {
             const app::VideoPumpCells& video;
+            const app::VideoWireCells& video_wire;
             const app::LinkSessionCells& link;
             const app::OwnerCells& owner;
             app::ConfigCell& config;
@@ -240,6 +243,8 @@ public:
             infra::OptRef<const app::DiskNoticeCell> disk_notices;
             const app::CartNoticeCell& cart_notices;
             const app::TapeCell& tape;
+
+            const svc::NicStatusCell& nic_status;
 
             infra::OptRef<const app::DriveTallyCell> cd_tally;
         };
@@ -286,20 +291,17 @@ public:
     [[nodiscard]] std::optional<svc::disc::PrefetchMain> make_prefetch_main(
         const MainCx& cx
     ) noexcept;
-    [[nodiscard]] std::optional<svc::IoMain> make_io_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<svc::IoMain> make_io_main(
+        const MainCx& cx,
+        const IoRiders& riders
+    ) noexcept;
     [[nodiscard]] std::optional<svc::NicMain> make_nic_main(const MainCx& cx) noexcept;
 
-    void ride_io(svc::IoMain& io, const IoRiders& riders) noexcept;
-
     void seat_boot_cookie(const BootParts& plat) noexcept;
-
-    void serve_pauses(infra::SeatSet live) noexcept;
 
     [[nodiscard]] DiagSampler::DeviceCells diag_sources(const BootParts& plat) noexcept;
 
     [[nodiscard]] DiagSampler::Services diag_services() noexcept;
-
-    void latch_input() noexcept;
 
     OpenVerdict& verdict() noexcept { return ground_.verdict; }
 
@@ -428,6 +430,7 @@ private:
     DiscIoBlock disc_io_;
     CaptureBlock capture_;
     SurfaceBlock surface_;
+    app::VideoWire video_wire_;
 
     app::LinkSession session_;
     app::BitstreamProgrammer bitstream_;

@@ -127,29 +127,24 @@ class SystemPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit SystemPage(
-        const SystemFacts& f,
-        const SessionFacts& s,
-        infra::OptRef<OsdStylePreference> style = {}
-    ) noexcept
+    SystemPage(const SystemFacts& f, const SessionFacts& s) noexcept
         : facts_(f),
           session_(s),
-          scripts_(s),
-          style_(style) {}
+          scripts_(s) {}
 
     PageId id() const override {
         TASTY_SEAT_BODY(SystemPage);
         return PageId::System;
     }
 
-    MenuMask mask() const override;
+    MenuMask mask(const PageView& at) const override;
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall& at) override {
         TASTY_SEAT_BODY(SystemPage);
         if (!(i == sel_))
             reboot_.cancel();
         sel_ = i;
-        first_line_ = viewport_();
+        first_line_ = viewport_(at.view());
     }
 
     RowIndex selection() const override {
@@ -166,18 +161,20 @@ public:
         return f;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    Transition open_root_child(PageContext&) override;
+    std::optional<Transition> on_answer(const PopupAnswer& answer, PageCall& at) override;
 
-    void on_facts(const SystemFacts& f, const SessionFacts& s) override {
+    Transition open_root_child(PageCall& at) override;
+
+    void on_facts(PageCall& at) override {
         TASTY_SEAT_BODY(SystemPage);
-        facts_ = f;
-        session_ = s;
-        scripts_.on_facts(s);
+        facts_ = at.ctx.sys;
+        session_ = at.ctx.session;
+        scripts_.on_facts(session_);
     }
 
     app::StatusDemand status_demand() const override {
@@ -198,33 +195,33 @@ public:
 private:
     bool item_selected(SystemItem it) const noexcept { return sel_ == system_row_of(it); }
 
-    [[nodiscard]] bool shown_(SystemItem it) const noexcept;
+    [[nodiscard]] bool shown_(SystemItem it, const PageView& at) const noexcept;
 
     [[nodiscard]] std::string define_row_() const;
 
-    [[nodiscard]] std::string uart_row_() const;
+    [[nodiscard]] std::string uart_row_(const PageView& at) const;
 
-    [[nodiscard]] RowIndex line_at_(proto::OsdRow base) const noexcept;
-    [[nodiscard]] RowIndex line_of_(SystemItem it) const noexcept;
+    [[nodiscard]] RowIndex line_at_(proto::OsdRow base, const PageView& at) const noexcept;
+    [[nodiscard]] RowIndex line_of_(SystemItem it, const PageView& at) const noexcept;
 
-    [[nodiscard]] RowIndex viewport_() const noexcept;
+    [[nodiscard]] RowIndex viewport_(const PageView& at) const noexcept;
 
     template <class Visit>
-    void for_each_row(Visit&& visit) const;
+    void for_each_row(Visit&& visit, const PageView& at) const;
 
-    Transition open_scripts_();
-    Transition open_cores_(bool recents_first);
-    Transition reboot_release(const UiEvent& ev);
-    Transition use_hd_();
-    Transition lock_osd_();
-    Transition reset_players_();
-    Transition reset_settings_();
-    Transition select_filter_row_(SystemItem it);
-    Transition toggle_autosave_();
-    [[nodiscard]] bool write_setting_(svc::SettingId id, svc::SettingNumber value);
-    [[nodiscard]] bool ask_reboot_();
+    Transition open_scripts_(PageCall& at);
+    Transition open_cores_(bool recents_first, PageCall& at);
+    Transition reboot_release(const UiEvent& ev, PageCall& at);
+    Transition use_hd_(PageCall& at);
+    Transition lock_osd_(PageCall& at);
+    Transition reset_players_(PageCall& at);
+    Transition reset_settings_(PageCall& at);
+    Transition select_filter_row_(SystemItem it, PageCall& at);
+    Transition toggle_autosave_(PageCall& at);
+    [[nodiscard]] bool write_setting_(svc::SettingId id, svc::SettingNumber value, PageCall& at);
+    [[nodiscard]] bool ask_reboot_(PageCall& at);
 
-    [[nodiscard]] bool settings_sent_();
+    [[nodiscard]] bool settings_sent_(PageCall& at);
 
     SystemFacts facts_{};
     SessionFacts session_{};
@@ -234,10 +231,6 @@ private:
     infra::Tally published_{};
 
     RebootHold reboot_{};
-
-    infra::OptRef<PageContext> ctx_{};
-    infra::OptRef<app::ICmdVerbSink> route_{};
-    infra::OptRef<app::UiRequestRing> ui_requests_{};
     ScriptsEntry scripts_;
     CoresEntry cores_{};
     StorageEntry storage_{};
@@ -250,16 +243,10 @@ private:
     };
 
     std::optional<CoreFacts> core_{};
-    infra::OptRef<app::VideoFilterDesk> filters_{};
     AudioFilterRows audio_rows_{};
     SerialDesk serial_{};
-    infra::OptRef<OsdStylePreference> style_{};
 };
 
-std::unique_ptr<SystemPage> make_system_page(
-    const SystemFacts& facts,
-    const SessionFacts& session,
-    infra::OptRef<OsdStylePreference> style = {}
-);
+std::unique_ptr<SystemPage> make_system_page(const SystemFacts& facts, const SessionFacts& session);
 
 }

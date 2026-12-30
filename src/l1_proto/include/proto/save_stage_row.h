@@ -20,10 +20,12 @@ struct SaveStageRow {
     StageKey key{};
     StageState state = StageState::Free;
     bool present = false;
+
     bool blank = false;
     StageRevision rev{};
     StageRevision saved{};
     os::RawMonotonicClock::time_point last_write{};
+    os::RawMonotonicClock::time_point last_read{};
     infra::Tally commits{};
     infra::Tally skipped_identical{};
     infra::Tally faults{};

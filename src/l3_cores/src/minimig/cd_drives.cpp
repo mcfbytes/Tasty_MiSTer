@@ -39,7 +39,7 @@ void CdDrives::bind(CdSlot slot, std::optional<CdDisc> disc, std::string_view pa
             akiko_.bind(std::move(disc), path);
             return;
         case CdSlot::Cdtv:
-            cdtv_.bind(std::move(disc), path, clock_.now());
+            cdtv_.bind(std::move(disc), path, clock_ref_().now());
             return;
     }
 }
@@ -53,19 +53,33 @@ void CdDrives::set_speed(proto::DriveSpeed speed) noexcept {
 void CdDrives::reset() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.init();
-    cdtv_.init(clock_.now());
+    cdtv_.init(clock_ref_().now());
 }
 
 void CdDrives::osd_opened() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.on_osd(true);
     akiko_.on_osd(false);
+    cdtv_.osd_opened();
+}
+
+void CdDrives::leaving() noexcept {
+    TASTY_SEAT_BODY(CdDrives);
+    akiko_.leaving();
+    cdtv_.leaving();
+}
+
+DriveTally CdDrives::tally() const noexcept {
+    TASTY_SEAT_BODY(CdDrives);
+    DriveTally all = akiko_.tally();
+    cdtv_.add_saves_to(all);
+    return all;
 }
 
 void CdDrives::begin_core() noexcept {
     TASTY_SEAT_BODY(CdDrives);
     akiko_.forget();
-    cdtv_.forget(clock_.now());
+    cdtv_.forget(clock_ref_().now());
     akiko_.set_active(false);
     cdtv_.set_active(false);
     set_speed(proto::DriveSpeed::Original);
@@ -116,7 +130,7 @@ proto::DiskAct CdDrives::serve(const proto::user_io::PollFrame& block, BulkBytes
         lost_();
     route_(block);
     const proto::DiskAct act = ask_drives_(bulk);
-    return is_none(act) ? tick_(clock_.now()) : act;
+    return is_none(act) ? tick_(clock_ref_().now()) : act;
 }
 
 proto::DiskAct CdDrives::settle(BulkBytes bulk) noexcept {
@@ -152,7 +166,7 @@ proto::DiskAct CdDrives::sent_(Out from, proto::DiskAct act) noexcept {
 proto::DiskAct CdDrives::ask_drives_(BulkBytes bulk) noexcept {
     if (out_ != Out::None || !status_fresh_)
         return {};
-    const Instant now = clock_.now();
+    const Instant now = clock_ref_().now();
     const bool cdtv_first = last_ == Out::Akiko;
 
     const std::array<Out, 2> order = cdtv_first ? std::array<Out, 2>{Out::Cdtv, Out::Akiko}

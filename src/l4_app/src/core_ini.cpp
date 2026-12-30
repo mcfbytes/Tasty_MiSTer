@@ -68,7 +68,11 @@ void CoreIni::arm_replay(bool strict) noexcept {
     strict_ = strict;
 }
 
-CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& facts) {
+CoreIni::Resolved CoreIni::resolve(
+    std::string_view conf_name,
+    const MraFacts& facts,
+    infra::OptRef<hal::IBootHandoff> page
+) {
     TASTY_SEAT_BODY(CoreIni);
     Resolved out;
 
@@ -86,9 +90,9 @@ CoreIni::Resolved CoreIni::resolve(std::string_view conf_name, const MraFacts& f
         cat.index.add_folder(*entries);
     }
     std::uint8_t alt = 0;
-    if (handoff_) {
-        if (const auto page = handoff_->handoff())
-            alt = page->altcfg.value_or(0);
+    if (page) {
+        if (const auto cells = page->handoff())
+            alt = cells->altcfg.value_or(0);
     }
     cat.active = svc::ini_choice_of_handoff(alt);
     ini_cell_.publish(cat);
@@ -168,10 +172,13 @@ svc::ConfigSnapshot CoreIni::parsed_() {
     return cfg;
 }
 
-void CoreIni::publish(const svc::ConfigSnapshot& cfg) {
+void CoreIni::adopt(const svc::ConfigSnapshot& cfg) {
     TASTY_SEAT_BODY(CoreIni);
-    if (&cfg != &saved_)
-        saved_ = cfg;
+    saved_ = cfg;
+    publish_saved_();
+}
+
+void CoreIni::publish_saved_() {
     cell_.publish(saved_);
     cells_.idle.publish(idle_knobs_of(saved_));
     cells_.autosave.publish(autosave_knobs_of(saved_));
@@ -193,7 +200,7 @@ void CoreIni::republish(const svc::IniDocument& doc) {
     if (boot_pending_)
         return;
     saved_ = parsed_();
-    publish(saved_);
+    publish_saved_();
 }
 
 void CoreIni::compose_in_force_() {
@@ -247,7 +254,7 @@ bool CoreIni::take_core_mode(const svc::IniScope::VideoMode& mode) {
     if (boot_pending_ || !saw_video_)
         return false;
     saved_ = parsed_();
-    publish(saved_);
+    publish_saved_();
     return true;
 }
 

@@ -51,43 +51,46 @@ std::string_view under_root(std::string_view path, std::string_view root) noexce
 
 }
 
-void CoresEntry::bind(PageContext& ctx) {
+Transition CoresEntry::open(bool recents_first, PageCall& at) {
     TASTY_SEAT_BODY(CoresEntry);
-    launches_ = infra::OptRef<PageLaunches>{ctx.launches};
-    storage_ = ctx.storage;
-    recents_ = ctx.recents;
-    core_pick_.bind({.route = ctx.route, .recents = ctx.recents, .settings = ctx.settings});
-}
-
-Transition CoresEntry::open(PageContext& ctx, bool recents_first) {
-    TASTY_SEAT_BODY(CoresEntry);
-    bind(ctx);
-    const infra::OptRef<BrowserLaunch> browser = browser_();
-    if (!browser || !storage_) {
+    const infra::OptRef<BrowserLaunch> browser = at.ctx.launches.browser;
+    if (!browser || !at.ctx.storage) {
         refusals_.add();
         return Transition{};
     }
     BrowserSession::Request r;
 
-    std::string last{ctx.ui_requests ? ctx.ui_requests->last_core_path() : std::string_view{}};
-    if (last.empty() && ctx.menu.remember_last_core)
-        last = remembered_core(*storage_);
-    r.start_path = std::string{under_root(last, storage_->root_path())};
+    std::string last{
+        at.ctx.ui_requests ? at.ctx.ui_requests->last_core_path() : std::string_view{}
+    };
+    if (last.empty() && at.ctx.menu.remember_last_core)
+        last = remembered_core(*at.ctx.storage);
+    r.start_path = std::string{under_root(last, at.ctx.storage->root_path())};
     r.extensions = "RBFMRAMGL";
     r.scan.cores_only = true;
     const app::recents::RecentsStore::ListId
         cores_list = app::recents::RecentsStore::ListId::cores();
     r.recents = cores_list;
     r.recents_first = recents_first;
-    r.host = infra::opt_ref_of(static_cast<IBrowserHost*>(&core_pick_));
+    browsing_ = browser->mint();
+    r.ask = browsing_;
     if (recents_first) {
 
-        if (!recents_ || recents_->load(app::recents::RecentsStore::kNoCore, cores_list).empty()) {
+        if (!at.ctx.recents
+            || at.ctx.recents->load(app::recents::RecentsStore::kNoCore, cores_list).empty()) {
             refusals_.add();
             return Transition{};
         }
     }
     return browser->open(PageId::Browser, static_cast<BrowserSession::Request&&>(r));
+}
+
+std::optional<Transition> CoresEntry::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(CoresEntry);
+    const auto browsed = answer.answering<BrowseAnswer>(browsing_);
+    if (!browsed)
+        return std::nullopt;
+    return deliver(*browsed, core_pick_, at);
 }
 
 }

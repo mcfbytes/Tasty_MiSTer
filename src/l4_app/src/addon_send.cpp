@@ -135,7 +135,7 @@ bool AddonSend::wants_pass(
     return wants_pass(inbox);
 }
 
-Rung::Pass AddonSend::step(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass AddonSend::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(AddonSend);
     switch (step(owner, edges.vfs)) {
         case Pass::Waiting:

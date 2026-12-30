@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -20,7 +19,8 @@
 #include "svc/config/setting_id.h"
 #include "svc/config/setting_number.h"
 #include "svc/types.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/setting_host.h"
 
@@ -35,32 +35,18 @@ class SettingsPort;
     const app::input::RosterEntry& e
 );
 
-class HdDevicePlan final : public IHdPlan, public ISettingHost {
+struct HdDeviceState final : public ISettingHost {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdDevicePlan(const HdPlanInputs& in);
-    HdDevicePlan(const HdDevicePlan&) = delete;
-    HdDevicePlan& operator=(const HdDevicePlan&) = delete;
+    explicit HdDeviceState(const HdPlanInputs& in);
+    HdDeviceState(const HdDeviceState&) = delete;
+    HdDeviceState& operator=(const HdDeviceState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
-
-    ConnectDemand connect_demand() const override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
+    Shown shown(svc::SettingId id, const PageView& at) const override;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+    Transition open(svc::SettingId id, PageCall& at) override;
     void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
-
-private:
+    void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
     using EntryIndex = svc::SettingEdit::EntryIndex;
 
     enum class Fact : std::uint8_t {
@@ -82,19 +68,21 @@ private:
         Count,
     };
 
-    class FactRow final : public IRow {
+    class FactRow final : public IStateRow<HdDeviceState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        FactRow(HdDevicePlan& plan, Fact fact) noexcept : plan_(plan), fact_(fact) {}
+        explicit FactRow(Fact fact) noexcept : fact_(fact) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-        Transition step(CycleDir dir, const RowCx&) override;
+        bool shown(const HdDeviceState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdDeviceState&,
+            const RowView& cx
+        ) const override;
+        Transition select(HdDeviceState&, const RowCx& cx) override;
+        Transition step(HdDeviceState&, CycleDir dir, const RowCx& cx) override;
 
     private:
-        HdDevicePlan& plan_;
         Fact fact_;
     };
 
@@ -103,28 +91,28 @@ private:
         EntryIndex at{};
     };
 
-    [[nodiscard]] infra::OptRef<const app::input::RosterEntry> entry_() const noexcept;
-    [[nodiscard]] bool fact_shown_(Fact fact) const;
-    [[nodiscard]] app::hd::PageDescription::Row fact_row_(Fact fact) const;
-    Transition fact_select_(Fact fact);
-    void fact_step_(Fact fact, CycleDir dir);
+    [[nodiscard]] infra::OptRef<const app::input::RosterEntry> entry_(
+        const PageView& at
+    ) const noexcept;
+    [[nodiscard]] bool fact_shown_(Fact fact, const PageView& at) const;
+    [[nodiscard]] app::hd::PageDescription::Row fact_row_(Fact fact, const PageView& at) const;
+    Transition fact_select_(Fact fact, PageCall& at);
+    void fact_step_(Fact fact, CycleDir dir, PageCall& at);
 
     [[nodiscard]] std::optional<EntryIndex> entry_at_(
         svc::SettingId id,
-        std::string_view text
+        std::string_view text,
+        const PageView& at
     ) const;
-    [[nodiscard]] std::optional<Lock> lock_() const;
-    [[nodiscard]] bool spinner_on_() const;
+    [[nodiscard]] std::optional<Lock> lock_(const PageView& at) const;
+    [[nodiscard]] bool spinner_on_(const PageView& at) const;
 
-    bool write_entry_(svc::SettingId id, const svc::SettingEdit& edit);
-    [[nodiscard]] bool list_busy_() const;
-    void settle_();
-
-    PageContext& ctx_;
+    bool write_entry_(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at);
+    [[nodiscard]] bool list_busy_(const PageView& at) const;
+    void settle_(PageCall& at);
     svc::KeyHash device_{};
     SettingAccess access_;
     infra::Tally refusals_{};
-    ISettingHost& host_{*this};
     std::string title_;
     svc::PlayerIndex lock_target_{};
     svc::SettingNumber deadzone_{};
@@ -133,9 +121,30 @@ private:
     std::optional<os::Deadline> forget_until_{};
     std::optional<svc::SettingNumber> deadzone_pending_{};
     std::optional<os::Deadline> list_until_{};
-    std::vector<std::unique_ptr<IRow>> inner_;
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+    enum class Gate : std::uint8_t { Wheel };
+
+    [[nodiscard]] bool open(Gate) const noexcept {
+        TASTY_SEAT_BODY(HdDeviceState);
+        return wheel_;
+    }
+};
+
+class HdDevicePlan final : public HdRowPlan<HdDeviceState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit HdDevicePlan(const HdPlanInputs& in);
+    HdDevicePlan(const HdDevicePlan&) = delete;
+    HdDevicePlan& operator=(const HdDevicePlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
+
+    void refresh(PageCall& at) override;
+
+    ConnectDemand connect_demand() const override;
 };
 
 }

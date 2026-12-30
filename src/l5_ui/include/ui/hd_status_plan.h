@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <deque>
-#include <functional>
-#include <span>
 #include <string_view>
-#include <vector>
 
 #include "app/core_name.h"
 #include "app/hd/page_description.h"
 #include "app/host_vitals.h"
 #include "infra/seat.h"
 #include "ui/hd_plan.h"
-#include "ui/hd_rows/hd_slot_row.h"
-#include "ui/hd_slots.h"
 #include "ui/row.h"
 #include "ui/slot_id.h"
 #include "ui/status_pane.h"
@@ -24,7 +18,7 @@ namespace mister::ui {
 struct HdPlanInputs;
 struct PageContext;
 
-class HdStatusPlan final : public IHdPlan, private IHdSlots {
+class HdStatusPlan final : public IHdPlan {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -34,28 +28,26 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    [[nodiscard]] RowCount row_count() const override;
+    [[nodiscard]] bool row_shown(RowIndex i, const PageView& at) const override;
+    [[nodiscard]] app::hd::PageDescription::Row row_describe(
+        RowIndex i,
+        const PageView& at
+    ) const override;
+    Transition row_select(RowIndex i, PageCall& at) override;
+    void refresh(PageCall& at) override;
     [[nodiscard]] app::StatusDemand status_demand() const override;
 
 private:
-    [[nodiscard]] bool slot_shown(SlotId slot) const override;
-    [[nodiscard]] app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
-
-    [[nodiscard]] app::hd::PageDescription::Row network_row_() const;
-    [[nodiscard]] app::hd::PageDescription::Row controllers_row_() const;
-    [[nodiscard]] app::hd::PageDescription::Row storage_row_() const;
-    [[nodiscard]] app::hd::PageDescription::Row system_row_() const;
+    [[nodiscard]] app::hd::PageDescription::Row network_row_(const PageView& at) const;
+    [[nodiscard]] app::hd::PageDescription::Row controllers_row_(const PageView& at) const;
+    [[nodiscard]] app::hd::PageDescription::Row storage_row_(const PageView& at) const;
+    [[nodiscard]] app::hd::PageDescription::Row system_row_(const PageView& at) const;
     [[nodiscard]] app::hd::PageDescription::Row core_row_() const;
-    [[nodiscard]] app::hd::PageDescription::Row date_time_row_() const;
-    [[nodiscard]] app::hd::PageDescription::Row ini_row_() const;
-
-    PageContext& ctx_;
+    [[nodiscard]] app::hd::PageDescription::Row date_time_row_(const PageView& at) const;
+    [[nodiscard]] app::hd::PageDescription::Row ini_row_(const PageView& at) const;
     StatusWait wait_;
     app::CoreName core_name_{};
-    std::deque<HdSlotRow> slots_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
 };
 
 }

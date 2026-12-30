@@ -69,7 +69,7 @@ constexpr SlotRange kTable = SlotRange::table(RowCount::truncating(kCountries.si
 
 }
 
-CountryPickPlan::CountryPickPlan(const HdPlanInputs& in) : ConnectSlotPlan(in, kTable.total()) {
+CountryPickPlan::CountryPickPlan(const HdPlanInputs&) : ConnectSlotPlan(kTable.total()) {
     TASTY_SEAT_BODY(CountryPickPlan);
 }
 
@@ -88,28 +88,31 @@ ConnectDemand CountryPickPlan::connect_demand() const {
     return ConnectDemand::wifi_page();
 }
 
-bool CountryPickPlan::slot_shown(SlotId slot) const {
+bool CountryPickPlan::slot_shown(SlotId slot, const PageView&) const {
     TASTY_SEAT_BODY(CountryPickPlan);
     return kTable.contains(slot);
 }
 
-app::hd::PageDescription::Row CountryPickPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row CountryPickPlan::slot_describe(
+    SlotId slot,
+    const PageView& at
+) const {
     TASTY_SEAT_BODY(CountryPickPlan);
     const Country& c = kCountries[kTable.subscript_of(slot).value_or(0)];
-    const std::optional<svc::connect::WifiView>& v = views().wifi;
+    const std::optional<svc::connect::WifiView>& v = views(at).wifi;
     const bool current = v && v->country && v->country->code() == c.code;
     std::string label{c.code};
     label.append("  ").append(c.name);
     return connect_row(RowKind::Value, label, current ? "current" : "");
 }
 
-Transition CountryPickPlan::slot_select(SlotId slot) {
+Transition CountryPickPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(CountryPickPlan);
-    const std::optional<std::size_t> at = kTable.subscript_of(slot);
-    if (!at)
+    const std::optional<std::size_t> index = kTable.subscript_of(slot);
+    if (!index)
         return Transition{};
-    if (const auto code = os::connect::CountryCode::parse(kCountries[*at].code)) {
-        (void)send(infra::make<Request>(Request::WifiSetCountry{*code}));
+    if (const auto code = os::connect::CountryCode::parse(kCountries[*index].code)) {
+        (void)send(infra::make<Request>(Request::WifiSetCountry{*code}), at);
     }
     return Transition::pop();
 }

@@ -11,6 +11,9 @@
 
 namespace mister::ui {
 
+struct PageCall;
+struct PageView;
+
 class ISettingHost {
 public:
     struct Shown {
@@ -25,15 +28,15 @@ public:
 
     virtual ~ISettingHost() = default;
 
-    [[nodiscard]] virtual Shown shown(svc::SettingId id) const = 0;
+    [[nodiscard]] virtual Shown shown(svc::SettingId id, const PageView& at) const = 0;
 
-    virtual void step(svc::SettingId id, CycleDir dir) = 0;
+    virtual void step(svc::SettingId id, CycleDir dir, PageCall& at) = 0;
 
-    virtual Transition open(svc::SettingId id) = 0;
+    virtual Transition open(svc::SettingId id, PageCall& at) = 0;
 
     virtual void refuse() = 0;
 
-    virtual void set(svc::SettingId id, const svc::SettingEdit& edit) = 0;
+    virtual void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) = 0;
 };
 
 }

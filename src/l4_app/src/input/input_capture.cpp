@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <span>
 
 #include "app/input/axis_level.h"
 #include "app/input/menu_code.h"
@@ -87,18 +88,7 @@ CaptureSource source_of(const svc::input::InputDevice& d, svc::EvdevCode code) n
 
 }
 
-InputCapture::InputCapture(
-    svc::input::InputService& svc,
-    const CaptureArmCell& arm,
-    CaptureHitCell& hit,
-    infra::OptRef<CaptureFrameCell> frame
-) noexcept
-    : svc_(svc),
-      arm_cell_(arm),
-      hit_cell_(hit),
-      frame_cell_(frame) {}
-
-bool InputCapture::begin_batch() noexcept {
+bool InputCapture::begin_batch(svc::input::InputService& svc) noexcept {
     if (const auto a = arm_reader_.take_if_changed(arm_cell_)) {
         if (a->token != arm_.token) {
             latched_.reset();
@@ -115,8 +105,8 @@ bool InputCapture::begin_batch() noexcept {
     const std::optional<svc::KeyHash> held = streaming_ && locked
         ? std::optional<svc::KeyHash>{arm_.device}
         : std::nullopt;
-    const bool owed = svc_.hold_out(held);
-    chord_.begin_batch(arm_, svc_);
+    const bool owed = svc.hold_out(held);
+    chord_.begin_batch(arm_, svc);
     if (!streaming_ || frame_.token == arm_.token)
         return owed;
     frame_ = CaptureFrame{};
@@ -160,7 +150,7 @@ void InputCapture::note_frame(const svc::input::InputDevice& d) noexcept {
     }
 }
 
-void InputCapture::publish_frame() noexcept {
+void InputCapture::publish_frame(std::span<const svc::input::InputDevice> devices) noexcept {
     if (chord_.armed())
         publish_chord_();
     if (!streaming_)
@@ -169,7 +159,7 @@ void InputCapture::publish_frame() noexcept {
         a.reset();
     std::optional<svc::input::GunPoint> gun{};
     bool present = false;
-    for (const svc::input::InputDevice& d : svc_.devices()) {
+    for (const svc::input::InputDevice& d : devices) {
         if (svc::input::PlayerSlots::hash_of(d.identity()) != frame_.device)
             continue;
         present = true;

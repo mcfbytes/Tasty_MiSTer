@@ -7,26 +7,21 @@
 #include <string_view>
 
 #include "app/hd/page_description.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
-#include "ui/confirm_host.h"
+#include "ui/ask_id.h"
 #include "ui/row.h"
 
 namespace mister::ui {
 
-class IHdAction;
-struct ConfirmLaunch;
-
-class HdAskRow final : public IRow, public IConfirmHost {
+class HdAskRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
     struct Spec {
         std::string_view label;
         std::span<const std::string_view> body;
-        IHdAction& action;
 
-        infra::OptRef<ConfirmLaunch> confirm{};
+        bool offered = false;
 
         RowIndex initial{1};
 
@@ -38,14 +33,20 @@ public:
 
     explicit HdAskRow(const Spec& spec) noexcept : spec_(spec) {}
 
-    bool shown() const override;
+    bool shown(const RowView& cx) const override;
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
-    Transition on_confirm(RowIndex choice) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
+
+    [[nodiscard]] std::optional<bool> said(const PopupAnswer& answer);
+
+    [[nodiscard]] AskId asked() const noexcept { return asked_; }
+
+    void adopt(AskId ask) noexcept { asked_ = ask; }
 
 private:
     Spec spec_;
+    AskId asked_{};
 };
 
 }

@@ -38,11 +38,9 @@ public:
         bool hdmi_off_enabled = false;
     };
 
-    CecPump(const os::IClock& clock, os::IKeyInjector& remote) noexcept
-        : clock_(clock),
-          remote_(remote) {}
+    explicit CecPump(const os::IClock& clock) noexcept : clock_(clock) {}
 
-    void serve(const Inputs& in);
+    void serve(const Inputs& in, os::IKeyInjector& remote);
 
     [[nodiscard]] const svc::video::CecStateMachine& machine() const noexcept { return sm_; }
 
@@ -68,25 +66,37 @@ private:
 
     enum class Announce : std::uint8_t { Address, Name, Source, Done };
 
-    void bring_up(const Inputs& in, const Io& io, Instant now);
-    void run(const Inputs& in, const Io& io, Instant now);
-    void advertise(const Io& io, Instant now);
-    void claim(const Io& io, Instant now);
-    void sleep_and_wake(const Inputs& in, const Io& io, Instant now);
-    void handle(const Inputs& in, const Io& io, const svc::video::CecMessage& m, Instant now);
-    void press(const Inputs& in, const svc::video::CecKeyChoice& choice, Instant now);
-    void release() noexcept;
-    void shut_down(const Inputs& in) noexcept;
+    void bring_up(const Inputs& in, const Io& io, Instant now, os::IKeyInjector& remote);
+    void run(const Inputs& in, const Io& io, Instant now, os::IKeyInjector& remote);
+    void advertise(const Io& io, Instant now, os::IKeyInjector& remote);
+    void claim(const Io& io, Instant now, os::IKeyInjector& remote);
+    void sleep_and_wake(const Inputs& in, const Io& io, Instant now, os::IKeyInjector& remote);
+    void handle(
+        const Inputs& in,
+        const Io& io,
+        const svc::video::CecMessage& m,
+        Instant now,
+        os::IKeyInjector& remote
+    );
+    void press(
+        const Inputs& in,
+        const svc::video::CecKeyChoice& choice,
+        Instant now,
+        os::IKeyInjector& remote
+    );
+    void release(os::IKeyInjector& remote) noexcept;
+    void shut_down(const Inputs& in, os::IKeyInjector& remote) noexcept;
 
     void send(
         const Io& io,
         const svc::video::CecMessage& m,
         svc::video::CecRetry retry,
-        Instant now
+        Instant now,
+        os::IKeyInjector& remote
     );
-    void fail(const Error& e, Instant now) noexcept;
+    void fail(const Error& e, Instant now, os::IKeyInjector& remote) noexcept;
 
-    void drop() noexcept;
+    void drop(os::IKeyInjector& remote) noexcept;
 
     [[nodiscard]] bool idle() const noexcept {
         return up_ && sm_.state() == svc::video::CecState::Idle;
@@ -96,7 +106,6 @@ private:
     [[nodiscard]] svc::video::CecRoute route_to(svc::video::CecLogicalAddress dest) const noexcept;
 
     const os::IClock& clock_;
-    os::IKeyInjector& remote_;
     svc::video::CecStateMachine sm_{};
     svc::video::CecPhysicalAddress physical_{};
 

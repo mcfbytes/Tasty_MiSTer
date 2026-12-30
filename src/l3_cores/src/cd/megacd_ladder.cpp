@@ -5,12 +5,12 @@
 
 namespace mister::cores::cd {
 
-Ex<bool> MegaCdLadder::on_step() {
+Ex<bool> MegaCdLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(MegaCdLadder);
     switch (rung_) {
         case Rung::Unload:
 
-            if (mount_bounded(std::string_view{}) == MountState::Pending)
+            if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                 return false;
             rung_ = Rung::Detach;
             return false;
@@ -22,7 +22,7 @@ Ex<bool> MegaCdLadder::on_step() {
                 return false;
             }
 
-            if (!order_mount_save(std::string_view{}, true))
+            if (!order_mount_save(host, std::string_view{}, true))
                 return false;
             report_.save_detached = true;
             rung_ = Rung::PulseAssert;
@@ -31,9 +31,9 @@ Ex<bool> MegaCdLadder::on_step() {
         case Rung::PulseAssert: {
 
             const std::chrono::microseconds pulse{profile_.staging.reset_pulse_us};
-            if (!hold_reset_())
+            if (!hold_reset_(host))
                 return false;
-            if (pulse == std::chrono::microseconds::zero() && !release_reset_())
+            if (pulse == std::chrono::microseconds::zero() && !release_reset_(host))
                 return false;
             rung_ = Rung::PulseRelease;
             return false;
@@ -41,10 +41,10 @@ Ex<bool> MegaCdLadder::on_step() {
 
         case Rung::PulseRelease:
 
-            if (!pulse_reset_(std::chrono::microseconds{profile_.staging.reset_pulse_us}))
+            if (!pulse_reset_(host, std::chrono::microseconds{profile_.staging.reset_pulse_us}))
                 return false;
 
-            if (!order_reset())
+            if (!order_reset(host))
                 return false;
             rung_ = Rung::Bios;
             row_.rewind();
@@ -54,7 +54,7 @@ Ex<bool> MegaCdLadder::on_step() {
 
             while (const auto at = row_.current_in(BootGroup::First)) {
                 const BootAsset& row = *at;
-                auto hit = load_row(row);
+                auto hit = load_row(host, row);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -83,7 +83,7 @@ Ex<bool> MegaCdLadder::on_step() {
                 rung_ = Rung::Done;
                 return true;
             }
-            const MountState ms = mount_bounded(image_path());
+            const MountState ms = mount_bounded(host, image_path());
             if (ms == MountState::Pending)
                 return false;
             if (ms == MountState::Failed) {
@@ -93,6 +93,7 @@ Ex<bool> MegaCdLadder::on_step() {
             }
             report_.disc_mounted = true;
             if (report_.same_game) {
+                report_.restart_withheld = withheld_by_folder_();
                 rung_ = Rung::Done;
                 return true;
             }
@@ -104,7 +105,7 @@ Ex<bool> MegaCdLadder::on_step() {
 
             row_.skip_group(BootGroup::First);
             if (const auto at = row_.current()) {
-                auto hit = load_row(*at);
+                auto hit = load_row(host, *at);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -118,7 +119,7 @@ Ex<bool> MegaCdLadder::on_step() {
 
         case Rung::MountSave: {
 
-            auto m = mount_save_rung_();
+            auto m = mount_save_rung_(host);
             if (!m)
                 return std::unexpected(m.error());
             if (!*m)

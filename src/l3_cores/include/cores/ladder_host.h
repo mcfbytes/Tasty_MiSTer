@@ -22,6 +22,7 @@
 #include "proto/link_op.h"
 #include "proto/status_word.h"
 #include "proto/types.h"
+#include "svc/disc/disc_geometry.h"
 #include "svc/disc/disc_identity.h"
 #include "svc/nic_link.h"
 #include "svc/types.h"
@@ -95,6 +96,20 @@ public:
     [[nodiscard]] virtual SaveExtent save_extent() = 0;
 
     [[nodiscard]] virtual SaveLoad save_load() { return {}; }
+
+    [[nodiscard]] virtual bool saves_quiet(std::chrono::milliseconds window) {
+        (void)window;
+        return true;
+    }
+
+    [[nodiscard]] virtual bool images_quiet(std::chrono::milliseconds window) {
+        (void)window;
+        return true;
+    }
+
+    [[nodiscard]] virtual std::optional<svc::disc::DiscGeometry> disc_geometry() {
+        return svc::disc::DiscGeometry{};
+    }
 
     [[nodiscard]] virtual proto::StatusWord status_word() = 0;
 

@@ -5,20 +5,43 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <tuple>
 
+#include "app/capture/frame_arena.h"
 #include "app/capture/frame_stamp.h"
 #include "app/frame_ticks.h"
 #include "app/picture_pixels.h"
 #include "app/capture/rec_control.h"
 #include "app/rgb_rows.h"
+#include "app/row_bytes.h"
 #include "app/types.h"
+#include "infra/byte_count.h"
 #include "infra/xthread/loan_channel.h"
+#include "infra/xthread/loan_slab.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 
 namespace mister::app::capture {
+
+struct StripePicture {
+    infra::ByteCount used{};
+    RowBytes stride{};
+    PictureRows rows{};
+    std::array<std::byte, 6> pad_{};
+
+    [[nodiscard]] constexpr RgbRows in(std::span<const std::byte> stripe) const noexcept {
+        if (!used.fits_in(stripe))
+            return RgbRows{{}, stride, rows};
+        return RgbRows{used.first_in(stripe), stride, rows};
+    }
+};
+
+static_assert(
+    sizeof(StripePicture) % alignof(std::uint64_t) == 0,
+    "an 8-aligned stamp follows it with no hidden byte, on ILP32 too"
+);
 
 struct RawFrameSlot {
     TASTY_SEAT_MEDIATOR(Any, Any);
@@ -39,11 +62,7 @@ struct RawFrameSlot {
 
     struct Frame {
         static constexpr Kind kKind = Kind::Frame;
-        RgbRows rgb{};
-#if __SIZEOF_POINTER__ == 4
-
-        std::array<std::byte, 4> pad_ilp32_{};
-#endif
+        StripePicture picture{};
         FrameStamp stamp{};
         std::array<FrameStampRun, kMaxRuns> run{};
         FrameTicks rate{};
@@ -54,11 +73,7 @@ struct RawFrameSlot {
 
     struct Close {
         static constexpr Kind kKind = Kind::Close;
-        RgbRows rgb{};
-#if __SIZEOF_POINTER__ == 4
-
-        std::array<std::byte, 4> pad_ilp32_{};
-#endif
+        StripePicture picture{};
         FrameStamp stamp{};
         std::array<FrameStampRun, kMaxRuns> run{};
         PicturePixels width{};
@@ -106,5 +121,8 @@ static_assert(
 
 using RawFrameChannel = xthread::
     LoanChannel<RawFrameSlot, kRawFrameSlots, SeatTag::Capture, SeatTag::Encode>;
+
+using RawFrameSlab = xthread::
+    LoanSlab<RawFrameSlot, kRawFrameSlots, SeatTag::Capture, SeatTag::Encode, FrameArena>;
 
 }

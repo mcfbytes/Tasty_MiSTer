@@ -22,7 +22,14 @@ class MegaCdLadder final : public BootLadder {
 public:
     MegaCdLadder(const CoreProfile& profile, const LadderContext& ctx)
         : BootLadder(profile, ctx),
-          row_(profile.boot_assets) {}
+          row_(profile.boot_assets) {
+        if (disc_restart() == DiscRestart::ByFolder)
+            return;
+
+        const bool keeps_running = disc_restart() == DiscRestart::No;
+        report_.same_game = keeps_running;
+        report_.bios_found = keeps_running;
+    }
 
 private:
     [[nodiscard]] LadderPc do_pc() const noexcept override {
@@ -42,7 +49,7 @@ private:
         Done = LadderPc::kDone,
     };
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
     RowCursor row_;
     Rung rung_ = Rung::Unload;

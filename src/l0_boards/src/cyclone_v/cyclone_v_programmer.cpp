@@ -73,14 +73,9 @@ constexpr FpgaMgrMode mode_of(hal::RegWord stat) noexcept {
 
 }
 
-Programmer::Programmer(
-    hal::TakenWindow<FpgaMgr> mgr,
-    hal::TakenWindow<FpgaMgrData> data,
-    hal::FpgaMemory handoff
-)
+Programmer::Programmer(hal::TakenWindow<FpgaMgr> mgr, hal::TakenWindow<FpgaMgrData> data)
     : mgr_(std::move(mgr)),
-      data_(std::move(data)),
-      page_(std::move(handoff)) {}
+      data_(std::move(data)) {}
 
 Ex<Programmer> Programmer::open(hal::BoardWindows& windows) {
 
@@ -90,10 +85,7 @@ Ex<Programmer> Programmer::open(hal::BoardWindows& windows) {
     auto data = windows.take<FpgaMgrData>(cyclone_v::id(cyclone_v::Window::FpgaMgrData));
     if (!data)
         return std::unexpected(data.error());
-    auto hand = hal::FpgaMemory::map(kHandoffPage);
-    if (!hand)
-        return std::unexpected(hand.error());
-    return Programmer(std::move(*mgr), std::move(*data), std::move(*hand));
+    return Programmer(std::move(*mgr), std::move(*data));
 }
 
 void Programmer::ctrl_update(FpgaCtrl clear, FpgaCtrl set) const {
@@ -351,8 +343,7 @@ std::uint32_t Programmer::pending_stage() noexcept {
 
 Programmer::Programmer(Programmer&& o) noexcept
     : mgr_(std::move(o.mgr_)),
-      data_(std::move(o.data_)),
-      page_(std::move(o.page_)) {
+      data_(std::move(o.data_)) {
     if (o.stream_open_ || o.step_ != StepPc::Idle) {
         fatal(Error{Errc::bridge_state, ERR_SITE(), 0}, "Programmer: move mid-program");
     }

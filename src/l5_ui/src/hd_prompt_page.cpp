@@ -28,9 +28,9 @@ PageFacts HdPromptPage::facts() const {
     return f;
 }
 
-bool HdPromptPage::describe(app::hd::PageDescription& out) const {
+bool HdPromptPage::describe(app::hd::PageDescription& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdPromptPage);
-    Face f = face();
+    Face f = face(at);
     app::hd::PageDescription desc{};
     (void)desc.title.assign(f.title);
     desc.shape = app::hd::PageDescription::Shape::Canvas;
@@ -43,9 +43,9 @@ bool HdPromptPage::describe(app::hd::PageDescription& out) const {
     return true;
 }
 
-bool HdPromptPage::walk(PageWalk& out) const {
+bool HdPromptPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdPromptPage);
-    const Face f = face();
+    const Face f = face(at);
     (void)out.page.title.assign(f.title);
     out.title_arrow = OsdRenderer::kArrowNone;
     const std::array<std::string_view, kLineRows.size()> lines{f.prompt, f.help, f.footer};

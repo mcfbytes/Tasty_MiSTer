@@ -72,49 +72,54 @@ StMediaLadder::StMediaLadder(const CoreProfile& profile, const LadderContext& ct
     }
 }
 
-Ex<bool> StMediaLadder::on_step() {
+Ex<bool> StMediaLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(StMediaLadder);
     switch (rung_) {
         case Rung::Bind:
             if (slot_.acsi_target())
-                return bind_acsi_(slot_, paths_[slot_], Rung::Done);
-            return order_mount_(slot_, paths_[slot_], cold_ ? Rung::Hold : Rung::Done);
+                return bind_acsi_(host, slot_, paths_[slot_], Rung::Done);
+            return order_mount_(host, slot_, paths_[slot_], cold_ ? Rung::Hold : Rung::Done);
         case Rung::Restore:
             restore_();
             rung_ = tos_named_ ? Rung::TosName : Rung::Hold;
             return false;
         case Rung::TosName:
-            return order_mount_(st_ctrl::StSlot::Tos, paths_[st_ctrl::StSlot::Tos], Rung::Hold);
+            return order_mount_(
+                host,
+                st_ctrl::StSlot::Tos,
+                paths_[st_ctrl::StSlot::Tos],
+                Rung::Hold
+            );
         case Rung::EjectA:
-            return order_mount_(st_ctrl::StSlot::FloppyA, {}, Rung::EjectB);
+            return order_mount_(host, st_ctrl::StSlot::FloppyA, {}, Rung::EjectB);
         case Rung::EjectB:
-            return order_mount_(st_ctrl::StSlot::FloppyB, {}, Rung::Hold);
+            return order_mount_(host, st_ctrl::StSlot::FloppyB, {}, Rung::Hold);
         case Rung::Hold:
-            if (!order_fact_(StMediaFact::Verb::Hold, cold_ ? Rung::Clear : Rung::Cart)) {
+            if (!order_fact_(host, StMediaFact::Verb::Hold, cold_ ? Rung::Clear : Rung::Cart)) {
                 return false;
             }
-            return cold_ ? start_clear_() : false;
+            return cold_ ? start_clear_(host) : false;
         case Rung::Clear: {
             if (!clear_) {
                 rung_ = Rung::Tos;
                 return false;
             }
-            auto r = clear_->step(host_);
+            auto r = clear_->step(host);
             if (!r)
                 return std::unexpected(r.error());
             if (*r != PayloadPieces::Pass::Done)
                 return false;
 
-            if (host_.link_in_flight() != 0)
+            if (host.link_in_flight() != 0)
                 return false;
             clear_.reset();
             rung_ = Rung::Tos;
             return false;
         }
         case Rung::Tos:
-            return tos_rung_();
+            return tos_rung_(host);
         case Rung::TosAnswer:
-            return await_run_(Rung::Acsi0);
+            return await_run_(host, Rung::Acsi0);
         case Rung::Acsi0:
         case Rung::Acsi1: {
             const bool first = rung_ == Rung::Acsi0;
@@ -126,14 +131,14 @@ Ex<bool> StMediaLadder::on_step() {
                 rung_ = next;
                 return false;
             }
-            return bind_acsi_(slot, path, next);
+            return bind_acsi_(host, slot, path, next);
         }
         case Rung::Cart:
-            return cart_rung_();
+            return cart_rung_(host);
         case Rung::CartAnswer:
-            return await_run_(Rung::Release);
+            return await_run_(host, Rung::Release);
         case Rung::Release:
-            if (!order_fact_(StMediaFact::Verb::Release, Rung::Done))
+            if (!order_fact_(host, StMediaFact::Verb::Release, Rung::Done))
                 return false;
             return true;
         case Rung::Done:
@@ -171,7 +176,7 @@ void StMediaLadder::restore_() {
     restored_dongle_ = c.system_ctrl.has(st_ctrl::CtrlWord::kDongle);
 }
 
-Ex<bool> StMediaLadder::start_clear_() {
+Ex<bool> StMediaLadder::start_clear_(ILadderHost& host) {
     if (!clear_) {
         auto run = PayloadPieces::held_window(
             std::vector<std::uint8_t>(StCore::kClearBytes, 0),
@@ -186,22 +191,27 @@ Ex<bool> StMediaLadder::start_clear_() {
         clear_ = std::move(*run);
     }
 
-    auto r = clear_->step(host_);
+    auto r = clear_->step(host);
     if (!r)
         return std::unexpected(r.error());
     return false;
 }
 
-bool StMediaLadder::order_fact_(StMediaFact::Verb verb, Rung next) {
+bool StMediaLadder::order_fact_(ILadderHost& host, StMediaFact::Verb verb, Rung next) {
     const StMediaFact f{.verb = verb, .cold = cold_};
     const auto b = f.bytes();
-    if (!host_.order_load_facts(b))
+    if (!host.order_load_facts(b))
         return false;
     rung_ = next;
     return true;
 }
 
-Ex<bool> StMediaLadder::order_mount_(st_ctrl::StSlot slot, std::string_view path, Rung next) {
+Ex<bool> StMediaLadder::order_mount_(
+    ILadderHost& host,
+    st_ctrl::StSlot slot,
+    std::string_view path,
+    Rung next
+) {
     proto::LinkOp::BindMount op{.index = slot.io(), .perform = true};
     if (!path.empty()) {
         proto::FileSize size{};
@@ -209,7 +219,7 @@ Ex<bool> StMediaLadder::order_mount_(st_ctrl::StSlot slot, std::string_view path
             if (auto sz = (*f)->size())
                 size = *sz;
         }
-        auto id = host_.intern_path(path, size);
+        auto id = host.intern_path(path, size);
         if (!id) {
             if (id.error().code == Errc::would_block)
                 return false;
@@ -217,14 +227,19 @@ Ex<bool> StMediaLadder::order_mount_(st_ctrl::StSlot slot, std::string_view path
         }
         op.image = *id;
     }
-    if (!host_.order(op))
+    if (!host.order(op))
         return false;
     rung_ = next;
     return rung_ == Rung::Done;
 }
 
-Ex<bool> StMediaLadder::bind_acsi_(st_ctrl::StSlot slot, std::string_view path, Rung next) {
-    if (mount_slot_bounded(slot.io().block_slot(), path) == MountState::Pending)
+Ex<bool> StMediaLadder::bind_acsi_(
+    ILadderHost& host,
+    st_ctrl::StSlot slot,
+    std::string_view path,
+    Rung next
+) {
+    if (mount_slot_bounded(host, slot.io().block_slot(), path) == MountState::Pending)
         return false;
     rung_ = next;
     return rung_ == Rung::Done;
@@ -271,50 +286,54 @@ std::vector<std::uint8_t> StMediaLadder::read_cart_() const {
     return out;
 }
 
-Ex<bool> StMediaLadder::tos_rung_() {
+Ex<bool> StMediaLadder::tos_rung_(ILadderHost& host) {
     if (!pieces_) {
         std::vector<std::uint8_t> bytes = read_tos_();
 
         auto plan = bytes.empty()
             ? Ex<LoadPlan>{LoadPlan{}}
-            : plan_media_(st_ctrl::StSlot::Tos, proto::FileSize::of(std::span(bytes)));
+            : plan_media_(host, st_ctrl::StSlot::Tos, proto::FileSize::of(std::span(bytes)));
         if (!plan)
             return std::unexpected(plan.error());
         if (plan->count == 0) {
-            (void)order_fact_(StMediaFact::Verb::NoTos, Rung::Acsi0);
+            (void)order_fact_(host, StMediaFact::Verb::NoTos, Rung::Acsi0);
             return false;
         }
-        if (auto r = start_run_(plan->rows[0], bytes, false); !r)
+        if (auto r = start_run_(host, plan->rows[0], bytes, false); !r)
             return r;
     }
-    return step_run_(Rung::TosAnswer);
+    return step_run_(host, Rung::TosAnswer);
 }
 
-Ex<bool> StMediaLadder::cart_rung_() {
+Ex<bool> StMediaLadder::cart_rung_(ILadderHost& host) {
     if (!pieces_) {
-        dongle_ = dongle_now_();
+        dongle_ = dongle_now_(host);
         std::vector<std::uint8_t> bytes = dongle_ ? std::vector<std::uint8_t>{} : read_cart_();
-        auto plan = plan_media_(st_ctrl::StSlot::Cart, proto::FileSize::of(std::span(bytes)));
+        auto plan = plan_media_(host, st_ctrl::StSlot::Cart, proto::FileSize::of(std::span(bytes)));
         if (!plan)
             return std::unexpected(plan.error());
         if (plan->count == 0) {
             rung_ = Rung::Release;
             return false;
         }
-        if (auto r = start_run_(plan->rows[0], bytes, true); !r)
+        if (auto r = start_run_(host, plan->rows[0], bytes, true); !r)
             return r;
     }
-    return step_run_(Rung::CartAnswer);
+    return step_run_(host, Rung::CartAnswer);
 }
 
-bool StMediaLadder::dongle_now_() {
+bool StMediaLadder::dongle_now_(ILadderHost& host) {
     if (restored_dongle_)
         return *restored_dongle_;
-    const auto choice = host_.option_choice(tag_of(StOption::Dongle));
+    const auto choice = host.option_choice(tag_of(StOption::Dongle));
     return choice.has_value() && *choice != proto::FieldValue{};
 }
 
-Ex<LoadPlan> StMediaLadder::plan_media_(st_ctrl::StSlot slot, proto::FileSize size) {
+Ex<LoadPlan> StMediaLadder::plan_media_(
+    ILadderHost& host,
+    st_ctrl::StSlot slot,
+    proto::FileSize size
+) {
     TASTY_SEAT_BODY(StMediaLadder);
     StLoader loader;
     const LoadAsk ask{
@@ -323,10 +342,11 @@ Ex<LoadPlan> StMediaLadder::plan_media_(st_ctrl::StSlot slot, proto::FileSize si
         .size = size,
         .dongle = dongle_
     };
-    return loader.plan(ask, host_.status_word());
+    return loader.plan(ask, host.status_word());
 }
 
 Ex<bool> StMediaLadder::start_run_(
+    ILadderHost& host,
     const TransferRow& row,
     std::span<const std::uint8_t> bytes,
     bool held
@@ -343,12 +363,12 @@ Ex<bool> StMediaLadder::start_run_(
         );
         payload.assign(part.begin(), part.end());
     }
-    const proto::ActKey16 act = next_gen().narrow();
+    const proto::ActKey16 act = host.next_act().narrow();
     Ex<PayloadPieces> run = held ? PayloadPieces::held_window(
                                        std::move(payload),
                                        PayloadPieces::HeldFrame{
                                            .dest = row.index,
-                                           .framing = host_.link_width(),
+                                           .framing = host.link_width(),
                                            .piece = StLoader::kCartPieceWords
                                        }
                                    )
@@ -369,8 +389,8 @@ Ex<bool> StMediaLadder::start_run_(
     return true;
 }
 
-Ex<bool> StMediaLadder::step_run_(Rung next) {
-    auto r = pieces_->step(host_);
+Ex<bool> StMediaLadder::step_run_(ILadderHost& host, Rung next) {
+    auto r = pieces_->step(host);
     if (!r)
         return std::unexpected(r.error());
     if (*r != PayloadPieces::Pass::Done)
@@ -380,9 +400,9 @@ Ex<bool> StMediaLadder::step_run_(Rung next) {
     return false;
 }
 
-Ex<bool> StMediaLadder::await_run_(Rung next) {
+Ex<bool> StMediaLadder::await_run_(ILadderHost& host, Rung next) {
     if (act_) {
-        switch (host_.payload_answer(act_)) {
+        switch (host.payload_answer(act_)) {
             case FileTxAnswer::Pending:
                 if (due_.expired_at(now()))
                     return std::unexpected(Error{Errc::timeout, ERR_SITE(), act_.v});
@@ -393,7 +413,7 @@ Ex<bool> StMediaLadder::await_run_(Rung next) {
                 return std::unexpected(Error{Errc::io, ERR_SITE(), act_.v});
         }
         act_ = {};
-    } else if (host_.link_in_flight() != 0) {
+    } else if (host.link_in_flight() != 0) {
         if (due_.expired_at(now()))
             return std::unexpected(Error{Errc::timeout, ERR_SITE(), 0});
         return false;

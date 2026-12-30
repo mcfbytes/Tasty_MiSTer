@@ -82,12 +82,17 @@ auto IniProblemsPane::layout_() -> Layout {
     return out;
 }
 
-const app::IniProblems* IniProblemsPane::ini_problems_(const StatusPaneParts& parts) const {
-    return parts.ctx().status_port ? parts.ctx().status_port->ini_problems() : nullptr;
+const app::IniProblems* IniProblemsPane::ini_problems_(const PageView& at) const {
+    return at.ctx.status_port ? at.ctx.status_port->ini_problems() : nullptr;
 }
 
-bool IniProblemsPane::do_shown(const StatusPaneParts& parts, IniItem item, PaneUnit unit) const {
-    const app::IniProblems* held = ini_problems_(parts);
+bool IniProblemsPane::do_shown(
+    const StatusPaneParts&,
+    IniItem item,
+    PaneUnit unit,
+    const PageView& at
+) const {
+    const app::IniProblems* held = ini_problems_(at);
     switch (item) {
         case IniItem::List:
             return true;
@@ -103,11 +108,15 @@ bool IniProblemsPane::do_shown(const StatusPaneParts& parts, IniItem item, PaneU
     return true;
 }
 
-auto IniProblemsPane::do_line(const StatusPaneParts& parts, IniItem item, PaneUnit unit) const
-    -> Line {
-    const app::IniProblems* held = ini_problems_(parts);
+auto IniProblemsPane::do_line(
+    const StatusPaneParts& parts,
+    IniItem item,
+    PaneUnit unit,
+    const PageView& at
+) const -> Line {
+    const app::IniProblems* held = ini_problems_(at);
     if (held == nullptr)
-        return Line{.label = "Problem list", .value = parts.unanswered(false)};
+        return Line{.label = "Problem list", .value = parts.unanswered(false, at)};
     switch (item) {
         case IniItem::Unreadable:
             return Line{.label = "The INI file could not be read", .value = "Defaults in use"};

@@ -41,14 +41,11 @@ Mains::Mains(const BootParts& plat, const MainCx& cx, Residents& r, SpinePark pa
       input{r.device.make_input_main(cx)},
       pcm{r.device.make_pcm_main(cx)},
       prefetch{r.device.make_prefetch_main(cx)},
-      io{r.device.make_io_main(cx)},
+      io{r.device.make_io_main(cx, riders_(r, cx))},
       nic{r.device.make_nic_main(cx)},
       capture{r.rec.make_capture_main(cx)},
       encode{r.rec.make_encode_main(cx)},
-      rec_write{r.rec.make_rec_write_main(cx)} {
-    if (io)
-        r.device.ride_io(*io, riders_(r, cx));
-}
+      rec_write{r.rec.make_rec_write_main(cx)} {}
 
 IoRiders Mains::riders_(Residents& r, const MainCx& cx) noexcept {
     return IoRiders{
@@ -59,16 +56,25 @@ IoRiders Mains::riders_(Residents& r, const MainCx& cx) noexcept {
     };
 }
 
-Mains::Latched::Latched(const MainCx& cx, Residents& r) noexcept
-    : launcher{r.front->make_launcher_main(cx)},
-      hd{r.face->make_hd_main(cx)},
-      connect{r.face->make_connect_main(cx)},
-      api{r.face->make_api_main(cx)} {}
+void Mains::latch(const svc::ConfigSnapshot& boot, const LatchTerms& t) noexcept {
+    if (diag)
+        diag->latch();
+    if (input)
+        input->latch();
+    if (t.seats)
+        t.seats->choose_launcher(main && main->launcher_chosen());
+    if (ui)
+        ui->latch(boot, t.ui);
+    if (t.seats)
+        t.seats->latch(boot, t.verdict);
+}
 
-void Mains::latch(const MainCx& cx, Residents& r) noexcept {
-    if (latched)
+void Mains::seat_latched(const MainCx& cx, infra::OptRef<LatchedSeats> seats) noexcept {
+    if (latched || !seats)
         return;
-    latched.emplace(cx, r);
+    latched.emplace(cx, *seats);
+    if (ui && latched->mains.api)
+        ui->api_opened();
 }
 
 MainSlots Mains::slots() noexcept {
@@ -97,14 +103,14 @@ MainSlots Mains::slots() noexcept {
     if (rec_write)
         out.bind(&*rec_write);
     if (latched) {
-        if (latched->launcher)
-            out.bind(&*latched->launcher);
-        if (latched->hd)
-            out.bind(&*latched->hd);
-        if (latched->connect)
-            out.bind(&*latched->connect);
-        if (latched->api)
-            out.bind(&*latched->api);
+        if (latched->mains.launcher)
+            out.bind(&*latched->mains.launcher);
+        if (latched->mains.hd)
+            out.bind(&*latched->mains.hd);
+        if (latched->mains.connect)
+            out.bind(&*latched->mains.connect);
+        if (latched->mains.api)
+            out.bind(&*latched->mains.api);
     }
     return out;
 }

@@ -79,12 +79,16 @@ void SaveOwnerMounts::take_(const cores::SaveOwners& owners, const Facts& facts)
     };
 }
 
-void SaveOwnerMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::Host& host) {
+std::optional<MountAsk> SaveOwnerMounts::step(
+    const Facts& facts,
+    const MountQueue& mounts,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(SaveOwnerMounts);
     if (const auto fresh = reader_.take_if_changed(owners_))
         take_(*fresh, facts);
-    if (!plan_ || !mounts.idle())
-        return;
+    if (!plan_ || !facts.idle)
+        return std::nullopt;
 
     for (Image& image : plan_->images) {
         if (image.cleared)
@@ -92,8 +96,7 @@ void SaveOwnerMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::H
         image.cleared = true;
         if (!image.slot || mounts.mounted_path(*image.slot).empty())
             continue;
-        mounts.on_mount_image(host, save_ask(*image.slot, PathText{}));
-        return;
+        return save_ask(*image.slot, PathText{});
     }
     for (Image& image : plan_->images) {
         if (image.asked)
@@ -101,8 +104,7 @@ void SaveOwnerMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::H
         image.asked = true;
         if (!image.slot || image.path.empty())
             continue;
-        mounts.on_mount_image(host, save_ask(*image.slot, image.path));
-        return;
+        return save_ask(*image.slot, image.path);
     }
 
     const proto::LinkOp::MailboxWrite ack{
@@ -111,8 +113,9 @@ void SaveOwnerMounts::step(const Facts& facts, MountQueue& mounts, MountQueue::H
         .gen = facts.gen,
         .words = {plan_->gen.word(), {}, {}}
     };
-    if (inbox_.push(ack))
+    if (io.inbox.push(ack))
         plan_.reset();
+    return std::nullopt;
 }
 
 }

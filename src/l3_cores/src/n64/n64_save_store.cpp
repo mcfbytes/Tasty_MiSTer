@@ -15,6 +15,7 @@
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
 #include "svc/read_bounded.h"
+#include "svc/save_stage_keeper.h"
 
 namespace mister::cores::n64 {
 
@@ -23,16 +24,21 @@ namespace {
 constexpr std::string_view kShareSuffix = ".sav";
 constexpr std::string_view kBackupSuffix = "_bak.sav";
 constexpr std::uint8_t kErased = 0xFF;
+using Presence = svc::StorageProbe::Presence;
 
 }
 
 SaveChannelStore::SaveChannelStore(
     const svc::Vfs& vfs,
-    infra::OptRef<xthread::WakeFlag> activity
+    infra::OptRef<xthread::WakeFlag> activity,
+    infra::OptRef<svc::MountRefusalCell> refusals,
+    infra::OptRef<svc::SaveStageKeeper> keeper
 ) noexcept
     : vfs_(vfs),
       card_(vfs),
-      activity_(activity) {}
+      activity_(activity),
+      refusals_(refusals),
+      keeper_(keeper) {}
 
 bool SaveChannelStore::all_blank_(std::span<const std::uint8_t> image) const noexcept {
     if (image.empty())
@@ -48,6 +54,8 @@ bool SaveChannelStore::all_blank_(std::span<const std::uint8_t> image) const noe
 }
 
 void SaveChannelStore::adopt_(const SavePlan& plan) noexcept {
+    for (OpenPartition& part : parts_)
+        part.release();
     plan_ = plan;
     layout_ = plan_.layout();
     key_ = proto::ImageTag{};
@@ -55,9 +63,12 @@ void SaveChannelStore::adopt_(const SavePlan& plan) noexcept {
 
 void SaveChannelStore::note_tag(proto::ImageTag tag) noexcept {
     TASTY_SEAT_BODY(SaveChannelStore);
+    const SaveLayoutKey asked = layout_key_from_tag(tag);
+    if (asked.tpak_port)
+        close_lent_pak_();
     if (layout_.count.none() || tag == key_)
         return;
-    const SaveLayout live = expand_save_layout(layout_key_from_tag(tag));
+    const SaveLayout live = expand_save_layout(asked);
     if (!live.valid || live.count != layout_.count) {
         layout_errors_.add();
         return;
@@ -66,10 +77,22 @@ void SaveChannelStore::note_tag(proto::ImageTag tag) noexcept {
     key_ = tag;
 }
 
+void SaveChannelStore::close_lent_pak_() noexcept {
+    for (SaveRow row{}; row != layout_.count.end(); row = row.next()) {
+        if (!plan_.rows[row].port1_pak || !parts_[row].is_open())
+            continue;
+        parts_[row].close();
+        lent_paks_.add();
+    }
+}
+
 Ex<std::size_t> SaveChannelStore::render_(const SaveOrder& o) {
     const std::size_t sz = o.bytes;
     std::memset(blank_, 0, sz);
-    if (migrate_(o))
+    const auto moved = migrate_(o);
+    if (!moved)
+        return std::unexpected(moved.error());
+    if (*moved)
         return sz;
     const auto taken = take_former_(o);
     if (!taken)
@@ -97,16 +120,21 @@ Ex<std::size_t> SaveChannelStore::render_(const SaveOrder& o) {
     return sz;
 }
 
-bool SaveChannelStore::migrate_(const SaveOrder& o) {
+Ex<bool> SaveChannelStore::migrate_(const SaveOrder& o) {
     const std::string_view old = plan_.stock.view();
-    if (old.empty() || !vfs_.probe().file_exists(old))
+    if (old.empty())
+        return false;
+    const auto there = vfs_.probe().presence(old);
+    if (!there)
+        return std::unexpected(there.error());
+    if (*there == Presence::Absent)
         return false;
     auto f = vfs_.open(old, svc::OpenMode::ReadWhole);
     if (!f)
-        return false;
+        return std::unexpected(f.error());
     auto on_disk = (*f)->size();
     if (!on_disk)
-        return false;
+        return std::unexpected(on_disk.error());
     const std::uint64_t end = std::min<std::uint64_t>(
         on_disk->file_word<std::uint64_t>(),
         kMaxPartitionBytes
@@ -117,7 +145,9 @@ bool SaveChannelStore::migrate_(const SaveOrder& o) {
     const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(sz, end - o.offset));
     const proto::FileOffset from{o.offset};
     auto got = (*f)->read_at(from, std::as_writable_bytes(std::span<std::uint8_t>(blank_, want)));
-    if (!got || got->empty() || all_blank_(std::span<const std::uint8_t>(blank_, sz)))
+    if (!got)
+        return std::unexpected(got.error());
+    if (got->empty() || all_blank_(std::span<const std::uint8_t>(blank_, sz)))
         return false;
     const std::span<std::uint8_t> slot(blank_, sz);
     if (plan_.rows[o.row].byteswap)
@@ -133,7 +163,10 @@ Ex<bool> SaveChannelStore::take_former_(const SaveOrder& o) {
     const std::string was = svc::card_rel(
         {svc::kSavesDir, plan_.former.view(), infra::basename(o.path.view())}
     );
-    if (!vfs_.probe().file_exists(was))
+    const auto there = vfs_.probe().presence(was);
+    if (!there)
+        return std::unexpected(there.error());
+    if (*there == Presence::Absent)
         return false;
     auto f = vfs_.open(was, svc::OpenMode::ReadWhole);
     if (!f)
@@ -167,14 +200,17 @@ Ex<void> SaveChannelStore::copy_pak_(const svc::MoveNames& names, proto::FileSiz
     return card_.replace_file(names.to, *data);
 }
 
-bool SaveChannelStore::keep_backup_(std::string_view save) {
+Ex<bool> SaveChannelStore::keep_backup_(std::string_view save) {
     SavePath backup{};
     const bool named = save.ends_with(kShareSuffix)
         && backup.assign(save.substr(0, save.size() - kShareSuffix.size()))
         && backup.append(kBackupSuffix);
     if (!named)
         return false;
-    if (vfs_.probe().file_exists(backup.view()))
+    const auto there = vfs_.probe().presence(backup.view());
+    if (!there)
+        return std::unexpected(there.error());
+    if (*there == Presence::Present)
         return true;
 
     const auto data = svc::read_bounded(vfs_, save, proto::FileSize{kMaxPartitionBytes});
@@ -189,10 +225,20 @@ Ex<SavePath> SaveChannelStore::seat_pak_(const SaveOrder& o) {
     if (plain.path.empty())
         return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
     const proto::FileSize bytes{o.bytes};
-    const bool had_plain = vfs_.probe().file_exists(plain.path.view());
+
+    const auto plain_there = vfs_.probe().presence(plain.path.view());
+    if (!plain_there)
+        return std::unexpected(plain_there.error());
+    const auto save_there = vfs_.probe().presence(save);
+    if (!save_there)
+        return std::unexpected(save_there.error());
+    const bool had_plain = *plain_there == Presence::Present;
 
     const auto make_plain = [&]() -> Ex<SavePath> {
-        if (vfs_.probe().file_exists(plain.path.view()))
+        const auto there = vfs_.probe().presence(plain.path.view());
+        if (!there)
+            return std::unexpected(there.error());
+        if (*there == Presence::Present)
             return plain.path;
         const auto n = render_(plain);
         if (!n)
@@ -201,7 +247,7 @@ Ex<SavePath> SaveChannelStore::seat_pak_(const SaveOrder& o) {
             return std::unexpected(r.error());
         return plain.path;
     };
-    if (!vfs_.probe().file_exists(save)) {
+    if (*save_there == Presence::Absent) {
 
         if (had_plain) {
             if (auto r = copy_pak_({.from = plain.path.view(), .to = save}, bytes); !r)
@@ -219,7 +265,10 @@ Ex<SavePath> SaveChannelStore::seat_pak_(const SaveOrder& o) {
 
     if (!had_plain)
         (void)copy_pak_({.from = save, .to = plain.path.view()}, bytes);
-    if (keep_backup_(save))
+    const auto kept = keep_backup_(save);
+    if (!kept)
+        return std::unexpected(kept.error());
+    if (*kept)
         return o.path;
     return make_plain();
 }
@@ -229,6 +278,21 @@ Ex<proto::FileSize> SaveChannelStore::open_extent(
     const svc::BlockCtl::StorageOrder& order
 ) {
     TASTY_SEAT_BODY(SaveChannelStore);
+    auto extent = open_row_(slot, order);
+    if (!extent)
+        note_refusal_(slot, svc::MountRefusal::SaveNotOpened);
+    return extent;
+}
+
+void SaveChannelStore::note_refusal_(proto::SlotIndex slot, svc::MountRefusal why) noexcept {
+    if (refusals_)
+        refusals_->publish(svc::MountRefusalNote{.slot = slot, .reason = why});
+}
+
+Ex<proto::FileSize> SaveChannelStore::open_row_(
+    proto::SlotIndex slot,
+    const svc::BlockCtl::StorageOrder& order
+) {
 
     release(slot);
     const auto attach = SaveAttach::decode(order.view());
@@ -238,14 +302,13 @@ Ex<proto::FileSize> SaveChannelStore::open_extent(
 
     if (o.bytes > kMaxPartitionBytes)
         return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
-    const auto part = parts_.find(o.row);
-    if (!part)
+    if (!parts_.find(o.row))
         return std::unexpected(o.row.refusal(Errc::slot_range, ERR_SITE()));
-    part->claim(slot);
-
-    part->close();
     if (attach->plan)
         adopt_(*attach->plan);
+
+    parts_[o.row].claim(slot);
+    parts_[o.row].close();
     if (o.path.view().empty()) {
         return std::unexpected(o.row.refusal(Errc::mount_failed, ERR_SITE()));
     }
@@ -253,16 +316,24 @@ Ex<proto::FileSize> SaveChannelStore::open_extent(
         const auto use = seat_pak_(o);
         if (!use)
             return std::unexpected(use.error());
-        return part->open(card_, use->view());
+
+        if (use->view() != o.path.view())
+            note_refusal_(slot, svc::MountRefusal::SaveNotBackedUp);
+        return parts_[o.row].open(card_, use->view());
     }
-    if (o.create != CreateImage::Never && !vfs_.probe().file_exists(o.path.view())) {
-        auto n = render_(o);
-        if (!n)
-            return std::unexpected(n.error());
-        if (auto r = create_(o, *n); !r)
-            return std::unexpected(r.error());
+    if (o.create != CreateImage::Never) {
+        const auto there = vfs_.probe().presence(o.path.view());
+        if (!there)
+            return std::unexpected(there.error());
+        if (*there == Presence::Absent) {
+            auto n = render_(o);
+            if (!n)
+                return std::unexpected(n.error());
+            if (auto r = create_(o, *n); !r)
+                return std::unexpected(r.error());
+        }
     }
-    return part->open(card_, o.path.view());
+    return parts_[o.row].open(card_, o.path.view());
 }
 
 void SaveChannelStore::release(proto::SlotIndex slot) noexcept {
@@ -331,6 +402,18 @@ Ex<infra::ByteCount> SaveChannelStore::write_at(
     std::span<const std::byte> src
 ) {
     TASTY_SEAT_BODY(SaveChannelStore);
+    if (keeper_)
+        keeper_->note_image_write();
+    const auto written = write_rows_(at, src);
+    if (keeper_)
+        keeper_->note_image_write();
+    return written;
+}
+
+Ex<infra::ByteCount> SaveChannelStore::write_rows_(
+    proto::FileOffset at,
+    std::span<const std::byte> src
+) {
     const std::uint64_t offset = (at - proto::kFileStart).file_word<std::uint64_t>();
     if (layout_.count.none()) {
         stray_.add();

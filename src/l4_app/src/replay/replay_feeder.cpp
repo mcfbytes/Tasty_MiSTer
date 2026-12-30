@@ -3,6 +3,7 @@
 
 #include <utility>
 
+#include "app/event_dispatch.h"
 #include "app/replay/hash_stage.h"
 #include "app/identity_latch.h"
 #include "app/replay/run_stage.h"
@@ -137,6 +138,13 @@ bool ReplayFeeder::take_stop() noexcept {
         apply_(active_->stop(ctx_()));
     return true;
 }
+
+void ReplayFeeder::on(const Event::RequestRefused& a, const Event::Head& h) noexcept {
+    TASTY_SEAT_BODY(ReplayFeeder);
+    play_.run.power_on.note(h.tag, a.why);
+}
+
+static_assert(EventReplaySink<ReplayFeeder>);
 
 void ReplayFeeder::serve() noexcept {
     TASTY_SEAT_BODY(ReplayFeeder);

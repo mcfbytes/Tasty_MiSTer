@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -11,6 +12,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "os/deadline.h"
+#include "ui/ask_id.h"
 #include "ui/confirm_host.h"
 #include "ui/osd_tree.h"
 #include "ui/page.h"
@@ -28,23 +30,18 @@ class RecentsClear final : private IConfirmHost {
 
 public:
     struct List {
-        infra::OptRef<app::recents::RecentsStore> store{};
         std::string core;
         app::recents::RecentsStore::ListId id{};
         std::string_view title;
     };
 
-    struct Seams {
-        infra::OptRef<ConfirmLaunch> confirm{};
-        infra::OptRef<const os::IClock> clock{};
-        OsdTree tree = OsdTree::Classic;
-    };
-
     static constexpr std::chrono::seconds kNoticeHold{1};
 
-    Transition ask(List list, const Seams& seams);
+    Transition ask(List list, OsdTree tree, PageCall& at);
 
-    [[nodiscard]] bool leaves_now();
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
+
+    [[nodiscard]] bool leaves_now(PageCall& at);
 
     [[nodiscard]] bool clearing() const noexcept { return phase_ == Phase::Clearing; }
 
@@ -62,12 +59,12 @@ public:
 private:
     enum class Phase : std::uint8_t { Idle, Clearing, Leaving, Left };
 
-    Transition on_confirm(RowIndex choice) override;
-    Transition on_cancel() override;
+    Transition on_confirm(RowIndex choice, PageCall& at) override;
+    Transition on_cancel(PageCall& at) override;
 
     List list_{};
-    infra::OptRef<const os::IClock> clock_{};
     Phase phase_ = Phase::Idle;
+    AskId asked_{};
     os::Deadline notice_until_ = os::Deadline::immediate();
     infra::Tally refusals_{};
 };

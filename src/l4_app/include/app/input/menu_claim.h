@@ -12,16 +12,15 @@ class MenuClaim {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    explicit MenuClaim(svc::input::InputService& svc) noexcept : svc_(svc) {}
-
+    MenuClaim() = default;
     MenuClaim(const MenuClaim&) = delete;
     MenuClaim& operator=(const MenuClaim&) = delete;
 
-    void on_switch() noexcept;
+    void on_switch(svc::input::InputService& svc) noexcept;
 
     void on_core(bool front_end) noexcept;
 
-    [[nodiscard]] bool serve(bool menu_up) noexcept;
+    [[nodiscard]] bool serve(bool menu_up, svc::input::InputService& svc) noexcept;
 
     void take(svc::input::InputDevice& d) noexcept {
         if (owns_ && !switching_)
@@ -29,7 +28,6 @@ public:
     }
 
 private:
-    svc::input::InputService& svc_;
     bool front_end_ = false;
     bool switching_ = false;
     bool owns_ = false;

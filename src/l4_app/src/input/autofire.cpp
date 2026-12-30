@@ -10,6 +10,7 @@
 #include "proto/joy_bits.h"
 #include "svc/input/device_report.h"
 #include "svc/input/input_device.h"
+#include "svc/input/quirk_id.h"
 
 namespace mister::app::input {
 
@@ -64,12 +65,14 @@ bool Autofire::on_report(
     if (!slot)
         return false;
     PlayerAutofire& p = *slot;
+    const PlayerHand hand = hand_of_(d);
+    HandAutofire& h = p.hands[hand];
     const svc::input::DeviceReport& r = d.report();
-    note_fires_(p, r.fires);
-    const JoyMask pressed = r.buttons.without(p.seen);
-    const JoyMask released = p.seen.without(r.buttons);
-    p.seen = r.buttons;
-    note_presses_(p, pressed);
+    note_fires_(h, r.fires);
+    const JoyMask pressed = r.buttons.without(h.seen);
+    const JoyMask released = h.seen.without(r.buttons);
+    h.seen = r.buttons;
+    note_presses_(h, pressed);
     const bool makes = r.osd_makes != 0;
     const bool breaks = r.osd_breaks != 0;
 
@@ -79,6 +82,7 @@ bool Autofire::on_report(
             p.last = {};
         if (const JoyMask saved = pressed.without(own); !saved.empty()) {
             p.last = saved;
+            p.last_hand = hand;
             p.last_since = frame_;
         }
     }
@@ -94,6 +98,23 @@ bool Autofire::on_report(
     return took;
 }
 
+void Autofire::on_gone(
+    const svc::input::InputDevice& d,
+    std::optional<svc::PlayerIndex> player
+) noexcept {
+    if (!player)
+        return;
+    const infra::OptRef<PlayerAutofire> slot = players_.find(*player);
+    if (!slot)
+        return;
+    const PlayerHand hand = hand_of_(d);
+    HandAutofire& h = slot->hands[hand];
+    h.seen = {};
+    h.fires = {};
+    if (slot->last_hand == hand)
+        slot->last = {};
+}
+
 void Autofire::tick() noexcept {
     const AutofireFrame before = frame_;
     if (frames_ && frames_reader_.take_if_changed(*frames_, frame_scratch_))
@@ -106,8 +127,17 @@ void Autofire::tick() noexcept {
 }
 
 proto::PadMasks Autofire::split(svc::PlayerIndex player, JoyMask held) const noexcept {
-    const Phase phase = phase_(players_[player], frame_);
-    return proto::PadMasks{held.without(phase.rated), held.only(phase.pressed)};
+    JoyMask rated{};
+    JoyMask pressed{};
+    JoyMask unrated{};
+    for (const HandAutofire& h : players_[player].hands) {
+        const Phase phase = phase_(h, frame_);
+        rated = rated.with(phase.rated);
+        pressed = pressed.with(phase.pressed);
+        unrated = unrated.with(h.seen.without(phase.rated));
+    }
+    const JoyMask plain = held.without(rated.without(unrated));
+    return proto::PadMasks{plain, held.only(pressed).without(plain)};
 }
 
 infra::ParkTimeout Autofire::bound() const noexcept {
@@ -122,47 +152,57 @@ infra::ParkTimeout Autofire::bound() const noexcept {
 }
 
 void Autofire::reset() noexcept {
-    for (PlayerAutofire& p : players_)
-        p.rows = {};
+    for (PlayerAutofire& p : players_) {
+        for (HandAutofire& h : p.hands)
+            h.rows = {};
+    }
 }
 
 std::optional<svc::input::InputNotice> Autofire::take_notice() noexcept {
     return std::exchange(notice_, std::nullopt);
 }
 
-Autofire::Phase Autofire::phase_(const PlayerAutofire& p, AutofireFrame at) const noexcept {
+PlayerHand Autofire::hand_of_(const svc::input::InputDevice& d) noexcept {
+    return svc::input::quirk_traits(d.quirk()).pdsp ? kDialHand : kPadHand;
+}
+
+Autofire::Phase Autofire::phase_(const HandAutofire& h, AutofireFrame at) const noexcept {
     Phase out{};
-    for (const RatedButtons& row : p.rated()) {
+    for (const RatedButtons& row : h.rated()) {
         if (row.rate.is_off())
             continue;
         out.rated = out.rated.with(row.bits);
         if (rules_.rates.at(row.rate).fires_on(at - row.since))
             out.pressed = out.pressed.with(row.bits);
     }
-    for (const HeldFireSince& h : p.held()) {
-        if (h.fire.rate.is_off())
+    for (const HeldFireSince& held : h.held()) {
+        if (held.fire.rate.is_off())
             continue;
-        out.rated = out.rated.with(h.fire.bits);
-        if (rules_.rates.at(h.fire.rate).fires_on(at - h.since))
-            out.pressed = out.pressed.with(h.fire.bits);
+        out.rated = out.rated.with(held.fire.bits);
+        if (rules_.rates.at(held.fire.rate).fires_on(at - held.since))
+            out.pressed = out.pressed.with(held.fire.bits);
     }
     return out;
 }
 
 bool Autofire::pulse_moved_(AutofireFrame before) const noexcept {
     for (const PlayerAutofire& p : players_) {
-        const JoyMask was = p.seen.only(phase_(p, before).pressed);
-        const JoyMask now = p.seen.only(phase_(p, frame_).pressed);
-        if (was != now)
-            return true;
+        for (const HandAutofire& h : p.hands) {
+            const JoyMask was = h.seen.only(phase_(h, before).pressed);
+            const JoyMask now = h.seen.only(phase_(h, frame_).pressed);
+            if (was != now)
+                return true;
+        }
     }
     return false;
 }
 
 bool Autofire::pulsing_() const noexcept {
     for (const PlayerAutofire& p : players_) {
-        if (p.seen.any(phase_(p, frame_).rated))
-            return true;
+        for (const HandAutofire& h : p.hands) {
+            if (h.seen.any(phase_(h, frame_).rated))
+                return true;
+        }
     }
     return false;
 }
@@ -180,26 +220,26 @@ void Autofire::take_core_(const CoreFrameRecord& r) noexcept {
     core_mark_ = now;
 }
 
-void Autofire::note_fires_(PlayerAutofire& p, const svc::input::HeldFires& fires) const noexcept {
-    decltype(p.fires) next{};
+void Autofire::note_fires_(HandAutofire& h, const svc::input::HeldFires& fires) const noexcept {
+    decltype(h.fires) next{};
     auto slot = next.begin();
     for (const svc::input::HeldFire& f : fires.listed()) {
         if (f.bits.empty())
             continue;
         AutofireFrame since = frame_;
-        for (const HeldFireSince& old : p.held()) {
+        for (const HeldFireSince& old : h.held()) {
             if (old.fire == f)
                 since = old.since;
         }
         *slot++ = HeldFireSince{f, since};
     }
-    p.fires = next;
+    h.fires = next;
 }
 
-void Autofire::note_presses_(PlayerAutofire& p, JoyMask pressed) const noexcept {
+void Autofire::note_presses_(HandAutofire& h, JoyMask pressed) const noexcept {
     if (pressed.empty())
         return;
-    for (RatedButtons& row : p.rated()) {
+    for (RatedButtons& row : h.rated()) {
         if (row.bits.any(pressed))
             row.since = frame_;
     }
@@ -211,22 +251,27 @@ bool Autofire::step_(PlayerAutofire& p, svc::InputGates gates) noexcept {
     if (!rules_.on_directions && p.last.any(kDirections))
         return false;
 
+    HandAutofire& h = p.hands[p.last_hand];
     std::optional<AutofireRateIndex> locked{};
-    for (const HeldFireSince& h : p.held()) {
-        if (h.fire.bits.any(p.last))
-            locked = h.fire.rate;
+    for (const HeldFireSince& held : h.held()) {
+        if (held.fire.bits.any(p.last))
+            locked = held.fire.rate;
     }
-    const AutofireRateIndex rate = locked ? *locked : step_row_(p);
+    const AutofireRateIndex rate = locked ? *locked : step_row_(h, p.last, p.last_since);
     notice_ = notice_of_(p.last, rate);
     return true;
 }
 
-AutofireRateIndex Autofire::step_row_(PlayerAutofire& p) const noexcept {
-    for (RatedButtons& row : p.rows) {
-        if (row.listed() && row.bits != p.last)
+AutofireRateIndex Autofire::step_row_(
+    HandAutofire& h,
+    JoyMask bits,
+    AutofireFrame since
+) const noexcept {
+    for (RatedButtons& row : h.rows) {
+        if (row.listed() && row.bits != bits)
             continue;
         if (!row.listed())
-            row = RatedButtons{p.last, AutofireRateIndex{}, p.last_since};
+            row = RatedButtons{bits, AutofireRateIndex{}, since};
         row.rate = rules_.rates.next(row.rate);
         return row.rate;
     }

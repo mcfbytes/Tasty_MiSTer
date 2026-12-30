@@ -131,8 +131,7 @@ std::optional<ConfStrFileRow> ConfStr::menu_pick(ItemOrdinal item, IoIndex drawn
     if (it.kind != ItemKind::FileSlot)
         return std::nullopt;
 
-    const auto items = ast_.items();
-    const Item* addon = detail::bound_addon(items, &it);
+    const Item* addon = detail::bound_addon(ast_.table().before(item), it);
     return ConfStrFileRow{
         ast_.subfield(it, 1),
         drawn,

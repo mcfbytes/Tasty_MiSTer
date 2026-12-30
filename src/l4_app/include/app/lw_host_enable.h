@@ -56,7 +56,9 @@ public:
         bool carries_line
     ) noexcept;
 
-    [[nodiscard]] bool attached() const noexcept { return port_.has_value() || unmapped_; }
+    [[nodiscard]] bool attached() const noexcept {
+        return window_.has_value() || lent_.has_value() || unmapped_;
+    }
 
     [[nodiscard]] bool served() const noexcept { return attached() && any_; }
 
@@ -83,6 +85,7 @@ private:
 
     [[nodiscard]] os::IDelay& delay_ref_() noexcept { return delay_ ? *delay_ : own_delay_; }
 
+    [[nodiscard]] infra::OptRef<hal::IRegPort<hal::SysDirectory>> port_ref_() noexcept;
     void publish_() noexcept;
 
     BayCounts& counts_;
@@ -92,7 +95,7 @@ private:
     infra::OptRef<os::IDelay> delay_{};
 
     std::optional<hal::WindowPort<hal::SysDirectory, seat_owner::Main>> window_{};
-    infra::OptRef<hal::IRegPort<hal::SysDirectory>> port_{};
+    infra::OptRef<hal::IRegPort<hal::SysDirectory>> lent_{};
     hal::EntryMask linked_{};
     hal::EntryMask lines_{};
     bool any_ = false;

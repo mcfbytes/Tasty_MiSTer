@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <utility>
 
 #include "app/recents/text_field.h"
 #include "app/recents/ui_write_lane.h"
@@ -13,6 +14,7 @@
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "svc/card_dirs.h"
+#include "svc/games_home.h"
 #include "svc/vfs.h"
 
 namespace mister::app::recents {
@@ -185,6 +187,7 @@ Ex<std::vector<std::byte>> RecentsStore::read_raw(std::string_view core, ListId 
 std::vector<RecentsStore::Entry> RecentsStore::load(std::string_view core, ListId id) {
     TASTY_SEAT_BODY(RecentsStore);
     std::vector<Entry> out;
+    std::vector<std::string> files;
     if (!enabled_)
         return out;
     loads_.add();
@@ -197,6 +200,11 @@ std::vector<RecentsStore::Entry> RecentsStore::load(std::string_view core, ListI
         const std::string_view name = rec.name();
         if (name.empty())
             break;
+
+        std::string file = svc::one_spelling(join(rec.dir(), name), *vfs_);
+        if (std::ranges::contains(files, file))
+            continue;
+        files.push_back(std::move(file));
         Entry e;
         e.dir = std::string{rec.dir()};
         e.name = std::string{name};
@@ -244,8 +252,9 @@ Ex<void> RecentsStore::update(
     const std::span<std::byte> image{buf.data(), buf.size()};
     std::size_t erase = kMaxEntries - 1;
     std::size_t at = 0;
+    const std::string file = svc::one_spelling(full_path, *vfs_);
     for (const RecentRecord rec : RecentRecords{image}) {
-        if (rec.dir() == dir && rec.name() == name) {
+        if (svc::one_spelling(join(rec.dir(), rec.name()), *vfs_) == file) {
             erase = at;
             break;
         }

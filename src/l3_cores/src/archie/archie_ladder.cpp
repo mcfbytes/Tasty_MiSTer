@@ -64,7 +64,7 @@ ArchieLadder::ArchieLadder(const CoreProfile& profile, const LadderContext& ctx)
     }
 }
 
-Ex<bool> ArchieLadder::on_step() {
+Ex<bool> ArchieLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(ArchieLadder);
     switch (rung_) {
         case Rung::Restore:
@@ -72,24 +72,24 @@ Ex<bool> ArchieLadder::on_step() {
             rung_ = Rung::Hold;
             return false;
         case Rung::Hold:
-            if (!hold_reset_())
+            if (!hold_reset_(host))
                 return false;
             rung_ = Rung::Disk0;
             return false;
         case Rung::Disk0:
-            return bind_disk_(ArchieCore::kHdd0Slot, Rung::Disk1);
+            return bind_disk_(host, ArchieCore::kHdd0Slot, Rung::Disk1);
         case Rung::Disk1:
-            return bind_disk_(ArchieCore::kHdd1Slot, Rung::Bind);
+            return bind_disk_(host, ArchieCore::kHdd1Slot, Rung::Bind);
         case Rung::DiskPick:
-            return pick_ ? bind_disk_(*pick_, Rung::Done) : true;
+            return pick_ ? bind_disk_(host, *pick_, Rung::Done) : true;
         case Rung::Bind:
-            return bind_rom_();
+            return bind_rom_(host);
         case Rung::Rom:
-            return rom_rung_();
+            return rom_rung_(host);
         case Rung::Cmos:
-            return cmos_rung_();
+            return cmos_rung_(host);
         case Rung::Release:
-            if (!release_reset_())
+            if (!release_reset_(host))
                 return false;
             rung_ = Rung::Done;
             return true;
@@ -119,10 +119,10 @@ void ArchieLadder::restore_() {
     slot_path_(ArchieCore::kHdd1Slot).assign(c.hdd_img[1].view());
 }
 
-Ex<bool> ArchieLadder::bind_disk_(IoIndex slot, Rung next) {
+Ex<bool> ArchieLadder::bind_disk_(ILadderHost& host, IoIndex slot, Rung next) {
     const std::string& path = slot_path_(slot);
     if (!path.empty() || pick_) {
-        const auto ordered = order_bind_mount(slot, path);
+        const auto ordered = order_bind_mount(host, slot, path);
         if (!ordered)
             return std::unexpected(ordered.error());
         if (!*ordered)
@@ -132,13 +132,13 @@ Ex<bool> ArchieLadder::bind_disk_(IoIndex slot, Rung next) {
     return rung_ == Rung::Done;
 }
 
-Ex<bool> ArchieLadder::bind_rom_() {
+Ex<bool> ArchieLadder::bind_rom_(ILadderHost& host) {
     if (rom_path_().empty()) {
         if (const auto found = resolve_row(kDefaultRom))
             rom_path_() = *found;
     }
     if (!rom_path_().empty()) {
-        const auto ordered = order_bind_mount(ArchieCore::kRomSlot, rom_path_());
+        const auto ordered = order_bind_mount(host, ArchieCore::kRomSlot, rom_path_());
         if (!ordered)
             return std::unexpected(ordered.error());
         if (!*ordered)
@@ -148,11 +148,11 @@ Ex<bool> ArchieLadder::bind_rom_() {
     return false;
 }
 
-Ex<bool> ArchieLadder::rom_rung_() {
+Ex<bool> ArchieLadder::rom_rung_(ILadderHost& host) {
     if (!pieces_ && load_path_.empty() && !rom_path_().empty()) {
         (void)load_path_.assign(rom_path_());
     }
-    const auto wait = load_row(kDefaultRom);
+    const auto wait = load_row(host, kDefaultRom);
     if (!wait)
         return std::unexpected(wait.error());
     if (*wait == AssetWait::Pending)
@@ -161,8 +161,11 @@ Ex<bool> ArchieLadder::rom_rung_() {
     return rung_ == Rung::Done;
 }
 
-std::string ArchieLadder::cmos_path_() const {
-    const bool saved = vfs_.probe().file_exists(kCmosSaved);
+std::string ArchieLadder::cmos_path_() {
+    const auto there = vfs_.probe().presence(kCmosSaved);
+    if (!there)
+        cmos_unread_ = true;
+    const bool saved = there && *there == svc::StorageProbe::Presence::Present;
     const auto stock = resolve_row(kCmosStock);
     if (!stock)
         return saved ? std::string{kCmosSaved} : std::string{};
@@ -173,15 +176,21 @@ std::string ArchieLadder::cmos_path_() const {
     return ours && theirs && *theirs > *ours ? *stock : std::string{kCmosSaved};
 }
 
-std::vector<std::uint8_t> ArchieLadder::read_cmos_() const {
+std::vector<std::uint8_t> ArchieLadder::read_cmos_() {
     const std::string path = cmos_path_();
     if (path.empty())
         return {};
+    const auto unread = [this] {
+        cmos_unread_ = true;
+        return std::vector<std::uint8_t>{};
+    };
     auto f = vfs_.open(path, svc::OpenMode::ReadWhole);
     if (!f)
-        return {};
+        return unread();
     const auto read = svc::read_bounded(**f, proto::FileSize::of(ArchieCore::kCmos.bytes));
-    if (!read || read->empty())
+    if (!read)
+        return unread();
+    if (read->empty())
         return {};
 
     std::vector<std::byte> image = proto::FileSize::of(ArchieCore::kCmos.bytes)
@@ -190,14 +199,14 @@ std::vector<std::uint8_t> ArchieLadder::read_cmos_() const {
     std::ranges::copy(got, image.begin());
     const std::optional<std::tm> local = os::local_now();
     if (!local)
-        return {};
+        return unread();
     if (!patch_for_load(ArchieCore::kCmos, compose_rtc(*local), image))
-        return {};
+        return unread();
     const auto bytes = infra::byte_cast<const std::uint8_t>(std::span(image));
     return std::vector<std::uint8_t>(bytes.begin(), bytes.end());
 }
 
-Ex<bool> ArchieLadder::cmos_rung_() {
+Ex<bool> ArchieLadder::cmos_rung_(ILadderHost& host) {
     if (!cmos_ && !cmos_read_) {
         cmos_read_ = true;
         std::vector<std::uint8_t> image = read_cmos_();
@@ -206,7 +215,7 @@ Ex<bool> ArchieLadder::cmos_rung_() {
                 std::move(image),
                 PayloadPieces::HeldFrame{
                     .dest = ArchieCore::kCmos.index,
-                    .framing = host_.link_width(),
+                    .framing = host.link_width(),
                     .piece = kCmosPieceWords
                 }
             );
@@ -215,8 +224,15 @@ Ex<bool> ArchieLadder::cmos_rung_() {
             cmos_ = std::move(*run);
         }
     }
+
+    if (cmos_unread_ && !cmos_told_) {
+        const std::array<std::uint8_t, 1> fact{ArchieCore::fact_byte(ArchieCore::Fact::CmosUnread)};
+        if (!host.order_load_facts(fact))
+            return false;
+        cmos_told_ = true;
+    }
     if (cmos_) {
-        const auto pass = cmos_->step(host_);
+        const auto pass = cmos_->step(host);
         if (!pass)
             return std::unexpected(pass.error());
         if (*pass != PayloadPieces::Pass::Done)

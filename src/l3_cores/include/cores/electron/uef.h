@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 
+#include "infra/listed_enum.h"
 #include "proto/types.h"
 #include "svc/file.h"
 
@@ -30,8 +31,19 @@ enum class ChunkId : std::uint16_t {
     ShortRead = 0xFFFF,
 };
 
-[[nodiscard]] constexpr ChunkId chunk_id(std::uint16_t raw) noexcept {
-    return static_cast<ChunkId>(raw);
+[[nodiscard]] constexpr std::optional<ChunkId> chunk_id(std::uint16_t raw) noexcept {
+    constexpr std::array kAll{
+        ChunkId::Info,
+        ChunkId::Tape,
+        ChunkId::HighTone,
+        ChunkId::HighDummy,
+        ChunkId::Gap,
+        ChunkId::FreqChg,
+        ChunkId::Security,
+        ChunkId::FloatGap,
+        ChunkId::ShortRead
+    };
+    return infra::listed_enum_of(kAll, raw);
 }
 
 inline constexpr std::uint32_t kBitsPerTapeByte = 10;
@@ -60,7 +72,7 @@ struct TapeBitCount;
 struct ChunkBit;
 
 struct ChunkInfo {
-    ChunkId id{};
+    std::optional<ChunkId> id = ChunkId::Info;
     std::uint32_t length = 0;
     std::uint32_t file_offset = 0;
     std::uint32_t bit_offset_start = 0;

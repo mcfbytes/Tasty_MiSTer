@@ -81,8 +81,11 @@ add_library(mister_fw_menu STATIC
   host_facts.cpp
   instance_lock.cpp
   launcher_block.cpp
+  launcher_seat.cpp
   menu_block.cpp
+  menu_front.cpp
   menu_mode.cpp
+  menu_seats.cpp
   ui_config_latch.cpp
   ui_sink.cpp
 )

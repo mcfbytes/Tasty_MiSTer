@@ -9,11 +9,7 @@
 #include <span>
 
 #include "infra/error.h"
-#include "infra/opt_ref.h"
-#include "boards/cyclone_v/cyclone_v_uboot_handoff_page.h"
 #include "hal/board_windows.h"
-#include "hal/boot_handoff.h"
-#include "hal/fpga_memory.h"
 #include "hal/fpga_programmer.h"
 #include "hal/phys_region.h"
 #include "hal/reg_access.h"
@@ -163,19 +159,10 @@ public:
 
     bool programmed() const override;
 
-    infra::OptRef<hal::IBootHandoff> boot_handoff() noexcept override {
-        TASTY_SEAT_BODY(Programmer);
-        return infra::OptRef<hal::IBootHandoff>{page_};
-    }
-
 private:
     friend struct ProgrammerTestAccess;
 
-    Programmer(
-        hal::TakenWindow<FpgaMgr> mgr,
-        hal::TakenWindow<FpgaMgrData> data,
-        hal::FpgaMemory handoff
-    );
+    Programmer(hal::TakenWindow<FpgaMgr> mgr, hal::TakenWindow<FpgaMgrData> data);
 
     enum class StepPc : std::uint8_t {
         Idle,
@@ -210,7 +197,6 @@ private:
 
     hal::TakenWindow<FpgaMgr> mgr_;
     hal::TakenWindow<FpgaMgrData> data_;
-    UbootHandoffPage page_;
 
     bool stream_open_ = false;
     bool tail_seen_ = false;

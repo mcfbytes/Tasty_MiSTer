@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -51,6 +52,8 @@ struct FileSlot {
     MountIndexForm mount_index_form = MountIndexForm::ExtOrdinal;
 
     std::optional<DiskMirror> mirror{};
+
+    std::chrono::milliseconds swap_quiet{};
 };
 
 [[nodiscard]] constexpr bool walks_romset(std::span<const FileSlot> slots, IoIndex index) {
@@ -73,6 +76,16 @@ struct FileSlot {
         if (s.index == index && !is_load_row(s))
             return s.mirror;
     return std::nullopt;
+}
+
+[[nodiscard]] constexpr std::chrono::milliseconds swap_quiet_of(
+    std::span<const FileSlot> slots,
+    IoIndex index
+) {
+    for (const FileSlot& s : slots)
+        if (s.index == index && !is_load_row(s))
+            return s.swap_quiet;
+    return {};
 }
 
 [[nodiscard]] constexpr SlotRole role_of(

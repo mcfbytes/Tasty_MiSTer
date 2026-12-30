@@ -39,24 +39,24 @@ class CheatsPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    CheatsPage(app::CheatStore& store, CheatCursor& cursor) noexcept;
+    CheatsPage() noexcept;
 
     PageId id() const override {
         TASTY_SEAT_BODY(CheatsPage);
         return PageId::Cheats;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
     PageFacts facts() const override;
 
-    [[nodiscard]] std::string title_text() const;
+    [[nodiscard]] std::string title_text(const PageView& at) const;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    void on_facts(PageCall& at) override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(CheatsPage);
         return MenuMask{};
     }
@@ -72,25 +72,25 @@ public:
     }
 
 private:
-    void refresh_();
+    void refresh_(PageCall& at);
+    Transition take_key_(const UiEvent& ev, PageCall& at);
 
     bool navigate_(const UiEvent& ev);
-    void publish_apply_();
+    void publish_apply_(PageCall& at);
 
-    [[nodiscard]] std::optional<ScrollLine> scroll_line_() const;
+    [[nodiscard]] RowSpan<const app::CheatRow> live_rows_(const PageView& at) const;
 
-    os::RawMonotonicClock::time_point now_() const noexcept {
-        return clock_ ? clock_->now() : os::RawMonotonicClock::time_point{};
-    }
+    [[nodiscard]] bool current_(const PageView& at) const noexcept;
 
-    app::CheatStore* store_;
-    CheatCursor& cursor_;
-    infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
+    [[nodiscard]] std::optional<ScrollLine> scroll_line_(const PageView& at) const;
+    os::RawMonotonicClock::time_point now_(const PageView& at) const noexcept;
     std::vector<app::CheatRow> rows_;
     ListView<app::CheatRow> view_;
     svc::Generation opens_seen_{};
-    infra::OptRef<const os::IClock> clock_{};
+    bool undrawn_ = false;
     os::RawMonotonicClock::time_point redrawn_{};
+
+    bool name_moves_ = false;
     OsdTree tree_ = OsdTree::Classic;
     infra::Tally refusals_{};
 };

@@ -2,9 +2,10 @@
 #include "ui/settings/hd_settings_profile_plan.h"
 
 #include <array>
+#include <memory>
 #include <optional>
-#include <span>
 #include <string_view>
+#include <utility>
 
 #include "app/ui_request.h"
 #include "svc/config/setting_traits.h"
@@ -23,6 +24,10 @@ constexpr std::string_view kMainName = "MiSTer.ini";
 constexpr std::string_view kActive = "Active";
 constexpr std::string_view kSwitchHelp = "Select to use this file. The core reloads.";
 constexpr std::string_view kActiveHelp = "The file in use now.";
+constexpr std::string_view kMore = "More profiles";
+constexpr std::string_view kMoreHelp = "Shows the other profiles.";
+constexpr std::string_view kFirstPage = "1 of 2";
+constexpr std::string_view kSecondPage = "2 of 2";
 constexpr std::string_view kQuestionTail = "?";
 constexpr std::string_view kQuestionHead = "Use ";
 constexpr std::string_view kReloads = "This reloads the core.";
@@ -34,34 +39,69 @@ constexpr RowIndex kOnNo{1};
 
 }
 
-HdSettingsProfilePlan::HdSettingsProfilePlan(const HdPlanInputs& in) : ctx_(in.ctx) {
+HdSettingsProfilePlan::HdSettingsProfilePlan(const HdPlanInputs& in) {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    slots_.reserve(svc::kMaxAltInis + 1);
-    rows_.reserve(svc::kMaxAltInis + 1);
-    for (std::size_t n = 0; n <= svc::kMaxAltInis; ++n)
-        slots_.emplace_back(*this, svc::ini_choice_at(n));
-    read_catalog_();
+    state_.read_catalog_(in.at);
+    lay_();
+    if (!state_.offers_(state_.catalog_.active))
+        return;
+    const RowKey in_use = RowKey::in_space(
+        RowKeySpace::Slot,
+        RowKey::Ordinal::of_enum(state_.catalog_.active)
+    );
+    for (const RowIndex i : ui::rows(row_count())) {
+        if (row_key(i) == in_use)
+            return;
+    }
+    state_.second_ = true;
+    lay_();
 }
 
-void HdSettingsProfilePlan::read_catalog_() {
-    TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    const app::IniCell::Sample held = ctx_.ini.sample();
+void HdSettingsProfileState::read_catalog_(PageCall& at) {
+    TASTY_SEAT_BODY(HdSettingsProfileState);
+    const app::IniCell::Sample held = at.ctx.ini.sample();
     if (held)
         catalog_ = held.value;
-    rows_.clear();
-    for (std::size_t n = 0; n < slots_.size(); ++n) {
-        if (offers_(svc::ini_choice_at(n)))
-            rows_.emplace_back(slots_[n]);
-    }
 }
 
-bool HdSettingsProfilePlan::offers_(svc::IniChoice choice) const noexcept {
+void HdSettingsProfilePlan::lay_() {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
+    using ProfileRow = HdSettingsProfileState::ProfileRow;
+    std::array<svc::IniChoice, svc::kMaxAltInis + 1> offered{};
+    std::size_t count = 0;
+    for (std::size_t n = 0; n <= svc::kMaxAltInis; ++n) {
+        const svc::IniChoice choice = svc::ini_choice_at(n);
+        if (state_.offers_(choice))
+            offered[count++] = choice;
+    }
+    list_.clear();
+    RowIndex first{};
+    RowCount listed = RowCount::truncating(count);
+    if (listed > menu_mask_rows()) {
+        if (state_.second_)
+            first = row_after(kPerPage);
+        listed = state_.second_ ? listed - kPerPage : kPerPage;
+        list_.add(std::make_unique<HdSettingsProfileState::MoreRow>()).help = kMoreHelp;
+    }
+    for (const RowIndex r : rows(first, listed))
+        list_.add(std::make_unique<ProfileRow>(RowSpan<const svc::IniChoice>{offered}[r]));
+}
+
+void HdSettingsProfilePlan::after_row(PageCall& at) {
+    TASTY_SEAT_BODY(HdSettingsProfilePlan);
+    if (!std::exchange(state_.relist_, false))
+        return;
+    state_.read_catalog_(at);
+    lay_();
+}
+
+bool HdSettingsProfileState::offers_(svc::IniChoice choice) const noexcept {
+    TASTY_SEAT_BODY(HdSettingsProfileState);
     return choice == svc::IniChoice::Main || catalog_.has(choice);
 }
 
-std::string_view HdSettingsProfilePlan::name_of_(svc::IniChoice choice) const noexcept {
-    TASTY_SEAT_BODY(HdSettingsProfilePlan);
+std::string_view HdSettingsProfileState::name_of_(svc::IniChoice choice) const noexcept {
+    TASTY_SEAT_BODY(HdSettingsProfileState);
     const std::string_view name = catalog_.index.name_for(choice);
     return name.empty() ? kMainName : name;
 }
@@ -76,113 +116,142 @@ std::string_view HdSettingsProfilePlan::title() const {
     return kTitle;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdSettingsProfilePlan::rows() const {
-    TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    return rows_;
-}
-
-Footnote HdSettingsProfilePlan::footnote(const IRow& focused) const {
+Footnote HdSettingsProfilePlan::row_footnote(RowIndex i, const PageView&) const {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
     Footnote note{};
-    for (const std::reference_wrapper<IRow>& row : rows_) {
-        if (&row.get() != &focused)
-            continue;
-        const std::optional<RowKey> key = focused.key();
-        const RowKey active_key = RowKey::in_space(
-            RowKeySpace::Slot,
-            RowKey::Ordinal::of_enum(catalog_.active)
-        );
-        const bool active = key && *key == active_key;
-        (void)note.help.assign(active ? kActiveHelp : kSwitchHelp);
-        break;
+    const std::optional<RowKey> key = row_key(i);
+    if (!key) {
+        (void)note.help.assign(list_.help(i));
+        return note;
     }
+    const RowKey active_key = RowKey::in_space(
+        RowKeySpace::Slot,
+        RowKey::Ordinal::of_enum(state_.catalog_.active)
+    );
+    (void)note.help.assign(*key == active_key ? kActiveHelp : kSwitchHelp);
     return note;
 }
 
-std::optional<RowKey> HdSettingsProfilePlan::preferred_focus() const noexcept {
+std::optional<RowKey> HdSettingsProfilePlan::preferred_focus(const PageView&) const noexcept {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    return RowKey::in_space(RowKeySpace::Slot, RowKey::Ordinal::of_enum(catalog_.active));
+    return RowKey::in_space(RowKeySpace::Slot, RowKey::Ordinal::of_enum(state_.catalog_.active));
 }
 
-void HdSettingsProfilePlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdSettingsProfilePlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    read_catalog_();
+    state_.read_catalog_(at);
+    lay_();
 }
 
 infra::Tally HdSettingsProfilePlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-Transition HdSettingsProfilePlan::ask_(svc::IniChoice choice) {
-    TASTY_SEAT_BODY(HdSettingsProfilePlan);
-    if (!ctx_.launches.confirm) {
+Transition HdSettingsProfileState::ask_(svc::IniChoice choice, PageCall& at) {
+    TASTY_SEAT_BODY(HdSettingsProfileState);
+    if (!at.ctx.launches.confirm) {
         refusals_.add();
         return Transition{};
     }
-    body_.clear();
-    (void)body_.open_line(kQuestionHead);
-    (void)body_.extend({.text = name_of_(choice)});
-    (void)body_.extend({.text = kQuestionTail});
-    (void)body_.open_line(kReloads);
+    ConfirmBody body{};
+    (void)body.open_line(kQuestionHead);
+    (void)body.extend({.text = name_of_(choice)});
+    (void)body.extend({.text = kQuestionTail});
+    (void)body.open_line(kReloads);
     bool headed = false;
     for (const SettingWords& w : kSettingWords) {
         if (!svc::is_wired(w.id) || svc::traits_of(w.id).apply != svc::ApplyClass::Reboot)
             continue;
         if (!headed) {
             headed = true;
-            (void)body_.open_line(kRestartHead);
-        } else if (body_.extend({.text = w.label, .join = kNameJoin})) {
+            (void)body.open_line(kRestartHead);
+        } else if (body.extend({.text = w.label, .join = kNameJoin})) {
             continue;
         }
-        if (!body_.open_line(w.label))
+        if (!body.open_line(w.label))
             break;
     }
     asked_ = choice;
     ConfirmPage::Spec ask{};
     ask.title = kTitle;
-    ask.body = body_.lines();
+    ask.body = body;
     ask.choices = kYesNo;
-    ask.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
+    ticket_ = at.ctx.launches.confirm->mint();
+    ask.ask = ticket_;
     ask.initial = kOnNo;
-    return ctx_.launches.confirm->open(PageId::Confirm, ask);
+    return at.ctx.launches.confirm->open(PageId::Confirm, ask);
 }
 
-Transition HdSettingsProfilePlan::on_confirm(RowIndex choice) {
+std::optional<Transition> HdSettingsProfilePlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(HdSettingsProfilePlan);
+    const auto confirmed = answer.answering<ConfirmAnswer>(state_.ticket_);
+    if (!confirmed)
+        return std::nullopt;
+    return deliver(*confirmed, *this, at);
+}
+
+Transition HdSettingsProfilePlan::on_confirm(RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(HdSettingsProfilePlan);
     if (choice == kYes
-        && asked_
-        && !push_ask(ctx_.ui_requests, app::UiRequest::SwitchIni{.ini = *asked_}))
-        refusals_.add();
-    asked_.reset();
+        && state_.asked_
+        && !push_ask(at.ctx.ui_requests, app::UiRequest::SwitchIni{.ini = *state_.asked_}))
+        state_.refusals_.add();
+    state_.asked_.reset();
     return Transition::pop();
 }
 
-std::optional<RowKey> HdSettingsProfilePlan::ProfileRow::key() const {
+std::optional<RowKey> HdSettingsProfileState::ProfileRow::key() const {
     TASTY_SEAT_BODY(ProfileRow);
     return RowKey::in_space(RowKeySpace::Slot, RowKey::Ordinal::of_enum(choice_));
 }
 
-bool HdSettingsProfilePlan::ProfileRow::shown() const {
+bool HdSettingsProfileState::ProfileRow::shown(
+    const HdSettingsProfileState& s,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(ProfileRow);
-    return plan_.offers_(choice_);
+    return s.offers_(choice_);
 }
 
-app::hd::PageDescription::Row HdSettingsProfilePlan::ProfileRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdSettingsProfileState::ProfileRow::describe(
+    const HdSettingsProfileState& s,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(ProfileRow);
     app::hd::PageDescription::Row row{};
     row.kind = app::hd::PageDescription::RowKind::Value;
-    (void)row.label.assign(plan_.name_of_(choice_));
-    if (plan_.catalog_.active == choice_)
+    (void)row.label.assign(s.name_of_(choice_));
+    if (s.catalog_.active == choice_)
         (void)row.value.assign(kActive);
     return row;
 }
 
-Transition HdSettingsProfilePlan::ProfileRow::select(const RowCx&) {
+Transition HdSettingsProfileState::ProfileRow::select(HdSettingsProfileState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ProfileRow);
-    if (!plan_.offers_(choice_) || plan_.catalog_.active == choice_)
+    if (!s.offers_(choice_) || s.catalog_.active == choice_)
         return Transition{};
-    return plan_.ask_(choice_);
+    return s.ask_(choice_, cx.at);
+}
+
+app::hd::PageDescription::Row HdSettingsProfileState::MoreRow::describe(
+    const HdSettingsProfileState& s,
+    const RowView&
+) const {
+    TASTY_SEAT_BODY(MoreRow);
+    app::hd::PageDescription::Row row = app::hd::PageDescription::Row::of(
+        app::hd::PageDescription::RowKind::Action,
+        kMore
+    );
+    (void)row.value.assign(s.second_ ? kSecondPage : kFirstPage);
+    return row;
+}
+
+Transition HdSettingsProfileState::MoreRow::select(HdSettingsProfileState& s, const RowCx&) {
+    TASTY_SEAT_BODY(MoreRow);
+    s.second_ = !s.second_;
+    s.relist_ = true;
+    return Transition{};
 }
 
 }

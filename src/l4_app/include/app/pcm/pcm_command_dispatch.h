@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "app/pcm/pcm_command.h"
-#include "app/pcm/pcm_ring_feeder.h"
+#include "app/pcm/pcm_ring_worker.h"
 #include "infra/message_sum.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -25,8 +25,8 @@ concept PcmCommandSink = requires(S& s, const PcmCommand& m) {
 using PcmCommandRoutes = infra::AllRouted;
 
 struct DrainSink {
-    TASTY_SEAT_EXEMPT(component);
-    PcmRingFeeder& feeder;
+    TASTY_SEAT_RESIDENT(Pcm);
+    PcmRingWorker& worker;
     infra::Tally discarded{};
 
     void on(const PcmCommand::Play&) noexcept { discarded.add(); }
@@ -35,11 +35,14 @@ struct DrainSink {
 
     void on(const PcmCommand::Resume&) noexcept { discarded.add(); }
 
-    void on(const PcmCommand::AttachRing& a) noexcept { feeder.on(a); }
+    void on(const PcmCommand::AttachRing& a) noexcept { worker.on(a); }
 
-    void on(const PcmCommand::AttachSource& a) noexcept { feeder.on(a); }
+    void on(const PcmCommand::AttachSource& a) noexcept { worker.on(a); }
 
-    void misrouted(const PcmCommand& c) noexcept { feeder.misrouted(c); }
+    void misrouted(const PcmCommand& c) noexcept {
+        TASTY_SEAT_BODY(DrainSink);
+        worker.misrouted(c);
+    }
 };
 
 }

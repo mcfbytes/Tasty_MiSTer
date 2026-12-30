@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "app/recents/ui_write_marks.h"
 #include "app/recents/verdict_sinks.h"
 #include "infra/error.h"
 #include "infra/fixed_str.h"
@@ -119,10 +120,12 @@ public:
 
     [[nodiscard]] std::size_t in_flight() const noexcept;
 
-    static constexpr svc::LaneClass kLaneClass = svc::LaneClass::Bulk;
-
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;
+
+    void drain_on_caller() noexcept;
+
+    [[nodiscard]] const UiWriteMarks& marks() const noexcept { return marks_; }
 
     [[nodiscard]] Chan& channel_for_test() noexcept { return chan_; }
 
@@ -146,9 +149,12 @@ private:
         std::optional<Error> last_fault_{};
     };
 
+    [[nodiscard]] std::optional<Error> perform_(const Slot& job) noexcept;
+
     const svc::Vfs& vfs_;
     svc::CardWriter card_;
     Ui ui_{};
+    UiWriteMarks marks_{};
     Chan chan_;
 };
 

@@ -20,14 +20,17 @@ public:
         Value value;
     };
 
-    explicit HdValueRow(const Spec& spec) noexcept : spec_(spec) {}
+    explicit HdValueRow(const Spec& spec) noexcept : value_(spec.value) {
+        (void)label_.assign(spec.label);
+    }
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
 
-    Transition select(const RowCx&) override;
+    Transition select(const RowCx& cx) override;
 
 private:
-    Spec spec_;
+    decltype(app::hd::PageDescription::Row::label) label_{};
+    Value value_{};
 };
 
 }

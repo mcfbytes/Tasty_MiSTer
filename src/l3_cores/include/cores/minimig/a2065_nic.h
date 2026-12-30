@@ -5,9 +5,9 @@
 #include <optional>
 
 #include "cores/minimig/a2065_command_ring.h"
+#include "cores/minimig/a2065_line.h"
 #include "cores/minimig/a2065_mac_munge.h"
 #include "cores/minimig/a2065_window.h"
-#include "cores/minimig/lance_events.h"
 #include "cores/minimig/lance_registers.h"
 #include "cores/minimig/lance_rings.h"
 #include "infra/error.h"
@@ -22,7 +22,7 @@
 
 namespace mister::cores::minimig {
 
-class A2065Nic final : public svc::INicPersonality, private ILanceEvents {
+class A2065Nic final : public svc::INicPersonality {
     TASTY_SEAT_RESIDENT(Nic);
 
 public:
@@ -49,9 +49,13 @@ public:
     [[nodiscard]] bool offline() const noexcept { return offline_; }
 
 private:
-    void initialised(const svc::MacAddress& station) noexcept override;
-    void transmit_demand() noexcept override;
-    void interrupt() noexcept override;
+    void follow_(const LanceRegisters::Edges& asked) noexcept;
+
+    void transmit_queued_() noexcept;
+
+    [[nodiscard]] A2065Line line_(A2065Line::Post post = A2065Line::Post::Each) const noexcept;
+
+    void power_on_() noexcept;
 
     void push_shadow_() noexcept;
 
@@ -69,7 +73,6 @@ private:
     LanceRings rings_;
     svc::NicFrame frame_{};
     infra::Tally sent_this_pass_{};
-    bool batching_ = false;
     bool prom_active_ = false;
     bool offline_ = false;
 };

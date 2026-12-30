@@ -10,12 +10,12 @@
 
 namespace mister::app {
 
-void CompanionSlot::make() {
+void CompanionSlot::make(const NegotiatedCore& negotiated, OwnerTally& tally) {
     TASTY_SEAT_BODY(CompanionSlot);
-    withdraw();
-    const auto hint = negotiated_.made_with_manifest() ? cores::LoadHint::XmlManifest
-                                                       : cores::LoadHint::None;
-    const auto row = cores::find_core(negotiated_.core_name().view(), hint);
+    withdraw(tally);
+    const auto hint = negotiated.made_with_manifest() ? cores::LoadHint::XmlManifest
+                                                      : cores::LoadHint::None;
+    const auto row = cores::find_core(negotiated.core_name().view(), hint);
     if (!row || row->make_companion == nullptr)
         return;
     companion_ = row->make_companion(vfs_);
@@ -27,10 +27,10 @@ void CompanionSlot::make() {
         )
     );
     if (!attached_)
-        tally_.companion_attach_refusals.add();
+        tally.companion_attach_refusals.add();
 }
 
-void CompanionSlot::withdraw() noexcept {
+void CompanionSlot::withdraw(OwnerTally& tally) noexcept {
     TASTY_SEAT_BODY(CompanionSlot);
     if (companion_ == nullptr)
         return;
@@ -40,12 +40,16 @@ void CompanionSlot::withdraw() noexcept {
                 pcm::CompanionBind::Attach{.servant = cores::ServantId::None}
             )
         ))
-        tally_.companion_attach_refusals.add();
+        tally.companion_attach_refusals.add();
     attached_ = false;
     companion_.reset();
 }
 
-Ex<CompanionWalk> CompanionSlot::plan(std::string_view path) {
+Ex<CompanionWalk> CompanionSlot::plan(
+    std::string_view path,
+    const NegotiatedCore& negotiated,
+    ServantGens& gens
+) {
     TASTY_SEAT_BODY(CompanionSlot);
     const cores::CompanionAsk ask{
         .path = path,
@@ -58,9 +62,9 @@ Ex<CompanionWalk> CompanionSlot::plan(std::string_view path) {
     std::unique_ptr<cores::ILoader> loader = plan->load ? companion_->loader() : nullptr;
     return CompanionWalk::start(
         std::move(*plan),
-        gens_.next(),
+        gens.next(),
         std::move(loader),
-        negotiated_.loaded_profile().windows,
+        negotiated.loaded_profile().windows,
         attached_ ? binds_ : infra::OptRef<pcm::CompanionHost::Binds>{}
     );
 }

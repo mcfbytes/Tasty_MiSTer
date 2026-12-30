@@ -11,6 +11,7 @@
 #include "cores/cheat_lookup.h"
 #include "cores/config_codec.h"
 #include "cores/config_stem.h"
+#include "cores/disc_folder_rule.h"
 #include "cores/input_sink_id.h"
 #include "cores/key_policy.h"
 #include "cores/mgl_drives.h"
@@ -25,6 +26,7 @@
 
 namespace mister::svc::input {
 class IAnalogReshape;
+class IStickRouting;
 }
 
 namespace mister::cores {
@@ -66,6 +68,8 @@ struct HostPolicy {
 
     infra::OptRef<const svc::input::IAnalogReshape> analog_reshape{};
 
+    infra::OptRef<const svc::input::IStickRouting> stick_routing{};
+
     svc::input::StickReach stick_reach = svc::input::StickReach::Symmetric;
 
     bool suppress_stick_dpad = false;
@@ -103,10 +107,26 @@ struct HostPolicy {
     infra::OptRef<const ISavedMedia> saved_media{};
 
     std::span<const proto::IoIndex> unload_rows{};
+
+    std::span<const proto::IoIndex> boot_image_rows{};
+
+    std::optional<proto::IoIndex> game_file_row{};
+
+    std::optional<DiscFolderRule> disc_folder{};
 };
 
 [[nodiscard]] constexpr bool unloads(const HostPolicy& policy, proto::IoIndex index) noexcept {
     for (const proto::IoIndex row : policy.unload_rows)
+        if (row == index)
+            return true;
+    return false;
+}
+
+[[nodiscard]] constexpr bool boots_past_bays(
+    const HostPolicy& policy,
+    proto::IoIndex index
+) noexcept {
+    for (const proto::IoIndex row : policy.boot_image_rows)
         if (row == index)
             return true;
     return false;

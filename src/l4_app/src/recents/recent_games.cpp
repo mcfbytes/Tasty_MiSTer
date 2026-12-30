@@ -9,6 +9,7 @@
 #include "infra/tally.h"
 #include "os/clock.h"
 #include "svc/card_dirs.h"
+#include "svc/games_home.h"
 #include "svc/vfs.h"
 
 namespace mister::app::recents {
@@ -247,17 +248,30 @@ void RecentGames::sort_sources_() {
 }
 
 void RecentGames::assemble_(
+    const svc::Vfs& files,
     const RecentGames::Played& session,
     std::span<const PlayedHistory::Record> played
 ) {
     std::vector<Record> out;
     out.reserve(kRecords);
-    const auto emit = [&out](Record r) {
-        for (const Record& have : out)
-            if (ieq(have.core, r.core) && have.path == r.path)
-                return;
-        if (out.size() < kRecords)
-            out.push_back(std::move(r));
+
+    struct Listed {
+        std::string core;
+        std::string file;
+    };
+
+    std::vector<Listed> listed;
+    listed.reserve(kRecords);
+    const auto emit = [&](Record r) {
+        if (out.size() >= kRecords)
+            return;
+        std::string file = svc::one_spelling(r.path, files);
+        if (std::ranges::any_of(listed, [&](const Listed& have) {
+                return ieq(have.core, r.core) && have.file == file;
+            }))
+            return;
+        listed.push_back(Listed{.core = r.core, .file = std::move(file)});
+        out.push_back(std::move(r));
     };
 
     hidden_ = infra::Tally{};
@@ -343,7 +357,7 @@ void RecentGames::refresh(
     const os::RawMonotonicClock::time_point start = now_at(clock);
     cores_ = scan_cores_(files);
     read_sources_(files, recents);
-    assemble_(session, played);
+    assemble_(files, session, played);
     build_ns_ = (now_at(clock) - start).count();
 }
 
@@ -359,7 +373,7 @@ void RecentGames::update(
         return;
     const os::RawMonotonicClock::time_point start = now_at(clock);
     reread_source_(files, recents, session);
-    assemble_(session, played);
+    assemble_(files, session, played);
     update_ns_max_ = std::max(update_ns_max_, (now_at(clock) - start).count());
 }
 

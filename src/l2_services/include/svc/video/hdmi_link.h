@@ -19,7 +19,7 @@ class HdmiLink {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit HdmiLink(adv7513::Io io) noexcept;
+    HdmiLink() noexcept = default;
     HdmiLink(const HdmiLink&) = delete;
     HdmiLink& operator=(const HdmiLink&) = delete;
 
@@ -27,7 +27,7 @@ public:
 
     bool hdmi_capable() const noexcept { return hdmi_capable_; }
 
-    [[nodiscard]] Ex<void> poll_hotplug(adv7513::Adv7513Bus& bus);
+    [[nodiscard]] Ex<void> poll_hotplug(const adv7513::Io& io, adv7513::Adv7513Bus& bus);
 
     [[nodiscard]] Ex<void> sample_sink(adv7513::Adv7513Bus& bus);
 
@@ -47,7 +47,7 @@ public:
 
     [[nodiscard]] bool sink_detached() const noexcept { return hdmi_capable_ && sink_detached_; }
 
-    [[nodiscard]] Ex<void> refresh_edid() { return edid_.refresh(io_); }
+    [[nodiscard]] Ex<void> refresh_edid(const adv7513::Io& io) { return edid_.refresh(io); }
 
     const EdidStore& edid() const noexcept { return edid_; }
 
@@ -56,7 +56,6 @@ public:
 private:
     [[nodiscard]] Ex<void> settle_and_publish(adv7513::Adv7513Bus& bus);
 
-    adv7513::Io io_{};
     EdidStore edid_{};
     CecStateMachine cec_{};
 

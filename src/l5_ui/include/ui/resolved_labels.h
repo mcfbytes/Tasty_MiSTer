@@ -18,7 +18,6 @@
 #include "proto/types.h"
 #include "svc/nic_link.h"
 #include "ui/arc_label.h"
-#include "ui/browser_host.h"
 #include "ui/browser_session.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_ask.h"
@@ -119,8 +118,7 @@ inline void remember_file_pick(
 [[nodiscard]] inline BrowserSession::Request file_row_browse(
     const app::OptionTable::Row& r,
     const std::string& core_dir,
-    const FileRowMemory& memory,
-    IBrowserHost& host
+    const FileRowMemory& memory
 ) {
     const cores::OptionRow::FileArm* file = r.decl->file_arm();
     BrowserSession::Request req;
@@ -136,7 +134,6 @@ inline void remember_file_pick(
                                                                 : std::nullopt;
     if (key && memory.starts)
         req.start_path = memory.starts->get(memory.conf_gen, *key);
-    req.host = infra::opt_ref_of(&host);
     return req;
 }
 

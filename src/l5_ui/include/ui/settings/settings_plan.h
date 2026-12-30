@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -19,11 +18,12 @@
 #include "proto/types.h"
 #include "svc/config/ini_scope.h"
 #include "svc/config/setting_id.h"
-#include "ui/confirm_host.h"
+#include "ui/ask_id.h"
 #include "ui/hd_plan.h"
 #include "ui/hd_rows/hd_action.h"
-#include "ui/hd_rows/hd_ask_row.h"
-#include "ui/hd_rows/hd_gated_row.h"
+#include "ui/hd_rows/hd_row_list.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
 #include "ui/page_arg.h"
 #include "ui/scripts_entry.h"
 #include "ui/settings/setting_format.h"
@@ -43,189 +43,170 @@ struct PageContext;
 
 [[nodiscard]] SettingQuery settings_query_of(SettingGroup group, SettingTier tier) noexcept;
 
-[[nodiscard]] std::vector<svc::SettingId> settings_differing(const SettingAccess& access);
+[[nodiscard]] std::vector<svc::SettingId> settings_differing(
+    const SettingAccess& access,
+    const PageView& at
+);
 
 [[nodiscard]] std::unique_ptr<IRow> settings_row_for(const SettingLayoutRow& row);
 
 [[nodiscard]] std::optional<proto::FileSize> games_free_space(const PageContext& ctx);
 
-class SettingsPlan final : public IHdPlan, public ISettingHost {
+struct SettingsState final : public ISettingHost {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    SettingsPlan(const HdPlanInputs& in, const SettingQuery& query);
-    SettingsPlan(const SettingsPlan&) = delete;
-    SettingsPlan& operator=(const SettingsPlan&) = delete;
+    SettingsState(const HdPlanInputs& in, const SettingQuery& query);
+    SettingsState(const SettingsState&) = delete;
+    SettingsState& operator=(const SettingsState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    struct Gate {
+        enum class Kind : std::uint8_t { InGame, CanReload, CoreRunning, CoreSets };
+        Kind kind;
+        svc::SettingId id = svc::SettingId::kCount;
+    };
 
-    Transition on_tick() override;
-    Footnote footnote(const IRow& focused) const override;
-    std::optional<RowKey> preferred_focus() const noexcept override;
-    infra::Tally refusals() const noexcept override;
+    [[nodiscard]] bool open(Gate gate) const noexcept;
 
-    [[nodiscard]] app::StatusDemand status_demand() const override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
+    Shown shown(svc::SettingId id, const PageView& at) const override;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+    Transition open(svc::SettingId id, PageCall& at) override;
     void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
-
-private:
+    void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
     using ViewValue = decltype(app::hd::PageDescription::Row::value);
 
-    class ScriptsVerbRow final : public IRow {
+    class ScriptsVerbRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        ScriptsVerbRow(SettingsPlan& plan, std::string_view label) noexcept
-            : plan_(plan),
-              label_(label) {}
+        explicit ScriptsVerbRow(std::string_view label) noexcept : label_(label) {}
 
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         std::string_view label_;
     };
 
-    class RebootAction final : public IHdAction {
+    class RebootAction final : public IHdActionOf<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit RebootAction(SettingsPlan& plan) noexcept : plan_(plan) {}
-
-        Transition on_yes() override;
-
-    private:
-        SettingsPlan& plan_;
+        Transition on_yes(SettingsState& s, PageCall& at) override;
     };
 
-    class LoadAction final : public IHdAction {
+    class LoadAction final : public IHdActionOf<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
         enum class Which : std::uint8_t { ReloadCore, MainMenu };
 
-        LoadAction(SettingsPlan& plan, Which which) noexcept : plan_(plan), which_(which) {}
+        explicit LoadAction(Which which) noexcept : which_(which) {}
 
-        Transition on_yes() override;
+        Transition on_yes(SettingsState& s, PageCall& at) override;
 
     private:
-        SettingsPlan& plan_;
         Which which_;
     };
 
-    class ViewRow final : public IRow {
+    class ViewRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        ViewRow(SettingsPlan& plan, const SettingLayoutRow& row) noexcept
-            : plan_(plan),
-              pane_(row.pane),
+        explicit ViewRow(const SettingLayoutRow& row) noexcept
+            : pane_(row.pane),
               label_(row.label) {}
 
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         StatusPane pane_;
         std::string_view label_;
     };
 
-    class NoteRow final : public IRow {
+    class NoteRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        NoteRow(SettingsPlan& plan, const SettingLayoutRow& row) noexcept
-            : plan_(plan),
-              verb_(row.verb),
+        explicit NoteRow(const SettingLayoutRow& row) noexcept
+            : verb_(row.verb),
               label_(row.label) {}
 
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         SettingVerb verb_;
         std::string_view label_;
     };
 
-    class StorageDeviceRow final : public IRow, private IConfirmHost {
+    class StorageDeviceRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        StorageDeviceRow(SettingsPlan& plan, std::string_view label) noexcept
-            : plan_(plan),
-              label_(label) {}
+        explicit StorageDeviceRow(std::string_view label) noexcept : label_(label) {}
 
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        bool shown(const SettingsState&, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        Transition on_confirm(RowIndex choice) override;
-
-        [[nodiscard]] std::optional<app::StorageDevice> next_() const;
-
-        [[nodiscard]] std::optional<app::StorageDevice> other_() const;
-
-        SettingsPlan& plan_;
         std::string_view label_;
     };
 
-    class OverrideRemoveRow final : public IRow {
+    class OverrideRemoveRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        OverrideRemoveRow(SettingsPlan& plan, svc::SettingId id) noexcept : plan_(plan), id_(id) {}
+        explicit OverrideRemoveRow(svc::SettingId id) noexcept : id_(id) {}
 
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         svc::SettingId id_;
     };
 
-    class OverridePickRow final : public IRow {
+    class OverridePickRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        OverridePickRow(SettingsPlan& plan, svc::SettingId id) noexcept : plan_(plan), id_(id) {}
+        explicit OverridePickRow(svc::SettingId id) noexcept : id_(id) {}
 
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         svc::SettingId id_;
     };
 
-    class ScopeAsk final : private IConfirmHost {
-        TASTY_SEAT_RESIDENT(Ui);
+    [[nodiscard]] Transition ask_scope_(svc::SettingId id, PageCall& at);
 
-    public:
-        explicit ScopeAsk(SettingsPlan& plan) noexcept : plan_(plan) {}
-
-        Transition open(svc::SettingId id);
-
-    private:
-        Transition on_confirm(RowIndex choice) override;
-
-        SettingsPlan& plan_;
-        svc::SettingId asked_ = svc::SettingId::kCount;
-    };
+    [[nodiscard]] std::optional<Transition> scope_answer_(const PopupAnswer& answer, PageCall& at);
+    [[nodiscard]] Transition scope_confirmed_(RowIndex choice, PageCall& at);
+    svc::SettingId scope_asked_ = svc::SettingId::kCount;
+    AskId scope_ticket_{};
 
     struct ChangedEntry {
         enum class Kind : std::uint8_t { Header, Recent, Differs, Unsaved };
@@ -236,103 +217,96 @@ private:
         friend bool operator==(const ChangedEntry&, const ChangedEntry&) = default;
     };
 
-    class SearchRow final : public IRow {
+    class SearchRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        SearchRow(SettingsPlan& plan, const FindEntry::Text& text) noexcept
-            : plan_(plan),
-              text_(text) {}
+        explicit SearchRow(const FindEntry::Text& text) noexcept : text_(text) {}
 
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         FindEntry::Text text_;
     };
 
-    class RecentRow final : public IRow {
+    class RecentRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        RecentRow(SettingsPlan& plan, RowIndex at) noexcept : plan_(plan), at_(at) {}
+        explicit RecentRow(RowIndex at) noexcept : at_(at) {}
 
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        SettingsPlan& plan_;
         RowIndex at_;
     };
 
-    class ChangedRow final : public IRow, private IConfirmHost {
+    class ChangedRow final : public IStateRow<SettingsState> {
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        ChangedRow(SettingsPlan& plan, svc::SettingId id) : plan_(plan), id_(id), jump_(id) {}
+        explicit ChangedRow(svc::SettingId id) : id_(id), jump_(id) {}
 
         std::optional<RowKey> key() const override;
-        app::hd::PageDescription::Row describe(const RowCx& cx) const override;
-        Transition select(const RowCx&) override;
+        app::hd::PageDescription::Row describe(
+            const SettingsState&,
+            const RowView& cx
+        ) const override;
+        Transition select(SettingsState&, const RowCx& cx) override;
 
     private:
-        Transition on_confirm(RowIndex choice) override;
-
-        SettingsPlan& plan_;
         svc::SettingId id_;
         SettingJumpRow jump_;
     };
 
-    void build_group_(const SettingQuery::ByGroup& q);
-    void build_matching_(const SettingQuery::Matching& q);
-    void build_changed_(SettingQuery::ListPage page);
+    struct ChangedAsk {
+        AskId ticket{};
+        svc::SettingId id = svc::SettingId::kCount;
+    };
 
-    [[nodiscard]] std::vector<ChangedEntry> changed_entries_() const;
-    void build_jumps_(bool unwired_only, SettingQuery::ListPage page);
-    void build_overrides_();
-    void build_pick_(SettingQuery::ListPage page);
+    [[nodiscard]] Transition changed_confirmed_(RowIndex choice, PageCall& at);
 
-    void add_override_(svc::SettingId id, bool always_shown);
+    [[nodiscard]] Transition storage_confirmed_(RowIndex choice, PageCall& at);
 
-    void resolve_core_();
+    [[nodiscard]] std::optional<app::StorageDevice> storage_next_(const PageView& at) const;
+    [[nodiscard]] std::optional<app::StorageDevice> storage_other_(const PageView& at) const;
 
-    void read_overrides_();
+    void resolve_core_(PageCall& at);
+
+    void read_overrides_(PageCall& at);
     [[nodiscard]] bool core_scope_() const noexcept;
 
-    [[nodiscard]] bool asks_scope_(svc::SettingId id) const;
-    [[nodiscard]] std::optional<svc::IniCoreName> scope_name_(svc::SettingId id) const;
+    [[nodiscard]] bool asks_scope_(svc::SettingId id, const PageView& at) const;
+    [[nodiscard]] std::optional<svc::IniCoreName> scope_name_(
+        svc::SettingId id,
+        const PageView& at
+    ) const;
 
-    bool write_core_(svc::SettingId id, const svc::SettingEdit& edit);
+    bool write_core_(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at);
 
-    bool step_core_(svc::SettingId id, CycleDir dir);
+    bool step_core_(svc::SettingId id, CycleDir dir, PageCall& at);
 
-    Transition try_core_(svc::SettingId id);
-    IRow& add_(std::unique_ptr<IRow> row);
+    Transition try_core_(svc::SettingId id, PageCall& at);
+    [[nodiscard]] bool reload_known_(const PageView& at) const noexcept;
 
-    IRow& add_laid_(const SettingLayoutRow& laid, std::unique_ptr<IRow> row);
-    void add_verb_(const SettingLayoutRow& row);
+    [[nodiscard]] ViewValue headline_(StatusPane pane, const PageView& at) const;
+    [[nodiscard]] ViewValue boot_switches_(const PageView& at) const;
 
-    IRow& add_gated_(std::unique_ptr<IRow> row, const bool& when);
-    void add_help_(const IRow& row, std::string_view help);
-    [[nodiscard]] bool reload_known_() const noexcept;
+    [[nodiscard]] bool can_lock_now_(const PageView& at) const noexcept;
 
-    [[nodiscard]] ViewValue headline_(StatusPane pane) const;
-    [[nodiscard]] ViewValue boot_switches_() const;
-
-    [[nodiscard]] bool can_lock_now_() const noexcept;
-
-    [[nodiscard]] bool can_open_console_() const noexcept;
-
+    [[nodiscard]] bool can_open_console_(const PageView& at) const noexcept;
     SettingQuery query_;
-    PageContext& ctx_;
-    const NowPlaying& now_playing_;
     SettingAccess access_;
     infra::Tally refusals_{};
     ScriptsEntry scripts_entry_;
-    RebootAction reboot_action_{*this};
-    LoadAction reload_action_{*this, LoadAction::Which::ReloadCore};
-    LoadAction main_menu_action_{*this, LoadAction::Which::MainMenu};
 
     bool core_running_ = false;
     bool can_reload_ = false;
@@ -350,18 +324,50 @@ private:
     std::vector<ChangedEntry> changed_seen_{};
 
     std::optional<RowKey> first_hit_{};
-    ScopeAsk scope_ask_{*this};
+    ChangedAsk changed_{};
+    AskId storage_ticket_{};
+};
 
-    struct Help {
-        std::reference_wrapper<const IRow> row;
-        std::string_view text;
-    };
+class SettingsPlan final : public HdRowPlan<SettingsState> {
+    TASTY_SEAT_RESIDENT(Ui);
 
-    std::vector<Help> helps_;
+public:
+    SettingsPlan(const HdPlanInputs& in, const SettingQuery& query);
+    SettingsPlan(const SettingsPlan&) = delete;
+    SettingsPlan& operator=(const SettingsPlan&) = delete;
 
-    ISettingHost& host_{*this};
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+    PageId id() const override;
+    std::string_view title() const override;
+    void refresh(PageCall& at) override;
+
+    Transition on_tick(PageCall& at) override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
+    std::optional<RowKey> preferred_focus(const PageView& at) const noexcept override;
+    infra::Tally refusals() const noexcept override;
+
+    [[nodiscard]] app::StatusDemand status_demand() const override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+
+private:
+    using State = SettingsState;
+    using ChangedEntry = State::ChangedEntry;
+    using Entry = HdRowList<State>::Entry;
+    void build_group_(const SettingQuery::ByGroup& q, PageCall& at);
+    void build_matching_(const SettingQuery::Matching& q);
+    void build_changed_(SettingQuery::ListPage page);
+
+    [[nodiscard]] std::vector<ChangedEntry> changed_entries_(const PageView& at) const;
+    void build_jumps_(bool unwired_only, SettingQuery::ListPage page, PageCall& at);
+    void build_overrides_(PageCall& at);
+    void build_pick_(SettingQuery::ListPage page);
+
+    void add_override_(svc::SettingId id, bool always_shown);
+
+    Entry& add_laid_(const SettingLayoutRow& laid, std::unique_ptr<IRow> row);
+    void add_verb_(const SettingLayoutRow& row, PageCall& at);
+
+    template <class R>
+    Entry& add_gated_(std::unique_ptr<R> row, SettingsState::Gate gate);
 };
 
 }

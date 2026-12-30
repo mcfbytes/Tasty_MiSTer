@@ -12,26 +12,26 @@ NeoGeoCdLadder::NeoGeoCdLadder(const CoreProfile& profile, const LadderContext& 
     report_.bios_found = false;
 }
 
-Ex<bool> NeoGeoCdLadder::on_step() {
+Ex<bool> NeoGeoCdLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(NeoGeoCdLadder);
     switch (rung_) {
         case Rung::Unload:
 
-            if (mount_bounded(std::string_view{}) == MountState::Pending)
+            if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                 return false;
             rung_ = image_path().empty() ? Rung::Reset : Rung::Walk;
             return false;
 
         case Rung::Walk:
 
-            if (!walk_answered_())
+            if (!walk_answered_(host))
                 return false;
             rung_ = Rung::MountDisc;
             return false;
 
         case Rung::MountDisc: {
 
-            const MountState ms = mount_bounded(image_path());
+            const MountState ms = mount_bounded(host, image_path());
             if (ms == MountState::Pending)
                 return false;
             report_.disc_mounted = ms == MountState::Done;
@@ -41,7 +41,7 @@ Ex<bool> NeoGeoCdLadder::on_step() {
 
         case Rung::Reset:
 
-            if (!order_reset())
+            if (!order_reset(host))
                 return false;
             if (image_path().empty()) {
                 rung_ = Rung::Done;
@@ -52,7 +52,7 @@ Ex<bool> NeoGeoCdLadder::on_step() {
 
         case Rung::Release:
 
-            if (!release_reset_())
+            if (!release_reset_(host))
                 return false;
             rung_ = Rung::Done;
             return true;
@@ -63,11 +63,11 @@ Ex<bool> NeoGeoCdLadder::on_step() {
     return true;
 }
 
-bool NeoGeoCdLadder::walk_answered_() {
+bool NeoGeoCdLadder::walk_answered_(ILadderHost& host) {
     if (!walk_gen_)
-        walk_gen_ = next_gen();
+        walk_gen_ = host.next_act();
     if (!walk_ordered_) {
-        if (host_.order_walk(profile_.staging.disc_slot, image_path(), walk_gen_)) {
+        if (host.order_walk(profile_.staging.disc_slot, image_path(), walk_gen_)) {
             walk_ordered_ = true;
             return false;
         }
@@ -76,7 +76,7 @@ bool NeoGeoCdLadder::walk_answered_() {
             refused_since_ = at;
         return at - *refused_since_ >= kDiscMountBoundNs;
     }
-    const MountStatus s = host_.walk_status();
+    const MountStatus s = host.walk_status();
     return s.act == walk_gen_ && s.state != MountState::Pending;
 }
 

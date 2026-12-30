@@ -29,14 +29,17 @@ struct GameId {
     [[nodiscard]] bool writes() const noexcept {
         if (!enabled || file.empty())
             return false;
-        std::string_view f = infra::basename(file.view());
-        if (infra::istarts_with(f, "boot"))
-            return false;
-        for (std::size_t i = 0; i + 4 <= f.size(); ++i) {
-            if (infra::ieq(f.substr(i, 4), "bios"))
-                return false;
+        return !skipped(infra::basename(file.view()));
+    }
+
+    [[nodiscard]] static bool skipped(std::string_view leaf) noexcept {
+        if (infra::istarts_with(leaf, "boot"))
+            return true;
+        for (std::size_t i = 0; i + 4 <= leaf.size(); ++i) {
+            if (infra::ieq(leaf.substr(i, 4), "bios"))
+                return true;
         }
-        return true;
+        return false;
     }
 
     [[nodiscard]] Body body() const noexcept {
@@ -66,6 +69,21 @@ struct GameId {
         return out;
     }
 };
+
+[[nodiscard]] inline GameId game_id_of_file(
+    std::string_view path,
+    svc::Crc32 crc,
+    std::string_view serial,
+    bool enabled
+) noexcept {
+    const std::string_view leaf = infra::basename(path);
+    GameId id{};
+    id.file.assign(leaf);
+    id.serial.assign(serial);
+    id.crc = crc;
+    id.enabled = enabled && !GameId::skipped(leaf);
+    return id;
+}
 
 using GameIdCell = xthread::Telemetry<GameId, SeatTag::Main>;
 

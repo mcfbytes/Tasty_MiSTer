@@ -12,95 +12,109 @@
 
 namespace mister::app {
 
-Ex<void> BoardReboot::reboot(bool cold) {
+Ex<void> BoardReboot::reboot(bool cold, infra::OptRef<hal::IBootHandoff> page) {
     TASTY_SEAT_BODY(BoardReboot);
     reboots_.add();
     ::sync();
     sleep_ms(sleeper_, kSettleMs);
 
-    if (handoff_)
-        (void)handoff_->write_reboot_flag(!cold);
+    if (page)
+        (void)page->write_reboot_flag(!cold);
     if (!reset_)
         return std::unexpected(Error{Errc::bridge_state, ERR_SITE(), 0});
     reset_->board_reset();
     return {};
 }
 
-bool BoardReboot::order_refusable_(const proto::LinkOp::RebootNow& op) noexcept {
+void BoardReboot::settle(bool cold, OwnerIo& io, First first) {
     TASTY_SEAT_BODY(BoardReboot);
-    return push_refusing(inbox_, owner_tally_, op);
+    settle_(cold, Tail::BoardReset, io, first);
 }
 
-bool BoardReboot::repush_(const proto::LinkOp::RebootNow& op) noexcept {
+void BoardReboot::settle_restart(OwnerIo& io, First first) {
     TASTY_SEAT_BODY(BoardReboot);
-    return inbox_.push(op);
+    settle_(true, Tail::ProgramRestart, io, first);
 }
 
-void BoardReboot::settle(bool cold) {
-    TASTY_SEAT_BODY(BoardReboot);
-    settle_(cold, Tail::BoardReset);
-}
-
-void BoardReboot::settle_restart() {
-    TASTY_SEAT_BODY(BoardReboot);
-    settle_(true, Tail::ProgramRestart);
-}
-
-void BoardReboot::settle_(bool cold, Tail tail) {
+void BoardReboot::settle_(bool cold, Tail tail, OwnerIo& io, First first) {
     TASTY_SEAT_BODY(BoardReboot);
 
-    if (owed_)
+    if (owed_) {
+        if (first == First::Nothing)
+            captured(io);
         return;
-    const proto::RebootSeq seq = seq_.next();
-    seq_ = seq;
-    const proto::LinkOp::RebootNow quiesce{.cold = cold, .quiesce = true, .seq = seq};
+    }
+    seq_ = seq_.next();
     owed_ = OwedReboot{
         .cold = cold,
         .tail = tail,
-        .ordered = order_refusable_(quiesce),
-        .seq = seq
+        .seq = seq_,
+        .capturing = first == First::LastSave
     };
+    if (!owed_->capturing)
+        order_quiesce_(io);
+}
+
+void BoardReboot::order_quiesce_(OwnerIo& io) {
+    owed_->ordered = push_refusing(
+        io,
+        proto::LinkOp::RebootNow{.cold = owed_->cold, .quiesce = true, .seq = owed_->seq}
+    );
     due_ = os::Deadline::in(clock_, kDrainBoundNs);
 }
 
-void BoardReboot::quiesced() {
+void BoardReboot::captured(OwnerIo& io) {
     TASTY_SEAT_BODY(BoardReboot);
-    if (!owed_ || owed_->commit || restart_due_)
+    if (!capturing())
         return;
-    commit_();
+    owed_->capturing = false;
+    order_quiesce_(io);
 }
 
-void BoardReboot::commit_() {
+void BoardReboot::quiesced(SaveStageDirector& director) {
+    TASTY_SEAT_BODY(BoardReboot);
+    if (!owed_ || owed_->commit || owed_->capturing || restart_due_)
+        return;
+    commit_(director);
+}
+
+void BoardReboot::commit_(SaveStageDirector& director) {
     commit_seq_ = commit_seq_.next();
     owed_->commit = CommitAllOrder{
         .seq = commit_seq_,
-        .ordered = director_.order_commit_all(commit_seq_)
+        .ordered = director.order_commit_all(commit_seq_)
     };
     due_ = os::Deadline::in(clock_, proto::kRebootCommitBound);
 }
 
-bool BoardReboot::watch() {
+bool BoardReboot::watch(
+    SaveStageDirector& director,
+    infra::OptRef<hal::IBootHandoff> page,
+    OwnerIo& io
+) {
     TASTY_SEAT_BODY(BoardReboot);
     if (!owed_)
         return false;
     if (restart_due_)
         return true;
+    if (owed_->capturing)
+        return true;
     if (auto& commit = owed_->commit) {
         if (!commit->ordered)
-            commit->ordered = director_.order_commit_all(commit->seq);
-        if (commit->ordered && director_.commit_all_served(commit->seq)) {
-            finish();
+            commit->ordered = director.order_commit_all(commit->seq);
+        if (commit->ordered && director.commit_all_served(commit->seq) && ui_writes_.settled()) {
+            finish(page, io);
             return owed_.has_value();
         }
         if (!due_.expired(clock_))
             return true;
         tally_.reboot_commit_expiries.add();
-        finish();
+        finish(page, io);
         return owed_.has_value();
     }
     if (!owed_->ordered) {
 
-        owed_->ordered = repush_(
+        owed_->ordered = io.inbox.push(
             proto::LinkOp::RebootNow{.cold = owed_->cold, .quiesce = true, .seq = owed_->seq}
         );
     }
@@ -108,11 +122,11 @@ bool BoardReboot::watch() {
         return true;
 
     tally_.reboot_drain_expiries.add();
-    commit_();
+    commit_(director);
     return true;
 }
 
-void BoardReboot::finish() {
+void BoardReboot::finish(infra::OptRef<hal::IBootHandoff> page, OwnerIo& io) {
     TASTY_SEAT_BODY(BoardReboot);
 
     if (owed_ && owed_->tail == Tail::ProgramRestart) {
@@ -122,9 +136,9 @@ void BoardReboot::finish() {
     const bool cold = owed_ ? owed_->cold : true;
     owed_.reset();
     tally_.reboots_settled.add();
-    (void)reboot(cold);
+    (void)reboot(cold, page);
 
-    (void)order_refusable_(proto::LinkOp::RebootNow{.cold = cold, .quiesce = false});
+    (void)push_refusing(io, proto::LinkOp::RebootNow{.cold = cold, .quiesce = false});
     failed_ = true;
 }
 

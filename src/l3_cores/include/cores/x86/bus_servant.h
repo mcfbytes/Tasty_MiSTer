@@ -95,9 +95,6 @@ private:
         const proto::user_io::PollFrame& block,
         std::span<std::byte, proto::kDiskActBytes> bytes
     ) noexcept;
-    [[nodiscard]] proto::DiskAct cdda_act_(
-        std::span<std::byte, proto::kDiskActBytes> bytes
-    ) noexcept;
 
     FloppyServant floppy_;
     ide::IdeChannelPair channels_;

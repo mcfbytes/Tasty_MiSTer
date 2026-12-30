@@ -91,15 +91,20 @@ auto NetworkStatusPane::layout_() -> Layout {
     return out;
 }
 
-infra::OptRef<const NetView> NetworkStatusPane::net_(const StatusPaneParts& parts) const {
-    const std::optional<NetView>& held = parts.ctx().connect.views().net;
+infra::OptRef<const NetView> NetworkStatusPane::net_(const PageView& at) const {
+    const std::optional<NetView>& held = at.ctx.connect.views().net;
     if (!held)
         return {};
     return infra::OptRef<const NetView>{*held};
 }
 
-bool NetworkStatusPane::do_shown(const StatusPaneParts& parts, NetItem item, PaneUnit unit) const {
-    const infra::OptRef<const NetView> net = net_(parts);
+bool NetworkStatusPane::do_shown(
+    const StatusPaneParts&,
+    NetItem item,
+    PaneUnit unit,
+    const PageView& at
+) const {
+    const infra::OptRef<const NetView> net = net_(at);
     switch (item) {
         case NetItem::Name:
             return true;
@@ -135,12 +140,16 @@ bool NetworkStatusPane::do_shown(const StatusPaneParts& parts, NetItem item, Pan
     return true;
 }
 
-auto NetworkStatusPane::do_line(const StatusPaneParts& parts, NetItem item, PaneUnit unit) const
-    -> Line {
-    const infra::OptRef<const NetView> net = net_(parts);
+auto NetworkStatusPane::do_line(
+    const StatusPaneParts& parts,
+    NetItem item,
+    PaneUnit unit,
+    const PageView& at
+) const -> Line {
+    const infra::OptRef<const NetView> net = net_(at);
     const bool ready = net && net->detail;
     if (item == NetItem::Name) {
-        std::string value = parts.unanswered(true);
+        std::string value = parts.unanswered(true, at);
         if (ready)
             value = net->host_name ? std::string{net->host_name->view()} : std::string{kUnknown};
         return Line{.label = "Name on the network", .value = std::move(value)};

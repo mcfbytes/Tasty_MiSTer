@@ -3,12 +3,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 
+#include "infra/byte_count.h"
 #include "infra/error.h"
+#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -16,6 +17,7 @@
 #include "svc/disc/chd_meta_row.h"
 #include "svc/disc/chd_prefetch.h"
 #include "svc/disc/chd_source.h"
+#include "svc/disc/chd_unit.h"
 #include "svc/disc/disc_backing.h"
 #include "svc/disc/disc_counters.h"
 #include "svc/disc/track.h"
@@ -32,7 +34,7 @@ class ChdBacking final : public IDiscBacking {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    explicit ChdBacking(ChdPrefetch& prefetch) noexcept : prefetch_(prefetch) {}
+    explicit ChdBacking(infra::OptRef<ChdPrefetch> prefetch = {}) noexcept : prefetch_(prefetch) {}
 
     [[nodiscard]] bool attached() const noexcept { return chd_ != nullptr; }
 
@@ -53,7 +55,7 @@ public:
     void advise_first_window(IFile& primary) noexcept;
 
     void park() noexcept {
-        if (!prefetch_.get().settle_park())
+        if (prefetch_ && !prefetch_->settle_park())
             park_timeouts_.add();
     }
 
@@ -87,7 +89,11 @@ private:
         std::span<std::byte> out
     ) override;
 
-    [[nodiscard]] Ex<void> load_hunk(HunkIndex hunk);
+    [[nodiscard]] Ex<void> copy_from_(
+        ChdUnit pos,
+        infra::ByteCount into_frame,
+        std::span<std::byte> out
+    );
 
     std::unique_ptr<IChdSource> chd_;
     std::unique_ptr<std::byte[]> hunk_buf_;
@@ -95,9 +101,7 @@ private:
     ChdGeometry geo_{};
     HunkIndex hunk_memo_{HunkIndex::none()};
 
-    std::span<const std::byte> hunk_view_{};
-
-    std::reference_wrapper<ChdPrefetch> prefetch_;
+    infra::OptRef<ChdPrefetch> prefetch_{};
 
     HunkCount prefetch_depth_{};
     infra::Tally sync_decompress_{};

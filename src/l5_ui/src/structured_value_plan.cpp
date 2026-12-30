@@ -57,53 +57,63 @@ std::unique_ptr<IStructuredForm> form_for(svc::SettingId id, std::string_view cu
 
 }
 
-bool StructuredValuePlan::FieldRow::shown() const {
+bool StructuredValueState::FieldRow::shown(const StructuredValueState& s, const RowView&) const {
     TASTY_SEAT_BODY(FieldRow);
-    return plan_.form_->shown(at_);
+    return s.form_->shown(at_);
 }
 
-Row StructuredValuePlan::FieldRow::describe(const RowCx&) const {
+Row StructuredValueState::FieldRow::describe(
+    const StructuredValueState& s,
+    const RowView& cx
+) const {
     TASTY_SEAT_BODY(FieldRow);
-    const RowSpan<const StructuredField> fields = std::as_const(*plan_.form_).fields();
+    const RowSpan<const StructuredField> fields = std::as_const(*s.form_).fields();
     const StructuredField& f = fields[at_];
     Row r{};
     r.kind = RowKind::Value;
     (void)r.label.assign(f.label);
     (void)r.value.assign(f.shown_text());
-    r.enabled = plan_.editable_();
+    r.enabled = s.editable_(cx.at);
     r.steps = r.enabled;
     return r;
 }
 
-Transition StructuredValuePlan::FieldRow::select(const RowCx&) {
+Transition StructuredValueState::FieldRow::select(StructuredValueState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(FieldRow);
-    plan_.step_field_(at_, CycleDir::Next);
+    s.step_field_(at_, CycleDir::Next, cx.at);
     return Transition{};
 }
 
-Transition StructuredValuePlan::FieldRow::step(CycleDir dir, const RowCx&) {
+Transition StructuredValueState::FieldRow::step(
+    StructuredValueState& s,
+    CycleDir dir,
+    const RowCx& cx
+) {
     TASTY_SEAT_BODY(FieldRow);
-    plan_.step_field_(at_, dir);
+    s.step_field_(at_, dir, cx.at);
     return Transition{};
 }
 
-bool StructuredValuePlan::EntryRow::shown() const {
+bool StructuredValueState::EntryRow::shown(const StructuredValueState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(EntryRow);
-    return plan_.has_entry_(at_);
+    return s.has_entry_(at_, cx.at);
 }
 
-Row StructuredValuePlan::EntryRow::describe(const RowCx&) const {
+Row StructuredValueState::EntryRow::describe(
+    const StructuredValueState& s,
+    const RowView& cx
+) const {
     TASTY_SEAT_BODY(EntryRow);
     Row r{};
     r.kind = RowKind::Value;
-    r.enabled = plan_.editable_();
+    r.enabled = s.editable_(cx.at);
     (void)r.value.assign(kRemoveWord);
-    const infra::OptRef<SettingsPort> port = plan_.access_.port();
+    const infra::OptRef<SettingsPort> port = cx.at.ctx.settings;
     if (!port)
         return r;
     const std::optional<svc::SettingValue> entry = svc::setting_entry_in(
         port->config(),
-        plan_.id_,
+        s.id_,
         at_
     );
     if (entry)
@@ -111,44 +121,51 @@ Row StructuredValuePlan::EntryRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition StructuredValuePlan::EntryRow::select(const RowCx&) {
+Transition StructuredValueState::EntryRow::select(StructuredValueState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(EntryRow);
-    return plan_.remove_entry_(at_);
+    return s.remove_entry_(at_, cx.at);
 }
 
-Row StructuredValuePlan::ActionRow::describe(const RowCx&) const {
+Row StructuredValueState::ActionRow::describe(
+    const StructuredValueState& s,
+    const RowView& cx
+) const {
     TASTY_SEAT_BODY(ActionRow);
-    const bool adds = plan_.listing_();
+    const bool adds = s.listing_();
     Row r{};
     r.kind = RowKind::Action;
     (void)r.label.assign(adds ? kAddLabel : kSaveLabel);
-    r.enabled = plan_.editable_() && (!adds || plan_.form_->fields().size() != RowCount{});
+    r.enabled = s.editable_(cx.at) && (!adds || s.form_->fields().size() != RowCount{});
     return r;
 }
 
-Transition StructuredValuePlan::ActionRow::select(const RowCx&) {
+Transition StructuredValueState::ActionRow::select(StructuredValueState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ActionRow);
-    return plan_.listing_() ? plan_.add_entry_() : plan_.save_();
+    return s.listing_() ? s.add_entry_(cx.at) : s.save_(cx.at);
+}
+
+StructuredValueState::StructuredValueState(const HdPlanInputs& in, svc::SettingId id) : id_(id) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    form_ = form_for(id, access_.current(id, in.at.view()).as_text().value_or(""));
 }
 
 StructuredValuePlan::StructuredValuePlan(const HdPlanInputs& in, svc::SettingId id)
-    : id_(id),
-      access_(in.ctx.settings, in.ctx.clock, in.ctx.launches.confirm) {
+    : HdRowPlan<StructuredValueState>(in, id) {
     TASTY_SEAT_BODY(StructuredValuePlan);
-    form_ = form_for(id, access_.current(id).as_text().value_or(""));
-    const auto add = [this](std::unique_ptr<IRow> row) {
-        refs_.emplace_back(*row);
-        owned_.push_back(std::move(row));
-    };
-    for (const RowIndex at : ui::rows(form_->fields().size()))
-        add(std::make_unique<FieldRow>(*this, at));
-    if (listing_()) {
-
+    for (const RowIndex at : ui::rows(state_.form_->fields().size()))
+        list_.add(std::make_unique<StructuredValueState::FieldRow>(at));
+    if (state_.listing_()) {
         constexpr std::size_t kEntryRows = 32;
         for (std::size_t i = 0; i < kEntryRows; ++i)
-            add(std::make_unique<EntryRow>(*this, EntryIndex::of_row(i).value_or(EntryIndex{})));
+            list_.add(
+                std::make_unique<StructuredValueState::EntryRow>(
+                    StructuredValueState::EntryIndex::of_row(i).value_or(
+                        StructuredValueState::EntryIndex{}
+                    )
+                )
+            );
     }
-    add(std::make_unique<ActionRow>(*this));
+    list_.add(std::make_unique<StructuredValueState::ActionRow>());
 }
 
 PageId StructuredValuePlan::id() const {
@@ -158,121 +175,110 @@ PageId StructuredValuePlan::id() const {
 
 std::string_view StructuredValuePlan::title() const {
     TASTY_SEAT_BODY(StructuredValuePlan);
-    return words_of(id_).label;
+    return words_of(state_.id_).label;
 }
 
-std::span<const std::reference_wrapper<IRow>> StructuredValuePlan::rows() const {
+Footnote StructuredValuePlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(StructuredValuePlan);
-    return refs_;
-}
-
-RowCx StructuredValuePlan::row_cx() const {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    return RowCx{};
-}
-
-Footnote StructuredValuePlan::footnote(const IRow& focused) const {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    (void)focused;
     Footnote note{};
-    const ISettingHost::Shown row = access_.shown(id_);
+    const ISettingHost::Shown row = state_.access_.shown(state_.id_, at);
     if (!row.enabled) {
         (void)note.help.assign(row.why.view());
-    } else if (listing_() && !editable_()) {
+    } else if (state_.listing_() && !state_.editable_(at)) {
         (void)note.help.assign(kOtherSectionWhy);
     } else {
-        (void)note.help.assign(words_of(id_).help);
+        (void)note.help.assign(words_of(state_.id_).help);
     }
-    (void)note.key_line.assign(svc::traits_of(id_).ini_key);
-    if (!access_.port())
+    (void)note.key_line.assign(svc::traits_of(state_.id_).ini_key);
+    if (!at.ctx.settings)
         (void)note.banner.assign(kNoPortWhy);
     return note;
 }
 
 infra::Tally StructuredValuePlan::refusals() const noexcept {
     TASTY_SEAT_BODY(StructuredValuePlan);
-    return refusals_.sum(access_.refusals());
+    return state_.refusals_.sum(state_.access_.refusals());
 }
 
-ISettingHost::Shown StructuredValuePlan::shown(svc::SettingId id) const {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    return access_.shown(id);
+ISettingHost::Shown StructuredValueState::shown(svc::SettingId id, const PageView& at) const {
+    TASTY_SEAT_BODY(StructuredValueState);
+    return access_.shown(id, at);
 }
 
-void StructuredValuePlan::step(svc::SettingId id, CycleDir dir) {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    access_.step(id, dir);
+void StructuredValueState::step(svc::SettingId id, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    access_.step(id, dir, at);
 }
 
-Transition StructuredValuePlan::open(svc::SettingId id) {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    return access_.open(id);
+Transition StructuredValueState::open(svc::SettingId id, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    return access_.open(id, at);
 }
 
-void StructuredValuePlan::refuse() {
-    TASTY_SEAT_BODY(StructuredValuePlan);
+void StructuredValueState::refuse() {
+    TASTY_SEAT_BODY(StructuredValueState);
     refusals_.add();
 }
 
-void StructuredValuePlan::set(svc::SettingId id, const svc::SettingEdit& edit) {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    (void)access_.write(id, edit);
+void StructuredValueState::set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    (void)access_.write(id, edit, at);
 }
 
-bool StructuredValuePlan::listing_() const noexcept {
-    TASTY_SEAT_BODY(StructuredValuePlan);
+bool StructuredValueState::listing_() const noexcept {
+    TASTY_SEAT_BODY(StructuredValueState);
     return placement_of(id_).widget == SettingWidget::ListEditor;
 }
 
-bool StructuredValuePlan::editable_() const {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    if (!access_.shown(id_).enabled)
+bool StructuredValueState::editable_(const PageView& at) const {
+    TASTY_SEAT_BODY(StructuredValueState);
+    if (!access_.shown(id_, at).enabled)
         return false;
     if (!listing_())
         return true;
-    const infra::OptRef<SettingsPort> port = access_.port();
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
     return port && port->view().of(id_).source.is_global_or_default();
 }
 
-bool StructuredValuePlan::has_entry_(EntryIndex at) const {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    const infra::OptRef<SettingsPort> port = access_.port();
+bool StructuredValueState::has_entry_(EntryIndex pos, const PageView& at) const {
+    TASTY_SEAT_BODY(StructuredValueState);
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
     if (!port)
         return false;
-    return svc::setting_entry_in(port->config(), id_, at).has_value();
+    return svc::setting_entry_in(port->config(), id_, pos).has_value();
 }
 
-void StructuredValuePlan::step_field_(RowIndex at, CycleDir dir) {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    if (!editable_()) {
+void StructuredValueState::step_field_(RowIndex row, CycleDir dir, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    if (!editable_(at.view())) {
         refusals_.add();
         return;
     }
-    form_->fields()[at].step_by(dir);
+    form_->fields()[row].step_by(dir);
 }
 
-Transition StructuredValuePlan::save_() {
-    TASTY_SEAT_BODY(StructuredValuePlan);
+Transition StructuredValueState::save_(PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
     const std::optional<svc::SettingValue> value = form_->compose();
-    if (!value || !editable_()) {
+    if (!value || !editable_(at.view())) {
         refusals_.add();
         return Transition{};
     }
     const svc::SettingEdit edit = svc::SettingEdit::assign(*value);
 
     if (svc::runs_trial(id_))
-        return access_.open_trial(id_, edit);
-    if (!access_.write(id_, edit))
+        return access_.open_trial(id_, edit, svc::IniScope::global(), at);
+    if (!access_.write(id_, edit, at))
         return Transition{};
     return Transition::pop();
 }
 
-bool StructuredValuePlan::list_busy_() {
-    TASTY_SEAT_BODY(StructuredValuePlan);
+bool StructuredValueState::list_busy_(PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
     if (!sent_)
         return false;
-    const infra::OptRef<SettingsPort> port = access_.port();
-    const std::optional<SettingsPort::Time> now = access_.now();
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
+    const std::optional<SettingsPort::Time> now = access_.now(at.view());
     if (!port || !now || port->view().stamp != sent_->stamp || *now >= sent_->until) {
         sent_.reset();
         return false;
@@ -280,37 +286,42 @@ bool StructuredValuePlan::list_busy_() {
     return true;
 }
 
-void StructuredValuePlan::list_sent_() {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    const infra::OptRef<SettingsPort> port = access_.port();
-    const std::optional<SettingsPort::Time> now = access_.now();
+void StructuredValueState::list_sent_(PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    const infra::OptRef<SettingsPort> port = at.ctx.settings;
+    const std::optional<SettingsPort::Time> now = access_.now(at.view());
 
     constexpr int kWaitWindows = 3;
     if (port && now)
         sent_ = ListSent{port->view().stamp, *now + kWaitWindows * SettingsPort::kQuiet};
 }
 
-Transition StructuredValuePlan::add_entry_() {
-    TASTY_SEAT_BODY(StructuredValuePlan);
+Transition StructuredValueState::add_entry_(PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
     const std::optional<svc::SettingValue> value = form_->compose();
-    if (!value || form_->fields().size() == RowCount{} || !editable_() || list_busy_()) {
+    if (!value || form_->fields().size() == RowCount{} || !editable_(at.view()) || list_busy_(at)) {
         refusals_.add();
         return Transition{};
     }
-    if (access_.write(id_, svc::SettingEdit::add_entry(*value)))
-        list_sent_();
+    if (access_.write(id_, svc::SettingEdit::add_entry(*value), at))
+        list_sent_(at);
     return Transition{};
 }
 
-Transition StructuredValuePlan::remove_entry_(EntryIndex at) {
-    TASTY_SEAT_BODY(StructuredValuePlan);
-    if (!editable_() || list_busy_() || !has_entry_(at)) {
+Transition StructuredValueState::remove_entry_(EntryIndex pos, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValueState);
+    if (!editable_(at.view()) || list_busy_(at) || !has_entry_(pos, at.view())) {
         refusals_.add();
         return Transition{};
     }
-    if (access_.write(id_, svc::SettingEdit::remove_entry(at)))
-        list_sent_();
+    if (access_.write(id_, svc::SettingEdit::remove_entry(pos), at))
+        list_sent_(at);
     return Transition{};
+}
+
+std::optional<Transition> StructuredValuePlan::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(StructuredValuePlan);
+    return state_.access_.answer(answer, at);
 }
 
 }

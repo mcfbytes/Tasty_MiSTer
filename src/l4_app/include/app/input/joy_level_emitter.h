@@ -23,38 +23,33 @@ class JoyLevelEmitter {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    JoyLevelEmitter(
-        const xthread::WakeFlag& edge_reset,
-        xthread::Counter& activity,
-        svc::input::InputService& svc,
-        PadEgress& pads,
-        const Autofire& autofire,
-        InputDecodeTally& tally
-    ) noexcept
+    JoyLevelEmitter(const xthread::WakeFlag& edge_reset, xthread::Counter& activity) noexcept
         : edge_reset_(edge_reset),
-          activity_(activity),
-          svc_(svc),
-          pads_(pads),
-          autofire_(autofire),
-          tally_(tally) {}
+          activity_(activity) {}
 
     JoyLevelEmitter(const JoyLevelEmitter&) = delete;
     JoyLevelEmitter& operator=(const JoyLevelEmitter&) = delete;
 
-    void publish(bool muted, svc::InputGates gates);
+    void publish(
+        bool muted,
+        svc::InputGates gates,
+        const svc::input::InputService& svc,
+        PadEgress& pads,
+        const Autofire& autofire,
+        InputDecodeTally& tally
+    );
 
-    [[nodiscard]] bool owes_publish(svc::InputGates gates) const noexcept {
-        return reset_seen_.peek(edge_reset_) || gates != wm_gates_ || pads_.binds() != binds_seen_;
+    [[nodiscard]] bool owes_publish(svc::InputGates gates, const PadEgress& pads) const noexcept {
+        return reset_seen_.peek(edge_reset_)
+            || gates != wm_gates_
+            || pads.binds() != binds_seen_
+            || pads.gate_ends() != gate_ends_seen_;
     }
 
 private:
     friend struct JoyLevelEmitterTestAccess;
     const xthread::WakeFlag& edge_reset_;
     xthread::Counter& activity_;
-    svc::input::InputService& svc_;
-    PadEgress& pads_;
-    const Autofire& autofire_;
-    InputDecodeTally& tally_;
 
     struct PlayerLevel {
         svc::JoyMask posted{};
@@ -64,12 +59,14 @@ private:
         svc::JoyMask autofire{};
 
         bool rest_owed = false;
+        bool offer_owed = false;
     };
 
     infra::IndexedArray<PlayerLevel, svc::kMaxPlayers, svc::PlayerIndex> levels_{};
     xthread::WakeFlag::Cursor reset_seen_{};
     svc::InputGates wm_gates_{};
     infra::Tally binds_seen_{};
+    infra::Tally gate_ends_seen_{};
 };
 
 }

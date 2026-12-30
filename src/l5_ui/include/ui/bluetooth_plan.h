@@ -3,8 +3,8 @@
 
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "infra/seat.h"
@@ -15,7 +15,9 @@
 
 namespace mister::ui {
 
-class BluetoothPlan final : public ConnectSlotPlan, public ISettingHost {
+struct HdPlanInputs;
+
+class BluetoothPlan final : public ConnectSlotPlan {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -26,27 +28,36 @@ public:
     RowCount pinned() const noexcept override;
     ConnectDemand connect_demand() const override;
 
-    bool slot_shown(SlotId slot) const override;
-    app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
-    Transition slot_confirmed(SlotId slot, RowIndex choice) override;
+    bool slot_shown(SlotId slot, const PageView& at) const override;
+    app::hd::PageDescription::Row slot_describe(SlotId slot, const PageView& at) const override;
+    Transition slot_select(SlotId slot, PageCall& at) override;
+    Transition slot_confirmed(SlotId slot, RowIndex choice, PageCall& at) override;
 
-    RowCx row_cx() const override;
-    Footnote footnote(const IRow& focused) const override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
     infra::Tally refusals() const noexcept override;
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
-    void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 
 private:
-    SettingAccess access_;
-    infra::Tally setting_refusals_{};
+    class SettingsHost final : public ISettingHost {
+        TASTY_SEAT_RESIDENT(Ui);
 
-    ISettingHost& host_{*this};
+    public:
+        Shown shown(svc::SettingId id, const PageView& at) const override;
+        void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+        Transition open(svc::SettingId id, PageCall& at) override;
+        void refuse() override;
+        void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
+
+        SettingAccess access_;
+        infra::Tally refusals_{};
+    };
+
+    infra::OptRef<IRow> setting_row_(RowIndex at) const override;
+    RowView setting_view_(const PageView& at) const override;
+    RowCx setting_cx_(PageCall& at) override;
+
+    SettingsHost host_;
     std::vector<std::unique_ptr<IRow>> settings_;
-    std::vector<std::reference_wrapper<IRow>> setting_refs_;
 
     bool name_revealed_ = false;
     bool address_revealed_ = false;

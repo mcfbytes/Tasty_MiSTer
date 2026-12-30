@@ -26,16 +26,17 @@ struct PageContext;
 
 [[nodiscard]] std::string docs_folder_of(const PageContext& ctx);
 
-[[nodiscard]] BrowserSession::Request docs_browse(std::string home, IBrowserHost& host);
+[[nodiscard]] BrowserSession::Request docs_browse(std::string home);
 
 class HelpDocsRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    HelpDocsRow(std::string_view label, PageContext& ctx);
+    HelpDocsRow(std::string_view label, const PageContext& ctx);
 
-    app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 
     [[nodiscard]] std::string_view why_greyed() const noexcept;
 
@@ -44,19 +45,14 @@ private:
         TASTY_SEAT_RESIDENT(Ui);
 
     public:
-        explicit PickHost(PageContext& ctx) noexcept : ctx_(ctx) {}
-
-        Transition on_picked(const BrowserEntry& e, std::string_view path) override;
-        Transition on_cancel() override;
-
-    private:
-        PageContext& ctx_;
+        Transition on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) override;
+        Transition on_cancel(PageCall& at) override;
     };
 
-    PageContext& ctx_;
     decltype(app::hd::PageDescription::Row::label) label_{};
     std::string home_;
-    PickHost host_;
+    PickHost host_{};
+    AskId browsing_{};
 };
 
 }

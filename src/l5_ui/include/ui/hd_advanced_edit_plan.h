@@ -31,19 +31,19 @@ public:
         return PageId::AdvancedMapEdit;
     }
 
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    void refresh(PageCall& at) override;
 
     enum class Field : std::uint8_t { Chord, Keys, Buttons, Record, Pick, Rate, Delete, kCount };
 
 protected:
-    app::hd::PageDescription::Row row_describe(RowIndex at) const override;
-    Transition row_select(RowIndex at) override;
-    Transition row_step(RowIndex at, CycleDir dir) override;
+    app::hd::PageDescription::Row row_describe(RowIndex row, const PageView& at) const override;
+    Transition row_select(RowIndex row, PageCall& at) override;
+    Transition row_step(RowIndex row, CycleDir dir, PageCall& at) override;
     std::string_view row_help(RowIndex at) const override;
 
 private:
-    void reload_();
-    [[nodiscard]] bool store_();
+    void reload_(PageCall& at);
+    [[nodiscard]] bool store_(PageCall& at);
 
     std::optional<app::input::RosterEntry> entry_{};
     std::optional<AdvancedDoc> doc_{};

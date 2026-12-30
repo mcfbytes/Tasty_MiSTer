@@ -2,7 +2,6 @@
 #include "cores/minimig/akiko_drive.h"
 
 #include <algorithm>
-#include <functional>
 #include <utility>
 #include <vector>
 
@@ -22,6 +21,7 @@ namespace {
 
 using proto::Lba;
 using svc::disc::kRedBookPregap;
+using Presence = svc::StorageProbe::Presence;
 
 constexpr infra::ByteOffset kInfoFirmwareAt{2};
 constexpr infra::ByteOffset kMultiModeAt{7};
@@ -55,6 +55,28 @@ std::optional<std::vector<std::byte>> read_exact(
     if (!got || got->size() != bytes)
         return std::nullopt;
     return std::move(*got);
+}
+
+[[nodiscard]] Ex<bool> takes_shared(
+    const svc::Vfs& vfs,
+    std::string_view own,
+    infra::ByteCount bytes
+) {
+    const auto mine = vfs.probe().presence(own);
+    if (!mine)
+        return std::unexpected(mine.error());
+    if (*mine == Presence::Present)
+        return false;
+    const SavePath shared = cd32_shared_save_path();
+    const auto old = vfs.probe().presence(shared.view());
+    if (!old)
+        return std::unexpected(old.error());
+    if (*old == Presence::Absent)
+        return false;
+    const auto image = svc::read_bounded(vfs, shared.view(), (bytes + infra::ByteCount{1}).size());
+    if (!image)
+        return std::unexpected(image.error());
+    return infra::ByteCount{image->size()} == bytes;
 }
 
 }
@@ -123,6 +145,7 @@ void AkikoDrive::forget() noexcept {
     read_again_at_ = {};
     verify_due_.reset();
     save_load_ = SaveLoad::Settled;
+    leaving_ = false;
     pending_ = Pending::None;
     counts_resets_ = false;
     disc_path_.clear();
@@ -209,14 +232,27 @@ void AkikoDrive::on_sector_counter(akiko::SectorCounter counter) noexcept {
 
 void AkikoDrive::on_osd(bool shown) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
-
-    if (shown && !osd_was_shown_ && unsaved_ && !store_to_) {
-        if (save_load_ == SaveLoad::Settled)
-            store_to_ = save_file_();
-        else if (save_load_failed())
-            tally_.saves_blocked.add();
-    }
+    if (shown && !osd_was_shown_)
+        owe_store_();
     osd_was_shown_ = shown;
+}
+
+void AkikoDrive::leaving() noexcept {
+    TASTY_SEAT_BODY(AkikoDrive);
+    if (!active_)
+        return;
+    leaving_ = true;
+    owe_store_();
+}
+
+void AkikoDrive::owe_store_() noexcept {
+    if (!unsaved_ || store_to_)
+        return;
+
+    if (save_load_ == SaveLoad::Settled)
+        store_to_ = save_file_();
+    else if (save_load_failed())
+        tally_.saves_blocked.add();
 }
 
 void AkikoDrive::settled(std::span<const std::byte> bulk) noexcept {
@@ -303,6 +339,8 @@ void AkikoDrive::spin_up_(Instant now) noexcept {
 
 proto::DiskAct AkikoDrive::owed(BulkBytes bulk) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
+    if (leaving_)
+        return {};
     if (flush_owed_) {
         pending_ = Pending::Flush;
         return cd_bus::write_words(cd_bridge::kCddaFlush, {}, bulk);
@@ -324,6 +362,8 @@ proto::DiskAct AkikoDrive::owed(BulkBytes bulk) noexcept {
 
 proto::DiskAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
     TASTY_SEAT_BODY(AkikoDrive);
+    if (leaving_)
+        return active_ ? saves_(now, bulk) : proto::DiskAct::none();
     media_edge_(now);
     if (!active_)
         return {};
@@ -355,6 +395,8 @@ proto::DiskAct AkikoDrive::next(Instant now, BulkBytes bulk) noexcept {
 std::optional<AkikoDrive::Instant> AkikoDrive::deadline(Instant now) const noexcept {
     if (!active_)
         return std::nullopt;
+    if (leaving_)
+        return store_to_ && !read_out_ ? std::optional{read_again_at_} : std::nullopt;
     std::optional<Instant> at{};
     const auto sooner = [&at](Instant t) {
         at = at ? std::min(*at, t) : t;
@@ -383,15 +425,24 @@ proto::DiskAct AkikoDrive::saves_(Instant now, BulkBytes bulk) noexcept {
         if (store_to_)
             return read;
     }
+    if (leaving_)
+        return {};
 
     if (save_load_ == SaveLoad::Owed && mounted_()) {
         save_load_ = SaveLoad::Settled;
         if (!save_path_.empty()) {
             const SavePath shared = cd32_shared_save_path();
-            const bool migrate = !vfs_.probe().file_exists(save_path_.view())
-                && read_exact(vfs_, shared.view(), kNvramBytes).has_value();
+            const Ex<bool> migrate = takes_shared(
+                vfs_,
+                save_path_.view(),
+                infra::ByteCount{kNvramBytes}
+            );
+            if (!migrate) {
+                load_lost_();
+                return {};
+            }
             const proto::DiskAct a = load_nvram_(
-                migrate ? shared.view() : save_path_.view(),
+                *migrate ? shared.view() : save_path_.view(),
                 now,
                 bulk
             );
@@ -771,23 +822,33 @@ void AkikoDrive::cmd_bad_(const Command& c, akiko::DriveStatus err) noexcept {
     reply_(r);
 }
 
+void AkikoDrive::load_lost_() noexcept {
+    verify_due_.reset();
+    save_load_ = SaveLoad::Unproven;
+    tally_.save_load_failures.add();
+}
+
 proto::DiskAct AkikoDrive::load_nvram_(
     std::string_view path,
     Instant now,
     BulkBytes bulk
 ) noexcept {
     verify_due_.reset();
-    if (!vfs_.probe().file_exists(path))
-        return {};
-    const std::optional<std::vector<std::byte>> image = read_exact(vfs_, path, kNvramBytes);
-    if (!image) {
-
-        if (!svc::read_bounded(vfs_, path, kNvramBytes + 1)) {
-            save_load_ = SaveLoad::Unproven;
-            tally_.save_load_failures.add();
-        }
+    const auto there = vfs_.probe().presence(path);
+    if (!there) {
+        load_lost_();
         return {};
     }
+    if (*there == Presence::Absent)
+        return {};
+
+    const auto image = svc::read_bounded(vfs_, path, kNvramBytes + 1);
+    if (!image) {
+        load_lost_();
+        return {};
+    }
+    if (image->size() != kNvramBytes)
+        return {};
     save_load_ = SaveLoad::Unproven;
     (void)verify_path_.assign(path);
     verify_due_ = now + kVerifyAfter;
@@ -839,9 +900,7 @@ AkikoDrive::Answer AkikoDrive::judged_() const noexcept {
     if (!read_out_ || read_out_->resets != status_.guest_resets())
         return Answer::Cut;
 
-    const bool doubted = !read_out_->dirty
-        && std::ranges::adjacent_find(read_out_->image, std::not_equal_to{})
-            == read_out_->image.end();
+    const bool doubted = !read_out_->dirty && one_value(read_out_->image);
     const bool written = status_.akiko_nvram_dirty();
     if (!doubted)
         return written ? Answer::Cut : Answer::Whole;
@@ -867,7 +926,7 @@ proto::DiskAct AkikoDrive::store_(Instant now) noexcept {
         return dump_(Dump::Store);
     }
 
-    if (owed && answer == Answer::Doubted && counts_resets_)
+    if (owed && answer == Answer::Doubted && counts_resets_ && !leaving_)
         return {};
     const bool stored = !owed || (answer == Answer::Whole && save_(to.view(), read_out_->image));
 
@@ -880,7 +939,23 @@ proto::DiskAct AkikoDrive::store_(Instant now) noexcept {
 }
 
 bool AkikoDrive::save_(std::string_view path, std::span<const std::byte> image) noexcept {
-    if (const std::optional<std::vector<std::byte>> disk = read_exact(vfs_, path, kNvramBytes)) {
+    const auto unread = [this] {
+        tally_.save_failures.add();
+        return false;
+    };
+    const auto there = vfs_.probe().presence(path);
+    if (!there)
+        return unread();
+    std::optional<std::vector<std::byte>> disk;
+    if (*there == Presence::Present) {
+
+        auto got = svc::read_bounded(vfs_, path, kNvramBytes + 1);
+        if (!got)
+            return unread();
+        if (got->size() == kNvramBytes)
+            disk = std::move(*got);
+    }
+    if (disk) {
         if (std::ranges::equal(*disk, image))
             return true;
         const auto entries = [](std::span<const std::byte> b) {
@@ -888,7 +963,8 @@ bool AkikoDrive::save_(std::string_view path, std::span<const std::byte> image) 
                 return x != std::byte{};
             });
         };
-        if (entries(image) == 0 && entries(*disk) > 0) {
+        if ((entries(image) == 0 && entries(*disk) > 0)
+            || (one_value(image) && !one_value(*disk))) {
             tally_.save_erases_refused.add();
             return false;
         }

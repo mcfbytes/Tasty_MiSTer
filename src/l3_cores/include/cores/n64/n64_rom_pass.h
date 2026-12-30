@@ -75,6 +75,7 @@ public:
         PiecePlace at
     ) override;
     [[nodiscard]] Ex<bool> finish(LoadFacts& slab, infra::OptRef<ICoreWindow> window) override;
+    void landed() noexcept override;
 
 private:
     friend class mister::cores::n64::N64Loader;

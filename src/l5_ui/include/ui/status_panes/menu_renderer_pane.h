@@ -35,9 +35,15 @@ private:
     [[nodiscard]] bool do_shown(
         const StatusPaneParts& parts,
         RenItem item,
-        PaneUnit
+        PaneUnit,
+        const PageView& at
     ) const override;
-    [[nodiscard]] Line do_line(const StatusPaneParts& parts, RenItem item, PaneUnit) const override;
+    [[nodiscard]] Line do_line(
+        const StatusPaneParts& parts,
+        RenItem item,
+        PaneUnit,
+        const PageView& at
+    ) const override;
 };
 
 }

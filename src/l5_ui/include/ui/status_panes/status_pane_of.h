@@ -2,10 +2,7 @@
 #pragma once
 
 #include <cstddef>
-#include <deque>
-#include <functional>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -17,8 +14,6 @@
 #include "ui/connect_demand.h"
 #include "ui/footnote.h"
 #include "ui/hd_plan.h"
-#include "ui/hd_rows/hd_slot_row.h"
-#include "ui/hd_slots.h"
 #include "ui/page_id.h"
 #include "ui/row.h"
 #include "ui/slot_id.h"
@@ -33,7 +28,7 @@ namespace mister::ui {
 struct HdPlanInputs;
 
 template <class Item>
-class StatusPaneOf : public IHdPlan, private IHdSlots {
+class StatusPaneOf : public IHdPlan {
     TASTY_SEAT_RESIDENT(Ui);
 
     struct Entry {
@@ -55,9 +50,9 @@ public:
         return parts_.brief().title;
     }
 
-    std::span<const std::reference_wrapper<IRow>> rows() const final {
+    [[nodiscard]] RowCount row_count() const final {
         TASTY_SEAT_BODY(StatusPaneOf);
-        return refs_;
+        return RowCount::truncating(entries_.size());
     }
 
     [[nodiscard]] app::StatusDemand status_demand() const final {
@@ -70,18 +65,37 @@ public:
         return parts_.brief().connect;
     }
 
-    [[nodiscard]] Footnote footnote(const IRow& focused) const final {
+    [[nodiscard]] bool row_shown(RowIndex i, const PageView& at) const final {
         TASTY_SEAT_BODY(StatusPaneOf);
-        for (const HdSlotRow& row : slots_) {
-            const IRow& as_row = row;
-            if (&as_row != &focused)
-                continue;
-            const infra::OptRef<const Entry> entry = entry_at_(row.slot());
-            if (!entry)
-                break;
-            return parts_.footnote(do_line(parts_, entry->item, entry->unit), row.slot().row());
-        }
-        return Footnote{};
+        const infra::OptRef<const Entry> entry = entry_at_(SlotId::at(i));
+        return entry && do_shown(parts_, entry->item, entry->unit, at);
+    }
+
+    [[nodiscard]] app::hd::PageDescription::Row row_describe(
+        RowIndex i,
+        const PageView& at
+    ) const final {
+        TASTY_SEAT_BODY(StatusPaneOf);
+        const infra::OptRef<const Entry> entry = entry_at_(SlotId::at(i));
+        if (!entry)
+            return app::hd::PageDescription::Row{};
+        return parts_.describe(do_line(parts_, entry->item, entry->unit, at), i, at);
+    }
+
+    Transition row_select(RowIndex i, PageCall& at) final {
+        TASTY_SEAT_BODY(StatusPaneOf);
+        const infra::OptRef<const Entry> entry = entry_at_(SlotId::at(i));
+        if (entry)
+            parts_.toggle_reveal(do_line(parts_, entry->item, entry->unit, at.view()), i, at);
+        return Transition{};
+    }
+
+    [[nodiscard]] Footnote row_footnote(RowIndex i, const PageView& at) const final {
+        TASTY_SEAT_BODY(StatusPaneOf);
+        const infra::OptRef<const Entry> entry = entry_at_(SlotId::at(i));
+        if (!entry)
+            return Footnote{};
+        return parts_.footnote(do_line(parts_, entry->item, entry->unit, at), i, at);
     }
 
 protected:
@@ -105,45 +119,21 @@ protected:
           entries_(std::move(layout).take()),
           all_(SlotRange::table(RowCount::truncating(entries_.size()))) {
         TASTY_SEAT_BODY(StatusPaneOf);
-        for (const RowIndex at : ui::rows(RowCount::truncating(entries_.size())))
-            slots_.emplace_back(static_cast<IHdSlots&>(*this), SlotId::at(at));
-        for (HdSlotRow& row : slots_)
-            refs_.emplace_back(row);
     }
 
 private:
-    [[nodiscard]] bool slot_shown(SlotId slot) const final {
-        TASTY_SEAT_BODY(StatusPaneOf);
-        const infra::OptRef<const Entry> entry = entry_at_(slot);
-        return entry && do_shown(parts_, entry->item, entry->unit);
-    }
-
-    [[nodiscard]] app::hd::PageDescription::Row slot_describe(SlotId slot) const final {
-        TASTY_SEAT_BODY(StatusPaneOf);
-        const infra::OptRef<const Entry> entry = entry_at_(slot);
-        if (!entry)
-            return app::hd::PageDescription::Row{};
-        return parts_.describe(do_line(parts_, entry->item, entry->unit), slot.row());
-    }
-
-    Transition slot_select(SlotId slot) final {
-        TASTY_SEAT_BODY(StatusPaneOf);
-        const infra::OptRef<const Entry> entry = entry_at_(slot);
-        if (entry)
-            parts_.toggle_reveal(do_line(parts_, entry->item, entry->unit), slot.row());
-        return Transition{};
-    }
-
     [[nodiscard]] virtual bool do_shown(
         const StatusPaneParts& parts,
         Item item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const = 0;
 
     [[nodiscard]] virtual Line do_line(
         const StatusPaneParts& parts,
         Item item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const = 0;
 
     [[nodiscard]] infra::OptRef<const Entry> entry_at_(SlotId slot) const {
@@ -156,8 +146,6 @@ private:
     StatusPaneParts parts_;
     std::vector<Entry> entries_;
     SlotRange all_;
-    std::deque<HdSlotRow> slots_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
 };
 
 }

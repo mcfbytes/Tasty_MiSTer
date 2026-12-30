@@ -23,6 +23,7 @@ struct SavePlan {
 
         proto::FileSize length{};
         bool byteswap = false;
+        bool port1_pak = false;
     };
 
     SavePath stock{};

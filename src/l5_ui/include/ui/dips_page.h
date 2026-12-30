@@ -27,27 +27,27 @@ class DipsPage final : public Page {
 public:
     static constexpr PageId kId = PageId::ArcadeDip;
 
-    explicit DipsPage(const app::DipTable& table) noexcept : table_(&table) {}
+    DipsPage() = default;
 
     PageId id() const override {
         TASTY_SEAT_BODY(DipsPage);
         return kId;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView& at) const override {
         TASTY_SEAT_BODY(DipsPage);
-        return dense_mask(reset_row().before() + kOneRow);
+        return dense_mask(reset_row(at).before() + kOneRow);
     }
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall& at) override {
         TASTY_SEAT_BODY(DipsPage);
         sel_ = i;
-        track_viewport();
+        track_viewport(at);
     }
 
     RowIndex selection() const override {
@@ -61,18 +61,16 @@ public:
     }
 
 private:
-    RowIndex reset_row() const noexcept { return row_after(RowCount::of(table_->labels.count)); }
+    RowIndex reset_row(const PageView& at) const noexcept {
+        return row_after(RowCount::of(at.menu.dips.labels.count));
+    }
 
-    void save_dips();
+    void save_dips(PageCall& at);
     template <class A>
-    void push_op(const A& op);
-    void track_viewport() noexcept;
+    void push_op(const A& op, PageCall& at);
+    void track_viewport(PageCall& at) noexcept;
 
     [[nodiscard]] std::optional<Glyph> leftchar_of(RowIndex at, RowCount height) const noexcept;
-
-    const app::DipTable* table_;
-    infra::OptRef<app::UiRequestRing> asks_{};
-    infra::OptRef<app::LinkTxChannel<SeatTag::Ui>> link_tx_{};
     RowIndex sel_{};
     RowIndex first_row_{};
     infra::Tally refusals_{};

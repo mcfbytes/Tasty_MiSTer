@@ -8,6 +8,8 @@
 #include "os/clock.h"
 #include "ui/confirm_launch.h"
 #include "ui/confirm_page.h"
+#include "ui/page_context.h"
+#include "ui/page_launches.h"
 
 namespace mister::ui {
 
@@ -23,48 +25,57 @@ constexpr RowIndex kYes{1};
 
 }
 
-Transition RecentsClear::ask(List list, const Seams& seams) {
+Transition RecentsClear::ask(List list, OsdTree tree, PageCall& at) {
     TASTY_SEAT_BODY(RecentsClear);
-    if (!list.store || !seams.confirm) {
+    if (!at.ctx.recents || !at.ctx.launches.confirm) {
         refusals_.add();
         return Transition{};
     }
     list_ = std::move(list);
-    clock_ = seams.clock;
     ConfirmPage::Spec spec{};
     spec.title = list_.title;
-    if (seams.tree == OsdTree::Hd) {
+    if (tree == OsdTree::Hd) {
         spec.body = kHdBody;
         spec.choices = kHdChoices;
     } else {
         spec.body = kBody;
         spec.choices = kChoices;
     }
-    spec.host = infra::opt_ref_of(static_cast<IConfirmHost*>(this));
+    asked_ = at.ctx.launches.confirm->mint();
+    spec.ask = asked_;
     spec.initial = kNo;
-    return seams.confirm->open(PageId::Confirm, spec);
+    return at.ctx.launches.confirm->open(PageId::Confirm, spec);
 }
 
-Transition RecentsClear::on_confirm(RowIndex choice) {
+std::optional<Transition> RecentsClear::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(RecentsClear);
+    const auto confirmed = answer.answering<ConfirmAnswer>(asked_);
+    if (!confirmed)
+        return std::nullopt;
+    return deliver(*confirmed, *this, at);
+}
+
+Transition RecentsClear::on_confirm(RowIndex choice, PageCall& at) {
     TASTY_SEAT_BODY(RecentsClear);
     if (choice != kYes) {
         phase_ = Phase::Leaving;
         return Transition::pop();
     }
-    if (!list_.store || !list_.store->clear(list_.core, list_.id))
+    if (!at.ctx.recents || !at.ctx.recents->clear(list_.core, list_.id))
         refusals_.add();
-    notice_until_ = clock_ ? os::Deadline::in(*clock_, kNoticeHold) : os::Deadline::immediate();
+    notice_until_ = at.ctx.clock ? os::Deadline::in(*at.ctx.clock, kNoticeHold)
+                                 : os::Deadline::immediate();
     phase_ = Phase::Clearing;
     return Transition::pop();
 }
 
-Transition RecentsClear::on_cancel() {
+Transition RecentsClear::on_cancel(PageCall&) {
     TASTY_SEAT_BODY(RecentsClear);
     phase_ = Phase::Leaving;
     return Transition::pop();
 }
 
-bool RecentsClear::leaves_now() {
+bool RecentsClear::leaves_now(PageCall& at) {
     TASTY_SEAT_BODY(RecentsClear);
     switch (phase_) {
         case Phase::Idle:
@@ -73,7 +84,7 @@ bool RecentsClear::leaves_now() {
             phase_ = Phase::Idle;
             return false;
         case Phase::Clearing:
-            if (clock_ && !notice_until_.expired(*clock_))
+            if (at.ctx.clock && !notice_until_.expired(*at.ctx.clock))
                 return false;
             break;
         case Phase::Leaving:

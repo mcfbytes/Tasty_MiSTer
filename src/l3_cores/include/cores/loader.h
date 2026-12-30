@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "cores/core_window.h"
+#include "cores/game_mark.h"
 #include "cores/load_ask.h"
 #include "cores/load_choice.h"
 #include "cores/load_notice.h"
@@ -50,6 +51,8 @@ public:
 
     [[nodiscard]] virtual Ex<void> finish(infra::OptRef<ICoreWindow> window) = 0;
 
+    virtual void landed() noexcept {}
+
     [[nodiscard]] virtual std::span<const std::uint8_t> facts() const noexcept = 0;
 
     [[nodiscard]] virtual std::string_view facts_save() const noexcept { return {}; }
@@ -61,6 +64,8 @@ public:
     [[nodiscard]] virtual LoadNotice notice() const noexcept { return {}; }
 
     [[nodiscard]] virtual std::optional<svc::Crc32> content_key() const noexcept { return {}; }
+
+    [[nodiscard]] virtual GameMark game_mark() const noexcept { return {}; }
 
 protected:
     ILoader() = default;

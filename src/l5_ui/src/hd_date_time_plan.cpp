@@ -67,9 +67,9 @@ ConnectCell clock_cell(const PageContext& ctx) {
 
 }
 
-HdDateTimePlan::HdDateTimePlan(const HdPlanInputs& in) : ConnectSlotPlan(in, named_rows<Slot>()) {
+HdDateTimePlan::HdDateTimePlan(const HdPlanInputs& in) : ConnectSlotPlan(named_rows<Slot>()) {
     TASTY_SEAT_BODY(HdDateTimePlan);
-    if (!push_ask(ctx_.ui_requests, app::UiRequest::ReadServices{}))
+    if (!push_ask(in.at.ctx.ui_requests, app::UiRequest::ReadServices{}))
         host_refusals_.add();
 }
 
@@ -83,7 +83,7 @@ std::string_view HdDateTimePlan::title() const {
     return "Date & time";
 }
 
-void HdDateTimePlan::refresh(const SystemFacts&, const SessionFacts&) {
+void HdDateTimePlan::refresh(PageCall&) {
     TASTY_SEAT_BODY(HdDateTimePlan);
 }
 
@@ -97,12 +97,12 @@ infra::Tally HdDateTimePlan::refusals() const noexcept {
     return host_refusals_.sum(ConnectSlotPlan::refusals());
 }
 
-Footnote HdDateTimePlan::footnote(const IRow&) const {
+Footnote HdDateTimePlan::row_footnote(RowIndex, const PageView& at) const {
     TASTY_SEAT_BODY(HdDateTimePlan);
     Footnote note{};
-    if (!ctx_.status_port)
+    if (!at.ctx.status_port)
         return note;
-    const std::optional<app::Event::HostEdited> edit = ctx_.status_port->answer_to(sent_);
+    const std::optional<app::Event::HostEdited> edit = at.ctx.status_port->answer_to(sent_);
     if (!edit
         || edit->edit != app::HostEdit::Switch
         || edit->which != ServiceSwitch::DetectTimeZone) {
@@ -117,20 +117,20 @@ Footnote HdDateTimePlan::footnote(const IRow&) const {
     return note;
 }
 
-bool HdDateTimePlan::slot_shown(SlotId slot) const {
+bool HdDateTimePlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(HdDateTimePlan);
     if (slot.is(Slot::Detect))
-        return switch_value(ctx_, ServiceSwitch::DetectTimeZone).has_value();
+        return switch_value(at.ctx, ServiceSwitch::DetectTimeZone).has_value();
     return true;
 }
 
-app::hd::PageDescription::Row HdDateTimePlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row HdDateTimePlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(HdDateTimePlan);
-    const infra::OptRef<const app::HostVitals> vitals = vitals_of(ctx_);
-    const std::string_view unknown = unknown_words(ctx_);
+    const infra::OptRef<const app::HostVitals> vitals = vitals_of(at.ctx);
+    const std::string_view unknown = unknown_words(at.ctx);
     switch (slot.named<Slot>()) {
         case Slot::Clock:
-            return connect_row(RowKind::Value, "Clock", clock_cell(ctx_).view());
+            return connect_row(RowKind::Value, "Clock", clock_cell(at.ctx).view());
         case Slot::TimeSet:
             return connect_row(
                 RowKind::Value,
@@ -147,7 +147,7 @@ app::hd::PageDescription::Row HdDateTimePlan::slot_describe(SlotId slot) const {
             return row;
         }
         case Slot::Detect: {
-            const bool on = switch_value(ctx_, ServiceSwitch::DetectTimeZone) == SwitchValue::On;
+            const bool on = switch_value(at.ctx, ServiceSwitch::DetectTimeZone) == SwitchValue::On;
             app::hd::PageDescription::Row row = connect_row(
                 RowKind::Toggle,
                 "Detect time zone",
@@ -175,14 +175,14 @@ app::hd::PageDescription::Row HdDateTimePlan::slot_describe(SlotId slot) const {
     );
 }
 
-Transition HdDateTimePlan::slot_select(SlotId slot) {
+Transition HdDateTimePlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(HdDateTimePlan);
     switch (slot.named<Slot>()) {
         case Slot::Zone:
             return Transition::push(PageId::HdTimeZonePick);
         case Slot::Detect: {
             const std::optional<SwitchValue> current = switch_value(
-                ctx_,
+                at.ctx,
                 ServiceSwitch::DetectTimeZone
             );
             if (!current)
@@ -191,7 +191,7 @@ Transition HdDateTimePlan::slot_select(SlotId slot) {
                 .which = ServiceSwitch::DetectTimeZone,
                 .value = *current == SwitchValue::On ? SwitchValue::Off : SwitchValue::On
             };
-            const proto::CorrelationTag tag = push_tagged_ask(ctx_.ui_requests, request);
+            const proto::CorrelationTag tag = push_tagged_ask(at.ctx.ui_requests, request);
             if (tag) {
                 sent_ = tag;
             } else {

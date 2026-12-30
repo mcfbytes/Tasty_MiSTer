@@ -23,8 +23,7 @@ class IniListPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit IniListPage(const app::IniCell& ini) noexcept : ini_(ini) {}
-
+    IniListPage() = default;
     IniListPage(const IniListPage&) = delete;
     IniListPage& operator=(const IniListPage&) = delete;
 
@@ -33,12 +32,12 @@ public:
         return PageId::IniList;
     }
 
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
     PageFacts facts() const override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(IniListPage);
         return MenuMask{};
     }
@@ -55,10 +54,7 @@ public:
 
 private:
     bool navigate_(const UiEvent& ev);
-    void choose_();
-
-    const app::IniCell& ini_;
-    infra::OptRef<app::UiRequestRing> asks_{};
+    void choose_(PageCall& at);
     svc::IniCatalog catalog_{};
     std::array<svc::IniChoice, svc::kMaxAltInis + 1> slots_{};
     ListView<svc::IniChoice> view_{{}};

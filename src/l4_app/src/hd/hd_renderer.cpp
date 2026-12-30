@@ -138,9 +138,12 @@ void HdRenderer::serve() noexcept {
         if (opened) {
             pacer_.resync();
             driver_.restart(now);
+            picture_due_ = os::Deadline::at_point(now + kPictureHold);
         }
-        if (closed)
+        if (closed) {
             close_job_();
+            picture_due_ = os::Deadline::immediate();
+        }
         const HdLook want = hd_look_index(got.look);
 
         const bool glass = want.opacity != look_.opacity
@@ -216,7 +219,12 @@ infra::ParkTimeout HdRenderer::park_ms() const noexcept {
         return kIdlePoll;
     const os::RawMonotonicClock::time_point now = now_();
     const bool pixels = holds_ && slots_ && raster_open_;
-    infra::ParkTimeout ms = pixels && driver_.job_busy() ? kIdlePoll : pacer_.park_ms(now);
+    const bool awaits = pixels && awaits_picture_(now);
+
+    const bool paced = !(pixels && driver_.job_busy()) && !(awaits && driver_.probing());
+    infra::ParkTimeout ms = paced ? pacer_.park_ms(now) : kIdlePoll;
+    if (awaits)
+        ms = infra::park_timeout_for(picture_due_.remaining(now), ms);
     if (pixels && epoch_valid_) {
         if (const auto wait = wait_ns_(w_.clock.now()))
             ms = infra::park_timeout_for(*wait, ms);
@@ -322,6 +330,18 @@ std::optional<FlipBuffer> HdRenderer::flip_target_(HdFlipHolds::Instant now) con
     return std::nullopt;
 }
 
+bool HdRenderer::awaits_picture_(os::RawMonotonicClock::time_point now) const noexcept {
+    return !picture_due_.expired_at(now)
+        && epoch_valid_
+        && samples_()
+        && !layout_.game.is_empty()
+        && driver_.picture_pending();
+}
+
+bool HdRenderer::tick_due_(os::RawMonotonicClock::time_point now) const noexcept {
+    return pacer_.due(now) && !(driver_.probing() && awaits_picture_(now));
+}
+
 bool HdRenderer::can_progress_(os::RawMonotonicClock::time_point now) const noexcept {
     switch (driver_.job_step()) {
         case BackdropJob::Step::Scale:
@@ -331,9 +351,9 @@ bool HdRenderer::can_progress_(os::RawMonotonicClock::time_point now) const noex
         case BackdropJob::Step::Idle:
             break;
     }
-    if (pacer_.due(now))
+    if (tick_due_(now))
         return true;
-    if (!flip_wanted_())
+    if (awaits_picture_(now) || !flip_wanted_())
         return false;
     const auto at = w_.clock.now();
     const auto o = flip_target_(at);
@@ -397,19 +417,23 @@ void HdRenderer::close_job_() noexcept {
     painter_.reset_drawn();
 }
 
+std::unique_ptr<HdRaster>& HdRenderer::raster_of_(HdTemplateId tmpl) noexcept {
+    return rasters_[static_cast<std::size_t>(tmpl)];
+}
+
 std::unique_ptr<HdRaster>& HdRenderer::raster_() noexcept {
-    return rasters_[static_cast<std::size_t>(hd_layout_decl(look_.layout).tmpl)];
+    return raster_of_(hd_layout_decl(look_.layout).tmpl);
 }
 
 bool HdRenderer::retheme_(HdLook look) noexcept {
-    std::unique_ptr<HdRaster>& was = raster_();
+    const HdTemplateId was = hd_layout_decl(look_.layout).tmpl;
     set_look(look);
     close_job_();
     driver_.open(theme_);
     if (!raster_open_)
         return true;
-    if (&raster_() != &was)
-        was->close();
+    if (hd_layout_decl(look_.layout).tmpl != was)
+        raster_of_(was)->close();
     if (raster_() && raster_()->open(theme_, layout_))
         return true;
     raster_open_ = false;
@@ -558,7 +582,7 @@ void HdRenderer::place_(HdFlipHolds::Instant at, bool wrote) noexcept {
 }
 
 bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
-    if (!flip_wanted_())
+    if (!flip_wanted_() || awaits_picture_(at))
         return false;
     const auto target = flip_target_(at);
     if (!target || !holds_->owned(*target, at))
@@ -588,6 +612,7 @@ bool HdRenderer::flip_(HdFlipHolds::Instant at) noexcept {
     };
     if (!holds_->lend(o, at, slot))
         return false;
+    picture_due_ = os::Deadline::immediate();
     seq_ = next;
     st_.state = HdOsdStatus::State::Showing;
     const os::RawMonotonicClock::time_point sent = now_();
@@ -611,7 +636,7 @@ bool HdRenderer::slice_(os::RawMonotonicClock::time_point now) noexcept {
         case HdBackdropDriver::Bands::Idle:
             break;
     }
-    if (!pacer_.due(now))
+    if (!tick_due_(now))
         return false;
     pacer_.advance(now);
     ++ticks_;

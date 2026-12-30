@@ -51,6 +51,8 @@ public:
 
     void configure(IdeDriveSelect drive, std::string_view path) noexcept;
 
+    void set_trays(DrivePair<bool> removable) noexcept;
+
     [[nodiscard]] std::optional<IdeRequest> asks(
         const proto::user_io::PollFrame& block
     ) const noexcept;
@@ -93,6 +95,7 @@ private:
         infra::PathText mounted{};
         bool armed = false;
         Tray tray{};
+        bool removable = false;
         bool allow = false;
     };
 
@@ -103,6 +106,11 @@ private:
     void mount_(IdeDriveSelect drive, MountWhen when) noexcept;
     void mount_disk_(IdeDriveSelect drive) noexcept;
     void mount_disc_(IdeDriveSelect drive, MountWhen when) noexcept;
+
+    [[nodiscard]] bool insert_disk_(IdeDriveSelect drive) noexcept;
+
+    [[nodiscard]] bool insert_disc_(IdeDriveSelect drive) noexcept;
+    void mount_disc_or_disk_(IdeDriveSelect drive, MountWhen when) noexcept;
 
     void hot_mount_(IdeDriveSelect drive) noexcept;
     void apply_armed_() noexcept;

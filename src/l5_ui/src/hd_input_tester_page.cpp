@@ -50,9 +50,10 @@ bool same(const CaptureFrame& a, const CaptureFrame& b) noexcept {
 
 HdInputTesterPage::HdInputTesterPage(Spec spec) : spec_(std::move(spec)) {}
 
-HdInputTesterPage::~HdInputTesterPage() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+void HdInputTesterPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(HdInputTesterPage);
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
 }
 
 PageId HdInputTesterPage::id() const {
@@ -60,47 +61,48 @@ PageId HdInputTesterPage::id() const {
     return PageId::HdInputTester;
 }
 
-void HdInputTesterPage::on_enter(PageContext&) {
+void HdInputTesterPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(HdInputTesterPage);
-    if (!spec_.port) {
+    if (!at.ctx.controllers) {
         refusals_.add();
         return;
     }
-    token_ = spec_.port->stream(spec_.device);
+    token_ = at.ctx.controllers->stream(spec_.device);
     if (!token_)
         refusals_.add();
 }
 
-const CaptureFrame* HdInputTesterPage::live_frame_() const noexcept {
-    if (!spec_.port || !token_)
+const CaptureFrame* HdInputTesterPage::live_frame_(const PageView& at) const noexcept {
+    if (!at.ctx.controllers || !token_)
         return nullptr;
-    const std::optional<CaptureFrame>& f = spec_.port->frame();
+    const std::optional<CaptureFrame>& f = at.ctx.controllers->frame();
     if (!f || f->token != *token_)
         return nullptr;
     return &*f;
 }
 
-Transition HdInputTesterPage::leave_() {
-    if (token_ && spec_.port)
-        spec_.port->disarm();
+Transition HdInputTesterPage::leave_(PageCall& at) {
+    if (token_ && at.ctx.controllers)
+        at.ctx.controllers->disarm();
     token_.reset();
     done_ = true;
     return Transition::pop();
 }
 
-Transition HdInputTesterPage::on_tick(PageContext& ctx) {
+Transition HdInputTesterPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdInputTesterPage);
     if (done_)
         return Transition::pop();
-    const app::input::DeviceRoster* roster = spec_.port ? spec_.port->roster() : nullptr;
+    const app::input::DeviceRoster* roster = at.ctx.controllers ? at.ctx.controllers->roster()
+                                                                : nullptr;
     if (roster != nullptr) {
         if (const auto entry = roster->find(spec_.device))
-            device_ = device_name_shown(ctx, *entry);
+            device_ = device_name_shown(at.ctx, *entry);
     }
-    if (!ctx.clock)
+    if (!at.ctx.clock)
         return Transition{};
-    const os::RawMonotonicClock::time_point now = ctx.clock->now();
-    const CaptureFrame* frame = live_frame_();
+    const os::RawMonotonicClock::time_point now = at.ctx.clock->now();
+    const CaptureFrame* frame = live_frame_(at.view());
     if (!last_move_)
         last_move_ = now;
     if (frame != nullptr && (!seen_ || !same(*seen_, *frame))) {
@@ -108,7 +110,7 @@ Transition HdInputTesterPage::on_tick(PageContext& ctx) {
         last_move_ = now;
     }
     if (now - *last_move_ >= kIdle)
-        return leave_();
+        return leave_(at);
     if (frame == nullptr)
         return Transition{};
     const bool menu = frame->holds(kModeButton)
@@ -120,14 +122,14 @@ Transition HdInputTesterPage::on_tick(PageContext& ctx) {
     if (!menu_down_)
         menu_down_ = now;
     if (now - *menu_down_ >= kLeaveHold)
-        return leave_();
+        return leave_(at);
     return Transition{};
 }
 
-Transition HdInputTesterPage::handle(const UiEvent& ev) {
+Transition HdInputTesterPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(HdInputTesterPage);
     if (ev.buttons.intersects({UiEvent::Menu | UiEvent::Back}))
-        return leave_();
+        return leave_(at);
     return Transition{};
 }
 
@@ -181,8 +183,8 @@ app::hd::CanvasModel HdInputTesterPage::canvas_of(const CaptureFrame& frame, Axi
     return c;
 }
 
-app::hd::CanvasModel HdInputTesterPage::canvas() const {
-    const CaptureFrame* frame = live_frame_();
+app::hd::CanvasModel HdInputTesterPage::canvas(const PageView& at) const {
+    const CaptureFrame* frame = live_frame_(at);
     app::hd::CanvasModel c{};
     if (frame != nullptr) {
         c = canvas_of(*frame, ring_of(spec_.deadzone));
@@ -194,26 +196,26 @@ app::hd::CanvasModel HdInputTesterPage::canvas() const {
     return c;
 }
 
-bool HdInputTesterPage::describe(app::hd::PageDescription& out) const {
+bool HdInputTesterPage::describe(app::hd::PageDescription& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdInputTesterPage);
     app::hd::PageDescription desc{};
     (void)desc.title.assign("Test controller");
     desc.shape = app::hd::PageDescription::Shape::Canvas;
     desc.confirm = out.confirm;
-    desc.canvas = canvas();
+    desc.canvas = canvas(at);
     (void)desc.footer.assign(kFooter);
     (void)desc.help.assign("Press buttons and move the sticks; the ring is the dead zone.");
     out = desc;
     return true;
 }
 
-bool HdInputTesterPage::walk(PageWalk& out) const {
+bool HdInputTesterPage::walk(PageWalk& out, const PageView& at) const {
     TASTY_SEAT_BODY(HdInputTesterPage);
     (void)out.page.title.assign("Test controller");
     out.title_arrow = OsdRenderer::kArrowNone;
-    const app::hd::CanvasModel c = canvas();
+    const app::hd::CanvasModel c = canvas(at);
     std::string held;
-    if (const CaptureFrame* frame = live_frame_()) {
+    if (const CaptureFrame* frame = live_frame_(at)) {
         for (const svc::EvdevCode h : frame->held) {
             if (h.is_unset())
                 break;

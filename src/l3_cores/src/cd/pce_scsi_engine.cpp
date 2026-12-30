@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/cd/pce_scsi_engine.h"
 
-#include "hal/disk_lamp.h"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -243,8 +241,8 @@ Ex<void> PceScsiEngine::read_send_(CdDialectPorts& p) {
         return {};
     }
     m.can_read_next = false;
-    if (p.lamp)
-        p.lamp->note();
+    if (p.activity)
+        p.activity->request();
 
     const svc::disc::Track& tk = toc.tracks[m.track];
     if (tk.type != TrackType::Cdda) {
@@ -395,8 +393,8 @@ Ex<void> PceScsiEngine::update_(CdDialectPorts& p) {
         }
         if (!skip) {
             m.track = track_by_lba_(m.lba, p.disc.geom);
-            if (p.lamp)
-                p.lamp->note();
+            if (p.activity)
+                p.activity->request();
 
             if (auto r = deliver_cdda_pass_(p); !r)
                 return r;

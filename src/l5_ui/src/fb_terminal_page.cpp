@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/fb_terminal_page.h"
 
+#include <linux/input-event-codes.h>
+
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -11,6 +13,7 @@
 #include "app/fb_terminal_host.h"
 #include "app/hd/page_description.h"
 #include "app/terminal_script.h"
+#include "svc/types.h"
 #include "ui/draw_classic.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_context.h"
@@ -58,21 +61,20 @@ std::optional<app::CrtConsole> crt_console_of(const infra::OptRef<FbTerminalHost
 FbTerminalPage::FbTerminalPage(ScriptRequest script, infra::OptRef<FbTerminalHost> host) noexcept
     : ring_script_(static_cast<ScriptRequest&&>(script)),
       wrapper_(TerminalScript::for_user_script(ring_script_->argv0(), crt_console_of(host))),
-      on_analog_(crt_console_of(host).has_value()),
-      host_(host) {}
+      on_analog_(crt_console_of(host).has_value()) {}
 
 FbTerminalPage::FbTerminalPage(
     const DocumentRequest& document,
     infra::OptRef<FbTerminalHost> host
 ) noexcept
     : wrapper_(TerminalScript::for_document(document.path(), crt_console_of(host))),
-      on_analog_(crt_console_of(host).has_value()),
-      host_(host) {}
+      on_analog_(crt_console_of(host).has_value()) {}
 
-FbTerminalPage::~FbTerminalPage() {
+void FbTerminalPage::on_exit(PageCall& at) noexcept {
+    TASTY_SEAT_BODY(FbTerminalPage);
 
-    if (host_ && current_seat() == SeatTag::Ui)
-        host_->detach();
+    if (at.ctx.terminal)
+        at.ctx.terminal->detach();
 }
 
 PageId FbTerminalPage::id() const {
@@ -80,20 +82,20 @@ PageId FbTerminalPage::id() const {
     return PageId::FbTerminal;
 }
 
-void FbTerminalPage::on_enter(PageContext&) {
+void FbTerminalPage::on_enter(PageCall& at) {
     TASTY_SEAT_BODY(FbTerminalPage);
-    if (!host_) {
+    if (!at.ctx.terminal) {
         phase_ = TerminalPhase::Failed;
         refusals_.add();
         return;
     }
-    const Ex<void> launched = host_->launch(wrapper_);
+    const Ex<void> launched = at.ctx.terminal->launch(wrapper_);
     if (!launched)
         refusals_.add();
-    phase_ = launched ? host_->phase() : TerminalPhase::Failed;
+    phase_ = launched ? at.ctx.terminal->phase() : TerminalPhase::Failed;
 }
 
-bool FbTerminalPage::walk(PageWalk& out) const {
+bool FbTerminalPage::walk(PageWalk& out, const PageView&) const {
     TASTY_SEAT_BODY(FbTerminalPage);
     (void)out.page.title.assign(kNagTitle);
     out.title_arrow = OsdRenderer::kArrowNone;
@@ -109,21 +111,27 @@ bool FbTerminalPage::walk(PageWalk& out) const {
     return true;
 }
 
-bool FbTerminalPage::describe(app::hd::PageDescription&) const {
+bool FbTerminalPage::describe(app::hd::PageDescription&, const PageView&) const {
     TASTY_SEAT_BODY(FbTerminalPage);
     return false;
 }
 
-Transition FbTerminalPage::handle(const UiEvent& ev) {
+Transition FbTerminalPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(FbTerminalPage);
-    if (phase_ != TerminalPhase::Ended || !ev.raw.is_release())
+    if (phase_ != TerminalPhase::Ended)
         return Transition{};
-    return finish_();
+    if (!ev.raw.is_release()) {
+        pressed_since_end_ = pressed_since_end_ || !ev.held_on();
+        return Transition{};
+    }
+
+    const bool menu_key = svc::EvdevCode::of(ev.raw) == svc::EvdevCode{KEY_F12};
+    return pressed_since_end_ || menu_key ? finish_(at) : Transition{};
 }
 
-Transition FbTerminalPage::finish_() {
-    if (host_)
-        host_->finish();
+Transition FbTerminalPage::finish_(PageCall& at) {
+    if (at.ctx.terminal)
+        at.ctx.terminal->finish();
     return ring_script_ ? Transition::pop() : Transition::leave();
 }
 
@@ -138,21 +146,21 @@ Transition FbTerminalPage::fall_back_(PageContext& ctx) {
     return ctx.launches.script->open(PageId::ScriptRun, *ring_script_, true);
 }
 
-Transition FbTerminalPage::on_tick(PageContext& ctx) {
+Transition FbTerminalPage::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(FbTerminalPage);
     if (phase_ == TerminalPhase::Failed)
-        return fall_back_(ctx);
-    if (!host_) {
+        return fall_back_(at.ctx);
+    if (!at.ctx.terminal) {
         phase_ = TerminalPhase::Failed;
-        return fall_back_(ctx);
+        return fall_back_(at.ctx);
     }
     const TerminalPhase was = phase_;
-    phase_ = host_->phase();
+    phase_ = at.ctx.terminal->phase();
     if (phase_ == TerminalPhase::Failed)
-        return fall_back_(ctx);
+        return fall_back_(at.ctx);
 
-    if (phase_ == TerminalPhase::Ended && !ring_script_ && host_->exited_clean())
-        return finish_();
+    if (phase_ == TerminalPhase::Ended && !ring_script_ && at.ctx.terminal->exited_clean())
+        return finish_(at);
     if (phase_ == TerminalPhase::Detached)
         return Transition::pop();
 
@@ -161,7 +169,7 @@ Transition FbTerminalPage::on_tick(PageContext& ctx) {
     return Transition{};
 }
 
-MenuMask FbTerminalPage::mask() const {
+MenuMask FbTerminalPage::mask(const PageView&) const {
     TASTY_SEAT_BODY(FbTerminalPage);
     return MenuMask{};
 }

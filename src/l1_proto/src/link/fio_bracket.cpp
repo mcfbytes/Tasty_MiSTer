@@ -62,14 +62,17 @@ Ex<FioBracket> FioBracket::begin(
         if (auto r = link.transfer(word(FioOp::FileTx)); !r)
             return std::unexpected(r.error());
 
-        const bool guarded = mode == kModeDownload && params.aux.empty();
+        const bool guarded = mode == kModeDownload;
 
         const auto put = [&](hal::LinkWord w) -> Ex<void> {
             if (bracket)
                 return beat(link, w).transform([](hal::LinkWord) noexcept {});
-            auto r = guarded ? link.transfer_or_post(w) : beat(link, w).transform(taken);
+            const auto r = guarded ? link.transfer_or_post(w) : beat(link, w).transform(taken);
             if (!r)
                 return std::unexpected(r.error());
+
+            if (!*r && !params.aux.empty())
+                return std::unexpected(w.refusal(Errc::spi_timeout, ERR_SITE()));
             bracket.emplace(FioBracket{index});
             return {};
         };
@@ -96,11 +99,17 @@ Ex<FioBracket> FioBracket::window(
         if (auto r = link.transfer(word(FioOp::FileTx)); !r)
             return std::unexpected(r.error());
 
+        const bool guarded = mode == kModeDownload;
         const auto put = [&](hal::LinkWord w) -> Ex<void> {
-            if (auto t = link.transfer(w); !t)
-                return std::unexpected(t.error());
-            if (!bracket)
-                bracket.emplace(FioBracket{index});
+            if (bracket)
+                return beat(link, w).transform([](hal::LinkWord) noexcept {});
+            const auto r = guarded ? link.transfer_or_post(w) : beat(link, w).transform(taken);
+            if (!r)
+                return std::unexpected(r.error());
+
+            if (!*r)
+                return std::unexpected(w.refusal(Errc::spi_timeout, ERR_SITE()));
+            bracket.emplace(FioBracket{index});
             return {};
         };
         if (auto r = FioBracketWords::for_window_words(mode, address, put); !r) {
@@ -137,6 +146,10 @@ Ex<bool> FioBracket::end_or_post(hal::ISpiTransport& link) {
     if (!open_)
         return true;
     open_ = false;
+    return close_late(link);
+}
+
+Ex<bool> FioBracket::close_late(hal::ISpiTransport& link) {
     hal::Selected cs(link, hal::ChipSelect::Fpga);
     if (auto r = link.transfer(word(FioOp::FileTx)); !r)
         return std::unexpected(r.error());

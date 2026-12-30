@@ -47,12 +47,12 @@ std::string_view first_label(Ask ask) {
 }
 
 BtPairPlan::BtPairPlan(const HdPlanInputs& in)
-    : ConnectSlotPlan(in, kShowAll.total()),
+    : ConnectSlotPlan(kShowAll.total()),
       start_(in.arg.pair_start().value_or(PairStart::Pick)) {
     TASTY_SEAT_BODY(BtPairPlan);
 
-    if (in.ctx.bt_reset_before_pair)
-        (void)send(infra::make<Request>(Request::BtResetAdapter{}));
+    if (in.at.ctx.bt_reset_before_pair)
+        (void)send(infra::make<Request>(Request::BtResetAdapter{}), in.at);
 }
 
 PageId BtPairPlan::id() const {
@@ -78,16 +78,14 @@ ConnectDemand BtPairPlan::connect_demand() const {
     );
 }
 
-void BtPairPlan::on_focus_moved() {
+void BtPairPlan::on_focus_moved(PageCall&) {
     TASTY_SEAT_BODY(BtPairPlan);
     start_ = PairStart::Pick;
 }
 
-void BtPairPlan::refresh(const SystemFacts& facts, const SessionFacts& session) {
+void BtPairPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(BtPairPlan);
-    (void)facts;
-    (void)session;
-    const std::optional<BtPromptRows> prompt = prompt_();
+    const std::optional<BtPromptRows> prompt = prompt_(at.view());
     shown_gen_ = prompt ? std::optional<svc::connect::PromptGen>{prompt->gen} : std::nullopt;
 }
 
@@ -96,15 +94,15 @@ bool BtPairPlan::holds_pairing() const {
     return true;
 }
 
-std::optional<BtPromptRows> BtPairPlan::prompt_() const {
-    if (!views().prompt || !views().prompt->prompt)
+std::optional<BtPromptRows> BtPairPlan::prompt_(const PageView& at) const {
+    if (!views(at).prompt || !views(at).prompt->prompt)
         return std::nullopt;
-    return BtPromptRows::of(*views().prompt->prompt);
+    return BtPromptRows::of(*views(at).prompt->prompt);
 }
 
-bool BtPairPlan::slot_shown(SlotId slot) const {
+bool BtPairPlan::slot_shown(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BtPairPlan);
-    const std::optional<BtPromptRows> prompt = prompt_();
+    const std::optional<BtPromptRows> prompt = prompt_(at);
     if (slot.is(Slot::Headline))
         return true;
     if (slot.is(Slot::First))
@@ -117,18 +115,18 @@ bool BtPairPlan::slot_shown(SlotId slot) const {
         return false;
     if (slot == kShowAll.first())
         return true;
-    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), kDevices, slot);
+    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(at), kDevices, slot);
     return row.has_value() && (show_all_ || os::connect::bt_kind_is_input(row->kind));
 }
 
-app::hd::PageDescription::Row BtPairPlan::slot_describe(SlotId slot) const {
+app::hd::PageDescription::Row BtPairPlan::slot_describe(SlotId slot, const PageView& at) const {
     TASTY_SEAT_BODY(BtPairPlan);
-    const std::optional<BtPromptRows> prompt = prompt_();
+    const std::optional<BtPromptRows> prompt = prompt_(at);
     switch (slot.named<Slot>()) {
         case Slot::Headline:
             if (prompt)
                 return connect_row(RowKind::Value, prompt->headline, prompt->value);
-            return connect_row(RowKind::Value, "Bluetooth", bt_cell(views().bt).view());
+            return connect_row(RowKind::Value, "Bluetooth", bt_cell(views(at).bt).view());
         case Slot::First:
             return connect_row(
                 RowKind::Action,
@@ -146,27 +144,27 @@ app::hd::PageDescription::Row BtPairPlan::slot_describe(SlotId slot) const {
     }
     if (slot == kShowAll.first())
         return connect_row(RowKind::Value, "Show all devices", show_all_ ? "On" : "Off");
-    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(), kDevices, slot);
+    infra::OptRef<const svc::connect::BtDeviceViewRow> row = device_at(views(at), kDevices, slot);
     if (!row)
         return connect_row(RowKind::Action, {});
     const std::string_view mark = row->connected ? "connected" : (row->paired ? "paired" : "");
-    return connect_row(RowKind::Value, bt_row_name(*row, privacy_mask_of(ctx_)), mark);
+    return connect_row(RowKind::Value, bt_row_name(*row, privacy_mask_of(at.ctx)), mark);
 }
 
-bool BtPairPlan::answer_(svc::connect::PromptAnswer answer) {
-    const std::optional<BtPromptRows> prompt = prompt_();
+bool BtPairPlan::answer_(svc::connect::PromptAnswer answer, PageCall& at) {
+    const std::optional<BtPromptRows> prompt = prompt_(at.view());
 
     if (!prompt || !shown_gen_ || prompt->gen != *shown_gen_)
         return false;
     Request::BtAnswer reply{};
     reply.gen = *shown_gen_;
     reply.answer = answer;
-    return send(infra::make<Request>(reply));
+    return send(infra::make<Request>(reply), at);
 }
 
-Transition BtPairPlan::slot_select(SlotId slot) {
+Transition BtPairPlan::slot_select(SlotId slot, PageCall& at) {
     TASTY_SEAT_BODY(BtPairPlan);
-    const std::optional<BtPromptRows> prompt = prompt_();
+    const std::optional<BtPromptRows> prompt = prompt_(at.view());
     switch (slot.named<Slot>()) {
         case Slot::Headline:
             return Transition{};
@@ -176,19 +174,19 @@ Transition BtPairPlan::slot_select(SlotId slot) {
 
             if (prompt->ask == Ask::EnterPasskey) {
                 entry_gen_ = shown_gen_;
-                return request_text(slot, TextEntryKind::Passkey, "Passkey", false);
+                return request_text(slot, TextEntryKind::Passkey, "Passkey", false, at);
             }
             if (prompt->ask == Ask::EnterPin) {
                 entry_gen_ = shown_gen_;
-                return request_text(slot, TextEntryKind::Pin, "PIN", false);
+                return request_text(slot, TextEntryKind::Pin, "PIN", false, at);
             }
-            (void)answer_(svc::connect::PromptAnswer::Accept);
+            (void)answer_(svc::connect::PromptAnswer::Accept, at);
             return Transition{};
         case Slot::Second:
-            (void)answer_(svc::connect::PromptAnswer::Reject);
+            (void)answer_(svc::connect::PromptAnswer::Reject, at);
             return Transition{};
         case Slot::Cancel:
-            (void)answer_(svc::connect::PromptAnswer::Cancel);
+            (void)answer_(svc::connect::PromptAnswer::Cancel, at);
             return Transition{};
         case Slot::Count:
             break;
@@ -198,17 +196,17 @@ Transition BtPairPlan::slot_select(SlotId slot) {
         return Transition{};
     }
     if (infra::OptRef<const svc::connect::BtDeviceViewRow>
-            row = device_at(views(), kDevices, slot)) {
+            row = device_at(views(at.view()), kDevices, slot)) {
         start_ = PairStart::Pick;
-        (void)send(infra::make<Request>(Request::BtPair{row->addr}));
+        (void)send(infra::make<Request>(Request::BtPair{row->addr}), at);
     }
     return Transition{};
 }
 
-Transition BtPairPlan::slot_entered(SlotId slot, const TextEntryResult& result) {
+Transition BtPairPlan::slot_entered(SlotId slot, const TextEntryResult& result, PageCall& at) {
     TASTY_SEAT_BODY(BtPairPlan);
     (void)slot;
-    const std::optional<BtPromptRows> prompt = prompt_();
+    const std::optional<BtPromptRows> prompt = prompt_(at.view());
     const std::optional<svc::connect::PromptGen> opened = std::exchange(entry_gen_, std::nullopt);
     if (!prompt || !opened || prompt->gen != *opened)
         return Transition::pop();
@@ -220,7 +218,7 @@ Transition BtPairPlan::slot_entered(SlotId slot, const TextEntryResult& result) 
     if (const auto pin = infra::as<TextEntryResult::Pin>(result))
         reply.pin = pin->value;
 
-    return send(infra::make<Request>(reply)) ? Transition::pop() : Transition{};
+    return send(infra::make<Request>(reply), at) ? Transition::pop() : Transition{};
 }
 
 }

@@ -10,23 +10,21 @@
 
 namespace mister::app {
 
+namespace {
+using Engine = proto::link::SaveStateEngine;
+using EngineToast = infra::OptRef<Engine::ISaveToast>;
+}
+
 SaveStateAttach::SaveStateAttach(const Wiring& w) noexcept
     : asks_(w.asks),
       facts_cell_(w.facts),
-      copy_(w.copy),
+      notice_(w.copy, w.toast),
       aperture_(w.aperture),
-      toast_(w.toast),
       files_(w.vfs),
       io_map_(w.map),
       ui_map_(w.ui_map),
       chan_(w.io_wake, xthread::Polled{}),
-      ui_(w.aperture,
-          proto::link::SaveStateEngine::Environment{
-              files_,
-              w.clock,
-              ui_map_,
-              infra::OptRef<proto::link::SaveStateEngine::ISaveToast>{*this}
-          }) {}
+      ui_(w.aperture, w.clock) {}
 
 Ex<std::size_t> SaveStateAttach::Files::read_at(
     std::string_view path,
@@ -77,7 +75,7 @@ void SaveStateAttach::tick() noexcept {
 }
 
 void SaveStateAttach::take_ask_(const Ask& ask) noexcept {
-    copy_.invalidate();
+    notice_.invalidate();
     ui_.held = ask.act;
     ui_.facts.live = false;
     const proto::SaveTarget target{
@@ -121,8 +119,9 @@ void SaveStateAttach::reap_() noexcept {
         ui_.facts.prime_aborts.add();
 
     if (attached) {
-        attached = (ui_.engine.mapped() ? ui_.engine.rebind(done->decl)
-                                        : ui_.engine.attach(done->decl))
+        const Engine::Environment env{files_, ui_map_, EngineToast{notice_}};
+        attached = (ui_.engine.mapped() ? ui_.engine.rebind(done->decl, env)
+                                        : ui_.engine.attach(done->decl, env))
                        .has_value();
     }
     if (!attached)
@@ -141,21 +140,8 @@ void SaveStateAttach::answer_(bool attached) noexcept {
 }
 
 void SaveStateAttach::scan_() noexcept {
-    struct LowerOnExit {
-        SaveStateAttach& self;
-
-        ~LowerOnExit() {
-            if (!self.ui_.raised)
-                return;
-            self.ui_.raised = false;
-            self.copy_.publish(cores::SaveCopyLevel{});
-        }
-    };
-
-    {
-        const LowerOnExit lower{*this};
-        (void)ui_.engine.poll();
-    }
+    (void)ui_.engine.poll(Engine::Environment{files_, ui_map_, EngineToast{notice_}});
+    notice_.settle();
     if (ui_.engine.saves_written() == ui_.facts.saves_written
         && ui_.engine.write_failures() == ui_.facts.write_failures)
         return;
@@ -164,9 +150,9 @@ void SaveStateAttach::scan_() noexcept {
     facts_cell_.publish(ui_.facts);
 }
 
-void SaveStateAttach::on_save(proto::StateSlot) {
-    seat_assert<SeatTag::Ui>(ERR_SITE(), "SaveStateAttach::on_save off T-UI");
-    ui_.raised = true;
+void SaveStateAttach::CopyNotice::on_save(proto::StateSlot) {
+    TASTY_SEAT_BODY(CopyNotice);
+    raised_ = true;
     copy_.publish(cores::SaveCopyLevel{.writing = true});
     if (!toast_)
         return;
@@ -178,17 +164,30 @@ void SaveStateAttach::on_save(proto::StateSlot) {
     );
 }
 
+void SaveStateAttach::CopyNotice::settle() noexcept {
+    TASTY_SEAT_BODY(CopyNotice);
+    if (!raised_)
+        return;
+    raised_ = false;
+    copy_.publish(cores::SaveCopyLevel{});
+}
+
+void SaveStateAttach::CopyNotice::invalidate() noexcept {
+    TASTY_SEAT_BODY(CopyNotice);
+    copy_.invalidate();
+    raised_ = false;
+}
+
 void SaveStateAttach::on_ui_pause() noexcept {
     seat_assert<SeatTag::Ui>(ERR_SITE(), "SaveStateAttach::on_ui_pause off T-UI");
-    copy_.invalidate();
-    ui_.raised = false;
+    notice_.invalidate();
     if (ui_.out) {
         ui_.abort_level = ui_.abort_level.next();
         abort_.publish(ui_.abort_level);
     }
 
     ui_.engine.disarm();
-    (void)ui_.engine.detach();
+    (void)ui_.engine.detach(Engine::Environment{files_, ui_map_, EngineToast{notice_}});
 
     infra::Tally dropped{};
     while (const auto ask = asks_.pop()) {

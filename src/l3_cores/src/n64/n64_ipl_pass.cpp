@@ -88,16 +88,15 @@ void IplPass::normalize_(
         rule->normalize(data);
 }
 
-void IplPass::remember_boot_(std::string_view path) noexcept {
-    if (!path.empty())
-        (void)memo_.last_boot.assign(path);
-}
-
 Ex<bool> IplPass::finish(LoadFacts&, infra::OptRef<ICoreWindow>) {
     TASTY_SEAT_BODY(IplPass);
-    if (ipl_boot_)
-        remember_boot_(ipl_path_.view());
     return true;
+}
+
+void IplPass::landed() noexcept {
+    TASTY_SEAT_BODY(IplPass);
+    if (ipl_boot_ && !ipl_path_.empty())
+        (void)memo_.last_boot.assign(ipl_path_.view());
 }
 
 }

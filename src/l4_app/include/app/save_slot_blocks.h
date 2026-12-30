@@ -7,7 +7,6 @@
 #include <span>
 
 #include "infra/indexed_array.h"
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/block_geometry.h"
@@ -26,15 +25,12 @@ public:
 
     enum class Write : std::uint8_t { Wrote, Created, Discarded, Failed, NoFile };
 
-    explicit SaveSlotBlocks(infra::OptRef<const svc::ISaveFilesOnIo> saves) noexcept
-        : saves_(saves) {}
-
+    SaveSlotBlocks() = default;
     SaveSlotBlocks(const SaveSlotBlocks&) = delete;
     SaveSlotBlocks& operator=(const SaveSlotBlocks&) = delete;
 
-    [[nodiscard]] bool serves() const noexcept { return saves_.has_value(); }
-
     [[nodiscard]] Read read_block(
+        const svc::ISaveFilesOnIo& saves,
         proto::SlotIndex slot,
         proto::BlockSize bytes,
         proto::Lba lba,
@@ -42,6 +38,7 @@ public:
     ) noexcept;
 
     [[nodiscard]] Write write_block(
+        const svc::ISaveFilesOnIo& saves,
         proto::SlotIndex slot,
         proto::BlockSize bytes,
         proto::Lba lba,
@@ -54,9 +51,10 @@ private:
         proto::SaveSlotRule rule{};
     };
 
-    [[nodiscard]] svc::ISaveFilesOnIo::Save save_of_(proto::SlotIndex slot) noexcept;
-
-    infra::OptRef<const svc::ISaveFilesOnIo> saves_;
+    [[nodiscard]] svc::ISaveFilesOnIo::Save save_of_(
+        const svc::ISaveFilesOnIo& saves,
+        proto::SlotIndex slot
+    ) noexcept;
 
     infra::IndexedArray<SaveState, proto::kBlockSlots, proto::SlotIndex> rules_{};
 };

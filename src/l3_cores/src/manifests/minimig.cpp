@@ -221,8 +221,15 @@ consteval bool hard_disks_are_ladder_slots() {
 
 static_assert(
     hard_disks_are_ladder_slots(),
-    "menu.cpp:6831: a fixed unit browses HDFVHDIMGDSK; menu.cpp:6865-6868: a pick writes "
-    "hardfile[n].filename; the protocol row addresses all four units"
+    "menu.cpp:6831: a fixed unit browses HDFVHDIMGDSK, and file_io.cpp:1774 adds an .iso; "
+    "menu.cpp:6865-6868: a pick writes hardfile[n].filename; the row addresses all four units"
+);
+static_assert(
+    kMinimigIdeBus.cdda
+        && kMinimigIdeBus.cdda->at == minimig::cd_bridge::kCdda
+        && kMinimigIdeChannels[0].mounts == ide::MountRule::DiscElseDisk
+        && kMinimigIdeChannels[1].mounts == ide::MountRule::DiscElseDisk,
+    "hps_ext.v:154-161: both channels' music has the one FIFO, at 0xF200"
 );
 static_assert(
     kMinimigIdeChannels.size() == 2

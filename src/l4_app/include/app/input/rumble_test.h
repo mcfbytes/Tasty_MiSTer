@@ -7,6 +7,7 @@
 #include "svc/types.h"
 
 namespace mister::svc::input {
+class IRumbleOut;
 class InputDevice;
 }
 
@@ -21,10 +22,11 @@ public:
     void on_report(
         const svc::input::InputDevice& d,
         svc::PlayerIndex player,
-        RumbleRelay& relay
+        RumbleRelay& relay,
+        svc::input::IRumbleOut& out
     ) noexcept;
 
-    void stop(RumbleRelay& relay) noexcept;
+    void stop(RumbleRelay& relay, svc::input::IRumbleOut& out) noexcept;
 
 private:
     struct Hand {

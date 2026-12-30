@@ -23,7 +23,7 @@ public:
     }
 
     [[nodiscard]] constexpr SystemType system() const noexcept {
-        return system_type_of(field(opt::kSysType));
+        return system_type_of(field(opt::kSysType)).value_or(SystemType::Unknown);
     }
 
     [[nodiscard]] constexpr Cic cic() const noexcept { return cic_of(field(opt::kCicType)); }

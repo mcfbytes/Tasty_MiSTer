@@ -8,6 +8,7 @@
 
 #include "app/log_clock.h"
 #include "app/capture/rec_options.h"
+#include "infra/byte_count.h"
 #include "infra/prelude.h"
 
 namespace mister::app::capture {
@@ -273,7 +274,7 @@ void FrameCopier::close_step_() noexcept {
     if (!all_home_())
         return;
 
-    arena_.release();
+    w_.slab.release();
     st_.arena_kib = 0;
     st_.state = RecState::Idle;
     set_demand_(false);
@@ -292,7 +293,7 @@ void FrameCopier::attach_pending_(RawFrameSlot::Close& slot) noexcept {
     }
     gen_.npending = 0;
     slot.width = PicturePixels::of(st_.width);
-    slot.rgb.rows = PictureRows{st_.height};
+    slot.picture.rows = PictureRows{st_.height};
     slot.stamp.core_frame = end;
     if (gen_.last_cell)
         slot.stamp.movie_frame = numbering_.movie_of(*gen_.last_cell, end);
@@ -312,7 +313,6 @@ bool FrameCopier::regrow_() noexcept {
 }
 
 bool FrameCopier::reserve_arena_(std::size_t frame_bytes) noexcept {
-    constexpr std::size_t kBytesPerKib = 1024;
     const std::size_t slot_bytes = raw_stripe(frame_bytes);
     const std::size_t want = raw_depth(slot_bytes);
 
@@ -320,9 +320,9 @@ bool FrameCopier::reserve_arena_(std::size_t frame_bytes) noexcept {
     if (!live && live.error().code != Errc::busy)
         return false;
     const std::size_t depth = live ? want : w_.channel.live();
-    if (auto r = arena_.reserve(depth, slot_bytes); !r)
+    if (auto r = w_.slab.reserve(depth, infra::ByteCount{slot_bytes}); !r)
         return false;
-    st_.arena_kib = static_cast<std::uint32_t>(arena_.bytes() / kBytesPerKib);
+    st_.arena_kib = w_.slab.mapped_bytes().whole_kib();
     st_.depth = static_cast<std::uint8_t>(depth);
     dirty_ = true;
     return true;
@@ -752,13 +752,13 @@ void FrameCopier::deliver_(
     }
     gen_.npending = 0;
     frame.width = PicturePixels::of(h.width);
-    frame.rgb.rows = PictureRows{h.height};
-    frame.rgb.stride = RowBytes{h.line};
+    frame.picture.rows = PictureRows{h.height};
+    frame.picture.stride = RowBytes{h.line};
     VideoGeometryRecord g{};
     if (w_.video.sample_into(g) != 0 && g.valid && rate_is_ours_(g.core_seq))
         frame.rate = g.rate;
     const std::size_t bytes = h.image_bytes();
-    const std::span<std::byte> stripe = arena_.stripe(*w_.channel.index_of(loan));
+    const std::span<std::byte> stripe = w_.slab.bytes(loan);
     if (bytes > stripe.size()) {
         s.dup = DupReason::Resize;
         st_.resize.add();
@@ -776,7 +776,7 @@ void FrameCopier::deliver_(
             st_.torn.add();
         } else {
             st_.captured.add();
-            frame.rgb.bytes = stripe.first(bytes);
+            frame.picture.used = infra::ByteCount{bytes};
         }
     }
     frame.stamp = s;

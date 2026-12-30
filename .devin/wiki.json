@@ -256,7 +256,7 @@
     },
     {
       "title": "Input Devices and Mapping",
-      "purpose": "Explain how a button press reaches a core or the menu, from `src/l2_services/include/svc/input/input_service.h`, `src/l4_app/include/app/input/input_pipeline.h` and `src/l2_services/include/svc/input/map_store.h`: device discovery and hot-plug, player assignment, button maps, special devices, and the path to the link.",
+      "purpose": "Explain how a button press reaches a core or the menu, from `src/l2_services/include/svc/input/input_service.h`, `src/l4_app/include/app/input/input_decode.h` and `src/l2_services/include/svc/input/map_store.h`: device discovery and hot-plug, player assignment, button maps, special devices, and the path to the link.",
       "parent": "Menu and On-Screen Display",
       "page_notes": [
         {

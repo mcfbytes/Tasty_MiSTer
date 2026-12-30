@@ -14,9 +14,12 @@
 #include "cores/atari8/cart_match.h"
 #include "cores/atari8/cart_selects.h"
 #include "cores/atari8/cart_slot.h"
+#include "cores/load_notice.h"
 #include "infra/byte_count.h"
 #include "infra/endian.h"
+#include "infra/percent.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "proto/mailbox_act.h"
 #include "proto/mailbox_result.h"
 #include "proto/mailbox_run.h"
@@ -53,6 +56,7 @@ public:
         std::unique_ptr<svc::IFile> file;
         CartMatch match{};
         bool writable = false;
+        proto::FileSize reach{};
     };
 
     enum class Phase : std::uint8_t { Idle, Poll, MoveRead, MoveWrite, MoveClear, Save };
@@ -60,6 +64,10 @@ public:
     void begin_core() noexcept;
 
     void reset() noexcept;
+
+    void landing(CartSlot slot) noexcept;
+
+    void landing_refused(CartSlot slot) noexcept;
 
     void hold(CartSlot slot, Held held) noexcept;
 
@@ -73,11 +81,15 @@ public:
 
     [[nodiscard]] bool take_boot() noexcept;
 
-    [[nodiscard]] bool take_saved() noexcept;
+    [[nodiscard]] ServantNotice take_notice() noexcept;
+
+    [[nodiscard]] infra::Tally saves_failed() const noexcept;
 
     [[nodiscard]] bool busy() const noexcept;
 
     [[nodiscard]] bool saving() const noexcept;
+
+    [[nodiscard]] std::optional<infra::Percent> save_in_hand() const noexcept;
 
     [[nodiscard]] proto::MailboxAct next(ActBytes bytes, NotBefore now) noexcept;
     void settled(const proto::MailboxResult& result, ActBytes bytes, NotBefore now) noexcept;
@@ -92,6 +104,8 @@ private:
         std::optional<Held> held{};
         bool selected = false;
         bool written = false;
+        bool retry = false;
+        bool overlaid = false;
     };
 
     struct Stretch {
@@ -103,6 +117,8 @@ private:
         [[nodiscard]] proto::FileSize home() const noexcept;
 
         [[nodiscard]] bool whole() const noexcept { return home() >= want; }
+
+        [[nodiscard]] infra::Percent share_home() const noexcept;
 
         [[nodiscard]] infra::ByteCount next_length() const noexcept;
         [[nodiscard]] proto::MailboxAct next_read() const noexcept;
@@ -123,6 +139,12 @@ private:
     [[nodiscard]] bool polls_() const noexcept;
     void polled_(CartFlash flash, NotBefore now) noexcept;
     void read_flash_(CartFlash flash, NotBefore now) noexcept;
+
+    void overlay_(CartSlot landed, std::optional<proto::FileSize> reach) noexcept;
+
+    [[nodiscard]] std::optional<CartSlot> due_(bool asked) const noexcept;
+    void start_save_(bool asked) noexcept;
+    void fail_save_() noexcept;
     [[nodiscard]] std::optional<Save> save_of_(CartSlot slot) noexcept;
 
     [[nodiscard]] bool write_save_() noexcept;
@@ -137,7 +159,10 @@ private:
     NotBefore quiet_at_{};
     std::optional<CartSlot> boot_asked_{};
     bool boot_owed_ = false;
-    bool saved_owed_ = false;
+    std::optional<CartSlot> landing_{};
+    bool save_asked_ = false;
+    ServantNotice owed_ = ServantNotice::None;
+    infra::Tally failed_{};
 
     CartSlot moving_ = CartSlot::First;
     Stretch eeprom_{};

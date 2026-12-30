@@ -27,7 +27,7 @@ namespace mister::fw {
 BootRun::BootRun(const Wiring& wiring) noexcept : wiring_(wiring) {}
 
 ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
-    SessionMode& mode = wiring_.mode;
+    const SessionMode& mode = wiring_.mode;
     app::LinkSession& session = wiring_.session;
     app::SessionOwner& owner = wiring_.owner;
     Hub& hub = wiring_.hub;

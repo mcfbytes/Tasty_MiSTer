@@ -26,7 +26,7 @@ void ProgressPage::set_progress(cores::Progress progress) noexcept {
     step_ = progress.scaled(kProgressMax);
 }
 
-bool ProgressPage::describe(app::hd::PageDescription& out) const {
+bool ProgressPage::describe(app::hd::PageDescription& out, const PageView&) const {
     TASTY_SEAT_BODY(ProgressPage);
     out = {};
     (void)out.title.assign("Loading");
@@ -41,7 +41,7 @@ bool ProgressPage::describe(app::hd::PageDescription& out) const {
     return true;
 }
 
-void ProgressPage::render(OsdRenderer& out) const {
+void ProgressPage::render(OsdRenderer& out, const PageView&) const {
     TASTY_SEAT_BODY(ProgressPage);
     out.set_title("Loading");
     std::array<char, kProgressNameMax + 1> line{};

@@ -12,7 +12,7 @@ namespace mister::app {
 
 static_assert(hal::SysBlock::kSnapshotWords == proto::StatusWord::kRegisters);
 
-LwSysEndpoint::LwSysEndpoint(const Wiring& w) noexcept : Base(w.grant, w.lease), w_(w) {}
+LwSysEndpoint::LwSysEndpoint(const Wiring& w) noexcept : Base(w.grant, w.lease, w.route), w_(w) {}
 
 void LwSysEndpoint::serve() noexcept {
     TASTY_SEAT_BODY(LwSysEndpoint);
@@ -37,10 +37,6 @@ void LwSysEndpoint::on_stop() noexcept {
 void LwSysEndpoint::on_resume() noexcept {
     TASTY_SEAT_BODY(LwSysEndpoint);
     Base::on_resume();
-}
-
-void LwSysEndpoint::publish_hook_(const SysRoute& r) noexcept {
-    w_.route.publish(r);
 }
 
 void LwSysEndpoint::prepare_hook_(const SysGrant& g) noexcept {

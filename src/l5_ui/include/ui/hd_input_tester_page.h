@@ -25,7 +25,6 @@ class HdInputTesterPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
         svc::KeyHash device{};
         svc::Deadzone deadzone{};
     };
@@ -35,21 +34,21 @@ public:
     static constexpr std::chrono::seconds kIdle{30};
 
     explicit HdInputTesterPage(Spec spec);
-    ~HdInputTesterPage() override;
     HdInputTesterPage(const HdInputTesterPage&) = delete;
     HdInputTesterPage& operator=(const HdInputTesterPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
 
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
     infra::Tally refusals() const noexcept override;
 
-    [[nodiscard]] app::hd::CanvasModel canvas() const;
+    [[nodiscard]] app::hd::CanvasModel canvas(const PageView& at) const;
 
     [[nodiscard]] static app::hd::CanvasModel canvas_of(
         const app::input::CaptureFrame& frame,
@@ -59,8 +58,8 @@ public:
     [[nodiscard]] static app::input::AxisLevel ring_of(svc::Deadzone deadzone) noexcept;
 
 private:
-    [[nodiscard]] const app::input::CaptureFrame* live_frame_() const noexcept;
-    Transition leave_();
+    [[nodiscard]] const app::input::CaptureFrame* live_frame_(const PageView& at) const noexcept;
+    Transition leave_(PageCall& at);
 
     Spec spec_;
     std::optional<app::CaptureToken> token_{};

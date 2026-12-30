@@ -7,11 +7,9 @@
 
 #include "hal/pixel_pll.h"
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "proto/uio_opcodes.h"
-#include "svc/video/adv7513_io.h"
 #include "svc/video/filter_kernel.h"
 #include "svc/video/geometry_mirror.h"
 #include "svc/video/hdmi_link.h"
@@ -30,18 +28,24 @@ class VideoService {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Wiring;
+    class IVideoWireSink;
+    class IResolutionSampler;
 
+    VideoService() noexcept = default;
     VideoService(const VideoService&) = delete;
     VideoService& operator=(const VideoService&) = delete;
 
-    explicit VideoService(Wiring w, adv7513::Io io) noexcept;
-
     [[nodiscard]] Ex<video_timing::ParsedMode> parse_mode(std::string_view spec) const;
 
-    [[nodiscard]] Ex<void> apply(const Modeline& m, PllBlock pll, Modeline::WireOptions opt);
+    [[nodiscard]] Ex<void> apply(
+        IVideoWireSink& sink,
+        const hal::IPixelPll& pll,
+        const Modeline& m,
+        PllBlock block,
+        Modeline::WireOptions opt
+    );
 
-    [[nodiscard]] Ex<void> poll_resolution();
+    [[nodiscard]] Ex<void> poll_resolution(IResolutionSampler& sampler);
 
     HdmiLink& hdmi() noexcept { return hdmi_; }
 
@@ -73,13 +77,6 @@ public:
         IResolutionSampler& operator=(const IResolutionSampler&) = default;
     };
 
-    struct Wiring {
-        infra::OptRef<IVideoWireSink> sink{};
-        infra::OptRef<IResolutionSampler> sampler{};
-
-        infra::OptRef<const hal::IPixelPll> pll{};
-    };
-
     void set_supports_pr(bool v) noexcept { supports_pr_ = v; }
 
     bool supports_pr() const noexcept { return supports_pr_; }
@@ -88,23 +85,13 @@ public:
 
     Generation resolution_generation() const noexcept { return res_gen_; }
 
-    void request_force_sample() noexcept {
-        if (sampler_)
-            sampler_->request_force();
-    }
-
-    void reset_resolution_gate() noexcept {
+    void reset_resolution_gate(IResolutionSampler& sampler) noexcept {
         mirror_ = GeometryMirror{};
-        if (sampler_)
-            sampler_->request_force();
+        sampler.request_force();
     }
 
 private:
-    HdmiLink hdmi_;
-
-    infra::OptRef<IVideoWireSink> sink_{};
-    infra::OptRef<IResolutionSampler> sampler_{};
-    infra::OptRef<const hal::IPixelPll> pll_{};
+    HdmiLink hdmi_{};
 
     GeometryMirror mirror_{};
     Generation res_gen_{};

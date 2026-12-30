@@ -8,6 +8,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "svc/input/abs_value.h"
+#include "svc/input/analog_xy.h"
 #include "svc/input/axis_cal.h"
 #include "svc/input/gun_cal.h"
 #include "svc/input/gun_point.h"
@@ -29,6 +30,11 @@ struct NodeFacts;
     const DeviceIdentity& id
 );
 
+struct CameraAxis {
+    std::optional<AnalogXy::Axis> aims{};
+    AbsValue value{};
+};
+
 class GunState {
     TASTY_SEAT_EXEMPT(component);
 
@@ -38,6 +44,12 @@ public:
     [[nodiscard]] bool is_gun() const noexcept { return cal_.has_value(); }
 
     [[nodiscard]] AxisCal cal_for(EvdevCode code, const AxisCal& device_cal) const noexcept;
+
+    [[nodiscard]] std::optional<CameraAxis> camera_axis(
+        EvdevCode code,
+        AbsValue value,
+        const AxisCal& device_cal
+    ) const noexcept;
 
     void note_raw(EvdevCode code, AbsValue value, const AxisCal& device_cal) noexcept;
 

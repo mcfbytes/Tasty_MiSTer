@@ -56,7 +56,7 @@ private:
         Done = LadderPc::kDone,
     };
 
-    [[nodiscard]] Ex<bool> on_step() override;
+    [[nodiscard]] Ex<bool> on_step(ILadderHost& host) override;
 
     void enter_header_();
 

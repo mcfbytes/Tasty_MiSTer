@@ -26,7 +26,7 @@ public:
     [[nodiscard]] svc::SettingId id() const noexcept { return id_; }
 
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
     Transition step(CycleDir dir, const RowCx& cx) override;
 

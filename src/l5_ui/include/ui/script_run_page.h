@@ -24,14 +24,14 @@ public:
         return PageId::ScriptRun;
     }
 
-    void on_enter(PageContext&) override;
+    void on_enter(PageCall& at) override;
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    Transition on_tick(PageContext&) override;
+    Transition on_tick(PageCall& at) override;
 
-    MenuMask mask() const override {
+    MenuMask mask(const PageView&) const override {
         TASTY_SEAT_BODY(ScriptRunPage);
         return MenuMask{};
     }

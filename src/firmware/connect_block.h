@@ -17,7 +17,6 @@
 #include "seat_stops.h"
 #include "os/clock.h"
 #include "os/epoll_set.h"
-#include "ui/connect_port.h"
 
 namespace mister::fw {
 
@@ -40,21 +39,20 @@ public:
         xthread::WakeRef<SeatTag::Connect> connect_wake,
         SeatStops& stops,
         const app::input::BtIdleCell& bt_idle,
+        const os::IClock& clock,
         OpenVerdict& verdict
     ) noexcept;
     ConnectBlock(const ConnectBlock&) = delete;
     ConnectBlock& operator=(const ConnectBlock&) = delete;
 
-    [[nodiscard]] ui::ConnectPort& port() noexcept { return port_; }
-
-    void latch(const os::IClock& clock) noexcept;
+    void latch() noexcept;
     [[nodiscard]] std::optional<app::connect::ConnectMain> make_main(const MainCx& cx) noexcept;
 
     ConnectBlockWires& wires_;
     const app::input::BtIdleCell& bt_idle_;
+    const os::IClock& clock_;
     std::optional<os::EpollSet> epoll_;
     std::optional<xthread::SeatParkFds<SeatTag::Connect>> fds_;
-    ui::ConnectPort port_;
     std::optional<app::connect::ConnectHost> host_;
 
 private:

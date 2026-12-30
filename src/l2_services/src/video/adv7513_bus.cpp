@@ -135,7 +135,8 @@ AttachOutcome Adv7513Bus::attach(II2cAdapter& a, const hal::VideoOutDecl& board)
     if (out.acks >= 2) {
 
         out.presence = Presence::Ambiguous;
-        return AttachOutcome{std::move(out), err(Errc::bad_format, ERR_SITE(), out.acks)};
+        const auto refused = err(Errc::bad_format, ERR_SITE(), out.acks);
+        return AttachOutcome{std::move(out), refused};
     }
 
     if (auto o = a.open(found, kMainAddr); !o) {
@@ -158,12 +159,12 @@ AttachOutcome Adv7513Bus::attach(II2cAdapter& a, const hal::VideoOutDecl& board)
 
     if ((out.r41 == 0xFF && out.r42 == 0xFF) || (out.r41 == 0x00 && out.r42 == 0x00)) {
         out.presence = Presence::Rejected;
-        return AttachOutcome{
-            std::move(out),
-            err(Errc::bad_format,
-                ERR_SITE(),
-                static_cast<std::uint32_t>(out.r41) | (static_cast<std::uint32_t>(out.r42) << 8))
-        };
+        const auto refused = err(
+            Errc::bad_format,
+            ERR_SITE(),
+            static_cast<std::uint32_t>(out.r41) | (static_cast<std::uint32_t>(out.r42) << 8)
+        );
+        return AttachOutcome{std::move(out), refused};
     }
 
     for (const SubMapRow& s : kSubMapRows) {

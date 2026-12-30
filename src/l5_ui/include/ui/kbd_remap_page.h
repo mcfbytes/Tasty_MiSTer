@@ -24,11 +24,6 @@ class KbdRemapPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        app::MapSources maps{};
-    };
-
     static constexpr std::chrono::seconds kLeaveHold{1};
 
     static constexpr std::chrono::milliseconds kMakeWait{100};
@@ -37,17 +32,16 @@ public:
 
     enum class Phase : std::uint8_t { Source, Target, Finishing, Clearing };
 
-    explicit KbdRemapPage(Spec spec) noexcept : spec_(spec) {}
-
-    ~KbdRemapPage() override;
+    KbdRemapPage() = default;
     KbdRemapPage(const KbdRemapPage&) = delete;
     KbdRemapPage& operator=(const KbdRemapPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
     infra::Tally refusals() const noexcept override;
 
@@ -66,18 +60,16 @@ private:
         std::optional<os::Deadline> arm_at{};
     };
 
-    void arm_();
-    void rearm_();
-    void disarm_();
-    void poll_();
-    [[nodiscard]] bool is_repeat_(svc::EvdevCode code) const;
-    [[nodiscard]] os::Deadline in_(std::chrono::nanoseconds span) const;
-    void take_source_(const app::input::CaptureHit& hit);
+    void arm_(PageCall& at);
+    void rearm_(PageCall& at);
+    void disarm_(PageCall& at);
+    void poll_(PageCall& at);
+    [[nodiscard]] bool is_repeat_(svc::EvdevCode code, const PageView& at) const;
+    [[nodiscard]] os::Deadline in_(std::chrono::nanoseconds span, const PageView& at) const;
+    void take_source_(const app::input::CaptureHit& hit, PageCall& at);
     void take_target_(svc::EvdevCode code);
-    void leave_(Ending how);
+    void leave_(Ending how, PageCall& at);
 
-    Spec spec_;
-    infra::OptRef<const os::IClock> clock_{};
     Phase phase_ = Phase::Source;
 
     std::optional<app::CaptureToken> token_{};

@@ -9,6 +9,7 @@
 #include "hal/pad_stat.h"
 #include "infra/prelude.h"
 #include "os/timespec.h"
+#include "proto/joy_bits.h"
 #include "proto/link/pad_ports.h"
 #include "proto/stick_pos.h"
 #include "proto/types.h"
@@ -30,7 +31,10 @@ bool LwPadEndpoint::emit(svc::PlayerIndex player, proto::PadMasks masks) noexcep
         return false;
     if (drop_gated_())
         return true;
-    set_level_(player, masks.composed());
+    const svc::JoyMask composed = masks.composed();
+    const bool new_dir = composed.with(live_[player]).any(proto::kJoyMove);
+    live_[player] = composed;
+    set_level_(player, composed, new_dir);
     return true;
 }
 
@@ -43,7 +47,8 @@ bool LwPadEndpoint::release(svc::PlayerIndex player, svc::JoyMask tested) noexce
         return false;
     if (drop_gated_())
         return true;
-    set_level_(player, svc::JoyMask{});
+
+    set_level_(player, svc::JoyMask{}, true);
     return true;
 }
 
@@ -137,11 +142,15 @@ void LwPadEndpoint::store_events() noexcept {
         store_();
 }
 
-void LwPadEndpoint::set_level_(svc::PlayerIndex player, svc::JoyMask composed) noexcept {
+void LwPadEndpoint::set_level_(
+    svc::PlayerIndex player,
+    svc::JoyMask composed,
+    bool new_dir
+) noexcept {
     const proto::JoystickWire& wire = grant_.body.wire;
     const svc::PlayerIndex port = wire.port_of(player);
     (void)pads_->digital(proto::link::digital_opcode(port), composed);
-    if (!wire.translates() || !wire.analog_capable)
+    if (!new_dir || !wire.translates() || !wire.analog_capable)
         return;
     store_stick_(port, proto::StickSide::Left, proto::StickPos::of_directions(composed));
 }
@@ -152,11 +161,6 @@ void LwPadEndpoint::store_stick_(
     proto::StickPos pos
 ) noexcept {
     (void)pads_->stick(proto::link::stick_opcode(side), proto::AnalogIndex::stick(port), pos);
-}
-
-void LwPadEndpoint::publish_hook_(const PadRoute& r) noexcept {
-    w_.route.publish(r);
-    unpublished_ = false;
 }
 
 void LwPadEndpoint::prepare_hook_(const PadGrant& g) noexcept {
@@ -181,6 +185,7 @@ void LwPadEndpoint::bind_hook_(const PadGrant&) noexcept {
 void LwPadEndpoint::bound_hook_() noexcept {
     tally_.binds.add();
     publish_();
+    unpublished_ = false;
 }
 
 void LwPadEndpoint::answer_hook_(proto::BuildGeneration) noexcept {}
@@ -206,7 +211,9 @@ void LwPadEndpoint::unbind_hook_() noexcept {
     queued_mice_ = 0;
     held_ = 0;
     seen_ = {};
+    live_ = {};
     gated_ = false;
+    unpublished_ = false;
 }
 
 void LwPadEndpoint::serve_bound_() noexcept {
@@ -215,8 +222,10 @@ void LwPadEndpoint::serve_bound_() noexcept {
         store_();
         return;
     }
-    if (moved || unpublished_)
+    if (moved || unpublished_) {
         publish_();
+        unpublished_ = false;
+    }
 }
 
 bool LwPadEndpoint::idle_bound_hook_() const noexcept {
@@ -261,6 +270,7 @@ void LwPadEndpoint::store_() noexcept {
     tally_.stores = stores_before_.sum(pads_->stores());
     tally_.events_refused = refused_before_.sum(pads_->refused());
     release_();
+    unpublished_ = false;
 }
 
 void LwPadEndpoint::store_spins_() noexcept {

@@ -2,26 +2,17 @@
 #include "app/capture/zmbv_codec.h"
 #include "infra/span_cut.h"
 
-#include <zlib.h>
-
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
 #include <limits>
-#include <new>
+#include <utility>
 
 #include "infra/byte_view.h"
 #include "infra/prelude.h"
 
 namespace mister::app::capture {
 namespace {
-
-constexpr std::size_t kAlign = 64;
-
-constexpr std::size_t up(std::size_t n) noexcept {
-    return (n + kAlign - 1) / kAlign * kAlign;
-}
 
 struct MvBlocks {
     std::size_t v = 0;
@@ -119,6 +110,44 @@ constexpr bool on_small_list(int dx, int dy) noexcept {
 static_assert(short_list_is_filled(), "kSmall: a short initializer leaves (0,0) at the tail");
 static_assert(kMeRung.back() == ZmbvCodec::kMeRange);
 
+std::span<const std::byte> emit_key(
+    DeflateStream& deflate,
+    std::span<const std::byte> bgr0,
+    std::size_t max_payload,
+    std::span<std::byte> out
+) noexcept {
+    constexpr std::size_t kKeyHeaderBytes = ZmbvLayout::kKeyHeaderBytes;
+    if (out.size() < max_payload || !deflate.reset())
+        return {};
+    out[0] = ZmbvLayout::kKeyframeFlag;
+    out[1] = ZmbvLayout::kVersionMajor;
+    out[2] = ZmbvLayout::kVersionMinor;
+    out[3] = ZmbvLayout::kCompressionZlib;
+    out[4] = ZmbvLayout::kFormatTopDownBgr0;
+    out[5] = std::byte{static_cast<unsigned char>(ZmbvCodec::kBlock)};
+    out[6] = std::byte{static_cast<unsigned char>(ZmbvCodec::kBlock)};
+    const std::span<const std::byte> body = deflate.flush(bgr0, out.subspan(kKeyHeaderBytes));
+    if (body.empty())
+        return {};
+    return out.first(kKeyHeaderBytes + body.size());
+}
+
+std::span<const std::byte> emit_inter(
+    DeflateStream& deflate,
+    std::span<const std::byte> plain,
+    std::size_t max_payload,
+    std::span<std::byte> out
+) noexcept {
+    constexpr std::size_t kInterHeaderBytes = ZmbvLayout::kInterHeaderBytes;
+    if (out.size() < max_payload || !deflate.is_open() || plain.empty())
+        return {};
+    out[0] = std::byte{0};
+    const std::span<const std::byte> body = deflate.flush(plain, out.subspan(kInterHeaderBytes));
+    if (body.empty())
+        return {};
+    return out.first(kInterHeaderBytes + body.size());
+}
+
 }
 
 int ZmbvCodec::MeRung::radius() const noexcept {
@@ -137,12 +166,7 @@ ZmbvCodec::MeRung ZmbvCodec::MeRung::narrower() const noexcept {
     return v > 0 ? MeRung{v - 1} : *this;
 }
 
-ZmbvCodec::~ZmbvCodec() {
-    release_();
-}
-
 Ex<void> ZmbvCodec::begin_(PictureSize size) noexcept {
-    constexpr std::size_t kStripePlanes = 2;
     constexpr std::size_t kDeflateStreamSlack = 8;
     TASTY_SEAT_BODY(ZmbvCodec);
     const MvBlocks blocks = MvBlocks::of_grid(size);
@@ -151,78 +175,44 @@ Ex<void> ZmbvCodec::begin_(PictureSize size) noexcept {
         size.rows
     );
     const std::size_t mv = blocks.padded_table_bytes();
-    const std::size_t hist_n = blocks.table_bytes();
     const std::size_t worst = mv + pic;
     const std::size_t bound = deflate_bound(worst);
-    const std::size_t total = up(pic) * kStripePlanes
-        + up(worst)
-        + up(bound + kDeflateStreamSlack)
-        + up(mv)
-        + up(hist_n);
-    if (auto r = arena_.reserve(1, total); !r)
-        return r;
-    std::span<std::byte> rest = arena_.stripe(0);
-    const auto carve = [&rest](std::size_t n) {
-        const std::span<std::byte> s = rest.first(n);
-        rest = rest.subspan(n);
-        return s;
-    };
-    prev_ = carve(up(pic));
-    cur_ = carve(up(pic));
-    plain_ = carve(up(worst));
-    pkt_ = carve(up(bound + kDeflateStreamSlack));
-    dup_plain_ = carve(up(mv));
-    dup_plain_len_ = mv;
-    const std::span<std::byte> hist = carve(up(hist_n));
-    hist_ = hist.first(hist_n);
-    std::fill(hist_.begin(), hist_.end(), std::byte{0});
-    size_ = size;
-    max_payload_ = ZmbvLayout::kKeyHeaderBytes + bound;
-    z_ = z_stream{};
-    if (::deflateInit(&z_, kLevel) != Z_OK) {
+    const std::array<std::pair<os::AnonMapping*, std::size_t>, 6> planes{{
+        {&prev_, pic},
+        {&cur_, pic},
+        {&plain_, worst},
+        {&pkt_, bound + kDeflateStreamSlack},
+        {&dup_plain_, mv},
+        {&hist_, blocks.table_bytes()},
+    }};
+    for (const auto& [plane, bytes] : planes) {
+        if (auto r = plane->resize(bytes); !r) {
+            end();
+            return r;
+        }
+    }
+    if (!deflate_.open()) {
         end();
         return std::unexpected(Error{Errc::slot_range, ERR_SITE(), 0});
     }
-    z_ready_ = true;
-
+    dup_plain_len_ = mv;
+    size_ = size;
+    max_payload_ = ZmbvLayout::kKeyHeaderBytes + bound;
     return {};
 }
 
 void ZmbvCodec::end() noexcept {
     TASTY_SEAT_BODY(ZmbvCodec);
-    release_();
-}
-
-void ZmbvCodec::release_() noexcept {
-    if (z_ready_) {
-        ::deflateEnd(&z_);
-        z_ready_ = false;
-    }
-    arena_.release();
-    prev_ = cur_ = plain_ = pkt_ = dup_plain_ = {};
-    hist_ = {};
+    deflate_.close();
+    prev_.release();
+    cur_.release();
+    plain_.release();
+    pkt_.release();
+    dup_plain_.release();
+    hist_.release();
     dup_plain_len_ = 0;
     max_payload_ = 0;
     size_ = PictureSize{};
-}
-
-std::span<const std::byte> ZmbvCodec::deflate_sync_(
-    std::span<const std::byte> in,
-    std::span<std::byte> dst
-) noexcept {
-    constexpr std::size_t kInt31Max = 0x7FFF'FFFFu;
-    TASTY_SEAT_BODY(ZmbvCodec);
-    if (!z_ready_ || dst.size() > kInt31Max || in.size() > kInt31Max)
-        return {};
-    z_stream* z = &z_;
-    z->next_in = const_cast<Bytef*>(infra::byte_cast<const std::uint8_t>(in).data());
-    z->avail_in = static_cast<uInt>(in.size());
-    z->next_out = infra::byte_cast<std::uint8_t>(dst).data();
-    z->avail_out = static_cast<uInt>(dst.size());
-    const int rc = ::deflate(z, Z_SYNC_FLUSH);
-    if (rc != Z_OK || z->avail_in != 0)
-        return {};
-    return dst.first(dst.size() - z->avail_out);
 }
 
 void ZmbvCodec::to_bgr0_(RgbRows rgb) noexcept {
@@ -231,7 +221,7 @@ void ZmbvCodec::to_bgr0_(RgbRows rgb) noexcept {
     const PictureRows height = size_.rows;
     const PicturePixels width = size_.width;
     const RowBytes line = rgb_row_of(width);
-    auto* dst = infra::byte_cast<std::uint8_t>(cur_).data();
+    auto* dst = infra::byte_cast<std::uint8_t>(cur_.view()).data();
     for_each_row(height, [&](PictureRow y) {
         const auto* s = infra::byte_cast<const std::uint8_t>(
                             infra::affine::first(rgb.from_row(y), line)
@@ -248,50 +238,7 @@ void ZmbvCodec::to_bgr0_(RgbRows rgb) noexcept {
     });
 }
 
-std::span<const std::byte> ZmbvCodec::emit_key_(
-    std::span<const std::byte> bgr0,
-    std::span<std::byte> out
-) noexcept {
-    constexpr std::size_t kBgr0Bytes = ZmbvLayout::kPixelBytes;
-    constexpr std::size_t kKeyHeaderBytes = ZmbvLayout::kKeyHeaderBytes;
-    TASTY_SEAT_BODY(ZmbvCodec);
-    const std::size_t picture = rows_span(
-        size_.stride_bytes(PixelBytes::of(kBgr0Bytes)),
-        size_.rows
-    );
-    if (out.size() < max_payload_ || !z_ready_ || bgr0.size() != picture)
-        return {};
-    if (::deflateReset(&z_) != Z_OK)
-        return {};
-    out[0] = ZmbvLayout::kKeyframeFlag;
-    out[1] = ZmbvLayout::kVersionMajor;
-    out[2] = ZmbvLayout::kVersionMinor;
-    out[3] = ZmbvLayout::kCompressionZlib;
-    out[4] = ZmbvLayout::kFormatTopDownBgr0;
-    out[5] = std::byte{static_cast<unsigned char>(kBlock)};
-    out[6] = std::byte{static_cast<unsigned char>(kBlock)};
-    const std::span<const std::byte> body = deflate_sync_(bgr0, out.subspan(kKeyHeaderBytes));
-    if (body.empty())
-        return {};
-    return out.first(kKeyHeaderBytes + body.size());
-}
-
-std::span<const std::byte> ZmbvCodec::emit_inter_(
-    std::span<const std::byte> plain,
-    std::span<std::byte> out
-) noexcept {
-    constexpr std::size_t kInterHeaderBytes = ZmbvLayout::kInterHeaderBytes;
-    TASTY_SEAT_BODY(ZmbvCodec);
-    if (out.size() < max_payload_ || !z_ready_ || plain.empty())
-        return {};
-    out[0] = std::byte{0};
-    const std::span<const std::byte> body = deflate_sync_(plain, out.subspan(kInterHeaderBytes));
-    if (body.empty())
-        return {};
-    return out.first(kInterHeaderBytes + body.size());
-}
-
-std::span<const std::byte> ZmbvCodec::build_inter_() noexcept {
+std::size_t ZmbvCodec::build_inter_() noexcept {
     constexpr std::size_t kBgr0Bytes = ZmbvLayout::kPixelBytes;
     constexpr int kBgr0Lanes = static_cast<int>(ZmbvLayout::kPixelBytes);
     constexpr std::uint32_t kSadNoStop = std::numeric_limits<std::uint32_t>::max();
@@ -299,10 +246,13 @@ std::span<const std::byte> ZmbvCodec::build_inter_() noexcept {
     const std::size_t mv_bytes = MvBlocks::of_grid(size_).padded_table_bytes();
     std::memset(plain_.data(), 0, mv_bytes);
     std::byte* mv = plain_.data();
-    auto* const plain_bytes = infra::byte_cast<std::uint8_t>(plain_).data();
+    auto* const plain_bytes = infra::byte_cast<std::uint8_t>(plain_.view()).data();
     auto* xor_at = plain_bytes + mv_bytes;
-    const auto cur = infra::byte_cast<const std::uint8_t>(std::span<const std::byte>(cur_));
-    const auto prev = infra::byte_cast<const std::uint8_t>(std::span<const std::byte>(prev_));
+    const auto cur = infra::byte_cast<const std::uint8_t>(std::span<const std::byte>(cur_.view()));
+    const auto prev = infra::byte_cast<const std::uint8_t>(
+        std::span<const std::byte>(prev_.view())
+    );
+    const std::span<std::byte> hist = hist_.view();
     const ScanGrid scan = ScanGrid::of(size_);
     const int last = size_.rows.last_index();
     const bool watch = clock_.has_value() && rung_.has_value() && search_budget_ns_ > 0;
@@ -359,10 +309,10 @@ std::span<const std::byte> ZmbvCodec::build_inter_() noexcept {
                         dy = oy;
                     }
                 }
-                if (best != 0 && !hist_.empty()) {
+                if (best != 0 && !hist.empty()) {
                     const auto hb = static_cast<std::size_t>(block);
-                    const int px = static_cast<std::int8_t>(hist_[hb]);
-                    const int py = static_cast<std::int8_t>(hist_[hb + 1]);
+                    const int px = static_cast<std::int8_t>(hist[hb]);
+                    const int py = static_cast<std::int8_t>(hist[hb + 1]);
                     if (!on_small_list(px, py) && inside(px, py)) {
                         const std::uint32_t s = sad(px, py, best);
                         if (s < best) {
@@ -393,10 +343,10 @@ std::span<const std::byte> ZmbvCodec::build_inter_() noexcept {
                     }
                 }
             }
-            if (!hist_.empty()) {
+            if (!hist.empty()) {
                 const auto hb = static_cast<std::size_t>(block);
-                hist_[hb] = std::byte{static_cast<unsigned char>(dx)};
-                hist_[hb + 1] = std::byte{static_cast<unsigned char>(dy)};
+                hist[hb] = std::byte{static_cast<unsigned char>(dx)};
+                hist[hb + 1] = std::byte{static_cast<unsigned char>(dy)};
             }
             const bool xored = best != 0;
             mv[block] = std::byte{static_cast<unsigned char>((dx << 1) | (xored ? 1 : 0))};
@@ -419,7 +369,7 @@ std::span<const std::byte> ZmbvCodec::build_inter_() noexcept {
         ++me_cut_;
         cut_frame_ = true;
     }
-    return plain_.first(static_cast<std::size_t>(xor_at - plain_bytes));
+    return static_cast<std::size_t>(xor_at - plain_bytes);
 }
 
 IFrameCodec::Encoded ZmbvCodec::encode(
@@ -446,12 +396,12 @@ IFrameCodec::Encoded ZmbvCodec::encode(
     os::RawMonotonicClock::time_point post0{};
     std::span<const std::byte> chunk;
     if (key) {
-        chunk = emit_key_(cur_.first(picture), out);
+        chunk = emit_key(deflate_, cur_.view().first(picture), max_payload_, out);
     } else {
-        const std::span<const std::byte> plain = build_inter_();
+        const std::size_t plain = build_inter_();
         if (watch)
             post0 = clock_->now();
-        chunk = emit_inter_(plain, out);
+        chunk = emit_inter(deflate_, plain_.view().first(plain), max_payload_, out);
     }
     std::memcpy(prev_.data(), cur_.data(), picture);
     if (watch) {
@@ -551,14 +501,19 @@ std::span<const std::byte> ZmbvCodec::rekey(std::span<std::byte> out) noexcept {
         size_.stride_bytes(PixelBytes::of(kBgr0Bytes)),
         size_.rows
     );
-    return emit_key_(prev_.first(picture), out);
+    return emit_key(deflate_, prev_.view().first(picture), max_payload_, out);
 }
 
 std::span<const std::byte> ZmbvCodec::dup() noexcept {
     TASTY_SEAT_BODY(ZmbvCodec);
     if (size_.empty() || pkt_.empty())
         return {};
-    return emit_inter_(dup_plain_.first(dup_plain_len_), pkt_.first(max_payload_));
+    return emit_inter(
+        deflate_,
+        dup_plain_.view().first(dup_plain_len_),
+        max_payload_,
+        pkt_.view().first(max_payload_)
+    );
 }
 
 }

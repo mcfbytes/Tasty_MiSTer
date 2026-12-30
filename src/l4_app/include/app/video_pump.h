@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "app/adv7513_seat.h"
 #include "app/audio_pump.h"
+#include "app/audio_lend.h"
 #include "app/cec_pump.h"
 #include "app/display_id.h"
 #include "app/prelude_composer.h"
@@ -30,7 +32,8 @@
 #include "app/video_modes.h"
 #include "app/video_pump_cells.h"
 #include "app/video_pump_stats.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
+#include "app/video_wire_cells.h"
 #include "app/vrr_link.h"
 #include "cores/core_folders.h"
 #include "infra/xthread/coworker.h"
@@ -88,7 +91,9 @@ struct VideoLoadIdentity {
     }
 };
 
-class VideoPump : public IOutputGeometry, public xthread::ICoworker {
+class VideoPump : public IOutputGeometry,
+                  public xthread::ICoworker,
+                  public svc::video::VideoService::IVideoWireSink {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -98,12 +103,13 @@ public:
         const xthread::Counter& activity;
         const input::InputGatesCell& gates;
         LinkTxChannel<SeatTag::Ui>& link_tx;
-        proto::ILinkRouter& replies;
         const VideoIniCell& video_ini;
 
         CoreModeCell& core_mode;
 
         VideoPumpCells& cells;
+
+        VideoWireCells& wire_cells;
 
         const hal::IPixelPll& pixel_pll;
 
@@ -145,7 +151,7 @@ public:
     void on_core_loaded(const VideoLoadIdentity& id, bool front_end);
     void on_session_over();
 
-    VideoWire& wire() noexcept { return wire_; }
+    VideoStager& stager() noexcept { return video_stager_; }
 
     PreludeComposer& prelude() noexcept { return composer_; }
 
@@ -153,13 +159,20 @@ public:
 
     AudioPump& audio() noexcept { return audio_; }
 
+    [[nodiscard]] AudioLend audio_lend() noexcept { return {audio_, video_stager_}; }
+
     VideoFilterDesk& filters() noexcept { return filters_; }
 
     const VideoFilterDesk& filters() const noexcept { return filters_; }
 
     PicturePlaceDesk& picture_place() noexcept { return places_; }
 
-    svc::video::VideoService::IVideoWireSink& mode_sink() noexcept { return composer_; }
+    svc::video::VideoService::IVideoWireSink& mode_sink() noexcept { return *this; }
+
+    [[nodiscard]] Ex<void> publish(proto::UioOp op, std::span<const hal::LinkWord> words) override {
+        TASTY_SEAT_BODY(VideoPump);
+        return composer_.publish(op, words, video_stager_);
+    }
 
     void on_frame_reply(const proto::LinkEvent::FrameReply& r) noexcept;
 
@@ -175,7 +188,7 @@ public:
 
     [[nodiscard]] VideoModes video_modes() const noexcept;
 
-    void resample_geometry() noexcept { video_->request_force_sample(); }
+    void resample_geometry() noexcept { video_stager_.request_force(); }
 
     infra::Tally geometry_polls() const noexcept { return geo_polls_; }
 
@@ -219,9 +232,9 @@ public:
 
     bool i2c_attached() const noexcept { return seat_.attached(); }
 
-    const svc::video::VideoService& video() const noexcept { return *video_; }
+    const svc::video::VideoService& video() const noexcept { return video_; }
 
-    svc::video::VideoService& video() noexcept { return *video_; }
+    svc::video::VideoService& video() noexcept { return video_; }
 
     using I2cOutcome = VideoI2cOutcome;
 
@@ -381,13 +394,13 @@ private:
     infra::OptRef<const hal::PixelClockReachCell> pixel_clock_cell_;
 
     Adv7513Seat seat_;
-    VideoWire wire_;
+    VideoStager video_stager_;
     AudioPump audio_;
     PreludeComposer composer_;
     VideoFilterDesk filters_;
     PicturePlaceDesk places_;
     svc::video::PlacePoll place_sent_ = svc::video::PlacePoll::Off;
-    std::optional<svc::video::VideoService> video_;
+    svc::video::VideoService video_{};
 
     VideoIni ini_{};
     VideoIni::Force ini_force_{};

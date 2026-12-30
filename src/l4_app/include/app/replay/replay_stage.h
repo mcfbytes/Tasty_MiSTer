@@ -46,6 +46,10 @@ public:
             return {Kind::Refuse, Next::Hash, PlayRefusal{why, detail}};
         }
 
+        [[nodiscard]] static Step refuse(PlayRefusal::Why why, Errc detail) noexcept {
+            return refuse(why, static_cast<std::uint32_t>(detail));
+        }
+
         [[nodiscard]] static Step refuse(PlayRefusal::Why why, LeadRefusal detail) noexcept {
             return {Kind::Refuse, Next::Hash, detail.refused(why)};
         }

@@ -1,26 +1,75 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <functional>
 #include <optional>
-#include <span>
 #include <string_view>
-#include <vector>
 
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "svc/alt_ini_index.h"
 #include "svc/ini_catalog.h"
-#include "ui/confirm_body.h"
 #include "ui/confirm_host.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
+#include "ui/hd_rows/state_row.h"
+#include "ui/types.h"
 
 namespace mister::ui {
 
 struct HdPlanInputs;
 struct PageContext;
 
-class HdSettingsProfilePlan final : public IHdPlan, private IConfirmHost {
+struct HdSettingsProfileState final : public HdPlanState {
+    TASTY_SEAT_RESIDENT(Ui);
+
+    HdSettingsProfileState() = default;
+    HdSettingsProfileState(const HdSettingsProfileState&) = delete;
+    HdSettingsProfileState& operator=(const HdSettingsProfileState&) = delete;
+
+    class ProfileRow final : public IStateRow<HdSettingsProfileState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        explicit ProfileRow(svc::IniChoice choice) noexcept : choice_(choice) {}
+
+        std::optional<RowKey> key() const override;
+        bool shown(const HdSettingsProfileState& s, const RowView& cx) const override;
+        app::hd::PageDescription::Row describe(
+            const HdSettingsProfileState& s,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSettingsProfileState& s, const RowCx& cx) override;
+
+    private:
+        svc::IniChoice choice_;
+    };
+
+    class MoreRow final : public IStateRow<HdSettingsProfileState> {
+        TASTY_SEAT_RESIDENT(Ui);
+
+    public:
+        app::hd::PageDescription::Row describe(
+            const HdSettingsProfileState& s,
+            const RowView& cx
+        ) const override;
+        Transition select(HdSettingsProfileState& s, const RowCx& cx) override;
+    };
+
+    Transition ask_(svc::IniChoice choice, PageCall& at);
+
+    void read_catalog_(PageCall& at);
+
+    [[nodiscard]] bool offers_(svc::IniChoice choice) const noexcept;
+    [[nodiscard]] std::string_view name_of_(svc::IniChoice choice) const noexcept;
+    svc::IniCatalog catalog_{};
+    std::optional<svc::IniChoice> asked_{};
+    AskId ticket_{};
+    infra::Tally refusals_{};
+    bool second_ = false;
+    bool relist_ = false;
+};
+
+class HdSettingsProfilePlan final : public HdRowPlan<HdSettingsProfileState>, private IConfirmHost {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -30,47 +79,23 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    Footnote footnote(const IRow& focused) const override;
-    std::optional<RowKey> preferred_focus() const noexcept override;
-    void refresh(const SystemFacts& facts, const SessionFacts& session) override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    std::optional<RowKey> preferred_focus(const PageView& at) const noexcept override;
+    void refresh(PageCall& at) override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
     infra::Tally refusals() const noexcept override;
 
 private:
-    class ProfileRow final : public IRow {
-        TASTY_SEAT_RESIDENT(Ui);
+    static constexpr RowCount kPerPage = menu_mask_rows() - kOneRow;
+    static_assert(
+        RowCount{svc::kMaxAltInis + 1} <= kPerPage + kPerPage,
+        "two pages hold every slot"
+    );
 
-    public:
-        ProfileRow(HdSettingsProfilePlan& plan, svc::IniChoice choice) noexcept
-            : plan_(plan),
-              choice_(choice) {}
+    Transition on_confirm(RowIndex choice, PageCall& at) override;
 
-        std::optional<RowKey> key() const override;
-        bool shown() const override;
-        app::hd::PageDescription::Row describe(const RowCx&) const override;
-        Transition select(const RowCx&) override;
-
-    private:
-        HdSettingsProfilePlan& plan_;
-        svc::IniChoice choice_;
-    };
-
-    Transition ask_(svc::IniChoice choice);
-    Transition on_confirm(RowIndex choice) override;
-
-    void read_catalog_();
-
-    [[nodiscard]] bool offers_(svc::IniChoice choice) const noexcept;
-    [[nodiscard]] std::string_view name_of_(svc::IniChoice choice) const noexcept;
-
-    PageContext& ctx_;
-    svc::IniCatalog catalog_{};
-    std::optional<svc::IniChoice> asked_{};
-    ConfirmBody body_{};
-
-    std::vector<ProfileRow> slots_;
-    std::vector<std::reference_wrapper<IRow>> rows_;
-    infra::Tally refusals_{};
+    void lay_();
+    void after_row(PageCall& at) override;
 };
 
 }

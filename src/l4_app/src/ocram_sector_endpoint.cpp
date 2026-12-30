@@ -23,17 +23,21 @@ constexpr std::array<ocram::MailboxSlot, 3> kSlots{
 }
 
 OcramSectorEndpoint::OcramSectorEndpoint(const Wiring& w) noexcept
-    : Base(w.grant, w.lease),
+    : Base(w.grant, w.lease, w.route),
       w_(w),
-      source_({.geometry = w.geometry, .discs = w.discs}),
-      blocks_(w.saves) {
+      source_({.geometry = w.geometry}) {
     for (std::size_t i = 0; i < mounts_.size(); ++i)
         mounts_[i].k = ocram::kMountSlots[i];
 }
 
-void OcramSectorEndpoint::serve() noexcept {
+void OcramSectorEndpoint::serve(
+    svc::disc::DiscReadService& discs,
+    infra::OptRef<const svc::ISaveFilesOnIo> saves
+) noexcept {
     TASTY_SEAT_BODY(OcramSectorEndpoint);
-    Base::serve();
+    saves_lent_ = saves.has_value();
+    if (Base::take_pass_())
+        serve_with_(discs, saves);
 }
 
 bool OcramSectorEndpoint::idle() const noexcept {
@@ -75,10 +79,6 @@ bool OcramSectorEndpoint::accepts_hook_(const SectorGrant& g) const noexcept {
     return g.body.on_mailbox();
 }
 
-void OcramSectorEndpoint::publish_hook_(const SectorRoute& r) noexcept {
-    w_.route.publish(r);
-}
-
 void OcramSectorEndpoint::prepare_hook_(const SectorGrant& g) noexcept {
     source_.bind(g.body);
     sector_.emplace(ocram::RingWriter<seat_owner::Io>::redeem(g.body.ring));
@@ -90,7 +90,7 @@ void OcramSectorEndpoint::prepare_hook_(const SectorGrant& g) noexcept {
     bool any = false;
     for (std::size_t i = 0; i < mounts_.size(); ++i) {
         const MountSlot& in = g.body.mounts[i];
-        const bool bind = blocks_.serves() && in.granted() && g.body.mount.lent();
+        const bool bind = saves_lent_ && in.granted() && g.body.mount.lent();
         mounts_[i].grant = bind ? in : MountSlot{};
         mounts_[i].taken = Asks{};
         mounts_[i].wanted.reset();
@@ -183,8 +183,7 @@ ocram::SectorAsk OcramSectorEndpoint::wanted_ask_() const noexcept {
     return ask;
 }
 
-void OcramSectorEndpoint::lose_(infra::Tally& count) noexcept {
-    count.add();
+void OcramSectorEndpoint::lose_() noexcept {
     release_();
     unbind_();
 }
@@ -193,7 +192,10 @@ ocram::SlotBinds OcramSectorEndpoint::binds_view_() noexcept {
     return bind_records_ ? seen_ : sector_->slot_binds();
 }
 
-void OcramSectorEndpoint::serve_bound_() noexcept {
+void OcramSectorEndpoint::serve_with_(
+    svc::disc::DiscReadService& discs,
+    infra::OptRef<const svc::ISaveFilesOnIo> saves
+) noexcept {
     if (!sector_ || !evt_ || !sector_->lent())
         return;
     if (!lease_())
@@ -205,10 +207,14 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
         tally_.rebinds.add();
     }
 
-    if (!sector_->echoed())
-        return lose_(tally_.ring_lost);
-    if (sector_->faulted() || (mount_ring_ && mount_ring_->faulted()))
-        return lose_(tally_.ring_faults);
+    if (!sector_->echoed()) {
+        tally_.ring_lost.add();
+        return lose_();
+    }
+    if (sector_->faulted() || (mount_ring_ && mount_ring_->faulted())) {
+        tally_.ring_faults.add();
+        return lose_();
+    }
     const bool rang = line_.rang();
     const ocram::SectorAsk want = wanted_ask_();
 
@@ -262,18 +268,21 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
         if (binds.has(k)) {
             risen_ = risen_.with(k);
         } else if (risen_.has(k)) {
-            return lose_(k == ocram::MailboxSlot::Sector ? tally_.ring_faults : tally_.mount_lost);
+            (k == ocram::MailboxSlot::Sector ? tally_.ring_faults : tally_.mount_lost).add();
+            return lose_();
         }
     }
     if (d.write_lba) {
         release_();
-        persist_write_(d);
+        if (saves)
+            persist_write_(*saves, d);
         return;
     }
     for (Mount& m : mounts_) {
-        if (!m.is_bound() || !m.wanted || !binds.has(m.k))
+
+        if (!saves || !m.is_bound() || !m.wanted || !binds.has(m.k))
             continue;
-        const Sent sent = publish_mount_(m);
+        const Sent sent = publish_mount_(*saves, m);
         if (sent == Sent::Gone)
             return;
         if (sent == Sent::Full) {
@@ -292,7 +301,7 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
     }
     const bool bound = binds.has(ocram::MailboxSlot::Sector);
     if (bound && wanted_) {
-        const Sent sent = publish_frame_(*wanted_);
+        const Sent sent = publish_frame_(discs, *wanted_);
         if (sent == Sent::Gone)
             return;
         if (sent == Sent::Stored) {
@@ -306,7 +315,7 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
     } else if (
         bound && next_ && ahead_left_ != proto::BlockCount{} && frames_waiting_() < kQueueAhead
     ) {
-        const Sent sent = publish_frame_(*next_);
+        const Sent sent = publish_frame_(discs, *next_);
         if (sent == Sent::Gone)
             return;
         if (sent == Sent::Stored) {
@@ -322,16 +331,17 @@ void OcramSectorEndpoint::serve_bound_() noexcept {
 
 OcramSectorEndpoint::Drained OcramSectorEndpoint::drain_evt_(bool rang) noexcept {
     Drained d{};
-    line_.drain_ring(rang, [this, &d]() noexcept {
-        if (evt_->pending()) {
-            while (const std::optional<Reader::Record> rec = evt_->next()) {
-                take_record_(*rec, d);
-                if (d.write_lba)
-                    break;
-            }
+
+    line_.consume_ring(rang);
+    if (evt_->pending()) {
+        while (const std::optional<Reader::Record> rec = evt_->next()) {
+            take_record_(*rec, d);
+            if (d.write_lba)
+                break;
         }
-        evt_->ack();
-    });
+    }
+    evt_->ack();
+    line_.rearm_ring(rang);
     if (d.write_lba)
         recheck_ = true;
     return d;
@@ -448,7 +458,10 @@ void OcramSectorEndpoint::judge_(Drained& d, ocram::SlotBinds binds) noexcept {
     }
 }
 
-void OcramSectorEndpoint::persist_write_(const Drained& d) noexcept {
+void OcramSectorEndpoint::persist_write_(
+    const svc::ISaveFilesOnIo& saves,
+    const Drained& d
+) noexcept {
     const infra::OptRef<Mount> m = mount_of_(d.write_k);
     if (!m || !m->is_bound() || !d.write_lba)
         return;
@@ -456,6 +469,7 @@ void OcramSectorEndpoint::persist_write_(const Drained& d) noexcept {
     tally_.card_writes.add();
 
     switch (blocks_.write_block(
+        saves,
         m->grant.slot,
         bytes,
         *d.write_lba,
@@ -481,11 +495,13 @@ bool OcramSectorEndpoint::retake_() noexcept {
     if (!lease_())
         return false;
     if (!sector_->echoed()) {
-        lose_(tally_.ring_lost);
+        tally_.ring_lost.add();
+        lose_();
         return false;
     }
     if (sector_->faulted()) {
-        lose_(tally_.ring_faults);
+        tally_.ring_faults.add();
+        lose_();
         return false;
     }
     return true;
@@ -509,11 +525,14 @@ std::span<const std::uint32_t> OcramSectorEndpoint::pack_(
     return out;
 }
 
-OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_frame_(proto::Lba lba) noexcept {
+OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_frame_(
+    svc::disc::DiscReadService& discs,
+    proto::Lba lba
+) noexcept {
     if (sector_->room() < kFrameOverhead + frame_)
         return Sent::Full;
     release_();
-    const std::span<const std::byte> bytes = source_.frame_for(lba);
+    const std::span<const std::byte> bytes = source_.frame_for(discs, lba);
     if (!retake_())
         return Sent::Gone;
     if (phase_ != Phase::Asking || !sector_->slot_bound())
@@ -526,14 +545,18 @@ OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_frame_(proto::Lba lba) no
         : Sent::Full;
 }
 
-OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_mount_(Mount& m) noexcept {
+OcramSectorEndpoint::Sent OcramSectorEndpoint::publish_mount_(
+    const svc::ISaveFilesOnIo& saves,
+    Mount& m
+) noexcept {
     const ocram::Words words = m.grant.frame;
     if (mount_ring_->room() < kFrameOverhead + words)
         return Sent::Full;
     release_();
     const proto::BlockSize bytes = m.grant.block_size();
     const std::span<std::byte> out = bytes.block_of(std::span<std::byte>{block_});
-    if (blocks_.read_block(m.grant.slot, bytes, *m.wanted, out) == SaveSlotBlocks::Read::Blank)
+    if (blocks_.read_block(saves, m.grant.slot, bytes, *m.wanted, out)
+        == SaveSlotBlocks::Read::Blank)
         tally_.card_blanks.add();
     if (!retake_())
         return Sent::Gone;

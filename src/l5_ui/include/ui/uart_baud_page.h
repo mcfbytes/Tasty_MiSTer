@@ -22,13 +22,13 @@ public:
         return PageId::UartBaud;
     }
 
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    MenuMask mask() const override;
+    MenuMask mask(const PageView& at) const override;
 
-    void set_selection(RowIndex i) override {
+    void set_selection(RowIndex i, PageCall&) override {
         TASTY_SEAT_BODY(UartBaudPage);
         sel_ = i;
     }
@@ -44,8 +44,8 @@ public:
     }
 
 private:
-    [[nodiscard]] RowIndex exit_row_() const noexcept;
-    void pick_(SpeedList::Pick at);
+    [[nodiscard]] RowIndex exit_row_(const PageView& at) const noexcept;
+    void pick_(SpeedList::Pick pos, PageCall& at);
 
     SerialDesk desk_{};
     RowIndex sel_{};

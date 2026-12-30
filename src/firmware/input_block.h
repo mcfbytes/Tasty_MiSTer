@@ -10,10 +10,11 @@
 #include "app/input/capture_hit.h"
 #include "app/input/host_led_watch.h"
 #include "app/input/input_build.h"
+#include "app/input/input_decode.h"
 #include "app/input/input_emit.h"
 #include "app/input/input_gates_cell.h"
 #include "app/input/input_main.h"
-#include "app/input/input_pipeline.h"
+#include "app/input/input_sample.h"
 #include "app/input/joymap_ends.h"
 #include "app/input/key_focus.h"
 #include "app/input/launcher_key_bridge.h"
@@ -48,6 +49,7 @@
 #include "seat_stops.h"
 #include "os/clock.h"
 #include "os/monotonic_clock.h"
+#include "proto/status_cell.h"
 #include "svc/input/input_rules_cell.h"
 #include "svc/input/input_service.h"
 
@@ -76,6 +78,8 @@ struct InputWiring {
     const app::CoreFrameCell& core_frames;
 
     const app::OptionCell& options;
+
+    const proto::StatusCell& status;
     os::MonotonicClock& clock;
     OpenVerdict& verdict;
 
@@ -102,7 +106,7 @@ public:
         app::input::InputBuild& build;
         app::input::PadLights& pad_lights;
 
-        infra::OptRef<app::input::InputPipeline> pipeline{};
+        infra::OptRef<const app::input::InputSample> sample{};
     };
 
     explicit InputBlock(const InputWiring& w) noexcept;
@@ -111,12 +115,10 @@ public:
 
     [[nodiscard]] Parts parts() noexcept;
 
-    void latch_cfg() noexcept;
-
     [[nodiscard]] std::optional<app::input::InputMain> make_main(const MainCx& cx) noexcept;
 
 private:
-    [[nodiscard]] std::optional<app::input::InputPipeline> open_pipeline_(
+    [[nodiscard]] std::optional<app::input::InputDecode> open_decode_(
         const InputWiring& w
     ) noexcept;
     [[nodiscard]] std::optional<xthread::SeatParkFds<SeatTag::Input>> open_fds_(
@@ -130,12 +132,13 @@ private:
     app::CoreInputBinding core_input_;
     app::input::JoyMapEnds joymap_;
     app::input::InputEmit input_emit_;
+    const app::input::InputSample input_sample_;
     app::input::LwPadEndpoint lw_pad_;
     app::input::InputBuild input_build_;
     app::input::PadLights pad_lights_;
     std::optional<app::input::HostLedWatch> led_watch_;
 
-    std::optional<app::input::InputPipeline> input_pipeline_;
+    std::optional<app::input::InputDecode> input_decode_;
     std::optional<xthread::SeatParkFds<SeatTag::Input>> input_fds_;
 };
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <type_traits>
 #include <utility>
 
 #include "app/event.h"
@@ -31,5 +32,16 @@ concept EventUiSink = requires(S& s, const Event& m, const Event::Head& h) {
 };
 
 using EventRoutes = infra::AllRouted;
+
+struct EventReplayRoutes {
+    template <class A>
+    static constexpr bool routed = std::is_same_v<A, Event::RequestRefused>;
+};
+
+template <class S>
+concept EventReplaySink = requires(S& s, const Event& m, const Event::Head& h) {
+    s.on(std::declval<const Event::RequestRefused&>(), h);
+    s.misrouted(m);
+};
 
 }

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "app/capture/avi_encoder.h"
 #include "app/capture/encode_status.h"
 #include "app/capture/raw_frame_slot.h"
 #include "app/capture/sidecar_msg.h"
+#include "app/picture_pixels.h"
+#include "app/rgb_rows.h"
 #include "app/types.h"
 #include "infra/park_timeout.h"
 #include "infra/seat.h"
@@ -22,6 +26,7 @@ public:
     struct Wiring {
 
         RawFrameChannel& channel;
+        const RawFrameSlab& slab;
         SidecarRing& out;
         EncodeStatusCell& status;
         const os::IClock& clock;
@@ -50,16 +55,28 @@ public:
     [[nodiscard]] const EncodeStatus& status() const noexcept { return st_; }
 
     using Result = bool;
-    Result on(const RawFrameSlot::Open& s, ControlGeneration head) noexcept;
-    Result on(const RawFrameSlot::Frame& s, ControlGeneration head) noexcept;
-    Result on(const RawFrameSlot::Close& s, ControlGeneration head) noexcept;
-    Result misrouted(const RawFrameSlot& m) noexcept;
+    Result on(
+        const RawFrameSlot::Open& s,
+        ControlGeneration head,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    Result on(
+        const RawFrameSlot::Frame& s,
+        ControlGeneration head,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    Result on(
+        const RawFrameSlot::Close& s,
+        ControlGeneration head,
+        std::span<const std::byte> stripe
+    ) noexcept;
+    Result misrouted(const RawFrameSlot& m, std::span<const std::byte> stripe) noexcept;
 
 private:
-    [[nodiscard]] bool emit_(const RawFrameSlot& s) noexcept;
+    [[nodiscard]] bool emit_() noexcept;
 
     template <class A>
-    [[nodiscard]] bool emit_runs_(const A& s, ControlGeneration gen) noexcept;
+    [[nodiscard]] bool emit_runs_(const A& s, const RgbRows& rgb, ControlGeneration gen) noexcept;
 
     [[nodiscard]] bool push_(const SidecarMsg& m) noexcept;
 
@@ -68,12 +85,13 @@ private:
     template <class A>
     [[nodiscard]] bool chunk_(
         const A& s,
+        const RgbRows& rgb,
         ControlGeneration gen,
         bool real,
         SidecarMsg::Row& row
     ) noexcept;
 
-    [[nodiscard]] svc::Crc32 hash_rows(const RawFrameSlot::Frame& s) noexcept;
+    [[nodiscard]] svc::Crc32 hash_rows(PicturePixels width, const RgbRows& rgb) noexcept;
 
     Wiring w_;
     RawFrameChannel::Job job_{};

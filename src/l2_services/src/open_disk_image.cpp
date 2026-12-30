@@ -17,7 +17,6 @@
 #include "svc/disk_format_pick.h"
 #include "svc/nib_codec.h"
 
-#include "svc/gcr_sector_map.h"
 #include "svc/gcr_track_image.h"
 #include "svc/image_admission.h"
 #include "svc/mirror_source.h"
@@ -180,11 +179,6 @@ Ex<std::vector<std::byte>> read_whole(IDiskImage& image) {
 
 namespace {
 
-[[nodiscard]] proto::FileSize sector_image_bytes(proto::FileSize size) noexcept {
-    const gcr::SectorMap map = gcr::SectorMap::of_image(size);
-    return size.min(gcr::SectorMap::kSector.bytes_of(map.sectors()));
-}
-
 [[nodiscard]] std::vector<std::byte> read_prefix(IFile& file, proto::FileSize want) {
     std::vector<std::byte> bytes = want.zeroed<std::vector<std::byte>>();
     file.read_prefix_at(proto::kFileStart, std::span<std::byte>{bytes}).resize_in(bytes);
@@ -208,7 +202,7 @@ namespace {
     switch (pick->row.codec) {
         case DiskCodec::GcrSectors:
             return std::unique_ptr<IMirrorSource>{
-                new SectorMirror{pick->size, read_prefix(**file, sector_image_bytes(pick->size))}
+                new SectorMirror(SectorMirror::of_file(**file, pick->size))
             };
         case DiskCodec::GcrTracks:
 
@@ -225,8 +219,7 @@ namespace {
             std::optional<std::vector<std::byte>> disk = t64::to_d64(tape);
             if (!disk)
                 return std::unexpected(Error{Errc::bad_format, ERR_SITE(), 0});
-            const proto::FileSize size = proto::FileSize::of(std::span<const std::byte>{*disk});
-            return std::unique_ptr<IMirrorSource>{new SectorMirror{size, std::move(*disk)}};
+            return std::unique_ptr<IMirrorSource>{new SectorMirror{std::move(*disk)}};
         }
         case DiskCodec::Raw:
         case DiskCodec::Nib:

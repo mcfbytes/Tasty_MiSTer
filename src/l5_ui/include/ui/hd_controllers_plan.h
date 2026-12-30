@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -12,7 +11,8 @@
 
 #include "infra/seat.h"
 #include "infra/tally.h"
-#include "ui/hd_plan.h"
+#include "ui/hd_rows/hd_plan_state.h"
+#include "ui/hd_rows/hd_row_plan.h"
 #include "ui/settings/setting_format.h"
 #include "ui/settings/setting_host.h"
 #include "svc/types.h"
@@ -21,35 +21,36 @@ namespace mister::ui {
 
 struct HdPlanInputs;
 
-class HdControllersPlan final : public IHdPlan, public ISettingHost {
+struct HdControllersState final : public ISettingHost, public HdPlanState {
     TASTY_SEAT_RESIDENT(Ui);
 
-public:
-    explicit HdControllersPlan(const HdPlanInputs& in);
-    HdControllersPlan(const HdControllersPlan&) = delete;
-    HdControllersPlan& operator=(const HdControllersPlan&) = delete;
+    explicit HdControllersState(const HdPlanInputs& in);
+    HdControllersState(const HdControllersState&) = delete;
+    HdControllersState& operator=(const HdControllersState&) = delete;
 
-    PageId id() const override;
-    std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
-    Footnote footnote(const IRow& focused) const override;
-    infra::Tally refusals() const noexcept override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
+    Shown shown(svc::SettingId id, const PageView& at) const override;
+    void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+    Transition open(svc::SettingId id, PageCall& at) override;
+    using HdPlanState::open;
     void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
-
-private:
+    void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
     SettingAccess access_;
     infra::Tally refusals_{};
     std::string define_label_;
+};
 
-    ISettingHost& host_{*this};
-    std::vector<std::unique_ptr<IRow>> owned_;
-    std::vector<std::reference_wrapper<IRow>> refs_;
+class HdControllersPlan final : public HdRowPlan<HdControllersState> {
+    TASTY_SEAT_RESIDENT(Ui);
+
+public:
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
+    explicit HdControllersPlan(const HdPlanInputs& in);
+    HdControllersPlan(const HdControllersPlan&) = delete;
+    HdControllersPlan& operator=(const HdControllersPlan&) = delete;
+    PageId id() const override;
+    std::string_view title() const override;
+    infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
 };
 
 }

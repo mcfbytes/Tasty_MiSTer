@@ -29,7 +29,10 @@ public:
 
     void on_core_detached() noexcept;
 
-    void reset_joy_edges() noexcept { e_.joy_edge_reset.request(); }
+    void reset_joy_edges() noexcept {
+        TASTY_SEAT_BODY(CoreInputBinding);
+        e_.joy_edge_reset.request();
+    }
 
     [[nodiscard]] CoreEdgeSeq core_edges() const noexcept { return core_edges_; }
 

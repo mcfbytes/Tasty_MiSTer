@@ -3,28 +3,30 @@
 
 #include <optional>
 
-#include "app/api/api_main.h"
 #include "app/capture/capture_main.h"
 #include "app/capture/encode_main.h"
 #include "app/capture/rec_write_main.h"
-#include "app/connect/connect_main.h"
-#include "app/hd/hd_osd_main.h"
 #include "app/input/input_main.h"
-#include "app/launcher/launcher_main.h"
 #include "app/pcm/pcm_main.h"
 #include "app/rt_main.h"
+#include "app/ui_page_record.h"
 #include "boot_parts.h"
 #include "diag_main.h"
 #include "infra/prelude.h"
+#include "infra/opt_ref.h"
 #include "io_riders.h"
 #include "infra/seat.h"
 #include "infra/seat_set.h"
+#include "latched_mains.h"
+#include "latched_seats.h"
 #include "main_cx.h"
+#include "open_verdict.h"
 #include "process_main.h"
 #include "reactor/frame_main.h"
 #include "residents.h"
 #include "seat_set.h"
 #include "spine_park.h"
+#include "svc/config_snapshot.h"
 #include "svc/disc/prefetch_main.h"
 #include "svc/io_main.h"
 #include "svc/nic_main.h"
@@ -38,16 +40,22 @@ struct Mains {
     struct Latched {
         TASTY_SEAT_EXEMPT(boot);
 
-        Latched(const MainCx& cx, Residents& r) noexcept;
-        std::optional<app::launcher::LauncherMain> launcher;
-        std::optional<app::hd::HdOsdMain> hd;
-        std::optional<app::connect::ConnectMain> connect;
-        std::optional<app::api::ApiMain> api;
+        Latched(const MainCx& cx, LatchedSeats& seats) noexcept : mains(seats.mains(cx)) {}
+
+        LatchedMains mains;
+    };
+
+    struct LatchTerms {
+        infra::OptRef<LatchedSeats> seats;
+        UiMain::BootLends ui;
+        OpenVerdict& verdict;
     };
 
     Mains(const BootParts& plat, const MainCx& cx, Residents& r, SpinePark park) noexcept;
 
-    void latch(const MainCx& cx, Residents& r) noexcept;
+    void latch(const svc::ConfigSnapshot& boot, const LatchTerms& t) noexcept;
+
+    void seat_latched(const MainCx& cx, infra::OptRef<LatchedSeats> seats) noexcept;
     [[nodiscard]] MainSlots slots() noexcept;
     [[nodiscard]] infra::SeatSet pause_seats() noexcept;
 

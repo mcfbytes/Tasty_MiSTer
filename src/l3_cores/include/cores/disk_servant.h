@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -18,6 +19,7 @@
 #include "proto/drive_speed.h"
 #include "proto/link/capture_tally.h"
 #include "proto/disk_protocol.h"
+#include "proto/disk_protocol_row.h"
 #include "proto/types.h"
 #include "proto/user_io/poll_frame.h"
 
@@ -59,7 +61,11 @@ public:
 
     virtual void notice(proto::DiskNotice) noexcept {}
 
+    [[nodiscard]] virtual bool owes_leaving() const noexcept { return false; }
+
     virtual void set_speed(proto::DriveSpeed) noexcept {}
+
+    virtual void set_trays(proto::DiskUnits) noexcept {}
 
     virtual void release() noexcept = 0;
 
@@ -69,7 +75,7 @@ public:
 
     [[nodiscard]] virtual ServantNotice take_notice() noexcept { return ServantNotice::None; }
 
-    [[nodiscard]] virtual infra::OptRef<const DriveTally> tally() const noexcept { return {}; }
+    [[nodiscard]] virtual std::optional<DriveTally> tally() const noexcept { return std::nullopt; }
 
     [[nodiscard]] virtual infra::OptRef<const proto::link::CaptureTally>
     capture_tally() const noexcept {

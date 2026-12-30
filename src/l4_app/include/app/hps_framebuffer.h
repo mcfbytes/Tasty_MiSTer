@@ -38,6 +38,8 @@ struct FbScanWindow {
     [[nodiscard]] hal::FbScanBox scan_box() const noexcept;
 };
 
+enum class FbReveal : std::uint8_t { AtOnce, Held };
+
 class HpsFramebuffer {
     TASTY_SEAT_RESIDENT(Ui);
 
@@ -66,7 +68,13 @@ public:
 
     [[nodiscard]] Ex<FbLease> raise(FbTenant who) noexcept;
 
-    [[nodiscard]] Ex<FbLease> raise_view(FbTenant who, const FbView& view) noexcept;
+    [[nodiscard]] Ex<FbLease> raise_view(
+        FbTenant who,
+        const FbView& view,
+        FbReveal when = FbReveal::AtOnce
+    ) noexcept;
+
+    [[nodiscard]] Ex<void> reveal(const FbLease& lease) noexcept;
 
     [[nodiscard]] Ex<void> drop(const FbLease& lease) noexcept;
 
@@ -95,7 +103,7 @@ public:
     [[nodiscard]] infra::Tally refused() const noexcept { return refused_; }
 
 private:
-    [[nodiscard]] Ex<void> publish_(const FbView& picture, FbScanWindow window) noexcept;
+    [[nodiscard]] Ex<void> publish_(const FbView& picture, const hal::FbScanBox& window) noexcept;
 
     void write_mode_param_(const FbView& picture) noexcept;
 

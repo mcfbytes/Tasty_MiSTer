@@ -8,8 +8,7 @@
 #include "app/display_id.h"
 #include "app/event.h"
 #include "app/key_map_latch.h"
-#include "app/link_tx_channel.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/trial.h"
 #include "app/ui_request.h"
 #include "infra/opt_ref.h"
@@ -28,15 +27,16 @@ class LiveApply final {
 
 public:
     struct Wiring {
-        CoreIni& core_ini;
-        SettingsWriter& writer;
         const CoreModeCell& core_mode;
-        LinkTxChannel<SeatTag::Main>& link;
-        EventQueue<SeatTag::Main>& owner_events;
-        OwnerTally& tally;
         const os::IClock& clock;
 
         infra::OptRef<const DisplayIdCell> display_id{};
+    };
+
+    struct With {
+        CoreIni& ini;
+        SettingsWriter& writer;
+        OwnerIo& io;
     };
 
     explicit LiveApply(const Wiring& w) noexcept;
@@ -46,39 +46,46 @@ public:
     void bound(proto::ConfSwitches sent) noexcept;
     void unbound() noexcept;
 
-    void on(const UiRequest::TrialSetting& req, const UiRequest::Head& head);
-    void on(const UiRequest::TrialEnd& req, const UiRequest::Head& head);
-    void on(const UiRequest::Rescue& req, const UiRequest::Head& head);
+    void on(const UiRequest::TrialSetting& req, const UiRequest::Head& head, const With& with);
+    void on(const UiRequest::TrialEnd& req, const UiRequest::Head& head, const With& with);
+    void on(const UiRequest::Rescue& req, const UiRequest::Head& head, const With& with);
 
-    void after_write();
+    void after_write(const With& with);
 
-    void tick();
+    void tick(const With& with);
 
-    [[nodiscard]] std::optional<os::Deadline> next_due() const noexcept;
+    [[nodiscard]] std::optional<os::Deadline> next_due(const CoreIni& ini) const noexcept;
 
     [[nodiscard]] bool take_reload_owed() noexcept;
+
+    void owe_reload() noexcept;
 
     static constexpr std::chrono::milliseconds kKeyMapRetry{1};
 
 private:
-    void send_key_map_();
+    void send_key_map_(const With& with);
 
-    void apply_overlay_();
+    void apply_overlay_(const With& with);
 
-    void end_trial_(TrialAnswer answer, CorrelationTag tag);
+    void end_trial_(TrialAnswer answer, CorrelationTag tag, const With& with);
 
-    [[nodiscard]] bool direct_video_in_force_() const noexcept;
-    void on_safe_picture_(CorrelationTag tag);
-    void on_rescue_write_(RescueAct act, CorrelationTag tag);
-    void answer_(svc::SettingId id, TrialAnswer answer, CorrelationTag tag) noexcept;
-    void answer_(RescueAct act, RescueVerdict verdict, CorrelationTag tag) noexcept;
+    [[nodiscard]] bool direct_video_in_force_(const CoreIni& ini) const noexcept;
+    void on_safe_picture_(CorrelationTag tag, const With& with);
+    void on_rescue_write_(RescueAct act, CorrelationTag tag, const With& with);
+    static void answer_(
+        svc::SettingId id,
+        TrialAnswer answer,
+        CorrelationTag tag,
+        OwnerIo& io
+    ) noexcept;
+    static void answer_(
+        RescueAct act,
+        RescueVerdict verdict,
+        CorrelationTag tag,
+        OwnerIo& io
+    ) noexcept;
 
-    CoreIni& core_ini_;
-    SettingsWriter& writer_;
     const CoreModeCell& core_mode_;
-    LinkTxChannel<SeatTag::Main>& link_;
-    EventQueue<SeatTag::Main>::Producer owner_events_;
-    OwnerTally& tally_;
     const os::IClock& clock_;
     KeyMapLatch key_map_{};
     CoreModeCell::Reader core_mode_reader_{};

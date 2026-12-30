@@ -549,44 +549,54 @@ struct Facts {
     bool standing = false;
 };
 
-template <class T>
-[[nodiscard]] constexpr T arm_of(const Facts& f) noexcept {
-    T a{};
-    if constexpr (requires { a.gen; })
-        a.gen = f.gen;
-    if constexpr (requires { a.loaded; })
-        a.loaded = f.loaded;
-    if constexpr (requires { a.conf_gen; })
-        a.conf_gen = f.conf_gen;
-    if constexpr (requires { a.why; })
-        a.why = f.why;
-    if constexpr (requires { a.cold; })
-        a.cold = f.cold;
-    if constexpr (requires { a.bound; })
-        a.bound = f.bound;
-    if constexpr (requires { a.front_end; })
-        a.front_end = f.front_end;
-    if constexpr (requires { a.by_bridge; })
-        a.by_bridge = f.by_bridge;
-    return a;
-}
-
-template <std::size_t... I>
-[[nodiscard]] constexpr Arm make_indexed(
-    PhaseKind k,
-    const Facts& f,
-    std::index_sequence<I...>
-) noexcept {
-    Arm out{};
-    ((static_cast<std::size_t>(k) == I ? (void)(out = arm_of<std::variant_alternative_t<I, Arm>>(f))
-                                       : (void)0),
-     ...);
-    return out;
-}
-
 [[nodiscard]] constexpr Arm make(PhaseKind k, const Facts& f) noexcept {
-    return make_indexed(k, f, std::make_index_sequence<kPhases>{});
+    switch (k) {
+        case PhaseKind::Idle:
+            return Idle{};
+        case PhaseKind::Asked:
+            return Asked{.gen = f.gen};
+        case PhaseKind::Parking:
+            return Parking{.gen = f.gen};
+        case PhaseKind::Programming:
+            return Programming{.gen = f.gen, .loaded = f.loaded};
+        case PhaseKind::AwaitIdentity:
+            return AwaitIdentity{.gen = f.gen, .tries = 0, .bound = f.bound};
+        case PhaseKind::AwaitConfStr:
+            return AwaitConfStr{.gen = f.gen, .loaded = f.loaded, .bound = f.bound};
+        case PhaseKind::Building:
+            return Building{.gen = f.gen, .conf_gen = f.conf_gen, .bound = f.bound};
+        case PhaseKind::Tail:
+            return Tail{.gen = f.gen, .conf_gen = f.conf_gen};
+        case PhaseKind::Up:
+            return Up{.gen = f.gen, .conf_gen = f.conf_gen};
+        case PhaseKind::Refused:
+            return Refused{
+                .gen = f.gen,
+                .why = f.why,
+                .front_end = f.front_end,
+                .by_bridge = f.by_bridge
+            };
+        case PhaseKind::Recovering:
+            return Recovering{.gen = f.gen, .under = Idle{}};
+        case PhaseKind::Rebooting:
+            return Rebooting{.cold = f.cold, .under = Idle{}};
+        case PhaseKind::kCount:
+            break;
+    }
+    return Idle{};
 }
+
+static_assert(
+    [] {
+        for (std::size_t i = 0; i < kPhases; ++i) {
+            const auto k = static_cast<PhaseKind>(i);
+            if (kind(make(k, Facts{})) != k)
+                return false;
+        }
+        return true;
+    }(),
+    "make answers each kind with its own arm"
+);
 
 [[nodiscard]] constexpr std::optional<proto::BindGeneration> gen_of(const Arm& p) noexcept {
     using K = PhaseKind;

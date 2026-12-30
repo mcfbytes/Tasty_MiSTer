@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
+#include "infra/listed_enum.h"
 #include "proto/types.h"
 
 namespace mister::cores::n64 {
@@ -14,8 +17,9 @@ enum class SystemType : std::uint32_t {
     Unknown,
 };
 
-[[nodiscard]] constexpr SystemType system_type_of(proto::FieldValue v) noexcept {
-    return static_cast<SystemType>(v.v);
+[[nodiscard]] constexpr std::optional<SystemType> system_type_of(proto::FieldValue v) noexcept {
+    constexpr std::array kAll{SystemType::Ntsc, SystemType::Pal, SystemType::Unknown};
+    return infra::listed_enum_of(kAll, v.v);
 }
 
 [[nodiscard]] constexpr proto::FieldValue field_of(SystemType t) noexcept {

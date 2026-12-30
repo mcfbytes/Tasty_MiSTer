@@ -26,34 +26,39 @@ class HdListPage final : public Page, public IMaskRebuild {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    HdListPage(std::unique_ptr<IHdPlan> plan, PageArg push_arg, HdFocusMemory& memory);
+    HdListPage(std::unique_ptr<IHdPlan> plan, PageArg push_arg, const PageView& at);
 
     PageId id() const override;
+    void on_exit(PageCall& at) noexcept override;
 
     PageFacts facts() const override;
 
-    bool walk(PageWalk& out) const override;
+    bool walk(PageWalk& out, const PageView& at) const override;
 
-    bool describe_hub(app::hd::PageDescription& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    void on_facts(const SystemFacts& facts, const SessionFacts& session) override;
+    bool describe_hub(app::hd::PageDescription& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+
+    std::optional<Transition> on_answer(const PopupAnswer& answer, PageCall& at) override;
+    [[nodiscard]] AskId held_ask() const noexcept;
+    void hold_ask(AskId ask) noexcept;
+    void on_facts(PageCall& at) override;
 
     infra::OptRef<IMaskRebuild> mask_rebuild() override;
-    void rebuild(const proto::ItemTable& table, const BuildEnv& env) override;
+    void rebuild(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) override;
     proto::SubmenuNo page() const noexcept override;
 
-    MenuMask mask() const override;
-    void set_selection(RowIndex i) override;
+    MenuMask mask(const PageView& at) const override;
+    void set_selection(RowIndex i, PageCall& at) override;
     RowIndex selection() const override;
 
-    std::optional<TierRun> tier_run(RowIndex at) const override;
+    std::optional<TierRun> tier_run(RowIndex row, const PageView& at) const override;
 
-    [[nodiscard]] bool empty() const;
+    [[nodiscard]] bool empty(const PageView& at) const;
     infra::Tally refusals() const noexcept override;
     ConnectDemand connect_demand() const override;
     app::StatusDemand status_demand() const override;
 
-    Transition on_tick(PageContext& ctx) override;
+    Transition on_tick(PageCall& at) override;
     bool holds_live_script() const override;
     bool bt_pairing_active() const override;
 
@@ -87,12 +92,16 @@ private:
     };
 
     [[nodiscard]] PageRows page_rows_() const;
-    [[nodiscard]] IRow& row_(const PageRows& s, RowIndex page_row) const;
-    [[nodiscard]] bool shown_(const PageRows& s, RowIndex page_row) const;
-    [[nodiscard]] bool focusable_(RowIndex page_row) const;
-    [[nodiscard]] std::optional<RowIndex> first_focusable_from_(RowIndex page_row) const;
-    [[nodiscard]] std::optional<RowIndex> recalled_() const;
-    [[nodiscard]] std::optional<RowIndex> preferred_() const;
+
+    [[nodiscard]] RowIndex plan_row_(const PageRows& s, RowIndex page_row) const;
+    [[nodiscard]] bool shown_(const PageRows& s, RowIndex page_row, const PageView& at) const;
+    [[nodiscard]] bool focusable_(RowIndex page_row, const PageView& at) const;
+    [[nodiscard]] std::optional<RowIndex> first_focusable_from_(
+        RowIndex page_row,
+        const PageView& at
+    ) const;
+    [[nodiscard]] std::optional<RowIndex> recalled_(const PageView& at) const;
+    [[nodiscard]] std::optional<RowIndex> preferred_(const PageView& at) const;
 
     struct Window {
         infra::IndexedArray<RowIndex, app::hd::PageDescription::kMaxRows, RowIndex> page_row{};
@@ -102,14 +111,13 @@ private:
         RowCount total{};
     };
 
-    [[nodiscard]] Window window_(RowIndex prev_first) const;
-    void focus_(RowIndex i);
+    [[nodiscard]] Window window_(RowIndex prev_first, const PageView& at) const;
+    void focus_(RowIndex i, PageCall& at);
 
-    void refocus_();
+    void refocus_(PageCall& at);
 
     std::unique_ptr<IHdPlan> plan_;
     PageArg push_arg_;
-    HdFocusMemory& memory_;
     RowIndex sel_{};
     infra::Tally refusals_{};
 };

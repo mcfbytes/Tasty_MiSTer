@@ -2,9 +2,8 @@
 #pragma once
 
 #include <cstddef>
-#include <functional>
-#include <span>
-#include <vector>
+#include <memory>
+#include <optional>
 
 #include "infra/seat.h"
 #include "infra/tally.h"
@@ -15,7 +14,9 @@
 
 namespace mister::ui {
 
-class NetworkPlan final : public ConnectSlotPlan, public ISettingHost {
+struct HdPlanInputs;
+
+class NetworkPlan final : public ConnectSlotPlan {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
@@ -23,31 +24,37 @@ public:
 
     PageId id() const override;
     std::string_view title() const override;
-    std::span<const std::reference_wrapper<IRow>> rows() const override;
-    RowCx row_cx() const override;
     RowCount pinned() const noexcept override;
-    Footnote footnote(const IRow& focused) const override;
+    Footnote row_footnote(RowIndex i, const PageView& at) const override;
     infra::Tally refusals() const noexcept override;
+    std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at) override;
     ConnectDemand connect_demand() const override;
 
-    bool slot_shown(SlotId slot) const override;
-    app::hd::PageDescription::Row slot_describe(SlotId slot) const override;
-    Transition slot_select(SlotId slot) override;
-
-    Shown shown(svc::SettingId id) const override;
-    void step(svc::SettingId id, CycleDir dir) override;
-    Transition open(svc::SettingId id) override;
-    void refuse() override;
-    void set(svc::SettingId id, const svc::SettingEdit& edit) override;
+    bool slot_shown(SlotId slot, const PageView& at) const override;
+    app::hd::PageDescription::Row slot_describe(SlotId slot, const PageView& at) const override;
+    Transition slot_select(SlotId slot, PageCall& at) override;
 
 private:
-    SettingAccess access_;
-    SettingRow privacy_{svc::SettingId::HdStreamPrivacy};
-    infra::Tally refusals_{};
+    class SettingsHost final : public ISettingHost {
+        TASTY_SEAT_RESIDENT(Ui);
 
-    ISettingHost& host_{*this};
+    public:
+        Shown shown(svc::SettingId id, const PageView& at) const override;
+        void step(svc::SettingId id, CycleDir dir, PageCall& at) override;
+        Transition open(svc::SettingId id, PageCall& at) override;
+        void refuse() override;
+        void set(svc::SettingId id, const svc::SettingEdit& edit, PageCall& at) override;
 
-    std::vector<std::reference_wrapper<IRow>> refs_;
+        SettingAccess access_;
+        infra::Tally refusals_{};
+    };
+
+    infra::OptRef<IRow> setting_row_(RowIndex at) const override;
+    RowView setting_view_(const PageView& at) const override;
+    RowCx setting_cx_(PageCall& at) override;
+
+    SettingsHost host_;
+    std::unique_ptr<IRow> privacy_;
 };
 
 }

@@ -40,6 +40,14 @@ void FrontEndBackground::round(
     }
 }
 
+void FrontEndBackground::drop_pending() noexcept {
+    TASTY_SEAT_BODY(FrontEndBackground);
+    if (!pending_)
+        return;
+    pending_ = false;
+    dropped_.add();
+}
+
 bool FrontEndBackground::on_key(
     const app::input::RawKeyEdge& edge,
     const StatusView& status,

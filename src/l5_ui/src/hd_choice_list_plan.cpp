@@ -17,22 +17,22 @@ constexpr std::string_view kTitle = "Choose";
 
 }
 
-HdChoiceListPlan::HdChoiceListPlan(const HdPlanInputs& in) : ctx_(in.ctx), title_(kTitle) {
+HdChoiceListState::HdChoiceListState() : title_(kTitle) {
+    TASTY_SEAT_BODY(HdChoiceListState);
+}
+
+HdChoiceListPlan::HdChoiceListPlan(const HdPlanInputs& in) : HdRowPlan<HdChoiceListState>() {
     TASTY_SEAT_BODY(HdChoiceListPlan);
-    const app::LoadChoiceAsk* asked = ctx_.core.choice();
+    const app::LoadChoiceAsk* asked = in.at.ctx.core.choice();
     if (asked == nullptr || asked->offered().empty())
         return;
-    ask_ = *asked;
-    ctx_.core.opened(ask_.asked);
-    if (!ask_.title.empty())
-        title_ = ask_.title.view();
-    const std::span<const app::LoadChoiceAsk::Label> offered = ask_.offered();
-    rows_.reserve(offered.size());
+    state_.ask_ = *asked;
+    in.at.ctx.core.opened(state_.ask_.asked);
+    if (!state_.ask_.title.empty())
+        state_.title_ = state_.ask_.title.view();
+    const std::span<const app::LoadChoiceAsk::Label> offered = state_.ask_.offered();
     for (std::size_t place = 0; place < offered.size(); ++place)
-        rows_.emplace_back(*this, cores::LoadChoice::at(place), offered[place].view());
-    refs_.reserve(rows_.size());
-    for (ChoiceRow& r : rows_)
-        refs_.emplace_back(r);
+        list_.add(std::make_unique<HdChoiceListState::ChoiceRow>(cores::LoadChoice::at(place)));
 }
 
 PageId HdChoiceListPlan::id() const {
@@ -42,20 +42,15 @@ PageId HdChoiceListPlan::id() const {
 
 std::string_view HdChoiceListPlan::title() const {
     TASTY_SEAT_BODY(HdChoiceListPlan);
-    return title_;
-}
-
-std::span<const std::reference_wrapper<IRow>> HdChoiceListPlan::rows() const {
-    TASTY_SEAT_BODY(HdChoiceListPlan);
-    return refs_;
+    return state_.title_;
 }
 
 infra::Tally HdChoiceListPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdChoiceListPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-Transition HdChoiceListPlan::pick_(cores::LoadChoice choice) {
+Transition HdChoiceListState::pick_(cores::LoadChoice choice, PageCall& at) {
     const app::UiRequest::LoadFile again{
         .index = ask_.index,
         .choice = choice,
@@ -63,22 +58,26 @@ Transition HdChoiceListPlan::pick_(cores::LoadChoice choice) {
         .scope = ask_.scope,
         .path = ask_.path
     };
-    if (!push_ask(ctx_.ui_requests, again))
+    if (!push_ask(at.ctx.ui_requests, again))
         refusals_.add();
     return Transition::pop();
 }
 
-app::hd::PageDescription::Row HdChoiceListPlan::ChoiceRow::describe(const RowCx&) const {
+app::hd::PageDescription::Row HdChoiceListState::ChoiceRow::describe(
+    const HdChoiceListState& s,
+    const RowView&
+) const {
     TASTY_SEAT_BODY(ChoiceRow);
     app::hd::PageDescription::Row r{};
     r.kind = app::hd::PageDescription::RowKind::Action;
-    (void)r.label.assign(label_);
+    if (const auto label = choice_.among(s.ask_.offered()))
+        (void)r.label.assign(label->view());
     return r;
 }
 
-Transition HdChoiceListPlan::ChoiceRow::select(const RowCx&) {
+Transition HdChoiceListState::ChoiceRow::select(HdChoiceListState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(ChoiceRow);
-    return plan_.pick_(choice_);
+    return s.pick_(choice_, cx.at);
 }
 
 }

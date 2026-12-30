@@ -2,14 +2,13 @@
 #include "proto/link/frame_pad_encoder.h"
 
 #include "infra/prelude.h"
+#include "proto/link/joystick_port.h"
 
 namespace mister::proto::link {
 
 Ex<void> FramePadEncoder::digital(UioOp opcode, JoyMask map) {
     TASTY_SEAT_BODY(FramePadEncoder);
-    if (!frame_)
-        return std::unexpected(proto::word(opcode).refusal(Errc::not_found, ERR_SITE()));
-    ILinkFrame& frame = *frame_;
+    ILinkFrame& frame = frame_;
     if (auto e = frame.begin(opcode); !e)
         return e;
     const hal::LinkHalves halves = map.halves();
@@ -23,15 +22,13 @@ Ex<void> FramePadEncoder::digital(UioOp opcode, JoyMask map) {
 
 Ex<void> FramePadEncoder::stick(UioOp opcode, AnalogIndex index, StickPos pos) {
     TASTY_SEAT_BODY(FramePadEncoder);
-    if (!frame_)
-        return std::unexpected(proto::word(opcode).refusal(Errc::not_found, ERR_SITE()));
-    ILinkFrame& frame = *frame_;
+    ILinkFrame& frame = frame_;
     if (auto e = frame.begin(opcode); !e)
         return e;
     if (auto e = frame.word(index.wire_word()); !e)
         return e;
 
-    if (port_.wire().analog_word) {
+    if (analog_word_) {
 
         if (auto e = frame.word(hal::LinkWord{pos.packed()}); !e)
             return e;

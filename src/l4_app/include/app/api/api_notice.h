@@ -94,6 +94,10 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "unsupported_cartridge";
         case InfoId::MglOptionRefused:
             return "mgl_option_refused";
+        case InfoId::DiscNoRestart:
+            return "disc_no_restart";
+        case InfoId::DiscNoRestartReload:
+            return "disc_no_restart_reload";
         case InfoId::CdSaveWritten:
             return "cd_save_written";
         case InfoId::CdSaveLoadFailed:
@@ -104,6 +108,28 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "cd_save_erase_refused";
         case InfoId::CdSaveFailed:
             return "cd_save_failed";
+        case InfoId::CardCreated:
+            return "card_created";
+        case InfoId::CardCreateFailed:
+            return "card_create_failed";
+        case InfoId::CartSaveFailed:
+            return "cart_save_failed";
+        case InfoId::SavingCartridge:
+            return "saving_cartridge";
+        case InfoId::CartSaveStalled:
+            return "cart_save_stalled";
+        case InfoId::CartSaveUnwritten:
+            return "cart_save_unwritten";
+        case InfoId::CheatCodeInvalid:
+            return "cheat_code_invalid";
+        case InfoId::CheatEngineFailed:
+            return "cheat_engine_failed";
+        case InfoId::NicUnproven:
+            return "nic_unproven";
+        case InfoId::NicLinkRefused:
+            return "nic_link_refused";
+        case InfoId::NicStartFailed:
+            return "nic_start_failed";
     }
     return std::nullopt;
 }
@@ -133,6 +159,10 @@ using ApiNoticeLane = xthread::CountedLane<ApiNotice, kNoticeDepth, SeatTag::Ui,
             return "source_unreadable";
         case R::ConversionFailed:
             return "conversion_failed";
+        case R::SaveNotOpened:
+            return "save_not_opened";
+        case R::SaveNotBackedUp:
+            return "save_not_backed_up";
         case R::kCount:
             break;
     }

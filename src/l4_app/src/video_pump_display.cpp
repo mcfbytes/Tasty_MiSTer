@@ -10,18 +10,18 @@ void VideoPump::ensure_edid_read() {
     if (load_.edid_read || !seat_.attached() || !seat_.init_ok())
         return;
     load_.edid_read = true;
-    if (const auto r = video_->hdmi().refresh_edid(); !r)
+    if (const auto r = video_.hdmi().refresh_edid(seat_.io()); !r)
         last_error_ = r.error();
     publish_display_id();
 }
 
 void VideoPump::publish_display_id() noexcept {
     TASTY_SEAT_BODY(VideoPump);
-    if (!display_id_cell_ || !video_)
+    if (!display_id_cell_)
         return;
 
     display_id_cell_->publish(
-        svc::video::DisplayId{.maker = svc::video::edid_maker_id(video_->hdmi().edid().full())}
+        svc::video::DisplayId{.maker = svc::video::edid_maker_id(video_.hdmi().edid().full())}
     );
 }
 

@@ -7,6 +7,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "svc/types.h"
+#include "ui/ask_id.h"
 #include "ui/browser_session.h"
 #include "ui/confirm_host.h"
 #include "ui/page.h"
@@ -32,9 +33,9 @@ class ScriptsEntry final : private IConfirmHost {
 public:
     explicit ScriptsEntry(const SessionFacts& session) noexcept : session_(session) {}
 
-    void bind(PageContext& ctx);
+    Transition open(PageCall& at);
 
-    Transition open(PageContext& ctx);
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
 
     void on_facts(const SessionFacts& session) noexcept { session_ = session; }
 
@@ -44,28 +45,19 @@ public:
     }
 
 private:
-    infra::OptRef<BrowserLaunch> browser_() const noexcept {
-        return launches_ ? launches_->browser : infra::OptRef<BrowserLaunch>{};
-    }
+    std::optional<BrowserSession::Request> arm_scripts_browser_(PageCall& at);
 
-    Transition open_scripts_confirm();
-
-    std::optional<BrowserSession::Request> arm_scripts_browser_();
-
-    Transition on_cancel() override {
+    Transition on_cancel(PageCall&) override {
         TASTY_SEAT_BODY(ScriptsEntry);
         return Transition::pop();
     }
 
-    Transition on_confirm(RowIndex choice) override;
+    Transition on_confirm(RowIndex choice, PageCall& at) override;
 
     SessionFacts session_{};
     infra::Tally refusals_{};
-    infra::OptRef<PageLaunches> launches_{};
-    infra::OptRef<const IBrowseSource> storage_{};
-    infra::OptRef<app::NameConfig> names_{};
-    infra::OptRef<SlotStarts> starts_{};
-    infra::OptRef<const CorePort> core_{};
+    AskId warned_{};
+    AskId browsing_{};
     ScriptPickHost script_pick_{};
 };
 

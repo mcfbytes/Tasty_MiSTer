@@ -27,12 +27,7 @@ namespace {
 }
 
 LiveApply::LiveApply(const Wiring& w) noexcept
-    : core_ini_(w.core_ini),
-      writer_(w.writer),
-      core_mode_(w.core_mode),
-      link_(w.link),
-      owner_events_(w.owner_events.producer()),
-      tally_(w.tally),
+    : core_mode_(w.core_mode),
       clock_(w.clock),
       display_id_(w.display_id) {}
 
@@ -48,155 +43,164 @@ void LiveApply::unbound() noexcept {
     key_map_owed_ = false;
 }
 
-void LiveApply::on(const UiRequest::TrialSetting& req, const UiRequest::Head& head) {
+void LiveApply::on(
+    const UiRequest::TrialSetting& req,
+    const UiRequest::Head& head,
+    const With& with
+) {
     TASTY_SEAT_BODY(LiveApply);
     const svc::IniEdit& edit = req.edit;
     if (!trial_key(edit.id))
-        return answer_(edit.id, TrialAnswer::Refused, head.tag);
-    if (core_ini_.overlay().kind() == VideoOverlay::Rescue)
-        return answer_(edit.id, TrialAnswer::Busy, head.tag);
-    switch (core_ini_.trial_effect(edit)) {
+        return answer_(edit.id, TrialAnswer::Refused, head.tag, with.io);
+    if (with.ini.overlay().kind() == VideoOverlay::Rescue)
+        return answer_(edit.id, TrialAnswer::Busy, head.tag, with.io);
+    switch (with.ini.trial_effect(edit)) {
         case CoreIni::TrialEffect::WouldNotLay:
-            return answer_(edit.id, TrialAnswer::Refused, head.tag);
+            return answer_(edit.id, TrialAnswer::Refused, head.tag, with.io);
         case CoreIni::TrialEffect::NoChange:
-            return answer_(edit.id, TrialAnswer::NoEffect, head.tag);
+            return answer_(edit.id, TrialAnswer::NoEffect, head.tag, with.io);
         case CoreIni::TrialEffect::Changes:
             break;
     }
     const os::Deadline backstop = os::Deadline::in(clock_, TrialOverlay::kBackstop);
-    if (!core_ini_.overlay().begin_trial(edit, backstop))
-        return answer_(edit.id, TrialAnswer::Refused, head.tag);
+    if (!with.ini.overlay().begin_trial(edit, backstop))
+        return answer_(edit.id, TrialAnswer::Refused, head.tag, with.io);
     trial_id_ = edit.id;
     trial_tag_ = head.tag;
-    apply_overlay_();
-    answer_(edit.id, TrialAnswer::Applied, head.tag);
+    apply_overlay_(with);
+    answer_(edit.id, TrialAnswer::Applied, head.tag, with.io);
 }
 
-void LiveApply::on(const UiRequest::TrialEnd& req, const UiRequest::Head& head) {
+void LiveApply::on(const UiRequest::TrialEnd& req, const UiRequest::Head& head, const With& with) {
     TASTY_SEAT_BODY(LiveApply);
-    if (core_ini_.overlay().kind() != VideoOverlay::Trial)
-        return answer_(trial_id_, TrialAnswer::Refused, head.tag);
+    if (with.ini.overlay().kind() != VideoOverlay::Trial)
+        return answer_(trial_id_, TrialAnswer::Refused, head.tag, with.io);
     switch (req.end) {
         case TrialEndAct::Keep: {
 
-            const std::span<const svc::IniEdit> asked = core_ini_.overlay().kept();
+            const std::span<const svc::IniEdit> asked = with.ini.overlay().kept();
             const std::vector<svc::IniEdit> edits(asked.begin(), asked.end());
 
             bool landed = true;
             for (const svc::IniEdit& edit : edits) {
-                const svc::SettingVerdict v = writer_.on(UiRequest::SetIniKey{.edit = edit}, head);
+                const svc::SettingVerdict
+                    v = with.writer.on(UiRequest::SetIniKey{.edit = edit}, head, with.ini, with.io);
                 landed = wrote(v) && landed;
             }
-            return end_trial_(landed ? TrialAnswer::Kept : TrialAnswer::KeepFailed, head.tag);
+            return end_trial_(landed ? TrialAnswer::Kept : TrialAnswer::KeepFailed, head.tag, with);
         }
         case TrialEndAct::Revert:
-            return end_trial_(TrialAnswer::Reverted, head.tag);
+            return end_trial_(TrialAnswer::Reverted, head.tag, with);
     }
-    answer_(trial_id_, TrialAnswer::Refused, head.tag);
+    answer_(trial_id_, TrialAnswer::Refused, head.tag, with.io);
 }
 
-void LiveApply::on(const UiRequest::Rescue& req, const UiRequest::Head& head) {
+void LiveApply::on(const UiRequest::Rescue& req, const UiRequest::Head& head, const With& with) {
     TASTY_SEAT_BODY(LiveApply);
-    TrialOverlay& overlay = core_ini_.overlay();
+    TrialOverlay& overlay = with.ini.overlay();
     const bool rescuing = overlay.kind() == VideoOverlay::Rescue;
     switch (req.act) {
         case RescueAct::SafePicture:
-            return on_safe_picture_(head.tag);
+            return on_safe_picture_(head.tag, with);
         case RescueAct::NextAnalogSet:
             if (!rescuing)
-                return answer_(req.act, RescueVerdict::Refused, head.tag);
+                return answer_(req.act, RescueVerdict::Refused, head.tag, with.io);
             overlay.begin_rescue(overlay.analog().next(), overlay.direct_video_off());
-            apply_overlay_();
-            return answer_(req.act, RescueVerdict::Applied, head.tag);
+            apply_overlay_(with);
+            return answer_(req.act, RescueVerdict::Applied, head.tag, with.io);
         case RescueAct::Keep:
             if (!rescuing)
-                return answer_(req.act, RescueVerdict::Refused, head.tag);
-            return on_rescue_write_(req.act, head.tag);
+                return answer_(req.act, RescueVerdict::Refused, head.tag, with.io);
+            return on_rescue_write_(req.act, head.tag, with);
         case RescueAct::RestoreBackup:
-            return on_rescue_write_(req.act, head.tag);
+            return on_rescue_write_(req.act, head.tag, with);
         case RescueAct::GoBack:
             overlay.drop();
-            apply_overlay_();
-            return answer_(req.act, RescueVerdict::Applied, head.tag);
+            apply_overlay_(with);
+            return answer_(req.act, RescueVerdict::Applied, head.tag, with.io);
         case RescueAct::kCount:
             break;
     }
-    answer_(req.act, RescueVerdict::Refused, head.tag);
+    answer_(req.act, RescueVerdict::Refused, head.tag, with.io);
 }
 
-void LiveApply::on_safe_picture_(CorrelationTag tag) {
+void LiveApply::on_safe_picture_(CorrelationTag tag, const With& with) {
     TASTY_SEAT_BODY(LiveApply);
 
     trial_id_ = svc::SettingId::kCount;
-    const bool reload = direct_video_in_force_();
-    core_ini_.overlay().begin_rescue(svc::SafeAnalogStep{}, reload);
-    apply_overlay_();
+    const bool reload = direct_video_in_force_(with.ini);
+    with.ini.overlay().begin_rescue(svc::SafeAnalogStep{}, reload);
+    apply_overlay_(with);
 
     if (reload)
         reload_owed_ = true;
     const RescueVerdict verdict = reload ? RescueVerdict::Reloading : RescueVerdict::Applied;
-    answer_(RescueAct::SafePicture, verdict, tag);
+    answer_(RescueAct::SafePicture, verdict, tag, with.io);
 }
 
-void LiveApply::on_rescue_write_(RescueAct act, CorrelationTag tag) {
+void LiveApply::on_rescue_write_(RescueAct act, CorrelationTag tag, const With& with) {
     TASTY_SEAT_BODY(LiveApply);
     if (act == RescueAct::Keep) {
         const svc::IniRescueEdit edit{
-            .analog = core_ini_.overlay().analog(),
-            .direct_video_off = core_ini_.overlay().direct_video_off()
+            .analog = with.ini.overlay().analog(),
+            .direct_video_off = with.ini.overlay().direct_video_off()
         };
-        if (!wrote(writer_.rescue(edit)))
-            return answer_(act, RescueVerdict::WriteFailed, tag);
-        core_ini_.overlay().drop();
-        apply_overlay_();
-        return answer_(act, RescueVerdict::Written, tag);
+        if (!wrote(with.writer.rescue(edit, with.ini)))
+            return answer_(act, RescueVerdict::WriteFailed, tag, with.io);
+        with.ini.overlay().drop();
+        apply_overlay_(with);
+        return answer_(act, RescueVerdict::Written, tag, with.io);
     }
-    const svc::SettingVerdict v = writer_.restore_backup();
-    send_key_map_();
+    const svc::SettingVerdict v = with.writer.restore_backup(with.ini);
+    send_key_map_(with);
     if (wrote(v))
-        return answer_(act, RescueVerdict::Written, tag);
-    answer_(act, writer_.backed_up() ? RescueVerdict::WriteFailed : RescueVerdict::NoBackup, tag);
+        return answer_(act, RescueVerdict::Written, tag, with.io);
+    answer_(
+        act,
+        with.writer.backed_up() ? RescueVerdict::WriteFailed : RescueVerdict::NoBackup,
+        tag,
+        with.io
+    );
 }
 
-bool LiveApply::direct_video_in_force_() const noexcept {
+bool LiveApply::direct_video_in_force_(const CoreIni& ini) const noexcept {
     TASTY_SEAT_BODY(LiveApply);
     using B = proto::ConfSwitches::Bit;
     const std::optional<proto::ConfSwitches> latched = key_map_.bound_word();
-    return core_ini_.in_force_switches().has(B::DirectVideo)
-        || (latched && latched->has(B::DirectVideo));
+    return ini.in_force_switches().has(B::DirectVideo) || (latched && latched->has(B::DirectVideo));
 }
 
-void LiveApply::after_write() {
+void LiveApply::after_write(const With& with) {
     TASTY_SEAT_BODY(LiveApply);
-    send_key_map_();
+    send_key_map_(with);
 }
 
-void LiveApply::tick() {
+void LiveApply::tick(const With& with) {
     TASTY_SEAT_BODY(LiveApply);
-    const TrialOverlay& overlay = core_ini_.overlay();
+    const TrialOverlay& overlay = with.ini.overlay();
     if (overlay.kind() == VideoOverlay::Trial) {
         if (const auto due = overlay.backstop(); due && due->expired(clock_))
-            end_trial_(TrialAnswer::BackstopReverted, trial_tag_);
+            end_trial_(TrialAnswer::BackstopReverted, trial_tag_, with);
     }
     if (const auto mode = core_mode_reader_.take_if_changed(core_mode_)) {
-        if (core_ini_.take_core_mode(*mode))
-            send_key_map_();
+        if (with.ini.take_core_mode(*mode))
+            send_key_map_(with);
     }
     if (display_id_) {
         if (const auto id = display_id_reader_.take_if_changed(*display_id_)) {
-            if (core_ini_.take_display_id(*id))
-                send_key_map_();
+            if (with.ini.take_display_id(*id))
+                send_key_map_(with);
         }
     }
     if (key_map_owed_)
-        send_key_map_();
+        send_key_map_(with);
 }
 
-std::optional<os::Deadline> LiveApply::next_due() const noexcept {
+std::optional<os::Deadline> LiveApply::next_due(const CoreIni& ini) const noexcept {
     TASTY_SEAT_BODY(LiveApply);
     std::optional<os::Deadline> due{};
-    if (core_ini_.overlay().kind() == VideoOverlay::Trial)
-        due = core_ini_.overlay().backstop();
+    if (ini.overlay().kind() == VideoOverlay::Trial)
+        due = ini.overlay().backstop();
     if (key_map_owed_) {
         const os::Deadline retry = os::Deadline::in(clock_, kKeyMapRetry);
         if (!due || retry.at() < due->at())
@@ -212,46 +216,61 @@ bool LiveApply::take_reload_owed() noexcept {
     return owed;
 }
 
-void LiveApply::apply_overlay_() {
+void LiveApply::owe_reload() noexcept {
     TASTY_SEAT_BODY(LiveApply);
-    core_ini_.republish_in_force();
-    send_key_map_();
+    reload_owed_ = true;
 }
 
-void LiveApply::end_trial_(TrialAnswer answer, CorrelationTag tag) {
+void LiveApply::apply_overlay_(const With& with) {
+    TASTY_SEAT_BODY(LiveApply);
+    with.ini.republish_in_force();
+    send_key_map_(with);
+}
+
+void LiveApply::end_trial_(TrialAnswer answer, CorrelationTag tag, const With& with) {
     TASTY_SEAT_BODY(LiveApply);
     const svc::SettingId id = trial_id_;
     trial_id_ = svc::SettingId::kCount;
-    core_ini_.overlay().drop();
-    apply_overlay_();
-    answer_(id, answer, tag);
+    with.ini.overlay().drop();
+    apply_overlay_(with);
+    answer_(id, answer, tag, with.io);
 }
 
-void LiveApply::send_key_map_() {
+void LiveApply::send_key_map_(const With& with) {
     TASTY_SEAT_BODY(LiveApply);
-    const std::optional<proto::LinkOp::SetKeyMap> op = key_map_.next(core_ini_.in_force_switches());
+    const std::optional<proto::LinkOp::SetKeyMap> op = key_map_.next(with.ini.in_force_switches());
     key_map_owed_ = false;
     if (!op)
         return;
 
-    if (push_refusing(link_, tally_, *op)) {
+    if (push_refusing(with.io, *op)) {
         key_map_.took(*op);
     } else {
         key_map_owed_ = true;
     }
 }
 
-void LiveApply::answer_(svc::SettingId id, TrialAnswer answer, CorrelationTag tag) noexcept {
+void LiveApply::answer_(
+    svc::SettingId id,
+    TrialAnswer answer,
+    CorrelationTag tag,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(LiveApply);
-    owner_events_.push(
+    io.events.push(
         Event::TrialAnswered{.id = id, .answer = answer},
         Event::Head{ERR_SITE(), {}, tag}
     );
 }
 
-void LiveApply::answer_(RescueAct act, RescueVerdict verdict, CorrelationTag tag) noexcept {
+void LiveApply::answer_(
+    RescueAct act,
+    RescueVerdict verdict,
+    CorrelationTag tag,
+    OwnerIo& io
+) noexcept {
     TASTY_SEAT_BODY(LiveApply);
-    owner_events_.push(
+    io.events.push(
         Event::RescueAnswered{.act = act, .verdict = verdict},
         Event::Head{ERR_SITE(), {}, tag}
     );

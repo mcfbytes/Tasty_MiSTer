@@ -18,6 +18,7 @@ namespace mister::app {
 struct RowBytes {
     std::size_t v = 0;
     using affine_count = RowBytes;
+    friend constexpr bool operator==(RowBytes, RowBytes) = default;
 
     [[nodiscard]] constexpr bool lacks(RowBytes row) const noexcept { return v < row.v; }
 

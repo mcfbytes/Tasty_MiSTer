@@ -8,24 +8,13 @@
 
 namespace mister::ui {
 
-class IOptionsSurface;
-class SavedBaseline;
-
 class HdSaveRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    HdSaveRow(IOptionsSurface& host, const SavedBaseline& baseline) noexcept
-        : host_(host),
-          baseline_(baseline) {}
-
     std::optional<RowKey> key() const override;
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
-
-private:
-    IOptionsSurface& host_;
-    const SavedBaseline& baseline_;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
 };
 
 }

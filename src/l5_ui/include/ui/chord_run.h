@@ -14,6 +14,7 @@
 namespace mister::ui {
 
 class ControllerPort;
+struct PageCall;
 
 class ChordRun {
     TASTY_SEAT_RESIDENT(Ui);
@@ -21,16 +22,14 @@ class ChordRun {
 public:
     static constexpr std::chrono::seconds kHold{5};
 
-    explicit ChordRun(infra::OptRef<ControllerPort> port) noexcept : port_(port) {}
-
-    ~ChordRun();
+    ChordRun() = default;
     ChordRun(const ChordRun&) = delete;
     ChordRun& operator=(const ChordRun&) = delete;
 
-    [[nodiscard]] bool arm() noexcept;
-    void disarm() noexcept;
+    [[nodiscard]] bool arm(PageCall& at) noexcept;
+    void disarm(PageCall& at) noexcept;
 
-    void poll(os::RawMonotonicClock::time_point now) noexcept;
+    void poll(os::RawMonotonicClock::time_point now, PageCall& at) noexcept;
 
     [[nodiscard]] const app::input::CapturedChord& side() const noexcept { return side_; }
 
@@ -45,7 +44,6 @@ public:
     ) const noexcept;
 
 private:
-    infra::OptRef<ControllerPort> port_;
     std::optional<app::CaptureToken> token_{};
     app::input::CapturedChord side_{};
     svc::KeyHash device_{};

@@ -46,6 +46,8 @@ public:
 
         std::span<const std::string_view> remembered_exts{};
         std::string_view settings_name{};
+
+        std::optional<std::string_view> mgl_dir{};
     };
 
     struct Place {
@@ -66,15 +68,15 @@ public:
             return Place{v + burst(files, cap).size()};
         }
 
-        [[nodiscard]] constexpr Place past_ordered(
-            std::span<const StartFile> ordered
-        ) const noexcept {
-            return Place{v + ordered.size()};
-        }
+        [[nodiscard]] constexpr Place next() const noexcept { return Place{v + 1}; }
+
+        [[nodiscard]] StartFile file(std::span<const StartFile> files) const { return files[v]; }
 
         [[nodiscard]] constexpr bool ends(std::span<const StartFile> files) const noexcept {
             return v >= files.size();
         }
+
+        [[nodiscard]] constexpr bool operator==(const Place&) const noexcept = default;
     };
 
     [[nodiscard]] static StartChain plan(const Facts& f, const svc::Vfs& vfs);

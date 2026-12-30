@@ -22,7 +22,8 @@ constexpr hal::LinkWord kStrongMotor{0xFF00};
 void RumbleTest::on_report(
     const svc::input::InputDevice& d,
     svc::PlayerIndex player,
-    RumbleRelay& relay
+    RumbleRelay& relay,
+    svc::input::IRumbleOut& out
 ) noexcept {
     TASTY_SEAT_BODY(RumbleTest);
     const auto hand = hands_.find(player);
@@ -33,7 +34,7 @@ void RumbleTest::on_report(
         if (on && !hand->armed)
             return;
         const hal::LinkWord now = relay.last_applied(player);
-        relay.on_level(player, on ? now.with(motor) : now.without(motor));
+        relay.on_level(player, on ? now.with(motor) : now.without(motor), out);
         hand->driven = hand->driven || on;
     };
     const svc::input::KeyEventBatch& keys = d.report().keys;
@@ -48,11 +49,11 @@ void RumbleTest::on_report(
     }
 }
 
-void RumbleTest::stop(RumbleRelay& relay) noexcept {
+void RumbleTest::stop(RumbleRelay& relay, svc::input::IRumbleOut& out) noexcept {
     TASTY_SEAT_BODY(RumbleTest);
     for (const svc::PlayerIndex p : svc::kPlayers) {
         if (hands_[p].driven)
-            relay.on_level(p, hal::LinkWord{});
+            relay.on_level(p, hal::LinkWord{}, out);
         hands_[p] = Hand{};
     }
 }

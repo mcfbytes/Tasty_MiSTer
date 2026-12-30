@@ -6,7 +6,6 @@
 #include <optional>
 
 #include "infra/error.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/prelude.h"
@@ -29,12 +28,6 @@ class SpiBlockPoll {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
-    struct Wiring {
-        infra::OptRef<const FileSize> slot0_file_bytes{};
-    };
-
-    explicit SpiBlockPoll(Wiring w) noexcept : wiring_(w) {}
-
     struct Decode {
         bool decoded = false;
         SdRequest req;
@@ -47,15 +40,15 @@ public:
         hal::ISpiTransport& link,
         IBlockRoles& roles,
         const SlotServers& servers,
+        FileSize slot0_file,
         std::optional<SdStatusWord> known = std::nullopt
     );
 
     const DecodeCounters& diagnostics() const noexcept { return diag_; }
 
-    [[nodiscard]] Ex<void> send_config(hal::ISpiTransport& link);
+    [[nodiscard]] Ex<void> send_config(hal::ISpiTransport& link, FileSize slot0_file);
 
 private:
-    Wiring wiring_;
     DecodeCounters diag_{};
 };
 

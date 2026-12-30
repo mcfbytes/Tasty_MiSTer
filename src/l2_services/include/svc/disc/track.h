@@ -50,6 +50,10 @@ struct Track {
     bool pregap_declared = false;
 
     BlockCount file_index1{};
+
+    BlockCount pregap_in_file{};
+
+    bool big_endian = false;
 };
 
 }

@@ -39,6 +39,10 @@ inline constexpr proto::BitField kPatches{proto::StatusBit{90}, 1};
 inline constexpr proto::BitField kCheats{proto::StatusBit{103}, 1};
 inline constexpr proto::BitField kDdDevelopment{proto::StatusBit{107}, 1};
 
+inline constexpr proto::BitField kDualSecond{proto::StatusBit{61}, 1};
+inline constexpr proto::BitField kDualThird{proto::StatusBit{62}, 1};
+inline constexpr proto::BitField kStickSwap{proto::StatusBit{63}, 1};
+
 inline constexpr std::array<proto::BitField, 4> kControllers{
     proto::BitField{proto::StatusBit{49}, 3},
     proto::BitField{proto::StatusBit{52}, 3},

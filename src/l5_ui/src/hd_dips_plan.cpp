@@ -4,6 +4,7 @@
 #include <array>
 #include <span>
 
+#include "ui/hd_rows/hd_ask_of.h"
 #include "app/dip_cell.h"
 #include "app/ui_request.h"
 #include "ui/confirm_launch.h"
@@ -34,10 +35,9 @@ constexpr std::array<std::string_view, 2> kApplyBody{
 HdAskRow::Spec ask_spec(
     std::string_view label,
     std::span<const std::string_view> body,
-    IHdAction& action,
-    infra::OptRef<ConfirmLaunch> confirm
+    bool offered
 ) {
-    return HdAskRow::Spec{.label = label, .body = body, .action = action, .confirm = confirm};
+    return HdAskRow::Spec{.label = label, .body = body, .offered = offered};
 }
 
 std::string_view switch_name(std::string_view name) noexcept {
@@ -48,28 +48,35 @@ std::string_view switch_name(std::string_view name) noexcept {
 
 }
 
+HdDipsState::HdDipsState(proto::BindGeneration conf_gen)
+    : conf_gen_(conf_gen),
+      save_host_(HdCoreSaveSurface::Target::Dips, kHeading) {
+    TASTY_SEAT_BODY(HdDipsState);
+}
+
 HdDipsPlan::HdDipsPlan(const HdPlanInputs& in)
-    : ctx_(in.ctx),
-      table_(
-          in.mirror ? infra::OptRef<const app::DipTable>{in.mirror->dip_table()}
-                    : infra::OptRef<const app::DipTable>{}
-      ),
-      conf_gen_(in.mirror ? in.mirror->conf_gen() : proto::BindGeneration{}),
-      restore_row_(ask_spec(kRestoreLabel, kRestoreBody, restore_action_, in.ctx.launches.confirm)),
-      apply_row_(ask_spec(kApplyLabel, kApplyBody, apply_action_, in.ctx.launches.confirm)),
-      save_host_(in.ctx, HdCoreSaveSurface::Target::Dips, kHeading),
-      save_row_(save_host_, save_host_.baseline()) {
+    : HdRowPlan<HdDipsState>(in.mirror ? in.mirror->conf_gen() : proto::BindGeneration{}) {
     TASTY_SEAT_BODY(HdDipsPlan);
-    if (table_) {
-        for (const RowIndex i : ui::rows(RowCount::of(table_->labels.count)))
-            switches_.emplace_back(*this, dip_row_of(i));
+    for (const RowIndex i : ui::rows(RowCount::of(in.at.menu.dips.labels.count))) {
+        state_.any_ = true;
+        list_.add(std::make_unique<HdDipsState::SwitchRow>(dip_row_of(i)));
     }
-    any_ = !switches_.empty();
-    for (SwitchRow& s : switches_)
-        refs_.emplace_back(s);
-    refs_.emplace_back(restore_gate_);
-    refs_.emplace_back(apply_gate_);
-    refs_.emplace_back(save_gate_);
+    const bool offered = in.at.ctx.launches.confirm.has_value();
+    list_
+        .add(
+            std::make_unique<HdAskOf<HdDipsState, HdDipsState::RestoreAction>>(
+                ask_spec(kRestoreLabel, kRestoreBody, offered)
+            )
+        )
+        .gate = HdDipsState::Gate::Any;
+    list_
+        .add(
+            std::make_unique<HdAskOf<HdDipsState, HdDipsState::ApplyAction>>(
+                ask_spec(kApplyLabel, kApplyBody, offered)
+            )
+        )
+        .gate = HdDipsState::Gate::Any;
+    list_.add(std::make_unique<HdSaveRow>()).gate = HdDipsState::Gate::Any;
 }
 
 PageId HdDipsPlan::id() const {
@@ -82,17 +89,12 @@ std::string_view HdDipsPlan::title() const {
     return kHeading;
 }
 
-std::span<const std::reference_wrapper<IRow>> HdDipsPlan::rows() const {
-    TASTY_SEAT_BODY(HdDipsPlan);
-    return refs_;
-}
-
 RowCount HdDipsPlan::pinned() const noexcept {
     TASTY_SEAT_BODY(HdDipsPlan);
     return kOneRow;
 }
 
-Footnote HdDipsPlan::footnote(const IRow&) const {
+Footnote HdDipsPlan::row_footnote(RowIndex, const PageView&) const {
     TASTY_SEAT_BODY(HdDipsPlan);
     Footnote f{};
     (void)f.help.assign("Left and Right change a switch. Save settings keeps them.");
@@ -101,10 +103,10 @@ Footnote HdDipsPlan::footnote(const IRow&) const {
 
 infra::Tally HdDipsPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdDipsPlan);
-    return refusals_.sum(save_host_.refusals());
+    return state_.refusals_.sum(state_.save_host_.refusals());
 }
 
-proto::DipChoice HdDipsPlan::stepped_(
+proto::DipChoice HdDipsState::stepped_(
     proto::DipChoice cur,
     proto::DipChoiceCount choices,
     CycleDir dir
@@ -122,36 +124,35 @@ proto::DipChoice HdDipsPlan::stepped_(
 }
 
 template <class A>
-void HdDipsPlan::push_op_(const A& op) {
-    if (!ctx_.link_tx || !ctx_.link_tx->push(op))
+void HdDipsState::push_op_(const A& op, PageCall& at) {
+    if (!at.ctx.link_tx || !at.ctx.link_tx->push(op))
         refusals_.add();
 }
 
-void HdDipsPlan::step_(proto::DipRowIndex at, CycleDir dir) {
-    const app::DipLabels::Row& row = table_->row(at);
+void HdDipsState::step_(proto::DipRowIndex index, CycleDir dir, PageCall& at) {
+    const app::DipLabels::Row& row = at.menu.dips.row(index);
     if (!proto::DipChoice{}.within(row.choices)) {
         refusals_.add();
         return;
     }
     push_op_(
-        proto::LinkOp::SetDip{.row = at, .choice = stepped_(table_->current(at), row.choices, dir)}
+        proto::LinkOp::SetDip{
+            .row = index,
+            .choice = stepped_(at.menu.dips.current(index), row.choices, dir)
+        },
+        at
     );
 }
 
-void HdDipsPlan::save_dips_() {
-    if (!push_ask(ctx_.ui_requests, app::UiRequest::SaveDips{}))
+void HdDipsState::save_dips_(PageCall& at) {
+    if (!push_ask(at.ctx.ui_requests, app::UiRequest::SaveDips{}))
         refusals_.add();
 }
 
-bool HdDipsPlan::SwitchRow::shown() const {
+Row HdDipsState::SwitchRow::describe(const HdDipsState&, const RowView& cx) const {
     TASTY_SEAT_BODY(SwitchRow);
-    return plan_.table_.has_value();
-}
-
-Row HdDipsPlan::SwitchRow::describe(const RowCx&) const {
-    TASTY_SEAT_BODY(SwitchRow);
-    const app::DipLabels::Row& d = plan_.table_->row(at_);
-    const proto::DipChoice current = plan_.table_->current(at_);
+    const app::DipLabels::Row& d = cx.at.menu.dips.row(at_);
+    const proto::DipChoice current = cx.at.menu.dips.current(at_);
     Row r{};
     r.kind = RowKind::Value;
     (void)r.label.assign(switch_name(d.name.view()));
@@ -163,30 +164,30 @@ Row HdDipsPlan::SwitchRow::describe(const RowCx&) const {
     return r;
 }
 
-Transition HdDipsPlan::SwitchRow::select(const RowCx&) {
+Transition HdDipsState::SwitchRow::select(HdDipsState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(SwitchRow);
-    plan_.step_(at_, CycleDir::Next);
+    s.step_(at_, CycleDir::Next, cx.at);
     return Transition{};
 }
 
-Transition HdDipsPlan::SwitchRow::step(CycleDir dir, const RowCx&) {
+Transition HdDipsState::SwitchRow::step(HdDipsState& s, CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(SwitchRow);
-    plan_.step_(at_, dir);
+    s.step_(at_, dir, cx.at);
     return Transition{};
 }
 
-Transition HdDipsPlan::RestoreAction::on_yes() {
+Transition HdDipsState::RestoreAction::on_yes(HdDipsState& s, PageCall& at) {
     TASTY_SEAT_BODY(RestoreAction);
-    const app::UiRequest::ResetCoreDefaults ask{.scope = app::CoreScope{plan_.conf_gen_}};
-    if (!push_ask(plan_.ctx_.ui_requests, ask))
-        plan_.refusals_.add();
+    const app::UiRequest::ResetCoreDefaults ask{.scope = app::CoreScope{s.conf_gen_}};
+    if (!push_ask(at.ctx.ui_requests, ask))
+        s.refusals_.add();
     return Transition::pop();
 }
 
-Transition HdDipsPlan::ApplyAction::on_yes() {
+Transition HdDipsState::ApplyAction::on_yes(HdDipsState& s, PageCall& at) {
     TASTY_SEAT_BODY(ApplyAction);
-    plan_.save_dips_();
-    plan_.push_op_(proto::LinkOp::PulseOption{.bit = proto::kResetBit});
+    s.save_dips_(at);
+    s.push_op_(proto::LinkOp::PulseOption{.bit = proto::kResetBit}, at);
     return Transition::close_all();
 }
 

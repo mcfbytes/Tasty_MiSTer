@@ -46,13 +46,15 @@ public:
             saw_enabled = true;
             if (!frames_run)
                 return;
+            const bool black = at(Reg::Width) == Layout::kNoWidth.bits();
             set(Reg::Status,
-                refuse_settings ? at(Reg::Status) & ~Layout::kStatusAccepted.bits()
-                                : at(Reg::Status) | Layout::kStatusAccepted.bits());
-            return;
-        }
-        if (frames_run)
+                refuse_settings || black ? at(Reg::Status) & ~Layout::kStatusAccepted.bits()
+                                         : at(Reg::Status) | Layout::kStatusAccepted.bits());
+            if (!black || idle_needs_ctrl_off)
+                return;
+        } else if (frames_run) {
             set(Reg::Status, at(Reg::Status) & ~Layout::kStatusAccepted.bits());
+        }
         if (never_idle)
             return;
         if (++polls_ >= polls_to_idle)
@@ -76,6 +78,7 @@ public:
     unsigned polls_to_idle = 3;
     bool never_idle = false;
     bool refuse_settings = false;
+    bool idle_needs_ctrl_off = false;
     bool frames_run = true;
     bool saw_enabled = false;
 

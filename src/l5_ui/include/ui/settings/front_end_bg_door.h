@@ -11,26 +11,22 @@
 
 namespace mister::ui {
 
-struct PageContext;
+struct PageCall;
+struct PageView;
 
 class FrontEndBgDoor {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit FrontEndBgDoor(PageContext& ctx) noexcept : ctx_(ctx) {}
+    [[nodiscard]] std::optional<FrontEndBgOffer> offer(const PageView& at) const noexcept;
 
-    [[nodiscard]] std::optional<FrontEndBgOffer> offer() const noexcept;
+    [[nodiscard]] std::string_view why(const PageView& at) const noexcept;
 
-    [[nodiscard]] std::string_view why() const noexcept;
+    [[nodiscard]] app::hd::FrontEndBg chosen(const PageView& at) const noexcept;
 
-    [[nodiscard]] app::hd::FrontEndBg chosen() const noexcept;
+    [[nodiscard]] Footnote footnote(const PageView& at) const;
 
-    [[nodiscard]] Footnote footnote() const;
-
-    bool choose(app::hd::FrontEndBg mode) noexcept;
-
-private:
-    PageContext& ctx_;
+    bool choose(app::hd::FrontEndBg mode, PageCall& at) noexcept;
 };
 
 }

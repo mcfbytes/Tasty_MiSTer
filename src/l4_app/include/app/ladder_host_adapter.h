@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -9,21 +10,19 @@
 #include <utility>
 #include <vector>
 
-#include "app/act_keys.h"
-#include "app/event.h"
 #include "app/file_tx_level.h"
 #include "app/game_id.h"
 #include "app/input/held_keys_cell.h"
 #include "app/ini_parse.h"
 #include "app/link_tx_channel.h"
 #include "app/lw_stage_endpoint.h"
-#include "app/load_belt.h"
 #include "app/mount_status_cell.h"
 #include "app/load_window_map.h"
 #include "app/ocram_lane_writer.h"
+#include "app/rung_host.h"
 #include "app/option_cell.h"
 #include "app/config_value_cell.h"
-#include "app/owner_tally.h"
+#include "app/owner_io.h"
 #include "app/path_text.h"
 #include "app/save_extent_cell.h"
 #include "app/save_load_cell.h"
@@ -32,6 +31,7 @@
 #include "app/share_grant.h"
 #include "app/window_stall.h"
 #include "cores/ladder_host.h"
+#include "cores/mount_status.h"
 #include "cores/progress.h"
 #include "hal/fpga_aperture.h"
 #include "infra/opt_ref.h"
@@ -40,8 +40,11 @@
 #include "infra/xthread/park_wake.h"
 #include "os/clock.h"
 #include "proto/status_cell.h"
+#include "svc/disc/disc_geometry.h"
+#include "svc/disc/disc_read_service.h"
 #include "svc/nic_control.h"
 #include "svc/nic_link.h"
+#include "svc/save_stage_crossings.h"
 
 namespace mister::svc {
 class Vfs;
@@ -51,7 +54,7 @@ namespace mister::app {
 
 class NegotiatedCore;
 
-class LadderHostAdapter final : public cores::ILadderHost {
+class LadderHostAdapter final : public IRungHost {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
@@ -61,12 +64,30 @@ public:
         proto::ActKey gen{};
     };
 
+    struct Kept {
+
+        std::optional<ShareGrant::Open> share{};
+        bool open_live = false;
+
+        proto::ActKey framed{};
+        proto::ActKey ended{};
+
+        proto::FileSize window_total{};
+        proto::FileSize window_sent{};
+        cores::Progress bar{};
+        bool bar_shown = false;
+        WindowStall stall{};
+
+        [[nodiscard]] bool payload_stalled() const noexcept { return stall.stalled(); }
+    };
+
+    struct BeltFacts {
+        cores::MountStatus walk{};
+        bool walk_barred = true;
+    };
+
     struct Edges {
-        LinkTxChannel<SeatTag::Main>& inbox;
-        OwnerTally& tally;
-        ActKeys& act_keys;
         const FileTxLevelCell& ftx_level_cell;
-        const NegotiatedCore& negotiated;
         const proto::StatusCell& status_cell;
         const MountStatusCell& mount_status_cell;
         const SaveExtentCell& save_extent_cell;
@@ -74,7 +95,6 @@ public:
         const OptionCell& option_cell;
         infra::OptRef<SaveStateAttach::AskInbox> save_state_asks;
         infra::OptRef<const SaveStateFactsCell> save_state_facts;
-        const LoadBelt& belt;
         const ConfigCell& config_cell;
         GameIdCell& game_id_cell;
         const os::IClock& clock;
@@ -90,19 +110,31 @@ public:
         infra::OptRef<const svc::Vfs> vfs{};
         hal::FpgaAperture aperture{};
 
-        infra::OptRef<OcramLaneWriter> lane{};
-
-        infra::OptRef<LwStageEndpoint> stage{};
-
         infra::OptRef<ILoadWindowMap<seat_owner::Main>> windows{};
 
-        std::optional<EventQueue<SeatTag::Main>::Producer> events{};
+        infra::OptRef<const svc::SaveStageCell> save_stages{};
+
+        infra::OptRef<const svc::disc::DiscReadService::GeomCell> disc_geometry{};
     };
 
-    explicit LadderHostAdapter(const Edges& edges) noexcept
-        : edges_(edges),
-          events_(edges.events) {}
+    struct Lent {
+        OwnerIo& io;
+        const NegotiatedCore& negotiated;
+        Kept& kept;
 
+        infra::OptRef<LwStageEndpoint> stage{};
+    };
+
+    LadderHostAdapter(const Edges& edges, const Lent& lent, const BeltFacts& belt) noexcept
+        : edges_(edges),
+          lent_(lent),
+          belt_(belt) {}
+
+    LadderHostAdapter(const Edges& edges, const Lent& lent) noexcept
+        : LadderHostAdapter(edges, lent, BeltFacts{}) {}
+
+    LadderHostAdapter(const Edges&&, const Lent&, const BeltFacts&) = delete;
+    LadderHostAdapter(const Edges&&, const Lent&) = delete;
     LadderHostAdapter(const LadderHostAdapter&) = delete;
     LadderHostAdapter& operator=(const LadderHostAdapter&) = delete;
 
@@ -144,6 +176,9 @@ public:
     [[nodiscard]] proto::ActKey savestates_answered() override;
     [[nodiscard]] cores::SaveExtent save_extent() override;
     [[nodiscard]] cores::SaveLoad save_load() override;
+    [[nodiscard]] bool saves_quiet(std::chrono::milliseconds window) override;
+    [[nodiscard]] bool images_quiet(std::chrono::milliseconds window) override;
+    [[nodiscard]] std::optional<svc::disc::DiscGeometry> disc_geometry() override;
     [[nodiscard]] proto::StatusWord status_word() override;
     [[nodiscard]] std::optional<proto::FieldValue> option_choice(cores::OptionTag tag) override;
     [[nodiscard]] bool option_greyed(cores::OptionTag tag) override;
@@ -171,34 +206,18 @@ public:
 
     void drop_window() noexcept;
 
-    [[nodiscard]] bool payload_stalled() const noexcept {
-        TASTY_SEAT_BODY(LadderHostAdapter);
-        return stall_.stalled();
-    }
+    [[nodiscard]] OwnerIo& io() noexcept override;
 
     [[nodiscard]] cores::IStagedCopy* stager() noexcept override;
-
-    [[nodiscard]] bool stage_waiting() const noexcept;
 
 private:
     void publish_closed_() noexcept;
 
-    const Edges edges_;
+    const Edges& edges_;
+    const Lent lent_;
+    const BeltFacts belt_;
     std::optional<WalkAsk> walk_{};
-
-    std::optional<ShareGrant::Open> share_{};
-    bool open_live_ = false;
-
-    proto::ActKey framed_{};
-    proto::ActKey ended_{};
-
-    std::optional<EventQueue<SeatTag::Main>::Producer> events_{};
-    proto::FileSize window_total_{};
-    proto::FileSize window_sent_{};
-    cores::Progress bar_{};
-    bool bar_shown_ = false;
     void progress_(bool edge) noexcept;
-    WindowStall stall_{};
 
     void await_lane_(OcramLaneWriter::Wait on, proto::ActKey window) noexcept;
 

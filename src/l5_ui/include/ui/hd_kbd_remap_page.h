@@ -33,9 +33,6 @@ class HdKbdRemapPage final : public HdPromptPage {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        infra::OptRef<app::recents::UiWriteLane> writes{};
-        infra::OptRef<const svc::Vfs> files{};
         svc::KeyHash device{};
     };
 
@@ -44,19 +41,19 @@ public:
     enum class Phase : std::uint8_t { Source, Target, Finishing, Done };
 
     explicit HdKbdRemapPage(Spec spec);
-    ~HdKbdRemapPage() override;
     HdKbdRemapPage(const HdKbdRemapPage&) = delete;
     HdKbdRemapPage& operator=(const HdKbdRemapPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
 
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
 
 protected:
-    [[nodiscard]] Face face() const override;
+    [[nodiscard]] Face face(const PageView& at) const override;
 
     [[nodiscard]] bool finished() const noexcept override {
         TASTY_SEAT_BODY(HdKbdRemapPage);
@@ -64,12 +61,16 @@ protected:
     }
 
 private:
-    void arm_();
-    void disarm_();
-    void take_(const app::input::CaptureHit& hit, os::RawMonotonicClock::time_point now);
-    [[nodiscard]] bool flush_();
-    Transition leave_();
-    Transition clear_();
+    void arm_(PageCall& at);
+    void disarm_(PageCall& at);
+    void take_(
+        const app::input::CaptureHit& hit,
+        os::RawMonotonicClock::time_point now,
+        PageCall& at
+    );
+    [[nodiscard]] bool flush_(PageCall& at);
+    Transition leave_(PageCall& at);
+    Transition clear_(PageCall& at);
 
     Spec spec_;
     std::optional<app::input::RosterEntry> entry_{};

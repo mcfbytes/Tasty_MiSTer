@@ -21,6 +21,7 @@ public:
     using GrantCell = xthread::Telemetry<Grant, SeatTag::Main>;
     using LeaseCell = xthread::Telemetry<infra::CellGen, Owner::kSeatDecl>;
     using Lease = xthread::GrantLease<Grant, Owner>;
+    using RouteCell = xthread::Telemetry<Route, Owner::kSeatDecl>;
 
     static_assert(
         Owner::kSeatDecl != SeatTag::Unbound,
@@ -28,18 +29,17 @@ public:
     );
     static_assert(BlockGrantRecord<Grant>, "a block endpoint takes a BlockGrant head's record");
 
-    GrantEndpoint(const GrantCell& cell, LeaseCell& lease) noexcept : grant_lease_(cell, lease) {}
+    GrantEndpoint(const GrantCell& cell, LeaseCell& lease, RouteCell& route) noexcept
+        : grant_lease_(cell, lease),
+          route_(route) {}
 
     GrantEndpoint(const GrantEndpoint&) = delete;
     GrantEndpoint& operator=(const GrantEndpoint&) = delete;
     virtual ~GrantEndpoint() = default;
 
     void serve() noexcept {
-        seat_assert<Owner::kSeatDecl>(ERR_SITE(), __func__);
-        take_grant_();
-        if (!grant_lease_.bound())
-            return;
-        serve_bound_();
+        if (take_pass_())
+            serve_bound_();
     }
 
     [[nodiscard]] bool idle() const noexcept {
@@ -64,10 +64,16 @@ public:
     [[nodiscard]] bool bound() const noexcept { return grant_lease_.bound(); }
 
 protected:
+    [[nodiscard]] bool take_pass_() noexcept {
+        seat_assert<Owner::kSeatDecl>(ERR_SITE(), __func__);
+        take_grant_();
+        return grant_lease_.bound();
+    }
+
     [[nodiscard]] bool lease_() noexcept {
         if (grant_lease_.lease())
             return true;
-        count_one_(tally_.revoked);
+        tally_.revoked.add();
         unbind_();
         return false;
     }
@@ -77,7 +83,7 @@ protected:
         publish_();
     }
 
-    void publish_() noexcept { publish_hook_(tally_); }
+    void publish_() noexcept { route_.publish(tally_); }
 
     Grant grant_{};
     Route tally_{};
@@ -114,7 +120,7 @@ private:
         if (!arm_hook_(g)) {
             release_();
             unbind_();
-            if constexpr (kRouteCountsRefusal)
+            if constexpr (Route::kCountsBindRefusals)
                 tally_.bind_refusals.add();
             answer_hook_(g.gen);
             return;
@@ -126,19 +132,7 @@ private:
         answer_hook_(g.gen);
     }
 
-    static constexpr bool kRouteCountsRefusal = requires(const Route& r) { r.bind_refusals; };
-
-    template <class N>
-    static constexpr void count_one_(N& n) noexcept {
-        if constexpr (requires { n.add(); })
-            n.add();
-        else
-            ++n;
-    }
-
     [[nodiscard]] virtual bool accepts_hook_(const Grant&) const noexcept { return true; }
-
-    virtual void publish_hook_(const Route& r) noexcept = 0;
 
     virtual void prepare_hook_(const Grant& g) noexcept = 0;
 
@@ -155,6 +149,7 @@ private:
     [[nodiscard]] virtual bool idle_bound_hook_() const noexcept = 0;
 
     Lease grant_lease_;
+    RouteCell& route_;
 };
 
 }

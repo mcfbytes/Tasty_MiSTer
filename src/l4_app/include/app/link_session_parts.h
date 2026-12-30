@@ -45,6 +45,7 @@
 #include "proto/link/status_snapshot.h"
 #include "proto/status_cell.h"
 #include "svc/file_slot_backend.h"
+#include "svc/mount_refusal.h"
 
 namespace mister::infra::xthread {
 struct RtStats;
@@ -64,6 +65,7 @@ class IStorageChannel;
 }
 
 namespace mister::svc {
+class SaveStageKeeper;
 class Vfs;
 class IStorageLifecycle;
 class IStorageBackend;
@@ -71,15 +73,11 @@ class IStorageBackend;
 
 namespace mister::svc::disc {
 class DiscReadService;
-class ChdPrefetch;
+class PrefetchParkAsker;
 }
 
 namespace mister::svc::input {
 class InputEmitter;
-}
-
-namespace mister::hal {
-class DiskLamp;
 }
 
 namespace mister::app {
@@ -106,7 +104,7 @@ struct LinkSessionParts {
 
     struct Services {
         pcm::PcmRingFeeder& feeder;
-        svc::disc::ChdPrefetch& prefetch;
+        svc::disc::PrefetchParkAsker& prefetch;
         pcm::MailboxRelay& mailbox;
         DiskRelays& disks;
         SaveUploadRelay& saves;
@@ -181,11 +179,13 @@ struct LinkSessionParts {
 
     infra::OptRef<proto::IStorageChannel> storage_channel{};
 
-    infra::OptRef<hal::DiskLamp> lamp{};
     infra::OptRef<xthread::WakeFlag> disk_activity{};
 
     infra::OptRef<cores::RemountCell> remount{};
     infra::OptRef<cores::MountReadsCell> mount_reads{};
+    infra::OptRef<svc::MountRefusalCell> mount_refusals{};
+
+    infra::OptRef<svc::SaveStageKeeper> save_keeper{};
 
     BoardOps board_ops{};
 
@@ -255,10 +255,11 @@ struct SessionSeats {
     os::CpuMask doorbell_cpus{};
     infra::OptRef<const proto::link::StatusSnapshotCell> status_snapshots{};
     infra::OptRef<proto::IStorageChannel> storage_channel{};
-    infra::OptRef<hal::DiskLamp> lamp{};
     infra::OptRef<xthread::WakeFlag> disk_activity{};
     infra::OptRef<cores::RemountCell> remount{};
     infra::OptRef<cores::MountReadsCell> mount_reads{};
+    infra::OptRef<svc::MountRefusalCell> mount_refusals{};
+    infra::OptRef<svc::SaveStageKeeper> save_keeper{};
     BoardOps board_ops{};
     infra::OptRef<const cores::SaveCopyCell> save_copy{};
 
@@ -315,10 +316,11 @@ struct SessionSeats {
             .doorbell_cpus = doorbell_cpus,
             .status_snapshots = status_snapshots,
             .storage_channel = storage_channel,
-            .lamp = lamp,
             .disk_activity = disk_activity,
             .remount = remount,
             .mount_reads = mount_reads,
+            .mount_refusals = mount_refusals,
+            .save_keeper = save_keeper,
             .board_ops = board_ops,
             .save_copy = save_copy,
             .services = services,

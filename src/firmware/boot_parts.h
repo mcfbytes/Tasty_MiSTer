@@ -9,6 +9,7 @@
 #include "api_paths.h"
 #include "connect_paths.h"
 #include "hal/aperture_node_decl.h"
+#include "hal/boot_handoff.h"
 #include "hal/bridge_sequencer.h"
 #include "hal/doorbell_policy.h"
 #include "hal/ocram_node.h"
@@ -57,6 +58,8 @@ struct BootParts {
     hal::IBoardLink& link;
     hal::IBridgeSequencer& bridges;
     hal::IFpgaProgrammer& programmer;
+
+    infra::OptRef<hal::IBootHandoff> boot_page{};
     hal::FpgaAperture fpga_mem;
     hal::PhysRegion lw_window;
 

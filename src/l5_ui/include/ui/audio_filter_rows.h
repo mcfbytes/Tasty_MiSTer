@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -37,31 +38,29 @@ public:
     AudioFilterRows(const AudioFilterRows&) = delete;
     AudioFilterRows& operator=(const AudioFilterRows&) = delete;
 
-    void bind(PageContext& ctx) noexcept;
-
-    [[nodiscard]] bool shown() const noexcept;
-    [[nodiscard]] std::string classic_text(Row r) const;
-    [[nodiscard]] bool stippled(Row r) const;
+    [[nodiscard]] bool shown(const PageView& at) const noexcept;
+    [[nodiscard]] std::string classic_text(Row r, const PageView& at) const;
+    [[nodiscard]] bool stippled(Row r, const PageView& at) const;
     [[nodiscard]] std::string_view hd_label(Row r) const noexcept;
-    [[nodiscard]] std::string_view hd_value(Row r) const noexcept;
+    [[nodiscard]] std::string_view hd_value(Row r, const PageView& at) const noexcept;
 
-    [[nodiscard]] Transition select(Row r);
+    [[nodiscard]] Transition select(Row r, PageCall& at);
 
-    void step(Row r, CycleDir dir, OsdTree tree);
+    [[nodiscard]] std::optional<Transition> answer(const PopupAnswer& answer, PageCall& at);
+
+    void step(Row r, CycleDir dir, OsdTree tree, PageCall& at);
 
     [[nodiscard]] static constexpr bool hd_steps(Row) noexcept { return true; }
 
-    Transition on_picked(const BrowserEntry& e, std::string_view path) override;
-    Transition on_cancel() override;
+    Transition on_picked(const BrowserEntry& e, std::string_view path, PageCall& at) override;
+    Transition on_cancel(PageCall& at) override;
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
-    [[nodiscard]] bool enabled_() const noexcept;
-
-    infra::OptRef<app::AudioPump> audio_{};
-    infra::OptRef<BrowserLaunch> browser_{};
+    [[nodiscard]] bool enabled_(const PageView& at) const noexcept;
     infra::Tally refusals_{};
+    AskId browsing_{};
 };
 
 }

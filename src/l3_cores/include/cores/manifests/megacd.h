@@ -206,7 +206,13 @@ inline constexpr CoreProfile kMegaCd{
     .host =
         {.image_rows_no_zip = true,
 
-         .cheats = {.cd_asset_layout = true}},
+         .cheats = {.cd_asset_layout = true},
+
+         .disc_folder =
+             DiscFolderRule{
+                 .slot = kMegaCdStaging.disc_slot,
+                 .reach = DiscFolderRule::Reach::Tree
+             }},
 
     .grants = {Grant::Lamp, Grant::Discs},
 };

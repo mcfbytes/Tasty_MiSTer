@@ -40,9 +40,6 @@ class HdDefineWizardPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        infra::OptRef<app::recents::UiWriteLane> writes{};
-        infra::OptRef<SettingsPort> settings{};
         DefineSession::Pass first = DefineSession::Pass::System;
         std::optional<svc::KeyHash> only{};
         std::string core;
@@ -50,17 +47,16 @@ public:
     };
 
     explicit HdDefineWizardPage(Spec spec);
-
-    ~HdDefineWizardPage() override;
     HdDefineWizardPage(const HdDefineWizardPage&) = delete;
     HdDefineWizardPage& operator=(const HdDefineWizardPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
     infra::Tally refusals() const noexcept override;
 
@@ -75,22 +71,19 @@ public:
 private:
     [[nodiscard]] std::string_view scope_core_() const noexcept;
 
-    Transition apply_(DefineSession::Act act);
-    void arm_pick_();
-    [[nodiscard]] bool arm_stream_();
-    void disarm_();
+    Transition apply_(DefineSession::Act act, PageCall& at);
+    void arm_pick_(PageCall& at);
+    [[nodiscard]] bool arm_stream_(PageCall& at);
+    void disarm_(PageCall& at);
 
-    [[nodiscard]] bool store_();
-    Transition leave_(bool save);
-    [[nodiscard]] bool persist_swap_(svc::MenuConfirm confirm);
+    [[nodiscard]] bool store_(PageCall& at);
+    Transition leave_(bool save, PageCall& at);
+    [[nodiscard]] bool persist_swap_(svc::MenuConfirm confirm, PageCall& at);
 
     Spec spec_;
     std::optional<DefineSession> session_{};
     std::optional<app::CaptureToken> token_{};
     std::optional<app::CaptureToken> pick_token_{};
-    infra::OptRef<const app::input::JoyMapEnds> ends_{};
-    infra::OptRef<const svc::Vfs> files_{};
-    infra::OptRef<const os::IClock> clock_{};
     app::input::CaptureHitCell::Reader hit_reader_{};
 
     std::string device_;

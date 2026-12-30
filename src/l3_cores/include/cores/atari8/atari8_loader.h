@@ -47,6 +47,11 @@ public:
     [[nodiscard]] Ex<void> finish(infra::OptRef<ICoreWindow> window) override;
     [[nodiscard]] std::span<const std::uint8_t> facts() const noexcept override;
 
+    [[nodiscard]] GameMark game_mark() const noexcept override {
+        TASTY_SEAT_BODY(Atari8Loader);
+        return {.records = !planned_.has_value()};
+    }
+
     [[nodiscard]] const std::optional<CartMatch>& planned() const noexcept { return planned_; }
 
     [[nodiscard]] LoadChoiceList choices() const noexcept override;

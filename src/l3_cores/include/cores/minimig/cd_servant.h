@@ -10,7 +10,6 @@
 #include "cores/minimig/cd_disc.h"
 #include "cores/minimig/cd_drives.h"
 #include "cores/minimig/cd_slot.h"
-#include "infra/opt_ref.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "proto/disk_act.h"
@@ -58,12 +57,18 @@ public:
     ) noexcept override;
 
     void notice(proto::DiskNotice which) noexcept override;
+
+    [[nodiscard]] bool owes_leaving() const noexcept override {
+        TASTY_SEAT_BODY(CdServant);
+        return drives_.owes_leaving();
+    }
+
     void set_speed(proto::DriveSpeed speed) noexcept override;
     void release() noexcept override;
 
-    [[nodiscard]] infra::OptRef<const DriveTally> tally() const noexcept override {
+    [[nodiscard]] std::optional<DriveTally> tally() const noexcept override {
         TASTY_SEAT_BODY(CdServant);
-        return infra::OptRef<const DriveTally>{drives_.akiko().tally()};
+        return drives_.tally();
     }
 
     [[nodiscard]] const CdDrives& drives() const noexcept { return drives_; }

@@ -15,76 +15,6 @@
 
 namespace mister::app {
 
-namespace {
-
-constexpr FrameWordCount kModeWordLimit{VideoWire::kWords};
-constexpr FrameWordCount kChunkWordLimit{kCoeffChunkWords};
-
-std::span<const hal::LinkWord> table_words(const StagedFrame::TableChunk& t) noexcept {
-    return infra::affine::first_clamped(std::span<const hal::LinkWord>(t.w), t.count);
-}
-
-constexpr proto::StageSlot kTableSlots{VideoWire::kSlots};
-
-struct StageCheck {
-    using Result = Ex<void>;
-
-    [[nodiscard]] Ex<void> on(const StagedFrame::Mode& mode) const noexcept {
-        if (mode.m.count.is_empty() || mode.m.count.exceeds(kModeWordLimit))
-            return std::unexpected(mode.m.count.refusal(Errc::slot_range, ERR_SITE()));
-        return {};
-    }
-
-    [[nodiscard]] Ex<void> on(const StagedFrame::CoeffChunk& chunk) const noexcept {
-        if (chunk.count.exceeds(kChunkWordLimit))
-            return std::unexpected(chunk.count.refusal(Errc::slot_range, ERR_SITE()));
-        return {};
-    }
-
-    [[nodiscard]] Ex<void> on(const StagedFrame::TableChunk& table) const noexcept {
-        if (table.count.exceeds(kChunkWordLimit)
-            || !svc::video::table_admits(table.op, table_words(table)))
-            return std::unexpected(table.count.refusal(Errc::slot_range, ERR_SITE()));
-        return {};
-    }
-
-    [[nodiscard]] Ex<void> misrouted(const StagedFrame&) const noexcept { return {}; }
-};
-
-}
-
-Ex<void> VideoWire::stage(const StagedFrame& f, proto::BindGeneration core) {
-
-    StageCheck check{};
-    if (auto legal = infra::dispatch<StagedFrameStageRoutes>(f, check); !legal) {
-        staged_rejected_.add();
-        return legal;
-    }
-
-    const proto::StageGen gen = gen_.next();
-    const proto::StageSlot slot = gen.slot_in(kTableSlots);
-
-    table_[slot].write(gen.stamp(), f);
-
-    const proto::LinkOp::StagedFrame op{.slot = slot, .bind_gen = core, .gen = gen};
-    if (!link_tx_.push(op)) {
-
-        staged_rejected_.add();
-        return std::unexpected(gen.refusal(Errc::would_block, ERR_SITE()));
-    }
-    gen_ = gen;
-    staged_.add();
-    return {};
-}
-
-std::optional<BoundCore> VideoWire::bound_core() const noexcept {
-
-    const auto s = bound_cell_.sample();
-    if (!s)
-        return std::nullopt;
-    return s.value;
-}
-
 void VideoWire::bind_core(
     CoreEdgeSeq seq,
     proto::BindGeneration gen,
@@ -95,13 +25,13 @@ void VideoWire::bind_core(
     bound_once_ = true;
     bound_at_ = now;
     settle_bound_fired_ = false;
-    bound_cell_.publish(BoundCore{.gen = gen, .core_seq = seq});
+    cells_.bound.publish(BoundCore{.gen = gen, .core_seq = seq});
 }
 
 void VideoWire::take_ui_cells() noexcept {
 
     PreludeLevel level;
-    if (level_seen_.take_if_changed(level_cell_, level))
+    if (level_seen_.take_if_changed(cells_.level, level))
         level_ = level;
 }
 
@@ -113,7 +43,7 @@ bool VideoWire::prelude_settled(os::RawMonotonicClock::time_point now) noexcept 
 
         if (!settle_bound_fired_) {
             settle_bound_fired_ = true;
-            settle_bound_fires_.add();
+            cells_.settle_bound_fires.add();
         }
         return true;
     }
@@ -127,18 +57,18 @@ Delivered VideoWire::on(
 ) noexcept {
 
     if (op.bind_gen != bound_) {
-        stale_core_.add();
+        cells_.stale_core.add();
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
     const proto::StageSlot slot = op.slot;
-    if (!slot.within(kTableSlots)) {
-        emit_rejected_.add();
+    if (!slot.within(VideoWireCells::kTableSlots)) {
+        cells_.emit_rejected.add();
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
 
     StagedFrame local{};
-    if (!op.gen.is_set() || !op.gen.is_stamp(table_[slot].try_read(local))) {
-        stale_.add();
+    if (!op.gen.is_set() || !op.gen.is_stamp(cells_.table[slot].try_read(local))) {
+        cells_.stale.add();
         return Delivered{ILinkEncoder::Outcome::Dropped, false};
     }
 
@@ -154,7 +84,7 @@ Delivered VideoWire::run_frame_(
     const proto::LinkOp::StagedFrame& op,
     proto::link::Wire& wire
 ) noexcept {
-    FrameArms arms{.wire = wire, .replies = replies_, .self = *this, .op = op};
+    FrameArms arms{.wire = wire, .self = *this, .op = op};
     return infra::dispatch<StagedFrameRoutes>(f, arms);
 }
 
@@ -163,6 +93,7 @@ Delivered VideoWire::misrouted(
     const LinkOpCtx&,
     proto::link::Wire&
 ) noexcept {
+    TASTY_SEAT_BODY(VideoWire);
     return Delivered{ILinkEncoder::Outcome::Dropped, false};
 }
 
@@ -173,8 +104,8 @@ void VideoWire::FrameArms::answer_(
 ) noexcept {
     const proto::LinkEvent::FrameReply
         reply{.window = w, .fails = fails, .word = word, .bind_gen = self.bound_, .gen = op.gen};
-    if (!replies.push(reply))
-        self.reply_drops_.add();
+    if (!self.replies_.push(reply))
+        self.cells_.reply_drops.add();
 }
 
 void VideoWire::FrameArms::answer_mode_(proto::link::Link& l) noexcept {
@@ -198,7 +129,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::Mode& m) noexcept {
         const bool burst = m.m.opcode == proto::UioOp::SetVideo;
         if (!r) {
 
-            self.partial_.add();
+            self.cells_.partial.add();
             if (burst)
                 answer_(
                     proto::LinkEvent::ReplyWindow::ModeEmitted,
@@ -207,13 +138,13 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::Mode& m) noexcept {
                 );
             return Delivered{ILinkEncoder::Outcome::Dropped, false};
         }
-        self.emitted_.add();
+        self.cells_.emitted.add();
         if (burst)
             answer_mode_(link);
     }
 
     if (auto arm = self.emit_but_sw_(wire, self.tail_but_sw_); !arm)
-        self.arm_fail_.add();
+        self.cells_.arm_fail.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, false};
 }
 
@@ -228,7 +159,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ModeInBlock& m) noexcept {
     const bool burst = m.m.opcode == proto::UioOp::SetVideo;
     if (!r) {
 
-        self.partial_.add();
+        self.cells_.partial.add();
         if (burst)
             answer_(
                 proto::LinkEvent::ReplyWindow::ModeEmitted,
@@ -237,7 +168,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ModeInBlock& m) noexcept {
             );
         return Delivered{ILinkEncoder::Outcome::Encoded, true};
     }
-    self.emitted_.add();
+    self.cells_.emitted.add();
     if (burst)
         answer_mode_(link);
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
@@ -251,7 +182,7 @@ void VideoWire::FrameArms::fbuf_probe_(proto::link::Link& link, hal::LinkWord wo
         word = proto::ReplyWord::of(*fb);
     } else {
         fails = fails.with(FbufWindow::Fbuf);
-        self.partial_.add();
+        self.cells_.partial.add();
     }
     answer_(proto::LinkEvent::ReplyWindow::FbufAck, fails, word);
 }
@@ -276,7 +207,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbes& f) noexcept {
             word = proto::ReplyWord::of(*hi);
         } else {
             fails = fails.with(FbufWindow::HdmiProbe);
-            self.partial_.add();
+            self.cells_.partial.add();
         }
         answer_(proto::LinkEvent::ReplyWindow::HdmiInt, fails, word);
     }
@@ -288,13 +219,13 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::FbufProbes& f) noexcept {
             word = proto::ReplyWord::of(*gm);
         } else {
             fails = fails.with(FbufWindow::GammaProbe);
-            self.partial_.add();
+            self.cells_.partial.add();
         }
         answer_(proto::LinkEvent::ReplyWindow::GammaCap, fails, word);
     }
 
     if (auto ar = svc::video::emit_ar_custom(link.frame(), f.ar_custom); !ar)
-        self.partial_.add();
+        self.cells_.partial.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
@@ -303,7 +234,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::FilterMode& m) noexcept {
     svc::video::ProbeOps ops{link};
     const auto f = ops.emit_filter_mode(m.mode);
     if (!f) {
-        self.partial_.add();
+        self.cells_.partial.add();
         answer_(
             proto::LinkEvent::ReplyWindow::FltNum,
             proto::WindowFails{}.with(FrameWindow::FltNum),
@@ -326,7 +257,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::CoeffChunk& c) noexcept {
             infra::affine::first(std::span<const hal::LinkWord>(c.w), c.count)
         );
         !r)
-        self.partial_.add();
+        self.cells_.partial.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
@@ -335,7 +266,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::ShadowMask& s) noexcept {
     svc::video::ProbeOps ops{link};
     const auto r = ops.emit_shadow_mask(s.flag);
     if (!r) {
-        self.partial_.add();
+        self.cells_.partial.add();
         answer_(
             proto::LinkEvent::ReplyWindow::ShadowCap,
             proto::WindowFails{}.with(FrameWindow::ShadowCap),
@@ -399,7 +330,7 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AudVol& a) noexcept {
     proto::link::Link link{wire.port()};
 
     if (auto e = svc::emit_audvol(link.frame(), a.vol); !e)
-        self.partial_.add();
+        self.cells_.partial.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
@@ -443,8 +374,8 @@ Delivered VideoWire::FrameArms::on(const StagedFrame::AfilterPush& a) noexcept {
 Delivered VideoWire::FrameArms::on(const StagedFrame::TableChunk& t) noexcept {
     proto::link::Link link{wire.port()};
     svc::video::ProbeOps ops{link};
-    if (auto r = ops.emit_table_chunk(t.op, table_words(t)); !r)
-        self.partial_.add();
+    if (auto r = ops.emit_table_chunk(t.op, live_words(t)); !r)
+        self.cells_.partial.add();
     return Delivered{ILinkEncoder::Outcome::Encoded, true};
 }
 
@@ -452,31 +383,15 @@ Delivered VideoWire::FrameArms::misrouted(const StagedFrame&) noexcept {
     return Delivered{ILinkEncoder::Outcome::Dropped, false};
 }
 
-VideoWire::Stats VideoWire::stats() const noexcept {
-    Stats s{};
-    s.staged = infra::Tally{staged_.get()};
-    s.emitted = infra::Tally{emitted_.get()};
-    s.stale = infra::Tally{stale_.get()};
-    s.partial = infra::Tally{partial_.get()};
-    s.staged_rejected = infra::Tally{staged_rejected_.get()};
-    s.emit_rejected = infra::Tally{emit_rejected_.get()};
-    s.rejected = s.staged_rejected.sum(s.emit_rejected);
-    s.arm_fail = infra::Tally{arm_fail_.get()};
-    s.stale_core = infra::Tally{stale_core_.get()};
-    s.reply_drops = infra::Tally{reply_drops_.get()};
-    s.settle_bound_fires = infra::Tally{settle_bound_fires_.get()};
-    return s;
-}
-
 void VideoWire::on_rt_round(proto::link::Link& link, std::int64_t now_ns) {
 
     const os::RawMonotonicClock::time_point now{std::chrono::nanoseconds{now_ns}};
     svc::video::ProbeOps ops{link};
-    geo_rounds_.add();
+    cells_.geo_rounds.add();
 
     take_ui_cells();
 
-    if (auto v = policy_seen_.take_if_changed(policy_cell_))
+    if (auto v = policy_seen_.take_if_changed(cells_.policy))
         policy_ = *v;
 
     if (!prelude_settled(now))
@@ -492,20 +407,20 @@ void VideoWire::on_rt_round(proto::link::Link& link, std::int64_t now_ns) {
     *geo_next_ += kGeoPeriod;
     if (*geo_next_ <= now) {
         *geo_next_ = now + kGeoPeriod;
-        geo_late_.add();
+        cells_.geo_late.add();
     }
 
     if (policy_.place != svc::video::PlacePoll::Off) {
         if (const auto report = ops.read_place_report()) {
-            place_cell_.publish(*report);
+            cells_.place.publish(*report);
         } else {
-            geo_errors_.add();
+            cells_.geo_errors.add();
         }
         if (policy_.place == svc::video::PlacePoll::Hold)
             return;
     }
 
-    bool force = force_seen_.take(force_);
+    bool force = force_seen_.take(cells_.force);
 
     if (geo_force_next_) {
         geo_force_next_ = false;
@@ -516,18 +431,18 @@ void VideoWire::on_rt_round(proto::link::Link& link, std::int64_t now_ns) {
     gate.policy = policy();
     auto result = ops.sample_video_geometry(force, gate, *this);
     if (!result) {
-        geo_errors_.add();
+        cells_.geo_errors.add();
         return;
     }
     geo_gate_ = result->gate;
     const svc::video::GeometryPass& pass = result->pass;
-    geo_samples_.add();
+    cells_.geo_samples.add();
     if (pass.changed)
-        geo_changes_.add();
+        cells_.geo_changes.add();
     if (pass.resent)
-        geo_resends_.add();
+        cells_.geo_resends.add();
 
-    geo_cell_.publish(
+    cells_.geometry.publish(
         VideoGeoLatch{
             .sample = pass.sample,
             .core_seq = geo_core_seq_,
@@ -539,7 +454,7 @@ void VideoWire::on_rt_round(proto::link::Link& link, std::int64_t now_ns) {
 
 void VideoWire::reset_geometry(CoreEdgeSeq core_seq) noexcept {
 
-    if (auto v = policy_seen_.take_if_changed(policy_cell_))
+    if (auto v = policy_seen_.take_if_changed(cells_.policy))
         policy_ = *v;
     policy_.fb_par_every_pass = false;
     policy_.direct_video_held_off = false;
@@ -550,31 +465,8 @@ void VideoWire::reset_geometry(CoreEdgeSeq core_seq) noexcept {
 
     geo_next_.reset();
 
-    geo_cell_.invalidate();
-    place_cell_.invalidate();
-}
-
-Ex<svc::video::VideoSample> VideoWire::sample() {
-    geo_reads_.add();
-    if (const auto s = geo_cell_.sample()) {
-        sampled_seq_ = s.value.core_seq;
-        return s.value.sample;
-    }
-    return std::unexpected(Error{Errc::not_found, ERR_SITE(), 0});
-}
-
-VideoWire::GeoStats VideoWire::geo_stats() const noexcept {
-    GeoStats s;
-    s.rounds = infra::Tally{geo_rounds_.get()};
-    s.samples = infra::Tally{geo_samples_.get()};
-    s.changes = infra::Tally{geo_changes_.get()};
-    s.resends = infra::Tally{geo_resends_.get()};
-    s.errors = infra::Tally{geo_errors_.get()};
-    s.late = infra::Tally{geo_late_.get()};
-    s.generation = geo_cell_.generation();
-    s.reads = infra::Tally{geo_reads_.get()};
-    s.torn = infra::Tally{geo_cell_.refusals()};
-    return s;
+    cells_.geometry.invalidate();
+    cells_.place.invalidate();
 }
 
 bool VideoWire::update_but_sw(
@@ -620,6 +512,7 @@ Ex<void> VideoWire::emit_but_sw_(proto::link::Wire& wire, proto::ConfSwitches wo
 }
 
 bool VideoWire::plan_filter_send(const svc::video::VideoSample&, bool resend) {
+    TASTY_SEAT_BODY(VideoWire);
 
     filter_seq_ = filter_seq_.next();
     if (resend)
@@ -627,35 +520,23 @@ bool VideoWire::plan_filter_send(const svc::video::VideoSample&, bool resend) {
     return true;
 }
 
-std::optional<VideoGeoLatch> VideoWire::geo_latch() const noexcept {
-    const auto s = geo_cell_.sample();
-    if (!s)
-        return std::nullopt;
-    return s.value;
-}
-
-svc::video::ScalingPolicy VideoWire::published_policy() const noexcept {
-
-    return policy_cell_.sample().value;
-}
-
 Delivered VideoWire::FrameArms::on(const StagedFrame::ScalingPair& p) noexcept {
     proto::link::Link link{wire.port()};
 
     if (auto r = link.command(proto::UioOp::SetHeight); !r) {
-        self.partial_.add();
+        self.cells_.partial.add();
         return Delivered{ILinkEncoder::Outcome::Encoded, true};
     }
     if (auto r = link.word(p.words.height); !r) {
-        self.partial_.add();
+        self.cells_.partial.add();
         return Delivered{ILinkEncoder::Outcome::Encoded, true};
     }
     if (auto r = link.command(proto::UioOp::SetWidth); !r) {
-        self.partial_.add();
+        self.cells_.partial.add();
         return Delivered{ILinkEncoder::Outcome::Encoded, true};
     }
     if (auto r = link.word(p.words.width); !r) {
-        self.partial_.add();
+        self.cells_.partial.add();
         return Delivered{ILinkEncoder::Outcome::Encoded, true};
     }
     link.close();

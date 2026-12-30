@@ -71,13 +71,9 @@ Row row_of(RowKind kind, const RowFace& face) {
 
 }
 
-HdStatusPlan::HdStatusPlan(const HdPlanInputs& in) : ctx_(in.ctx), wait_(in.ctx.clock) {
+HdStatusPlan::HdStatusPlan(const HdPlanInputs& in) : wait_(in.at.ctx.clock) {
     TASTY_SEAT_BODY(HdStatusPlan);
-    (void)core_name_.assign(in.items.core_name());
-    for (const RowIndex at : ui::rows(named_rows<Slot>()))
-        slots_.emplace_back(static_cast<IHdSlots&>(*this), SlotId::at(at));
-    for (HdSlotRow& row : slots_)
-        refs_.emplace_back(row);
+    (void)core_name_.assign(in.at.menu.items.core_name());
 }
 
 PageId HdStatusPlan::id() const {
@@ -90,15 +86,13 @@ std::string_view HdStatusPlan::title() const {
     return "Status";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdStatusPlan::rows() const {
+RowCount HdStatusPlan::row_count() const {
     TASTY_SEAT_BODY(HdStatusPlan);
-    return refs_;
+    return named_rows<Slot>();
 }
 
-void HdStatusPlan::refresh(const SystemFacts& facts, const SessionFacts& session) {
+void HdStatusPlan::refresh(PageCall&) {
     TASTY_SEAT_BODY(HdStatusPlan);
-    (void)facts;
-    (void)session;
 }
 
 app::StatusDemand HdStatusPlan::status_demand() const {
@@ -106,24 +100,30 @@ app::StatusDemand HdStatusPlan::status_demand() const {
     return app::StatusDemand::vitals();
 }
 
-bool HdStatusPlan::slot_shown(SlotId slot) const {
+bool HdStatusPlan::row_shown(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdStatusPlan);
+    if (!row_count().contains(i))
+        return false;
+    const SlotId slot = SlotId::at(i);
     if (slot.is(Slot::Core))
-        return ctx_.session.core_loaded && !ctx_.session.front_end;
+        return at.ctx.session.core_loaded && !at.ctx.session.front_end;
     return true;
 }
 
-Row HdStatusPlan::slot_describe(SlotId slot) const {
+Row HdStatusPlan::row_describe(RowIndex i, const PageView& at) const {
     TASTY_SEAT_BODY(HdStatusPlan);
+    if (!row_count().contains(i))
+        return Row{};
+    const SlotId slot = SlotId::at(i);
     switch (slot.named<Slot>()) {
         case Slot::Network:
-            return network_row_();
+            return network_row_(at);
         case Slot::Controllers:
-            return controllers_row_();
+            return controllers_row_(at);
         case Slot::Storage:
-            return storage_row_();
+            return storage_row_(at);
         case Slot::System:
-            return system_row_();
+            return system_row_(at);
         case Slot::Video:
             return row_of(RowKind::Submenu, {.label = "Video output", .icon = IconId::Picture});
         case Slot::Sound:
@@ -131,21 +131,24 @@ Row HdStatusPlan::slot_describe(SlotId slot) const {
         case Slot::Core:
             return core_row_();
         case Slot::DateTime:
-            return date_time_row_();
+            return date_time_row_(at);
         case Slot::Ini:
         case Slot::Count:
             break;
     }
-    return ini_row_();
+    return ini_row_(at);
 }
 
-Transition HdStatusPlan::slot_select(SlotId slot) {
+Transition HdStatusPlan::row_select(RowIndex i, PageCall& at) {
     TASTY_SEAT_BODY(HdStatusPlan);
+    if (!row_count().contains(i))
+        return Transition{};
+    const SlotId slot = SlotId::at(i);
     switch (slot.named<Slot>()) {
         case Slot::Network:
             return Transition::push(PageId::HdStatusPane, PageArg{StatusPane::NetworkStatus});
         case Slot::Controllers:
-            if (ctx_.controllers)
+            if (at.ctx.controllers)
                 return Transition::push(PageId::HdControllerDevices);
             return Transition::push(PageId::HdControllers);
         case Slot::Storage:
@@ -167,15 +170,15 @@ Transition HdStatusPlan::slot_select(SlotId slot) {
     return Transition::push(PageId::HdStatusPane, PageArg{StatusPane::IniProblems});
 }
 
-Row HdStatusPlan::network_row_() const {
-    const std::optional<svc::connect::NetView>& net = ctx_.connect.views().net;
+Row HdStatusPlan::network_row_(const PageView& at) const {
+    const std::optional<svc::connect::NetView>& net = at.ctx.connect.views().net;
     if (!net)
         return row_of(
             RowKind::Submenu,
-            {.label = "Network", .value = wait_.word(true), .icon = IconId::Network}
+            {.label = "Network", .value = wait_.word(true, at.ctx.clock), .icon = IconId::Network}
         );
 
-    const IconId state = net_icon(ctx_.connect.views());
+    const IconId state = net_icon(at.ctx.connect.views());
     if (!net->summary.lan_address)
         return row_of(
             RowKind::Submenu,
@@ -193,22 +196,22 @@ Row HdStatusPlan::network_row_() const {
     );
 }
 
-Row HdStatusPlan::controllers_row_() const {
-    const IconId bt = bt_icon(ctx_.connect.views());
+Row HdStatusPlan::controllers_row_(const PageView& at) const {
+    const IconId bt = bt_icon(at.ctx.connect.views());
     std::optional<std::size_t> connected{};
-    if (ctx_.controllers && ctx_.controllers->roster()) {
-        connected = ctx_.controllers->roster()->listed().size();
-    } else if (ctx_.connect.views().devices) {
+    if (at.ctx.controllers && at.ctx.controllers->roster()) {
+        connected = at.ctx.controllers->roster()->listed().size();
+    } else if (at.ctx.connect.views().devices) {
         std::size_t paired_on = 0;
         for (const std::optional<svc::connect::BtDeviceViewRow>& dev :
-             ctx_.connect.views().devices->rows)
+             at.ctx.connect.views().devices->rows)
             if (dev && dev->connected)
                 ++paired_on;
         connected = paired_on;
     }
     std::string value;
     if (!connected) {
-        value = std::string{wait_.word(true)};
+        value = std::string{wait_.word(true, at.ctx.clock)};
     } else if (*connected == 0) {
         value = std::string{kNoneConnected};
     } else {
@@ -221,15 +224,15 @@ Row HdStatusPlan::controllers_row_() const {
     );
 }
 
-Row HdStatusPlan::storage_row_() const {
+Row HdStatusPlan::storage_row_(const PageView& at) const {
 
     std::optional<proto::FileSize> room{};
-    IconId drive = ctx_.sys.storage_usb ? IconId::UsbDrive : IconId::SdCard;
-    std::string value{wait_.word(ctx_.status_port.has_value())};
-    if (ctx_.status_port && ctx_.status_port->vitals()) {
-        room = ctx_.sys.avail;
+    IconId drive = at.ctx.sys.storage_usb ? IconId::UsbDrive : IconId::SdCard;
+    std::string value{wait_.word(at.ctx.status_port.has_value(), at.ctx.clock)};
+    if (at.ctx.status_port && at.ctx.status_port->vitals()) {
+        room = at.ctx.sys.avail;
         value.clear();
-        for (const std::optional<app::VitalsMount>& m : ctx_.status_port->vitals()->mounts) {
+        for (const std::optional<app::VitalsMount>& m : at.ctx.status_port->vitals()->mounts) {
             if (!m || !m->holds_games)
                 continue;
             if (m->row.kind == os::MountKind::NetworkShare)
@@ -250,11 +253,11 @@ Row HdStatusPlan::storage_row_() const {
     );
 }
 
-Row HdStatusPlan::system_row_() const {
-    std::string value{ctx_.sys.version.view()};
+Row HdStatusPlan::system_row_(const PageView& at) const {
+    std::string value{at.ctx.sys.version.view()};
     const std::optional<app::HostVitals> none{};
-    const std::optional<app::HostVitals>& vitals = ctx_.status_port ? ctx_.status_port->vitals()
-                                                                    : none;
+    const std::optional<app::HostVitals>& vitals = at.ctx.status_port ? at.ctx.status_port->vitals()
+                                                                      : none;
     if (vitals && vitals->uptime) {
         value += kUptimeUp;
         value += status_span_text(vitals->uptime->since_boot());
@@ -269,15 +272,15 @@ Row HdStatusPlan::core_row_() const {
     );
 }
 
-Row HdStatusPlan::date_time_row_() const {
+Row HdStatusPlan::date_time_row_(const PageView& at) const {
     const std::optional<app::HostVitals> none{};
-    const std::optional<app::HostVitals>& vitals = ctx_.status_port ? ctx_.status_port->vitals()
-                                                                    : none;
+    const std::optional<app::HostVitals>& vitals = at.ctx.status_port ? at.ctx.status_port->vitals()
+                                                                      : none;
     if (!vitals)
         return row_of(
             RowKind::Submenu,
             {.label = "Date & time",
-             .value = wait_.word(ctx_.status_port.has_value()),
+             .value = wait_.word(at.ctx.status_port.has_value(), at.ctx.clock),
              .icon = IconId::Clock}
         );
     if (vitals->time.source == os::TimeSource::NotSet)
@@ -286,7 +289,7 @@ Row HdStatusPlan::date_time_row_() const {
             {.label = "Date & time", .value = kNoClock, .icon = IconId::Clock}
         );
 
-    std::string value{ctx_.status.clock_hh_mm()};
+    std::string value{at.ctx.status.clock_hh_mm()};
     value += vitals->time.zone_set ? kZoneSet : kZoneNotSet;
     return row_of(
         RowKind::Submenu,
@@ -294,13 +297,14 @@ Row HdStatusPlan::date_time_row_() const {
     );
 }
 
-Row HdStatusPlan::ini_row_() const {
-    const app::IniProblems* held = ctx_.status_port ? ctx_.status_port->ini_problems() : nullptr;
+Row HdStatusPlan::ini_row_(const PageView& at) const {
+    const app::IniProblems* held = at.ctx.status_port ? at.ctx.status_port->ini_problems()
+                                                      : nullptr;
     if (held == nullptr)
         return row_of(
             RowKind::Submenu,
             {.label = "INI problems",
-             .value = wait_.word(ctx_.status_port.has_value()),
+             .value = wait_.word(at.ctx.status_port.has_value(), at.ctx.clock),
              .icon = IconId::Settings}
         );
     std::string value = held->none() ? std::string{kNoProblems}

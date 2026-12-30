@@ -9,32 +9,14 @@
 #include "ui/place_facts.h"
 #include "ui/types.h"
 
-namespace mister::app::recents {
-class RecentGames;
-}
-
-namespace mister::proto {
-class ItemTable;
-}
-
 namespace mister::ui {
 
 class CoreCellMirror;
-class OsdStylePreference;
-struct CoreVerbs;
-class NowPlaying;
-struct PageContext;
-struct StatusView;
+struct PageCall;
 
 struct HdPlanInputs final {
     TASTY_SEAT_RESIDENT(Ui);
-    PageContext& ctx;
-    OsdStylePreference& style;
-    const proto::ItemTable& items;
-    const StatusView& status;
-    const CoreVerbs& verbs;
-    const NowPlaying& now_playing;
-    const app::recents::RecentGames& recent_games;
+    PageCall& at;
     BuildEnv env;
     PageArg arg;
     PageId classic;

@@ -24,6 +24,9 @@
 #include "app/event.h"
 #include "app/hd/hd_crumb.h"
 #include "app/identity_latch.h"
+#include "app/notice_echo.h"
+#include "app/notice_list.h"
+#include "app/notice.h"
 #include "app/hd/page_description.h"
 #include "app/hd/pause_badge.h"
 #include "app/recents/played_history.h"
@@ -124,43 +127,21 @@ bool MenuModel::allow_cfg_switch() const {
     return top && top->facts().allows_cfg_switch;
 }
 
-namespace {
-
-class MaskRebuildPass {
-public:
-    MaskRebuildPass(MenuModel& model, const proto::ItemTable& items) noexcept
-        : model_(model),
-          items_(items) {}
-
-    void operator()(Page& page) {
-        const auto target = page.mask_rebuild();
-        if (!target)
-            return;
-        target->rebuild(items_, model_.build_env(target->page()));
-    }
-
-private:
-    MenuModel& model_;
-    const proto::ItemTable& items_;
-};
-
-}
-
-void MenuModel::seed_navigator() noexcept {
+void MenuModel::seed_navigator(PageContext& ctx) noexcept {
     const auto top = stack_.top();
     if (!top) {
         nav_.set_mask(MenuMask{});
         return;
     }
-    nav_.set_mask(top->mask());
+    nav_.set_mask(top->mask(lend_(ctx).view()));
     nav_.set_index(top->selection());
 }
 
-void MenuModel::follow_mask_(const Page& top) noexcept {
-    if (top.mask() == nav_.mask())
+void MenuModel::follow_mask_(MenuMask mask, RowIndex selection) noexcept {
+    if (mask == nav_.mask())
         return;
-    nav_.set_mask(top.mask());
-    nav_.set_index(top.selection());
+    nav_.set_mask(mask);
+    nav_.set_index(selection);
 }
 
 void MenuModel::arm_auto_pop(const PageContext& ctx) noexcept {
@@ -173,7 +154,52 @@ std::unique_ptr<Page> MenuModel::make_page(PageId id, const PageArg& arg, PageCo
 
     if ((id == PageId::HdMenu || id == PageId::HdRecentGames) && arg.fits(page_takes(id)))
         refresh_recent_(ctx);
-    return factory_.make_page(id, arg, ctx);
+    PageCall at = lend_(ctx);
+    std::unique_ptr<Page> page = factory_.make_page(id, arg, at, build_parts_());
+
+    if (page == nullptr)
+        diagnostics_.refuse_root_arm();
+    return page;
+}
+
+MenuParts MenuModel::parts_() noexcept {
+    return MenuParts{
+        .items = items_,
+        .status = mirror_.status_words(),
+        .options = mirror_.option_table(),
+        .dips = mirror_.dip_table(),
+        .config_slots = mirror_.config_slot_table(),
+        .verbs = verbs_,
+        .now_playing = now_playing_,
+        .recent_games = recent_games_,
+        .bootcore = bootcore_,
+        .style = style_,
+        .hd_focus = hd_focus_,
+        .baseline = baseline_,
+        .lock = lock_,
+        .cheat_cursor = cheat_cursor_
+    };
+}
+
+PageFactory::Parts MenuModel::build_parts_() const noexcept {
+    const auto opener = stack_.top();
+    return PageFactory::Parts{
+        .mirror = mirror_,
+        .binding = binding_,
+        .identity = identity_,
+        .cheats = cheats_,
+        .hd_presence = hd_presence_,
+        .hd_mask = hd_mask_,
+        .hd_classic = hd_classic_,
+        .tree = hd_tree() ? OsdTree::Hd : OsdTree::Classic,
+        .opener_rows = opener ? opener->osd_height() : kFullOsdRows,
+        .focused = stack_.focus_top(),
+        .flat = flat_
+    };
+}
+
+BuildEnv MenuModel::build_env_(proto::SubmenuNo page, PageContext& ctx) noexcept {
+    return factory_.build_env(page, lend_(ctx).view(), build_parts_());
 }
 
 app::recents::RecentGames::Played MenuModel::played_record_(
@@ -211,13 +237,12 @@ void MenuModel::apply(const Transition& t, PageContext& ctx) {
             const Transition::Push& a = *t.as_push();
             auto p = make_page(a.page, a.arg, ctx);
             if (p == nullptr) {
-                refuse_core_sub_page_(a);
+                refuse_core_sub_page_(a, ctx);
                 return;
             }
             stack_.push(static_cast<std::unique_ptr<Page>&&>(p));
             forget_hd_window_(stack_.top_level());
-            if (auto top = stack_.top())
-                top->on_enter(ctx);
+            enter_top_(ctx);
             break;
         }
         case Transition::Kind::Pop: {
@@ -234,16 +259,15 @@ void MenuModel::apply(const Transition& t, PageContext& ctx) {
             if (p == nullptr)
                 return;
             note_core_page_();
-            stack_.replace(static_cast<std::unique_ptr<Page>&&>(p));
+            swap_top_(std::move(p), ctx);
             forget_hd_window_(stack_.top_level());
-            if (auto top = stack_.top())
-                top->on_enter(ctx);
+            enter_top_(ctx);
             break;
         }
         case Transition::Kind::CloseAll:
 
             note_core_page_();
-            stack_.clear();
+            close_pages_(ctx);
             drop_owed_hd_();
             break;
         case Transition::Kind::Leave:
@@ -252,32 +276,62 @@ void MenuModel::apply(const Transition& t, PageContext& ctx) {
             if (hd_tree() && stack_.depth() > 1) {
                 pop_top_(ctx);
             } else {
-                stack_.clear();
+                close_pages_(ctx);
                 drop_owed_hd_();
             }
             break;
         case Transition::Kind::CoreRoot:
-            apply(Transition::replace(core_root_()), ctx);
+            apply(Transition::replace(core_root_(ctx)), ctx);
 
             if (binding_.front_end() && stack_.top_id() == PageId::System) {
-                if (auto top = stack_.top())
-                    top->set_selection(system_row_of(SystemItem::Help));
-                seed_navigator();
+                select_top_(system_row_of(SystemItem::Help), ctx);
             }
             return;
         case Transition::Kind::kCount:
             return;
     }
     note_core_page_();
-    seed_navigator();
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     repaint_ = true;
 }
 
-void MenuModel::pop_top_(PageContext& ctx) {
-    stack_.pop();
+void MenuModel::enter_top_(PageContext& ctx) {
+    PageCall at = lend_(ctx);
     if (auto top = stack_.top())
-        top->on_facts(ctx.sys, ctx.session);
+        top->on_enter(at);
+}
+
+void MenuModel::select_top_(RowIndex row, PageContext& ctx) {
+    PageCall at = lend_(ctx);
+    if (auto top = stack_.top())
+        top->set_selection(row, at);
+    seed_navigator(ctx);
+}
+
+void MenuModel::retire_(std::unique_ptr<Page> page, PageContext& ctx) noexcept {
+    if (!page)
+        return;
+    PageCall at = lend_(ctx);
+    page->on_exit(at);
+}
+
+void MenuModel::close_pages_(PageContext& ctx) noexcept {
+    PageCall at = lend_(ctx);
+    for (const std::unique_ptr<Page>& page : stack_.clear())
+        page->on_exit(at);
+}
+
+void MenuModel::swap_top_(std::unique_ptr<Page> next, PageContext& ctx) {
+    retire_(stack_.pop(), ctx);
+    stack_.push(std::move(next));
+}
+
+void MenuModel::pop_top_(PageContext& ctx) {
+    retire_(stack_.pop(), ctx);
+    PageCall at = lend_(ctx);
+    if (auto top = stack_.top())
+        top->on_facts(at);
 }
 
 void MenuModel::note_core_page_() {
@@ -296,42 +350,43 @@ void MenuModel::reopen_core_page_(PageContext& ctx) {
         resume_.forget();
         return;
     }
+    PageCall at = lend_(ctx);
     if (const auto core = root->core_page())
-        core->take_up(spot->root);
+        core->take_up(spot->root, at);
     if (const auto core = sub->core_page())
-        core->take_up(CorePlace{.owes_reset = spot->sub.owes_reset});
+        core->take_up(CorePlace{.owes_reset = spot->sub.owes_reset}, at);
 }
 
-void MenuModel::refuse_core_sub_page_(const Transition::Push& refused) {
+void MenuModel::refuse_core_sub_page_(const Transition::Push& refused, PageContext& ctx) {
     const auto top = stack_.top();
     if (hd_tree() || !top || !top->core_page() || refused.page != top->id())
         return;
-    top->set_selection(RowIndex{});
-    seed_navigator();
+    select_top_(RowIndex{}, ctx);
     repaint_ = true;
 }
 
-bool MenuModel::empty_core_page_on_top_() {
+bool MenuModel::empty_core_page_on_top_(PageContext& ctx) {
     const auto top = stack_.top();
     const auto core = top ? top->core_page() : infra::OptRef<ICorePage>{};
-    return core && core->empty();
+    return core && core->empty(lend_(ctx).view());
 }
 
 void MenuModel::leave_empty_core_page_(PageContext& ctx) {
     if (hd_tree())
         return;
-    while (empty_core_page_on_top_() && stack_.depth() > 1) {
+    while (empty_core_page_on_top_(ctx) && stack_.depth() > 1) {
         apply(Transition::pop(), ctx);
-        if (auto parent = stack_.top())
-            parent->set_selection(RowIndex{});
-        seed_navigator();
+        select_top_(RowIndex{}, ctx);
     }
-    if (empty_core_page_on_top_())
+    if (empty_core_page_on_top_(ctx))
         apply(Transition::replace(PageId::System), ctx);
 }
 
 bool MenuModel::hd_tree() const noexcept {
-    return factory_.hd_tree();
+    if (tree_of(stack_.bottom_id()) == OsdTree::Hd)
+        return true;
+    const auto top = stack_.top();
+    return hd_presence_.is_present() && stack_.depth() == 1 && top && top->facts().loading_bar;
 }
 
 bool MenuModel::hd_open_waits_() const noexcept {
@@ -345,7 +400,7 @@ void MenuModel::follow_hd_presence(app::hd::HdPresence presence, PageContext& ct
 
         if (!presence.is_present() && !presence.is_absent())
             return;
-        sync_cells();
+        sync_cells(ctx);
         stamp_session(ctx);
         const bool still_owed = hd_open_owed_.has_value();
         hd_open_owed_.reset();
@@ -379,9 +434,16 @@ MenuModel::RootShape MenuModel::root_shape_() const noexcept {
 }
 
 void MenuModel::open_owed_root_(PageContext& ctx) {
-    if (menu_has_focus() || stack_.key_owner() == PageKeys::Terminal)
+    if (menu_up())
         return;
     replace_root_(ctx);
+}
+
+void MenuModel::open_menu(PageContext& ctx) {
+    if (stack_.empty())
+        open_root(ctx);
+    else
+        open_owed_root_(ctx);
 }
 
 void MenuModel::replace_root_(PageContext& ctx) {
@@ -393,12 +455,12 @@ void MenuModel::replace_root_(PageContext& ctx) {
     const auto under = stack_.top();
     std::unique_ptr<Page> counts = under && under->facts().outlives_root ? stack_.take_top()
                                                                          : nullptr;
-    stack_.clear();
+    close_pages_(ctx);
     stamp_session(ctx);
     open_root(ctx);
     if (counts) {
         stack_.push(std::move(counts));
-        seed_navigator();
+        seed_navigator(ctx);
         arm_auto_pop(ctx);
     }
     if (kept)
@@ -426,15 +488,16 @@ void MenuModel::open_choice_list_(PageContext& ctx) {
         ctx.core.opened(asked->asked);
 }
 
-bool MenuModel::describe_top(app::hd::PageDescription& out) {
+bool MenuModel::describe_top(app::hd::PageDescription& out, PageContext& ctx) {
     const auto top = stack_.top();
     if (!top)
         return false;
     const StackDepth level = stack_.top_level();
 
+    const PageCall at = lend_(ctx);
     const auto window = hd_window_first_.find(level);
     out.first = window ? *window : RowIndex{};
-    if (!top->describe(out))
+    if (!top->describe(out, at.view()))
         return false;
     if (window)
         *window = out.first;
@@ -450,7 +513,7 @@ bool MenuModel::describe_top(app::hd::PageDescription& out) {
             if (above == 0)
                 return;
             const app::hd::PageDescription::Hub kept = out.hub;
-            if (page.describe_hub(out)) {
+            if (page.describe_hub(out, at.view())) {
                 nearest = out.hub;
                 nearest.depth = app::hd::HubDepth{StackDepth::truncating(above).hub_depth()};
             }
@@ -462,7 +525,9 @@ bool MenuModel::describe_top(app::hd::PageDescription& out) {
     if (now_playing_.game_loaded()) {
         (void)out.subtitle.assign(now_playing_.title());
     } else if (!binding_.front_end()) {
-        (void)out.subtitle.assign(now_playing_.idle_line(items_, build_env(proto::kRootSubmenu)));
+        (void)out.subtitle.assign(
+            now_playing_.idle_line(items_, build_env_(proto::kRootSubmenu, ctx))
+        );
     }
     return true;
 }
@@ -561,7 +626,7 @@ bool MenuModel::show_progress(PageContext& ctx, cores::Progress progress) {
         if (!view)
             return false;
         pop_top_(ctx);
-        seed_navigator();
+        seed_navigator(ctx);
 
         arm_auto_pop(ctx);
         invalidate_surface();
@@ -586,33 +651,47 @@ bool MenuModel::show_progress(PageContext& ctx, cores::Progress progress) {
         return false;
     if (auto v = p->progress_view())
         v->set_progress(progress);
-    place_overlay(static_cast<std::unique_ptr<Page>&&>(p));
-    if (auto t = stack_.top())
-        t->on_enter(ctx);
-    seed_navigator();
+    place_overlay(std::move(p), ctx);
+    enter_top_(ctx);
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     repaint_ = true;
     return true;
 }
 
-void MenuModel::place_overlay(std::unique_ptr<Page> p) {
+void MenuModel::place_overlay(std::unique_ptr<Page> p, PageContext& ctx) {
     const auto top = stack_.top();
 
     if (top && top->facts().overlay_slot) {
-        stack_.replace(static_cast<std::unique_ptr<Page>&&>(p));
+        swap_top_(std::move(p), ctx);
     } else {
         stack_.push(static_cast<std::unique_ptr<Page>&&>(p));
     }
     forget_hd_window_(stack_.top_level());
 }
 
-bool MenuModel::open_indicators(PageContext& ctx, const IndicatorBoard& board) {
-    if (!stack_.empty() || !binding_.ui_capable())
+bool MenuModel::drain_notices(PageContext& ctx) {
+    if (!ctx.notices)
         return false;
-    stack_.push(make_indicator_page(board));
-    if (auto top = stack_.top())
-        top->on_enter(ctx);
-    seed_navigator();
+    const app::NoticeList::Batch batch = ctx.notices->take();
+    for (const app::Notice& notice : batch) {
+        if (notice.progress) {
+            on_progress(*notice.progress, ctx);
+        } else {
+            on_info(notice.id, ctx);
+            if (ctx.notice_echo)
+                ctx.notice_echo->notice_info(notice.id);
+        }
+    }
+    return !batch.empty();
+}
+
+bool MenuModel::open_indicators(PageContext& ctx) {
+    if (!ctx.indicators || !stack_.empty() || !binding_.ui_capable())
+        return false;
+    stack_.push(make_indicator_page());
+    enter_top_(ctx);
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     repaint_ = true;
     return true;
@@ -623,7 +702,7 @@ bool MenuModel::close_indicators(PageContext& ctx) {
     if (!top || !top->facts().indicator_board)
         return false;
     pop_top_(ctx);
-    seed_navigator();
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     repaint_ = true;
     return true;
@@ -638,10 +717,9 @@ bool MenuModel::push_info(PageContext& ctx, app::InfoId id) {
 }
 
 void MenuModel::raise_overlay(std::unique_ptr<Page> p, PageContext& ctx) {
-    place_overlay(static_cast<std::unique_ptr<Page>&&>(p));
-    if (auto top = stack_.top())
-        top->on_enter(ctx);
-    seed_navigator();
+    place_overlay(std::move(p), ctx);
+    enter_top_(ctx);
+    seed_navigator(ctx);
 
     arm_auto_pop(ctx);
     repaint_ = true;
@@ -654,7 +732,7 @@ void MenuModel::raise_bootcore_(PageContext& ctx) {
         return;
     bootcore_window_owed_ = false;
     if (bootcore_.armed())
-        raise_overlay(make_bootcore_page(bootcore_), ctx);
+        raise_overlay(make_bootcore_page(lend_(ctx).view()), ctx);
 }
 
 MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
@@ -720,8 +798,8 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         if (buttons.intersects({UiEvent::Menu}) && stack_.key_owner() != PageKeys::Terminal) {
             if (osd_open()) {
 
-                stack_.clear();
-                seed_navigator();
+                close_pages_(ctx);
+                seed_navigator(ctx);
                 arm_auto_pop(ctx);
                 show_latch_.mark_closed();
                 diagnostics_.count_overlay_trade();
@@ -732,6 +810,20 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
                 open_chord_root_(ctx, *ev);
             out.did = true;
         }
+        out.round_over = true;
+        return out;
+    }
+
+    if (buttons.intersects({UiEvent::Menu})
+        && binding_.front_end()
+        && hd_presence_.is_present()
+        && stack_.depth() == 1u
+        && stack_.top_id() == PageId::System) {
+        show_latch_.mark_closed();
+        close_pages_(ctx);
+        stamp_session(ctx);
+        open_chord_root_(ctx, *ev);
+        out.did = true;
         out.round_over = true;
         return out;
     }
@@ -777,7 +869,8 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
     if (routed)
         top = std::nullopt;
 
-    const HdKeyRemap::Axis axis = top && hd_tree() ? remap_.axis(*top, style_, buttons)
+    PageCall at = lend_(ctx);
+    const HdKeyRemap::Axis axis = top && hd_tree() ? remap_.axis(*top, style_, buttons, at.view())
                                                    : HdKeyRemap::Axis{};
     const bool across = axis.move != HdKeyRemap::Axis::Move::None;
     if (top) {
@@ -790,7 +883,7 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
             moved = nav_.move(Navigator::Direction::Down);
         }
         if (moved) {
-            top->set_selection(nav_.index());
+            top->set_selection(nav_.index(), at);
             repaint_ = true;
         }
     }
@@ -800,10 +893,10 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         constexpr std::uint16_t kSides = UiEvent::Left | UiEvent::Right;
         forwarded.buttons = across ? buttons.without({kSides}) : buttons;
 
-        const HdKeyRemap::Refresh rw = hd_tree() ? remap_.refresh(*top, forwarded)
+        const HdKeyRemap::Refresh rw = hd_tree() ? remap_.refresh(*top, forwarded, at.view())
                                                  : HdKeyRemap::Refresh{forwarded, false};
-        Transition t = top->handle(rw.ev);
-        follow_mask_(*top);
+        Transition t = route_answer_(top->handle(rw.ev, at), ctx);
+        follow_mask_(top->mask(at.view()), top->selection());
 
         if (top->selection() != nav_.index())
             nav_.set_index(top->selection());
@@ -815,32 +908,60 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
         }
         apply(t, ctx);
 
+        (void)drain_notices(ctx);
+
         repaint_ = true;
         out.did = true;
     }
     return out;
 }
 
+Transition MenuModel::route_answer_(Transition own, PageContext& ctx) {
+    const auto top = stack_.top();
+    if (!top)
+        return own;
+    const std::optional<PopupAnswer> answer = top->take_answer();
+    if (!answer)
+        return own;
+    PageCall at = lend_(ctx);
+    std::optional<Transition> said;
+    stack_.for_each_live([&](Page& page) {
+        if (!said)
+            said = page.on_answer(*answer, at);
+    });
+
+    if (!said)
+        said = cores_.answer(*answer, at);
+    if (!said && ctx.find)
+        said = ctx.find->answer(*answer, at);
+    const Transition t = said ? *said : unclaimed(*answer);
+    top->on_answered(t);
+    return t;
+}
+
 bool MenuModel::tick_top_(PageContext& ctx) {
     const auto top = stack_.top();
     if (!top)
         return false;
-    const Transition t = top->on_tick(ctx);
+    PageCall at = lend_(ctx);
+    const Transition t = route_answer_(top->on_tick(at), ctx);
     if (t.kind() != Transition::Kind::Stay) {
         apply(t, ctx);
+        (void)drain_notices(ctx);
         return true;
     }
-    follow_mask_(*top);
+    follow_mask_(top->mask(at.view()), top->selection());
 
     if (top->facts().wake_every_round)
         repaint_ = true;
+    (void)drain_notices(ctx);
     return false;
 }
 
 bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     diagnostics_.count_pump();
 
-    sync_cells();
+    sync_cells(ctx);
     stamp_session(ctx);
 
     {
@@ -861,11 +982,6 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
         repaint_ = true;
 
     if (ctx.settings) {
-        const os::RawMonotonicClock::time_point now = ctx.clock
-            ? ctx.clock->now()
-            : os::RawMonotonicClock::time_point{};
-        if (ctx.settings->pump(now) && osd_open())
-            repaint_ = true;
         if (!osd_open())
             (void)ctx.settings->flush();
         if (mirror_.conf_gen() != settings_gen_) {
@@ -894,9 +1010,10 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
     leave_empty_core_page_(ctx);
 
     if (auto top = stack_.top()) {
-        top->on_facts(ctx.sys, ctx.session);
+        PageCall at = lend_(ctx);
+        top->on_facts(at);
 
-        follow_mask_(*top);
+        follow_mask_(top->mask(at.view()), top->selection());
 
         out.set_visible_rows(
             binding_.front_end() ? proto::OsdSurface::kMaxRows : osd_rows_of(top->osd_height())
@@ -909,7 +1026,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
         deadlines_.consume_pop();
         if (!stack_.empty()) {
             pop_top_(ctx);
-            seed_navigator();
+            seed_navigator(ctx);
             arm_auto_pop(ctx);
             repaint_ = true;
             did = true;
@@ -951,13 +1068,14 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
                 top->facts().has_title_strip ? OsdRenderer::Stripe::Title
                                              : OsdRenderer::Stripe::Window
             );
-            top->render(out);
+            const PageCall at = lend_(ctx);
+            top->render(out, at.view());
 
-            proto::InfoWindow window = top->info_window().value_or(proto::InfoWindow{});
+            proto::InfoWindow window = top->info_window(at.view()).value_or(proto::InfoWindow{});
             if (!window.empty()) {
                 window = app::placed(
                     window,
-                    top->info_anchor(),
+                    top->info_anchor(at.view()),
                     ctx.session.info_origin,
                     ctx.session.info_plane
                 );
@@ -980,7 +1098,7 @@ bool MenuModel::pump(PageContext& ctx, OsdRenderer& out) {
 
 void MenuModel::on_core_loaded(proto::CoreType type, bool front_end, PageContext& ctx) {
 
-    sync_cells();
+    sync_cells(ctx);
     set_core_type(type);
 
     set_front_end(front_end);
@@ -988,14 +1106,14 @@ void MenuModel::on_core_loaded(proto::CoreType type, bool front_end, PageContext
     latch_browse_home();
     stamp_session(ctx);
 
-    stack_.clear();
+    close_pages_(ctx);
     rearm_notice_(ctx);
     resume_.forget();
     bootcore_.on_core_loaded(front_end);
     drop_owed_hd_();
     hd_focus_.clear();
     baseline_.clear();
-    seed_navigator();
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     invalidate_surface();
 
@@ -1009,41 +1127,50 @@ void MenuModel::on_core_loaded(proto::CoreType type, bool front_end, PageContext
         open_root(ctx);
 }
 
-void MenuModel::on_hd_mask(
-    proto::OsdMask m,
-    bool front_end,
-    infra::OptRef<app::UiRequestRing> asks
-) {
+void MenuModel::rebuild_masked_(Page& page, const PageFactory::Parts& parts, PageCall& at) {
+    const auto target = page.mask_rebuild();
+    if (!target)
+        return;
+    target->rebuild(at.menu.items, factory_.build_env(target->page(), at.view(), parts), at);
+}
 
-    sync_cells();
+void MenuModel::on_hd_mask(proto::OsdMask m, bool front_end, PageContext& ctx) {
 
-    sdram_latch_.on_mask(m, front_end, asks);
+    sync_cells(ctx);
+
+    sdram_latch_.on_mask(m, front_end, ctx.ui_requests);
 
     if (!(m == hd_mask_)) {
         hd_mask_ = m;
 
-        stack_.for_each_live(MaskRebuildPass{*this, items_});
-        seed_navigator();
+        PageCall at = lend_(ctx);
+        const PageFactory::Parts parts = build_parts_();
+        stack_.for_each_live([&](Page& page) { rebuild_masked_(page, parts, at); });
+        seed_navigator(ctx);
         repaint_ = true;
     }
 }
 
-void MenuModel::on_info(app::InfoId id, PageContext& ctx) {
+void MenuModel::on_info(app::InfoId id, PageContext& ctx, proto::BindGeneration about) {
 
-    sync_cells();
+    sync_cells(ctx);
     if (id == app::InfoId::SaveWritten)
         baseline_.rebase(items_, mirror_.status_words());
+    if (!about.is_unminted() && !keep_for_core_(id, about, ctx))
+        return;
 
     if (!binding_.ui_capable()) {
         diagnostics_.refuse_info();
         return;
     }
-    (void)push_info(ctx, id);
+
+    if (push_info(ctx, id) && info_holds_core_notice(id))
+        rearm_notice_(ctx);
 }
 
 void MenuModel::on_mount_refused(svc::MountRefusal reason, PageContext& ctx) {
 
-    sync_cells();
+    sync_cells(ctx);
     if (!binding_.ui_capable()) {
         diagnostics_.refuse_info();
         return;
@@ -1059,7 +1186,7 @@ void MenuModel::on_forecast(app::LoadEstimate estimate, proto::CorrelationTag ta
 void MenuModel::on_progress(cores::Progress progress, PageContext& ctx) {
     diagnostics_.heard_progress(progress);
 
-    sync_cells();
+    sync_cells(ctx);
 
     if (!binding_.ui_capable()) {
         diagnostics_.refuse_progress();
@@ -1089,16 +1216,17 @@ app::hd::HdOsdStatus::Badge MenuModel::pause_badge() const noexcept {
 }
 
 std::string_view MenuModel::browse_home() const noexcept {
-    return factory_.browse_home();
+    return binding_.browse_home(items_.core_name());
 }
 
 app::RememberedStem MenuModel::file_stem() const noexcept {
-    return factory_.file_stem();
+    return binding_.file_stem(items_.core_name());
 }
 
 void MenuModel::stamp_session(PageContext& ctx) const noexcept {
     ctx.session.core_loaded = binding_.ui_capable() && !binding_.front_end();
     ctx.session.front_end = binding_.front_end();
+    ctx.session.departed = binding_.departed();
 
     const std::string_view name = binding_.front_end() ? std::string_view{} : browse_home();
     (void)ctx.session.core_dir.assign(name);
@@ -1177,19 +1305,19 @@ void MenuModel::on_rescue_answered(
         repaint_ = true;
 }
 
-void MenuModel::sync_cells() {
+void MenuModel::sync_cells(PageContext& ctx) {
     CoreCellMirror::Changed c = mirror_.sync();
     if (c.table)
-        set_item_table(static_cast<proto::ItemTable&&>(*c.table));
+        set_item_table(static_cast<proto::ItemTable&&>(*c.table), ctx);
     if (c.repaint)
         repaint_ = true;
 }
 
-void MenuModel::drop_pages_() noexcept {
+void MenuModel::drop_pages_(PageContext& ctx) noexcept {
     note_core_page_();
-    stack_.clear();
+    close_pages_(ctx);
     drop_owed_hd_();
-    seed_navigator();
+    seed_navigator(ctx);
     deadlines_.disarm();
     repaint_ = true;
 }
@@ -1207,22 +1335,22 @@ void MenuModel::disarm_launches_(PageContext& ctx) noexcept {
         ctx.launches.document->disarm();
 }
 
-void MenuModel::close_osd() noexcept {
+void MenuModel::close_osd(PageContext& ctx) noexcept {
     TASTY_SEAT_BODY(MenuModel);
     if (stack_.any_runs_a_process()) {
         diagnostics_.refuse_close();
         return;
     }
-    drop_pages_();
+    drop_pages_(ctx);
 }
 
 void MenuModel::close_for_fatal(PageContext& ctx) noexcept {
     TASTY_SEAT_BODY(MenuModel);
     disarm_launches_(ctx);
-    drop_pages_();
+    drop_pages_(ctx);
 }
 
-void MenuModel::set_item_table(proto::ItemTable t) {
+void MenuModel::set_item_table(proto::ItemTable t, PageContext& ctx) {
 
     if (!(t == items_))
         baseline_.clear();
@@ -1231,18 +1359,16 @@ void MenuModel::set_item_table(proto::ItemTable t) {
     hd_mask_ = proto::OsdMask{};
     pause_row_ = proto::place_standard_item(items_, proto::StandardItem::PauseOnOsd);
     verbs_ = declared_core_verbs(items_.core_name());
-    drop_pages_();
+    drop_pages_(ctx);
     resume_.forget();
     invalidate_surface();
 }
 
-BuildEnv MenuModel::build_env(proto::SubmenuNo page) const noexcept {
-    return factory_.build_env(page);
-}
-
-PageId MenuModel::core_root_() const {
+PageId MenuModel::core_root_(PageContext& ctx) {
+    const PageCall at = lend_(ctx);
+    const PageFactory::Parts parts = build_parts_();
     for (const RootRow& row : kRootArms) {
-        if (row.arm != RootArm::HdMenu && factory_.root_arm_holds(row.arm))
+        if (row.arm != RootArm::HdMenu && factory_.root_arm_holds(row.arm, at.view(), parts))
             return row.page;
     }
     return PageId::System;
@@ -1254,7 +1380,7 @@ void MenuModel::open_root(PageContext& ctx) {
     if (!binding_.ui_capable())
         return;
 
-    hd_classic_ = core_root_();
+    hd_classic_ = core_root_(ctx);
 
     if (hd_open_waits_()) {
         if (!hd_open_owed_)
@@ -1263,7 +1389,7 @@ void MenuModel::open_root(PageContext& ctx) {
     }
 
     for (const RootRow& row : kRootArms) {
-        if (!factory_.root_arm_holds(row.arm)) {
+        if (!factory_.root_arm_holds(row.arm, lend_(ctx).view(), build_parts_())) {
             if (row.arm != RootArm::HdMenu)
                 diagnostics_.refuse_root_arm();
             continue;
@@ -1274,21 +1400,22 @@ void MenuModel::open_root(PageContext& ctx) {
             continue;
         if (row.arm == RootArm::System && binding_.front_end()) {
 
-            p->set_selection(system_row_of(SystemItem::Exit));
+            PageCall at = lend_(ctx);
+            p->set_selection(system_row_of(SystemItem::Exit), at);
         }
         stack_.push(static_cast<std::unique_ptr<Page>&&>(p));
         forget_hd_window_(stack_.top_level());
-        if (auto top = stack_.top())
-            top->on_enter(ctx);
+        enter_top_(ctx);
         reopen_core_page_(ctx);
 
         if (binding_.front_end() && row.page == PageId::System) {
+            PageCall at = lend_(ctx);
             if (auto sys = stack_.top())
-                apply(sys->open_root_child(ctx), ctx);
+                apply(sys->open_root_child(at), ctx);
         }
         hd_awaits_sink_ = hd_presence_.awaits_display() ? std::optional{root_shape_()}
                                                         : std::nullopt;
-        seed_navigator();
+        seed_navigator(ctx);
         arm_auto_pop(ctx);
         repaint_ = true;
         return;
@@ -1327,10 +1454,11 @@ bool MenuModel::open_define_buttons(PageContext& ctx) {
     return stack_.top_id() == page;
 }
 
-bool MenuModel::offer_user_hold(UserHold hold) {
+bool MenuModel::offer_user_hold(UserHold hold, PageContext& ctx) {
     TASTY_SEAT_BODY(MenuModel);
     auto page = stack_.focus_top();
-    if (!page || !page->take_user_hold(hold))
+    PageCall at = lend_(ctx);
+    if (!page || !page->take_user_hold(hold, at))
         return false;
     repaint_ = true;
     return true;
@@ -1352,7 +1480,7 @@ bool MenuModel::open_gun_calibration(PageContext& ctx) {
 bool MenuModel::open_background_sheet(PageContext& ctx) {
     if (!global_hotkeys_allowed() || !hd_tree() || !ctx.front_end_bg)
         return false;
-    if (ctx.front_end_bg->offer(binding_.front_end()) != FrontEndBgOffer::Offered)
+    if (ctx.front_end_bg->offer(front_end_live()) != FrontEndBgOffer::Offered)
         return false;
     if (stack_.top_id() == PageId::HdBackgroundSheet)
         return false;
@@ -1430,8 +1558,10 @@ void MenuModel::open_chord_root_(PageContext& ctx, const UiEvent& ev) {
         }
         if (hd)
             open_root(ctx);
-        if (binding_.ui_capable())
-            apply(cores_.open(ctx, false), ctx);
+        if (binding_.ui_capable()) {
+            PageCall at = lend_(ctx);
+            apply(cores_.open(false, at), ctx);
+        }
         return;
     }
     if (hd) {
@@ -1448,13 +1578,12 @@ void MenuModel::raise_rescue(PageContext& ctx) {
     disarm_launches_(ctx);
     note_core_page_();
     bootcore_.cancel();
-    stack_.clear();
+    close_pages_(ctx);
     drop_owed_hd_();
-    stack_.push(make_rescue_page(ctx.settings));
+    stack_.push(make_rescue_page());
     forget_hd_window_(stack_.top_level());
-    if (auto page = stack_.top())
-        page->on_enter(ctx);
-    seed_navigator();
+    enter_top_(ctx);
+    seed_navigator(ctx);
     arm_auto_pop(ctx);
     invalidate_surface();
     repaint_ = true;

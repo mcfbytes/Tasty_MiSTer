@@ -22,10 +22,6 @@ bool OcramOsdEndpoint::accepts_hook_(const OsdGrant& g) const noexcept {
     return g.body.ring.lent();
 }
 
-void OcramOsdEndpoint::publish_hook_(const OsdRoute& r) noexcept {
-    w_.route.publish(r);
-}
-
 void OcramOsdEndpoint::prepare_hook_(const OsdGrant& g) noexcept {
     writer_.emplace(ocram::RingWriter<seat_owner::Ui>::redeem(g.body.ring));
 }

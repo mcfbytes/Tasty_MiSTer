@@ -12,25 +12,19 @@
 
 namespace mister::ui {
 
-struct PageContext;
-
 class SystemReportRow final : public IRow {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    SystemReportRow(std::string_view label, PageContext& ctx) noexcept : ctx_(ctx) {
-        (void)label_.assign(label);
-    }
+    explicit SystemReportRow(std::string_view label) noexcept { (void)label_.assign(label); }
 
-    app::hd::PageDescription::Row describe(const RowCx& cx) const override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
     Transition select(const RowCx& cx) override;
 
 private:
     enum class State : std::uint8_t { Idle, Refused, Saving };
 
-    [[nodiscard]] std::string value_() const;
-
-    PageContext& ctx_;
+    [[nodiscard]] std::string value_(const PageView& at) const;
     decltype(app::hd::PageDescription::Row::label) label_{};
     State state_ = State::Idle;
     std::string rel_;

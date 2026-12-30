@@ -85,7 +85,7 @@ private:
         return tx_bytes_of(stream_);
     }
 
-    [[nodiscard]] infra::OptRef<IDiskPort> bus_port_() const noexcept;
+    [[nodiscard]] infra::OptRef<IDiskPort> bus_port_() noexcept;
 
     [[nodiscard]] bool held_in_reset_() const noexcept;
 

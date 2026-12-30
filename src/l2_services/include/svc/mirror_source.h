@@ -9,11 +9,14 @@
 #include "infra/error.h"
 #include "proto/types.h"
 #include "svc/disk_format_row.h"
+#include "svc/gcr_types.h"
 #include "svc/mirror_piece.h"
 
 namespace mister::svc {
 
 class Vfs;
+
+inline constexpr proto::FileSize kMirrorTableBytes = gcr::TrackTotal::kSlots1571.header_bytes();
 
 class IMirrorSource {
 public:

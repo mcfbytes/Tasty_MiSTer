@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -15,11 +16,9 @@ inline SubmenuNo view_page(const Item& it) noexcept {
     return it.declares_page ? kRootSubmenu : it.page;
 }
 
-inline const Item* bound_addon(std::span<const Item> items, const Item* row) noexcept {
-    const SubmenuNo page = view_page(*row);
-    for (const Item* p = row; p != items.data();) {
-        --p;
-        const Item& it = *p;
+inline const Item* bound_addon(std::span<const Item> above, const Item& row) noexcept {
+    const SubmenuNo page = view_page(row);
+    for (const Item& it : above | std::views::reverse) {
         if (view_page(it) != page || evaluate(it, OsdMask{0}).hidden)
             continue;
         if (it.kind == ItemKind::Addon)

@@ -81,6 +81,10 @@ public:
     void serve_scanout() noexcept override;
     [[nodiscard]] bool scanout_unread() const noexcept override;
 
+    void blank_scanout() noexcept override;
+
+    void restore_scanout(hal::AfterBlack after) noexcept override;
+
     [[nodiscard]] Ex<hal::ReachLend> lend() override;
 
     void withdraw() noexcept override;
@@ -125,6 +129,7 @@ private:
     void enter_scanout_(const hal::CoreName& core) noexcept;
     void settle_scanout_() noexcept;
     void apply_scanout_() noexcept;
+    [[nodiscard]] Ex<void> idle_scanout_(OnStuck on_stuck) noexcept;
     [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;
     [[noreturn]] void end_on_foreign_fabric_() noexcept;
@@ -177,6 +182,7 @@ private:
     hal::LwViewCount views_{};
     bool told_unknown_ = false;
     bool told_no_block_ = false;
+    bool blanked_ = false;
     os::RawMonotonicClock::time_point last_access_{};
     hal::ScanoutAskCell::Reader ask_reader_{};
     std::optional<Wanted> wanted_{};

@@ -19,7 +19,6 @@
 #include "os/clock.h"
 #include "proto/ps2_keyboard.h"
 #include "svc/input/device_report.h"
-#include "svc/input/input_service.h"
 #include "svc/types.h"
 
 namespace mister::app::input {
@@ -33,29 +32,21 @@ class KeyRouter {
     TASTY_SEAT_RESIDENT(Input);
 
 public:
-    struct Wiring {
-        svc::input::InputService& svc;
+    struct Ends {
+        bool grabbed;
+        KeyFocus focus;
         proto::Ps2Keyboard& kbd;
-        const os::IClock& clock;
         InputDecodeTally& tally;
-        infra::OptRef<LauncherKeyBridge> launcher_keys{};
+        infra::OptRef<LauncherKeyBridge> bridge{};
+        infra::OptRef<cores::IInputSink> sink{};
     };
 
-    explicit KeyRouter(Wiring w) noexcept
-        : svc_(w.svc),
-          kbd_(w.kbd),
-          clock_(w.clock),
-          tally_(w.tally),
-          launcher_keys_(w.launcher_keys) {}
+    explicit KeyRouter(const os::IClock& clock) noexcept : clock_(clock) {}
 
     KeyRouter(const KeyRouter&) = delete;
     KeyRouter& operator=(const KeyRouter&) = delete;
 
     void bind(const cores::HostPolicy& policy) noexcept;
-
-    void set_sink(infra::OptRef<cores::IInputSink> sink) noexcept { sink_ = sink; }
-
-    void clear_sink() noexcept { sink_ = {}; }
 
     void note_f12_word(hal::LinkWord word) noexcept { f12_mod_needed_ = word != hal::LinkWord{}; }
 
@@ -67,8 +58,7 @@ public:
     void route(
         const svc::input::DeviceReport& r,
         svc::DeviceSlot slot,
-        KeyFocus focus,
-        bool bridging,
+        const Ends& ends,
         DeviceInputStates& devices,
         MenuSink& menu
     );
@@ -80,24 +70,19 @@ private:
     ) const noexcept;
 
     [[nodiscard]] KeyIntent menu_intent_(const DeviceInputStates& devices) const noexcept;
-    [[nodiscard]] bool gate_open_(
+    [[nodiscard]] static bool gate_open_(
         detail::HotkeyGate gate,
-        const DeviceInputStates& devices
-    ) const noexcept;
-
-    [[nodiscard]] std::optional<svc::EvdevCode> hotkey_of_(
-        svc::EvdevCode code,
-        bool pressed,
+        bool core_owns_keyboard,
         const DeviceInputStates& devices
     ) noexcept;
 
-    svc::input::InputService& svc_;
-    proto::Ps2Keyboard& kbd_;
-    const os::IClock& clock_;
-    InputDecodeTally& tally_;
-    infra::OptRef<LauncherKeyBridge> launcher_keys_;
+    [[nodiscard]] std::optional<svc::EvdevCode> hotkey_of_(
+        svc::input::KeyEvent edge,
+        bool core_owns_keyboard,
+        const DeviceInputStates& devices
+    ) noexcept;
 
-    infra::OptRef<cores::IInputSink> sink_{};
+    const os::IClock& clock_;
 
     cores::KeyPolicy key_policy_{};
     bool gui_latched_ = false;

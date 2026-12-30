@@ -10,6 +10,8 @@
 #include "ui/hd_list_page.h"
 #include "ui/hd_options_plan.h"
 #include "ui/hd_value_sheet_plan.h"
+#include "ui/options_lend.h"
+#include "ui/sheet_move.h"
 #include "ui/options_model.h"
 #include "ui/options_surface.h"
 #include "ui/ui_event.h"
@@ -17,22 +19,43 @@
 
 namespace mister::ui {
 
-HdOptionsView::HdOptionsView(IOptionsSurface& surface, const HdOptionsSpec& spec) noexcept
-    : surface_(surface),
-      spec_(spec),
-      list_(make_list_()) {
+namespace {
+
+struct LentCall {
+    LentCall(IOptionsSurface& desk, const PageCall& at) : lend{desk}, call(at) {
+        call.options = infra::OptRef<OptionsLend>{lend};
+    }
+
+    LentCall(const LentCall&) = delete;
+    LentCall& operator=(const LentCall&) = delete;
+
+    OptionsLend lend;
+    PageCall call;
+};
+
+PageView lent_view(const IOptionsSurface& desk, const PageView& at) {
+    PageView out = at;
+    out.desk = infra::OptRef<const IOptionsSurface>{desk};
+    return out;
+}
+
+}
+
+HdOptionsView::HdOptionsView(const HdOptionsSpec& spec, IOptionsSurface& desk, PageCall& at)
+    : spec_(spec),
+      list_(make_list_(desk, at)) {
     TASTY_SEAT_BODY(HdOptionsView);
 }
 
 HdOptionsView::~HdOptionsView() = default;
 
-std::unique_ptr<HdListPage> HdOptionsView::make_list_() {
-    const PageArg key{surface_.model().page()};
-    IValueSheet& sheet = *this;
+std::unique_ptr<HdListPage> HdOptionsView::make_list_(IOptionsSurface& desk, PageCall& at) {
+    const PageArg key{desk.model().page()};
+    LentCall lent(desk, at);
     return std::make_unique<HdListPage>(
-        std::make_unique<HdOptionsPlan>(surface_, spec_, session_, sheet),
+        std::make_unique<HdOptionsPlan>(spec_, session_, lent.call),
         key,
-        spec_.memory
+        lent.call.view()
     );
 }
 
@@ -53,9 +76,9 @@ BuildEnv HdOptionsView::walk_env(const BuildEnv& env) const {
     return out;
 }
 
-void HdOptionsView::on_model_rebuilt() {
+void HdOptionsView::on_model_rebuilt(IOptionsSurface& desk, PageCall& at) {
     TASTY_SEAT_BODY(HdOptionsView);
-    rebuild_();
+    rebuild_(desk, at);
 }
 
 void HdOptionsView::on_table(const proto::ItemTable& table) noexcept {
@@ -63,91 +86,84 @@ void HdOptionsView::on_table(const proto::ItemTable& table) noexcept {
     session_.table = infra::OptRef<const proto::ItemTable>{table};
 }
 
-void HdOptionsView::on_enter(const Entry& entry) {
+void HdOptionsView::on_enter(const Entry& entry, IOptionsSurface& desk, PageCall& at) {
     TASTY_SEAT_BODY(HdOptionsView);
-    session_.ctx = infra::OptRef<PageContext>{entry.ctx};
+    session_.entered = true;
     session_.core = std::string{entry.core};
     session_.conf_gen = entry.conf_gen;
-    rebuild_();
+    rebuild_(desk, at);
 }
 
-void HdOptionsView::rebuild_() {
-    retire_(std::move(parked_));
-    sheet_ask_ = std::nullopt;
-    sheet_done_ = false;
-    retire_(std::move(list_));
-    list_ = make_list_();
+void HdOptionsView::rebuild_(IOptionsSurface& desk, PageCall& at) {
+    const AskId open = (parked_ ? parked_ : list_)->held_ask();
+    drop_(parked_);
+    drop_(list_);
+    list_ = make_list_(desk, at);
+    list_->hold_ask(open);
 }
 
-void HdOptionsView::retire_(std::unique_ptr<HdListPage> list) {
-    if (list)
-        retired_.push_back(std::move(list));
+void HdOptionsView::drop_(std::unique_ptr<HdListPage>& list) {
+    if (!list)
+        return;
+    retired_refusals_.add(list->refusals());
+    list.reset();
 }
 
-void HdOptionsView::bury_() {
-    for (const std::unique_ptr<HdListPage>& old : retired_)
-        retired_refusals_.add(old->refusals());
-    retired_.clear();
-}
-
-void HdOptionsView::open_sheet(const OptionItem& item) {
+std::optional<Transition> HdOptionsView::answer(
+    const PopupAnswer& answer,
+    IOptionsSurface& desk,
+    PageCall& at
+) {
     TASTY_SEAT_BODY(HdOptionsView);
-    sheet_ask_ = infra::OptRef<const OptionItem>{item};
+    LentCall lent(desk, at);
+    return list_->on_answer(answer, lent.call);
 }
 
-void HdOptionsView::close_sheet() {
-    TASTY_SEAT_BODY(HdOptionsView);
-    sheet_done_ = true;
-}
-
-void HdOptionsView::settle_() {
-    if (sheet_done_ && parked_) {
+void HdOptionsView::settle_(const SheetMove& move, const IOptionsSurface& desk, PageCall& at) {
+    if (move.close && parked_) {
         retired_refusals_.add(list_->refusals());
         list_ = std::move(parked_);
     }
-    sheet_done_ = false;
-    if (sheet_ask_ && !parked_) {
-        const PageArg key{surface_.model().page()};
+    if (move.open && !parked_) {
+        const PageArg key{desk.model().page()};
         parked_ = std::move(list_);
-        IValueSheet& sheet = *this;
         list_ = std::make_unique<HdListPage>(
-            std::make_unique<HdValueSheetPlan>(surface_, *sheet_ask_, sheet),
+            std::make_unique<HdValueSheetPlan>(*move.open, at.view()),
             key,
-            spec_.memory
+            at.view()
         );
     }
-    sheet_ask_ = std::nullopt;
 }
 
-bool HdOptionsView::walk(PageWalk& out) const {
+bool HdOptionsView::walk(PageWalk& out, const IOptionsSurface& desk, const PageView& at) const {
     TASTY_SEAT_BODY(HdOptionsView);
-    return list_->walk(out);
+    return list_->walk(out, lent_view(desk, at));
 }
 
-Transition HdOptionsView::handle(const UiEvent& ev) {
+Transition HdOptionsView::handle(const UiEvent& ev, IOptionsSurface& desk, PageCall& at) {
     TASTY_SEAT_BODY(HdOptionsView);
-    bury_();
 
     const bool back = ev.buttons.intersects({UiEvent::PadBack})
         || (ev.buttons.intersects({UiEvent::Back}) && !ev.buttons.intersects({UiEvent::Menu}));
+    LentCall lent(desk, at);
     if (parked_ && back) {
-        close_sheet();
-        settle_();
+        settle_(SheetMove{.close = true}, desk, lent.call);
         return Transition{};
     }
-    const Transition t = list_->handle(ev);
-    settle_();
+    const Transition t = list_->handle(ev, lent.call);
+    settle_(lent.lend.sheet, desk, lent.call);
     return t;
 }
 
-MenuMask HdOptionsView::mask() const {
+MenuMask HdOptionsView::mask(const IOptionsSurface& desk, const PageView& at) const {
     TASTY_SEAT_BODY(HdOptionsView);
-    return list_->mask();
+    return list_->mask(lent_view(desk, at));
 }
 
-void HdOptionsView::set_selection(RowIndex i) {
+void HdOptionsView::set_selection(RowIndex i, IOptionsSurface& desk, PageCall& at) {
     TASTY_SEAT_BODY(HdOptionsView);
-    list_->set_selection(i);
+    LentCall lent(desk, at);
+    list_->set_selection(i, lent.call);
 }
 
 RowIndex HdOptionsView::selection() const {
@@ -155,18 +171,15 @@ RowIndex HdOptionsView::selection() const {
     return list_->selection();
 }
 
-bool HdOptionsView::empty() const {
+bool HdOptionsView::empty(const IOptionsSurface& desk, const PageView& at) const {
     TASTY_SEAT_BODY(HdOptionsView);
-    return (parked_ ? *parked_ : *list_).empty();
+    return (parked_ ? *parked_ : *list_).empty(lent_view(desk, at));
 }
 
 infra::Tally HdOptionsView::refusals() const noexcept {
     TASTY_SEAT_BODY(HdOptionsView);
     const infra::Tally parked = parked_ ? parked_->refusals() : infra::Tally{};
-    infra::Tally out = retired_refusals_.sum(list_->refusals()).sum(parked);
-    for (const std::unique_ptr<HdListPage>& old : retired_)
-        out = out.sum(old->refusals());
-    return out;
+    return retired_refusals_.sum(list_->refusals()).sum(parked);
 }
 
 }

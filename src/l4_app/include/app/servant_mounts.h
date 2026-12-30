@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "app/mount_ask.h"
 #include "app/mount_queue.h"
 #include "cores/control_slot.h"
 #include "cores/core_folders.h"
@@ -41,9 +42,10 @@ public:
         const cores::CoreProfile& profile;
         cores::CoreFolders folders;
         std::string_view shared_folder;
+        bool idle = false;
     };
 
-    void step(const Facts& facts, MountQueue& mounts, MountQueue::Host& host);
+    [[nodiscard]] std::optional<MountAsk> step(const Facts& facts, const MountQueue& mounts);
 
     void begin_session() noexcept;
 
@@ -55,9 +57,15 @@ public:
     [[nodiscard]] infra::Tally refused_names() const noexcept { return refused_names_; }
 
 private:
-    bool step_control_(const Facts& facts, MountQueue& mounts, MountQueue::Host& host);
-    bool step_remount_(const Facts& facts, MountQueue& mounts, MountQueue::Host& host);
-    void step_repulse_(const cores::RepulseRule& rule, MountQueue& mounts, MountQueue::Host& host);
+    [[nodiscard]] std::optional<MountAsk> step_control_(
+        const Facts& facts,
+        const MountQueue& mounts
+    );
+    [[nodiscard]] std::optional<MountAsk> step_remount_(const Facts& facts);
+    [[nodiscard]] std::optional<MountAsk> step_repulse_(
+        const Facts& facts,
+        const MountQueue& mounts
+    );
 
     static constexpr std::chrono::milliseconds kControlPeriod{1000};
 

@@ -25,11 +25,16 @@ namespace mister::cores::ide {
 namespace {
 
 constexpr std::array<IdeDriveSelect, 2> kDrives{IdeDriveSelect::Master, IdeDriveSelect::Slave};
-
 constexpr std::string_view kVhdExtension = ".vhd";
+constexpr std::string_view kHdfExtension = ".hdf";
 
-[[nodiscard]] constexpr bool disk_name(std::string_view path) noexcept {
-    return path.size() > kVhdExtension.size() && infra::iends_with(path, kVhdExtension);
+[[nodiscard]] constexpr bool named_by(std::string_view path, std::string_view extension) noexcept {
+    return path.size() > extension.size() && infra::iends_with(path, extension);
+}
+
+[[nodiscard]] constexpr bool disk_name(std::string_view path, MountRule mounts) noexcept {
+    return named_by(path, kVhdExtension)
+        || (mounts == MountRule::DiscElseDisk && named_by(path, kHdfExtension));
 }
 
 }
@@ -64,6 +69,20 @@ void IdeChannel::configure(IdeDriveSelect drive, std::string_view path) noexcept
 
     if (row_.arms == ArmRule::NextReset || !presented_ || last_ == IdeRequest::Reset)
         units_.at(drive).armed = true;
+}
+
+void IdeChannel::set_trays(DrivePair<bool> removable) noexcept {
+    TASTY_SEAT_BODY(IdeChannel);
+    for (const IdeDriveSelect drive : kDrives) {
+        UnitState& unit = units_.at(drive);
+        const bool was = std::exchange(unit.removable, removable.at(drive));
+        if (!was && !unit.removable)
+            continue;
+        unit.allow = false;
+        unit.tray = Tray::Fixed;
+        unit.mounted.clear();
+        unit.armed = true;
+    }
 }
 
 void IdeChannel::cut_() noexcept {
@@ -104,7 +123,7 @@ void IdeChannel::mount_(IdeDriveSelect drive, MountWhen when) noexcept {
         serve_empty_(drive);
         return;
     }
-    if (disk_name(path)) {
+    if (disk_name(path, row_.mounts)) {
 
         if (hot_unit) {
             refused_mounts_.add();
@@ -127,6 +146,9 @@ void IdeChannel::mount_(IdeDriveSelect drive, MountWhen when) noexcept {
         case MountRule::EveryNameDisk:
             mount_disk_(drive);
             return;
+        case MountRule::DiscElseDisk:
+            mount_disc_or_disk_(drive, when);
+            return;
     }
 }
 
@@ -143,23 +165,29 @@ void IdeChannel::serve_empty_(IdeDriveSelect drive) noexcept {
 }
 
 void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
-    const std::string_view path = units_.at(drive).configured.view();
     if (!vfs_ || !card_) {
         units_.at(drive).mounted = units_.at(drive).configured;
         engine_.eject(drive, wire_);
         units_.at(drive).tray = Tray::Fixed;
         return;
     }
+    if (insert_disk_(drive))
+        return;
+
+    io_faults_.add();
+    engine_.eject(drive, wire_);
+    units_.at(drive).tray = Tray::Fixed;
+}
+
+bool IdeChannel::insert_disk_(IdeDriveSelect drive) noexcept {
+    if (!vfs_ || !card_)
+        return false;
+    const std::string_view path = units_.at(drive).configured.view();
     std::unique_ptr<svc::IDiskImage> image;
     if (auto opened = svc::open_disk_image_as_permitted(*vfs_, *card_, path, formats_))
         image = std::move(*opened);
-    if (!image) {
-
-        io_faults_.add();
-        engine_.eject(drive, wire_);
-        units_.at(drive).tray = Tray::Fixed;
-        return;
-    }
+    if (!image)
+        return false;
     const proto::FileSize size = image->size();
     const std::optional<svc::VhdSidecar> sidecar = sidecar_of_(path);
     const svc::DiskGeometryGuess guess = geometry_.guess_named(*image, path);
@@ -180,22 +208,41 @@ void IdeChannel::mount_disk_(IdeDriveSelect drive) noexcept {
     );
     units_.at(drive).tray = Tray::Fixed;
     units_.at(drive).mounted = units_.at(drive).configured;
+    return true;
+}
+
+bool IdeChannel::insert_disc_(IdeDriveSelect drive) noexcept {
+    if (!vfs_)
+        return false;
+    const std::string_view path = units_.at(drive).configured.view();
+    auto disc = AtapiDisc::open(*vfs_, path);
+    if (!disc)
+        return false;
+    engine_
+        .insert_disc(drive, IdeEngine::DiscMount{std::move(*disc), infra::basename(path)}, wire_);
+    units_.at(drive).tray = Tray::Loaded;
+    units_.at(drive).mounted = units_.at(drive).configured;
+    return true;
+}
+
+void IdeChannel::mount_disc_or_disk_(IdeDriveSelect drive, MountWhen when) noexcept {
+    if (insert_disc_(drive))
+        return;
+    if (when == MountWhen::AtOnce) {
+        refused_mounts_.add();
+        serve_empty_(drive);
+        return;
+    }
+    if (insert_disk_(drive))
+        return;
+    io_faults_.add();
+    serve_empty_(drive);
+    units_.at(drive).mounted.clear();
 }
 
 void IdeChannel::mount_disc_(IdeDriveSelect drive, MountWhen when) noexcept {
-    const std::string_view path = units_.at(drive).configured.view();
-    if (vfs_) {
-        if (auto disc = AtapiDisc::open(*vfs_, path)) {
-            engine_.insert_disc(
-                drive,
-                IdeEngine::DiscMount{std::move(*disc), infra::basename(path)},
-                wire_
-            );
-            units_.at(drive).tray = Tray::Loaded;
-            units_.at(drive).mounted = units_.at(drive).configured;
-            return;
-        }
-    }
+    if (insert_disc_(drive))
+        return;
     io_faults_.add();
     if (when == MountWhen::AtOnce || hot_swap_allowed_(drive)) {
 
@@ -234,7 +281,7 @@ void IdeChannel::latch_hot_swap_(const proto::user_io::PollFrame& block) noexcep
     const proto::ReplyWord head = block.reply(proto::ReplyIndex{});
     for (const IdeDriveSelect drive : kDrives) {
         const std::optional<HotSwapBit>& bit = row_.hot_swap.at(drive);
-        units_.at(drive).allow = bit && bit->allows(head);
+        units_.at(drive).allow = bit ? bit->allows(head) : units_.at(drive).removable;
     }
 }
 

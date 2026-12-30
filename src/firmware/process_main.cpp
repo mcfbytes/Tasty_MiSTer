@@ -9,6 +9,8 @@
 #include "infra/prelude.h"
 #include "app/ui_request_dispatch.h"
 #include "infra/message_sum.h"
+#include "os/delay.h"
+#include "proto/autosave_policy.h"
 
 namespace mister::fw {
 
@@ -25,10 +27,25 @@ ProcessMain::ProcessMain(
       stop_(fds.stop()),
       park_(fds.wake(), stop_, doorbells ? doorbells->fd() : -1) {}
 
+void ProcessMain::serve_pauses(infra::SeatSet live) noexcept {
+    owner_.serve_pauses(live);
+}
+
+bool ProcessMain::launcher_chosen() const noexcept {
+    return owner_.launcher().has_value();
+}
+
+void ProcessMain::retire_lw_at_exit() noexcept {
+    owner_.retire_lw_at_exit();
+}
+
 void ProcessMain::start() noexcept {
     TASTY_SEAT_BODY(ProcessMain);
     owner_.on_seats_live();
     loop_();
+
+    while (!outcomes_.rt_exited() && owner_.exit_waits_for_save())
+        os::sleep_for(proto::kUserPassPoll);
 }
 
 void ProcessMain::pass(app::SessionOwner& owner) noexcept {
@@ -47,6 +64,8 @@ void ProcessMain::serve() noexcept {
     pass(owner_);
     if (zone_)
         (void)zone_->serve();
+
+    park_.mute_stop(stop_.ever_requested() && !outcomes_.rt_exited() && owner_.hold_exit());
 }
 
 bool ProcessMain::idle() const noexcept {
@@ -70,7 +89,9 @@ infra::ParkTimeout ProcessMain::park_ms() const noexcept {
 bool ProcessMain::stopping() const noexcept {
     if (owner_.restart_due())
         return true;
-    return main_verdict(stop_.ever_requested(), outcomes_.rt_exited()) == MainVerdict::Exit;
+    if (main_verdict(stop_.ever_requested(), outcomes_.rt_exited()) != MainVerdict::Exit)
+        return false;
+    return outcomes_.rt_exited() || !owner_.exit_waits();
 }
 
 }

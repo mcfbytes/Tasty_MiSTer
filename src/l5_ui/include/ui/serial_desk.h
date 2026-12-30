@@ -13,6 +13,8 @@
 namespace mister::ui {
 
 struct PageContext;
+struct PageCall;
+struct PageView;
 
 class SerialDesk {
     TASTY_SEAT_RESIDENT(Ui);
@@ -24,29 +26,25 @@ public:
     SerialDesk(const SerialDesk&) = delete;
     SerialDesk& operator=(const SerialDesk&) = delete;
 
-    void bind(PageContext& ctx) noexcept { ctx_ = infra::OptRef<PageContext>{ctx}; }
+    [[nodiscard]] infra::OptRef<const app::UartView> view(const PageView& at) const noexcept;
 
-    [[nodiscard]] infra::OptRef<const app::UartView> view() const noexcept;
+    [[nodiscard]] app::UartPersist live(const PageView& at) const noexcept;
 
-    [[nodiscard]] app::UartPersist live() const noexcept;
+    [[nodiscard]] SpeedList speeds(const PageView& at) const noexcept;
+    [[nodiscard]] SpeedList::Pick pick(const PageView& at) const noexcept;
 
-    [[nodiscard]] SpeedList speeds() const noexcept;
-    [[nodiscard]] SpeedList::Pick pick() const noexcept;
+    bool enter(app::UartPersist pair, Apply apply, PageCall& at);
 
-    bool enter(app::UartPersist pair, Apply apply);
+    bool latch(cores::BaudRate speed, Apply apply, PageCall& at);
 
-    bool latch(cores::BaudRate speed, Apply apply);
-
-    void restart();
+    void restart(PageCall& at);
 
     void refuse() noexcept { refusals_.add(); }
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return refusals_; }
 
 private:
-    bool ask_(app::UartPersist pair, app::UartBinding::Picks picks, Apply apply);
-
-    infra::OptRef<PageContext> ctx_{};
+    bool ask_(app::UartPersist pair, app::UartBinding::Picks picks, Apply apply, PageCall& at);
     infra::Tally refusals_{};
 };
 

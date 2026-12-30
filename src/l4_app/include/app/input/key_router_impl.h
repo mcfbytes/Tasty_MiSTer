@@ -122,32 +122,33 @@ inline KeyIntent KeyRouter::menu_intent_(const DeviceInputStates& devices) const
 
 inline bool KeyRouter::gate_open_(
     detail::HotkeyGate gate,
+    bool core_owns_keyboard,
     const DeviceInputStates& devices
-) const noexcept {
+) noexcept {
     switch (gate) {
         case detail::HotkeyGate::Always:
             break;
         case detail::HotkeyGate::GuiHeld:
             return detail::gui_held(devices);
         case detail::HotkeyGate::AltOrGuiUnlessCoreKeyboard:
-            return !kbd_.control_owned()
-                && (detail::alt_held(devices) || detail::gui_held(devices));
+            return !core_owns_keyboard && (detail::alt_held(devices) || detail::gui_held(devices));
     }
     return true;
 }
 
 inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
-    svc::EvdevCode code,
-    bool pressed,
+    svc::input::KeyEvent edge,
+    bool core_owns_keyboard,
     const DeviceInputStates& devices
 ) noexcept {
     using namespace detail;
+    const svc::EvdevCode code = edge.code;
     const auto rule = std::ranges::find(kHotkeyRules, code, &HotkeyRule::code);
     if (rule == kHotkeyRules.end())
         return std::nullopt;
     const bool latched = hotkeys_down_.contains(code);
     const bool shifted = shifted_down_.contains(code);
-    if (!pressed) {
+    if (!edge.pressed) {
         if (!latched)
             return std::nullopt;
         hotkeys_down_ = hotkeys_down_.without(code);
@@ -156,7 +157,7 @@ inline std::optional<svc::EvdevCode> KeyRouter::hotkey_of_(
     }
     if (latched)
         return rule->crossing(shifted);
-    if (!gate_open_(rule->gate, devices))
+    if (!gate_open_(rule->gate, core_owns_keyboard, devices))
         return std::nullopt;
     hotkeys_down_ = hotkeys_down_.with(code);
     if (!rule->shifted_as || !held_anywhere(devices, kKeyLeftShift))
@@ -180,14 +181,15 @@ template <class MenuSink>
 void KeyRouter::route(
     const svc::input::DeviceReport& r,
     svc::DeviceSlot slot,
-    KeyFocus focus,
-    bool bridging,
+    const Ends& ends,
     DeviceInputStates& devices,
     MenuSink& menu
 ) {
     using namespace detail;
 
+    const KeyFocus focus = ends.focus;
     const bool osd_visible = raises_osd_gate(focus);
+    const bool core_owns_keyboard = ends.kbd.control_owned();
     KeyDownSet& ui_down = devices[slot].ui_down;
     for (std::size_t i = 0; i < r.keys.count(); ++i) {
         const svc::input::KeyEvent e = r.keys.at(i);
@@ -195,7 +197,7 @@ void KeyRouter::route(
         if (!code.is_key())
             continue;
 
-        if (e.pressed != 0 && !svc_.grabbed())
+        if (e.pressed != 0 && !ends.grabbed)
             continue;
 
         const bool ui_repeat = e.pressed != 0 && ui_down.contains(code);
@@ -207,7 +209,8 @@ void KeyRouter::route(
 
         const RawKeyEdge ke{code, e.pressed != 0, KeyIntent::Key};
 
-        if (const std::optional<svc::EvdevCode> as = hotkey_of_(code, ke.pressed, devices)) {
+        if (const std::optional<svc::EvdevCode>
+                as = hotkey_of_({code, ke.pressed}, core_owns_keyboard, devices)) {
             if (ui_repeat && !detail::hotkey_repeats(code))
                 continue;
             const KeyIntent intent = ui_repeat ? KeyIntent::HotkeyRepeat : ke.intent;
@@ -228,15 +231,15 @@ void KeyRouter::route(
             if (!is_pass_through_modifier(code))
                 continue;
         }
-        if (bridging) {
-            launcher_keys_->key(code, ke.pressed != 0);
+        if (ends.bridge) {
+            ends.bridge->key(code, ke.pressed != 0);
             continue;
         }
 
         if (code == kKeyTapeWindow && ke.pressed && !ui_repeat)
             (void)menu.push_ui_edge(RawKeyEdge{code, true, KeyIntent::CoreF11});
 
-        if (sink_) {
+        if (ends.sink) {
             if (moves_picture(focus)) {
                 if (const auto end = picture_end_of(code, ke.pressed)) {
                     if (!ui_repeat && !menu.push_ui_edge(RawKeyEdge{code, true, *end}))
@@ -245,11 +248,11 @@ void KeyRouter::route(
                 }
             }
             if (!ui_repeat) {
-                sink_->use_keys(
+                ends.sink->use_keys(
                     moves_picture(focus) ? cores::KeyUse::Picture : cores::KeyUse::Machine
                 );
-                sink_->key(code, ke.pressed, clock_.now());
-                tally_.key_published();
+                ends.sink->key(code, ke.pressed, clock_.now());
+                ends.tally.key_published();
             }
             continue;
         }
@@ -263,9 +266,9 @@ void KeyRouter::route(
                 continue;
         }
 
-        if (kbd_.key_event(hid_usage_of(code), ke.pressed != 0)) {
-            tally_.key_published();
-            tally_.key_emitted();
+        if (ends.kbd.key_event(hid_usage_of(code), ke.pressed != 0)) {
+            ends.tally.key_published();
+            ends.tally.key_emitted();
         }
     }
 }

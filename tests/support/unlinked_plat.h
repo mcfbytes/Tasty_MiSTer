@@ -81,6 +81,7 @@ public:
                 .link = p.link(),
                 .bridges = p.bridges(),
                 .programmer = p.programmer(),
+                .boot_page = p.boot_page(),
                 .fpga_mem = row_->fpga_mem,
                 .lw_window = hal::lw_region(*row_),
                 .scanout_ask = p.scanout_ask(),

@@ -91,14 +91,19 @@ auto DrivesPane::layout_() -> Layout {
     return out;
 }
 
-bool DrivesPane::do_shown(const StatusPaneParts& parts, DrvItem item, PaneUnit unit) const {
-    const infra::OptRef<const app::HostVitals> held = parts.vitals();
+bool DrivesPane::do_shown(
+    const StatusPaneParts& parts,
+    DrvItem item,
+    PaneUnit unit,
+    const PageView& at
+) const {
+    const infra::OptRef<const app::HostVitals> held = parts.vitals(at);
     switch (item) {
         case DrvItem::Root:
         case DrvItem::Games:
             return true;
         case DrvItem::Fallback:
-            return parts.ctx().sys.storage_sd_fallback;
+            return at.ctx.sys.storage_sd_fallback;
         case DrvItem::CardHeader:
         case DrvItem::CardSize:
         case DrvItem::CardName:
@@ -118,14 +123,19 @@ bool DrivesPane::do_shown(const StatusPaneParts& parts, DrvItem item, PaneUnit u
     return true;
 }
 
-auto DrivesPane::do_line(const StatusPaneParts& parts, DrvItem item, PaneUnit unit) const -> Line {
-    const infra::OptRef<const app::HostVitals> held = parts.vitals();
-    const std::string waiting = parts.unanswered(parts.port_wired());
+auto DrivesPane::do_line(
+    const StatusPaneParts& parts,
+    DrvItem item,
+    PaneUnit unit,
+    const PageView& at
+) const -> Line {
+    const infra::OptRef<const app::HostVitals> held = parts.vitals(at);
+    const std::string waiting = parts.unanswered(parts.port_wired(at), at);
     const auto card_line = [&](std::string_view label, auto&& say) {
         if (!held)
             return Line{.label = std::string{label}, .value = waiting};
         if (!held->card)
-            return Line{.label = std::string{label}, .value = parts.unanswered(false)};
+            return Line{.label = std::string{label}, .value = parts.unanswered(false, at)};
         return Line{.label = std::string{label}, .value = say(*held->card)};
     };
     const auto mount = [&]() -> infra::OptRef<const app::VitalsMount> {
@@ -137,8 +147,8 @@ auto DrivesPane::do_line(const StatusPaneParts& parts, DrvItem item, PaneUnit un
         case DrvItem::Root:
             return Line{
                 .label = "Root drive",
-                .value = parts.ctx().sys.storage_usb ? "USB drive" : "SD card",
-                .value_icon = parts.ctx().sys.storage_usb ? IconId::UsbDrive : IconId::SdCard
+                .value = at.ctx.sys.storage_usb ? "USB drive" : "SD card",
+                .value_icon = at.ctx.sys.storage_usb ? IconId::UsbDrive : IconId::SdCard
             };
         case DrvItem::Fallback:
             return Line{.kind = RowKind::Text, .label = "No USB found, using SD card"};

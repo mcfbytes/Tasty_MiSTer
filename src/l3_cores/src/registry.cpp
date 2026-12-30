@@ -30,6 +30,7 @@
 #include "cores/manifests/n64.h"
 #include "cores/manifests/neogeo.h"
 #include "cores/manifests/pce.h"
+#include "cores/manifests/pcfx.h"
 #include "cores/manifests/saturn.h"
 #include "cores/manifests/st.h"
 #include "cores/manifests/threedo.h"
@@ -133,6 +134,9 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
     {.profile = manifests::kCdi,
      .make = &manifests::make_cdi,
      .make_ladder = &manifests::make_cdi_ladder},
+    {.profile = manifests::kPcfx,
+     .make = &manifests::make_pcfx,
+     .make_ladder = &manifests::make_pcfx_ladder},
     {.profile = manifests::kArchie,
      .make = &manifests::make_archie,
      .make_ladder = &manifests::make_archie_ladder,
@@ -144,6 +148,7 @@ constexpr auto kCoreTable = std::to_array<CoreFactory>({
      .slot_servants = manifests::kMacLcSlotServants},
     {.profile = manifests::kMacPlus, .make = &make_generic},
     {.profile = manifests::kMacQuadra800, .make = &make_generic},
+    {.profile = manifests::kLbMacTwo, .make = &make_generic},
     {.profile = manifests::kZx81,
      .make = &make_generic,
      .make_sidecar = &manifests::make_zx81_sidecars},
@@ -189,14 +194,22 @@ consteval bool every_row_makes_a_core() {
 
 static_assert(every_row_makes_a_core(), "every registry row names a non-null CoreFactory::make");
 
+constexpr bool row_answers(const CoreProfile& p, std::string_view name) {
+    if (p.name.empty())
+        return false;
+    return infra::ieq(p.name, name) || (!p.alias.empty() && infra::ieq(p.alias, name));
+}
+
 consteval bool find_core_names_are_distinct() {
     for (std::size_t i = 0; i < kCoreTable.size(); ++i) {
-        if (kCoreTable[i].profile.name.empty())
-            continue;
+        const CoreProfile& a = kCoreTable[i].profile;
+        if (!a.alias.empty() && (a.name.empty() || infra::ieq(a.alias, a.name)))
+            return false;
         for (std::size_t j = i + 1; j < kCoreTable.size(); ++j) {
-            if (kCoreTable[j].profile.name.empty())
-                continue;
-            if (infra::ieq(kCoreTable[i].profile.name, kCoreTable[j].profile.name))
+            const CoreProfile& b = kCoreTable[j].profile;
+            if (!a.name.empty() && row_answers(b, a.name))
+                return false;
+            if (!a.alias.empty() && row_answers(b, a.alias))
                 return false;
         }
     }
@@ -692,6 +705,7 @@ consteval bool block_fact_rows_are_generic(const CoreProfile& p) {
         && !p.suppress_reset_status_write
         && !p.host.suppress_analog_followup
         && !p.host.analog_reshape
+        && !p.host.stick_routing
         && p.host.cue_browse_dir.empty()
         && p.default_uart_baud == kDefaultUartBaud
         && p.disk_formats.empty()
@@ -749,12 +763,49 @@ static_assert(
 static_assert(manifests::kUneon.start == StartRule::Chain);
 static_assert(manifests::kCdi.block_drain_budget == 1);
 static_assert(manifests::kPsx.block_drain_budget == 1);
+static_assert(manifests::kPcfx.block_drain_budget == 1);
 
 static_assert(
     manifests::kPsx.block_sector_floor.is_sector(2352)
     && !manifests::kPsx.block_sector_floor.is_sector(1024)
 );
 static_assert(manifests::kCdi.block_sector_floor.is_sector(2568));
+static_assert(
+    manifests::kPcfx.block_sector_floor.is_sector(2448)
+    && !manifests::kPcfx.block_sector_floor.is_sector(512)
+);
+
+consteval bool card_rows_are_well_formed() {
+    for (const CoreFactory& f : kCoreTable) {
+        const CoreProfile& p = f.profile;
+        for (std::size_t i = 0; i < p.card_rows.size(); ++i) {
+            const CardRow& row = p.card_rows[i];
+            if (!row.whole())
+                return false;
+            if (p.reset.reacts(proto::ResetEdge::osd_toggle(row.bit, false)))
+                return false;
+            bool writable = false;
+            for (const FileSlot& s : p.slots)
+                writable = writable
+                    || (s.index == row.slot
+                        && !is_load_row(s)
+                        && s.role == SlotRole::Save
+                        && s.writable);
+            if (!writable)
+                return false;
+            for (std::size_t j = i + 1; j < p.card_rows.size(); ++j)
+                if (p.card_rows[j].bit == row.bit)
+                    return false;
+        }
+    }
+    return true;
+}
+
+static_assert(
+    card_rows_are_well_formed(),
+    "a card row names a writable Save slot, a New row its file whole and an Eject row "
+    "none, each on a bit of its own that no reset reaction reads"
+);
 
 consteval bool host_bit_rows_are_well_formed() {
     for (const CoreFactory& f : kCoreTable) {
@@ -1304,9 +1355,7 @@ proto::FileSize largest_declared_save() noexcept {
 
 [[nodiscard]] infra::OptRef<const CoreFactory> find_core(std::string_view conf_str_name) {
     for (const CoreFactory& f : kCoreTable) {
-        if (f.profile.name.empty())
-            continue;
-        if (infra::ieq(f.profile.name, conf_str_name))
+        if (row_answers(f.profile, conf_str_name))
             return infra::OptRef<const CoreFactory>{f};
     }
     return {};

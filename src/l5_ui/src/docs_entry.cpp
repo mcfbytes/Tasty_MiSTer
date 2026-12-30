@@ -47,52 +47,63 @@ Transition DocsEntry::refuse_() noexcept {
     return Transition{};
 }
 
-Transition DocsEntry::needs_console_() {
-    const infra::OptRef<ConfirmLaunch> confirm = ctx_->launches.confirm;
+Transition DocsEntry::needs_console_(PageCall& at) {
+    const infra::OptRef<ConfirmLaunch> confirm = at.ctx.launches.confirm;
     if (!confirm)
         return refuse_();
     ConfirmPage::Spec spec{};
     spec.title = kTitle;
     spec.body = kNeedsConsole;
     spec.choices = kExit;
-    spec.host = infra::OptRef<IConfirmHost>{notice_};
+
+    spec.unasked = ConfirmPage::Unasked::Leave;
     return confirm->open(PageId::Confirm, spec);
 }
 
-Transition DocsEntry::open() {
+Transition DocsEntry::open(PageCall& at) {
     TASTY_SEAT_BODY(DocsEntry);
-    if (!ctx_ || !ctx_->storage || !ctx_->launches.browser)
+    if (!at.ctx.storage || !at.ctx.launches.browser)
         return refuse_();
 
-    BrowserSession::Request browse = docs_browse(docs_folder_of(*ctx_), *this);
+    BrowserSession::Request browse = docs_browse(docs_folder_of(at.ctx));
+    browsing_ = at.ctx.launches.browser->mint();
+    browse.ask = browsing_;
     browse.policy.missing_lists_empty = true;
-    return ctx_->launches.browser->open(PageId::Browser, std::move(browse));
+    return at.ctx.launches.browser->open(PageId::Browser, std::move(browse));
 }
 
-Transition DocsEntry::on_picked(const BrowserEntry&, std::string_view path) {
+Transition DocsEntry::on_picked(const BrowserEntry&, std::string_view path, PageCall& at) {
     TASTY_SEAT_BODY(DocsEntry);
-    return show(path);
+    return show(path, at);
 }
 
-Transition DocsEntry::show(std::string_view path) {
+Transition DocsEntry::show(std::string_view path, PageCall& at) {
     TASTY_SEAT_BODY(DocsEntry);
-    if (path.empty() || !ctx_ || !ctx_->storage)
+    if (path.empty() || !at.ctx.storage)
         return refuse_();
-    const PageLaunches& launches = ctx_->launches;
-    if (!ctx_->session.console_view)
-        return needs_console_();
+    const PageLaunches& launches = at.ctx.launches;
+    if (!at.ctx.session.console_view)
+        return needs_console_(at);
     if (!launches.document)
         return refuse_();
 
     std::string file = path.starts_with('/')
         ? std::string{path}
-        : std::string{ctx_->storage->root_path()} + "/" + std::string{path};
+        : std::string{at.ctx.storage->root_path()} + "/" + std::string{path};
     return launches.document->open(PageId::FbTerminal, DocumentRequest{std::move(file)});
 }
 
-Transition DocsEntry::on_cancel() {
+Transition DocsEntry::on_cancel(PageCall& at) {
     TASTY_SEAT_BODY(DocsEntry);
-    return ctx_->session.front_end ? Transition::leave() : Transition::pop();
+    return at.ctx.session.front_end ? Transition::leave() : Transition::pop();
+}
+
+std::optional<Transition> DocsEntry::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(DocsEntry);
+    const auto browsed = answer.answering<BrowseAnswer>(browsing_);
+    if (!browsed)
+        return std::nullopt;
+    return deliver(*browsed, *this, at);
 }
 
 }

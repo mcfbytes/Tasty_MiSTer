@@ -14,4 +14,6 @@ class Vfs;
 
 [[nodiscard]] std::string_view from_root(std::string_view path, const Vfs& vfs) noexcept;
 
+[[nodiscard]] std::string one_spelling(std::string_view path, const Vfs& vfs);
+
 }

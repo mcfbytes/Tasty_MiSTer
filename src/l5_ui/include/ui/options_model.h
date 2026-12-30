@@ -23,6 +23,11 @@ public:
 
     std::span<const std::unique_ptr<OptionItem>> items() const noexcept { return items_; }
 
+    infra::OptRef<OptionItem> item(RowIndex at) const noexcept {
+        const auto row = RowSpan<const std::unique_ptr<OptionItem>>{items_}.find(at);
+        return row ? infra::OptRef<OptionItem>{**row} : infra::OptRef<OptionItem>{};
+    }
+
     RowCount selectable_count() const noexcept { return selectable_; }
 
     RowCount drawn_count() const noexcept { return drawn_; }

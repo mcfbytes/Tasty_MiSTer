@@ -41,6 +41,17 @@ constexpr svc::disc::CuePolicy kCuePolicy{
     return seen.starts_with(kIso) || seen.starts_with(kHighSierra);
 }
 
+[[nodiscard]] proto::Lba track_data_end(const svc::disc::Toc& toc, svc::TrackIndex at) noexcept {
+    const svc::disc::Track& t = toc.tracks[at];
+    const svc::TrackIndex next = at + svc::TrackCount{1};
+    if (!toc.last.contains(next))
+        return t.end;
+    const svc::disc::Track& after = toc.tracks[next];
+    if (t.end != after.start || t.end - t.start < after.pregap)
+        return t.end;
+    return t.end - after.pregap;
+}
+
 }
 
 constexpr proto::FileSize MacCdImage::user_at_(bool mode2, proto::BlockSize sector) noexcept {
@@ -114,7 +125,7 @@ proto::FileSize MacCdImage::settle_(const svc::disc::Toc& toc) {
     toc_block_ = mcda_toc(toc, data);
     if (data) {
         data_track_ = toc.tracks[*data];
-        sectors_ = data_track_->end - data_track_->start;
+        sectors_ = track_data_end(toc, *data) - data_track_->start;
     } else {
 
         data_track_.reset();
@@ -263,7 +274,9 @@ void MacCdImage::read_audio_(proto::Lba frame, std::span<std::byte> dst) {
             continue;
         const svc::disc::Track& t = engine.toc().tracks[*track];
 
-        if (t.type != svc::disc::TrackType::Cdda || frame < t.start)
+        if (t.type != svc::disc::TrackType::Cdda
+            || frame < t.start
+            || frame >= track_data_end(engine.toc(), *track))
             continue;
         const std::span<std::byte> out = dst.subspan(done, kFrameBytes);
         if (!engine.read_raw_frame(frame, out))

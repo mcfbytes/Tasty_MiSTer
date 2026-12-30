@@ -10,13 +10,15 @@ struct NicPoll {
     infra::Tally overruns{};
     infra::Tally frames_in{};
     infra::Tally frames_out{};
+    infra::Tally restarts{};
 
     [[nodiscard]] constexpr NicPoll after(const NicPoll& total) const noexcept {
         return NicPoll{
             .commands = total.commands.sum(commands),
             .overruns = total.overruns.sum(overruns),
             .frames_in = total.frames_in.sum(frames_in),
-            .frames_out = total.frames_out.sum(frames_out)
+            .frames_out = total.frames_out.sum(frames_out),
+            .restarts = total.restarts.sum(restarts)
         };
     }
 

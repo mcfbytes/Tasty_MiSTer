@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
+#include "cores/cheat_engine.h"
 #include "cores/cheat_sink.h"
 #include "cores/core_window.h"
 #include "cores/n64/n64_cheat_code.h"
@@ -60,6 +62,11 @@ public:
 
     [[nodiscard]] CheatTick tick(const CheatGates& gates) noexcept;
 
+    [[nodiscard]] CheatNotice take_notice() noexcept {
+        TASTY_SEAT_BODY(CheatEngine);
+        return std::exchange(notice_, CheatNotice::None);
+    }
+
     void rearm_boot_codes() noexcept;
 
 private:
@@ -81,6 +88,8 @@ private:
     std::uint32_t count_ = 0;
 
     infra::Niche<os::Deadline> due_{};
+    CheatNotice notice_ = CheatNotice::None;
+    bool no_window_told_ = false;
     NtscCadence cadence_{};
     infra::Tally applies_{};
     infra::Tally passes_{};

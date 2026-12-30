@@ -27,4 +27,6 @@ void report_unhashable(
     const Error& e
 ) noexcept;
 
+void say_rom_zipped(std::string_view rom) noexcept;
+
 }

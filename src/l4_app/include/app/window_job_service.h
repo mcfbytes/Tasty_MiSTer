@@ -92,8 +92,6 @@ public:
 
     [[nodiscard]] std::uint32_t flushes() const noexcept { return rt_.flushes.get(); }
 
-    static constexpr svc::LaneClass kLaneClass = svc::LaneClass::Bulk;
-
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;
 

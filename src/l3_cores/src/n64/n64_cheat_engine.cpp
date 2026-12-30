@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cores/n64/n64_cheat_engine.h"
 
+#include <utility>
+
 #include "infra/prelude.h"
 
 namespace mister::cores::n64 {
@@ -63,7 +65,12 @@ CheatTick CheatEngine::tick(const CheatGates& gates) noexcept {
         : due_->at();
     due_ = os::Deadline::at_point(base + gap);
 
-    if (count_ == 0 || !gates.enabled)
+    if (count_ == 0)
+        return CheatTick::Idle;
+
+    if (!window_ && !std::exchange(no_window_told_, true))
+        notice_ = CheatNotice::NoEngine;
+    if (!gates.enabled)
         return CheatTick::Idle;
     if (!window_) {
         window_refusals_.add();
@@ -82,6 +89,7 @@ CheatTick CheatEngine::tick(const CheatGates& gates) noexcept {
                 continue;
             case CodeOutcome::Invalid:
                 invalids_.add();
+                notice_ = CheatNotice::BadCode;
                 return CheatTick::Invalid;
         }
     }

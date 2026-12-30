@@ -82,7 +82,8 @@ public:
     void note_in_place_opened() noexcept;
     void note_in_place_closed() noexcept;
 
-    static constexpr LaneClass kLaneClass = LaneClass::Bulk;
+    void note_image_write() noexcept;
+
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;
     [[nodiscard]] bool quiescent() const noexcept override;
@@ -129,7 +130,11 @@ private:
     [[nodiscard]] bool busy_() const noexcept;
     void step_one_load_() noexcept;
     void take_order_(const proto::SaveStageOrder& o) noexcept;
-    void start_(proto::SaveStageSlot slot, proto::SaveBackup backup) noexcept;
+    void start_(
+        proto::SaveStageSlot slot,
+        proto::SaveBackup backup,
+        proto::ErasedImage erased
+    ) noexcept;
     void step_job_() noexcept;
     void step_compare_(Job& j, StagedSave& st) noexcept;
     void step_backup_(Job& j, StagedSave& st) noexcept;

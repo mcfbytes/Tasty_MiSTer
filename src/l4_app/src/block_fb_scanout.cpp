@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/block_fb_scanout.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <span>
 #include <utility>
+
+#include "hal/fb_layout.h"
 
 namespace mister::app {
 namespace {
@@ -11,6 +16,22 @@ enum class Broke : std::uint8_t { Layout = 1, Window, Size, Stride, Base };
 
 Error refusal(Broke why, infra::ErrorSite site) noexcept {
     return Error{Errc::bad_format, site, std::to_underlying(why)};
+}
+
+constexpr std::array<hal::FbLayout, 8> kLayouts{
+    hal::FbLayout{hal::FbFormat::Argb8888, hal::ChannelOrder::Rgb},
+    hal::FbLayout{hal::FbFormat::Argb8888, hal::ChannelOrder::Bgr},
+    hal::FbLayout{hal::FbFormat::Argb1555, hal::ChannelOrder::Rgb},
+    hal::FbLayout{hal::FbFormat::Argb1555, hal::ChannelOrder::Bgr},
+    hal::FbLayout{hal::FbFormat::Rgb565, hal::ChannelOrder::Rgb},
+    hal::FbLayout{hal::FbFormat::Rgb565, hal::ChannelOrder::Bgr},
+    hal::FbLayout{hal::FbFormat::Pal8, hal::ChannelOrder::Rgb},
+    hal::FbLayout{hal::FbFormat::Pal8, hal::ChannelOrder::Bgr},
+};
+
+std::span<const hal::FbLayout> only(hal::FbLayout layout) noexcept {
+    const auto at = std::ranges::find(kLayouts, layout);
+    return {at, at == kLayouts.end() ? at : at + 1};
 }
 
 }
@@ -24,9 +45,8 @@ BlockFbScanout::BlockFbScanout(
     : asks_(asks),
       output_(output),
       main_wake_(main_wake.flag()),
-      layouts_{limits.layout},
       caps_{
-          .layouts = layouts_,
+          .layouts = only(limits.layout),
           .max_width = limits.max_width,
           .max_height = limits.max_height,
           .stride_grid = limits.stride_grid,

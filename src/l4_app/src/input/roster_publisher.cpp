@@ -120,22 +120,15 @@ void fill_entry(
 
 }
 
-RosterPublisher::RosterPublisher(
-    svc::input::InputService& svc,
-    infra::OptRef<DeviceRosterCell> cell
-) noexcept
-    : svc_(svc),
-      cell_(cell) {}
-
 void RosterPublisher::set_unique_rows(const svc::input::KeyList& rows) noexcept {
     unique_rows_ = rows;
     owed_ = true;
 }
 
-void RosterPublisher::refresh() noexcept {
+void RosterPublisher::refresh(const svc::input::InputService& svc) noexcept {
     if (!cell_)
         return;
-    const svc::input::InputServiceCounts& census = svc_.counters().record();
+    const svc::input::InputServiceCounts& census = svc.counters().record();
     for (const svc::PlayerIndex p : svc::kPlayers) {
         const svc::input::SlotHashes now = census.hashes[p];
         if (now == slots_[p])
@@ -143,25 +136,25 @@ void RosterPublisher::refresh() noexcept {
         slots_[p] = now;
         owed_ = true;
     }
-    if (!owed_ && image_.kbd_emu == svc_.kbd_emu())
+    if (!owed_ && image_.kbd_emu == svc.kbd_emu())
         return;
     owed_ = false;
-    publish_();
+    publish_(svc);
 }
 
-void RosterPublisher::publish_() noexcept {
+void RosterPublisher::publish_(const svc::input::InputService& svc) noexcept {
     for (std::optional<RosterEntry>& e : image_.entries)
         e.reset();
-    image_.kbd_emu = svc_.kbd_emu();
+    image_.kbd_emu = svc.kbd_emu();
     std::size_t listed = 0;
     std::size_t self = 0;
-    for (const svc::input::InputDevice& d : svc_.devices()) {
+    for (const svc::input::InputDevice& d : svc.devices()) {
         const std::optional<svc::DeviceSlot> slot = svc::DeviceSlot::at(self++);
         if (!slot)
             break;
         if (!d.facts().owns_identity(*slot))
             continue;
-        fill_entry(image_.entries[listed].emplace(), d, *slot, svc_.player_of(d), unique_rows_);
+        fill_entry(image_.entries[listed].emplace(), d, *slot, svc.player_of(d), unique_rows_);
         ++listed;
     }
     cell_->publish(image_);

@@ -11,7 +11,8 @@
 #include "cores/core.h"
 #include "cores/n64/n64_cheat_engine.h"
 #include "cores/n64/n64_file_route.h"
-#include "cores/n64/n64_layout_key_source.h"
+#include "cores/n64/n64_save_layout_key.h"
+#include "cores/n64/n64_save_layout_bits.h"
 #include "cores/n64/n64_option_view.h"
 #include "cores/n64/n64_options.h"
 #include "cores/n64dd/n64_ram_save_order.h"
@@ -29,17 +30,18 @@
 
 namespace mister::cores::n64 {
 
-class N64Core final : public Core,
-                      public ICheatEngine,
-                      public IStreamLoad,
-                      public IWindowSave,
-                      private n64::ILayoutKeySource {
+class N64Core final : public Core, public ICheatEngine, public IStreamLoad, public IWindowSave {
     TASTY_SEAT_RESIDENT(RT);
 
 public:
     N64Core(const CoreProfile& p, const HostServices& h);
 
     void service_cheat_tick(proto::link::Wire& wire) noexcept override;
+
+    [[nodiscard]] CheatNotice take_notice() noexcept override {
+        TASTY_SEAT_BODY(N64Core);
+        return cheats_.take_notice();
+    }
 
     static constexpr IoIndex kPifIndex = n64::kPifIndex;
     static constexpr IoIndex kRomIndex = n64::kRomIndex;
@@ -107,6 +109,8 @@ private:
         const FactFiles& files
     ) override;
 
+    void plan_no_saves_(const FactFiles& files);
+
     [[nodiscard]] infra::OptRef<ISaveChannel> on_save_channel() noexcept override {
         return infra::OptRef<ISaveChannel>{saves_};
     }
@@ -117,7 +121,7 @@ private:
 
     [[nodiscard]] WindowJobBuild order_ram_save_(WindowJobOrder& order) noexcept;
 
-    [[nodiscard]] n64::SaveLayoutKey layout_key(n64::SaveRowCount rows) const noexcept override;
+    [[nodiscard]] n64::SaveLayoutBits live_layout_() const noexcept;
 
     [[nodiscard]] proto::FileSize on_last_tx_bytes() const noexcept override { return bytes_sent_; }
 

@@ -25,25 +25,25 @@ LwHostEnable::LwHostEnable(
 
 void LwHostEnable::attach(hal::reg::Lend header) noexcept {
     unmapped_ = false;
+    lent_.reset();
     window_.emplace(hal::reg::Block::redeem(header));
-    port_ = infra::OptRef<hal::IRegPort<hal::SysDirectory>>{*window_};
 }
 
 void LwHostEnable::attach(hal::IRegPort<hal::SysDirectory>& port) noexcept {
     unmapped_ = false;
     window_.reset();
-    port_ = infra::OptRef<hal::IRegPort<hal::SysDirectory>>{port};
+    lent_ = infra::OptRef<hal::IRegPort<hal::SysDirectory>>{port};
 }
 
 void LwHostEnable::attach_unmapped() noexcept {
     window_.reset();
-    port_.reset();
+    lent_.reset();
     unmapped_ = true;
 }
 
 void LwHostEnable::drop() noexcept {
     window_.reset();
-    port_.reset();
+    lent_.reset();
     unmapped_ = false;
     clear_masks();
 }
@@ -71,7 +71,7 @@ void LwHostEnable::note_grant(
 Ex<void> LwHostEnable::take() noexcept {
     if (!served())
         return {};
-    if (!port_)
+    if (!port_ref_())
         return refuse_(Errc::io, hal::RegWord{});
 
     const hal::EnableWord first = enable_word_();
@@ -80,7 +80,7 @@ Ex<void> LwHostEnable::take() noexcept {
     }
     if (!poll_quiet_())
         return refuse_(Errc::timeout, counts_.owned_last.register_word());
-    port_->write(Reg::Enable, hal::EnableWord::key());
+    port_ref_()->write(Reg::Enable, hal::EnableWord::key());
 
     const hal::EnableWord after = enable_word_();
     if (!after.enabled())
@@ -88,22 +88,22 @@ Ex<void> LwHostEnable::take() noexcept {
     counts_.enables.add();
     if (!poll_open_()) {
         counts_.open_refusals.add();
-        return refuse_(Errc::timeout, port_->read(Reg::Open));
+        return refuse_(Errc::timeout, port_ref_()->read(Reg::Open));
     }
-    counts_.resets_last = hal::ResetCounts::of(port_->read(Reg::Resets));
+    counts_.resets_last = hal::ResetCounts::of(port_ref_()->read(Reg::Resets));
     taken_ = true;
     publish_();
     return {};
 }
 
 void LwHostEnable::arm_lines() noexcept {
-    if (!served() || !port_)
+    if (!served() || !port_ref_())
         return;
-    port_->write(Reg::LineEn, lines_.register_word());
+    port_ref_()->write(Reg::LineEn, lines_.register_word());
 }
 
 Ex<void> LwHostEnable::confirm() noexcept {
-    if (!served() || !port_)
+    if (!served() || !port_ref_())
         return {};
     const hal::EnableWord now = enable_word_();
     if (now.enabled())
@@ -114,7 +114,7 @@ Ex<void> LwHostEnable::confirm() noexcept {
 }
 
 hal::EnableWord LwHostEnable::enable_word_() noexcept {
-    return hal::EnableWord::of(port_->read(Reg::Enable));
+    return hal::EnableWord::of(port_ref_()->read(Reg::Enable));
 }
 
 bool LwHostEnable::poll_quiet_() noexcept {
@@ -123,7 +123,7 @@ bool LwHostEnable::poll_quiet_() noexcept {
         if (enable_word_().quiet())
             return true;
         if (since_(start) >= kQuietBound) {
-            counts_.owned_last = hal::EntryMask::of(port_->read(Reg::Owned));
+            counts_.owned_last = hal::EntryMask::of(port_ref_()->read(Reg::Owned));
             return false;
         }
         delay_ref_().sleep_for(kPollGap);
@@ -133,7 +133,7 @@ bool LwHostEnable::poll_quiet_() noexcept {
 bool LwHostEnable::poll_open_() noexcept {
     const auto start = clock_.now();
     for (;;) {
-        const hal::EntryMask open = hal::EntryMask::of(port_->read(Reg::Open));
+        const hal::EntryMask open = hal::EntryMask::of(port_ref_()->read(Reg::Open));
         if (open.covers(linked_))
             return true;
         if (since_(start) >= kOpenBound)
@@ -152,6 +152,12 @@ Ex<void> LwHostEnable::refuse_(Errc why, hal::RegWord detail) noexcept {
     counts_.enable_refusals.add();
     publish_();
     return std::unexpected(detail.refusal(why, ERR_SITE()));
+}
+
+infra::OptRef<hal::IRegPort<hal::SysDirectory>> LwHostEnable::port_ref_() noexcept {
+    if (window_)
+        return infra::OptRef<hal::IRegPort<hal::SysDirectory>>{*window_};
+    return lent_;
 }
 
 void LwHostEnable::publish_() noexcept {

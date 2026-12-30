@@ -2,6 +2,7 @@
 #include "ui/options_model.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <utility>
 
@@ -39,7 +40,8 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
 
     bool manual_drawn = false;
     const auto all = table.items();
-    for (const proto::Item& src : all) {
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        const proto::Item& src = all[n];
         const OptionItem::Kind kind = kind_of(src.kind);
         const proto::Visibility vis = proto::evaluate(src, env.hdmask);
         bool inpage = (env.page == proto::kRootSubmenu);
@@ -83,7 +85,7 @@ void OptionsModel::build(const proto::ItemTable& table, const BuildEnv& env) {
             manual_drawn = true;
         }
 
-        const proto::ItemOrdinal ordinal{static_cast<std::uint16_t>(&src - all.data())};
+        const proto::ItemOrdinal ordinal{static_cast<std::uint16_t>(n)};
         it->item = ordinal;
         it->disabled = vis.disabled;
         it->ext_word = (src.ex == proto::ExShift::Plus32);

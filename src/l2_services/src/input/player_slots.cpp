@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "infra/fnv1a_32.h"
 #include "infra/prelude.h"
 #include "svc/input/player_slots.h"
 #include "svc/input/device_identity.h"
-#include "svc/input/fnv1a_32.h"
 
 namespace mister::svc::input {
 
@@ -11,7 +11,7 @@ namespace {
 KeyHash key_hash(std::string_view key) noexcept {
     if (key.empty())
         return KeyHash{};
-    const std::uint32_t h = fnv1a_32(key);
+    const std::uint32_t h = infra::fnv1a_32(key);
     return KeyHash{h == 0u ? 1u : h};
 }
 

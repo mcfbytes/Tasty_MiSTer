@@ -6,6 +6,10 @@
 namespace mister::hal {
 
 struct FbScanBox {
+
+    static constexpr os::ScreenColumn kPastColumn{4095};
+    static constexpr os::ScreenLine kPastLine{4095};
+
     os::ScreenColumn x0{};
     os::ScreenColumn x1{};
     os::ScreenLine y0{};
@@ -25,6 +29,13 @@ struct FbScanBox {
         os::ScreenLines h
     ) noexcept {
         return at(os::ScreenColumn{}, os::ScreenLine{}, w, h);
+    }
+
+    [[nodiscard]] static constexpr FbScanBox past_columns(
+        os::ScreenColumns w,
+        os::ScreenLines h
+    ) noexcept {
+        return at(kPastColumn, os::ScreenLine{}, w, h);
     }
 
     friend constexpr bool operator==(const FbScanBox&, const FbScanBox&) = default;

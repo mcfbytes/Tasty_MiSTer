@@ -6,10 +6,12 @@
 #include <bit>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 #include "hal/link_halves.h"
 #include "hal/reg_field.h"
 #include "infra/affine.h"
+#include "infra/listed_enum.h"
 #include "svc/video/edid_store.h"
 
 namespace mister::svc::video {
@@ -18,8 +20,9 @@ namespace {
 
 enum class ExtendedTag : std::uint8_t { VendorVideo = 0x01 };
 
-[[nodiscard]] constexpr ExtendedTag extended_tag_of(std::byte b) noexcept {
-    return static_cast<ExtendedTag>(std::to_integer<std::uint8_t>(b));
+[[nodiscard]] constexpr std::optional<ExtendedTag> extended_tag_of(std::byte b) noexcept {
+    constexpr std::array kAll{ExtendedTag::VendorVideo};
+    return infra::listed_enum_of(kAll, std::to_integer<std::uint8_t>(b));
 }
 
 constexpr std::array<std::byte, edid::kOuiBytes> kOuiAmd{

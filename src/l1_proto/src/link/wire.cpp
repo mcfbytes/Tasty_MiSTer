@@ -2,6 +2,7 @@
 #include "proto/link/wire.h"
 
 #include "infra/prelude.h"
+#include "proto/link/fio_bracket.h"
 
 namespace mister::proto::link {
 
@@ -55,6 +56,16 @@ FioWordCount Wire::flush() noexcept {
 
 bool Wire::take_window(LinkLine::Window w) noexcept {
     return queue_.take_window(*this, w);
+}
+
+Ex<bool> Wire::close_late() {
+    if (!line_.take_late_close())
+        return false;
+    const Ex<bool> acked = FioBracket::close_late(port_);
+    line_.note(port_, LinkLine::Word::Download);
+    if (!acked)
+        return std::unexpected(acked.error());
+    return true;
 }
 
 void Wire::abandon() noexcept {

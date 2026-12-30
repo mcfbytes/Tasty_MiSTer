@@ -40,6 +40,9 @@ struct OwnerTally {
 
     infra::Tally servant_gate_expiries{};
 
+    infra::Tally servant_save_holds{};
+    infra::Tally servant_save_expiries{};
+
     infra::Tally save_load_expiries{};
     infra::Tally order_refusals{};
 

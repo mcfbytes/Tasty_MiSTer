@@ -18,30 +18,27 @@ class SelectIniPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit SelectIniPage(const app::IniCell& ini) noexcept : ini_(ini) {}
+    SelectIniPage() = default;
 
     PageId id() const override {
         TASTY_SEAT_BODY(SelectIniPage);
         return PageId::SelectIni;
     }
 
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    void on_enter(PageCall& at) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
 
-    Transition on_tick(PageContext& ctx) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
 
-    [[nodiscard]] std::string row_text(proto::OsdRow row) const;
+    [[nodiscard]] std::string row_text(proto::OsdRow row, const PageView& at) const;
 
-    [[nodiscard]] bool offers(svc::IniChoice c) const noexcept;
+    [[nodiscard]] bool offers(svc::IniChoice c, const PageView& at) const noexcept;
 
 private:
-    Transition leave_();
-    void switch_to_(svc::IniChoice c);
-
-    const app::IniCell& ini_;
-    infra::OptRef<app::UiRequestRing> asks_{};
+    Transition leave_(PageCall& at);
+    void switch_to_(svc::IniChoice c, PageCall& at);
 };
 
 }

@@ -5,8 +5,8 @@
 
 namespace mister::app::input {
 
-void MenuClaim::on_switch() noexcept {
-    (void)svc_.withhold_claimed();
+void MenuClaim::on_switch(svc::input::InputService& svc) noexcept {
+    (void)svc.withhold_claimed();
     switching_ = true;
 }
 
@@ -15,7 +15,7 @@ void MenuClaim::on_core(bool front_end) noexcept {
     switching_ = false;
 }
 
-bool MenuClaim::serve(bool menu_up) noexcept {
+bool MenuClaim::serve(bool menu_up, svc::input::InputService& svc) noexcept {
     const bool owns = menu_up || front_end_;
 
     if (switching_ && owns)
@@ -23,8 +23,8 @@ bool MenuClaim::serve(bool menu_up) noexcept {
     switching_ = false;
     const bool had = std::exchange(owns_, owns);
     if (owns && !had)
-        svc_.claim_held();
-    return had && !owns && svc_.withhold_claimed();
+        svc.claim_held();
+    return had && !owns && svc.withhold_claimed();
 }
 
 }

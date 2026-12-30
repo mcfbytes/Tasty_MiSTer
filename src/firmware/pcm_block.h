@@ -5,6 +5,7 @@
 
 #include "app/pcm/companion_host.h"
 #include "app/pcm/mailbox_relay.h"
+#include "app/pcm/pcm_feed_wires.h"
 #include "app/pcm/pcm_main.h"
 #include "app/pcm/pcm_ring_feeder.h"
 #include "boot_parts.h"
@@ -41,9 +42,7 @@ public:
 
     [[nodiscard]] Parts parts() noexcept;
 
-    [[nodiscard]] app::pcm::PcmRingFeeder::Commands& commands() noexcept {
-        return wires_.commands_;
-    }
+    [[nodiscard]] app::pcm::PcmCommands& commands() noexcept { return wires_.commands_; }
 
     void install_servants() noexcept;
 
@@ -54,6 +53,8 @@ private:
 
     PcmWires& wires_;
     Ground& ground_;
+
+    app::pcm::PcmRingFeeder feeder_;
     app::pcm::CompanionHost companion_host_;
     std::optional<xthread::SeatParkFds<SeatTag::Pcm>> pcm_fds_;
 

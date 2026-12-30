@@ -4,6 +4,7 @@
 #include <utility>
 #include <variant>
 
+#include "app/file_intern.h"
 #include "cores/addressed_load.h"
 #include "cores/manifest_act.h"
 #include "infra/prelude.h"
@@ -111,21 +112,22 @@ ManifestLadder::Pass ManifestLadder::window_(Host& h, const cores::StageWindow& 
 }
 
 void ManifestLadder::refuse_window_(Host& h, Errc why) noexcept {
-    h.windows.refused(why);
+    h.owner.io().windows.refused(why);
     pc_ = Pc::Next;
 }
 
 ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
-    const LoadLadder::Pass pass = load_->step(h.rung);
+    LoadLadder::Host rung = LoadLadder::Host::over(h.owner, h.level);
+    const LoadLadder::Pass pass = load_->step(rung);
     if (pass != LoadLadder::Pass::Done && pass != LoadLadder::Pass::Failed) {
         return pass;
     }
     load_.reset();
     if (pass == LoadLadder::Pass::Done) {
-        h.windows.opened();
+        h.owner.io().windows.opened();
     } else {
 
-        h.windows.refused(Errc::io);
+        h.owner.io().windows.refused(Errc::io);
         acts_->mark_torn();
     }
     pc_ = Pc::Next;
@@ -133,26 +135,35 @@ ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
 }
 
 ManifestLadder::Pass ManifestLadder::send_(Host& h) {
-    LinkTxChannel<SeatTag::Main>& inbox = h.rung.inbox;
+    LinkTxChannel<SeatTag::Main>& inbox = h.owner.io().inbox;
     if (inbox.ring().size() >= proto::kLinkTxCapacity)
         return Pass::Waiting;
     cores::SendBracket& b = *bracket_;
 
-    if (!b.bytes.empty())
-        send_file_ = FileIntern{.bytes = std::move(b.bytes), .path = rel_.view()};
+    const std::uint64_t bytes = b.bytes.empty() ? b.aux : b.bytes.size();
+    const auto refused = [this](Errc why) {
+        return why == Errc::would_block ? Pass::Waiting : fail_(why);
+    };
+    proto::FileId payload{};
+    if (b.bytes.empty()) {
 
-    const std::uint64_t bytes = send_file_ ? send_file_->bytes.size() : b.aux;
+        const auto id = inbox.intern_file_path(rel_.view(), proto::FileSize{}, svc::Crc32{}, b.aux);
+        if (!id)
+            return refused(id.error().code);
+        payload = *id;
+    } else {
+        auto id = inbox.offer_file(FileIntern{.bytes = std::move(b.bytes), .path = rel_.view()});
+        if (!id) {
 
-    auto id = send_file_
-        ? inbox.intern_file(std::move(*send_file_))
-        : inbox.intern_file_path(rel_.view(), proto::FileSize{}, svc::Crc32{}, b.aux);
-    if (!id)
-        return id.error().code == Errc::would_block ? Pass::Waiting : fail_(id.error().code);
-    send_file_.reset();
+            b.bytes = std::move(id.error().file.bytes);
+            return refused(id.error().why.code);
+        }
+        payload = *id;
+    }
     const proto::ActKey16 act = echo_wait_.mint(h.owner);
-    proto::LinkOp::StagePayload op{.payload = *id, .dest = b.index, .act = act};
+    proto::LinkOp::StagePayload op{.payload = payload, .dest = b.index, .act = act};
     kStockFileTxChunk.stamp(op);
-    if (!inbox.push(op))
+    if (!h.owner.io().inbox.push(op))
         return fail_(Errc::would_block);
     bracket_.reset();
     echo_wait_.arm(act, h.now, proto::FileSize{bytes}, kEcho);
@@ -161,7 +172,7 @@ ManifestLadder::Pass ManifestLadder::send_(Host& h) {
 }
 
 ManifestLadder::Pass ManifestLadder::echo_(Host& h) {
-    switch (echo_wait_.poll(h.rung.level, h.now)) {
+    switch (echo_wait_.poll(h.level, h.now)) {
         case EchoWait::Answer::Waiting:
             return Pass::Waiting;
         case EchoWait::Answer::Answered:
@@ -179,19 +190,17 @@ ManifestLadder::Pass ManifestLadder::fail_(Errc why) noexcept {
     failure_ = why;
     load_.reset();
     bracket_.reset();
-    send_file_.reset();
     pc_ = Pc::Over;
     return Pass::Failed;
 }
 
-Rung::Pass ManifestLadder::step(const RungEdges& edges, cores::ILadderHost& owner) {
+Rung::Pass ManifestLadder::step(const RungEdges& edges, IRungHost& owner) {
     TASTY_SEAT_BODY(ManifestLadder);
     Host h{
-        .rung = LoadLadder::Host{edges.inbox, edges.level, edges.events, edges.lane},
         .owner = owner,
+        .level = edges.level,
         .map = edges.window_map,
         .aperture = edges.aperture,
-        .windows = edges.windows,
         .now = edges.clock.now()
     };
     return step(h);

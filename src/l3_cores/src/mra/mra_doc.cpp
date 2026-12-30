@@ -131,44 +131,6 @@ struct BitsScan {
     return r;
 }
 
-[[nodiscard]] std::string decode(std::string_view v) {
-    static constexpr struct {
-        char ch;
-        std::string_view ent;
-    } kEnt[] = {
-        {'<', "&lt;"},
-        {'>', "&gt;"},
-        {'"', "&quot;"},
-        {'\'', "&apos;"},
-        {'&', "&amp;"},
-    };
-
-    std::string out;
-    out.reserve(v.size());
-    std::size_t i = 0;
-    while (i < v.size()) {
-        if (v[i] != '&') {
-            out.push_back(v[i]);
-            ++i;
-            continue;
-        }
-        bool hit = false;
-        for (const auto& e : kEnt) {
-            if (v.substr(i, e.ent.size()) == e.ent) {
-                out.push_back(e.ch);
-                i += e.ent.size();
-                hit = true;
-                break;
-            }
-        }
-        if (!hit) {
-            out.push_back(v[i]);
-            ++i;
-        }
-    }
-    return out;
-}
-
 [[nodiscard]] std::string capped(std::string s) {
     if (s.size() > kDipTextChars)
         s.resize(kDipTextChars);
@@ -334,7 +296,7 @@ struct Walk {
         open_element(el);
 
         for (const xml::Attr& a : tag.attrs) {
-            read_attr(el, a.name, decode(a.value), rom, geom);
+            read_attr(el, a.name, std::string{a.value}, rom, geom);
         }
 
         close_start(el, std::move(rom), geom);

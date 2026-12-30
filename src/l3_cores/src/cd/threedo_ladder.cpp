@@ -10,12 +10,12 @@ constexpr BootGroup kKanjiGroup = BootGroup::Second;
 
 }
 
-Ex<bool> ThreeDoLadder::on_step() {
+Ex<bool> ThreeDoLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(ThreeDoLadder);
     switch (rung_) {
         case Rung::Unload:
 
-            if (mount_bounded(std::string_view{}) == MountState::Pending)
+            if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                 return false;
             report_.same_game = false;
             report_.bios_found = false;
@@ -24,7 +24,7 @@ Ex<bool> ThreeDoLadder::on_step() {
 
         case Rung::Detach:
 
-            if (!order_mount_save(std::string_view{}, true))
+            if (!order_mount_save(host, std::string_view{}, true))
                 return false;
             report_.save_detached = true;
             rung_ = Rung::ResetHold;
@@ -32,7 +32,7 @@ Ex<bool> ThreeDoLadder::on_step() {
 
         case Rung::ResetHold:
 
-            if (!hold_reset_())
+            if (!hold_reset_(host))
                 return false;
             rung_ = Rung::Bios;
             row_.rewind();
@@ -42,7 +42,7 @@ Ex<bool> ThreeDoLadder::on_step() {
 
             while (const auto at = row_.current_in(BootGroup::First)) {
                 const BootAsset& row = *at;
-                auto hit = load_row(row);
+                auto hit = load_row(host, row);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -70,7 +70,7 @@ Ex<bool> ThreeDoLadder::on_step() {
             if (report_.bios_found) {
                 row_.skip_to_group(kKanjiGroup);
                 if (const auto at = row_.current()) {
-                    auto hit = load_row(*at);
+                    auto hit = load_row(host, *at);
                     if (!hit)
                         return std::unexpected(hit.error());
                     if (*hit == AssetWait::Pending)
@@ -91,7 +91,7 @@ Ex<bool> ThreeDoLadder::on_step() {
                 rung_ = Rung::ResetRelease;
                 return false;
             }
-            const MountState ms = mount_bounded(image_path());
+            const MountState ms = mount_bounded(host, image_path());
             if (ms == MountState::Pending)
                 return false;
             if (ms == MountState::Failed) {
@@ -105,7 +105,7 @@ Ex<bool> ThreeDoLadder::on_step() {
 
         case Rung::MountSave: {
 
-            auto m = mount_save_rung_();
+            auto m = mount_save_rung_(host);
             if (!m)
                 return std::unexpected(m.error());
             if (!*m)
@@ -116,21 +116,21 @@ Ex<bool> ThreeDoLadder::on_step() {
 
         case Rung::DiscInfo:
 
-            if (!order_disc_payload())
+            if (!order_disc_payload(host))
                 return false;
             rung_ = Rung::SaveLoad;
             return false;
 
         case Rung::SaveLoad:
 
-            if (!save_loaded_())
+            if (!save_loaded_(host))
                 return false;
             rung_ = Rung::ResetRelease;
             return false;
 
         case Rung::ResetRelease:
 
-            if (!release_reset_())
+            if (!release_reset_(host))
                 return false;
             rung_ = Rung::Done;
             return true;

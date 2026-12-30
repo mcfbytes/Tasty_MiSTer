@@ -211,7 +211,7 @@ void CoreOptionCells::publish_option_table(infra::OptRef<cores::Core> core) noex
             if (file != nullptr) {
                 for (const cores::FileSlot& fs : p.slots) {
                     if (fs.index == file->slot) {
-                        (void)row.ext.assign(fs.extensions);
+                        (void)row.ext.assign(v.extensions.empty() ? fs.extensions : v.extensions);
                         break;
                     }
                 }

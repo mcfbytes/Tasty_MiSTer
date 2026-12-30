@@ -8,12 +8,13 @@ class ItemTable;
 namespace mister::ui {
 
 struct BuildEnv;
+struct PageCall;
 
 class IHdRewalk {
 public:
     virtual ~IHdRewalk() = default;
 
-    virtual void rewalk(const proto::ItemTable& table, const BuildEnv& env) = 0;
+    virtual void rewalk(const proto::ItemTable& table, const BuildEnv& env, PageCall& at) = 0;
 
 protected:
     IHdRewalk() = default;

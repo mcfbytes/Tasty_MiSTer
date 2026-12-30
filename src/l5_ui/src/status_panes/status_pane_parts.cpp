@@ -7,6 +7,7 @@
 
 #include "ui/connect_text.h"
 #include "ui/hd_plan_inputs.h"
+#include "ui/page_call.h"
 #include "ui/page_context.h"
 #include "ui/status_port.h"
 
@@ -22,55 +23,54 @@ constexpr std::string_view kHideHelp = "Select hides this value again.";
 }
 
 StatusPaneParts::StatusPaneParts(const HdPlanInputs& in, Brief brief)
-    : ctx_(in.ctx),
-      brief_(brief),
-      wait_(in.ctx.clock) {
+    : brief_(brief),
+      wait_(in.at.ctx.clock) {
     TASTY_SEAT_BODY(StatusPaneParts);
 }
 
-infra::OptRef<const app::HostVitals> StatusPaneParts::vitals() const {
+infra::OptRef<const app::HostVitals> StatusPaneParts::vitals(const PageView& at) const {
     TASTY_SEAT_BODY(StatusPaneParts);
-    if (!ctx_.status_port)
+    if (!at.ctx.status_port)
         return {};
-    const std::optional<app::HostVitals>& held = ctx_.status_port->vitals();
+    const std::optional<app::HostVitals>& held = at.ctx.status_port->vitals();
     if (!held)
         return {};
     return infra::OptRef<const app::HostVitals>{*held};
 }
 
-bool StatusPaneParts::port_wired() const {
+bool StatusPaneParts::port_wired(const PageView& at) const {
     TASTY_SEAT_BODY(StatusPaneParts);
-    return ctx_.status_port.has_value();
+    return at.ctx.status_port.has_value();
 }
 
-std::string StatusPaneParts::unanswered(bool may_arrive) const {
+std::string StatusPaneParts::unanswered(bool may_arrive, const PageView& at) const {
     TASTY_SEAT_BODY(StatusPaneParts);
-    return std::string{wait_.word(may_arrive)};
+    return std::string{wait_.word(may_arrive, at.ctx.clock)};
 }
 
-Row StatusPaneParts::describe(const Line& line, RowIndex at) const {
+Row StatusPaneParts::describe(const Line& line, RowIndex index, const PageView& at) const {
     std::string value = line.value;
     if (line.private_kind)
-        value = privacy_mask_of(ctx_).shown(*line.private_kind, value, revealed_.contains(at));
+        value = privacy_mask_of(at.ctx).shown(*line.private_kind, value, revealed_.contains(index));
     Row row = connect_row(line.kind, line.label, value);
     row.value_icon = line.value_icon;
     return row;
 }
 
-void StatusPaneParts::toggle_reveal(const Line& line, RowIndex at) {
-    if (!Revealed::addresses(at))
+void StatusPaneParts::toggle_reveal(const Line& line, RowIndex row, PageCall& at) {
+    if (!Revealed::addresses(row))
         return;
-    if (!line.private_kind || !privacy_mask_of(ctx_).masks(*line.private_kind))
+    if (!line.private_kind || !privacy_mask_of(at.ctx).masks(*line.private_kind))
         return;
-    revealed_ = revealed_.contains(at) ? revealed_.without(at) : revealed_.with(at);
+    revealed_ = revealed_.contains(row) ? revealed_.without(row) : revealed_.with(row);
 }
 
-Footnote StatusPaneParts::footnote(const Line& line, RowIndex at) const {
+Footnote StatusPaneParts::footnote(const Line& line, RowIndex row, const PageView& at) const {
     Footnote note{};
-    if (!Revealed::addresses(at))
+    if (!Revealed::addresses(row))
         return note;
-    if (line.private_kind && privacy_mask_of(ctx_).masks(*line.private_kind))
-        (void)note.help.assign(revealed_.contains(at) ? kHideHelp : kRevealHelp);
+    if (line.private_kind && privacy_mask_of(at.ctx).masks(*line.private_kind))
+        (void)note.help.assign(revealed_.contains(row) ? kHideHelp : kRevealHelp);
     return note;
 }
 

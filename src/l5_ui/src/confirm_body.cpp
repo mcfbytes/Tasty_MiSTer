@@ -3,21 +3,12 @@
 
 namespace mister::ui {
 
-void ConfirmBody::clear() noexcept {
-    TASTY_SEAT_BODY(ConfirmBody);
-    text_.clear();
-    lines_ = {};
-    used_ = {};
-}
-
 bool ConfirmBody::open_line(std::string_view text) noexcept {
     TASTY_SEAT_BODY(ConfirmBody);
     if (used_ >= kMaxLines)
         return false;
-    const std::string_view kept = text.substr(0, Line::kCapacity);
-    const std::string_view start = text_.view().substr(text_.size());
-    (void)text_.append(kept);
-    lines_[row_after(used_)] = std::string_view{start.data(), kept.size()};
+    (void)text_.append(text.substr(0, Line::kCapacity));
+    ends_[row_after(used_)] = infra::ByteCount{text_.size()};
     used_ += kOneRow;
     return true;
 }
@@ -26,19 +17,23 @@ bool ConfirmBody::extend(Piece piece) noexcept {
     TASTY_SEAT_BODY(ConfirmBody);
     if (used_.empty())
         return false;
-    std::string_view& open = lines_[row_after(used_ - kOneRow)];
-    const std::string_view gap = open.empty() ? std::string_view{} : piece.join;
-    if (open.size() + gap.size() + piece.text.size() > Line::kCapacity)
+    const RowIndex open = row_after(used_ - kOneRow);
+    const std::size_t held = line(open).size();
+    const std::string_view gap = held == 0 ? std::string_view{} : piece.join;
+    if (held + gap.size() + piece.text.size() > Line::kCapacity)
         return false;
     (void)text_.append(gap);
     (void)text_.append(piece.text);
-    open = std::string_view{open.data(), open.size() + gap.size() + piece.text.size()};
+    ends_[open] = infra::ByteCount{text_.size()};
     return true;
 }
 
-std::span<const std::string_view> ConfirmBody::lines() const noexcept {
+std::string_view ConfirmBody::line(RowIndex at) const noexcept {
     TASTY_SEAT_BODY(ConfirmBody);
-    return lines_.prefix(used_);
+    if (at >= row_after(used_))
+        return {};
+    const std::string_view upto = text_.view().substr(0, ends_[at].size());
+    return at == RowIndex{} ? upto : upto.substr(ends_[at - kOneRow].size());
 }
 
 }

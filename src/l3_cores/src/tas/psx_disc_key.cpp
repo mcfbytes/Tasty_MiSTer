@@ -21,6 +21,7 @@
 #include "proto/types.h"
 #include "svc/disc/chd_meta_row.h"
 #include "svc/disc/chd_source.h"
+#include "svc/disc/chd_unit.h"
 #include "svc/disc/chd_track.h"
 #include "svc/msf.h"
 #include "svc/types.h"

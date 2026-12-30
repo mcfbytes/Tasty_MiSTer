@@ -11,8 +11,8 @@
 #include <variant>
 
 #include "cores/core_folders.h"
+#include "cores/disc_restart.h"
 #include "cores/ladder_carry.h"
-#include "cores/ladder_host.h"
 #include "infra/seat.h"
 #include "os/clock.h"
 #include "proto/reset_edge.h"
@@ -32,6 +32,7 @@ struct LadderContext {
     struct MountArm {
         proto::IoIndex slot{};
         std::string_view image{};
+        DiscRestart restart = DiscRestart::ByFolder;
     };
 
     struct CoreStartArm {
@@ -65,7 +66,6 @@ struct LadderContext {
     );
 
     const svc::Vfs& vfs;
-    ILadderHost& host;
     const os::IClock& clock;
     std::string_view last_dir{};
     bool noreset = false;

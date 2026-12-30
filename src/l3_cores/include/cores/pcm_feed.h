@@ -23,7 +23,7 @@ public:
 
     [[nodiscard]] virtual PcmFeedState state() const noexcept = 0;
 
-    [[nodiscard]] virtual bool can_serve() const noexcept = 0;
+    [[nodiscard]] virtual bool can_serve() noexcept = 0;
 
     [[nodiscard]] virtual bool ready_for_source() noexcept = 0;
 

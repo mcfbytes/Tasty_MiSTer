@@ -30,16 +30,16 @@ public:
 
     PageId id() const override;
     PageFacts facts() const override;
-    MenuMask mask() const override;
-    void on_enter(PageContext& ctx) override;
+    MenuMask mask(const PageView& at) const override;
+    void on_enter(PageCall& at) override;
 
-    Transition on_tick(PageContext& ctx) override;
+    Transition on_tick(PageCall& at) override;
 
-    Transition handle(const UiEvent& ev) override;
-    bool take_user_hold(UserHold hold) override;
-    bool walk(PageWalk&) const override;
-    void render(OsdRenderer& out) const override;
-    bool describe(app::hd::PageDescription& out) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    bool take_user_hold(UserHold hold, PageCall& at) override;
+    bool walk(PageWalk&, const PageView& at) const override;
+    void render(OsdRenderer& out, const PageView& at) const override;
+    bool describe(app::hd::PageDescription& out, const PageView& at) const override;
 
     app::StatusDemand status_demand() const override;
 

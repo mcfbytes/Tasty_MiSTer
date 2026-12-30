@@ -46,6 +46,8 @@
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/disc_store.h"
 #include "svc/disc/prefetch_main.h"
+#include "svc/disc/prefetch_park.h"
+#include "svc/disc/prefetch_wires.h"
 #include "svc/disc/unbound_disc.h"
 #include "svc/file_slot_backend.h"
 #include "svc/io_main.h"
@@ -111,6 +113,7 @@ public:
         cores::RemountCell& remount;
         cores::MountReadsCell& mount_reads;
         svc::MountRefusalCell& mount_refusals;
+        svc::SaveStageKeeper& save_keeper;
         const svc::IoPassCell& io_pass;
     };
 
@@ -130,11 +133,12 @@ public:
         const MainCx& cx
     ) noexcept;
 
-    [[nodiscard]] std::optional<svc::IoMain> make_io_main(const MainCx& cx) noexcept;
+    [[nodiscard]] std::optional<svc::IoMain> make_io_main(
+        const MainCx& cx,
+        const IoRiders& riders
+    ) noexcept;
 
-    void ride_io(svc::IoMain& io, const IoRiders& riders, OpenVerdict& verdict) noexcept;
-
-    [[nodiscard]] const svc::disc::ChdPrefetch& prefetch() const noexcept {
+    [[nodiscard]] const svc::disc::PrefetchWires& prefetch() const noexcept {
         return wires_.prefetch_;
     }
 
@@ -151,14 +155,6 @@ private:
         OpenVerdict& verdict
     );
 
-    template <class Lane>
-    [[nodiscard]] bool rides_io_(
-        svc::IoMain& io,
-        Lane& lane,
-        const char* what,
-        OpenVerdict& verdict
-    ) noexcept;
-
     DiscWires& wires_;
     std::optional<xthread::SeatParkFds<SeatTag::Prefetch>> prefetch_fds_;
     std::optional<xthread::SeatParkFds<SeatTag::Io>> io_fds_;
@@ -166,6 +162,9 @@ private:
     svc::SaveSlotBackends save_backends_;
 
     app::SaveUploadRelay save_relay_;
+    svc::disc::ChdPrefetch chd_prefetch_;
+
+    svc::disc::PrefetchParkAsker prefetch_park_;
     svc::disc::DiscStore disc_store_;
 
     svc::disc::DiscReadService discs_;

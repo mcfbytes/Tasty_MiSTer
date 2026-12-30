@@ -36,7 +36,7 @@ inline constexpr infra::ByteCount kSectorStream = kSyncRun
     + Group::coded(infra::ByteCount{kHeaderBlockBytes + kDataBlockBytes});
 
 inline constexpr infra::ByteCount kEmptyTrack{4096};
-inline constexpr infra::ByteCount kEmptyReply1571{12502};
+inline constexpr infra::ByteCount kEmptyReply1571{256};
 
 enum Extent : std::size_t {
 

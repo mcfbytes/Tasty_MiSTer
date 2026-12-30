@@ -16,14 +16,18 @@ void LwSectorEndpoint::write_lba_(Port& port, hal::SectorBlock::Reg reg, proto::
 }
 
 LwSectorEndpoint::LwSectorEndpoint(const Wiring& w) noexcept
-    : Base(w.grant, w.lease),
+    : Base(w.grant, w.lease, w.route),
       w_(w),
-      source_({.geometry = w.geometry, .discs = w.discs}),
-      blocks_(w.saves) {}
+      source_({.geometry = w.geometry}) {}
 
-void LwSectorEndpoint::serve() noexcept {
+void LwSectorEndpoint::serve(
+    svc::disc::DiscReadService& discs,
+    infra::OptRef<const svc::ISaveFilesOnIo> saves
+) noexcept {
     TASTY_SEAT_BODY(LwSectorEndpoint);
-    Base::serve();
+    saves_lent_ = saves.has_value();
+    if (Base::take_pass_())
+        serve_with_(discs, saves);
 }
 
 bool LwSectorEndpoint::idle() const noexcept {
@@ -48,10 +52,6 @@ void LwSectorEndpoint::on_resume() noexcept {
 
 bool LwSectorEndpoint::accepts_hook_(const SectorGrant& g) const noexcept {
     return g.block.lent();
-}
-
-void LwSectorEndpoint::publish_hook_(const SectorRoute& r) noexcept {
-    w_.route.publish(r);
 }
 
 void LwSectorEndpoint::prepare_hook_(const SectorGrant& g) noexcept {
@@ -99,7 +99,7 @@ void LwSectorEndpoint::bind_cards_(const SectorGrant& g) noexcept {
     for (std::size_t i = 0; i < cards_.size(); ++i) {
         const SectorCard& in = g.body.cards[i];
         cards_[i] = Card{};
-        if (!w_.saves || in.frame_words == 0 || !in.image)
+        if (!saves_lent_ || in.frame_words == 0 || !in.image)
             continue;
         auto image = w_.image_backing.empty()
             ? hal::FpgaMemory::map(*in.image, os::MmioRegion::Access::ReadOnly)
@@ -174,11 +174,14 @@ std::optional<LwSectorEndpoint::Request> LwSectorEndpoint::read_request_() noexc
     return std::nullopt;
 }
 
-void LwSectorEndpoint::serve_bound_() noexcept {
+void LwSectorEndpoint::serve_with_(
+    svc::disc::DiscReadService& discs,
+    infra::OptRef<const svc::ISaveFilesOnIo> saves
+) noexcept {
     (void)source_.mount_changed();
     const bool rang = line_.rang();
     if (!rang && !recheck_) {
-        read_ahead_one_();
+        read_ahead_one_(discs);
         return;
     }
     recheck_ = false;
@@ -194,15 +197,17 @@ void LwSectorEndpoint::serve_bound_() noexcept {
         publish_();
     }
     if (!q) {
-        read_ahead_one_();
+        read_ahead_one_(discs);
         return;
     }
     if (q->card) {
-        serve_card_(*q->card, q->slot, q->dir, q->lba, t0);
+
+        if (saves)
+            serve_card_(*saves, *q->card, q->slot, q->dir, q->lba, t0);
         return;
     }
     const proto::Lba lba = q->lba;
-    const std::span<const std::byte> frame = source_.frame_for(lba);
+    const std::span<const std::byte> frame = source_.frame_for(discs, lba);
     if (!lease_())
         return;
     if (store_frame_(q->slot, lba, frame))
@@ -220,8 +225,8 @@ void LwSectorEndpoint::peek_more_() noexcept {
         recheck_ = true;
 }
 
-void LwSectorEndpoint::read_ahead_one_() noexcept {
-    if (!source_.read_ahead_one())
+void LwSectorEndpoint::read_ahead_one_(svc::disc::DiscReadService& discs) noexcept {
+    if (!source_.read_ahead_one(discs))
         return;
     tally_.read_ahead.add();
     publish_();
@@ -288,6 +293,7 @@ bool LwSectorEndpoint::store_frame_(
 }
 
 void LwSectorEndpoint::serve_card_(
+    const svc::ISaveFilesOnIo& saves,
     const Card& c,
     hal::SectorBlock::Slot slot,
     BlockDir dir,
@@ -295,7 +301,7 @@ void LwSectorEndpoint::serve_card_(
     os::RawMonotonicClock::time_point t0
 ) noexcept {
     if (dir == BlockDir::Read) {
-        fill_card_(c, lba);
+        fill_card_(saves, c, lba);
         if (!lease_())
             return;
         const bool whole = store_frame_(
@@ -325,7 +331,7 @@ void LwSectorEndpoint::serve_card_(
         publish_();
         return;
     }
-    persist_card_(c, lba);
+    persist_card_(saves, c, lba);
 }
 
 void LwSectorEndpoint::note_card_latency_(os::RawMonotonicClock::time_point t0) noexcept {
@@ -337,9 +343,13 @@ void LwSectorEndpoint::note_card_latency_(os::RawMonotonicClock::time_point t0) 
     publish_();
 }
 
-void LwSectorEndpoint::fill_card_(const Card& c, proto::Lba lba) noexcept {
+void LwSectorEndpoint::fill_card_(
+    const svc::ISaveFilesOnIo& saves,
+    const Card& c,
+    proto::Lba lba
+) noexcept {
     const std::span<std::byte> out = c.bytes.block_of(std::span<std::byte>{card_buf_});
-    if (blocks_.read_block(c.save_slot(), c.bytes, lba, out) == SaveSlotBlocks::Read::Blank)
+    if (blocks_.read_block(saves, c.save_slot(), c.bytes, lba, out) == SaveSlotBlocks::Read::Blank)
         tally_.card_blanks.add();
 }
 
@@ -370,12 +380,16 @@ bool LwSectorEndpoint::store_wack_(const Card& c, proto::Lba lba) noexcept {
     return false;
 }
 
-void LwSectorEndpoint::persist_card_(const Card& c, proto::Lba lba) noexcept {
+void LwSectorEndpoint::persist_card_(
+    const svc::ISaveFilesOnIo& saves,
+    const Card& c,
+    proto::Lba lba
+) noexcept {
     const std::span<const std::byte> block = c.bytes.block_of(
         std::span<const std::byte>{card_buf_}
     );
 
-    switch (blocks_.write_block(c.save_slot(), c.bytes, lba, block)) {
+    switch (blocks_.write_block(saves, c.save_slot(), c.bytes, lba, block)) {
         case SaveSlotBlocks::Write::Wrote:
             break;
         case SaveSlotBlocks::Write::Created:

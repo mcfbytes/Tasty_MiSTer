@@ -16,19 +16,23 @@ public:
     struct Pending {
         A2065CommandCount entries{};
         bool overran = false;
+        bool restarted = false;
     };
 
-    explicit A2065CommandRing(const A2065Window& window) noexcept : window_(window) {}
+    explicit A2065CommandRing(A2065Window window) noexcept : window_(window) {}
 
     void resync() noexcept { read_ = window_.write_index(); }
 
     [[nodiscard]] Pending pending() noexcept {
         const A2065CommandSeq written = window_.write_index();
+        const bool restarted = written.behind(read_);
+        if (restarted)
+            read_ = A2065CommandSeq{};
         const A2065CommandCount behind = written - read_;
         if (behind <= kDrainMax)
-            return Pending{.entries = behind};
+            return Pending{.entries = behind, .restarted = restarted};
         read_ = written - kDrainMax;
-        return Pending{.entries = kDrainMax, .overran = true};
+        return Pending{.entries = kDrainMax, .overran = true, .restarted = restarted};
     }
 
     [[nodiscard]] A2065Command take() noexcept {
@@ -42,7 +46,7 @@ public:
 private:
     static constexpr A2065CommandCount kOne{1};
 
-    const A2065Window& window_;
+    A2065Window window_;
     A2065CommandSeq read_{};
 };
 

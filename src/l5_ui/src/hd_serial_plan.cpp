@@ -7,6 +7,7 @@
 #include <span>
 
 #include "app/hd/row_marks.h"
+#include "app/mt32_usb_desk.h"
 #include "app/recents/ui_write_lane.h"
 #include "app/uart_mode_facts.h"
 #include "infra/message_sum.h"
@@ -24,6 +25,7 @@ using app::UartMode;
 using Row = app::hd::PageDescription::Row;
 using RowKind = app::hd::PageDescription::RowKind;
 using Mark = app::hd::RowMarks::Mark;
+using Mt32Item = Mt32UsbRows::Item;
 
 constexpr std::array kModeRing{
     UartMode::None,
@@ -108,26 +110,41 @@ T ring_next(const std::array<T, N>& ring, T value, CycleDir dir) noexcept {
 
 }
 
-HdSerialPlan::HdSerialPlan(const HdPlanInputs& in) : ctx_(in.ctx) {
+HdSerialPlan::HdSerialPlan(const HdPlanInputs& in) {
     TASTY_SEAT_BODY(HdSerialPlan);
-    constexpr auto kFields = std::to_array<Field>(
-        {Field::Connection,
-         Field::Link,
-         Field::MidiLink,
-         Field::Synth,
-         Field::UartSpeed,
-         Field::MidiSpeed,
-         Field::LinkSpeed,
-         Field::Save}
+    static constexpr auto kFields = std::to_array<HdSerialState::Field>(
+        {HdSerialState::Field::Connection,
+         HdSerialState::Field::Link,
+         HdSerialState::Field::MidiLink,
+         HdSerialState::Field::Synth,
+         HdSerialState::Field::Mt32Control,
+         HdSerialState::Field::Mt32Synth,
+         HdSerialState::Field::Mt32Rom,
+         HdSerialState::Field::Mt32Font,
+         HdSerialState::Field::Mt32Stereo,
+         HdSerialState::Field::Mt32Reboot,
+         HdSerialState::Field::UartSpeed,
+         HdSerialState::Field::MidiSpeed,
+         HdSerialState::Field::LinkSpeed,
+         HdSerialState::Field::Save}
     );
-    static_assert(kFields.size() == infra::ordinal(Field::Count), "every field has its row");
-    rows_.reserve(kFields.size());
-    for (const Field f : kFields)
-        rows_.emplace_back(*this, f);
-    refs_.reserve(kFields.size());
-    for (FieldRow& r : rows_)
-        refs_.emplace_back(r);
-    adopt_();
+    static_assert(
+        kFields.size() == infra::ordinal(HdSerialState::Field::Count),
+        "every field has its row"
+    );
+
+    static_assert(
+        [] {
+            for (std::size_t i = 0; i < kFields.size(); ++i)
+                if (infra::ordinal(kFields[i]) != i)
+                    return false;
+            return true;
+        }(),
+        "the rows are the fields in order"
+    );
+    for (const HdSerialState::Field f : kFields)
+        list_.add(std::make_unique<HdSerialState::FieldRow>(f));
+    state_.adopt_(in.at);
 }
 
 PageId HdSerialPlan::id() const {
@@ -140,32 +157,32 @@ std::string_view HdSerialPlan::title() const {
     return "Serial & MIDI";
 }
 
-std::span<const std::reference_wrapper<IRow>> HdSerialPlan::rows() const {
-    TASTY_SEAT_BODY(HdSerialPlan);
-    return refs_;
-}
-
 infra::Tally HdSerialPlan::refusals() const noexcept {
     TASTY_SEAT_BODY(HdSerialPlan);
-    return refusals_;
+    return state_.refusals_;
 }
 
-Footnote HdSerialPlan::footnote(const IRow&) const {
+Footnote HdSerialPlan::row_footnote(RowIndex i, const PageView&) const {
     TASTY_SEAT_BODY(HdSerialPlan);
+    const bool acts_now = RowCount{infra::ordinal(HdSerialState::Field::Count)}.contains(i)
+        && HdSerialState::mt32_item_(i.enumerator<HdSerialState::Field>()).has_value();
     Footnote note{};
-    (void)note.help.assign("Changes take effect when the core next loads.");
-    if (save_state_ == SaveState::Refused)
+    (void)note.help.assign(
+        acts_now ? "Applies now. Save keeps it for this core."
+                 : "Changes take effect when the core next loads."
+    );
+    if (state_.save_state_ == HdSerialState::SaveState::Refused)
         (void)note.banner.assign("Not saved: the card write was refused.");
     return note;
 }
 
-Transition HdSerialPlan::on_tick() {
+Transition HdSerialPlan::on_tick(PageCall& at) {
     TASTY_SEAT_BODY(HdSerialPlan);
-    adopt_();
+    state_.adopt_(at);
     return Transition{};
 }
 
-SpeedList::Pick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept {
+SpeedList::Pick HdSerialState::pick_of_(const Edit& e, Field f) noexcept {
     switch (f) {
         case Field::UartSpeed:
             return e.uart;
@@ -177,6 +194,12 @@ SpeedList::Pick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept {
         case Field::Link:
         case Field::MidiLink:
         case Field::Synth:
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             return SpeedPick{};
@@ -184,7 +207,7 @@ SpeedList::Pick HdSerialPlan::pick_of_(const Edit& e, Field f) noexcept {
     return SpeedPick{};
 }
 
-SpeedList::Pick& HdSerialPlan::pick_(Field f) noexcept {
+SpeedList::Pick& HdSerialState::pick_(Field f) noexcept {
     switch (f) {
         case Field::MidiSpeed:
             return edit_.midi;
@@ -195,6 +218,12 @@ SpeedList::Pick& HdSerialPlan::pick_(Field f) noexcept {
         case Field::Link:
         case Field::MidiLink:
         case Field::Synth:
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             return edit_.uart;
@@ -202,7 +231,7 @@ SpeedList::Pick& HdSerialPlan::pick_(Field f) noexcept {
     return edit_.uart;
 }
 
-HdSerialPlan::Edit HdSerialPlan::edit_of_(const app::UartView& view) noexcept {
+HdSerialState::Edit HdSerialState::edit_of_(const app::UartView& view) noexcept {
     Edit e{};
     const app::UartPersist stored = view.binding.persist();
     const app::UartBinding::Picks& picks = view.binding.picks();
@@ -215,8 +244,8 @@ HdSerialPlan::Edit HdSerialPlan::edit_of_(const app::UartView& view) noexcept {
     return e;
 }
 
-void HdSerialPlan::adopt_() {
-    const std::optional<app::UartView>& live = ctx_.core.uart();
+void HdSerialState::adopt_(PageCall& at) {
+    const std::optional<app::UartView>& live = at.ctx.core.uart();
     if (!live)
         return;
     if (seen_
@@ -230,7 +259,7 @@ void HdSerialPlan::adopt_() {
     save_state_ = SaveState::Idle;
 }
 
-SpeedList HdSerialPlan::speeds_(Field f) const noexcept {
+SpeedList HdSerialState::speeds_(Field f) const noexcept {
     if (!seen_)
         return {};
     switch (f) {
@@ -244,6 +273,12 @@ SpeedList HdSerialPlan::speeds_(Field f) const noexcept {
         case Field::Link:
         case Field::MidiLink:
         case Field::Synth:
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             return {};
@@ -251,9 +286,12 @@ SpeedList HdSerialPlan::speeds_(Field f) const noexcept {
     return {};
 }
 
-bool HdSerialPlan::shown_(Field f) const noexcept {
+bool HdSerialState::shown_(Field f, const PageView& at) const noexcept {
     if (!capable_())
         return false;
+
+    if (const std::optional<Mt32Item> item = mt32_item_(f))
+        return at.ctx.mt32 && at.ctx.mt32->usb_midi() && Mt32UsbRows{at.ctx.mt32}.offered(*item);
     const UartMode m = edit_.pair.mode;
     const bool midi = m == UartMode::Midi;
     switch (f) {
@@ -274,13 +312,19 @@ bool HdSerialPlan::shown_(Field f) const noexcept {
             return midi && !speeds_(f).empty();
         case Field::LinkSpeed:
             return app::uart_mode_facts(m).space == app::BaudSpace::Mlink;
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Count:
             return false;
     }
     return false;
 }
 
-bool HdSerialPlan::mode_allowed_(UartMode m) const noexcept {
+bool HdSerialState::mode_allowed_(UartMode m) const noexcept {
     switch (m) {
         case UartMode::None:
         case UartMode::Ppp:
@@ -295,7 +339,7 @@ bool HdSerialPlan::mode_allowed_(UartMode m) const noexcept {
     return false;
 }
 
-bool HdSerialPlan::differs_(Field f) const noexcept {
+bool HdSerialState::differs_(Field f) const noexcept {
     switch (f) {
         case Field::Connection:
             return edit_.pair.mode != bound_.pair.mode;
@@ -308,6 +352,12 @@ bool HdSerialPlan::differs_(Field f) const noexcept {
         case Field::MidiSpeed:
         case Field::LinkSpeed:
             return pick_of_(edit_, f) != pick_of_(bound_, f);
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             return false;
@@ -315,9 +365,80 @@ bool HdSerialPlan::differs_(Field f) const noexcept {
     return false;
 }
 
-Row HdSerialPlan::describe_(Field f) const {
+std::optional<Mt32Item> HdSerialState::mt32_item_(Field f) noexcept {
+    switch (f) {
+        case Field::Mt32Control:
+            return Mt32Item::Enable;
+        case Field::Mt32Synth:
+            return Mt32Item::Synth;
+        case Field::Mt32Rom:
+            return Mt32Item::Rom;
+        case Field::Mt32Font:
+            return Mt32Item::Soundfont;
+        case Field::Mt32Stereo:
+            return Mt32Item::Stereo;
+        case Field::Mt32Reboot:
+            return Mt32Item::Reboot;
+        case Field::Connection:
+        case Field::Link:
+        case Field::MidiLink:
+        case Field::Synth:
+        case Field::UartSpeed:
+        case Field::MidiSpeed:
+        case Field::LinkSpeed:
+        case Field::Save:
+        case Field::Count:
+            return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+Row HdSerialState::mt32_describe_(Mt32Item item, const PageView& at) const {
+    Row r{};
+    if (!at.ctx.mt32)
+        return r;
+    const app::Mt32UsbDesk& desk = *at.ctx.mt32;
+    r.kind = RowKind::Value;
+    r.steps = true;
+    switch (item) {
+        case Mt32Item::Enable:
+            r.steps = false;
+            (void)r.label.assign("mt32-pi USB control");
+            (void)r.value.assign(desk.enabled() ? "On" : "Off");
+            break;
+        case Mt32Item::Synth:
+            (void)r.label.assign("mt32-pi synth");
+            (void)r.value.assign(mt32_synth_name(desk.synth()));
+            break;
+        case Mt32Item::Rom:
+            (void)r.label.assign("Munt ROM");
+            (void)r.value.assign(mt32_rom_name(desk.rom()));
+            break;
+        case Mt32Item::Soundfont:
+            (void)r.label.assign("SoundFont");
+            (void)r.value.assign(desk.soundfont().text().c_str());
+            break;
+        case Mt32Item::Stereo:
+            (void)r.label.assign("Reversed stereo");
+            (void)r.value.assign(desk.reversed_stereo() ? "On" : "Off");
+            break;
+        case Mt32Item::Reboot:
+            r.kind = RowKind::Action;
+            r.steps = false;
+            (void)r.label.assign("Reboot mt32-pi");
+            break;
+        case Mt32Item::Back:
+        case Mt32Item::kCount:
+            break;
+    }
+    return r;
+}
+
+Row HdSerialState::describe_(Field f, const PageView& at) const {
     if (f == Field::Save)
-        return save_row_();
+        return save_row_(at);
+    if (const std::optional<Mt32Item> item = mt32_item_(f))
+        return mt32_describe_(*item, at);
     Row r{};
     r.kind = RowKind::Value;
     r.steps = true;
@@ -355,6 +476,12 @@ Row HdSerialPlan::describe_(Field f) const {
             (void)r.label.assign("Link speed");
             (void)r.value.assign(speeds_(f).at(edit_.link).text().view());
             break;
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             break;
@@ -362,15 +489,15 @@ Row HdSerialPlan::describe_(Field f) const {
     return r;
 }
 
-Row HdSerialPlan::save_row_() const {
+Row HdSerialState::save_row_(const PageView& at) const {
     Row r{};
     r.kind = RowKind::Action;
     (void)r.label.assign("Save");
     bool refused = save_state_ == SaveState::Refused;
-    if (save_state_ == SaveState::Armed && ctx_.writes) {
-        if (ctx_.writes->in_flight() > 0) {
+    if (save_state_ == SaveState::Armed && at.ctx.writes) {
+        if (at.ctx.writes->in_flight() > 0) {
             (void)r.value.assign("Saving...");
-        } else if (ctx_.writes->failures() != armed_failures_) {
+        } else if (at.ctx.writes->failures() != armed_failures_) {
             refused = true;
         } else {
             (void)r.value.assign("Saved");
@@ -385,10 +512,17 @@ Row HdSerialPlan::save_row_() const {
     return r;
 }
 
-void HdSerialPlan::step_(Field f, CycleDir dir) {
+void HdSerialState::step_(Field f, CycleDir dir, PageCall& at) {
     if (!capable_())
         return;
     save_state_ = SaveState::Idle;
+    if (const std::optional<Mt32Item> item = mt32_item_(f)) {
+        Mt32UsbRows{at.ctx.mt32}.act(
+            *item,
+            dir == CycleDir::Back ? app::Mt32Step::Back : app::Mt32Step::Next
+        );
+        return;
+    }
     switch (f) {
         case Field::Connection: {
             UartMode mode = edit_.pair.mode;
@@ -431,19 +565,25 @@ void HdSerialPlan::step_(Field f, CycleDir dir) {
                 pick_(f) = list.step(pick_(f), dir);
             break;
         }
+        case Field::Mt32Control:
+        case Field::Mt32Synth:
+        case Field::Mt32Rom:
+        case Field::Mt32Font:
+        case Field::Mt32Stereo:
+        case Field::Mt32Reboot:
         case Field::Save:
         case Field::Count:
             break;
     }
 }
 
-Transition HdSerialPlan::save_() {
+Transition HdSerialState::save_(PageCall& at) {
     save_state_ = SaveState::Refused;
-    if (!capable_() || !ctx_.writes) {
+    if (!capable_() || !at.ctx.writes) {
         refusals_.add();
         return Transition{};
     }
-    app::recents::UiWriteLane& lane = *ctx_.writes;
+    app::recents::UiWriteLane& lane = *at.ctx.writes;
     const app::UartBinding::SpeedsFile speeds{
         speeds_(Field::UartSpeed).at(edit_.uart),
         speeds_(Field::MidiSpeed).at(edit_.midi),
@@ -453,41 +593,44 @@ Transition HdSerialPlan::save_() {
         refusals_.add();
         return Transition{};
     }
+
+    if (at.ctx.mt32 && !at.ctx.mt32->save())
+        return Transition{};
     saved_ = edit_;
     armed_failures_ = lane.failures();
     save_state_ = SaveState::Armed;
     return Transition{};
 }
 
-bool HdSerialPlan::FieldRow::shown() const {
+bool HdSerialState::FieldRow::shown(const HdSerialState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(FieldRow);
-    return plan_.shown_(field_);
+    return s.shown_(field_, cx.at);
 }
 
-std::optional<RowKey> HdSerialPlan::FieldRow::key() const {
+std::optional<RowKey> HdSerialState::FieldRow::key() const {
     TASTY_SEAT_BODY(FieldRow);
     if (field_ == Field::Save)
         return RowKey::save();
     return std::nullopt;
 }
 
-Row HdSerialPlan::FieldRow::describe(const RowCx&) const {
+Row HdSerialState::FieldRow::describe(const HdSerialState& s, const RowView& cx) const {
     TASTY_SEAT_BODY(FieldRow);
-    return plan_.describe_(field_);
+    return s.describe_(field_, cx.at);
 }
 
-Transition HdSerialPlan::FieldRow::select(const RowCx&) {
+Transition HdSerialState::FieldRow::select(HdSerialState& s, const RowCx& cx) {
     TASTY_SEAT_BODY(FieldRow);
     if (field_ == Field::Save)
-        return plan_.save_();
-    plan_.step_(field_, CycleDir::Next);
+        return s.save_(cx.at);
+    s.step_(field_, CycleDir::Next, cx.at);
     return Transition{};
 }
 
-Transition HdSerialPlan::FieldRow::step(CycleDir dir, const RowCx&) {
+Transition HdSerialState::FieldRow::step(HdSerialState& s, CycleDir dir, const RowCx& cx) {
     TASTY_SEAT_BODY(FieldRow);
     if (field_ != Field::Save)
-        plan_.step_(field_, dir);
+        s.step_(field_, dir, cx.at);
     return Transition{};
 }
 

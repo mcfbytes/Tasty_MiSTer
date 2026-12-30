@@ -21,13 +21,14 @@
 #include "infra/seat.h"
 #include "os/types.h"
 #include "os/uio_line_space.h"
+#include "svc/mount_refusal.h"
 
 namespace mister::svc {
+class SaveStageKeeper;
 class Vfs;
 }
 
 namespace mister::svc::disc {
-class ChdPrefetch;
 class DiscReadService;
 }
 
@@ -43,10 +44,6 @@ namespace mister::cores {
 class IMailboxPort;
 }
 
-namespace mister::hal {
-class DiskLamp;
-}
-
 namespace mister::app {
 
 namespace pcm {
@@ -59,17 +56,18 @@ struct CoreTerms {
     proto::IImageSink& bulk;
 
     svc::disc::DiscReadService& discs;
-    svc::disc::ChdPrefetch& prefetch;
     cores::IMailboxPort& mailbox;
     pcm::PcmRingFeeder& feeder;
     infra::OptRef<const svc::Vfs> vfs{};
     cores::DiskPorts disk{};
 
-    infra::OptRef<hal::DiskLamp> lamp{};
     infra::OptRef<xthread::WakeFlag> disk_activity{};
 
     infra::OptRef<cores::RemountCell> remount{};
     infra::OptRef<cores::MountReadsCell> mount_reads{};
+    infra::OptRef<svc::MountRefusalCell> mount_refusals{};
+
+    infra::OptRef<svc::SaveStageKeeper> save_keeper{};
     infra::OptRef<const cores::SaveCopyCell> save_copy{};
     hal::FpgaAperture aperture{};
     hal::ApertureNodeDecl aperture_node{};

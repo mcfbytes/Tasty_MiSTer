@@ -98,6 +98,7 @@ struct LinkOp {
         SessionUpHeld,
         ResetCheats,
         SetBoardLeds,
+        ReadOsdMask,
         kCount,
     };
     static constexpr std::size_t kStore = 12;
@@ -107,12 +108,15 @@ struct LinkOp {
     enum class SlotBind : std::uint8_t { Mount = 0, Unmount = 1, MountCd = 2, Announce = 3 };
     enum class DecoderTable : std::uint8_t { Census = 0, PreSession = 1 };
 
+    enum class TeardownPicture : std::uint8_t { Leave = 0, Blank = 1 };
+
     [[nodiscard]] static constexpr std::uint32_t detail(SlotBind kind) noexcept {
         return static_cast<std::uint32_t>(kind);
     }
 
     struct HoldReset {
         static constexpr Kind kKind = Kind::HoldReset;
+        TeardownPicture picture = TeardownPicture::Leave;
     };
 
     struct ReleaseReset {
@@ -530,6 +534,10 @@ struct LinkOp {
         hal::LinkWord word{};
     };
 
+    struct ReadOsdMask {
+        static constexpr Kind kKind = Kind::ReadOsdMask;
+    };
+
     using Alternatives = std::tuple<
         HoldReset,
         ReleaseReset,
@@ -588,7 +596,8 @@ struct LinkOp {
         JoySpinner,
         SessionUpHeld,
         ResetCheats,
-        SetBoardLeds>;
+        SetBoardLeds,
+        ReadOsdMask>;
     Kind kind = Kind::HoldReset;
     std::uint8_t pad_[3]{};
     alignas(std::uint32_t) std::array<std::byte, kStore> store{};
@@ -596,7 +605,7 @@ struct LinkOp {
 
 static_assert(infra::MessageSum<LinkOp> && infra::alternatives_are_total<LinkOp>());
 static_assert(sizeof(LinkOp) == 16 && alignof(LinkOp) == alignof(std::uint32_t));
-static_assert(infra::ordinal(LinkOp::Kind::kCount) == 58);
+static_assert(infra::ordinal(LinkOp::Kind::kCount) == 59);
 
 [[nodiscard]] constexpr bool sets_region(const LinkOp::StagePayload& a) noexcept {
     return a.region != RegionCode::kNone;

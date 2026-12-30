@@ -37,8 +37,6 @@ class GunCalPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        infra::OptRef<app::recents::UiWriteLane> writes{};
         std::string core;
         MenuMask opener{};
     };
@@ -48,15 +46,15 @@ public:
     enum class Edge : std::uint8_t { Top, Bottom, Left, Right, kCount };
 
     explicit GunCalPage(Spec spec);
-    ~GunCalPage() override;
     GunCalPage(const GunCalPage&) = delete;
     GunCalPage& operator=(const GunCalPage&) = delete;
 
     PageId id() const override;
-    void on_enter(PageContext& ctx) override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
     infra::Tally refusals() const noexcept override;
 
@@ -65,11 +63,11 @@ public:
 private:
     using Edges = std::array<svc::input::AbsValue, infra::ordinal(Edge::kCount)>;
 
-    [[nodiscard]] bool take_(const app::input::CaptureFrame& frame);
+    [[nodiscard]] bool take_(const app::input::CaptureFrame& frame, PageCall& at);
     void press_();
-    [[nodiscard]] bool save_(svc::KeyHash gun);
+    [[nodiscard]] bool save_(svc::KeyHash gun, PageCall& at);
     void start_over_() noexcept;
-    void release_guns_() noexcept;
+    void release_guns_(PageCall& at) noexcept;
 
     [[nodiscard]] svc::input::AbsValue shown_(Edge edge) const noexcept;
     [[nodiscard]] std::string field_(Edge edge) const;

@@ -37,9 +37,9 @@ std::uint8_t bit_reverse(std::uint8_t c) {
 
 }
 
-Ex<AssetWait> PceCdLadder::load_pce_bios(const BootAsset& row) {
+Ex<AssetWait> PceCdLadder::load_pce_bios(ILadderHost& host, const BootAsset& row) {
     if (pieces_)
-        return finish_pce_bios_();
+        return finish_pce_bios_(host);
     if (load_path_.empty()) {
         auto p = resolve_row(row);
         if (!p)
@@ -129,11 +129,11 @@ Ex<AssetWait> PceCdLadder::load_pce_bios(const BootAsset& row) {
         return std::unexpected(p.error());
     pieces_.emplace(std::move(*p));
     pce_region_ = region;
-    return finish_pce_bios_();
+    return finish_pce_bios_(host);
 }
 
-Ex<AssetWait> PceCdLadder::finish_pce_bios_() {
-    auto w = step_pieces_();
+Ex<AssetWait> PceCdLadder::finish_pce_bios_(ILadderHost& host) {
+    auto w = step_pieces_(host);
     if (!w || *w != AssetWait::Ready)
         return w;
     report_.region = pce_region_;
@@ -141,18 +141,18 @@ Ex<AssetWait> PceCdLadder::finish_pce_bios_() {
     return AssetWait::Ready;
 }
 
-Ex<bool> PceCdLadder::on_step() {
+Ex<bool> PceCdLadder::on_step(ILadderHost& host) {
     TASTY_SEAT_BODY(PceCdLadder);
     switch (rung_) {
         case Rung::MountDisc: {
 
             if (image_path().empty()) {
-                if (mount_bounded(std::string_view{}) == MountState::Pending)
+                if (mount_bounded(host, std::string_view{}) == MountState::Pending)
                     return false;
                 rung_ = Rung::Eject;
                 return false;
             }
-            const MountState ms = mount_bounded(image_path());
+            const MountState ms = mount_bounded(host, image_path());
             if (ms == MountState::Pending)
                 return false;
             if (ms == MountState::Failed) {
@@ -177,7 +177,7 @@ Ex<bool> PceCdLadder::on_step() {
 
         case Rung::Bios: {
 
-            auto ready = prepare_save_once_();
+            auto ready = prepare_save_once_(host);
             if (!ready)
                 return std::unexpected(ready.error());
             if (!*ready)
@@ -185,7 +185,7 @@ Ex<bool> PceCdLadder::on_step() {
 
             while (const auto at = row_.current_in(BootGroup::First)) {
                 const BootAsset& row = *at;
-                auto hit = load_pce_bios(row);
+                auto hit = load_pce_bios(host, row);
                 if (!hit)
                     return std::unexpected(hit.error());
                 if (*hit == AssetWait::Pending)
@@ -193,7 +193,7 @@ Ex<bool> PceCdLadder::on_step() {
                 row_.advance();
                 if (*hit == AssetWait::Ready) {
 
-                    if (!order_mount_save(save_name(), false))
+                    if (!order_mount_save(host, save_name(), false))
                         return false;
                     report_.save_mounted = true;
                     report_.bios_found = true;
@@ -214,7 +214,7 @@ Ex<bool> PceCdLadder::on_step() {
 
         case Rung::NotifyMount:
 
-            if (!order_notify_mount(true))
+            if (!order_notify_mount(host, true))
                 return false;
             rung_ = Rung::Done;
             return true;
@@ -222,18 +222,18 @@ Ex<bool> PceCdLadder::on_step() {
         case Rung::Eject:
 
             if (half_ == Half::Fresh) {
-                if (!order_notify_mount(false))
+                if (!order_notify_mount(host, false))
                     return false;
                 half_ = Half::FirstOrdered;
             }
-            if (!hold_reset_())
+            if (!hold_reset_(host))
                 return false;
             half_ = Half::Fresh;
             rung_ = Rung::PulseRelease;
             return false;
 
         case Rung::PulseRelease:
-            if (!pulse_reset_(std::chrono::microseconds{profile_.staging.reset_pulse_us}))
+            if (!pulse_reset_(host, std::chrono::microseconds{profile_.staging.reset_pulse_us}))
                 return false;
             rung_ = Rung::Done;
             return true;

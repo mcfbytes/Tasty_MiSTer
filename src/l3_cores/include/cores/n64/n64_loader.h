@@ -10,6 +10,7 @@
 
 #include "cores/core_folders.h"
 #include "cores/core_window.h"
+#include "cores/held_saves.h"
 #include "cores/loader.h"
 #include "cores/loader_memo.h"
 #include "cores/nvram_store.h"
@@ -66,12 +67,15 @@ public:
     ) override;
     [[nodiscard]] Ex<bool> conclude(const TransferRow& row, ICoreWindow& window) override;
     [[nodiscard]] Ex<void> finish(infra::OptRef<ICoreWindow> window) override;
+    void landed() noexcept override;
     [[nodiscard]] std::span<const std::uint8_t> facts() const noexcept override;
 
     [[nodiscard]] std::string_view facts_save() const noexcept override {
         TASTY_SEAT_BODY(N64Loader);
         return facts_save_.view();
     }
+
+    [[nodiscard]] GameMark game_mark() const noexcept override;
 
     [[nodiscard]] infra::OptRef<const n64dd::SystemArea> disk_area() const noexcept {
         if (!disk_)
@@ -129,6 +133,7 @@ private:
     std::unique_ptr<n64::DiskPass> disk_{};
 
     std::optional<n64::PassKind> current_{};
+    std::optional<HeldSaves> landing_{};
     SavePath facts_save_{};
 };
 

@@ -27,7 +27,7 @@ class UiWriteLane;
 namespace mister::app {
 
 class PreludeComposer;
-class VideoWire;
+class VideoStager;
 
 class PicturePlaceDesk {
     TASTY_SEAT_RESIDENT(Ui);
@@ -37,8 +37,8 @@ public:
 
     struct Wiring {
         const svc::Vfs& vfs;
-        VideoWire& wire;
-        PreludeComposer& composer;
+
+        const svc::video::PlaceReportCell& reports;
         infra::OptRef<recents::UiWriteLane> writes{};
     };
 
@@ -77,7 +77,7 @@ public:
 
     void on_geometry_edge() noexcept;
 
-    void service();
+    void service(VideoStager& wire, const PreludeComposer& composer);
 
     void abandon();
 
@@ -92,7 +92,7 @@ private:
         const svc::video::PlaceReport& next
     ) const noexcept;
     void save_(const svc::video::PlaceReport& report);
-    void place_();
+    void place_(VideoStager& wire, const PreludeComposer& composer);
     void read_table_();
     [[nodiscard]] std::vector<std::byte> read_config_() const;
 

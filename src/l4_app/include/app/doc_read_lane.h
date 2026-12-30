@@ -81,8 +81,6 @@ public:
 
     [[nodiscard]] infra::Tally refusals() const noexcept { return ui_.refusals; }
 
-    static constexpr svc::LaneClass kLaneClass = svc::LaneClass::Bulk;
-
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;
 

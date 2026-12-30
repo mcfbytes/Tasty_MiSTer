@@ -153,13 +153,17 @@ add_library(mister_svc_disc STATIC
   src/disc/disc_engine.cpp
   src/disc/disc_geometry.cpp
   src/disc/disc_read_service.cpp
+  src/disc/disc_name.cpp
   src/disc/disc_store.cpp
   src/disc/file_table_backing.cpp
   src/disc/prefetch_main.cpp
+  src/disc/prefetch_wires.cpp
+  src/disc/prefetch_worker.cpp
   src/disc/rw_interleaver.cpp
   src/disc/sector_descrambler.cpp
   src/disc/subcode_interleaver.cpp
   src/disc/subcode_sidecar.cpp
+  src/disc/symbol_interleaver.cpp
   src/disc/toc_frame.cpp
 )
 
@@ -234,7 +238,6 @@ target_sources(mister_svc PRIVATE src/vfs_zip.cpp)
 
 tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/save_files_on_io.h
-  svc/vfs_image_opener.h
   svc/archive.h
   svc/asset_name.h
   svc/afilter_parser.h
@@ -317,7 +320,6 @@ tasty_add_header_checks(tasty_l2_header_checks LIB mister_svc HEADERS
   svc/nic_host_port.h
   svc/nic_main.h
   svc/nic_mapped_window.h
-  svc/nic_status.h
   svc/nic_window_owner.h
   svc/nic_window_row.h
   svc/nic_window_source.h
@@ -404,6 +406,7 @@ tasty_add_header_checks(tasty_svc_types_header_checks LIB mister_svc_types HEADE
   svc/nic_mac.h
   svc/nic_personality.h
   svc/nic_poll.h
+  svc/nic_status.h
   svc/nic_port.h
   svc/nic_slot_word.h
   svc/nic_window.h
@@ -500,6 +503,8 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/stick_cal.h
   svc/input/touchpad_gun.h
   svc/input/stick_index.h
+  svc/input/stick_place.h
+  svc/input/stick_routing.h
   svc/input/evdev_wheel_motor.h
   svc/input/force_channel.h
   svc/input/joycon_half.h
@@ -520,7 +525,6 @@ tasty_add_header_checks(tasty_svc_input_header_checks LIB mister_svc_input HEADE
   svc/input/wheel_setup.h
   svc/input/held_keys.h
   svc/input/unique_map_name.h
-  svc/input/fnv1a_32.h
   svc/input/device_role.h
   svc/input/engine_types.h
   svc/input/gun.h
@@ -548,6 +552,7 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/disc_identity.h
   svc/disc/chd_backing.h
   svc/disc/chd_geometry.h
+  svc/disc/chd_unit.h
   svc/disc/chd_meta_row.h
   svc/disc/chd_prefetch.h
   svc/disc/chd_source.h
@@ -566,6 +571,7 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/disc_read_service.h
   svc/disc/disc_read_slot.h
   svc/disc/disc_reader.h
+  svc/disc/disc_name.h
   svc/disc/disc_store.h
   svc/disc/disc_take.h
   svc/disc/file_chain_cue_program.h
@@ -574,6 +580,10 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/index_pair_cue_program.h
   svc/disc/index_triple_cue_program.h
   svc/disc/prefetch_main.h
+  svc/disc/prefetch_park.h
+  svc/disc/prefetch_wires.h
+  svc/disc/chd_media.h
+  svc/disc/prefetch_worker.h
   svc/disc/q_channel.h
   svc/disc/q_control.h
   svc/disc/rw_interleaver.h
@@ -582,6 +592,7 @@ tasty_add_header_checks(tasty_svc_disc_header_checks LIB mister_svc_disc HEADERS
   svc/disc/sector_program.h
   svc/disc/sentinel_cue_program.h
   svc/disc/subcode_sidecar.h
+  svc/disc/symbol_interleaver.h
   svc/disc/toc.h
   svc/disc/toc_frame.h
   svc/disc/toc_point.h

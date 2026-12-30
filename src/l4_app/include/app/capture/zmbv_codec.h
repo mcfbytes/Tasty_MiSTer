@@ -6,15 +6,14 @@
 #include <optional>
 #include <span>
 
-#include <zlib.h>
-
-#include "app/capture/frame_arena.h"
+#include "app/capture/deflate_stream.h"
 #include "app/capture/frame_codec.h"
 #include "app/picture_size.h"
 #include "app/capture/rec_options.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "os/anon_mapping.h"
 #include "os/clock.h"
 
 namespace mister::app::capture {
@@ -51,13 +50,11 @@ public:
     static constexpr std::int64_t kMeSearchFloorNs = 500'000;
 
     static constexpr std::size_t kSmallCands = 16;
-    static constexpr int kLevel = 1;
     static_assert(kMeWidenPct > 0 && kMeWidenPct < kMeNarrowPct && kMeNarrowPct < 100);
     static_assert(kMeWidenRun > 1);
     static_assert(kMeSearchFloorNs > 0);
 
     ZmbvCodec() noexcept = default;
-    ~ZmbvCodec() override;
     ZmbvCodec(const ZmbvCodec&) = delete;
     ZmbvCodec& operator=(const ZmbvCodec&) = delete;
 
@@ -72,8 +69,6 @@ public:
         TASTY_SEAT_BODY(ZmbvCodec);
         return max_payload_;
     }
-
-    [[nodiscard]] std::size_t mapped_bytes() const noexcept { return arena_.bytes(); }
 
     [[nodiscard]] Encoded encode(
         RgbRows rgb,
@@ -110,35 +105,22 @@ private:
         [[nodiscard]] constexpr bool operator==(const MeRung&) const noexcept = default;
     };
 
-    void release_() noexcept;
     [[nodiscard]] Ex<void> begin_(PictureSize size) noexcept override;
     void arm_(const FrameBudget& budget) noexcept;
 
-    [[nodiscard]] std::span<const std::byte> deflate_sync_(
-        std::span<const std::byte> in,
-        std::span<std::byte> dst
-    ) noexcept;
-    [[nodiscard]] std::span<const std::byte> emit_key_(
-        std::span<const std::byte> bgr0,
-        std::span<std::byte> out
-    ) noexcept;
-    [[nodiscard]] std::span<const std::byte> emit_inter_(
-        std::span<const std::byte> plain,
-        std::span<std::byte> out
-    ) noexcept;
-    [[nodiscard]] std::span<const std::byte> build_inter_() noexcept;
+    [[nodiscard]] std::size_t build_inter_() noexcept;
     void to_bgr0_(RgbRows rgb) noexcept;
     void note_post_(std::int64_t post) noexcept;
     void note_(std::int64_t spent, bool cut) noexcept;
 
-    FrameArena arena_{};
-    z_stream z_{};
-    std::span<std::byte> prev_{};
-    std::span<std::byte> cur_{};
-    std::span<std::byte> plain_{};
-    std::span<std::byte> pkt_{};
-    std::span<std::byte> dup_plain_{};
-    std::span<std::byte> hist_{};
+    DeflateStream deflate_{};
+
+    os::AnonMapping prev_{};
+    os::AnonMapping cur_{};
+    os::AnonMapping plain_{};
+    os::AnonMapping pkt_{};
+    os::AnonMapping dup_plain_{};
+    os::AnonMapping hist_{};
     infra::OptRef<const os::IClock> clock_{};
     std::int64_t threshold_ns_ = 0;
     std::int64_t search_budget_ns_ = 0;
@@ -153,7 +135,6 @@ private:
     std::optional<MeRung> rung_ = MeRung{};
     int widen_run_ = 0;
     RecMotion motion_ = RecMotion::Auto;
-    bool z_ready_ = false;
     bool post_set_ = false;
     bool cut_frame_ = false;
 };

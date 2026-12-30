@@ -28,7 +28,7 @@ bool FirstBootNotice::pending_in(const PageContext& ctx) noexcept {
     return ctx.first_boot && ctx.writes && ctx.first_boot->pending(*ctx.writes);
 }
 
-void FirstBootNotice::dismiss_in(const PageContext& ctx) noexcept {
+void FirstBootNotice::dismiss_in(PageContext& ctx) noexcept {
     if (!ctx.first_boot || !ctx.writes)
         return;
     ctx.first_boot->dismiss(*ctx.writes);

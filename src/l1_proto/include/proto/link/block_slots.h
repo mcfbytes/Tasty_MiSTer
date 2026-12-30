@@ -14,6 +14,7 @@
 #include "infra/seat.h"
 #include "infra/tally.h"
 #include "infra/prelude.h"
+#include "infra/xthread/wake_flag.h"
 #include "os/clock.h"
 #include "hal/spi_transport.h"
 #include "proto/block_backing.h"
@@ -31,10 +32,6 @@
 #include "proto/track_shape.h"
 #include "proto/types.h"
 
-namespace mister::hal {
-class DiskLamp;
-}
-
 namespace mister::proto::link {
 
 class BlockSlots {
@@ -42,12 +39,11 @@ class BlockSlots {
 
 public:
     struct Wiring {
-        infra::OptRef<IImageSource> source{};
         infra::OptRef<const os::IClock> clock{};
 
         infra::OptRef<IStorageChannel> channel{};
 
-        infra::OptRef<hal::DiskLamp> lamp{};
+        infra::OptRef<xthread::WakeFlag> activity{};
     };
 
     explicit BlockSlots(Wiring w) noexcept;
@@ -99,13 +95,13 @@ public:
         SlotIndex slot,
         FileSize size_bytes,
         PathId path_id,
-        IBlockRoles& roles
+        SlotAttributes attr
     );
     [[nodiscard]] Ex<void> unmount(hal::ISpiTransport& link, SlotIndex slot);
 
     [[nodiscard]] Ex<void> announce_bare(hal::ISpiTransport& link, SlotIndex slot);
 
-    [[nodiscard]] Ex<void> install_disc(SlotIndex slot, FileSize size_bytes, IBlockRoles& roles);
+    [[nodiscard]] Ex<void> install_disc(SlotIndex slot, FileSize size_bytes, SlotAttributes attr);
 
     void change_disc(SlotIndex slot) noexcept;
 
@@ -133,8 +129,8 @@ public:
 
     unsigned install_completions(IBlockRoles& roles) noexcept;
 
-    [[nodiscard]] Ex<void> submit_attach(SlotIndex slot, IBlockRoles& roles) noexcept;
-    [[nodiscard]] Ex<void> submit_detach(SlotIndex slot, IBlockRoles& roles) noexcept;
+    [[nodiscard]] Ex<void> submit_attach(SlotIndex slot, MountClass mount, ImageTag tag) noexcept;
+    [[nodiscard]] Ex<void> submit_detach(SlotIndex slot, ImageTag tag) noexcept;
     [[nodiscard]] bool slot_busy(SlotIndex slot) const noexcept;
 
     const Slot& slot(SlotIndex i) const;
@@ -197,17 +193,18 @@ private:
 
     [[nodiscard]] Gate gate_(SlotIndex slot, os::RawMonotonicClock::time_point now) noexcept;
 
-    void expire_(SlotRecord::Credit& c) noexcept;
+    enum class Hand : std::uint8_t { Data, Ctl };
+
+    void expire_(SlotIndex slot, Hand hand) noexcept;
 
     void drop_(SlotIndex slot) noexcept;
 
     void end_window_(SlotIndex slot) noexcept;
 
-    [[nodiscard]] std::span<const std::uint8_t> substitute_(
-        SlotIndex slot,
-        Lba lba,
-        const BlockBacking& backing
-    );
+    enum class BlankPage : std::uint8_t { None, Zeros, Ones, Rendered };
+
+    [[nodiscard]] BlankPage substitute_(SlotIndex slot, Lba lba, const BlockBacking& backing);
+    [[nodiscard]] std::span<const std::uint8_t> blank_bytes_(BlankPage page) const noexcept;
 
     [[nodiscard]] std::optional<StorageSeq> submit_(const StorageRequest& r) noexcept;
 
@@ -262,7 +259,7 @@ private:
         const BlockBacking& backing
     );
 
-    [[nodiscard]] Ex<std::span<std::uint8_t>> drain_write_(
+    [[nodiscard]] Ex<void> drain_write_(
         hal::ISpiTransport& link,
         SlotIndex slot,
         infra::ByteCount payload,
@@ -295,15 +292,12 @@ private:
 
     [[nodiscard]] Ex<Pass> answer_read_substitute_(const ReadPass& p, bool rearmed);
 
-    [[nodiscard]] Ex<void> emit_read_data_phase_(
+    [[nodiscard]] static Ex<void> emit_read_data_phase_(
         hal::ISpiTransport& link,
         SlotIndex slot,
-        std::span<const std::uint8_t> serve,
-        std::size_t offset,
+        std::span<const std::uint8_t> bytes,
         FileSize nbytes,
-        SectorAck ack,
-        BlockCount blks,
-        bool count_blocks
+        SectorAck ack
     );
 
     [[nodiscard]] bool submit_fetch(
@@ -339,10 +333,9 @@ private:
 
     void note_read_(const SdRequest& req, BlockSize block_size) noexcept;
     [[nodiscard]] Ex<void> submit_lifecycle_(SlotIndex slot, const StorageRequest& r) noexcept;
-    [[nodiscard]] StorageRequest::Head request_head_(
-        SlotIndex slot,
-        const BlockBacking& backing
-    ) const noexcept;
+    [[nodiscard]] StorageRequest::Head request_head_(SlotIndex slot, ImageTag tag) const noexcept;
+
+    [[nodiscard]] static ImageTag tag_of_(SlotIndex slot, const BlockBacking& backing) noexcept;
     [[nodiscard]] std::optional<SlotIndex> slot_of_(const StorageCompletion::Head& h) noexcept;
     [[nodiscard]] os::RawMonotonicClock::time_point now_at_() const noexcept;
     void invalidate_all() noexcept;
@@ -351,12 +344,6 @@ private:
         if (!slot.below<kBlockSlots>())
             return {};
         return roles.resolve(slot_server_of(server_, slot));
-    }
-
-    [[nodiscard]] infra::OptRef<IImageSource> source_of_(const BlockBacking& b) const noexcept {
-        if (const auto src = b.source())
-            return src;
-        return source_;
     }
 
     infra::IndexedArray<SlotRecord, kBlockSlots, SlotIndex> records_{};
@@ -368,17 +355,13 @@ private:
     infra::OptRef<IStorageChannel> chan_;
     infra::OptRef<const os::IClock> clock_;
     StorageSeq next_seq_{1};
-    infra::OptRef<IImageSource> source_;
 
     enum : std::size_t { kBlankPageAlign = 64 };
 
     alignas(kBlankPageAlign) std::array<std::uint8_t, kBlockStagingBytes> blank_page_{};
-
-    SpiBlockPoll block_poll_{SpiBlockPoll::Wiring{
-        .slot0_file_bytes = infra::OptRef<const FileSize>{records_[SlotIndex{0}].slot.file_bytes}
-    }};
+    SpiBlockPoll block_poll_{};
     Diagnostics diag_{};
-    infra::OptRef<hal::DiskLamp> lamp_{};
+    infra::OptRef<xthread::WakeFlag> activity_{};
 };
 
 }

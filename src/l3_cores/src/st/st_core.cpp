@@ -94,7 +94,7 @@ Ex<void> StCore::do_adopt(proto::link::Wire&, const CoreAdopt&) {
     return {};
 }
 
-infra::OptRef<IDiskPort> StCore::acsi_port_() const noexcept {
+infra::OptRef<IDiskPort> StCore::acsi_port_() noexcept {
     return host().disk[proto::DiskProtocol::Acsi];
 }
 
@@ -173,14 +173,13 @@ Ex<void> StCore::insert_disk_(
 }
 
 Ex<void> StCore::eject_hdd_(proto::link::Wire& wire, AcsiTarget target) {
-    const infra::OptRef<IDiskPort> disk = acsi_port_();
-    if (disk)
+    if (const auto disk = acsi_port_())
         disk->abandon_command_on(target.unit());
     (void)cfg_.acsi_img[target].assign({});
     store_sysctrl_(cfg_.system_ctrl.without(st_ctrl::acsi_enable_bit(target)));
     acsi_[target] = AcsiBind{};
     auto pushed = push_control_(wire);
-    if (disk)
+    if (const auto disk = acsi_port_())
         disk->order_bind(target.unit(), {});
     return pushed;
 }
@@ -197,16 +196,14 @@ MountState StCore::mount_slot(
     const auto target = disk_slot->acsi_target();
     if (!target)
         return MountState::Failed;
-    const infra::OptRef<IDiskPort> port = acsi_port_();
-    if (!port)
+    if (!acsi_port_())
         return MountState::Failed;
-    IDiskPort& disk = *port;
     if (!acsi_[*target].out || cfg_.acsi_img[*target].view() != path) {
         (void)cfg_.acsi_img[*target].assign(path);
         acsi_[*target] = AcsiBind{.bound = false, .out = true};
-        disk.order_bind(target->unit(), path);
+        acsi_port_()->order_bind(target->unit(), path);
     }
-    const MountState answer = disk.bind_answer(target->unit());
+    const MountState answer = acsi_port_()->bind_answer(target->unit());
     if (answer == MountState::Pending)
         return MountState::Pending;
     acsi_[*target].out = false;

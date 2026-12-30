@@ -37,18 +37,18 @@ public:
 
 private:
     [[nodiscard]] static Layout layout_();
-    [[nodiscard]] infra::OptRef<const svc::connect::NetView> net_(
-        const StatusPaneParts& parts
-    ) const;
+    [[nodiscard]] infra::OptRef<const svc::connect::NetView> net_(const PageView& at) const;
     [[nodiscard]] bool do_shown(
         const StatusPaneParts& parts,
         NetItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
     [[nodiscard]] Line do_line(
         const StatusPaneParts& parts,
         NetItem item,
-        PaneUnit unit
+        PaneUnit unit,
+        const PageView& at
     ) const override;
 };
 

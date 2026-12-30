@@ -12,6 +12,7 @@
 
 #include "infra/mint_guard.h"
 #include "infra/seat.h"
+#include "infra/wrapping.h"
 
 namespace mister::infra::xthread {
 
@@ -133,14 +134,14 @@ public:
     bool push(const T& v) noexcept {
         const Index head = static_cast<Index>(head_.load(std::memory_order_relaxed));
         const Index tail = static_cast<Index>(tail_.load(std::memory_order_acquire));
-        if (static_cast<Index>(head - tail) >= N)
+        if (infra::wrapping_sub(head, tail) >= N)
             return false;
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
         slots_[head & (N - 1)] = v;
 #pragma GCC diagnostic pop
-        const std::uint32_t next = static_cast<Index>(head + 1);
+        const std::uint32_t next = infra::wrapping_add(head, Index{1});
         head_.store(next, std::memory_order_release);
         return true;
     }
@@ -151,12 +152,12 @@ public:
         if (head == tail)
             return std::nullopt;
         T v = slots_[tail & (N - 1)];
-        const std::uint32_t next = static_cast<Index>(tail + 1);
+        const std::uint32_t next = infra::wrapping_add(tail, Index{1});
         tail_.store(next, std::memory_order_release);
         return v;
     }
 
-    std::size_t size() const noexcept { return static_cast<Index>(pushed() - popped()); }
+    std::size_t size() const noexcept { return infra::wrapping_sub(pushed(), popped()); }
 
     Index pushed() const noexcept {
         return static_cast<Index>(head_.load(std::memory_order_acquire));

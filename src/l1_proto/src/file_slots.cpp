@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "infra/ascii.h"
+#include "infra/wrapping.h"
 #include "proto/item_rule.h"
 
 #include "addon_latch.h"
@@ -59,7 +60,7 @@ FileSlots FileSlots::of(const ItemTable& ast) {
             fs.ioctl_index = fs.digit ? fs.digit->io_index() : fs.default_index();
             if (fs.carries_load_addr())
                 fs.load_addr = parse_load_addr(ast.subfield(it, kLoadAddrSubfield));
-            const Item* addon = detail::bound_addon(items, &it);
+            const Item* addon = detail::bound_addon(items.first(n), it);
             fs.addon = std::string{detail::addon_list(ast, addon)};
             fs.addon_after = detail::addon_after(ast, addon);
             slots.rows_.push_back(std::move(fs));
@@ -88,7 +89,7 @@ hal::FabricAddr parse_load_addr(std::string_view field) noexcept {
         return hal::FabricAddr{std::numeric_limits<std::uint32_t>::max()};
     if (end == first)
         return hal::FabricAddr{};
-    return hal::FabricAddr{negate ? 0u - u : u};
+    return hal::FabricAddr{negate ? infra::wrapping_neg(u) : u};
 }
 
 FileSlotHit FileSlots::find(FileRowKind kind, FileSlotDigit digit) const noexcept {

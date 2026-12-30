@@ -27,16 +27,16 @@ class MiscPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    explicit MiscPage(const app::IniCell& ini) noexcept : ini_(ini) {}
+    MiscPage() = default;
 
     PageId id() const override {
         TASTY_SEAT_BODY(MiscPage);
         return PageId::Misc;
     }
 
-    void on_enter(PageContext& ctx) override;
+    void on_enter(PageCall& at) override;
 
-    Transition on_tick(PageContext& ctx) override;
+    Transition on_tick(PageCall& at) override;
 
     ConnectDemand connect_demand() const override {
         TASTY_SEAT_BODY(MiscPage);
@@ -48,15 +48,15 @@ public:
         return app::StatusDemand::vitals_and_battery();
     }
 
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
     PageFacts facts() const override;
-    MenuMask mask() const override;
+    MenuMask mask(const PageView& at) const override;
 
-    void set_selection(RowIndex i) override;
+    void set_selection(RowIndex i, PageCall& at) override;
     RowIndex selection() const override;
 
-    [[nodiscard]] std::string row_text(proto::OsdRow row) const;
+    [[nodiscard]] std::string row_text(proto::OsdRow row, const PageView& at) const;
 
 private:
     struct Shown {
@@ -71,11 +71,9 @@ private:
     [[nodiscard]] bool shows_(MiscItem item) const;
     [[nodiscard]] Shown shown_items_() const;
     [[nodiscard]] MiscItem selected_() const;
-    [[nodiscard]] app::hd::PageDescription::Row hd_row_(MiscItem item) const;
+    [[nodiscard]] app::hd::PageDescription::Row hd_row_(MiscItem item, const PageView& at) const;
 
     [[nodiscard]] infra::OptRef<IRow> volume_row_(MiscItem item);
-
-    const app::IniCell& ini_;
     MiscItem sel_ = MiscItem::Exit;
     SysInfoBox box_{};
     std::optional<CoreVolumeRow> core_volume_{};

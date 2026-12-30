@@ -33,9 +33,6 @@ class RuleEditPage final : public Page {
 
 public:
     struct Spec {
-        infra::OptRef<ControllerPort> port{};
-        app::MapSources maps{};
-        infra::OptRef<const svc::ConfigSnapshot> rates{};
         svc::KeyHash device{};
         svc::AdvancedSlot slot{};
         std::string core;
@@ -45,14 +42,15 @@ public:
     enum class Field : std::uint8_t { Chord, Buttons, Keys, Rate, Delete, Done, kCount };
     enum class Screen : std::uint8_t { Fields, Buttons, CaptureChord, CaptureKeys };
 
-    explicit RuleEditPage(Spec spec);
+    RuleEditPage(Spec spec, PageCall& at);
     RuleEditPage(const RuleEditPage&) = delete;
     RuleEditPage& operator=(const RuleEditPage&) = delete;
 
     PageId id() const override;
-    bool walk(PageWalk& out) const override;
-    Transition handle(const UiEvent& ev) override;
-    Transition on_tick(PageContext& ctx) override;
+    void on_exit(PageCall& at) noexcept override;
+    bool walk(PageWalk& out, const PageView& at) const override;
+    Transition handle(const UiEvent& ev, PageCall& at) override;
+    Transition on_tick(PageCall& at) override;
     PageFacts facts() const override;
 
     RowIndex selection() const override;
@@ -64,7 +62,7 @@ public:
 
 private:
     struct Face;
-    [[nodiscard]] Face fields_face_() const;
+    [[nodiscard]] Face fields_face_(const PageView& at) const;
     [[nodiscard]] Face buttons_face_() const;
     [[nodiscard]] Face capture_face_() const;
 
@@ -72,18 +70,18 @@ private:
         return screen_ == Screen::CaptureChord || screen_ == Screen::CaptureKeys;
     }
 
-    [[nodiscard]] bool keys_only_() const noexcept;
-    void show_(Screen screen, RowIndex cursor);
+    [[nodiscard]] bool keys_only_(const PageView& at) const noexcept;
+    void show_(Screen screen, RowIndex cursor, PageCall& at);
     void follow_cursor_() noexcept;
     [[nodiscard]] svc::input::AdvancedCodes& side_() noexcept;
-    void start_capture_(Screen screen);
-    void end_capture_(const svc::input::AdvancedCodes& codes);
-    void clear_capture_();
+    void start_capture_(Screen screen, PageCall& at);
+    void end_capture_(const svc::input::AdvancedCodes& codes, PageCall& at);
+    void clear_capture_(PageCall& at);
 
-    [[nodiscard]] Transition field_key_(const UiEvent& ev);
-    void button_key_(const UiEvent& ev);
+    [[nodiscard]] Transition field_key_(const UiEvent& ev, PageCall& at);
+    void button_key_(const UiEvent& ev, PageCall& at);
 
-    [[nodiscard]] Transition keep_(const svc::input::AdvancedRule& rule);
+    [[nodiscard]] Transition keep_(const svc::input::AdvancedRule& rule, PageCall& at);
 
     Spec spec_;
     CoreButtonNames buttons_;
@@ -94,7 +92,7 @@ private:
     Screen screen_ = Screen::Fields;
     Navigator nav_{};
     RowIndex first_line_{};
-    ChordRun run_;
+    ChordRun run_{};
     bool clearing_ = false;
     bool redraw_ = false;
     bool captured_ = false;

@@ -5,11 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "os/connect/bt_addr.h"
 #include "svc/input/input_device.h"
 #include "svc/input/input_rules_cell.h"
-#include "svc/input/input_service.h"
 
 namespace mister::app::input {
 
@@ -18,15 +18,6 @@ namespace {
 constexpr std::chrono::seconds kCheckEvery{6};
 
 }
-
-BtIdleWatch::BtIdleWatch(
-    const os::IClock& clock,
-    svc::input::InputService& svc,
-    infra::OptRef<BtIdleCell> cell
-) noexcept
-    : clock_(clock),
-      svc_(svc),
-      cell_(cell) {}
 
 bool BtIdleWatch::live_() const noexcept {
     return cell_ && !after_.never();
@@ -67,7 +58,7 @@ void BtIdleWatch::restart_() noexcept {
     next_check_ = now + kCheckEvery;
 }
 
-void BtIdleWatch::serve() noexcept {
+void BtIdleWatch::serve(std::span<const svc::input::InputDevice> devices) noexcept {
     if (!live_())
         return;
     const os::RawMonotonicClock::time_point now = clock_.now();
@@ -85,7 +76,7 @@ void BtIdleWatch::serve() noexcept {
         a.reset();
     std::size_t asked = 0;
     std::size_t self = 0;
-    for (const svc::input::InputDevice& d : svc_.devices()) {
+    for (const svc::input::InputDevice& d : devices) {
         const std::optional<svc::DeviceSlot> at = svc::DeviceSlot::at(self++);
         if (!at || asked == BtIdleAsk::kMax)
             break;

@@ -12,6 +12,7 @@ namespace mister::ui {
 
 struct UiPassStep {
     enum class Step : std::uint8_t {
+        Notices,
         Buttons,
         MenuKeyHold,
         BootHold,
@@ -20,6 +21,7 @@ struct UiPassStep {
         Controllers,
         HdVerdict,
         Wake,
+        Settings,
         Pump,
         FrontEnd,
         IniName,
@@ -43,6 +45,12 @@ struct UiPassStep {
 };
 
 inline constexpr std::array kUiPassSteps{
+    UiPassStep{
+        UiPassStep::Step::Notices,
+        "the popups T-UI's coworkers raised this pass, T-NIC's refused pick among them, are "
+        "presented first: each is up before the round's buttons and Rescue, and a presented "
+        "one pumps this round"
+    },
     UiPassStep{
         UiPassStep::Step::Buttons,
         "the board buttons on every round, before the predicate: a key they synthesize "
@@ -85,6 +93,11 @@ inline constexpr std::array kUiPassSteps{
         "the wake predicate after every step that can raise work: the facts a pump draws "
         "from are compared first, so a changed one repaints this round, and the info "
         "window's origin and plane are stamped on every round"
+    },
+    UiPassStep{
+        UiPassStep::Step::Settings,
+        "the settings port takes its cells on a pumped round, before the model pumps, and a "
+        "moved INI parse reaches its follower first: the pages draw this round's values"
     },
     UiPassStep{
         UiPassStep::Step::Pump,
@@ -134,6 +147,16 @@ inline constexpr std::array kUiPassSteps{
 };
 
 inline constexpr std::array kUiPassOrder{
+    UiPassStep::Order{
+        UiPassStep::Step::Notices,
+        UiPassStep::Step::Buttons,
+        "a popup raised before the round is up before a button can clear the stack"
+    },
+    UiPassStep::Order{
+        UiPassStep::Step::Notices,
+        UiPassStep::Step::Wake,
+        "a presented popup is work this round"
+    },
     UiPassStep::Order{
         UiPassStep::Step::Buttons,
         UiPassStep::Step::MenuKeyHold,
@@ -194,6 +217,16 @@ inline constexpr std::array kUiPassOrder{
         UiPassStep::Step::Wake,
         UiPassStep::Step::Pump,
         "the pump runs on the predicate's answer and stamps the facts it compared"
+    },
+    UiPassStep::Order{
+        UiPassStep::Step::Wake,
+        UiPassStep::Step::Settings,
+        "an idle round takes no cell and sends no edit"
+    },
+    UiPassStep::Order{
+        UiPassStep::Step::Settings,
+        UiPassStep::Step::Pump,
+        "the model's flush and its pages follow the port's cells of this round"
     },
     UiPassStep::Order{
         UiPassStep::Step::Wake,

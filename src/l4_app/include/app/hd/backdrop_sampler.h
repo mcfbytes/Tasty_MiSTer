@@ -48,6 +48,8 @@ public:
 
     [[nodiscard]] bool probing() const noexcept { return phase_ == Phase::Probe; }
 
+    [[nodiscard]] bool stopped() const noexcept { return phase_ == Phase::Idle; }
+
     [[nodiscard]] bool poll_due(os::RawMonotonicClock::time_point now) const noexcept;
     [[nodiscard]] infra::ParkTimeout park_ms(os::RawMonotonicClock::time_point now) const noexcept;
     Image poll(os::RawMonotonicClock::time_point now, bool copy) noexcept;

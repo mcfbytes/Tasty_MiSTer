@@ -19,10 +19,6 @@
 
 namespace mister::ui {
 
-ClassicOptionsView::ClassicOptionsView(IOptionsSurface& surface) noexcept
-    : surface_(surface),
-      model_(surface.model()) {}
-
 PageId ClassicOptionsView::id() const {
     TASTY_SEAT_BODY(ClassicOptionsView);
     return PageId::CoreOptions;
@@ -33,19 +29,31 @@ BuildEnv ClassicOptionsView::walk_env(const BuildEnv& env) const {
     return env;
 }
 
-void ClassicOptionsView::on_model_rebuilt() {
+void ClassicOptionsView::on_model_rebuilt(IOptionsSurface& desk, PageCall&) {
     TASTY_SEAT_BODY(ClassicOptionsView);
-    track_viewport();
+    track_viewport(desk.model());
 }
 
-proto::FieldValue ClassicOptionsView::status_field(proto::BitField b) const {
-    return surface_.field(b);
+proto::FieldValue ClassicOptionsView::status_field(
+    proto::BitField b,
+    const IOptionsSurface& desk,
+    const PageView& at
+) {
+    return desk.field(b, at);
 }
 
-std::string ClassicOptionsView::compose(const OptionItem& it) const {
-    const std::string held = surface_.held_name(it);
+std::string ClassicOptionsView::compose(
+    const OptionItem& it,
+    const IOptionsSurface& desk,
+    const PageView& at
+) {
+    const std::string held = desk.held_name(it, at);
     return it.compose(
-        OptionItem::Look{.flat = model_.flat(), .value = status_field(it.bits), .held = held}
+        OptionItem::Look{
+            .flat = desk.model().flat(),
+            .value = status_field(it.bits, desk, at),
+            .held = held
+        }
     );
 }
 
@@ -58,18 +66,21 @@ std::optional<Glyph> ClassicOptionsView::leftchar_of(OsdRow row, bool has_ring) 
 }
 
 template <class Visit>
-void ClassicOptionsView::for_each_drawn(Visit&& visit) const {
-    for (const std::unique_ptr<OptionItem>& owned : model_.items()) {
+void ClassicOptionsView::for_each_drawn(const OptionsModel& model, Visit&& visit) {
+    for (const std::unique_ptr<OptionItem>& owned : model.items()) {
         if (owned->drawn_row.has_value())
             visit(*owned);
     }
 }
 
-ClassicOptionsView::DrawnList ClassicOptionsView::compose_drawn() const {
+ClassicOptionsView::DrawnList ClassicOptionsView::compose_drawn(
+    const IOptionsSurface& desk,
+    const PageView& at
+) const {
     DrawnList list{};
-    const bool flat = model_.flat();
-    for_each_drawn([&](const OptionItem& it) {
-        const OptionItem::Look look{.flat = flat, .value = status_field(it.bits)};
+    const bool flat = desk.model().flat();
+    for_each_drawn(desk.model(), [&](const OptionItem& it) {
+        const OptionItem::Look look{.flat = flat, .value = status_field(it.bits, desk, at)};
         const std::optional<app::hd::PageDescription::Row> own = it.describe(look);
 
         if (!own)
@@ -85,27 +96,36 @@ ClassicOptionsView::DrawnList ClassicOptionsView::compose_drawn() const {
     return list;
 }
 
-void ClassicOptionsView::compose_lines(RowSpan<Line> lines) const {
+void ClassicOptionsView::compose_lines(
+    RowSpan<Line> lines,
+    const IOptionsSurface& desk,
+    const PageView& at
+) const {
     const RowCount rows = osd_height();
-    for_each_drawn([&](const OptionItem& it) {
+    for_each_drawn(desk.model(), [&](const OptionItem& it) {
         const RowIndex placed = *it.drawn_row;
         if (placed < first_row_)
             return;
         const RowCount row = placed - first_row_;
         if (row >= rows)
             return;
-        lines[row_after(row)].text = compose(it);
+        lines[row_after(row)].text = compose(it, desk, at);
     });
 }
 
-bool ClassicOptionsView::walk(PageWalk& out) const {
+bool ClassicOptionsView::walk(
+    PageWalk& out,
+    const IOptionsSurface& desk,
+    const PageView& at
+) const {
     TASTY_SEAT_BODY(ClassicOptionsView);
-    (void)out.page.title.assign(surface_.heading());
+    const OptionsModel& model = desk.model();
+    (void)out.page.title.assign(desk.heading());
     out.title_arrow = OsdRenderer::kArrowNone;
 
     const RowCount rows = osd_height();
-    const bool at_root = (model_.page() == proto::kRootSubmenu);
-    const DrawnList drawn = compose_drawn();
+    const bool at_root = (model.page() == proto::kRootSubmenu);
+    const DrawnList drawn = compose_drawn(desk, at);
 
     const RowSpan<const Drawn> drawn_rows{std::span<const Drawn>{drawn.rows}};
     const RowCount total = RowCount::truncating(drawn.rows.size());
@@ -114,22 +134,22 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
 
     std::vector<Line> storage = rows.sized_table<std::vector<Line>>();
     const RowSpan<Line> lines{std::span<Line>{storage}};
-    compose_lines(lines);
+    compose_lines(lines, desk, at);
 
-    for (const RowIndex at : ui::rows(win.start, win.len)) {
-        if (at >= row_after(total))
+    for (const RowIndex row : ui::rows(win.start, win.len)) {
+        if (row >= row_after(total))
             break;
         PageRow r;
-        r.hd = drawn_rows[at].hd;
+        r.hd = drawn_rows[row].hd;
         r.has_hd = true;
-        const OptionItem& window_item = drawn_rows[at].item.value();
+        const OptionItem& window_item = drawn_rows[row].item.value();
         if (window_item.drawn_row.has_value() && *window_item.drawn_row >= first_row_) {
             const RowCount phys = *window_item.drawn_row - first_row_;
             if (phys < rows) {
                 Line& line = lines[row_after(phys)];
                 if (!line.emitted) {
                     line.emitted = true;
-                    const infra::OptRef<const OptionItem> it = row_at(phys);
+                    const infra::OptRef<const OptionItem> it = row_at(model, phys);
                     const bool has_ring = at_root && it && kind_rings_at_root(it->kind);
                     r.classic = classic_row(
                         osd_row_at(phys),
@@ -153,7 +173,7 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
         Line& line = lines[row_after(r)];
         if (line.emitted)
             continue;
-        const infra::OptRef<const OptionItem> it = row_at(r);
+        const infra::OptRef<const OptionItem> it = row_at(model, r);
         const bool has_ring = at_root && it && kind_rings_at_root(it->kind);
         PageRow pr;
         pr.classic = classic_row(
@@ -172,9 +192,12 @@ bool ClassicOptionsView::walk(PageWalk& out) const {
     return true;
 }
 
-infra::OptRef<const OptionItem> ClassicOptionsView::row_at(RowCount row) const {
+infra::OptRef<const OptionItem> ClassicOptionsView::row_at(
+    const OptionsModel& model,
+    RowCount row
+) const {
     const RowIndex drawn = first_row_ + row;
-    for (const std::unique_ptr<OptionItem>& it : model_.items()) {
+    for (const std::unique_ptr<OptionItem>& it : model.items()) {
         if (it->drawn_row.has_value() && *it->drawn_row == drawn) {
             return infra::OptRef<const OptionItem>{*it};
         }
@@ -182,14 +205,14 @@ infra::OptRef<const OptionItem> ClassicOptionsView::row_at(RowCount row) const {
     return {};
 }
 
-void ClassicOptionsView::track_viewport() noexcept {
+void ClassicOptionsView::track_viewport(const OptionsModel& model) noexcept {
     TASTY_SEAT_BODY(ClassicOptionsView);
     const RowCount rows = osd_height();
     if (rows.empty())
         return;
     if (sel_ == RowIndex{})
         first_row_ = RowIndex{};
-    const infra::OptRef<const OptionItem> it = model_.at_selectable(sel_);
+    const infra::OptRef<const OptionItem> it = model.at_selectable(sel_);
     if (!it || !it->drawn_row.has_value())
         return;
     const RowIndex drawn = *it->drawn_row;
@@ -200,26 +223,27 @@ void ClassicOptionsView::track_viewport() noexcept {
     }
 }
 
-Transition ClassicOptionsView::handle(const UiEvent& ev) {
+Transition ClassicOptionsView::handle(const UiEvent& ev, IOptionsSurface& desk, PageCall& at) {
     TASTY_SEAT_BODY(ClassicOptionsView);
+    const OptionsModel& model = desk.model();
     const OptionsKeys keys = OptionsKeys::of(ev);
 
     if (keys.menu && !keys.pad_back) {
         return Transition::close_all();
     }
 
-    const bool at_root = (model_.page() == proto::kRootSubmenu);
+    const bool at_root = (model.page() == proto::kRootSubmenu);
 
     if (keys.back || keys.pad_back || (keys.left && !at_root)) {
         return at_root ? Transition::leave() : Transition::pop();
     }
 
     if (keys.recent && !keys.select && !keys.plus && !keys.minus) {
-        const infra::OptRef<const OptionItem> it = model_.at_selectable(sel_);
+        const infra::OptRef<const OptionItem> it = model.at_selectable(sel_);
         if (it && !it->disabled && it->file_row()) {
-            return surface_.open_recents(*it);
+            return desk.open_recents(*it, at);
         }
-        surface_.refuse();
+        desk.refuse();
         return Transition{};
     }
     if (keys.no_row_key()) {
@@ -228,31 +252,36 @@ Transition ClassicOptionsView::handle(const UiEvent& ev) {
         return Transition{};
     }
 
-    const infra::OptRef<const OptionItem> it = model_.at_selectable(sel_);
+    const infra::OptRef<const OptionItem> it = model.at_selectable(sel_);
     if (!it) {
-        surface_.refuse();
+        desk.refuse();
         return Transition{};
     }
 
     if (it->disabled) {
-        surface_.refuse();
+        desk.refuse();
         return Transition{};
     }
 
     if (keys.select)
-        return it->select(surface_);
-    return it->step(keys.minus ? CycleDir::Back : CycleDir::Next, status_field(it->bits), surface_);
+        return it->select(desk, at);
+    return it->step(
+        keys.minus ? CycleDir::Back : CycleDir::Next,
+        status_field(it->bits, desk, at.view()),
+        desk,
+        at
+    );
 }
 
-MenuMask ClassicOptionsView::mask() const {
+MenuMask ClassicOptionsView::mask(const IOptionsSurface& desk, const PageView&) const {
     TASTY_SEAT_BODY(ClassicOptionsView);
-    return model_.mask();
+    return desk.model().mask();
 }
 
-void ClassicOptionsView::set_selection(RowIndex i) {
+void ClassicOptionsView::set_selection(RowIndex i, IOptionsSurface& desk, PageCall&) {
     TASTY_SEAT_BODY(ClassicOptionsView);
     sel_ = i;
-    track_viewport();
+    track_viewport(desk.model());
 }
 
 RowIndex ClassicOptionsView::selection() const {
@@ -260,9 +289,9 @@ RowIndex ClassicOptionsView::selection() const {
     return sel_;
 }
 
-bool ClassicOptionsView::empty() const {
+bool ClassicOptionsView::empty(const IOptionsSurface& desk, const PageView&) const {
     TASTY_SEAT_BODY(ClassicOptionsView);
-    return model_.empty_page();
+    return desk.model().empty_page();
 }
 
 }

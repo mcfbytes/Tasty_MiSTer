@@ -143,6 +143,8 @@ public:
         return record.value.tid;
     }
 
+    [[nodiscard]] bool live(SeatTag s) const noexcept { return seats_[hal::row_index(s)].live; }
+
     [[nodiscard]] infra::SeatSet poisoned() const noexcept { return poisoned_; }
 
     [[nodiscard]] bool has_io_seat() const noexcept { return mains_.get<svc::IoMain>() != nullptr; }

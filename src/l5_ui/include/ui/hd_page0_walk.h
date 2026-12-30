@@ -33,8 +33,8 @@ public:
         const proto::ItemTable& table,
         const BuildEnv& env,
         bool attempt,
-        const CoreVerbs& verbs,
-        PlaceFacts facts = {}
+        PlaceFacts facts,
+        PageCall& at
     );
 
     [[nodiscard]] const OptionsModel& model() const { return model_; }
@@ -51,7 +51,8 @@ public:
 
     [[nodiscard]] std::optional<proto::ResetEdge> trigger_edge(
         const std::optional<proto::BitField>& declared,
-        Placement placed_as
+        Placement placed_as,
+        PageCall& at
     ) const;
 
 private:

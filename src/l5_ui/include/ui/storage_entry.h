@@ -15,18 +15,21 @@ namespace mister::ui {
 
 class StatusPort;
 struct PageContext;
+struct PageCall;
+struct PageView;
 
 class StorageEntry final {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    void bind(PageContext& ctx) noexcept;
+    [[nodiscard]] app::StorageDevice target(
+        const SystemFacts& facts,
+        const PageView& at
+    ) const noexcept;
 
-    [[nodiscard]] app::StorageDevice target(const SystemFacts& facts) const noexcept;
+    [[nodiscard]] bool blocked(const SystemFacts& facts, const PageView& at) const noexcept;
 
-    [[nodiscard]] bool blocked(const SystemFacts& facts) const noexcept;
-
-    void press(const SystemFacts& facts) noexcept;
+    void press(const SystemFacts& facts, PageCall& at) noexcept;
 
     infra::Tally refusals() const noexcept {
         TASTY_SEAT_BODY(StorageEntry);
@@ -35,8 +38,6 @@ public:
 
 private:
     infra::Tally refusals_{};
-    infra::OptRef<StatusPort> status_{};
-    infra::OptRef<app::UiRequestRing> asks_{};
 };
 
 }

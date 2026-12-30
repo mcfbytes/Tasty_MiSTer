@@ -34,8 +34,11 @@ void DiscFrameSource::drop_ahead_() noexcept {
     ahead_done_ = kReadAhead;
 }
 
-std::span<const std::byte> DiscFrameSource::frame_for(proto::Lba lba) noexcept {
-    fill_frame_(lba);
+std::span<const std::byte> DiscFrameSource::frame_for(
+    svc::disc::DiscReadService& discs,
+    proto::Lba lba
+) noexcept {
+    fill_frame_(discs, lba);
     return frame_view_();
 }
 
@@ -52,7 +55,7 @@ std::span<std::byte> DiscFrameSource::frame_view_() noexcept {
     return frame_words_.bytes().first_in(std::span<std::byte>{frame_.data});
 }
 
-void DiscFrameSource::fill_frame_(proto::Lba lba) noexcept {
+void DiscFrameSource::fill_frame_(svc::disc::DiscReadService& discs, proto::Lba lba) noexcept {
     const std::span<std::byte> view = frame_view_();
     if (!program_) {
         std::memset(view.data(), 0, view.size());
@@ -65,7 +68,7 @@ void DiscFrameSource::fill_frame_(proto::Lba lba) noexcept {
     }
     if (take_ahead_(lba))
         return;
-    read_engine_(frame_, lba);
+    read_engine_(discs, frame_, lba);
     const infra::ByteCount got = frame_.ok != 0 ? infra::ByteCount{frame_.got} : infra::ByteCount{};
     if (!got.covers(view)) {
         const std::span<std::byte> rest = got.past_in(view);
@@ -73,14 +76,18 @@ void DiscFrameSource::fill_frame_(proto::Lba lba) noexcept {
     }
 }
 
-void DiscFrameSource::read_engine_(svc::disc::DiscReadSlot& s, proto::Lba lba) noexcept {
+void DiscFrameSource::read_engine_(
+    svc::disc::DiscReadService& discs,
+    svc::disc::DiscReadSlot& s,
+    proto::Lba lba
+) noexcept {
     s.gen = svc::DiscMountGen{};
     s.lba = lba;
     s.form = program_->form();
     s.want = static_cast<std::uint16_t>(svc::disc::disc_form_bytes(s.form));
     s.got = 0;
     s.ok = false;
-    w_.discs.serve_on_io(s);
+    discs.serve_on_io(s);
 }
 
 bool DiscFrameSource::take_ahead_(proto::Lba lba) noexcept {
@@ -98,7 +105,7 @@ bool DiscFrameSource::take_ahead_(proto::Lba lba) noexcept {
     return false;
 }
 
-bool DiscFrameSource::read_ahead_one() noexcept {
+bool DiscFrameSource::read_ahead_one(svc::disc::DiscReadService& discs) noexcept {
     if (!program_)
         return false;
     while (ahead_done_ < kReadAhead) {
@@ -113,7 +120,7 @@ bool DiscFrameSource::read_ahead_one() noexcept {
             continue;
         Ahead& a = ahead_[ahead_next_];
         ahead_next_ = (ahead_next_ + 1u) % kReadAhead;
-        read_engine_(a.slot, lba);
+        read_engine_(discs, a.slot, lba);
         a.live = true;
         return true;
     }

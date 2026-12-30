@@ -16,6 +16,8 @@
 namespace mister::app {
 
 struct SectorRoute {
+
+    static constexpr bool kCountsBindRefusals = true;
     bool bound = false;
     bool on_ocram = false;
     bool notices = false;

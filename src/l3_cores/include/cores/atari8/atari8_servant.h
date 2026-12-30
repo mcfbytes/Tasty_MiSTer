@@ -16,8 +16,10 @@
 #include "cores/atari8/cas_feed.h"
 #include "cores/load_choice.h"
 #include "cores/mailbox_servant.h"
+#include "infra/percent.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/tally.h"
 #include "os/clock.h"
 #include "proto/mailbox_act.h"
 #include "proto/mailbox_result.h"
@@ -73,7 +75,9 @@ public:
     void unloaded(proto::WideIoIndex index) override;
     void mounted(proto::IoIndex index, std::string_view path) override;
     [[nodiscard]] bool settled_down() const noexcept override;
+    [[nodiscard]] std::optional<infra::Percent> save_in_hand() const noexcept override;
     [[nodiscard]] ServantNotice take_notice() noexcept override;
+    [[nodiscard]] infra::Tally saves_failed() const noexcept override;
     [[nodiscard]] std::optional<TapeProgress> tape_progress() const noexcept override;
 
     [[nodiscard]] const Atari8Sequencer& sequencer() const noexcept { return sequencer_; }

@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -37,7 +36,6 @@
 #include "svc/disc/track.h"
 #include "svc/types.h"
 #include "svc/disc/chd_prefetch.h"
-#include "svc/vfs.h"
 #include "infra/seat.h"
 
 namespace mister::svc::disc {
@@ -49,15 +47,9 @@ class DiscEngine final {
 
 public:
     [[nodiscard]] static Ex<DiscEngine> create(
-        const Vfs& vfs,
-        CuePolicy policy,
-        ChdPrefetch& prefetch
-    );
-
-    [[nodiscard]] static Ex<DiscEngine> create(
         const IImageOpener& opener,
         CuePolicy policy,
-        ChdPrefetch& prefetch
+        infra::OptRef<ChdPrefetch> prefetch = {}
     );
 
     [[nodiscard]] Ex<void> mount(std::string_view image_path);
@@ -111,7 +103,7 @@ public:
     infra::Tally prefetch_refusals() const noexcept { return chd_.prefetch_refusals(); }
 
 private:
-    DiscEngine(CuePolicy p, ChdPrefetch& prefetch, DiscFileAccess files_io);
+    DiscEngine(CuePolicy p, infra::OptRef<ChdPrefetch> prefetch, DiscFileAccess files_io);
 
     enum class Form : std::uint8_t { Native, UserData, RedBook };
 
@@ -141,6 +133,14 @@ private:
     );
 
     [[nodiscard]] Ex<void> declare_iso_2048(std::unique_ptr<IFile> f, FileSize sz);
+
+    [[nodiscard]] Ex<void> size_iso_(
+        std::unique_ptr<IFile> f,
+        FileSize sz,
+        std::string_view iso_path
+    );
+
+    [[nodiscard]] std::unique_ptr<IFrameShaper> make_sub_shaper_() const;
 
     [[nodiscard]] Ex<void> mount_chd_path(std::string_view chd_path);
     [[nodiscard]] Ex<std::span<std::byte>> read_form(

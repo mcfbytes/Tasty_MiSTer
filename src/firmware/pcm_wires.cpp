@@ -3,9 +3,9 @@
 
 namespace mister::fw {
 
-PcmWires::PcmWires(const BootParts& plat, Ground& g) noexcept
+PcmWires::PcmWires(Ground& g) noexcept
     : commands_{g.wakes.pcm_wake},
-      feeder_{g.clock, commands_, g.wakes.pcm_wake, infra::OptRef<const svc::Vfs>{plat.vfs}},
+      feed_{g.wakes.pcm_wake},
       mailbox_{g.wakes.pcm_wake} {}
 
 }

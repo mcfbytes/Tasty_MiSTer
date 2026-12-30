@@ -7,13 +7,12 @@
 
 #include "app/audio_pump.h"
 #include "app/ini_cell.h"
-#include "app/input/input_gates_cell.h"
 #include "app/link_rx_channel.h"
 #include "app/link_tx_channel.h"
 #include "app/prelude_composer.h"
 #include "app/prelude_stats.h"
 #include "app/video_pump.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "os/raw_monotonic_clock.h"
@@ -21,21 +20,13 @@
 #include "svc/vfs.h"
 #include "svc/video/fractional_pll.h"
 #include "hal/pixel_pll.h"
-#include "proto/link_router.h"
-#include "support/fake_link_router.h"
 #include "support/stand_ini.h"
 #include "support/temp_root.h"
+#include "support/video_quiet.h"
 #include "testing/step_clock.h"
 #include "vfs_access.h"
 
 namespace mister::testing {
-
-[[nodiscard]] inline app::VideoWire::Wiring video_wiring(
-    app::LinkTxChannel<SeatTag::Ui>& link_tx,
-    proto::ILinkRouter& replies
-) {
-    return app::VideoWire::Wiring{.link_tx = link_tx, .replies = replies};
-}
 
 [[nodiscard]] inline const hal::IPixelPll& de10_pixel_pll() {
     static const svc::video::FractionalPll pll{};
@@ -43,22 +34,19 @@ namespace mister::testing {
 }
 
 [[nodiscard]] inline app::VideoPump::Wiring video_wiring(
-    const xthread::Counter& activity,
-    const app::input::InputGatesCell& gates,
-    app::VideoPumpCells& cells,
+    QuietVideoEnv& env,
     app::LinkTxChannel<SeatTag::Ui>& link_tx,
-    proto::ILinkRouter& replies,
     const app::VideoIniCell& ini = kStandVideoIniCell,
     const hal::IPixelPll& pll = de10_pixel_pll()
 ) {
     return app::VideoPump::Wiring{
-        .activity = activity,
-        .gates = gates,
+        .activity = env.activity,
+        .gates = env.gates,
         .link_tx = link_tx,
-        .replies = replies,
         .video_ini = ini,
         .core_mode = stand_core_mode_cell,
-        .cells = cells,
+        .cells = env.cells,
+        .wire_cells = env.wire_cells,
         .pixel_pll = pll
     };
 }
@@ -85,7 +73,7 @@ inline const svc::Vfs& stand_vfs() {
 class PreludeStand {
 public:
     PreludeStand(
-        app::VideoWire& wire,
+        app::VideoStager& wire,
         app::LinkRxChannel<SeatTag::Ui>& ui_rx,
         const svc::Vfs& vfs = stand_vfs()
     ) noexcept
@@ -93,7 +81,7 @@ public:
           ui_rx_(ui_rx),
           vfs_(vfs),
           clock_{std::chrono::nanoseconds{0}},
-          composer_({.wire = wire, .audio = audio_, .clock = clock_, .stats_cell = stats_cell_}) {}
+          composer_({.clock = clock_, .stats_cell = stats_cell_}) {}
 
     PreludeStand(const PreludeStand&) = delete;
     PreludeStand& operator=(const PreludeStand&) = delete;
@@ -108,8 +96,8 @@ public:
 
     void core_loaded(bool front_end = false) noexcept {
         const mister::SeatScope as_ui{mister::SeatTag::Ui};
-        composer_.arm(front_end);
-        composer_.begin({});
+        composer_.arm(front_end, wire_);
+        composer_.begin({}, audio_);
     }
 
     void pass_on_edge() noexcept {
@@ -126,13 +114,13 @@ public:
         while (const auto ev = ui_rx_.pop()) {
             if (const auto r = infra::as<proto::LinkEvent::FrameReply>(*ev)) {
                 if (composer_.owns(r->gen)) {
-                    composer_.on_reply(*r);
+                    composer_.on_reply(*r, wire_, audio_);
                 } else if (audio_.owns_runtime(r->gen)) {
                     audio_.on_runtime_probe_reply(r->word, r->gen);
                 }
             }
         }
-        composer_.service();
+        composer_.service(wire_, audio_);
     }
 
     void settle_now() noexcept {
@@ -148,10 +136,10 @@ public:
     }
 
 private:
-    app::VideoWire& wire_;
+    app::VideoStager& wire_;
     app::LinkRxChannel<SeatTag::Ui>& ui_rx_;
     const svc::Vfs& vfs_;
-    app::AudioPump audio_{vfs_, wire_, {}};
+    app::AudioPump audio_{vfs_, {}};
     StepClock clock_{std::chrono::nanoseconds{0}};
     app::PreludeStatsCell stats_cell_{};
     app::PreludeComposer composer_;

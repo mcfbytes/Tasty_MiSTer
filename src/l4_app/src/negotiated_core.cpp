@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/negotiated_core.h"
 
+#include <algorithm>
 #include <memory>
 #include <span>
 
@@ -19,18 +20,16 @@ namespace mister::app {
 
 proto::TxSlabId NegotiatedCore::key_names(
     const proto::ConfStr& cs,
-    const UiRequest::LoadCore& pending
+    const UiRequest::LoadCore& pending,
+    LinkTxChannel<SeatTag::Main>& inbox
 ) {
     TASTY_SEAT_BODY(NegotiatedCore);
     const std::string_view name = cs.name();
 
     remembered_stem_ = RememberedStem::of(name, pending_facts_);
     elect_defmra_(cs.default_manifest(), pending);
-    const proto::TxSlabId cfg = intern_saved_cfg_(
-        effective_name(name, pending_facts_),
-        cs,
-        pending
-    );
+    const proto::TxSlabId
+        cfg = intern_saved_cfg_(effective_name(name, pending_facts_), cs, pending, inbox);
 
     (void)saved_cfg_stem_.assign(effective_name(name, pending_facts_));
     name_folders_(
@@ -83,7 +82,7 @@ bool NegotiatedCore::save_probe_usable(proto::OsdMask m) const noexcept {
     const cores::SaveProbeRow& row = save_probe_->row;
     if (row.self_gated)
         return true;
-    if (cart_save_ == cores::CartSave::WorkRam)
+    if (save_port_is_work_ram())
         return false;
     if (conf_str_->save_trigger_usable(save_probe_->trigger, m))
         return true;
@@ -197,7 +196,8 @@ void NegotiatedCore::elect_defmra_(std::string_view text, const UiRequest::LoadC
 proto::TxSlabId NegotiatedCore::intern_saved_cfg_(
     std::string_view core_name,
     const proto::ConfStr& cs,
-    const UiRequest::LoadCore& pending
+    const UiRequest::LoadCore& pending,
+    LinkTxChannel<SeatTag::Main>& inbox
 ) {
     saved_status_ = {};
     const auto rel = core_cfg_rel(core_name);
@@ -210,11 +210,19 @@ proto::TxSlabId NegotiatedCore::intern_saved_cfg_(
     const bool edited = apply_mgl_options_(cs, pending, found, *image);
     if (!found && !edited)
         return {};
-    const auto id = inbox_.intern(std::span<const std::uint8_t>(*image));
+    const auto id = inbox.intern(std::span<const std::uint8_t>(*image));
     if (!id)
         return {};
     saved_status_ = proto::StatusWord::from_bytes(*image);
     return *id;
+}
+
+MglFolder NegotiatedCore::mgl_folder(MglOptionsId id) const noexcept {
+    TASTY_SEAT_BODY(NegotiatedCore);
+    if (id.none())
+        return {};
+    const auto held = std::ranges::find(mgl_options_, id, &UiRequest::MglOptions::id);
+    return held == mgl_options_.end() ? MglFolder{} : held->folder;
 }
 
 bool NegotiatedCore::apply_mgl_options_(
@@ -223,12 +231,15 @@ bool NegotiatedCore::apply_mgl_options_(
     bool found,
     proto::StatusWord::Bytes& image
 ) const {
-    if (pending.options.none() || pending.options != mgl_options_.id)
+    if (pending.options.none())
+        return false;
+    const auto held = std::ranges::find(mgl_options_, pending.options, &UiRequest::MglOptions::id);
+    if (held == mgl_options_.end())
         return false;
     const proto::ItemTable table = cs.item_table();
     proto::StatusWord word = proto::StatusWord::from_bytes(image);
     bool edited = false;
-    mgl_options_.list.for_each([&](const proto::MglOptionText& option) {
+    held->list.for_each([&](const proto::MglOptionText& option) {
         if (option.only_default && found)
             return;
         const auto edit = proto::place_mgl_option(table, option);

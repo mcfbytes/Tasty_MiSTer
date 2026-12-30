@@ -20,6 +20,7 @@
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
+#include "infra/xthread/wake_flag.h"
 #include "proto/image_sink.h"
 #include "svc/disc/disc_read_service.h"
 #include "svc/disc/disc_rules.h"
@@ -93,7 +94,8 @@ private:
     void tell_ejected_() noexcept;
 
     const CdProfile& cd_;
-    infra::OptRef<hal::DiskLamp> lamp_{};
+
+    infra::OptRef<xthread::WakeFlag> activity_{};
     CdWirePort port_;
     CdDiscSlot slot_;
     std::unique_ptr<CdEngine> engine_;

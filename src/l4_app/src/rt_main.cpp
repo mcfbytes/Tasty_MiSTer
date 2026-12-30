@@ -18,7 +18,7 @@
 #include "app/round_budget.h"
 #include "app/save_upload_relay.h"
 #include "app/launcher/scanout_relay.h"
-#include "app/video_wire.h"
+#include "app/video_stager.h"
 #include "infra/message_sum.h"
 #include "infra/prelude.h"
 #include "proto/link/link_line.h"
@@ -54,7 +54,8 @@ constexpr std::array kSessionCrosses{
     Kind::LoadFacts,
     Kind::OcramRun,
     Kind::SetKeyMap,
-    Kind::EndLoading
+    Kind::EndLoading,
+    Kind::ReadOsdMask
 };
 
 constexpr std::array kSessionHeld{
@@ -155,7 +156,7 @@ static_assert(
     && off_link_pass_for(Kind::SaveAsk) == OffLinkPass::Cross
 );
 
-static_assert(std::is_same_v<decltype(VideoWire::Wiring::link_tx), LinkTxChannel<SeatTag::Ui>&>);
+static_assert(std::is_same_v<decltype(VideoStager::Wiring::link_tx), LinkTxChannel<SeatTag::Ui>&>);
 
 }
 
@@ -373,7 +374,9 @@ void RtMain::drain_(
             break;
 
         std::optional<proto::LinkOp> op{};
-        if (pieces && !off_link)
+        if (pieces)
+            op = std::exchange(kept_op_, std::nullopt);
+        if (!op && pieces && !off_link)
             op = off_link_held_.pop();
         if (!op)
             op = inbox.pop();
@@ -387,6 +390,11 @@ void RtMain::drain_(
         const auto kind = infra::kind_of(*op);
         if (off_link && !off_link_crosses_(*op))
             continue;
+
+        if (pieces && session_->keeps_first(*op)) {
+            kept_op_ = *op;
+            break;
+        }
 
         if (dat_held && dat_hold_for(kind) == DatHold::Release) {
             session_->release_window();

@@ -64,7 +64,7 @@ public:
 
     [[nodiscard]] Ex<void> unbind_session();
 
-    [[nodiscard]] bool bridge_windows_live() const noexcept;
+    [[nodiscard]] bool bridge_windows_live() noexcept;
 
     [[nodiscard]] infra::Tally fed_refusals() const noexcept { return fed_refusals_; }
 

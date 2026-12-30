@@ -57,6 +57,10 @@ public:
     [[nodiscard]] bool probing() const noexcept;
     [[nodiscard]] infra::ParkTimeout probe_park_ms(Instant now) const noexcept;
 
+    [[nodiscard]] bool picture_pending() const noexcept {
+        return sampler_ && !sampler_->stopped() && canvas_ == fill_;
+    }
+
     [[nodiscard]] BackdropJob::Step job_step() const noexcept { return job_.step(); }
 
     [[nodiscard]] bool job_busy() const noexcept { return job_.busy(); }

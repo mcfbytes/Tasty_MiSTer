@@ -89,14 +89,13 @@ public:
     struct Environment {
         TASTY_SEAT_EXEMPT(component);
         ISaveStateFiles& files;
-        const os::IClock& clock;
         ISlotMap& map;
         infra::OptRef<ISaveToast> toast{};
     };
 
-    SaveStateEngine(hal::FpgaAperture aperture, const Environment& env) noexcept
+    SaveStateEngine(hal::FpgaAperture aperture, const os::IClock& clock) noexcept
         : aperture_(aperture),
-          env_(env) {}
+          clock_(clock) {}
 
     SaveStateEngine(const SaveStateEngine&) = delete;
     SaveStateEngine& operator=(const SaveStateEngine&) = delete;
@@ -106,13 +105,13 @@ public:
 
     bool armed() const noexcept { return armed_; }
 
-    [[nodiscard]] Ex<void> attach(const SaveStateDecl& ss);
+    [[nodiscard]] Ex<void> attach(const SaveStateDecl& ss, const Environment& env);
 
-    [[nodiscard]] Ex<void> rebind(const SaveStateDecl& ss);
+    [[nodiscard]] Ex<void> rebind(const SaveStateDecl& ss, const Environment& env);
 
-    [[nodiscard]] Ex<void> poll();
+    [[nodiscard]] Ex<void> poll(const Environment& env);
 
-    [[nodiscard]] Ex<void> detach();
+    [[nodiscard]] Ex<void> detach(const Environment& env);
 
     bool window_valid(const SaveStateDecl& ss) const noexcept;
 
@@ -139,13 +138,14 @@ public:
 private:
     friend struct SaveStateEngineTestAccess;
 
-    [[nodiscard]] Ex<void> map_slots(const SaveStateDecl& ss, bool remap);
-    [[nodiscard]] Ex<void> scan_slots();
+    [[nodiscard]] Ex<void> map_slots(const SaveStateDecl& ss, const Environment& env, bool remap);
+
+    [[nodiscard]] Ex<void> scan_slots(const Environment& env);
     void drop_slots() noexcept;
     std::string path_for(StateSlot slot) const;
 
     hal::FpgaAperture aperture_;
-    Environment env_;
+    const os::IClock& clock_;
     SaveStateDecl window_{};
 
     struct Shadow {

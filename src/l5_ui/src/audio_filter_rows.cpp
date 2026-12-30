@@ -47,39 +47,35 @@ std::string_view filter_file_value(std::string_view name) noexcept {
     return base.empty() ? kNoFile : base;
 }
 
-void AudioFilterRows::bind(PageContext& ctx) noexcept {
+bool AudioFilterRows::shown(const PageView& at) const noexcept {
     TASTY_SEAT_BODY(AudioFilterRows);
-    audio_ = ctx.audio;
-    browser_ = ctx.launches.browser;
+    return at.ctx.audio && at.ctx.audio->pump.filter_answered();
 }
 
-bool AudioFilterRows::shown() const noexcept {
-    TASTY_SEAT_BODY(AudioFilterRows);
-    return audio_ && audio_->filter_answered();
+bool AudioFilterRows::enabled_(const PageView& at) const noexcept {
+    return at.ctx.audio && at.ctx.audio->pump.filter_enable() == svc::AfilterEnable::On;
 }
 
-bool AudioFilterRows::enabled_() const noexcept {
-    return audio_ && audio_->filter_enable() == svc::AfilterEnable::On;
-}
-
-std::string AudioFilterRows::classic_text(Row r) const {
+std::string AudioFilterRows::classic_text(Row r, const PageView& at) const {
     TASTY_SEAT_BODY(AudioFilterRows);
     switch (r) {
         case Row::Enable:
-            return std::string{" Audio filter - "}.append(enabled_() ? "Custom" : "Internal");
+            return std::string{" Audio filter - "}.append(enabled_(at) ? "Custom" : "Internal");
         case Row::File:
-            return filter_file_row(audio_ ? audio_->filter_name() : std::string_view{});
+            return filter_file_row(
+                at.ctx.audio ? at.ctx.audio->pump.filter_name() : std::string_view{}
+            );
     }
     return {};
 }
 
-bool AudioFilterRows::stippled(Row r) const {
+bool AudioFilterRows::stippled(Row r, const PageView& at) const {
     TASTY_SEAT_BODY(AudioFilterRows);
     switch (r) {
         case Row::Enable:
-            return !audio_;
+            return !at.ctx.audio;
         case Row::File:
-            return !enabled_() || !audio_->filter_dir_present();
+            return !enabled_(at) || !at.ctx.audio->pump.filter_dir_present();
     }
     return true;
 }
@@ -95,74 +91,89 @@ std::string_view AudioFilterRows::hd_label(Row r) const noexcept {
     return {};
 }
 
-std::string_view AudioFilterRows::hd_value(Row r) const noexcept {
+std::string_view AudioFilterRows::hd_value(Row r, const PageView& at) const noexcept {
     TASTY_SEAT_BODY(AudioFilterRows);
     switch (r) {
         case Row::Enable:
-            return enabled_() ? "Custom" : "Internal";
+            return enabled_(at) ? "Custom" : "Internal";
         case Row::File:
-            return filter_file_value(audio_ ? audio_->filter_name() : std::string_view{});
+            return filter_file_value(
+                at.ctx.audio ? at.ctx.audio->pump.filter_name() : std::string_view{}
+            );
     }
     return {};
 }
 
-Transition AudioFilterRows::select(Row r) {
+Transition AudioFilterRows::select(Row r, PageCall& at) {
     TASTY_SEAT_BODY(AudioFilterRows);
-    if (!audio_)
+    if (!at.ctx.audio)
         return Transition{};
     switch (r) {
         case Row::Enable:
-            audio_->set_filter_enabled(!enabled_());
+            at.ctx.audio->pump.set_filter_enabled(!enabled_(at.view()), at.ctx.audio->wire);
             return Transition{};
         case Row::File: {
-            if (!enabled_())
+            if (!enabled_(at.view()))
                 return Transition{};
-            if (!browser_) {
+            if (!at.ctx.launches.browser) {
                 refusals_.add();
                 return Transition{};
             }
             BrowserSession::Request req;
-            req.start_path = audio_->filter_picker_start();
+            req.start_path = at.ctx.audio->pump.filter_picker_start();
             req.scan.include_dirs = true;
             req.policy.text_defaults = true;
-            req.host = infra::opt_ref_of(static_cast<IBrowserHost*>(this));
-            return browser_->open(PageId::Browser, std::move(req));
+            browsing_ = at.ctx.launches.browser->mint();
+            req.ask = browsing_;
+            return at.ctx.launches.browser->open(PageId::Browser, std::move(req));
         }
     }
     return Transition{};
 }
 
-void AudioFilterRows::step(Row r, CycleDir dir, OsdTree tree) {
+void AudioFilterRows::step(Row r, CycleDir dir, OsdTree tree, PageCall& at) {
     TASTY_SEAT_BODY(AudioFilterRows);
-    if (!audio_)
+    if (!at.ctx.audio)
         return;
     switch (r) {
         case Row::Enable:
             if (tree == OsdTree::Hd)
-                audio_->set_filter_enabled(!enabled_());
+                at.ctx.audio->pump.set_filter_enabled(!enabled_(at.view()), at.ctx.audio->wire);
             return;
         case Row::File:
-            if (enabled_())
-                audio_->step_filter(
-                    dir == CycleDir::Next ? svc::FileStep::Next : svc::FileStep::Prev
+            if (enabled_(at.view()))
+                at.ctx.audio->pump.step_filter(
+                    dir == CycleDir::Next ? svc::FileStep::Next : svc::FileStep::Prev,
+                    at.ctx.audio->wire
                 );
             return;
     }
 }
 
-Transition AudioFilterRows::on_picked(const BrowserEntry&, std::string_view path) {
+Transition AudioFilterRows::on_picked(const BrowserEntry&, std::string_view path, PageCall& at) {
     TASTY_SEAT_BODY(AudioFilterRows);
-    if (!audio_) {
+    if (!at.ctx.audio) {
         refusals_.add();
         return Transition::pop();
     }
-    audio_->set_filter(svc::FilterFiles{svc::kAudioFilterDir}.strip(path));
+    at.ctx.audio->pump.set_filter(
+        svc::FilterFiles{svc::kAudioFilterDir}.strip(path),
+        at.ctx.audio->wire
+    );
     return Transition::pop();
 }
 
-Transition AudioFilterRows::on_cancel() {
+Transition AudioFilterRows::on_cancel(PageCall&) {
     TASTY_SEAT_BODY(AudioFilterRows);
     return Transition::pop();
+}
+
+std::optional<Transition> AudioFilterRows::answer(const PopupAnswer& answer, PageCall& at) {
+    TASTY_SEAT_BODY(AudioFilterRows);
+    const auto browsed = answer.answering<BrowseAnswer>(browsing_);
+    if (!browsed)
+        return std::nullopt;
+    return deliver(*browsed, *this, at);
 }
 
 }

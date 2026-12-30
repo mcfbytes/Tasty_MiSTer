@@ -19,6 +19,8 @@ namespace mister::proto {
 
 enum class SaveBackup : std::uint64_t { None, SessionStart };
 
+enum class ErasedImage : std::uint64_t { Replaces, KeepsFile };
+
 struct SaveStageOrder {
     TASTY_SEAT_EXEMPT(component);
     enum class Kind : std::uint64_t { Commit, CommitAll, kCount };
@@ -28,6 +30,7 @@ struct SaveStageOrder {
         StageKey key{};
         StageRevision rev{};
         SaveBackup backup = SaveBackup::None;
+        ErasedImage erased = ErasedImage::Replaces;
     };
 
     struct CommitAll {

@@ -160,7 +160,7 @@ public:
 
     [[nodiscard]] LoadNotice notice() const noexcept override {
         TASTY_SEAT_BODY(NeoGeoLoader);
-        return {.text = missing_};
+        return {.text = message_};
     }
 
     [[nodiscard]] infra::Tally skipped() const noexcept { return walked_.skipped; }
@@ -178,7 +178,7 @@ private:
     neogeo::SprDblShape spr_dbl_shape_{};
     neogeo::SprDblSwapShape spr_dbl_swap_shape_{};
     neogeo::WalkTally walked_{};
-    std::string missing_{};
+    std::string message_{};
 };
 
 }

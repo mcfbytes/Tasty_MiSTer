@@ -46,6 +46,8 @@ public:
 
     [[nodiscard]] Ex<bool> end_or_post(hal::ISpiTransport& link);
 
+    [[nodiscard]] static Ex<bool> close_late(hal::ISpiTransport& link);
+
     [[nodiscard]] bool active() const noexcept { return open_; }
 
     [[nodiscard]] WideIoIndex index() const noexcept { return index_; }

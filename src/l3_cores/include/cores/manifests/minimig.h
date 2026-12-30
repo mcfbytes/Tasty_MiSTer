@@ -14,11 +14,13 @@
 #include "cores/disk_servant_row.h"
 #include "cores/file_slot.h"
 #include "cores/ide/ide_bus.h"
+#include "cores/ide/cdda_port.h"
 #include "cores/ide/ide_channel_row.h"
 #include "cores/ide/ide_virtual_header_geometry.h"
 #include "cores/ide/ide_poll.h"
 #include "cores/ladder_context.h"
 #include "cores/minimig/amiga_pad_images.h"
+#include "cores/minimig/cd_bridge.h"
 #include "cores/minimig/minimig_config_codec.h"
 #include "cores/minimig/minimig_config_layout.h"
 #include "cores/mgl_drives.h"
@@ -166,24 +168,26 @@ inline constexpr auto kMinimigIdeChannels = std::to_array<ide::IdeChannelRow>({
      .request = ide::kIdeChannel0Request,
      .task_file_at = ide::kOneChannelTaskFileAt,
      .units = {.master = minimig::kHardDisks[0].unit, .slave = minimig::kHardDisks[1].unit},
-     .mounts = ide::MountRule::EveryNameDisk,
+     .mounts = ide::MountRule::DiscElseDisk,
      .arms = ide::ArmRule::NextReset},
     {.base = ide::kIdeChannel1Base,
      .request = ide::kIdeChannel1Request,
      .task_file_at = ide::kSecondChannelTaskFileAt,
      .units = {.master = minimig::kHardDisks[2].unit, .slave = minimig::kHardDisks[3].unit},
-     .mounts = ide::MountRule::EveryNameDisk,
+     .mounts = ide::MountRule::DiscElseDisk,
      .arms = ide::ArmRule::NextReset},
 });
 
 inline constexpr ide::IdeBus kMinimigIdeBus{
     .channels = kMinimigIdeChannels,
-    .geometry = ide::kVirtualHeaderGeometry
+    .geometry = ide::kVirtualHeaderGeometry,
+    .cdda = ide::CddaPort{.request = ide::kIdeCddaRequest, .at = minimig::cd_bridge::kCdda}
 };
 
 inline constexpr CoreProfile kMinimig{
     .kind = CoreKind::Minimig,
     .name = "Minimig",
+    .alias = "minimigcd",
     .rbf = "Minimig",
     .services = kMinimigServices,
     .slots = kMinimigSlots,

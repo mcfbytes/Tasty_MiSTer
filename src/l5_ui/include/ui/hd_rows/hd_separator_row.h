@@ -12,8 +12,8 @@ class HdSeparatorRow final : public IRow {
 public:
     HdSeparatorRow() noexcept = default;
 
-    app::hd::PageDescription::Row describe(const RowCx&) const override;
-    Transition select(const RowCx&) override;
+    app::hd::PageDescription::Row describe(const RowView& cx) const override;
+    Transition select(const RowCx& cx) override;
 };
 
 }
