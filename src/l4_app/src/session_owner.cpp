@@ -1441,6 +1441,10 @@ void SessionOwner::end_bridge_session_() noexcept {
     phase::Facts f = facts_of(switch_, negotiated_, reboot_, Errc::bridge_state);
     f.front_end = owe_front_end_always_(switch_.pending());
     f.by_bridge = !start_open;
+    if (f.front_end) {
+        const GivenUp when = phase_.is(phase::PhaseKind::Up) ? GivenUp::Running : GivenUp::AtStart;
+        fallback_.remember(switch_.pending().path.view(), Errc::bridge_state, when);
+    }
     judge_(phase_.take(phase::Stimulus::BridgeEnded, f), phase::Stimulus::BridgeEnded);
 }
 
@@ -2603,6 +2607,8 @@ void SessionOwner::refuse_started_switch_(Errc why, phase::Stimulus on) noexcept
 
     phase::Facts f = facts_of(switch_, negotiated_, reboot_, why);
     f.front_end = owe_front_end_(switch_.pending());
+    if (f.front_end)
+        fallback_.remember(switch_.pending().path.view(), why, GivenUp::AtStart);
     judge_(phase_.take(on, f), on);
 }
 
@@ -2942,6 +2948,9 @@ void SessionOwner::order_session_up_() noexcept {
         && (belt_.any_live(kLoaderBusy)
             || !per_start_.run->next.ends(per_start_.run->chain.files())))
         io_.tally.start_chains_stepped.add();
+
+    if (const auto told = fallback_.take(negotiated_.conf_scope().gen))
+        cells_.core_notice.publish(*told);
     note_bootcore_();
 }
 
@@ -3474,6 +3483,9 @@ void SessionOwner::switch_minted_(const UiRequest::LoadCore& req) noexcept {
 
 void SessionOwner::minted_(phase::Stimulus cause) noexcept {
     live_.unbound();
+
+    if (cause != phase::Stimulus::FrontEnd)
+        fallback_.forget();
     phase_edge_(cause);
     phase_edge_(phase::Stimulus::ParkPushed);
 }

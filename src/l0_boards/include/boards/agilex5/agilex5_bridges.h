@@ -129,6 +129,7 @@ private:
     void enter_scanout_(const hal::CoreName& core) noexcept;
     void settle_scanout_() noexcept;
     void apply_scanout_() noexcept;
+    void say_show_(ShowTaken taken) noexcept;
     [[nodiscard]] Ex<void> idle_scanout_(OnStuck on_stuck) noexcept;
     [[nodiscard]] Ex<void> idle_inherited_block_(const hal::FabricReachable& proof) noexcept;
     [[nodiscard]] bool still_ours_() const noexcept;
@@ -182,6 +183,7 @@ private:
     hal::LwViewCount views_{};
     bool told_unknown_ = false;
     bool told_no_block_ = false;
+    std::optional<ShowTaken> said_show_{};
     bool blanked_ = false;
     os::RawMonotonicClock::time_point last_access_{};
     hal::ScanoutAskCell::Reader ask_reader_{};

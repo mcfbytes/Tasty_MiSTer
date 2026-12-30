@@ -90,7 +90,12 @@ public:
 
     void on_info(app::InfoId id, PageContext& ctx, proto::BindGeneration about = {});
 
-    void post_notice(std::string_view text, cores::NoticeHold hold, proto::BindGeneration gen);
+    void post_notice(
+        std::string_view text,
+        cores::NoticeHold hold,
+        proto::BindGeneration gen,
+        cores::NoticeOver over = cores::NoticeOver::Core
+    );
 
     [[nodiscard]] bool notice_owed() const noexcept { return notice_ && !notice_->raised; }
 
@@ -471,6 +476,7 @@ private:
         os::RawMonotonicClock::time_point until{};
         app::InfoId id = app::InfoId::None;
         bool early = false;
+        cores::NoticeOver over = cores::NoticeOver::Core;
     };
 
     void raise_usb_wait_(PageContext& ctx);

@@ -420,7 +420,8 @@ void RtMain::drain_(
         if (replay_ && session_->tally().resets_pulsed != resets)
             replay_->gate().note_core_reset(session_->wire().port());
 
-        if (d.round_spent && round_cost_for(kind) == RoundCost::Payload)
+        const bool more = session_->session_starting() && inbox.ring().size() != 0;
+        if (d.round_spent && round_cost_for(kind) == RoundCost::Payload && !more)
             break;
     }
 }

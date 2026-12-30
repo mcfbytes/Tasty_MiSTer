@@ -3,8 +3,8 @@
 
 #include <utility>
 #include <variant>
+#include <vector>
 
-#include "app/file_intern.h"
 #include "cores/addressed_load.h"
 #include "cores/manifest_act.h"
 #include "infra/prelude.h"
@@ -40,7 +40,8 @@ bool ManifestLadder::wants_pass(
         case Pc::Window:
             return load_ && load_->wants_pass(inbox, level);
         case Pc::Send:
-            return inbox.ring().size() < proto::kLinkTxCapacity;
+            return inbox.ring().size()
+                < (run_ ? cores::PayloadPieces::kAhead : proto::kLinkTxCapacity);
         case Pc::Echo:
             return echo_wait_.ready(level);
         case Pc::Over:
@@ -52,8 +53,6 @@ bool ManifestLadder::wants_pass(
 ManifestLadder::Pass ManifestLadder::next_(Host& h) {
     std::optional<cores::ManifestAct> act = acts_->next();
     if (!act) {
-        if (const std::optional<Errc> why = acts_->refusal())
-            return fail_(*why);
         pc_ = Pc::Over;
         return Pass::Done;
     }
@@ -134,39 +133,68 @@ ManifestLadder::Pass ManifestLadder::rung_(Host& h) {
     return Pass::Stepped;
 }
 
+Ex<void> ManifestLadder::open_run_(Host& h) {
+    const cores::PayloadPieces::Frame frame{
+        .dest = bracket_->index,
+        .chunk = kStockFileTxChunk,
+        .act = echo_wait_.mint(h.owner)
+    };
+    auto* const image = std::get_if<cores::BracketImage>(&bracket_->source);
+    auto run = image ? cores::PayloadPieces::of_file(std::move(image->file), image->size, {}, frame)
+                     : cores::PayloadPieces::of_bytes(
+                           std::move(std::get<std::vector<std::uint8_t>>(bracket_->source)),
+                           {},
+                           frame
+                       );
+    if (!run)
+        return std::unexpected(run.error());
+    run_.emplace(std::move(*run));
+    mark_ = {};
+    echo_wait_.arm(run_->act(), h.now, proto::FileSize{}, kStill);
+    return {};
+}
+
 ManifestLadder::Pass ManifestLadder::send_(Host& h) {
+    if (!run_) {
+        const auto* const bytes = std::get_if<std::vector<std::uint8_t>>(&bracket_->source);
+        if (bytes && bytes->empty())
+            return send_length_(h);
+        if (const auto opened = open_run_(h); !opened)
+            return fail_(opened.error().code);
+    }
+    const auto pass = run_->step(h.owner);
+    if (!pass)
+        return fail_(pass.error().code);
+
+    const Mark at{.sent = run_->sent(), .in_flight = h.owner.link_in_flight()};
+    const bool done = *pass == cores::PayloadPieces::Pass::Done;
+    if (done || at != mark_) {
+        mark_ = at;
+        echo_wait_.arm(run_->act(), h.now, proto::FileSize{}, kStill);
+    }
+    if (!done)
+        return echo_wait_.overdue(h.now) ? fail_(Errc::timeout) : Pass::Waiting;
+    run_.reset();
+    bracket_.reset();
+    pc_ = Pc::Echo;
+    return Pass::Stepped;
+}
+
+ManifestLadder::Pass ManifestLadder::send_length_(Host& h) {
     LinkTxChannel<SeatTag::Main>& inbox = h.owner.io().inbox;
     if (inbox.ring().size() >= proto::kLinkTxCapacity)
         return Pass::Waiting;
-    cores::SendBracket& b = *bracket_;
-
-    const std::uint64_t bytes = b.bytes.empty() ? b.aux : b.bytes.size();
-    const auto refused = [this](Errc why) {
-        return why == Errc::would_block ? Pass::Waiting : fail_(why);
-    };
-    proto::FileId payload{};
-    if (b.bytes.empty()) {
-
-        const auto id = inbox.intern_file_path(rel_.view(), proto::FileSize{}, svc::Crc32{}, b.aux);
-        if (!id)
-            return refused(id.error().code);
-        payload = *id;
-    } else {
-        auto id = inbox.offer_file(FileIntern{.bytes = std::move(b.bytes), .path = rel_.view()});
-        if (!id) {
-
-            b.bytes = std::move(id.error().file.bytes);
-            return refused(id.error().why.code);
-        }
-        payload = *id;
-    }
+    const auto
+        id = inbox.intern_file_path(rel_.view(), proto::FileSize{}, svc::Crc32{}, bracket_->aux);
+    if (!id)
+        return id.error().code == Errc::would_block ? Pass::Waiting : fail_(id.error().code);
     const proto::ActKey16 act = echo_wait_.mint(h.owner);
-    proto::LinkOp::StagePayload op{.payload = payload, .dest = b.index, .act = act};
+    proto::LinkOp::StagePayload op{.payload = *id, .dest = bracket_->index, .act = act};
     kStockFileTxChunk.stamp(op);
-    if (!h.owner.io().inbox.push(op))
+    if (!inbox.push(op))
         return fail_(Errc::would_block);
+    echo_wait_.arm(act, h.now, proto::FileSize{bracket_->aux}, kCopyEcho);
     bracket_.reset();
-    echo_wait_.arm(act, h.now, proto::FileSize{bytes}, kEcho);
     pc_ = Pc::Echo;
     return Pass::Stepped;
 }
@@ -189,6 +217,7 @@ ManifestLadder::Pass ManifestLadder::echo_(Host& h) {
 ManifestLadder::Pass ManifestLadder::fail_(Errc why) noexcept {
     failure_ = why;
     load_.reset();
+    run_.reset();
     bracket_.reset();
     pc_ = Pc::Over;
     return Pass::Failed;

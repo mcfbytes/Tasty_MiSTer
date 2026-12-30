@@ -35,6 +35,10 @@ public:
         os::RawMonotonicClock::time_point now
     ) const noexcept;
 
+    [[nodiscard]] bool overdue(os::RawMonotonicClock::time_point now) const noexcept {
+        return due_.expired_at(now);
+    }
+
 private:
     proto::ActKey16 act_{};
     os::Deadline due_{os::Deadline::immediate()};

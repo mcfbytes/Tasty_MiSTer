@@ -35,6 +35,7 @@
 #include "app/core_loading.h"
 #include "app/core_switch.h"
 #include "app/fabric_state.h"
+#include "app/fallback_reason.h"
 #include "app/identity_record.h"
 #include "app/core_ini.h"
 #include "app/ini_parse.h"
@@ -784,6 +785,7 @@ private:
     bool before_seats_ = false;
 
     bool front_end_armed_ = false;
+    FallbackReason fallback_{};
     FixedStr<64, StrFit::Reject> replay_save_root_{};
     RememberedFiles remembered_files_ = RememberedFiles::AsStock;
     ServantGens servant_gens_{};

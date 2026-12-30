@@ -262,6 +262,7 @@ void Bridges::enter_scanout_(const hal::CoreName& core) noexcept {
     }
     if (auto en = scanout_->enter(row_, *proof_); !en)
         return refuse_scanout_("enter", en.error());
+    said_show_.reset();
     if (!wanted_->under)
         wanted_->under = core;
 
@@ -284,9 +285,16 @@ void Bridges::apply_scanout_() noexcept {
     const auto shown = scanout_->show(*ask);
     if (!shown)
         return refuse_scanout_("show", shown.error());
+    say_show_(*shown);
+}
+
+void Bridges::say_show_(ShowTaken taken) noexcept {
+    if (said_show_ == taken)
+        return;
+    said_show_ = taken;
     std::fprintf(
         stderr,
-        *shown == ShowTaken::Accepted
+        taken == ShowTaken::Accepted
             ? "agilex5: the scan-out block took a new picture size\n"
             : "agilex5: the scan-out block holds a new picture size for its next frame\n"
     );
@@ -330,7 +338,7 @@ void Bridges::settle_scanout_() noexcept {
     if (!settled)
         return refuse_scanout_("show", settled.error());
     if (*settled == Settled::Accepted)
-        std::fprintf(stderr, "agilex5: the scan-out block took a new picture size\n");
+        say_show_(ShowTaken::Accepted);
 }
 
 bool Bridges::scanout_unread() const noexcept {

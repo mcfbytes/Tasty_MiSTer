@@ -209,8 +209,7 @@ ILinkEncoder::Outcome HeldTransfer::stage_payload_(
         bytes = file->bytes;
     }
 
-    const bool load_phase = a.phase == Phase::Whole && CoreLoading::starting(ctx.loading);
-    if (!load_phase && !stage_fits_round_(tx.wire.port().width(), bytes.size()))
+    if (!stage_fits_round_(tx.wire.port().width(), bytes.size()))
         return drop_stage_(tx);
     if (a.copy_word != 0) {
         return a.phase == Phase::Whole ? stage_copy_(a, bytes, tx) : drop_stage_(tx);

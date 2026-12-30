@@ -24,8 +24,6 @@ public:
     virtual void mark_torn() noexcept = 0;
 
     [[nodiscard]] virtual std::string_view error() const noexcept = 0;
-
-    [[nodiscard]] virtual std::optional<Errc> refusal() const noexcept = 0;
     [[nodiscard]] virtual ManifestCounts counts() const noexcept = 0;
 
 protected:

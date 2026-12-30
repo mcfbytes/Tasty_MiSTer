@@ -475,6 +475,7 @@ tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
   app/core_loading.h
   app/percents.h
   app/core_notice.h
+  app/fallback_reason.h
   app/ratio.h
   app/frame_ticks.h
   app/rec_every.h

@@ -27,8 +27,6 @@ class MraStager final : public IManifestStager {
     TASTY_SEAT_RESIDENT(Main);
 
 public:
-    static constexpr std::uint32_t kPlainFillMax = 16u * 1024u * 1024u;
-
     [[nodiscard]] static std::unique_ptr<IManifestStager> of(
         std::string_view doc,
         std::string_view manifest_rel,
@@ -52,11 +50,6 @@ public:
     [[nodiscard]] std::string_view error() const noexcept override {
         TASTY_SEAT_BODY(MraStager);
         return error_;
-    }
-
-    [[nodiscard]] std::optional<Errc> refusal() const noexcept override {
-        TASTY_SEAT_BODY(MraStager);
-        return refused_;
     }
 
     [[nodiscard]] ManifestCounts counts() const noexcept override {
@@ -88,8 +81,6 @@ private:
 
     std::optional<RomPlan> image_;
     std::string error_;
-    std::optional<Errc> refused_;
-    infra::Tally fill_refusals_{};
     ManifestCounts counts_{};
 };
 

@@ -157,14 +157,17 @@ std::optional<ManifestAct> MraStager::next() {
                 if (auto act = rom_())
                     return act;
                 finish_();
-                leg_ = refused_ ? Leg::Done : Leg::Dips;
+                leg_ = Leg::Dips;
                 break;
             case Leg::Dips:
                 leg_ = Leg::Done;
 
                 if (!facts_.switches.rows.empty()) {
                     const auto pack = facts_.dip_cur.le_bytes();
-                    return SendBracket{.index = kDipIndex, .bytes = {pack.begin(), pack.end()}};
+                    return SendBracket{
+                        .index = kDipIndex,
+                        .source = std::vector<std::uint8_t>{pack.begin(), pack.end()}
+                    };
                 }
                 break;
             case Leg::Done:
@@ -183,7 +186,7 @@ std::optional<ManifestAct> MraStager::rom_() {
         } else {
             counts_.sent.add();
             counts_.staged.add();
-            return SendBracket{.index = w.index, .bytes = {}, .aux = w.bytes};
+            return SendBracket{.index = w.index, .aux = w.bytes};
         }
     }
     auto& roms = a_->roms;
@@ -218,25 +221,14 @@ std::optional<ManifestAct> MraStager::rom_() {
             image_ = std::move(out.plan);
             return StageWindow{.index = index, .address = rom.address, .bytes = bytes};
         }
-        if (out.runs.empty()) {
-            counts_.sent.add();
-
-            std::vector<std::uint8_t> wire(out.bytes.begin(), out.bytes.end());
-            return SendBracket{.index = index, .bytes = std::move(wire)};
-        }
-        if (bytes > kPlainFillMax) {
-
-            fill_refusals_.add();
-            counts_.discarded.add();
-            refused_ = Errc::bad_format;
-            return std::nullopt;
-        }
         counts_.sent.add();
-
-        std::vector<std::uint8_t> flat(bytes);
-        ImageFile f(std::move(out.bytes), std::move(out.runs));
-        (void)f.read_at(proto::kFileStart, std::as_writable_bytes(std::span<std::uint8_t>(flat)));
-        return SendBracket{.index = index, .bytes = std::move(flat)};
+        return SendBracket{
+            .index = index,
+            .source = BracketImage{
+                .file = std::make_unique<ImageFile>(std::move(out.bytes), std::move(out.runs)),
+                .size = len.file_size()
+            }
+        };
     }
     return std::nullopt;
 }
@@ -257,12 +249,12 @@ std::optional<ManifestAct> MraStager::nvram_(const NvramDecl& d) {
     const auto got = infra::byte_cast<const std::uint8_t>(std::span(*read));
     std::copy(got.begin(), got.end(), buf.begin());
     counts_.nvram_loads.add();
-    return SendBracket{.index = d.save->index, .bytes = std::move(buf)};
+    return SendBracket{.index = d.save->index, .source = std::move(buf)};
 }
 
 void MraStager::finish_() noexcept {
     const auto& a = a_->assembler;
-    counts_.repeat_refusals = a.repeat_refusals().sum(fill_refusals_);
+    counts_.repeat_refusals = a.repeat_refusals();
     if (!a.valid_rom0() && !a.error().empty())
         error_.assign(a.error());
 }

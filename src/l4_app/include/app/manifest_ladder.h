@@ -15,6 +15,7 @@
 #include "app/rung.h"
 #include "app/rung_host.h"
 #include "cores/manifest_stager.h"
+#include "cores/payload_pieces.h"
 #include "hal/fpga_aperture.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
@@ -29,7 +30,9 @@ class ManifestLadder final : public Rung {
 public:
     enum class Pc : std::uint8_t { Next, Window, Send, Echo, Over };
 
-    static constexpr EchoRate kEcho{std::chrono::seconds{2}, std::chrono::seconds{2}};
+    static constexpr EchoRate kCopyEcho{std::chrono::seconds{2}, std::chrono::seconds{2}};
+
+    static constexpr EchoRate kStill{std::chrono::seconds{5}, {}};
 
     struct Host {
         IRungHost& owner;
@@ -64,6 +67,8 @@ private:
     [[nodiscard]] Pass window_(Host& h, const cores::StageWindow& w);
     [[nodiscard]] Pass rung_(Host& h);
     [[nodiscard]] Pass send_(Host& h);
+    [[nodiscard]] Pass send_length_(Host& h);
+    [[nodiscard]] Ex<void> open_run_(Host& h);
     [[nodiscard]] Pass echo_(Host& h);
     [[nodiscard]] Pass fail_(Errc why) noexcept;
     void refuse_window_(Host& h, Errc why) noexcept;
@@ -73,6 +78,15 @@ private:
     Pc pc_ = Pc::Next;
     std::optional<LoadLadder> load_{};
     std::optional<cores::SendBracket> bracket_{};
+    std::optional<cores::PayloadPieces> run_{};
+
+    struct Mark {
+        proto::FileSize sent{};
+        std::size_t in_flight = 0;
+        friend bool operator==(const Mark&, const Mark&) = default;
+    };
+
+    Mark mark_{};
 
     EchoWait echo_wait_{};
     Errc failure_ = Errc::io;

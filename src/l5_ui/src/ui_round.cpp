@@ -199,7 +199,8 @@ bool UiRound::take_notices_() {
         model_.post_notice(
             core_notice_record_.text.view(),
             core_notice_record_.hold,
-            core_notice_record_.gen
+            core_notice_record_.gen,
+            core_notice_record_.over
         );
         posted = true;
     }

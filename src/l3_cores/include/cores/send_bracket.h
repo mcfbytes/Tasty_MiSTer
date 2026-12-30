@@ -2,15 +2,25 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <variant>
 #include <vector>
 
 #include "proto/types.h"
+#include "svc/file.h"
 
 namespace mister::cores {
 
+struct BracketImage {
+    std::unique_ptr<svc::IFile> file;
+    proto::FileSize size{};
+};
+
+using BracketSource = std::variant<std::vector<std::uint8_t>, BracketImage>;
+
 struct SendBracket {
     proto::WideIoIndex index{};
-    std::vector<std::uint8_t> bytes;
+    BracketSource source{};
     std::uint32_t aux = 0;
 };
 

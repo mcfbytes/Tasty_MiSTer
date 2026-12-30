@@ -17,6 +17,7 @@ struct CoreNotice {
     FixedStr<512, StrFit::Clip> text{};
     cores::NoticeHold hold = cores::NoticeHold::Info;
     proto::BindGeneration gen{};
+    cores::NoticeOver over = cores::NoticeOver::Core;
 
     [[nodiscard]] static std::optional<CoreNotice> of(
         cores::LoadNotice notice,

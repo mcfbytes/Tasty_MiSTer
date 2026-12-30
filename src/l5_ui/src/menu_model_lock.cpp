@@ -68,12 +68,13 @@ void MenuModel::raise_volume_window_(PageContext& ctx) {
 void MenuModel::post_notice(
     std::string_view text,
     cores::NoticeHold hold,
-    proto::BindGeneration gen
+    proto::BindGeneration gen,
+    cores::NoticeOver over
 ) {
     TASTY_SEAT_BODY(MenuModel);
     if (text.empty())
         return;
-    notice_ = HeldNotice{.text = std::string{text}, .hold = hold, .gen = gen};
+    notice_ = HeldNotice{.text = std::string{text}, .hold = hold, .gen = gen, .over = over};
 }
 
 bool MenuModel::keep_for_core_(
@@ -114,6 +115,11 @@ void MenuModel::raise_core_notice_(PageContext& ctx) {
     const auto top = stack_.top();
     if (top && (top->facts().loading_bar || top->facts().holds_core_notice))
         return;
+    const bool over_menu = notice_->over == cores::NoticeOver::Menu;
+
+    const bool covered = hd_open_owed_ || stack_.key_owner() == PageKeys::Terminal;
+    if (over_menu && covered)
+        return;
     std::chrono::milliseconds shown = InfoWindows::kNoticeShown;
     switch (notice_->hold) {
         case cores::NoticeHold::Info:
@@ -128,7 +134,7 @@ void MenuModel::raise_core_notice_(PageContext& ctx) {
     std::unique_ptr<Page> page = notice_->id != app::InfoId::None
         ? make_info_page(notice_->id)
         : make_text_info_page(notice_->text, shown);
-    if (!page || menu_has_focus() || hd_open_owed_ || stack_.key_owner() == PageKeys::Terminal) {
+    if (!page || covered || (menu_has_focus() && !over_menu)) {
         notice_.reset();
         return;
     }

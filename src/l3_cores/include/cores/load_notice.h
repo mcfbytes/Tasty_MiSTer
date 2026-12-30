@@ -11,6 +11,8 @@ namespace mister::cores {
 
 enum class NoticeHold : std::uint8_t { Info, Error, Summary };
 
+enum class NoticeOver : std::uint8_t { Core, Menu };
+
 struct LoadNotice {
     std::string_view text{};
     NoticeHold hold = NoticeHold::Info;
